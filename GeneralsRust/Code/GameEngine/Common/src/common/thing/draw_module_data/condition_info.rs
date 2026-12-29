@@ -333,7 +333,7 @@ impl ModelConditionInfo {
             return;
         }
         let standard = crate::common::global_data::read()
-            .standard_public_bones
+            .balance.standard_public_bones
             .clone();
         self.validate_cached_bones_with(scale, &standard, lookup);
     }

@@ -75,11 +75,11 @@ fn starting_dozer_uses_clear_partition_position_and_is_world_owned() {
         let objects = world.get_objects();
         let yard = objects
             .registered_values()
-            .find(|o| o.template_name == "StartYard")
+            .find(|o| o.identity.template_name == "StartYard")
             .expect("starting yard");
         let dozer = objects
             .registered_values()
-            .find(|o| o.template_name == "StartDozer")
+            .find(|o| o.identity.template_name == "StartDozer")
             .expect("starting dozer");
         let delta = dozer.get_position() - yard.get_position();
         assert!(

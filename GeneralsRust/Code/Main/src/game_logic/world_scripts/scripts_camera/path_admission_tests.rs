@@ -23,7 +23,7 @@ fn owner(nodes: Vec<MapWaypoint>, links: Vec<(u32, u32)>) -> GameLogic {
     map.waypoints = nodes;
     map.waypoint_links = links;
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -48,7 +48,7 @@ fn receiving_duplicate_name_uses_first_raw_roster_match_and_keeps_peer_unchanged
     let before = b.capture_camera_continuation().unwrap();
     // Terrain admission prepends map entries, so ID2 is the raw first match.
     assert_eq!(
-        a.world_services
+        a.services.world_services
             .terrain()
             .read()
             .unwrap()
@@ -107,32 +107,32 @@ fn nonprogressing_ring_is_an_error_and_resolver_never_cancels_live_state() {
         vec![waypoint(1, "Ring", 1.), waypoint(2, "Other", 2.)],
         vec![(1, 2), (2, 1)],
     );
-    world.session_view.camera.rotation_registers.begin_scalar(
+    world.view.session_view.camera.rotation_registers.begin_scalar(
         world
-            .session_view
+            .view.session_view
             .camera
             .rotation_registers
             .scalar_start()
             .unwrap_or(0.),
         1.,
     );
-    world.session_view.camera.rotation =
+    world.view.session_view.camera.rotation =
         crate::presentation_frame::camera::rotation::RotationTiming::historical(
             3.,
-            world.session_view.camera.rotation.ease_in(),
-            world.session_view.camera.rotation.ease_out(),
-            world.session_view.camera.rotation.time,
+            world.view.session_view.camera.rotation.ease_in(),
+            world.view.session_view.camera.rotation.ease_out(),
+            world.view.session_view.camera.rotation.time,
         );
-    world.session_view.camera.camera_zoom_target = Some(0.8);
-    world.session_view.camera.camera_zoom_duration = 5.;
-    world.session_view.scripted.script_camera_freeze_time = true;
-    world.session_view.camera.camera_yaw_radians = 0.7;
+    world.view.session_view.camera.camera_zoom_target = Some(0.8);
+    world.view.session_view.camera.camera_zoom_duration = 5.;
+    world.view.session_view.scripted.script_camera_freeze_time = true;
+    world.view.session_view.camera.camera_yaw_radians = 0.7;
     let before = world.capture_camera_continuation().unwrap();
     let result = admit_camera_chain(&world, "Ring", Vec3::ZERO);
     assert!(result.is_err());
     assert!(result.err().unwrap().contains("no admission progress"));
     assert_eq!(world.capture_camera_continuation().unwrap(), before);
-    assert_eq!(world.session_view.camera.camera_yaw_radians, 0.7);
+    assert_eq!(world.view.session_view.camera.camera_yaw_radians, 0.7);
 }
 #[test]
 fn final_ground_uses_last_admitted_cap_point_not_next_raw_node() {
@@ -165,7 +165,7 @@ fn final_ground_follows_short_terminal_pushback() {
     assert_eq!(chain.points.len(), 3);
     assert_eq!(chain.points.last().unwrap().x, 41.);
     let expected = world
-        .world_services
+        .services.world_services
         .terrain()
         .read()
         .unwrap()

@@ -239,7 +239,7 @@ pub(super) fn capture_players_chunk(game_logic: &GameLogic) -> PlayersChunkPersi
     };
     // The battle-plan counters live only on the legacy PlayerList entries
     // keyed by the same index as the host player id.
-    let engine_roster = game_logic.world_services.players().read().ok();
+    let engine_roster = game_logic.services.world_services.players().read().ok();
     for (id, player) in game_logic.get_players() {
         let mut slot = PlayerRuntimePersist {
             player_id: *id,
@@ -520,7 +520,7 @@ pub(super) fn apply_player_to_live(game_logic: &mut GameLogic, persist: &PlayerR
     // Player.cpp:4481-4507 — the counters and bonus block live only on the
     // legacy PlayerList entry sharing this host id. Xfer moves the numbers
     // alone; object scalars re-apply through the normal object restore paths.
-    if let Ok(roster) = game_logic.world_services.players().read() {
+    if let Ok(roster) = game_logic.services.world_services.players().read() {
         if let Some(engine_player) =
             roster.get_player(persist.player_id as gamelogic::player::PlayerIndex)
         {
@@ -1178,7 +1178,7 @@ mod tests {
             .unwrap()
             .restore_battle_plan_persist_state(2, 1, 3, Some(bonuses));
         source
-            .world_services
+            .services.world_services
             .players()
             .write()
             .unwrap()
@@ -1199,14 +1199,14 @@ mod tests {
         let mut loaded = GameLogic::new();
         loaded.add_player(Player::new(1, Team::USA, "USA", true));
         loaded
-            .world_services
+            .services.world_services
             .players()
             .write()
             .unwrap()
             .add_player(Arc::new(RwLock::new(gamelogic::player::Player::new(1))));
         apply_pending(&mut loaded, &decoded).expect("restore owned chunks");
 
-        let roster = loaded.world_services.players().read().unwrap();
+        let roster = loaded.services.world_services.players().read().unwrap();
         let engine = roster.get_player(1).expect("engine player");
         let guard = engine.read().unwrap();
         let (bombard, hold_the_line, search_and_destroy, restored) =

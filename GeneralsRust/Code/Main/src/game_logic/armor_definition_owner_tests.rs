@@ -79,13 +79,13 @@ fn actual_armor_map_solo_reset_and_factory_damage_use_receiving_catalog() {
             let mut template = ThingTemplate::new("OwnedArmorVehicle");
             template.add_kind_of(KindOf::Vehicle);
             template.set_health(1000.0);
-            template.armor_sets.push(HostArmorSet {
+            template.body.armor_sets.push(HostArmorSet {
                 conditions: 0,
                 armor: Some("SharedArmor".into()),
                 damage_fx: None,
             });
-            a.templates.insert(template.name.clone(), template.clone());
-            b.templates.insert(template.name.clone(), template);
+            a.definitions.templates.insert(template.name.clone(), template.clone());
+            b.definitions.templates.insert(template.name.clone(), template);
             let aid = a
                 .create_object("OwnedArmorVehicle", Team::USA, Vec3::ZERO)
                 .unwrap();
@@ -101,8 +101,8 @@ fn actual_armor_map_solo_reset_and_factory_damage_use_receiving_catalog() {
                 0,
                 &mut events,
             );
-            assert_eq!(a.objects[&aid].health.current, 975.0);
-            assert_eq!(b.objects[&bid].health.current, 1000.0);
+            assert_eq!(a.objects[&aid].active_body_ledger.health.current, 975.0);
+            assert_eq!(b.objects[&bid].active_body_ledger.health.current, 1000.0);
             b.objects.get_mut(&bid).unwrap().take_damage_from_typed(
                 100.0,
                 None,
@@ -110,7 +110,7 @@ fn actual_armor_map_solo_reset_and_factory_damage_use_receiving_catalog() {
                 0,
                 &mut events,
             );
-            assert_eq!(b.objects[&bid].health.current, 800.0);
+            assert_eq!(b.objects[&bid].active_body_ledger.health.current, 800.0);
             b.reset();
             assert_eq!(coefficient(&a), 25.0);
             a.reset();

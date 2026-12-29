@@ -31,17 +31,17 @@ impl CrashBreakupTracker {
     /// Classic records nothing; a restart or rewind forgets every impact.
     pub(crate) fn observe(&mut self, frame: &PresentationFrame, world: &GameLogic) {
         let now = frame.frame.0;
-        if !world.motion_rules.enhanced() || self.last_frame.is_some_and(|last| now < last) {
+        if !world.rules.motion_rules.enhanced() || self.last_frame.is_some_and(|last| now < last) {
             self.impacts.clear();
         }
         self.last_frame = Some(now);
-        if !world.motion_rules.enhanced() {
+        if !world.rules.motion_rules.enhanced() {
             return;
         }
         self.impacts.retain(|i| now.wrapping_sub(i.start) < BREAKUP_FRAMES);
         for o in &frame.objects {
             let Some(obj) = world.objects.get(&o.id) else { continue };
-            let Some(skid) = obj.physics.crash_skid.as_ref() else { continue };
+            let Some(skid) = obj.motion.physics.crash_skid.as_ref() else { continue };
             let heading = Vec2::from(skid.impact_heading);
             // Saves from before the breakup carry no heading.
             if !heading.is_normalized()
@@ -92,7 +92,7 @@ mod tests {
     fn crashed_world(rules: MotionRules, heading: [f32; 2]) -> (GameLogic, PresentationFrame) {
         let mut wreck = Object::new(ThingTemplate::new("Comanche"), ObjectId(9), Team::USA);
         wreck.set_position(Vec3::new(64., 3., 80.));
-        wreck.physics.crash_skid = Some(Box::new(CrashSkid {
+        wreck.motion.physics.crash_skid = Some(Box::new(CrashSkid {
             velocity: [120., 0.],
             impact_frame: 10,
             impact_speed: 120.,
@@ -101,7 +101,7 @@ mod tests {
             ..Default::default()
         }));
         let mut world = GameLogic::new();
-        world.motion_rules = rules;
+        world.rules.motion_rules = rules;
         world.add_object(wreck);
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
         frame.frame.0 = 12;

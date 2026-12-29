@@ -60,9 +60,9 @@ impl Footprint {
 impl CnCGameEngine {
     pub(super) fn clear_completed_builder_sites(&mut self, frame: &PresentationFrame) {
         if !self.modern_production_enabled()
-            || !frame.local_is_alive
-            || frame.cinematic_letterbox
-            || frame.script_time_frozen
+            || !frame.local.is_alive
+            || frame.captions.cinematic_letterbox
+            || frame.timing.script_time_frozen
             || !self.host_effective_input_enabled()
         {
             return;
@@ -77,7 +77,7 @@ impl CnCGameEngine {
             let Some((builder, destination)) = self.builder_parking(frame, site) else {
                 continue;
             };
-            let player_id = frame.local_player_id;
+            let player_id = frame.local.player_id;
             let restore = &frame.selected;
             let switch = restore.as_slice() != [builder];
             if switch {
@@ -124,7 +124,7 @@ impl CnCGameEngine {
             || !matches!(actor.ai_state(), AIState::Idle | AIState::Moving)
             || builder.orders.attack_target.is_some()
             || builder.occupants.contained_by.is_some()
-            || self.planned_orders.points(id).next().is_some()
+            || self.orders.planned_orders.points(id).next().is_some()
             || self
                 .game_logic
                 .command_queue

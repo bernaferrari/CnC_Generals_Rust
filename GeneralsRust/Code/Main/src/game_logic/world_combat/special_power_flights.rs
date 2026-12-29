@@ -20,7 +20,7 @@ impl GameLogic {
     pub fn tensile_formation_registry(
         &self,
     ) -> &crate::game_logic::host_tensile_formation::HostTensileFormationRegistry {
-        &self.behavior_modules.tensile_formation_reg
+        &self.behavior.behavior_modules.tensile_formation_reg
     }
 
     /// Record a residual Overlord BattleBunker enter (tests / host path).
@@ -45,7 +45,7 @@ impl GameLogic {
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         // GameLogic::registerObject clamps a constructor's first wake to1.
-        if self.frame == 0 {
+        if self.timing.frame == 0 {
             return Ok(());
         }
         // GameLogic.cpp3721-3723 and UpdateModule.h154-157: this module
@@ -56,12 +56,12 @@ impl GameLogic {
             .registered()
             .filter_map(|(id, object)| {
                 (!object.has_disabled_type()
-                    && !object.passengers.initial_transport_payload_created
-                    && (object.passengers.is_listening_outpost_transport
-                        || object.passengers.is_troop_crawler_transport
-                        || object.thing().template.contain_module.kind
+                    && !object.transit.passengers.initial_transport_payload_created
+                    && (object.transit.passengers.is_listening_outpost_transport
+                        || object.transit.passengers.is_troop_crawler_transport
+                        || object.thing().template.transport.contain_module.kind
                             == crate::game_logic::ContainModuleKind::RiderChange))
-                    .then_some((*id, object.visual_object_generation))
+                    .then_some((*id, object.display.visual_object_generation))
             })
             .collect();
         for (id, generation) in carriers {
@@ -70,27 +70,27 @@ impl GameLogic {
                 .get(&id)
                 .filter(|object| {
                     !object.has_disabled_type()
-                        && object.visual_object_generation == generation
-                        && !object.passengers.initial_transport_payload_created
+                        && object.display.visual_object_generation == generation
+                        && !object.transit.passengers.initial_transport_payload_created
                 })
                 .map(|object| {
                     (
                         object.team,
                         object.get_position(),
-                        object.passengers.is_listening_outpost_transport,
-                        object.passengers.is_troop_crawler_transport,
-                        object.thing().template.contain_module.initial_transport_payload.clone(),
+                        object.transit.passengers.is_listening_outpost_transport,
+                        object.transit.passengers.is_troop_crawler_transport,
+                        object.thing().template.transport.contain_module.initial_transport_payload.clone(),
                         object.owner_player_id,
                     )
                 })
             else {
                 continue;
             };
-            if self.objects[&id].thing().template.contain_module.kind
+            if self.objects[&id].thing().template.transport.contain_module.kind
                 == crate::game_logic::ContainModuleKind::RiderChange
             {
                 // C++ resolves RiderN through the session's ThingFactory.
-                let roster: Vec<_> = self.objects[&id].thing().template.contain_module
+                let roster: Vec<_> = self.objects[&id].thing().template.transport.contain_module
                     .rider_change_riders.iter().map(|row| row.template_name.clone()).collect();
                 for template in roster {
                     self.ensure_host_spawn_template(&template);
@@ -116,7 +116,7 @@ impl GameLogic {
                                 continue;
                             };
                             if !self.objects.get(&id).is_some_and(|object| {
-                                object.visual_object_generation == generation
+                                object.display.visual_object_generation == generation
                             }) {
                                 break;
                             }
@@ -128,9 +128,9 @@ impl GameLogic {
                     Ok(())
                 })();
                 if let Some(object) = self.objects.get_mut(&id)
-                    .filter(|object| object.visual_object_generation == generation)
+                    .filter(|object| object.display.visual_object_generation == generation)
                 {
-                    object.passengers.initial_transport_payload_created = true;
+                    object.transit.passengers.initial_transport_payload_created = true;
                 }
                 result?;
                 continue;
@@ -140,9 +140,9 @@ impl GameLogic {
             if let Some(object) = self
                 .objects
                 .get_mut(&id)
-                .filter(|object| object.visual_object_generation == generation)
+                .filter(|object| object.display.visual_object_generation == generation)
             {
-                object.passengers.initial_transport_payload_created = true;
+                object.transit.passengers.initial_transport_payload_created = true;
             }
         }
         Ok(())

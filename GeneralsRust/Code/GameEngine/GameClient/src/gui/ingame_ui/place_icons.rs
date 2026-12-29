@@ -19,16 +19,16 @@ impl InGameUI {
         input: &InGameUiInputContext<'_>,
         ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) {
-        if template_name.is_some() && self.pending_place_icon_template.is_some() {
+        if template_name.is_some() && self.placement.pending_place_icon_template.is_some() {
             self.destroy_placement_icons_with_ui(ui);
         }
 
         self.destroy_placement_icons_with_ui(ui);
-        self.pending_place_icon_template = template_name.clone();
-        self.pending_place_icon_source = source_object_id.unwrap_or(0);
+        self.placement.pending_place_icon_template = template_name.clone();
+        self.placement.pending_place_icon_source = source_object_id.unwrap_or(0);
 
         let Some(name) = template_name else {
-            self.mouse_mode = MouseMode::Default;
+            self.pointer.mouse_mode = MouseMode::Default;
             return;
         };
 
@@ -39,12 +39,12 @@ impl InGameUI {
             input,
             ui,
         );
-        self.mouse_mode = MouseMode::BuildPlace;
+        self.pointer.mouse_mode = MouseMode::BuildPlace;
 
         let angle = TheThingFactory::find_template(&name)
             .map(|t| t.get_placement_view_angle())
             .unwrap_or(0.0);
-        if let Some(preview) = self.placement_preview.as_mut() {
+        if let Some(preview) = self.placement.placement_preview.as_mut() {
             preview.rotation = angle;
         }
         let initial = Coord3D::new(0.0, 0.0, 0.0);
@@ -54,7 +54,7 @@ impl InGameUI {
             })
             .unwrap_or_else(|| self.spawn_place_icon(&name, initial, angle));
         if let Some(icon) = icon {
-            self.place_icons.push(icon);
+            self.placement.place_icons.push(icon);
         }
         ui.set_placement_angle(angle);
     }
@@ -79,7 +79,7 @@ impl InGameUI {
         // then removeAllBibs.
         if let Ok(mut guard) = crate::terrain::terrain_visual::get_terrain_visual() {
             if let Some(visual) = guard.as_mut() {
-                for icon in &self.place_icons {
+                for icon in &self.placement.place_icons {
                     visual.remove_faction_bib(
                         icon.drawable_id,
                         crate::terrain::terrain_visual::TerrainBibOwnerKind::Drawable,
@@ -88,7 +88,7 @@ impl InGameUI {
                 visual.remove_all_bibs();
             }
         }
-        for icon in self.place_icons.drain(..) {
+        for icon in self.placement.place_icons.drain(..) {
             if let Some(manager) = manager.as_deref_mut() {
                 manager.destroy_drawable(DrawableId(icon.drawable_id));
             } else {
@@ -97,8 +97,8 @@ impl InGameUI {
                 });
             }
         }
-        self.pending_place_icon_template = None;
-        self.pending_place_icon_source = 0;
+        self.placement.pending_place_icon_template = None;
+        self.placement.pending_place_icon_source = 0;
     }
 
     fn spawn_place_icon(
@@ -210,8 +210,8 @@ impl InGameUI {
         mouse_position: (i32, i32),
         ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) {
-        let Some(template_name) = self.pending_place_icon_template.clone().or_else(|| {
-            self.placement_preview
+        let Some(template_name) = self.placement.pending_place_icon_template.clone().or_else(|| {
+            self.placement.placement_preview
                 .as_ref()
                 .map(|p| p.template_name.clone())
         }) else {
@@ -235,10 +235,10 @@ impl InGameUI {
         };
 
         let mut angle = self
-            .place_icons
+            .placement.place_icons
             .first()
             .map(|icon| icon.angle)
-            .or_else(|| self.placement_preview.as_ref().map(|p| p.rotation))
+            .or_else(|| self.placement.placement_preview.as_ref().map(|p| p.rotation))
             .unwrap_or(ui.get_placement_angle());
 
         if ui.is_placement_anchored() {
@@ -268,13 +268,13 @@ impl InGameUI {
         }
 
         let legal = self.can_place_at(&world);
-        if let Some(preview) = self.placement_preview.as_mut() {
+        if let Some(preview) = self.placement.placement_preview.as_mut() {
             preview.position = glam::Vec3::new(world.x, world.y, world.z);
             preview.rotation = angle;
             preview.is_legal = legal;
         }
 
-        if self.place_icons.is_empty() {
+        if self.placement.place_icons.is_empty() {
             let position = world.clone();
             let icon = ui
                 .with_drawable_manager(|manager, _| {
@@ -287,19 +287,19 @@ impl InGameUI {
                 })
                 .unwrap_or_else(|| self.spawn_place_icon(&template_name, position, angle));
             if let Some(icon) = icon {
-                self.place_icons.push(icon);
+                self.placement.place_icons.push(icon);
             }
         }
-        if let Some(icon) = self.place_icons.first_mut() {
+        if let Some(icon) = self.placement.place_icons.first_mut() {
             icon.position = world.clone();
             icon.angle = angle;
             icon.illegal = self
-                .placement_preview
+                .placement.placement_preview
                 .as_ref()
                 .map(|p| !p.is_legal)
                 .unwrap_or(false);
         }
-        if let Some(icon) = self.place_icons.first().cloned() {
+        if let Some(icon) = self.placement.place_icons.first().cloned() {
             if ui
                 .with_drawable_manager(|manager, _| {
                     Self::update_place_icon_drawable_with_manager(&icon, manager)
@@ -375,7 +375,7 @@ impl InGameUI {
             tiles += 1;
         }
 
-        while self.place_icons.len() < tiles {
+        while self.placement.place_icons.len() < tiles {
             let position = world_start.clone();
             let icon = ui
                 .with_drawable_manager(|manager, _| {
@@ -388,13 +388,13 @@ impl InGameUI {
                 })
                 .unwrap_or_else(|| self.spawn_place_icon(template_name, position, angle));
             if let Some(icon) = icon {
-                self.place_icons.push(icon);
+                self.placement.place_icons.push(icon);
             } else {
                 break;
             }
         }
-        while self.place_icons.len() > tiles {
-            if let Some(icon) = self.place_icons.pop() {
+        while self.placement.place_icons.len() > tiles {
+            if let Some(icon) = self.placement.place_icons.pop() {
                 if ui
                     .with_drawable_manager(|manager, _| {
                         manager.destroy_drawable(DrawableId(icon.drawable_id));
@@ -408,7 +408,7 @@ impl InGameUI {
             }
         }
 
-        for (i, icon) in self.place_icons.iter_mut().enumerate() {
+        for (i, icon) in self.placement.place_icons.iter_mut().enumerate() {
             let pos = positions
                 .get(i)
                 .cloned()
@@ -417,7 +417,7 @@ impl InGameUI {
             icon.angle = angle;
             // Extra tiles past the first inherit legality from can_place_at.
             icon.illegal = if i == 0 {
-                self.placement_preview
+                self.placement.placement_preview
                     .as_ref()
                     .map(|p| !p.is_legal)
                     .unwrap_or(false)
@@ -425,7 +425,7 @@ impl InGameUI {
                 false
             };
         }
-        for icon in &self.place_icons {
+        for icon in &self.placement.place_icons {
             if ui
                 .with_drawable_manager(|manager, _| {
                     Self::update_place_icon_drawable_with_manager(icon, manager)
@@ -452,7 +452,7 @@ impl InGameUI {
                 icon.position.z,
             )) * glam::Mat4::from_rotation_z(icon.angle);
             let (major, minor) = self
-                .placement_preview
+                .placement.placement_preview
                 .as_ref()
                 .map(|p| (p.footprint.x.max(1.0), p.footprint.y.max(1.0)))
                 .unwrap_or((30.0, 30.0));

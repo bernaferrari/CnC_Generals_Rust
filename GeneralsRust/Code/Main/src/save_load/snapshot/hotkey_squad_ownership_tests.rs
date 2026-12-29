@@ -95,7 +95,7 @@ fn typed_control_groups_preserve_named_history() {
     super::super::SnapshotBuilder::new()
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
-    assert_eq!(restored.scripting.named_script_cache, source.scripting.named_script_cache);
+    assert_eq!(restored.scenario.scripting.named_script_cache, source.scenario.scripting.named_script_cache);
     assert_eq!(
         read_typed_control_groups(&decoded.lifecycle_records)
             .unwrap()

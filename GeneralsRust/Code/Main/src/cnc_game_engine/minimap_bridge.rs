@@ -58,7 +58,7 @@ impl CnCGameEngine {
     /// evidence latch is derived from this bridge.
     pub(crate) fn host_tick_minimap_bridge(&mut self) {
         let interactions = take_host_minimap_interactions(
-            self.game_client
+            self.control.game_client
                 .in_game_ui_subsystem_mut()
                 .expect("native host bridge requires its receiving UI"),
         );
@@ -66,9 +66,9 @@ impl CnCGameEngine {
             return;
         }
 
-        if !matches!(self.current_state, GameState::InGame)
+        if !matches!(self.transition.current_state, GameState::InGame)
             || !matches!(
-                self.host_match_game_mode,
+                self.match_view.game_mode,
                 Some(
                     crate::game_logic::GameMode::SinglePlayer
                         | crate::game_logic::GameMode::Skirmish
@@ -96,10 +96,10 @@ impl CnCGameEngine {
         // frozen presentation frame is the source for both the HUD radar
         // availability and the WGPU minimap that validates FOW below.
         let radar_enabled = self
-            .render_pipeline
+            .render.render_pipeline
             .presentation_frame()
             .or(self.last_presentation_frame.as_deref())
-            .is_some_and(|frame| frame.radar_ui_enabled);
+            .is_some_and(|frame| frame.indicators.radar_ui_enabled);
         if !radar_enabled {
             debug!(
                 "discarded {} LeftHUD minimap interactions while radar is unavailable",
@@ -158,7 +158,7 @@ impl CnCGameEngine {
         let local = interaction.screen_position[0] - left;
         interaction.screen_position[0] = left + interaction.screen_size[0] - 1 - local;
         self.deliver_minimap_interaction(interaction, kind);
-        if !dragging && let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+        if !dragging && let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             ui.clear_attack_move_to_mode();
         }
         pan
@@ -186,7 +186,7 @@ impl CnCGameEngine {
     ) {
         let [left, top] = interaction.screen_top_left;
         let [width, height] = interaction.screen_size;
-        self.render_pipeline.update_minimap_screen_rect(
+        self.render.render_pipeline.update_minimap_screen_rect(
             Vec2::new(left as f32, top as f32),
             Vec2::new(width as f32, height as f32),
         );

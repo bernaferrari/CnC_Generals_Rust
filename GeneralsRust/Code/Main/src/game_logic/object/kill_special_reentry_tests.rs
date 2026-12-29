@@ -17,14 +17,14 @@ fn world() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
 
     let mut vt = ThingTemplate::new("ReentryKillPilotVehicle");
     vt.set_health(100.0).add_kind_of(KindOf::Vehicle);
-    world.templates.insert("ReentryKillPilotVehicle".into(), vt);
+    world.definitions.templates.insert("ReentryKillPilotVehicle".into(), vt);
     let vehicle = world
         .create_object_for_player("ReentryKillPilotVehicle", 1, Vec3::ZERO)
         .unwrap();
 
     let mut st = ThingTemplate::new("ReentryKillPilotSniper");
     st.set_health(50.0).add_kind_of(KindOf::Infantry);
-    world.templates.insert("ReentryKillPilotSniper".into(), st);
+    world.definitions.templates.insert("ReentryKillPilotSniper".into(), st);
     let sniper = world
         .create_object_for_player("ReentryKillPilotSniper", 2, Vec3::new(20.0, 0.0, 0.0))
         .unwrap();
@@ -34,7 +34,7 @@ fn world() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Attackable);
     world
-        .templates
+        .definitions.templates
         .insert("ReentryKillGarrisonBuilding".into(), bt);
     let building = world
         .create_object_for_player(
@@ -64,7 +64,7 @@ fn kill_pilot_and_kill_garrisoned_complete_without_target_lock_reentry() {
     assert!(!result.unwrap().destroyed);
     let object = owner.host_object(vehicle).unwrap();
     assert!(object.status.disabled_unmanned);
-    assert_eq!(object.health.current, 100.0);
+    assert_eq!(object.active_body_ledger.health.current, 100.0);
 
     let context =
         DamageHitContext::new(owner.host_object(sniper), None, DamageType::KillGarrisoned);
@@ -81,7 +81,7 @@ fn kill_pilot_and_kill_garrisoned_complete_without_target_lock_reentry() {
         .expect("KillGarrisoned must complete without reentrant target lock");
     assert!(!result.unwrap().destroyed);
     let building = owner.host_object(building).unwrap();
-    assert_eq!(building.health.current, 100.0);
+    assert_eq!(building.active_body_ledger.health.current, 100.0);
     // ActiveBody.cpp:421-460 kills the occupants synchronously inside the damage
     // call, so the recorded count is already flushed when it returns.
     assert_eq!(building.status.pending_kill_garrisoned, 0);

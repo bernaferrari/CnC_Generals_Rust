@@ -68,16 +68,16 @@ End
             parser.get_definition(name).is_some(),
             "actual parsed Object"
         );
-        let template = &logic.templates[name];
-        assert_eq!(template.build_time, 30.0);
+        let template = &logic.definitions.templates[name];
+        assert_eq!(template.construction.build_time, 30.0);
         if name == UNIT {
             assert!(template.is_kind_of(KindOf::Infantry));
-            assert_eq!(template.build_cost.supplies, cost);
-            assert_eq!(template.build_cost.power, 0);
-            assert_eq!(template.max_health, 100.0);
+            assert_eq!(template.construction.build_cost.supplies, cost);
+            assert_eq!(template.construction.build_cost.power, 0);
+            assert_eq!(template.body.max_health, 100.0);
         } else {
             assert!(template.is_kind_of(KindOf::Structure));
-            assert_eq!(template.max_health, 1000.0);
+            assert_eq!(template.body.max_health, 1000.0);
         }
     }
     assert_eq!(
@@ -92,11 +92,11 @@ End
     assert_eq!(object.owner_player_id, Some(OWNER));
     assert!(object.is_alive() && object.is_constructed());
     let building = object
-        .building_data
+        .work.building_data
         .as_ref()
         .expect("admission creates real producer data");
     assert!(building.production_queue.is_empty());
-    assert!(building.can_produce(&logic.templates[UNIT]));
+    assert!(building.can_produce(&logic.definitions.templates[UNIT]));
     assert_eq!(
         logic.can_make_unit(producer, UNIT),
         crate::game_logic::host_production_buildable_command_residual::CANMAKE_OK
@@ -115,7 +115,7 @@ fn enqueue(logic: &mut GameLogic, producer: ObjectId, cost: u32) -> Vec<HostEcon
     let before_queue = logic
         .host_object(producer)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap()
         .production_queue
@@ -124,7 +124,7 @@ fn enqueue(logic: &mut GameLogic, producer: ObjectId, cost: u32) -> Vec<HostEcon
     let building = logic
         .host_object(producer)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap();
     assert_eq!(building.production_queue.len(), before_queue + 1);
@@ -214,7 +214,7 @@ fn authored_slot_and_name_cancel_refund_once_keep_clock_and_owner() {
         let queue = &logic
             .host_object(producer)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue;
@@ -226,7 +226,7 @@ fn authored_slot_and_name_cancel_refund_once_keep_clock_and_owner() {
         let queue = &logic
             .host_object(producer)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue;
@@ -267,7 +267,7 @@ fn authored_same_id_worlds_refund_their_own_paid_costs() {
             second
                 .host_object(second_producer)
                 .unwrap()
-                .building_data
+                .work.building_data
                 .as_ref()
                 .unwrap()
                 .production_queue[0]
@@ -282,7 +282,7 @@ fn authored_same_id_worlds_refund_their_own_paid_costs() {
             first
                 .host_object(first_producer)
                 .unwrap()
-                .building_data
+                .work.building_data
                 .as_ref()
                 .unwrap()
                 .production_queue
@@ -352,7 +352,7 @@ fn authored_refund_publishes_owner_cash_and_leaves_prior_frames_intact() {
         let withdrawal = enqueue(&mut logic, producer, 250);
         assert!(!withdrawal.is_empty());
         let spent = PresentationFrame::try_build_from_logic(&mut logic, OWNER).unwrap();
-        assert_eq!(spent.local_supplies, 750);
+        assert_eq!(spent.local.supplies, 750);
         let player = logic.get_player(OWNER).unwrap();
         assert_eq!(player.resources.supplies, 750);
 
@@ -379,9 +379,9 @@ fn authored_refund_publishes_owner_cash_and_leaves_prior_frames_intact() {
         );
         let refunded = PresentationFrame::try_build_from_logic(&mut logic, OWNER).unwrap();
         let teammate = PresentationFrame::try_build_from_logic(&mut logic, TEAMMATE).unwrap();
-        assert_eq!(refunded.local_supplies, 1_000);
-        assert_eq!(teammate.local_supplies, 9_000);
-        assert_eq!(spent.local_supplies, 750);
+        assert_eq!(refunded.local.supplies, 1_000);
+        assert_eq!(teammate.local.supplies, 9_000);
+        assert_eq!(spent.local.supplies, 750);
         let player = logic.get_player(OWNER).unwrap();
         assert_eq!(player.resources.supplies, 1_000);
     };
@@ -396,7 +396,7 @@ fn parsed_upgrade_ledger_cancel_refunds_once() {
         ini.with_inline_source(source, |ini| {
             ini.read_line()?;
             logic
-                .map_definitions.upgrade_definitions
+                .definitions.map_definitions.upgrade_definitions
                 .parse_upgrade_definition(ini)
                 .map_err(|_| game_engine::common::ini::INIError::InvalidData)
         })

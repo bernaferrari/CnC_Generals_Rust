@@ -14,7 +14,7 @@ fn detector_scan_uses_player_relationship_not_team_enum() {
     logic.add_player(gla);
 
     ensure_test_infantry_template(&mut logic);
-    logic.templates.get_mut("TestInfantry").unwrap().stealth_update =
+    logic.definitions.templates.get_mut("TestInfantry").unwrap().stealth.stealth_update =
         Some(crate::game_logic::object::StealthUpdateData {
             innate_stealth: false,
             granted_by_special_power: true,
@@ -31,9 +31,9 @@ fn detector_scan_uses_player_relationship_not_team_enum() {
         .expect("enemy stealth");
 
     if let Some(o) = logic.host_object_mut(det) {
-        o.detector.enabled = true;
-        o.detector.range = 50.0;
-        o.detector.rate_frames = 0;
+        o.sensors.detector.enabled = true;
+        o.sensors.detector.range = 50.0;
+        o.sensors.detector.rate_frames = 0;
     }
     for id in [ally, enemy] {
         if let Some(o) = logic.host_object_mut(id) {
@@ -42,9 +42,9 @@ fn detector_scan_uses_player_relationship_not_team_enum() {
         }
     }
 
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
-    logic.frame = 2;
+    logic.timing.frame = 2;
     logic.update_stealth_and_detection().unwrap();
 
     assert!(
@@ -71,10 +71,10 @@ fn detector_scan_requires_same_map_status_for_direct_targets() {
     logic.add_player(Player::new(2, Team::GLA, "GLA", false));
     ensure_test_infantry_template(&mut logic);
     logic
-        .templates
+        .definitions.templates
         .get_mut("TestInfantry")
         .unwrap()
-        .stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+        .stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         innate_stealth: false,
         granted_by_special_power: true,
         ..Default::default()
@@ -84,9 +84,9 @@ fn detector_scan_requires_same_map_status_for_direct_targets() {
         .create_object_for_player("TestInfantry", 0, Vec3::ZERO)
         .expect("detector");
     if let Some(o) = logic.host_object_mut(detector) {
-        o.detector.enabled = true;
-        o.detector.range = 400.0;
-        o.detector.rate_frames = 0;
+        o.sensors.detector.enabled = true;
+        o.sensors.detector.range = 400.0;
+        o.sensors.detector.rate_frames = 0;
     }
 
     let on_map = logic
@@ -105,9 +105,9 @@ fn detector_scan_requires_same_map_status_for_direct_targets() {
     assert!(logic.host_object(boundary).unwrap().status.off_map);
     assert!(logic.host_object(off_map).unwrap().status.off_map);
 
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
-    logic.frame = 2;
+    logic.timing.frame = 2;
     logic.update_stealth_and_detection().unwrap();
 
     assert!(
@@ -132,10 +132,10 @@ fn detector_scan_same_map_status_is_equality_not_on_map_only() {
     logic.add_player(Player::new(2, Team::GLA, "GLA", false));
     ensure_test_infantry_template(&mut logic);
     logic
-        .templates
+        .definitions.templates
         .get_mut("TestInfantry")
         .unwrap()
-        .stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+        .stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         innate_stealth: false,
         granted_by_special_power: true,
         ..Default::default()
@@ -146,9 +146,9 @@ fn detector_scan_same_map_status_is_equality_not_on_map_only() {
         .expect("off-map detector");
     if let Some(o) = logic.host_object_mut(detector) {
         assert!(o.status.off_map, "fixture detector must start off-map");
-        o.detector.enabled = true;
-        o.detector.range = 50.0;
-        o.detector.rate_frames = 0;
+        o.sensors.detector.enabled = true;
+        o.sensors.detector.range = 50.0;
+        o.sensors.detector.rate_frames = 0;
     }
 
     let off_map = logic
@@ -163,9 +163,9 @@ fn detector_scan_same_map_status_is_equality_not_on_map_only() {
     assert!(logic.host_object(off_map).unwrap().status.off_map);
     assert!(!logic.host_object(on_map).unwrap().status.off_map);
 
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
-    logic.frame = 2;
+    logic.timing.frame = 2;
     logic.update_stealth_and_detection().unwrap();
 
     assert!(
@@ -193,21 +193,21 @@ fn detector_scan_applies_same_map_status_to_garrison_container_not_rider() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::StealthGarrison)
         .set_health(100.0);
-    rider_tpl.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    rider_tpl.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         innate_stealth: false,
         ..Default::default()
     });
     logic
-        .templates
+        .definitions.templates
         .insert("GLAInfantryRebelStealthModule".into(), rider_tpl);
 
     let detector = logic
         .create_object_for_player("TestInfantry", 2, Vec3::ZERO)
         .expect("detector");
     if let Some(o) = logic.host_object_mut(detector) {
-        o.detector.enabled = true;
-        o.detector.range = 400.0;
-        o.detector.rate_frames = 15;
+        o.sensors.detector.enabled = true;
+        o.sensors.detector.range = 400.0;
+        o.sensors.detector.rate_frames = 15;
     }
 
     let make_garrison = |logic: &mut GameLogic, x: f32| {
@@ -228,18 +228,18 @@ fn detector_scan_applies_same_map_status_to_garrison_container_not_rider() {
     assert!(!logic.host_object(on_bunker).unwrap().status.off_map);
     assert!(logic.host_object(off_bunker).unwrap().status.off_map);
 
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
 
     assert!(
-        logic.host_object(on_rider).unwrap().stealth_update.detection_expires_frame > logic.frame,
+        logic.host_object(on_rider).unwrap().sensors.stealth_update.detection_expires_frame > logic.timing.frame,
         "same-map container must admit its stealth-module riders"
     );
     assert_eq!(
         logic
             .host_object(off_rider)
             .unwrap()
-            .stealth_update.detection_expires_frame,
+            .sensors.stealth_update.detection_expires_frame,
         0,
         "off-map container must be rejected before C++ inspects its riders"
     );
@@ -252,7 +252,7 @@ fn overlapping_detectors_each_refresh_detection() {
     logic.add_player(Player::new(2, Team::GLA, "GLA", false));
     ensure_test_infantry_template(&mut logic);
     ensure_test_tank_template(&mut logic);
-    logic.templates.get_mut("TestTank").unwrap().stealth_update =
+    logic.definitions.templates.get_mut("TestTank").unwrap().stealth.stealth_update =
         Some(crate::game_logic::object::StealthUpdateData {
             innate_stealth: false,
             granted_by_special_power: true,
@@ -263,16 +263,16 @@ fn overlapping_detectors_each_refresh_detection() {
     for rate in [5, 20] {
         let detector = logic.create_object("TestInfantry", Team::USA, Vec3::ZERO).unwrap();
         let detector = logic.host_object_mut(detector).unwrap();
-        detector.detector.enabled = true;
-        detector.detector.range = 80.0;
-        detector.detector.rate_frames = rate;
-        detector.detector.next_scan_frame = 0;
+        detector.sensors.detector.enabled = true;
+        detector.sensors.detector.range = 80.0;
+        detector.sensors.detector.rate_frames = rate;
+        detector.sensors.detector.next_scan_frame = 0;
     }
 
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
-    assert_eq!(logic.host_object(target).unwrap().stealth_update.detection_expires_frame, 22);
-    logic.frame = 2;
+    assert_eq!(logic.host_object(target).unwrap().sensors.stealth_update.detection_expires_frame, 22);
+    logic.timing.frame = 2;
     logic.update_stealth_and_detection().unwrap();
     assert!(logic.host_object(target).unwrap().status.detected);
 }
@@ -299,9 +299,9 @@ fn detected_hero_wakes_idle_enemies() {
     // C++ mood acquisition requires an authored AIUpdateInterface whose
     // AutoAcquireEnemiesWhenIdle bits permit idle acquisition; the bare shared
     // tank fixture authors neither by default.
-    let test_tank = logic.templates.get_mut("TestTank").unwrap();
+    let test_tank = logic.definitions.templates.get_mut("TestTank").unwrap();
     test_tank.set_authored_ai_update_interface(Some(true));
-    test_tank.auto_acquire_enemies_when_idle =
+    test_tank.ai.auto_acquire_enemies_when_idle =
         game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
 
     let mut burton_tpl = ThingTemplate::new("AmericaInfantryColonelBurton");
@@ -309,14 +309,14 @@ fn detected_hero_wakes_idle_enemies() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(200.0);
-    burton_tpl.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    burton_tpl.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         innate_stealth: false,
         granted_by_special_power: true,
         order_idle_enemies_to_attack_me_upon_reveal: true,
         ..Default::default()
     });
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryColonelBurton".into(), burton_tpl);
 
     let burton = logic
@@ -326,16 +326,16 @@ fn detected_hero_wakes_idle_enemies() {
         let b = logic.host_object_mut(burton).unwrap();
         b.apply_grant_stealth(0);
         b.set_status_detected(false);
-        b.stealth_update.allowed_frame = 0;
+        b.sensors.stealth_update.allowed_frame = 0;
     }
 
     let detector = logic
         .create_object("TestInfantry", Team::GLA, Vec3::new(8.0, 0.0, 0.0))
         .expect("detector");
     if let Some(o) = logic.host_object_mut(detector) {
-        o.detector.enabled = true;
-        o.detector.range = 80.0;
-        o.detector.rate_frames = 0;
+        o.sensors.detector.enabled = true;
+        o.sensors.detector.range = 80.0;
+        o.sensors.detector.rate_frames = 0;
     }
 
     let tank = logic
@@ -348,8 +348,8 @@ fn detected_hero_wakes_idle_enemies() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        t.target = None;
-        t.vision.vision_range = 150.0;
+        t.targeting.target = None;
+        t.sensors.vision.vision_range = 150.0;
         crate::fixture_content::arm_with_stats(
             t,
             crate::game_logic::Weapon {
@@ -359,24 +359,24 @@ fn detected_hero_wakes_idle_enemies() {
                 ..Default::default()
             },
         );
-        t.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        t.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(!logic.host_object(burton).unwrap().status.detected);
     // The first continuous scan only starts the detection timer; the owning
     // StealthUpdate reconciles OBJECT_STATUS_DETECTED on the next frame. Keep
     // the detector enabled so that frame's repeated scan performs the C++ wake
     // after the target has become acquireable.
-    logic.frame = 2;
+    logic.timing.frame = 2;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         logic.host_object(burton).unwrap().status.detected,
         "detector must mark Burton DETECTED"
     );
     assert!(
-        logic.host_object(tank).unwrap().orders.next_mood_check_time == logic.frame
+        logic.host_object(tank).unwrap().orders.next_mood_check_time == logic.timing.frame
             && logic.host_object(tank).unwrap().orders.randomly_offset_mood_check,
         "detection must wake the idle tank's mood check rather than force-targeting"
     );
@@ -386,7 +386,7 @@ fn detected_hero_wakes_idle_enemies() {
     logic.tick_mood_auto_acquire_for_test(&[tank]);
     let tank = logic.host_object(tank).unwrap();
     assert_eq!(
-        tank.target,
+        tank.targeting.target,
         Some(burton),
         "woken idle tank must mood-acquire the detected hero"
     );
@@ -407,14 +407,14 @@ fn detected_stealth_garrison_unhides_building() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::StealthGarrison)
         .set_health(200.0);
-    burton_tpl.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    burton_tpl.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         innate_stealth: false,
         granted_by_special_power: true,
         order_idle_enemies_to_attack_me_upon_reveal: true,
         ..Default::default()
     });
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryColonelBurton".into(), burton_tpl);
 
     let bunker = logic
@@ -436,7 +436,7 @@ fn detected_stealth_garrison_unhides_building() {
     assert!(logic.host_object_mut(bunker).unwrap().add_occupant(burton));
     if let Some(bd) = logic
         .host_object_mut(bunker)
-        .and_then(|b| b.building_data.as_mut())
+        .and_then(|b| b.work.building_data.as_mut())
     {
         bd.hide_garrisoned_state = true;
     }
@@ -444,7 +444,7 @@ fn detected_stealth_garrison_unhides_building() {
         logic
             .host_object(bunker)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .is_some_and(|bd| bd.hide_garrisoned_state),
         "stealthed garrison starts hidden"
@@ -454,23 +454,23 @@ fn detected_stealth_garrison_unhides_building() {
         .create_object("TestInfantry", Team::GLA, Vec3::new(5.0, 0.0, 0.0))
         .expect("detector");
     if let Some(o) = logic.host_object_mut(detector) {
-        o.detector.enabled = true;
-        o.detector.range = 80.0;
-        o.detector.rate_frames = 0;
+        o.sensors.detector.enabled = true;
+        o.sensors.detector.range = 80.0;
+        o.sensors.detector.rate_frames = 0;
     }
 
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(!logic.host_object(burton).unwrap().status.detected);
-    logic.host_object_mut(detector).unwrap().detector.enabled = false;
-    logic.frame = 2;
+    logic.host_object_mut(detector).unwrap().sensors.detector.enabled = false;
+    logic.timing.frame = 2;
     logic.update_stealth_and_detection().unwrap();
     assert!(logic.host_object(burton).unwrap().status.detected);
     assert!(
         !logic
             .host_object(bunker)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .is_some_and(|bd| bd.hide_garrisoned_state),
         "detected occupant must unhide garrison"
@@ -483,31 +483,31 @@ fn camo_netting_destalths_without_black_market() {
     logic.add_player(Player::new(2, Team::GLA, "GLA", true));
     let mut tunnel = ThingTemplate::new("GLATunnelNetwork");
     // Retail GLATunnelNetwork authors Body/Contain = TunnelContain.
-    tunnel.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
+    tunnel.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
     tunnel
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(1000.0);
-    tunnel.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    tunnel.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         stealth_delay_frames: 0,
         forbidden_conditions: crate::game_logic::object::StealthForbiddenConditions::NO_BLACK_MARKET
             .union(crate::game_logic::object::StealthForbiddenConditions::TAKING_DAMAGE),
         innate_stealth: false,
         ..Default::default()
     });
-    logic.templates.insert("GLATunnelNetwork".into(), tunnel);
+    logic.definitions.templates.insert("GLATunnelNetwork".into(), tunnel);
 
     let tunnel_id = logic
         .create_object("GLATunnelNetwork", Team::GLA, Vec3::ZERO)
         .expect("tunnel");
     {
         let t = logic.host_object_mut(tunnel_id).unwrap();
-        t.concealment.innate_stealth = true;
+        t.sensors.concealment.innate_stealth = true;
         t.set_status_stealthed(true);
         t.set_status_attacking(false);
-        t.stealth_update.allowed_frame = 0;
+        t.sensors.stealth_update.allowed_frame = 0;
     }
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         !logic.host_object(tunnel_id).unwrap().status.stealthed,
@@ -517,11 +517,11 @@ fn camo_netting_destalths_without_black_market() {
     let market = spawn_live_black_market(&mut logic, Team::GLA, Vec3::new(-80.0, 0.0, 0.0));
     {
         let t = logic.host_object_mut(tunnel_id).unwrap();
-        t.stealth_update.allowed_frame = 0;
-        t.stealth_update.next_black_market_check_frame = 0;
+        t.sensors.stealth_update.allowed_frame = 0;
+        t.sensors.stealth_update.next_black_market_check_frame = 0;
     }
 
-    logic.frame = 2;
+    logic.timing.frame = 2;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         logic.host_object(tunnel_id).unwrap().status.stealthed,
@@ -536,8 +536,8 @@ fn camo_netting_destalths_without_black_market() {
     logic
         .host_object_mut(tunnel_id)
         .unwrap()
-        .stealth_update.next_black_market_check_frame = 0;
-    logic.frame = 3;
+        .sensors.stealth_update.next_black_market_check_frame = 0;
+    logic.timing.frame = 3;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         !logic.host_object(tunnel_id).unwrap().status.stealthed,
@@ -560,19 +560,19 @@ fn cloak_and_detect_play_stealth_on_off() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(200.0);
-    burton_tpl.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    burton_tpl.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         stealth_delay_frames: BURTON_STEALTH_DELAY_FRAMES,
         ..Default::default()
     });
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryColonelBurton".into(), burton_tpl);
 
     let burton = logic
         .create_object("AmericaInfantryColonelBurton", Team::USA, Vec3::ZERO)
         .expect("burton");
     logic.queued_audio_events.clear();
-    logic.frame = BURTON_STEALTH_DELAY_FRAMES;
+    logic.timing.frame = BURTON_STEALTH_DELAY_FRAMES;
     logic.update_stealth_and_detection().unwrap();
     assert!(logic.host_object(burton).unwrap().status.stealthed);
     assert!(
@@ -587,16 +587,16 @@ fn cloak_and_detect_play_stealth_on_off() {
         .create_object("TestInfantry", Team::GLA, Vec3::new(6.0, 0.0, 0.0))
         .expect("detector");
     if let Some(o) = logic.host_object_mut(detector) {
-        o.detector.enabled = true;
-        o.detector.range = 80.0;
-        o.detector.rate_frames = 0;
+        o.sensors.detector.enabled = true;
+        o.sensors.detector.range = 80.0;
+        o.sensors.detector.rate_frames = 0;
     }
     logic.queued_audio_events.clear();
-    logic.frame = BURTON_STEALTH_DELAY_FRAMES.saturating_add(1);
+    logic.timing.frame = BURTON_STEALTH_DELAY_FRAMES.saturating_add(1);
     logic.update_stealth_and_detection().unwrap();
     assert!(!logic.host_object(burton).unwrap().status.detected);
-    logic.host_object_mut(detector).unwrap().detector.enabled = false;
-    logic.frame = BURTON_STEALTH_DELAY_FRAMES.saturating_add(2);
+    logic.host_object_mut(detector).unwrap().sensors.detector.enabled = false;
+    logic.timing.frame = BURTON_STEALTH_DELAY_FRAMES.saturating_add(2);
     logic.update_stealth_and_detection().unwrap();
     assert!(logic.host_object(burton).unwrap().status.detected);
     assert!(
@@ -620,9 +620,9 @@ fn sold_detector_stops_scanning() {
         .create_object("TestInfantry", Team::USA, Vec3::ZERO)
         .expect("detector");
     if let Some(o) = logic.host_object_mut(detector) {
-        o.detector.enabled = true;
-        o.detector.range = 80.0;
-        o.detector.rate_frames = 0;
+        o.sensors.detector.enabled = true;
+        o.sensors.detector.range = 80.0;
+        o.sensors.detector.rate_frames = 0;
         o.set_status_sold(true);
     }
 
@@ -630,12 +630,12 @@ fn sold_detector_stops_scanning() {
         .create_object("TestTank", Team::GLA, Vec3::new(10.0, 0.0, 0.0))
         .expect("stealthed");
     {
-        let frame = logic.frame;
+        let frame = logic.timing.frame;
         let s = logic.host_object_mut(stealth).unwrap();
         s.apply_grant_stealth(frame);
     }
 
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         !logic.host_object(stealth).unwrap().status.detected,
@@ -652,14 +652,14 @@ fn stealth_attack_move_does_not_destalth() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(200.0);
-    burton_tpl.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    burton_tpl.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         innate_stealth: false,
         granted_by_special_power: true,
         forbidden_conditions: crate::game_logic::object::StealthForbiddenConditions::FIRING_WEAPON,
         ..Default::default()
     });
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryColonelBurton".into(), burton_tpl);
 
     let burton = logic
@@ -669,7 +669,7 @@ fn stealth_attack_move_does_not_destalth() {
         let b = logic.host_object_mut(burton).unwrap();
         b.apply_grant_stealth(0);
         b.set_status_stealthed(true);
-        b.stealth_update.allowed_frame = 0;
+        b.sensors.stealth_update.allowed_frame = 0;
         b.set_ai_state(
             AIState::AttackMoving,
             0,
@@ -678,7 +678,7 @@ fn stealth_attack_move_does_not_destalth() {
         b.set_status_attacking(true);
         b.set_status_firing_weapon(false);
     }
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         logic.host_object(burton).unwrap().status.stealthed,
@@ -688,8 +688,8 @@ fn stealth_attack_move_does_not_destalth() {
     {
         let b = logic.host_object_mut(burton).unwrap();
         b.set_status_firing_weapon(true);
-        b.firing.last_fire_slot = 0;
-        b.firing.last_fire_frame = 1;
+        b.armament.firing.last_fire_slot = 0;
+        b.armament.firing.last_fire_frame = 1;
     }
     logic.update_stealth_and_detection().unwrap();
     assert!(
@@ -705,7 +705,7 @@ fn stealth_detector_uses_horizontal_range() {
     logic.add_player(Player::new(2, Team::GLA, "GLA", false));
     ensure_test_infantry_template(&mut logic);
     ensure_test_tank_template(&mut logic);
-    logic.templates.get_mut("TestTank").unwrap().stealth_update =
+    logic.definitions.templates.get_mut("TestTank").unwrap().stealth.stealth_update =
         Some(crate::game_logic::object::StealthUpdateData {
             innate_stealth: false,
             granted_by_special_power: true,
@@ -716,25 +716,25 @@ fn stealth_detector_uses_horizontal_range() {
         .create_object("TestInfantry", Team::USA, Vec3::ZERO)
         .expect("detector");
     if let Some(o) = logic.host_object_mut(detector) {
-        o.detector.enabled = true;
-        o.detector.range = 80.0;
-        o.detector.rate_frames = 0;
+        o.sensors.detector.enabled = true;
+        o.sensors.detector.range = 80.0;
+        o.sensors.detector.rate_frames = 0;
     }
 
     let stealth = logic
         .create_object("TestTank", Team::GLA, Vec3::new(30.0, 400.0, 40.0))
         .expect("airborne stealth");
     {
-        let frame = logic.frame;
+        let frame = logic.timing.frame;
         let s = logic.host_object_mut(stealth).unwrap();
         s.apply_grant_stealth(frame);
     }
 
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(!logic.host_object(stealth).unwrap().status.detected);
-    logic.host_object_mut(detector).unwrap().detector.enabled = false;
-    logic.frame = 2;
+    logic.host_object_mut(detector).unwrap().sensors.detector.enabled = false;
+    logic.timing.frame = 2;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         logic.host_object(stealth).unwrap().status.detected,
@@ -748,8 +748,8 @@ fn riders_attacking_forbidden_requires_exact_attacking_status_not_ai_attack_stat
     logic.add_player(Player::new(0, Team::USA, "USA", true));
     ensure_test_transport_template(&mut logic);
     ensure_test_infantry_template(&mut logic);
-    if let Some(tpl) = logic.templates.get_mut("TestTransport") {
-        tpl.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    if let Some(tpl) = logic.definitions.templates.get_mut("TestTransport") {
+        tpl.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
             stealth_delay_frames: 0,
             forbidden_conditions:
                 crate::game_logic::object::StealthForbiddenConditions::RIDERS_ATTACKING,
@@ -765,7 +765,7 @@ fn riders_attacking_forbidden_requires_exact_attacking_status_not_ai_attack_stat
         .expect("rider");
     assert!(logic.host_object_mut(transport).unwrap().add_occupant(rider));
     {
-        let frame = logic.frame;
+        let frame = logic.timing.frame;
         let r = logic.host_object_mut(rider).unwrap();
         r.set_ai_state(
             AIState::Attacking,
@@ -778,13 +778,13 @@ fn riders_attacking_forbidden_requires_exact_attacking_status_not_ai_attack_stat
     }
     {
         let t = logic.host_object_mut(transport).unwrap();
-        t.passengers.passengers_allowed_to_fire = true;
-        t.concealment.innate_stealth = true;
-        t.stealth_update.allowed_frame = 0;
+        t.transit.passengers.passengers_allowed_to_fire = true;
+        t.sensors.concealment.innate_stealth = true;
+        t.sensors.stealth_update.allowed_frame = 0;
         t.set_status_stealthed(false);
     }
 
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         logic.host_object(transport).unwrap().status.stealthed,
@@ -795,7 +795,7 @@ fn riders_attacking_forbidden_requires_exact_attacking_status_not_ai_attack_stat
         .host_object_mut(rider)
         .unwrap()
         .set_status_firing_weapon(true);
-    logic.frame = 2;
+    logic.timing.frame = 2;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         logic.host_object(transport).unwrap().status.stealthed,
@@ -803,7 +803,7 @@ fn riders_attacking_forbidden_requires_exact_attacking_status_not_ai_attack_stat
     );
 
     logic.host_object_mut(rider).unwrap().set_status_attacking(true);
-    logic.frame = 3;
+    logic.timing.frame = 3;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         !logic.host_object(transport).unwrap().status.stealthed,
@@ -876,10 +876,10 @@ fn detector_direct_scan_requires_target_stealth_update_module() {
     logic
         .create_object("DetectorFixture", Team::USA, Vec3::ZERO)
         .unwrap();
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     let target = logic.host_object(bare_stealth).unwrap();
-    assert_eq!(target.stealth_update.detection_expires_frame, 0);
+    assert_eq!(target.sensors.stealth_update.detection_expires_frame, 0);
     assert!(
         logic
             .queued_audio_events
@@ -908,12 +908,12 @@ fn detector_scans_stealth_module_riders_even_when_currently_unstealthed() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::StealthGarrison)
         .set_health(100.0);
-    rider_tpl.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    rider_tpl.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         innate_stealth: false,
         ..Default::default()
     });
     logic
-        .templates
+        .definitions.templates
         .insert("GLAInfantryRebelStealthModule".into(), rider_tpl);
 
     let bunker = logic
@@ -932,15 +932,15 @@ fn detector_scans_stealth_module_riders_even_when_currently_unstealthed() {
         .create_object("TestInfantry", Team::GLA, Vec3::new(5.0, 0.0, 0.0))
         .expect("detector");
     if let Some(o) = logic.host_object_mut(detector) {
-        o.detector.enabled = true;
-        o.detector.range = 80.0;
-        o.detector.rate_frames = 15;
+        o.sensors.detector.enabled = true;
+        o.sensors.detector.range = 80.0;
+        o.sensors.detector.rate_frames = 15;
     }
 
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(
-        logic.host_object(rider).unwrap().stealth_update.detection_expires_frame > logic.frame,
+        logic.host_object(rider).unwrap().sensors.stealth_update.detection_expires_frame > logic.timing.frame,
         "C++ scans contained riders by StealthUpdate ownership, not current STEALTHED state"
     );
 }
@@ -963,10 +963,10 @@ fn detector_scan_queues_ir_ping_and_heat_vision() {
         .create_object("DetectorFixture", Team::USA, Vec3::ZERO)
         .unwrap();
 
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     let target = logic.host_object(burton).unwrap();
-    assert!(target.stealth_update.detection_expires_frame > logic.frame);
+    assert!(target.sensors.stealth_update.detection_expires_frame > logic.timing.frame);
     assert_eq!(target.pending_second_material_pass(), Some(1.0));
     assert!(
         logic

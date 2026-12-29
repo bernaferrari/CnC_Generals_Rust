@@ -362,7 +362,7 @@ impl SimSession {
 
         let logic = self.skirmish.logic_mut();
         let templates_ci: HashMap<String, String> = logic
-            .templates
+            .definitions.templates
             .keys()
             .map(|k| (k.to_ascii_lowercase(), k.clone()))
             .collect();
@@ -408,9 +408,9 @@ impl SimSession {
             }
 
             let tmpl = logic
-                .templates
+                .definitions.templates
                 .get(&obj.template)
-                .or_else(|| templates_ci.get(&t_lower).and_then(|k| logic.templates.get(k)));
+                .or_else(|| templates_ci.get(&t_lower).and_then(|k| logic.definitions.templates.get(k)));
 
             let is_shrubbery = tmpl.is_some_and(|t| t.is_kind_of(KindOf::Shrubbery));
             let scale = tmpl.map_or(1.0, |t| if t.asset_scale > 0.05 { t.asset_scale } else { 1.0 });
@@ -830,11 +830,11 @@ impl SimSession {
         let seen = |p: Vec3| {
             p.is_finite()
                 && (pf.fow_shell_bypass
-                    || pf.fow_grid.state_at_world_xy(p.x, p.z)
+                    || pf.visibility.fow_grid.state_at_world_xy(p.x, p.z)
                         == generals_main::fow_rendering::PresentationFowGrid::CELL_VISIBLE)
         };
         let projectiles = pf
-            .projectiles
+            .effects.projectiles
             .iter()
             .filter(|p| seen(p.position))
             .map(|p| WireProjectile {
@@ -853,7 +853,7 @@ impl SimSession {
         let world = self.skirmish.logic();
         let exhaust = crate::combat::suppressed_exhaust_ids(pf, world);
         let particle_systems = pf
-            .particle_systems
+            .effects.particle_systems
             .iter()
             .filter(|p| p.active && seen(p.position) && !exhaust.contains(&p.id))
             .map(|p| WireParticleSystem {
@@ -868,7 +868,7 @@ impl SimSession {
             .collect();
 
         let laser_beams = pf
-            .laser_beams
+            .effects.laser_beams
             .iter()
             .map(|b| WireLaserBeam {
                 beam_index: b.beam_index,
@@ -900,7 +900,7 @@ impl SimSession {
             .collect();
 
         let scene_lines = pf
-            .scene_lines
+            .effects.scene_lines
             .iter()
             .map(|l| WireSceneLine {
                 start: [l.start.0, l.start.1, l.start.2],
@@ -914,7 +914,7 @@ impl SimSession {
             .collect();
 
         let projectile_streams = pf
-            .projectile_streams
+            .effects.projectile_streams
             .iter()
             .map(|s| WireProjectileStream {
                 shooter_id: s.shooter_id.0,
@@ -927,7 +927,7 @@ impl SimSession {
             .collect();
 
         let floating_texts = pf
-            .floating_texts
+            .effects.floating_texts
             .iter()
             .filter(|t| t.is_active_at(pf.frame.0))
             .map(|t| WireFloatingText {
@@ -953,7 +953,7 @@ impl SimSession {
         let dynamic_lights: Vec<WireDynamicLight> = Vec::new();
 
         let fow_grid = {
-            let ps = &pf.projected_shroud;
+            let ps = &pf.visibility.projected_shroud;
             if ps.active && ps.texture_width > 0 && ps.texture_height > 0 && !ps.texels.is_empty() {
                 let key = (hash_bytes(&ps.texels), pf.fow_shell_bypass);
                 if force_fow || Some(key) != self.last_fow_texels_hash {
@@ -985,12 +985,12 @@ impl SimSession {
         };
 
         let camera_commands = WireCameraCommands {
-            focus: pf.camera_focus,
-            zoom: pf.camera_zoom.map(|(a, b)| [a, b]),
-            pitch: pf.camera_pitch.map(|(a, b)| [a, b]),
-            rotate: pf.camera_rotate.map(|(a, b)| [a, b]),
+            focus: pf.camera.focus,
+            zoom: pf.camera.zoom.map(|(a, b)| [a, b]),
+            pitch: pf.camera.pitch.map(|(a, b)| [a, b]),
+            rotate: pf.camera.rotate.map(|(a, b)| [a, b]),
             shakers: pf
-                .camera_shakers
+                .camera.shakers
                 .iter()
                 .map(|(epicenter, amplitude, duration, radius)| WireCameraShaker {
                     epicenter: *epicenter,
@@ -999,28 +999,28 @@ impl SimSession {
                     radius: *radius,
                 })
                 .collect(),
-            bw_mode: pf.camera_bw_mode,
-            fade_type: pf.camera_fade.fade,
-            fade_intensity: pf.camera_fade.intensity,
-            fade_diffuse: pf.camera_fade.diffuse,
+            bw_mode: pf.camera.bw_mode,
+            fade_type: pf.camera.fade.fade,
+            fade_intensity: pf.camera.fade.intensity,
+            fade_diffuse: pf.camera.fade.diffuse,
         };
 
         let hud = WireHud {
             actions: crate::actions::actions(pf, world),
-            rank: pf.local_rank_level,
-            rank_progress: pf.local_rank_progress_percent,
-            promotion_points: pf.local_science_purchase_points,
-            total_play_time_seconds: pf.total_play_time_seconds,
-            local_player_id: pf.local_player_id,
-            local_team: format!("{:?}", pf.local_team),
-            local_team_base_position: pf.local_team_base_position.map(|v| v.to_array()),
-            local_supplies: pf.local_supplies,
-            local_power: pf.local_power,
-            local_power_produced: pf.local_power_produced,
-            local_power_consumed: pf.local_power_consumed,
-            local_color_rgb: [pf.local_color_rgb.0, pf.local_color_rgb.1, pf.local_color_rgb.2],
-            local_is_alive: pf.local_is_alive,
-            radar_ui_enabled: pf.radar_ui_enabled,
+            rank: pf.local.rank_level,
+            rank_progress: pf.local.rank_progress_percent,
+            promotion_points: pf.local.science_purchase_points,
+            total_play_time_seconds: pf.match_info.total_play_time_seconds,
+            local_player_id: pf.local.player_id,
+            local_team: format!("{:?}", pf.local.team),
+            local_team_base_position: pf.local.team_base_position.map(|v| v.to_array()),
+            local_supplies: pf.local.supplies,
+            local_power: pf.local.power,
+            local_power_produced: pf.local.power_produced,
+            local_power_consumed: pf.local.power_consumed,
+            local_color_rgb: [pf.local.color_rgb.0, pf.local.color_rgb.1, pf.local.color_rgb.2],
+            local_is_alive: pf.local.is_alive,
+            radar_ui_enabled: pf.indicators.radar_ui_enabled,
             selected: self.selected_ids.clone(),
             players: pf
                 .players
@@ -1037,7 +1037,7 @@ impl SimSession {
                 })
                 .collect(),
             can_make_cameos: pf
-                .can_make_cameos
+                .commands.can_make_cameos
                 .iter()
                 .map(|c| WireCameo {
                     template_name: c.template_name.clone(),
@@ -1048,9 +1048,9 @@ impl SimSession {
                     buildable_hidden: c.buildable_hidden,
                 })
                 .collect(),
-            can_make_producer_id: pf.can_make_producer_id,
+            can_make_producer_id: pf.commands.can_make_producer_id,
             superweapon_timers: pf
-                .superweapon_timers
+                .indicators.superweapon_timers
                 .iter()
                 .map(|s| WireSuperweaponTimer {
                     name: s.name.clone(),
@@ -1061,15 +1061,15 @@ impl SimSession {
                     ready: s.ready,
                 })
                 .collect(),
-            match_over: pf.match_over,
-            victory_label: pf.victory_label.clone(),
+            match_over: pf.match_info.match_over,
+            victory_label: pf.match_info.victory_label.clone(),
         };
 
         let strikes = world.special_power_strikes();
         WireFrame {
             world_revision: self.world_revision,
             frame: pf.frame.0,
-            time_seconds: pf.total_play_time_seconds,
+            time_seconds: pf.match_info.total_play_time_seconds,
             sim_paused: self.sim_paused,
             sim_speed: self.sim_speed,
             local_player_id: self.local_player_id,
@@ -1449,7 +1449,7 @@ pub fn build_wire_world(
         world_max: env.world_max,
         initial_camera_position: env
             .initial_camera_position
-            .or_else(|| pf.local_team_base_position.map(|v| v.to_array())),
+            .or_else(|| pf.local.team_base_position.map(|v| v.to_array())),
         is_snow: env.is_snow,
         is_night: env.is_night,
         heightmap,

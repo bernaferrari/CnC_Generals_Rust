@@ -22,9 +22,9 @@ impl Object {
             return self.selected_weapon_name(slot);
         }
         match slot {
-            0 => self.thing.template.primary_weapon_name.as_deref(),
-            1 => self.thing.template.secondary_weapon_name.as_deref(),
-            2 => self.thing.template.tertiary_weapon_name.as_deref(),
+            0 => self.thing.template.weapons.primary_weapon_name.as_deref(),
+            1 => self.thing.template.weapons.secondary_weapon_name.as_deref(),
+            2 => self.thing.template.weapons.tertiary_weapon_name.as_deref(),
             _ => None,
         }
     }
@@ -46,7 +46,7 @@ impl Object {
 
         let shots_per_barrel = self.shots_per_barrel_for_slot(slot);
         let source = self.weapon_barrel_source_name_for_slot(slot).map(str::to_owned);
-        let state = &mut self.firing.weapon_instances[index];
+        let state = &mut self.armament.firing.weapon_instances[index];
         state.bind_source(source.as_deref(), shots_per_barrel);
         Some(state)
     }
@@ -55,14 +55,14 @@ impl Object {
     /// accepted shot.  `None` rejects unavailable slots rather than inventing
     /// a visual/event identity for a missing weapon.
     pub fn fired_barrel_for_slot(&mut self, slot: u8) -> Option<u8> {
-        self.weapon_slot(slot)?;
+        self.armament.slot(slot)?;
         let state = self.ensure_weapon_barrel_state_for_slot(slot)?;
         Some(state.fired_barrel())
     }
 
     /// Advance only the concrete slot which just fired.
     pub fn advance_weapon_barrel_after_shot(&mut self, slot: u8) {
-        if self.weapon_slot(slot).is_none() {
+        if self.armament.slot(slot).is_none() {
             return;
         }
         if let Some(state) = self.ensure_weapon_barrel_state_for_slot(slot) {
@@ -83,17 +83,17 @@ impl Object {
 
     /// Runtime state for snapshot capture and focused visual consumers.
     pub fn weapon_barrel_state_for_slot(&self, slot: u8) -> Option<&WeaponInstanceState> {
-        self.firing.weapon_instances.get(usize::from(slot))
+        self.armament.firing.weapon_instances.get(usize::from(slot))
     }
 
     pub(in crate::game_logic) fn weapon_instance_revision(&self, slot: u8) -> Option<u64> {
-        self.weapon_slot(slot)?;
+        self.armament.slot(slot)?;
         self.weapon_barrel_state_for_slot(slot).map(WeaponInstanceState::instance_revision)
     }
 
     /// Snapshot the mutable cursor against the currently selected weapon.
     pub fn weapon_barrel_cursor_for_snapshot(&self, slot: u8) -> Option<(u8, u32)> {
-        let state = self.firing.weapon_instances.get(usize::from(slot))?;
+        let state = self.armament.firing.weapon_instances.get(usize::from(slot))?;
         Some(state.cursor_for_snapshot(
             self.weapon_barrel_source_name_for_slot(slot),
             self.shots_per_barrel_for_slot(slot),
@@ -122,7 +122,7 @@ impl Object {
     /// caller first compares active source identities so ordinary flag writes
     /// that leave the set unchanged do not erase a live firing sequence.
     pub fn reset_weapon_barrel_states(&mut self) {
-        for state in &mut self.firing.weapon_instances {
+        for state in &mut self.armament.firing.weapon_instances {
             state.replace_weapon_instance();
         }
     }
@@ -133,7 +133,7 @@ impl Object {
     /// upgrades have no such identity, so they must say that a new instance
     /// was installed instead of inheriting an old barrel cursor.
     pub fn reset_weapon_barrel_state_for_slot(&mut self, slot: u8) {
-        if let Some(state) = self.firing.weapon_instances.get_mut(usize::from(slot)) {
+        if let Some(state) = self.armament.firing.weapon_instances.get_mut(usize::from(slot)) {
             state.replace_weapon_instance();
         }
     }
@@ -149,9 +149,9 @@ impl Object {
     /// example a horde bonus): that must retain the current cursor.
     pub fn replace_weapon_set_slot(&mut self, slot: u8, weapon: Option<Weapon>) -> bool {
         match slot {
-            0 => self.weapon = weapon,
-            1 => self.secondary_weapon = weapon,
-            2 => self.tertiary_weapon = weapon,
+            0 => self.armament.weapon = weapon,
+            1 => self.armament.secondary_weapon = weapon.map(Box::new),
+            2 => self.armament.tertiary_weapon = weapon.map(Box::new),
             _ => return false,
         }
         self.reset_weapon_barrel_state_for_slot(slot);

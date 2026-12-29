@@ -130,8 +130,8 @@ fn authored_beacon_cap_and_template_are_session_owned_through_admission_and_rese
     assert!(place(&mut two, 1, 11.0, "two") == CommandResult::Success);
     let id = *one.host_objects().registered_keys().next().unwrap();
     assert_eq!(*two.host_objects().registered_keys().next().unwrap(), id);
-    assert_eq!(one.host_object(id).unwrap().template_name, "SignalGlyph");
-    assert_eq!(two.host_object(id).unwrap().template_name, "RallyMarker");
+    assert_eq!(one.host_object(id).unwrap().identity.template_name, "SignalGlyph");
+    assert_eq!(two.host_object(id).unwrap().identity.template_name, "RallyMarker");
     assert!(host_object_is_beacon(&one, id));
     assert!(host_object_is_beacon(&two, id));
     assert_eq!(host_beacon_caption(&one, id).as_deref(), Some("one"));

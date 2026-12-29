@@ -52,19 +52,19 @@ fn spending_and_credit_publish_in_order_from_the_players_balance() {
         player.credit_supplies(123, receipts);
         assert_eq!(player.effective_supplies(), 198);
     }
-    assert_eq!(initial.local_supplies, 150);
+    assert_eq!(initial.local.supplies, 150);
     world.complete_presentation_observations();
     world.complete_presentation_observations();
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    assert_eq!(frame.local_supplies, 198);
+    assert_eq!(frame.local.supplies, 198);
     assert_eq!(
         published_economy(&frame),
         [(0, 50, 0), (0, 75, 0), (0, 198, 0)]
     );
     let again = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     assert!(published_economy(&again).is_empty());
-    assert_eq!(again.local_supplies, 198);
-    assert_eq!(initial.local_supplies, 150);
+    assert_eq!(again.local.supplies, 198);
+    assert_eq!(initial.local.supplies, 150);
 }
 
 #[test]
@@ -86,11 +86,11 @@ fn stolen_cash_debits_and_credits_the_exact_controllers() {
 
     peer.complete_presentation_observations();
     let foreign = PresentationFrame::try_build_from_logic(&mut peer, 1).unwrap();
-    assert_eq!(foreign.local_supplies, 100);
+    assert_eq!(foreign.local.supplies, 100);
     assert!(published_economy(&foreign).is_empty());
     world.complete_presentation_observations();
     let received = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
-    assert_eq!(received.local_supplies, 600);
+    assert_eq!(received.local.supplies, 600);
     assert_eq!(
         published_economy(&received),
         [(0, 450, 0), (1, 150, 0), (0, 0, 0), (1, 600, 0)]
@@ -133,17 +133,17 @@ fn resource_update_publishes_each_players_authored_energy() {
     let other = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
     assert_eq!(
         (
-            first.local_power_produced,
-            first.local_power_consumed,
-            first.local_power
+            first.local.power_produced,
+            first.local.power_consumed,
+            first.local.power
         ),
         (40, 10, 30)
     );
     assert_eq!(
         (
-            other.local_power_produced,
-            other.local_power_consumed,
-            other.local_power
+            other.local.power_produced,
+            other.local.power_consumed,
+            other.local.power
         ),
         (0, 10, -10)
     );

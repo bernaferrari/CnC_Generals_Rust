@@ -55,8 +55,8 @@ fn team_override_allies_one_named_team() {
     src.owner_player_id = Some(0);
     let mut convoy = Object::new(tmpl.clone(), ObjectId(2), Team::GLA);
     convoy.owner_player_id = Some(1);
-    convoy.team_instance_name = "CivilianConvoy".into();
-    convoy.team_instance_id = Some(42);
+    convoy.identity.team_instance_name = "CivilianConvoy".into();
+    convoy.identity.team_instance_id = Some(42);
     let mut other = Object::new(tmpl, ObjectId(3), Team::GLA);
     other.owner_player_id = Some(1);
 
@@ -101,12 +101,12 @@ fn team_set_override_relation_to_team_beats_player_map() {
     tmpl.add_kind_of(KindOf::Infantry);
     let mut src = Object::new(tmpl.clone(), ObjectId(1), Team::USA);
     src.owner_player_id = Some(0);
-    src.team_instance_name = "RangerTeam".into();
-    src.team_instance_id = Some(source_id);
+    src.identity.team_instance_name = "RangerTeam".into();
+    src.identity.team_instance_id = Some(source_id);
     let mut convoy = Object::new(tmpl.clone(), ObjectId(2), Team::GLA);
     convoy.owner_player_id = Some(1);
-    convoy.team_instance_name = "CivilianConvoy".into();
-    convoy.team_instance_id = Some(target_id);
+    convoy.identity.team_instance_name = "CivilianConvoy".into();
+    convoy.identity.team_instance_id = Some(target_id);
     let mut other = Object::new(tmpl, ObjectId(3), Team::GLA);
     other.owner_player_id = Some(1);
 

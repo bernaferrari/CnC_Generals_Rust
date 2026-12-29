@@ -10,17 +10,17 @@ impl Object {
     #[cfg(test)]
     pub(crate) fn new_simple(id: ObjectId, object_type: ObjectType, template_name: String) -> Self {
         let mut object = Self::new(ThingTemplate::new(&template_name), id, Team::Neutral);
-        object.object_type = object_type;
+        object.identity.object_type = object_type;
         object
     }
 
     pub fn new_under_construction(template: ThingTemplate, id: ObjectId, team: Team) -> Self {
         let mut obj = Self::new(template, id, team);
-        obj.construction.percent = 0.0;
+        obj.work.construction.percent = 0.0;
         obj.set_status_under_construction(true);
         // C++ DozerAIUpdate::construct (DozerAIUpdate.cpp:1706-1708):
         // newly constructed objects start at one hit point.
-        obj.internal_change_health(1.0 - obj.health.current);
+        obj.internal_change_health(1.0 - obj.active_body_ledger.health.current);
 
         obj
     }
@@ -30,7 +30,7 @@ impl Object {
 /// else GameData DefaultOcclusionDelay 3000ms → 90f.
 fn template_occlusion_delay_frames(template: &ThingTemplate) -> u32 {
     template
-        .receiving_client_template
+        .draw.receiving_client_template
         .as_ref()
         .map(|definition| definition.occlusion_delay_frames())
         .unwrap_or(

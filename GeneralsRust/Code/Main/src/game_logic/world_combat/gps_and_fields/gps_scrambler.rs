@@ -39,7 +39,7 @@ impl GameLogic {
             in_gps_scrambler_radius_2d, is_legal_gps_scrambler_target,
         };
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let center = (location.x, location.z);
 
         let caster_team = caster_id
@@ -135,8 +135,8 @@ impl GameLogic {
             presentation_effects,
         );
 
-        let entry_id = self.tactical_powers.gps_scramblers.alloc_id();
-        self.tactical_powers.gps_scramblers.record_activation(HostGpsScrambler {
+        let entry_id = self.special_ops.tactical_powers.gps_scramblers.alloc_id();
+        self.special_ops.tactical_powers.gps_scramblers.record_activation(HostGpsScrambler {
             id: entry_id,
             player_id,
             location,
@@ -157,7 +157,7 @@ impl GameLogic {
                 .with_position(location)
                 .with_priority(180),
         );
-        let _ = self.combat_particles.spawn(
+        let _ = self.weapons.combat_particles.spawn(
             CombatParticleKind::WeaponImpact,
             location,
             frame,

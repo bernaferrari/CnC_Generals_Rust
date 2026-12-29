@@ -7,20 +7,20 @@ fn completed_scalar_end_survives_v8_save_before_missing_replacement_tracking() {
     let (mut restored, _, restored_b) = fixture();
     let (peer, _, _) = fixture();
     let peer_before = peer.capture_camera_continuation().unwrap();
-    track(&mut source, &peer.scripting.mission_scripts, "FocusScout", 0.132, 0.);
+    track(&mut source, &peer.scenario.scripting.mission_scripts, "FocusScout", 0.132, 0.);
     offer(&mut source);
     actions(
         &mut source,
-        &peer.scripting.mission_scripts,
+        &peer.scenario.scripting.mission_scripts,
         vec![reals(
             ScriptActionType::RotateCamera,
             &[0.25, 0.033, 0., 0.],
         )],
     );
     offer(&mut source);
-    assert!(!source.session_view.camera.rotation_registers.active());
+    assert!(!source.view.session_view.camera.rotation_registers.active());
     let words = source
-        .session_view
+        .view.session_view
         .camera
         .rotation_registers
         .initialized_source_words()
@@ -28,25 +28,25 @@ fn completed_scalar_end_survives_v8_save_before_missing_replacement_tracking() {
     assert_eq!([words[2], words[3]], [50f32.to_bits(), 15f32.to_bits()]);
     assert_eq!(
         words[1],
-        source.session_view.camera.camera_yaw_radians.to_bits()
+        source.view.session_view.camera.camera_yaw_radians.to_bits()
     );
     let saved = source.capture_camera_continuation().unwrap();
     restored
         .admit_camera_continuation(GameLogic::decode_camera_continuation(&saved).unwrap())
         .unwrap();
     restored
-        .install_owned_script_engine(engine(restored.scripting.mission_scripts.clone(), ScriptList::new()));
+        .install_owned_script_engine(engine(restored.scenario.scripting.mission_scripts.clone(), ScriptList::new()));
     assert_eq!(restored.capture_camera_continuation().unwrap(), saved);
     for owner in [&mut source, &mut restored] {
         track(
             owner,
-            &peer.scripting.mission_scripts,
+            &peer.scenario.scripting.mission_scripts,
             "ReplacementScout",
             0.132,
             0.066,
         );
         let replacement = owner
-            .session_view
+            .view.session_view
             .camera
             .rotation_registers
             .initialized_source_words()
@@ -74,10 +74,10 @@ fn completed_scalar_end_survives_v8_save_before_missing_replacement_tracking() {
 fn actual_same_instance_reset_retains_initialized_payload_and_v8_scalar_future() {
     let (mut source, _, _) = fixture();
     let (peer, _, _) = fixture();
-    track(&mut source, &peer.scripting.mission_scripts, "FocusScout", 0.132, 0.);
+    track(&mut source, &peer.scenario.scripting.mission_scripts, "FocusScout", 0.132, 0.);
     offer(&mut source);
     let words = source
-        .session_view
+        .view.session_view
         .camera
         .rotation_registers
         .initialized_source_words()
@@ -87,10 +87,10 @@ fn actual_same_instance_reset_retains_initialized_payload_and_v8_scalar_future()
         source.objects.registered_is_empty(),
         "exercise actual world reset, not only camera cancellation"
     );
-    assert!(!source.session_view.camera.rotation_registers.active());
+    assert!(!source.view.session_view.camera.rotation_registers.active());
     assert_eq!(
         source
-            .session_view
+            .view.session_view
             .camera
             .rotation_registers
             .initialized_source_words(),
@@ -104,8 +104,8 @@ fn actual_same_instance_reset_retains_initialized_payload_and_v8_scalar_future()
     assert_eq!(restored.capture_camera_continuation().unwrap(), saved);
     for owner in [&mut source, &mut restored] {
         owner
-            .session_view
-            .install_rotate(0.25, 0.132, 0., 0., owner.script_view.visual_speed_multiplier);
+            .view.session_view
+            .install_rotate(0.25, 0.132, 0., 0., owner.mission.script_view.visual_speed_multiplier);
     }
     for _ in 0..4 {
         offer(&mut source);
@@ -115,7 +115,7 @@ fn actual_same_instance_reset_retains_initialized_payload_and_v8_scalar_future()
             restored.capture_camera_continuation().unwrap()
         );
         let retained = source
-            .session_view
+            .view.session_view
             .camera
             .rotation_registers
             .initialized_source_words()

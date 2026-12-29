@@ -62,14 +62,14 @@ impl MarchGoal {
         // Climb flags live in moveTowardsPositionClimb, after the blocked return.
         let mut speed =
             angle_position_goal.map_or(cruise, |goal| goal.speed);
-        if angle_position_goal.is_none() && obj.locomotor.desired_speed < speed {
-            speed = obj.locomotor.desired_speed.max(0.0);
+        if angle_position_goal.is_none() && obj.motion.locomotor.desired_speed < speed {
+            speed = obj.motion.locomotor.desired_speed.max(0.0);
         }
         // C++ POSITION_EXPLICIT skips only the bump-speed cap
         // (AIUpdate.cpp:2197). It still calls locoUpdate with
         // &blocked ( :2149 ), so the scrub and pivot run.
         if angle_position_goal.is_none()
-            && obj.locomotor.locomotor_goal_type != LocoGoalType::PositionExplicit
+            && obj.motion.locomotor.locomotor_goal_type != LocoGoalType::PositionExplicit
         {
             let speed_decision = obj.decide_do_locomotor_blocked_speed(speed);
             // AIUpdate.cpp:2208 else. Do not clear when the cap branch ran.
@@ -79,7 +79,7 @@ impl MarchGoal {
             speed = speed_decision.speed;
         }
         if outcome.blocked {
-            let air = (obj.locomotor.locomotor_surfaces & generals_sim::pathfinding::SURFACE_AIR) != 0;
+            let air = (obj.motion.locomotor.locomotor_surfaces & generals_sim::pathfinding::SURFACE_AIR) != 0;
             let airborne =
                 air && obj.height_treats_as_airborne(current_pos.y - ground_y - deck_drop);
             // AIUpdate.cpp:2270 clamps whenever this frame's
@@ -87,8 +87,8 @@ impl MarchGoal {
             // desiredSpeed > velocity clear at Locomotor.cpp:1018.
             if speed > obj.physical_velocity().length() || airborne {
                 outcome.blocked = false;
-                if obj.blocking.num_frames_blocked > 1 {
-                    obj.blocking.num_frames_blocked = 1;
+                if obj.motion.blocking.num_frames_blocked > 1 {
+                    obj.motion.blocking.num_frames_blocked = 1;
                 }
             }
         }
@@ -113,7 +113,7 @@ impl MarchGoal {
         } = *self;
         let current_pos = obj.get_position();
         // C++ moveTowardsPositionClimb (Locomotor.cpp:1704-1739) only if the blocked check did not return.
-        if matches!(obj.locomotor.loco_appearance, LocomotorAppearance::Climber) {
+        if matches!(obj.motion.locomotor.loco_appearance, LocomotorAppearance::Climber) {
             // A blocked line-check returns the segment start,
             // whose Y is the unit. C++ dz uses goalPos.z
             // (Locomotor.cpp:1710), the path node.
@@ -147,16 +147,16 @@ impl MarchGoal {
         // into locoUpdate, so the clear and the 2× raise both
         // see it (AIUpdate.cpp:2219, Locomotor.cpp:941 and :985).
         if angle_position_goal.is_none() {
-            on_path_dist += obj.navigation.path_extra_distance.max(0.0);
+            on_path_dist += obj.motion.navigation.path_extra_distance.max(0.0);
         }
-        if obj.locomotor.locomotor_goal_type == LocoGoalType::PositionExplicit {
+        if obj.motion.locomotor.locomotor_goal_type == LocoGoalType::PositionExplicit {
             // C++ AIUpdate.cpp:2150. Explicit goals pass 0, not the path.
             on_path_dist = aim.departure.map_or(0., |_| dist);
         }
         // C++ reads OBJECT_STATUS_BRAKING before setStatus.
         // Far-clear and the 2× raise update the locomotor flag
         // only; the pose cheat must keep this earlier value.
-        let was_braking = obj.locomotor.is_braking;
+        let was_braking = obj.motion.locomotor.is_braking;
         // C++ Locomotor.cpp:941-946 — far-from-goal IS_BRAKING
         // clear is unconditional (NO_SLOW_DOWN only skips the
         // appearance approach-brake, not this un-latch).
@@ -165,15 +165,15 @@ impl MarchGoal {
             rates.cruise,
             rates.braking,
         ) {
-            obj.locomotor.is_braking = false;
-            obj.locomotor.braking_factor = 1.0;
+            obj.motion.locomotor.is_braking = false;
+            obj.motion.locomotor.braking_factor = 1.0;
         }
         on_path_dist = obj.raise_on_path_dist_to_goal(dist, on_path_dist);
         // C++ Locomotor.cpp:1047-1049 is after the :989 2× latch.
         // Wings clear wins, including when the unit is close.
         // was_braking already sampled the pose bit.
-        if matches!(obj.locomotor.loco_appearance, LocomotorAppearance::Wings) {
-            obj.locomotor.is_braking = false;
+        if matches!(obj.motion.locomotor.loco_appearance, LocomotorAppearance::Wings) {
+            obj.motion.locomotor.is_braking = false;
         }
 
         Approach {
@@ -224,11 +224,11 @@ impl GameLogic {
             return Ok(false);
         };
         obj.scrub_velocity_2d(speed);
-        if obj.locomotor.wander_width_factor == 0.0 {
+        if obj.motion.locomotor.wander_width_factor == 0.0 {
             // C++ Locomotor.cpp:1035: blocked stays set only
             // while the pivot yaw is not TURN_NONE. AIUpdate.cpp:2270
             // then clamps m_blockedFrames back to 1.
-            let max_turn = obj.march_turn_rate(self.motion_rules) * dt;
+            let max_turn = obj.march_turn_rate(self.rules.motion_rules) * dt;
             let _ = obj;
             let Some((turning, _)) = self.rotate_owned_pivot_with_effects(
                 id,
@@ -247,8 +247,8 @@ impl GameLogic {
 
             if turning == crate::game_logic::PhysicsTurningType::TurnNone {
                 outcome.blocked = false;
-                if obj.blocking.num_frames_blocked > 1 {
-                    obj.blocking.num_frames_blocked = 1;
+                if obj.motion.blocking.num_frames_blocked > 1 {
+                    obj.motion.blocking.num_frames_blocked = 1;
                 }
             }
         }
@@ -256,7 +256,7 @@ impl GameLogic {
         if self.stamp_stopped_motion(id, goal, effects)?
             && let Some(obj) = self.objects.get_mut(&id)
         {
-            obj.blocking.cur_max_blocked_speed = 999_999.0;
+            obj.motion.blocking.cur_max_blocked_speed = 999_999.0;
         }
         Ok(false)
     }
@@ -284,11 +284,11 @@ impl GameLogic {
         // applies handleBehaviorZ(goal) once after appearance.
         let position_goal = angle_position_goal.is_some()
             || matches!(
-                obj.locomotor.locomotor_goal_type,
+                obj.motion.locomotor.locomotor_goal_type,
                 LocoGoalType::PositionOnPath | LocoGoalType::PositionExplicit
             );
         if position_goal {
-            obj.locomotor.maintain_pos_valid = false;
+            obj.motion.locomotor.maintain_pos_valid = false;
         }
         let _ = obj;
         if !self.maintain_owned_locomotor_appearance_with_effects(
@@ -307,7 +307,7 @@ impl GameLogic {
         let goal_y = if position_goal {
             Some(target_pos.y)
         } else {
-            obj.locomotor.maintain_pos.map(|p| p.y)
+            obj.motion.locomotor.maintain_pos.map(|p| p.y)
         };
         let z_goal = goal_y;
         let _ = obj;
@@ -324,7 +324,7 @@ impl GameLogic {
         if generals_sim::object::friend_ending_move_ordered(
             generals_sim::object::MovementCompletionFacts {
                 angle_position_goal: angle_position_goal.is_some(),
-                explicit_position_goal: obj.locomotor.locomotor_goal_type == LocoGoalType::PositionExplicit,
+                explicit_position_goal: obj.motion.locomotor.locomotor_goal_type == LocoGoalType::PositionExplicit,
                 move_state: matches!(obj.ai_state(), AIState::Moving),
                 attack_move_state: matches!(obj.ai_state(), AIState::AttackMoving),
                 temporary_move: obj.has_temporary_ai_move(),
@@ -399,7 +399,7 @@ impl MarchAim {
 
 impl Object {
     pub(in crate::game_logic) fn needs_turning_room(&self) -> bool {
-        self.blocking.standstill.1 >= 10 && self.blocking.ignored_obstacle_id.is_none()
+        self.motion.blocking.standstill.1 >= 10 && self.motion.blocking.ignored_obstacle_id.is_none()
     }
 }
 
@@ -432,11 +432,11 @@ impl GameLogic {
             ..
         } = approach;
         let surface_y = movement_terrain(
-            &self.world_services,
+            &self.services.world_services,
             &self.pathfinding_system.grid,
-            self.terrain.as_ref(),
+            self.battle.terrain.as_ref(),
         )
-        .surface_at(obj.get_position(), obj.surface.ground_height);
+        .surface_at(obj.get_position(), obj.motion.surface.ground_height);
         if !self.move_owned_thrust_with_effects(
             id,
             target_pos,
@@ -475,15 +475,15 @@ impl GameLogic {
     ) -> Option<MarchAim> {
         let current_pos = obj.get_position();
         let mut flat_target = goal.target_pos.with_y(current_pos.y);
-        if obj.locomotor.loco_appearance == LocomotorAppearance::Climber
+        if obj.motion.locomotor.loco_appearance == LocomotorAppearance::Climber
             && (flat_target - current_pos).xz().length_squared() < 1.0e-4
             && let Some(node) = obj.movement.current_path_position()
         {
             flat_target = node.with_y(current_pos.y);
         }
         // Hover departures translate independently of fuselage yaw.
-        let departure = if goal.angle_position_goal.is_none() && self.motion_rules.enhanced() {
-            hover_departure(obj, current_pos, goal.target_pos.y, self.frame)
+        let departure = if goal.angle_position_goal.is_none() && self.rules.motion_rules.enhanced() {
+            hover_departure(obj, current_pos, goal.target_pos.y, self.timing.frame)
         } else {
             None
         };
@@ -502,11 +502,11 @@ impl GameLogic {
     }
 
     fn drive_rates(&self, obj: &Object, grip: f32, ground_y: f32) -> DriveRates {
-        let tracked = obj.locomotor.loco_appearance == LocomotorAppearance::Treads;
-        let (cruise, acceleration, braking) = obj.drive_limits(self.motion_rules);
+        let tracked = obj.motion.locomotor.loco_appearance == LocomotorAppearance::Treads;
+        let (cruise, acceleration, braking) = obj.drive_limits(self.rules.motion_rules);
         let braking = braking
             * crate::game_logic::ground_surface::braking_bite(grip, tracked);
-        let sides = obj.side_grip(self.motion_rules, self.environment.ground_surface.as_ref(), ground_y);
+        let sides = obj.side_grip(self.rules.motion_rules, self.battle.environment.ground_surface.as_ref(), ground_y);
         DriveRates {
             cruise,
             acceleration,
@@ -518,7 +518,7 @@ impl GameLogic {
     }
 
     fn street_footing(&self, obj: &Object, goal: &MarchGoal, footing: f32, rates: DriveRates) -> f32 {
-        if !obj.road_chassis() || !self.motion_rules.enhanced() || self.environment.landscape.ground.is_empty()
+        if !obj.road_chassis() || !self.rules.motion_rules.enhanced() || self.battle.environment.landscape.ground.is_empty()
         {
             return footing;
         }
@@ -528,7 +528,7 @@ impl GameLogic {
             .current_path_position()
             .unwrap_or(goal.target_pos);
         let limit = super::super::street_traffic::approach_limit(
-            &self.environment.landscape.ground,
+            &self.battle.environment.landscape.ground,
             obj.get_position(),
             end,
             pace,
@@ -539,11 +539,11 @@ impl GameLogic {
 
     /// Vary walking speed by identity, without consuming simulation RNG.
     fn march_pace(&self, obj: &Object) -> f32 {
-        if self.field_operations.fieldcraft.room.lingers(obj.id, self.frame) {
+        if self.logistics.field_operations.fieldcraft.room.lingers(obj.id, self.timing.frame) {
             return 0.;
         }
-        if self.motion_rules.enhanced() && obj.locomotor.loco_appearance == LocomotorAppearance::LegsTwo {
-            let dash = if self.field_operations.fieldcraft.dashing(obj.id) {
+        if self.rules.motion_rules.enhanced() && obj.motion.locomotor.loco_appearance == LocomotorAppearance::LegsTwo {
+            let dash = if self.logistics.field_operations.fieldcraft.dashing(obj.id) {
                 1.35
             } else {
                 1.
@@ -568,13 +568,13 @@ impl GameLogic {
             return self.maintain_coincident_goal(id, &goal, outcome, travel_pass, effects);
         };
         let grip = obj.ground_grip(
-            self.motion_rules,
-            self.environment.ground_surface.as_ref(),
+            self.rules.motion_rules,
+            self.battle.environment.ground_surface.as_ref(),
             goal.ground_y,
         );
         let footing = obj.ground_footing(
-            self.motion_rules,
-            self.environment.ground_surface.as_ref(),
+            self.rules.motion_rules,
+            self.battle.environment.ground_surface.as_ref(),
             goal.ground_y,
         );
         let mut rates = self.drive_rates(obj, grip, goal.ground_y);
@@ -593,7 +593,7 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return Ok(false);
         };
-        obj.locomotor.maintain_pos_valid = false;
+        obj.motion.locomotor.maintain_pos_valid = false;
         let mut speed = goal.requested_speed(obj, outcome, rates.cruise) * footing * pace;
         // A blocked unit holds the original route target. Apply avoidance
         // only after that decision, before calculating the braking distance.
@@ -616,13 +616,13 @@ impl GameLogic {
         // C++ moveTowardsPositionLegs returns without scrubbing
         // velocity. Wheels, treads, and other do not check this.
         let goal_y = goal.raw_goal_y.unwrap_or(goal.target_pos.y);
-        if matches!(obj.locomotor.loco_appearance, LocomotorAppearance::LegsTwo)
+        if matches!(obj.motion.locomotor.loco_appearance, LocomotorAppearance::LegsTwo)
             && obj.downhill_only_blocks_goal(current_pos.y, goal_y)
         {
             self.stamp_stopped_motion(id, &goal, effects)?;
             return Ok(false);
         }
-        if obj.locomotor.loco_appearance == LocomotorAppearance::Thrust {
+        if obj.motion.locomotor.loco_appearance == LocomotorAppearance::Thrust {
             return self.advance_thrust(
                 id,
                 &goal,
@@ -701,13 +701,13 @@ fn hull_clearance_checks_both_direction_and_distance() {
 
     let mut template = ThingTemplate::new("RankProbe");
     template.add_kind_of(KindOf::Vehicle);
-    template.geometry_info.authored = true;
-    template.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
-    template.geometry_info.major_radius = 8.;
-    template.geometry_info.minor_radius = 4.;
-    template.geometry_info.height = 10.;
+    template.geometry.geometry_info.authored = true;
+    template.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+    template.geometry.geometry_info.major_radius = 8.;
+    template.geometry.geometry_info.minor_radius = 4.;
+    template.geometry.geometry_info.height = 10.;
     let mut tank = Object::new(template, ObjectId(1), Team::USA);
-    tank.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    tank.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
     tank.set_position(Vec3::new(91., 0., 105.));
     assert!(!grid.can_enter_heading(&tank, Vec3::X, 20.));
     assert!(grid.can_enter_heading(&tank, -Vec3::X, 20.));

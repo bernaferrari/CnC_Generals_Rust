@@ -43,7 +43,7 @@ fn map_script_admission_preserves_actual_difficulty_before_foundation() {
         AIDifficulty::Easy
     );
     // Direct callers keep their own actual interpreter value too.
-    owner.scripts_loaded = false;
+    owner.scenario.scripts_loaded = false;
     owner.initialize_scripts_with_map_data("no-authored-script-lists.map", Some(&map));
     assert_eq!(
         owner.script_interpreter().unwrap().frame().difficulty,

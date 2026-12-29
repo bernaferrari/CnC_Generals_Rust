@@ -62,9 +62,9 @@ fn fixture() -> (GameLogic, ObjectId) {
     // DozerAIUpdate::privateResumeConstruction -> newTask(DOZER_TASK_BUILD):
     // records the request and claims the scaffold (setBuilder).
     assert!(world.resume_construction(&[builder], id).expect("resume"));
-    assert_eq!(world.host_object(id).unwrap().construction.builder_id, Some(builder));
+    assert_eq!(world.host_object(id).unwrap().work.construction.builder_id, Some(builder));
     world
-        .ai_manager
+        .behavior.ai_manager
         .add_ai_player(0, Team::USA, crate::ai::AIDifficulty::Medium);
     let mut pad = crate::ai::AIBuildingInfo::new("UiScaffold".into(), Vec3::ZERO, 1);
     pad.object_id = Some(id);
@@ -75,7 +75,7 @@ fn fixture() -> (GameLogic, ObjectId) {
         unsellable: true,
     });
     world
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&0)
         .unwrap()
@@ -118,17 +118,17 @@ fn ordinary_completion_runs_attached_ui_synchronously_without_pending_delivery()
         [true, false],
         "attachment UI finishes before construction returns"
     );
-    assert!(world.session_view.pending_letterbox_visibility.is_empty());
+    assert!(world.view.session_view.pending_letterbox_visibility.is_empty());
     assert!(
         world
-            .session_view
+            .view.session_view
             .letterbox_visibility_delivered_since_present
     );
-    assert!(world.host_object(id).unwrap().construction.power_admitted);
-    assert_eq!(world.host_object(id).unwrap().health.current, 675.);
-    assert_eq!(world.host_object(id).unwrap().name, "CompletedUiScaffold");
+    assert!(world.host_object(id).unwrap().work.construction.power_admitted);
+    assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 675.);
+    assert_eq!(world.host_object(id).unwrap().identity.name, "CompletedUiScaffold");
     assert!(
-        world.ai_manager.ai_players[&0]
+        world.behavior.ai_manager.ai_players[&0]
             .building_queue
             .iter()
             .find(|pad| pad.object_id == Some(id))
@@ -139,11 +139,11 @@ fn ordinary_completion_runs_attached_ui_synchronously_without_pending_delivery()
         !peer
             .host_object(peer_id)
             .unwrap()
-            .construction.power_admitted
+            .work.construction.power_admitted
     );
     assert!(
         !peer
-            .session_view
+            .view.session_view
             .letterbox_visibility_delivered_since_present
     );
 }
@@ -176,19 +176,19 @@ fn admitted_native_step_keeps_ui_loan_through_ordinary_construction_phase() {
         [true, false],
         "the early interpreter phase must not consume the UI loan needed by completion"
     );
-    assert!(world.session_view.pending_letterbox_visibility.is_empty());
-    assert_eq!(world.host_object(id).unwrap().name, "CompletedUiScaffold");
-    assert_eq!(world.host_object(id).unwrap().health.current, 675.);
-    assert!(world.host_object(id).unwrap().construction.power_admitted);
+    assert!(world.view.session_view.pending_letterbox_visibility.is_empty());
+    assert_eq!(world.host_object(id).unwrap().identity.name, "CompletedUiScaffold");
+    assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 675.);
+    assert!(world.host_object(id).unwrap().work.construction.power_admitted);
     assert!(
         !peer
             .host_object(peer_id)
             .unwrap()
-            .construction.power_admitted
+            .work.construction.power_admitted
     );
     assert!(
         !peer
-            .session_view
+            .view.session_view
             .letterbox_visibility_delivered_since_present
     );
 }

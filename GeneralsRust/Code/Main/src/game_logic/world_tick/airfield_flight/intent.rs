@@ -33,11 +33,11 @@ impl GameLogic {
         if self
             .objects
             .get(&jet_id)
-            .is_some_and(|jet| jet.contained_by == Some(airfield_id))
+            .is_some_and(|jet| jet.transit.contained_by == Some(airfield_id))
         {
             return true;
         }
-        if let Some(state) = self.airfields.helipad_motion.motion(jet_id) {
+        if let Some(state) = self.logistics.airfields.helipad_motion.motion(jet_id) {
             if state.landing && state.airfield_id == airfield_id {
                 return true;
             }
@@ -51,7 +51,7 @@ impl GameLogic {
             return true;
         }
         if let Some(jet) = self.objects.get_mut(&jet_id) {
-            jet.target = None;
+            jet.targeting.target = None;
             jet.set_status_attacking(false);
         }
         self.begin_heli_takeoff_or_landing(jet_id, airfield_id, parking, approach, true);
@@ -68,22 +68,22 @@ impl GameLogic {
             .filter(|(_, o)| {
                 o.is_alive()
                     && Self::object_is_produced_at_helipad(o)
-                    && o.contained_by.is_some()
-                    && o.target.is_none()
-                    && o.health.current + 1e-3 >= o.health.maximum
+                    && o.transit.contained_by.is_some()
+                    && o.targeting.target.is_none()
+                    && o.active_body_ledger.health.current + 1e-3 >= o.active_body_ledger.health.maximum
             })
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
-            if self.airfields.helipad_motion.motion(id).is_some() {
+            if self.logistics.airfields.helipad_motion.motion(id).is_some() {
                 continue;
             }
             let ready = self.objects.get(&id).is_some_and(|o| {
                 helipad_takeoff_ready(
-                    o.contained_by.is_some(),
-                    o.target.is_some(),
-                    o.health.current,
-                    o.health.maximum,
+                    o.transit.contained_by.is_some(),
+                    o.targeting.target.is_some(),
+                    o.active_body_ledger.health.current,
+                    o.active_body_ledger.health.maximum,
                     o.ai_state(),
                 )
             });

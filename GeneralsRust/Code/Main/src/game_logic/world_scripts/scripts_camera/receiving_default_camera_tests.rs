@@ -32,18 +32,18 @@ fn authored_defaults_reach_hag_before_the_next_completed_presentation() {
         || {
             let mut owner = GameLogic::new();
             let stale = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
-            assert_eq!(stale.script_default_camera_max_height, 1.0);
-            assert_eq!(stale.script_default_camera_pitch, 0.0);
+            assert_eq!(stale.camera.script_default_camera_max_height, 1.0);
+            assert_eq!(stale.camera.script_default_camera_pitch, 0.0);
             set_defaults(&mut owner, 0.375, 1.5);
             assert_eq!(owner.script_default_camera_max_height(), 1.5);
             assert_eq!(owner.script_default_camera_pitch(), 0.375);
-            assert_eq!(owner.session_view.scripted.script_default_camera_angle, 0.0);
+            assert_eq!(owner.view.session_view.scripted.script_default_camera_angle, 0.0);
             // CPP W3DView1896–1898: max=600*1.5=900, floored to min100.
             // Both live native clamp consumers use this same production helper.
             let (min, max) =
                 live_view_height_clamp(100.0, 600.0, owner.script_default_camera_max_height());
             assert_eq!((min, max), (100.0, 900.0));
-            let height = &mut owner.session_view.camera.native_camera;
+            let height = &mut owner.view.session_view.camera.native_camera;
             height.initialize_map(40.0, 300.0, 37.5, 0.0);
             height.set_height(10_000.0, min, max);
             assert_eq!(height.desired(), 900.0);
@@ -52,8 +52,8 @@ fn authored_defaults_reach_hag_before_the_next_completed_presentation() {
             assert_eq!(height.desired(), 900.0);
             // The earlier completed output remains immutable and hostile to
             // this operation: sampling it would incorrectly clamp at600.
-            assert_eq!(stale.script_default_camera_max_height, 1.0);
-            assert_eq!(stale.script_default_camera_pitch, 0.0);
+            assert_eq!(stale.camera.script_default_camera_max_height, 1.0);
+            assert_eq!(stale.camera.script_default_camera_pitch, 0.0);
         },
     );
 }
@@ -68,7 +68,7 @@ fn independent_owner_defaults_reset_to_one_without_rebinding_the_peer() {
             let mut peer = GameLogic::new();
             // This domain has no object IDs: each operation uses its session,
             // even with identical frame numbers and interleaved script actions.
-            assert_eq!(owner.frame, peer.frame);
+            assert_eq!(owner.timing.frame, peer.timing.frame);
             set_defaults(&mut owner, -0.25, 2.0);
             set_defaults(&mut peer, 0.5, 0.25);
             let peer_before = peer.capture_camera_continuation().unwrap();
@@ -108,7 +108,7 @@ fn receiving_world_save_admits_defaults_and_failed_decode_is_inert() {
             let mut source = GameLogic::new();
             set_defaults(&mut source, 0.625, 1.75);
             source
-                .session_view
+                .view.session_view
                 .camera
                 .native_camera
                 .set_height(420.0, 100.0, 1050.0);
@@ -128,13 +128,13 @@ fn receiving_world_save_admits_defaults_and_failed_decode_is_inert() {
                 .unwrap();
             assert_eq!(receiving.script_default_camera_pitch(), 0.625);
             assert_eq!(receiving.script_default_camera_max_height(), 1.75);
-            assert_eq!(receiving.session_view.camera.native_camera.desired(), 420.0);
+            assert_eq!(receiving.view.session_view.camera.native_camera.desired(), 420.0);
             assert_eq!(
                 live_view_height_clamp(100.0, 600.0, receiving.script_default_camera_max_height()),
                 (100.0, 1050.0)
             );
-            assert_eq!(stale.script_default_camera_pitch, -0.5);
-            assert_eq!(stale.script_default_camera_max_height, 0.25);
+            assert_eq!(stale.camera.script_default_camera_pitch, -0.5);
+            assert_eq!(stale.camera.script_default_camera_max_height, 0.25);
             let before = receiving.capture_camera_continuation().unwrap();
             let mut malformed = before.clone();
             malformed.truncate(malformed.len() / 2);

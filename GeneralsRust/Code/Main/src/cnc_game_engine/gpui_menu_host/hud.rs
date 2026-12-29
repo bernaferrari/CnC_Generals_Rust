@@ -716,30 +716,30 @@ impl CnCGameEngine {
         // Serve resident art and retry a new atlas once its file owner returns.
         let world = self.game_logic.try_host();
         let can_decode = world.map(|_| can_decode);
-        self.gpui_menu.as_mut()?.hud_art.resolve(name, &self.game_client, can_decode, |filename| {
-            gamelogic::system::engine_stores::with_world_services(&world?.world_services, || {
+        self.application.gpui_menu.as_mut()?.hud_art.resolve(name, &self.control.game_client, can_decode, |filename| {
+            gamelogic::system::engine_stores::with_world_services(&world?.services.world_services, || {
                 game_client::display::image::load_image_from_engine_filesystem(filename).ok()
-            }).or_else(|| super::decode_menu_page(filename, &self.application_assets))
+            }).or_else(|| super::decode_menu_page(filename, &self.application.application_assets))
         })
     }
 
     pub(crate) fn restore_gpui_roster_layout(&mut self) {
-        if let Some(layout) = self.gpui_menu.as_mut().and_then(|host| host.roster_layout.take()) {
+        if let Some(layout) = self.application.gpui_menu.as_mut().and_then(|host| host.roster_layout.take()) {
             layout.apply(self, &layout.original);
         }
     }
 
     pub(crate) fn update_gpui_hud(&mut self, visible: bool, window: &mut Window) -> bool {
         let active = visible
-            && matches!(self.current_state, GameState::InGame | GameState::Victory | GameState::Defeat)
-            && self.gpui_menu.as_ref().is_some_and(|host| host.hud_enabled);
+            && matches!(self.transition.current_state, GameState::InGame | GameState::Victory | GameState::Defeat)
+            && self.application.gpui_menu.as_ref().is_some_and(|host| host.hud_enabled);
         if active && self.game_logic.is_simulating() {
             // Repaint the current overlay. Camera, power, and artwork
             // keep the published bindings until the next completed tick.
             return false;
         }
         let modern_production = active && self.modern_production_enabled();
-        let rows = active && self.pending_structure_placement.is_some() && self.row_gesture_available();
+        let rows = active && self.orders.pending_structure_placement.is_some() && self.row_gesture_available();
         let grid_keys = modern_production && self.modern_setting("ModernKeys", 0) == 1;
         let text_scale = self.battlefield_text_scale();
         let reduced_motion = self.modern_setting("ModernMotion", 0) != 0;
@@ -749,27 +749,27 @@ impl CnCGameEngine {
             _ => 0.,
         };
         let power_sample = if active { self.receiving_power_observation() } else { None };
-        let diplomacy = if active && self.control_bar.native_hud() && self.game_client.diplomacy().is_active() {
+        let diplomacy = if active && self.control.control_bar.native_hud() && self.control.game_client.diplomacy().is_active() {
             self.receiving_diplomacy_world_facts().ok()
         } else {
             None
         };
-        let Some(host) = self.gpui_menu.as_mut() else {
+        let Some(host) = self.application.gpui_menu.as_mut() else {
             return false;
         };
         // The backend switch is independent of temporary pause/menu visibility.
         // Opt in before the next script action can request an outcome window.
         let native = host.hud_enabled;
-        if self.game_client.window_manager_owner_ref()
+        if self.control.game_client.window_manager_owner_ref()
             .with_manager_ref(|manager| manager.host_draws_outcomes() != native)
         {
-            self.game_client.with_window_event_effects(None, |effects| {
+            self.control.game_client.with_window_event_effects(None, |effects| {
                 effects.with_manager(|manager, effects| manager.set_host_draws_outcomes(native, effects));
             });
         }
         // A restored match can bind the same names to different atlas pages.
-        if host.hud_art.world_epoch != self.host_direct_visual_world_epoch {
-            host.hud_art.world_epoch = self.host_direct_visual_world_epoch;
+        if host.hud_art.world_epoch != self.render.host_direct_visual_world_epoch {
+            host.hud_art.world_epoch = self.render.host_direct_visual_world_epoch;
             host.hud_art.page = None;
             host.hud_art.pending_image = None;
             host.surface.radar.hero_reticle = None;
@@ -783,28 +783,28 @@ impl CnCGameEngine {
         let mut resize = None;
         let mut art_ready = false;
         if active {
-            if self.control_bar.native_hud() {
+            if self.control.control_bar.native_hud() {
                 // The native grid and queue read the latest simulation snapshot
                 // at paint time, independently of the compatibility draw list.
-                hud.tactical_view = Some(self.game_logic.session_view.camera.viewport);
-                let (width, height) = self.game_client.window_manager_owner_ref()
+                hud.tactical_view = Some(self.game_logic.view.session_view.camera.viewport);
+                let (width, height) = self.control.game_client.window_manager_owner_ref()
                     .with_manager_ref(|manager| manager.screen_size());
-                hud.panel_share = if self.control_bar.native_side() { 0. } else { self.control_bar.native_panel_height(width as f32) / height.max(1) as f32 };
+                hud.panel_share = if self.control.control_bar.native_side() { 0. } else { self.control.control_bar.native_panel_height(width as f32) / height.max(1) as f32 };
                 hud.native_frame = self.last_presentation_frame.as_ref().map(|frame| {
-                    (frame.frame.0, self.game_client.diplomacy().is_active())
+                    (frame.frame.0, self.control.game_client.diplomacy().is_active())
                 });
             }
             let mut can_decode = true;
-            let client = &self.game_client;
+            let client = &self.control.game_client;
             client
                 .window_manager_owner_ref()
                 .with_manager_ref(|manager| {
                     let pending_image = host.hud_art.pending_image.take();
                     let mut resolve = |name: &str| {
                         host.hud_art.resolve(name, client, Some(&mut can_decode), |filename| {
-                            gamelogic::system::engine_stores::with_world_services(&self.game_logic.world_services, || {
+                            gamelogic::system::engine_stores::with_world_services(&self.game_logic.services.world_services, || {
                                 game_client::display::image::load_image_from_engine_filesystem(filename).ok()
-                            }).or_else(||super::decode_menu_page(filename,&self.application_assets))
+                            }).or_else(||super::decode_menu_page(filename,&self.application.application_assets))
                         })
                     };
                     if let Some(name) = pending_image {
@@ -831,7 +831,7 @@ impl CnCGameEngine {
                     // Use the same per-match sample as the promotions panel. The
                     // legacy callback consults the standalone player list.
                     hud.rank_progress = self.last_presentation_frame.as_ref().map(|frame| {
-                        if frame.local_is_alive { frame.local_rank_progress_percent() } else { 0 }
+                        if frame.local.is_alive { frame.local_rank_progress_percent() } else { 0 }
                     });
                     hud.outcome = panels::Banner::read(manager, &mut resolve);
                     if host.surface.radar.hero_reticle.is_none() {
@@ -839,7 +839,7 @@ impl CnCGameEngine {
                     }
                     let control_bar_scheme = self
                         .game_logic
-                        .world_services
+                        .services.world_services
                         .common()
                         .ini
                         .control_bar_scheme_handle()
@@ -854,7 +854,7 @@ impl CnCGameEngine {
                         {
                             hud.read_observers(&list.borrow(), &manager.fetch_game_text("Team:0"));
                             if !hud.observers.is_empty() {
-                                let (x, y) = self.mouse_position;
+                                let (x, y) = self.pointer.mouse_position;
                                 if let Some(hit) = manager.get_window_under_cursor(x as i32, y as i32, false) {
                                     let hit = hit.borrow();
                                     for row in &mut hud.observers {
@@ -907,8 +907,8 @@ impl CnCGameEngine {
                                     *slot = Some(player.team);
                                 }
                             }
-                            let game = self.game_logic.player_setup.initial_skirmish_admission.as_deref();
-                            let settings = self.game_logic.player_setup.multiplayer_definitions.as_deref();
+                            let game = self.game_logic.definitions.player_setup.initial_skirmish_admission.as_deref();
+                            let settings = self.game_logic.definitions.player_setup.multiplayer_definitions.as_deref();
                             let occupied = slots.into_iter().enumerate()
                                 .filter_map(|(index, team)| team.map(|team| (index, team)));
                             for (row, (index, faction)) in roster.rows.iter_mut().zip(occupied) {
@@ -983,10 +983,10 @@ impl CnCGameEngine {
                     if modern_production && !host.classic_buttons
                         && let Some(tip) = hud.tip.as_mut()
                         && let Some(hovered) = manager.find_tooltip_window_at_point(
-                            self.mouse_position.0 as i32, self.mouse_position.1 as i32)
+                            self.pointer.mouse_position.0 as i32, self.pointer.mouse_position.1 as i32)
                         && let Some(frame) = self.last_presentation_frame.as_ref()
                     {
-                        tip.read_command_notice(&hovered.borrow(), frame.local_supplies);
+                        tip.read_command_notice(&hovered.borrow(), frame.local.supplies);
                     }
                     if reduced_motion {
                         for icon in &mut hud.icons {
@@ -998,12 +998,12 @@ impl CnCGameEngine {
                         && let Some(frame) = self.last_presentation_frame.as_ref()
                         && let Some(alert) = host.damage.as_ref()
                     {
-                        hud.damage = alert.marker(self.host_direct_visual_world_epoch,
-                            frame.frame.0, &self.game_logic.session_view.camera);
+                        hud.damage = alert.marker(self.render.host_direct_visual_world_epoch,
+                            frame.frame.0, &self.game_logic.view.session_view.camera);
                     }
                     if active && host.modern_camera && !host.classic_buttons
                         && hud.roster.is_none() && hud.briefing.is_none() && hud.panels.is_empty() && hud.outcome.is_none()
-                        && let Some(preview) = self.pending_structure_placement.as_ref()
+                        && let Some(preview) = self.orders.pending_structure_placement.as_ref()
                     {
                         let mut hint = placement::PlacementHint::read(
                             preview.preview_code, preview.anchor.is_some(), |key| manager.fetch_game_text(key),
@@ -1018,7 +1018,7 @@ impl CnCGameEngine {
                         && (hud.idle_button.is_some() || hud.cash.is_some())
                         && let Some(frame) = self.last_presentation_frame.as_ref()
                     {
-                        let (x, y) = self.mouse_position;
+                        let (x, y) = self.pointer.mouse_position;
                         let expanded = hud.cash.as_ref().is_some_and(|(bounds, _, _)| {
                             let (x, y) = (x as i32, y as i32);
                             (bounds.0..bounds.0 + bounds.2).contains(&x)
@@ -1037,7 +1037,7 @@ impl CnCGameEngine {
                                 }
                                 hud.squads.portraits(frame, &grid.bounds, host.portrait_page, &mut resolve);
                             }
-                            hud.squads.hover(self.mouse_position);
+                            hud.squads.hover(self.pointer.mouse_position);
                         }
                         hud.economy = economy::Economy::read(frame, expanded, |item| {
                             let upgrade = item.is_upgrade.then(|| self.game_logic.upgrade_template(&item.template_name)).flatten();
@@ -1077,7 +1077,7 @@ impl CnCGameEngine {
                 if let Some(geometry) = resize {
                     layout.apply(self, &geometry);
                 }
-                if let Some(host) = self.gpui_menu.as_mut() {
+                if let Some(host) = self.application.gpui_menu.as_mut() {
                     host.roster_layout = Some(layout);
                 }
             }

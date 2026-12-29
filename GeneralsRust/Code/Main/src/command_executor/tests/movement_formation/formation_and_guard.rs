@@ -18,9 +18,9 @@ fn service_executor_revalidates_authored_kindof_matrix_not_building_names() {
         .set_health(200.0);
     let mut infantry = ThingTemplate::new("InfantrySource");
     infantry.add_kind_of(KindOf::Infantry).set_health(100.0);
-    infantry.transport_slot_count = Some(1);
+    infantry.transport.transport_slot_count = Some(1);
     let mut repair_pad = ThingTemplate::new("SourceTaggedGroundDestination");
-    repair_pad.repair_dock_frames_for_full_heal = Some(150.0);
+    repair_pad.docking.repair_dock_frames_for_full_heal = Some(150.0);
     repair_pad
         .add_kind_of(KindOf::RepairPad)
         .set_health(1_000.0);
@@ -28,7 +28,7 @@ fn service_executor_revalidates_authored_kindof_matrix_not_building_names() {
     airfield.add_kind_of(KindOf::FSAirfield).set_health(1_000.0);
     let mut heal_pad = ThingTemplate::new("SourceTaggedInfantryDestination");
     heal_pad.add_kind_of(KindOf::HealPad).set_health(1_000.0);
-    heal_pad.contain_module = crate::game_logic::ContainModuleMetadata {
+    heal_pad.transport.contain_module = crate::game_logic::ContainModuleMetadata {
         kind: crate::game_logic::ContainModuleKind::Heal,
         slots: Some(2),
         admission: crate::game_logic::ContainAdmission::InfantryOnly,
@@ -42,7 +42,7 @@ fn service_executor_revalidates_authored_kindof_matrix_not_building_names() {
     for template in [
         ground, aircraft, infantry, repair_pad, airfield, heal_pad, name_only,
     ] {
-        logic.templates.insert(template.name.clone(), template);
+        logic.definitions.templates.insert(template.name.clone(), template);
     }
 
     let ground_ok = logic
@@ -83,7 +83,7 @@ fn service_executor_revalidates_authored_kindof_matrix_not_building_names() {
         .expect("name-only target");
 
     for id in [ground_ok, ground_reject, aircraft_ok, infantry_ok] {
-        logic.host_object_mut(id).expect("source").health.current = 10.0;
+        logic.host_object_mut(id).expect("source").active_body_ledger.health.current = 10.0;
     }
     logic
         .host_object_mut(aircraft_ok)
@@ -111,7 +111,7 @@ fn group_move_destinations_preserves_relative_offset() {
         tpl.add_kind_of(KindOf::Vehicle);
         tpl.add_kind_of(KindOf::Selectable);
         tpl.set_health(100.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let a = logic
         .create_object("GM_A", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -121,14 +121,14 @@ fn group_move_destinations_preserves_relative_offset() {
         .expect("b");
     {
         let oa = logic./* Wave 950 */ host_object_mut(a).unwrap();
-        oa.selection_radius = 10.0;
+        oa.display.selection_radius = 10.0;
         oa.set_geometry_radius(10.0);
         oa.set_geometry_bounds_min(Vec3::new(-10.0, 0.0, -10.0));
         oa.set_geometry_bounds_max(Vec3::new(10.0, 0.0, 10.0));
     }
     {
         let ob = logic.host_object_mut(b).unwrap();
-        ob.selection_radius = 10.0;
+        ob.display.selection_radius = 10.0;
         ob.set_geometry_radius(10.0);
         ob.set_geometry_bounds_min(Vec3::new(-10.0, 0.0, -10.0));
         ob.set_geometry_bounds_max(Vec3::new(10.0, 0.0, 10.0));
@@ -172,7 +172,7 @@ fn scatter_pushes_outward_from_group_center() {
         tpl.add_kind_of(KindOf::Vehicle);
         tpl.add_kind_of(KindOf::Selectable);
         tpl.set_health(100.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let a = logic
         .create_object("SC_A", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -181,7 +181,7 @@ fn scatter_pushes_outward_from_group_center() {
         .create_object("SC_B", Team::USA, Vec3::new(20.0, 0.0, 0.0))
         .unwrap();
     for id in [a, b] {
-        logic.host_object_mut(id).unwrap().selection_radius = 10.0;
+        logic.host_object_mut(id).unwrap().display.selection_radius = 10.0;
     }
     let before_a = logic.host_object(a).unwrap().get_position();
     let before_b = logic.host_object(b).unwrap().get_position();
@@ -222,15 +222,15 @@ fn cheer_uses_three_second_cpp_duration() {
     tpl.add_kind_of(KindOf::Infantry);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("CH_A".to_string(), tpl);
+    logic.definitions.templates.insert("CH_A".to_string(), tpl);
     let a = logic.create_object("CH_A", Team::USA, Vec3::ZERO).unwrap();
     let mut exec = CommandExecutor::new(&mut logic, 0);
     assert!(exec.execute_cheer(&[a]) == CommandResult::Success);
     let u = logic.host_object(a).unwrap();
     assert!(
-        (u.appearance.cheer_timer - 3.0).abs() < 0.01,
+        (u.display.appearance.cheer_timer - 3.0).abs() < 0.01,
         "C++ cheer is 3s (90 frames@30), got {}",
-        u.appearance.cheer_timer
+        u.display.appearance.cheer_timer
     );
 }
 
@@ -247,7 +247,7 @@ fn create_formation_stamps_offsets_not_guard() {
         tpl.add_kind_of(KindOf::Vehicle);
         tpl.add_kind_of(KindOf::Selectable);
         tpl.set_health(100.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let a = logic
         .create_object("FM_A", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -259,18 +259,18 @@ fn create_formation_stamps_offsets_not_guard() {
     assert!(exec.execute_create_formation(&[a, b]) == CommandResult::Success);
     let ua = logic.host_object(a).unwrap();
     let ub = logic.host_object(b).unwrap();
-    assert_ne!(ua.navigation.formation_id, 0);
-    assert_eq!(ua.navigation.formation_id, ub.navigation.formation_id);
+    assert_ne!(ua.motion.navigation.formation_id, 0);
+    assert_eq!(ua.motion.navigation.formation_id, ub.motion.navigation.formation_id);
     // Center at x=20 → offsets -20 and +20
     assert!(
-        (ua.navigation.formation_offset.x + 20.0).abs() < 0.1,
+        (ua.motion.navigation.formation_offset.x + 20.0).abs() < 0.1,
         "{:?}",
-        ua.navigation.formation_offset
+        ua.motion.navigation.formation_offset
     );
     assert!(
-        (ub.navigation.formation_offset.x - 20.0).abs() < 0.1,
+        (ub.motion.navigation.formation_offset.x - 20.0).abs() < 0.1,
         "{:?}",
-        ub.navigation.formation_offset
+        ub.motion.navigation.formation_offset
     );
     assert_ne!(ua.ai_state(), AIState::GuardingArea);
 
@@ -278,8 +278,8 @@ fn create_formation_stamps_offsets_not_guard() {
     let mut exec = CommandExecutor::new(&mut logic, 0);
     assert!(
         exec.execute_create_formation(&[a, b]) == CommandResult::Success);
-    assert_eq!(logic.host_object(a).unwrap().navigation.formation_id, 0);
-    assert_eq!(logic.host_object(b).unwrap().navigation.formation_id, 0);
+    assert_eq!(logic.host_object(a).unwrap().motion.navigation.formation_id, 0);
+    assert_eq!(logic.host_object(b).unwrap().motion.navigation.formation_id, 0);
 }
 
 #[test]
@@ -295,7 +295,7 @@ fn formation_move_uses_stamped_offsets() {
         tpl.add_kind_of(KindOf::Vehicle);
         tpl.add_kind_of(KindOf::Selectable);
         tpl.set_health(100.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let a = logic
         .create_object("FM_C", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -329,7 +329,7 @@ fn formation_move_stamps_group_get_speed_factor() {
         tpl.add_kind_of(KindOf::Vehicle);
         tpl.add_kind_of(KindOf::Selectable);
         tpl.set_health(100.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let fast = logic
         .create_object("FM_FAST", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -340,22 +340,22 @@ fn formation_move_stamps_group_get_speed_factor() {
     {
         let f = logic.host_object_mut(fast).unwrap();
         f.movement.max_speed = 40.0;
-        f.health.current = 100.0;
-        f.health.maximum = 100.0;
+        f.active_body_ledger.health.current = 100.0;
+        f.active_body_ledger.health.maximum = 100.0;
         f.refresh_model_condition_bits();
     }
     {
         let s = logic.host_object_mut(slow).unwrap();
         s.movement.max_speed = 20.0;
-        s.health.current = 100.0;
-        s.health.maximum = 100.0;
+        s.active_body_ledger.health.current = 100.0;
+        s.active_body_ledger.health.maximum = 100.0;
         s.refresh_model_condition_bits();
     }
     let mut exec = CommandExecutor::new(&mut logic, 0);
     assert!(exec.execute_create_formation(&[fast, slow]) == CommandResult::Success);
     assert!(exec.execute_move_formation_to_position(&[fast, slow], Vec3::new(200.0, 0.0, 0.0)).unwrap() == CommandResult::Success);
-    let ff = logic.host_object(fast).unwrap().locomotor.group_speed_factor;
-    let sf = logic.host_object(slow).unwrap().locomotor.group_speed_factor;
+    let ff = logic.host_object(fast).unwrap().motion.locomotor.group_speed_factor;
+    let sf = logic.host_object(slow).unwrap().motion.locomotor.group_speed_factor;
     assert!(
         (ff - 0.5).abs() < 0.02,
         "fast unit must cap to group getSpeed, factor={ff}"
@@ -378,7 +378,7 @@ fn infantry_group_move_uses_column_pack() {
         tpl.add_kind_of(KindOf::Infantry);
         tpl.add_kind_of(KindOf::Selectable);
         tpl.set_health(100.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     // Cluster near origin; move far +X so column residual engages.
     let ids: Vec<_> = ["INF_A", "INF_B", "INF_C", "INF_D"]
@@ -395,7 +395,7 @@ fn infantry_group_move_uses_column_pack() {
         })
         .collect();
     for &id in &ids {
-        logic.host_object_mut(id).unwrap().selection_radius = 10.0;
+        logic.host_object_mut(id).unwrap().display.selection_radius = 10.0;
     }
     let click = Vec3::new(300.0, 0.0, 0.0);
     let exec = CommandExecutor::new(&mut logic, 0);
@@ -437,7 +437,7 @@ fn guard_mode_without_pursuit_and_flying_only_are_stored() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("GM_V".to_string(), tpl);
+    logic.definitions.templates.insert("GM_V".to_string(), tpl);
     let a = logic.create_object("GM_V", Team::USA, Vec3::ZERO).unwrap();
     let b = logic
         .create_object("GM_V", Team::USA, Vec3::new(5.0, 0.0, 0.0))
@@ -517,7 +517,7 @@ fn guard_uses_vision_radius_and_skips_inert_structures() {
             tpl.add_kind_of(*k);
         }
         tpl.set_health(500.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let v = logic
         .create_object("GD_V", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -530,12 +530,12 @@ fn guard_uses_vision_radius_and_skips_inert_structures() {
         .unwrap();
     {
         let u = logic.host_object_mut(v).unwrap();
-        u.vision.vision_range = 120.0;
-        u.selection_radius = 10.0;
+        u.sensors.vision.vision_range = 120.0;
+        u.display.selection_radius = 10.0;
     }
     {
         let turret = logic.host_object_mut(t).unwrap();
-        turret.vision.vision_range = 200.0;
+        turret.sensors.vision.vision_range = 200.0;
         crate::fixture_content::arm_slot_with_stats(
             turret,
             0,
@@ -590,14 +590,14 @@ fn group_guard_includes_stunned_member_that_cannot_move() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("GD_STUN".to_string(), tpl);
+    logic.definitions.templates.insert("GD_STUN".to_string(), tpl);
     let id = logic
         .create_object("GD_STUN", Team::USA, Vec3::ZERO)
         .unwrap();
     {
         let u = logic.host_object_mut(id).unwrap();
-        u.shock.stun_frames = 40;
-        u.vision.vision_range = 100.0;
+        u.motion.shock.stun_frames = 40;
+        u.sensors.vision.vision_range = 100.0;
         assert!(
             !u.can_move(),
             "flailing stun must block can_move so the test is live"
@@ -643,7 +643,7 @@ fn script_team_guard_includes_turret_and_stunned() {
         tpl.set_health(400.0);
         // CPP dispatch selects the admitted AI module, not a weapon heuristic.
         tpl.set_authored_ai_update_interface(Some(name != "SG_S"));
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let v = logic
         .create_object("SG_V", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -659,7 +659,7 @@ fn script_team_guard_includes_turret_and_stunned() {
         .unwrap();
     for id in [v, stun, inert, turret] {
         if let Some(o) = logic.host_object_mut(id) {
-            o.team_instance_name = "W29GuardTeam".into();
+            o.identity.team_instance_name = "W29GuardTeam".into();
         }
     }
     {
@@ -677,7 +677,7 @@ fn script_team_guard_includes_turret_and_stunned() {
     }
     {
         let u = logic.host_object_mut(stun).unwrap();
-        u.shock.stun_frames = 40;
+        u.motion.shock.stun_frames = 40;
         assert!(!u.can_move());
     }
     {
@@ -723,7 +723,7 @@ fn patrol_enables_auto_acquire_hunt() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("PT_A".to_string(), tpl);
+    logic.definitions.templates.insert("PT_A".to_string(), tpl);
     let a = logic.create_object("PT_A", Team::USA, Vec3::ZERO).unwrap();
     logic
         .host_object_mut(a)
@@ -750,7 +750,7 @@ fn sleep_mood_ai_rejects_hunt_guard_attack_move() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("SleepScout".into(), tpl);
+    logic.definitions.templates.insert("SleepScout".into(), tpl);
     let id = logic
         .create_object("SleepScout", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -786,7 +786,7 @@ fn forbid_player_commands_blocks_player_hunt_click() {
     tpl.add_kind_of(KindOf::Aircraft);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("SpectreLike".into(), tpl);
+    logic.definitions.templates.insert("SpectreLike".into(), tpl);
     let id = logic
         .create_object("SpectreLike", Team::USA, Vec3::ZERO)
         .unwrap();

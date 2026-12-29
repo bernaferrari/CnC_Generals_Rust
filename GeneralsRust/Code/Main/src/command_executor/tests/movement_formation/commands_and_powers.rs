@@ -18,7 +18,7 @@ fn sell_selected_sells_friendly_structures_only() {
         }
         tpl.add_kind_of(KindOf::Selectable);
         tpl.set_health(500.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let s = logic
         .create_object("SL_S", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -51,7 +51,7 @@ fn sell_command_sells_every_selected_structure() {
         tpl.add_kind_of(KindOf::Structure);
         tpl.add_kind_of(KindOf::Selectable);
         tpl.set_health(500.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let a = logic
         .create_object("GS_A", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -90,7 +90,7 @@ fn tighten_paths_all_units_to_same_point() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("TZ_V".to_string(), tpl);
+    logic.definitions.templates.insert("TZ_V".to_string(), tpl);
     let a = logic
         .create_object("TZ_V", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -112,7 +112,7 @@ fn tighten_paths_all_units_to_same_point() {
             .copied()
             .or(u.movement.target_position);
         let g = goal.expect("should have path goal");
-        assert_eq!(u.navigation.requested_destination,
+        assert_eq!(u.motion.navigation.requested_destination,
             Some(dest),
             "unit {id:?} command goal"
         );
@@ -136,7 +136,7 @@ fn override_special_power_destination_stores() {
     tpl.add_kind_of(KindOf::Structure);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(500.0);
-    logic.templates.insert("SP_O".to_string(), tpl);
+    logic.definitions.templates.insert("SP_O".to_string(), tpl);
     let id = logic.create_object("SP_O", Team::USA, Vec3::ZERO).unwrap();
     let loc = Vec3::new(100.0, 0.0, 50.0);
     {
@@ -145,7 +145,7 @@ fn override_special_power_destination_stores() {
             exec.execute_override_special_power_destination(&[id], loc) == CommandResult::Success);
     }
     let o = logic.host_object(id).unwrap();
-    assert_eq!(o.special_powers.override_destination, Some(loc));
+    assert_eq!(o.abilities.special_powers.override_destination, Some(loc));
 }
 
 #[test]
@@ -163,18 +163,18 @@ fn post_fire_override_steers_live_beam_and_spectre_orbit() {
     tpl.add_kind_of(KindOf::Structure);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(500.0);
-    logic.templates.insert("SP_Steer".to_string(), tpl);
+    logic.definitions.templates.insert("SP_Steer".to_string(), tpl);
     let id = logic
         .create_object("SP_Steer", Team::USA, Vec3::ZERO)
         .unwrap();
     let fire_pos = Vec3::new(40.0, 0.0, 10.0);
     let click = Vec3::new(220.0, 0.0, 180.0);
     logic
-        .special_power_strikes
-        .spawn_beam_field(id, Team::USA, fire_pos, logic.frame, 1);
+        .special_ops.special_power_strikes
+        .spawn_beam_field(id, Team::USA, fire_pos, logic.timing.frame, 1);
     logic
-        .special_power_strikes
-        .spawn_orbit_field(id, Team::USA, fire_pos, logic.frame, 2);
+        .special_ops.special_power_strikes
+        .spawn_orbit_field(id, Team::USA, fire_pos, logic.timing.frame, 2);
     {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(
@@ -182,24 +182,24 @@ fn post_fire_override_steers_live_beam_and_spectre_orbit() {
     }
     {
         let beam = logic
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .beam_fields()
             .iter()
             .find(|f| f.source_object == id)
             .expect("live beam");
         assert!(
-            beam.manual_target_mode,
+            beam.drive.manual_target_mode,
             "override command must arm PUC manual drive immediately"
         );
         assert!(
-            (beam.override_destination.x - click.x).abs() < 0.01
-                && (beam.override_destination.z - click.z).abs() < 0.01,
+            (beam.drive.override_destination.x - click.x).abs() < 0.01
+                && (beam.drive.override_destination.z - click.z).abs() < 0.01,
             "beam override {:?} != click {:?}",
-            beam.override_destination,
+            beam.drive.override_destination,
             click
         );
         let orbit = logic
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .orbit_fields()
             .iter()
             .find(|f| f.source_object == id)
@@ -230,25 +230,25 @@ fn post_fire_override_steers_live_beam_and_spectre_orbit() {
     let _ = logic.update_special_power_strikes();
 
     let beam = logic
-        .special_power_strikes
+        .special_ops.special_power_strikes
         .beam_fields()
         .iter()
         .find(|f| f.source_object == id)
         .expect("live beam");
     assert!(
-        beam.manual_target_mode,
+        beam.drive.manual_target_mode,
         "post-fire click must arm PUC manual drive"
     );
     assert!(
-        (beam.override_destination.x - click.x).abs() < 0.01
-            && (beam.override_destination.z - click.z).abs() < 0.01,
+        (beam.drive.override_destination.x - click.x).abs() < 0.01
+            && (beam.drive.override_destination.z - click.z).abs() < 0.01,
         "beam override {:?} != click {:?}",
-        beam.override_destination,
+        beam.drive.override_destination,
         click
     );
 
     let orbit = logic
-        .special_power_strikes
+        .special_ops.special_power_strikes
         .orbit_fields()
         .iter()
         .find(|f| f.source_object == id)
@@ -292,14 +292,14 @@ fn spectre_gunship_click_steers_producer_orbit_and_override_target() {
     cc.add_kind_of(KindOf::Selectable);
     cc.set_health(1000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaCommandCenter".to_string(), cc);
     let mut ship = ThingTemplate::new("AmericaSpectreGunship");
     ship.add_kind_of(KindOf::Aircraft);
     ship.add_kind_of(KindOf::Selectable);
     ship.set_health(500.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaSpectreGunship".to_string(), ship);
 
     let caster = logic
@@ -316,18 +316,18 @@ fn spectre_gunship_click_steers_producer_orbit_and_override_target() {
     let click = Vec3::new(300.0, 0.0, 250.0);
     {
         let g = logic.host_object_mut(gunship).unwrap();
-        g.producer_id = Some(caster);
-        g.powers.spectre_gunship_update = Some(Box::new(HostSpectreGunshipUpdateData::initiate_at(fire_pos)));
+        g.work.producer_id = Some(caster);
+        g.abilities.powers.spectre_gunship_update = Some(Box::new(HostSpectreGunshipUpdateData::initiate_at(fire_pos)));
     }
     logic
-        .special_power_strikes
-        .spawn_orbit_field(caster, Team::USA, fire_pos, logic.frame, 3);
+        .special_ops.special_power_strikes
+        .spawn_orbit_field(caster, Team::USA, fire_pos, logic.timing.frame, 3);
     {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_override_special_power_destination(&[gunship], click) == CommandResult::Success);
     }
     let orbit = logic
-        .special_power_strikes
+        .special_ops.special_power_strikes
         .orbit_fields()
         .iter()
         .find(|f| f.source_object == caster)
@@ -355,7 +355,7 @@ fn spectre_gunship_click_steers_producer_orbit_and_override_target() {
     );
     let flight = logic
         .host_object(gunship)
-        .and_then(|o| o.powers.spectre_gunship_update.clone())
+        .and_then(|o| o.abilities.powers.spectre_gunship_update.clone())
         .expect("gunship flight");
     assert_eq!(flight.status, HostGunshipStatus::Inserting);
     assert!(
@@ -379,7 +379,7 @@ fn set_weapon_set_flag_carbomb_and_upgrade() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("WS_V".to_string(), tpl);
+    logic.definitions.templates.insert("WS_V".to_string(), tpl);
     let id = logic.create_object("WS_V", Team::USA, Vec3::ZERO).unwrap();
     {
         let mut exec = CommandExecutor::new(&mut logic, 0);
@@ -419,12 +419,12 @@ fn special_power_source_object() {
     move_t.add_kind_of(KindOf::Vehicle);
     move_t.add_kind_of(KindOf::Selectable);
     move_t.set_health(100.0);
-    logic.templates.insert("SRC_M".to_string(), move_t);
+    logic.definitions.templates.insert("SRC_M".to_string(), move_t);
     let mut atk_t = ThingTemplate::new("SRC_A");
     atk_t.add_kind_of(KindOf::Vehicle);
     atk_t.add_kind_of(KindOf::Selectable);
     atk_t.set_health(100.0);
-    logic.templates.insert("SRC_A".to_string(), atk_t);
+    logic.definitions.templates.insert("SRC_A".to_string(), atk_t);
     let mover = logic.create_object("SRC_M", Team::USA, Vec3::ZERO).unwrap();
     let attacker = logic
         .create_object("SRC_A", Team::USA, Vec3::new(5.0, 0.0, 0.0))
@@ -440,14 +440,14 @@ fn special_power_source_object() {
                 ..Weapon::default()
             },
         );
-        a.special_powers.cooldowns
+        a.abilities.special_powers.cooldowns
             .insert(SpecialPowerType::SpySatellite, 0.0);
     }
     // Ensure mover has no weapon / no SP map entry.
     {
         let m = logic.host_object_mut(mover).unwrap();
-        m.weapon = None;
-        m.special_powers.cooldowns.clear();
+        m.armament.weapon = None;
+        m.abilities.special_powers.cooldowns.clear();
     }
     let exec = CommandExecutor::new(&mut logic, 0);
     let sp = exec.special_power_source_object(&[mover, attacker], &SpecialPowerType::SpySatellite);
@@ -477,18 +477,18 @@ fn command_button_source_scans_fire_weapon_type_not_weapon_capability() {
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    armed_t.command_set_name = "SourceNoFireSet".into();
+    armed_t.construction.command_set_name = "SourceNoFireSet".into();
     logic
-        .templates
+        .definitions.templates
         .insert("SRC_ArmedNoFireButton".to_string(), armed_t);
     let mut unarmed_t = ThingTemplate::new("SRC_UnarmedHasFireButton");
     unarmed_t
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    unarmed_t.command_set_name = "SourceHasFireSet".into();
+    unarmed_t.construction.command_set_name = "SourceHasFireSet".into();
     logic
-        .templates
+        .definitions.templates
         .insert("SRC_UnarmedHasFireButton".to_string(), unarmed_t);
     let armed = logic
         .create_object("SRC_ArmedNoFireButton", Team::USA, Vec3::ZERO)
@@ -515,7 +515,7 @@ fn command_button_source_scans_fire_weapon_type_not_weapon_capability() {
     logic
         .host_object_mut(unarmed)
         .expect("unarmed")
-        .weapon = None;
+        .armament.weapon = None;
 
     let exec = CommandExecutor::new(&mut logic, 0);
     let fire = CommandType::DoWeapon {
@@ -570,18 +570,18 @@ fn command_button_source_scans_gui_type_not_structure_capability() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(200.0);
-    structure_t.command_set_name = "SourceNoSellSet".into();
+    structure_t.construction.command_set_name = "SourceNoSellSet".into();
     logic
-        .templates
+        .definitions.templates
         .insert("SRC_NoSellStructure".to_string(), structure_t);
     let mut vehicle_t = ThingTemplate::new("SRC_HasSellVehicle");
     vehicle_t
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    vehicle_t.command_set_name = "SourceHasSellSet".into();
+    vehicle_t.construction.command_set_name = "SourceHasSellSet".into();
     logic
-        .templates
+        .definitions.templates
         .insert("SRC_HasSellVehicle".to_string(), vehicle_t);
     let structure = logic
         .create_object("SRC_NoSellStructure", Team::USA, Vec3::ZERO)
@@ -633,8 +633,8 @@ fn command_button_source_scans_special_power_type_not_readiness_capability() {
             .add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        template.command_set_name = set.into();
-        logic.templates.insert(name.to_string(), template);
+        template.construction.command_set_name = set.into();
+        logic.definitions.templates.insert(name.to_string(), template);
     }
     let ready = logic
         .create_object("SRC_ReadyNoPowerButton", Team::USA, Vec3::ZERO)
@@ -649,12 +649,12 @@ fn command_button_source_scans_special_power_type_not_readiness_capability() {
     logic
         .host_object_mut(ready)
         .expect("ready")
-        .special_powers.cooldowns
+        .abilities.special_powers.cooldowns
         .insert(SpecialPowerType::SpySatellite, 0.0);
     logic
         .host_object_mut(unready)
         .expect("unready")
-        .special_powers.cooldowns
+        .abilities.special_powers.cooldowns
         .clear();
 
     let exec = CommandExecutor::new(&mut logic, 0);
@@ -690,7 +690,7 @@ fn command_button_source_matches_gui_type_not_button_identity_or_override_case()
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("SRC_SellTypeOnly".to_string(), vehicle_t);
     let vehicle = logic
         .create_object("SRC_SellTypeOnly", Team::USA, Vec3::ZERO)
@@ -735,9 +735,9 @@ fn command_button_source_honors_control_bar_slot_override() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(200.0);
-    structure_t.command_set_name = "SourceOverriddenSellSet".into();
+    structure_t.construction.command_set_name = "SourceOverriddenSellSet".into();
     logic
-        .templates
+        .definitions.templates
         .insert("SRC_OverriddenSell".to_string(), structure_t);
     let structure = logic
         .create_object("SRC_OverriddenSell", Team::USA, Vec3::ZERO)

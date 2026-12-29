@@ -78,7 +78,7 @@ fn author_retail_command_set(logic: &GameLogic, template: &mut ThingTemplate) {
                 .expect("authored CommandSet slot");
         }
     });
-    template.command_set_name = (*set_name).into();
+    template.construction.command_set_name = (*set_name).into();
 }
 
 /// Admit the same real Main objects used by presentation health-event controls.
@@ -87,7 +87,7 @@ fn admit_health_fixture_objects(logic: &mut GameLogic, count: u32) -> ObjectId {
     template.set_health(100.0);
     template.add_kind_of(KindOf::Infantry);
     logic
-        .templates
+        .definitions.templates
         .insert("PresentationHealthFixture".into(), template);
     let mut target = ObjectId(0);
     for _ in 0..count {

@@ -17,7 +17,7 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
     let site = world
         .create_object_for_player("RepairSite", 0, Vec3::new(20., 0., 0.))
         .unwrap();
-    world.host_object_mut(site).unwrap().health.current = 200.;
+    world.host_object_mut(site).unwrap().active_body_ledger.health.current = 200.;
     (world, dozer, site)
 }
 
@@ -26,23 +26,23 @@ fn snapshot_round_trips_dozer_repair_task_and_continues_only_receiving_owner() {
     let (mut source, dozer, site) = world();
     let (peer, peer_dozer, peer_site) = world();
     assert_eq!((dozer, site), (peer_dozer, peer_site));
-    source.frame = 88;
+    source.timing.frame = 88;
     source.dozer_new_task_repair(dozer, site).unwrap();
     assert_eq!(
-        source.host_object(dozer).unwrap().dozer_tasks.current,
+        source.host_object(dozer).unwrap().work.dozer_tasks.current,
         DozerTask::Invalid
     );
     assert_eq!(
-        source.host_object(dozer).unwrap().dozer_tasks.requests[1].target,
+        source.host_object(dozer).unwrap().work.dozer_tasks.requests[1].target,
         Some(site)
     );
     for _ in 0..120 {
         source.update_with_dt(1. / 30.);
-        if source.host_object(dozer).unwrap().dozer_tasks.current == DozerTask::Repair {
+        if source.host_object(dozer).unwrap().work.dozer_tasks.current == DozerTask::Repair {
             break;
         }
     }
-    let owner = &source.host_object(dozer).unwrap().dozer_tasks;
+    let owner = &source.host_object(dozer).unwrap().work.dozer_tasks;
     assert_eq!(
         owner.current,
         DozerTask::Repair,
@@ -51,7 +51,7 @@ fn snapshot_round_trips_dozer_repair_task_and_continues_only_receiving_owner() {
     assert_eq!(owner.requests[1].order_frame, 88);
     let request = owner.requests[1].clone();
     let docks = owner.docks[1];
-    let before = source.host_object(site).unwrap().health.current;
+    let before = source.host_object(site).unwrap().active_body_ledger.health.current;
     let factory = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = factory.create_world_snapshot(&source).unwrap();
     let decoded: crate::save_load::snapshot::WorldSnapshot =
@@ -61,7 +61,7 @@ fn snapshot_round_trips_dozer_repair_task_and_continues_only_receiving_owner() {
     factory
         .restore_from_snapshot(&decoded, &mut receiving)
         .unwrap();
-    let restored = &receiving.host_object(dozer).unwrap().dozer_tasks;
+    let restored = &receiving.host_object(dozer).unwrap().work.dozer_tasks;
     assert_eq!(restored.current, DozerTask::Repair);
     assert_eq!(restored.requests[1].target, request.target);
     assert_eq!(restored.requests[1].order_frame, request.order_frame);
@@ -69,29 +69,29 @@ fn snapshot_round_trips_dozer_repair_task_and_continues_only_receiving_owner() {
         assert_eq!(actual.valid, expected.valid);
         assert_eq!(actual.location, expected.location);
     }
-    assert_eq!(receiving.host_object(site).unwrap().health.current, before);
+    assert_eq!(receiving.host_object(site).unwrap().active_body_ledger.health.current, before);
     for _ in 0..600 {
         receiving.update_with_dt(1. / 30.);
-        if receiving.host_object(site).unwrap().health.current > before {
+        if receiving.host_object(site).unwrap().active_body_ledger.health.current > before {
             break;
         }
     }
     assert!(
-        receiving.host_object(site).unwrap().health.current > before,
+        receiving.host_object(site).unwrap().active_body_ledger.health.current > before,
         "actual receiving repair heals after native continuation"
     );
     assert_eq!(
-        source.host_object(site).unwrap().health.current,
+        source.host_object(site).unwrap().active_body_ledger.health.current,
         before,
         "same-ID source remains saved"
     );
-    assert_eq!(peer.host_object(peer_site).unwrap().health.current, 200.);
+    assert_eq!(peer.host_object(peer_site).unwrap().active_body_ledger.health.current, 200.);
     assert_eq!(
-        peer.host_object(peer_dozer).unwrap().dozer_tasks.current,
+        peer.host_object(peer_dozer).unwrap().work.dozer_tasks.current,
         DozerTask::Invalid
     );
     assert_eq!(
-        peer.host_object(peer_dozer).unwrap().dozer_tasks.requests[1].target,
+        peer.host_object(peer_dozer).unwrap().work.dozer_tasks.requests[1].target,
         None
     );
 }

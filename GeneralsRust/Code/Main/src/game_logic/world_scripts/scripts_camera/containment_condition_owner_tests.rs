@@ -30,7 +30,7 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
 
 fn container(owner: &mut GameLogic, name: &str) -> ObjectId {
     let id = owner.create_object_for_player(name, 1, Vec3::ZERO).unwrap();
-    owner.host_object_mut(id).unwrap().name = name.into();
+    owner.host_object_mut(id).unwrap().identity.name = name.into();
     id
 }
 #[test]
@@ -48,7 +48,7 @@ fn containment_conditions_use_actual_zero_dead_and_owned_local_rosters() {
         ConditionType::NamedHasFreeContainerSlots,
         "ObserveZero"
     )));
-    owner.host_object_mut(zero).unwrap().health.current = 0.0;
+    owner.host_object_mut(zero).unwrap().active_body_ledger.health.current = 0.0;
     owner.host_object_mut(zero).unwrap().status.destroyed = true;
     assert!(owner.owned_script_condition_for_test(condition(
         ConditionType::NamedBuildingIsEmpty,
@@ -73,7 +73,7 @@ fn containment_conditions_use_actual_zero_dead_and_owned_local_rosters() {
     let target = owner
         .host_objects()
         .registered_values()
-        .find(|object| object.name == "NamedTarget")
+        .find(|object| object.identity.name == "NamedTarget")
         .unwrap()
         .id;
     assert!(owner.host_object_mut(filled).unwrap().add_occupant(target));
@@ -101,7 +101,7 @@ fn containment_conditions_read_canonical_shared_tunnel_and_cave_pools() {
     let tunnel = container(&mut owner, "ObserveTunnel");
     let peer_tunnel = container(&mut peer, "ObserveTunnel");
     assert_eq!((unit, tunnel), (peer_unit, peer_tunnel));
-    assert!(owner.infrastructure.tunnel_network.record_enter(1, unit, tunnel));
+    assert!(owner.economy.infrastructure.tunnel_network.record_enter(1, unit, tunnel));
     assert!(!owner.owned_script_condition_for_test(condition(
         ConditionType::NamedBuildingIsEmpty,
         "ObserveTunnel"
@@ -117,10 +117,10 @@ fn containment_conditions_read_canonical_shared_tunnel_and_cave_pools() {
     let cave = container(&mut owner, "ObserveCave");
     let peer_cave = container(&mut peer, "ObserveCave");
     assert_eq!(cave, peer_cave);
-    let index = owner.infrastructure.cave_system.index_of(cave).unwrap();
+    let index = owner.economy.infrastructure.cave_system.index_of(cave).unwrap();
     assert!(
         owner
-            .infrastructure.cave_system
+            .economy.infrastructure.cave_system
             .record_enter(index, unit, cave, Team::USA)
             .0
     );
@@ -154,17 +154,17 @@ fn destroy_through_other_entrance(template: &str) {
         let (mut world, passenger, outsider) = world();
         let entrance = container(&mut world, template);
         let other = container(&mut world, template);
-        world.host_object_mut(entrance).unwrap().name = "Entry".into();
-        world.host_object_mut(other).unwrap().name = "OtherEntrance".into();
+        world.host_object_mut(entrance).unwrap().identity.name = "Entry".into();
+        world.host_object_mut(other).unwrap().identity.name = "OtherEntrance".into();
         assert!(world.add_receiving_named_script_object(other));
         if template == "ObserveTunnel" {
-            assert!(world.infrastructure.tunnel_network.record_enter(1, passenger, entrance));
+            assert!(world.economy.infrastructure.tunnel_network.record_enter(1, passenger, entrance));
         } else {
-            let index = world.infrastructure.cave_system.index_of(entrance).unwrap();
-            assert_eq!(world.infrastructure.cave_system.index_of(other), Some(index));
+            let index = world.economy.infrastructure.cave_system.index_of(entrance).unwrap();
+            assert_eq!(world.economy.infrastructure.cave_system.index_of(other), Some(index));
             assert!(
                 world
-                    .infrastructure.cave_system
+                    .economy.infrastructure.cave_system
                     .record_enter(index, passenger, entrance, Team::USA)
                     .0
             );

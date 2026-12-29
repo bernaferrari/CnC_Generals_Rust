@@ -8,7 +8,7 @@ use glam::Vec3;
 fn world() -> GameLogic {
     let mut world = GameLogic::new();
     world
-        .templates
+        .definitions.templates
         .insert("BarrelOwner".into(), ThingTemplate::new("BarrelOwner"));
     world
 }
@@ -26,11 +26,11 @@ fn restored_cursor_survives_until_receiving_draw_topology_and_next_shot() {
     assert_eq!(id, peer_id);
     for world in [&mut source, &mut peer] {
         let object = world.host_object_mut(id).unwrap();
-        object.weapon = Some(Weapon::default());
+        object.armament.weapon = Some(Weapon::default());
         assert!(object.set_weapon_barrel_count_for_slot(0, 3));
     }
     let object = source.host_object_mut(id).unwrap();
-    object.firing.weapon_fire_status = WeaponFireStatus::BetweenFiringShots;
+    object.armament.firing.weapon_fire_status = WeaponFireStatus::BetweenFiringShots;
     assert_eq!(object.fired_barrel_for_slot(0), Some(0));
     object.advance_weapon_barrel_after_shot(0);
     assert_eq!(object.fired_barrel_for_slot(0), Some(1));
@@ -42,11 +42,11 @@ fn restored_cursor_survives_until_receiving_draw_topology_and_next_shot() {
     let mut loaded = world();
     builder.restore_from_snapshot(&saved, &mut loaded).unwrap();
     assert_eq!(
-        loaded.host_object(id).unwrap().firing.weapon_fire_status,
+        loaded.host_object(id).unwrap().armament.firing.weapon_fire_status,
         WeaponFireStatus::BetweenFiringShots
     );
     assert_eq!(
-        peer.host_object(id).unwrap().firing.weapon_fire_status,
+        peer.host_object(id).unwrap().armament.firing.weapon_fire_status,
         WeaponFireStatus::ReadyToFire
     );
     assert_eq!(

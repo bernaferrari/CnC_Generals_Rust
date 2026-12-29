@@ -25,8 +25,8 @@ fn starting_a_move_does_not_retry_another_objects_ambient_sound() {
     let other = world
         .host_object_mut(ambient)
         .expect("ambient object remains");
-    other.sounds.ambient_audio = Some("MissingOwnedAmbientLoop".into());
-    other.sounds.ambient_sound_enabled_from_script = true;
+    other.display.sounds.ambient_audio = Some("MissingOwnedAmbientLoop".into());
+    other.display.sounds.ambient_sound_enabled_from_script = true;
     let before = world.queued_audio_event_count_for_test();
 
     let destination = Vec3::new(20.0, 0.0, 0.0);

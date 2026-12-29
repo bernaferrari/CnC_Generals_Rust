@@ -14,10 +14,10 @@ fn authored_removal_keeps_enemy_credit_bounty_and_once_only_stats() {
         world
             .admit_receiving_module_content(content)
             .expect("receiving death-credit owner");
-        let victim_template = &world.templates["AuthoredCreditedVictim"];
-        assert_eq!(victim_template.build_cost.supplies, 500);
-        assert_eq!(victim_template.experience_values, [25.0; 4]);
-        assert_eq!(victim_template.skill_point_values, [25; 4]);
+        let victim_template = &world.definitions.templates["AuthoredCreditedVictim"];
+        assert_eq!(victim_template.construction.build_cost.supplies, 500);
+        assert_eq!(victim_template.veterancy.experience_values, [25.0; 4]);
+        assert_eq!(victim_template.veterancy.skill_point_values, [25; 4]);
         let mut source_player = Player::new(0, Team::USA, "Source", true);
         source_player.alliance_team = 1;
         source_player.cash_bounty_percent = 0.2;
@@ -60,7 +60,7 @@ fn authored_removal_keeps_enemy_credit_bounty_and_once_only_stats() {
             "{class}: incoming credit must survive authored deletion"
         );
         assert_eq!(
-            world.objects[&source].experience.current, 25.0,
+            world.objects[&source].veterancy.experience.current, 25.0,
             "{class}: XP occurs before removal"
         );
         assert_eq!(
@@ -85,7 +85,7 @@ fn authored_removal_keeps_enemy_credit_bounty_and_once_only_stats() {
             "{class}"
         );
         assert_eq!(
-            world.objects[&source].experience.current, 25.0,
+            world.objects[&source].veterancy.experience.current, 25.0,
             "{class}: removal cannot award XP again"
         );
         world.process_destroy_list();
@@ -116,8 +116,8 @@ fn manual_mark_never_infers_score_the_kill_from_old_damage_history() {
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Score)
         .set_health(100.0);
-    template.skill_point_values = [25; 4];
-    world.templates.insert(template.name.clone(), template);
+    template.veterancy.skill_point_values = [25; 4];
+    world.definitions.templates.insert(template.name.clone(), template);
     let source = world
         .create_object_for_player("LegacyManualCreditUnit", 0, Vec3::ZERO)
         .unwrap();
@@ -126,9 +126,9 @@ fn manual_mark_never_infers_score_the_kill_from_old_damage_history() {
         .unwrap();
     let object = world.objects.get_mut(&victim).unwrap();
     object.internal_change_health(-100.0);
-    object.damage.last_damage_source = Some(source);
+    object.condition.damage.last_damage_source = Some(source);
     assert!(
-        !object.kill_experience_awarded,
+        !object.active_body_ledger.kill_experience_awarded,
         "manual path never admitted owned scoreTheKill"
     );
     let _ = world.mark_object_for_destruction(victim, Some(Team::USA));
@@ -179,7 +179,7 @@ fn slow_death_final_destroy_keeps_admitted_team_after_source_dies() {
         .create_object_for_player("SlowDeathCreditedVictim", 2, Vec3::new(10.0, 0.0, 0.0))
         .unwrap();
     assert_eq!(world.get_player(0).unwrap().skill_points, 0);
-    world.frame = 10;
+    world.timing.frame = 10;
     world
         .apply_owned_damage(
             victim,
@@ -197,21 +197,21 @@ fn slow_death_final_destroy_keeps_admitted_team_after_source_dies() {
     );
     assert!(
         world.objects[&victim]
-            .slow_death
+            .life.slow_death
             .as_ref()
             .is_some_and(|s| s.is_active()),
         "SlowDeath must be active"
     );
     assert_eq!(
-        world.objects[&victim].demise.deferred_destruction_credit,
+        world.objects[&victim].life.demise.deferred_destruction_credit,
         Some(Team::USA),
         "lethal onDie stamps deferred DestructionEvent credit"
     );
     assert!(
-        world.objects[&victim].kill_experience_awarded,
+        world.objects[&victim].active_body_ledger.kill_experience_awarded,
         "scoreTheKill runs before SlowDeath deferral"
     );
-    assert_eq!(world.objects[&source].experience.current, 25.0);
+    assert_eq!(world.objects[&source].veterancy.experience.current, 25.0);
     // Player.cpp:2439 and :2410 use REAL_TO_INT_CEIL, whose BaseType.h
     // 24-bit fast_float_ceil adds the largest f32 below one before truncation.
     // Thus exact 25 skill points become 26, and a 100-credit bounty becomes 101.
@@ -221,16 +221,16 @@ fn slow_death_final_destroy_keeps_admitted_team_after_source_dies() {
     world.process_destroy_list();
     assert!(!world.objects.contains_key(&source));
     let due = world.objects[&victim]
-        .slow_death
+        .life.slow_death
         .as_ref()
         .unwrap()
         .destroy_at_frame;
-    while world.frame < due {
-        world.frame += 1;
+    while world.timing.frame < due {
+        world.timing.frame += 1;
         let _ = world.update_with_dt(1.0 / 30.0);
     }
     // One more tick to fire the final destroyObject with stamped credit.
-    world.frame += 1;
+    world.timing.frame += 1;
     let _ = world.update_with_dt(1.0 / 30.0);
     world.process_destroy_list();
     assert!(
@@ -266,7 +266,7 @@ Behavior = SlowDeathBehavior CommonNormal\nDeathTypes = ALL -CRUSHED\nDestructio
         let victim = world
             .create_object_for_player("MultiSlowVictim", 2, Vec3::ZERO)
             .unwrap();
-        let frame = world.frame;
+        let frame = world.timing.frame;
         world
             .apply_owned_damage(
                 victim,
@@ -279,7 +279,7 @@ Behavior = SlowDeathBehavior CommonNormal\nDeathTypes = ALL -CRUSHED\nDestructio
             )
             .unwrap();
         let sd = world.objects[&victim]
-            .slow_death
+            .life.slow_death
             .as_ref()
             .expect("one authored SlowDeath admitted");
         match sd.destroy_at_frame - sd.begin_frame.max(frame) {
@@ -304,7 +304,7 @@ fn fallback_slow_death_uses_the_driving_worlds_weighted_roll() {
         let mut template = ThingTemplate::new("FallbackSlowDeathVictim");
         template.set_health(100.0).add_kind_of(KindOf::Vehicle);
         let eligible_flags = if eligible { u32::MAX } else { 0 };
-        template.authored_slow_death = Some(vec![
+        template.destruction.authored_slow_death = Some(vec![
             HostSlowDeathIni {
                 destruction_delay_ms: 9000,
                 probability_modifier: 100,
@@ -324,7 +324,7 @@ fn fallback_slow_death_uses_the_driving_worlds_weighted_roll() {
                 ..Default::default()
             },
         ]);
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let id = world
             .create_object("FallbackSlowDeathVictim", Team::USA, Vec3::ZERO)
             .unwrap();
@@ -335,27 +335,27 @@ fn fallback_slow_death_uses_the_driving_worlds_weighted_roll() {
     let (mut owner, id) = fixture(17, true);
     let (peer, peer_id) = fixture(93, true);
     assert_eq!(id, peer_id);
-    let mut expected_rng = owner.logic_random.snapshot();
+    let mut expected_rng = owner.timing.logic_random.snapshot();
     let roll = expected_rng.next_int(1, 10);
-    let peer_seed = peer.logic_random.seed_words();
-    let started = with_session_random(&peer.logic_random, || {
+    let peer_seed = peer.timing.logic_random.seed_words();
+    let started = with_session_random(&peer.timing.logic_random, || {
         owner.try_begin_slow_death_instead_of_destroy(id, None, &mut Default::default())
     })
     .unwrap();
     assert!(started);
-    assert_eq!(owner.logic_random.seed_words(), expected_rng.seed_words(), "driving RNG");
-    assert_eq!(peer.logic_random.seed_words(), peer_seed, "enclosing RNG");
-    let clock = owner.objects[&id].slow_death.as_ref().unwrap();
+    assert_eq!(owner.timing.logic_random.seed_words(), expected_rng.seed_words(), "driving RNG");
+    assert_eq!(peer.timing.logic_random.seed_words(), peer_seed, "enclosing RNG");
+    let clock = owner.objects[&id].life.slow_death.as_ref().unwrap();
     let expected_delay = if roll <= 3 { 30 } else { 60 };
     assert_eq!(clock.destroy_at_frame - clock.begin_frame, expected_delay);
 
     let (mut excluded, id) = fixture(41, false);
-    let unchanged = excluded.logic_random.seed_words();
-    let started = with_session_random(&peer.logic_random, || {
+    let unchanged = excluded.timing.logic_random.seed_words();
+    let started = with_session_random(&peer.timing.logic_random, || {
         excluded.try_begin_slow_death_instead_of_destroy(id, None, &mut Default::default())
     })
     .unwrap();
     assert!(!started);
-    assert_eq!(excluded.logic_random.seed_words(), unchanged);
-    assert_eq!(peer.logic_random.seed_words(), peer_seed);
+    assert_eq!(excluded.timing.logic_random.seed_words(), unchanged);
+    assert_eq!(peer.timing.logic_random.seed_words(), peer_seed);
 }

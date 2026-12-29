@@ -35,14 +35,14 @@ fn seeded_panic_logic(seed: u32) -> GameLogic {
     logic.update_with_dt_budget(1.0 / 30.0, 1);
     logic.set_logic_random_seed(seed);
     // Out-of-phase fixture request uses the actual handle kept in the world.
-    let random = logic.logic_random.clone();
+    let random = logic.timing.logic_random.clone();
     game_engine::common::random_value::with_session_random(&random, || {
         issue_authored_team_panic(&mut logic);
     });
     let (unit, fixture_partition_unit) = logic
         .host_object_and_partition_mut(PANIC_UNIT)
         .expect("panic unit");
-    unit.locomotor.wander_width_factor = 30.0;
+    unit.motion.locomotor.wander_width_factor = 30.0;
     let path_end = *unit.movement.path.last().expect("initial waypoint path");
     unit.set_position_with_partition_owner(
         path_end,
@@ -62,20 +62,20 @@ fn panic_observation(logic: &GameLogic) -> PanicObservation {
         path: unit.movement.path.coords(),
         target: unit.movement.target_position,
         current_path_index: unit.movement.path.cursor_ordinal(&unit.movement.path_cursor),
-        requested_destination: unit.navigation.requested_destination,
-        path_goal: unit.navigation.path_goal_position,
-        waiting_for_path: unit.navigation.waiting_for_path,
-        path_timestamp: unit.navigation.path_timestamp,
+        requested_destination: unit.motion.navigation.requested_destination,
+        path_goal: unit.motion.navigation.path_goal_position,
+        waiting_for_path: unit.motion.navigation.waiting_for_path,
+        path_timestamp: unit.motion.navigation.path_timestamp,
         adjust_destinations: unit.adjust_destinations(),
-        path_extra_distance: unit.navigation.path_extra_distance,
-        retry_path: unit.blocking.retry_path,
-        try_one_more_repath: unit.blocking.try_one_more_repath,
-        is_blocked_and_stuck: unit.blocking.is_blocked_and_stuck,
-        num_frames_blocked: unit.blocking.num_frames_blocked,
+        path_extra_distance: unit.motion.navigation.path_extra_distance,
+        retry_path: unit.motion.blocking.retry_path,
+        try_one_more_repath: unit.motion.blocking.try_one_more_repath,
+        is_blocked_and_stuck: unit.motion.blocking.is_blocked_and_stuck,
+        num_frames_blocked: unit.motion.blocking.num_frames_blocked,
         position: unit.get_position(),
         velocity: unit.movement.velocity,
         frame: logic.get_frame(),
-        rng_words: logic.logic_random.seed_words(),
+        rng_words: logic.timing.logic_random.seed_words(),
     }
 }
 
@@ -132,8 +132,8 @@ fn same_id_panic_worlds_interleave_and_restore_without_crossing_state_or_rng() {
         world_b.objects[&PANIC_UNIT].id
     );
     assert_ne!(
-        world_a.logic_random.seed_words(),
-        world_b.logic_random.seed_words()
+        world_a.timing.logic_random.seed_words(),
+        world_b.timing.logic_random.seed_words()
     );
     let _unrelated_world = GameLogic::new();
     assert_eq!(
@@ -292,7 +292,7 @@ fn panic_snapshot_rejects_unreachable_timer_and_nonfinite_width_capsules() {
 
 fn moving_path_snapshot() -> crate::save_load::snapshot::WorldSnapshot {
     let mut source = panic_logic();
-    let frame = source.frame;
+    let frame = source.timing.frame;
     let unit = source.objects.get_mut(&PANIC_UNIT).expect("moving unit");
     unit.set_ai_state(
         AIState::Moving,
@@ -306,7 +306,7 @@ fn moving_path_snapshot() -> crate::save_load::snapshot::WorldSnapshot {
     ]);
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
     unit.movement.target_position = Some(Vec3::new(60.0, 0.0, 0.0));
-    unit.navigation.requested_destination = Some(Vec3::new(75.0, 0.0, 0.0));
+    unit.motion.navigation.requested_destination = Some(Vec3::new(75.0, 0.0, 0.0));
     crate::save_load::snapshot::SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .expect("capture ordinary moving path")
@@ -339,7 +339,7 @@ fn complete_world_restore_keeps_full_ordinary_moving_path_and_index() {
         Some(Vec3::new(60.0, 0.0, 0.0))
     );
     assert_eq!(
-        unit.navigation.requested_destination,
+        unit.motion.navigation.requested_destination,
         Some(Vec3::new(75.0, 0.0, 0.0)),
         "TMAI still supplies the AI-only requested destination"
     );
@@ -369,7 +369,7 @@ fn complete_world_restore_does_not_resurrect_authoritative_empty_movement() {
     assert_eq!(unit.movement.path.cursor_ordinal(&unit.movement.path_cursor), 0);
     assert_eq!(unit.movement.target_position, None);
     assert_eq!(
-        unit.navigation.requested_destination,
+        unit.motion.navigation.requested_destination,
         Some(Vec3::new(75.0, 0.0, 0.0)),
         "the non-Movement TMAI residual remains available"
     );

@@ -49,11 +49,11 @@ impl crate::game_logic::GameLogic {
         &mut self,
         rules: CameraShakeRules,
     ) -> Result<(), String> {
-        self.session_view.camera.shake_policy = CameraShakePolicy::for_application(rules)?;
+        self.view.session_view.camera.shake_policy = CameraShakePolicy::for_application(rules)?;
         Ok(())
     }
     pub(crate) fn admit_camera_map_shake(&mut self, rules: CameraShakeRules) -> Result<(), String> {
-        self.session_view.camera.shake_policy.admit_map(rules)
+        self.view.session_view.camera.shake_policy.admit_map(rules)
     }
     /// The borrowed script walk owns the actual Logic clock. The approved
     /// deterministic angle algorithm never discovers a presentation Engine.
@@ -77,9 +77,9 @@ impl crate::game_logic::GameLogic {
             .wrapping_mul(1_664_525)
             .wrapping_add((intensity as u32).wrapping_mul(1_013_904_223));
         let angle = (seed as f32 / u32::MAX as f32) * std::f32::consts::TAU;
-        let target = self.session_view.target;
-        let rules = self.session_view.camera.shake_policy.current();
-        self.session_view
+        let target = self.view.session_view.target;
+        let rules = self.view.session_view.camera.shake_policy.current();
+        self.view.session_view
             .impulse
             .enqueue_with_rules(target, target, kind, &rules, &mut |_, _| angle);
     }

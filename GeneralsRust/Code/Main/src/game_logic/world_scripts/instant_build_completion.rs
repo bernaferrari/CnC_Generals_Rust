@@ -17,14 +17,14 @@ impl GameLogic {
         let Some(player) = object.owner_player_id.and_then(|id| self.get_player(id)) else {
             return false;
         };
-        let Some(wanted) = self.templates.get(requested) else {
+        let Some(wanted) = self.definitions.templates.get(requested) else {
             return false;
         };
         let set_name = object
             .orders.command_set_override
             .clone()
             .filter(|name| !name.is_empty())
-            .or_else(|| self.command_set_for_template(&object.template_name));
+            .or_else(|| self.command_set_for_template(&object.identity.template_name));
         let Some(set_name) = set_name else {
             return false;
         };
@@ -52,7 +52,7 @@ impl GameLogic {
                 if !matches!(button.command.as_str(), "UNIT_BUILD" | "DOZER_CONSTRUCT") {
                     return None;
                 }
-                let template = self.templates.get(&button.object)?;
+                let template = self.definitions.templates.get(&button.object)?;
                 template.is_equivalent_to(wanted).then_some(button.object.as_str())
             });
         // Prerequisites belong to the winning button. Cash is separate.
@@ -97,13 +97,13 @@ impl GameLogic {
         let Some(object) = self.host_object(structure) else {
             return Ok(());
         };
-        if object.owner_player_id != Some(owner) || object.construction.power_admitted {
+        if object.owner_player_id != Some(owner) || object.work.construction.power_admitted {
             return Ok(());
         }
         let counts_as_building = Self::live_score_counts_as_building_create(object);
-        let template_name = object.template_name.clone();
+        let template_name = object.identity.template_name.clone();
         let score_kind = super::super::score_kind_of(object.get_template());
-        let base_cost = object.thing().template.build_cost.supplies;
+        let base_cost = object.thing().template.construction.build_cost.supplies;
         let cost = self.modified_build_cost_supplies(owner, &template_name, base_cost);
         // Player.cpp1639: invalidate this session's script census before
         // footprint, scoring, power, AI and CreateModule observations.
@@ -116,12 +116,12 @@ impl GameLogic {
         self.apply_live_wall_footprint_removal(structure, interpreter, ui)?;
         if let Some(object) = self.objects.get(&structure) {
             ({
-                let ground_owner = self.world_services.terrain();
+                let ground_owner = self.services.world_services.terrain();
                 let ground_loan = read_or_recover(ground_owner);
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
-                    self.map_load.map_loaded,
-                    self.terrain.as_ref(),
+                    self.scenario.map_load.map_loaded,
+                    self.battle.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system
@@ -131,7 +131,7 @@ impl GameLogic {
         // No withdrawal here; both ordinary and instant completion record
         // spending. Rebuilding skips ScoreKeeper, as Player.cpp1650 specifies.
         let scoring_enabled = self.is_scoring_enabled();
-        if let Some(player) = self.players.get_mut(&owner) {
+        if let Some(player) = self.roster.players.get_mut(&owner) {
             if !rebuilding && scoring_enabled && counts_as_building {
                 player.statistics.record_built(&template_name, &score_kind);
             }
@@ -141,7 +141,7 @@ impl GameLogic {
             }
         }
         if let Some(object) = self.objects.get_mut(&structure) {
-            object.construction.power_admitted = true;
+            object.work.construction.power_admitted = true;
         }
         self.admit_completed_structure_power(structure);
         // The AI owner callback follows power admission; CreateModules are
@@ -166,8 +166,8 @@ impl GameLogic {
         if !self.pathfinding_system.begin_live_wall_footprint_removal(wall) {
             return Ok(());
         }
-        let wall_birth = std::sync::Arc::downgrade(&wall.visual_draw_identity_token);
-        let epoch = self.visual_world_epoch;
+        let wall_birth = std::sync::Arc::downgrade(&wall.display.visual_draw_identity_token);
+        let epoch = self.view.visual_world_epoch;
         let mut effects = effects.reborrow();
         if let Some(interpreter) = interpreter {
             effects.script_events = Some(interpreter);
@@ -175,18 +175,18 @@ impl GameLogic {
         // C++ visits the linked object list. New births prepend and damage
         // can change a later victim's position or layer before it is visited.
         let roster: Vec<_> = self.objects.registered_values()
-            .map(|object| (object.id, object.visual_object_generation))
+            .map(|object| (object.id, object.display.visual_object_generation))
             .collect();
         for (id, generation) in roster {
             let Some(wall) = self.objects.lookup(&structure) else {
                 break;
             };
-            if !wall_birth.ptr_eq(&std::sync::Arc::downgrade(&wall.visual_draw_identity_token)) {
+            if !wall_birth.ptr_eq(&std::sync::Arc::downgrade(&wall.display.visual_draw_identity_token)) {
                 break;
             }
             let splats = self.objects.get_registered(&id).is_some_and(|object| {
-                object.visual_object_generation == generation
-                    && object.pathfind_layer == PathfindLayerEnum::Wall as u8
+                object.display.visual_object_generation == generation
+                    && object.motion.pathfind_layer == PathfindLayerEnum::Wall as u8
                     && PathfindingSystem::live_wall_footprint_contains(wall, object.get_position())
             });
             if splats {
@@ -199,7 +199,7 @@ impl GameLogic {
                     None,
                     &mut effects,
                 )?;
-                if self.visual_world_epoch != epoch {
+                if self.view.visual_world_epoch != epoch {
                     return Err(generals_sim::GameLogicError::InvalidObject(structure.0));
                 }
             }

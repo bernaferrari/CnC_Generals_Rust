@@ -23,7 +23,7 @@ impl GameLogic {
         let Some(module) = unit
             .thing()
             .template
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()
             .and_then(|template| template.receiving_ai_module_name())
             .map(|name| name.to_ascii_lowercase())
@@ -32,7 +32,7 @@ impl GameLogic {
             // a configuration fault (construct then fails closed separately).
             return Ok(false);
         };
-        let birth = std::sync::Arc::clone(&unit.visual_draw_identity_token);
+        let birth = std::sync::Arc::clone(&unit.display.visual_draw_identity_token);
 
         // FlightDeckBehavior.cpp1356: source AI skips the entire command switch.
         if module == "flightdeckbehavior" {
@@ -51,7 +51,7 @@ impl GameLogic {
             let previous = self
                 .objects
                 .get(&id)
-                .and_then(|unit| unit.chinook_ai.as_ref())
+                .and_then(|unit| unit.aircraft.chinook_ai.as_ref())
                 .and_then(|ai| ai.airfield_id);
             if let Some(previous) = previous {
                 self.set_airfield_healee(ObjectId(previous), id, false);
@@ -59,7 +59,7 @@ impl GameLogic {
             if let Some(ai) = self
                 .objects
                 .get_mut(&id)
-                .and_then(|unit| unit.chinook_ai.as_mut())
+                .and_then(|unit| unit.aircraft.chinook_ai.as_mut())
             {
                 ai.airfield_id = None;
                 ai.healee = false;
@@ -74,21 +74,21 @@ impl GameLogic {
             == crate::game_logic::host_strategy_center::HostAiAttitude::Sleep
             && unit
                 .owner_player_id
-                .and_then(|pid| self.players.get(&pid))
+                .and_then(|pid| self.roster.players.get(&pid))
                 .is_some_and(|player| !player.is_human);
         if unit.status.effectively_dead || sleep {
             return Ok(true);
         }
 
         if module == "hackinternetaiupdate" {
-            if self.income.hacker_income.replace_packing_command(
+            if self.economy.income.hacker_income.replace_packing_command(
                 id,
                 crate::game_logic::host_hacker_income::PendingHackerCommand::AiIdle,
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI,
             ) {
                 return Ok(true);
             }
-            let was_hacking = self.income.hacker_income.pack_phase(id)
+            let was_hacking = self.economy.income.hacker_income.pack_phase(id)
                 == Some(crate::game_logic::host_hacker_income::HackerInternetPhase::Hacking);
             if self.note_hacker_ai_command(
                 id,
@@ -108,26 +108,26 @@ impl GameLogic {
                 return Ok(false);
             };
             // JetAIUpdate.cpp2390 always stores the most recent command.
-            unit.jet_ai.pending_resume = crate::game_logic::object::HostJetPendingResume::AiIdle;
-            if unit.jet_ai.takeoff_in_progress
-                || unit.jet_ai.landing_in_progress
+            unit.aircraft.jet_ai.pending_resume = crate::game_logic::object::HostJetPendingResume::AiIdle;
+            if unit.aircraft.jet_ai.takeoff_in_progress
+                || unit.aircraft.jet_ai.landing_in_progress
                 || unit.airfield_rearm_ready_frame().is_some()
             {
-                unit.jet_ai.has_pending_command = true;
+                unit.aircraft.jet_ai.has_pending_command = true;
                 return Ok(true);
             }
             if unit.status.airborne_target && !Self::object_is_produced_at_helipad(unit) {
                 // This derived branch returns before base Idle and passenger recursion.
                 return self.clear_base_ai_for_jet_return_owned(id, effects);
             }
-            unit.jet_ai.has_pending_command = false;
-            unit.jet_ai.allow_interrupt_for_reload = false;
+            unit.aircraft.jet_ai.has_pending_command = false;
+            unit.aircraft.jet_ai.allow_interrupt_for_reload = false;
         }
         if module == "chinookaiupdate" {
             if let Some(ai) = self
                 .objects
                 .get_mut(&id)
-                .and_then(|unit| unit.chinook_ai.as_mut())
+                .and_then(|unit| unit.aircraft.chinook_ai.as_mut())
             {
                 if matches!(ai.flight_status,
                     generals_sim::chinook::ChinookFlightStatus::TakingOff
@@ -159,14 +159,14 @@ impl GameLogic {
         let occupants = self
             .objects
             .get(&id)
-            .filter(|unit| std::sync::Arc::ptr_eq(&birth, &unit.visual_draw_identity_token))
+            .filter(|unit| std::sync::Arc::ptr_eq(&birth, &unit.display.visual_draw_identity_token))
             .map(|unit| unit.contained_units())
             .unwrap_or_default();
         for occupant in occupants {
             if occupant != id {
                 self.unit_command_ai_idle_owned_with_effects(occupant, effects)?;
                 if !self.objects.get(&id).is_some_and(|unit| {
-                    std::sync::Arc::ptr_eq(&birth, &unit.visual_draw_identity_token)
+                    std::sync::Arc::ptr_eq(&birth, &unit.display.visual_draw_identity_token)
                 }) {
                     return Err(GameLogicError::Configuration(
                         "Idle passenger callback lost its receiving parent".into(),

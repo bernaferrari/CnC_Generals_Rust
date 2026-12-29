@@ -27,7 +27,7 @@ fn add_two_usa_players(world: &mut GameLogic) {
 fn add_command_center_template(world: &mut GameLogic, name: &str) {
     let mut template = ThingTemplate::new(name);
     template.add_kind_of(KindOf::Structure).set_health(5000.0);
-    world.templates.insert(name.to_string(), template);
+    world.definitions.templates.insert(name.to_string(), template);
 }
 
 #[test]
@@ -63,19 +63,19 @@ fn leaflet_transport_and_container_join_the_invokers_exact_controlling_player() 
     assert_eq!(transport.team, Team::USA, "faction label is unchanged");
     // C++ Player::getDefaultTeam — `team<playerName>` for that exact player.
     assert_eq!(
-        transport.team_instance_name, "teamPlayerBravo",
+        transport.identity.team_instance_name, "teamPlayerBravo",
         "transport joins the controlling player's DEFAULT team"
     );
 
     let mut container_id = None;
     for f in 0..200 {
-        world.frame = f;
+        world.timing.frame = f;
         world.update_leaflet_b52_flights();
         if container_id.is_none() {
             container_id = world
                 .host_objects()
                 .registered()
-                .find(|(_, o)| o.payload.leaflet_container)
+                .find(|(_, o)| o.effects.payload.leaflet_container)
                 .map(|(id, _)| *id);
         }
         if container_id.is_some() {
@@ -92,7 +92,7 @@ fn leaflet_transport_and_container_join_the_invokers_exact_controlling_player() 
         "LeafletContainer must be controlled by the invoker's exact player"
     );
     assert_eq!(
-        container.team_instance_name, "teamPlayerBravo",
+        container.identity.team_instance_name, "teamPlayerBravo",
         "container joins the controlling player's DEFAULT team"
     );
 }
@@ -116,16 +116,16 @@ fn daisy_cutter_transport_and_bomb_join_the_invokers_exact_controlling_player() 
     let transport = world.host_object(jet).expect("transport object");
     // C++ ObjectCreationList.cpp:264/360.
     assert_eq!(transport.owner_player_id, Some(1));
-    assert_eq!(transport.team_instance_name, "teamPlayerBravo");
+    assert_eq!(transport.identity.team_instance_name, "teamPlayerBravo");
 
     let mut bomb_id = None;
     for f in 0..500 {
-        world.frame = f;
+        world.timing.frame = f;
         world.update_daisy_cutter_flights().unwrap();
         bomb_id = world
             .host_objects()
             .registered()
-            .find(|(_, o)| o.payload.daisy_cutter_bomb)
+            .find(|(_, o)| o.effects.payload.daisy_cutter_bomb)
             .map(|(id, _)| *id);
         if bomb_id.is_some() {
             break;
@@ -139,7 +139,7 @@ fn daisy_cutter_transport_and_bomb_join_the_invokers_exact_controlling_player() 
         Some(1),
         "daisy cutter bomb must be controlled by the invoker's exact player"
     );
-    assert_eq!(bomb.team_instance_name, "teamPlayerBravo");
+    assert_eq!(bomb.identity.team_instance_name, "teamPlayerBravo");
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn anthrax_transport_joins_the_invokers_exact_controlling_player() {
         Some(1),
         "anthrax transport must be controlled by the invoker's exact player"
     );
-    assert_eq!(transport.team_instance_name, "teamPlayerBravo");
+    assert_eq!(transport.identity.team_instance_name, "teamPlayerBravo");
 }
 
 /// Two alive same-faction China players make faction-only ownership resolution
@@ -203,18 +203,18 @@ fn cluster_mines_transport_and_bomb_join_the_invokers_exact_controlling_player()
     assert_eq!(transport.team, Team::China, "faction label is unchanged");
     // C++ Player::getDefaultTeam — `team<playerName>` for that exact player.
     assert_eq!(
-        transport.team_instance_name, "teamPlayerBravo",
+        transport.identity.team_instance_name, "teamPlayerBravo",
         "transport joins the controlling player's DEFAULT team"
     );
 
     let mut bomb_id = None;
     for f in 0..400 {
-        world.frame = f;
+        world.timing.frame = f;
         world.update_cluster_mines_flights().unwrap();
         bomb_id = world
             .host_objects()
             .registered()
-            .find(|(_, o)| o.payload.cluster_mines_bomb)
+            .find(|(_, o)| o.effects.payload.cluster_mines_bomb)
             .map(|(id, _)| *id);
         if bomb_id.is_some() {
             break;
@@ -230,7 +230,7 @@ fn cluster_mines_transport_and_bomb_join_the_invokers_exact_controlling_player()
         "ClusterMinesBomb must be controlled by the invoker's exact player"
     );
     assert_eq!(
-        bomb.team_instance_name, "teamPlayerBravo",
+        bomb.identity.team_instance_name, "teamPlayerBravo",
         "bomb joins the controlling player's DEFAULT team"
     );
 }
@@ -270,18 +270,18 @@ fn emp_pulse_transport_and_bomb_join_the_invokers_exact_controlling_player() {
     assert_eq!(transport.team, Team::China, "faction label is unchanged");
     // C++ Player::getDefaultTeam — `team<playerName>` for that exact player.
     assert_eq!(
-        transport.team_instance_name, "teamPlayerBravo",
+        transport.identity.team_instance_name, "teamPlayerBravo",
         "transport joins the controlling player's DEFAULT team"
     );
 
     let mut bomb_id = None;
     for f in 0..400 {
-        world.frame = f;
+        world.timing.frame = f;
         world.update_emp_pulse_flights().unwrap();
         bomb_id = world
             .host_objects()
             .registered()
-            .find(|(_, o)| o.payload.emp_pulse_bomb)
+            .find(|(_, o)| o.effects.payload.emp_pulse_bomb)
             .map(|(id, _)| *id);
         if bomb_id.is_some() {
             break;
@@ -297,7 +297,7 @@ fn emp_pulse_transport_and_bomb_join_the_invokers_exact_controlling_player() {
         "EMPPulseBomb must be controlled by the invoker's exact player"
     );
     assert_eq!(
-        bomb.team_instance_name, "teamPlayerBravo",
+        bomb.identity.team_instance_name, "teamPlayerBravo",
         "bomb joins the controlling player's DEFAULT team"
     );
 }
@@ -336,18 +336,18 @@ fn carpet_bomb_transport_and_payload_join_the_invokers_exact_controlling_player(
     assert_eq!(transport.team, Team::USA, "faction label is unchanged");
     // C++ Player::getDefaultTeam — `team<playerName>` for that exact player.
     assert_eq!(
-        transport.team_instance_name, "teamPlayerBravo",
+        transport.identity.team_instance_name, "teamPlayerBravo",
         "transport joins the controlling player's DEFAULT team"
     );
 
     let mut bomb_id = None;
     for f in 0..400 {
-        world.frame = f;
+        world.timing.frame = f;
         world.update_carpet_bomb_flights().unwrap();
         bomb_id = world
             .host_objects()
             .registered()
-            .find(|(_, o)| o.payload.carpet_bomb_payload)
+            .find(|(_, o)| o.effects.payload.carpet_bomb_payload)
             .map(|(id, _)| *id);
         if bomb_id.is_some() {
             break;
@@ -364,7 +364,7 @@ fn carpet_bomb_transport_and_payload_join_the_invokers_exact_controlling_player(
         "CarpetBomb payload must be controlled by the invoker's exact player"
     );
     assert_eq!(
-        bomb.team_instance_name, "teamPlayerBravo",
+        bomb.identity.team_instance_name, "teamPlayerBravo",
         "payload joins the controlling player's DEFAULT team"
     );
 }
@@ -418,7 +418,7 @@ fn emp_pulse_spheroid_joins_the_producers_exact_controlling_player() {
     );
     assert_eq!(spheroid.team, Team::China, "faction label is unchanged");
     assert_eq!(
-        spheroid.team_instance_name, "teamPlayerBravo",
+        spheroid.identity.team_instance_name, "teamPlayerBravo",
         "spheroid joins the controlling player's DEFAULT team"
     );
 }
@@ -452,7 +452,7 @@ fn frenzy_marker_joins_the_invokers_exact_controlling_player() {
     );
     assert_eq!(marker.team, Team::China, "faction label is unchanged");
     assert_eq!(
-        marker.team_instance_name, "teamPlayerBravo",
+        marker.identity.team_instance_name, "teamPlayerBravo",
         "marker joins the controlling player's DEFAULT team"
     );
 }
@@ -535,7 +535,7 @@ fn gps_scrambler_marker_joins_the_invokers_exact_controlling_player() {
     );
     assert_eq!(marker.team, Team::China, "faction label is unchanged");
     assert_eq!(
-        marker.team_instance_name, "teamPlayerBravo",
+        marker.identity.team_instance_name, "teamPlayerBravo",
         "marker joins the controlling player's DEFAULT team"
     );
 }
@@ -568,7 +568,7 @@ fn emergency_repair_marker_joins_the_invokers_exact_controlling_player() {
     );
     assert_eq!(marker.team, Team::China, "faction label is unchanged");
     assert_eq!(
-        marker.team_instance_name, "teamPlayerBravo",
+        marker.identity.team_instance_name, "teamPlayerBravo",
         "marker joins the controlling player's DEFAULT team"
     );
 }
@@ -600,7 +600,7 @@ fn land_mine_joins_the_producers_exact_controlling_player() {
     );
     assert_eq!(mine.team, Team::China, "faction label is unchanged");
     assert_eq!(
-        mine.team_instance_name, "teamPlayerBravo",
+        mine.identity.team_instance_name, "teamPlayerBravo",
         "mine joins the controlling player's DEFAULT team"
     );
 }

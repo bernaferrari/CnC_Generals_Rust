@@ -17,26 +17,26 @@ use crate::{read_or_recover, write_or_recover};
 // Host weather, replay, terrain, and bridge subsystem state.
 impl GameLogic {
     pub fn weather_state(&self) -> &RuntimeWeatherState {
-        &self.environment.weather_state
+        &self.battle.environment.weather_state
     }
 
     /// The sky above this world right now: the forecast for its seed and
     /// land, unless a map or script asked for something else.
     pub fn sky(&self) -> generals_sim::sky::Sky {
-        self.sky_at(self.frame)
+        self.sky_at(self.timing.frame)
     }
 
     pub(in crate::game_logic) fn sky_at(&self, frame: u32) -> generals_sim::sky::Sky {
         use generals_sim::sky::{Land, Sky};
-        if !self.motion_rules.enhanced() { return Sky::default(); }
-        let seed = self.logic_base_seed;
-        let sky = match &self.environment.ground_surface {
+        if !self.rules.motion_rules.enhanced() { return Sky::default(); }
+        let seed = self.timing.logic_base_seed;
+        let sky = match &self.battle.environment.ground_surface {
             Some(ground) if !self.isInShellGame() => {
-                Sky::at(frame, seed, Land { aridity: ground.aridity, snowy: self.environment.weather_state.is_snowy() })
+                Sky::at(frame, seed, Land { aridity: ground.aridity, snowy: self.battle.environment.weather_state.is_snowy() })
             }
             _ => Sky::default(),
         };
-        let asked = &self.environment.weather_state;
+        let asked = &self.battle.environment.weather_state;
         sky.authored(&asked.current_weather, asked.intensity)
     }
 
@@ -49,7 +49,7 @@ impl GameLogic {
         duration_remaining: f32,
         next_change_time: f32,
     ) {
-        self.environment.weather_state.set_weather(
+        self.battle.environment.weather_state.set_weather(
             current_weather,
             intensity,
             duration_remaining,
@@ -60,7 +60,7 @@ impl GameLogic {
     /// C++ `WorldHeightMap::ParseWorldDictDataChunk` writes `m_weather` when
     /// WorldInfo carries `TheKey_weather` (`WEATHER_NORMAL=0` / `WEATHER_SNOWY=1`).
     pub fn apply_world_info_weather(&mut self, weather: Option<i32>) {
-        self.environment.weather_state.apply_world_info_weather(weather);
+        self.battle.environment.weather_state.apply_world_info_weather(weather);
     }
 
     pub(in super::super) fn apply_spawned_object_weather(
@@ -69,11 +69,11 @@ impl GameLogic {
         object_weather: i32,
     ) {
         let follow = self.lighting_rules().force_models_to_follow_weather;
-        let world_is_snow = follow && self.environment.weather_state.is_snowy();
+        let world_is_snow = follow && self.battle.environment.weather_state.is_snowy();
         let snow = super::script_loader::resolve_object_weather_snow(object_weather, world_is_snow);
         let snow_b = crate::game_logic::host_enum_table_residual::snow_model_bit();
         if let Some(created) = self.objects.get_mut(&id) {
-            created.appearance.object_weather = object_weather;
+            created.display.appearance.object_weather = object_weather;
             if snow {
                 created.model_condition_bits |= 1u128 << snow_b;
             } else {
@@ -149,7 +149,7 @@ impl GameLogic {
         if let Some(name) = get_ascii(well_known_keys::key_object_name()) {
             if !name.is_empty() {
                 if let Some(created) = self.objects.get_mut(&id) {
-                    created.name = name;
+                    created.identity.name = name;
                 }
             }
         }
@@ -174,7 +174,7 @@ impl GameLogic {
         }
 
         if let Some(veterancy) = get_int(well_known_keys::key_object_veterancy()) {
-            let health_bonus = self.combat_rules.veterancy_health_bonus;
+            let health_bonus = self.rules.combat_rules.veterancy_health_bonus;
             self.with_object_veterancy_feedback_and_locomotors(
                 id,
                 |created, audio, feedback, locomotors| {
@@ -218,8 +218,8 @@ impl GameLogic {
         ] {
             if let Some(value) = get_bool(key) {
                 let Some(object) = self.host_object(id) else { return Ok(()) };
-                let birth = object.visual_object_generation;
-                let epoch = self.visual_world_epoch;
+                let birth = object.display.visual_object_generation;
+                let epoch = self.view.visual_world_epoch;
                 self.set_owned_script_disable(id, flag, !value, effects);
                 if !self.spawn_identity_matches(id, birth, epoch) {
                     return Ok(());
@@ -245,7 +245,7 @@ impl GameLogic {
 
         if let Some(visual_range) = get_int(well_known_keys::key_object_visual_range()) {
             if let Some(created) = self.objects.get_mut(&id) {
-                created.vision.vision_range = (visual_range as f32).max(0.0);
+                created.sensors.vision.vision_range = (visual_range as f32).max(0.0);
             }
         }
 
@@ -274,7 +274,7 @@ impl GameLogic {
             let Some(actor) = self.objects.get(&id) else {
                 return Ok(());
             };
-            let birth = std::sync::Arc::downgrade(&actor.visual_draw_identity_token);
+            let birth = std::sync::Arc::downgrade(&actor.display.visual_draw_identity_token);
             for upgrade_name in grant_upgrades {
                 self.apply_upgrade_to_object_with_effects(id, &upgrade_name, effects);
                 if !self.object_birth_matches(id, &birth) {
@@ -286,7 +286,7 @@ impl GameLogic {
         if let Some(time_val) = get_int(well_known_keys::key_object_time()) {
             let night_b = crate::game_logic::host_enum_table_residual::night_model_bit();
             if let Some(created) = self.objects.get_mut(&id) {
-                created.appearance.object_time = time_val;
+                created.display.appearance.object_time = time_val;
                 match time_val {
                     1 => created.model_condition_bits &= !(1u128 << night_b),
                     2 => created.model_condition_bits |= 1u128 << night_b,
@@ -304,7 +304,7 @@ impl GameLogic {
 
     /// Authored presentation intent; an explicit Client loan delivers physical snow.
     pub fn set_weather_visible(&mut self, visible: bool) {
-        self.environment.weather_state.set_visible(visible);
+        self.battle.environment.weather_state.set_visible(visible);
     }
 
     pub fn queue_pending_special_ability(
@@ -324,12 +324,12 @@ impl GameLogic {
         if Self::special_ability_exclusive_pending(ability) {
             self.abort_special_ability_on_new_order_with_effects(object_id, effects);
         }
-        self.tactical_powers.pending_special_abilities.insert(object_id, ability);
+        self.special_ops.tactical_powers.pending_special_abilities.insert(object_id, ability);
     }
 
     /// Live pending special-ability command (C++ SpecialAbilityUpdate target).
     pub fn pending_special_ability(&self, object_id: ObjectId) -> Option<PendingSpecialAbility> {
-        self.tactical_powers.pending_special_abilities.get(&object_id).copied()
+        self.special_ops.tactical_powers.pending_special_abilities.get(&object_id).copied()
     }
 
     /// Load-time pending ability insert. Does not abort an already-restored leftover channel.
@@ -338,7 +338,7 @@ impl GameLogic {
         object_id: ObjectId,
         ability: PendingSpecialAbility,
     ) {
-        self.tactical_powers.pending_special_abilities.insert(object_id, ability);
+        self.special_ops.tactical_powers.pending_special_abilities.insert(object_id, ability);
     }
 
     /// C++ GameLogic.cpp:1436-1459 always adds a ReplayObserver side/team.
@@ -369,7 +369,7 @@ impl GameLogic {
         let mut observer = Player::new(id, Team::Neutral, "ReplayObserver", true);
         // C++ GameLogic.cpp:2222-2230 selects this human observer only in GAME_REPLAY.
         // Admission alone must preserve the local participant in a live match.
-        observer.resources.supplies = self.match_rules.skirmish_rules.starting_cash;
+        observer.resources.supplies = self.rules.match_rules.skirmish_rules.starting_cash;
         observer.map_side.role = PlayerSideRole::ReplayObserver;
         observer.map_side.map_player_name = "ReplayObserver".into();
         observer.is_alive = false;
@@ -386,7 +386,7 @@ impl GameLogic {
         self.add_player(observer);
         if let Some(identity) = self.player_template_identity_from_name("FactionObserver") {
             let _ = self.bind_player_template_identity(id, identity);
-            if let Some(player) = self.players.get_mut(&id) {
+            if let Some(player) = self.roster.players.get_mut(&id) {
                 player.is_alive = false;
                 player.name = "ReplayObserver".into();
                 player.team = Team::Neutral;
@@ -403,7 +403,7 @@ impl GameLogic {
         let Some(id) = self.replay_observer_player_id() else {
             return;
         };
-        if let Ok(mut shroud) = self.world_services.shroud().lock() {
+        if let Ok(mut shroud) = self.services.world_services.shroud().lock() {
             let _ = shroud.reveal_map_for_player_permanently(id);
         }
     }
@@ -418,7 +418,7 @@ impl GameLogic {
     pub fn reveal_lobby_slot_players_after_map_load(&mut self) {
         let shroud_off = !self.skirmish_rules().fog_of_war;
         let slot_players: Vec<(u32, bool)> = self
-            .players
+            .roster.players
             .values()
             .filter(|player| {
                 player.map_side.map_player_name == format!("player{}", player.id)
@@ -428,7 +428,7 @@ impl GameLogic {
         if slot_players.is_empty() {
             return;
         }
-        if let Ok(mut shroud) = self.world_services.shroud().lock() {
+        if let Ok(mut shroud) = self.services.world_services.shroud().lock() {
             for (id, is_observer) in slot_players {
                 if is_observer {
                     let _ = shroud.reveal_map_for_player_permanently(id);
@@ -444,7 +444,7 @@ impl GameLogic {
         let host_id = self.ensure_replay_observer_player();
         // Project the receiving host's already admitted colors. Do not re-read
         // definitions or infer a palette index from RGB at this bridge.
-        let host = self.players.get(&host_id).expect("admitted ReplayObserver");
+        let host = self.roster.players.get(&host_id).expect("admitted ReplayObserver");
         let (day, night) = (host.color_rgb, host.color_night_rgb);
         let packed = |(r, g, b): (u8, u8, u8)| {
             (0xff00_0000u32 | ((r as u32) << 16) | ((g as u32) << 8) | b as u32) as i32
@@ -461,7 +461,7 @@ impl GameLogic {
         d.set_int(key_player_night_color(), packed(night));
 
         {
-            let sides = &mut self.player_setup.prepared_map_sides;
+            let sides = &mut self.definitions.player_setup.prepared_map_sides;
             if let Some(index) = sides.find_side_info(
                 "ReplayObserver",
                 game_engine::common::well_known_keys::key_player_name,
@@ -498,7 +498,7 @@ impl GameLogic {
         // This world's own PlayerList (its WorldServices), never the
         // published one: a staged candidate must not seed the live list.
         let existing = self
-            .world_services
+            .services.world_services
             .players()
             .read()
             .ok()
@@ -508,7 +508,7 @@ impl GameLogic {
                 player.set_colors(core_colors.0, core_colors.1);
             }
         } else {
-            let mut logic_player = LogicPlayer::new_for_world(host_id as i32, &self.world_services);
+            let mut logic_player = LogicPlayer::new_for_world(host_id as i32, &self.services.world_services);
             logic_player.set_player_name_key(NameKeyGenerator::name_to_key("ReplayObserver"));
             logic_player.set_display_name("Observer");
             logic_player.set_side("Observer");
@@ -521,7 +521,7 @@ impl GameLogic {
                         .find_template("FactionObserver")
                         .map(|common| std::sync::Arc::new(LogicPlayerTemplate::from_common(common)))
                 };
-            let observer_template = match &self.player_setup.player_template_definitions {
+            let observer_template = match &self.definitions.player_setup.player_template_definitions {
                 Some(templates) => from_store(templates),
                 None => {
                     game_engine::common::ini::ensure_player_templates_loaded();
@@ -534,7 +534,7 @@ impl GameLogic {
                 logic_player.set_player_type(LogicPlayerType::Observer, false);
             }
             logic_player.set_colors(core_colors.0, core_colors.1);
-            let __arc_bind = std::sync::Arc::clone(self.world_services.players());
+            let __arc_bind = std::sync::Arc::clone(self.services.world_services.players());
 if let Ok(mut list) = __arc_bind.write() {
                 list.add_player(std::sync::Arc::new(std::sync::RwLock::new(logic_player)));
             }
@@ -546,7 +546,7 @@ if let Ok(mut list) = __arc_bind.write() {
     /// Select only an already admitted observer on a detached restore owner.
     /// No default Player, Core publication, UI, or shroud mutation occurs here.
     pub(crate) fn select_admitted_replay_observer_local(&mut self) -> Result<(), String> {
-        if !matches!(self.match_rules.game_mode, GameMode::Replay) {
+        if !matches!(self.rules.match_rules.game_mode, GameMode::Replay) {
             return Ok(());
         }
         let id = self
@@ -557,13 +557,13 @@ if let Ok(mut list) = __arc_bind.write() {
     }
 
     pub fn apply_replay_observer_as_local_player(&mut self) {
-        if !matches!(self.match_rules.game_mode, GameMode::Replay) {
+        if !matches!(self.rules.match_rules.game_mode, GameMode::Replay) {
             return;
         }
         let observer_id = self.ensure_replay_observer_player();
         self.select_local_player(Some(observer_id));
         // Temporary native consumer adapter; Main selected the identity above.
-        let __arc_bind = std::sync::Arc::clone(self.world_services.players());
+        let __arc_bind = std::sync::Arc::clone(self.services.world_services.players());
 if let Ok(mut list) = __arc_bind.write() {
             if list.get_player(observer_id as i32).is_some() {
                 list.set_local_player_index(observer_id as i32);
@@ -571,11 +571,11 @@ if let Ok(mut list) = __arc_bind.write() {
         }
         self.set_radar_forced(true);
         {
-            let radar = &mut self.radar;
+            let radar = &mut self.view.radar;
             radar.force_on(true);
         }
-        if let Ok(mut shroud) = self.world_services.shroud().lock() {
-            shroud.refresh_radar_shroud_for_player_into(observer_id, self.frame, &mut self.radar);
+        if let Ok(mut shroud) = self.services.world_services.shroud().lock() {
+            shroud.refresh_radar_shroud_for_player_into(observer_id, self.timing.frame, &mut self.view.radar);
         }
         // Native admission selects the receiving observer scheme after this
         // world candidate commits; constructing/loading a candidate never emits UI.
@@ -583,7 +583,7 @@ if let Ok(mut list) = __arc_bind.write() {
 
     /// C++ GameLogic.cpp:1479-1532 — MultiplayerScripts.scb when numTeams > 1.
     pub fn install_multiplayer_scripts_if_needed(&mut self) {
-        if !self.player_setup.install_multiplayer_scripts {
+        if !self.definitions.player_setup.install_multiplayer_scripts {
             return;
         }
         let Some(scripts) = load_multiplayer_scripts_scb(self) else {
@@ -594,7 +594,7 @@ if let Ok(mut list) = __arc_bind.write() {
             return;
         }
         {
-            let sides = &mut self.player_setup.prepared_map_sides;
+            let sides = &mut self.definitions.player_setup.prepared_map_sides;
             if let Some(side) = sides.get_side_info_mut(0) {
                 let mut dest = side
                     .get_script_list()
@@ -607,18 +607,18 @@ if let Ok(mut list) = __arc_bind.write() {
                 side.set_script_list(Some(Box::new(dest)));
             }
         }
-        if self.scripting.loaded_script_lists.is_empty() {
-            self.scripting.loaded_script_lists.push(scripts);
+        if self.scenario.scripting.loaded_script_lists.is_empty() {
+            self.scenario.scripting.loaded_script_lists.push(scripts);
         } else {
-            let dest = &mut self.scripting.loaded_script_lists[0];
+            let dest = &mut self.scenario.scripting.loaded_script_lists[0];
             let mut next = scripts.get_script();
             while let Some(script) = next {
                 dest.add_script(Box::new(script.clone()), 0);
                 next = script.get_next();
             }
         }
-        if let Some(scripts) = self.scripting.session_scripts.as_deref() {
-            for (index, list) in self.scripting.loaded_script_lists.iter().enumerate() {
+        if let Some(scripts) = self.scenario.scripting.session_scripts.as_deref() {
+            for (index, list) in self.scenario.scripting.loaded_script_lists.iter().enumerate() {
                 let list = Some(Box::new(list.clone()));
                 let _ = match scripts {
                     crate::game_logic::script_execution::SessionScripts::Receiving(interpreter) => {
@@ -626,7 +626,7 @@ if let Ok(mut list) = __arc_bind.write() {
                         interpreter.install_script_list(
                             index,
                             list,
-                            |lo, hi| self.logic_random.next_int(lo, hi),
+                            |lo, hi| self.timing.logic_random.next_int(lo, hi),
                             |name| self.team_factory.script_team_is_singleton(name),
                         )
                     }
@@ -640,23 +640,23 @@ if let Ok(mut list) = __arc_bind.write() {
     }
 
     pub fn replay_observer_player_id(&self) -> Option<u32> {
-        self.players
+        self.roster.players
             .iter()
             .filter_map(|(&id, player)| player.is_replay_observer().then_some(id))
             .min()
     }
 
     pub fn will_install_multiplayer_scripts(&self) -> bool {
-        self.player_setup.install_multiplayer_scripts
+        self.definitions.player_setup.install_multiplayer_scripts
     }
 
     pub fn set_install_multiplayer_scripts(&mut self, install: bool) {
-        self.player_setup.install_multiplayer_scripts = install;
+        self.definitions.player_setup.install_multiplayer_scripts = install;
     }
 
     pub fn loaded_script_names(&self) -> Vec<String> {
         let mut names = Vec::new();
-        for list in &self.scripting.loaded_script_lists {
+        for list in &self.scenario.scripting.loaded_script_lists {
             let mut cur = list.get_script();
             while let Some(script) = cur {
                 names.push(script.get_name().to_string());
@@ -667,7 +667,7 @@ if let Ok(mut list) = __arc_bind.write() {
     }
 
     pub fn terrain_height_at(&self, world_pos: Vec3) -> Option<f32> {
-        let owner = self.world_services.terrain();
+        let owner = self.services.world_services.terrain();
         let terrain = read_or_recover(owner);
         self.terrain_height_with_geometry(world_pos, terrain.geometry())
     }
@@ -687,7 +687,7 @@ if let Ok(mut list) = __arc_bind.write() {
 
     /// C++ raw map ground sampling; no bridge layer or presentation remapping.
     pub(crate) fn raw_terrain_ground_height_at(&self, position: Vec3) -> f32 {
-        let owner = self.world_services.terrain();
+        let owner = self.services.world_services.terrain();
         let terrain = read_or_recover(owner);
         let height_map = terrain.height_map();
         if height_map.has_height_map() {
@@ -699,7 +699,7 @@ if let Ok(mut list) = __arc_bind.write() {
             // This fallback runs while the receiving read loan is held.
             logical: None,
             grid: &self.pathfinding_system.grid,
-            terrain: self.terrain.as_ref(),
+            terrain: self.battle.terrain.as_ref(),
         }
         .raw_ground(position, 0.0)
     }
@@ -707,7 +707,7 @@ if let Ok(mut list) = __arc_bind.write() {
     /// Original getGroundHeight without the bridge deck override used by
     /// getLayerHeight. Positional effects/crushing must not climb a deck.
     pub(crate) fn terrain_ground_height_at(&self, world_pos: Vec3) -> Option<f32> {
-        let owner = self.world_services.terrain();
+        let owner = self.services.world_services.terrain();
         let terrain = read_or_recover(owner);
         self.terrain_ground_with_height_map(world_pos, terrain.height_map())
     }
@@ -730,7 +730,7 @@ if let Ok(mut list) = __arc_bind.write() {
         // second height authority once this world admits its Core map.
         #[cfg(feature = "game_client")]
         {
-            self.terrain.as_ref().map(|terrain| terrain.height_at_world(world_pos))
+            self.battle.terrain.as_ref().map(|terrain| terrain.height_at_world(world_pos))
         }
         #[cfg(not(feature = "game_client"))]
         {
@@ -740,9 +740,9 @@ if let Ok(mut list) = __arc_bind.write() {
     }
 
     pub(crate) fn terrain_is_cliff_at(&self, world_pos: Vec3) -> bool {
-        let terrain = read_or_recover(self.world_services.terrain());
+        let terrain = read_or_recover(self.services.world_services.terrain());
         super::terrain::TerrainData::cliff_with_height_map(
-            self.terrain.as_ref(),
+            self.battle.terrain.as_ref(),
             world_pos,
             terrain.height_map(),
         )
@@ -751,7 +751,7 @@ if let Ok(mut list) = __arc_bind.write() {
     /// Query the driving logical terrain. Detached host terrain retains its
     /// local water fallback only when this owner has no admitted logical map.
     pub(crate) fn is_underwater_at(&self, world_pos: Vec3) -> bool {
-        let owner = self.world_services.terrain();
+        let owner = self.services.world_services.terrain();
         let terrain = read_or_recover(owner);
         self.underwater_surface_with_regions(world_pos, terrain.height_map(), terrain.regions())
             .is_some()
@@ -769,11 +769,11 @@ if let Ok(mut list) = __arc_bind.write() {
         if height_map.has_height_map() {
             return None;
         }
-        self.terrain.as_ref()?.underwater_surface_at_world(world_pos)
+        self.battle.terrain.as_ref()?.underwater_surface_at_world(world_pos)
     }
 
     pub(crate) fn water_surface_at(&self, world_pos: Vec3) -> Option<f32> {
-        let owner = self.world_services.terrain();
+        let owner = self.services.world_services.terrain();
         let terrain = read_or_recover(owner);
         terrain
             .regions()
@@ -782,7 +782,7 @@ if let Ok(mut list) = __arc_bind.write() {
                 if terrain.height_map().has_height_map() {
                     return None;
                 }
-                self.terrain
+                self.battle.terrain
                     .as_ref()
                     .and_then(|terrain| terrain.water_plane_y)
             })
@@ -791,7 +791,7 @@ if let Ok(mut list) = __arc_bind.write() {
     /// C++ `Locomotor::getSurfaceHtAtPt`. Search water once and use the
     /// receiving ground or bridge height when there is no submerged surface.
     pub fn surface_ht_at(&self, world_pos: Vec3) -> Option<f32> {
-        let owner = self.world_services.terrain();
+        let owner = self.services.world_services.terrain();
         let terrain = read_or_recover(owner);
         self.underwater_surface_with_regions(world_pos, terrain.height_map(), terrain.regions())
             .or_else(|| self.terrain_height_with_geometry(world_pos, terrain.geometry()))
@@ -803,15 +803,15 @@ if let Ok(mut list) = __arc_bind.write() {
         &self,
         world_pos: Vec3,
     ) -> (Option<f32>, Option<f32>, bool) {
-        let owner = self.world_services.terrain();
+        let owner = self.services.world_services.terrain();
         let terrain = read_or_recover(owner);
         let land = self.terrain_height_with_geometry(world_pos, terrain.geometry());
         let water_surface =
             self.underwater_surface_with_regions(world_pos, terrain.height_map(), terrain.regions());
         let underwater = water_surface.is_some()
-            || (!self.map_load.map_loaded
+            || (!self.scenario.map_load.map_loaded
                 && self
-                    .terrain
+                    .battle.terrain
                     .as_ref()
                     .is_some_and(|t| t.is_underwater_at_world(world_pos)));
         (land, water_surface.or(land), underwater)
@@ -836,7 +836,7 @@ if let Ok(mut list) = __arc_bind.write() {
                 // (sqrt(major^2+minor^2) for boxes).
                 geom.bounding_circle_radius()
             } else {
-                other.selection_radius
+                other.display.selection_radius
             };
 
             if dist - radius > RANGE {
@@ -845,7 +845,7 @@ if let Ok(mut list) = __arc_bind.write() {
             Some(if geom.authored {
                 geom.max_height_above_position()
             } else {
-                other.selection_radius.max(1.0)
+                other.display.selection_radius.max(1.0)
             })
         };
         let mut tallest = 0.0f32;
@@ -911,7 +911,7 @@ if let Ok(mut list) = __arc_bind.write() {
     pub fn terrain_heightmap_snapshot(
         &self,
     ) -> Option<game_client::terrain::height_map::HeightMap> {
-        let owner = self.world_services.terrain();
+        let owner = self.services.world_services.terrain();
         let terrain = read_or_recover(owner);
         self.terrain_heightmap_snapshot_with_height_map(terrain.height_map())
     }
@@ -935,7 +935,7 @@ if let Ok(mut list) = __arc_bind.write() {
         if height_map.has_height_map() {
             let (width, height) = height_map.extents();
             return crate::game_logic::terrain::TerrainData::heightmap_from_logic_samples(
-                self.terrain.as_ref(),
+                self.battle.terrain.as_ref(),
                 width,
                 height,
                 height_map.border_size(),
@@ -943,7 +943,7 @@ if let Ok(mut list) = __arc_bind.write() {
             )
             .map(Some);
         }
-        Ok(self.terrain.as_ref().and_then(|terrain| terrain.heightmap_clone()))
+        Ok(self.battle.terrain.as_ref().and_then(|terrain| terrain.heightmap_clone()))
     }
 
     /// Snapshot map bridge spans converted to runtime world-space vectors for visual road parity.
@@ -953,7 +953,7 @@ if let Ok(mut list) = __arc_bind.write() {
     /// plus the four `TowerObjectName*` slots. Freeze that authored identity
     /// here so presentation bake cannot invent granite `RoadType::StoneBridge`.
     pub fn terrain_bridge_segments_snapshot(&self) -> Vec<(Vec3, Vec3, f32, String)> {
-        let terrain_owner_handle = self.world_services.terrain().clone();
+        let terrain_owner_handle = self.services.world_services.terrain().clone();
         let Ok(terrain) = terrain_owner_handle.read() else {
             return Vec::new();
         };
@@ -993,13 +993,13 @@ if let Ok(mut list) = __arc_bind.write() {
     pub(crate) fn terrain_road_segments(
         &self,
     ) -> Arc<[crate::presentation_frame::PresentationRoadSegment]> {
-        Arc::clone(&self.terrain_visuals.runtime_road_segments)
+        Arc::clone(&self.view.terrain_visuals.runtime_road_segments)
     }
 
     pub fn terrain_texture_classes_snapshot(
         &self,
     ) -> Vec<super::script_loader::BlendTileTextureClass> {
-        self.terrain_visuals.runtime_terrain_texture_classes.clone()
+        self.view.terrain_visuals.runtime_terrain_texture_classes.clone()
     }
 
     /// Export terrain/pathing passability as a compact grid mask for save/load parity.
@@ -1073,14 +1073,14 @@ if let Ok(mut list) = __arc_bind.write() {
         if width == 0 || height == 0 {
             return None;
         }
-        let terrain = read_or_recover(self.world_services.terrain());
+        let terrain = read_or_recover(self.services.world_services.terrain());
         if !terrain.has_height_map()
-            && let Some(samples) = self.terrain.as_ref().and_then(|terrain| terrain.coarse_heights())
+            && let Some(samples) = self.battle.terrain.as_ref().and_then(|terrain| terrain.coarse_heights())
             && samples.dimensions() == (width, height)
         {
             return Some(samples.values().to_vec());
         }
-        if terrain.has_height_map() || self.terrain.is_some() {
+        if terrain.has_height_map() || self.battle.terrain.is_some() {
             let grid_size = self.pathfinding_system.grid.grid_size();
             let origin = self.pathfinding_system.grid.origin();
             let mut samples = Vec::with_capacity((width * height) as usize);
@@ -1104,7 +1104,7 @@ if let Ok(mut list) = __arc_bind.write() {
         &mut self,
         raw: Option<&generals_sim::terrain::TerrainHeightMapSnapshot>,
     ) -> Result<(), String> {
-        let mut terrain = write_or_recover(self.world_services.terrain());
+        let mut terrain = write_or_recover(self.services.world_services.terrain());
         let height_map = terrain.height_map_mut();
         if let Some(raw) = raw {
             height_map.restore_saved(raw)?;
@@ -1112,10 +1112,10 @@ if let Ok(mut list) = __arc_bind.write() {
             if height_map.has_height_map() {
                 height_map.clear();
             }
-            self.terrain = None;
+            self.battle.terrain = None;
         }
-        if self.terrain.as_ref().is_some_and(|terrain| terrain.coarse_heights().is_some()) {
-            self.terrain = None;
+        if self.battle.terrain.as_ref().is_some_and(|terrain| terrain.coarse_heights().is_some()) {
+            self.battle.terrain = None;
         }
         Ok(())
     }
@@ -1148,30 +1148,30 @@ if let Ok(mut list) = __arc_bind.write() {
 
         // Raw loaded bytes remain canonical. Only worlds without a raw grid
         // use the coarse samples for ground queries.
-        if read_or_recover(self.world_services.terrain()).has_height_map() {
+        if read_or_recover(self.services.world_services.terrain()).has_height_map() {
             return true;
         }
 
-        self.terrain = Some(super::terrain::TerrainData::from_coarse_heights(
+        self.battle.terrain = Some(super::terrain::TerrainData::from_coarse_heights(
             samples,
-            self.bounds.world_min,
-            self.bounds.world_max,
+            self.battle.bounds.world_min,
+            self.battle.bounds.world_max,
         ));
         #[cfg(feature = "game_client")]
         {
             self.seed_pathfinding_from_terrain_with_effects(effects);
             let wall_height = self.pathfind_ai_rules().wall_height;
             ({
-                let ground_owner = self.world_services.terrain();
+                let ground_owner = self.services.world_services.terrain();
                 let ground_loan = read_or_recover(ground_owner);
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
-                    self.map_load.map_loaded,
-                    self.terrain.as_ref(),
+                    self.scenario.map_load.map_loaded,
+                    self.battle.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system.apply_structure_static_blocks(
-                    self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
+                    self.objects.read().with_players(&self.roster.players).with_team_factory(&self.team_factory),
                     wall_height,
                     &ground_source,
                 )
@@ -1187,10 +1187,10 @@ if let Ok(mut list) = __arc_bind.write() {
     /// Re-apply structure footprints onto the static path/LOS grid.
     /// Call after map object spawn bulk and when a structure dies.
     pub fn sync_structure_path_blocks(&mut self) {
-        self.pathfinding_system.grid.courtesy = self.motion_rules.enhanced();
-        let owner = self.world_services.terrain().clone();
+        self.pathfinding_system.grid.courtesy = self.rules.motion_rules.enhanced();
+        let owner = self.services.world_services.terrain().clone();
         let terrain = read_or_recover(&owner);
-        if self.terrain.is_some() {
+        if self.battle.terrain.is_some() {
             // Reclassification observes admitted bridges. Bridge factories
             // belong to map/restore admission: rebuilding footprints after
             // deletion must not resurrect the Object that was just retired.
@@ -1198,7 +1198,7 @@ if let Ok(mut list) = __arc_bind.write() {
         } else {
             self.pathfinding_system.grid.reclassify_ground();
             let ground_source =
-                if self.map_load.map_loaded || terrain.geometry().height_map.has_height_map() {
+                if self.scenario.map_load.map_loaded || terrain.geometry().height_map.has_height_map() {
                     crate::game_logic::pathfinding::PathfindingGround::receiving(terrain.geometry())
                 } else {
                     crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)
@@ -1208,14 +1208,14 @@ if let Ok(mut list) = __arc_bind.write() {
         let wall_height = self.pathfind_ai_rules().wall_height;
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             terrain.geometry(),
-            self.map_load.map_loaded,
-            self.terrain.as_ref(),
+            self.scenario.map_load.map_loaded,
+            self.battle.terrain.as_ref(),
             &self.pathfinding_system.grid,
         );
         self.pathfinding_system.apply_structure_static_blocks(
             self.objects
                 .read()
-                .with_players(&self.players)
+                .with_players(&self.roster.players)
                 .with_team_factory(&self.team_factory),
             wall_height,
             &ground_source,
@@ -1246,12 +1246,12 @@ if let Ok(mut list) = __arc_bind.write() {
             return;
         };
         ({
-            let ground_owner = self.world_services.terrain();
+            let ground_owner = self.services.world_services.terrain();
             let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                self.map_load.map_loaded,
-                self.terrain.as_ref(),
+                self.scenario.map_load.map_loaded,
+                self.battle.terrain.as_ref(),
                 &self.pathfinding_system.grid,
             );
             if insert {
@@ -1311,7 +1311,7 @@ if let Ok(mut list) = __arc_bind.write() {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.register_landmark_bridges_from_spawned_objects_with_effects_checked(effects)?;
-        let owner = self.world_services.terrain().clone();
+        let owner = self.services.world_services.terrain().clone();
         let terrain = read_or_recover(&owner);
         self.reclassify_pathfinding_from_terrain(terrain.geometry(), terrain.regions());
 
@@ -1343,7 +1343,7 @@ if let Ok(mut list) = __arc_bind.write() {
         regions: &TerrainRegions,
         saved_blocks: &[u8],
     ) {
-        let Some(terrain) = self.terrain.as_ref() else {
+        let Some(terrain) = self.battle.terrain.as_ref() else {
             return;
         };
         let old_size = (
@@ -1430,7 +1430,7 @@ if let Ok(mut list) = __arc_bind.write() {
     }
 
     pub(crate) fn ensure_named_bridge_template(&mut self, name: &str, health: f32) {
-        if self.templates.contains_key(name) {
+        if self.definitions.templates.contains_key(name) {
             return;
         }
         let mut t = ThingTemplate::new(name);
@@ -1438,7 +1438,7 @@ if let Ok(mut list) = __arc_bind.write() {
             .add_kind_of(KindOf::Bridge)
             .add_kind_of(KindOf::Attackable)
             .set_health(health);
-        self.templates.insert(name.to_string(), t);
+        self.definitions.templates.insert(name.to_string(), t);
     }
 
     pub(in super::super) fn host_object_is_landmark_bridge(obj: &super::Object) -> bool {
@@ -1448,7 +1448,7 @@ if let Ok(mut list) = __arc_bind.write() {
         if obj.is_kind_of(KindOf::BridgeTower) {
             return false;
         }
-        let n = obj.template_name.to_ascii_lowercase();
+        let n = obj.identity.template_name.to_ascii_lowercase();
         if n.contains("tower")
             || n.contains("scaffold")
             || n.eq_ignore_ascii_case("genericbridge")
@@ -1490,11 +1490,11 @@ if let Ok(mut list) = __arc_bind.write() {
             .objects
             .registered_values()
             .filter(|obj| Self::host_object_is_landmark_bridge(obj))
-            .map(|obj| (obj.id, obj.template_name.clone()))
+            .map(|obj| (obj.id, obj.identity.template_name.clone()))
             .collect();
         for (id, template_name) in jobs {
             let source_index = self
-                .map_load.spawned_map_object_ids
+                .scenario.map_load.spawned_map_object_ids
                 .iter()
                 .find_map(|(object, index)| (*object == id).then_some(*index));
             self.register_landmark_bridge_object_with_effects_checked(
@@ -1540,7 +1540,7 @@ if let Ok(mut list) = __arc_bind.write() {
         if let Some(obj) = self.objects.get(&object_id) {
             return Self::host_object_is_landmark_bridge(obj);
         }
-        if let Some(tmpl) = self.templates.get(template_name) {
+        if let Some(tmpl) = self.definitions.templates.get(template_name) {
             if let Some(is_bridge) = tmpl.receiving_bridge() {
                 return is_bridge;
             }
@@ -1556,7 +1556,7 @@ if let Ok(mut list) = __arc_bind.write() {
         source_map_object_index: Option<usize>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let owner = self.world_services.terrain().clone();
+        let owner = self.services.world_services.terrain().clone();
         let mut already_admitted = false;
         read_or_recover(&owner).for_each_bridge(|bridge| {
             already_admitted |= bridge.get_bridge_info().bridge_object_id == id.0;
@@ -1583,13 +1583,13 @@ if let Ok(mut list) = __arc_bind.write() {
         );
         info.source_map_object_index = source_map_object_index;
         let layer = self.reserve_owned_bridge(&info);
-        let owner = self.world_services.terrain().clone();
+        let owner = self.services.world_services.terrain().clone();
         write_or_recover(&owner).prepend_bridge_on_layer(
             info.clone(),
             game_engine::common::ascii_string::AsciiString::from(template_name),
             generals_sim::pathfinding::PathfindLayerEnum::from_u32(layer as u32),
         );
-        self.infrastructure.bridge_behavior.register_span(
+        self.economy.infrastructure.bridge_behavior.register_span(
             id,
             Vec3::new(info.from_left.x, info.from_left.z, info.from_left.y),
             Vec3::new(info.from_right.x, info.from_right.z, info.from_right.y),
@@ -1614,7 +1614,7 @@ if let Ok(mut list) = __arc_bind.write() {
             .get(&bridge_id)
             .and_then(|obj| {
                 self.effective_terrain_roads()
-                    .find_bridge(&obj.template_name)
+                    .find_bridge(&obj.identity.template_name)
             })
             .cloned()
         else {
@@ -1624,7 +1624,7 @@ if let Ok(mut list) = __arc_bind.write() {
         let bridge_indestructible = self
             .objects
             .get(&bridge_id)
-            .is_some_and(|o| o.indestructible);
+            .is_some_and(|o| o.active_body_ledger.indestructible);
 
         let mut width = glam::Vec3::new(
             info.to_left.x - info.to_right.x,
@@ -1647,9 +1647,9 @@ if let Ok(mut list) = __arc_bind.write() {
             // will use. C++ takes the authored radius even when it is zero.
             self.ensure_host_spawn_template(name);
             let offset = self
-                .templates
+                .definitions.templates
                 .get(name)
-                .map(|template| template.geometry_info.major_radius)
+                .map(|template| template.geometry.geometry_info.major_radius)
                 .unwrap_or(generals_sim::pathfinding::PATHFIND_CELL_SIZE_F * 0.5);
             let sign = if index == 0 || index == 2 { 1.0 } else { -1.0 };
             let legacy_pos = glam::Vec3::new(
@@ -1678,9 +1678,9 @@ if let Ok(mut list) = __arc_bind.write() {
 
             tower_ids[index] = tower_id.0;
         }
-        self.infrastructure.bridge_behavior
+        self.economy.infrastructure.bridge_behavior
             .bind_towers(bridge_id, tower_ids.map(ObjectId));
-        let owner = self.world_services.terrain().clone();
+        let owner = self.services.world_services.terrain().clone();
         if let Ok(mut terrain) = owner.write() {
             terrain.for_each_bridge_mut(|bridge| {
                 if bridge.get_bridge_info().bridge_object_id != bridge_id.0 {
@@ -1766,7 +1766,7 @@ mod replay_script_file_tests {
 
         let templates = world.script_interpreter().unwrap().template_lookup();
         let bytes = {
-            let mut names = world.world_services.common().name_key_namespace.lock().unwrap();
+            let mut names = world.services.world_services.common().name_key_namespace.lock().unwrap();
             let mut chunks = DataChunkOutput::with_namespace(&mut names);
             write_scripts_data_chunk(&mut chunks, &[Some(&list)], &templates);
             chunks.into_ckmp_bytes()
@@ -1781,33 +1781,33 @@ mod replay_script_file_tests {
         let (_own_files, mut own) = replay_with_victory_script("Own replay victory");
         let (_peer_files, mut peer) = replay_with_victory_script("Peer replay victory");
         assert!(!std::sync::Arc::ptr_eq(
-            &own.world_services.common().application.file_system,
-            &peer.world_services.common().application.file_system,
+            &own.services.world_services.common().application.file_system,
+            &peer.services.world_services.common().application.file_system,
         ));
 
         use game_engine::common::random_value::{SessionRandom, with_session_random};
 
-        own.logic_random.seed_random(17);
-        peer.logic_random.seed_random(91);
-        let expected_own = SessionRandom::from_state(own.logic_random.snapshot());
-        let expected_peer = SessionRandom::from_state(peer.logic_random.snapshot());
+        own.timing.logic_random.seed_random(17);
+        peer.timing.logic_random.seed_random(91);
+        let expected_own = SessionRandom::from_state(own.timing.logic_random.snapshot());
+        let expected_peer = SessionRandom::from_state(peer.timing.logic_random.snapshot());
         let last_frame = 2 * generals_sim::time::LOGIC_HZ as i32;
         let own_frame = expected_own.next_int(0, last_frame) as u32;
         let peer_frame = expected_peer.next_int(0, last_frame) as u32;
 
-        let peer_rng = peer.logic_random.clone();
+        let peer_rng = peer.timing.logic_random.clone();
         let peer_seed_before = peer_rng.seed_words();
         peer.with_own_services(|| {
             with_session_random(&peer_rng, || own.install_multiplayer_scripts_if_needed());
         });
-        assert_eq!(own.logic_random.seed_words(), expected_own.seed_words());
-        assert_eq!(peer.logic_random.seed_words(), peer_seed_before);
-        let own_rng = own.logic_random.clone();
+        assert_eq!(own.timing.logic_random.seed_words(), expected_own.seed_words());
+        assert_eq!(peer.timing.logic_random.seed_words(), peer_seed_before);
+        let own_rng = own.timing.logic_random.clone();
         own.with_own_services(|| {
             with_session_random(&own_rng, || peer.install_multiplayer_scripts_if_needed());
         });
-        assert_eq!(own.logic_random.seed_words(), expected_own.seed_words());
-        assert_eq!(peer.logic_random.seed_words(), expected_peer.seed_words());
+        assert_eq!(own.timing.logic_random.seed_words(), expected_own.seed_words());
+        assert_eq!(peer.timing.logic_random.seed_words(), expected_peer.seed_words());
         assert_eq!(own.loaded_script_names(), ["Own replay victory"]);
         assert_eq!(peer.loaded_script_names(), ["Peer replay victory"]);
         for (world, name, frame) in [

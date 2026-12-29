@@ -13,7 +13,7 @@ fn mine_disarming_worker_does_not_pull_focus_from_ground_defenders() {
 
     let mut template = ThingTemplate::new("GroundThreatFixture");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert(template.name.clone(), template);
+    logic.definitions.templates.insert(template.name.clone(), template);
     let spawn = |world: &mut GameLogic, player, position| {
         world
             .create_object_for_player("GroundThreatFixture", player, position)
@@ -22,13 +22,13 @@ fn mine_disarming_worker_does_not_pull_focus_from_ground_defenders() {
     let ranger = spawn(&mut logic, 0, Vec3::ZERO);
     let worker = spawn(&mut logic, 1, Vec3::X * 10.0);
     let defender = spawn(&mut logic, 1, Vec3::X * 80.0);
-    logic.host_object_mut(worker).unwrap().weapon = Some(Weapon {
+    logic.host_object_mut(worker).unwrap().armament.weapon = Some(Weapon {
         damage: 1.0,
         range: 5.0,
         can_target_ground: false,
         ..Weapon::default()
     });
-    logic.host_object_mut(defender).unwrap().weapon = Some(Weapon {
+    logic.host_object_mut(defender).unwrap().armament.weapon = Some(Weapon {
         damage: 10.0,
         range: 100.0,
         can_target_ground: true,
@@ -64,7 +64,7 @@ fn materialize_host_damage_log_does_not_replay_committed_damage() {
     template
         .add_kind_of(crate::game_logic::KindOf::Vehicle)
         .set_health(100.0);
-    logic.templates.insert(template.name.clone(), template);
+    logic.definitions.templates.insert(template.name.clone(), template);
     let id = logic
         .create_object("HqNnkcVehicle", Team::USA, Vec3::ZERO)
         .expect("object");
@@ -73,10 +73,10 @@ fn materialize_host_damage_log_does_not_replay_committed_damage() {
         let (object, health_events) = logic.host_object_and_health_events_mut(id).unwrap();
         object.take_damage(10.0, 0, health_events);
     }
-    assert_eq!(logic.host_object(id).unwrap().health.current, 90.0);
+    assert_eq!(logic.host_object(id).unwrap().active_body_ledger.health.current, 90.0);
     materialize_host_damage_log(&mut logic, &mut CombatTally::default());
     let object = logic.host_object(id).unwrap();
-    assert_eq!(object.health.current, 90.0, "committed damage replayed");
+    assert_eq!(object.active_body_ledger.health.current, 90.0, "committed damage replayed");
     assert!(!object.status.destroyed);
 }
 
@@ -347,7 +347,7 @@ fn map_sides_list_army_spawn() {
         if o.team != Team::Neutral
             && (o.is_kind_of(KindOf::Structure)
                 || o.is_kind_of(KindOf::CommandCenter)
-                || o.template_name.to_ascii_lowercase().contains("command"))
+                || o.identity.template_name.to_ascii_lowercase().contains("command"))
         {
             faction_structures += 1;
         }

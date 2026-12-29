@@ -74,14 +74,14 @@ impl SurfaceDeposits {
 
 impl TerrainVisualImpl {
     pub fn clear_surface_motion(&mut self) {
-        self.surface_wakes = Sources::default();
-        self.surface_history = SurfaceHistory::default();
+        self.water_fx.surface_wakes = Sources::default();
+        self.water_fx.surface_history = SurfaceHistory::default();
     }
 
     pub fn present_surface_wakes(
         &mut self, view: SurfaceView, live: Sources, alpha: Option<f32>, deposits: &SurfaceDeposits,
     ) {
-        let history = &mut self.surface_history;
+        let history = &mut self.water_fx.surface_history;
         let tick = deposits.tick.unwrap_or_default();
         history.tick = tick;
         let lag = alpha
@@ -94,7 +94,7 @@ impl TerrainVisualImpl {
         history.displayed_epoch = tick / SAMPLE_TICKS - skip as u32;
         let t = (phase + skip as f32 * SAMPLE_TICKS as f32) / SAMPLE_TICKS as f32;
         let samples = &mut history.samples;
-        self.surface_wakes = live;
+        self.water_fx.surface_wakes = live;
         for (out, cohort) in samples.sources.iter_mut().zip(&deposits.cohorts[skip..]) {
             *out = view.select(cohort.iter().flat_map(|v| v.iter().copied()));
         }
@@ -143,9 +143,9 @@ pub struct SurfaceAirflow {
 
 impl TerrainVisualImpl {
     pub fn has_rotor_wash(&self) -> bool {
-        self.surface_wakes[0][3] > 0.
+        self.water_fx.surface_wakes[0][3] > 0.
             || self
-                .surface_history
+                .water_fx.surface_history
                 .samples
                 .sources
                 .iter()
@@ -157,7 +157,7 @@ impl TerrainVisualImpl {
         wings: impl Iterator<Item = WingWake>,
         buildings: impl Iterator<Item = airflow::AirObstacle>,
     ) {
-        let tick = self.surface_history.tick;
+        let tick = self.water_fx.surface_history.tick;
         self.set_foundations(tick, buildings);
         self.project_surface_cover(view, wings);
     }
@@ -165,16 +165,16 @@ impl TerrainVisualImpl {
     /// Between publications the tree buffer is on loan to the worker. Keep
     /// projecting the last admitted walls onto the interpolated wake grid.
     pub fn project_surface_cover(&mut self, view: SurfaceView, wings: impl Iterator<Item = WingWake>) {
-        let samples = &mut self.surface_history.samples;
+        let samples = &mut self.water_fx.surface_history.samples;
         samples.cover = super::flow_grid::SurfaceCover::collect(
-            view, &self.surface_wakes, &samples.sources, wings, self.ground_memory_gpu.walls.iter().copied(),
+            view, &self.water_fx.surface_wakes, &samples.sources, wings, self.overlays.ground_memory_gpu.walls.iter().copied(),
         );
     }
 
     /// Static contact survives reduced motion and does not depend on active wakes.
     pub fn set_foundations(&mut self, tick: u32, buildings: impl Iterator<Item = airflow::AirObstacle>) {
-        let state = &mut self.ground_memory_gpu;
-        let epoch = (tick / SAMPLE_TICKS, self.tree_buffer.trees().len());
+        let state = &mut self.overlays.ground_memory_gpu;
+        let epoch = (tick / SAMPLE_TICKS, self.vegetation.tree_buffer.trees().len());
         if state.wall_epoch == Some(epoch) {
             let (min, max) = buildings.size_hint();
             if min <= state.walls.len() && max.is_none_or(|n| n >= state.walls.len()) { return; }
@@ -186,21 +186,21 @@ impl TerrainVisualImpl {
             std::mem::swap(&mut state.walls, &mut state.incoming);
         }
         if changed || state.wall_epoch.map(|e| e.1) != Some(epoch.1) {
-            self.tree_buffer.fit_crowns(&state.walls);
+            self.vegetation.tree_buffer.fit_crowns(&state.walls);
         }
         state.wall_epoch = Some(epoch);
-        if changed && let (Some(device), Some(layout)) = (self.device.clone(), state.layout.clone()) {
+        if changed && let (Some(device), Some(layout)) = (self.gpu.device.clone(), state.layout.clone()) {
             self.bind_foundations(&device, &layout);
         }
     }
 
     pub fn needs_wind_shelter(&self) -> bool {
-        self.has_rotor_wash() || self.surface_history.samples.cover.has_wings()
+        self.has_rotor_wash() || self.water_fx.surface_history.samples.cover.has_wings()
     }
 
     /// Current intact spans screen both live and lingering downwash.
     pub fn set_wind_shelter(&mut self, spans: impl IntoIterator<Item = [glam::Vec3; 4]>) {
-        self.surface_history.samples.shelter = WindShelter::collect(spans);
+        self.water_fx.surface_history.samples.shelter = WindShelter::collect(spans);
     }
 
     pub fn surface_airflow(&self, wind: Vec2) -> SurfaceAirflow {
@@ -208,9 +208,9 @@ impl TerrainVisualImpl {
             wind,
             wings: Vec::new(),
             wing_cells: Vec::new(),
-            live: self.surface_wakes,
-            history: self.surface_history.samples,
-            epoch: self.surface_history.displayed_epoch,
+            live: self.water_fx.surface_wakes,
+            history: self.water_fx.surface_history.samples,
+            epoch: self.water_fx.surface_history.displayed_epoch,
         }
     }
 }

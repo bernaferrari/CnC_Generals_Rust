@@ -64,7 +64,7 @@ impl RawTemplateFlagUpgrades {
         has: impl Fn(&str) -> bool,
     ) -> Self {
         let mut out = Self::default();
-        let Some(definition) = template.receiving_object_definition.as_deref() else {
+        let Some(definition) = template.modules.receiving_object_definition.as_deref() else {
             return out;
         };
         for module in &definition.behavior_modules {
@@ -108,7 +108,7 @@ pub(crate) fn authored_unpause_powers(
     template: &ThingTemplate,
     has: impl Fn(&str) -> bool,
 ) -> Vec<crate::command_system::SpecialPowerType> {
-    let Some(definition) = template.receiving_object_definition.as_deref() else {
+    let Some(definition) = template.modules.receiving_object_definition.as_deref() else {
         return Vec::new();
     };
     definition
@@ -136,7 +136,7 @@ pub(crate) fn authors_triggered_stealth_upgrade(
     template: &ThingTemplate,
     has: impl Fn(&str) -> bool,
 ) -> bool {
-    template.stealth_upgrades.iter().any(|rules| rules.satisfied_by(&has))
+    template.stealth.stealth_upgrades.iter().any(|rules| rules.satisfied_by(&has))
 }
 
 impl Object {
@@ -171,7 +171,7 @@ impl Object {
         }) {
             return false;
         }
-        self.concealment.innate_stealth = true;
+        self.sensors.concealment.innate_stealth = true;
         true
     }
 
@@ -188,7 +188,7 @@ impl Object {
         let triggered = self
             .thing()
             .template
-            .receiving_object_definition
+            .modules.receiving_object_definition
             .as_deref()
             .is_some_and(|definition| {
                 definition.behavior_modules.iter().any(|module| {
@@ -216,7 +216,7 @@ impl Object {
             MaxHealthChangeType::AddCurrentHealthToo => MaxHealthChange::AddToCurrent,
             MaxHealthChangeType::FullyHeal => MaxHealthChange::FullyHeal,
         };
-        self.set_body_max_health_with_mode(self.health.maximum + data.add_max_health(), change);
+        self.set_body_max_health_with_mode(self.active_body_ledger.health.maximum + data.add_max_health(), change);
     }
 
     /// Raw-template adapter for `ModelConditionUpgrade` / `SubObjectsUpgrade::upgradeImplementation`
@@ -227,12 +227,12 @@ impl Object {
         &mut self,
         has: impl Fn(&str) -> bool,
     ) -> Vec<String> {
-        let model_condition = self.thing().template.model_condition_upgrades.clone();
-        let sub_objects = self.thing().template.sub_objects_upgrades.clone();
+        let model_condition = self.thing().template.upgrades.model_condition_upgrades.clone();
+        let sub_objects = self.thing().template.upgrades.sub_objects_upgrades.clone();
         for module in &model_condition {
             if module.mux.satisfied_by(&has)
                 && self
-                    .upgrades.applied_upgrades
+                    .armament.upgrades.applied_upgrades
                     .insert(format!("ModelConditionUpgrade#{}", module.tag))
             {
                 if let Some(bit) = module.condition_bit {
@@ -244,14 +244,14 @@ impl Object {
         for module in &sub_objects {
             if !module.mux.satisfied_by(&has)
                 || !self
-                    .upgrades.applied_upgrades
+                    .armament.upgrades.applied_upgrades
                     .insert(format!("SubObjectsUpgrade#{}", module.tag))
             {
                 continue;
             }
             let show: Vec<&str> = module.show.iter().map(String::as_str).collect();
             let hide: Vec<&str> = module.hide.iter().map(String::as_str).collect();
-            self.appearance.sub_object_visibility.apply_show_hide(&show, &hide);
+            self.display.appearance.sub_object_visibility.apply_show_hide(&show, &hide);
             shown.extend(module.show.iter().cloned());
         }
         shown
@@ -266,7 +266,7 @@ pub(crate) fn authors_unpaused_ability(
     power_template: &str,
     has: impl Fn(&str) -> bool,
 ) -> bool {
-    let Some(definition) = template.receiving_object_definition.as_deref() else {
+    let Some(definition) = template.modules.receiving_object_definition.as_deref() else {
         return false;
     };
     let names_power = |module: &crate::assets::ini_parser::BehaviorModuleDefinition| {
@@ -292,7 +292,7 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id) else {
             return false;
         };
-        let owner = object.owner_player_id.and_then(|pid| self.players.get(&pid));
+        let owner = object.owner_player_id.and_then(|pid| self.roster.players.get(&pid));
         authors_unpaused_ability(&object.thing().template, "SpecialAbilityBoobyTrap", |name| {
             object.has_upgrade_tag(name) || owner.is_some_and(|p| p.has_unlocked_upgrade(name))
         })
@@ -308,7 +308,7 @@ impl Object {
         &mut self,
         has: impl Fn(&str) -> bool,
     ) -> Option<(i32, usize)> {
-        let definition = self.thing().template.receiving_object_definition.clone()?;
+        let definition = self.thing().template.modules.receiving_object_definition.clone()?;
         let mut executed = 0;
         for (index, module) in definition
             .behavior_modules
@@ -317,25 +317,25 @@ impl Object {
             .enumerate()
         {
             let key = control_rods_upgrade_key(index, module.module_tag.as_deref());
-            if upgrade_mux_triggers(module, &has) && self.upgrades.applied_upgrades.insert(key) {
+            if upgrade_mux_triggers(module, &has) && self.armament.upgrades.applied_upgrades.insert(key) {
                 executed += 1;
             }
         }
-        (executed != 0).then(|| (self.get_template().energy_bonus.unwrap_or(0), executed))
+        (executed != 0).then(|| (self.get_template().power_plant.energy_bonus.unwrap_or(0), executed))
     }
 
     /// A completed rod module and an enabled overcharge each own a bonus.
     /// Replay these callbacks in authored order during load, capture and removal.
     fn active_plant_power_bonuses(&self) -> impl Iterator<Item = (usize, PlantPowerBonus)> + '_ {
         let has_control_rods = self
-            .upgrades.applied_upgrades
+            .armament.upgrades.applied_upgrades
             .iter()
             .any(|key| key.starts_with(CONTROL_RODS_UPGRADE_KEY_PREFIX));
         let template = self.get_template();
-        let mut overcharge = self.production.overcharge_enabled && template.supports_overcharge();
+        let mut overcharge = self.work.production.overcharge_enabled && template.supports_overcharge();
         let mut rod_index = 0;
         template
-            .receiving_object_definition
+            .modules.receiving_object_definition
             .iter()
             .filter(move |_| has_control_rods || overcharge)
             .flat_map(|definition| &definition.behavior_modules)
@@ -344,7 +344,7 @@ impl Object {
                 if has_control_rods && module.class_name.eq_ignore_ascii_case("PowerPlantUpgrade") {
                     let key = control_rods_upgrade_key(rod_index, module.module_tag.as_deref());
                     rod_index += 1;
-                    self.upgrades.applied_upgrades
+                    self.armament.upgrades.applied_upgrades
                         .contains(&key)
                         .then_some((source_index, PlantPowerBonus::ControlRods(key)))
                 } else if overcharge && module.class_name.eq_ignore_ascii_case("OverchargeBehavior")
@@ -362,7 +362,7 @@ impl Object {
     }
 
     pub(super) fn active_plant_power_bonus_output(&self) -> i32 {
-        let amount = self.get_template().energy_bonus.unwrap_or(0);
+        let amount = self.get_template().power_plant.energy_bonus.unwrap_or(0);
         if amount == 0 {
             return 0;
         }
@@ -416,7 +416,7 @@ impl GameLogic {
         }) else {
             return;
         };
-        let bonus = object.get_template().energy_bonus.unwrap_or(0);
+        let bonus = object.get_template().power_plant.energy_bonus.unwrap_or(0);
         self.signal_power_bonus(old_owner, bonus.wrapping_neg());
         self.signal_power_bonus(new_owner, bonus);
     }
@@ -450,7 +450,7 @@ impl GameLogic {
         };
         let delta = object
             .get_template()
-            .energy_bonus
+            .power_plant.energy_bonus
             .unwrap_or(0)
             .wrapping_neg();
         let Some(object) = self.change_object_power_bonus(id, delta) else {
@@ -458,7 +458,7 @@ impl GameLogic {
         };
         match bonus {
             PlantPowerBonus::ControlRods(key) => {
-                object.upgrades.applied_upgrades.remove(&key);
+                object.armament.upgrades.applied_upgrades.remove(&key);
             }
             PlantPowerBonus::Overcharge => object.set_overcharge_enabled(false),
         }
@@ -512,10 +512,10 @@ mod tests {
         let id = world.create_object_for_player("TwinRods", 0, glam::Vec3::ZERO).unwrap();
         assert!(world.apply_authored_power_plant_upgrades(id, |name| name == "Upgrade_Other"));
         assert_eq!(world.objects[&id].active_plant_power_bonus_count(), 1);
-        assert_eq!(world.objects[&id].production.power_provided, 25);
+        assert_eq!(world.objects[&id].work.production.power_provided, 25);
         assert!(world.apply_authored_power_plant_upgrades(id, |_| true));
         assert_eq!(world.objects[&id].active_plant_power_bonus_count(), 2);
-        assert_eq!(world.objects[&id].production.power_provided, 30);
+        assert_eq!(world.objects[&id].work.production.power_provided, 30);
         assert!(!world.apply_authored_power_plant_upgrades(id, |_| true));
     }
 
@@ -527,11 +527,11 @@ mod tests {
         // Object::giveUpgrade accepts even a Type=PLAYER template.
         world.apply_upgrade_to_object(id, "Upgrade_TestPlating");
         let object = world.host_object(id).unwrap();
-        assert_eq!((object.health.maximum, object.health.current), (300.0, 300.0));
-        assert!(object.upgrades.completed_object_upgrades.contains("Upgrade_TestPlating"));
-        assert!(!world.players[&0].has_unlocked_upgrade("Upgrade_TestPlating"));
+        assert_eq!((object.active_body_ledger.health.maximum, object.active_body_ledger.health.current), (300.0, 300.0));
+        assert!(object.armament.upgrades.completed_object_upgrades.contains("Upgrade_TestPlating"));
+        assert!(!world.roster.players[&0].has_unlocked_upgrade("Upgrade_TestPlating"));
         world.apply_upgrade_to_object(id, "Upgrade_TestPlating");
-        assert_eq!(world.host_object(id).unwrap().health.maximum, 300.0);
+        assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.maximum, 300.0);
     }
 
     #[test]
@@ -542,7 +542,7 @@ mod tests {
             .create_object_for_player("AmericaTankCrusader", 0, glam::Vec3::ZERO)
             .unwrap();
         world.apply_upgrade_to_object(id, "Upgrade_AmericaCompositeArmor");
-        assert_eq!(world.host_object(id).unwrap().health.maximum, 200.0);
+        assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.maximum, 200.0);
     }
 
     #[test]
@@ -555,11 +555,11 @@ mod tests {
         );
         let id = world.create_object_for_player("PlainHauler", 0, glam::Vec3::ZERO).unwrap();
         world.apply_upgrade_to_object(id, "Upgrade_Other");
-        assert_eq!(world.host_object(id).unwrap().health.maximum, 200.0);
+        assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.maximum, 200.0);
         world.apply_upgrade_to_object(id, "Upgrade_TestPlating");
         let object = world.host_object(id).unwrap();
         // SAME_CURRENTHEALTH: maximum grows, current stays.
-        assert_eq!((object.health.maximum, object.health.current), (250.0, 200.0));
+        assert_eq!((object.active_body_ledger.health.maximum, object.active_body_ledger.health.current), (250.0, 200.0));
     }
 
     #[test]
@@ -568,25 +568,25 @@ mod tests {
         admit(&mut world, "PlainHauler", ARMOR);
         let owned = world.create_object_for_player("PlainHauler", 0, glam::Vec3::ZERO).unwrap();
         let other = world.create_object_for_player("PlainHauler", 1, glam::Vec3::ZERO).unwrap();
-        world.players.get_mut(&0).unwrap().complete_researched_upgrade(
+        world.roster.players.get_mut(&0).unwrap().complete_researched_upgrade(
             "Upgrade_TestPlating", UpgradeType::Player,
         );
         world.apply_host_upgrade_complete(Team::USA, 0, "Upgrade_TestPlating");
-        assert_eq!(world.host_object(owned).unwrap().health.maximum, 300.0);
-        assert_eq!(world.host_object(other).unwrap().health.maximum, 200.0);
-        assert!(world.host_object(owned).unwrap().upgrades.completed_object_upgrades.is_empty());
+        assert_eq!(world.host_object(owned).unwrap().active_body_ledger.health.maximum, 300.0);
+        assert_eq!(world.host_object(other).unwrap().active_body_ledger.health.maximum, 200.0);
+        assert!(world.host_object(owned).unwrap().armament.upgrades.completed_object_upgrades.is_empty());
         let born = world.create_object_for_player("PlainHauler", 0, glam::Vec3::ZERO).unwrap();
-        assert_eq!(world.host_object(born).unwrap().health.maximum, 300.0);
-        assert!(world.host_object(born).unwrap().upgrades.completed_object_upgrades.is_empty());
+        assert_eq!(world.host_object(born).unwrap().active_body_ledger.health.maximum, 300.0);
+        assert!(world.host_object(born).unwrap().armament.upgrades.completed_object_upgrades.is_empty());
         for id in [owned, born, other] {
             world.objects.get_mut(&id).unwrap().take_damage_from_immediate(
-                250.0, None, world.frame, &mut world.feedback.health_events,
+                250.0, None, world.timing.frame, &mut world.feedback.health_events,
             );
         }
         for id in [owned, born] {
             let object = world.host_object(id).unwrap();
             assert!(object.is_alive());
-            assert_eq!(object.health.current, 50.0,
+            assert_eq!(object.active_body_ledger.health.current, 50.0,
                 "combat must consume the upgraded live body, not just a display maximum");
         }
         assert!(!world.host_object(other).unwrap().is_alive());
@@ -599,25 +599,25 @@ mod tests {
             "Behavior = MaxHealthUpgrade ArmorTag\nTriggeredBy = Upgrade_TestPlating Upgrade_TestObjectPlating\nRequiresAllTriggers = Yes\nConflictsWith = Upgrade_TestBlockPlating\nAddMaxHealth = 100\nChangeType = ADD_CURRENT_HEALTH_TOO\nEnd\n");
         let owned = world.create_object_for_player("PlainHauler", 0, glam::Vec3::ZERO).unwrap();
         let peer = world.create_object_for_player("PlainHauler", 0, glam::Vec3::ZERO).unwrap();
-        world.players.get_mut(&0).unwrap().complete_researched_upgrade(
+        world.roster.players.get_mut(&0).unwrap().complete_researched_upgrade(
             "Upgrade_TestPlating", UpgradeType::Player,
         );
         world.apply_host_upgrade_complete(Team::USA, 0, "Upgrade_TestPlating");
-        assert_eq!(world.host_object(owned).unwrap().health.maximum, 200.0);
+        assert_eq!(world.host_object(owned).unwrap().active_body_ledger.health.maximum, 200.0);
         world.apply_upgrade_to_object(owned, "Upgrade_TestBlockPlating");
         world.record_host_upgrade_queued(0, Team::USA, "Upgrade_TestObjectPlating", Some(owned));
         world.apply_host_upgrade_complete(Team::USA, 0, "Upgrade_TestObjectPlating");
-        assert_eq!(world.host_object(owned).unwrap().health.maximum, 200.0);
+        assert_eq!(world.host_object(owned).unwrap().active_body_ledger.health.maximum, 200.0);
         assert!(world.remove_object_upgrade_with_receiving_rules(owned, "Upgrade_TestBlockPlating"));
         world.apply_upgrade_to_object(owned, "Upgrade_TestObjectPlating");
-        assert_eq!(world.host_object(owned).unwrap().health.maximum, 300.0);
-        assert_eq!(world.host_object(peer).unwrap().health.maximum, 200.0);
-        assert!(!world.players[&0].has_unlocked_upgrade("Upgrade_TestObjectPlating"));
+        assert_eq!(world.host_object(owned).unwrap().active_body_ledger.health.maximum, 300.0);
+        assert_eq!(world.host_object(peer).unwrap().active_body_ledger.health.maximum, 200.0);
+        assert!(!world.roster.players[&0].has_unlocked_upgrade("Upgrade_TestObjectPlating"));
         assert!(world.remove_object_upgrade_with_receiving_rules(owned, "Upgrade_TestObjectPlating"));
-        assert_eq!(world.host_object(owned).unwrap().health.maximum, 300.0,
+        assert_eq!(world.host_object(owned).unwrap().active_body_ledger.health.maximum, 300.0,
             "resetUpgrade must not undo the health addition");
         world.apply_upgrade_to_object(owned, "Upgrade_TestObjectPlating");
-        assert_eq!(world.host_object(owned).unwrap().health.maximum, 400.0);
+        assert_eq!(world.host_object(owned).unwrap().active_body_ledger.health.maximum, 400.0);
     }
 
     #[test]
@@ -627,16 +627,16 @@ mod tests {
         let id = world.create_object_for_player("PlainHauler", 0, glam::Vec3::ZERO).unwrap();
         world.host_object_mut(id).unwrap().status.under_construction = true;
         world.apply_upgrade_to_object(id, "Upgrade_TestPlating");
-        assert_eq!(world.host_object(id).unwrap().health.maximum, 200.0);
+        assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.maximum, 200.0);
         world.host_object_mut(id).unwrap().status.under_construction = false;
         world.apply_researched_player_upgrades_to_object_with_interpreter(
             id, None, &mut Default::default(),
         );
-        assert_eq!(world.host_object(id).unwrap().health.maximum, 300.0);
+        assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.maximum, 300.0);
         world.remove_object_upgrade_with_receiving_rules(id, "Upgrade_TestPlating");
         world.host_object_mut(id).unwrap().status.destroyed = true;
         world.apply_upgrade_to_object(id, "Upgrade_TestPlating");
-        assert_eq!(world.host_object(id).unwrap().health.maximum, 300.0);
+        assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.maximum, 300.0);
     }
 
     #[test]
@@ -655,10 +655,10 @@ mod tests {
             admit(&mut world, "PlainHauler", &modules);
             let id = world.create_object_for_player("PlainHauler", 0, glam::Vec3::ZERO).unwrap();
             world.apply_upgrade_to_object(id, "Upgrade_TestPlating");
-            assert_eq!(world.host_object(id).unwrap().health.maximum, 300.0);
-            assert!(!world.host_object(id).unwrap().upgrades.completed_object_upgrades.contains("Upgrade_TestPlating"));
+            assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.maximum, 300.0);
+            assert!(!world.host_object(id).unwrap().armament.upgrades.completed_object_upgrades.contains("Upgrade_TestPlating"));
             world.apply_upgrade_to_object(id, "Upgrade_TestPlating");
-            assert_eq!(world.host_object(id).unwrap().health.maximum,
+            assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.maximum,
                 if health_first { 400.0 } else { 300.0 });
         }
     }
@@ -668,15 +668,15 @@ mod tests {
         let mut world = GameLogic::new();
         let reset = "Behavior = StatusBitsUpgrade ResetHealth\nTriggeredBy = Upgrade_TestPlating\nRemovesUpgrades = Upgrade_TestPlating\nStatusToSet = BOOBY_TRAPPED\nEnd\n";
         admit(&mut world, "PlainHauler", &format!("{ARMOR}{reset}"));
-        world.players.get_mut(&0).unwrap().complete_researched_upgrade(
+        world.roster.players.get_mut(&0).unwrap().complete_researched_upgrade(
             "Upgrade_TestPlating", UpgradeType::Player,
         );
         let id = world.create_object_for_player("PlainHauler", 0, glam::Vec3::ZERO).unwrap();
         let object = world.host_object(id).unwrap();
-        assert_eq!((object.health.maximum, object.health.current), (300.0, 300.0));
+        assert_eq!((object.active_body_ledger.health.maximum, object.active_body_ledger.health.current), (300.0, 300.0));
         assert!(object.has_object_status_bit("BOOBY_TRAPPED"));
-        assert!(object.upgrades.completed_object_upgrades.is_empty());
-        assert!(world.players[&0].has_unlocked_upgrade("Upgrade_TestPlating"),
+        assert!(object.armament.upgrades.completed_object_upgrades.is_empty());
+        assert!(world.roster.players[&0].has_unlocked_upgrade("Upgrade_TestPlating"),
             "Object::removeUpgrade never clears the player's mask");
     }
 
@@ -690,11 +690,11 @@ mod tests {
         let b = second.create_object_for_player("PlainHauler", 0, glam::Vec3::ZERO).unwrap();
         assert_eq!(a, b);
         first.apply_upgrade_to_object(a, "Upgrade_TestPlating");
-        assert_eq!(first.host_object(a).unwrap().health.current, 300.0);
-        assert_eq!(second.host_object(b).unwrap().health.current, 200.0);
+        assert_eq!(first.host_object(a).unwrap().active_body_ledger.health.current, 300.0);
+        assert_eq!(second.host_object(b).unwrap().active_body_ledger.health.current, 200.0);
         second.apply_upgrade_to_object(b, "Upgrade_TestPlating");
-        assert_eq!(second.host_object(b).unwrap().health.current, 900.0);
-        assert_eq!(first.host_object(a).unwrap().health.current, 300.0);
+        assert_eq!(second.host_object(b).unwrap().active_body_ledger.health.current, 900.0);
+        assert_eq!(first.host_object(a).unwrap().active_body_ledger.health.current, 300.0);
     }
 
     #[test]
@@ -704,11 +704,11 @@ mod tests {
             admit(&mut world, "PlainHauler", &ARMOR.replace("ADD_CURRENT_HEALTH_TOO", change));
             let id = world.create_object_for_player("PlainHauler", 0, glam::Vec3::ZERO).unwrap();
             world.objects.get_mut(&id).unwrap().take_damage_from_immediate(
-                100.0, None, world.frame, &mut world.feedback.health_events,
+                100.0, None, world.timing.frame, &mut world.feedback.health_events,
             );
             world.apply_upgrade_to_object(id, "Upgrade_TestPlating");
             let object = world.host_object(id).unwrap();
-            assert_eq!((object.health.maximum, object.health.current), (300.0, expected));
+            assert_eq!((object.active_body_ledger.health.maximum, object.active_body_ledger.health.current), (300.0, expected));
         }
     }
 }
@@ -806,17 +806,17 @@ mod flag_tests {
         let no_trigger = create(&mut world, NO_TRIGGER, 0);
         let other = create(&mut world, RANGER, 1);
         for id in [ranger, renamed, no_trigger, other] {
-            assert!(world.host_object(id).unwrap().weapon_slot(1).is_none());
+            assert!(world.host_object(id).unwrap().armament.slot(1).is_none());
         }
         world.add_completed_player_upgrade(0, UPGRADE);
         let later = create(&mut world, RANGER, 0);
         for id in [ranger, renamed, later] {
             let object = world.host_object(id).unwrap();
             assert_eq!(object.selected_weapon_name(1), Some(GRENADE));
-            assert_eq!(object.weapon_slot(1).unwrap().damage, 35.0);
+            assert_eq!(object.armament.slot(1).unwrap().damage, 35.0);
         }
         for id in [no_trigger, other] {
-            assert!(world.host_object(id).unwrap().weapon_slot(1).is_none());
+            assert!(world.host_object(id).unwrap().armament.slot(1).is_none());
         }
     }
 
@@ -854,18 +854,18 @@ mod flag_tests {
         let (mut world, id) = world("PlainBuggy", MODULES);
         world.apply_upgrade_to_object(id, "Upgrade_Unrelated");
         assert!(!world.host_object(id).unwrap().test_weapon_condition(3));
-        assert!(!world.host_object(id).unwrap().upgrades.weapon_bonus_player_upgrade);
+        assert!(!world.host_object(id).unwrap().armament.upgrades.weapon_bonus_player_upgrade);
         world.apply_upgrade_to_object(id, "Upgrade_TestGun");
         assert!(world.host_object(id).unwrap().test_weapon_condition(3));
         let object = world.host_object_mut(id).unwrap();
         assert_eq!(object.orders.command_set_override.as_deref(), Some("TestUpgradedSet"));
         world.apply_upgrade_to_object(id, "Upgrade_TestBlock");
         world.apply_upgrade_to_object(id, "Upgrade_TestPlate");
-        assert!(!world.host_object(id).unwrap().upgrades.armor_set_player_upgrade);
+        assert!(!world.host_object(id).unwrap().armament.upgrades.armor_set_player_upgrade);
         world.apply_upgrade_to_object(id, "Upgrade_TestA");
-        assert!(!world.host_object(id).unwrap().upgrades.weapon_bonus_player_upgrade);
+        assert!(!world.host_object(id).unwrap().armament.upgrades.weapon_bonus_player_upgrade);
         world.apply_upgrade_to_object(id, "Upgrade_TestB");
-        assert!(world.host_object(id).unwrap().upgrades.weapon_bonus_player_upgrade);
+        assert!(world.host_object(id).unwrap().armament.upgrades.weapon_bonus_player_upgrade);
     }
 
     #[test]
@@ -895,19 +895,19 @@ mod flag_tests {
         ).unwrap();
         let id = world.create_object_for_player("UpgradeRow", 0, glam::Vec3::ZERO).unwrap();
         assert!(world.host_object_mut(id).unwrap().set_weapon_lock(1, WeaponLockType::LockedPermanently));
-        world.frame = 80;
+        world.timing.frame = 80;
         world.apply_upgrade_to_object(id, "Upgrade_TestGun");
         let object = world.host_object_mut(id).unwrap();
         assert!(object.is_weapon_locked());
-        assert_eq!(object.firing.active_weapon_slot, 1);
-        assert_eq!(object.weapon_slot(0).unwrap().damage, 20.0);
-        assert_eq!(object.weapon_slot(0).unwrap().ammo, Some(4));
-        assert_eq!(object.weapon_slot(0).unwrap().suspend_fx_frame, 110);
-        object.weapon.as_mut().unwrap().ammo = Some(1);
-        world.frame = 81;
+        assert_eq!(object.armament.firing.active_weapon_slot, 1);
+        assert_eq!(object.armament.slot(0).unwrap().damage, 20.0);
+        assert_eq!(object.armament.slot(0).unwrap().ammo, Some(4));
+        assert_eq!(object.armament.slot(0).unwrap().suspend_fx_frame, 110);
+        object.armament.weapon.as_mut().unwrap().ammo = Some(1);
+        world.timing.frame = 81;
         world.apply_upgrade_to_object(id, "Upgrade_TestGun");
         let object = world.host_object(id).unwrap();
-        assert_eq!(object.weapon_slot(0).unwrap().ammo, Some(1));
+        assert_eq!(object.armament.slot(0).unwrap().ammo, Some(1));
         assert!(object.is_weapon_locked());
     }
 
@@ -916,7 +916,7 @@ mod flag_tests {
         let (mut world, id) = world("AmericaVehicleHumvee", "");
         world.apply_upgrade_to_object(id, "Upgrade_AmericaTOWMissile");
         let object = world.host_object(id).unwrap();
-        assert!(!object.upgrades.armor_set_player_upgrade);
+        assert!(!object.armament.upgrades.armor_set_player_upgrade);
         assert!(object.orders.command_set_override.is_none());
         assert!(!object.test_weapon_condition(3));
     }
@@ -953,7 +953,7 @@ mod flag_tests {
         )]).unwrap();
         let source = world.create_object_for_player("OrderedActor", 0, glam::Vec3::ZERO).unwrap();
         let target = world.create_object_for_player("OrderedActor", 1, glam::Vec3::new(20.0, 0.0, 0.0)).unwrap();
-        world.logic_random.seed_random(412);
+        world.timing.logic_random.seed_random(412);
         (world, source, target)
     }
 
@@ -963,23 +963,23 @@ mod flag_tests {
     #[test]
     fn weapon_bonus_upgrade_restarts_real_waiting_weapon_once_with_receiving_rates() {
         let (mut world, source, target) = weapon_clock_world(BONUS);
-        world.frame = 15;
+        world.timing.frame = 15;
         assert!(world.fire_owned_passive_weapon(source, target, 0, glam::Vec3::ZERO));
-        let expected = game_engine::common::random_value::SessionRandom::from_state(world.logic_random.snapshot());
+        let expected = game_engine::common::random_value::SessionRandom::from_state(world.timing.logic_random.snapshot());
         let deadline = 20 + (expected.next_int(30, 90) as f32 / 2.0).floor() as u32;
-        world.frame = 20;
+        world.timing.frame = 20;
         world.apply_upgrade_to_object(source, "Upgrade_OrderedWeapon");
-        assert_eq!(world.host_object(source).unwrap().weapon.as_ref().unwrap().next_fire_frame, deadline);
-        assert_eq!(world.logic_random.seed_words(), expected.seed_words());
+        assert_eq!(world.host_object(source).unwrap().armament.weapon.as_ref().unwrap().next_fire_frame, deadline);
+        assert_eq!(world.timing.logic_random.seed_words(), expected.seed_words());
         // Removing resets the module, not the already-set condition. A fresh
         // module execution must not restart the timer without a changed bit.
         world.remove_object_upgrade_with_receiving_rules(source, "Upgrade_OrderedWeapon");
         world.apply_upgrade_to_object(source, "Upgrade_OrderedWeapon");
-        assert_eq!(world.host_object(source).unwrap().weapon.as_ref().unwrap().next_fire_frame, deadline);
-        assert_eq!(world.logic_random.seed_words(), expected.seed_words());
-        world.frame = deadline - 1;
+        assert_eq!(world.host_object(source).unwrap().armament.weapon.as_ref().unwrap().next_fire_frame, deadline);
+        assert_eq!(world.timing.logic_random.seed_words(), expected.seed_words());
+        world.timing.frame = deadline - 1;
         assert!(!world.fire_owned_passive_weapon(source, target, 0, glam::Vec3::ZERO));
-        world.frame = deadline;
+        world.timing.frame = deadline;
         assert!(world.fire_owned_passive_weapon(source, target, 0, glam::Vec3::ZERO));
     }
 
@@ -988,27 +988,27 @@ mod flag_tests {
         for bonus_first in [true, false] {
             let modules = if bonus_first { format!("{BONUS}{SET}") } else { format!("{SET}{BONUS}") };
             let (mut world, source, target) = weapon_clock_world(&modules);
-            world.frame = 15;
+            world.timing.frame = 15;
             assert!(world.fire_owned_passive_weapon(source, target, 0, glam::Vec3::ZERO));
-            let expected = game_engine::common::random_value::SessionRandom::from_state(world.logic_random.snapshot());
+            let expected = game_engine::common::random_value::SessionRandom::from_state(world.timing.logic_random.snapshot());
             if bonus_first {
                 expected.next_int(30, 90);
             }
-            world.frame = 20;
+            world.timing.frame = 20;
             world.apply_upgrade_to_object(source, "Upgrade_OrderedWeapon");
-            assert_eq!(world.logic_random.seed_words(), expected.seed_words(),
+            assert_eq!(world.timing.logic_random.seed_words(), expected.seed_words(),
                 "bonus-before-set restarts the old Weapon; set-before-bonus sees the new READY Weapon");
-            assert_eq!(world.host_object(source).unwrap().weapon.as_ref().unwrap().damage, 7.0);
-            let before = world.host_object(target).unwrap().health.current;
+            assert_eq!(world.host_object(source).unwrap().armament.weapon.as_ref().unwrap().damage, 7.0);
+            let before = world.host_object(target).unwrap().active_body_ledger.health.current;
             assert!(world.fire_owned_passive_weapon(source, target, 0, glam::Vec3::ZERO));
-            assert_eq!(world.host_object(target).unwrap().health.current, before - 7.0);
-            world.players.get_mut(&0).unwrap().complete_researched_upgrade(
+            assert_eq!(world.host_object(target).unwrap().active_body_ledger.health.current, before - 7.0);
+            world.roster.players.get_mut(&0).unwrap().complete_researched_upgrade(
                 "Upgrade_OrderedWeapon", UpgradeType::Player,
             );
             let born = world.create_object_for_player("OrderedActor", 0, glam::Vec3::ZERO).unwrap();
-            assert_eq!(world.host_object(born).unwrap().weapon.as_ref().unwrap().damage, 7.0);
-            assert!(world.host_object(born).unwrap().upgrades.weapon_bonus_player_upgrade);
-            assert!(world.host_object(born).unwrap().upgrades.completed_object_upgrades.is_empty());
+            assert_eq!(world.host_object(born).unwrap().armament.weapon.as_ref().unwrap().damage, 7.0);
+            assert!(world.host_object(born).unwrap().armament.upgrades.weapon_bonus_player_upgrade);
+            assert!(world.host_object(born).unwrap().armament.upgrades.completed_object_upgrades.is_empty());
         }
     }
 }
@@ -1048,12 +1048,12 @@ mod stealth_upgrade_tests {
         for id in [sneaker, bunker, rebel] {
             world.apply_upgrade_to_object(id, UPGRADE_GLA_CAMOUFLAGE);
         }
-        assert!(world.host_object(sneaker).unwrap().concealment.innate_stealth);
-        assert!(!world.host_object(bunker).unwrap().concealment.innate_stealth);
-        assert!(!world.host_object(rebel).unwrap().concealment.innate_stealth, "the name authors no StealthUpgrade");
+        assert!(world.host_object(sneaker).unwrap().sensors.concealment.innate_stealth);
+        assert!(!world.host_object(bunker).unwrap().sensors.concealment.innate_stealth);
+        assert!(!world.host_object(rebel).unwrap().sensors.concealment.innate_stealth, "the name authors no StealthUpgrade");
 
         world.apply_upgrade_to_object(bunker, UPGRADE_GLA_CAMO_NETTING);
-        assert!(world.host_object(bunker).unwrap().concealment.innate_stealth);
+        assert!(world.host_object(bunker).unwrap().sensors.concealment.innate_stealth);
     }
 }
 
@@ -1067,8 +1067,8 @@ mod replay_tests {
         let mut world = GameLogic::new();
         let mut owner = Player::new(0, Team::USA, "Owner", true);
         owner.add_completed_upgrade("Upgrade_AmericaComancheRocketPods");
-        world.players.insert(0, owner);
-        world.players.insert(1, Player::new(1, Team::USA, "Other", false));
+        world.roster.players.insert(0, owner);
+        world.roster.players.insert(1, Player::new(1, Team::USA, "Other", false));
         // The completed name only contributes a mask through its template.
         crate::game_logic::host_upgrade_rules::register_test_upgrade(
             &mut world, "Upgrade_AmericaComancheRocketPods", "PLAYER", 0, 1,
@@ -1091,10 +1091,10 @@ mod replay_tests {
         ).unwrap();
         let upgraded = world.create_object_for_player("FactoryAircraft", 0, glam::Vec3::ZERO).unwrap();
         let plain = world.create_object_for_player("FactoryAircraft", 1, glam::Vec3::X).unwrap();
-        assert_eq!(world.host_object(upgraded).unwrap().weapon_slot(0).unwrap().damage, 22.0);
-        assert_eq!(world.host_object(upgraded).unwrap().weapon_slot(2).unwrap().damage, 33.0);
-        assert_eq!(world.host_object(plain).unwrap().weapon_slot(0).unwrap().damage, 11.0);
-        assert!(world.host_object(plain).unwrap().weapon_slot(2).is_none());
+        assert_eq!(world.host_object(upgraded).unwrap().armament.slot(0).unwrap().damage, 22.0);
+        assert_eq!(world.host_object(upgraded).unwrap().armament.slot(2).unwrap().damage, 33.0);
+        assert_eq!(world.host_object(plain).unwrap().armament.slot(0).unwrap().damage, 11.0);
+        assert!(world.host_object(plain).unwrap().armament.slot(2).is_none());
     }
 
     /// Object::initObject -> updateUpgradeModules: a unit created after its
@@ -1104,8 +1104,8 @@ mod replay_tests {
         let mut world = GameLogic::new();
         let mut owner = Player::new(0, Team::China, "Owner", true);
         owner.add_completed_upgrade("Upgrade_TestUnpause");
-        world.players.insert(0, owner);
-        world.players.insert(1, Player::new(1, Team::China, "Other", false));
+        world.roster.players.insert(0, owner);
+        world.roster.players.insert(1, Player::new(1, Team::China, "Other", false));
         use game_engine::common::{
             rts::science::{ScienceNameFacts, ScienceStore},
             thing::receiving_module_content::ReceivingActionDefinitions,
@@ -1137,7 +1137,7 @@ mod replay_tests {
         let upgraded = world.create_object_for_player("PlainBomber", 0, glam::Vec3::ZERO).unwrap();
         let plain = world.create_object_for_player("PlainBomber", 1, glam::Vec3::X).unwrap();
         assert_eq!(
-            world.host_object(plain).unwrap().thing().template.special_power_modules.len(),
+            world.host_object(plain).unwrap().thing().template.powers.special_power_modules.len(),
             1,
             "authored SpecialAbility module admitted"
         );
@@ -1159,8 +1159,8 @@ mod replay_tests {
         let mut world = GameLogic::new();
         let mut owner = Player::new(0, Team::GLA, "Owner", true);
         owner.add_completed_upgrade("Upgrade_TestBoobyTrap");
-        world.players.insert(0, owner);
-        world.players.insert(1, Player::new(1, Team::GLA, "Other", false));
+        world.roster.players.insert(0, owner);
+        world.roster.players.insert(1, Player::new(1, Team::GLA, "Other", false));
         world
             .admit_receiving_module_content(
                 crate::assets::ReceivingObjectContent::from_sources([(
@@ -1230,16 +1230,16 @@ mod visual_upgrade_tests {
         assert_ne!(world.host_object(plain).unwrap().model_condition_bits & radar_bit, 0);
         world.apply_upgrade_to_object(plain, "Upgrade_TestBio");
         let object = world.host_object(plain).unwrap();
-        assert!(object.appearance.sub_object_visibility.is_shown("Bombload02"));
-        assert!(object.appearance.sub_object_visibility.is_hidden("Bombload01"));
-        let count = world.upgrade_effects.sub_objects_upgrades.applications;
+        assert!(object.display.appearance.sub_object_visibility.is_shown("Bombload02"));
+        assert!(object.display.appearance.sub_object_visibility.is_hidden("Bombload01"));
+        let count = world.behavior.upgrade_effects.sub_objects_upgrades.applications;
         world.apply_upgrade_to_object(plain, "Upgrade_TestBio");
-        assert_eq!(world.upgrade_effects.sub_objects_upgrades.applications, count);
+        assert_eq!(world.behavior.upgrade_effects.sub_objects_upgrades.applications, count);
 
         world.apply_upgrade_to_object(named, "Upgrade_TestBio");
         world.apply_upgrade_to_object(named, "Upgrade_TestRadar");
         let object = world.host_object(named).unwrap();
-        assert!(object.appearance.sub_object_visibility.is_empty());
+        assert!(object.display.appearance.sub_object_visibility.is_empty());
         assert_eq!(object.model_condition_bits & radar_bit, 0);
     }
 }

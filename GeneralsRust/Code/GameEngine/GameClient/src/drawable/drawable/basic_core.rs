@@ -287,7 +287,7 @@ impl BasicDrawable {
             return tod;
         }
         get_global_data()
-            .map(|data| data.read().time_of_day)
+            .map(|data| data.read().lighting.time_of_day)
             .map(|tod| match tod {
                 IniTimeOfDay::Night => TimeOfDay::Night,
                 IniTimeOfDay::Morning => TimeOfDay::Morning,
@@ -1185,7 +1185,7 @@ impl BasicDrawable {
             StealthLook::VisibleFriendly | StealthLook::VisibleFriendlyDetected
         ) {
             let default_opacity = get_global_data()
-                .map(|data| data.read().stealth_friendly_opacity)
+                .map(|data| data.read().markers.stealth_friendly_opacity)
                 .unwrap_or(DEFAULT_STEALTH_FRIENDLY_OPACITY);
             self.object_stealth_visuals()
                 .unwrap_or((false, default_opacity))
@@ -1260,7 +1260,7 @@ impl BasicDrawable {
         let object_arc = OBJECT_REGISTRY.get_object(object_id)?;
         let object = object_arc.read().ok()?;
         let use_night_color = get_global_data()
-            .map(|data| data.read().time_of_day)
+            .map(|data| data.read().lighting.time_of_day)
             .is_some_and(|time_of_day| matches!(time_of_day, IniTimeOfDay::Night));
         let color = if use_night_color {
             object.get_night_indicator_color()

@@ -118,7 +118,7 @@ pub(crate) struct HostPhysicsVisualState {
 
 impl HostPhysicsVisualState {
     pub(crate) fn capture(logic: &GameLogic) -> HostPhysicsVisualCapture {
-        let enhanced = logic.motion_rules.enhanced();
+        let enhanced = logic.rules.motion_rules.enhanced();
         let script_frozen = logic.is_script_time_frozen();
         let camera_frozen = logic.is_script_camera_time_frozen();
         // Drawable::applyPhysicsXform gates each drawable on this global option.
@@ -133,31 +133,31 @@ impl HostPhysicsVisualState {
         HostPhysicsVisualCapture {
             world_epoch: logic.host_visual_world_epoch(),
             frozen: script_frozen || camera_frozen,
-            enhanced: logic.motion_rules.enhanced(),
+            enhanced: logic.rules.motion_rules.enhanced(),
             #[cfg(test)]
             live_generations: logic
                 .host_objects()
                 .registered()
-                .map(|(id, object)| (*id, object.visual_object_generation))
+                .map(|(id, object)| (*id, object.display.visual_object_generation))
                 .collect(),
             objects: logic
                 .host_objects()
                 .registered()
                 .filter_map(|(id, object)| {
-                    if object.appearance.drawable_hidden {
+                    if object.display.appearance.drawable_hidden {
                         return None;
                     }
                     let facts = collect_facts_cached(
                         object,
                         logic.host_objects(),
-                        logic.frame,
+                        logic.timing.frame,
                         enhanced,
                         script_frozen,
                         camera_frozen,
                         &mut show_client_physics,
                         || logic.lighting_rules_baseline().show_client_physics,
                         |pos| {
-                            if object.pathfind_layer == PathfindLayerEnum::Ground as u8 {
+                            if object.motion.pathfind_layer == PathfindLayerEnum::Ground as u8 {
                                 logic.terrain_ground_height_at(pos)
                             } else {
                                 logic.terrain_height_at(pos)
@@ -168,8 +168,8 @@ impl HostPhysicsVisualState {
                     Some((
                         *id,
                         FrozenHostPhysicsObject {
-                            layer: PathfindLayerEnum::from_u32(object.pathfind_layer.into()),
-                            generation: object.visual_object_generation,
+                            layer: PathfindLayerEnum::from_u32(object.motion.pathfind_layer.into()),
+                            generation: object.display.visual_object_generation,
                             facts,
                         },
                     ))
@@ -239,7 +239,7 @@ impl HostPhysicsVisualState {
         client_random: &mut game_engine::common::random_value::RandomState,
     ) {
         input.physics_visual_local = self.local_matrix(
-            &frame.host_physics_visuals,
+            &frame.poses.host_physics_visuals,
             input.id,
             &mut LiveClientRng(client_random),
         );
@@ -290,7 +290,7 @@ impl HostPhysicsVisualState {
         client_random: &mut game_engine::common::random_value::RandomState,
         display_alpha: f32,
     ) -> Option<Mat4> {
-        let frozen = &frame.host_physics_visuals;
+        let frozen = &frame.poses.host_physics_visuals;
         if frozen.frozen || !self.begin(frozen) {
             return None;
         }
@@ -309,7 +309,7 @@ impl HostPhysicsVisualState {
             let local = Self::calculate_matrix(object, drawable_loco, rng)?;
             return Some(self.enhanced_chassis(id, frozen.world_epoch, frame.frame.0, object, chassis) * local);
         }
-        if frame.game_mode != crate::game_logic::GameMode::Shell
+        if frame.match_info.game_mode != crate::game_logic::GameMode::Shell
             || !matches!(
                 object.facts.appearance,
                 PhysicsVisualAppearance::Hover | PhysicsVisualAppearance::Wings
@@ -519,7 +519,7 @@ fn collect_facts_cached(
         ObjectVisualIni,
     >,
 ) -> Option<HostPhysicsVisualFacts> {
-    let appearance = map_appearance(obj.locomotor.loco_appearance);
+    let appearance = map_appearance(obj.motion.locomotor.loco_appearance);
     if !appearance.has_physics_xform() {
         return None;
     }
@@ -527,7 +527,7 @@ fn collect_facts_cached(
     let (body, support_lift) = body_with_support(obj, objects, frame, sample_height, |target| {
         // Objects can carry separate template copies pointing at one
         // definition. Only that immutable definition supplies visual fields.
-        let Some(definition) = &target.get_template().receiving_object_definition else {
+        let Some(definition) = &target.get_template().modules.receiving_object_definition else {
             return ObjectVisualIni::default();
         };
         let key = std::sync::Arc::as_ptr(definition);
@@ -544,7 +544,7 @@ fn collect_facts_cached(
         params,
         body,
         support_lift,
-        object_disabled_held: obj.contained_by.is_some(),
+        object_disabled_held: obj.transit.contained_by.is_some(),
         show_client_physics,
         tactical_view_time_frozen: script_camera_time_frozen,
         camera_movement_finished: true,
@@ -552,7 +552,7 @@ fn collect_facts_cached(
         script_time_frozen_script: script_time_frozen,
         aircraft: obj.is_kind_of(KindOf::Aircraft),
         aircraft_coupling: obj.aircraft_coupling(),
-        crash_tumble: obj.physics.crash_skid.as_ref().map(|skid| {
+        crash_tumble: obj.motion.physics.crash_skid.as_ref().map(|skid| {
             let (yaw, pitch, roll) = skid.tumble(frame.wrapping_sub(skid.impact_frame) as f32);
             [yaw, pitch, roll]
         }),
@@ -566,7 +566,7 @@ fn enhanced_chassis_facts(obj: &Object, appearance: PhysicsVisualAppearance) -> 
     let compliance = load_compliance(appearance);
     (compliance != 0.0).then(|| EnhancedChassisFacts {
         compliance,
-        gravity: obj.physics.physics_rules.gravity.abs(),
+        gravity: obj.motion.physics.physics_rules.gravity.abs(),
     })
 }
 
@@ -593,7 +593,7 @@ fn map_appearance(appearance: LocomotorAppearance) -> PhysicsVisualAppearance {
 
 pub(super) fn params_for_object(obj: &Object) -> LocomotorVisualParams {
     let Some(template) = obj
-        .locomotor.selected_locomotor_definition
+        .motion.locomotor.selected_locomotor_definition
         .as_ref()
         .map(|binding| &binding.visual_physics)
     else {
@@ -657,11 +657,11 @@ fn body_with_support(
     let self_ini = definition(obj);
     let (major_radius, minor_radius, bounding_circle_radius, _) =
         host_geometry_radii(obj, &self_ini);
-    let contact = matches!(obj.locomotor.loco_appearance, LocomotorAppearance::WheelsFour
+    let contact = matches!(obj.motion.locomotor.loco_appearance, LocomotorAppearance::WheelsFour
         | LocomotorAppearance::Motorcycle | LocomotorAppearance::Treads)
-        && obj.pathfind_layer == PathfindLayerEnum::Ground as u8 && !obj.is_significantly_above_terrain();
+        && obj.motion.pathfind_layer == PathfindLayerEnum::Ground as u8 && !obj.is_significantly_above_terrain();
     let support = contact.then(|| {
-        let bike = obj.locomotor.loco_appearance == LocomotorAppearance::Motorcycle;
+        let bike = obj.motion.locomotor.loco_appearance == LocomotorAppearance::Motorcycle;
         chassis_support(&sample_height, pos, dir, major_radius, if bike { 0. } else { minor_radius })
     }).flatten();
     let (terrain_normal_x, terrain_normal_y, terrain_normal_z) = support
@@ -670,10 +670,10 @@ fn body_with_support(
     // The gameplay origin sits on the center sample. A vehicle bridging
     // a depression instead rests on its axles, even with a one-piece mesh.
     let support_lift = support.map_or(0., |(_, height)| {
-        (height - obj.surface.ground_height).clamp(0., (major_radius * 0.12).min(1.8).max(0.))
+        (height - obj.motion.surface.ground_height).clamp(0., (major_radius * 0.12).min(1.8).max(0.))
     });
     let overlap = obj
-        .collision.collision_interaction.current_overlap
+        .motion.collision.collision_interaction.current_overlap
         .and_then(|id| objects.lookup(&id))
         .map(|other| {
             let other_pos = other.get_position();
@@ -683,8 +683,8 @@ fn body_with_support(
                 is_shrubbery: host_kindof_token(&other_ini, "SHRUBBERY"),
                 is_low_overlappable: host_kindof_token(&other_ini, "LOW_OVERLAPPABLE"),
                 is_infantry: other.is_kind_of(KindOf::Infantry),
-                front_crushed: other.front_crushed,
-                back_crushed: other.back_crushed,
+                front_crushed: other.active_body_ledger.front_crushed,
+                back_crushed: other.active_body_ledger.back_crushed,
                 pos_x: other_pos.x,
                 pos_y: other_pos.z,
                 bounding_circle_radius: other_circle,
@@ -706,7 +706,7 @@ fn body_with_support(
         velocity_magnitude: vel.length(),
         forward_speed_2d: glam::Vec2::new(vel.x, vel.z).dot(dir),
         is_motive: obj.is_motive(frame),
-        turning: match obj.physics.physics_turning {
+        turning: match obj.motion.physics.physics_turning {
             PhysicsTurningType::TurnNegative => -1,
             PhysicsTurningType::TurnNone => 0,
             PhysicsTurningType::TurnPositive => 1,
@@ -715,7 +715,7 @@ fn body_with_support(
         pos_x: pos.x,
         pos_y: pos.z,
         pos_z: pos.y,
-        terrain_height: obj.surface.ground_height,
+        terrain_height: obj.motion.surface.ground_height,
         terrain_normal_x,
         terrain_normal_y,
         terrain_normal_z,
@@ -724,7 +724,7 @@ fn body_with_support(
         minor_radius,
         bounding_circle_radius,
         current_overlap: overlap,
-        previous_overlap_valid: obj.collision.collision_interaction.previous_overlap.is_some(),
+        previous_overlap_valid: obj.motion.collision.collision_interaction.previous_overlap.is_some(),
     };
     (body, support_lift)
 }
@@ -739,7 +739,7 @@ mod significantly_above_terrain_tests {
         let mut logic = GameLogic::new();
         let mut tpl = ThingTemplate::new("PhysicsVisualTank");
         tpl.add_kind_of(KindOf::Vehicle);
-        logic.templates.insert("PhysicsVisualTank".into(), tpl);
+        logic.definitions.templates.insert("PhysicsVisualTank".into(), tpl);
         let low_id = logic
             .create_object("PhysicsVisualTank", Team::USA, glam::Vec3::new(10.0, 2.0, 10.0))
             .unwrap();
@@ -761,8 +761,8 @@ mod significantly_above_terrain_tests {
         // Height 2.0 is significantly above terrain (whereas old hardcoded 9.0 returned false).
         {
             let obj = logic.host_object_mut(low_id).unwrap();
-            obj.surface.ground_height = 0.0;
-            obj.physics.physics_rules.gravity = -64.0 / 900.0;
+            obj.motion.surface.ground_height = 0.0;
+            obj.motion.physics.physics_rules.gravity = -64.0 / 900.0;
         }
         assert!(
             make_body(&logic, low_id).significantly_above_terrain,
@@ -773,8 +773,8 @@ mod significantly_above_terrain_tests {
         // Height 12.0 is NOT significantly above terrain (whereas old hardcoded 9.0 returned true).
         {
             let obj = logic.host_object_mut(high_id).unwrap();
-            obj.surface.ground_height = 0.0;
-            obj.physics.physics_rules.gravity = -2.0;
+            obj.motion.surface.ground_height = 0.0;
+            obj.motion.physics.physics_rules.gravity = -2.0;
         }
         assert!(
             !make_body(&logic, high_id).significantly_above_terrain,

@@ -10,7 +10,7 @@ use std::collections::HashSet;
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<AngryMobRecordSnapshot>> {
-    let payload = game_logic.unit_abilities.angry_mobs.snapshot();
+    let payload = game_logic.special_ops.unit_abilities.angry_mobs.snapshot();
     if payload.active.is_empty() && payload.members_spawned == 0 {
         return Ok(None);
     }
@@ -23,11 +23,11 @@ pub(super) fn apply(
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     let Some(payload) = saved else {
-        game_logic.unit_abilities.angry_mobs.clear();
+        game_logic.special_ops.unit_abilities.angry_mobs.clear();
         return Ok(());
     };
     validate_typed_payload(payload)?;
-    game_logic.unit_abilities.angry_mobs = HostAngryMobRegistry::from_snapshot(payload);
+    game_logic.special_ops.unit_abilities.angry_mobs = HostAngryMobRegistry::from_snapshot(payload);
     Ok(())
 }
 
@@ -88,19 +88,19 @@ mod tests {
         let mut source = GameLogic::new();
         let nexus = ObjectId(7);
         source
-            .unit_abilities.angry_mobs
+            .special_ops.unit_abilities.angry_mobs
             .sync_mobs(&[(nexus, Team::GLA, Vec3::new(40.0, 0.0, 12.0), 1)], 30);
         {
-            let mob = &mut source.unit_abilities.angry_mobs.active_mobs_mut()[0];
+            let mob = &mut source.special_ops.unit_abilities.angry_mobs.active_mobs_mut()[0];
             mob.next_tick_frame = 42;
             mob.total_damage_applied = 17.0;
             mob.damage_applications = 2;
         }
-        source.unit_abilities.angry_mobs.members_spawned = 5;
-        source.unit_abilities.angry_mobs.fire_ticks = 3;
-        source.unit_abilities.angry_mobs.damage_applications = 2;
-        source.unit_abilities.angry_mobs.total_damage_applied = 17.0;
-        source.unit_abilities.angry_mobs.objects_destroyed = 1;
+        source.special_ops.unit_abilities.angry_mobs.members_spawned = 5;
+        source.special_ops.unit_abilities.angry_mobs.fire_ticks = 3;
+        source.special_ops.unit_abilities.angry_mobs.damage_applications = 2;
+        source.special_ops.unit_abilities.angry_mobs.total_damage_applied = 17.0;
+        source.special_ops.unit_abilities.angry_mobs.objects_destroyed = 1;
         source
     }
 
@@ -116,7 +116,7 @@ mod tests {
 
         let mut restored = GameLogic::new();
         restored
-            .unit_abilities.angry_mobs
+            .special_ops.unit_abilities.angry_mobs
             .sync_mobs(&[(ObjectId(99), Team::USA, Vec3::ZERO, 1)], 1);
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
@@ -134,7 +134,7 @@ mod tests {
         assert_eq!(mob.position.x.to_bits(), 40.0f32.to_bits());
         assert_eq!(mob.position.z.to_bits(), 12.0f32.to_bits());
         // Runtime generations are rebound on the first receiving-world sync.
-        restored.unit_abilities.angry_mobs.sync_mobs(
+        restored.special_ops.unit_abilities.angry_mobs.sync_mobs(
             &[(ObjectId(7), Team::GLA, Vec3::new(40.0, 0.0, 12.0), 2)],
             31,
         );
@@ -147,7 +147,7 @@ mod tests {
     fn absent_suffix_clears_stale_angry_mobs() {
         let mut logic = seed_source();
         apply(None, &mut logic).expect("apply");
-        assert_eq!(logic.unit_abilities.angry_mobs.active_count(), 0);
+        assert_eq!(logic.special_ops.unit_abilities.angry_mobs.active_count(), 0);
     }
 
     #[test]
@@ -160,7 +160,7 @@ mod tests {
 
         let mut receiving = GameLogic::new();
         receiving
-            .unit_abilities.angry_mobs
+            .special_ops.unit_abilities.angry_mobs
             .sync_mobs(&[(ObjectId(99), Team::USA, Vec3::ZERO, 1)], 1);
         let error = builder
             .restore_from_snapshot(&snapshot, &mut receiving)
@@ -169,9 +169,9 @@ mod tests {
             error.to_string().contains("invalid angry-mob row state"),
             "{error}"
         );
-        assert_eq!(receiving.unit_abilities.angry_mobs.active_count(), 1);
+        assert_eq!(receiving.special_ops.unit_abilities.angry_mobs.active_count(), 1);
         assert_eq!(
-            receiving.unit_abilities.angry_mobs.active_mobs()[0].object_id,
+            receiving.special_ops.unit_abilities.angry_mobs.active_mobs()[0].object_id,
             ObjectId(99)
         );
     }

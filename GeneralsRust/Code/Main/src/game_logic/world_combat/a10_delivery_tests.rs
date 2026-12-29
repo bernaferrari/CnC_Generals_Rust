@@ -72,7 +72,7 @@ fn enter_dive(world: &mut GameLogic, jet: ObjectId) -> Vec3 {
         world
             .host_object(jet)
             .unwrap()
-            .flights.a10_strike_transport
+            .aircraft.flights.a10_strike_transport
             .as_ref()
             .unwrap()
             .dive_phase(),
@@ -80,12 +80,12 @@ fn enter_dive(world: &mut GameLogic, jet: ObjectId) -> Vec3 {
     );
     for _ in 0..180 {
         let before = world.host_object(jet).unwrap().get_position();
-        world.frame += 1;
+        world.timing.frame += 1;
         let _ = world.update_a10_strike_flights();
         if world
             .host_object(jet)
             .unwrap()
-            .flights.a10_strike_transport
+            .aircraft.flights.a10_strike_transport
             .as_ref()
             .unwrap()
             .dive_phase()
@@ -95,7 +95,7 @@ fn enter_dive(world: &mut GameLogic, jet: ObjectId) -> Vec3 {
                 world
                     .host_object(jet)
                     .unwrap()
-                    .flights.a10_strike_transport
+                    .aircraft.flights.a10_strike_transport
                     .as_ref()
                     .unwrap()
                     .dive_phase(),
@@ -129,27 +129,27 @@ ObjectCreationList FormationDelivery
 End
 ");
     let mut world = world_for(&list);
-    let origin = world.bounds.world_min.with_y(0.0);
+    let origin = world.battle.bounds.world_min.with_y(0.0);
     let caster = world.create_object_for_player("FormationCaster", 1, origin).unwrap();
     let click = origin + Vec3::X * 500.0;
     let strike = world.queue_special_power_strike(
         &crate::command_system::SpecialPowerType::Airstrike, caster, click,
     ).unwrap();
-    assert!(world.special_power_strikes.get(strike).unwrap().live_a10_delivery);
+    assert!(world.special_ops.special_power_strikes.get(strike).unwrap().delivery.is_a10());
     let lead = world.objects.registered()
-        .filter(|(_, object)| object.flights.a10_strike_transport.is_some() && object.producer_id == Some(caster))
+        .filter(|(_, object)| object.aircraft.flights.a10_strike_transport.is_some() && object.work.producer_id == Some(caster))
         .map(|(&id, _)| id)
         .min().unwrap();
-    let delivery = world.deliveries.a10_strike.delivery_for_transport(lead).unwrap();
-    let actors = world.deliveries.a10_strike.delivery_transport_ids(delivery);
+    let delivery = world.special_ops.deliveries.a10_strike.delivery_for_transport(lead).unwrap();
+    let actors = world.special_ops.deliveries.a10_strike.delivery_transport_ids(delivery);
     assert_eq!(actors.len(), 2, "the receiving OCL supplies the formation count");
     let wing = *actors.iter().find(|&&id| id != lead).unwrap();
     assert_eq!(world.objects[&lead].get_position(), origin - Vec3::X * 12.0);
     let actor = &world.objects[&wing];
     assert_eq!(actor.owner_player_id, Some(1));
-    assert_eq!(actor.producer_id, Some(caster));
+    assert_eq!(actor.work.producer_id, Some(caster));
     assert!(actor.is_script_targetable());
-    let flight = actor.flights.a10_strike_transport.as_ref().unwrap();
+    let flight = actor.aircraft.flights.a10_strike_transport.as_ref().unwrap();
     assert!((flight.launch - (origin + Vec3::new(-14.0, 0.0, -2.0))).length() < 0.0001);
     assert!((flight.move_to - (origin + Vec3::new(498.0, 0.0, -2.0))).length() < 0.0001);
     assert!((flight.target - (origin + Vec3::new(499.0, 0.0, -1.0))).length() < 0.0001);
@@ -158,8 +158,8 @@ End
     let peer_caster = peer.create_object_for_player("FormationCaster", 1, origin).unwrap();
     assert_eq!(peer_caster, caster);
     let peer_lead = peer.spawn_a10_strike_flight(peer_caster, click, A10StrikeScienceTier::Level3).unwrap();
-    let peer_delivery = peer.deliveries.a10_strike.delivery_for_transport(peer_lead).unwrap();
-    assert_eq!(peer.deliveries.a10_strike.delivery_transport_ids(peer_delivery).len(), 1);
+    let peer_delivery = peer.special_ops.deliveries.a10_strike.delivery_for_transport(peer_lead).unwrap();
+    assert_eq!(peer.special_ops.deliveries.a10_strike.delivery_transport_ids(peer_delivery).len(), 1);
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
@@ -167,7 +167,7 @@ End
     let raw = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = world_for(&list);
     builder.restore_from_snapshot(&raw, &mut restored).unwrap();
-    let resumed = restored.objects[&wing].flights.a10_strike_transport.as_ref().unwrap();
+    let resumed = restored.objects[&wing].aircraft.flights.a10_strike_transport.as_ref().unwrap();
     assert_eq!(resumed.move_to, flight.move_to);
     assert_eq!(resumed.target, flight.target);
     assert_eq!(resumed.delivery_distance, 8.0);
@@ -213,7 +213,7 @@ fn actual_flight_cue_uses_receiving_pre_movement_pose_once_with_same_id_peer_and
     );
     assert!(peer.queued_audio_events.is_empty());
     for _ in 0..4 {
-        owner.frame += 1;
+        owner.timing.frame += 1;
         let _ = owner.update_a10_strike_flights();
     }
     assert_eq!(
@@ -249,9 +249,9 @@ fn earlier_actual_flight_lethal_damage_prevents_later_flight_movement_in_same_up
     assert_eq!((jet, later), (peer_jet, peer_later));
     enter_dive(&mut owner, jet);
     let actor = owner.host_object(jet).unwrap();
-    let mut flight = actor.flights.a10_strike_transport.as_ref().unwrap().clone();
+    let mut flight = actor.aircraft.flights.a10_strike_transport.as_ref().unwrap().clone();
     let strafe_point = flight
-        .advance_dive(owner.frame + 1, actor.get_position(), actor.velocity_per_tick())
+        .advance_dive(owner.timing.frame + 1, actor.get_position(), actor.velocity_per_tick())
         .strafe
         .expect("flight can strafe on the next update");
     {
@@ -262,12 +262,12 @@ fn earlier_actual_flight_lethal_damage_prevents_later_flight_movement_in_same_up
             &mut Default::default(),
             fixture_partition_actor,
         );
-        actor.health.current = 1.;
+        actor.active_body_ledger.health.current = 1.;
     }
     let order = owner
         .host_objects()
         .registered()
-        .filter(|(_, o)| o.flights.a10_strike_transport.is_some())
+        .filter(|(_, o)| o.aircraft.flights.a10_strike_transport.is_some())
         .map(|(id, _)| *id)
         .collect::<Vec<_>>();
     assert_eq!(
@@ -279,15 +279,15 @@ fn earlier_actual_flight_lethal_damage_prevents_later_flight_movement_in_same_up
     let prior_drop_count = owner
         .host_object(later)
         .unwrap()
-        .flights.a10_strike_transport
+        .aircraft.flights.a10_strike_transport
         .as_ref()
         .unwrap()
         .missiles_remaining();
-    owner.frame += 1;
+    owner.timing.frame += 1;
     let _ = owner.update_a10_strike_flights();
     let dead = owner.host_object(later).unwrap();
     assert_eq!(
-        dead.damage.last_damage_source,
+        dead.condition.damage.last_damage_source,
         Some(jet),
         "C++ fireCurrentWeapon attributes the strafe to this aircraft, not its command center"
     );
@@ -300,7 +300,7 @@ fn earlier_actual_flight_lethal_damage_prevents_later_flight_movement_in_same_up
         strafe_point,
         "a dead later source must not already have moved in a previous batch"
     );
-    if let Some(data) = dead.flights.a10_strike_transport.as_ref() {
+    if let Some(data) = dead.aircraft.flights.a10_strike_transport.as_ref() {
         assert_eq!(data.missiles_remaining(), prior_drop_count);
     }
     assert_eq!(
@@ -318,12 +318,12 @@ fn actual_visible_payload_uses_pre_movement_bones_and_explicit_receiving_control
     let expected = [1, 2].map(|slot| {
         crate::game_logic::host_a10_strike_drop_log::a10_weapon_a_world_pos(before, yaw, slot)
     });
-    world.frame += 1;
+    world.timing.frame += 1;
     let _ = world.update_a10_strike_flights();
     let mut missiles = world
         .host_objects()
         .registered()
-        .filter(|(_, o)| o.payload.a10_strike_missile && o.producer_id == Some(jet))
+        .filter(|(_, o)| o.effects.payload.a10_strike_missile && o.work.producer_id == Some(jet))
         .map(|(id, o)| (*id, o))
         .collect::<Vec<_>>();
     missiles.sort_by_key(|(id, _)| *id);
@@ -340,7 +340,7 @@ fn actual_visible_payload_uses_pre_movement_bones_and_explicit_receiving_control
         world
             .host_object(jet)
             .unwrap()
-            .flights.a10_strike_transport
+            .aircraft.flights.a10_strike_transport
             .as_ref()
             .unwrap()
             .missiles_remaining(),
@@ -352,26 +352,26 @@ fn actual_visible_payload_uses_pre_movement_bones_and_explicit_receiving_control
 fn actual_payload_intervals_wait_through_n_plus_fifteen_and_fire_at_sixteen_across_wrap() {
     for first in [20, u32::MAX - 8] {
         let (mut world, jet, _) = fixture(None);
-        world.frame = first;
+        world.timing.frame = first;
         let _ = world.update_a10_strike_flights();
         assert_eq!(
             world
                 .host_object(jet)
                 .unwrap()
-                .flights.a10_strike_transport
+                .aircraft.flights.a10_strike_transport
                 .as_ref()
                 .unwrap()
                 .missiles_remaining(),
             4
         );
         for elapsed in 1..=15 {
-            world.frame = first.wrapping_add(elapsed);
+            world.timing.frame = first.wrapping_add(elapsed);
             let _ = world.update_a10_strike_flights();
             assert_eq!(
                 world
                     .host_object(jet)
                     .unwrap()
-                    .flights.a10_strike_transport
+                    .aircraft.flights.a10_strike_transport
                     .as_ref()
                     .unwrap()
                     .missiles_remaining(),
@@ -379,13 +379,13 @@ fn actual_payload_intervals_wait_through_n_plus_fifteen_and_fire_at_sixteen_acro
                 "no delivery through N+15 (N={first}, elapsed={elapsed})"
             );
         }
-        world.frame = first.wrapping_add(16);
+        world.timing.frame = first.wrapping_add(16);
         let _ = world.update_a10_strike_flights();
         assert_eq!(
             world
                 .host_object(jet)
                 .unwrap()
-                .flights.a10_strike_transport
+                .aircraft.flights.a10_strike_transport
                 .as_ref()
                 .unwrap()
                 .missiles_remaining(),
@@ -400,7 +400,7 @@ fn two_actual_deliveries_credit_the_exact_newer_strike_and_leave_older_and_peer_
     let (mut world, standalone, _) = fixture(None);
     let (peer, peer_standalone, _) = fixture(None);
     assert_eq!(standalone, peer_standalone);
-    let source = world.host_object(standalone).unwrap().producer_id.unwrap();
+    let source = world.host_object(standalone).unwrap().work.producer_id.unwrap();
     world.override_world_size(4000., 4000.);
     let older_target = Vec3::ZERO;
     let newer_target = Vec3::new(-1800., 0., 0.);
@@ -423,9 +423,9 @@ fn two_actual_deliveries_credit_the_exact_newer_strike_and_leave_older_and_peer_
             .host_objects()
             .registered_values()
             .find(|object| {
-                object.producer_id == Some(source)
+                object.work.producer_id == Some(source)
                     && object
-                        .flights.a10_strike_transport
+                        .aircraft.flights.a10_strike_transport
                         .as_ref()
                         .is_some_and(|data| data.target == target)
             })
@@ -435,46 +435,46 @@ fn two_actual_deliveries_credit_the_exact_newer_strike_and_leave_older_and_peer_
     let older_jet = flight_for(older_target);
     let newer_jet = flight_for(newer_target);
     let older_delivery = world
-        .deliveries.a10_strike
+        .special_ops.deliveries.a10_strike
         .delivery_for_transport(older_jet)
         .unwrap();
     let newer_delivery = world
-        .deliveries.a10_strike
+        .special_ops.deliveries.a10_strike
         .delivery_for_transport(newer_jet)
         .unwrap();
     assert_ne!(older_delivery, newer_delivery);
     assert_eq!(
         world
-            .deliveries.a10_strike
+            .special_ops.deliveries.a10_strike
             .delivery_strike_id(older_delivery),
         Some(older)
     );
     assert_eq!(
         world
-            .deliveries.a10_strike
+            .special_ops.deliveries.a10_strike
             .delivery_strike_id(newer_delivery),
         Some(newer)
     );
     let peer_position = peer.host_object(peer_standalone).unwrap().get_position();
     for _ in 0..2 {
-        world.frame += 1;
+        world.timing.frame += 1;
         let _ = world.update_a10_strike_flights();
     }
     assert_eq!(
         world
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .get(older)
             .unwrap()
-            .multi_strike_applied,
+            .result.multi_strike_applied,
         0,
         "the older live delivery is still outside dive range; another flight cannot credit it"
     );
     assert!(
         world
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .get(newer)
             .unwrap()
-            .multi_strike_applied
+            .result.multi_strike_applied
             > 0,
         "the actual newer delivery admitted its own real strafe callback"
     );
@@ -483,7 +483,7 @@ fn two_actual_deliveries_credit_the_exact_newer_strike_and_leave_older_and_peer_
         peer_position
     );
     assert!(
-        peer.special_power_strikes
+        peer.special_ops.special_power_strikes
             .pending_of_kind(HostSuperweaponKind::A10Strike)
             .is_empty()
     );
@@ -493,7 +493,7 @@ fn two_actual_deliveries_credit_the_exact_newer_strike_and_leave_older_and_peer_
 fn actual_delivery_killed_before_any_payload_or_strafe_cancels_without_synthetic_impact() {
     use crate::game_logic::special_power_strikes::{HostStrikePhase, HostSuperweaponKind};
     let (mut world, standalone, _) = fixture(None);
-    let source = world.host_object(standalone).unwrap().producer_id.unwrap();
+    let source = world.host_object(standalone).unwrap().work.producer_id.unwrap();
     world.override_world_size(4000., 4000.);
     let strike = world
         .queue_special_power_strike(
@@ -506,9 +506,9 @@ fn actual_delivery_killed_before_any_payload_or_strafe_cancels_without_synthetic
         .host_objects()
         .registered_values()
         .find(|object| {
-            object.producer_id == Some(source)
+            object.work.producer_id == Some(source)
                 && object
-                    .flights.a10_strike_transport
+                    .aircraft.flights.a10_strike_transport
                     .as_ref()
                     .is_some_and(|data| data.target == Vec3::ZERO)
         })
@@ -516,7 +516,7 @@ fn actual_delivery_killed_before_any_payload_or_strafe_cancels_without_synthetic
         .unwrap();
     let mut effects = crate::game_logic::ScriptPresentationEffects::default();
     let delivery = world
-        .deliveries.a10_strike
+        .special_ops.deliveries.a10_strike
         .delivery_for_transport(jet)
         .unwrap();
     let killed = world
@@ -539,16 +539,16 @@ fn actual_delivery_killed_before_any_payload_or_strafe_cancels_without_synthetic
         world.host_object(jet).is_none(),
         "ordinary drain physically retires the killed producer"
     );
-    world.frame += 1;
+    world.timing.frame += 1;
     let _ = world.update_a10_strike_flights();
-    assert!(world.deliveries.a10_strike.delivery_is_completed(delivery));
-    let record = world.special_power_strikes.get(strike).unwrap();
+    assert!(world.special_ops.deliveries.a10_strike.delivery_is_completed(delivery));
+    let record = world.special_ops.special_power_strikes.get(strike).unwrap();
     assert_eq!(record.phase, HostStrikePhase::Cancelled);
-    assert_eq!(record.multi_strike_applied, 0);
-    assert_eq!(record.objects_hit, 0);
+    assert_eq!(record.result.multi_strike_applied, 0);
+    assert_eq!(record.result.objects_hit, 0);
     assert!(
         world
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .completed_of_kind(HostSuperweaponKind::A10Strike)
             .is_empty()
     );
@@ -570,20 +570,20 @@ fn actual_same_faction_source_owns_its_jet_and_payload_instead_of_first_faction_
         .unwrap();
     assert_eq!(world.host_object(jet).unwrap().owner_player_id, Some(3));
     assert_eq!(
-        world.host_object(jet).unwrap().team_instance_id,
+        world.host_object(jet).unwrap().identity.team_instance_id,
         world.host_default_team_id(3)
     );
-    world.frame += 1;
+    world.timing.frame += 1;
     let _ = world.update_a10_strike_flights();
     let payloads = world
         .host_objects()
         .registered_values()
-        .filter(|o| o.payload.a10_strike_missile && o.producer_id == Some(jet))
+        .filter(|o| o.effects.payload.a10_strike_missile && o.work.producer_id == Some(jet))
         .collect::<Vec<_>>();
     assert_eq!(payloads.len(), 2);
     for payload in payloads {
         assert_eq!(payload.owner_player_id, Some(3));
-        assert_eq!(payload.team_instance_id, world.host_default_team_id(3));
+        assert_eq!(payload.identity.team_instance_id, world.host_default_team_id(3));
     }
 }
 
@@ -605,26 +605,26 @@ fn actual_file_writer_preserves_a10_n_plus_fifteen_then_sixteen_future() {
         .host_objects()
         .registered_values()
         .find(|object| {
-            object.producer_id == Some(producer)
-                && object.flights.a10_strike_transport.is_some()
+            object.work.producer_id == Some(producer)
+                && object.aircraft.flights.a10_strike_transport.is_some()
                 && source
-                    .deliveries.a10_strike
+                    .special_ops.deliveries.a10_strike
                     .delivery_for_transport(object.id)
-                    .and_then(|delivery| source.deliveries.a10_strike.delivery_strike_id(delivery))
+                    .and_then(|delivery| source.special_ops.deliveries.a10_strike.delivery_strike_id(delivery))
                     == Some(strike)
         })
         .map(|object| object.id)
         .unwrap();
     let first = 20_u32;
     for elapsed in 0..=15 {
-        source.frame = first + elapsed;
+        source.timing.frame = first + elapsed;
         let _ = source.update_a10_strike_flights();
     }
     assert_eq!(
         source
             .host_object(jet)
             .unwrap()
-            .flights.a10_strike_transport
+            .aircraft.flights.a10_strike_transport
             .as_ref()
             .unwrap()
             .missiles_remaining(),
@@ -652,16 +652,16 @@ fn actual_file_writer_preserves_a10_n_plus_fifteen_then_sixteen_future() {
     saves.load_game("a10_deadline", &mut restored).unwrap();
     assert_eq!(restored.get_current_frame(), u64::from(first + 15));
     let saved_delivery = source
-        .deliveries.a10_strike
+        .special_ops.deliveries.a10_strike
         .delivery_for_transport(jet)
         .unwrap();
     assert_eq!(
-        restored.deliveries.a10_strike.delivery_for_transport(jet),
+        restored.special_ops.deliveries.a10_strike.delivery_for_transport(jet),
         Some(saved_delivery)
     );
     assert_eq!(
         restored
-            .deliveries.a10_strike
+            .special_ops.deliveries.a10_strike
             .delivery_strike_id(saved_delivery),
         Some(strike)
     );
@@ -669,20 +669,20 @@ fn actual_file_writer_preserves_a10_n_plus_fifteen_then_sixteen_future() {
         restored
             .host_object(jet)
             .unwrap()
-            .flights.a10_strike_transport
+            .aircraft.flights.a10_strike_transport
             .as_ref()
             .unwrap()
             .missiles_remaining(),
         4
     );
     for world in [&mut source, &mut restored] {
-        world.frame = first + 16;
+        world.timing.frame = first + 16;
         let _ = world.update_a10_strike_flights();
         assert_eq!(
             world
                 .host_object(jet)
                 .unwrap()
-                .flights.a10_strike_transport
+                .aircraft.flights.a10_strike_transport
                 .as_ref()
                 .unwrap()
                 .missiles_remaining(),
@@ -693,18 +693,18 @@ fn actual_file_writer_preserves_a10_n_plus_fifteen_then_sixteen_future() {
     let loaded = restored.host_object(jet).unwrap();
     assert_eq!(actual.get_position(), loaded.get_position());
     assert_eq!(actual.movement.velocity, loaded.movement.velocity);
-    assert_eq!(actual.flights.a10_strike_transport, loaded.flights.a10_strike_transport);
+    assert_eq!(actual.aircraft.flights.a10_strike_transport, loaded.aircraft.flights.a10_strike_transport);
     assert_eq!(
         source
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .get(strike)
             .unwrap()
-            .multi_strike_applied,
+            .result.multi_strike_applied,
         restored
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .get(strike)
             .unwrap()
-            .multi_strike_applied
+            .result.multi_strike_applied
     );
 }
 
@@ -713,16 +713,16 @@ fn actual_retired_a10_producer_reuse_cannot_receive_visible_missile_damage_credi
     let (mut world, jet, _) = fixture(None);
     let (peer, peer_jet, _) = fixture(None);
     let peer_pose = peer.host_object(peer_jet).unwrap().get_position();
-    world.frame = 20;
+    world.timing.frame = 20;
     let _ = world.update_a10_strike_flights();
     let missile = world
         .host_objects()
         .registered_values()
-        .find(|o| o.payload.a10_strike_missile && o.producer_id == Some(jet))
+        .find(|o| o.effects.payload.a10_strike_missile && o.work.producer_id == Some(jet))
         .map(|o| o.id)
         .unwrap();
     let delivery = world
-        .deliveries.a10_strike
+        .special_ops.deliveries.a10_strike
         .delivery_for_transport(jet)
         .unwrap();
     world.destroy_object(jet).unwrap();
@@ -735,15 +735,15 @@ fn actual_retired_a10_producer_reuse_cannot_receive_visible_missile_damage_credi
         .unwrap();
     assert_eq!(replacement, jet);
     world.set_next_object_id_for_restore(next);
-    assert!(!world.deliveries.a10_strike.transport_lifetime_matches(
+    assert!(!world.special_ops.deliveries.a10_strike.transport_lifetime_matches(
         delivery,
         jet,
-        &world.host_object(jet).unwrap().visual_draw_identity_token
+        &world.host_object(jet).unwrap().display.visual_draw_identity_token
     ));
     let victim = world
         .create_object_for_player("FlightSource", 2, Vec3::new(400., 0., 400.))
         .unwrap();
-    world.objects.get_mut(&victim).unwrap().health.current = 1.;
+    world.objects.get_mut(&victim).unwrap().active_body_ledger.health.current = 1.;
     let (missile_actor, fixture_partition_missile_actor) =
         world.host_object_and_partition_mut(missile).unwrap();
     missile_actor.set_position_with_partition_owner(
@@ -765,30 +765,30 @@ fn actual_retired_a10_producer_reuse_cannot_receive_visible_missile_damage_credi
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
     assert!(
-        !restored.deliveries.a10_strike.transport_lifetime_matches(
+        !restored.special_ops.deliveries.a10_strike.transport_lifetime_matches(
             delivery,
             jet,
             &restored
                 .host_object(jet)
                 .unwrap()
-                .visual_draw_identity_token
+                .display.visual_draw_identity_token
         )
     );
     for actual in [&mut world, &mut restored] {
-        actual.frame += 1;
+        actual.timing.frame += 1;
         let _ = actual.update_a10_strike_flights();
         let damaged = actual.host_object(victim).unwrap();
         assert!(damaged.status.destroyed);
-        assert_eq!(damaged.damage.last_damage_source, None);
+        assert_eq!(damaged.condition.damage.last_damage_source, None);
         assert_eq!(
-            actual.host_object(replacement).unwrap().experience.current,
+            actual.host_object(replacement).unwrap().veterancy.experience.current,
             0.
         );
     }
     let damaged = world.host_object(victim).unwrap();
     assert!(damaged.status.destroyed);
     assert_eq!(
-        damaged.damage.last_damage_source, None,
+        damaged.condition.damage.last_damage_source, None,
         "C++ visible DeliverPayload FireAt leaves launcher INVALID; ID reuse must not invent a damager"
     );
     assert_eq!(
@@ -826,12 +826,12 @@ fn actual_file_writer_accepts_second_payload_interval_and_preserves_next_future(
         .host_objects()
         .registered_values()
         .find(|object| {
-            object.producer_id == Some(producer)
-                && object.flights.a10_strike_transport.is_some()
+            object.work.producer_id == Some(producer)
+                && object.aircraft.flights.a10_strike_transport.is_some()
                 && source
-                    .deliveries.a10_strike
+                    .special_ops.deliveries.a10_strike
                     .delivery_for_transport(object.id)
-                    .and_then(|delivery| source.deliveries.a10_strike.delivery_strike_id(delivery))
+                    .and_then(|delivery| source.special_ops.deliveries.a10_strike.delivery_strike_id(delivery))
                     == Some(strike)
         })
         .map(|object| object.id)
@@ -839,7 +839,7 @@ fn actual_file_writer_accepts_second_payload_interval_and_preserves_next_future(
     let flight = source
         .host_object(jet)
         .unwrap()
-        .flights.a10_strike_transport
+        .aircraft.flights.a10_strike_transport
         .as_ref()
         .unwrap();
     assert_eq!(flight.map_min, Vec3::new(-2000., 0., -2000.));
@@ -852,32 +852,32 @@ fn actual_file_writer_accepts_second_payload_interval_and_preserves_next_future(
     );
     let first = 20_u32;
     for elapsed in 0..=16 {
-        source.frame = first + elapsed;
+        source.timing.frame = first + elapsed;
         source.set_fixture_object_position(jet, airborne);
         let _ = source.update_a10_strike_flights();
         assert!(
             source.host_object(jet).unwrap().is_alive(),
             "source aircraft unexpectedly died at frame {}: {:?}",
-            source.frame,
-            source.host_object(jet).unwrap().damage.last_damage_source
+            source.timing.frame,
+            source.host_object(jet).unwrap().condition.damage.last_damage_source
         );
     }
     let delivery = source
-        .deliveries.a10_strike
+        .special_ops.deliveries.a10_strike
         .delivery_for_transport(jet)
         .unwrap();
     assert_eq!(
         source
             .host_object(jet)
             .unwrap()
-            .flights.a10_strike_transport
+            .aircraft.flights.a10_strike_transport
             .as_ref()
             .unwrap()
             .missiles_remaining(),
         2
     );
     assert_eq!(
-        source.deliveries.a10_strike.deliveries[&delivery].payload_attempts_consumed,
+        source.special_ops.deliveries.a10_strike.deliveries[&delivery].payload_attempts_consumed,
         4
     );
 
@@ -907,14 +907,14 @@ fn actual_file_writer_accepts_second_payload_interval_and_preserves_next_future(
         .unwrap();
     assert_eq!(restored.get_current_frame(), u64::from(first + 16));
     assert_eq!(
-        restored.deliveries.a10_strike.deliveries[&delivery].payload_attempts_consumed,
+        restored.special_ops.deliveries.a10_strike.deliveries[&delivery].payload_attempts_consumed,
         4
     );
     assert_eq!(
         restored
             .host_object(jet)
             .unwrap()
-            .flights.a10_strike_transport
+            .aircraft.flights.a10_strike_transport
             .as_ref()
             .unwrap()
             .missiles_remaining(),
@@ -930,7 +930,7 @@ fn actual_file_writer_accepts_second_payload_interval_and_preserves_next_future(
             world
                 .host_object(jet)
                 .unwrap()
-                .flights.a10_strike_transport
+                .aircraft.flights.a10_strike_transport
                 .as_ref()
                 .unwrap()
                 .next_drop_frame(),
@@ -938,14 +938,14 @@ fn actual_file_writer_accepts_second_payload_interval_and_preserves_next_future(
             "{owner}: absolute next-attempt deadline"
         );
         assert!(
-            world.deliveries.a10_strike.transport_lifetime_matches(
+            world.special_ops.deliveries.a10_strike.transport_lifetime_matches(
                 delivery,
                 jet,
-                &world.host_object(jet).unwrap().visual_draw_identity_token
+                &world.host_object(jet).unwrap().display.visual_draw_identity_token
             ),
             "{owner}: original admitted lifetime"
         );
-        world.frame = first + 32;
+        world.timing.frame = first + 32;
         world.set_fixture_object_position(jet, airborne);
         let _ = world.update_a10_strike_flights();
         assert!(
@@ -956,7 +956,7 @@ fn actual_file_writer_accepts_second_payload_interval_and_preserves_next_future(
             world
                 .host_object(jet)
                 .unwrap()
-                .flights.a10_strike_transport
+                .aircraft.flights.a10_strike_transport
                 .as_ref()
                 .unwrap()
                 .missiles_remaining(),
@@ -965,28 +965,28 @@ fn actual_file_writer_accepts_second_payload_interval_and_preserves_next_future(
         );
     }
     assert_eq!(
-        source.deliveries.a10_strike.deliveries[&delivery].payload_attempts_consumed,
+        source.special_ops.deliveries.a10_strike.deliveries[&delivery].payload_attempts_consumed,
         6
     );
     assert_eq!(
-        restored.deliveries.a10_strike.deliveries[&delivery].payload_attempts_consumed,
+        restored.special_ops.deliveries.a10_strike.deliveries[&delivery].payload_attempts_consumed,
         6
     );
     assert_eq!(
         source
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .get(strike)
             .unwrap()
-            .multi_strike_applied,
+            .result.multi_strike_applied,
         restored
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .get(strike)
             .unwrap()
-            .multi_strike_applied
+            .result.multi_strike_applied
     );
     assert_eq!(
-        source.deliveries.a10_strike.deliveries[&delivery].impacts,
-        restored.deliveries.a10_strike.deliveries[&delivery].impacts
+        source.special_ops.deliveries.a10_strike.deliveries[&delivery].impacts,
+        restored.special_ops.deliveries.a10_strike.deliveries[&delivery].impacts
     );
 }
 
@@ -1008,32 +1008,32 @@ fn encoded_world_snapshot_continues_live_missiles_after_transport_death() {
         .host_objects()
         .registered_values()
         .find(|object| {
-            object.producer_id == Some(producer)
+            object.work.producer_id == Some(producer)
                 && source
-                    .deliveries.a10_strike
+                    .special_ops.deliveries.a10_strike
                     .delivery_for_transport(object.id)
-                    .and_then(|delivery| source.deliveries.a10_strike.delivery_strike_id(delivery))
+                    .and_then(|delivery| source.special_ops.deliveries.a10_strike.delivery_strike_id(delivery))
                     == Some(strike)
         })
         .map(|object| object.id)
         .unwrap();
     let delivery = source
-        .deliveries.a10_strike
+        .special_ops.deliveries.a10_strike
         .delivery_for_transport(jet)
         .unwrap();
     source.set_fixture_object_position(jet, target + Vec3::new(100., 160., 0.));
-    source.frame = 1;
+    source.timing.frame = 1;
     let _ = source.update_a10_strike_flights();
     assert!(
         !source
-            .deliveries.a10_strike
+            .special_ops.deliveries.a10_strike
             .delivery_missile_ids(delivery)
             .is_empty()
     );
 
     let mut effects = crate::game_logic::ScriptPresentationEffects::default();
     assert!(
-        source.deliveries.a10_strike.deliveries[&delivery]
+        source.special_ops.deliveries.a10_strike.deliveries[&delivery]
             .active_missiles
             .iter()
             .all(|id| source
@@ -1058,15 +1058,15 @@ fn encoded_world_snapshot_continues_live_missiles_after_transport_death() {
     assert!(source.host_object(jet).unwrap().status.destroyed);
     source.process_destroy_list();
     assert!(source.host_object(jet).is_none());
-    source.frame = 2;
+    source.timing.frame = 2;
     let _ = source.update_a10_strike_flights();
     assert!(
-        source.deliveries.a10_strike.deliveries[&delivery]
+        source.special_ops.deliveries.a10_strike.deliveries[&delivery]
             .active_transports
             .is_empty()
     );
     assert!(
-        !source.deliveries.a10_strike.deliveries[&delivery]
+        !source.special_ops.deliveries.a10_strike.deliveries[&delivery]
             .active_missiles
             .is_empty()
     );
@@ -1080,35 +1080,35 @@ fn encoded_world_snapshot_continues_live_missiles_after_transport_death() {
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
     assert!(
-        restored.deliveries.a10_strike.deliveries[&delivery]
+        restored.special_ops.deliveries.a10_strike.deliveries[&delivery]
             .active_transports
             .is_empty()
     );
     assert_eq!(
-        restored.deliveries.a10_strike.deliveries[&delivery].active_missiles,
-        source.deliveries.a10_strike.deliveries[&delivery].active_missiles
+        restored.special_ops.deliveries.a10_strike.deliveries[&delivery].active_missiles,
+        source.special_ops.deliveries.a10_strike.deliveries[&delivery].active_missiles
     );
 
     for frame in 3..=40 {
-        source.frame = frame;
-        restored.frame = frame;
+        source.timing.frame = frame;
+        restored.timing.frame = frame;
         let _ = source.update_a10_strike_flights();
         let _ = restored.update_a10_strike_flights();
         assert_eq!(
             source
-                .special_power_strikes
+                .special_ops.special_power_strikes
                 .get(strike)
                 .unwrap()
-                .multi_strike_applied,
+                .result.multi_strike_applied,
             restored
-                .special_power_strikes
+                .special_ops.special_power_strikes
                 .get(strike)
                 .unwrap()
-                .multi_strike_applied
+                .result.multi_strike_applied
         );
         assert_eq!(
-            source.deliveries.a10_strike.deliveries[&delivery].impacts,
-            restored.deliveries.a10_strike.deliveries[&delivery].impacts
+            source.special_ops.deliveries.a10_strike.deliveries[&delivery].impacts,
+            restored.special_ops.deliveries.a10_strike.deliveries[&delivery].impacts
         );
     }
 }
@@ -1140,12 +1140,12 @@ fn encoded_world_snapshot_keeps_two_live_a10_deliveries_independent() {
             .host_objects()
             .registered_values()
             .find(|object| {
-                object.producer_id == Some(producer)
+                object.work.producer_id == Some(producer)
                     && world
-                        .deliveries.a10_strike
+                        .special_ops.deliveries.a10_strike
                         .delivery_for_transport(object.id)
                         .and_then(|delivery| {
-                            world.deliveries.a10_strike.delivery_strike_id(delivery)
+                            world.special_ops.deliveries.a10_strike.delivery_strike_id(delivery)
                         })
                         == Some(strike)
             })
@@ -1155,17 +1155,17 @@ fn encoded_world_snapshot_keeps_two_live_a10_deliveries_independent() {
     let first_jet = find_jet(&source, first);
     let second_jet = find_jet(&source, second);
     let first_delivery = source
-        .deliveries.a10_strike
+        .special_ops.deliveries.a10_strike
         .delivery_for_transport(first_jet)
         .unwrap();
     let second_delivery = source
-        .deliveries.a10_strike
+        .special_ops.deliveries.a10_strike
         .delivery_for_transport(second_jet)
         .unwrap();
     assert_ne!(first_delivery, second_delivery);
     source.set_fixture_object_position(first_jet, first_target);
     source.set_fixture_object_position(second_jet, second_target);
-    source.frame = 1;
+    source.timing.frame = 1;
     let _ = source.update_a10_strike_flights();
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -1178,20 +1178,20 @@ fn encoded_world_snapshot_keeps_two_live_a10_deliveries_independent() {
         .unwrap();
     assert_eq!(
         restored
-            .deliveries.a10_strike
+            .special_ops.deliveries.a10_strike
             .delivery_for_transport(first_jet),
         Some(first_delivery)
     );
     assert_eq!(
         restored
-            .deliveries.a10_strike
+            .special_ops.deliveries.a10_strike
             .delivery_for_transport(second_jet),
         Some(second_delivery)
     );
 
     for frame in 2..=8 {
         for world in [&mut source, &mut restored] {
-            world.frame = frame;
+            world.timing.frame = frame;
             if world
                 .host_object(first_jet)
                 .is_some_and(|object| object.is_alive())
@@ -1208,35 +1208,35 @@ fn encoded_world_snapshot_keeps_two_live_a10_deliveries_independent() {
         }
         assert_eq!(
             source
-                .special_power_strikes
+                .special_ops.special_power_strikes
                 .get(first)
                 .unwrap()
-                .multi_strike_applied,
+                .result.multi_strike_applied,
             restored
-                .special_power_strikes
+                .special_ops.special_power_strikes
                 .get(first)
                 .unwrap()
-                .multi_strike_applied
+                .result.multi_strike_applied
         );
         assert_eq!(
             source
-                .special_power_strikes
+                .special_ops.special_power_strikes
                 .get(second)
                 .unwrap()
-                .multi_strike_applied,
+                .result.multi_strike_applied,
             restored
-                .special_power_strikes
+                .special_ops.special_power_strikes
                 .get(second)
                 .unwrap()
-                .multi_strike_applied
+                .result.multi_strike_applied
         );
         assert_eq!(
-            source.deliveries.a10_strike.deliveries[&first_delivery].impacts,
-            restored.deliveries.a10_strike.deliveries[&first_delivery].impacts
+            source.special_ops.deliveries.a10_strike.deliveries[&first_delivery].impacts,
+            restored.special_ops.deliveries.a10_strike.deliveries[&first_delivery].impacts
         );
         assert_eq!(
-            source.deliveries.a10_strike.deliveries[&second_delivery].impacts,
-            restored.deliveries.a10_strike.deliveries[&second_delivery].impacts
+            source.special_ops.deliveries.a10_strike.deliveries[&second_delivery].impacts,
+            restored.special_ops.deliveries.a10_strike.deliveries[&second_delivery].impacts
         );
     }
 }
@@ -1257,11 +1257,11 @@ fn actual_same_id_same_role_replacement_is_not_a_historical_delivery_transport()
     let old_data = world
         .host_object(jet)
         .unwrap()
-        .flights.a10_strike_transport
+        .aircraft.flights.a10_strike_transport
         .clone()
         .unwrap();
     let delivery = world
-        .deliveries.a10_strike
+        .special_ops.deliveries.a10_strike
         .delivery_for_transport(jet)
         .unwrap();
     world.destroy_object(jet).unwrap();
@@ -1275,33 +1275,33 @@ fn actual_same_id_same_role_replacement_is_not_a_historical_delivery_transport()
     assert_eq!(replacement, jet);
     // A real factory-born same-template actor can carry the same residual role
     // without becoming the departed lifetime's delivery capability.
-    world.objects.get_mut(&jet).unwrap().flights.a10_strike_transport = Some(old_data);
+    world.objects.get_mut(&jet).unwrap().aircraft.flights.a10_strike_transport = Some(old_data);
     let pose = world.host_object(jet).unwrap().get_position();
-    let missiles = world.deliveries.a10_strike.missiles_dropped;
+    let missiles = world.special_ops.deliveries.a10_strike.missiles_dropped;
     let before_remaining = world
         .host_object(jet)
         .unwrap()
-        .flights.a10_strike_transport
+        .aircraft.flights.a10_strike_transport
         .as_ref()
         .unwrap()
         .missiles_remaining();
-    world.frame = 20;
+    world.timing.frame = 20;
     let _ = world.update_a10_strike_flights();
     assert_eq!(world.host_object(jet).unwrap().get_position(), pose);
     assert_eq!(
         world
             .host_object(jet)
             .unwrap()
-            .flights.a10_strike_transport
+            .aircraft.flights.a10_strike_transport
             .as_ref()
             .unwrap()
             .missiles_remaining(),
         before_remaining
     );
-    assert_eq!(world.deliveries.a10_strike.missiles_dropped, missiles);
-    assert!(!world.deliveries.a10_strike.transport_lifetime_matches(
+    assert_eq!(world.special_ops.deliveries.a10_strike.missiles_dropped, missiles);
+    assert!(!world.special_ops.deliveries.a10_strike.transport_lifetime_matches(
         delivery,
         jet,
-        &world.host_object(jet).unwrap().visual_draw_identity_token
+        &world.host_object(jet).unwrap().display.visual_draw_identity_token
     ));
 }

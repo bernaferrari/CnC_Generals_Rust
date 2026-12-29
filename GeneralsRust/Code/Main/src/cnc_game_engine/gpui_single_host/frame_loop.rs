@@ -59,7 +59,7 @@ fn apply_and_publish_command(
     quickload_received: Option<Instant>,
     pending: &mut Option<QuickloadPresentation>,
 ) {
-    let previous_epoch = engine.host_direct_visual_world_epoch;
+    let previous_epoch = engine.render.host_direct_visual_world_epoch;
     let applied = engine.apply_runtime_host_command(command);
     if let Err(error) = &applied {
         warn!("GPUI runtime command failed: {error}");
@@ -72,10 +72,10 @@ fn apply_and_publish_command(
     if let Some((received, publish)) = ack_start
         && applied.is_ok()
         && snapshot.last_gameplay_cmd == "load_ok:quicksave"
-        && engine.host_direct_visual_world_epoch != previous_epoch
+        && engine.render.host_direct_visual_world_epoch != previous_epoch
     {
         let acknowledged = Instant::now();
-        let epoch = engine.host_direct_visual_world_epoch;
+        let epoch = engine.render.host_direct_visual_world_epoch;
         log::debug!(target: "quickload",
             "phase=command_to_ack epoch={epoch} frame={} us={} publish_us={}",
             snapshot.logic_frame, (acknowledged - received).as_micros(),
@@ -231,10 +231,10 @@ impl GeneralsGpuiHostView {
                         command.as_str(),
                         "probe_skirmish_crowd" | "probe_nuclear_crowd" | "probe_extreme_crowd"
                     ) {
-                        engine.runtime_host_last_gameplay_cmd =
+                        engine.host.last_gameplay_cmd =
                             crowd_probe::crowd_probe(engine, &command, probe);
                         if engine
-                            .runtime_host_last_gameplay_cmd
+                            .host.last_gameplay_cmd
                             .starts_with("crowd_ready:")
                         {
                             let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
@@ -250,12 +250,12 @@ impl GeneralsGpuiHostView {
                         if crowd_probe::crowd_probe_allowed(engine) {
                             let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
                             probe.record_digest(digest, false);
-                            engine.runtime_host_last_gameplay_cmd = format!(
+                            engine.host.last_gameplay_cmd = format!(
                                 "crowd_digest:{}:{}:{:016x}",
                                 digest.logic_frame, digest.unit_count, digest.hash
                             );
                         } else {
-                            engine.runtime_host_last_gameplay_cmd =
+                            engine.host.last_gameplay_cmd =
                                 "crowd_requires_local_skirmish".into();
                         }
                         bridge.publish_status(&engine.runtime_host_status_snapshot());
@@ -311,7 +311,7 @@ impl GeneralsGpuiHostView {
                 }
             }
             if engine.take_runtime_host_pending_capture() {
-                bridge.force_capture_request(&engine.ww3d);
+                bridge.force_capture_request(&engine.render.ww3d);
             }
         }
 
@@ -367,7 +367,7 @@ impl GeneralsGpuiHostView {
         // GPUI and AppKit size the content view in logical points. The
         // existing resize notification below remains the sole place that
         // changes the WGPU target, HUD layout and input scale.
-        if let Some(host) = self.engine.as_mut().and_then(|engine| engine.gpui_menu.as_mut()) {
+        if let Some(host) = self.engine.as_mut().and_then(|engine| engine.application.gpui_menu.as_mut()) {
             let current = (
                 f32::from(viewport.width).round() as i32,
                 f32::from(viewport.height).round() as i32,
@@ -409,8 +409,8 @@ impl GeneralsGpuiHostView {
         }
         if fullscreen_changed && let Some(engine) = self.engine.as_mut() {
             // The green AppKit button can change modes without a game command.
-            engine.is_windowed = !fullscreen;
-            engine.message_processor.set_fullscreen(fullscreen);
+            engine.application.is_windowed = !fullscreen;
+            engine.control.message_processor.set_fullscreen(fullscreen);
         }
         gpui_host.update_metrics(phys_w, phys_h, scale, fullscreen);
         if let Some(engine) = self.engine.as_mut()
@@ -446,11 +446,11 @@ impl GeneralsGpuiHostView {
         // Advance background startup loading while keeping the window responsive.
         if let Some(engine) = self.engine.as_mut()
             && matches!(
-                engine.startup_load_state,
+                engine.startup.load_state,
                 StartupLoadState::InProgress { .. }
             )
         {
-            if engine.game_client.host_startup_notice_active() {
+            if engine.control.game_client.host_startup_notice_active() {
                 cx.notify();
                 return true;
             }
@@ -468,7 +468,7 @@ impl GeneralsGpuiHostView {
         // Let GPUI present its preview before entering synchronous map admission.
         let mut restoring = false;
         if let Some(engine) = self.engine.as_mut()
-            && let Some(restore) = engine.gpui_menu.as_mut().and_then(|host| host.restore.as_mut())
+            && let Some(restore) = engine.application.gpui_menu.as_mut().and_then(|host| host.restore.as_mut())
         {
             self.menu_events.try_iter().for_each(drop);
             restoring = true;
@@ -485,10 +485,10 @@ impl GeneralsGpuiHostView {
                 if let Some(eligible) = popup {
                     engine.finish_popup_restore(&slot, eligible, result.clone());
                 }
-                let host = engine.gpui_menu.as_mut();
+                let host = engine.application.gpui_menu.as_mut();
                 if let Err(error) = &result {
                     error!("GPUI restore failed: {error}");
-                    if engine.current_state == super::super::GameState::Exiting {
+                    if engine.transition.current_state == super::super::GameState::Exiting {
                         self.init_error = Some(error.clone());
                         cx.notify();
                         return false;
@@ -515,7 +515,7 @@ impl GeneralsGpuiHostView {
             self.deployment_paint = None;
         }
         if let Some(engine) = self.engine.as_mut()
-            && let Some(prepared) = engine.gpui_menu.as_mut().and_then(|host| host.prepared_map.take())
+            && let Some(prepared) = engine.application.gpui_menu.as_mut().and_then(|host| host.prepared_map.take())
         {
             self.menu_events.try_iter().for_each(drop);
             if let Err(error) = engine.load_prepared_map(prepared) {
@@ -529,7 +529,7 @@ impl GeneralsGpuiHostView {
             error!("GPUI menu action failed: {err}");
             // A failed retirement can invalidate the old world. Never keep
             // ticking or forwarding input into a partially dismantled session.
-            if self.engine.as_ref().is_some_and(|engine| engine.current_state == super::super::GameState::Exiting) {
+            if self.engine.as_ref().is_some_and(|engine| engine.transition.current_state == super::super::GameState::Exiting) {
                 self.init_error = Some(err);
                 cx.notify();
                 return false;
@@ -555,21 +555,21 @@ impl GeneralsGpuiHostView {
         };
         let mut update_ms = 0.;
         let projection = if let Some(engine) = self.engine.as_mut() {
-            if let Some(host) = engine.gpui_menu.as_mut()
-                && host.session_epoch != Some(engine.host_direct_visual_world_epoch)
+            if let Some(host) = engine.application.gpui_menu.as_mut()
+                && host.session_epoch != Some(engine.render.host_direct_visual_world_epoch)
             {
-                host.session_epoch = Some(engine.host_direct_visual_world_epoch);
-                host.freeze = engine.replay_seek_target.is_some();
+                host.session_epoch = Some(engine.render.host_direct_visual_world_epoch);
+                host.freeze = engine.replay.seek_target.is_some();
                 host.fork_prompt = false;
                 host.transport_error = None;
             }
             if !collecting {
                 engine.update_replay_timeline();
             }
-            let hud_world = (engine.current_state == super::super::GameState::InGame
-                && engine.gpui_menu.as_ref().is_some_and(|host| host.hud_enabled))
-                .then_some(engine.host_direct_visual_world_epoch);
-            if let Some(renderer) = engine.game_client.ui_renderer_mut() {
+            let hud_world = (engine.transition.current_state == super::super::GameState::InGame
+                && engine.application.gpui_menu.as_ref().is_some_and(|host| host.hud_enabled))
+                .then_some(engine.render.host_direct_visual_world_epoch);
+            if let Some(renderer) = engine.control.game_client.ui_renderer_mut() {
                 renderer.set_screen_hud_projection(hud_world);
             }
             let mut before_logic =
@@ -591,7 +591,7 @@ impl GeneralsGpuiHostView {
                 engine.with_build_plans(|plans, engine| plans.run_schedule(engine));
                 engine.update_replay_timeline();
             }
-            if engine.gpui_menu.as_ref().and_then(|host| host.restore.as_ref())
+            if engine.application.gpui_menu.as_ref().and_then(|host| host.restore.as_ref())
                 .is_some_and(|r| r.waiting())
             {
                 cx.notify();
@@ -608,7 +608,7 @@ impl GeneralsGpuiHostView {
                 engine.offer_context_tip();
                 engine.project_in_process_gpui_menu()
             };
-            if let Some(host) = engine.gpui_menu.as_mut()
+            if let Some(host) = engine.application.gpui_menu.as_mut()
                 && host.loading_video.finish(window, &projection)
             {
                 cx.notify();
@@ -702,15 +702,15 @@ impl GeneralsGpuiHostView {
         if let Some(engine) = self.engine.as_mut() {
             // The replay card is projected before admission, while skirmish
             // waits for the resolved roster. Give both thumbnails a paint.
-            if engine.gpui_menu.as_ref().is_some_and(|host| host.prepared_map.is_some())
-                || (self.menu_visible && engine.pending_match_start.as_ref()
+            if engine.application.gpui_menu.as_ref().is_some_and(|host| host.prepared_map.is_some())
+                || (self.menu_visible && engine.transition.pending_match_start.as_ref()
                     .is_some_and(|start| start.request.mode == super::super::GameMode::Replay))
             {
                 self.deployment_paint = Some(Instant::now());
                 cx.notify();
                 return true;
             }
-            let present = engine.render_limit.due(started) && engine.should_present_w3d_frame();
+            let present = engine.clock.render_limit.due(started) && engine.should_present_w3d_frame();
             if present && engine.update_gpui_hud(!self.menu_visible, window) {
                 cx.notify();
             }
@@ -718,9 +718,9 @@ impl GeneralsGpuiHostView {
             let mut presented = false;
             if present {
                 #[cfg(target_os = "macos")]
-                engine.ww3d.lock().overlap_window_submit(
+                engine.render.ww3d.lock().overlap_window_submit(
                     // Submit the first restored drawable before uncovering the window.
-                    !restoring && !self.menu_visible && engine.current_state == super::super::GameState::InGame,
+                    !restoring && !self.menu_visible && engine.transition.current_state == super::super::GameState::InGame,
                 );
                 if let Err(err) = engine.render() {
                     warn!("Engine render failed: {err:#}");
@@ -741,7 +741,7 @@ impl GeneralsGpuiHostView {
                 } else {
                     presented = true;
                     self.inspector.observe(engine);
-                    let present_ms = engine.render_pipeline.debug_last_present_ms();
+                    let present_ms = engine.render.render_pipeline.debug_last_present_ms();
                     if present_ms.is_finite() && present_ms > 0.0 {
                         self.budget_monitor
                             .record(crowd_probe::frame_timings_from_present_ms(present_ms));
@@ -756,7 +756,7 @@ impl GeneralsGpuiHostView {
             }
             let render_elapsed_ms = render_start.map(|s| s.elapsed().as_secs_f32() * 1000.);
             if let (Some(bridge), Some(render_ms)) = (self.runtime_bridge.as_mut(), render_elapsed_ms) {
-                if presented && let Some(output) = engine.render_pipeline.last_window_frame_output() {
+                if presented && let Some(output) = engine.render.render_pipeline.last_window_frame_output() {
                     bridge.note_windowed_gpu_frame(output);
                 }
                 let status_start = Instant::now();
@@ -764,7 +764,7 @@ impl GeneralsGpuiHostView {
                 snapshot.status_build_ms = status_start.elapsed().as_secs_f32() * 1000.;
                 snapshot.host_update_ms = update_ms;
                 snapshot.host_render_ms = render_ms;
-                snapshot.present_period_ms = engine.render_limit.period().map(|p| p.as_secs_f32() * 1000.);
+                snapshot.present_period_ms = engine.clock.render_limit.period().map(|p| p.as_secs_f32() * 1000.);
                 if let Some(probe) = self.crowd_probe.as_mut() {
                     if !probe.active
                         && let Some((trigger_frame, _)) = probe.auto_trigger.as_ref()
@@ -785,8 +785,8 @@ impl GeneralsGpuiHostView {
                         && engine.host_game_logic().get_frame() >= *trigger_frame
                         && let Some((_, command)) = probe.auto_trigger.take()
                     {
-                        engine.runtime_host_last_gameplay_cmd = crowd_probe::crowd_probe(engine, &command, probe);
-                        if engine.runtime_host_last_gameplay_cmd.starts_with("crowd_ready:") {
+                        engine.host.last_gameplay_cmd = crowd_probe::crowd_probe(engine, &command, probe);
+                        if engine.host.last_gameplay_cmd.starts_with("crowd_ready:") {
                             let digest = crowd_probe::crowd_battle_digest_from_engine(engine);
                             probe.activate(digest);
                             self.budget_monitor.reset();
@@ -801,13 +801,13 @@ impl GeneralsGpuiHostView {
                         }
                     }
                 }
-                bridge.publish_runtime(&engine.ww3d, &snapshot);
+                bridge.publish_runtime(&engine.render.ww3d, &snapshot);
                 if let Some(probe) = self.crowd_probe.as_ref() {
                     let report = probe.active.then(|| self.budget_monitor.report());
                     probe.append_status(report.as_ref());
                 }
             }
-            engine.observe_sim_frame = self.crowd_probe.as_ref().and_then(|probe| {
+            engine.simulation.observe_sim_frame = self.crowd_probe.as_ref().and_then(|probe| {
                 if probe.active {
                     Some(probe.next_checkpoint_frame)
                 } else {
@@ -822,10 +822,10 @@ impl GeneralsGpuiHostView {
             if !engine.game_logic.is_simulating()
                 && self.input.is_empty()
                 && engine.async_full_tick_eligible()
-                && !engine.needs_scene_recollect
-                && !engine.sim_worker.as_ref().is_some_and(|w| w.is_in_flight())
+                && !engine.render.needs_scene_recollect
+                && !engine.simulation.sim_worker.as_ref().is_some_and(|w| w.is_in_flight())
             {
-                let submit_dt = if let Some(step) = engine.fixed_logic_step {
+                let submit_dt = if let Some(step) = engine.clock.fixed_logic_step {
                     Some(step.as_secs_f32())
                 } else if engine.sim_tick_due_with_lead(
                     std::time::Instant::now(),
@@ -859,7 +859,7 @@ impl GeneralsGpuiHostView {
                 return false;
             }
             if let Some(frames) = self.portable.as_mut() {
-                match frames.update(window, engine.host_direct_visual_world_epoch, &engine.ww3d, presented) {
+                match frames.update(window, engine.render.host_direct_visual_world_epoch, &engine.render.ww3d, presented) {
                     Ok(true) => cx.notify(),
                     Ok(false) => {}
                     Err(error) => {
@@ -876,25 +876,25 @@ impl GeneralsGpuiHostView {
                 && restore_frame_visible(
                     self.portable.as_ref().map(|frames| frames.has_frame()),
                     presented,
-                    engine.render_pipeline.last_window_frame_output(),
+                    engine.render.render_pipeline.last_window_frame_output(),
                 );
             QuickloadPresentation::record_visible(
                 &mut self.pending_quickload,
-                engine.host_direct_visual_world_epoch,
+                engine.render.host_direct_visual_world_epoch,
                 frame_visible,
             );
             if restoring && frame_visible
-                && let Some(restore) = engine.gpui_menu.as_mut().and_then(|host| host.restore.take())
+                && let Some(restore) = engine.application.gpui_menu.as_mut().and_then(|host| host.restore.take())
             {
                 restore.retire(window);
                 cx.notify();
             }
-            if let Some(host) = engine.gpui_menu.as_mut()
+            if let Some(host) = engine.application.gpui_menu.as_mut()
                 && host.surface.finish(window, !self.menu_visible && host.hud_enabled)
             {
                 cx.notify();
             }
-            if engine.is_quit_requested() || engine.current_state == super::super::GameState::Exiting {
+            if engine.is_quit_requested() || engine.transition.current_state == super::super::GameState::Exiting {
                 self.shutdown();
                 cx.quit();
                 return false;
@@ -923,7 +923,7 @@ impl GeneralsGpuiHostView {
     }
 
     fn restore_waiting(&self) -> bool {
-        self.engine.as_ref().and_then(|engine| engine.gpui_menu.as_ref())
+        self.engine.as_ref().and_then(|engine| engine.application.gpui_menu.as_ref())
             .and_then(|host| host.restore.as_ref()).is_some_and(|r| r.waiting())
     }
 }

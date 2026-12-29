@@ -107,7 +107,7 @@ fn replay_info_num_teams(info: &game_engine::common::recorder::ReplayGameInfo) -
 /// Return the resolved human start from this world's initial GameInfo, not
 /// the synthetic ReplayObserver installed as the current local player.
 pub(super) fn admitted_human_camera_start(world: &GameLogic) -> Option<i32> {
-    let admission = world.player_setup.initial_skirmish_admission.as_ref()?;
+    let admission = world.definitions.player_setup.initial_skirmish_admission.as_ref()?;
     let local_slot = admission.local_slot? as usize;
     admission
         .config
@@ -137,7 +137,7 @@ pub(super) fn admit_challenge_player_fields(
         };
         Some((unpack(color.get_color()), unpack(color.night_color)))
     };
-    let (day, night) = match world.player_setup.multiplayer_definitions.as_deref() {
+    let (day, night) = match world.definitions.player_setup.multiplayer_definitions.as_deref() {
         Some(settings) => lookup(settings),
         None => game_engine::common::ini::ini_multiplayer::with_multiplayer_settings(lookup),
     }
@@ -303,7 +303,7 @@ pub(in crate::cnc_game_engine) fn restore_restart_local_slot(world: &mut GameLog
         return Err("Restart lost the selected skirmish player".into());
     }
     let initial = world
-        .player_setup.initial_skirmish_admission
+        .definitions.player_setup.initial_skirmish_admission
         .as_deref_mut()
         .ok_or("Restart lost the initial skirmish setup")?;
     initial.local_slot = Some(local);
@@ -388,7 +388,7 @@ impl CnCGameEngine {
         if mode != GameMode::Replay {
             return Ok(Some(None));
         }
-        let recorder = self.game_logic.replay_pending.recorder_owned();
+        let recorder = self.game_logic.timing.replay_pending.recorder_owned();
         if !recorder.is_playback() {
             warn!("Rejecting Replay start without receiving admitted Recorder");
             self.return_to_main_menu_after_match()?;
@@ -465,7 +465,7 @@ impl CnCGameEngine {
             // authority (cash, templates, registered AI).
             let synthesized = host_synthesize_skirmish_config(map_name, faction);
             if map_preload.is_none() {
-                *map_preload = spawn_owned_chunky_map_preload(&self.application_assets, map_name);
+                *map_preload = spawn_owned_chunky_map_preload(&self.application.application_assets, map_name);
             }
             info!(
                 "host_start_game_from_ui: synthesized skirmish config for '{}' ({} active slots, human faction {})",
@@ -548,7 +548,7 @@ impl CnCGameEngine {
     ) -> Result<(), String> {
         // TheChallengeGameInfo takes part in GameLogic's random color and
         // start selection before map sides and starting units are loaded.
-        let manager = self.game_client.campaign_manager_mut();
+        let manager = self.control.game_client.campaign_manager_mut();
         // The shell can release TheChallengeGameInfo before the queued
         // NewGame is drained. Rebuild the one human slot from the exact
         // template and cash carried by this launch, never a prior match.
@@ -583,7 +583,7 @@ impl CnCGameEngine {
             .ok_or("Challenge start has no receiving GameInfo")?;
         let count = self
             .game_logic
-            .player_setup.multiplayer_definitions
+            .definitions.player_setup.multiplayer_definitions
             .as_ref()
             .map(|settings| settings.get_num_colors())
             .unwrap_or_else(|| {
@@ -625,7 +625,7 @@ impl CnCGameEngine {
             &mut colors,
             count,
             map_name,
-            &self.game_logic.logic_random,
+            &self.game_logic.timing.logic_random,
         )?;
         for (slot, &color) in slots.iter().zip(&colors) {
             let target = &mut info.slots[slot.slot_index];
@@ -655,9 +655,9 @@ impl CnCGameEngine {
         if matches!(mode, GameMode::Replay | GameMode::Shell) {
             return;
         }
-        let seed = self.game_logic.logic_base_seed;
+        let seed = self.game_logic.timing.logic_base_seed;
         self.game_logic
-            .replay_pending
+            .timing.replay_pending
             .reset_recorder_for_match_owned(map_name.to_owned(), seed);
         let difficulty = recorder_dispatch
             .map(|dispatch| dispatch.difficulty_code)
@@ -670,7 +670,7 @@ impl CnCGameEngine {
             .and_then(|dispatch| dispatch.max_fps)
             .unwrap_or(30);
         let recordable = if let Some(admission) =
-            self.game_logic.player_setup.initial_skirmish_admission.as_ref()
+            self.game_logic.definitions.player_setup.initial_skirmish_admission.as_ref()
         {
             let lobby = skirmish.filter(|_| mode == GameMode::Skirmish);
             match crate::skirmish_config::replay_admission::recording_info_for_start(
@@ -678,7 +678,7 @@ impl CnCGameEngine {
             ) {
                 Ok((info, local)) => {
                     self.game_logic
-                        .replay_pending
+                        .timing.replay_pending
                         .recording_lobby_owned(info, local);
                     true
                 }
@@ -698,7 +698,7 @@ impl CnCGameEngine {
             // numTeams > 1.
             #[cfg(feature = "game_client")]
             if let Some((mut info, local)) = self
-                .game_client
+                .control.game_client
                 .network_recording_lobby(mode == GameMode::Internet)
             {
                 if info.map.trim().is_empty() || info.map == "NOMAP" {
@@ -710,7 +710,7 @@ impl CnCGameEngine {
                 self.game_logic
                     .set_install_multiplayer_scripts(replay_info_num_teams(&info) > 1);
                 self.game_logic
-                    .replay_pending
+                    .timing.replay_pending
                     .recording_lobby_owned(info, local);
             }
             true
@@ -718,9 +718,9 @@ impl CnCGameEngine {
             true
         };
         if recordable {
-            let rules = self.game_logic.motion_rules;
+            let rules = self.game_logic.rules.motion_rules;
             self.game_logic
-                .replay_pending
+                .timing.replay_pending
                 .record_new_game_owned(mode, rules, seed, difficulty, rank, max_fps);
         }
     }

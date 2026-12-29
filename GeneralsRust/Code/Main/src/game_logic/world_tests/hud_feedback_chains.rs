@@ -87,7 +87,7 @@ fn superweapon_object_produces_counting_down_strip_entry_that_hits_ready() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSSuperweapon);
     template
-        .special_power_modules
+        .powers.special_power_modules
         .push(SpecialPowerModuleMetadata {
             source_index: 0,
             module_tag: Some("ModuleTag_Superweapon".into()),
@@ -106,7 +106,7 @@ fn superweapon_object_produces_counting_down_strip_entry_that_hits_ready() {
             cash_bounty: None,
             reference_object: None,
 });
-    logic.templates.insert("OwnedScudTimer".into(), template);
+    logic.definitions.templates.insert("OwnedScudTimer".into(), template);
     let id = logic
         .create_object_for_player("OwnedScudTimer", 0, glam::Vec3::ZERO)
         .unwrap();

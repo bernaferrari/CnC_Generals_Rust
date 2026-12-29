@@ -2,19 +2,19 @@
 
 impl TerrainVisualImpl {
     fn ensure_road_texture_bind_group(&mut self, device: &wgpu::Device) {
-        if self.road_texture_bind_group.is_some() && !self.road_texture_is_fallback {
+        if self.roads.road_texture_bind_group.is_some() && !self.roads.road_texture_is_fallback {
             return;
         }
         // Same negative cache as water: after one failed search the gravel
         // fallback stays bound instead of re-probing Roads.ini candidates
         // every frame.
-        if self.road_texture_search_exhausted {
+        if self.roads.road_texture_search_exhausted {
             return;
         }
-        let Some(layout) = self.road_texture_bind_group_layout.clone() else {
+        let Some(layout) = self.roads.road_texture_bind_group_layout.clone() else {
             return;
         };
-        let Some(queue) = self.queue.clone() else {
+        let Some(queue) = self.gpu.queue.clone() else {
             return;
         };
 
@@ -27,11 +27,11 @@ impl TerrainVisualImpl {
                     "fallback-gravel-2x2".to_string(),
                 ),
             };
-        self.road_texture_search_exhausted = used_fallback;
+        self.roads.road_texture_search_exhausted = used_fallback;
 
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        if self.road_sampler.is_none() {
-            self.road_sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
+        if self.roads.road_sampler.is_none() {
+            self.roads.road_sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("Road Texture Sampler"),
                 address_mode_u: wgpu::AddressMode::Repeat,
                 address_mode_v: wgpu::AddressMode::Repeat,
@@ -42,7 +42,7 @@ impl TerrainVisualImpl {
                 ..Default::default()
             }));
         }
-        let Some(sampler) = self.road_sampler.as_ref() else {
+        let Some(sampler) = self.roads.road_sampler.as_ref() else {
             return;
         };
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -65,30 +65,30 @@ impl TerrainVisualImpl {
         } else {
             info!("Road texture bind group ready using {}", source_name);
         }
-        self.road_texture = Some(texture);
-        self.road_texture_bind_group = Some(bind_group);
-        self.road_texture_is_fallback = used_fallback;
+        self.roads.road_texture = Some(texture);
+        self.roads.road_texture_bind_group = Some(bind_group);
+        self.roads.road_texture_is_fallback = used_fallback;
     }
 
     fn retry_pending_road_textures(&mut self, device: &wgpu::Device) {
-        let mut pending = std::mem::take(&mut self.pending_road_textures);
+        let mut pending = std::mem::take(&mut self.roads.pending_road_textures);
         pending.retain(|name| !self.ensure_named_road_texture(device, name));
-        self.pending_road_textures = pending;
+        self.roads.pending_road_textures = pending;
     }
 
     fn ensure_named_road_texture(&mut self, device: &wgpu::Device, name: &str) -> bool {
         let key = name.to_ascii_lowercase();
-        if self.road_named_bind_groups.contains_key(&key) {
+        if self.roads.road_named_bind_groups.contains_key(&key) {
             return true;
         }
         let (Some(layout), Some(sampler)) = (
-            self.road_texture_bind_group_layout.as_ref(),
-            self.road_sampler.as_ref(),
+            self.roads.road_texture_bind_group_layout.as_ref(),
+            self.roads.road_sampler.as_ref(),
         ) else {
             return false;
         };
-        let mounted = self.bridge_decks.textures.get(&key).and_then(|(path, bytes)| {
-            Self::upload_runtime_texture(device, self.queue.as_deref()?, path, bytes, 3)
+        let mounted = self.bridges.bridge_decks.textures.get(&key).and_then(|(path, bytes)| {
+            Self::upload_runtime_texture(device, self.gpu.queue.as_deref()?, path, bytes, 3)
                 .ok()
                 .map(|texture| (texture, path.display().to_string()))
         });
@@ -121,7 +121,7 @@ impl TerrainVisualImpl {
                 },
             ],
         });
-        self.road_named_bind_groups.insert(
+        self.roads.road_named_bind_groups.insert(
             key,
             NamedRoadBind {
                 _texture: texture,
@@ -146,24 +146,24 @@ impl TerrainVisualImpl {
 
     fn ensure_snow_texture_bind_group_owned(&mut self, device: &wgpu::Device, wanted: &str) {
         let wanted = wanted.to_owned();
-        if self.snow_texture_bind_group.is_some()
-            && !self.snow_texture_is_fallback
-            && self.snow_texture_name.eq_ignore_ascii_case(&wanted)
+        if self.snow.texture_bind_group.is_some()
+            && !self.snow.texture_is_fallback
+            && self.snow.texture_name.eq_ignore_ascii_case(&wanted)
         {
             return;
         }
         // Negative cache for the current wanted name: a failed search keeps
         // the white fallback bound instead of re-probing per frame. A changed
         // Weather.ini snow texture name re-opens the search.
-        if self.snow_texture_search_exhausted
-            && self.snow_texture_name.eq_ignore_ascii_case(&wanted)
+        if self.snow.texture_search_exhausted
+            && self.snow.texture_name.eq_ignore_ascii_case(&wanted)
         {
             return;
         }
-        let Some(layout) = self.road_texture_bind_group_layout.clone() else {
+        let Some(layout) = self.roads.road_texture_bind_group_layout.clone() else {
             return;
         };
-        let Some(queue) = self.queue.clone() else {
+        let Some(queue) = self.gpu.queue.clone() else {
             return;
         };
 
@@ -176,10 +176,10 @@ impl TerrainVisualImpl {
                     "fallback-snowflake-1x1".to_string(),
                 ),
             };
-        self.snow_texture_search_exhausted = used_fallback;
+        self.snow.texture_search_exhausted = used_fallback;
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        if self.snow_sampler.is_none() {
-            self.snow_sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
+        if self.snow.sampler.is_none() {
+            self.snow.sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("Snow Texture Sampler"),
                 address_mode_u: wgpu::AddressMode::ClampToEdge,
                 address_mode_v: wgpu::AddressMode::ClampToEdge,
@@ -190,7 +190,7 @@ impl TerrainVisualImpl {
                 ..Default::default()
             }));
         }
-        let Some(sampler) = self.snow_sampler.as_ref() else {
+        let Some(sampler) = self.snow.sampler.as_ref() else {
             return;
         };
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -207,10 +207,10 @@ impl TerrainVisualImpl {
                 },
             ],
         });
-        self.snow_texture = Some(texture);
-        self.snow_texture_bind_group = Some(bind_group);
-        self.snow_texture_name = wanted;
-        self.snow_texture_is_fallback = used_fallback;
+        self.snow.texture = Some(texture);
+        self.snow.texture_bind_group = Some(bind_group);
+        self.snow.texture_name = wanted;
+        self.snow.texture_is_fallback = used_fallback;
         if used_fallback {
             warn!("Snow texture missing; using white 1x1 flake fallback ({source_name})");
         }
@@ -222,22 +222,22 @@ impl TerrainVisualImpl {
 
     fn ensure_scorch_texture_bind_group(&mut self, device: &wgpu::Device) {
         let wanted = Self::wanted_scorch_texture_name();
-        if self.scorch_texture_bind_group.is_some()
-            && !self.scorch_texture_is_fallback
-            && self.scorch_texture_name.eq_ignore_ascii_case(wanted)
+        if self.scorch.texture_bind_group.is_some()
+            && !self.scorch.texture_is_fallback
+            && self.scorch.texture_name.eq_ignore_ascii_case(wanted)
         {
             return;
         }
         // Negative cache for the (static) wanted scorch name, same shape as snow.
-        if self.scorch_texture_search_exhausted
-            && self.scorch_texture_name.eq_ignore_ascii_case(wanted)
+        if self.scorch.texture_search_exhausted
+            && self.scorch.texture_name.eq_ignore_ascii_case(wanted)
         {
             return;
         }
-        let Some(layout) = self.road_texture_bind_group_layout.clone() else {
+        let Some(layout) = self.roads.road_texture_bind_group_layout.clone() else {
             return;
         };
-        let Some(queue) = self.queue.clone() else {
+        let Some(queue) = self.gpu.queue.clone() else {
             return;
         };
 
@@ -250,10 +250,10 @@ impl TerrainVisualImpl {
                     "fallback-exscorch-4x4".to_string(),
                 ),
             };
-        self.scorch_texture_search_exhausted = used_fallback;
+        self.scorch.texture_search_exhausted = used_fallback;
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        if self.scorch_sampler.is_none() {
-            self.scorch_sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
+        if self.scorch.sampler.is_none() {
+            self.scorch.sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("Scorch Texture Sampler"),
                 address_mode_u: wgpu::AddressMode::ClampToEdge,
                 address_mode_v: wgpu::AddressMode::ClampToEdge,
@@ -264,7 +264,7 @@ impl TerrainVisualImpl {
                 ..Default::default()
             }));
         }
-        let Some(sampler) = self.scorch_sampler.as_ref() else {
+        let Some(sampler) = self.scorch.sampler.as_ref() else {
             return;
         };
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -281,10 +281,10 @@ impl TerrainVisualImpl {
                 },
             ],
         });
-        self.scorch_texture = Some(texture);
-        self.scorch_texture_bind_group = Some(bind_group);
-        self.scorch_texture_name = wanted.to_string();
-        self.scorch_texture_is_fallback = used_fallback;
+        self.scorch.texture = Some(texture);
+        self.scorch.texture_bind_group = Some(bind_group);
+        self.scorch.texture_name = wanted.to_string();
+        self.scorch.texture_is_fallback = used_fallback;
         if used_fallback {
             warn!("EXScorch01 missing; using 4x4 burn-atlas fallback ({source_name})");
         }
@@ -442,7 +442,7 @@ impl TerrainVisualImpl {
             }
         };
 
-        for road in &self.road_presentation.roads {
+        for road in &self.roads.road_presentation.roads {
             push_name(&road.texture);
         }
 
@@ -523,19 +523,19 @@ impl TerrainVisualImpl {
     }
 
     fn ensure_water_texture_bind_group(&mut self, device: &wgpu::Device) {
-        if self.water_texture_bind_group.is_some() && !self.water_texture_is_fallback {
+        if self.water_gpu.water_texture_bind_group.is_some() && !self.water_gpu.water_texture_is_fallback {
             return;
         }
         // A failed search stays failed: the teal fallback bind group is bound
         // and re-probing every frame re-read candidate paths per render call.
         // Water.ini admission clears this when the owner's effective settings change.
-        if self.water_texture_search_exhausted {
+        if self.water_gpu.water_texture_search_exhausted {
             return;
         }
-        let Some(layout) = self.water_texture_bind_group_layout.clone() else {
+        let Some(layout) = self.water_gpu.water_texture_bind_group_layout.clone() else {
             return;
         };
-        let Some(queue) = self.queue.clone() else {
+        let Some(queue) = self.gpu.queue.clone() else {
             return;
         };
 
@@ -548,11 +548,11 @@ impl TerrainVisualImpl {
                     "fallback-teal-1x1".to_string(),
                 ),
             };
-        self.water_texture_search_exhausted = used_fallback;
+        self.water_gpu.water_texture_search_exhausted = used_fallback;
 
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        if self.water_sampler.is_none() {
-            self.water_sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
+        if self.water_gpu.water_sampler.is_none() {
+            self.water_gpu.water_sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("Water Texture Sampler"),
                 address_mode_u: wgpu::AddressMode::Repeat,
                 address_mode_v: wgpu::AddressMode::Repeat,
@@ -563,7 +563,7 @@ impl TerrainVisualImpl {
                 ..Default::default()
             }));
         }
-        let Some(sampler) = self.water_sampler.as_ref() else {
+        let Some(sampler) = self.water_gpu.water_sampler.as_ref() else {
             return;
         };
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -586,10 +586,10 @@ impl TerrainVisualImpl {
         } else {
             info!("Water texture bind group ready using {}", source_name);
         }
-        self.water_texture = Some(texture);
-        self.water_texture_bind_group = Some(bind_group);
-        self.water_texture_is_fallback = used_fallback;
-        self.bound_standing_water_texture = source_name;
+        self.water_gpu.water_texture = Some(texture);
+        self.water_gpu.water_texture_bind_group = Some(bind_group);
+        self.water_gpu.water_texture_is_fallback = used_fallback;
+        self.water_gpu.bound_standing_water_texture = source_name;
     }
 
     fn load_first_available_water_texture(
@@ -629,11 +629,11 @@ impl TerrainVisualImpl {
         };
 
         // C++ Water.h / Water.ini StandingWaterTexture default, then WaterSet WaterTexture.
-        push_name(&self.water_presentation.standing_water_texture);
+        push_name(&self.water.water_presentation.standing_water_texture);
         push_name(
             &self
-                .water_presentation
-                .setting_at(self.water_rules.time_of_day)
+                .water.water_presentation
+                .setting_at(self.water.water_rules.time_of_day)
                 .texture_name,
         );
         for name in [
@@ -707,15 +707,15 @@ impl TerrainVisualImpl {
     /// W3DScene::Flush calls DoTrees after opaque/occluded meshes. Its decal
     /// multiplies the receiver before any tree vertices enter this pass.
     pub fn has_native_tree_scene_draws(&self) -> bool {
-        self.enabled && (!self.tree_meshes.is_empty() || !self.grove.is_empty() || self.has_projected_tree_decals())
+        self.enabled && (!self.vegetation.tree_meshes.is_empty() || !self.vegetation.grove.is_empty() || self.has_projected_tree_decals())
     }
 
     pub fn record_native_tree_scene(&self, pass: &mut RenderPass<'_>) {
         if self.enabled {
             self.record_projected_tree_decals(pass);
             if let (Some(camera), Some(shroud)) = (
-                self.terrain_camera_bind_group.as_ref(),
-                self.shroud_gpu.bind_group.as_ref().or(self.shroud_gpu.neutral_bind_group.as_ref()),
+                self.gpu.terrain_camera_bind_group.as_ref(),
+                self.overlays.shroud_gpu.bind_group.as_ref().or(self.overlays.shroud_gpu.neutral_bind_group.as_ref()),
             ) {
                 self.record_grove(pass, camera, shroud);
             }
@@ -725,20 +725,20 @@ impl TerrainVisualImpl {
 
     fn record_tree_draws(&self, pass: &mut RenderPass<'_>) {
         let shroud = self
-            .shroud_gpu
+            .overlays.shroud_gpu
             .bind_group
             .as_ref()
-            .or(self.shroud_gpu.neutral_bind_group.as_ref());
+            .or(self.overlays.shroud_gpu.neutral_bind_group.as_ref());
         let (Some(tree_pipeline), Some(camera_bg), Some(atlas_bg), Some(shroud), Some(sway_bg)) = (
-            self.tree_pipeline.as_ref(),
-            self.terrain_camera_bind_group.as_ref(),
-            self.tree_atlas_bind_group.as_ref(),
+            self.vegetation.tree_pipeline.as_ref(),
+            self.gpu.terrain_camera_bind_group.as_ref(),
+            self.vegetation.tree_atlas_bind_group.as_ref(),
             shroud,
-            self.tree_sway_bind_group.as_ref(),
+            self.vegetation.tree_sway_bind_group.as_ref(),
         ) else {
             return;
         };
-        if self.tree_meshes.is_empty() {
+        if self.vegetation.tree_meshes.is_empty() {
             return;
         }
 
@@ -748,7 +748,7 @@ impl TerrainVisualImpl {
         pass.set_bind_group(1, atlas_bg, &[]);
         pass.set_bind_group(2, shroud, &[]);
         pass.set_bind_group(3, sway_bg, &[]);
-        for mesh in &self.tree_meshes {
+        for mesh in &self.vegetation.tree_meshes {
             pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
             pass.set_vertex_buffer(1, mesh.dynamic_vertex_buffer.slice(..));
             pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
@@ -757,13 +757,13 @@ impl TerrainVisualImpl {
     }
 
     fn has_visible_tree_mesh(&self) -> bool {
-        self.tree_meshes.first().is_some_and(|mesh| mesh.index_count != 0)
+        self.vegetation.tree_meshes.first().is_some_and(|mesh| mesh.index_count != 0)
     }
 
     pub(super) fn advance_tree_sway_uniform_for_draw(&mut self, motion: TerrainVisualMotion) {
-        let Some(factors) = self.tree_buffer.sway_at_frame(motion.frame, motion.paused) else { return };
+        let Some(factors) = self.vegetation.tree_buffer.sway_at_frame(motion.frame, motion.paused) else { return };
         if let (Some(queue), Some(buffer)) =
-            (self.queue.as_ref(), self.tree_sway_uniform_buffer.as_ref())
+            (self.gpu.queue.as_ref(), self.vegetation.tree_sway_uniform_buffer.as_ref())
         {
             queue.write_buffer(buffer, 0, bytemuck::bytes_of(&factors));
         }
@@ -772,12 +772,12 @@ impl TerrainVisualImpl {
     fn current_tree_object_lights(&self) -> [TreeObjectLight; TREE_MAX_GLOBAL_LIGHTS] {
         let mut lights = [TreeObjectLight::default(); TREE_MAX_GLOBAL_LIGHTS];
         lights[0] = TreeObjectLight {
-            ambient: self.ambient_color,
-            diffuse: self.sun_color,
+            ambient: self.lighting.ambient_color,
+            diffuse: self.lighting.sun_color,
             light_pos: [
-                self.sun_direction.x,
-                self.sun_direction.z,
-                self.sun_direction.y,
+                self.lighting.sun_direction.x,
+                self.lighting.sun_direction.z,
+                self.lighting.sun_direction.y,
             ],
         };
         lights
@@ -800,7 +800,7 @@ impl TerrainVisualImpl {
         client_random: Option<&mut game_engine::common::random_value::RandomState>,
     ) {
         self.rebind_skybox_background_for_camera();
-        self.tree_buffer
+        self.vegetation.tree_buffer
             .tick_cpu(false, |_| TreeShroudStatus::Clear);
         self.finish_tree_meshes(motion, false, client_random);
     }
@@ -817,7 +817,7 @@ impl TerrainVisualImpl {
         sway_completed: bool,
         client_random: Option<&mut game_engine::common::random_value::RandomState>,
     ) {
-        let moving_vertices_changed = self.tree_buffer.take_any_push_changed();
+        let moving_vertices_changed = self.vegetation.tree_buffer.take_any_push_changed();
         if !sway_completed {
             // C++ `W3DTreeBuffer::drawTrees`: ScriptEngine breeze + versioned updateSway.
             let pause = motion.map(|motion| motion.paused).unwrap_or_else(|| {
@@ -829,25 +829,25 @@ impl TerrainVisualImpl {
                     .map(|motion| motion.breeze)
                     .unwrap_or_else(script_tree_breeze);
                 if let (true, Some(client_random)) = (
-                    self.tree_buffer.cur_sway_version() != breeze.breeze_version,
+                    self.vegetation.tree_buffer.cur_sway_version() != breeze.breeze_version,
                     client_random,
                 ) {
-                    self.tree_buffer.update_sway(breeze, &mut GameClientSwayRng(client_random));
-                    self.overlay.last_sway_version = breeze.breeze_version;
+                    self.vegetation.tree_buffer.update_sway(breeze, &mut GameClientSwayRng(client_random));
+                    self.overlays.overlay.last_sway_version = breeze.breeze_version;
                 }
             }
         }
-        let native_view = sway_completed && self.tree_buffer.has_native_view();
+        let native_view = sway_completed && self.vegetation.tree_buffer.has_native_view();
         if !native_view && !self.has_visible_tree_mesh() {
             if self
-                .tree_buffer
+                .vegetation.tree_buffer
                 .trees()
                 .iter()
                 .any(|tree| tree.tree_type >= 0)
             {
-                self.tree_buffer.force_vertex_rebuild();
-            } else if !self.tree_buffer.need_to_update_texture()
-                && self.tree_buffer.num_tiles() == 0
+                self.vegetation.tree_buffer.force_vertex_rebuild();
+            } else if !self.vegetation.tree_buffer.need_to_update_texture()
+                && self.vegetation.tree_buffer.num_tiles() == 0
             {
                 // C++ drawTrees processes an existing atlas even with no tree instances.
                 // A prepared tile pack still needs the normal mip/LOD upload route.
@@ -856,8 +856,8 @@ impl TerrainVisualImpl {
         }
 
         if (native_view || self.has_visible_tree_mesh())
-            && !self.tree_buffer.need_to_update_texture()
-            && !self.tree_buffer.anything_changed()
+            && !self.vegetation.tree_buffer.need_to_update_texture()
+            && !self.vegetation.tree_buffer.anything_changed()
         {
             if moving_vertices_changed {
                 self.update_tree_motion_gpu_ranges();
@@ -869,58 +869,58 @@ impl TerrainVisualImpl {
         // GlobalData::m_textureReductionFactor when present; else last SetLOD / atlas_lod.
         let lod = get_global_data()
             .map(|global_data| global_data.read().texture_reduction_factor.clamp(0, 4))
-            .unwrap_or_else(|| self.tree_buffer.atlas_lod());
-        let repack_atlas = self.tree_buffer.need_to_update_texture()
-            || self.tree_buffer.atlas_mips().is_empty();
-        self.tree_buffer.sync_tree_atlas_for_draw(lod);
-        let levels = self.tree_buffer.atlas_upload_levels();
-        let (atlas_width, _) = self.tree_buffer.texture_size();
-        let first_mip = self.tree_buffer.atlas_upload_mip_index();
+            .unwrap_or_else(|| self.vegetation.tree_buffer.atlas_lod());
+        let repack_atlas = self.vegetation.tree_buffer.need_to_update_texture()
+            || self.vegetation.tree_buffer.atlas_mips().is_empty();
+        self.vegetation.tree_buffer.sync_tree_atlas_for_draw(lod);
+        let levels = self.vegetation.tree_buffer.atlas_upload_levels();
+        let (atlas_width, _) = self.vegetation.tree_buffer.texture_size();
+        let first_mip = self.vegetation.tree_buffer.atlas_upload_mip_index();
         let upload_width = (atlas_width.max(1) as u32 >> first_mip).max(1);
         if repack_atlas
-            || self.tree_atlas_texture.as_ref().is_none_or(|atlas| {
+            || self.vegetation.tree_atlas_texture.as_ref().is_none_or(|atlas| {
                 atlas.width() != upload_width || atlas.mip_level_count() as usize != levels.len()
             })
         {
             self.upload_tree_atlas_texture();
         }
-        if native_view && !self.tree_buffer.anything_changed() {
+        if native_view && !self.vegetation.tree_buffer.anything_changed() {
             return;
         }
         let lights = self.current_tree_object_lights();
         if native_view {
             // W3DTreeBuffer.cpp:675–685: the first full dirty vertex/index
             // build requests the shared decal after this pass captured its casters.
-            if !self.tree_buffer.tree_types().is_empty() {
+            if !self.vegetation.tree_buffer.tree_types().is_empty() {
                 self.request_projected_tree_decal_texture();
             }
-            self.tree_buffer.load_trees_in_vertex_and_index_buffers(&lights);
+            self.vegetation.tree_buffer.load_trees_in_vertex_and_index_buffers(&lights);
         } else {
-            self.tree_buffer
+            self.vegetation.tree_buffer
                 .draw_trees_fill_vertex_buffer(&lights, Vec3::Z, |_| true);
         }
-        self.last_tree_gpu_vertices = fill_tree_gpu_upload_vertices(self.tree_buffer.cpu_vertices());
+        self.vegetation.last_tree_gpu_vertices = fill_tree_gpu_upload_vertices(self.vegetation.tree_buffer.cpu_vertices());
         self.write_tree_gpu_geometry();
-        self.tree_buffer.discard_pending_vertex_updates();
+        self.vegetation.tree_buffer.discard_pending_vertex_updates();
     }
 
     fn write_tree_gpu_geometry(&mut self) {
-        let indices = self.tree_buffer.cpu_indices();
-        let vertices = &self.last_tree_gpu_vertices;
+        let indices = self.vegetation.tree_buffer.cpu_indices();
+        let vertices = &self.vegetation.last_tree_gpu_vertices;
         if vertices.is_empty() || indices.is_empty() {
-            if let Some(mesh) = self.tree_meshes.first_mut() {
+            if let Some(mesh) = self.vegetation.tree_meshes.first_mut() {
                 mesh.index_count = 0;
             }
             return;
         }
-        let (Some(device), Some(queue)) = (self.device.as_ref(), self.queue.as_ref()) else {
+        let (Some(device), Some(queue)) = (self.gpu.device.as_ref(), self.gpu.queue.as_ref()) else {
             return;
         };
         let static_bytes = (vertices.len() * std::mem::size_of::<TreeGpuVertexStatic>()) as u64;
         let dynamic_bytes = (vertices.len() * std::mem::size_of::<TreeGpuVertexDynamic>()) as u64;
         let index_bytes =
             (std::mem::size_of_val(indices) as u64).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
-        if let Some(mesh) = self.tree_meshes.first_mut()
+        if let Some(mesh) = self.vegetation.tree_meshes.first_mut()
             && mesh.vertex_buffer.size() >= static_bytes
             && mesh.dynamic_vertex_buffer.size() >= dynamic_bytes
             && mesh.index_buffer.size() >= index_bytes
@@ -959,21 +959,21 @@ impl TerrainVisualImpl {
             mesh.index_count = indices.len() as u32;
             return;
         }
-        self.tree_meshes.clear();
-        self.tree_meshes.extend(Self::upload_tree_mesh(device, vertices, indices));
+        self.vegetation.tree_meshes.clear();
+        self.vegetation.tree_meshes.extend(Self::upload_tree_mesh(device, vertices, indices));
     }
 
     fn update_tree_motion_gpu_ranges(&mut self) {
-        let updates = self.tree_buffer.update_moving_tree_vertex_ranges();
-        let Some(queue) = self.queue.as_ref().cloned() else {
+        let updates = self.vegetation.tree_buffer.update_moving_tree_vertex_ranges();
+        let Some(queue) = self.gpu.queue.as_ref().cloned() else {
             return;
         };
-        let Some(mesh) = self.tree_meshes.first() else {
+        let Some(mesh) = self.vegetation.tree_meshes.first() else {
             return;
         };
         for update in updates {
             let end_vertex = update.first_vertex + update.dynamic_vertices.len();
-            if end_vertex > self.last_tree_gpu_vertices.len() {
+            if end_vertex > self.vegetation.last_tree_gpu_vertices.len() {
                 continue;
             }
             let offset = update.first_vertex * std::mem::size_of::<TreeGpuVertexDynamic>();
@@ -982,7 +982,7 @@ impl TerrainVisualImpl {
                 offset as u64,
                 cast_slice(&update.dynamic_vertices),
             );
-            for (cached, dynamic) in self.last_tree_gpu_vertices
+            for (cached, dynamic) in self.vegetation.last_tree_gpu_vertices
                 [update.first_vertex..end_vertex]
                 .iter_mut()
                 .zip(update.dynamic_vertices)
@@ -1034,27 +1034,27 @@ impl TerrainVisualImpl {
     }
 
     pub fn tree_buffer_mut(&mut self) -> &mut W3DTreeBuffer {
-        &mut self.tree_buffer
+        &mut self.vegetation.tree_buffer
     }
 
     pub fn last_tree_gpu_vertices(&self) -> &[TreeGpuVertex] {
-        &self.last_tree_gpu_vertices
+        &self.vegetation.last_tree_gpu_vertices
     }
 
     fn upload_tree_atlas_texture(&mut self) {
-        let (Some(device), Some(queue)) = (self.device.as_ref(), self.queue.as_ref()) else {
-            self.tree_atlas_texture = None;
-            self.tree_atlas_bind_group = None;
+        let (Some(device), Some(queue)) = (self.gpu.device.as_ref(), self.gpu.queue.as_ref()) else {
+            self.vegetation.tree_atlas_texture = None;
+            self.vegetation.tree_atlas_bind_group = None;
             return;
         };
-        let levels = self.tree_buffer.atlas_upload_levels();
+        let levels = self.vegetation.tree_buffer.atlas_upload_levels();
         if levels.is_empty() {
-            self.tree_atlas_texture = None;
-            self.tree_atlas_bind_group = None;
+            self.vegetation.tree_atlas_texture = None;
+            self.vegetation.tree_atlas_bind_group = None;
             return;
         }
-        let lod = self.tree_buffer.atlas_upload_mip_index() as u32;
-        let (full_w, _) = self.tree_buffer.texture_size();
+        let lod = self.vegetation.tree_buffer.atlas_upload_mip_index() as u32;
+        let (full_w, _) = self.vegetation.tree_buffer.texture_size();
         let top_w = (full_w.max(1) as u32 >> lod).max(1);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("W3D Tree Atlas"),
@@ -1092,21 +1092,21 @@ impl TerrainVisualImpl {
                 },
             );
         }
-        self.tree_atlas_texture = Some(texture);
+        self.vegetation.tree_atlas_texture = Some(texture);
         self.bind_tree_atlas_group();
     }
 
     fn bind_tree_atlas_group(&mut self) {
         let (Some(device), Some(layout), Some(texture)) = (
-            self.device.as_ref(),
-            self.tree_atlas_bind_group_layout.as_ref(),
-            self.tree_atlas_texture.as_ref(),
+            self.gpu.device.as_ref(),
+            self.vegetation.tree_atlas_bind_group_layout.as_ref(),
+            self.vegetation.tree_atlas_texture.as_ref(),
         ) else {
-            self.tree_atlas_bind_group = None;
+            self.vegetation.tree_atlas_bind_group = None;
             return;
         };
-        if self.tree_atlas_sampler.is_none() {
-            self.tree_atlas_sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
+        if self.vegetation.tree_atlas_sampler.is_none() {
+            self.vegetation.tree_atlas_sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("Tree Atlas Sampler"),
                 address_mode_u: wgpu::AddressMode::ClampToEdge,
                 address_mode_v: wgpu::AddressMode::ClampToEdge,
@@ -1118,12 +1118,12 @@ impl TerrainVisualImpl {
                 ..Default::default()
             }));
         }
-        let Some(sampler) = self.tree_atlas_sampler.as_ref() else {
-            self.tree_atlas_bind_group = None;
+        let Some(sampler) = self.vegetation.tree_atlas_sampler.as_ref() else {
+            self.vegetation.tree_atlas_bind_group = None;
             return;
         };
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.tree_atlas_bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+        self.vegetation.tree_atlas_bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Tree Atlas Bind Group"),
             layout: layout.as_ref(),
             entries: &[
@@ -1141,15 +1141,15 @@ impl TerrainVisualImpl {
 
     fn sync_water_plane(&mut self, device: &wgpu::Device) -> TerrainResult<()> {
         if !self.config.water_enabled {
-            self.water_plane = None;
+            self.water.water_plane = None;
             return Ok(());
         }
         // C++ Render() only draws the GlobalData-extent sea plane for
         // WATER_TYPE_2_PVSHADER (drawSea, W3DWater.cpp:1540-1543); the shipped
         // WATER_TYPE_0 path renders polygon-trigger water only.
-        let Some(([min_x, min_z], [max_x, max_z], water_y)) = self.water_rules.sea_plane_bounds()
+        let Some(([min_x, min_z], [max_x, max_z], water_y)) = self.water.water_rules.sea_plane_bounds()
         else {
-            self.water_plane = None;
+            self.water.water_plane = None;
             return Ok(());
         };
 
@@ -1158,15 +1158,15 @@ impl TerrainVisualImpl {
         // (waterPositionX, waterPositionY, waterPositionZ). Not centered
         // [-extent/2, +extent/2] — Alpine camera x=1362 must sit over the plane.
         // Tile 15×15 patches across GlobalData extents (do not stretch one sheet).
-        let additive = self.water_presentation.additive_blending;
-        let standing_tex = &self.water_presentation.standing_water_texture;
-        self.water_additive_blend = additive;
+        let additive = self.water.water_presentation.additive_blending;
+        let standing_tex = &self.water.water_presentation.standing_water_texture;
+        self.water_gpu.water_additive_blend = additive;
 
         // C++ type-2 sea vertices use the ini TransparentDiffuseColor directly
         // (generateVertexBuffer, W3DWater.cpp:667), not the standing-light blend.
         let packed = pack_water_rgba_int(
-            self.water_presentation
-                .setting_at(self.water_rules.time_of_day)
+            self.water.water_presentation
+                .setting_at(self.water.water_rules.time_of_day)
                 .transparent_diffuse_color,
         );
 
@@ -1175,12 +1175,12 @@ impl TerrainVisualImpl {
             diffuse: packed,
         };
         let owned_device = self
-            .device
+            .gpu.device
             .as_deref()
             .is_some_and(|owner| std::ptr::eq(owner, device));
         if owned_device
-            && self.water_plane_inputs.as_ref() == Some(&inputs)
-            && let Some(mesh) = &mut self.water_plane
+            && self.water.water_plane_inputs.as_ref() == Some(&inputs)
+            && let Some(mesh) = &mut self.water.water_plane
         {
             if &mesh.texture_name != standing_tex {
                 mesh.texture_name.clone_from(standing_tex);
@@ -1197,11 +1197,11 @@ impl TerrainVisualImpl {
             packed,
         );
         if patch_vertices.is_empty() || list_indices.is_empty() {
-            self.water_plane = None;
+            self.water.water_plane = None;
             return Ok(());
         }
         let mut vertices = fill_water_gpu_upload_vertices(&patch_vertices);
-        if let Some(hm) = &self.height_map {
+        if let Some(hm) = &self.sources.height_map {
             for vertex in &mut vertices {
                 let [x, y, z] = vertex.position;
                 vertex.depth = (y - hm.get_height_at(x, z)).max(0.0);
@@ -1219,7 +1219,7 @@ impl TerrainVisualImpl {
             usage: wgpu::BufferUsages::INDEX,
         });
 
-        self.water_plane = Some(GpuWaterPlane {
+        self.water.water_plane = Some(GpuWaterPlane {
             vertex_buffer,
             vertex_byte_range: None,
             index_buffer,
@@ -1228,15 +1228,15 @@ impl TerrainVisualImpl {
             jba: false,
             river: false,
         });
-        self.water_plane_inputs = owned_device.then_some(inputs);
+        self.water.water_plane_inputs = owned_device.then_some(inputs);
 
         Ok(())
     }
 
     /// Rebuild C++ extra-blend tile positions when the authored grid changes.
     pub fn rebuild_extra_blend_gpu_state(&mut self) {
-        self.extra_blend_tile_positions = self
-            .height_map
+        self.ground.extra_blend_tile_positions = self
+            .sources.height_map
             .as_ref()
             .map(|height_map| height_map.collect_extra_blend_tile_positions())
             .unwrap_or_default();
@@ -1264,7 +1264,7 @@ impl TerrainVisualImpl {
     }
 
     pub fn extra_blend_tile_positions(&self) -> &[u32] {
-        &self.extra_blend_tile_positions
+        &self.ground.extra_blend_tile_positions
     }
 
     /// C++ `HeightMapRenderObjClass::doTheDynamicLight` on Y-up wgpu verts.
@@ -1286,12 +1286,12 @@ impl TerrainVisualImpl {
 
     /// C++ `drawScorches` → `updateScorches` when `m_scorchesInBuffer == 0`.
     pub(crate) fn scorches_need_gpu_rebuild(&self) -> bool {
-        let in_buffer = self.scorches.scorches_in_buffer;
-        let count = self.scorches.len();
+        let in_buffer = self.scorch.scorches.scorches_in_buffer;
+        let count = self.scorch.scorches.len();
         if count == 0 {
-            return !self.scorch_meshes.is_empty();
+            return !self.scorch.meshes.is_empty();
         }
-        in_buffer == 0 || in_buffer > count as i32 || self.scorch_meshes.is_empty()
+        in_buffer == 0 || in_buffer > count as i32 || self.scorch.meshes.is_empty()
     }
 
 }

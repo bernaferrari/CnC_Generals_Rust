@@ -29,7 +29,7 @@ fn idle_order_target_publishes_without_starting_an_attack() {
         .create_object("OrderBldg205", Team::China, Vec3::new(40.0, 0.0, 0.0))
         .unwrap();
 
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     let (unit, attack_events, audio_events) = logic.host_object_attack_audio_mut(u).unwrap();
     unit.set_ai_state(
         AIState::Idle,
@@ -41,10 +41,10 @@ fn idle_order_target_publishes_without_starting_an_attack() {
         attack_events,
         &mut crate::game_logic::ObjectAudio::queue(audio_events),
     );
-    assert_eq!(unit.target, Some(b));
+    assert_eq!(unit.targeting.target, Some(b));
     assert_eq!(unit.ai_state(), AIState::Idle);
     assert!(!unit.status.attacking);
-    assert!(!unit.force_attack);
+    assert!(!unit.targeting.force_attack);
 
     let presentation = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let row = presentation.objects.iter().find(|row| row.id == u).unwrap();

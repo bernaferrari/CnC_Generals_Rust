@@ -247,7 +247,7 @@ impl FormationRoutes {
 
     fn survey(world: &GameLogic) -> FxHashMap<u32, Traffic> {
         let mut by_owner = FxHashMap::<u32, Traffic>::default();
-        let room = &world.field_operations.fieldcraft.room;
+        let room = &world.logistics.field_operations.fieldcraft.room;
         if room.post_ids().len() < MASS_ORDER {
             return by_owner;
         }
@@ -259,9 +259,9 @@ impl FormationRoutes {
             let Some(owner) = actor.owner_player_id else {
                 continue;
             };
-            if actor.pathfind_layer != GROUND
+            if actor.motion.pathfind_layer != GROUND
                 || !actor.can_move()
-                || actor.contained_by.is_some()
+                || actor.transit.contained_by.is_some()
                 || !room.on_formation_move(actor)
             {
                 continue;
@@ -270,7 +270,7 @@ impl FormationRoutes {
             traffic.count += 1;
             let from = actor.get_position();
             let area = footprint(actor);
-            if !actor.navigation.waiting_for_path {
+            if !actor.motion.navigation.waiting_for_path {
                 let path = actor
                     .movement
                     .path
@@ -279,7 +279,7 @@ impl FormationRoutes {
                     .map(|(_, n)| n.position);
                 traffic.record(grid, from, path, area);
             }
-            if let Some(goal) = actor.navigation.requested_destination {
+            if let Some(goal) = actor.motion.navigation.requested_destination {
                 let end = grid.world_to_grid(goal);
                 if grid.is_valid_pos(end) {
                     // Parked ranks need space on both sides to maneuver.
@@ -297,20 +297,20 @@ impl FormationRoutes {
         actor: &Object,
         goal: Vec3,
     ) -> Option<Vec<Vec3>> {
-        let room = &world.field_operations.fieldcraft.room;
+        let room = &world.logistics.field_operations.fieldcraft.room;
         let grid = &world.pathfinding_system.grid;
-        if actor.contained_by.is_some()
+        if actor.transit.contained_by.is_some()
             || !actor.can_move()
-            || actor.blocking.is_blocked_and_stuck
-            || actor.blocking.ignored_obstacle_id.is_some()
-            || actor.pathfind_layer != GROUND
-            || actor.locomotor.locomotor_surfaces != 0 && actor.locomotor.locomotor_surfaces & SURFACE_GROUND == 0
+            || actor.motion.blocking.is_blocked_and_stuck
+            || actor.motion.blocking.ignored_obstacle_id.is_some()
+            || actor.motion.pathfind_layer != GROUND
+            || actor.motion.locomotor.locomotor_surfaces != 0 && actor.motion.locomotor.locomotor_surfaces & SURFACE_GROUND == 0
             || !room.on_formation_move(actor)
         {
             return None;
         }
-        let strength = world.field_operations.fieldcraft.experiment.lane_strength;
-        let price = world.field_operations.fieldcraft.experiment.congestion_price;
+        let strength = world.logistics.field_operations.fieldcraft.experiment.lane_strength;
+        let price = world.logistics.field_operations.fieldcraft.experiment.congestion_price;
         let traffic = if strength != 0. || price > 0. {
             actor.owner_player_id.and_then(|owner| {
                 self.by_owner
@@ -323,7 +323,7 @@ impl FormationRoutes {
         if traffic.is_none() && !room.marching(actor) {
             return None;
         }
-        let retry = room.stalled(actor.id, world.frame);
+        let retry = room.stalled(actor.id, world.timing.frame);
         let load = traffic
             .as_deref()
             .filter(|_| price > 0.)
@@ -537,7 +537,7 @@ mod tests {
                 0,
                 &mut ObjectAudio::record(&mut Vec::new()),
             );
-            tank.navigation.requested_destination = Some(to);
+            tank.motion.navigation.requested_destination = Some(to);
             tank.movement.set_path_coords(vec![from, to]);
             world.objects.insert(id, tank);
             ids.push(id);
@@ -547,7 +547,7 @@ mod tests {
         let roads = FormationRoutes::survey(&world);
         assert_eq!(roads[&1].count, MASS_ORDER + 1);
         assert!(roads[&1].delay(&world.pathfinding_system.grid, left, right) > 0.);
-        world.field_operations.fieldcraft.experiment.lane_strength = 1.;
+        world.logistics.field_operations.fieldcraft.experiment.lane_strength = 1.;
         let driver = &world.objects[&ids[0]];
         let mut batch = FormationRoutes::default();
         let path = batch.route(&world, driver, right).unwrap();
@@ -567,14 +567,14 @@ mod tests {
                 .route(&world, captured, right)
                 .is_none()
         );
-        world.objects.get_mut(&ids[1]).unwrap().pathfind_layer = PathfindLayerEnum::Bridge1 as u8;
+        world.objects.get_mut(&ids[1]).unwrap().motion.pathfind_layer = PathfindLayerEnum::Bridge1 as u8;
         assert!(FormationRoutes::survey(&world).is_empty());
-        world.objects.get_mut(&ids[1]).unwrap().pathfind_layer = GROUND;
+        world.objects.get_mut(&ids[1]).unwrap().motion.pathfind_layer = GROUND;
         world
             .objects
             .get_mut(&ids[2])
             .unwrap()
-            .navigation.requested_destination = Some(right);
+            .motion.navigation.requested_destination = Some(right);
         assert!(FormationRoutes::survey(&world).is_empty());
     }
 }

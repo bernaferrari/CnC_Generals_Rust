@@ -83,8 +83,8 @@ fn projectileless_self_damage_keeps_fire_position_and_target_delay_across_save()
         game.update();
         game.update();
         assert_eq!(game.get_current_frame(), 101);
-        assert_eq!(game.host_object(witness).unwrap().health.current, 200.0);
-        assert_eq!(game.host_object(target).unwrap().health.current, 200.0);
+        assert_eq!(game.host_object(witness).unwrap().active_body_ledger.health.current, 200.0);
+        assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 200.0);
     }
 
     let builder = SnapshotBuilder::new();
@@ -104,14 +104,14 @@ fn projectileless_self_damage_keeps_fire_position_and_target_delay_across_save()
         }
     }
     for game in [&self_world, &restored] {
-        assert_eq!(game.host_object(witness).unwrap().health.current, 100.0);
-        assert_eq!(game.host_object(target).unwrap().health.current, 200.0);
+        assert_eq!(game.host_object(witness).unwrap().active_body_ledger.health.current, 100.0);
+        assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 200.0);
     }
     assert_eq!(
-        peer.host_object(peer_witness).unwrap().health.current,
+        peer.host_object(peer_witness).unwrap().active_body_ledger.health.current,
         200.0
     );
-    assert_eq!(peer.host_object(peer_target).unwrap().health.current, 100.0);
+    assert_eq!(peer.host_object(peer_target).unwrap().active_body_ledger.health.current, 100.0);
 }
 
 #[test]
@@ -130,15 +130,15 @@ fn laser_timing_uses_the_firing_worlds_selected_weapon() {
 
     // C++ lasers use the projectile destination immediately, even when
     // DamageDealtAtSelfPosition clears the direct victim ID.
-    assert_eq!(laser.host_object(witness).unwrap().health.current, 200.0);
-    assert_eq!(laser.host_object(target).unwrap().health.current, 100.0);
+    assert_eq!(laser.host_object(witness).unwrap().active_body_ledger.health.current, 200.0);
+    assert_eq!(laser.host_object(target).unwrap().active_body_ledger.health.current, 100.0);
     // The other session's same-named weapon retains its finite travel delay.
     assert_eq!(
-        non_laser.host_object(peer_witness).unwrap().health.current,
+        non_laser.host_object(peer_witness).unwrap().active_body_ledger.health.current,
         200.0
     );
     assert_eq!(
-        non_laser.host_object(peer_target).unwrap().health.current,
+        non_laser.host_object(peer_target).unwrap().active_body_ledger.health.current,
         200.0
     );
 }

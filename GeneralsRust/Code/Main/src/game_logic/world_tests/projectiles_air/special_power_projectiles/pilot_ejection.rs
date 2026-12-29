@@ -47,7 +47,7 @@ fn retail_eject_pilot_metadata_drives_death_and_hijacker_interface() {
         .set_health(100.0);
 
     let humvee_metadata = humvee_template
-        .eject_pilot_die
+        .destruction.eject_pilot_die
         .expect("retail Humvee EjectPilotDie metadata");
     assert_eq!(
         humvee_metadata.ground_creation_list,
@@ -62,7 +62,7 @@ fn retail_eject_pilot_metadata_drives_death_and_hijacker_interface() {
         Some(0),
         "module default stays distinct from the selected OCL's 2000 ms grant"
     );
-    assert!(raptor_template.eject_pilot_die.is_some());
+    assert!(raptor_template.destruction.eject_pilot_die.is_some());
 
     let mut game_logic = GameLogic::new();
     register_retail_eject_pilot_ocls(&mut game_logic);
@@ -109,7 +109,7 @@ fn retail_eject_pilot_metadata_drives_death_and_hijacker_interface() {
         let humvee = game_logic
             .host_object_mut(humvee_id)
             .expect("Humvee object");
-        humvee.experience.level = VeterancyLevel::Veteran;
+        humvee.veterancy.experience.level = VeterancyLevel::Veteran;
         humvee.status.destroyed = true;
     }
     let _ = game_logic.mark_object_for_destruction(humvee_id, Some(Team::GLA));
@@ -147,16 +147,16 @@ fn retail_eject_pilot_metadata_drives_death_and_hijacker_interface() {
         .registered()
         .find(|(_, object)| {
             object.is_alive()
-                && object.template_name == EJECT_PILOT_TEMPLATE
+                && object.identity.template_name == EJECT_PILOT_TEMPLATE
                 && object.owner_player_id == Some(0)
         })
         .map(|(id, _)| *id)
         .expect("retail ground OCL must create an owned pilot");
     let pilot = game_logic.host_object(pilot_id).expect("ejected pilot");
-    assert_eq!(pilot.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(pilot.veterancy.experience.level, VeterancyLevel::Veteran);
     assert_eq!(
         pilot.status.eject_invulnerable_until_frame,
-        game_logic.frame + 60,
+        game_logic.timing.frame + 60,
         "retail OCL_EjectPilotOnGround InvulnerableTime=2000 ms is parsed as 60 frames"
     );
     assert!(!pilot.is_parachuting());
@@ -176,7 +176,7 @@ fn retail_eject_pilot_metadata_drives_death_and_hijacker_interface() {
         let raptor = game_logic
             .host_object_mut(raptor_id)
             .expect("Raptor object");
-        raptor.experience.level = VeterancyLevel::Veteran;
+        raptor.veterancy.experience.level = VeterancyLevel::Veteran;
     }
     game_logic
         .apply_owned_kill_with_effects(
@@ -193,11 +193,11 @@ fn retail_eject_pilot_metadata_drives_death_and_hijacker_interface() {
     assert!(
         game_logic.objects.registered_values().any(|object| {
             object.is_alive()
-                && object.template_name == EJECT_PILOT_TEMPLATE
+                && object.identity.template_name == EJECT_PILOT_TEMPLATE
                 && object.owner_player_id == Some(0)
                 && object.is_parachuting()
-                && object.contained_by.is_some_and(|id| {
-                    game_logic.objects[&id].template_name == "AmericaParachute"
+                && object.transit.contained_by.is_some_and(|id| {
+                    game_logic.objects[&id].identity.template_name == "AmericaParachute"
                 })
         }),
         "retail aircraft EjectPilotDie must select OCL_EjectPilotViaParachute"
@@ -248,13 +248,13 @@ End
             .expect("unknown EjectPilotDie definition"),
         None,
     );
-    assert!(unknown_template.eject_pilot_die.is_some());
+    assert!(unknown_template.destruction.eject_pilot_die.is_some());
     assert!(
         game_logic
-            .templates
+            .definitions.templates
             .get("ParserShapedUnknownEject")
             .unwrap()
-            .eject_pilot_die
+            .destruction.eject_pilot_die
             .is_some()
     );
     let unknown_id = game_logic
@@ -302,7 +302,7 @@ fn eject_pilot_veterancy_levels_all_minus_regular() {
         EjectPilotExemptStatus::None,
     );
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".to_string(), humvee_tpl);
 
     // Rookie / REGULAR residual → no eject.
@@ -317,8 +317,8 @@ fn eject_pilot_veterancy_levels_all_minus_regular() {
         let (h, health_events) = game_logic
             .host_object_and_health_events_mut(rookie_id)
             .expect("rookie");
-        h.experience.level = VeterancyLevel::Rookie;
-        let _ = h.take_damage(h.max_health * 2.0, 0, health_events);
+        h.veterancy.experience.level = VeterancyLevel::Rookie;
+        let _ = h.take_damage(h.active_body_ledger.max_health * 2.0, 0, health_events);
         h.status.destroyed = true;
     }
     let _ = game_logic.mark_object_for_destruction(rookie_id, Some(Team::GLA));
@@ -338,7 +338,7 @@ fn eject_pilot_veterancy_levels_all_minus_regular() {
         game_logic
             .objects
             .registered_values()
-            .filter(|o| o.is_alive() && o.template_name == EJECT_PILOT_TEMPLATE)
+            .filter(|o| o.is_alive() && o.identity.template_name == EJECT_PILOT_TEMPLATE)
             .count(),
         0,
         "no pilot spawn for REGULAR residual"
@@ -356,8 +356,8 @@ fn eject_pilot_veterancy_levels_all_minus_regular() {
         let (h, health_events) = game_logic
             .host_object_and_health_events_mut(vet_id)
             .expect("vet");
-        h.experience.level = VeterancyLevel::Veteran;
-        let _ = h.take_damage(h.max_health * 2.0, 0, health_events);
+        h.veterancy.experience.level = VeterancyLevel::Veteran;
+        let _ = h.take_damage(h.active_body_ledger.max_health * 2.0, 0, health_events);
         h.status.destroyed = true;
     }
     let _ = game_logic.mark_object_for_destruction(vet_id, Some(Team::GLA));
@@ -380,8 +380,8 @@ fn eject_pilot_veterancy_levels_all_minus_regular() {
         let (h, health_events) = game_logic
             .host_object_and_health_events_mut(elite_id)
             .expect("elite");
-        h.experience.level = VeterancyLevel::Elite;
-        let _ = h.take_damage(h.max_health * 2.0, 0, health_events);
+        h.veterancy.experience.level = VeterancyLevel::Elite;
+        let _ = h.take_damage(h.active_body_ledger.max_health * 2.0, 0, health_events);
         h.status.destroyed = true;
     }
     let _ = game_logic.mark_object_for_destruction(elite_id, Some(Team::GLA));
@@ -416,7 +416,7 @@ fn eject_pilot_die_mux_death_types_and_hijacked() {
         EjectPilotExemptStatus::Hijacked,
     );
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".to_string(), humvee_tpl);
 
     // CRUSHED death residual → no eject.
@@ -431,8 +431,8 @@ fn eject_pilot_die_mux_death_types_and_hijacked() {
         let (h, health_events) = game_logic
             .host_object_and_health_events_mut(crushed_id)
             .expect("crushed");
-        h.experience.level = VeterancyLevel::Veteran;
-        let _ = h.take_damage(h.max_health * 2.0, 0, health_events);
+        h.veterancy.experience.level = VeterancyLevel::Veteran;
+        let _ = h.take_damage(h.active_body_ledger.max_health * 2.0, 0, health_events);
         // take_damage sets death_type from damage class — restore DieMux residual.
         h.status.death_type = HostDeathType::Crushed;
         h.status.destroyed = true;
@@ -454,7 +454,7 @@ fn eject_pilot_die_mux_death_types_and_hijacked() {
         game_logic
             .objects
             .registered_values()
-            .filter(|o| o.is_alive() && o.template_name == EJECT_PILOT_TEMPLATE)
+            .filter(|o| o.is_alive() && o.identity.template_name == EJECT_PILOT_TEMPLATE)
             .count(),
         0,
         "no pilot spawn on crushed residual"
@@ -472,8 +472,8 @@ fn eject_pilot_die_mux_death_types_and_hijacked() {
         let (h, health_events) = game_logic
             .host_object_and_health_events_mut(splat_id)
             .expect("splat");
-        h.experience.level = VeterancyLevel::Veteran;
-        let _ = h.take_damage(h.max_health * 2.0, 0, health_events);
+        h.veterancy.experience.level = VeterancyLevel::Veteran;
+        let _ = h.take_damage(h.active_body_ledger.max_health * 2.0, 0, health_events);
         h.status.death_type = HostDeathType::Splatted;
         h.status.destroyed = true;
     }
@@ -498,19 +498,19 @@ fn eject_pilot_die_mux_death_types_and_hijacked() {
             Vec3::new(160.0, 0.0, 160.0),
         )
         .expect("hijacked humvee");
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         let (h, health_events, partition) = game_logic
             .host_object_health_partition_mut(hijack_id)
             .expect("hijacked");
-        h.experience.level = VeterancyLevel::Veteran;
+        h.veterancy.experience.level = VeterancyLevel::Veteran;
         h.apply_hijacked_from_with_partition_owner(
             None,
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             partition,
         );
-        let _ = h.take_damage(h.max_health * 2.0, 0, health_events);
+        let _ = h.take_damage(h.active_body_ledger.max_health * 2.0, 0, health_events);
         // Preserve HIJACKED after damage.
         h.set_status_hijacked(true);
         h.status.destroyed = true;
@@ -540,9 +540,9 @@ fn eject_pilot_die_mux_death_types_and_hijacked() {
         let (h, health_events) = game_logic
             .host_object_and_health_events_mut(normal_id)
             .expect("normal");
-        h.experience.level = VeterancyLevel::Veteran;
+        h.veterancy.experience.level = VeterancyLevel::Veteran;
         h.status.death_type = HostDeathType::Normal;
-        let _ = h.take_damage(h.max_health * 2.0, 0, health_events);
+        let _ = h.take_damage(h.active_body_ledger.max_health * 2.0, 0, health_events);
         h.status.destroyed = true;
     }
     let _ = game_logic.mark_object_for_destruction(normal_id, Some(Team::GLA));
@@ -556,7 +556,7 @@ fn eject_pilot_die_mux_death_types_and_hijacked() {
         game_logic
             .objects
             .registered_values()
-            .any(|o| o.is_alive() && o.template_name == EJECT_PILOT_TEMPLATE),
+            .any(|o| o.is_alive() && o.identity.template_name == EJECT_PILOT_TEMPLATE),
         "normal death residual must spawn pilot"
     );
 }
@@ -572,7 +572,7 @@ fn pilot_find_vehicle_collide_module_would_like() {
     let heroic = world
         .create_object_for_player("TestTank", 0, Vec3::new(0.0, 0.0, 12.0))
         .unwrap();
-    world.host_object_mut(heroic).unwrap().experience.level = VeterancyLevel::Heroic;
+    world.host_object_mut(heroic).unwrap().veterancy.experience.level = VeterancyLevel::Heroic;
     let elevated = world
         .create_object_for_player(
             "TestTank",
@@ -587,7 +587,7 @@ fn pilot_find_vehicle_collide_module_would_like() {
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
 
-    world.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
+    world.timing.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
     world
         .update_ai(&[pilot, heroic, elevated, eligible], 1.0 / 30.0)
         .unwrap();
@@ -596,19 +596,19 @@ fn pilot_find_vehicle_collide_module_would_like() {
         world.host_object(pilot).unwrap().ai_state(),
         AIState::Entering
     );
-    assert_eq!(world.host_object(pilot).unwrap().target, Some(eligible));
+    assert_eq!(world.host_object(pilot).unwrap().targeting.target, Some(eligible));
 
     drive_pilot_to_vehicle(&mut world, pilot, eligible);
     assert_eq!(
-        world.host_object(eligible).unwrap().experience.level,
+        world.host_object(eligible).unwrap().veterancy.experience.level,
         VeterancyLevel::Veteran
     );
     assert_eq!(
-        world.host_object(heroic).unwrap().experience.level,
+        world.host_object(heroic).unwrap().veterancy.experience.level,
         VeterancyLevel::Heroic
     );
     assert_eq!(
-        world.host_object(elevated).unwrap().experience.level,
+        world.host_object(elevated).unwrap().veterancy.experience.level,
         VeterancyLevel::Rookie
     );
 }
@@ -638,7 +638,7 @@ fn eject_pilot_invulnerable_time() {
         EjectPilotExemptStatus::None,
     );
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".to_string(), humvee_tpl);
 
     let humvee_id = game_logic
@@ -654,8 +654,8 @@ fn eject_pilot_invulnerable_time() {
             .host_object_and_health_events_mut(humvee_id)
             .expect("humvee");
         // VeterancyLevels = ALL -REGULAR residual required for eject path.
-        h.experience.level = VeterancyLevel::Veteran;
-        let _ = h.take_damage(h.max_health * 2.0, 0, health_events);
+        h.veterancy.experience.level = VeterancyLevel::Veteran;
+        let _ = h.take_damage(h.active_body_ledger.max_health * 2.0, 0, health_events);
         h.status.destroyed = true;
     }
     let _ = game_logic.mark_object_for_destruction(humvee_id, Some(Team::GLA));
@@ -664,7 +664,7 @@ fn eject_pilot_invulnerable_time() {
     let pilot_id = game_logic
         .objects
         .registered()
-        .find(|(_, o)| o.is_alive() && o.template_name == EJECT_PILOT_TEMPLATE)
+        .find(|(_, o)| o.is_alive() && o.identity.template_name == EJECT_PILOT_TEMPLATE)
         .map(|(id, _)| *id)
         .expect("ejected pilot");
 
@@ -676,16 +676,16 @@ fn eject_pilot_invulnerable_time() {
         );
         assert_eq!(
             pilot.status.eject_invulnerable_until_frame,
-            game_logic.frame + EJECT_PILOT_INVULNERABLE_FRAMES,
+            game_logic.timing.frame + EJECT_PILOT_INVULNERABLE_FRAMES,
             "InvulnerableTime residual until-frame must match 60 frames"
         );
     }
 
-    let hp_before = game_logic.host_object(pilot_id).unwrap().health.current;
+    let hp_before = game_logic.host_object(pilot_id).unwrap().active_body_ledger.health.current;
     let (destroyed, blocked) = game_logic.apply_host_damage(pilot_id, 50.0).unwrap();
     assert!(!destroyed, "invulnerable pilot must not die");
     assert!(blocked, "InvulnerableTime must block damage");
-    let hp_mid = game_logic.host_object(pilot_id).unwrap().health.current;
+    let hp_mid = game_logic.host_object(pilot_id).unwrap().active_body_ledger.health.current;
     assert!(
         (hp_mid - hp_before).abs() < 0.001,
         "HP must be unchanged during InvulnerableTime, got {hp_mid} vs {hp_before}"
@@ -693,8 +693,8 @@ fn eject_pilot_invulnerable_time() {
 
     // C++ GenericObjectCreationNugget gives the spawned pilot a deadline.
     // Drive the receiving world across that deadline.
-    let expire = game_logic.frame + EJECT_PILOT_INVULNERABLE_FRAMES;
-    game_logic.frame = expire;
+    let expire = game_logic.timing.frame + EJECT_PILOT_INVULNERABLE_FRAMES;
+    game_logic.timing.frame = expire;
     game_logic.update_ai(&[pilot_id], 1.0 / 30.0).unwrap();
     assert!(
         !game_logic
@@ -707,7 +707,7 @@ fn eject_pilot_invulnerable_time() {
     let (destroyed2, blocked2) = game_logic.apply_host_damage(pilot_id, 25.0).unwrap();
     assert!(!blocked2, "post-expiry damage must not be blocked");
     assert!(!destroyed2);
-    let hp_after = game_logic.host_object(pilot_id).unwrap().health.current;
+    let hp_after = game_logic.host_object(pilot_id).unwrap().active_body_ledger.health.current;
     assert!(
         hp_after < hp_mid - 0.5,
         "post-expiry pilot must take damage"
@@ -741,7 +741,7 @@ fn actual_eject_uses_receiving_per_unit_sounds_without_same_name_peer_or_silent_
         let id = world
             .create_object_for_player("ReceivingEjectCarrier", 0, position)
             .unwrap();
-        world.host_object_mut(id).unwrap().experience.level =
+        world.host_object_mut(id).unwrap().veterancy.experience.level =
             crate::game_logic::VeterancyLevel::Veteran;
         (world, id)
     }

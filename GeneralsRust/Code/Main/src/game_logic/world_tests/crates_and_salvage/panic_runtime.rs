@@ -57,7 +57,7 @@ fn install_panic_waypoint_path_with_terminal_x(logic: &GameLogic, terminal_x: f3
         bi_directional: false,
     });
     data.waypoint_links.push((WAYPOINT_START, WAYPOINT_NEXT));
-    let terrain_owner_handle = logic.world_services.terrain();
+    let terrain_owner_handle = logic.services.world_services.terrain();
     let mut terrain = terrain_owner_handle.write().expect("owned terrain");
     terrain.reset();
     terrain.load_map_data(data);
@@ -85,7 +85,7 @@ fn install_panic_fork_path(logic: &GameLogic) {
         (WAYPOINT_START, WAYPOINT_NEXT),
         (WAYPOINT_START, WAYPOINT_BRANCH),
     ]);
-    let terrain_owner_handle = logic.world_services.terrain();
+    let terrain_owner_handle = logic.services.world_services.terrain();
     let mut terrain = terrain_owner_handle.write().expect("owned terrain");
     terrain.reset();
     terrain.load_map_data(data);
@@ -149,7 +149,7 @@ fn panic_logic() -> GameLogic {
     logic.set_next_object_id_for_restore(next);
     let unit = logic.objects.get_mut(&PANIC_UNIT).unwrap();
     unit.movement.max_speed = 20.0;
-    unit.vision.vision_range = 200.0;
+    unit.sensors.vision.vision_range = 200.0;
     logic
 }
 
@@ -173,7 +173,7 @@ fn assert_panic_state(state: &AIState) {
 
 fn assert_panic_arrival_preconditions(unit: &Object) {
     let name = unit
-        .locomotor.cur_locomotor_name
+        .motion.locomotor.cur_locomotor_name
         .as_deref()
         .expect("active panic locomotor");
     // Resolve from the catalog this world admitted (the authored rows), never
@@ -187,7 +187,7 @@ fn assert_panic_arrival_preconditions(unit: &Object) {
     let last = *unit.movement.path.last().expect("completed panic path");
     let distance = unit.host_locomotor_distance_to_goal(unit.get_position(), last);
     let threshold = unit
-        .navigation.close_enough_dist
+        .motion.navigation.close_enough_dist
         .filter(|value| value.is_finite() && *value >= 0.5)
         .unwrap_or(binding.close_enough_dist);
     assert!(
@@ -196,11 +196,11 @@ fn assert_panic_arrival_preconditions(unit: &Object) {
         unit.movement.path,
         unit.get_position(),
         unit.movement.path.cursor_ordinal(&unit.movement.path_cursor),
-        unit.navigation.path_extra_distance
+        unit.motion.navigation.path_extra_distance
     );
     assert!(unit.is_alive());
     assert!(!unit.is_disabled());
-    assert!(!unit.navigation.waiting_for_path);
+    assert!(!unit.motion.navigation.waiting_for_path);
 }
 
 fn assert_panic_runtime(unit: &Object, current: u32, prior: Option<u32>) {
@@ -224,7 +224,7 @@ fn authored_team_panic_enters_distinct_state_and_keeps_ordinary_move_control() {
         "panic model condition remains independent"
     );
     assert!(
-        unit.navigation.requested_destination.is_some() || unit.movement.target_position.is_some(),
+        unit.motion.navigation.requested_destination.is_some() || unit.movement.target_position.is_some(),
         "panic state must install the authored waypoint path"
     );
     assert!(
@@ -232,7 +232,7 @@ fn authored_team_panic_enters_distinct_state_and_keeps_ordinary_move_control() {
         "panic locomotor selection must remain active"
     );
     if unit.unit_ai_runtime.panic().unwrap().append_goal_position {
-        assert!(unit.navigation.allow_invalid_position);
+        assert!(unit.motion.navigation.allow_invalid_position);
         assert!(
             !unit.adjust_destinations(),
             "C++ FollowWaypointPath disables destination adjustment for an appended off-map goal"
@@ -258,13 +258,13 @@ fn authored_team_panic_keeps_normal_locomotor_when_panic_set_is_absent() {
     let id = logic
         .create_object("NormalOnlyPanicInfantry", Team::GLA, Vec3::new(0.0, 0.0, 100.0))
         .expect("normal-only panic infantry");
-    let normal = logic.objects[&id].locomotor.cur_locomotor_name.clone().expect("normal locomotor");
+    let normal = logic.objects[&id].motion.locomotor.cur_locomotor_name.clone().expect("normal locomotor");
     issue_authored_team_panic(&mut logic);
 
     let unit = &logic.objects[&id];
     assert_panic_state(&unit.ai_state());
     assert_panic_runtime(unit, WAYPOINT_START, None);
-    assert_eq!(unit.locomotor.cur_locomotor_name.as_deref(), Some(normal.as_str()));
+    assert_eq!(unit.motion.locomotor.cur_locomotor_name.as_deref(), Some(normal.as_str()));
 }
 
 #[test]
@@ -276,7 +276,7 @@ fn authored_panic_waypoint_on_wall_keeps_wall_height_and_layer() {
         .add_kind_of(KindOf::WalkOnTopOfWall)
         .set_health(500.0);
     let mut wall = Object::new(wall_template, ObjectId(48_104), Team::USA);
-    wall.selection_radius = 50.0;
+    wall.display.selection_radius = 50.0;
     wall.set_position(Vec3::new(50.0, 0.0, 100.0));
     logic.pathfinding_system.set_wall_height(12.0);
     logic
@@ -294,7 +294,7 @@ fn authored_panic_waypoint_on_wall_keeps_wall_height_and_layer() {
     let unit = &logic.objects[&PANIC_UNIT];
     assert_panic_state(&unit.ai_state());
     assert_eq!(unit.unit_ai_runtime.panic().unwrap().goal_layer, 15);
-    assert_eq!(unit.navigation.requested_destination.unwrap().y, 12.0);
+    assert_eq!(unit.motion.navigation.requested_destination.unwrap().y, 12.0);
 }
 
 #[test]
@@ -309,7 +309,7 @@ fn off_map_panic_entry_disables_destination_adjustment_without_waypoint_links() 
         unit.unit_ai_runtime.panic().unwrap().append_goal_position,
         "the no-link terminal waypoint lies outside this fixture's pathfind extent"
     );
-    assert!(unit.navigation.allow_invalid_position);
+    assert!(unit.motion.navigation.allow_invalid_position);
     assert!(
         !unit.adjust_destinations(),
         "C++ off-map goal handling overrides the no-links destination-adjustment default"
@@ -320,11 +320,11 @@ fn off_map_panic_entry_disables_destination_adjustment_without_waypoint_links() 
 fn authored_team_panic_bounces_infantry_collision_before_blocked_state() {
     let mut logic = panic_logic();
     if let Some((unit, fixture_partition_unit)) = logic.host_object_and_partition_mut(PANIC_UNIT) {
-        unit.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-        unit.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        unit.motion.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+        unit.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
         unit.movement.velocity = Vec3::new(2.0, 0.0, 0.0);
         unit.set_orientation_with_partition_owner(0.0, fixture_partition_unit);
-        unit.selection_radius = 5.0;
+        unit.display.selection_radius = 5.0;
     }
     issue_authored_team_panic(&mut logic);
 
@@ -333,11 +333,11 @@ fn authored_team_panic_bounces_infantry_collision_before_blocked_state() {
         .add_kind_of(KindOf::Infantry)
         .set_health(100.0);
     let mut blocker = Object::new(blocker_template, BLOCKER, Team::USA);
-    blocker.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-    blocker.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+    blocker.motion.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+    blocker.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     blocker.set_position(Vec3::new(5.0, 0.0, 100.0));
     blocker.set_orientation(0.0);
-    blocker.selection_radius = 5.0;
+    blocker.display.selection_radius = 5.0;
     logic.objects.insert(BLOCKER, blocker);
 
     assert!(
@@ -352,9 +352,9 @@ fn authored_team_panic_bounces_infantry_collision_before_blocked_state() {
     );
     assert!(logic.try_physics_collide(PANIC_UNIT, BLOCKER, 5.0).unwrap());
     let unit = &logic.objects[&PANIC_UNIT];
-    assert_eq!(unit.collision.collision_interaction.last_collidee, Some(BLOCKER));
+    assert_eq!(unit.motion.collision.collision_interaction.last_collidee, Some(BLOCKER));
     assert!(
-        !unit.blocking.is_blocked,
+        !unit.motion.blocking.is_blocked,
         "AI_PANIC collision returns bounce before setting m_isBlocked"
     );
     assert_panic_state(&unit.ai_state());
@@ -420,39 +420,39 @@ fn panic_state_and_waypoint_path_survive_world_snapshot_roundtrip() {
     );
     let source_unit = &source.objects[&PANIC_UNIT];
     assert_eq!(
-        restored_unit.navigation.requested_destination,
-        source_unit.navigation.requested_destination
+        restored_unit.motion.navigation.requested_destination,
+        source_unit.motion.navigation.requested_destination
     );
     assert_eq!(
-        restored_unit.navigation.path_goal_position,
-        source_unit.navigation.path_goal_position
+        restored_unit.motion.navigation.path_goal_position,
+        source_unit.motion.navigation.path_goal_position
     );
-    assert_eq!(restored_unit.navigation.waiting_for_path, source_unit.navigation.waiting_for_path);
-    assert_eq!(restored_unit.navigation.path_timestamp, source_unit.navigation.path_timestamp);
+    assert_eq!(restored_unit.motion.navigation.waiting_for_path, source_unit.motion.navigation.waiting_for_path);
+    assert_eq!(restored_unit.motion.navigation.path_timestamp, source_unit.motion.navigation.path_timestamp);
     assert_eq!(
-        restored_unit.locomotor.wander_width_factor,
-        source_unit.locomotor.wander_width_factor
+        restored_unit.motion.locomotor.wander_width_factor,
+        source_unit.motion.locomotor.wander_width_factor
     );
     assert_eq!(
         restored_unit.adjust_destinations(),
         source_unit.adjust_destinations()
     );
     assert_eq!(
-        restored_unit.navigation.path_extra_distance,
-        source_unit.navigation.path_extra_distance
+        restored_unit.motion.navigation.path_extra_distance,
+        source_unit.motion.navigation.path_extra_distance
     );
-    assert_eq!(restored_unit.blocking.retry_path, source_unit.blocking.retry_path);
+    assert_eq!(restored_unit.motion.blocking.retry_path, source_unit.motion.blocking.retry_path);
     assert_eq!(
-        restored_unit.blocking.try_one_more_repath,
-        source_unit.blocking.try_one_more_repath
-    );
-    assert_eq!(
-        restored_unit.blocking.is_blocked_and_stuck,
-        source_unit.blocking.is_blocked_and_stuck
+        restored_unit.motion.blocking.try_one_more_repath,
+        source_unit.motion.blocking.try_one_more_repath
     );
     assert_eq!(
-        restored_unit.blocking.num_frames_blocked,
-        source_unit.blocking.num_frames_blocked
+        restored_unit.motion.blocking.is_blocked_and_stuck,
+        source_unit.motion.blocking.is_blocked_and_stuck
+    );
+    assert_eq!(
+        restored_unit.motion.blocking.num_frames_blocked,
+        source_unit.motion.blocking.num_frames_blocked
     );
     assert!(restored_unit.orders.is_panicking);
 
@@ -509,7 +509,7 @@ fn panic_follows_multiple_waypoints_and_finishes_after_real_locomotor_arrivals()
             .unit_ai_runtime.panic()
             .is_some_and(|panic| panic.append_goal_position)
         {
-            assert!(unit.navigation.allow_invalid_position);
+            assert!(unit.motion.navigation.allow_invalid_position);
             assert!(
                 !unit.adjust_destinations(),
                 "the next off-map waypoint also disables destination adjustment"
@@ -535,7 +535,7 @@ fn panic_follows_multiple_waypoints_and_finishes_after_real_locomotor_arrivals()
         "the terminal path returns to Idle"
     );
     assert_eq!(
-        unit.navigation.completed_waypoint_labels,
+        unit.motion.navigation.completed_waypoint_labels,
         vec!["PanicTerminal", "", ""]
     );
     assert!(
@@ -544,11 +544,11 @@ fn panic_follows_multiple_waypoints_and_finishes_after_real_locomotor_arrivals()
     );
     assert!(unit.movement.path.is_empty());
     assert_eq!(unit.movement.path.cursor_ordinal(&unit.movement.path_cursor), 0);
-    assert!(unit.navigation.path_goal_position.is_some());
-    assert_eq!(unit.navigation.path_goal_position, unit.navigation.requested_destination);
-    assert_eq!(unit.navigation.queue_for_path_frame, 0);
-    assert_eq!(unit.blocking.ignored_obstacle_id, None);
-    assert!(!unit.navigation.waiting_for_path);
+    assert!(unit.motion.navigation.path_goal_position.is_some());
+    assert_eq!(unit.motion.navigation.path_goal_position, unit.motion.navigation.requested_destination);
+    assert_eq!(unit.motion.navigation.queue_for_path_frame, 0);
+    assert_eq!(unit.motion.blocking.ignored_obstacle_id, None);
+    assert!(!unit.motion.navigation.waiting_for_path);
     assert!(!unit.orders.is_panicking);
     let panicking_bit = crate::game_logic::host_enum_table_residual::panicking_model_bit();
     assert_eq!(unit.model_condition_bits & (1u128 << panicking_bit), 0);
@@ -580,8 +580,8 @@ fn panic_failure_does_not_advance_the_waypoint_and_terminal_uses_terminal_labels
         unit.movement.clear_path();
         unit.movement.target_position = None;
         unit.set_status_moving(false);
-        unit.navigation.waiting_for_path = false;
-        unit.blocking.retry_path = true;
+        unit.motion.navigation.waiting_for_path = false;
+        unit.motion.blocking.retry_path = true;
     }
     logic
         .tick_host_panic_states(&[PANIC_UNIT])
@@ -597,13 +597,13 @@ fn panic_failure_does_not_advance_the_waypoint_and_terminal_uses_terminal_labels
     unit.movement.set_path_coords(vec![current]);
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(0);
     unit.movement.target_position = None;
-    unit.navigation.waiting_for_path = false;
-    unit.blocking.retry_path = true;
-    unit.navigation.path_goal_position = Some(current);
-    unit.navigation.requested_destination = Some(current);
-    unit.navigation.queue_for_path_frame = 7;
-    unit.blocking.ignored_obstacle_id = Some(ObjectId(999_999));
-    unit.blocking.try_one_more_repath = true;
+    unit.motion.navigation.waiting_for_path = false;
+    unit.motion.blocking.retry_path = true;
+    unit.motion.navigation.path_goal_position = Some(current);
+    unit.motion.navigation.requested_destination = Some(current);
+    unit.motion.navigation.queue_for_path_frame = 7;
+    unit.motion.blocking.ignored_obstacle_id = Some(ObjectId(999_999));
+    unit.motion.blocking.try_one_more_repath = true;
     assert_panic_arrival_preconditions(unit);
     let rng_before = game_engine::common::random_value::get_game_logic_random_seed_state();
     let _restore_rng = RestoreLogicRng(rng_before);
@@ -614,19 +614,19 @@ fn panic_failure_does_not_advance_the_waypoint_and_terminal_uses_terminal_labels
     let unit = &logic.objects[&PANIC_UNIT];
     assert_eq!(unit.ai_state(), AIState::Idle);
     assert_eq!(
-        unit.navigation.completed_waypoint_labels,
+        unit.motion.navigation.completed_waypoint_labels,
         vec!["PanicTerminal", "", ""]
     );
     assert!(unit.movement.path.is_empty());
     assert_eq!(unit.movement.path.cursor_ordinal(&unit.movement.path_cursor), 0);
     assert_eq!(unit.movement.target_position, None);
-    assert_eq!(unit.navigation.path_goal_position, Some(current));
-    assert_eq!(unit.navigation.requested_destination, Some(current));
-    assert_eq!(unit.navigation.queue_for_path_frame, 0);
-    assert_eq!(unit.blocking.ignored_obstacle_id, None);
-    assert!(!unit.navigation.waiting_for_path);
-    assert!(unit.blocking.retry_path);
-    assert!(unit.blocking.try_one_more_repath);
+    assert_eq!(unit.motion.navigation.path_goal_position, Some(current));
+    assert_eq!(unit.motion.navigation.requested_destination, Some(current));
+    assert_eq!(unit.motion.navigation.queue_for_path_frame, 0);
+    assert_eq!(unit.motion.blocking.ignored_obstacle_id, None);
+    assert!(!unit.motion.navigation.waiting_for_path);
+    assert!(unit.motion.blocking.retry_path);
+    assert!(unit.motion.blocking.try_one_more_repath);
     assert_eq!(
         game_engine::common::random_value::get_game_logic_random_seed_state(),
         rng_before,
@@ -641,23 +641,23 @@ fn panic_arrival_uses_selected_locomotor_close_enough_distance() {
     issue_authored_team_panic(&mut logic);
 
     let unit = logic.objects.get_mut(&PANIC_UNIT).unwrap();
-    unit.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-    unit.navigation.close_enough_dist = None;
+    unit.motion.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+    unit.motion.navigation.close_enough_dist = None;
     let binding = crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding(
         "BasicHumanLocomotor",
     )
     .expect("authored test locomotor binding");
     assert!(binding.close_enough_dist < 2.0);
-    unit.navigation.path_extra_distance = 0.0;
+    unit.motion.navigation.path_extra_distance = 0.0;
     unit.unit_ai_runtime.panic_mut().unwrap().timer = 5;
     unit.unit_ai_runtime.panic_mut().unwrap().append_goal_position = false;
     let destination = unit.get_position() + Vec3::new(binding.close_enough_dist + 0.25, 0.0, 0.0);
     unit.movement.set_path_coords(vec![destination]);
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(0);
     unit.movement.target_position = None;
-    unit.navigation.waiting_for_path = false;
-    unit.blocking.is_blocked_and_stuck = false;
-    unit.blocking.num_frames_blocked = 0;
+    unit.motion.navigation.waiting_for_path = false;
+    unit.motion.blocking.is_blocked_and_stuck = false;
+    unit.motion.blocking.num_frames_blocked = 0;
 
     let rng_before = game_engine::common::random_value::get_game_logic_random_seed_state();
     let _restore_rng = RestoreLogicRng(rng_before);
@@ -689,7 +689,7 @@ fn blocked_panic_repath_runs_before_arrival_and_timer_processing() {
     {
         let (unit, fixture_partition_unit) =
             logic.host_object_and_partition_mut(PANIC_UNIT).unwrap();
-        unit.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+        unit.motion.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
         // Require a real route recompute instead of the host's zero-hop
         // shortcut, while remaining inside the selected locomotor's threshold.
         unit.set_position_with_partition_owner(
@@ -701,9 +701,9 @@ fn blocked_panic_repath_runs_before_arrival_and_timer_processing() {
         unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(unit.movement.path.len() - 1);
         unit.set_locomotor_goal_position_on_path();
         unit.movement.target_position = None;
-        unit.navigation.waiting_for_path = false;
-        unit.blocking.is_blocked_and_stuck = true;
-        unit.blocking.num_frames_blocked = 2 * 30 + 1;
+        unit.motion.navigation.waiting_for_path = false;
+        unit.motion.blocking.is_blocked_and_stuck = true;
+        unit.motion.blocking.num_frames_blocked = 2 * 30 + 1;
         unit.unit_ai_runtime.panic_mut().unwrap().timer = 5;
         unit.unit_ai_runtime.panic_mut().unwrap().append_goal_position = false;
         assert_panic_arrival_preconditions(unit);
@@ -775,8 +775,8 @@ fn panic_waypoint_choice_and_next_rng_survive_save_load_continuation() {
         "the two-link choice after load uses the saved world's next RNG draw"
     );
     assert_eq!(
-        source.logic_random.seed_words(),
-        restored.logic_random.seed_words(),
+        source.timing.logic_random.seed_words(),
+        restored.timing.logic_random.seed_words(),
         "the continuation consumes the same owned RNG sequence after restore"
     );
 }

@@ -7,11 +7,11 @@ impl GameLogic {
     /// C++ `ThingTemplate` geometry used by `iteratePotentialCollisions`.
     /// Returns (major, minor, is_box).
     pub(crate) fn structure_place_footprint(&self, template_name: &str) -> (f32, f32, bool) {
-        if let Some(tmpl) = self.templates.get(template_name) {
+        if let Some(tmpl) = self.definitions.templates.get(template_name) {
             // Programmatic templates have no typed admitted definition; retain
             // their own authored geometry before consulting the admitted facts.
-            if tmpl.geometry_info.authored {
-                let g = &tmpl.geometry_info;
+            if tmpl.geometry.geometry_info.authored {
+                let g = &tmpl.geometry.geometry_info;
                 let is_box = matches!(g.geom_type, crate::game_logic::HostGeometryType::Box);
                 let major = g.major_radius.max(1.0);
                 let minor = if is_box {
@@ -26,7 +26,7 @@ impl GameLogic {
             }
         }
         if let Some(plan) = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.admitted_template(template_name))
         {
@@ -51,13 +51,13 @@ impl GameLogic {
     /// used by `iteratePotentialCollisions`, following the same resolution
     /// chain as `structure_place_footprint`.
     pub(crate) fn structure_place_max_height_above(&self, template_name: &str) -> f32 {
-        if let Some(tmpl) = self.templates.get(template_name) {
-            if tmpl.geometry_info.authored {
-                return tmpl.geometry_info.max_height_above_position();
+        if let Some(tmpl) = self.definitions.templates.get(template_name) {
+            if tmpl.geometry.geometry_info.authored {
+                return tmpl.geometry.geometry_info.max_height_above_position();
             }
         }
         if let Some(plan) = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.admitted_template(template_name))
         {
@@ -72,12 +72,12 @@ impl GameLogic {
     }
 
     pub(crate) fn factory_exit_widths(&self, template_name: &str) -> (f32, f32) {
-        if let Some(template) = self.templates.get(template_name) {
+        if let Some(template) = self.definitions.templates.get(template_name) {
             if let Some(widths) = template.factory_exit_widths() {
                 return widths;
             }
         }
-        self.object_content.receiving_module_content
+        self.definitions.object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.admitted_template(template_name))
             .map(|plan| {
@@ -91,14 +91,14 @@ impl GameLogic {
     }
 
     pub(crate) fn placement_preview_facts(&self, template_name: &str) -> (f32, (f32, f32)) {
-        let Some(template) = self.templates.get(template_name) else {
+        let Some(template) = self.definitions.templates.get(template_name) else {
             return (0.0, (30.0, 30.0));
         };
 
         let typed_facts = template.placement_preview_facts();
         let angle = typed_facts.map(|(angle, _)| angle).unwrap_or(0.0);
-        if template.geometry_info.authored {
-            let geometry = &template.geometry_info;
+        if template.geometry.geometry_info.authored {
+            let geometry = &template.geometry.geometry_info;
             let major = geometry.major_radius.max(1.0);
             let minor = if matches!(geometry.geom_type, crate::game_logic::HostGeometryType::Box) {
                 geometry.minor_radius.max(1.0)
@@ -127,8 +127,8 @@ impl GameLogic {
         if (*obj.geometry_info()).authored {
             return (*obj.geometry_info()).bounding_circle_radius().max(1.0);
         }
-        if obj.selection_radius > 1.0 {
-            obj.selection_radius
+        if obj.display.selection_radius > 1.0 {
+            obj.display.selection_radius
         } else {
             crate::game_logic::host_production_buildable_command_residual::STRUCTURE_PLACE_CLEARANCE
                 * 0.5

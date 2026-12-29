@@ -90,16 +90,16 @@ pub(crate) fn launch(
         .iter()
         .find(|(_, binding)| binding.as_ref() == Some(locomotor))
         .map(|(name, _)| name.as_str())?;
-    if actor.locomotor.cur_locomotor_name.as_deref() != Some(locomotor_name) {
-        actor.locomotor.cur_locomotor_name = Some(locomotor_name.to_owned());
+    if actor.motion.locomotor.cur_locomotor_name.as_deref() != Some(locomotor_name) {
+        actor.motion.locomotor.cur_locomotor_name = Some(locomotor_name.to_owned());
     }
     crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(actor, locomotor);
-    actor.physics.physics_rules.gravity = profile.gravity;
-    actor.physics.physics_mass = physics.mass;
-    actor.physics.forward_friction = physics.forward_friction;
-    actor.physics.lateral_friction = physics.lateral_friction;
-    actor.physics.z_friction = physics.z_friction;
-    actor.physics.aerodynamic_friction = physics.aerodynamic_friction;
+    actor.motion.physics.physics_rules.gravity = profile.gravity;
+    actor.motion.physics.physics_mass = physics.mass;
+    actor.motion.physics.forward_friction = physics.forward_friction;
+    actor.motion.physics.lateral_friction = physics.lateral_friction;
+    actor.motion.physics.z_friction = physics.z_friction;
+    actor.motion.physics.aerodynamic_friction = physics.aerodynamic_friction;
 
     // A missing barrel pose falls back to the platform's chassis. That
     // points across the ground for the entire initial no-turn distance.
@@ -179,17 +179,17 @@ impl MissileBody for ObjectMissileBody<'_, '_, '_, '_, '_> {
     fn state(&mut self) -> MissileBodyState<'_> {
         MissileBodyState {
             movement: &mut self.actor.movement,
-            ground_height: &mut self.actor.surface.ground_height,
-            was_airborne: &mut self.actor.physics_motion.was_airborne_last_frame,
-            precise_elevation: &mut self.actor.locomotor.precise_z_pos,
-            preferred_height: self.actor.locomotor.loco_preferred_height,
-            min_speed: self.actor.locomotor.min_speed,
-            immune_to_falling_damage: self.actor.collision.immune_to_falling_damage,
+            ground_height: &mut self.actor.motion.surface.ground_height,
+            was_airborne: &mut self.actor.motion.physics_motion.was_airborne_last_frame,
+            precise_elevation: &mut self.actor.motion.locomotor.precise_z_pos,
+            preferred_height: self.actor.motion.locomotor.loco_preferred_height,
+            min_speed: self.actor.motion.locomotor.min_speed,
+            immune_to_falling_damage: self.actor.motion.collision.immune_to_falling_damage,
         }
     }
 
     fn set_gravity(&mut self, gravity: f32) {
-        self.actor.physics.physics_rules.gravity = gravity;
+        self.actor.motion.physics.physics_rules.gravity = gravity;
     }
 
     fn raw_ground(&self, position: Vec3, fallback: f32) -> f32 {
@@ -198,7 +198,7 @@ impl MissileBody for ObjectMissileBody<'_, '_, '_, '_, '_> {
     }
 
     fn highest_surface(&self) -> f32 {
-        self.terrain.map_or(self.actor.surface.ground_height, |view| {
+        self.terrain.map_or(self.actor.motion.surface.ground_height, |view| {
             view.highest_surface(self.actor)
         })
     }
@@ -231,7 +231,7 @@ impl MissileBody for ObjectMissileBody<'_, '_, '_, '_, '_> {
     fn finish_movement(&mut self, position: Vec3, frame: u32) {
         self.actor
             .set_position_with_effects(position, frame, self.effects);
-        self.actor.physics.pending_velocity_change = Vec3::ZERO;
+        self.actor.motion.physics.pending_velocity_change = Vec3::ZERO;
     }
 }
 
@@ -405,7 +405,7 @@ mod tests {
         actor.set_position(Vec3::new(0.0, 1.0, 0.0));
         actor.set_physical_velocity(Vec3::new(0.0, -60.0, 0.0));
         actor.movement.max_speed = 60.0;
-        actor.locomotor.braking = 0.0;
+        actor.motion.locomotor.braking = 0.0;
         let mut motion = body_fixture(Vec3::new(0.0, 1.0, 0.0), true, None);
         assert!(motion.advance(
             &mut actor,
@@ -433,7 +433,7 @@ mod tests {
         actor.movement.max_speed = 60.0;
         actor.movement.acceleration = 0.0;
         actor.movement.acceleration_damaged = 0.0;
-        actor.locomotor.braking = 0.0;
+        actor.motion.locomotor.braking = 0.0;
         let mut projectile = Projectile::new(
             ObjectId(3),
             start,
@@ -675,7 +675,7 @@ mod tests {
     #[test]
     fn artillery_contact_detonates_even_when_goal_is_far_downhill() {
         let (mut shot, mut actor) = falling_projectile(Vec3::Y, Vec3::new(200.0, -60.0, 0.0));
-        actor.locomotor.cur_locomotor_name = Some("NuclearCannonShellLocomotor".into());
+        actor.motion.locomotor.cur_locomotor_name = Some("NuclearCannonShellLocomotor".into());
         let result = advance_projectile_flight(
             &mut shot, 1.0 / 30.0, true, None, None, Some(&mut actor), None, None, &mut (),
         );
@@ -701,6 +701,6 @@ mod tests {
             None
         ));
         assert_eq!(actor.get_position().y, 0.02);
-        assert!(actor.physics_motion.was_airborne_last_frame);
+        assert!(actor.motion.physics_motion.was_airborne_last_frame);
     }
 }

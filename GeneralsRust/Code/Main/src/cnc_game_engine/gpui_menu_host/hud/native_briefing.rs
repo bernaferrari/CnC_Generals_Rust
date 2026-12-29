@@ -162,11 +162,11 @@ impl CnCGameEngine {
         &self,
         window: &Window,
     ) -> Option<(Div, [i32; 4])> {
-        if !self.control_bar.native_hud() || !self.game_client.diplomacy().is_active() {
+        if !self.control.control_bar.native_hud() || !self.control.game_client.diplomacy().is_active() {
             return None;
         }
-        let host = self.gpui_menu.as_ref()?;
-        if host.hud_art.world_epoch != self.host_direct_visual_world_epoch {
+        let host = self.application.gpui_menu.as_ref()?;
+        if host.hud_art.world_epoch != self.render.host_direct_visual_world_epoch {
             return None;
         }
         let width = f32::from(window.viewport_size().width);

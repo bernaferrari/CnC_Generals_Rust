@@ -59,7 +59,7 @@ impl Object {
     pub(super) fn selected_weapon_ready_at_frame(
         &self, slot: u8, current_time: f32, frame: u32, rof: f32,
     ) -> bool {
-        let Some(weapon) = self.weapon_slot(slot) else { return false };
+        let Some(weapon) = self.armament.slot(slot) else { return false };
         let rule = self.selected_native_weapon_rule(slot);
         let name = self.weapon_name_for_slot(slot);
         if rule.is_some() || weapon.frame_clock_active {
@@ -77,12 +77,12 @@ impl Object {
         frame: u32,
         rate_of_fire: impl FnOnce(u8) -> f32,
     ) -> bool {
-        let Some(slot) = self.selected_weapon_slot() else {
+        let Some(slot) = self.armament.selected_slot() else {
             return false;
         };
         let next_frame = frame.wrapping_add(1);
         if let Some(weapon) = self
-            .weapon_slot(slot)
+            .armament.slot(slot)
             .filter(|weapon| weapon.frame_clock_active)
         {
             return next_frame >= weapon.next_fire_frame;
@@ -222,17 +222,17 @@ impl Object {
         if self.test_weapon_condition(8) {
             return self.selected_weapon_name(0);
         }
-        self.thing.template.primary_weapon_name.as_deref()
+        self.thing.template.weapons.primary_weapon_name.as_deref()
     }
 
     pub(super) fn secondary_weapon_name(&self) -> Option<&str> {
         if self.test_weapon_condition(8) {
             return self.selected_weapon_name(1);
         }
-        self.thing.template.secondary_weapon_name.as_deref().or(self
+        self.thing.template.weapons.secondary_weapon_name.as_deref().or(self
             .thing
             .template
-            .primary_weapon_name
+            .weapons.primary_weapon_name
             .as_deref())
     }
 
@@ -242,7 +242,7 @@ impl Object {
         if self.test_weapon_condition(8) {
             return self.selected_weapon_name(2);
         }
-        self.thing.template.tertiary_weapon_name.as_deref()
+        self.thing.template.weapons.tertiary_weapon_name.as_deref()
     }
 
     /// C++ `JetOrHeliReloadAmmoState::onEnter` duration: max over slots of
@@ -267,13 +267,13 @@ impl Object {
             let biased = (raw as u64 * needed as u64 / w.clip_size as u64) as u32;
             *acc = (*acc).max(biased);
         };
-        if let Some(w) = self.weapon.as_ref() {
+        if let Some(w) = self.armament.weapon.as_ref() {
             consider(w, &mut frames);
         }
-        if let Some(w) = self.secondary_weapon.as_ref() {
+        if let Some(w) = self.armament.secondary_weapon.as_deref() {
             consider(w, &mut frames);
         }
-        if let Some(w) = self.tertiary_weapon.as_ref() {
+        if let Some(w) = self.armament.tertiary_weapon.as_deref() {
             consider(w, &mut frames);
         }
         frames
@@ -312,24 +312,24 @@ impl Object {
     fn weapons_need_clip_fill(&self) -> bool {
         let short =
             |w: &Weapon| w.clip_size > 0 && w.ammo.map(|a| a < w.clip_size).unwrap_or(false);
-        self.weapon.as_ref().is_some_and(short)
-            || self.secondary_weapon.as_ref().is_some_and(short)
-            || self.tertiary_weapon.as_ref().is_some_and(short)
+        self.armament.weapon.as_ref().is_some_and(short)
+            || self.armament.secondary_weapon.as_deref().is_some_and(short)
+            || self.armament.tertiary_weapon.as_deref().is_some_and(short)
     }
 
     pub fn airfield_rearm_ready_frame(&self) -> Option<u32> {
-        self.jet_ai.airfield_rearm.map(generals_sim::airfield_rearm::AirfieldRearm::ready_frame)
+        self.aircraft.jet_ai.airfield_rearm.map(generals_sim::airfield_rearm::AirfieldRearm::ready_frame)
     }
 
     /// C++ `JetOrHeliReloadAmmoState::onEnter` — remaining-biased duration, min 1.
     pub fn begin_parked_airfield_rearm(&mut self, now: u32) {
-        if self.jet_ai.airfield_rearm.is_some() {
+        if self.aircraft.jet_ai.airfield_rearm.is_some() {
             return;
         }
         if !self.weapons_need_clip_fill() {
             return;
         }
-        self.jet_ai.airfield_rearm = Some(generals_sim::airfield_rearm::AirfieldRearm::begin(
+        self.aircraft.jet_ai.airfield_rearm = Some(generals_sim::airfield_rearm::AirfieldRearm::begin(
             now,
             self.airfield_rearm_clip_reload_frames(),
         ));
@@ -338,18 +338,18 @@ impl Object {
     /// C++ `JetOrHeliReloadAmmoState::update` progressive `setClipPercentFull`.
     /// Returns true when every clip is full.
     pub fn tick_parked_airfield_rearm(&mut self, now: u32) -> bool {
-        let Some(rearm) = self.jet_ai.airfield_rearm else {
+        let Some(rearm) = self.aircraft.jet_ai.airfield_rearm else {
             return false;
         };
         let progress = rearm.clip_fraction(now);
         let changed = [
-            self.weapon
+            self.armament.weapon
                 .as_mut()
                 .is_some_and(|w| Self::set_weapon_clip_percent_full(w, progress, false, now)),
-            self.secondary_weapon
+            self.armament.secondary_weapon
                 .as_mut()
                 .is_some_and(|w| Self::set_weapon_clip_percent_full(w, progress, false, now)),
-            self.tertiary_weapon
+            self.armament.tertiary_weapon
                 .as_mut()
                 .is_some_and(|w| Self::set_weapon_clip_percent_full(w, progress, false, now)),
         ];
@@ -357,14 +357,14 @@ impl Object {
         for (slot, did_change) in changed.into_iter().enumerate() {
             if did_change {
                 if let Some(rule) = self.borrow_selected_native_weapon_rule(slot as u8).cloned() {
-                    self.firing.weapon_instances[slot].rebuild_scatter_targets(&rule);
+                    self.armament.firing.weapon_instances[slot].rebuild_scatter_targets(&rule);
                 }
             }
         }
         if self.weapons_need_clip_fill() {
             return false;
         }
-        self.jet_ai.airfield_rearm = None;
+        self.aircraft.jet_ai.airfield_rearm = None;
         true
     }
 
@@ -372,7 +372,7 @@ impl Object {
         use generals_sim::weapon::WeaponReloadType;
 
         (0..3).filter_map(move |slot| {
-            let weapon = self.weapon_slot(slot)?;
+            let weapon = self.armament.slot(slot)?;
             let rule = self.borrow_selected_native_weapon_rule(slot)?;
             (rule.reload_type == WeaponReloadType::ReturnToBaseToReload).then_some((slot, weapon))
         })
@@ -401,19 +401,19 @@ impl Object {
     pub fn is_out_of_ammo(&self) -> bool {
         let slot_out = |w: &Weapon| w.ammo == Some(0) && !w.reloading_clip;
         let mut any = false;
-        if let Some(w) = self.weapon.as_ref() {
+        if let Some(w) = self.armament.weapon.as_ref() {
             any = true;
             if !slot_out(w) {
                 return false;
             }
         }
-        if let Some(w) = self.secondary_weapon.as_ref() {
+        if let Some(w) = self.armament.secondary_weapon.as_deref() {
             any = true;
             if !slot_out(w) {
                 return false;
             }
         }
-        if let Some(w) = self.tertiary_weapon.as_ref() {
+        if let Some(w) = self.armament.tertiary_weapon.as_deref() {
             any = true;
             if !slot_out(w) {
                 return false;
@@ -427,14 +427,14 @@ impl Object {
         if !self.is_out_of_special_reload_ammo(frame) {
             return false;
         }
-        if self.flights.return_to_base_requested {
+        if self.aircraft.flights.return_to_base_requested {
             return true;
         }
-        if self.jet_ai.allow_interrupt_for_reload || self.jet_ai.has_pending_command {
+        if self.aircraft.jet_ai.allow_interrupt_for_reload || self.aircraft.jet_ai.has_pending_command {
             return true;
         }
         matches!(self.ai_state(), AIState::Idle)
-            && self.target.is_none()
+            && self.targeting.target.is_none()
             && !self.is_hunting()
             && self.active_guard_position().is_none()
             && self.active_guard_target().is_none()
@@ -446,7 +446,7 @@ impl Object {
             selected[usize::from(slot)] = true;
         }
         for (slot, rearm) in (0..3).zip(selected) {
-            if rearm && let Some(weapon) = self.weapon_slot_mut(slot) {
+            if rearm && let Some(weapon) = self.armament.slot_mut(slot) {
                 Self::rearm_weapon_full(weapon);
             }
         }
@@ -481,7 +481,7 @@ impl Object {
         dist: f32,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
     ) -> bool {
-        let Some(weapon) = self.weapon_slot(slot) else {
+        let Some(weapon) = self.armament.slot(slot) else {
             return false;
         };
         let range_multiplier = solo_set.map_or_else(
@@ -548,7 +548,7 @@ impl Object {
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
     ) -> bool {
         if other.is_kind_of(KindOf::Bridge) {
-            let Some(weapon) = self.weapon_slot(slot) else {
+            let Some(weapon) = self.armament.slot(slot) else {
                 return false;
             };
             let range_multiplier = solo_set.map_or_else(
@@ -562,7 +562,7 @@ impl Object {
                     + 1e-3
             };
             let pos = other.get_position();
-            let half = other.selection_radius.max(20.0);
+            let half = other.display.selection_radius.max(20.0);
             let a = glam::Vec3::new(pos.x - half, pos.y, pos.z);
             let b = glam::Vec3::new(pos.x + half, pos.y, pos.z);
             let source = self.get_position();
@@ -615,7 +615,7 @@ impl Object {
     }
 
     fn slot_is_contact_weapon(&self, slot: u8) -> bool {
-        let Some(weapon) = self.weapon_slot(slot) else {
+        let Some(weapon) = self.armament.slot(slot) else {
             return false;
         };
         // C++ Weapon.cpp:531 isContactWeapon: authored range only.
@@ -663,7 +663,7 @@ impl Object {
     /// C++ `WeaponSet::isAnyWithinTargetPitch` (WeaponSet.cpp:406-419).
     /// Unlimited peels pass; if any candidate is loft-limited, one must fit.
     pub fn is_any_within_target_pitch_for_slots(&self, victim: &Object, slots: &[u8]) -> bool {
-        let mut installed = slots.iter().copied().filter(|&slot| self.weapon_slot(slot).is_some());
+        let mut installed = slots.iter().copied().filter(|&slot| self.armament.slot(slot).is_some());
         let Some(first) = installed.next() else {
             return true;
         };
@@ -681,7 +681,7 @@ impl Object {
         if !container.is_garrison_contain() || !container.is_enclosing_garrison_container() {
             return None;
         }
-        let bd = container.building_data.as_ref()?;
+        let bd = container.work.building_data.as_ref()?;
         if bd.garrison_fire_points.is_empty() {
             return None;
         }
@@ -721,18 +721,18 @@ impl Object {
     /// C++ Weapon::hasLeechRange residual for one concrete slot.
     pub fn leech_range_active_for_slot(&self, slot: u8) -> bool {
         match slot {
-            0 => self.firing.leech_range_active_primary,
-            1 => self.firing.leech_range_active_secondary,
-            2 => self.firing.leech_range_active_tertiary,
+            0 => self.armament.firing.leech_range_active_primary,
+            1 => self.armament.firing.leech_range_active_secondary,
+            2 => self.armament.firing.leech_range_active_tertiary,
             _ => false,
         }
     }
 
     /// C++ Weapon::hasLeechRange residual for any occupied weapon slot.
     pub fn leech_range_active(&self) -> bool {
-        self.firing.leech_range_active_primary
-            || self.firing.leech_range_active_secondary
-            || self.firing.leech_range_active_tertiary
+        self.armament.firing.leech_range_active_primary
+            || self.armament.firing.leech_range_active_secondary
+            || self.armament.firing.leech_range_active_tertiary
     }
 
     /// Range and motion portion of canPursue, after the world's turret and computer checks.
@@ -740,8 +740,8 @@ impl Object {
         // C++ canPursue calls Weapon::isTooClose, which uses the template's
         // rationalized minimum (AIStates.cpp:2361; Weapon.cpp:2211-2222).
         if let Some(w) = self
-            .selected_weapon_slot()
-            .and_then(|slot| self.weapon_slot(slot))
+            .armament.selected_slot()
+            .and_then(|slot| self.armament.slot(slot))
         {
             let minimum_range = generals_sim::weapon::minimum_attack_range(w.min_range);
             if minimum_range > 0.0 && self.distance_to_object(victim) < minimum_range {
@@ -770,26 +770,26 @@ impl Object {
 
     /// C++ `AIUpdateInterface::setLocomotorGoalOrientation`.
     pub fn set_locomotor_goal_orientation(&mut self, angle: f32) {
-        self.locomotor.locomotor_goal_type = LocoGoalType::Angle;
-        self.locomotor.locomotor_goal_angle = angle;
+        self.motion.locomotor.locomotor_goal_type = LocoGoalType::Angle;
+        self.motion.locomotor.locomotor_goal_angle = angle;
     }
 
     /// C++ `AIUpdateInterface::setLocomotorGoalPositionExplicit`.
     pub fn set_locomotor_goal_position_explicit(&mut self, pos: glam::Vec3) {
-        self.locomotor.locomotor_goal_type = LocoGoalType::PositionExplicit;
+        self.motion.locomotor.locomotor_goal_type = LocoGoalType::PositionExplicit;
         self.movement.target_position = Some(pos);
     }
 
     /// C++ `AIUpdateInterface::setLocomotorGoalNone`.
     pub fn set_locomotor_goal_none(&mut self) {
-        self.locomotor.locomotor_goal_type = LocoGoalType::None;
+        self.motion.locomotor.locomotor_goal_type = LocoGoalType::None;
     }
 
     /// C++ `AIUpdateInterface::setLocomotorGoalPositionOnPath`.
     /// Type only. The path nodes stay on `movement.path`.
     pub fn set_locomotor_goal_position_on_path(&mut self) {
-        self.locomotor.locomotor_goal_type = LocoGoalType::PositionOnPath;
-        self.locomotor.locomotor_goal_angle = 0.0;
+        self.motion.locomotor.locomotor_goal_type = LocoGoalType::PositionOnPath;
+        self.motion.locomotor.locomotor_goal_angle = 0.0;
     }
 
     /// C++ `AIFaceState::update` goal select — ANGLE vs POSITION_EXPLICIT.
@@ -855,17 +855,17 @@ mod tests {
             template.add_kind_of(KindOf::Aircraft);
             template.bind_native_weapon_row([Some(first), Some(second), Some(&manual)]);
             let mut aircraft = Object::new(template, id, Team::USA);
-            aircraft.weapon = Some(Weapon::from_definition_at(first, 0));
-            aircraft.secondary_weapon = Some(Weapon::from_definition_at(second, 0));
-            aircraft.tertiary_weapon = Some(Weapon::from_definition_at(&manual, 0));
+            aircraft.armament.weapon = Some(Weapon::from_definition_at(first, 0));
+            aircraft.armament.secondary_weapon = Some(Box::new(Weapon::from_definition_at(second, 0)));
+            aircraft.armament.tertiary_weapon = Some(Box::new(Weapon::from_definition_at(&manual, 0)));
             aircraft.status.airborne_target = true;
             aircraft.set_ai_state(
                 AIState::Idle,
                 0,
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             );
-            aircraft.weapon_slot_mut(0).unwrap().ammo = Some(0);
-            aircraft.weapon_slot_mut(2).unwrap().ammo = Some(0);
+            aircraft.armament.slot_mut(0).unwrap().ammo = Some(0);
+            aircraft.armament.slot_mut(2).unwrap().ammo = Some(0);
             aircraft
         };
         let mut world = GameLogic::new();
@@ -878,7 +878,7 @@ mod tests {
             assert!(aircraft.needs_return_to_base_rearm());
             assert_eq!(aircraft.tick_jet_ai_update(4), JetAiTickAction::None);
 
-            let secondary = aircraft.weapon_slot_mut(1).unwrap();
+            let secondary = aircraft.armament.slot_mut(1).unwrap();
             secondary.ammo = Some(0);
             secondary.next_fire_frame = 6;
             secondary.frame_clock_active = true;
@@ -886,9 +886,9 @@ mod tests {
             assert_eq!(aircraft.tick_jet_ai_update(5), JetAiTickAction::None);
             assert_eq!(aircraft.tick_jet_ai_update(6), JetAiTickAction::ReturnToBase);
             assert!(aircraft.rearm_return_to_base_weapons());
-            assert_eq!(aircraft.weapon_slot(0).unwrap().ammo, Some(2));
-            assert_eq!(aircraft.weapon_slot(1).unwrap().ammo, Some(2));
-            assert_eq!(aircraft.weapon_slot(2).unwrap().ammo, Some(0));
+            assert_eq!(aircraft.armament.slot(0).unwrap().ammo, Some(2));
+            assert_eq!(aircraft.armament.slot(1).unwrap().ammo, Some(2));
+            assert_eq!(aircraft.armament.slot(2).unwrap().ammo, Some(0));
         });
         world.with_own_services(|| {
             let aircraft = peer.objects.get_mut(&id).unwrap();
@@ -910,13 +910,13 @@ mod tests {
         br_t.add_kind_of(KindOf::Attackable);
         let mut atk = Object::new(atk_t, ObjectId(1), Team::USA);
         let mut bridge = Object::new(br_t, ObjectId(2), Team::Neutral);
-        atk.weapon = Some(Weapon {
+        atk.armament.weapon = Some(Weapon {
             range: 30.0,
             damage: 10.0,
             ..Weapon::default()
         });
         bridge.set_position(Vec3::new(100.0, 0.0, 0.0));
-        bridge.selection_radius = 80.0;
+        bridge.display.selection_radius = 80.0;
         // Standing on the near abutment (x=20). Mid-span is 80 wu away (out of
         // range 30); C++ accepts the nearer end at x=20.
         atk.set_position(Vec3::new(20.0, 0.0, 0.0));
@@ -940,7 +940,7 @@ mod tests {
 
         let mut atk_t = ThingTemplate::new("SuicideAtk");
         atk_t.add_kind_of(KindOf::Infantry);
-        atk_t.geometry_info = HostGeometryInfo {
+        atk_t.geometry.geometry_info = HostGeometryInfo {
             geom_type: HostGeometryType::Cylinder,
             is_small: true,
             height: 8.0,
@@ -948,11 +948,11 @@ mod tests {
             minor_radius: 2.0,
             authored: true,
         };
-        atk_t.primary_weapon_name = Some("TerroristSuicideWeapon".to_string());
+        atk_t.weapons.primary_weapon_name = Some("TerroristSuicideWeapon".to_string());
         let mut bld_t = ThingTemplate::new("WideBunker");
         bld_t.add_kind_of(KindOf::Structure);
         bld_t.add_kind_of(KindOf::Immobile);
-        bld_t.geometry_info = HostGeometryInfo {
+        bld_t.geometry.geometry_info = HostGeometryInfo {
             geom_type: HostGeometryType::Box,
             is_small: false,
             height: 20.0,
@@ -962,7 +962,7 @@ mod tests {
         };
         let mut atk = Object::new(atk_t, ObjectId(1), Team::GLA);
         let mut bld = Object::new(bld_t, ObjectId(2), Team::USA);
-        atk.weapon = Some(Weapon {
+        atk.armament.weapon = Some(Weapon {
             range: 5.0,
             damage: 500.0,
             ..Weapon::default()
@@ -988,9 +988,9 @@ mod tests {
     fn contact_weapon_is_range_only_not_name_heuristic() {
         use crate::game_logic::{Team, ThingTemplate, Weapon};
         let mut t = ThingTemplate::new("LongSuicideAtk");
-        t.primary_weapon_name = Some("SuicideLongRangeTest".to_string());
+        t.weapons.primary_weapon_name = Some("SuicideLongRangeTest".to_string());
         let mut atk = Object::new(t, ObjectId(1), Team::GLA);
-        atk.weapon = Some(Weapon {
+        atk.armament.weapon = Some(Weapon {
             range: 200.0,
             ..Weapon::default()
         });
@@ -998,7 +998,7 @@ mod tests {
             !atk.slot_is_contact_weapon(0),
             "long authored range must not be contact just because of a suicide-like name"
         );
-        atk.weapon = Some(Weapon {
+        atk.armament.weapon = Some(Weapon {
             range: 5.0,
             ..Weapon::default()
         });
@@ -1012,7 +1012,7 @@ mod tests {
 
         let mut atk_t = ThingTemplate::new("CrusaderGun");
         atk_t.add_kind_of(KindOf::Vehicle);
-        atk_t.primary_weapon_name = Some("CrusaderTankGun".to_string());
+        atk_t.weapons.primary_weapon_name = Some("CrusaderTankGun".to_string());
         let mut vic_t = ThingTemplate::new("HighVic");
         vic_t.add_kind_of(KindOf::Infantry);
         let mut atk = Object::new(atk_t, ObjectId(1), Team::USA);
@@ -1046,7 +1046,7 @@ mod tests {
         vic_t.add_kind_of(KindOf::Infantry);
         let mut atk = Object::new(atk_t, ObjectId(1), Team::USA);
         let mut vic = Object::new(vic_t, ObjectId(2), Team::GLA);
-        atk.weapon = Some(Weapon {
+        atk.armament.weapon = Some(Weapon {
             range: 40.0,
             damage: 10.0,
             ..Weapon::default()
@@ -1068,7 +1068,7 @@ mod tests {
         let mut object = Object::new(t, ObjectId(1), Team::USA);
         // C++ facing needs a current Locomotor (Locomotor.cpp locoUpdate_moveTowardsAngle).
         crate::fixture_content::locomote(&mut object, &["Surfaces = GROUND", "Speed = 30", "Acceleration = 100", "TurnRate = 180"]);
-        object.locomotor.min_speed = 0.0;
+        object.motion.locomotor.min_speed = 0.0;
         object.movement.turn_rate = 0.3;
         let mut world = crate::game_logic::GameLogic::new();
         world.objects.insert(ObjectId(1), object);
@@ -1081,7 +1081,7 @@ mod tests {
         );
         world.update_movement_for_test(&[ObjectId(1)], 1.0 / 30.0);
         let object = world.objects.get(&ObjectId(1)).unwrap();
-        assert_eq!(object.locomotor.locomotor_goal_type, LocoGoalType::Angle);
+        assert_eq!(object.motion.locomotor.locomotor_goal_type, LocoGoalType::Angle);
         assert!(object.get_orientation().abs() > 1e-4);
         assert!(object.relative_angle_2d_to(goal).abs() > FACE_REL_THRESH_RAD);
     }
@@ -1090,13 +1090,13 @@ mod tests {
         let mut t = ThingTemplate::new("FaceJet");
         t.add_kind_of(KindOf::Aircraft);
         let mut object = Object::new(t, ObjectId(2), Team::USA);
-        object.locomotor.min_speed = 20.0;
+        object.motion.locomotor.min_speed = 20.0;
         let mut world = crate::game_logic::GameLogic::new();
         world.objects.insert(ObjectId(2), object);
         let goal = Vec3::new(0.0, 0.0, 40.0);
         assert!(world.private_face_position(ObjectId(2), goal));
         let object = world.objects.get(&ObjectId(2)).unwrap();
-        assert_eq!(object.locomotor.locomotor_goal_type, LocoGoalType::PositionExplicit);
+        assert_eq!(object.motion.locomotor.locomotor_goal_type, LocoGoalType::PositionExplicit);
         assert_eq!(object.movement.target_position, Some(goal));
         assert_eq!(object.get_orientation(), 0.0);
     }
@@ -1107,7 +1107,7 @@ mod tests {
         let mut object = Object::new(t, ObjectId(3), Team::USA);
         // C++ facing needs a current Locomotor (Locomotor.cpp locoUpdate_moveTowardsAngle).
         crate::fixture_content::locomote(&mut object, &["Surfaces = GROUND", "Speed = 30", "Acceleration = 100", "TurnRate = 180"]);
-        object.locomotor.min_speed = 0.0;
+        object.motion.locomotor.min_speed = 0.0;
         object.set_face_can_turn_in_place(true);
         object.set_face_active(true);
         object.movement.turn_rate = 0.4;
@@ -1116,7 +1116,7 @@ mod tests {
         let goal = Vec3::new(0.0, 0.0, 10.0);
         let mut still = true;
         for frame in 1..=200 {
-            world.frame = frame;
+            world.timing.frame = frame;
             still = world
                 .objects
                 .get_mut(&ObjectId(3))

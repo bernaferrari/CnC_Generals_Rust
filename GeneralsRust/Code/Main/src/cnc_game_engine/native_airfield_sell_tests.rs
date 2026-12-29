@@ -76,7 +76,7 @@ End
         true,
     ));
     world.require_native_drawable_owner();
-    world.frame = 40;
+    world.timing.frame = 40;
     world
 }
 
@@ -162,16 +162,16 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
     assert_eq!((rack, jet), (peer_rack, peer_jet));
     for (owner, airfield, aircraft) in [(&mut world, rack, jet), (&mut peer, peer_rack, peer_jet)] {
         let object = owner.objects.get_mut(&aircraft).unwrap();
-        object.surface.ground_height = 12.;
-        object.surface.ground_height_from_terrain = true;
-        object.health.current = 35.;
+        object.motion.surface.ground_height = 12.;
+        object.motion.surface.ground_height_from_terrain = true;
+        object.active_body_ledger.health.current = 35.;
         assert!(!object.is_above_terrain());
         // This is the actual source parking reservation operation, not a raw
         // contained_by assignment, guessed name, or fabricated reservation map.
         assert!(owner.reserve_produced_aircraft_parking_space_for_test(airfield, aircraft));
         let object = &owner.objects[&aircraft];
         assert_eq!(object.owner_player_id, Some(0));
-        assert_eq!(object.producer_id, Some(airfield));
+        assert_eq!(object.work.producer_id, Some(airfield));
         assert_eq!(owner.aircraft_parking_stall(aircraft), Some(0));
     }
     let peer_source = peer.current_native_slave_source(peer_jet, 0).unwrap();
@@ -222,7 +222,7 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
             ).unwrap());
             let object = &world.objects[&jet];
             assert_eq!(
-                object.health.current, 0.,
+                object.active_body_ledger.health.current, 0.,
                 "sale must use Body kill, not direct destroy"
             );
             assert!(object.status.effectively_dead);
@@ -231,13 +231,13 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
                 object.status.destroyed,
                 "authored InstantDeath queued removal"
             );
-            assert_eq!(object.last_damage_timestamp, Some(40));
+            assert_eq!(object.active_body_ledger.last_damage_timestamp, Some(40));
             assert_eq!(
-                object.damage.last_damage_source, None,
+                object.condition.damage.last_damage_source, None,
                 "Object::kill has INVALID_ID source"
             );
             assert_eq!(
-                object.last_damage_info_type,
+                object.active_body_ledger.last_damage_info_type,
                 Some(crate::game_logic::combat::DamageType::Unresistable)
             );
             assert_eq!(
@@ -245,7 +245,7 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
                 crate::game_logic::host_usa_pilot::HostDeathType::Normal
             );
             assert_eq!(object.get_position(), jet_position);
-            assert_eq!(world.objects[&unrelated].health.current, 40.);
+            assert_eq!(world.objects[&unrelated].active_body_ledger.health.current, 40.);
             assert!(!world.objects[&unrelated].status.on_die_started);
             let dead_source = world.current_native_slave_source(jet, 0).unwrap();
             assert_eq!(
@@ -261,7 +261,7 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
                 assert!(world.objects.ordered_ids().contains(&id));
                 assert!(
                     queued
-                        .direct_host_drawables
+                        .poses.direct_host_drawables
                         .iter()
                         .any(|row| { row.object.id == id && row.object.destroyed && row.resident })
                 );
@@ -269,7 +269,7 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
                 assert!(runtime.poses.has_drawable_lifetime(id.0));
             }
             assert!(world.has_pending_object_removals());
-            assert_eq!(peer.objects[&peer_jet].health.current, 35.);
+            assert_eq!(peer.objects[&peer_jet].active_body_ledger.health.current, 35.);
             assert!(!peer.objects[&peer_jet].status.on_die_started);
             assert!(!peer.objects[&peer_rack].status.sold);
             world
@@ -287,7 +287,7 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
                 assert!(!world.objects.ordered_ids().contains(&id));
                 assert!(
                     !retired
-                        .direct_host_drawables
+                        .poses.direct_host_drawables
                         .iter()
                         .any(|row| row.object.id == id)
                 );
@@ -301,7 +301,7 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
             assert_eq!(runtime.drawables.binding_key(EPOCH, rack.0), Some(rack_key));
             assert!(
                 retired
-                    .direct_host_drawables
+                    .poses.direct_host_drawables
                     .iter()
                     .any(|row| row.object.id == rack)
             );
@@ -343,7 +343,7 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
                     .truncate(),
                 jet_position + Vec3::X * 300.
             );
-            assert_eq!(peer.objects[&peer_jet].health.current, 35.);
+            assert_eq!(peer.objects[&peer_jet].active_body_ledger.health.current, 35.);
             assert!(!peer.has_pending_object_removals());
             let mut peer_audio = game_engine::common::audio::AudioManager::new();
             peer_audio.init();
@@ -355,7 +355,7 @@ fn actual_airfield_sale_runs_body_die_before_native_retirement_and_checks_the_en
                     ..Default::default()
                 },
             ).unwrap());
-            assert_eq!(peer.objects[&peer_jet].health.current, 0.);
+            assert_eq!(peer.objects[&peer_jet].active_body_ledger.health.current, 0.);
             assert_eq!(
                 runtime.drawables.binding_key(EPOCH + 1, peer_jet.0),
                 Some(peer_key)

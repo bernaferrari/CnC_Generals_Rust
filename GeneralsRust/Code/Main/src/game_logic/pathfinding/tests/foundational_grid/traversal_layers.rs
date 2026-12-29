@@ -146,13 +146,13 @@ fn long_chassis_reaches_a_low_bridge_from_either_bank_without_clipping_its_rails
     let ground = PathfindLayerEnum::Ground as u8;
     let mut template = ThingTemplate::new("BridgeDozer");
     template.add_kind_of(KindOf::Vehicle).set_health(100.);
-    template.geometry_info.authored = true;
-    template.geometry_info.geom_type = HostGeometryType::Box;
-    template.geometry_info.major_radius = 17.;
-    template.geometry_info.minor_radius = 10.;
+    template.geometry.geometry_info.authored = true;
+    template.geometry.geometry_info.geom_type = HostGeometryType::Box;
+    template.geometry.geometry_info.major_radius = 17.;
+    template.geometry.geometry_info.minor_radius = 10.;
     let mut mover = Object::new(template, ObjectId(85), Team::USA);
-    mover.locomotor.loco_appearance = LocomotorAppearance::Treads;
-    mover.pathfind_layer = ground;
+    mover.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    mover.motion.pathfind_layer = ground;
     let march = |grid: &PathfindingGrid, mover: &Object, a, b| {
         grid.march_contact(mover, a, b, MotionRules::Enhanced)
     };
@@ -448,8 +448,8 @@ fn deck_occupancy_does_not_block_roadbed() {
     let mut on_deck = Object::new(deck_t, ObjectId(10), Team::USA);
     on_deck.set_position(Vec3::new(world.x, 20.0, world.z));
     // C++ Object::setLayer places the deck unit on the bridge layer.
-    on_deck.pathfind_layer = layer as u8;
-    on_deck.selection_radius = 1.0;
+    on_deck.motion.pathfind_layer = layer as u8;
+    on_deck.display.selection_radius = 1.0;
     on_deck.owner_player_id = Some(1);
     objects.admit(on_deck.id, on_deck);
     g.update_dynamic_obstacles_after_creation_events(
@@ -484,7 +484,7 @@ fn deck_occupancy_does_not_block_roadbed() {
     ground_t.add_kind_of(KindOf::Vehicle);
     let mut on_ground = Object::new(ground_t, ObjectId(11), Team::China);
     on_ground.set_position(Vec3::new(world.x, 0.0, world.z));
-    on_ground.selection_radius = 1.0;
+    on_ground.display.selection_radius = 1.0;
     on_ground.owner_player_id = Some(2);
     objects.admit(on_ground.id, on_ground);
     g.update_dynamic_obstacles_after_creation_events(

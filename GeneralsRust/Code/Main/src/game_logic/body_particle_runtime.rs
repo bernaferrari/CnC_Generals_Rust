@@ -34,7 +34,7 @@ pub(crate) fn update_body_auto_particles(
     let yaw = object.get_orientation();
     let aflame = object.has_object_status_bit("AFLAME")
         || object
-            .damage.fire_spread
+            .condition.damage.fire_spread
             .as_ref()
             .is_some_and(|spread| spread.is_aflame());
     let mut receiving_source = source.cloned();

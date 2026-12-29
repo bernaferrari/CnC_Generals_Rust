@@ -16,7 +16,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         let Some(module) = self.objects.get(&mine)
-            .and_then(|object| object.thing().template.receiving_object_definition.as_deref())
+            .and_then(|object| object.thing().template.modules.receiving_object_definition.as_deref())
             .and_then(|definition| definition.behavior_modules.iter()
                 .find(|module| module.class_name.eq_ignore_ascii_case("MinefieldBehavior")))
         else {
@@ -46,11 +46,11 @@ impl GameLogic {
         let Some((position, generation)) = self
             .objects
             .get(&id)
-            .map(|object| (object.get_position(), object.visual_object_generation))
+            .map(|object| (object.get_position(), object.display.visual_object_generation))
         else {
             return Ok(());
         };
-        let epoch = self.visual_world_epoch;
+        let epoch = self.view.visual_world_epoch;
         if let Some(weapon) = weapon {
             self.fire_owned_temporary_weapon_at(id, weapon, position, effects)?;
         }
@@ -87,7 +87,7 @@ impl GameLogic {
         if !mine.is_alive() {
             return Ok(false);
         }
-        let Some(data) = mine.mine_data.as_ref() else {
+        let Some(data) = mine.effects.mine_data.as_ref() else {
             return Ok(false);
         };
         if data.detonated || !can_clear_mine_kind(data.kind) {
@@ -110,12 +110,12 @@ impl GameLogic {
             let amount = self
                 .objects
                 .get(&mine_id)
-                .map(|obj| obj.health.current - MINE_MIN_HEALTH)
+                .map(|obj| obj.active_body_ledger.health.current - MINE_MIN_HEALTH)
                 .unwrap_or(0.0);
             self.apply_guarded_mine_body_drain_with_effects(mine_id, amount, effects)?;
             if let Some(obj) = self.objects.get_mut(&mine_id) {
-                let synced_health = obj.health.current;
-                if let Some(md) = obj.mine_data.as_mut() {
+                let synced_health = obj.active_body_ledger.health.current;
+                if let Some(md) = obj.effects.mine_data.as_mut() {
                     // CPP disarm's count reset follows the guarded damage callback.
                     let _ = md.disarm_regenerating_pad();
                     md.last_synced_health = Some(synced_health);
@@ -124,7 +124,7 @@ impl GameLogic {
                 obj.set_status_masked(true);
             }
         } else if let Some(obj) = self.objects.get_mut(&mine_id) {
-            if let Some(md) = obj.mine_data.as_mut() {
+            if let Some(md) = obj.effects.mine_data.as_mut() {
                 md.detonated = true;
                 md.proximity_enabled = false;
                 md.detonate_at_frame = None;
@@ -146,13 +146,13 @@ impl GameLogic {
         }
 
         if let Some(clearer) = self.objects.get_mut(&clearer_id) {
-            if clearer.target == Some(mine_id) {
-                clearer.target = None;
+            if clearer.targeting.target == Some(mine_id) {
+                clearer.targeting.target = None;
             }
             if matches!(clearer.ai_state(), AIState::Attacking | AIState::Moving) {
                 clearer.set_ai_state(
                     AIState::Idle,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
                 {}
@@ -185,7 +185,7 @@ impl GameLogic {
         }
         if !mine.is_alive() && !matches!(reason, HostMineDetonateReason::Killed) {
             // Last detonateOnce of a 0-HP non-regen pad still fires + destroyObject.
-            let last_virtual = mine.mine_data.as_ref().is_some_and(|md| {
+            let last_virtual = mine.effects.mine_data.as_ref().is_some_and(|md| {
                 matches!(
                     md.kind,
                     crate::game_logic::host_mines::HostMineKind::LandMine
@@ -195,7 +195,7 @@ impl GameLogic {
                 return Ok(false);
             }
         }
-        let Some(data) = mine.mine_data.as_ref() else {
+        let Some(data) = mine.effects.mine_data.as_ref() else {
             return Ok(false);
         };
         if data.detonated {
@@ -210,7 +210,7 @@ impl GameLogic {
             // SlowDeathBehavior, not a hard-coded mine splash, owns the
             // explosion and its delay, weapon, FX and damage callbacks.
             if let Some(mine) = self.objects.get_mut(&mine_id) {
-                if let Some(data) = mine.mine_data.as_mut() {
+                if let Some(data) = mine.effects.mine_data.as_mut() {
                     data.detonated = true;
                 }
             }
@@ -233,7 +233,7 @@ impl GameLogic {
                             self.observations.support.mine_timed_detonations = self.observations.support.mine_timed_detonations.saturating_add(1);
                         }
                     }
-                    HostMineDetonateReason::Manual | HostMineDetonateReason::Killed => self.warheads.mine_manual_detonations = self.warheads.mine_manual_detonations.saturating_add(1),
+                    HostMineDetonateReason::Manual | HostMineDetonateReason::Killed => self.weapons.warheads.mine_manual_detonations = self.weapons.warheads.mine_manual_detonations.saturating_add(1),
                 }
             }
             return Ok(killed);
@@ -245,7 +245,7 @@ impl GameLogic {
             data.kind,
             crate::game_logic::host_mines::HostMineKind::DemoTrap
         )
-        .then(|| mine.thing().template.receiving_object_definition.as_ref())
+        .then(|| mine.thing().template.modules.receiving_object_definition.as_ref())
         .flatten()
         .and_then(|definition| {
             definition
@@ -270,7 +270,7 @@ impl GameLogic {
         let mine_team = mine.team;
         let mine_pos = mine.get_position();
         let producer = data.producer_id;
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let blast_pos = blast_at.unwrap_or(mine_pos);
 
         // C++ DemoTrapUpdate.cpp:136-141, 240-251: selecting the detonation
@@ -284,7 +284,7 @@ impl GameLogic {
             && !data.demo_trap_warning_ready(frame)
         {
             if let Some(obj) = self.objects.get_mut(&mine_id) {
-                if let Some(md) = obj.mine_data.as_mut() {
+                if let Some(md) = obj.effects.mine_data.as_mut() {
                     let _ = md.arm_demo_trap_warning(frame);
                 }
             }
@@ -294,7 +294,7 @@ impl GameLogic {
                     .with_position(mine_pos)
                     .with_priority(180),
             );
-            let _ = self.combat_particles.spawn(
+            let _ = self.weapons.combat_particles.spawn(
                 CombatParticleKind::WeaponImpact,
                 mine_pos,
                 frame,
@@ -306,7 +306,7 @@ impl GameLogic {
 
         // Mark detonated before applying damage.
         if let Some(obj) = self.objects.get_mut(&mine_id) {
-            if let Some(md) = obj.mine_data.as_mut() {
+            if let Some(md) = obj.effects.mine_data.as_mut() {
                 md.detonated = true;
             }
         }
@@ -325,8 +325,8 @@ impl GameLogic {
                 }
             }
             HostMineDetonateReason::Manual | HostMineDetonateReason::Killed => {
-                self.warheads.mine_manual_detonations =
-                    self.warheads.mine_manual_detonations.saturating_add(1);
+                self.weapons.warheads.mine_manual_detonations =
+                    self.weapons.warheads.mine_manual_detonations.saturating_add(1);
             }
         }
 
@@ -364,7 +364,7 @@ impl GameLogic {
                     continue;
                 }
                 let chain_pad = land_mine_pad_takes_splash(victim);
-                if victim.mine_data.is_some() && !chain_pad {
+                if victim.effects.mine_data.is_some() && !chain_pad {
                     continue;
                 }
                 if victim.team == mine_team && !hit_allies {
@@ -408,7 +408,7 @@ impl GameLogic {
                             destroy_ids.push((
                                 vid,
                                 mine_team,
-                                std::sync::Arc::downgrade(&victim.visual_draw_identity_token),
+                                std::sync::Arc::downgrade(&victim.display.visual_draw_identity_token),
                             ));
                         }
                     } else if chain_pad {
@@ -423,11 +423,11 @@ impl GameLogic {
 
         // Chem DemoTrap: spawn MediumPoisonField at detonation.
         if is_demo_trap && demo_profile.spawns_poison() {
-            let _ = self.contamination.toxin_tractor.spawn_medium_field(
+            let _ = self.weapons.contamination.toxin_tractor.spawn_medium_field(
                 mine_id,
                 mine_team,
                 blast_pos,
-                self.frame,
+                self.timing.frame,
                 demo_profile.poison_anthrax_tier(),
             );
         }
@@ -440,10 +440,10 @@ impl GameLogic {
                     .with_position(blast_pos)
                     .with_priority(190),
             );
-            let _ = self.combat_particles.spawn(
+            let _ = self.weapons.combat_particles.spawn(
                 CombatParticleKind::WeaponImpact,
                 blast_pos,
-                self.frame,
+                self.timing.frame,
                 Some(mine_id),
                 None,
             );
@@ -458,7 +458,7 @@ impl GameLogic {
         for (vid, killer, victim_birth) in destroy_ids {
             if !self.objects.get(&vid).is_some_and(|victim| {
                 victim_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &victim.visual_draw_identity_token,
+                    &victim.display.visual_draw_identity_token,
                 ))
             }) {
                 continue;
@@ -469,7 +469,7 @@ impl GameLogic {
             )?;
             if self.objects.get(&vid).is_some_and(|victim| {
                 victim_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &victim.visual_draw_identity_token,
+                    &victim.display.visual_draw_identity_token,
                 ))
             }) {
                 self.mark_object_for_destruction_with_effects(vid, Some(killer), effects)?;
@@ -497,7 +497,7 @@ impl GameLogic {
         let neutron_blast = self
             .objects
             .get(&mine_id)
-            .and_then(|o| o.mine_data.as_ref())
+            .and_then(|o| o.effects.mine_data.as_ref())
             .is_some_and(|md| md.neutron_blast);
         if neutron_blast {
             let destroy_ids = self.apply_neutron_mine_blast(mine_id, blast_pos, mine_team);
@@ -508,17 +508,17 @@ impl GameLogic {
                     .with_position(blast_pos)
                     .with_priority(190),
             );
-            let _ = self.combat_particles.spawn(
+            let _ = self.weapons.combat_particles.spawn(
                 CombatParticleKind::WeaponImpact,
                 blast_pos,
-                self.frame,
+                self.timing.frame,
                 Some(mine_id),
                 None,
             );
             for (vid, killer, victim_birth) in destroy_ids {
                 if !self.objects.get(&vid).is_some_and(|victim| {
                     victim_birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &victim.visual_draw_identity_token,
+                        &victim.display.visual_draw_identity_token,
                     ))
                 }) {
                     continue;
@@ -528,7 +528,7 @@ impl GameLogic {
                 )?;
                 if self.objects.get(&vid).is_some_and(|victim| {
                     victim_birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &victim.visual_draw_identity_token,
+                        &victim.display.visual_draw_identity_token,
                     ))
                 }) {
                     self.mark_object_for_destruction_with_effects(vid, Some(killer), effects)?;
@@ -558,7 +558,7 @@ impl GameLogic {
                 continue;
             }
             let chain_pad = land_mine_pad_takes_splash(victim);
-            if victim.mine_data.is_some() && !chain_pad {
+            if victim.effects.mine_data.is_some() && !chain_pad {
                 continue;
             }
             if victim.team == mine_team && !hit_allies {
@@ -595,7 +595,7 @@ impl GameLogic {
                         destroy_ids.push((
                             vid,
                             mine_team,
-                            std::sync::Arc::downgrade(&victim.visual_draw_identity_token),
+                            std::sync::Arc::downgrade(&victim.display.visual_draw_identity_token),
                         ));
                     }
                 } else if chain_pad {
@@ -611,17 +611,17 @@ impl GameLogic {
                 .with_position(blast_pos)
                 .with_priority(190),
         );
-        let _ = self.combat_particles.spawn(
+        let _ = self.weapons.combat_particles.spawn(
             CombatParticleKind::WeaponImpact,
             blast_pos,
-            self.frame,
+            self.timing.frame,
             Some(mine_id),
             None,
         );
         for (vid, killer, victim_birth) in destroy_ids {
             if !self.objects.get(&vid).is_some_and(|victim| {
                 victim_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &victim.visual_draw_identity_token,
+                    &victim.display.visual_draw_identity_token,
                 ))
             }) {
                 continue;
@@ -631,7 +631,7 @@ impl GameLogic {
             )?;
             if self.objects.get(&vid).is_some_and(|victim| {
                 victim_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &victim.visual_draw_identity_token,
+                    &victim.display.visual_draw_identity_token,
                 ))
             }) {
                 self.mark_object_for_destruction_with_effects(vid, Some(killer), effects)?;
@@ -665,7 +665,7 @@ impl GameLogic {
             let Some(victim) = self.objects.get(&vid) else {
                 continue;
             };
-            if !victim.is_alive() || victim.mine_data.is_some() {
+            if !victim.is_alive() || victim.effects.mine_data.is_some() {
                 continue;
             }
             let vpos = victim.get_position();
@@ -686,7 +686,7 @@ impl GameLogic {
                 victim.is_kind_of(KindOf::Infantry),
                 victim.is_kind_of(KindOf::Vehicle),
                 victim.is_kind_of(KindOf::Drone),
-                victim.template_name.to_ascii_lowercase().contains("bike"),
+                victim.identity.template_name.to_ascii_lowercase().contains("bike"),
             );
             match effect {
                 NeutronMineVictimEffect::None => {}
@@ -696,7 +696,7 @@ impl GameLogic {
                     destroy_ids.push((
                         vid,
                         mine_team,
-                        std::sync::Arc::downgrade(&victim.visual_draw_identity_token),
+                        std::sync::Arc::downgrade(&victim.display.visual_draw_identity_token),
                     ));
                 }
                 NeutronMineVictimEffect::UnmanVehicle => {
@@ -715,7 +715,7 @@ impl GameLogic {
                     destroy_ids.push((
                         cid,
                         mine_team,
-                        std::sync::Arc::downgrade(&c.visual_draw_identity_token),
+                        std::sync::Arc::downgrade(&c.display.visual_draw_identity_token),
                     ));
                 }
             }
@@ -759,7 +759,7 @@ impl GameLogic {
             }
         };
         let is_land = mine
-            .mine_data
+            .effects.mine_data
             .as_ref()
             .is_some_and(|md| matches!(md.kind, HostMineKind::LandMine));
         if is_land {

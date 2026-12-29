@@ -83,7 +83,7 @@ impl GameLogic {
         let shooter_has_completion = self
             .objects
             .get(&shooter)
-            .and_then(|object| object.get_template().native_die_declarations.as_deref())
+            .and_then(|object| object.get_template().modules.native_die_declarations.as_deref())
             .is_some_and(|modules| {
                 modules
                     .iter()
@@ -100,7 +100,7 @@ impl GameLogic {
         };
         let power = actor
             .get_template()
-            .native_die_declarations
+            .modules.native_die_declarations
             .as_deref()
             .and_then(|modules| {
                 modules.iter().find_map(|module| match &module.kind {
@@ -123,7 +123,7 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id) else {
             return;
         };
-        let Some(data) = object.death_effects.special_power_completion.as_ref() else {
+        let Some(data) = object.life.death_effects.special_power_completion.as_ref() else {
             return;
         };
         if !data.creator_set || data.creator_id == generals_game_domain::primitives::INVALID_ID {
@@ -142,7 +142,7 @@ impl GameLogic {
             true,
             effects.script_events,
         );
-        self.tactical_powers.special_power_completion_log
+        self.special_ops.tactical_powers.special_power_completion_log
             .record_notify(&power, creator);
     }
 }

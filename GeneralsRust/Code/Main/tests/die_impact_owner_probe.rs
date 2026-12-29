@@ -54,8 +54,8 @@ fn children(world: &GameLogic) -> Vec<String> {
     world
         .host_objects()
         .registered_values()
-        .filter(|object| object.template_name != "ImpactTarget")
-        .map(|object| object.template_name.clone())
+        .filter(|object| object.identity.template_name != "ImpactTarget")
+        .map(|object| object.identity.template_name.clone())
         .collect()
 }
 

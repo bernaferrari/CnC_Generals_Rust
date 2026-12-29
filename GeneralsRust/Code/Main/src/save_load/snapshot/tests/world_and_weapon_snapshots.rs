@@ -104,13 +104,13 @@ fn queue_exit_nonbuilding_snapshot_continues_without_affecting_same_id_world() {
         grant_temporary_stealth_frames: 0,
     };
     let mut template = ThingTemplate::new("QueueActor");
-    template.production_exit_metadata = Some(metadata);
+    template.construction.production_exit_metadata = Some(metadata);
     let mut source = GameLogic::new();
     source.add_player(Player::new(1, Team::USA, "USA", true));
-    source.templates.insert("QueueActor".into(), template.clone());
+    source.definitions.templates.insert("QueueActor".into(), template.clone());
     let id = source.create_object("QueueActor", Team::USA, Vec3::ZERO).unwrap();
     let actor = source.host_object_mut(id).unwrap();
-    assert!(actor.building_data.is_none());
+    assert!(actor.work.building_data.is_none());
     assert!(actor.queue_exit_available(&metadata));
     actor.queue_exit_record(&metadata);
     assert!(actor.queue_exit_available(&metadata));
@@ -121,10 +121,10 @@ fn queue_exit_nonbuilding_snapshot_continues_without_affecting_same_id_world() {
     let builder = SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
     source.update();
-    assert_eq!(source.host_object(id).unwrap().production.production_exit_state.delay_frames, 1);
+    assert_eq!(source.host_object(id).unwrap().work.production.production_exit_state.delay_frames, 1);
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(1, Team::USA, "USA", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder.restore_from_snapshot(&saved, &mut restored).unwrap();
     let loaded = restored.host_object_mut(id).unwrap();
     assert!(!loaded.queue_exit_available(&metadata));
@@ -149,7 +149,7 @@ fn snapshot_restore_rebuilds_state_and_object_id_counter() {
         let object = source
             .host_object_mut(object_id)
             .expect("created object should exist");
-        object.health.current = 42.0;
+        object.active_body_ledger.health.current = 42.0;
         object.status.moving = true;
         object.movement.target_position = Some(Vec3::new(30.0, 0.0, 30.0));
         object.set_ai_state(
@@ -176,7 +176,7 @@ fn snapshot_restore_rebuilds_state_and_object_id_counter() {
         .host_object(object_id)
         .expect("restored object should exist");
     assert_eq!(restored_obj.get_position(), Vec3::new(11.0, 0.0, 7.0));
-    assert_eq!(restored_obj.health.current, 42.0);
+    assert_eq!(restored_obj.active_body_ledger.health.current, 42.0);
     assert!(restored_obj.status.moving);
     assert_eq!(restored_obj.ai_state(), AIState::Moving);
 
@@ -189,7 +189,7 @@ fn snapshot_restore_rebuilds_state_and_object_id_counter() {
 #[test]
 fn mid_frenzy_snapshot_restores_weapon_bonus_state() {
     let mut source = GameLogic::new();
-    source.templates.insert(
+    source.definitions.templates.insert(
         "FrenzyInfantry".to_string(),
         ThingTemplate::new("FrenzyInfantry"),
     );
@@ -204,9 +204,9 @@ fn mid_frenzy_snapshot_restores_weapon_bonus_state() {
             .host_object_and_partition_mut(object_id)
             .expect("created object");
         object.apply_weapon_bonus_frenzy(2, 720);
-        assert!(object.bonuses.frenzy);
-        assert_eq!(object.bonuses.frenzy_level, 2);
-        assert_eq!(object.bonuses.frenzy_until_frame, 720);
+        assert!(object.armament.bonuses.frenzy);
+        assert_eq!(object.armament.bonuses.frenzy_level, 2);
+        assert_eq!(object.armament.bonuses.frenzy_until_frame, 720);
     }
 
     let builder = SnapshotBuilder::new();
@@ -221,14 +221,14 @@ fn mid_frenzy_snapshot_restores_weapon_bonus_state() {
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(1, Team::China, "China", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore");
     let loaded = restored.host_object(object_id).expect("restored object");
-    assert!(loaded.bonuses.frenzy);
-    assert_eq!(loaded.bonuses.frenzy_level, 2);
-    assert_eq!(loaded.bonuses.frenzy_until_frame, 720);
+    assert!(loaded.armament.bonuses.frenzy);
+    assert_eq!(loaded.armament.bonuses.frenzy_level, 2);
+    assert_eq!(loaded.armament.bonuses.frenzy_until_frame, 720);
     assert!(loaded.is_frenzy_buffed());
 }
 
@@ -244,7 +244,7 @@ fn omitted_frenzy_tail_defaults_inactive() {
 fn object_status_bits_survive_snapshot_restore() {
     let mut source = GameLogic::new();
     source
-        .templates
+        .definitions.templates
         .insert("Tomahawk".to_string(), ThingTemplate::new("Tomahawk"));
     source.add_player(Player::new(1, Team::USA, "PlayerOne", true));
     let object_id = source
@@ -281,7 +281,7 @@ fn object_status_bits_survive_snapshot_restore() {
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(1, Team::USA, "PlayerOne", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore");
@@ -310,7 +310,7 @@ fn object_snapshot_visibility_wins_over_stale_raw_status_bits() {
 
     let mut source = GameLogic::new();
     source
-        .templates
+        .definitions.templates
         .insert("StatusOwnerUnit".to_string(), ThingTemplate::new("StatusOwnerUnit"));
     source.add_player(Player::new(1, Team::USA, "PlayerOne", true));
     let id = source
@@ -341,7 +341,7 @@ fn object_snapshot_visibility_wins_over_stale_raw_status_bits() {
             (lifecycle.object_status_bits & !visibility_mask) | stale_visibility;
 
         let mut receiving = GameLogic::new();
-        receiving.templates = source.templates.clone();
+        receiving.definitions.templates = source.definitions.templates.clone();
         receiving.add_player(Player::new(1, Team::USA, "PlayerOne", true));
         let bytes = generals_save::codec::encode(&snapshot).expect("encode status snapshot");
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes)
@@ -366,7 +366,7 @@ fn object_snapshot_visibility_wins_over_stale_raw_status_bits() {
 fn script_held_and_attitude_survive_snapshot_restore() {
     let mut source = GameLogic::new();
     source
-        .templates
+        .definitions.templates
         .insert("Ranger".to_string(), ThingTemplate::new("Ranger"));
     source.add_player(Player::new(1, Team::USA, "PlayerOne", true));
     let object_id = source
@@ -378,8 +378,8 @@ fn script_held_and_attitude_survive_snapshot_restore() {
             .expect("created object");
         object.set_status_disabled_held(true);
         object.orders.ai_attitude = -1; // Passive
-        object.bonuses.is_receiving_difficulty_bonus = true;
-        object.bonuses.solo = 16;
+        object.armament.bonuses.is_receiving_difficulty_bonus = true;
+        object.armament.bonuses.solo = 16;
     }
 
     let builder = SnapshotBuilder::new();
@@ -392,7 +392,7 @@ fn script_held_and_attitude_survive_snapshot_restore() {
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(1, Team::USA, "PlayerOne", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore");
@@ -404,10 +404,10 @@ fn script_held_and_attitude_survive_snapshot_restore() {
     assert!(!loaded.can_move());
     assert_eq!(loaded.orders.ai_attitude, -1, "Passive attitude must survive load");
     assert!(
-        loaded.bonuses.is_receiving_difficulty_bonus,
+        loaded.armament.bonuses.is_receiving_difficulty_bonus,
         "difficulty latch must survive load"
     );
-    assert_eq!(loaded.bonuses.solo, 16);
+    assert_eq!(loaded.armament.bonuses.solo, 16);
 }
 
 #[test]
@@ -470,7 +470,7 @@ fn snapshot_restores_exact_human_and_ai_skirmish_template_bindings() {
     .expect("exact AI selection");
 
     let mut source = GameLogic::new();
-    source.player_setup.player_template_definitions = Some(store.clone());
+    source.definitions.player_setup.player_template_definitions = Some(store.clone());
     source.add_player(Player::new(0, Team::USA, "Human", true));
     source.add_player(Player::new(1, Team::China, "Computer", false));
     assert!(source.bind_player_template_identity(0, laser.clone()));
@@ -493,7 +493,7 @@ fn snapshot_restores_exact_human_and_ai_skirmish_template_bindings() {
     );
 
     let mut restored = GameLogic::new();
-    restored.player_setup.player_template_definitions = Some(store);
+    restored.definitions.player_setup.player_template_definitions = Some(store);
     restored.add_player(Player::new(0, Team::USA, "Human", true));
     restored.add_player(Player::new(1, Team::China, "Computer", false));
     builder
@@ -680,7 +680,7 @@ fn snapshot_restore_rebuilds_logic_u8_heights_like_cpp_visual_xfer() {
     // persists raw u8 logic heights, not only path-grid f32 samples.
     let source = GameLogic::new();
     {
-        let terrain_owner_handle = source.world_services.terrain().clone();
+        let terrain_owner_handle = source.services.world_services.terrain().clone();
         let mut terrain = terrain_owner_handle.write().expect("terrain logic");
         terrain.height_map_mut().admit(2, 2, 0, vec![10, 20, 30, 40]).unwrap();
     }
@@ -697,14 +697,14 @@ fn snapshot_restore_rebuilds_logic_u8_heights_like_cpp_visual_xfer() {
 
     let mut restored = GameLogic::new();
     {
-        let terrain_owner_handle = restored.world_services.terrain().clone();
+        let terrain_owner_handle = restored.services.world_services.terrain().clone();
         let mut terrain = terrain_owner_handle.write().expect("terrain logic");
         terrain.height_map_mut().admit(2, 2, 0, vec![0, 0, 0, 0]).unwrap();
     }
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("snapshot restore failed");
-    let terrain_owner_handle = restored.world_services.terrain().clone();
+    let terrain_owner_handle = restored.services.world_services.terrain().clone();
     let bytes = terrain_owner_handle
         .read()
         .expect("terrain logic")
@@ -713,7 +713,7 @@ fn snapshot_restore_rebuilds_logic_u8_heights_like_cpp_visual_xfer() {
     assert_eq!(bytes, vec![10, 20, 30, 40]);
     assert_eq!(
         source
-            .world_services
+            .services.world_services
             .terrain()
             .read()
             .expect("source terrain")
@@ -754,14 +754,14 @@ fn snapshot_restores_overlapping_supplies_and_worker_orders_by_id() {
     let target_position = Vec3::new(21.0, 0.0, 20.0);
     let idle_worker = source.host_object_mut(idle_worker_id).unwrap();
     assert_eq!(idle_worker.ai_state(), AIState::Idle);
-    idle_worker.target = Some(other_supply_id);
-    idle_worker.supply.preferred_dock_id = Some(other_supply_id);
-    idle_worker.target_location = Some(target_position);
+    idle_worker.targeting.target = Some(other_supply_id);
+    idle_worker.work.supply.preferred_dock_id = Some(other_supply_id);
+    idle_worker.targeting.target_location = Some(target_position);
     {
         let worker = source
             .host_object_mut(worker_id)
             .expect("worker object should exist");
-        worker.target = Some(supply_id);
+        worker.targeting.target = Some(supply_id);
         worker.set_ai_state(
             AIState::Gathering,
             0,
@@ -784,23 +784,23 @@ fn snapshot_restores_overlapping_supplies_and_worker_orders_by_id() {
     let restored_supply = restored
         .host_object(supply_id)
         .expect("restored supply object should exist");
-    assert_eq!(restored_supply.stored_resources.supplies, 2500);
+    assert_eq!(restored_supply.work.stored_resources.supplies, 2500);
     let other_supply = restored.host_object(other_supply_id).unwrap();
-    assert_eq!(other_supply.stored_resources.supplies, 937);
+    assert_eq!(other_supply.work.stored_resources.supplies, 937);
     assert_eq!(restored_supply.get_position(), other_supply.get_position());
 
     let restored_worker = restored
         .host_object(worker_id)
         .expect("restored worker should exist");
     assert_eq!(restored_worker.owner_player_id, Some(1));
-    assert_eq!(restored_worker.target, Some(supply_id));
+    assert_eq!(restored_worker.targeting.target, Some(supply_id));
     assert_eq!(restored_worker.ai_state(), AIState::Gathering);
     let idle_worker = restored.host_object(idle_worker_id).unwrap();
     assert_eq!(idle_worker.owner_player_id, Some(7));
     assert_eq!(idle_worker.ai_state(), AIState::Idle);
-    assert_eq!(idle_worker.target, Some(other_supply_id));
-    assert_eq!(idle_worker.supply.preferred_dock_id, Some(other_supply_id));
-    assert_eq!(idle_worker.target_location, Some(target_position));
+    assert_eq!(idle_worker.targeting.target, Some(other_supply_id));
+    assert_eq!(idle_worker.work.supply.preferred_dock_id, Some(other_supply_id));
+    assert_eq!(idle_worker.targeting.target_location, Some(target_position));
 }
 
 #[test]
@@ -831,7 +831,7 @@ fn snapshot_keeps_signed_inventory_with_exact_actor_and_generic_resources() {
     assert_eq!(receiving.host_object(negative).unwrap().warehouse_boxes(), -3);
     assert_eq!(receiving.host_object(negative).unwrap().carried_supply_boxes(), 2);
     assert_eq!(receiving.host_object(empty).unwrap().warehouse_boxes(), 0);
-    assert_eq!(receiving.host_object(generic).unwrap().stored_resources.supplies, 2537);
+    assert_eq!(receiving.host_object(generic).unwrap().work.stored_resources.supplies, 2537);
 }
 
 #[test]
@@ -846,9 +846,9 @@ fn snapshot_restore_preserves_explicit_zero_over_tracker_summary() {
     // and ExperienceTracker::addExperiencePoints drops XP for untrainable
     // objects (ExperienceTracker.cpp:138-139), so a promotable tank models an
     // IsTrainable=Yes unit.
-    tank_template.is_trainable = true;
+    tank_template.veterancy.is_trainable = true;
     source
-        .templates
+        .definitions.templates
         .insert("TestTank".to_string(), tank_template);
 
     // Control: identical chassis without IsTrainable — C++ must never promote it.
@@ -858,7 +858,7 @@ fn snapshot_restore_preserves_explicit_zero_over_tracker_summary() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable);
     source
-        .templates
+        .definitions.templates
         .insert("TestTruck".to_string(), truck_template);
 
     let tank_id = source
@@ -871,7 +871,7 @@ fn snapshot_restore_preserves_explicit_zero_over_tracker_summary() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             &mut crate::game_logic::VeterancyFeedback::standalone(),
         );
-        assert_eq!(tank.experience.level, VeterancyLevel::Elite);
+        assert_eq!(tank.veterancy.experience.level, VeterancyLevel::Elite);
     }
 
     let truck_id = source
@@ -887,8 +887,8 @@ fn snapshot_restore_preserves_explicit_zero_over_tracker_summary() {
             &mut crate::game_logic::VeterancyFeedback::standalone(),
         );
         // C++ ExperienceTracker::addExperiencePoints: untrainable, so no XP and no level.
-        assert_eq!(truck.experience.level, VeterancyLevel::Rookie);
-        assert_eq!(truck.experience.current, 0.0);
+        assert_eq!(truck.veterancy.experience.level, VeterancyLevel::Rookie);
+        assert_eq!(truck.veterancy.experience.current, 0.0);
     }
 
     let builder = SnapshotBuilder::new();
@@ -908,7 +908,7 @@ fn snapshot_restore_preserves_explicit_zero_over_tracker_summary() {
     tank_snapshot.health.maximum = 100.0;
 
     let mut restored = GameLogic::new();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("snapshot restore failed");
@@ -916,17 +916,17 @@ fn snapshot_restore_preserves_explicit_zero_over_tracker_summary() {
     let restored_tank = restored
         .host_object(tank_id)
         .expect("restored tank should exist");
-    assert_eq!(restored_tank.experience.level, VeterancyLevel::Rookie);
-    assert_eq!(restored_tank.experience.current, 0.0);
-    assert_eq!(restored_tank.health.maximum, 100.0);
-    assert_eq!(restored_tank.health.current, 100.0);
+    assert_eq!(restored_tank.veterancy.experience.level, VeterancyLevel::Rookie);
+    assert_eq!(restored_tank.veterancy.experience.current, 0.0);
+    assert_eq!(restored_tank.active_body_ledger.health.maximum, 100.0);
+    assert_eq!(restored_tank.active_body_ledger.health.current, 100.0);
 
     let restored_truck = restored
         .host_object(truck_id)
         .expect("restored truck should exist");
     // Loading must not phantom-promote the untrainable control either.
-    assert_eq!(restored_truck.experience.level, VeterancyLevel::Rookie);
-    assert_eq!(restored_truck.experience.current, 0.0);
+    assert_eq!(restored_truck.veterancy.experience.level, VeterancyLevel::Rookie);
+    assert_eq!(restored_truck.veterancy.experience.current, 0.0);
 }
 
 #[test]
@@ -938,7 +938,7 @@ fn snapshot_restore_preserves_building_production_modules_and_object_upgrades() 
     barracks
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable);
-    barracks.production_exit_metadata = Some(crate::game_logic::ProductionExitMetadata {
+    barracks.construction.production_exit_metadata = Some(crate::game_logic::ProductionExitMetadata {
         style: crate::game_logic::ProductionExitStyle::Queue,
         unit_create_point: [0.0; 3],
         natural_rally_point: [0.0; 3],
@@ -949,7 +949,7 @@ fn snapshot_restore_preserves_building_production_modules_and_object_upgrades() 
         grant_temporary_stealth_frames: 0,
     });
     source
-        .templates
+        .definitions.templates
         .insert("USA_Barracks".to_string(), barracks.clone());
 
     let mut ranger = ThingTemplate::new("USA_Ranger");
@@ -958,8 +958,8 @@ fn snapshot_restore_preserves_building_production_modules_and_object_upgrades() 
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_cost(225, 0);
-    ranger.build_time = 12.0;
-    source.templates.insert("USA_Ranger".to_string(), ranger);
+    ranger.construction.build_time = 12.0;
+    source.definitions.templates.insert("USA_Ranger".to_string(), ranger);
 
     let barracks_id = source
         .create_object("USA_Barracks", Team::USA, Vec3::new(10.0, 0.0, 10.0))
@@ -970,7 +970,7 @@ fn snapshot_restore_preserves_building_production_modules_and_object_upgrades() 
             .host_object_mut(barracks_id)
             .expect("barracks should exist");
         let building_data = building
-            .building_data
+            .work.building_data
             .as_mut()
             .expect("barracks should have building data");
         building_data.production_queue[0].progress = 4.5;
@@ -982,8 +982,8 @@ fn snapshot_restore_preserves_building_production_modules_and_object_upgrades() 
         // rather than rebuilding an arbitrary fresh queue after load.
         building_data.production_queue[0].quantity_total = 2;
         building_data.production_queue[0].quantity_produced = 1;
-        building.production.production_exit_state.delay_frames = 9;
-        building.production.production_exit_state.initialized = true;
+        building.work.production.production_exit_state.delay_frames = 9;
+        building.work.production.production_exit_state.initialized = true;
         building_data.rally_point = Some(Vec3::new(30.0, 0.0, 40.0));
         building.apply_upgrade_tag("UpgradeVeteranTraining");
     }
@@ -995,7 +995,7 @@ fn snapshot_restore_preserves_building_production_modules_and_object_upgrades() 
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(1, Team::USA, "USA", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("snapshot restore failed");
@@ -1005,7 +1005,7 @@ fn snapshot_restore_preserves_building_production_modules_and_object_upgrades() 
         .expect("restored barracks should exist");
     assert!(restored_building.has_upgrade_tag("UpgradeVeteranTraining"));
     let restored_data = restored_building
-        .building_data
+        .work.building_data
         .as_ref()
         .expect("restored barracks should keep building data");
     assert_eq!(restored_data.rally_point, Some(Vec3::new(30.0, 0.0, 40.0)));
@@ -1023,9 +1023,9 @@ fn snapshot_restore_preserves_building_production_modules_and_object_upgrades() 
     assert_eq!(item.quantity_total, 2);
     assert_eq!(item.quantity_produced, 1);
     assert!(!item.is_upgrade());
-    assert_eq!(restored_building.production.production_exit_state.delay_frames, 9);
-    assert_eq!(restored_building.production.production_exit_state.burst_remaining, 0);
-    assert!(restored_building.production.production_exit_state.initialized);
+    assert_eq!(restored_building.work.production.production_exit_state.delay_frames, 9);
+    assert_eq!(restored_building.work.production.production_exit_state.burst_remaining, 0);
+    assert!(restored_building.work.production.production_exit_state.initialized);
 }
 
 #[test]
@@ -1050,7 +1050,7 @@ fn player_research_and_building_production_restore_from_their_owners() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable);
     source
-        .templates
+        .definitions.templates
         .insert("USA_Barracks".to_string(), barracks.clone());
 
     let mut ranger = ThingTemplate::new("USA_Ranger");
@@ -1059,8 +1059,8 @@ fn player_research_and_building_production_restore_from_their_owners() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_cost(225, 0);
-    ranger.build_time = 8.0;
-    source.templates.insert("USA_Ranger".to_string(), ranger);
+    ranger.construction.build_time = 8.0;
+    source.definitions.templates.insert("USA_Ranger".to_string(), ranger);
 
     let barracks_id = source
         .create_object("USA_Barracks", Team::USA, Vec3::new(5.0, 0.0, 5.0))
@@ -1086,7 +1086,7 @@ fn player_research_and_building_production_restore_from_their_owners() {
 
     let snapshot = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
     let mut restored = GameLogic::new();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
     let player = restored.get_player(3).unwrap();
     assert!(player.unlocked_sciences.contains("SciencePathfinder"));
@@ -1096,7 +1096,7 @@ fn player_research_and_building_production_restore_from_their_owners() {
     let queue = &restored
         .host_object(barracks_id)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap()
         .production_queue;
@@ -1137,7 +1137,7 @@ fn snapshot_restore_keeps_each_movers_exact_route_and_combat_latch() {
     let mut source = GameLogic::new();
     let mut template = ThingTemplate::new("TestMover");
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    source.templates.insert(template.name.clone(), template);
+    source.definitions.templates.insert(template.name.clone(), template);
 
     let origin = Vec3::new(1.0, 0.0, 1.0);
     let destination = Vec3::new(21.0, 0.0, 11.0);
@@ -1163,7 +1163,7 @@ fn snapshot_restore_keeps_each_movers_exact_route_and_combat_latch() {
         assert!(idle.is_alive());
         assert_eq!(idle.ai_state(), AIState::Idle);
         idle.movement.target_position = Some(destination);
-        idle.target = Some(target_id);
+        idle.targeting.target = Some(target_id);
         // Attack intent is a separate latch from the current AI state.
         idle.status.attacking = true;
     }
@@ -1172,7 +1172,7 @@ fn snapshot_restore_keeps_each_movers_exact_route_and_combat_latch() {
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let snapshot = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
     let mut restored = GameLogic::new();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
 
     let mover = restored.host_object(mover_id).unwrap();
@@ -1186,7 +1186,7 @@ fn snapshot_restore_keeps_each_movers_exact_route_and_combat_latch() {
     assert_eq!(idle.movement.target_position, Some(destination));
     assert!(!idle.status.moving);
     assert!(idle.status.attacking);
-    assert_eq!(idle.target, Some(target_id));
+    assert_eq!(idle.targeting.target, Some(target_id));
     assert_eq!(idle.ai_state(), AIState::Idle);
 }
 
@@ -1198,7 +1198,7 @@ fn snapshot_restore_preserves_secondary_weapon_and_active_slot() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable);
-    source.templates.insert("USA_Ranger".to_string(), ranger);
+    source.definitions.templates.insert("USA_Ranger".to_string(), ranger);
 
     let ranger_id = source
         .create_object("USA_Ranger", Team::USA, Vec3::new(5.0, 0.0, 5.0))
@@ -1255,9 +1255,9 @@ fn snapshot_restore_preserves_secondary_weapon_and_active_slot() {
         let unit = source
             .host_object_mut(ranger_id)
             .expect("ranger should exist");
-        unit.weapon = Some(primary.clone());
-        unit.secondary_weapon = Some(secondary.clone());
-        unit.firing.active_weapon_slot = 1;
+        unit.armament.weapon = Some(primary.clone());
+        unit.armament.secondary_weapon = Some(Box::new(secondary.clone()));
+        unit.armament.firing.active_weapon_slot = 1;
         unit.apply_upgrade_tag("Upgrade_AmericaRangerFlashBangGrenade");
     }
 
@@ -1280,7 +1280,7 @@ fn snapshot_restore_preserves_secondary_weapon_and_active_slot() {
     assert_eq!(snap_obj.status.active_weapon_slot, 1);
 
     let mut restored = GameLogic::new();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("snapshot restore failed");
@@ -1289,11 +1289,11 @@ fn snapshot_restore_preserves_secondary_weapon_and_active_slot() {
         .host_object(ranger_id)
         .expect("restored ranger should exist");
     let restored_primary = unit
-        .weapon
+        .armament.weapon
         .as_ref()
         .expect("primary weapon must survive load");
     let restored_secondary = unit
-        .secondary_weapon
+        .armament.secondary_weapon
         .as_ref()
         .expect("secondary weapon must survive load");
 
@@ -1313,7 +1313,7 @@ fn snapshot_restore_preserves_secondary_weapon_and_active_slot() {
     assert!(
         (restored_secondary.projectile_speed - secondary.projectile_speed).abs() < f32::EPSILON
     );
-    assert_eq!(unit.firing.active_weapon_slot, 1);
+    assert_eq!(unit.armament.firing.active_weapon_slot, 1);
     assert!(unit.has_upgrade_tag("Upgrade_AmericaRangerFlashBangGrenade"));
 }
 
@@ -1323,7 +1323,7 @@ fn snapshot_restore_preserves_sparse_slots_and_zero_stat_weapon() {
 
     let mut source = GameLogic::new();
     source
-        .templates
+        .definitions.templates
         .insert("TestUnit".to_string(), ThingTemplate::new("TestUnit"));
 
     let id = source
@@ -1354,11 +1354,11 @@ fn snapshot_restore_preserves_sparse_slots_and_zero_stat_weapon() {
     };
     {
         let unit = source.host_object_mut(id).expect("unit");
-        unit.weapon = None;
-        unit.secondary_weapon = Some(secondary.clone());
+        unit.armament.weapon = None;
+        unit.armament.secondary_weapon = Some(Box::new(secondary.clone()));
         // A weapon whose properties look like the removed save pad is still
         // an installed weapon. Its absolute deadlines are independent of stats.
-        unit.tertiary_weapon = Some(Weapon {
+        unit.armament.tertiary_weapon = Some(Box::new(Weapon {
             damage: 0.0,
             range: 0.0,
             min_range: 0.0,
@@ -1380,33 +1380,33 @@ fn snapshot_restore_preserves_sparse_slots_and_zero_stat_weapon() {
             reload_started_frame: 0,
             frame_clock_active: true,
             frame_clock_status: WeaponFireStatus::BetweenFiringShots,
-        });
-        unit.firing.active_weapon_slot = 1;
+        }));
+        unit.armament.firing.active_weapon_slot = 1;
     }
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
     let snapshot = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
     let mut restored = GameLogic::new();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore");
 
     let unit = restored.host_object(id).expect("restored unit");
     assert!(
-        unit.weapon.is_none(),
+        unit.armament.weapon.is_none(),
         "primary slot must stay empty"
     );
     let sec = unit
-        .secondary_weapon
+        .armament.secondary_weapon
         .as_ref()
         .expect("secondary-only must restore");
     assert!((sec.damage - 50.0).abs() < f32::EPSILON);
     assert!((sec.last_fire_time - 9.0).abs() < 0.0001);
-    assert_eq!(unit.firing.active_weapon_slot, 1);
+    assert_eq!(unit.armament.firing.active_weapon_slot, 1);
     let tertiary = unit
-        .tertiary_weapon
+        .armament.tertiary_weapon
         .as_ref()
         .expect("installed zero-stat weapon");
     assert_eq!(tertiary.last_fire_frame, 17);
@@ -1423,7 +1423,7 @@ fn snapshot_restore_preserves_sparse_slots_and_zero_stat_weapon() {
 fn snapshot_restore_preserves_tertiary_weapon_and_permanent_lock() {
     use crate::game_logic::object::WeaponFireStatus;
     let mut source = GameLogic::new();
-    source.templates.insert(
+    source.definitions.templates.insert(
         "ThreeSlotSave".to_string(),
         ThingTemplate::new("ThreeSlotSave"),
     );
@@ -1444,9 +1444,9 @@ fn snapshot_restore_preserves_tertiary_weapon_and_permanent_lock() {
     };
     {
         let object = source.host_object_mut(id).expect("source object");
-        object.bonuses.target_faerie_fire = true;
-        object.bonuses.garrisoned = true;
-        object.weapon = Some(Weapon {
+        object.armament.bonuses.target_faerie_fire = true;
+        object.armament.bonuses.garrisoned = true;
+        object.armament.weapon = Some(Weapon {
             damage: 7.0,
             range: 100.0,
             frame_clock_active: true,
@@ -1454,15 +1454,15 @@ fn snapshot_restore_preserves_tertiary_weapon_and_permanent_lock() {
             ammo: Some(0),
             ..Weapon::default()
         });
-        object.secondary_weapon = Some(Weapon {
+        object.armament.secondary_weapon = Some(Box::new(Weapon {
             damage: 17.0,
             range: 100.0,
             frame_clock_active: true,
             frame_clock_status: WeaponFireStatus::BetweenFiringShots,
             ammo: Some(0),
             ..Weapon::default()
-        });
-        object.tertiary_weapon = Some(tertiary.clone());
+        }));
+        object.armament.tertiary_weapon = Some(Box::new(tertiary.clone()));
         assert!(object.set_weapon_lock(2, WeaponLockType::LockedPermanently));
     }
 
@@ -1472,28 +1472,28 @@ fn snapshot_restore_preserves_tertiary_weapon_and_permanent_lock() {
     let snapshot = super::super::world_codec::decode_bincode_world_snapshot(&bytes)
         .expect("decode weapon clocks");
     let mut restored = GameLogic::new();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore");
 
     let object = restored.host_object(id).expect("restored object");
-    assert_eq!(object.firing.active_weapon_slot, 2);
-    assert_eq!(object.firing.weapon_lock_slot, 2);
-    assert_eq!(object.firing.weapon_lock_type, WeaponLockType::LockedPermanently);
-    let restored_tertiary = object.tertiary_weapon.as_ref().expect("third slot");
+    assert_eq!(object.armament.firing.active_weapon_slot, 2);
+    assert_eq!(object.armament.firing.weapon_lock_slot, 2);
+    assert_eq!(object.armament.firing.weapon_lock_type, WeaponLockType::LockedPermanently);
+    let restored_tertiary = object.armament.tertiary_weapon.as_deref().expect("third slot");
     assert!((restored_tertiary.damage - tertiary.damage).abs() < f32::EPSILON);
     assert_eq!(restored_tertiary.ammo, tertiary.ammo);
     assert!((restored_tertiary.last_fire_time - tertiary.last_fire_time).abs() < f32::EPSILON);
     assert_eq!(restored_tertiary.next_fire_frame, 317);
     assert_eq!(restored_tertiary.reload_started_frame, 280);
-    assert!(object.bonuses.target_faerie_fire);
-    assert!(object.bonuses.garrisoned);
+    assert!(object.armament.bonuses.target_faerie_fire);
+    assert!(object.armament.bonuses.garrisoned);
     assert!(restored_tertiary.frame_clock_active);
     assert!(restored_tertiary.reloading_clip);
     assert_eq!(restored_tertiary.frame_clock_status, WeaponFireStatus::ReloadingClip);
-    let primary = object.weapon.as_ref().unwrap();
-    let secondary = object.secondary_weapon.as_ref().unwrap();
+    let primary = object.armament.weapon.as_ref().unwrap();
+    let secondary = object.armament.secondary_weapon.as_deref().unwrap();
     assert_eq!(primary.ammo, Some(0));
     assert_eq!(secondary.ammo, Some(0));
     assert_eq!(primary.frame_clock_status, WeaponFireStatus::OutOfAmmo);
@@ -1540,11 +1540,11 @@ End
         .expect("create ranger");
     {
         let unit = source.host_object_mut(id).expect("ranger");
-        unit.weapon.as_mut().expect("authored primary").last_fire_time = 1.0;
-        let secondary = unit.secondary_weapon.as_mut().expect("authored secondary");
+        unit.armament.weapon.as_mut().expect("authored primary").last_fire_time = 1.0;
+        let secondary = unit.armament.secondary_weapon.as_deref_mut().expect("authored secondary");
         secondary.last_fire_time = 4.5;
         secondary.ammo = Some(2);
-        unit.firing.active_weapon_slot = 1;
+        unit.armament.firing.active_weapon_slot = 1;
     }
 
     let info = SaveGameInfo {
@@ -1572,20 +1572,20 @@ End
 
     let unit = loaded.host_object(id).expect("loaded unit");
     let secondary = unit
-        .secondary_weapon
+        .armament.secondary_weapon
         .as_ref()
         .expect("secondary must remain bound after file load");
     assert!((secondary.damage - 55.0).abs() < f32::EPSILON);
     assert!((secondary.last_fire_time - 4.5).abs() < 0.0001);
     assert_eq!(secondary.ammo, Some(2));
-    assert_eq!(unit.firing.active_weapon_slot, 1);
-    assert!(unit.weapon.is_some());
+    assert_eq!(unit.armament.firing.active_weapon_slot, 1);
+    assert!(unit.armament.weapon.is_some());
 }
 
 #[test]
 fn snapshot_roundtrip_stages_primary_and_secondary_barrel_cursors() {
     let mut source = GameLogic::new();
-    source.templates.insert(
+    source.definitions.templates.insert(
         "BarrelCursorTank".to_string(),
         ThingTemplate::new("BarrelCursorTank"),
     );
@@ -1595,20 +1595,20 @@ fn snapshot_roundtrip_stages_primary_and_secondary_barrel_cursors() {
     source.restore_weapon_discharge_next_sequence(43);
     {
         let object = source.host_object_mut(id).expect("source object");
-        object.weapon = Some(Weapon {
+        object.armament.weapon = Some(Weapon {
             damage: 10.0,
             range: 100.0,
             ..Weapon::default()
         });
-        object.secondary_weapon = Some(Weapon {
+        object.armament.secondary_weapon = Some(Box::new(Weapon {
             damage: 20.0,
             range: 80.0,
             ..Weapon::default()
-        });
-        object.firing.weapon_instances[0].current_barrel = 2;
-        object.firing.weapon_instances[0].shots_left_on_barrel = 1;
-        object.firing.weapon_instances[1].current_barrel = 1;
-        object.firing.weapon_instances[1].shots_left_on_barrel = 1;
+        }));
+        object.armament.firing.weapon_instances[0].current_barrel = 2;
+        object.armament.firing.weapon_instances[0].shots_left_on_barrel = 1;
+        object.armament.firing.weapon_instances[1].current_barrel = 1;
+        object.armament.firing.weapon_instances[1].shots_left_on_barrel = 1;
         assert!(object.restore_weapon_discharge_marker(42, 1, 1, 9_001));
     }
 
@@ -1629,7 +1629,7 @@ fn snapshot_roundtrip_stages_primary_and_secondary_barrel_cursors() {
     assert_eq!(marker_snapshot.last_weapon_discharge_frame, 9_001);
 
     let mut restored = GameLogic::new();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore");
@@ -1724,7 +1724,7 @@ End
     let restored = restored
         .host_object_mut(id)
         .expect("restored source weapon object");
-    assert!(restored.weapon.is_some(), "the authored slot must exist before accepting shots");
+    assert!(restored.armament.weapon.is_some(), "the authored slot must exist before accepting shots");
     assert!(
         restored.set_weapon_barrel_count_for_slot(0, 2),
         "fresh validated topology may configure the restored first barrel"

@@ -100,11 +100,11 @@ fn authored_beacon_settings_and_templates_are_owned_by_each_world() {
         "sessions deliberately reuse the same object ID"
     );
     assert_eq!(
-        one.host_object(one_id).unwrap().template_name,
+        one.host_object(one_id).unwrap().identity.template_name,
         "SignalGlyph"
     );
     assert_eq!(
-        two.host_object(two_id).unwrap().template_name,
+        two.host_object(two_id).unwrap().identity.template_name,
         "RallyMarker"
     );
     assert!(host_object_is_beacon(&one, one_id));
@@ -136,12 +136,12 @@ fn authored_beacon_settings_and_templates_are_owned_by_each_world() {
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
-    assert_eq!(restored.combat_rules.max_beacons_per_player, 1);
+    assert_eq!(restored.rules.combat_rules.max_beacons_per_player, 1);
 
     one.reset();
     two.reset();
-    assert_eq!(one.combat_rules.max_beacons_per_player, 1);
-    assert_eq!(two.combat_rules.max_beacons_per_player, 2);
+    assert_eq!(one.rules.combat_rules.max_beacons_per_player, 1);
+    assert_eq!(two.rules.combat_rules.max_beacons_per_player, 2);
     assert!(!host_object_is_beacon(&one, one_id));
     assert!(!host_object_is_beacon(&two, two_id));
 }
@@ -197,21 +197,21 @@ fn presentation_freezes_live_and_recent_beacons_with_original_visibility_order()
     }
 
     let hidden_living = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
-    assert!(hidden_living.beacons.is_empty());
-    assert_eq!(hidden_living.new_beacons, vec![outside, fallback]);
+    assert!(hidden_living.messages.beacons.is_empty());
+    assert_eq!(hidden_living.messages.new_beacons, vec![outside, fallback]);
 
-    owner.host_object_mut(enemy).unwrap().health.current = 0.0;
+    owner.host_object_mut(enemy).unwrap().active_body_ledger.health.current = 0.0;
     let hidden_dead = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
-    assert_eq!(hidden_dead.beacons, vec![outside, fallback]);
-    assert_eq!(hidden_dead.new_beacons, vec![outside, fallback]);
+    assert_eq!(hidden_dead.messages.beacons, vec![outside, fallback]);
+    assert_eq!(hidden_dead.messages.new_beacons, vec![outside, fallback]);
 
     assert_eq!(place_result(&mut owner, 0, 25., "first"), CommandResult::Success);
     assert_eq!(place_result(&mut owner, 0, 41., "second"), CommandResult::Success);
     let active = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
     let first = Vec3::new(25., 0., 12.);
     let second = Vec3::new(41., 0., 12.);
-    assert_eq!(active.beacons, vec![second, first]);
-    assert_eq!(active.new_beacons, vec![outside, fallback, first, second]);
+    assert_eq!(active.messages.beacons, vec![second, first]);
+    assert_eq!(active.messages.new_beacons, vec![outside, fallback, first, second]);
 }
 
 #[test]
@@ -224,7 +224,7 @@ fn beacon_removal_discards_only_its_session_entry_and_reused_ids_start_clean() {
     owner.process_destroy_list();
     let frame =
         crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
-    assert!(frame.beacons.is_empty(), "a destroyed beacon cannot reappear");
+    assert!(frame.messages.beacons.is_empty(), "a destroyed beacon cannot reappear");
     assert_eq!(host_beacon_caption(&owner, id), None);
     assert_eq!(host_beacon_caption(&peer, id).as_deref(), Some("keep me"));
     owner.reset();
@@ -236,17 +236,17 @@ fn beacon_removal_discards_only_its_session_entry_and_reused_ids_start_clean() {
 #[test]
 fn beacon_pulse_deadline_is_strict_and_wraps_like_cpp_unsigned_int() {
     let mut owner = world();
-    owner.frame = u32::MAX - 10;
+    owner.timing.frame = u32::MAX - 10;
     let id = place(&mut owner, 0, "pulse");
-    assert!(!owner.beacons.beacon_client.pulse_due(id, 19, 30));
-    assert!(owner.beacons.beacon_client.pulse_due(id, 20, 30));
-    assert!(!owner.beacons.beacon_client.pulse_due(id, 50, 30));
-    assert!(owner.beacons.beacon_client.pulse_due(id, 51, 30));
+    assert!(!owner.mission.beacons.beacon_client.pulse_due(id, 19, 30));
+    assert!(owner.mission.beacons.beacon_client.pulse_due(id, 20, 30));
+    assert!(!owner.mission.beacons.beacon_client.pulse_due(id, 50, 30));
+    assert!(owner.mission.beacons.beacon_client.pulse_due(id, 51, 30));
     let mut peer = world();
     assert_eq!(place(&mut peer, 0, "peer"), id);
     assert_eq!(host_beacon_caption(&owner, id).as_deref(), Some("pulse"));
-    assert!(!peer.beacons.beacon_client.pulse_due(id, 30, 30));
-    assert!(peer.beacons.beacon_client.pulse_due(id, 31, 30));
+    assert!(!peer.mission.beacons.beacon_client.pulse_due(id, 30, 30));
+    assert!(peer.mission.beacons.beacon_client.pulse_due(id, 31, 30));
 }
 
 #[test]
@@ -301,17 +301,17 @@ fn actual_host_beacon_update_observes_strict_pulse_boundary_in_its_own_radar() {
             .filter(|event| event.event_type == RadarEventType::BeaconPulse)
             .count()
     };
-    let created = owner.frame;
+    let created = owner.timing.frame;
     tick_live_beacon_client_updates(&mut owner);
     assert_eq!(pulses(&owner), 0);
-    owner.frame = created + 30;
+    owner.timing.frame = created + 30;
     tick_live_beacon_client_updates(&mut owner);
     assert_eq!(pulses(&owner), 0);
-    owner.frame = created + 31;
+    owner.timing.frame = created + 31;
     tick_live_beacon_client_updates(&mut owner);
     assert_eq!(pulses(&owner), 1);
     assert_eq!(pulses(&peer), 0);
-    peer.frame = created + 31;
+    peer.timing.frame = created + 31;
     tick_live_beacon_client_updates(&mut peer);
     assert_eq!(pulses(&peer), 1);
     assert_eq!(pulses(&owner), 1);

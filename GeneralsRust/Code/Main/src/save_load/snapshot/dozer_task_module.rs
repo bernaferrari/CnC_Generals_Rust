@@ -27,11 +27,11 @@ pub struct DozerTaskModuleSnapshot {
 impl DozerTaskModuleSnapshot {
     pub(super) fn capture_module(object: &Object) -> SaveLoadResult<Self> {
         let tasks = DozerTaskObjectSnapshot::capture(object)?;
-        let current = object.dozer_tasks.current;
+        let current = object.work.dozer_tasks.current;
         if tasks.source.is_none() || current == DozerTask::Invalid {
             return Ok(Self { tasks, action: None });
         }
-        let action = object.dozer_tasks.primary.actions[current as usize].clone();
+        let action = object.work.dozer_tasks.primary.actions[current as usize].clone();
         tasks.validate_active_action(&action)?;
         Ok(Self {
             tasks,
@@ -75,11 +75,11 @@ impl DozerTaskObjectSnapshot {
         let source = o
             .thing()
             .template
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()
             .and_then(|d| d.dozer_ai_identity());
         let primary = if source.is_some() {
-            o.dozer_tasks.primary.detached_save_state().map_err(bad)?
+            o.work.dozer_tasks.primary.detached_save_state().map_err(bad)?
         } else {
             Default::default()
         };
@@ -87,16 +87,16 @@ impl DozerTaskObjectSnapshot {
             source,
             requests: std::array::from_fn(|i| {
                 (
-                    o.dozer_tasks.requests[i].target.map_or(0, |id| id.0),
-                    o.dozer_tasks.requests[i].order_frame,
+                    o.work.dozer_tasks.requests[i].target.map_or(0, |id| id.0),
+                    o.work.dozer_tasks.requests[i].order_frame,
                 )
             }),
-            current: o.dozer_tasks.current as i32,
+            current: o.work.dozer_tasks.current as i32,
             primary,
-            build_sub_task: o.dozer_tasks.build_sub_task as i32,
+            build_sub_task: o.work.dozer_tasks.build_sub_task as i32,
             docks: std::array::from_fn(|i| {
                 std::array::from_fn(|j| {
-                    let dock = o.dozer_tasks.docks[i][j];
+                    let dock = o.work.dozer_tasks.docks[i][j];
                     (
                         dock.valid,
                         [dock.location.x, dock.location.z, dock.location.y],
@@ -116,9 +116,9 @@ fn payload(
 }
 pub(super) fn validate(o: &ObjectSnapshot, w: &GameLogic) -> SaveLoadResult<()> {
     let expected = w
-        .templates
+        .definitions.templates
         .get(&o.template_name)
-        .and_then(|t| t.receiving_client_template.as_ref())
+        .and_then(|t| t.draw.receiving_client_template.as_ref())
         .and_then(|d| d.dozer_ai_identity());
     let Some((saved, action)) = payload(o) else {
         return if expected.is_none() {
@@ -163,25 +163,25 @@ pub(super) fn apply_after_admission(o: &ObjectSnapshot, w: &mut GameLogic) -> Sa
         .host_object_mut(o.id)
         .ok_or_else(|| bad("admitted actor absent"))?;
     for i in 0..3 {
-        object.dozer_tasks.requests[i].target =
+        object.work.dozer_tasks.requests[i].target =
             (saved.requests[i].0 != 0).then_some(ObjectId(saved.requests[i].0));
-        object.dozer_tasks.requests[i].order_frame = saved.requests[i].1;
+        object.work.dozer_tasks.requests[i].order_frame = saved.requests[i].1;
         for j in 0..3 {
             let (valid, v) = saved.docks[i][j];
-            object.dozer_tasks.docks[i][j] = generals_sim::dozer::DozerDockPointInfo {
+            object.work.dozer_tasks.docks[i][j] = generals_sim::dozer::DozerDockPointInfo {
                 valid,
                 location: glam::Vec3::new(v[0], v[2], v[1]),
             };
         }
     }
-    object.dozer_tasks.primary = primary;
-    object.dozer_tasks.build_sub_task = match saved.build_sub_task {
+    object.work.dozer_tasks.primary = primary;
+    object.work.dozer_tasks.build_sub_task = match saved.build_sub_task {
         0 => DozerBuildSubTask::SelectBuildDockLocation,
         1 => DozerBuildSubTask::MovingToBuildDockLocation,
         2 => DozerBuildSubTask::DoBuildAtDock,
         _ => return Err(bad("invalid build subtask")),
     };
-    object.dozer_tasks.current = match saved.current {
+    object.work.dozer_tasks.current = match saved.current {
         -1 => DozerTask::Invalid,
         0 => DozerTask::Build,
         1 => DozerTask::Repair,

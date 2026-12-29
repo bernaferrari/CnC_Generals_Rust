@@ -22,15 +22,15 @@ fn building_world(team: Team) -> GameLogic {
         template.add_kind_of(KindOf::Structure);
     }
     world
-        .templates
+        .definitions.templates
         .insert(template.name.clone(), template.clone());
     let mut object = Object::new(template, PARENT, team);
     object.owner_player_id = (team != Team::Neutral).then_some(2);
     object.set_position(Vec3::new(80.0, 3.0, 80.0));
-    object.vision.shroud_clearing_range = 0.0;
+    object.sensors.vision.shroud_clearing_range = 0.0;
     world.add_object(object);
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -66,7 +66,7 @@ fn native_draw(world: &GameLogic, name: &str, generation: u64) -> CommittedHostG
 }
 fn reveal(world: &mut GameLogic) {
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -76,7 +76,7 @@ fn reveal(world: &mut GameLogic) {
 }
 fn fog(world: &mut GameLogic) {
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -86,7 +86,7 @@ fn fog(world: &mut GameLogic) {
 }
 fn status(world: &GameLogic) -> Option<ObjectShroudStatus> {
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -196,7 +196,7 @@ fn geometry_registration_orphans_the_existing_fog_and_rejects_stale_contacts() {
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
     let mut receiving = GameLogic::new();
-    receiving.templates = owner.templates.clone();
+    receiving.definitions.templates = owner.definitions.templates.clone();
     receiving.add_player(Player::new(1, Team::USA, "Viewer", true));
     receiving.add_player(Player::new(2, Team::China, "Enemy", false));
     builder.restore_from_snapshot(&snapshot, &mut receiving).unwrap();
@@ -216,7 +216,7 @@ fn geometry_registration_orphans_the_existing_fog_and_rejects_stale_contacts() {
 #[test]
 fn enclosing_a_fogged_actor_releases_its_live_partition_but_keeps_the_old_scene() {
     let mut world = world();
-    world.players.get_mut(&1).unwrap().set_map_relationship(2, game_engine::common::game_common::Relationship::Enemies);
+    world.roster.players.get_mut(&1).unwrap().set_map_relationship(2, game_engine::common::game_common::Relationship::Enemies);
     let carrier = ObjectId(43);
     world.add_object(Object::new(ThingTemplate::new("Carrier"), carrier, Team::China));
     reveal(&mut world);
@@ -226,7 +226,7 @@ fn enclosing_a_fogged_actor_releases_its_live_partition_but_keeps_the_old_scene(
     GameLogic::set_owned_containment_in_parts(
         &mut world.objects,
         &mut world.partition_manager,
-        &mut world.ai_groups,
+        &mut world.roster.ai_groups,
         &mut world.pathfinding_system,
         PARENT,
         Some(carrier),
@@ -241,7 +241,7 @@ fn enclosing_a_fogged_actor_releases_its_live_partition_but_keeps_the_old_scene(
     GameLogic::set_owned_containment_in_parts(
         &mut world.objects,
         &mut world.partition_manager,
-        &mut world.ai_groups,
+        &mut world.roster.ai_groups,
         &mut world.pathfinding_system,
         PARENT,
         None,
@@ -307,7 +307,7 @@ fn physical_parent_removal_preserves_orphan_until_its_original_location_is_revea
     world.update_host_fog_ghosts().unwrap();
     assert_eq!(world.fog_ghost_scene().used()[0].parent_geometry(), old_geometry);
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -345,16 +345,16 @@ fn dirty_fog_orphan_refresh_uses_the_frozen_pose_after_object_id_reuse() {
     let ghost_id = world.fog_ghost_scene().used()[0].scene_id();
     assert!(world.take_object_for_physical_retirement(PARENT, &mut Default::default()).unwrap().is_some());
     assert_eq!(world.partition_manager.ghost_partition_cells(ghost_id), Some(old_cells.as_slice()));
-    let mut replacement = Object::new(world.templates["FogBuilding"].clone(), PARENT, Team::China);
+    let mut replacement = Object::new(world.definitions.templates["FogBuilding"].clone(), PARENT, Team::China);
     replacement.owner_player_id = Some(2);
     replacement.set_position(Vec3::new(220.0, 0.0, 205.0));
-    replacement.vision.shroud_clearing_range = 0.0;
+    replacement.sensors.vision.shroud_clearing_range = 0.0;
     world.add_object(replacement);
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
     let mut receiver = GameLogic::new();
-    receiver.templates = world.templates.clone();
+    receiver.definitions.templates = world.definitions.templates.clone();
     receiver.add_player(Player::new(1, Team::USA, "Viewer", true));
     receiver.add_player(Player::new(2, Team::China, "Enemy", false));
     builder.restore_from_snapshot(&snapshot, &mut receiver).unwrap();
@@ -376,7 +376,7 @@ fn boundary_rebuilds_destroyed_fogged_object_coverage_in_each_world_and_save() {
             partition_cell_size: 40.0,
             ..Default::default()
         });
-        let shroud = world.world_services.shroud().clone();
+        let shroud = world.services.world_services.shroud().clone();
         let mut shroud = shroud.lock().unwrap();
         shroud.init_shroud_grid_at_origin_with_cell_size([-80.0, -80.0], 400.0, 400.0, 40.0).unwrap();
         world.partition_manager.configure_grid_from_shroud(&shroud);
@@ -394,12 +394,12 @@ fn boundary_rebuilds_destroyed_fogged_object_coverage_in_each_world_and_save() {
             glam::IVec2::new(40, 40),
             glam::IVec2::new(32, 32),
         ];
-        world.world_services.terrain().write().unwrap().load_map_data(map);
+        world.services.world_services.terrain().write().unwrap().load_map_data(map);
     }
     fn boundary(world: &mut GameLogic) {
         admit_boundary_map(world);
         world.switch_owned_map_boundary(1, &mut Default::default()).unwrap();
-        assert_eq!(world.world_services.shroud().lock().unwrap().grid_world_origin(), Some([0.0, 0.0]));
+        assert_eq!(world.services.world_services.shroud().lock().unwrap().grid_world_origin(), Some([0.0, 0.0]));
     }
     let mut a = world();
     let mut peer = world();
@@ -414,11 +414,11 @@ fn boundary_rebuilds_destroyed_fogged_object_coverage_in_each_world_and_save() {
     let a_id = a.fog_ghost_scene().used()[0].scene_id();
     boundary(&mut a);
     assert_eq!(a.fog_ghost_scene().used()[0].scene_id(), a_id);
-    assert_eq!(peer.world_services.shroud().lock().unwrap().grid_world_origin(), Some([-80.0, -80.0]));
+    assert_eq!(peer.services.world_services.shroud().lock().unwrap().grid_world_origin(), Some([-80.0, -80.0]));
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&a).unwrap();
     let mut restored = GameLogic::new();
-    restored.templates = a.templates.clone();
+    restored.definitions.templates = a.definitions.templates.clone();
     restored.add_player(Player::new(1, Team::USA, "Viewer", true));
     restored.add_player(Player::new(2, Team::China, "Enemy", false));
     restored.admit_camera_application_movement(game_engine::common::ini::ini_game_data::CameraMovementRules {
@@ -429,7 +429,7 @@ fn boundary_rebuilds_destroyed_fogged_object_coverage_in_each_world_and_save() {
     builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
     for world in [&mut a, &mut restored] {
         {
-            let mut shroud = world.world_services.shroud().lock().unwrap();
+            let mut shroud = world.services.world_services.shroud().lock().unwrap();
             // Keep the real footprint fogged; the old grid indices now point
             // at 160,160, which must not release the remembered building.
             shroud.reveal_map_for_player(1).unwrap();
@@ -437,7 +437,7 @@ fn boundary_rebuilds_destroyed_fogged_object_coverage_in_each_world_and_save() {
         }
         world.update_orphaned_host_fog_ghosts().unwrap();
         assert_eq!(captured_name(world), "BoundaryGhost");
-        world.world_services.shroud().lock().unwrap()
+        world.services.world_services.shroud().lock().unwrap()
             .do_shroud_reveal(&Coord3D::new(80.0, 80.0, 3.0), 20.0, 1 << 1);
         world.update_orphaned_host_fog_ghosts().unwrap();
         assert!(world.fog_ghost_scene().used().is_empty());
@@ -450,7 +450,7 @@ fn retired_fog_memory_and_reused_id_have_distinct_visibility_across_worlds_and_r
     let mut a = world();
     let mut b = world();
     for world in [&mut a, &mut b] {
-        world.players.get_mut(&1).unwrap().set_map_relationship(
+        world.roster.players.get_mut(&1).unwrap().set_map_relationship(
             2,
             game_engine::common::game_common::Relationship::Enemies,
         );
@@ -473,10 +473,10 @@ fn retired_fog_memory_and_reused_id_have_distinct_visibility_across_worlds_and_r
     assert_eq!(status(&a), None);
     assert_eq!(a.fog_ghost_scene().used()[0].parent_object_id(), None);
     assert_eq!(captured_name(&a), "OldA");
-    let mut replacement = Object::new(a.templates["FogBuilding"].clone(), PARENT, Team::China);
+    let mut replacement = Object::new(a.definitions.templates["FogBuilding"].clone(), PARENT, Team::China);
     replacement.owner_player_id = Some(2);
     replacement.set_position(Vec3::new(80.0, 3.0, 80.0));
-    replacement.vision.shroud_clearing_range = 0.0;
+    replacement.sensors.vision.shroud_clearing_range = 0.0;
     a.add_object(replacement);
     a.update_main_crate_vision();
     assert_eq!(status(&a), Some(ObjectShroudStatus::Shrouded));
@@ -493,7 +493,7 @@ fn retired_fog_memory_and_reused_id_have_distinct_visibility_across_worlds_and_r
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&a).unwrap();
     let mut restored = GameLogic::new();
-    restored.templates = a.templates.clone();
+    restored.definitions.templates = a.definitions.templates.clone();
     restored.add_player(Player::new(1, Team::USA, "Viewer", true));
     restored.add_player(Player::new(2, Team::China, "Enemy", false));
     builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
@@ -520,7 +520,7 @@ fn retired_fog_memory_and_reused_id_have_distinct_visibility_across_worlds_and_r
     }));
     assert_eq!(status(&b), None);
     assert_eq!(captured_name(&b), "OldB");
-    b.world_services.shroud().lock().unwrap()
+    b.services.world_services.shroud().lock().unwrap()
         .do_shroud_reveal(&Coord3D::new(80.0, 80.0, 3.0), 80.0, 1 << 1);
     b.update_orphaned_host_fog_ghosts().unwrap();
     assert!(b.fog_ghost_scene().used().is_empty());
@@ -536,7 +536,7 @@ fn restore_links_only_real_receiving_parents_and_retains_saved_fog_continuation(
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let mut receiver = GameLogic::new();
     // C++ load reconstructs actors from the same effective content catalog.
-    receiver.templates = source.templates.clone();
+    receiver.definitions.templates = source.definitions.templates.clone();
     receiver.add_player(Player::new(1, Team::USA, "Viewer", true));
     receiver.add_player(Player::new(2, Team::China, "Enemy", false));
     builder
@@ -576,7 +576,7 @@ fn native_frozen_scene_materializes_actual_asset_and_remains_immutable_after_rev
     world.admit_host_ghost_draws(vec![native_draw(&world, "NativeMesh", 9)]);
     fog(&mut world);
     let frozen = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
-    let scene = frozen.w3d_ghost_scene.as_ref().unwrap();
+    let scene = frozen.scene.w3d_ghost_scene.as_ref().unwrap();
     assert_eq!(scene.hidden_parent_object_ids, vec![42]);
     let mut asset = W3DModel::new("NativeMesh".into());
     asset.meshes.push(W3DMesh::new("NativeMesh".into()));
@@ -593,7 +593,7 @@ fn native_frozen_scene_materializes_actual_asset_and_remains_immutable_after_rev
     assert!(materialized.parent_suppression.suppresses(PARENT));
     reveal(&mut world);
     let next = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
-    assert!(next.w3d_ghost_scene.as_ref().unwrap().snapshots.is_empty());
+    assert!(next.scene.w3d_ghost_scene.as_ref().unwrap().snapshots.is_empty());
     assert_eq!(
         scene.snapshots.len(),
         1,
@@ -614,7 +614,7 @@ fn cold_and_no_coi_states_keep_previous_fog_memory_until_actual_cells_are_shroud
     assert_eq!(world.fog_ghost_scene().used()[0].previous_shroudedness(1), Some(3));
     assert_eq!(world.fog_ghost_scene().used()[0].snapshots(1)[0], snapshot);
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -623,7 +623,7 @@ fn cold_and_no_coi_states_keep_previous_fog_memory_until_actual_cells_are_shroud
     assert_eq!(world.fog_ghost_scene().used()[0].previous_shroudedness(1), Some(3));
     assert_eq!(world.fog_ghost_scene().used()[0].snapshots(1)[0], snapshot);
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -665,7 +665,7 @@ fn actual_host_local_player_selection_switches_only_its_owned_ghost_scene() {
     let frozen_two = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 2).unwrap();
     assert!(
         frozen_two
-            .w3d_ghost_scene
+            .scene.w3d_ghost_scene
             .as_ref()
             .unwrap()
             .snapshots
@@ -673,7 +673,7 @@ fn actual_host_local_player_selection_switches_only_its_owned_ghost_scene() {
     );
     assert!(
         frozen_two
-            .w3d_ghost_scene
+            .scene.w3d_ghost_scene
             .as_ref()
             .unwrap()
             .hidden_parent_object_ids
@@ -681,7 +681,7 @@ fn actual_host_local_player_selection_switches_only_its_owned_ghost_scene() {
     );
     assert_eq!(
         frozen_one
-            .w3d_ghost_scene
+            .scene.w3d_ghost_scene
             .as_ref()
             .unwrap()
             .hidden_parent_object_ids,
@@ -697,7 +697,7 @@ fn actual_host_local_player_selection_switches_only_its_owned_ghost_scene() {
     world.update_main_crate_vision();
     let returned = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
     assert_eq!(
-        returned.w3d_ghost_scene.as_ref().unwrap().snapshots[0]
+        returned.scene.w3d_ghost_scene.as_ref().unwrap().snapshots[0]
             .render_object
             .render_object
             .name,
@@ -717,7 +717,7 @@ fn authored_default_draw_exclusion_and_actual_admission_list_order_match_cpp() {
         .unwrap();
     let definition = parser.get_definition("NoMemory").unwrap();
     let excluded = GameLogic::build_template_from_object_definition("NoMemory", definition, None);
-    assert!(excluded.default_draw_without_fog_memory);
+    assert!(excluded.draw.default_draw_without_fog_memory);
     let mut world = GameLogic::new();
     world.add_object(Object::new(excluded, ObjectId(20), Team::Neutral));
     assert_eq!(world.fog_ghost_scene().used_count(), 0);
@@ -795,18 +795,18 @@ fn frozen_native_capture_sources_include_only_original_eligible_actors() {
     ));
     let mut default_draw = ThingTemplate::new("DefaultDrawImmobile");
     default_draw.add_kind_of(KindOf::Immobile);
-    default_draw.default_draw_without_fog_memory = true;
+    default_draw.draw.default_draw_without_fog_memory = true;
     world.add_object(Object::new(default_draw, ObjectId(100), Team::USA));
     let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
-    assert_eq!(frame.native_ghost_scale_sources.len(), 1);
+    assert_eq!(frame.scene.native_ghost_scale_sources.len(), 1);
     assert_eq!(
-        frame.native_ghost_scale_sources[&PARENT].identity,
+        frame.scene.native_ghost_scale_sources[&PARENT].identity,
         world.live_draw_playback_identity(&world.objects[&PARENT])
     );
-    assert!(!frame.native_ghost_scale_sources.contains_key(&ObjectId(99)));
+    assert!(!frame.scene.native_ghost_scale_sources.contains_key(&ObjectId(99)));
     assert!(
         !frame
-            .native_ghost_scale_sources
+            .scene.native_ghost_scale_sources
             .contains_key(&ObjectId(100))
     );
 }
@@ -814,19 +814,19 @@ fn frozen_native_capture_sources_include_only_original_eligible_actors() {
 #[test]
 fn enhanced_landmark_keeps_its_last_exterior_until_reveal() {
     let mut w = building_world(Team::Neutral);
-    w.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    w.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     assert!(w.needs_landmark_capture(&w.objects[&PARENT]));
-    w.world_services.shroud().lock().unwrap()
+    w.services.world_services.shroud().lock().unwrap()
         .set_host_object_shroud_status(1, PARENT.0, ObjectShroudStatus::Shrouded);
     w.update_host_fog_ghosts_for_viewer(1).unwrap();
     w.admit_host_ghost_draws(vec![native_draw(&w, "VillageHouse", 11)]);
     w.update_host_fog_ghosts_for_viewer(1).unwrap();
     assert_eq!(captured_name(&w), "VillageHouse");
     assert_eq!(status(&w), Some(ObjectShroudStatus::Shrouded));
-    w.objects.get_mut(&PARENT).unwrap().health.current = 20.;
+    w.objects.get_mut(&PARENT).unwrap().active_body_ledger.health.current = 20.;
     w.update_host_fog_ghosts_for_viewer(1).unwrap();
     assert_eq!(captured_name(&w), "VillageHouse");
-    w.world_services.shroud().lock().unwrap()
+    w.services.world_services.shroud().lock().unwrap()
         .set_host_object_shroud_status(1, PARENT.0, ObjectShroudStatus::Clear);
     w.update_host_fog_ghosts_for_viewer(1).unwrap();
     assert!(!w.fog_ghost_scene().used()[0].has_snapshot(1));

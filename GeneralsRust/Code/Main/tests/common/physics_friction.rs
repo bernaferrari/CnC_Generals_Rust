@@ -6,8 +6,8 @@ use glam::Vec3;
 /// displacement, so a second integration cannot hide in this reconstruction.
 pub fn marched_velocity(object: &Object, before: Vec3) -> Vec3 {
     let velocity = object.movement.velocity;
-    if object.physics_motion.apply_friction_2d_when_airborne
-        || !object.height_treats_as_airborne(before.y - object.surface.ground_height)
+    if object.motion.physics_motion.apply_friction_2d_when_airborne
+        || !object.height_treats_as_airborne(before.y - object.motion.surface.ground_height)
         || object.is_deck_taxiing()
     {
         let direction = object.unit_direction_vector_2d();

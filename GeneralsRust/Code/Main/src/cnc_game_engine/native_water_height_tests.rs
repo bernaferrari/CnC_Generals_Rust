@@ -9,7 +9,7 @@ use glam::{Mat4, Vec2, Vec3};
 fn draw_terrain_survives_edits_and_holds_no_world_lock() {
     let world = GameLogic::new();
     install_water_areas(&world, 25, 22);
-    let terrain = world.world_services.terrain();
+    let terrain = world.services.world_services.terrain();
     terrain.write().unwrap().height_map_mut().admit(8, 8, 0, vec![9; 64]).unwrap();
     let before = super::DrawTerrain::capture(terrain);
     {
@@ -46,7 +46,7 @@ fn native_water_tracks_sample_the_receiving_polygon_and_visual_grid() {
 
             // The renderer samples both current surfaces at each flush.
             first
-                .world_services
+                .services.world_services
                 .terrain()
                 .write()
                 .unwrap()
@@ -120,7 +120,7 @@ fn native_water_delivery_keeps_its_client_under_a_foreign_common_scope() {
             let peer_before = water(&peer);
             let mut moved = water(&owner);
             moved.transform = Mat4::from_translation(Vec3::new(420.0, 210.0, 39.0));
-            let terrain = owner.world_services.terrain();
+            let terrain = owner.services.world_services.terrain();
             terrain
                 .write()
                 .unwrap()
@@ -128,7 +128,7 @@ fn native_water_delivery_keeps_its_client_under_a_foreign_common_scope() {
                 .restore_water_grid_state(moved.clone());
 
             owner.with_own_services(|| {
-                with_common_services(peer.world_services.common(), || {
+                with_common_services(peer.services.world_services.common(), || {
                     terrain
                         .write()
                         .unwrap()
@@ -141,7 +141,7 @@ fn native_water_delivery_keeps_its_client_under_a_foreign_common_scope() {
             // No WaveGuide1 on this map. The disable call leaves the native
             // mesh configuration and the peer's enablement alone.
             owner.with_own_services(|| {
-                with_common_services(peer.world_services.common(), || {
+                with_common_services(peer.services.world_services.common(), || {
                     terrain.write().unwrap().new_map(false);
                 });
             });
@@ -153,7 +153,7 @@ fn native_water_delivery_keeps_its_client_under_a_foreign_common_scope() {
 
             owner.with_own_services(|| {
                 with_terrain_visual_mut(|visual| *visual = None).unwrap();
-                with_common_services(peer.world_services.common(), || {
+                with_common_services(peer.services.world_services.common(), || {
                     terrain
                         .write()
                         .unwrap()
@@ -181,7 +181,7 @@ fn install_water_areas(world: &GameLogic, highest: i32, grid_polygon: i32) {
         trigger
     };
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -232,7 +232,7 @@ fn flush_native(world: &GameLogic, visual: &mut TerrainVisualImpl) {
             .update_native_after_tree_cpu_with_water_tracks(
                 motion,
                 Some(&receipt),
-                Some(&mut |visual| super::flush_receiving_water_tracks(&super::DrawTerrain::capture(world.world_services.terrain()), visual)),
+                Some(&mut |visual| super::flush_receiving_water_tracks(&super::DrawTerrain::capture(world.services.world_services.terrain()), visual)),
             )
             .unwrap();
     });
@@ -293,9 +293,9 @@ fn motion_blur_retained_scene_does_not_advance_the_receiving_wake() {
         map.width = 8;
         map.height = 8;
         map.heightmap = vec![0; 64];
-        world.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
-        world.session_view.filter.set_filter(FilterType::MotionBlur);
-        world.session_view.filter.set_mode(FilterMode::MBInAndOutAlpha);
+        world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+        world.view.session_view.filter.set_filter(FilterType::MotionBlur);
+        world.view.session_view.filter.set_mode(FilterMode::MBInAndOutAlpha);
     }
     let mut first_pipeline = RenderPipeline::initialize(engine.clone(), &graphics).unwrap();
     let mut peer_pipeline = RenderPipeline::initialize(engine.clone(), &graphics).unwrap();
@@ -326,8 +326,8 @@ fn motion_blur_retained_scene_does_not_advance_the_receiving_wake() {
             let mut modes = crate::cnc_game_engine::mouse::LookAtHostModes::default();
             let mut receiver = super::NativeFrameReceiver {
                 ground: &Default::default(),
-                view: super::DrawView::take(&mut world.session_view),
-                terrain: super::DrawTerrain::capture(world.world_services.terrain()),
+                view: super::DrawView::take(&mut world.view.session_view),
+                terrain: super::DrawTerrain::capture(world.services.world_services.terrain()),
                 shroud: None,
                 feedback: Default::default(),
                 drawables: Some(client.borrow_native_drawable_owner()),
@@ -359,26 +359,26 @@ fn motion_blur_retained_scene_does_not_advance_the_receiving_wake() {
                     None,
                 )
                 .unwrap();
-            receiver.view.finish(&mut world.session_view);
+            receiver.view.finish(&mut world.view.session_view);
         });
         (elapsed(pipeline), engine.lock().last_frame_stats().render_passes)
     };
 
     let fresh = offer(&mut first, &mut first_pipeline, &mut first_client, 1);
     assert_eq!(fresh.0, 33.0);
-    assert!(first.session_view.filter.skip_render());
+    assert!(first.view.session_view.filter.skip_render());
     let retained = offer(&mut first, &mut first_pipeline, &mut first_client, 2);
     assert!(retained.1 < fresh.1, "retained frame must suppress the actual scene pass");
 
     // The same filter skip state cannot reuse a capture from another layout owner.
-    peer.session_view.filter.post_render(1, Vector2::zero());
-    assert!(peer.session_view.filter.skip_render());
+    peer.view.session_view.filter.post_render(1, Vector2::zero());
+    assert!(peer.view.session_view.filter.skip_render());
     let missing = offer(&mut peer, &mut peer_pipeline, &mut peer_client, 2);
     assert_eq!(missing, fresh);
     assert_eq!(elapsed(&mut first_pipeline), retained.0);
 
-    first.session_view.filter.set_mode(FilterMode::MBInAndOutAlpha);
-    assert!(!first.session_view.filter.skip_render());
+    first.view.session_view.filter.set_mode(FilterMode::MBInAndOutAlpha);
+    assert!(!first.view.session_view.filter.skip_render());
     let resumed = offer(&mut first, &mut first_pipeline, &mut first_client, 3);
     eprintln!("native wakes (elapsed_ms, render_passes) fresh={fresh:?} retained={retained:?} peer={missing:?} resumed={resumed:?}");
     assert_eq!(retained.0, fresh.0, "a retained scene offers no water draw");

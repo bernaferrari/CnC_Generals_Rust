@@ -101,16 +101,16 @@ fn same_name_receiving_bodies_remain_independent_and_plain_clone_keeps_definitio
         .create_object("SameBody", Team::USA, glam::Vec3::ZERO)
         .unwrap();
     assert_eq!(a, b);
-    assert_eq!(first.host_object(a).unwrap().health.current, 40.0);
-    assert_eq!(peer.host_object(b).unwrap().health.current, 70.0);
+    assert_eq!(first.host_object(a).unwrap().active_body_ledger.health.current, 40.0);
+    assert_eq!(peer.host_object(b).unwrap().active_body_ledger.health.current, 70.0);
     let cloned = first.host_object(a).unwrap().clone();
     drop(peer);
-    assert_eq!(cloned.initial_health, 40.0);
-    assert_eq!(cloned.health.maximum, 200.0);
+    assert_eq!(cloned.active_body_ledger.initial_health, 40.0);
+    assert_eq!(cloned.active_body_ledger.health.maximum, 200.0);
     let next = first
         .create_object("SameBody", Team::USA, glam::Vec3::ZERO)
         .unwrap();
-    assert_eq!(first.host_object(next).unwrap().health.current, 40.0);
+    assert_eq!(first.host_object(next).unwrap().active_body_ledger.health.current, 40.0);
 }
 
 #[test]
@@ -121,18 +121,18 @@ fn omitted_initial_health_uses_original_zero_without_changing_authored_maximum()
             .create_object("ZeroBody", Team::USA, glam::Vec3::ZERO)
             .unwrap();
         let owner = world.host_object(id).unwrap();
-        assert_eq!(owner.health.current, 0.0);
-        assert_eq!(owner.previous_health, 0.0);
-        assert_eq!(owner.initial_health, 0.0);
-        assert_eq!(owner.health.maximum, 225.5);
-        assert_eq!(owner.max_health, 225.5);
+        assert_eq!(owner.active_body_ledger.health.current, 0.0);
+        assert_eq!(owner.active_body_ledger.previous_health, 0.0);
+        assert_eq!(owner.active_body_ledger.initial_health, 0.0);
+        assert_eq!(owner.active_body_ledger.health.maximum, 225.5);
+        assert_eq!(owner.active_body_ledger.max_health, 225.5);
         assert!(!owner.status.on_die_started);
         assert_eq!(owner.body_initial_health(), 0.0);
         world
             .host_object_mut(id)
             .unwrap()
             .set_initial_health_percent(100);
-        assert_eq!(world.host_object(id).unwrap().health.current, 0.0);
+        assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 0.0);
     }
 }
 
@@ -144,14 +144,14 @@ fn malformed_authored_initial_health_rejects_before_factory_admission() {
         .unwrap();
     for text in ["NaN", "inf", "not-a-number"] {
         let bad = template("InvalidBody", Some(text), 200.0);
-        assert!(bad.body_definition_error.is_some());
+        assert!(bad.body.body_definition_error.is_some());
         assert_rejected_source(
             source("InvalidBody", Some(text), 200.0),
             "InvalidBody",
             "InitialHealth",
         );
         assert_eq!(world.host_objects().registered_len(), 1);
-        assert_eq!(world.host_object(first).unwrap().health.current, 30.0);
+        assert_eq!(world.host_object(first).unwrap().active_body_ledger.health.current, 30.0);
     }
     let second = world
         .create_object("ValidBody", Team::USA, glam::Vec3::ZERO)
@@ -170,10 +170,10 @@ fn finite_negative_initial_health_preserves_original_real_assignment() {
         .create_object("NegativeBody", Team::USA, glam::Vec3::ZERO)
         .unwrap();
     let owner = world.host_object(id).unwrap();
-    assert_eq!(owner.health.current, -1.25);
-    assert_eq!(owner.previous_health, -1.25);
-    assert_eq!(owner.initial_health, -1.25);
-    assert_eq!(owner.health.maximum, 200.0);
+    assert_eq!(owner.active_body_ledger.health.current, -1.25);
+    assert_eq!(owner.active_body_ledger.previous_health, -1.25);
+    assert_eq!(owner.active_body_ledger.initial_health, -1.25);
+    assert_eq!(owner.active_body_ledger.health.maximum, 200.0);
     assert!(!owner.status.on_die_started);
 }
 
@@ -184,7 +184,7 @@ fn normal_encoded_save_preserves_zero_and_negative_constructor_body_state() {
         let id = original
             .create_object("SavedBody", Team::USA, glam::Vec3::ZERO)
             .unwrap();
-        let expected = original.host_object(id).unwrap().health.current;
+        let expected = original.host_object(id).unwrap().active_body_ledger.health.current;
         let builder = crate::save_load::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&original).unwrap();
         let bytes = generals_save::codec::encode(&snapshot).unwrap();
@@ -194,11 +194,11 @@ fn normal_encoded_save_preserves_zero_and_negative_constructor_body_state() {
             .restore_from_snapshot(&decoded, &mut restored)
             .unwrap();
         let object = restored.host_object(id).unwrap();
-        assert_eq!(object.health.current, expected);
-        assert_eq!(object.previous_health, expected);
-        assert_eq!(object.initial_health, expected);
+        assert_eq!(object.active_body_ledger.health.current, expected);
+        assert_eq!(object.active_body_ledger.previous_health, expected);
+        assert_eq!(object.active_body_ledger.initial_health, expected);
         assert_eq!(object.body_initial_health(), expected);
-        assert_eq!(object.health.maximum, 200.0);
+        assert_eq!(object.active_body_ledger.health.maximum, 200.0);
         assert!(!object.status.on_die_started);
     }
 }
@@ -216,8 +216,8 @@ fn native_maximum_zero_is_authored_data_and_omission_uses_cpp_zero_default() {
             parser.get_definition("NativeZeroMaximum").unwrap(),
             None,
         );
-        assert_eq!(template.max_health, 0.0);
-        assert_eq!(template.body_initial_health, Some(7.0));
+        assert_eq!(template.body.max_health, 0.0);
+        assert_eq!(template.body.body_initial_health, Some(7.0));
         let mut world = receiving_source(format!("Object NativeZeroMaximum\nKindOf = VEHICLE\nBody = ActiveBody BodyTag\n{maximum}InitialHealth = 7\nEnd\nEnd\n")).unwrap();
         let id = world
             .create_object("NativeZeroMaximum", Team::USA, glam::Vec3::ZERO)
@@ -225,8 +225,8 @@ fn native_maximum_zero_is_authored_data_and_omission_uses_cpp_zero_default() {
         let object = world.host_object(id).unwrap();
         // CPP constructor assigns both independently; ordinary health
         // arithmetic, not birth, subsequently applies the upper clamp.
-        assert_eq!((object.health.current, object.health.maximum), (7.0, 0.0));
-        assert_eq!(object.previous_health, 7.0);
+        assert_eq!((object.active_body_ledger.health.current, object.active_body_ledger.health.maximum), (7.0, 0.0));
+        assert_eq!(object.active_body_ledger.previous_health, 7.0);
         assert_eq!(object.body_initial_health(), 7.0);
     }
 }
@@ -246,7 +246,7 @@ fn malformed_native_maximum_is_rejected_instead_of_becoming_bootstrap_health() {
         );
         assert!(
             template
-                .body_definition_error
+                .body.body_definition_error
                 .as_ref()
                 .unwrap()
                 .contains("MaxHealth")
@@ -266,13 +266,13 @@ fn small_native_maximum_is_not_replaced_by_structure_or_vehicle_estimates() {
     for maximum in [0.5, 1.0] {
         let mut world = receiving("SmallNativeMaximum", Some("0.25"), maximum);
         let template = template("SmallNativeMaximum", Some("0.25"), maximum);
-        assert_eq!(template.max_health, maximum);
+        assert_eq!(template.body.max_health, maximum);
         let id = world
             .create_object("SmallNativeMaximum", Team::USA, glam::Vec3::ZERO)
             .unwrap();
         let object = world.host_object(id).unwrap();
         assert_eq!(
-            (object.health.current, object.health.maximum),
+            (object.active_body_ledger.health.current, object.active_body_ledger.health.maximum),
             (0.25, maximum)
         );
         assert_eq!(object.body_initial_health(), 0.25);

@@ -88,8 +88,8 @@ mod native {
             };
             SavePreview {
                 image: self
-                    .save_capture
-                    .live(self.host_direct_visual_world_epoch, "scene.png"),
+                    .saves.save_capture
+                    .live(self.render.host_direct_visual_world_epoch, "scene.png"),
                 faction: faction.to_owned(),
                 mode: mode.to_owned(),
                 elapsed_seconds: self.presentation_or_boot_logic_frame()
@@ -98,8 +98,8 @@ mod native {
         }
 
         pub(crate) fn save_preview_backdrop(&self) -> Option<PathBuf> {
-            self.save_capture
-                .live(self.host_direct_visual_world_epoch, "blur.png")
+            self.saves.save_capture
+                .live(self.render.host_direct_visual_world_epoch, "blur.png")
         }
 
         /// Request the same next-frame image as a hotkey save. The archive
@@ -114,12 +114,12 @@ mod native {
                 preview: self.current_save_preview(),
             };
             let bytes = serde_json::to_vec(&meta).ok()?;
-            if !self.runtime_host_headless {
-                self.save_capture.checkpoint = Some((
+            if !self.host.headless {
+                self.saves.save_capture.checkpoint = Some((
                     PendingSlot {
                         path: path.to_owned(),
                         date,
-                        epoch: self.host_direct_visual_world_epoch,
+                        epoch: self.render.host_direct_visual_world_epoch,
                     },
                     None,
                 ));
@@ -143,22 +143,22 @@ mod native {
                 log::warn!("Cannot publish save preview metadata: {error}");
                 return;
             }
-            if self.runtime_host_headless {
+            if self.host.headless {
                 return;
             }
             let slot = PendingSlot {
                 path: path.to_owned(),
                 date: info.save_date,
-                epoch: self.host_direct_visual_world_epoch,
+                epoch: self.render.host_direct_visual_world_epoch,
             };
-            if self.quit_menu_host_active
+            if self.pause.quit_menu_host_active
                 && let Some(image) = meta.preview.image
             {
                 slot.publish(&image);
             } else {
                 // Hotkeys can save outside the pause menu. Capture the next
                 // rendered world, dropping this request if that world changes.
-                self.save_capture.slots.push(slot);
+                self.saves.save_capture.slots.push(slot);
             }
         }
     }

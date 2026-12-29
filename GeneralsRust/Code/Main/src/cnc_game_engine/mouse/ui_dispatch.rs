@@ -59,7 +59,7 @@ impl CnCGameEngine {
     ) {
         // Host OS key inject.
         if let Some(code) = Self::to_game_client_key_code(physical_key) {
-            let _ = self.game_client.inject_keyboard_key(code, pressed);
+            let _ = self.control.game_client.inject_keyboard_key(code, pressed);
         }
     }
 
@@ -191,7 +191,7 @@ impl CnCGameEngine {
         y: f32,
     ) {
         // Host OS mouse move inject.
-        if let Some(mouse) = self.game_client.input_mouse_mut() {
+        if let Some(mouse) = self.control.game_client.input_mouse_mut() {
             let _ = mouse.handle_mouse_move(x, y);
         }
     }
@@ -199,7 +199,7 @@ impl CnCGameEngine {
     /// Feed wheel state into this client's input device.
     #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn inject_game_client_mouse_scroll(&mut self, delta_y: f32) {
-        if let Some(mouse) = self.game_client.input_mouse_mut() {
+        if let Some(mouse) = self.control.game_client.input_mouse_mut() {
             let _ = mouse.handle_scroll_lines(delta_y);
         }
     }
@@ -242,34 +242,34 @@ impl CnCGameEngine {
             let mut replay_operation =
                 game_client::gui::callbacks::replay_menu::ingress::ReplayMenuOperation::new(
                     !self.game_logic.isInNetworkGame(),
-                    self.game_client.window_manager_owner().downgrade(),
+                    self.control.game_client.window_manager_owner().downgrade(),
                 );
             let camera_rules = self.game_logic.camera_input_rules();
             let upgrade_tooltip = self.game_logic.receiving_upgrade_tooltip_observer();
             let menu_world = self.receiving_menu_world_facts();
             let control_bar_observation = self.receiving_control_bar_callback_observation();
-            self.menu_audio
+            self.sound.menu_audio
                 .require_bound()
                 .expect("native input admission requires initialized menu audio");
             let menu_audio_locality = self.game_logic.receiving_audio_locality_for_player(-1);
             let menu_audio_view =
                 super::super::audio_view::CompletedAudioView::capture(&self.game_logic);
             let world = self.game_logic.host_mut();
-            let mut menu_audio = self.menu_audio.lend(
-                &mut world.session_view.audio_random,
+            let mut menu_audio = self.sound.menu_audio.lend(
+                &mut world.view.session_view.audio_random,
                 world.queued_audio_events.policy(),
                 menu_audio_locality,
                 menu_audio_view,
             );
-            let pending = &mut world.replay_pending;
+            let pending = &mut world.timing.replay_pending;
             let mut replay_version = |filename: &str| {
                 pending
                     .replay_version_differs_owned(filename.to_owned())
                     .unwrap_or(false)
             };
             let mut terrain_lod = super::super::options_bridge::receiving_terrain_lod(
-                &mut world.combat_rules.lighting_definitions,
-                &mut self.render_pipeline,
+                &mut world.rules.combat_rules.lighting_definitions,
+                &mut self.render.render_pipeline,
             );
             let mut emitted_messages = Vec::new();
             let (
@@ -283,7 +283,7 @@ impl CnCGameEngine {
                 mut menus,
                 ui,
                 cursor_mouse,
-            ) = self.game_client.window_owner_campaign_menu_and_host_mut();
+            ) = self.control.game_client.window_owner_campaign_menu_and_host_mut();
             let mut context = game_client::gui::window_manager::ControlBarInputContext {
             control_bar_observation:Some(control_bar_observation),
             diplomacy_world: diplomacy.as_ref(),
@@ -298,13 +298,13 @@ impl CnCGameEngine {
                 observer_roster: observer_roster.as_ref(),
                 camera_options: Some(
                     game_client::gui::window_manager::CameraOptionsInputContext::new(
-                        self.ui_manager.options_preferences_mut(),
+                        self.control.ui_manager.options_preferences_mut(),
                         camera_rules,
                     )
                     .with_terrain_lod(&mut terrain_lod),
                 ),
-                control_bar: &mut self.control_bar,
-                viewport: &mut world.session_view.camera,
+                control_bar: &mut self.control.control_bar,
+                viewport: &mut world.view.session_view.camera,
                 replay,
                 game_ending,
                 tooltips_disabled,
@@ -452,21 +452,21 @@ impl CnCGameEngine {
     #[cfg(feature = "game_client")]
     fn native_window_mouse_facts(&self) -> game_client::gui::WindowMouseFacts {
         game_client::gui::WindowMouseFacts {
-            mouse_locked: self.look_at_modes.look_at_host_mouse_locked(),
-            scrolling: self.look_at_modes.look_at_host_is_scrolling(),
+            mouse_locked: self.camera.look_at_modes.look_at_host_mouse_locked(),
+            scrolling: self.camera.look_at_modes.look_at_host_is_scrolling(),
         }
     }
 
     #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn receiving_tooltips_disabled(&self) -> bool {
-        if self.quit_menu_host_active || self.popup_host_pause_owned {
+        if self.pause.quit_menu_host_active || self.pause.popup_host_pause_owned {
             return true;
         }
         let frame = self.game_logic.try_host().map_or_else(
             || self.presentation_or_boot_logic_frame(),
-            |world| world.frame,
+            |world| world.timing.frame,
         );
-        self.game_client
+        self.control.game_client
             .in_game_ui_subsystem()
             .map(|ui| ui.tooltips_disabled_at(frame))
             .unwrap_or(true)
@@ -494,8 +494,8 @@ impl CnCGameEngine {
         }
         #[cfg(gpui_menu_native)]
         if msg == WindowMessage::LeftDown
-            && let Some(host) = self.gpui_menu.as_ref().filter(|host| host.hud_enabled)
-            && let Some(button) = self.game_client.window_manager_owner_ref()
+            && let Some(host) = self.application.gpui_menu.as_ref().filter(|host| host.hud_enabled)
+            && let Some(button) = self.control.game_client.window_manager_owner_ref()
                 .with_manager_ref(|manager| host.hud.observer_button_at(manager, x, y))
         {
             return self.with_native_window_input(
@@ -514,7 +514,7 @@ impl CnCGameEngine {
         let control_bar_observation = self.receiving_control_bar_callback_observation();
         if control_bar_observation.mouse.is_none() {
             let requires_mouse = self
-                .game_client
+                .control.game_client
                 .window_manager_owner_ref()
                 .with_manager_ref(|manager| {
                     let mut hit = manager.get_window_under_cursor(x, y, false);
@@ -552,8 +552,8 @@ impl CnCGameEngine {
         if !(1..=GRID_KEYS.len()).contains(&slot) || !self.modern_production_enabled() {
             return false;
         }
-        if self.control_bar.native_hud() {
-            if let Some(command) = self.control_bar.native_command(
+        if self.control.control_bar.native_hud() {
+            if let Some(command) = self.control.control_bar.native_command(
                 game_client::gui::control_bar::NativeCommandSlot::Grid(slot - 1),
             ) {
                 self.activate_native_hud_command(&command);
@@ -561,7 +561,7 @@ impl CnCGameEngine {
             return true;
         }
         let name = format!("ControlBar.wnd:ButtonCommand{slot:02}");
-        if self.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
+        if self.control.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
             hud_input_available(manager) && manager.find_window_by_name(&name)
                 .is_some_and(|win| grid_button_available(&win.borrow()))
         }) {
@@ -580,18 +580,18 @@ impl CnCGameEngine {
         command: &game_client::gui::control_bar::NativeCommand,
     ) -> bool {
         if !self.lookat_input_enabled()
-            || !matches!(self.current_state, crate::cnc_game_engine::GameState::InGame)
-            || self.game_client.quit_menu_visible()
-            || self.control_bar.get_science_state().is_visible
-            || !self.game_client.window_manager_owner_ref().with_manager_ref(
+            || !matches!(self.transition.current_state, crate::cnc_game_engine::GameState::InGame)
+            || self.control.game_client.quit_menu_visible()
+            || self.control.control_bar.get_science_state().is_visible
+            || !self.control.game_client.window_manager_owner_ref().with_manager_ref(
                 crate::cnc_game_engine::gpui_menu_host::hud_input_available,
             )
         {
             return false;
         }
         let player = self.local_player_id_for_ui();
-        let Some(ui) = self.game_client.in_game_ui_subsystem_mut() else { return false };
-        let activated = self.control_bar.activate_native_command(command, player, ui);
+        let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() else { return false };
+        let activated = self.control.control_bar.activate_native_command(command, player, ui);
         if activated {
             self.capture_control_bar_inputs();
             self.play_receiving_ui_cue("GUICommandBarClick", None);
@@ -606,8 +606,8 @@ impl CnCGameEngine {
         &mut self,
         name: &str,
     ) -> Result<bool, String> {
-        let projected_window = self.gpui_menu.as_ref().and_then(|host| host.projected_window);
-        let modern_camera = self.gpui_menu.as_ref()
+        let projected_window = self.application.gpui_menu.as_ref().and_then(|host| host.projected_window);
+        let modern_camera = self.application.gpui_menu.as_ref()
             .filter(|host| host.in_process_mode)
             .map(|host| host.pending_modern_camera);
         self.with_native_window_input(
@@ -652,33 +652,33 @@ impl CnCGameEngine {
         let mut replay_operation =
             game_client::gui::callbacks::replay_menu::ingress::ReplayMenuOperation::new(
                 !self.game_logic.isInNetworkGame(),
-                self.game_client.window_manager_owner().downgrade(),
+                self.control.game_client.window_manager_owner().downgrade(),
             );
         let camera_rules = self.game_logic.camera_input_rules();
         let upgrade_tooltip = self.game_logic.receiving_upgrade_tooltip_observer();
         let menu_world = self.receiving_menu_world_facts();
-        self.menu_audio
+        self.sound.menu_audio
             .require_bound()
             .expect("native input admission requires initialized menu audio");
         let menu_audio_locality = self.game_logic.receiving_audio_locality_for_player(-1);
         let menu_audio_view =
             super::super::audio_view::CompletedAudioView::capture(&self.game_logic);
         let world = self.game_logic.host_mut();
-        let mut menu_audio = self.menu_audio.lend(
-            &mut world.session_view.audio_random,
+        let mut menu_audio = self.sound.menu_audio.lend(
+            &mut world.view.session_view.audio_random,
             world.queued_audio_events.policy(),
             menu_audio_locality,
             menu_audio_view,
         );
-        let pending = &mut world.replay_pending;
+        let pending = &mut world.timing.replay_pending;
         let mut replay_version = |filename: &str| {
             pending
                 .replay_version_differs_owned(filename.to_owned())
                 .unwrap_or(false)
         };
         let mut terrain_lod = super::super::options_bridge::receiving_terrain_lod(
-            &mut world.combat_rules.lighting_definitions,
-            &mut self.render_pipeline,
+            &mut world.rules.combat_rules.lighting_definitions,
+            &mut self.render.render_pipeline,
         );
         let mut emitted_messages = Vec::new();
         let (
@@ -692,7 +692,7 @@ impl CnCGameEngine {
             mut menus,
             ui,
             cursor_mouse,
-        ) = self.game_client.window_owner_campaign_menu_and_host_mut();
+        ) = self.control.game_client.window_owner_campaign_menu_and_host_mut();
         let mut context = game_client::gui::window_manager::ControlBarInputContext {
             control_bar_observation:Some(control_bar_observation),
             diplomacy_world: diplomacy.as_ref(),
@@ -707,13 +707,13 @@ impl CnCGameEngine {
             observer_roster: observer_roster.as_ref(),
             camera_options: Some(
                 game_client::gui::window_manager::CameraOptionsInputContext::new(
-                    self.ui_manager.options_preferences_mut(),
+                    self.control.ui_manager.options_preferences_mut(),
                     camera_rules,
                 )
                 .with_terrain_lod(&mut terrain_lod),
             ),
-            control_bar: &mut self.control_bar,
-            viewport: &mut world.session_view.camera,
+            control_bar: &mut self.control.control_bar,
+            viewport: &mut world.view.session_view.camera,
             replay,
             game_ending,
             tooltips_disabled,
@@ -853,7 +853,7 @@ impl CnCGameEngine {
             MouseButton::Forward => GcMouseButton::Other(4),
             MouseButton::Other(n) => GcMouseButton::Other(n as u16),
         };
-        if let Some(mouse) = self.game_client.input_mouse_mut() {
+        if let Some(mouse) = self.control.game_client.input_mouse_mut() {
             let _ = mouse.handle_mouse_button(gc_btn, pressed, Instant::now());
         }
     }

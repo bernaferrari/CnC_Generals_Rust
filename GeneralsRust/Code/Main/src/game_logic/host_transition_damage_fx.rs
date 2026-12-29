@@ -448,11 +448,11 @@ pub(crate) fn transition_damage_fx_config_for_template(
         }
     };
     let mut data = template
-        .transition_damage_definition
+        .body.transition_damage_definition
         .as_deref()
         .cloned()
         .unwrap_or_else(fallback);
-    if let Some(typed) = &template.receiving_client_template {
+    if let Some(typed) = &template.draw.receiving_client_template {
         for (state, sound) in [
             BodyDamageType::Damaged,
             BodyDamageType::ReallyDamaged,
@@ -840,9 +840,9 @@ pub fn veterancy_to_damage_fx_level(level: crate::game_logic::VeterancyLevel) ->
 
 pub fn snapshot_damage_fx_source(obj: &crate::game_logic::Object) -> HostDamageFxVictim {
     HostDamageFxVictim {
-        name: obj.template_name.clone(),
+        name: obj.identity.template_name.clone(),
         id: obj.id.0,
-        vet: veterancy_to_damage_fx_level(obj.experience.level),
+        vet: veterancy_to_damage_fx_level(obj.veterancy.experience.level),
     }
 }
 
@@ -901,7 +901,7 @@ fn armor_fx_pose(
         crate::game_logic::host_supply_gather::host_bounding_circle_radius(
             (*obj.geometry_info()).authored,
             (*obj.geometry_info()).bounding_circle_radius(),
-            obj.thing().geometry.radius.max(obj.selection_radius),
+            obj.thing().geometry.radius.max(obj.display.selection_radius),
         ),
         is_shrouded,
     )
@@ -961,8 +961,8 @@ fn select_armor_damage_fx(
     store: &game_engine::common::ini::ini_damage_fx::DamageFXStore,
 ) -> Option<(String, Option<String>)> {
     let flags = crate::game_logic::armor::live_armor_set_flags(obj);
-    let dfx_name = find_best_armor_set_damage_fx(&obj.thing().template.armor_sets, flags)?;
-    if obj.last_damage_fx_done == Some(damage_type) && now < obj.next_damage_fx_time {
+    let dfx_name = find_best_armor_set_damage_fx(&obj.thing().template.body.armor_sets, flags)?;
+    if obj.active_body_ledger.last_damage_fx_done == Some(damage_type) && now < obj.active_body_ledger.next_damage_fx_time {
         return None;
     }
     let ini_dt = host_to_ini_damage_type(damage_type);
@@ -977,8 +977,8 @@ fn select_armor_damage_fx(
     };
     // ActiveBody.cpp:312-315 commits BEFORE doDamageFX. C++ UnsignedInt
     // addition wraps; saturating here would change near-wrap expiry behavior.
-    obj.last_damage_fx_done = Some(damage_type);
-    obj.next_damage_fx_time = now.wrapping_add(throttle);
+    obj.active_body_ledger.last_damage_fx_done = Some(damage_type);
+    obj.active_body_ledger.next_damage_fx_time = now.wrapping_add(throttle);
     Some((dfx_name, list_name))
 }
 

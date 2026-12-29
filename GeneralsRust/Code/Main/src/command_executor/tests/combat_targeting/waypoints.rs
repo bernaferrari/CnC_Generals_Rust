@@ -11,7 +11,7 @@ fn add_waypoint_uses_group_destinations() {
         tpl.add_kind_of(KindOf::Vehicle);
         tpl.add_kind_of(KindOf::Selectable);
         tpl.set_health(100.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let a = logic
         .create_object("WP_A", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -20,7 +20,7 @@ fn add_waypoint_uses_group_destinations() {
         .create_object("WP_B", Team::USA, Vec3::new(40.0, 0.0, 0.0))
         .unwrap();
     for id in [a, b] {
-        logic.host_object_mut(id).unwrap().selection_radius = 10.0;
+        logic.host_object_mut(id).unwrap().display.selection_radius = 10.0;
     }
     let click = Vec3::new(100.0, 0.0, 50.0);
     let mut exec = CommandExecutor::new(&mut logic, 0);
@@ -95,7 +95,7 @@ fn selected_add_waypoint_keeps_braking_on_the_active_authored_leg() {
         receiver.tick_logic_frame(1.0 / 30.0, None, Some(1));
         let actor = receiver.host_object(id).unwrap();
         assert!(actor.has_ai_update_interface() && actor.is_effectively_moving());
-        assert_eq!(actor.navigation.path_extra_distance, 0.0);
+        assert_eq!(actor.motion.navigation.path_extra_distance, 0.0);
         assert_eq!(receiver.pathfinding_ground_goal(first_cell), Some(id));
     }
     let active_goal = world.host_object(id).unwrap().movement.target_position;
@@ -107,8 +107,8 @@ fn selected_add_waypoint_keeps_braking_on_the_active_authored_leg() {
     assert_eq!(actor.movement.target_position, active_goal);
     // AI_FOLLOW_PATH only appends this order. It next changes braking
     // look-ahead when the active move-to leg returns to AIFollowPathState.
-    assert_eq!(actor.navigation.path_extra_distance, 0.0);
-    assert_eq!(peer.host_object(peer_id).unwrap().navigation.path_extra_distance, 0.0);
+    assert_eq!(actor.motion.navigation.path_extra_distance, 0.0);
+    assert_eq!(peer.host_object(peer_id).unwrap().motion.navigation.path_extra_distance, 0.0);
     assert_eq!(peer.pathfinding_ground_goal(first_cell), Some(peer_id));
     assert_eq!(peer.pathfinding_ground_goal(second_cell), None);
 
@@ -117,7 +117,7 @@ fn selected_add_waypoint_keeps_braking_on_the_active_authored_leg() {
     let authored = original.capture_base_ai_continuation().goals.path().to_vec();
     assert_eq!(authored.len(), 3);
     assert_eq!(original.unit_ai_runtime.follow_path_index(), Some(0));
-    assert_eq!(original.navigation.path_extra_distance, 0.0);
+    assert_eq!(original.motion.navigation.path_extra_distance, 0.0);
 
     let dir = tempfile::TempDir::new().unwrap();
     let mut manager = crate::save_load::SaveFileManager::with_save_directory(dir.path());
@@ -133,7 +133,7 @@ fn selected_add_waypoint_keeps_braking_on_the_active_authored_leg() {
     let loaded = restored.host_object(id).unwrap();
     assert_eq!(loaded.capture_base_ai_continuation().goals.path(), authored);
     assert_eq!(loaded.unit_ai_runtime.follow_path_index(), Some(0));
-    assert_eq!(loaded.navigation.path_extra_distance, 0.0);
+    assert_eq!(loaded.motion.navigation.path_extra_distance, 0.0);
 
     let delta = authored[2] - authored[1];
     let second_leg_lookahead = delta.x.hypot(delta.z);
@@ -145,10 +145,10 @@ fn selected_add_waypoint_keeps_braking_on_the_active_authored_leg() {
         let index = source.unit_ai_runtime.follow_path_index();
         assert_eq!(loaded.unit_ai_runtime.follow_path_index(), index);
         assert_eq!(loaded.get_position(), source.get_position());
-        assert_eq!(loaded.navigation.path_extra_distance, source.navigation.path_extra_distance);
+        assert_eq!(loaded.motion.navigation.path_extra_distance, source.motion.navigation.path_extra_distance);
         if index == Some(1) {
             assert!((source.get_position() - authored[0]).length() < 10.0);
-            assert_eq!(source.navigation.path_extra_distance, second_leg_lookahead);
+            assert_eq!(source.motion.navigation.path_extra_distance, second_leg_lookahead);
             return;
         }
     }
@@ -168,14 +168,14 @@ fn add_waypoint_skips_immobile_and_still_succeeds() {
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    logic.templates.insert("WP_MOB".into(), mobile);
+    logic.definitions.templates.insert("WP_MOB".into(), mobile);
     let mut stuck = ThingTemplate::new("WP_STUCK");
     stuck
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Immobile)
         .set_health(100.0);
-    logic.templates.insert("WP_STUCK".into(), stuck);
+    logic.definitions.templates.insert("WP_STUCK".into(), stuck);
     let a = logic
         .create_object("WP_MOB", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -207,7 +207,7 @@ fn add_waypoint_clamps_to_map_extent() {
     tpl.add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    logic.templates.insert("WP_CLAMP".into(), tpl);
+    logic.definitions.templates.insert("WP_CLAMP".into(), tpl);
     let a = logic
         .create_object("WP_CLAMP", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -245,7 +245,7 @@ fn add_waypoint_plays_voice_move_when_idle() {
     tpl.add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    logic.templates.insert("WP_VOICE".into(), tpl);
+    logic.definitions.templates.insert("WP_VOICE".into(), tpl);
     let a = logic
         .create_object("WP_VOICE", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -294,7 +294,7 @@ fn add_waypoint_breaks_off_attack() {
         tpl.add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let a = logic
         .create_object("WP_ATK", Team::USA, Vec3::ZERO)
@@ -302,7 +302,7 @@ fn add_waypoint_breaks_off_attack() {
     let v = logic
         .create_object("WP_VIC", Team::GLA, Vec3::new(30.0, 0.0, 0.0))
         .unwrap();
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (u, attack_events) = logic.host_object_and_attack_events_mut(a).unwrap();
         u.set_target(
@@ -321,7 +321,7 @@ fn add_waypoint_breaks_off_attack() {
     assert!(exec.execute_add_waypoint(&[a], Vec3::new(90.0, 0.0, 0.0)) == CommandResult::Success);
     let u = logic.host_object(a).unwrap();
     assert!(
-        u.target.is_none(),
+        u.targeting.target.is_none(),
         "queued waypoint must drop attack target"
     );
     assert!(
@@ -345,18 +345,18 @@ fn move_delays_mood_for_unstealthed_stealth_unit() {
     tpl.add_kind_of(KindOf::Infantry);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    tpl.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    tpl.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         stealth_delay_frames: 30,
         ..Default::default()
     });
     // AIUpdate defaults to no auto-acquisition; this combat unit opts in.
-    tpl.auto_acquire_enemies_when_idle =
+    tpl.ai.auto_acquire_enemies_when_idle =
         game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
-    logic.templates.insert("MV_ST".to_string(), tpl);
+    logic.definitions.templates.insert("MV_ST".to_string(), tpl);
     let a = logic.create_object("MV_ST", Team::USA, Vec3::ZERO).unwrap();
     {
         let u = logic.host_object_mut(a).unwrap();
-        u.concealment.innate_stealth = true;
+        u.sensors.concealment.innate_stealth = true;
         u.set_auto_acquire_when_idle(true);
         u.status.stealthed = false;
         u.status.detected = false;

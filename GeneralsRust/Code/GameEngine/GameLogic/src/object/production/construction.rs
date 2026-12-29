@@ -294,7 +294,7 @@ impl FoundationValidator {
             .system
             .runtime_global_data
             .read_arc()
-            .min_dist_from_edge_of_map_for_build;
+            .economy.min_dist_from_edge_of_map_for_build;
 
         let sample = |sample_x: f32, sample_y: f32, hi_z: &mut f32, lo_z: &mut f32| {
             if let Some(tile_name) = terrain.terrain_texture_name_at(sample_x, sample_y)
@@ -346,7 +346,7 @@ impl FoundationValidator {
             .system
             .runtime_global_data
             .read_arc()
-            .allowed_height_variation_for_building;
+            .economy.allowed_height_variation_for_building;
 
         let sample_resolution = MAP_XY_FACTOR;
         for &resolution in &[sample_resolution * 3.0, sample_resolution] {
@@ -843,7 +843,7 @@ impl FoundationValidator {
             .system
             .runtime_global_data
             .read_arc()
-            .supply_build_border;
+            .economy.supply_build_border;
 
         if !(border > 0.0) {
             return Ok(());

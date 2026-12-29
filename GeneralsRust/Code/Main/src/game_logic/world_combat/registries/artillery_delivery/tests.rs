@@ -221,11 +221,11 @@ fn activate(world: &mut GameLogic, aim: Vec3) -> (u32, ObjectId, ObjectId) {
     let carrier = world
         .objects
         .registered()
-        .find(|(_, object)| object.flights.artillery_barrage_transport.is_some())
+        .find(|(_, object)| object.aircraft.flights.artillery_barrage_transport.is_some())
         .map(|(&id, _)| id)
         .expect("one carrier from the receiving OCL");
     assert_eq!(
-        world.objects[&carrier].template_name,
+        world.objects[&carrier].identity.template_name,
         "TestArtilleryCarrier"
     );
     (strike, carrier, victim)
@@ -238,7 +238,7 @@ fn authored_artillery_release_follows_carrier_through_save_load_and_destruction(
     let (strike, carrier, victim) = activate(&mut world, aim);
     let approach = world.objects[&carrier].get_position();
     assert!(approach.y >= 300.0);
-    world.frame = 30;
+    world.timing.frame = 30;
     world.update_artillery_barrage_flights().unwrap();
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&world).unwrap();
@@ -253,33 +253,33 @@ fn authored_artillery_release_follows_carrier_through_save_load_and_destruction(
     let _ = world.mark_object_for_destruction(carrier, None);
     world.process_destroy_list();
     for frame in 31..420 {
-        world.frame = frame;
+        world.timing.frame = frame;
         world.update_special_power_strikes().unwrap();
         world.update_artillery_barrage_flights().unwrap();
     }
-    assert!(world.combat_system.get_projectiles().is_empty());
-    assert_eq!(world.objects[&victim].health.current, 500.0);
+    assert!(world.weapons.combat_system.get_projectiles().is_empty());
+    assert_eq!(world.objects[&victim].active_body_ledger.health.current, 500.0);
     assert_eq!(
-        world.special_power_strikes.get(strike).unwrap().phase,
+        world.special_ops.special_power_strikes.get(strike).unwrap().phase,
         HostStrikePhase::Cancelled
     );
 
     let mut shell = None;
     for frame in 31..420 {
-        restored.frame = frame;
+        restored.timing.frame = frame;
         restored.update_special_power_strikes().unwrap();
-        assert_eq!(restored.objects[&victim].health.current, 500.0);
+        assert_eq!(restored.objects[&victim].active_body_ledger.health.current, 500.0);
         restored.update_artillery_barrage_flights().unwrap();
-        if let Some((&id, projectile)) = restored.combat_system.get_projectiles().iter().next() {
+        if let Some((&id, projectile)) = restored.weapons.combat_system.get_projectiles().iter().next() {
             assert_eq!(projectile.target_position, aim);
             assert_eq!(projectile.historic_weapon_key, "TestArtilleryWarhead");
             assert!(projectile.position.y >= 300.0);
             assert!(projectile.missile_motion.is_some());
-            assert_eq!(restored.objects[&id].producer_id, Some(carrier));
+            assert_eq!(restored.objects[&id].work.producer_id, Some(carrier));
             assert_eq!(restored.objects[&id].owner_player_id, Some(OWNER_PLAYER));
             assert!(
                 restored.objects[&carrier]
-                    .appearance.sub_object_visibility
+                    .display.appearance.sub_object_visibility
                     .is_hidden("Bomb01")
             );
             shell = Some(id);
@@ -287,29 +287,29 @@ fn authored_artillery_release_follows_carrier_through_save_load_and_destruction(
         }
     }
     let shell = shell.expect("restored carrier releases one authored missile");
-    restored.frame += 1;
+    restored.timing.frame += 1;
     restored.update_artillery_barrage_flights().unwrap();
     restored.process_destroy_list();
     assert!(restored.objects.get(&carrier).is_none());
     assert!(
         restored
-            .combat_system
+            .weapons.combat_system
             .get_projectiles()
             .contains_key(&shell)
     );
     for _ in 0..400 {
-        restored.frame += 1;
+        restored.timing.frame += 1;
         restored
             .update_owned_projectile_impacts(1.0 / 30.0)
             .unwrap();
         restored.update_special_power_strikes().unwrap();
         restored.update_artillery_barrage_flights().unwrap();
     }
-    let result = restored.special_power_strikes.get(strike).unwrap();
+    let result = restored.special_ops.special_power_strikes.get(strike).unwrap();
     assert_eq!(result.phase, HostStrikePhase::Completed);
-    assert_eq!(result.multi_strike_applied, 1);
-    assert_eq!(restored.deliveries.artillery_barrage.shells_dropped, 1);
-    assert!(result.total_damage_applied <= 105.0);
+    assert_eq!(result.result.multi_strike_applied, 1);
+    assert_eq!(restored.special_ops.deliveries.artillery_barrage.shells_dropped, 1);
+    assert!(result.result.total_damage_applied <= 105.0);
 }
 
 #[test]
@@ -325,18 +325,18 @@ fn authored_delivery_waits_for_the_door_and_drop_interval_across_save() {
 
     let opening = 1u128 << door_1_opening_model_bit();
     let closing = 1u128 << door_1_closing_model_bit();
-    source.frame = 60;
+    source.timing.frame = 60;
     source.update_artillery_barrage_flights().unwrap();
     assert_eq!(
         source.objects[&carrier].model_condition_bits & (opening | closing),
         opening
     );
     assert!(
-        source.combat_system.get_projectiles().is_empty(),
+        source.weapons.combat_system.get_projectiles().is_empty(),
         "Approach only enters Delivering"
     );
 
-    source.frame = 61;
+    source.timing.frame = 61;
     source.update_artillery_barrage_flights().unwrap();
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -349,11 +349,11 @@ fn authored_delivery_waits_for_the_door_and_drop_interval_across_save() {
 
     for frame in 62..=71 {
         for world in [&mut source, &mut restored] {
-            world.frame = frame;
+            world.timing.frame = frame;
             world.update_artillery_barrage_flights().unwrap();
             let object = &world.objects[&carrier];
             assert_eq!(
-                world.combat_system.get_projectiles().len(),
+                world.weapons.combat_system.get_projectiles().len(),
                 usize::from(frame >= 64),
                 "release on frame 64 after three waiting updates"
             );
@@ -371,7 +371,7 @@ fn authored_delivery_waits_for_the_door_and_drop_interval_across_save() {
     }
     restored.process_destroy_list();
     assert!(!restored.objects.contains_key(&carrier));
-    assert_eq!(restored.combat_system.get_projectiles().len(), 1);
+    assert_eq!(restored.weapons.combat_system.get_projectiles().len(), 1);
 }
 
 fn flat_recovery_map(dir: &std::path::Path) -> std::path::PathBuf {
@@ -416,32 +416,32 @@ fn authored_artillery_recovers_at_the_active_edge_after_loading_off_map() {
 
             // Active edge x=340, original full CKMP border edge x=390.
             // The first failed drop is still inside the full border.
-            source.frame = 60;
+            source.timing.frame = 60;
             source.set_fixture_object_position(carrier, aim + Vec3::new(40.0, 300.0, 0.0));
             source.update_artillery_barrage_flights().unwrap();
-            source.frame = 61;
+            source.timing.frame = 61;
             source.set_fixture_object_position(carrier, Vec3::new(370.0, 300.0, 82.0));
             source.update_artillery_barrage_flights().unwrap();
-            assert!(!source.objects[&carrier].appearance.drawable_hidden);
+            assert!(!source.objects[&carrier].display.appearance.drawable_hidden);
             assert!(source.partition_manager.is_registered(carrier.0));
-            assert!(source.combat_system.get_projectiles().is_empty());
+            assert!(source.weapons.combat_system.get_projectiles().is_empty());
 
             // Region3D::isInRegionNoZ excludes points on the full border.
-            source.frame = 62;
+            source.timing.frame = 62;
             let outside = Vec3::new(390.0, 300.0, 82.0);
             source.set_fixture_object_position(carrier, outside);
             source.apply_player_drawable_selection(OWNER_PLAYER, &[carrier], true);
-            source.objects.get_mut(&carrier).unwrap().physics.pending_velocity_change = Vec3::Y;
+            source.objects.get_mut(&carrier).unwrap().motion.physics.pending_velocity_change = Vec3::Y;
             source.update_artillery_barrage_flights().unwrap();
             let carrier_object = &source.objects[&carrier];
             assert!(
-                carrier_object.appearance.drawable_hidden,
+                carrier_object.display.appearance.drawable_hidden,
                 "missed delivery withdraws off-map carrier"
             );
             assert!(!carrier_object.status.selected);
-            assert!(!source.players[&OWNER_PLAYER].selected_objects.contains(&carrier));
+            assert!(!source.roster.players[&OWNER_PLAYER].selected_objects.contains(&carrier));
             assert!(!source.partition_manager.is_registered(carrier.0));
-            assert_eq!(carrier_object.physics.pending_velocity_change, Vec3::ZERO);
+            assert_eq!(carrier_object.motion.physics.pending_velocity_change, Vec3::ZERO);
             assert_eq!(carrier_object.movement.velocity, Vec3::ZERO);
             assert_eq!(carrier_object.get_position(), outside);
             // ObjectCreationList.cpp pushes the launch origin back by
@@ -462,7 +462,7 @@ fn authored_artillery_recovers_at_the_active_edge_after_loading_off_map() {
             saves
                 .restore_game_snapshot(&decoded.snapshot, &mut restored)
                 .unwrap();
-            assert!(restored.objects[&carrier].appearance.drawable_hidden);
+            assert!(restored.objects[&carrier].display.appearance.drawable_hidden);
             assert!(!restored.partition_manager.is_registered(carrier.0));
 
             let foreign = gamelogic::system::engine_stores::new_for_world();
@@ -471,10 +471,10 @@ fn authored_artillery_recovers_at_the_active_edge_after_loading_off_map() {
                 // At 200 degrees/sec, ceil(1 / radians-per-logic-frame) = 9.
                 for frame in 63..=71 {
                     for world in [&mut source, &mut restored] {
-                        world.frame = frame;
+                        world.timing.frame = frame;
                         world.update_artillery_barrage_flights().unwrap();
                         let object = &world.objects[&carrier];
-                        assert_eq!(object.appearance.drawable_hidden, frame < 71, "frame {frame}");
+                        assert_eq!(object.display.appearance.drawable_hidden, frame < 71, "frame {frame}");
                         assert_eq!(
                             world.partition_manager.is_registered(carrier.0),
                             frame == 71
@@ -488,7 +488,7 @@ fn authored_artillery_recovers_at_the_active_edge_after_loading_off_map() {
                                 Vec3::new(340.0, 300.0, 82.0)
                             }
                         );
-                        assert!(world.combat_system.get_projectiles().is_empty());
+                        assert!(world.weapons.combat_system.get_projectiles().is_empty());
                     }
                 }
             });
@@ -507,17 +507,17 @@ fn authored_artillery_recovers_at_the_active_edge_after_loading_off_map() {
                         .contains(&carrier.0)
                 );
                 for frame in 72..180 {
-                    world.frame = frame;
+                    world.timing.frame = frame;
                     world.update_artillery_barrage_flights().unwrap();
-                    if !world.combat_system.get_projectiles().is_empty() {
+                    if !world.weapons.combat_system.get_projectiles().is_empty() {
                         break;
                     }
                 }
-                assert_eq!(world.combat_system.get_projectiles().len(), 1);
+                assert_eq!(world.weapons.combat_system.get_projectiles().len(), 1);
             }
-            assert_eq!(source.frame, restored.frame);
+            assert_eq!(source.timing.frame, restored.timing.frame);
             assert_eq!(peer.objects[&carrier].get_position(), peer_position);
-            assert!(!peer.objects[&carrier].appearance.drawable_hidden);
+            assert!(!peer.objects[&carrier].display.appearance.drawable_hidden);
             assert!(peer.partition_manager.is_registered(carrier.0));
         },
     );
@@ -529,7 +529,7 @@ fn authored_artillery_uses_the_aircraft_quick_path_at_launch() {
     let mut clear = world_with_carrier(0, 0, Some(true));
     let (_, carrier, _) = activate(&mut clear, aim);
     let object = &clear.objects[&carrier];
-    let goal = object.flights.artillery_barrage_transport.as_ref().unwrap().target;
+    let goal = object.aircraft.flights.artillery_barrage_transport.as_ref().unwrap().target;
     let start = object.get_position();
     let blocker = start.lerp(goal, 0.5).with_y(0.0);
     let inbound = (goal - start).with_y(0.0).normalize();
@@ -542,7 +542,7 @@ fn authored_artillery_uses_the_aircraft_quick_path_at_launch() {
     assert!(blocked.objects[&tower].is_kind_of(KindOf::AircraftPathAround));
     let (_, carrier, _) = activate(&mut blocked, aim);
     let object = &blocked.objects[&carrier];
-    assert_eq!(object.navigation.requested_destination, Some(goal));
+    assert_eq!(object.motion.navigation.requested_destination, Some(goal));
     assert!(object.movement.path.len() > 2);
     assert!(object.movement.path.iter().any(|point| {
         let offset = (*point - blocker).with_y(0.0);
@@ -604,7 +604,7 @@ fn authored_artillery_reserves_adjusted_approach_destinations_in_its_world() {
             for (world, expected) in [(&claimed, next_cell), (&clear, seed)] {
                 let aircraft = &world.objects[&carrier];
                 assert_eq!(
-                    aircraft.navigation.requested_destination,
+                    aircraft.motion.navigation.requested_destination,
                     Some(expected),
                     "AIMoveTo changes the XZ cell and takes receiving terrain height"
                 );
@@ -629,14 +629,14 @@ fn authored_artillery_reserves_adjusted_approach_destinations_in_its_world() {
                     world.pathfinding_aircraft_goal(next_cell_index),
                     Some(carrier)
                 );
-                let issued = world.objects[&carrier].navigation.path_timestamp;
-                world.frame = 60;
+                let issued = world.objects[&carrier].motion.navigation.path_timestamp;
+                world.timing.frame = 60;
                 world.update_artillery_barrage_flights().unwrap();
                 assert_eq!(
-                    world.objects[&carrier].navigation.requested_destination,
+                    world.objects[&carrier].motion.navigation.requested_destination,
                     Some(next_cell)
                 );
-                assert_eq!(world.objects[&carrier].navigation.path_timestamp, issued);
+                assert_eq!(world.objects[&carrier].motion.navigation.path_timestamp, issued);
             }
 
             // AIMoveTo initially claims the adjusted destination. The next
@@ -663,7 +663,7 @@ fn authored_artillery_reserves_adjusted_approach_destinations_in_its_world() {
                 Some(carrier)
             );
             assert_eq!(detouring.pathfinding_aircraft_goal(route_cell), None);
-            detouring.frame = 60;
+            detouring.timing.frame = 60;
             detouring.update_artillery_barrage_flights().unwrap();
             assert_eq!(detouring.pathfinding_aircraft_goal(entry_cell), None);
             assert_eq!(
@@ -671,7 +671,7 @@ fn authored_artillery_reserves_adjusted_approach_destinations_in_its_world() {
                 Some(carrier)
             );
             assert_eq!(
-                detouring.objects[&carrier].navigation.requested_destination,
+                detouring.objects[&carrier].motion.navigation.requested_destination,
                 Some(entry_goal)
             );
         },
@@ -685,16 +685,16 @@ fn inbound_artillery_keeps_an_external_move_and_retries_after_idle() {
     let (_, carrier, _) = activate(&mut world, aim);
     let position = Vec3::new(300.0, 300.0, 300.0);
     world.set_fixture_object_position(carrier, position);
-    world.frame = 60;
+    world.timing.frame = 60;
     let diversion = Vec3::new(520.0, 0.0, 280.0);
     assert!(world.unit_command_script_move_to(carrier, diversion));
-    let alternative_goal = world.objects[&carrier].navigation.requested_destination;
+    let alternative_goal = world.objects[&carrier].motion.navigation.requested_destination;
     assert!(alternative_goal.is_some());
     let alternative_path = world.objects[&carrier].movement.path.clone();
     assert!(!alternative_path.is_empty());
     world.update_artillery_barrage_flights().unwrap();
     assert_eq!(
-        world.objects[&carrier].navigation.requested_destination, alternative_goal,
+        world.objects[&carrier].motion.navigation.requested_destination, alternative_goal,
         "the delivery AI must keep an active external MoveTo"
     );
     assert_eq!(world.objects[&carrier].movement.path, alternative_path);
@@ -706,10 +706,10 @@ fn inbound_artillery_keeps_an_external_move_and_retries_after_idle() {
         .get_mut(&carrier)
         .unwrap()
         .set_orientation_with_partition_owner(0.0, &mut world.partition_manager);
-    world.frame = 61;
+    world.timing.frame = 61;
     world.update_artillery_barrage_flights().unwrap();
     let retry = position.with_y(0.0) + Vec3::X * (2.2 * 150.0 / 200.0_f32.to_radians());
-    let goal = world.objects[&carrier].navigation.requested_destination.unwrap();
+    let goal = world.objects[&carrier].motion.navigation.requested_destination.unwrap();
     assert!(
         goal.abs_diff_eq(retry, 1e-4),
         "an external Idle triggers the missed-approach retry: {goal:?}"
@@ -722,15 +722,15 @@ fn authored_artillery_retries_after_the_base_ai_crosses_its_flight_segment() {
     let mut world = world_with_carrier(0, 0, Some(true));
     let (_, carrier, _) = activate(&mut world, aim);
     let approach_goal = world.objects[&carrier]
-        .flights.artillery_barrage_transport
+        .aircraft.flights.artillery_barrage_transport
         .as_ref()
         .unwrap()
         .target;
 
-    world.frame = 60;
+    world.timing.frame = 60;
     world.set_fixture_object_position(carrier, aim + Vec3::new(40.0, 300.0, 0.0));
     world.update_artillery_barrage_flights().unwrap();
-    world.frame = 61;
+    world.timing.frame = 61;
     world.set_fixture_object_position(carrier, Vec3::new(200.0, 300.0, 82.0));
     world
         .objects
@@ -745,12 +745,12 @@ fn authored_artillery_retries_after_the_base_ai_crosses_its_flight_segment() {
     // forward retry leg away from the aim, at authored ground Z.
     assert!(
         object
-            .navigation.requested_destination
+            .motion.navigation.requested_destination
             .is_some_and(|goal| goal.abs_diff_eq(retry_goal, 1e-4))
     );
 
     let crossed = retry_goal + Vec3::new(7.0, 300.0, 58.0);
-    world.frame = 62;
+    world.timing.frame = 62;
     world.set_fixture_object_position(carrier, crossed);
     world.update_artillery_barrage_flights().unwrap();
     let object = &world.objects[&carrier];
@@ -760,10 +760,10 @@ fn authored_artillery_retries_after_the_base_ai_crosses_its_flight_segment() {
     );
     assert!(
         object
-            .navigation.requested_destination
+            .motion.navigation.requested_destination
             .is_some_and(|goal| goal.abs_diff_eq(retry_goal, 1e-4))
     );
-    assert_eq!(object.locomotor.maintain_pos, Some(crossed));
+    assert_eq!(object.motion.locomotor.maintain_pos, Some(crossed));
 
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&world).unwrap();
@@ -776,13 +776,13 @@ fn authored_artillery_retries_after_the_base_ai_crosses_its_flight_segment() {
 
     // The outer delivery state sees base arrival at its next update.
     for candidate in [&mut world, &mut restored] {
-        candidate.frame = 63;
+        candidate.timing.frame = 63;
         candidate.update_artillery_barrage_flights().unwrap();
         let object = &candidate.objects[&carrier];
-        assert_eq!(object.navigation.requested_destination, Some(approach_goal));
+        assert_eq!(object.motion.navigation.requested_destination, Some(approach_goal));
         assert!(!object.movement.path.is_empty());
-        assert!(!object.locomotor.maintain_pos_valid);
-        assert!(candidate.combat_system.get_projectiles().is_empty());
+        assert!(!object.motion.locomotor.maintain_pos_valid);
+        assert!(candidate.weapons.combat_system.get_projectiles().is_empty());
     }
     assert_eq!(
         world.objects[&carrier].movement.path,
@@ -814,19 +814,19 @@ fn artillery_departure_uses_saved_3d_facing_and_kills_only_while_turning() {
             let delivery_position = aim + Vec3::new(40.0, 300.0, 0.0);
             world.set_fixture_object_position(carrier, delivery_position);
             for frame in [60, 61] {
-                world.frame = frame;
+                world.timing.frame = frame;
                 world.update_artillery_barrage_flights().unwrap();
             }
-            assert_eq!(world.combat_system.get_projectiles().len(), 1);
+            assert_eq!(world.weapons.combat_system.get_projectiles().len(), 1);
 
             let pitch = |world: &mut GameLogic, position: Vec3, angle: f32, turning| {
                 let mut transform = glam::Mat4::from_rotation_z(angle);
                 transform.w_axis = position.extend(1.0);
                 assert!(world.set_registered_object_transform(carrier, transform));
-                world.objects.get_mut(&carrier).unwrap().physics.physics_turning = turning;
+                world.objects.get_mut(&carrier).unwrap().motion.physics.physics_turning = turning;
             };
             let departure_pitch = 60.0_f32.to_radians();
-            world.frame = 62;
+            world.timing.frame = 62;
             pitch(
                 &mut world,
                 delivery_position,
@@ -835,7 +835,7 @@ fn artillery_departure_uses_saved_3d_facing_and_kills_only_while_turning() {
             );
             world.update_artillery_barrage_flights().unwrap();
             assert!(world.objects[&carrier].is_alive());
-            assert!(world.objects[&carrier].locomotor.ultra_accurate);
+            assert!(world.objects[&carrier].motion.locomotor.ultra_accurate);
 
             let mut saves = SaveFileManager::with_save_directory(temp.path().join("departure"));
             saves.init().unwrap();
@@ -853,7 +853,7 @@ fn artillery_departure_uses_saved_3d_facing_and_kills_only_while_turning() {
             for candidate in [&mut world, &mut resumed] {
                 // Pitch alone can reverse the 3D dot while horizontal yaw
                 // remains unchanged. Physics must also report a turn.
-                candidate.frame = 63;
+                candidate.timing.frame = 63;
                 pitch(
                     candidate,
                     delivery_position,
@@ -863,7 +863,7 @@ fn artillery_departure_uses_saved_3d_facing_and_kills_only_while_turning() {
                 candidate.update_artillery_barrage_flights().unwrap();
                 assert!(candidate.objects[&carrier].is_alive());
 
-                candidate.frame = 64;
+                candidate.timing.frame = 64;
                 pitch(
                     candidate,
                     delivery_position,
@@ -873,7 +873,7 @@ fn artillery_departure_uses_saved_3d_facing_and_kills_only_while_turning() {
                 candidate.update_artillery_barrage_flights().unwrap();
                 assert!(candidate.objects[&carrier].is_alive());
 
-                candidate.frame = 65;
+                candidate.timing.frame = 65;
                 pitch(
                     candidate,
                     delivery_position,
@@ -884,11 +884,11 @@ fn artillery_departure_uses_saved_3d_facing_and_kills_only_while_turning() {
                 let object = &candidate.objects[&carrier];
                 assert!(!object.is_alive(), "a turning carrier facing away must die");
                 assert!(object.status.on_die_started, "the Body death path must run");
-                assert_eq!(object.health.current, 0.0);
-                assert_eq!(candidate.combat_system.get_projectiles().len(), 1);
+                assert_eq!(object.active_body_ledger.health.current, 0.0);
+                assert_eq!(candidate.weapons.combat_system.get_projectiles().len(), 1);
             }
 
-            already_off_map.frame = 65;
+            already_off_map.timing.frame = 65;
             pitch(
                 &mut already_off_map,
                 Vec3::new(390.0, 300.0, 82.0),
@@ -931,11 +931,11 @@ fn departing_artillery_refuses_external_ai_orders_across_save_load() {
             assert_eq!(incoming_id, carrier);
             departing.set_fixture_object_position(carrier, aim + Vec3::new(40.0, 300.0, 0.0));
             for frame in [60, 61, 62] {
-                departing.frame = frame;
+                departing.timing.frame = frame;
                 departing.update_artillery_barrage_flights().unwrap();
             }
-            assert!(departing.objects[&carrier].locomotor.ultra_accurate);
-            assert_eq!(departing.combat_system.get_projectiles().len(), 1);
+            assert!(departing.objects[&carrier].motion.locomotor.ultra_accurate);
+            assert_eq!(departing.weapons.combat_system.get_projectiles().len(), 1);
 
             let mut saves = SaveFileManager::with_save_directory(temp.path().join("orders"));
             saves.init().unwrap();
@@ -950,7 +950,7 @@ fn departing_artillery_refuses_external_ai_orders_across_save_load() {
                 let aircraft = &world.objects[&carrier];
                 let route = aircraft.movement.path.clone();
                 let waypoint = aircraft.movement.target_position;
-                let destination = aircraft.navigation.requested_destination;
+                let destination = aircraft.motion.navigation.requested_destination;
                 let source = aircraft.orders.last_command_source;
                 assert!(!route.is_empty());
                 assert!(destination.is_some());
@@ -980,12 +980,12 @@ fn departing_artillery_refuses_external_ai_orders_across_save_load() {
                 let aircraft = &world.objects[&carrier];
                 assert_eq!(aircraft.movement.path, route);
                 assert_eq!(aircraft.movement.target_position, waypoint);
-                assert_eq!(aircraft.navigation.requested_destination, destination);
+                assert_eq!(aircraft.motion.navigation.requested_destination, destination);
                 assert_eq!(aircraft.orders.last_command_source, source);
-                world.frame = 63;
+                world.timing.frame = 63;
                 world.update_artillery_barrage_flights().unwrap();
                 assert!(world.objects[&carrier].is_alive());
-                assert_eq!(world.objects[&carrier].navigation.requested_destination, destination);
+                assert_eq!(world.objects[&carrier].motion.navigation.requested_destination, destination);
             }
 
             assert!(incoming.unit_command_ai_move_to(carrier, diversion));
@@ -1012,7 +1012,7 @@ fn recovering_artillery_runs_wing_hold_and_restarts_approach_in_the_fixed_tick()
             world.add_player(Player::new(TARGET_PLAYER, Team::GLA, "Target", false));
             let aim = Vec3::new(80.0, 0.0, 82.0);
             let (_, carrier, _) = activate(&mut world, aim);
-            world.frame = 60;
+            world.timing.frame = 60;
             world.set_fixture_object_position(carrier, aim + Vec3::new(40.0, 300.0, 0.0));
             world.update_artillery_barrage_flights().unwrap();
 
@@ -1022,20 +1022,20 @@ fn recovering_artillery_runs_wing_hold_and_restarts_approach_in_the_fixed_tick()
             object.set_orientation_with_partition_owner(0.0, &mut world.partition_manager);
             object.set_velocity_per_tick(Vec3::X * 9.0);
 
-            world.frame = 61;
+            world.timing.frame = 61;
             let result = world.update_simulation(SECONDS_PER_LOGICFRAME_REAL);
             assert_eq!(format!("{result:?}"), "Advanced");
             let object = &world.objects[&carrier];
-            assert!(object.appearance.drawable_hidden);
+            assert!(object.display.appearance.drawable_hidden);
             assert!(!world.partition_manager.is_registered(carrier.0));
-            assert_eq!(object.locomotor.maintain_pos, Some(outside));
+            assert_eq!(object.motion.locomotor.maintain_pos, Some(outside));
             let max_turn = 200.0_f32.to_radians() * SECONDS_PER_LOGICFRAME_REAL;
             assert!((object.get_orientation() + max_turn).abs() < 1e-5);
             let velocity = object.movement.velocity;
             let first_x = 80.0 * SECONDS_PER_LOGICFRAME_REAL;
             assert!((velocity.x - first_x).abs() < 1e-5, "{velocity:?}");
             assert!(velocity.z.abs() < 1e-5);
-            assert!(object.physics.last_velocity_change.y > 0.0);
+            assert!(object.motion.physics.last_velocity_change.y > 0.0);
             assert!((object.get_position().x - outside.x - first_x * SECONDS_PER_LOGICFRAME_REAL).abs() < 1e-4);
 
             let mut saves = crate::save_load::SaveFileManager::with_save_directory(
@@ -1054,21 +1054,21 @@ fn recovering_artillery_runs_wing_hold_and_restarts_approach_in_the_fixed_tick()
             let loaded = &restored.objects[&carrier];
             assert_eq!(loaded.get_position(), object.get_position());
             assert_eq!(loaded.movement.velocity, velocity);
-            assert_eq!(loaded.locomotor.maintain_pos, Some(outside));
+            assert_eq!(loaded.motion.locomotor.maintain_pos, Some(outside));
 
             // Recovery at 61 uses ceil(1 / turn rate per frame) = 9.
             for frame in 62..=70 {
                 for candidate in [&mut world, &mut restored] {
-                    candidate.frame = frame;
+                    candidate.timing.frame = frame;
                     let result = candidate.update_simulation(SECONDS_PER_LOGICFRAME_REAL);
                     assert_eq!(format!("{result:?}"), "Advanced");
                     let object = &candidate.objects[&carrier];
-                    assert_eq!(object.appearance.drawable_hidden, frame < 70);
+                    assert_eq!(object.display.appearance.drawable_hidden, frame < 70);
                     assert_eq!(
                         candidate.partition_manager.is_registered(carrier.0),
                         frame == 70
                     );
-                    assert!(candidate.combat_system.get_projectiles().is_empty());
+                    assert!(candidate.weapons.combat_system.get_projectiles().is_empty());
                 }
                 let live = &world.objects[&carrier];
                 let loaded = &restored.objects[&carrier];
@@ -1084,7 +1084,7 @@ fn recovering_artillery_runs_wing_hold_and_restarts_approach_in_the_fixed_tick()
                 );
             }
             let object = &world.objects[&carrier];
-            assert!(!object.locomotor.maintain_pos_valid);
+            assert!(!object.motion.locomotor.maintain_pos_valid);
             assert!(object.get_position().x < 340.0);
             let horizontal_speed = object.movement.velocity.with_y(0.0).length();
             assert!((horizontal_speed - first_x).abs() < 1e-5);
@@ -1105,8 +1105,8 @@ fn authored_artillery_carrier_has_one_physics_step_with_the_authored_launch_forc
     assert_eq!(pose.y, 500.0, "post-creation preferred height");
     assert_eq!(unboosted.objects[&peer].get_position(), pose);
     let direction = (aim - pose).with_y(0.0).normalize();
-    let launch_acceleration = boosted.objects[&carrier].physics.pending_velocity_change;
-    let peer_acceleration = unboosted.objects[&peer].physics.pending_velocity_change;
+    let launch_acceleration = boosted.objects[&carrier].motion.physics.pending_velocity_change;
+    let peer_acceleration = unboosted.objects[&peer].motion.physics.pending_velocity_change;
     assert_eq!(boosted.objects[&carrier].physics_get_mass(), 2.0);
     assert_eq!(boosted.objects[&carrier].movement.velocity, Vec3::ZERO);
     assert_eq!(peer_acceleration, Vec3::ZERO);
@@ -1119,14 +1119,14 @@ fn authored_artillery_carrier_has_one_physics_step_with_the_authored_launch_forc
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
     assert_eq!(
-        restored.objects[&carrier].physics.pending_velocity_change,
+        restored.objects[&carrier].motion.physics.pending_velocity_change,
         launch_acceleration
     );
 
     for world in [&mut boosted, &mut unboosted, &mut restored] {
         let result = world.update_simulation(SECONDS_PER_LOGICFRAME_REAL);
         assert_eq!(format!("{result:?}"), "Advanced");
-        assert!(world.combat_system.get_projectiles().is_empty());
+        assert!(world.weapons.combat_system.get_projectiles().is_empty());
     }
 
     let boosted_delta = (boosted.objects[&carrier].get_position() - pose).with_y(0.0);
@@ -1167,16 +1167,16 @@ fn authored_artillery_carrier_has_one_physics_step_with_the_authored_launch_forc
         assert_ne!(object.get_orientation(), heading);
         assert_eq!(object.get_position(), position);
         assert_eq!(object.movement.velocity, velocity);
-        assert!(object.physics.pending_velocity_change.x * direction.x < 0.0);
-        assert!(object.physics.pending_velocity_change.z.abs() < 1e-5);
+        assert!(object.motion.physics.pending_velocity_change.x * direction.x < 0.0);
+        assert!(object.motion.physics.pending_velocity_change.z.abs() < 1e-5);
     }
     assert_eq!(
         restored.objects[&carrier].get_orientation(),
         boosted.objects[&carrier].get_orientation()
     );
     assert_eq!(
-        restored.objects[&carrier].physics.pending_velocity_change,
-        boosted.objects[&carrier].physics.pending_velocity_change
+        restored.objects[&carrier].motion.physics.pending_velocity_change,
+        boosted.objects[&carrier].motion.physics.pending_velocity_change
     );
 }
 
@@ -1189,18 +1189,18 @@ fn visible_artillery_shell_inherits_a_pending_motive_impulse() {
     assert_eq!(format!("{result:?}"), "Advanced");
 
     world.set_fixture_object_position(carrier, aim + Vec3::new(40.0, 500.0, 0.0));
-    world.frame = 60;
+    world.timing.frame = 60;
     world.update_artillery_barrage_flights().unwrap();
-    assert!(world.combat_system.get_projectiles().is_empty());
+    assert!(world.weapons.combat_system.get_projectiles().is_empty());
     let object = &world.objects[&carrier];
     let inherited = object.movement.velocity;
     assert!(inherited.with_y(0.0).length() > 150.0);
     let launch_position = object.get_position() - inherited * SECONDS_PER_LOGICFRAME_REAL;
     let direction = object.get_transform_matrix().x_axis.truncate().normalize();
 
-    world.frame = 61;
+    world.timing.frame = 61;
     world.update_artillery_barrage_flights().unwrap();
-    let projectiles = world.combat_system.get_projectiles();
+    let projectiles = world.weapons.combat_system.get_projectiles();
     assert_eq!(projectiles.len(), 1);
     let (&id, projectile) = projectiles.iter().next().unwrap();
     let shell = &world.objects[&id];
@@ -1211,7 +1211,7 @@ fn visible_artillery_shell_inherits_a_pending_motive_impulse() {
     // queues InitialVelocity. Physics has run neither force yet.
     assert_eq!(shell.movement.velocity, Vec3::ZERO);
     assert_eq!(projectile.velocity, Vec3::ZERO);
-    let expected = shell.physics.pending_velocity_change;
+    let expected = shell.motion.physics.pending_velocity_change;
     // The gun adds its own speed on top. No two shells leave quite alike.
     let launch = expected - inherited;
     assert!((launch.length() - 60.0).abs() < 0.01, "{launch:?}");
@@ -1221,7 +1221,7 @@ fn visible_artillery_shell_inherits_a_pending_motive_impulse() {
     assert_eq!(format!("{result:?}"), "Advanced");
     let shell = &world.objects[&id];
     let travelled = (shell.get_position() - launch_position).with_y(0.0);
-    let committed = shell.physics.last_velocity_change.with_y(0.0);
+    let committed = shell.motion.physics.last_velocity_change.with_y(0.0);
     // With no preexisting velocity, the first horizontal displacement is
     // exactly the accumulated motive force, including any first-tick steering.
     assert!(travelled.abs_diff_eq(committed * SECONDS_PER_LOGICFRAME_REAL, 1e-4));
@@ -1248,7 +1248,7 @@ fn retail_artillery_releases_authored_shells_and_damages_the_target() {
                 let start = command_center("AmericaCommandCenter").get_position();
                 let victim = command_center("GLACommandCenter");
                 let (victim_id, aim, initial_health) =
-                    (victim.id, victim.get_position(), victim.health.current);
+                    (victim.id, victim.get_position(), victim.active_body_ledger.health.current);
                 let player = crate::parallel_harness::HumanOrders::PLAYER;
                 let caster = world
                     .create_object_for_player(
@@ -1272,7 +1272,7 @@ fn retail_artillery_releases_authored_shells_and_damages_the_target() {
                     .map(|(&id, object)| {
                         assert!(
                             object
-                                .flights.artillery_barrage_transport
+                                .aircraft.flights.artillery_barrage_transport
                                 .as_ref()
                                 .unwrap()
                                 .uses_wing_physics()
@@ -1280,7 +1280,7 @@ fn retail_artillery_releases_authored_shells_and_damages_the_target() {
                         let position = object.get_position();
                         let ground = world.raw_terrain_ground_height_at(position);
                         assert!((position.y - ground - 500.0).abs() < 1e-4);
-                        assert!((object.physics.pending_velocity_change.with_y(0.0).length() - 150.0).abs() < 1e-4);
+                        assert!((object.motion.physics.pending_velocity_change.with_y(0.0).length() - 150.0).abs() < 1e-4);
                         id
                     })
                     .collect();
@@ -1291,7 +1291,7 @@ fn retail_artillery_releases_authored_shells_and_damages_the_target() {
                     world.update();
                     if !saw_shell
                         && let Some(shell) = world
-                            .combat_system
+                            .weapons.combat_system
                             .get_projectiles()
                             .values()
                             .find(|shell| carriers.contains(&shell.shooter_id))
@@ -1305,7 +1305,7 @@ fn retail_artillery_releases_authored_shells_and_damages_the_target() {
                     world
                         .objects
                         .get(&victim_id)
-                        .is_none_or(|victim| victim.health.current < initial_health)
+                        .is_none_or(|victim| victim.active_body_ledger.health.current < initial_health)
                 });
                 assert!(
                     saw_shell,

@@ -14,7 +14,7 @@ fn isolated(name: &str, run: impl FnOnce()) {
 /// (GameLogicRandomValue(0, 99)); the generator itself is not involved.
 fn receiving(voice: &str, owner: u32, roll: i32) -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
-    world.logic_random.fix_int(0, 99, roll);
+    world.timing.logic_random.fix_int(0, 99, roll);
     let ini = format!(
         "Object OwnedFearInfantry\n KindOf = INFANTRY\n VoiceFear = {voice}\n Body = ActiveBody Health\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n"
     );
@@ -28,7 +28,7 @@ fn receiving(voice: &str, owner: u32, roll: i32) -> (GameLogic, ObjectId) {
     let id = world
         .create_object_for_player("OwnedFearInfantry", owner, Vec3::new(120., 4., 80.))
         .unwrap();
-    world.host_object_mut(id).unwrap().health.current = 40.;
+    world.host_object_mut(id).unwrap().active_body_ledger.health.current = 40.;
     (world, id)
 }
 
@@ -74,7 +74,7 @@ fn receiving_damage_emits_once_with_owned_definition_position_and_player() {
                 1,
             );
             assert!(b.queued_audio_events.is_empty());
-            assert_eq!(b.host_object(bid).unwrap().health.current, 40.);
+            assert_eq!(b.host_object(bid).unwrap().active_body_ledger.health.current, 40.);
             assert!(
                 a.host_object_mut(aid)
                     .unwrap()
@@ -145,16 +145,16 @@ fn receiving_voice_fear_draw_uses_the_interleaved_world_rng() {
             // the same-ID peer B's fails, whatever order they are damaged in.
             let (mut a, a_id) = receiving("OwnerAFear", 1, 99);
             let (mut b, b_id) = receiving("OwnerBFear", 2, 99);
-            a.logic_random.clear_fixed();
-            b.logic_random.clear_fixed();
+            a.timing.logic_random.clear_fixed();
+            b.timing.logic_random.clear_fixed();
             assert_eq!(a_id, b_id, "test worlds reuse the same object id");
-            a.logic_random.script_int(0, 99, 7);
-            b.logic_random.script_int(0, 99, 90);
-            let (a_words, b_words) = (a.logic_random.seed_words(), b.logic_random.seed_words());
+            a.timing.logic_random.script_int(0, 99, 7);
+            b.timing.logic_random.script_int(0, 99, 90);
+            let (a_words, b_words) = (a.timing.logic_random.seed_words(), b.timing.logic_random.seed_words());
 
             hit(&mut b, b_id, 20.);
             assert!(b.queued_audio_events.is_empty(), "B's own chance of 90 fails");
-            assert_eq!(a.logic_random.script_remaining(), 1, "B's hit left A's stream alone");
+            assert_eq!(a.timing.logic_random.script_remaining(), 1, "B's hit left A's stream alone");
             hit(&mut a, a_id, 20.);
             assert_fear(
                 &a.queued_audio_events,
@@ -163,8 +163,8 @@ fn receiving_voice_fear_draw_uses_the_interleaved_world_rng() {
                 1,
             );
             for (world, words) in [(&a, a_words), (&b, b_words)] {
-                assert_eq!(world.logic_random.script_remaining(), 0, "exactly one chance draw each");
-                assert_eq!(world.logic_random.seed_words(), words);
+                assert_eq!(world.timing.logic_random.script_remaining(), 0, "exactly one chance draw each");
+                assert_eq!(world.timing.logic_random.seed_words(), words);
             }
         },
     );
@@ -190,11 +190,11 @@ fn source_health_and_chance_boundaries_consume_only_eligible_draws() {
     ];
     for (before, after, max, roll, draws, emits) in rows {
         let mut template = ThingTemplate::new("FearGate");
-        template.voice_fear = Some("GateFear".into());
+        template.audio.voice_fear = Some("GateFear".into());
         let mut object = Object::new(template, ObjectId(2), Team::USA);
-        object.previous_health = before;
-        object.health.current = after;
-        object.health.maximum = max;
+        object.active_body_ledger.previous_health = before;
+        object.active_body_ledger.health.current = after;
+        object.active_body_ledger.health.maximum = max;
         let count = std::cell::Cell::new(0);
         let result = object.voice_fear_request(|| {
             count.set(count.get() + 1);
@@ -208,9 +208,9 @@ fn source_health_and_chance_boundaries_consume_only_eligible_draws() {
         assert_eq!(result.is_some(), emits);
     }
     let mut object = Object::new(ThingTemplate::new("SilentFear"), ObjectId(3), Team::USA);
-    object.previous_health = 100.;
-    object.health.current = 24.;
-    object.health.maximum = 100.;
+    object.active_body_ledger.previous_health = 100.;
+    object.active_body_ledger.health.current = 24.;
+    object.active_body_ledger.health.maximum = 100.;
     let mut draws = 0;
     assert!(
         object
@@ -262,9 +262,9 @@ fn callback_completion_rereads_late_values_and_is_consumed_once_before_damage_fx
             template
                 .set_health(100.)
                 .add_kind_of(crate::game_logic::KindOf::Infantry);
-            template.voice_fear = Some("BeforeCallbackFear".into());
+            template.audio.voice_fear = Some("BeforeCallbackFear".into());
             let mut object = Object::new(template, ObjectId(77), Team::USA);
-            object.health.current = 40.;
+            object.active_body_ledger.health.current = 40.;
             let mut health = crate::game_logic::HostHealthEvents::default();
             let mut application = object.begin_damage_with_context(
                 20.,
@@ -289,7 +289,7 @@ fn callback_completion_rereads_late_values_and_is_consumed_once_before_damage_fx
             >| {
                 match effect {
                     BodyStateFx::VoiceFear(request) => {
-                        assert_eq!(object.health.current, 20.);
+                        assert_eq!(object.active_body_ledger.health.current, 20.);
                         assert!(!object.status.on_die_started);
                         audio.push(request);
                     }
@@ -301,7 +301,7 @@ fn callback_completion_rereads_late_values_and_is_consumed_once_before_damage_fx
                         &game_engine::common::random_value::SessionRandom::default(),
                         &game_engine::common::ini::ini_damage_fx::DamageFXStore::new(),
                         None,
-                        &fx_owner.world_services,
+                        &fx_owner.services.world_services,
                     ),
                 }
             };
@@ -329,10 +329,10 @@ fn actual_radiation_producers_deliver_fear_to_their_receiving_world() {
         || {
                         for mode in 0..3 {
                 let (mut world, victim) = receiving("RadiationFear", 1, 0);
-                world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+                world.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
                 let position = Vec3::ZERO;
                 world.set_fixture_object_position(victim, position);
-                world.host_object_mut(victim).unwrap().health.current =
+                world.host_object_mut(victim).unwrap().active_body_ledger.health.current =
                     if mode == 2 { 26. } else { 30. };
                 // A target classification flag alone must not mask a grounded hit.
                 world
@@ -343,43 +343,43 @@ fn actual_radiation_producers_deliver_fear_to_their_receiving_world() {
                 let high = world
                     .create_object_for_player("OwnedFearInfantry", 1, Vec3::new(0., 1000., 0.))
                     .unwrap();
-                world.host_object_mut(high).unwrap().health.current = 26.;
+                world.host_object_mut(high).unwrap().active_body_ledger.health.current = 26.;
                 let source = world
                     .create_object_for_player("OwnedFearInfantry", 1, Vec3::splat(1000.))
                     .unwrap();
                 match mode {
                     0 => {
-                        world.contamination.nuke_cannon_registry.spawn_radiation_zone(
+                        world.weapons.contamination.nuke_cannon_registry.spawn_radiation_zone(
                             source,
                             Team::China,
                             position,
-                            world.frame,
+                            world.timing.frame,
                         );
                         world.update_nuke_cannon_radiation_zones().unwrap();
                     }
                     1 => {
-                        world.special_power_strikes.spawn_radiation_field(
+                        world.special_ops.special_power_strikes.spawn_radiation_field(
                             source,
                             Team::China,
                             position,
-                            world.frame,
+                            world.timing.frame,
                             0,
                         );
                         world.update_nuclear_radiation_fields().unwrap();
                     }
                     _ => {
-                        world.bombs.nuclear_tanks.spawn_radiation_zone(
+                        world.weapons.bombs.nuclear_tanks.spawn_radiation_zone(
                             source,
                             Team::China,
                             position,
-                            world.frame,
+                            world.timing.frame,
                         );
                         let _ = world.update_nuclear_tanks_radiation_zones();
                     }
                 }
-                assert!(world.host_object(victim).unwrap().health.current < 25.);
+                assert!(world.host_object(victim).unwrap().active_body_ledger.health.current < 25.);
                 assert_eq!(
-                    world.host_object(high).unwrap().health.current,
+                    world.host_object(high).unwrap().active_body_ledger.health.current,
                     26.,
                     "height-based airborne filter before Body"
                 );
@@ -421,7 +421,7 @@ fn encoded_restore_rebinds_fear_definition_and_discards_outgoing_audio() {
             builder
                 .restore_from_snapshot(&decoded, &mut receiver)
                 .unwrap();
-            receiver.logic_random.fix_int(0, 99, 0);
+            receiver.timing.logic_random.fix_int(0, 99, 0);
             assert!(receiver.queued_audio_events.is_empty());
             hit(&mut receiver, id, 20.);
             assert_fear(
@@ -448,7 +448,7 @@ fn receiving_negative_health_chance_and_nosound_cases_stay_silent() {
                 ("NoSound", 40., 20., 0),
             ] {
                                 let (mut world, id) = receiving(voice, 1, roll);
-                world.host_object_mut(id).unwrap().health.current = health;
+                world.host_object_mut(id).unwrap().active_body_ledger.health.current = health;
                 hit(&mut world, id, damage);
                 assert!(
                     world.queued_audio_events.is_empty(),

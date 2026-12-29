@@ -24,9 +24,9 @@ pub(super) struct AiDataView {
 impl AiDataView {
     pub(super) fn from_world(world: &GameLogic) -> Self {
         Self {
-            definitions: world.map_definitions.ai_definitions.snapshot(),
+            definitions: world.definitions.map_definitions.ai_definitions.snapshot(),
             sciences: world
-                .object_content.receiving_module_content
+                .definitions.object_content.receiving_module_content
                 .as_ref()
                 .map(|content| content.science_facts()),
         }
@@ -88,7 +88,7 @@ impl<'a> AiWorldView<'a> {
     ) -> Option<&'a game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions>
     {
         self.world
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .map(|content| content.action_definitions())
     }
@@ -102,7 +102,7 @@ impl<'a> AiWorldView<'a> {
         self.world.road_leads_to(from, to, generals_sim::pathfinding::SURFACE_GROUND)
     }
     pub(super) fn motion_rules(&self) -> generals_sim::world_rules::MotionRules {
-        self.world.motion_rules
+        self.world.rules.motion_rules
     }
     pub(super) fn supply_box_value(&self) -> i32 {
         self.world.supply_box_value()
@@ -158,7 +158,7 @@ impl<'a> AiWorldView<'a> {
     }
 
     pub(super) fn has_admitted_map_build_list(&self) -> bool {
-        self.world.map_load.map_definition_source.is_some()
+        self.world.scenario.map_load.map_definition_source.is_some()
             && (self.world.isInGame() || self.world.is_loading_map())
     }
     /// C++ BuildAssistant::isPossibleToMakeUnit(factory, thing).
@@ -166,18 +166,18 @@ impl<'a> AiWorldView<'a> {
         self.world.constructor_can_build_template(factory, unit)
     }
     pub(super) fn template(&self, name: &str) -> Option<&'a ThingTemplate> {
-        self.world.templates.get(name)
+        self.world.definitions.templates.get(name)
     }
     /// C++ `ThingTemplate::calcCostToBuild(player)` including player cost modifiers & handicap.
     pub(super) fn calc_cost_to_build(&self, player_id: u32, name: &str) -> u32 {
-        let Some(template) = self.world.templates.get(name) else {
+        let Some(template) = self.world.definitions.templates.get(name) else {
             return 0;
         };
         self.world
-            .modified_build_cost_supplies(player_id, name, template.build_cost.supplies)
+            .modified_build_cost_supplies(player_id, name, template.construction.build_cost.supplies)
     }
     pub(super) fn contains_template(&self, name: &str) -> bool {
-        self.world.templates.contains_key(name)
+        self.world.definitions.templates.contains_key(name)
     }
     pub(super) fn get_frame(&self) -> u32 {
         self.world.get_frame()
@@ -197,7 +197,7 @@ impl<'a> AiWorldView<'a> {
     pub(super) fn owned_waypoint_hops(&self, start: u32) -> Vec<glam::Vec3> {
         let terrain = self
             .world
-            .world_services
+            .services.world_services
             .terrain()
             .read()
             .expect("owned AI waypoint chain");
@@ -212,7 +212,7 @@ impl<'a> AiWorldView<'a> {
     pub(super) fn closest_waypoint_on_path_host(&self, from: Vec3, path_label: &str) -> Option<Vec3> {
         let terrain = self
             .world
-            .world_services
+            .services.world_services
             .terrain()
             .read()
             .expect("owned AI waypoint path query");
@@ -230,7 +230,7 @@ impl<'a> AiWorldView<'a> {
     pub(super) fn terrain_ground_height(&self, position: Vec3) -> f32 {
         let terrain = self
             .world
-            .world_services
+            .services.world_services
             .terrain()
             .read()
             .expect("owned AI terrain height query");
@@ -239,7 +239,7 @@ impl<'a> AiWorldView<'a> {
 
     /// Draw from this world's sole logic random stream.
     pub(super) fn logic_random_next_int(&self, lo: i32, hi: i32) -> i32 {
-        self.world.logic_random.next_int(lo, hi)
+        self.world.timing.logic_random.next_int(lo, hi)
     }
     pub(super) fn default_host_team_instance_name(&self, owner: Option<u32>, team: Team) -> String {
         self.world.default_host_team_instance_name(owner, team)

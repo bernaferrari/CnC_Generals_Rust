@@ -7,7 +7,7 @@ fn owner(rule: &WeaponTemplate) -> Object {
     template.add_kind_of(KindOf::Infantry);
     template.bind_native_weapon_row([Some(rule), None, None]);
     let mut object = Object::new(template, ObjectId(99001), Team::USA);
-    object.weapon = Some(ThingTemplate::weapon_from_template_at(rule, 0).unwrap());
+    object.armament.weapon = Some(ThingTemplate::weapon_from_template_at(rule, 0).unwrap());
     object
 }
 fn row() -> WeaponTemplate {
@@ -33,7 +33,7 @@ fn effective_catalog_controls_target_preview_with_peer_services_active() {
         template.add_kind_of(KindOf::Vehicle);
         template.set_primary_weapon_name("sAmErEcEiViNgWeApOn");
         let mut source = Object::new(template, SOURCE, Team::USA);
-        source.weapon = Some(Weapon {
+        source.armament.weapon = Some(Weapon {
             damage: 25.0,
             range: 200.0,
             can_target_ground: true,
@@ -98,12 +98,12 @@ fn same_name_receiving_rows_keep_authoritative_zero_false_and_opposing_eligibili
     target_template.add_kind_of(KindOf::Infantry);
     let target = Object::new(target_template, ObjectId(99002), Team::China);
     assert!(!a.weapon_allows_target_anti_mask(
-        a.weapon.as_ref().unwrap(),
+        a.armament.weapon.as_ref().unwrap(),
         Some(0),
         WeaponAntiMask::GROUND
     ));
     assert!(b.weapon_allows_target_anti_mask(
-        b.weapon.as_ref().unwrap(),
+        b.armament.weapon.as_ref().unwrap(),
         Some(0),
         WeaponAntiMask::GROUND
     ));
@@ -133,22 +133,22 @@ fn receiving_reload_policy_and_idle_deadline_do_not_adopt_same_name_peer() {
     let mut a = owner(&manual);
     let mut b = owner(&auto);
     for object in [&mut a, &mut b] {
-        let weapon = object.weapon.as_mut().unwrap();
+        let weapon = object.armament.weapon.as_mut().unwrap();
         weapon.ammo = Some(0);
         weapon.last_fire_time = 0.0;
         weapon.reloading_clip = true;
     }
-    assert!(!a.selected_slot_has_ammo_for_shot(0, a.weapon.as_ref().unwrap()));
-    assert!(b.selected_slot_has_ammo_for_shot(0, b.weapon.as_ref().unwrap()));
+    assert!(!a.selected_slot_has_ammo_for_shot(0, a.armament.weapon.as_ref().unwrap()));
+    assert!(b.selected_slot_has_ammo_for_shot(0, b.armament.weapon.as_ref().unwrap()));
     assert!(!a.complete_elapsed_auto_reload_clips(1.0));
-    assert_eq!(a.weapon.as_ref().unwrap().ammo, Some(0));
+    assert_eq!(a.armament.weapon.as_ref().unwrap().ammo, Some(0));
     assert!(b.complete_elapsed_auto_reload_clips(1.0));
-    assert_eq!(b.weapon.as_ref().unwrap().ammo, Some(3));
+    assert_eq!(b.armament.weapon.as_ref().unwrap().ammo, Some(3));
     a.stamp_auto_reload_when_idle_from_slot(0, 100);
-    b.weapon.as_mut().unwrap().ammo = Some(2);
+    b.armament.weapon.as_mut().unwrap().ammo = Some(2);
     b.stamp_auto_reload_when_idle_from_slot(0, 100);
-    assert_eq!(a.discharge.frame_to_force_reload, 0);
-    assert_eq!(b.discharge.frame_to_force_reload, 107);
+    assert_eq!(a.armament.discharge.frame_to_force_reload, 0);
+    assert_eq!(b.armament.discharge.frame_to_force_reload, 107);
 }
 #[test]
 fn selected_pitch_limits_override_same_name_contact_inference() {
@@ -178,8 +178,8 @@ fn factory_binds_firing_tracker_from_each_receiving_catalog() {
     fn world(rule: WeaponTemplate, include: bool) -> GameLogic {
         let mut world = GameLogic::new();
         let mut template = ThingTemplate::new("TrackerCatalogOwner");
-        template.primary_weapon_name = Some(rule.name.clone());
-        world.templates.insert(template.name.clone(), template);
+        template.weapons.primary_weapon_name = Some(rule.name.clone());
+        world.definitions.templates.insert(template.name.clone(), template);
         let rules = if include {
             vec![(rule.name.clone(), rule)]
         } else {
@@ -222,13 +222,13 @@ fn factory_binds_firing_tracker_from_each_receiving_catalog() {
         let object = world.host_object(id).unwrap();
         assert_eq!(
             (
-                object.discharge.continuous_fire_one_shots,
-                object.discharge.continuous_fire_two_shots,
-                object.discharge.continuous_fire_coast_frames,
-                object.discharge.auto_reload_when_idle_frames,
+                object.armament.discharge.continuous_fire_one_shots,
+                object.armament.discharge.continuous_fire_two_shots,
+                object.armament.discharge.continuous_fire_coast_frames,
+                object.armament.discharge.auto_reload_when_idle_frames,
             ),
             expected,
         );
     }
-    assert!(missing.host_object(missing_id).unwrap().weapon.is_none());
+    assert!(missing.host_object(missing_id).unwrap().armament.weapon.is_none());
 }

@@ -180,12 +180,12 @@ fn can_be_seen(object: &Object) -> bool {
 impl GameLogic {
     /// Counts from the last completed pass, with no additional world scan.
     pub(crate) fn vision_work(&self) -> (usize, usize) {
-        let cache = &self.vision.vision_pass_cache;
+        let cache = &self.battle.vision.vision_pass_cache;
         (cache.sources_visited, self.partition_manager.cell_count())
     }
 
     pub(crate) fn vision_targets_visited(&self) -> usize {
-        self.vision.vision_pass_cache.targets_visited
+        self.battle.vision.vision_pass_cache.targets_visited
     }
 
     /// Feed Main-crate object positions into ShroudManager.
@@ -193,7 +193,7 @@ impl GameLogic {
     /// C++ Object::look/unlook: unlook previous looker then look at
     /// ShroudClearingRange on move/death. Do not add lookers every frame.
     pub(in super::super::super) fn update_main_crate_vision(&mut self) {
-        let shroud = std::sync::Arc::clone(self.world_services.shroud());
+        let shroud = std::sync::Arc::clone(self.services.world_services.shroud());
         let mut shroud_mgr = match shroud.lock() {
             Ok(mgr) => mgr,
             Err(_) => return,
@@ -201,21 +201,21 @@ impl GameLogic {
 
         self.ensure_sight_terrain(&mut shroud_mgr);
         let persist = host_unlook_persist_frames();
-        let frame = self.frame;
+        let frame = self.timing.frame;
         shroud_mgr.process_pending_undo_shroud_reveals(frame);
 
         let mut player_ids_stack = [0u32; 16];
         let mut player_ids_heap = Vec::new();
-        let player_ids: &[u32] = if self.players.len() <= player_ids_stack.len() {
+        let player_ids: &[u32] = if self.roster.players.len() <= player_ids_stack.len() {
             let mut n = 0usize;
-            for &pid in self.players.keys() {
+            for &pid in self.roster.players.keys() {
                 player_ids_stack[n] = pid;
                 n += 1;
             }
             player_ids_stack[..n].sort_unstable();
             &player_ids_stack[..n]
         } else {
-            player_ids_heap.extend(self.players.keys().copied());
+            player_ids_heap.extend(self.roster.players.keys().copied());
             player_ids_heap.sort_unstable();
             &player_ids_heap
         };
@@ -254,11 +254,11 @@ impl GameLogic {
         let all = stamp_masks.first().map_or(0, |masks| masks.all);
 
         let has_team_overrides = self
-            .world_services
+            .services.world_services
             .team_factory()
             .has_relationship_overrides();
-        let mut observations = std::mem::take(&mut self.vision.vision_pass_cache.observations_scratch);
-        let mut awake = std::mem::take(&mut self.vision.vision_pass_cache.awake_rows);
+        let mut observations = std::mem::take(&mut self.battle.vision.vision_pass_cache.observations_scratch);
+        let mut awake = std::mem::take(&mut self.battle.vision.vision_pass_cache.awake_rows);
         awake.clear();
         let observe = |object: &Object| {
             let geom = object.geometry_info();
@@ -272,17 +272,17 @@ impl GameLogic {
                 self.observe_object_vision(object),
                 ObjectShroudObservation {
                     controller: object.owner_player_id,
-                    team_id: object.team_instance_id,
+                    team_id: object.identity.team_instance_id,
                     team_instance: if has_team_overrides {
-                        object.team_instance_name.clone()
+                        object.identity.team_instance_name.clone()
                     } else {
                         String::new()
                     },
-                    contained: object.contained_by.is_some(),
+                    contained: object.transit.contained_by.is_some(),
                     // C++ PartitionManager.cpp:1634-1643 tests KINDOF_IMMOBILE only.
                     immobile: object.is_kind_of(KindOf::Immobile),
                     mine: object.is_kind_of(KindOf::Mine),
-                    always_visible: object.get_template().always_visible,
+                    always_visible: object.get_template().vision.always_visible,
                     yaw_bits: object.get_orientation().to_bits(),
                     geom_bits: [geom.major_radius.to_bits(), geom.minor_radius.to_bits()],
                     geom_flags,
@@ -292,12 +292,12 @@ impl GameLogic {
         // Waking is synchronous with mutable access. Skip sleeping records in
         // all three phases when membership and the relevant grid are stable.
         // Cell changes still refresh targets even when they are asleep.
-        let mut sparse = !has_team_overrides && !self.vision.vision_pass_cache.has_team_overrides
+        let mut sparse = !has_team_overrides && !self.battle.vision.vision_pass_cache.has_team_overrides
             && self.objects.has_resting()
-            && self.vision.vision_pass_cache.roster == self.objects.ordered_ids();
+            && self.battle.vision.vision_pass_cache.roster == self.objects.ordered_ids();
         if sparse {
             for (id, object) in self.objects.awake() {
-                let row = self.vision.vision_pass_cache.rows.get(id).copied();
+                let row = self.battle.vision.vision_pass_cache.rows.get(id).copied();
                 if can_be_seen(object) != row.is_some() {
                     sparse = false;
                     break;
@@ -315,7 +315,7 @@ impl GameLogic {
                     observations.push(observe(object));
                 }
             }
-            let cache = &mut self.vision.vision_pass_cache;
+            let cache = &mut self.battle.vision.vision_pass_cache;
             cache.roster.clear();
             if !has_team_overrides {
                 cache.roster.extend_from_slice(self.objects.ordered_ids());
@@ -334,17 +334,17 @@ impl GameLogic {
             allies: 0,
             non_allies: all,
         };
-        let sightings_rev = self.vision.sightings.external_revision();
+        let sightings_rev = self.battle.vision.sightings.external_revision();
         let grid_epoch = shroud_mgr.vision_cache_stamp().0;
-        let incremental_sightings_ok = self.vision.vision_pass_cache.sightings_valid
-            && self.vision.vision_pass_cache.shroud_stamp.0 == grid_epoch
-            && self.vision.vision_pass_cache.sightings_revision == sightings_rev
-            && self.vision.vision_pass_cache.sightings_all_mask == all
-            && self.vision.vision_pass_cache.player_ids.as_slice() == player_ids
-            && self.vision.vision_pass_cache.stamp_masks.as_slice() == &*stamp_masks
-            && self.vision.vision_pass_cache.sighting_keys.len() == observations.len()
+        let incremental_sightings_ok = self.battle.vision.vision_pass_cache.sightings_valid
+            && self.battle.vision.vision_pass_cache.shroud_stamp.0 == grid_epoch
+            && self.battle.vision.vision_pass_cache.sightings_revision == sightings_rev
+            && self.battle.vision.vision_pass_cache.sightings_all_mask == all
+            && self.battle.vision.vision_pass_cache.player_ids.as_slice() == player_ids
+            && self.battle.vision.vision_pass_cache.stamp_masks.as_slice() == &*stamp_masks
+            && self.battle.vision.vision_pass_cache.sighting_keys.len() == observations.len()
             && (sparse || self
-                .vision.vision_pass_cache
+                .battle.vision.vision_pass_cache
                 .sighting_keys
                 .iter()
                 .zip(observations.iter())
@@ -354,10 +354,10 @@ impl GameLogic {
             for idx in indices(true) {
                 let observation = observations[idx].0;
                 let key = ObjectSightingCacheKey::from_observation(&observation);
-                if self.vision.vision_pass_cache.sighting_keys[idx] == key {
+                if self.battle.vision.vision_pass_cache.sighting_keys[idx] == key {
                     continue;
                 }
-                self.vision.vision_pass_cache.sighting_keys[idx] = key;
+                self.battle.vision.vision_pass_cache.sighting_keys[idx] = key;
                 let masks = match observation.owner {
                     Some(owner) => {
                         if (owner as usize) < direct_masks.len() {
@@ -375,13 +375,13 @@ impl GameLogic {
                 self.stamp_object_cover_incremental(observation, masks, &mut shroud_mgr);
             }
         } else {
-            self.vision.sightings.begin_pass();
-            self.vision.vision_pass_cache.sighting_keys.clear();
-            self.vision.vision_pass_cache
+            self.battle.vision.sightings.begin_pass();
+            self.battle.vision.vision_pass_cache.sighting_keys.clear();
+            self.battle.vision.vision_pass_cache
                 .sighting_keys
                 .reserve(observations.len());
             for &(observation, _) in &observations {
-                self.vision.vision_pass_cache
+                self.battle.vision.vision_pass_cache
                     .sighting_keys
                     .push(ObjectSightingCacheKey::from_observation(&observation));
                 let masks = match observation.owner {
@@ -401,20 +401,20 @@ impl GameLogic {
                 self.stamp_object_cover(observation, masks, &mut shroud_mgr);
             }
 
-            for layer in [&mut self.vision.sightings.look, &mut self.vision.sightings.reveal_all] {
+            for layer in [&mut self.battle.vision.sightings.look, &mut self.battle.vision.sightings.reveal_all] {
                 layer.retire_unseen(|old| {
                     shroud_mgr
                         .queue_object_unlook(&old.center, old.range, old.mask, persist, frame);
                 });
             }
-            self.vision.sightings.cover.retire_unseen(|old| {
+            self.battle.vision.sightings.cover.retire_unseen(|old| {
                 shroud_mgr.undo_shroud_cover(&old.center, old.range, old.mask);
             });
-            self.vision.vision_pass_cache.sightings_valid = true;
-            self.vision.vision_pass_cache.sightings_revision = self.vision.sightings.external_revision();
-            self.vision.vision_pass_cache.sightings_all_mask = all;
-            self.vision.vision_pass_cache.stamp_masks.clear();
-            self.vision.vision_pass_cache
+            self.battle.vision.vision_pass_cache.sightings_valid = true;
+            self.battle.vision.vision_pass_cache.sightings_revision = self.battle.vision.sightings.external_revision();
+            self.battle.vision.vision_pass_cache.sightings_all_mask = all;
+            self.battle.vision.vision_pass_cache.stamp_masks.clear();
+            self.battle.vision.vision_pass_cache
                 .stamp_masks
                 .extend_from_slice(stamp_masks);
         }
@@ -432,8 +432,8 @@ impl GameLogic {
                 shroud_mgr.clear_host_object_visibility(pid);
             }
             observations.clear();
-            self.vision.vision_pass_cache.observations_scratch = observations;
-            self.vision.vision_pass_cache.clear();
+            self.battle.vision.vision_pass_cache.observations_scratch = observations;
+            self.battle.vision.vision_pass_cache.clear();
             return;
         };
         let shroud_stamp = shroud_mgr.vision_cache_stamp();
@@ -442,7 +442,7 @@ impl GameLogic {
         let partition = self
             .partition_manager
             .matching_shroud_grid(origin, dimensions, cell_size);
-        let cache = &mut self.vision.vision_pass_cache;
+        let cache = &mut self.battle.vision.vision_pass_cache;
         cache.targets_visited = 0;
         cache.changed_viewers.resize(observations.len(), 0);
         let mut affected = std::mem::take(&mut cache.affected);
@@ -475,17 +475,17 @@ impl GameLogic {
                 flag(row, u32::MAX);
             }
         }
-        let incremental_ok = self.vision.vision_pass_cache.valid
+        let incremental_ok = self.battle.vision.vision_pass_cache.valid
             && shroud_mgr.host_vision_ready()
             && !has_team_overrides
-            && !self.vision.vision_pass_cache.has_team_overrides
+            && !self.battle.vision.vision_pass_cache.has_team_overrides
             && (!changed || (local && can_index))
-            && self.vision.vision_pass_cache.local_player_id == local_player_id
-            && self.vision.vision_pass_cache.player_ids.as_slice() == player_ids
-            && self.vision.vision_pass_cache.neutral_relationships.as_slice() == &*neutral_relationships
-            && self.vision.vision_pass_cache.object_keys.len() == observations.len()
+            && self.battle.vision.vision_pass_cache.local_player_id == local_player_id
+            && self.battle.vision.vision_pass_cache.player_ids.as_slice() == player_ids
+            && self.battle.vision.vision_pass_cache.neutral_relationships.as_slice() == &*neutral_relationships
+            && self.battle.vision.vision_pass_cache.object_keys.len() == observations.len()
             && (sparse || self
-                .vision.vision_pass_cache
+                .battle.vision.vision_pass_cache
                 .object_keys
                 .iter()
                 .zip(observations.iter())
@@ -501,7 +501,7 @@ impl GameLogic {
         });
         let mut any_object_updated = !incremental_ok;
         if !incremental_ok {
-            let cache = &mut self.vision.vision_pass_cache;
+            let cache = &mut self.battle.vision.vision_pass_cache;
             cache.rows.clear();
             if !has_team_overrides {
                 cache.rows.extend(
@@ -527,19 +527,19 @@ impl GameLogic {
             let cache_key = ObjectVisionCacheKey::from_observation(look, object);
             let mut viewers = u32::MAX;
             if incremental_ok {
-                let dirty = std::mem::take(&mut self.vision.vision_pass_cache.changed_viewers[obs_idx]);
-                if self.vision.vision_pass_cache.object_keys[obs_idx] == cache_key {
+                let dirty = std::mem::take(&mut self.battle.vision.vision_pass_cache.changed_viewers[obs_idx]);
+                if self.battle.vision.vision_pass_cache.object_keys[obs_idx] == cache_key {
                     if dirty == 0 {
                         continue;
                     }
                     viewers = dirty;
                 }
-                self.vision.vision_pass_cache.object_keys[obs_idx] = cache_key;
+                self.battle.vision.vision_pass_cache.object_keys[obs_idx] = cache_key;
                 any_object_updated = true;
             } else {
-                self.vision.vision_pass_cache.object_keys.push(cache_key);
+                self.battle.vision.vision_pass_cache.object_keys.push(cache_key);
             }
-            self.vision.vision_pass_cache.targets_visited += 1;
+            self.battle.vision.vision_pass_cache.targets_visited += 1;
             let id = look.id;
             let owner = object.controller;
             let neutral_by_viewer = owner.and_then(|id| player_ids.binary_search(&id).ok()).map(|index| {
@@ -556,10 +556,10 @@ impl GameLogic {
             let cells = if let Some(stamped) = partition
                 .and_then(|partition| partition.stamped_footprint_cells(id.0, x, z, footprint))
             {
-                self.vision.vision_pass_cache.unstamped.remove(&obs_idx);
+                self.battle.vision.vision_pass_cache.unstamped.remove(&obs_idx);
                 stamped
             } else {
-                self.vision.vision_pass_cache.unstamped.insert(obs_idx);
+                self.battle.vision.vision_pass_cache.unstamped.insert(obs_idx);
                 computed = match cells_touched_for_footprint_on_grid(
                     origin, dimensions, cell_size, x, z, footprint,
                 ) {
@@ -608,8 +608,8 @@ impl GameLogic {
                     && (object.team_id.is_some() || !object.team_instance.is_empty())
                 {
                     Self::object_relationship_from_owner_to_team_identity(
-                        self.world_services.team_factory(),
-                        &self.players,
+                        self.services.world_services.team_factory(),
+                        &self.roster.players,
                         Some(pid),
                         object.controller,
                         object.team_id,
@@ -638,19 +638,19 @@ impl GameLogic {
                 shroud_mgr.set_host_object_ever_seen_mask(id.0, seen);
             }
         }
-        self.vision.vision_pass_cache.affected = affected;
-        self.vision.vision_pass_cache.shroud_stamp = shroud_stamp;
-        self.vision.vision_pass_cache.sources_visited = if sparse { awake.len() } else { observations.len() };
-        self.vision.vision_pass_cache.awake_rows = awake;
-        self.vision.vision_pass_cache.observations_scratch = observations;
+        self.battle.vision.vision_pass_cache.affected = affected;
+        self.battle.vision.vision_pass_cache.shroud_stamp = shroud_stamp;
+        self.battle.vision.vision_pass_cache.sources_visited = if sparse { awake.len() } else { observations.len() };
+        self.battle.vision.vision_pass_cache.awake_rows = awake;
+        self.battle.vision.vision_pass_cache.observations_scratch = observations;
         if !incremental_ok {
-            self.vision.vision_pass_cache.valid = !has_team_overrides;
-            self.vision.vision_pass_cache.local_player_id = local_player_id;
-            self.vision.vision_pass_cache.has_team_overrides = has_team_overrides;
-            self.vision.vision_pass_cache.player_ids.clear();
-            self.vision.vision_pass_cache.player_ids.extend_from_slice(player_ids);
-            self.vision.vision_pass_cache.neutral_relationships.clear();
-            self.vision.vision_pass_cache
+            self.battle.vision.vision_pass_cache.valid = !has_team_overrides;
+            self.battle.vision.vision_pass_cache.local_player_id = local_player_id;
+            self.battle.vision.vision_pass_cache.has_team_overrides = has_team_overrides;
+            self.battle.vision.vision_pass_cache.player_ids.clear();
+            self.battle.vision.vision_pass_cache.player_ids.extend_from_slice(player_ids);
+            self.battle.vision.vision_pass_cache.neutral_relationships.clear();
+            self.battle.vision.vision_pass_cache
                 .neutral_relationships
                 .extend_from_slice(neutral_relationships);
         }
@@ -663,7 +663,7 @@ impl GameLogic {
     }
 
     /// What objects reveal has changed without any of them moving.
-    pub(in crate::game_logic) fn look_afresh(&mut self) { self.vision.vision_pass_cache.clear(); }
+    pub(in crate::game_logic) fn look_afresh(&mut self) { self.battle.vision.vision_pass_cache.clear(); }
 
     fn observe_object_vision(&self, object: &Object) -> ObjectVisionObservation {
         let template = object.get_template();
@@ -674,12 +674,12 @@ impl GameLogic {
                 .owner_player_id
                 .or_else(|| self.player_id_for_team(object.team)),
             look_range: object.get_shroud_clearing_range(),
-            cover_range: object.vision.shroud_range,
-            reveal_all_range: template.shroud_reveal_to_all_range
-                .max(self.field_operations.last_bases.reveals(object)).max(self.field_operations.air_drops.reveals(object.id)),
-            reveal_to_all: template.reveal_to_all,
+            cover_range: object.sensors.vision.shroud_range,
+            reveal_all_range: template.vision.shroud_reveal_to_all_range
+                .max(self.logistics.field_operations.last_bases.reveals(object)).max(self.logistics.field_operations.air_drops.reveals(object.id)),
+            reveal_to_all: template.vision.reveal_to_all,
             under_construction: object.status.under_construction,
-            blocked: object.contained_by.is_some_and(|id| {
+            blocked: object.transit.contained_by.is_some_and(|id| {
                 self.objects
                     .get(&id)
                     .is_some_and(container_blocks_passenger_look)
@@ -687,7 +687,7 @@ impl GameLogic {
             stealthed_hidden: object.status.stealthed
                 && !object.status.detected
                 && !object.status.disguised,
-            vision_spied_mask: object.concealment.vision_spies.mask(),
+            vision_spied_mask: object.sensors.concealment.vision_spies.mask(),
         }
     }
 
@@ -705,7 +705,7 @@ impl GameLogic {
                 range: object.cover_range,
                 mask,
             };
-            self.vision.sightings.cover.visit(object.id, stamp, |previous| {
+            self.battle.vision.sightings.cover.visit(object.id, stamp, |previous| {
                 if let Some(old) = previous {
                     shroud.undo_shroud_cover(&old.center, old.range, old.mask);
                 }
@@ -728,14 +728,14 @@ impl GameLogic {
                 range: object.cover_range,
                 mask,
             };
-            self.vision.sightings.cover.visit(object.id, stamp, |previous| {
+            self.battle.vision.sightings.cover.visit(object.id, stamp, |previous| {
                 if let Some(old) = previous {
                     shroud.undo_shroud_cover(&old.center, old.range, old.mask);
                 }
                 shroud.do_shroud_cover(&center, stamp.range, mask);
             });
         } else {
-            self.vision.sightings.cover.remove_incremental(&object.id, |old| {
+            self.battle.vision.sightings.cover.remove_incremental(&object.id, |old| {
                 shroud.undo_shroud_cover(&old.center, old.range, old.mask);
             });
         }
@@ -760,14 +760,14 @@ impl GameLogic {
             let mask = players | object.vision_spied_mask;
             if mask != 0 {
                 restamp_host_partition_look(
-                    &mut self.vision.sightings.look,
+                    &mut self.battle.vision.sightings.look,
                     shroud,
                     object.id,
                     center,
                     object.look_range,
                     mask,
                     host_unlook_persist_frames(),
-                    self.frame,
+                    self.timing.frame,
                 );
             }
         }
@@ -777,14 +777,14 @@ impl GameLogic {
             && masks.non_allies != 0
         {
             restamp_host_partition_look(
-                &mut self.vision.sightings.reveal_all,
+                &mut self.battle.vision.sightings.reveal_all,
                 shroud,
                 object.id,
                 center,
                 object.reveal_all_range,
                 masks.non_allies,
                 host_unlook_persist_frames(),
-                self.frame,
+                self.timing.frame,
             );
         }
     }
@@ -796,9 +796,9 @@ impl GameLogic {
         persist: u32,
         shroud: &mut generals_sim::shroud::ShroudManager,
     ) {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         if object.blocked {
-            for layer in [&mut self.vision.sightings.look, &mut self.vision.sightings.reveal_all] {
+            for layer in [&mut self.battle.vision.sightings.look, &mut self.battle.vision.sightings.reveal_all] {
                 layer.remove_incremental(&object.id, |old| {
                     shroud.queue_object_unlook(&old.center, old.range, old.mask, persist, frame);
                 });
@@ -814,7 +814,7 @@ impl GameLogic {
         let look_mask = look_players | object.vision_spied_mask;
         if object.look_range > 0.0 && look_mask != 0 {
             restamp_host_partition_look(
-                &mut self.vision.sightings.look,
+                &mut self.battle.vision.sightings.look,
                 shroud,
                 object.id,
                 center,
@@ -824,7 +824,7 @@ impl GameLogic {
                 frame,
             );
         } else {
-            self.vision.sightings.look.remove_incremental(&object.id, |old| {
+            self.battle.vision.sightings.look.remove_incremental(&object.id, |old| {
                 shroud.queue_object_unlook(&old.center, old.range, old.mask, persist, frame);
             });
         }
@@ -834,7 +834,7 @@ impl GameLogic {
             && masks.non_allies != 0
         {
             restamp_host_partition_look(
-                &mut self.vision.sightings.reveal_all,
+                &mut self.battle.vision.sightings.reveal_all,
                 shroud,
                 object.id,
                 center,
@@ -844,7 +844,7 @@ impl GameLogic {
                 frame,
             );
         } else {
-            self.vision.sightings
+            self.battle.vision.sightings
                 .reveal_all
                 .remove_incremental(&object.id, |old| {
                     shroud.queue_object_unlook(&old.center, old.range, old.mask, persist, frame);
@@ -866,14 +866,14 @@ impl GameLogic {
             return Ok(());
         };
         let mut masks = VisionPlayerMasks::default();
-        for &viewer in self.players.keys() {
+        for &viewer in self.roster.players.keys() {
             if let Some(owner) = observation.owner {
                 masks.include(viewer, self.player_relationship(owner, viewer));
             } else {
                 masks.all |= 1u32 << viewer.min(31);
             }
         }
-        let shroud = std::sync::Arc::clone(self.world_services.shroud());
+        let shroud = std::sync::Arc::clone(self.services.world_services.shroud());
         let mut shroud = shroud
             .lock()
             .map_err(|_| "receiving shroud owner is poisoned")?;
@@ -887,8 +887,8 @@ impl GameLogic {
         &self,
         player_id: u32,
     ) -> Option<ShroudVisibilitySnapshot> {
-        let viewer = self.players.get(&player_id)?;
-        let shroud_manager = self.world_services.shroud();
+        let viewer = self.roster.players.get(&player_id)?;
+        let shroud_manager = self.services.world_services.shroud();
         let shroud_mgr = shroud_manager.lock().ok()?;
         let raw_visible_objects = shroud_mgr.get_visible_objects(player_id);
 
@@ -941,7 +941,7 @@ impl GameLogic {
         }
 
         let relationship = if let (Some(object_team), Some(viewer_team)) =
-            (object.team_instance_id, viewer.default_team_id)
+            (object.identity.team_instance_id, viewer.default_team_id)
         {
             self.host_team_relationship(object_team, viewer_team)
                 .unwrap_or(Relationship::Neutral)
@@ -960,7 +960,7 @@ impl GameLogic {
         viewer_id: u32,
         shroud_snapshot: Option<&ShroudVisibilitySnapshot>,
     ) -> bool {
-        let Some(viewer) = self.players.get(&viewer_id) else {
+        let Some(viewer) = self.roster.players.get(&viewer_id) else {
             return false;
         };
         if !self.is_object_visible_to_player(object, viewer) {
@@ -981,7 +981,7 @@ impl GameLogic {
         viewer_id: u32,
         shroud_snapshot: Option<&ShroudVisibilitySnapshot>,
     ) -> bool {
-        let Some(viewer) = self.players.get(&viewer_id) else {
+        let Some(viewer) = self.roster.players.get(&viewer_id) else {
             return false;
         };
         if !self.is_object_visible_to_player(object, viewer) {
@@ -990,7 +990,7 @@ impl GameLogic {
         let friendly = viewer.is_observer
             || !viewer.is_alive
             || if let (Some(object_team), Some(viewer_team)) =
-                (object.team_instance_id, viewer.default_team_id)
+                (object.identity.team_instance_id, viewer.default_team_id)
             {
                 self.host_team_relationship(object_team, viewer_team)
                     .is_some_and(|relation| relation == Relationship::Allies)
@@ -1057,8 +1057,8 @@ impl GameLogic {
     }
 
     pub fn build_victory_summary(&self, winner_id: Option<u32>) -> VictorySummary {
-        let mission_name = if self.map_load.map_loaded {
-            Some(self.map_load.map_name.clone())
+        let mission_name = if self.scenario.map_load.map_loaded {
+            Some(self.scenario.map_load.map_name.clone())
         } else {
             None
         };
@@ -1070,7 +1070,7 @@ impl GameLogic {
         };
 
         let mut player_results = Vec::new();
-        for player in self.players.values() {
+        for player in self.roster.players.values() {
             let outcome = match winner_id {
                 Some(id) if id == player.id => PlayerOutcome::Won,
                 Some(_) => PlayerOutcome::Lost,
@@ -1115,10 +1115,10 @@ mod boundary_relook_tests {
         for session in [&mut world, &mut peer] {
             session.add_player(Player::new(1, Team::USA, "Viewer", true));
             let mut template = ThingTemplate::new("BoundaryLooker");
-            template.shroud_clearing_range = 20.0;
-            session.templates.insert(template.name.clone(), template);
+            template.vision.shroud_clearing_range = 20.0;
+            session.definitions.templates.insert(template.name.clone(), template);
             session
-                .world_services
+                .services.world_services
                 .shroud()
                 .lock()
                 .unwrap()
@@ -1135,15 +1135,15 @@ mod boundary_relook_tests {
             Some(first)
         );
         let peer_before = peer
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .unwrap()
             .snapshot_state();
         // Boundary reset retires the previous receipts before reattaching objects.
-        world.vision.sightings = Default::default();
+        world.battle.vision.sightings = Default::default();
         world
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .unwrap()
@@ -1152,14 +1152,14 @@ mod boundary_relook_tests {
         let b = Coord3D::new(300.0, 300.0, 0.0);
         world.relook_boundary_object(first).unwrap();
         {
-            let shroud = world.world_services.shroud().lock().unwrap();
+            let shroud = world.services.world_services.shroud().lock().unwrap();
             assert_eq!(shroud.get_shroud_state(1, &a), ShroudState::Visible);
             assert_ne!(shroud.get_shroud_state(1, &b), ShroudState::Visible);
         }
         world.relook_boundary_object(second).unwrap();
         assert_eq!(
             world
-                .world_services
+                .services.world_services
                 .shroud()
                 .lock()
                 .unwrap()
@@ -1167,7 +1167,7 @@ mod boundary_relook_tests {
             ShroudState::Visible
         );
         assert_eq!(
-            peer.world_services
+            peer.services.world_services
                 .shroud()
                 .lock()
                 .unwrap()

@@ -38,8 +38,8 @@ pub(super) fn apply(
             .collect();
         for id in object_ids {
             if let Some(object) = game_logic.host_object_mut(id) {
-                object.jet_ai = Default::default();
-                object.locomotor.cur_locomotor_set = None;
+                object.aircraft.jet_ai = Default::default();
+                object.motion.locomotor.cur_locomotor_set = None;
             }
         }
         return Ok(());
@@ -109,8 +109,8 @@ fn capture(game_logic: &GameLogic) -> JetAiRecordSnapshot {
         let Some(object) = game_logic.host_object(id) else {
             continue;
         };
-        let mut jet_ai = (*object.jet_ai).clone();
-        jet_ai.saved_locomotor_set = object.locomotor.cur_locomotor_set.clone();
+        let mut jet_ai = (*object.aircraft.jet_ai).clone();
+        jet_ai.saved_locomotor_set = object.motion.locomotor.cur_locomotor_set.clone();
         #[cfg(feature = "game_client")]
         {
             jet_ai.lockon_runtime = None;
@@ -138,8 +138,8 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &JetAiRecordSnapshot) {
             jet_ai.lockon_runtime = None;
         }
         jet_ai.circling_airfield_search = Default::default();
-        object.locomotor.cur_locomotor_set = jet_ai.saved_locomotor_set.take();
-        object.jet_ai = jet_ai.into();
+        object.motion.locomotor.cur_locomotor_set = jet_ai.saved_locomotor_set.take();
+        object.aircraft.jet_ai = jet_ai.into();
     }
 }
 
@@ -153,11 +153,11 @@ mod tests {
     #[test]
     fn snapshot_round_trips_jet_rtb_takeoff_lockon_and_engine_ambient() {
         let mut source = GameLogic::new();
-        source.templates.insert(
+        source.definitions.templates.insert(
             "AmericaJetRaptor".to_string(),
             ThingTemplate::new("AmericaJetRaptor"),
         );
-        source.templates.insert(
+        source.definitions.templates.insert(
             "AmericaJetStealthFighter".to_string(),
             ThingTemplate::new("AmericaJetStealthFighter"),
         );
@@ -171,7 +171,7 @@ mod tests {
         source
             .host_object_mut(parked)
             .unwrap()
-            .jet_ai
+            .aircraft.jet_ai
             .engines_stopped = true;
         let stealth = source
             .create_object(
@@ -182,21 +182,21 @@ mod tests {
             .expect("stealth");
         {
             let jet = source.host_object_mut(raptor).expect("raptor");
-            jet.jet_ai.return_to_base_frame = 240;
-            jet.jet_ai.takeoff_in_progress = true;
-            jet.jet_ai.allow_air_loco = true;
-            jet.jet_ai.allow_interrupt_for_reload = true;
-            jet.jet_ai.has_pending_command = true;
-            jet.jet_ai.pending_resume = HostJetPendingResume::GuardArea;
-            jet.jet_ai.rtb_landing_phase = 1;
-            jet.jet_ai.afterburners_on = true;
+            jet.aircraft.jet_ai.return_to_base_frame = 240;
+            jet.aircraft.jet_ai.takeoff_in_progress = true;
+            jet.aircraft.jet_ai.allow_air_loco = true;
+            jet.aircraft.jet_ai.allow_interrupt_for_reload = true;
+            jet.aircraft.jet_ai.has_pending_command = true;
+            jet.aircraft.jet_ai.pending_resume = HostJetPendingResume::GuardArea;
+            jet.aircraft.jet_ai.rtb_landing_phase = 1;
+            jet.aircraft.jet_ai.afterburners_on = true;
         }
         {
             let jet = source.host_object_mut(stealth).expect("stealth");
-            jet.jet_ai.lockon_pos = Some([12.0, 4.0, 8.0]);
-            jet.jet_ai.lockon_drawable_template = Some("LockonCursor_JTAI".into());
-            jet.jet_ai.lockon_tick_pending = true;
-            jet.jet_ai.untargetable_expire_frame = 310;
+            jet.aircraft.jet_ai.lockon_pos = Some([12.0, 4.0, 8.0]);
+            jet.aircraft.jet_ai.lockon_drawable_template = Some("LockonCursor_JTAI".into());
+            jet.aircraft.jet_ai.lockon_tick_pending = true;
+            jet.aircraft.jet_ai.untargetable_expire_frame = 310;
         }
 
         let builder = super::super::SnapshotBuilder::new();
@@ -208,38 +208,38 @@ mod tests {
 
         let mut restored = GameLogic::new();
         restored.add_player(Player::new(0, Team::USA, "USA", true));
-        restored.templates = source.templates.clone();
+        restored.definitions.templates = source.definitions.templates.clone();
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
 
         let loaded = restored.host_object(raptor).expect("restored raptor");
-        assert_eq!(loaded.jet_ai.return_to_base_frame, 240);
-        assert!(loaded.jet_ai.takeoff_in_progress);
-        assert!(loaded.jet_ai.allow_air_loco);
-        assert!(loaded.jet_ai.allow_interrupt_for_reload);
-        assert!(loaded.jet_ai.has_pending_command);
+        assert_eq!(loaded.aircraft.jet_ai.return_to_base_frame, 240);
+        assert!(loaded.aircraft.jet_ai.takeoff_in_progress);
+        assert!(loaded.aircraft.jet_ai.allow_air_loco);
+        assert!(loaded.aircraft.jet_ai.allow_interrupt_for_reload);
+        assert!(loaded.aircraft.jet_ai.has_pending_command);
         assert_eq!(
-            loaded.jet_ai.pending_resume,
+            loaded.aircraft.jet_ai.pending_resume,
             HostJetPendingResume::GuardArea
         );
-        assert_eq!(loaded.jet_ai.rtb_landing_phase, 1);
-        assert!(loaded.jet_ai.afterburners_on);
+        assert_eq!(loaded.aircraft.jet_ai.rtb_landing_phase, 1);
+        assert!(loaded.aircraft.jet_ai.afterburners_on);
         assert!(
-            !loaded.jet_ai.engines_stopped,
+            !loaded.aircraft.jet_ai.engines_stopped,
             "a new JetAI starts with engines on"
         );
-        assert!(restored.host_object(parked).unwrap().jet_ai.engines_stopped);
+        assert!(restored.host_object(parked).unwrap().aircraft.jet_ai.engines_stopped);
 
         let loaded_sf = restored.host_object(stealth).expect("restored stealth");
-        assert_eq!(loaded_sf.jet_ai.lockon_pos, Some([12.0, 4.0, 8.0]));
+        assert_eq!(loaded_sf.aircraft.jet_ai.lockon_pos, Some([12.0, 4.0, 8.0]));
         assert_eq!(
-            loaded_sf.jet_ai.lockon_drawable_template.as_deref(),
+            loaded_sf.aircraft.jet_ai.lockon_drawable_template.as_deref(),
             Some("LockonCursor_JTAI")
         );
-        assert!(loaded_sf.jet_ai.lockon_runtime.is_none());
-        assert!(loaded_sf.jet_ai.lockon_tick_pending);
-        assert_eq!(loaded_sf.jet_ai.untargetable_expire_frame, 310);
+        assert!(loaded_sf.aircraft.jet_ai.lockon_runtime.is_none());
+        assert!(loaded_sf.aircraft.jet_ai.lockon_tick_pending);
+        assert_eq!(loaded_sf.aircraft.jet_ai.untargetable_expire_frame, 310);
     }
 
     #[test]
@@ -251,9 +251,9 @@ mod tests {
             let mut world = GameLogic::new();
             world.add_player(Player::new(1, Team::USA, "Owner", true));
             let mut template = ThingTemplate::new("AmericaJetRaptor");
-            template.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
+            template.weapons.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
             template.add_kind_of(KindOf::Aircraft);
-            world.templates.insert(template.name.clone(), template);
+            world.definitions.templates.insert(template.name.clone(), template);
             let jet = world
                 .create_object_for_player("AmericaJetRaptor", 1, Vec3::ZERO)
                 .unwrap();
@@ -274,7 +274,7 @@ mod tests {
         let aircraft = source.host_object_mut(jet).unwrap();
         aircraft.begin_parked_airfield_rearm(10);
         assert!(!aircraft.tick_parked_airfield_rearm(70));
-        assert_eq!(aircraft.weapon.as_ref().unwrap().ammo, Some(1));
+        assert_eq!(aircraft.armament.weapon.as_ref().unwrap().ammo, Some(1));
         source.set_current_frame(70);
 
         let builder = SnapshotBuilder::new();
@@ -289,7 +289,7 @@ mod tests {
             for owner in [&mut source, &mut restored] {
                 let aircraft = owner.host_object_mut(jet).unwrap();
                 assert_eq!(aircraft.tick_parked_airfield_rearm(frame), complete);
-                assert_eq!(aircraft.weapon.as_ref().unwrap().ammo, Some(ammo), "rearm at {frame}");
+                assert_eq!(aircraft.armament.weapon.as_ref().unwrap().ammo, Some(ammo), "rearm at {frame}");
             }
         }
     }
@@ -309,29 +309,29 @@ mod derived_ai_idle_native_tests {
         let mut source = GameLogic::new();
         source.add_player(Player::new(1, Team::USA, "Owner", true));
         source
-            .templates
+            .definitions.templates
             .insert("IdleNative".into(), ThingTemplate::new("IdleNative"));
         let id = source
             .create_object_for_player("IdleNative", 1, glam::Vec3::ZERO)
             .expect("object");
         let object = source.host_object_mut(id).unwrap();
-        object.jet_ai.has_pending_command = true;
-        object.jet_ai.pending_resume = crate::game_logic::object::HostJetPendingResume::AiIdle;
+        object.aircraft.jet_ai.has_pending_command = true;
+        object.aircraft.jet_ai.pending_resume = crate::game_logic::object::HostJetPendingResume::AiIdle;
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.jet_ai = capture_record(&source).unwrap();
         let mut restored = GameLogic::new();
         restored.add_player(Player::new(1, Team::USA, "Owner", true));
         restored
-            .templates
+            .definitions.templates
             .insert("IdleNative".into(), ThingTemplate::new("IdleNative"));
         let restored_id = restored
             .create_object_for_player("IdleNative", 1, glam::Vec3::ZERO)
             .expect("object");
         assert_eq!(id, restored_id);
-        restored.host_object_mut(id).unwrap().jet_ai = Default::default();
+        restored.host_object_mut(id).unwrap().aircraft.jet_ai = Default::default();
         apply(snapshot.lifecycle_records.jet_ai.as_ref(), &mut restored).unwrap();
         assert_eq!(
-            restored.host_object(id).unwrap().jet_ai.pending_resume,
+            restored.host_object(id).unwrap().aircraft.jet_ai.pending_resume,
             crate::game_logic::object::HostJetPendingResume::AiIdle
         );
     }

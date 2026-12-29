@@ -23,7 +23,7 @@ pub(super) fn hold_particle_fixture(reg: &mut HostSpecialPowerStrikeRegistry, fr
     let targets: Vec<_> = reg
         .beam_fields
         .iter()
-        .map(|f| (f.id, f.current_target_position))
+        .map(|f| (f.id, f.drive.current_target_position))
         .collect();
     for (id, position) in targets {
         assert!(reg.set_beam_override_destination(id, position, frame));

@@ -131,19 +131,19 @@ impl Object {
         is_projectile_detonation: bool,
     ) -> bool {
         let Some(weapon_slot) = WeaponSlotType::from_u32(u32::from(slot)) else {
-            self.visuals.pending_weapon_visual_capture = None;
+            self.display.visuals.pending_weapon_visual_capture = None;
             return false;
         };
         let Some(fired_barrel) = self.fired_barrel_for_slot(slot) else {
-            self.visuals.pending_weapon_visual_capture = None;
+            self.display.visuals.pending_weapon_visual_capture = None;
             return false;
         };
         let rule = self.borrow_selected_native_weapon_rule(slot);
         let selected_fx = rule.map_or("", |rule| {
-            select_weapon_template_fx(rule, self.experience.level, is_projectile_detonation)
+            select_weapon_template_fx(rule, self.veterancy.experience.level, is_projectile_detonation)
         }).to_owned();
-        let Some(weapon) = self.weapon_slot(slot) else {
-            self.visuals.pending_weapon_visual_capture = None;
+        let Some(weapon) = self.armament.slot(slot) else {
+            self.display.visuals.pending_weapon_visual_capture = None;
             return false;
         };
         let weapon_speed = fire_fx_speed(rule.map_or(weapon.projectile_speed, |rule| rule.weapon_speed));
@@ -156,7 +156,7 @@ impl Object {
         let capture = PendingWeaponVisualDispatchCapture {
             weapon_slot,
             fired_barrel,
-            source_has_drawable: self.visuals.has_drawable,
+            source_has_drawable: self.display.visuals.has_drawable,
             source_is_stealthed: self.status.stealthed,
             source_is_detected: self.status.detected,
             source_is_disguised: self.status.disguised,
@@ -177,14 +177,14 @@ impl Object {
             damage_radius,
             ammo_at_capture: weapon.ammo,
             stealthed_at_capture: self.status.stealthed,
-            template_name: self.template_name.clone(),
-            draw_state_revision: self.visuals.visual_draw_state_revision.max(1),
+            template_name: self.identity.template_name.clone(),
+            draw_state_revision: self.display.visuals.visual_draw_state_revision.max(1),
             model_condition_bits: self.model_condition_bits,
             selected_fx_name: selected_fx,
             is_projectile_detonation,
             weapon_revision: self.weapon_instance_revision(slot),
         };
-        self.visuals.pending_weapon_visual_capture = Some(Box::new(capture));
+        self.display.visuals.pending_weapon_visual_capture = Some(Box::new(capture));
         true
     }
 
@@ -199,12 +199,12 @@ impl Object {
         target_pos: Vec3,
     ) -> bool {
         let fired_barrel = u8::try_from(current_barrel.max(0)).unwrap_or(0);
-        let selected_fx = select_weapon_template_fx(rule, self.experience.level, false).to_owned();
+        let selected_fx = select_weapon_template_fx(rule, self.veterancy.experience.level, false).to_owned();
         let source_pos = self.get_position();
-        self.visuals.pending_weapon_visual_capture = Some(Box::new(PendingWeaponVisualDispatchCapture {
+        self.display.visuals.pending_weapon_visual_capture = Some(Box::new(PendingWeaponVisualDispatchCapture {
             weapon_slot: WeaponSlotType::Primary,
             fired_barrel,
-            source_has_drawable: self.visuals.has_drawable,
+            source_has_drawable: self.display.visuals.has_drawable,
             source_is_stealthed: self.status.stealthed,
             source_is_detected: self.status.detected,
             source_is_disguised: self.status.disguised,
@@ -223,8 +223,8 @@ impl Object {
             damage_radius,
             ammo_at_capture: ammo_in_clip,
             stealthed_at_capture: self.status.stealthed,
-            template_name: self.template_name.clone(),
-            draw_state_revision: self.visuals.visual_draw_state_revision.max(1),
+            template_name: self.identity.template_name.clone(),
+            draw_state_revision: self.display.visuals.visual_draw_state_revision.max(1),
             model_condition_bits: self.model_condition_bits,
             selected_fx_name: selected_fx,
             is_projectile_detonation: false,
@@ -236,6 +236,6 @@ impl Object {
     pub fn take_pending_weapon_visual_capture(
         &mut self,
     ) -> Option<PendingWeaponVisualDispatchCapture> {
-        self.visuals.pending_weapon_visual_capture.take().map(|state| *state)
+        self.display.visuals.pending_weapon_visual_capture.take().map(|state| *state)
     }
 }

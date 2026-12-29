@@ -831,9 +831,9 @@ impl GameClient {
                 let definitions = global.read();
                 self.menu_host.configure_shell_map(
                     crate::gui::campaign_launch_host_bridge::ShellMapSettings {
-                        initial_file: definitions.initial_file.clone(),
-                        enabled: definitions.shell_map_on,
-                        map: definitions.shell_map_name.clone(),
+                        initial_file: definitions.files.initial_file.clone(),
+                        enabled: definitions.media.shell_map_on,
+                        map: definitions.media.shell_map_name.clone(),
                     },
                 );
             }
@@ -871,7 +871,7 @@ impl GameClient {
             if let Some(data) = get_global_data() {
                 self.script_display
                     .fx_mut()
-                    .set_gamma_state(data.read().display_gamma, 0.0, 1.0);
+                    .set_gamma_state(data.read().display.display_gamma, 0.0, 1.0);
             }
             let display = Arc::new(Mutex::new(display));
 

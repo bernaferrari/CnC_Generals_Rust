@@ -9,7 +9,7 @@ const FINITE_HEALING: &str = "AcceptedImpactFrameHealing";
 
 fn assert_finite_weapon(world: &GameLogic, name: &str, damage_type: &str) {
     let catalog = world
-        .combat_rules.weapon_definitions
+        .rules.combat_rules.weapon_definitions
         .as_ref()
         .expect("receiving immutable rules");
     let rules = catalog.get(&name.to_ascii_lowercase()).unwrap();
@@ -30,26 +30,26 @@ fn assert_finite_weapon(world: &GameLogic, name: &str, damage_type: &str) {
 fn consume_before_due(world: &mut GameLogic, target: ObjectId, hp: f32) {
     world.set_current_frame(102);
     consume_only(world);
-    assert_eq!(world.objects[&target].health.current, hp);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, hp);
     world.set_current_frame(103);
 }
 
 fn materialize_only(world: &mut GameLogic) {
     drain_pending_projectiles(
-        &mut world.combat_system,
+        &mut world.weapons.combat_system,
         world.objects.read(),
-        world.frame,
+        world.timing.frame,
         &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
     );
-    assert_eq!(world.combat_system.projectile_count(), 0);
+    assert_eq!(world.weapons.combat_system.projectile_count(), 0);
 }
 
 fn consume_only(world: &mut GameLogic) {
     apply_ready_projectileless_delayed_damage(
-        &mut world.combat_system,
+        &mut world.weapons.combat_system,
         &mut world.objects,
-        world.frame,
-        Some(&world.players),
+        world.timing.frame,
+        Some(&world.roster.players),
         &mut world.feedback.health_events,
         &mut world.events.ownership_events,
     );
@@ -64,28 +64,28 @@ fn accepted_impact_timestamp_uses_driving_frame_after_foreign_normal_drain() {
     assert_eq!((source, target), (other_source, other_target));
     accept(&mut first, source, target, 10.0);
     materialize_only(&mut first);
-    assert_eq!(first.objects[&target].health.current, 100.0);
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, 100.0);
     // A genuine ordinary second-world drain publishes frame300. The first
     // ready consumer receives its own due frame103, independently of that drain.
     second.drain_pending_projectiles_into_combat();
     consume_before_due(&mut first, target, 100.0);
-    assert_eq!(first.objects[&target].last_damage_timestamp, None);
+    assert_eq!(first.objects[&target].active_body_ledger.last_damage_timestamp, None);
     consume_only(&mut first);
-    assert_eq!(first.objects[&target].health.current, 83.0);
-    assert_eq!(first.objects[&target].damage.last_damage_source, Some(source));
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, 83.0);
+    assert_eq!(first.objects[&target].condition.damage.last_damage_source, Some(source));
     assert_eq!(
-        first.objects[&target].last_damage_info_type,
+        first.objects[&target].active_body_ledger.last_damage_info_type,
         Some(crate::game_logic::combat::DamageType::Melee)
     );
-    assert_eq!(second.objects[&other_target].health.current, 100.0);
-    assert_eq!(second.objects[&other_target].last_damage_timestamp, None);
+    assert_eq!(second.objects[&other_target].active_body_ledger.health.current, 100.0);
+    assert_eq!(second.objects[&other_target].active_body_ledger.last_damage_timestamp, None);
     consume_only(&mut first);
     assert_eq!(
-        first.objects[&target].health.current, 83.0,
+        first.objects[&target].active_body_ledger.health.current, 83.0,
         "consumed impact never repeats"
     );
     assert_eq!(
-        first.objects[&target].last_damage_timestamp,
+        first.objects[&target].active_body_ledger.last_damage_timestamp,
         Some(103),
         "actual damage uses the receiving consumer frame after the foreign drain"
     );
@@ -98,16 +98,16 @@ fn accepted_impact_same_owner_clock_control_preserves_hp_source_and_timestamp() 
     first.drain_pending_projectiles_into_combat();
     accept(&mut first, source, target, 10.0);
     materialize_only(&mut first);
-    assert_eq!(first.objects[&target].health.current, 100.0);
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, 100.0);
     consume_before_due(&mut first, target, 100.0);
-    assert_eq!(first.objects[&target].last_damage_timestamp, None);
+    assert_eq!(first.objects[&target].active_body_ledger.last_damage_timestamp, None);
     consume_only(&mut first);
-    assert_eq!(first.objects[&target].health.current, 83.0);
-    assert_eq!(first.objects[&target].damage.last_damage_source, Some(source));
-    assert_eq!(first.objects[&target].last_damage_timestamp, Some(103));
-    assert_eq!(first.objects[&target].last_healing_timestamp, None);
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, 83.0);
+    assert_eq!(first.objects[&target].condition.damage.last_damage_source, Some(source));
+    assert_eq!(first.objects[&target].active_body_ledger.last_damage_timestamp, Some(103));
+    assert_eq!(first.objects[&target].active_body_ledger.last_healing_timestamp, None);
     consume_only(&mut first);
-    assert_eq!(first.objects[&target].health.current, 83.0);
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, 83.0);
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn accepted_healing_timestamp_uses_driving_frame_after_foreign_normal_drain() {
     // Damage creates the actual healing opportunity, without assigning HP.
     accept(&mut first, source, target, 10.0);
     first.drain_pending_projectiles_into_combat();
-    assert_eq!(first.objects[&target].health.current, 83.0);
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, 83.0);
     let healer = first
         .create_object(&shooter_name("AcceptedImpactFrameHealing"), Team::USA, Vec3::ZERO)
         .expect("authored healer");
@@ -132,25 +132,25 @@ fn accepted_healing_timestamp_uses_driving_frame_after_foreign_normal_drain() {
         .set_prev_victim_pos(Some(target_pos));
     accept(&mut first, healer, target, 11.0);
     materialize_only(&mut first);
-    assert_eq!(first.objects[&target].health.current, 83.0);
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, 83.0);
     second.drain_pending_projectiles_into_combat();
     consume_before_due(&mut first, target, 83.0);
-    assert_eq!(first.objects[&target].last_damage_timestamp, Some(100));
-    assert_eq!(first.objects[&target].last_healing_timestamp, None);
+    assert_eq!(first.objects[&target].active_body_ledger.last_damage_timestamp, Some(100));
+    assert_eq!(first.objects[&target].active_body_ledger.last_healing_timestamp, None);
     consume_only(&mut first);
-    assert_eq!(first.objects[&target].health.current, 100.0);
-    assert_eq!(first.objects[&target].damage.last_damage_source, Some(healer));
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, 100.0);
+    assert_eq!(first.objects[&target].condition.damage.last_damage_source, Some(healer));
     assert_eq!(
-        first.objects[&target].last_damage_info_type,
+        first.objects[&target].active_body_ledger.last_damage_info_type,
         Some(crate::game_logic::combat::DamageType::Healing)
     );
-    assert_eq!(second.objects[&other_target].health.current, 100.0);
+    assert_eq!(second.objects[&other_target].active_body_ledger.health.current, 100.0);
     consume_only(&mut first);
-    assert_eq!(first.objects[&target].health.current, 100.0);
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, 100.0);
     assert_eq!(
-        first.objects[&target].last_healing_timestamp,
+        first.objects[&target].active_body_ledger.last_healing_timestamp,
         Some(103),
         "CPP healing stamps the actual receiving frame103"
     );
-    assert_eq!(first.objects[&target].last_damage_timestamp, Some(103));
+    assert_eq!(first.objects[&target].active_body_ledger.last_damage_timestamp, Some(103));
 }

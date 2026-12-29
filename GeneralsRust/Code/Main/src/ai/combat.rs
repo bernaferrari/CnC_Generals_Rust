@@ -253,29 +253,29 @@ impl AIPlayer {
                 continue;
             }
             if let Some(unit) = game_logic.host_object_mut(unit_id) {
-                unit.navigation.is_final_goal = true;
-                unit.blocking.num_frames_blocked = 0;
-                unit.blocking.is_blocked_and_stuck = false;
+                unit.motion.navigation.is_final_goal = true;
+                unit.motion.blocking.num_frames_blocked = 0;
+                unit.motion.blocking.is_blocked_and_stuck = false;
                 unit.set_status_moving(true);
             }
             if game_logic.assign_unit_path(unit_id, enemy_base, &[]) {
                 let _ = game_logic.set_ai_state_decision_aware_for_ai(unit_id, AIState::AttackMoving);
                 if let Some(unit) = game_logic.host_object_mut(unit_id) {
-                    unit.navigation.is_attack_path = true;
-                    unit.navigation.requested_destination = Some(enemy_base);
+                    unit.motion.navigation.is_attack_path = true;
+                    unit.motion.navigation.requested_destination = Some(enemy_base);
                 }
             } else {
                 if let Some(unit) = game_logic.objects.get_mut(&unit_id) {
                     unit.move_to(
                         enemy_base,
-                        game_logic.frame,
-                        &mut game_logic.feedback.movement_events.writer(game_logic.frame),
+                        game_logic.timing.frame,
+                        &mut game_logic.feedback.movement_events.writer(game_logic.timing.frame),
                         &mut crate::game_logic::ObjectAudio::queue(
                             &mut game_logic.queued_audio_events,
                         ),
                     );
-                    unit.navigation.is_attack_path = true;
-                    unit.navigation.requested_destination = Some(enemy_base);
+                    unit.motion.navigation.is_attack_path = true;
+                    unit.motion.navigation.requested_destination = Some(enemy_base);
                 }
                 let _ = game_logic.set_ai_state_decision_aware_for_ai(unit_id, AIState::AttackMoving);
                 {}
@@ -362,7 +362,7 @@ impl AIPlayer {
             let Some(module) = object
                 .thing()
                 .template
-                .special_power_modules
+                .powers.special_power_modules
                 .iter()
                 .find(|module| {
                     module
@@ -554,7 +554,7 @@ impl AIPlayer {
         }
 
         // C++ consumes one GameLogicRandomValue(1, 4) from this world.
-        let (x_delta, z_delta, x_start, z_start) = match world.logic_random.next_int(1, 4) {
+        let (x_delta, z_delta, x_start, z_start) = match world.timing.logic_random.next_int(1, 4) {
             1 => (1_i32, 1_i32, 0_i32, 0_i32),
             2 => (-1, 1, x_count, 0),
             3 => (1, -1, 0, z_count),
@@ -712,8 +712,8 @@ impl AIPlayer {
         let Some(structure) = game_logic.host_object(structure_id) else {
             return;
         };
-        if matches!(structure.body_damage_state, BodyDamageType::Pristine)
-            && structure.health.current + 0.01 >= structure.health.maximum
+        if matches!(structure.active_body_ledger.body_damage_state, BodyDamageType::Pristine)
+            && structure.active_body_ledger.health.current + 0.01 >= structure.active_body_ledger.health.maximum
         {
             return;
         }
@@ -761,8 +761,8 @@ impl AIPlayer {
             return false;
         }
         let unit_pos = unit.get_position();
-        let surfaces = if unit.locomotor.locomotor_surfaces != 0 {
-            unit.locomotor.locomotor_surfaces
+        let surfaces = if unit.motion.locomotor.locomotor_surfaces != 0 {
+            unit.motion.locomotor.locomotor_surfaces
         } else {
             generals_sim::pathfinding::SURFACE_GROUND
         };
@@ -821,8 +821,8 @@ impl AIPlayer {
             return None;
         };
         let bridge_pos = bridge.get_position();
-        let bridge_pristine = matches!(bridge.body_damage_state, BodyDamageType::Pristine)
-            && (ordinary || bridge.health.current + 0.01 >= bridge.health.maximum);
+        let bridge_pristine = matches!(bridge.active_body_ledger.body_damage_state, BodyDamageType::Pristine)
+            && (ordinary || bridge.active_body_ledger.health.current + 0.01 >= bridge.active_body_ledger.health.maximum);
 
         if self.repair_dozer.is_none() {
             self.dozer_is_repairing = false;
@@ -859,7 +859,7 @@ impl AIPlayer {
             return None;
         };
         let dozer_idle = if ordinary {
-            dozer.dozer_tasks.requests.iter().all(|task| task.target.is_none())
+            dozer.work.dozer_tasks.requests.iter().all(|task| task.target.is_none())
         } else {
             dozer.ai_state() == AIState::Idle
         };
@@ -986,7 +986,7 @@ impl AIPlayer {
             let mut value = game_logic.modified_build_cost_supplies(
                 enemy_player_id,
                 &object.thing().template.name,
-                object.thing().template.build_cost.supplies,
+                object.thing().template.construction.build_cost.supplies,
             ) as f32;
             if object.is_kind_of(KindOf::CommandCenter) || object.is_kind_of(KindOf::FSSuperweapon)
             {

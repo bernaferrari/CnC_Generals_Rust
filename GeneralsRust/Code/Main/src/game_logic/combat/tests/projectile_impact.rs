@@ -61,8 +61,8 @@ fn projectile_splash_damages_nearby() {
         Some(tgt),
         500.0,
     );
-    let tgt0 = objects.get(&tgt).unwrap().health.current;
-    let near0 = objects.get(&near).unwrap().health.current;
+    let tgt0 = objects.get(&tgt).unwrap().active_body_ledger.health.current;
+    let near0 = objects.get(&near).unwrap().active_body_ledger.health.current;
     for _ in 0..60 {
         let _ = combat.update_projectiles(
             1.0 / 30.0,
@@ -74,8 +74,8 @@ fn projectile_splash_damages_nearby() {
             break;
         }
     }
-    let tgt1 = objects.get(&tgt).unwrap().health.current;
-    let near1 = objects.get(&near).unwrap().health.current;
+    let tgt1 = objects.get(&tgt).unwrap().active_body_ledger.health.current;
+    let near1 = objects.get(&near).unwrap().active_body_ledger.health.current;
     assert!(tgt1 < tgt0 - 1.0, "splash center must damage target");
     assert!(
         near1 < near0 - 1.0,
@@ -146,8 +146,8 @@ fn projectile_splash_is_flat_primary_not_quadratic() {
         Some(tgt),
         500.0,
     );
-    let tgt0 = objects.get(&tgt).unwrap().health.current;
-    let edge0 = objects.get(&edge).unwrap().health.current;
+    let tgt0 = objects.get(&tgt).unwrap().active_body_ledger.health.current;
+    let edge0 = objects.get(&edge).unwrap().active_body_ledger.health.current;
     for _ in 0..60 {
         let _ = combat.update_projectiles(
             1.0 / 30.0,
@@ -159,8 +159,8 @@ fn projectile_splash_is_flat_primary_not_quadratic() {
             break;
         }
     }
-    let tgt1 = objects.get(&tgt).unwrap().health.current;
-    let edge1 = objects.get(&edge).unwrap().health.current;
+    let tgt1 = objects.get(&tgt).unwrap().active_body_ledger.health.current;
+    let edge1 = objects.get(&edge).unwrap().active_body_ledger.health.current;
     let tgt_lost = tgt0 - tgt1;
     let edge_lost = edge0 - edge1;
     assert!(
@@ -172,7 +172,7 @@ fn projectile_splash_is_flat_primary_not_quadratic() {
             "edge of primary ring still takes full PrimaryDamage (Weapon.cpp:1438), lost={edge_lost}"
     );
     assert_eq!(
-        objects.get(&tgt).unwrap().damage.last_damage_source,
+        objects.get(&tgt).unwrap().condition.damage.last_damage_source,
         Some(atk),
             "splash must stamp launcher as last_damage_source"
     );
@@ -225,14 +225,14 @@ fn instant_hit_laser_damages_same_frame() {
         Some(tgt),
         0.0,
     );
-    let hp0 = objects.get(&tgt).unwrap().health.current;
+    let hp0 = objects.get(&tgt).unwrap().active_body_ledger.health.current;
     let _ = combat.update_projectiles(
         1.0 / 30.0,
         &mut objects,
         &mut health_events,
         &mut _ownership_output,
     );
-    let hp1 = objects.get(&tgt).unwrap().health.current;
+    let hp1 = objects.get(&tgt).unwrap().active_body_ledger.health.current;
     assert!(
         hp1 < hp0 - 1.0,
             "instant laser must damage on first projectile step ({hp0}->{hp1})"
@@ -322,7 +322,7 @@ fn homing_projectile_tracks_moving_target() {
             break;
         }
     }
-    let hp = objects.get(&tgt).unwrap().health.current;
+    let hp = objects.get(&tgt).unwrap().active_body_ledger.health.current;
     assert!(
         hp < 200.0 - 1.0,
             "homing missile must hit target that drifted off aim line (hp={hp})"
@@ -424,13 +424,13 @@ fn garrison_hit_kill_fx_uses_do_fx_obj_not_detonation_pos() {
         "CivilianBuilding".to_string(),
     );
     bunker.set_position(Vec3::new(5.0, 0.0, 0.0));
-    bunker.template_mut().contain_module.kind = crate::game_logic::ContainModuleKind::Garrison;
-    bunker.template_mut().garrison_contain_max = Some(5);
+    bunker.template_mut().transport.contain_module.kind = crate::game_logic::ContainModuleKind::Garrison;
+    bunker.template_mut().transport.garrison_contain_max = Some(5);
     let mut bd = crate::game_logic::buildings::BuildingData::new(
         crate::game_logic::buildings::BuildingType::Bunker,
     );
     bd.garrisoned_units = vec![occupant];
-    bunker.building_data = Some(Box::new(bd));
+    bunker.work.building_data = Some(Box::new(bd));
     objects.insert(building, bunker);
 
     let pid = combat.fire_projectile_ex(
@@ -523,8 +523,8 @@ fn missile_calls_on_die_uses_receiving_definition_and_not_global_name_lookup() {
         "GLARebel".to_string(),
     );
     t.set_position(Vec3::new(5.0, 0.0, 0.0));
-    t.health.current = 1.0;
-    t.health.maximum = 1.0;
+    t.active_body_ledger.health.current = 1.0;
+    t.active_body_ledger.health.maximum = 1.0;
     objects.insert(target, t);
 
     let pid = combat.fire_projectile_ex(

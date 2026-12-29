@@ -95,7 +95,7 @@ fn compute_crowd_digest(
 pub(super) fn crowd_battle_digest_from_engine(engine: &CnCGameEngine) -> CrowdDigest {
     let logic = engine.host_game_logic();
     let logic_frame = logic.get_frame();
-    let rng_words = logic.logic_random.seed_words();
+    let rng_words = logic.timing.logic_random.seed_words();
     let objects = logic.host_objects();
     let mut units = Vec::with_capacity(objects.registered_len());
     for object in objects.registered_values() {
@@ -103,7 +103,7 @@ pub(super) fn crowd_battle_digest_from_engine(engine: &CnCGameEngine) -> CrowdDi
             object.id.0,
             object.get_position(),
             object.get_orientation(),
-            object.health.current,
+            object.active_body_ledger.health.current,
             object.is_alive(),
         ));
     }
@@ -216,9 +216,9 @@ impl CrowdProbeState {
             _ => return Err("unknown benchmark fixture".into()),
         };
         engine.sync_sim_worker()?;
-        engine.observe_sim_frame = None;
+        engine.simulation.observe_sim_frame = None;
         engine.return_to_main_menu_after_match()?;
-        engine.runtime_host_last_gameplay_cmd.clear();
+        engine.host.last_gameplay_cmd.clear();
         self.active = false;
         self.next_checkpoint_frame = 0;
         self.last_status_suffix.clear();
@@ -344,7 +344,7 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str, probe: &Cro
         // Validate the entire engagement corridor, including both marches.
         // The initial camera usually points at the command center itself.
         let grid = &world.pathfinding_system.grid;
-        let origin = world.session_view.target;
+        let origin = world.view.session_view.target;
         if workload == "idle" {
             // Populate real free cells, with no movement orders or synthetic
             // sleep flags. Failure to admit every unit invalidates the sample.
@@ -403,7 +403,7 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str, probe: &Cro
             return "crowd_no_clear_ground".into();
         };
         center.y = world.raw_terrain_ground_height_at(center);
-        world.session_view.target = center;
+        world.view.session_view.target = center;
         // Isolate track contact and moving foliage from weapon effects.
         if !extreme && nuclear && fixture == "meadow" {
             let mut start = center - glam::Vec3::X * 142.;
@@ -542,7 +542,7 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str, probe: &Cro
                                 let building = world.host_objects().registered_values()
                                     .filter(|o| o.is_alive() && o.is_kind_of(crate::game_logic::KindOf::Structure)
                                         && o.team == crate::game_logic::Team::Neutral && o.geometry_info().height >= 12.)
-                                    .min_by_key(|o| (o.collapse.structure_collapse_data.is_none(),
+                                    .min_by_key(|o| (o.display.collapse.structure_collapse_data.is_none(),
                                         (o.get_position().distance(center) / o.geometry_info().height) as u32, o.id.0))
                                     .map(|o| o.get_position());
                                 let Some(at) = building else { return "crowd_no_town".into() };
@@ -550,10 +550,10 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str, probe: &Cro
                             }
                             if !extreme && target != center {
                                 // A remote target can lie outside the staging army's sight.
-                                if let Ok(mut shroud) = world.world_services.shroud().lock() {
+                                if let Ok(mut shroud) = world.services.world_services.shroud().lock() {
                                     let _ = shroud.reveal_map_for_player_permanently(player);
                                 }
-                                world.session_view.target = target;
+                                world.view.session_view.target = target;
                                 log::info!("Strike probe: impact {target:?}, staged at {center:?}");
                             }
                             // Start at the normal dive waypoint. A ground tank has no silo

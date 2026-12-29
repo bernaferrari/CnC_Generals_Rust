@@ -75,7 +75,7 @@ fn world() -> (
     logic.add_player(Player::new(0, Team::USA, "Local", true));
     let mut template = ThingTemplate::new("NativeMaterialTank");
     template.add_kind_of(KindOf::Vehicle);
-    logic.templates.insert(template.name.clone(), template);
+    logic.definitions.templates.insert(template.name.clone(), template);
     let id = logic
         .create_object("NativeMaterialTank", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -84,7 +84,7 @@ fn world() -> (
     let frame = Arc::new(frame);
     assert!(
         frame
-            .direct_host_drawables
+            .poses.direct_host_drawables
             .iter()
             .any(|direct| direct.object.id.0 == id.0)
     );
@@ -146,7 +146,7 @@ fn completed_receiver_material_reaches_main_inputs_and_refreshes_same_frozen_fra
     let id = ObjectID(observation.binding_key.object_id);
     let mut inputs = vec![UnitRenderInput::from_renderable(
         &frame
-            .direct_host_drawables
+            .poses.direct_host_drawables
             .iter()
             .find(|direct| direct.object.id == id)
             .unwrap()

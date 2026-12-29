@@ -35,7 +35,7 @@ impl SiteSurvey<'_> {
         use crate::game_logic::host_production_buildable_command_residual::{
             LBC_OK, LOCAL_LEGAL_CLEAR_PATH, LOCAL_LEGAL_NO_OBJECT_OVERLAP, LOCAL_LEGAL_TERRAIN_RESTRICTIONS,
         };
-        let Some(player) = self.world.players.get(&player_id) else {
+        let Some(player) = self.world.roster.players.get(&player_id) else {
             return false;
         };
         // The building will stand on the ground there, whatever height the
@@ -44,7 +44,7 @@ impl SiteSurvey<'_> {
         let position = position.with_y(self.world.terrain_ground_height_at(position).unwrap_or(position.y));
         let orientation = self
             .world
-            .templates
+            .definitions.templates
             .get(template_name)
             .and_then(ThingTemplate::placement_preview_facts)
             .map_or(0.0, |(angle, _)| angle);
@@ -146,7 +146,7 @@ impl GameLogic {
         // Existing angleless callers retain their authored view-angle policy.
         // Resolve it once; explicit commands bypass this compatibility route.
         let orientation = self
-            .templates
+            .definitions.templates
             .get(template_name)
             .and_then(ThingTemplate::placement_preview_facts)
             .map(|(angle, _)| angle)
@@ -339,7 +339,7 @@ impl GameLogic {
                 if (p.x - position.x).powi(2) + (p.z - position.z).powi(2) > touch * touch { continue; }
             }
             let r = Self::structure_place_radius(obj)
-                + self.factory_exit_widths(&obj.template_name).1.max(0.0);
+                + self.factory_exit_widths(&obj.identity.template_name).1.max(0.0);
             if supply {
                 let geometry = &(*obj.geometry_info());
                 supply_sources.push(if geometry.authored {
@@ -492,7 +492,7 @@ impl GameLogic {
             // skirmish-AI player expands the candidate's bounds. A builder's
             // owner alone is not enough: dozer execution passes NULL here.
             if spacing_player
-                .and_then(|id| self.players.get(&id))
+                .and_then(|id| self.roster.players.get(&id))
                 .is_some_and(|player| player.map_side.is_skirmish_ai)
             {
                 let minimum = 3.0 * generals_sim::pathfinding::PATHFIND_CELL_SIZE_F;
@@ -556,7 +556,7 @@ impl GameLogic {
                 if dx * dx + dz * dz > radius * radius {
                     continue;
                 }
-                let (his_exit_width, his_extra) = self.factory_exit_widths(&obj.template_name);
+                let (his_exit_width, his_extra) = self.factory_exit_widths(&obj.identity.template_name);
                 // BuildAssistant.cpp:827 uses myExtraWidth for an existing box's
                 // minor radius, while its major radius uses hisExtraWidth.
                 let his_bounds = factory_expanded_bounds(&his_shape, his_extra, my_extra);
@@ -614,17 +614,17 @@ impl GameLogic {
         // supply source is irrelevant, and a center-distance circle test
         // cannot reproduce the rotated-box result.
         let too_close = if self
-            .templates
+            .definitions.templates
             .get(template_name)
             .is_some_and(|template| template.is_kind_of(KindOf::CannotBuildNearSupplies))
         {
-            let border = if self.map_load.map_loaded {
-                self.world_services
+            let border = if self.scenario.map_load.map_loaded {
+                self.services.world_services
                     .common()
                     .system
                     .runtime_global_data
                     .read()
-                    .supply_build_border
+                    .economy.supply_build_border
             } else {
                 SUPPLY_BUILD_BORDER
             };
@@ -667,7 +667,7 @@ impl GameLogic {
         };
         // C++ SHROUD_REVEALED: require CELLSHROUD_CLEAR for human build.
         // When fog_of_war is off or no shroud grid is initialized, fail-open (clear).
-        let shrouded = if !checks(LOCAL_LEGAL_SHROUD_REVEALED) || !self.match_rules.skirmish_rules.fog_of_war {
+        let shrouded = if !checks(LOCAL_LEGAL_SHROUD_REVEALED) || !self.rules.match_rules.skirmish_rules.fog_of_war {
             false
         } else {
             let player_id = builder_id
@@ -754,13 +754,13 @@ impl GameLogic {
         use generals_game_domain::terrain::MAP_XY_FACTOR;
         use generals_sim::pathfinding::{PathfindCellType, PathfindLayerEnum};
 
-        let owner = self.world_services.terrain();
+        let owner = self.services.world_services.terrain();
         let terrain = read_or_recover(owner);
         let grid = &self.pathfinding_system.grid;
         let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             terrain.geometry(),
-            self.map_load.map_loaded,
-            self.terrain.as_ref(),
+            self.scenario.map_load.map_loaded,
+            self.battle.terrain.as_ref(),
             grid,
         );
         if grid.layer_for_destination(position, &ground) != PathfindLayerEnum::Ground {
@@ -768,16 +768,16 @@ impl GameLogic {
         }
 
         let (min, max) = self.world_bounds();
-        let (edge, allowed_variation) = if self.map_load.map_loaded {
+        let (edge, allowed_variation) = if self.scenario.map_load.map_loaded {
             let data = self
-                .world_services
+                .services.world_services
                 .common()
                 .system
                 .runtime_global_data
                 .read();
             (
-                data.min_dist_from_edge_of_map_for_build,
-                data.allowed_height_variation_for_building,
+                data.economy.min_dist_from_edge_of_map_for_build,
+                data.economy.allowed_height_variation_for_building,
             )
         } else {
             (
@@ -809,7 +809,7 @@ impl GameLogic {
                         || z < min.z
                         || z > max.z
                         || self
-                            .terrain
+                            .battle.terrain
                             .as_ref()
                             .is_some_and(|terrain| terrain.restricts_construction_at(x, z))
                     {
@@ -836,7 +836,7 @@ impl GameLogic {
                     {
                         high = high.max(height);
                         low = low.min(height);
-                    } else if self.map_load.map_loaded {
+                    } else if self.scenario.map_load.map_loaded {
                         return Err(LBC_RESTRICTED_TERRAIN);
                     }
                     Ok(())

@@ -114,14 +114,14 @@ pub(super) fn leads_away(dangers: &[Danger], from: Vec2, to: Vec2) -> bool {
 
 impl GameLogic {
     fn minds_his_own(&self, o: &Object) -> bool {
-        o.is_kind_of(KindOf::Infantry) && o.is_alive() && !o.status.destroyed && o.contained_by.is_none() && o.can_move()
+        o.is_kind_of(KindOf::Infantry) && o.is_alive() && !o.status.destroyed && o.transit.contained_by.is_none() && o.can_move()
             && !o.is_disabled() && !o.is_parachuting() && !o.can_attack()
             && o.owner_player_id.and_then(|id| self.get_player(id)).is_none_or(|p| p.team == super::Team::Neutral)
     }
 
     /// Dangers that matter to somebody at `at`.
     pub(super) fn dangers_near(&self, at: Vec2) -> Vec<Danger> {
-        let mut near: Vec<_> = self.field_operations.crews.bystanders.dangers.iter().filter(|d| d.at.distance_squared(at) < WARY * WARY).copied().collect();
+        let mut near: Vec<_> = self.logistics.field_operations.crews.bystanders.dangers.iter().filter(|d| d.at.distance_squared(at) < WARY * WARY).copied().collect();
         near.sort_by(|a, b| a.at.distance_squared(at).total_cmp(&b.at.distance_squared(at)));
         near.truncate(24);
         near
@@ -149,7 +149,7 @@ impl GameLogic {
                 let cell = grid.world_to_grid(goal);
                 if !grid.is_valid_pos(cell) || !grid.cell_passable_for(cell, generals_sim::pathfinding::SURFACE_GROUND, false) || !leads_away(dangers, me, to) { continue; }
                 let hidden = grid.solid_contact(Vec3::new(worst.at.x, from.y, worst.at.y), goal, false).is_some();
-                let company = self.field_operations.crews.bystanders.scares.iter().filter(|(other, s)| **other != id && s.to.distance_squared(to) < 14. * 14.).count();
+                let company = self.logistics.field_operations.crews.bystanders.scares.iter().filter(|(other, s)| **other != id && s.to.distance_squared(to) < 14. * 14.).count();
                 let worth = (nearest(dangers, to) - nearest(dangers, me)).min(170.) + if hidden { 70. } else { 0. }
                     - 0.35 * far - 35. * company as f32 + 24. * noise(id.0 ^ (i * 3 + k as u32), 114);
                 spots.push((worth, to));
@@ -164,8 +164,8 @@ impl GameLogic {
     /// Somebody was sent to a place of safety by others, see crew.rs.
     pub(super) fn escort(&mut self, id: ObjectId, to: Vec2) {
         let Some(home) = self.objects.get(&id).map(Object::get_position) else { return };
-        let now = self.frame;
-        self.field_operations.crews.bystanders.scares.insert(id, Scare { mood: Mood::Running, home, to, heard: now, chose: now });
+        let now = self.timing.frame;
+        self.logistics.field_operations.crews.bystanders.scares.insert(id, Scare { mood: Mood::Running, home, to, heard: now, chose: now });
     }
 
     fn run_to(&mut self, id: ObjectId, to: Vec2, runs: bool) -> bool {
@@ -177,25 +177,25 @@ impl GameLogic {
     }
 
     pub(super) fn mind_bystanders(&mut self, effects: &mut ScriptPresentationEffects<'_>) {
-        let now = self.frame;
+        let now = self.timing.frame;
         if now.is_multiple_of(4) {
-            let by = &mut self.field_operations.crews.bystanders;
+            let by = &mut self.logistics.field_operations.crews.bystanders;
             let read = by.read;
             by.read = now.wrapping_add(1);
             by.dangers.retain(|d| now.wrapping_sub(d.tick) < MEMORY);
             // Process directly in firing order. Later shots in the burst are
             // still pending, even if their timestamps have wrapped to zero.
             let audible = |tick| tick_age(now, tick) >= 0 && tick_age(tick, read) >= 0;
-            for r in self.gunnery.rounds.iter().filter(|r| audible(r.tick)) {
+            for r in self.weapons.gunnery.rounds.iter().filter(|r| audible(r.tick)) {
                 by.note(r.from.xz(), r.tick);
                 by.note(r.to.xz(), r.tick);
             }
-            for c in self.gunnery.charges.iter().filter(|c| c.kind == ChargeKind::Blast && audible(c.tick)) {
+            for c in self.weapons.gunnery.charges.iter().filter(|c| c.kind == ChargeKind::Blast && audible(c.tick)) {
                 by.note(c.at.xz(), c.tick);
             }
         }
         // Everybody looks up twice a second, not all on the same tick.
-        if self.field_operations.crews.bystanders.idle() { return; }
+        if self.logistics.field_operations.crews.bystanders.idle() { return; }
         let turn: Vec<ObjectId> = self.objects.registered()
             .filter(|(id, o)| (id.0 ^ now) & 15 == 0 && self.minds_his_own(o)).map(|(id, _)| *id).collect();
         let mut looks_back = Vec::new();
@@ -204,7 +204,7 @@ impl GameLogic {
             let at = o.get_position();
             let me = at.xz();
             let state = o.ai_state();
-            let known = self.field_operations.crews.bystanders.scares.get(&id).copied();
+            let known = self.logistics.field_operations.crews.bystanders.scares.get(&id).copied();
             // Whoever is under way on somebody else's business carries on with it.
             if known.is_none() && state != AIState::Idle { continue; }
             let dangers = self.dangers_near(me);
@@ -214,7 +214,7 @@ impl GameLogic {
                     // The nearer it is, the sooner he understands.
                     let near = (nearest(&dangers, me) / EARSHOT).clamp(0., 1.);
                     let wait = (6. + 34. * near * (0.4 + noise(id.0, 115)) + 10. * noise(id.0, 116)) as u32;
-                    self.field_operations.crews.bystanders.scares.insert(id, Scare { mood: Mood::Frozen(now.wrapping_add(wait)), home: at, to: me, heard: now, chose: 0 });
+                    self.logistics.field_operations.crews.bystanders.scares.insert(id, Scare { mood: Mood::Frozen(now.wrapping_add(wait)), home: at, to: me, heard: now, chose: 0 });
                 }
                 continue;
             };
@@ -241,13 +241,13 @@ impl GameLogic {
                 }
             } else if scare.mood == Mood::Hiding {
                 if now.wrapping_sub(scare.heard) > CALM + id.0 % 90 {
-                    self.field_operations.crews.bystanders.scares.remove(&id);
+                    self.logistics.field_operations.crews.bystanders.scares.remove(&id);
                     if scare.home.xz().distance(me) > 20. && self.peril(scare.home.xz()) < 0.04 { self.run_to(id, scare.home.xz(), false); }
                     continue;
                 }
                 if let Some(d) = dangers.first() { looks_back.push((id, d.at)); }
             }
-            self.field_operations.crews.bystanders.scares.insert(id, scare);
+            self.logistics.field_operations.crews.bystanders.scares.insert(id, scare);
         }
         for (id, to) in looks_back {
             let Some(at) = self.objects.get(&id).map(Object::get_position) else { continue };
@@ -255,7 +255,7 @@ impl GameLogic {
         }
         if now.is_multiple_of(64) {
             let objects = &self.objects;
-            self.field_operations.crews.bystanders.scares.retain(|id, _| objects.get(id).is_some_and(Object::is_alive));
+            self.logistics.field_operations.crews.bystanders.scares.retain(|id, _| objects.get(id).is_some_and(Object::is_alive));
         }
     }
 }
@@ -268,11 +268,11 @@ mod tests {
 
     fn square(rules: MotionRules, people: usize) -> (GameLogic, Vec<ObjectId>) {
         let mut world = GameLogic::new();
-        world.motion_rules = rules;
+        world.rules.motion_rules = rules;
         world.pathfinding_system.grid = crate::game_logic::PathfindingGrid::new(1000., 1000., 10.);
         let mut man = ThingTemplate::new("Farmer");
         man.add_kind_of(KindOf::Infantry).set_health(100.);
-        world.templates.insert("Farmer".into(), man);
+        world.definitions.templates.insert("Farmer".into(), man);
         let ids = (0..people).map(|i| {
             let at = Vec3::new(500. + (i % 4) as f32 * 9., 0., 500. + (i / 4) as f32 * 9.);
             let id = world.create_object("Farmer", super::super::Team::Neutral, at).unwrap();
@@ -288,15 +288,15 @@ mod tests {
             let (mut world, ids) = square(MotionRules::Enhanced, 12);
             let shooter = Vec2::splat(510.) + Vec2::from_angle(side as f32 * 0.785) * 120.;
             let target = Vec2::splat(510.) + Vec2::from_angle(side as f32 * 0.785) * 40.;
-            for at in [shooter, target] { world.field_operations.crews.bystanders.dangers.push(Danger { at, tick: 1 }); }
+            for at in [shooter, target] { world.logistics.field_operations.crews.bystanders.dangers.push(Danger { at, tick: 1 }); }
             for tick in 1..90 {
-                world.frame = tick;
+                world.timing.frame = tick;
                 world.mind_bystanders(&mut Default::default());
             }
             let mut spots: Vec<Vec2> = Vec::new();
             for id in &ids {
                 let from = world.objects[id].get_position().xz();
-                let scare = world.field_operations.crews.bystanders.scares[id];
+                let scare = world.logistics.field_operations.crews.bystanders.scares[id];
                 assert_eq!(scare.mood, Mood::Running, "side {side}");
                 for danger in [shooter, target] {
                     assert!(scare.to.distance(danger) > from.distance(danger) + 20., "side {side}: {from} to {} past {danger}", scare.to);
@@ -311,11 +311,11 @@ mod tests {
     #[test]
     fn distant_noise_leaves_them_where_they_are() {
         let (mut world, ids) = square(MotionRules::Enhanced, 4);
-        world.field_operations.crews.bystanders.dangers.push(Danger { at: Vec2::new(900., 500.), tick: 1 });
+        world.logistics.field_operations.crews.bystanders.dangers.push(Danger { at: Vec2::new(900., 500.), tick: 1 });
         for tick in 1..60 {
-            world.frame = tick;
+            world.timing.frame = tick;
             world.mind_bystanders(&mut Default::default());
         }
-        assert!(ids.iter().all(|id| world.objects[id].ai_state() == AIState::Idle) && world.field_operations.crews.bystanders.scares.is_empty());
+        assert!(ids.iter().all(|id| world.objects[id].ai_state() == AIState::Idle) && world.logistics.field_operations.crews.bystanders.scares.is_empty());
     }
 }

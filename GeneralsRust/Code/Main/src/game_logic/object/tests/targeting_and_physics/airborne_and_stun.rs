@@ -32,15 +32,15 @@ fn scrub_velocity_and_structure_stiffness_bounce() {
     // Structure stiffness bounce.
     o.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
     o.movement.velocity = glam::Vec3::new(6.0, -2.0, 0.0);
-    o.physics.physics_mass = 2.0;
-    o.physics.contained_items_mass = 0.5;
+    o.motion.physics.physics_mass = 2.0;
+    o.motion.physics.contained_items_mass = 0.5;
     let f = o.apply_structure_stiffness_bounce(glam::Vec3::new(5.0, 2.0, 0.0), 0);
     assert!(f.x < 0.0, "push back -X force={f:?}");
     assert_eq!(o.movement.velocity, glam::Vec3::ZERO);
     assert!(
-        o.physics.pending_velocity_change.abs_diff_eq(f / o.physics_get_mass(), 1e-4),
+        o.motion.physics.pending_velocity_change.abs_diff_eq(f / o.physics_get_mass(), 1e-4),
         "pending accel={:?} force={f:?} mass={}",
-        o.physics.pending_velocity_change,
+        o.motion.physics.pending_velocity_change,
         o.physics_get_mass()
     );
     assert!((clamp_structure_stiffness(0.5) - 0.5).abs() < 1e-6);
@@ -52,8 +52,8 @@ fn wall_rebound_uses_a_world_speed_floor_before_stiffness() {
 
     for (speed, expected) in [(0., 0.1), (0.05, 0.1), (0.2, 0.1), (0.6, 0.3)] {
         let mut body = Object::new(ThingTemplate::new("WallProbe"), ObjectId(72), Team::USA);
-        body.physics.physics_mass = 4.;
-        body.physics.physics_rules.structure_stiffness = 0.5;
+        body.motion.physics.physics_mass = 4.;
+        body.motion.physics.physics_rules.structure_stiffness = 0.5;
         body.set_position(Vec3::ZERO);
         body.set_physical_velocity(Vec3::X * speed);
         body.apply_structure_stiffness_bounce(Vec3::X * 5., 1);
@@ -115,8 +115,8 @@ fn kill_when_resting_and_bounce_land() {
     let mut tmpl = ThingTemplate::new("RestKillVic");
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(41), Team::USA);
-    o.collision.kill_when_resting_on_ground = true;
-    o.shock.stun_frames = 5;
+    o.motion.collision.kill_when_resting_on_ground = true;
+    o.motion.shock.stun_frames = 5;
     o.set_position(glam::Vec3::ZERO);
     o.movement.velocity = glam::Vec3::ZERO;
     assert!(o.maybe_kill_when_resting_on_ground(0, &mut health_events));
@@ -127,8 +127,8 @@ fn kill_when_resting_and_bounce_land() {
     td.add_kind_of(KindOf::Vehicle);
     td.add_kind_of(KindOf::Drone);
     let mut d = Object::new(td, ObjectId(42), Team::USA);
-    d.collision.kill_when_resting_on_ground = true;
-    d.shock.stun_frames = 5;
+    d.motion.collision.kill_when_resting_on_ground = true;
+    d.motion.shock.stun_frames = 5;
     d.set_position(glam::Vec3::ZERO);
     d.movement.velocity = glam::Vec3::ZERO;
     assert!(!d.maybe_kill_when_resting_on_ground(0, &mut health_events));
@@ -142,7 +142,7 @@ fn kill_when_resting_and_bounce_land() {
     let mut tu = ThingTemplate::new("AmericaVehicleComanche");
     tu.add_kind_of(KindOf::Drone);
     let mut u = Object::new(tu, ObjectId(44), Team::USA);
-    u.collision.kill_when_resting_on_ground = true;
+    u.motion.collision.kill_when_resting_on_ground = true;
     u.set_position(glam::Vec3::ZERO);
     u.movement.velocity = glam::Vec3::ZERO;
     assert!(!u.maybe_kill_when_resting_on_ground(0, &mut health_events));
@@ -150,7 +150,7 @@ fn kill_when_resting_and_bounce_land() {
     let mut tn = ThingTemplate::new("FakeDroneProp");
     tn.add_kind_of(KindOf::Vehicle);
     let mut n = Object::new(tn, ObjectId(45), Team::USA);
-    n.collision.kill_when_resting_on_ground = true;
+    n.motion.collision.kill_when_resting_on_ground = true;
     n.set_position(glam::Vec3::ZERO);
     n.movement.velocity = glam::Vec3::ZERO;
     assert!(n.maybe_kill_when_resting_on_ground(0, &mut health_events));
@@ -159,33 +159,33 @@ fn kill_when_resting_and_bounce_land() {
     let mut tb = ThingTemplate::new("BounceSnd");
     tb.add_kind_of(KindOf::Vehicle);
     let mut b = Object::new(tb, ObjectId(43), Team::USA);
-    b.shock.stun_frames = 30;
-    b.shock.allow_bounce = false;
-    b.shock.was_airborne = true;
+    b.motion.shock.stun_frames = 30;
+    b.motion.shock.allow_bounce = false;
+    b.motion.shock.was_airborne = true;
     b.set_position(glam::Vec3::new(0.0, 3.0, 0.0));
     b.set_velocity_per_tick(glam::Vec3::new(0.0, -5.0, 0.0));
-    b.collision.immune_to_falling_damage = true; // isolate bounce event
+    b.motion.collision.immune_to_falling_damage = true; // isolate bounce event
     for _ in 0..20 {
         b.tick_shock_stun(0, &mut health_events);
-        if b.collision.landing_bounce.events > 0 {
+        if b.motion.collision.landing_bounce.events > 0 {
             break;
         }
     }
     assert!(
-        b.collision.landing_bounce.events > 0,
+        b.motion.collision.landing_bounce.events > 0,
         "landing records bounce sound residual"
     );
-    assert!(b.collision.landing_bounce.fall_dy > 0.0);
-    assert!(b.collision.landing_bounce.volume >= 0.25 && b.collision.landing_bounce.volume <= 1.0);
+    assert!(b.motion.collision.landing_bounce.fall_dy > 0.0);
+    assert!(b.motion.collision.landing_bounce.volume >= 0.25 && b.motion.collision.landing_bounce.volume <= 1.0);
     // C++ doBounceSound no-ops unless BounceSound was authored.
-    assert_eq!(b.collision.landing_bounce.audio_pending, 0);
+    assert_eq!(b.motion.collision.landing_bounce.audio_pending, 0);
     assert!(b.take_bounce_audio_pending().is_none());
     b.set_bounce_sound(BOUNCE_SOUND_DEFAULT);
     b.record_bounce_land(2.0);
-    assert!(b.collision.landing_bounce.audio_pending > 0);
+    assert!(b.motion.collision.landing_bounce.audio_pending > 0);
     let (name, vol) = b.take_bounce_audio_pending().expect("pending");
     assert_eq!(name, BOUNCE_SOUND_DEFAULT);
-    assert!((vol - b.collision.landing_bounce.volume).abs() < 1e-5);
+    assert!((vol - b.motion.collision.landing_bounce.volume).abs() < 1e-5);
     let v_small = bounce_sound_volume(0.05, 1.0);
     let v_big = bounce_sound_volume(0.25, 50.0);
     assert!(v_big >= v_small);
@@ -194,10 +194,10 @@ fn kill_when_resting_and_bounce_land() {
     let mut ti = ThingTemplate::new("ImmuneFall");
     ti.add_kind_of(KindOf::Vehicle);
     let mut i = Object::new(ti, ObjectId(44), Team::USA);
-    i.health.current = 100.0;
-    i.collision.immune_to_falling_damage = true;
+    i.active_body_ledger.health.current = 100.0;
+    i.motion.collision.immune_to_falling_damage = true;
     assert_eq!(i.apply_shock_fall_damage(0, -30.0, &mut health_events), 0.0);
-    assert_eq!(i.health.current, 100.0);
+    assert_eq!(i.active_body_ledger.health.current, 100.0);
 }
 
 #[test]
@@ -227,12 +227,12 @@ fn physics_held_wreck_friction_stun_shock() {
     let mut tw = ThingTemplate::new("DeadTank");
     tw.add_kind_of(KindOf::Vehicle);
     let mut wreck = Object::new(tw, ObjectId(502), Team::USA);
-    wreck.health.current = 0.0;
+    wreck.active_body_ledger.health.current = 0.0;
     wreck.status.effectively_dead = true;
     wreck.set_position(Vec3::new(0.0, 5.0, 0.0));
     wreck.set_velocity_per_tick(Vec3::new(0.0, -2.0, 0.0));
-    wreck.physics_motion.allow_to_fall = true;
-    wreck.collision.immune_to_falling_damage = true;
+    wreck.motion.physics_motion.allow_to_fall = true;
+    wreck.motion.collision.immune_to_falling_damage = true;
     let _ = wreck.tick_physics_motion_step(0, 0.0, &mut health_events);
     assert!(
         wreck.get_position().y < 5.0,
@@ -245,11 +245,11 @@ fn physics_held_wreck_friction_stun_shock() {
     tf.add_kind_of(KindOf::Vehicle);
     let mut hop = Object::new(tf, ObjectId(503), Team::USA);
     hop.set_position(Vec3::new(0.0, 0.08, 0.0));
-    hop.surface.ground_height = 0.0;
+    hop.motion.surface.ground_height = 0.0;
     hop.status.airborne_target = true;
     hop.movement.velocity = Vec3::new(0.0, 0.0, 10.0);
-    hop.physics.physics_mass = 1.0;
-    hop.physics.lateral_friction = 0.15;
+    hop.motion.physics.physics_mass = 1.0;
+    hop.motion.physics.lateral_friction = 0.15;
     hop.apply_frictional_forces(0);
     hop.apply_pending_velocity_change();
     assert!(
@@ -259,8 +259,8 @@ fn physics_held_wreck_friction_stun_shock() {
     );
 
     // MIN_NON_AERO floor 0.01.
-    hop.physics.forward_friction = 0.0;
-    hop.physics_motion.extra_friction = -1.0;
+    hop.motion.physics.forward_friction = 0.0;
+    hop.motion.physics_motion.extra_friction = -1.0;
     assert!((hop.get_forward_friction() - MIN_NON_AERO_FRICTION_RESIDUAL).abs() < 1e-6);
     assert!((hop.get_lateral_friction() - MIN_NON_AERO_FRICTION_RESIDUAL).abs() < 1e-6);
     // Stun relief at 3-frame height (9 with g=-1), not 5cm.
@@ -270,20 +270,20 @@ fn physics_held_wreck_friction_stun_shock() {
     // C++ relief gate: |vel|<STUN_RELIEF_EPSILON (PhysicsUpdate.cpp:42,674-677)
     // OR !isSignificantlyAboveTerrain (Thing.cpp:308-311, height > 9*|gravity|;
     // retail GameData.ini Gravity=-64/900 per frame² → 0.64wu band).
-    stun.shock.stun_frames = 20;
+    stun.motion.shock.stun_frames = 20;
     stun.set_position(Vec3::new(0.0, 4.0, 0.0));
-    stun.surface.ground_height = 0.0;
+    stun.motion.surface.ground_height = 0.0;
     stun.set_velocity_per_tick(Vec3::new(2.0, -1.0, 0.0));
     stun.tick_shock_stun(0, &mut health_events);
     assert_eq!(
-        stun.shock.stun_frames, 20,
+        stun.motion.shock.stun_frames, 20,
         "height 4 (2.93 after tick) is significantly airborne: stun persists"
     );
     // Keep the landing state for one tick before control returns.
     stun.set_position(Vec3::new(0.0, 0.5, 0.0));
     stun.set_velocity_per_tick(Vec3::new(2.0, -1.0, 0.0));
     stun.tick_shock_stun(0, &mut health_events);
-    assert!(stun.shock.grounded_once && stun.is_shock_stunned());
+    assert!(stun.motion.shock.grounded_once && stun.is_shock_stunned());
     stun.movement.velocity = Vec3::ZERO;
     stun.tick_shock_stun(1, &mut health_events);
     assert!(!stun.is_shock_stunned(), "relief follows a settled contact");
@@ -292,8 +292,8 @@ fn physics_held_wreck_friction_stun_shock() {
     let mut tk = ThingTemplate::new("MoabVic");
     tk.add_kind_of(KindOf::Vehicle);
     let mut tossed = Object::new(tk, ObjectId(505), Team::USA);
-    tossed.physics.physics_mass = 1.0;
-    tossed.shock.resistance = 0.0;
+    tossed.motion.physics.physics_mass = 1.0;
+    tossed.motion.shock.resistance = 0.0;
     tossed.status.airborne_target = false;
     let applied = tossed.apply_shock_wave_impulse(Vec3::new(200.0, 20.0, 0.0));
     assert!(applied);
@@ -310,13 +310,13 @@ fn physics_held_wreck_friction_stun_shock() {
     let mut land = Object::new(tl, ObjectId(506), Team::USA);
     land.set_position(Vec3::new(0.0, 3.0, 0.0));
     land.set_velocity_per_tick(Vec3::new(0.0, -4.0, 0.0));
-    land.health.current = 10_000.0;
-    land.physics_motion.was_airborne_last_frame = true;
-    land.collision.immune_to_falling_damage = false;
+    land.active_body_ledger.health.current = 10_000.0;
+    land.motion.physics_motion.was_airborne_last_frame = true;
+    land.motion.collision.immune_to_falling_damage = false;
     let _ = land.tick_physics_motion_step(0, 0.0, &mut health_events);
-    assert!(land.collision.landing_bounce.events > 0);
-    assert_eq!(land.collision.landing_bounce.audio_pending, 0);
-    assert!(land.physics_motion.pending_ground_collide);
+    assert!(land.motion.collision.landing_bounce.events > 0);
+    assert_eq!(land.motion.collision.landing_bounce.audio_pending, 0);
+    assert!(land.motion.physics_motion.pending_ground_collide);
 }
 
 #[test]
@@ -328,8 +328,8 @@ fn tick_physics_motion_step_destroys_nan_position() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(9201), Team::USA);
     o.set_position(Vec3::new(3.0, 4.0, 5.0));
-    o.surface.ground_height = 0.0;
-    o.physics_motion.allow_to_fall = true;
+    o.motion.surface.ground_height = 0.0;
+    o.motion.physics_motion.allow_to_fall = true;
     o.movement.target_position = None;
     o.movement.path.clear();
     o.movement.velocity = Vec3::new(f32::NAN, 0.0, 0.0);
@@ -350,9 +350,9 @@ fn airborne_target_uses_airborne_targeting_height_not_5cm() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut tank = Object::new(tmpl, ObjectId(9101), Team::USA);
     tank.set_position(Vec3::new(0.0, 10.0, 0.0));
-    tank.surface.ground_height = 0.0;
+    tank.motion.surface.ground_height = 0.0;
     tank.status.airborne_target = true;
-    tank.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    tank.motion.locomotor.loco_appearance = LocomotorAppearance::Hover;
     tank.stamp_airborne_target_from_locomotor();
     assert!(
         !tank.status.airborne_target,
@@ -362,22 +362,22 @@ fn airborne_target_uses_airborne_targeting_height_not_5cm() {
     tank.set_position(Vec3::new(0.0, 1.0, 0.0));
     tank.movement.target_position = Some(Vec3::new(10.0, 1.0, 0.0));
     tank.movement.velocity = Vec3::ZERO;
-    tank.physics_motion.was_airborne_last_frame = false;
+    tank.motion.physics_motion.was_airborne_last_frame = false;
     let _ = tank.tick_physics_motion_step(0, 0.0, &mut health_events);
     assert!(
         !tank.status.airborne_target,
         "physics 5cm airborne must not set AIRBORNE_TARGET"
     );
     assert!(
-        tank.physics_motion.was_airborne_last_frame,
+        tank.motion.physics_motion.was_airborne_last_frame,
         "1m above terrain is still physically airborne"
     );
 
     let mut air_t = ThingTemplate::new("AirLocoProbe");
     air_t.add_kind_of(KindOf::Aircraft);
     let mut air = Object::new(air_t, ObjectId(9102), Team::USA);
-    air.vision.airborne_targeting_height = 30;
-    air.surface.ground_height = 0.0;
+    air.sensors.vision.airborne_targeting_height = 30;
+    air.motion.surface.ground_height = 0.0;
     air.set_position(Vec3::new(0.0, 30.0, 0.0));
     air.stamp_airborne_target_from_locomotor();
     assert!(
@@ -399,12 +399,12 @@ fn airborne_target_prefers_current_locomotor_template_over_detached_cache() {
     let mut tmpl = ThingTemplate::new("SelectedLocomotorThreshold");
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut object = Object::new(tmpl, ObjectId(9103), Team::USA);
-    object.locomotor.selected_locomotor_definition = Some(binding);
+    object.motion.locomotor.selected_locomotor_definition = Some(binding);
     // A stale serialized/host scalar must not override the selected template:
     // C++ AIUpdate.cpp:2276-2279 dereferences m_curLocomotor and Locomotor.h:255
     // reads that locomotor's template.
-    object.vision.airborne_targeting_height = i32::MAX;
-    object.surface.ground_height = 0.0;
+    object.sensors.vision.airborne_targeting_height = i32::MAX;
+    object.motion.surface.ground_height = 0.0;
     object.set_position(Vec3::new(0.0, 1.0, 0.0));
     object.stamp_airborne_target_from_locomotor();
     assert!(object.status.airborne_target);
@@ -420,7 +420,7 @@ fn stunned_off_map_cliff_water_kills_without_loco() {
     let mut tmpl = ThingTemplate::new("GroundTank");
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(31), Team::USA);
-    o.shock.stun_frames = 30;
+    o.motion.shock.stun_frames = 30;
     o.ensure_locomotor_surfaces();
     assert!(o.has_locomotor_for_surface(LOCO_SURFACE_GROUND));
     assert!(!o.has_locomotor_for_surface(LOCO_SURFACE_CLIFF));
@@ -437,13 +437,13 @@ fn stunned_off_map_cliff_water_kills_without_loco() {
         o.status.death_type,
         crate::game_logic::host_usa_pilot::HostDeathType::Normal
     );
-    assert!(o.health.current <= 0.0);
+    assert!(o.active_body_ledger.health.current <= 0.0);
 
     let mut t2 = ThingTemplate::new("CliffVictim");
     t2.add_kind_of(KindOf::Infantry);
     let mut c = Object::new(t2, ObjectId(32), Team::USA);
-    c.shock.stun_frames = 20;
-    c.surface.cell_is_cliff = true;
+    c.motion.shock.stun_frames = 20;
+    c.motion.surface.cell_is_cliff = true;
     c.set_position(glam::Vec3::ZERO);
     assert!(c.test_stunned_unit_for_destruction(
         0,
@@ -455,8 +455,8 @@ fn stunned_off_map_cliff_water_kills_without_loco() {
     let mut t3 = ThingTemplate::new("WaterVictim");
     t3.add_kind_of(KindOf::Vehicle);
     let mut w = Object::new(t3, ObjectId(33), Team::USA);
-    w.shock.stun_frames = 20;
-    w.surface.cell_is_underwater = true;
+    w.motion.shock.stun_frames = 20;
+    w.motion.surface.cell_is_underwater = true;
     w.set_position(glam::Vec3::ZERO);
     assert!(w.test_stunned_unit_for_destruction(
         0,
@@ -468,9 +468,9 @@ fn stunned_off_map_cliff_water_kills_without_loco() {
     let mut th = ThingTemplate::new("AmphibHover");
     th.add_kind_of(KindOf::Vehicle);
     let mut h = Object::new(th, ObjectId(34), Team::USA);
-    h.shock.stun_frames = 20;
-    h.locomotor.locomotor_surfaces = LOCO_SURFACE_GROUND | LOCO_SURFACE_WATER;
-    h.surface.cell_is_underwater = true;
+    h.motion.shock.stun_frames = 20;
+    h.motion.locomotor.locomotor_surfaces = LOCO_SURFACE_GROUND | LOCO_SURFACE_WATER;
+    h.motion.surface.cell_is_underwater = true;
     h.set_position(glam::Vec3::ZERO);
     assert!(!h.test_stunned_unit_for_destruction(
         0,
@@ -478,9 +478,9 @@ fn stunned_off_map_cliff_water_kills_without_loco() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
     assert!(!h.status.destroyed);
-    h.surface.cell_is_underwater = false;
-    h.surface.cell_is_cliff = true;
-    h.locomotor.locomotor_surfaces |= LOCO_SURFACE_CLIFF;
+    h.motion.surface.cell_is_underwater = false;
+    h.motion.surface.cell_is_cliff = true;
+    h.motion.locomotor.locomotor_surfaces |= LOCO_SURFACE_CLIFF;
     assert!(!h.test_stunned_unit_for_destruction(
         0,
         &mut health_events,
@@ -496,8 +496,8 @@ fn stunned_ai_less_debris_keeps_tumbling_on_cliff_water() {
 
     let mut debris_t = ThingTemplate::new("GenericDebris");
     let mut debris = Object::new(debris_t, ObjectId(351), Team::Neutral);
-    debris.shock.stun_frames = 20;
-    debris.surface.cell_is_cliff = true;
+    debris.motion.shock.stun_frames = 20;
+    debris.motion.surface.cell_is_cliff = true;
     debris.set_position(glam::Vec3::ZERO);
     assert!(!debris.has_ai_update_interface());
     assert!(!debris.test_stunned_unit_for_destruction(
@@ -507,8 +507,8 @@ fn stunned_ai_less_debris_keeps_tumbling_on_cliff_water() {
     ));
     assert!(!debris.status.destroyed);
 
-    debris.surface.cell_is_cliff = false;
-    debris.surface.cell_is_underwater = true;
+    debris.motion.surface.cell_is_cliff = false;
+    debris.motion.surface.cell_is_underwater = true;
     assert!(!debris.test_stunned_unit_for_destruction(
         0,
         &mut health_events,
@@ -519,9 +519,9 @@ fn stunned_ai_less_debris_keeps_tumbling_on_cliff_water() {
     let mut crate_t = ThingTemplate::new("SalvageCrate");
     crate_t.add_kind_of(KindOf::Crate);
     let mut crate_obj = Object::new(crate_t, ObjectId(352), Team::Neutral);
-    crate_obj.shock.stun_frames = 20;
-    crate_obj.surface.cell_is_cliff = true;
-    crate_obj.surface.cell_is_underwater = true;
+    crate_obj.motion.shock.stun_frames = 20;
+    crate_obj.motion.surface.cell_is_cliff = true;
+    crate_obj.motion.surface.cell_is_underwater = true;
     crate_obj.set_position(glam::Vec3::ZERO);
     assert!(!crate_obj.has_ai_update_interface());
     assert!(!crate_obj.test_stunned_unit_for_destruction(
@@ -532,7 +532,7 @@ fn stunned_ai_less_debris_keeps_tumbling_on_cliff_water() {
     assert!(!crate_obj.status.destroyed);
 
     // C++ still kills AI-less stunned debris when upside-down or off-map.
-    debris.surface.cell_is_underwater = false;
+    debris.motion.surface.cell_is_underwater = false;
     debris.apply_physics_ypr(0.0, 0.0, std::f32::consts::PI);
     assert!(debris.test_stunned_unit_for_destruction(
         0,
@@ -546,7 +546,7 @@ fn stunned_ai_less_debris_keeps_tumbling_on_cliff_water() {
         ObjectId(353),
         Team::Neutral,
     );
-    off.shock.stun_frames = 20;
+    off.motion.shock.stun_frames = 20;
     off.set_position(glam::Vec3::new(RESIDUAL_MAP_EXTENT_MAX_X + 50.0, 0.0, 0.0));
     assert!(off.test_stunned_unit_for_destruction(
         0,
@@ -563,23 +563,23 @@ fn stunned_center_of_mass_offset_scales_pitch() {
     let mut tmpl = ThingTemplate::new("ComTruck");
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(35), Team::USA);
-    o.physics.center_of_mass_offset = 2.0;
-    o.physics.pitch_roll_yaw_factor = 1.0;
-    o.shock.stun_frames = 20;
-    o.shock.pitch_rate = 0.2;
-    o.shock.yaw_rate = 0.0;
-    o.shock.roll_rate = 0.0;
+    o.motion.physics.center_of_mass_offset = 2.0;
+    o.motion.physics.pitch_roll_yaw_factor = 1.0;
+    o.motion.shock.stun_frames = 20;
+    o.motion.shock.pitch_rate = 0.2;
+    o.motion.shock.yaw_rate = 0.0;
+    o.motion.shock.roll_rate = 0.0;
     o.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
-    o.surface.ground_height = 0.0;
+    o.motion.surface.ground_height = 0.0;
     let mut raw = Object::new(ThingTemplate::new("ComRaw"), ObjectId(36), Team::USA);
-    raw.physics.center_of_mass_offset = 0.0;
-    raw.physics.pitch_roll_yaw_factor = 1.0;
-    raw.shock.stun_frames = 20;
-    raw.shock.pitch_rate = 0.2;
-    raw.shock.yaw_rate = 0.0;
-    raw.shock.roll_rate = 0.0;
+    raw.motion.physics.center_of_mass_offset = 0.0;
+    raw.motion.physics.pitch_roll_yaw_factor = 1.0;
+    raw.motion.shock.stun_frames = 20;
+    raw.motion.shock.pitch_rate = 0.2;
+    raw.motion.shock.yaw_rate = 0.0;
+    raw.motion.shock.roll_rate = 0.0;
     raw.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
-    raw.surface.ground_height = 0.0;
+    raw.motion.surface.ground_height = 0.0;
     // Nose-up so remaining = π/2 - π/4 = π/4, sin < 1.
     o.apply_physics_ypr(0.0, std::f32::consts::FRAC_PI_4, 0.0);
     raw.apply_physics_ypr(0.0, std::f32::consts::FRAC_PI_4, 0.0);
@@ -611,10 +611,10 @@ fn motion_step_bounce_rights_tilted_not_just_flipped() {
         up_before > 0.0 && up_before < 0.99,
         "tilted but not flipped: {up_before}"
     );
-    o.shock.allow_bounce = true;
-    o.physics_motion.original_allow_bounce = false;
+    o.motion.shock.allow_bounce = true;
+    o.motion.physics_motion.original_allow_bounce = false;
     o.set_velocity_per_tick(glam::Vec3::new(0.0, -4.0, 0.0));
-    o.collision.immune_to_falling_damage = true;
+    o.motion.collision.immune_to_falling_damage = true;
     let force = o.compute_ground_bounce_force(2.0, -0.1, 0.0);
     assert!(force.is_some(), "vy<0 ground contact must bounce");
     assert!(
@@ -630,7 +630,7 @@ fn motion_step_bounce_rights_tilted_not_just_flipped() {
     f.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
     f.apply_physics_ypr(0.0, 0.0, std::f32::consts::PI);
     assert!(f.physics_transform_up_y() < 0.0);
-    f.shock.allow_bounce = true;
+    f.motion.shock.allow_bounce = true;
     f.set_velocity_per_tick(glam::Vec3::new(0.0, -4.0, 0.0));
     assert!(f.compute_ground_bounce_force(2.0, -0.1, 0.0).is_some());
     assert!(
@@ -647,16 +647,16 @@ fn motion_step_bounce_keeps_inverted_roll_for_stun_kill() {
     // Inverted stunned wrecks die; inverted non-stunned poses stay flipped.
     let mut st = ThingTemplate::new("StunFlipStep");
     st.add_kind_of(KindOf::Vehicle);
-    st.max_health = 100.0;
+    st.body.max_health = 100.0;
     let mut stunned = Object::new(st, ObjectId(26), Team::USA);
-    stunned.health.current = 100.0;
+    stunned.active_body_ledger.health.current = 100.0;
     stunned.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
     stunned.apply_physics_ypr(0.0, 0.0, std::f32::consts::PI);
     assert!(stunned.physics_transform_up_y() < 0.0);
-    stunned.shock.allow_bounce = true;
-    stunned.shock.stun_frames = 40;
+    stunned.motion.shock.allow_bounce = true;
+    stunned.motion.shock.stun_frames = 40;
     stunned.set_velocity_per_tick(glam::Vec3::new(0.0, -4.0, 0.0));
-    stunned.collision.immune_to_falling_damage = true;
+    stunned.motion.collision.immune_to_falling_damage = true;
     let _ = stunned.tick_physics_motion_step(0, 0.0, &mut health_events);
     assert!(
         stunned.status.destroyed,
@@ -668,10 +668,10 @@ fn motion_step_bounce_keeps_inverted_roll_for_stun_kill() {
     let mut wreck = Object::new(wt, ObjectId(27), Team::USA);
     wreck.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
     wreck.apply_physics_ypr(0.0, 0.0, std::f32::consts::PI);
-    wreck.shock.allow_bounce = true;
+    wreck.motion.shock.allow_bounce = true;
     wreck.set_velocity_per_tick(glam::Vec3::new(0.0, -4.0, 0.0));
-    wreck.collision.immune_to_falling_damage = true;
-    wreck.collision.kill_when_resting_on_ground = false;
+    wreck.motion.collision.immune_to_falling_damage = true;
+    wreck.motion.collision.kill_when_resting_on_ground = false;
     let bounced = wreck.tick_physics_motion_step(0, 0.0, &mut health_events);
     assert!(bounced, "hq-p6amn: inverted wreck must bounce");
     assert!(
@@ -690,14 +690,14 @@ fn shock_bounce_keep_flip_before_stun_test() {
     // testStunned so a flip discretized from up-Y still kills.
     let mut tmpl = ThingTemplate::new("ShockFlip");
     tmpl.add_kind_of(KindOf::Vehicle);
-    tmpl.max_health = 100.0;
+    tmpl.body.max_health = 100.0;
     let mut o = Object::new(tmpl, ObjectId(28), Team::USA);
-    o.health.current = 100.0;
+    o.active_body_ledger.health.current = 100.0;
     o.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
     o.apply_physics_ypr(0.0, 0.0, std::f32::consts::PI);
     assert!(o.physics_transform_up_y() < 0.0);
-    o.shock.allow_bounce = true;
-    o.shock.stun_frames = 40;
+    o.motion.shock.allow_bounce = true;
+    o.motion.shock.stun_frames = 40;
     o.set_velocity_per_tick(glam::Vec3::new(0.0, -4.0, 0.0));
     let bounced = o.handle_shock_ground_bounce(
         0,
@@ -718,7 +718,7 @@ fn shock_bounce_keep_flip_before_stun_test() {
     let mut w = Object::new(wtmpl, ObjectId(29), Team::USA);
     w.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
     w.apply_physics_ypr(0.0, 0.0, std::f32::consts::PI);
-    w.shock.allow_bounce = true;
+    w.motion.shock.allow_bounce = true;
     w.set_velocity_per_tick(glam::Vec3::new(0.0, -4.0, 0.0));
     assert!(
         w.handle_shock_ground_bounce(
@@ -743,12 +743,12 @@ fn stunned_upside_down_bounce_kills_and_freefall_disables() {
 
     let mut tmpl = ThingTemplate::new("StunKill");
     tmpl.add_kind_of(KindOf::Vehicle);
-    tmpl.max_health = 100.0;
+    tmpl.body.max_health = 100.0;
     let mut o = Object::new(tmpl, ObjectId(21), Team::USA);
-    o.health.current = 100.0;
+    o.active_body_ledger.health.current = 100.0;
     assert!(o.apply_shock_wave_impulse(glam::Vec3::new(5.0, 30.0, 0.0)));
-    o.shock.allow_bounce = true;
-    o.shock.stun_frames = 40;
+    o.motion.shock.allow_bounce = true;
+    o.motion.shock.stun_frames = 40;
     // Simulate bounce path with downward impact from above ground.
     o.set_position(glam::Vec3::new(0.0, 2.0, 0.0));
     // Invert integrated pose (C++ Get_Z_Vector().Z < 0) after set_position.
@@ -784,7 +784,7 @@ fn stunned_upside_down_bounce_kills_and_freefall_disables() {
     // Land fully.
     for _ in 0..80 {
         a.tick_shock_stun(0, &mut health_events);
-        if a.shock.stun_frames == 0 && a.get_position().y <= 0.01 {
+        if a.motion.shock.stun_frames == 0 && a.get_position().y <= 0.01 {
             break;
         }
     }

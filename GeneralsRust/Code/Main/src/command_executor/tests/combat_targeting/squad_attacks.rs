@@ -21,7 +21,7 @@ fn attack_team_reacquires_after_victim_dies() {
         tpl.add_kind_of(KindOf::Selectable);
         tpl.add_kind_of(KindOf::Attackable);
         tpl.set_health(200.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let u = logic
         .create_object_for_player("AT2_U", 0, Vec3::ZERO)
@@ -48,12 +48,12 @@ fn attack_team_reacquires_after_victim_dies() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_attack_team(&[u], 0, 7) == CommandResult::Success);
     }
-    assert_eq!(logic.host_object(u).unwrap().target, Some(near));
-    assert_eq!(logic.host_object(u).unwrap().firing.max_shots_to_fire, 7);
-    logic.host_object_mut(near).unwrap().health.current = 0.0;
+    assert_eq!(logic.host_object(u).unwrap().targeting.target, Some(near));
+    assert_eq!(logic.host_object(u).unwrap().armament.firing.max_shots_to_fire, 7);
+    logic.host_object_mut(near).unwrap().active_body_ledger.health.current = 0.0;
     logic.tick_attack_team_persist(&[u]);
     assert_eq!(
-        logic.host_object(u).unwrap().target,
+        logic.host_object(u).unwrap().targeting.target,
         Some(far),
         "attack-team must re-acquire the next living team member"
     );
@@ -72,13 +72,13 @@ fn attack_squad_normal_victim_selection_uses_receiving_object_map_status() {
         for name in ["SquadSource", "SquadVictim"] {
             let mut template = ThingTemplate::new(name);
             template.add_kind_of(KindOf::Vehicle).add_kind_of(KindOf::Attackable).set_health(100.0);
-            world.templates.insert(name.into(), template);
+            world.definitions.templates.insert(name.into(), template);
         }
         let source = world.create_object_for_player("SquadSource", 1, Vec3::new(90.0, 0.0, 50.0)).unwrap();
         let on_map = world.create_object_for_player("SquadVictim", 2, Vec3::new(75.0, 0.0, 50.0)).unwrap();
         let outside = world.create_object_for_player("SquadVictim", 2, Vec3::new(101.0, 0.0, 50.0)).unwrap();
         for id in [on_map, outside] {
-            world.host_object_mut(id).unwrap().team_instance_name = "ExactVictimSquad".into();
+            world.host_object_mut(id).unwrap().identity.team_instance_name = "ExactVictimSquad".into();
         }
         world.override_world_size(width, width);
         (world, source, on_map, outside)
@@ -107,7 +107,7 @@ fn attack_team_sleep_ai_picks_no_victim() {
         tpl.add_kind_of(KindOf::Selectable);
         tpl.add_kind_of(KindOf::Attackable);
         tpl.set_health(200.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let u = logic.create_object("ATS_U", Team::USA, Vec3::ZERO).unwrap();
     let _e = logic
@@ -137,7 +137,7 @@ fn attack_team_sleep_ai_picks_no_victim() {
         assert!(
             exec.execute_attack_team(&[u], 0, -1) == CommandResult::Success);
     }
-    assert_eq!(logic.host_object(u).unwrap().target,
+    assert_eq!(logic.host_object(u).unwrap().targeting.target,
         None,
         "Sleep AI must not acquire an attack-team victim"
     );
@@ -159,7 +159,7 @@ fn attack_team_passive_ai_uses_last_attacker() {
         tpl.add_kind_of(KindOf::Selectable);
         tpl.add_kind_of(KindOf::Attackable);
         tpl.set_health(200.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let u = logic.create_object("ATP_U", Team::USA, Vec3::ZERO).unwrap();
     let near = logic
@@ -172,7 +172,7 @@ fn attack_team_passive_ai_uses_last_attacker() {
         let o = logic.host_object_mut(u).unwrap();
         o.owner_player_id = Some(1);
         o.set_ai_attitude(HostAiAttitude::Passive);
-        o.damage.last_damage_source = Some(far);
+        o.condition.damage.last_damage_source = Some(far);
         crate::fixture_content::arm_slot_with_stats(
             o,
             0,
@@ -193,7 +193,7 @@ fn attack_team_passive_ai_uses_last_attacker() {
         assert!(
             exec.execute_attack_team(&[u], 0, -1) == CommandResult::Success);
     }
-    assert_eq!(logic.host_object(u).unwrap().target, Some(far));
+    assert_eq!(logic.host_object(u).unwrap().targeting.target, Some(far));
     let _ = near;
 }
 
@@ -211,7 +211,7 @@ fn attack_team_persist_never_bleeds_into_same_faction_team() {
         tpl.add_kind_of(KindOf::Selectable);
         tpl.add_kind_of(KindOf::Attackable);
         tpl.set_health(200.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let attacker = logic.create_object("ATN_U", Team::USA, Vec3::ZERO).unwrap();
     let first = logic
@@ -223,13 +223,13 @@ fn attack_team_persist_never_bleeds_into_same_faction_team() {
     let replacement = logic
         .create_object("ATN_E", Team::GLA, Vec3::new(80.0, 0.0, 0.0))
         .unwrap();
-    logic.host_object_mut(first).unwrap().team_instance_name = "GLA_TargetSquad".into();
+    logic.host_object_mut(first).unwrap().identity.team_instance_name = "GLA_TargetSquad".into();
     logic
         .host_object_mut(replacement)
         .unwrap()
-        .team_instance_name = "GLA_TargetSquad".into();
-    logic.host_object_mut(outsider).unwrap().team_instance_name = "GLA_OtherSquad".into();
-    let frame = logic.frame;
+        .identity.team_instance_name = "GLA_TargetSquad".into();
+    logic.host_object_mut(outsider).unwrap().identity.team_instance_name = "GLA_OtherSquad".into();
+    let frame = logic.timing.frame;
     {
         let unit = logic.host_object_mut(attacker).unwrap();
         crate::fixture_content::arm_slot_with_stats(
@@ -241,7 +241,7 @@ fn attack_team_persist_never_bleeds_into_same_faction_team() {
                 ..Weapon::default()
             },
         );
-        unit.target = Some(first);
+        unit.targeting.target = Some(first);
         unit.set_ai_state(
             AIState::Attacking,
             frame,
@@ -251,12 +251,12 @@ fn attack_team_persist_never_bleeds_into_same_faction_team() {
         unit.set_auto_acquire_when_idle(true);
     }
 
-    logic.host_object_mut(first).unwrap().health.current = 0.0;
+    logic.host_object_mut(first).unwrap().active_body_ledger.health.current = 0.0;
     logic.tick_attack_team_persist(&[attacker]);
 
     let unit = logic.host_object(attacker).unwrap();
-    assert_eq!(unit.target, Some(replacement));
-    assert_ne!(unit.target, Some(outsider));
+    assert_eq!(unit.targeting.target, Some(replacement));
+    assert_ne!(unit.targeting.target, Some(outsider));
     assert_eq!(
         unit.orders.attack_priority_set.as_deref(),
         Some("AIGroup.AttackTeam.GLA_TargetSquad")

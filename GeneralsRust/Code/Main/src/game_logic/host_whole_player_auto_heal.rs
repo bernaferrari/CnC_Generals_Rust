@@ -166,7 +166,7 @@ impl GameLogic {
             if object.status.effectively_dead {
                 continue;
             }
-            let Some(template) = object.get_template().receiving_client_template.as_ref() else {
+            let Some(template) = object.get_template().draw.receiving_client_template.as_ref() else {
                 continue;
             };
             if !template.has_whole_player_auto_heal() {
@@ -205,7 +205,7 @@ impl GameLogic {
         let mut due_modules = Vec::new();
         for module in modules {
             if self
-                .healing.whole_player_auto_heal
+                .logistics.healing.whole_player_auto_heal
                 .advance_module(&module, dt_frames)
             {
                 due_modules.push(module);
@@ -216,7 +216,7 @@ impl GameLogic {
         }
 
         let object_ids: Vec<ObjectId> = self.objects.registered_keys().copied().collect();
-        let now = self.frame;
+        let now = self.timing.frame;
 
         for module in due_modules {
             let targets_to_heal: Vec<ObjectId> = object_ids
@@ -232,8 +232,8 @@ impl GameLogic {
                             target.kind_of_cpp_mask(),
                             module.required_kind,
                             module.forbidden_kind,
-                            target.health.current,
-                            target.health.maximum,
+                            target.active_body_ledger.health.current,
+                            target.active_body_ledger.health.maximum,
                         )
                     });
                     legal.then_some(*target_id)
@@ -327,12 +327,12 @@ mod tests {
             world.update_whole_player_auto_heal(1.0 / 30.0).unwrap();
         }
 
-        assert_eq!(world.host_object(infantry).unwrap().health.current, 52.0);
-        assert_eq!(world.host_object(enemy_infantry).unwrap().health.current, 50.0);
-        assert_eq!(world.host_object(vehicle).unwrap().health.current, 50.0);
-        assert_eq!(world.host_object(off_map_infantry).unwrap().health.current, 50.0);
-        assert_eq!(world.host_object(dead_infantry).unwrap().health.current, 50.0);
-        assert_eq!(world.host_object(full_infantry).unwrap().health.current, 100.0);
+        assert_eq!(world.host_object(infantry).unwrap().active_body_ledger.health.current, 52.0);
+        assert_eq!(world.host_object(enemy_infantry).unwrap().active_body_ledger.health.current, 50.0);
+        assert_eq!(world.host_object(vehicle).unwrap().active_body_ledger.health.current, 50.0);
+        assert_eq!(world.host_object(off_map_infantry).unwrap().active_body_ledger.health.current, 50.0);
+        assert_eq!(world.host_object(dead_infantry).unwrap().active_body_ledger.health.current, 50.0);
+        assert_eq!(world.host_object(full_infantry).unwrap().active_body_ledger.health.current, 100.0);
     }
 
     #[test]
@@ -354,7 +354,7 @@ mod tests {
         }
 
         // Two independent radius-zero module instances pulse twice each: 4 × 2 HP.
-        assert_eq!(world.host_object(infantry).unwrap().health.current, 58.0);
+        assert_eq!(world.host_object(infantry).unwrap().active_body_ledger.health.current, 58.0);
     }
 
     #[test]

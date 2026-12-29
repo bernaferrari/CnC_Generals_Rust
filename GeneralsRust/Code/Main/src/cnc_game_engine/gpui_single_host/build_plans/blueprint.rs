@@ -73,7 +73,7 @@ fn decode(text: &str) -> Option<Vec<Site>> {
 pub(super) fn copy_jobs(world: &GameLogic, id: ObjectId) -> Vec<Job> {
     world
         .host_object(id)
-        .and_then(|o| o.building_data.as_ref())
+        .and_then(|o| o.work.building_data.as_ref())
         .into_iter()
         .flat_map(|b| b.production_queue.iter())
         .take(16)
@@ -118,7 +118,7 @@ impl BuildPlans {
             || !matches!(key.key.as_str(), "c" | "v")
             || self.naming.is_some()
             || !available(engine)
-            || engine.pending_structure_placement.is_some()
+            || engine.orders.pending_structure_placement.is_some()
         {
             return false;
         }
@@ -126,8 +126,8 @@ impl BuildPlans {
             return false;
         };
         self.observe(
-            engine.host_direct_visual_world_epoch,
-            frame.local_player_id,
+            engine.render.host_direct_visual_world_epoch,
+            frame.local.player_id,
             frame.frame.0,
         );
         if key.key == "c" {
@@ -159,15 +159,15 @@ impl BuildPlans {
         text: &str,
         anchor: Option<Vec3>,
     ) -> bool {
-        if !available(engine) || engine.pending_structure_placement.is_some() {
+        if !available(engine) || engine.orders.pending_structure_placement.is_some() {
             return false;
         }
         let Some(frame) = engine.last_presentation_frame.as_ref() else {
             return false;
         };
         self.observe(
-            engine.host_direct_visual_world_epoch,
-            frame.local_player_id,
+            engine.render.host_direct_visual_world_epoch,
+            frame.local.player_id,
             frame.frame.0,
         );
         let Some(mut sites) = decode(text) else {
@@ -238,7 +238,7 @@ mod tests {
         assert_eq!(sites[0].jobs, vec![Job::Unit("AmericaJetRaptor".into()); 2]);
         let mut world = GameLogic::new();
         let mut airport = crate::game_logic::ThingTemplate::new("AmericaAirfield");
-        airport.command_set_name = "PlanAirfield".into();
+        airport.construction.command_set_name = "PlanAirfield".into();
         world
             .get_templates_mut()
             .insert("AmericaAirfield".into(), airport);
@@ -360,7 +360,7 @@ fn shortfall(engine: &CnCGameEngine, name: &str) -> Option<u64> {
     let id = engine.current_player_id;
     let cash = world.get_player(id)?.resources.supplies;
     let template = world.get_templates().get(name)?;
-    let price = world.modified_build_cost_supplies(id, name, template.build_cost.supplies);
+    let price = world.modified_build_cost_supplies(id, name, template.construction.build_cost.supplies);
     let keep = reserve(engine);
     (!within_budget(cash, price, keep))
         .then(|| u64::from(price) + u64::from(keep) - u64::from(cash))
@@ -379,7 +379,7 @@ fn decide(engine: &CnCGameEngine, id: ObjectId, job: &Job) -> Decision {
     let Some(factory) = world.host_object(id) else {
         return Decision::Skip;
     };
-    let Some(building) = factory.building_data.as_ref() else {
+    let Some(building) = factory.work.building_data.as_ref() else {
         return Decision::Skip;
     };
     if factory.is_disabled() || building.production_paused || !building.production_queue.is_empty()
@@ -396,7 +396,7 @@ fn decide(engine: &CnCGameEngine, id: ObjectId, job: &Job) -> Decision {
             }
             let Some(button) = command_buttons(
                 world,
-                &factory.template_name,
+                &factory.identity.template_name,
                 factory.orders.command_set_override.clone(),
             )
             .find(|b| b.command == "UNIT_BUILD" && &b.object == name) else {
@@ -455,7 +455,7 @@ fn decide(engine: &CnCGameEngine, id: ObjectId, job: &Job) -> Decision {
         };
         if !command_buttons(
             world,
-            &source.template_name,
+            &source.identity.template_name,
             source.orders.command_set_override.clone(),
         )
         .any(|b| {
@@ -471,7 +471,7 @@ fn decide(engine: &CnCGameEngine, id: ObjectId, job: &Job) -> Decision {
         if candidate.construction.under_construction
             || source.is_disabled()
             || !source
-                .building_data
+                .work.building_data
                 .as_ref()
                 .is_some_and(|b| !b.production_paused && b.production_queue.is_empty())
         {
@@ -572,7 +572,7 @@ impl BuildPlans {
         let world = &engine.game_logic;
         let now = world.get_current_frame();
         let player = engine.current_player_id;
-        if self.session != Some((engine.host_direct_visual_world_epoch, player))
+        if self.session != Some((engine.render.host_direct_visual_world_epoch, player))
             || now < self.last_tick as u64
             || !engine.modern_production_enabled()
             || engine.presentation_or_boot_in_replay_game()
@@ -599,8 +599,8 @@ impl BuildPlans {
             return;
         }
         if !waiting.is_empty()
-            && engine.pending_structure_placement.is_none()
-            && !engine.is_dragging
+            && engine.orders.pending_structure_placement.is_none()
+            && !engine.selection.is_dragging
             && !engine.modern_shift_order()
         {
             let (lo, hi) = engine.presentation_world_bounds();
@@ -680,7 +680,7 @@ impl BuildPlans {
                 }
                 if missing_foundation(
                     &mut plan.missing_since,
-                    engine.planned_orders.site_waiting_at(plan.site.position),
+                    engine.orders.planned_orders.site_waiting_at(plan.site.position),
                     now,
                 ) {
                     unstarted.push(plan.site.clone());
@@ -981,9 +981,9 @@ impl CnCGameEngine {
         facing: f32,
         position: Vec3,
     ) {
-        let plans = &mut self.build_plans;
+        let plans = &mut self.orders.build_plans;
         plans.observe(
-            self.host_direct_visual_world_epoch,
+            self.render.host_direct_visual_world_epoch,
             self.current_player_id,
             self.game_logic.get_current_frame() as u32,
         );
@@ -996,13 +996,13 @@ impl CnCGameEngine {
     fn unstarted_builds(&self) -> impl Iterator<Item = (&str, f32, Vec3)> {
         self.game_logic.command_queue.iter()
             .filter_map(|order| Schedule::admitted_site(&self.game_logic, order, self.current_player_id))
-            .chain(self.planned_orders.pending_buildings())
+            .chain(self.orders.planned_orders.pending_buildings())
     }
 
     pub(in crate::cnc_game_engine) fn capture_pending_plans(&self) -> Option<SavedBlueprintPlans> {
-        let plans = &self.build_plans;
+        let plans = &self.orders.build_plans;
         let player = self.current_player_id;
-        if plans.session != Some((self.host_direct_visual_world_epoch, player))
+        if plans.session != Some((self.render.host_direct_visual_world_epoch, player))
             || (plans.staged.is_empty() && plans.schedule.count() == 0)
         {
             return None;
@@ -1016,11 +1016,11 @@ impl CnCGameEngine {
 
     pub(in crate::cnc_game_engine) fn restore_pending_plans(&mut self, plans: SavedBlueprintPlans) {
         let restored = plans.restore(
-            self.host_direct_visual_world_epoch,
+            self.render.host_direct_visual_world_epoch,
             self.current_player_id,
             self.unstarted_builds(),
         );
-        self.build_plans = restored.unwrap_or_default();
+        self.orders.build_plans = restored.unwrap_or_default();
     }
 }
 
@@ -1069,7 +1069,7 @@ fn blueprint_save_reunites_queued_factory_and_jobs_and_rejects_other_players() {
     world.add_player(Player::new(2, Team::USA, "Other", false));
     let mut template = ThingTemplate::new("Builder");
     template.set_health(100.);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let [mine, other] = [1, 2].map(|owner| {
         world.create_object_for_player("Builder", owner, Vec3::ZERO).unwrap()
     });
@@ -1143,9 +1143,9 @@ pub(super) fn estimate(engine: &CnCGameEngine, sites: &[Site]) -> (String, Strin
                         world.modified_build_cost_supplies(
                             engine.current_player_id,
                             name,
-                            t.build_cost.supplies,
+                            t.construction.build_cost.supplies,
                         ),
-                        t.build_time,
+                        t.construction.build_time,
                     )
                 })
             };

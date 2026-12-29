@@ -137,8 +137,8 @@ impl CommandTranslator {
                     if let Some(global_data) = get_global_data() {
                         let enabled = {
                             let mut guard = global_data.write();
-                            guard.tivo_fast_mode = !guard.tivo_fast_mode;
-                            guard.tivo_fast_mode
+                            guard.media.tivo_fast_mode = !guard.media.tivo_fast_mode;
+                            guard.media.tivo_fast_mode
                         };
                         ui.message(if enabled {
                             "m_TiVOFastMode: ON"

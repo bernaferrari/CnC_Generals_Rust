@@ -72,7 +72,7 @@ impl CnCGameEngine {
             .or_else(|| self.game_logic.local_player_id())?;
         let player = self.game_logic.get_player(id)?;
         Some(game_client::gui::window_draw_context::ReceivingPowerObservation {
-            production: player.energy_production_at(self.game_logic.frame),
+            production: player.energy_production_at(self.game_logic.timing.frame),
             consumption: player.power_consumed,
             rules: self.game_logic.power_bar_rules(),
         })
@@ -80,13 +80,13 @@ impl CnCGameEngine {
 
     /// The UI manager owns the host's only mutable gameplay HUD.
     pub(super) fn game_hud(&self) -> &GameHUD {
-        self.ui_manager.game_hud()
+        self.control.ui_manager.game_hud()
     }
 
     /// Deliver to this application's two presentation recipients synchronously.
     pub(super) fn host_push_info_message(&mut self, text: &str) {
         #[cfg(feature = "game_client")]
-        if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+        if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             ui.push_hud_message_at(text.to_owned(), self.game_logic.get_frame());
         }
         self.game_hud_mut().push_info_message(text);
@@ -102,7 +102,7 @@ impl CnCGameEngine {
     pub(super) fn receiving_game_text(&mut self, key: &str) -> (String, bool) {
         #[cfg(feature = "game_client")]
         {
-            crate::write_or_recover(self.game_client.game_text_store())
+            crate::write_or_recover(self.control.game_client.game_text_store())
                 .fetch_with_exists_owned(key)
         }
         #[cfg(not(feature = "game_client"))]
@@ -112,7 +112,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn game_hud_mut(&mut self) -> &mut GameHUD {
-        self.ui_manager.game_hud_mut()
+        self.control.ui_manager.game_hud_mut()
     }
 
     pub fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
@@ -130,12 +130,12 @@ impl CnCGameEngine {
         if new_size.width > 0 && new_size.height > 0 {
             let (logical_w, logical_h) = super::types::logical_surface_extent_for_mode(
                 new_size,
-                self.window.scale_factor(),
-                self.runtime_host_headless,
+                self.application.window.scale_factor(),
+                self.host.headless,
             );
             if let Some(surface) = surface {
-                let mut renderer = self.ww3d.lock();
-                if self.runtime_host_headless {
+                let mut renderer = self.render.ww3d.lock();
+                if self.host.headless {
                     renderer.resize(logical_w, logical_h);
                 } else {
                     renderer.resize(surface.width, surface.height);
@@ -146,13 +146,13 @@ impl CnCGameEngine {
             // the latest logical extent, never the backing texture dimensions.
             #[cfg(feature = "game_client")]
             if self.game_logic.is_simulating() {
-                self.sim_worker.as_mut().expect("worker owns the match")
+                self.simulation.sim_worker.as_mut().expect("worker owns the match")
                     .pending_viewport_size = Some((logical_w, logical_h));
             }
             self.resize_tactical_camera(logical_w, logical_h);
-            self.ui_manager.resize(logical_w, logical_h);
+            self.control.ui_manager.resize(logical_w, logical_h);
             #[cfg(feature = "game_client")]
-            if let Some(mouse) = self.game_client.input_mouse_mut() {
+            if let Some(mouse) = self.control.game_client.input_mouse_mut() {
                 mouse.set_mouse_limits(logical_w, logical_h);
             }
         }
@@ -160,7 +160,7 @@ impl CnCGameEngine {
 
     #[cfg(feature = "game_client")]
     pub(super) fn apply_deferred_camera_resize(&mut self) {
-        if let Some((width, height)) = self.sim_worker.as_mut()
+        if let Some((width, height)) = self.simulation.sim_worker.as_mut()
             .and_then(|worker| worker.pending_viewport_size.take())
         {
             self.resize_tactical_camera(width, height);
@@ -176,23 +176,23 @@ impl CnCGameEngine {
             warn!("Tactical view resize rejected: {error}");
         }
         #[cfg(gpui_menu_native)]
-        if self.control_bar.native_hud()
-            && matches!(self.current_state, GameState::InGame | GameState::Paused)
+        if self.control.control_bar.native_hud()
+            && matches!(self.transition.current_state, GameState::InGame | GameState::Paused)
         {
-            self.control_bar.sync_native_viewport(camera);
+            self.control.control_bar.sync_native_viewport(camera);
         }
-        self.render_pipeline.set_tactical_3d_viewport(camera.viewport);
+        self.render.render_pipeline.set_tactical_3d_viewport(camera.viewport);
     }
 
     /// Process platform-specific window events through message handler
     pub fn process_platform_event(&mut self, event: &Event<()>) -> Result<bool> {
         if let Event::WindowEvent { window_id, .. } = event {
-            if *window_id != self.window.id() {
+            if *window_id != self.application.window.id() {
                 return Ok(false);
             }
         }
-        let result = self.message_processor.process_event(event);
-        if let Some(active) = owned_focus_change(event, self.window.id()) {
+        let result = self.control.message_processor.process_event(event);
+        if let Some(active) = owned_focus_change(event, self.application.window.id()) {
             // Focus transitions notify the match's audio service.
             if self.game_logic.is_simulating() {
                 self.sync_sim_worker().map_err(anyhow::Error::msg)?;
@@ -203,18 +203,18 @@ impl CnCGameEngine {
     }
 
     pub(super) fn release_gameplay_keys(&mut self) {
-        self.physical_keys.clear();
-        release_held_keys(&mut self.keys_pressed, [
-            &mut self.camera_rotate_left_held,
-            &mut self.camera_rotate_right_held,
-            &mut self.camera_zoom_in_held,
-            &mut self.camera_zoom_out_held,
-            &mut self.meta_force_attack_held,
-            &mut self.meta_force_move_held,
+        self.keyboard.physical_keys.clear();
+        release_held_keys(&mut self.keyboard.keys_pressed, [
+            &mut self.camera.rotate_left_held,
+            &mut self.camera.rotate_right_held,
+            &mut self.camera.zoom_in_held,
+            &mut self.camera.zoom_out_held,
+            &mut self.keyboard.meta_force_attack_held,
+            &mut self.keyboard.meta_force_move_held,
         ]);
-        self.last_control_group_select = None;
+        self.selection.last_control_group_select = None;
         #[cfg(feature = "game_client")]
-        self.game_client.reset_keyboard_keys();
+        self.control.game_client.reset_keyboard_keys();
     }
 
     pub(super) fn notify_window_focus(&mut self, active: bool) {
@@ -224,46 +224,46 @@ impl CnCGameEngine {
             // window, so discard the gesture without running any release action.
             self.cancel_world_pointer_capture();
             #[cfg(feature = "game_client")]
-            if let Some(mouse) = self.game_client.input_mouse_mut() {
+            if let Some(mouse) = self.control.game_client.input_mouse_mut() {
                 cancel_mouse_device_capture(mouse.state_mut());
             }
         }
-        if active != self.subsystem_app_active {
-            self.subsystem_app_active = active;
-            let _ = self.subsystem_manager.notify_focus_change(active);
+        if active != self.application.subsystem_app_active {
+            self.application.subsystem_app_active = active;
+            let _ = self.application.subsystem_manager.notify_focus_change(active);
         }
-        if active != self.subsystem_audio_has_focus {
-            self.subsystem_audio_has_focus = active;
-            let audio = gamelogic::helpers::TheAudio::of(&self.game_logic.world_services);
-            let _ = self.subsystem_manager.notify_audio_focus_change(active, &audio);
+        if active != self.sound.subsystem_audio_has_focus {
+            self.sound.subsystem_audio_has_focus = active;
+            let audio = gamelogic::helpers::TheAudio::of(&self.game_logic.services.world_services);
+            let _ = self.application.subsystem_manager.notify_audio_focus_change(active, &audio);
         }
         // The original input-focus callback resets keys on both gain and loss.
-        let _ = self.subsystem_manager.reset_input_system();
+        let _ = self.application.subsystem_manager.reset_input_system();
     }
 
     pub(super) fn cancel_world_left_press(&mut self) {
-        self.lmb_context_started_physically = false;
-        if self.is_dragging
-            || self.selection_start.is_some()
-            || self.selection_start_screen.is_some()
-            || self.planned_orders.editing
-            || self.pending_structure_placement.as_ref().is_some_and(|p| p.anchor.is_some())
+        self.pointer.lmb_context_started_physically = false;
+        if self.selection.is_dragging
+            || self.selection.selection_start.is_some()
+            || self.selection.selection_start_screen.is_some()
+            || self.orders.planned_orders.editing
+            || self.orders.pending_structure_placement.as_ref().is_some_and(|p| p.anchor.is_some())
         {
             self.cancel_area_select_from_control_bar();
         }
     }
 
     fn has_world_right_press(&self) -> bool {
-        self.is_rmb_scrolling
-            || self.rmb_scroll_anchor.is_some()
-            || self.look_at_modes.formation_drag.is_some()
+        self.pointer.is_rmb_scrolling
+            || self.pointer.rmb_scroll_anchor.is_some()
+            || self.camera.look_at_modes.formation_drag.is_some()
     }
 
     pub(super) fn cancel_world_right_press(&mut self) {
-        self.rmb_scroll_started_physically = false;
-        self.rmb_deselect_down_screen = None;
-        self.rmb_deselect_down_at = None;
-        self.rmb_deselect_down_camera = None;
+        self.pointer.rmb_scroll_started_physically = false;
+        self.pointer.rmb_deselect_down_screen = None;
+        self.pointer.rmb_deselect_down_at = None;
+        self.pointer.rmb_deselect_down_camera = None;
         if self.has_world_right_press() {
             self.stop_rmb_lookat_scroll();
         }
@@ -272,28 +272,28 @@ impl CnCGameEngine {
     /// Shared by native pointer capture loss and winit focus loss. Never
     /// finish a formation, select a rectangle, or interpret MMB as a tap.
     pub(super) fn cancel_world_pointer_capture(&mut self) {
-        self.mouse_cursor_seen = false;
+        self.pointer.mouse_cursor_seen = false;
         // Release the translator's lock before clearing individual anchors.
-        if self.is_rmb_scrolling
-            || self.is_mmb_rotating
-            || self.mmb_anchor.is_some()
-            || self.look_at_modes.formation_drag.is_some()
-            || self.look_at_modes.look_at_host_mouse_locked()
-            || self.look_at_modes.look_at_host_is_scrolling()
+        if self.pointer.is_rmb_scrolling
+            || self.pointer.is_mmb_rotating
+            || self.pointer.mmb_anchor.is_some()
+            || self.camera.look_at_modes.formation_drag.is_some()
+            || self.camera.look_at_modes.look_at_host_mouse_locked()
+            || self.camera.look_at_modes.look_at_host_is_scrolling()
         {
             self.apply_look_at_reset_modes();
         }
         self.cancel_world_left_press();
         self.cancel_world_right_press();
-        self.last_click_time = None;
-        self.last_click_position = None;
-        self.last_right_click_time = None;
-        self.last_right_click_screen = None;
+        self.pointer.last_click_time = None;
+        self.pointer.last_click_position = None;
+        self.pointer.last_right_click_time = None;
+        self.pointer.last_right_click_screen = None;
     }
 
     /// Check if quit has been requested through platform message handling
     pub fn is_quit_requested(&self) -> bool {
-        self.message_processor.is_quit_requested()
+        self.control.message_processor.is_quit_requested()
     }
 
     /// Set fullscreen mode and notify platform handler
@@ -301,18 +301,18 @@ impl CnCGameEngine {
         info!("🖥️ Setting fullscreen mode: {}", fullscreen);
 
         // Update the message processor's fullscreen state
-        self.message_processor.set_fullscreen(fullscreen);
+        self.control.message_processor.set_fullscreen(fullscreen);
 
         if fullscreen {
             info!("Switching to fullscreen mode");
-            self.window
+            self.application.window
                 .set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
         } else {
             info!("Switching to windowed mode");
-            self.window.set_fullscreen(None);
+            self.application.window.set_fullscreen(None);
         }
 
-        self.is_windowed = !fullscreen;
+        self.application.is_windowed = !fullscreen;
 
         Ok(())
     }
@@ -366,7 +366,7 @@ impl CnCGameEngine {
 
     pub fn input(&mut self, event: &WindowEvent) -> Result<bool, String> {
         #[cfg(gpui_menu_native)]
-        if self.gpui_menu.as_ref().is_some_and(|menu| menu.owns_input())
+        if self.application.gpui_menu.as_ref().is_some_and(|menu| menu.owns_input())
             && matches!(
                 event,
                 WindowEvent::KeyboardInput { .. }
@@ -415,8 +415,8 @@ impl CnCGameEngine {
                 let pressed = matches!(state, ElementState::Pressed);
                 log::info!(
                     "Physical MouseInput button={button:?} pressed={pressed} cursor=({}, {})",
-                    self.mouse_position.0 as i32,
-                    self.mouse_position.1 as i32
+                    self.pointer.mouse_position.0 as i32,
+                    self.pointer.mouse_position.1 as i32
                 );
                 self.handle_mouse_button_input(*button, pressed, MouseInputOrigin::Physical)?;
                 true
@@ -440,11 +440,11 @@ impl CnCGameEngine {
         if self.game_logic.is_simulating() {
             self.sync_sim_worker()?;
         }
-        let x = self.mouse_position.0 as i32;
-        let y = self.mouse_position.1 as i32;
+        let x = self.pointer.mouse_position.0 as i32;
+        let y = self.pointer.mouse_position.1 as i32;
         let wnd_used = self.dispatch_os_mouse_wheel(delta, x, y)?;
         // C++ WindowXlat.cpp:254-274: windows first, then DISABLE_INPUT eats zoom.
-        if matches!(self.current_state, GameState::InGame | GameState::Paused)
+        if matches!(self.transition.current_state, GameState::InGame | GameState::Paused)
             && !wnd_used
             && self.lookat_input_enabled()
         {
@@ -464,8 +464,8 @@ impl CnCGameEngine {
             key,
             pressed,
             os_repeat,
-            self.physical_keys.contains_key(physical_key),
-            self.look_at_modes.formation_drag.is_some(),
+            self.keyboard.physical_keys.contains_key(physical_key),
+            self.camera.look_at_modes.formation_drag.is_some(),
         );
         if dispatch == KeyDispatch::Ignore {
             return Ok(());
@@ -482,18 +482,18 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         self.inject_game_client_key(physical_key, pressed);
         #[cfg(feature = "game_client")]
-        if pressed && self.current_state == GameState::Menu && !self.runtime_host_headless {
+        if pressed && self.transition.current_state == GameState::Menu && !self.host.headless {
             let _ = self.with_receiving_menu_effects(|effects| {
                 game_client::gui::reveal_main_menu_first_input_like_cpp(effects)
             });
         }
         let wnd_used = self.dispatch_os_key_to_window_manager(physical_key, pressed)?;
-        let chat_open = self.chat_panel.is_open();
+        let chat_open = self.control.chat_panel.is_open();
         let input_enabled = self.lookat_input_enabled();
         if !pressed {
             let Some(press) = finish_key_press(
-                &mut self.physical_keys,
-                &mut self.keys_pressed,
+                &mut self.keyboard.physical_keys,
+                &mut self.keyboard.keys_pressed,
                 physical_key,
             ) else {
                 return Ok(());
@@ -516,16 +516,16 @@ impl CnCGameEngine {
                 }
                 KeyRelease::Hud
                     if allow_gameplay_key(input_enabled, chat_open, os_repeat)
-                        && matches!(self.current_state, GameState::InGame | GameState::Paused)
+                        && matches!(self.transition.current_state, GameState::InGame | GameState::Paused)
                         && ![NamedKey::Control, NamedKey::Shift, NamedKey::Alt]
                             .iter()
-                            .any(|k| self.keys_pressed.contains(&Key::Named(*k))) =>
+                            .any(|k| self.keyboard.keys_pressed.contains(&Key::Named(*k))) =>
                 {
                     let Some(ui_key) = press.logical.as_ref().and_then(Self::to_ui_key_code) else {
                         return Ok(());
                     };
-                    self.ui_manager.handle_hud_letter_hotkey(ui_key);
-                    for sound in self.ui_manager.drain_hud_gui_sounds() {
+                    self.control.ui_manager.handle_hud_letter_hotkey(ui_key);
+                    for sound in self.control.ui_manager.drain_hud_gui_sounds() {
                         self.play_receiving_ui_cue(sound, None);
                     }
                 }
@@ -533,7 +533,7 @@ impl CnCGameEngine {
             }
             return Ok(());
         }
-        self.look_at_modes.lookat_note_raw_key_activity();
+        self.camera.look_at_modes.lookat_note_raw_key_activity();
         if repeat {
             if chat_open && !wnd_used {
                 self.route_key_to_chat_panel(key);
@@ -542,7 +542,7 @@ impl CnCGameEngine {
         }
         // Track captured keys too so their repeats and key-up can reach the
         // original widget without making them visible to camera polling.
-        self.physical_keys.insert(
+        self.keyboard.physical_keys.insert(
             *physical_key,
             KeyPress {
                 logical: None,
@@ -553,7 +553,7 @@ impl CnCGameEngine {
         let quit_escape = matches!(
             physical_key,
             winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::Escape)
-        ) && self.game_client.quit_menu_visible();
+        ) && self.control.game_client.quit_menu_visible();
         #[cfg(not(feature = "game_client"))]
         let quit_escape = false;
         if wnd_used && !quit_escape {
@@ -565,7 +565,7 @@ impl CnCGameEngine {
         }
         if !wnd_used
             && matches!(
-                self.current_state,
+                self.transition.current_state,
                 GameState::InGame | GameState::Paused | GameState::Menu
             )
             && let Some(ui_key) = Self::to_ui_key_code(key)
@@ -579,12 +579,12 @@ impl CnCGameEngine {
             Key::Named(NamedKey::Control | NamedKey::Alt | NamedKey::Shift)
         );
         if modifier {
-            self.keys_pressed.insert(key.clone());
+            self.keyboard.keys_pressed.insert(key.clone());
         }
         // Shift+1 can produce "!" and NumLock can produce "1". Only the
         // physical number row selects a control group.
         if let Some(group) = Self::control_group_from_physical_number_row(physical_key) {
-            if input_enabled && matches!(self.current_state, GameState::InGame | GameState::Paused)
+            if input_enabled && matches!(self.transition.current_state, GameState::InGame | GameState::Paused)
             {
                 self.handle_control_group_hotkey(group);
             }
@@ -592,7 +592,7 @@ impl CnCGameEngine {
         }
         let release = self.route_mapped_press(key, Some(*physical_key))?;
         // Opening chat or changing sessions can clear the press mid-dispatch.
-        if let Some(press) = self.physical_keys.get_mut(physical_key) {
+        if let Some(press) = self.keyboard.physical_keys.get_mut(physical_key) {
             // The camera polls logical arrows. NumLock-off keypad keys and
             // remapped arrows must not pan in addition to their command.
             let arrow = matches!(
@@ -606,7 +606,7 @@ impl CnCGameEngine {
             );
             if modifier || (input_enabled && (!arrow || matches!(release, KeyRelease::Hud))) {
                 if !modifier {
-                    self.keys_pressed.insert(key.clone());
+                    self.keyboard.keys_pressed.insert(key.clone());
                 }
                 press.logical = Some(key.clone());
             }
@@ -677,11 +677,11 @@ impl CnCGameEngine {
         if self.game_logic.is_simulating() {
             self.sync_sim_worker()?;
         }
-        let scale = self.window.scale_factor().max(0.0001) as f32;
+        let scale = self.application.window.scale_factor().max(0.0001) as f32;
         let logical_x = x / scale;
         let logical_y = y / scale;
-        self.mouse_position = (logical_x, logical_y);
-        self.mouse_cursor_seen = true;
+        self.pointer.mouse_position = (logical_x, logical_y);
+        self.pointer.mouse_cursor_seen = true;
         self.admit_delivered_camera_cursor();
 
         #[cfg(feature = "game_client")]
@@ -689,17 +689,17 @@ impl CnCGameEngine {
         let mx = logical_x as i32;
         let my = logical_y as i32;
         let _ = self.dispatch_os_mouse_move(mx, my)?;
-        self.ui_manager.handle_mouse_move(mx, my);
-        if matches!(self.current_state, GameState::InGame | GameState::Paused) {
+        self.control.ui_manager.handle_mouse_move(mx, my);
+        if matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             // LookAt uses the screen pixel while panning. Picking against the
             // old view on each motion is redundant with the camera update and
             // the fresh pick at the button boundary. Keep live targeting and
             // placement previews responsive if a mode is armed during a pan.
-            if !self.is_rmb_scrolling
-                || self.is_mmb_rotating
-                || self.is_dragging
-                || self.pending_map_command.is_some()
-                || self.pending_structure_placement.is_some()
+            if !self.pointer.is_rmb_scrolling
+                || self.pointer.is_mmb_rotating
+                || self.selection.is_dragging
+                || self.orders.pending_map_command.is_some()
+                || self.orders.pending_structure_placement.is_some()
             {
                 self.update_mouse_world_position();
             }
@@ -728,14 +728,14 @@ impl CnCGameEngine {
         if self.game_logic.is_simulating() {
             self.sync_sim_worker()?;
         }
-        let x = self.mouse_position.0 as i32;
-        let y = self.mouse_position.1 as i32;
+        let x = self.pointer.mouse_position.0 as i32;
+        let y = self.pointer.mouse_position.1 as i32;
         #[cfg(feature = "game_client")]
         {
             self.inject_game_client_mouse_button(button, pressed);
         }
         #[cfg(feature = "game_client")]
-        if pressed && self.current_state == GameState::Menu && !self.runtime_host_headless {
+        if pressed && self.transition.current_state == GameState::Menu && !self.host.headless {
             // C++ first-run reveal on first real mouse (CHAR path).
             let _ = self.with_receiving_menu_effects(|effects| {
                 game_client::gui::reveal_main_menu_first_input_like_cpp(effects)
@@ -744,9 +744,9 @@ impl CnCGameEngine {
         // C++ WindowXlat.cpp:147-172 (Kris Aug-15-2003): while mouse-locked,
         // KEEP the stream message except LMB down/up when InGameUI is scrolling
         // so ControlBar still receives clicks during keyboard/RMB scroll.
-        let lookat_locked = self.look_at_modes.look_at_host_mouse_locked();
+        let lookat_locked = self.camera.look_at_modes.look_at_host_mouse_locked();
         let scrolling_lmb =
-            self.look_at_modes.look_at_host_is_scrolling() && matches!(button, MouseButton::Left);
+            self.camera.look_at_modes.look_at_host_is_scrolling() && matches!(button, MouseButton::Left);
         #[cfg(gpui_menu_native)]
         if button == MouseButton::Left && (!pressed || !lookat_locked)
             && self.squad_hud_press(x, y, pressed)
@@ -759,7 +759,7 @@ impl CnCGameEngine {
             self.dispatch_os_mouse_to_window_manager(button, pressed, x, y, origin)?
         };
         #[cfg(feature = "game_client")]
-        let receiving_window_manager = self.game_client.window_manager_owner();
+        let receiving_window_manager = self.control.game_client.window_manager_owner();
         #[cfg(feature = "game_client")]
         let live_hit_observation = game_client::gui::note_os_wnd_widget_tree_hit_for_owner(
             &receiving_window_manager,
@@ -771,7 +771,7 @@ impl CnCGameEngine {
         let live_hit_available = live_hit_observation.is_some();
         let live_hit = live_hit_observation == Some(true);
         let hit_wnd_widget = live_hit;
-        let in_world = matches!(self.current_state, GameState::InGame | GameState::Paused);
+        let in_world = matches!(self.transition.current_state, GameState::InGame | GameState::Paused);
         // A click may arrive after the camera moved without a new CursorMoved
         // event (keyboard/edge scroll, rotation, script camera).  Refresh the
         // W3D camera ray at the command boundary so this click is interpreted
@@ -811,12 +811,12 @@ impl CnCGameEngine {
 
         // Shell marks every click as Used while active, so require an enabled
         // gadget hit as well before counting menu navigation.
-        if pressed && matches!(button, MouseButton::Left) && self.current_state == GameState::Menu {
+        if pressed && matches!(button, MouseButton::Left) && self.transition.current_state == GameState::Menu {
             // Physical OS mouse only. Injected control-file clicks must not
             // latch wnd_widget_tree_nav / playable_claim.
             let physical =
-                matches!(origin, MouseInputOrigin::Physical) && !self.runtime_host_headless;
-            self.interactive_playability
+                matches!(origin, MouseInputOrigin::Physical) && !self.host.headless;
+            self.host.interactive_playability
                 .note_menu_wnd_click(physical, wnd_used, hit_wnd_widget);
             #[cfg(feature = "game_client")]
             {
@@ -828,7 +828,7 @@ impl CnCGameEngine {
                             y,
                         )
                     {
-                        self.interactive_playability
+                        self.host.interactive_playability
                             .note_skirmish_path_gadget(true, &name);
                     }
                 }
@@ -840,7 +840,7 @@ impl CnCGameEngine {
         //   GameHUD cameo fallback only when WND did not consume.
         #[cfg(feature = "game_client")]
         let shell_active = self
-            .game_client
+            .control.game_client
             .window_manager_owner()
             .with_shell_ref(|shell| shell.is_shell_active())
             .unwrap_or(false);
@@ -855,7 +855,7 @@ impl CnCGameEngine {
         // direct Rust UI events (C++ destroys their downstream commands in
         // CommandXlat). Keep non-HUD pause/system screens clickable.
         let legacy_ui_click_allowed = world_input_enabled
-            || self.ui_manager.current_screen() != Some(Screen::GameHUD);
+            || self.control.ui_manager.current_screen() != Some(Screen::GameHUD);
         if let Some(ui_button) = Self::to_ui_mouse_button(button) {
             if shell_active {
                 // Exclusive WND while shell is up.
@@ -885,7 +885,7 @@ impl CnCGameEngine {
                         );
                     }
                 }
-                self.ui_manager.handle_mouse_move(x, y);
+                self.control.ui_manager.handle_mouse_move(x, y);
             } else if !in_world && !wnd_used {
                 if pressed {
                     #[cfg(feature = "game_client")]
@@ -912,7 +912,7 @@ impl CnCGameEngine {
                         );
                     }
                 }
-                self.ui_manager.handle_mouse_move(x, y);
+                self.control.ui_manager.handle_mouse_move(x, y);
             }
         }
         // C++ GameWinBlockInput GWM_LEFT_UP: drag released on the control bar
@@ -925,13 +925,13 @@ impl CnCGameEngine {
             && !pressed
             && (wnd_used || hud_cameo_consumed)
         {
-            let placement_anchored = self.pending_structure_placement.as_ref()
+            let placement_anchored = self.orders.pending_structure_placement.as_ref()
                 .is_some_and(|pending| pending.anchor.is_some());
             if placement_anchored && self.lookat_input_enabled() {
                 let physical_lmb_gesture = matches!(origin, MouseInputOrigin::Physical)
-                    && self.lmb_context_started_physically;
+                    && self.pointer.lmb_context_started_physically;
                 self.handle_left_release(origin, physical_lmb_gesture);
-                self.lmb_context_started_physically = false;
+                self.pointer.lmb_context_started_physically = false;
             } else {
                 self.cancel_area_select_from_control_bar();
             }
@@ -957,8 +957,8 @@ impl CnCGameEngine {
                     self.cancel_world_right_press();
                 }
                 MouseButton::Middle => {
-                    self.is_mmb_rotating = false;
-                    self.mmb_anchor = None;
+                    self.pointer.is_mmb_rotating = false;
+                    self.pointer.mmb_anchor = None;
                 }
                 _ => {}
             }
@@ -966,9 +966,9 @@ impl CnCGameEngine {
 
         if in_world && !wnd_used && !hud_cameo_consumed && world_input_enabled {
             let targeting_active =
-                self.pending_map_command.is_some() || self.pending_structure_placement.is_some();
+                self.orders.pending_map_command.is_some() || self.orders.pending_structure_placement.is_some();
             let world_action =
-                world_mouse_action(button, self.use_alternate_mouse, targeting_active);
+                world_mouse_action(button, self.pointer.use_alternate_mouse, targeting_active);
             if matches!(button, MouseButton::Left)
                 && !super::selection_hud::world_lmb_selection_allowed(
                     self.host_quit_menu_blocks_world_selection(),
@@ -980,27 +980,27 @@ impl CnCGameEngine {
             } else {
                 match (button, pressed) {
                     (MouseButton::Left, true) => {
-                        self.lmb_context_started_physically =
+                        self.pointer.lmb_context_started_physically =
                             matches!(origin, MouseInputOrigin::Physical);
                         self.handle_left_click();
                     }
                     (MouseButton::Left, false) => {
                         let physical_lmb_gesture = matches!(origin, MouseInputOrigin::Physical)
-                            && self.lmb_context_started_physically;
+                            && self.pointer.lmb_context_started_physically;
                         self.handle_left_release(origin, physical_lmb_gesture);
-                        self.lmb_context_started_physically = false;
+                        self.pointer.lmb_context_started_physically = false;
                     }
                     (MouseButton::Right, true) => {
                         // C++ LookAtXlat.cpp:197-207 setScrolling(SCROLL_RMB):
                         // save cursor, InGameUI scrolling, tactical mouse lock.
                         self.note_rmb_deselect_anchor();
                         self.start_rmb_lookat_scroll();
-                        self.rmb_scroll_started_physically =
+                        self.pointer.rmb_scroll_started_physically =
                             matches!(origin, MouseInputOrigin::Physical);
                     }
                     (MouseButton::Right, false) => {
                         let physical_rmb_gesture = matches!(origin, MouseInputOrigin::Physical)
-                            && self.rmb_scroll_started_physically;
+                            && self.pointer.rmb_scroll_started_physically;
                         if self.has_world_right_press() {
                             if self.rmb_release_is_deselect_click() {
                                 let had_selection =
@@ -1016,20 +1016,20 @@ impl CnCGameEngine {
                                             // Physical + inject share this order.
                                             log::info!(
                                                 "RMB context command: had_sel={had_selection} match={} headless={}",
-                                                self.interactive_playability
+                                                self.host.interactive_playability
                                                     .match_started_from_menu_wnd,
-                                                self.runtime_host_headless
+                                                self.host.headless
                                             );
                                             let issued = self
                                                 .handle_right_click(origin, physical_rmb_gesture);
-                                            self.interactive_playability.note_gameplay_order(
+                                            self.host.interactive_playability.note_gameplay_order(
                                                 matches!(origin, MouseInputOrigin::Physical)
-                                                    && !self.runtime_host_headless,
+                                                    && !self.host.headless,
                                                 had_selection && issued,
                                             );
                                             log::info!(
                                                 "RMB context command issued={issued} gameplay_order={}",
-                                                self.interactive_playability.gameplay_order
+                                                self.host.interactive_playability.gameplay_order
                                             );
                                         }
                                         Some(WorldMouseAction::CancelOrDeselect) => {
@@ -1042,14 +1042,14 @@ impl CnCGameEngine {
                                     }
                                 }
                             } else if self.finish_formation_drag() {
-                                self.interactive_playability.note_gameplay_order(
-                                    physical_rmb_gesture && !self.runtime_host_headless,
+                                self.host.interactive_playability.note_gameplay_order(
+                                    physical_rmb_gesture && !self.host.headless,
                                     true,
                                 );
                             }
                         }
                         self.stop_rmb_lookat_scroll();
-                        self.rmb_scroll_started_physically = false;
+                        self.pointer.rmb_scroll_started_physically = false;
                     }
                     (MouseButton::Middle, true) => {
                         self.begin_mmb_lookat_rotate();
@@ -1073,14 +1073,14 @@ impl CnCGameEngine {
     /// Button inject still hits WM at these coordinates with full LeftDown/Up
     /// dispatch + under-cursor residual.
     pub(super) fn inject_winit_equivalent_cursor_at(&mut self, x: f32, y: f32) {
-        self.mouse_position = (x, y);
-        self.mouse_cursor_seen = true;
+        self.pointer.mouse_position = (x, y);
+        self.pointer.mouse_cursor_seen = true;
         self.admit_delivered_camera_cursor();
 
         #[cfg(feature = "game_client")]
         self.inject_game_client_mouse_move(x, y);
-        self.ui_manager.handle_mouse_move(x as i32, y as i32);
-        if matches!(self.current_state, GameState::InGame | GameState::Paused) {
+        self.control.ui_manager.handle_mouse_move(x as i32, y as i32);
+        if matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             self.update_area_selection_from_cursor();
         }
     }
@@ -1107,7 +1107,7 @@ impl CnCGameEngine {
     pub(super) fn named_gadget_center_if_hittable(&self, name: &str) -> Option<(i32, i32)> {
         use std::rc::Rc;
 
-        self.game_client
+        self.control.game_client
             .window_manager_owner()
             .with_manager_ref(|manager| {
                 let window = manager.find_window_by_name(name)?;
@@ -1172,7 +1172,7 @@ impl CnCGameEngine {
         self.inject_winit_equivalent_mouse_button(MouseButton::Left, false);
         log::info!(
             "inject_named_gadget_click({name}): state={:?} dispatched=true (inject, not physical)",
-            self.current_state
+            self.transition.current_state
         );
         true
     }
@@ -1192,13 +1192,13 @@ impl CnCGameEngine {
             }) {
                 log::warn!("receiving Shell hide failed: {error}");
             }
-            self.shell_menu_active = false;
+            self.shell.shell_menu_active = false;
         }
         // Aim at a world point the shell/HUD does not own. Fullscreen residual
         // often reports Used + live hit at center; probe several view points and
         // pick the first without a live under-cursor gadget so RMB reaches
         // handle_right_click + note_gameplay_order (fifth claim flag).
-        let (display_w, display_h) = super::types::logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
+        let (display_w, display_h) = super::types::logical_window_extent_for_mode(&self.application.window, self.host.headless);
         let w = display_w.max(2) as f32;
         let h = display_h.max(2) as f32;
         // Prefer mid-world / lower thirds (away from top menu chrome and bottom HUD).
@@ -1215,7 +1215,7 @@ impl CnCGameEngine {
         let mut cx = w * candidates[0].0;
         let mut cy = h * candidates[0].1;
         #[cfg(feature = "game_client")]
-        let receiving_window_manager = self.game_client.window_manager_owner();
+        let receiving_window_manager = self.control.game_client.window_manager_owner();
         #[cfg(feature = "game_client")]
         {
             let mut found_clear = false;

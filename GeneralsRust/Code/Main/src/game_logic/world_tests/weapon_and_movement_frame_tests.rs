@@ -39,27 +39,27 @@ fn publishing_weapon_clips_preserves_each_slot_and_clears_removed_slots() {
     assert_eq!(clip_statuses(&mut logic, id), [None; 3]);
 
     let actor = logic.host_object_mut(id).unwrap();
-    actor.weapon = Some(Weapon {
+    actor.armament.weapon = Some(Weapon {
         clip_size: 10,
         ammo: Some(7),
         reload_time: 1.0,
         last_fire_time: 0.2,
         ..Weapon::default()
     });
-    actor.tertiary_weapon = Some(Weapon {
+    actor.armament.tertiary_weapon = Some(Box::new(Weapon {
         clip_size: 4,
         ammo: Some(3),
         reload_time: 2.5,
         last_fire_time: 9.0,
         ..Weapon::default()
-    });
+    }));
     assert_eq!(
         clip_statuses(&mut logic, id),
         [clip(7, 10), None, clip(3, 4)]
     );
 
     let actor = logic.host_object_mut(id).unwrap();
-    actor.weapon.as_mut().unwrap().ammo = Some(6);
+    actor.armament.weapon.as_mut().unwrap().ammo = Some(6);
     assert_eq!(
         clip_statuses(&mut logic, id),
         [clip(6, 10), None, clip(3, 4)]
@@ -69,9 +69,9 @@ fn publishing_weapon_clips_preserves_each_slot_and_clears_removed_slots() {
         [Some((6, 10)), None, Some((3, 4))]
     );
 
-    logic.host_object_mut(id).unwrap().tertiary_weapon = None;
+    logic.host_object_mut(id).unwrap().armament.tertiary_weapon = None;
     assert_eq!(clip_statuses(&mut logic, id), [clip(6, 10), None, None]);
-    logic.host_object_mut(id).unwrap().weapon = None;
+    logic.host_object_mut(id).unwrap().armament.weapon = None;
     assert_eq!(clip_statuses(&mut logic, id), [None; 3]);
 }
 
@@ -131,12 +131,12 @@ fn shrouded_actor(ammo: u32, subdual: f32) -> (GameLogic, ObjectId) {
         .create_object("ObservedWeapon", Team::China, Vec3::ZERO)
         .unwrap();
     let actor = world.host_object_mut(id).unwrap();
-    actor.weapon = Some(Weapon {
+    actor.armament.weapon = Some(Weapon {
         clip_size: 10,
         ammo: Some(ammo),
         ..Weapon::default()
     });
-    actor.subdual_damage = subdual;
+    actor.active_body_ledger.subdual_damage = subdual;
     (world, id)
 }
 
@@ -154,7 +154,7 @@ fn same_frame_publication_uses_current_shroud_and_each_worlds_weapon() {
     assert_eq!(initial.weapon.projectile_clip_statuses[0], clip(7, 10));
     assert!(initial.damage.gaining_subdual);
     {
-        let mut shroud = world.world_services.shroud().lock().unwrap();
+        let mut shroud = world.services.world_services.shroud().lock().unwrap();
         shroud.mark_host_vision_ready();
         shroud.mark_host_object_explored(0, id.0);
         shroud.set_host_object_shroud_status(0, id.0, ObjectShroudStatus::Fogged);
@@ -169,8 +169,8 @@ fn same_frame_publication_uses_current_shroud_and_each_worlds_weapon() {
     assert_eq!(fogged.weapon.projectile_clip_statuses[0], clip(7, 10));
 
     let actor = world.host_object_mut(id).unwrap();
-    actor.weapon.as_mut().unwrap().ammo = Some(5);
-    actor.subdual_damage = 11.0;
+    actor.armament.weapon.as_mut().unwrap().ammo = Some(5);
+    actor.active_body_ledger.subdual_damage = 11.0;
     let foreign = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
     let same_id = foreign.objects.iter().find(|row| row.id == id).unwrap();
     assert_eq!(same_id.weapon.projectile_clip_statuses[0], clip(8, 10));
@@ -230,7 +230,7 @@ fn weapon_frame_uses_receiving_stats_slots_and_upgrade_flags() {
         ],
     );
     actor.set_active_weapon_slot(1);
-    let primary = actor.weapon_slot(0).unwrap();
+    let primary = actor.armament.slot(0).unwrap();
     let projectile_speed = primary.projectile_speed;
     assert_eq!(primary.last_fire_time, 12.5);
     assert_eq!(primary.clip_reload_time, 2.5);
@@ -255,7 +255,7 @@ fn weapon_frame_uses_receiving_stats_slots_and_upgrade_flags() {
 
     let actor = world.host_object_mut(id).unwrap();
     actor.set_weapon_condition_at_frame(3, true, 1);
-    actor.passengers.armed_riders_upgrade_weapon_set = true;
+    actor.transit.passengers.armed_riders_upgrade_weapon_set = true;
     let upgraded = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     assert!(upgraded.objects[0].weapon_set.player_upgrade);
     assert!(upgraded.objects[0].weapon_set.armed_riders_upgrade_weapon_set);
@@ -269,13 +269,13 @@ fn frame_keeps_the_weapon_bonus_values_present_at_publication() {
     let (mut world, id) = vehicle_world();
     let actor = world.host_object_mut(id).unwrap();
     actor.apply_weapon_bonus_frenzy(2, 999);
-    actor.bonuses.horde = true;
-    actor.bonuses.nationalism = true;
-    actor.upgrades.battle_plan_sight_scalar_applied = 1.25;
+    actor.armament.bonuses.horde = true;
+    actor.armament.bonuses.nationalism = true;
+    actor.armament.upgrades.battle_plan_sight_scalar_applied = 1.25;
     let initial = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let actor = world.host_object_mut(id).unwrap();
     actor.apply_weapon_bonus_frenzy(2, 777);
-    actor.upgrades.battle_plan_sight_scalar_applied = 1.5;
+    actor.armament.upgrades.battle_plan_sight_scalar_applied = 1.5;
     let current = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     for frame in [&initial, &current] {
         let row = &frame.objects[0];
@@ -306,19 +306,19 @@ fn published_object_values_stay_frozen_during_later_mutable_borrows() {
     let path = [Vec3::X * 10.0, goal];
     world
         .with_host_object_mut(carrier, |actor| {
-            actor.weapon = Some(Weapon {
+            actor.armament.weapon = Some(Weapon {
                 clip_size: 8,
                 ammo: Some(5),
                 ..Weapon::default()
             });
-            actor.occupants.push(passenger);
+            actor.transit.occupants.push(passenger);
             actor.movement.target_position = Some(goal);
             actor.movement.set_path_coords(path.to_vec());
             actor.movement.path_cursor = actor.movement.path.cursor_at_ordinal(1);
         })
         .unwrap();
     let stamp = world.host_stamp_attack_substate_at_frame(carrier, AttackSubState::FireWeapon);
-    assert_eq!(stamp, Some(world.frame));
+    assert_eq!(stamp, Some(world.timing.frame));
     assert_eq!(
         world.host_object(carrier).unwrap().attack_substate(),
         AttackSubState::FireWeapon

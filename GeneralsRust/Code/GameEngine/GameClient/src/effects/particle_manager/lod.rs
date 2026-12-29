@@ -63,7 +63,7 @@ impl ParticleSystemManager {
             return true;
         }
         let use_fx = game_engine::common::ini::ini_game_data::get_global_data()
-            .map(|data| data.read().use_fx)
+            .map(|data| data.read().media.use_fx)
             .unwrap_or(true);
         if !use_fx {
             return false;

@@ -142,7 +142,7 @@ fn right_click_heal_pad_issues_get_healed() {
     let mut infantry = Object::new(infantry_template, ObjectId(1), Team::USA);
     // Damage authority freezes mid-frame HP on take_damage; set current directly
     // so is_damaged() is observable without a shadow writeback session.
-    infantry.health.current = (infantry.health.maximum - 25.0).max(1.0);
+    infantry.active_body_ledger.health.current = (infantry.active_body_ledger.health.maximum - 25.0).max(1.0);
     game_logic.add_object(infantry);
 
     let mut heal_pad_template = ThingTemplate::new("TestHealPad");
@@ -203,11 +203,11 @@ fn right_click_repair_pad_issues_get_repaired() {
     let mut vehicle = Object::new(vehicle_template, ObjectId(10), Team::USA);
     // Damage authority freezes mid-frame HP on take_damage; set current directly
     // so is_damaged() is observable without a shadow writeback session.
-    vehicle.health.current = (vehicle.health.maximum - 30.0).max(1.0);
+    vehicle.active_body_ledger.health.current = (vehicle.active_body_ledger.health.maximum - 30.0).max(1.0);
     game_logic.add_object(vehicle);
 
     let mut repair_pad_template = ThingTemplate::new("TestRepairPad");
-    repair_pad_template.repair_dock_frames_for_full_heal = Some(150.0);
+    repair_pad_template.docking.repair_dock_frames_for_full_heal = Some(150.0);
     repair_pad_template
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::RepairPad)
@@ -263,7 +263,7 @@ fn right_click_service_uses_authored_kindof_not_service_shaped_names() {
         .add_kind_of(KindOf::Selectable)
         .set_health(250.0);
     let mut vehicle = Object::new(vehicle_template, ObjectId(40), Team::USA);
-    vehicle.health.current = 100.0;
+    vehicle.active_body_ledger.health.current = 100.0;
     game_logic.add_object(vehicle);
 
     let mut infantry_template = ThingTemplate::new("RetailInfantry");
@@ -272,13 +272,13 @@ fn right_click_service_uses_authored_kindof_not_service_shaped_names() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     let mut infantry = Object::new(infantry_template, ObjectId(41), Team::USA);
-    infantry.health.current = 50.0;
+    infantry.active_body_ledger.health.current = 50.0;
     game_logic.add_object(infantry);
 
     // These names intentionally deny every legacy string heuristic.  The
     // parsed-equivalent KindOf is the only service authority.
     let mut repair_pad_template = ThingTemplate::new("SourceTaggedGroundService");
-    repair_pad_template.repair_dock_frames_for_full_heal = Some(150.0);
+    repair_pad_template.docking.repair_dock_frames_for_full_heal = Some(150.0);
     repair_pad_template
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::RepairPad)
@@ -469,14 +469,14 @@ fn right_click_ctrl_force_attacks_object() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger_t);
     let mut rebel_t = ThingTemplate::new("GLAInfantryRebel");
     rebel_t
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    logic.templates.insert("GLAInfantryRebel".into(), rebel_t);
+    logic.definitions.templates.insert("GLAInfantryRebel".into(), rebel_t);
 
     let attacker = logic
         .create_object(
@@ -539,7 +539,7 @@ fn right_click_ctrl_force_attacks_ground() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger_t);
 
     let attacker = logic
@@ -599,14 +599,14 @@ fn right_click_waypoint_mode_outranks_ctrl_force_attack() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger_t);
     let mut rebel_t = ThingTemplate::new("GLAInfantryRebel");
     rebel_t
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    logic.templates.insert("GLAInfantryRebel".into(), rebel_t);
+    logic.definitions.templates.insert("GLAInfantryRebel".into(), rebel_t);
 
     let attacker = logic
         .create_object(
@@ -687,14 +687,14 @@ fn right_click_damaged_vehicle_get_repaired_context() {
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable)
         .set_health(500.0);
-    logic.templates.insert(tank_t.name.clone(), tank_t);
+    logic.definitions.templates.insert(tank_t.name.clone(), tank_t);
     let mut wf_t = ThingTemplate::new("AmericaWarFactory");
     wf_t.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::RepairPad)
         .set_health(2000.0);
-    wf_t.repair_dock_frames_for_full_heal = Some(150.0);
-    logic.templates.insert(wf_t.name.clone(), wf_t);
+    wf_t.docking.repair_dock_frames_for_full_heal = Some(150.0);
+    logic.definitions.templates.insert(wf_t.name.clone(), wf_t);
 
     let tank = logic
         .create_object_for_player("AmericaTankCrusader", 0, glam::Vec3::ZERO)
@@ -702,7 +702,7 @@ fn right_click_damaged_vehicle_get_repaired_context() {
     let wf = logic
         .create_object_for_player("AmericaWarFactory", 0, glam::Vec3::new(40.0, 0.0, 0.0))
         .expect("war factory with a repair pad");
-    logic.host_object_mut(tank).unwrap().health.current = 100.0;
+    logic.host_object_mut(tank).unwrap().active_body_ledger.health.current = 100.0;
 
     let ctx = MouseCommandContext {
         world_position: glam::Vec3::new(40.0, 0.0, 0.0),

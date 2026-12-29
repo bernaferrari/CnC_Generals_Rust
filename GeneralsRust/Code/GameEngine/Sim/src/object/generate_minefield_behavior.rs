@@ -46,8 +46,8 @@ impl Default for GenerateMinefieldBehaviorModuleData {
             .map(|global| {
                 let data = global.read();
                 (
-                    data.standard_minefield_distance,
-                    data.standard_minefield_density,
+                    data.balance.standard_minefield_distance,
+                    data.balance.standard_minefield_density,
                 )
             })
             .unwrap_or((40.0, 0.01));

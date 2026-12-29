@@ -18,8 +18,8 @@ fn internet_center_subdual_idles_occupant_hackers_and_resumes() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::MoneyHacker)
         .set_health(100.0);
-    hacker_t.transport_slot_count = Some(1);
-    hacker_t.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
+    hacker_t.transport.transport_slot_count = Some(1);
+    hacker_t.powers.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
         unpack_time_frames: 0,
         pack_time_frames: 0,
         cash_update_delay_frames: HACKER_CASH_INTERVAL_FRAMES,
@@ -31,20 +31,20 @@ fn internet_center_subdual_idles_occupant_hackers_and_resumes() {
         xp_per_cash_update: 1.0,
         pack_unpack_variation_factor: 0.0,
     });
-    logic.templates.insert("TestHackerSubdual".into(), hacker_t);
+    logic.definitions.templates.insert("TestHackerSubdual".into(), hacker_t);
 
     let mut ic_t = ThingTemplate::new("TestInternetCenterSubdual");
     ic_t.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSInternetCenter)
         .set_health(2000.0);
-    ic_t.contain_module = ContainModuleMetadata {
+    ic_t.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::InternetHack,
         slots: Some(8),
         admission: ContainAdmission::MoneyHackerOnly,
         ..Default::default()
     };
     logic
-        .templates
+        .definitions.templates
         .insert("TestInternetCenterSubdual".into(), ic_t);
 
     let ic = logic
@@ -57,7 +57,7 @@ fn internet_center_subdual_idles_occupant_hackers_and_resumes() {
         .create_object("TestHackerSubdual", Team::China, Vec3::new(1.0, 0.0, 0.0))
         .expect("hacker");
     assert!(logic.host_object_mut(ic).expect("ic").add_occupant(hacker));
-    let ai_entry_frame = logic.frame;
+    let ai_entry_frame = logic.timing.frame;
     if let Some((obj, fixture_partition_obj)) = logic.host_object_and_partition_mut(hacker) {
         obj.set_contained_by_with_partition_owner(Some(ic), true, fixture_partition_obj);
         obj.set_ai_state(
@@ -67,7 +67,7 @@ fn internet_center_subdual_idles_occupant_hackers_and_resumes() {
         );
     }
 
-    logic.frame = 0;
+    logic.timing.frame = 0;
     logic
         .update_hacker_income()
         .expect("receiving AI operation succeeds");
@@ -100,7 +100,7 @@ fn internet_center_subdual_idles_occupant_hackers_and_resumes() {
         .get_player_mut_by_team(Team::China)
         .map(|p| p.resources.supplies)
         .unwrap_or(0);
-    logic.frame = HACKER_CASH_INTERVAL_FAST_FRAMES + 2;
+    logic.timing.frame = HACKER_CASH_INTERVAL_FAST_FRAMES + 2;
     logic
         .update_hacker_income()
         .expect("receiving AI operation succeeds");
@@ -149,10 +149,10 @@ fn hacker_field_deposits_cash_on_interval() {
     let mut game_logic = GameLogic::new();
     ensure_test_player_for_team(&mut game_logic, Team::China);
 
-    if !game_logic.templates.contains_key("TestHacker") {
+    if !game_logic.definitions.templates.contains_key("TestHacker") {
         let mut t = ThingTemplate::new("TestHacker");
         t.add_kind_of(KindOf::Infantry).set_health(100.0);
-        t.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
+        t.powers.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
             unpack_time_frames: 219,
             pack_time_frames: 154,
             cash_update_delay_frames: HACKER_CASH_INTERVAL_FRAMES,
@@ -164,7 +164,7 @@ fn hacker_field_deposits_cash_on_interval() {
             xp_per_cash_update: 1.0,
             pack_unpack_variation_factor: 0.5,
         });
-        game_logic.templates.insert("TestHacker".to_string(), t);
+        game_logic.definitions.templates.insert("TestHacker".to_string(), t);
     }
 
     let hacker_id = game_logic
@@ -177,21 +177,21 @@ fn hacker_field_deposits_cash_on_interval() {
         .unwrap_or(0);
 
     // Field residual: not auto-hacking until command.
-    game_logic.frame = 0;
+    game_logic.timing.frame = 0;
     game_logic
         .update_hacker_income()
         .expect("receiving AI operation succeeds");
     assert!(!game_logic.hacker_income().is_hacking(hacker_id));
-    let ai_entry_frame = game_logic.frame;
+    let ai_entry_frame = game_logic.timing.frame;
     game_logic.host_object_mut(hacker_id).unwrap().set_ai_state(
         crate::game_logic::AIState::Moving,
         ai_entry_frame,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
 
-    let rng_before = game_logic.logic_random.seed_words();
+    let rng_before = game_logic.timing.logic_random.seed_words();
     let expected_rng = game_engine::common::random_value::SessionRandom::from_state(
-        game_logic.logic_random.snapshot(),
+        game_logic.timing.logic_random.snapshot(),
     );
     let expected_unpack_frames = (219.0 * expected_rng.next_real(0.5, 1.5)) as u32;
 
@@ -202,7 +202,7 @@ fn hacker_field_deposits_cash_on_interval() {
         "field start_hacking must succeed for living hacker"
     );
     assert_ne!(
-        game_logic.logic_random.seed_words(),
+        game_logic.timing.logic_random.seed_words(),
         rng_before,
         "unpacking with PackUnpackVariationFactor=0.5 must consume logic RNG"
     );
@@ -224,7 +224,7 @@ fn hacker_field_deposits_cash_on_interval() {
     assert_eq!(mid, cash_before, "no deposit before field interval");
 
     let first = expected_unpack_frames + HACKER_CASH_INTERVAL_FRAMES + 1;
-    game_logic.frame = first - 1;
+    game_logic.timing.frame = first - 1;
     game_logic
         .update_hacker_income()
         .expect("receiving AI operation succeeds");
@@ -237,7 +237,7 @@ fn hacker_field_deposits_cash_on_interval() {
         "C++ UNPACKING then field delay before first cash"
     );
     game_logic.queued_audio_events.clear();
-    game_logic.frame = first;
+    game_logic.timing.frame = first;
     game_logic
         .update_hacker_income()
         .expect("receiving AI operation succeeds");
@@ -289,7 +289,7 @@ fn hacker_move_command_stops_hacking() {
     ensure_test_player_for_team(&mut game_logic, Team::China);
     let mut t = ThingTemplate::new("TestHackerMoveStop");
     t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    t.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
+    t.powers.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
         unpack_time_frames: 0,
         pack_time_frames: 0,
         cash_update_delay_frames: HACKER_CASH_INTERVAL_FRAMES,
@@ -302,7 +302,7 @@ fn hacker_move_command_stops_hacking() {
         pack_unpack_variation_factor: 0.0,
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestHackerMoveStop".to_string(), t);
 
     let hacker_id = game_logic
@@ -319,7 +319,7 @@ fn hacker_move_command_stops_hacking() {
         !game_logic.hacker_income().is_hacking(hacker_id),
         "move must PACKING-stop hack cash"
     );
-    game_logic.frame = HACKER_CASH_INTERVAL_FRAMES + 1;
+    game_logic.timing.frame = HACKER_CASH_INTERVAL_FRAMES + 1;
     // ensure_test_player_for_team seeds 100_000 supplies; assert the packed
     // hacker credited nothing rather than an absolute zero balance.
     let cash_before_income = game_logic
@@ -361,7 +361,7 @@ fn hacker_field_unpack_stamps_unpacking_then_firing_a() {
     ensure_test_player_for_team(&mut game_logic, Team::China);
     let mut t = ThingTemplate::new("TestHackerUnpackPose");
     t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    t.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
+    t.powers.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
         unpack_time_frames: 2,
         pack_time_frames: 2,
         cash_update_delay_frames: HACKER_CASH_INTERVAL_FRAMES,
@@ -374,7 +374,7 @@ fn hacker_field_unpack_stamps_unpacking_then_firing_a() {
         pack_unpack_variation_factor: 0.0,
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestHackerUnpackPose".to_string(), t);
     let hacker_id = game_logic
         .create_object("TestHackerUnpackPose", Team::China, Vec3::ZERO)
@@ -406,7 +406,7 @@ fn hacker_field_unpack_stamps_unpacking_then_firing_a() {
         Some(HackerInternetPhase::Unpacking)
     );
 
-    game_logic.frame = 2;
+    game_logic.timing.frame = 2;
     game_logic
         .update_hacker_income()
         .expect("receiving AI operation succeeds");
@@ -442,7 +442,7 @@ fn hacker_move_while_hacking_packs_before_walking() {
     ensure_test_player_for_team(&mut game_logic, Team::China);
     let mut t = ThingTemplate::new("TestHackerPackHold");
     t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    t.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
+    t.powers.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
         unpack_time_frames: 0,
         pack_time_frames: 3,
         cash_update_delay_frames: HACKER_CASH_INTERVAL_FRAMES,
@@ -455,7 +455,7 @@ fn hacker_move_while_hacking_packs_before_walking() {
         pack_unpack_variation_factor: 0.0,
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestHackerPackHold".to_string(), t);
     let hacker_id = game_logic
         .create_object("TestHackerPackHold", Team::China, Vec3::ZERO)
@@ -502,7 +502,7 @@ fn hacker_move_while_hacking_packs_before_walking() {
         game_logic.queued_audio_events
     );
 
-    game_logic.frame = 3;
+    game_logic.timing.frame = 3;
     game_logic
         .update_hacker_income()
         .expect("receiving AI operation succeeds");
@@ -537,11 +537,11 @@ fn sticky_bomb_plays_authored_created_and_ping_sounds() {
     let mut charge_t = ThingTemplate::new(TANK_HUNTER_TNT_OBJECT);
     charge_t.add_kind_of(KindOf::Mine).set_health(1.0);
     logic
-        .templates
+        .definitions.templates
         .insert(TANK_HUNTER_TNT_OBJECT.to_string(), charge_t);
     let mut tgt_t = ThingTemplate::new("StickyVic");
     tgt_t.add_kind_of(KindOf::Vehicle).set_health(200.0);
-    logic.templates.insert("StickyVic".into(), tgt_t);
+    logic.definitions.templates.insert("StickyVic".into(), tgt_t);
     let target = logic
         .create_object("StickyVic", Team::USA, Vec3::new(10.0, 0.0, 10.0))
         .expect("target");
@@ -577,10 +577,10 @@ fn sticky_bomb_plays_authored_created_and_ping_sounds() {
     let ping_at = logic
         .objects
         .get(&charge)
-        .and_then(|o| o.mine_data.as_ref())
+        .and_then(|o| o.effects.mine_data.as_ref())
         .and_then(|md| md.next_ping_frame)
         .unwrap_or(UNIT_BOMB_PING_FRAMES);
-    logic.frame = ping_at;
+    logic.timing.frame = ping_at;
     logic.update_sticky_bomb_attachments();
     assert!(
         logic
@@ -636,7 +636,7 @@ fn sticky_bomb_missing_unit_sound_stays_silent() {
         logic.queued_audio_events
     );
     logic.queued_audio_events.clear();
-    logic.frame = 30;
+    logic.timing.frame = 30;
     logic.update_sticky_bomb_attachments();
     assert!(
         logic
@@ -655,10 +655,10 @@ fn hacker_rejects_non_hacker() {
 
     let mut game_logic = GameLogic::new();
     ensure_test_player_for_team(&mut game_logic, Team::China);
-    if !game_logic.templates.contains_key("TestRedGuard") {
+    if !game_logic.definitions.templates.contains_key("TestRedGuard") {
         let mut t = ThingTemplate::new("TestRedGuard");
         t.add_kind_of(KindOf::Infantry).set_health(100.0);
-        game_logic.templates.insert("TestRedGuard".to_string(), t);
+        game_logic.definitions.templates.insert("TestRedGuard".to_string(), t);
     }
     let id = game_logic
         .create_object("TestRedGuard", Team::China, Vec3::new(0.0, 0.0, 0.0))
@@ -730,7 +730,7 @@ fn steal_cash_hack_command_transfers_cash_after_reach() {
 
     // StartAbilityRange 150: mid-range should still complete.
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (lotus, fixture_partition_lotus) = game_logic
             .host_object_and_partition_mut(lotus_id)
             .expect("lotus should exist");
@@ -745,7 +745,7 @@ fn steal_cash_hack_command_transfers_cash_after_reach() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        lotus.target = Some(target_id);
+        lotus.targeting.target = Some(target_id);
     }
     game_logic
         .update_ai(&[lotus_id, target_id], 1.0 / 60.0)
@@ -771,7 +771,7 @@ fn steal_cash_hack_command_transfers_cash_after_reach() {
         crate::game_logic::host_hero_abilities::STEAL_CASH_DEFAULT_AMOUNT
     );
     let attacker_cash_after = game_logic
-        .players
+        .roster.players
         .values()
         .find(|p| p.team == Team::China)
         .map(|p| p.effective_supplies())
@@ -781,7 +781,7 @@ fn steal_cash_hack_command_transfers_cash_after_reach() {
         "attacker must gain cash (before={attacker_cash_before}, after={attacker_cash_after})"
     );
     let victim_cash = game_logic
-        .players
+        .roster.players
         .values()
         .find(|p| p.team == Team::GLA)
         .map(|p| p.effective_supplies())
@@ -814,7 +814,7 @@ fn steal_cash_hack_awards_lotus_award_xp_for_triggering() {
         .expect("lotus");
     {
         let lotus = game_logic.host_object_mut(lotus_id).expect("lotus");
-        lotus.template_mut().is_trainable = true;
+        lotus.template_mut().veterancy.is_trainable = true;
     }
     let target_id = game_logic
         .create_object("TestBuilding", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
@@ -830,7 +830,7 @@ fn steal_cash_hack_awards_lotus_award_xp_for_triggering() {
     });
     game_logic.process_commands();
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (lotus, fixture_partition_lotus) = game_logic
             .host_object_and_partition_mut(lotus_id)
             .expect("lotus");
@@ -845,7 +845,7 @@ fn steal_cash_hack_awards_lotus_award_xp_for_triggering() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        lotus.target = Some(target_id);
+        lotus.targeting.target = Some(target_id);
     }
     game_logic
         .update_ai(&[lotus_id, target_id], 1.0 / 60.0)
@@ -863,7 +863,7 @@ fn steal_cash_hack_awards_lotus_award_xp_for_triggering() {
 
     let lotus = game_logic.host_object(lotus_id).expect("lotus after steal");
     assert_eq!(
-        lotus.experience.current,
+        lotus.veterancy.experience.current,
         crate::game_logic::host_hero_abilities::LOTUS_STEAL_AWARD_XP as f32,
         "StealCashHack must grant AwardXPForTriggering=20"
     );
@@ -991,7 +991,7 @@ fn steal_cash_hack_uses_controlling_players_not_faction_slot() {
     });
     game_logic.process_commands();
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (lotus, fixture_partition_lotus) = game_logic
             .host_object_and_partition_mut(lotus_id)
             .expect("lotus");
@@ -1006,7 +1006,7 @@ fn steal_cash_hack_uses_controlling_players_not_faction_slot() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        lotus.target = Some(target_id);
+        lotus.targeting.target = Some(target_id);
     }
     game_logic
         .update_ai(&[lotus_id, target_id], 1.0 / 60.0)
@@ -1083,7 +1083,7 @@ fn lotus_preparing_cash_hack() -> (GameLogic, ObjectId, ObjectId) {
     });
     game_logic.process_commands();
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (lotus, fixture_partition_lotus) = game_logic
             .host_object_and_partition_mut(lotus_id)
             .expect("lotus");
@@ -1098,7 +1098,7 @@ fn lotus_preparing_cash_hack() -> (GameLogic, ObjectId, ObjectId) {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        lotus.target = Some(target_id);
+        lotus.targeting.target = Some(target_id);
     }
     // C++ NeedToFace → Unpack → Prep; facing consumes a variable number of
     // ticks at the unit's turn rate — reach mid-prep with bounded ticks.
@@ -1200,7 +1200,7 @@ fn lotus_unpack_sets_model_and_unpack_sound() {
     });
     game_logic.process_commands();
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (lotus, fixture_partition_lotus) = game_logic
             .host_object_and_partition_mut(lotus_id)
             .expect("lotus");
@@ -1215,7 +1215,7 @@ fn lotus_unpack_sets_model_and_unpack_sound() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        lotus.target = Some(target_id);
+        lotus.targeting.target = Some(target_id);
         // Already facing the target (C++ NeedToFace is satisfied), so the AI-only
         // frames below reach Unpack without needing locomotor turning.
         lotus.set_orientation_with_partition_owner(
@@ -1261,7 +1261,7 @@ fn hacker_pack_unpack_variation_factor_varies_durations_and_consumes_logic_rng()
     ensure_test_player_for_team(&mut logic, Team::China);
     let mut tpl = ThingTemplate::new("VariedHacker");
     tpl.add_kind_of(KindOf::Infantry).set_health(100.0);
-    tpl.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
+    tpl.powers.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
         unpack_time_frames: 219,
         pack_time_frames: 154,
         cash_update_delay_frames: 60,
@@ -1273,11 +1273,11 @@ fn hacker_pack_unpack_variation_factor_varies_durations_and_consumes_logic_rng()
         xp_per_cash_update: 1.0,
         pack_unpack_variation_factor: 0.5,
     });
-    logic.templates.insert("VariedHacker".to_string(), tpl);
+    logic.definitions.templates.insert("VariedHacker".to_string(), tpl);
 
     let mut zero_tpl = ThingTemplate::new("DeterministicHacker");
     zero_tpl.add_kind_of(KindOf::Infantry).set_health(100.0);
-    zero_tpl.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
+    zero_tpl.powers.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
         unpack_time_frames: 219,
         pack_time_frames: 154,
         cash_update_delay_frames: 60,
@@ -1290,7 +1290,7 @@ fn hacker_pack_unpack_variation_factor_varies_durations_and_consumes_logic_rng()
         pack_unpack_variation_factor: 0.0,
     });
     logic
-        .templates
+        .definitions.templates
         .insert("DeterministicHacker".to_string(), zero_tpl);
 
     let hacker = logic
@@ -1300,15 +1300,15 @@ fn hacker_pack_unpack_variation_factor_varies_durations_and_consumes_logic_rng()
         .create_object("DeterministicHacker", Team::China, Vec3::new(10.0, 0.0, 0.0))
         .unwrap();
 
-    logic.logic_random.seed_random(0x1357_2468);
+    logic.timing.logic_random.seed_random(0x1357_2468);
     let expected = game_engine::common::random_value::SessionRandom::from_state(
-        logic.logic_random.snapshot(),
+        logic.timing.logic_random.snapshot(),
     );
     let expected_unpack = (219.0 * expected.next_real(0.5, 1.5)) as u32;
 
-    logic.frame = 10;
+    logic.timing.frame = 10;
     assert!(logic.start_hacker_internet_hack(hacker).unwrap());
-    assert_eq!(logic.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(logic.timing.logic_random.seed_words(), expected.seed_words());
     assert_eq!(
         logic.hacker_income().peek_pack_until(hacker),
         Some(10 + expected_unpack)
@@ -1319,7 +1319,7 @@ fn hacker_pack_unpack_variation_factor_varies_durations_and_consumes_logic_rng()
     );
 
     // Finish unpacking into HACK_INTERNET.
-    logic.frame = 10 + expected_unpack;
+    logic.timing.frame = 10 + expected_unpack;
     logic.update_hacker_income().unwrap();
     assert_eq!(
         logic.hacker_income().pack_phase(hacker),
@@ -1329,10 +1329,10 @@ fn hacker_pack_unpack_variation_factor_varies_durations_and_consumes_logic_rng()
     // Issuing a move while HACK_INTERNET enters PACKING with 1 RNG draw.
     let expected_pack = (154.0 * expected.next_real(0.5, 1.5)) as u32;
     let pack_start_frame = 20 + expected_unpack;
-    logic.frame = pack_start_frame;
+    logic.timing.frame = pack_start_frame;
     let first_goal = Vec3::new(40.0, 0.0, 0.0);
     let _ = logic.unit_command_move_to(hacker, first_goal);
-    assert_eq!(logic.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(logic.timing.logic_random.seed_words(), expected.seed_words());
     assert_eq!(
         logic.hacker_income().pack_phase(hacker),
         Some(HackerInternetPhase::Packing)
@@ -1349,10 +1349,10 @@ fn hacker_pack_unpack_variation_factor_varies_durations_and_consumes_logic_rng()
     // Issuing another move while already PACKING replaces the pending command
     // without restarting the timer or consuming another RNG draw (C++
     // HackInternetAIUpdate.cpp:113-125).
-    logic.frame = pack_start_frame + 5;
+    logic.timing.frame = pack_start_frame + 5;
     let second_goal = Vec3::new(80.0, 0.0, 0.0);
     let _ = logic.unit_command_move_to(hacker, second_goal);
-    assert_eq!(logic.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(logic.timing.logic_random.seed_words(), expected.seed_words());
     assert_eq!(
         logic.hacker_income().peek_pack_until(hacker),
         Some(pack_start_frame + expected_pack)
@@ -1363,18 +1363,18 @@ fn hacker_pack_unpack_variation_factor_varies_durations_and_consumes_logic_rng()
     );
 
     // PackUnpackVariationFactor = 0.0 consumes zero RNG draws for both unpack and pack.
-    let rng_before_zero = logic.logic_random.seed_words();
-    logic.frame = 500;
+    let rng_before_zero = logic.timing.logic_random.seed_words();
+    logic.timing.frame = 500;
     assert!(logic.start_hacker_internet_hack(deterministic).unwrap());
-    assert_eq!(logic.logic_random.seed_words(), rng_before_zero);
+    assert_eq!(logic.timing.logic_random.seed_words(), rng_before_zero);
     assert_eq!(
         logic.hacker_income().peek_pack_until(deterministic),
         Some(500 + 219)
     );
-    logic.frame = 500 + 219;
+    logic.timing.frame = 500 + 219;
     logic.update_hacker_income().unwrap();
     let _ = logic.unit_command_move_to(deterministic, Vec3::new(30.0, 0.0, 0.0));
-    assert_eq!(logic.logic_random.seed_words(), rng_before_zero);
+    assert_eq!(logic.timing.logic_random.seed_words(), rng_before_zero);
     assert_eq!(
         logic.hacker_income().peek_pack_until(deterministic),
         Some(500 + 219 + 154)

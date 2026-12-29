@@ -195,7 +195,7 @@ fn queued_object_audio_uses_receiving_birth_at_the_device() {
         let mut world = GameLogic::new();
         let mut template = ThingTemplate::new("QueuedSoundActor");
         template.set_health(100.0);
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let id = world
             .create_object("QueuedSoundActor", Team::USA, glam::Vec3::new(x, 0.0, 0.0))
             .unwrap();
@@ -204,8 +204,8 @@ fn queued_object_audio_uses_receiving_birth_at_the_device() {
     let (world, id) = scene(7.0);
     let (peer, peer_id) = scene(11.0);
     assert_eq!(id, peer_id);
-    let actual = &world.host_object(id).unwrap().visual_draw_identity_token;
-    let other = &peer.host_object(id).unwrap().visual_draw_identity_token;
+    let actual = &world.host_object(id).unwrap().display.visual_draw_identity_token;
+    let other = &peer.host_object(id).unwrap().display.visual_draw_identity_token;
 
     let mut device = AudioManager::new();
     device.init();

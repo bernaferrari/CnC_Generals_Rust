@@ -10,7 +10,7 @@ fn ranger_command_set_does_not_invent_buttons() {
     t.add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    logic.templates.insert("AmericaInfantryRanger".into(), t);
+    logic.definitions.templates.insert("AmericaInfantryRanger".into(), t);
     let id = logic
         .create_object("AmericaInfantryRanger", Team::USA, glam::Vec3::ZERO)
         .expect("ranger");
@@ -58,12 +58,12 @@ fn script_disabled_and_unmanned_hide_command_strip() {
     tb.set_health(1000.0);
     tb.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable);
-    logic.templates.insert("AmericaBarracks".into(), tb);
+    logic.definitions.templates.insert("AmericaBarracks".into(), tb);
     let id = logic
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("b");
     if let Some((o, fixture_partition)) = logic.host_object_and_partition_mut(id) {
-        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
+        o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         o.status.selected = true;
         o.set_script_disabled_with_partition_owner(true, fixture_partition);
     }
@@ -101,7 +101,7 @@ fn transport_exit_slots_bind_occupant_portraits() {
         .add_kind_of(KindOf::Selectable)
         .set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".into(), humvee);
     let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
     author_retail_command_set(&logic, &mut ranger);
@@ -110,7 +110,7 @@ fn transport_exit_slots_bind_occupant_portraits() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let hid = logic
         .create_object("AmericaVehicleHumvee", Team::USA, glam::Vec3::ZERO)
@@ -124,7 +124,7 @@ fn transport_exit_slots_bind_occupant_portraits() {
         .expect("ranger");
     if let Some(o) = logic.host_object_mut(hid) {
         o.status.selected = true;
-        o.occupants.push(rid);
+        o.transit.occupants.push(rid);
     }
     if let Some((o, fixture_partition)) = logic.host_object_and_partition_mut(rid) {
         o.set_contained_by_with_partition_owner(Some(hid), true, fixture_partition);
@@ -155,17 +155,17 @@ fn special_power_buttons_disabled_on_cooldown_or_in_use() {
         .add_kind_of(KindOf::Selectable)
         .set_health(4000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaParticleCannonUplink".into(), puc);
     let id = logic
         .create_object("AmericaParticleCannonUplink", Team::USA, glam::Vec3::ZERO)
         .expect("puc");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = false;
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
         o.status.selected = true;
-        o.powers.special_power_ready = false;
-        o.powers.special_power_cooldown_remaining = 45.0;
+        o.abilities.powers.special_power_ready = false;
+        o.abilities.powers.special_power_cooldown_remaining = 45.0;
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![id];
@@ -182,8 +182,8 @@ fn special_power_buttons_disabled_on_cooldown_or_in_use() {
     assert!(!fire.enabled, "cooldown PUC must be gray: {:?}", cold);
 
     if let Some(o) = logic.host_object_mut(id) {
-        o.powers.special_power_ready = true;
-        o.powers.special_power_cooldown_remaining = 0.0;
+        o.abilities.powers.special_power_ready = true;
+        o.abilities.powers.special_power_cooldown_remaining = 0.0;
         o.set_status_using_ability(true);
     }
     let busy = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap().unit_command_buttons();
@@ -224,7 +224,7 @@ fn evacuate_disabled_with_zero_occupants() {
         .add_kind_of(KindOf::Selectable)
         .set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".into(), humvee);
     let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
     author_retail_command_set(&logic, &mut ranger);
@@ -233,7 +233,7 @@ fn evacuate_disabled_with_zero_occupants() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let hid = logic
         .create_object("AmericaVehicleHumvee", Team::USA, glam::Vec3::ZERO)
@@ -259,7 +259,7 @@ fn evacuate_disabled_with_zero_occupants() {
     assert!(!evac.enabled, "empty transport evacuate must be gray");
 
     if let Some(o) = logic.host_object_mut(hid) {
-        o.occupants.push(rid);
+        o.transit.occupants.push(rid);
     }
     if let Some((o, fixture_partition)) = logic.host_object_and_partition_mut(rid) {
         o.set_contained_by_with_partition_owner(Some(hid), true, fixture_partition);
@@ -286,7 +286,7 @@ fn command_set_strip_keeps_authored_holes() {
     t.add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    logic.templates.insert("AmericaInfantryRanger".into(), t);
+    logic.definitions.templates.insert("AmericaInfantryRanger".into(), t);
     let id = logic
         .create_object("AmericaInfantryRanger", Team::USA, glam::Vec3::ZERO)
         .expect("ranger");
@@ -347,7 +347,7 @@ fn control_bar_override_hides_and_replaces_strip_slots() {
     t.add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    logic.templates.insert(FIXTURE_TEMPLATE.into(), t);
+    logic.definitions.templates.insert(FIXTURE_TEMPLATE.into(), t);
     let id = logic
         .create_object(FIXTURE_TEMPLATE, Team::USA, glam::Vec3::ZERO)
         .expect("ranger");
@@ -413,7 +413,7 @@ fn multi_select_intersects_ok_for_multi_select_slots() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let mut humvee = ThingTemplate::new("AmericaVehicleHumvee");
     author_retail_command_set(&logic, &mut humvee);
@@ -422,7 +422,7 @@ fn multi_select_intersects_ok_for_multi_select_slots() {
         .add_kind_of(KindOf::Selectable)
         .set_health(240.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".into(), humvee);
     let rid = logic
         .create_object("AmericaInfantryRanger", Team::USA, glam::Vec3::ZERO)

@@ -387,8 +387,8 @@ impl super::Object {
             return (1., 1.);
         }
         let at = self.get_position();
-        let deck = self.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
-        if let Some(material) = self.appearance.debris_draw.as_ref().and_then(|chunk| chunk.material) {
+        let deck = self.motion.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+        if let Some(material) = self.display.appearance.debris_draw.as_ref().and_then(|chunk| chunk.material) {
             let patch = ContactSurface::at(map, ground, at, deck);
             return (1., patch.drag(material));
         }
@@ -412,8 +412,8 @@ impl super::Object {
         use super::LocomotorAppearance::{Motorcycle, Treads, WheelsFour};
         use generals_sim::pathfinding::PathfindLayerEnum;
         let map = surface.filter(|_| rules.enhanced())?;
-        (self.pathfind_layer == PathfindLayerEnum::Ground as u8
-            && matches!(self.locomotor.loco_appearance, Motorcycle | WheelsFour | Treads)
+        (self.motion.pathfind_layer == PathfindLayerEnum::Ground as u8
+            && matches!(self.motion.locomotor.loco_appearance, Motorcycle | WheelsFour | Treads)
             && (self.get_position().y - ground_y).abs() < 0.05)
             .then_some(map)
     }
@@ -429,12 +429,12 @@ impl super::Object {
         let Some(map) = self.drive_contact(rules, surface, ground_y) else {
             return SideGrip::EVEN;
         };
-        if self.locomotor.loco_appearance == super::LocomotorAppearance::Motorcycle {
+        if self.motion.locomotor.loco_appearance == super::LocomotorAppearance::Motorcycle {
             return SideGrip::EVEN;
         }
         let geometry = self.geometry_info();
         let half_width =
-            if geometry.authored { geometry.minor_radius } else { self.selection_radius };
+            if geometry.authored { geometry.minor_radius } else { self.display.selection_radius };
         if !(half_width > 0.) {
             return SideGrip::EVEN;
         }
@@ -458,8 +458,8 @@ impl super::Object {
         rules: generals_sim::world_rules::MotionRules,
         surface: Option<&GroundSurface>,
     ) -> Option<(Vec2, f32)> {
-        let map = self.drive_contact(rules, surface, self.surface.ground_height)?;
-        if self.health.current <= 0. || self.status.disabled_held {
+        let map = self.drive_contact(rules, surface, self.motion.surface.ground_height)?;
+        if self.active_body_ledger.health.current <= 0. || self.status.disabled_held {
             return None;
         }
         let p = self.get_position();
@@ -471,8 +471,8 @@ impl super::Object {
         let lateral = v.dot(side);
         let slide = (lateral.abs() - SLIP_ONSET * grip).max(0.);
         let forward = v.dot(dir);
-        let tracked = self.locomotor.loco_appearance == super::LocomotorAppearance::Treads;
-        let skid = if self.locomotor.is_braking && grip < 0.95 {
+        let tracked = self.motion.locomotor.loco_appearance == super::LocomotorAppearance::Treads;
+        let skid = if self.motion.locomotor.is_braking && grip < 0.95 {
             forward.abs() * (1. - grip) * if tracked { 0.5 } else { 1. }
         } else {
             0.
@@ -508,8 +508,8 @@ impl super::Object {
         use generals_sim::pathfinding::PathfindLayerEnum;
         if rules.enhanced()
             && let Some(map) = surface
-            && self.pathfind_layer == PathfindLayerEnum::Ground as u8
-            && matches!(self.locomotor.loco_appearance, super::LocomotorAppearance::LegsTwo)
+            && self.motion.pathfind_layer == PathfindLayerEnum::Ground as u8
+            && matches!(self.motion.locomotor.loco_appearance, super::LocomotorAppearance::LegsTwo)
         {
             let p = self.get_position();
             if (p.y - ground_y).abs() < 0.05
@@ -623,7 +623,7 @@ mod tests {
                 .start_new_game(crate::game_logic::GameMode::Shell)
                 .unwrap();
             assert!(world.load_map("Maps/ShellMapMD/ShellMapMD.map"));
-            let map = world.environment.ground_surface.as_ref().expect("authored cells");
+            let map = world.battle.environment.ground_surface.as_ref().expect("authored cells");
             let mut counts = [0usize; Material::ALL.len()];
             for &cell in map.cells() {
                 counts[cell as usize] += 1;
@@ -668,14 +668,14 @@ mod tests {
     #[test]
     fn ground_surface_rain_uses_only_world_ticks() {
         let mut world = GameLogic::new();
-        world.environment.ground_surface = Some(fixture());
-        world.motion_rules = MotionRules::Classic;
+        world.battle.environment.ground_surface = Some(fixture());
+        world.rules.motion_rules = MotionRules::Classic;
         let classic = world.logic_crc();
         world.set_weather_state("rain", 1., 0., 0.);
         assert_eq!(classic, world.logic_crc());
         world.update_with_dt(1. / 30.);
-        assert!(world.environment.ground_surface.as_ref().unwrap().moisture.is_dry());
-        world.motion_rules = MotionRules::Enhanced;
+        assert!(world.battle.environment.ground_surface.as_ref().unwrap().moisture.is_dry());
+        world.rules.motion_rules = MotionRules::Enhanced;
         let rain = world.logic_crc();
         world.set_weather_visible(false);
         assert_eq!(rain, world.logic_crc());
@@ -683,25 +683,25 @@ mod tests {
         assert_ne!(rain, world.logic_crc());
         world.set_weather_state("rain", 1., 0., 0.);
         let mut peer = GameLogic::new();
-        peer.motion_rules = MotionRules::Enhanced;
-        peer.environment.ground_surface = Some(fixture());
+        peer.rules.motion_rules = MotionRules::Enhanced;
+        peer.battle.environment.ground_surface = Some(fixture());
         peer.set_weather_state("rain", 1., 0., 0.);
         for _ in 0..60 {
             world.update_with_dt(1. / 30.);
             peer.update_with_dt(1. / 60.);
             peer.update_with_dt(1. / 60.);
         }
-        let wet = world.environment.ground_surface.as_ref().unwrap().moisture;
+        let wet = world.battle.environment.ground_surface.as_ref().unwrap().moisture;
         assert!(!wet.is_dry());
-        assert_eq!(wet, peer.environment.ground_surface.as_ref().unwrap().moisture);
+        assert_eq!(wet, peer.battle.environment.ground_surface.as_ref().unwrap().moisture);
     }
 
     #[test]
     fn ground_surface_survives_fresh_restore_and_rejects_malformed_cells() {
         let mut source = GameLogic::new();
-        source.motion_rules = MotionRules::Enhanced;
+        source.rules.motion_rules = MotionRules::Enhanced;
         source
-            .world_services
+            .services.world_services
             .terrain()
             .write()
             .unwrap()
@@ -709,7 +709,7 @@ mod tests {
             .admit(6, 6, 1, vec![0; 36])
             .unwrap();
         let baseline = source.logic_crc();
-        source.environment.ground_surface = Some(fixture());
+        source.battle.environment.ground_surface = Some(fixture());
         assert_ne!(baseline, source.logic_crc());
         let builder = SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -717,12 +717,12 @@ mod tests {
         builder
             .restore_from_snapshot(&snapshot, &mut receiver)
             .unwrap();
-        let map = receiver.environment.ground_surface.as_ref().unwrap();
+        let map = receiver.battle.environment.ground_surface.as_ref().unwrap();
         assert_eq!(map.at(25., 15.), Some(Material::Concrete));
         assert_eq!(map.at(5., 5.), Some(Material::Snow));
         assert_eq!(
             map.checksum,
-            source.environment.ground_surface.as_ref().unwrap().checksum
+            source.battle.environment.ground_surface.as_ref().unwrap().checksum
         );
         let TerrainHeightSnapshot::RawWithSurface(_, cells) = &mut snapshot.terrain.heights else {
             panic!()
@@ -740,14 +740,14 @@ mod tests {
                 .restore_from_snapshot(&snapshot, &mut receiver)
                 .is_err()
         );
-        source.environment.ground_surface.as_mut().unwrap().moisture.advance_tick(1.);
+        source.battle.environment.ground_surface.as_mut().unwrap().moisture.advance_tick(1.);
         let mut wet = builder.create_world_snapshot(&source).unwrap();
         let TerrainHeightSnapshot::RawWithSurface(_, values) = &mut wet.terrain.heights else {
             panic!("wet ground lost its moisture")
         };
         values.moisture[0] = f32::NAN;
         assert!(builder.restore_from_snapshot(&wet, &mut receiver).is_err());
-        source.motion_rules = MotionRules::Classic;
+        source.rules.motion_rules = MotionRules::Classic;
         let classic = builder.create_world_snapshot(&source).unwrap();
         assert!(matches!(
             classic.terrain.heights,
@@ -756,6 +756,6 @@ mod tests {
         builder
             .restore_from_snapshot(&classic, &mut receiver)
             .unwrap();
-        assert!(receiver.environment.ground_surface.is_none());
+        assert!(receiver.battle.environment.ground_surface.is_none());
     }
 }

@@ -7,15 +7,15 @@ fn world_with_warehouse_and_workers() -> (GameLogic, ObjectId, Vec<ObjectId>) {
     dock.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::SupplySource)
         .set_health(1000.0);
-    dock.dock_kind = DockKind::SupplyWarehouse;
+    dock.docking.dock_kind = DockKind::SupplyWarehouse;
     let mut worker = ThingTemplate::new("TestQueueWorker");
     worker
         .add_kind_of(KindOf::Harvester)
         .add_kind_of(KindOf::Dozer)
         .add_kind_of(KindOf::Infantry)
         .set_health(250.0);
-    world.templates.insert(dock.name.clone(), dock);
-    world.templates.insert(worker.name.clone(), worker);
+    world.definitions.templates.insert(dock.name.clone(), dock);
+    world.definitions.templates.insert(worker.name.clone(), worker);
 
     let dock_id = world
         .create_object("TestQueueWarehouse", Team::USA, glam::Vec3::ZERO)
@@ -40,9 +40,9 @@ fn world_with_warehouse_and_workers() -> (GameLogic, ObjectId, Vec<ObjectId>) {
 }
 
 fn make_gathering(world: &mut GameLogic, dock: ObjectId, docker: ObjectId) {
-    let frame = world.frame;
+    let frame = world.timing.frame;
     let worker = world.host_object_mut(docker).expect("worker");
-    worker.target = Some(dock);
+    worker.targeting.target = Some(dock);
     worker.set_ai_state(
         AIState::Gathering,
         frame,
@@ -179,7 +179,7 @@ fn leaving_and_reentering_dock_state_before_observation_cancels_old_slot() {
 
     // No queue observer runs between these writes. A callback epoch must
     // retain the exit event even though the current state is live again.
-    let frame = world.frame;
+    let frame = world.timing.frame;
     {
         let owner = world.host_object_mut(docker_ids[0]).expect("first owner");
         owner.set_ai_state(
@@ -223,12 +223,12 @@ fn query_clone_is_inert_and_readmission_requires_completed_retirement() {
     let mut query_clone = world.host_object(owner_id).expect("owner").clone();
     query_clone.set_ai_state(
         AIState::Moving,
-        world.frame,
+        world.timing.frame,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     query_clone.set_ai_state(
         AIState::Gathering,
-        world.frame,
+        world.timing.frame,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     assert_eq!(
@@ -310,13 +310,13 @@ fn destroyed_dock_drops_its_object_owned_queue() {
         world.try_claim_dock_for_test(dock, owner).expect("result"),
         false
     );
-    assert!(world.transports.host_dock_approach_queues.has_dock(dock));
+    assert!(world.logistics.transports.host_dock_approach_queues.has_dock(dock));
 
     let _ = world.destroy_object(dock);
     world.process_destroy_list();
     assert!(world.host_object(dock).is_none());
     assert!(
-        !world.transports.host_dock_approach_queues.has_dock(dock),
+        !world.logistics.transports.host_dock_approach_queues.has_dock(dock),
         "the DockUpdate mirror must be removed with its owning Object"
     );
 }
@@ -341,11 +341,11 @@ fn setter_only_dock_retask_releases_active_docker_side_effects_per_world() {
             true
         );
         assert_eq!(
-            world.host_object(dock).unwrap().docking.active_docker,
+            world.host_object(dock).unwrap().work.docking.active_docker,
             Some(active)
         );
         let slots: Vec<_> = world
-            .transports.host_dock_approach_queues
+            .logistics.transports.host_dock_approach_queues
             .snapshot()
             .into_iter()
             .find(|(id, _)| *id == dock)
@@ -378,7 +378,7 @@ fn setter_only_dock_retask_releases_active_docker_side_effects_per_world() {
     // C++ AIDockMachine::halt calls DockUpdate::cancelDock on a session
     // exit. Exercise only the Object callback here; no GameLogic cancel
     // helper is called before the next normal dock update/query.
-    let frame = world_a.frame;
+    let frame = world_a.timing.frame;
     world_a
         .host_object_mut(active_a)
         .expect("active docker")
@@ -388,7 +388,7 @@ fn setter_only_dock_retask_releases_active_docker_side_effects_per_world() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     assert_eq!(
-        world_a.host_object(dock_a).unwrap().docking.active_docker,
+        world_a.host_object(dock_a).unwrap().work.docking.active_docker,
         Some(active_a),
         "Object holder effects remain deferred until a mutable GameLogic boundary"
     );
@@ -413,7 +413,7 @@ fn setter_only_dock_retask_releases_active_docker_side_effects_per_world() {
 
     let dock_after_a = world_a.host_object(dock_a).unwrap();
     let active_after_a = world_a.host_object(active_a).unwrap();
-    assert_eq!(dock_after_a.docking.active_docker, None);
+    assert_eq!(dock_after_a.work.docking.active_docker, None);
     assert_eq!(dock_after_a.model_condition_bits & active_model, 0);
     assert_eq!(dock_after_a.model_condition_bits & beginning_model, 0);
     assert_eq!(dock_after_a.model_condition_bits & docking_model, 0);
@@ -440,7 +440,7 @@ fn setter_only_dock_retask_releases_active_docker_side_effects_per_world() {
 
     let dock_after_b = world_b.host_object(dock_b).unwrap();
     let active_after_b = world_b.host_object(active_b).unwrap();
-    assert_eq!(dock_after_b.docking.active_docker, Some(active_b));
+    assert_eq!(dock_after_b.work.docking.active_docker, Some(active_b));
     assert_ne!(dock_after_b.model_condition_bits & active_model, 0);
     assert_eq!(dock_after_b.model_condition_bits & ending_model, 0);
     assert_ne!(active_after_b.model_condition_bits & active_model, 0);
@@ -452,14 +452,14 @@ fn seeking_repair_path_keeps_existing_dock_reservation_hq_z0490() {
     let mut world = GameLogic::new();
     world.force_map_loaded_for_path_test(true);
     let mut pad = ThingTemplate::new("TestRepairQueuePad");
-    pad.repair_dock_frames_for_full_heal = Some(150.0);
+    pad.docking.repair_dock_frames_for_full_heal = Some(150.0);
     pad.add_kind_of(KindOf::RepairPad)
         .add_kind_of(KindOf::Structure)
         .set_health(2000.0);
     let mut vehicle = ThingTemplate::new("TestRepairQueueVehicle");
     vehicle.add_kind_of(KindOf::Vehicle).set_health(500.0);
-    world.templates.insert(pad.name.clone(), pad);
-    world.templates.insert(vehicle.name.clone(), vehicle);
+    world.definitions.templates.insert(pad.name.clone(), pad);
+    world.definitions.templates.insert(vehicle.name.clone(), vehicle);
     let dock = world
         .create_object("TestRepairQueuePad", Team::USA, glam::Vec3::ZERO)
         .expect("repair pad");
@@ -477,7 +477,7 @@ fn seeking_repair_path_keeps_existing_dock_reservation_hq_z0490() {
             glam::Vec3::new(520.0, 0.0, 0.0),
         )
         .expect("second repairer");
-    let frame = world.frame;
+    let frame = world.timing.frame;
     for id in [first, second] {
         let (object, attack_events) = world
             .host_object_and_attack_events_mut(id)
@@ -495,7 +495,7 @@ fn seeking_repair_path_keeps_existing_dock_reservation_hq_z0490() {
         );
     }
 
-    let first_epoch = world.host_object(first).unwrap().docking.cancel_epoch;
+    let first_epoch = world.host_object(first).unwrap().work.docking.cancel_epoch;
     assert_eq!(
         world.try_claim_dock_for_test(dock, first).expect("result"),
         false
@@ -506,7 +506,7 @@ fn seeking_repair_path_keeps_existing_dock_reservation_hq_z0490() {
         "the path adapter restores the outer repair state after assigning movement"
     );
     assert_eq!(
-        world.host_object(first).unwrap().docking.cancel_epoch,
+        world.host_object(first).unwrap().work.docking.cancel_epoch,
         first_epoch,
         "nested approach movement must preserve the outer dock session"
     );
@@ -515,7 +515,7 @@ fn seeking_repair_path_keeps_existing_dock_reservation_hq_z0490() {
         world.try_claim_dock_for_test(dock, second).expect("result"),
         false
     );
-    let queues = &world.transports.host_dock_approach_queues;
+    let queues = &world.logistics.transports.host_dock_approach_queues;
     let owners: Vec<_> = queues
         .snapshot()
         .into_iter()

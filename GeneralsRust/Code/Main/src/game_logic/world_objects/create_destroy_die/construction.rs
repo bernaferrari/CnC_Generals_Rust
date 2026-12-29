@@ -24,7 +24,7 @@ impl GameLogic {
         orientation: f32,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         self.with_own_services_mut(|this| {
-            let team = (match this.players.get(&owner_player_id) {
+            let team = (match this.roster.players.get(&owner_player_id) {
                 Some(value) => value,
                 None => return Ok(None),
             })
@@ -80,7 +80,7 @@ impl GameLogic {
         if let Some(birth) = self
             .objects
             .get(&constructor)
-            .map(|actor| std::sync::Arc::clone(&actor.visual_draw_identity_token))
+            .map(|actor| std::sync::Arc::clone(&actor.display.visual_draw_identity_token))
         {
             self.dozer_record_construct_kind_owned(constructor, &birth, false)?;
         }
@@ -89,7 +89,7 @@ impl GameLogic {
             None => return Ok(None),
         });
         if owner != owner_player_id
-            || !(match self.players.get(&owner) {
+            || !(match self.roster.players.get(&owner) {
                 Some(value) => value,
                 None => return Ok(None),
             })
@@ -209,7 +209,7 @@ impl GameLogic {
         let Some(birth) = self
             .objects
             .get(&constructor)
-            .map(|actor| std::sync::Arc::clone(&actor.visual_draw_identity_token))
+            .map(|actor| std::sync::Arc::clone(&actor.display.visual_draw_identity_token))
         else {
             return Ok(None);
         };
@@ -271,7 +271,7 @@ impl GameLogic {
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         if owner_player_id.is_some_and(|player_id| {
-            self.players.get(&player_id).map(|player| player.team) != Some(team)
+            self.roster.players.get(&player_id).map(|player| player.team) != Some(team)
         }) {
             return Ok(None);
         }
@@ -332,11 +332,11 @@ impl GameLogic {
         });
         observe_factory(self, id);
         if let Some(object) = self.objects.get_mut(&id) {
-            object.producer_id = constructor;
-            object.construction.builder_id = constructor;
+            object.work.producer_id = constructor;
+            object.work.construction.builder_id = constructor;
         }
         if let (Some(player_id), Some(cost)) = (owner_player_id, cost) {
-            let player = (match self.players.get_mut(&player_id) {
+            let player = (match self.roster.players.get_mut(&player_id) {
                 Some(value) => value,
                 None => return Ok(None),
             });
@@ -344,7 +344,7 @@ impl GameLogic {
             // Power is activated on completion, not bought with the scaffold.
             player.withdraw_construction_money(cost.supplies, &mut self.events.economy_events);
         }
-        if !self.set_owned_object_position_with_effects(id, position, self.frame, ui) {
+        if !self.set_owned_object_position_with_effects(id, position, self.timing.frame, ui) {
             return Ok(None);
         }
         {
@@ -364,8 +364,8 @@ impl GameLogic {
         // Player::onStructureCreated is intentionally empty in C++ (1628).
         // This is not the completion callback and must not activate power/score.
         if let Some(object) = self.objects.get_mut(&id) {
-            object.construction.percent = 0.0;
-            object.internal_change_health(1.0 - object.health.current);
+            object.work.construction.percent = 0.0;
+            object.internal_change_health(1.0 - object.active_body_ledger.health.current);
             object.set_under_construction_model_conditions(false);
         }
         self.feedback.health_events.record_applied_heal(id, 1.0);

@@ -22,7 +22,7 @@ impl GameLogic {
         max_health: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
-        if !self.templates.contains_key(template_name) {
+        if !self.definitions.templates.contains_key(template_name) {
             let mut template = ThingTemplate::new(template_name);
             template
                 .add_kind_of(KindOf::Immobile)
@@ -31,12 +31,12 @@ impl GameLogic {
                 .add_kind_of(KindOf::NoCollide)
                 .set_health(max_health)
                 .set_cost(0, 0);
-            template.armor_sets.push(crate::game_logic::HostArmorSet {
+            template.body.armor_sets.push(crate::game_logic::HostArmorSet {
                 conditions: 0,
                 armor: Some(crate::game_logic::armor::HAZARDOUS_MATERIAL_ARMOR.to_string()),
                 damage_fx: None,
             });
-            self.templates.insert(template_name.to_string(), template);
+            self.definitions.templates.insert(template_name.to_string(), template);
         }
 
         let object_id = self.create_object_with_script_effects(
@@ -49,27 +49,27 @@ impl GameLogic {
         if let Some(object) = self.objects.get_mut(&object_id) {
             match kind {
                 ContaminationFieldObjectKind::Radiation => {
-                    object.area_effect.nuke_radiation_field = true;
-                    object.area_effect.nuke_radiation_field_expires_frame = Some(expires_frame);
+                    object.effects.area_effect.nuke_radiation_field = true;
+                    object.effects.area_effect.nuke_radiation_field_expires_frame = Some(expires_frame);
                 }
                 ContaminationFieldObjectKind::Toxin => {
-                    object.area_effect.anthrax_toxin_field = true;
-                    object.area_effect.anthrax_toxin_field_expires_frame = Some(expires_frame);
+                    object.effects.area_effect.anthrax_toxin_field = true;
+                    object.effects.area_effect.anthrax_toxin_field_expires_frame = Some(expires_frame);
                 }
             }
             object.note_producer(producer);
-            if let Some(native) = &object.native_lifecycle {
+            if let Some(native) = &object.life.native_lifecycle {
                 let deadline = native.first_lifetime_deadline();
                 match kind {
                     ContaminationFieldObjectKind::Radiation => {
-                        object.area_effect.nuke_radiation_field_expires_frame = deadline;
+                        object.effects.area_effect.nuke_radiation_field_expires_frame = deadline;
                     }
                     ContaminationFieldObjectKind::Toxin => {
-                        object.area_effect.anthrax_toxin_field_expires_frame = deadline;
+                        object.effects.area_effect.anthrax_toxin_field_expires_frame = deadline;
                     }
                 }
             } else {
-                object.demise.lifetime_update = Some(generals_sim::object::lifetime::LifetimeTimer {
+                object.life.demise.lifetime_update = Some(generals_sim::object::lifetime::LifetimeTimer {
                     expire_at_frame: expires_frame,
                     active: true,
                 });

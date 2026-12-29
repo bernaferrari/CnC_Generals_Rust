@@ -10,8 +10,8 @@ fn world_with_authored_deaths(
     definitions: Option<(ThingTemplate, ThingTemplate)>,
 ) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     let mut owner = GameLogic::new();
-    owner.bounds.world_min = Vec3::ZERO;
-    owner.bounds.world_max = Vec3::splat(1000.0);
+    owner.battle.bounds.world_min = Vec3::ZERO;
+    owner.battle.bounds.world_max = Vec3::splat(1000.0);
     owner.add_player(Player::new(1, Team::China, "OverlordOwner", true));
     let mut infantry = ThingTemplate::new("PhysicalBunkerInfantry");
     infantry
@@ -19,10 +19,10 @@ fn world_with_authored_deaths(
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
-    infantry.transport_slot_count = Some(1);
-    infantry.locomotor_name = Some("BasicHumanLocomotor".into());
+    infantry.transport.transport_slot_count = Some(1);
+    infantry.locomotion.locomotor_name = Some("BasicHumanLocomotor".into());
     infantry.set_authored_ai_update_interface(Some(true));
-    infantry.authored_locomotor_sets = Some(vec![
+    infantry.locomotion.authored_locomotor_sets = Some(vec![
         crate::game_logic::host_upgrade_module::AuthoredLocomotorSet {
             kind: crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Normal,
             members: vec!["BasicHumanLocomotor".into()],
@@ -30,18 +30,18 @@ fn world_with_authored_deaths(
     ]);
     if let Some((authored, payload)) = definitions {
         infantry = authored;
-        owner.templates.insert(payload.name.clone(), payload);
+        owner.definitions.templates.insert(payload.name.clone(), payload);
     }
-    if !owner.templates.contains_key("ChinaTankOverlordBattleBunker") {
+    if !owner.definitions.templates.contains_key("ChinaTankOverlordBattleBunker") {
         let mut payload = ThingTemplate::new("ChinaTankOverlordBattleBunker");
         payload.add_kind_of(KindOf::PortableStructure).set_health(100.0);
-        payload.contain_module.kind = ContainModuleKind::Transport;
-        payload.contain_module.slots = Some(5);
-        payload.contain_module.admission = ContainAdmission::InfantryOnly;
-        payload.contain_module.damage_percent_to_units = Some(0.5);
-        owner.templates.insert(payload.name.clone(), payload);
+        payload.transport.contain_module.kind = ContainModuleKind::Transport;
+        payload.transport.contain_module.slots = Some(5);
+        payload.transport.contain_module.admission = ContainAdmission::InfantryOnly;
+        payload.transport.contain_module.damage_percent_to_units = Some(0.5);
+        owner.definitions.templates.insert(payload.name.clone(), payload);
     }
-    owner.templates.insert(infantry.name.clone(), infantry);
+    owner.definitions.templates.insert(infantry.name.clone(), infantry);
     let unit = owner
         .create_object_for_player("PhysicalBunkerInfantry", 1, Vec3::new(50.0, 0.0, 50.0))
         .unwrap();
@@ -49,10 +49,10 @@ fn world_with_authored_deaths(
     hull.add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Attackable)
         .set_health(1000.0);
-    hull.contain_module.kind = ContainModuleKind::Transport;
-    hull.contain_module.is_overlord_contain = true;
-    hull.contain_module.slots = Some(1);
-    owner.templates.insert(hull.name.clone(), hull);
+    hull.transport.contain_module.kind = ContainModuleKind::Transport;
+    hull.transport.contain_module.is_overlord_contain = true;
+    hull.transport.contain_module.slots = Some(1);
+    owner.definitions.templates.insert(hull.name.clone(), hull);
     let hull = owner
         .create_object_for_player("ChinaTankOverlord", 1, Vec3::new(50.0, 0.0, 50.0))
         .unwrap();
@@ -64,8 +64,8 @@ fn world_with_authored_deaths(
 }
 fn world_with_authored_death_source(source: &str) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     let mut owner = GameLogic::new();
-    owner.bounds.world_min = Vec3::ZERO;
-    owner.bounds.world_max = Vec3::splat(1000.0);
+    owner.battle.bounds.world_min = Vec3::ZERO;
+    owner.battle.bounds.world_max = Vec3::splat(1000.0);
     // Die OCLs resolve through the world's receiving catalog only; a global
     // store entry is never selected at execution.
     owner
@@ -107,7 +107,7 @@ fn enter(owner: &mut GameLogic, unit: ObjectId, hull: ObjectId) {
         modifier_keys: ModifierKeys::default(),
     });
     owner.process_commands();
-    assert_eq!(owner.host_object(unit).unwrap().target, Some(hull));
+    assert_eq!(owner.host_object(unit).unwrap().targeting.target, Some(hull));
     owner
         .update_ai(&[unit, hull], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
@@ -117,7 +117,7 @@ fn overlord_enter_uses_actual_payload_roster_and_preserves_same_id_peer() {
     let (mut owner, unit, hull, payload) = world();
     let (peer, peer_unit, peer_hull, peer_payload) = world();
     assert_eq!((unit, hull, payload), (peer_unit, peer_hull, peer_payload));
-    assert_eq!(owner.host_object(payload).unwrap().passengers.max_transport, 5);
+    assert_eq!(owner.host_object(payload).unwrap().transit.passengers.max_transport, 5);
     enter(&mut owner, unit, hull);
     assert_eq!(
         owner.host_object(hull).unwrap().contained_units(),
@@ -127,7 +127,7 @@ fn overlord_enter_uses_actual_payload_roster_and_preserves_same_id_peer() {
         owner.host_object(payload).unwrap().contained_units(),
         vec![unit]
     );
-    assert_eq!(owner.host_object(unit).unwrap().contained_by, Some(payload));
+    assert_eq!(owner.host_object(unit).unwrap().transit.contained_by, Some(payload));
     assert_eq!(owner.owned_script_containment(hull).unwrap().count, 1);
     assert_eq!(owner.owned_script_containment(hull).unwrap().max, 5);
     assert!(
@@ -150,7 +150,7 @@ fn overlord_enter_uses_actual_payload_roster_and_preserves_same_id_peer() {
             .contained_units()
             .is_empty()
     );
-    assert_eq!(owner.host_object(unit).unwrap().contained_by, None);
+    assert_eq!(owner.host_object(unit).unwrap().transit.contained_by, None);
     assert_eq!(
         owner.host_object(hull).unwrap().contained_units(),
         vec![payload]
@@ -162,7 +162,7 @@ fn overlord_delete_detaches_payload_and_riders_before_physical_removal() {
     enter(&mut owner, unit, hull);
     owner.destroy_object(hull).unwrap();
     assert!(owner.host_object(hull).unwrap().status.destroyed);
-    assert!(!owner.host_object(hull).unwrap().passengers.overlord_redirection_active);
+    assert!(!owner.host_object(hull).unwrap().transit.passengers.overlord_redirection_active);
     assert!(
         owner
             .host_object(hull)
@@ -178,9 +178,9 @@ fn overlord_delete_detaches_payload_and_riders_before_physical_removal() {
             .contained_units()
             .is_empty()
     );
-    assert_eq!(owner.host_object(payload).unwrap().contained_by, None);
+    assert_eq!(owner.host_object(payload).unwrap().transit.contained_by, None);
     assert!(owner.host_object(unit).unwrap().is_alive());
-    assert_eq!(owner.host_object(unit).unwrap().contained_by, None);
+    assert_eq!(owner.host_object(unit).unwrap().transit.contained_by, None);
 }
 #[test]
 fn overlord_redirection_phase_survives_typed_lifecycle_record() {
@@ -195,11 +195,11 @@ fn overlord_redirection_phase_survives_typed_lifecycle_record() {
     owner
         .host_object_mut(hull)
         .unwrap()
-        .passengers.overlord_redirection_active = false;
+        .transit.passengers.overlord_redirection_active = false;
     owner
         .host_object_mut(hull)
         .unwrap()
-        .passengers.overlord_portable_occupant = None;
+        .transit.passengers.overlord_portable_occupant = None;
     owner
         .host_object_mut(hull)
         .unwrap()
@@ -207,11 +207,11 @@ fn overlord_redirection_phase_survives_typed_lifecycle_record() {
         .unwrap();
     assert_eq!(owner.redirected_containment_owner(hull), payload);
     let outer = owner.host_object_mut(hull).unwrap();
-    outer.passengers.overlord_redirection_active = false;
+    outer.transit.passengers.overlord_redirection_active = false;
     let saved_inactive = outer
         .capture_object_lifecycle()
         .expect("valid lifecycle capture");
-    outer.passengers.overlord_redirection_active = true;
+    outer.transit.passengers.overlord_redirection_active = true;
     outer
         .apply_object_lifecycle(&saved_inactive)
         .unwrap();
@@ -230,9 +230,9 @@ fn overlord_on_die_deactivates_then_completes_installed_payload_before_removal()
             .kill(0, &mut owner.feedback.health_events)
     );
     let _ = owner.mark_object_for_destruction(hull, None);
-    assert!(!owner.host_object(hull).unwrap().passengers.overlord_redirection_active);
+    assert!(!owner.host_object(hull).unwrap().transit.passengers.overlord_redirection_active);
     assert_eq!(
-        owner.host_object(hull).unwrap().passengers.overlord_portable_occupant,
+        owner.host_object(hull).unwrap().transit.passengers.overlord_portable_occupant,
         None
     );
     assert!(
@@ -250,10 +250,10 @@ fn overlord_on_die_deactivates_then_completes_installed_payload_before_removal()
             .contained_units()
             .is_empty()
     );
-    assert_eq!(owner.host_object(payload).unwrap().contained_by, None);
-    assert_eq!(owner.host_object(unit).unwrap().contained_by, None);
+    assert_eq!(owner.host_object(payload).unwrap().transit.contained_by, None);
+    assert_eq!(owner.host_object(unit).unwrap().transit.contained_by, None);
     assert_eq!(
-        owner.host_object(unit).unwrap().health.current,
+        owner.host_object(unit).unwrap().active_body_ledger.health.current,
         50.0,
         "retail bunker DamagePercentToUnits=50% is applied synchronously"
     );
@@ -326,15 +326,15 @@ fn authored_payload_contain_death_precedes_instant_death_creation_callback() {
     let peer_source = AUTHORED_OVERLORD_SOURCE.replace("100%", "25%");
     let (peer, _, _, _) = world_with_authored_death_source(&peer_source);
     assert_eq!(
-        peer.templates["ChinaTankOverlordBattleBunker"]
-            .contain_module
+        peer.definitions.templates["ChinaTankOverlordBattleBunker"]
+            .transport.contain_module
             .damage_percent_to_units,
         Some(0.25),
         "same-name admitted payloads retain each world's authored damage percentage"
     );
     assert_eq!(
-        owner.templates["ChinaTankOverlordBattleBunker"]
-            .contain_module
+        owner.definitions.templates["ChinaTankOverlordBattleBunker"]
+            .transport.contain_module
             .damage_percent_to_units,
         Some(1.0)
     );
@@ -350,20 +350,20 @@ fn authored_payload_contain_death_precedes_instant_death_creation_callback() {
     let rider_witness = owner
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == "RiderDeathWitness")
+        .find(|object| object.identity.template_name == "RiderDeathWitness")
         .expect("actual rider InstantDeath OCL")
         .id;
     let payload_witness = owner
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == "PayloadDeathWitness")
+        .find(|object| object.identity.template_name == "PayloadDeathWitness")
         .expect("actual payload InstantDeath OCL")
         .id;
     assert!(
         rider_witness.0 < payload_witness.0,
         "child contain onDie must finish before its later InstantDeath effect"
     );
-    assert_eq!(owner.host_object(unit).unwrap().contained_by, None);
+    assert_eq!(owner.host_object(unit).unwrap().transit.contained_by, None);
     assert!(
         owner
             .host_object(child)
@@ -397,9 +397,9 @@ fn malformed_overlord_phase_restore_keeps_running_owner_and_same_id_peer() {
         .expect_err("reject an authored containment role with an incompatible receiving roster");
     assert!(error.to_string().contains("has invalid portable structure ID"));
     assert_eq!(owner.redirected_containment_owner(hull), payload);
-    assert_eq!(owner.host_object(unit).unwrap().contained_by, Some(payload));
+    assert_eq!(owner.host_object(unit).unwrap().transit.contained_by, Some(payload));
     assert_eq!(peer.redirected_containment_owner(peer_hull), peer_payload);
-    assert_eq!(peer.host_object(peer_unit).unwrap().contained_by, None);
+    assert_eq!(peer.host_object(peer_unit).unwrap().transit.contained_by, None);
 }
 
 #[test]
@@ -422,22 +422,22 @@ fn active_overlord_restore_rejects_wrong_child_and_admits_object_rosters() {
     let valid = saved.objects[&hull].lifecycle.clone();
     for wrong_child in [None, Some(hull), Some(unit), Some(foreign)] {
         let mut malformed = owner.host_object(hull).unwrap().clone();
-        malformed.passengers.overlord_portable_occupant = wrong_child;
+        malformed.transit.passengers.overlord_portable_occupant = wrong_child;
         *saved.objects.get_mut(&hull).unwrap().lifecycle = malformed
             .capture_object_lifecycle()
             .expect("valid lifecycle capture");
         assert!(apply_world_lifecycle(&saved, &mut owner).is_err());
         assert_eq!(owner.redirected_containment_owner(hull), payload);
-        assert_eq!(owner.host_object(payload).unwrap().contained_by, Some(hull));
-        assert_eq!(owner.host_object(unit).unwrap().contained_by, Some(payload));
+        assert_eq!(owner.host_object(payload).unwrap().transit.contained_by, Some(hull));
+        assert_eq!(owner.host_object(unit).unwrap().transit.contained_by, Some(payload));
         assert_eq!(peer.redirected_containment_owner(peer_hull), peer_payload);
-        assert_eq!(peer.host_object(peer_unit).unwrap().contained_by, None);
+        assert_eq!(peer.host_object(peer_unit).unwrap().transit.contained_by, None);
     }
     saved.objects.get_mut(&hull).unwrap().lifecycle = valid;
     let builder = SnapshotBuilder::new();
     let bytes = builder.create_world_snapshot(&owner).unwrap().to_bytes().unwrap();
-    owner.host_object_mut(hull).unwrap().occupants.clear();
-    owner.host_object_mut(payload).unwrap().contained_by = None;
+    owner.host_object_mut(hull).unwrap().transit.occupants.clear();
+    owner.host_object_mut(payload).unwrap().transit.contained_by = None;
     assert!(apply_world_lifecycle(&saved, &mut owner).is_err());
 
     let archive = WorldSnapshot::from_bytes(&bytes).unwrap();
@@ -450,6 +450,6 @@ fn active_overlord_restore_rejects_wrong_child_and_admits_object_rosters() {
             .contained_units()
             .contains(&payload)
     );
-    assert_eq!(owner.host_object(payload).unwrap().contained_by, Some(hull));
-    assert_eq!(peer.host_object(peer_unit).unwrap().contained_by, None);
+    assert_eq!(owner.host_object(payload).unwrap().transit.contained_by, Some(hull));
+    assert_eq!(peer.host_object(peer_unit).unwrap().transit.contained_by, None);
 }

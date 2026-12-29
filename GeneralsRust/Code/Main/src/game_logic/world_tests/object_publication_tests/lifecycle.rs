@@ -101,7 +101,7 @@ fn creation_and_physical_retirement_publish_the_original_id() {
     let object = logic
         .host_object(id)
         .expect("successful factory creation is immediately observable");
-    assert_eq!(object.template_name, "SpawnUnit");
+    assert_eq!(object.identity.template_name, "SpawnUnit");
     assert_eq!(object.team, Team::USA);
     assert_eq!(object.get_position(), glam::Vec3::new(3.0, 0.0, 0.0));
     let initial = publish(&mut logic);
@@ -133,8 +133,8 @@ fn pose_and_health_queries_read_the_same_live_object() {
         .expect("id");
     {
         let (o, fixture_partition) = logic.host_object_and_partition_mut(id).unwrap();
-        o.health.current = 33.0;
-        o.health.maximum = 80.0;
+        o.active_body_ledger.health.current = 33.0;
+        o.active_body_ledger.health.maximum = 80.0;
         o.set_position_with_partition_owner(
             glam::Vec3::new(7.0, 0.0, 9.0),
             0,
@@ -196,7 +196,7 @@ fn body_writes_appear_only_in_later_frames() {
     assert_eq!(actor(&before, oid).health_current, 100.0);
     {
         logic.with_host_object_mut(oid, |o| {
-            o.health.current = (o.health.current - 25.0).max(0.0);
+            o.active_body_ledger.health.current = (o.active_body_ledger.health.current - 25.0).max(0.0);
         });
         let (o, mut movement_events) = logic.host_object_and_movement_events_mut(oid).expect("o");
         o.move_to(
@@ -232,8 +232,8 @@ fn ordinary_mutable_object_lookup_borrows_the_receiving_body() {
         .expect("id");
     let prior = publish(&mut logic);
     let object = logic.host_object_mut(oid).unwrap();
-    assert_eq!(object.health.current, 80.0);
-    object.health.current = 33.0;
+    assert_eq!(object.active_body_ledger.health.current, 80.0);
+    object.active_body_ledger.health.current = 33.0;
     assert_eq!(logic.host_authoritative_health(oid), Some(33.0));
     let current = publish(&mut logic);
     assert_eq!(actor(&current, oid).health_current, 33.0);
@@ -283,7 +283,7 @@ fn repeated_step_borrows_share_the_receiving_pose_and_target() {
 
                 owner
                     .with_host_object_mut(source, |object| {
-                        assert_eq!(object.target, Some(target));
+                        assert_eq!(object.targeting.target, Some(target));
                         assert_eq!(
                             object.get_position().to_array(),
                             owner_position,
@@ -399,7 +399,7 @@ fn published_destroyed_body_carries_its_death_type() {
     {
         let mut t = ThingTemplate::new("DieUnit");
         t.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("DieUnit".into(), t);
+        logic.definitions.templates.insert("DieUnit".into(), t);
     }
     let oid = logic
         .create_object("DieUnit", Team::USA, glam::Vec3::new(7.0, 0.0, 7.0))

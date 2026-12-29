@@ -11,7 +11,7 @@ fn helipad_heals_landed_helo_without_stall() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSAirfield)
         .set_health(1000.0);
-    pad_tmpl.parking_place = Some(ParkingPlaceMetadata {
+    pad_tmpl.docking.parking_place = Some(ParkingPlaceMetadata {
         num_rows: 1,
         num_cols: 1,
         approach_height: 37.0,
@@ -20,7 +20,7 @@ fn helipad_heals_landed_helo_without_stall() {
         park_in_hangars: false,
         heal_amount_per_second: 10.0,
     });
-    logic.templates.insert("HealHelipad".into(), pad_tmpl);
+    logic.definitions.templates.insert("HealHelipad".into(), pad_tmpl);
     let mut heli_tmpl = ThingTemplate::new("AmericaVehicleComanche");
     heli_tmpl
         .add_kind_of(KindOf::Aircraft)
@@ -30,7 +30,7 @@ fn helipad_heals_landed_helo_without_stall() {
         .add_kind_of(KindOf::ProducedAtHelipad)
         .set_health(220.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleComanche".into(), heli_tmpl);
 
     let pad = logic
@@ -44,7 +44,7 @@ fn helipad_heals_landed_helo_without_stall() {
         )
         .unwrap();
     {
-        let frame = logic.frame;
+        let frame = logic.timing.frame;
         let (h, fixture_partition_h) = logic.host_object_and_partition_mut(heli).unwrap();
         h.set_contained_by_with_partition_owner(Some(pad), true, fixture_partition_h);
         h.set_ai_state(
@@ -53,17 +53,17 @@ fn helipad_heals_landed_helo_without_stall() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         h.status.airborne_target = false;
-        h.producer_id = Some(pad);
-        h.health.current = 100.0;
-        h.target = Some(ObjectId(99));
+        h.work.producer_id = Some(pad);
+        h.active_body_ledger.health.current = 100.0;
+        h.targeting.target = Some(ObjectId(99));
     }
-    let hp_before = logic.objects.get(&heli).unwrap().health.current;
+    let hp_before = logic.objects.get(&heli).unwrap().active_body_ledger.health.current;
     let _ = logic.tick_airfield_parking_heal();
     for _ in 0..6 {
-        logic.frame = logic.frame.saturating_add(1);
+        logic.timing.frame = logic.timing.frame.saturating_add(1);
         let _ = logic.tick_airfield_parking_heal();
     }
-    let hp_after = logic.objects.get(&heli).unwrap().health.current;
+    let hp_after = logic.objects.get(&heli).unwrap().active_body_ledger.health.current;
     assert!(
         hp_after > hp_before + 1.0,
         "landed helo must heal without a hangar stall ({hp_before} -> {hp_after})"
@@ -83,7 +83,7 @@ fn taxiing_jet_heals_from_reserved_stall() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSAirfield)
         .set_health(1000.0);
-    af_tmpl.parking_place = Some(ParkingPlaceMetadata {
+    af_tmpl.docking.parking_place = Some(ParkingPlaceMetadata {
         num_rows: 2,
         num_cols: 2,
         approach_height: 50.0,
@@ -92,17 +92,17 @@ fn taxiing_jet_heals_from_reserved_stall() {
         park_in_hangars: true,
         heal_amount_per_second: 10.0,
     });
-    logic.templates.insert("TaxiHealAirfield".into(), af_tmpl);
+    logic.definitions.templates.insert("TaxiHealAirfield".into(), af_tmpl);
     let mut jet_tmpl = ThingTemplate::new("TaxiHealRaptor");
-    jet_tmpl.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
+    jet_tmpl.weapons.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
     jet_tmpl.add_kind_of(KindOf::Aircraft).set_health(100.0);
-    logic.templates.insert("TaxiHealRaptor".into(), jet_tmpl);
+    logic.definitions.templates.insert("TaxiHealRaptor".into(), jet_tmpl);
 
     let af = logic
         .create_object("TaxiHealAirfield", Team::USA, Vec3::ZERO)
         .unwrap();
     if let Some(o) = logic.host_object_mut(af) {
-        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
+        o.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
     }
     let jet_id = logic
         .create_object("TaxiHealRaptor", Team::USA, Vec3::new(10.0, 0.0, 0.0))
@@ -119,24 +119,24 @@ fn taxiing_jet_heals_from_reserved_stall() {
             },
             &["AutoReloadsClip = RETURN_TO_BASE"],
         );
-        jet.weapon.as_mut().unwrap().last_fire_time = -100.0;
-        jet.weapon.as_mut().unwrap().ammo = Some(0);
+        jet.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        jet.armament.weapon.as_mut().unwrap().ammo = Some(0);
     }
     assert!(logic.try_return_to_base_rearm(jet_id));
     {
         let (jet, fixture_partition_jet) = logic.host_object_and_partition_mut(jet_id).unwrap();
         jet.set_contained_by_with_partition_owner(None, true, fixture_partition_jet);
         jet.status.airborne_target = false;
-        jet.jet_ai.takeoff_in_progress = true;
-        jet.health.current = 40.0;
+        jet.aircraft.jet_ai.takeoff_in_progress = true;
+        jet.active_body_ledger.health.current = 40.0;
     }
-    let hp_before = logic.objects.get(&jet_id).unwrap().health.current;
+    let hp_before = logic.objects.get(&jet_id).unwrap().active_body_ledger.health.current;
     let _ = logic.tick_airfield_parking_heal();
     for _ in 0..6 {
-        logic.frame = logic.frame.saturating_add(1);
+        logic.timing.frame = logic.timing.frame.saturating_add(1);
         let _ = logic.tick_airfield_parking_heal();
     }
-    let hp_after = logic.objects.get(&jet_id).unwrap().health.current;
+    let hp_after = logic.objects.get(&jet_id).unwrap().active_body_ledger.health.current;
     assert!(
         hp_after > hp_before + 1.0,
         "taxiing jet must heal from reserved stall (JetAIUpdate.cpp:1834-1852) ({hp_before} -> {hp_after})"
@@ -155,7 +155,7 @@ fn chinook_landed_heals_without_stall() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSAirfield)
         .set_health(1000.0);
-    pad_tmpl.parking_place = Some(ParkingPlaceMetadata {
+    pad_tmpl.docking.parking_place = Some(ParkingPlaceMetadata {
         num_rows: 1,
         num_cols: 1,
         approach_height: 37.0,
@@ -164,14 +164,14 @@ fn chinook_landed_heals_without_stall() {
         park_in_hangars: false,
         heal_amount_per_second: 10.0,
     });
-    logic.templates.insert("ChinookHealPad".into(), pad_tmpl);
+    logic.definitions.templates.insert("ChinookHealPad".into(), pad_tmpl);
     let mut chinook_tmpl = ThingTemplate::new("AmericaVehicleChinook");
     chinook_tmpl
         .add_kind_of(KindOf::Aircraft)
         .add_kind_of(KindOf::Vehicle)
         .set_health(220.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleChinook".into(), chinook_tmpl);
 
     let pad = logic
@@ -185,17 +185,17 @@ fn chinook_landed_heals_without_stall() {
         let mut ai = ChinookAi::new_vanilla([0.0, 4.0, 0.0]);
         ai.flight_status = ChinookFlightStatus::Landed;
         ai.airfield_id = Some(pad.0);
-        h.chinook_ai = Some(Box::new(ai));
+        h.aircraft.chinook_ai = Some(Box::new(ai));
         h.status.airborne_target = false;
-        h.health.current = 100.0;
+        h.active_body_ledger.health.current = 100.0;
     }
-    let hp_before = logic.objects.get(&chinook).unwrap().health.current;
+    let hp_before = logic.objects.get(&chinook).unwrap().active_body_ledger.health.current;
     let _ = logic.tick_airfield_parking_heal();
     for _ in 0..6 {
-        logic.frame = logic.frame.saturating_add(1);
+        logic.timing.frame = logic.timing.frame.saturating_add(1);
         let _ = logic.tick_airfield_parking_heal();
     }
-    let hp_after = logic.objects.get(&chinook).unwrap().health.current;
+    let hp_after = logic.objects.get(&chinook).unwrap().active_body_ledger.health.current;
     assert!(
         hp_after > hp_before + 1.0,
         "CHINOOK_LANDED must heal without a hangar stall (ChinookAIUpdate.cpp:1055) ({hp_before} -> {hp_after})"
@@ -214,7 +214,7 @@ fn queued_jet_reserves_exit_stall() {
     af_t.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSAirfield)
         .set_health(2000.0);
-    af_t.parking_place = Some(ParkingPlaceMetadata {
+    af_t.docking.parking_place = Some(ParkingPlaceMetadata {
         num_rows: 2,
         num_cols: 2,
         approach_height: 50.0,
@@ -223,25 +223,25 @@ fn queued_jet_reserves_exit_stall() {
         park_in_hangars: true,
         heal_amount_per_second: 10.0,
     });
-    logic.templates.insert("ExitReserveAirfield".into(), af_t);
+    logic.definitions.templates.insert("ExitReserveAirfield".into(), af_t);
     let mut jet_t = ThingTemplate::new("ExitReserveRaptor");
-    jet_t.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
+    jet_t.weapons.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
     jet_t
         .add_kind_of(KindOf::Aircraft)
         .set_health(200.0)
         .set_cost(100, 0);
-    logic.templates.insert("ExitReserveRaptor".into(), jet_t);
+    logic.definitions.templates.insert("ExitReserveRaptor".into(), jet_t);
 
     let af = logic
         .create_object("ExitReserveAirfield", Team::USA, Vec3::ZERO)
         .unwrap();
     if let Some(o) = logic.host_object_mut(af) {
-        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
+        o.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
     }
     assert!(logic.enqueue_production(af, "ExitReserveRaptor".into()));
     assert!(
         logic
-            .airfields.parking
+            .logistics.airfields.parking
             .stalls(af)
             .is_some_and(|spaces| {
                 spaces
@@ -311,7 +311,7 @@ fn runway_reserve_requires_jet_stall() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSAirfield)
         .set_health(1000.0);
-    af_tmpl.parking_place = Some(ParkingPlaceMetadata {
+    af_tmpl.docking.parking_place = Some(ParkingPlaceMetadata {
         num_rows: 2,
         num_cols: 2,
         approach_height: 50.0,
@@ -321,17 +321,17 @@ fn runway_reserve_requires_jet_stall() {
         heal_amount_per_second: 10.0,
     });
     logic
-        .templates
+        .definitions.templates
         .insert("RunwayStallAirfield".into(), af_tmpl);
     let mut jet_tmpl = ThingTemplate::new("RunwayStallRaptor");
     jet_tmpl.add_kind_of(KindOf::Aircraft).set_health(100.0);
-    logic.templates.insert("RunwayStallRaptor".into(), jet_tmpl);
+    logic.definitions.templates.insert("RunwayStallRaptor".into(), jet_tmpl);
 
     let af = logic
         .create_object("RunwayStallAirfield", Team::USA, Vec3::ZERO)
         .unwrap();
     if let Some(o) = logic.host_object_mut(af) {
-        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
+        o.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
     }
     let jet = logic
         .create_object("RunwayStallRaptor", Team::USA, Vec3::new(10.0, 0.0, 0.0))

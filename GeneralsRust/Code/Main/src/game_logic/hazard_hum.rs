@@ -34,11 +34,11 @@ impl HazardHum {
 
 impl GameLogic {
     pub(super) fn tick_hazard_hum(&mut self) {
-        if !self.motion_rules.enhanced() || !self.frame.is_multiple_of(EVERY) { return; }
-        if self.environment.landscape.ground.is_empty() && self.environment.hazard_hum.voices.is_empty() { return; }
+        if !self.rules.motion_rules.enhanced() || !self.timing.frame.is_multiple_of(EVERY) { return; }
+        if self.battle.environment.landscape.ground.is_empty() && self.battle.environment.hazard_hum.voices.is_empty() { return; }
         // Dose and its middle, by kind and patch.
         let mut doses: BTreeMap<(usize, i32, i32), (f32, Vec2)> = BTreeMap::new();
-        for (at, cell) in self.environment.landscape.ground.iter() {
+        for (at, cell) in self.battle.environment.landscape.ground.iter() {
             for (kind, dose) in [cell.fallout, cell.gas + 0.5 * cell.dissolved].into_iter().enumerate() {
                 if dose < 0.05 { continue; }
                 let p = (at / PATCH).floor();
@@ -48,21 +48,21 @@ impl GameLogic {
             }
         }
         let dose = |v: &Voice| doses.get(&(v.kind, v.patch.0, v.patch.1)).map_or(0., |d| d.0);
-        let (kept, ended): (Vec<_>, Vec<_>) = std::mem::take(&mut self.environment.hazard_hum.voices).into_iter().partition(|v| dose(v) > ENDS);
+        let (kept, ended): (Vec<_>, Vec<_>) = std::mem::take(&mut self.battle.environment.hazard_hum.voices).into_iter().partition(|v| dose(v) > ENDS);
         for v in ended {
             self.queue_audio_event(AudioEventRequest::new(LOOPS[v.kind]).with_object(v.id).stopping_object_loop());
         }
-        self.environment.hazard_hum.voices = kept;
+        self.battle.environment.hazard_hum.voices = kept;
         let mut loud: Vec<_> = doses.into_iter().filter(|(_, d)| d.0 > STARTS).collect();
         loud.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
         for ((kind, x, y), (dose, sum)) in loud {
-            let voices = &self.environment.hazard_hum.voices;
+            let voices = &self.battle.environment.hazard_hum.voices;
             // A neighbour that already hums is heard here too.
             if voices.iter().filter(|v| v.kind == kind).count() >= VOICES
                 || voices.iter().any(|v| v.kind == kind && (v.patch.0 - x).abs() <= 1 && (v.patch.1 - y).abs() <= 1) { continue; }
-            let id = ObjectId(FIRST_ID + self.environment.hazard_hum.issued % 0x1_0000);
-            self.environment.hazard_hum.issued += 1;
-            self.environment.hazard_hum.voices.push(Voice { kind, patch: (x, y), id });
+            let id = ObjectId(FIRST_ID + self.battle.environment.hazard_hum.issued % 0x1_0000);
+            self.battle.environment.hazard_hum.issued += 1;
+            self.battle.environment.hazard_hum.voices.push(Voice { kind, patch: (x, y), id });
             let at = sum / dose;
             let mut at = Vec3::new(at.x, 0., at.y);
             at.y = self.terrain_ground_height_at(at).unwrap_or_default();
@@ -79,20 +79,20 @@ mod tests {
     #[test]
     fn foul_ground_hums_until_it_is_clean() {
         let mut world = GameLogic::new();
-        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
         for i in 0..40 {
-            world.environment.landscape.ground.deposit(Vec2::new(100. + 6. * (i % 8) as f32, 100. + 6. * (i / 8) as f32), Deposit::Fallout, 1.);
+            world.battle.environment.landscape.ground.deposit(Vec2::new(100. + 6. * (i % 8) as f32, 100. + 6. * (i / 8) as f32), Deposit::Fallout, 1.);
         }
-        world.frame = EVERY;
+        world.timing.frame = EVERY;
         world.tick_hazard_hum();
-        assert_eq!(world.environment.hazard_hum.voices.len(), 1);
-        world.frame += EVERY;
+        assert_eq!(world.battle.environment.hazard_hum.voices.len(), 1);
+        world.timing.frame += EVERY;
         world.tick_hazard_hum();
         assert_eq!(world.queued_audio_event_count_for_test(), 1, "one loop, started once");
-        world.environment.landscape = Default::default();
-        world.frame += EVERY;
+        world.battle.environment.landscape = Default::default();
+        world.timing.frame += EVERY;
         world.tick_hazard_hum();
-        assert!(world.environment.hazard_hum.voices.is_empty());
+        assert!(world.battle.environment.hazard_hum.voices.is_empty());
         assert_eq!(world.queued_audio_event_count_for_test(), 2, "and stopped");
         world.queue_audio_event(AudioEventRequest::new(REPLACED));
         assert_eq!(world.queued_audio_event_count_for_test(), 2, "no weapon hums by itself");

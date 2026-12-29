@@ -39,24 +39,24 @@ fn loading_ground_ai_rebuilds_idle_and_moving_goals_in_receiving_session() {
     ));
     assert_eq!(
         PathfindingGrid::radius_and_center(
-            source.host_object(moving).unwrap().selection_radius,
+            source.host_object(moving).unwrap().display.selection_radius,
             10.0
         ),
         (1, false)
     );
-    source.host_object_mut(moving).unwrap().navigation.is_final_goal = true;
+    source.host_object_mut(moving).unwrap().motion.navigation.is_final_goal = true;
     assert!(source.assign_unit_path(moving, Vec3::new(250.0, 0.0, 150.0), &[]));
     for _ in 0..3 {
         source.update_with_dt(1.0 / 30.0);
     }
     mark_unit_moving(&mut source, moving);
-    let saved = source.host_object(moving).unwrap().navigation.pathfind_goal_cell;
+    let saved = source.host_object(moving).unwrap().motion.navigation.pathfind_goal_cell;
     assert!(saved.0 >= 0 && saved.1 >= 0);
     assert!(!source.host_object(idle).unwrap().host_ai_is_moving());
     {
         let actor = source.host_object_mut(idle).unwrap();
-        actor.navigation.pathfind_goal_layer = 2;
-        actor.navigation.pathfind_goal_on_ground = false;
+        actor.motion.navigation.pathfind_goal_layer = 2;
+        actor.motion.navigation.pathfind_goal_on_ground = false;
     }
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -66,19 +66,19 @@ fn loading_ground_ai_rebuilds_idle_and_moving_goals_in_receiving_session() {
         .unwrap();
 
     let idle_actor = restored.host_object(idle).unwrap();
-    assert_eq!(idle_actor.navigation.pathfind_goal_cell, (10, 10));
-    assert_eq!(idle_actor.navigation.pathfind_goal_layer, 1);
-    assert!(idle_actor.navigation.pathfind_goal_on_ground);
+    assert_eq!(idle_actor.motion.navigation.pathfind_goal_cell, (10, 10));
+    assert_eq!(idle_actor.motion.navigation.pathfind_goal_layer, 1);
+    assert!(idle_actor.motion.navigation.pathfind_goal_on_ground);
     assert_eq!(
         restored.pathfinding_ground_goal(GridPos::new(10, 10)),
         Some(idle)
     );
     let moving_actor = restored.host_object(moving).unwrap();
     assert!(moving_actor.host_ai_is_moving());
-    assert_eq!(moving_actor.navigation.pathfind_goal_cell, saved, "load must not shift a wide footprint");
+    assert_eq!(moving_actor.motion.navigation.pathfind_goal_cell, saved, "load must not shift a wide footprint");
     assert_eq!(
-        moving_actor.navigation.pathfind_goal_layer,
-        moving_actor.pathfind_layer
+        moving_actor.motion.navigation.pathfind_goal_layer,
+        moving_actor.motion.pathfind_layer
     );
     assert_eq!(
         restored.pathfinding_ground_goal(GridPos::new(saved.0, saved.1)),
@@ -117,11 +117,11 @@ fn current_and_destination_layers_survive_snapshot_independently_per_session() {
     );
     {
         let actor = source.host_object_mut(id).unwrap();
-        actor.pathfind_layer = 3;
-        actor.navigation.pathfind_goal_layer = 2;
-        actor.navigation.pathfind_goal_on_ground = false;
+        actor.motion.pathfind_layer = 3;
+        actor.motion.navigation.pathfind_goal_layer = 2;
+        actor.motion.navigation.pathfind_goal_on_ground = false;
     }
-    peer.host_object_mut(id).unwrap().pathfind_layer = 4;
+    peer.host_object_mut(id).unwrap().motion.pathfind_layer = 4;
     // A moving AI with no saved goal leaves both layer fields unchanged during
     // C++ loadPostProcess; idle AI instead registers its current layer.
     mark_unit_moving(&mut source, id);
@@ -132,10 +132,10 @@ fn current_and_destination_layers_survive_snapshot_independently_per_session() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
     let actor = restored.host_object(id).unwrap();
-    assert_eq!(actor.pathfind_layer, 3);
-    assert_eq!(actor.navigation.pathfind_goal_layer, 2);
-    assert!(!actor.navigation.pathfind_goal_on_ground);
-    assert_eq!(peer.host_object(id).unwrap().pathfind_layer, 4);
+    assert_eq!(actor.motion.pathfind_layer, 3);
+    assert_eq!(actor.motion.navigation.pathfind_goal_layer, 2);
+    assert!(!actor.motion.navigation.pathfind_goal_on_ground);
+    assert_eq!(peer.host_object(id).unwrap().motion.pathfind_layer, 4);
 
     let mut invalid_layer = builder.create_world_snapshot(&source).unwrap();
     let layer = &mut invalid_layer.objects.get_mut(&id).unwrap().lifecycle.current_layer;
@@ -144,15 +144,15 @@ fn current_and_destination_layers_survive_snapshot_independently_per_session() {
     restored.set_current_frame(7);
     assert!(builder.restore_from_snapshot(&invalid_layer, &mut restored).is_err());
     assert_eq!(restored.get_current_frame(), 7);
-    assert_eq!(restored.host_object(id).unwrap().pathfind_layer, 3);
+    assert_eq!(restored.host_object(id).unwrap().motion.pathfind_layer, 3);
 
     let mut ground = snapshot;
     ground.objects.get_mut(&id).unwrap().lifecycle.current_layer = None;
     let mut ground_restored = world(&map);
     builder.restore_from_snapshot(&ground, &mut ground_restored).unwrap();
     let actor = ground_restored.host_object(id).unwrap();
-    assert_eq!(actor.pathfind_layer, 1);
-    assert_eq!(actor.navigation.pathfind_goal_layer, 2);
+    assert_eq!(actor.motion.pathfind_layer, 1);
+    assert_eq!(actor.motion.navigation.pathfind_goal_layer, 2);
 }
 
 #[test]
@@ -185,15 +185,15 @@ fn loading_moving_wide_aircraft_preserves_exact_saved_footprint() {
         .unwrap();
     assert_eq!(id, peer_id);
     let (radius, centered) =
-        PathfindingGrid::radius_and_center(source.host_object(id).unwrap().selection_radius, 10.0);
+        PathfindingGrid::radius_and_center(source.host_object(id).unwrap().display.selection_radius, 10.0);
     assert_eq!((radius, centered), (1, false));
-    source.host_object_mut(id).unwrap().navigation.is_final_goal = true;
+    source.host_object_mut(id).unwrap().motion.navigation.is_final_goal = true;
     assert!(source.assign_unit_path(id, Vec3::new(150.0, 0.0, 150.0), &[]));
     for _ in 0..2 {
         source.update_with_dt(1.0 / 30.0);
     }
     mark_unit_moving(&mut source, id);
-    let saved = source.host_object(id).unwrap().navigation.pathfind_goal_cell;
+    let saved = source.host_object(id).unwrap().motion.navigation.pathfind_goal_cell;
     assert!(saved.0 >= 0 && saved.1 >= 0);
 
     let builder = SnapshotBuilder::new();
@@ -203,7 +203,7 @@ fn loading_moving_wide_aircraft_preserves_exact_saved_footprint() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
     assert!(restored.host_object(id).unwrap().host_ai_is_moving());
-    assert_eq!(restored.host_object(id).unwrap().navigation.pathfind_goal_cell, saved);
+    assert_eq!(restored.host_object(id).unwrap().motion.navigation.pathfind_goal_cell, saved);
     assert_eq!(source.pathfinding_aircraft_goal(GridPos::new(saved.0, saved.1)), Some(id));
     // Check both edges and the surrounding empty cells. Recomputing the
     // footprint from the cell center shifts a wide aircraft by one cell.
@@ -249,7 +249,7 @@ fn loading_idle_aircraft_does_not_invent_a_goal_before_its_first_tick() {
     assert!(actor.has_ai_update_interface());
     assert!(!actor.host_ai_is_moving());
     assert!(generals_main::game_logic::pathfinding::PathfindingGrid::is_aircraft_that_adjusts_destination(actor));
-    assert_eq!(actor.navigation.pathfind_goal_cell, (-1, -1));
+    assert_eq!(actor.motion.navigation.pathfind_goal_cell, (-1, -1));
     let cell = GridPos::new(10, 10);
     assert_eq!(peer.pathfinding_aircraft_goal(cell), None);
 
@@ -259,7 +259,7 @@ fn loading_idle_aircraft_does_not_invent_a_goal_before_its_first_tick() {
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
-    assert_eq!(restored.host_object(id).unwrap().navigation.pathfind_goal_cell, (-1, -1));
+    assert_eq!(restored.host_object(id).unwrap().motion.navigation.pathfind_goal_cell, (-1, -1));
     assert_eq!(source.pathfinding_aircraft_goal(cell), None);
     assert_eq!(restored.pathfinding_aircraft_goal(cell), None);
     assert_eq!(peer.pathfinding_aircraft_goal(cell), None);
@@ -306,15 +306,15 @@ fn aircraft_goal_overwrite_survives_rebuild_without_reviving_previous_owner() {
     let goal = Vec3::new(150.0, 0.0, 150.0);
     for (world, order) in [(&mut owner, [high, low]), (&mut peer, [low, high])] {
         for id in order {
-            world.host_object_mut(id).unwrap().navigation.is_final_goal = true;
+            world.host_object_mut(id).unwrap().motion.navigation.is_final_goal = true;
             assert!(world.assign_unit_path(id, goal, &[]));
             for _ in 0..2 {
                 world.update_with_dt(1.0 / 30.0);
             }
         }
     }
-    let (x, y) = owner.host_object(low).unwrap().navigation.pathfind_goal_cell;
-    assert_eq!(owner.host_object(high).unwrap().navigation.pathfind_goal_cell, (x, y));
+    let (x, y) = owner.host_object(low).unwrap().motion.navigation.pathfind_goal_cell;
+    assert_eq!(owner.host_object(high).unwrap().motion.navigation.pathfind_goal_cell, (x, y));
     let cell = GridPos::new(x, y);
     assert_eq!(owner.pathfinding_aircraft_goal(cell), Some(low));
     assert_eq!(peer.pathfinding_aircraft_goal(cell), Some(high));
@@ -404,11 +404,11 @@ fn removed_ground_goal_does_not_return_when_occupancy_is_rebuilt() {
     assert_eq!(id, peer_id);
     for world in [&mut owner, &mut peer] {
         let unit = world.host_object_mut(id).unwrap();
-        unit.selection_radius = 2.0;
-        unit.navigation.is_final_goal = true;
+        unit.display.selection_radius = 2.0;
+        unit.motion.navigation.is_final_goal = true;
         assert!(world.assign_unit_path_exact(id, goal, &[]));
     }
-    let (x, y) = owner.host_object(id).unwrap().navigation.pathfind_goal_cell;
+    let (x, y) = owner.host_object(id).unwrap().motion.navigation.pathfind_goal_cell;
     let cell = GridPos::new(x, y);
     assert_eq!(owner.pathfinding_ground_goal(cell), Some(id));
     owner.override_world_size(500.0, 500.0);
@@ -423,7 +423,7 @@ fn removed_ground_goal_does_not_return_when_occupancy_is_rebuilt() {
         "grid replacement affected another session"
     );
     assert!(owner.unit_command_tighten_to(id, Vec3::new(150.0, 0.0, 150.0)));
-    assert_eq!(owner.host_object(id).unwrap().navigation.pathfind_goal_cell, (-1, -1));
+    assert_eq!(owner.host_object(id).unwrap().motion.navigation.pathfind_goal_cell, (-1, -1));
     assert_eq!(
         owner.host_object(id).unwrap().movement.path.last(),
         Some(&goal)
@@ -450,10 +450,10 @@ fn removed_ground_goal_does_not_return_when_occupancy_is_rebuilt() {
         .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     let actor = layered.host_object_mut(layered_id).unwrap();
-    actor.navigation.pathfind_goal_cell = (15, 10);
-    actor.pathfind_layer = 2;
-    actor.navigation.pathfind_goal_layer = 2;
-    actor.navigation.pathfind_goal_on_ground = false;
+    actor.motion.navigation.pathfind_goal_cell = (15, 10);
+    actor.motion.pathfind_layer = 2;
+    actor.motion.navigation.pathfind_goal_layer = 2;
+    actor.motion.navigation.pathfind_goal_on_ground = false;
     mark_unit_moving(&mut layered, layered_id);
     let builder = SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&layered).unwrap();
@@ -462,9 +462,9 @@ fn removed_ground_goal_does_not_return_when_occupancy_is_rebuilt() {
         .restore_from_snapshot(&saved, &mut restored)
         .unwrap();
     let actor = restored.host_object(layered_id).unwrap();
-    assert_eq!(actor.navigation.pathfind_goal_cell, (15, 10));
-    assert_eq!(actor.navigation.pathfind_goal_layer, 2);
-    assert!(!actor.navigation.pathfind_goal_on_ground);
+    assert_eq!(actor.motion.navigation.pathfind_goal_cell, (15, 10));
+    assert_eq!(actor.motion.navigation.pathfind_goal_layer, 2);
+    assert!(!actor.motion.navigation.pathfind_goal_on_ground);
 
     let mut malformed = builder.create_world_snapshot(&layered).unwrap();
     let ai = malformed
@@ -483,9 +483,9 @@ fn removed_ground_goal_does_not_return_when_occupancy_is_rebuilt() {
     assert_eq!(restored.get_current_frame(), 7);
     assert!(layered.unit_command_tighten_to(layered_id, Vec3::new(160.0, 0.0, 160.0)));
     let actor = layered.host_object(layered_id).unwrap();
-    assert_eq!(actor.navigation.pathfind_goal_cell, (-1, -1));
+    assert_eq!(actor.motion.navigation.pathfind_goal_cell, (-1, -1));
     assert_eq!(
-        actor.navigation.pathfind_goal_layer, 2,
+        actor.motion.navigation.pathfind_goal_layer, 2,
         "C++ retains destination layer after removeGoal"
     );
     let removed = builder.create_world_snapshot(&layered).unwrap();
@@ -494,8 +494,8 @@ fn removed_ground_goal_does_not_return_when_occupancy_is_rebuilt() {
         .restore_from_snapshot(&removed, &mut removed_restored)
         .unwrap();
     let actor = removed_restored.host_object(layered_id).unwrap();
-    assert_eq!(actor.navigation.pathfind_goal_cell, (-1, -1));
-    assert_eq!(actor.navigation.pathfind_goal_layer, 2);
+    assert_eq!(actor.motion.navigation.pathfind_goal_cell, (-1, -1));
+    assert_eq!(actor.motion.navigation.pathfind_goal_layer, 2);
 }
 
 #[test]
@@ -527,7 +527,7 @@ fn aircraft_registered_goal_is_owned_by_its_session_and_survives_save() {
     assert_eq!(id, peer_id);
     for world in [&mut owner, &mut peer] {
         let unit = world.host_object_mut(id).unwrap();
-        unit.navigation.is_final_goal = true;
+        unit.motion.navigation.is_final_goal = true;
     }
     assert!(owner.assign_unit_path(id, Vec3::new(100.0, 0.0, 150.0), &[]));
     assert!(peer.assign_unit_path(id, Vec3::new(150.0, 0.0, 100.0), &[]));
@@ -556,25 +556,25 @@ fn aircraft_registered_goal_is_owned_by_its_session_and_survives_save() {
         peer.update_with_dt(1.0 / 30.0);
         pending_restored.update_with_dt(1.0 / 30.0);
     }
-    let goal = owner.host_object(id).unwrap().navigation.pathfind_goal_cell;
-    let peer_goal = peer.host_object(id).unwrap().navigation.pathfind_goal_cell;
+    let goal = owner.host_object(id).unwrap().motion.navigation.pathfind_goal_cell;
+    let peer_goal = peer.host_object(id).unwrap().motion.navigation.pathfind_goal_cell;
     let actor = owner.host_object(id).unwrap();
     assert_ne!(
         goal,
         (-1, -1),
         "aircraft goal: disabled={} waiting={} path={:?} loco={:?} appearance={:?} surfaces={} final={} adjusts={}",
         actor.is_disabled(),
-        actor.navigation.waiting_for_path,
+        actor.motion.navigation.waiting_for_path,
         actor.movement.path,
-        actor.locomotor.cur_locomotor_name,
-        actor.locomotor.loco_appearance,
-        actor.locomotor.locomotor_surfaces,
-        actor.navigation.is_final_goal,
+        actor.motion.locomotor.cur_locomotor_name,
+        actor.motion.locomotor.loco_appearance,
+        actor.motion.locomotor.locomotor_surfaces,
+        actor.motion.navigation.is_final_goal,
         actor.adjust_destinations()
     );
     assert_ne!(goal, peer_goal);
     assert_eq!(
-        pending_restored.host_object(id).unwrap().navigation.pathfind_goal_cell,
+        pending_restored.host_object(id).unwrap().motion.navigation.pathfind_goal_cell,
         goal
     );
     let goal_pos = generals_main::game_logic::pathfinding::GridPos::new(goal.0, goal.1);
@@ -587,7 +587,7 @@ fn aircraft_registered_goal_is_owned_by_its_session_and_survives_save() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
     assert!(restored.host_object(id).unwrap().host_ai_is_moving());
-    assert_eq!(restored.host_object(id).unwrap().navigation.pathfind_goal_cell, goal);
+    assert_eq!(restored.host_object(id).unwrap().motion.navigation.pathfind_goal_cell, goal);
     assert_eq!(restored.pathfinding_aircraft_goal(goal_pos), Some(id));
     for world in [&owner, &restored] {
         let mut own_goal = Vec3::new(100.0, 0.0, 150.0);
@@ -599,14 +599,14 @@ fn aircraft_registered_goal_is_owned_by_its_session_and_survives_save() {
         );
     }
     assert!(owner.unit_command_tighten_to(id, Vec3::new(150.0, 0.0, 150.0)));
-    assert_eq!(owner.host_object(id).unwrap().navigation.pathfind_goal_cell, (-1, -1));
+    assert_eq!(owner.host_object(id).unwrap().motion.navigation.pathfind_goal_cell, (-1, -1));
     assert_ne!(
         owner.pathfinding_aircraft_goal(goal_pos),
         Some(id),
         "rebuild resurrected the removed claim"
     );
-    assert_eq!(peer.host_object(id).unwrap().navigation.pathfind_goal_cell, peer_goal);
-    assert_eq!(restored.host_object(id).unwrap().navigation.pathfind_goal_cell, goal);
+    assert_eq!(peer.host_object(id).unwrap().motion.navigation.pathfind_goal_cell, peer_goal);
+    assert_eq!(restored.host_object(id).unwrap().motion.navigation.pathfind_goal_cell, goal);
 
     let mut cancelled = aircraft_world(&map);
     let cancelled_id = cancelled
@@ -615,7 +615,7 @@ fn aircraft_registered_goal_is_owned_by_its_session_and_survives_save() {
     cancelled
         .host_object_mut(cancelled_id)
         .unwrap()
-        .navigation.is_final_goal = true;
+        .motion.navigation.is_final_goal = true;
     assert!(cancelled.assign_unit_path(cancelled_id, Vec3::new(100.0, 0.0, 150.0), &[]));
     assert!(cancelled.unit_command_stop(cancelled_id).unwrap());
     for _ in 0..2 {
@@ -625,7 +625,7 @@ fn aircraft_registered_goal_is_owned_by_its_session_and_survives_save() {
         cancelled
             .host_object(cancelled_id)
             .unwrap()
-            .navigation.pathfind_goal_cell,
+            .motion.navigation.pathfind_goal_cell,
         (-1, -1)
     );
 }

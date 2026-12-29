@@ -148,13 +148,13 @@ impl ElbowRoom {
     /// to their own controllers, even while the old post remains reserved.
     fn marching_post(&self, o: &Object) -> Option<&Berth> {
         let berth = self.berths.get(&o.id)?;
-        let goal = o.navigation.requested_destination?;
+        let goal = o.motion.navigation.requested_destination?;
         (o.ai_state() == AIState::Moving
-            && !o.movement_yield.is_moving_away()
-            && !o.locomotor.moving_backwards
+            && !o.motion.movement_yield.is_moving_away()
+            && !o.motion.locomotor.moving_backwards
             && !o.is_kind_of(KindOf::Aircraft)
             && matches!(
-                o.locomotor.loco_appearance,
+                o.motion.locomotor.loco_appearance,
                 super::LocomotorAppearance::LegsTwo
                     | super::LocomotorAppearance::Treads
                     | super::LocomotorAppearance::WheelsFour
@@ -172,7 +172,7 @@ impl ElbowRoom {
     // The order has changed but the previous path may still be installed.
     // Its last node cannot steer or finish the new order, even for a pair.
     pub(super) fn awaiting_route(&self, o: &Object) -> bool {
-        o.navigation.waiting_for_path && self.on_formation_move(o)
+        o.motion.navigation.waiting_for_path && self.on_formation_move(o)
     }
 
     pub(super) fn marching(&self, o: &Object) -> bool {
@@ -256,13 +256,13 @@ impl ElbowRoom {
 /// controller. Steering can request room, but formation shortcuts and
 /// retries must not replace the leg with a plain move.
 pub(super) fn reserved_leg(o: &Object) -> bool {
-    o.navigation.is_approach_path || scripted_or_tactical_leg(o)
+    o.motion.navigation.is_approach_path || scripted_or_tactical_leg(o)
 }
 
 fn scripted_or_tactical_leg(o: &Object) -> bool {
-    o.navigation.is_exact_path
-        || o.navigation.is_attack_path
-        || o.navigation.is_safe_path
+    o.motion.navigation.is_exact_path
+        || o.motion.navigation.is_attack_path
+        || o.motion.navigation.is_safe_path
         || o.unit_ai_runtime.linked_waypoint().is_some()
 }
 
@@ -277,9 +277,9 @@ pub(super) fn hauling(o: &Object) -> bool {
 impl GameLogic {
     /// A group sets off from the front to the back, within a third of a second.
     pub(crate) fn ripple_start(&mut self, group: &[ObjectId]) {
-        let now = self.frame;
-        self.field_operations.fieldcraft.room.lingers.retain(|_, until| now < *until);
-        if group.len() < 4 || !self.motion_rules.enhanced() {
+        let now = self.timing.frame;
+        self.logistics.field_operations.fieldcraft.room.lingers.retain(|_, until| now < *until);
+        if group.len() < 4 || !self.rules.motion_rules.enhanced() {
             return;
         }
         let mut ways: Vec<(f32, ObjectId)> = group
@@ -287,8 +287,8 @@ impl GameLogic {
             .filter_map(|id| {
                 let o = self.objects.get(id)?;
                 // Deferred requests can still have an empty or superseded path.
-                let to = if self.field_operations.fieldcraft.experiment.rank_by_destination {
-                    o.navigation.requested_destination
+                let to = if self.logistics.field_operations.fieldcraft.experiment.rank_by_destination {
+                    o.motion.navigation.requested_destination
                         .or_else(|| o.movement.path.last().copied())?
                 } else {
                     *o.movement.path.last()?
@@ -303,13 +303,13 @@ impl GameLogic {
         for (rank, (_, id)) in ways.into_iter().enumerate() {
             let wait = 8. * rank as f32 / count + 2. * super::gunnery::noise(id.0, 33);
             if wait >= 1. {
-                self.field_operations.fieldcraft.room.lingers.insert(id, now + wait as u32);
+                self.logistics.field_operations.fieldcraft.room.lingers.insert(id, now + wait as u32);
             }
         }
     }
 
     pub(crate) fn is_formation_post(&self, id: ObjectId, at: Vec3) -> bool {
-        self.field_operations.fieldcraft.room.bound_for(id, at.xz())
+        self.logistics.field_operations.fieldcraft.room.bound_for(id, at.xz())
     }
 
     /// Reserve only live destinations of the issuing player's other groups.
@@ -321,7 +321,7 @@ impl GameLogic {
         destination: Vec3,
         reach: f32,
     ) {
-        for (&id, berth) in &self.field_operations.fieldcraft.room.berths {
+        for (&id, berth) in &self.logistics.field_operations.fieldcraft.room.berths {
             if berth.at.distance_squared(destination.xz()) > reach * reach {
                 continue;
             }
@@ -331,10 +331,10 @@ impl GameLogic {
             if unit.owner_player_id == Some(player)
                 && unit.ai_state() == AIState::Moving
                 && unit.is_alive()
-                && unit.contained_by.is_none()
+                && unit.transit.contained_by.is_none()
                 && !reserved_leg(unit)
                 && unit
-                    .navigation.requested_destination
+                    .motion.navigation.requested_destination
                     .is_some_and(|goal| goal.xz().distance_squared(berth.at) < 4.)
             {
                 ids.push(id);
@@ -351,19 +351,19 @@ impl GameLogic {
                     .objects
                     .get(&id)
                     .filter(|o| !o.is_kind_of(KindOf::Aircraft))?;
-                Some((id, o.navigation.requested_destination?.xz()))
+                Some((id, o.motion.navigation.requested_destination?.xz()))
             })
             .collect();
-        self.field_operations.fieldcraft.room.assign(places.into_iter());
+        self.logistics.field_operations.fieldcraft.room.assign(places.into_iter());
     }
 
     /// Retry briefly if a passing unit still occupies the return path.
     pub(super) fn go_back(&mut self) {
-        let now = self.frame;
-        let mut errands = std::mem::take(&mut self.field_operations.fieldcraft.room.errands);
+        let now = self.timing.frame;
+        let mut errands = std::mem::take(&mut self.logistics.field_operations.fieldcraft.room.errands);
         errands.retain(|&id, errand| {
             let Some(o) = self.objects.get(&id).filter(|o| {
-                o.is_alive() && o.ai_state() == AIState::Idle && o.contained_by.is_none()
+                o.is_alive() && o.ai_state() == AIState::Idle && o.transit.contained_by.is_none()
             }) else {
                 return false;
             };
@@ -372,7 +372,7 @@ impl GameLogic {
             }
             // The collision timeout lasts ten seconds even for a short sidestep.
             // Once the path is finished, a clear post can be reclaimed now.
-            if o.movement_yield.is_moving_away() && o.movement.target_position.is_some() {
+            if o.motion.movement_yield.is_moving_away() && o.movement.target_position.is_some() {
                 return true;
             }
             let at = o.get_position().xz();
@@ -380,7 +380,7 @@ impl GameLogic {
             // A second contact can interrupt that path before completion.
             if errand.tries >= 3
                 || at.distance(errand.post) < 3.
-                || (errand.back && !self.field_operations.fieldcraft.room.bound_for(id, errand.post))
+                || (errand.back && !self.logistics.field_operations.fieldcraft.room.bound_for(id, errand.post))
             {
                 return false;
             }
@@ -396,7 +396,7 @@ impl GameLogic {
             let post = errand.post;
             self.stroll(id, id, post)
         });
-        self.field_operations.fieldcraft.room.errands = errands;
+        self.logistics.field_operations.fieldcraft.room.errands = errands;
     }
 
     fn return_lane_occupied(&self, mover: &Object, at: Vec2) -> bool {
@@ -424,9 +424,9 @@ impl GameLogic {
                 };
                 (infantry || unit.is_kind_of(KindOf::Vehicle))
                     && !unit.is_kind_of(KindOf::Aircraft)
-                    && unit.pathfind_layer == mover.pathfind_layer
+                    && unit.motion.pathfind_layer == mover.motion.pathfind_layer
                     && unit.is_alive()
-                    && unit.contained_by.is_none()
+                    && unit.transit.contained_by.is_none()
                     && unit.get_position().xz().distance(at) < reach + width
             })
     }
@@ -437,28 +437,28 @@ impl GameLogic {
             .registered()
             // Even at zero ticks the reference point determines the next
             // six units of progress and the frame a driver starts yielding.
-            .filter(|(_, o)| o.blocking.standstill != (Vec3::ZERO, 0))
-            .map(|(&id, o)| (id, o.blocking.standstill.0, o.blocking.standstill.1))
+            .filter(|(_, o)| o.motion.blocking.standstill != (Vec3::ZERO, 0))
+            .map(|(&id, o)| (id, o.motion.blocking.standstill.0, o.motion.blocking.standstill.1))
             .collect();
         room.held_up.sort_unstable_by_key(|h| h.0);
         room.spins = self
             .objects
             .registered()
-            .filter(|(_, o)| o.blocking.spin.1 != 0. && o.blocking.spin.0 + 1 >= self.frame)
-            .map(|(&id, o)| (id, o.blocking.spin.0, o.blocking.spin.1))
+            .filter(|(_, o)| o.motion.blocking.spin.1 != 0. && o.motion.blocking.spin.0 + 1 >= self.timing.frame)
+            .map(|(&id, o)| (id, o.motion.blocking.spin.0, o.motion.blocking.spin.1))
             .collect();
         room.spins.sort_unstable_by_key(|s| s.0);
     }
 
     pub(crate) fn restore_held_up(&mut self) {
-        for (id, at, ticks) in std::mem::take(&mut self.field_operations.fieldcraft.room.held_up) {
+        for (id, at, ticks) in std::mem::take(&mut self.logistics.field_operations.fieldcraft.room.held_up) {
             if let Some(o) = self.objects.get_mut(&id) {
-                o.blocking.standstill = (at, ticks);
+                o.motion.blocking.standstill = (at, ticks);
             }
         }
-        for (id, frame, rate) in std::mem::take(&mut self.field_operations.fieldcraft.room.spins) {
+        for (id, frame, rate) in std::mem::take(&mut self.logistics.field_operations.fieldcraft.room.spins) {
             if let Some(o) = self.objects.get_mut(&id) {
-                o.blocking.spin = (frame, rate);
+                o.motion.blocking.spin = (frame, rate);
             }
         }
     }

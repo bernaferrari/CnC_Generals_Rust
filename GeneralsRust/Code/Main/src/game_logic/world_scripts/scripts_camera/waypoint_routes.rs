@@ -10,7 +10,7 @@ impl GameLogic {
         path_label: &str,
         from: Vec3,
     ) -> Option<WaypointRoute> {
-        let owner = self.world_services.terrain();
+        let owner = self.services.world_services.terrain();
         let terrain = owner.read().expect("receiving waypoint graph");
         let pos = Vec3::new(from.x, from.z, from.y);
         terrain

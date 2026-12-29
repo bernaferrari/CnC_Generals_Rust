@@ -53,7 +53,7 @@ impl PathfindingSystem {
         // (skip Immobile — cannot path around terrain blockage).
         if let Some(atk) = attacker {
             if !atk.is_kind_of(KindOf::Immobile) {
-                let has_weapon = atk.weapon.is_some() || atk.secondary_weapon.is_some();
+                let has_weapon = atk.armament.weapon.is_some() || atk.armament.secondary_weapon.is_some();
                 if has_weapon {
                     // leftover Weapon::is_clear_goal_firing_line_of_sight_terrain
                     // uses GeometryInfo::getMaxHeightAbovePosition as the eye.
@@ -79,11 +79,11 @@ impl PathfindingSystem {
         if let Some(atk) = attacker {
             skip_ids[skip_len] = atk.id.0;
             skip_len += 1;
-            if let Some(c) = atk.contained_by {
+            if let Some(c) = atk.transit.contained_by {
                 skip_ids[skip_len] = c.0;
                 skip_len += 1;
             }
-            if let Some(p) = atk.producer_id {
+            if let Some(p) = atk.work.producer_id {
                 skip_ids[skip_len] = p.0;
                 skip_len += 1;
             }
@@ -91,7 +91,7 @@ impl PathfindingSystem {
         if let Some(v) = victim {
             skip_ids[skip_len] = v.id.0;
             skip_len += 1;
-            if let Some(p) = v.producer_id {
+            if let Some(p) = v.work.producer_id {
                 skip_ids[skip_len] = p.0;
                 skip_len += 1;
             }
@@ -130,7 +130,7 @@ impl PathfindingSystem {
         let h = if geom.authored {
             geom.max_height_above_position()
         } else {
-            obj.selection_radius.max(1.0)
+            obj.display.selection_radius.max(1.0)
         };
         pos_y + h
     }

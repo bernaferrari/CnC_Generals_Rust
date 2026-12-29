@@ -23,7 +23,7 @@ fn owner_world(singleton: bool) -> (GameLogic, u32, ObjectId) {
     );
     let mut template = ThingTemplate::new("OwnedTeamMember");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let unit = world
         .create_object_for_player("OwnedTeamMember", 1, Vec3::ZERO)
         .unwrap();
@@ -42,8 +42,8 @@ fn owner_world(singleton: bool) -> (GameLogic, u32, ObjectId) {
     factory.replace_team_prototype(prototype);
     drop(factory);
     let member = world.host_object_mut(unit).unwrap();
-    member.team_instance_name = "DeleteTeam".into();
-    member.team_instance_id = Some(id);
+    member.identity.team_instance_name = "DeleteTeam".into();
+    member.identity.team_instance_id = Some(id);
     (world, id, unit)
 }
 
@@ -161,10 +161,10 @@ fn actual_ai_disband_purges_preceding_current_and_following_borrowed_players() {
                         ai.team_ready_queue.push_back(survivor);
                     }
                 }
-                world.ai_manager.ai_players.insert(pid, ai);
+                world.behavior.ai_manager.ai_players.insert(pid, ai);
             }
             AIManager::update_owned(&mut world, 1.0);
-            for (&pid, ai) in &world.ai_manager.ai_players {
+            for (&pid, ai) in &world.behavior.ai_manager.ai_players {
                 assert!(
                     ai.team_queue
                         .iter()
@@ -194,7 +194,7 @@ fn actual_ai_disband_purges_preceding_current_and_following_borrowed_players() {
                     .is_some()
             );
             // Preserve the separate legacy no-identity notification adapter.
-            let peer = world.ai_manager.ai_players.get_mut(&0).unwrap();
+            let peer = world.behavior.ai_manager.ai_players.get_mut(&0).unwrap();
             peer.ai_pre_team_destroy(None, "DeleteTeam");
             for queue in [&peer.team_queue, &peer.team_ready_queue] {
                 assert_eq!(
@@ -213,7 +213,7 @@ fn actual_ai_disband_purges_preceding_current_and_following_borrowed_players() {
                     .is_none()
             );
             assert_eq!(
-                world.host_object(unit).unwrap().team_instance_name,
+                world.host_object(unit).unwrap().identity.team_instance_name,
                 "teamTeamOwner"
             );
             let factory = world.team_factory.lock().unwrap();
@@ -243,7 +243,7 @@ fn actual_ai_disband_purges_preceding_current_and_following_borrowed_players() {
                     .is_some()
             );
             assert_eq!(
-                second.host_object(other_unit).unwrap().team_instance_name,
+                second.host_object(other_unit).unwrap().identity.team_instance_name,
                 "DeleteTeam"
             );
             assert!(world.take_ai_team_destroy_notifications().is_empty());
@@ -259,11 +259,11 @@ fn an_expired_reinforcement_request_preserves_the_receiving_squad() {
     let request = ai.team_queue.front_mut().unwrap();
     request.reinforcement = true;
     request.work_orders = vec![AIWorkOrder::new("OwnedTeamMember".into(), 1, 0)];
-    world.ai_manager.ai_players.insert(1, ai);
-    world.frame = 30;
+    world.behavior.ai_manager.ai_players.insert(1, ai);
+    world.timing.frame = 30;
     world.check_owned_ai_queued_teams(1, 1.);
-    let ai = &world.ai_manager.ai_players[&1];
+    let ai = &world.behavior.ai_manager.ai_players[&1];
     assert!(ai.team_queue.is_empty() && ai.team_ready_queue.is_empty());
     assert_eq!(ai.instance_member_ids(Some(id)), vec![unit.0]);
-    assert_eq!(world.host_object(unit).unwrap().team_instance_id, Some(id));
+    assert_eq!(world.host_object(unit).unwrap().identity.team_instance_id, Some(id));
 }

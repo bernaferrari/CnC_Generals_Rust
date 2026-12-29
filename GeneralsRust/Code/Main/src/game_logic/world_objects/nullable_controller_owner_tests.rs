@@ -17,7 +17,7 @@ fn actual_no_team_admission_stays_controllerless_beside_a_same_faction_player_an
     let mut own = world();
     let mut peer = world();
     let id = ObjectId(1);
-    let object = Object::new(own.templates["ControllerProbe"].clone(), id, Team::USA);
+    let object = Object::new(own.definitions.templates["ControllerProbe"].clone(), id, Team::USA);
     assert_eq!(own.try_add_object(object).unwrap(), id);
     let owned = peer
         .create_object_for_player("ControllerProbe", 1, Vec3::ZERO)
@@ -27,21 +27,21 @@ fn actual_no_team_admission_stays_controllerless_beside_a_same_faction_player_an
         "same raw ID in the receiving peer is an independent birth"
     );
     let object = own.objects.get(&id).unwrap();
-    assert_eq!(object.team_instance_id, None);
+    assert_eq!(object.identity.team_instance_id, None);
     assert_eq!(object.owner_player_id, None);
     assert_eq!(own.player_owner_for_host_object(object), None);
     assert_eq!(own.player_owner_for_event(None, Team::USA), None);
     assert!(!own.is_object_locally_controlled(id));
     assert!(peer.is_object_locally_controlled(owned));
     assert_eq!(
-        own.players[&1].power_produced, 0,
+        own.roster.players[&1].power_produced, 0,
         "NoTeam never entered Player influence"
     );
     assert_eq!(
         peer.player_owner_for_host_object(&peer.objects[&owned]),
         Some(1)
     );
-    assert_eq!(peer.players[&1].power_produced, 10);
+    assert_eq!(peer.roster.players[&1].power_produced, 10);
 }
 
 #[test]
@@ -56,14 +56,14 @@ fn deferred_missing_controller_never_rebinds_to_another_same_faction_player() {
 fn actual_encoded_no_team_controller_continuation_does_not_acquire_a_peer_faction_owner() {
     let mut source = world();
     let id = ObjectId(1);
-    let mut object = Object::new(source.templates["ControllerProbe"].clone(), id, Team::USA);
+    let mut object = Object::new(source.definitions.templates["ControllerProbe"].clone(), id, Team::USA);
     // External completed-object ingress requires the same prebirth lifecycle
     // initialization used by the receiving factory, including an empty roster.
     object.bind_native_lifecycle(
-        source.frame,
-        &source.logic_random,
-        source.draw_effects.native_hulk_max_lifetime_override,
-        source.combat_rules.weapon_definitions.as_ref(),
+        source.timing.frame,
+        &source.timing.logic_random,
+        source.view.draw_effects.native_hulk_max_lifetime_override,
+        source.rules.combat_rules.weapon_definitions.as_ref(),
     );
     source.try_add_object(object).unwrap();
     let builder = crate::save_load::SnapshotBuilder::new();
@@ -81,17 +81,17 @@ fn actual_encoded_no_team_controller_continuation_does_not_acquire_a_peer_factio
     assert_eq!(peer_id, id);
     for world in [&source, &restored] {
         let object = &world.objects[&id];
-        assert_eq!(object.team_instance_id, None);
+        assert_eq!(object.identity.team_instance_id, None);
         assert_eq!(object.owner_player_id, None);
         assert_eq!(world.player_owner_for_host_object(object), None);
         assert!(!world.is_object_locally_controlled(id));
-        assert_eq!(world.players[&1].power_produced, 0);
+        assert_eq!(world.roster.players[&1].power_produced, 0);
     }
     assert_eq!(
         peer.player_owner_for_host_object(&peer.objects[&id]),
         Some(1)
     );
-    assert_eq!(peer.players[&1].power_produced, 10);
+    assert_eq!(peer.roster.players[&1].power_produced, 10);
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn exact_controller_identity_survives_inactive_and_different_faction_observation
         receiving.player_owner_for_host_object(&receiving.objects[&id]),
         Some(1)
     );
-    receiving.players.get_mut(&1).unwrap().is_alive = false;
+    receiving.roster.players.get_mut(&1).unwrap().is_alive = false;
     assert_eq!(
         receiving.player_owner_for_host_object(&receiving.objects[&id]),
         Some(1)

@@ -126,19 +126,19 @@ impl FactoryTools {
             || engine.presentation_or_boot_in_replay_game()
             || !engine.native_bar_visible()
             || !engine.host_effective_input_enabled()
-            || engine.pending_structure_placement.is_some()
-            || engine.pending_map_command.is_some()
+            || engine.orders.pending_structure_placement.is_some()
+            || engine.orders.pending_map_command.is_some()
         {
             return false;
         }
         let Some(frame) = engine.last_presentation_frame.as_ref() else {
             return false;
         };
-        if !frame.local_is_alive {
+        if !frame.local.is_alive {
             return false;
         }
-        let player = frame.local_player_id;
-        let session = (engine.host_direct_visual_world_epoch, player);
+        let player = frame.local.player_id;
+        let session = (engine.render.host_direct_visual_world_epoch, player);
         let selected = engine.ui_selected_ids(player);
         if selected.is_empty()
             || (copy && selected.len() != 1)
@@ -166,7 +166,7 @@ impl FactoryTools {
                 .find(|item| {
                     !item.is_upgrade
                         && engine
-                            .production_loops
+                            .orders.production_loops
                             .enabled(session, source.id, &item.template_name)
                 })
                 .map(|item| item.template_name.clone());
@@ -216,8 +216,8 @@ impl FactoryTools {
                     .presentation_ro(id)
                     .is_some_and(|o| repeat_compatible(o, template))
                 {
-                    if !engine.production_loops.enabled(session, id, template) {
-                        engine.production_loops.toggle(session, id, template);
+                    if !engine.orders.production_loops.enabled(session, id, template) {
+                        engine.orders.production_loops.toggle(session, id, template);
                     }
                     applied += 1;
                 }
@@ -260,19 +260,19 @@ impl FactoryTools {
             || engine.presentation_or_boot_in_replay_game()
             || !engine.native_bar_visible()
             || !engine.lookat_input_enabled()
-            || engine.chat_panel.is_open()
-            || engine.game_client.diplomacy().is_active()
-            || engine.control_bar.get_science_state().is_visible
-            || engine.pending_structure_placement.is_some()
-            || engine.pending_map_command.is_some()
+            || engine.control.chat_panel.is_open()
+            || engine.control.game_client.diplomacy().is_active()
+            || engine.control.control_bar.get_science_state().is_visible
+            || engine.orders.pending_structure_placement.is_some()
+            || engine.orders.pending_map_command.is_some()
         {
             return None;
         }
         let frame = engine
             .last_presentation_frame
             .as_ref()
-            .filter(|f| f.local_is_alive)?;
-        let session = (engine.host_direct_visual_world_epoch, frame.local_player_id);
+            .filter(|f| f.local.is_alive)?;
+        let session = (engine.render.host_direct_visual_world_epoch, frame.local.player_id);
         let camera = engine.displayed_camera();
         let transform = camera.projection_matrix * engine.displayed_view_matrix();
         let (dw, dh) = camera.viewport.display_size();
@@ -396,7 +396,7 @@ impl FactoryTools {
             let repeat = o.production.queue.iter().any(|item| {
                 !item.is_upgrade
                     && engine
-                        .production_loops
+                        .orders.production_loops
                         .enabled(session, o.id, &item.template_name)
             });
             badge(cx, cy, label, color, suffix, repeat, progress(o));
@@ -404,12 +404,12 @@ impl FactoryTools {
         // Inspect only published effects. No live unit lookup, extra physics
         // tick, or probe through fog when Option is held on the Mac.
         #[cfg(feature = "game_client")]
-        if let Some(air) = &frame.airborne {
+        if let Some(air) = &frame.effects.airborne {
             use crate::fow_rendering::PresentationFowGrid;
-            let env = &engine.world_environment;
+            let env = &engine.effects.world_environment;
             let mut labels = Vec::<(f32, f32, &'static str)>::new();
             let mut mark = |at: Vec3, label: &'static str, color| {
-                if labels.len() >= 16 || frame.fow_grid.state_at_world_xy(at.x, at.z)
+                if labels.len() >= 16 || frame.visibility.fow_grid.state_at_world_xy(at.x, at.z)
                     != PresentationFowGrid::CELL_VISIBLE { return; }
                 let Some((cx, cy)) = project(at) else { return };
                 if labels.iter().any(|&(a, b, kind)| kind == label

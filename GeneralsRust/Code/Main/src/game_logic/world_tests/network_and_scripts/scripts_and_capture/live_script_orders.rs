@@ -14,13 +14,13 @@ fn live_host_injects_completed_waypoint_labels_and_shroud_discovered_by() {
     logic.add_player(Player::new(2, Team::China, "PlyrChina", false));
     let mut t = ThingTemplate::new("NamedScout");
     t.set_health(100.0);
-    logic.templates.insert("NamedScout".into(), t);
+    logic.definitions.templates.insert("NamedScout".into(), t);
     let id = logic
         .create_object_for_player("NamedScout", 2, Vec3::new(10.0, 0.0, 20.0))
         .expect("unit");
     if let Some(o) = logic.host_object_mut(id) {
-        o.name = "MapNamedScout".into();
-        o.navigation.completed_waypoint_labels = vec!["HeroPath".into()];
+        o.identity.name = "MapNamedScout".into();
+        o.motion.navigation.completed_waypoint_labels = vec!["HeroPath".into()];
     }
     {
         let shroud_manager = get_shroud_manager();
@@ -29,7 +29,7 @@ fn live_host_injects_completed_waypoint_labels_and_shroud_discovered_by() {
         shroud.set_host_object_shroud_status(2, id.0, ObjectShroudStatus::Clear);
     }
     logic.inject_host_script_query_snapshot();
-    let obj = gamelogic::scripting::HostScriptQuery::of(&logic.world_services).host_script_query_object("MapNamedScout").expect("snapshot");
+    let obj = gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_script_query_object("MapNamedScout").expect("snapshot");
     assert_eq!(obj.waypoint_labels, vec!["HeroPath".to_string()]);
     assert!(
         obj.discovered_by
@@ -44,7 +44,7 @@ fn live_host_injects_completed_waypoint_labels_and_shroud_discovered_by() {
         "shrouded player must not discover"
     );
     assert_eq!(
-        gamelogic::scripting::HostScriptQuery::of(&logic.world_services).host_script_query_object_by_id(id.0).map(|o| o.id),
+        gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_script_query_object_by_id(id.0).map(|o| o.id),
         Some(id.0)
     );
     assert!(OBJECT_REGISTRY.is_empty());
@@ -71,7 +71,7 @@ fn live_named_and_skirmish_conditions_use_receiving_driver() {
         let mut template = ThingTemplate::new("NamedCannon");
         template.set_health(1000.0);
         template.set_authored_ai_update_interface(Some(true));
-        logic.templates.insert("NamedCannon".into(), template);
+        logic.definitions.templates.insert("NamedCannon".into(), template);
         let team_id = {
             let mut factory = logic.team_factory.lock().unwrap();
             factory
@@ -102,7 +102,7 @@ fn live_named_and_skirmish_conditions_use_receiving_driver() {
             .unwrap();
         assert!(logic.set_host_object_name(id, "ParticleCannon"));
         if completed {
-            logic.host_object_mut(id).unwrap().navigation.completed_waypoint_labels =
+            logic.host_object_mut(id).unwrap().motion.navigation.completed_waypoint_labels =
                 vec!["HeroPath".into(), String::new(), "OtherPath".into()];
         }
         logic.install_owned_script_engine(ScriptEngine::new_in_published_world().unwrap());
@@ -164,7 +164,7 @@ fn live_named_and_skirmish_conditions_use_receiving_driver() {
     let (mut peer, peer_id) = world(false);
     assert_eq!(id, peer_id);
     assert_eq!(
-        logic.host_object(id).unwrap().team_instance_name,
+        logic.host_object(id).unwrap().identity.team_instance_name,
         "USA_Superweapons"
     );
     logic
@@ -234,7 +234,7 @@ fn live_named_set_attitude_updates_the_receiving_ai() {
     let mut template = ThingTemplate::new("Hero");
     template.set_health(100.0);
     template.set_authored_ai_update_interface(Some(true));
-    logic.templates.insert("Hero".into(), template);
+    logic.definitions.templates.insert("Hero".into(), template);
     let id = logic
         .create_object("Hero", Team::USA, Vec3::new(8.0, 0.0, 4.0))
         .expect("hero");
@@ -275,18 +275,18 @@ fn live_set_stopping_distance_arrives_at_scripted_band() {
     t.add_kind_of(KindOf::Infantry);
     t.set_health(100.0);
     t.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
-    logic.templates.insert("Scout".into(), t);
+    logic.definitions.templates.insert("Scout".into(), t);
     let id = logic
         .create_object("Scout", Team::USA, Vec3::ZERO)
         .expect("scout");
     assert!(logic.set_host_object_name(id, "Scout"));
     assert!(logic.add_receiving_named_script_object(id));
     let object = logic.host_object_mut(id).unwrap();
-    assert!(object.locomotor.selected_locomotor_definition.is_some());
+    assert!(object.motion.locomotor.selected_locomotor_definition.is_some());
     object.request_path(Vec3::new(10.0, 0.0, 0.0), None);
 
     execute_script_stopping_distance(&mut logic, "Scout", 25.0);
-    assert_eq!(logic.host_object(id).unwrap().navigation.close_enough_dist, Some(25.0));
+    assert_eq!(logic.host_object(id).unwrap().motion.navigation.close_enough_dist, Some(25.0));
     let _ = logic.update_movement(&[id], 1.0 / 30.0);
     assert!(
         logic.host_object(id).unwrap().movement.target_position.is_none(),
@@ -296,7 +296,7 @@ fn live_set_stopping_distance_arrives_at_scripted_band() {
     for distance in [0.25, f32::NAN] {
         execute_script_stopping_distance(&mut logic, "Scout", distance);
         assert_eq!(
-            logic.host_object(id).unwrap().navigation.close_enough_dist,
+            logic.host_object(id).unwrap().motion.navigation.close_enough_dist,
             Some(25.0),
             "C++ only writes stoppingDistance >= 0.5"
         );
@@ -309,7 +309,7 @@ fn live_set_stopping_distance_requires_a_current_locomotor() {
     let mut scout = ThingTemplate::new("StopDistRanger");
     scout.add_kind_of(KindOf::Infantry);
     scout.set_health(100.0);
-    logic.templates.insert("StopDistRanger".into(), scout);
+    logic.definitions.templates.insert("StopDistRanger".into(), scout);
     let id = logic
         .create_object("StopDistRanger", Team::USA, Vec3::ZERO)
         .expect("ranger");
@@ -317,12 +317,12 @@ fn live_set_stopping_distance_requires_a_current_locomotor() {
     assert!(logic.add_receiving_named_script_object(id));
     let object = logic.host_object_mut(id).unwrap();
     assert!(object.has_ai_update_interface());
-    assert!(object.locomotor.selected_locomotor_definition.is_none());
-    object.navigation.close_enough_dist = Some(6.0);
+    assert!(object.motion.locomotor.selected_locomotor_definition.is_none());
+    object.motion.navigation.close_enough_dist = Some(6.0);
 
     execute_script_stopping_distance(&mut logic, "ScoutWithoutLocomotor", 25.0);
 
-    assert_eq!(logic.host_object(id).unwrap().navigation.close_enough_dist, Some(6.0));
+    assert_eq!(logic.host_object(id).unwrap().motion.navigation.close_enough_dist, Some(6.0));
 }
 
 #[test]
@@ -339,15 +339,15 @@ fn live_named_enter_and_exit_all_drain_ai_enter_evacuate() {
         let mut ranger = ThingTemplate::new("GarrEnterRanger");
         ranger.add_kind_of(KindOf::Infantry).set_health(100.0);
         ranger.set_authored_ai_update_interface(Some(true));
-        ranger.transport_slot_count = Some(1);
-        logic.templates.insert("GarrEnterRanger".into(), ranger);
+        ranger.transport.transport_slot_count = Some(1);
+        logic.definitions.templates.insert("GarrEnterRanger".into(), ranger);
         let mut humvee = ThingTemplate::new("GarrEnterHumvee");
         humvee
             .add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Transport)
             .set_health(400.0);
         humvee.set_authored_ai_update_interface(Some(true));
-        humvee.contain_module = crate::game_logic::ContainModuleMetadata {
+        humvee.transport.contain_module = crate::game_logic::ContainModuleMetadata {
             kind: crate::game_logic::ContainModuleKind::Transport,
             slots: Some(8),
             admission: crate::game_logic::ContainAdmission::InfantryOnly,
@@ -355,17 +355,17 @@ fn live_named_enter_and_exit_all_drain_ai_enter_evacuate() {
             allow_allies_inside: true,
             ..Default::default()
         };
-        logic.templates.insert("GarrEnterHumvee".into(), humvee);
+        logic.definitions.templates.insert("GarrEnterHumvee".into(), humvee);
         let infantry = logic
             .create_object_for_player("GarrEnterRanger", 1, Vec3::new(50.0 + offset, 0.0, 50.0))
             .unwrap();
         let transport = logic
             .create_object_for_player("GarrEnterHumvee", 1, Vec3::new(80.0 + offset, 0.0, 50.0))
             .unwrap();
-        logic.host_object_mut(infantry).unwrap().name = "NamedRanger".into();
+        logic.host_object_mut(infantry).unwrap().identity.name = "NamedRanger".into();
         let unit = logic.host_object_mut(transport).unwrap();
-        unit.name = "NamedHumvee".into();
-        unit.passengers.max_transport = 8;
+        unit.identity.name = "NamedHumvee".into();
+        unit.transit.passengers.max_transport = 8;
         (logic, infantry, transport)
     }
     fn execute(logic: &mut GameLogic, kind: ScriptActionType, names: &[&str]) {
@@ -397,9 +397,9 @@ fn live_named_enter_and_exit_all_drain_ai_enter_evacuate() {
         logic
             .host_object_mut(transport)
             .unwrap()
-            .occupants
+            .transit.occupants
             .push(infantry);
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (infantry, fixture_partition_infantry) =
             logic.host_object_and_partition_mut(infantry).unwrap();
         infantry.set_contained_by_with_partition_owner(
@@ -412,7 +412,7 @@ fn live_named_enter_and_exit_all_drain_ai_enter_evacuate() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        infantry.target = None;
+        infantry.targeting.target = None;
     }
     let (mut logic, infantry, transport) = world(0.0);
     let (mut foreign, foreign_infantry, foreign_transport) = world(100.0);
@@ -433,24 +433,24 @@ fn live_named_enter_and_exit_all_drain_ai_enter_evacuate() {
     );
     let infantry_after = logic.host_object(infantry).expect("infantry after enter");
     assert_eq!(
-        infantry_after.target,
+        infantry_after.targeting.target,
         Some(transport),
         "NAMED_ENTER_NAMED must issue the owning aiEnter"
     );
     assert_eq!(infantry_after.ai_state(), AIState::Entering);
-    assert_eq!(infantry_after.navigation.formation_id, 37);
-    assert_eq!(infantry_after.navigation.formation_offset, glam::Vec2::new(3.0, 7.0));
+    assert_eq!(infantry_after.motion.navigation.formation_id, 37);
+    assert_eq!(infantry_after.motion.navigation.formation_offset, glam::Vec2::new(3.0, 7.0));
     assert_eq!(
         infantry_after.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
-    assert_eq!(foreign.host_object(foreign_infantry).unwrap().target, None);
+    assert_eq!(foreign.host_object(foreign_infantry).unwrap().targeting.target, None);
     assert_eq!(
         foreign.host_object(foreign_infantry).unwrap().ai_state(),
         AIState::Idle
     );
     assert_eq!(
-        foreign.host_object(foreign_infantry).unwrap().contained_by,
+        foreign.host_object(foreign_infantry).unwrap().transit.contained_by,
         Some(foreign_transport)
     );
     // Explicit stage setup retains the existing enter-order/evacuation contract;
@@ -464,22 +464,22 @@ fn live_named_enter_and_exit_all_drain_ai_enter_evacuate() {
         AIState::Exiting
     );
     assert_eq!(
-        logic.host_object(infantry).unwrap().contained_by,
+        logic.host_object(infantry).unwrap().transit.contained_by,
         Some(transport)
     );
     logic.update_owned_passenger_exit(infantry).unwrap();
     let infantry_after_exit = logic.host_object(infantry).expect("infantry after exit");
     assert!(
-        infantry_after_exit.contained_by.is_none(),
+        infantry_after_exit.transit.contained_by.is_none(),
         "NAMED_EXIT_ALL must issue the owning aiEvacuate"
     );
-    assert!(logic.host_object(transport).unwrap().occupants.is_empty());
+    assert!(logic.host_object(transport).unwrap().transit.occupants.is_empty());
     assert_eq!(
-        foreign.host_object(foreign_transport).unwrap().occupants,
+        foreign.host_object(foreign_transport).unwrap().transit.occupants,
         vec![foreign_infantry]
     );
     assert_eq!(
-        foreign.host_object(foreign_infantry).unwrap().contained_by,
+        foreign.host_object(foreign_infantry).unwrap().transit.contained_by,
         Some(foreign_transport)
     );
     assert_eq!(
@@ -495,15 +495,15 @@ fn live_named_enter_and_exit_all_drain_ai_enter_evacuate() {
         &["Absent", "NamedHumvee"],
     );
     execute(&mut logic, ScriptActionType::NamedExitAll, &["Absent"]);
-    assert!(logic.host_object(transport).unwrap().occupants.is_empty());
+    assert!(logic.host_object(transport).unwrap().transit.occupants.is_empty());
     logic.reset();
     drop(logic);
     assert_eq!(
-        foreign.host_object(foreign_transport).unwrap().occupants,
+        foreign.host_object(foreign_transport).unwrap().transit.occupants,
         vec![foreign_infantry]
     );
     assert_eq!(
-        foreign.host_object(foreign_infantry).unwrap().contained_by,
+        foreign.host_object(foreign_infantry).unwrap().transit.contained_by,
         Some(foreign_transport)
     );
 }
@@ -526,11 +526,11 @@ fn live_team_garrison_specific_building_drains_ai_enter() {
         let mut ranger = ThingTemplate::new("GarrBunkRanger");
         ranger.add_kind_of(KindOf::Infantry);
         ranger.set_health(100.0);
-        logic.templates.insert("GarrBunkRanger".into(), ranger);
+        logic.definitions.templates.insert("GarrBunkRanger".into(), ranger);
         let mut bunker_t = ThingTemplate::new("GarrBunk");
         bunker_t.add_kind_of(KindOf::Structure);
         bunker_t.set_health(800.0);
-        logic.templates.insert("GarrBunk".into(), bunker_t);
+        logic.definitions.templates.insert("GarrBunk".into(), bunker_t);
 
         let team_id = {
             let mut factory = logic.team_factory.lock().unwrap();
@@ -566,7 +566,7 @@ fn live_team_garrison_specific_building_drains_ai_enter() {
             .unwrap()
             .expect("infantry on actual receiving Team");
         assert_eq!(
-            logic.host_object(infantry).unwrap().team_instance_id,
+            logic.host_object(infantry).unwrap().identity.team_instance_id,
             Some(team_id)
         );
         assert!(logic
@@ -583,11 +583,11 @@ fn live_team_garrison_specific_building_drains_ai_enter() {
             .create_object("GarrBunk", Team::USA, Vec3::new(60.0, 0.0, 20.0))
             .expect("bunker");
         let obj = logic.host_object_mut(bunker).unwrap();
-        obj.name = "NamedBunker".into();
+        obj.identity.name = "NamedBunker".into();
         obj.owner_player_id = Some(1);
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.max_garrison = 5;
-        obj.building_data = Some(Box::new(bd));
+        obj.work.building_data = Some(Box::new(bd));
         logic.initialize_receiving_named_cache_for_fixture();
         (logic, infantry, bunker)
     }
@@ -630,7 +630,7 @@ fn live_team_garrison_specific_building_drains_ai_enter() {
     assert_eq!(first_bunker, second_bunker, "same-ID control");
     execute_team_garrison(&mut first);
     assert_eq!(
-        first.host_object(first_infantry).unwrap().target,
+        first.host_object(first_infantry).unwrap().targeting.target,
         Some(first_bunker)
     );
     assert_eq!(
@@ -640,16 +640,16 @@ fn live_team_garrison_specific_building_drains_ai_enter() {
     assert!(second
         .host_object(second_infantry)
         .unwrap()
-        .target
+        .targeting.target
         .is_none());
     assert!(second
         .host_object(second_infantry)
         .unwrap()
-        .occupants
+        .transit.occupants
         .is_empty());
     execute_team_garrison(&mut second);
     assert_eq!(
-        second.host_object(second_infantry).unwrap().target,
+        second.host_object(second_infantry).unwrap().targeting.target,
         Some(second_bunker)
     );
     assert_eq!(
@@ -657,7 +657,7 @@ fn live_team_garrison_specific_building_drains_ai_enter() {
         AIState::Entering
     );
     assert_eq!(
-        first.host_object(first_infantry).unwrap().target,
+        first.host_object(first_infantry).unwrap().targeting.target,
         Some(first_bunker)
     );
     assert!(OBJECT_REGISTRY.is_empty());
@@ -681,7 +681,7 @@ fn live_team_garrison_nearest_preserves_roster_order_for_membership() {
         .set_health(100.0)
         .set_authored_ai_update_interface(Some(true));
     logic
-        .templates
+        .definitions.templates
         .insert(infantry_template.name.clone(), infantry_template);
     let mut bunker_template = ThingTemplate::new("RosterOrderBunker");
     bunker_template
@@ -689,7 +689,7 @@ fn live_team_garrison_nearest_preserves_roster_order_for_membership() {
         .add_kind_of(KindOf::Selectable)
         .set_health(800.0);
     logic
-        .templates
+        .definitions.templates
         .insert(bunker_template.name.clone(), bunker_template);
 
     // The lower-ID infantry is deliberately second in the admitted Team roster.
@@ -702,7 +702,7 @@ fn live_team_garrison_nearest_preserves_roster_order_for_membership() {
     let bunker = logic
         .create_object_for_player("RosterOrderBunker", 1, Vec3::new(12.0, 0.0, 20.0))
         .unwrap();
-    logic.host_object_mut(bunker).unwrap().building_data = Some({
+    logic.host_object_mut(bunker).unwrap().work.building_data = Some({
         let mut data = BuildingData::new(BuildingType::Bunker);
         data.max_garrison = 1;
         Box::new(data)
@@ -716,7 +716,7 @@ fn live_team_garrison_nearest_preserves_roster_order_for_membership() {
         factory.create_team("RosterOrderTeam").unwrap()
     };
     for id in [first_by_roster, first_by_id] {
-        logic.host_object_mut(id).unwrap().team_instance_name = "RosterOrderTeam".into();
+        logic.host_object_mut(id).unwrap().identity.team_instance_name = "RosterOrderTeam".into();
     }
     // C++ Object::setTeam prepends each member (Object.cpp:849), so the
     // head-of-list roster order is the reverse of admission order. The C++
@@ -744,16 +744,16 @@ fn live_team_garrison_nearest_preserves_roster_order_for_membership() {
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_with_services(&logic.world_services).unwrap();
+    let engine = ScriptEngine::new_with_services(&logic.services.world_services).unwrap();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
     logic.update_local_script_engine_with_owner(&engine).unwrap();
 
     assert_eq!(
-        logic.host_object(first_by_roster).unwrap().target,
+        logic.host_object(first_by_roster).unwrap().targeting.target,
         Some(bunker),
         "Team roster order chooses the first unit for the only garrison slot"
     );
-    assert!(logic.host_object(first_by_id).unwrap().target.is_none());
+    assert!(logic.host_object(first_by_id).unwrap().targeting.target.is_none());
 }

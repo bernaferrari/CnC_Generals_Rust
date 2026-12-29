@@ -4,7 +4,7 @@ use super::*;
 pub(super) fn freeze_projectile_streams(logic: &GameLogic) -> Vec<PresentationProjectileStream> {
     // GunfireTracker::hoses renders enhanced streams. Skip the simulation
     // snapshot entirely, including the copy of every stream's points.
-    if logic.motion_rules.enhanced() {
+    if logic.rules.motion_rules.enhanced() {
         return Vec::new();
     }
     logic
@@ -12,7 +12,7 @@ pub(super) fn freeze_projectile_streams(logic: &GameLogic) -> Vec<PresentationPr
         .into_iter()
         .map(|(shooter_id, stream_name, points, target_id)| {
             let authored = logic
-                .object_content.receiving_module_content
+                .definitions.object_content.receiving_module_content
                 .as_ref()
                 .and_then(|content| content.admitted_template(&stream_name))
                 .and_then(|template| {
@@ -54,11 +54,11 @@ pub(super) fn freeze_weapon_lasers(logic: &GameLogic) -> Vec<PresentationLaserBe
     let mut laser_beams = Vec::with_capacity(active_lasers.len());
     // Weapon.ini LaserName residual beams (combat fire path).
     if !active_lasers.is_empty() {
-        let terrain = crate::read_or_recover(logic.world_services.terrain());
+        let terrain = crate::read_or_recover(logic.services.world_services.terrain());
         let geometry = terrain.geometry();
         for (i, l) in active_lasers
             .iter()
-            .filter(|l| l.is_active_at(logic.frame))
+            .filter(|l| l.is_active_at(logic.timing.frame))
             .enumerate()
         {
             let mid = Vec3::new(
@@ -172,7 +172,7 @@ pub(super) fn freeze_events(
     }
     // FireSound loop drain is a sibling of attack_log (not nested).
     // Nested drain only ran when attack_log was non-empty and could drop loops.
-    for ev in logic.combat_system.fire_sound_loop_events.take_completed() {
+    for ev in logic.weapons.combat_system.fire_sound_loop_events.take_completed() {
         if ev.start {
             events.push(PresentationEvent::WeaponFireLoopStarted {
                 unit: ev.unit,

@@ -55,11 +55,11 @@ impl Starter {
 
     fn fill_missing_vision(&self, template: &mut ThingTemplate) {
         // A blind starter cannot reveal its own base to the construction AI.
-        if template.sight_range <= 0.0 {
-            template.sight_range = self.vision;
+        if template.vision.sight_range <= 0.0 {
+            template.vision.sight_range = self.vision;
         }
-        if self.structure() && template.shroud_clearing_range <= 0.0 {
-            template.shroud_clearing_range = self.vision;
+        if self.structure() && template.vision.shroud_clearing_range <= 0.0 {
+            template.vision.shroud_clearing_range = self.vision;
         }
     }
 
@@ -71,19 +71,19 @@ impl Starter {
         let mut t = ThingTemplate::new(name);
         t.set_health(self.health);
         t.set_cost(self.cost, 0);
-        t.build_time = self.production_seconds;
-        t.sight_range = self.vision;
+        t.construction.build_time = self.production_seconds;
+        t.vision.sight_range = self.vision;
         for kind in self.kinds {
             t.add_kind_of(*kind);
         }
         if self.structure() {
-            t.shroud_clearing_range = self.vision;
+            t.vision.shroud_clearing_range = self.vision;
             t.add_kind_of(KindOf::MpCountForVictory);
             return t;
         }
 
         // Collectors and dozers have no combat bindings.
-        t.shroud_clearing_range = self.shroud_clearing_range;
+        t.vision.shroud_clearing_range = self.shroud_clearing_range;
         if !self.kinds.contains(&KindOf::Harvester) && !self.kinds.contains(&KindOf::Dozer) {
             if let Some(weapon) = weapon_bootstrap::primary_weapon_name_for_unit(name) {
                 t.set_primary_weapon_name(weapon);
@@ -92,10 +92,10 @@ impl Starter {
                 t.set_secondary_weapon_name(weapon);
             }
         } else {
-            t.primary_weapon = None;
-            t.secondary_weapon = None;
-            t.primary_weapon_name = None;
-            t.secondary_weapon_name = None;
+            t.weapons.primary_weapon = None;
+            t.weapons.secondary_weapon = None;
+            t.weapons.primary_weapon_name = None;
+            t.weapons.secondary_weapon_name = None;
         }
         let locomotor = match self.locomotor {
             // Without archive data the fallback store only seeds the US dozer.
@@ -330,11 +330,11 @@ impl GameLogic {
         let _ = weapon_bootstrap::ensure_host_weapon_store();
         for starter in starters(team) {
             for &name in starter.names {
-                if let Some(template) = self.templates.get_mut(name) {
+                if let Some(template) = self.definitions.templates.get_mut(name) {
                     starter.fill_missing_vision(template);
                 } else {
-                    let template = starter.template(name, &self.combat_rules.locomotor_definitions);
-                    self.templates.insert(name.into(), template);
+                    let template = starter.template(name, &self.rules.combat_rules.locomotor_definitions);
+                    self.definitions.templates.insert(name.into(), template);
                 }
             }
         }

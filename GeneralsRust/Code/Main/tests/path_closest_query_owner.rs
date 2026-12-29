@@ -8,7 +8,7 @@ fn make_world() -> (GameLogic, PathfindingSystem, ObjectId, ObjectId) {
     world.add_player(Player::new(0, Team::USA, "Owner", true));
     let mut unit = ThingTemplate::new("Mover");
     unit.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    world.templates.insert("Mover".into(), unit);
+    world.definitions.templates.insert("Mover".into(), unit);
     let first = world
         .create_object_for_player("Mover", 0, Vec3::new(20.0, 0.0, 20.0))
         .unwrap();
@@ -235,10 +235,10 @@ fn closest_goal_checks_the_receiving_units_whole_footprint() {
     for (name, radius) in [("Wide", 10.0), ("Ally", 2.0)] {
         let mut unit = ThingTemplate::new(name);
         unit.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        unit.geometry_info.geom_type = HostGeometryType::Sphere;
-        unit.geometry_info.major_radius = radius;
-        unit.geometry_info.authored = true;
-        world.templates.insert(name.into(), unit);
+        unit.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+        unit.geometry.geometry_info.major_radius = radius;
+        unit.geometry.geometry_info.authored = true;
+        world.definitions.templates.insert(name.into(), unit);
     }
     let mover = world
         .create_object_for_player("Wide", 0, Vec3::new(25.0, 0.0, 55.0))
@@ -285,10 +285,10 @@ fn human_closest_path_reenters_from_an_adjacent_outside_cell() {
         world.add_player(Player::new(0, Team::USA, "Owner", true));
         let mut template = ThingTemplate::new("Unit");
         template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        template.geometry_info.geom_type = HostGeometryType::Sphere;
-        template.geometry_info.major_radius = 2.0;
-        template.geometry_info.authored = true;
-        world.templates.insert("Unit".into(), template);
+        template.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+        template.geometry.geometry_info.major_radius = 2.0;
+        template.geometry.geometry_info.authored = true;
+        world.definitions.templates.insert("Unit".into(), template);
         let mover = world
             .create_object_for_player("Unit", 0, Vec3::new(105.0, 0.0, 55.0))
             .unwrap();
@@ -427,7 +427,7 @@ fn closest_search_tunnels_from_an_invalid_surface_until_goal_or_valid_exit() {
     use generals_sim::pathfinding::PathfindCellType;
     let (mut world, mut finder, mover, _) = make_world();
     let surfaces = generals_sim::pathfinding::SURFACE_WATER;
-    world.host_object_mut(mover).unwrap().locomotor.locomotor_surfaces = surfaces;
+    world.host_object_mut(mover).unwrap().motion.locomotor.locomotor_surfaces = surfaces;
     let from = Vec3::new(25.0, 0.0, 55.0);
     let goal = Vec3::new(75.0, 0.0, 55.0);
     let ground = PathfindingGround::Flat(0.0);
@@ -468,7 +468,7 @@ fn closest_same_cell_preserves_original_start_before_cell_center() {
         world.add_player(Player::new(0, Team::USA, "Owner", true));
         let mut template = ThingTemplate::new("Mover");
         template.add_kind_of(KindOf::Infantry).set_health(100.0);
-        world.templates.insert("Mover".into(), template);
+        world.definitions.templates.insert("Mover".into(), template);
         let mover = world
             .create_object_for_player("Mover", 0, position)
             .unwrap();
@@ -523,10 +523,10 @@ fn closest_same_cell_uses_even_footprint_inset() {
     world.add_player(Player::new(0, Team::USA, "Owner", true));
     let mut template = ThingTemplate::new("WideMover");
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    template.geometry_info.geom_type = HostGeometryType::Sphere;
-    template.geometry_info.major_radius = 8.0;
-    template.geometry_info.authored = true;
-    world.templates.insert("WideMover".into(), template);
+    template.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+    template.geometry.geometry_info.major_radius = 8.0;
+    template.geometry.geometry_info.authored = true;
+    world.definitions.templates.insert("WideMover".into(), template);
     let mover = world
         .create_object_for_player("WideMover", 0, from)
         .unwrap();
@@ -584,7 +584,7 @@ fn closest_search_clips_or_clamps_outside_endpoints_like_cpp() {
     world.add_player(Player::new(0, Team::USA, "Owner", true));
     let mut template = ThingTemplate::new("ClipMover");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
-    world.templates.insert("ClipMover".into(), template);
+    world.definitions.templates.insert("ClipMover".into(), template);
     let mover = world
         .create_object_for_player("ClipMover", 0, Vec3::new(25.0, 0.0, 55.0))
         .unwrap();
@@ -649,10 +649,10 @@ fn closest_clipping_uses_the_unshifted_start_for_even_footprints() {
     world.add_player(Player::new(0, Team::USA, "Owner", true));
     let mut template = ThingTemplate::new("WideClipMover");
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    template.geometry_info.geom_type = HostGeometryType::Sphere;
-    template.geometry_info.major_radius = 8.0;
-    template.geometry_info.authored = true;
-    world.templates.insert("WideClipMover".into(), template);
+    template.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+    template.geometry.geometry_info.major_radius = 8.0;
+    template.geometry.geometry_info.authored = true;
+    world.definitions.templates.insert("WideClipMover".into(), template);
     let from = Vec3::new(25.0, 0.0, 55.0);
     let mover = world
         .create_object_for_player("WideClipMover", 0, from)
@@ -723,10 +723,10 @@ fn closest_path_distinguishes_ground_and_bridge_cells_at_the_same_coordinates() 
     world.add_player(Player::new(0, Team::USA, "Owner", true));
     let mut unit = ThingTemplate::new("Mover");
     unit.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    unit.geometry_info.geom_type = HostGeometryType::Sphere;
-    unit.geometry_info.major_radius = 2.0;
-    unit.geometry_info.authored = true;
-    world.templates.insert("Mover".into(), unit);
+    unit.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+    unit.geometry.geometry_info.major_radius = 2.0;
+    unit.geometry.geometry_info.authored = true;
+    world.definitions.templates.insert("Mover".into(), unit);
     let mover = world
         .create_object_for_player("Mover", 0, Vec3::new(85.0, 0.0, 55.0))
         .unwrap();
@@ -743,7 +743,7 @@ fn closest_path_distinguishes_ground_and_bridge_cells_at_the_same_coordinates() 
     let on_bridge = Vec3::new(85.0, 20.0, 55.0);
     for (layer, from, to) in [(1, on_ground, on_bridge), (2, on_bridge, on_ground)] {
         let object = world.host_object_mut(mover).unwrap();
-        object.pathfind_layer = layer;
+        object.motion.pathfind_layer = layer;
         let path = finder
             .find_closest_path(
                 from,
@@ -800,15 +800,15 @@ fn closest_search_does_not_readmit_an_already_open_neighbor() {
     world.add_player(Player::new(0, Team::USA, "Owner", true));
     let mut unit = ThingTemplate::new("Mover");
     unit.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    unit.geometry_info.geom_type = HostGeometryType::Sphere;
-    unit.geometry_info.major_radius = 2.0;
-    unit.geometry_info.authored = true;
-    world.templates.insert("Mover".into(), unit);
+    unit.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+    unit.geometry.geometry_info.major_radius = 2.0;
+    unit.geometry.geometry_info.authored = true;
+    world.definitions.templates.insert("Mover".into(), unit);
     let from = Vec3::new(25.0, 0.0, 25.0);
     let mover = world.create_object_for_player("Mover", 0, from).unwrap();
     // The original skips line seeding for downhill-only locomotors. Keep
     // this test focused on ordinary neighbor admission on flat ground.
-    world.host_object_mut(mover).unwrap().locomotor.downhill_only = true;
+    world.host_object_mut(mover).unwrap().motion.locomotor.downhill_only = true;
     let mut finder = PathfindingSystem::new(140.0, 120.0);
     for (x, y) in [(3, 3), (4, 2), (10, 8)] {
         finder
@@ -845,10 +845,10 @@ fn closest_search_seeds_the_original_line_toward_a_blocked_goal() {
     world.add_player(Player::new(0, Team::USA, "Owner", true));
     let mut unit = ThingTemplate::new("Mover");
     unit.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    unit.geometry_info.geom_type = HostGeometryType::Sphere;
-    unit.geometry_info.major_radius = 2.0;
-    unit.geometry_info.authored = true;
-    world.templates.insert("Mover".into(), unit);
+    unit.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+    unit.geometry.geometry_info.major_radius = 2.0;
+    unit.geometry.geometry_info.authored = true;
+    world.definitions.templates.insert("Mover".into(), unit);
     let from = Vec3::new(25.0, 0.0, 25.0);
     let mover = world.create_object_for_player("Mover", 0, from).unwrap();
     let mut finder = PathfindingSystem::new(140.0, 120.0);
@@ -888,23 +888,23 @@ fn closest_seed_respects_receiving_world_occupants() {
         world.add_player(Player::new(1, Team::GLA, "Enemy", false));
         let mut unit = ThingTemplate::new("Mover");
         unit.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        unit.geometry_info.geom_type = HostGeometryType::Sphere;
-        unit.geometry_info.major_radius = 2.0;
-        unit.geometry_info.authored = true;
-        world.templates.insert("Mover".into(), unit);
+        unit.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+        unit.geometry.geometry_info.major_radius = 2.0;
+        unit.geometry.geometry_info.authored = true;
+        world.definitions.templates.insert("Mover".into(), unit);
         let from = Vec3::new(25.0, 0.0, 25.0);
         let enemy_pos = Vec3::new(35.0, 0.0, 35.0);
         let mover = world.create_object_for_player("Mover", 0, from).unwrap();
         let enemy = world
             .create_object_for_player("Mover", 1, enemy_pos)
             .unwrap();
-        world.host_object_mut(mover).unwrap().collision.crusher_level = crusher;
+        world.host_object_mut(mover).unwrap().motion.collision.crusher_level = crusher;
         world
             .host_object_mut(mover)
             .unwrap()
             .status
             .disabled_unmanned = unmanned;
-        world.host_object_mut(enemy).unwrap().collision.crushable_level = 1;
+        world.host_object_mut(enemy).unwrap().motion.collision.crushable_level = 1;
         let mut finder = PathfindingSystem::new(140.0, 120.0);
         for (x, y) in [
             (3, 6),

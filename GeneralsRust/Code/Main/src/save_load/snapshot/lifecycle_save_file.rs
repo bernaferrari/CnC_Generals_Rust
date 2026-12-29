@@ -35,17 +35,17 @@ fn save_file_roundtrip_preserves_typed_lifecycle_records() {
     let mut template = ThingTemplate::new("LifecycleRanger");
     template.add_kind_of(KindOf::Infantry);
     source
-        .templates
+        .definitions.templates
         .insert("LifecycleRanger".to_string(), template);
     let id = source
         .create_object("LifecycleRanger", Team::USA, Vec3::new(4.0, 0.0, 6.0))
         .expect("create");
     {
         let object = source.host_object_mut(id).expect("object");
-        object.death_effects.fire_weapon_when_dead_fired = true;
-        object.appearance.emoticon.name = "Cheer".to_string();
-        object.appearance.emoticon.frames_left = 18;
-        object.payload.carpet_bomb_payload = true;
+        object.life.death_effects.fire_weapon_when_dead_fired = true;
+        object.display.appearance.emoticon.name = "Cheer".to_string();
+        object.display.appearance.emoticon.frames_left = 18;
+        object.effects.payload.carpet_bomb_payload = true;
     }
     let snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&source)
@@ -64,16 +64,16 @@ fn save_file_roundtrip_preserves_typed_lifecycle_records() {
 
     let mut loaded = GameLogic::new();
     crate::fixture_content::admit_fixture_objects(&mut loaded, &content);
-    loaded.templates = source.templates.clone();
+    loaded.definitions.templates = source.definitions.templates.clone();
     manager
         .load_game("object_lifecycle_rt", &mut loaded)
         .expect("load");
 
     let object = loaded.host_object(id).expect("loaded");
-    assert!(object.death_effects.fire_weapon_when_dead_fired);
-    assert_eq!(object.appearance.emoticon.name, "Cheer");
-    assert_eq!(object.appearance.emoticon.frames_left, 18);
-    assert!(object.payload.carpet_bomb_payload);
+    assert!(object.life.death_effects.fire_weapon_when_dead_fired);
+    assert_eq!(object.display.appearance.emoticon.name, "Cheer");
+    assert_eq!(object.display.appearance.emoticon.frames_left, 18);
+    assert!(object.effects.payload.carpet_bomb_payload);
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn save_file_roundtrip_survives_unpaused_cooldown_and_keeps_weapon_clip() {
     let content = [crate::fixture_content::FixtureObject::new("LifecycleCannon").health(100.0)];
     let mut source = GameLogic::new();
     crate::fixture_content::admit_fixture_objects(&mut source, &content);
-    source.templates.insert(
+    source.definitions.templates.insert(
         "LifecycleCannon".to_string(),
         ThingTemplate::new("LifecycleCannon"),
     );
@@ -99,9 +99,9 @@ fn save_file_roundtrip_survives_unpaused_cooldown_and_keeps_weapon_clip() {
     {
         let object = source.host_object_mut(id).expect("object");
         object
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .insert(SpecialPowerType::ParticleCannon, 88.0);
-        object.weapon = Some(Weapon {
+        object.armament.weapon = Some(Weapon {
             clip_size: 5,
             clip_reload_time: 3.0,
             splash_radius: 12.5,
@@ -121,20 +121,20 @@ fn save_file_roundtrip_survives_unpaused_cooldown_and_keeps_weapon_clip() {
 
     let mut loaded = GameLogic::new();
     crate::fixture_content::admit_fixture_objects(&mut loaded, &content);
-    loaded.templates = source.templates.clone();
+    loaded.definitions.templates = source.definitions.templates.clone();
     manager
         .load_game("lifecycle_clip_rt", &mut loaded)
         .expect("load must not fail on unpaused cooldown");
 
     let object = loaded.host_object(id).expect("loaded");
     let remaining = object
-        .special_powers.cooldowns
+        .abilities.special_powers.cooldowns
         .get(&SpecialPowerType::ParticleCannon)
         .copied()
         .expect("cooldown restored");
     assert!((remaining - 88.0).abs() < 1e-4);
-    assert!(object.special_powers.paused.is_empty());
-    let weapon = object.weapon.as_ref().expect("weapon restored");
+    assert!(object.abilities.special_powers.paused.is_empty());
+    let weapon = object.armament.weapon.as_ref().expect("weapon restored");
     assert_eq!(weapon.clip_size, 5);
     assert!((weapon.clip_reload_time - 3.0).abs() < 1e-4);
     assert!((weapon.splash_radius - 12.5).abs() < 1e-4);
@@ -158,14 +158,14 @@ fn failed_tracker_encoding_rejects_normal_capture_and_save() {
     let mut manager = SaveFileManager::with_save_directory(save_dir.path());
     manager.init().expect("init");
     let mut owner = GameLogic::new();
-    owner.templates.insert(
+    owner.definitions.templates.insert(
         "InvalidTracker".into(),
         ThingTemplate::new("InvalidTracker"),
     );
     let id = owner
         .create_object("InvalidTracker", Team::USA, Vec3::ZERO)
         .unwrap();
-    owner.host_object_mut(id).unwrap().discharge.continuous_fire_level = 3;
+    owner.host_object_mut(id).unwrap().armament.discharge.continuous_fire_level = 3;
     assert!(
         SnapshotBuilder::new()
             .create_world_snapshot(&owner)
@@ -176,6 +176,6 @@ fn failed_tracker_encoding_rejects_normal_capture_and_save() {
             .save_game("invalid_tracker", &owner, &save_info("invalid_tracker"))
             .is_err()
     );
-    assert_eq!(owner.host_object(id).unwrap().discharge.continuous_fire_level, 3);
+    assert_eq!(owner.host_object(id).unwrap().armament.discharge.continuous_fire_level, 3);
     assert!(!save_dir.path().join("invalid_tracker.gsv").exists());
 }

@@ -25,7 +25,7 @@ impl GameLogic {
         if !source.is_finite() || !center.is_finite() || !radius.is_finite() || radius < 0.0 {
             return Err(fail("Dozer Pick invalid geometry"));
         }
-        let terrain_owner = self.world_services.terrain();
+        let terrain_owner = self.services.world_services.terrain();
         let terrain = terrain_owner
             .read()
             .map_err(|_| fail("Dozer Pick terrain borrowed"))?;
@@ -38,7 +38,7 @@ impl GameLogic {
             return Ok(center);
         }
         for object in self.objects.registered_values() {
-            if object.contained_by.is_none() && !self.partition_manager.is_registered(object.id.0) {
+            if object.transit.contained_by.is_none() && !self.partition_manager.is_registered(object.id.0) {
                 return Err(fail("Dozer Pick receiving partition roster is incomplete"));
             }
         }
@@ -106,7 +106,7 @@ impl GameLogic {
                 continue;
             };
             // Contained objects are out of the partition in C++.
-            if object.contained_by.is_some() {
+            if object.transit.contained_by.is_some() {
                 continue;
             }
             let pose = object.get_position();

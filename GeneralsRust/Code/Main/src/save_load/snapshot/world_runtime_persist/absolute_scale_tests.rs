@@ -13,7 +13,7 @@ fn world() -> (GameLogic, ObjectId) {
 #[test]
 fn nonunit_drawable_constructor_and_presentation_use_one_absolute_scale() {
     let (mut world, id) = world();
-    assert_eq!(world.host_object(id).unwrap().appearance.drawable_instance_scale, 2.0);
+    assert_eq!(world.host_object(id).unwrap().display.appearance.drawable_instance_scale, 2.0);
     let initial = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     assert_eq!(
         initial
@@ -24,9 +24,9 @@ fn nonunit_drawable_constructor_and_presentation_use_one_absolute_scale() {
             .mesh_scale,
         2.0
     );
-    assert_eq!(initial.native_ghost_scale_sources[&id].asset_scale, 2.0);
-    assert_eq!(initial.native_ghost_scale_sources[&id].instance_scale, 2.0);
-    world.host_object_mut(id).unwrap().appearance.drawable_instance_scale = 0.2;
+    assert_eq!(initial.scene.native_ghost_scale_sources[&id].asset_scale, 2.0);
+    assert_eq!(initial.scene.native_ghost_scale_sources[&id].instance_scale, 2.0);
+    world.host_object_mut(id).unwrap().display.appearance.drawable_instance_scale = 0.2;
     let changed = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     assert_eq!(
         changed
@@ -37,9 +37,9 @@ fn nonunit_drawable_constructor_and_presentation_use_one_absolute_scale() {
             .mesh_scale,
         0.2
     );
-    assert_eq!(changed.native_ghost_scale_sources[&id].asset_scale, 0.2);
-    assert_eq!(changed.native_ghost_scale_sources[&id].instance_scale, 0.2);
-    world.host_object_mut(id).unwrap().appearance.drawable_instance_scale = 0.0;
+    assert_eq!(changed.scene.native_ghost_scale_sources[&id].asset_scale, 0.2);
+    assert_eq!(changed.scene.native_ghost_scale_sources[&id].instance_scale, 0.2);
+    world.host_object_mut(id).unwrap().display.appearance.drawable_instance_scale = 0.0;
     let zero = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let input = zero
         .unit_render_inputs()
@@ -50,7 +50,7 @@ fn nonunit_drawable_constructor_and_presentation_use_one_absolute_scale() {
     assert!(input.world_matrix().is_finite());
     assert_eq!(input.world_matrix().x_axis.truncate(), glam::Vec3::ZERO);
     assert!(input.world_matrix_without_geometry_scale().is_finite());
-    assert_eq!(zero.native_ghost_scale_sources[&id].asset_scale, 0.0);
+    assert_eq!(zero.scene.native_ghost_scale_sources[&id].asset_scale, 0.0);
 }
 
 #[test]
@@ -59,10 +59,10 @@ fn absolute_drawable_scale_round_trips_without_reapplying_template_scale() {
     let absolute = capture_world_runtime(&world);
     let encoded = generals_save::codec::encode(&absolute).unwrap();
     let decoded = generals_save::codec::decode_exact(&encoded).unwrap();
-    world.host_object_mut(id).unwrap().appearance.drawable_instance_scale = 7.0;
+    world.host_object_mut(id).unwrap().display.appearance.drawable_instance_scale = 7.0;
     restore_world_runtime(&decoded, &mut world).unwrap();
     assert_eq!(
-        world.host_object(id).unwrap().appearance.drawable_instance_scale,
+        world.host_object(id).unwrap().display.appearance.drawable_instance_scale,
         2.0,
         "new absolute scale must not become four"
     );
@@ -74,7 +74,7 @@ fn foreign_client_scale_cannot_replace_receiving_absolute_host_scale() {
     use game_client::core::game_client::{DrawableId, GameClient};
     use game_client::drawable::BasicDrawable;
     let (mut world, id) = world();
-    world.host_object_mut(id).unwrap().appearance.drawable_instance_scale = 0.2;
+    world.host_object_mut(id).unwrap().display.appearance.drawable_instance_scale = 0.2;
     let mut client = GameClient::new().unwrap();
     let drawable = client
         .register_drawable(Box::new(BasicDrawable::new(DrawableId(0))))
@@ -114,7 +114,7 @@ fn parsed_zero_and_negative_scale_reach_factory_frame_and_ghost_source_without_g
             None,
         );
         world
-            .templates
+            .definitions.templates
             .insert("AuthoredScaleDomain".into(), template);
         world
             .admit_receiving_module_content(
@@ -130,8 +130,8 @@ fn parsed_zero_and_negative_scale_reach_factory_frame_and_ghost_source_without_g
             .unwrap();
         let object = world.host_object(id).unwrap();
         assert_eq!(object.get_template().asset_scale, scale);
-        assert_eq!(object.appearance.drawable_instance_scale, scale);
-        let geometry = object.get_template().geometry_info;
+        assert_eq!(object.display.appearance.drawable_instance_scale, scale);
+        let geometry = object.get_template().geometry.geometry_info;
         assert_eq!(geometry.major_radius, 9.0);
         assert_eq!(geometry.minor_radius, 6.0);
         assert_eq!(geometry.height, 12.0);
@@ -148,10 +148,10 @@ fn parsed_zero_and_negative_scale_reach_factory_frame_and_ghost_source_without_g
         assert_eq!(matrix.y_axis.truncate(), glam::Vec3::Y * scale);
         assert_eq!(matrix.z_axis.truncate(), glam::Vec3::Z * scale);
         assert!(input.world_matrix_without_geometry_scale().is_finite());
-        assert_eq!(frame.native_ghost_scale_sources[&id].asset_scale, scale);
-        assert_eq!(frame.native_ghost_scale_sources[&id].instance_scale, scale);
+        assert_eq!(frame.scene.native_ghost_scale_sources[&id].asset_scale, scale);
+        assert_eq!(frame.scene.native_ghost_scale_sources[&id].instance_scale, scale);
         assert_eq!(
-            world.host_object(id).unwrap().get_template().geometry_info,
+            world.host_object(id).unwrap().get_template().geometry.geometry_info,
             geometry
         );
     }

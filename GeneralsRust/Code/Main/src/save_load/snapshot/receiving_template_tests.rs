@@ -33,13 +33,13 @@ fn world(text: String) -> (GameLogic, ObjectId) {
         )
         .unwrap();
     assert!(
-        !world.templates.contains_key(LAZY),
+        !world.definitions.templates.contains_key(LAZY),
         "fixture must exercise the uncached receiving definition"
     );
     let id = world
         .create_object(KEEP, Team::USA, Vec3::new(7., 8., 9.))
         .unwrap();
-    world.frame = 915;
+    world.timing.frame = 915;
     (world, id)
 }
 fn saved() -> (WorldSnapshot, ObjectId) {
@@ -63,25 +63,25 @@ fn detached_receiving_definition_preflight_restores_an_uncached_object() {
     let (snapshot, id) = saved();
     let (mut receiver, _) = world(content("ActiveBody", 5000, "KeepA", true));
     let (peer, peer_id) = world(content("ActiveBody", 9000, "KeepPeer", true));
-    let keys: std::collections::HashSet<_> = receiver.templates.keys().cloned().collect();
+    let keys: std::collections::HashSet<_> = receiver.definitions.templates.keys().cloned().collect();
     let resolved = resolve(&receiver, LAZY).unwrap().unwrap();
     assert!(matches!(resolved, Cow::Owned(_)));
     assert_eq!(
-        resolved.body_kind,
+        resolved.body.body_kind,
         Some(crate::game_logic::thing::BodyKind::Active)
     );
     drop(resolved);
-    assert_eq!(keys, receiver.templates.keys().cloned().collect());
+    assert_eq!(keys, receiver.definitions.templates.keys().cloned().collect());
     SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut receiver)
         .unwrap();
-    assert_eq!(receiver.host_object(id).unwrap().health.current, 60.);
+    assert_eq!(receiver.host_object(id).unwrap().active_body_ledger.health.current, 60.);
     assert_eq!(
         receiver.host_object(id).unwrap().get_position(),
         Vec3::new(1., 2., 3.)
     );
-    assert!(receiver.host_object(id).unwrap().native_lifecycle.is_some());
-    assert!(!peer.templates.contains_key(LAZY));
+    assert!(receiver.host_object(id).unwrap().life.native_lifecycle.is_some());
+    assert!(!peer.definitions.templates.contains_key(LAZY));
     assert_eq!(peer.host_objects().registered_len(), 1);
     assert_eq!(
         peer.host_object(peer_id).unwrap().get_position(),
@@ -93,7 +93,7 @@ fn rejected(text: String, message: &str) {
     let (snapshot, _) = saved();
     let (mut receiver, id) = world(text);
     let (peer, peer_id) = world(content("ActiveBody", 9000, "KeepPeer", true));
-    let keys: std::collections::HashSet<_> = receiver.templates.keys().cloned().collect();
+    let keys: std::collections::HashSet<_> = receiver.definitions.templates.keys().cloned().collect();
     let error = SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut receiver)
         .unwrap_err();
@@ -101,26 +101,26 @@ fn rejected(text: String, message: &str) {
         error.to_string().contains(message),
         "unexpected rejection: {error}"
     );
-    assert_eq!(receiver.frame, 915);
+    assert_eq!(receiver.timing.frame, 915);
     assert_eq!(receiver.host_objects().registered_len(), 1);
     assert_eq!(
         receiver.host_object(id).unwrap().get_position(),
         Vec3::new(7., 8., 9.)
     );
-    assert_eq!(receiver.host_object(id).unwrap().health.current, 100.);
-    assert_eq!(keys, receiver.templates.keys().cloned().collect());
+    assert_eq!(receiver.host_object(id).unwrap().active_body_ledger.health.current, 100.);
+    assert_eq!(keys, receiver.definitions.templates.keys().cloned().collect());
     assert!(
-        !receiver.templates.contains_key(LAZY),
+        !receiver.definitions.templates.contains_key(LAZY),
         "preflight rejection must not prewarm the live cache"
     );
-    assert!(!peer.templates.contains_key(LAZY));
-    assert_eq!(peer.frame, 915);
+    assert!(!peer.definitions.templates.contains_key(LAZY));
+    assert_eq!(peer.timing.frame, 915);
     assert_eq!(peer.host_objects().registered_len(), 1);
     assert_eq!(
         peer.host_object(peer_id).unwrap().get_position(),
         Vec3::new(7., 8., 9.)
     );
-    assert_eq!(peer.host_object(peer_id).unwrap().health.current, 100.);
+    assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 100.);
 }
 #[test]
 fn uncached_receiving_body_mismatch_rejects_without_mutation() {

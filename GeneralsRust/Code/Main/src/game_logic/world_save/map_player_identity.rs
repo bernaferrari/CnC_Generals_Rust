@@ -3,15 +3,15 @@
 use super::*;
 impl GameLogic {
     pub(in crate::game_logic) fn prepared_side_identity_is_complete(&self) -> bool {
-        if self.player_setup.prepared_map_sides.get_num_sides() == 0 {
+        if self.definitions.player_setup.prepared_map_sides.get_num_sides() == 0 {
             return false;
         }
-        (0..self.player_setup.prepared_map_sides.get_num_sides()).all(|index| {
-            let Some(side) = self.player_setup.prepared_map_sides.get_side_info(index) else {
+        (0..self.definitions.player_setup.prepared_map_sides.get_num_sides()).all(|index| {
+            let Some(side) = self.definitions.player_setup.prepared_map_sides.get_side_info(index) else {
                 return false;
             };
             let name = side.get_dict().get_ascii_string(key_player_name());
-            self.players
+            self.roster.players
                 .values()
                 .any(|player| player.script_identity() == Some(name.as_str()))
         })
@@ -29,9 +29,9 @@ impl GameLogic {
                 "direct map Player admission requires the retired outgoing Object roster",
             ));
         }
-        let rows = (0..self.player_setup.prepared_map_sides.get_num_sides())
+        let rows = (0..self.definitions.player_setup.prepared_map_sides.get_num_sides())
             .map(|index| {
-                self.player_setup.prepared_map_sides
+                self.definitions.player_setup.prepared_map_sides
                     .get_side_info(index)
                     .expect("prepared side ordinal")
                     .get_dict()
@@ -77,7 +77,7 @@ impl GameLogic {
                 .as_ref()
                 .and_then(PlayerTemplateIdentity::team_for_template)
                 .ok_or_else(|| invalid("authored map PlayerTemplate has no supported base side"))?;
-            let controller = match self.player_setup.prepared_player_controllers.for_side(&name) {
+            let controller = match self.definitions.player_setup.prepared_player_controllers.for_side(&name) {
                 Some(controller) => controller,
                 None if !row.get_bool(key_player_is_skirmish()) => {
                     crate::game_logic::player_controllers::ControllerClass::ordinary(
@@ -102,7 +102,7 @@ impl GameLogic {
             }
             player.apply_map_side_identity_from_dict(row);
             controller.apply(&mut player);
-            player.resources.supplies = self.match_rules.skirmish_rules.starting_cash;
+            player.resources.supplies = self.rules.match_rules.skirmish_rules.starting_cash;
             let local_key = game_engine::common::name_key_generator::NameKeyGenerator::name_to_key(
                 "multiplayerIsLocal",
             );
@@ -140,12 +140,12 @@ impl GameLogic {
                     .map_err(|reason| invalid(&reason))?;
             }
             let mut catalog_host =
-                gamelogic::team::WorldTeamCatalogHost::new(&self.world_services);
+                gamelogic::team::WorldTeamCatalogHost::new(&self.services.world_services);
             factory.reset_with_host(&mut catalog_host);
         }
         self.clear_all_players();
         for mut player in candidates {
-            self.players.insert(player.id, player);
+            self.roster.players.insert(player.id, player);
         }
         self.select_local_player(local);
         for (id, identity) in bindings {
@@ -159,7 +159,7 @@ impl GameLogic {
         // order; invoke it ONCE, after template initialization, not before it.
         self.apply_host_players_from_side_dicts(&rows, true, general_name);
         if let Some(id) = fallback_human {
-            self.players
+            self.roster.players
                 .get_mut(&id)
                 .expect("admitted fallback human")
                 .is_human = true;
@@ -213,7 +213,7 @@ mod tests {
                 assert!(!player.can_build_units);
                 assert!(player.map_side.build_list.is_empty());
 
-                let ai = &world.ai_manager.ai_players[&owner];
+                let ai = &world.behavior.ai_manager.ai_players[&owner];
                 let initial = ai.ordinary_timing.expect("ordinary controller timing");
                 assert!(!initial.ready_to_build_structure && !initial.ready_to_build_team);
                 assert_eq!((initial.structure_timer, initial.team_timer), (2, 2));
@@ -221,7 +221,7 @@ mod tests {
                 assert_eq!(initial.frame_last_building_built, frame_at_admission as i32);
                 assert_eq!(
                     initial.team_seconds,
-                    world.map_definitions.ai_definitions.data().team_seconds as i32
+                    world.definitions.map_definitions.ai_definitions.data().team_seconds as i32
                 );
                 let factory_ids = world
                     .host_objects()
@@ -230,7 +230,7 @@ mod tests {
                     .filter(|object| {
                         object.owner_player_id == Some(owner)
                             && matches!(
-                                object.template_name.as_str(),
+                                object.identity.template_name.as_str(),
                                 "AmericaBarracks" | "AmericaCommandCenter",
                             )
                     })
@@ -263,7 +263,7 @@ mod tests {
                         world.update_match_ai_with_effects(&mut Default::default())
                     })
                     .unwrap();
-                let ai = &world.ai_manager.ai_players[&owner];
+                let ai = &world.behavior.ai_manager.ai_players[&owner];
                 let after = ai.ordinary_timing.unwrap();
                 assert_eq!(after.structure_timer, 1);
                 assert_eq!(after.build_delay, 60);
@@ -313,11 +313,11 @@ mod tests {
                 let mut b = GameLogic::new();
                 for world in [&mut a, &mut b] {
                     world.with_own_services_mut(|world| {
-                        world.player_setup.prepared_map_sides.add_side(&row("Owner", true, 0));
-                        world.player_setup.prepared_map_sides.add_side(&row("", false, 0));
+                        world.definitions.player_setup.prepared_map_sides.add_side(&row("Owner", true, 0));
+                        world.definitions.player_setup.prepared_map_sides.add_side(&row("", false, 0));
                     });
                 }
-                let foreign = Arc::clone(&b.world_services);
+                let foreign = Arc::clone(&b.services.world_services);
                 gamelogic::system::engine_stores::with_world_services(&foreign, || {
                     a.with_own_services_mut(|world| {
                         world.admit_direct_map_players_from_prepared_sides(Some(&name_a)).unwrap();
@@ -372,7 +372,7 @@ mod tests {
                     row("SecondAuthored", false, 73),
                     row("", false, 0),
                 ] {
-                    owner.player_setup.prepared_map_sides.add_side(&row);
+                    owner.definitions.player_setup.prepared_map_sides.add_side(&row);
                 }
                 owner
                     .admit_direct_map_players_from_prepared_sides(None)
@@ -436,7 +436,7 @@ mod tests {
                     true,
                 );
                 for row in [first, second, row("", false, 0)] {
-                    owner.player_setup.prepared_map_sides.add_side(&row);
+                    owner.definitions.player_setup.prepared_map_sides.add_side(&row);
                 }
                 owner
                     .admit_direct_map_players_from_prepared_sides(None)
@@ -473,7 +473,7 @@ mod reordered_civilian_tests {
                     row
                 };
                 for row in [row("CivilianA", 11), row("CivilianB", 22), row("", 0)] {
-                    owner.player_setup.prepared_map_sides.add_side(&row);
+                    owner.definitions.player_setup.prepared_map_sides.add_side(&row);
                 }
                 owner
                     .admit_direct_map_players_from_prepared_sides(None)
@@ -496,9 +496,9 @@ mod reordered_civilian_tests {
                         Some(1)
                     );
                 }
-                owner.player_setup.prepared_map_sides.clear();
+                owner.definitions.player_setup.prepared_map_sides.clear();
                 for row in [row("CivilianB", 22), row("CivilianA", 11), row("", 0)] {
-                    owner.player_setup.prepared_map_sides.add_side(&row);
+                    owner.definitions.player_setup.prepared_map_sides.add_side(&row);
                 }
                 owner
                     .admit_direct_map_players_from_prepared_sides(None)

@@ -13,14 +13,14 @@ fn presentation_freezes_detector_stealth_timing() {
         .expect("id");
     {
         let obj = logic.host_object_mut(id).expect("obj");
-        obj.detector.enabled = true;
-        obj.detector.range = 250.0;
-        obj.detector.rate_frames = 15;
-        obj.concealment.innate_stealth = true;
-        obj.bonuses.frenzy_until_frame = 120;
-        obj.firing.consecutive_shots_at_target = 9;
-        obj.discharge.continuous_fire_coast_until_frame = 40;
-        obj.upgrades.battle_plan_sight_scalar_applied = 1.25;
+        obj.sensors.detector.enabled = true;
+        obj.sensors.detector.range = 250.0;
+        obj.sensors.detector.rate_frames = 15;
+        obj.sensors.concealment.innate_stealth = true;
+        obj.armament.bonuses.frenzy_until_frame = 120;
+        obj.armament.firing.consecutive_shots_at_target = 9;
+        obj.armament.discharge.continuous_fire_coast_until_frame = 40;
+        obj.armament.upgrades.battle_plan_sight_scalar_applied = 1.25;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.innate_stealth_object_count(), 1);
@@ -57,13 +57,13 @@ fn presentation_freezes_transport_kind_damage() {
     logic.attach_overlord_portable_occupant(id, payload);
     {
         let obj = logic.host_object_mut(id).expect("obj");
-        obj.passengers.is_humvee_transport = true;
-        obj.passengers.is_listening_outpost_transport = true;
-        obj.passengers.is_troop_crawler_transport = true;
-        obj.passengers.is_helix_transport = true;
-        obj.demise.demo_suicided_detonating = true;
-        obj.turret_ai.turret_holding = true;
-        obj.damage.last_damage_source = Some(src_id);
+        obj.transit.passengers.is_humvee_transport = true;
+        obj.transit.passengers.is_listening_outpost_transport = true;
+        obj.transit.passengers.is_troop_crawler_transport = true;
+        obj.transit.passengers.is_helix_transport = true;
+        obj.life.demise.demo_suicided_detonating = true;
+        obj.turrets.turret_ai.turret_holding = true;
+        obj.condition.damage.last_damage_source = Some(src_id);
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.humvee_transport_object_count(), 1);
@@ -87,13 +87,13 @@ fn presentation_freezes_continuous_fire_and_camo() {
         .expect("id");
     {
         let (obj, partition) = logic.host_object_and_partition_mut(id).unwrap();
-        obj.discharge.continuous_fire_level = 2;
-        obj.damage.faerie_fire_until_frame = 77;
+        obj.armament.discharge.continuous_fire_level = 2;
+        obj.condition.damage.faerie_fire_until_frame = 77;
         obj.orders.ai_attitude = 1;
-        obj.appearance.camo_friendly_opacity = 0.55;
+        obj.display.appearance.camo_friendly_opacity = 0.55;
         obj.set_vision_spied_by_player_with_partition_owner(1, true, partition);
         obj.set_vision_spied_by_player_with_partition_owner(2, true, partition);
-        obj.appearance.cheer_timer = 1.25;
+        obj.display.appearance.cheer_timer = 1.25;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.continuous_fire_object_count(), 1);
@@ -119,9 +119,9 @@ fn presentation_freezes_battle_plan_weapon_bonus() {
         .expect("id");
     {
         let obj = logic.host_object_mut(id).expect("obj");
-        obj.bonuses.battle_plan_bombardment = true;
-        obj.bonuses.battle_plan_hold_the_line = true;
-        obj.bonuses.battle_plan_search_and_destroy = true;
+        obj.armament.bonuses.battle_plan_bombardment = true;
+        obj.armament.bonuses.battle_plan_hold_the_line = true;
+        obj.armament.bonuses.battle_plan_search_and_destroy = true;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.battle_plan_bonus_object_count(), 1);
@@ -168,10 +168,10 @@ fn presentation_freezes_command_set_detector() {
     {
         let obj = logic.host_object_mut(id).expect("obj");
         obj.orders.command_set_override = Some("Command_AmericaDozer".into());
-        obj.detector.enabled = true;
-        obj.firing.active_weapon_slot = 1;
-        obj.production.overcharge_enabled = true;
-        obj.appearance.show_health_bar = false;
+        obj.sensors.detector.enabled = true;
+        obj.armament.firing.active_weapon_slot = 1;
+        obj.work.production.overcharge_enabled = true;
+        obj.display.appearance.show_health_bar = false;
         obj.orders.guard_radius = 175.0;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -199,15 +199,15 @@ fn presentation_freezes_turret_and_weapon_bonus() {
         .expect("id");
     {
         let obj = logic.host_object_mut(id).expect("obj");
-        obj.turret_ai.turret_angle_deg = 33.0;
-        obj.turret_ai.turret_pitch_deg = 12.0;
-        obj.turret_ai.turret_idle_scanning = true;
-        obj.bonuses.enthusiastic = true;
-        obj.bonuses.horde = true;
-        obj.bonuses.frenzy = true;
-        obj.bonuses.frenzy_level = 2;
-        obj.bonuses.nationalism = true;
-        obj.bonuses.subliminal = true;
+        obj.turrets.turret_ai.turret_angle_deg = 33.0;
+        obj.turrets.turret_ai.turret_pitch_deg = 12.0;
+        obj.turrets.turret_ai.turret_idle_scanning = true;
+        obj.armament.bonuses.enthusiastic = true;
+        obj.armament.bonuses.horde = true;
+        obj.armament.bonuses.frenzy = true;
+        obj.armament.bonuses.frenzy_level = 2;
+        obj.armament.bonuses.nationalism = true;
+        obj.armament.bonuses.subliminal = true;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.turret_idle_scan_count(), 1);
@@ -326,7 +326,7 @@ fn apply_events_queues_authored_fire_audio_without_inventing_attack_or_death_sou
     let mut template = ThingTemplate::new("PresentationAudioSource");
     template.set_health(100.0);
     template.add_kind_of(KindOf::Vehicle);
-    logic.templates.insert(template.name.clone(), template);
+    logic.definitions.templates.insert(template.name.clone(), template);
     let frozen_position = glam::Vec3::new(23.0, 7.0, 41.0);
     let source = logic
         .create_object("PresentationAudioSource", Team::USA, frozen_position)
@@ -380,11 +380,11 @@ fn heal_applied_freezes_from_last_drain() {
     let mut logic = crate::game_logic::GameLogic::new();
     logic.feedback.health_events.clear_heal();
     let target = super::super::admit_health_fixture_objects(&mut logic, 3);
-    let body_frame = logic.frame;
+    let body_frame = logic.timing.frame;
     let (object, events) = logic.host_object_and_health_events_mut(target).unwrap();
-    object.health.current = 40.0;
+    object.active_body_ledger.health.current = 40.0;
     object.heal(48.0, events, body_frame);
-    assert_eq!(object.health.current, 88.0);
+    assert_eq!(object.active_body_ledger.health.current, 88.0);
     let _ = logic.feedback.health_events.drain_heal();
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
@@ -433,13 +433,13 @@ fn supply_and_model_keys_freeze_from_host() {
     ts.set_health(1000.0);
     ts.add_kind_of(KindOf::Structure);
     ts.set_model("SCModel");
-    logic.templates.insert("SupplyCenter".into(), ts);
+    logic.definitions.templates.insert("SupplyCenter".into(), ts);
     let mut tw = ThingTemplate::new("AmericaDozer");
     tw.set_health(200.0);
     tw.add_kind_of(KindOf::Vehicle);
     tw.add_kind_of(KindOf::Worker);
     tw.set_model("DozerModel");
-    logic.templates.insert("AmericaDozer".into(), tw);
+    logic.definitions.templates.insert("AmericaDozer".into(), tw);
     let sc = logic
         .create_object("SupplyCenter", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -448,9 +448,9 @@ fn supply_and_model_keys_freeze_from_host() {
         .unwrap();
     if let Some(o) = logic.host_object_mut(sc) {
         o.status.under_construction = false;
-        o.construction.percent = 1.0;
-        o.building_data = Some(Box::new(BuildingData::new(BuildingType::SupplyCenter)));
-        o.stored_resources = Resources {
+        o.work.construction.percent = 1.0;
+        o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::SupplyCenter)));
+        o.work.stored_resources = Resources {
             supplies: 1500,
             power: 0,
         };
@@ -479,11 +479,11 @@ fn building_type_freeze_from_host() {
     let mut tb = ThingTemplate::new("WarFact");
     tb.set_health(1000.0);
     tb.add_kind_of(KindOf::Structure);
-    logic.templates.insert("WarFact".into(), tb);
+    logic.definitions.templates.insert("WarFact".into(), tb);
     let mut tc = ThingTemplate::new("CC");
     tc.set_health(2000.0);
     tc.add_kind_of(KindOf::Structure);
-    logic.templates.insert("CC".into(), tc);
+    logic.definitions.templates.insert("CC".into(), tc);
     let wf = logic
         .create_object("WarFact", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -492,13 +492,13 @@ fn building_type_freeze_from_host() {
         .unwrap();
     if let Some(o) = logic.host_object_mut(wf) {
         o.status.under_construction = false;
-        o.construction.percent = 1.0;
-        o.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
+        o.work.construction.percent = 1.0;
+        o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
     }
     if let Some(o) = logic.host_object_mut(cc) {
         o.status.under_construction = false;
-        o.construction.percent = 1.0;
-        o.building_data = Some(Box::new(BuildingData::new(BuildingType::CommandCenter)));
+        o.work.construction.percent = 1.0;
+        o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::CommandCenter)));
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let w = frame.objects.iter().find(|o| o.id == wf).unwrap();
@@ -525,16 +525,16 @@ fn mobile_and_producer_freeze_from_host() {
     tu.set_health(200.0);
     tu.add_kind_of(KindOf::Vehicle);
     tu.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("Humvee".into(), tu);
+    logic.definitions.templates.insert("Humvee".into(), tu);
     let mut tb = ThingTemplate::new("Barracks");
     tb.set_health(800.0);
     tb.add_kind_of(KindOf::Structure);
     tb.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("Barracks".into(), tb);
+    logic.definitions.templates.insert("Barracks".into(), tb);
     let mut tw = ThingTemplate::new("Wall");
     tw.set_health(100.0);
     tw.add_kind_of(KindOf::Structure);
-    logic.templates.insert("Wall".into(), tw);
+    logic.definitions.templates.insert("Wall".into(), tw);
     let u = logic
         .create_object("Humvee", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -546,17 +546,17 @@ fn mobile_and_producer_freeze_from_host() {
         .unwrap();
     if let Some(o) = logic.host_object_mut(b) {
         o.status.under_construction = false;
-        o.construction.percent = 1.0;
-        if o.building_data.is_none() {
-            o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
+        o.work.construction.percent = 1.0;
+        if o.work.building_data.is_none() {
+            o.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
                 crate::game_logic::BuildingType::Barracks,
             )));
         }
     }
     if let Some(o) = logic.host_object_mut(w) {
         o.status.under_construction = false;
-        o.construction.percent = 1.0;
-        o.building_data = None;
+        o.work.construction.percent = 1.0;
+        o.work.building_data = None;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let hu = frame.objects.iter().find(|o| o.id == u).unwrap();

@@ -51,7 +51,7 @@ fn world() -> GameLogic {
 #[cfg(feature = "game_client")]
 fn assert_skirmish_restart(restored: &GameLogic) {
     use crate::cnc_game_engine::{replay_window, start_game};
-    let expected = restored.player_setup.initial_skirmish_admission.as_deref().unwrap();
+    let expected = restored.definitions.player_setup.initial_skirmish_admission.as_deref().unwrap();
     let request = replay_window::skirmish_restart_request(restored, 30).unwrap();
     assert_eq!(request.mode, GameMode::Skirmish);
     assert_eq!(request.map, expected.config.map);
@@ -63,7 +63,7 @@ fn assert_skirmish_restart(restored: &GameLogic) {
         start_game::restore_restart_local_slot(&mut restarted, local).unwrap();
     }
     assert_eq!(restarted.local_player_id(), restored.local_player_id());
-    assert_eq!(restarted.player_setup.initial_skirmish_admission.as_deref(), Some(expected));
+    assert_eq!(restarted.definitions.player_setup.initial_skirmish_admission.as_deref(), Some(expected));
 }
 
 fn definitions(w: &GameLogic) -> Vec<(String, u32)> {
@@ -99,7 +99,7 @@ fn save(m: &mut SaveFileManager, slot: &str, w: &GameLogic) {
     {
         let mut client = game_client::core::game_client::GameClient::new().unwrap();
         client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
-            &w.world_services,
+            &w.services.world_services,
         )));
         client.set_frame(23);
         m.save(crate::save_load::SaveRequest::new(slot, w, &info).with_client(&mut client))
@@ -188,7 +188,7 @@ fn restore_fixture_native(
     } = stage_native(saves, slot, live).unwrap();
     logic.finish_saved_snapshot_admission().unwrap();
     runtime_world
-        .preflight_native(&logic.world_services)
+        .preflight_native(&logic.services.world_services)
         .unwrap()
         .publish_services();
     std::mem::replace(live, Box::new(logic))
@@ -220,7 +220,7 @@ fn direct_config_archive_rebuilds_saved_initial_foundation_before_strict_map_cov
         "direct_config_archive_rebuilds_saved_initial_foundation_before_strict_map_coverage",
         || {
             let mut source = Box::new(world());
-            let initial = source.player_setup.initial_skirmish_admission.as_ref().unwrap().clone();
+            let initial = source.definitions.player_setup.initial_skirmish_admission.as_ref().unwrap().clone();
             // Exercise the real SnapshotBuilder SINI branch with a nonunit
             // Drawable scale, not merely a default WorldSnapshot version tag.
             // The retail-booted world spawns only admitted Objects (proxy
@@ -237,9 +237,9 @@ fn direct_config_archive_rebuilds_saved_initial_foundation_before_strict_map_cov
             source
                 .host_object_mut(scaled)
                 .unwrap()
-                .appearance.drawable_instance_scale = 2.0;
+                .display.appearance.drawable_instance_scale = 2.0;
             assert_eq!(
-                source.host_object(scaled).unwrap().appearance.drawable_instance_scale,
+                source.host_object(scaled).unwrap().display.appearance.drawable_instance_scale,
                 2.0
             );
             let built = SnapshotBuilder::new()
@@ -282,7 +282,7 @@ fn direct_config_archive_rebuilds_saved_initial_foundation_before_strict_map_cov
                 restored
                     .host_object(scaled)
                     .unwrap()
-                    .appearance.drawable_instance_scale,
+                    .display.appearance.drawable_instance_scale,
                 2.0,
                 "SINI save/restore must not admit an absolute scale as an old multiplier"
             );
@@ -315,11 +315,11 @@ fn direct_config_archive_rebuilds_saved_initial_foundation_before_strict_map_cov
                 123
             );
             assert_eq!(
-                restored.player_setup.initial_skirmish_admission.as_deref(),
+                restored.definitions.player_setup.initial_skirmish_admission.as_deref(),
                 Some(initial.as_ref())
             );
             assert_eq!(
-                previous.player_setup.initial_skirmish_admission.as_deref(),
+                previous.definitions.player_setup.initial_skirmish_admission.as_deref(),
                 Some(initial.as_ref())
             );
         },
@@ -334,7 +334,7 @@ fn assert_client_setup_has_no_played_record(
 ) {
     let mut world = retail_world_from(boot);
     apply_skirmish_config(&mut world, config).unwrap();
-    let initial = world.player_setup.initial_skirmish_admission.as_ref().unwrap();
+    let initial = world.definitions.player_setup.initial_skirmish_admission.as_ref().unwrap();
     assert!(initial.source.is_none());
     assert!(initial.local_slot_from_client);
     assert_eq!(initial.local_slot, Some(0));
@@ -355,10 +355,10 @@ fn actual_client_game_info_capture_survives_foreign_setup_and_original_archive_r
             // The lobby selects by index in the receiving world's PlayerTemplate
             // catalog and colors from its Multiplayer palette.
             let mut source = Box::new(retail_world_from(&boot));
-            let catalog = source.player_setup.player_template_definitions.as_ref().unwrap();
+            let catalog = source.definitions.player_setup.player_template_definitions.as_ref().unwrap();
             let usa = catalog.find_template_index("FactionAmerica").unwrap() as i32;
             let gla = catalog.find_template_index("FactionGLA").unwrap() as i32;
-            let palette = std::sync::Arc::clone(source.player_setup.multiplayer_definitions.as_ref().unwrap());
+            let palette = std::sync::Arc::clone(source.definitions.player_setup.multiplayer_definitions.as_ref().unwrap());
             let author = |gi: &mut game_client::gui::skirmish_setup::SkirmishLobby| {
                 gi.set_map(map.clone());
                 gi.set_seed(317);
@@ -416,12 +416,12 @@ fn actual_client_game_info_capture_survives_foreign_setup_and_original_archive_r
             assert_client_setup_has_no_played_record(&boot, &overridden, "Lone Eagle");
             apply_skirmish_config(&mut source, &config).unwrap();
             assert!(source.load_map(&map));
-            let initial = source.player_setup.initial_skirmish_admission.as_ref().unwrap().clone();
+            let initial = source.definitions.player_setup.initial_skirmish_admission.as_ref().unwrap().clone();
             let original = initial.source.clone().unwrap();
             let mut mismatched = initial.as_ref().clone();
             mismatched.config.slots[0].color_rgb.0 ^= 1;
             let error = mismatched
-                .validate_definitions(source.player_setup.player_template_definitions.as_ref())
+                .validate_definitions(source.definitions.player_setup.player_template_definitions.as_ref())
                 .unwrap_err();
             assert!(
                 error.contains("receiving palette/RGB disagreement"),
@@ -459,17 +459,17 @@ fn actual_client_game_info_capture_survives_foreign_setup_and_original_archive_r
             let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(
                 source.as_mut(), 0,
             ).unwrap();
-            assert_eq!(frame.local_rank_level, 1);
-            assert_eq!(frame.local_rank_progress_percent, 0);
+            assert_eq!(frame.local.rank_level, 1);
+            assert_eq!(frame.local.rank_progress_percent, 0);
             let restored = source.as_ref();
             assert_skirmish_restart(restored);
             assert_eq!(
-                restored.player_setup.initial_skirmish_admission.as_deref(),
+                restored.definitions.player_setup.initial_skirmish_admission.as_deref(),
                 Some(initial.as_ref())
             );
             assert_eq!(
                 restored
-                    .player_setup.initial_skirmish_admission
+                    .definitions.player_setup.initial_skirmish_admission
                     .as_ref()
                     .unwrap()
                     .source
@@ -516,7 +516,7 @@ fn actual_client_game_info_capture_survives_foreign_setup_and_original_archive_r
             assert_eq!(definitions(imported), expected_definitions);
             assert_eq!(
                 imported
-                    .player_setup.initial_skirmish_admission
+                    .definitions.player_setup.initial_skirmish_admission
                     .as_ref()
                     .unwrap()
                     .source
@@ -607,10 +607,10 @@ fn actual_random_color_client_input_keeps_native_archive_and_nonfirst_local_auth
             // The lobby selects by index in the receiving world's PlayerTemplate
             // catalog and colors from its Multiplayer palette.
             let mut source = Box::new(retail_world_from(&boot));
-            let catalog = source.player_setup.player_template_definitions.as_ref().unwrap();
+            let catalog = source.definitions.player_setup.player_template_definitions.as_ref().unwrap();
             let usa = catalog.find_template_index("FactionAmerica").unwrap() as i32;
             let gla = catalog.find_template_index("FactionGLA").unwrap() as i32;
-            let palette = std::sync::Arc::clone(source.player_setup.multiplayer_definitions.as_ref().unwrap());
+            let palette = std::sync::Arc::clone(source.definitions.player_setup.multiplayer_definitions.as_ref().unwrap());
             {
                 let setup_handle = std::sync::Arc::clone(&lobby);
 
@@ -655,7 +655,7 @@ fn actual_random_color_client_input_keeps_native_archive_and_nonfirst_local_auth
                     let id = slot.slot_index as u32;
                     let player = source.get_player(id).unwrap();
                     let accepted = source
-                        .player_setup.initial_skirmish_admission
+                        .definitions.player_setup.initial_skirmish_admission
                         .as_ref()
                         .unwrap()
                         .config
@@ -701,7 +701,7 @@ fn actual_random_color_client_input_keeps_native_archive_and_nonfirst_local_auth
                     "map foundation preserves admitted night color"
                 );
             }
-            let initial = source.player_setup.initial_skirmish_admission.as_ref().unwrap();
+            let initial = source.definitions.player_setup.initial_skirmish_admission.as_ref().unwrap();
             assert!(
                 initial.source.is_none(),
                 "prestart GameInfo must not invent the missing in-progress lifecycle"
@@ -734,8 +734,8 @@ fn actual_random_color_client_input_keeps_native_archive_and_nonfirst_local_auth
             assert!(!restored.is_local_player(0));
             assert!(restored.is_local_player(1));
             assert_eq!(
-                restored.player_setup.initial_skirmish_admission.as_deref(),
-                previous.player_setup.initial_skirmish_admission.as_deref()
+                restored.definitions.player_setup.initial_skirmish_admission.as_deref(),
+                previous.definitions.player_setup.initial_skirmish_admission.as_deref()
             );
             for (id, color, night) in expected_colors {
                 assert_eq!(restored.get_player(id).unwrap().color_rgb, color);
@@ -784,7 +784,7 @@ fn replay_fork_retail_skirmish_retains_live_roster_and_restores_branch() {
             }
             source.prepare_native_command_mode(GameMode::Replay);
             source.apply_replay_observer_as_local_player();
-            let frame = source.frame;
+            let frame = source.timing.frame;
             let bases: Vec<_> = source
                 .host_objects()
                 .registered_values()
@@ -800,7 +800,7 @@ fn replay_fork_retail_skirmish_retains_live_roster_and_restores_branch() {
                 take_control(&mut source, Some(1), AIDifficulty::Hard).unwrap(),
                 1
             );
-            assert_eq!(source.frame, frame);
+            assert_eq!(source.timing.frame, frame);
             assert_eq!(source.host_objects().registered_len(), count);
             assert_eq!(source.get_player(1).unwrap().effective_supplies(), cash);
             assert_eq!(source.local_player_id(), Some(1));
@@ -811,18 +811,18 @@ fn replay_fork_retail_skirmish_retains_live_roster_and_restores_branch() {
             for _ in 0..15 {
                 source.update();
             }
-            assert!(source.ai_manager.ai_players[&0].initialized_on_map());
+            assert!(source.behavior.ai_manager.ai_players[&0].initialized_on_map());
             assert!(
                 bases
                     .iter()
                     .all(|&id| source.host_object(id).is_some_and(|o| o.is_alive()))
             );
-            assert!(source.frame > frame);
+            assert!(source.timing.frame > frame);
             let directory = tempfile::tempdir().unwrap();
             let mut saves = SaveFileManager::with_save_directory(directory.path());
             save(&mut saves, "practice", &source);
             let previous = restore_fixture_native(&mut saves, "practice", &mut source);
-            assert_eq!(source.frame, previous.frame);
+            assert_eq!(source.timing.frame, previous.timing.frame);
             assert_eq!(source.game_mode(), GameMode::Skirmish);
             assert_eq!(source.local_player_id(), Some(1));
             assert!(source.get_player(1).unwrap().is_human);

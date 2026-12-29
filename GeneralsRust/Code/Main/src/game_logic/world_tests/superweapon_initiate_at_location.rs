@@ -47,7 +47,7 @@ fn superweapon_fire_queues_initiate_at_location_sound_at_click() {
         cc.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::CommandCenter)
             .set_health(5000.0);
-        logic.templates.insert("AmericaCommandCenter".into(), cc);
+        logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
         let source = logic
             .create_object("AmericaCommandCenter", Team::USA, glam::Vec3::ZERO)
             .expect("source");

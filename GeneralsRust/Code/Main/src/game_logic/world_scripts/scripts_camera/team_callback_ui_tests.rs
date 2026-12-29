@@ -70,8 +70,8 @@ fn member(owner: &mut GameLogic, name: &str, id: ObjectId) -> u32 {
         team.get_id()
     };
     let object = owner.host_object_mut(id).unwrap();
-    object.team_instance_name = name.into();
-    object.team_instance_id = Some(team_id);
+    object.identity.team_instance_name = name.into();
+    object.identity.team_instance_id = Some(team_id);
     team_id
 }
 
@@ -87,7 +87,7 @@ fn actual_team_state_callback_delivers_each_ui_action_before_returning() {
             let team = member(&mut owner, "StateUiTeam", id);
             let mut list = ScriptList::new();
             list.append_script(callback());
-            let interpreter = engine(peer.scripting.mission_scripts.clone(), list);
+            let interpreter = engine(peer.scenario.scripting.mission_scripts.clone(), list);
             let mut ui = RecordingUi::default();
             {
                 let mut driver =
@@ -116,15 +116,15 @@ fn actual_team_state_callback_delivers_each_ui_action_before_returning() {
                     .unwrap()
                     .is_created()
             );
-            assert!(owner.session_view.pending_letterbox_visibility.is_empty());
+            assert!(owner.view.session_view.pending_letterbox_visibility.is_empty());
             assert_eq!(
                 ui.1,
                 [None, Some(2.)],
                 "UI delivery must precede the next nested zoom action"
             );
-            assert!(!owner.cinematics.cinematic_letterbox);
-            assert!(peer.session_view.pending_letterbox_visibility.is_empty());
-            assert_camera_queues_empty(&peer.scripting.mission_scripts);
+            assert!(!owner.mission.cinematics.cinematic_letterbox);
+            assert!(peer.view.session_view.pending_letterbox_visibility.is_empty());
+            assert_camera_queues_empty(&peer.scenario.scripting.mission_scripts);
         },
     );
 }
@@ -166,7 +166,7 @@ fn actual_merge_destination_creation_delivers_nested_ui_before_parent_continues(
                 ],
                 true,
             ));
-            let interpreter = engine(peer.scripting.mission_scripts.clone(), list);
+            let interpreter = engine(peer.scenario.scripting.mission_scripts.clone(), list);
             let mut ui = RecordingUi::default();
             {
                 let mut driver =
@@ -184,7 +184,7 @@ fn actual_merge_destination_creation_delivers_nested_ui_before_parent_continues(
                 "destination callback actions precede the parent's next action"
             );
             assert_eq!(
-                owner.host_object(id).unwrap().team_instance_name,
+                owner.host_object(id).unwrap().identity.team_instance_name,
                 "MergeDestinationUi"
             );
             assert!(
@@ -196,15 +196,15 @@ fn actual_merge_destination_creation_delivers_nested_ui_before_parent_continues(
                     .find_by_id(source)
                     .is_none()
             );
-            assert!(owner.session_view.pending_letterbox_visibility.is_empty());
+            assert!(owner.view.session_view.pending_letterbox_visibility.is_empty());
             assert_eq!(
                 ui.1,
                 [None, Some(2.), Some(2.)],
                 "a deferred parent flush cannot substitute for nested action-time delivery"
             );
-            assert!(owner.cinematics.cinematic_letterbox);
-            assert!(peer.session_view.pending_letterbox_visibility.is_empty());
-            assert_camera_queues_empty(&peer.scripting.mission_scripts);
+            assert!(owner.mission.cinematics.cinematic_letterbox);
+            assert!(peer.view.session_view.pending_letterbox_visibility.is_empty());
+            assert_camera_queues_empty(&peer.scenario.scripting.mission_scripts);
         },
     );
 }
@@ -241,10 +241,10 @@ fn empty_team_deletion_cleans_only_the_running_interpreters_sequence() {
                 sequence.team_to_exec_on = Some(team);
                 scripts.append_sequential_script(sequence);
             };
-            let installed = engine(owner.scripting.mission_scripts.clone(), ScriptList::new());
+            let installed = engine(owner.scenario.scripting.mission_scripts.clone(), ScriptList::new());
             enqueue(&installed);
             owner.install_owned_script_engine(installed);
-            let running = engine(owner.scripting.mission_scripts.clone(), ScriptList::new());
+            let running = engine(owner.scenario.scripting.mission_scripts.clone(), ScriptList::new());
             enqueue(&running);
 
             running
@@ -297,8 +297,8 @@ fn team_phase_rejects_a_driver_bound_to_a_different_interpreter() {
             let team = member(&mut owner, "StateUiTeam", id);
             let mut list = ScriptList::new();
             list.append_script(callback());
-            let running = engine(owner.scripting.mission_scripts.clone(), list);
-            let other = engine(owner.scripting.mission_scripts.clone(), ScriptList::new());
+            let running = engine(owner.scenario.scripting.mission_scripts.clone(), list);
+            let other = engine(owner.scenario.scripting.mission_scripts.clone(), ScriptList::new());
             let mut ui = RecordingUi::default();
 
             let result = running.update_with_driver(
@@ -380,7 +380,7 @@ fn nested_team_subroutine_uses_the_live_controllers_script_identity() {
             let mut list = ScriptList::new();
             list.append_script(parent);
             list.append_script(child);
-            let runtime = engine(owner.scripting.mission_scripts.clone(), list);
+            let runtime = engine(owner.scenario.scripting.mission_scripts.clone(), list);
             let balance =
                 |world: &GameLogic, id: u32| world.get_player(id).unwrap().resources.supplies;
             let before = (balance(&owner, 0), balance(&owner, 1));
@@ -474,7 +474,7 @@ fn live_script_frame_runs_sides_and_teams_before_clearing_ui_for_sequences() {
                 list.append_script(side);
                 list.append_script(team);
                 list.append_script(sequence_callback);
-                let runtime = engine(world.scripting.mission_scripts.clone(), list);
+                let runtime = engine(world.scenario.scripting.mission_scripts.clone(), list);
                 runtime.set_counter(PHASE, starting_phase).unwrap();
                 if signal_input {
                     runtime.signal_ui_interact(INPUT);
@@ -492,7 +492,7 @@ fn live_script_frame_runs_sides_and_teams_before_clearing_ui_for_sequences() {
                     true,
                 ));
                 runtime.append_sequential_script(sequence);
-                world.scripts_loaded = true;
+                world.scenario.scripts_loaded = true;
                 world.install_owned_script_engine(runtime);
                 (world, id, team_id)
             };

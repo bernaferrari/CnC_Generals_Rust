@@ -56,7 +56,7 @@ fn execute_chain(world: &mut GameLogic, mut actions: Vec<Box<ScriptAction>>, nes
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
     world.install_owned_script_engine(engine);
-    world.scripts_loaded = true;
+    world.scenario.scripts_loaded = true;
     world.evaluate_and_execute_scripts(0.0);
 }
 
@@ -79,11 +79,11 @@ fn authored_main_camera_mods_and_repeated_rotates_keep_action_order_in_nested_ca
                 false,
             );
             assert!(
-                world.script_view.pending_camera_zoom.is_none(),
+                world.mission.script_view.pending_camera_zoom.is_none(),
                 "idle mod precedes rotate and must remain a no-op"
             );
-            assert_eq!(world.script_view.pending_camera_rotate.as_ref().unwrap().rotations, 1.0);
-            assert_eq!(world.mission_script_counter, 1);
+            assert_eq!(world.mission.script_view.pending_camera_rotate.as_ref().unwrap().rotations, 1.0);
+            assert_eq!(world.scenario.mission_script_counter, 1);
 
             let mut world = GameLogic::new();
             execute_chain(
@@ -95,7 +95,7 @@ fn authored_main_camera_mods_and_repeated_rotates_keep_action_order_in_nested_ca
                 false,
             );
             assert!(
-                world.script_view.pending_camera_zoom.is_some(),
+                world.mission.script_view.pending_camera_zoom.is_some(),
                 "mod after rotate observes active animation"
             );
 
@@ -113,12 +113,12 @@ fn authored_main_camera_mods_and_repeated_rotates_keep_action_order_in_nested_ca
                 true,
             );
             assert_eq!(
-                world.script_view.pending_camera_rotate.as_ref().unwrap().rotations,
+                world.mission.script_view.pending_camera_rotate.as_ref().unwrap().rotations,
                 2.0,
                 "nested same-family repetition must survive intervening freeze"
             );
-            assert_eq!(world.session_view.camera.rotation.duration_seconds(), 3.0);
-            assert_eq!(world.mission_script_counter, 1);
+            assert_eq!(world.view.session_view.camera.rotation.duration_seconds(), 3.0);
+            assert_eq!(world.scenario.mission_script_counter, 1);
         },
     );
 }
@@ -135,7 +135,7 @@ fn driving_main_team_status_uses_exact_owner_identity_and_existing_empty_team() 
             world.add_player(Player::new(1, Team::USA, "Beta", false));
             let mut template = ThingTemplate::new("TeamQueryInfantry");
             template.add_kind_of(KindOf::Infantry).set_health(80.0);
-            world.templates.insert("TeamQueryInfantry".into(), template);
+            world.definitions.templates.insert("TeamQueryInfantry".into(), template);
             let alpha = world
                 .create_object_for_player("TeamQueryInfantry", 0, glam::Vec3::ZERO)
                 .unwrap();
@@ -157,14 +157,14 @@ fn driving_main_team_status_uses_exact_owner_identity_and_existing_empty_team() 
             drop(factory);
             let (alpha_team, beta_team) = (ids[0], ids[1]);
             // Writable host names cannot select or merge these rosters.
-            world.host_object_mut(alpha).unwrap().team_instance_name = "SameName".into();
-            world.host_object_mut(beta).unwrap().team_instance_name = "SameName".into();
+            world.host_object_mut(alpha).unwrap().identity.team_instance_name = "SameName".into();
+            world.host_object_mut(beta).unwrap().identity.team_instance_name = "SameName".into();
             world
                 .host_object_mut(beta)
                 .unwrap()
-                .team_instance_name
+                .identity.team_instance_name
                 .clear();
-            let frame = world.frame;
+            let frame = world.timing.frame;
             world.host_object_mut(beta).unwrap().set_ai_state(
                 AIState::Moving,
                 frame,
@@ -188,8 +188,8 @@ fn driving_main_team_status_uses_exact_owner_identity_and_existing_empty_team() 
                 HostScriptExecutionDriver::new(&mut world).team_status(beta_team),
                 moving
             );
-            world.host_object_mut(alpha).unwrap().team_instance_name = "ExplicitAlpha".into();
-            world.host_object_mut(beta).unwrap().team_instance_name = "ExplicitBeta".into();
+            world.host_object_mut(alpha).unwrap().identity.team_instance_name = "ExplicitAlpha".into();
+            world.host_object_mut(beta).unwrap().identity.team_instance_name = "ExplicitBeta".into();
             assert_eq!(
                 HostScriptExecutionDriver::new(&mut world).team_status(alpha_team),
                 idle
@@ -287,9 +287,9 @@ fn poisoned_main_script_callback_queue_preserves_nested_action_order() {
         || {
             let mut world = GameLogic::new();
             world
-                .scripting.mission_scripts
+                .scenario.scripting.mission_scripts
                 .push_message("retained-before-interruption".into());
-            world.scripting.mission_scripts.poison_notifications_for_test();
+            world.scenario.scripting.mission_scripts.poison_notifications_for_test();
             execute_chain(
                 &mut world,
                 vec![
@@ -299,13 +299,13 @@ fn poisoned_main_script_callback_queue_preserves_nested_action_order() {
                 ],
                 true,
             );
-            assert_eq!(world.script_view.pending_camera_rotate.as_ref().unwrap().rotations, 2.0);
-            assert_eq!(world.session_view.camera.rotation.duration_seconds(), 3.0);
-            assert_eq!(world.scripting.new_script_messages.len(), 1);
-            assert!(world.scripting.new_script_messages[0].contains("retained-before-interruption"));
+            assert_eq!(world.mission.script_view.pending_camera_rotate.as_ref().unwrap().rotations, 2.0);
+            assert_eq!(world.view.session_view.camera.rotation.duration_seconds(), 3.0);
+            assert_eq!(world.scenario.scripting.new_script_messages.len(), 1);
+            assert!(world.scenario.scripting.new_script_messages[0].contains("retained-before-interruption"));
             world.apply_script_action_requests();
             assert_eq!(
-                world.scripting.new_script_messages.len(),
+                world.scenario.scripting.new_script_messages.len(),
                 1,
                 "retained action executes only once"
             );

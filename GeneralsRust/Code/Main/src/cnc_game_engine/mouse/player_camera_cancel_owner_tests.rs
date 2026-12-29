@@ -7,10 +7,10 @@ fn owner() -> GameLogic {
         ObjectId(42),
         Team::USA,
     ));
-    world.session_view.camera.install_zoom(2., 3., 0., 0.);
-    world.session_view.camera.install_pitch(0.7, 4., 0., 0.);
-    world.session_view.camera.install_rotate(1., 5., 0., 0.);
-    world.session_view.scripted.motion = WaypointMotion::move_to(
+    world.view.session_view.camera.install_zoom(2., 3., 0., 0.);
+    world.view.session_view.camera.install_pitch(0.7, 4., 0., 0.);
+    world.view.session_view.camera.install_rotate(1., 5., 0., 0.);
+    world.view.session_view.scripted.motion = WaypointMotion::move_to(
         Point {
             x: 100.,
             y: 200.,
@@ -30,7 +30,7 @@ fn owner() -> GameLogic {
         0.,
         0.,
     );
-    world.session_view.scripted.script_camera_freeze_time = true;
+    world.view.session_view.scripted.script_camera_freeze_time = true;
     world
 }
 #[test]
@@ -59,41 +59,41 @@ fn receiving_player_cancel_scopes_preserve_peer_and_foreign_core() {
             let peer = owner();
             let peer_before = peer.capture_camera_continuation().unwrap();
             let mut scrolling = owner();
-            let path = serde_json::to_value(&scrolling.session_view.scripted.motion).unwrap();
-            let zoom = scrolling.session_view.camera.camera_zoom_target;
-            let pitch = scrolling.session_view.camera.camera_pitch_target;
+            let path = serde_json::to_value(&scrolling.view.session_view.scripted.motion).unwrap();
+            let zoom = scrolling.view.session_view.camera.camera_zoom_target;
+            let pitch = scrolling.view.session_view.camera.camera_pitch_target;
             scrolling.cancel_scripted_camera_from_player_scroll();
-            assert!(!scrolling.session_view.camera.rotation_registers.active());
+            assert!(!scrolling.view.session_view.camera.rotation_registers.active());
             assert_eq!(
-                scrolling.session_view.camera.rotation.duration_seconds(),
+                scrolling.view.session_view.camera.rotation.duration_seconds(),
                 5.
             );
-            assert_eq!(scrolling.session_view.camera.camera_zoom_target, zoom);
-            assert_eq!(scrolling.session_view.camera.camera_pitch_target, pitch);
+            assert_eq!(scrolling.view.session_view.camera.camera_zoom_target, zoom);
+            assert_eq!(scrolling.view.session_view.camera.camera_pitch_target, pitch);
             assert_eq!(
-                serde_json::to_value(&scrolling.session_view.scripted.motion).unwrap(),
+                serde_json::to_value(&scrolling.view.session_view.scripted.motion).unwrap(),
                 path
             );
-            assert!(scrolling.session_view.scripted.script_camera_freeze_time);
+            assert!(scrolling.view.session_view.scripted.script_camera_freeze_time);
             let mut look = owner();
-            look.session_view.scripted.motion.active = false;
-            look.session_view.scripted.path_arrived = true;
+            look.view.session_view.scripted.motion.active = false;
+            look.view.session_view.scripted.path_arrived = true;
             look.cancel_scripted_camera_from_player_look_at();
-            assert!(!look.session_view.scripted.path_arrived);
-            assert!(!look.session_view.camera.rotation_registers.active());
-            assert!(look.session_view.camera.camera_zoom_target.is_some());
-            assert!(look.session_view.camera.camera_pitch_target.is_some());
-            assert!(look.session_view.scripted.script_camera_freeze_time);
+            assert!(!look.view.session_view.scripted.path_arrived);
+            assert!(!look.view.session_view.camera.rotation_registers.active());
+            assert!(look.view.session_view.camera.camera_zoom_target.is_some());
+            assert!(look.view.session_view.camera.camera_pitch_target.is_some());
+            assert!(look.view.session_view.scripted.script_camera_freeze_time);
             let mut setting = owner();
             setting.cancel_scripted_camera_from_player_set();
-            assert!(!setting.session_view.scripted.motion.active);
-            assert!(!setting.session_view.camera.rotation_registers.active());
-            assert!(setting.session_view.camera.camera_pitch_target.is_none());
-            assert!(setting.session_view.camera.camera_zoom_target.is_none());
-            assert_eq!(setting.session_view.camera.rotation.duration_seconds(), 5.);
-            assert_eq!(setting.session_view.camera.camera_pitch_duration, 4.);
-            assert_eq!(setting.session_view.camera.camera_zoom_duration, 3.);
-            assert!(setting.session_view.scripted.script_camera_freeze_time);
+            assert!(!setting.view.session_view.scripted.motion.active);
+            assert!(!setting.view.session_view.camera.rotation_registers.active());
+            assert!(setting.view.session_view.camera.camera_pitch_target.is_none());
+            assert!(setting.view.session_view.camera.camera_zoom_target.is_none());
+            assert_eq!(setting.view.session_view.camera.rotation.duration_seconds(), 5.);
+            assert_eq!(setting.view.session_view.camera.camera_pitch_duration, 4.);
+            assert_eq!(setting.view.session_view.camera.camera_zoom_duration, 3.);
+            assert!(setting.view.session_view.scripted.script_camera_freeze_time);
             // setAngle preserves stored freeze even though cancellation makes
             // the current movement complete. It must govern later motion after load.
             assert!(!setting.is_script_camera_time_frozen());
@@ -103,8 +103,8 @@ fn receiving_player_cancel_scopes_preserve_peer_and_foreign_core() {
                 .admit_camera_continuation(GameLogic::decode_camera_continuation(&saved).unwrap())
                 .unwrap();
             assert_eq!(restored.capture_camera_continuation().unwrap(), saved);
-            assert!(restored.session_view.scripted.script_camera_freeze_time);
-            restored.session_view.camera.install_zoom(1.5, 3., 0., 0.);
+            assert!(restored.view.session_view.scripted.script_camera_freeze_time);
+            restored.view.session_view.camera.install_zoom(1.5, 3., 0., 0.);
             assert!(restored.is_script_camera_time_frozen());
             restored.advance_camera_view(
                 crate::cnc_game_engine::camera_motion::MotionAdmission {
@@ -123,7 +123,7 @@ fn receiving_player_cancel_scopes_preserve_peer_and_foreign_core() {
             assert!(follow.camera_follow_object_id().is_none());
             assert!(follow.peek_camera_tether_play().is_none());
             assert!(
-                follow.session_view.scripted.motion.active,
+                follow.view.session_view.scripted.motion.active,
                 "setCameraLock(INVALID) does not cancel waypoint path"
             );
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);

@@ -16,7 +16,7 @@ fn world(name: &str, infantry_scale: f32) -> GameLogic {
     light.time_of_day = TimeOfDay::Night;
     light.infantry_light_scale[TimeOfDay::Night as usize] = infantry_scale;
     world.admit_lighting_rules_base(light);
-    let common = world.world_services.common();
+    let common = world.services.world_services.common();
     common
         .system
         .runtime_global_data
@@ -76,7 +76,7 @@ fn run(world: &mut GameLogic, actions: impl IntoIterator<Item = ScriptAction>) {
 
 fn lod(world: &GameLogic) -> DynamicGameLODLevel {
     world
-        .world_services
+        .services.world_services
         .common()
         .ini
         .game_lod
@@ -110,7 +110,7 @@ fn authored_render_policy_reaches_only_its_draw_owner_and_survives_save() {
     const SAVED_PLAYER: &str = "RenderSource";
     let mut source = world(SAVED_PLAYER, 1.5);
     let peer = world("RenderPeer", 1.25);
-    let foreign = peer.world_services.clone();
+    let foreign = peer.services.world_services.clone();
     with_world_services(&foreign, || {
         assert_eq!(scale(&source), 1.5);
         assert_eq!(scale(&peer), 1.25);
@@ -149,7 +149,7 @@ fn authored_render_policy_reaches_only_its_draw_owner_and_survives_save() {
         source.apply_draw_dynamic_lod(25.0);
         assert_eq!(lod(&source), DynamicGameLODLevel::Medium);
         source
-            .world_services
+            .services.world_services
             .common()
             .system
             .runtime_global_data

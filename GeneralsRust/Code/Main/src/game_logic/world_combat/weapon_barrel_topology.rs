@@ -27,7 +27,7 @@ impl GameLogic {
         let Some(object) = self.objects.get(&source) else {
             return false;
         };
-        if object.template_name.trim().is_empty() {
+        if object.identity.template_name.trim().is_empty() {
             return false;
         }
         let Some(manager_arc) = self.application_assets() else {
@@ -42,7 +42,7 @@ impl GameLogic {
         };
         let Some(counts) =
             manager.cached_weapon_barrel_counts_for_object_conditions(
-                &object.template_name,
+                &object.identity.template_name,
                 object.model_condition_bits,
             )
         else {
@@ -62,7 +62,7 @@ impl GameLogic {
         .zip(counts)
         {
             let slot = slot as u8;
-            if object.weapon_slot(slot).is_some() {
+            if object.armament.slot(slot).is_some() {
                 // A successful cache lookup with no first nonzero Draw-module
                 // answer is C++ `Drawable::getBarrelCount(slot) == 0`. Keep
                 // that distinct from the outer unavailable-cache case above:
@@ -92,7 +92,7 @@ impl GameLogic {
         fired_barrel: u8,
     ) -> Option<glam::Mat4> {
         let object = self.objects.get(&source)?;
-        if object.template_name.trim().is_empty()
+        if object.identity.template_name.trim().is_empty()
             || object
                 .get_template()
                 .authored_draw_models_for_conditions(object.model_condition_bits)
@@ -108,7 +108,7 @@ impl GameLogic {
         let mut manager = manager_arc.try_lock().ok()?;
         let barrel_count = manager
             .cached_weapon_barrel_counts_for_object_conditions(
-                &object.template_name,
+                &object.identity.template_name,
                 object.model_condition_bits,
             )?
             .get(weapon_slot as usize)
@@ -116,7 +116,7 @@ impl GameLogic {
             .flatten()?;
         let (fx_base, fx_draw) = manager
             .select_draw_models_for_object_conditions(
-                &object.template_name,
+                &object.identity.template_name,
                 object.model_condition_bits,
             )?
             .into_iter()
@@ -165,10 +165,10 @@ impl GameLogic {
             TurretType::Primary if info.primary_fields_valid => Some((
                 info.yaw_bone.as_deref(),
                 info.pitch_bone.as_deref(),
-                object.turret_ai.turret_angle_deg.to_radians() + info.yaw_art_angle_radians(),
-                object.turret_ai.turret_pitch_deg.to_radians() + info.pitch_art_angle_radians(),
+                object.turrets.turret_ai.turret_angle_deg.to_radians() + info.yaw_art_angle_radians(),
+                object.turrets.turret_ai.turret_pitch_deg.to_radians() + info.pitch_art_angle_radians(),
             )),
-            TurretType::Secondary if info.alternate_fields_valid => object.alt_turret_ai.as_ref().map(|ai| (
+            TurretType::Secondary if info.alternate_fields_valid => object.turrets.alt_turret_ai.as_ref().map(|ai| (
                 info.alternate_yaw_bone.as_deref(),
                 info.alternate_pitch_bone.as_deref(),
                 ai.turret_angle_deg.to_radians() + info.alternate_yaw_art_angle_radians(),
@@ -259,7 +259,7 @@ End
         const TEMPLATE: &str = "SameBarrelTemplate";
         let mut world = GameLogic::new();
         world
-            .templates
+            .definitions.templates
             .insert(TEMPLATE.into(), ThingTemplate::new(TEMPLATE));
         let id = world.create_object(TEMPLATE, Team::USA, Vec3::ZERO).unwrap();
         let condition_bits = world.host_object(id).unwrap().model_condition_bits;
@@ -321,11 +321,11 @@ End
         let world_with_barrels = |count| {
             let mut world = GameLogic::new();
             world
-                .templates
+                .definitions.templates
                 .insert(TEMPLATE.into(), ThingTemplate::new(TEMPLATE));
             let id = world.create_object(TEMPLATE, Team::USA, Vec3::ZERO).unwrap();
             let object = world.host_object_mut(id).unwrap();
-            object.weapon = Some(Weapon {
+            object.armament.weapon = Some(Weapon {
                 damage: 1.0,
                 range: 100.0,
                 ..Weapon::default()
@@ -366,15 +366,15 @@ End
             ObjectId(114),
             Team::USA,
         );
-        object.weapon = Some(Weapon {
+        object.armament.weapon = Some(Weapon {
             damage: 1.0,
             range: 100.0,
             ..Weapon::default()
         });
-        object.firing.weapon_instances[0] =
+        object.armament.firing.weapon_instances[0] =
             crate::game_logic::object::WeaponInstanceState::new(3, 4, None);
-        object.firing.weapon_instances[0].current_barrel = 3;
-        object.firing.weapon_instances[0].shots_left_on_barrel = 1;
+        object.armament.firing.weapon_instances[0].current_barrel = 3;
+        object.armament.firing.weapon_instances[0].shots_left_on_barrel = 1;
 
         // This is the exact conversion after a valid Draw sequence proves
         // `Drawable::getBarrelCount(slot) == 0`, not a cache miss.

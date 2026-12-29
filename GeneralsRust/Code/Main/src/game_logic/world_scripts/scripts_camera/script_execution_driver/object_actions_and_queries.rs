@@ -126,7 +126,7 @@ impl HostScriptExecutionDriver<'_> {
         ScriptOwnerQuery::Present(generals_sim::scripting::world::ScriptNamedLifecycle {
             exists: object.is_some(),
             effectively_dead: object.is_some_and(|object| object.status.effectively_dead),
-            ever_existed: self.world.scripting.named_script_cache.did_exist(name),
+            ever_existed: self.world.scenario.scripting.named_script_cache.did_exist(name),
         })
     }
 
@@ -188,7 +188,7 @@ impl HostScriptExecutionDriver<'_> {
             }
         };
         self.world
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .push_superweapon_object_display_mutation(mutation);
         Some(Ok(()))
     }
@@ -266,21 +266,21 @@ impl HostScriptExecutionDriver<'_> {
         ScriptOwnerQuery::Present(
             object.has_ai_update_interface()
                 && object
-                    .navigation.completed_waypoint_labels
+                    .motion.navigation.completed_waypoint_labels
                     .iter()
                     .any(|label| label == path),
         )
     }
 
     pub(super) fn drive_skirmish_special_power_exists(&self, power_name: &str) -> ScriptOwnerQuery<bool> {
-        let template_exists = match self.world.object_content.receiving_module_content.as_ref() {
+        let template_exists = match self.world.definitions.object_content.receiving_module_content.as_ref() {
             Some(content) => content
                 .action_definitions()
                 .powers
                 .find_template(power_name)
                 .is_some(),
-            None => self.world.templates.values().any(|template| {
-                template.special_power_modules.iter().any(|module| {
+            None => self.world.definitions.templates.values().any(|template| {
+                template.powers.special_power_modules.iter().any(|module| {
                     module
                         .special_power_template
                         .eq_ignore_ascii_case(power_name)
@@ -312,7 +312,7 @@ impl HostScriptExecutionDriver<'_> {
                 object
                     .thing()
                     .template
-                    .special_power_modules
+                    .powers.special_power_modules
                     .iter()
                     .find(|module| {
                         module
@@ -325,7 +325,7 @@ impl HostScriptExecutionDriver<'_> {
                 }) {
                     continue;
                 }
-                let state_for_module = object.special_powers.authored_special_power_timers.get(&module.source_index).copied().unwrap_or_default();
+                let state_for_module = object.abilities.special_powers.authored_special_power_timers.get(&module.source_index).copied().unwrap_or_default();
                 let seconds = if module.shared_n_sync {
                     player.authored_special_power_timers
                         .get(&module.special_power_template.to_ascii_lowercase()).copied().unwrap_or(0.0)
@@ -337,7 +337,7 @@ impl HostScriptExecutionDriver<'_> {
                 }
                 let ready_frame = self
                     .world
-                    .frame
+                    .timing.frame
                     .wrapping_add((seconds.max(0.0) * 30.0) as u32);
                 earliest_ready_frame = Some(earliest_ready_frame.map_or(ready_frame, |earliest: u32| earliest.min(ready_frame)));
             }
@@ -386,7 +386,7 @@ impl HostScriptExecutionDriver<'_> {
             .and_then(|id| {
                 self.world.host_object(id).map(|object| {
                     (
-                        self.world.frame,
+                        self.world.timing.frame,
                         self.world.receiving_script_query_object(id, object),
                     )
                 })
@@ -401,9 +401,9 @@ impl HostScriptExecutionDriver<'_> {
     ) -> ScriptOwnerQuery<generals_sim::scripting::world::ScriptSelectionStatus> {
         ScriptOwnerQuery::Present(generals_sim::scripting::world::ScriptSelectionStatus {
             multiplayer: self.world.isInMultiplayerGame(),
-            changed_frame: self.world.selection_changed_frame,
-            selected: self.world.selected_objects.iter().any(|id| {
-                self.world.host_object(*id).is_some_and(|object| object.name == literal_name)
+            changed_frame: self.world.selection.selection_changed_frame,
+            selected: self.world.selection.selected_objects.iter().any(|id| {
+                self.world.host_object(*id).is_some_and(|object| object.identity.name == literal_name)
             }),
         })
     }
@@ -453,7 +453,7 @@ impl HostScriptExecutionDriver<'_> {
     }
 
     pub(super) fn drive_literal_template_exists(&self, name: &str) -> ScriptOwnerQuery<bool> {
-        let templates = &self.world.templates;
+        let templates = &self.world.definitions.templates;
         // Catalog keys normally match the authored name. Alias keys still
         // need the exact template-name comparison used by script conditions,
         // served from an instance-owned alias cache to avoid scanning all
@@ -465,7 +465,7 @@ impl HostScriptExecutionDriver<'_> {
             return ScriptOwnerQuery::Present(true);
         }
         let len = templates.len();
-        let mut cache = self.world.template_cache.template_alias_names_cache.borrow_mut();
+        let mut cache = self.world.definitions.template_cache.template_alias_names_cache.borrow_mut();
         let aliases = match cache.as_ref() {
             Some((cached_len, set)) if *cached_len == len => set,
             _ => {
@@ -488,7 +488,7 @@ impl HostScriptExecutionDriver<'_> {
     ) -> ScriptOwnerQuery<Vec<String>> {
         use crate::game_logic::host_radar_stealth_vision::kind_of_set_cpp_mask;
 
-        ScriptOwnerQuery::Present(self.world.templates.values()
+        ScriptOwnerQuery::Present(self.world.definitions.templates.values()
             .filter(|template| kind_of_set_cpp_mask(&template.kind_of) & kind.bits() != 0)
             .map(|template| template.name.clone())
             .collect())
@@ -504,11 +504,11 @@ impl HostScriptExecutionDriver<'_> {
         };
         // Existing admitted body baseline; never rediscover a global template
         // or substitute current maximum for original InitialHealth.
-        if object.initial_health <= 0.0 || !object.initial_health.is_finite() {
+        if object.active_body_ledger.initial_health <= 0.0 || !object.active_body_ledger.initial_health.is_finite() {
             return ScriptOwnerQuery::Missing;
         }
         ScriptOwnerQuery::Present(
-            ((object.health.current * 100.0 + object.initial_health / 2.0) / object.initial_health)
+            ((object.active_body_ledger.health.current * 100.0 + object.active_body_ledger.initial_health / 2.0) / object.active_body_ledger.initial_health)
                 as i32,
         )
     }
@@ -523,14 +523,14 @@ impl HostScriptExecutionDriver<'_> {
 
     pub(super) fn drive_script_last_damage_source(&self, member: u32) -> Option<ScriptDamageSource<'_>> {
         let object = self.world.host_object(ObjectId(member))?;
-        let recorded = object.damage.last_damage_source_template.as_str();
+        let recorded = object.condition.damage.last_damage_source_template.as_str();
         let attacker = object
-            .damage.last_damage_source
+            .condition.damage.last_damage_source
             .and_then(|id| self.world.host_object(id));
         Some(ScriptDamageSource {
             recorded_template: (!recorded.is_empty()).then_some(recorded),
             live_attacker: attacker.map(|object| ScriptAttacker {
-                template: &object.template_name,
+                template: &object.identity.template_name,
                 controller: self.world.player_owner_for_host_object(object),
             }),
         })
@@ -557,10 +557,10 @@ impl HostScriptExecutionDriver<'_> {
 
         let object = self.world.host_object(ObjectId(member))?;
         // Object.cpp:1778 bypasses the partition for these objects.
-        if object.get_template().always_visible || !self.is_in_script_partition(object) {
+        if object.get_template().vision.always_visible || !self.is_in_script_partition(object) {
             return Some(ObjectShroudStatus::Clear);
         }
-        let shroud = self.world.world_services.shroud().lock().ok()?;
+        let shroud = self.world.services.world_services.shroud().lock().ok()?;
         shroud.get_host_object_shroud_status(viewer, member).or_else(|| {
             (object.owner_player_id == Some(viewer)).then_some(ObjectShroudStatus::Clear)
         })

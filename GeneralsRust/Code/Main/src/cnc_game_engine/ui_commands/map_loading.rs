@@ -13,7 +13,7 @@ impl CnCGameEngine {
             warn!("Cannot admit map: {reason}");
             return None;
         }
-        if let Err(reason) = self.rejected_native_worlds.validate_admission() {
+        if let Err(reason) = self.transition.rejected_native_worlds.validate_admission() {
             warn!("Cannot admit map after native failure: {reason}");
             return None;
         }
@@ -23,7 +23,7 @@ impl CnCGameEngine {
         // failed map attempt may have been interrupted between Loading and its
         // cleanup. Skip only when the authoritative map is also playable and
         // agrees with that identity.
-        if self.host_match_map_name.as_deref() == Some(map_name)
+        if self.match_view.map_name.as_deref() == Some(map_name)
             && self.game_logic.isInGame()
             && self.game_logic.get_current_map_name() == map_name
         {
@@ -44,8 +44,8 @@ impl CnCGameEngine {
         // Clear stale match residuals before map identity changes.
         self.host_clear_match();
         #[cfg(feature = "game_client")]
-        let active_load_screen = if self.loading_overlay_active {
-            self.active_load_screen
+        let active_load_screen = if self.startup.loading_overlay_active {
+            self.startup.active_load_screen
         } else {
             None
         };
@@ -57,11 +57,11 @@ impl CnCGameEngine {
         // Client before the loader clears its still-valid old logical objects.
         // A failed requested+fallback load leaves an empty, unplayable world.
         #[cfg(feature = "game_client")]
-        if let Err(error) = self.game_client.retire_native_drawable_world_for_replace() {
+        if let Err(error) = self.control.game_client.retire_native_drawable_world_for_replace() {
             warn!("Cannot retire previous native map before direct load: {error}");
             return None;
         }
-        self.render_pipeline.invalidate_world_visual_state();
+        self.render.render_pipeline.invalidate_world_visual_state();
         let mut native_candidate =
             super::map_native_admission::NativeMapCandidate::with_epoch(epoch);
         #[cfg(feature = "game_client")]
@@ -70,29 +70,29 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         let mut retirement = game_client::core::game_client::NativeParticleRetirementService;
         #[cfg(feature = "game_client")]
-        let map_text = self.game_client.ensure_game_text_store();
+        let map_text = self.control.game_client.ensure_game_text_store();
         #[cfg(feature = "game_client")]
-        let game_client = std::cell::RefCell::new(&mut self.game_client);
+        let game_client = std::cell::RefCell::new(&mut self.control.game_client);
         #[cfg(feature = "game_client")]
-        let control_bar = &mut self.control_bar;
+        let control_bar = &mut self.control.control_bar;
         #[cfg(feature = "game_client")]
         let mut rank_ui = |event| {
             super::map_native_admission::deliver_map_rank_ui(&game_client, control_bar, event)
         };
         #[cfg(feature = "game_client")]
         let (draw_services, mut load_surface) = self
-            .render_pipeline
+            .render.render_pipeline
             .borrow_native_draw_services_and_load_surface();
         #[cfg(feature = "game_client")]
         let mut attempt = match native_candidate.attempt(
             draw_services,
-            &mut self.graphics_system,
+            &mut self.render.graphics_system,
             self.current_player_id,
             policy,
             &mut retirement,
-            super::map_native_admission::receiving_candidate_audio(&self.subsystem_manager),
+            super::map_native_admission::receiving_candidate_audio(&self.application.subsystem_manager),
         ) {
-            Ok(attempt) => attempt.with_pristine_bones(self.application_assets.as_ref())
+            Ok(attempt) => attempt.with_pristine_bones(self.application.application_assets.as_ref())
                 .with_game_text(map_text)
                 .with_rank_ui(&mut rank_ui),
             Err(error) => {
@@ -111,21 +111,21 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         let audio_view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
         #[cfg(feature = "game_client")]
-        if let Err(error) = self.menu_audio.require_bound() {
+        if let Err(error) = self.sound.menu_audio.require_bound() {
             warn!("Native map load audio unavailable: {error}");
             return None;
         }
         #[cfg(feature = "game_client")]
-        let menu_audio = &mut self.menu_audio;
+        let menu_audio = &mut self.sound.menu_audio;
         #[cfg(feature = "game_client")]
         if game_client.borrow().ui_renderer().is_none() {
             warn!("Native map load has no receiving UI renderer");
             return None;
         }
         #[cfg(gpui_menu_native)]
-        let gpui_menu = &mut self.gpui_menu;
+        let gpui_menu = &mut self.application.gpui_menu;
         #[cfg(gpui_menu_native)]
-        let game_window = &self.window;
+        let game_window = &self.application.window;
         #[cfg(feature = "game_client")]
         let mut present_load =
             |services: game_client::gui::load_screen::LoadScreenDrawServices<'_>| {
@@ -155,13 +155,13 @@ impl CnCGameEngine {
                 &mut present_load,
             );
         let requested_campaign_context = self
-            .campaign_manager
+            .transition.campaign_manager
             .map_context_for(map_name)
-            .with_base_victory_rules(Arc::clone(&self.map_victory_rules));
+            .with_base_victory_rules(Arc::clone(&self.transition.map_victory_rules));
         let fallback_campaign_context = self
-            .campaign_manager
+            .transition.campaign_manager
             .map_context_for(DEFAULT_SKIRMISH_MAP)
-            .with_base_victory_rules(Arc::clone(&self.map_victory_rules));
+            .with_base_victory_rules(Arc::clone(&self.transition.map_victory_rules));
         if let Some(preload) = preloaded_chunky {
             self.game_logic
                 .install_owned_chunky_map_preload(map_name, preload);
@@ -274,7 +274,7 @@ impl CnCGameEngine {
                 #[cfg(feature = "game_client")]
                 drop(attempt);
                 if !native_candidate.retirement_complete() {
-                    self.rejected_native_worlds
+                    self.transition.rejected_native_worlds
                         .retain(None, native_candidate, error.clone());
                 }
                 warn!("Direct native map admission failed: {error}");
@@ -301,9 +301,9 @@ impl CnCGameEngine {
             // Only synchronize host-owned status after releasing the mutable
             // GameLogic borrow; calling update_shell_loading_progress here
             // would issue a duplicate final frame pump.
-            self.startup_last_reported_progress = progress;
+            self.startup.last_reported_progress = progress;
             if !phase.trim().is_empty() {
-                self.startup_loading_phase = phase;
+                self.startup.loading_phase = phase;
             }
         }
 
@@ -325,7 +325,7 @@ impl CnCGameEngine {
         // logical world; this direct route is intentionally non-atomic.
         #[cfg(feature = "game_client")]
         let pending_audio = match native_candidate
-            .install_owned_worlds(&mut self.game_client, &mut self.render_pipeline)
+            .install_owned_worlds(&mut self.control.game_client, &mut self.render.render_pipeline)
         {
             Ok(audio) => audio,
             Err((error, mut rejected)) => {
@@ -338,23 +338,23 @@ impl CnCGameEngine {
                         game_client::core::game_client::NativeParticleRetirementService;
                     let mut attempt = rejected
                         .attempt(
-                            self.render_pipeline.borrow_native_draw_services(),
-                            &mut self.graphics_system,
+                            self.render.render_pipeline.borrow_native_draw_services(),
+                            &mut self.render.graphics_system,
                             self.current_player_id,
                             policy,
                             &mut retirement,
                             super::map_native_admission::receiving_candidate_audio(
-                                &self.subsystem_manager,
+                                &self.application.subsystem_manager,
                             ),
                         )?
-                        .with_pristine_bones(self.application_assets.as_ref());
+                        .with_pristine_bones(self.application.application_assets.as_ref());
                     self.game_logic
                         .destroy_all_objects_immediate_with_effects_checked(&mut attempt.effects())
                         .map_err(|error| error.to_string())?;
                     attempt.discard_attempt()
                 })();
                 if let Err(reason) = &cleanup {
-                    self.rejected_native_worlds
+                    self.transition.rejected_native_worlds
                         .retain(None, rejected, reason.clone());
                 }
                 warn!("Cannot install direct native map: {error}; cleanup={cleanup:?}");
@@ -365,7 +365,7 @@ impl CnCGameEngine {
         let pending_audio = native_candidate.install_visuals(&mut self.render_pipeline);
         self.commit_native_world_epoch(epoch);
         if let Err(error) = pending_audio.admit_to_live(
-            super::native_audio_effects::NativeAudioService::receiving(&mut self.subsystem_manager)
+            super::native_audio_effects::NativeAudioService::receiving(&mut self.application.subsystem_manager)
                 .as_mut(),
         ) {
             // This existing direct loader is non-atomic: the world is already
@@ -381,7 +381,7 @@ impl CnCGameEngine {
                 map_name, loaded
             );
         }
-        self.host_match_map_name = Some(loaded.clone());
+        self.match_view.map_name = Some(loaded.clone());
         self.host_stamp_sim_timing();
         Some(loaded)
     }
@@ -391,11 +391,11 @@ impl CnCGameEngine {
         world_pos: glam::Vec3,
     ) -> glam::Vec3 {
         self.host_player_look_at(world_pos);
-        if matches!(self.current_state, GameState::InGame | GameState::Paused) {
+        if matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             self.update_mouse_world_position();
             self.sync_context_mouse_cursor();
         }
-        self.game_logic.session_view.target
+        self.game_logic.view.session_view.target
     }
 
     pub(super) fn host_start_new_game_with_faction_in_session(
@@ -424,9 +424,9 @@ impl CnCGameEngine {
         })? {
             return Err("Faction session startup was rejected".into());
         }
-        self.host_match_game_mode = Some(mode);
-        self.host_match_local_team = Some(faction_team);
-        self.host_match_local_player_id = Some(self.current_player_id);
+        self.match_view.game_mode = Some(mode);
+        self.match_view.local_team = Some(faction_team);
+        self.match_view.local_player_id = Some(self.current_player_id);
         self.host_stamp_sim_timing();
         Ok(())
     }
@@ -473,9 +473,9 @@ impl CnCGameEngine {
             );
             return Ok(false);
         }
-        self.host_match_game_mode = Some(mode);
-        self.host_match_local_team = Some(faction_team);
-        self.host_match_local_player_id = Some(self.current_player_id);
+        self.match_view.game_mode = Some(mode);
+        self.match_view.local_team = Some(faction_team);
+        self.match_view.local_player_id = Some(self.current_player_id);
         self.host_stamp_sim_timing();
         Ok(true)
     }

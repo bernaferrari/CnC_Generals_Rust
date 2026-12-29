@@ -10,7 +10,7 @@ fn ocl_special_power_daisy_and_moab_upgrade() {
     let mut cc = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(5000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaCommandCenter".to_string(), cc);
     let id = logic
         .create_object(
@@ -34,29 +34,29 @@ fn ocl_special_power_daisy_and_moab_upgrade() {
         .plan_ocl_special_power("SuperweaponDaisyCutter", id, Vec3::new(300.0, 0.0, 300.0))
         .expect("moab plan");
     assert_eq!(plan2.ocl_name, "SUPERWEAPON_MOAB");
-    assert!(logic.warheads.ocl_special_power_reg.science_upgrades >= 1);
+    assert!(logic.weapons.warheads.ocl_special_power_reg.science_upgrades >= 1);
 
     let transport = logic
         .execute_ocl_special_power("SuperweaponDaisyCutter", id, Vec3::new(300.0, 0.0, 300.0))
         .expect("transport");
     let t = logic.host_object(transport).expect("t");
     assert!(
-        t.template_name.contains("B3") || t.template_name.contains("B52"),
+        t.identity.template_name.contains("B3") || t.identity.template_name.contains("B52"),
         "MOAB/Daisy transport residual got {}",
-        t.template_name
+        t.identity.template_name
     );
-    assert!(logic.warheads.ocl_special_power_reg.transports_spawned >= 1);
+    assert!(logic.weapons.warheads.ocl_special_power_reg.transports_spawned >= 1);
     assert_eq!(
-        logic.warheads.ocl_special_power_reg.payloads_spawned, 0,
+        logic.weapons.warheads.ocl_special_power_reg.payloads_spawned, 0,
         "payload delayed until DeliverPayload approach completes"
     );
     // Advance through SuperweaponOclBomb approach + door (Daisy 90f).
     for _ in 0..95 {
-        logic.frame = logic.frame.saturating_add(1);
+        logic.timing.frame = logic.timing.frame.saturating_add(1);
         logic.update_deliver_payloads();
     }
     assert!(
-        logic.warheads.ocl_special_power_reg.payloads_spawned >= 1,
+        logic.weapons.warheads.ocl_special_power_reg.payloads_spawned >= 1,
         "payload should spawn after OCL DeliverPayload approach residual"
     );
 }
@@ -69,7 +69,7 @@ fn ocl_special_power_leaflet_transport_only() {
     let mut cc = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(5000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaCommandCenter".to_string(), cc);
     let id = logic
         .create_object(
@@ -78,14 +78,14 @@ fn ocl_special_power_leaflet_transport_only() {
             Vec3::new(10.0, 0.0, 10.0),
         )
         .expect("cc");
-    let before_payload = logic.warheads.ocl_special_power_reg.payloads_spawned;
+    let before_payload = logic.weapons.warheads.ocl_special_power_reg.payloads_spawned;
     let transport = logic
         .execute_ocl_special_power("SuperweaponLeafletDrop", id, Vec3::new(250.0, 0.0, 250.0))
         .expect("leaflet transport");
     let t = logic.host_object(transport).unwrap();
-    assert!(t.template_name.contains("B52"));
+    assert!(t.identity.template_name.contains("B52"));
     assert_eq!(
-        logic.warheads.ocl_special_power_reg.payloads_spawned, before_payload,
+        logic.weapons.warheads.ocl_special_power_reg.payloads_spawned, before_payload,
         "Leaflet is TransportOnly — host owns LeafletContainer disable residual"
     );
 }
@@ -98,7 +98,7 @@ fn ocl_special_power_spy_drone_create_object() {
     let mut cc = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(5000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaCommandCenter".to_string(), cc);
     let id = logic
         .create_object(
@@ -111,8 +111,8 @@ fn ocl_special_power_spy_drone_create_object() {
         .execute_ocl_special_power("SpecialPowerSpyDrone", id, Vec3::new(80.0, 0.0, 80.0))
         .expect("drone");
     let d = logic.host_object(drone).unwrap();
-    assert!(d.template_name.contains("SpyDrone"));
-    assert!(logic.warheads.ocl_special_power_reg.create_objects_spawned >= 1);
+    assert!(d.identity.template_name.contains("SpyDrone"));
+    assert!(logic.weapons.warheads.ocl_special_power_reg.create_objects_spawned >= 1);
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn smart_bomb_homing_steers_toward_target() {
     let mut logic = GameLogic::new();
     let mut tpl = crate::game_logic::ThingTemplate::new("MOAB");
     tpl.set_health(100.0);
-    logic.templates.insert("MOAB".to_string(), tpl);
+    logic.definitions.templates.insert("MOAB".to_string(), tpl);
     let id = logic
         .create_object("MOAB", Team::USA, Vec3::new(0.0, 80.0, 0.0))
         .expect("moab");
@@ -128,7 +128,7 @@ fn smart_bomb_homing_steers_toward_target() {
         logic
             .host_object(id)
             .unwrap()
-            .flights.smart_bomb_target_homing
+            .aircraft.flights.smart_bomb_target_homing
             .is_some()
     );
     assert!(logic.set_smart_bomb_target(id, Vec3::new(100.0, 0.0, 0.0)));
@@ -136,7 +136,7 @@ fn smart_bomb_homing_steers_toward_target() {
     let p = logic.host_object(id).unwrap().get_position();
     assert!(p.x > 0.5 && p.x < 2.0, "1% course fudge got x={}", p.x);
     assert!((p.y - 80.0).abs() < 0.1, "altitude preserved");
-    assert!(logic.warheads.smart_bomb_target_homing_reg.steers >= 1);
+    assert!(logic.weapons.warheads.smart_bomb_target_homing_reg.steers >= 1);
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn spectre_gunship_deployment_spawns_at_far_edge() {
         .add_kind_of(KindOf::Selectable)
         .set_health(5000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaCommandCenter".to_string(), cc_tpl);
 
     let cc = logic
@@ -166,27 +166,27 @@ fn spectre_gunship_deployment_spawns_at_far_edge() {
         logic
             .host_object(cc)
             .unwrap()
-            .powers.spectre_gunship_deployment
+            .abilities.powers.spectre_gunship_deployment
             .is_some()
     );
-    assert!(logic.warheads.spectre_gunship_deployment_reg.installed >= 1);
+    assert!(logic.weapons.warheads.spectre_gunship_deployment_reg.installed >= 1);
 
     let target = Vec3::new(250.0, 0.0, 250.0);
     let ship = logic
         .initiate_spectre_gunship_deployment(cc, target)
         .expect("gunship spawn");
     let g = logic.host_object(ship).expect("ship obj");
-    assert!(g.template_name.contains("Spectre") || g.template_name == SPECTRE_GUNSHIP_TEMPLATE);
+    assert!(g.identity.template_name.contains("Spectre") || g.identity.template_name == SPECTRE_GUNSHIP_TEMPLATE);
     assert!((g.get_position().y - SPECTRE_PREFERRED_ELEVATION).abs() < 0.1);
-    assert_eq!(g.producer_id, Some(cc));
+    assert_eq!(g.work.producer_id, Some(cc));
     assert_eq!(
         logic.host_object(cc).and_then(|o| o
-            .powers.spectre_gunship_deployment
+            .abilities.powers.spectre_gunship_deployment
             .as_ref()
             .and_then(|d| d.gunship_id)),
         Some(ship)
     );
-    assert!(logic.warheads.spectre_gunship_deployment_reg.spawns >= 1);
+    assert!(logic.weapons.warheads.spectre_gunship_deployment_reg.spawns >= 1);
 }
 
 #[test]
@@ -194,7 +194,7 @@ fn checkpoint_opens_for_ally_closes_for_enemy() {
     let mut logic = GameLogic::new();
     let mut tpl = crate::game_logic::ThingTemplate::new("AmericaCheckpoint");
     tpl.set_health(1000.0);
-    logic.templates.insert("AmericaCheckpoint".to_string(), tpl);
+    logic.definitions.templates.insert("AmericaCheckpoint".to_string(), tpl);
     ensure_test_infantry_template(&mut logic);
 
     let gate = logic
@@ -202,7 +202,7 @@ fn checkpoint_opens_for_ally_closes_for_enemy() {
         .expect("gate");
     {
         let g = logic.host_object_mut(gate).unwrap();
-        g.vision.vision_range = 150.0;
+        g.sensors.vision.vision_range = 150.0;
         if let Some(cp) = logic.host_objects_mut().proximity_updates_mut(gate).and_then(|state| state.checkpoint.as_mut()) {
             cp.vision_range = 150.0;
             cp.scan_delay = 0;
@@ -262,18 +262,18 @@ fn radius_decal_scud_storm_create_and_kill_on_idle() {
     ensure_test_player_for_team(&mut logic, Team::GLA);
     let mut tpl = crate::game_logic::ThingTemplate::new("GLAScudStorm");
     tpl.set_health(4000.0);
-    logic.templates.insert("GLAScudStorm".to_string(), tpl);
+    logic.definitions.templates.insert("GLAScudStorm".to_string(), tpl);
     let id = logic
         .create_object("GLAScudStorm", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .expect("storm");
-    assert!(logic.host_object(id).unwrap().appearance.radius_decal_update.is_some());
-    assert!(logic.behavior_modules.radius_decal_update_reg.installed >= 1);
+    assert!(logic.host_object(id).unwrap().display.appearance.radius_decal_update.is_some());
+    assert!(logic.behavior.behavior_modules.radius_decal_update_reg.installed >= 1);
 
     let target = Vec3::new(400.0, 0.0, 200.0);
     assert!(logic.create_delivery_radius_decal(id, target));
     {
         let o = logic.host_object(id).unwrap();
-        let rd = o.appearance.radius_decal_update.as_ref().unwrap();
+        let rd = o.display.appearance.radius_decal_update.as_ref().unwrap();
         assert!(!rd.delivery_decal.is_empty());
         assert!((rd.delivery_decal.radius - SCUD_STORM_DELIVERY_DECAL_RADIUS).abs() < 0.1);
         assert_eq!(
@@ -286,7 +286,7 @@ fn radius_decal_scud_storm_create_and_kill_on_idle() {
         assert!(rd.kill_when_no_longer_attacking);
         assert!(o.status.attacking);
     }
-    assert!(logic.behavior_modules.radius_decal_update_reg.creates >= 1);
+    assert!(logic.behavior.behavior_modules.radius_decal_update_reg.creates >= 1);
 
     // Still attacking: decal stays.
     logic.set_current_frame(10);
@@ -295,7 +295,7 @@ fn radius_decal_scud_storm_create_and_kill_on_idle() {
         logic
             .host_object(id)
             .and_then(|o| o
-                .appearance.radius_decal_update
+                .display.appearance.radius_decal_update
                 .as_ref()
                 .map(|r| !r.delivery_decal.is_empty()))
             .unwrap_or(false)
@@ -313,12 +313,12 @@ fn radius_decal_scud_storm_create_and_kill_on_idle() {
         logic
             .host_object(id)
             .and_then(|o| o
-                .appearance.radius_decal_update
+                .display.appearance.radius_decal_update
                 .as_ref()
                 .map(|r| r.delivery_decal.is_empty()))
             .unwrap_or(false)
     );
-    assert!(logic.behavior_modules.radius_decal_update_reg.attack_kills >= 1);
+    assert!(logic.behavior.behavior_modules.radius_decal_update_reg.attack_kills >= 1);
 }
 
 #[test]
@@ -331,12 +331,12 @@ fn float_update_ferry_sways() {
     let id = logic
         .create_object("CivilianVehicleFerry", Team::Neutral, Vec3::ZERO)
         .expect("ferry");
-    assert!(logic.host_object(id).unwrap().collapse.float_update.is_some());
+    assert!(logic.host_object(id).unwrap().display.collapse.float_update.is_some());
     logic.set_current_frame(50);
     logic.update_float_update();
     let yaw = logic
         .host_object(id)
-        .and_then(|o| o.collapse.float_update.as_ref().map(|f| f.yaw))
+        .and_then(|o| o.display.collapse.float_update.as_ref().map(|f| f.yaw))
         .unwrap_or(0.0);
     assert!(yaw.abs() > 0.0);
     assert_eq!(logic.host_object(id).unwrap().get_position(), Vec3::ZERO);
@@ -357,14 +357,14 @@ fn float_update_and_completed_frame_read_the_receiving_pond() {
                 let id = world
                     .create_object("PondFerry", Team::Neutral, Vec3::new(10.0, 0.0, 10.0))
                     .unwrap();
-                assert!(world.host_object(id).unwrap().collapse.float_update.as_ref().unwrap().enabled);
+                assert!(world.host_object(id).unwrap().display.collapse.float_update.as_ref().unwrap().enabled);
 
                 let mut mapless = crate::game_logic::terrain::TerrainData::flat(
                     Vec3::ZERO,
                     Vec3::new(30.0, 0.0, 30.0),
                 );
                 mapless.water_plane_y = Some(99.0);
-                world.terrain = Some(mapless);
+                world.battle.terrain = Some(mapless);
                 let mut pond = game_engine::polygon_trigger::PolygonTrigger::new(
                     7,
                     "ReceivingPond".into(),
@@ -374,7 +374,7 @@ fn float_update_and_completed_frame_read_the_receiving_pond() {
                 );
                 pond.set_water_area(true);
                 {
-                    let mut terrain = world.world_services.terrain().write().unwrap();
+                    let mut terrain = world.services.world_services.terrain().write().unwrap();
                     terrain.height_map_mut().admit(4, 4, 0, vec![0; 16]).unwrap();
                     terrain.regions_mut().add_trigger(pond);
                 }
@@ -392,7 +392,7 @@ fn float_update_and_completed_frame_read_the_receiving_pond() {
             let before = crate::presentation_frame::PresentationFrame::try_build_from_logic(
                 &mut first, 1,
             ).unwrap();
-            first.world_services.terrain().write().unwrap().regions_mut()
+            first.services.world_services.terrain().write().unwrap().regions_mut()
                 .mutate_named_water_height(&"ReceivingPond".into(), 18.0, 0.0, false)
                 .unwrap();
             first.update_float_update();
@@ -431,7 +431,7 @@ fn ocl_create_debris_disposition_spawn() {
         "debris should receive disposition force"
     );
     assert!(
-        o.shock.allow_bounce,
+        o.motion.shock.allow_bounce,
         "C++ setAllowBouncing(true) on flying CreateDebris"
     );
 }
@@ -444,7 +444,7 @@ fn ocl_fire_weapon_neutron_projectile() {
     let mut silo = crate::game_logic::ThingTemplate::new("ChinaNuclearMissileLauncher");
     silo.add_kind_of(KindOf::Structure).set_health(5000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaNuclearMissileLauncher".into(), silo);
     let id = logic
         .create_object(
@@ -462,8 +462,8 @@ fn ocl_fire_weapon_neutron_projectile() {
         )
         .expect("neutron proj");
     let p = logic.host_object(proj).unwrap();
-    assert!(p.template_name.contains("NeutronMissile"));
-    assert!(logic.warheads.ocl_fire_weapon_attack_reg.projectiles_spawned >= 1);
+    assert!(p.identity.template_name.contains("NeutronMissile"));
+    assert!(logic.weapons.warheads.ocl_fire_weapon_attack_reg.projectiles_spawned >= 1);
 }
 
 #[test]
@@ -473,15 +473,15 @@ fn ocl_attack_scud_storm_shots() {
     ensure_test_player_for_team(&mut logic, Team::GLA);
     let mut storm = crate::game_logic::ThingTemplate::new("GLAScudStorm");
     storm.add_kind_of(KindOf::Structure).set_health(5000.0);
-    logic.templates.insert("GLAScudStorm".into(), storm);
+    logic.definitions.templates.insert("GLAScudStorm".into(), storm);
     let id = logic
         .create_object("GLAScudStorm", Team::GLA, Vec3::new(10.0, 0.0, 10.0))
         .expect("storm");
     assert!(logic.execute_ocl_attack("SUPERWEAPON_ScudStorm", id, Vec3::new(300.0, 0.0, 300.0)));
-    assert_eq!(logic.warheads.ocl_fire_weapon_attack_reg.last_attack_shots, 9);
+    assert_eq!(logic.weapons.warheads.ocl_fire_weapon_attack_reg.last_attack_shots, 9);
     let o = logic.host_object(id).unwrap();
     assert!(
-        o.powers.fire_weapon_power
+        o.abilities.powers.fire_weapon_power
             .as_ref()
             .map(|r| r.shots_remaining >= 9)
             .unwrap_or(false)
@@ -527,12 +527,12 @@ fn authored_prone_update_uses_slaver_damage_and_recovers_on_the_exact_frame() {
     let worker = logic
         .create_object("ProneTestInfantryWorker", Team::GLA, Vec3::new(30.0, 0.0, 0.0))
         .unwrap();
-    assert!(logic.host_object(worker).unwrap().collapse.prone_update.is_none());
+    assert!(logic.host_object(worker).unwrap().display.collapse.prone_update.is_none());
     logic.set_current_frame(1);
     logic
         .update_spawn_behavior_with_effects(&mut Default::default())
         .unwrap();
-    let births = logic.host_object(site).unwrap().spawn_behavior.child_births();
+    let births = logic.host_object(site).unwrap().life.spawn_behavior.child_births();
     assert_eq!(births.len(), 1);
     let child = births[0].0;
     assert!(logic.host_object(child).unwrap().squad.slaved_update.is_some());
@@ -540,7 +540,7 @@ fn authored_prone_update_uses_slaver_damage_and_recovers_on_the_exact_frame() {
     let prone_mask = 1u128 << model_condition_bit_name_index("PRONE").unwrap();
     let check = |logic: &GameLogic, frames| {
         let object = logic.host_object(child).unwrap();
-        assert_eq!(object.collapse.prone_update.as_ref().unwrap().prone_frames, frames);
+        assert_eq!(object.display.collapse.prone_update.as_ref().unwrap().prone_frames, frames);
         assert_eq!(object.model_condition_bits & prone_mask != 0, frames > 0);
         assert_eq!(
             status_bits_has(object.object_status_mask_for_queries(), "NO_ATTACK"),
@@ -572,5 +572,5 @@ fn authored_prone_update_uses_slaver_damage_and_recovers_on_the_exact_frame() {
         logic.update_prone_update();
         check(&logic, frames);
     }
-    assert_eq!(logic.behavior_modules.prone_update_reg.recoveries, 1);
+    assert_eq!(logic.behavior.behavior_modules.prone_update_reg.recoveries, 1);
 }

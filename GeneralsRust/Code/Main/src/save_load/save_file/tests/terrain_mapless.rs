@@ -14,7 +14,7 @@ fn mapless_public_roundtrip_keeps_bordered_raw_grid_in_fresh_and_foreign_receive
             let mut source = world(40, false);
             let raw = [0, 0, 0, 0, 0, 40, 40, 0, 0, 40, 40, 0, 0, 0, 0, 0];
             source
-                .world_services
+                .services.world_services
                 .terrain()
                 .write()
                 .unwrap()
@@ -39,7 +39,7 @@ fn mapless_public_roundtrip_keeps_bordered_raw_grid_in_fresh_and_foreign_receive
             manager.load_game("logical_raw", &mut fresh).unwrap();
             assert_eq!(
                 fresh
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -48,7 +48,7 @@ fn mapless_public_roundtrip_keeps_bordered_raw_grid_in_fresh_and_foreign_receive
             );
             assert_eq!(
                 fresh
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -76,7 +76,7 @@ fn mapless_public_roundtrip_keeps_bordered_raw_grid_in_fresh_and_foreign_receive
             assert!(prepared.is_some());
             assert_eq!(
                 foreign
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -85,7 +85,7 @@ fn mapless_public_roundtrip_keeps_bordered_raw_grid_in_fresh_and_foreign_receive
             );
             assert_eq!(
                 foreign
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -108,7 +108,7 @@ fn mapless_public_roundtrip_keeps_bordered_raw_grid_in_fresh_and_foreign_receive
             );
             assert_eq!(
                 source
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -161,7 +161,7 @@ fn mapless_bad_companion_and_late_snapshot_failure_preserve_live_grid_factory_an
                 .find_team_prototype("ExistingLogicalDefinition")
                 .unwrap();
             let revision = running
-                .world_services
+                .services.world_services
                 .terrain()
                 .read()
                 .unwrap()
@@ -216,7 +216,7 @@ fn mapless_bad_companion_and_late_snapshot_failure_preserve_live_grid_factory_an
                     .to_string();
                 assert!(error.contains(expected), "{slot}: {error}");
                 assert_eq!(running.get_current_frame(), 37);
-                let terrain = running.world_services.terrain().read().unwrap();
+                let terrain = running.services.world_services.terrain().read().unwrap();
                 assert_eq!(terrain.logic_height_map_bytes(), &[90; 4]);
                 assert_eq!(terrain.height_revision(), revision);
                 drop(terrain);
@@ -262,7 +262,7 @@ fn mapless_coarse_height_public_roundtrip_needs_no_raw_or_authored_map() {
             assert!(source.restore_terrain_heights_from_grid(width, height, &samples));
             assert!(
                 source
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -300,7 +300,7 @@ fn mapless_coarse_height_public_roundtrip_needs_no_raw_or_authored_map() {
             assert_eq!(coarse, samples);
             assert!(
                 fresh
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -349,12 +349,12 @@ fn mapless_restore_keeps_receiving_upgrade_catalog_masks_without_mutable_center_
                 19,
             );
             let retained = receiver.upgrade_template(NAME).unwrap();
-            let old_center = receiver.map_definitions.upgrade_definitions.clone();
+            let old_center = receiver.definitions.map_definitions.upgrade_definitions.clone();
             let mut peer = world(80, false);
             crate::game_logic::host_upgrade_rules::register_test_upgrade(
                 &mut peer, NAME, "PLAYER", 999, 23,
             );
-            let peer_center = peer.map_definitions.upgrade_definitions.clone();
+            let peer_center = peer.definitions.map_definitions.upgrade_definitions.clone();
             manager.load_game("catalog", &mut receiver).unwrap();
             let admitted = receiver.upgrade_template(NAME).unwrap();
             assert_eq!(admitted.get_cost(), 654);

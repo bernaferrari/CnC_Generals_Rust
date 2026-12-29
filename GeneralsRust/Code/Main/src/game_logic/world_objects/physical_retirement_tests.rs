@@ -51,8 +51,8 @@ impl Observe {
         let object = &world.objects[&id];
         Self {
             id,
-            team_name: object.team_instance_name.clone(),
-            team_id: object.team_instance_id,
+            team_name: object.identity.team_instance_name.clone(),
+            team_id: object.identity.team_instance_id,
             calls: 0,
             reject,
             verify_retirement_scope: None,
@@ -122,8 +122,8 @@ impl NativeViewEffects for Observe {
             "destructor visitation must be absent"
         );
         assert_eq!(source.object.team, Team::USA);
-        assert_eq!(source.object.team_instance_id, self.team_id);
-        assert_eq!(source.object.team_instance_name, self.team_name);
+        assert_eq!(source.object.identity.team_instance_id, self.team_id);
+        assert_eq!(source.object.identity.team_instance_name, self.team_name);
         if self.reject {
             Err("receiving retirement rejected".into())
         } else {
@@ -149,7 +149,7 @@ fn bone_fx_outlives_the_delete_callback_until_its_object_is_unlinked() {
             ..Default::default()
         },
     );
-    world.objects.get_mut(&id).unwrap().damage.bone_fx_damage = Some(Box::new(bone_fx));
+    world.objects.get_mut(&id).unwrap().condition.damage.bone_fx_damage = Some(Box::new(bone_fx));
 
     world
         .destroy_object_with_effects(
@@ -225,8 +225,8 @@ fn physical_callback_loses_lookup_but_keeps_owned_identity_for_both_destroy_rout
                 let (peer, peer_id) = world();
                 assert_eq!(id, peer_id);
                 let mut probe = Observe::new(&owner, id, false);
-                let peer_world = Arc::clone(&peer.world_services);
-                let peer_main = Arc::clone(&peer.main_services);
+                let peer_world = Arc::clone(&peer.services.world_services);
+                let peer_main = Arc::clone(&peer.services.main_services);
                 probe.verify_retirement_scope = Some(Box::new(move || {
                     assert!(gamelogic::system::engine_stores::is_services_active(&peer_world));
                     assert!(crate::main_services::try_main_services()
@@ -247,7 +247,7 @@ fn physical_callback_loses_lookup_but_keeps_owned_identity_for_both_destroy_rout
                 assert!(!owner.objects.ordered_ids().contains(&id));
                 assert!(owner.objects.failed_retirement_object().is_none());
                 assert!(!owner.has_pending_object_removals());
-                assert_eq!(peer.objects[&peer_id].health.current, 100.);
+                assert_eq!(peer.objects[&peer_id].active_body_ledger.health.current, 100.);
                 assert!(!peer.objects[&peer_id].status.destroyed);
             }
         },
@@ -273,9 +273,9 @@ fn physical_retirement_stops_only_the_departing_flammable_loop() {
     world.set_current_frame(10);
     for id in [first, second] {
         assert!(world.ignite_object_fire_spread(id, &mut Default::default()));
-        let fire = world.host_object(id).unwrap().damage.fire_spread.as_ref().unwrap();
+        let fire = world.host_object(id).unwrap().condition.damage.fire_spread.as_ref().unwrap();
         assert!(fire.is_aflame() && fire.burning_sound_active);
-        assert!(fire.aflame_end_frame > world.frame);
+        assert!(fire.aflame_end_frame > world.timing.frame);
     }
     let starts: Vec<_> = world
         .queued_audio_events
@@ -308,7 +308,7 @@ fn physical_retirement_stops_only_the_departing_flammable_loop() {
     let surviving = world
         .host_object(second)
         .unwrap()
-        .damage.fire_spread
+        .condition.damage.fire_spread
         .as_ref()
         .unwrap();
     assert!(surviving.is_aflame() && surviving.burning_sound_active);
@@ -368,7 +368,7 @@ fn failed_owned_retirement_is_not_live_or_retried_and_cannot_advance_save_create
                     std::ptr::from_ref(owner.objects.failed_retirement_object().unwrap()),
                     retained
                 );
-                let before_generation = owner.next_visual_object_generation;
+                let before_generation = owner.view.next_visual_object_generation;
                 let before_pending =
                     generals_save::codec::encode(&owner.pending_object_removal_snapshot()).unwrap();
                 let template = owner
@@ -387,7 +387,7 @@ fn failed_owned_retirement_is_not_live_or_retried_and_cannot_advance_save_create
                     "admission must retain the terminal native error"
                 );
                 assert!(owner.objects.get(&id).is_none());
-                assert_eq!(owner.next_visual_object_generation, before_generation);
+                assert_eq!(owner.view.next_visual_object_generation, before_generation);
                 assert_eq!(
                     generals_save::codec::encode(&owner.pending_object_removal_snapshot()).unwrap(),
                     before_pending
@@ -400,9 +400,9 @@ fn failed_owned_retirement_is_not_live_or_retried_and_cannot_advance_save_create
                     std::ptr::from_ref(owner.objects.failed_retirement_object().unwrap()),
                     retained
                 );
-                let old_frame = owner.frame;
+                let old_frame = owner.timing.frame;
                 let old_time = owner.get_total_play_time();
-                let old_carry = owner.simulation_clock.carried_seconds();
+                let old_carry = owner.timing.simulation_clock.carried_seconds();
                 let mut before = 0;
                 let mut after = 0;
                 assert!(matches!(
@@ -421,7 +421,7 @@ fn failed_owned_retirement_is_not_live_or_retried_and_cannot_advance_save_create
                 ));
                 assert_eq!((before, after), (0, 0));
                 assert_eq!(
-                    (owner.frame, owner.get_total_play_time(), owner.simulation_clock.carried_seconds()),
+                    (owner.timing.frame, owner.get_total_play_time(), owner.timing.simulation_clock.carried_seconds()),
                     (old_frame, old_time, old_carry)
                 );
                 assert!(
@@ -445,7 +445,7 @@ fn failed_owned_retirement_is_not_live_or_retried_and_cannot_advance_save_create
                         .is_err()
                 );
                 assert_eq!(
-                    (owner.frame, owner.get_total_play_time(), owner.simulation_clock.carried_seconds()),
+                    (owner.timing.frame, owner.get_total_play_time(), owner.timing.simulation_clock.carried_seconds()),
                     (old_frame, old_time, old_carry)
                 );
                 assert_eq!(
@@ -475,22 +475,22 @@ fn colliding_admission_preserves_pending_old_lifetime_until_one_native_retiremen
         let mut probe = Observe::new(&owner, id, false);
         queue(&mut owner, id, death);
         let old = owner.objects[&id].clone();
-        let old_generation = old.visual_object_generation;
+        let old_generation = old.display.visual_object_generation;
         let old_order = owner.objects.ordered_ids().to_vec();
         let pending = owner.pending_object_removal_snapshot();
         let error = owner
             .try_admit_host_object(Object::new(old.thing().template.clone(), id, Team::China))
             .unwrap_err();
         assert!(error.to_string().contains("awaiting physical retirement"));
-        assert_eq!(owner.objects[&id].visual_object_generation, old_generation);
-        assert_eq!(owner.objects[&id].demise.kill_score_phase, old.demise.kill_score_phase);
+        assert_eq!(owner.objects[&id].display.visual_object_generation, old_generation);
+        assert_eq!(owner.objects[&id].life.demise.kill_score_phase, old.life.demise.kill_score_phase);
         assert_eq!(
-            owner.objects[&id].kill_experience_awarded,
-            old.kill_experience_awarded
+            owner.objects[&id].active_body_ledger.kill_experience_awarded,
+            old.active_body_ledger.kill_experience_awarded
         );
         assert_eq!(
-            generals_save::codec::encode(&owner.objects[&id].native_die_runtime).unwrap(),
-            generals_save::codec::encode(&old.native_die_runtime).unwrap()
+            generals_save::codec::encode(&owner.objects[&id].life.native_die_runtime).unwrap(),
+            generals_save::codec::encode(&old.life.native_die_runtime).unwrap()
         );
         assert_eq!(owner.objects.ordered_ids(), old_order);
         assert_eq!(owner.pending_object_removal_snapshot().len(), pending.len());
@@ -506,12 +506,12 @@ fn colliding_admission_preserves_pending_old_lifetime_until_one_native_retiremen
         owner
             .try_admit_host_object(Object::new(old.thing().template.clone(), id, Team::China))
             .unwrap();
-        assert_ne!(owner.objects[&id].visual_object_generation, old_generation);
+        assert_ne!(owner.objects[&id].display.visual_object_generation, old_generation);
         assert_eq!(
-            owner.objects[&id].demise.kill_score_phase,
+            owner.objects[&id].life.demise.kill_score_phase,
             crate::game_logic::kill_credit::KillScorePhase::Ready
         );
-        assert!(!owner.objects[&id].kill_experience_awarded);
+        assert!(!owner.objects[&id].active_body_ledger.kill_experience_awarded);
         owner.process_destroy_list();
         assert!(owner.objects.get(&id).is_some());
         assert!(!peer.objects[&peer_id].status.destroyed);
@@ -545,18 +545,18 @@ fn bulk_clear_requires_receiving_owner_before_mutation_and_retires_once() {
     let (mut owner, id) = world();
     let (peer, peer_id) = world();
     owner.require_native_drawable_owner();
-    let generation = owner.objects[&id].visual_object_generation;
+    let generation = owner.objects[&id].display.visual_object_generation;
     let next_id = owner.next_object_id_for_snapshot();
-    let epoch = owner.visual_world_epoch;
+    let epoch = owner.view.visual_world_epoch;
     assert!(
         owner
             .clear_all_objects_with_effects_checked(&mut Default::default())
             .is_err()
     );
     assert!(!owner.objects[&id].status.destroyed);
-    assert_eq!(owner.objects[&id].visual_object_generation, generation);
+    assert_eq!(owner.objects[&id].display.visual_object_generation, generation);
     assert_eq!(owner.next_object_id_for_snapshot(), next_id);
-    assert_eq!(owner.visual_world_epoch, epoch);
+    assert_eq!(owner.view.visual_world_epoch, epoch);
     assert!(!owner.has_pending_destroy_work());
     let mut probe = Observe::new(&owner, id, false);
     owner
@@ -569,7 +569,7 @@ fn bulk_clear_requires_receiving_owner_before_mutation_and_retires_once() {
     assert!(owner.objects.registered_is_empty());
     assert!(!owner.has_pending_destroy_work());
     assert_eq!(owner.next_object_id_for_snapshot(), ObjectId(1));
-    assert_ne!(owner.visual_world_epoch, epoch);
+    assert_ne!(owner.view.visual_world_epoch, epoch);
     assert!(!peer.objects[&peer_id].status.destroyed);
     owner
         .clear_all_objects_with_effects_checked(&mut ScriptPresentationEffects {
@@ -585,7 +585,7 @@ fn bulk_clear_failed_native_destructor_never_resets_or_retries_old_identity() {
     let (mut owner, id) = world();
     owner.require_native_drawable_owner();
     let next_id = owner.next_object_id_for_snapshot();
-    let epoch = owner.visual_world_epoch;
+    let epoch = owner.view.visual_world_epoch;
     let mut probe = Observe::new(&owner, id, true);
     assert!(
         owner
@@ -598,7 +598,7 @@ fn bulk_clear_failed_native_destructor_never_resets_or_retries_old_identity() {
     assert_eq!(probe.calls, 1);
     assert_eq!(owner.objects.failed_retirement_object().unwrap().id, id);
     assert_eq!(owner.next_object_id_for_snapshot(), next_id);
-    assert_eq!(owner.visual_world_epoch, epoch);
+    assert_eq!(owner.view.visual_world_epoch, epoch);
     assert!(
         owner
             .clear_all_objects_with_effects_checked(&mut ScriptPresentationEffects {
@@ -691,13 +691,13 @@ fn reset_callbacks_see_empty_id_lookup_while_registered_objects_remain_ordered()
         .get_mut(&parent)
         .unwrap()
         .template_mut()
-        .contain_module
+        .transport.contain_module
         .kind = crate::game_logic::thing::ContainModuleKind::Transport;
     owner
         .objects
         .get_mut(&parent)
         .unwrap()
-        .occupants
+        .transit.occupants
         .push(second);
     owner.set_fixture_object_contained_by(second, Some(parent));
     let mut probe = ResetLookupProbe {
@@ -735,7 +735,7 @@ fn checked_reset_drains_only_receiving_world_before_reusing_object_ids() {
             let (mut peer, peer_id) = world();
             assert_eq!(id, peer_id, "fixture exercises same numeric ObjectId");
             owner.require_native_drawable_owner();
-            let old_epoch = owner.visual_world_epoch;
+            let old_epoch = owner.view.visual_world_epoch;
             let particle_manager = |name: &str| {
                 let mut manager = ParticleSystemManager::new();
                 let mut template = ParticleSystemTemplate::new(name.into());
@@ -770,7 +770,7 @@ fn checked_reset_drains_only_receiving_world_before_reusing_object_ids() {
             );
             assert!(owner.objects.contains_key(&id));
             assert!(!owner.objects[&id].status.destroyed);
-            assert_eq!(owner.visual_world_epoch, old_epoch);
+            assert_eq!(owner.view.visual_world_epoch, old_epoch);
 
             let mut peer_receiver = Observe::new(&owner, id, false);
             peer_receiver.particles = Some(particle_manager("ResetOwnedParticle"));
@@ -823,7 +823,7 @@ fn checked_reset_drains_only_receiving_world_before_reusing_object_ids() {
             assert!(owner.objects.registered_is_empty());
             assert!(!owner.has_pending_object_removals());
             assert_eq!(owner.next_object_id_for_snapshot(), ObjectId(1));
-            assert_ne!(owner.visual_world_epoch, old_epoch);
+            assert_ne!(owner.view.visual_world_epoch, old_epoch);
 
             // Numeric identity reuse in one world cannot act on its same-ID peer.
             assert!(peer.objects.contains_key(&peer_id));
@@ -851,8 +851,8 @@ fn checked_reset_drains_only_receiving_world_before_reusing_object_ids() {
             assert_eq!(new_id, id);
             assert_eq!(next_receiver.births, Some(1));
             let reborn = &owner.objects[&new_id];
-            next_receiver.team_name = reborn.team_instance_name.clone();
-            next_receiver.team_id = reborn.team_instance_id;
+            next_receiver.team_name = reborn.identity.team_instance_name.clone();
+            next_receiver.team_id = reborn.identity.team_instance_id;
             owner
                 .reset_with_effects_checked(&mut ScriptPresentationEffects {
                     view: Some(&mut next_receiver),
@@ -919,7 +919,7 @@ fn bulk_retirement_preserves_prior_queue_then_registration_and_containment_order
                     "child remains installed until its own queued physical turn"
                 );
                 assert!(source.live_objects[&self.child].status.destroyed);
-                assert_eq!(source.live_objects[&self.child].contained_by, None);
+                assert_eq!(source.live_objects[&self.child].transit.contained_by, None);
                 assert!(source.object.contained_units().is_empty());
             }
             self.calls
@@ -945,13 +945,13 @@ fn bulk_retirement_preserves_prior_queue_then_registration_and_containment_order
         .get_mut(&parent)
         .unwrap()
         .template_mut()
-        .contain_module
+        .transport.contain_module
         .kind = crate::game_logic::thing::ContainModuleKind::Transport;
     owner
         .objects
         .get_mut(&parent)
         .unwrap()
-        .occupants
+        .transit.occupants
         .push(child);
     owner.set_fixture_object_contained_by(child, Some(parent));
     assert_eq!(owner.objects.ordered_ids(), &[last, parent, child, queued]);
@@ -994,7 +994,7 @@ fn admitted_bridge_retirement_world() -> (GameLogic, ObjectId) {
     ).unwrap();
     world.pathfinding_system.grid =
         crate::game_logic::pathfinding::PathfindingGrid::new(200.0, 200.0, 10.0);
-    world.terrain = Some(crate::game_logic::terrain::TerrainData::flat(
+    world.battle.terrain = Some(crate::game_logic::terrain::TerrainData::flat(
         Vec3::ZERO,
         Vec3::new(200.0, 0.0, 200.0),
     ));
@@ -1014,15 +1014,15 @@ fn admitted_bridge_retirement_world() -> (GameLogic, ObjectId) {
         template_name: "RetirementDeck".into(),
         properties: Default::default(),
     });
-    let ground = world.world_services.terrain().clone();
+    let ground = world.services.world_services.terrain().clone();
     let spans = ground.write().unwrap().try_load_map_geometry(map).unwrap();
     assert!(world.objects.registered_is_empty());
     world.admit_loaded_bridge_spans(spans, &mut Default::default()).unwrap();
     world.seed_pathfinding_from_terrain_with_effects_checked(&mut Default::default()).unwrap();
     assert_eq!(world.objects.registered_len(), 1);
     let id = *world.objects.registered_keys().next().unwrap();
-    assert_eq!(world.objects[&id].template_name, "GenericBridge");
-    assert_ne!(world.objects[&id].visual_object_generation, 0);
+    assert_eq!(world.objects[&id].identity.template_name, "GenericBridge");
+    assert_ne!(world.objects[&id].display.visual_object_generation, 0);
     let next_id = world.next_object_id_for_snapshot();
     world.sync_structure_path_blocks();
     assert_eq!(
@@ -1039,8 +1039,8 @@ fn bridge_actor_deletion_refresh_never_resurrects_or_allocates_a_span() {
     let (mut owner, id) = admitted_bridge_retirement_world();
     let (peer, peer_id) = admitted_bridge_retirement_world();
     assert_eq!(id, peer_id);
-    let peer_token = peer.objects[&peer_id].visual_draw_identity_token.clone();
-    let peer_generation = peer.objects[&peer_id].visual_object_generation;
+    let peer_token = peer.objects[&peer_id].display.visual_draw_identity_token.clone();
+    let peer_generation = peer.objects[&peer_id].display.visual_object_generation;
     let peer_next = peer.next_object_id_for_snapshot();
     let next = owner.next_object_id_for_snapshot();
     let original_slots = owner.pathfinding_system.grid.admitted_bridge_states();
@@ -1074,11 +1074,11 @@ fn bridge_actor_deletion_refresh_never_resurrects_or_allocates_a_span() {
     }
     assert!(!peer.objects[&peer_id].status.destroyed);
     assert_eq!(
-        peer.objects[&peer_id].visual_object_generation,
+        peer.objects[&peer_id].display.visual_object_generation,
         peer_generation
     );
     assert!(std::sync::Arc::ptr_eq(
-        &peer.objects[&peer_id].visual_draw_identity_token,
+        &peer.objects[&peer_id].display.visual_draw_identity_token,
         &peer_token
     ));
     assert_eq!(peer.next_object_id_for_snapshot(), peer_next);
@@ -1116,9 +1116,9 @@ fn physically_retiring_an_aircraft_releases_only_its_owned_countermeasures() {
     let (mut owner, id) = world();
     let (mut peer, peer_id) = world();
     assert_eq!(id, peer_id);
-    owner.countermeasures.ensure(id).available = 3;
-    peer.countermeasures.ensure(peer_id).available = 6;
-    owner.countermeasures.restore_pending_flare_spawns(vec![PendingCountermeasureFlareSpawn {
+    owner.special_ops.countermeasures.ensure(id).available = 3;
+    peer.special_ops.countermeasures.ensure(peer_id).available = 6;
+    owner.special_ops.countermeasures.restore_pending_flare_spawns(vec![PendingCountermeasureFlareSpawn {
         aircraft_id: id,
         frame: 40,
         volley_index: 0,
@@ -1126,10 +1126,10 @@ fn physically_retiring_an_aircraft_releases_only_its_owned_countermeasures() {
 
     let mut effects = ScriptPresentationEffects::default();
     owner.destroy_object_with_effects(id, &mut effects).unwrap();
-    assert!(owner.countermeasures.get(id).is_some());
+    assert!(owner.special_ops.countermeasures.get(id).is_some());
     owner.process_destroy_list_with_effects_checked(&mut effects).unwrap();
     assert!(owner.host_object(id).is_none());
-    assert!(owner.countermeasures.get(id).is_none());
-    assert!(owner.countermeasures.pending_flare_spawns().is_empty());
-    assert_eq!(peer.countermeasures.get(peer_id).unwrap().available, 6);
+    assert!(owner.special_ops.countermeasures.get(id).is_none());
+    assert!(owner.special_ops.countermeasures.pending_flare_spawns().is_empty());
+    assert_eq!(peer.special_ops.countermeasures.get(peer_id).unwrap().available, 6);
 }

@@ -48,13 +48,13 @@ fn load(path: &Path) -> GameLogic {
 
 fn admit_units(world: &mut GameLogic, range: f32) -> (ObjectId, ObjectId) {
     let mut looker = ThingTemplate::new("OffsetLooker");
-    looker.shroud_clearing_range = range;
-    world.templates.insert(looker.name.clone(), looker);
+    looker.vision.shroud_clearing_range = range;
+    world.definitions.templates.insert(looker.name.clone(), looker);
     let mut enemy = ThingTemplate::new("OffsetEnemy");
     enemy.add_kind_of(KindOf::Infantry);
-    enemy.shroud_clearing_range = 0.0;
-    world.templates.insert(enemy.name.clone(), enemy);
-    let edge = world.bounds.world_min + Vec3::new(20.0, 0.0, 20.0);
+    enemy.vision.shroud_clearing_range = 0.0;
+    world.definitions.templates.insert(enemy.name.clone(), enemy);
+    let edge = world.battle.bounds.world_min + Vec3::new(20.0, 0.0, 20.0);
     (
         world
             .create_object_for_player("OffsetLooker", VIEWER_ID, edge)
@@ -82,7 +82,7 @@ fn replacing_partition_grid_reestablishes_stationary_unit_vision() {
             world.set_fixture_object_position(enemy, position);
             world.update_main_crate_vision();
             assert_eq!(
-                world.world_services.shroud().lock().unwrap()
+                world.services.world_services.shroud().lock().unwrap()
                     .get_host_object_shroud_status(VIEWER_ID, enemy.0),
                 Some(ObjectShroudStatus::Clear)
             );
@@ -90,7 +90,7 @@ fn replacing_partition_grid_reestablishes_stationary_unit_vision() {
             world.initialize_receiving_partition_grid().unwrap();
             world.update_main_crate_vision();
             assert_eq!(
-                world.world_services.shroud().lock().unwrap()
+                world.services.world_services.shroud().lock().unwrap()
                     .get_host_object_shroud_status(VIEWER_ID, enemy.0),
                 Some(ObjectShroudStatus::Clear),
                 "a fresh partition grid must receive stationary units' looks"
@@ -112,8 +112,8 @@ fn offset_map_vision_and_frozen_grid_use_driving_map_cells() {
             std::fs::write(&b_path, map_bytes()).unwrap();
             let mut a = load(&a_path);
             let mut b = load(&b_path);
-            assert_eq!(a.bounds.world_min, Vec3::ZERO);
-            assert_eq!(b.bounds.world_min, Vec3::ZERO);
+            assert_eq!(a.battle.bounds.world_min, Vec3::ZERO);
+            assert_eq!(b.battle.bounds.world_min, Vec3::ZERO);
             let (a_looker, a_enemy) = admit_units(&mut a, 80.0);
             let (b_looker, b_enemy) = admit_units(&mut b, 0.0);
             assert_eq!((a_looker, a_enemy), (b_looker, b_enemy));
@@ -123,7 +123,7 @@ fn offset_map_vision_and_frozen_grid_use_driving_map_cells() {
             a.update_main_crate_vision();
             b.update_main_crate_vision();
             assert_eq!(
-                a.world_services
+                a.services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -131,7 +131,7 @@ fn offset_map_vision_and_frozen_grid_use_driving_map_cells() {
                 Some(ObjectShroudStatus::Clear)
             );
             assert_eq!(
-                b.world_services
+                b.services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -154,24 +154,24 @@ fn offset_map_vision_and_frozen_grid_use_driving_map_cells() {
             );
             a.set_fixture_object_position(a_looker, Vec3::new(360.0, 0.0, 360.0));
             a.update_main_crate_vision();
-            a.frame = 150;
+            a.timing.frame = 150;
             a.update_main_crate_vision();
             assert_eq!(
-                a.world_services
+                a.services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
                     .get_host_object_shroud_status(VIEWER_ID, a_enemy.0),
                 Some(ObjectShroudStatus::Clear)
             );
-            b.frame = 200;
+            b.timing.frame = 200;
             b.update_main_crate_vision();
             b.reset();
             drop(b);
-            a.frame = 151;
+            a.timing.frame = 151;
             a.update_main_crate_vision();
             assert_eq!(
-                a.world_services
+                a.services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -200,13 +200,13 @@ fn native_offset_map_restores_shroud_origin_and_pending_expiry() {
             let mut source = load(&path);
             let center = Coord3D::new(20.0, 20.0, 0.0);
             {
-                let mut shroud = source.world_services.shroud().lock().unwrap();
+                let mut shroud = source.services.world_services.shroud().lock().unwrap();
                 shroud.do_shroud_reveal(&center, 80.0, 1 << VIEWER_ID);
                 shroud.queue_undo_shroud_reveal(&center, 80.0, 1 << VIEWER_ID, 150, 0);
                 assert_eq!(shroud.get_shroud_state(VIEWER_ID, &center), ShroudState::Visible);
             }
             let before = source
-                .world_services
+                .services.world_services
                 .shroud()
                 .lock()
                 .unwrap()
@@ -222,7 +222,7 @@ fn native_offset_map_restores_shroud_origin_and_pending_expiry() {
                         display_name: "Offset".into(),
                         description: "owned origin".into(),
                         map_name: path.to_string_lossy().into_owned(),
-                        pristine_map_name: source.map_load.map_definition_source.clone(),
+                        pristine_map_name: source.scenario.map_load.map_definition_source.clone(),
                         campaign_side: None,
                         mission_number: None,
                         save_date: std::time::SystemTime::now(),
@@ -246,7 +246,7 @@ fn native_offset_map_restores_shroud_origin_and_pending_expiry() {
                 .unwrap();
             assert_eq!(
                 restored
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -254,7 +254,7 @@ fn native_offset_map_restores_shroud_origin_and_pending_expiry() {
                 before
             );
             let mut invalid = restored
-                .world_services
+                .services.world_services
                 .shroud()
                 .lock()
                 .unwrap()
@@ -262,7 +262,7 @@ fn native_offset_map_restores_shroud_origin_and_pending_expiry() {
             invalid.grid.as_mut().unwrap().cells.pop();
             assert!(
                 restored
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -271,7 +271,7 @@ fn native_offset_map_restores_shroud_origin_and_pending_expiry() {
             );
             for frame in [150, 151] {
                 for world in [&mut source, &mut restored] {
-                    let mut shroud = world.world_services.shroud().lock().unwrap();
+                    let mut shroud = world.services.world_services.shroud().lock().unwrap();
                     shroud.process_pending_undo_shroud_reveals(frame);
                     assert_eq!(
                         shroud.get_shroud_state(VIEWER_ID, &center),
@@ -284,13 +284,13 @@ fn native_offset_map_restores_shroud_origin_and_pending_expiry() {
                 }
                 assert_eq!(
                     source
-                        .world_services
+                        .services.world_services
                         .shroud()
                         .lock()
                         .unwrap()
                         .snapshot_state(),
                     restored
-                        .world_services
+                        .services.world_services
                         .shroud()
                         .lock()
                         .unwrap()
@@ -300,7 +300,7 @@ fn native_offset_map_restores_shroud_origin_and_pending_expiry() {
             source.reset();
             assert_eq!(
                 restored
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -335,17 +335,17 @@ fn restored_unit_look_expires_after_moving() {
             let old_center = Coord3D::new(20.0, 20.0, 0.0);
             for (label, world) in [("source", &mut source), ("restored", &mut restored)] {
                 assert_eq!(
-                    world.world_services.shroud().lock().unwrap()
+                    world.services.world_services.shroud().lock().unwrap()
                         .get_shroud_state(VIEWER_ID, &old_center),
                     ShroudState::Visible,
                 );
                 world.update_main_crate_vision();
                 world.set_fixture_object_position(looker, Vec3::new(360.0, 0.0, 360.0));
                 world.update_main_crate_vision();
-                world.frame = 151;
+                world.timing.frame = 151;
                 world.update_main_crate_vision();
                 assert_eq!(
-                    world.world_services.shroud().lock().unwrap()
+                    world.services.world_services.shroud().lock().unwrap()
                         .get_shroud_state(VIEWER_ID, &old_center),
                     ShroudState::Explored,
                     "{label} old position after the previous look expires",

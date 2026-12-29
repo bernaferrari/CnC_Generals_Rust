@@ -33,7 +33,7 @@ fn triggered_sources(world: &GameLogic) -> Vec<u32> {
 fn add_object(world: &mut GameLogic) -> ObjectId {
     let mut template = ThingTemplate::new("ResetOwnerProbe");
     template.add_kind_of(KindOf::Selectable).set_health(100.0);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     world
         .create_object("ResetOwnerProbe", Team::USA, glam::Vec3::ZERO)
         .expect("create the receiving Object")

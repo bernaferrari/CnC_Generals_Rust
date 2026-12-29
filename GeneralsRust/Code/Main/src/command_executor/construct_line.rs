@@ -177,7 +177,7 @@ impl CommandExecutor<'_> {
             .game_logic
             .get_templates()
             .get(template_name)?
-            .geometry_info
+            .geometry.geometry_info
             .major_radius;
         let spacing = radius * 2.0;
         (spacing.is_finite() && spacing > 0.0).then_some(spacing)

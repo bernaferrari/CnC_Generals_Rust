@@ -8,8 +8,8 @@ fn vehicle(name: &str, id: u32, hp: f32) -> Object {
     tmpl.add_kind_of(KindOf::Vehicle);
     tmpl.add_kind_of(KindOf::Attackable);
     let mut o = Object::new(tmpl, ObjectId(id), Team::USA);
-    o.health.current = hp;
-    o.health.maximum = hp;
+    o.active_body_ledger.health.current = hp;
+    o.active_body_ledger.health.maximum = hp;
     o
 }
 
@@ -28,18 +28,18 @@ fn subdual_missile_is_not_hp_unresistable() {
         &mut health_events
     ));
     assert!(
-        (tank.health.current - 200.0).abs() < 1e-3,
+        (tank.active_body_ledger.health.current - 200.0).abs() < 1e-3,
         "SUBDUAL_MISSILE must not deal HP, got {}",
-        tank.health.current
+        tank.active_body_ledger.health.current
     );
     // TankArmor SUBDUAL_MISSILE residual is 0% — still not Unresistable HP.
-    assert!((tank.subdual_damage).abs() < 1e-3);
+    assert!((tank.active_body_ledger.subdual_damage).abs() < 1e-3);
 
     // CPP ActiveBody defaults SubdualDamageCap to zero and is immune.
     // Armor's coefficient alone cannot make an unauthored body subduable.
     let mut immune = Object::new(ThingTemplate::new("BareImmune"), ObjectId(13), Team::USA);
-    assert_eq!(immune.subdual_damage_cap, 0.0);
-    let before_hp = immune.health.current;
+    assert_eq!(immune.active_body_ledger.subdual_damage_cap, 0.0);
+    let before_hp = immune.active_body_ledger.health.current;
     assert!(!immune.take_damage_from_typed(
         40.0,
         None,
@@ -47,15 +47,15 @@ fn subdual_missile_is_not_hp_unresistable() {
         0,
         &mut health_events
     ));
-    assert_eq!(immune.health.current, before_hp);
-    assert_eq!(immune.subdual_damage, 0.0);
+    assert_eq!(immune.active_body_ledger.health.current, before_hp);
+    assert_eq!(immune.active_body_ledger.subdual_damage, 0.0);
 
     let mut template = ThingTemplate::new("Bare");
-    template.subdual_damage_cap = 100.0;
+    template.body.subdual_damage_cap = 100.0;
     let mut bare = Object::new(template, ObjectId(12), Team::USA);
-    assert_eq!(bare.subdual_damage_cap, 100.0);
-    bare.health.current = 100.0;
-    bare.health.maximum = 100.0;
+    assert_eq!(bare.active_body_ledger.subdual_damage_cap, 100.0);
+    bare.active_body_ledger.health.current = 100.0;
+    bare.active_body_ledger.health.maximum = 100.0;
     assert!(!bare.take_damage_from_typed(
         40.0,
         None,
@@ -63,11 +63,11 @@ fn subdual_missile_is_not_hp_unresistable() {
         0,
         &mut health_events
     ));
-    assert!((bare.health.current - 100.0).abs() < 1e-3);
+    assert!((bare.active_body_ledger.health.current - 100.0).abs() < 1e-3);
     assert!(
-        (bare.subdual_damage - 40.0).abs() < 1e-3,
+        (bare.active_body_ledger.subdual_damage - 40.0).abs() < 1e-3,
         "default armor SUBDUAL_MISSILE should add subdual, got {}",
-        bare.subdual_damage
+        bare.active_body_ledger.subdual_damage
     );
 }
 
@@ -78,7 +78,7 @@ fn subdual_vehicle_is_not_hp_unresistable() {
     // C++ IsSubdualDamage (Damage.h:95-107) + ActiveBody.cpp:471-488.
     // ECMTankVehicleDisabler is SUBDUAL_VEHICLE — accumulate, never HP.
     let mut tank = vehicle("SubdualVehTank", 21, 400.0);
-    tank.subdual_damage_cap = 600.0;
+    tank.active_body_ledger.subdual_damage_cap = 600.0;
     assert!(!tank.take_damage_from_typed(
         24.0,
         None,
@@ -87,14 +87,14 @@ fn subdual_vehicle_is_not_hp_unresistable() {
         &mut health_events
     ));
     assert!(
-        (tank.health.current - 400.0).abs() < 1e-3,
+        (tank.active_body_ledger.health.current - 400.0).abs() < 1e-3,
         "SUBDUAL_VEHICLE must not deal HP, got {}",
-        tank.health.current
+        tank.active_body_ledger.health.current
     );
     assert!(
-        (tank.subdual_damage - 24.0).abs() < 1e-3,
+        (tank.active_body_ledger.subdual_damage - 24.0).abs() < 1e-3,
         "TankArmor SUBDUAL_VEHICLE 100% must accumulate, got {}",
-        tank.subdual_damage
+        tank.active_body_ledger.subdual_damage
     );
     assert!(!tank.is_weapons_jammed());
 }
@@ -106,10 +106,10 @@ fn gattling_uses_tank_armor_ten_percent() {
     // C++ Armor.ini TankArmor GATTLING 10% via ArmorTemplate::adjustDamage.
     // Pre-fix: Gattling collapsed to Bullet (25%) then armor/(armor+100).
     let mut tank = vehicle("GattlingTank", 13, 1000.0);
-    tank.thing.template.armor = 100.0;
-    let hp0 = tank.health.current;
+    tank.thing.template.body.armor = 100.0;
+    let hp0 = tank.active_body_ledger.health.current;
     tank.take_damage_from_typed(100.0, None, DamageType::Gattling, 0, &mut health_events);
-    let dealt = hp0 - tank.health.current;
+    let dealt = hp0 - tank.active_body_ledger.health.current;
     assert!(
         (dealt - 10.0).abs() < 0.05,
         "expected TankArmor GATTLING 10 (no armor/(armor+100)), got {dealt}"
@@ -123,10 +123,10 @@ fn take_damage_has_no_invented_scalar_armor_formula() {
     // C++ ActiveBody.cpp:351, 490-497: adjustDamage then m_damageScalar only.
     // A leftover scalar formula would halve this Explosion hit when armor=100.
     let mut tank = vehicle("ScalarArmorTank", 14, 1000.0);
-    tank.thing.template.armor = 100.0;
-    let hp0 = tank.health.current;
+    tank.thing.template.body.armor = 100.0;
+    let hp0 = tank.active_body_ledger.health.current;
     tank.take_damage_from_typed(100.0, None, DamageType::Explosive, 0, &mut health_events);
-    let dealt = hp0 - tank.health.current;
+    let dealt = hp0 - tank.active_body_ledger.health.current;
     assert!(
         (dealt - 100.0).abs() < 0.05,
         "TankArmor default Explosion is 100%; leftover scalar formula would deal 50, got {dealt}"
@@ -139,11 +139,11 @@ fn kill_pilot_splits_rider_change_bike() {
 
     // C++ ActiveBody.cpp:365-418 DAMAGE_KILLPILOT RiderChangeContain split.
     let mut moving = vehicle("CombatBike", 21, 150.0);
-    moving.passengers.is_combat_cycle_transport = true;
-    moving.thing.template.contain_module.kind =
+    moving.transit.passengers.is_combat_cycle_transport = true;
+    moving.thing.template.transport.contain_module.kind =
         crate::game_logic::ContainModuleKind::RiderChange;
     moving.set_status_moving(true);
-    moving.occupants.push(ObjectId(99));
+    moving.transit.occupants.push(ObjectId(99));
     assert!(moving.take_damage_from_typed(
         1.0,
         None,
@@ -152,15 +152,15 @@ fn kill_pilot_splits_rider_change_bike() {
         &mut health_events
     ));
     assert!(moving.status.destroyed);
-    assert!(moving.health.current <= 0.0);
+    assert!(moving.active_body_ledger.health.current <= 0.0);
     assert!(!moving.is_unmanned());
 
     let mut parked = vehicle("CombatBike", 22, 150.0);
-    parked.passengers.is_combat_cycle_transport = true;
-    parked.thing.template.contain_module.kind =
+    parked.transit.passengers.is_combat_cycle_transport = true;
+    parked.thing.template.transport.contain_module.kind =
         crate::game_logic::ContainModuleKind::RiderChange;
     parked.set_status_moving(false);
-    parked.occupants.push(ObjectId(98));
+    parked.transit.occupants.push(ObjectId(98));
     assert!(!parked.take_damage_from_typed(
         1.0,
         None,
@@ -168,9 +168,9 @@ fn kill_pilot_splits_rider_change_bike() {
         0,
         &mut health_events
     ));
-    assert!((parked.health.current - 150.0).abs() < 1e-3);
+    assert!((parked.active_body_ledger.health.current - 150.0).abs() < 1e-3);
     assert!(!parked.is_unmanned());
-    assert!(parked.occupants.is_empty());
+    assert!(parked.transit.occupants.is_empty());
     assert!(parked.rider_change.scuttled_on_frame > 0);
 
     let mut tank = vehicle("Tank", 23, 200.0);
@@ -181,7 +181,7 @@ fn kill_pilot_splits_rider_change_bike() {
         0,
         &mut health_events
     ));
-    assert!((tank.health.current - 200.0).abs() < 1e-3);
+    assert!((tank.active_body_ledger.health.current - 200.0).abs() < 1e-3);
     assert!(tank.is_unmanned());
     assert_eq!(tank.team, Team::Neutral);
 }
@@ -200,9 +200,9 @@ fn take_damage_applies_host_hp_same_frame() {
         &mut health_events
     ));
     assert!(
-        (tank.health.current - 75.0).abs() < 1e-3,
+        (tank.active_body_ledger.health.current - 75.0).abs() < 1e-3,
         "the body must update its health in the same frame, got {}",
-        tank.health.current
+        tank.active_body_ledger.health.current
     );
     assert!(tank.take_damage_from_typed(
         80.0,
@@ -211,7 +211,7 @@ fn take_damage_applies_host_hp_same_frame() {
         0,
         &mut health_events
     ));
-    assert!(tank.health.current <= 0.0);
+    assert!(tank.active_body_ledger.health.current <= 0.0);
     assert!(tank.status.destroyed);
 }
 
@@ -226,8 +226,8 @@ fn supply_warehouse_and_firewall_use_immortal_body_floor() {
         ObjectId(31),
         Team::Neutral,
     );
-    warehouse.health.current = 1000.0;
-    warehouse.health.maximum = 1000.0;
+    warehouse.active_body_ledger.health.current = 1000.0;
+    warehouse.active_body_ledger.health.maximum = 1000.0;
     assert!(warehouse.uses_immortal_body());
     assert!(!warehouse.take_damage_from_typed(
         50_000.0,
@@ -237,9 +237,9 @@ fn supply_warehouse_and_firewall_use_immortal_body_floor() {
         &mut health_events
     ));
     assert!(
-        (warehouse.health.current - 1.0).abs() < 1e-3,
+        (warehouse.active_body_ledger.health.current - 1.0).abs() < 1e-3,
         "SupplyWarehouse must stay at 1 HP, got {}",
-        warehouse.health.current
+        warehouse.active_body_ledger.health.current
     );
     assert!(!warehouse.status.destroyed);
     assert!(!warehouse.take_damage_from_typed(
@@ -249,7 +249,7 @@ fn supply_warehouse_and_firewall_use_immortal_body_floor() {
         0,
         &mut health_events
     ));
-    assert!((warehouse.health.current - 1.0).abs() < 1e-3);
+    assert!((warehouse.active_body_ledger.health.current - 1.0).abs() < 1e-3);
     assert!(!warehouse.status.destroyed);
 
     let mut segment = Object::new(
@@ -257,9 +257,9 @@ fn supply_warehouse_and_firewall_use_immortal_body_floor() {
         ObjectId(32),
         Team::China,
     );
-    segment.health.current = 50.0;
-    segment.health.maximum = 50.0;
-    segment.area_effect.firewall_segment = true;
+    segment.active_body_ledger.health.current = 50.0;
+    segment.active_body_ledger.health.maximum = 50.0;
+    segment.effects.area_effect.firewall_segment = true;
     assert!(segment.uses_immortal_body());
     assert!(!segment.take_damage_from_typed(
         500.0,
@@ -268,7 +268,7 @@ fn supply_warehouse_and_firewall_use_immortal_body_floor() {
         0,
         &mut health_events
     ));
-    assert!((segment.health.current - 1.0).abs() < 1e-3);
+    assert!((segment.active_body_ledger.health.current - 1.0).abs() < 1e-3);
     assert!(!segment.status.destroyed);
 
     let mut tank = vehicle("AmericaTankCrusader", 33, 400.0);
@@ -309,17 +309,17 @@ fn healing_applies_armor_coefficient() {
         0.5,
     );
     let mut tmpl = ThingTemplate::new("HealHalf");
-    tmpl.armor_definitions = Some(armor_definitions);
+    tmpl.body.armor_definitions = Some(armor_definitions);
     tmpl.set_health(100.0);
     tmpl.add_kind_of(KindOf::Infantry);
-    tmpl.armor_sets.push(crate::game_logic::HostArmorSet {
+    tmpl.body.armor_sets.push(crate::game_logic::HostArmorSet {
         conditions: 0,
         armor: Some("HealHalfArmor".into()),
         damage_fx: None,
     });
     let mut unit = Object::new(tmpl, ObjectId(41), Team::USA);
-    unit.health.current = 40.0;
-    unit.health.maximum = 100.0;
+    unit.active_body_ledger.health.current = 40.0;
+    unit.active_body_ledger.health.maximum = 100.0;
     assert!(!unit.take_damage_from_typed(
         20.0,
         None,
@@ -328,9 +328,9 @@ fn healing_applies_armor_coefficient() {
         &mut health_events
     ));
     assert!(
-        (unit.health.current - 50.0).abs() < 1e-3,
+        (unit.active_body_ledger.health.current - 50.0).abs() < 1e-3,
         "HEALING must use armor coeff 0.5 (heal 10), got {}",
-        unit.health.current
+        unit.active_body_ledger.health.current
     );
 }
 
@@ -349,22 +349,22 @@ fn microwave_is_hp_through_armor_not_subdual() {
         &mut health_events
     ));
     assert!(
-        (tank.health.current - 100.0).abs() < 1e-3,
+        (tank.active_body_ledger.health.current - 100.0).abs() < 1e-3,
         "TankArmor MICROWAVE 0% must deal 0 HP, got {}",
-        tank.health.current
+        tank.active_body_ledger.health.current
     );
     assert!(
-        tank.subdual_damage.abs() < 1e-3,
+        tank.active_body_ledger.subdual_damage.abs() < 1e-3,
         "MICROWAVE must not enter EMP subdual pool, got {}",
-        tank.subdual_damage
+        tank.active_body_ledger.subdual_damage
     );
 
     let mut inf = ThingTemplate::new("Ranger");
     inf.set_health(100.0);
     inf.add_kind_of(KindOf::Infantry);
     let mut ranger = Object::new(inf, ObjectId(43), Team::USA);
-    ranger.health.current = 100.0;
-    ranger.health.maximum = 100.0;
+    ranger.active_body_ledger.health.current = 100.0;
+    ranger.active_body_ledger.health.maximum = 100.0;
     assert!(!ranger.take_damage_from_typed(
         40.0,
         None,
@@ -373,17 +373,17 @@ fn microwave_is_hp_through_armor_not_subdual() {
         &mut health_events
     ));
     assert!(
-        (ranger.health.current - 60.0).abs() < 1e-3,
+        (ranger.active_body_ledger.health.current - 60.0).abs() < 1e-3,
         "infantry MICROWAVE is armor-scaled HP, got {}",
-        ranger.health.current
+        ranger.active_body_ledger.health.current
     );
-    assert!(ranger.subdual_damage.abs() < 1e-3);
+    assert!(ranger.active_body_ledger.subdual_damage.abs() < 1e-3);
 
     // Leftover host EMP alias is the same store type (Microwave).
     let mut tank2 = vehicle("EmpAliasTank", 44, 100.0);
     assert!(!tank2.take_damage_from_typed(40.0, None, DamageType::EMP, 0, &mut health_events));
-    assert!((tank2.health.current - 100.0).abs() < 1e-3);
-    assert!(tank2.subdual_damage.abs() < 1e-3);
+    assert!((tank2.active_body_ledger.health.current - 100.0).abs() < 1e-3);
+    assert!(tank2.active_body_ledger.subdual_damage.abs() < 1e-3);
 }
 
 #[test]
@@ -398,17 +398,17 @@ fn status_duration_applies_armor_coefficient() {
         0.5,
     );
     let mut tmpl = ThingTemplate::new("StatusHalf");
-    tmpl.armor_definitions = Some(armor_definitions);
+    tmpl.body.armor_definitions = Some(armor_definitions);
     tmpl.set_health(100.0);
     tmpl.add_kind_of(KindOf::Vehicle);
-    tmpl.armor_sets.push(crate::game_logic::HostArmorSet {
+    tmpl.body.armor_sets.push(crate::game_logic::HostArmorSet {
         conditions: 0,
         armor: Some("StatusHalfArmor".into()),
         damage_fx: None,
     });
     let mut o = Object::new(tmpl, ObjectId(45), Team::GLA);
-    o.health.current = 100.0;
-    o.health.maximum = 100.0;
+    o.active_body_ledger.health.current = 100.0;
+    o.active_body_ledger.health.maximum = 100.0;
     let frame = 37; // Explicit standalone STATUS impact frame.
                     // 2000 msec * 0.5 armor = 1000 msec → 30 frames @ 30 FPS.
                     // Avenger-shaped STATUS weapon authors FAERIE_FIRE.
@@ -425,9 +425,9 @@ fn status_duration_applies_armor_coefficient() {
         &mut health_events,
         None,
     ));
-    assert!((o.health.current - 100.0).abs() < 1e-3);
+    assert!((o.active_body_ledger.health.current - 100.0).abs() < 1e-3);
     assert!(o.is_faerie_fire());
-    assert_eq!(o.damage.faerie_fire_until_frame, frame.saturating_add(30));
+    assert_eq!(o.condition.damage.faerie_fire_until_frame, frame.saturating_add(30));
 }
 
 #[test]
@@ -437,9 +437,9 @@ fn faerie_fire_repaint_resets_deadline_even_when_shorter() {
     // preserve the longer deadline.
     let mut o = vehicle("FaerieRepaint", 47, 100.0);
     o.do_status_damage("FAERIE_FIRE", 100, 10);
-    assert_eq!(o.damage.faerie_fire_until_frame, 110);
+    assert_eq!(o.condition.damage.faerie_fire_until_frame, 110);
     o.do_status_damage("FAERIE_FIRE", 5, 20);
-    assert_eq!(o.damage.faerie_fire_until_frame, 25);
+    assert_eq!(o.condition.damage.faerie_fire_until_frame, 25);
     assert!(o.is_faerie_fire());
 }
 
@@ -450,12 +450,12 @@ fn non_faerie_status_applies_bit_and_expires_on_timer() {
     let mut o = vehicle("StatusImmobile", 48, 100.0);
     o.do_status_damage("IMMOBILE", 30, 10);
     assert!(o.has_object_status_bit("IMMOBILE"));
-    assert_eq!(o.damage.status_damage_heal_frame, 40);
+    assert_eq!(o.condition.damage.status_damage_heal_frame, 40);
     o.tick_status_damage(39);
     assert!(o.has_object_status_bit("IMMOBILE"));
     o.tick_status_damage(40);
     assert!(!o.has_object_status_bit("IMMOBILE"));
-    assert!(o.damage.status_damage_tracked.is_empty());
+    assert!(o.condition.damage.status_damage_tracked.is_empty());
 }
 
 #[test]
@@ -468,7 +468,7 @@ fn different_status_clears_previous_tracked_bit() {
     o.do_status_damage("REPULSOR", 60, 10);
     assert!(!o.has_object_status_bit("IMMOBILE"));
     assert!(o.status.repulsor);
-    assert_eq!(o.damage.status_damage_tracked, "REPULSOR");
+    assert_eq!(o.condition.damage.status_damage_tracked, "REPULSOR");
     o.tick_status_damage(70);
     assert!(!o.status.repulsor);
 }
@@ -480,7 +480,7 @@ fn status_none_does_not_hardcode_faerie_fire() {
     let mut o = vehicle("StatusNone", 46, 100.0);
     assert!(!o.take_damage_from_typed(2000.0, None, DamageType::Status, 0, &mut health_events));
     assert!(!o.is_faerie_fire());
-    assert!((o.health.current - 100.0).abs() < 1e-3);
+    assert!((o.active_body_ledger.health.current - 100.0).abs() < 1e-3);
 }
 
 #[test]
@@ -494,10 +494,10 @@ fn radiation_field_tick_uses_armor_and_skips_airborne() {
         0.5,
     );
     let mut tank = vehicle("RadTank", 47, 100.0);
-    tank.thing.template.armor_definitions = Some(armor_definitions);
+    tank.thing.template.body.armor_definitions = Some(armor_definitions);
     tank.thing
         .template
-        .armor_sets
+        .body.armor_sets
         .push(crate::game_logic::HostArmorSet {
             conditions: 0,
             armor: Some("RadTankArmor".into()),
@@ -505,18 +505,18 @@ fn radiation_field_tick_uses_armor_and_skips_airborne() {
         });
     assert!(!tank.take_radiation_field_tick(20.0, None, 0, &mut health_events));
     assert!(
-        (tank.health.current - 90.0).abs() < 1e-3,
+        (tank.active_body_ledger.health.current - 90.0).abs() < 1e-3,
         "Radiation must apply armor (50% of 20), got {}",
-        tank.health.current
+        tank.active_body_ledger.health.current
     );
 
     let mut jet = vehicle("RadJet", 48, 100.0);
-    jet.thing.template.armor_definitions = Some(coeff_armor(
+    jet.thing.template.body.armor_definitions = Some(coeff_armor(
         "GroundedAircraftRadiationArmor",
         generals_sim::damage::DamageType::Radiation,
         1.0,
     ));
-    jet.thing.template.armor_sets = vec![crate::game_logic::HostArmorSet {
+    jet.thing.template.body.armor_sets = vec![crate::game_logic::HostArmorSet {
         conditions: 0,
         armor: Some("GroundedAircraftRadiationArmor".into()),
         damage_fx: None,
@@ -525,16 +525,16 @@ fn radiation_field_tick_uses_armor_and_skips_airborne() {
     // Weapon.cpp:1351 tests real height, not aircraft/target classification.
     assert!(!jet.take_radiation_field_tick(25.0, None, 0, &mut health_events));
     assert_eq!(
-        jet.health.current, 75.0,
+        jet.active_body_ledger.health.current, 75.0,
         "grounded aircraft flags do not prevent radiation"
     );
-    jet.health.current = 100.0;
+    jet.active_body_ledger.health.current = 100.0;
     jet.set_position(glam::Vec3::new(0.0, 100.0, 0.0));
     assert!(!jet.take_radiation_field_tick(25.0, None, 0, &mut health_events));
     assert!(
-        (jet.health.current - 100.0).abs() < 1e-3,
+        (jet.active_body_ledger.health.current - 100.0).abs() < 1e-3,
         "NOT_AIRBORNE must skip flying victims, got {}",
-        jet.health.current
+        jet.active_body_ledger.health.current
     );
 }
 
@@ -565,14 +565,14 @@ fn damage_fx_uses_attacker_veterancy_not_victim() {
     }
     let _ = take_dispatched_armor_damage_fx();
     let mut attacker = vehicle("HeroGun", 82, 100.0);
-    attacker.experience.level = crate::game_logic::VeterancyLevel::Heroic;
+    attacker.veterancy.experience.level = crate::game_logic::VeterancyLevel::Heroic;
     let context = DamageHitContext::new(Some(&attacker), None, DamageType::Unresistable);
     let mut victim = vehicle("RookieTank", 83, 200.0);
-    victim.experience.level = crate::game_logic::VeterancyLevel::Rookie;
+    victim.veterancy.experience.level = crate::game_logic::VeterancyLevel::Rookie;
     victim
         .thing
         .template
-        .armor_sets
+        .body.armor_sets
         .push(crate::game_logic::HostArmorSet {
             conditions: 0,
             armor: Some("TankArmor".into()),
@@ -622,7 +622,7 @@ fn take_damage_dispatches_armor_damage_fx() {
     let mut tank = vehicle("FxTank", 61, 200.0);
     tank.thing
         .template
-        .armor_sets
+        .body.armor_sets
         .push(crate::game_logic::HostArmorSet {
             conditions: 0,
             armor: Some("TankArmor".into()),
@@ -649,9 +649,9 @@ fn take_damage_emits_template_voice_fear_to_supplied_receiver() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
     let mut template = ThingTemplate::new("FearRanger");
     template.set_health(100.0).add_kind_of(KindOf::Infantry);
-    template.voice_fear = Some("RangerVoiceFear".into());
+    template.audio.voice_fear = Some("RangerVoiceFear".into());
     let mut ranger = Object::new(template, ObjectId(62), Team::USA);
-    ranger.health.current = 40.0;
+    ranger.active_body_ledger.health.current = 40.0;
     ranger.owner_player_id = Some(1);
     ranger.set_position(glam::Vec3::new(120.0, 4.0, 80.0));
     let mut audio = Vec::new();
@@ -689,7 +689,7 @@ fn take_damage_emits_template_voice_fear_to_supplied_receiver() {
             &mut receiver
         ));
     });
-    assert_eq!(ranger.health.current, 20.0);
+    assert_eq!(ranger.active_body_ledger.health.current, 20.0);
     assert_eq!(audio.len(), 1);
     assert_eq!(audio[0].event_type, "RangerVoiceFear");
     assert_eq!(audio[0].object_id, None);
@@ -710,7 +710,7 @@ fn receiving_damage_marks_player_before_world_callbacks_without_peer_writes() {
         world.add_player(Player::new(2, Team::GLA, "Attacker", false));
         let mut template = ThingTemplate::new("AttackedByInfantry");
         template.set_health(100.0).add_kind_of(KindOf::Infantry);
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let victim = world
             .create_object_for_player("AttackedByInfantry", 1, glam::Vec3::ZERO)
             .unwrap();
@@ -722,7 +722,7 @@ fn receiving_damage_marks_player_before_world_callbacks_without_peer_writes() {
     let (mut a, victim, attacker) = world();
     let (mut b, peer_victim, peer_attacker) = world();
     assert_eq!((victim, attacker), (peer_victim, peer_attacker));
-    a.frame = 91;
+    a.timing.frame = 91;
     let context =
         DamageHitContext::new(a.objects.get(&attacker), None, DamageType::Unresistable);
     let mut observed = false;
@@ -769,7 +769,7 @@ fn receiving_damage_marks_player_before_world_callbacks_without_peer_writes() {
         &context,
     );
     assert!(!a.get_player(1).unwrap().get_attacked_by(2));
-    b.frame = 7;
+    b.timing.frame = 7;
     let context = DamageHitContext::new(
         b.objects.get(&peer_attacker),
         None,
@@ -788,12 +788,12 @@ fn receiving_damage_marks_player_before_world_callbacks_without_peer_writes() {
     // The real hit-only production ingress must use the same receiving
     // completion, never CombatSystem's detached-map fixture executor.
     b.get_player_mut(1).unwrap().attacked_by[2] = false;
-    b.frame = 8;
+    b.timing.frame = 8;
     let weapon = crate::game_logic::Weapon {
         damage: 3.0,
         ..Default::default()
     };
-    let projectile = b.combat_system.fire_projectile(
+    let projectile = b.weapons.combat_system.fire_projectile(
         glam::Vec3::ZERO,
         glam::Vec3::ZERO,
         &weapon,
@@ -801,10 +801,10 @@ fn receiving_damage_marks_player_before_world_callbacks_without_peer_writes() {
         Some(peer_victim),
         0.0,
     );
-    let before = b.objects[&peer_victim].health.current;
+    let before = b.objects[&peer_victim].active_body_ledger.health.current;
     let retired = b.resolve_projectiles_hits_only();
     assert!(retired.contains(&projectile));
-    assert!(b.objects[&peer_victim].health.current < before);
+    assert!(b.objects[&peer_victim].active_body_ledger.health.current < before);
     assert!(b.get_player(1).unwrap().get_attacked_by(2));
     assert_eq!(b.get_player(1).unwrap().get_attacked_frame(), 8);
     assert!(b.resolve_projectiles_hits_only().is_empty());
@@ -821,9 +821,9 @@ fn poison_field_tick_infects_and_unresistable_does_not() {
         ObjectId(31),
         Team::USA,
     );
-    unit.health.current = 100.0;
-    unit.health.maximum = 100.0;
-    unit.damage.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
+    unit.active_body_ledger.health.current = 100.0;
+    unit.active_body_ledger.health.maximum = 100.0;
+    unit.condition.damage.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
     assert!(!unit.take_damage_from_immediate_typed_death(
         10.0,
         None,
@@ -833,7 +833,7 @@ fn poison_field_tick_infects_and_unresistable_does_not() {
         &mut health_events
     ));
     let p = unit
-        .damage.poisoned_behavior
+        .condition.damage.poisoned_behavior
         .as_ref()
         .expect("field tick must infect");
     assert!(p.is_active());
@@ -844,10 +844,10 @@ fn poison_field_tick_infects_and_unresistable_does_not() {
     assert!((p.poison_damage_amount - 10.0).abs() < 0.01);
 
     let mut bare = Object::new(ThingTemplate::new("NoPoison"), ObjectId(32), Team::USA);
-    bare.health.current = 100.0;
-    bare.health.maximum = 100.0;
+    bare.active_body_ledger.health.current = 100.0;
+    bare.active_body_ledger.health.maximum = 100.0;
     bare.take_damage_from_immediate(10.0, None, 0, &mut health_events);
-    assert!(bare.damage.poisoned_behavior.is_none());
+    assert!(bare.condition.damage.poisoned_behavior.is_none());
 }
 
 #[test]
@@ -856,9 +856,9 @@ fn poison_dot_unresistable_does_not_reinfect() {
 
     // C++ PoisonedBehavior::update retakes UNRESISTABLE with POISON FX override.
     let mut unit = Object::new(ThingTemplate::new("DotInfantry"), ObjectId(33), Team::USA);
-    unit.health.current = 100.0;
-    unit.health.maximum = 100.0;
-    unit.damage.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
+    unit.active_body_ledger.health.current = 100.0;
+    unit.active_body_ledger.health.maximum = 100.0;
+    unit.condition.damage.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
     unit.take_damage_from_immediate_typed_death(
         8.0,
         None,
@@ -868,7 +868,7 @@ fn poison_dot_unresistable_does_not_reinfect() {
         &mut health_events,
     );
     let amount = unit
-        .damage.poisoned_behavior
+        .condition.damage.poisoned_behavior
         .as_ref()
         .unwrap()
         .poison_damage_amount;
@@ -881,7 +881,7 @@ fn poison_dot_unresistable_does_not_reinfect() {
         0,
         &mut health_events,
     );
-    let p = unit.damage.poisoned_behavior.as_ref().unwrap();
+    let p = unit.condition.damage.poisoned_behavior.as_ref().unwrap();
     assert!(p.is_active());
     assert!(
         (p.poison_damage_amount - amount).abs() < 0.01,
@@ -894,9 +894,9 @@ fn dead_keeps_poison_tint_after_duration_elapses() {
     // C++ PoisonedBehavior.cpp:110-117 — stopPoisonedEffects only when
     // duration elapsed AND !isEffectivelyDead(); corpses keep the tint.
     let mut unit = Object::new(ThingTemplate::new("DeadTint"), ObjectId(34), Team::USA);
-    unit.damage.poisoned_behavior =
+    unit.condition.damage.poisoned_behavior =
         Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
-    unit.damage.poisoned_behavior
+    unit.condition.damage.poisoned_behavior
         .as_mut()
         .unwrap()
         .start_poisoned_effects(
@@ -905,13 +905,13 @@ fn dead_keeps_poison_tint_after_duration_elapses() {
             crate::game_logic::host_usa_pilot::HostDeathType::Poisoned,
         );
     let stop = unit
-        .damage.poisoned_behavior
+        .condition.damage.poisoned_behavior
         .as_ref()
         .unwrap()
         .poison_overall_stop_frame;
     assert!(stop > 10);
     unit.status.effectively_dead = true;
-    unit.health.current = 0.0;
+    unit.active_body_ledger.health.current = 0.0;
     let _ = unit.tick_poisoned_behavior(stop);
     assert!(
         unit.is_poison_tinted(),
@@ -941,12 +941,12 @@ fn last_damage_skips_zero_and_retains_preferred_source_over_projectile() {
             None,
         ));
         if amount == 0.0 {
-            assert!(unit.damage.last_damage_source.is_none());
-            assert!(unit.last_damage_timestamp.is_none());
+            assert!(unit.condition.damage.last_damage_source.is_none());
+            assert!(unit.active_body_ledger.last_damage_timestamp.is_none());
         }
     }
-    assert_eq!(unit.damage.last_damage_source, Some(first.id));
-    assert_eq!(unit.last_damage_timestamp, Some(123));
+    assert_eq!(unit.condition.damage.last_damage_source, Some(first.id));
+    assert_eq!(unit.active_body_ledger.last_damage_timestamp, Some(123));
     let projectile_context =
         DamageHitContext::new(Some(&projectile), None, DamageType::Unresistable)
             .with_last_damage_sources(Some(&projectile), Some(&first));
@@ -962,13 +962,13 @@ fn last_damage_skips_zero_and_retains_preferred_source_over_projectile() {
         None,
     ));
     assert_eq!(
-        unit.damage.last_damage_source,
+        unit.condition.damage.last_damage_source,
         Some(first.id),
         "CPP retains the preferred attacker over this same-frame projectile"
     );
-    assert_eq!(unit.last_damage_timestamp, Some(123));
+    assert_eq!(unit.active_body_ledger.last_damage_timestamp, Some(123));
     assert_eq!(
-        unit.health.current, 180.0,
+        unit.active_body_ledger.health.current, 180.0,
         "history selection never drops damage"
     );
 }
@@ -978,7 +978,7 @@ fn healing_copies_last_damage_info_including_source() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     let mut unit = vehicle("HealTank", 72, 200.0);
-    unit.health.current = 50.0;
+    unit.active_body_ledger.health.current = 50.0;
     assert!(!unit.take_damage_from_typed(
         20.0,
         Some(ObjectId(9)),
@@ -986,9 +986,9 @@ fn healing_copies_last_damage_info_including_source() {
         0,
         &mut health_events
     ));
-    assert_eq!(unit.damage.last_damage_source, Some(ObjectId(9)));
-    assert!(unit.last_damage_timestamp.is_some());
-    assert!(unit.last_healing_timestamp.is_some());
+    assert_eq!(unit.condition.damage.last_damage_source, Some(ObjectId(9)));
+    assert!(unit.active_body_ledger.last_damage_timestamp.is_some());
+    assert!(unit.active_body_ledger.last_healing_timestamp.is_some());
 }
 
 #[test]
@@ -1000,9 +1000,9 @@ fn inactive_body_fire_field_ignores_hp_unresistable_dies_once() {
         ObjectId(73),
         Team::China,
     );
-    field.health.current = 50.0;
-    field.health.maximum = 50.0;
-    field.damage.uses_inactive_body = true;
+    field.active_body_ledger.health.current = 50.0;
+    field.active_body_ledger.health.maximum = 50.0;
+    field.condition.damage.uses_inactive_body = true;
     field.status.effectively_dead = true;
     assert!(!field.take_damage_from_typed(
         20.0,
@@ -1011,7 +1011,7 @@ fn inactive_body_fire_field_ignores_hp_unresistable_dies_once() {
         0,
         &mut health_events
     ));
-    assert!((field.health.current - 50.0).abs() < 1e-3);
+    assert!((field.active_body_ledger.health.current - 50.0).abs() < 1e-3);
     assert!(!field.status.destroyed);
     assert!(field.take_damage_from_typed(
         1.0,
@@ -1049,8 +1049,8 @@ fn standalone_stinger_uses_its_own_body() {
     tmpl.set_health(1000.0);
     tmpl.add_kind_of(KindOf::Structure);
     let mut site = Object::new(tmpl, ObjectId(74), Team::GLA);
-    site.health.current = 1000.0;
-    site.health.maximum = 1000.0;
+    site.active_body_ledger.health.current = 1000.0;
+    site.active_body_ledger.health.maximum = 1000.0;
     assert!(!site.take_damage_from_typed(
         40.0,
         Some(ObjectId(5)),
@@ -1058,7 +1058,7 @@ fn standalone_stinger_uses_its_own_body() {
         0,
         &mut health_events
     ));
-    assert!(site.health.current < 1000.0, "hull takes the hit");
+    assert!(site.active_body_ledger.health.current < 1000.0, "hull takes the hit");
 
     // Swallow-with-no-slaves is world-owned too: see
     // hive_damage_masks_follow_receiving_body_and_source.
@@ -1069,7 +1069,7 @@ fn health_box_uses_geometry_not_fixed_twenty() {
     let mut tmpl = ThingTemplate::new("BoxTank");
     tmpl.set_health(400.0);
     tmpl.add_kind_of(KindOf::Vehicle);
-    tmpl.geometry_info = crate::game_logic::HostGeometryInfo {
+    tmpl.geometry.geometry_info = crate::game_logic::HostGeometryInfo {
         geom_type: crate::game_logic::HostGeometryType::Box,
         is_small: true,
         height: 10.0,
@@ -1111,19 +1111,19 @@ fn undead_second_life_restores_final_pristine_body_and_model_state() {
         1.0,
     );
     let mut bus = vehicle("GLAVehicleBattleBus", 96, 50.0);
-    bus.thing.template.armor_definitions = Some(armor_definitions);
+    bus.thing.template.body.armor_definitions = Some(armor_definitions);
     bus.install_battle_bus_transport();
-    bus.health.maximum = 50.0;
-    bus.health.current = 50.0;
+    bus.active_body_ledger.health.maximum = 50.0;
+    bus.active_body_ledger.health.current = 50.0;
     bus.thing
         .template
-        .armor_sets
+        .body.armor_sets
         .push(crate::game_logic::HostArmorSet {
             conditions: 0,
             armor: Some("BusSecondLifeStateArmor".into()),
             damage_fx: None,
         });
-    assert_eq!(bus.body_damage_state, BodyDamageType::Pristine);
+    assert_eq!(bus.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
     assert!(!bus.take_damage_from_typed(
         200.0,
         None,
@@ -1131,10 +1131,10 @@ fn undead_second_life_restores_final_pristine_body_and_model_state() {
         0,
         &mut health_events
     ));
-    assert!(bus.upgrades.armor_set_second_life);
-    assert_eq!(bus.health.maximum, BATTLE_BUS_SECOND_LIFE_MAX_HEALTH);
-    assert_eq!(bus.health.current, BATTLE_BUS_SECOND_LIFE_MAX_HEALTH);
-    assert_eq!(bus.body_damage_state, BodyDamageType::Pristine);
+    assert!(bus.armament.upgrades.armor_set_second_life);
+    assert_eq!(bus.active_body_ledger.health.maximum, BATTLE_BUS_SECOND_LIFE_MAX_HEALTH);
+    assert_eq!(bus.active_body_ledger.health.current, BATTLE_BUS_SECOND_LIFE_MAX_HEALTH);
+    assert_eq!(bus.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
     let body_bits =
         (1u128 << MC_BIT_DAMAGED) | (1u128 << MC_BIT_REALLYDAMAGED) | (1u128 << MC_BIT_RUBBLE);
     assert_eq!(bus.model_condition_bits & body_bits, 0);
@@ -1149,7 +1149,7 @@ fn battle_bus_start_undeath_fx_precedes_ai_idle_and_throw() {
     // runs before aiIdle and before scrubVelocity2D/applyShock.
     let mut bus = vehicle("GLAVehicleBattleBus", 97, 50.0);
     bus.install_battle_bus_transport();
-    bus.target = Some(ObjectId(4242));
+    bus.targeting.target = Some(ObjectId(4242));
     bus.status.attacking = true;
     bus.movement.velocity = glam::Vec3::new(3.0, 0.0, 4.0);
     let mut seen: Vec<(bool, Option<ObjectId>, bool, glam::Vec3)> = Vec::new();
@@ -1160,7 +1160,7 @@ fn battle_bus_start_undeath_fx_precedes_ai_idle_and_throw() {
             if matches!(fx, BodyStateFx::ObjectPhase { .. }) {
                 seen.push((
                     true,
-                    object.target,
+                    object.targeting.target,
                     object.status.attacking,
                     object.movement.velocity,
                 ));
@@ -1176,8 +1176,8 @@ fn battle_bus_start_undeath_fx_precedes_ai_idle_and_throw() {
         glam::Vec3::new(3.0, 0.0, 4.0),
         "FX must run before physics scrub/throw"
     );
-    assert!(bus.target.is_none());
-    assert!(bus.upgrades.armor_set_second_life);
+    assert!(bus.targeting.target.is_none());
+    assert!(bus.armament.upgrades.armor_set_second_life);
 }
 
 #[test]
@@ -1192,13 +1192,13 @@ fn undead_body_intercepts_on_raw_amount_not_post_armor() {
         0.1,
     );
     let mut bus = vehicle("GLAVehicleBattleBus", 91, 50.0);
-    bus.thing.template.armor_definitions = Some(armor_definitions);
+    bus.thing.template.body.armor_definitions = Some(armor_definitions);
     bus.install_battle_bus_transport();
-    bus.health.maximum = 50.0;
-    bus.health.current = 50.0;
+    bus.active_body_ledger.health.maximum = 50.0;
+    bus.active_body_ledger.health.current = 50.0;
     bus.thing
         .template
-        .armor_sets
+        .body.armor_sets
         .push(crate::game_logic::HostArmorSet {
             conditions: 0,
             armor: Some("BusFlameArmor".into()),
@@ -1206,7 +1206,7 @@ fn undead_body_intercepts_on_raw_amount_not_post_armor() {
         });
     assert!(!bus.take_damage_from_typed(200.0, None, DamageType::Flame, 0, &mut health_events));
     assert!(
-        bus.upgrades.armor_set_second_life,
+        bus.armament.upgrades.armor_set_second_life,
         "raw 200 >= 50 must start second life despite 0.1 flame armor"
     );
     assert!(bus.is_alive());
@@ -1223,13 +1223,13 @@ fn undead_body_does_not_intercept_when_raw_below_health() {
         2.0,
     );
     let mut bus = vehicle("GLAVehicleBattleBus", 92, 50.0);
-    bus.thing.template.armor_definitions = Some(armor_definitions);
+    bus.thing.template.body.armor_definitions = Some(armor_definitions);
     bus.install_battle_bus_transport();
-    bus.health.maximum = 50.0;
-    bus.health.current = 50.0;
+    bus.active_body_ledger.health.maximum = 50.0;
+    bus.active_body_ledger.health.current = 50.0;
     bus.thing
         .template
-        .armor_sets
+        .body.armor_sets
         .push(crate::game_logic::HostArmorSet {
             conditions: 0,
             armor: Some("BusVulnArmor".into()),
@@ -1241,7 +1241,7 @@ fn undead_body_does_not_intercept_when_raw_below_health() {
         killed,
         "raw 40 < health must not intercept; 2.0 armor should kill"
     );
-    assert!(!bus.upgrades.armor_set_second_life);
+    assert!(!bus.armament.upgrades.armor_set_second_life);
 }
 
 #[test]
@@ -1256,11 +1256,11 @@ fn highlander_clamps_raw_then_applies_armor() {
         0.25,
     );
     let mut tree = vehicle("Tree01", 93, 50.0);
-    tree.thing.template.armor_definitions = Some(armor_definitions);
+    tree.thing.template.body.armor_definitions = Some(armor_definitions);
     tree.install_highlander_body();
     tree.thing
         .template
-        .armor_sets
+        .body.armor_sets
         .push(crate::game_logic::HostArmorSet {
             conditions: 0,
             armor: Some("TreeFlameArmor".into()),
@@ -1274,9 +1274,9 @@ fn highlander_clamps_raw_then_applies_armor() {
         &mut health_events
     ));
     assert!(
-        (tree.health.current - 37.75).abs() < 0.05,
+        (tree.active_body_ledger.health.current - 37.75).abs() < 0.05,
         "raw clamp then 0.25 armor must leave 37.75, got {}",
-        tree.health.current
+        tree.active_body_ledger.health.current
     );
     assert!(!tree.status.destroyed);
 }
@@ -1292,11 +1292,11 @@ fn highlander_over100_coeff_can_die_from_non_unresistable() {
         2.0,
     );
     let mut tree = vehicle("Tree01", 94, 50.0);
-    tree.thing.template.armor_definitions = Some(armor_definitions);
+    tree.thing.template.body.armor_definitions = Some(armor_definitions);
     tree.install_highlander_body();
     tree.thing
         .template
-        .armor_sets
+        .body.armor_sets
         .push(crate::game_logic::HostArmorSet {
             conditions: 0,
             armor: Some("TreeVulnArmor".into()),
@@ -1326,7 +1326,7 @@ fn indestructible_bails_before_hp() {
         0,
         &mut health_events
     ));
-    assert!((o.health.current - 100.0).abs() < 1e-3);
+    assert!((o.active_body_ledger.health.current - 100.0).abs() < 1e-3);
     assert!(!o.take_damage_from_typed(
         999.0,
         None,
@@ -1334,7 +1334,7 @@ fn indestructible_bails_before_hp() {
         0,
         &mut health_events
     ));
-    assert!((o.health.current - 100.0).abs() < 1e-3);
+    assert!((o.active_body_ledger.health.current - 100.0).abs() < 1e-3);
     assert!(!o.status.destroyed);
     o.set_indestructible(false);
     assert!(!o.take_damage_from_typed(
@@ -1344,5 +1344,5 @@ fn indestructible_bails_before_hp() {
         0,
         &mut health_events
     ));
-    assert!((o.health.current - 90.0).abs() < 1e-3);
+    assert!((o.active_body_ledger.health.current - 90.0).abs() < 1e-3);
 }

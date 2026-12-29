@@ -46,14 +46,14 @@ fn state(
 ) -> (f32, VeterancyLevel, f32, f32, f32, f32) {
     let object = world.host_object(id).expect("unit exists");
     assert!(object.is_trainable());
-    assert_eq!(object.get_template().veterancy_xp_thresholds, thresholds);
-    assert_eq!(world.templates[UNIT].veterancy_xp_thresholds, thresholds);
-    let weapon = object.weapon.as_ref().expect("authored weapon exists");
+    assert_eq!(object.get_template().veterancy.veterancy_xp_thresholds, thresholds);
+    assert_eq!(world.definitions.templates[UNIT].veterancy.veterancy_xp_thresholds, thresholds);
+    let weapon = object.armament.weapon.as_ref().expect("authored weapon exists");
     (
-        object.experience.current,
-        object.experience.level,
-        object.health.current,
-        object.health.maximum,
+        object.veterancy.experience.current,
+        object.veterancy.experience.level,
+        object.active_body_ledger.health.current,
+        object.active_body_ledger.health.maximum,
         weapon.damage,
         weapon.reload_time,
     )
@@ -147,7 +147,7 @@ fn custom_thresholds_preserve_low_veteran_xp_and_continuation() {
 
 #[test]
 fn default_thresholds_preserve_xp_and_continuation() {
-    let thresholds = ThingTemplate::new(UNIT).veterancy_xp_thresholds;
+    let thresholds = ThingTemplate::new(UNIT).veterancy.veterancy_xp_thresholds;
     for (xp, level) in [
         (0.0, VeterancyLevel::Rookie),
         (59.0, VeterancyLevel::Rookie),
@@ -198,7 +198,7 @@ fn object_experience_and_scalar_round_trip_at_zero_and_promoted_rank() {
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .unwrap();
-        assert_eq!(restored.host_object(id).unwrap().experience_scalar, 2.0);
+        assert_eq!(restored.host_object(id).unwrap().veterancy.experience_scalar, 2.0);
         assert_eq!(state(&restored, id, thresholds), before, "xp={xp}");
     }
 }

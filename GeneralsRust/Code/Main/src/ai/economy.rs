@@ -44,7 +44,7 @@ impl AIPlayer {
             {
                 continue;
             }
-            let has_dozer_interface = object.thing().template.receiving_client_template
+            let has_dozer_interface = object.thing().template.draw.receiving_client_template
                 .as_ref()
                 .map_or_else(
                     || object.can_construct(),
@@ -53,13 +53,13 @@ impl AIPlayer {
             if !has_dozer_interface {
                 continue;
             }
-            let has_task = object.dozer_tasks.requests.iter().any(|task| task.target.is_some());
+            let has_task = object.work.dozer_tasks.requests.iter().any(|task| task.target.is_some());
             // WorkerAIUpdate implements SupplyTruckAIInterface. A worker
             // already on a Dozer task bypasses the ferry/forced-Wanting gate.
             if !has_task && object.orders.worker_ai_update
-                && (object.supply.force_pending
+                && (object.work.supply.force_pending
                     || matches!(
-                        object.supply.truck_state,
+                        object.work.supply.truck_state,
                         SupplyTruckState::Wanting
                             | SupplyTruckState::DockingWarehouse
                             | SupplyTruckState::DockingCenter
@@ -74,7 +74,7 @@ impl AIPlayer {
             // excludes the current builders from candidate selection.
             needs_dozer = false;
             if !object.can_construct()
-                || object.dozer_tasks.requests[DozerTask::Build as usize].target.is_some()
+                || object.work.dozer_tasks.requests[DozerTask::Build as usize].target.is_some()
             {
                 continue;
             }
@@ -119,20 +119,20 @@ impl AIPlayer {
             self.find_factory_visiting_captures(world, name, true, &mut capture)
                 .map(|factory| (name.to_owned(), factory))
         };
-        let content = world.object_content.receiving_module_content.as_ref();
+        let content = world.definitions.object_content.receiving_module_content.as_ref();
         if let Some(content) = content {
             let authored = content
                 .master_templates()
                 .filter(|master| master.template().is_kind_of_mask(KindOfMask::DOZER.bits()))
                 .find_map(|master| find(master.name()));
-            if authored.is_some() || world.map_load.map_definition_source.is_some() {
+            if authored.is_some() || world.scenario.map_load.map_definition_source.is_some() {
                 return authored;
             }
         }
 
         // Standalone synthetic templates have no receiving master-list node.
         let mut names: Vec<_> = world
-            .templates
+            .definitions.templates
             .iter()
             .filter(|(name, template)| {
                 template.is_kind_of(KindOf::Dozer)
@@ -294,7 +294,7 @@ impl AIPlayer {
         current_time: f32,
     ) -> Option<super::economic_owner::ScaffoldAttempt> {
         let template_name = self.building_queue.get(index)?.template_name.clone();
-        let mut cost = game_logic.templates.get(&template_name)?.build_cost;
+        let mut cost = game_logic.definitions.templates.get(&template_name)?.construction.build_cost;
         cost.supplies =
             game_logic.modified_build_cost_supplies(self.player_id, &template_name, cost.supplies);
         // AIPlayer.cpp:494–501 calls findDozer before checking funds.
@@ -351,8 +351,8 @@ impl AIPlayer {
     fn serves_its_pile(&mut self, game_logic: &GameLogic, index: usize, site: Option<Vec3>) -> bool {
         const NEAR_THE_PILE: f32 = 300.0;
         let pad = &self.building_queue[index];
-        if !game_logic.motion_rules.enhanced() || !pad.is_priority
-            || !game_logic.templates.get(&pad.template_name)
+        if !game_logic.rules.motion_rules.enhanced() || !pad.is_priority
+            || !game_logic.definitions.templates.get(&pad.template_name)
                 .is_some_and(|t| t.is_kind_of(KindOf::SupplyCenter) || t.is_kind_of(KindOf::FSSupplyCenter))
         {
             return true;
@@ -361,7 +361,7 @@ impl AIPlayer {
         let near = |at: Vec3| (at.x - planned.x).hypot(at.z - planned.z) < NEAR_THE_PILE;
         let ground = |at: Vec3| game_logic.terrain_ground_height_at(at).unwrap_or(at.y);
         let pile = game_logic.host_objects().registered_values()
-            .filter(|o| o.is_alive() && o.thing().template.dock_kind == DockKind::SupplyWarehouse && near(o.get_position()))
+            .filter(|o| o.is_alive() && o.thing().template.docking.dock_kind == DockKind::SupplyWarehouse && near(o.get_position()))
             .map(|o| (o.get_position().with_y(planned.y).distance_squared(planned), o.id, o.get_position()))
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let Some((_, _, pile_at)) = pile else { return true };
@@ -377,7 +377,7 @@ impl AIPlayer {
     pub(super) fn leave_piles_alone(&mut self, game_logic: &GameLogic, around: Vec3, until: u32) {
         const HEAP: f32 = 150.0;
         for pile in game_logic.host_objects().registered_values().filter(|o| o.is_alive()
-            && o.thing().template.dock_kind == DockKind::SupplyWarehouse
+            && o.thing().template.docking.dock_kind == DockKind::SupplyWarehouse
             && o.get_position().with_y(around.y).distance(around) < HEAP)
         {
             let old = self.general.left_alone.entry(pile.id).or_insert(until);
@@ -442,7 +442,7 @@ impl AIPlayer {
             .host_objects()
             .registered()
             .find_map(|(&id, object)| {
-                (object.rebuild_hole.present && object.rebuild_hole.spawner_id == Some(prior_id))
+                (object.life.rebuild_hole.present && object.life.rebuild_hole.spawner_id == Some(prior_id))
                     .then_some(id)
             })
     }
@@ -467,7 +467,7 @@ impl AIPlayer {
                 // (unbind + timestamp + GLA-hole scan), not the captured path.
                 Some(object) => {
                     if Self::pad_object_still_ours(object, self.player_id, self.team) {
-                        building.is_built = object.is_constructed() && !object.rebuild_hole.present;
+                        building.is_built = object.is_constructed() && !object.life.rebuild_hole.present;
                     } else {
                         // C++: captured — clear objectID + stamp timestamp.
                         building.object_id = None;
@@ -686,7 +686,7 @@ impl AIPlayer {
                     offset = warehouse_pos - enemy_center;
                 }
             }
-            radius = warehouse.selection_radius.max(20.0);
+            radius = warehouse.display.selection_radius.max(20.0);
         }
         let len = Vec3::new(offset.x, 0.0, offset.z).length();
         if len > 0.0001 {
@@ -811,7 +811,7 @@ impl AIPlayer {
                 available_cash: source.warehouse_boxes().wrapping_mul(value_per_box),
                 is_structure: source.is_kind_of(KindOf::Structure),
                 is_supply_source: source.is_kind_of(KindOf::SupplySource),
-                has_warehouse_dock: source.thing().template.dock_kind == DockKind::SupplyWarehouse,
+                has_warehouse_dock: source.thing().template.docking.dock_kind == DockKind::SupplyWarehouse,
                 // C++ AIPlayer.cpp:2180 checks m_player->getRelationship(obj->getTeam()) == ENEMIES.
                 is_enemy: self.host_object_is_enemy(game_logic, source),
             });
@@ -831,7 +831,7 @@ impl AIPlayer {
         crate::game_logic::host_supply_gather::host_bounding_circle_radius(
             (*obj.geometry_info()).authored,
             (*obj.geometry_info()).bounding_circle_radius(),
-            obj.thing().geometry.radius.max(obj.selection_radius),
+            obj.thing().geometry.radius.max(obj.display.selection_radius),
         )
     }
 
@@ -900,8 +900,8 @@ impl AIPlayer {
         let Some(template) = template else {
             return false;
         };
-        let template_r = if template.geometry_info.authored {
-            template.geometry_info.bounding_circle_radius()
+        let template_r = if template.geometry.geometry_info.authored {
+            template.geometry.geometry_info.bounding_circle_radius()
         } else {
             0.0
         };
@@ -937,13 +937,13 @@ impl AIPlayer {
                     // C++ AIPlayer.cpp:983 PartitionFilterPlayerAffiliation allows ENEMIES only.
                     is_enemy: self.host_object_is_enemy(game_logic, other),
                     insignificant_building_rejected: other.is_non_faction_structure()
-                        && match other.thing().template.contain_module.kind {
+                        && match other.thing().template.transport.contain_module.kind {
                             crate::game_logic::ContainModuleKind::Garrison => {
-                                other.occupants.is_empty()
+                                other.transit.occupants.is_empty()
                             }
                             crate::game_logic::ContainModuleKind::None => {
-                                other.thing().template.garrison_contain_max.is_some()
-                                    && other.occupants.is_empty()
+                                other.thing().template.transport.garrison_contain_max.is_some()
+                                    && other.transit.occupants.is_empty()
                             }
                             _ => true,
                         },
@@ -971,7 +971,7 @@ impl AIPlayer {
         let Some(warehouse) = game_logic.host_object(warehouse_id) else {
             return true;
         };
-        let template = game_logic.template(&warehouse.template_name);
+        let template = game_logic.template(&warehouse.identity.template_name);
         self.is_location_safe_in_view(game_logic, warehouse.get_position(), template, ai_data)
     }
 
@@ -1024,7 +1024,7 @@ impl AIPlayer {
             if !is_econ {
                 continue;
             }
-            let Some(timestamp) = obj.last_damage_timestamp else {
+            let Some(timestamp) = obj.active_body_ledger.last_damage_timestamp else {
                 continue;
             };
             if timestamp.saturating_add(SCAN_RATE) > cur_frame {
@@ -1158,7 +1158,7 @@ impl AIPlayer {
         let center = game_logic.host_object(center_id)?;
         let center_position = center.get_position();
         let value_per_box = game_logic.supply_box_value();
-        let maximum_distance = ai_placement::SUPPLY_CENTER_CLOSE_DIST + center.selection_radius;
+        let maximum_distance = ai_placement::SUPPLY_CENTER_CLOSE_DIST + center.display.selection_radius;
         let maximum_distance_squared = maximum_distance * maximum_distance;
 
         game_logic
@@ -1179,7 +1179,7 @@ impl AIPlayer {
                 // module only (AIPlayer.cpp:275-283): a warehouse-dock source must
                 // hold boxes and must not be an ENEMY (allies and neutral pass);
                 // non-dock sources carry no cash or relationship gate.
-                if source.thing().template.dock_kind == crate::game_logic::DockKind::SupplyWarehouse
+                if source.thing().template.docking.dock_kind == crate::game_logic::DockKind::SupplyWarehouse
                 {
                     if source.warehouse_boxes().wrapping_mul(value_per_box) <= 0 {
                         return None;
@@ -1225,7 +1225,7 @@ impl AIPlayer {
                     // factory/spawner that happened to create the unit.  A
                     // collector rescued after its old center dies must count
                     // toward its newly assigned depot immediately.
-                    && object.supply.preferred_dock_id == Some(center_id)
+                    && object.work.supply.preferred_dock_id == Some(center_id)
                     && object.is_resource_collector()
             })
             .count() as u32
@@ -1277,7 +1277,7 @@ impl AIPlayer {
                 // C++ AIPlayer::queueSupplyTruck uses aiDock(...,
                 // CMD_FROM_PLAYER) specifically so SupplyTruckAIUpdate stores
                 // this center in m_preferredDock.
-                collector.supply.preferred_dock_id = Some(center_id);
+                collector.work.supply.preferred_dock_id = Some(center_id);
             }
         }
         Ok(routed)
@@ -1296,8 +1296,8 @@ impl AIPlayer {
             .registered()
             .filter_map(|(&id, object)| {
                 let spawned_here_without_a_dock =
-                    object.producer_id == Some(center_id) && object.supply.preferred_dock_id.is_none();
-                let already_assigned_to_this_center = object.supply.preferred_dock_id == Some(center_id);
+                    object.work.producer_id == Some(center_id) && object.work.supply.preferred_dock_id.is_none();
+                let already_assigned_to_this_center = object.work.supply.preferred_dock_id == Some(center_id);
                 (game_logic.object_owned_by_player(object, self.player_id)
                     && object.is_alive()
                     && object.is_resource_collector()
@@ -1344,7 +1344,7 @@ impl AIPlayer {
             .registered()
             .filter_map(|(&id, collector)| {
                 let missing_preferred_dock = collector
-                    .supply.preferred_dock_id
+                    .work.supply.preferred_dock_id
                     .is_none_or(|dock_id| game_logic.host_object(dock_id).is_none());
                 (game_logic.object_owned_by_player(collector, self.player_id)
                     && collector.is_alive()
@@ -1367,7 +1367,7 @@ impl AIPlayer {
         // a new local warehouse here: retail reattaches before its subsequent
         // resource scan, and an already-full collector must be able to return
         // directly to the replacement center.
-        collector.supply.preferred_dock_id = Some(center_id);
+        collector.work.supply.preferred_dock_id = Some(center_id);
         true
     }
 
@@ -1433,7 +1433,7 @@ impl AIPlayer {
             }
             // The retail count leaned on scripted gifts. Players who live off
             // what they collect hire more hands, the good ones most of all.
-            let desired = if game_logic.motion_rules.enhanced() && self.ordinary_timing.is_none() {
+            let desired = if game_logic.rules.motion_rules.enhanced() && self.ordinary_timing.is_none() {
                 desired + match self.difficulty {
                     AIDifficulty::Hard => 2,
                     AIDifficulty::Medium => 1,
@@ -1462,9 +1462,9 @@ impl AIPlayer {
             // handoff becomes a real counted gatherer.
             let spawn_behavior_fired = game_logic
                 .host_object(center_id)
-                .is_some_and(|center| center.spawn_behavior.schedule.initial_times_inited
-                    && !center.spawn_behavior.schedule.active
-                    && center.spawn_behavior.schedule.oneshot_remaining <= 0);
+                .is_some_and(|center| center.life.spawn_behavior.schedule.initial_times_inited
+                    && !center.life.spawn_behavior.schedule.active
+                    && center.life.spawn_behavior.schedule.oneshot_remaining <= 0);
             if game_logic.supply_center_one_shot_collector_template(center_id).is_some()
                 && !spawn_behavior_fired
             {
@@ -1498,7 +1498,7 @@ impl AIPlayer {
             order.supply_center_id = Some(center_id);
             let started = if let Some(timing) = self.ordinary_timing.as_mut() {
                 timing.team_delay = 0;
-                game_logic.frame
+                game_logic.timing.frame
             } else {
                 (current_time * LOGIC_FRAMES_PER_SECOND) as u32
             };

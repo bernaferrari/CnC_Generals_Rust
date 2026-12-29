@@ -25,7 +25,7 @@ fn enemy_tie_world(insertion: [u32; 3]) -> GameLogic {
         for kind in kinds {
             template.add_kind_of(kind);
         }
-        world.templates.insert(name.into(), template);
+        world.definitions.templates.insert(name.into(), template);
     }
     for (id, x) in [(2, -100.0), (3, 100.0)] {
         world
@@ -45,7 +45,7 @@ fn enemy_tie_world(insertion: [u32; 3]) -> GameLogic {
     ai.next_building_time = f32::MAX;
     ai.next_team_time = f32::MAX;
     ai.next_team_queue_time = f32::MAX;
-    world.ai_manager.ai_players.insert(1, ai);
+    world.behavior.ai_manager.ai_players.insert(1, ai);
     // Slot 1 has an installed skirmish controller; mark the owning Player so
     // the receiving-world enemy query admits it (live_peer_target_tests.rs).
     world.get_player_mut(1).unwrap().map_side.is_skirmish_ai = true;
@@ -59,13 +59,13 @@ fn fixed_tick_enemy_ties_choose_lower_slot_in_independent_worlds() {
     second.update_with_dt_budget(1.0 / 30.0, 1);
     first.update_with_dt_budget(1.0 / 30.0, 1);
     for world in [&mut first, &mut second] {
-        assert_eq!(world.frame, 1);
+        assert_eq!(world.timing.frame, 1);
         // getAiEnemy is query-triggered (AISkirmishPlayer.cpp:530-536); the
         // tick alone must not assess, the first query checks immediately.
-        assert_eq!(world.ai_manager.ai_players[&1].enemy_player_id, None);
+        assert_eq!(world.behavior.ai_manager.ai_players[&1].enemy_player_id, None);
         assert_eq!(world.query_owned_ai_enemy(1), Some(2));
         // First check is immediate (deadline 0); the next is five seconds of frames later.
-        assert!(world.ai_manager.ai_players[&1].frame_to_check_enemy >= 150);
+        assert!(world.behavior.ai_manager.ai_players[&1].frame_to_check_enemy >= 150);
     }
 }
 
@@ -107,7 +107,7 @@ fn fixed_tick_scaffold_admission_follows_numeric_ai_slots() {
         ai.next_team_time = f32::MAX;
         ai.next_team_queue_time = f32::MAX;
         ai.add_building("SlotPlan", Vec3::new(x + 16.0, 0.0, x), 1);
-        world.ai_manager.ai_players.insert(id, ai);
+        world.behavior.ai_manager.ai_players.insert(id, ai);
     }
     // The real construction admission must never ask a foreign Core runtime
     // for wall/layer data while Main is stepping its own service context.
@@ -120,11 +120,11 @@ fn fixed_tick_scaffold_admission_follows_numeric_ai_slots() {
         world.update_with_dt_budget(1.0 / 30.0, 1);
     });
     drop(held);
-    assert_eq!(world.frame, 2);
-    let low = world.ai_manager.ai_players[&1].building_queue[0]
+    assert_eq!(world.timing.frame, 2);
+    let low = world.behavior.ai_manager.ai_players[&1].building_queue[0]
         .object_id
         .expect("slot1 scaffold");
-    let high = world.ai_manager.ai_players[&3].building_queue[0]
+    let high = world.behavior.ai_manager.ai_players[&3].building_queue[0]
         .object_id
         .expect("slot3 scaffold");
     assert!(

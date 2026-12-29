@@ -78,7 +78,7 @@ End
             let container_id = source
                 .get_objects()
                 .registered()
-                .find(|(_, object)| object.template_name == "ContainmentStageContainer")
+                .find(|(_, object)| object.identity.template_name == "ContainmentStageContainer")
                 .map(|(id, _)| *id)
                 .expect("actual placed container");
             assert_eq!(

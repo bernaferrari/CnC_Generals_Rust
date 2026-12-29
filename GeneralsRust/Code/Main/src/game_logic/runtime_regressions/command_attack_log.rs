@@ -46,7 +46,7 @@ fn attack_command_publishes_the_receiving_worlds_target_id() {
         selected_units: vec![attacker],
         modifier_keys: ModifierKeys::default(),
     });
-    assert_eq!(logic.host_object(attacker).unwrap().target, None);
+    assert_eq!(logic.host_object(attacker).unwrap().targeting.target, None);
     let queued = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let uncommitted = queued
         .objects
@@ -57,7 +57,7 @@ fn attack_command_publishes_the_receiving_worlds_target_id() {
 
     logic.process_commands();
 
-    assert_eq!(logic.host_object(attacker).unwrap().target, Some(target));
+    assert_eq!(logic.host_object(attacker).unwrap().targeting.target, Some(target));
     let presentation = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let row = presentation
         .objects

@@ -11,7 +11,7 @@ fn queue_units_recruits_existing_idle_units() {
     let mut ranger = crate::game_logic::ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(crate::game_logic::KindOf::Infantry);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
@@ -27,7 +27,7 @@ fn queue_units_recruits_existing_idle_units() {
             Vec3::new(10.0, 0.0, 0.0),
         )
         .expect("idle ranger");
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(obj) = logic.host_object_mut(existing) {
         obj.owner_player_id = Some(1);
         obj.set_ai_state(
@@ -57,7 +57,7 @@ fn queue_units_recruits_existing_idle_units() {
     assert_eq!(
         logic
             .host_object(existing)
-            .map(|o| o.team_instance_name.as_str()),
+            .map(|o| o.identity.team_instance_name.as_str()),
         Some("USA_RangerSquad"),
         "C++ queueUnits setTeam onto dest instance immediately"
     );
@@ -85,7 +85,7 @@ fn queue_units_skips_disabled_held_units() {
     let mut ranger = crate::game_logic::ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(crate::game_logic::KindOf::Infantry);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
 
     let existing = logic
@@ -95,7 +95,7 @@ fn queue_units_skips_disabled_held_units() {
             Vec3::new(10.0, 0.0, 0.0),
         )
         .expect("held ranger");
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(obj) = logic.host_object_mut(existing) {
         obj.owner_player_id = Some(1);
         obj.status.disabled_held = true;
@@ -132,17 +132,17 @@ fn try_to_recruit_takes_structures_and_contained() {
     logic.add_player(player);
     let mut pad_t = crate::game_logic::ThingTemplate::new("AmericaWarFactory");
     pad_t.add_kind_of(crate::game_logic::KindOf::Structure);
-    logic.templates.insert("AmericaWarFactory".into(), pad_t);
+    logic.definitions.templates.insert("AmericaWarFactory".into(), pad_t);
     let mut ranger_t = crate::game_logic::ThingTemplate::new("AmericaInfantryRanger");
     ranger_t.add_kind_of(crate::game_logic::KindOf::Infantry);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger_t);
 
     let pad = logic
         .create_object("AmericaWarFactory", Team::USA, Vec3::new(10.0, 0.0, 0.0))
         .expect("pad");
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(obj) = logic.host_object_mut(pad) {
         obj.owner_player_id = Some(1);
         obj.set_ai_state(
@@ -174,10 +174,10 @@ fn try_to_recruit_takes_structures_and_contained() {
             Vec3::new(20.0, 0.0, 0.0),
         )
         .expect("garrisoned");
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(obj) = logic.host_object_mut(garrisoned) {
         obj.owner_player_id = Some(1);
-        obj.contained_by = Some(crate::game_logic::ObjectId(99));
+        obj.transit.contained_by = Some(crate::game_logic::ObjectId(99));
         obj.set_ai_state(
             crate::game_logic::AIState::Idle,
             frame,
@@ -209,7 +209,7 @@ fn w21_ranger_logic() -> (crate::game_logic::GameLogic, crate::game_logic::Objec
     let mut ranger = crate::game_logic::ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(crate::game_logic::KindOf::Infantry);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let existing = logic
         .create_object(
@@ -218,7 +218,7 @@ fn w21_ranger_logic() -> (crate::game_logic::GameLogic, crate::game_logic::Objec
             Vec3::new(10.0, 0.0, 0.0),
         )
         .expect("ranger");
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(obj) = logic.host_object_mut(existing) {
         obj.owner_player_id = Some(1);
         obj.set_ai_state(
@@ -259,7 +259,7 @@ fn try_to_recruit_skips_inactive_higher_priority_and_unrecruitable() {
         }
     }
     if let Some(obj) = logic.host_object_mut(existing) {
-        obj.team_instance_name = "W21_InactiveSrc".into();
+        obj.identity.team_instance_name = "W21_InactiveSrc".into();
     }
     assert_eq!(
         w21_enqueue_and_recruit(&mut logic, "W21_DestHigh"),
@@ -284,7 +284,7 @@ fn try_to_recruit_skips_inactive_higher_priority_and_unrecruitable() {
         }
     }
     if let Some(obj) = logic.host_object_mut(existing) {
-        obj.team_instance_name = "W21_HighPriSrc".into();
+        obj.identity.team_instance_name = "W21_HighPriSrc".into();
     }
     assert_eq!(
         w21_enqueue_and_recruit(&mut logic, "W21_DestLow"),
@@ -309,7 +309,7 @@ fn try_to_recruit_skips_inactive_higher_priority_and_unrecruitable() {
         }
     }
     if let Some(obj) = logic.host_object_mut(existing) {
-        obj.team_instance_name = "W21_NoRecruitSrc".into();
+        obj.identity.team_instance_name = "W21_NoRecruitSrc".into();
     }
     assert_eq!(
         w21_enqueue_and_recruit(&mut logic, "W21_DestRecruit"),
@@ -344,7 +344,7 @@ fn slice41_recruitment_world(
     let mut ranger = crate::game_logic::ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(crate::game_logic::KindOf::Infantry);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let unit = logic
         .create_object(
@@ -367,11 +367,11 @@ fn slice41_recruitment_world(
         team.write().expect("source team write").add_member(unit.0);
         id
     };
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(obj) = logic.host_object_mut(unit) {
         obj.owner_player_id = Some(1);
-        obj.team_instance_name = "Slice41_Source".into();
-        obj.team_instance_id = Some(source_team_id);
+        obj.identity.team_instance_name = "Slice41_Source".into();
+        obj.identity.team_instance_id = Some(source_team_id);
         obj.set_ai_state(
             crate::game_logic::AIState::Idle,
             frame,
@@ -426,7 +426,7 @@ fn try_to_recruit_ranks_xy_not_host_3d() {
     let mut ranger = crate::game_logic::ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(crate::game_logic::KindOf::Infantry);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
@@ -443,7 +443,7 @@ fn try_to_recruit_ranks_xy_not_host_3d() {
             Vec3::new(10.0, 0.0, 0.0),
         )
         .expect("leftover-XY nearer ranger");
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(obj) = logic.host_object_mut(closer_xy) {
         obj.owner_player_id = Some(1);
         obj.set_ai_state(
@@ -507,7 +507,7 @@ fn recruit_waiting_work_orders_joins_destination_team_instance() {
     );
     let obj = logic.host_object(existing).expect("recruited ranger");
     assert_eq!(
-        obj.team_instance_name, "HQ_6_RecruitDest",
+        obj.identity.team_instance_name, "HQ_6_RecruitDest",
         "recruited unit must join dest team_instance_name during build"
     );
     let members: Vec<u32> = logic

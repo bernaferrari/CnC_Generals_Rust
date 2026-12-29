@@ -98,7 +98,7 @@ impl GameLogic {
             let Some(plan) = self
                 .objects
                 .get(&id)
-                .and_then(|obj| obj.chinook_ai.as_ref())
+                .and_then(|obj| obj.aircraft.chinook_ai.as_ref())
                 .map(|ai| ChinookMotionPlan::from_ai(ai, prepared.previous_state))
             else {
                 continue;

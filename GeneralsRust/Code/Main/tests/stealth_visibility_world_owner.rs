@@ -115,7 +115,7 @@ fn live_visibility_keeps_same_id_cloak_and_detection_separate_between_worlds() {
     let frame = peer.get_frame();
     peer.host_object_mut(detector)
         .unwrap()
-        .detector.next_scan_frame = frame;
+        .sensors.detector.next_scan_frame = frame;
     peer.update_stealth_and_detection().unwrap();
     assert!(!peer.host_object(peer_target).unwrap().status.detected);
     peer.update_stealth_and_detection().unwrap();

@@ -8,7 +8,7 @@ fn passenger() -> Object {
         Team::USA,
     );
     object.restore_ai_state(AIState::Idle);
-    object.contained_by = Some(ObjectId(91));
+    object.transit.contained_by = Some(ObjectId(91));
     crate::fixture_content::arm_slot_with_stats(
         &mut object,
         0,
@@ -74,11 +74,11 @@ fn passive_exact_slot_returns_only_its_shot_and_preserves_contained_ai_and_peer(
     // WeaponSpeed 9 is authored per second; the shot carries the C++ per-logic-frame
     // velocity (INI::parseVelocityReal divides by LOGICFRAMES_PER_SECOND).
     assert!((shot.speed - 9.0 / 30.0).abs() < 1.0e-6, "shot.speed {}", shot.speed);
-    assert_eq!(source.secondary_weapon.as_ref().unwrap().ammo, Some(1));
-    assert_eq!(source.weapon.as_ref().unwrap().last_fire_time, -10.0);
+    assert_eq!(source.armament.secondary_weapon.as_deref().unwrap().ammo, Some(1));
+    assert_eq!(source.armament.weapon.as_ref().unwrap().last_fire_time, -10.0);
     assert_eq!(source.ai_state(), AIState::Idle);
-    assert_eq!(source.contained_by, Some(ObjectId(91)));
-    assert_eq!(peer.secondary_weapon.as_ref().unwrap().ammo, Some(2));
+    assert_eq!(source.transit.contained_by, Some(ObjectId(91)));
+    assert_eq!(peer.armament.secondary_weapon.as_deref().unwrap().ammo, Some(2));
     assert_eq!(
         crate::game_logic::combat::pending_projectile_queue_len_for_test(&combat),
         count
@@ -90,7 +90,7 @@ fn passive_exact_slot_returns_only_its_shot_and_preserves_contained_ai_and_peer(
 #[test]
 fn passive_windup_and_rejection_keep_ammo_and_never_enter_attack_state() {
     let mut source = passenger();
-    source.secondary_weapon.as_mut().unwrap().pre_attack_delay = 0.5;
+    source.armament.secondary_weapon.as_deref_mut().unwrap().pre_attack_delay = 0.5;
     let mut sounds = crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents::default();
     let mut attacks = crate::game_logic::host_attack_log::AttackEvents::default();
     let origin = Vec3::new(13.0, 47.0, 29.0);
@@ -110,7 +110,7 @@ fn passive_windup_and_rejection_keep_ammo_and_never_enter_attack_state() {
             )
             .is_none()
     );
-    assert_eq!(source.secondary_weapon.as_ref().unwrap().ammo, Some(2));
+    assert_eq!(source.armament.secondary_weapon.as_deref().unwrap().ammo, Some(2));
     assert_eq!(source.ai_state(), AIState::Idle);
     assert!(
         source
@@ -128,7 +128,7 @@ fn passive_windup_and_rejection_keep_ammo_and_never_enter_attack_state() {
             )
             .is_some()
     );
-    assert_eq!(source.secondary_weapon.as_ref().unwrap().ammo, Some(1));
+    assert_eq!(source.armament.secondary_weapon.as_deref().unwrap().ammo, Some(1));
     assert_eq!(source.ai_state(), AIState::Idle);
     source.status.weapons_jammed = true;
     assert!(
@@ -147,7 +147,7 @@ fn passive_windup_and_rejection_keep_ammo_and_never_enter_attack_state() {
             )
             .is_none()
     );
-    assert_eq!(source.secondary_weapon.as_ref().unwrap().ammo, Some(1));
+    assert_eq!(source.armament.secondary_weapon.as_deref().unwrap().ammo, Some(1));
     source.status.weapons_jammed = false;
     assert!(
         source

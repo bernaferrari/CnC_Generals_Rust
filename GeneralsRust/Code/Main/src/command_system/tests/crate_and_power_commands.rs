@@ -14,13 +14,13 @@ fn crate_click_issues_do_salvage_for_salvager_selection() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Salvager)
         .set_health(200.0);
-    logic.templates.insert("GLAVehicleTechnical".into(), scav);
+    logic.definitions.templates.insert("GLAVehicleTechnical".into(), scav);
     let mut crate_t = ThingTemplate::new("SalvageCrate");
     crate_t
         .add_kind_of(KindOf::Crate)
         .add_kind_of(KindOf::Selectable)
         .set_health(1.0);
-    logic.templates.insert("SalvageCrate".into(), crate_t);
+    logic.definitions.templates.insert("SalvageCrate".into(), crate_t);
 
     let salvager = logic
         .create_object_for_player("GLAVehicleTechnical", 0, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -32,7 +32,7 @@ fn crate_click_issues_do_salvage_for_salvager_selection() {
             glam::Vec3::new(30.0, 0.0, 0.0),
         )
         .expect("crate");
-    logic.income.host_money_crates.register_salvage_crate(crate_id, 50);
+    logic.economy.income.host_money_crates.register_salvage_crate(crate_id, 50);
 
     let dest = glam::Vec3::new(30.0, 0.0, 0.0);
     let ctx = MouseCommandContext {
@@ -153,14 +153,14 @@ fn ordinary_crate_click_issues_move_to_crate() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let mut crate_t = ThingTemplate::new("HealCrate");
     crate_t
         .add_kind_of(KindOf::Crate)
         .add_kind_of(KindOf::Selectable)
         .set_health(1.0);
-    logic.templates.insert("HealCrate".into(), crate_t);
+    logic.definitions.templates.insert("HealCrate".into(), crate_t);
 
     let unit = logic
         .create_object_for_player("AmericaInfantryRanger", 0, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -168,7 +168,7 @@ fn ordinary_crate_click_issues_move_to_crate() {
     let crate_id = logic
         .create_object("HealCrate", Team::Neutral, glam::Vec3::new(18.0, 0.0, 4.0))
         .expect("crate");
-    logic.income.host_money_crates.register_heal_crate(crate_id);
+    logic.economy.income.host_money_crates.register_heal_crate(crate_id);
 
     let dest = glam::Vec3::new(18.0, 0.0, 4.0);
     let ctx = MouseCommandContext {

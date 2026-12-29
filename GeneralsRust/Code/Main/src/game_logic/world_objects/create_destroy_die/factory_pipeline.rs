@@ -21,7 +21,7 @@ impl GameLogic {
             return Err(error);
         }
         if owner_player_id.is_some_and(|player_id| {
-            self.players.get(&player_id).map(|player| player.team) != Some(team)
+            self.roster.players.get(&player_id).map(|player| player.team) != Some(team)
         }) {
             return Ok(None);
         }
@@ -54,7 +54,7 @@ impl GameLogic {
                 ))
             })?;
 
-        let Some(template) = self.templates.get(template_name).cloned() else {
+        let Some(template) = self.definitions.templates.get(template_name).cloned() else {
             log::warn!("Template not found: {}", template_name);
             return Ok(None);
         };
@@ -80,12 +80,12 @@ impl GameLogic {
         );
         let proximity = generals_sim::object::proximity_updates::ObjectProximityUpdates {
             checkpoint: crate::game_logic::host_checkpoint_update::checkpoint_for_template(
-                &object.template_name,
-                object.vision.vision_range,
+                &object.identity.template_name,
+                object.sensors.vision.vision_range,
             ),
             enemy_near: crate::game_logic::host_enemy_near::enemy_near_for_template(
-                &object.template_name,
-                object.vision.vision_range,
+                &object.identity.template_name,
+                object.sensors.vision.vision_range,
             ),
         };
         let derrick = object.plays(crate::game_logic::Role::OilDerrick);
@@ -93,7 +93,7 @@ impl GameLogic {
         if derrick {
             // AutoDepositUpdate.cpp:83-85 starts its clock at construction,
             // including on neutral map structures and before create callbacks.
-            self.income.oil_derricks.forget(id);
+            self.economy.income.oil_derricks.forget(id);
             self.observe_derrick_owner(id);
         }
         self.objects.replace_proximity_updates(id, proximity);
@@ -105,9 +105,9 @@ impl GameLogic {
         let birth = (
             self.objects
                 .get(&id)
-                .map(|object| object.visual_object_generation)
+                .map(|object| object.display.visual_object_generation)
                 .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?,
-            self.visual_world_epoch,
+            self.view.visual_world_epoch,
         );
         if let Some(birth_out) = birth_out {
             *birth_out = Some((id, birth));
@@ -201,7 +201,7 @@ impl GameLogic {
             };
             let has_at = actor
                 .owner_player_id
-                .and_then(|player_id| self.players.get(&player_id))
+                .and_then(|player_id| self.roster.players.get(&player_id))
                 .map(|player| {
                     player.has_unlocked_upgrade(UPGRADE_AMERICA_ADVANCED_TRAINING)
                         || sciences_include_advanced_training(&player.unlocked_sciences)
@@ -251,18 +251,18 @@ impl GameLogic {
         use crate::game_logic::host_unit_training::{
             normalize_identity, unit_training_level_for_object, veterancy_rank,
         };
-        let player = owner_player_id.and_then(|player_id| self.players.get(&player_id));
+        let player = owner_player_id.and_then(|player_id| self.roster.players.get(&player_id));
         let has_controlling_player = player.is_some();
         let sciences: Vec<String> = player
             .map(|player| player.unlocked_sciences.iter().cloned().collect())
             .unwrap_or_default();
-        let health_bonus = self.combat_rules.veterancy_health_bonus;
+        let health_bonus = self.rules.combat_rules.veterancy_health_bonus;
         let grant = self
             .with_object_veterancy_feedback_and_locomotors(
                 id,
                 |obj, audio, feedback, locomotors| {
                     let mut ini_level = None;
-                    for module in &obj.thing().template.veterancy_gain_creates {
+                    for module in &obj.thing().template.upgrades.veterancy_gain_creates {
                         let science_ok = has_controlling_player
                             && match &module.science_required {
                                 None => true,
@@ -288,7 +288,7 @@ impl GameLogic {
                             feedback,
                             locomotors,
                         );
-                    } else if obj.thing().template.veterancy_gain_creates.is_empty()
+                    } else if obj.thing().template.upgrades.veterancy_gain_creates.is_empty()
                         && obj.is_trainable()
                         && let Some((kind, level)) = unit_training_level_for_object(
                             template_name,
@@ -311,7 +311,7 @@ impl GameLogic {
             .flatten();
         self.verify_factory_birth(id, birth)?;
         if let Some(kind) = grant {
-            self.upgrade_effects.unit_training.record_grant(kind);
+            self.behavior.upgrade_effects.unit_training.record_grant(kind);
         }
         Ok(())
     }
@@ -347,9 +347,9 @@ impl GameLogic {
         }
         let placed = match creation_purpose {
             FactoryCreationPurpose::Replacement(transform) => {
-                self.set_owned_object_transform_with_effects(id, transform, self.frame, ui)
+                self.set_owned_object_transform_with_effects(id, transform, self.timing.frame, ui)
             }
-            _ => self.set_owned_object_position_with_effects(id, position, self.frame, ui),
+            _ => self.set_owned_object_position_with_effects(id, position, self.timing.frame, ui),
         };
         if !placed {
             return Err(generals_sim::GameLogicError::Configuration(format!(
@@ -366,8 +366,8 @@ impl GameLogic {
                 .get(&id)
                 .expect("live factory object after placement");
             let p = object.get_position();
-            let half = object.selection_radius.max(20.0);
-            self.infrastructure.bridge_behavior.register_span(
+            let half = object.display.selection_radius.max(20.0);
+            self.economy.infrastructure.bridge_behavior.register_span(
                 object.id,
                 glam::Vec3::new(p.x - half, 0.0, p.z - half),
                 glam::Vec3::new(p.x + half, 0.0, p.z - half),
@@ -456,7 +456,7 @@ impl GameLogic {
                 adjusted,
                 generals_sim::pathfinding::PathfindLayerEnum::Ground as u8,
             );
-            if !self.set_owned_object_position_with_effects(id, adjusted, self.frame, ui) {
+            if !self.set_owned_object_position_with_effects(id, adjusted, self.timing.frame, ui) {
                 return Err(generals_sim::GameLogicError::Configuration(format!(
                     "Object {id} disappeared during starting position adjustment"
                 )));

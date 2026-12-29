@@ -15,7 +15,7 @@ fn flush(world: &mut GameLogic) {
 }
 
 fn seed(world: &GameLogic, value: f32, enabled: bool) {
-    let hooks = &world.scripting.mission_scripts;
+    let hooks = &world.scenario.scripting.mission_scripts;
     for x in [value - 1.0, value] {
         hooks.push_view_guardband(ViewGuardbandRequest {
             x_bias: x,
@@ -50,7 +50,7 @@ fn check(world: &mut GameLogic, value: f32, enabled: bool) {
             frames: 29
         })
     );
-    assert_eq!(world.script_hud.script_skybox_enabled, enabled);
+    assert_eq!(world.mission.script_hud.script_skybox_enabled, enabled);
     assert_eq!(
         world.take_camera_motion_blur_requests(),
         vec![
@@ -66,11 +66,11 @@ fn check(world: &mut GameLogic, value: f32, enabled: bool) {
     #[cfg(feature = "game_client")]
     {
         assert_eq!(
-            world.session_view.filter.filter(),
+            world.view.session_view.filter.filter(),
             game_client::display::view::FilterType::MotionBlur
         );
         assert_eq!(
-            world.session_view.filter.mode(),
+            world.view.session_view.filter.mode(),
             game_client::display::view::FilterMode::MBEndPanAlpha
         );
         // The ownerless free View is a discarded value outside the client's
@@ -91,7 +91,7 @@ fn camera_view_drain_real_driver_uses_one_acquisition_even_when_empty() {
                 if populated {
                     seed(&world, 2.5, false);
                 }
-                let before = world.scripting.mission_scripts.view_drain_acquisitions_for_test();
+                let before = world.scenario.scripting.mission_scripts.view_drain_acquisitions_for_test();
                 flush(&mut world);
                 if populated {
                     check(&mut world, 2.5, false);
@@ -101,7 +101,7 @@ fn camera_view_drain_real_driver_uses_one_acquisition_even_when_empty() {
                     assert!(world.take_camera_motion_blur_requests().is_empty());
                 }
                 assert_eq!(
-                    world.scripting.mission_scripts.view_drain_acquisitions_for_test() - before,
+                    world.scenario.scripting.mission_scripts.view_drain_acquisitions_for_test() - before,
                     1,
                     "one notification acquisition for all four view families at the actual after_action"
                 );
@@ -121,16 +121,16 @@ fn camera_view_drain_interleaved_worlds_keep_payload_order_and_requeue_after_poi
             let mut second = GameLogic::new();
             seed(&first, 2.5, false);
             seed(&second, 7.5, true);
-            first.scripting.mission_scripts.poison_notifications_for_test();
+            first.scenario.scripting.mission_scripts.poison_notifications_for_test();
             flush(&mut first);
             check(&mut first, 2.5, false);
-            assert!(second.script_view.pending_view_guardband.is_none());
-            assert!(second.script_view.pending_camera_bw_mode.is_none());
-            assert!(second.script_view.pending_camera_motion_blur.is_empty());
+            assert!(second.mission.script_view.pending_view_guardband.is_none());
+            assert!(second.mission.script_view.pending_camera_bw_mode.is_none());
+            assert!(second.mission.script_view.pending_camera_motion_blur.is_empty());
             flush(&mut second);
             check(&mut second, 7.5, true);
-            assert!(first.script_view.pending_view_guardband.is_none());
-            assert!(first.script_view.pending_camera_motion_blur.is_empty());
+            assert!(first.mission.script_view.pending_view_guardband.is_none());
+            assert!(first.mission.script_view.pending_camera_motion_blur.is_empty());
             // A later callback is a new request. Never replay the consumed batch.
             seed(&first, 4.5, true);
             flush(&mut first);
@@ -189,9 +189,9 @@ fn camera_view_drain_nested_authored_blur_then_bw_applies_before_next_action() {
                 .unwrap();
             let mut world = GameLogic::new();
             world.install_owned_script_engine(engine);
-            world.scripts_loaded = true;
+            world.scenario.scripts_loaded = true;
             world.evaluate_and_execute_scripts(0.0);
-            assert_eq!(world.mission_script_counter, 1);
+            assert_eq!(world.scenario.mission_script_counter, 1);
             assert_eq!(
                 world.take_camera_motion_blur_requests(),
                 vec![CameraMotionBlurRequest::Follow { amount: 6 }]
@@ -205,11 +205,11 @@ fn camera_view_drain_nested_authored_blur_then_bw_applies_before_next_action() {
             );
             // A whole-walk snapshot would run BW before blur and fail this assertion.
             assert_eq!(
-                world.session_view.filter.filter(),
+                world.view.session_view.filter.filter(),
                 game_client::display::view::FilterType::BlackAndWhite
             );
             assert_eq!(
-                world.session_view.filter.mode(),
+                world.view.session_view.filter.mode(),
                 game_client::display::view::FilterMode::BWBlackAndWhite
             );
         },

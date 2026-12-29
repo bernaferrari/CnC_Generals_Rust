@@ -44,7 +44,7 @@ fn unit_count_comparison_keeps_its_result_until_the_receiving_count_frame_change
     branch.set_first_and_condition(Some(Box::new(condition)));
     let mut script = Script::new();
     script.condition = Some(Box::new(branch));
-    let engine = ScriptEngine::new_with_services(&owner.world_services).unwrap();
+    let engine = ScriptEngine::new_with_services(&owner.services.world_services).unwrap();
     engine.interpreter().set_object_count_changed_frame(17);
     assert!(owner.evaluate_owned_script_conditions(owner.script_execution_for(&engine), &mut script, None));
     owner
@@ -76,8 +76,8 @@ fn factory_birth_and_physical_retirement_refresh_only_the_receiving_script_censu
     );
     let (mut peer, peer_unit, _) = world();
     assert_eq!(unit, peer_unit);
-    owner.match_rules.game_mode = GameMode::SinglePlayer;
-    peer.match_rules.game_mode = GameMode::SinglePlayer;
+    owner.rules.match_rules.game_mode = GameMode::SinglePlayer;
+    peer.rules.match_rules.game_mode = GameMode::SinglePlayer;
     let mut condition = side(ConditionType::PlayerHasObjectComparison, "NamedOwner");
     for parameter in [
         Parameter::with_int(ParameterType::Comparison, ComparisonType::Greater as i32),
@@ -144,9 +144,9 @@ fn condition_template_count_accepts_equivalent_types_once() {
         &[],
         "",
     );
-    assert_eq!(world.host_object(unit).unwrap().template_name, "OwnedNamedInfantry");
-    world.templates.get_mut("OwnedEquivalentUnit").unwrap()
-        .build_variations.push("OwnedNamedInfantry".into());
+    assert_eq!(world.host_object(unit).unwrap().identity.template_name, "OwnedNamedInfantry");
+    world.definitions.templates.get_mut("OwnedEquivalentUnit").unwrap()
+        .construction.build_variations.push("OwnedNamedInfantry".into());
     let mut query = side(ConditionType::PlayerHasObjectComparison, "NamedOwner");
     for parameter in [
         Parameter::with_int(ParameterType::Comparison, 2),
@@ -162,12 +162,12 @@ fn owned_player_census_conditions_ignore_same_id_peer_and_observe_live_mutation(
     let (mut owner, unit, _) = world();
     let (mut peer, foreign, _) = world();
     assert_eq!(unit, foreign);
-    owner.players.get_mut(&1).unwrap().resources.supplies = 2500;
-    owner.players.get_mut(&1).unwrap().power_produced = 10;
-    owner.players.get_mut(&1).unwrap().power_consumed = 20;
-    peer.players.get_mut(&1).unwrap().resources.supplies = 0;
-    peer.players.get_mut(&1).unwrap().power_produced = 30;
-    peer.players.get_mut(&1).unwrap().power_consumed = 10;
+    owner.roster.players.get_mut(&1).unwrap().resources.supplies = 2500;
+    owner.roster.players.get_mut(&1).unwrap().power_produced = 10;
+    owner.roster.players.get_mut(&1).unwrap().power_consumed = 20;
+    peer.roster.players.get_mut(&1).unwrap().resources.supplies = 0;
+    peer.roster.players.get_mut(&1).unwrap().power_produced = 30;
+    peer.roster.players.get_mut(&1).unwrap().power_consumed = 10;
     assert!(owner.owned_script_condition_for_test(credits("NamedOwner")));
     assert!(!peer.owned_script_condition_for_test(credits("NamedOwner")));
     assert!(!owner.owned_script_condition_for_test(credits("MissingOwner")));
@@ -191,9 +191,9 @@ fn owned_player_census_conditions_ignore_same_id_peer_and_observe_live_mutation(
         ))
         .unwrap();
     assert!(owner.owned_script_condition_for_test(has_unit));
-    owner.players.get_mut(&1).unwrap().resources.supplies = 0;
+    owner.roster.players.get_mut(&1).unwrap().resources.supplies = 0;
     assert!(!owner.owned_script_condition_for_test(credits("NamedOwner")));
-    assert_eq!(peer.players.get(&1).unwrap().effective_supplies(), 0);
+    assert_eq!(peer.roster.players.get(&1).unwrap().effective_supplies(), 0);
 }
 
 #[test]
@@ -260,7 +260,7 @@ fn built_by_player_requires_owned_literal_definition_before_type_list_expansion(
         ))
         .unwrap();
     assert!(peer.owned_script_condition_for_test(condition));
-    assert!(!owner.templates.contains_key("OwnerInfantryList"));
+    assert!(!owner.definitions.templates.contains_key("OwnerInfantryList"));
 }
 
 #[test]
@@ -273,27 +273,27 @@ fn owned_census_reads_effective_energy_without_destroying_sabotaged_owner_counte
     peer.add_player(
         Player::new(1, Team::USA, "NamedOwner", true).with_script_identity("NamedOwner"),
     );
-    owner.frame = 37;
-    let player = owner.players.get_mut(&1).unwrap();
+    owner.timing.frame = 37;
+    let player = owner.roster.players.get_mut(&1).unwrap();
     player.power_produced = 20;
     player.power_consumed = 0;
     player.power_sabotaged_till_frame = 50;
-    let raw_peer = peer.players[&1].power_produced;
+    let raw_peer = peer.roster.players[&1].power_produced;
     let census = owner.owned_host_player_census();
     assert_eq!(census["NamedOwner"].energy_production, 0);
     assert!(census["NamedOwner"].power_sabotaged);
-    assert_eq!(owner.players[&1].power_produced, 20);
+    assert_eq!(owner.roster.players[&1].power_produced, 20);
     assert!(
         !owner.owned_script_condition_for_test(side(ConditionType::PlayerHasPower, "NamedOwner"))
     );
-    owner.frame = 50;
+    owner.timing.frame = 50;
     let census = owner.owned_host_player_census();
     assert_eq!(census["NamedOwner"].energy_production, 20);
     assert!(!census["NamedOwner"].power_sabotaged);
     assert!(
         owner.owned_script_condition_for_test(side(ConditionType::PlayerHasPower, "NamedOwner"))
     );
-    assert_eq!(peer.players[&1].power_produced, raw_peer);
+    assert_eq!(peer.roster.players[&1].power_produced, raw_peer);
 }
 
 #[test]
@@ -316,7 +316,7 @@ fn authored_sabotage_preserves_raw_owner_and_recovers_observers_at_deadline() {
         let consumer = owner
             .create_object_for_player("SabotageConsumer", 1, glam::Vec3::ONE)
             .unwrap();
-        owner.frame = 37;
+        owner.timing.frame = 37;
         owner.update_player_resources(0.0);
         (owner, producer, consumer)
     };
@@ -325,21 +325,21 @@ fn authored_sabotage_preserves_raw_owner_and_recovers_observers_at_deadline() {
     assert_eq!((producer, consumer), (peer_producer, peer_consumer));
     assert_eq!(
         (
-            owner.players[&1].power_produced,
-            owner.players[&1].power_consumed
+            owner.roster.players[&1].power_produced,
+            owner.roster.players[&1].power_consumed
         ),
         (20, 10)
     );
     owner
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .power_sabotaged_till_frame = 50;
     owner.update_player_resources(0.0);
     assert_eq!(
         (
-            owner.players[&1].power_produced,
-            owner.players[&1].power_consumed
+            owner.roster.players[&1].power_produced,
+            owner.roster.players[&1].power_consumed
         ),
         (20, 10),
         "sabotage must mask observed power without erasing canonical Energy production"
@@ -351,7 +351,7 @@ fn authored_sabotage_preserves_raw_owner_and_recovers_observers_at_deadline() {
         ),
         (-10, 0)
     );
-    owner.frame = 50;
+    owner.timing.frame = 50;
     // No economy update may be required for a getter to observe deadline equality.
     assert_eq!(
         (
@@ -362,13 +362,13 @@ fn authored_sabotage_preserves_raw_owner_and_recovers_observers_at_deadline() {
     );
     assert_eq!(
         (
-            peer.players[&1].power_produced,
-            peer.players[&1].power_consumed
+            peer.roster.players[&1].power_produced,
+            peer.roster.players[&1].power_consumed
         ),
         (35, 10)
     );
     assert_eq!(peer.player_economy(1).unwrap().1, 25);
-    assert_eq!(peer.players[&1].power_sabotaged_till_frame, 0);
+    assert_eq!(peer.roster.players[&1].power_sabotaged_till_frame, 0);
 }
 
 #[test]
@@ -431,39 +431,39 @@ fn crossed_display_labels_cannot_redirect_script_condition_or_action_owner() {
     // former display-key insertion deterministically overwrote the earlier
     // canonical census row, and the former action resolver matched its display
     // alias before reaching the later canonical owner.
-    let mut ids = world.players.values().map(|player| player.id);
+    let mut ids = world.roster.players.values().map(|player| player.id);
     let early = ids.next().unwrap();
     let late = ids.next().unwrap();
-    let early_name = world.players[&early].map_side.map_player_name.clone();
-    let late_name = world.players[&late].map_side.map_player_name.clone();
-    world.players.get_mut(&early).unwrap().name = late_name.clone();
-    world.players.get_mut(&late).unwrap().name = early_name.clone();
-    world.players.get_mut(&early).unwrap().resources.supplies = 0;
-    world.players.get_mut(&late).unwrap().resources.supplies = 1_000;
+    let early_name = world.roster.players[&early].map_side.map_player_name.clone();
+    let late_name = world.roster.players[&late].map_side.map_player_name.clone();
+    world.roster.players.get_mut(&early).unwrap().name = late_name.clone();
+    world.roster.players.get_mut(&late).unwrap().name = early_name.clone();
+    world.roster.players.get_mut(&early).unwrap().resources.supplies = 0;
+    world.roster.players.get_mut(&late).unwrap().resources.supplies = 1_000;
 
     assert!(!world.owned_script_condition_for_test(credits(&early_name)));
     assert!(world.owned_script_condition_for_test(credits(&late_name)));
 
     for id in [early, late] {
-        let team = world.players[&id].team;
+        let team = world.roster.players[&id].team;
         world
-            .ai_manager
+            .behavior.ai_manager
             .add_ai_player(id, team, crate::ai::AIDifficulty::Medium);
     }
     world
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&early)
         .unwrap()
         .select_skillset(1);
     world
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&late)
         .unwrap()
         .select_skillset(0);
-    let early_before = world.ai_manager.ai_players[&early].selected_skillset();
-    let late_before = world.ai_manager.ai_players[&late].selected_skillset();
+    let early_before = world.behavior.ai_manager.ai_players[&early].selected_skillset();
+    let late_before = world.behavior.ai_manager.ai_players[&late].selected_skillset();
     let mut action = ScriptAction::new(ScriptActionType::PlayerSelectSkillset);
     action
         .add_parameter(Parameter::with_string(
@@ -482,12 +482,12 @@ fn crossed_display_labels_cannot_redirect_script_condition_or_action_owner() {
         &mut HostScriptExecutionDriver::new(&mut world),
     );
     assert_eq!(
-        world.ai_manager.ai_players[&early].selected_skillset(),
+        world.behavior.ai_manager.ai_players[&early].selected_skillset(),
         early_before
     );
-    assert_eq!(world.ai_manager.ai_players[&late].selected_skillset(), 3);
+    assert_eq!(world.behavior.ai_manager.ai_players[&late].selected_skillset(), 3);
     assert_ne!(
-        world.ai_manager.ai_players[&late].selected_skillset(),
+        world.behavior.ai_manager.ai_players[&late].selected_skillset(),
         late_before
     );
 
@@ -508,14 +508,14 @@ fn crossed_display_labels_cannot_redirect_script_condition_or_action_owner() {
         &mut HostScriptExecutionDriver::new(&mut world),
     );
     assert_eq!(
-        world.ai_manager.ai_players[&early].selected_skillset(),
+        world.behavior.ai_manager.ai_players[&early].selected_skillset(),
         early_before
     );
-    assert_eq!(world.ai_manager.ai_players[&late].selected_skillset(), 3);
+    assert_eq!(world.behavior.ai_manager.ai_players[&late].selected_skillset(), 3);
 
     let before = [
-        world.ai_manager.ai_players[&early].selected_skillset(),
-        world.ai_manager.ai_players[&late].selected_skillset(),
+        world.behavior.ai_manager.ai_players[&early].selected_skillset(),
+        world.behavior.ai_manager.ai_players[&late].selected_skillset(),
     ];
     let mut faction_alias = ScriptAction::new(ScriptActionType::PlayerSelectSkillset);
     faction_alias
@@ -535,8 +535,8 @@ fn crossed_display_labels_cannot_redirect_script_condition_or_action_owner() {
     );
     assert_eq!(
         [
-            world.ai_manager.ai_players[&early].selected_skillset(),
-            world.ai_manager.ai_players[&late].selected_skillset(),
+            world.behavior.ai_manager.ai_players[&early].selected_skillset(),
+            world.behavior.ai_manager.ai_players[&late].selected_skillset(),
         ],
         before
     );

@@ -14,7 +14,7 @@ fn guard_retaliate_chase_gives_up_on_timer() {
     let id = ObjectId(6130);
     let mut o = guard_test_object(t, id, Team::USA);
     o.set_position(glam::Vec3::ZERO);
-    o.vision.vision_range = 100.0;
+    o.sensors.vision.vision_range = 100.0;
     arm_guard(&mut o);
     logic.objects.insert(id, o);
 
@@ -32,7 +32,7 @@ fn guard_retaliate_chase_gives_up_on_timer() {
         vid,
         Some(glam::Vec3::ZERO),
         None,
-        logic.frame,
+        logic.timing.frame,
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
@@ -48,7 +48,7 @@ fn guard_retaliate_chase_gives_up_on_timer() {
     assert!(give > 0, "first tick must stamp give-up frame");
     assert_eq!(logic.objects[&id].guard_retaliate_victim(), Some(vid));
 
-    logic.frame = give;
+    logic.timing.frame = give;
     logic
         .tick_guard_retaliate_states()
         .expect("valid guard retaliation fixture");
@@ -82,7 +82,7 @@ fn guard_retaliate_inner_scan_allows_base_defense() {
     let mut o = guard_test_object(t, id, Team::USA);
     o.set_position(glam::Vec3::ZERO);
     o.owner_player_id = Some(0);
-    o.vision.vision_range = 200.0;
+    o.sensors.vision.vision_range = 200.0;
     arm_guard(&mut o);
     logic.objects.insert(id, o);
 
@@ -116,12 +116,12 @@ fn guard_retaliate_inner_scan_allows_base_defense() {
         vid,
         Some(glam::Vec3::ZERO),
         None,
-        logic.frame,
+        logic.timing.frame,
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     logic.objects.get_mut(&vid).unwrap().status.destroyed = true;
-    logic.objects.get_mut(&vid).unwrap().health.current = 0.0;
+    logic.objects.get_mut(&vid).unwrap().active_body_ledger.health.current = 0.0;
     mark_guard_scan_due(&mut logic, id);
     logic
         .tick_guard_retaliate_states()
@@ -148,7 +148,7 @@ fn guard_retaliate_computer_scan_allows_any_enemy_structure() {
     let mut o = guard_test_object(t, id, Team::China);
     o.set_position(glam::Vec3::ZERO);
     o.owner_player_id = Some(1);
-    o.vision.vision_range = 200.0;
+    o.sensors.vision.vision_range = 200.0;
     arm_guard(&mut o);
     logic.objects.insert(id, o);
 
@@ -173,12 +173,12 @@ fn guard_retaliate_computer_scan_allows_any_enemy_structure() {
         vid,
         Some(glam::Vec3::ZERO),
         None,
-        logic.frame,
+        logic.timing.frame,
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     logic.objects.get_mut(&vid).unwrap().status.destroyed = true;
-    logic.objects.get_mut(&vid).unwrap().health.current = 0.0;
+    logic.objects.get_mut(&vid).unwrap().active_body_ledger.health.current = 0.0;
     mark_guard_scan_due(&mut logic, id);
     logic
         .tick_guard_retaliate_states()
@@ -205,11 +205,11 @@ fn host_guardee_follow_is_per_axis_two_cells_not_inner_radius() {
     let gid = ObjectId(6201);
     let mut g = guard_test_object(gt, gid, Team::USA);
     g.set_position(glam::Vec3::ZERO);
-    g.vision.vision_range = 200.0;
+    g.sensors.vision.vision_range = 200.0;
     // C++ AIGuardReturnState::onEnter pre-adjusts only when
     // isDoingGroundMovement, which needs a current locomotor (AIUpdate.cpp:2352).
-    g.locomotor.cur_locomotor_name = Some(crate::game_logic::BASIC_HUMAN_LOCOMOTOR.to_string());
-    g.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+    g.motion.locomotor.cur_locomotor_name = Some(crate::game_logic::BASIC_HUMAN_LOCOMOTOR.to_string());
+    g.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::GuardingObject,
@@ -231,7 +231,7 @@ fn host_guardee_follow_is_per_axis_two_cells_not_inner_radius() {
         .unwrap()
         .set_guard_target_data(Some(cid));
 
-    let now = logic.frame;
+    let now = logic.timing.frame;
     let runtime = logic.unit_ai_runtime_mut(gid).unwrap();
     runtime.set_guard_phase(Some(
         generals_sim::object::ai::GuardPhase::Idle,
@@ -244,7 +244,7 @@ fn host_guardee_follow_is_per_axis_two_cells_not_inner_radius() {
     );
 
     logic.set_fixture_object_position(cid, glam::Vec3::new(PATHFIND_CELL_SIZE_F * 2.5, 0.0, 0.0));
-    logic.frame = logic.host_guard_enemy_scan_rate();
+    logic.timing.frame = logic.host_guard_enemy_scan_rate();
     mark_guard_scan_due(&mut logic, gid);
     let guardee_pos = logic.objects[&cid].get_position();
     let _ = logic.update_support_states(&[gid, cid], 1.0 / 30.0);
@@ -275,14 +275,14 @@ fn inner_guard_attack_switches_to_new_last_attacker() {
     g.set_position(glam::Vec3::ZERO);
     g.set_guard_position_data(Some(glam::Vec3::ZERO));
     g.orders.guard_radius = 200.0;
-    g.vision.vision_range = 200.0;
+    g.sensors.vision.vision_range = 200.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::Attacking,
         0,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    g.target = Some(ObjectId(6211));
+    g.targeting.target = Some(ObjectId(6211));
     g.set_guard_chase_phase(INNER);
     g.status.attacking = true;
     logic.objects.insert(gid, g);
@@ -303,11 +303,11 @@ fn inner_guard_attack_switches_to_new_last_attacker() {
     b.set_position(glam::Vec3::new(25.0, 0.0, 0.0));
     logic.objects.insert(bid, b);
 
-    logic.objects.get_mut(&gid).unwrap().damage.last_damage_source = Some(bid);
+    logic.objects.get_mut(&gid).unwrap().condition.damage.last_damage_source = Some(bid);
     let _ = logic.update_support_states(&[gid, aid, bid], 1.0 / 30.0);
     let g = &logic.objects[&gid];
     assert_eq!(
-        g.target,
+        g.targeting.target,
         Some(bid),
         "INNER attack must switch to new last attacker"
     );
@@ -330,7 +330,7 @@ fn guard_idle_acquire_uses_scan_rate_cadence() {
     let mut g = guard_test_object(gt, gid, Team::China);
     g.set_position(glam::Vec3::ZERO);
     g.set_guard_position_data(Some(glam::Vec3::ZERO));
-    g.vision.vision_range = 200.0;
+    g.sensors.vision.vision_range = 200.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::GuardingArea,
@@ -348,22 +348,22 @@ fn guard_idle_acquire_uses_scan_rate_cadence() {
     logic.objects.insert(eid, e);
 
     let rate = logic.host_guard_enemy_scan_rate().max(1);
-    let scan_deadline = logic.frame.saturating_add(rate);
+    let scan_deadline = logic.timing.frame.saturating_add(rate);
     logic
         .unit_ai_runtime_mut(gid)
         .expect("unit")
         .set_guard_scan_deadline(Some(scan_deadline));
     let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     assert!(
-        logic.objects[&gid].target.is_none(),
+        logic.objects[&gid].targeting.target.is_none(),
         "idle must not acquire before GuardEnemyScanRate"
     );
 
-    logic.frame = logic.frame.saturating_add(rate);
+    logic.timing.frame = logic.timing.frame.saturating_add(rate);
     mark_guard_scan_due(&mut logic, gid);
     let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     assert_eq!(
-        logic.objects[&gid].target,
+        logic.objects[&gid].targeting.target,
         Some(eid),
         "idle acquire must fire when scan time is due"
     );
@@ -371,19 +371,19 @@ fn guard_idle_acquire_uses_scan_rate_cadence() {
     // Return to idle; same-frame rescan must wait the rate.
     {
         let g = logic.objects.get_mut(&gid).unwrap();
-        g.target = None;
+        g.targeting.target = None;
         g.status.attacking = false;
         g.clear_guard_chase();
         g.set_ai_state(
             AIState::GuardingArea,
-            logic.frame,
+            logic.timing.frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        g.damage.last_damage_source = None;
+        g.condition.damage.last_damage_source = None;
     }
     let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     assert!(
-        logic.objects[&gid].target.is_none(),
+        logic.objects[&gid].targeting.target.is_none(),
         "second idle look in the same frame must wait GuardEnemyScanRate"
     );
 }
@@ -406,7 +406,7 @@ fn end_guard_chase_attack_clears_team_attack_common_target() {
     let mut g = guard_test_object(gt, gid, Team::China);
     g.set_position(glam::Vec3::ZERO);
     g.set_guard_position_data(Some(glam::Vec3::ZERO));
-    g.vision.vision_range = 200.0;
+    g.sensors.vision.vision_range = 200.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::Attacking,
@@ -416,7 +416,7 @@ fn end_guard_chase_attack_clears_team_attack_common_target() {
     g.set_guard_chase_phase(INNER);
     g.status.attacking = true;
     g.owner_player_id = Some(1);
-    g.team_instance_name = "China_GuardSquad".into();
+    g.identity.team_instance_name = "China_GuardSquad".into();
     logic.objects.insert(gid, g);
 
     let mut et = ThingTemplate::new("W26Kite");
@@ -427,7 +427,7 @@ fn end_guard_chase_attack_clears_team_attack_common_target() {
     e.set_position(glam::Vec3::new(20.0, 0.0, 0.0));
     logic.objects.insert(eid, e);
 
-    logic.objects.get_mut(&gid).unwrap().target = Some(eid);
+    logic.objects.get_mut(&gid).unwrap().targeting.target = Some(eid);
     logic.bind_common_target_fixture(gid, "China_GuardSquad");
     logic.set_fixture_common_target(gid, eid);
 
@@ -457,10 +457,10 @@ fn retaliate_chase_exit_clears_team_attack_common_target() {
     let gid = ObjectId(6310);
     let mut g = guard_test_object(gt, gid, Team::USA);
     g.set_position(glam::Vec3::ZERO);
-    g.vision.vision_range = 200.0;
+    g.sensors.vision.vision_range = 200.0;
     arm_guard(&mut g);
     g.owner_player_id = Some(1);
-    g.team_instance_name = "USA_RetSquad".into();
+    g.identity.team_instance_name = "USA_RetSquad".into();
     logic.objects.insert(gid, g);
 
     let mut et = ThingTemplate::new("W26RetKite");
@@ -477,15 +477,15 @@ fn retaliate_chase_exit_clears_team_attack_common_target() {
             eid,
             Some(glam::Vec3::ZERO),
             None,
-            logic.frame,
+            logic.timing.frame,
             &mut logic.events.attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         o.set_guard_chase_phase(GUARD_CHASE_PHASE_RETALIATE);
         o.set_guard_chase_give_up_frame(Some(1));
-        o.target = Some(eid);
+        o.targeting.target = Some(eid);
     }
-    logic.frame = 10;
+    logic.timing.frame = 10;
     logic.bind_common_target_fixture(gid, "USA_RetSquad");
     logic.set_fixture_common_target(gid, eid);
 
@@ -513,7 +513,7 @@ fn guarding_object_prefers_team_attack_common_target() {
     let gid = ObjectId(6320);
     let mut g = guard_test_object(gt, gid, Team::USA);
     g.set_position(glam::Vec3::ZERO);
-    g.vision.vision_range = 200.0;
+    g.sensors.vision.vision_range = 200.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::GuardingObject,
@@ -521,7 +521,7 @@ fn guarding_object_prefers_team_attack_common_target() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     g.owner_player_id = Some(1);
-    g.team_instance_name = "USA_DozerGuard".into();
+    g.identity.team_instance_name = "USA_DozerGuard".into();
     logic.objects.insert(gid, g);
 
     let mut dt = ThingTemplate::new("W26Dozer");
@@ -559,7 +559,7 @@ fn guarding_object_prefers_team_attack_common_target() {
     mark_guard_scan_due(&mut logic, gid);
     let _ = logic.update_support_states(&[gid, did, close_id, team_id], 1.0 / 30.0);
     assert_eq!(
-        logic.objects[&gid].target,
+        logic.objects[&gid].targeting.target,
         Some(team_id),
         "GuardingObject must prefer team attackCommonTarget over closer scan"
     );
@@ -578,12 +578,12 @@ fn enter_guard_inner_scan_requires_can_enter_object() {
     let mut ht = ThingTemplate::new("W26Terrorist");
     ht.add_kind_of(KindOf::Infantry);
     ht.add_kind_of(KindOf::Attackable);
-    ht.enter_guard = true;
-    ht.transport_slot_count = Some(1);
+    ht.ai.enter_guard = true;
+    ht.transport.transport_slot_count = Some(1);
     let hid = ObjectId(6330);
     let mut h = guard_test_object(ht, hid, Team::GLA);
     h.set_position(glam::Vec3::ZERO);
-    h.vision.vision_range = 200.0;
+    h.sensors.vision.vision_range = 200.0;
     logic.objects.insert(hid, h);
 
     let mut civ_t = ThingTemplate::new("W26Civilian");
@@ -596,7 +596,7 @@ fn enter_guard_inner_scan_requires_can_enter_object() {
     let mut bunk_t = ThingTemplate::new("W26NeutralBunker");
     bunk_t.add_kind_of(KindOf::Structure);
     bunk_t.add_kind_of(KindOf::Attackable);
-    bunk_t.contain_module = ContainModuleMetadata {
+    bunk_t.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Garrison,
         slots: Some(5),
         admission: ContainAdmission::InfantryOnly,
@@ -608,12 +608,12 @@ fn enter_guard_inner_scan_requires_can_enter_object() {
     let bunk_id = ObjectId(6332);
     let mut bunk = Object::new(bunk_t, bunk_id, Team::Neutral);
     bunk.set_position(glam::Vec3::new(40.0, 0.0, 0.0));
-    if let Some(bd) = bunk.building_data.as_mut() {
+    if let Some(bd) = bunk.work.building_data.as_mut() {
         bd.max_garrison = 5;
     } else {
         let mut bd = crate::game_logic::BuildingData::new(crate::game_logic::BuildingType::Bunker);
         bd.max_garrison = 5;
-        bunk.building_data = Some(Box::new(bd));
+        bunk.work.building_data = Some(Box::new(bd));
     }
     logic.objects.insert(bunk_id, bunk);
 
@@ -676,7 +676,7 @@ fn area_guard_outer_chase_uses_polygon_radius() {
     g.set_position(center);
     g.set_guard_position_data(Some(center));
     g.set_guard_area_trigger(Some("Wave26GuardOuterPoly".into()));
-    g.vision.vision_range = 100.0;
+    g.sensors.vision.vision_range = 100.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::Attacking,
@@ -684,7 +684,7 @@ fn area_guard_outer_chase_uses_polygon_radius() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     g.set_guard_chase_phase(GuardChasePhase::Outer); // OUTER
-    g.set_guard_chase_give_up_frame(Some(logic.frame.saturating_add(10_000)));
+    g.set_guard_chase_give_up_frame(Some(logic.timing.frame.saturating_add(10_000)));
     g.status.attacking = true;
     logic.objects.insert(gid, g);
 
@@ -703,11 +703,11 @@ fn area_guard_outer_chase_uses_polygon_radius() {
     let mut e = Object::new(et, eid, Team::USA);
     e.set_position(glam::Vec3::new(center.x + mid, 0.0, center.z));
     logic.objects.insert(eid, e);
-    logic.objects.get_mut(&gid).unwrap().target = Some(eid);
+    logic.objects.get_mut(&gid).unwrap().targeting.target = Some(eid);
 
     let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     assert_eq!(
-        logic.objects[&gid].target,
+        logic.objects[&gid].targeting.target,
         Some(eid),
         "area-guard outer must keep a victim inside polygon radius ({poly_r}) even past vision ({outer})"
     );
@@ -725,7 +725,7 @@ fn guard_retaliate_scan_victim_uses_inner_1_5x_not_aggressor() {
     let id = ObjectId(6310);
     let mut o = guard_test_object(t, id, Team::USA);
     o.set_position(glam::Vec3::ZERO);
-    o.vision.vision_range = 180.0;
+    o.sensors.vision.vision_range = 180.0;
     arm_guard(&mut o);
     logic.objects.insert(id, o);
 
@@ -762,12 +762,12 @@ fn guard_retaliate_scan_victim_uses_inner_1_5x_not_aggressor() {
         vid,
         Some(glam::Vec3::ZERO),
         None,
-        logic.frame,
+        logic.timing.frame,
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     logic.objects.get_mut(&vid).unwrap().status.destroyed = true;
-    logic.objects.get_mut(&vid).unwrap().health.current = 0.0;
+    logic.objects.get_mut(&vid).unwrap().active_body_ledger.health.current = 0.0;
     // Place the scan victim inside acquire (inner) so lookForInner finds it,
     // then walk it out to the 1.5x..aggressor band.
     logic.set_fixture_object_position(sid, glam::Vec3::new(inner * 0.5, 0.0, 0.0));
@@ -832,7 +832,7 @@ fn guard_walks_back_to_post_after_chase() {
     let mut g = guard_test_object(gt, gid, Team::China);
     g.set_position(glam::Vec3::new(50.0, 0.0, 0.0));
     g.set_guard_position_data(Some(glam::Vec3::ZERO));
-    g.vision.vision_range = 200.0;
+    g.sensors.vision.vision_range = 200.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::Attacking,
@@ -851,10 +851,10 @@ fn guard_walks_back_to_post_after_chase() {
         let mut e = Object::new(et, eid, Team::USA);
         e.set_position(glam::Vec3::new(40.0, 0.0, 0.0));
         e.status.destroyed = true;
-        e.health.current = 0.0;
+        e.active_body_ledger.health.current = 0.0;
         e
     });
-    logic.objects.get_mut(&gid).unwrap().target = Some(eid);
+    logic.objects.get_mut(&gid).unwrap().targeting.target = Some(eid);
 
     let (inner, _) = logic.host_std_guard_ranges(gid);
     assert!(50.0 < inner, "kill site must sit inside the inner ring");
@@ -882,7 +882,7 @@ fn without_pursuit_acquires_while_guarder_outside_ring() {
     use crate::game_logic::{AIState, GuardMode, KindOf, Object, ObjectId, Team, ThingTemplate};
     let mut logic = guard_test_world();
     // This case authors a remote human guard: 180 * 1.1 = 198 < 250.
-    logic.players.get_mut(&1).unwrap().is_human = true;
+    logic.roster.players.get_mut(&1).unwrap().is_human = true;
     let mut gt = ThingTemplate::new("NoPursuitGuard");
     gt.add_kind_of(KindOf::Infantry);
     gt.add_kind_of(KindOf::Attackable);
@@ -891,7 +891,7 @@ fn without_pursuit_acquires_while_guarder_outside_ring() {
     g.set_position(glam::Vec3::new(250.0, 0.0, 0.0));
     g.set_guard_position_data(Some(glam::Vec3::ZERO));
     g.orders.guard_mode = GuardMode::WithoutPursuit;
-    g.vision.vision_range = 180.0;
+    g.sensors.vision.vision_range = 180.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::GuardingArea,
@@ -914,7 +914,7 @@ fn without_pursuit_acquires_while_guarder_outside_ring() {
     mark_guard_scan_due(&mut logic, gid);
     let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     assert_eq!(
-        logic.objects[&gid].target,
+        logic.objects[&gid].targeting.target,
         Some(eid),
         "WithoutPursuit must still acquire a target inside the ring while the guarder walks back"
     );
@@ -932,7 +932,7 @@ fn guard_retaliate_outer_refreshes_timer_while_victim_in_std_guard() {
     let id = ObjectId(6401);
     let mut o = guard_test_object(t, id, Team::USA);
     o.set_position(glam::Vec3::ZERO);
-    o.vision.vision_range = 180.0;
+    o.sensors.vision.vision_range = 180.0;
     arm_guard(&mut o);
     logic.objects.insert(id, o);
 
@@ -952,13 +952,13 @@ fn guard_retaliate_outer_refreshes_timer_while_victim_in_std_guard() {
             vid,
             Some(glam::Vec3::ZERO),
             None,
-            logic.frame,
+            logic.timing.frame,
             &mut logic.events.attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         o.set_guard_chase_phase(GuardChasePhase::Outer);
-        o.set_guard_chase_give_up_frame(Some(logic.frame.saturating_add(1)));
-        o.target = Some(vid);
+        o.set_guard_chase_give_up_frame(Some(logic.timing.frame.saturating_add(1)));
+        o.targeting.target = Some(vid);
     }
     let frames = logic.host_guard_chase_unit_frames();
     logic
@@ -966,7 +966,7 @@ fn guard_retaliate_outer_refreshes_timer_while_victim_in_std_guard() {
         .expect("valid guard retaliation fixture");
     assert_eq!(
         logic.objects[&id].guard_chase_give_up_frame(),
-        Some(logic.frame.wrapping_add(frames)),
+        Some(logic.timing.frame.wrapping_add(frames)),
         "OUTER must refresh give-up while the victim stays inside stdGuard"
     );
     assert_eq!(

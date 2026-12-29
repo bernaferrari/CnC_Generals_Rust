@@ -137,10 +137,10 @@ impl MoodScanSnapshot {
             && owner < 64
             && !logic.team_factory.has_relationship_overrides()
             && logic
-                .players
+                .roster.players
                 .get(&owner)
                 .is_some_and(|p| p.team_relations.is_empty())
-            && GameLogic::player_relationship_from_map(&logic.players, owner, owner)
+            && GameLogic::player_relationship_from_map(&logic.roster.players, owner, owner)
                 != game_engine::common::game_common::Relationship::Enemies
             && ids.iter().all(|id| {
                 logic
@@ -287,7 +287,7 @@ impl GameLogic {
         // Lock the shroud manager at most ONCE per enemy scan instead of on every candidate.
         let shroud_guard = if unfogged {
             me.owner_player_id.and_then(|pid| {
-                self.world_services
+                self.services.world_services
                     .shroud()
                     .lock()
                     .ok()
@@ -320,15 +320,15 @@ impl GameLogic {
             match me.owner_player_id {
                 Some(pid) if pid < 64 => {
                     let clean = self
-                        .players
+                        .roster.players
                         .get(&pid)
                         .is_some_and(|player| player.team_relations.is_empty());
                     if clean {
                         use game_engine::common::game_common::Relationship;
                         let mut mask = 0u64;
-                        for (&target_pid, _) in &self.players {
+                        for (&target_pid, _) in &self.roster.players {
                             if target_pid < 64
-                                && Self::player_relationship_from_map(&self.players, pid, target_pid)
+                                && Self::player_relationship_from_map(&self.roster.players, pid, target_pid)
                                     == Relationship::Enemies
                             {
                                 mask |= 1u64 << target_pid;
@@ -346,12 +346,12 @@ impl GameLogic {
         };
         // Hoist the terrain read guard once per scan instead of re-acquiring
         // it (plus re-looking-up attacker/victim) for every LOS candidate.
-        let los_ground_loan = need_los.then(|| crate::read_or_recover(self.world_services.terrain()));
+        let los_ground_loan = need_los.then(|| crate::read_or_recover(self.services.world_services.terrain()));
         let los_ground_source = los_ground_loan.as_ref().map(|loan| {
             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 loan.geometry(),
-                self.map_load.map_loaded,
-                self.terrain.as_ref(),
+                self.scenario.map_load.map_loaded,
+                self.battle.terrain.as_ref(),
                 &self.pathfinding_system.grid,
             )
         });
@@ -414,7 +414,7 @@ impl GameLogic {
                 continue;
             }
             let is_bldg = obj.is_kind_of(crate::game_logic::KindOf::Structure)
-                || obj.object_type == crate::game_logic::ObjectType::Building;
+                || obj.identity.object_type == crate::game_logic::ObjectType::Building;
             if !attack_buildings && !self.host_reject_buildings_allows(unit_id, obj) {
                 continue;
             }
@@ -429,7 +429,7 @@ impl GameLogic {
             }
             let opos = obj.get_position();
             if within_ar
-                && !me.is_within_attack_range_with_solo_set(obj, &self.combat_rules.solo_weapon_bonus_set)
+                && !me.is_within_attack_range_with_solo_set(obj, &self.rules.combat_rules.solo_weapon_bonus_set)
             {
                 continue;
             }
@@ -527,7 +527,7 @@ impl GameLogic {
     }
 
     fn effective_attack_priority_distance_modifier(&self) -> f32 {
-        let value = self.map_definitions.ai_definitions.data().attack_priority_distance_modifier;
+        let value = self.definitions.map_definitions.ai_definitions.data().attack_priority_distance_modifier;
         if value > 0.0 {
             value
         } else {
@@ -549,16 +549,16 @@ impl GameLogic {
     }
 
     fn partition_disguise_is_enemy(&self, source: &Object, target: &Object) -> Option<bool> {
-        if !target.status.disguised || target.disguise.shown_template.is_none() {
+        if !target.status.disguised || target.sensors.disguise.shown_template.is_none() {
             return None;
         }
         let observer = source.owner_player_id?;
-        let apparent = target.disguise.shown_player_id?;
-        self.players.get(&observer)?;
-        let apparent_team = self.players.get(&apparent)?.default_team_id;
+        let apparent = target.sensors.disguise.shown_player_id?;
+        self.roster.players.get(&observer)?;
+        let apparent_team = self.roster.players.get(&apparent)?.default_team_id;
         let relationship = Self::object_relationship_from_owner_to_team_identity(
             &self.team_factory,
-            &self.players,
+            &self.roster.players,
             Some(observer),
             Some(apparent),
             apparent_team,
@@ -589,10 +589,10 @@ impl GameLogic {
         else {
             return false;
         };
-        let Some(observer_player) = self.players.get(&observer) else {
+        let Some(observer_player) = self.roster.players.get(&observer) else {
             return false;
         };
-        let Some(controller_player) = self.players.get(&controller) else {
+        let Some(controller_player) = self.roster.players.get(&controller) else {
             return false;
         };
         let Some(apparent) = self.apparent_garrison_controller(
@@ -605,16 +605,16 @@ impl GameLogic {
         };
         let apparent_player = if apparent == controller {
             controller_player
-        } else if let Some(player) = self.players.get(&apparent) {
+        } else if let Some(player) = self.roster.players.get(&apparent) {
             player
         } else {
             return false;
         };
         Self::object_relationship_from_identities(
             &self.team_factory,
-            &self.players,
+            &self.roster.players,
             Some(observer),
-            source.team_instance_id,
+            source.identity.team_instance_id,
             "",
             Some(apparent),
             apparent_player.default_team_id,
@@ -629,7 +629,7 @@ impl GameLogic {
         observer_default_team_id: Option<u32>,
         target: &Object,
     ) -> Option<u32> {
-        let Some(garrison) = &target.building_data else {
+        let Some(garrison) = &target.work.building_data else {
             return Some(controller);
         };
         let returns_original = generals_sim::garrison::hide_returns_original_controller(
@@ -639,7 +639,7 @@ impl GameLogic {
             true,
             Self::object_relationship_from_owner_to_team_identity(
                 &self.team_factory,
-                &self.players,
+                &self.roster.players,
                 Some(controller),
                 Some(observer),
                 observer_default_team_id,

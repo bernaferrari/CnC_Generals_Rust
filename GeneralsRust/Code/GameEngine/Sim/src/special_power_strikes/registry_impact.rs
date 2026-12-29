@@ -129,21 +129,21 @@ impl HostSpecialPowerStrikeRegistry {
             // Live DeliverPayload flights own the warhead path end-to-end:
             // bombs/missiles apply and credit their own damage + impact FX
             // (C++ DeliverPayloadAIUpdate spawns payloads; one weapon per drop).
-            if strike.artillery_projectiles.is_some() {
+            if strike.delivery.projectiles().is_some() {
                 continue;
             }
-            if strike.kind == HostSuperweaponKind::CarpetBomb && strike.live_carpet_delivery {
+            if strike.kind == HostSuperweaponKind::CarpetBomb && strike.delivery.is_carpet() {
                 continue;
             }
-            if strike.kind == HostSuperweaponKind::A10Strike && strike.live_a10_delivery {
+            if strike.kind == HostSuperweaponKind::A10Strike && strike.delivery.is_a10() {
                 continue;
             }
 
             let (mut due, remaining) = if strike.kind.is_multi_strike() {
                 // Prefer the once-at-queue residual plan.
                 let fallback;
-                let all_points = if !strike.ocl_points.is_empty() {
-                    &strike.ocl_points
+                let all_points = if !strike.targets.points.is_empty() {
+                    &strike.targets.points
                 } else {
                     fallback = if strike.kind.is_line_multi_strike() {
                         carpet_bomb_points_for_tier(strike.target_position, strike.carpet_tier)
@@ -156,14 +156,14 @@ impl HostSpecialPowerStrikeRegistry {
                     &fallback
                 };
                 let total = all_points.len();
-                let remaining = total.saturating_sub(strike.committed_deliveries.len());
+                let remaining = total.saturating_sub(strike.result.committed_deliveries.len());
                 let mut due = Vec::new();
                 for (i, p) in all_points.iter().enumerate() {
                     let idx = i as u32;
-                    if strike.committed_deliveries.contains(&idx) {
+                    if strike.result.committed_deliveries.contains(&idx) {
                         continue;
                     }
-                    let shell_frame = if let Some(&f) = strike.ocl_shell_frames.get(i) {
+                    let shell_frame = if let Some(&f) = strike.targets.shell_frames.get(i) {
                         f
                     } else if strike.kind.is_scatter_multi_strike() {
                         artillery_shell_impact_frame(strike.activate_frame, idx)
@@ -207,10 +207,10 @@ impl HostSpecialPowerStrikeRegistry {
         let DueStrikeDelivery { strike, index, position: point, is_final_wave, .. } = delivery;
         let mut hits = Vec::new();
         let owns_payload = !matches!(strike.kind, HostSuperweaponKind::NuclearMissile | HostSuperweaponKind::A10Strike)
-            && !(strike.kind.is_scud_multi_strike() && strike.live_scud_delivery)
-            && !(strike.kind.is_line_multi_strike() && strike.live_carpet_delivery)
+            && !(strike.kind.is_scud_multi_strike() && strike.delivery.is_scud())
+            && !(strike.kind.is_line_multi_strike() && strike.delivery.is_carpet())
             && !(strike.kind == HostSuperweaponKind::AnthraxBomb
-                && strike.live_anthrax_delivery);
+                && strike.delivery.is_anthrax());
         if owns_payload {
             for &(id, pos, team, alive) in targets().as_ref() {
                 if !alive || id == strike.source_object {
@@ -268,11 +268,11 @@ impl HostSpecialPowerStrikeRegistry {
             return false;
         };
         if strike.phase != HostStrikePhase::Queued
-            || plan.delivery_indices.iter().any(|index| strike.committed_deliveries.contains(index))
+            || plan.delivery_indices.iter().any(|index| strike.result.committed_deliveries.contains(index))
         {
             return false;
         }
-        strike.committed_deliveries.extend_from_slice(&plan.delivery_indices);
+        strike.result.committed_deliveries.extend_from_slice(&plan.delivery_indices);
         true
     }
 
@@ -347,38 +347,38 @@ impl HostSpecialPowerStrikeRegistry {
         if let Some(strike) = self.strikes.get_mut(&strike_id)
             && strike.phase == HostStrikePhase::Queued
         {
-                strike.total_damage_applied += total_damage;
-                strike.objects_hit = strike.objects_hit.saturating_add(objects_hit);
-                strike.objects_destroyed =
-                    strike.objects_destroyed.saturating_add(objects_destroyed);
-                strike.multi_strike_applied = strike
-                    .multi_strike_applied
+                strike.result.total_damage_applied += total_damage;
+                strike.result.objects_hit = strike.result.objects_hit.saturating_add(objects_hit);
+                strike.result.objects_destroyed =
+                    strike.result.objects_destroyed.saturating_add(objects_destroyed);
+                strike.result.multi_strike_applied = strike
+                    .result.multi_strike_applied
                     .saturating_add(wave_shell_count.max(1));
                 let shells = wave_shell_count.max(1);
                 // Wave 56: CarpetBomb FireFX residual per bomb wave.
                 if strike.kind == HostSuperweaponKind::CarpetBomb {
-                    strike.carpet_fire_fx_applications =
-                        strike.carpet_fire_fx_applications.saturating_add(shells);
+                    strike.carpet.fire_fx_applications =
+                        strike.carpet.fire_fx_applications.saturating_add(shells);
                 }
                 // Wave 56: ArtilleryBarrage detonation FX residual per shell wave.
                 if strike.kind == HostSuperweaponKind::ArtilleryBarrage {
-                    strike.artillery_fire_fx_applications =
-                        strike.artillery_fire_fx_applications.saturating_add(shells);
+                    strike.artillery.fire_fx_applications =
+                        strike.artillery.fire_fx_applications.saturating_add(shells);
                 }
                 // Wave 56: CruiseMissile MOAB primary + flame + FireFX residual.
                 if strike.kind == HostSuperweaponKind::CruiseMissile {
-                    strike.cruise_moab_weapon_applications =
-                        strike.cruise_moab_weapon_applications.saturating_add(1);
-                    strike.cruise_moab_flame_applications =
-                        strike.cruise_moab_flame_applications.saturating_add(1);
-                    strike.cruise_moab_fire_fx_applications =
-                        strike.cruise_moab_fire_fx_applications.saturating_add(1);
-                    strike.cruise_loft_applications =
-                        strike.cruise_loft_applications.saturating_add(1);
-                    strike.cruise_height_die_applications =
-                        strike.cruise_height_die_applications.saturating_add(1);
-                    strike.cruise_projectile_applications =
-                        strike.cruise_projectile_applications.saturating_add(1);
+                    strike.cruise.moab_weapon_applications =
+                        strike.cruise.moab_weapon_applications.saturating_add(1);
+                    strike.cruise.moab_flame_applications =
+                        strike.cruise.moab_flame_applications.saturating_add(1);
+                    strike.cruise.moab_fire_fx_applications =
+                        strike.cruise.moab_fire_fx_applications.saturating_add(1);
+                    strike.cruise.loft_applications =
+                        strike.cruise.loft_applications.saturating_add(1);
+                    strike.cruise.height_die_applications =
+                        strike.cruise.height_die_applications.saturating_add(1);
+                    strike.cruise.projectile_applications =
+                        strike.cruise.projectile_applications.saturating_add(1);
                 }
                 // ScudStorm: per-missile LargePoisonField residual (each detonation).
                 if strike.kind.spawns_scud_poison_field() {
@@ -387,40 +387,40 @@ impl HostSpecialPowerStrikeRegistry {
                     let frame = strike.impact_frame;
                     let anthrax = strike.scud_anthrax_tier;
                     // PreAttack ends on first missile wave; FireFX + detonation residual.
-                    if strike.scud_pre_attack_active {
-                        strike.scud_pre_attack_active = false;
+                    if strike.scud().pre_attack_active {
+                        strike.scud_mut().pre_attack_active = false;
                     }
                     let shells = wave_shell_count.max(1);
-                    strike.scud_fire_fx_applications =
-                        strike.scud_fire_fx_applications.saturating_add(shells);
-                    strike.scud_detonation_fx_applications = strike
-                        .scud_detonation_fx_applications
+                    strike.scud_mut().fire_fx_applications =
+                        strike.scud().fire_fx_applications.saturating_add(shells);
+                    strike.scud_mut().detonation_fx_applications = strike
+                        .scud().detonation_fx_applications
                         .saturating_add(shells);
-                    strike.scud_launch_bone_applications =
-                        strike.scud_launch_bone_applications.saturating_add(shells);
+                    strike.scud_mut().launch_bone_applications =
+                        strike.scud().launch_bone_applications.saturating_add(shells);
                     // ScudStormMissile loft residual (MissileAIUpdate / HeightDie /
                     // IgnitionFX / exhaust / SpecialPowerCompletionDie honesty).
-                    strike.scud_missile_loft_applications =
-                        strike.scud_missile_loft_applications.saturating_add(shells);
-                    strike.scud_ignition_fx_applications =
-                        strike.scud_ignition_fx_applications.saturating_add(shells);
-                    strike.scud_launch_sound_applications =
-                        strike.scud_launch_sound_applications.saturating_add(shells);
-                    strike.scud_exhaust_applications =
-                        strike.scud_exhaust_applications.saturating_add(shells);
-                    strike.scud_height_die_applications =
-                        strike.scud_height_die_applications.saturating_add(shells);
-                    strike.scud_special_power_completion_applications = strike
-                        .scud_special_power_completion_applications
+                    strike.scud_mut().missile_loft_applications =
+                        strike.scud().missile_loft_applications.saturating_add(shells);
+                    strike.scud_mut().ignition_fx_applications =
+                        strike.scud().ignition_fx_applications.saturating_add(shells);
+                    strike.scud_mut().launch_sound_applications =
+                        strike.scud().launch_sound_applications.saturating_add(shells);
+                    strike.scud_mut().exhaust_applications =
+                        strike.scud().exhaust_applications.saturating_add(shells);
+                    strike.scud_mut().height_die_applications =
+                        strike.scud().height_die_applications.saturating_add(shells);
+                    strike.scud_mut().special_power_completion_applications = strike
+                        .scud().special_power_completion_applications
                         .saturating_add(shells);
                     // PreferredHeight spring residual (Locomotor damping path).
                     // Host residual: spawn at PreferredHeight, spring sample, and
                     // loft phase honesty per missile wave. Fail-closed: not full
                     // live MissileAIUpdate physics / ThingFactory Object.
-                    strike.scud_spawn_height_applications =
-                        strike.scud_spawn_height_applications.saturating_add(shells);
-                    strike.scud_preferred_height_spring_applications = strike
-                        .scud_preferred_height_spring_applications
+                    strike.scud_mut().spawn_height_applications =
+                        strike.scud().spawn_height_applications.saturating_add(shells);
+                    strike.scud_mut().preferred_height_spring_applications = strike
+                        .scud().preferred_height_spring_applications
                         .saturating_add(shells);
                     // Sample spring from ground (0) over HeightDie InitialDelay
                     // frames toward PreferredHeight (retail loft climb residual).
@@ -428,7 +428,7 @@ impl HostSpecialPowerStrikeRegistry {
                         0.0,
                         SCUD_STORM_MISSILE_HEIGHT_DIE_INITIAL_DELAY_FRAMES,
                     );
-                    strike.scud_last_spring_height = spring_h;
+                    strike.scud_mut().last_spring_height = spring_h;
                     // Ballistic flight residual: locomotor path toward first epicenter
                     // (or strike target) with OnlyWhenMovingDown / SnapToGround honesty.
                     let flight_target = epicenters
@@ -449,87 +449,87 @@ impl HostSpecialPowerStrikeRegistry {
                         + SCUD_STORM_MISSILE_HEIGHT_DIE_INITIAL_DELAY_FRAMES;
                     let (flight_pos, flight_dist, _dist_to, flight_phase) =
                         scud_missile_ballistic_sample(launch, flight_target, sample_frames);
-                    strike.scud_ballistic_flight_applications = strike
-                        .scud_ballistic_flight_applications
+                    strike.scud_mut().ballistic_flight_applications = strike
+                        .scud().ballistic_flight_applications
                         .saturating_add(shells);
-                    strike.scud_only_moving_down_applications = strike
-                        .scud_only_moving_down_applications
+                    strike.scud_mut().only_moving_down_applications = strike
+                        .scud().only_moving_down_applications
                         .saturating_add(shells);
-                    strike.scud_snap_to_ground_applications = strike
-                        .scud_snap_to_ground_applications
+                    strike.scud_mut().snap_to_ground_applications = strike
+                        .scud().snap_to_ground_applications
                         .saturating_add(shells);
-                    strike.scud_model_draw_applications =
-                        strike.scud_model_draw_applications.saturating_add(shells);
+                    strike.scud_mut().model_draw_applications =
+                        strike.scud().model_draw_applications.saturating_add(shells);
                     // Geometry residual (Cylinder / radius / height / mass / max health).
-                    strike.scud_geometry_applications =
-                        strike.scud_geometry_applications.saturating_add(shells);
+                    strike.scud_mut().geometry_applications =
+                        strike.scud().geometry_applications.saturating_add(shells);
                     // VisionRange / KindOf / Armor / TransportSlot residual.
-                    strike.scud_object_params_applications = strike
-                        .scud_object_params_applications
+                    strike.scud_mut().object_params_applications = strike
+                        .scud().object_params_applications
                         .saturating_add(shells);
                     // MissileAIUpdate residual (TryToFollow/Fuel/InitialVel/DistTurning/Diving).
-                    strike.scud_missile_ai_applications =
-                        strike.scud_missile_ai_applications.saturating_add(shells);
+                    strike.scud_mut().missile_ai_applications =
+                        strike.scud().missile_ai_applications.saturating_add(shells);
                     // FireWeaponWhenDead death-weapon matrix residual.
-                    strike.scud_fire_weapon_when_dead_applications = strike
-                        .scud_fire_weapon_when_dead_applications
+                    strike.scud_mut().fire_weapon_when_dead_applications = strike
+                        .scud().fire_weapon_when_dead_applications
                         .saturating_add(shells);
                     // InitialHealth / EditorSorting / OkToChangeModelColor residual.
-                    strike.scud_body_draw_params_applications = strike
-                        .scud_body_draw_params_applications
+                    strike.scud_mut().body_draw_params_applications = strike
+                        .scud().body_draw_params_applications
                         .saturating_add(shells);
                     // Locomotor Surfaces/Appearance/AllowAirborne/Braking residual.
-                    strike.scud_locomotor_appearance_applications = strike
-                        .scud_locomotor_appearance_applications
+                    strike.scud_mut().locomotor_appearance_applications = strike
+                        .scud().locomotor_appearance_applications
                         .saturating_add(shells);
                     // DestroyDie + Locomotor template name + Armor DamageFX residual.
-                    strike.scud_destroy_die_locomotor_name_applications = strike
-                        .scud_destroy_die_locomotor_name_applications
+                    strike.scud_mut().destroy_die_locomotor_name_applications = strike
+                        .scud().destroy_die_locomotor_name_applications
                         .saturating_add(shells);
                     // DeathWeapon FireOCL PoisonField residual.
-                    strike.scud_death_fire_ocl_applications = strike
-                        .scud_death_fire_ocl_applications
+                    strike.scud_mut().death_fire_ocl_applications = strike
+                        .scud().death_fire_ocl_applications
                         .saturating_add(shells);
                     // Locomotor SpeedDamaged/MinSpeed/MaxThrustAngle residual.
-                    strike.scud_locomotor_speed_table_applications = strike
-                        .scud_locomotor_speed_table_applications
+                    strike.scud_mut().locomotor_speed_table_applications = strike
+                        .scud().locomotor_speed_table_applications
                         .saturating_add(shells);
                     // DeathWeapon Primary/Secondary damage table residual.
-                    strike.scud_death_damage_table_applications = strike
-                        .scud_death_damage_table_applications
+                    strike.scud_mut().death_damage_table_applications = strike
+                        .scud().death_damage_table_applications
                         .saturating_add(shells);
                     // ScudStormWeapon launch residual (Clip/Scatter/AutoReload/Collides).
-                    strike.scud_weapon_launch_applications = strike
-                        .scud_weapon_launch_applications
+                    strike.scud_mut().weapon_launch_applications = strike
+                        .scud().weapon_launch_applications
                         .saturating_add(shells);
                     // ScudStormWeapon special residual (unused Primary/Speed/PreAttackType).
-                    strike.scud_weapon_special_applications = strike
-                        .scud_weapon_special_applications
+                    strike.scud_mut().weapon_special_applications = strike
+                        .scud().weapon_special_applications
                         .saturating_add(shells);
                     // MissileAIUpdate defaults residual (IgnitionDelay / Lock / KillSelf).
-                    strike.scud_missile_ai_defaults_applications = strike
-                        .scud_missile_ai_defaults_applications
+                    strike.scud_mut().missile_ai_defaults_applications = strike
+                        .scud().missile_ai_defaults_applications
                         .saturating_add(shells);
-                    strike.scud_last_flight_distance = flight_dist;
-                    if flight_dist > strike.scud_peak_flight_distance {
-                        strike.scud_peak_flight_distance = flight_dist;
+                    strike.scud_mut().last_flight_distance = flight_dist;
+                    if flight_dist > strike.scud().peak_flight_distance {
+                        strike.scud_mut().peak_flight_distance = flight_dist;
                     }
                     // Pre-snap height residual lives in spring sample; snap sets Y=0.
-                    strike.scud_last_flight_height =
+                    strike.scud_mut().last_flight_height =
                         if flight_phase == ScudMissileLoftPhase::HeightDie {
                             0.0
                         } else {
                             flight_pos.y
                         };
                     // ThrustRoll / ThrustWobble residual honesty (locomotor thrust path).
-                    strike.scud_thrust_wobble_applications = strike
-                        .scud_thrust_wobble_applications
+                    strike.scud_mut().thrust_wobble_applications = strike
+                        .scud().thrust_wobble_applications
                         .saturating_add(shells);
                     let wobble = scud_missile_thrust_wobble(sample_frames);
-                    strike.scud_last_thrust_wobble = wobble;
+                    strike.scud_mut().last_thrust_wobble = wobble;
                     let abs_w = wobble.abs();
-                    if abs_w > strike.scud_peak_abs_thrust_wobble {
-                        strike.scud_peak_abs_thrust_wobble = abs_w;
+                    if abs_w > strike.scud().peak_abs_thrust_wobble {
+                        strike.scud_mut().peak_abs_thrust_wobble = abs_w;
                     }
                     // Peak loft phase residual: prefer ballistic sample, fall back.
                     let phase = if flight_phase.as_u8() >= ScudMissileLoftPhase::HeightDie.as_u8() {
@@ -541,11 +541,11 @@ impl HostSpecialPowerStrikeRegistry {
                             SCUD_STORM_MISSILE_HEIGHT_DIE_TARGET * 0.5,
                         )
                     };
-                    if phase.as_u8() > strike.scud_loft_phase_peak.as_u8() {
-                        strike.scud_loft_phase_peak = phase;
+                    if phase.as_u8() > strike.scud().loft_phase_peak.as_u8() {
+                        strike.scud_mut().loft_phase_peak = phase;
                     }
                     // Live AttackNugget missiles spawn FireOCL poison on HeightDie.
-                    if !strike.live_scud_delivery {
+                    if !strike.delivery.is_scud() {
                         if epicenters.is_empty() {
                             spawn_scud_poison.push((
                                 source,
@@ -565,7 +565,7 @@ impl HostSpecialPowerStrikeRegistry {
                     strike.phase = HostStrikePhase::Completed;
                     self.completed_this_frame.push(strike_id);
                     // Live flying NeutronMissile owns the one SlowDeath + midpoint OCL.
-                    if strike.kind.spawns_radiation() && !strike.live_neutron_delivery {
+                    if strike.kind.spawns_radiation() && !strike.delivery.is_neutron() {
                         spawn_radiation = Some((
                             strike.source_object,
                             strike.source_team,
@@ -577,7 +577,7 @@ impl HostSpecialPowerStrikeRegistry {
                     // Live falling bomb leftover owns OCL_PoisonFieldAnthraxBomb.
                     if strike.kind.spawns_toxin_field()
                         && !strike.kind.spawns_scud_poison_field()
-                        && !strike.live_anthrax_delivery
+                        && !strike.delivery.is_anthrax()
                     {
                         spawn_toxin = Some((
                             strike.source_object,
@@ -598,28 +598,28 @@ impl HostSpecialPowerStrikeRegistry {
                     if strike.kind.spawns_beam_field() {
                         // READY_TO_FIRE → FIRING residual on beam spawn.
                         apply_particle_charge_status(strike, strike.impact_frame);
-                        if strike.particle_status != ParticleUplinkStatus::Firing {
+                        if strike.particle.status != ParticleUplinkStatus::Firing {
                             // Force FIRING honesty when beam field is about to spawn.
-                            let prev = strike.particle_status;
-                            strike.particle_status = ParticleUplinkStatus::Firing;
+                            let prev = strike.particle.status;
+                            strike.particle.status = ParticleUplinkStatus::Firing;
                             if prev != ParticleUplinkStatus::Firing {
-                                strike.particle_intensity_transitions =
-                                    strike.particle_intensity_transitions.saturating_add(1);
+                                strike.particle.intensity_transitions =
+                                    strike.particle.intensity_transitions.saturating_add(1);
                             }
-                            if strike.particle_status_peak.as_u8()
+                            if strike.particle.status_peak.as_u8()
                                 < ParticleUplinkStatus::Firing.as_u8()
                             {
-                                strike.particle_status_peak = ParticleUplinkStatus::Firing;
+                                strike.particle.status_peak = ParticleUplinkStatus::Firing;
                             }
-                            strike.particle_model_deployed_sets =
-                                strike.particle_model_deployed_sets.saturating_add(1);
+                            strike.particle.model_deployed_sets =
+                                strike.particle.model_deployed_sets.saturating_add(1);
                         }
                         spawn_beam = Some((
                             strike.source_object,
                             strike.source_team,
                             strike.target_position,
                             strike.impact_frame,
-                            strike.manual_beam_hold,
+                            strike.steering.manual_beam_hold,
                             strike.uplink_settings.clone(),
                         ));
                     }
@@ -679,13 +679,13 @@ impl HostSpecialPowerStrikeRegistry {
                 uplink_settings,
             );
             if let Some(strike) = self.strikes.get(&strike_id)
-                && strike.scripted_waypoint_mode
+                && strike.steering.scripted_waypoint_mode
                 && let Some(field) = self.beam_fields.iter_mut().find(|f| f.id == beam_id)
             {
-                field.scripted_waypoint_mode = true;
-                field.next_dest_waypoint_id = strike.next_dest_waypoint_id;
-                field.override_destination = strike.waypoint_override;
-                field.current_target_position = pos;
+                field.drive.scripted_waypoint_mode = true;
+                field.drive.next_dest_waypoint_id = strike.steering.next_dest_waypoint_id;
+                field.drive.override_destination = strike.steering.waypoint_override;
+                field.drive.current_target_position = pos;
             }
         }
     }
@@ -728,7 +728,7 @@ impl HostSpecialPowerStrikeRegistry {
     /// Credit a live A10 warhead to its exact queued strike ID.
     pub fn track_artillery_projectile(&mut self, strike: u32, projectile: ObjectId) {
         if let Some(projectiles) = self.strikes.get_mut(&strike)
-            .and_then(|strike| strike.artillery_projectiles.as_mut())
+            .and_then(|strike| strike.delivery.projectiles_mut())
         {
             projectiles.push(projectile);
         }
@@ -736,7 +736,7 @@ impl HostSpecialPowerStrikeRegistry {
 
     pub fn artillery_strike_for_projectile(&self, projectile: ObjectId) -> Option<u32> {
         self.strikes.values().find_map(|strike| {
-            strike.artillery_projectiles.as_ref()
+            strike.delivery.projectiles()
                 .filter(|projectiles| projectiles.contains(&projectile))
                 .map(|_| strike.id)
         })
@@ -748,10 +748,10 @@ impl HostSpecialPowerStrikeRegistry {
         mut projectile_is_live: impl FnMut(ObjectId) -> bool,
     ) {
         for strike in self.strikes.values_mut().filter(|strike| strike.phase == HostStrikePhase::Queued) {
-            let Some(projectiles) = &mut strike.artillery_projectiles else { continue };
+            let Some(projectiles) = strike.delivery.projectiles_mut() else { continue };
             projectiles.retain(|id| projectile_is_live(*id));
             if projectiles.is_empty() && !pending_carriers.contains(&strike.id) {
-                strike.phase = if strike.multi_strike_applied == 0 {
+                strike.phase = if strike.result.multi_strike_applied == 0 {
                     HostStrikePhase::Cancelled
                 } else {
                     self.completed_this_frame.push(strike.id);
@@ -804,7 +804,7 @@ impl HostSpecialPowerStrikeRegistry {
         {
             return false;
         }
-        if strike.multi_strike_applied == 0 {
+        if strike.result.multi_strike_applied == 0 {
             strike.phase = HostStrikePhase::Cancelled;
         } else {
             strike.phase = HostStrikePhase::Completed;

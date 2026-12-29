@@ -28,7 +28,7 @@ impl AIPlayer {
                 // so a produced BuildVariation of the ordered template counts.
                 if work.factory_id != Some(factory)
                     || work.num_completed >= work.num_required
-                    || !matches_template(&work.template_name, &unit.template_name)
+                    || !matches_template(&work.template_name, &unit.identity.template_name)
                 {
                     continue;
                 }
@@ -99,22 +99,22 @@ impl GameLogic {
         // CPP AIPlayer.cpp128-157: an unmatched completion may be the exact
         // successor of a pad-bound rebuild hole. Resolve identity before the
         // mutable AI borrow; never guess from position or template alone.
-        let rebuilt_pad = self.ai_manager.ai_players.get(&owner).and_then(|ai| {
+        let rebuilt_pad = self.behavior.ai_manager.ai_players.get(&owner).and_then(|ai| {
             ai.building_queue.iter().position(|pad| {
-                self.templates
+                self.definitions.templates
                     .get(&pad.template_name)
                     .is_some_and(|plan| plan.is_equivalent_to(&object.thing().template))
                     && pad
                         .object_id
                         .and_then(|hole| self.host_object(hole))
                         .is_some_and(|hole| {
-                            hole.rebuild_hole.present
-                                && hole.rebuild_hole.reconstructing_id == Some(structure)
+                            hole.life.rebuild_hole.present
+                                && hole.life.rebuild_hole.reconstructing_id == Some(structure)
                         })
             })
         });
         let completion = {
-            let Some(ai) = self.ai_manager.ai_players.get_mut(&owner) else {
+            let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&owner) else {
                 return;
             };
             ai.wake_team_queue();
@@ -146,7 +146,7 @@ impl GameLogic {
         };
         if let Some(completion) = completion {
             if let Some(object) = self.host_object_mut(structure) {
-                object.name = completion.name;
+                object.identity.name = completion.name;
                 object.set_initial_health_percent(completion.health_percent);
                 object.set_script_unsellable(completion.unsellable);
             }
@@ -174,7 +174,7 @@ impl GameLogic {
         structure: ObjectId,
     ) {
         if !self.host_object(structure).is_some_and(|object| {
-            object.thing().template.dock_kind == crate::game_logic::DockKind::SupplyCenter
+            object.thing().template.docking.dock_kind == crate::game_logic::DockKind::SupplyCenter
         }) {
             return;
         }
@@ -192,11 +192,11 @@ impl GameLogic {
                     .map(|template| template.get_side().to_string())
                     .filter(|side| !side.is_empty())
             });
-        let Some(ai) = self.ai_manager.ai_players.get_mut(&owner) else {
+        let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&owner) else {
             return;
         };
         let side = live_side.or_else(|| ai.side_info_name().map(str::to_string));
-        let desired = self.map_definitions.ai_definitions.data()
+        let desired = self.definitions.map_definitions.ai_definitions.data()
             .side_info
             .iter()
             .filter(|info| side.as_deref().is_some_and(|side| info.side.eq_ignore_ascii_case(side)))
@@ -262,10 +262,10 @@ impl GameLogic {
         if self.player_owner_for_host_object(unit) != Some(owner) {
             return Ok(());
         }
-        let Some(ai) = self.ai_manager.ai_players.get(&owner) else {
+        let Some(ai) = self.behavior.ai_manager.ai_players.get(&owner) else {
             return Ok(());
         };
-        let templates = &self.templates;
+        let templates = &self.definitions.templates;
         let delivery = ai.prepare_delivery(factory_id, unit, |work_name, unit_name| {
             unit_name.eq_ignore_ascii_case(work_name)
                 || match (templates.get(work_name), templates.get(unit_name)) {
@@ -282,7 +282,7 @@ impl GameLogic {
         // Mutate only this player's owned queue, then release the borrow before
         // issuing synchronous host effects. No polling or object removal.
         let ai = self
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get_mut(&owner)
             .expect("resolved owned AI");
@@ -317,7 +317,7 @@ impl GameLogic {
             if let Some(team_id) = delivery.team_id {
                 {
                     let team_factory = &self
-                        .ai_manager
+                        .behavior.ai_manager
                         .ai_players
                         .get(&owner)
                         .expect("owned AI remains installed during production callback")
@@ -335,8 +335,8 @@ impl GameLogic {
                 // C++ Object::setTeam also retargets m_team, which the Object
                 // destructor later unlinks from (Object.cpp:806).
                 if let Some(unit) = self.host_object_mut(unit_id) {
-                    unit.team_instance_name = delivery.team_name;
-                    unit.team_instance_id = Some(team_id);
+                    unit.identity.team_instance_name = delivery.team_name;
+                    unit.identity.team_instance_id = Some(team_id);
                 }
             }
             if let Some(home) = delivery.home {
@@ -344,7 +344,7 @@ impl GameLogic {
             }
             if collector {
                 if let Some(unit) = self.host_object_mut(unit_id) {
-                    unit.supply.force_pending = delivery.resource_gatherer;
+                    unit.work.supply.force_pending = delivery.resource_gatherer;
                 }
                 if delivery.resource_gatherer {
                     // BuildList is the player's ordered ledger. Increment and
@@ -352,7 +352,7 @@ impl GameLogic {
                     // row; a missing object never consumes a slot.
                     let mut index = 0;
                     loop {
-                        let candidate = self.ai_manager.ai_players[&owner]
+                        let candidate = self.behavior.ai_manager.ai_players[&owner]
                             .building_queue.get(index)
                             .map(|row| (row.supply_building, row.desired_gatherers,
                                         row.current_gatherers, row.object_id));
@@ -367,7 +367,7 @@ impl GameLogic {
                             continue;
                         }
                         let Some(row) = self
-                            .ai_manager
+                            .behavior.ai_manager
                             .ai_players
                             .get_mut(&owner)
                             .and_then(|ai| ai.building_queue.get_mut(index - 1))

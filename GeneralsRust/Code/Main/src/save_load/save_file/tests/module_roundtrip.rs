@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn archive_round_trip_preserves_object_weapon_sets() {
     let mut source = GameLogic::new();
-    source.templates.insert(
+    source.definitions.templates.insert(
         "ArchiveWeaponTechnical".to_string(),
         ThingTemplate::new("ArchiveWeaponTechnical"),
     );
@@ -19,19 +19,19 @@ fn archive_round_trip_preserves_object_weapon_sets() {
         let technical = source.host_object_mut(technical_id).expect("technical");
         technical.restore_weapon_condition_flags(0x9e9);
         technical.model_condition_bits = 0x1234;
-        technical.upgrades.armor_crate_upgrade = 1;
+        technical.armament.upgrades.armor_crate_upgrade = 1;
         technical.set_armor_set_player_upgrade(true);
-        technical.upgrades.weapon_bonus_veteran = true;
-        technical.upgrades.weapon_bonus_elite = false;
-        technical.upgrades.weapon_bonus_hero = true;
-        technical.upgrades.weapon_bonus_player_upgrade = true;
+        technical.armament.upgrades.weapon_bonus_veteran = true;
+        technical.armament.upgrades.weapon_bonus_elite = false;
+        technical.armament.upgrades.weapon_bonus_hero = true;
+        technical.armament.upgrades.weapon_bonus_player_upgrade = true;
         technical.rider_change.weapon_set = Some("WEAPON_RIDER2".into());
         technical.rider_change.active_slot = Some(2);
         technical.rider_change.model_condition_mask = 0x77;
         technical.rider_change.object_status_mask = 0x55;
         technical.rider_change.locomotor_set = Some("RiderLocomotorSet".into());
         technical.rider_change.locomotor_name = Some("RiderLocomotor".into());
-        technical.passengers.combat_cycle_rider = 2;
+        technical.transit.passengers.combat_cycle_rider = 2;
         technical.rider_change.mark_scuttled(33);
     }
 
@@ -75,7 +75,7 @@ fn archive_round_trip_preserves_object_weapon_sets() {
 
     let mut receiving = GameLogic::new();
     receiving.add_player(Player::new(0, Team::GLA, "GLA", true));
-    receiving.templates = source.templates.clone();
+    receiving.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
@@ -84,12 +84,12 @@ fn archive_round_trip_preserves_object_weapon_sets() {
         .expect("restored technical");
     assert_eq!(restored.weapon_condition_flags(), 0x9e9);
     assert_eq!(restored.model_condition_bits, 0x1234);
-    assert_eq!(restored.upgrades.armor_crate_upgrade, 1);
-    assert!(restored.upgrades.armor_set_player_upgrade);
-    assert!(restored.upgrades.weapon_bonus_veteran);
-    assert!(!restored.upgrades.weapon_bonus_elite);
-    assert!(restored.upgrades.weapon_bonus_hero);
-    assert!(restored.upgrades.weapon_bonus_player_upgrade);
+    assert_eq!(restored.armament.upgrades.armor_crate_upgrade, 1);
+    assert!(restored.armament.upgrades.armor_set_player_upgrade);
+    assert!(restored.armament.upgrades.weapon_bonus_veteran);
+    assert!(!restored.armament.upgrades.weapon_bonus_elite);
+    assert!(restored.armament.upgrades.weapon_bonus_hero);
+    assert!(restored.armament.upgrades.weapon_bonus_player_upgrade);
     assert_eq!(
         restored.rider_change.weapon_set.as_deref(),
         Some("WEAPON_RIDER2")
@@ -105,11 +105,11 @@ fn archive_round_trip_preserves_object_weapon_sets() {
         restored.rider_change.locomotor_name.as_deref(),
         Some("RiderLocomotor")
     );
-    assert_eq!(restored.passengers.combat_cycle_rider, 2);
+    assert_eq!(restored.transit.passengers.combat_cycle_rider, 2);
     assert!(!restored.rider_change.is_scuttled());
     assert!(
         restored
-            .upgrades.applied_upgrades
+            .armament.upgrades.applied_upgrades
             .contains("ARMORSET_CRATEUPGRADE_ONE")
     );
 
@@ -118,7 +118,7 @@ fn archive_round_trip_preserves_object_weapon_sets() {
     receiving.set_current_frame(77);
     assert!(builder.restore_from_snapshot(&invalid, &mut receiving).is_err());
     assert_eq!(receiving.get_current_frame(), 77);
-    assert_eq!(receiving.host_object(technical_id).unwrap().upgrades.armor_crate_upgrade, 1);
+    assert_eq!(receiving.host_object(technical_id).unwrap().armament.upgrades.armor_crate_upgrade, 1);
 
 }
 
@@ -175,36 +175,36 @@ fn archive_round_trip_preserves_object_ability_and_hijacker_state() {
         .expect("tank");
 
     {
-        let frame = source.frame;
+        let frame = source.timing.frame;
         let (ranger, audio) = source
             .host_object_and_audio_events_mut(ranger_id)
             .expect("ranger");
-        ranger.interactions.capture_channel = Some(CaptureChannelState {
+        ranger.abilities.interactions.capture_channel = Some(CaptureChannelState {
             phase: CaptureChannelPhase::Preparing,
             remaining_seconds: f32::MIN_POSITIVE,
         });
-        ranger.interactions.capture_flash_phase = -0.0;
+        ranger.abilities.interactions.capture_flash_phase = -0.0;
         ranger.set_ai_state(
             crate::game_logic::AIState::Capturing,
             frame,
             &mut crate::game_logic::ObjectAudio::queue(audio),
         );
         ranger.set_status_using_ability(true);
-        ranger.target = Some(barracks_id);
+        ranger.targeting.target = Some(barracks_id);
     }
     {
-        let frame = source.frame;
+        let frame = source.timing.frame;
         let (burton, audio) = source
             .host_object_and_audio_events_mut(burton_id)
             .expect("burton");
-        burton.interactions.charge_plant_unpack_remaining_seconds = Some(1.0e-42f32);
+        burton.abilities.interactions.charge_plant_unpack_remaining_seconds = Some(1.0e-42f32);
         burton.set_ai_state(
             crate::game_logic::AIState::SpecialAbility,
             frame,
             &mut crate::game_logic::ObjectAudio::queue(audio),
         );
         burton.set_status_using_ability(true);
-        burton.target = Some(barracks_id);
+        burton.targeting.target = Some(barracks_id);
     }
     source.queue_pending_special_ability(
         burton_id,
@@ -225,7 +225,7 @@ fn archive_round_trip_preserves_object_ability_and_hijacker_state() {
         },
     );
 
-    let frame = source.frame;
+    let frame = source.timing.frame;
     {
         let (tank, _, audio, partition) = source
             .host_object_attack_audio_partition_mut(vehicle_id)
@@ -250,8 +250,8 @@ fn archive_round_trip_preserves_object_ability_and_hijacker_state() {
     }
     {
         let hijacker = source.host_object_mut(hijacker_id).expect("hijacker");
-        hijacker.interactions.hijacker.was_airborne = true;
-        hijacker.interactions.hijacker.eject_pos = Some([-0.0, f32::MIN_POSITIVE, 6.0]);
+        hijacker.abilities.interactions.hijacker.was_airborne = true;
+        hijacker.abilities.interactions.hijacker.eject_pos = Some([-0.0, f32::MIN_POSITIVE, 6.0]);
     }
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -311,18 +311,18 @@ fn archive_round_trip_preserves_object_ability_and_hijacker_state() {
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
     let ranger = receiving.host_object(ranger_id).expect("restored ranger");
-    let capture = ranger.interactions.capture_channel.expect("restored capture channel");
+    let capture = ranger.abilities.interactions.capture_channel.expect("restored capture channel");
     assert_eq!(capture.phase, CaptureChannelPhase::Preparing);
     assert_eq!(
         capture.remaining_seconds.to_bits(),
         f32::MIN_POSITIVE.to_bits()
     );
-    assert_eq!(ranger.interactions.capture_flash_phase.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(ranger.abilities.interactions.capture_flash_phase.to_bits(), (-0.0f32).to_bits());
     assert!(ranger.status.using_ability);
     let burton = receiving.host_object(burton_id).expect("restored burton");
     assert_eq!(
         burton
-            .interactions.charge_plant_unpack_remaining_seconds
+            .abilities.interactions.charge_plant_unpack_remaining_seconds
             .map(f32::to_bits),
         Some(1.0e-42f32.to_bits())
     );
@@ -348,15 +348,15 @@ fn archive_round_trip_preserves_object_ability_and_hijacker_state() {
     let hijacker = receiving
         .host_object(hijacker_id)
         .expect("restored hijacker");
-    assert_eq!(hijacker.interactions.hijacker.vehicle_id, Some(vehicle_id));
-    assert!(hijacker.interactions.hijacker.in_vehicle);
-    assert!(hijacker.interactions.hijacker.update_active);
-    assert!(hijacker.interactions.hijacker.was_airborne);
-    let eject = hijacker.interactions.hijacker.eject_pos.expect("restored eject position");
+    assert_eq!(hijacker.abilities.interactions.hijacker.vehicle_id, Some(vehicle_id));
+    assert!(hijacker.abilities.interactions.hijacker.in_vehicle);
+    assert!(hijacker.abilities.interactions.hijacker.update_active);
+    assert!(hijacker.abilities.interactions.hijacker.was_airborne);
+    let eject = hijacker.abilities.interactions.hijacker.eject_pos.expect("restored eject position");
     assert_eq!(eject[0].to_bits(), (-0.0f32).to_bits());
     assert_eq!(eject[1].to_bits(), f32::MIN_POSITIVE.to_bits());
     assert_eq!(eject[2].to_bits(), 6.0f32.to_bits());
-    assert!(hijacker.status.masked && hijacker.appearance.drawable_hidden);
+    assert!(hijacker.status.masked && hijacker.display.appearance.drawable_hidden);
     assert!(
         receiving
             .host_object(vehicle_id)
@@ -371,7 +371,7 @@ fn archive_round_trip_preserves_object_ability_and_hijacker_state() {
     receiving.set_current_frame(77);
     assert!(builder.restore_from_snapshot(&invalid, &mut receiving).is_err());
     assert_eq!(receiving.get_current_frame(), 77);
-    assert!(receiving.host_object(hijacker_id).unwrap().interactions.hijacker.in_vehicle);
+    assert!(receiving.host_object(hijacker_id).unwrap().abilities.interactions.hijacker.in_vehicle);
 
 }
 
@@ -384,7 +384,7 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
     };
 
     let mut source = GameLogic::new();
-    let paradrop_id = source.deployments.host_paradrops.queue(
+    let paradrop_id = source.special_ops.deployments.host_paradrops.queue(
         HostParadropKind::AmericaParadrop,
         ObjectId(9),
         Team::USA,
@@ -392,16 +392,16 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
         10,
         PARADROP_TEMPLATE,
     );
-    source.deployments.host_paradrops.transports_spawned = 1;
-    let leaflet_id = source.deployments.host_leaflet_drops.queue(
+    source.special_ops.deployments.host_paradrops.transports_spawned = 1;
+    let leaflet_id = source.special_ops.deployments.host_leaflet_drops.queue(
         HostLeafletDropKind::UsaLeafletDrop,
         ObjectId(8),
         Team::USA,
         Vec3::new(1.0e-42f32, -0.0, f32::MIN_POSITIVE),
         20,
     );
-    source.deployments.host_leaflet_drops.transports_spawned = 1;
-    let sneak_id = source.deployments.host_sneak_attacks.queue(
+    source.special_ops.deployments.host_leaflet_drops.transports_spawned = 1;
+    let sneak_id = source.special_ops.deployments.host_sneak_attacks.queue(
         HostSneakAttackKind::GLASneakAttack,
         ObjectId(7),
         Team::GLA,
@@ -411,14 +411,14 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
     );
     {
         let sneak = source
-            .deployments.host_sneak_attacks
+            .special_ops.deployments.host_sneak_attacks
             .get_mut(sneak_id)
             .expect("seeded sneak mission");
         sneak.placement_angle = -0.0;
         sneak.shockwave_damage_total = f32::MIN_POSITIVE;
     }
     source
-        .deployments.host_sneak_attacks
+        .special_ops.deployments.host_sneak_attacks
         .pending_shockwaves
         .push(PendingSneakShockwave {
             mission_id: sneak_id,
@@ -514,9 +514,9 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
-    assert_eq!(receiving.deployments.host_paradrops.pending_count(), 1);
+    assert_eq!(receiving.special_ops.deployments.host_paradrops.pending_count(), 1);
     let paradrop = receiving
-        .deployments.host_paradrops
+        .special_ops.deployments.host_paradrops
         .get(paradrop_id)
         .expect("restored paradrop");
     assert_eq!(paradrop.target_position.x.to_bits(), (-0.0f32).to_bits());
@@ -528,10 +528,10 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
         paradrop.target_position.z.to_bits(),
         1.0e-42f32.to_bits()
     );
-    assert_eq!(receiving.deployments.host_paradrops.transports_spawned, 1);
-    assert_eq!(receiving.deployments.host_leaflet_drops.pending_count(), 1);
+    assert_eq!(receiving.special_ops.deployments.host_paradrops.transports_spawned, 1);
+    assert_eq!(receiving.special_ops.deployments.host_leaflet_drops.pending_count(), 1);
     let leaflet = receiving
-        .deployments.host_leaflet_drops
+        .special_ops.deployments.host_leaflet_drops
         .get(leaflet_id)
         .expect("restored leaflet");
     assert_eq!(
@@ -543,9 +543,9 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
         leaflet.target_position.z.to_bits(),
         f32::MIN_POSITIVE.to_bits()
     );
-    assert_eq!(receiving.deployments.host_sneak_attacks.pending_count(), 1);
+    assert_eq!(receiving.special_ops.deployments.host_sneak_attacks.pending_count(), 1);
     let sneak = receiving
-        .deployments.host_sneak_attacks
+        .special_ops.deployments.host_sneak_attacks
         .get(sneak_id)
         .expect("restored sneak");
     assert_eq!(sneak.placement_angle.to_bits(), (-0.0f32).to_bits());
@@ -553,7 +553,7 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
         sneak.shockwave_damage_total.to_bits(),
         f32::MIN_POSITIVE.to_bits()
     );
-    let pending = &receiving.deployments.host_sneak_attacks.pending_shockwaves;
+    let pending = &receiving.special_ops.deployments.host_sneak_attacks.pending_shockwaves;
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].damage.to_bits(), f32::MIN_POSITIVE.to_bits());
     assert_eq!(pending[0].radius.to_bits(), 1.0e-42f32.to_bits());

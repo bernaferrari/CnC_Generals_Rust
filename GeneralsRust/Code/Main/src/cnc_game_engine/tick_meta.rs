@@ -87,7 +87,7 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
             .entry(id)
             .or_insert_with(|| logic.receiving_audio_locality_for_player(id));
     }
-    for direct in &pres.direct_host_drawables {
+    for direct in &pres.poses.direct_host_drawables {
         let player = direct
             .object
             .owner_player_id
@@ -126,9 +126,9 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
         FxHashMap::default()
     };
 
-    let promotion_template = logic.motion_rules.enhanced().then(|| {
+    let promotion_template = logic.rules.motion_rules.enhanced().then(|| {
         logic
-            .session_view
+            .view.session_view
             .definitions
             .rules
             .animation_name
@@ -146,7 +146,7 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
     let drawable_policy = super::native_view_effects::receiving_native_drawable_policy_for(logic);
 
     let (letterbox_visibility, letterbox_delivered_synchronously) = logic
-        .session_view
+        .view.session_view
         .take_letterbox_visibility_output();
 
     let radar_terrain_average_z = logic.radar().terrain_average_z();
@@ -171,7 +171,7 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
 
     PublishedTickMeta {
         epoch,
-        frame: logic.frame,
+        frame: logic.timing.frame,
         completed_at: Instant::now(),
         paused: logic.is_paused(),
         time_frozen,
@@ -181,7 +181,7 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
         promotion_template,
         supply_box_value: logic.supply_box_value(),
         object_hotkey_group,
-        beacon_captions: logic.beacons.beacon_client.captions_snapshot(),
+        beacon_captions: logic.mission.beacons.beacon_client.captions_snapshot(),
         audio_locality_by_player,
         letterbox_visibility,
         letterbox_delivered_synchronously,
@@ -192,7 +192,7 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
         #[cfg(feature = "game_client")]
         drawable_policy,
         #[cfg(feature = "game_client")]
-        terrain_logic: Arc::clone(logic.world_services.terrain()),
+        terrain_logic: Arc::clone(logic.services.world_services.terrain()),
         #[cfg(feature = "game_client")]
         particle_grid,
         #[cfg(feature = "game_client")]
@@ -234,8 +234,8 @@ impl CnCGameEngine {
     #[cfg(feature = "game_client")]
     pub(super) fn published_render_meta(&self) -> Option<&Arc<PublishedTickMeta>> {
         let frame = self.last_presentation_frame.as_ref()?;
-        self.last_tick_meta.as_ref().filter(|meta| {
-            meta.epoch == self.host_direct_visual_world_epoch
+        self.simulation.last_tick_meta.as_ref().filter(|meta| {
+            meta.epoch == self.render.host_direct_visual_world_epoch
                 && meta.frame == frame.frame.0
                 && meta.has_render_snapshot()
         })
@@ -250,35 +250,35 @@ impl CnCGameEngine {
         // make the full worker depend on a second publish-only worker tick.
         #[cfg(feature = "game_client")]
         let prepare_draw = self.full_tick_requested()
-            && self.current_state == super::GameState::InGame
+            && self.transition.current_state == super::GameState::InGame
             && self.live_multiplayer.is_none()
-            && self.replay_seek_target.is_none()
-            && self.golden_capture.is_none();
+            && self.replay.seek_target.is_none()
+            && self.host.golden_capture.is_none();
         #[cfg(not(feature = "game_client"))]
         let prepare_draw = false;
         capture_published_tick_meta_from_logic(
             &mut self.game_logic,
             pres,
-            self.host_direct_visual_world_epoch,
+            self.render.host_direct_visual_world_epoch,
             self.current_player_id,
-            self.game_paused,
+            self.pause.game_paused,
             prepare_draw,
             #[cfg(feature = "game_client")]
-            self.last_tick_meta.as_ref()
-                .filter(|m| m.epoch == self.host_direct_visual_world_epoch)
+            self.simulation.last_tick_meta.as_ref()
+                .filter(|m| m.epoch == self.render.host_direct_visual_world_epoch)
                 .and_then(|m| m.particle_grid.clone()),
         )
     }
 
     pub(in crate::cnc_game_engine) fn push_sim_feedback(&mut self, feedback: SimFeedback) {
-        self.sim_feedback.push_back(feedback);
+        self.simulation.sim_feedback.push_back(feedback);
     }
 
     pub(in crate::cnc_game_engine) fn drain_sim_feedback(&mut self) {
-        if self.sim_worker.as_ref().is_some_and(|w| w.is_in_flight()) {
+        if self.simulation.sim_worker.as_ref().is_some_and(|w| w.is_in_flight()) {
             return;
         }
-        while let Some(item) = self.sim_feedback.pop_front() {
+        while let Some(item) = self.simulation.sim_feedback.pop_front() {
             apply_sim_feedback_item(&mut self.game_logic, item);
         }
     }

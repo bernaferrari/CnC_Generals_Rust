@@ -95,7 +95,7 @@ impl DefaultThingTemplate {
             crushable_level: 255,
             transport_slot_count: 0,
             shroud_reveal_to_all_range: 0.0,
-            occlusion_delay: global_data::read().default_occlusion_delay,
+            occlusion_delay: global_data::read().markers.default_occlusion_delay,
             max_health: 100.0,
             energy_production: 0,
             energy_bonus: 0,

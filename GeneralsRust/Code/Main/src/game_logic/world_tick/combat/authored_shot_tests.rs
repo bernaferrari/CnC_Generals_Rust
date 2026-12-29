@@ -175,7 +175,7 @@ fn infantry_object(name: &str) -> String {
 }
 
 fn engage(world: &mut GameLogic, shooter: ObjectId, victim: ObjectId) {
-    let frame = world.frame;
+    let frame = world.timing.frame;
     let (attacker, events) = world.host_object_and_attack_events_mut(shooter).unwrap();
     attacker.attack_target(
         victim,
@@ -192,7 +192,7 @@ fn step(world: &mut GameLogic, ids: &[ObjectId]) {
 }
 
 fn hp(world: &GameLogic, id: ObjectId) -> f32 {
-    world.host_object(id).unwrap().health.current
+    world.host_object(id).unwrap().active_body_ledger.health.current
 }
 
 #[test]
@@ -297,7 +297,7 @@ fn authored_scud_impact_uses_only_projectile_detonation_ocl() {
             world
                 .host_objects()
                 .registered()
-                .filter(|(_, object)| object.template_name == FIELD)
+                .filter(|(_, object)| object.identity.template_name == FIELD)
                 .count()
         };
 
@@ -305,7 +305,7 @@ fn authored_scud_impact_uses_only_projectile_detonation_ocl() {
         engage(&mut world, shooter, victim);
         step(&mut world, &[shooter, victim]);
         assert!(
-            !world.combat_system.get_projectiles().is_empty(),
+            !world.weapons.combat_system.get_projectiles().is_empty(),
             "{shooter_name}: the authored missile must be in flight after the shot"
         );
         assert_eq!(
@@ -343,9 +343,9 @@ fn authored_scud_impact_uses_only_projectile_detonation_ocl() {
             .host_objects()
             .registered()
             .find_map(|(_, object)| {
-                (object.template_name == FIELD).then(|| {
+                (object.identity.template_name == FIELD).then(|| {
                     object
-                        .native_lifecycle
+                        .life.native_lifecycle
                         .as_ref()
                         .and_then(|lifecycle| lifecycle.first_lifetime_deadline())
                 })
@@ -380,7 +380,7 @@ fn direct_shot_admission_uses_the_horde_callback_integer_deadline() {
     engage(&mut world, shooter, victim);
     step(&mut world, &[shooter, victim]);
     assert_eq!(hp(&world, victim), 475.0);
-    let weapon = world.host_object(shooter).unwrap().weapon.as_ref().unwrap();
+    let weapon = world.host_object(shooter).unwrap().armament.weapon.as_ref().unwrap();
     assert!(weapon.frame_clock_active);
     assert_eq!(weapon.last_fire_frame, 15);
     assert_eq!(weapon.next_fire_frame, 75);
@@ -388,7 +388,7 @@ fn direct_shot_admission_uses_the_horde_callback_integer_deadline() {
     world.set_current_frame(35);
     world.apply_owned_horde_morale(shooter, true, Default::default());
     assert_eq!(
-        world.host_object(shooter).unwrap().weapon.as_ref().unwrap().next_fire_frame,
+        world.host_object(shooter).unwrap().armament.weapon.as_ref().unwrap().next_fire_frame,
         55,
     );
     world.set_current_frame(54);
@@ -400,7 +400,7 @@ fn direct_shot_admission_uses_the_horde_callback_integer_deadline() {
     assert!(world.trigger_ready(shooter));
     step(&mut world, &[shooter, victim]);
     assert_eq!(hp(&world, victim), 450.0);
-    let weapon = world.host_object(shooter).unwrap().weapon.as_ref().unwrap();
+    let weapon = world.host_object(shooter).unwrap().armament.weapon.as_ref().unwrap();
     assert_eq!(weapon.last_fire_frame, 55);
     assert_eq!(weapon.next_fire_frame, 75);
 }
@@ -427,7 +427,7 @@ fn authored_base_defense_auto_fire_commits_the_same_integer_clock() {
         step(&mut game, &[shooter, victim]);
         assert_eq!(hp(&game, victim), health);
     }
-    assert_eq!(game.host_object(shooter).unwrap().weapon.as_ref().unwrap().next_fire_frame, 135);
+    assert_eq!(game.host_object(shooter).unwrap().armament.weapon.as_ref().unwrap().next_fire_frame, 135);
 }
 
 #[test]
@@ -548,10 +548,10 @@ fn authored_ecm_primary_only_pulses_its_target_and_stops_with_fire() {
         world.set_current_frame(frame);
         step(&mut world, &[source, first, second]);
     }
-    assert_eq!(world.objects[&first].subdual_damage, 0.0);
-    assert_eq!(world.objects[&second].subdual_damage, 0.0);
-    assert_eq!(world.objects[&source].weapon.as_ref().unwrap().last_fire_frame, 0);
-    assert!(world.weapon_fire.weapon_lasers.is_empty());
+    assert_eq!(world.objects[&first].active_body_ledger.subdual_damage, 0.0);
+    assert_eq!(world.objects[&second].active_body_ledger.subdual_damage, 0.0);
+    assert_eq!(world.objects[&source].armament.weapon.as_ref().unwrap().last_fire_frame, 0);
+    assert!(world.weapons.weapon_fire.weapon_lasers.is_empty());
 
     engage(&mut world, source, first);
     for frame in 104..114 {
@@ -559,31 +559,31 @@ fn authored_ecm_primary_only_pulses_its_target_and_stops_with_fire() {
         step(&mut world, &[source, first, second]);
     }
     let shooter = &world.objects[&source];
-    let shots = shooter.firing.fire_intent_count;
+    let shots = shooter.armament.firing.fire_intent_count;
     assert!(shots >= 2 && shots <= 4, "100ms cadence: {shots} shots in ten frames");
-    assert_eq!(world.objects[&first].subdual_damage, shots as f32 * 24.0);
-    assert_eq!(world.objects[&first].health.current, 400.0);
-    assert_eq!(world.objects[&second].subdual_damage, 0.0);
-    assert!(world.weapon_fire.weapon_lasers.iter().any(|beam|
+    assert_eq!(world.objects[&first].active_body_ledger.subdual_damage, shots as f32 * 24.0);
+    assert_eq!(world.objects[&first].active_body_ledger.health.current, 400.0);
+    assert_eq!(world.objects[&second].active_body_ledger.subdual_damage, 0.0);
+    assert!(world.weapons.weapon_fire.weapon_lasers.iter().any(|beam|
         beam.laser_name == "ECMDisableStream" && beam.to_id == Some(first)));
-    assert!(!world.weapon_fire.weapon_lasers.iter().any(|beam| beam.to_id == Some(second)));
+    assert!(!world.weapons.weapon_fire.weapon_lasers.iter().any(|beam| beam.to_id == Some(second)));
     // Weapon.cpp:2418-2449 raises grounded attached targets 10 units.
     let first_pos_y = world.objects[&first].get_position().y;
     assert!(world
-        .weapon_fire.weapon_lasers
+        .weapons.weapon_fire.weapon_lasers
         .iter()
         .filter(|beam| beam.laser_name == "ECMDisableStream" && beam.to_id == Some(first))
         .all(|beam| (beam.to_pos().1 - (first_pos_y + 10.0)).abs() < 0.001));
 
     let source_obj = world.objects.get_mut(&source).unwrap();
-    source_obj.target = None;
+    source_obj.targeting.target = None;
     source_obj.set_status_attacking(false);
     for frame in 114..124 {
         world.set_current_frame(frame);
         step(&mut world, &[source, first, second]);
     }
-    assert_eq!(world.objects[&source].firing.fire_intent_count, shots);
-    assert_eq!(world.objects[&first].subdual_damage, shots as f32 * 24.0);
+    assert_eq!(world.objects[&source].armament.firing.fire_intent_count, shots);
+    assert_eq!(world.objects[&first].active_body_ledger.subdual_damage, shots as f32 * 24.0);
 }
 
 #[test]
@@ -595,16 +595,16 @@ fn authored_ecm_missile_jammer_uses_slot_shot_and_world_owned_delay() {
         first.set_current_frame(frame);
         step(&mut first, &[source, target, other]);
     }
-    let last = first.objects[&source].weapon.as_ref().unwrap().last_fire_frame;
+    let last = first.objects[&source].armament.weapon.as_ref().unwrap().last_fire_frame;
     assert!(last >= 100);
 
     for world in [&mut first, &mut second] {
         world.create_object("TestGuidedMissile", Team::USA, Vec3::new(10.0, 0.0, 0.0)).unwrap();
     }
     let missile = first.host_objects().registered().find_map(|(id, object)|
-        (object.template_name == "TestGuidedMissile").then_some(*id)).unwrap();
+        (object.identity.template_name == "TestGuidedMissile").then_some(*id)).unwrap();
     let foreign_missile = second.host_objects().registered().find_map(|(id, object)|
-        (object.template_name == "TestGuidedMissile").then_some(*id)).unwrap();
+        (object.identity.template_name == "TestGuidedMissile").then_some(*id)).unwrap();
     second.set_current_frame(u64::from(last) + 30);
     second.tick_native_lifecycle(other_source).unwrap();
     second.apply_owned_projectileless_delayed_damage().unwrap();
@@ -616,7 +616,7 @@ fn authored_ecm_missile_jammer_uses_slot_shot_and_world_owned_delay() {
     first.tick_native_lifecycle(source).unwrap();
     first.apply_owned_projectileless_delayed_damage().unwrap();
     assert!(first.objects[&missile].is_subdued());
-    assert_eq!(first.objects[&missile].health.current, 100.0);
+    assert_eq!(first.objects[&missile].active_body_ledger.health.current, 100.0);
 }
 
 /// Stock projectileless scatter: `ScatterRadiusVsInfantry` only re-aims the
@@ -635,7 +635,7 @@ fn instant_scatter_vs_infantry_still_damages_the_engaged_victim() {
     engage(&mut world, shooter, victim);
     let probe = crate::game_logic::weapon_bootstrap::scatter_aim_offset_logic(
         120.0,
-        &game_engine::common::random_value::SessionRandom::from_state(world.logic_random.snapshot()),
+        &game_engine::common::random_value::SessionRandom::from_state(world.timing.logic_random.snapshot()),
     );
     assert!(probe.0 > 0.0, "deterministic fixture must roll a miss radius");
 
@@ -666,7 +666,7 @@ fn instant_laser_scatter_beyond_both_radii_misses_the_victim() {
     engage(&mut world, shooter, victim);
     let probe = crate::game_logic::weapon_bootstrap::scatter_aim_offset_logic(
         120.0,
-        &game_engine::common::random_value::SessionRandom::from_state(world.logic_random.snapshot()),
+        &game_engine::common::random_value::SessionRandom::from_state(world.timing.logic_random.snapshot()),
     );
     assert!(probe.0 > 0.0, "deterministic fixture must roll a miss radius");
 
@@ -675,7 +675,7 @@ fn instant_laser_scatter_beyond_both_radii_misses_the_victim() {
 
     assert_eq!(hp(&world, victim), 500.0);
     let beams: Vec<_> = world
-        .weapon_fire.weapon_lasers
+        .weapons.weapon_fire.weapon_lasers
         .iter()
         .filter(|beam| beam.laser_name == "ScatterCheckBeam")
         .collect();
@@ -713,7 +713,7 @@ fn delayed_scatter_impact_recentered_on_live_victim_position() {
     engage(&mut world, shooter, victim);
     let probe = crate::game_logic::weapon_bootstrap::scatter_aim_offset_logic(
         120.0,
-        &game_engine::common::random_value::SessionRandom::from_state(world.logic_random.snapshot()),
+        &game_engine::common::random_value::SessionRandom::from_state(world.timing.logic_random.snapshot()),
     );
     assert!(probe.0 > 0.0, "deterministic fixture must roll a miss radius");
 
@@ -811,7 +811,7 @@ fn scatter_target_table_discards_victim_identity_for_the_shot() {
         world
             .host_object(shooter)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .unwrap()
             .last_fire_frame,
@@ -835,17 +835,17 @@ fn armor_piercing_beam_steams_an_empty_river_once_without_a_kinetic_splash() {
     world.set_current_frame(100);
     world.unit_command_attack_position(shooter, at, 1).unwrap();
     step(&mut world, &[shooter]);
-    assert_eq!(world.weapon_fire.weapon_lasers.len(), 1);
-    let aim = Vec3::from(world.weapon_fire.weapon_lasers[0].to_pos());
+    assert_eq!(world.weapons.weapon_fire.weapon_lasers.len(), 1);
+    let aim = Vec3::from(world.weapons.weapon_fire.weapon_lasers[0].to_pos());
     let mut reference = GameLogic::new();
     crate::game_logic::atmosphere::river(&mut reference);
     reference.heat_surface(aim, 0., 50., shooter);
     assert!(
-        world.environment.atmosphere.parcels().iter().any(|p| p.vapor > 0.),
+        world.battle.environment.atmosphere.parcels().iter().any(|p| p.vapor > 0.),
         "aim {aim:?}"
     );
-    assert_eq!(world.environment.atmosphere, reference.environment.atmosphere);
-    assert_eq!(world.environment.landscape, reference.environment.landscape);
+    assert_eq!(world.battle.environment.atmosphere, reference.battle.environment.atmosphere);
+    assert_eq!(world.battle.environment.landscape, reference.battle.environment.landscape);
 }
 
 #[test]
@@ -864,7 +864,7 @@ fn coordinate_laser_near_scatter_splashes_at_the_scattered_aim() {
     let (rolled, offset) = crate::game_logic::weapon_bootstrap::scatter_aim_offset_logic(
         120.0,
         &game_engine::common::random_value::SessionRandom::from_state(
-            world.logic_random.snapshot(),
+            world.timing.logic_random.snapshot(),
         ),
     );
     assert!(
@@ -886,7 +886,7 @@ fn coordinate_laser_near_scatter_splashes_at_the_scattered_aim() {
 
     assert_eq!(hp(&world, bystander), 500.0 - 25.0);
     let beams: Vec<_> = world
-        .weapon_fire.weapon_lasers
+        .weapons.weapon_fire.weapon_lasers
         .iter()
         .filter(|beam| beam.laser_name == "ScatterCoordBeam")
         .collect();
@@ -956,13 +956,13 @@ End
     let beam = world
         .objects
         .registered_values()
-        .find(|object| object.template_name == "OrderCheckBeam")
+        .find(|object| object.identity.template_name == "OrderCheckBeam")
         .map(|object| object.id)
         .expect("beam object born");
     let child = world
         .objects
         .registered_values()
-        .find(|object| object.template_name == "BeamOrderChild")
+        .find(|object| object.identity.template_name == "BeamOrderChild")
         .map(|object| object.id)
         .expect("victim die child born");
     assert!(beam < child, "beam {beam} born before child {child}");
@@ -1050,7 +1050,7 @@ fn delayed_direct_hit_honors_radius_damage_angle_at_impact() {
     // before the delayed impact lands.
     {
         let attacker = world.objects.get_mut(&shooter).expect("cone shooter");
-        attacker.target = None;
+        attacker.targeting.target = None;
         attacker.set_status_attacking(false);
     }
     world.set_fixture_object_orientation(shooter, std::f32::consts::PI);
@@ -1063,7 +1063,7 @@ fn delayed_direct_hit_honors_radius_damage_angle_at_impact() {
 End
 ".into(),
     ]).unwrap();
-    let replacement = world.combat_rules.weapon_definitions.as_ref().unwrap()
+    let replacement = world.rules.combat_rules.weapon_definitions.as_ref().unwrap()
         .get_by_name("ConeDelayGun").unwrap();
     assert!(replacement.radius_damage_angle >= std::f32::consts::PI);
 
@@ -1097,22 +1097,22 @@ fn scatter_sequence_continues_identically_after_same_id_world_restore() {
     }
 
     fn draw(world: &mut GameLogic, shooter: ObjectId) -> Option<glam::Vec2> {
-        let rng = world.logic_random.clone();
+        let rng = world.timing.logic_random.clone();
         world.objects.get_mut(&shooter).unwrap().take_scatter_table_offset(0, Some(&rng))
     }
 
     let (mut owner, shooter) = with_scatter_sequence(17);
     let (mut peer, peer_shooter) = with_scatter_sequence(93);
     assert_eq!(shooter, peer_shooter);
-    let mut owner_control = owner.logic_random.snapshot();
-    let peer_before = peer.logic_random.seed_words();
+    let mut owner_control = owner.timing.logic_random.snapshot();
+    let peer_before = peer.timing.logic_random.seed_words();
     let mut expected = vec![glam::Vec2::new(2.0, 4.0), glam::Vec2::new(6.0, 8.0), glam::Vec2::new(10.0, 12.0)];
     let first = owner_control.next_int(0, 2) as usize;
     assert_eq!(draw(&mut owner, shooter), Some(expected.swap_remove(first)));
-    assert_eq!(owner.logic_random.seed_words(), owner_control.seed_words());
-    assert_eq!(peer.logic_random.seed_words(), peer_before);
+    assert_eq!(owner.timing.logic_random.seed_words(), owner_control.seed_words());
+    assert_eq!(peer.timing.logic_random.seed_words(), peer_before);
     assert!(draw(&mut peer, peer_shooter).is_some());
-    assert_eq!(owner.logic_random.seed_words(), owner_control.seed_words());
+    assert_eq!(owner.timing.logic_random.seed_words(), owner_control.seed_words());
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let checkpoint = builder.create_world_snapshot(&owner).unwrap();
@@ -1124,24 +1124,24 @@ fn scatter_sequence_continues_identically_after_same_id_world_restore() {
         let offset = expected.swap_remove(position);
         assert_eq!(draw(&mut owner, shooter), Some(offset));
         assert_eq!(draw(&mut peer, shooter), Some(offset));
-        assert_eq!(owner.logic_random.seed_words(), owner_control.seed_words());
-        assert_eq!(peer.logic_random.seed_words(), owner_control.seed_words());
+        assert_eq!(owner.timing.logic_random.seed_words(), owner_control.seed_words());
+        assert_eq!(peer.timing.logic_random.seed_words(), owner_control.seed_words());
     }
 
     let exhausted_seed = owner_control.seed_words();
     assert_eq!(draw(&mut owner, shooter), None);
     assert_eq!(draw(&mut peer, shooter), None);
-    assert_eq!(owner.logic_random.seed_words(), exhausted_seed);
-    assert_eq!(peer.logic_random.seed_words(), exhausted_seed);
+    assert_eq!(owner.timing.logic_random.seed_words(), exhausted_seed);
+    assert_eq!(peer.timing.logic_random.seed_words(), exhausted_seed);
     let source = owner.objects.get_mut(&shooter).unwrap();
     let rule = source.selected_native_weapon_rule(0).unwrap();
-    source.firing.weapon_instances[0].rebuild_scatter_targets(&rule);
+    source.armament.firing.weapon_instances[0].rebuild_scatter_targets(&rule);
     assert!(draw(&mut owner, shooter).is_some());
     assert_eq!(draw(&mut peer, shooter), None);
 
     let source = owner.objects.get_mut(&shooter).unwrap();
     assert_eq!(source.weapon_scatter_targets_remaining(0).unwrap().len(), 2);
-    assert!(source.replace_weapon_set_slot(0, source.weapon.clone()));
+    assert!(source.replace_weapon_set_slot(0, source.armament.weapon.clone()));
     assert!(source.weapon_scatter_targets_remaining(0).is_none());
     assert_eq!(peer.objects[&peer_shooter].weapon_scatter_targets_remaining(0), Some(&[][..]));
 }
@@ -1164,8 +1164,8 @@ fn looping_fire_sound_skips_one_shot_and_emits_only_loop_event() {
         "looping weapon must not queue a duplicate one-shot FireSound: {:?}",
         world.queued_audio_events
     );
-    world.combat_system.fire_sound_loop_events.complete_boundary();
-    let loop_events = world.combat_system.fire_sound_loop_events.take_completed();
+    world.weapons.combat_system.fire_sound_loop_events.complete_boundary();
+    let loop_events = world.weapons.combat_system.fire_sound_loop_events.take_completed();
     assert!(
         loop_events
             .iter()

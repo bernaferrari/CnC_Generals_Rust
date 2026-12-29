@@ -17,13 +17,13 @@ fn saved_stun_landing_position_delivers_tree_fx_before_resuming_ground_tail() {
     let mut world = GameLogic::new();
     world.add_player(Player::new(1, Team::USA, "Local", true));
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
         .init_shroud_grid(100.0, 100.0);
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -35,9 +35,9 @@ fn saved_stun_landing_position_delivers_tree_fx_before_resuming_ground_tail() {
     let mut object = Object::new(template, id, Team::USA);
     object.set_position(glam::Vec3::new(20.0, 0.0, 20.0));
     object.owner_player_id = Some(1);
-    object.selection_radius = 4.0;
-    object.collision.crusher_level = 2;
-    object.shock.stun_frames = 1;
+    object.display.selection_radius = 4.0;
+    object.motion.collision.crusher_level = 2;
+    object.motion.shock.stun_frames = 1;
     world.objects.insert(id, object);
     let mut definition = FXList::new("StunLandingTreeFX".into());
     definition.add_nugget(FXNugget::Sound {
@@ -101,5 +101,5 @@ fn saved_stun_landing_position_delivers_tree_fx_before_resuming_ground_tail() {
         glam::Vec3::new(2.0, 0.0, 2.0),
         "swept translation survives the tree FX callback"
     );
-    assert!(object.shock.grounded_once);
+    assert!(object.motion.shock.grounded_once);
 }

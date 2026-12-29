@@ -57,7 +57,7 @@ fn activation_event(window_id: winit::window::WindowId, active: bool) -> winit::
 
 fn forward_activation(engine: &mut CnCGameEngine, active: bool) {
     // Use the same input, audio and movie focus path as the winit host.
-    if let Err(error) = engine.process_platform_event(&activation_event(engine.window.id(), active)) {
+    if let Err(error) = engine.process_platform_event(&activation_event(engine.application.window.id(), active)) {
         warn!("GPUI activation failed: {error}");
     }
 }
@@ -185,25 +185,25 @@ impl GeneralsGpuiHostView {
             .map_err(|err| format!("{err:?}"))?,
         );
         let startup_art = engine.startup_art();
-        engine.gpui_menu = Some(GpuiMenuHost::new_in_process(
+        engine.application.gpui_menu = Some(GpuiMenuHost::new_in_process(
             services.user_data_root(),
             cmd_args.get_option_value("hud_backend").map(String::as_str),
         ));
 
-        if let Some(host) = engine.gpui_menu.as_mut() {
-            host.modern_camera = engine.ui_manager.options_preferences_mut()
+        if let Some(host) = engine.application.gpui_menu.as_mut() {
+            host.modern_camera = engine.control.ui_manager.options_preferences_mut()
                 .get_bool_or("ModernCamera", true);
             host.pending_modern_camera = host.modern_camera;
-            host.read_play_options(engine.ui_manager.options_preferences_mut());
-            engine.use_alternate_mouse = game_client::gui::callbacks::menu_callbacks::right_click_orders(
-                engine.ui_manager.options_preferences_mut(), host.modern_camera,
+            host.read_play_options(engine.control.ui_manager.options_preferences_mut());
+            engine.pointer.use_alternate_mouse = game_client::gui::callbacks::menu_callbacks::right_click_orders(
+                engine.control.ui_manager.options_preferences_mut(), host.modern_camera,
             );
         }
         if cmd_args.width.is_none() && cmd_args.height.is_none()
-            && let Some(host) = engine.gpui_menu.as_mut()
+            && let Some(host) = engine.application.gpui_menu.as_mut()
         {
             host.requested_window_size = game_client::gui::callbacks::ProjectedWindowSize::saved(
-                engine.ui_manager.options_preferences_mut(),
+                engine.control.ui_manager.options_preferences_mut(),
             );
         }
 
@@ -448,7 +448,7 @@ pub fn run_cnc_game_in_gpui(
                                 }
                                 let engine = view.engine.as_ref()?;
                                 let deadline = if matches!(
-                                    engine.startup_load_state,
+                                    engine.startup.load_state,
                                     StartupLoadState::InProgress { .. }
                                 ) {
                                     started + Duration::from_millis(16)

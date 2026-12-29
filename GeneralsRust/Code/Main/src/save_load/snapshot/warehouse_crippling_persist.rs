@@ -163,12 +163,12 @@ mod tests {
         rows.push(rows[0]);
 
         let mut receiving = GameLogic::new();
-        receiving.frame = 913;
+        receiving.timing.frame = 913;
         let error = builder
             .restore_from_snapshot(&snapshot, &mut receiving)
             .unwrap_err();
         assert!(error.to_string().contains("duplicate Object"), "{error}");
-        assert_eq!(receiving.frame, 913);
+        assert_eq!(receiving.timing.frame, 913);
         assert!(receiving.objects.registered_is_empty());
     }
 

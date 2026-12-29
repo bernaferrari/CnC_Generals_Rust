@@ -61,7 +61,7 @@ impl CellClaims {
                 })
             })
             .collect();
-        let restore_goals = world.motion_rules.enhanced();
+        let restore_goals = world.rules.motion_rules.enhanced();
         let grid = &mut world.pathfinding_system.grid;
         // A radius of nothing is a footprint of one cell.
         let one = |unit_id| PathPositionFootprint { unit_id, radius: 0., layer: GROUND, on_ground: true };

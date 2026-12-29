@@ -127,7 +127,7 @@ fn load(world: &mut GameLogic, path: &Path) -> ObjectId {
         world.load_map(path.to_str().unwrap()),
         "actual selected CKMP and private companions must admit"
     );
-    assert!(world.terrain.is_some(), "actual raw HeightMapData admitted");
+    assert!(world.battle.terrain.is_some(), "actual raw HeightMapData admitted");
     let objects: Vec<_> = world
         .objects
         .registered_values()
@@ -144,7 +144,7 @@ fn load(world: &mut GameLogic, path: &Path) -> ObjectId {
 
 fn viewer(world: &GameLogic) -> u32 {
     world
-        .players
+        .roster.players
         .values()
         .find(|player| player.map_side.map_player_name == "GridViewer542")
         .expect("actual named map player must be admitted")
@@ -152,7 +152,7 @@ fn viewer(world: &GameLogic) -> u32 {
 }
 
 fn grid(world: &GameLogic) -> ((usize, usize, f32), [f32; 2]) {
-    let shroud = world.world_services.shroud().lock().unwrap();
+    let shroud = world.services.world_services.shroud().lock().unwrap();
     (
         shroud.grid_dimensions().unwrap(),
         shroud.grid_world_origin().unwrap(),
@@ -191,7 +191,7 @@ fn query_loaded_probe(world: &mut GameLogic, id: ObjectId) {
 }
 
 fn actual_visible_cells(world: &GameLogic, player: u32) -> Vec<(usize, usize)> {
-    let shroud = world.world_services.shroud().lock().unwrap();
+    let shroud = world.services.world_services.shroud().lock().unwrap();
     let (width, _, _) = shroud.grid_dimensions().unwrap();
     shroud
         .snapshot_grid_for_player(player)
@@ -214,12 +214,12 @@ fn actual_map_solo_non40_grid_drives_loaded_objects_frozen_fow_and_peer_reset() 
             let second = map(&temp.path().join("Second"), Some(64.), Some(128.));
             let mut owner = prepared(256.);
             let mut peer = prepared(256.);
-            let old_global = game_engine::common::global_data::read().partition_cell_size;
-            game_engine::common::global_data::write().partition_cell_size = 3.;
+            let old_global = game_engine::common::global_data::read().physics.partition_cell_size;
+            game_engine::common::global_data::write().physics.partition_cell_size = 3.;
             let owner_id = load(&mut owner, &first);
-            game_engine::common::global_data::write().partition_cell_size = 999.;
+            game_engine::common::global_data::write().physics.partition_cell_size = 999.;
             let peer_id = load(&mut peer, &second);
-            game_engine::common::global_data::write().partition_cell_size = old_global;
+            game_engine::common::global_data::write().physics.partition_cell_size = old_global;
             assert_eq!(
                 owner_id, peer_id,
                 "equal raw IDs belong to distinct receiving worlds"
@@ -255,7 +255,7 @@ fn actual_map_solo_non40_grid_drives_loaded_objects_frozen_fow_and_peer_reset() 
             );
             assert_eq!(
                 owner
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -263,7 +263,7 @@ fn actual_map_solo_non40_grid_drives_loaded_objects_frozen_fow_and_peer_reset() 
                 Some(generals_sim::object::ObjectShroudStatus::Shrouded)
             );
             assert_eq!(
-                peer.world_services
+                peer.services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -288,7 +288,7 @@ fn actual_map_solo_non40_grid_drives_loaded_objects_frozen_fow_and_peer_reset() 
             );
 
             let peer_before = peer
-                .world_services
+                .services.world_services
                 .shroud()
                 .lock()
                 .unwrap()
@@ -296,7 +296,7 @@ fn actual_map_solo_non40_grid_drives_loaded_objects_frozen_fow_and_peer_reset() 
             owner.reset();
             assert!(
                 owner
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -309,7 +309,7 @@ fn actual_map_solo_non40_grid_drives_loaded_objects_frozen_fow_and_peer_reset() 
                 "reset restores the receiving app rule, not a foreign publication"
             );
             assert_eq!(
-                peer.world_services
+                peer.services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -347,7 +347,7 @@ fn actual_non40_map_snapshot_continues_shroud_expiry_and_receiving_index() {
             let center = Coord3D::new(16., 16., 0.);
             let player = viewer(&source);
             {
-                let mut shroud = source.world_services.shroud().lock().unwrap();
+                let mut shroud = source.services.world_services.shroud().lock().unwrap();
                 shroud.do_shroud_reveal(&center, 80., 1 << player);
                 shroud.queue_undo_shroud_reveal(&center, 80., 1 << player, 15, 0);
                 assert_eq!(
@@ -360,7 +360,7 @@ fn actual_non40_map_snapshot_continues_shroud_expiry_and_receiving_index() {
             let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
             let peer_before = peer
-                .world_services
+                .services.world_services
                 .shroud()
                 .lock()
                 .unwrap()
@@ -372,14 +372,14 @@ fn actual_non40_map_snapshot_continues_shroud_expiry_and_receiving_index() {
             for frame in [15, 16] {
                 for world in [&mut source, &mut receiver] {
                     world
-                        .world_services
+                        .services.world_services
                         .shroud()
                         .lock()
                         .unwrap()
                         .process_pending_undo_shroud_reveals(frame);
                     assert_eq!(
                         world
-                            .world_services
+                            .services.world_services
                             .shroud()
                             .lock()
                             .unwrap()
@@ -394,13 +394,13 @@ fn actual_non40_map_snapshot_continues_shroud_expiry_and_receiving_index() {
                 }
                 assert_eq!(
                     source
-                        .world_services
+                        .services.world_services
                         .shroud()
                         .lock()
                         .unwrap()
                         .snapshot_state(),
                     receiver
-                        .world_services
+                        .services.world_services
                         .shroud()
                         .lock()
                         .unwrap()
@@ -408,34 +408,34 @@ fn actual_non40_map_snapshot_continues_shroud_expiry_and_receiving_index() {
                 );
             }
             assert_eq!(
-                peer.world_services
+                peer.services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
                     .snapshot_state(),
                 peer_before
             );
-            assert_eq!(peer.host_object(peer_id).unwrap().health.current, 100.);
+            assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 100.);
             // Source Xfer checks the grid already allocated for the receiving map.
             // This is the actual manager admission, not manual descriptor copying.
             let before_rejection = peer
-                .world_services
+                .services.world_services
                 .shroud()
                 .lock()
                 .unwrap()
                 .snapshot_state();
             let peer_pose = peer.host_object(peer_id).unwrap().get_position();
-            let peer_health = peer.host_object(peer_id).unwrap().health.current;
+            let peer_health = peer.host_object(peer_id).unwrap().active_body_ledger.health.current;
             let peer_objects = peer.objects.registered_len();
             let peer_camera = peer.capture_camera_continuation().unwrap();
             let source_before = source
-                .world_services
+                .services.world_services
                 .shroud()
                 .lock()
                 .unwrap()
                 .snapshot_state();
             let receiver_before = receiver
-                .world_services
+                .services.world_services
                 .shroud()
                 .lock()
                 .unwrap()
@@ -451,13 +451,13 @@ fn actual_non40_map_snapshot_continues_shroud_expiry_and_receiving_index() {
             );
             assert_eq!(peer.host_object(peer_id).unwrap().get_position(), peer_pose);
             assert_eq!(
-                peer.host_object(peer_id).unwrap().health.current,
+                peer.host_object(peer_id).unwrap().active_body_ledger.health.current,
                 peer_health
             );
             assert_eq!(peer.objects.registered_len(), peer_objects);
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_camera);
             assert_eq!(
-                peer.world_services
+                peer.services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -466,7 +466,7 @@ fn actual_non40_map_snapshot_continues_shroud_expiry_and_receiving_index() {
             );
             assert_eq!(
                 source
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -475,7 +475,7 @@ fn actual_non40_map_snapshot_continues_shroud_expiry_and_receiving_index() {
             );
             assert_eq!(
                 receiver
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -485,7 +485,7 @@ fn actual_non40_map_snapshot_continues_shroud_expiry_and_receiving_index() {
             // This is geometry preflight atomicity only, not every later load callback.
 
             let error = peer
-                .world_services
+                .services.world_services
                 .shroud()
                 .lock()
                 .unwrap()
@@ -497,7 +497,7 @@ fn actual_non40_map_snapshot_continues_shroud_expiry_and_receiving_index() {
                 "unexpected rejection: {error}"
             );
             assert_eq!(
-                peer.world_services
+                peer.services.world_services
                     .shroud()
                     .lock()
                     .unwrap()

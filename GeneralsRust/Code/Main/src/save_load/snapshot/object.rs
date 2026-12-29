@@ -621,12 +621,12 @@ impl ObjectSnapshot {
         };
         let template = super::receiving_template::resolve(world, &self.template_name)?;
         if let Some(template) = template.as_deref() {
-            if let Some(error) = &template.body_definition_error {
+            if let Some(error) = &template.body.body_definition_error {
                 return Err(crate::save_load::SaveLoadError::Corrupted(format!(
                     "body-kind continuation: receiving Body definition invalid: {error}"
                 )));
             }
-            if template.body_kind.is_some_and(|loaded| loaded != kind) {
+            if template.body.body_kind.is_some_and(|loaded| loaded != kind) {
                 return Err(crate::save_load::SaveLoadError::Corrupted(format!(
                     "body-kind continuation: Body class differs from saved module for {}",
                     self.template_name

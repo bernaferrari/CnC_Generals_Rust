@@ -35,13 +35,13 @@ fn guard_retaliate_returns_to_guard_not_idle() {
         vid,
         Some(glam::Vec3::ZERO),
         None,
-        logic.frame,
+        logic.timing.frame,
         &mut logic.events.attack_events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     if let Some(e) = logic.objects.get_mut(&vid) {
         e.status.destroyed = true;
-        e.health.current = 0.0;
+        e.active_body_ledger.health.current = 0.0;
     }
     logic
         .tick_guard_retaliate_states()
@@ -77,7 +77,7 @@ fn guarding_interrupts_to_last_attacker() {
     g.set_position(glam::Vec3::ZERO);
     g.set_guard_position_data(Some(glam::Vec3::ZERO));
     g.orders.guard_radius = 80.0;
-    g.vision.vision_range = 100.0;
+    g.sensors.vision.vision_range = 100.0;
     crate::fixture_content::arm_with_stats(
         &mut g,
         crate::game_logic::Weapon {
@@ -107,11 +107,11 @@ fn guarding_interrupts_to_last_attacker() {
     );
     logic.objects.insert(eid, e);
 
-    logic.objects.get_mut(&gid).unwrap().damage.last_damage_source = Some(eid);
+    logic.objects.get_mut(&gid).unwrap().condition.damage.last_damage_source = Some(eid);
     let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     let g = &logic.objects[&gid];
     assert_eq!(
-        g.target,
+        g.targeting.target,
         Some(eid),
         "guard must return fire at last attacker"
     );
@@ -139,7 +139,7 @@ fn attack_move_picks_up_created_crate() {
     let mut crate_obj = Object::new(ct, cid, Team::Neutral);
     crate_obj.set_position(glam::Vec3::new(60.0, 0.0, 0.0));
     logic.objects.insert(cid, crate_obj);
-    logic.income.host_money_crates.register_supply_drop_crate(cid);
+    logic.economy.income.host_money_crates.register_supply_drop_crate(cid);
 
     assert!(logic.notify_unit_crate(uid, cid));
     assert!(logic.try_idle_crate_pickup(uid));
@@ -149,7 +149,7 @@ fn attack_move_picks_up_created_crate() {
         AIState::AttackMoving,
         "Attack-Move crate pickup must keep parent AI"
     );
-    assert_eq!(u.navigation.requested_victim_id, Some(cid));
+    assert_eq!(u.motion.navigation.requested_victim_id, Some(cid));
 }
 
 /// C++ ExperienceTracker.cpp:65-78 `setMinVeterancyLevel`: no-op when already
@@ -159,11 +159,11 @@ fn attack_move_picks_up_created_crate() {
 fn set_min_veterancy_level_matches_cpp_noop_and_assignment() {
     use crate::game_logic::{Object, ObjectId, Team, ThingTemplate, VeterancyLevel};
     let mut t = ThingTemplate::new("MinVetProbe");
-    t.veterancy_xp_thresholds = [40.0, 90.0, 170.0];
-    let thresholds = t.veterancy_xp_thresholds;
+    t.veterancy.veterancy_xp_thresholds = [40.0, 90.0, 170.0];
+    let thresholds = t.veterancy.veterancy_xp_thresholds;
     let mut o = Object::new(t, ObjectId(6200), Team::USA);
-    o.experience.level = VeterancyLevel::Veteran;
-    o.experience.current = 1.0;
+    o.veterancy.experience.level = VeterancyLevel::Veteran;
+    o.veterancy.experience.current = 1.0;
     let changed = o.set_min_veterancy_level(
         VeterancyLevel::Veteran,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
@@ -171,20 +171,20 @@ fn set_min_veterancy_level_matches_cpp_noop_and_assignment() {
     );
     assert!(!changed);
     assert_eq!(
-        o.experience.current, 1.0,
+        o.veterancy.experience.current, 1.0,
         "C++ does not seed XP when level is unchanged"
     );
 
-    o.experience.level = VeterancyLevel::Rookie;
-    o.experience.current = thresholds[2] + 500.0;
+    o.veterancy.experience.level = VeterancyLevel::Rookie;
+    o.veterancy.experience.current = thresholds[2] + 500.0;
     assert!(o.set_min_veterancy_level(
         VeterancyLevel::Elite,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         &mut crate::game_logic::VeterancyFeedback::standalone(),
     ));
-    assert_eq!(o.experience.level, VeterancyLevel::Elite);
+    assert_eq!(o.veterancy.experience.level, VeterancyLevel::Elite);
     assert_eq!(
-        o.experience.current, thresholds[1],
+        o.veterancy.experience.current, thresholds[1],
         "C++ assigns getExperienceRequired(newLevel)"
     );
 }
@@ -201,7 +201,7 @@ fn death_start_loss_notification_is_not_replayed_at_physical_retirement() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    logic.templates.insert("DeathStartRanger".into(), template);
+    logic.definitions.templates.insert("DeathStartRanger".into(), template);
     let id = logic
         .create_object("DeathStartRanger", Team::USA, glam::Vec3::ZERO)
         .expect("ranger");
@@ -209,12 +209,12 @@ fn death_start_loss_notification_is_not_replayed_at_physical_retirement() {
     logic
         .mark_object_for_destruction(id, Some(Team::GLA))
         .expect("death start");
-    assert_eq!(logic.unit_abilities.saboteur.eva_unit_lost, 1);
+    assert_eq!(logic.special_ops.unit_abilities.saboteur.eva_unit_lost, 1);
     assert!(logic.take_eva_requests().contains(&EvaEvent::UnitLost));
 
     logic.process_destroy_list();
     assert_eq!(
-        logic.unit_abilities.saboteur.eva_unit_lost, 1,
+        logic.special_ops.unit_abilities.saboteur.eva_unit_lost, 1,
         "physical retirement must not replay the synchronous Object::onDie EVA phase"
     );
     assert!(!logic.take_eva_requests().contains(&EvaEvent::UnitLost));
@@ -231,14 +231,14 @@ fn death_start_self_infliction_uses_exact_input_source_not_damage_history() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    logic.templates.insert("SelfInflictedRanger".into(), template);
+    logic.definitions.templates.insert("SelfInflictedRanger".into(), template);
     let id = logic
         .create_object("SelfInflictedRanger", Team::USA, glam::Vec3::ZERO)
         .expect("ranger");
     // Mutable preferred history may name another source; C++ selfInflicted is
     // damageInfo->in.m_sourceID at this exact onDie invocation.
     if let Some(object) = logic.objects.get_mut(&id) {
-        object.damage.last_damage_source = Some(ObjectId(9999));
+        object.condition.damage.last_damage_source = Some(ObjectId(9999));
     }
     let input = OnDieInput {
         source: Some(id),
@@ -250,7 +250,7 @@ fn death_start_self_infliction_uses_exact_input_source_not_damage_history() {
     logic
         .mark_object_for_destruction_with_topple(id, None, input, None)
         .expect("self-inflicted death start");
-    assert_eq!(logic.unit_abilities.saboteur.eva_unit_lost, 0);
+    assert_eq!(logic.special_ops.unit_abilities.saboteur.eva_unit_lost, 0);
 }
 
 #[test]
@@ -265,7 +265,7 @@ fn death_start_idle_worker_removal_updates_presentation_membership() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaWorkerDeathTest".into(), template);
     let id = logic
         .create_object("AmericaWorkerDeathTest", Team::USA, glam::Vec3::ZERO)

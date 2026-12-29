@@ -41,10 +41,10 @@ impl InGameUI {
         match left_button {
             ButtonState::JustPressed => {
                 // Start selection box
-                self.selection_box.start_at(mouse_pos);
+                self.selection.selection_box.start_at(mouse_pos);
 
                 // Check for double-click
-                if self.selection_state.detect_double_click(mouse_pos) {
+                if self.selection.selection_state.detect_double_click(mouse_pos) {
                     log::debug!("Double-click detected at {:?}", mouse_pos);
                     if let Some(clicked_id) = self.pick_object_at_screen(mouse_pos) {
                         self.select_similar_units(clicked_id, add_to_selection, ui)?;
@@ -53,16 +53,16 @@ impl InGameUI {
             }
             ButtonState::Pressed => {
                 // Update selection box
-                if self.selection_box.active {
-                    self.selection_box.update(mouse_pos, ui);
+                if self.selection.selection_box.active {
+                    self.selection.selection_box.update(mouse_pos, ui);
                 }
             }
             ButtonState::JustReleased
                 // Finish selection box
-                if self.selection_box.active => {
-                    if self.selection_box.is_significant() {
+                if self.selection.selection_box.active => {
+                    if self.selection.selection_box.is_significant() {
                         // Perform box selection
-                        let rect = self.selection_box.get_rect();
+                        let rect = self.selection.selection_box.get_rect();
                         log::debug!("Selection box: {:?}", rect);
                         let selection_type = if add_to_selection {
                             SelectionType::Add
@@ -81,22 +81,22 @@ impl InGameUI {
                         };
                         self.perform_click_selection(mouse_pos, selection_type, ui)?;
                     }
-                    self.selection_box.finish();
+                    self.selection.selection_box.finish();
                 }
             _ => {}
         }
 
         // Handle building placement
-        if self.placement_preview.is_some() {
+        if self.placement.placement_preview.is_some() {
             if let Some(world_pos) = self.screen_to_world(mouse_pos) {
                 let placement_port = self.bound_placement_port();
-                if let Some(preview) = self.placement_preview.as_mut() {
+                if let Some(preview) = self.placement.placement_preview.as_mut() {
                     preview.position = Vec3::new(world_pos.x, world_pos.y, world_pos.z);
                     // C++ InGameUI.cpp:1450-1466 passes the pending place source
                     // object as builderObject so CLEAR_PATH tests the quick path
                     // from that builder.
-                    let placement_builder_id = if self.pending_place_icon_source != 0 {
-                        Some(self.pending_place_icon_source)
+                    let placement_builder_id = if self.placement.pending_place_icon_source != 0 {
+                        Some(self.placement.pending_place_icon_source)
                     } else {
                         None
                     };
@@ -125,7 +125,7 @@ impl InGameUI {
             }
 
             if ui.is_placement_anchored() {
-                if let Some(preview) = self.placement_preview.as_ref() {
+                if let Some(preview) = self.placement.placement_preview.as_ref() {
                     if let Some(template) = TheThingFactory::find_template(&preview.template_name) {
                         if template.is_kind_of(KindOf::Barrier) {
                             if let Some((start, _)) = ui.get_placement_points() {
@@ -143,7 +143,7 @@ impl InGameUI {
             }
 
             if mouse.button_state(MouseButton::Left).just_pressed() {
-                let (is_legal, template_name, rotation) = match self.placement_preview.as_ref() {
+                let (is_legal, template_name, rotation) = match self.placement.placement_preview.as_ref() {
                     Some(preview) => (
                         preview.is_legal,
                         preview.template_name.clone(),
@@ -200,7 +200,7 @@ impl InGameUI {
 
                     ui.place_build_available(None, None);
                     ui.set_placement_start(None);
-                    self.placement_preview = None;
+                    self.placement.placement_preview = None;
                 }
             }
         }
@@ -315,7 +315,7 @@ impl InGameUI {
         if dual_world_registry_unavailable() {
             // Wave 1088/1091: SP override-destination source residual fail-closed on
             // destroyed/sold/disabled/UC/unselectable/masked (matches is_valid SP source).
-            return self.presentation_unit_catalog.iter().any(|u| {
+            return self.selection.presentation_unit_catalog.iter().any(|u| {
                 u.object_id == source_object_id
                     && u.special_power_ready
                     && !u.destroyed
@@ -377,7 +377,7 @@ impl InGameUI {
                 return true;
             }
             let Some(source) = self
-                .presentation_unit_catalog
+                .selection.presentation_unit_catalog
                 .iter()
                 .find(|u| u.object_id == source_object_id)
             else {
@@ -400,7 +400,7 @@ impl InGameUI {
                 return false;
             }
             let Some(target) = self
-                .presentation_unit_catalog
+                .selection.presentation_unit_catalog
                 .iter()
                 .find(|u| u.object_id == target_id)
             else {
@@ -523,23 +523,23 @@ impl InGameUI {
 
     /// Perform box selection
     pub fn set_mouse_cursor(&mut self, cursor: MouseCursor) {
-        self.current_cursor = cursor;
-        if self.mouse_mode == MouseMode::GuiCommand
+        self.pointer.current_cursor = cursor;
+        if self.pointer.mouse_mode == MouseMode::GuiCommand
             && cursor != MouseCursor::Arrow
             && cursor != MouseCursor::Scroll
         {
-            self.mouse_mode_cursor = cursor;
+            self.pointer.mouse_mode_cursor = cursor;
         }
     }
 
     pub fn get_mouse_cursor(&self) -> MouseCursor {
-        self.current_cursor
+        self.pointer.current_cursor
     }
 
     pub fn set_mouse_mode(&mut self, mode: MouseMode) {
-        self.mouse_mode = mode;
+        self.pointer.mouse_mode = mode;
         if mode != MouseMode::GuiCommand {
-            self.mouse_mode_cursor = MouseCursor::Arrow;
+            self.pointer.mouse_mode_cursor = MouseCursor::Arrow;
         }
     }
 
@@ -548,7 +548,7 @@ impl InGameUI {
     // C++: InGameUI::setSelecting() (InGameUI.cpp:2824)
 
     pub fn set_scrolling(&mut self, scrolling: bool) {
-        if self.is_scrolling == scrolling {
+        if self.pointer.is_scrolling == scrolling {
             return;
         }
         if scrolling {
@@ -561,39 +561,39 @@ impl InGameUI {
         } else {
             self.set_mouse_cursor(MouseCursor::Arrow);
         }
-        self.is_scrolling = scrolling;
+        self.pointer.is_scrolling = scrolling;
         if !scrolling {
-            self.scroll_amount_x = 0.0;
-            self.scroll_amount_y = 0.0;
+            self.pointer.scroll_amount_x = 0.0;
+            self.pointer.scroll_amount_y = 0.0;
         }
     }
 
     pub fn is_scrolling(&self) -> bool {
-        self.is_scrolling
+        self.pointer.is_scrolling
     }
 
     pub fn set_selecting(&mut self, selecting: bool) {
-        if self.is_selecting == selecting {
+        if self.pointer.is_selecting == selecting {
             return;
         }
-        self.is_selecting = selecting;
+        self.pointer.is_selecting = selecting;
     }
 
     pub fn is_selecting(&self) -> bool {
-        self.is_selecting
+        self.pointer.is_selecting
     }
 
     pub fn set_scroll_amount(&mut self, x: f32, y: f32) {
-        self.scroll_amount_x = x;
-        self.scroll_amount_y = y;
+        self.pointer.scroll_amount_x = x;
+        self.pointer.scroll_amount_y = y;
     }
 
     pub fn set_moused_over_drawable_id(&mut self, id: u32) {
-        self.moused_over_drawable_id = id;
+        self.pointer.moused_over_drawable_id = id;
     }
 
     pub fn get_moused_over_drawable_id(&self) -> u32 {
-        self.moused_over_drawable_id
+        self.pointer.moused_over_drawable_id
     }
 
     pub fn set_recorder_playback_active(&mut self, active: bool) {
@@ -601,7 +601,7 @@ impl InGameUI {
     }
 
     pub fn set_look_at_mouse_moved_recently(&mut self, moved_recently: bool) {
-        self.look_at_mouse_moved_recently = moved_recently;
+        self.pointer.look_at_mouse_moved_recently = moved_recently;
     }
 
     // ── Hint system ──────────────────────────────────────────────────────
@@ -626,14 +626,14 @@ impl InGameUI {
         self.enabled = enabled;
 
         if Self::should_clear_modes_on_input_disable(was_enabled, enabled) {
-            self.force_attack_mode = false;
-            self.force_move_to_mode = false;
-            self.waypoint_mode = false;
-            self.prefer_selection_mode = false;
-            self.camera_rotating_left = false;
-            self.camera_rotating_right = false;
-            self.camera_zooming_in = false;
-            self.camera_zooming_out = false;
+            self.modes.force_attack_mode = false;
+            self.modes.force_move_to_mode = false;
+            self.modes.waypoint_mode = false;
+            self.modes.prefer_selection_mode = false;
+            self.camera.rotating_left = false;
+            self.camera.rotating_right = false;
+            self.camera.zooming_in = false;
+            self.camera.zooming_out = false;
         }
     }
 
@@ -650,8 +650,8 @@ impl InGameUI {
     ) {
         let pos = Self::mouse_screen_to_terrain_for_guard_hint(input.mouse_position);
         Self::arm_double_click_attack_move_guard_hint(
-            &mut self.double_click_attack_move_guard_timer,
-            &mut self.guard_hint_stashed_position,
+            &mut self.modes.double_click_attack_move_guard_timer,
+            &mut self.placement.guard_hint_stashed_position,
             pos,
         );
         ui.trigger_double_click_attack_move_guard_hint((pos.x, pos.y, pos.z));
@@ -730,7 +730,7 @@ impl InGameUI {
         // Wave 1000: dual-world mouseover remaps IgnoredInGui via presentation catalog.
         if dual_world_registry_unavailable() {
             let Some(entry) = self
-                .presentation_unit_catalog
+                .selection.presentation_unit_catalog
                 .iter()
                 .find(|u| u.object_id == drawable_id)
             else {
@@ -839,7 +839,7 @@ impl InGameUI {
         mouse: &mut crate::input::Mouse,
         ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) {
-        if self.is_scrolling || self.is_selecting {
+        if self.pointer.is_scrolling || self.pointer.is_selecting {
             return;
         }
         if Self::cursor_is_under_opaque_window(input) {
@@ -847,8 +847,8 @@ impl InGameUI {
             return;
         }
 
-        self.moused_over_drawable_id = Self::apply_catalog_mouseover_tooltip(
-            &self.presentation_unit_catalog,
+        self.pointer.moused_over_drawable_id = Self::apply_catalog_mouseover_tooltip(
+            &self.selection.presentation_unit_catalog,
             drawable_id,
             is_location_hint,
             ui,
@@ -856,24 +856,24 @@ impl InGameUI {
             None,
         );
 
-        if self.mouse_mode == MouseMode::Default
-            && !self.is_scrolling
-            && !self.is_selecting
+        if self.pointer.mouse_mode == MouseMode::Default
+            && !self.pointer.is_scrolling
+            && !self.pointer.is_selecting
             && self.get_select_count() == 0
             && Self::mouseover_cursor_update_allowed(
                 self.recorder_playback_active,
-                self.look_at_mouse_moved_recently,
+                self.pointer.look_at_mouse_moved_recently,
             )
         {
-            if self.moused_over_drawable_id != Self::INVALID_DRAWABLE_ID {
+            if self.pointer.moused_over_drawable_id != Self::INVALID_DRAWABLE_ID {
                 let can_select = self
-                    .presentation_unit_catalog
+                    .selection.presentation_unit_catalog
                     .iter()
-                    .find(|u| u.object_id == self.moused_over_drawable_id)
+                    .find(|u| u.object_id == self.pointer.moused_over_drawable_id)
                     .map(|u| {
                         u.selectable
-                            && !self.presentation_local_team_name.is_empty()
-                            && u.team_name == self.presentation_local_team_name
+                            && !self.selection.presentation_local_team_name.is_empty()
+                            && u.team_name == self.selection.presentation_local_team_name
                     })
                     .unwrap_or(false);
                 if can_select {
@@ -884,11 +884,11 @@ impl InGameUI {
             } else {
                 self.set_mouse_cursor(MouseCursor::Arrow);
             }
-        } else if self.mouse_mode != MouseMode::Default && self.mouse_mode != MouseMode::BuildPlace
+        } else if self.pointer.mouse_mode != MouseMode::Default && self.pointer.mouse_mode != MouseMode::BuildPlace
         {
-            self.set_mouse_cursor(self.mouse_mode_cursor);
+            self.set_mouse_cursor(self.pointer.mouse_mode_cursor);
         }
-        ui.set_moused_over_drawable_id(self.moused_over_drawable_id);
+        ui.set_moused_over_drawable_id(self.pointer.moused_over_drawable_id);
     }
 
     /// Live host / leftover presentation catalog tooltip (InGameUI.cpp:2256-2459).
@@ -1072,7 +1072,7 @@ impl InGameUI {
 
         // Phase 1: Early exit guards
         // C++: if (m_isScrolling || m_isSelecting) return;
-        if self.is_scrolling || self.is_selecting {
+        if self.pointer.is_scrolling || self.pointer.is_selecting {
             return;
         }
 
@@ -1083,19 +1083,19 @@ impl InGameUI {
 
         // Phase 2: Update moused_over_drawable_id
         // C++: InGameUI.cpp:2254-2454 — extensive tooltip/drawable logic
-        let old_id = self.moused_over_drawable_id;
+        let old_id = self.pointer.moused_over_drawable_id;
         if is_location_hint {
             // C++: else branch (MSG_MOUSEOVER_LOCATION_HINT) — line 2451-2454
-            self.moused_over_drawable_id = Self::INVALID_DRAWABLE_ID;
+            self.pointer.moused_over_drawable_id = Self::INVALID_DRAWABLE_ID;
         } else if let Some(draw_id) = drawable_id {
             mouse.set_cursor_tooltip(String::new(), None, None, None);
             if draw_id == Self::INVALID_DRAWABLE_ID {
-                self.moused_over_drawable_id = Self::INVALID_DRAWABLE_ID;
+                self.pointer.moused_over_drawable_id = Self::INVALID_DRAWABLE_ID;
             } else {
-                self.moused_over_drawable_id = Self::INVALID_DRAWABLE_ID;
+                self.pointer.moused_over_drawable_id = Self::INVALID_DRAWABLE_ID;
                 if let Some(obj) = OBJECT_REGISTRY.get_object(draw_id) {
                     if let Ok(guard) = obj.read() {
-                        self.moused_over_drawable_id =
+                        self.pointer.moused_over_drawable_id =
                             self.mouseover_drawable_id_for_lookup(draw_id, Some(&guard));
 
                         // C++: TheMouse->setCursorTooltip(displayName, -1, playerColor, widthMult)
@@ -1123,7 +1123,7 @@ impl InGameUI {
                                         Self::supply_warehouse_boxes_for_object(&guard)
                                     {
                                         let base_value = global_data::read_safe()
-                                            .map(|data| data.base_value_per_supply_box)
+                                            .map(|data| data.economy.base_value_per_supply_box)
                                             .unwrap_or(100);
                                         Self::append_warehouse_tooltip(
                                             &mut display_name,
@@ -1152,28 +1152,28 @@ impl InGameUI {
                 }
             }
         } else {
-            self.moused_over_drawable_id = Self::INVALID_DRAWABLE_ID;
+            self.pointer.moused_over_drawable_id = Self::INVALID_DRAWABLE_ID;
         }
 
         // C++: TheMouse->resetTooltipDelay() when ID changes
-        if old_id != self.moused_over_drawable_id {
+        if old_id != self.pointer.moused_over_drawable_id {
             mouse.reset_tooltip_delay();
         }
 
         // Phase 3: Cursor assignment
         // C++: InGameUI.cpp:2462-2493
-        if self.mouse_mode == MouseMode::Default
-            && !self.is_scrolling
-            && !self.is_selecting
+        if self.pointer.mouse_mode == MouseMode::Default
+            && !self.pointer.is_scrolling
+            && !self.pointer.is_selecting
             && self.get_select_count() == 0
             && Self::mouseover_cursor_update_allowed(
                 self.recorder_playback_active,
-                self.look_at_mouse_moved_recently,
+                self.pointer.look_at_mouse_moved_recently,
             )
         {
-            if self.moused_over_drawable_id != Self::INVALID_DRAWABLE_ID {
+            if self.pointer.moused_over_drawable_id != Self::INVALID_DRAWABLE_ID {
                 // C++: CanSelectDrawable(draw, FALSE) and obj->isLocallyControlled()
-                let can_select = match OBJECT_REGISTRY.get_object(self.moused_over_drawable_id) {
+                let can_select = match OBJECT_REGISTRY.get_object(self.pointer.moused_over_drawable_id) {
                     Some(obj_ref) => obj_ref
                         .read()
                         .map(|g| g.is_selectable() && g.is_locally_controlled())
@@ -1188,10 +1188,10 @@ impl InGameUI {
             } else {
                 self.set_mouse_cursor(MouseCursor::Arrow);
             }
-        } else if self.mouse_mode != MouseMode::Default && self.mouse_mode != MouseMode::BuildPlace
+        } else if self.pointer.mouse_mode != MouseMode::Default && self.pointer.mouse_mode != MouseMode::BuildPlace
         {
-            self.set_mouse_cursor(self.mouse_mode_cursor);
+            self.set_mouse_cursor(self.pointer.mouse_mode_cursor);
         }
-        ui.set_moused_over_drawable_id(self.moused_over_drawable_id);
+        ui.set_moused_over_drawable_id(self.pointer.moused_over_drawable_id);
     }
 }

@@ -107,7 +107,7 @@ fn queued_mover(start: Vec3, destination: Vec3) -> GameLogic {
     mover.set_orientation(heading.z.atan2(heading.x));
     logic.objects.insert(mover.id, mover);
     assert!(logic.unit_command_move_to(ObjectId(301), destination));
-    assert!(logic.objects[&ObjectId(301)].navigation.waiting_for_path);
+    assert!(logic.objects[&ObjectId(301)].motion.navigation.waiting_for_path);
     assert_eq!(logic.pathfinding_system.pending_path_count(), 1);
     logic
 }
@@ -141,7 +141,7 @@ fn skirmish_rules_and_wall_height_belong_to_the_driving_match() {
     let mut first = match_with_player();
     let mut second = match_with_player();
     for (logic, repulsed, wall) in [(&mut first, 40.0, 21.0), (&mut second, 90.0, 55.0)] {
-        let mut data = logic.map_definitions.ai_definitions.data().clone();
+        let mut data = logic.definitions.map_definitions.ai_definitions.data().clone();
         data.repulsed_distance = repulsed;
         data.wall_height = wall;
         logic.set_ai_definition_base(data);
@@ -149,13 +149,13 @@ fn skirmish_rules_and_wall_height_belong_to_the_driving_match() {
     for (logic, repulsed, wall) in [(&mut first, 40.0, 21.0), (&mut second, 90.0, 55.0)] {
         logic.setup_skirmish_ai(0);
         {
-            let data = logic.map_definitions.ai_definitions.data();
+            let data = logic.definitions.map_definitions.ai_definitions.data();
             assert_eq!(data.repulsed_distance, repulsed);
             assert_eq!(data.wall_height, wall);
         }
         let mut template = ThingTemplate::new("AIPhaseWall");
         template.add_kind_of(KindOf::WalkOnTopOfWall);
-        logic.templates.insert(template.name.clone(), template);
+        logic.definitions.templates.insert(template.name.clone(), template);
         logic
             .create_object("AIPhaseWall", Team::Neutral, Vec3::ZERO)
             .unwrap();
@@ -178,7 +178,7 @@ fn interleaved_matches_tick_only_their_owned_ai() {
     let foreign = foreign_ai();
     let second_initial = format!("{:?}", second.snapshot_host_ai_players_for_save());
     first.update_with_dt(LOGIC_FRAME_TIMESTEP);
-    assert_eq!(second.frame, 0);
+    assert_eq!(second.timing.frame, 0);
     assert_eq!(
         format!("{:?}", second.snapshot_host_ai_players_for_save()),
         second_initial
@@ -191,15 +191,15 @@ fn interleaved_matches_tick_only_their_owned_ai() {
     let first_initial = format!("{:?}", first.snapshot_host_ai_players_for_save());
     second.update_with_dt(LOGIC_FRAME_TIMESTEP);
     second.update_with_dt(LOGIC_FRAME_TIMESTEP);
-    assert_eq!(first.frame, 1);
-    assert_eq!(second.frame, 2);
+    assert_eq!(first.timing.frame, 1);
+    assert_eq!(second.timing.frame, 2);
     assert_eq!(
         format!("{:?}", first.snapshot_host_ai_players_for_save()),
         first_initial
     );
-    assert_eq!(first.ai_manager.ai_players[&1].last_update_time, 0.0);
+    assert_eq!(first.behavior.ai_manager.ai_players[&1].last_update_time, 0.0);
     assert_eq!(
-        second.ai_manager.ai_players[&1].last_update_time,
+        second.behavior.ai_manager.ai_players[&1].last_update_time,
         LOGIC_FRAME_TIMESTEP
     );
     assert_eq!(foreign_ai(), foreign);
@@ -212,8 +212,8 @@ fn older_match_steps_resolve_its_own_engine_stores() {
     }
     let mut first = match_with_player();
     let mut second = match_with_player();
-    let first_stores = std::sync::Arc::clone(&first.world_services);
-    let second_stores = std::sync::Arc::clone(&second.world_services);
+    let first_stores = std::sync::Arc::clone(&first.services.world_services);
+    let second_stores = std::sync::Arc::clone(&second.services.world_services);
     // Activate the newer match: outside a step, ambient resolution follows it.
     second.install_as_active_stores();
     assert!(std::sync::Arc::ptr_eq(
@@ -223,13 +223,13 @@ fn older_match_steps_resolve_its_own_engine_stores() {
     // The older match's step resolves its own stores (debug-asserted inside
     // the step) and restores the newer match's resolution afterwards.
     first.update_with_dt(LOGIC_FRAME_TIMESTEP);
-    assert_eq!(first.frame, 1);
+    assert_eq!(first.timing.frame, 1);
     assert!(std::sync::Arc::ptr_eq(
         &gamelogic::system::engine_stores::active_services(),
         &second_stores
     ));
     second.update_with_dt(LOGIC_FRAME_TIMESTEP);
-    assert_eq!(second.frame, 1);
+    assert_eq!(second.timing.frame, 1);
     assert!(!std::sync::Arc::ptr_eq(&first_stores, &second_stores));
 }
 
@@ -242,19 +242,19 @@ fn frozen_steps_preserve_queued_paths_until_the_owned_ai_phase() {
     let mut logic = queued_mover(start, Vec3::new(-30.0, 0.0, 0.0));
     logic.set_script_time_frozen_for_test(true);
     logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
-    assert_eq!(logic.frame, 0);
+    assert_eq!(logic.timing.frame, 0);
     assert_eq!(
         logic.pathfinding_system.pending_path_count(),
         1,
         "GameLogic.cpp:3616 returns before TheAI->UPDATE"
     );
-    assert!(logic.objects[&ObjectId(301)].navigation.waiting_for_path);
+    assert!(logic.objects[&ObjectId(301)].motion.navigation.waiting_for_path);
     assert_eq!(logic.objects[&ObjectId(301)].get_position(), start);
     logic.set_script_time_frozen_for_test(false);
     logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
-    assert_eq!(logic.frame, 1);
+    assert_eq!(logic.timing.frame, 1);
     assert_eq!(logic.pathfinding_system.pending_path_count(), 0);
-    assert!(!logic.objects[&ObjectId(301)].navigation.waiting_for_path);
+    assert!(!logic.objects[&ObjectId(301)].motion.navigation.waiting_for_path);
     assert_eq!(
         logic.objects[&ObjectId(301)].get_position(),
         start,
@@ -274,20 +274,20 @@ fn frozen_steps_do_not_reissue_deferred_move_orders() {
     let mut logic = queued_mover(start, destination);
     logic.pathfinding_system.take_pending_paths();
     let mover = logic.objects.get_mut(&ObjectId(301)).unwrap();
-    mover.navigation.waiting_for_path = false;
-    mover.navigation.pending_move = Some(destination);
+    mover.motion.navigation.waiting_for_path = false;
+    mover.motion.navigation.pending_move = Some(destination);
     logic.set_script_time_frozen_for_test(true);
     logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     assert_eq!(
-        logic.objects[&ObjectId(301)].navigation.pending_move,
+        logic.objects[&ObjectId(301)].motion.navigation.pending_move,
         Some(destination)
     );
     assert_eq!(logic.pathfinding_system.pending_path_count(), 0);
     logic.set_script_time_frozen_for_test(false);
     logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     let mover = &logic.objects[&ObjectId(301)];
-    assert_eq!(mover.navigation.pending_move, None);
-    assert!(!mover.navigation.waiting_for_path);
+    assert_eq!(mover.motion.navigation.pending_move, None);
+    assert!(!mover.motion.navigation.waiting_for_path);
     assert!(!mover.movement.path.is_empty());
     assert_eq!(mover.get_position(), start);
 }
@@ -344,20 +344,20 @@ fn owned_ai_repair_commands_follow_cpp_player_index_order() {
                 .create_object_for_player("AIPhaseRepairBridge", id, position)
                 .unwrap();
             let object = logic.objects.get_mut(&bridge).unwrap();
-            object.health.current = 20.0;
-            object.body_damage_state = BodyDamageType::ReallyDamaged;
+            object.active_body_ledger.health.current = 20.0;
+            object.active_body_ledger.body_damage_state = BodyDamageType::ReallyDamaged;
             logic.add_ai_opponent(id, Team::USA, AIDifficulty::Easy);
-            let mut ai = logic.ai_manager.ai_players.remove(&id).unwrap();
+            let mut ai = logic.behavior.ai_manager.ai_players.remove(&id).unwrap();
             // Exercise the actual AI request and callback. Other policy timers
             // are held in the future so this scenario isolates repair ordering.
             ai.next_building_time = 100.0;
             ai.next_team_queue_time = 100.0;
             ai.next_team_time = 100.0;
             ai.repair_structure(&logic, bridge);
-            logic.ai_manager.ai_players.insert(id, ai);
+            logic.behavior.ai_manager.ai_players.insert(id, ai);
             expected.insert(id, (dozer, bridge));
         }
-        let rng = logic.logic_random.seed_words();
+        let rng = logic.timing.logic_random.seed_words();
         logic.update_match_ai();
         let trace: Vec<_> = logic
             .command_queue
@@ -379,7 +379,7 @@ fn owned_ai_repair_commands_follow_cpp_player_index_order() {
             "PlayerList.cpp:221-228 executes shared-world effects by ascending player index"
         );
         assert_eq!(
-            logic.logic_random.seed_words(),
+            logic.timing.logic_random.seed_words(),
             rng,
             "repair scheduling introduces no RNG draws"
         );
@@ -388,7 +388,7 @@ fn owned_ai_repair_commands_follow_cpp_player_index_order() {
         // state machine enters it on the next Dozer update, not at command time.
         for &(dozer, bridge) in expected.values() {
             assert_eq!(
-                logic.objects[&dozer].dozer_tasks.requests[1].target,
+                logic.objects[&dozer].work.dozer_tasks.requests[1].target,
                 Some(bridge),
                 "actual queued repair was applied"
             );
@@ -415,20 +415,20 @@ fn idle_wings_circle_without_a_second_altitude_step() {
     template.add_kind_of(KindOf::Aircraft);
     let mut jet = Object::new(template, ObjectId(46300), Team::USA);
     jet.set_position(Vec3::new(80.0, 100.0, 80.0));
-    jet.locomotor.loco_appearance = LocomotorAppearance::Wings;
-    jet.locomotor.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
-    jet.locomotor.loco_preferred_height = 100.0;
-    jet.locomotor.loco_preferred_height_damping = 1.0;
-    jet.locomotor.max_lift = 300.0 / 900.0;
-    jet.locomotor.speed_limit_z = 1.0;
-    jet.locomotor.min_speed = 20.0;
-    jet.locomotor.circling_radius = 40.0;
+    jet.motion.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    jet.motion.locomotor.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+    jet.motion.locomotor.loco_preferred_height = 100.0;
+    jet.motion.locomotor.loco_preferred_height_damping = 1.0;
+    jet.motion.locomotor.max_lift = 300.0 / 900.0;
+    jet.motion.locomotor.speed_limit_z = 1.0;
+    jet.motion.locomotor.min_speed = 20.0;
+    jet.motion.locomotor.circling_radius = 40.0;
     jet.movement.max_speed = 80.0;
     jet.movement.acceleration = 100.0;
     jet.movement.velocity = Vec3::new(20.0, 2.0, 0.0);
-    jet.physics.motive_force_expires = 10;
-    jet.locomotor.maintain_pos = Some(jet.get_position());
-    jet.locomotor.maintain_pos_valid = true;
+    jet.motion.physics.motive_force_expires = 10;
+    jet.motion.locomotor.maintain_pos = Some(jet.get_position());
+    jet.motion.locomotor.maintain_pos_valid = true;
     let start = jet.get_position();
     let mut altitude_only = jet.clone();
     GameLogic::apply_live_handle_behavior_z_for_test(&mut altitude_only, 0.0, Some(start.y));

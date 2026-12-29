@@ -29,17 +29,17 @@ impl TraceObject {
     pub fn from_object(object: &Object) -> Self {
         Self {
             id: object.id,
-            template: object.template_name.clone(),
+            template: object.identity.template_name.clone(),
             team: object.team,
             position: object.get_position(),
             orientation: object.get_orientation(),
-            health: object.health.current,
-            max_health: object.max_health,
+            health: object.active_body_ledger.health.current,
+            max_health: object.active_body_ledger.max_health,
             status_bits: object_status_bits(object),
             ai_state: summarize_ai_state(&object.ai_state()),
-            target: object.target,
-            target_location: object.target_location,
-            construction_percent: object.construction.percent,
+            target: object.targeting.target,
+            target_location: object.targeting.target_location,
+            construction_percent: object.work.construction.percent,
         }
     }
 }
@@ -302,7 +302,7 @@ impl FrameTrace {
 
         Self::new_with_players(
             game_logic.get_frame(),
-            game_logic.logic_random.seed_words(),
+            game_logic.timing.logic_random.seed_words(),
             commands,
             objects,
             players,
@@ -320,7 +320,7 @@ pub fn run_trace_scenario(
 
     // A partially played or restored match already owns its advanced stream.
     if game_logic.get_frame() == 0 && scenario.final_frame > 0 {
-        game_logic.logic_random.set_seed_words(scenario.rng_seed);
+        game_logic.timing.logic_random.set_seed_words(scenario.rng_seed);
     }
     let mut command_index =
         commands_by_frame.partition_point(|entry| entry.frame <= game_logic.get_frame());
@@ -699,10 +699,10 @@ fn object_status_bits(object: &Object) -> u32 {
         | ((status.stealthed as u32) << 6)
         | ((status.disabled_underpowered as u32) << 7)
         | ((status.selected as u32) << 8)
-        | ((object.force_attack as u32) << 9)
-        | ((object.production.overcharge_enabled as u32) << 10)
+        | ((object.targeting.force_attack as u32) << 9)
+        | ((object.work.production.overcharge_enabled as u32) << 10)
         | ((status.detected as u32) << 11)
-        | ((object.detector.enabled as u32) << 12)
+        | ((object.sensors.detector.enabled as u32) << 12)
         | ((status.disabled_unmanned as u32) << 13)
         | ((status.is_carbomb as u32) << 14)
         | ((status.hijacked as u32) << 15)
@@ -752,10 +752,10 @@ mod tests {
         let mut game = GameLogic::new();
         let seed = [11, 12, 13, 14, 15, 16];
         let first = run_trace_scenario(&mut game, &TraceScenario::new(seed, 1)).unwrap();
-        assert_eq!(first[0].rng_seed, game.logic_random.seed_words());
+        assert_eq!(first[0].rng_seed, game.timing.logic_random.seed_words());
 
-        game.logic_random.next_int(1, 100);
-        let after_draw = game.logic_random.seed_words();
+        game.timing.logic_random.next_int(1, 100);
+        let after_draw = game.timing.logic_random.seed_words();
         assert_ne!(after_draw, first[0].rng_seed);
         let peer = GameLogic::new();
         let capture = peer.with_own_services(|| FrameTrace::from_game_logic(&game, vec![], None));
@@ -763,14 +763,14 @@ mod tests {
 
         let mut reference = GameLogic::new();
         run_trace_scenario(&mut reference, &TraceScenario::new(seed, 1)).unwrap();
-        reference.logic_random.next_int(1, 100);
+        reference.timing.logic_random.next_int(1, 100);
         reference.update();
         reference.headless_camera_view_offer(33).unwrap();
 
         let continuation = run_trace_scenario(&mut game, &TraceScenario::new([0; 6], 2)).unwrap();
         assert_eq!(
             continuation[0].rng_seed,
-            reference.logic_random.seed_words()
+            reference.timing.logic_random.seed_words()
         );
     }
 }

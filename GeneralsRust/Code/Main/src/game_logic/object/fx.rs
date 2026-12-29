@@ -51,7 +51,7 @@ impl Object {
     ) {
         let position = object.get_position();
         let id = object.id;
-        let Some(fire) = object.damage.fire_spread.as_mut() else {
+        let Some(fire) = object.condition.damage.fire_spread.as_mut() else {
             return;
         };
         if !fire.burning_sound_name.is_empty() {
@@ -77,9 +77,9 @@ impl Object {
     ) -> Option<crate::game_logic::AudioEventRequest> {
         use crate::game_logic::host_transition_damage_fx::voice_fear_should_play;
         if !voice_fear_should_play(
-            self.previous_health,
-            self.health.current,
-            self.health.maximum,
+            self.active_body_ledger.previous_health,
+            self.active_body_ledger.health.current,
+            self.active_body_ledger.health.maximum,
             0,
         ) {
             return None;
@@ -90,7 +90,7 @@ impl Object {
         let name = self
             .thing()
             .template
-            .voice_fear
+            .audio.voice_fear
             .as_deref()
             .filter(|name| !name.is_empty())?;
         // ActiveBody sets position and controlling player, not ObjectID.
@@ -110,9 +110,9 @@ impl Object {
             BodyStateFx::BoneStateChange {
                 new_state, frame, ..
             } => {
-                if let Some(bfx) = object.damage.bone_fx_damage.as_mut() {
+                if let Some(bfx) = object.condition.damage.bone_fx_damage.as_mut() {
                     let old = new_state;
-                    bfx.on_body_damage_state_change(&object.template_name, old, new_state, frame);
+                    bfx.on_body_damage_state_change(&object.identity.template_name, old, new_state, frame);
                 }
             }
             // Detached Object fixtures have no AudioManager owner. A caller
@@ -120,7 +120,7 @@ impl Object {
             // objects use the receiving session operations below.
             BodyStateFx::BoneParticleRetirement(_) => {}
             BodyStateFx::FlammableIgnition { frame } => {
-                if let Some(fire) = object.damage.fire_spread.as_mut() {
+                if let Some(fire) = object.condition.damage.fire_spread.as_mut() {
                     fire.burning_sound_active = false;
                     fire.start_fire_spreading_with_draw(
                         frame,
@@ -209,7 +209,7 @@ impl crate::game_logic::GameLogic {
         let source = self
             .objects
             .get(&id)
-            .and_then(|object| object.damage.last_damage_source);
+            .and_then(|object| object.condition.damage.last_damage_source);
         self.fire_owned_fx_list_die_from_source_with_effects(id, source, presentation_effects);
     }
 
@@ -228,18 +228,18 @@ impl crate::game_logic::GameLogic {
             let secondary = source
                 .and_then(|source| self.objects.get(&source))
                 .map(|object| {
-                    Self::observe_host_fx_object(object, player, self.world_services.shroud())
+                    Self::observe_host_fx_object(object, player, self.services.world_services.shroud())
                 });
             Self::with_object_fx_services(
-                &mut self.session_view,
+                &mut self.view.session_view,
                 &mut self.queued_audio_events,
                 player,
-                self.world_services.shroud(),
+                self.services.world_services.shroud(),
                 presentation_effects,
                 &fx_operation_environment,
-                self.world_services.terrain(),
+                self.services.world_services.terrain(),
                 &self.pathfinding_system.grid,
-                &self.logic_random,
+                &self.timing.logic_random,
                 |view| {
                     if let Some(object) = self.objects.get_mut(&id) {
                         object.fire_fx_list_die_with_fx(&mut |name, object, at_object| {
@@ -249,7 +249,7 @@ impl crate::game_logic::GameLogic {
                                 at_object,
                                 secondary.as_ref(),
                                 player,
-                                self.world_services.shroud(),
+                                self.services.world_services.shroud(),
                                 view,
                             )
                         });
@@ -321,7 +321,7 @@ impl crate::game_logic::GameLogic {
             BodyStateFx::BoneStateChange {
                 new_state, frame, ..
             } => {
-                if let Some(bfx) = object.damage.bone_fx_damage.as_mut() {
+                if let Some(bfx) = object.condition.damage.bone_fx_damage.as_mut() {
                     bfx.change_body_state_with_random(new_state, frame, |lo, hi| {
                         random.next_real(lo, hi)
                     });
@@ -395,7 +395,7 @@ impl crate::game_logic::GameLogic {
             BodyStateFx::BoneStateChange {
                 new_state, frame, ..
             } => {
-                if let Some(bfx) = object.damage.bone_fx_damage.as_mut() {
+                if let Some(bfx) = object.condition.damage.bone_fx_damage.as_mut() {
                     bfx.change_body_state_with_random(new_state, frame, |lo, hi| {
                         view.logic_random.next_real(lo, hi)
                     });
@@ -409,7 +409,7 @@ impl crate::game_logic::GameLogic {
             // never by this later DamageModule/particle FX boundary.
             BodyStateFx::NativeVisualState(_) => {}
             BodyStateFx::BodyParticleState => {
-                view.update_body_auto_particles(particles, object, object.body_damage_state, frame);
+                view.update_body_auto_particles(particles, object, object.active_body_ledger.body_damage_state, frame);
             }
             BodyStateFx::FlammableIgnition { frame } => {
                 Object::complete_flammable_ignition(object, frame, view.audio, view.logic_random);
@@ -499,12 +499,12 @@ impl crate::game_logic::GameLogic {
         &self,
         id: crate::game_logic::ObjectId,
     ) -> Option<HostFxObjectPose> {
-        let killer = self.objects.get(&id)?.damage.last_damage_source?;
+        let killer = self.objects.get(&id)?.condition.damage.last_damage_source?;
         self.objects.get(&killer).map(|object| {
             Self::observe_host_fx_object(
                 object,
                 self.local_player_id(),
-                self.world_services.shroud(),
+                self.services.world_services.shroud(),
             )
         })
     }

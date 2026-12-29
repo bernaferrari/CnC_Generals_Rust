@@ -23,7 +23,7 @@ impl PresentationFrame {
     /// Resolve an authored button against this snapshot's own command catalog,
     /// including map overrides. Availability comes from the command strip.
     pub fn command_button_definition(&self, name: &str) -> Option<IniCommandButton> {
-        self.command_definitions.as_ref()?.find_command_button(name)
+        self.hud.command_definitions.as_ref()?.find_command_button(name)
     }
 
     /// Authored promotion buttons for the local player, in rank and slot order.
@@ -31,7 +31,7 @@ impl PresentationFrame {
     pub fn purchase_science_buttons(
         &self,
     ) -> impl Iterator<Item = &game_client::gui::control_bar::control_bar::ScienceButtonState> {
-        self.purchase_science.iter().flatten().filter(|button| {
+        self.commands.purchase_science.iter().flatten().filter(|button| {
             !button.is_hidden && !button.command_name.is_empty() && button.science_type != SCIENCE_INVALID
         })
     }
@@ -99,16 +99,16 @@ impl PresentationFrame {
         let multi = selected.len() > 1;
         let slots = if multi {
             intersect_command_set_slots(
-                self.command_definitions.as_ref(),
+                self.hud.command_definitions.as_ref(),
                 &self.selected_command_set_names(),
-                &self.control_bar_overrides,
+                &self.hud.control_bar_overrides,
             )
         } else {
             let cs_name = command_set_name_for_object(ro);
             command_set_slots_for(
-                self.command_definitions.as_ref(),
+                self.hud.command_definitions.as_ref(),
                 &cs_name,
-                &self.control_bar_overrides,
+                &self.hud.control_bar_overrides,
             )
             .unwrap_or_default()
         };
@@ -191,7 +191,7 @@ impl PresentationFrame {
         use UnitCommandAvailability::{Active, Available, Hidden, Restricted};
         for slot in cmds.iter_mut().filter(|slot| !slot.command_name.is_empty()) {
             let definition = self
-                .command_definitions
+                .hud.command_definitions
                 .as_ref()
                 .and_then(|defs| defs.find_command_button(&slot.command_name));
             let operation = definition.as_ref().map_or(CommandType::Invalid, |button| {
@@ -206,9 +206,9 @@ impl PresentationFrame {
             let mut enabled = false;
             for object in selected {
                 let restrict = self
-                    .selected_restrict_a
+                    .commands.selected_restrict_a
                     .get(&object.id)
-                    .or_else(|| (object.id == primary.id).then_some(&self.restrict_a));
+                    .or_else(|| (object.id == primary.id).then_some(&self.commands.restrict_a));
                 availability =
                     self.selection_command_availability(object, &button, operation, restrict);
                 if availability == Hidden {
@@ -265,7 +265,7 @@ impl PresentationFrame {
         let opts = CommandOptions::from_bits_retain(button.options_bits);
         let queue_full = ro.production.queue.len()
             >= crate::game_logic::host_production_buildable_command_residual::MAX_BUILD_QUEUE_BUTTONS_RESIDUAL;
-        let can_make = if self.can_make_producer_id == Some(ro.id.0)
+        let can_make = if self.commands.can_make_producer_id == Some(ro.id.0)
             && matches!(operation, DozerConstruct | QueueUnitCreate | QueueUpgrade)
         {
             let target = if operation == QueueUpgrade {
@@ -273,7 +273,7 @@ impl PresentationFrame {
             } else {
                 &button.object
             };
-            self.can_make_cameos
+            self.commands.can_make_cameos
                 .iter()
                 .find(|cameo| cameo.template_name.eq_ignore_ascii_case(target))
         } else {
@@ -292,14 +292,14 @@ impl PresentationFrame {
             Sell | Evacuate | Exit | RemoveBeacon | SetRallyPoint | DoStop | SwitchWeapons
         );
         let ignores_underpowered = opts.contains(CommandOptions::IGNORES_UNDERPOWERED)
-            && self.disabled_only_underpowered.contains(&ro.id.0);
+            && self.commands.disabled_only_underpowered.contains(&ro.id.0);
         if ro.commands.single_use_command_used
             || (opts.contains(CommandOptions::MUST_BE_STOPPED) && ro.motion.moving)
             || (ro.disables.disabled && !can_eval_disabled && !ignores_underpowered)
             || (ro.disables.subdued && matches!(operation, Sell | Evacuate | Exit))
             || (opts.contains(CommandOptions::NOT_QUEUEABLE) && !ro.production.queue.is_empty())
             || (queue_full && matches!(operation, QueueUnitCreate | QueueUpgrade))
-            || (operation == DozerConstruct && ro.construction.is_dozer_task_pending && !self.builders_queue)
+            || (operation == DozerConstruct && ro.construction.is_dozer_task_pending && !self.commands.builders_queue)
         {
             return Restricted;
         }
@@ -311,7 +311,7 @@ impl PresentationFrame {
         if opts.contains(CommandOptions::NEED_UPGRADE)
             && !button.upgrade.is_empty()
             && !has_upgrade(&ro.applied_upgrades)
-            && !has_upgrade(&self.local_completed_upgrades)
+            && !has_upgrade(&self.local.completed_upgrades)
         {
             return Restricted;
         }
@@ -327,14 +327,14 @@ impl PresentationFrame {
                         ro.applied_upgrades.iter().map(String::as_str),
                     ).iter().any(|name| name.eq_ignore_ascii_case(&button.upgrade))
                 } else {
-                    has_upgrade(&self.local_completed_upgrades)
-                        || has_upgrade(&self.local_queued_upgrades)
+                    has_upgrade(&self.local.completed_upgrades)
+                        || has_upgrade(&self.local.queued_upgrades)
                 };
             if has_or_queued {
                 return CantAfford;
             }
             let sciences = self
-                .receiving_science_player
+                .local.receiving_science_player
                 .as_ref()
                 .map_or(&[][..], |player| player.science_ids());
             if button.parsed_science_required.iter().any(|science| {
@@ -347,7 +347,7 @@ impl PresentationFrame {
             && (can_make.is_some_and(|cameo| !cameo.available)
                 || (can_make.is_none()
                     && button.purchase_cost > 0
-                    && self.local_supplies < button.purchase_cost as u32))
+                    && self.local.supplies < button.purchase_cost as u32))
         {
             return Restricted;
         }
@@ -506,8 +506,8 @@ impl PresentationFrame {
         ro: &RenderableObject,
         panel: &crate::ui::ControlBarSelectionPanelState,
     ) {
-        let queued = &self.local_queued_upgrades;
-        let unlocked = &self.local_unlocked_sciences;
+        let queued = &self.local.queued_upgrades;
+        let unlocked = &self.local.unlocked_sciences;
         let norm = |s: &str| {
             s.chars()
                 .filter(|c| c.is_ascii_alphanumeric())
@@ -544,18 +544,18 @@ impl PresentationFrame {
     }
 
     fn apply_command_set_can_make(&self, cmds: &mut Vec<UnitCommandButton>, ro: &RenderableObject) {
-        if self.can_make_producer_id != Some(ro.id.0) {
+        if self.commands.can_make_producer_id != Some(ro.id.0) {
             return;
         }
         let queue_full = ro.production.queue.len()
             == crate::game_logic::host_production_buildable_command_residual::MAX_BUILD_QUEUE_BUTTONS_RESIDUAL;
         for cmd in cmds.iter_mut() {
             let cn = cmd.command_name.to_ascii_lowercase();
-            let target = command_button_build_target(self.command_definitions.as_ref(), &cmd.command_name);
+            let target = command_button_build_target(self.hud.command_definitions.as_ref(), &cmd.command_name);
             if target.is_none() && !cn.contains("construct") {
                 continue;
             }
-            if self.can_make_cameos.iter().any(|cameo| {
+            if self.commands.can_make_cameos.iter().any(|cameo| {
                 cameo.buildable_hidden
                     && target.as_deref().map_or_else(
                         || cn.contains(&cameo.template_name.to_ascii_lowercase()),
@@ -567,11 +567,11 @@ impl PresentationFrame {
         }
         for cmd in cmds.iter_mut() {
             let cn = cmd.command_name.to_ascii_lowercase();
-            let target = command_button_build_target(self.command_definitions.as_ref(), &cmd.command_name);
+            let target = command_button_build_target(self.hud.command_definitions.as_ref(), &cmd.command_name);
             if target.is_none() && !cn.contains("construct") {
                 continue;
             }
-            if ro.construction.is_dozer_task_pending && !self.builders_queue {
+            if ro.construction.is_dozer_task_pending && !self.commands.builders_queue {
                 cmd.enabled = false;
                 continue;
             }
@@ -579,7 +579,7 @@ impl PresentationFrame {
                 cmd.enabled = false;
                 continue;
             }
-            if let Some(cameo) = self.can_make_cameos.iter().find(|cameo| {
+            if let Some(cameo) = self.commands.can_make_cameos.iter().find(|cameo| {
                 target.as_deref().map_or_else(
                     || cn.contains(&cameo.template_name.to_ascii_lowercase()),
                     |target| target == cameo.template_name,
@@ -656,7 +656,7 @@ impl PresentationFrame {
         }
         contained
             .iter()
-            .filter_map(|id| self.inventory_occupants.get(&id.0).cloned())
+            .filter_map(|id| self.commands.inventory_occupants.get(&id.0).cloned())
             .collect()
     }
 

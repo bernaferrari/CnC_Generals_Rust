@@ -98,7 +98,7 @@ impl ThingTemplate {
             shadow_offset_x: 0.0,
             shadow_offset_y: 0.0,
             shadow_texture_name: AsciiString::new(),
-            occlusion_delay: global_data::read().default_occlusion_delay,
+            occlusion_delay: global_data::read().markers.default_occlusion_delay,
 
             radar_priority: RadarPriorityType::Invalid,
             transport_slot_count: 0,

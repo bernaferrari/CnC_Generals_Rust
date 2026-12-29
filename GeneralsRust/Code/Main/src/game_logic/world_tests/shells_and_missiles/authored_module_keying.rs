@@ -19,13 +19,13 @@ fn raptor_create_primary_comes_from_authored_weapon_set() {
             .add_kind_of(KindOf::Attackable)
             .set_health(160.0)
             .set_primary_weapon_name("HumveeGun");
-        game_logic.templates.insert(name.to_string(), tpl);
+        game_logic.definitions.templates.insert(name.to_string(), tpl);
         let id = game_logic
             .create_object(name, Team::USA, Vec3::new(0.0, 0.0, 0.0))
             .expect("raptor");
         let prim = game_logic
             .host_object(id)
-            .and_then(|t| t.weapon.clone())
+            .and_then(|t| t.armament.weapon.clone())
             .expect("authored primary");
         assert!(
             (prim.damage - peel.damage).abs() > 0.01 || (prim.range - peel.range).abs() > 0.01,
@@ -56,14 +56,14 @@ fn comanche_rocket_pods_create_key_on_authored_weapon_set() {
             .add_kind_of(KindOf::Attackable)
             .set_health(220.0)
             .set_primary_weapon_name(weapon);
-        game_logic.templates.insert(name.to_string(), tpl);
+        game_logic.definitions.templates.insert(name.to_string(), tpl);
         let id = game_logic
             .create_object(name, Team::USA, Vec3::new(0.0, 0.0, 0.0))
             .expect("unit");
         game_logic
             .host_object(id)
             .unwrap()
-            .tertiary_weapon
+            .armament.tertiary_weapon
             .is_some()
     };
     assert!(
@@ -163,7 +163,7 @@ fn emperor_addon_conflicts_key_on_authored_innate_tower() {
             .unwrap();
         world.apply_upgrade_to_object(id, "Upgrade_TestPortableGun");
         let o = world.host_object(id).unwrap();
-        (o.authors_innate_propaganda_tower(), o.passengers.overlord_portable_occupant.is_some())
+        (o.authors_innate_propaganda_tower(), o.transit.passengers.overlord_portable_occupant.is_some())
     };
     assert_eq!(
         run("TestHullWithTower", true),
@@ -196,12 +196,12 @@ fn patriot_create_binding_keys_on_authored_weapon_set() {
         if let Some(s) = secondary {
             tpl.set_secondary_weapon_name(s);
         }
-        world.templates.insert(name.to_string(), tpl);
+        world.definitions.templates.insert(name.to_string(), tpl);
         let id = world
             .create_object(name, Team::USA, Vec3::ZERO)
             .expect("defense");
         let o = world.host_object(id).unwrap();
-        o.weapon
+        o.armament.weapon
             .as_ref()
             .is_some_and(|w| (w.damage - PATRIOT_GROUND_DAMAGE).abs() < 0.01)
     };
@@ -260,7 +260,7 @@ fn stinger_hive_spawn_keys_on_authored_spawns_are_the_weapons() {
         logic
             .objects
             .registered_values()
-            .filter(|o| o.producer_id == Some(site_id))
+            .filter(|o| o.work.producer_id == Some(site_id))
             .count()
     };
     assert_eq!(
@@ -283,15 +283,15 @@ fn lotus_innate_stealth_comes_from_authored_stealth_update() {
         let mut template = crate::game_logic::ThingTemplate::new(name);
         template.add_kind_of(KindOf::Infantry).add_kind_of(KindOf::Selectable).set_health(200.0);
         if authored {
-            template.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+            template.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
                 innate_stealth: true, ..Default::default()
             });
         } else {
-            template.capture_power = crate::game_logic::CapturePowerKind::BlackLotus;
+            template.capture.power = crate::game_logic::CapturePowerKind::BlackLotus;
         }
-        logic.templates.insert(name.into(), template);
+        logic.definitions.templates.insert(name.into(), template);
         let id = logic.create_object(name, Team::China, Vec3::ZERO).expect("infantry");
-        logic.host_object(id).unwrap().concealment.innate_stealth
+        logic.host_object(id).unwrap().sensors.concealment.innate_stealth
     };
     assert!(run("TestHeroCaptureInfantry", true));
     assert!(!run("ChinaInfantryBlackLotus", false), "capture power and name do not grant innate stealth");
@@ -325,18 +325,18 @@ fn pathfinder_weapon_and_innate_stealth_follow_authored_data() {
             template.set_primary_weapon_name(weapon);
         }
         if stealth {
-            template.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+            template.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
                 innate_stealth: true, ..Default::default()
             });
         }
-        logic.templates.insert(name.into(), template);
+        logic.definitions.templates.insert(name.into(), template);
         let id = logic.create_object(name, Team::USA, Vec3::ZERO).expect("infantry");
         let object = logic.host_object(id).unwrap();
         assert_eq!(object.authored_weapon_name_for_slot(0), weapon, "{name}");
-        assert_eq!(object.weapon.is_some(), weapon.is_some(), "{name}");
-        assert_eq!(object.concealment.innate_stealth, stealth, "{name}");
+        assert_eq!(object.armament.weapon.is_some(), weapon.is_some(), "{name}");
+        assert_eq!(object.sensors.concealment.innate_stealth, stealth, "{name}");
         if name == "CustomSniper" {
-            let primary = object.weapon.as_ref().unwrap();
+            let primary = object.armament.weapon.as_ref().unwrap();
             assert_eq!(primary.damage, 100.0);
             assert_eq!(primary.range, 300.0);
         }
@@ -356,11 +356,11 @@ fn construction_targeting_uses_admitted_damage_type_not_weapon_name() {
         let mut template = crate::game_logic::ThingTemplate::new(name);
         template.add_kind_of(KindOf::Infantry).add_kind_of(KindOf::Selectable)
             .set_health(100.0).set_primary_weapon_name(weapon);
-        logic.templates.insert(name.into(), template);
+        logic.definitions.templates.insert(name.into(), template);
     }
     let mut building = crate::game_logic::ThingTemplate::new("ConstructionTarget");
     building.add_kind_of(KindOf::Structure).add_kind_of(KindOf::Attackable).set_health(100.0);
-    logic.templates.insert("ConstructionTarget".into(), building);
+    logic.definitions.templates.insert("ConstructionTarget".into(), building);
     let sniper = logic.create_object("CustomMarksman", Team::USA, Vec3::ZERO).unwrap();
     let decoy = logic.create_object("AmericaInfantryPathfinder", Team::USA, Vec3::ZERO).unwrap();
     let target = logic.create_object("ConstructionTarget", Team::China, Vec3::new(20.0, 0.0, 0.0)).unwrap();
@@ -368,7 +368,7 @@ fn construction_targeting_uses_admitted_damage_type_not_weapon_name() {
     for (id, expected) in [(sniper, false), (decoy, true)] {
         let attacker = logic.host_object(id).unwrap();
         assert_eq!(attacker.can_target_with_slot(
-            logic.host_object(target).unwrap(), attacker.weapon.as_ref().unwrap(), Some(0)
+            logic.host_object(target).unwrap(), attacker.armament.weapon.as_ref().unwrap(), Some(0)
         ), expected);
     }
 }
@@ -384,22 +384,22 @@ fn pathfinder_reveal_response_comes_from_authored_stealth_update() {
         let mut template = crate::game_logic::ThingTemplate::new(name);
         template.add_kind_of(KindOf::Infantry).add_kind_of(KindOf::Selectable).set_health(100.0)
             .set_primary_weapon_name("RevealTestRifle");
-        template.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+        template.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
             order_idle_enemies_to_attack_me_upon_reveal: authored, ..Default::default()
         });
-        logic.templates.insert(name.into(), template);
+        logic.definitions.templates.insert(name.into(), template);
         let mut enemy = crate::game_logic::ThingTemplate::new("TestChinaGrunt");
         enemy.add_kind_of(KindOf::Infantry).add_kind_of(KindOf::Selectable).set_health(100.0);
-        logic.templates.insert("TestChinaGrunt".into(), enemy);
+        logic.definitions.templates.insert("TestChinaGrunt".into(), enemy);
         let victim = logic.create_object(name, Team::USA, Vec3::ZERO).expect("victim");
         let enemy = logic.create_object("TestChinaGrunt", Team::China, Vec3::new(20.0, 0.0, 0.0)).expect("enemy");
-        logic.host_object_mut(enemy).unwrap().vision.vision_range = 300.0;
+        logic.host_object_mut(enemy).unwrap().sensors.vision.vision_range = 300.0;
         logic.host_object_mut(enemy).unwrap().orders.next_mood_check_time = 999;
         logic.order_idle_enemies_to_attack_on_reveal(victim);
         // C++ wakeUpAndAttemptToTarget only wakes the mood check; normal
         // auto-acquire decides engagement. No direct force-targeting.
         let after = logic.host_object(enemy).unwrap();
-        after.orders.next_mood_check_time != 999 && after.orders.randomly_offset_mood_check && after.target.is_none()
+        after.orders.next_mood_check_time != 999 && after.orders.randomly_offset_mood_check && after.targeting.target.is_none()
     };
     assert!(run("TestSniperInfantry", true));
     assert!(!run("AmericaInfantryPathfinder", false), "sniper weapon and name do not enable reveal response");
@@ -512,12 +512,12 @@ End
         for (world, damage) in [(&first, 73.0), (&second, 89.0)] {
             let actor = world.host_object(id).unwrap();
             assert_eq!(actor.selected_weapon_name(0), Some(upgraded));
-            let weapon = actor.weapon_slot(0).unwrap();
+            let weapon = actor.armament.slot(0).unwrap();
             assert_eq!(weapon.damage, damage);
             assert_eq!(weapon.splash_radius, 23.0);
             let unupgraded = world.host_object(unchanged).unwrap();
             assert_eq!(unupgraded.selected_weapon_name(0), Some(base));
-            assert_eq!(unupgraded.weapon_slot(0).unwrap().damage, 17.0);
+            assert_eq!(unupgraded.armament.slot(0).unwrap().damage, 17.0);
         }
     }
 }
@@ -538,12 +538,12 @@ fn mig_create_primary_comes_from_authored_weapon_set() {
         .add_kind_of(KindOf::Attackable)
         .set_health(300.0)
         .set_primary_weapon_name("HumveeGun");
-    game_logic.templates.insert("ChinaJetMIG".to_string(), tpl);
+    game_logic.definitions.templates.insert("ChinaJetMIG".to_string(), tpl);
     let id = game_logic
         .create_object("ChinaJetMIG", Team::China, Vec3::new(0.0, 0.0, 0.0))
         .expect("mig");
     let obj = game_logic.host_object(id).expect("mig");
-    let prim = obj.weapon.clone().expect("authored primary");
+    let prim = obj.armament.weapon.clone().expect("authored primary");
     assert!(
         (prim.damage - mig_primary_damage(MigLoadout::Standard)).abs() > 0.01,
         "authored HumveeGun PRIMARY overwritten by mig_weapon() name peel: {prim:?}"
@@ -567,13 +567,13 @@ fn scorpion_create_primary_comes_from_authored_weapon_set() {
         .set_health(300.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLATankScorpion".to_string(), tpl);
     let id = game_logic
         .create_object("GLATankScorpion", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .expect("scorpion");
     let obj = game_logic.host_object(id).expect("scorpion");
-    let prim = obj.weapon.clone().expect("authored primary");
+    let prim = obj.armament.weapon.clone().expect("authored primary");
     assert!(
         (prim.damage - SCORPION_GUN_DAMAGE).abs() > 0.01
             && (prim.damage - SCORPION_GUN_DAMAGE_PLUS).abs() > 0.01,
@@ -594,21 +594,21 @@ fn stealth_fighter_innate_stealth_keys_on_authored_stealth_update() {
         .add_kind_of(KindOf::Selectable)
         .set_health(150.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaJetStealthFighter".to_string(), named);
     let mut authored = crate::game_logic::ThingTemplate::new("TestCloakJet");
     authored
         .add_kind_of(KindOf::Aircraft)
         .add_kind_of(KindOf::Selectable)
         .set_health(150.0);
-    authored.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    authored.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         innate_stealth: true,
         forbidden_conditions: crate::game_logic::object::StealthForbiddenConditions::ATTACKING,
         stealth_delay_frames: 60,
         ..Default::default()
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestCloakJet".to_string(), authored);
 
     let named_id = game_logic
@@ -625,11 +625,11 @@ fn stealth_fighter_innate_stealth_keys_on_authored_stealth_update() {
 
     let n = game_logic.host_object(named_id).expect("named");
     assert!(
-        !n.concealment.innate_stealth,
+        !n.sensors.concealment.innate_stealth,
         "name-only Stealth Fighter template without StealthUpdate must not get innate stealth"
     );
     let a = game_logic.host_object(authored_id).expect("authored");
-    assert!(a.concealment.innate_stealth, "authored InnateStealth must apply");
+    assert!(a.sensors.concealment.innate_stealth, "authored InnateStealth must apply");
     assert_eq!(
         a.stealth_update_data().map(|d| d.stealth_delay_frames),
         Some(60),
@@ -675,14 +675,14 @@ fn comanche_cannon_object_hit_keys_on_authored_weapon_not_template_name() {
                 ev,
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             );
-            if let Some(w) = f.weapon.as_mut() {
+            if let Some(w) = f.armament.weapon.as_mut() {
                 w.last_fire_time = -20.0;
                 w.reload_time = 0.05;
             }
         }
         gl.set_current_frame(50);
         let _ = gl.update_combat(&[shooter, enemy], LOGIC_FRAME_TIMESTEP);
-        gl.host_object(enemy).map_or(0.0, |e| e.health.current)
+        gl.host_object(enemy).map_or(0.0, |e| e.active_body_ledger.health.current)
     }
 
     for (name, weapon) in [
@@ -705,7 +705,7 @@ fn comanche_rocket_pod_ground_fire_keys_on_authored_tertiary_not_template_name()
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0)
         .set_tertiary_weapon_name(COMANCHE_ROCKET_POD_WEAPON);
-    gl.templates
+    gl.definitions.templates
         .insert("TestAuthoredPodCarrier".to_string(), tpl);
     let id = gl
         .create_object(

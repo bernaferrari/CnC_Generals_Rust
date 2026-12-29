@@ -16,7 +16,7 @@ fn world(science_name: &str, human: bool) -> (GameLogic, game_engine::common::rt
     let mut modules = ModuleFactory::new();
     modules.replace_receiving_science_facts(facts);
     let mut world = GameLogic::new();
-    world.object_content.receiving_module_content = Some(ReceivingModuleContent::new(modules));
+    world.definitions.object_content.receiving_module_content = Some(ReceivingModuleContent::new(modules));
     let mut player = Player::new(0, Team::USA, "player0", human);
     world.add_player(player);
     assert!(world.select_local_player((!human).then_some(0))); // Locality cannot substitute for controller type.
@@ -79,7 +79,7 @@ fn prerequisite_science_uses_receiving_raw_name_pair_and_membership_even_with_fo
                 !owner.host_player_has_prereq_science(Some(99), Some(Team::USA), raw),
                 "explicit missing owner cannot select a faction peer"
             );
-            owner.object_content.receiving_module_content = None;
+            owner.definitions.object_content.receiving_module_content = None;
             assert!(
                 !owner.host_player_has_prereq_science(Some(0), Some(Team::USA), raw),
                 "missing own catalog is authoritative"

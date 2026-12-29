@@ -28,16 +28,16 @@ fn world(child: &str) -> (GameLogic, generals_main::game_logic::ObjectId) {
 fn children(game: &GameLogic) -> Vec<String> {
     game.host_objects()
         .registered_values()
-        .filter(|object| object.template_name != "SharedTransitionVictim")
-        .map(|object| object.template_name.clone())
+        .filter(|object| object.identity.template_name != "SharedTransitionVictim")
+        .map(|object| object.identity.template_name.clone())
         .collect()
 }
 
 fn healing_children(game: &GameLogic) -> Vec<String> {
     game.host_objects()
         .registered_values()
-        .filter(|object| object.template_name.ends_with("HealingChild"))
-        .map(|object| object.template_name.clone())
+        .filter(|object| object.identity.template_name.ends_with("HealingChild"))
+        .map(|object| object.identity.template_name.clone())
         .collect()
 }
 
@@ -123,8 +123,8 @@ fn emergency_repair_updates_receiving_body_without_replaying_damage_effects() {
     // (Damaged), which has the supported DamagedOCL1 slot.
     owner.apply_host_damage(owner_id, 300.0).unwrap();
     peer.apply_host_damage(peer_id, 300.0).unwrap();
-    assert_eq!(owner.host_object(owner_id).unwrap().health.current, 100.0);
-    assert_eq!(peer.host_object(peer_id).unwrap().health.current, 100.0);
+    assert_eq!(owner.host_object(owner_id).unwrap().active_body_ledger.health.current, 100.0);
+    assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 100.0);
 
     let unrelated_services = gamelogic::system::engine_stores::new_world_services();
     gamelogic::system::engine_stores::with_world_services(&unrelated_services, || {
@@ -139,11 +139,11 @@ fn emergency_repair_updates_receiving_body_without_replaying_damage_effects() {
     let healed = owner
         .host_object(owner_id)
         .expect("the receiving world keeps the healed victim installed");
-    assert_eq!(healed.health.current, 200.0);
-    assert_eq!(healed.body_damage_state, BodyDamageType::Damaged);
-    assert_eq!(healed.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(healed.last_healing_timestamp, Some(owner.get_frame()));
-    assert_eq!(peer.host_object(peer_id).unwrap().health.current, 100.0);
+    assert_eq!(healed.active_body_ledger.health.current, 200.0);
+    assert_eq!(healed.active_body_ledger.body_damage_state, BodyDamageType::Damaged);
+    assert_eq!(healed.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
+    assert_eq!(healed.active_body_ledger.last_healing_timestamp, Some(owner.get_frame()));
+    assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 100.0);
     // TransitionDamageFX creates OCLs only when damage state worsens.
     assert!(healing_children(&owner).is_empty());
     assert!(healing_children(&peer).is_empty());

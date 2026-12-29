@@ -10,8 +10,8 @@ fn civilian_world() -> (GameLogic, ObjectId) {
         .add_kind_of(KindOf::Infantry);
     let id = ObjectId(731);
     let mut object = Object::new(template, id, Team::Neutral);
-    object.health.current = 100.0;
-    object.health.maximum = 100.0;
+    object.active_body_ledger.health.current = 100.0;
+    object.active_body_ledger.health.maximum = 100.0;
     world.objects.insert(id, object);
     (world, id)
 }
@@ -48,9 +48,9 @@ fn same_id_damage_reads_only_the_driving_world_repulsor_policy() {
                 first.objects[&id].status.repulsor,
                 "a foreign setter must not disable the first world"
             );
-            assert_eq!(first.objects[&id].blocking.repulsor_until_frame, 60);
+            assert_eq!(first.objects[&id].motion.blocking.repulsor_until_frame, 60);
             assert!(!second.objects[&id].status.repulsor);
-            assert_eq!(second.objects[&id].blocking.repulsor_until_frame, 0);
+            assert_eq!(second.objects[&id].motion.blocking.repulsor_until_frame, 0);
             second.reset();
             drop(second);
             first
@@ -95,7 +95,7 @@ fn standalone_object_damage_has_no_ambient_match_repulsor_policy() {
                 "a standalone wrapper has no driving match policy"
             );
             assert!(!world.objects[&id].status.repulsor);
-            assert_eq!(world.objects[&id].health.current, 100.0);
+            assert_eq!(world.objects[&id].active_body_ledger.health.current, 100.0);
         },
     );
 }

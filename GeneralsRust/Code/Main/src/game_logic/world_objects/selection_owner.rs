@@ -6,20 +6,20 @@ impl GameLogic {
     /// objects may be selected too; controlling-player identity is not a gate.
     pub(crate) fn admit_local_drawable_selected(&mut self, id: ObjectId) {
         if !self.objects.get(&id).is_some_and(|object| object.status.selected)
-            || self.selected_objects.contains(&id)
+            || self.selection.selected_objects.contains(&id)
         {
             return;
         }
         // Original selected drawable list uses push_front.
-        self.selected_objects.insert(0, id);
-        self.selection_changed_frame = self.frame;
+        self.selection.selected_objects.insert(0, id);
+        self.selection.selection_changed_frame = self.timing.frame;
     }
 
     /// Removal does not require the object still to exist (onDelete boundary).
     pub(crate) fn admit_local_drawable_deselected(&mut self, id: ObjectId) {
-        if self.selected_objects.contains(&id) {
-            self.selected_objects.retain(|selected| *selected != id);
-            self.selection_changed_frame = self.frame;
+        if self.selection.selected_objects.contains(&id) {
+            self.selection.selected_objects.retain(|selected| *selected != id);
+            self.selection.selection_changed_frame = self.timing.frame;
         }
     }
 
@@ -37,7 +37,7 @@ impl GameLogic {
         ids: &[ObjectId],
         replace: bool,
     ) {
-        let Some(player) = self.players.get(&player_id) else {
+        let Some(player) = self.roster.players.get(&player_id) else {
             return;
         };
         let local = self.is_local_player(player_id);
@@ -55,7 +55,7 @@ impl GameLogic {
             }
         }
         if replace
-            && let Some(player) = self.players.get_mut(&player_id)
+            && let Some(player) = self.roster.players.get_mut(&player_id)
         {
             player.selected_objects.clear();
         }
@@ -68,7 +68,7 @@ impl GameLogic {
             if local {
                 self.admit_local_drawable_selected(id);
             }
-            let Some(player) = self.players.get_mut(&player_id) else {
+            let Some(player) = self.roster.players.get_mut(&player_id) else {
                 return;
             };
             let selected = &mut player.selected_objects;
@@ -80,7 +80,7 @@ impl GameLogic {
 
     pub(crate) fn clear_player_drawable_selection(&mut self, player_id: u32) {
         let ids = self
-            .players
+            .roster.players
             .get(&player_id)
             .map(|p| p.selected_objects.clone())
             .unwrap_or_default();
@@ -96,9 +96,9 @@ impl GameLogic {
         id: ObjectId,
     ) -> Option<(u32, Vec3)> {
         let player_id = self.local_player_id()?;
-        let object = self.objects.get(&id).filter(|object| object.visuals.has_drawable)?;
+        let object = self.objects.get(&id).filter(|object| object.display.visuals.has_drawable)?;
         let position = object.get_position();
-        for previous in std::mem::take(&mut self.selected_objects) {
+        for previous in std::mem::take(&mut self.selection.selected_objects) {
             if let Some(object) = self.objects.get_mut(&previous) {
                 object.deselect();
             }
@@ -108,7 +108,7 @@ impl GameLogic {
         object.flash_as_selected();
         self.admit_local_drawable_selected(id);
         self.client_visible_contained_flash_as_selected(id);
-        self.players
+        self.roster.players
             .get_mut(&player_id)
             .expect("validated local player")
             .selected_objects = vec![id];
@@ -148,7 +148,7 @@ impl GameLogic {
             object.is_selectable() && !object.is_kind_of(KindOf::Structure)
         });
         if mass_selectable && let Some(player_id) = self.local_player_id() {
-            if let Some(player) = self.players.get_mut(&player_id)
+            if let Some(player) = self.roster.players.get_mut(&player_id)
                 && !player.selected_objects.contains(&id)
             {
                 player.selected_objects.push(id);

@@ -400,14 +400,14 @@ impl crate::game_logic::GameLogic {
     pub(crate) fn snapshot_warehouse_crippling_states(
         &self,
     ) -> Vec<(ObjectId, WarehouseCripplingState)> {
-        self.income.warehouse_healing.snapshot()
+        self.economy.income.warehouse_healing.snapshot()
     }
 
     pub(crate) fn restore_warehouse_crippling_states(
         &mut self,
         entries: Vec<(ObjectId, WarehouseCripplingState)>,
     ) {
-        self.income.warehouse_healing.restore(entries);
+        self.economy.income.warehouse_healing.restore(entries);
     }
 
     /// C++ `SupplyWarehouseCripplingBehavior` + `WAREHOUSE_SET_VALUE` drain.
@@ -422,12 +422,12 @@ impl crate::game_logic::GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.drain_warehouse_script_set_values_with_effects(effects);
-        let frame = self.frame as u32;
+        let frame = self.timing.frame as u32;
         let objects = &self.objects;
-        self.income.warehouse_healing.retain(|id| {
+        self.economy.income.warehouse_healing.retain(|id| {
             objects.get(&id).is_some_and(|object| {
                 object.is_alive()
-                    && object.thing().template.dock_kind
+                    && object.thing().template.docking.dock_kind
                         == crate::game_logic::DockKind::SupplyWarehouse
             })
         });
@@ -436,7 +436,7 @@ impl crate::game_logic::GameLogic {
         let mut warehouses_overflow: Vec<ObjectId> = Vec::new();
         for (&id, object) in self.objects.registered() {
             if object.is_alive()
-                && object.thing().template.dock_kind == crate::game_logic::DockKind::SupplyWarehouse
+                && object.thing().template.docking.dock_kind == crate::game_logic::DockKind::SupplyWarehouse
             {
                 if stack_len < warehouses_stack.len() {
                     warehouses_stack[stack_len] = id;
@@ -453,16 +453,16 @@ impl crate::game_logic::GameLogic {
             let Some(obj) = self.objects.get(&id) else {
                 continue;
             };
-            let max_h = obj.health.maximum.max(obj.max_health).max(1.0);
-            let cur = obj.health.current;
+            let max_h = obj.active_body_ledger.health.maximum.max(obj.active_body_ledger.max_health).max(1.0);
+            let cur = obj.active_body_ledger.health.current;
             let rules = warehouse_healing_rules_for_template(obj.get_template());
             let amount = self
-                .income.warehouse_healing
+                .economy.income.warehouse_healing
                 .next_pulse(id, frame, cur, max_h, rules);
             // The module-state borrow ends before entering the receiving
             // world's synchronous Body/healing callbacks.
             if amount > 0.0 {
-                let birth = std::sync::Arc::downgrade(&obj.visual_draw_identity_token);
+                let birth = std::sync::Arc::downgrade(&obj.display.visual_draw_identity_token);
                 // C++ SupplyWarehouseCripplingBehavior::update attemptHealing.
                 // The source argument is NULL in the C++ call.
                 self.apply_owned_healing_with_effects(id, amount, None, effects)?;
@@ -471,14 +471,14 @@ impl crate::game_logic::GameLogic {
                 if let Some(object) = self.objects.get(&id).filter(|object| {
                     std::ptr::eq(
                         birth.as_ptr(),
-                        std::sync::Arc::as_ptr(&object.visual_draw_identity_token),
+                        std::sync::Arc::as_ptr(&object.display.visual_draw_identity_token),
                     )
                 }) {
-                    self.income.warehouse_healing
-                        .observe_health(id, object.health.current);
+                    self.economy.income.warehouse_healing
+                        .observe_health(id, object.active_body_ledger.health.current);
                 }
             } else {
-                self.income.warehouse_healing.observe_health(id, cur);
+                self.economy.income.warehouse_healing.observe_health(id, cur);
             }
         }
         Ok(())
@@ -522,14 +522,14 @@ impl crate::game_logic::GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return false;
         };
-        if obj.thing().template.dock_kind != crate::game_logic::DockKind::SupplyWarehouse {
+        if obj.thing().template.docking.dock_kind != crate::game_logic::DockKind::SupplyWarehouse {
             return false;
         }
         let Some(boxes) = warehouse_boxes_from_cash(cash, value_per_box) else {
             return false;
         };
         obj.set_warehouse_boxes(boxes);
-        let max = obj.get_template().dock_starting_boxes.unwrap_or(0);
+        let max = obj.get_template().docking.dock_starting_boxes.unwrap_or(0);
         self.update_receiving_drawable_supply_status(id, max, boxes, effects);
         true
     }
@@ -544,7 +544,7 @@ impl crate::game_logic::GameLogic {
         let Some(carrier) = self.objects.get_mut(&id) else {
             return 0;
         };
-        let Some(metadata) = carrier.get_template().supply_truck_metadata else {
+        let Some(metadata) = carrier.get_template().docking.supply_truck_metadata else {
             return 0;
         };
         let carried = carrier.carried_supply_boxes();
@@ -590,7 +590,7 @@ impl crate::game_logic::GameLogic {
         }
         for id in self.restored_supply_warehouse_ids() {
             let object = &self.objects[&id];
-            let maximum = object.get_template().dock_starting_boxes.unwrap_or(0);
+            let maximum = object.get_template().docking.dock_starting_boxes.unwrap_or(0);
             let current = object.warehouse_boxes();
             self.update_receiving_drawable_supply_status_inner(id, maximum, current, true, effects);
         }
@@ -600,7 +600,7 @@ impl crate::game_logic::GameLogic {
     #[cfg(feature = "game_client")]
     pub(crate) fn restored_supply_warehouse_ids(&self) -> Vec<ObjectId> {
         self.objects.registered().filter_map(|(id, object)| {
-            (object.get_template().dock_kind == crate::game_logic::DockKind::SupplyWarehouse)
+            (object.get_template().docking.dock_kind == crate::game_logic::DockKind::SupplyWarehouse)
                 .then_some(*id)
         }).collect()
     }
@@ -625,8 +625,8 @@ impl crate::game_logic::GameLogic {
             ) else {
                 return;
             };
-            let Some(template) = self.templates.get(&source.template_name)
-                .and_then(|template| template.receiving_client_template.as_ref())
+            let Some(template) = self.definitions.templates.get(&source.template_name)
+                .and_then(|template| template.draw.receiving_client_template.as_ref())
             else {
                 return;
             };
@@ -643,7 +643,7 @@ impl crate::game_logic::GameLogic {
                 | if current > 0 { carry } else { 0 };
             let accepted = view.update_drawable_supply_status(
                 &source, template.supply_draw(),
-                &self.world_services.common().system.runtime_global_data, max, current,
+                &self.services.world_services.common().system.runtime_global_data, max, current,
             );
             if accepted
                 && let Some(object) = self.objects.get_mut(&id)
@@ -766,8 +766,8 @@ mod tests {
                 .add_kind_of(KindOf::SupplySource)
                 .add_kind_of(KindOf::Structure)
                 .set_health(500.0);
-            warehouse.dock_kind = crate::game_logic::DockKind::SupplyWarehouse;
-            logic.templates.insert(warehouse.name.clone(), warehouse);
+            warehouse.docking.dock_kind = crate::game_logic::DockKind::SupplyWarehouse;
+            logic.definitions.templates.insert(warehouse.name.clone(), warehouse);
             let id = logic
                 .create_object("OwnedWarehouse", Team::GLA, Vec3::ZERO)
                 .unwrap();
@@ -785,21 +785,21 @@ mod tests {
         assert_eq!(id, peer_id);
 
         uninterrupted.update_supply_warehouse_crippling().unwrap();
-        uninterrupted.frame = 45;
+        uninterrupted.timing.frame = 45;
         let builder = crate::save_load::SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&uninterrupted).unwrap();
         let bytes = saved.to_bytes().unwrap();
         let decoded = crate::save_load::snapshot::WorldSnapshot::from_bytes(&bytes).unwrap();
         builder.restore_from_snapshot(&decoded, &mut receiving).unwrap();
-        assert_eq!(receiving.frame, 45);
+        assert_eq!(receiving.timing.frame, 45);
 
         for world in [&mut uninterrupted, &mut receiving] {
-            world.frame = 89;
+            world.timing.frame = 89;
             world.update_supply_warehouse_crippling().unwrap();
-            assert_eq!(world.host_object(id).unwrap().health.current, 200.0);
-            world.frame = 90;
+            assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 200.0);
+            world.timing.frame = 90;
             world.update_supply_warehouse_crippling().unwrap();
-            assert_eq!(world.host_object(id).unwrap().health.current, 205.0);
+            assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 205.0);
         }
         assert_eq!(
             receiving.snapshot_warehouse_crippling_states(),
@@ -807,14 +807,14 @@ mod tests {
         );
 
         let healed = receiving.host_object(id).unwrap();
-        assert!((healed.health.current - 205.0).abs() < 0.01);
-        assert_eq!(healed.last_damage_info_type, Some(DamageType::Healing));
-        assert_eq!(healed.damage.last_damage_source, None);
-        assert_eq!(healed.last_healing_timestamp, Some(90));
+        assert!((healed.active_body_ledger.health.current - 205.0).abs() < 0.01);
+        assert_eq!(healed.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
+        assert_eq!(healed.condition.damage.last_damage_source, None);
+        assert_eq!(healed.active_body_ledger.last_healing_timestamp, Some(90));
         let foreign = peer.host_object(peer_id).unwrap();
-        assert_eq!(foreign.health.current, 200.0);
-        assert_eq!(foreign.last_damage_info_type, None);
-        assert_eq!(foreign.last_healing_timestamp, None);
+        assert_eq!(foreign.active_body_ledger.health.current, 200.0);
+        assert_eq!(foreign.active_body_ledger.last_damage_info_type, None);
+        assert_eq!(foreign.active_body_ledger.last_healing_timestamp, None);
     }
 
     #[test]

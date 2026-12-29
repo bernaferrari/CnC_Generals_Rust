@@ -32,7 +32,7 @@ fn source_zero_speed_hover_freefall_has_no_invented_motion_rates() {
     assert_eq!(object.movement.acceleration, 0.);
     assert_eq!(object.movement.turn_rate, 0.);
     // C++ Locomotor ctor keeps m_maxLift = BIGNUM; getMaxLift uses template lift.
-    assert_eq!(object.locomotor.max_lift, DEFAULT_HOST_LIFT_CAP);
+    assert_eq!(object.motion.locomotor.max_lift, DEFAULT_HOST_LIFT_CAP);
     assert_eq!(object.max_lift_per_tick_squared(), 0.);
 }
 #[test]

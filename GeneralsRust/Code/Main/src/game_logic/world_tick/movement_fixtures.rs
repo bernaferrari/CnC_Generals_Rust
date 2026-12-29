@@ -71,28 +71,28 @@ pub(super) fn bind_fixture_locomotor(unit: &mut Object, name: &str) {
         apply_host_locomotor_binding, fixture_locomotor_binding,
     };
     let binding = fixture_locomotor_binding(name).expect("authored fixture locomotor");
-    unit.locomotor.locomotor_set_names = vec![name.to_owned()];
-    unit.locomotor.cur_locomotor_name = Some(name.to_owned());
+    unit.motion.locomotor.locomotor_set_names = vec![name.to_owned()];
+    unit.motion.locomotor.cur_locomotor_name = Some(name.to_owned());
     apply_host_locomotor_binding(unit, &binding);
-    assert_eq!(unit.locomotor.cur_locomotor_name.as_deref(), Some(name));
-    assert_eq!(unit.locomotor.locomotor_surfaces, binding.locomotor_surfaces);
+    assert_eq!(unit.motion.locomotor.cur_locomotor_name.as_deref(), Some(name));
+    assert_eq!(unit.motion.locomotor.locomotor_surfaces, binding.locomotor_surfaces);
 }
 
 /// Match C++ getRadiusAndCenter/worldToCell before testing a blocked route.
 pub(super) fn admitted_cell_position(logic: &GameLogic, unit: &Object, point: Vec3) -> Vec3 {
     let grid = &logic.pathfinding_system.grid;
-    let (_, center) = PathfindingGrid::radius_and_center(unit.selection_radius, grid.grid_size());
+    let (_, center) = PathfindingGrid::radius_and_center(unit.display.selection_radius, grid.grid_size());
     let cell = grid.world_to_grid(point);
     // Stay within the admitted cell, near its forward edge. This lets a
     // sub-20-unit order cross an intervening 10-unit column rather than put
     // the goal in the wall, where C++ destination adjustment may succeed.
     let position = ({
-        let ground_owner = logic.world_services.terrain();
+        let ground_owner = logic.services.world_services.terrain();
         let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_load.map_loaded,
-            logic.terrain.as_ref(),
+            logic.scenario.map_load.map_loaded,
+            logic.battle.terrain.as_ref(),
             &*grid,
         );
         grid.adjust_coord_to_ground_cell(cell, center, &ground_source)
@@ -106,10 +106,10 @@ pub(super) fn assert_reachable_side_of_wall(logic: &GameLogic, unit: &Object, wa
     let grid = &logic.pathfinding_system.grid;
     // The request normalizes an unspecified surface mask to ground. An
     // adjusted goal may be reachable without attempting findClosestPath.
-    let surfaces = if unit.locomotor.locomotor_surfaces == 0 {
+    let surfaces = if unit.motion.locomotor.locomotor_surfaces == 0 {
         generals_sim::pathfinding::SURFACE_GROUND
     } else {
-        unit.locomotor.locomotor_surfaces
+        unit.motion.locomotor.locomotor_surfaces
     };
     assert!(
         !unit.movement.path.is_empty(),

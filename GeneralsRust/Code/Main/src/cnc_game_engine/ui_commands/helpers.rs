@@ -86,7 +86,7 @@ fn play_host_illegal_place_feedback(
             engine
                 .game_logic
                 .host_object(builder_id)
-                .map(|o| o.template_name.clone())
+                .map(|o| o.identity.template_name.clone())
         });
     if let Some(name) = template.as_deref().and_then(resolve_voice_no_build) {
         engine.play_receiving_ui_cue(&name, None);
@@ -131,7 +131,7 @@ fn receiving_special_power_radius(
     template_name: &str,
 ) -> f32 {
     world
-        .object_content.receiving_module_content
+        .definitions.object_content.receiving_module_content
         .as_ref()
         .and_then(|content| {
             content

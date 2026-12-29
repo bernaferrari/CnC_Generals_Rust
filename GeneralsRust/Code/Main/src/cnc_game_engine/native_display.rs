@@ -216,39 +216,39 @@ mod view;
 impl CnCGameEngine {
     pub(super) fn native_view_is_paused(&self) -> bool {
         self.game_logic.is_paused()
-            || self.game_paused
-            || matches!(self.current_state, GameState::Paused)
+            || self.pause.game_paused
+            || matches!(self.transition.current_state, GameState::Paused)
     }
 
     /// Invoked once after update and before the optional GPU scheduling decision.
     pub(super) fn complete_native_display_step(&mut self) -> Result<(), String> {
-        self.native_display.completed = None;
-        let camera_scroll = self.native_display.take_camera_scroll();
-        self.native_display.check_shell_before_display()?;
+        self.application.native_display.completed = None;
+        let camera_scroll = self.application.native_display.take_camera_scroll();
+        self.application.native_display.check_shell_before_display()?;
         #[cfg(feature = "game_client")]
         if self
-            .native_display
+            .application.native_display
             .pending
             .as_ref()
             .is_some_and(|pending| !pending.step.display_requested())
         {
             let pending = self
-                .native_display
+                .application.native_display
                 .pending
                 .take()
                 .expect("checked no-Draw continuation");
-            if pending.epoch != self.host_direct_visual_world_epoch
-                || pending.client_frame != self.game_client.get_frame()
+            if pending.epoch != self.render.host_direct_visual_world_epoch
+                || pending.client_frame != self.control.game_client.get_frame()
             {
                 return Err("cancelled no-Draw continuation from a different world/frame".into());
             }
             // GameClient returned before Display::draw. Do not offer the
             // clock, Sync, device poll, camera update or GPU attempt.
             let menu_world = self.receiving_menu_world_facts();
-            let pending_commands = &mut self.game_logic.replay_pending;
+            let pending_commands = &mut self.game_logic.timing.replay_pending;
             let (recorder, mut receive) = pending_commands.client_message_receiver();
             return self
-                .game_client
+                .control.game_client
                 .finish_presentation_shell_with_receiving_commands(
                     pending.step,
                     &pending.facts,
@@ -263,16 +263,16 @@ impl CnCGameEngine {
                 )
                 .map_err(|error| error.to_string());
         }
-        let tivo = self.replay_fast_forward;
+        let tivo = self.replay.fast_forward;
         #[cfg(feature = "game_client")]
-        let client_frame = self.game_client.get_frame();
+        let client_frame = self.control.game_client.get_frame();
         #[cfg(not(feature = "game_client"))]
         let client_frame = self.host_match_logic_frame.unwrap_or(0);
         // WGPU owns a valid device from GraphicsSystem construction. Poll is
         // nonblocking and does not acquire/present a surface; headless GPU
         // throttling is independent from this CPU service eligibility check.
         let device_ready = self
-            .graphics_system
+            .render.graphics_system
             .device()
             .poll(wgpu::PollType::Poll)
             .is_ok();
@@ -280,9 +280,9 @@ impl CnCGameEngine {
         let multiplier = self.presentation_or_boot_visual_speed().max(1.) as i32;
         let paused = self.native_view_is_paused();
         let tivo_replay = tivo && self.presentation_or_boot_in_replay_game() && !paused;
-        let replay_frame = self.game_logic.frame;
+        let replay_frame = self.game_logic.timing.frame;
         let decision = self
-            .native_display
+            .application.native_display
             .admit_receiving(&self.game_logic, paused, |frozen| DisplayInputs {
                 client_frame,
                 frozen,
@@ -294,9 +294,9 @@ impl CnCGameEngine {
             })?;
         if decision.sync {
             #[cfg(feature = "game_client")]
-            if let Some(terrain) = self.render_pipeline.native_terrain_mut() {
-                let load_screen_render = self.game_logic.world_services.common().system
-                    .runtime_global_data.read().load_screen_render;
+            if let Some(terrain) = self.render.render_pipeline.native_terrain_mut() {
+                let load_screen_render = self.game_logic.services.world_services.common().system
+                    .runtime_global_data.read().media.load_screen_render;
                 if !load_screen_render {
                     // W3DDisplay updates tracks at the previous WW3D clock
                     // before publishing this Display's Sync.
@@ -305,14 +305,14 @@ impl CnCGameEngine {
                     );
                 }
             }
-            self.render_pipeline
+            self.render.render_pipeline
                 .observe_animation_sync(decision.sync_time_ms);
         }
         let result = self.finish_native_display_after_admission(decision, camera_scroll);
         if result.is_err() {
-            self.native_display.suppress_failed_gpu();
+            self.application.native_display.suppress_failed_gpu();
             #[cfg(feature = "game_client")]
-            if self.native_display.pending.take().is_some() {
+            if self.application.native_display.pending.take().is_some() {
                 log::error!(
                     "Failed display explicitly cancels its uncompleted Client continuation; no fallback Draw is executed"
                 );
@@ -330,18 +330,18 @@ impl CnCGameEngine {
         // direct sync would re-stamp the previous frame's rows unchanged, so
         // the next presented frame's logic-frame delta covers it instead.
         #[cfg(feature = "game_client")]
-        let deferred = self.presentation_defer.take_skipped_update();
+        let deferred = self.render.presentation_defer.take_skipped_update();
         #[cfg(feature = "game_client")]
-        if self.native_display.pending.is_none() && !deferred {
+        if self.application.native_display.pending.is_none() && !deferred {
             self.host_sync_presentation_direct_drawables(
-                self.presentation_or_boot_time_frozen() || self.game_paused,
+                self.presentation_or_boot_time_frozen() || self.pause.game_paused,
             )?;
         }
         #[cfg(feature = "game_client")]
         if decision.update_views && !deferred {
-            let frame = self.game_client.get_frame();
-            self.game_client.borrow_native_drawable_owner().advance_direct_assist_lasers(
-                frame, &mut self.game_logic.session_view.client_random,
+            let frame = self.control.game_client.get_frame();
+            self.control.game_client.borrow_native_drawable_owner().advance_direct_assist_lasers(
+                frame, &mut self.game_logic.view.session_view.client_random,
             )?;
         }
         // Command intake has finished. Only this admitted view operation may
@@ -352,9 +352,9 @@ impl CnCGameEngine {
         }
         #[cfg(feature = "game_client")]
         {
-            let current_frame = self.game_client.get_frame();
-            if self.native_display.pending.as_ref().is_some_and(|pending| {
-                pending.epoch != self.host_direct_visual_world_epoch
+            let current_frame = self.control.game_client.get_frame();
+            if self.application.native_display.pending.as_ref().is_some_and(|pending| {
+                pending.epoch != self.render.host_direct_visual_world_epoch
                     || pending.client_frame != current_frame
             }) {
                 return Err("pending Client display belongs to a different world/frame".into());
@@ -365,31 +365,31 @@ impl CnCGameEngine {
                     .as_ref()
                     .ok_or("native Draw lacks a completed presentation frame")?;
                 let (x, y) = frame
-                    .view_guardband
+                    .camera.view_guardband
                     .ok_or("native Draw lacks owning view guardband")?;
-                self.native_display
-                    .receive_guardband(self.host_direct_visual_world_epoch, [x, y])?;
+                self.application.native_display
+                    .receive_guardband(self.render.host_direct_visual_world_epoch, [x, y])?;
                 let terrain = self
                     .game_logic
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .map_err(|_| "owning terrain extent is poisoned")?;
                 let extent = terrain.get_extent();
                 let (width, height) = self.tactical_viewport_size();
                 vec![view::native_view_from_camera(
-                    self.game_logic.session_view.camera.view_matrix,
-                    self.game_logic.session_view.camera.projection_matrix,
+                    self.game_logic.view.session_view.camera.view_matrix,
+                    self.game_logic.view.session_view.camera.projection_matrix,
                     width,
                     height,
-                    self.native_display.guardband,
+                    self.application.native_display.guardband,
                     [extent.lo.z, extent.hi.z],
                 )?]
             } else {
                 Vec::new()
             };
             let phase = NativeDisplayState::cpu_phase(decision);
-            let pending = self.native_display.pending.take();
+            let pending = self.application.native_display.pending.take();
             let menu_world = self.receiving_menu_world_facts();
             if let Some(pending) = pending {
                 self.with_native_display_draw_services(
@@ -416,7 +416,7 @@ impl CnCGameEngine {
                 self.host_destroy_drawables_of_destroyed_objects()?;
                 let facts = self.host_prepare_presentation_materials()?;
                 let frames = NativeParticleFrames {
-                    logic_frame: self.game_logic.frame,
+                    logic_frame: self.game_logic.timing.frame,
                     client_frame: current_frame,
                 };
                 self.with_native_display_draw_services(
@@ -449,7 +449,7 @@ impl CnCGameEngine {
             &mut game_client::core::game_client::NativeDrawPhysics<'_>,
         ) -> R,
     ) -> R {
-        let client = &mut self.game_client;
+        let client = &mut self.control.game_client;
         self.game_logic.with_native_display_draw_services(
             self.last_presentation_frame.as_deref(),
             |lifecycle, pending_commands, content, physics| {
@@ -469,20 +469,20 @@ impl CnCGameEngine {
         // The receiving display still commits its complete camera. The
         // original notifies terrain only for recalcCamera or an active slave.
         self.with_native_camera_effects(|world, effects| {
-            let refresh_center = recalc_camera || world.session_view.camera.camera_slave_mode.is_some();
+            let refresh_center = recalc_camera || world.view.session_view.camera.camera_slave_mode.is_some();
             world.commit_native_camera_with_center_refresh(effects, refresh_center)
         })?;
-        let viewport = self.game_logic.session_view.camera.viewport;
-        self.render_pipeline.set_tactical_3d_viewport(viewport);
+        let viewport = self.game_logic.view.session_view.camera.viewport;
+        self.render.render_pipeline.set_tactical_3d_viewport(viewport);
         self.rebuild_tactical_projection();
         // Until FX/radar/audio consume the completed native snapshot directly,
         // keep their existing presentation observation current. This operation
         // neither selects nor advances a simulation or its camera/HAG.
         #[cfg(feature = "game_client")]
         {
-            self.game_client.get_view_mut(|view| viewport.observe_in_core_view(view));
-            let camera = &self.game_logic.session_view.camera;
-            self.game_client.admit_drawable_icon_camera(
+            self.control.game_client.get_view_mut(|view| viewport.observe_in_core_view(view));
+            let camera = &self.game_logic.view.session_view.camera;
+            self.control.game_client.admit_drawable_icon_camera(
                 camera.screen_projection(),
                 camera.camera_zoom,
                 camera.camera_fx_pitch,

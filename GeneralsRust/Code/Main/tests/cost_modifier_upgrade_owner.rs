@@ -62,7 +62,7 @@ End
 
 fn receive_veteran_upgrade(world: &mut GameLogic, source: ObjectId) {
     let object = world.host_object_mut(source).expect("source exists");
-    object.name = "CostModifierOwnerNamedSource".into();
+    object.identity.name = "CostModifierOwnerNamedSource".into();
 
     let mut action = ScriptAction::new(ScriptActionType::NamedReceiveUpgrade);
     action

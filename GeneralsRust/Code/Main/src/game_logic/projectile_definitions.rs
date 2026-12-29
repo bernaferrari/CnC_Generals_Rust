@@ -254,7 +254,7 @@ impl ProjectileDefinitions {
         let mut geometry_template = super::ThingTemplate::new(name);
         super::GameLogic::apply_authored_geometry(&mut geometry_template, definition);
         self.geometry
-            .insert(name.to_owned(), geometry_template.geometry_info);
+            .insert(name.to_owned(), geometry_template.geometry.geometry_info);
         let mut text = format!("Object {name}\n");
         let mut behaviors = Vec::new();
         let mut missile_launch = None;
@@ -495,7 +495,7 @@ mod tests {
             )
             .is_err()
         );
-        game.frame = 10;
+        game.timing.frame = 10;
         let source = game
             .create_object_for_player("ProfileSource", 0, Vec3::ZERO)
             .unwrap();
@@ -505,7 +505,7 @@ mod tests {
         let admitted = game.host_object(source).unwrap();
         assert_eq!(admitted.selected_projectile_name(0), Some("SameMissile"));
         let weapon = admitted
-            .weapon
+            .armament.weapon
             .as_ref()
             .expect("real factory must instantiate supplied native row");
         assert_eq!(weapon.damage, 20.0);
@@ -515,13 +515,13 @@ mod tests {
             "factory instantiation must use its receiving frame"
         );
         // Advance this receiving match independently of the peer match clock.
-        game.frame = 40;
+        game.timing.frame = 40;
         (game, source, target)
     }
     #[test]
     fn native_shot_acceptance_captures_its_supplied_catalog_lifecycle() {
         let (mut owner, source, target) = world_with_kind_and_fuel(0, "NONE", 100);
-        let frame = owner.frame;
+        let frame = owner.timing.frame;
         let (_, pending) = owner
             .objects
             .get_mut(&source)
@@ -533,9 +533,9 @@ mod tests {
                 false,
                 frame,
                 Vec3::ZERO,
-                &mut owner.combat_system.fire_sound_loop_events,
+                &mut owner.weapons.combat_system.fire_sound_loop_events,
                 &mut owner.events.attack_events,
-                Some(&owner.combat_rules.projectile_definitions),
+                Some(&owner.rules.combat_rules.projectile_definitions),
                 &mut crate::game_logic::ObjectAudio::queue(&mut owner.queued_audio_events),
             )
             .expect("actual native factory weapon admission");
@@ -577,12 +577,12 @@ mod tests {
                 Vec3::new(10000., 0., 0.),
             );
             pending.shooter_id = source;
-            queue_projectile(&mut world.combat_system, pending);
+            queue_projectile(&mut world.weapons.combat_system, pending);
             world.drain_pending_projectiles_into_combat();
         }
         let lifecycle = |world: &GameLogic| {
             world
-                .combat_system
+                .weapons.combat_system
                 .projectiles_snapshot()
                 .last()
                 .unwrap()
@@ -616,9 +616,9 @@ mod tests {
         let mut absent =
             lifecycle_test_pending_projectile("PatriotMissile", None, Vec3::new(10000., 0., 0.));
         absent.shooter_id = source;
-        queue_projectile(&mut owner.combat_system, absent);
+        queue_projectile(&mut owner.weapons.combat_system, absent);
         owner.drain_pending_projectiles_into_combat();
-        let flights = owner.combat_system.projectiles_snapshot();
+        let flights = owner.weapons.combat_system.projectiles_snapshot();
         assert_eq!(flights.len(), 1);
         assert_eq!(flights[0].projectile_object_name, "SameMissile");
     }
@@ -633,8 +633,8 @@ mod tests {
             .create_object_for_player("ProfileSource", 0, Vec3::ZERO)
             .unwrap();
         let object = owner.host_object(source).unwrap();
-        let before = object.weapon.as_ref().unwrap().clone();
-        let marker = object.firing.last_fire_frame;
+        let before = object.armament.weapon.as_ref().unwrap().clone();
+        let marker = object.armament.firing.last_fire_frame;
         assert_eq!(before.ammo, Some(2));
         // Weapon.cpp:397-405 resolves a nonempty but absent ProjectileObject
         // to NULL (after its content-error assert), and Weapon.cpp:998-1075
@@ -642,11 +642,11 @@ mod tests {
         // still accepted and committed; it is not rejected before ammo/effects.
         assert!(owner.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));
         let object = owner.host_object(source).unwrap();
-        let after = object.weapon.as_ref().unwrap();
+        let after = object.armament.weapon.as_ref().unwrap();
         assert_eq!(after.ammo, before.ammo.map(|ammo| ammo - 1));
         assert_ne!(after.last_fire_time, before.last_fire_time);
-        assert_ne!(object.firing.last_fire_frame, marker);
-        assert!(owner.combat_system.projectiles_snapshot().is_empty());
+        assert_ne!(object.armament.firing.last_fire_frame, marker);
+        assert!(owner.weapons.combat_system.projectiles_snapshot().is_empty());
     }
 
     #[test]
@@ -665,7 +665,7 @@ mod tests {
             .unwrap();
         let map_object = owner.host_object(map_id).unwrap();
         assert_eq!(map_object.selected_native_weapon_rule(0).unwrap().primary_damage, 0.0);
-        assert_eq!(map_object.weapon.as_ref().unwrap().damage, 0.0);
+        assert_eq!(map_object.armament.weapon.as_ref().unwrap().damage, 0.0);
         owner
             .apply_receiving_weapon_overrides(&[
                 "Weapon LocalProfileWeapon\n PrimaryDamage = 0\n End".into(),
@@ -683,7 +683,7 @@ mod tests {
         );
         assert_eq!(
             owner
-                .combat_rules.weapon_definition_base
+                .rules.combat_rules.weapon_definition_base
                 .as_ref()
                 .unwrap()
                 .get("localprofileweapon")
@@ -703,7 +703,7 @@ mod tests {
             300.0_f32 * (1.0_f32 / 30.0),
             "overrides inherit the receiving base row"
         );
-        assert_eq!(object.weapon.as_ref().unwrap().damage, 20.0);
+        assert_eq!(object.armament.weapon.as_ref().unwrap().damage, 20.0);
         let peer_id = peer
             .create_object_for_player("ProfileSource", 0, Vec3::ZERO)
             .unwrap();
@@ -752,14 +752,14 @@ mod tests {
         let rule = loaded.selected_native_weapon_rule(0).unwrap();
         assert_eq!(rule.primary_damage, 20.0);
         assert_eq!(rule.projectile_name, "SameMissile");
-        assert_eq!(loaded.weapon.as_ref().unwrap().suspend_fx_frame, 17);
+        assert_eq!(loaded.armament.weapon.as_ref().unwrap().suspend_fx_frame, 17);
         // The saved launch retains its original profile. A later launch uses
         // the receiving definitions, without rewriting the flight already saved.
         assert_eq!(
-            loaded.firing.last_fire_frame,
-            source_world.host_object(source).unwrap().firing.last_fire_frame
+            loaded.armament.firing.last_fire_frame,
+            source_world.host_object(source).unwrap().armament.firing.last_fire_frame
         );
-        let saved_projectiles = receiving.combat_system.projectiles_snapshot();
+        let saved_projectiles = receiving.weapons.combat_system.projectiles_snapshot();
         assert_eq!(saved_projectiles.len(), 1);
         let saved_id = saved_projectiles[0].id;
         let HostProjectileFlight::Missile(saved_flight) =
@@ -770,7 +770,7 @@ mod tests {
         assert_eq!(saved_flight.ignition_delay_frames, 0);
         assert!(receiving.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));
         let shot = receiving
-            .combat_system
+            .weapons.combat_system
             .projectiles_snapshot()
             .into_iter()
             .find(|shot| shot.id != saved_id)
@@ -781,7 +781,7 @@ mod tests {
         };
         assert_eq!(flight.ignition_delay_frames, 30);
         let HostProjectileFlight::Missile(profile) = &receiving
-            .combat_rules.projectile_definitions
+            .rules.combat_rules.projectile_definitions
             .get("SameMissile")
             .unwrap()
             .flight
@@ -799,8 +799,8 @@ mod tests {
         assert_eq!(target, peer_target);
         assert!(owner.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));
         assert!(peer.fire_owned_passive_weapon(peer_source, peer_target, 0, Vec3::ZERO));
-        let own = owner.combat_system.projectiles_snapshot().pop().unwrap();
-        let other = peer.combat_system.projectiles_snapshot().pop().unwrap();
+        let own = owner.weapons.combat_system.projectiles_snapshot().pop().unwrap();
+        let other = peer.weapons.combat_system.projectiles_snapshot().pop().unwrap();
         assert_eq!(own.projectile_object_name, "SameMissile");
         assert_eq!(own.speed, (300.0_f32 * (1.0_f32 / 30.0)) * 30.0);
         let HostProjectileFlight::Missile(own) = own.flight.as_ref().unwrap() else {
@@ -812,7 +812,7 @@ mod tests {
         assert_eq!(own.ignition_delay_frames, 0);
         assert_eq!(other.ignition_delay_frames, 30);
         owner.reset();
-        let profile = owner.combat_rules.projectile_definitions.get("SameMissile").unwrap();
+        let profile = owner.rules.combat_rules.projectile_definitions.get("SameMissile").unwrap();
         let HostProjectileFlight::Missile(flight) = &profile.flight else {
             panic!("retained immutable Missile profile")
         };
@@ -829,9 +829,9 @@ mod tests {
         let target = owner
             .create_object_for_player("ProfileTarget", 1, Vec3::new(30.0, 0.0, 0.0))
             .unwrap();
-        owner.frame = 40;
+        owner.timing.frame = 40;
         assert!(owner.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));
-        let shot = owner.combat_system.projectiles_snapshot().pop().unwrap();
+        let shot = owner.weapons.combat_system.projectiles_snapshot().pop().unwrap();
         let HostProjectileFlight::Missile(flight) = shot.flight.as_ref().unwrap() else {
             panic!("reset actual materialization")
         };
@@ -844,16 +844,16 @@ mod tests {
             .objects
             .get_mut(&target)
             .unwrap()
-            .upgrades.applied_upgrades
+            .armament.upgrades.applied_upgrades
             .insert("Upgrade_AmericaCountermeasures".into());
         assert!(owner.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));
         let state = owner
-            .countermeasures
+            .special_ops.countermeasures
             .get(target)
             .expect("launch report state");
-        assert_eq!(owner.countermeasures.total_reports(), 1);
+        assert_eq!(owner.special_ops.countermeasures.total_reports(), 1);
         assert_eq!(state.incoming_missiles, 1);
-        assert!(owner.combat_system.projectiles_snapshot()[0].cm_reported);
+        assert!(owner.weapons.combat_system.projectiles_snapshot()[0].cm_reported);
     }
 
     #[test]
@@ -864,15 +864,15 @@ mod tests {
                 let victim = owner.objects.get_mut(&target).unwrap();
                 if has_upgrade {
                     victim
-                        .upgrades.applied_upgrades
+                        .armament.upgrades.applied_upgrades
                         .insert("Upgrade_AmericaCountermeasures".into());
                 }
                 if supersonic {
-                    victim.locomotor.cur_locomotor_set = Some("SET_SUPERSONIC".into());
+                    victim.motion.locomotor.cur_locomotor_set = Some("SET_SUPERSONIC".into());
                 }
             }
             assert!(owner.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));
-            assert_eq!(owner.countermeasures.total_reports(), 0);
+            assert_eq!(owner.special_ops.countermeasures.total_reports(), 0);
         }
     }
 
@@ -884,23 +884,23 @@ mod tests {
         assert_eq!((source, target), (peer_source, peer_target));
         assert!(owner.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));
         assert!(peer.fire_owned_passive_weapon(peer_source, peer_target, 0, Vec3::ZERO));
-        assert!(owner.combat_system.projectiles_snapshot()[0].is_small_missile);
-        assert!(!peer.combat_system.projectiles_snapshot()[0].is_small_missile);
+        assert!(owner.weapons.combat_system.projectiles_snapshot()[0].is_small_missile);
+        assert!(!peer.weapons.combat_system.projectiles_snapshot()[0].is_small_missile);
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&owner).unwrap();
         let (mut receiving, _, _) = world_with_kind(0, "PROJECTILE BALLISTIC_MISSILE");
         builder
             .restore_from_snapshot(&saved, &mut receiving)
             .unwrap();
-        let old = receiving.combat_system.projectiles_snapshot()[0].id;
+        let old = receiving.weapons.combat_system.projectiles_snapshot()[0].id;
         assert!(
-            receiving.combat_system.projectiles_snapshot()[0].is_small_missile,
+            receiving.weapons.combat_system.projectiles_snapshot()[0].is_small_missile,
             "saved live projectile keeps accepted source kind"
         );
         assert!(receiving.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));
         assert!(
             !receiving
-                .combat_system
+                .weapons.combat_system
                 .projectiles_snapshot()
                 .iter()
                 .find(|shot| shot.id != old)

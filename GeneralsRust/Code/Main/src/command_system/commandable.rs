@@ -47,7 +47,7 @@ impl CommandableObject for Object {
     fn can_move(&self) -> bool {
         // Check if object has mobility
         matches!(
-            self.object_type,
+            self.identity.object_type,
             crate::game_logic::ObjectType::Vehicle
                 | crate::game_logic::ObjectType::Infantry
                 | crate::game_logic::ObjectType::Aircraft
@@ -56,8 +56,8 @@ impl CommandableObject for Object {
 
     fn can_attack(&self) -> bool {
         // Check if object has weapons
-        self.health.current > 0.0
-            && !matches!(self.object_type, crate::game_logic::ObjectType::Supply)
+        self.active_body_ledger.health.current > 0.0
+            && !matches!(self.identity.object_type, crate::game_logic::ObjectType::Supply)
     }
 
     fn can_construct(&self) -> bool {
@@ -75,7 +75,7 @@ impl CommandableObject for Object {
     }
 
     fn is_damaged(&self) -> bool {
-        self.health.current < self.max_health && self.health.current > 0.0
+        self.active_body_ledger.health.current < self.active_body_ledger.max_health && self.active_body_ledger.health.current > 0.0
     }
 
     fn is_injured(&self) -> bool {
@@ -83,7 +83,7 @@ impl CommandableObject for Object {
     }
 
     fn is_dead(&self) -> bool {
-        self.health.current <= 0.0
+        self.active_body_ledger.health.current <= 0.0
     }
 
     fn is_medical_facility(&self) -> bool {

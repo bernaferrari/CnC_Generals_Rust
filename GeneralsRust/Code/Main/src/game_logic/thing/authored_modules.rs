@@ -18,7 +18,7 @@ impl ThingTemplate {
     /// True when this template authors a behavior module of `class`
     /// (case-insensitive, as C++ INI module names are).
     pub(crate) fn authors_behavior_module(&self, class: &str) -> bool {
-        if let Some(template) = self.receiving_client_template.as_ref() {
+        if let Some(template) = self.draw.receiving_client_template.as_ref() {
             if template
                 .behavior_modules()
                 .iter()
@@ -27,7 +27,7 @@ impl ThingTemplate {
                 return true;
             }
         }
-        self.receiving_object_definition
+        self.modules.receiving_object_definition
             .as_deref()
             .is_some_and(|definition| {
                 definition
@@ -42,8 +42,8 @@ impl ThingTemplate {
     /// while the controlling player has completed `Upgrade_GLAWorkerShoes`,
     /// otherwise 0. A template without that module never boosts.
     pub(crate) fn worker_upgraded_supply_boost(&self, player_has_worker_shoes: bool) -> u32 {
-        if player_has_worker_shoes && self.worker_ai_update {
-            self.supply_truck_metadata
+        if player_has_worker_shoes && self.ai.worker_ai_update {
+            self.docking.supply_truck_metadata
                 .map_or(0, |metadata| metadata.upgraded_supply_boost)
         } else {
             0
@@ -52,7 +52,7 @@ impl ThingTemplate {
 
     /// First authored behavior module of `class` whose typed module data is `T`.
     pub(crate) fn authored_module_data<T: 'static>(&self, class: &str) -> Option<impl std::ops::Deref<Target = T> + '_> {
-        self.receiving_client_template
+        self.draw.receiving_client_template
             .as_ref()?
             .behavior_modules()
             .iter()
@@ -117,7 +117,7 @@ mod worker_boost_tests {
             )
             .unwrap();
 
-        let deposit_template = world.templates.get("TechOilDerrick").unwrap();
+        let deposit_template = world.definitions.templates.get("TechOilDerrick").unwrap();
         let values = crate::game_logic::host_oil_derrick::auto_deposit_values(
             deposit_template,
             crate::game_logic::host_oil_derrick::LEGACY_OIL_DERRICK_AUTO_DEPOSIT,
@@ -139,7 +139,7 @@ mod worker_boost_tests {
         );
         assert_eq!(missing_boost, 0);
 
-        let warehouse = world.templates.get("SupplyWarehouse").unwrap();
+        let warehouse = world.definitions.templates.get("SupplyWarehouse").unwrap();
         let rules = crate::game_logic::host_supply_gather::warehouse_healing_rules_for_template(
             warehouse,
         );
@@ -147,7 +147,7 @@ mod worker_boost_tests {
         assert_eq!(rules.pulse_interval_frames, 8);
         assert_eq!(rules.heal_amount, 7.5);
 
-        let empty = world.templates.get("EmptyWarehouse").unwrap();
+        let empty = world.definitions.templates.get("EmptyWarehouse").unwrap();
         let empty_rules =
             crate::game_logic::host_supply_gather::warehouse_healing_rules_for_template(empty);
         assert_eq!(empty_rules.suppression_frames, 0);

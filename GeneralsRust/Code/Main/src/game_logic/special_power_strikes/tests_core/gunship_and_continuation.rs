@@ -508,11 +508,11 @@ fn next_strike_selects_delivery_before_reading_targets() {
     let origin = Vec3::ZERO;
     let distant = Vec3::new(1_000.0, 0.0, 0.0);
     let strike = reg.get_mut(later).unwrap();
-    strike.ocl_points = vec![origin, distant];
-    strike.ocl_shell_frames = vec![200, 199];
+    strike.targets.points = vec![origin, distant];
+    strike.targets.shell_frames = vec![200, 199];
     let strike = reg.get_mut(earlier).unwrap();
-    strike.ocl_points = vec![origin, distant];
-    strike.ocl_shell_frames = vec![198, 199];
+    strike.targets.points = vec![origin, distant];
+    strike.targets.shell_frames = vec![198, 199];
 
     assert!(reg.plan_next_due_impact::<[(ObjectId, Vec3, Team, bool); 0]>(197, || {
         panic!("an idle strike must not observe the object roster")
@@ -547,8 +547,8 @@ fn independently_delayed_deliveries_are_not_a_formation_prefix() {
         let start = strike.impact_frame;
         // Distinct, widely separated epicenters make the damage consumer
         // identify which delivery was actually planned.
-        strike.ocl_points = vec![Vec3::new(0.0, 0.0, 0.0), Vec3::new(1000.0, 0.0, 0.0), Vec3::new(2000.0, 0.0, 0.0)];
-        strike.ocl_shell_frames = vec![start + 2, start, start];
+        strike.targets.points = vec![Vec3::new(0.0, 0.0, 0.0), Vec3::new(1000.0, 0.0, 0.0), Vec3::new(2000.0, 0.0, 0.0)];
+        strike.targets.shell_frames = vec![start + 2, start, start];
         let objects = [
             (ObjectId(2), Vec3::ZERO, Team::USA, true),
             (ObjectId(3), Vec3::new(1000.0, 0.0, 0.0), Team::USA, true),

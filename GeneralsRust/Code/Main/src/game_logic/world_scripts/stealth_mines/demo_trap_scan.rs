@@ -18,14 +18,14 @@ impl GameLogic {
         &mut self,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let epoch = self.visual_world_epoch;
+        let epoch = self.view.visual_world_epoch;
         let traps: Vec<(ObjectId, u64)> = self
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                let data = obj.mine_data.as_ref()?;
+                let data = obj.effects.mine_data.as_ref()?;
                 data.authored_demo_trap.as_ref()?;
-                Some((*id, obj.visual_object_generation))
+                Some((*id, obj.display.visual_object_generation))
             })
             .collect();
         for (id, birth) in traps {
@@ -61,11 +61,11 @@ impl GameLogic {
             return None;
         }
         let pos = trap.get_position();
-        let selected = trap.selected_weapon_slot();
+        let selected = trap.armament.selected_slot();
         let effectively_dead = trap.status.effectively_dead;
         let alive = trap.is_alive();
         let detonate_when_killed = effectively_dead && demo_trap_detonates_when_killed(trap);
-        let data = trap.mine_data.as_mut()?;
+        let data = trap.effects.mine_data.as_mut()?;
         // C++ m_detonated.
         if data.detonated {
             return None;
@@ -147,7 +147,7 @@ impl GameLogic {
             if candidate.is_kind_of(KindOf::Dozer)
                 && candidate.status.attacking
                 && candidate
-                    .selected_weapon_slot()
+                    .armament.selected_slot()
                     .is_some_and(|slot| candidate.slot_uses_disarm(slot))
             {
                 continue;

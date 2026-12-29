@@ -28,7 +28,7 @@ fn body_named(name: &str) -> Object {
         .add_damage_fx("ArmorCommitRules".into(), data);
     let mut template = ThingTemplate::new(name);
     template.set_health(100.);
-    template.armor_sets.push(HostArmorSet {
+    template.body.armor_sets.push(HostArmorSet {
         conditions: 0,
         armor: None,
         damage_fx: Some("ArmorCommitRules".into()),
@@ -55,9 +55,9 @@ fn selected_callback_sees_committed_throttle_and_reentry_without_definition_guar
                 &mut |victim, name, source| {
                     calls += 1;
                     assert_eq!(name, "FX_ArmorCommitMajor");
-                    assert_eq!(victim.last_damage_fx_done, Some(DamageType::Explosive));
+                    assert_eq!(victim.active_body_ledger.last_damage_fx_done, Some(DamageType::Explosive));
                     assert_eq!(
-                        victim.next_damage_fx_time, 130,
+                        victim.active_body_ledger.next_damage_fx_time, 130,
                         "CPP commits before executing nuggets"
                     );
                     assert!(source.is_none());
@@ -102,7 +102,7 @@ fn zero_amount_commits_without_dispatch_and_type_and_exact_expiry_follow_cpp() {
                 &mut receive,
             );
             assert_eq!(zero.as_deref(), Some("ArmorCommitRules"));
-            assert_eq!(victim.next_damage_fx_time, 130);
+            assert_eq!(victim.active_body_ledger.next_damage_fx_time, 130);
             assert!(
                 dispatch_armor_damage_fx_with_dispatch(
                     &mut victim,
@@ -125,7 +125,7 @@ fn zero_amount_commits_without_dispatch_and_type_and_exact_expiry_follow_cpp() {
                 )
                 .is_some()
             );
-            assert_eq!(victim.next_damage_fx_time, 131);
+            assert_eq!(victim.active_body_ledger.next_damage_fx_time, 131);
             assert!(
                 dispatch_armor_damage_fx_with_dispatch(
                     &mut victim,
@@ -163,7 +163,7 @@ fn unsigned_throttle_wrap_uses_original_addition_and_original_comparison() {
             let mut receive = |victim: &mut Object, _: &str, _: Option<&HostDamageFxVictim>| {
                 count += 1;
                 assert!(
-                    victim.next_damage_fx_time < 30,
+                    victim.active_body_ledger.next_damage_fx_time < 30,
                     "unsigned time must wrap, not saturate"
                 );
             };
@@ -175,7 +175,7 @@ fn unsigned_throttle_wrap_uses_original_addition_and_original_comparison() {
                 None,
                 &mut receive,
             );
-            assert_eq!(victim.next_damage_fx_time, 25);
+            assert_eq!(victim.active_body_ledger.next_damage_fx_time, 25);
             // CPP compares the unsigned values directly; do not silently replace
             // it with a different wrap-aware deadline policy during this port.
             assert!(
@@ -200,7 +200,7 @@ fn unsigned_throttle_wrap_uses_original_addition_and_original_comparison() {
                 )
                 .is_some()
             );
-            assert_eq!(victim.next_damage_fx_time, 26);
+            assert_eq!(victim.active_body_ledger.next_damage_fx_time, 26);
             assert_eq!(count, 2);
         },
     );
@@ -246,7 +246,7 @@ fn standalone_hive_dispatches_hull_damage_fx() {
                     &mut receive,
                 );
                 application.finish_standalone_with_body_fx(&mut hive, None, &false, &mut receive);
-                assert_eq!(hive.health.current, 95.);
+                assert_eq!(hive.active_body_ledger.health.current, 95.);
             }
         },
     );
@@ -296,8 +296,8 @@ fn no_view_armor_fx_uses_session_audio_even_with_a_registered_standalone_runtime
             ] {
                 let mut fx = FXList::new("FX_ArmorCommitMajor".into());
                 fx.add_nugget(FXNugget::Sound { name: sound.into() });
-                world.world_services.common().ini.fx_list.write().add_fx_list(fx);
-                world.world_services.shroud().lock().unwrap()
+                world.services.world_services.common().ini.fx_list.write().add_fx_list(fx);
+                world.services.world_services.shroud().lock().unwrap()
                     .set_host_object_shroud_status(1, id, visibility);
             }
             let mut audio = SessionAudio::default();
@@ -314,7 +314,7 @@ fn no_view_armor_fx_uses_session_audio_even_with_a_registered_standalone_runtime
                     &game_engine::common::random_value::SessionRandom::default(),
                     &damage_fx,
                     Some(1),
-                    &owner.world_services,
+                    &owner.services.world_services,
                 );
                 assert!(gamelogic::helpers::host_fx_object_pose(id).is_none());
             });
@@ -327,7 +327,7 @@ fn no_view_armor_fx_uses_session_audio_even_with_a_registered_standalone_runtime
             assert_eq!(requests[0].object_id, None);
             assert_eq!(runtime.0.load(Ordering::Relaxed), 0);
             assert!(owner.with_own_services(|| gamelogic::helpers::host_fx_object_pose(id)).is_none());
-            assert_eq!(victim.next_damage_fx_time, 130);
+            assert_eq!(victim.active_body_ledger.next_damage_fx_time, 130);
         },
     );
 }
@@ -353,7 +353,7 @@ fn no_view_armor_fx_queues_visible_sound_in_the_receiving_session() {
                 let mut fx = FXList::new("FX_ArmorCommitMajor".into());
                 fx.add_nugget(FXNugget::Sound { name: "NoSound".into() });
                 fx.add_nugget(FXNugget::Sound { name: sound.into() });
-                world.world_services.common().ini.fx_list.write().add_fx_list(fx);
+                world.services.world_services.common().ini.fx_list.write().add_fx_list(fx);
             }
             let mut audio = SessionAudio::default();
             let random = game_engine::common::random_value::SessionRandom::default();
@@ -362,7 +362,7 @@ fn no_view_armor_fx_queues_visible_sound_in_the_receiving_session() {
                     (100, ObjectShroudStatus::Clear),
                     (130, ObjectShroudStatus::Fogged),
                 ] {
-                    owner.world_services.shroud().lock().unwrap()
+                    owner.services.world_services.shroud().lock().unwrap()
                         .set_host_object_shroud_status(1, victim.id.0, shroud);
                     GameLogic::execute_body_state_fx_without_view(
                         &mut victim,
@@ -376,7 +376,7 @@ fn no_view_armor_fx_queues_visible_sound_in_the_receiving_session() {
                         &random,
                         &damage_fx,
                         Some(1),
-                        &owner.world_services,
+                        &owner.services.world_services,
                     );
                     victim.set_position(glam::Vec3::new(1.0, 2.0, 3.0));
                     victim.owner_player_id = Some(3);
@@ -389,9 +389,9 @@ fn no_view_armor_fx_queues_visible_sound_in_the_receiving_session() {
             assert_eq!(requests[0].player_index, Some(2));
             assert_eq!(requests[0].object_id, None);
             assert!(requests[0].script_audio_policy.is_some());
-            assert_eq!(victim.next_damage_fx_time, 160);
-            assert!(owner.world_services.common().system.the_audio.lock().unwrap().is_none());
-            assert!(peer.world_services.common().system.the_audio.lock().unwrap().is_none());
+            assert_eq!(victim.active_body_ledger.next_damage_fx_time, 160);
+            assert!(owner.services.world_services.common().system.the_audio.lock().unwrap().is_none());
+            assert!(peer.services.world_services.common().system.the_audio.lock().unwrap().is_none());
         },
     );
 }
@@ -421,9 +421,9 @@ fn detached_phase_fx_queues_receiving_sound_with_cpp_visibility_and_identity() {
                 for name in names {
                     fx.add_nugget(FXNugget::Sound { name: name.into() });
                 }
-                world.world_services.common().ini.fx_list.write().add_fx_list(fx);
+                world.services.world_services.common().ini.fx_list.write().add_fx_list(fx);
             }
-            let shroud = owner.world_services.shroud_control();
+            let shroud = owner.services.world_services.shroud_control();
             shroud.init_grid(500., 500.).unwrap();
             shroud.reveal(&glam::Vec3::new(100., 130., 7.), 15., 0b10).unwrap();
             let random = game_engine::common::random_value::SessionRandom::default();
@@ -437,7 +437,7 @@ fn detached_phase_fx_queues_receiving_sound_with_cpp_visibility_and_identity() {
                     (ObjectShroudStatus::PartialClear, false, Some(0)),
                     (ObjectShroudStatus::Clear, true, None),
                 ] {
-                    owner.world_services.shroud().lock().unwrap()
+                    owner.services.world_services.shroud().lock().unwrap()
                         .set_host_object_shroud_status(1, victim.id.0, status);
                     GameLogic::execute_body_state_fx_without_view(
                         &mut victim,
@@ -450,7 +450,7 @@ fn detached_phase_fx_queues_receiving_sound_with_cpp_visibility_and_identity() {
                         &random,
                         &damage_fx,
                         viewer,
-                        &owner.world_services,
+                        &owner.services.world_services,
                     );
                 }
                 assert!(gamelogic::helpers::host_fx_object_pose(victim.id.0).is_none());

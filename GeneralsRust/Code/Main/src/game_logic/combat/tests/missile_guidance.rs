@@ -130,12 +130,12 @@ fn countermeasure_dispatch_respects_following_goal_and_tracks_real_flare_loss() 
         let mut objects = crate::game_logic::HostObjectStore::new();
         let mut victim = make_obj("Aircraft", aircraft, Team::USA,
             Vec3::new(1000.0, 10.0, 0.0), &[KindOf::Aircraft], 0.0);
-        victim.upgrades.applied_upgrades.insert("Upgrade_AmericaCountermeasures".into());
+        victim.armament.upgrades.applied_upgrades.insert("Upgrade_AmericaCountermeasures".into());
         objects.insert(aircraft, victim);
         let mut decoy = make_obj("CountermeasureFlare", flare, Team::USA,
             Vec3::new(1000.0, 10.0, 5.0), &[], 0.0);
-        decoy.payload.countermeasure_flare = true;
-        decoy.producer_id = Some(aircraft);
+        decoy.effects.payload.countermeasure_flare = true;
+        decoy.work.producer_id = Some(aircraft);
         objects.insert(flare, decoy);
         let mut registry = CountermeasuresRegistry::new();
         registry.record_flare_id(aircraft, flare);

@@ -15,10 +15,10 @@ fn make_world_at(position: Vec3) -> (GameLogic, ObjectId, ObjectId) {
     for (name, radius) in [("Large", 10.0), ("Small", 2.0)] {
         let mut unit = ThingTemplate::new(name);
         unit.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        unit.geometry_info.geom_type = HostGeometryType::Sphere;
-        unit.geometry_info.major_radius = radius;
-        unit.geometry_info.authored = true;
-        world.templates.insert(name.into(), unit);
+        unit.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+        unit.geometry.geometry_info.major_radius = radius;
+        unit.geometry.geometry_info.authored = true;
+        world.definitions.templates.insert(name.into(), unit);
     }
     let large = world
         .create_object_for_player("Large", 0, position)

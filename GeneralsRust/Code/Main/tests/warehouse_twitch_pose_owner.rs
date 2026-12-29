@@ -74,11 +74,11 @@ fn world(map: &Path) -> GameLogic {
         authored: true,
     };
     let truck = world
-        .templates
+        .definitions.templates
         .get_mut("TwitchTruck")
         .expect("truck template");
-    truck.geometry_info = geometry;
-    truck.supply_truck_metadata = Some(SupplyTruckMetadata {
+    truck.geometry.geometry_info = geometry;
+    truck.docking.supply_truck_metadata = Some(SupplyTruckMetadata {
         max_boxes: 4,
         warehouse_scan_distance: 100.0,
         warehouse_delay_frames: 0,
@@ -86,12 +86,12 @@ fn world(map: &Path) -> GameLogic {
         upgraded_supply_boost: 0,
     });
     let warehouse = world
-        .templates
+        .definitions.templates
         .get_mut("TwitchWarehouse")
         .expect("warehouse template");
-    warehouse.geometry_info = geometry;
-    warehouse.dock_kind = DockKind::SupplyWarehouse;
-    warehouse.dock_starting_boxes = Some(WAREHOUSE_STOCK);
+    warehouse.geometry.geometry_info = geometry;
+    warehouse.docking.dock_kind = DockKind::SupplyWarehouse;
+    warehouse.docking.dock_starting_boxes = Some(WAREHOUSE_STOCK);
 
     world
 }
@@ -114,14 +114,14 @@ fn prepare_world(mut world: GameLogic) -> (GameLogic, ObjectId) {
     let frame = world.get_frame();
     {
         let object = world.host_object_mut(truck).unwrap();
-        object.target = Some(warehouse);
-        object.supply.truck_state = SupplyTruckState::DockingWarehouse;
+        object.targeting.target = Some(warehouse);
+        object.work.supply.truck_state = SupplyTruckState::DockingWarehouse;
         // The authored action delay makes the first tick wait; the step
         // runs at the pre-increment frame, so frame + 1 is due on the
         // second update.
-        object.supply.next_dock_action_frame = frame + 1;
+        object.work.supply.next_dock_action_frame = frame + 1;
     }
-    world.host_object_mut(warehouse).unwrap().docking.active_docker = Some(truck);
+    world.host_object_mut(warehouse).unwrap().work.docking.active_docker = Some(truck);
     (world, truck)
 }
 
@@ -170,10 +170,10 @@ fn live_warehouse_twitch_updates_only_the_receiving_world_trigger() {
             logic
                 .host_object(ObjectId(1))
                 .unwrap()
-                .supply.drawable_boxes,
+                .work.supply.drawable_boxes,
             WAREHOUSE_STOCK
         );
-        assert_eq!(logic.host_object(truck).unwrap().supply.drawable_boxes, 0);
+        assert_eq!(logic.host_object(truck).unwrap().work.supply.drawable_boxes, 0);
         let snapshot = SnapshotBuilder::new().create_world_snapshot(logic).unwrap();
         assert_eq!(
             snapshot.logic_rng_seed_words, initial,
@@ -187,7 +187,7 @@ fn live_warehouse_twitch_updates_only_the_receiving_world_trigger() {
         // leave every box with the warehouse.
         assert_eq!(logic.update_with_dt(1.0 / 30.0).steps_run, 1);
         assert_eq!(
-            logic.host_object(ObjectId(1)).unwrap().docking.active_docker,
+            logic.host_object(ObjectId(1)).unwrap().work.docking.active_docker,
             None,
             "the failed dock action must release the holder claim"
         );
@@ -204,10 +204,10 @@ fn live_warehouse_twitch_updates_only_the_receiving_world_trigger() {
             logic
                 .host_object(ObjectId(1))
                 .unwrap()
-                .supply.drawable_boxes,
+                .work.supply.drawable_boxes,
             WAREHOUSE_STOCK
         );
-        assert_eq!(logic.host_object(truck).unwrap().supply.drawable_boxes, 0);
+        assert_eq!(logic.host_object(truck).unwrap().work.supply.drawable_boxes, 0);
         let snapshot = SnapshotBuilder::new().create_world_snapshot(logic).unwrap();
         assert_eq!(
             snapshot.logic_rng_seed_words, expected_words,

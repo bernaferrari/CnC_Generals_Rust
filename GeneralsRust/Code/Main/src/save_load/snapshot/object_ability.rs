@@ -60,18 +60,18 @@ impl ObjectAbilitySnapshot {
             }
             _ => None,
         };
-        let charge_plant_unpack = object.interactions.charge_plant_unpack_remaining_seconds.or_else(|| {
+        let charge_plant_unpack = object.abilities.interactions.charge_plant_unpack_remaining_seconds.or_else(|| {
             plant_channel
                 .filter(|channel| channel.phase == SpecialAbilityPhase::Unpacking)
                 .map(|channel| channel.remaining_seconds)
         });
-        (object.interactions.capture_channel.is_some()
-            || object.interactions.capture_flash_phase.to_bits() != 0
+        (object.abilities.interactions.capture_channel.is_some()
+            || object.abilities.interactions.capture_flash_phase.to_bits() != 0
             || charge_plant_unpack.is_some()
             || plant_channel.is_some()
             || pending_plant.is_some())
         .then_some(Self {
-            capture_flash_phase: object.interactions.capture_flash_phase,
+            capture_flash_phase: object.abilities.interactions.capture_flash_phase,
             charge_plant_unpack,
             plant_channel,
             pending_plant,
@@ -87,8 +87,8 @@ impl ObjectAbilitySnapshot {
             world.hero_abilities_mut().set_ability_channel(id, channel);
         }
         if let Some(object) = world.host_object_mut(id) {
-            object.interactions.capture_flash_phase = self.capture_flash_phase;
-            object.interactions.charge_plant_unpack_remaining_seconds = self.charge_plant_unpack.or_else(|| {
+            object.abilities.interactions.capture_flash_phase = self.capture_flash_phase;
+            object.abilities.interactions.charge_plant_unpack_remaining_seconds = self.charge_plant_unpack.or_else(|| {
                 self.plant_channel
                     .filter(|channel| channel.phase == SpecialAbilityPhase::Unpacking)
                     .map(|channel| channel.remaining_seconds)
@@ -143,7 +143,7 @@ impl ObjectLifecycleSnapshot {
 }
 
 pub(super) fn restore_hijacker(id: ObjectId, saved: HijackerState, world: &mut GameLogic) {
-    let frame = world.frame;
+    let frame = world.timing.frame;
     let vehicle_alive = saved.vehicle_id.is_some_and(|vehicle| {
         world
             .host_object(vehicle)
@@ -164,7 +164,7 @@ pub(super) fn restore_hijacker(id: ObjectId, saved: HijackerState, world: &mut G
             partition,
         );
     }
-    object.interactions.hijacker = saved.into();
+    object.abilities.interactions.hijacker = saved.into();
 }
 
 fn corrupted(message: &str) -> SaveLoadError {
@@ -225,38 +225,38 @@ mod tests {
         source
             .host_object_mut(idle_ranger_id)
             .unwrap()
-            .interactions.capture_flash_phase = 0.75;
+            .abilities.interactions.capture_flash_phase = 0.75;
 
-        let frame = source.frame;
+        let frame = source.timing.frame;
         {
             let (ranger, audio) = source
                 .host_object_and_audio_events_mut(ranger_id)
                 .expect("ranger");
-            ranger.interactions.capture_channel = Some(CaptureChannelState {
+            ranger.abilities.interactions.capture_channel = Some(CaptureChannelState {
                 phase: CaptureChannelPhase::Preparing,
                 remaining_seconds: 1.25,
             });
-            ranger.interactions.capture_flash_phase = 1.75;
+            ranger.abilities.interactions.capture_flash_phase = 1.75;
             ranger.set_ai_state(
                 AIState::Capturing,
                 frame,
                 &mut crate::game_logic::ObjectAudio::queue(audio),
             );
             ranger.set_status_using_ability(true);
-            ranger.target = Some(barracks_id);
+            ranger.targeting.target = Some(barracks_id);
         }
         {
             let (burton, audio) = source
                 .host_object_and_audio_events_mut(burton_id)
                 .expect("burton");
-            burton.interactions.charge_plant_unpack_remaining_seconds = Some(2.2);
+            burton.abilities.interactions.charge_plant_unpack_remaining_seconds = Some(2.2);
             burton.set_ai_state(
                 AIState::SpecialAbility,
                 frame,
                 &mut crate::game_logic::ObjectAudio::queue(audio),
             );
             burton.set_status_using_ability(true);
-            burton.target = Some(barracks_id);
+            burton.targeting.target = Some(barracks_id);
         }
         source.queue_pending_special_ability(
             burton_id,
@@ -288,7 +288,7 @@ mod tests {
 
         let loaded_ranger = restored.host_object(ranger_id).expect("restored ranger");
         assert_eq!(
-            loaded_ranger.interactions.capture_channel,
+            loaded_ranger.abilities.interactions.capture_channel,
             Some(CaptureChannelState {
                 phase: CaptureChannelPhase::Preparing,
                 remaining_seconds: 1.25,
@@ -300,14 +300,14 @@ mod tests {
             "IS_USING_ABILITY must survive with the capture channel"
         );
         assert_eq!(loaded_ranger.ai_state(), AIState::Capturing);
-        assert_eq!(loaded_ranger.interactions.capture_flash_phase, 1.75);
+        assert_eq!(loaded_ranger.abilities.interactions.capture_flash_phase, 1.75);
         let idle_ranger = restored.host_object(idle_ranger_id).unwrap();
-        assert!(idle_ranger.interactions.capture_channel.is_none());
-        assert_eq!(idle_ranger.interactions.capture_flash_phase, 0.75);
+        assert!(idle_ranger.abilities.interactions.capture_channel.is_none());
+        assert_eq!(idle_ranger.abilities.interactions.capture_flash_phase, 0.75);
 
         let loaded_burton = restored.host_object(burton_id).expect("restored burton");
         assert_eq!(
-            loaded_burton.interactions.charge_plant_unpack_remaining_seconds,
+            loaded_burton.abilities.interactions.charge_plant_unpack_remaining_seconds,
             Some(2.2),
             "m_animFrames charge-plant unpack must survive load"
         );
@@ -336,12 +336,12 @@ mod tests {
         hijacker
             .add_kind_of(crate::game_logic::KindOf::Infantry)
             .add_kind_of(crate::game_logic::KindOf::Selectable);
-        source.templates.insert("GLAHijacker".to_string(), hijacker);
+        source.definitions.templates.insert("GLAHijacker".to_string(), hijacker);
         let mut tank = ThingTemplate::new("AmericaTankCrusader");
         tank.add_kind_of(crate::game_logic::KindOf::Vehicle)
             .add_kind_of(crate::game_logic::KindOf::Selectable);
         source
-            .templates
+            .definitions.templates
             .insert("AmericaTankCrusader".to_string(), tank);
         source.add_player(Player::new(0, Team::GLA, "GLA", true));
 
@@ -351,7 +351,7 @@ mod tests {
         let vid = source
             .create_object("AmericaTankCrusader", Team::GLA, Vec3::new(8.0, 0.0, 6.0))
             .expect("tank");
-        let frame = source.frame;
+        let frame = source.timing.frame;
         {
             let (tank, _, audio, partition) = source
                 .host_object_attack_audio_partition_mut(vid)
@@ -376,8 +376,8 @@ mod tests {
         }
         {
             let rider = source.host_object_mut(hid).expect("hijacker");
-            rider.interactions.hijacker.was_airborne = true;
-            rider.interactions.hijacker.eject_pos = Some([8.0, 4.0, 6.0]);
+            rider.abilities.interactions.hijacker.was_airborne = true;
+            rider.abilities.interactions.hijacker.eject_pos = Some([8.0, 4.0, 6.0]);
         }
 
         let builder = super::super::SnapshotBuilder::new();
@@ -387,19 +387,19 @@ mod tests {
 
         let mut restored = GameLogic::new();
         restored.add_player(Player::new(0, Team::GLA, "GLA", true));
-        restored.templates = source.templates.clone();
+        restored.definitions.templates = source.definitions.templates.clone();
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
 
         let loaded = restored.host_object(hid).expect("restored hijacker");
-        assert_eq!(loaded.interactions.hijacker.vehicle_id, Some(vid));
-        assert!(loaded.interactions.hijacker.in_vehicle);
-        assert!(loaded.interactions.hijacker.update_active);
-        assert!(loaded.interactions.hijacker.was_airborne);
-        assert_eq!(loaded.interactions.hijacker.eject_pos, Some([8.0, 4.0, 6.0]));
+        assert_eq!(loaded.abilities.interactions.hijacker.vehicle_id, Some(vid));
+        assert!(loaded.abilities.interactions.hijacker.in_vehicle);
+        assert!(loaded.abilities.interactions.hijacker.update_active);
+        assert!(loaded.abilities.interactions.hijacker.was_airborne);
+        assert_eq!(loaded.abilities.interactions.hijacker.eject_pos, Some([8.0, 4.0, 6.0]));
         assert!(
-            loaded.status.masked && loaded.appearance.drawable_hidden,
+            loaded.status.masked && loaded.display.appearance.drawable_hidden,
             "hidden rider residual must be reapplied after load"
         );
         let tank = restored.host_object(vid).expect("restored tank");

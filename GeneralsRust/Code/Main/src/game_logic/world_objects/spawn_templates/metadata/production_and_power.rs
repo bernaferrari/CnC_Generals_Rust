@@ -26,21 +26,21 @@ pub(super) fn apply_authored_supply_truck_metadata(
                 || class.eq_ignore_ascii_case("WorkerAIUpdate")
         })
         .collect();
-    template.worker_ai_update = matches!(
+    template.ai.worker_ai_update = matches!(
         modules.as_slice(),
         [module] if module.class_name.eq_ignore_ascii_case("WorkerAIUpdate")
     );
     let [module] = modules.as_slice() else {
-        template.supply_truck_metadata = None;
-        template.supplies_depleted_voice.clear();
+        template.docking.supply_truck_metadata = None;
+        template.audio.supplies_depleted_voice.clear();
         return;
     };
-    template.supplies_depleted_voice = module
+    template.audio.supplies_depleted_voice = module
         .attribute("SuppliesDepletedVoice")
         .unwrap_or("")
         .trim()
         .to_string();
-    template.supply_truck_metadata = Some(SupplyTruckMetadata {
+    template.docking.supply_truck_metadata = Some(SupplyTruckMetadata {
         max_boxes: module
             .attribute("MaxBoxes")
             .and_then(parse_trimmed::<i32>)
@@ -85,7 +85,7 @@ pub(super) fn apply_authored_production_exit_metadata(
                 .class_name
                 .eq_ignore_ascii_case("SupplyCenterProductionExitUpdate")
     }) else {
-        template.production_exit_metadata = None;
+        template.construction.production_exit_metadata = None;
         return;
     };
 
@@ -160,7 +160,7 @@ pub(super) fn apply_authored_production_exit_metadata(
             }),
         }
     })();
-    template.production_exit_metadata = metadata;
+    template.construction.production_exit_metadata = metadata;
 }
 
 /// C++ Create modules authored on the Object INI (not template-name heuristics).
@@ -175,7 +175,7 @@ pub(super) fn apply_authored_create_modules(
             .any(|module| module.class_name.eq_ignore_ascii_case(class_name))
     };
 
-    template.grant_upgrade_creates = definition
+    template.upgrades.grant_upgrade_creates = definition
         .behavior_modules
         .iter()
         .filter(|module| module.class_name.eq_ignore_ascii_case("GrantUpgradeCreate"))
@@ -194,7 +194,7 @@ pub(super) fn apply_authored_create_modules(
         })
         .collect();
 
-    template.lock_weapon_slot = definition.behavior_modules.iter().find_map(|module| {
+    template.weapons.lock_weapon_slot = definition.behavior_modules.iter().find_map(|module| {
         if !module.class_name.eq_ignore_ascii_case("LockWeaponCreate") {
             return None;
         }
@@ -211,10 +211,10 @@ pub(super) fn apply_authored_create_modules(
         }
     });
 
-    template.has_preorder_create = has_module("PreorderCreate");
-    template.has_special_power_create = has_module("SpecialPowerCreate");
-    template.has_supply_center_create = has_module("SupplyCenterCreate");
-    template.has_supply_warehouse_create = has_module("SupplyWarehouseCreate");
+    template.modules.has_preorder_create = has_module("PreorderCreate");
+    template.modules.has_special_power_create = has_module("SpecialPowerCreate");
+    template.modules.has_supply_center_create = has_module("SupplyCenterCreate");
+    template.modules.has_supply_warehouse_create = has_module("SupplyWarehouseCreate");
 }
 
 /// Retain the exact Object INI data C++ `OverchargeBehavior` consumes.
@@ -226,11 +226,11 @@ pub(super) fn apply_authored_overcharge_metadata(
 
     // `EnergyBonus` belongs to ThingTemplate rather than the Behavior; a
     // malformed present field rejects the whole live behavior.
-    template.energy_bonus = match GameLogic::object_definition_attr(definition, "energybonus") {
+    template.power_plant.energy_bonus = match GameLogic::object_definition_attr(definition, "energybonus") {
         Some(value) => match parse_cxx_int(&value) {
             Some(value) => Some(value),
             None => {
-                template.overcharge_behavior = None;
+                template.power_plant.overcharge_behavior = None;
                 return;
             }
         },
@@ -243,7 +243,7 @@ pub(super) fn apply_authored_overcharge_metadata(
         .filter(|module| module.class_name.eq_ignore_ascii_case("OverchargeBehavior"))
         .collect();
     let [module] = modules.as_slice() else {
-        template.overcharge_behavior = None;
+        template.power_plant.overcharge_behavior = None;
         return;
     };
 
@@ -263,7 +263,7 @@ pub(super) fn apply_authored_overcharge_metadata(
             )?,
         })
     };
-    template.overcharge_behavior = parse();
+    template.power_plant.overcharge_behavior = parse();
 }
 
 /// Retain the exact `PowerPlantUpdate` interface used by
@@ -280,11 +280,11 @@ pub(super) fn apply_authored_power_plant_update_metadata(
         .filter(|module| module.class_name.eq_ignore_ascii_case("PowerPlantUpdate"))
         .collect();
     let [module] = modules.as_slice() else {
-        template.power_plant_update = None;
+        template.power_plant.power_plant_update = None;
         return;
     };
 
-    template.power_plant_update = parse_optional_attr(
+    template.power_plant.power_plant_update = parse_optional_attr(
         module,
         "RodsExtendTime",
         parse_stripped_duration_frames_prefix,

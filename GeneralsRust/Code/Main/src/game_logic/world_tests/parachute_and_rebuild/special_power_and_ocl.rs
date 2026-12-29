@@ -31,12 +31,12 @@ fn tank_hunter_tnt_and_laser_howitzer_special_power() {
     logic.add_player(Player::new(0, Team::China, "China", true));
     let mut th = ThingTemplate::new("ChinaInfantryTankHunter");
     th.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("ChinaInfantryTankHunter".into(), th);
+    logic.definitions.templates.insert("ChinaInfantryTankHunter".into(), th);
     let mut structure = ThingTemplate::new("GLATunnelNetwork");
     // Retail GLATunnelNetwork authors Body/Contain = TunnelContain.
-    structure.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
+    structure.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
     structure.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("GLATunnelNetwork".into(), structure);
+    logic.definitions.templates.insert("GLATunnelNetwork".into(), structure);
 
     let src = logic
         .create_object(
@@ -66,7 +66,7 @@ fn tank_hunter_tnt_and_laser_howitzer_special_power() {
     let mut md = ThingTemplate::new("AmericaInfantryMissileDefender");
     md.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryMissileDefender".into(), md);
     let md_id = logic
         .create_object(
@@ -76,8 +76,8 @@ fn tank_hunter_tnt_and_laser_howitzer_special_power() {
         )
         .expect("md");
     if let Some(o) = logic.host_object_mut(md_id) {
-        o.weapon = Some(missile_defender_primary_weapon());
-        o.secondary_weapon = Some(missile_defender_laser_guided_weapon());
+        o.armament.weapon = Some(missile_defender_primary_weapon());
+        o.armament.secondary_weapon = Some(Box::new(missile_defender_laser_guided_weapon()));
     }
     // C++ SpecialAbilityUpdate.cpp:284-288 aborts
     // SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES vs KINDOF_STRUCTURE —
@@ -85,7 +85,7 @@ fn tank_hunter_tnt_and_laser_howitzer_special_power() {
     let mut buggy_t = ThingTemplate::new("GLAVehicleRocketBuggy");
     buggy_t.add_kind_of(KindOf::Vehicle).set_health(120.0);
     logic
-        .templates
+        .definitions.templates
         .insert("GLAVehicleRocketBuggy".into(), buggy_t);
     let enemy = logic
         .create_object(
@@ -114,11 +114,11 @@ fn missile_defender_laser_guided_spawns_laser_beam_object() {
     let mut md = ThingTemplate::new("AmericaInfantryMissileDefender");
     md.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryMissileDefender".into(), md);
     let mut tgt_t = ThingTemplate::new("AmericaTankCrusader");
     tgt_t.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    logic.templates.insert("AmericaTankCrusader".into(), tgt_t);
+    logic.definitions.templates.insert("AmericaTankCrusader".into(), tgt_t);
 
     let shooter = logic
         .create_object(
@@ -129,8 +129,8 @@ fn missile_defender_laser_guided_spawns_laser_beam_object() {
         .unwrap();
     {
         let o = logic.host_object_mut(shooter).unwrap();
-        o.weapon = Some(missile_defender_primary_weapon());
-        o.secondary_weapon = Some(missile_defender_laser_guided_weapon());
+        o.armament.weapon = Some(missile_defender_primary_weapon());
+        o.armament.secondary_weapon = Some(Box::new(missile_defender_laser_guided_weapon()));
     }
     let target = logic
         .create_object("AmericaTankCrusader", Team::GLA, Vec3::new(100.0, 0.0, 0.0))
@@ -144,12 +144,12 @@ fn missile_defender_laser_guided_spawns_laser_beam_object() {
         .find(|(_, _, lifetime)| lifetime.kind == generals_sim::combat::laser_beam::LaserBeamKind::MissileDefender)
         .map(|(_, beam, _)| beam)
         .expect("LaserBeam special object");
-    assert_eq!(beam.template_name, LASER_GUIDED_SPECIAL_OBJECT);
-    assert_eq!(beam.producer_id, Some(shooter));
+    assert_eq!(beam.identity.template_name, LASER_GUIDED_SPECIAL_OBJECT);
+    assert_eq!(beam.work.producer_id, Some(shooter));
     let bid = beam.id;
     // Prep window expiry destroys residual LaserBeam.
-    logic.frame = logic
-        .frame
+    logic.timing.frame = logic
+        .timing.frame
         .saturating_add(LASER_GUIDED_BEAM_LIFETIME_FRAMES + 2);
     logic.update_missile_defender_laser_beam_objects();
     assert!(
@@ -172,13 +172,13 @@ fn missile_defender_laser_endpoints_follow_moving_target() {
     let mut md = ThingTemplate::new("AmericaInfantryMissileDefender");
     md.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryMissileDefender".into(), md);
     let mut tgt_t = ThingTemplate::new("AmericaTankCrusader");
     tgt_t.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    tgt_t.geometry_info.authored = true;
-    tgt_t.geometry_info.height = 20.0;
-    logic.templates.insert("AmericaTankCrusader".into(), tgt_t);
+    tgt_t.geometry.geometry_info.authored = true;
+    tgt_t.geometry.geometry_info.height = 20.0;
+    logic.definitions.templates.insert("AmericaTankCrusader".into(), tgt_t);
 
     let shooter = logic
         .create_object(
@@ -189,8 +189,8 @@ fn missile_defender_laser_endpoints_follow_moving_target() {
         .unwrap();
     {
         let o = logic.host_object_mut(shooter).unwrap();
-        o.weapon = Some(missile_defender_primary_weapon());
-        o.secondary_weapon = Some(missile_defender_laser_guided_weapon());
+        o.armament.weapon = Some(missile_defender_primary_weapon());
+        o.armament.secondary_weapon = Some(Box::new(missile_defender_laser_guided_weapon()));
     }
     let target = logic
         .create_object("AmericaTankCrusader", Team::GLA, Vec3::new(80.0, 0.0, 0.0))
@@ -198,7 +198,7 @@ fn missile_defender_laser_endpoints_follow_moving_target() {
 
     assert!(logic.activate_missile_defender_laser_guided(shooter, target));
     let first = logic
-        .weapon_fire.weapon_lasers
+        .weapons.weapon_fire.weapon_lasers
         .iter()
         .find(|l| l.from_id == shooter && l.to_id == Some(target))
         .map(|l| l.to_pos())
@@ -214,7 +214,7 @@ fn missile_defender_laser_endpoints_follow_moving_target() {
     }
     logic.update_laser_guided_channels(0.1);
     let second = logic
-        .weapon_fire.weapon_lasers
+        .weapons.weapon_fire.weapon_lasers
         .iter()
         .find(|l| l.from_id == shooter && l.to_id == Some(target))
         .map(|l| l.to_pos())
@@ -296,12 +296,12 @@ fn missile_defender_laser_trigger_sets_temporary_secondary_weapon_lock() {
     // Exhaust the 1000ms preparation window to reach the trigger tick.
     logic.update_laser_guided_channels(2.0);
     let o = logic.host_object(shooter).unwrap();
-    assert_eq!(o.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
-    assert_eq!(o.firing.weapon_lock_slot, 1);
-    assert_eq!(o.firing.active_weapon_slot, 1);
-    assert_eq!(o.target, Some(target));
+    assert_eq!(o.armament.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(o.armament.firing.weapon_lock_slot, 1);
+    assert_eq!(o.armament.firing.active_weapon_slot, 1);
+    assert_eq!(o.targeting.target, Some(target));
     assert_eq!(o.ai_state(), AIState::Attacking);
-    assert_eq!(peer.host_object(peer_shooter).unwrap().target, None);
+    assert_eq!(peer.host_object(peer_shooter).unwrap().targeting.target, None);
 }
 
 #[test]
@@ -322,8 +322,8 @@ fn missile_defender_laser_never_overrides_permanent_user_weapon_lock() {
         .unwrap();
     {
         let o = logic.host_object_mut(shooter).unwrap();
-        assert!(o.weapon_slot(0).is_some());
-        assert!(o.weapon_slot(1).is_some());
+        assert!(o.armament.slot(0).is_some());
+        assert!(o.armament.slot(1).is_some());
         assert!(o.set_weapon_lock(0, WeaponLockType::LockedPermanently));
     }
     let target = logic
@@ -333,10 +333,10 @@ fn missile_defender_laser_never_overrides_permanent_user_weapon_lock() {
     assert!(logic.activate_missile_defender_laser_guided(shooter, target));
     logic.update_laser_guided_channels(2.0);
     let o = logic.host_object(shooter).unwrap();
-    assert_eq!(o.firing.weapon_lock_type, WeaponLockType::LockedPermanently);
-    assert_eq!(o.firing.weapon_lock_slot, 0);
-    assert_eq!(o.firing.active_weapon_slot, 0, "user-locked slot must keep firing");
-    assert_eq!(o.target, Some(target), "attack order still issued");
+    assert_eq!(o.armament.firing.weapon_lock_type, WeaponLockType::LockedPermanently);
+    assert_eq!(o.armament.firing.weapon_lock_slot, 0);
+    assert_eq!(o.armament.firing.active_weapon_slot, 0, "user-locked slot must keep firing");
+    assert_eq!(o.targeting.target, Some(target), "attack order still issued");
 }
 
 #[test]
@@ -349,13 +349,13 @@ fn lotus_disable_laser_endpoints_follow_moving_vehicle() {
     let mut lotus = ThingTemplate::new("GLAInfantryBlackLotus");
     lotus.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("GLAInfantryBlackLotus".into(), lotus);
     let mut veh = ThingTemplate::new("AmericaTankCrusader");
     veh.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    veh.geometry_info.authored = true;
-    veh.geometry_info.height = 16.0;
-    logic.templates.insert("AmericaTankCrusader".into(), veh);
+    veh.geometry.geometry_info.authored = true;
+    veh.geometry.geometry_info.height = 16.0;
+    logic.definitions.templates.insert("AmericaTankCrusader".into(), veh);
 
     let caster = logic
         .create_object("GLAInfantryBlackLotus", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
@@ -366,7 +366,7 @@ fn lotus_disable_laser_endpoints_follow_moving_vehicle() {
     let (from, to) = logic
         .special_ability_laser_endpoints(caster, target)
         .expect("endpoints");
-    logic.weapon_fire.weapon_lasers.push(WeaponLaserBeam {
+    logic.weapons.weapon_fire.weapon_lasers.push(WeaponLaserBeam {
         laser_name: LOTUS_DISABLE_SPECIAL_OBJECT.to_string(),
         laser_bone_name: String::new(),
         from_id: caster,
@@ -377,10 +377,10 @@ fn lotus_disable_laser_endpoints_follow_moving_vehicle() {
         to_x: to.x,
         to_y: to.y,
         to_z: to.z,
-        expires_frame: logic.frame.saturating_add(180),
+        expires_frame: logic.timing.frame.saturating_add(180),
         scroll_offset: 0.0,
     });
-    let first = logic.weapon_fire.weapon_lasers[0].to_pos();
+    let first = logic.weapons.weapon_fire.weapon_lasers[0].to_pos();
     if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(target) {
         o.set_position_with_partition_owner(
             Vec3::new(90.0, 0.0, 25.0),
@@ -390,7 +390,7 @@ fn lotus_disable_laser_endpoints_follow_moving_vehicle() {
         );
     }
     assert!(logic.reinit_special_ability_laser(caster, target, None));
-    let second = logic.weapon_fire.weapon_lasers[0].to_pos();
+    let second = logic.weapons.weapon_fire.weapon_lasers[0].to_pos();
     assert!(
         (second.0 - first.0).abs() > 1.0 || (second.2 - first.2).abs() > 1.0,
         "Lotus BinaryDataStream end must follow the vehicle, got {first:?} then {second:?}"
@@ -422,7 +422,7 @@ fn missile_defender_laser_guided_special_locks_secondary() {
             glam::Vec3::new(0.0, 0.0, 0.0),
         )
         .expect("md");
-    assert!(logic.host_object(src).unwrap().weapon_slot(1).is_some());
+    assert!(logic.host_object(src).unwrap().armament.slot(1).is_some());
     let tgt = logic
         .create_object(
             "GLAInfantryRebel",
@@ -436,8 +436,8 @@ fn missile_defender_laser_guided_special_locks_secondary() {
         .update_ai(&[src, tgt], 1.1)
         .expect("receiving AI operation succeeds");
     let o = logic.host_object(src).unwrap();
-    assert_eq!(o.firing.active_weapon_slot, 1);
-    assert_eq!(o.target, Some(tgt));
+    assert_eq!(o.armament.firing.active_weapon_slot, 1);
+    assert_eq!(o.targeting.target, Some(tgt));
     assert!(logic.observations.combat.missile_defender_laser_specials >= 1);
     let _ = SpecialPowerType::MissileDefenderLaserGuided;
 }
@@ -454,11 +454,11 @@ fn missile_defender_laser_oor_click_approaches() {
     let mut md = ThingTemplate::new("AmericaInfantryMissileDefender");
     md.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryMissileDefender".into(), md);
     let mut enemy = ThingTemplate::new("GLAInfantryRebel");
     enemy.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("GLAInfantryRebel".into(), enemy);
+    logic.definitions.templates.insert("GLAInfantryRebel".into(), enemy);
     let src = logic
         .create_object(
             "AmericaInfantryMissileDefender",
@@ -467,8 +467,8 @@ fn missile_defender_laser_oor_click_approaches() {
         )
         .expect("md");
     if let Some(o) = logic.host_object_mut(src) {
-        o.weapon = Some(missile_defender_primary_weapon());
-        o.secondary_weapon = Some(missile_defender_laser_guided_weapon());
+        o.armament.weapon = Some(missile_defender_primary_weapon());
+        o.armament.secondary_weapon = Some(Box::new(missile_defender_laser_guided_weapon()));
     }
     let tgt = logic
         .create_object(
@@ -482,7 +482,7 @@ fn missile_defender_laser_oor_click_approaches() {
         "OOR laser click must start approach"
     );
     let ch = logic
-        .unit_abilities.hero_abilities
+        .special_ops.unit_abilities.hero_abilities
         .ability_channel(src)
         .copied()
         .expect("approach channel");
@@ -495,7 +495,7 @@ fn missile_defender_laser_oor_click_approaches() {
     let md = logic.host_object(src).unwrap();
     assert_eq!(md.ai_state(), AIState::SpecialAbility);
     assert!(
-        md.movement.target_position.is_some() || md.navigation.requested_destination.is_some(),
+        md.movement.target_position.is_some() || md.motion.navigation.requested_destination.is_some(),
         "must walk toward the laser target"
     );
 }
@@ -512,11 +512,11 @@ fn missile_defender_laser_persist_survives_attacking() {
     let mut md = ThingTemplate::new("AmericaInfantryMissileDefender");
     md.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryMissileDefender".into(), md);
     let mut enemy = ThingTemplate::new("GLAInfantryRebel");
     enemy.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("GLAInfantryRebel".into(), enemy);
+    logic.definitions.templates.insert("GLAInfantryRebel".into(), enemy);
     let src = logic
         .create_object(
             "AmericaInfantryMissileDefender",
@@ -525,8 +525,8 @@ fn missile_defender_laser_persist_survives_attacking() {
         )
         .expect("md");
     if let Some(o) = logic.host_object_mut(src) {
-        o.weapon = Some(missile_defender_primary_weapon());
-        o.secondary_weapon = Some(missile_defender_laser_guided_weapon());
+        o.armament.weapon = Some(missile_defender_primary_weapon());
+        o.armament.secondary_weapon = Some(Box::new(missile_defender_laser_guided_weapon()));
     }
     let tgt = logic
         .create_object(
@@ -541,7 +541,7 @@ fn missile_defender_laser_persist_survives_attacking() {
         .expect("receiving AI operation succeeds");
     assert!(logic.observations.combat.missile_defender_laser_specials >= 1);
     let ch = logic
-        .unit_abilities.hero_abilities
+        .special_ops.unit_abilities.hero_abilities
         .ability_channel(src)
         .copied()
         .expect("persist channel");
@@ -551,7 +551,7 @@ fn missile_defender_laser_persist_survives_attacking() {
         .update_ai(&[src, tgt], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
     assert!(
-        logic.unit_abilities.hero_abilities.ability_channel(src).is_some(),
+        logic.special_ops.unit_abilities.hero_abilities.ability_channel(src).is_some(),
         "CMD_FROM_AI Attacking must not abort PersistentPrepTime"
     );
 }
@@ -568,11 +568,11 @@ fn start_preparation_notifies_script_engine_triggered_only() {
     let mut md = ThingTemplate::new("AmericaInfantryMissileDefender");
     md.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryMissileDefender".into(), md);
     let mut enemy = ThingTemplate::new("GLAInfantryRebel");
     enemy.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("GLAInfantryRebel".into(), enemy);
+    logic.definitions.templates.insert("GLAInfantryRebel".into(), enemy);
     let src = logic
         .create_object(
             "AmericaInfantryMissileDefender",
@@ -581,8 +581,8 @@ fn start_preparation_notifies_script_engine_triggered_only() {
         )
         .expect("md");
     if let Some(o) = logic.host_object_mut(src) {
-        o.weapon = Some(missile_defender_primary_weapon());
-        o.secondary_weapon = Some(missile_defender_laser_guided_weapon());
+        o.armament.weapon = Some(missile_defender_primary_weapon());
+        o.armament.secondary_weapon = Some(Box::new(missile_defender_laser_guided_weapon()));
         o.owner_player_id = Some(0);
     }
     let tgt = logic
@@ -640,7 +640,7 @@ fn host_upgrade_complete_helix_nuke_bomb_tags_helix() {
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Aircraft)
         .set_health(400.0);
-    logic.templates.insert("ChinaHelix".into(), helix);
+    logic.definitions.templates.insert("ChinaHelix".into(), helix);
     let id = logic
         .create_object("ChinaHelix", Team::China, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("helix");
@@ -681,10 +681,10 @@ fn helix_nuke_bomb_maps_to_helix_napalm() {
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Aircraft)
         .set_health(400.0);
-    logic.templates.insert("ChinaHelix".into(), helix);
+    logic.definitions.templates.insert("ChinaHelix".into(), helix);
     let mut enemy = ThingTemplate::new("GLAInfantryRebel");
     enemy.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("GLAInfantryRebel".into(), enemy);
+    logic.definitions.templates.insert("GLAInfantryRebel".into(), enemy);
     let src = logic
         .create_object("ChinaHelix", Team::China, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("helix");
@@ -735,10 +735,10 @@ fn communications_download_maps_to_cia_intelligence() {
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let mut enemy = ThingTemplate::new("GLAInfantryRebel");
     enemy.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("GLAInfantryRebel".into(), enemy);
+    logic.definitions.templates.insert("GLAInfantryRebel".into(), enemy);
     let src = logic
         .create_object(
             "AmericaCommandCenter",
@@ -771,7 +771,7 @@ fn general_special_power_aliases_map_to_host() {
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let src = logic
         .create_object(
             "AmericaCommandCenter",
@@ -832,7 +832,7 @@ fn superweapon_crate_drop_spawns_ten_200_dollar_crates() {
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let src = logic
         .create_object(
             "AmericaCommandCenter",
@@ -850,13 +850,13 @@ fn superweapon_crate_drop_spawns_ten_200_dollar_crates() {
     // DeliverPayloadUpdate drops the crates in flight (DropDelay 300ms), so
     // advance the payload tick until the ten crates land.
     for _ in 0..600 {
-        logic.frame = logic.frame.saturating_add(1);
+        logic.timing.frame = logic.timing.frame.saturating_add(1);
         logic.update_deliver_payloads();
     }
     let crates = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.template_name.contains("200Dollar") && o.is_alive())
+        .filter(|o| o.identity.template_name.contains("200Dollar") && o.is_alive())
         .count();
     assert_eq!(crates as u32, SUPERWEAPON_CRATE_DROP_COUNT);
     let _ = SpecialPowerType::CrateDrop;
@@ -906,7 +906,7 @@ fn napalm_strike_and_general_paradrop_terror_cell_map_host() {
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    logic.templates.insert("ChinaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("ChinaCommandCenter".into(), cc);
     let src = logic
         .create_object(
             "ChinaCommandCenter",
@@ -923,13 +923,13 @@ fn napalm_strike_and_general_paradrop_terror_cell_map_host() {
             )
             .is_some()
     );
-    assert_eq!(logic.warheads.ocl_special_power_reg.last_ocl, NAPALM_STRIKE_OCL);
+    assert_eq!(logic.weapons.warheads.ocl_special_power_reg.last_ocl, NAPALM_STRIKE_OCL);
     assert_ne!(
-        logic.warheads.ocl_special_power_reg.last_ocl,
+        logic.weapons.warheads.ocl_special_power_reg.last_ocl,
         "SUPERWEAPON_DaisyCutter"
     );
     let spawned_daisy_b52 = logic.objects.registered_values().any(|o| {
-        o.template_name.contains("AmericaJetB52") || o.template_name.contains("DaisyCutterBomb")
+        o.identity.template_name.contains("AmericaJetB52") || o.identity.template_name.contains("DaisyCutterBomb")
     });
     assert!(
         !spawned_daisy_b52,
@@ -939,7 +939,7 @@ fn napalm_strike_and_general_paradrop_terror_cell_map_host() {
         logic
             .objects
             .registered_values()
-            .any(|o| o.template_name.contains("ChinaJetCargoPlane"))
+            .any(|o| o.identity.template_name.contains("ChinaJetCargoPlane"))
     );
     assert!(
         logic
@@ -985,7 +985,7 @@ fn black_market_and_dirty_nuke_queue_nuclear_missile() {
     sc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(4000.0);
-    logic.templates.insert("GLACommandCenter".into(), sc);
+    logic.definitions.templates.insert("GLACommandCenter".into(), sc);
     let src = logic
         .create_object(
             "GLACommandCenter",
@@ -1031,7 +1031,7 @@ fn airforce_carpet_bomb_forces_airforce_payload_tier() {
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    logic.templates.insert("ChinaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("ChinaCommandCenter".into(), cc);
     let src = logic
         .create_object(
             "ChinaCommandCenter",
@@ -1076,7 +1076,7 @@ fn early_china_carpet_bomb_forces_china_payload_tier() {
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let src = logic
         .create_object(
             "AmericaCommandCenter",
@@ -1131,13 +1131,13 @@ fn early_frenzy_and_emergency_repair_powers_activate() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::China, "China", true));
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .unlocked_sciences
         .insert("Early_SCIENCE_Frenzy1".to_string());
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .unlocked_sciences
@@ -1146,10 +1146,10 @@ fn early_frenzy_and_emergency_repair_powers_activate() {
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    logic.templates.insert("ChinaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("ChinaCommandCenter".into(), cc);
     let mut tank = ThingTemplate::new("ChinaTankBattleMaster");
     tank.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    logic.templates.insert("ChinaTankBattleMaster".into(), tank);
+    logic.definitions.templates.insert("ChinaTankBattleMaster".into(), tank);
     let src = logic
         .create_object(
             "ChinaCommandCenter",
@@ -1197,7 +1197,7 @@ fn early_leaflet_drop_queues_same_delay() {
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let src = logic
         .create_object(
             "AmericaCommandCenter",
@@ -1246,19 +1246,19 @@ fn host_upgrade_complete_fanaticism_does_not_map_to_nationalism() {
     logic.add_player(Player::new(0, Team::China, "China", true));
     let mut rg = ThingTemplate::new("ChinaInfantryRedguard");
     rg.add_kind_of(KindOf::Infantry).set_health(120.0);
-    logic.templates.insert("ChinaInfantryRedguard".into(), rg);
+    logic.definitions.templates.insert("ChinaInfantryRedguard".into(), rg);
     let id = logic
         .create_object_for_player("ChinaInfantryRedguard", 0, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("rg");
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .add_completed_upgrade(UPGRADE_FANATICISM);
     logic.evaluate_horde_morale_bonus(id);
     let obj = logic.host_object(id).unwrap();
-    assert!(!obj.bonuses.nationalism);
-    assert!(!obj.bonuses.fanaticism);
+    assert!(!obj.armament.bonuses.nationalism);
+    assert!(!obj.armament.bonuses.fanaticism);
 }
 
 #[test]
@@ -1282,10 +1282,10 @@ fn superweapon_cash_hack_science_tier_steals_amount() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::China, "China", true));
     logic.add_player(Player::new(1, Team::USA, "USA", false));
-    logic.players.get_mut(&0).unwrap().resources.supplies = 0;
-    logic.players.get_mut(&1).unwrap().resources.supplies = 10_000;
+    logic.roster.players.get_mut(&0).unwrap().resources.supplies = 0;
+    logic.roster.players.get_mut(&1).unwrap().resources.supplies = 10_000;
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .unlocked_sciences
@@ -1295,7 +1295,7 @@ fn superweapon_cash_hack_science_tier_steals_amount() {
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    logic.templates.insert("ChinaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("ChinaCommandCenter".into(), cc);
     let src = logic
         .create_object(
             "ChinaCommandCenter",
@@ -1309,8 +1309,8 @@ fn superweapon_cash_hack_science_tier_steals_amount() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSSupplyCenter)
         .set_health(2000.0);
-    depot.capturable = true;
-    logic.templates.insert("AmericaSupplyCenter".into(), depot);
+    depot.capture.capturable = true;
+    logic.definitions.templates.insert("AmericaSupplyCenter".into(), depot);
     let victim = logic
         .create_object(
             "AmericaSupplyCenter",
@@ -1332,11 +1332,11 @@ fn superweapon_cash_hack_science_tier_steals_amount() {
     );
     assert_eq!(logic.last_cash_hack_stolen_amount(), stolen);
     assert_eq!(
-        logic.players.get(&0).unwrap().effective_supplies(),
+        logic.roster.players.get(&0).unwrap().effective_supplies(),
         CASH_HACK_MONEY_AMOUNT_TIER3
     );
     assert_eq!(
-        logic.players.get(&1).unwrap().effective_supplies(),
+        logic.roster.players.get(&1).unwrap().effective_supplies(),
         10_000 - CASH_HACK_MONEY_AMOUNT_TIER3
     );
 
@@ -1382,7 +1382,7 @@ fn carpet_bomb_faction_tier_from_team_and_airforce_science() {
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    logic.templates.insert("ChinaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("ChinaCommandCenter".into(), cc);
     let src = logic
         .create_object(
             "ChinaCommandCenter",
@@ -1405,7 +1405,7 @@ fn carpet_bomb_faction_tier_from_team_and_airforce_science() {
     let mut logic_us = GameLogic::new();
     logic_us.add_player(Player::new(0, Team::USA, "USA", true));
     logic_us
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .unlocked_sciences
@@ -1416,7 +1416,7 @@ fn carpet_bomb_faction_tier_from_team_and_airforce_science() {
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
     logic_us
-        .templates
+        .definitions.templates
         .insert("AmericaCommandCenter".into(), us_cc);
     let us_src = logic_us
         .create_object(
@@ -1464,7 +1464,7 @@ fn a10_science_tier_spawns_ocl_jets_from_map_edge() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "USA", true));
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .unlocked_sciences
@@ -1473,7 +1473,7 @@ fn a10_science_tier_spawns_ocl_jets_from_map_edge() {
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let src = logic
         .create_object(
             "AmericaCommandCenter",
@@ -1495,10 +1495,10 @@ fn a10_science_tier_spawns_ocl_jets_from_map_edge() {
     let jets: Vec<_> = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.flights.a10_strike_transport.is_some())
+        .filter(|o| o.aircraft.flights.a10_strike_transport.is_some())
         .collect();
     assert_eq!(jets.len(), 3, "science 3 must spawn FormationSize 3 jets");
-    assert!(jets.iter().all(|o| o.template_name == A10_TRANSPORT));
+    assert!(jets.iter().all(|o| o.identity.template_name == A10_TRANSPORT));
     let (min, max) = logic.world_bounds();
     for jet in &jets {
         let p = jet.get_position();
@@ -1521,13 +1521,13 @@ fn tank_and_infantry_paradrop_use_faction_templates() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "USA", true));
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .unlocked_sciences
         .insert("SCIENCE_TankParadrop2".into());
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .unlocked_sciences
@@ -1536,7 +1536,7 @@ fn tank_and_infantry_paradrop_use_faction_templates() {
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let src = logic
         .create_object(
             "AmericaCommandCenter",
@@ -1552,7 +1552,7 @@ fn tank_and_infantry_paradrop_use_faction_templates() {
             glam::Vec3::new(80.0, 0.0, 0.0),
         )
         .expect("tank drop");
-    let tank = logic.deployments.host_paradrops.get(tank_id).expect("tank mission");
+    let tank = logic.special_ops.deployments.host_paradrops.get(tank_id).expect("tank mission");
     assert_eq!(tank.kind, HostParadropKind::TankParadrop);
     assert_eq!(tank.unit_template, TANK_PARADROP_TEMPLATE);
     assert_eq!(tank.unit_count, 2);
@@ -1564,7 +1564,7 @@ fn tank_and_infantry_paradrop_use_faction_templates() {
             glam::Vec3::new(120.0, 0.0, 0.0),
         )
         .expect("infa drop");
-    let inf = logic.deployments.host_paradrops.get(inf_id).expect("infa mission");
+    let inf = logic.special_ops.deployments.host_paradrops.get(inf_id).expect("infa mission");
     assert_eq!(inf.kind, HostParadropKind::InfantryParadrop);
     assert_eq!(inf.unit_template, INFA_PARADROP_TEMPLATE);
     assert_eq!(inf.unit_count, 20);
@@ -1595,7 +1595,7 @@ fn emergency_repair_and_frenzy_science_tier_from_unlocked() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "USA", true));
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .unlocked_sciences
@@ -1618,10 +1618,10 @@ fn ambush_science_tier_selects_unit_count() {
     logic.add_player(Player::new(0, Team::GLA, "GLA", true));
     let mut palace = ThingTemplate::new("GLAPalace");
     palace.add_kind_of(KindOf::Structure).set_health(3000.0);
-    logic.templates.insert("GLAPalace".into(), palace);
+    logic.definitions.templates.insert("GLAPalace".into(), palace);
     let mut rebel = ThingTemplate::new("GLAInfantryRebel");
     rebel.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("GLAInfantryRebel".into(), rebel);
+    logic.definitions.templates.insert("GLAInfantryRebel".into(), rebel);
 
     let src = logic
         .create_object("GLAPalace", Team::GLA, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -1640,7 +1640,7 @@ fn ambush_science_tier_selects_unit_count() {
     );
 
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .unlocked_sciences
@@ -1667,9 +1667,9 @@ fn ambush_science_tier_selects_unit_count() {
             .map(|m| m.unit_template.as_str()),
         Some("GLAInfantryRebel")
     );
-    logic.players.get_mut(&0).unwrap().unlocked_sciences.clear();
+    logic.roster.players.get_mut(&0).unwrap().unlocked_sciences.clear();
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .unlocked_sciences
@@ -1705,11 +1705,11 @@ fn paradrop_science_tier_selects_unit_count() {
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
 
     let src = logic
@@ -1735,7 +1735,7 @@ fn paradrop_science_tier_selects_unit_count() {
 
     // Unlock tier 3 science.
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .unlocked_sciences
@@ -1777,7 +1777,7 @@ fn host_upgrade_complete_moab_and_satellite_hack_unlock() {
     );
     assert!(
         logic
-            .players
+            .roster.players
             .get(&0)
             .unwrap()
             .unlocked_sciences
@@ -1793,7 +1793,7 @@ fn newly_trained_unit_gets_advanced_training_scalar() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "USA", true));
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .unlocked_sciences
@@ -1802,7 +1802,7 @@ fn newly_trained_unit_gets_advanced_training_scalar() {
     let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
 
     let rid = logic
@@ -1815,9 +1815,9 @@ fn newly_trained_unit_gets_advanced_training_scalar() {
     let obj = logic.host_object(rid).unwrap();
     assert!(obj.has_upgrade_tag(UPGRADE_AMERICA_ADVANCED_TRAINING));
     assert!(
-        (obj.experience_scalar - 2.0).abs() < 0.001,
+        (obj.veterancy.experience_scalar - 2.0).abs() < 0.001,
         "AddXPScalar 1.0 on 1.0 base, got {}",
-        obj.experience_scalar
+        obj.veterancy.experience_scalar
     );
 }
 
@@ -1840,19 +1840,19 @@ fn ocl_science_tiers_use_controlling_player_not_faction_union() {
     logic.add_player(Player::new(5, Team::GLA, "GLA-B", false));
 
     logic
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .unlocked_sciences
         .insert(A10_SCIENCE_TIER3.into());
     logic
-        .players
+        .roster.players
         .get_mut(&3)
         .unwrap()
         .unlocked_sciences
         .insert(ARTILLERY_SCIENCE_TIER3.into());
     logic
-        .players
+        .roster.players
         .get_mut(&5)
         .unwrap()
         .unlocked_sciences
@@ -1864,7 +1864,7 @@ fn ocl_science_tiers_use_controlling_player_not_faction_union() {
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaCommandCenter".into(), usa_cc);
     let mut china_cc = ThingTemplate::new("ChinaCommandCenter");
     china_cc
@@ -1872,11 +1872,11 @@ fn ocl_science_tiers_use_controlling_player_not_faction_union() {
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaCommandCenter".into(), china_cc);
     let mut gla_cc = ThingTemplate::new("GLAScudStorm");
     gla_cc.add_kind_of(KindOf::Structure).set_health(5000.0);
-    logic.templates.insert("GLAScudStorm".into(), gla_cc);
+    logic.definitions.templates.insert("GLAScudStorm".into(), gla_cc);
 
     let usa_src = logic
         .create_object_for_player("AmericaCommandCenter", 0, glam::Vec3::ZERO)
@@ -1902,15 +1902,15 @@ fn ocl_science_tiers_use_controlling_player_not_faction_union() {
     let jets = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.flights.a10_strike_transport.is_some())
+        .filter(|o| o.aircraft.flights.a10_strike_transport.is_some())
         .count();
     assert_eq!(jets, 1, "ally A10-3 must not upgrade this player's strike");
     assert!(
         logic
             .host_objects()
             .registered_values()
-            .filter(|o| o.flights.a10_strike_transport.is_some())
-            .all(|o| o.template_name == A10_TRANSPORT)
+            .filter(|o| o.aircraft.flights.a10_strike_transport.is_some())
+            .all(|o| o.identity.template_name == A10_TRANSPORT)
     );
 
     let arty = logic

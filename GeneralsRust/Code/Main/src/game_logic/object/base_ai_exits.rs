@@ -17,14 +17,14 @@ impl Object {
         // AIInternalMoveToState::onExit: sound, endingMove, accurate final pose.
         audio.stop_loop(self);
         self.set_status_moving(false);
-        if self.locomotor.ultra_accurate
+        if self.motion.locomotor.ultra_accurate
             && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(self)
         {
             if let Some(goal) = goal {
                 let delta = goal - self.get_position();
                 let cell = crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
                 if delta.x * delta.x + delta.z * delta.z < cell * cell {
-                    self.navigation.final_position = FinalPosition::new(goal, false);
+                    self.motion.navigation.final_position = FinalPosition::new(goal, false);
                 }
             }
         }
@@ -38,8 +38,8 @@ impl Object {
             !(1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_ATTACKING);
         self.set_status_ignoring_stealth(false);
         self.clear_leech_range_mode_for_all_weapons();
-        self.target = None;
-        self.target_location = None;
+        self.targeting.target = None;
+        self.targeting.target_location = None;
         self.set_turret_target_object(None, false);
         self.unit_ai_runtime.set_machine_goal_object(None);
     }

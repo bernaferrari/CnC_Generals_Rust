@@ -131,14 +131,14 @@ impl crate::game_logic::GameLogic {
             DefectionFlash::Selected => {
                 let (use_house, saturation) = {
                     let data = self
-                        .world_services
+                        .services.world_services
                         .common()
                         .system
                         .runtime_global_data
                         .read();
                     (
-                        data.selection_flash_house_color,
-                        data.selection_flash_saturation_factor,
+                        data.controls.selection_flash_house_color,
+                        data.controls.selection_flash_saturation_factor,
                     )
                 };
                 let color = if use_house {

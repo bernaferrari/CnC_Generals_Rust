@@ -6,12 +6,12 @@ impl GameLogic {
         &self,
         points: Vec<Vec3>,
     ) -> crate::game_logic::pathfinding::PathRoute {
-        let ground_owner = self.world_services.terrain();
+        let ground_owner = self.services.world_services.terrain();
         let ground = read_or_recover(ground_owner);
         let source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground.geometry(),
-            self.map_load.map_loaded,
-            self.terrain.as_ref(),
+            self.scenario.map_load.map_loaded,
+            self.battle.terrain.as_ref(),
             &self.pathfinding_system.grid,
         );
         crate::game_logic::pathfinding::PathRoute::from_points_with_layer(points, |point| {
@@ -36,13 +36,13 @@ impl GameLogic {
         {
             return;
         }
-        let ground_owner = self.world_services.terrain();
+        let ground_owner = self.services.world_services.terrain();
         let ground = read_or_recover(ground_owner);
         let grid = &self.pathfinding_system.grid;
         let source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground.geometry(),
-            self.map_load.map_loaded,
-            self.terrain.as_ref(),
+            self.scenario.map_load.map_loaded,
+            self.battle.terrain.as_ref(),
             grid,
         );
         for index in 0..unit.movement.path.nodes().len() {
@@ -55,12 +55,12 @@ impl GameLogic {
     }
 
     pub(in super::super::super) fn path_layer_for_point(&self, point: Vec3) -> u8 {
-        let ground_owner = self.world_services.terrain();
+        let ground_owner = self.services.world_services.terrain();
         let ground = read_or_recover(ground_owner);
         let source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground.geometry(),
-            self.map_load.map_loaded,
-            self.terrain.as_ref(),
+            self.scenario.map_load.map_loaded,
+            self.battle.terrain.as_ref(),
             &self.pathfinding_system.grid,
         );
         self.pathfinding_system
@@ -72,7 +72,7 @@ impl GameLogic {
         let is_bridge = if let Some(obj) = self.objects.get_mut(&id) {
             obj.set_indestructible(indestructible);
             obj.is_kind_of(crate::game_logic::KindOf::Bridge)
-                || generals_sim::bridge_behavior::is_bridge_span_template(&obj.template_name)
+                || generals_sim::bridge_behavior::is_bridge_span_template(&obj.identity.template_name)
         } else {
             return;
         };
@@ -88,7 +88,7 @@ impl GameLogic {
         indestructible: bool,
     ) {
         let tower_ids = self
-            .infrastructure.bridge_behavior
+            .economy.infrastructure.bridge_behavior
             .span(bridge_id)
             .map(|span| span.tower_ids.map(|id| id.0))
             .unwrap_or([0; 4]);
@@ -153,24 +153,24 @@ impl GameLogic {
         let last_node = full_path.last().copied();
         let route = self.route_for_points(full_path);
         let (started, entered_move) = if let Some(unit) = self.objects.get_mut(&unit_id) {
-            unit.navigation.waiting_for_path = false;
-            unit.navigation.queue_for_path_frame = 0;
+            unit.motion.navigation.waiting_for_path = false;
+            unit.motion.navigation.queue_for_path_frame = 0;
             unit.movement.path = route;
             unit.movement.path_cursor = unit.movement.path.cursor_start();
             unit.movement.target_position = unit.movement.path.first().copied();
-            unit.navigation.is_exact_path = true;
-            unit.navigation.is_attack_path = false;
+            unit.motion.navigation.is_exact_path = true;
+            unit.motion.navigation.is_attack_path = false;
             unit.set_locomotor_goal_position_on_path();
-            unit.blocking.num_frames_blocked = 0;
-            unit.blocking.is_blocked_and_stuck = false;
-            unit.navigation.path_timestamp = self.frame;
-            unit.navigation.path_extra_distance = unit.waypoint_link_extra_distance();
-            unit.start_move_at_frame(self.frame);
+            unit.motion.blocking.num_frames_blocked = 0;
+            unit.motion.blocking.is_blocked_and_stuck = false;
+            unit.motion.navigation.path_timestamp = self.timing.frame;
+            unit.motion.navigation.path_extra_distance = unit.waypoint_link_extra_distance();
+            unit.start_move_at_frame(self.timing.frame);
             let entered_move = !matches!(unit.ai_state(), AIState::Moving | AIState::Panic);
             if entered_move {
                 unit.set_ai_state(
                     AIState::Moving,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
@@ -183,7 +183,7 @@ impl GameLogic {
             let stamp = self
                 .objects
                 .lookup(&unit_id)
-                .is_some_and(|unit| unit.navigation.is_final_goal);
+                .is_some_and(|unit| unit.motion.navigation.is_final_goal);
             if stamp {
                 if let Some(last) = last_node {
                     self.register_path_goal(unit_id, last);
@@ -203,7 +203,7 @@ impl GameLogic {
         let ignore = self
             .objects
             .lookup(&unit_id)
-            .and_then(|unit| unit.blocking.ignored_obstacle_id);
+            .and_then(|unit| unit.motion.blocking.ignored_obstacle_id);
         self.assign_unit_path_ignoring(unit_id, destination, waypoints, ignore)
     }
 
@@ -216,22 +216,22 @@ impl GameLogic {
         waypoints: &[Vec3],
     ) -> bool {
         // Whoever was just stepping aside for somebody has better things to do.
-        if self.motion_rules.enhanced() && let Some(unit) = self.objects.get_mut(&id) && unit.movement_yield.is_moving_away() {
+        if self.rules.motion_rules.enhanced() && let Some(unit) = self.objects.get_mut(&id) && unit.motion.movement_yield.is_moving_away() {
             unit.end_temporary_move_overlay(&mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events));
-            unit.movement_yield.finish_move_away();
+            unit.motion.movement_yield.finish_move_away();
         }
         let Some(unit) = self.objects.lookup(&id) else { return false };
         let redirect = waypoints.is_empty()
-            && self.map_load.map_loaded
+            && self.scenario.map_load.map_loaded
             && matches!(unit.ai_state(), AIState::Moving)
-            && unit.navigation.requested_destination.is_some()
-            && !unit.navigation.is_attack_path && !unit.navigation.is_approach_path && !unit.navigation.is_safe_path
-            && !unit.blocking.is_blocked_and_stuck
+            && unit.motion.navigation.requested_destination.is_some()
+            && !unit.motion.navigation.is_attack_path && !unit.motion.navigation.is_approach_path && !unit.motion.navigation.is_safe_path
+            && !unit.motion.blocking.is_blocked_and_stuck
             && !unit.movement.path.is_empty()
             && unit.movement.target_position.is_some()
             && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(unit);
         let kind = if redirect { PathRequestKind::PlayerRedirect } else { PathRequestKind::Move };
-        self.assign_unit_path_ignoring_kind(id, destination, waypoints, unit.blocking.ignored_obstacle_id, kind)
+        self.assign_unit_path_ignoring_kind(id, destination, waypoints, unit.motion.blocking.ignored_obstacle_id, kind)
     }
 
     /// C++ `ignoreObstacle(goalObject)` then `aiMoveToPosition` (DozerAIUpdate.cpp:210-211).
@@ -259,7 +259,7 @@ impl GameLogic {
         let ignore = self
             .objects
             .lookup(&unit_id)
-            .and_then(|unit| unit.blocking.ignored_obstacle_id);
+            .and_then(|unit| unit.motion.blocking.ignored_obstacle_id);
         self.assign_unit_path_ignoring_kind(
             unit_id,
             destination,
@@ -281,7 +281,7 @@ impl GameLogic {
         // Its deferred doPathfind reads that live field, not a temporary
         // Pathfinder flag restored before the queue is processed.
         if let Some(unit) = self.objects.get_mut(&unit_id) {
-            unit.blocking.ignored_obstacle_id = ignore_obstacle;
+            unit.motion.blocking.ignored_obstacle_id = ignore_obstacle;
         }
         let goal_object = self
             .objects
@@ -300,7 +300,7 @@ impl GameLogic {
 
     #[cfg(test)]
     pub fn force_map_loaded_for_path_test(&mut self, loaded: bool) {
-        self.map_load.map_loaded = loaded;
+        self.scenario.map_load.map_loaded = loaded;
     }
 
     fn assign_unit_path_inner(
@@ -314,7 +314,7 @@ impl GameLogic {
         if kind == PathRequestKind::Move && self.try_install_flying_quick_path(unit_id, destination)
         {
             if let Some(unit) = self.objects.get_mut(&unit_id) {
-                unit.blocking.retry_path = false;
+                unit.motion.blocking.retry_path = false;
             }
             self.settle_try_one_more_repath(unit_id);
             return true;
@@ -332,17 +332,17 @@ impl GameLogic {
                     .is_some_and(|ds| ds.is_ready_to_move())
                 {
                     let has_turret =
-                        unit.turret_ai.turret_enabled || unit.turret_ai.turret_turn_rate_rad > 0.0;
+                        unit.turrets.turret_ai.turret_enabled || unit.turrets.turret_ai.turret_turn_rate_rad > 0.0;
                     let turret_natural = crate::game_logic::host_deploy_style::host_turret_is_in_natural_position(
                         unit.status.under_construction,
-                        unit.turret_ai.turret_angle_deg,
-                        unit.turret_ai.turret_pitch_deg,
-                        unit.turret_ai.turret_natural_angle_deg,
-                        unit.turret_ai.turret_natural_pitch_deg,
+                        unit.turrets.turret_ai.turret_angle_deg,
+                        unit.turrets.turret_ai.turret_pitch_deg,
+                        unit.turrets.turret_ai.turret_natural_angle_deg,
+                        unit.turrets.turret_ai.turret_natural_pitch_deg,
                     );
                     let outcome = unit.squad.deploy_style.as_mut().map(|ds| {
                         let started = ds.begin_undeploy_with_weapon_turret(
-                            self.frame,
+                            self.timing.frame,
                             has_turret,
                             turret_natural,
                         );
@@ -350,13 +350,13 @@ impl GameLogic {
                     });
                     if let Some((started, now_aligning)) = outcome {
                         if started && now_aligning {
-                            unit.turret_ai.turret_substate =
+                            unit.turrets.turret_ai.turret_substate =
                                 crate::game_logic::object::TurretSubState::Recenter;
-                            unit.turret_ai.turret_idle_recentering = true;
-                            unit.turret_ai.turret_target_id = None;
-                            unit.turret_runtime.target_pos = None;
-                            unit.turret_runtime.victim_team = None;
-                            unit.turret_ai.turret_holding = false;
+                            unit.turrets.turret_ai.turret_idle_recentering = true;
+                            unit.turrets.turret_ai.turret_target_id = None;
+                            unit.turrets.turret_runtime.target_pos = None;
+                            unit.turrets.turret_runtime.victim_team = None;
+                            unit.turrets.turret_ai.turret_holding = false;
                         } else if started && !now_aligning {
                             started_undeploy = true;
                             unit.set_deployed(
@@ -396,7 +396,7 @@ impl GameLogic {
             unit.clear_pending_waypoint_labels();
         }
         if started_undeploy {
-            self.behavior_modules.deploy_style_reg.record_undeploy();
+            self.behavior.behavior_modules.deploy_style_reg.record_undeploy();
             self.queue_resolved_per_unit_sound(
                 unit_id,
                 crate::game_logic::host_deploy_style::DEPLOY_STYLE_UNDEPLOY_AUDIO,
@@ -407,24 +407,24 @@ impl GameLogic {
             );
         }
         if block_path {
-            self.behavior_modules.deploy_style_reg.record_blocked_move();
+            self.behavior.behavior_modules.deploy_style_reg.record_blocked_move();
             // Path blocked until pack completes; re-issue move after ReadyToMove.
             return false;
         }
 
         let delayed = if waypoints.is_empty() {
             if let Some(unit) = self.objects.get_mut(&unit_id) {
-                unit.navigation.pending_quick_path_goal = false;
+                unit.motion.navigation.pending_quick_path_goal = false;
                 if kind == PathRequestKind::Approach {
-                    !unit.begin_request_approach_path(destination, self.frame)
+                    !unit.begin_request_approach_path(destination, self.timing.frame)
                 } else {
-                    let keep_final = unit.navigation.is_final_goal;
+                    let keep_final = unit.motion.navigation.is_final_goal;
                     // AIUpdate.cpp throttles rapid automatic repaths for a second.
                     // A new player destination supersedes that retry immediately.
                     let redirected = kind == PathRequestKind::PlayerRedirect
-                        && unit.navigation.requested_destination != Some(destination);
-                    let delayed = !unit.begin_request_move_path(destination, self.frame) && !redirected;
-                    unit.navigation.is_final_goal = keep_final;
+                        && unit.motion.navigation.requested_destination != Some(destination);
+                    let delayed = !unit.begin_request_move_path(destination, self.timing.frame) && !redirected;
+                    unit.motion.navigation.is_final_goal = keep_final;
                     delayed
                 }
             } else {
@@ -436,12 +436,12 @@ impl GameLogic {
         self.resolve_installed_path_layers(unit_id);
         if delayed {
             if let Some(unit) = self.objects.get_mut(&unit_id) {
-                unit.blocking.is_blocked = false;
-                unit.blocking.num_frames_blocked = 0;
-                unit.blocking.is_blocked_and_stuck = false;
-                unit.blocking.try_one_more_repath = true;
+                unit.motion.blocking.is_blocked = false;
+                unit.motion.blocking.num_frames_blocked = 0;
+                unit.motion.blocking.is_blocked_and_stuck = false;
+                unit.motion.blocking.try_one_more_repath = true;
                 unit.set_status_moving(true);
-                unit.start_move_at_frame(self.frame);
+                unit.start_move_at_frame(self.timing.frame);
             }
             self.note_successful_move_path(unit_id);
             self.start_move_sound(unit_id);
@@ -453,8 +453,8 @@ impl GameLogic {
             // its predecessor's timestamp does not validate the new route.
             kind == PathRequestKind::Move
                 && waypoints.is_empty()
-                && unit.navigation.path_timestamp == self.frame
-                && !unit.navigation.waiting_for_path
+                && unit.motion.navigation.path_timestamp == self.timing.frame
+                && !unit.motion.navigation.waiting_for_path
                 && !unit.movement.path.is_empty()
         });
         if quick_installed {
@@ -466,7 +466,7 @@ impl GameLogic {
         let (start, can_move, quick_aircraft, surfaces, is_crusher) =
             match self.objects.lookup(&unit_id) {
                 Some(unit) => {
-                    let surfaces = unit.locomotor.locomotor_surfaces;
+                    let surfaces = unit.motion.locomotor.locomotor_surfaces;
                     let quick = (surfaces & crate::game_logic::object::LOCO_SURFACE_AIR) != 0
                         && !crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(unit);
                     (
@@ -474,10 +474,10 @@ impl GameLogic {
                         unit.can_move(),
                         quick
                             && (unit.is_kind_of(crate::game_logic::KindOf::Aircraft)
-                                || unit.object_type == crate::game_logic::ObjectType::Aircraft)
+                                || unit.identity.object_type == crate::game_logic::ObjectType::Aircraft)
                             && !unit.is_kind_of(crate::game_logic::KindOf::Projectile),
                         surfaces,
-                        unit.collision.crusher_level > 0,
+                        unit.motion.collision.crusher_level > 0,
                     )
                 }
                 None => return false,
@@ -486,12 +486,12 @@ impl GameLogic {
             return false;
         }
         if let Some(unit) = self.objects.get_mut(&unit_id) {
-            unit.blocking.try_one_more_repath = true;
-            unit.navigation.requested_destination = Some(destination);
+            unit.motion.blocking.try_one_more_repath = true;
+            unit.motion.navigation.requested_destination = Some(destination);
             unit.set_status_moving(true);
         }
 
-        let defer = self.map_load.map_loaded && !compute_now;
+        let defer = self.scenario.map_load.map_loaded && !compute_now;
         if defer {
             let queued = self
                 .pathfinding_system
@@ -513,11 +513,11 @@ impl GameLogic {
             if !queued {
                 return false;
             }
-            let frame = self.frame;
+            let frame = self.timing.frame;
             let mut entered_move = false;
             if let Some(unit) = self.objects.get_mut(&unit_id) {
-                unit.navigation.waiting_for_path = true;
-                unit.navigation.pending_quick_path_goal = false;
+                unit.motion.navigation.waiting_for_path = true;
+                unit.motion.navigation.pending_quick_path_goal = false;
                 // Keep steering along the last solved segment until the new
                 // route arrives. Never accelerate directly at an untested click.
                 let velocity = unit.movement.velocity;
@@ -525,7 +525,7 @@ impl GameLogic {
                 let rolling = kind == PathRequestKind::PlayerRedirect
                     && velocity.x * delta.x + velocity.z * delta.z > 0.;
                 if kind == PathRequestKind::PlayerRedirect {
-                    unit.navigation.queue_for_path_frame = 0;
+                    unit.motion.navigation.queue_for_path_frame = 0;
                 }
                 if !rolling {
                     unit.movement.target_position = None;
@@ -616,13 +616,13 @@ impl GameLogic {
             self.note_compute_path_failed(unit_id);
             if closest_ran {
                 if let Some(unit) = self.objects.get_mut(&unit_id) {
-                    unit.blocking.retry_path = true;
+                    unit.motion.blocking.retry_path = true;
                 }
             }
             return false;
         };
         if let Some(unit) = self.objects.get_mut(&unit_id) {
-            unit.blocking.retry_path = false;
+            unit.motion.blocking.retry_path = false;
         }
         let ok =
             self.apply_computed_unit_path(unit_id, start, destination, full_path, ground_search);

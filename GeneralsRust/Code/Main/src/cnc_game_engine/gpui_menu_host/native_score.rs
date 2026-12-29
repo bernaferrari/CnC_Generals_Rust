@@ -163,21 +163,21 @@ impl CnCGameEngine {
         &mut self,
         snapshot: &ScoreScreenAcademySnapshot,
     ) -> Result<bool, String> {
-        if !self.game_client.host_presents_startup()
+        if !self.control.game_client.host_presents_startup()
             || !self
-                .gpui_menu
+                .application.gpui_menu
                 .as_ref()
                 .is_some_and(|host| host.in_process_mode && !host.classic_buttons)
         {
             return Ok(false);
         }
         let summary = self
-            .game_client
+            .control.game_client
             .window_manager_owner_ref()
             .with_manager_ref(|manager| ScoreSummary::from_snapshot(snapshot, manager));
         let facts = self.receiving_menu_world_facts();
         // Do not drain host requests recursively during clearGameData.
-        self.game_client
+        self.control.game_client
             .with_receiving_shell(Some(facts), |shell, effects| {
                 shell.set_shell_active(true);
                 native::begin(snapshot, effects);
@@ -185,7 +185,7 @@ impl CnCGameEngine {
             .ok_or("Score report requires the receiving shell")?;
         self.reset_native_navigation();
         let host = self
-            .gpui_menu
+            .application.gpui_menu
             .as_mut()
             .ok_or("Score report requires the GPUI menu host")?;
         host.score = Some(Report {
@@ -209,7 +209,7 @@ impl CnCGameEngine {
 
     pub(in crate::cnc_game_engine) fn tick_native_score(&mut self) -> Result<(), String> {
         if !self
-            .gpui_menu
+            .application.gpui_menu
             .as_ref()
             .and_then(|host| host.score.as_ref())
             .is_some_and(|report| report.pending)
@@ -220,7 +220,7 @@ impl CnCGameEngine {
         let checkpoint_failed = update
             .checkpoint
             .is_some_and(|checkpoint| !self.host_save_campaign_checkpoint(checkpoint));
-        if let Some(report) = self.gpui_menu.as_mut().and_then(|host| host.score.as_mut()) {
+        if let Some(report) = self.application.gpui_menu.as_mut().and_then(|host| host.score.as_mut()) {
             if checkpoint_failed {
                 report.notice = Some((
                     "Checkpoint not saved",
@@ -237,7 +237,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn native_score_screen(&self) -> Option<MenuScreen> {
-        let report = self.gpui_menu.as_ref()?.score.as_ref()?;
+        let report = self.application.gpui_menu.as_ref()?.score.as_ref()?;
         if report.pending {
             return None;
         }
@@ -262,7 +262,7 @@ impl CnCGameEngine {
                 _ => "Continue",
             };
             let text = self
-                .game_client
+                .control.game_client
                 .window_manager_owner_ref()
                 .with_manager_ref(|manager| manager.fetch_game_text(key));
             controls.push(button(
@@ -299,7 +299,7 @@ impl CnCGameEngine {
         action: &MenuAction,
         edits: &[MenuTextEdit],
     ) -> Result<bool, String> {
-        let Some(report) = self.gpui_menu.as_mut().and_then(|host| host.score.as_mut()) else {
+        let Some(report) = self.application.gpui_menu.as_mut().and_then(|host| host.score.as_mut()) else {
             return Ok(false);
         };
         if report.pending {
@@ -353,7 +353,7 @@ impl CnCGameEngine {
             ));
             return Ok(true);
         }
-        if let Some(host) = self.gpui_menu.as_mut() {
+        if let Some(host) = self.application.gpui_menu.as_mut() {
             host.score = None;
         }
         self.set_runtime_host_ui_screen_override(None);

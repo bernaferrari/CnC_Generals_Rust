@@ -37,38 +37,38 @@ fn crate_vision_uses_shroud_clearing_range_and_unlooks_on_move() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(1, Team::USA, "USA", true));
     let mut tpl = ThingTemplate::new("VisionProbe");
-    tpl.sight_range = 100.0;
-    tpl.shroud_clearing_range = 240.0;
-    logic.templates.insert("VisionProbe".into(), tpl);
+    tpl.vision.sight_range = 100.0;
+    tpl.vision.shroud_clearing_range = 240.0;
+    logic.definitions.templates.insert("VisionProbe".into(), tpl);
     let id = logic
         .create_object_for_player("VisionProbe", 1, Vec3::new(10.0, 0.0, 20.0))
         .expect("spawn");
 
     {
-        let shroud = logic.world_services.shroud();
+        let shroud = logic.services.world_services.shroud();
         let mut mgr = shroud.lock().expect("shroud");
         mgr.init_shroud_grid(512.0, 512.0);
     }
 
     logic.update_main_crate_vision();
-    let first = *logic.vision.sightings.look.get(&id).expect("looker");
+    let first = *logic.battle.vision.sightings.look.get(&id).expect("looker");
     assert!((first.range - 240.0).abs() < 0.01, "look radius {}", first.range);
     logic.update_main_crate_vision();
-    assert_eq!(logic.vision.sightings.look.len(), 1);
+    assert_eq!(logic.battle.vision.sightings.look.len(), 1);
 
     logic.set_fixture_object_position(id, Vec3::new(80.0, 0.0, 90.0));
     logic.update_main_crate_vision();
-    let moved = *logic.vision.sightings.look.get(&id).expect("moved looker");
+    let moved = *logic.battle.vision.sightings.look.get(&id).expect("moved looker");
     assert!((moved.center.x - 80.0).abs() < 0.01);
     assert!((moved.center.y - 90.0).abs() < 0.01);
     assert!((moved.range - 240.0).abs() < 0.01);
 
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.health.current = 0.0;
+        obj.active_body_ledger.health.current = 0.0;
     }
     logic.update_main_crate_vision();
     assert!(
-        logic.vision.sightings.look.get(&id).is_none(),
+        logic.battle.vision.sightings.look.get(&id).is_none(),
         "death must unlook"
     );
 }
@@ -84,20 +84,20 @@ fn object_fow_uses_coi_mix_not_vision_range_circle() {
     logic.add_player(Player::new(2, Team::China, "China", false));
 
     let mut looker = ThingTemplate::new("Looker");
-    looker.sight_range = 100.0;
-    looker.shroud_clearing_range = 80.0;
-    logic.templates.insert("Looker".into(), looker);
+    looker.vision.sight_range = 100.0;
+    looker.vision.shroud_clearing_range = 80.0;
+    logic.definitions.templates.insert("Looker".into(), looker);
 
     let mut scout = ThingTemplate::new("EnemyScout");
     scout.add_kind_of(KindOf::Infantry).set_health(80.0);
-    logic.templates.insert("EnemyScout".into(), scout);
+    logic.definitions.templates.insert("EnemyScout".into(), scout);
 
     let mut bunker = ThingTemplate::new("EnemyBunker");
     bunker
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Immobile)
         .set_health(400.0);
-    bunker.geometry_info = crate::game_logic::HostGeometryInfo {
+    bunker.geometry.geometry_info = crate::game_logic::HostGeometryInfo {
         geom_type: crate::game_logic::HostGeometryType::Box,
         is_small: false,
         height: 20.0,
@@ -105,10 +105,10 @@ fn object_fow_uses_coi_mix_not_vision_range_circle() {
         minor_radius: 20.0,
         authored: true,
     };
-    logic.templates.insert("EnemyBunker".into(), bunker);
+    logic.definitions.templates.insert("EnemyBunker".into(), bunker);
 
     {
-        let shroud = logic.world_services.shroud();
+        let shroud = logic.services.world_services.shroud();
         let mut mgr = shroud.lock().expect("shroud");
         mgr.init_shroud_grid(512.0, 512.0);
     }
@@ -128,7 +128,7 @@ fn object_fow_uses_coi_mix_not_vision_range_circle() {
 
     logic.update_main_crate_vision();
     {
-        let shroud = logic.world_services.shroud();
+        let shroud = logic.services.world_services.shroud();
         let mgr = shroud.lock().expect("shroud");
         assert_eq!(
             mgr.get_host_object_shroud_status(1, near_id.0),
@@ -148,16 +148,16 @@ fn object_fow_uses_coi_mix_not_vision_range_circle() {
     }
 
     logic.set_fixture_object_position(_looker_id, Vec3::new(400.0, 0.0, 400.0));
-    let moved_frame = logic.frame;
+    let moved_frame = logic.timing.frame;
     logic.update_main_crate_vision();
     // C++ PartitionManager.cpp:3971,4026-4037 queues the old reveal for
     // frame + UnlookPersistDuration and expires it strictly afterward.
     let persist = super::host_unlook_persist_frames();
     assert_eq!(persist, 150);
     for frame in [moved_frame, moved_frame.wrapping_add(persist)] {
-        logic.frame = frame;
+        logic.timing.frame = frame;
         logic.update_main_crate_vision();
-        let shroud = logic.world_services.shroud();
+        let shroud = logic.services.world_services.shroud();
         let mgr = shroud.lock().expect("shroud");
         assert_eq!(
             mgr.get_host_object_shroud_status(1, near_id.0),
@@ -169,10 +169,10 @@ fn object_fow_uses_coi_mix_not_vision_range_circle() {
             Some(ObjectShroudStatus::Clear)
         );
     }
-    logic.frame = moved_frame.wrapping_add(persist).wrapping_add(1);
+    logic.timing.frame = moved_frame.wrapping_add(persist).wrapping_add(1);
     logic.update_main_crate_vision();
     {
-        let shroud = logic.world_services.shroud();
+        let shroud = logic.services.world_services.shroud();
         let mgr = shroud.lock().expect("shroud");
         assert_eq!(
             mgr.get_host_object_shroud_status(1, near_id.0),
@@ -201,14 +201,14 @@ fn host_coi_visibility_and_unlook_expiry_are_instance_owned() {
                 logic.add_player(Player::new(1, Team::USA, "Viewer", true));
                 logic.add_player(Player::new(2, Team::China, "Enemy", false));
                 let mut looker = ThingTemplate::new("OwnedCoiLooker");
-                looker.shroud_clearing_range = range;
-                logic.templates.insert(looker.name.clone(), looker);
+                looker.vision.shroud_clearing_range = range;
+                logic.definitions.templates.insert(looker.name.clone(), looker);
                 let mut enemy = ThingTemplate::new("OwnedCoiEnemy");
                 enemy.add_kind_of(KindOf::Infantry);
-                enemy.shroud_clearing_range = 0.0;
-                logic.templates.insert(enemy.name.clone(), enemy);
+                enemy.vision.shroud_clearing_range = 0.0;
+                logic.definitions.templates.insert(enemy.name.clone(), enemy);
                 logic
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -223,7 +223,7 @@ fn host_coi_visibility_and_unlook_expiry_are_instance_owned() {
             };
             let status = |logic: &GameLogic, id: ObjectId| {
                 logic
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -246,35 +246,35 @@ fn host_coi_visibility_and_unlook_expiry_are_instance_owned() {
 
             a.set_fixture_object_position(a_looker, Vec3::new(400.0, 0.0, 400.0));
             a.update_main_crate_vision();
-            let pending = a.world_services.shroud().lock().unwrap().snapshot_state();
+            let pending = a.services.world_services.shroud().lock().unwrap().snapshot_state();
             assert_eq!(pending.pending_undo_shroud_reveals.len(), 1);
             assert_eq!(pending.pending_undo_shroud_reveals[0].expiration_frame, 150);
-            b.frame = 200;
+            b.timing.frame = 200;
             b.update_main_crate_vision();
             assert_eq!(status(&b, b_enemy), Some(ObjectShroudStatus::Shrouded));
             assert_eq!(
-                a.world_services.shroud().lock().unwrap().snapshot_state(),
+                a.services.world_services.shroud().lock().unwrap().snapshot_state(),
                 pending,
                 "B's frame cannot expire A's reveal"
             );
 
             // C++ PartitionManager.cpp:3971 expires only after deadline.
-            a.frame = 150;
+            a.timing.frame = 150;
             a.update_main_crate_vision();
             assert_eq!(status(&a, a_enemy), Some(ObjectShroudStatus::Clear));
             drop(_foreign_partition);
             b.reset();
             drop(b);
             assert_eq!(
-                a.world_services.shroud().lock().unwrap().snapshot_state(),
+                a.services.world_services.shroud().lock().unwrap().snapshot_state(),
                 pending,
                 "foreign reset/destruction cannot alter A's counters or queue"
             );
-            a.frame = 151;
+            a.timing.frame = 151;
             a.update_main_crate_vision();
             assert_eq!(status(&a, a_enemy), Some(ObjectShroudStatus::Shrouded));
             assert!(
-                a.world_services
+                a.services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -298,13 +298,13 @@ fn object_fow_mix_reads_discrete_circle_not_square() {
     logic.add_player(Player::new(2, Team::China, "China", false));
 
     let mut looker = ThingTemplate::new("CircleLooker");
-    looker.sight_range = 100.0;
-    looker.shroud_clearing_range = 240.0;
-    logic.templates.insert("CircleLooker".into(), looker);
+    looker.vision.sight_range = 100.0;
+    looker.vision.shroud_clearing_range = 240.0;
+    logic.definitions.templates.insert("CircleLooker".into(), looker);
 
     let mut scout = ThingTemplate::new("RimScout");
     scout.add_kind_of(KindOf::Infantry).set_health(80.0);
-    scout.geometry_info = crate::game_logic::HostGeometryInfo {
+    scout.geometry.geometry_info = crate::game_logic::HostGeometryInfo {
         geom_type: crate::game_logic::HostGeometryType::Sphere,
         is_small: true,
         height: 2.0,
@@ -312,10 +312,10 @@ fn object_fow_mix_reads_discrete_circle_not_square() {
         minor_radius: 1.0,
         authored: true,
     };
-    logic.templates.insert("RimScout".into(), scout);
+    logic.definitions.templates.insert("RimScout".into(), scout);
 
     {
-        let shroud = logic.world_services.shroud();
+        let shroud = logic.services.world_services.shroud();
         let mut mgr = shroud.lock().expect("shroud");
         mgr.init_shroud_grid(512.0, 512.0);
     }
@@ -331,7 +331,7 @@ fn object_fow_mix_reads_discrete_circle_not_square() {
 
     logic.update_main_crate_vision();
     {
-        let shroud = logic.world_services.shroud();
+        let shroud = logic.services.world_services.shroud();
         let mgr = shroud.lock().expect("shroud");
         assert_eq!(
             mgr.get_host_object_shroud_status(1, rim_id.0),
@@ -357,12 +357,12 @@ fn looker_mask_uses_player_relationship_and_unlook_persist_150() {
     logic.add_player(china);
 
     let mut tpl = ThingTemplate::new("AllyLooker");
-    tpl.sight_range = 50.0;
-    tpl.shroud_clearing_range = 80.0;
-    logic.templates.insert("AllyLooker".into(), tpl);
+    tpl.vision.sight_range = 50.0;
+    tpl.vision.shroud_clearing_range = 80.0;
+    logic.definitions.templates.insert("AllyLooker".into(), tpl);
 
     {
-        let shroud = logic.world_services.shroud();
+        let shroud = logic.services.world_services.shroud();
         let mut mgr = shroud.lock().expect("shroud");
         mgr.init_shroud_grid(512.0, 512.0);
     }
@@ -371,7 +371,7 @@ fn looker_mask_uses_player_relationship_and_unlook_persist_150() {
         .create_object_for_player("AllyLooker", 0, Vec3::new(10.0, 0.0, 10.0))
         .expect("spawn");
     logic.update_main_crate_vision();
-    let look = *logic.vision.sightings.look.get(&id).expect("looker");
+    let look = *logic.battle.vision.sightings.look.get(&id).expect("looker");
     assert_ne!(look.mask & (1u32 << 0), 0, "owner bit");
     assert_ne!(
         look.mask & (1u32 << 1),
@@ -380,13 +380,13 @@ fn looker_mask_uses_player_relationship_and_unlook_persist_150() {
     );
 
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .set_map_relationship(1, Relationship::Enemies);
     assert_eq!(logic.player_relationship(1, 0), Relationship::Allies);
     logic.update_main_crate_vision();
-    assert_eq!(logic.vision.sightings.look.get(&id).unwrap().mask, 1);
+    assert_eq!(logic.battle.vision.sightings.look.get(&id).unwrap().mask, 1);
 }
 
 #[test]
@@ -398,20 +398,20 @@ fn transport_passengers_stop_looking() {
     logic.add_player(Player::new(1, Team::USA, "USA", true));
 
     let mut chinook = ThingTemplate::new("ChinookLook");
-    chinook.shroud_clearing_range = 200.0;
-    chinook.contain_module = ContainModuleMetadata {
+    chinook.vision.shroud_clearing_range = 200.0;
+    chinook.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Transport,
         slots: Some(8),
         ..ContainModuleMetadata::default()
     };
-    logic.templates.insert("ChinookLook".into(), chinook);
+    logic.definitions.templates.insert("ChinookLook".into(), chinook);
 
     let mut ranger = ThingTemplate::new("RangerLook");
-    ranger.shroud_clearing_range = 150.0;
-    logic.templates.insert("RangerLook".into(), ranger);
+    ranger.vision.shroud_clearing_range = 150.0;
+    logic.definitions.templates.insert("RangerLook".into(), ranger);
 
     {
-        let shroud = logic.world_services.shroud();
+        let shroud = logic.services.world_services.shroud();
         let mut mgr = shroud.lock().expect("shroud");
         mgr.init_shroud_grid(512.0, 512.0);
     }
@@ -425,11 +425,11 @@ fn transport_passengers_stop_looking() {
     logic.set_fixture_object_contained_by(rider, Some(bird));
     logic.update_main_crate_vision();
     assert!(
-        logic.vision.sightings.look.get(&bird).is_some(),
+        logic.battle.vision.sightings.look.get(&bird).is_some(),
         "container still looks"
     );
     assert!(
-        logic.vision.sightings.look.get(&rider).is_none(),
+        logic.battle.vision.sightings.look.get(&rider).is_none(),
         "transport passenger must not look"
     );
 }
@@ -443,12 +443,12 @@ fn shroud_reveal_to_all_range_looks_for_enemies() {
     logic.add_player(Player::new(1, Team::China, "China", false));
 
     let mut tpl = ThingTemplate::new("StratCenter");
-    tpl.shroud_clearing_range = 200.0;
-    tpl.shroud_reveal_to_all_range = 50.0;
-    logic.templates.insert("StratCenter".into(), tpl);
+    tpl.vision.shroud_clearing_range = 200.0;
+    tpl.vision.shroud_reveal_to_all_range = 50.0;
+    logic.definitions.templates.insert("StratCenter".into(), tpl);
 
     {
-        let shroud = logic.world_services.shroud();
+        let shroud = logic.services.world_services.shroud();
         let mut mgr = shroud.lock().expect("shroud");
         mgr.init_shroud_grid(512.0, 512.0);
     }
@@ -457,7 +457,7 @@ fn shroud_reveal_to_all_range_looks_for_enemies() {
         .create_object_for_player("StratCenter", 0, Vec3::new(20.0, 0.0, 20.0))
         .expect("center");
     logic.update_main_crate_vision();
-    let reveal = *logic.vision.sightings.reveal_all.get(&id).expect("reveal-all");
+    let reveal = *logic.battle.vision.sightings.reveal_all.get(&id).expect("reveal-all");
     assert!((reveal.range - 50.0).abs() < 0.01);
     assert_ne!(reveal.mask & (1u32 << 1), 0, "enemy bit in reveal-all mask");
     assert_eq!(reveal.mask & (1u32 << 0), 0, "owner is not enemies/neutral");
@@ -469,7 +469,7 @@ fn shroud_reveal_to_all_range_looks_for_enemies() {
     }
     logic.update_main_crate_vision();
     assert!(
-        logic.vision.sightings.reveal_all.get(&id).is_none(),
+        logic.battle.vision.sightings.reveal_all.get(&id).is_none(),
         "stealthed-not-detected skips reveal-to-all"
     );
 }
@@ -484,12 +484,12 @@ fn crate_vision_spied_mask_makes_moving_looker() {
     logic.add_player(Player::new(1, Team::China, "China", false));
 
     let mut tpl = ThingTemplate::new("SpiedScout");
-    tpl.sight_range = 50.0;
-    tpl.shroud_clearing_range = 80.0;
-    logic.templates.insert("SpiedScout".into(), tpl);
+    tpl.vision.sight_range = 50.0;
+    tpl.vision.shroud_clearing_range = 80.0;
+    logic.definitions.templates.insert("SpiedScout".into(), tpl);
 
     {
-        let shroud = logic.world_services.shroud();
+        let shroud = logic.services.world_services.shroud();
         let mut mgr = shroud.lock().expect("shroud");
         mgr.init_shroud_grid(512.0, 512.0);
     }
@@ -501,7 +501,7 @@ fn crate_vision_spied_mask_makes_moving_looker() {
         obj.set_vision_spied_by_player_with_partition_owner(0, true, partition);
     }
     logic.update_main_crate_vision();
-    let look = *logic.vision.sightings.look.get(&id).expect("looker");
+    let look = *logic.battle.vision.sightings.look.get(&id).expect("looker");
     assert_ne!(look.mask & (1u32 << 1), 0, "owner still looks for self");
     assert_ne!(
         look.mask & (1u32 << 0),
@@ -512,7 +512,7 @@ fn crate_vision_spied_mask_makes_moving_looker() {
 
     logic.set_fixture_object_position(id, Vec3::new(90.0, 0.0, 110.0));
     logic.update_main_crate_vision();
-    let moved = *logic.vision.sightings.look.get(&id).expect("moved looker");
+    let moved = *logic.battle.vision.sightings.look.get(&id).expect("moved looker");
     assert!((moved.center.x - 90.0).abs() < 0.01);
     assert!((moved.center.y - 110.0).abs() < 0.01);
     assert_ne!(moved.mask & (1u32 << 0), 0, "spy look follows the unit");
@@ -528,9 +528,9 @@ fn crate_vision_under_construction_uses_bounding_circle() {
     logic.add_player(Player::new(1, Team::USA, "USA", true));
 
     let mut tpl = ThingTemplate::new("WarFactoryPad");
-    tpl.sight_range = 100.0;
-    tpl.shroud_clearing_range = 240.0;
-    tpl.geometry_info = HostGeometryInfo {
+    tpl.vision.sight_range = 100.0;
+    tpl.vision.shroud_clearing_range = 240.0;
+    tpl.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Box,
         is_small: false,
         height: 20.0,
@@ -538,10 +538,10 @@ fn crate_vision_under_construction_uses_bounding_circle() {
         minor_radius: 10.0,
         authored: true,
     };
-    logic.templates.insert("WarFactoryPad".into(), tpl);
+    logic.definitions.templates.insert("WarFactoryPad".into(), tpl);
 
     {
-        let shroud = logic.world_services.shroud();
+        let shroud = logic.services.world_services.shroud();
         let mut mgr = shroud.lock().expect("shroud");
         mgr.init_shroud_grid(512.0, 512.0);
     }
@@ -552,10 +552,10 @@ fn crate_vision_under_construction_uses_bounding_circle() {
     let expected_circle = (10.0_f32 * 10.0 + 10.0 * 10.0).sqrt();
     if let Some(obj) = logic.host_object_mut(id) {
         obj.status.under_construction = true;
-        obj.vision.shroud_clearing_range = 240.0;
+        obj.sensors.vision.shroud_clearing_range = 240.0;
     }
     logic.update_main_crate_vision();
-    let uc = *logic.vision.sightings.look.get(&id).expect("uc looker");
+    let uc = *logic.battle.vision.sightings.look.get(&id).expect("uc looker");
     assert!(
         (uc.range - expected_circle).abs() < 0.01,
         "UC look must be bounding circle {}, got {}",
@@ -567,7 +567,7 @@ fn crate_vision_under_construction_uses_bounding_circle() {
         obj.status.under_construction = false;
     }
     logic.update_main_crate_vision();
-    let done = *logic.vision.sightings.look.get(&id).expect("complete looker");
+    let done = *logic.battle.vision.sightings.look.get(&id).expect("complete looker");
     assert!(
         (done.range - 240.0).abs() < 0.01,
         "completed look uses stored ShroudClearingRange, got {}",
@@ -585,18 +585,18 @@ fn crate_vision_applies_object_shroud_cover_to_non_allies() {
     logic.add_player(Player::new(1, Team::China, "China", false));
     let mut ally = Player::new(2, Team::GLA, "GLA", false);
     ally.alliance_team = 0;
-    if let Some(usa) = logic.players.get_mut(&0) {
+    if let Some(usa) = logic.roster.players.get_mut(&0) {
         usa.alliance_team = 0;
     }
     logic.add_player(ally);
 
     let mut tpl = ThingTemplate::new("CoverVan");
-    tpl.sight_range = 50.0;
-    tpl.shroud_clearing_range = 80.0;
-    logic.templates.insert("CoverVan".into(), tpl);
+    tpl.vision.sight_range = 50.0;
+    tpl.vision.shroud_clearing_range = 80.0;
+    logic.definitions.templates.insert("CoverVan".into(), tpl);
 
     {
-        let shroud = logic.world_services.shroud();
+        let shroud = logic.services.world_services.shroud();
         let mut mgr = shroud.lock().expect("shroud");
         mgr.init_shroud_grid(512.0, 512.0);
     }
@@ -606,13 +606,13 @@ fn crate_vision_applies_object_shroud_cover_to_non_allies() {
         .expect("spawn");
     logic.update_main_crate_vision();
     assert!(
-        logic.vision.sightings.cover.get(&id).is_none(),
+        logic.battle.vision.sightings.cover.get(&id).is_none(),
         "default ShroudRange 0 must not cover"
     );
 
     assert!(logic.apply_active_shroud_upgrade(id, 175.0));
     let cover = *logic
-        .vision.sightings.cover
+        .battle.vision.sightings.cover
         .get(&id)
         .expect("upgrade must restamp cover immediately");
     assert!((cover.center.x - 30.0).abs() < 0.01);
@@ -628,7 +628,7 @@ fn crate_vision_applies_object_shroud_cover_to_non_allies() {
 
     logic.set_fixture_object_position(id, Vec3::new(90.0, 0.0, 110.0));
     logic.update_main_crate_vision();
-    let moved = *logic.vision.sightings.cover.get(&id).expect("moved cover");
+    let moved = *logic.battle.vision.sightings.cover.get(&id).expect("moved cover");
     assert!((moved.center.x - 90.0).abs() < 0.01);
     assert!((moved.center.y - 110.0).abs() < 0.01);
     assert!((moved.range - 175.0).abs() < 0.01);
@@ -639,7 +639,7 @@ fn crate_vision_applies_object_shroud_cover_to_non_allies() {
     }
     logic.update_main_crate_vision();
     assert!(
-        logic.vision.sightings.cover.get(&id).is_none(),
+        logic.battle.vision.sightings.cover.get(&id).is_none(),
         "UNDER_CONSTRUCTION must unshroud"
     );
 
@@ -647,14 +647,14 @@ fn crate_vision_applies_object_shroud_cover_to_non_allies() {
         obj.status.under_construction = false;
     }
     logic.update_main_crate_vision();
-    assert!(logic.vision.sightings.cover.get(&id).is_some());
+    assert!(logic.battle.vision.sightings.cover.get(&id).is_some());
 
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.health.current = 0.0;
+        obj.active_body_ledger.health.current = 0.0;
     }
     logic.update_main_crate_vision();
     assert!(
-        logic.vision.sightings.cover.get(&id).is_none(),
+        logic.battle.vision.sightings.cover.get(&id).is_none(),
         "death must unshroud"
     );
 }
@@ -666,13 +666,13 @@ fn one_scout_only_refreshes_targets_in_changed_cells() {
     logic.add_player(Player::new(1, Team::USA, "Viewer", true));
     logic.add_player(Player::new(2, Team::China, "Enemy", false));
     let mut scout = ThingTemplate::new("Scout");
-    scout.shroud_clearing_range = 45.;
-    logic.templates.insert(scout.name.clone(), scout);
+    scout.vision.shroud_clearing_range = 45.;
+    logic.definitions.templates.insert(scout.name.clone(), scout);
     let mut enemy = ThingTemplate::new("Guard");
     enemy.add_kind_of(KindOf::Infantry).set_health(100.);
-    enemy.shroud_clearing_range = 0.;
-    logic.templates.insert(enemy.name.clone(), enemy);
-    let shroud = std::sync::Arc::clone(logic.world_services.shroud());
+    enemy.vision.shroud_clearing_range = 0.;
+    logic.definitions.templates.insert(enemy.name.clone(), enemy);
+    let shroud = std::sync::Arc::clone(logic.services.world_services.shroud());
     {
         let mut map = shroud.lock().unwrap();
         map.init_shroud_grid(2048., 2048.);
@@ -709,7 +709,7 @@ fn one_scout_only_refreshes_targets_in_changed_cells() {
     logic.update_main_crate_vision();
     assert_eq!(logic.vision_targets_visited(), 0);
     let local = logic.continuation_crc();
-    logic.vision.vision_pass_cache.clear();
+    logic.battle.vision.vision_pass_cache.clear();
     logic.update_main_crate_vision();
     assert_eq!(logic.vision_targets_visited(), 102);
     assert_eq!(status(), Some(ObjectShroudStatus::Clear));

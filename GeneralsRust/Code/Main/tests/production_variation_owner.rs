@@ -38,7 +38,7 @@ fn world(variation_one: &str, variation_two: &str) -> (GameLogic, ObjectId) {
         .expect("create barracks");
     let building = logic.host_object_mut(producer).expect("producer");
     building.set_status_under_construction(false);
-    building.construction.percent = 1.0;
+    building.work.construction.percent = 1.0;
     (logic, producer)
 }
 
@@ -47,7 +47,7 @@ fn queue_ready_unit(logic: &mut GameLogic, producer: ObjectId) {
     let head = logic
         .host_object_mut(producer)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_mut()
         .unwrap()
         .production_queue
@@ -86,7 +86,7 @@ fn complete(logic: &mut GameLogic, producer: ObjectId) {
         logic
             .host_object(producer)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue
@@ -100,7 +100,7 @@ fn produced_name(logic: &GameLogic, producer: ObjectId) -> String {
         .host_objects()
         .registered_values()
         .filter(|object| object.id != producer)
-        .map(|object| object.template_name.clone())
+        .map(|object| object.identity.template_name.clone())
         .collect();
     assert_eq!(outputs.len(), 1, "one queued unit must complete");
     outputs.into_iter().next().unwrap()

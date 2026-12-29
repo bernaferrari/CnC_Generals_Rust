@@ -142,7 +142,7 @@ impl GameLogic {
         !self.objects.registered_values().any(|wall| {
             Some(wall.id) != ignore && wall.is_kind_of(KindOf::Structure)
                 && wall.is_alive() && !wall.status.no_collisions
-                && wall.contained_by.is_none() && !wall.is_kind_of(KindOf::NoCollide)
+                && wall.transit.contained_by.is_none() && !wall.is_kind_of(KindOf::NoCollide)
                 && wall.geometry_info().authored
                 && vehicle_overlaps_wall(
                     position, geometry, wall.get_position(),
@@ -221,7 +221,7 @@ impl GameLogic {
             }
             let surfaces = source_id
                 .and_then(|id| self.host_object(id))
-                .map(|object| object.locomotor.locomotor_surfaces)
+                .map(|object| object.motion.locomotor.locomotor_surfaces)
                 .filter(|surfaces| *surfaces != 0)
                 .unwrap_or(generals_sim::pathfinding::SURFACE_GROUND);
             self.quick_path_exists_in_world(from, to, surfaces)
@@ -290,7 +290,7 @@ impl GameLogic {
         let ids: Vec<_> = self
             .objects
             .registered_values()
-            .filter(|o| o.dozer_tasks.requests[0].target == Some(structure_id))
+            .filter(|o| o.work.dozer_tasks.requests[0].target == Some(structure_id))
             .map(|o| o.id)
             .collect();
         for id in &ids {
@@ -311,8 +311,8 @@ impl GameLogic {
     fn builder_is_actively_building(&self, builder_id: ObjectId, structure_id: ObjectId) -> bool {
         self.objects.get(&builder_id).is_some_and(|o| {
             o.is_alive()
-                && o.dozer_tasks.current == generals_sim::dozer::DozerTask::Build
-                && o.dozer_tasks.requests[0].target == Some(structure_id)
+                && o.work.dozer_tasks.current == generals_sim::dozer::DozerTask::Build
+                && o.work.dozer_tasks.requests[0].target == Some(structure_id)
         })
     }
 
@@ -323,8 +323,8 @@ impl GameLogic {
     pub fn worker_exit_supply_for_dozer_task(&mut self, worker_id: ObjectId) {
         self.cancel_dock_reservation(worker_id);
         if let Some(w) = self.objects.get_mut(&worker_id) {
-            w.supply.preferred_dock_id = None;
-            w.supply.park();
+            w.work.supply.preferred_dock_id = None;
+            w.work.supply.park();
         }
     }
 
@@ -341,21 +341,21 @@ impl GameLogic {
         };
         let eligible = obj.is_kind_of(KindOf::Worker)
             || obj.is_resource_collector()
-            || obj.thing().template.supply_truck_metadata.is_some()
-            || obj.template_name.to_ascii_lowercase().contains("worker");
+            || obj.thing().template.docking.supply_truck_metadata.is_some()
+            || obj.identity.template_name.to_ascii_lowercase().contains("worker");
         if !eligible {
             return;
         }
         let ferrying = matches!(
             obj.ai_state(),
             AIState::Gathering | AIState::ReturningResources
-        ) || obj.supply.is_active();
+        ) || obj.work.supply.is_active();
         if !ferrying {
             return;
         }
         self.cancel_dock_reservation(worker_id);
         if let Some(w) = self.objects.get_mut(&worker_id) {
-            w.supply.park();
+            w.work.supply.park();
         }
     }
 
@@ -367,7 +367,7 @@ impl GameLogic {
         let Some(structure) = self.objects.get(&structure_id) else {
             return false;
         };
-        if !dozer.can_construct() || dozer.contained_by.is_some() || dozer.status.under_construction {
+        if !dozer.can_construct() || dozer.transit.contained_by.is_some() || dozer.status.under_construction {
             return false;
         }
         if !structure.is_alive() || !structure.is_kind_of(KindOf::Structure) {
@@ -390,7 +390,7 @@ impl GameLogic {
         // C++ ActionManager.cpp:458-485 — reject only while the recorded
         // builder is alive and currently DOZER_TASK_BUILD on this structure.
         // A dead or re-tasked exclusive builder must not freeze the scaffold.
-        if let Some(bid) = structure.construction.builder_id {
+        if let Some(bid) = structure.work.construction.builder_id {
             if self.builder_is_actively_building(bid, structure_id) {
                 return false;
             }
@@ -448,7 +448,7 @@ impl GameLogic {
         }
         let is_computer = self
             .player_owner_for_host_object(dozer)
-            .is_some_and(|pid| self.ai_manager.ai_players.contains_key(&pid));
+            .is_some_and(|pid| self.behavior.ai_manager.ai_players.contains_key(&pid));
         crate::game_logic::host_repair::dozer_bored_range(is_computer)
     }
 
@@ -465,11 +465,11 @@ impl GameLogic {
         if !worker.orders.worker_ai_update || !worker.status.attacking || worker.carried_supply_boxes() <= 0 {
             return;
         }
-        let Some(metadata) = worker.get_template().supply_truck_metadata else {
+        let Some(metadata) = worker.get_template().docking.supply_truck_metadata else {
             return;
         };
         let anti_mine = worker
-            .selected_weapon_slot()
+            .armament.selected_slot()
             .and_then(|slot| worker.selected_native_weapon_rule(slot))
             .is_some_and(|rule| rule.get_anti_mask() & generals_sim::weapon::WeaponAntiMask::MINE != 0);
         if anti_mine {
@@ -486,11 +486,11 @@ impl GameLogic {
         let active = matches!(
             obj.ai_state(),
             AIState::Gathering | AIState::ReturningResources
-        ) || obj.supply.is_active();
+        ) || obj.work.supply.is_active();
         active
             && (obj.is_resource_collector()
                 || obj
-                    .template_name
+                    .identity.template_name
                     .as_bytes()
                     .windows(b"worker".len())
                     .any(|part| part.eq_ignore_ascii_case(b"worker")))
@@ -517,8 +517,8 @@ impl GameLogic {
                     || obj.is_kind_of(KindOf::Bridge)
                     || obj.is_kind_of(KindOf::BridgeTower)
                     || obj.status.under_construction
-                    || obj.rebuild_hole.present
-                    || obj.health.current >= obj.health.maximum
+                    || obj.life.rebuild_hole.present
+                    || obj.active_body_ledger.health.current >= obj.active_body_ledger.health.maximum
                 {
                     return None;
                 }
@@ -558,7 +558,7 @@ impl GameLogic {
         if !dozer.is_alive() {
             return None;
         }
-        if !is_mine_clearer(dozer.is_worker(), &dozer.template_name) {
+        if !is_mine_clearer(dozer.is_worker(), &dozer.identity.template_name) {
             return None;
         }
         let pos = dozer.get_position();
@@ -589,7 +589,7 @@ impl GameLogic {
                     return None;
                 }
                 // C++ ALLOW_ENEMIES | ALLOW_NEUTRAL only (not allies / own mines).
-                let Some(data) = obj.mine_data.as_ref() else {
+                let Some(data) = obj.effects.mine_data.as_ref() else {
                     return None;
                 };
                 if !can_clear_mine_kind(data.kind) {
@@ -622,7 +622,7 @@ impl GameLogic {
     }
 
     pub(in super::super::super) fn update_dozer_bored_repair(&mut self) -> generals_sim::GameLogicResult<()> {
-        let now = self.frame;
+        let now = self.timing.frame;
         let bored = crate::game_logic::host_repair::DOZER_BORED_TIME_FRAMES;
         let mut stack_ids = [ObjectId(0); 16];
         let mut stack_len = 0usize;
@@ -632,7 +632,7 @@ impl GameLogic {
                 && !obj.status.effectively_dead
                 && obj.can_repair()
                 && !obj.status.under_construction
-                && obj.contained_by.is_none()
+                && obj.transit.contained_by.is_none()
             {
                 if stack_len < stack_ids.len() {
                     stack_ids[stack_len] = id;
@@ -654,7 +654,7 @@ impl GameLogic {
                     || obj.status.effectively_dead
                     || !obj.can_repair()
                     || obj.status.under_construction
-                    || obj.contained_by.is_some()
+                    || obj.transit.contained_by.is_some()
                 {
                     continue;
                 }
@@ -678,8 +678,8 @@ impl GameLogic {
                 continue;
             }
             if self.objects.get(&id).is_some_and(|obj| {
-                obj.dozer_tasks.requests[1].target.is_some()
-                    || obj.dozer_tasks.requests[0].target.is_some()
+                obj.work.dozer_tasks.requests[1].target.is_some()
+                    || obj.work.dozer_tasks.requests[0].target.is_some()
             }) {
                 continue;
             }
@@ -690,9 +690,9 @@ impl GameLogic {
 
             if let Some(target_id) = self.find_dozer_bored_repair_target(id) {
                 let claimed_by_other = self.objects.get(&target_id).is_some_and(|target| {
-                    self.frame <= target.healing.sole_healing_benefactor_expiration_frame
+                    self.timing.frame <= target.condition.healing.sole_healing_benefactor_expiration_frame
                         && target
-                            .healing.sole_healing_benefactor
+                            .condition.healing.sole_healing_benefactor
                             .is_some_and(|healer| healer != id)
                 });
                 if claimed_by_other {
@@ -713,7 +713,7 @@ impl GameLogic {
                     .map(|m| m.get_position())
                     .unwrap_or(glam::Vec3::ZERO);
                 if let Some(obj) = self.objects.get_mut(&id) {
-                    obj.set_weapon_condition_at_frame(8, true, self.frame);
+                    obj.set_weapon_condition_at_frame(8, true, self.timing.frame);
                     obj.orders.idle_since_frame = 0;
                 }
 

@@ -7,12 +7,12 @@ fn unauthored_tree_named_template_does_not_install_highlander_body() {
     let mut game_logic = GameLogic::new();
     let mut tpl = ThingTemplate::new("Tree01UnauthoredBody");
     tpl.add_kind_of(KindOf::Structure).set_health(50.0);
-    game_logic.templates.insert("Tree01UnauthoredBody".into(), tpl);
+    game_logic.definitions.templates.insert("Tree01UnauthoredBody".into(), tpl);
     let id = game_logic
         .create_object("Tree01UnauthoredBody", Team::Neutral, Vec3::ZERO)
         .expect("tree");
     assert!(
-        !game_logic.host_object(id).unwrap().damage.highlander_body,
+        !game_logic.host_object(id).unwrap().condition.damage.highlander_body,
         "template-name peel must not stand in for authored Body = HighlanderBody"
     );
 }
@@ -29,7 +29,7 @@ fn authored_highlander_body_installs_without_template_name_peel() {
     let id = game_logic
         .create_object("PlainAuthoredRock", Team::Neutral, Vec3::ZERO)
         .expect("rock");
-    assert!(game_logic.host_object(id).unwrap().damage.highlander_body);
+    assert!(game_logic.host_object(id).unwrap().condition.damage.highlander_body);
 }
 
 #[test]
@@ -48,12 +48,12 @@ fn highlander_body_clamps_normal_and_penalty_damage_unresistable_kills() {
     {
         let o = game_logic.host_object_mut(id).unwrap();
         assert!(
-            o.damage.highlander_body,
+            o.condition.damage.highlander_body,
             "create_object must install HighlanderBody"
         );
-        o.template_mut().armor = 0.0;
-        o.health.maximum = 50.0;
-        o.health.current = 50.0;
+        o.template_mut().body.armor = 0.0;
+        o.active_body_ledger.health.maximum = 50.0;
+        o.active_body_ledger.health.current = 50.0;
     }
     let killed = {
         let (o, health_events) = game_logic.host_object_and_health_events_mut(id).unwrap();
@@ -69,9 +69,9 @@ fn highlander_body_clamps_normal_and_penalty_damage_unresistable_kills() {
     let o = game_logic.host_object(id).unwrap();
     assert!(o.is_alive());
     assert!(
-        (o.health.current - 1.0).abs() < 0.01,
+        (o.active_body_ledger.health.current - 1.0).abs() < 0.01,
         "highlander must leave 1 HP, got {}",
-        o.health.current
+        o.active_body_ledger.health.current
     );
 
     // C++ HighlanderBody::attemptDamage clamps every lethal type except the
@@ -83,10 +83,10 @@ fn highlander_body_clamps_normal_and_penalty_damage_unresistable_kills() {
         .expect("penalty highlander");
     {
         let penalty = game_logic.host_object_mut(penalty_id).unwrap();
-        assert!(penalty.damage.highlander_body);
-        penalty.template_mut().armor = 0.0;
-        penalty.health.maximum = 50.0;
-        penalty.health.current = 50.0;
+        assert!(penalty.condition.damage.highlander_body);
+        penalty.template_mut().body.armor = 0.0;
+        penalty.active_body_ledger.health.maximum = 50.0;
+        penalty.active_body_ledger.health.current = 50.0;
     }
     let penalty_killed = {
         let (penalty, health_events) = game_logic
@@ -107,9 +107,9 @@ fn highlander_body_clamps_normal_and_penalty_damage_unresistable_kills() {
     let penalty = game_logic.host_object(penalty_id).unwrap();
     assert!(penalty.is_alive());
     assert!(
-        (penalty.health.current - 1.0).abs() < 0.01,
+        (penalty.active_body_ledger.health.current - 1.0).abs() < 0.01,
         "DAMAGE_PENALTY must leave one HP, got {}",
-        penalty.health.current
+        penalty.active_body_ledger.health.current
     );
 
     // UNRESISTABLE kills.
@@ -136,13 +136,13 @@ fn deploy_style_sentry_must_unpack_before_fire_and_pack_before_move() {
         .set_health(300.0);
     // The source behavior, rather than the retail template identity, grants
     // DeployStyle authority.  Keep this fixture deliberately name-agnostic.
-    tpl.deploy_style_metadata = Some(crate::game_logic::DeployStyleMetadata {
+    tpl.ai.deploy_style_metadata = Some(crate::game_logic::DeployStyleMetadata {
         pack_time_frames: 30,
         unpack_time_frames: 30,
         ..Default::default()
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleSentryDrone".into(), tpl);
     let id = game_logic
         .create_object(
@@ -159,10 +159,10 @@ fn deploy_style_sentry_must_unpack_before_fire_and_pack_before_move() {
     }
     // Fire blocked until unpack completes.
     assert!(!game_logic.ensure_deploy_style_ready_to_fire(id));
-    assert!(game_logic.behavior_modules.deploy_style_reg.deploys > 0);
+    assert!(game_logic.behavior.behavior_modules.deploy_style_reg.deploys > 0);
     // Advance unpack 30 frames.
     for f in 1..=30 {
-        game_logic.frame = f;
+        game_logic.timing.frame = f;
         game_logic.tick_deploy_style_updates();
     }
     assert!(
@@ -173,11 +173,11 @@ fn deploy_style_sentry_must_unpack_before_fire_and_pack_before_move() {
 
     // Move while deployed starts pack and blocks path.
     assert!(!game_logic.assign_unit_path(id, Vec3::new(100.0, 0.0, 0.0), &[]));
-    assert!(game_logic.behavior_modules.deploy_style_reg.undeploys > 0);
+    assert!(game_logic.behavior.behavior_modules.deploy_style_reg.undeploys > 0);
     // Pack completes → can path.
-    let start = game_logic.frame;
+    let start = game_logic.timing.frame;
     for f in 1..=30 {
-        game_logic.frame = start + f;
+        game_logic.timing.frame = start + f;
         game_logic.tick_deploy_style_updates();
     }
     assert!(
@@ -215,13 +215,13 @@ fn deploy_style_plays_authored_deploy_and_undeploy_sounds() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(300.0);
-    tpl.deploy_style_metadata = Some(crate::game_logic::DeployStyleMetadata {
+    tpl.ai.deploy_style_metadata = Some(crate::game_logic::DeployStyleMetadata {
         pack_time_frames: 30,
         unpack_time_frames: 30,
         ..Default::default()
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleSentryDrone".into(), tpl);
     let id = game_logic
         .create_object(
@@ -250,7 +250,7 @@ fn deploy_style_plays_authored_deploy_and_undeploy_sounds() {
     );
 
     for f in 1..=30 {
-        game_logic.frame = f;
+        game_logic.timing.frame = f;
         game_logic.tick_deploy_style_updates();
     }
     assert!(game_logic.ensure_deploy_style_ready_to_fire(id));
@@ -286,12 +286,12 @@ fn deploy_style_missing_unit_sound_stays_silent() {
     let mut game_logic = GameLogic::new();
     let mut tpl = ThingTemplate::new("SilentDeployer");
     tpl.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    tpl.deploy_style_metadata = Some(crate::game_logic::DeployStyleMetadata {
+    tpl.ai.deploy_style_metadata = Some(crate::game_logic::DeployStyleMetadata {
         pack_time_frames: 10,
         unpack_time_frames: 10,
         ..Default::default()
     });
-    game_logic.templates.insert("SilentDeployer".into(), tpl);
+    game_logic.definitions.templates.insert("SilentDeployer".into(), tpl);
     let id = game_logic
         .create_object("SilentDeployer", Team::USA, Vec3::ZERO)
         .expect("deployer");
@@ -320,7 +320,7 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
     // Retail ChinaVehicleNukeLauncher has 3333ms Pack/Unpack, parsed with
     // C++ duration rounding into 100 logic frames. TurretsMustCenterBeforePacking
     // is live: READY_TO_ATTACK + move waits ALIGNING_TURRETS until natural.
-    launcher.deploy_style_metadata = Some(crate::game_logic::DeployStyleMetadata {
+    launcher.ai.deploy_style_metadata = Some(crate::game_logic::DeployStyleMetadata {
         pack_time_frames: 100,
         unpack_time_frames: 100,
         turrets_function_only_when_deployed: true,
@@ -329,7 +329,7 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
         ..Default::default()
     });
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaVehicleNukeLauncher".to_string(), launcher);
 
     let mut target_template = ThingTemplate::new("DeployStyleTarget");
@@ -338,7 +338,7 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
         .add_kind_of(KindOf::Attackable)
         .set_health(500.0);
     logic
-        .templates
+        .definitions.templates
         .insert("DeployStyleTarget".to_string(), target_template);
 
     let launcher_id = logic
@@ -377,7 +377,7 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
     let target_id = logic
         .create_object("DeployStyleTarget", Team::USA, Vec3::new(200.0, 0.0, 0.0))
         .expect("out-of-range target");
-    let hp_before = logic.host_object(target_id).unwrap().health.current;
+    let hp_before = logic.host_object(target_id).unwrap().active_body_ledger.health.current;
     let object_ids = [launcher_id, target_id];
     let mut last_ticked_frame = 0;
     let tick_through_frame = |logic: &mut GameLogic, last_frame: &mut u32, target_frame: u32| {
@@ -401,7 +401,7 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
     );
     tick_through_frame(&mut logic, &mut last_ticked_frame, 1);
     let launcher_after_oor = logic.host_object(launcher_id).unwrap();
-    assert_eq!(launcher_after_oor.target, Some(target_id));
+    assert_eq!(launcher_after_oor.targeting.target, Some(target_id));
     assert!(matches!(
         launcher_after_oor
             .squad.deploy_style
@@ -410,7 +410,7 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
         Some(HostDeployStyleState::ReadyToMove)
     ));
     assert_eq!(
-        logic.behavior_modules.deploy_style_reg.deploys, 0,
+        logic.behavior.behavior_modules.deploy_style_reg.deploys, 0,
         "an out-of-range attack must preserve the approach instead of unpacking"
     );
 
@@ -426,7 +426,7 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
         Some(HostDeployStyleState::Deploying)
     ));
     assert_eq!(
-        logic.host_object(target_id).unwrap().health.current,
+        logic.host_object(target_id).unwrap().active_body_ledger.health.current,
         hp_before,
         "the normal attack cannot fire while the launcher is unpacking"
     );
@@ -435,7 +435,7 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
     // make the shot ready now so the remainder isolates the exact timer edge.
     if let Some(weapon) = logic
         .host_object_mut(launcher_id)
-        .and_then(|launcher| launcher.weapon.as_mut())
+        .and_then(|launcher| launcher.armament.weapon.as_mut())
     {
         weapon.reload_time = 0.0;
         weapon.last_fire_time = -100.0;
@@ -444,7 +444,7 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
 
     tick_through_frame(&mut logic, &mut last_ticked_frame, 101);
     assert_eq!(
-        logic.host_object(target_id).unwrap().health.current,
+        logic.host_object(target_id).unwrap().active_body_ledger.health.current,
         hp_before,
         "retail 100-frame unpack still blocks one frame before completion"
     );
@@ -457,7 +457,7 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
     assert_eq!(
         logic
             .host_object(launcher_id)
-            .and_then(|launcher| launcher.weapon.as_ref())
+            .and_then(|launcher| launcher.armament.weapon.as_ref())
             .map(|weapon| weapon.last_fire_time),
         Some(102.0 * LOGIC_FRAME_TIMESTEP),
         "the retained attack discharges on the first frame ReadyToAttack"
@@ -472,31 +472,31 @@ fn deploy_style_nuke_launcher_normal_attack_waits_for_range_and_unpack() {
     // after draining the fire queue.
 
     crate::game_logic::combat::drain_pending_projectiles(
-        &mut logic.combat_system,
+        &mut logic.weapons.combat_system,
         logic.objects.read(),
         102,
         &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
     );
     crate::game_logic::combat::apply_ready_projectileless_delayed_damage(
-        &mut logic.combat_system,
+        &mut logic.weapons.combat_system,
         &mut logic.objects,
         102,
-        Some(&logic.players),
+        Some(&logic.roster.players),
         &mut logic.feedback.health_events,
         &mut logic.events.ownership_events,
     );
-    logic.combat_system.update_projectiles_with_relationships(
+    logic.weapons.combat_system.update_projectiles_with_relationships(
         LOGIC_FRAME_TIMESTEP,
         &mut logic.objects,
-        Some(&mut logic.countermeasures),
+        Some(&mut logic.special_ops.countermeasures),
         102,
-        Some(&logic.players),
+        Some(&logic.roster.players),
         Some(&logic.team_factory),
         &mut logic.feedback.health_events,
         &mut logic.events.ownership_events,
     );
     assert!(
-        logic.host_object(target_id).unwrap().health.current < hp_before,
+        logic.host_object(target_id).unwrap().active_body_ledger.health.current < hp_before,
         "the accepted shot damages its target during the production projectile phase"
     );
 }
@@ -512,7 +512,7 @@ fn deploy_style_sentry_auto_target_loss_clears_pending_attack() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(300.0);
-    sentry.deploy_style_metadata = Some(crate::game_logic::DeployStyleMetadata {
+    sentry.ai.deploy_style_metadata = Some(crate::game_logic::DeployStyleMetadata {
         pack_time_frames: 30,
         unpack_time_frames: 30,
         turrets_function_only_when_deployed: true,
@@ -520,7 +520,7 @@ fn deploy_style_sentry_auto_target_loss_clears_pending_attack() {
         ..Default::default()
     });
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleSentryDrone".to_string(), sentry);
     let mut target_template = ThingTemplate::new("DeployStyleAutoTarget");
     target_template
@@ -528,7 +528,7 @@ fn deploy_style_sentry_auto_target_loss_clears_pending_attack() {
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("DeployStyleAutoTarget".to_string(), target_template);
 
     let sentry_id = logic
@@ -564,13 +564,13 @@ fn deploy_style_sentry_auto_target_loss_clears_pending_attack() {
                 ..Default::default()
             },
         );
-        sentry.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        sentry.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
     }
 
     logic.set_current_frame(1);
     let _ = logic.update_combat(&[sentry_id, target_id], LOGIC_FRAME_TIMESTEP);
     let sentry_after_acquire = logic.host_object(sentry_id).unwrap();
-    assert_eq!(sentry_after_acquire.target, Some(target_id));
+    assert_eq!(sentry_after_acquire.targeting.target, Some(target_id));
     assert!(matches!(
         sentry_after_acquire
             .squad.deploy_style
@@ -589,7 +589,7 @@ fn deploy_style_sentry_auto_target_loss_clears_pending_attack() {
     // DEPLOY phase, so the unit is not Idle until the deploy completes; only the
     // pending attack (victim + engagement) is dropped meanwhile.
     let sentry_after_loss = logic.host_object(sentry_id).unwrap();
-    assert!(sentry_after_loss.target.is_none());
+    assert!(sentry_after_loss.targeting.target.is_none());
     assert!(!sentry_after_loss.status.attacking);
     assert!(matches!(
         sentry_after_loss
@@ -610,14 +610,14 @@ fn deploy_style_must_center_turret_before_pack() {
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable)
         .set_health(300.0);
-    sentry.deploy_style_metadata = Some(crate::game_logic::DeployStyleMetadata {
+    sentry.ai.deploy_style_metadata = Some(crate::game_logic::DeployStyleMetadata {
         pack_time_frames: 30,
         unpack_time_frames: 30,
         turrets_must_center_before_packing: true,
         ..Default::default()
     });
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleSentryDrone".to_string(), sentry);
 
     let id = logic
@@ -629,15 +629,15 @@ fn deploy_style_must_center_turret_before_pack() {
         .expect("sentry");
     {
         let obj = logic.host_object_mut(id).unwrap();
-        obj.turret_ai.turret_enabled = true;
-        obj.turret_ai.turret_turn_rate_rad = 0.1;
-        obj.turret_ai.turret_angle_deg = 45.0;
-        obj.turret_ai.turret_natural_angle_deg = 0.0;
-        obj.turret_ai.turret_pitch_deg = 0.0;
-        obj.turret_ai.turret_natural_pitch_deg = 0.0;
+        obj.turrets.turret_ai.turret_enabled = true;
+        obj.turrets.turret_ai.turret_turn_rate_rad = 0.1;
+        obj.turrets.turret_ai.turret_angle_deg = 45.0;
+        obj.turrets.turret_ai.turret_natural_angle_deg = 0.0;
+        obj.turrets.turret_ai.turret_pitch_deg = 0.0;
+        obj.turrets.turret_ai.turret_natural_pitch_deg = 0.0;
     }
 
-    let ai_entry_frame = logic.frame;
+    let ai_entry_frame = logic.timing.frame;
     logic.host_object_mut(id).unwrap().set_ai_state(
         AIState::Moving,
         ai_entry_frame,
@@ -670,7 +670,7 @@ fn deploy_style_must_center_turret_before_pack() {
 
     {
         let obj = logic.host_object_mut(id).unwrap();
-        obj.turret_ai.turret_angle_deg = 45.0;
+        obj.turrets.turret_ai.turret_angle_deg = 45.0;
     }
     logic.set_current_frame(31);
     assert!(
@@ -708,7 +708,7 @@ fn deploy_style_must_center_turret_before_pack() {
 
     {
         let obj = logic.host_object_mut(id).unwrap();
-        obj.turret_ai.turret_angle_deg = 0.0;
+        obj.turrets.turret_ai.turret_angle_deg = 0.0;
     }
     logic.set_current_frame(33);
     logic.tick_deploy_style_updates();

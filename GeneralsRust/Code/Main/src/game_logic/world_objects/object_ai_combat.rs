@@ -25,7 +25,7 @@ impl GameLogic {
         use crate::game_logic::buildings::ProductionKind;
         use crate::game_logic::host_upgrades::HostUpgradePhase;
 
-        if !self.upgrade_effects.host_upgrades.has_queued() {
+        if !self.behavior.upgrade_effects.host_upgrades.has_queued() {
             return;
         }
 
@@ -33,7 +33,7 @@ impl GameLogic {
         let mut building_researching: std::collections::HashSet<(u32, String)> =
             std::collections::HashSet::new();
         for obj in self.objects.registered_values() {
-            let Some(building) = obj.building_data.as_ref() else {
+            let Some(building) = obj.work.building_data.as_ref() else {
                 continue;
             };
             let Some(player_id) = self.player_owner_for_host_object(obj) else {
@@ -51,10 +51,10 @@ impl GameLogic {
             }
         }
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let mut completed: Vec<(Team, u32, String)> = Vec::new();
         let mut cancelled: Vec<(u32, String)> = Vec::new();
-        for entry in self.upgrade_effects.host_upgrades.entries_snapshot() {
+        for entry in self.behavior.upgrade_effects.host_upgrades.entries_snapshot() {
             if entry.phase != HostUpgradePhase::Queued {
                 continue;
             }
@@ -73,7 +73,7 @@ impl GameLogic {
                 let queue_live = self.objects.get(&source_id).is_some_and(|obj| {
                     obj.is_alive()
                         && !obj.status.sold
-                        && obj.building_data.as_ref().is_some_and(|building| {
+                        && obj.work.building_data.as_ref().is_some_and(|building| {
                             building.production_queue.iter().any(|item| {
                                 item.kind == ProductionKind::Upgrade
                                     && crate::game_logic::host_upgrades::normalize_upgrade_identity(
@@ -97,17 +97,17 @@ impl GameLogic {
         }
 
         for (player_id, name) in cancelled {
-            if let Some(player) = self.players.get_mut(&player_id) {
+            if let Some(player) = self.roster.players.get_mut(&player_id) {
                 if let Some(queued) = player.find_queued_upgrade_name(&name) {
                     player.queued_upgrades.remove(&queued);
                 }
             }
-            self.upgrade_effects.host_upgrades.record_cancel(&name, player_id);
+            self.behavior.upgrade_effects.host_upgrades.record_cancel(&name, player_id);
         }
 
         // Direct player.queue_upgrade without host record (unit-test path):
         // complete after one simulation frame residual.
-        for player in self.players.values() {
+        for player in self.roster.players.values() {
             for name in &player.queued_upgrades {
                 let key = (
                     player.id,
@@ -123,7 +123,7 @@ impl GameLogic {
                     continue;
                 }
                 // No host entry → residual complete this update (legacy test path).
-                let has_host = self.upgrade_effects.host_upgrades.entries_snapshot().iter().any(|e| {
+                let has_host = self.behavior.upgrade_effects.host_upgrades.entries_snapshot().iter().any(|e| {
                     e.player_id == player.id
                         && e.phase == HostUpgradePhase::Queued
                         && crate::game_logic::host_upgrades::normalize_upgrade_identity(&e.name)
@@ -137,27 +137,27 @@ impl GameLogic {
 
         for (team, player_id, name) in completed {
             let already = self
-                .players
+                .roster.players
                 .get(&player_id)
                 .map(|p| p.has_unlocked_upgrade(&name))
                 .unwrap_or(false);
             let upgrade_type = self.upgrade_type(&name);
             let definition = self.upgrade_template(&name);
             if let (Some(player), Some(definition)) =
-                (self.players.get_mut(&player_id), definition.as_deref())
+                (self.roster.players.get_mut(&player_id), definition.as_deref())
             {
                 player.record_upgrade_production_spending(definition);
             }
-            if let Some(player) = self.players.get_mut(&player_id) {
+            if let Some(player) = self.roster.players.get_mut(&player_id) {
                 player.complete_researched_upgrade(&name, upgrade_type);
             }
             if !already {
                 self.apply_host_upgrade_complete_with_effects(team, player_id, &name, effects);
             }
             if let (Some(player), Some(definition)) =
-                (self.players.get_mut(&player_id), definition.as_deref())
+                (self.roster.players.get_mut(&player_id), definition.as_deref())
             {
-                player.record_upgrade_production_academy(definition, self.frame);
+                player.record_upgrade_production_academy(definition, self.timing.frame);
             }
         }
     }
@@ -169,12 +169,12 @@ impl GameLogic {
         upgrade_name: &str,
         source_object: Option<ObjectId>,
     ) {
-        self.upgrade_effects.host_upgrades
-            .record_queue(upgrade_name, team, player_id, self.frame, source_object);
+        self.behavior.upgrade_effects.host_upgrades
+            .record_queue(upgrade_name, team, player_id, self.timing.frame, source_object);
     }
 
     pub fn record_host_upgrade_cancelled(&mut self, player_id: u32, upgrade_name: &str) {
-        self.upgrade_effects.host_upgrades.record_cancel(upgrade_name, player_id);
+        self.behavior.upgrade_effects.host_upgrades.record_cancel(upgrade_name, player_id);
     }
 
     /// Matches C++ ProductionUpdate upgrade-complete: player mask + object giveUpgrade.
@@ -189,8 +189,8 @@ impl GameLogic {
             return false;
         };
         obj.set_shroud_range(new_shroud_range);
-        self.behavior_modules.active_shroud_upgrade_reg
-            .record_apply(obj.vision.shroud_range);
+        self.behavior.behavior_modules.active_shroud_upgrade_reg
+            .record_apply(obj.sensors.vision.shroud_range);
         // C++ ActiveShroudUpgrade::upgradeImplementation: handlePartitionCellMaintenance
         // so Object::shroud cover applies without waiting for the next look tick.
         self.update_main_crate_vision();
@@ -221,12 +221,12 @@ impl GameLogic {
                 continue;
             };
             for peel in &peels {
-                if !peel_applies_to_template(peel, &obj.template_name) {
+                if !peel_applies_to_template(peel, &obj.identity.template_name) {
                     continue;
                 }
                 obj.set_shroud_range(peel.new_shroud_range);
-                self.behavior_modules.active_shroud_upgrade_reg
-                    .record_apply(obj.vision.shroud_range);
+                self.behavior.behavior_modules.active_shroud_upgrade_reg
+                    .record_apply(obj.sensors.vision.shroud_range);
                 n = n.saturating_add(1);
             }
         }
@@ -251,18 +251,18 @@ impl GameLogic {
             .objects
             .registered()
             .filter(|(_, o)| o.is_alive() && recipients.matches_object(o))
-            .filter(|(_, o)| should_enable_passengers_fire(upgrade_name, &o.template_name))
+            .filter(|(_, o)| should_enable_passengers_fire(upgrade_name, &o.identity.template_name))
             .map(|(id, _)| *id)
             .collect();
         let mut n = 0u32;
         for id in ids {
             if let Some(obj) = self.objects.get_mut(&id) {
-                obj.passengers.passengers_allowed_to_fire = true;
+                obj.transit.passengers.passengers_allowed_to_fire = true;
                 n = n.saturating_add(1);
             }
         }
         if n > 0 {
-            self.behavior_modules.passengers_fire_upgrade_reg.record_apply(n);
+            self.behavior.behavior_modules.passengers_fire_upgrade_reg.record_apply(n);
         }
         n
     }
@@ -296,7 +296,7 @@ impl GameLogic {
                     &clear_refs,
                     &mut Default::default(),
                 ) {
-                    self.behavior_modules.status_bits_upgrade_reg.record_apply(set_c, clear_c);
+                    self.behavior.behavior_modules.status_bits_upgrade_reg.record_apply(set_c, clear_c);
                     any = true;
                 }
             }
@@ -347,7 +347,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let source = self
-            .upgrade_effects.host_upgrades
+            .behavior.upgrade_effects.host_upgrades
             .last_source_object_for(player_id, upgrade_name);
         let affected = self.apply_host_upgrade_modules_from_source_with_interpreter_and_effects(
             team,
@@ -414,7 +414,7 @@ impl GameLogic {
                     let id = ObjectId(raw);
                     if !self.objects.get(&id).is_some_and(|object| {
                         object.owner_player_id == Some(player_id)
-                            && object.team_instance_id == Some(team_id)
+                            && object.identity.team_instance_id == Some(team_id)
                     }) {
                         continue;
                     }
@@ -442,8 +442,8 @@ impl GameLogic {
         completed_player: Option<u32>,
     ) {
         use generals_sim::weapon::WeaponBonusConditionType;
-        let players = &self.players;
-        let definitions = &self.combat_rules.projectile_definitions;
+        let players = &self.roster.players;
+        let definitions = &self.rules.combat_rules.projectile_definitions;
         let apply = |projectile: &mut crate::game_logic::combat::Projectile| {
             projectile.projectile_upgrades_initialized = true;
             let Some(player) = projectile.source_owner_player_id.and_then(|id| players.get(&id)) else {
@@ -467,11 +467,11 @@ impl GameLogic {
             }
         };
         if let Some(player_id) = completed_player {
-            self.combat_system.projectiles_mut()
+            self.weapons.combat_system.projectiles_mut()
                 .filter(|projectile| projectile.source_owner_player_id == Some(player_id))
                 .for_each(apply);
         } else {
-            self.combat_system.visit_new_projectile_weapon_bonuses(apply);
+            self.weapons.combat_system.visit_new_projectile_weapon_bonuses(apply);
         }
     }
 
@@ -492,7 +492,7 @@ impl GameLogic {
         }) else {
             return false;
         };
-        let identity = std::sync::Arc::clone(&object.visual_draw_identity_token);
+        let identity = std::sync::Arc::clone(&object.display.visual_draw_identity_token);
         let recipient = UpgradeRecipients::Object {
             team,
             player_id,
@@ -515,7 +515,7 @@ impl GameLogic {
         }
         .expect("owned upgrade callback admission must complete");
         if !self.objects.get(&id).is_some_and(|object| {
-            std::sync::Arc::ptr_eq(&object.visual_draw_identity_token, &identity)
+            std::sync::Arc::ptr_eq(&object.display.visual_draw_identity_token, &identity)
         }) {
             return false;
         }
@@ -538,15 +538,15 @@ impl GameLogic {
         let kind = HostUpgradeKind::from_name(upgrade_name);
         // Ensure registry has a queue entry even if command path skipped record
         // (e.g. direct Player::queue_upgrade in unit tests).
-        self.upgrade_effects.host_upgrades.record_queue(
+        self.behavior.upgrade_effects.host_upgrades.record_queue(
             upgrade_name,
             team,
             player_id,
-            self.frame.saturating_sub(1),
+            self.timing.frame.saturating_sub(1),
             source,
         );
-        self.upgrade_effects.host_upgrades
-            .record_complete(upgrade_name, player_id, self.frame, units_affected);
+        self.behavior.upgrade_effects.host_upgrades
+            .record_complete(upgrade_name, player_id, self.timing.frame, units_affected);
 
         log::info!(
             "Host upgrade complete: player={} team={:?} '{}' kind={} units_affected={}",
@@ -570,7 +570,7 @@ impl GameLogic {
                 let id = ObjectId(raw);
                 if self.objects.get(&id).is_some_and(|object| {
                     object.owner_player_id == Some(player_id)
-                        && object.team_instance_id == Some(team_id)
+                        && object.identity.team_instance_id == Some(team_id)
                 }) {
                     ids.push(id);
                 }
@@ -662,7 +662,7 @@ mod live_upgrade_mux_tests {
             source.push_str(&format!("UnitSpecificSound = {sound}\n"));
         }
         source.push_str("End\n");
-        let center = &mut logic.map_definitions.upgrade_definitions;
+        let center = &mut logic.definitions.map_definitions.upgrade_definitions;
         {
             let mut ini = game_engine::common::ini::INI::new();
             ini.with_inline_source(&source, |ini| {
@@ -682,7 +682,7 @@ mod live_upgrade_mux_tests {
         producer.set_health(1000.0);
         producer.add_kind_of(KindOf::Structure);
         logic
-            .templates
+            .definitions.templates
             .insert("UpgradeAudioProducer".into(), producer);
         let producer_id = logic
             .create_object_for_player("UpgradeAudioProducer", 0, Vec3::ZERO)
@@ -797,7 +797,7 @@ mod live_upgrade_mux_tests {
             "live mux queues old fake without physical erasure"
         );
         assert_eq!(
-            logic.objects[&id].health.current, 500.0,
+            logic.objects[&id].active_body_ledger.health.current, 500.0,
             "direct replacement does not apply body death"
         );
         assert!(logic.has_pending_destroy_work());
@@ -810,7 +810,7 @@ mod live_upgrade_mux_tests {
             logic
                 .objects
                 .registered_values()
-                .any(|obj| obj.template_name == "GLABarracks" && obj.is_alive()),
+                .any(|obj| obj.identity.template_name == "GLABarracks" && obj.is_alive()),
             "real barracks must spawn from live complete"
         );
     }
@@ -822,7 +822,7 @@ mod live_upgrade_mux_tests {
         let mut t = ThingTemplate::new("AmericaStrategyCenter");
         t.set_health(1000.0);
         t.add_kind_of(KindOf::Structure);
-        logic.templates.insert("AmericaStrategyCenter".into(), t);
+        logic.definitions.templates.insert("AmericaStrategyCenter".into(), t);
         let id = logic
             .create_object_for_player("AmericaStrategyCenter", 0, Vec3::ZERO)
             .expect("strategy center");
@@ -862,9 +862,9 @@ mod live_upgrade_mux_tests {
 
         let producer = logic.host_object(a).expect("producer");
         let other = logic.host_object(b).expect("other");
-        let rider_id = producer.passengers.overlord_portable_occupant.expect("producer bunker");
+        let rider_id = producer.transit.passengers.overlord_portable_occupant.expect("producer bunker");
         assert_eq!(logic.host_object(rider_id).unwrap().transport_capacity(), 5);
-        assert!(other.passengers.overlord_portable_occupant.is_none(),
+        assert!(other.transit.passengers.overlord_portable_occupant.is_none(),
             "sibling Overlord must not receive the object upgrade");
     }
 
@@ -885,7 +885,7 @@ mod live_upgrade_mux_tests {
             0,
             1,
         );
-        template.radar_upgrade_rules =
+        template.vision.radar_upgrade_rules =
             Some(vec![crate::game_logic::host_radar::RadarUpgradeRules {
                 triggered_by: vec![trigger.into()],
                 conflicts_with: vec![],
@@ -896,7 +896,7 @@ mod live_upgrade_mux_tests {
                 valid: true,
             }]);
         if grant {
-            template.grant_upgrade_creates = vec![crate::game_logic::GrantUpgradeCreateMetadata {
+            template.upgrades.grant_upgrade_creates = vec![crate::game_logic::GrantUpgradeCreateMetadata {
                 upgrade_name: trigger.into(),
                 exempt_under_construction: true,
             }];
@@ -913,13 +913,13 @@ mod live_upgrade_mux_tests {
         t.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::CommandCenter);
         author_radar(&mut logic, &mut t, UPGRADE_CHINA_RADAR, false, false);
-        logic.templates.insert("ChinaCommandCenter".into(), t);
+        logic.definitions.templates.insert("ChinaCommandCenter".into(), t);
         let cc = logic
             .create_object_for_player("ChinaCommandCenter", 1, Vec3::ZERO)
             .expect("china cc");
         if let Some(obj) = logic.host_object_mut(cc) {
             obj.set_status_under_construction(false);
-            obj.construction.percent = 1.0;
+            obj.work.construction.percent = 1.0;
         }
         logic.update_player_radar();
         assert!(
@@ -943,13 +943,13 @@ mod live_upgrade_mux_tests {
         t.set_health(2000.0);
         t.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::CommandCenter);
-        logic.templates.insert("GLACommandCenter".into(), t);
+        logic.definitions.templates.insert("GLACommandCenter".into(), t);
         let cc = logic
             .create_object_for_player("GLACommandCenter", 1, Vec3::ZERO)
             .expect("gla cc");
         if let Some(obj) = logic.host_object_mut(cc) {
             obj.set_status_under_construction(false);
-            obj.construction.percent = 1.0;
+            obj.work.construction.percent = 1.0;
         }
         logic.update_player_radar();
         assert!(
@@ -968,13 +968,13 @@ mod live_upgrade_mux_tests {
         t.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::CommandCenter);
         author_radar(&mut logic, &mut t, "Upgrade_AmericaRadar", true, false);
-        logic.templates.insert("AmericaCommandCenter".into(), t);
+        logic.definitions.templates.insert("AmericaCommandCenter".into(), t);
         let cc = logic
             .create_object_for_player("AmericaCommandCenter", 1, Vec3::ZERO)
             .expect("usa cc");
         if let Some(obj) = logic.host_object_mut(cc) {
             obj.set_status_under_construction(false);
-            obj.construction.percent = 1.0;
+            obj.work.construction.percent = 1.0;
         }
         logic.update_player_radar();
         assert!(
@@ -1012,13 +1012,13 @@ mod live_upgrade_mux_tests {
         t.set_health(200.0);
         t.add_kind_of(KindOf::Vehicle);
         author_radar(&mut logic, &mut t, "Upgrade_GLARadar", true, true);
-        logic.templates.insert("GLAVehicleRadarVan".into(), t);
+        logic.definitions.templates.insert("GLAVehicleRadarVan".into(), t);
         let van = logic
             .create_object_for_player("GLAVehicleRadarVan", 1, Vec3::ZERO)
             .expect("van");
         if let Some(obj) = logic.host_object_mut(van) {
             obj.set_status_under_construction(false);
-            obj.construction.percent = 1.0;
+            obj.work.construction.percent = 1.0;
         }
         logic.update_player_radar();
         assert!(
@@ -1046,7 +1046,7 @@ mod live_upgrade_mux_tests {
         let mut t = ThingTemplate::new("ChinaTankOverlord");
         t.set_health(1000.0);
         t.add_kind_of(KindOf::Vehicle);
-        logic.templates.insert("ChinaTankOverlord".into(), t);
+        logic.definitions.templates.insert("ChinaTankOverlord".into(), t);
         let a = logic
             .create_object_for_player("ChinaTankOverlord", 1, Vec3::ZERO)
             .expect("overlord");
@@ -1088,7 +1088,7 @@ mod live_upgrade_mux_tests {
         let mut t = ThingTemplate::new("AmericaWarFactory");
         t.set_health(1000.0);
         t.add_kind_of(KindOf::Structure);
-        logic.templates.insert("AmericaWarFactory".into(), t);
+        logic.definitions.templates.insert("AmericaWarFactory".into(), t);
         let id = logic
             .create_object_for_player("AmericaWarFactory", 0, Vec3::ZERO)
             .expect("factory");
@@ -1134,12 +1134,12 @@ mod live_upgrade_mux_tests {
         let mut t = ThingTemplate::new("AmericaWarFactory");
         t.set_health(1000.0);
         t.add_kind_of(KindOf::Structure);
-        logic.templates.insert("AmericaWarFactory".into(), t);
+        logic.definitions.templates.insert("AmericaWarFactory".into(), t);
         let id = logic
             .create_object_for_player("AmericaWarFactory", 0, Vec3::ZERO)
             .expect("factory");
         if let Some(obj) = logic.host_object_mut(id) {
-            obj.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
+            obj.work.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
         }
         {
             let (player, economy_events) = logic.player_and_economy_events_mut(0).unwrap();

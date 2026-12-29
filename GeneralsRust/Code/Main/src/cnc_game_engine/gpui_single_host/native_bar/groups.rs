@@ -129,7 +129,7 @@ impl CnCGameEngine {
         visit_nearby(
             frame,
             anchor,
-            |id| frame.local_groups.iter().any(|ids| ids.contains(&id)),
+            |id| frame.local.groups.iter().any(|ids| ids.contains(&id)),
             |distance, id| {
                 count += 1;
                 visit(distance, id);
@@ -201,7 +201,7 @@ pub(super) fn render_control_groups(
     let mut occupied = 0u16;
     let mut exact_match = false;
     for slot in (1..=9).chain([0]) {
-        let ids = &frame.local_groups[slot as usize];
+        let ids = &frame.local.groups[slot as usize];
         let Some(status) = group_status(frame, ids) else {
             continue;
         };
@@ -217,7 +217,7 @@ pub(super) fn render_control_groups(
             String::new()
         };
         let can_focus = modern && engine.modern_camera_enabled() && status.weakest.is_some();
-        let epoch = engine.host_direct_visual_world_epoch;
+        let epoch = engine.render.host_direct_visual_world_epoch;
         let hint = HudTip::new(
             format!("Group {slot}"),
             format!(
@@ -331,7 +331,7 @@ pub(super) fn render_control_groups(
                     cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();
                         if let Some(e) = view.engine.as_mut()
-                            && e.host_direct_visual_world_epoch == epoch
+                            && e.render.host_direct_visual_world_epoch == epoch
                             && e.native_bar_visible()
                             && e.host_effective_input_enabled()
                             && e.modern_production_enabled()
@@ -360,7 +360,7 @@ pub(super) fn render_control_groups(
         );
     }
     if modern
-        && engine.pending_structure_placement.is_none()
+        && engine.orders.pending_structure_placement.is_none()
         && !frame.selected.is_empty()
         && frame.selected.iter().all(|id| {
             engine.presentation_ro(*id).is_some_and(|o| {
@@ -484,7 +484,7 @@ mod tests {
         template.add_kind_of(KindOf::Vehicle);
         template.add_kind_of(KindOf::Selectable);
         template.set_health(80.);
-        logic.templates.insert("Scout".into(), template);
+        logic.definitions.templates.insert("Scout".into(), template);
         let id = logic
             .create_object("Scout", Team::USA, glam::Vec3::ZERO)
             .unwrap();
@@ -530,7 +530,7 @@ mod tests {
         let mut logic = GameLogic::new();
         let mut template = ThingTemplate::new("Scout");
         template.set_health(100.);
-        logic.templates.insert("Scout".into(), template);
+        logic.definitions.templates.insert("Scout".into(), template);
         let id = logic
             .create_object("Scout", Team::USA, glam::Vec3::ZERO)
             .unwrap();

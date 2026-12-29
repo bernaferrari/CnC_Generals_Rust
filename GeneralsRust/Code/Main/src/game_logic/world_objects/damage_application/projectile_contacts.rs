@@ -34,13 +34,13 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
         travel: &super::super::super::world_tick::FrameTravel,
     ) -> generals_sim::GameLogicResult<Vec<ObjectId>> {
-        let ids = self.combat_system.projectile_update_ids();
-        let limit = self.combat_system.historic_damage_limit();
+        let ids = self.weapons.combat_system.projectile_update_ids();
+        let limit = self.weapons.combat_system.historic_damage_limit();
         let mut retired = Vec::new();
         let mut error = None;
         for id in ids {
             let birth = self
-                .combat_system
+                .weapons.combat_system
                 .get_projectiles()
                 .get(&id)
                 .and_then(|shot| shot.projectile_actor_birth);
@@ -97,7 +97,7 @@ impl GameLogic {
         retirement: RetiredProjectileActor,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        if self.combat_system.retire_projectile_incarnation(id, birth)
+        if self.weapons.combat_system.retire_projectile_incarnation(id, birth)
             && matches!(retirement, RetiredProjectileActor::Destroy)
             && let Some((generation, epoch)) = birth
             && self.spawn_identity_matches(id, generation, epoch)
@@ -110,7 +110,7 @@ impl GameLogic {
     fn projectile_has_physics(&self, shot: &generals_sim::combat::projectile::Projectile) -> bool {
         shot.missile_motion.is_some()
             || self
-                .combat_rules.projectile_definitions
+                .rules.combat_rules.projectile_definitions
                 .get(&shot.projectile_object_name)
                 .is_some_and(|profile| {
                     profile
@@ -127,7 +127,7 @@ impl GameLogic {
         other: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        let Some(shot) = self.combat_system.get_projectiles().get(&projectile) else {
+        let Some(shot) = self.weapons.combat_system.get_projectiles().get(&projectile) else {
             return Ok(false);
         };
         let Some(birth) = shot.projectile_actor_birth else {
@@ -140,10 +140,10 @@ impl GameLogic {
         let actor = objects
             .lookup(&projectile)
             .expect("validated projectile actor");
-        if self.motion_rules.enhanced()
+        if self.rules.motion_rules.enhanced()
             && !objects
                 .lookup(&other)
-                .is_some_and(|target| Self::projectile_pair(self.frame, actor, target))
+                .is_some_and(|target| Self::projectile_pair(self.timing.frame, actor, target))
         {
             return Ok(false);
         }
@@ -154,10 +154,10 @@ impl GameLogic {
             || !crate::game_logic::combat::accepts_owned_projectile_contact(
                 shot,
                 objects
-                    .with_players(&self.players)
+                    .with_players(&self.roster.players)
                     .with_team_factory(&self.team_factory),
                 other,
-                self.frame,
+                self.timing.frame,
             )
         {
             return Ok(true);
@@ -169,7 +169,7 @@ impl GameLogic {
                 pose: actor.get_position(),
                 fraction: 1.,
             },
-            self.combat_system.historic_damage_limit(),
+            self.weapons.combat_system.historic_damage_limit(),
             effects,
             &Default::default(),
         );
@@ -257,13 +257,13 @@ impl GameLogic {
                 .get(&projectile_id)
                 .and_then(|actor| actor.owner_player_id)
                 .or_else(|| {
-                    self.combat_system
+                    self.weapons.combat_system
                         .get_projectiles()
                         .get(&projectile_id)
                         .and_then(|shot| shot.source_owner_player_id)
                 });
             if let Some(pid) = owner_pid
-                && let Some(player) = self.players.get_mut(&pid)
+                && let Some(player) = self.roster.players.get_mut(&pid)
             {
                 player.academy_stats.record_cleared_garrisoned_building();
             }
@@ -276,7 +276,7 @@ impl GameLogic {
     /// captured by its flight module at launch.
     fn apply_detonation_weapon_bonus(&mut self, id: ObjectId) {
         let projectile_bonus = self
-            .combat_system
+            .weapons.combat_system
             .get_projectiles()
             .get(&id)
             .and_then(|shot| {
@@ -285,7 +285,7 @@ impl GameLogic {
                     return None;
                 }
                 let definition = self
-                    .combat_rules.weapon_definitions
+                    .rules.combat_rules.weapon_definitions
                     .as_ref()?
                     .get(&shot.historic_weapon_key.to_ascii_lowercase())?;
                 // Launch/detonation capture already ORed the projectile and launcher
@@ -295,7 +295,7 @@ impl GameLogic {
                 let flags = generals_sim::weapon::WeaponBonusConditionFlags::from_bits(mask);
                 let bonus = generals_sim::weapon::compute_weapon_bonus_from_composed_flags(
                     flags,
-                    Some(&self.combat_rules.solo_weapon_bonus_set),
+                    Some(&self.rules.combat_rules.solo_weapon_bonus_set),
                     definition.extra_bonus.as_ref(),
                 );
                 Some((
@@ -307,7 +307,7 @@ impl GameLogic {
                 ))
             });
         if let Some((mask, primary, secondary, primary_radius, secondary_radius)) = projectile_bonus
-            && let Some(shot) = self.combat_system.projectile_mut(id)
+            && let Some(shot) = self.weapons.combat_system.projectile_mut(id)
         {
             shot.damage = primary;
             shot.secondary_damage = secondary;
@@ -335,7 +335,7 @@ impl GameLogic {
         if !self.spawn_identity_matches(id, generation, epoch) {
             return;
         }
-        if let Some(projectile) = self.combat_system.get_projectiles().get(&id) {
+        if let Some(projectile) = self.weapons.combat_system.get_projectiles().get(&id) {
             let actor = self
                 .objects
                 .get_mut(&id)
@@ -345,7 +345,7 @@ impl GameLogic {
                 if actor.get_transform_matrix() != transform {
                     actor.set_transform_matrix_with_partition_owner(
                         transform,
-                        self.frame,
+                        self.timing.frame,
                         effects,
                         &mut self.partition_manager,
                     );
@@ -353,7 +353,7 @@ impl GameLogic {
             } else if actor.get_position() != position {
                 actor.set_position_with_partition_owner(
                     position,
-                    self.frame,
+                    self.timing.frame,
                     effects,
                     &mut self.partition_manager,
                 );
@@ -378,7 +378,7 @@ impl GameLogic {
         Option<RetiredProjectileActor>,
         generals_sim::GameLogicResult<()>,
     ) {
-        let projectile = self.combat_system.get_projectiles().get(&id);
+        let projectile = self.weapons.combat_system.get_projectiles().get(&id);
         let birth = projectile.and_then(|projectile| projectile.projectile_actor_birth);
         let detonate_calls_kill =
             projectile.is_some_and(|projectile| projectile.detonate_calls_kill());
@@ -406,12 +406,12 @@ impl GameLogic {
             }
         }
         self.apply_detonation_weapon_bonus(id);
-        let shot = self.combat_system.get_projectiles().get(&id);
+        let shot = self.weapons.combat_system.get_projectiles().get(&id);
         let scene = crate::game_logic::combat::ProjectileScene {
             travel,
-            players: &self.players,
+            players: &self.roster.players,
             team_factory: &self.team_factory,
-            air: self.motion_rules.enhanced().then_some(&self.environment.atmosphere),
+            air: self.rules.motion_rules.enhanced().then_some(&self.battle.environment.atmosphere),
             has_physics: birth.is_some()
                 && shot.is_some_and(|shot| self.projectile_has_physics(shot)),
         };
@@ -426,23 +426,23 @@ impl GameLogic {
         #[cfg(feature = "game_client")]
         let environment = ignition.then(|| self.observe_object_fx_environment_for(id));
         let terrain = crate::game_logic::game_logic::FlightTerrainView {
-            logical: Some(self.world_services.terrain().as_ref()),
+            logical: Some(self.services.world_services.terrain().as_ref()),
             grid: &self.pathfinding_system.grid,
-            terrain: self.terrain.as_ref(),
+            terrain: self.battle.terrain.as_ref(),
         };
         let prepare = |view: &mut dyn crate::game_logic::combat::ProjectilePresentationRuntime| {
-            self.combat_system.prepare_projectile_step(
+            self.weapons.combat_system.prepare_projectile_step(
                 id,
                 callback,
                 crate::game_logic::combat::ImpactWorld {
                     objects: &mut self.objects,
-                    countermeasures: Some(&mut self.countermeasures),
-                    frame: self.frame,
+                    countermeasures: Some(&mut self.special_ops.countermeasures),
+                    frame: self.timing.frame,
                     terrain: Some(&terrain),
                     partition: Some(&mut self.partition_manager),
                     ownership_events: &mut self.events.ownership_events,
                     historic_damage_limit,
-                    receiving_objects: self.object_content.receiving_object_definitions.as_ref(),
+                    receiving_objects: self.definitions.object_content.receiving_object_definitions.as_ref(),
                 },
                 Some(scene),
                 view,
@@ -451,15 +451,15 @@ impl GameLogic {
         #[cfg(feature = "game_client")]
         let impact = if let Some(environment) = &environment {
             Self::with_object_fx_services(
-                &mut self.session_view,
+                &mut self.view.session_view,
                 &mut self.queued_audio_events,
                 environment.player,
-                self.world_services.shroud(),
+                self.services.world_services.shroud(),
                 effects,
                 environment,
-                self.world_services.terrain(),
+                self.services.world_services.terrain(),
                 &self.pathfinding_system.grid,
-                &self.logic_random,
+                &self.timing.logic_random,
                 |view| prepare(view),
             )
         } else {
@@ -486,9 +486,9 @@ impl GameLogic {
             .then_some(RetiredProjectileActor::Destroy);
         // Weapon::handleProjectileDetonation runs FX/OCL and Body damage first.
         // The flight behavior then submits DEATH_DETONATED to its own Body.
-        let epoch = self.visual_world_epoch;
+        let epoch = self.view.visual_world_epoch;
         let artillery = impact.detonation_pose.and_then(|position| {
-            self.special_power_strikes
+            self.special_ops.special_power_strikes
                 .artillery_strike_for_projectile(id)
                 .map(|strike| (strike, position))
         });
@@ -538,8 +538,8 @@ impl GameLogic {
                 }
             }
             if let Some((strike, position)) = artillery {
-                self.deliveries.artillery_barrage.record_impact();
-                self.special_power_strikes.record_impact_wave(
+                self.special_ops.deliveries.artillery_barrage.record_impact();
+                self.special_ops.special_power_strikes.record_impact_wave(
                     strike,
                     artillery_damage.damage,
                     artillery_damage.hits,
@@ -579,7 +579,7 @@ impl GameLogic {
                 && self.spawn_identity_matches(id, generation, epoch)
             {
                 retirement = Some(RetiredProjectileActor::KeepAfterDeath);
-                let maximum = self.objects[&id].health.maximum;
+                let maximum = self.objects[&id].active_body_ledger.health.maximum;
                 self.apply_owned_damage_with_effects(
                     id,
                     maximum,
@@ -607,7 +607,7 @@ impl GameLogic {
         use crate::game_logic::host_usa_pilot::HostDeathType;
 
         let result = if self_damage {
-            let maximum = self.objects[&id].health.maximum;
+            let maximum = self.objects[&id].active_body_ledger.health.maximum;
             self.apply_owned_damage_with_effects(
                 id,
                 maximum,

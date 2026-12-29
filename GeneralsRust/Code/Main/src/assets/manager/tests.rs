@@ -39,7 +39,7 @@ fn receiving_templates_share_equal_draw_selections_within_their_catalogue() {
         logic
             .host_object_mut(ObjectId(3))
             .unwrap()
-            .body_damage_state =
+            .active_body_ledger.body_damage_state =
             generals_sim::object::BodyDamageType::Damaged;
         let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         assert_eq!(frame.objects.len(), 3);

@@ -32,7 +32,7 @@ fn newly_admitted_actor_reaches_native_presentation_at_its_world_pose() {
     assert_eq!(row.health_current, 100.0);
     assert!(
         published
-            .direct_host_drawables
+            .poses.direct_host_drawables
             .iter()
             .any(|draw| draw.object.id == id && draw.resident)
     );

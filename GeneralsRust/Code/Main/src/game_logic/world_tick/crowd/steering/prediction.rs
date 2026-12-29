@@ -424,7 +424,7 @@ impl<'a> HeadingSearch<'a> {
                 return false;
             }
             let to = from + heading * run;
-            let crush = o.collision.crusher_level > 0;
+            let crush = o.motion.collision.crusher_level > 0;
             grid.ground_leg_clear(from, to, o.ground_surfaces(), crush)
                 && (me.is_walker
                     || grid
@@ -458,12 +458,12 @@ impl<'a> HeadingSearch<'a> {
 #[test]
 fn clear_forward_lane_matches_full_search_even_when_reversing() {
     let mut world = GameLogic::new();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     let grid = PathfindingGrid::new(400., 400., 10.);
     let mut template = ThingTemplate::new("OpenLaneTank");
     template.add_kind_of(KindOf::Vehicle).set_health(100.);
     let mut driver = Object::new(template, ObjectId(1), Team::USA);
-    driver.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    driver.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
     driver.set_position(Vec3::new(200., 0., 200.));
     let me = Body::from_object(&world, &driver).unwrap();
     let crowd = Crowd {
@@ -478,10 +478,10 @@ fn clear_forward_lane_matches_full_search_even_when_reversing() {
             driver.set_physical_velocity(Vec3::new(-dir.x, 0., -dir.y) * 20.);
             for free in [nearest, [look; LANES]] {
                 for tight in [false, true] {
-                    driver.blocking.standstill.1 = 0;
+                    driver.motion.blocking.standstill.1 = 0;
                     let chosen = search.choose(&crowd, &grid, &driver, &free, tight);
                     // Force full scoring and a chassis sweep on the same open grid.
-                    driver.blocking.standstill.1 = 10;
+                    driver.motion.blocking.standstill.1 = 10;
                     assert!(driver.needs_turning_room());
                     let full = search.choose(&crowd, &grid, &driver, &free, tight);
                     assert_eq!(full, 0);
@@ -489,7 +489,7 @@ fn clear_forward_lane_matches_full_search_even_when_reversing() {
                 }
             }
         }
-        driver.blocking.standstill.1 = 0;
+        driver.motion.blocking.standstill.1 = 0;
         let mut blocked = [look; LANES];
         blocked[0] = 0.;
         assert_ne!(search.choose(&crowd, &grid, &driver, &blocked, false), 0);
@@ -503,7 +503,7 @@ fn a_committed_passing_side_survives_a_tie_but_yields_to_a_blockage() {
     let mut template = ThingTemplate::new("CrossingWalker");
     template.add_kind_of(KindOf::Infantry).set_health(100.);
     let mut walker = Object::new(template, ObjectId(1), Team::USA);
-    walker.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
+    walker.motion.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
     walker.set_position(Vec3::new(200., 0., 200.));
     walker.movement.turn_rate = std::f32::consts::TAU;
     walker.movement.max_speed = 30.;

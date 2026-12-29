@@ -61,10 +61,10 @@ fn wander_in_place_uses_loco_radius_and_repicks() {
     assert_hop(hop);
 
     logic.set_fixture_object_position(id, hop);
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(obj) = logic.host_object_mut(id) {
         obj.movement.target_position = None;
-        obj.navigation.requested_destination = None;
+        obj.motion.navigation.requested_destination = None;
         obj.status.moving = false;
         obj.set_ai_state(
             AIState::Idle,
@@ -147,7 +147,7 @@ fn host_wander_issue_path_offsets_goal_by_wander_width_factor() {
     let via = glam::Vec3::new(250.0, 0.0, 350.0);
 
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.locomotor.wander_width_factor = 0.0;
+        obj.motion.locomotor.wander_width_factor = 0.0;
         obj.movement.max_speed = 5.0;
     }
     logic.test_host_wander_issue_path(id, &[via, goal]);
@@ -155,7 +155,7 @@ fn host_wander_issue_path_offsets_goal_by_wander_width_factor() {
     // The live target is the first path corner, not the final order goal
     // (world_paths.rs apply_computed_unit_path skips the starting node).
     // Assert both canonical final goal and retained intermediate waypoint.
-    let exact = unit.navigation.requested_destination.expect("zero-factor final goal");
+    let exact = unit.motion.navigation.requested_destination.expect("zero-factor final goal");
     assert_eq!(unit.movement.path.last().copied(), Some(goal));
     assert!(unit.movement.path.iter().any(|point| *point == via));
     assert_eq!(
@@ -171,17 +171,17 @@ fn host_wander_issue_path_offsets_goal_by_wander_width_factor() {
     );
 
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.locomotor.wander_width_factor = 2.0;
+        obj.motion.locomotor.wander_width_factor = 2.0;
     }
-    let seed = logic.logic_random.seed_words();
-    let expected = sample_wander_group_offset(2.0, |lo, hi| logic.logic_random.next_int(lo, hi));
-    logic.logic_random.set_seed_words(seed);
+    let seed = logic.timing.logic_random.seed_words();
+    let expected = sample_wander_group_offset(2.0, |lo, hi| logic.timing.logic_random.next_int(lo, hi));
+    logic.timing.logic_random.set_seed_words(seed);
     // C++ privateWander clears/re-enters the state for each order. Issue
     // this changed route in the same frame: a prior path timestamp must
     // not make the replacement reuse the zero-width route.
     logic.test_host_wander_issue_path(id, &[via, goal]);
     let unit = logic.host_object(id).unwrap();
-    let dest = unit.navigation.requested_destination.expect("offset final goal");
+    let dest = unit.motion.navigation.requested_destination.expect("offset final goal");
     let want = apply_wander_group_offset(goal, expected);
     assert_eq!(unit.movement.path.last().copied(), Some(want));
     assert!(
@@ -238,14 +238,14 @@ fn wander_in_place_bails_on_repulsor_mid_hop() {
     assert!(logic.apply_unit_locomotor_set(id, "wander"));
     let origin = logic.host_object(id).unwrap().get_position();
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.vision.vision_range = 200.0;
+        obj.sensors.vision.vision_range = 200.0;
         obj.movement.max_speed = 5.0;
     }
     logic.test_host_wander_in_place(id, origin);
     let hop = logic
         .test_wander_in_place_hop(id)
         .expect("wander session started");
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(obj) = logic.host_object_mut(id) {
         obj.set_ai_state(
             AIState::Moving,
@@ -254,7 +254,7 @@ fn wander_in_place_bails_on_repulsor_mid_hop() {
         );
         obj.status.moving = true;
         obj.movement.target_position = Some(hop);
-        obj.navigation.requested_destination = Some(hop);
+        obj.motion.navigation.requested_destination = Some(hop);
     }
     spawn_flagged_repulsor(
         &mut logic,
@@ -268,8 +268,8 @@ fn wander_in_place_bails_on_repulsor_mid_hop() {
         "leftover find_closest_repulsor must drop mid-hop wander"
     );
     let civ = logic.host_object(id).expect("civ");
-    assert_eq!(civ.movement_yield.move_away_from, Some(ObjectId(4229)));
-    assert!(civ.movement_yield.move_away_frames > 0);
+    assert_eq!(civ.motion.movement_yield.move_away_from, Some(ObjectId(4229)));
+    assert!(civ.motion.movement_yield.move_away_frames > 0);
     assert!(
         civ.orders.is_panicking,
         "leftover-bail must enter MOVE_AWAY_FROM_REPULSORS"
@@ -283,15 +283,15 @@ fn wander_path_bails_on_repulsor_mid_hop() {
     logic.set_enable_repulsors(true);
     let id = spawn_wander_civilian(&mut logic, "CivilianInfantryWanderPathBail", 0.0);
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.vision.vision_range = 200.0;
+        obj.sensors.vision.vision_range = 200.0;
         obj.movement.max_speed = 5.0;
-        obj.locomotor.wander_width_factor = 0.0;
+        obj.motion.locomotor.wander_width_factor = 0.0;
     }
     let origin = logic.host_object(id).unwrap().get_position();
     let goal = glam::Vec3::new(origin.x + 200.0, origin.y, origin.z);
     logic.test_host_wander_issue_path(id, &[goal]);
     assert!(logic.test_wander_path_active(id));
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(obj) = logic.host_object_mut(id) {
         obj.set_ai_state(
             AIState::Moving,
@@ -312,7 +312,7 @@ fn wander_path_bails_on_repulsor_mid_hop() {
         "mid-hop path wander must leftover-bail on repulsor"
     );
     let civ = logic.host_object(id).expect("civ");
-    assert_eq!(civ.movement_yield.move_away_from, Some(ObjectId(4230)));
+    assert_eq!(civ.motion.movement_yield.move_away_from, Some(ObjectId(4230)));
     assert!(civ.orders.is_panicking);
 }
 
@@ -337,7 +337,7 @@ fn w25_spawn_fighter(
     tmpl.add_kind_of(KindOf::Attackable);
     let mut obj = crate::game_logic::object::Object::new(tmpl, id, team);
     obj.set_position(pos);
-    obj.vision.vision_range = 200.0;
+    obj.sensors.vision.vision_range = 200.0;
     crate::fixture_content::arm_with_stats(&mut obj, w25_guard_weapon());
     logic.objects.insert(id, obj);
 }
@@ -455,7 +455,7 @@ fn guard_area_scan_skips_when_trigger_stamp_expired() {
         Team::USA,
         glam::Vec3::new(10.0, 0.0, 10.0),
     );
-    logic.frame = 1;
+    logic.timing.frame = 1;
     let first = logic.scan_guard_inner_target_for_test(
         gid,
         Team::China,
@@ -468,7 +468,7 @@ fn guard_area_scan_skips_when_trigger_stamp_expired() {
     );
     assert_eq!(first, Some(eid), "fresh occupancy must scan");
     let rate = logic.host_guard_enemy_scan_rate();
-    logic.frame = 1 + rate + 5;
+    logic.timing.frame = 1 + rate + 5;
     let second = logic.scan_guard_inner_target_for_test(
         gid,
         Team::China,
@@ -694,12 +694,12 @@ fn guard_retaliate_rescan_uses_team_attack_common_target() {
     w25_spawn_fighter(&mut logic, id, "W25RetCommon", Team::USA, glam::Vec3::ZERO);
     if let Some(o) = logic.objects.get_mut(&id) {
         o.owner_player_id = Some(1);
-        o.team_instance_name = "USA_RetaliateSquad".into();
+        o.identity.team_instance_name = "USA_RetaliateSquad".into();
         o.begin_guard_retaliate(
             dead,
             Some(glam::Vec3::ZERO),
             None,
-            logic.frame,
+            logic.timing.frame,
             &mut logic.events.attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
@@ -712,7 +712,7 @@ fn guard_retaliate_rescan_uses_team_attack_common_target() {
         glam::Vec3::new(8.0, 0.0, 0.0),
     );
     logic.objects.get_mut(&dead).unwrap().status.destroyed = true;
-    logic.objects.get_mut(&dead).unwrap().health.current = 0.0;
+    logic.objects.get_mut(&dead).unwrap().active_body_ledger.health.current = 0.0;
     w25_spawn_fighter(
         &mut logic,
         near,
@@ -729,7 +729,7 @@ fn guard_retaliate_rescan_uses_team_attack_common_target() {
     );
     logic.bind_common_target_fixture(id, "USA_RetaliateSquad");
     logic.set_fixture_common_target(id, shared);
-    let scan_deadline = logic.frame;
+    let scan_deadline = logic.timing.frame;
     logic
         .unit_ai_runtime_mut(id)
         .expect("unit")
@@ -753,7 +753,7 @@ fn team_merge_rewrites_live_team_instance_name() {
     let mut tmpl = ThingTemplate::new("W29MergeRanger");
     tmpl.add_kind_of(KindOf::Infantry);
     tmpl.set_health(100.0);
-    logic.templates.insert("W29MergeRanger".into(), tmpl);
+    logic.definitions.templates.insert("W29MergeRanger".into(), tmpl);
 
     let a = logic
         .create_object(
@@ -778,15 +778,15 @@ fn team_merge_rewrites_live_team_instance_name() {
         .expect("dest keep");
     if let Some(obj) = logic.host_object_mut(a) {
         obj.owner_player_id = Some(1);
-        obj.team_instance_name = "USA_SrcSquad".into();
+        obj.identity.team_instance_name = "USA_SrcSquad".into();
     }
     if let Some(obj) = logic.host_object_mut(b) {
         obj.owner_player_id = Some(1);
-        obj.team_instance_name = "USA_SrcSquad".into();
+        obj.identity.team_instance_name = "USA_SrcSquad".into();
     }
     if let Some(obj) = logic.host_object_mut(keep) {
         obj.owner_player_id = Some(1);
-        obj.team_instance_name = "USA_DestSquad".into();
+        obj.identity.team_instance_name = "USA_DestSquad".into();
     }
 
     for name in ["USA_SrcSquad", "USA_DestSquad"] {
@@ -804,9 +804,9 @@ fn team_merge_rewrites_live_team_instance_name() {
         .merge_owned_script_team("USA_SrcSquad", "USA_DestSquad", None, None, None)
         .unwrap();
 
-    assert_eq!(logic.objects[&a].team_instance_name, "USA_DestSquad");
-    assert_eq!(logic.objects[&b].team_instance_name, "USA_DestSquad");
-    assert_eq!(logic.objects[&keep].team_instance_name, "USA_DestSquad");
+    assert_eq!(logic.objects[&a].identity.team_instance_name, "USA_DestSquad");
+    assert_eq!(logic.objects[&b].identity.team_instance_name, "USA_DestSquad");
+    assert_eq!(logic.objects[&keep].identity.team_instance_name, "USA_DestSquad");
     let dest = logic.host_script_team_census_member_ids("USA_DestSquad");
     assert!(dest.contains(&a.0) && dest.contains(&b.0) && dest.contains(&keep.0));
     assert!(
@@ -826,13 +826,13 @@ fn team_load_transports_enters_live_transport() {
     let mut ranger = ThingTemplate::new("Scr2LoadRanger");
     ranger.add_kind_of(KindOf::Infantry);
     ranger.set_health(100.0);
-    ranger.transport_slot_count = Some(1);
-    logic.templates.insert("Scr2LoadRanger".into(), ranger);
+    ranger.transport.transport_slot_count = Some(1);
+    logic.definitions.templates.insert("Scr2LoadRanger".into(), ranger);
     let mut humvee = ThingTemplate::new("Scr2LoadHumvee");
     humvee.add_kind_of(KindOf::Vehicle);
     humvee.add_kind_of(KindOf::Transport);
     humvee.set_health(400.0);
-    logic.templates.insert("Scr2LoadHumvee".into(), humvee);
+    logic.definitions.templates.insert("Scr2LoadHumvee".into(), humvee);
 
     let infantry = logic
         .create_object(
@@ -843,7 +843,7 @@ fn team_load_transports_enters_live_transport() {
         .expect("infantry");
     if let Some(obj) = logic.host_object_mut(infantry) {
         obj.owner_player_id = Some(1);
-        obj.team_instance_name = "USA_Convoy".into();
+        obj.identity.team_instance_name = "USA_Convoy".into();
     }
     let transport = logic
         .create_object(
@@ -854,8 +854,8 @@ fn team_load_transports_enters_live_transport() {
         .expect("transport");
     if let Some(obj) = logic.host_object_mut(transport) {
         obj.owner_player_id = Some(1);
-        obj.team_instance_name = "USA_Convoy".into();
-        obj.passengers.max_transport = 8;
+        obj.identity.team_instance_name = "USA_Convoy".into();
+        obj.transit.passengers.max_transport = 8;
     }
 
     logic
@@ -864,7 +864,7 @@ fn team_load_transports_enters_live_transport() {
 
     let infantry = logic.host_object(infantry).expect("infantry after");
     assert_eq!(
-        infantry.target,
+        infantry.targeting.target,
         Some(transport),
         "aiEnter leftover solver pair"
     );
@@ -936,7 +936,7 @@ fn named_fire_weapon_follows_live_waypoint_path() {
             .expect("locomotor admitted before Object content");
     }
     logic
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .expect("owned terrain")
@@ -1008,7 +1008,7 @@ fn named_fire_weapon_follows_live_waypoint_path() {
         .expect("launcher");
     if let Some(obj) = logic.host_object_mut(id) {
         obj.owner_player_id = Some(1);
-        obj.name = "NamedScud".into();
+        obj.identity.name = "NamedScud".into();
         assert_eq!(obj.authored_weapon_name_for_slot(0), Some("ScudStormWeapon"));
     }
 
@@ -1031,11 +1031,11 @@ fn named_fire_weapon_follows_live_waypoint_path() {
     let proj = logic
         .host_objects()
         .registered_values()
-        .find(|obj| obj.is_kind_of(KindOf::Projectile) && obj.producer_id == Some(id))
+        .find(|obj| obj.is_kind_of(KindOf::Projectile) && obj.work.producer_id == Some(id))
         .expect("leftover forceFire live projectile");
-    assert_eq!(proj.navigation.formation_id, 0, "leaveGroup");
+    assert_eq!(proj.motion.navigation.formation_id, 0, "leaveGroup");
     let dest = proj
-        .navigation.requested_destination
+        .motion.navigation.requested_destination
         .or(proj.movement.target_position)
         .or_else(|| proj.movement.path.last().copied());
     assert!(

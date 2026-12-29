@@ -176,7 +176,7 @@ pub(crate) fn authored_modules(object: &crate::game_logic::Object) -> Vec<PointD
         value.and_then(|s| KindOfMask::parse_ini(KindOfMask::empty(), s).ok())
             .map(|m| m.bits()).unwrap_or(0)
     };
-    object.thing().template.receiving_object_definition.as_ref()
+    object.thing().template.modules.receiving_object_definition.as_ref()
         .into_iter().flat_map(|d| d.behavior_modules.iter())
         .filter(|m| m.class_name.eq_ignore_ascii_case("PointDefenseLaserUpdate"))
         .map(|m| PointDefenseConfig {

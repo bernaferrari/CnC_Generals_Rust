@@ -44,7 +44,7 @@ impl PresentationFrame {
     pub(super) fn append_object_fx_particles(&mut self) -> usize {
         let frame = self.frame.0;
         let mut next_id = self
-            .particle_systems
+            .effects.particle_systems
             .iter()
             .map(|p| p.id)
             .max()
@@ -71,14 +71,14 @@ impl PresentationFrame {
                 if name.is_empty() {
                     continue;
                 }
-                let already = self.particle_systems.iter().any(|p| {
+                let already = self.effects.particle_systems.iter().any(|p| {
                     (!p.fx_list_name.is_empty() && p.fx_list_name == name)
                         || (p.template_name == name && p.source_object == Some(o.id))
                 });
                 if already {
                     continue;
                 }
-                self.particle_systems.push(PresentationParticleSystem {
+                self.effects.particle_systems.push(PresentationParticleSystem {
                     id: next_id,
                     kind,
                     template_name: name.to_string(),

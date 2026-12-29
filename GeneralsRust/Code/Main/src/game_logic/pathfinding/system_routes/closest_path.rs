@@ -496,7 +496,7 @@ impl PathfindingSystem {
                             .is_some_and(|(owner_id, _, _)| owner_id == ignored_id)
                 })
         };
-        let requested_start_layer = PathfindLayerEnum::from_u32(unit.pathfind_layer as u32);
+        let requested_start_layer = PathfindLayerEnum::from_u32(unit.motion.pathfind_layer as u32);
         let start_layer = self.grid.path_cell_on_layer(start, requested_start_layer).0;
         let requested_goal_layer = self.grid.layer_for_destination(clipped_goal, ground_source);
         let goal_layer = self

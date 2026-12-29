@@ -235,7 +235,7 @@ impl AIPlayer {
         if !object.is_alive() || !object.is_constructed() || object.status.sold {
             return false;
         }
-        let Some(building) = object.building_data.as_ref() else {
+        let Some(building) = object.work.building_data.as_ref() else {
             return false;
         };
         if building.production_queue.len() >= crate::game_logic::DEFAULT_PRODUCTION_QUEUE_LIMIT {
@@ -299,7 +299,7 @@ impl AIPlayer {
         let preferred = Self::preferred_upgrade_producer_names(upgrade_name);
         world.host_objects().registered().find_map(|(&id, object)| {
             (preferred.iter().any(|name| {
-                object.template_name.eq_ignore_ascii_case(name)
+                object.identity.template_name.eq_ignore_ascii_case(name)
                     || object.get_template().name.eq_ignore_ascii_case(name)
             }) && eligible(object))
             .then_some(id)

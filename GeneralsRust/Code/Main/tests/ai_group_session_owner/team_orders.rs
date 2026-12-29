@@ -10,7 +10,7 @@ fn armed_group_fixture_survives_match_initialization_and_accepts_attack() {
     let victim = world
         .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
-    assert!(world.host_object(actor).unwrap().weapon.is_some());
+    assert!(world.host_object(actor).unwrap().armament.weapon.is_some());
     assert!(world.host_object(victim).unwrap().is_alive());
     assert!(world.unit_command_attack(actor, victim).unwrap());
 }
@@ -26,7 +26,7 @@ fn ordinary_free_will_vehicle_spawn_moves_in_its_own_world() {
             .unwrap();
         for _ in 0..32 {
             game.update_with_dt(1.0 / 30.0);
-            if game.host_objects().registered_values().any(|unit| unit.producer_id == Some(parent)) {
+            if game.host_objects().registered_values().any(|unit| unit.work.producer_id == Some(parent)) {
                 break;
             }
         }
@@ -88,12 +88,12 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
             let parent = game
                 .create_object_for_player(name, 1, Vec3::new(50.0, 0.0, 40.0))
                 .unwrap();
-            game.host_object_mut(parent).unwrap().team_instance_name = "HuntTeam".into();
+            game.host_object_mut(parent).unwrap().identity.team_instance_name = "HuntTeam".into();
             game.activate_team_for_host_object(parent);
             parents.push(parent);
             for _ in 0..32 {
                 game.update_with_dt(1.0 / 30.0);
-                if game.host_objects().registered_values().any(|unit| unit.producer_id == Some(parent)) {
+                if game.host_objects().registered_values().any(|unit| unit.work.producer_id == Some(parent)) {
                     break;
                 }
             }
@@ -106,7 +106,7 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
         let target = game
             .create_object_for_player("GroupUnit", enemy_id, Vec3::new(100.0, 0.0, 40.0))
             .unwrap();
-        game.host_object_mut(target).unwrap().name = "SpawnOrderTarget".into();
+        game.host_object_mut(target).unwrap().identity.name = "SpawnOrderTarget".into();
         (game, target, children[0], children[1], parents)
     }
 
@@ -126,10 +126,10 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
             Parameter::with_string(ParameterType::Unit, "SpawnOrderTarget".into()),
         ],
     );
-    assert_eq!(owner.host_object(locked).unwrap().target, Some(target));
-    assert_eq!(owner.host_object(free).unwrap().target, None);
-    assert_eq!(peer.host_object(locked).unwrap().target, None);
-    assert_eq!(peer.host_object(free).unwrap().target, None);
+    assert_eq!(owner.host_object(locked).unwrap().targeting.target, Some(target));
+    assert_eq!(owner.host_object(free).unwrap().targeting.target, None);
+    assert_eq!(peer.host_object(locked).unwrap().targeting.target, None);
+    assert_eq!(peer.host_object(free).unwrap().targeting.target, None);
     assert_eq!(parents, peer_parents);
     let ground = Vec3::new(90.0, 0.0, 60.0);
     generals_main::command_executor::CommandExecutor::new(&mut owner, 1)
@@ -146,13 +146,13 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
         })
         .unwrap();
     assert_eq!(
-        owner.host_object(locked).unwrap().target_location,
+        owner.host_object(locked).unwrap().targeting.target_location,
         Some(ground)
     );
-    assert_eq!(owner.host_object(free).unwrap().target_location, None);
-    assert_eq!(peer.host_object(locked).unwrap().target_location, None);
-    assert_eq!(owner.host_object(locked).unwrap().firing.max_shots_to_fire, 3);
-    assert!(!owner.host_object(locked).unwrap().force_attack);
+    assert_eq!(owner.host_object(free).unwrap().targeting.target_location, None);
+    assert_eq!(peer.host_object(locked).unwrap().targeting.target_location, None);
+    assert_eq!(owner.host_object(locked).unwrap().armament.firing.max_shots_to_fire, 3);
+    assert!(!owner.host_object(locked).unwrap().targeting.force_attack);
     let parent_position = owner.host_object(parents[0]).unwrap().get_position();
     generals_main::command_executor::CommandExecutor::new(&mut owner, 1)
         .execute_command(GameCommand {
@@ -168,10 +168,10 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
         })
         .unwrap();
     assert_eq!(
-        owner.host_object(locked).unwrap().target_location,
+        owner.host_object(locked).unwrap().targeting.target_location,
         Some(parent_position)
     );
-    assert_eq!(owner.host_object(locked).unwrap().firing.max_shots_to_fire, 7);
+    assert_eq!(owner.host_object(locked).unwrap().armament.firing.max_shots_to_fire, 7);
     let snapshot = generals_main::save_load::SnapshotBuilder::new()
         .create_world_snapshot(&owner)
         .unwrap();
@@ -189,9 +189,9 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
             modifier_keys: ModifierKeys::default(),
         })
         .unwrap();
-    assert_eq!(restored.host_object(locked).unwrap().target, Some(target));
-    assert!(restored.host_object(locked).unwrap().force_attack);
-    assert_eq!(restored.host_object(free).unwrap().target, None);
+    assert_eq!(restored.host_object(locked).unwrap().targeting.target, Some(target));
+    assert!(restored.host_object(locked).unwrap().targeting.force_attack);
+    assert_eq!(restored.host_object(free).unwrap().targeting.target, None);
     generals_main::command_executor::CommandExecutor::new(&mut owner, 1)
         .execute_command(GameCommand {
             command_type: CommandType::ForceAttackObject { target_id: target },
@@ -202,14 +202,14 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
             modifier_keys: ModifierKeys::default(),
         })
         .unwrap();
-    assert_eq!(owner.host_object(locked).unwrap().target, Some(target));
-    assert!(owner.host_object(locked).unwrap().force_attack);
-    assert_eq!(owner.host_object(free).unwrap().target, None);
+    assert_eq!(owner.host_object(locked).unwrap().targeting.target, Some(target));
+    assert!(owner.host_object(locked).unwrap().targeting.force_attack);
+    assert_eq!(owner.host_object(free).unwrap().targeting.target, None);
 
     // aiForceAttackObject is an aiDoCommand operation before it is an attack
     // state entry. ForbidPlayerCommands rejects only the player-source slave
     // order; the same locked roster entry remains script-admittable.
-    owner.host_object_mut(locked).unwrap().target = None;
+    owner.host_object_mut(locked).unwrap().targeting.target = None;
     owner.host_object_mut(locked).unwrap().set_force_attack(false);
     owner.host_object_mut(locked).unwrap().orders.forbid_player_commands = true;
     generals_main::command_executor::CommandExecutor::new(&mut owner, 1)
@@ -222,7 +222,7 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
             modifier_keys: ModifierKeys::default(),
         })
         .unwrap();
-    assert_eq!(owner.host_object(locked).unwrap().target, None);
+    assert_eq!(owner.host_object(locked).unwrap().targeting.target, None);
     run_action_with_parameters(
         &mut owner,
         ScriptActionType::TeamAttackNamed,
@@ -231,10 +231,10 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
             Parameter::with_string(ParameterType::Unit, "SpawnOrderTarget".into()),
         ],
     );
-    assert_eq!(owner.host_object(locked).unwrap().target, Some(target));
-    assert!(owner.host_object(locked).unwrap().force_attack);
-    assert_eq!(peer.host_object(locked).unwrap().target, None);
-    assert_eq!(peer.host_object(free).unwrap().target, None);
+    assert_eq!(owner.host_object(locked).unwrap().targeting.target, Some(target));
+    assert!(owner.host_object(locked).unwrap().targeting.force_attack);
+    assert_eq!(peer.host_object(locked).unwrap().targeting.target, None);
+    assert_eq!(peer.host_object(free).unwrap().targeting.target, None);
 }
 
 #[test]
@@ -248,8 +248,8 @@ fn attack_own_position_forwards_the_containers_position_to_its_passenger() {
         assert!(game.unit_command_order_enter(passenger, garrison));
         game.try_physics_collide(passenger, garrison, 1.0).unwrap();
         let unit = game.host_object_mut(passenger).unwrap();
-        assert_eq!(unit.contained_by, Some(garrison));
-        unit.weapon = Some(Weapon {
+        assert_eq!(unit.transit.contained_by, Some(garrison));
+        unit.armament.weapon = Some(Weapon {
             damage: 10.0,
             range: 200.0,
             ..Weapon::default()
@@ -281,12 +281,12 @@ fn attack_own_position_forwards_the_containers_position_to_its_passenger() {
         })
         .unwrap();
     assert_eq!(
-        owner.host_object(passenger).unwrap().target_location,
+        owner.host_object(passenger).unwrap().targeting.target_location,
         Some(position)
     );
-    assert_eq!(owner.host_object(passenger).unwrap().firing.max_shots_to_fire, 4);
-    assert!(!owner.host_object(passenger).unwrap().force_attack);
-    assert_eq!(peer.host_object(passenger).unwrap().target_location, None);
+    assert_eq!(owner.host_object(passenger).unwrap().armament.firing.max_shots_to_fire, 4);
+    assert!(!owner.host_object(passenger).unwrap().targeting.force_attack);
+    assert_eq!(peer.host_object(passenger).unwrap().targeting.target_location, None);
 }
 
 #[test]
@@ -332,9 +332,9 @@ fn team_hunt_membership_named_leave_retirement_and_reset_are_session_owned() {
         owner.ai_group_members_of(second).as_deref(),
         Some(&[second][..])
     );
-    assert_eq!(owner.host_object(first).unwrap().navigation.formation_id, 17);
+    assert_eq!(owner.host_object(first).unwrap().motion.navigation.formation_id, 17);
     assert_eq!(
-        owner.host_object(first).unwrap().navigation.formation_offset,
+        owner.host_object(first).unwrap().motion.navigation.formation_offset,
         glam::Vec2::new(5.0, -7.0)
     );
     assert_eq!(
@@ -403,8 +403,8 @@ fn current_hunt_and_named_guard_continue_after_save_load() {
         let b = restored.host_object(id).unwrap();
         assert_eq!(a.ai_state(), b.ai_state());
         assert_eq!(a.is_hunting(), b.is_hunting());
-        assert_eq!(a.navigation.formation_id, b.navigation.formation_id);
-        assert_eq!(a.navigation.formation_offset, b.navigation.formation_offset);
+        assert_eq!(a.motion.navigation.formation_id, b.motion.navigation.formation_id);
+        assert_eq!(a.motion.navigation.formation_offset, b.motion.navigation.formation_offset);
     }
     hunt(&mut original);
     hunt(&mut restored);
@@ -421,8 +421,8 @@ fn current_hunt_and_named_guard_continue_after_save_load() {
         let b = restored.host_object(id).unwrap();
         assert_eq!(a.ai_state(), b.ai_state());
         assert_eq!(a.is_hunting(), b.is_hunting());
-        assert_eq!(a.navigation.formation_id, b.navigation.formation_id);
-        assert_eq!(a.navigation.formation_offset, b.navigation.formation_offset);
+        assert_eq!(a.motion.navigation.formation_id, b.motion.navigation.formation_id);
+        assert_eq!(a.motion.navigation.formation_offset, b.motion.navigation.formation_offset);
     }
 }
 
@@ -460,9 +460,9 @@ fn team_guard_object_creates_a_receiving_group_only_after_target_and_team_resolv
         assert!(peer.host_object(id).unwrap().is_hunting());
     }
     assert_eq!(peer.ai_group_id_of(first), Some(original_group));
-    assert_eq!(owner.host_object(first).unwrap().navigation.formation_id, 17);
+    assert_eq!(owner.host_object(first).unwrap().motion.navigation.formation_id, 17);
     assert_eq!(
-        owner.host_object(first).unwrap().navigation.formation_offset,
+        owner.host_object(first).unwrap().motion.navigation.formation_offset,
         glam::Vec2::new(5.0, -7.0)
     );
 
@@ -544,7 +544,7 @@ fn team_guard_area_borrows_the_qualified_polygon_and_group_from_each_world() {
         owner.host_object(first).unwrap().guard_position(),
         Some(Vec3::new(20.0, 0.0, 20.0))
     );
-    assert_eq!(owner.host_object(first).unwrap().navigation.formation_id, 17);
+    assert_eq!(owner.host_object(first).unwrap().motion.navigation.formation_id, 17);
 }
 
 #[test]
@@ -598,5 +598,5 @@ fn team_guard_position_uses_receiving_waypoint_and_owned_group() {
         owner.host_object(first).unwrap().guard_position(),
         Some(Vec3::new(80.0, 0.0, 100.0))
     );
-    assert_eq!(owner.host_object(first).unwrap().navigation.formation_id, 17);
+    assert_eq!(owner.host_object(first).unwrap().motion.navigation.formation_id, 17);
 }

@@ -16,10 +16,10 @@ impl RosterEntry for Object {
     fn resting_scan(&self) -> (u32, Option<u32>) {
         // Combat memory may pull a deadline forward. Only quiet sentries
         // can skip stay_alert. A hit or command wakes them synchronously.
-        let quiet = self.last_damage_timestamp.is_none() && self.target.is_none()
-            && self.selected_weapon_slot().and_then(|slot| self.weapon_slot(slot))
+        let quiet = self.active_body_ledger.last_damage_timestamp.is_none() && self.targeting.target.is_none()
+            && self.armament.selected_slot().and_then(|slot| self.armament.slot(slot))
                 .is_none_or(|weapon| weapon.last_fire_frame == 0);
-        (if quiet { self.orders.next_mood_check_time } else { 0 }, self.team_instance_id)
+        (if quiet { self.orders.next_mood_check_time } else { 0 }, self.identity.team_instance_id)
     }
 
     fn roster_activity(&self) -> u64 {
@@ -37,8 +37,8 @@ impl RosterEntry for Object {
     fn roster_identity(&self) -> ObjectIdentity<'_> {
         ObjectIdentity {
             id: self.id,
-            generation: self.visual_object_generation,
-            token: &self.visual_draw_identity_token,
+            generation: self.display.visual_object_generation,
+            token: &self.display.visual_draw_identity_token,
         }
     }
 }
@@ -465,12 +465,12 @@ impl HostObjectStore {
             let (ta, tb) = (a.get_template(), b.get_template());
             a.owner_player_id == b.owner_player_id
                 && a.team == b.team
-                && a.team_instance_name == b.team_instance_name
+                && a.identity.team_instance_name == b.identity.team_instance_name
                 && a.orders.ai_attitude == b.orders.ai_attitude
                 && a.has_ai_update_interface() == b.has_ai_update_interface()
                 && ta.name == tb.name
                 && ta.reskinned_from == tb.reskinned_from
-                && ta.build_variations == tb.build_variations
+                && ta.construction.build_variations == tb.construction.build_variations
                 && a.is_kind_of(KindOf::Projectile) == b.is_kind_of(KindOf::Projectile)
                 && a.is_kind_of(KindOf::Inert) == b.is_kind_of(KindOf::Inert)
         });
@@ -556,7 +556,7 @@ impl HostObjectStore {
     fn assert_detached_drawable(_object: &Object) {
         #[cfg(feature = "game_client")]
         assert!(
-            _object.jet_ai.lockon_runtime.is_none(),
+            _object.aircraft.jet_ai.lockon_runtime.is_none(),
             "new Object admission cannot inherit a live auxiliary Drawable receipt"
         );
     }
@@ -848,11 +848,11 @@ mod tests {
         store.insert(ObjectId(2), object(2));
         let [first, second, missing] =
             store.get_disjoint_mut([&ObjectId(500), &ObjectId(2), &ObjectId(90)]);
-        first.unwrap().health.current = 7.0;
-        second.unwrap().health.current = 9.0;
+        first.unwrap().active_body_ledger.health.current = 7.0;
+        second.unwrap().active_body_ledger.health.current = 9.0;
         assert!(missing.is_none());
-        assert_eq!(store[&ObjectId(500)].health.current, 7.0);
-        assert_eq!(store[&ObjectId(2)].health.current, 9.0);
+        assert_eq!(store[&ObjectId(500)].active_body_ledger.health.current, 7.0);
+        assert_eq!(store[&ObjectId(2)].active_body_ledger.health.current, 9.0);
         assert_eq!(store.ordered_ids(), &[ObjectId(2), ObjectId(500)]);
     }
 
@@ -862,16 +862,16 @@ mod tests {
         let mut peer = HostObjectStore::new();
         owner.insert(ObjectId(9), object(9));
         peer.insert(ObjectId(9), object(9));
-        owner.get_mut(&ObjectId(9)).unwrap().health.current = 7.0;
+        owner.get_mut(&ObjectId(9)).unwrap().active_body_ledger.health.current = 7.0;
         for (_, object) in owner.registered_mut() {
-            object.health.current += 1.0;
+            object.active_body_ledger.health.current += 1.0;
         }
         for object in owner.registered_values_mut() {
-            object.health.current += 1.0;
+            object.active_body_ledger.health.current += 1.0;
         }
-        owner[&ObjectId(9)].health.current += 1.0;
-        assert_eq!(owner[&ObjectId(9)].health.current, 10.0);
-        assert_ne!(peer[&ObjectId(9)].health.current, 10.0);
+        owner[&ObjectId(9)].active_body_ledger.health.current += 1.0;
+        assert_eq!(owner[&ObjectId(9)].active_body_ledger.health.current, 10.0);
+        assert_ne!(peer[&ObjectId(9)].active_body_ledger.health.current, 10.0);
         assert_eq!(owner.ordered_ids(), &[ObjectId(9)]);
     }
 }
@@ -891,7 +891,7 @@ mod lookup_registration_tests {
         let world = std::sync::Arc::new(());
         let mut store = HostObjectStore::new_for_world(&world);
         let parent = actor(10);
-        let token = std::sync::Arc::downgrade(&parent.visual_draw_identity_token);
+        let token = std::sync::Arc::downgrade(&parent.display.visual_draw_identity_token);
         let parent = store.admit_constructor_lookup(parent).unwrap();
         assert!(store.read().lookup(&ObjectId(10)).is_some());
         assert_eq!(store.read().registered_len(), 0);
@@ -910,7 +910,7 @@ mod lookup_registration_tests {
         assert_eq!(store.ordered_ids(), [ObjectId(10), ObjectId(11)]);
         assert!(!store.has_unregistered_lookup());
         assert!(token.ptr_eq(&std::sync::Arc::downgrade(
-            &store[&ObjectId(10)].visual_draw_identity_token
+            &store[&ObjectId(10)].display.visual_draw_identity_token
         )));
         let before = store.ordered_ids().to_vec();
         assert!(store.register_constructor_lookup(&parent).is_err());
@@ -930,7 +930,7 @@ mod lookup_registration_tests {
         store
             .get_mut(&ObjectId(9))
             .unwrap()
-            .visual_object_generation += 1;
+            .display.visual_object_generation += 1;
         assert!(store.register_constructor_lookup(&receipt).is_err());
         assert!(store.ordered_ids().is_empty());
         store.remove(&ObjectId(9));
@@ -950,22 +950,22 @@ mod lookup_registration_tests {
         let mut seen = Vec::new();
         for (id, actor) in store.registered_mut() {
             seen.push(*id);
-            actor.health.current = 4.0;
+            actor.active_body_ledger.health.current = 4.0;
         }
         assert_eq!(seen, [ObjectId(1), ObjectId(3)]);
         seen.clear();
         store.0.for_each_registered_mut(|actor| {
             seen.push(actor.id);
-            actor.health.current = 3.0;
+            actor.active_body_ledger.health.current = 3.0;
         });
         assert_eq!(seen, [ObjectId(1), ObjectId(3)]);
-        assert_ne!(store[&ObjectId(7)].health.current, 4.0);
-        assert_ne!(store[&ObjectId(7)].health.current, 3.0);
+        assert_ne!(store[&ObjectId(7)].active_body_ledger.health.current, 4.0);
+        assert_ne!(store[&ObjectId(7)].active_body_ledger.health.current, 3.0);
     }
     #[test]
     fn unfinished_world_constructor_rejects_save_reset_and_map_replacement_without_mutation() {
         let mut world = GameLogic::new();
-        world.frame = 42;
+        world.timing.frame = 42;
         let receipt = world.objects.admit_constructor_lookup(actor(10)).unwrap();
         assert!(world.host_object(ObjectId(10)).is_some());
         assert_eq!(world.host_objects().registered_len(), 0);
@@ -980,7 +980,7 @@ mod lookup_registration_tests {
                 .contains("unfinished Object constructor")
         );
         assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| world.reset())).is_err());
-        assert_eq!(world.frame, 42);
+        assert_eq!(world.timing.frame, 42);
         assert!(world.host_object(ObjectId(10)).is_some());
         assert!(world.objects.ordered_ids().is_empty());
         world.objects.register_constructor_lookup(&receipt).unwrap();
@@ -1014,7 +1014,7 @@ mod lookup_registration_tests {
                 assert_eq!(actual, ObjectId(id));
             }
         }
-        world.frame = 77;
+        world.timing.frame = 77;
         world
     }
 
@@ -1035,7 +1035,7 @@ mod lookup_registration_tests {
             &mut Default::default(),
         );
         assert!(result.unwrap_err().contains("unfinished Object constructor"));
-        assert_eq!(world.frame, 77);
+        assert_eq!(world.timing.frame, 77);
         world.objects.register_constructor_lookup(&receipt).unwrap();
         assert!(world.host_object(ObjectId(10)).is_some());
     }
@@ -1093,7 +1093,7 @@ mod lookup_registration_tests {
         for id in [500, 2, 90] {
             let actor = restored.host_objects().lookup(&ObjectId(id)).unwrap();
             assert_eq!(actor.owner_player_id, Some(1));
-            assert_eq!(actor.health.current, 100.);
+            assert_eq!(actor.active_body_ledger.health.current, 100.);
             assert_eq!(actor.get_position(), glam::Vec3::new(id as f32, 0., 0.));
         }
         assert_eq!(
@@ -1119,15 +1119,15 @@ mod lookup_registration_tests {
         let bytes = std::fs::read(&path).unwrap();
         let id = ObjectId(2);
         let actor = world.objects.remove(&id).unwrap();
-        let generation = actor.visual_object_generation;
-        let token = std::sync::Arc::downgrade(&actor.visual_draw_identity_token);
+        let generation = actor.display.visual_object_generation;
+        let token = std::sync::Arc::downgrade(&actor.display.visual_draw_identity_token);
         let receipt = world.objects.admit_constructor_lookup(actor).unwrap();
         {
             let host = world.host_objects().lookup(&id).unwrap();
             let alias = world.get_objects().lookup(&id).unwrap();
             assert!(std::ptr::eq(host, alias));
-            assert_eq!(host.visual_object_generation, generation);
-            assert!(token.ptr_eq(&std::sync::Arc::downgrade(&host.visual_draw_identity_token)));
+            assert_eq!(host.display.visual_object_generation, generation);
+            assert!(token.ptr_eq(&std::sync::Arc::downgrade(&host.display.visual_draw_identity_token)));
             assert_eq!(
                 world
                     .host_objects()
@@ -1167,11 +1167,11 @@ mod lookup_registration_tests {
             [ObjectId(500), ObjectId(90)]
         );
         let actor = world.get_objects().lookup(&id).unwrap();
-        assert_eq!(actor.visual_object_generation, generation);
+        assert_eq!(actor.display.visual_object_generation, generation);
         assert_eq!(actor.owner_player_id, Some(1));
-        assert_eq!(actor.health.current, 100.);
+        assert_eq!(actor.active_body_ledger.health.current, 100.);
         assert!(token.ptr_eq(&std::sync::Arc::downgrade(
-            &actor.visual_draw_identity_token
+            &actor.display.visual_draw_identity_token
         )));
         world.objects.register_constructor_lookup(&receipt).unwrap();
         assert_eq!(
@@ -1195,15 +1195,15 @@ mod lookup_registration_tests {
         let mut second = HostObjectStore::new_for_world(&second_world);
         let original = first.admit_constructor_lookup(actor(9)).unwrap();
         let canonical = first.remove(&ObjectId(9)).unwrap();
-        let generation = canonical.visual_object_generation;
-        let identity = std::sync::Arc::downgrade(&canonical.visual_draw_identity_token);
+        let generation = canonical.display.visual_object_generation;
+        let identity = std::sync::Arc::downgrade(&canonical.display.visual_draw_identity_token);
         let receiving = second.admit_constructor_lookup(canonical).unwrap();
         assert!(second.register_constructor_lookup(&original).is_err());
         assert!(second.ordered_ids().is_empty());
         let retained = second.get(&ObjectId(9)).unwrap();
-        assert_eq!(retained.visual_object_generation, generation);
+        assert_eq!(retained.display.visual_object_generation, generation);
         assert!(identity.ptr_eq(&std::sync::Arc::downgrade(
-            &retained.visual_draw_identity_token
+            &retained.display.visual_draw_identity_token
         )));
         second.register_constructor_lookup(&receiving).unwrap();
         assert_eq!(second.ordered_ids(), &[ObjectId(9)]);
@@ -1214,7 +1214,7 @@ mod lookup_registration_tests {
     fn unbound_store_returns_unchanged_constructor_actor_without_admission() {
         let mut store = HostObjectStore::new();
         let object = actor(9);
-        let identity = std::sync::Arc::downgrade(&object.visual_draw_identity_token);
+        let identity = std::sync::Arc::downgrade(&object.display.visual_draw_identity_token);
         let (rejected, reason) = store.admit_constructor_lookup(object).unwrap_err();
         assert_eq!(
             reason,
@@ -1222,7 +1222,7 @@ mod lookup_registration_tests {
         );
         assert_eq!(rejected.id, ObjectId(9));
         assert!(identity.ptr_eq(&std::sync::Arc::downgrade(
-            &rejected.visual_draw_identity_token
+            &rejected.display.visual_draw_identity_token
         )));
         assert!(store.get(&ObjectId(9)).is_none());
         assert!(store.ordered_ids().is_empty());
@@ -1242,7 +1242,7 @@ impl super::GameLogic {
             &mut self.pathfinding_system,
             self.objects
                 .read()
-                .with_players(&self.players)
+                .with_players(&self.roster.players)
                 .with_team_factory(&self.team_factory),
         )
     }

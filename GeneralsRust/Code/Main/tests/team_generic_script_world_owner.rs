@@ -473,7 +473,7 @@ fn world(map: &std::path::Path) -> (GameLogic, ObjectId) {
         .registered_values()
         .find(|object| {
             matches!(
-                object.name.as_str(),
+                object.identity.name.as_str(),
                 "GenericMember" | "InitialMember" | "TransferMember"
             )
         })
@@ -652,7 +652,7 @@ fn authored_team_build_applies_both_money_callbacks_to_receiving_world() {
         let barracks = world
             .host_objects()
             .registered_values()
-            .find(|object| object.template_name == "AmericaBarracks")
+            .find(|object| object.identity.template_name == "AmericaBarracks")
             .expect("map admits the authored unit factory");
         assert_eq!(barracks.owner_player_id, Some(1));
         barracks.id
@@ -763,7 +763,7 @@ fn transferred_prototype_updates_siblings_and_recruits_for_its_current_owner() {
     let sibling = owner
         .host_objects()
         .registered_values()
-        .find(|object| object.id != first && object.template_name == UNIT)
+        .find(|object| object.id != first && object.identity.template_name == UNIT)
         .map(|object| object.id)
         .expect("reinforcement member");
     let owner_before = owner.get_player(1).unwrap().resources.supplies;
@@ -809,7 +809,7 @@ fn transferred_prototype_updates_siblings_and_recruits_for_its_current_owner() {
         .expect("recruit through the transferred prototype");
     let recruited = owner.host_object(candidate).unwrap();
     assert_eq!(recruited.owner_player_id, Some(2));
-    assert_eq!(recruited.team_instance_name, "TransferPrototype");
+    assert_eq!(recruited.identity.team_instance_name, "TransferPrototype");
     assert_eq!(
         peer.host_object(peer_first).unwrap().owner_player_id,
         Some(1)
@@ -890,7 +890,7 @@ fn transfer_moves_prototype_owner_and_two_worlds_continue_independently() {
     let readmitted = owner
         .host_objects()
         .registered_values()
-        .find(|object| object.name == "TransferMember")
+        .find(|object| object.identity.name == "TransferMember")
         .expect("map re-admits the named member");
     assert_eq!(
         readmitted.owner_player_id,

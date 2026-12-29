@@ -9,7 +9,7 @@ impl CnCGameEngine {
     /// Recorder multiplayer flag the observer roster is built with
     /// (C++ `Recorder::isMultiplayer` for this match's game mode).
     pub(super) fn receiving_observer_multiplayer(&self) -> bool {
-        let recorder = self.game_logic.replay_pending.recorder_owned();
+        let recorder = self.game_logic.timing.replay_pending.recorder_owned();
         recorder.is_multiplayer_for_game_mode(match self.game_logic.game_mode() {
             crate::game_logic::GameMode::SinglePlayer => 0,
             crate::game_logic::GameMode::Skirmish => 2,
@@ -24,7 +24,7 @@ impl CnCGameEngine {
     pub(super) fn receiving_observer_roster(
         &self,
     ) -> Option<game_client::gui::control_bar::control_bar_observer::NativeObserverRoster> {
-        let recorder = self.game_logic.replay_pending.recorder_owned();
+        let recorder = self.game_logic.timing.replay_pending.recorder_owned();
         // A live match has not started a replay recording yet: C++ still has
         // its selected lobby GameInfo, while this Recorder's header remains
         // empty until start_recording consumes pending_lobby. Project only
@@ -33,7 +33,7 @@ impl CnCGameEngine {
         // header as the source.
         let admitted_game_info = self
             .game_logic
-            .player_setup.initial_skirmish_admission
+            .definitions.player_setup.initial_skirmish_admission
             .as_deref()
             .map(crate::skirmish_config::replay_admission::observer_game_info);
         let game_info = admitted_game_info
@@ -46,7 +46,7 @@ impl CnCGameEngine {
         )
     }
     pub(super) fn receiving_observer_look_at_player(&self) -> Option<i32> {
-        let index = self.control_bar.observer_target_index_owned()?;
+        let index = self.control.control_bar.observer_target_index_owned()?;
         let id = u32::try_from(index).ok()?;
         self.game_logic
             .get_player(id)
@@ -60,25 +60,25 @@ impl CnCGameEngine {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let receiving_callback_observation = self.receiving_control_bar_callback_observation();
         let game_ending = self.game_logic.owned_script_game_ending();
-        self.control_bar.set_shared_unit_production(self.modern_production_enabled());
-        self.control_bar.set_receiving_upgrade_definitions(
-            &self.game_logic.map_definitions.upgrade_definitions,
+        self.control.control_bar.set_shared_unit_production(self.modern_production_enabled());
+        self.control.control_bar.set_receiving_upgrade_definitions(
+            &self.game_logic.definitions.map_definitions.upgrade_definitions,
             self.game_logic
-                .object_content.receiving_module_content
+                .definitions.object_content.receiving_module_content
                 .as_ref()
                 .map(|content| content.action_definitions_shared()),
         );
-        if frame.command_definitions.is_none() {
-            self.control_bar.bind_logic_owner(
+        if frame.hud.command_definitions.is_none() {
+            self.control.control_bar.bind_logic_owner(
                 Some(self.game_logic.command_definitions()),
                 self.game_logic.control_bar_bridge(),
             );
         }
-        self.control_bar
-            .bind_logic_world(Some(&self.game_logic.world_services));
+        self.control.control_bar
+            .bind_logic_world(Some(&self.game_logic.services.world_services));
         let upgrade_observer = self.game_logic.receiving_upgrade_tooltip_observer();
         let upgrade_source = game_client::gui::gui_callbacks::control_bar_popup_description::UpgradeTooltipSource::Receiving(&upgrade_observer);
-        let window_manager_owner = self.game_client.window_manager_owner();
+        let window_manager_owner = self.control.game_client.window_manager_owner();
         let roster = if receiving_local_player_is_observer(&self.game_logic) {
             Some(self.receiving_observer_roster()
                 .ok_or("receiving Recorder metadata unavailable for native observer")?)
@@ -86,11 +86,11 @@ impl CnCGameEngine {
             None
         };
         let menu_world = self.receiving_menu_world_facts();
-        let result = self.game_client.with_window_and_control_bar_effects(Some(menu_world), |effects, videos| {
+        let result = self.control.game_client.with_window_and_control_bar_effects(Some(menu_world), |effects, videos| {
             effects.admit_control_bar_callback_observation(receiving_callback_observation);
             effects.with_manager(|manager, effects| {
                 frame.apply_to_control_bar_with_selection(
-                    &mut self.control_bar, manager, effects, selection,
+                    &mut self.control.control_bar, manager, effects, selection,
                     |bar, manager, effects| {
                         bar.update_owned_receiving(
                             std::time::Duration::from_millis(33),
@@ -107,7 +107,7 @@ impl CnCGameEngine {
             })
         });
         #[cfg(gpui_menu_native)]
-        if let Some(host) = self.gpui_menu.as_mut() {
+        if let Some(host) = self.application.gpui_menu.as_mut() {
             host.observer_roster = roster;
         }
         result
@@ -115,7 +115,7 @@ impl CnCGameEngine {
     fn control_bar_parent_handle(
         &self,
     ) -> Option<std::rc::Rc<std::cell::RefCell<game_client::gui::GameWindow>>> {
-        self.game_client
+        self.control.game_client
             .window_manager_owner()
             .with_manager_ref(|manager| {
                 manager.find_window_by_name(crate::gameplay_layout::CONTROL_BAR_PARENT_NAME)
@@ -131,11 +131,11 @@ impl CnCGameEngine {
         );
         let game_ending = self.game_logic.owned_script_game_ending();
         let tooltips_disabled = self.receiving_tooltips_disabled();
-        let (x, y) = self.mouse_position;
+        let (x, y) = self.pointer.mouse_position;
         let upgrade_tooltip = self.game_logic.receiving_upgrade_tooltip_observer();
         let menu_world = self.receiving_menu_world_facts();
         let control_bar_observation = self.receiving_control_bar_callback_observation();
-        if let Err(error) = self.menu_audio.require_bound() {
+        if let Err(error) = self.sound.menu_audio.require_bound() {
             log::warn!(
                 "Skipping control bar animation update without initialized menu audio: {error}"
             );
@@ -144,8 +144,8 @@ impl CnCGameEngine {
         let menu_audio_locality = self.game_logic.receiving_audio_locality_for_player(-1);
         let menu_audio_view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
         let world = self.game_logic.host_mut();
-        let mut menu_audio = self.menu_audio.lend(
-            &mut world.session_view.audio_random,
+        let mut menu_audio = self.sound.menu_audio.lend(
+            &mut world.view.session_view.audio_random,
             world.queued_audio_events.policy(),
             menu_audio_locality,
             menu_audio_view,
@@ -161,7 +161,7 @@ impl CnCGameEngine {
             mut menus,
             ui,
             cursor_mouse,
-        ) = self.game_client.window_owner_campaign_menu_and_host_mut();
+        ) = self.control.game_client.window_owner_campaign_menu_and_host_mut();
         let mut emitted_messages = Vec::new();
         let mut context = game_client::gui::window_manager::ControlBarInputContext {
             control_bar_observation:Some(control_bar_observation),
@@ -177,8 +177,8 @@ impl CnCGameEngine {
             // Tooltip refresh and animation do not dispatch observer button actions.
             observer_roster: None,
             camera_options: None,
-            control_bar: &mut self.control_bar,
-            viewport: &mut world.session_view.camera,
+            control_bar: &mut self.control.control_bar,
+            viewport: &mut world.view.session_view.camera,
             replay,
             game_ending,
             tooltips_disabled,
@@ -216,13 +216,13 @@ impl CnCGameEngine {
         );
         let side = if replay { "Observer" } else { side };
         let observer = receiving_local_player_is_observer(&self.game_logic);
-        self.game_client.with_window_event_effects(None, |effects| {
+        self.control.game_client.with_window_event_effects(None, |effects| {
             effects.admit_control_bar_callback_observation(receiving_callback_observation);
             effects.with_manager(|manager, effects| {
-                self.control_bar
+                self.control.control_bar
                     .set_control_bar_scheme_by_player_side_owned(
                         side,
-                        &mut self.game_logic.session_view.camera,
+                        &mut self.game_logic.view.session_view.camera,
                         replay,
                         observer,
                         parent,
@@ -238,23 +238,23 @@ impl CnCGameEngine {
         // with nothing selected every right-HUD context parent (command grid,
         // production queue, beacon, ...) starts hidden. Re-evaluate the
         // context so a freshly shown bar does not paint empty queue slots.
-        self.control_bar.mark_ui_dirty();
+        self.control.control_bar.mark_ui_dirty();
         let receiving_callback_observation = self.receiving_control_bar_callback_observation();
         let game_ending = self.game_logic.owned_script_game_ending();
-        self.control_bar.set_receiving_upgrade_definitions(
-            &self.game_logic.map_definitions.upgrade_definitions,
+        self.control.control_bar.set_receiving_upgrade_definitions(
+            &self.game_logic.definitions.map_definitions.upgrade_definitions,
             self.game_logic
-                .object_content.receiving_module_content
+                .definitions.object_content.receiving_module_content
                 .as_ref()
                 .map(|content| content.action_definitions_shared()),
         );
-        self.control_bar
+        self.control.control_bar
             .bind_logic_owner(
                 Some(self.game_logic.command_definitions()),
                 self.game_logic.control_bar_bridge(),
             );
-        self.control_bar
-            .bind_logic_world(Some(&self.game_logic.world_services));
+        self.control.control_bar
+            .bind_logic_world(Some(&self.game_logic.services.world_services));
         let upgrade_observer = self.game_logic.receiving_upgrade_tooltip_observer();
         let upgrade_source = game_client::gui::gui_callbacks::control_bar_popup_description::UpgradeTooltipSource::Receiving(&upgrade_observer);
         let replay = matches!(
@@ -262,7 +262,7 @@ impl CnCGameEngine {
             crate::game_logic::GameMode::Replay
         );
         let parent = self
-            .game_client
+            .control.game_client
             .window_manager_owner()
             .with_manager(|manager| {
                 game_client::gui::callbacks::replay_controls::show_replay_controls_owned(
@@ -270,12 +270,12 @@ impl CnCGameEngine {
                 );
                 manager.find_window_by_name(crate::gameplay_layout::CONTROL_BAR_PARENT_NAME)
             });
-        self.game_client.with_window_event_effects(None, |effects| {
+        self.control.game_client.with_window_event_effects(None, |effects| {
             effects.admit_control_bar_callback_observation(receiving_callback_observation);
             effects.with_manager(|manager, effects| {
                 game_client::gui::callbacks::control_bar_callbacks::show_control_bar_receiving(
-                    &mut self.control_bar,
-                    &mut self.game_logic.session_view.camera,
+                    &mut self.control.control_bar,
+                    &mut self.game_logic.view.session_view.camera,
                     parent,
                     replay,
                     immediate,
@@ -295,7 +295,7 @@ impl CnCGameEngine {
             crate::game_logic::GameMode::Replay
         );
         let parent = self
-            .game_client
+            .control.game_client
             .window_manager_owner()
             .with_manager(|manager| {
                 game_client::gui::callbacks::replay_controls::hide_replay_controls_owned(
@@ -303,12 +303,12 @@ impl CnCGameEngine {
                 );
                 manager.find_window_by_name(crate::gameplay_layout::CONTROL_BAR_PARENT_NAME)
             });
-        self.game_client.with_window_event_effects(None, |effects| {
+        self.control.game_client.with_window_event_effects(None, |effects| {
             effects.admit_control_bar_callback_observation(receiving_callback_observation);
             effects.with_manager(|manager, effects| {
                 game_client::gui::callbacks::control_bar_callbacks::hide_control_bar_owned(
-                    &mut self.control_bar,
-                    &mut self.game_logic.session_view.camera,
+                    &mut self.control.control_bar,
+                    &mut self.game_logic.view.session_view.camera,
                     parent,
                     true,
                     immediate,
@@ -322,20 +322,20 @@ impl CnCGameEngine {
     pub(super) fn toggle_owned_control_bar(&mut self, immediate: bool) {
         let receiving_callback_observation = self.receiving_control_bar_callback_observation();
         let game_ending = self.game_logic.owned_script_game_ending();
-        self.control_bar.set_receiving_upgrade_definitions(
-            &self.game_logic.map_definitions.upgrade_definitions,
+        self.control.control_bar.set_receiving_upgrade_definitions(
+            &self.game_logic.definitions.map_definitions.upgrade_definitions,
             self.game_logic
-                .object_content.receiving_module_content
+                .definitions.object_content.receiving_module_content
                 .as_ref()
                 .map(|content| content.action_definitions_shared()),
         );
-        self.control_bar
+        self.control.control_bar
             .bind_logic_owner(
                 Some(self.game_logic.command_definitions()),
                 self.game_logic.control_bar_bridge(),
             );
-        self.control_bar
-            .bind_logic_world(Some(&self.game_logic.world_services));
+        self.control.control_bar
+            .bind_logic_world(Some(&self.game_logic.services.world_services));
         let upgrade_observer = self.game_logic.receiving_upgrade_tooltip_observer();
         let upgrade_source = game_client::gui::gui_callbacks::control_bar_popup_description::UpgradeTooltipSource::Receiving(&upgrade_observer);
         let replay = matches!(
@@ -343,7 +343,7 @@ impl CnCGameEngine {
             crate::game_logic::GameMode::Replay
         );
         let parent = self
-            .game_client
+            .control.game_client
             .window_manager_owner()
             .with_manager(|manager| {
                 game_client::gui::callbacks::replay_controls::toggle_replay_controls_owned(
@@ -351,12 +351,12 @@ impl CnCGameEngine {
                 );
                 manager.find_window_by_name(crate::gameplay_layout::CONTROL_BAR_PARENT_NAME)
             });
-        self.game_client.with_window_event_effects(None, |effects| {
+        self.control.game_client.with_window_event_effects(None, |effects| {
             effects.admit_control_bar_callback_observation(receiving_callback_observation);
             effects.with_manager(|manager, effects| {
                 game_client::gui::callbacks::control_bar_callbacks::toggle_control_bar_receiving(
-                    &mut self.control_bar,
-                    &mut self.game_logic.session_view.camera,
+                    &mut self.control.control_bar,
+                    &mut self.game_logic.view.session_view.camera,
                     parent,
                     replay,
                     immediate,
@@ -779,14 +779,14 @@ fn receiving_observer_roster_from_world(
                     .find(|p| p.map_side.map_player_name == name)
             })
             .collect();
-    } else if world.player_setup.prepared_map_sides.get_num_sides() > 0 {
+    } else if world.definitions.player_setup.prepared_map_sides.get_num_sides() > 0 {
         // C++ getNthPlayer order is SidesList admission order. Main's player
         // map is keyed by host id, so recover that sequence from the admitted
         // side dicts before appending any non-side runtime players.
         let mut ordered = Vec::with_capacity(players.len());
         let mut admitted = std::collections::HashSet::new();
-        for side_index in 0..world.player_setup.prepared_map_sides.get_num_sides() {
-            let Some(side) = world.player_setup.prepared_map_sides.get_side_info(side_index) else {
+        for side_index in 0..world.definitions.player_setup.prepared_map_sides.get_num_sides() {
+            let Some(side) = world.definitions.player_setup.prepared_map_sides.get_side_info(side_index) else {
                 continue;
             };
             let name = side
@@ -860,7 +860,7 @@ fn receiving_observer_roster_from_world(
                         .map(|template| template.get_flag_water_mark().to_string())
                         .unwrap_or_default(),
                     money: p.resources.supplies as i32,
-                    power_produced: p.energy_production_at(world.frame),
+                    power_produced: p.energy_production_at(world.timing.frame),
                     power_consumed: p.power_consumed,
                     num_units: count.units,
                     num_buildings: count.buildings,
@@ -870,7 +870,7 @@ fn receiving_observer_roster_from_world(
             })
             .collect::<Option<Vec<_>>>()?,
         multiplayer,
-        frame: world.frame,
+        frame: world.timing.frame,
     })
 }
 
@@ -1004,8 +1004,8 @@ mod receiving_observer_roster_tests {
         second_side.set_ascii_string(key_player_name(), "SecondSide");
         let mut first_side = Dict::new();
         first_side.set_ascii_string(key_player_name(), "FirstSide");
-        world.player_setup.prepared_map_sides.add_side(&second_side);
-        world.player_setup.prepared_map_sides.add_side(&first_side);
+        world.definitions.player_setup.prepared_map_sides.add_side(&second_side);
+        world.definitions.player_setup.prepared_map_sides.add_side(&first_side);
         let single_player = receiving_observer_roster_from_world(&world, false, None).unwrap();
         assert_eq!(
             single_player

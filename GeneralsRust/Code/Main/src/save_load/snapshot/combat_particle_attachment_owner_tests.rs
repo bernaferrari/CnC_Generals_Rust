@@ -11,7 +11,7 @@ const PARTICLE: &str = "CPATSteamVent486";
 fn world_and_manager(delay: u32) -> (GameLogic, ParticleSystemManager, ObjectId, u32, u32) {
     let mut world = GameLogic::new();
     world
-        .templates
+        .definitions.templates
         .insert("CPATOwner486".into(), ThingTemplate::new("CPATOwner486"));
     let owner = world
         .create_object("CPATOwner486", Team::USA, Vec3::new(71., 0., 83.))
@@ -76,7 +76,7 @@ fn raw_missing_owner_save_roundtrip_preserves_pending_descriptor_before_actual_u
     assert_eq!(snapshot.combat_particles.systems[0].attachment.as_ref().unwrap().owner, owner);
     let decoded = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
     let mut restored = GameLogic::new();
-    restored.templates = world.templates.clone();
+    restored.definitions.templates = world.definitions.templates.clone();
     SnapshotBuilder::new()
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();

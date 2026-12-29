@@ -81,7 +81,7 @@ fn malformed_lighting_capsule_rejects_before_objects_audio_or_lighting_change() 
     ));
     receiver.set_receiving_time_of_day(TimeOfDay::Evening);
     let before_ids: Vec<_> = receiver.objects.registered_keys().copied().collect();
-    let before_hp = receiver.objects[&receiver_source].health.current;
+    let before_hp = receiver.objects[&receiver_source].active_body_ledger.health.current;
     let before_audio: Vec<_> = receiver
         .queued_audio_events
         .iter()
@@ -100,7 +100,7 @@ fn malformed_lighting_capsule_rejects_before_objects_audio_or_lighting_change() 
             .collect::<Vec<_>>(),
         before_ids
     );
-    assert_eq!(receiver.objects[&receiver_source].health.current, before_hp);
+    assert_eq!(receiver.objects[&receiver_source].active_body_ledger.health.current, before_hp);
     assert_eq!(
         receiver
             .queued_audio_events

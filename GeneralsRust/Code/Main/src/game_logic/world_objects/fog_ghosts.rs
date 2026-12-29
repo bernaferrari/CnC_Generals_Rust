@@ -46,21 +46,21 @@ impl GameLogic {
     // exterior, then let the regular per-viewer ghost own the last sighting.
     // Neither the shroud nor targeting learns anything from this draw.
     pub(crate) fn chart_landmark(&self, object: &Object) -> bool {
-        self.motion_rules.enhanced()
+        self.rules.motion_rules.enhanced()
             && object.team == Team::Neutral
             && object.is_kind_of(KindOf::Structure)
             && object.is_kind_of(KindOf::Immobile)
             && !object.is_kind_of(KindOf::TechBuilding)
             && !object.is_effectively_stealthed()
             && !object.drawable_is_effectively_hidden()
-            && object.contained_by.is_none()
+            && object.transit.contained_by.is_none()
             && object.is_alive()
             && !object.status.under_construction
-            && object.health.current >= object.health.maximum
+            && object.active_body_ledger.health.current >= object.active_body_ledger.health.maximum
     }
 
     pub(crate) fn needs_landmark_capture(&self, object: &Object) -> bool {
-        self.chart_landmark(object) && !self.draw_effects.host_ghost_draws.contains_key(&object.id)
+        self.chart_landmark(object) && !self.view.draw_effects.host_ghost_draws.contains_key(&object.id)
     }
 
     /// The engine calls this after the actual native draw completes. Partial
@@ -77,9 +77,9 @@ impl GameLogic {
                 continue;
             }
             if draw.render_objects.is_empty() {
-                self.draw_effects.host_ghost_draws.remove(&id);
+                self.view.draw_effects.host_ghost_draws.remove(&id);
             } else {
-                self.draw_effects.host_ghost_draws.insert(id, draw);
+                self.view.draw_effects.host_ghost_draws.insert(id, draw);
             }
         }
     }
@@ -100,7 +100,7 @@ impl GameLogic {
     /// Save restoration owns scene and actor reconstruction independently.
     /// Suppress new ghost creation until the saved links can be assigned.
     pub(crate) fn install_saved_fog_ghost_scene(&mut self, mut scene: W3DGhostObjectManager) {
-        self.draw_effects.host_ghost_draws.clear();
+        self.view.draw_effects.host_ghost_draws.clear();
         self.partition_manager.release_ghost_partition_links();
         scene.set_lock_ghost_objects(true);
         *self.partition_manager.fog_scene_mut() = scene;
@@ -119,7 +119,7 @@ impl GameLogic {
     /// premise. Main's shroud tail stores cells, not derived object caches;
     /// rebuild this fact after installing that tail, before the next COI mix.
     fn restore_host_fog_ghost_shroud_history(&self) -> Result<(), String> {
-        let shroud = std::sync::Arc::clone(self.world_services.shroud());
+        let shroud = std::sync::Arc::clone(self.services.world_services.shroud());
         let mut shroud = shroud
             .lock()
             .map_err(|_| "session shroud poisoned during ghost restore".to_string())?;
@@ -140,7 +140,7 @@ impl GameLogic {
     /// Same phase as the C++ PartitionData status mix. The shroud query is
     /// supplied by this session; native rendered pose remains immutable.
     pub(crate) fn update_host_fog_ghosts(&mut self) -> Result<(), String> {
-        let shroud = std::sync::Arc::clone(self.world_services.shroud());
+        let shroud = std::sync::Arc::clone(self.services.world_services.shroud());
         let shroud = shroud
             .lock()
             .map_err(|_| "session shroud poisoned during fog transition".to_string())?;
@@ -169,7 +169,7 @@ impl GameLogic {
     /// frames. It uses the same owner/algorithm with no ambient selection.
     pub(crate) fn update_host_fog_ghosts_for_viewer(&mut self, local: u32) -> Result<(), String> {
         self.select_host_fog_ghost_viewer(local);
-        let shroud = std::sync::Arc::clone(self.world_services.shroud());
+        let shroud = std::sync::Arc::clone(self.services.world_services.shroud());
         let shroud = shroud
             .lock()
             .map_err(|_| "session shroud poisoned during fog freeze".to_string())?;
@@ -178,7 +178,7 @@ impl GameLogic {
 
     /// GameClient::update visits parentless ghosts only while time is unfrozen.
     pub(crate) fn update_orphaned_host_fog_ghosts(&mut self) -> Result<(), String> {
-        let shroud = std::sync::Arc::clone(self.world_services.shroud());
+        let shroud = std::sync::Arc::clone(self.services.world_services.shroud());
         let shroud = shroud
             .lock()
             .map_err(|_| "session shroud poisoned during orphan update".to_string())?;
@@ -235,7 +235,7 @@ impl GameLogic {
                 None => continue,
             };
             let status = if status == ObjectShroudStatus::Shrouded
-                && self.motion_rules.enhanced()
+                && self.rules.motion_rules.enhanced()
                 && ((ghost.has_snapshot(local) && object.is_kind_of(KindOf::Structure))
                     || self.chart_landmark(object))
             {
@@ -302,7 +302,7 @@ impl GameLogic {
                 ObjectShroudStatus::Clear
             };
             // An unseen demolition must not make the last sighting vanish.
-            let status = if self.motion_rules.enhanced() && ghost.has_snapshot(local)
+            let status = if self.rules.motion_rules.enhanced() && ghost.has_snapshot(local)
                 && status == ObjectShroudStatus::Shrouded
             {
                 ObjectShroudStatus::Fogged
@@ -325,7 +325,7 @@ impl GameLogic {
                     < ObjectShroudStatus::Fogged as u8
                     || self.objects.get(&id).is_some_and(|o| self.chart_landmark(o)))
             {
-                let Some(draw) = self.draw_effects.host_ghost_draws.get(&id) else {
+                let Some(draw) = self.view.draw_effects.host_ghost_draws.get(&id) else {
                     continue;
                 };
                 let Some(object) = self.objects.get(&id) else {

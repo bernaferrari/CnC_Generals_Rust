@@ -31,7 +31,7 @@ impl GameLogic {
             return Ok(());
         }
         let Some(timing) = self
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get_mut(&player)
             .and_then(|ai| ai.ordinary_timing.as_mut())
@@ -62,7 +62,7 @@ impl GameLogic {
             }
         }
         if let Some(timing) = self
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get_mut(&player)
             .and_then(|ai| ai.ordinary_timing.as_mut())
@@ -89,14 +89,14 @@ impl GameLogic {
         let epoch = self.host_visual_world_epoch();
         let mut index = 0;
         while let Some(row) = self
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get(&player)
             .and_then(|ai| ai.building_queue.get(index))
         {
             let row_index = index;
             index += 1;
-            if !self.templates.contains_key(&row.template_name) {
+            if !self.definitions.templates.contains_key(&row.template_name) {
                 continue;
             }
             if let Some(id) = row.object_id {
@@ -104,7 +104,7 @@ impl GameLogic {
                     if self.object_owned_by_player(object, player) {
                         if object.status.under_construction {
                             let builder = object
-                                .construction.builder_id
+                                .work.construction.builder_id
                                 .filter(|&id| self.host_object(id).is_some());
                             let position = object.get_position();
                             let builder = builder
@@ -125,8 +125,8 @@ impl GameLogic {
                     self.host_objects()
                         .registered_values()
                         .filter(|object| {
-                            object.rebuild_hole.present
-                                && object.rebuild_hole.spawner_id == Some(id)
+                            object.life.rebuild_hole.present
+                                && object.life.rebuild_hole.spawner_id == Some(id)
                         })
                         .last()
                         .map(|object| object.id)
@@ -134,7 +134,7 @@ impl GameLogic {
                     None
                 };
                 let Some(row) = self
-                    .ai_manager
+                    .behavior.ai_manager
                     .ai_players
                     .get_mut(&player)
                     .and_then(|ai| ai.building_queue.get_mut(row_index))
@@ -150,7 +150,7 @@ impl GameLogic {
             }
 
             let (template_name, position, angle, token) = {
-                let Some(ai) = self.ai_manager.ai_players.get_mut(&player) else {
+                let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) else {
                     return Ok(());
                 };
                 let Some(row) = ai.building_queue.get_mut(row_index) else {
@@ -184,7 +184,7 @@ impl GameLogic {
             let Some(dozer) = self.find_owned_ordinary_dozer(player, position, now) else {
                 continue;
             };
-            let mut cost = self.templates[&template_name].build_cost;
+            let mut cost = self.definitions.templates[&template_name].construction.build_cost;
             cost.supplies =
                 self.modified_build_cost_supplies(player, &template_name, cost.supplies);
             if !self.get_player(player).is_some_and(|p| p.can_afford(&cost)) {
@@ -207,7 +207,7 @@ impl GameLogic {
             if self.host_visual_world_epoch() != epoch {
                 return Ok(());
             }
-            let structure = if self.templates[&template_name].is_kind_of(KindOf::LineBuild) {
+            let structure = if self.definitions.templates[&template_name].is_kind_of(KindOf::LineBuild) {
                 // BuildAssistant.cpp:347–403 skips Dozer Idle/construct here.
                 // The AI's affordability check still precedes this birth, but
                 // the immediate factory completes without a cash withdrawal.
@@ -239,7 +239,7 @@ impl GameLogic {
                 let money = self
                     .get_player(player)
                     .map_or(0, |p| p.effective_supplies() as i32);
-                let ai = self.ai_manager.ai_players.get_mut(&player).ok_or_else(|| {
+                let ai = self.behavior.ai_manager.ai_players.get_mut(&player).ok_or_else(|| {
                     generals_sim::GameLogicError::Configuration(
                         "ordinary structure lost its AI owner".into(),
                     )
@@ -294,7 +294,7 @@ impl GameLogic {
         position: Vec3,
         now: f32,
     ) -> Option<ObjectId> {
-        let repair = self.ai_manager.ai_players.get(&player)?.repair_dozer;
+        let repair = self.behavior.ai_manager.ai_players.get(&player)?.repair_dozer;
         let readiness = AIPlayer::scan_dozer_readiness(self, player, position, repair);
         if readiness.needs_dozer {
             self.admit_owned_ai_dozer(player, now);
@@ -364,7 +364,7 @@ End
         terrain.height = 26;
         terrain.heightmap = vec![32; 26 * 26];
         world
-            .world_services
+            .services.world_services
             .terrain()
             .write()
             .unwrap()
@@ -396,9 +396,9 @@ End
             ..Default::default()
         });
         world
-            .ai_manager
+            .behavior.ai_manager
             .add_ai_player(1, Team::China, AIDifficulty::Medium);
-        let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+        let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
         ai.building_queue = vec![row];
         ai.ordinary_timing = Some(OrdinaryAiTiming {
             ready_to_build_team: false,
@@ -413,7 +413,7 @@ End
         });
         let data = AiDataView::from_world(&world);
         let tick = |world: &mut GameLogic, frame| {
-            world.frame = frame;
+            world.timing.frame = frame;
             world
                 .update_owned_ordinary_ai_base_with_effects(
                     1,
@@ -425,7 +425,7 @@ End
         };
 
         tick(&mut world, 7);
-        let ai = &world.ai_manager.ai_players[&1];
+        let ai = &world.behavior.ai_manager.ai_players[&1];
         assert_eq!(ai.building_queue[0].object_id, None);
         assert_eq!(ai.building_queue[0].rebuild_count, 0);
         assert_eq!(ai.ordinary_timing.unwrap().team_delay, 37);
@@ -434,7 +434,7 @@ End
             tick(&mut world, frame);
         }
 
-        let ai = &world.ai_manager.ai_players[&1];
+        let ai = &world.behavior.ai_manager.ai_players[&1];
         let row = &ai.building_queue[0];
         assert_eq!(row.rebuild_count, 1);
         assert_eq!(row.position, position);
@@ -447,11 +447,11 @@ End
             .unwrap();
         assert_eq!(wall.owner_player_id, Some(1));
         assert_eq!(
-            wall.team_instance_id,
+            wall.identity.team_instance_id,
             world.get_player(1).unwrap().default_team_id
         );
-        assert_eq!(wall.producer_id, Some(dozer));
-        assert_eq!(wall.construction.builder_id, None);
+        assert_eq!(wall.work.producer_id, Some(dozer));
+        assert_eq!(wall.work.construction.builder_id, None);
         assert_eq!(
             world.host_object(dozer).unwrap().dozer_task_build_target(),
             None
@@ -465,9 +465,9 @@ End
             Vec3::new(position.x, ground, position.z)
         );
         assert!((wall.get_orientation() - angle).abs() < 0.00001);
-        assert_eq!(wall.construction.percent, 1.0);
-        assert!(wall.status.under_construction && wall.construction.power_admitted);
-        assert_ne!(wall.name, "BoundOnlyAfterInstantCallback");
+        assert_eq!(wall.work.construction.percent, 1.0);
+        assert!(wall.status.under_construction && wall.work.construction.power_admitted);
+        assert_ne!(wall.identity.name, "BoundOnlyAfterInstantCallback");
         let owner = world.get_player(1).unwrap();
         assert_eq!(owner.resources.supplies, 250);
         assert_eq!(owner.statistics.resources_spent(), 250);
@@ -507,7 +507,7 @@ End
         player.can_build_units = false;
         world.add_player(player);
         world
-            .ai_manager
+            .behavior.ai_manager
             .add_ai_player(1, Team::USA, AIDifficulty::Medium);
         let dozer = world
             .create_object_for_player("CampaignDozer", 1, Vec3::new(60.0, 0.0, 100.0))
@@ -525,7 +525,7 @@ End
             resource_gatherers: [None;
                 generals_sim::build_list::BuildListInfo::MAX_RESOURCE_GATHERERS],
         };
-        let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+        let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
         ai.ordinary_timing = Some(OrdinaryAiTiming {
             ready_to_build_team: false,
             ready_to_build_structure: false,
@@ -555,7 +555,7 @@ End
         ai.building_queue[0].is_built = true;
         let data = AiDataView::from_world(&world);
 
-        world.frame = 1;
+        world.timing.frame = 1;
         world
             .update_owned_ordinary_ai_base_with_effects(
                 1,
@@ -564,13 +564,13 @@ End
                 &mut Default::default(),
             )
             .unwrap();
-        let ai = &world.ai_manager.ai_players[&1];
+        let ai = &world.behavior.ai_manager.ai_players[&1];
         assert_eq!(ai.ordinary_timing.unwrap().structure_timer, 2);
         assert_eq!(ai.ordinary_timing.unwrap().build_delay, 0);
         assert_eq!(ai.building_queue[0].object_id, Some(ObjectId(10000)));
 
         world.get_player_mut(1).unwrap().can_build_base = true;
-        world.frame = 2;
+        world.timing.frame = 2;
         world
             .update_owned_ordinary_ai_base_with_effects(
                 1,
@@ -579,9 +579,9 @@ End
                 &mut Default::default(),
             )
             .unwrap();
-        let timing = world.ai_manager.ai_players[&1].ordinary_timing.unwrap();
+        let timing = world.behavior.ai_manager.ai_players[&1].ordinary_timing.unwrap();
         assert_eq!((timing.structure_timer, timing.build_delay), (1, 60));
-        world.frame = 3;
+        world.timing.frame = 3;
         world
             .update_owned_ordinary_ai_base_with_effects(
                 1,
@@ -591,7 +591,7 @@ End
             )
             .unwrap();
 
-        let ai = &world.ai_manager.ai_players[&1];
+        let ai = &world.behavior.ai_manager.ai_players[&1];
         let [missing, built, deferred] = ai.building_queue.as_slice() else {
             panic!("ordinary BuildList should keep all three rows");
         };
@@ -606,7 +606,7 @@ End
         assert_eq!(fields.object_timestamp, 4);
         let structure = world.host_object(built.object_id.unwrap()).unwrap();
         assert!(structure.status.under_construction);
-        assert_eq!(structure.construction.builder_id, Some(dozer));
+        assert_eq!(structure.work.construction.builder_id, Some(dozer));
         assert!((structure.get_orientation() - angle).abs() < 0.00001);
         assert_eq!(world.get_player(1).unwrap().effective_supplies(), 750);
         let timing = ai.ordinary_timing.unwrap();

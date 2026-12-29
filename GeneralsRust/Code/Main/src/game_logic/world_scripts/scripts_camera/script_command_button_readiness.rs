@@ -28,7 +28,7 @@ impl GameLogic {
     // asks the first module for the exact template for its percent charged.
     pub(super) fn script_command_button_power(&self, id: ObjectId, name: &str) -> Option<bool> {
         let object = self.host_object(id)?;
-        let modules = &object.thing().template.special_power_modules;
+        let modules = &object.thing().template.powers.special_power_modules;
         self.with_script_button_powers(|powers| {
             let target = powers.find_template(name)?;
             let exact = modules.iter().find(|module| {
@@ -49,7 +49,7 @@ impl GameLogic {
             };
 
             let (local_seconds, pauses) = object
-                .special_powers.authored_special_power_timers
+                .abilities.special_powers.authored_special_power_timers
                 .get(&module.source_index)
                 .copied()
                 .unwrap_or_default();
@@ -79,9 +79,9 @@ impl GameLogic {
     }
 
     fn with_script_button_powers<R>(&self, observe: impl FnOnce(&SpecialPowerStore) -> R) -> R {
-        match &self.object_content.receiving_module_content {
+        match &self.definitions.object_content.receiving_module_content {
             Some(content) => observe(&content.action_definitions().powers),
-            None => observe(&self.world_services.common().ini.gameplay_defs.read().rts_special_power),
+            None => observe(&self.services.world_services.common().ini.gameplay_defs.read().rts_special_power),
         }
     }
 }

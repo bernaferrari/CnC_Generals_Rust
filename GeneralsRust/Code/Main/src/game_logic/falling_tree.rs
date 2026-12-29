@@ -53,7 +53,7 @@ impl Sweep {
         surface: Option<&super::ground_surface::GroundSurface>,
         frame: u32,
     ) -> Option<Self> {
-        let td = tree.collapse.topple_data.as_ref()?;
+        let td = tree.display.collapse.topple_data.as_ref()?;
         let resting = td.options & BRACED != 0;
         if resting {
             // Stagger sleeping supports. A demolished house releases its trees.
@@ -114,7 +114,7 @@ impl Sweep {
         let Some(td) = world
             .objects
             .get_mut(&id)
-            .and_then(|o| o.collapse.topple_data.as_mut())
+            .and_then(|o| o.display.collapse.topple_data.as_mut())
         else {
             return;
         };
@@ -218,7 +218,7 @@ impl GameLogic {
         // Each crown sees the same building hulls during this pass. Walking
         // and sorting the whole partition per ray stalls a dense blast.
         let mut obstacles = self.build_structure_air_cache();
-        let fronts = self.environment.atmosphere.fronts();
+        let fronts = self.battle.environment.atmosphere.fronts();
         for (index, front) in fronts.iter().enumerate() {
             // Light arrives before the wave has gone anywhere. A hill or a
             // building between keeps a tree green until the wind gets there.
@@ -263,7 +263,7 @@ impl GameLogic {
                         CrownLoad::from_pressure(direction, load)
                     },
                 );
-                self.environment.landscape.transport.shed_branches(branches);
+                self.battle.environment.landscape.transport.shed_branches(branches);
             }
             let pad = Vec3::splat(radius);
             self.partition_manager.visit_distinct_sweep_candidates(
@@ -301,25 +301,25 @@ impl GameLogic {
             };
             if tree.presentation_ash() > 0. && !tree.is_kind_of(KindOf::Shrubbery) {
                 let wind = self.pressure_at(tree.get_position() + Vec3::Y * 5., Some(id), Some(&obstacles)).with_y(0.);
-                if wind.length_squared() > 16. && let Some(ash) = self.objects.get_mut(&id).and_then(|o| o.collapse.topple_data.as_mut()) {
+                if wind.length_squared() > 16. && let Some(ash) = self.objects.get_mut(&id).and_then(|o| o.display.collapse.topple_data.as_mut()) {
                     ash.apply_toppling_force(wind.x, wind.z, 1., 0);
                 }
                 continue;
             }
             if !tree.is_alive()
                 || tree.status.destroyed
-                || tree.contained_by.is_some()
+                || tree.transit.contained_by.is_some()
                 || tree.is_kind_of(KindOf::Structure)
                 || tree.is_kind_of(KindOf::Vehicle)
                 || tree
-                    .collapse.topple_data
+                    .display.collapse.topple_data
                     .as_ref()
                     .is_some_and(|t| !t.is_able_to_be_toppled())
             {
                 continue;
             }
             let root = tree.get_position();
-            let body = tree.physical_profile(self.environment.ground_surface.as_ref(), self.frame);
+            let body = tree.physical_profile(self.battle.environment.ground_surface.as_ref(), self.timing.frame);
             let at = root + Vec3::Y * (body.height * 0.5);
             let wind = self.pressure_at(at, Some(id), Some(&obstacles)).with_y(0.);
             if let Some(speed) = hinge_speed(Self::wind_load(wind, &body)) {
@@ -343,7 +343,7 @@ impl GameLogic {
         // The fireball stands well clear of the ground it rises from.
         let source = front.origin + Vec3::Y * 30.;
         let rain = self.sky().rain;
-        let terrain = crate::read_or_recover(self.world_services.terrain());
+        let terrain = crate::read_or_recover(self.services.world_services.terrain());
         let lit = |at: Vec3, own: Option<ObjectId>| {
             let dose = thermal_dose(front.core, at.distance(source));
             if dose < SINGE_HEAT
@@ -352,7 +352,7 @@ impl GameLogic {
             {
                 return (0., 0.);
             }
-            (dose, rain.max(self.environment.landscape.ground.sample(at.xz()).saturation()))
+            (dose, rain.max(self.battle.environment.landscape.ground.sample(at.xz()).saturation()))
         };
         #[cfg(feature = "game_client")]
         if let Some(trees) = effects.terrain.as_deref_mut().and_then(|t| t.simulation_trees()) {
@@ -378,7 +378,7 @@ impl GameLogic {
             let Some(tree) = self.objects.get(&id).filter(|o| {
                 o.is_kind_of(KindOf::Shrubbery) && o.is_alive() && !o.is_kind_of(KindOf::Structure)
             }) else { return };
-            let height = tree.physical_profile(self.environment.ground_surface.as_ref(), self.frame).height;
+            let height = tree.physical_profile(self.battle.environment.ground_surface.as_ref(), self.timing.frame).height;
             let (dose, wet) = lit(tree.get_position() + Vec3::Y * (0.5 * height), Some(id));
             if dose > 0. {
                 objects.push((id, dose * (1. - 0.6 * wet), front.origin));
@@ -394,7 +394,7 @@ impl GameLogic {
         use generals_sim::environment::landscape::Deposit;
         use glam::Vec3Swizzles;
         let Some(body) = self.objects.get(&id) else { return Ok(()) };
-        let (at, alive, life, metal) = (body.get_position(), body.is_alive(), body.health.maximum,
+        let (at, alive, life, metal) = (body.get_position(), body.is_alive(), body.active_body_ledger.health.maximum,
             !body.is_kind_of(KindOf::Infantry));
         if alive {
             let team = self.objects.get(&source).map(|o| o.team);
@@ -407,7 +407,7 @@ impl GameLogic {
             self.mark_object_for_destruction_with_effects(id, team, effects)?;
         }
         if let Some(body) = self.objects.get_mut(&id) {
-            body.loose = None;
+            body.motion.loose = None;
             if !whole {
                 body.stand_as_ash(at - origin);
                 return Ok(());
@@ -415,9 +415,9 @@ impl GameLogic {
             body.retire_death_shell();
         }
         if metal {
-            self.environment.landscape.ground.conductor(at.xz());
-            self.environment.landscape.ground.deposit(at.xz(), Deposit::Heat, 1.6);
-            self.environment.landscape.ground.deposit(at.xz(), Deposit::Embers, 1.2);
+            self.battle.environment.landscape.ground.conductor(at.xz());
+            self.battle.environment.landscape.ground.deposit(at.xz(), Deposit::Heat, 1.6);
+            self.battle.environment.landscape.ground.deposit(at.xz(), Deposit::Embers, 1.2);
         }
         Ok(())
     }
@@ -430,7 +430,7 @@ impl GameLogic {
         tree.ensure_topple_data();
         if dose >= 1. {
             let away = tree.get_position() - origin;
-            if let Some(td) = tree.collapse.topple_data.as_mut().filter(|t| t.is_able_to_be_toppled() && t.ash == 0.) {
+            if let Some(td) = tree.display.collapse.topple_data.as_mut().filter(|t| t.is_able_to_be_toppled() && t.ash == 0.) {
                 td.ash = ash_after(dose);
                 (td.dir_x, td.dir_y) = glam::Vec2::new(away.x, away.z).normalize_or(glam::Vec2::X).into();
                 return;
@@ -439,20 +439,20 @@ impl GameLogic {
         if dose > 0.45 {
             tree.model_condition_bits |= 1u128 << generals_sim::special_power_strikes::MC_BIT_BURNED;
         }
-        if 2.2 * dose > IGNITION_HEAT && tree.damage.fire_spread.is_some() {
+        if 2.2 * dose > IGNITION_HEAT && tree.condition.damage.fire_spread.is_some() {
             self.ignite_object_fire_spread(id, effects);
         }
     }
 
     pub(crate) fn burning_crowns(&self) -> impl ExactSizeIterator<Item = generals_sim::environment::landscape::AttachedFire> + '_ {
-        self.environment.surface_work.burning_crowns.iter().map(|&(_, fire)| fire)
+        self.battle.environment.surface_work.burning_crowns.iter().map(|&(_, fire)| fire)
     }
 
     /// Heat is exchanged every third tick. The hinge moves every tick.
     /// Follow only the trees that actually released fuel on the last exchange.
     #[cfg(feature = "game_client")]
     fn follow_burning_crowns(&mut self, trees: &game_client::terrain::TreeStand) {
-        self.environment.surface_work.burning_crowns.retain_mut(|(index, fire)| {
+        self.battle.environment.surface_work.burning_crowns.retain_mut(|(index, fire)| {
             let Some((center, axis)) = trees.crown_fire_pose(*index) else { return false; };
             fire.at = swap(center);
             fire.axis = swap(axis);
@@ -464,11 +464,11 @@ impl GameLogic {
     fn heat_canopies(&mut self, trees: &mut game_client::terrain::TreeStand) {
         use generals_sim::environment::landscape::{AttachedFire, Deposit, SPAN, heat_foliage};
         use glam::Vec3Swizzles;
-        let mut fires = std::mem::take(&mut self.environment.surface_work.burning_crowns);
+        let mut fires = std::mem::take(&mut self.battle.environment.surface_work.burning_crowns);
         fires.clear();
         let rain = self.sky().rain;
-        let ground = &self.environment.landscape.ground;
-        let air = self.environment.atmosphere.parcels();
+        let ground = &self.battle.environment.landscape.ground;
+        let air = self.battle.environment.atmosphere.parcels();
         let sources = ground
             .iter()
             .filter(|(_, c)| c.heat > 0.03 || c.embers > 0.05)
@@ -506,8 +506,8 @@ impl GameLogic {
                 fire.axis = swap(axis);
             }
             let amount = fire.intensity * (fire.radius / 9.).min(1.4);
-            self.environment.landscape.ground.burn(fire.at.xz(), amount);
-            self.environment.landscape
+            self.battle.environment.landscape.ground.burn(fire.at.xz(), amount);
+            self.battle.environment.landscape
                 .ground
                 .deposit(fire.at.xz(), Deposit::Embers, amount * 0.48);
             // The heat transfer above already includes the fuel consumed.
@@ -515,7 +515,7 @@ impl GameLogic {
             let damage = trees.trees()[*index].foliage.charred;
             fire.radius *= 1. - 0.56 * generals_sim::environment::landscape::foliage_loss(damage);
         }
-        self.environment.surface_work.burning_crowns = fires;
+        self.battle.environment.surface_work.burning_crowns = fires;
     }
 
     pub(super) fn resolve_tree_falls(
@@ -523,7 +523,7 @@ impl GameLogic {
         mut falls: Vec<Sweep>,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        if !self.environment.atmosphere.fronts().is_empty() {
+        if !self.battle.environment.atmosphere.fronts().is_empty() {
             self.load_canopies(effects)?;
         }
         #[cfg(feature = "game_client")]
@@ -532,10 +532,10 @@ impl GameLogic {
             .as_deref_mut()
             .and_then(|t| t.simulation_trees())
         {
-            if self.frame.is_multiple_of(3) {
+            if self.timing.frame.is_multiple_of(3) {
                 self.heat_canopies(terrain);
             }
-            terrain.step_motion(self.frame, |tree| {
+            terrain.step_motion(self.timing.frame, |tree| {
                     Sweep {
                         source: None,
                         root: swap(tree.location),
@@ -550,7 +550,7 @@ impl GameLogic {
             self.follow_burning_crowns(terrain);
             // What was a tree hangs in the air for a moment as fine dust.
             for (at, away, crown) in terrain.scattered.drain(..) {
-                self.environment.atmosphere.emit(generals_sim::environment::atmosphere::Parcel {
+                self.battle.environment.atmosphere.emit(generals_sim::environment::atmosphere::Parcel {
                     center: swap(at),
                     velocity: Vec3::new(away.x, 0.15, away.y) * 26.,
                     radius: (crown * 0.8).clamp(3., 11.),
@@ -569,10 +569,10 @@ impl GameLogic {
             let crown = fall.root + fall.direction * (arm * fall.end.p_sin());
             let above = crown + Vec3::Y * (arm * fall.angle.p_cos());
             let below = crown.y + arm * fall.end.p_cos() - fall.trunk_radius();
-            let terrain = crate::read_or_recover(self.world_services.terrain());
+            let terrain = crate::read_or_recover(self.services.world_services.terrain());
             let wet = terrain.regions().water_height_at_location(crown.x, crown.z);
             let xy = glam::Vec2::new(crown.x, crown.z);
-            let pool = self.environment.landscape.ground.sample(xy);
+            let pool = self.battle.environment.landscape.ground.sample(xy);
             let level = if pool.water > 0.2 {
                 Some(pool.height)
             } else {
@@ -595,8 +595,8 @@ impl GameLogic {
                         energy,
                     },
                 ) {
-                    spray.release(&mut self.environment.atmosphere, &mut self.environment.landscape.ground);
-                    self.environment.landscape.transport.displace(at, radius, energy);
+                    spray.release(&mut self.battle.environment.atmosphere, &mut self.battle.environment.landscape.ground);
+                    self.battle.environment.landscape.transport.displace(at, radius, energy);
                 }
             }
             drop(terrain);
@@ -617,7 +617,7 @@ impl GameLogic {
                 if Some(id) == fall.source
                     || !target.is_alive()
                     || target.status.destroyed
-                    || target.contained_by.is_some()
+                    || target.transit.contained_by.is_some()
                     || target.is_physics_held()
                 {
                     continue;
@@ -625,7 +625,7 @@ impl GameLogic {
                 let tree = target.is_kind_of(KindOf::Shrubbery);
                 if tree {
                     if target
-                        .collapse.topple_data
+                        .display.collapse.topple_data
                         .as_ref()
                         .is_some_and(|t| !t.is_able_to_be_toppled())
                     {
@@ -636,14 +636,14 @@ impl GameLogic {
                 {
                     continue;
                 }
-                let body = target.physical_profile(self.environment.ground_surface.as_ref(), self.frame);
+                let body = target.physical_profile(self.battle.environment.ground_surface.as_ref(), self.timing.frame);
                 let Some(force) = fall.impact(self, target.get_position(), &body, Some(id)) else {
                     continue;
                 };
                 if tree {
                     self.topple_away_from_with_effects(id, fall.root, force, effects)?;
                 } else {
-                    let damage = force * target.max_health.max(target.health.maximum);
+                    let damage = force * target.active_body_ledger.max_health.max(target.active_body_ledger.health.maximum);
                     if damage > 0. {
                         self.apply_crushing_impact(fall.source, id, damage, effects)?;
                     }
@@ -662,7 +662,7 @@ impl GameLogic {
                         fall.impact(self, swap(location), &terrain_profile(crown), None)
                     },
                 );
-                self.environment.landscape.transport.shed_branches(branches);
+                self.battle.environment.landscape.transport.shed_branches(branches);
             }
         }
         Ok(())
@@ -691,8 +691,8 @@ mod tests {
         };
         for (from, to, wet) in [(1.1, 1.4, false), (1.4, 1.56, true)] {
             w.resolve_tree_falls(vec![sweep(from, to)], &mut Default::default()).unwrap();
-            assert_eq!(w.environment.atmosphere.parcels().iter().any(|p| p.visible_vapor()), wet);
-            assert_eq!(w.environment.landscape.transport.patches().iter().any(|p| {
+            assert_eq!(w.battle.environment.atmosphere.parcels().iter().any(|p| p.visible_vapor()), wet);
+            assert_eq!(w.battle.environment.landscape.transport.patches().iter().any(|p| {
                 p.load == generals_sim::environment::transport::Load::Crest
             }), wet);
         }
@@ -714,10 +714,10 @@ mod tests {
                 .unwrap();
             let mut second_started = false;
             for _ in 0..60 {
-                w.frame += 1;
+                w.timing.frame += 1;
                 w.update_ai(&[first, second], 1. / 30.).unwrap();
                 if !second_started
-                    && let Some(td) = w.objects.get(&second).and_then(|o| o.collapse.topple_data.as_ref())
+                    && let Some(td) = w.objects.get(&second).and_then(|o| o.display.collapse.topple_data.as_ref())
                     && td.state == HostToppleState::Falling
                 {
                     assert_eq!(td.angular_accumulation, 0.);
@@ -747,7 +747,7 @@ mod tests {
         let mut hits = 0;
         for _ in 0..90 {
             let before = health(&w, tank);
-            w.frame += 1;
+            w.timing.frame += 1;
             w.update_ai(&[first], 1. / 30.).unwrap();
             hits += usize::from(health(&w, tank) < before);
         }
@@ -758,7 +758,7 @@ mod tests {
         w.objects.get_mut(&house).unwrap().status.destroyed = true;
         for _ in 0..90 {
             let before = health(&w, tank);
-            w.frame += 1;
+            w.timing.frame += 1;
             w.update_ai(&[first], 1. / 30.).unwrap();
             hits += usize::from(health(&w, tank) < before);
         }
@@ -771,13 +771,13 @@ mod tests {
     fn a_hot_plume_also_reaches_authored_shrubbery_without_a_ground_hit() {
         use generals_sim::environment::atmosphere::Parcel;
         let mut w = GameLogic::new();
-        w.motion_rules = MotionRules::Enhanced;
+        w.rules.motion_rules = MotionRules::Enhanced;
         let ini = crate::game_logic::host_fire_spread::fire_fixture_ini(&["Birch"], &[])
             .replace("Object Birch", "Object Birch\n KindOf = IMMOBILE SHRUBBERY");
         w.admit_object_ini_sources([("birch.ini".into(), ini)]).unwrap();
         let close = spawn(&mut w, "Birch", Vec3::X * 2.);
         let edge = spawn(&mut w, "Birch", Vec3::X * 16.);
-        w.environment.atmosphere.emit(Parcel {
+        w.battle.environment.atmosphere.emit(Parcel {
             smoke: 0.,
             center: CENTER + Vec3::Y * 2.,
             heat: 2.,
@@ -786,11 +786,11 @@ mod tests {
             radius: 21.,
             ceiling: None,
         });
-        w.frame = 6;
+        w.timing.frame = 6;
         w.exchange_with_bodies(&mut Default::default()).unwrap();
-        assert!(w.objects[&close].damage.fire_spread.as_ref().unwrap().is_aflame());
+        assert!(w.objects[&close].condition.damage.fire_spread.as_ref().unwrap().is_aflame());
         let singed = &w.objects[&edge];
-        assert!(!singed.damage.fire_spread.as_ref().unwrap().is_aflame());
+        assert!(!singed.condition.damage.fire_spread.as_ref().unwrap().is_aflame());
         assert_ne!(
             singed.model_condition_bits & (1u128 << generals_sim::special_power_strikes::MC_BIT_BURNED),
             0
@@ -830,7 +830,7 @@ mod tests {
                 )
                 .unwrap();
         }
-        w.environment.atmosphere.emit(Parcel {
+        w.battle.environment.atmosphere.emit(Parcel {
             smoke: 0.,
             center: CENTER + Vec3::Y * 2.,
             heat: 2.,
@@ -839,7 +839,7 @@ mod tests {
             radius: 21.,
             ceiling: None,
         });
-        w.frame = 3;
+        w.timing.frame = 3;
         w.heat_canopies(&mut trees.stand);
         let exposed = trees.trees()[0].foliage;
         assert!(exposed.burning && exposed.charred > 0.);
@@ -851,7 +851,7 @@ mod tests {
         assert_eq!(trees.trees()[3].foliage, Default::default(), "beyond plume");
         assert_eq!(w.burning_crowns().len(), 1);
         let start = w.burning_crowns().next().unwrap().at;
-        assert!(w.environment.landscape.ground.sample(start.xz()).embers > 0.);
+        assert!(w.battle.environment.landscape.ground.sample(start.xz()).embers > 0.);
         assert!(trees.stand.apply_toppling_force(100, Vec3::X, 1., 0));
         let initial = w.burning_crowns().next().unwrap();
         for tick in 4..=35 {
@@ -865,14 +865,14 @@ mod tests {
             }
             assert!((fire.at - fire.axis).distance(initial.at - initial.axis) < 0.001);
         }
-        w.environment.atmosphere = Default::default();
+        w.battle.environment.atmosphere = Default::default();
         w.heat_canopies(&mut trees.stand);
         let landed = w.burning_crowns().next().unwrap().at;
         assert!(landed.x > start.x + 6. && landed.y < start.y - 5.);
         let records = trees.save_records();
         trees.load_records(&records);
         assert_eq!(trees.trees()[0].foliage, records[0].foliage);
-        w.environment.landscape.ground.wet(landed.xz(), 2.);
+        w.battle.environment.landscape.ground.wet(landed.xz(), 2.);
         w.heat_canopies(&mut trees.stand);
         assert!(!trees.trees()[0].foliage.burning);
         assert_eq!(trees.trees()[0].foliage.charred, records[0].foliage.charred);
@@ -912,11 +912,11 @@ mod tests {
                 )
                 .unwrap();
         }
-        w.environment.atmosphere.release_pressure(CENTER, 0, 28., 32., false);
+        w.battle.environment.atmosphere.release_pressure(CENTER, 0, 28., 32., false);
         let mut peak_bend = 0.0_f32;
         let mut saw_outward_motion = false;
         for tick in 1..=7 {
-            w.frame = tick;
+            w.timing.frame = tick;
             w.advance_atmosphere(tick, 0.);
             w.resolve_tree_falls(
                 vec![],
@@ -945,7 +945,7 @@ mod tests {
         assert_eq!(trees[2].bend, glam::Vec2::ZERO);
         assert!(
             w.objects[&open]
-                .collapse.topple_data
+                .display.collapse.topple_data
                 .as_ref()
                 .is_some_and(|t| t.dir_y > 0.99)
         );
@@ -971,10 +971,10 @@ mod tests {
                 TreeSphere { center: Vec3::ZERO, radius: 1.5 },
             ).unwrap();
         }
-        w.environment.atmosphere.release_pressure(CENTER, 0, 210., 55., true);
+        w.battle.environment.atmosphere.release_pressure(CENTER, 0, 210., 55., true);
         let mut gone = 0;
         for tick in 1..=90 {
-            w.frame = tick;
+            w.timing.frame = tick;
             w.advance_atmosphere(tick, 0.);
             w.update_ai(&[object], 1. / 30.).unwrap();
             w.resolve_tree_falls(
@@ -1025,16 +1025,16 @@ mod tests {
                 },
             )
             .unwrap();
-        w.environment.atmosphere.release_pressure(CENTER, 0, 28., 12., false);
+        w.battle.environment.atmosphere.release_pressure(CENTER, 0, 28., 12., false);
         let mut bent = false;
         for tick in 1..=200 {
-            w.frame = tick;
+            w.timing.frame = tick;
             if tick == 140 {
                 let brush = &visual.tree_buffer_mut().trees()[0];
                 assert!(bent);
                 assert_eq!(brush.topple_state, W3DToppleState::Upright);
                 assert_eq!(brush.bend, glam::Vec2::ZERO);
-                w.environment.atmosphere.release_pressure(CENTER, 0, 210., 55., true);
+                w.battle.environment.atmosphere.release_pressure(CENTER, 0, 210., 55., true);
             }
             w.advance_atmosphere(tick, 0.);
             w.resolve_tree_falls(
@@ -1059,17 +1059,17 @@ mod tests {
         w.update_owned_partition_with_effects(&mut Default::default())
             .unwrap();
         for x in [-32., 32.] {
-            w.environment.atmosphere
+            w.battle.environment.atmosphere
                 .release_pressure(CENTER + Vec3::X * x, 0, 28., 55., false);
         }
         for tick in 1..=7 {
-            w.frame = tick;
+            w.timing.frame = tick;
             w.advance_atmosphere(tick, 0.);
             w.resolve_tree_falls(vec![], &mut Default::default())
                 .unwrap();
             assert!(
                 w.objects[&id]
-                    .collapse.topple_data
+                    .display.collapse.topple_data
                     .as_ref()
                     .is_none_or(|t| t.is_able_to_be_toppled())
             );
@@ -1128,7 +1128,7 @@ mod tests {
                 assert_eq!(health(&w, target), 100.);
                 w.objects.get_mut(&house).unwrap().status.destroyed = true;
             }
-            w.frame += 1;
+            w.timing.frame += 1;
             w.update_ai_with_effects(
                 &[],
                 1. / 30.,

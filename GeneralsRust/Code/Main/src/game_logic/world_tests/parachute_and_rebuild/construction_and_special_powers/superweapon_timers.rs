@@ -29,7 +29,7 @@ fn usa_puc_tech_tree_prereq_chain() {
         if name.contains("Command") {
             t.add_kind_of(KindOf::CommandCenter);
         }
-        logic.templates.insert(name.into(), t);
+        logic.definitions.templates.insert(name.into(), t);
     }
 
     // Cannot start Supply without CC.
@@ -151,7 +151,7 @@ fn superweapon_structure_requires_tech_building_prereq() {
         if name.contains("Particle") || name.contains("Scud") {
             t.add_kind_of(KindOf::FSSuperweapon);
         }
-        logic.templates.insert(name.into(), t);
+        logic.definitions.templates.insert(name.into(), t);
     }
 
     // Without Strategy Center: PUC construction blocked.
@@ -235,7 +235,7 @@ fn disabled_freezes_structure_superweapon_countdown() {
     // Retail PUC authors a SpecialPowerModule for the ParticleCannon strike
     // (structure-bound PublicTimer, no RequiredScience). C++ dispatch is
     // per-module (SpecialAbilityUpdate.cpp:284-288).
-    t.special_power_modules.push(sw_module_fixture(
+    t.powers.special_power_modules.push(sw_module_fixture(
         "ModuleTag_ParticleUplinkCannonSpecialPower",
         "SpecialPowerParticleUplinkCannon",
         SpecialPowerType::ParticleCannon,
@@ -244,7 +244,7 @@ fn disabled_freezes_structure_superweapon_countdown() {
         false,
     ));
     logic
-        .templates
+        .definitions.templates
         .insert(AMERICA_PARTICLE_CANNON_UPLINK.into(), t);
 
     let puc = logic
@@ -257,9 +257,9 @@ fn disabled_freezes_structure_superweapon_countdown() {
     // Start mid-recharge.
     if let Some(o) = logic.host_object_mut(puc) {
         o.template_mut().add_kind_of(KindOf::Powered);
-        o.special_powers.cooldowns
+        o.abilities.special_powers.cooldowns
             .insert(SpecialPowerType::ParticleCannon, 100.0);
-        o.powers.special_power_cooldown_remaining = 100.0;
+        o.abilities.powers.special_power_cooldown_remaining = 100.0;
         o.set_special_power_ready(false);
         o.set_status_disabled_underpowered(false);
     }
@@ -270,7 +270,7 @@ fn disabled_freezes_structure_superweapon_countdown() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         let rem = o
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .get(&SpecialPowerType::ParticleCannon)
             .copied()
             .unwrap_or(0.0);
@@ -284,7 +284,7 @@ fn disabled_freezes_structure_superweapon_countdown() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         let rem = o
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .get(&SpecialPowerType::ParticleCannon)
             .copied()
             .unwrap_or(0.0);
@@ -301,7 +301,7 @@ fn disabled_freezes_structure_superweapon_countdown() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         let rem = o
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .get(&SpecialPowerType::ParticleCannon)
             .copied()
             .unwrap_or(0.0);
@@ -330,7 +330,7 @@ fn disabled_underpowered_blocks_structure_superweapon_fire() {
         &SpecialPowerType::ParticleCannon,
     )
     .expect("puc reload");
-    t.special_power_modules.push(sw_module_fixture(
+    t.powers.special_power_modules.push(sw_module_fixture(
         "ModuleTag_SuperweaponSpecialPower",
         "SpecialPowerParticleUplinkCannon",
         SpecialPowerType::ParticleCannon,
@@ -339,7 +339,7 @@ fn disabled_underpowered_blocks_structure_superweapon_fire() {
         false,
     ));
     logic
-        .templates
+        .definitions.templates
         .insert(AMERICA_PARTICLE_CANNON_UPLINK.into(), t);
 
     let puc = logic
@@ -351,9 +351,9 @@ fn disabled_underpowered_blocks_structure_superweapon_fire() {
         .expect("puc");
     // Express ready (skip full recharge for fire gate residual).
     if let Some(o) = logic.host_object_mut(puc) {
-        o.special_powers.cooldowns
+        o.abilities.special_powers.cooldowns
             .remove(&SpecialPowerType::ParticleCannon);
-        o.powers.special_power_cooldown_remaining = 0.0;
+        o.abilities.powers.special_power_cooldown_remaining = 0.0;
         o.set_special_power_ready(true);
         o.template_mut().add_kind_of(KindOf::Powered);
         assert!(!o.is_disabled());
@@ -388,7 +388,7 @@ fn disabled_underpowered_blocks_structure_superweapon_fire() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Powered);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaColdFusionReactor".into(), plant);
     let plant_id = logic
         .create_object(
@@ -398,8 +398,8 @@ fn disabled_underpowered_blocks_structure_superweapon_fire() {
         )
         .expect("plant");
     if let Some(o) = logic.host_object_mut(plant_id) {
-        o.production.power_provided = 20; // cover PUC 10 + plant self residual
-        o.production.power_consumed = 0;
+        o.work.production.power_provided = 20; // cover PUC 10 + plant self residual
+        o.work.production.power_consumed = 0;
     }
     // Clear SW drain residual for margin, or keep and use 20.
     logic.update();
@@ -438,7 +438,7 @@ fn structure_superweapon_creation_starts_full_recharge() {
         if name.contains("Particle") || name.contains("Scud") || name.contains("Nuclear") {
             t.add_kind_of(KindOf::FSSuperweapon);
         }
-        logic.templates.insert(name.into(), t);
+        logic.definitions.templates.insert(name.into(), t);
     }
     // Tech prereq residual buildings (fully built).
     let _ = logic.create_object("GLAPalace", Team::USA, glam::Vec3::new(-50.0, 0.0, 0.0));
@@ -464,8 +464,8 @@ fn structure_superweapon_creation_starts_full_recharge() {
     ];
     for (name, power, template) in sw_modules {
         let secs = special_power_reload_seconds(&power).expect("sw reload");
-        let t = logic.templates.get_mut(name).unwrap();
-        t.special_power_modules.push(sw_module_fixture(
+        let t = logic.definitions.templates.get_mut(name).unwrap();
+        t.powers.special_power_modules.push(sw_module_fixture(
             "ModuleTag_SuperweaponSpecialPower",
             template,
             power,
@@ -516,7 +516,7 @@ fn structure_superweapon_creation_starts_full_recharge() {
     }
     // Finish construction.
     if let Some(o) = logic.host_object_mut(scud_uc) {
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
         o.set_status_under_construction(false);
     }
     logic.notify_structure_construction_complete(scud_uc).unwrap();
@@ -560,7 +560,7 @@ fn superweapon_energy_production_drains_team_power() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Powered);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaColdFusionReactor".into(), plant);
     let plant_id = logic
         .create_object(
@@ -571,8 +571,8 @@ fn superweapon_energy_production_drains_team_power() {
         .expect("plant");
     if let Some(o) = logic.host_object_mut(plant_id) {
         // Explicit plant (BuildingType::PowerPlant default is also 10).
-        o.production.power_provided = 10;
-        o.production.power_consumed = 0;
+        o.work.production.power_provided = 10;
+        o.work.production.power_consumed = 0;
     }
 
     for name in [
@@ -586,7 +586,7 @@ fn superweapon_energy_production_drains_team_power() {
         if name != GLA_SCUD_STORM {
             t.add_kind_of(KindOf::Powered);
         }
-        logic.templates.insert(name.into(), t);
+        logic.definitions.templates.insert(name.into(), t);
     }
 
     let puc = logic
@@ -598,9 +598,9 @@ fn superweapon_energy_production_drains_team_power() {
         .expect("puc");
     {
         let o = logic.host_object(puc).expect("puc obj");
-        assert_eq!(o.production.power_provided, 0, "PUC does not produce");
+        assert_eq!(o.work.production.power_provided, 0, "PUC does not produce");
         assert_eq!(
-            o.production.power_consumed,
+            o.work.production.power_consumed,
             SUPERWEAPON_ENERGY_DRAIN.abs(),
             "PUC EnergyProduction -10 residual"
         );
@@ -610,8 +610,8 @@ fn superweapon_energy_production_drains_team_power() {
         .expect("scud");
     {
         let o = logic.host_object(scud).expect("scud obj");
-        assert_eq!(o.production.power_provided, 0);
-        assert_eq!(o.production.power_consumed, 0, "Scud Storm unpowered residual");
+        assert_eq!(o.work.production.power_provided, 0);
+        assert_eq!(o.work.production.power_consumed, 0, "Scud Storm unpowered residual");
     }
     let nuke = logic
         .create_object(
@@ -622,7 +622,7 @@ fn superweapon_energy_production_drains_team_power() {
         .expect("nuke");
     {
         let o = logic.host_object(nuke).expect("nuke obj");
-        assert_eq!(o.production.power_consumed, SUPERWEAPON_ENERGY_DRAIN.abs());
+        assert_eq!(o.work.production.power_consumed, SUPERWEAPON_ENERGY_DRAIN.abs());
     }
 
     // Tick resources to recompute team power.
@@ -655,18 +655,18 @@ fn superweapon_max_simultaneous_blocks_second_when_limited() {
         .add_kind_of(KindOf::FSSuperweapon)
         .set_health(4000.0);
     logic
-        .templates
+        .definitions.templates
         .insert(AMERICA_PARTICLE_CANNON_UPLINK.into(), puc);
     let mut scud = ThingTemplate::new(GLA_SCUD_STORM);
     scud.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSSuperweapon)
         .set_health(4000.0);
-    logic.templates.insert(GLA_SCUD_STORM.into(), scud);
+    logic.definitions.templates.insert(GLA_SCUD_STORM.into(), scud);
     // Tech prereqs residual for construction start gate.
     for tech in ["AmericaStrategyCenter", "GLAPalace"] {
         let mut t = ThingTemplate::new(tech);
         t.add_kind_of(KindOf::Structure).set_health(2000.0);
-        logic.templates.insert(tech.into(), t);
+        logic.definitions.templates.insert(tech.into(), t);
     }
     let _ = logic.create_object(
         "AmericaStrategyCenter",

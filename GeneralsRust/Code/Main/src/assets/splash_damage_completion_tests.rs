@@ -32,7 +32,7 @@ impl Splash {
     fn apply(self, world: &mut GameLogic, source: ObjectId, team: Team, skip: ObjectId) -> u32 {
         // The match's partition phase admits factory births before combat queries.
         world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
-        let rule = world.combat_rules.weapon_definitions.as_ref().unwrap()
+        let rule = world.rules.combat_rules.weapon_definitions.as_ref().unwrap()
             .get_shared_by_name(self.weapon()).unwrap().clone();
         match self {
             Self::Hit => world.apply_instant_hit_splash_at(
@@ -411,11 +411,11 @@ End
             store.find_damage_fx("SplashCompletionRows").is_some(),
             "Common DamageFX rows must exist before world copy"
         );
-        world.combat_rules.damage_fx_definitions = (*store).clone();
-        world.combat_rules.damage_fx_base = (*store).clone();
+        world.rules.combat_rules.damage_fx_definitions = (*store).clone();
+        world.rules.combat_rules.damage_fx_base = (*store).clone();
         assert!(
             world
-                .combat_rules.damage_fx_definitions
+                .rules.combat_rules.damage_fx_definitions
                 .find_damage_fx("SplashCompletionRows")
                 .is_some(),
             "world.damage_fx_definitions must retain SplashCompletionRows"
@@ -441,7 +441,7 @@ End
     assert!(world.select_local_player(Some(0)));
     world.set_current_frame(100);
     {
-        let mut shroud = world.world_services.shroud().lock().unwrap();
+        let mut shroud = world.services.world_services.shroud().lock().unwrap();
         shroud.init_shroud_grid_at_origin([-128.0, -128.0], 256.0, 256.0);
         shroud.reveal_map_for_player_permanently(0).unwrap();
     }
@@ -455,7 +455,7 @@ fn admit(world: &mut GameLogic, name: &str, player: u32, pos: Vec3) -> ObjectId 
         .create_object_for_player(name, player, pos)
         .expect("actual authored admission");
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -463,12 +463,12 @@ fn admit(world: &mut GameLogic, name: &str, player: u32, pos: Vec3) -> ObjectId 
     let o = &world.objects[&id];
     assert_eq!(o.owner_player_id, Some(player));
     assert!(o.is_alive(), "authored ActiveBody must begin alive");
-    assert_eq!(o.health.current, o.health.maximum);
-    assert_eq!(o.experience.current, 0.0);
-    assert_eq!(o.experience.level, VeterancyLevel::Rookie);
+    assert_eq!(o.active_body_ledger.health.current, o.active_body_ledger.health.maximum);
+    assert_eq!(o.veterancy.experience.current, 0.0);
+    assert_eq!(o.veterancy.experience.level, VeterancyLevel::Rookie);
     assert!(o.is_trainable());
     assert_eq!(
-        world.templates[name].veterancy_xp_thresholds,
+        world.definitions.templates[name].veterancy.veterancy_xp_thresholds,
         [10.0, 20.0, 1000.0]
     );
     id
@@ -505,16 +505,16 @@ fn promotion(kind: Splash) {
     let source = source(&mut world, kind);
     let target = victim(&mut world, "SplashCompletionVictim");
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 1);
-    assert_eq!(world.objects[&source].experience.current, 10.0);
+    assert_eq!(world.objects[&source].veterancy.experience.current, 10.0);
     assert_eq!(
-        world.objects[&source].experience.level,
+        world.objects[&source].veterancy.experience.level,
         VeterancyLevel::Veteran
     );
     assert!(!world.objects[&target].is_alive());
-    assert!(world.objects[&target].kill_experience_awarded);
+    assert!(world.objects[&target].active_body_ledger.kill_experience_awarded);
     assert_fx(&mut world, &fx, target, Some(source), "SplashCompletionRows", "VETERAN");
-    assert_eq!(world.objects[&target].last_damage_timestamp, Some(100));
-    assert_eq!(world.objects[&target].next_damage_fx_time, 115);
+    assert_eq!(world.objects[&target].active_body_ledger.last_damage_timestamp, Some(100));
+    assert_eq!(world.objects[&target].active_body_ledger.next_damage_fx_time, 115);
 }
 fn two_victims(kind: Splash) {
     let (mut world, fx) = install();
@@ -522,7 +522,7 @@ fn two_victims(kind: Splash) {
     let a = victim(&mut world, "SplashCompletionVictim");
     let b = victim(&mut world, "SplashCompletionVictim");
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 2);
-    assert_eq!(world.objects[&source].experience.current, 20.0);
+    assert_eq!(world.objects[&source].veterancy.experience.current, 20.0);
     let calls = fx.take();
     assert_eq!(calls.len(), 2);
     assert_eq!(calls[0].name, "FX_SplashCompletionRows_VETERAN");
@@ -532,12 +532,12 @@ fn two_victims(kind: Splash) {
         let id = ObjectId(call.victim.unwrap());
         assert!(id == a || id == b);
         assert_eq!(call.source, Some(source.0));
-        assert_eq!(world.objects[&id].next_damage_fx_time, deadline);
-        assert!(world.objects[&id].kill_experience_awarded);
+        assert_eq!(world.objects[&id].active_body_ledger.next_damage_fx_time, deadline);
+        assert!(world.objects[&id].active_body_ledger.kill_experience_awarded);
     }
     assert_eq!(take_dispatched_fx_nuggets(&mut world).len(), 2);
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 0);
-    assert_eq!(world.objects[&source].experience.current, 20.0);
+    assert_eq!(world.objects[&source].veterancy.experience.current, 20.0);
     assert!(fx.take().is_empty());
     assert!(take_dispatched_fx_nuggets(&mut world).is_empty());
 }
@@ -555,9 +555,9 @@ fn nested(kind: Splash) {
     // real InstantDeathBehavior weapon's 20+1 radius. No injected callback.
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 1);
     assert!(!world.objects[&secondary].is_alive());
-    assert_eq!(world.objects[&secondary].damage.last_damage_source, Some(outer));
-    assert_eq!(world.objects[&source].experience.current, 10.0);
-    assert_eq!(world.objects[&outer].experience.current, 10.0);
+    assert_eq!(world.objects[&secondary].condition.damage.last_damage_source, Some(outer));
+    assert_eq!(world.objects[&source].veterancy.experience.current, 10.0);
+    assert_eq!(world.objects[&outer].veterancy.experience.current, 10.0);
     assert_eq!(
         fx.take(),
         [
@@ -573,8 +573,8 @@ fn nested(kind: Splash) {
             },
         ]
     );
-    assert_eq!(world.objects[&secondary].next_damage_fx_time, 115);
-    assert_eq!(world.objects[&outer].next_damage_fx_time, 115);
+    assert_eq!(world.objects[&secondary].active_body_ledger.next_damage_fx_time, 115);
+    assert_eq!(world.objects[&outer].active_body_ledger.next_damage_fx_time, 115);
     assert_eq!(take_dispatched_fx_nuggets(&mut world).len(), 2);
 }
 fn target_update(kind: Splash) {
@@ -593,7 +593,7 @@ fn target_update(kind: Splash) {
         Splash::Scatter => Vec3::new(10.0, 0.0, 10.0),
     };
     let target = admit(&mut world, "SplashCompletionVictim", 1, pos);
-    let frame = world.frame;
+    let frame = world.timing.frame;
     // Public target assignment selects host combat; AttackObject commands
     // select the separately scoped queued-damage attack-machine runtime.
     world.objects.get_mut(&source).unwrap().set_target(
@@ -604,13 +604,13 @@ fn target_update(kind: Splash) {
     );
     world.update();
     let shooter = &world.objects[&source];
-    assert_eq!(shooter.weapon.as_ref().unwrap().ammo, Some(7));
+    assert_eq!(shooter.armament.weapon.as_ref().unwrap().ammo, Some(7));
     assert_eq!(shooter.weapon_discharge_marker().logic_frame, 100);
-    assert_eq!(shooter.experience.current, 10.0);
-    assert_eq!(shooter.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(shooter.veterancy.experience.current, 10.0);
+    assert_eq!(shooter.veterancy.experience.level, VeterancyLevel::Veteran);
     assert!(!world.objects[&target].is_alive());
-    assert_eq!(world.objects[&target].last_damage_timestamp, Some(100));
-    assert_eq!(world.objects[&target].next_damage_fx_time, 115);
+    assert_eq!(world.objects[&target].active_body_ledger.last_damage_timestamp, Some(100));
+    assert_eq!(world.objects[&target].active_body_ledger.next_damage_fx_time, 115);
     let calls = fx.take();
     let splash: Vec<_> = calls
         .iter()
@@ -620,7 +620,7 @@ fn target_update(kind: Splash) {
     assert_eq!(splash[0].name, "FX_SplashCompletionRows_VETERAN");
     assert_eq!(splash[0].source, Some(source.0));
     assert_eq!(
-        world.objects[&anchor].health.current,
+        world.objects[&anchor].active_body_ledger.health.current,
         match kind {
             Splash::Hit => 400.0,
             Splash::Scatter => 500.0,
@@ -632,10 +632,10 @@ fn controls(kind: Splash) {
     let source = source(&mut world, kind);
     let target = victim(&mut world, "SplashCompletionNonlethal");
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 1);
-    assert_eq!(world.objects[&target].health.current, 50.0);
-    assert_eq!(world.objects[&source].experience.current, 0.0);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, 50.0);
+    assert_eq!(world.objects[&source].veterancy.experience.current, 0.0);
     assert_fx(&mut world, &fx, target, Some(source), "SplashCompletionRows", "REGULAR");
-    assert_eq!(world.objects[&target].next_damage_fx_time, 103);
+    assert_eq!(world.objects[&target].active_body_ledger.next_damage_fx_time, 103);
     let sink = admit(
         &mut world,
         "SplashCompletionAnchor",
@@ -649,10 +649,10 @@ fn controls(kind: Splash) {
         .set_experience_sink(Some(sink));
     world.set_current_frame(104);
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 1);
-    assert_eq!(world.objects[&sink].experience.current, 10.0);
-    assert_eq!(world.objects[&source].experience.current, 0.0);
+    assert_eq!(world.objects[&sink].veterancy.experience.current, 10.0);
+    assert_eq!(world.objects[&source].veterancy.experience.current, 0.0);
     assert_fx(&mut world, &fx, target, Some(source), "SplashCompletionRows", "REGULAR");
-    assert_eq!(world.objects[&target].next_damage_fx_time, 107);
+    assert_eq!(world.objects[&target].active_body_ledger.next_damage_fx_time, 107);
 }
 
 fn nested_kills_next_candidate(kind: Splash) {
@@ -669,7 +669,7 @@ fn nested_kills_next_candidate(kind: Splash) {
     // Whichever HashMap candidate comes first owns the original hit. Its real
     // death weapon kills the other candidate before the outer iterator resumes.
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 1);
-    assert_eq!(world.objects[&source].experience.current, 10.0);
+    assert_eq!(world.objects[&source].veterancy.experience.current, 10.0);
     for id in [a, b, secondary] {
         assert!(!world.objects[&id].is_alive());
     }
@@ -690,7 +690,7 @@ fn nested_kills_next_candidate(kind: Splash) {
     assert_eq!(calls.last().unwrap().source, Some(source.0));
     assert_eq!(take_dispatched_fx_nuggets(&mut world).len(), 3);
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 0);
-    assert_eq!(world.objects[&source].experience.current, 10.0);
+    assert_eq!(world.objects[&source].veterancy.experience.current, 10.0);
     assert!(fx.take().is_empty());
 }
 fn missing_source(kind: Splash) {
@@ -699,8 +699,8 @@ fn missing_source(kind: Splash) {
     let target = victim(&mut world, "SplashCompletionImmediate");
     assert_eq!(kind.apply(&mut world, missing, Team::USA, ObjectId(0)), 1);
     assert_fx(&mut world, &fx, target, None, "SplashCompletionRows", "REGULAR");
-    assert_eq!(world.objects[&target].next_damage_fx_time, 103);
-    assert_eq!(world.objects[&target].damage.last_damage_source, Some(missing));
+    assert_eq!(world.objects[&target].active_body_ledger.next_damage_fx_time, 103);
+    assert_eq!(world.objects[&target].condition.damage.last_damage_source, Some(missing));
     world.process_destroy_list();
     assert!(!world.objects.contains_key(&target));
     assert_eq!(
@@ -727,7 +727,7 @@ fn current_controller(kind: Splash) {
     }
     let target = victim(&mut world, "SplashCompletionImmediate");
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 1);
-    assert_eq!(world.objects[&source].experience.current, 10.0);
+    assert_eq!(world.objects[&source].veterancy.experience.current, 10.0);
     assert_fx(&mut world, &fx, target, Some(source), "SplashCompletionRows", "VETERAN");
     world.process_destroy_list();
     assert_eq!(

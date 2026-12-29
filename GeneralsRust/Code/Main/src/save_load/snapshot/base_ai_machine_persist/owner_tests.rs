@@ -247,7 +247,7 @@ fn foreign_native_source_preflights_before_frame_or_object_replacement() {
         &receiving
             .host_object(receiving_actor)
             .unwrap()
-            .visual_draw_identity_token,
+            .display.visual_draw_identity_token,
     );
     assert!(
         factory
@@ -261,7 +261,7 @@ fn foreign_native_source_preflights_before_frame_or_object_replacement() {
         &receiving
             .host_object(receiving_actor)
             .unwrap()
-            .visual_draw_identity_token
+            .display.visual_draw_identity_token
     ));
 }
 
@@ -299,13 +299,13 @@ fn actual_source_without_ai_is_inert_and_unsupported_control_is_not_silently_omi
     invalid.objects.get_mut(&actor).unwrap().status.ai_state = AIState::Moving;
     receiving.set_current_frame(77);
     let birth = std::sync::Arc::clone(
-        &receiving.host_object(actor).unwrap().visual_draw_identity_token,
+        &receiving.host_object(actor).unwrap().display.visual_draw_identity_token,
     );
     assert!(factory.restore_from_snapshot(&invalid, &mut receiving).is_err());
     assert_eq!(receiving.get_frame(), 77);
     assert!(std::sync::Arc::ptr_eq(
         &birth,
-        &receiving.host_object(actor).unwrap().visual_draw_identity_token,
+        &receiving.host_object(actor).unwrap().display.visual_draw_identity_token,
     ));
     assert!(receiving.host_object(actor).unwrap().base_ai_control_is_inert());
     let mut fresh = GameLogic::new();

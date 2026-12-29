@@ -44,31 +44,31 @@ fn switch_weapons_locks_button_slot() {
         .insert(0, Player::new(0, Team::USA, "P0", true));
     let mut tpl = crate::game_logic::ThingTemplate::new("HumveeSW");
     tpl.set_health(200.0);
-    logic.templates.insert("HumveeSW".into(), tpl);
+    logic.definitions.templates.insert("HumveeSW".into(), tpl);
     let id = logic
         .create_object_for_player("HumveeSW", 0, Vec3::ZERO)
         .expect("unit");
     {
         let unit = logic.host_object_mut(id).expect("obj");
-        unit.weapon = Some(crate::game_logic::Weapon {
+        unit.armament.weapon = Some(crate::game_logic::Weapon {
             damage: 1.0,
             range: 10.0,
             ..crate::game_logic::Weapon::default()
         });
-        unit.secondary_weapon = Some(crate::game_logic::Weapon {
+        unit.armament.secondary_weapon = Some(Box::new(crate::game_logic::Weapon {
             damage: 5.0,
             range: 20.0,
             ..crate::game_logic::Weapon::default()
-        });
-        unit.firing.active_weapon_slot = 0;
+        }));
+        unit.armament.firing.active_weapon_slot = 0;
     }
     let result = CommandExecutor::new(&mut logic, 0)
         .execute_command(command(0, CommandType::SwitchWeapons { slot: 1 }, vec![id]))
         .expect("exec");
     assert!(result == CommandResult::Success);
     let unit = logic.host_object(id).expect("obj");
-    assert_eq!(unit.firing.weapon_lock_slot, 1);
-    assert_eq!(unit.firing.active_weapon_slot, 1);
+    assert_eq!(unit.armament.firing.weapon_lock_slot, 1);
+    assert_eq!(unit.armament.firing.active_weapon_slot, 1);
 }
 
 #[test]
@@ -109,20 +109,20 @@ fn dispatch_tick_posts_enable_retaliation() {
         .get_players_mut()
         .insert(0, Player::new(0, Team::USA, "P0", true));
     assert!(logic.select_local_player(Some(0)));
-    logic.frame = 30;
+    logic.timing.frame = 30;
     let peer = GameLogic::new();
-    peer.world_services
+    peer.services.world_services
         .common()
         .system
         .runtime_global_data
         .write()
-        .client_retaliation_mode_enabled = false;
-    logic.world_services
+        .controls.client_retaliation_mode_enabled = false;
+    logic.services.world_services
         .common()
         .system
         .runtime_global_data
         .write()
-        .client_retaliation_mode_enabled = true;
+        .controls.client_retaliation_mode_enabled = true;
     peer.with_own_services(|| logic.dispatch_tick());
     assert!(logic.has_pending_commands());
     logic.process_commands();
@@ -147,7 +147,7 @@ fn self_destruct_transfers_to_living_ally() {
     logic.add_player(p1);
     let mut tpl = crate::game_logic::ThingTemplate::new("RangerSD");
     tpl.set_health(100.0);
-    logic.templates.insert("RangerSD".into(), tpl);
+    logic.definitions.templates.insert("RangerSD".into(), tpl);
     let id = logic
         .create_object_for_player("RangerSD", 0, Vec3::ZERO)
         .expect("unit");
@@ -210,7 +210,7 @@ fn view_command_center_uses_own_player_not_same_faction() {
     cc.add_kind_of(KindOf::CommandCenter)
         .add_kind_of(KindOf::Structure)
         .set_health(1000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let mine = logic
         .create_object_for_player("AmericaCommandCenter", 0, Vec3::new(10.0, 0.0, 10.0))
         .expect("own CC");
@@ -248,7 +248,7 @@ fn place_beacon_spawns_world_object_and_respects_cap() {
     let beacons: Vec<_> = logic
         .host_objects()
         .registered()
-        .filter(|(_, o)| o.template_name.to_ascii_lowercase().contains("beacon"))
+        .filter(|(_, o)| o.identity.template_name.to_ascii_lowercase().contains("beacon"))
         .map(|(id, _)| *id)
         .collect();
     assert_eq!(beacons.len(), 1);
@@ -303,7 +303,7 @@ fn set_beacon_text_updates_selected_caption() {
     let id = logic
         .host_objects()
         .registered()
-        .find(|(_, o)| o.template_name.to_ascii_lowercase().contains("beacon"))
+        .find(|(_, o)| o.identity.template_name.to_ascii_lowercase().contains("beacon"))
         .map(|(id, _)| *id)
         .expect("beacon");
     let result = CommandExecutor::new(&mut logic, 0)
@@ -342,11 +342,11 @@ fn enemy_place_hides_drawable_and_skips_placement_highlight() {
     let id = logic
         .host_objects()
         .registered()
-        .find(|(_, o)| o.template_name.to_ascii_lowercase().contains("beacon"))
+        .find(|(_, o)| o.identity.template_name.to_ascii_lowercase().contains("beacon"))
         .map(|(id, _)| *id)
         .expect("beacon");
     assert!(host_beacon_is_hidden(&logic, id));
-    assert!(logic.host_object(id).unwrap().appearance.drawable_hidden);
+    assert!(logic.host_object(id).unwrap().display.appearance.drawable_hidden);
     assert!(
         logic.recent_beacons().is_empty(),
         "hidden enemy beacons must not request placement highlighting"
@@ -372,7 +372,7 @@ fn remove_beacon_empty_selection_is_noop_and_silent() {
     let before = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.template_name.to_ascii_lowercase().contains("beacon"))
+        .filter(|o| o.identity.template_name.to_ascii_lowercase().contains("beacon"))
         .count();
     let audio_before = logic.queued_audio_events.len();
     let result = CommandExecutor::new(&mut logic, 0)
@@ -382,7 +382,7 @@ fn remove_beacon_empty_selection_is_noop_and_silent() {
     let after = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.template_name.to_ascii_lowercase().contains("beacon"))
+        .filter(|o| o.identity.template_name.to_ascii_lowercase().contains("beacon"))
         .count();
     assert_eq!(before, after);
     assert_eq!(logic.queued_audio_events.len(), audio_before);
@@ -407,7 +407,7 @@ fn remove_selected_beacon_is_silent() {
     let id = logic
         .host_objects()
         .registered()
-        .find(|(_, o)| o.template_name.to_ascii_lowercase().contains("beacon"))
+        .find(|(_, o)| o.identity.template_name.to_ascii_lowercase().contains("beacon"))
         .map(|(id, _)| *id)
         .expect("beacon");
     let audio_before = logic.queued_audio_events.len();
@@ -436,7 +436,7 @@ fn beacon_client_update_pulses_after_frequency() {
         ))
         .unwrap();
     tick_live_beacon_client_updates(&mut logic);
-    logic.frame = logic.frame.saturating_add(31);
+    logic.timing.frame = logic.timing.frame.saturating_add(31);
     tick_live_beacon_client_updates(&mut logic);
     let radar = logic.radar();
     assert!(
@@ -475,7 +475,7 @@ fn repair_mid_build_keeps_pending_build_and_idle_resumes() {
     // C++ DozerAIUpdate.cpp:1948 newTask slots + 1314 isBuildMostImportant.
     use crate::game_logic::ThingTemplate;
     let mut logic = GameLogic::new();
-    logic.frame = 10;
+    logic.timing.frame = 10;
     logic
         .get_players_mut()
         .insert(0, Player::new(0, Team::USA, "P0", true));
@@ -486,13 +486,13 @@ fn repair_mid_build_keeps_pending_build_and_idle_resumes() {
         .add_kind_of(KindOf::Dozer)
         .add_kind_of(KindOf::Worker)
         .set_health(300.0);
-    logic.templates.insert("DozerParkBuild".into(), dozer_tpl);
+    logic.definitions.templates.insert("DozerParkBuild".into(), dozer_tpl);
     let mut bld = ThingTemplate::new("ScaffoldParkBuild");
     bld.add_kind_of(KindOf::Structure).set_health(500.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ScaffoldParkBuild".into(), bld.clone());
-    logic.templates.insert("DamagedParkBuild".into(), bld);
+    logic.definitions.templates.insert("DamagedParkBuild".into(), bld);
     let dozer = logic
         .create_object_for_player("DozerParkBuild", 0, Vec3::ZERO)
         .expect("dozer");
@@ -505,25 +505,25 @@ fn repair_mid_build_keeps_pending_build_and_idle_resumes() {
     {
         let sc = logic.host_object_mut(scaffold).expect("sc");
         sc.status.under_construction = true;
-        sc.construction.builder_id = Some(dozer);
+        sc.work.construction.builder_id = Some(dozer);
     }
     damage_for_fixture(&mut logic, damaged, 200.0);
     assert!(logic.dozer_new_task_build(dozer, scaffold).expect("park BUILD"));
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let dz = logic.host_object_mut(dozer).expect("dz");
-        dz.target = Some(scaffold);
+        dz.targeting.target = Some(scaffold);
         dz.set_ai_state(
             AIState::Constructing,
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         // Mid-build: primary has entered BUILD even though newTask resets current.
-        dz.dozer_tasks.enter_primary_task(
+        dz.work.dozer_tasks.enter_primary_task(
             generals_sim::dozer::DozerTask::Build,
         );
     }
-    logic.frame = 11; // REPAIR must outrank same-frame BUILD for getMostRecentCommand
+    logic.timing.frame = 11; // REPAIR must outrank same-frame BUILD for getMostRecentCommand
     let result = CommandExecutor::new(&mut logic, 0)
         .execute_command(command(
             0,
@@ -542,7 +542,7 @@ fn repair_mid_build_keeps_pending_build_and_idle_resumes() {
         );
         assert_eq!(dz.dozer_task_repair_target(), Some(damaged));
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some((dz, _)) = logic.host_object_and_partition_mut(dozer) {
         dz.clear_target(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
         dz.set_ai_state(
@@ -558,12 +558,12 @@ fn repair_mid_build_keeps_pending_build_and_idle_resumes() {
     {
         let dz = logic.host_object(dozer).expect("dz");
         assert_eq!(dz.ai_state(), AIState::Repairing);
-        assert_eq!(dz.target, Some(damaged));
+        assert_eq!(dz.targeting.target, Some(damaged));
         assert_eq!(dz.dozer_task_build_target(), Some(scaffold));
         assert_eq!(dz.dozer_task_repair_target(), Some(damaged));
     }
     logic.dozer_internal_task_complete(dozer, true);
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some((dz, partition)) = logic.host_object_and_partition_mut(dozer) {
         dz.clear_target(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
         dz.set_ai_state(
@@ -578,7 +578,7 @@ fn repair_mid_build_keeps_pending_build_and_idle_resumes() {
     );
     let dz = logic.host_object(dozer).expect("dz");
     assert_eq!(dz.ai_state(), AIState::Constructing);
-    assert_eq!(dz.target, Some(scaffold));
+    assert_eq!(dz.targeting.target, Some(scaffold));
     assert_eq!(dz.dozer_task_build_target(), Some(scaffold));
 }
 
@@ -588,7 +588,7 @@ fn same_frame_build_repair_tie_resumes_build() {
     // so BUILD (walked first) wins a same-frame BUILD+REPAIR tie.
     use crate::game_logic::ThingTemplate;
     let mut logic = GameLogic::new();
-    logic.frame = 10;
+    logic.timing.frame = 10;
     logic
         .get_players_mut()
         .insert(0, Player::new(0, Team::USA, "P0", true));
@@ -600,14 +600,14 @@ fn same_frame_build_repair_tie_resumes_build() {
         .add_kind_of(KindOf::Worker)
         .set_health(300.0);
     logic
-        .templates
+        .definitions.templates
         .insert("DozerSameFrameTie".into(), dozer_tpl);
     let mut bld = ThingTemplate::new("ScaffoldSameFrameTie");
     bld.add_kind_of(KindOf::Structure).set_health(500.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ScaffoldSameFrameTie".into(), bld.clone());
-    logic.templates.insert("DamagedSameFrameTie".into(), bld);
+    logic.definitions.templates.insert("DamagedSameFrameTie".into(), bld);
     let dozer = logic
         .create_object_for_player("DozerSameFrameTie", 0, Vec3::ZERO)
         .expect("dozer");
@@ -620,7 +620,7 @@ fn same_frame_build_repair_tie_resumes_build() {
     {
         let sc = logic.host_object_mut(scaffold).expect("sc");
         sc.status.under_construction = true;
-        sc.construction.builder_id = Some(dozer);
+        sc.work.construction.builder_id = Some(dozer);
     }
     damage_for_fixture(&mut logic, damaged, 200.0);
     let _ = logic.dozer_new_task_build(dozer, scaffold);
@@ -628,13 +628,13 @@ fn same_frame_build_repair_tie_resumes_build() {
     {
         let dz = logic.host_object(dozer).expect("dz");
         assert_eq!(
-            dz.dozer_tasks.requests[0].order_frame,
-            dz.dozer_tasks.requests[1].order_frame
+            dz.work.dozer_tasks.requests[0].order_frame,
+            dz.work.dozer_tasks.requests[1].order_frame
         );
         assert_eq!(dz.dozer_task_build_target(), Some(scaffold));
         assert_eq!(dz.dozer_task_repair_target(), Some(damaged));
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some((dz, partition)) = logic.host_object_and_partition_mut(dozer) {
         dz.clear_target(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
         dz.set_ai_state(
@@ -649,7 +649,7 @@ fn same_frame_build_repair_tie_resumes_build() {
     );
     let dz = logic.host_object(dozer).expect("dz");
     assert_eq!(dz.ai_state(), AIState::Constructing);
-    assert_eq!(dz.target, Some(scaffold));
+    assert_eq!(dz.targeting.target, Some(scaffold));
 }
 
 #[test]
@@ -657,7 +657,7 @@ fn idle_resumes_parked_repair_when_most_recent() {
     // C++ isRepairMostImportant resumes the parked REPAIR slot.
     use crate::game_logic::ThingTemplate;
     let mut logic = GameLogic::new();
-    logic.frame = 10;
+    logic.timing.frame = 10;
     logic
         .get_players_mut()
         .insert(0, Player::new(0, Team::USA, "P0", true));
@@ -668,10 +668,10 @@ fn idle_resumes_parked_repair_when_most_recent() {
         .add_kind_of(KindOf::Dozer)
         .add_kind_of(KindOf::Worker)
         .set_health(300.0);
-    logic.templates.insert("DozerIdleRepair".into(), dozer_tpl);
+    logic.definitions.templates.insert("DozerIdleRepair".into(), dozer_tpl);
     let mut bld = ThingTemplate::new("DamagedIdleRepair");
     bld.add_kind_of(KindOf::Structure).set_health(500.0);
-    logic.templates.insert("DamagedIdleRepair".into(), bld);
+    logic.definitions.templates.insert("DamagedIdleRepair".into(), bld);
     let dozer = logic
         .create_object_for_player("DozerIdleRepair", 0, Vec3::ZERO)
         .expect("dozer");
@@ -680,7 +680,7 @@ fn idle_resumes_parked_repair_when_most_recent() {
         .expect("damaged");
     damage_for_fixture(&mut logic, damaged, 200.0);
     let _ = logic.dozer_new_task_repair(dozer, damaged);
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some((dz, partition)) = logic.host_object_and_partition_mut(dozer) {
         dz.clear_target(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
         dz.set_ai_state(
@@ -695,7 +695,7 @@ fn idle_resumes_parked_repair_when_most_recent() {
     );
     let dz = logic.host_object(dozer).expect("dz");
     assert_eq!(dz.ai_state(), AIState::Repairing);
-    assert_eq!(dz.target, Some(damaged));
+    assert_eq!(dz.targeting.target, Some(damaged));
     assert_eq!(dz.dozer_task_repair_target(), Some(damaged));
 }
 
@@ -704,7 +704,7 @@ fn idle_resumes_repair_parked_by_newer_build() {
     // BUILD parks REPAIR; after BUILD is dropped, idle resumes REPAIR.
     use crate::game_logic::ThingTemplate;
     let mut logic = GameLogic::new();
-    logic.frame = 8;
+    logic.timing.frame = 8;
     logic
         .get_players_mut()
         .insert(0, Player::new(0, Team::USA, "P0", true));
@@ -716,14 +716,14 @@ fn idle_resumes_repair_parked_by_newer_build() {
         .add_kind_of(KindOf::Worker)
         .set_health(300.0);
     logic
-        .templates
+        .definitions.templates
         .insert("DozerParkedRepair".into(), dozer_tpl);
     let mut bld = ThingTemplate::new("ScaffoldParkedRepair");
     bld.add_kind_of(KindOf::Structure).set_health(500.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ScaffoldParkedRepair".into(), bld.clone());
-    logic.templates.insert("DamagedParkedRepair".into(), bld);
+    logic.definitions.templates.insert("DamagedParkedRepair".into(), bld);
     let dozer = logic
         .create_object_for_player("DozerParkedRepair", 0, Vec3::ZERO)
         .expect("dozer");
@@ -736,13 +736,13 @@ fn idle_resumes_repair_parked_by_newer_build() {
     {
         let sc = logic.host_object_mut(scaffold).expect("sc");
         sc.status.under_construction = true;
-        sc.construction.builder_id = Some(dozer);
+        sc.work.construction.builder_id = Some(dozer);
     }
     damage_for_fixture(&mut logic, damaged, 200.0);
     let _ = logic.dozer_new_task_repair(dozer, damaged);
-    logic.frame = 9;
+    logic.timing.frame = 9;
     let _ = logic.dozer_new_task_build(dozer, scaffold);
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some((dz, partition)) = logic.host_object_and_partition_mut(dozer) {
         dz.clear_target(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
         dz.set_ai_state(
@@ -760,7 +760,7 @@ fn idle_resumes_repair_parked_by_newer_build() {
         AIState::Constructing
     );
     logic.dozer_internal_task_complete(dozer, false);
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some((dz, partition)) = logic.host_object_and_partition_mut(dozer) {
         dz.clear_target(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
         dz.set_ai_state(
@@ -775,13 +775,13 @@ fn idle_resumes_repair_parked_by_newer_build() {
     );
     let dz = logic.host_object(dozer).expect("dz");
     assert_eq!(dz.ai_state(), AIState::Repairing);
-    assert_eq!(dz.target, Some(damaged));
+    assert_eq!(dz.targeting.target, Some(damaged));
 }
 
 fn active_builder() -> (GameLogic, ObjectId, ObjectId) {
     use crate::game_logic::ThingTemplate;
     let mut logic = GameLogic::new();
-    logic.frame = 10;
+    logic.timing.frame = 10;
     logic
         .get_players_mut()
         .insert(0, Player::new(0, Team::USA, "P0", true));
@@ -792,10 +792,10 @@ fn active_builder() -> (GameLogic, ObjectId, ObjectId) {
         .add_kind_of(KindOf::Dozer)
         .add_kind_of(KindOf::Worker)
         .set_health(300.0);
-    logic.templates.insert("DozerCancelBuild".into(), dozer_tpl);
+    logic.definitions.templates.insert("DozerCancelBuild".into(), dozer_tpl);
     let mut bld = ThingTemplate::new("ScaffoldCancelBuild");
     bld.add_kind_of(KindOf::Structure).set_health(500.0);
-    logic.templates.insert("ScaffoldCancelBuild".into(), bld);
+    logic.definitions.templates.insert("ScaffoldCancelBuild".into(), bld);
     let dozer = logic
         .create_object_for_player("DozerCancelBuild", 0, Vec3::ZERO)
         .expect("dozer");
@@ -805,12 +805,12 @@ fn active_builder() -> (GameLogic, ObjectId, ObjectId) {
     {
         let sc = logic.host_object_mut(scaffold).expect("sc");
         sc.status.under_construction = true;
-        sc.construction.builder_id = Some(dozer);
+        sc.work.construction.builder_id = Some(dozer);
     }
     let _ = logic.dozer_new_task_build(dozer, scaffold);
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some((dz, partition)) = logic.host_object_and_partition_mut(dozer) {
-        dz.target = Some(scaffold);
+        dz.targeting.target = Some(scaffold);
         dz.set_ai_state(
             AIState::Constructing,
             frame,
@@ -836,7 +836,7 @@ fn worker_settings_preserve_active_construction() {
         );
         let actor = logic.host_object(dozer).unwrap();
         assert_eq!(actor.dozer_task_build_target(), Some(scaffold));
-        assert_eq!(actor.target, Some(scaffold));
+        assert_eq!(actor.targeting.target, Some(scaffold));
         assert_eq!(actor.ai_state(), AIState::Constructing);
     }
 }
@@ -888,7 +888,7 @@ fn group_attack_interrupts_only_admitted_workers_and_preserves_rejected_goals() 
         worker.orders.last_command_source = HUNT_CMD_FROM_SCRIPT;
         worker.set_movement_goal_object(Some(scaffold));
     }
-    logic.host_object_mut(carrier).unwrap().supply.truck_state = SupplyTruckState::Wanting;
+    logic.host_object_mut(carrier).unwrap().work.supply.truck_state = SupplyTruckState::Wanting;
     let issue = |world: &mut GameLogic, order| {
         CommandExecutor::new(world, 0)
             .execute_command(command(0, order, vec![builder, carrier])).unwrap()
@@ -902,7 +902,7 @@ fn group_attack_interrupts_only_admitted_workers_and_preserves_rejected_goals() 
     let worker = logic.host_object(builder).unwrap();
     assert_eq!(worker.dozer_task_build_target(), Some(scaffold));
     assert_eq!(worker.ai_state(), AIState::Constructing);
-    assert_eq!(worker.target, Some(scaffold));
+    assert_eq!(worker.targeting.target, Some(scaffold));
     assert_eq!(worker.orders.last_command_source, HUNT_CMD_FROM_SCRIPT);
     assert_eq!(worker.movement_goal_object(), Some(scaffold));
 
@@ -915,14 +915,14 @@ fn group_attack_interrupts_only_admitted_workers_and_preserves_rejected_goals() 
     );
     let worker = logic.host_object(builder).unwrap();
     assert_eq!(worker.dozer_task_build_target(), None);
-    assert_eq!(worker.target, Some(target));
+    assert_eq!(worker.targeting.target, Some(target));
     assert_eq!(worker.orders.last_command_source, HUNT_CMD_FROM_PLAYER);
     assert_ne!(worker.movement_goal_object(), Some(scaffold));
     let worker = logic.host_object(carrier).unwrap();
-    assert_eq!(worker.supply.truck_state, SupplyTruckState::Wanting);
+    assert_eq!(worker.work.supply.truck_state, SupplyTruckState::Wanting);
     assert_eq!(worker.orders.last_command_source, HUNT_CMD_FROM_SCRIPT);
     assert_eq!(worker.movement_goal_object(), Some(scaffold));
-    assert_eq!(worker.target, None);
+    assert_eq!(worker.targeting.target, None);
 }
 
 #[test]
@@ -943,13 +943,13 @@ fn player_stop_cancels_current_build_so_idle_does_not_resume() {
     {
         let sc = logic.host_object(scaffold).expect("sc");
         assert_eq!(
-            sc.construction.builder_id,
+            sc.work.construction.builder_id,
             Some(dozer),
             "C++ cancelTask does not clear builder_id"
         );
         assert!(sc.status.under_construction);
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some((dz, partition)) = logic.host_object_and_partition_mut(dozer) {
         dz.set_ai_state(
             AIState::Idle,
@@ -968,7 +968,7 @@ fn execute_build_records_build_slot_and_docks_off_center() {
     // C++ construct:1717 newTask BUILD.
     // C++ findGoodBuildOrRepairPosition half majorRadius + ignoreObstacle.
     let mut logic = GameLogic::new();
-    logic.frame = 12;
+    logic.timing.frame = 12;
     let mut player = Player::new(0, Team::USA, "P0", true).with_script_identity("P0");
     player.resources.supplies = 100_000;
     logic.add_player(player);
@@ -1017,7 +1017,7 @@ End
         .create_object_for_player("AmericaVehicleDozerSlot", 0, Vec3::new(200.0, 0.0, 0.0))
         .expect("dozer");
     if let Some(dz) = logic.host_object_mut(dozer) {
-        dz.selection_radius = 8.0;
+        dz.display.selection_radius = 8.0;
         dz.orders.command_set_override = Some("FixtureDozerBuildSetSlot".into());
     }
     let site = Vec3::new(0.0, 0.0, 0.0);
@@ -1035,7 +1035,7 @@ End
     let scaffold = logic
         .host_objects()
         .registered()
-        .find(|(_, o)| o.template_name == "AmericaBarracksSlot")
+        .find(|(_, o)| o.identity.template_name == "AmericaBarracksSlot")
         .map(|(id, _)| *id)
         .expect("scaffold");
     {
@@ -1045,18 +1045,18 @@ End
             Some(scaffold),
             "hq-gkpuk: new construct must write BUILD slot"
         );
-        assert!(dz.dozer_tasks.requests[0].order_frame >= 12);
+        assert!(dz.work.dozer_tasks.requests[0].order_frame >= 12);
     }
     // Primary Idle → enter BUILD → Pick/Move. Two AI ticks match C++ machine.
     for frame in [13u32, 14] {
-        logic.frame = frame;
+        logic.timing.frame = frame;
         logic
             .update_ai(&[dozer], 1.0 / 30.0)
             .expect("dozer primary/action ticks");
     }
     {
         let dz = logic.host_object(dozer).expect("dz");
-        assert_eq!(dz.target, Some(scaffold));
+        assert_eq!(dz.targeting.target, Some(scaffold));
         // C++ DozerAIUpdate.cpp:499-507 — newTask BUILD walks to the dock
         // (AI_MOVE) and flips to Constructing only on arrival; a dozer placed
         // far from the pad must be Moving, not Constructing.
@@ -1076,10 +1076,10 @@ End
     }
     {
         let sc = logic.host_object(scaffold).expect("sc");
-        assert_eq!(sc.construction.builder_id, Some(dozer));
+        assert_eq!(sc.work.construction.builder_id, Some(dozer));
         assert!(sc.status.under_construction);
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some((dz, partition)) = logic.host_object_and_partition_mut(dozer) {
         dz.clear_target(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
         dz.set_ai_state(
@@ -1105,7 +1105,7 @@ fn gather_cancels_build_and_blocks_idle_resume_while_supply() {
     // Gather enters exclusive AS_SUPPLY_TRUCK.
     use crate::game_logic::{SupplyTruckState, ThingTemplate};
     let mut logic = GameLogic::new();
-    logic.frame = 22;
+    logic.timing.frame = 22;
     logic
         .get_players_mut()
         .insert(0, Player::new(0, Team::GLA, "P0", true));
@@ -1118,16 +1118,16 @@ fn gather_cancels_build_and_blocks_idle_resume_while_supply() {
         .add_kind_of(KindOf::Harvester)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("GLAWorkerGatherCancel".into(), worker_tpl);
     let mut pile = ThingTemplate::new("SupplyWarehouseGather");
     pile.add_kind_of(KindOf::Harvestable)
         .add_kind_of(KindOf::Structure)
         .set_health(200.0);
-    logic.templates.insert("SupplyWarehouseGather".into(), pile);
+    logic.definitions.templates.insert("SupplyWarehouseGather".into(), pile);
     let mut bld = ThingTemplate::new("ScaffoldGatherCancel");
     bld.add_kind_of(KindOf::Structure).set_health(500.0);
-    logic.templates.insert("ScaffoldGatherCancel".into(), bld);
+    logic.definitions.templates.insert("ScaffoldGatherCancel".into(), bld);
     let worker = logic
         .create_object_for_player("GLAWorkerGatherCancel", 0, Vec3::ZERO)
         .expect("worker");
@@ -1140,12 +1140,12 @@ fn gather_cancels_build_and_blocks_idle_resume_while_supply() {
     {
         let sc = logic.host_object_mut(scaffold).expect("sc");
         sc.status.under_construction = true;
-        sc.construction.builder_id = Some(worker);
+        sc.work.construction.builder_id = Some(worker);
     }
     let _ = logic.dozer_new_task_build(worker, scaffold);
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(w) = logic.host_object_mut(worker) {
-        w.target = Some(scaffold);
+        w.targeting.target = Some(scaffold);
         w.set_ai_state(
             AIState::Constructing,
             frame,
@@ -1170,14 +1170,14 @@ fn gather_cancels_build_and_blocks_idle_resume_while_supply() {
         );
         assert_eq!(w.ai_state(), AIState::Gathering);
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(w) = logic.host_object_mut(worker) {
         w.set_ai_state(
             AIState::Idle,
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        w.supply.truck_state = SupplyTruckState::Regrouping;
+        w.work.supply.truck_state = SupplyTruckState::Regrouping;
     }
     assert!(
         !logic.dozer_idle_resume_pending_build(worker),
@@ -1191,7 +1191,7 @@ fn new_task_snaps_action_dock_off_pad_via_find_position_around() {
     // so the stored ACTION dock is not the in-pad half-radius seed.
     use crate::game_logic::ThingTemplate;
     let mut logic = GameLogic::new();
-    logic.frame = 4;
+    logic.timing.frame = 4;
     logic
         .get_players_mut()
         .insert(0, Player::new(0, Team::USA, "P0", true));
@@ -1201,12 +1201,12 @@ fn new_task_snaps_action_dock_off_pad_via_find_position_around() {
         .add_kind_of(KindOf::Dozer)
         .set_health(250.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleDozerSnap".into(), dozer_tpl);
     let mut pad_tpl = ThingTemplate::new("AmericaWarFactorySnap");
     pad_tpl.add_kind_of(KindOf::Structure).set_health(1500.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaWarFactorySnap".into(), pad_tpl);
     let dozer = logic
         .create_object_for_player(
@@ -1219,7 +1219,7 @@ fn new_task_snaps_action_dock_off_pad_via_find_position_around() {
         .create_object_for_player("AmericaWarFactorySnap", 0, glam::Vec3::ZERO)
         .expect("pad");
     if let Some(p) = logic.host_object_mut(pad) {
-        p.selection_radius = 80.0;
+        p.display.selection_radius = 80.0;
         p.status.under_construction = true;
     }
     // C++ tryPosition collides against the pad's real geometry.
@@ -1230,7 +1230,7 @@ fn new_task_snaps_action_dock_off_pad_via_find_position_around() {
     shape.height = 30.0;
     logic.set_fixture_object_geometry(pad, shape.to_host_geometry());
     if let Some(d) = logic.host_object_mut(dozer) {
-        d.selection_radius = 8.0;
+        d.display.selection_radius = 8.0;
     }
     let _ = logic.dozer_new_task_build(dozer, pad);
     let dock = logic
@@ -1386,14 +1386,14 @@ fn replacing_build_task_retains_both_scaffold_builder_ids() {
         .add_kind_of(KindOf::Dozer)
         .set_health(300.0);
     logic
-        .templates
+        .definitions.templates
         .insert("BuildRetargetDozer".into(), dozer_template);
     let mut scaffold_template = ThingTemplate::new("BuildRetargetScaffold");
     scaffold_template
         .add_kind_of(KindOf::Structure)
         .set_health(500.0);
     logic
-        .templates
+        .definitions.templates
         .insert("BuildRetargetScaffold".into(), scaffold_template);
     let dozer = logic
         .create_object_for_player("BuildRetargetDozer", 0, Vec3::new(10.0, 0.0, 10.0))
@@ -1414,31 +1414,31 @@ fn replacing_build_task_retains_both_scaffold_builder_ids() {
             0.0,
         )
         .expect("second real scaffold").expect("ObjectId");
-    logic.frame = 5;
+    logic.timing.frame = 5;
     let _ = logic.dozer_new_task_build(dozer, first);
     let first_dock = logic.host_object(dozer).unwrap().dozer_dock_action();
     assert!(first_dock.is_some());
-    logic.frame = 6;
+    logic.timing.frame = 6;
     let _ = logic.dozer_new_task_build(dozer, second);
-    assert_eq!(logic.host_object(first).unwrap().construction.builder_id, Some(dozer));
-    assert_eq!(logic.host_object(second).unwrap().construction.builder_id, Some(dozer));
+    assert_eq!(logic.host_object(first).unwrap().work.construction.builder_id, Some(dozer));
+    assert_eq!(logic.host_object(second).unwrap().work.construction.builder_id, Some(dozer));
     let active = logic.host_object(dozer).unwrap();
     assert_eq!(active.dozer_task_build_target(), Some(second));
-    assert_eq!(active.dozer_tasks.requests[0].order_frame, 6);
+    assert_eq!(active.work.dozer_tasks.requests[0].order_frame, 6);
     let second_dock = active.dozer_dock_action();
     assert!(second_dock.is_some());
     assert_ne!(second_dock, first_dock);
-    logic.frame = 7;
+    logic.timing.frame = 7;
     let _ = logic.dozer_new_task_build(dozer, second);
     let repeated = logic.host_object(dozer).unwrap();
     assert_eq!(repeated.dozer_task_build_target(), Some(second));
-    assert_eq!(repeated.dozer_tasks.requests[0].order_frame, 7);
+    assert_eq!(repeated.work.dozer_tasks.requests[0].order_frame, 7);
     assert_eq!(repeated.dozer_dock_action(), second_dock);
     logic.dozer_internal_task_complete(dozer, false);
     let completed = logic.host_object(dozer).unwrap();
     assert_eq!(completed.dozer_task_build_target(), None);
-    assert_eq!(completed.dozer_tasks.requests[0].order_frame, 0);
+    assert_eq!(completed.work.dozer_tasks.requests[0].order_frame, 0);
     assert_eq!(completed.dozer_dock_action(), None);
-    assert_eq!(logic.host_object(first).unwrap().construction.builder_id, Some(dozer));
-    assert_eq!(logic.host_object(second).unwrap().construction.builder_id, Some(dozer));
+    assert_eq!(logic.host_object(first).unwrap().work.construction.builder_id, Some(dozer));
+    assert_eq!(logic.host_object(second).unwrap().work.construction.builder_id, Some(dozer));
 }

@@ -39,7 +39,7 @@ fn evaluate(owner: &mut GameLogic, kind: ConditionType, name: &str, context: Opt
         &mut script,
         context,
         None,
-        generals_sim::scripting::context::ScriptContext::at_frame(owner.frame),
+        generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame),
         &mut HostScriptExecutionDriver::with_interpreter(owner, &engine),
     )
 }

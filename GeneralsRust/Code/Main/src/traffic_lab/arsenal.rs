@@ -14,10 +14,10 @@ pub(super) fn run(definitions: &RetailWorldDefinitions, only: Option<&str>) -> R
     }
     let names: Vec<String> = {
         let world = field(definitions)?;
-        let mut names: Vec<_> = world.templates.iter()
+        let mut names: Vec<_> = world.definitions.templates.iter()
             .filter(|(_, t)| t.is_kind_of(KindOf::Vehicle) || t.is_kind_of(KindOf::Infantry) || t.is_kind_of(KindOf::Aircraft))
             // The lab knows retail units; hand-made stand-ins have no data here.
-            .filter(|(_, t)| t.receiving_object_definition.is_some() && t.build_cost.supplies > 0 && !t.is_kind_of(KindOf::Projectile))
+            .filter(|(_, t)| t.modules.receiving_object_definition.is_some() && t.construction.build_cost.supplies > 0 && !t.is_kind_of(KindOf::Projectile))
             .map(|(name, _)| name.clone()).collect();
         names.sort_unstable();
         names
@@ -54,7 +54,7 @@ fn trial(definitions: &RetailWorldDefinitions, name: &str, tell: bool) -> Result
             let mut spot = Vec3::new(x, 0., 1100.);
             spot.y = world.terrain_ground_height_at(spot).unwrap_or_default();
             // Aircraft meet in the air, with room to get up to speed.
-            if world.templates.get(name).is_some_and(|t| t.is_kind_of(KindOf::Aircraft)) {
+            if world.definitions.templates.get(name).is_some_and(|t| t.is_kind_of(KindOf::Aircraft)) {
                 spot.y += 100.;
                 spot.x -= if owner == player { 500. } else { 0. };
             }
@@ -63,14 +63,14 @@ fn trial(definitions: &RetailWorldDefinitions, name: &str, tell: bool) -> Result
         let Some(id) = place(name, player, 1000.) else { return Ok(Some("cannot be made".into())) };
         let foe_id = place(target, foe, 1260.).ok_or_else(|| format!("no {target}"))?;
         let Some(unit) = world.host_object(id) else { return Ok(None) };
-        if unit.weapon.is_none() && unit.secondary_weapon.is_none() && unit.tertiary_weapon.is_none() {
+        if unit.armament.weapon.is_none() && unit.armament.secondary_weapon.is_none() && unit.armament.tertiary_weapon.is_none() {
             return Ok(None);
         }
         if let Some(foe) = world.host_object_mut(foe_id) {
             foe.status.weapons_jammed = true;
             foe.status.disabled_held = true;
         }
-        let health = |world: &GameLogic| world.host_object(foe_id).filter(|o| o.is_alive()).map_or(0., |o| o.health.current);
+        let health = |world: &GameLogic| world.host_object(foe_id).filter(|o| o.is_alive()).map_or(0., |o| o.active_body_ledger.health.current);
         world.with_own_services_mut(GameLogic::update);
         let before = health(&world);
         let _ = world.with_own_services_mut(|w| CommandExecutor::new(w, player).execute_attack(&[id], foe_id));
@@ -83,11 +83,11 @@ fn trial(definitions: &RetailWorldDefinitions, name: &str, tell: bool) -> Result
                 return Ok(None);
             }
             // Nothing it could aim at.
-            if tick == HZ && world.host_object(id).is_some_and(|o| o.target.is_none() && o.ai_state() == AIState::Idle) {
+            if tick == HZ && world.host_object(id).is_some_and(|o| o.targeting.target.is_none() && o.ai_state() == AIState::Idle) {
                 break;
             }
         }
-        if world.host_object(id).is_some_and(|o| o.target.is_some() || o.ai_state() != AIState::Idle) {
+        if world.host_object(id).is_some_and(|o| o.targeting.target.is_some() || o.ai_state() != AIState::Idle) {
             last = world.host_object(id).map(|o| crate::match_lab::stalls::describe(&world, o));
         }
     }

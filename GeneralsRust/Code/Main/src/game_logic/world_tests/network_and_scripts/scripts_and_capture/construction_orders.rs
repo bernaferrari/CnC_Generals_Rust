@@ -13,11 +13,11 @@ fn special_ability_state_without_pending_order_resets_to_idle() {
         .expect("target should be created");
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let actor = game_logic
             .host_object_mut(actor_id)
             .expect("actor should exist");
-        actor.target = Some(target_id);
+        actor.targeting.target = Some(target_id);
         actor.set_ai_state(
             AIState::SpecialAbility,
             ai_entry_frame,
@@ -33,7 +33,7 @@ fn special_ability_state_without_pending_order_resets_to_idle() {
         .host_object(actor_id)
         .expect("actor should exist");
     assert_eq!(actor.ai_state(), AIState::Idle);
-    assert!(actor.target.is_none());
+    assert!(actor.targeting.target.is_none());
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn build_command_rejects_non_worker_constructor() {
     let created_structures = game_logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.template_name == "TestBuilding")
+        .filter(|o| o.identity.template_name == "TestBuilding")
         .count();
     assert_eq!(created_structures, 0);
 
@@ -152,7 +152,7 @@ fn dozer_line_ordinary_scaffolds_use_one_constructor_in_selection_order() {
     let mut tiles = game_logic
         .host_objects()
         .registered_values()
-        .filter(|object| object.template_name == "TestBuilding")
+        .filter(|object| object.identity.template_name == "TestBuilding")
         .collect::<Vec<_>>();
     tiles.sort_by(|a, b| a.get_position().x.total_cmp(&b.get_position().x));
     assert_eq!(tiles.len(), 2);
@@ -161,10 +161,10 @@ fn dozer_line_ordinary_scaffolds_use_one_constructor_in_selection_order() {
     assert_eq!(dozer_a_state.dozer_task_build_target(), Some(tiles[1].id));
     for tile in tiles {
         assert!(tile.status.under_construction);
-        assert_eq!(tile.health.current, 1.0);
-        assert_eq!(tile.construction.percent, 0.0);
-        assert_eq!(tile.construction.builder_id, Some(dozer_a));
-        assert_eq!(tile.producer_id, Some(dozer_a));
+        assert_eq!(tile.active_body_ledger.health.current, 1.0);
+        assert_eq!(tile.work.construction.percent, 0.0);
+        assert_eq!(tile.work.construction.builder_id, Some(dozer_a));
+        assert_eq!(tile.work.producer_id, Some(dozer_a));
     }
     assert_eq!(
         game_logic.get_player(0).unwrap().resources.supplies,
@@ -174,7 +174,7 @@ fn dozer_line_ordinary_scaffolds_use_one_constructor_in_selection_order() {
     let created_structures = game_logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.template_name == "TestBuilding")
+        .filter(|o| o.identity.template_name == "TestBuilding")
         .count();
     assert_eq!(created_structures, 2);
 }

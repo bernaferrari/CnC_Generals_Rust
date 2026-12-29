@@ -16,9 +16,9 @@ fn archive_round_trip_preserves_projectile_partition_and_object_lifecycle() {
         },
     ]
     .into_boxed_slice();
-    template.native_lifecycle_definitions = Some(definitions.clone());
+    template.modules.native_lifecycle_definitions = Some(definitions.clone());
     source
-        .templates
+        .definitions.templates
         .insert("LifecycleArchiveNative".to_string(), template);
     source.add_player(Player::new(0, Team::USA, "USA", true));
     let object_id = source
@@ -26,7 +26,7 @@ fn archive_round_trip_preserves_projectile_partition_and_object_lifecycle() {
         .expect("native lifecycle object");
     {
         let object = source.host_object_mut(object_id).expect("object");
-        object.native_lifecycle = Some(crate::game_logic::native_lifecycle::NativeLifecycleRuntime {
+        object.life.native_lifecycle = Some(crate::game_logic::native_lifecycle::NativeLifecycleRuntime {
             definitions: definitions.clone(),
             states: vec![crate::game_logic::native_lifecycle::NativeLifecycleState::Lifetime {
                 die_frame: LifecycleDeadline::from_frame(90),
@@ -34,10 +34,10 @@ fn archive_round_trip_preserves_projectile_partition_and_object_lifecycle() {
             }]
             .into_boxed_slice(),
         });
-        object.passengers.initial_transport_payload_created = false;
+        object.transit.passengers.initial_transport_payload_created = false;
     }
 
-    let projectile_id = source.combat_system.fire_projectile(
+    let projectile_id = source.weapons.combat_system.fire_projectile(
         Vec3::ZERO,
         Vec3::new(100.0, 0.0, 0.0),
         &crate::game_logic::Weapon::default(),
@@ -47,7 +47,7 @@ fn archive_round_trip_preserves_projectile_partition_and_object_lifecycle() {
     );
     {
         let projectile = source
-            .combat_system
+            .weapons.combat_system
             .projectile_mut(projectile_id)
             .expect("seeded projectile");
         projectile.position = Vec3::new(-0.0, f32::MIN_POSITIVE, 4.0);
@@ -101,12 +101,12 @@ fn archive_round_trip_preserves_projectile_partition_and_object_lifecycle() {
 
     let mut receiving = GameLogic::new();
     receiving.add_player(Player::new(0, Team::USA, "USA", true));
-    receiving.templates = source.templates.clone();
+    receiving.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
     let object = receiving.host_object(object_id).expect("restored object");
-    let runtime = object.native_lifecycle.as_ref().expect("restored lifecycle");
+    let runtime = object.life.native_lifecycle.as_ref().expect("restored lifecycle");
     assert_eq!(runtime.states.len(), 1);
     assert!(matches!(
         runtime.states[0],
@@ -115,8 +115,8 @@ fn archive_round_trip_preserves_projectile_partition_and_object_lifecycle() {
             active: true,
         } if die_frame.frame() == 90
     ));
-    assert!(!object.passengers.initial_transport_payload_created);
-    let restored = receiving.combat_system.projectiles_snapshot();
+    assert!(!object.transit.passengers.initial_transport_payload_created);
+    let restored = receiving.weapons.combat_system.projectiles_snapshot();
     assert_eq!(restored.len(), 1);
     assert_eq!(restored[0].position.x.to_bits(), (-0.0f32).to_bits());
     assert_eq!(restored[0].position.y.to_bits(), f32::MIN_POSITIVE.to_bits());
@@ -142,9 +142,9 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
     source.add_player(Player::new(0, Team::USA, "USA", true));
 
     let mut death_template = ThingTemplate::new("ArchiveHelicopter");
-    death_template.body_kind = Some(crate::game_logic::thing::BodyKind::Active);
+    death_template.body.body_kind = Some(crate::game_logic::thing::BodyKind::Active);
     death_template.set_health(100.0);
-    death_template.native_die_declarations = Some(
+    death_template.modules.native_die_declarations = Some(
         crate::game_logic::native_die_definition::bind(&[
             crate::assets::ini_parser::BehaviorModuleDefinition {
                 class_name: "HelicopterSlowDeathBehavior".into(),
@@ -157,7 +157,7 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
         .into_boxed_slice(),
     );
     source
-        .templates
+        .definitions.templates
         .insert("ArchiveHelicopter".to_string(), death_template);
     let slow_id = source
         .create_object("ArchiveHelicopter", Team::USA, Vec3::ZERO)
@@ -169,7 +169,7 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
     let mut power_template = ThingTemplate::new("ArchivePower");
     power_template.set_health(100.0);
     power_template
-        .special_power_modules
+        .powers.special_power_modules
         .push(crate::game_logic::SpecialPowerModuleMetadata {
             source_index: 3,
             module_tag: Some("ArchivePowerModule".into()),
@@ -189,7 +189,7 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
             reference_object: None,
 });
     source
-        .templates
+        .definitions.templates
         .insert("ArchivePower".to_string(), power_template);
     let power_id = source
         .create_object("ArchivePower", Team::USA, Vec3::new(40.0, 0.0, 0.0))
@@ -209,7 +209,7 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
     {
         let object = source.host_object_mut(slow_id).expect("slow-death object");
         let flight = object
-            .native_die_runtime
+            .life.native_die_runtime
             .slow_death
             .as_mut()
             .expect("seeded slow death")
@@ -245,10 +245,10 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
         object.pause_special_power_countdown(&SpecialPowerType::ParticleCannon, true);
         object.pause_special_power_countdown(&SpecialPowerType::ParticleCannon, true);
         object.set_special_power_ready_seconds(&SpecialPowerType::SpySatellite, f32::MIN_POSITIVE);
-        object.special_powers.paused.insert(SpecialPowerType::SpySatellite, 16_777_219);
-        object.special_powers.authored_special_power_timers.get_mut(&3).unwrap().1 = 16_777_217;
-        object.special_powers.authored_public_timer_registered.insert(3);
-        object.special_powers.authored_public_timer_hidden_by_science.insert(3);
+        object.abilities.special_powers.paused.insert(SpecialPowerType::SpySatellite, 16_777_219);
+        object.abilities.special_powers.authored_special_power_timers.get_mut(&3).unwrap().1 = 16_777_217;
+        object.abilities.special_powers.authored_public_timer_registered.insert(3);
+        object.abilities.special_powers.authored_public_timer_hidden_by_science.insert(3);
     }
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -296,7 +296,7 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
 
     let mut receiving = GameLogic::new();
     receiving.add_player(Player::new(0, Team::USA, "USA", true));
-    receiving.templates = source.templates.clone();
+    receiving.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
@@ -304,7 +304,7 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
         .host_object(slow_id)
         .expect("restored slow-death object");
     let restored_flight = restored_slow
-        .native_die_runtime
+        .life.native_die_runtime
         .slow_death
         .expect("restored slow death")
         .helicopter
@@ -344,26 +344,26 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
         .expect("restored power object");
     assert_eq!(
         power
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .get(&SpecialPowerType::SpySatellite)
             .map(|value| value.to_bits()),
         Some(f32::MIN_POSITIVE.to_bits())
     );
     assert_eq!(
         power
-            .special_powers.paused
+            .abilities.special_powers.paused
             .get(&SpecialPowerType::SpySatellite),
         Some(&16_777_219)
     );
     assert_eq!(
         power
-            .special_powers.authored_special_power_timers
+            .abilities.special_powers.authored_special_power_timers
             .get(&3)
             .map(|(remaining, paused)| { (remaining.to_bits(), *paused) }),
         Some((12.5f32.to_bits(), 16_777_217))
     );
-    assert!(power.special_powers.authored_public_timer_registered.contains(&3));
-    assert!(power.special_powers.authored_public_timer_hidden_by_science.contains(&3));
+    assert!(power.abilities.special_powers.authored_public_timer_registered.contains(&3));
+    assert!(power.abilities.special_powers.authored_public_timer_hidden_by_science.contains(&3));
 }
 
 #[test]
@@ -375,7 +375,7 @@ fn btry_archive_round_trip_uses_typed_record_without_legacy_frame() {
         "ArchiveBoobyCharge",
     ] {
         source
-            .templates
+            .definitions.templates
             .insert(name.to_string(), ThingTemplate::new(name));
     }
     source.add_player(Player::new(0, Team::GLA, "GLA", true));
@@ -457,7 +457,7 @@ fn btry_archive_round_trip_uses_typed_record_without_legacy_frame() {
 
     let mut receiving = GameLogic::new();
     receiving.add_player(Player::new(0, Team::GLA, "GLA", true));
-    receiving.templates = source.templates.clone();
+    receiving.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();

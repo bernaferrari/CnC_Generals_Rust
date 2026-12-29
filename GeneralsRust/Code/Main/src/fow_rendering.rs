@@ -93,7 +93,7 @@ impl<'a> ObjectShroudFrame<'a> {
     pub(crate) fn object_status(&self, object: &crate::game_logic::Object) -> ObjectShroudStatus {
         match self.status(object.id) {
             ObjectShroudStatus::Fogged | ObjectShroudStatus::Shrouded
-                if (object.loose.is_some() && object.is_kind_of(crate::game_logic::KindOf::Hulk)
+                if (object.motion.loose.is_some() && object.is_kind_of(crate::game_logic::KindOf::Hulk)
                     || self.keep_fallen && object.is_kind_of(crate::game_logic::KindOf::Infantry) && !object.is_alive())
                     && self.explored_at(object) =>
             {
@@ -511,13 +511,13 @@ impl ProjectedShroudMetadata {
         border_alpha_override: Option<u8>,
     ) -> Self {
         Self {
-            shroud_color_rgb: global.shroud_color.map(Self::color_channel_to_u8),
-            clear_alpha: global.clear_alpha,
-            fog_alpha: global.fog_alpha,
-            shroud_alpha: global.shroud_alpha,
+            shroud_color_rgb: global.hud.shroud_color.map(Self::color_channel_to_u8),
+            clear_alpha: global.hud.clear_alpha,
+            fog_alpha: global.hud.fog_alpha,
+            shroud_alpha: global.hud.shroud_alpha,
             // C++ initializes the border to ShroudAlpha and changes it only
             // through `setBorderShroudLevel` script actions.
-            border_alpha: border_alpha_override.unwrap_or(global.shroud_alpha),
+            border_alpha: border_alpha_override.unwrap_or(global.hud.shroud_alpha),
         }
     }
 
@@ -1400,7 +1400,7 @@ mod tests {
     #[test]
     fn projected_shroud_metadata_freezes_script_border_override_without_weakening_shroud_minimum() {
         let mut global = game_engine::common::global_data::GlobalData::default();
-        global.shroud_alpha = 32;
+        global.hud.shroud_alpha = 32;
 
         let default_border = ProjectedShroudMetadata::from_global_data(&global);
         assert_eq!(default_border.border_alpha, 32);

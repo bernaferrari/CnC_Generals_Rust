@@ -10,33 +10,33 @@ impl CnCGameEngine {
         self.native_bar_visible()
             && self.modern_production_enabled()
             && self.lookat_input_enabled()
-            && !self.game_client.diplomacy().is_active()
-            && !self.control_bar.get_science_state().is_visible
-            && self.pending_map_command.is_none()
-            && self.pending_structure_placement.is_none()
+            && !self.control.game_client.diplomacy().is_active()
+            && !self.control.control_bar.get_science_state().is_visible
+            && self.orders.pending_map_command.is_none()
+            && self.orders.pending_structure_placement.is_none()
             && !self
-                .game_client
+                .control.game_client
                 .in_game_ui_subsystem()
                 .is_some_and(|ui| ui.is_in_attack_move_to_mode())
     }
 
     pub(in crate::cnc_game_engine) fn toggle_alert_history(&mut self) {
         if self.can_inspect_alerts()
-            && let Some(host) = self.gpui_menu.as_mut()
+            && let Some(host) = self.application.gpui_menu.as_mut()
         {
             host.alert_history.open = !host.alert_history.open;
         }
     }
 
     fn visit_alert(&mut self, epoch: u64, target: ObjectId, rebuild: bool) {
-        if epoch != self.host_direct_visual_world_epoch || !self.can_inspect_alerts() {
+        if epoch != self.render.host_direct_visual_world_epoch || !self.can_inspect_alerts() {
             return;
         }
         let Some(frame) = self.last_presentation_frame.as_deref() else {
             return;
         };
         let Some(history) = self
-            .gpui_menu
+            .application.gpui_menu
             .as_ref()
             .map(|h| &h.alert_history)
             .filter(|h| h.open && h.current(epoch, frame))
@@ -57,7 +57,7 @@ impl CnCGameEngine {
                 return;
             }
         }
-        if let Some(host) = self.gpui_menu.as_mut() {
+        if let Some(host) = self.application.gpui_menu.as_mut() {
             host.alert_history.open = false;
             host.alert_history.rebuilding = rebuild.then_some(target);
         }
@@ -75,12 +75,12 @@ impl GeneralsGpuiHostView {
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let engine = self.engine.as_ref()?;
-        let history = &engine.gpui_menu.as_ref()?.alert_history;
+        let history = &engine.application.gpui_menu.as_ref()?.alert_history;
         if !history.open && history.rebuilding.is_none() {
             return None;
         }
         let frame = engine.last_presentation_frame.as_deref()?;
-        let epoch = engine.host_direct_visual_world_epoch;
+        let epoch = engine.render.host_direct_visual_world_epoch;
         if !history.current(epoch, frame) || !engine.modern_production_enabled() {
             return None;
         }
@@ -91,7 +91,7 @@ impl GeneralsGpuiHostView {
         let panel_width = (width - side.map_or(0., |s| s.width) - 24.).min(310.);
         let room = height
             - side.map_or_else(
-                || engine.control_bar.native_panel_height(width) + 42.,
+                || engine.control.control_bar.native_panel_height(width) + 42.,
                 |_| 12.,
             )
             - 66.;
@@ -111,7 +111,7 @@ impl GeneralsGpuiHostView {
             let target = entry.target;
             let rebuilding = history.rebuilding == Some(target)
                 && engine
-                    .pending_structure_placement
+                    .orders.pending_structure_placement
                     .as_ref()
                     .is_some_and(|p| p.template == entry.template);
             if !show_list && !rebuilding {
@@ -290,7 +290,7 @@ impl GeneralsGpuiHostView {
                                     .child("Close")
                                     .on_click(cx.listener(|view, _, _, cx| {
                                         if let Some(h) =
-                                            view.engine.as_mut().and_then(|e| e.gpui_menu.as_mut())
+                                            view.engine.as_mut().and_then(|e| e.application.gpui_menu.as_mut())
                                         {
                                             h.alert_history.open = false;
                                         }

@@ -252,17 +252,17 @@ impl<'a> CommandExecutor<'a> {
         for (unit_id, _) in ordered {
             let contain_owner = self.game_logic.redirected_containment_owner(unit_id);
             let (may_fire, helix_rider) = self.game_logic.host_object(contain_owner).map(|owner| {
-                let nested = ((owner.is_overlord_style_container() || owner.passengers.is_helix_transport)
-                    && owner.contained_by.is_some())
-                    || owner.contained_by.and_then(|id| self.game_logic.host_object(id))
-                        .is_some_and(|outer| outer.is_overlord_style_container() && outer.contained_by.is_some());
+                let nested = ((owner.is_overlord_style_container() || owner.transit.passengers.is_helix_transport)
+                    && owner.transit.contained_by.is_some())
+                    || owner.transit.contained_by.and_then(|id| self.game_logic.host_object(id))
+                        .is_some_and(|outer| outer.is_overlord_style_container() && outer.transit.contained_by.is_some());
                 let ordinary = !nested && if owner.is_garrison_contain() {
                     !owner.is_subdued_disabled()
                 } else {
-                    owner.passengers.passengers_allowed_to_fire
+                    owner.transit.passengers.passengers_allowed_to_fire
                 };
-                let rider = if owner.passengers.is_helix_transport && owner.contained_by.is_none() {
-                    owner.passengers.overlord_portable_occupant
+                let rider = if owner.transit.passengers.is_helix_transport && owner.transit.contained_by.is_none() {
+                    owner.transit.passengers.overlord_portable_occupant
                 } else {
                     None
                 };
@@ -472,17 +472,17 @@ impl<'a> CommandExecutor<'a> {
             let contain_owner = self.game_logic.redirected_containment_owner(unit_id);
             let (may_fire, helix_rider) = self.game_logic.host_object(contain_owner)
                 .map(|owner| {
-                    let nested = ((owner.is_overlord_style_container() || owner.passengers.is_helix_transport)
-                        && owner.contained_by.is_some())
-                        || owner.contained_by.and_then(|id| self.game_logic.host_object(id))
-                            .is_some_and(|outer| outer.is_overlord_style_container() && outer.contained_by.is_some());
+                    let nested = ((owner.is_overlord_style_container() || owner.transit.passengers.is_helix_transport)
+                        && owner.transit.contained_by.is_some())
+                        || owner.transit.contained_by.and_then(|id| self.game_logic.host_object(id))
+                            .is_some_and(|outer| outer.is_overlord_style_container() && outer.transit.contained_by.is_some());
                     let ordinary = !nested && if owner.is_garrison_contain() {
                         !owner.is_subdued_disabled()
                     } else {
-                        owner.passengers.passengers_allowed_to_fire
+                        owner.transit.passengers.passengers_allowed_to_fire
                     };
-                    let rider = if owner.passengers.is_helix_transport && owner.contained_by.is_none() {
-                        owner.passengers.overlord_portable_occupant
+                    let rider = if owner.transit.passengers.is_helix_transport && owner.transit.contained_by.is_none() {
+                        owner.transit.passengers.overlord_portable_occupant
                     } else {
                         None
                     };
@@ -523,13 +523,13 @@ impl<'a> CommandExecutor<'a> {
 
             // C++ sends the parent's attack position to each locked spawn in
             // m_spawnIDs order, before ordering the parent itself.
-            let owner_birth = self.game_logic.host_object(unit_id).map(|owner| owner.visual_object_generation);
+            let owner_birth = self.game_logic.host_object(unit_id).map(|owner| owner.display.visual_object_generation);
             let epoch = self.game_logic.host_visual_world_epoch();
             let children = self
                 .game_logic
                 .host_object(unit_id)
                 .filter(|owner| GameLogic::spawn_behavior_orders_slaves(owner))
-                .map(|owner| owner.spawn_behavior.child_births())
+                .map(|owner| owner.life.spawn_behavior.child_births())
                 .unwrap_or_default();
             for (child_id, birth) in children {
                 if !owner_birth.is_some_and(|birth| self.game_logic.spawn_identity_matches(unit_id, birth, epoch)) { break; }
@@ -539,7 +539,7 @@ impl<'a> CommandExecutor<'a> {
                     .zip(self.game_logic.host_object(child_id))
                     .is_some_and(|(owner, child)| {
                         owner.spawn_behavior_child_birth_matches(child_id, &birth, child)
-                            && owner.spawn_behavior.contains_child(child_id, &birth)
+                            && owner.life.spawn_behavior.contains_child(child_id, &birth)
                             && child.has_ai_update_interface()
                     });
                 if admitted
@@ -571,11 +571,11 @@ impl<'a> CommandExecutor<'a> {
                 && self
                     .game_logic
                     .host_object(unit_id)
-                    .is_some_and(|unit| unit.target.is_some());
+                    .is_some_and(|unit| unit.targeting.target.is_some());
             let ground_goal = self
                 .game_logic
                 .host_object(unit_id)
-                .and_then(|unit| unit.target_location)
+                .and_then(|unit| unit.targeting.target_location)
                 .unwrap_or(attack_pos);
             let need_approach = if !has_ai || target_is_object {
                 None
@@ -586,7 +586,7 @@ impl<'a> CommandExecutor<'a> {
                     }
                     let pos = unit.get_position();
                     let dist = (pos.x - ground_goal.x).hypot(pos.z - ground_goal.z);
-                    let range = unit.weapon.as_ref().map(|w| w.range).unwrap_or(50.0);
+                    let range = unit.armament.weapon.as_ref().map(|w| w.range).unwrap_or(50.0);
                     if dist > range.max(20.0) {
                         Some(ground_goal)
                     } else {
@@ -637,12 +637,12 @@ impl<'a> CommandExecutor<'a> {
             let (can, vision, weapon_r, movable) = match self.game_logic.host_object(unit_id) {
                 Some(unit) if self.game_logic.host_unit_can_guard(unit_id) => {
                     let wr = unit
-                        .weapon
+                        .armament.weapon
                         .as_ref()
                         .map(|w| w.range)
-                        .or_else(|| unit.secondary_weapon.as_ref().map(|w| w.range))
+                        .or_else(|| unit.armament.secondary_weapon.as_deref().map(|w| w.range))
                         .unwrap_or(0.0);
-                    (true, unit.vision.vision_range, wr, unit.can_move())
+                    (true, unit.sensors.vision.vision_range, wr, unit.can_move())
                 }
                 _ => (false, 0.0, 0.0, false),
             };
@@ -963,7 +963,7 @@ impl crate::game_logic::GameLogic {
             .filter(|(_, candidate)| candidate.team == faction && candidate.is_alive())
             .min_by_key(|(id, _)| **id)
             .map(|(_, candidate)| {
-                let name = candidate.team_instance_name.trim();
+                let name = candidate.identity.team_instance_name.trim();
                 if name.is_empty() {
                     self.default_host_team_instance_name(candidate.owner_player_id, candidate.team)
                 } else {
@@ -1035,7 +1035,7 @@ impl crate::game_logic::GameLogic {
         let origin = me.get_position();
         let owner_pid = me.owner_player_id;
         let attitude = me.ai_attitude();
-        let last_dmg = me.damage.last_damage_source;
+        let last_dmg = me.condition.damage.last_damage_source;
 
         let is_ai_controller = owner_pid
             .map(|pid| !self.is_local_player(pid))
@@ -1065,7 +1065,7 @@ impl crate::game_logic::GameLogic {
                     return None;
                 }
                 let hi = live.len().saturating_sub(1) as i32;
-                let idx = self.logic_random.next_int(0, hi) as usize;
+                let idx = self.timing.logic_random.next_int(0, hi) as usize;
                 live.get(idx).map(|(id, _, _)| *id)
             }
             AIDifficulty::Medium => {
@@ -1118,10 +1118,10 @@ impl crate::game_logic::GameLogic {
                 rosters.insert(raw_team_name.to_owned(), AttackRoster::read(self, &name));
             }
             let roster = &rosters[raw_team_name];
-            if o.target.is_some_and(|id| roster.contains(id)) {
+            if o.targeting.target.is_some_and(|id| roster.contains(id)) {
                 continue;
             }
-            let shots = o.firing.max_shots_to_fire;
+            let shots = o.armament.firing.max_shots_to_fire;
             let from_player = self.attack_team_cmd_from_player(id);
             if let Some(tid) = self.pick_squad_member(id, roster, from_player, force_normal) {
                 let tag = o.orders.attack_priority_set.clone().unwrap_or_default();
@@ -1137,7 +1137,7 @@ impl crate::game_logic::GameLogic {
                     ));
                     unit.set_ai_state(
                         AIState::Idle,
-                        self.frame,
+                        self.timing.frame,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
                     unit.orders.attack_priority_set = None;
@@ -1241,9 +1241,9 @@ impl crate::game_logic::GameLogic {
             };
             let from_player = o.orders.last_command_source == HUNT_CMD_FROM_PLAYER;
             let victim = self.find_attack_area_victim(
-                id, center, radius, polygon.as_ref(), from_player, o.target,
+                id, center, radius, polygon.as_ref(), from_player, o.targeting.target,
             );
-            if victim != o.target {
+            if victim != o.targeting.target {
                 jobs.push((id, victim, from_player, tag.to_owned()));
             }
         }

@@ -12,7 +12,7 @@ fn exact_waypoint_path_sets_exact_flag_and_path() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("EX_V".to_string(), tpl);
+    logic.definitions.templates.insert("EX_V".to_string(), tpl);
     let id = logic.create_object("EX_V", Team::USA, Vec3::ZERO).unwrap();
     let wps = vec![
         Vec3::new(10.0, 0.0, 0.0),
@@ -25,7 +25,7 @@ fn exact_waypoint_path_sets_exact_flag_and_path() {
             exec.execute_follow_waypoint_path(&[id], &wps, true, false).unwrap() == CommandResult::Success);
     }
     let u = logic.host_object(id).unwrap();
-    assert!(u.navigation.is_exact_path, "exact follow must stamp is_exact_path");
+    assert!(u.motion.navigation.is_exact_path, "exact follow must stamp is_exact_path");
     assert!(
         u.movement.path.len() >= 2,
         "exact path keeps waypoints: {:?}",
@@ -56,7 +56,7 @@ fn group_speed_ignores_really_damaged_and_picks_leader() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("GS_V".to_string(), tpl);
+    logic.definitions.templates.insert("GS_V".to_string(), tpl);
     let healthy = logic
         .create_object("GS_V", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -70,7 +70,7 @@ fn group_speed_ignores_really_damaged_and_picks_leader() {
         let h = logic.host_object_mut(healthy).unwrap();
         h.movement.max_speed = 40.0;
         h.movement.max_speed_damaged = 20.0;
-        assert_eq!(h.body_damage_state, BodyDamageType::Pristine);
+        assert_eq!(h.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
     }
     {
         let d = logic.host_object_mut(damaged).unwrap();
@@ -79,21 +79,21 @@ fn group_speed_ignores_really_damaged_and_picks_leader() {
         // C++ ActiveBody::internalChangeHealth updates the canonical damage
         // state. Refreshing presentation bits is not a health operation.
         d.internal_change_health(-90.0);
-        assert_eq!(d.body_damage_state, BodyDamageType::ReallyDamaged);
+        assert_eq!(d.active_body_ledger.body_damage_state, BodyDamageType::ReallyDamaged);
     }
     {
         let s = logic.host_object_mut(slow_healthy).unwrap();
         s.movement.max_speed = 20.0;
         s.movement.max_speed_damaged = 10.0;
-        assert_eq!(s.body_damage_state, BodyDamageType::Pristine);
+        assert_eq!(s.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
         // SAME_CURRENTHEALTH does not recalculate C++ m_curDamageState.
         // A ratio-derived cache would wrongly exclude this healthy leader.
         s.set_body_max_health_with_mode(
             1000.0,
             crate::game_logic::object::MaxHealthChange::KeepCurrent,
         );
-        assert_eq!(s.health.current, 100.0);
-        assert_eq!(s.body_damage_state, BodyDamageType::Pristine);
+        assert_eq!(s.active_body_ledger.health.current, 100.0);
+        assert_eq!(s.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
     }
     let exec = CommandExecutor::new(&mut logic, 0);
     let spd = exec.group_speed(&[healthy, damaged, slow_healthy]);
@@ -118,19 +118,19 @@ fn effective_max_speed_uses_damaged_locomotor() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("ES_V".to_string(), tpl);
+    logic.definitions.templates.insert("ES_V".to_string(), tpl);
     let id = logic.create_object("ES_V", Team::USA, Vec3::ZERO).unwrap();
     {
         let o = logic.host_object_mut(id).unwrap();
         o.movement.max_speed = 30.0;
         o.movement.max_speed_damaged = 12.0;
 
-        assert_eq!(o.body_damage_state, BodyDamageType::Pristine);
+        assert_eq!(o.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
         assert!((o.effective_max_speed() - 30.0).abs() < 0.01);
         o.internal_change_health(-90.0);
-        assert_eq!(o.previous_health, 100.0);
-        assert_eq!(o.health.current, 10.0);
-        assert_eq!(o.body_damage_state, BodyDamageType::ReallyDamaged);
+        assert_eq!(o.active_body_ledger.previous_health, 100.0);
+        assert_eq!(o.active_body_ledger.health.current, 10.0);
+        assert_eq!(o.active_body_ledger.body_damage_state, BodyDamageType::ReallyDamaged);
         assert!(
             (o.effective_max_speed() - 12.0).abs() < 0.01,
             "really damaged uses max_speed_damaged"
@@ -150,13 +150,13 @@ fn group_all_ids_and_attitude() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("GID_V".to_string(), tpl);
+    logic.definitions.templates.insert("GID_V".to_string(), tpl);
     let a = logic.create_object("GID_V", Team::USA, Vec3::ZERO).unwrap();
     let b = logic
         .create_object("GID_V", Team::USA, Vec3::new(10.0, 0.0, 0.0))
         .unwrap();
     // Kill b
-    logic.host_object_mut(b).unwrap().health.current = 0.0;
+    logic.host_object_mut(b).unwrap().active_body_ledger.health.current = 0.0;
     let exec = CommandExecutor::new(&mut logic, 0);
     assert_eq!(exec.group_all_ids(&[a, b]), vec![a]);
     assert_eq!(exec.group_count(&[a, b]), 1);
@@ -176,7 +176,7 @@ fn attack_move_sets_max_shots_and_path_flag() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("AM_V".to_string(), tpl);
+    logic.definitions.templates.insert("AM_V".to_string(), tpl);
     let id = logic.create_object("AM_V", Team::USA, Vec3::ZERO).unwrap();
     {
         let o = logic.host_object_mut(id).unwrap();
@@ -197,8 +197,8 @@ fn attack_move_sets_max_shots_and_path_flag() {
     }
     let u = logic.host_object(id).unwrap();
     assert_eq!(u.ai_state(), AIState::AttackMoving);
-    assert!(!u.navigation.is_attack_path);
-    assert_eq!(u.firing.max_shots_to_fire, 5);
+    assert!(!u.motion.navigation.is_attack_path);
+    assert_eq!(u.armament.firing.max_shots_to_fire, 5);
     assert!(u.auto_acquire_when_idle());
 }
 
@@ -214,7 +214,7 @@ fn group_geometry_and_formation_move() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("GG_V".to_string(), tpl);
+    logic.definitions.templates.insert("GG_V".to_string(), tpl);
     let a = logic
         .create_object("GG_V", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -271,7 +271,7 @@ fn follow_path_alias_paths_units() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("FP_V".to_string(), tpl);
+    logic.definitions.templates.insert("FP_V".to_string(), tpl);
     let id = logic.create_object("FP_V", Team::USA, Vec3::ZERO).unwrap();
     let path = vec![Vec3::new(10.0, 0.0, 0.0), Vec3::new(50.0, 0.0, 0.0)];
     {
@@ -297,7 +297,7 @@ fn group_ownership_filter_and_center() {
         tpl.add_kind_of(KindOf::Vehicle);
         tpl.add_kind_of(KindOf::Selectable);
         tpl.set_health(100.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
         let _ = team;
     }
     let u = logic
@@ -332,7 +332,7 @@ fn special_power_at_location_wrapper() {
     tpl.add_kind_of(KindOf::Structure);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(500.0);
-    logic.templates.insert("SP_L".to_string(), tpl);
+    logic.definitions.templates.insert("SP_L".to_string(), tpl);
     let id = logic.create_object("SP_L", Team::USA, Vec3::ZERO).unwrap();
     {
         let mut exec = CommandExecutor::new(&mut logic, 0);
@@ -358,7 +358,7 @@ fn guard_area_stamps_radius() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("GA_V".to_string(), tpl);
+    logic.definitions.templates.insert("GA_V".to_string(), tpl);
     let id = logic.create_object("GA_V", Team::USA, Vec3::ZERO).unwrap();
     {
         let mut exec = CommandExecutor::new(&mut logic, 0);
@@ -386,7 +386,7 @@ fn group_idle_busy_dead_queries() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("GQ_V".to_string(), tpl);
+    logic.definitions.templates.insert("GQ_V".to_string(), tpl);
     let a = logic.create_object("GQ_V", Team::USA, Vec3::ZERO).unwrap();
     let b = logic
         .create_object("GQ_V", Team::USA, Vec3::new(10.0, 0.0, 0.0))
@@ -397,7 +397,7 @@ fn group_idle_busy_dead_queries() {
         assert!(!exec.group_is_busy(&[a, b]));
         assert!(!exec.group_is_ai_dead(&[a, b]));
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     logic.host_object_mut(a).unwrap().set_ai_state(
         AIState::Moving,
         frame,
@@ -418,8 +418,8 @@ fn group_idle_busy_dead_queries() {
         let exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.group_is_busy(&[a, b]));
     }
-    logic.host_object_mut(a).unwrap().health.current = 0.0;
-    logic.host_object_mut(b).unwrap().health.current = 0.0;
+    logic.host_object_mut(a).unwrap().active_body_ledger.health.current = 0.0;
+    logic.host_object_mut(b).unwrap().active_body_ledger.health.current = 0.0;
     // mark dead properly if needed
     for id in [a, b] {
         if let Some(o) = logic.host_object_mut(id) {
@@ -445,7 +445,7 @@ fn attack_follow_waypoint_uses_move_path_until_combat_acquisition() {
     tpl.add_kind_of(KindOf::Selectable);
     tpl.add_kind_of(KindOf::Attackable);
     tpl.set_health(200.0);
-    logic.templates.insert("AF_V".to_string(), tpl);
+    logic.definitions.templates.insert("AF_V".to_string(), tpl);
     let id = logic.create_object("AF_V", Team::USA, Vec3::ZERO).unwrap();
     {
         let u = logic.host_object_mut(id).unwrap();
@@ -469,7 +469,7 @@ fn attack_follow_waypoint_uses_move_path_until_combat_acquisition() {
     // AIUpdate::requestPath clears m_isAttackPath (AIUpdate.cpp:472).
     // Combat acquisition later requests a victim-specific attack path.
     assert!(
-        !u.navigation.is_attack_path,
+        !u.motion.navigation.is_attack_path,
         "following is not a victim-specific attack path"
     );
     assert_eq!(u.ai_state(), AIState::AttackMoving);
@@ -477,6 +477,6 @@ fn attack_follow_waypoint_uses_move_path_until_combat_acquisition() {
         !u.movement.path.is_empty(),
         "attack-follow installs a route"
     );
-    assert_eq!(u.navigation.attack_move_retry_count, 5);
-    assert_eq!(u.navigation.attack_move_sleep_until, 0);
+    assert_eq!(u.motion.navigation.attack_move_retry_count, 5);
+    assert_eq!(u.motion.navigation.attack_move_sleep_until, 0);
 }

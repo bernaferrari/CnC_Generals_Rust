@@ -46,7 +46,7 @@ impl GameLogic {
             return Ok(());
         };
         let state = rider.ai_state();
-        let Some(container_id) = rider.target else {
+        let Some(container_id) = rider.targeting.target else {
             self.stop_entry(object_id);
             return Ok(());
         };
@@ -65,7 +65,7 @@ impl GameLogic {
             && self
                 .objects
                 .get(&container_id)
-                .is_some_and(|dock| dock.thing().template.dock_kind == DockKind::RailedTransport)
+                .is_some_and(|dock| dock.thing().template.docking.dock_kind == DockKind::RailedTransport)
         {
             return self.approach_rail_dock(object_id, container_id, can_move, effects);
         }
@@ -79,7 +79,7 @@ impl GameLogic {
         let Some(carrier) = self.objects.get(&entry.carrier) else {
             return Ok(());
         };
-        let reach = rider.selection_radius + carrier.selection_radius + 4.;
+        let reach = rider.display.selection_radius + carrier.display.selection_radius + 4.;
         if rider.get_position().distance(entry.position) > reach {
             if normal_enter {
                 self.path_approach_with_state_ignoring(
@@ -127,22 +127,22 @@ impl GameLogic {
         };
         let pilot_pos = pilot.get_position();
         let vehicle_pos = vehicle.get_position();
-        let enter_range = pilot.selection_radius + vehicle.selection_radius + 4.;
+        let enter_range = pilot.display.selection_radius + vehicle.display.selection_radius + 4.;
         if pilot.can_move() && pilot_pos.distance(vehicle_pos) > enter_range {
             // AIEnterState inherits AIInternalMoveToState's pending
             // request and only recomputes a usable path when blocked
             // or when the goal moved beyond the source tolerance.
             let should_repath = self.objects.lookup(&object_id).is_some_and(|pilot| {
-                if pilot.blocking.ignored_obstacle_id != Some(container_id) {
+                if pilot.motion.blocking.ignored_obstacle_id != Some(container_id) {
                     return true;
                 }
-                if pilot.navigation.waiting_for_path {
+                if pilot.motion.navigation.waiting_for_path {
                     return false;
                 }
                 const MIN_REPATH_FRAMES: u32 = 10;
-                let goal_moved = self.frame.saturating_sub(pilot.navigation.path_timestamp)
+                let goal_moved = self.timing.frame.saturating_sub(pilot.motion.navigation.path_timestamp)
                     > MIN_REPATH_FRAMES
-                    && pilot.navigation.requested_destination.is_none_or(|previous| {
+                    && pilot.motion.navigation.requested_destination.is_none_or(|previous| {
                         !crate::game_logic::is_same_position_residual(
                             pilot_pos,
                             previous,
@@ -150,8 +150,8 @@ impl GameLogic {
                         )
                     });
                 pilot.movement.path.is_empty()
-                    || pilot.blocking.is_blocked_and_stuck
-                    || pilot.blocking.num_frames_blocked > 2 * LOGIC_HZ
+                    || pilot.motion.blocking.is_blocked_and_stuck
+                    || pilot.motion.blocking.num_frames_blocked > 2 * LOGIC_HZ
                     || goal_moved
             });
             if should_repath {
@@ -170,8 +170,8 @@ impl GameLogic {
             return Ok(true);
         }
         let (pilot_team, pilot_owner_player_id, pilot_level) =
-            (pilot.team, pilot.owner_player_id, pilot.experience.level);
-        let health_bonus = self.combat_rules.veterancy_health_bonus;
+            (pilot.team, pilot.owner_player_id, pilot.veterancy.experience.level);
+        let health_bonus = self.rules.combat_rules.veterancy_health_bonus;
         let transferred = self
             .with_object_recrew_inputs(
                 container_id,
@@ -190,7 +190,7 @@ impl GameLogic {
                 },
             )
             .unwrap_or(false);
-        self.unit_abilities.usa_pilot.record_recrew(transferred);
+        self.special_ops.unit_abilities.usa_pilot.record_recrew(transferred);
         self.queue_audio_event(
             AudioEventRequest::new(crate::game_logic::host_usa_pilot::PILOT_RECREW_AUDIO)
                 .with_object(container_id)
@@ -218,10 +218,10 @@ impl GameLogic {
             return Ok(());
         };
         let vehicle_pos = vehicle.get_position();
-        let reach = rider.selection_radius + vehicle.selection_radius + 4.;
+        let reach = rider.display.selection_radius + vehicle.display.selection_radius + 4.;
         if rider.can_move() && rider.get_position().distance(vehicle_pos) > reach {
             if let Some(rider) = self.objects.get_mut(&object_id) {
-                rider.blocking.ignored_obstacle_id = Some(container_id);
+                rider.motion.blocking.ignored_obstacle_id = Some(container_id);
             }
             self.path_approach_with_state_ignoring(
                 object_id,
@@ -245,12 +245,12 @@ impl GameLogic {
         let Some(dock) = self.objects.get(&container_id) else {
             return Ok(());
         };
-        if dock.railed_dock.docking.is_some_and(|reference| {
+        if dock.transit.railed_dock.docking.is_some_and(|reference| {
             reference.id == object_id
                 && self
                     .objects
                     .get(&object_id)
-                    .is_some_and(|rider| rider.visual_object_generation == reference.generation)
+                    .is_some_and(|rider| rider.display.visual_object_generation == reference.generation)
         }) {
             return Ok(());
         }
@@ -259,7 +259,7 @@ impl GameLogic {
             return Ok(());
         }
         // AIDock cancels an active entry/dock move when the dock closes.
-        if !dock.railed_dock.dock_open {
+        if !dock.transit.railed_dock.dock_open {
             self.cancel_dock_reservation(object_id);
             return Ok(());
         }
@@ -304,9 +304,9 @@ impl GameLogic {
             && (self
                 .objects
                 .get(&object_id)
-                .is_some_and(|rider| rider.contained_by.is_some())
-                || self.infrastructure.tunnel_network.player_holding_unit(object_id).is_some()
-                || self.infrastructure.cave_system.index_holding_unit(object_id).is_some())
+                .is_some_and(|rider| rider.transit.contained_by.is_some())
+                || self.economy.infrastructure.tunnel_network.player_holding_unit(object_id).is_some()
+                || self.economy.infrastructure.cave_system.index_holding_unit(object_id).is_some())
         {
             return Ok(None);
         }
@@ -321,7 +321,7 @@ impl GameLogic {
             if let Some(rider) = self.objects.get_mut(&object_id) {
                 rider.set_ai_state(
                     AIState::Idle,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
@@ -349,7 +349,7 @@ impl GameLogic {
                 carrier.team,
             ))
         } else if carrier.is_cave_style_container() {
-            SeatPool::Cave(carrier.passengers.cave_index)
+            SeatPool::Cave(carrier.transit.passengers.cave_index)
         } else {
             SeatPool::Local
         };
@@ -373,7 +373,7 @@ impl GameLogic {
 
     fn transport_role(&self, carrier: &crate::game_logic::Object) -> TransportRole {
         if carrier
-            .contained_by
+            .transit.contained_by
             .is_some_and(|outer| self.redirected_containment_owner(outer) == carrier.id)
         {
             TransportRole::Bunker
@@ -439,8 +439,8 @@ impl GameLogic {
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<bool> {
         Ok(match entry.pool {
-            SeatPool::Tunnel(player) => self.infrastructure.tunnel_network.has_capacity(player),
-            SeatPool::Cave(index) => self.infrastructure.cave_system.has_capacity(index),
+            SeatPool::Tunnel(player) => self.economy.infrastructure.tunnel_network.has_capacity(player),
+            SeatPool::Cave(index) => self.economy.infrastructure.cave_system.has_capacity(index),
             SeatPool::Local => {
                 self.kick_other_controller_occupants_for_enter_with_effects(
                     entry.carrier,
@@ -470,7 +470,7 @@ impl GameLogic {
         } = entry;
         if normal_enter
             && self.objects.get(&container_id).is_some_and(|c| {
-                c.thing().template.contain_module.kind == ContainModuleKind::RiderChange
+                c.thing().template.transport.contain_module.kind == ContainModuleKind::RiderChange
             })
         {
             if !self.rider_change_enter_at_arrival_with_effects(object_id, container_id, effects)? {
@@ -490,7 +490,7 @@ impl GameLogic {
                 |c| {
                     let p = c.get_position();
                     let moving = c.status.moving;
-                    if let Some(ai) = c.chinook_ai.as_mut() {
+                    if let Some(ai) = c.aircraft.chinook_ai.as_mut() {
                         ai.pos = [p.x, p.z, p.y];
                         ai.wanting_enter_or_exit = true;
                         ai.parent_idle = !moving;
@@ -512,14 +512,14 @@ impl GameLogic {
 
         if normal_enter
             && self.objects.get(&container_id).is_some_and(|container| {
-                container.thing().template.contain_module.kind
+                container.thing().template.transport.contain_module.kind
                     == crate::game_logic::ContainModuleKind::RailedTransport
             })
         {
             let birth = self
                 .objects
                 .get(&object_id)
-                .map(|object| object.visual_object_generation);
+                .map(|object| object.display.visual_object_generation);
             let entered = if container_has_unit {
                 true
             } else {
@@ -530,18 +530,18 @@ impl GameLogic {
                 if let Some(object) = self
                     .objects
                     .get_mut(&object_id)
-                    .filter(|object| Some(object.visual_object_generation) == birth)
+                    .filter(|object| Some(object.display.visual_object_generation) == birth)
                 {
                     object.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                         &mut self.queued_audio_events,
                     ));
                     object.set_status_attacking(false);
-                    object.target_location = None;
+                    object.targeting.target_location = None;
                     object.set_status_force_attack(false);
-                    object.target = Some(container_id);
+                    object.targeting.target = Some(container_id);
                     object.set_ai_state(
                         AIState::Docked,
-                        self.frame,
+                        self.timing.frame,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
                     object.set_status_moving(false);
@@ -611,13 +611,13 @@ impl GameLogic {
         let (accepted, capture) = match entry.pool {
             SeatPool::Local => (true, None),
             SeatPool::Tunnel(player) => (
-                self.infrastructure.tunnel_network
+                self.economy.infrastructure.tunnel_network
                     .record_enter(player, object_id, container_id),
                 None,
             ),
             SeatPool::Cave(idx) => {
                 let (ok, ev) = self
-                    .infrastructure.cave_system
+                    .economy.infrastructure.cave_system
                     .record_enter(idx, object_id, container_id, team);
                 (ok, Some((idx, ev)))
             }
@@ -651,7 +651,7 @@ impl GameLogic {
             ..
         } = entry;
         let shared = !matches!(entry.pool, SeatPool::Local);
-        let tree_move_frame = self.frame;
+        let tree_move_frame = self.timing.frame;
         self.stamp_player_who_entered(container_id, object_id);
         if !shared {
             self.play_container_enter_sound(container_id, effects);
@@ -660,9 +660,9 @@ impl GameLogic {
         let container_is_heal_contain = self
             .objects
             .get(&container_id)
-            .is_some_and(|c| c.thing().template.contain_module.kind.is_heal_contain());
-        self.infrastructure.tunnel_network
-            .stamp_contained_by_frame(object_id, self.frame);
+            .is_some_and(|c| c.thing().template.transport.contain_module.kind.is_heal_contain());
+        self.economy.infrastructure.tunnel_network
+            .stamp_contained_by_frame(object_id, self.timing.frame);
 
         let enclosing_garrison = self
             .objects
@@ -674,24 +674,24 @@ impl GameLogic {
             .then(|| {
                 self.objects
                     .get(&container_id)
-                    .map(|c| c.visual_object_generation)
+                    .map(|c| c.display.visual_object_generation)
             })
             .flatten();
         if (transport_callback || shared) && container_birth.is_none() {
             return Ok(());
         }
-        let epoch = self.visual_world_epoch;
+        let epoch = self.view.visual_world_epoch;
         let occupant_owner = self.objects.get(&object_id).and_then(|o| o.owner_player_id);
         if let Some(obj) = self.objects.get_mut(&object_id) {
             obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));
             obj.set_status_attacking(false);
-            obj.target_location = None;
+            obj.targeting.target_location = None;
             obj.set_status_force_attack(false);
-            obj.target = Some(container_id);
+            obj.targeting.target = Some(container_id);
             let containment_actor_id = obj.id;
-            let callback_birth = container_birth.filter(|_| obj.contained_by != Some(container_id));
+            let callback_birth = container_birth.filter(|_| obj.transit.contained_by != Some(container_id));
             if callback_birth.is_some() {
                 if enclosing_garrison {
                     self.change_owned_containment_world_membership_with_track_effects(
@@ -764,7 +764,7 @@ impl GameLogic {
             {}
             obj.set_ai_state(
                 next_state,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             obj.set_status_moving(false);
@@ -803,7 +803,7 @@ impl GameLogic {
             self.record_garrison_enter();
             self.apply_garrison_contain_on_enter_with_effects(container_id, object_id, effects)?;
             if let Some(pid) = occupant_owner {
-                if let Some(player) = self.players.get_mut(&pid) {
+                if let Some(player) = self.roster.players.get_mut(&pid) {
                     player.selected_objects.retain(|id| *id != object_id);
                 }
             }

@@ -28,24 +28,24 @@ fn world() -> GameLogic {
     template.add_kind_of(KindOf::Vehicle);
     let mut object = Object::new(template, ObjectId(41), Team::USA);
     object.owner_player_id = Some(1);
-    object.selection_radius = 8.0;
-    object.collision.crusher_level = 2;
+    object.display.selection_radius = 8.0;
+    object.motion.collision.crusher_level = 2;
     object.set_velocity_per_tick(glam::Vec3::new(4.0, 0.0, 0.0));
     world.objects.insert(object.id, object);
-    world.frame = 37;
+    world.timing.frame = 37;
     world
         .host_trigger_world
         .lock()
         .unwrap()
         .set_current_frame(37);
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
         .init_shroud_grid(100.0, 100.0);
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -176,8 +176,8 @@ fn no_tree_motion_contact_marks_team_through_receiving_world_after_object_loan()
     };
     {
         let mut object = world.objects.get_mut(&ObjectId(41)).unwrap();
-        object.team_instance_name = "NoTreeContactTeam".into();
-        object.team_instance_id = Some(team_id);
+        object.identity.team_instance_name = "NoTreeContactTeam".into();
+        object.identity.team_instance_id = Some(team_id);
     }
     world
         .host_trigger_world
@@ -289,7 +289,7 @@ fn pose_placement_does_not_sweep_trees_across_the_map() {
         ..Default::default()
     };
     assert!(w.set_owned_object_position_with_effects(
-        ObjectId(41), glam::Vec3::new(95., 0., 95.), w.frame, &mut effects,
+        ObjectId(41), glam::Vec3::new(95., 0., 95.), w.timing.frame, &mut effects,
     ));
     assert_eq!(visual.tree_buffer_mut().trees()[0].topple_state, game_client::terrain::W3DToppleState::Upright);
 }

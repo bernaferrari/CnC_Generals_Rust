@@ -10,10 +10,10 @@ impl GameLogic {
     }
 
     pub(crate) fn redirected_containment_object<'a>(&'a self, outer: &'a Object) -> &'a Object {
-        if !outer.is_overlord_style_container() || !outer.passengers.overlord_redirection_active {
+        if !outer.is_overlord_style_container() || !outer.transit.passengers.overlord_redirection_active {
             return outer;
         }
-        let Some(child) = outer.occupants.first().copied() else {
+        let Some(child) = outer.transit.occupants.first().copied() else {
             return outer;
         };
         if child == outer.id {
@@ -21,8 +21,8 @@ impl GameLogic {
         }
         self.host_object(child)
             .filter(|object| {
-                object.contained_by == Some(outer.id)
-                    && object.thing().template.contain_module.kind != ContainModuleKind::None
+                object.transit.contained_by == Some(outer.id)
+                    && object.thing().template.transport.contain_module.kind != ContainModuleKind::None
             })
             .unwrap_or(outer)
     }
@@ -35,14 +35,14 @@ impl GameLogic {
 
     pub(super) fn owned_script_containment(&self, id: ObjectId) -> Option<ScriptContainmentStatus> {
         let object = self.host_object(id)?;
-        let metadata = &object.thing().template.contain_module;
+        let metadata = &object.thing().template.transport.contain_module;
         if object.is_overlord_style_container() {
             let child = self.redirected_containment_owner(id);
             if child != id {
                 return self.owned_script_containment(child);
             }
             return Some(ScriptContainmentStatus {
-                count: object.occupants.len() as u32,
+                count: object.transit.occupants.len() as u32,
                 max: crate::game_logic::host_overlord_addons::OVERLORD_CONTAIN_SLOTS as u32,
             });
         }
@@ -50,17 +50,17 @@ impl GameLogic {
             ContainModuleKind::Tunnel => {
                 let player = object
                     .owner_player_id
-                    .filter(|id| self.players.contains_key(id))?;
+                    .filter(|id| self.roster.players.contains_key(id))?;
                 (
-                    self.infrastructure.tunnel_network.contain_count(player),
-                    usize::try_from(self.infrastructure.tunnel_network.capacity()).unwrap_or(0),
+                    self.economy.infrastructure.tunnel_network.contain_count(player),
+                    usize::try_from(self.economy.infrastructure.tunnel_network.capacity()).unwrap_or(0),
                 )
             }
             ContainModuleKind::Cave => {
-                let index = self.infrastructure.cave_system.index_of(id)?;
+                let index = self.economy.infrastructure.cave_system.index_of(id)?;
                 (
-                    self.infrastructure.cave_system.contain_count(index),
-                    usize::try_from(self.infrastructure.cave_system.capacity()).unwrap_or(0),
+                    self.economy.infrastructure.cave_system.contain_count(index),
+                    usize::try_from(self.economy.infrastructure.cave_system.capacity()).unwrap_or(0),
                 )
             }
             ContainModuleKind::Garrison
@@ -72,7 +72,7 @@ impl GameLogic {
             | ContainModuleKind::RiderChange
             | ContainModuleKind::RailedTransport
             | ContainModuleKind::InternetHack => {
-                (object.contained_units().len(), object.passengers.max_transport)
+                (object.contained_units().len(), object.transit.passengers.max_transport)
             }
             ContainModuleKind::None => return None,
         };

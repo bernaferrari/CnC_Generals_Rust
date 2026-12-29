@@ -202,7 +202,7 @@ impl CnCGameEngine {
                 | LoadScreenKind::SinglePlayer
                 | LoadScreenKind::Challenge
         ) || !self
-            .gpui_menu
+            .application.gpui_menu
             .as_ref()
             .is_some_and(|host| host.in_process_mode && !host.classic_buttons)
         {
@@ -241,7 +241,7 @@ impl CnCGameEngine {
             local.name = context.local_general_name;
             local.strategy = context.local_general_features;
             local.portrait.name = context.local_general_portrait;
-            let store = self.game_client.ensure_game_text_store();
+            let store = self.control.game_client.ensure_game_text_store();
             {
                 let mut text = write_or_recover(&store);
                 for (index, slot) in context.slots.into_iter().enumerate() {
@@ -312,7 +312,7 @@ impl CnCGameEngine {
                 percent: 0,
             });
         }
-        let Some(host) = self.gpui_menu.as_mut() else {
+        let Some(host) = self.application.gpui_menu.as_mut() else {
             return false;
         };
         host.native_loading = Some(MenuScreen {
@@ -336,7 +336,7 @@ impl CnCGameEngine {
 
     pub(super) fn end_native_deployment(&mut self) -> bool {
         let Some(screen) = self
-            .gpui_menu
+            .application.gpui_menu
             .as_mut()
             .and_then(|host| host.native_loading.take())
         else {
@@ -350,7 +350,7 @@ impl CnCGameEngine {
             self.with_receiving_load_screen_audio(|runtime| {
                 game_client::gui::load_screen::end_windowless_mission_load(kind, runtime)
             });
-            if let Some(host) = self.gpui_menu.as_mut() {
+            if let Some(host) = self.application.gpui_menu.as_mut() {
                 host.loading_video.capture_native(kind, None);
             }
         } else if screen.layout == "multiplayerloadscreen.wnd" {
@@ -364,14 +364,14 @@ impl CnCGameEngine {
 
 impl CnCGameEngine {
     fn admitted_skirmish_load_screen_context(&mut self) -> Option<LoadScreenInitContext> {
-        let admission = self.game_logic.player_setup.initial_skirmish_admission.as_ref()?;
-        let store = self.game_client.ensure_game_text_store();
+        let admission = self.game_logic.definitions.player_setup.initial_skirmish_admission.as_ref()?;
+        let store = self.control.game_client.ensure_game_text_store();
         let mut text = write_or_recover(&store);
         Some(skirmish_load_screen_context(
             admission,
-            self.game_logic.player_setup.player_template_definitions.as_ref(),
-            self.game_logic.player_setup.multiplayer_definitions.as_deref(),
-            self.game_client.challenge_generals(),
+            self.game_logic.definitions.player_setup.player_template_definitions.as_ref(),
+            self.game_logic.definitions.player_setup.multiplayer_definitions.as_deref(),
+            self.control.game_client.challenge_generals(),
             |key| text.fetch_owned(key),
         ))
     }
@@ -407,7 +407,7 @@ impl CnCGameEngine {
         #[cfg(gpui_menu_native)]
         if result.is_ok()
             && let Some(restore) = self
-                .gpui_menu
+                .application.gpui_menu
                 .as_mut()
                 .and_then(|host| host.restore.as_mut())
         {

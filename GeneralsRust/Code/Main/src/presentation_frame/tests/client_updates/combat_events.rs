@@ -122,7 +122,7 @@ fn burton_detonate_button_gray_without_remote_charges() {
     let impostor = logic
         .create_object("RemoteC4Charge", Team::USA, glam::Vec3::new(8.0, 0.0, 0.0))
         .unwrap();
-    logic.host_object_mut(impostor).unwrap().producer_id = Some(burton_id);
+    logic.host_object_mut(impostor).unwrap().work.producer_id = Some(burton_id);
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let cmds = frame.unit_command_buttons();
@@ -144,7 +144,7 @@ fn burton_detonate_button_gray_without_remote_charges() {
 
     // Clear the stray's generic producer so the positive check below is an
     // independent regression on the real placement bond alone.
-    logic.host_object_mut(impostor).unwrap().producer_id = None;
+    logic.host_object_mut(impostor).unwrap().work.producer_id = None;
     let charge = logic
         .place_remote_demo_charge(
             Team::USA,
@@ -153,7 +153,7 @@ fn burton_detonate_button_gray_without_remote_charges() {
             None,
         )
         .expect("charge");
-    logic.host_object_mut(charge).unwrap().producer_id = None;
+    logic.host_object_mut(charge).unwrap().work.producer_id = None;
     // Rebuild the frame for local player 0.
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let cmds = frame.unit_command_buttons();
@@ -215,7 +215,7 @@ fn burton_detonate_button_gray_without_remote_charges() {
             None,
         )
         .expect("second charge");
-    logic.host_object_mut(charge2).unwrap().producer_id = None;
+    logic.host_object_mut(charge2).unwrap().work.producer_id = None;
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let cmds = frame.unit_command_buttons();
     let detonate = cmds.iter().find(|c| {
@@ -309,9 +309,9 @@ fn capture_building_button_uses_ready_and_in_use() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    ranger.capture_power = crate::game_logic::CapturePowerKind::Ranger;
+    ranger.capture.power = crate::game_logic::CapturePowerKind::Ranger;
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let id = logic
         .create_object("AmericaInfantryRanger", Team::USA, glam::Vec3::ZERO)

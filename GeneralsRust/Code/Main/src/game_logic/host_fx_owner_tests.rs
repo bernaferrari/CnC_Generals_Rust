@@ -98,7 +98,7 @@ fn world(
     let definition = parser.get_definition("FxOwnerUnit").unwrap();
     let mut template = ThingTemplate::new("FxOwnerUnit");
     template.set_authored_draw_models(definition.model_name.as_deref(), &definition.draw_modules);
-    logic.templates.insert(template.name.clone(), template);
+    logic.definitions.templates.insert(template.name.clone(), template);
     let primary = logic
         .create_object("FxOwnerUnit", Team::China, Vec3::new(x, 4.0, 12.0))
         .unwrap();
@@ -113,7 +113,7 @@ fn world(
 
 fn status(logic: &GameLogic, player: u32, object: ObjectId, value: ObjectShroudStatus) {
     logic
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -140,7 +140,7 @@ fn dispatch(
         GameLogic::observe_host_fx_object(
             object,
             logic.local_player_id(),
-            logic.world_services.shroud(),
+            logic.services.world_services.shroud(),
         )
     });
     let mut audio = ObserveAudio {
@@ -229,15 +229,15 @@ fn sound_without_native_sink_is_queued_on_the_receiving_session() {
         let environment = owner.observe_object_fx_environment_for(primary);
         let object = owner.objects.get(&primary).unwrap();
         GameLogic::with_object_fx_services(
-            &mut owner.session_view,
+            &mut owner.view.session_view,
             &mut owner.queued_audio_events,
             Some(0),
-            owner.world_services.shroud(),
+            owner.services.world_services.shroud(),
             &mut Default::default(),
             &environment,
-            owner.world_services.terrain(),
+            owner.services.world_services.terrain(),
             &owner.pathfinding_system.grid,
-            &owner.logic_random,
+            &owner.timing.logic_random,
             |effects| assert!(effects.object("FX_OwnerVisibility", object, None)),
         );
     });
@@ -314,7 +314,7 @@ fn object_fx_missing_local_player_fails_closed_and_unknown_status_keeps_host_pol
     let (catalog, events, observed) = install_fx();
     let (mut logic, primary, secondary) = world(0, 30.0, &catalog);
     logic
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -322,7 +322,7 @@ fn object_fx_missing_local_player_fails_closed_and_unknown_status_keeps_host_pol
     status(&logic, 0, secondary, ObjectShroudStatus::Shrouded);
     assert!(
         logic
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .unwrap()
@@ -409,7 +409,7 @@ fn install_session_shake_definition(name: &str) -> game_client::fx_list::FXListS
 }
 
 fn reveal_fx_positions(world: &GameLogic, player: u32) {
-    let mut shroud = world.world_services.shroud().lock().unwrap();
+    let mut shroud = world.services.world_services.shroud().lock().unwrap();
     shroud.init_shroud_grid(256.0, 256.0);
     shroud.reveal_map_for_player_permanently(player).unwrap();
 }
@@ -422,14 +422,14 @@ fn authored_fx_observes_canonical_session_target_and_not_foreign_tactical_view()
         || {
             let catalog = install_session_shake_definition("FX_SessionViewOwner");
             let rules = game_engine::common::global_data::read().clone();
-            assert!(rules.shake_normal_intensity > 0.0 && rules.max_shake_range > 0.0);
+            assert!(rules.shake.shake_normal_intensity > 0.0 && rules.shake.max_shake_range > 0.0);
             let (mut left, id, _) = world(0, 10.0, &catalog);
             let (mut peer, peer_id, _) = world(7, 10.0, &catalog);
             assert_eq!(id, peer_id);
             status(&left, 0, id, ObjectShroudStatus::Clear);
             status(&peer, 7, id, ObjectShroudStatus::Clear);
-            left.session_view.target = Vec3::new(10.0, 9000.0, 12.0);
-            peer.session_view.target = Vec3::new(10.0 + rules.max_shake_range * 2.0, 0.0, 12.0);
+            left.view.session_view.target = Vec3::new(10.0, 9000.0, 12.0);
+            peer.view.session_view.target = Vec3::new(10.0 + rules.shake.max_shake_range * 2.0, 0.0, 12.0);
             game_client::display::view::with_tactical_view(|view| {
                 view.set_position(&game_client::display::view::Point3::new(
                     -100000.0, -100000.0, 0.0,
@@ -438,23 +438,23 @@ fn authored_fx_observes_canonical_session_target_and_not_foreign_tactical_view()
             });
             assert!(left.dispatch_fx_list_at_host_object("FX_SessionViewOwner", id, None));
             assert_eq!(
-                left.session_view.impulse.intensity,
-                if rules.shake_normal_intensity > rules.max_shake_intensity {
+                left.view.session_view.impulse.intensity,
+                if rules.shake.shake_normal_intensity > rules.shake.max_shake_intensity {
                     3.0
                 } else {
-                    rules.shake_normal_intensity
+                    rules.shake.shake_normal_intensity
                 }
             );
             assert_eq!(
-                left.session_view.impulse.offset,
+                left.view.session_view.impulse.offset,
                 Vec3::ZERO,
                 "enqueue must not advance view"
             );
-            let saved = left.session_view.capture();
+            let saved = left.view.session_view.capture();
             assert!(peer.dispatch_fx_list_at_host_object("FX_SessionViewOwner", id, None));
-            assert_eq!(peer.session_view.impulse.intensity, 0.0);
+            assert_eq!(peer.view.session_view.impulse.intensity, 0.0);
             let _inert_candidate = GameLogic::new();
-            assert_eq!(left.session_view.capture(), saved);
+            assert_eq!(left.view.session_view.capture(), saved);
             assert_eq!(
                 game_client::display::view::with_tactical_view_ref(
                     |view| view.camera_shake_intensity()
@@ -463,20 +463,20 @@ fn authored_fx_observes_canonical_session_target_and_not_foreign_tactical_view()
             );
             // A target write immediately changes the SAME owner read by positional FX.
             reveal_fx_positions(&left, 0);
-            left.session_view.target = Vec3::new(rules.max_shake_range * 2.0 + 10.0, 0.0, 12.0);
-            let intensity = left.session_view.impulse.intensity;
+            left.view.session_view.target = Vec3::new(rules.shake.max_shake_range * 2.0 + 10.0, 0.0, 12.0);
+            let intensity = left.view.session_view.impulse.intensity;
             assert!(left.dispatch_fx_list_at_host_position(
                 "FX_SessionViewOwner",
                 Vec3::new(10.0, 4.0, 12.0)
             ));
-            assert_eq!(left.session_view.impulse.intensity, intensity);
-            left.session_view.target = Vec3::new(10.0, 0.0, 12.0);
-            left.session_view.impulse.intensity = 0.0;
+            assert_eq!(left.view.session_view.impulse.intensity, intensity);
+            left.view.session_view.target = Vec3::new(10.0, 0.0, 12.0);
+            left.view.session_view.impulse.intensity = 0.0;
             assert!(left.dispatch_fx_list_at_host_position(
                 "FX_SessionViewOwner",
                 Vec3::new(10.0, 4.0, 12.0)
             ));
-            assert!(left.session_view.impulse.intensity > 0.0);
+            assert!(left.view.session_view.impulse.intensity > 0.0);
         },
     );
 }
@@ -608,7 +608,7 @@ fn authored_nested_bone_fx_borrows_same_session_impulse_and_world_visibility() {
     );
     let (mut logic, id, _) = world(0, 10.0, &catalog);
     reveal_fx_positions(&logic, 0);
-    logic.session_view.target = Vec3::new(10.0, 0.0, 12.0);
+    logic.view.session_view.target = Vec3::new(10.0, 0.0, 12.0);
     let mut view = BoneView::new(17, id.0);
     assert!(logic.dispatch_fx_list_at_host_object_with_effects(
         "FX_SessionViewBone",
@@ -620,10 +620,10 @@ fn authored_nested_bone_fx_borrows_same_session_impulse_and_world_visibility() {
 }
     ));
     assert_eq!(view.visits, vec![0, 1]);
-    assert!(logic.session_view.impulse.intensity > 0.0);
-    assert_eq!(logic.session_view.impulse.offset, Vec3::ZERO);
-    logic.session_view.advance_impulse();
-    assert!(logic.session_view.impulse.offset.length_squared() > 0.0);
+    assert!(logic.view.session_view.impulse.intensity > 0.0);
+    assert_eq!(logic.view.session_view.impulse.offset, Vec3::ZERO);
+    logic.view.session_view.advance_impulse();
+    assert!(logic.view.session_view.impulse.offset.length_squared() > 0.0);
 }
 
 #[test]
@@ -655,10 +655,10 @@ fn armor_damage_bone_fx_uses_each_receiving_view_after_world_move() {
             None,
             0.0,
         );
-        logic.combat_rules.damage_fx_definitions.add_damage_fx("DamageBone".into(), definition);
-        let mut template = logic.templates["FxOwnerUnit"].clone();
+        logic.rules.combat_rules.damage_fx_definitions.add_damage_fx("DamageBone".into(), definition);
+        let mut template = logic.definitions.templates["FxOwnerUnit"].clone();
         template.set_health(100.0);
-        template.armor_sets.push(crate::game_logic::HostArmorSet {
+        template.body.armor_sets.push(crate::game_logic::HostArmorSet {
             conditions: 0,
             armor: None,
             damage_fx: Some("DamageBone".into()),
@@ -668,7 +668,7 @@ fn armor_damage_bone_fx_uses_each_receiving_view_after_world_move() {
         object.set_position(Vec3::new(10.0, 4.0, 12.0));
         logic.objects.insert(victim, object);
         reveal_fx_positions(logic, 0);
-        logic.session_view.target = Vec3::new(10.0, 0.0, 12.0);
+        logic.view.session_view.target = Vec3::new(10.0, 0.0, 12.0);
     }
 
     let mut moved = Box::new(first);
@@ -691,7 +691,7 @@ fn armor_damage_bone_fx_uses_each_receiving_view_after_world_move() {
                 ..Default::default()
             },
         ).unwrap();
-        assert!(logic.session_view.impulse.intensity > 0.0);
+        assert!(logic.view.session_view.impulse.intensity > 0.0);
     }
     assert_eq!(first_view.visits, vec![0, 1]);
     assert_eq!(second_view.visits, vec![0, 1]);

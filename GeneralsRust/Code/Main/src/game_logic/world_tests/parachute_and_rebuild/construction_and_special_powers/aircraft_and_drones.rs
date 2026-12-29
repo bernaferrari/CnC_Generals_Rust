@@ -17,7 +17,7 @@ fn airfield_dock_reloads_countermeasures() {
     // Retail AmericaAirfield authors ParkingPlace (NumRows/NumCols/HasRunways):
     // C++ ParkingPlaceBehaviorModuleData. FSAirfield KindOf alone admits no
     // aircraft stalls (thing.rs ParkingPlaceMetadata contract).
-    af.parking_place = Some(crate::game_logic::ParkingPlaceMetadata {
+    af.docking.parking_place = Some(crate::game_logic::ParkingPlaceMetadata {
         num_rows: 1,
         num_cols: 4,
         approach_height: 60.0,
@@ -26,11 +26,11 @@ fn airfield_dock_reloads_countermeasures() {
         park_in_hangars: false,
         heal_amount_per_second: 0.0,
     });
-    logic.templates.insert("AmericaAirfield".into(), af);
+    logic.definitions.templates.insert("AmericaAirfield".into(), af);
 
     let mut raptor = ThingTemplate::new("AmericaJetRaptor");
     raptor.add_kind_of(KindOf::Aircraft).set_health(160.0);
-    logic.templates.insert("AmericaJetRaptor".into(), raptor);
+    logic.definitions.templates.insert("AmericaJetRaptor".into(), raptor);
 
     let af_id = logic
         .create_object("AmericaAirfield", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -38,7 +38,7 @@ fn airfield_dock_reloads_countermeasures() {
     // Ensure constructed residual for dock.
     if let Some(o) = logic.host_object_mut(af_id) {
         o.set_status_under_construction(false);
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
     }
 
     let air = logic
@@ -49,7 +49,7 @@ fn airfield_dock_reloads_countermeasures() {
         )
         .expect("raptor");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (o, fixture_partition_o) = logic.host_object_and_partition_mut(air).unwrap();
         o.apply_upgrade_tag(UPGRADE_AMERICA_COUNTERMEASURES);
         o.set_ai_state(
@@ -58,23 +58,23 @@ fn airfield_dock_reloads_countermeasures() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         o.set_contained_by_with_partition_owner(Some(af_id), true, fixture_partition_o);
-        assert!(aircraft_has_countermeasures_upgrade(&o.upgrades.applied_upgrades));
+        assert!(aircraft_has_countermeasures_upgrade(&o.armament.upgrades.applied_upgrades));
     }
     // Exhaust flares.
     {
-        let st = logic.countermeasures.ensure(air);
+        let st = logic.special_ops.countermeasures.ensure(air);
         st.available = 0;
         st.volleys_fired = 5;
     }
-    assert_eq!(logic.countermeasures.get(air).map(|s| s.available), Some(0));
+    assert_eq!(logic.special_ops.countermeasures.get(air).map(|s| s.available), Some(0));
 
     let _ = logic.tick_airfield_parking_heal();
     assert!(
-        logic.countermeasures.total_reloads() > 0,
+        logic.special_ops.countermeasures.total_reloads() > 0,
         "airfield dock must reload CM residual"
     );
     assert_eq!(
-        logic.countermeasures.get(air).map(|s| s.available),
+        logic.special_ops.countermeasures.get(air).map(|s| s.available),
         Some(FULL_LOAD_COUNTERMEASURES)
     );
 }
@@ -95,11 +95,11 @@ fn countermeasures_diverts_projectile_direct_hits() {
 
     let mut raptor = ThingTemplate::new("AmericaJetRaptor");
     raptor.add_kind_of(KindOf::Aircraft).set_health(160.0);
-    logic.templates.insert("AmericaJetRaptor".into(), raptor);
+    logic.definitions.templates.insert("AmericaJetRaptor".into(), raptor);
     let mut buggy = ThingTemplate::new("GLAVehicleRocketBuggy");
     buggy.add_kind_of(KindOf::Vehicle).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("GLAVehicleRocketBuggy".into(), buggy);
 
     let air = logic
@@ -133,33 +133,33 @@ fn countermeasures_diverts_projectile_direct_hits() {
     let mut any = false;
     for f in 0..100u32 {
         if try_divert_missile(
-            &mut logic.countermeasures,
+            &mut logic.special_ops.countermeasures,
             air,
             ObjectId(500 + f),
             f,
             true,
-            &logic.logic_random,
+            &logic.timing.logic_random,
         ) {
             any = true;
         }
     }
     assert!(any, "registry diversion residual");
-    assert!(logic.countermeasures.total_diverts() > 0);
+    assert!(logic.special_ops.countermeasures.total_diverts() > 0);
 
     // Negative integration regression: a directly constructed hitscan projectile
     // is not a WeaponTemplate projectile launch. C++ Weapon.cpp:1144-1155 reports
     // only inside the projectile-template branch; projectile update must not
     // rediscover or report it later.
-    logic.countermeasures.clear();
+    logic.special_ops.countermeasures.clear();
     let weapon = Weapon {
         damage: 5.0,
         splash_radius: 0.0,
         ..Weapon::default()
     };
     let air_pos = glam::Vec3::new(0.0, 20.0, 0.0);
-    let hp0 = logic.host_object(air).unwrap().health.current;
+    let hp0 = logic.host_object(air).unwrap().active_body_ledger.health.current;
     for i in 0..60u32 {
-        let pid = logic.combat_system.fire_projectile_ex(
+        let pid = logic.weapons.combat_system.fire_projectile_ex(
             glam::Vec3::new(100.0, 20.0, 0.0),
             air_pos,
             &weapon,
@@ -168,7 +168,7 @@ fn countermeasures_diverts_projectile_direct_hits() {
             f32::INFINITY, // hitscan residual
             false,
         );
-        if let Some(p) = logic.combat_system.projectile_mut(pid) {
+        if let Some(p) = logic.weapons.combat_system.projectile_mut(pid) {
             p.position = air_pos;
             p.target_position = air_pos;
             p.target_id = Some(air);
@@ -177,23 +177,23 @@ fn countermeasures_diverts_projectile_direct_hits() {
             p.max_lifetime = 10.0;
             p.is_small_missile = true;
         }
-        let _ = logic.combat_system.update_projectiles_with_countermeasures(
+        let _ = logic.weapons.combat_system.update_projectiles_with_countermeasures(
             1.0 / 30.0,
             &mut logic.objects,
-            Some(&mut logic.countermeasures),
+            Some(&mut logic.special_ops.countermeasures),
             1000 + i,
             &mut logic.feedback.health_events,
             &mut logic.events.ownership_events,
         );
     }
     assert_eq!(
-        logic.countermeasures.total_reports(),
+        logic.special_ops.countermeasures.total_reports(),
         0,
         "Direct-path hitscan damage must not synthesize a launch report"
     );
     let hp1 = logic
         .host_object(air)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(hp1 <= hp0);
     let _ = hp0;
@@ -233,7 +233,7 @@ fn spy_drone_dynamic_shroud_grow_pulse() {
         logic
             .host_objects()
             .registered_values()
-            .any(|o| o.template_name == SPY_DRONE_TEMPLATE)
+            .any(|o| o.identity.template_name == SPY_DRONE_TEMPLATE)
     );
 }
 
@@ -253,7 +253,7 @@ fn spy_drone_special_power_spawns_vehicle() {
     // Retail AmericaCommandCenter authors a SpyDrone SpecialPowerModule
     // (RequiredScience SCIENCE_SpyDrone, SharedNSync) — C++ SpecialPowerModule
     // dispatch is per-module (SpecialPower.cpp / Player::doFindSpecialPowerSourceObject).
-    cc.special_power_modules.push(sw_module_fixture(
+    cc.powers.special_power_modules.push(sw_module_fixture(
         "ModuleTag_SpyDroneSpecialPower",
         "SpecialSpyDrone",
         SpecialPowerType::SpyDrone,
@@ -261,7 +261,7 @@ fn spy_drone_special_power_spawns_vehicle() {
         Some(SPY_DRONE_REQUIRED_SCIENCE),
         true,
     ));
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let cc1 = logic
         .create_object(
             "AmericaCommandCenter",
@@ -281,7 +281,7 @@ fn spy_drone_special_power_spawns_vehicle() {
     let drone = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.template_name == SPY_DRONE_TEMPLATE)
+        .find(|o| o.identity.template_name == SPY_DRONE_TEMPLATE)
         .expect("drone spawned");
     assert!(drone.is_alive());
     assert_eq!(drone.team, Team::USA);

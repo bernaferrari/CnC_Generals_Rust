@@ -41,7 +41,7 @@ fn garrison_enter_sets_garrisoned_state_and_capacity() {
         AIState::Entering,
         "Enter command must start residual enter"
     );
-    assert_eq!(infantry.target, Some(bunker_id));
+    assert_eq!(infantry.targeting.target, Some(bunker_id));
 
     // Walk-into-range residual: close enough that Entering completes this frame.
     game_logic
@@ -65,7 +65,7 @@ fn garrison_enter_sets_garrisoned_state_and_capacity() {
         AIState::Garrisoned,
         "infantry must be Garrisoned after enter residual"
     );
-    assert_eq!(infantry.contained_by, Some(bunker_id));
+    assert_eq!(infantry.transit.contained_by, Some(bunker_id));
     assert!(!infantry.can_move(), "garrisoned units cannot move freely");
     assert_eq!(game_logic.garrison_enters(), 1);
 }
@@ -90,7 +90,7 @@ fn garrison_exit_frees_unit_and_capacity() {
         let unit = game_logic
             .host_object_mut(infantry_id)
             .expect("infantry mut");
-        unit.target = Some(bunker_id);
+        unit.targeting.target = Some(bunker_id);
         unit.set_ai_state(
             AIState::Entering,
             0,
@@ -133,8 +133,8 @@ fn garrison_exit_frees_unit_and_capacity() {
     // C++ GarrisonContain::exitObjectViaDoor walks the occupant out
     // (burst/left/right); the unit is free but still completing its walk.
     assert_eq!(infantry.ai_state(), AIState::Moving);
-    assert!(infantry.contained_by.is_none());
-    assert!(infantry.target.is_none());
+    assert!(infantry.transit.contained_by.is_none());
+    assert!(infantry.targeting.target.is_none());
     assert!(infantry.can_move(), "exited unit must be free to move");
     assert_eq!(game_logic.garrison_exits(), 1);
 }
@@ -154,7 +154,7 @@ fn garrison_capacity_full_rejects_enter() {
     // Shrink residual capacity to 1 for a fast full test.
     {
         let bunker = game_logic.host_object_mut(bunker_id).expect("bunker mut");
-        if let Some(data) = bunker.building_data.as_mut() {
+        if let Some(data) = bunker.work.building_data.as_mut() {
             data.max_garrison = 1;
         }
     }
@@ -164,7 +164,7 @@ fn garrison_capacity_full_rejects_enter() {
         .expect("first");
     {
         let unit = game_logic.host_object_mut(first_id).unwrap();
-        unit.target = Some(bunker_id);
+        unit.targeting.target = Some(bunker_id);
         unit.set_ai_state(
             AIState::Entering,
             0,
@@ -204,7 +204,7 @@ fn garrison_capacity_full_rejects_enter() {
         AIState::Entering,
         "full garrison must reject Enter"
     );
-    assert_ne!(second.target, Some(bunker_id));
+    assert_ne!(second.targeting.target, Some(bunker_id));
     assert_eq!(
         game_logic.host_object(bunker_id).unwrap().garrison_count(),
         1,
@@ -241,7 +241,7 @@ fn garrison_rejects_vehicle_enter_structure() {
 
     let tank = game_logic.host_object(tank_id).expect("tank");
     assert_ne!(tank.ai_state(), AIState::Entering);
-    assert_ne!(tank.target, Some(bunker_id));
+    assert_ne!(tank.targeting.target, Some(bunker_id));
 }
 
 #[test]
@@ -262,8 +262,8 @@ fn garrison_really_damaged_rejects_enter() {
 
     {
         let bunker = game_logic.host_object_mut(bunker_id).expect("bunker mut");
-        bunker.internal_change_health(200.0 - bunker.health.current);
-        assert_eq!(bunker.body_damage_state, BodyDamageType::ReallyDamaged);
+        bunker.internal_change_health(200.0 - bunker.active_body_ledger.health.current);
+        assert_eq!(bunker.active_body_ledger.body_damage_state, BodyDamageType::ReallyDamaged);
     }
 
     assert!(
@@ -289,7 +289,7 @@ fn garrison_really_damaged_rejects_enter() {
         AIState::Entering,
         "Enter command must not start against a ReallyDamaged wreck"
     );
-    assert_ne!(infantry.target, Some(bunker_id));
+    assert_ne!(infantry.targeting.target, Some(bunker_id));
 }
 
 #[test]
@@ -311,7 +311,7 @@ fn garrison_really_damaged_edge_ejects_occupants() {
         let unit = game_logic
             .host_object_mut(infantry_id)
             .expect("infantry mut");
-        unit.target = Some(bunker_id);
+        unit.targeting.target = Some(bunker_id);
         unit.set_ai_state(
             AIState::Entering,
             0,
@@ -336,7 +336,7 @@ fn garrison_really_damaged_edge_ejects_occupants() {
     let (destroyed, _) = game_logic.apply_host_damage(bunker_id, 800.0).unwrap();
     assert!(!destroyed, "bunker must survive as a ReallyDamaged wreck");
     assert_eq!(
-        game_logic.host_object(bunker_id).unwrap().body_damage_state,
+        game_logic.host_object(bunker_id).unwrap().active_body_ledger.body_damage_state,
         BodyDamageType::ReallyDamaged
     );
     // GarrisonContain.cpp:1724-1732 orders every passenger out on the edge
@@ -345,7 +345,7 @@ fn garrison_really_damaged_edge_ejects_occupants() {
     let _ = game_logic.flush_pending_garrison_really_damaged_ejects();
 
     let infantry = game_logic.host_object(infantry_id).expect("infantry ordered");
-    assert_eq!(infantry.contained_by, Some(bunker_id));
+    assert_eq!(infantry.transit.contained_by, Some(bunker_id));
     assert_eq!(infantry.ai_state(), AIState::Exiting);
     assert!(
         game_logic
@@ -367,7 +367,7 @@ fn garrison_really_damaged_edge_ejects_occupants() {
 
     let infantry = game_logic.host_object(infantry_id).expect("infantry after");
     assert!(
-        infantry.contained_by.is_none(),
+        infantry.transit.contained_by.is_none(),
         "ejected occupant must leave the container"
     );
     assert_ne!(
@@ -390,14 +390,14 @@ fn garrison_side_evacuation_consumes_the_driving_world_random_stream() {
             .unwrap();
         let bunker = world.create_object("TestBunker", Team::USA, Vec3::ZERO).unwrap();
         let infantry = world.host_object_mut(unit).unwrap();
-        infantry.target = Some(bunker);
+        infantry.targeting.target = Some(bunker);
         infantry.set_ai_state(
             AIState::Entering,
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         world.update_ai(&[unit, bunker], 1.0 / 30.0).unwrap();
-        assert_eq!(world.host_object(unit).unwrap().contained_by, Some(bunker));
+        assert_eq!(world.host_object(unit).unwrap().transit.contained_by, Some(bunker));
         world.host_object_mut(bunker).unwrap().set_garrison_evac_disposition(disposition);
         world.set_logic_random_seed(seed);
         (world, unit, bunker)
@@ -410,8 +410,8 @@ fn garrison_side_evacuation_consumes_the_driving_world_random_stream() {
         ambient: &GameLogic,
         side: Option<f32>,
     ) {
-        let mut rng = world.logic_random.snapshot();
-        let ambient_seed = ambient.logic_random.seed_words();
+        let mut rng = world.timing.logic_random.snapshot();
+        let ambient_seed = ambient.timing.logic_random.seed_words();
         let expected = side.map(|sign| {
             let geometry = world.host_object(bunker).unwrap().geometry_info();
             let length = if geometry.authored { geometry.major_radius } else { 20.0 };
@@ -425,13 +425,13 @@ fn garrison_side_evacuation_consumes_the_driving_world_random_stream() {
             let walk = Vec3::new(rng.next_real(-length, length), 0.0, width * 10.0 * sign);
             (door, walk)
         });
-        with_session_random(&ambient.logic_random, || {
+        with_session_random(&ambient.timing.logic_random, || {
             world.walk_unit_via_open_contain_exit(unit, bunker);
         });
-        assert_eq!(world.logic_random.seed_words(), rng.seed_words(), "driving RNG");
-        assert_eq!(ambient.logic_random.seed_words(), ambient_seed, "enclosing RNG");
+        assert_eq!(world.timing.logic_random.seed_words(), rng.seed_words(), "driving RNG");
+        assert_eq!(ambient.timing.logic_random.seed_words(), ambient_seed, "enclosing RNG");
         let occupant = world.host_object(unit).unwrap();
-        assert_eq!(occupant.contained_by, None);
+        assert_eq!(occupant.transit.contained_by, None);
         if let Some((door, walk)) = expected {
             assert_eq!(occupant.get_position(), door);
             assert_eq!(occupant.movement.target_position, Some(walk));
@@ -468,8 +468,8 @@ fn garrisonable_until_destroyed_still_allows_occupy_when_really_damaged() {
         bunker
             .template_mut()
             .add_kind_of(KindOf::GarrisonableUntilDestroyed);
-        bunker.internal_change_health(200.0 - bunker.health.current);
-        assert_eq!(bunker.body_damage_state, BodyDamageType::ReallyDamaged);
+        bunker.internal_change_health(200.0 - bunker.active_body_ledger.health.current);
+        assert_eq!(bunker.active_body_ledger.body_damage_state, BodyDamageType::ReallyDamaged);
     }
 
     assert!(
@@ -481,7 +481,7 @@ fn garrisonable_until_destroyed_still_allows_occupy_when_really_damaged() {
         let unit = game_logic
             .host_object_mut(infantry_id)
             .expect("infantry mut");
-        unit.target = Some(bunker_id);
+        unit.targeting.target = Some(bunker_id);
         unit.set_ai_state(
             AIState::Entering,
             0,
@@ -507,7 +507,7 @@ fn garrisonable_until_destroyed_still_allows_occupy_when_really_damaged() {
     let (destroyed, _) = game_logic.apply_host_damage(bunker_id, 50.0).unwrap();
     assert!(!destroyed);
     assert_eq!(
-        game_logic.host_object(bunker_id).unwrap().body_damage_state,
+        game_logic.host_object(bunker_id).unwrap().active_body_ledger.body_damage_state,
         BodyDamageType::ReallyDamaged
     );
     assert!(
@@ -557,7 +557,7 @@ fn garrison_fire_from_garrison_damages_nearby_enemy() {
                 ..Default::default()
             },
         );
-        unit.target = Some(bunker_id);
+        unit.targeting.target = Some(bunker_id);
         unit.set_contained_by_with_partition_owner(Some(bunker_id), true, fixture_partition_unit);
         unit.set_ai_state(
             AIState::Garrisoned,
@@ -578,14 +578,14 @@ fn garrison_fire_from_garrison_damages_nearby_enemy() {
 
     let enemy_hp_before = game_logic
         .host_object(enemy_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
 
     let _ = game_logic.update_combat(&[infantry_id, bunker_id, enemy_id], 1.0 / 30.0);
 
     let enemy_hp_after = game_logic
         .host_object(enemy_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         enemy_hp_after < enemy_hp_before,
@@ -601,7 +601,7 @@ fn garrison_fire_from_garrison_damages_nearby_enemy() {
         "firing must not eject garrisoned unit"
     );
     assert_eq!(
-        game_logic.host_object(infantry_id).unwrap().contained_by,
+        game_logic.host_object(infantry_id).unwrap().transit.contained_by,
         Some(bunker_id)
     );
 }

@@ -96,7 +96,7 @@ fn count_ai_units_or_queue(logic: &GameLogic) -> usize {
         .filter(|o| {
             o.is_kind_of(KindOf::Infantry)
                 || o.is_kind_of(KindOf::Vehicle)
-                || o.building_data
+                || o.work.building_data
                     .as_ref()
                     .is_some_and(|b| !b.production_queue.is_empty())
         })

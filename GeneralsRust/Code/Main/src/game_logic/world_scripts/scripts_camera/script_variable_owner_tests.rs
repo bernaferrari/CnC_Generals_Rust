@@ -20,10 +20,10 @@ fn random_timer(name: &str, low: i32, high: i32) -> ScriptAction {
 fn authored_random_timers_draw_from_the_receiving_world_in_order() {
     let mut receiving = GameLogic::new();
     let peer = GameLogic::new();
-    receiving.logic_random.seed_random(37);
-    peer.logic_random.seed_random(93);
-    let expected = SessionRandom::from_state(receiving.logic_random.snapshot());
-    let peer_before = peer.logic_random.seed_words();
+    receiving.timing.logic_random.seed_random(37);
+    peer.timing.logic_random.seed_random(93);
+    let expected = SessionRandom::from_state(receiving.timing.logic_random.snapshot());
+    let peer_before = peer.timing.logic_random.seed_words();
     let engine = receiving.take_legacy_script_engine_for_test().unwrap();
 
     let frames = random_timer("frames", 3, 90);
@@ -52,7 +52,7 @@ fn authored_random_timers_draw_from_the_receiving_world_in_order() {
             .unwrap();
     }
 
-    with_session_random(&peer.logic_random, || {
+    with_session_random(&peer.timing.logic_random, || {
         let mut driver = HostScriptExecutionDriver::with_interpreter(&mut receiving, &engine);
         for action in [&frames, &seconds, &equal_bounds] {
             engine
@@ -67,7 +67,7 @@ fn authored_random_timers_draw_from_the_receiving_world_in_order() {
     });
 
     assert_eq!(
-        peer.logic_random.seed_words(),
+        peer.timing.logic_random.seed_words(),
         peer_before,
         "borrowed script advanced the peer stream"
     );
@@ -86,7 +86,7 @@ fn authored_random_timers_draw_from_the_receiving_world_in_order() {
     // The equal-bounds timer still consumes its draw: both infinities convert
     // to the x87 integer-indefinite value, leaving a non-zero wrapping span.
     assert_eq!(expected.next_int(i32::MIN, i32::MIN), i32::MIN);
-    assert_eq!(receiving.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(receiving.timing.logic_random.seed_words(), expected.seed_words());
 }
 
 #[test]
@@ -96,14 +96,14 @@ fn reversed_timer_draw_continues_after_world_snapshot_restore() {
     let mut source = GameLogic::new();
     let peer = GameLogic::new();
     source.set_logic_random_seed(37);
-    peer.logic_random.seed_random(93);
-    let expected = SessionRandom::from_state(source.logic_random.snapshot());
-    let peer_before = peer.logic_random.seed_words();
+    peer.timing.logic_random.seed_random(93);
+    let expected = SessionRandom::from_state(source.timing.logic_random.snapshot());
+    let peer_before = peer.timing.logic_random.seed_words();
     let run = |world: &mut GameLogic, action: &ScriptAction| {
         world
             .with_owned_script_engine(|engine, receiving| {
                 let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
-                with_session_random(&peer.logic_random, || {
+                with_session_random(&peer.timing.logic_random, || {
                     engine
                         .friend_execute_action_with_driver_checked(
                             action,
@@ -133,7 +133,7 @@ fn reversed_timer_draw_continues_after_world_snapshot_restore() {
     let reversed = 15i32.wrapping_add((expected.next_u32() % 4_294_967_288) as i32);
     assert_eq!(timer(&source, "reversed"), reversed);
     assert_eq!(timer(&source, "zero span"), 6);
-    assert_eq!(source.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(source.timing.logic_random.seed_words(), expected.seed_words());
 
     let builder = SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
@@ -145,16 +145,16 @@ fn reversed_timer_draw_continues_after_world_snapshot_restore() {
         .unwrap();
     assert_eq!(timer(&restored, "reversed"), reversed);
     assert_eq!(timer(&restored, "zero span"), 6);
-    assert_eq!(restored.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(restored.timing.logic_random.seed_words(), expected.seed_words());
 
     let following = 20 + (expected.next_u32() % 11) as i32;
     let next = random_timer("following", 20, 30);
     for world in [&mut source, &mut restored] {
         run(world, &next);
         assert_eq!(timer(world, "following"), following);
-        assert_eq!(world.logic_random.seed_words(), expected.seed_words());
+        assert_eq!(world.timing.logic_random.seed_words(), expected.seed_words());
     }
-    assert_eq!(peer.logic_random.seed_words(), peer_before);
+    assert_eq!(peer.timing.logic_random.seed_words(), peer_before);
 }
 
 #[test]
@@ -165,7 +165,7 @@ fn kind_priority_matches_the_receiving_worlds_templates() {
         let mut world = GameLogic::new();
         let mut template = ThingTemplate::new("SharedUnit");
         template.add_kind_of(kind);
-        world.templates.insert("SharedUnit".into(), template);
+        world.definitions.templates.insert("SharedUnit".into(), template);
         world
     };
     let mut owner = make_world(KindOf::Infantry);

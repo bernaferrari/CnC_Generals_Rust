@@ -24,7 +24,7 @@ fn private_attack_object_enters_attack_state_machine() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
         o
     });
     let mut vt = ThingTemplate::new("PaV");
@@ -45,9 +45,9 @@ fn private_attack_object_enters_attack_state_machine() {
         logic.objects[&aid].attack_substate(),
         AttackSubState::AimAtTarget
     );
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_combat(&[aid], 0.0).unwrap();
-    assert!(logic.objects[&aid].weapon.as_ref().unwrap().last_fire_time > 0.0);
+    assert!(logic.objects[&aid].armament.weapon.as_ref().unwrap().last_fire_time > 0.0);
 }
 
 #[test]
@@ -93,14 +93,14 @@ fn nested_attack_machine_fires_an_explicit_tertiary_slot() {
             .private_attack_object(attacker_id, victim_id, -1)
             .expect("valid private attack fixture")
     );
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_combat(&[attacker_id], 0.0).unwrap();
-    logic.frame = 2;
+    logic.timing.frame = 2;
     logic.update_combat(&[attacker_id], 0.0).unwrap();
 
     let attacker = logic.host_object(attacker_id).expect("attacker");
-    assert_eq!(attacker.firing.last_fire_slot, 2);
-    assert_eq!(attacker.firing.last_fire_damage, 73.0);
+    assert_eq!(attacker.armament.firing.last_fire_slot, 2);
+    assert_eq!(attacker.armament.firing.last_fire_damage, 73.0);
 }
 
 #[test]
@@ -116,9 +116,9 @@ fn turret_sm_aim_to_fire_when_aligned() {
         let mut o = Object::new(at, aid, Team::USA);
         o.set_position(Vec3::ZERO);
         o.set_orientation(0.0);
-        o.turret_ai.turret_enabled = true;
-        o.turret_ai.turret_angle_deg = 0.0;
-        o.turret_ai.turret_turn_rate_rad = 1.0;
+        o.turrets.turret_ai.turret_enabled = true;
+        o.turrets.turret_ai.turret_angle_deg = 0.0;
+        o.turrets.turret_ai.turret_turn_rate_rad = 1.0;
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {
@@ -129,7 +129,7 @@ fn turret_sm_aim_to_fire_when_aligned() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
         o
     });
     let mut vt = ThingTemplate::new("TsmV");
@@ -141,10 +141,10 @@ fn turret_sm_aim_to_fire_when_aligned() {
         o
     });
     logic.set_turret_target_object(aid, Some(vid), false);
-    assert_eq!(logic.objects[&aid].turret_ai.turret_substate, TurretSubState::Aim);
+    assert_eq!(logic.objects[&aid].turrets.turret_ai.turret_substate, TurretSubState::Aim);
     let r = logic.tick_turret_state_machine(aid, 10.0, 1);
     assert_eq!(r, AttackAimResult::Success);
-    assert_eq!(logic.objects[&aid].turret_ai.turret_substate, TurretSubState::Fire);
+    assert_eq!(logic.objects[&aid].turrets.turret_ai.turret_substate, TurretSubState::Fire);
 }
 
 #[test]
@@ -160,10 +160,10 @@ fn turret_sm_fire_returns_to_aim() {
         let mut o = Object::new(at, aid, Team::USA);
         o.set_position(Vec3::ZERO);
         o.set_orientation(0.0);
-        o.turret_ai.turret_enabled = true;
-        o.turret_ai.turret_angle_deg = 0.0;
-        o.turret_ai.turret_substate = TurretSubState::Fire;
-        o.turret_ai.turret_target_id = Some(ObjectId(2104));
+        o.turrets.turret_ai.turret_enabled = true;
+        o.turrets.turret_ai.turret_angle_deg = 0.0;
+        o.turrets.turret_ai.turret_substate = TurretSubState::Fire;
+        o.turrets.turret_ai.turret_target_id = Some(ObjectId(2104));
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {
@@ -174,7 +174,7 @@ fn turret_sm_fire_returns_to_aim() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
         o
     });
     let mut vt = ThingTemplate::new("TsmV2");
@@ -186,7 +186,7 @@ fn turret_sm_fire_returns_to_aim() {
         o
     });
     let _ = logic.tick_turret_state_machine(aid, 10.0, 1);
-    assert_eq!(logic.objects[&aid].turret_ai.turret_substate, TurretSubState::Aim);
+    assert_eq!(logic.objects[&aid].turrets.turret_ai.turret_substate, TurretSubState::Aim);
 }
 
 #[test]
@@ -194,19 +194,19 @@ fn turret_sm_clear_target_holds_then_recenters() {
     use crate::game_logic::object::TurretSubState;
     use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate, Weapon};
     let mut logic = GameLogic::new();
-    logic.frame = 100;
+    logic.timing.frame = 100;
     let mut at = ThingTemplate::new("TsmA3");
     at.add_kind_of(KindOf::Vehicle);
     let aid = ObjectId(2105);
     logic.objects.insert(aid, {
         let mut o = Object::new(at, aid, Team::USA);
-        o.turret_ai.turret_enabled = true;
-        o.turret_ai.turret_angle_deg = 45.0;
-        o.turret_ai.turret_natural_angle_deg = 0.0;
-        o.turret_ai.turret_turn_rate_rad = 1.0;
-        o.turret_ai.turret_recenter_frames = 5;
-        o.turret_ai.turret_substate = TurretSubState::Aim;
-        o.turret_ai.turret_target_id = Some(ObjectId(99));
+        o.turrets.turret_ai.turret_enabled = true;
+        o.turrets.turret_ai.turret_angle_deg = 45.0;
+        o.turrets.turret_ai.turret_natural_angle_deg = 0.0;
+        o.turrets.turret_ai.turret_turn_rate_rad = 1.0;
+        o.turrets.turret_ai.turret_recenter_frames = 5;
+        o.turrets.turret_ai.turret_substate = TurretSubState::Aim;
+        o.turrets.turret_ai.turret_target_id = Some(ObjectId(99));
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {
@@ -217,27 +217,27 @@ fn turret_sm_clear_target_holds_then_recenters() {
         o
     });
     logic.set_turret_target_object(aid, None, false);
-    assert_eq!(logic.objects[&aid].turret_ai.turret_substate, TurretSubState::Hold);
-    assert!(logic.objects[&aid].turret_ai.turret_holding);
+    assert_eq!(logic.objects[&aid].turrets.turret_ai.turret_substate, TurretSubState::Hold);
+    assert!(logic.objects[&aid].turrets.turret_ai.turret_holding);
     // Hold not elapsed
     let _ = logic.tick_turret_state_machine(aid, 0.0, 102);
-    assert_eq!(logic.objects[&aid].turret_ai.turret_substate, TurretSubState::Hold);
+    assert_eq!(logic.objects[&aid].turrets.turret_ai.turret_substate, TurretSubState::Hold);
     // Hold elapsed → Recenter
     let _ = logic.tick_turret_state_machine(aid, 0.0, 200);
     assert_eq!(
-        logic.objects[&aid].turret_ai.turret_substate,
+        logic.objects[&aid].turrets.turret_ai.turret_substate,
         TurretSubState::Recenter
     );
     // Recenter to natural
     for f in 201..220 {
         let r = logic.tick_turret_state_machine(aid, 0.0, f);
-        if logic.objects[&aid].turret_ai.turret_substate == TurretSubState::Idle {
+        if logic.objects[&aid].turrets.turret_ai.turret_substate == TurretSubState::Idle {
             assert_eq!(r, AttackAimResult::Success);
             break;
         }
     }
-    assert_eq!(logic.objects[&aid].turret_ai.turret_substate, TurretSubState::Idle);
-    assert!(logic.objects[&aid].turret_ai.turret_angle_deg.abs() < 1.0);
+    assert_eq!(logic.objects[&aid].turrets.turret_ai.turret_substate, TurretSubState::Idle);
+    assert!(logic.objects[&aid].turrets.turret_ai.turret_angle_deg.abs() < 1.0);
 }
 
 #[test]
@@ -252,9 +252,9 @@ fn turret_sm_fire_oor_returns_to_aim() {
     logic.objects.insert(aid, {
         let mut o = Object::new(at, aid, Team::USA);
         o.set_position(Vec3::ZERO);
-        o.turret_ai.turret_enabled = true;
-        o.turret_ai.turret_substate = TurretSubState::Fire;
-        o.turret_ai.turret_target_id = Some(ObjectId(2107));
+        o.turrets.turret_ai.turret_enabled = true;
+        o.turrets.turret_ai.turret_substate = TurretSubState::Fire;
+        o.turrets.turret_ai.turret_target_id = Some(ObjectId(2107));
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {
@@ -273,7 +273,7 @@ fn turret_sm_fire_oor_returns_to_aim() {
         o
     });
     let _ = logic.tick_turret_state_machine(aid, 10.0, 1);
-    assert_eq!(logic.objects[&aid].turret_ai.turret_substate, TurretSubState::Aim);
+    assert_eq!(logic.objects[&aid].turrets.turret_ai.turret_substate, TurretSubState::Aim);
 }
 
 #[test]
@@ -286,9 +286,9 @@ fn set_turret_target_object_enters_aim() {
     let aid = ObjectId(2001);
     logic.objects.insert(aid, {
         let mut o = Object::new(at, aid, Team::USA);
-        o.turret_ai.turret_enabled = true;
-        o.turret_ai.turret_angle_deg = 0.0;
-        o.turret_ai.turret_turn_rate_rad = 0.5; // fast for test
+        o.turrets.turret_ai.turret_enabled = true;
+        o.turrets.turret_ai.turret_angle_deg = 0.0;
+        o.turrets.turret_ai.turret_turn_rate_rad = 0.5; // fast for test
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {
@@ -306,12 +306,12 @@ fn set_turret_target_object_enters_aim() {
         o
     });
     logic.set_turret_target_object(aid, Some(vid), false);
-    assert_eq!(logic.objects[&aid].turret_ai.turret_target_id, Some(vid));
-    assert_eq!(logic.objects[&aid].turret_ai.turret_substate, TurretSubState::Aim);
+    assert_eq!(logic.objects[&aid].turrets.turret_ai.turret_target_id, Some(vid));
+    assert_eq!(logic.objects[&aid].turrets.turret_ai.turret_substate, TurretSubState::Aim);
     assert!(logic.objects[&aid].is_trying_to_aim_at_target(vid));
     logic.set_turret_target_object(aid, None, false);
-    assert!(logic.objects[&aid].turret_ai.turret_target_id.is_none());
-    assert_eq!(logic.objects[&aid].turret_ai.turret_substate, TurretSubState::Hold);
+    assert!(logic.objects[&aid].turrets.turret_ai.turret_target_id.is_none());
+    assert_eq!(logic.objects[&aid].turrets.turret_ai.turret_substate, TurretSubState::Hold);
 }
 
 #[test]
@@ -326,10 +326,10 @@ fn tick_turret_aim_aligns_toward_target() {
         let mut o = Object::new(at, aid, Team::USA);
         o.set_position(Vec3::ZERO);
         o.set_orientation(0.0);
-        o.turret_ai.turret_enabled = true;
-        o.turret_ai.turret_angle_deg = 0.0;
+        o.turrets.turret_ai.turret_enabled = true;
+        o.turrets.turret_ai.turret_angle_deg = 0.0;
         // Slow turn so first tick Continues if target is behind... use front.
-        o.turret_ai.turret_turn_rate_rad = 0.02;
+        o.turrets.turret_ai.turret_turn_rate_rad = 0.02;
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {
@@ -365,9 +365,9 @@ fn tick_turret_aim_continues_while_turning() {
         let mut o = Object::new(at, aid, Team::USA);
         o.set_position(Vec3::ZERO);
         o.set_orientation(0.0);
-        o.turret_ai.turret_enabled = true;
-        o.turret_ai.turret_angle_deg = 0.0;
-        o.turret_ai.turret_turn_rate_rad = 0.02; // ~1.1 deg/frame
+        o.turrets.turret_ai.turret_enabled = true;
+        o.turrets.turret_ai.turret_angle_deg = 0.0;
+        o.turrets.turret_ai.turret_turn_rate_rad = 0.02; // ~1.1 deg/frame
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {
@@ -389,7 +389,7 @@ fn tick_turret_aim_continues_while_turning() {
     logic.set_turret_target_object(aid, Some(vid), false);
     let r = logic.tick_turret_aim(aid, 1.0);
     assert_eq!(r, AttackAimResult::Continue);
-    assert!(logic.objects[&aid].turret_ai.turret_rotating);
+    assert!(logic.objects[&aid].turrets.turret_ai.turret_rotating);
 }
 
 #[test]
@@ -413,9 +413,9 @@ fn turret_move_loop_plays_authored_event_and_stops() {
         let mut o = Object::new(at, aid, Team::USA);
         o.set_position(Vec3::ZERO);
         o.set_orientation(0.0);
-        o.turret_ai.turret_enabled = true;
-        o.turret_ai.turret_angle_deg = 0.0;
-        o.turret_ai.turret_turn_rate_rad = 0.02;
+        o.turrets.turret_ai.turret_enabled = true;
+        o.turrets.turret_ai.turret_angle_deg = 0.0;
+        o.turrets.turret_ai.turret_turn_rate_rad = 0.02;
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {
@@ -436,7 +436,7 @@ fn turret_move_loop_plays_authored_event_and_stops() {
     logic.set_turret_target_object(aid, Some(vid), false);
     let r = logic.tick_turret_state_machine(aid, 1.0, 1);
     assert_eq!(r, crate::game_logic::AttackAimResult::Continue);
-    assert!(logic.objects[&aid].turret_ai.turret_rotating);
+    assert!(logic.objects[&aid].turrets.turret_ai.turret_rotating);
     assert!(
         logic.queued_audio_events.iter().any(|e| {
             e.event_type == "RangerTurretMoveLoop"
@@ -458,11 +458,11 @@ fn turret_move_loop_plays_authored_event_and_stops() {
 
     logic.queued_audio_events.clear();
     if let Some(u) = logic.objects.get_mut(&aid) {
-        u.turret_ai.turret_turn_rate_rad = 10.0;
+        u.turrets.turret_ai.turret_turn_rate_rad = 10.0;
     }
     let _ = logic.tick_turret_state_machine(aid, 1.0, 2);
     assert!(
-        !logic.objects[&aid].turret_ai.turret_rotating,
+        !logic.objects[&aid].turrets.turret_ai.turret_rotating,
         "fast turn should snap and clear rotating"
     );
     assert!(
@@ -489,9 +489,9 @@ fn turret_move_loop_missing_unit_sound_stays_silent() {
         let mut o = Object::new(at, aid, Team::USA);
         o.set_position(Vec3::ZERO);
         o.set_orientation(0.0);
-        o.turret_ai.turret_enabled = true;
-        o.turret_ai.turret_angle_deg = 0.0;
-        o.turret_ai.turret_turn_rate_rad = 0.02;
+        o.turrets.turret_ai.turret_enabled = true;
+        o.turrets.turret_ai.turret_angle_deg = 0.0;
+        o.turrets.turret_ai.turret_turn_rate_rad = 0.02;
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {
@@ -511,7 +511,7 @@ fn turret_move_loop_missing_unit_sound_stays_silent() {
     });
     logic.set_turret_target_object(aid, Some(vid), false);
     let _ = logic.tick_turret_state_machine(aid, 1.0, 1);
-    assert!(logic.objects[&aid].turret_ai.turret_rotating);
+    assert!(logic.objects[&aid].turrets.turret_ai.turret_rotating);
     assert!(
         logic.queued_audio_events.iter().all(|e| {
             e.event_type != "TurretMoveLoop" && e.event_type != "SilentTurretTurretMoveLoop"
@@ -550,15 +550,15 @@ fn voice_rapid_fire_plays_authored_per_unit_sound() {
     let mut logic = GameLogic::new();
     let mut tank_t = ThingTemplate::new("ChinaTankGattling");
     tank_t.add_kind_of(KindOf::Vehicle).set_health(300.0);
-    logic.templates.insert("ChinaTankGattling".into(), tank_t);
+    logic.definitions.templates.insert("ChinaTankGattling".into(), tank_t);
     let tank = logic
         .create_object("ChinaTankGattling", Team::China, Vec3::ZERO)
         .expect("tank");
     {
         let o = logic.objects.get_mut(&tank).unwrap();
-        o.discharge.continuous_fire_level = GattlingFireLevel::Mean.as_u8();
-        o.firing.consecutive_shots_at_target = 6;
-        o.firing.consecutive_shot_target = Some(ObjectId(99));
+        o.armament.discharge.continuous_fire_level = GattlingFireLevel::Mean.as_u8();
+        o.armament.firing.consecutive_shots_at_target = 6;
+        o.armament.firing.consecutive_shot_target = Some(ObjectId(99));
     }
     logic.advance_gattling_continuous_fire(tank, Some(ObjectId(99)), 0);
     assert!(
@@ -573,15 +573,15 @@ fn voice_rapid_fire_plays_authored_per_unit_sound() {
     logic.queued_audio_events.clear();
     let mut bld_t = ThingTemplate::new("ChinaGattlingCannon");
     bld_t.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("ChinaGattlingCannon".into(), bld_t);
+    logic.definitions.templates.insert("ChinaGattlingCannon".into(), bld_t);
     let bld = logic
         .create_object("ChinaGattlingCannon", Team::China, Vec3::ZERO)
         .expect("cannon");
     {
         let o = logic.objects.get_mut(&bld).unwrap();
-        o.discharge.continuous_fire_level = GattlingFireLevel::Mean.as_u8();
-        o.firing.consecutive_shots_at_target = 6;
-        o.firing.consecutive_shot_target = Some(ObjectId(99));
+        o.armament.discharge.continuous_fire_level = GattlingFireLevel::Mean.as_u8();
+        o.armament.firing.consecutive_shots_at_target = 6;
+        o.armament.firing.consecutive_shot_target = Some(ObjectId(99));
     }
     logic.advance_gattling_building_continuous_fire(bld, Some(ObjectId(99)), 0);
     assert!(
@@ -597,18 +597,18 @@ fn voice_rapid_fire_plays_authored_per_unit_sound() {
     let mut mini_t = ThingTemplate::new("ChinaInfantryMiniGunner");
     mini_t.add_kind_of(KindOf::Infantry).set_health(120.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryMiniGunner".into(), mini_t);
     let mini = logic
         .create_object("ChinaInfantryMiniGunner", Team::China, Vec3::ZERO)
         .expect("minigunner");
     {
         let o = logic.objects.get_mut(&mini).unwrap();
-        o.discharge.continuous_fire_level = GattlingFireLevel::Mean.as_u8();
+        o.armament.discharge.continuous_fire_level = GattlingFireLevel::Mean.as_u8();
         // Retail Weapon.ini Infa_MiniGunnerGun ContinuousFireTwo = 12: the shot
         // must push consecutive PAST Two (FiringTracker.cpp:117-121) to enter FAST.
-        o.firing.consecutive_shots_at_target = 12;
-        o.firing.consecutive_shot_target = Some(ObjectId(99));
+        o.armament.firing.consecutive_shots_at_target = 12;
+        o.armament.firing.consecutive_shot_target = Some(ObjectId(99));
     }
     logic.advance_minigunner_continuous_fire(mini, Some(ObjectId(99)), 0);
     assert!(
@@ -640,15 +640,15 @@ fn voice_rapid_fire_missing_unit_sound_stays_silent() {
     let mut logic = GameLogic::new();
     let mut t = ThingTemplate::new("SilentGattling");
     t.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    logic.templates.insert("SilentGattling".into(), t);
+    logic.definitions.templates.insert("SilentGattling".into(), t);
     let id = logic
         .create_object("SilentGattling", Team::China, Vec3::ZERO)
         .expect("silent");
     {
         let o = logic.objects.get_mut(&id).unwrap();
-        o.discharge.continuous_fire_level = GattlingFireLevel::Mean.as_u8();
-        o.firing.consecutive_shots_at_target = 6;
-        o.firing.consecutive_shot_target = Some(ObjectId(99));
+        o.armament.discharge.continuous_fire_level = GattlingFireLevel::Mean.as_u8();
+        o.armament.firing.consecutive_shots_at_target = 6;
+        o.armament.firing.consecutive_shot_target = Some(ObjectId(99));
     }
     logic.advance_gattling_continuous_fire(id, Some(ObjectId(99)), 0);
     assert!(
@@ -683,24 +683,24 @@ fn continuous_fire_coast_deadline_uses_fired_shot_level() {
     let mut logic = GameLogic::new();
     let mut tank_t = ThingTemplate::new("ChinaTankGattling");
     tank_t.add_kind_of(KindOf::Vehicle).set_health(300.0);
-    logic.templates.insert("ChinaTankGattling".into(), tank_t);
+    logic.definitions.templates.insert("ChinaTankGattling".into(), tank_t);
     let tank = logic
         .create_object("ChinaTankGattling", Team::China, Vec3::ZERO)
         .expect("tank");
-    logic.frame = 100;
+    logic.timing.frame = 100;
     // Spin-up shot: consecutive 2 → 3 > ONE(2) promotes to MEAN, but the
     // shot was FIRED at BASE, so the deadline keeps the BASE delay (12f).
     {
         let o = logic.objects.get_mut(&tank).unwrap();
-        o.firing.consecutive_shots_at_target = GATTLING_CONTINUOUS_FIRE_ONE;
-        o.firing.consecutive_shot_target = Some(ObjectId(99));
+        o.armament.firing.consecutive_shots_at_target = GATTLING_CONTINUOUS_FIRE_ONE;
+        o.armament.firing.consecutive_shot_target = Some(ObjectId(99));
     }
     logic.advance_gattling_continuous_fire(tank, Some(ObjectId(99)), 0);
     {
         let o = logic.objects.get(&tank).unwrap();
-        assert_eq!(o.discharge.continuous_fire_level, GattlingFireLevel::Mean.as_u8());
+        assert_eq!(o.armament.discharge.continuous_fire_level, GattlingFireLevel::Mean.as_u8());
         assert_eq!(
-            o.discharge.continuous_fire_coast_until_frame,
+            o.armament.discharge.continuous_fire_coast_until_frame,
             100 + GATTLING_BASE_DELAY_FRAMES + GATTLING_COAST_FRAMES
         );
     }
@@ -709,17 +709,17 @@ fn continuous_fire_coast_deadline_uses_fired_shot_level() {
     // deadline keeps the FIRED (MEAN) delay.
     {
         let o = logic.objects.get_mut(&tank).unwrap();
-        o.firing.consecutive_shots_at_target = 0;
-        o.firing.consecutive_shot_target = Some(ObjectId(99));
+        o.armament.firing.consecutive_shots_at_target = 0;
+        o.armament.firing.consecutive_shot_target = Some(ObjectId(99));
     }
     logic.advance_gattling_continuous_fire(tank, Some(ObjectId(99)), 0);
     {
         let o = logic.objects.get(&tank).unwrap();
-        assert_eq!(o.discharge.continuous_fire_level, GattlingFireLevel::Base.as_u8());
-        assert_eq!(o.firing.consecutive_shots_at_target, 0);
-        assert_eq!(o.firing.consecutive_shot_target.map_or(0, |id| id.0), 0);
+        assert_eq!(o.armament.discharge.continuous_fire_level, GattlingFireLevel::Base.as_u8());
+        assert_eq!(o.armament.firing.consecutive_shots_at_target, 0);
+        assert_eq!(o.armament.firing.consecutive_shot_target.map_or(0, |id| id.0), 0);
         assert_eq!(
-            o.discharge.continuous_fire_coast_until_frame,
+            o.armament.discharge.continuous_fire_coast_until_frame,
             100 + gattling_delay_frames_for_level(GattlingFireLevel::Mean) + GATTLING_COAST_FRAMES
         );
     }
@@ -727,22 +727,22 @@ fn continuous_fire_coast_deadline_uses_fired_shot_level() {
     // Structure gattling: spin-up shot fired at BASE (8f) promotes to MEAN.
     let mut bld_t = ThingTemplate::new("ChinaGattlingCannon");
     bld_t.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("ChinaGattlingCannon".into(), bld_t);
+    logic.definitions.templates.insert("ChinaGattlingCannon".into(), bld_t);
     let bld = logic
         .create_object("ChinaGattlingCannon", Team::China, Vec3::ZERO)
         .expect("cannon");
-    logic.frame = 200;
+    logic.timing.frame = 200;
     {
         let o = logic.objects.get_mut(&bld).unwrap();
-        o.firing.consecutive_shots_at_target = 1; // → 2 > ONE(1)
-        o.firing.consecutive_shot_target = Some(ObjectId(99));
+        o.armament.firing.consecutive_shots_at_target = 1; // → 2 > ONE(1)
+        o.armament.firing.consecutive_shot_target = Some(ObjectId(99));
     }
     logic.advance_gattling_building_continuous_fire(bld, Some(ObjectId(99)), 0);
     {
         let o = logic.objects.get(&bld).unwrap();
-        assert_eq!(o.discharge.continuous_fire_level, GattlingFireLevel::Mean.as_u8());
+        assert_eq!(o.armament.discharge.continuous_fire_level, GattlingFireLevel::Mean.as_u8());
         assert_eq!(
-            o.discharge.continuous_fire_coast_until_frame,
+            o.armament.discharge.continuous_fire_coast_until_frame,
             200 + GATTLING_BUILDING_BASE_DELAY_FRAMES + GATTLING_BUILDING_COAST_FRAMES
         );
     }
@@ -752,23 +752,23 @@ fn continuous_fire_coast_deadline_uses_fired_shot_level() {
     let mut mini_t = ThingTemplate::new("ChinaInfantryMiniGunner");
     mini_t.add_kind_of(KindOf::Infantry).set_health(120.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryMiniGunner".into(), mini_t);
     let mini = logic
         .create_object("ChinaInfantryMiniGunner", Team::China, Vec3::ZERO)
         .expect("minigunner");
-    logic.frame = 300;
+    logic.timing.frame = 300;
     {
         let o = logic.objects.get_mut(&mini).unwrap();
-        o.firing.consecutive_shots_at_target = 6;
-        o.firing.consecutive_shot_target = Some(ObjectId(99));
+        o.armament.firing.consecutive_shots_at_target = 6;
+        o.armament.firing.consecutive_shot_target = Some(ObjectId(99));
     }
     logic.advance_minigunner_continuous_fire(mini, Some(ObjectId(99)), 0);
     {
         let o = logic.objects.get(&mini).unwrap();
-        assert_eq!(o.discharge.continuous_fire_level, GattlingFireLevel::Mean.as_u8());
+        assert_eq!(o.armament.discharge.continuous_fire_level, GattlingFireLevel::Mean.as_u8());
         assert_eq!(
-            o.discharge.continuous_fire_coast_until_frame,
+            o.armament.discharge.continuous_fire_coast_until_frame,
             300 + MINIGUNNER_BASE_DELAY_FRAMES + MINIGUNNER_COAST_FRAMES
         );
     }
@@ -780,11 +780,11 @@ fn turn_turret_towards_angle_snaps_within_rate() {
     let mut t = ThingTemplate::new("Snap");
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(2007), Team::USA);
-    o.turret_ai.turret_enabled = true;
-    o.turret_ai.turret_angle_deg = 0.0;
-    o.turret_ai.turret_turn_rate_rad = 0.5;
+    o.turrets.turret_ai.turret_enabled = true;
+    o.turrets.turret_ai.turret_angle_deg = 0.0;
+    o.turrets.turret_ai.turret_turn_rate_rad = 0.5;
     // desired 0.1 rad — within rate → snap success
     assert!(o.turn_turret_towards_angle_rad(0.1, 1.0, 0.035));
-    assert!((o.turret_ai.turret_angle_deg.to_radians() - 0.1).abs() < 1e-4);
-    assert!(!o.turret_ai.turret_rotating);
+    assert!((o.turrets.turret_ai.turret_angle_deg.to_radians() - 0.1).abs() < 1e-4);
+    assert!(!o.turrets.turret_ai.turret_rotating);
 }

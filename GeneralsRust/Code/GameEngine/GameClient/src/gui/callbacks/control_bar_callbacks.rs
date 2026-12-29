@@ -229,7 +229,7 @@ fn local_pixel_to_radar(
 
 fn is_alternate_mouse_enabled() -> bool {
     get_global_data()
-        .map(|data| data.read().use_alternate_mouse)
+        .map(|data| data.read().controls.use_alternate_mouse)
         .unwrap_or(false)
 }
 

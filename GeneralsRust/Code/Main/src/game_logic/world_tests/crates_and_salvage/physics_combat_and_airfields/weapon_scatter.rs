@@ -20,29 +20,29 @@ fn splash_kill_awards_score_the_kill_experience() {
     enemy_players(&mut logic);
     {
         let mut t = ThingTemplate::new("SplashGun");
-        t.primary_weapon_name = Some("FireBaseHowitzerGun".into());
+        t.weapons.primary_weapon_name = Some("FireBaseHowitzerGun".into());
         t.add_kind_of(KindOf::Vehicle);
         t.add_kind_of(KindOf::Attackable);
-        t.is_trainable = true;
-        t.veterancy_xp_thresholds = [40.0, 150.0, 300.0];
-        logic.templates.insert("SplashGun".into(), t);
+        t.veterancy.is_trainable = true;
+        t.veterancy.veterancy_xp_thresholds = [40.0, 150.0, 300.0];
+        logic.definitions.templates.insert("SplashGun".into(), t);
         let mut ti = ThingTemplate::new("SplashIntended");
         ti.add_kind_of(KindOf::Vehicle);
         ti.add_kind_of(KindOf::Attackable);
-        logic.templates.insert("SplashIntended".into(), ti);
+        logic.definitions.templates.insert("SplashIntended".into(), ti);
         let mut tn = ThingTemplate::new("SplashNear");
         tn.add_kind_of(KindOf::Vehicle);
         tn.add_kind_of(KindOf::Attackable);
-        tn.experience_value = 40.0;
-        tn.experience_values = [40.0, 40.0, 80.0, 120.0];
-        logic.templates.insert("SplashNear".into(), tn);
+        tn.veterancy.experience_value = 40.0;
+        tn.veterancy.experience_values = [40.0, 40.0, 80.0, 120.0];
+        logic.definitions.templates.insert("SplashNear".into(), tn);
     }
     let gun = logic
         .create_object("SplashGun", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
     if let Some(o) = logic.objects.get_mut(&gun) {
-        o.template_mut().is_trainable = true;
-        o.template_mut().veterancy_xp_thresholds = [40.0, 150.0, 300.0];
+        o.template_mut().veterancy.is_trainable = true;
+        o.template_mut().veterancy.veterancy_xp_thresholds = [40.0, 150.0, 300.0];
     }
     let tgt = logic
         .create_object(
@@ -55,10 +55,10 @@ fn splash_kill_awards_score_the_kill_experience() {
         .create_object("SplashNear", Team::China, glam::Vec3::new(90.0, 0.0, 0.0))
         .unwrap();
     if let Some(o) = logic.objects.get_mut(&near) {
-        o.health.current = 10.0;
-        o.health.maximum = 10.0;
-        o.template_mut().experience_value = 40.0;
-        o.template_mut().experience_values = [40.0, 40.0, 80.0, 120.0];
+        o.active_body_ledger.health.current = 10.0;
+        o.active_body_ledger.health.maximum = 10.0;
+        o.template_mut().veterancy.experience_value = 40.0;
+        o.template_mut().veterancy.experience_values = [40.0, 40.0, 80.0, 120.0];
     }
     // Splash candidates come from the PartitionManager (C++ iterateObjectsInRange);
     // objects created this frame enter it at the partition update.
@@ -80,13 +80,13 @@ fn splash_kill_awards_score_the_kill_experience() {
     let near_dead = logic
         .objects
         .get(&near)
-        .map(|o| !o.is_alive() || o.health.current <= 0.0 || o.status.destroyed)
+        .map(|o| !o.is_alive() || o.active_body_ledger.health.current <= 0.0 || o.status.destroyed)
         .unwrap_or(true);
     assert!(near_dead, "splash must kill the low-HP neighbor");
     let xp = logic
         .objects
         .get(&gun)
-        .map(|o| o.experience.current)
+        .map(|o| o.veterancy.experience.current)
         .unwrap_or(0.0);
     assert!(
         xp + f32::EPSILON >= 40.0,
@@ -130,8 +130,8 @@ fn scatter_miss_splash_honors_radius_damage_affects() {
         .unwrap();
     for id in [ally, enemy] {
         if let Some(o) = logic.objects.get_mut(&id) {
-            o.health.current = 200.0;
-            o.health.maximum = 200.0;
+            o.active_body_ledger.health.current = 200.0;
+            o.active_body_ledger.health.maximum = 200.0;
         }
     }
     let impact = glam::Vec3::new(11.0, 0.0, 0.0);
@@ -140,7 +140,7 @@ fn scatter_miss_splash_honors_radius_damage_affects() {
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
-    let rule = logic.combat_rules.weapon_definitions.as_ref().unwrap()
+    let rule = logic.rules.combat_rules.weapon_definitions.as_ref().unwrap()
         .get_shared_by_name("TestNoAllySplashWeapon").unwrap().clone();
     assert_eq!(rule.affects_mask.bits() & WeaponAffectsMask::ALLIES, 0);
     let _ = logic.apply_scatter_miss_splash_at(
@@ -155,12 +155,12 @@ fn scatter_miss_splash_honors_radius_damage_affects() {
     let ah = logic
         .objects
         .get(&ally)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     let eh = logic
         .objects
         .get(&enemy)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         (ah - 200.0).abs() < 0.01,
@@ -170,17 +170,17 @@ fn scatter_miss_splash_honors_radius_damage_affects() {
 
     // C++ default ALLIES|ENEMIES|NEUTRALS friendly-fires.
     if let Some(o) = logic.objects.get_mut(&ally) {
-        o.health.current = 200.0;
+        o.active_body_ledger.health.current = 200.0;
     }
     if let Some(o) = logic.objects.get_mut(&enemy) {
-        o.health.current = 200.0;
+        o.active_body_ledger.health.current = 200.0;
     }
     let _ =
         logic.apply_scatter_miss_splash_at(impact, 50.0, 30.0, src, Team::USA, ObjectId(0), None).unwrap();
     let ah2 = logic
         .objects
         .get(&ally)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(ah2 < 200.0 - 1.0, "default splash hits allies ah2={ah2}");
     assert!(generals_sim::combat::projectile_impact::radius_damage_affects_victim(
@@ -226,26 +226,26 @@ fn scatter_miss_splash_honors_not_airborne_ini() {
         .create_object_for_player("NaHigh", 1, glam::Vec3::new(8.0, 12.0, 0.0))
         .unwrap();
     if let Some(o) = logic.objects.get_mut(&ground) {
-        o.health.current = 200.0;
-        o.health.maximum = 200.0;
-        o.surface.ground_height = 0.0;
+        o.active_body_ledger.health.current = 200.0;
+        o.active_body_ledger.health.maximum = 200.0;
+        o.motion.surface.ground_height = 0.0;
     }
     if let Some(o) = logic.objects.get_mut(&high) {
-        o.health.current = 200.0;
-        o.health.maximum = 200.0;
-        o.surface.ground_height = 0.0;
-        o.selection_radius = 0.0;
-        o.template_mut().geometry_info.authored = true;
-        o.template_mut().geometry_info.major_radius = 0.0;
-        o.template_mut().geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
-        o.template_mut().geometry_info.height = 0.0;
+        o.active_body_ledger.health.current = 200.0;
+        o.active_body_ledger.health.maximum = 200.0;
+        o.motion.surface.ground_height = 0.0;
+        o.display.selection_radius = 0.0;
+        o.template_mut().geometry.geometry_info.authored = true;
+        o.template_mut().geometry.geometry_info.major_radius = 0.0;
+        o.template_mut().geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
+        o.template_mut().geometry.geometry_info.height = 0.0;
     }
     // Splash candidates come from the PartitionManager (C++ iterateObjectsInRange);
     // objects created this frame enter it at the partition update.
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
-    let rule = logic.combat_rules.weapon_definitions.as_ref().unwrap()
+    let rule = logic.rules.combat_rules.weapon_definitions.as_ref().unwrap()
         .get_shared_by_name("TestNotAirborneSplashWeapon").unwrap().clone();
     let mask = rule.affects_mask.bits();
     assert_ne!(mask & WeaponAffectsMask::DOESNT_AFFECT_AIRBORNE, 0);
@@ -263,12 +263,12 @@ fn scatter_miss_splash_honors_not_airborne_ini() {
     let gh = logic
         .objects
         .get(&ground)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     let hh = logic
         .objects
         .get(&high)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(gh < 200.0 - 1.0, "grounded enemy must take splash gh={gh}");
     assert!(
@@ -283,18 +283,18 @@ fn scatter_miss_applies_splash_at_offset() {
     {
         let mut t = ThingTemplate::new("ArtySc");
         // Firebase howitzer often has splash; force peel via weapon fields.
-        t.primary_weapon_name = Some("FireBaseHowitzerGun".into());
+        t.weapons.primary_weapon_name = Some("FireBaseHowitzerGun".into());
         t.add_kind_of(KindOf::Vehicle);
         t.add_kind_of(KindOf::Attackable);
-        logic.templates.insert("ArtySc".into(), t);
+        logic.definitions.templates.insert("ArtySc".into(), t);
         let mut ti = ThingTemplate::new("InfSc");
         ti.add_kind_of(KindOf::Infantry);
         ti.add_kind_of(KindOf::Attackable);
-        logic.templates.insert("InfSc".into(), ti);
+        logic.definitions.templates.insert("InfSc".into(), ti);
         let mut tv = ThingTemplate::new("NearSc");
         tv.add_kind_of(KindOf::Vehicle);
         tv.add_kind_of(KindOf::Attackable);
-        logic.templates.insert("NearSc".into(), tv);
+        logic.definitions.templates.insert("NearSc".into(), tv);
     }
     let arty = logic
         .create_object("ArtySc", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -319,16 +319,16 @@ fn scatter_miss_applies_splash_at_offset() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
     }
     if let Some(o) = logic.objects.get_mut(&intended) {
-        o.health.current = 500.0;
-        o.health.maximum = 500.0;
-        o.selection_radius = 1.0; // easy miss
+        o.active_body_ledger.health.current = 500.0;
+        o.active_body_ledger.health.maximum = 500.0;
+        o.display.selection_radius = 1.0; // easy miss
     }
     if let Some(o) = logic.objects.get_mut(&neighbor) {
-        o.health.current = 200.0;
-        o.health.maximum = 200.0;
+        o.active_body_ledger.health.current = 200.0;
+        o.active_body_ledger.health.maximum = 200.0;
     }
     // Force a miss frame if possible and apply splash helper at known impact.
     let impact = glam::Vec3::new(105.0, 0.0, 0.0);
@@ -350,14 +350,14 @@ fn scatter_miss_applies_splash_at_offset() {
     let nh = logic
         .objects
         .get(&neighbor)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(nh < 200.0 - 1.0, "neighbor took splash damage nh={nh}");
     // Intended skipped by skip_id.
     let ih = logic
         .objects
         .get(&intended)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!((ih - 500.0).abs() < 0.01, "intended skipped on miss splash");
 }
@@ -368,11 +368,11 @@ fn scatter_miss_splash_does_not_invent_1_5x_secondary() {
     {
         let mut t = ThingTemplate::new("NoRingSrc");
         t.add_kind_of(KindOf::Vehicle);
-        logic.templates.insert("NoRingSrc".into(), t);
+        logic.definitions.templates.insert("NoRingSrc".into(), t);
         let mut te = ThingTemplate::new("NoRingFar");
         te.add_kind_of(KindOf::Vehicle);
         te.add_kind_of(KindOf::Attackable);
-        logic.templates.insert("NoRingFar".into(), te);
+        logic.definitions.templates.insert("NoRingFar".into(), te);
     }
     let src = logic
         .create_object("NoRingSrc", Team::USA, glam::Vec3::ZERO)
@@ -382,13 +382,13 @@ fn scatter_miss_splash_does_not_invent_1_5x_secondary() {
         .create_object("NoRingFar", Team::China, glam::Vec3::new(28.0, 0.0, 0.0))
         .unwrap();
     if let Some(o) = logic.objects.get_mut(&far) {
-        o.health.current = 200.0;
-        o.health.maximum = 200.0;
-        o.selection_radius = 0.0;
-        o.template_mut().geometry_info.authored = true;
-        o.template_mut().geometry_info.major_radius = 0.0;
-        o.template_mut().geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
-        o.template_mut().geometry_info.height = 0.0;
+        o.active_body_ledger.health.current = 200.0;
+        o.active_body_ledger.health.maximum = 200.0;
+        o.display.selection_radius = 0.0;
+        o.template_mut().geometry.geometry_info.authored = true;
+        o.template_mut().geometry.geometry_info.major_radius = 0.0;
+        o.template_mut().geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
+        o.template_mut().geometry.geometry_info.height = 0.0;
     }
     let _ = logic.apply_scatter_miss_splash_at(
         glam::Vec3::ZERO,
@@ -402,7 +402,7 @@ fn scatter_miss_splash_does_not_invent_1_5x_secondary() {
     let fh = logic
         .objects
         .get(&far)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         (fh - 200.0).abs() < 0.01,
@@ -416,11 +416,11 @@ fn scatter_miss_splash_uses_bounding_sphere_3d() {
     {
         let mut t = ThingTemplate::new("SphereSrc");
         t.add_kind_of(KindOf::Vehicle);
-        logic.templates.insert("SphereSrc".into(), t);
+        logic.definitions.templates.insert("SphereSrc".into(), t);
         let mut te = ThingTemplate::new("SphereHigh");
         te.add_kind_of(KindOf::Vehicle);
         te.add_kind_of(KindOf::Attackable);
-        logic.templates.insert("SphereHigh".into(), te);
+        logic.definitions.templates.insert("SphereHigh".into(), te);
     }
     let src = logic
         .create_object("SphereSrc", Team::USA, glam::Vec3::ZERO)
@@ -430,14 +430,14 @@ fn scatter_miss_splash_uses_bounding_sphere_3d() {
         .create_object("SphereHigh", Team::China, glam::Vec3::new(0.0, 40.0, 0.0))
         .unwrap();
     if let Some(o) = logic.objects.get_mut(&high) {
-        o.health.current = 200.0;
-        o.health.maximum = 200.0;
-        o.surface.ground_height = 0.0;
-        o.selection_radius = 0.0;
-        o.template_mut().geometry_info.authored = true;
-        o.template_mut().geometry_info.major_radius = 0.0;
-        o.template_mut().geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
-        o.template_mut().geometry_info.height = 0.0;
+        o.active_body_ledger.health.current = 200.0;
+        o.active_body_ledger.health.maximum = 200.0;
+        o.motion.surface.ground_height = 0.0;
+        o.display.selection_radius = 0.0;
+        o.template_mut().geometry.geometry_info.authored = true;
+        o.template_mut().geometry.geometry_info.major_radius = 0.0;
+        o.template_mut().geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
+        o.template_mut().geometry.geometry_info.height = 0.0;
     }
     let _ = logic.apply_scatter_miss_splash_at(
         glam::Vec3::ZERO,
@@ -451,7 +451,7 @@ fn scatter_miss_splash_uses_bounding_sphere_3d() {
     let hh = logic
         .objects
         .get(&high)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         (hh - 200.0).abs() < 0.01,
@@ -501,10 +501,10 @@ fn minimum_attack_range_too_close_backs_away() {
         .create_object_for_player("CloseTgt", 1, glam::Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
     if let Some(o) = logic.objects.get_mut(&arty) {
-        if let Some(w) = o.weapon.as_mut() {
+        if let Some(w) = o.armament.weapon.as_mut() {
             w.last_fire_time = -100.0;
         }
-        o.target = Some(tgt);
+        o.targeting.target = Some(tgt);
         o.set_ai_state(
             AIState::Attacking,
             0,
@@ -515,7 +515,7 @@ fn minimum_attack_range_too_close_backs_away() {
     let h0 = logic
         .objects
         .get(&tgt)
-        .map(|t| t.health.current)
+        .map(|t| t.active_body_ledger.health.current)
         .unwrap_or(0.0);
     // Combat path should not deal damage while still inside min (if still close).
     // Place again inside and run combat.
@@ -528,13 +528,13 @@ fn minimum_attack_range_too_close_backs_away() {
         );
         o.movement.target_position = None;
         o.movement.clear_path();
-        o.target = Some(tgt);
+        o.targeting.target = Some(tgt);
         o.set_ai_state(
             AIState::Attacking,
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        if let Some(w) = o.weapon.as_mut() {
+        if let Some(w) = o.armament.weapon.as_mut() {
             w.last_fire_time = -100.0;
         }
     }
@@ -544,7 +544,7 @@ fn minimum_attack_range_too_close_backs_away() {
     let h1 = logic
         .objects
         .get(&tgt)
-        .map(|t| t.health.current)
+        .map(|t| t.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         (h1 - h0).abs() < 0.01,
@@ -561,13 +561,13 @@ fn minimum_attack_range_too_close_backs_away() {
         o.movement.target_position = None;
         o.movement.clear_path();
         o.set_status_moving(false);
-        o.target = Some(tgt);
+        o.targeting.target = Some(tgt);
         o.set_ai_state(
             AIState::Attacking,
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        if let Some(w) = o.weapon.as_mut() {
+        if let Some(w) = o.armament.weapon.as_mut() {
             w.last_fire_time = -100.0;
         }
     }
@@ -577,7 +577,7 @@ fn minimum_attack_range_too_close_backs_away() {
     let h2 = logic
         .objects
         .get(&tgt)
-        .map(|t| t.health.current)
+        .map(|t| t.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         h2 < h0 - 1.0,
@@ -597,19 +597,19 @@ fn contact_weapon_approach_reaches_target_noncontact_stands_off() {
     let mut logic = GameLogic::new();
     {
         let mut t = ThingTemplate::new("ContactAtk");
-        t.primary_weapon_name = Some("DozerMineDisarmingWeapon".into());
+        t.weapons.primary_weapon_name = Some("DozerMineDisarmingWeapon".into());
         t.add_kind_of(KindOf::Vehicle);
         t.add_kind_of(KindOf::Attackable);
-        logic.templates.insert("ContactAtk".into(), t);
+        logic.definitions.templates.insert("ContactAtk".into(), t);
         let mut t2 = ThingTemplate::new("GunAtk");
-        t2.primary_weapon_name = Some("AmericaTankCrusaderGun".into());
+        t2.weapons.primary_weapon_name = Some("AmericaTankCrusaderGun".into());
         t2.add_kind_of(KindOf::Vehicle);
         t2.add_kind_of(KindOf::Attackable);
-        logic.templates.insert("GunAtk".into(), t2);
+        logic.definitions.templates.insert("GunAtk".into(), t2);
         let mut tg = ThingTemplate::new("ApproachTgt");
         tg.add_kind_of(KindOf::Vehicle);
         tg.add_kind_of(KindOf::Attackable);
-        logic.templates.insert("ApproachTgt".into(), tg);
+        logic.definitions.templates.insert("ApproachTgt".into(), tg);
     }
     let contact = logic
         .create_object("ContactAtk", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -628,7 +628,7 @@ fn contact_weapon_approach_reaches_target_noncontact_stands_off() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
     }
     if let Some(o) = logic.objects.get_mut(&gun) {
         crate::fixture_content::arm_with_stats(
@@ -640,7 +640,7 @@ fn contact_weapon_approach_reaches_target_noncontact_stands_off() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
     }
     let c_app = logic.approach_pos_for_attack(
         contact,
@@ -670,15 +670,15 @@ fn target_pitch_gate_blocks_strategy_center_out_of_loft() {
     // Install attacker template with Strategy Center artillery loft.
     {
         let mut tmpl = ThingTemplate::new("PitchSc");
-        tmpl.primary_weapon_name = Some("AmericaStrategyCenterArtillery".into());
+        tmpl.weapons.primary_weapon_name = Some("AmericaStrategyCenterArtillery".into());
         tmpl.add_kind_of(KindOf::Structure);
         // CanAttack residual covered by weapon + structure kinds
         tmpl.add_kind_of(KindOf::Attackable);
-        logic.templates.insert("PitchSc".into(), tmpl);
+        logic.definitions.templates.insert("PitchSc".into(), tmpl);
         let mut tt = ThingTemplate::new("PitchTgt");
         tt.add_kind_of(KindOf::Vehicle);
         tt.add_kind_of(KindOf::Attackable);
-        logic.templates.insert("PitchTgt".into(), tt);
+        logic.definitions.templates.insert("PitchTgt".into(), tt);
     }
     let sc = logic
         .create_object("PitchSc", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -706,10 +706,10 @@ fn target_pitch_gate_blocks_strategy_center_out_of_loft() {
             ],
             [&["MinTargetPitch = 45", "MaxTargetPitch = 80"], &[], &[]],
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -100.0;
-        o.health.current = 5000.0;
-        o.health.maximum = 5000.0;
-        o.target = Some(tgt);
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        o.active_body_ledger.health.current = 5000.0;
+        o.active_body_ledger.health.maximum = 5000.0;
+        o.targeting.target = Some(tgt);
         o.set_ai_state(
             AIState::Attacking,
             0,
@@ -718,23 +718,23 @@ fn target_pitch_gate_blocks_strategy_center_out_of_loft() {
         o.set_status_attacking(true);
     }
     if let Some(o) = logic.objects.get_mut(&tgt) {
-        o.health.current = 500.0;
-        o.health.maximum = 500.0;
+        o.active_body_ledger.health.current = 500.0;
+        o.active_body_ledger.health.maximum = 500.0;
     }
     let h0 = logic
         .objects
         .get(&tgt)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     logic.feedback.health_events.clear_damage();
     for _ in 0..30 {
-        logic.frame = logic.frame.wrapping_add(1);
+        logic.timing.frame = logic.timing.frame.wrapping_add(1);
         step_authored_combat(&mut logic, &[sc, tgt]);
     }
     let h1 = logic
         .objects
         .get(&tgt)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     let dealt_bad = test_observed_damage_to(&logic.feedback.health_events, tgt, h0, h1);
     assert!(
@@ -751,13 +751,13 @@ fn target_pitch_gate_blocks_strategy_center_out_of_loft() {
             &mut Default::default(),
             fixture_partition_o,
         );
-        o.health.current = h0;
+        o.active_body_ledger.health.current = h0;
     }
     if let Some(o) = logic.objects.get_mut(&sc) {
-        if let Some(w) = o.weapon.as_mut() {
+        if let Some(w) = o.armament.weapon.as_mut() {
             w.last_fire_time = -100.0;
         }
-        o.target = Some(tgt);
+        o.targeting.target = Some(tgt);
         o.set_ai_state(
             AIState::Attacking,
             0,
@@ -769,13 +769,13 @@ fn target_pitch_gate_blocks_strategy_center_out_of_loft() {
     // Authored WeaponSpeed is distance per second: the ~200-unit lofted shot
     // flies for ~30 frames as queued delayed damage (C++ WeaponStore::update).
     for _ in 0..60 {
-        logic.frame = logic.frame.wrapping_add(1);
+        logic.timing.frame = logic.timing.frame.wrapping_add(1);
         step_authored_combat(&mut logic, &[sc, tgt]);
     }
     let h2 = logic
         .objects
         .get(&tgt)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     let dealt_loft = test_observed_damage_to(&logic.feedback.health_events, tgt, h0, h2);
     assert!(
@@ -804,12 +804,12 @@ fn supply_center_accepts_deposit_same_player_only() {
     logic.add_player(Player::new(1, Team::USA, "P1", false));
     let mut t = ThingTemplate::new("AmericaSupplyCenter");
     t.add_kind_of(KindOf::SupplyCenter);
-    t.dock_kind = DockKind::SupplyCenter;
-    t.has_supply_center_create = true;
+    t.docking.dock_kind = DockKind::SupplyCenter;
+    t.modules.has_supply_center_create = true;
     let cid = ObjectId(8801);
     let mut center = Object::new(t, cid, Team::USA);
     center.owner_player_id = Some(0);
-    center.construction.percent = 1.0;
+    center.work.construction.percent = 1.0;
     center.status.under_construction = false;
     logic.objects.insert(cid, center);
     assert!(logic.supply_center_accepts_deposit_for_test(cid, Team::USA, Some(0)));
@@ -829,10 +829,10 @@ fn force_fire_ground_position_ignores_target_pitch_like_cpp() {
     let mut logic = GameLogic::new();
     {
         let mut tmpl = ThingTemplate::new("PitchScGround");
-        tmpl.primary_weapon_name = Some("AmericaStrategyCenterArtillery".into());
+        tmpl.weapons.primary_weapon_name = Some("AmericaStrategyCenterArtillery".into());
         tmpl.add_kind_of(KindOf::Structure);
         tmpl.add_kind_of(KindOf::Attackable);
-        logic.templates.insert("PitchScGround".into(), tmpl);
+        logic.definitions.templates.insert("PitchScGround".into(), tmpl);
     }
     let sc = logic
         .create_object("PitchScGround", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -853,9 +853,9 @@ fn force_fire_ground_position_ignores_target_pitch_like_cpp() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -100.0;
-        o.health.current = 5000.0;
-        o.health.maximum = 5000.0;
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        o.active_body_ledger.health.current = 5000.0;
+        o.active_body_ledger.health.maximum = 5000.0;
         o.set_force_attack(true);
         o.set_target_location(
             Some(ground),
@@ -875,7 +875,7 @@ fn force_fire_ground_position_ignores_target_pitch_like_cpp() {
     let fired = logic
         .objects
         .get(&sc)
-        .and_then(|o| o.weapon.as_ref())
+        .and_then(|o| o.armament.weapon.as_ref())
         .map(|w| w.last_fire_time > -100.0)
         .unwrap_or(false);
     assert!(fired, "ground-position fire must ignore pitch like C++");

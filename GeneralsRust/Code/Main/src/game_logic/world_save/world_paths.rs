@@ -37,8 +37,8 @@ enum PathRequestKind {
 fn allows_final_adjustment(unit: &Object) -> bool {
     use generals_sim::chinook::ChinookFlightStatus;
     !unit.is_parachuting()
-        && !unit.chinook_ai.as_ref().is_some_and(|ai| {
-            ai.flight_status == ChinookFlightStatus::Landed || unit.navigation.allow_invalid_position
+        && !unit.aircraft.chinook_ai.as_ref().is_some_and(|ai| {
+            ai.flight_status == ChinookFlightStatus::Landed || unit.motion.navigation.allow_invalid_position
         })
         && unit.adjust_destinations()
 }

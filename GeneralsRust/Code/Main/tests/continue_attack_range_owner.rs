@@ -23,7 +23,7 @@ fn selected_attack_order_does_not_teleport_either_session() {
     }
     let start = owner.host_object(attacker).unwrap().get_position();
     owner.command_attack(1, target);
-    assert_eq!(owner.host_object(attacker).unwrap().target, Some(target));
+    assert_eq!(owner.host_object(attacker).unwrap().targeting.target, Some(target));
     assert_eq!(owner.host_object(attacker).unwrap().get_position(), start);
     assert_eq!(peer.host_object(attacker).unwrap().get_position(), start);
 }
@@ -67,7 +67,7 @@ fn world_with_upgrade_damage(
     }
     game.admit_object_ini_sources([("ContinueRange.ini".into(),
         format!("Object ChainAttacker\n KindOf = INFANTRY SELECTABLE\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = AIUpdateInterface AI\n End\n WeaponSet\n Conditions = NONE\n Weapon = PRIMARY {weapon_name}\n End\nEnd\nObject ChainVictim\n KindOf = INFANTRY SELECTABLE\n Body = ActiveBody Body\n MaxHealth = 10\n InitialHealth = 10\n End\nEnd\nObject BoundaryPathBlock\n KindOf = STRUCTURE IMMOBILE\n Geometry = CYLINDER\n GeometryMajorRadius = 20\n GeometryHeight = 10\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n"))]).unwrap();
-    game.templates
+    game.definitions.templates
         .get_mut("ChainVictim")
         .unwrap()
         .add_kind_of(KindOf::Attackable);
@@ -120,10 +120,10 @@ fn world_with_upgrade_damage(
     game.host_object_mut(attacker)
         .unwrap()
         .orders.auto_acquire_idle_bits = 0;
-    game.host_object_mut(attacker).unwrap().bonuses.solo = 16;
+    game.host_object_mut(attacker).unwrap().armament.bonuses.solo = 16;
     game.host_object_mut(attacker)
         .unwrap()
-        .upgrades.weapon_bonus_player_upgrade = upgrade_damage.is_some();
+        .armament.upgrades.weapon_bonus_player_upgrade = upgrade_damage.is_some();
     let first = game
         .create_object_for_player("ChainVictim", 2, Vec3::new(40.0, 0.0, 20.0))
         .unwrap();
@@ -163,7 +163,7 @@ fn actual_damage_uses_each_sessions_authored_upgrade_bonus() {
         full.tick_logic_frame(1.0 / 30.0, None, Some(1));
         if weak
             .host_object(target)
-            .is_none_or(|object| object.health.current < 10.0)
+            .is_none_or(|object| object.active_body_ledger.health.current < 10.0)
             && full
                 .host_object(target)
                 .is_none_or(|object| !object.is_alive())
@@ -171,7 +171,7 @@ fn actual_damage_uses_each_sessions_authored_upgrade_bonus() {
             break;
         }
     }
-    assert_eq!(weak.host_object(target).unwrap().health.current, 5.0);
+    assert_eq!(weak.host_object(target).unwrap().active_body_ledger.health.current, 5.0);
     assert!(
         full.host_object(target)
             .is_none_or(|object| !object.is_alive())
@@ -190,11 +190,11 @@ fn actual_splash_uses_the_firing_sessions_weapon_radius_bonus() {
     );
     // Keep the victim's bounding sphere smaller than the five-unit base radius
     // so only the expanded radius reaches the victim ten units from impact.
-    wide.host_object_mut(nearby).unwrap().selection_radius = 1.0;
+    wide.host_object_mut(nearby).unwrap().display.selection_radius = 1.0;
     narrow
         .host_object_mut(peer_nearby)
         .unwrap()
-        .selection_radius = 1.0;
+        .display.selection_radius = 1.0;
     assert!(wide.unit_command_attack(attacker, target).unwrap());
     assert!(narrow.unit_command_attack(attacker, target).unwrap());
     for _ in 0..100 {
@@ -224,7 +224,7 @@ fn actual_splash_uses_the_firing_sessions_weapon_radius_bonus() {
             .is_none_or(|object| !object.is_alive())
     );
     assert_eq!(
-        narrow.host_object(peer_nearby).unwrap().health.current,
+        narrow.host_object(peer_nearby).unwrap().active_body_ledger.health.current,
         10.0
     );
 }
@@ -243,7 +243,7 @@ fn actual_weapon_damage_uses_the_firing_sessions_extra_bonus() {
         full.tick_logic_frame(1.0 / 30.0, None, Some(1));
         if weak
             .host_object(target)
-            .is_none_or(|object| object.health.current < 10.0)
+            .is_none_or(|object| object.active_body_ledger.health.current < 10.0)
             && full
                 .host_object(target)
                 .is_none_or(|object| !object.is_alive())
@@ -255,7 +255,7 @@ fn actual_weapon_damage_uses_the_firing_sessions_extra_bonus() {
         full.host_object(target)
             .is_none_or(|object| !object.is_alive())
     );
-    assert_eq!(weak.host_object(target).unwrap().health.current, 5.0);
+    assert_eq!(weak.host_object(target).unwrap().active_body_ledger.health.current, 5.0);
 }
 
 #[test]
@@ -268,8 +268,8 @@ fn secondary_splash_damage_uses_the_firing_sessions_bonus() {
         (attacker, target, nearby),
         (peer_attacker, peer_target, peer_nearby)
     );
-    weak.host_object_mut(nearby).unwrap().selection_radius = 1.0;
-    full.host_object_mut(peer_nearby).unwrap().selection_radius = 1.0;
+    weak.host_object_mut(nearby).unwrap().display.selection_radius = 1.0;
+    full.host_object_mut(peer_nearby).unwrap().display.selection_radius = 1.0;
     assert!(weak.unit_command_attack(attacker, target).unwrap());
     assert!(full.unit_command_attack(attacker, target).unwrap());
     for _ in 0..100 {
@@ -277,7 +277,7 @@ fn secondary_splash_damage_uses_the_firing_sessions_bonus() {
         full.tick_logic_frame(1.0 / 30.0, None, Some(1));
         if weak
             .host_object(target)
-            .is_none_or(|object| object.health.current < 10.0)
+            .is_none_or(|object| object.active_body_ledger.health.current < 10.0)
             && full
                 .host_object(target)
                 .is_none_or(|object| !object.is_alive())
@@ -285,13 +285,13 @@ fn secondary_splash_damage_uses_the_firing_sessions_bonus() {
             break;
         }
     }
-    assert_eq!(weak.host_object(target).unwrap().health.current, 5.0);
+    assert_eq!(weak.host_object(target).unwrap().active_body_ledger.health.current, 5.0);
     assert!(
         full.host_object(target)
             .is_none_or(|object| !object.is_alive())
     );
-    assert_eq!(weak.host_object(nearby).unwrap().health.current, 8.0);
-    assert_eq!(full.host_object(peer_nearby).unwrap().health.current, 6.0);
+    assert_eq!(weak.host_object(nearby).unwrap().active_body_ledger.health.current, 8.0);
+    assert_eq!(full.host_object(peer_nearby).unwrap().active_body_ledger.health.current, 6.0);
 }
 
 #[test]
@@ -304,23 +304,23 @@ fn scattered_secondary_splash_uses_the_firing_sessions_bonus() {
         (attacker, target, nearby),
         (peer_attacker, peer_target, peer_nearby)
     );
-    weak.host_object_mut(nearby).unwrap().selection_radius = 1.0;
-    full.host_object_mut(peer_nearby).unwrap().selection_radius = 1.0;
+    weak.host_object_mut(nearby).unwrap().display.selection_radius = 1.0;
+    full.host_object_mut(peer_nearby).unwrap().display.selection_radius = 1.0;
     assert!(weak.unit_command_attack(attacker, target).unwrap());
     assert!(full.unit_command_attack(attacker, target).unwrap());
     for _ in 0..100 {
         weak.tick_logic_frame(1.0 / 30.0, None, Some(1));
         full.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        if weak.host_object(nearby).unwrap().health.current < 10.0
-            && full.host_object(peer_nearby).unwrap().health.current < 10.0
+        if weak.host_object(nearby).unwrap().active_body_ledger.health.current < 10.0
+            && full.host_object(peer_nearby).unwrap().active_body_ledger.health.current < 10.0
         {
             break;
         }
     }
-    assert_eq!(weak.host_object(target).unwrap().health.current, 10.0);
-    assert_eq!(full.host_object(peer_target).unwrap().health.current, 10.0);
-    assert_eq!(weak.host_object(nearby).unwrap().health.current, 8.0);
-    assert_eq!(full.host_object(peer_nearby).unwrap().health.current, 6.0);
+    assert_eq!(weak.host_object(target).unwrap().active_body_ledger.health.current, 10.0);
+    assert_eq!(full.host_object(peer_target).unwrap().active_body_ledger.health.current, 10.0);
+    assert_eq!(weak.host_object(nearby).unwrap().active_body_ledger.health.current, 8.0);
+    assert_eq!(full.host_object(peer_nearby).unwrap().active_body_ledger.health.current, 6.0);
 }
 
 #[test]
@@ -348,15 +348,15 @@ fn ground_attack_uses_the_firing_sessions_damage_bonus() {
             })
             .unwrap();
         let source = session.host_object(attacker).unwrap();
-        assert_eq!(source.target, None);
-        assert_eq!(source.target_location, Some(Vec3::new(40.0, 0.0, 20.0)));
+        assert_eq!(source.targeting.target, None);
+        assert_eq!(source.targeting.target_location, Some(Vec3::new(40.0, 0.0, 20.0)));
     }
     for _ in 0..100 {
         weak.tick_logic_frame(1.0 / 30.0, None, Some(1));
         full.tick_logic_frame(1.0 / 30.0, None, Some(1));
         if weak
             .host_object(target)
-            .is_none_or(|object| object.health.current < 10.0)
+            .is_none_or(|object| object.active_body_ledger.health.current < 10.0)
             && full
                 .host_object(target)
                 .is_none_or(|object| !object.is_alive())
@@ -368,7 +368,7 @@ fn ground_attack_uses_the_firing_sessions_damage_bonus() {
         full.host_object(target)
             .is_none_or(|object| !object.is_alive())
     );
-    assert_eq!(weak.host_object(target).unwrap().health.current, 5.0);
+    assert_eq!(weak.host_object(target).unwrap().active_body_ledger.health.current, 5.0);
 }
 
 #[test]
@@ -390,12 +390,12 @@ fn zero_radius_ground_shot_consumes_its_shot_without_a_direct_victim() {
         .unwrap();
     for _ in 0..100 {
         game.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        if game.host_object(attacker).unwrap().firing.max_shots_to_fire == 0 {
+        if game.host_object(attacker).unwrap().armament.firing.max_shots_to_fire == 0 {
             break;
         }
     }
-    assert_eq!(game.host_object(attacker).unwrap().firing.max_shots_to_fire, 0);
-    assert_eq!(game.host_object(target).unwrap().health.current, 10.0);
+    assert_eq!(game.host_object(attacker).unwrap().armament.firing.max_shots_to_fire, 0);
+    assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 10.0);
 }
 
 #[test]
@@ -433,7 +433,7 @@ fn instant_laser_scatter_uses_the_receiving_weapon_definition() {
             .host_object(target)
             .is_none_or(|victim| !victim.is_alive())
     );
-    assert_eq!(scattered.host_object(target).unwrap().health.current, 10.0);
+    assert_eq!(scattered.host_object(target).unwrap().active_body_ledger.health.current, 10.0);
 }
 
 #[test]
@@ -456,14 +456,14 @@ fn killed_target_continuation_uses_receiving_weapon_range() {
             break;
         }
     }
-    assert_eq!(chaining.host_object(attacker).unwrap().target, Some(next));
+    assert_eq!(chaining.host_object(attacker).unwrap().targeting.target, Some(next));
     assert!(
         chaining
             .host_object(first)
             .is_none_or(|victim| !victim.is_alive()),
         "first victim must have died before continuation"
     );
-    assert_ne!(no_chain.host_object(attacker).unwrap().target, Some(next));
+    assert_ne!(no_chain.host_object(attacker).unwrap().targeting.target, Some(next));
 }
 
 #[test]
@@ -487,7 +487,7 @@ fn lethal_shot_continuation_excludes_exact_range_boundary() {
             "the first shot must be lethal"
         );
         assert_eq!(
-            game.host_object(attacker).unwrap().target == Some(next),
+            game.host_object(attacker).unwrap().targeting.target == Some(next),
             expected,
             "range {range}, candidate x {candidate_x}"
         );
@@ -520,7 +520,7 @@ fn authored_zero_overrides_seeded_continue_range() {
                 .host_object(first)
                 .is_none_or(|victim| !victim.is_alive())
         );
-        assert_ne!(session.host_object(attacker).unwrap().target, Some(next));
+        assert_ne!(session.host_object(attacker).unwrap().targeting.target, Some(next));
     }
 }
 
@@ -557,19 +557,19 @@ fn attack_position_selects_nearest_target_or_limits_ground_shots() {
     );
     owned.host_object_mut(first).unwrap().status.stealthed = true;
     order(&mut owned, attacker, Vec3::new(43.0, 0.0, 20.0));
-    assert_eq!(owned.host_object(attacker).unwrap().target, Some(first));
+    assert_eq!(owned.host_object(attacker).unwrap().targeting.target, Some(first));
     assert!(!owned.host_object(attacker).unwrap().status.ignoring_stealth);
-    assert_eq!(owned.host_object(attacker).unwrap().firing.max_shots_to_fire, 7);
-    assert!(!owned.host_object(attacker).unwrap().force_attack);
-    assert_eq!(peer.host_object(attacker).unwrap().target, None);
+    assert_eq!(owned.host_object(attacker).unwrap().armament.firing.max_shots_to_fire, 7);
+    assert!(!owned.host_object(attacker).unwrap().targeting.force_attack);
+    assert_eq!(peer.host_object(attacker).unwrap().targeting.target, None);
     order(&mut peer, attacker, Vec3::new(43.0, 0.0, 20.0));
-    assert_eq!(peer.host_object(attacker).unwrap().target, None);
-    assert_eq!(peer.host_object(attacker).unwrap().firing.max_shots_to_fire, 7);
+    assert_eq!(peer.host_object(attacker).unwrap().targeting.target, None);
+    assert_eq!(peer.host_object(attacker).unwrap().armament.firing.max_shots_to_fire, 7);
     // The nearest candidate is exactly at the 100-unit boundary; C++ uses
     // a strict distance comparison and therefore falls through to one shot.
     order(&mut owned, attacker, Vec3::new(150.0, 0.0, 20.0));
-    assert_eq!(owned.host_object(attacker).unwrap().target, None);
-    assert_eq!(owned.host_object(attacker).unwrap().firing.max_shots_to_fire, 1);
+    assert_eq!(owned.host_object(attacker).unwrap().targeting.target, None);
+    assert_eq!(owned.host_object(attacker).unwrap().armament.firing.max_shots_to_fire, 1);
 }
 
 #[test]
@@ -622,9 +622,9 @@ fn continuation_preserves_attack_entry_position_through_save_load() {
     }
     assert!(source.host_object(victim).is_none_or(|o| !o.is_alive()));
     assert!(restored.host_object(victim).is_none_or(|o| !o.is_alive()));
-    assert_eq!(source.host_object(attacker).unwrap().target, Some(next));
-    assert_eq!(restored.host_object(attacker).unwrap().target, Some(next));
-    assert_ne!(shifted.host_object(attacker).unwrap().target, Some(next));
+    assert_eq!(source.host_object(attacker).unwrap().targeting.target, Some(next));
+    assert_eq!(restored.host_object(attacker).unwrap().targeting.target, Some(next));
+    assert_ne!(shifted.host_object(attacker).unwrap().targeting.target, Some(next));
 }
 
 #[test]
@@ -651,7 +651,7 @@ fn continuation_selects_the_victims_player_not_a_same_faction_peer() {
             .host_object(victim)
             .is_none_or(|object| !object.is_alive())
     );
-    assert_eq!(world.host_object(attacker).unwrap().target, Some(next));
+    assert_eq!(world.host_object(attacker).unwrap().targeting.target, Some(next));
     assert!(world.host_object(decoy).unwrap().is_alive());
 }
 
@@ -787,14 +787,14 @@ fn continuation_uses_each_worlds_off_map_status_after_boundary_change_and_restor
     for session in [&small, &large, &restored, &restored_transient] {
         assert!(session.host_object(victim).is_none_or(|o| !o.is_alive()));
     }
-    assert_ne!(small.host_object(attacker).unwrap().target, Some(candidate));
-    assert_eq!(large.host_object(attacker).unwrap().target, Some(candidate));
+    assert_ne!(small.host_object(attacker).unwrap().targeting.target, Some(candidate));
+    assert_eq!(large.host_object(attacker).unwrap().targeting.target, Some(candidate));
     assert_eq!(
-        restored_transient.host_object(attacker).unwrap().target,
+        restored_transient.host_object(attacker).unwrap().targeting.target,
         Some(candidate)
     );
     assert_ne!(
-        restored.host_object(attacker).unwrap().target,
+        restored.host_object(attacker).unwrap().targeting.target,
         Some(candidate)
     );
 }
@@ -835,7 +835,7 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
     let (mut session, _, _, _) = world(200.0, "MapBoundaryWeapon");
     assert!(session.load_map(path.to_str().unwrap()));
     session
-        .templates
+        .definitions.templates
         .get_mut("ChainVictim")
         .unwrap()
         .add_kind_of(KindOf::Attackable);
@@ -855,11 +855,11 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
         .host_object_mut(attacker)
         .unwrap()
         .orders.auto_acquire_idle_bits = 0;
-    session.host_object_mut(attacker).unwrap().bonuses.solo = 16;
+    session.host_object_mut(attacker).unwrap().armament.bonuses.solo = 16;
     session
         .host_object_mut(attacker)
         .unwrap()
-        .vision.shroud_clearing_range = 20.0;
+        .sensors.vision.shroud_clearing_range = 20.0;
     let victim = session
         .create_object_for_player("ChainVictim", enemy_id, Vec3::new(30.0, 0.0, 20.0))
         .unwrap();
@@ -869,7 +869,7 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
     session
         .host_object_mut(candidate)
         .unwrap()
-        .vision.shroud_clearing_range = 20.0;
+        .sensors.vision.shroud_clearing_range = 20.0;
     session
         .create_object_for_player("BoundaryPathBlock", owner_id, Vec3::new(75.0, 0.0, 75.0))
         .unwrap();
@@ -896,7 +896,7 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
     let (mut restored, _, _, _) = world(200.0, "MapBoundaryWeapon");
     assert!(restored.load_map(path.to_str().unwrap()));
     restored
-        .templates
+        .definitions.templates
         .get_mut("ChainVictim")
         .unwrap()
         .add_kind_of(KindOf::Attackable);
@@ -960,7 +960,7 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
             .is_none_or(|object| !object.is_alive())
     );
     assert_ne!(
-        restored.host_object(attacker).unwrap().target,
+        restored.host_object(attacker).unwrap().targeting.target,
         Some(candidate)
     );
     builder
@@ -987,7 +987,7 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
             .is_none_or(|object| !object.is_alive())
     );
     assert_eq!(
-        restored.host_object(attacker).unwrap().target,
+        restored.host_object(attacker).unwrap().targeting.target,
         Some(on_map_candidate)
     );
     builder
@@ -1082,7 +1082,7 @@ fn attack_continues_after_authored_boundary_switch() {
     assert!(session.unit_command_attack(attacker, victim).unwrap());
     let actor = session.host_object(attacker).unwrap();
     let selected = actor
-        .selected_weapon_slot()
+        .armament.selected_slot()
         .expect("attacker has a selected weapon");
     assert_eq!(
         actor.weapon_name_for_slot(selected),
@@ -1103,7 +1103,7 @@ fn attack_continues_after_authored_boundary_switch() {
             .is_none_or(|object| !object.is_alive())
     );
     assert_eq!(
-        session.host_object(attacker).unwrap().target,
+        session.host_object(attacker).unwrap().targeting.target,
         Some(candidate)
     );
 }

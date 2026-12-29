@@ -60,8 +60,8 @@ fn dispatch_map_entry(
                 if let Some(global_data) = get_global_data() {
                     let enabled = {
                         let mut guard = global_data.write();
-                        guard.tivo_fast_mode = !guard.tivo_fast_mode;
-                        guard.tivo_fast_mode
+                        guard.media.tivo_fast_mode = !guard.media.tivo_fast_mode;
+                        guard.media.tivo_fast_mode
                     };
                     ui.message(if enabled { "GUI:FF_ON" } else { "GUI:FF_OFF" });
                 }
@@ -112,7 +112,7 @@ fn dispatch_map_entry(
         // C++ CommandXlat.cpp handles MSG_NO_DRAW by setting m_noDraw = 2^32 - 1.
         // This keeps CommandMap demo/debug parity without requiring MSG_NO_DRAW typing yet.
         if let Some(global_data) = get_global_data() {
-            global_data.write().no_draw = u32::MAX;
+            global_data.write().diagnostics.no_draw = u32::MAX;
         }
         return Some(GameMessageDisposition::DestroyMessage);
     }
@@ -361,7 +361,7 @@ fn dispatch_map_entry(
     if record.name.eq_ignore_ascii_case("DEMO_TOGGLE_RENDER") {
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.disable_render = !global.disable_render;
+            global.display.disable_render = !global.display.disable_render;
         }
         return None; // C++ KEEP_MESSAGE
     }
@@ -488,7 +488,7 @@ fn dispatch_map_entry(
         .eq_ignore_ascii_case("DEMO_PERFORM_STATISTICAL_DUMP")
     {
         if let Some(global_data) = get_global_data() {
-            global_data.write().dump_performance_statistics = true;
+            global_data.write().diagnostics.dump_performance_statistics = true;
         }
         ui.message(&format!(
             "Statistics dump made on frame: {}",
@@ -542,9 +542,9 @@ fn dispatch_map_entry(
     {
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.feather_water -= 1;
-            if global.feather_water < 0 {
-                global.feather_water = 5;
+            global.water.feather_water -= 1;
+            if global.water.feather_water < 0 {
+                global.water.feather_water = 5;
             }
         }
         return Some(GameMessageDisposition::DestroyMessage);
@@ -557,8 +557,8 @@ fn dispatch_map_entry(
         }
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.show_object_health = !global.show_object_health;
-            ui.message(if global.show_object_health {
+            global.diagnostics.show_object_health = !global.diagnostics.show_object_health;
+            ui.message(if global.diagnostics.show_object_health {
                 "Object Health ON"
             } else {
                 "Object Health OFF"
@@ -588,8 +588,8 @@ fn dispatch_map_entry(
         }
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.special_power_uses_delay = !global.special_power_uses_delay;
-            ui.message(if global.special_power_uses_delay {
+            global.balance.special_power_uses_delay = !global.balance.special_power_uses_delay;
+            ui.message(if global.balance.special_power_uses_delay {
                 "Special Power (Superweapon) Delay: ON"
             } else {
                 "Special Power (Superweapon) Delay: OFF"
@@ -821,7 +821,7 @@ fn dispatch_scene_environment(name: &str, ui: &mut crate::message_stream::Receiv
             // session model environment has not been published yet.
             use game_engine::common::ini::TimeOfDay as GlobalTimeOfDay;
             let mut global = global_data.write();
-            global.time_of_day = match global.time_of_day {
+            global.lighting.time_of_day = match global.lighting.time_of_day {
                 GlobalTimeOfDay::Morning => GlobalTimeOfDay::Afternoon,
                 GlobalTimeOfDay::Afternoon => GlobalTimeOfDay::Evening,
                 GlobalTimeOfDay::Evening => GlobalTimeOfDay::Night,
@@ -844,7 +844,7 @@ fn dispatch_scene_environment(name: &str, ui: &mut crate::message_stream::Receiv
     if name.eq_ignore_ascii_case("DEMO_TOGGLE_FOGOFWAR") {
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.fog_of_war_on = !global.fog_of_war_on;
+            global.developer.fog_of_war_on = !global.developer.fog_of_war_on;
         }
         return true;
     }
@@ -852,7 +852,7 @@ fn dispatch_scene_environment(name: &str, ui: &mut crate::message_stream::Receiv
     if name.eq_ignore_ascii_case("DEMO_TOGGLE_TRACKMARKS") {
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.make_track_marks = !global.make_track_marks;
+            global.tracks.make_track_marks = !global.tracks.make_track_marks;
         }
         return true;
     }
@@ -860,7 +860,7 @@ fn dispatch_scene_environment(name: &str, ui: &mut crate::message_stream::Receiv
     if name.eq_ignore_ascii_case("DEMO_TOGGLE_WATERPLANE") {
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.use_water_plane = !global.use_water_plane;
+            global.water.use_water_plane = !global.water.use_water_plane;
         }
         return true;
     }
@@ -915,8 +915,8 @@ fn dispatch_debug_overlays(name: &str, ui: &mut crate::message_stream::Receiving
     if name.eq_ignore_ascii_case("DEMO_TOGGLE_SUPPLY_CENTER_PLACEMENT") {
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.debug_supply_center_placement = !global.debug_supply_center_placement;
-            ui.message(if global.debug_supply_center_placement {
+            global.diagnostics.debug_supply_center_placement = !global.diagnostics.debug_supply_center_placement;
+            ui.message(if global.diagnostics.debug_supply_center_placement {
                 "Log SupplyCenter Placement is ON"
             } else {
                 "Log SupplyCenter Placement is OFF"
@@ -929,11 +929,11 @@ fn dispatch_debug_overlays(name: &str, ui: &mut crate::message_stream::Receiving
         if let Some(global_data) = get_global_data() {
             let debug_level = {
                 let mut global = global_data.write();
-                global.debug_ai.value = global.debug_ai.value.saturating_add(1);
-                if global.debug_ai.value >= 6 {
-                    global.debug_ai.value = 0;
+                global.diagnostics.debug_ai.value = global.diagnostics.debug_ai.value.saturating_add(1);
+                if global.diagnostics.debug_ai.value >= 6 {
+                    global.diagnostics.debug_ai.value = 0;
                 }
-                global.debug_ai.value
+                global.diagnostics.debug_ai.value
             };
 
             if debug_level == 0 {
@@ -948,8 +948,8 @@ fn dispatch_debug_overlays(name: &str, ui: &mut crate::message_stream::Receiving
     if name.eq_ignore_ascii_case("DEMO_TOGGLE_CAMERA_DEBUG") {
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.debug_camera = !global.debug_camera;
-            ui.message(if global.debug_camera {
+            global.diagnostics.debug_camera = !global.diagnostics.debug_camera;
+            ui.message(if global.diagnostics.debug_camera {
                 "Debug Camera Mode is On"
             } else {
                 "Debug Camera Mode is OFF"
@@ -961,8 +961,8 @@ fn dispatch_debug_overlays(name: &str, ui: &mut crate::message_stream::Receiving
     if name.eq_ignore_ascii_case("DEMO_TOGGLE_VISIONDEBUG") {
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.debug_visibility = !global.debug_visibility;
-            ui.message(if global.debug_visibility {
+            global.debug_map.debug_visibility = !global.debug_map.debug_visibility;
+            ui.message(if global.debug_map.debug_visibility {
                 "Debug Vision Mode is On"
             } else {
                 "Debug Vision Mode is OFF"
@@ -974,8 +974,8 @@ fn dispatch_debug_overlays(name: &str, ui: &mut crate::message_stream::Receiving
     if name.eq_ignore_ascii_case("DEMO_TOGGLE_PROJECTILEDEBUG") {
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.debug_projectile_path = !global.debug_projectile_path;
-            ui.message(if global.debug_projectile_path {
+            global.debug_map.debug_projectile_path = !global.debug_map.debug_projectile_path;
+            ui.message(if global.debug_map.debug_projectile_path {
                 "Debug Projectile Path Mode is On"
             } else {
                 "Debug Projectile Path Mode is OFF"
@@ -987,11 +987,11 @@ fn dispatch_debug_overlays(name: &str, ui: &mut crate::message_stream::Receiving
     if name.eq_ignore_ascii_case("DEMO_TOGGLE_THREATDEBUG") {
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.debug_threat_map = !global.debug_threat_map;
-            if global.debug_threat_map {
-                global.debug_cash_value_map = false;
+            global.debug_map.debug_threat_map = !global.debug_map.debug_threat_map;
+            if global.debug_map.debug_threat_map {
+                global.debug_map.debug_cash_value_map = false;
             }
-            ui.message(if global.debug_threat_map {
+            ui.message(if global.debug_map.debug_threat_map {
                 "Debug Threat Map is On"
             } else {
                 "Debug Threat Map is OFF"
@@ -1003,11 +1003,11 @@ fn dispatch_debug_overlays(name: &str, ui: &mut crate::message_stream::Receiving
     if name.eq_ignore_ascii_case("DEMO_TOGGLE_CASHMAPDEBUG") {
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.debug_cash_value_map = !global.debug_cash_value_map;
-            if global.debug_cash_value_map {
-                global.debug_threat_map = false;
+            global.debug_map.debug_cash_value_map = !global.debug_map.debug_cash_value_map;
+            if global.debug_map.debug_cash_value_map {
+                global.debug_map.debug_threat_map = false;
             }
-            ui.message(if global.debug_cash_value_map {
+            ui.message(if global.debug_map.debug_cash_value_map {
                 "Debug Cash Value Map is On"
             } else {
                 "Debug Cash Value Map is OFF"
@@ -1019,7 +1019,7 @@ fn dispatch_debug_overlays(name: &str, ui: &mut crate::message_stream::Receiving
     if name.eq_ignore_ascii_case("DEMO_TOGGLE_GRAPHICALFRAMERATEBAR") {
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.debug_show_graphical_framerate = !global.debug_show_graphical_framerate;
+            global.diagnostics.debug_show_graphical_framerate = !global.diagnostics.debug_show_graphical_framerate;
         }
         return true;
     }
@@ -1033,8 +1033,8 @@ fn dispatch_visibility_overlays(
     if name.eq_ignore_ascii_case("DEMO_SHOW_EXTENTS") {
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.show_collision_extents = !global.show_collision_extents;
-            ui.message(if global.show_collision_extents {
+            global.diagnostics.show_collision_extents = !global.diagnostics.show_collision_extents;
+            ui.message(if global.diagnostics.show_collision_extents {
                 "Show Object Extents ON"
             } else {
                 "Show Object Extents OFF"
@@ -1046,8 +1046,8 @@ fn dispatch_visibility_overlays(
     if name.eq_ignore_ascii_case("DEMO_SHOW_AUDIO_LOCATIONS") {
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.show_audio_locations = !global.show_audio_locations;
-            ui.message(if global.show_audio_locations {
+            global.diagnostics.show_audio_locations = !global.diagnostics.show_audio_locations;
+            ui.message(if global.diagnostics.show_audio_locations {
                 "Show AudioLocations ON"
             } else {
                 "Show AudioLocations OFF"
@@ -1060,8 +1060,8 @@ fn dispatch_visibility_overlays(
         // C++ KEEP_MESSAGE after toggle.
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.show_object_health = !global.show_object_health;
-            ui.message(if global.show_object_health {
+            global.diagnostics.show_object_health = !global.diagnostics.show_object_health;
+            ui.message(if global.diagnostics.show_object_health {
                 "Object Health ON"
             } else {
                 "Object Health OFF"
@@ -1073,7 +1073,7 @@ fn dispatch_visibility_overlays(
     if name.eq_ignore_ascii_case("DEMO_TOGGLE_METRICS") {
         if let Some(global_data) = get_global_data() {
             let mut global = global_data.write();
-            global.show_metrics = !global.show_metrics;
+            global.diagnostics.show_metrics = !global.diagnostics.show_metrics;
         }
         return true; // C++ KEEP_MESSAGE
     }

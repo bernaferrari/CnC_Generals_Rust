@@ -134,7 +134,7 @@ fn selected_locomotor_owns_physics_options_across_same_id_worlds_and_restore() {
             .add_kind_of(KindOf::Aircraft)
             .set_health(100.0)
             .set_locomotor_name(NAME);
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let id = world.create_object("FlightOwner", Team::USA, Vec3::ZERO).unwrap();
         (world, id)
     }
@@ -150,23 +150,23 @@ fn selected_locomotor_owns_physics_options_across_same_id_worlds_and_restore() {
     {
         let actor = world.host_object_mut(id).unwrap();
         actor.set_ultra_accurate(true);
-        assert_eq!(actor.physics_motion.extra_friction, friction);
-        assert_eq!(actor.physics_motion.apply_friction_2d_when_airborne, enabled);
+        assert_eq!(actor.motion.physics_motion.extra_friction, friction);
+        assert_eq!(actor.motion.physics_motion.apply_friction_2d_when_airborne, enabled);
         assert_eq!(actor.allows_airborne_motive_force(), enabled);
         assert_eq!(actor.can_move_backward(), enabled);
         assert_eq!(actor.ultra_accurate_slide_factor(), slide_frames);
-        actor.health.current = 0.0;
+        actor.active_body_ledger.health.current = 0.0;
         assert_eq!(actor.host_skip_dead_locomotor(), !enabled);
     }
     builder.restore_from_snapshot(&saved, &mut a).unwrap();
     let restored = a.host_object_mut(id).unwrap();
     restored.set_locomotor_physics_options();
-    assert_eq!(restored.physics_motion.extra_friction, 0.25);
-    assert!(restored.physics_motion.apply_friction_2d_when_airborne);
+    assert_eq!(restored.motion.physics_motion.extra_friction, 0.25);
+    assert!(restored.motion.physics_motion.apply_friction_2d_when_airborne);
     assert!(restored.allows_airborne_motive_force());
     assert!(restored.can_move_backward());
     assert_eq!(restored.ultra_accurate_slide_factor(), 3.0);
-    restored.health.current = 0.0;
+    restored.active_body_ledger.health.current = 0.0;
     assert!(!restored.host_skip_dead_locomotor());
     assert!(b.host_object(id).unwrap().host_skip_dead_locomotor());
 }
@@ -198,7 +198,7 @@ fn create_object_usa_ranger_binds_retail_infantry_speed() {
         .add_kind_of(KindOf::Selectable)
         .set_health(120.0)
         .set_locomotor_name(BASIC_HUMAN_LOCOMOTOR);
-    logic.templates.insert("USA_Ranger".to_string(), ranger);
+    logic.definitions.templates.insert("USA_Ranger".to_string(), ranger);
 
     let id = logic
         .create_object("USA_Ranger", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -227,21 +227,21 @@ fn create_object_usa_ranger_binds_retail_infantry_speed() {
         obj.movement.max_speed_damaged
     );
     assert!(
-        (obj.locomotor.braking - 50.0).abs() > 0.5,
+        (obj.motion.locomotor.braking - 50.0).abs() > 0.5,
         "INI/omitted Braking must not stay hardcoded 50, got {}",
-        obj.locomotor.braking
+        obj.motion.locomotor.braking
     );
     let admitted = fixture_locomotor_binding(BASIC_HUMAN_LOCOMOTOR).unwrap();
     assert_eq!(
-        obj.locomotor.wander_width_factor, admitted.wander_width_factor,
+        obj.motion.locomotor.wander_width_factor, admitted.wander_width_factor,
         "preserve the admitted width; retail BasicHuman omits it (C++ default zero)"
     );
     assert!(
-        obj.locomotor.wander_offset_increment > 0.0,
+        obj.motion.locomotor.wander_offset_increment > 0.0,
         "wander phase increment must come from the shared logic stream"
     );
     assert_eq!(
-        obj.locomotor.loco_appearance,
+        obj.motion.locomotor.loco_appearance,
         crate::game_logic::LocomotorAppearance::LegsTwo
     );
 }
@@ -272,12 +272,12 @@ fn wander_phase_consumes_three_shared_logic_draws_in_cpp_order() {
     } else {
         binding.wander_length_factor
     };
-    assert_eq!(object.locomotor.wander_angle_offset, expected_angle);
+    assert_eq!(object.motion.locomotor.wander_angle_offset, expected_angle);
     assert_eq!(
-        object.locomotor.wander_offset_increment,
+        object.motion.locomotor.wander_offset_increment,
         (pi / 40.0) * (expected_factor / wander_len)
     );
-    assert_eq!(object.locomotor.wander_offset_increasing, expected_increasing);
+    assert_eq!(object.motion.locomotor.wander_offset_increasing, expected_increasing);
     assert_eq!(stream.seed_words(), expected_words);
 }
 
@@ -304,7 +304,7 @@ fn authored_wander_width_preserves_cpp_zero_default_and_explicit_value() {
         let binding = admit_locomotor_definition(&template).unwrap();
         assert_eq!(binding.wander_width_factor, expected);
         apply_host_locomotor_binding(&mut object, &binding);
-        assert_eq!(object.locomotor.wander_width_factor, expected);
+        assert_eq!(object.motion.locomotor.wander_width_factor, expected);
     }
 }
 
@@ -484,7 +484,7 @@ fn locomotor_works_when_dead_binds_and_applies() {
     let mut tmpl = ThingTemplate::new("DeadJetProbe");
     tmpl.add_kind_of(KindOf::Aircraft);
     let mut obj = Object::new(tmpl, ObjectId(2), Team::USA);
-    obj.health.current = 0.0;
+    obj.active_body_ledger.health.current = 0.0;
     assert!(obj.host_skip_dead_locomotor());
     apply_host_locomotor_binding(&mut obj, &binding);
     assert!(!obj.is_alive());
@@ -524,7 +524,7 @@ fn close_enough_dist_3d_binds_and_arrival_is_2d_unless_flag() {
     tmpl.add_kind_of(KindOf::Infantry);
     let mut stamped = Object::new(tmpl, ObjectId(3), Team::USA);
     apply_host_locomotor_binding(&mut stamped, &binding);
-    assert!(stamped.navigation.close_enough_dist_3d);
+    assert!(stamped.motion.navigation.close_enough_dist_3d);
 
     let omitted = parse_locomotor_template_definition("Ground2d", &{
         let mut p = HashMap::new();
@@ -544,7 +544,7 @@ fn close_enough_dist_3d_binds_and_arrival_is_2d_unless_flag() {
     let mut ground = Object::new(ThingTemplate::new("SlopeScout"), ObjectId(4), Team::USA);
     apply_host_locomotor_binding(&mut ground, &omitted_binding);
     ground.set_position(Vec3::new(0.0, 10.0, 0.0));
-    ground.navigation.close_enough_dist = Some(2.0);
+    ground.motion.navigation.close_enough_dist = Some(2.0);
     ground.movement.target_position = Some(Vec3::new(1.0, 0.0, 0.0));
     ground.movement.max_speed = 0.0;
     ground.movement.velocity = Vec3::ZERO;
@@ -568,7 +568,7 @@ fn close_enough_dist_3d_binds_and_arrival_is_2d_unless_flag() {
     let mut dive = Object::new(ThingTemplate::new("ScudDiveObj"), ObjectId(5), Team::USA);
     apply_host_locomotor_binding(&mut dive, &binding);
     dive.set_position(Vec3::new(0.0, 10.0, 0.0));
-    dive.navigation.close_enough_dist = Some(2.0);
+    dive.motion.navigation.close_enough_dist = Some(2.0);
     dive.movement.target_position = Some(Vec3::new(1.0, 0.0, 0.0));
     dive.movement.max_speed = 0.0;
     dive.movement.velocity = Vec3::ZERO;
@@ -589,7 +589,7 @@ fn close_enough_dist_3d_binds_and_arrival_is_2d_unless_flag() {
     proj_tmpl.add_kind_of(KindOf::Projectile);
     let mut proj = Object::new(proj_tmpl, ObjectId(6), Team::USA);
     apply_host_locomotor_binding(&mut proj, &omitted_binding);
-    assert!(!proj.navigation.close_enough_dist_3d);
+    assert!(!proj.motion.navigation.close_enough_dist_3d);
     proj.set_position(Vec3::new(0.0, 10.0, 0.0));
     let pd =
         proj.host_locomotor_distance_to_goal(proj.get_position(), Vec3::new(1.0, 0.0, 0.0));
@@ -621,7 +621,7 @@ fn chinook_helix_seed_binds_slide_into_place_time() {
             .add_kind_of(KindOf::Aircraft)
             .set_locomotor_name(CHINOOK_LOCOMOTOR);
         logic
-            .templates
+            .definitions.templates
             .insert("AmericaVehicleChinook".to_string(), chinook);
         let id = logic
             .create_object("AmericaVehicleChinook", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -826,7 +826,7 @@ fn create_object_humvee_binds_vehicle_speed_when_catalog_present() {
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Attackable)
         .set_locomotor_name(HUMVEE_LOCOMOTOR);
-    logic.templates.insert("USA_Humvee".to_string(), humvee);
+    logic.definitions.templates.insert("USA_Humvee".to_string(), humvee);
 
     let id = logic
         .create_object("USA_Humvee", Team::USA, Vec3::ZERO)

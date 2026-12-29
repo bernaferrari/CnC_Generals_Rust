@@ -37,10 +37,10 @@ impl CnCGameEngine {
         // armed pending place source; it never re-picks a different builder.
         // Structure place builder threads the armed source.
         let armed_source = self
-            .pending_structure_placement
+            .orders.pending_structure_placement
             .as_ref()
             .and_then(|pending| pending.source);
-        let orientation = self.pending_structure_placement.as_ref().map_or_else(
+        let orientation = self.orders.pending_structure_placement.as_ref().map_or_else(
             || self.game_logic.placement_preview_facts(&template).0,
             |pending| pending.facing,
         );
@@ -71,7 +71,7 @@ impl CnCGameEngine {
             // C++ PlaceEventTranslator.cpp:70-77 — a missing builder cancels the
             // whole placement; it is never silently re-armed for another try.
             log::info!("PlaceStructureAt {template_name} canceled — no construct builder");
-            self.runtime_host_last_gameplay_cmd = "construct_fail_no_dozer".into();
+            self.host.last_gameplay_cmd = "construct_fail_no_dozer".into();
             self.cancel_structure_placement_from_ui();
             return false;
         }
@@ -106,7 +106,7 @@ impl CnCGameEngine {
         });
 
         if lbc != LBC_OK {
-            if self.pending_structure_placement.is_none() {
+            if self.orders.pending_structure_placement.is_none() {
                 self.arm_structure_placement(template_name, builder_id);
             } else {
                 self.clear_structure_placement_anchor();
@@ -166,7 +166,7 @@ impl CnCGameEngine {
             }
         }
 
-        let previous_site = self.pending_structure_placement.as_ref().and_then(|p| p.grid_sites[0]);
+        let previous_site = self.orders.pending_structure_placement.as_ref().and_then(|p| p.grid_sites[0]);
         self.cancel_structure_placement_from_ui();
         if let Some(builder_id) = builder_id.filter(|id| Some(*id) != armed_source) {
             self.game_logic.clear_special_power_construction(builder_id);
@@ -180,7 +180,7 @@ impl CnCGameEngine {
             self.arm_structure_placement(template_name, builder_id);
             self.apply_structure_placement_angle(orientation);
             if !self.is_wall_structure_template(template_name)
-                && let Some(next) = self.pending_structure_placement.as_mut()
+                && let Some(next) = self.orders.pending_structure_placement.as_mut()
             {
                 next.grid_sites = [Some(location), previous_site];
             }
@@ -297,7 +297,7 @@ impl CnCGameEngine {
             let queue_len = if self.last_presentation_frame.is_none() {
                 self.game_logic
                     .host_object(id)
-                    .and_then(|object| object.building_data.as_ref())
+                    .and_then(|object| object.work.building_data.as_ref())
                     .map(|building| building.production_queue.len())
                     .unwrap_or(0)
             } else {
@@ -490,15 +490,15 @@ impl CnCGameEngine {
     /// C++ ControlBar named command button (Upgrade/Cancel/Stop/…).
 
     pub(super) fn arm_pending_unit_ability(&mut self, ability: PendingUnitAbility) {
-        if self.pending_structure_placement.is_some() {
+        if self.orders.pending_structure_placement.is_some() {
             self.cancel_structure_placement_from_ui();
         }
-        self.pending_map_command = Some(PendingMapCommand::UnitAbility(ability));
+        self.orders.pending_map_command = Some(PendingMapCommand::UnitAbility(ability));
         self.arm_radius_cursor_for_pending("OFFENSIVE_SPECIALPOWER");
     }
 
     pub(super) fn issue_view_command_center_from_ui(&mut self) -> bool {
-        if self.pending_structure_placement.is_some() {
+        if self.orders.pending_structure_placement.is_some() {
             self.cancel_structure_placement_from_ui();
         }
         play_named_command_button_unit_specific_sound(self, "Command_ViewCommandCenter");
@@ -518,7 +518,7 @@ impl CnCGameEngine {
             return;
         }
 
-        if self.pending_structure_placement.is_some() {
+        if self.orders.pending_structure_placement.is_some() {
             self.cancel_structure_placement_from_ui();
         }
         // C++ ControlBarCommandProcessing.cpp:183-189 — every command-button
@@ -534,17 +534,17 @@ impl CnCGameEngine {
                 return;
             }
             crate::command_system::CommandType::Guard { mode, .. } => {
-                self.pending_map_command = Some(PendingMapCommand::Guard(mode));
+                self.orders.pending_map_command = Some(PendingMapCommand::Guard(mode));
                 self.arm_radius_cursor_for_pending("GUARD_AREA");
                 return;
             }
             crate::command_system::CommandType::SetRallyPoint { .. } => {
-                self.pending_map_command = Some(PendingMapCommand::SetRallyPoint);
+                self.orders.pending_map_command = Some(PendingMapCommand::SetRallyPoint);
                 self.arm_radius_cursor_for_pending("FRIENDLY_SPECIALPOWER");
                 return;
             }
             crate::command_system::CommandType::CombatDrop { .. } => {
-                self.pending_map_command = Some(PendingMapCommand::CombatDrop(
+                self.orders.pending_map_command = Some(PendingMapCommand::CombatDrop(
                     PendingCombatDropCommand::position_only(),
                 ));
                 self.arm_radius_cursor_for_pending("COMBATDROP");
@@ -643,7 +643,7 @@ impl CnCGameEngine {
                 // native ControlBar special-power requests, so faction module
                 // variants retain their authored radius cursor.
                 let cursor = Self::radius_cursor_type_for_special_power(&power);
-                self.pending_map_command = Some(PendingMapCommand::SpecialPower(power));
+                self.orders.pending_map_command = Some(PendingMapCommand::SpecialPower(power));
                 self.arm_radius_cursor_for_pending(cursor);
                 return;
             }
@@ -659,7 +659,7 @@ impl CnCGameEngine {
                 ) {
                     return;
                 }
-                self.pending_map_command = Some(PendingMapCommand::PlaceBeacon);
+                self.orders.pending_map_command = Some(PendingMapCommand::PlaceBeacon);
                 self.arm_radius_cursor_for_pending("RADAR");
                 return;
             }
@@ -752,7 +752,7 @@ impl CnCGameEngine {
                 // C++ CommandXlat.cpp:3473 — play MiscAudio AllCheerSound
                 // before appending MSG_DO_CHEER.
                 play_all_cheer_sound(&gamelogic::helpers::TheAudio::of(
-                    &self.game_logic.world_services,
+                    &self.game_logic.services.world_services,
                 ));
             }
             crate::command_system::CommandType::RemoveBeacon => {

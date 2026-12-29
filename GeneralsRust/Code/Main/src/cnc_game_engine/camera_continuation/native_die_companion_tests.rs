@@ -43,7 +43,7 @@ fn world(catalog: &game_client::fx_list::FXListStore) -> (GameLogic, crate::game
         .unwrap();
     world.objects.get_mut(&id).unwrap().owner_player_id = Some(1);
     {
-        let mut shroud = world.world_services.shroud().lock().unwrap();
+        let mut shroud = world.services.world_services.shroud().lock().unwrap();
         shroud.init_shroud_grid(128., 128.);
         shroud.reveal_map_for_player_permanently(1).unwrap();
         shroud.set_host_object_shroud_status(
@@ -75,8 +75,8 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
             let (mut peer, peer_id) = world(&catalog);
             assert_eq!(id, same_id);
             assert_eq!(id, peer_id);
-            peer.session_view.target = Vec3::splat(77.);
-            let peer_view = peer.session_view.capture();
+            peer.view.session_view.target = Vec3::splat(77.);
+            let peer_view = peer.view.session_view.capture();
             source
                 .apply_owned_damage(
                     id,
@@ -89,7 +89,7 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
                 )
                 .unwrap();
             assert_eq!(events.try_iter().count(), 1);
-            let view = source.session_view.capture();
+            let view = source.view.session_view.capture();
             assert!(
                 view.intensity > 0.,
                 "actual receiving death ViewShake must execute"
@@ -97,7 +97,7 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
             let receipts = source
                 .host_object(id)
                 .unwrap()
-                .native_die_runtime
+                .life.native_die_runtime
                 .completed
                 .clone();
             assert_eq!(receipts.len(), 2);
@@ -110,7 +110,7 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
             fixture_on_owner(&mut state, &mut source);
             let expected_camera =
                 crate::presentation_frame::camera::continuation::SessionCameraState::capture(
-                    &source.session_view.camera,
+                    &source.view.session_view.camera,
                 );
             let expected_height = generals_save::codec::encode(&state.height).unwrap();
             let expected_view = view;
@@ -140,7 +140,7 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
                             camera: None,
                             camera_continuation: Some(record_for_camera(
                                 &state,
-                                &source.session_view.camera,
+                                &source.view.session_view.camera,
                             )),
                             control_groups: None,
                         }),
@@ -157,7 +157,7 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
             assert_eq!(
                 generals_save::codec::encode(
                     &crate::presentation_frame::camera::continuation::SessionCameraState::capture(
-                        &receiving.session_view.camera
+                        &receiving.view.session_view.camera
                     )
                 )
                 .unwrap(),
@@ -167,7 +167,7 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
             assert_eq!(
                 generals_save::codec::encode(
                     &receiving
-                        .session_view
+                        .view.session_view
                         .camera
                         .native_camera
                         .capture_continuation()
@@ -181,7 +181,7 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
             let mut height = CameraHeight::new(900., 20., 0.);
             height.admit_continuation(saved.height);
             receiving
-                .session_view
+                .view.session_view
                 .admit(crate::presentation_frame::SessionViewState {
                     target: saved.camera_target,
                     intensity: saved.screen_shake_intensity,
@@ -194,12 +194,12 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
                 generals_save::codec::encode(&height.capture_continuation()).unwrap(),
                 expected_height
             );
-            assert_eq!(receiving.session_view.capture(), expected_view);
+            assert_eq!(receiving.view.session_view.capture(), expected_view);
             assert_eq!(
                 receiving
                     .host_object(id)
                     .unwrap()
-                    .native_die_runtime
+                    .life.native_die_runtime
                     .completed,
                 receipts
             );
@@ -218,16 +218,16 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
                 receiving
                     .host_object(id)
                     .unwrap()
-                    .native_die_runtime
+                    .life.native_die_runtime
                     .completed,
                 receipts
             );
-            assert_eq!(receiving.session_view.capture(), expected_view);
-            assert_eq!(peer.session_view.capture(), peer_view);
+            assert_eq!(receiving.view.session_view.capture(), expected_view);
+            assert_eq!(peer.view.session_view.capture(), peer_view);
             assert!(
                 peer.host_object(id)
                     .unwrap()
-                    .native_die_runtime
+                    .life.native_die_runtime
                     .completed
                     .is_empty()
             );

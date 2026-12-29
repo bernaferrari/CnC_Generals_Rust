@@ -21,10 +21,10 @@ fn hijack_takes_max_veterancy_and_marks_status() {
     let hid = ObjectId(5401);
     logic.objects.insert(hid, {
         let mut o = Object::new(ht, hid, Team::GLA);
-        o.name = "NamedJacker".into();
+        o.identity.name = "NamedJacker".into();
 
-        o.experience.level = VeterancyLevel::Elite;
-        o.experience.current = 200.0;
+        o.veterancy.experience.level = VeterancyLevel::Elite;
+        o.veterancy.experience.current = 200.0;
         o
     });
     let mut vt = ThingTemplate::new("Vic");
@@ -33,8 +33,8 @@ fn hijack_takes_max_veterancy_and_marks_status() {
     let vid = ObjectId(5402);
     logic.objects.insert(vid, {
         let mut o = Object::new(vt, vid, Team::USA);
-        o.experience.level = VeterancyLevel::Veteran;
-        o.experience.current = 80.0;
+        o.veterancy.experience.level = VeterancyLevel::Veteran;
+        o.veterancy.experience.current = 80.0;
         o.set_ai_state(
             AIState::Constructing,
             0,
@@ -47,7 +47,7 @@ fn hijack_takes_max_veterancy_and_marks_status() {
         let v = logic.objects.get_mut(&vid).unwrap();
         v.apply_hijacked_from_with_partition_owner(
             donor.as_ref(),
-            logic.frame,
+            logic.timing.frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             &mut logic.partition_manager,
         );
@@ -61,9 +61,9 @@ fn hijack_takes_max_veterancy_and_marks_status() {
     let v = &logic.objects[&vid];
     assert!(v.status.hijacked);
     assert_eq!(v.team, Team::GLA);
-    assert_eq!(v.experience.level, VeterancyLevel::Elite);
+    assert_eq!(v.veterancy.experience.level, VeterancyLevel::Elite);
     assert_eq!(v.ai_state(), AIState::Idle);
-    assert_eq!(v.name, "NamedJacker");
+    assert_eq!(v.identity.name, "NamedJacker");
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn transfer_script_object_name_moves_host_name() {
     let aid = ObjectId(5410);
     logic.objects.insert(aid, {
         let mut o = Object::new(a, aid, Team::USA);
-        o.name = "ScriptUnit".into();
+        o.identity.name = "ScriptUnit".into();
         o
     });
     let mut b = ThingTemplate::new("B");
@@ -84,9 +84,9 @@ fn transfer_script_object_name_moves_host_name() {
     logic.objects.insert(bid, Object::new(b, bid, Team::USA));
     logic.initialize_receiving_named_cache_for_fixture();
     assert!(logic.transfer_script_object_name(aid, bid));
-    assert_eq!(logic.objects[&bid].name, "ScriptUnit");
+    assert_eq!(logic.objects[&bid].identity.name, "ScriptUnit");
     assert_eq!(
-        logic.objects[&aid].name, "ScriptUnit",
+        logic.objects[&aid].identity.name, "ScriptUnit",
         "C++ transfer retains donor Object.name"
     );
     assert_eq!(
@@ -107,12 +107,12 @@ fn car_bomb_convert_endows_vision_and_veterancy() {
     let tid = ObjectId(5301);
     logic.objects.insert(tid, {
         let mut o = Object::new(tt, tid, Team::GLA);
-        o.vision.vision_range = 220.0;
+        o.sensors.vision.vision_range = 220.0;
 
-        o.vision.shroud_clearing_range = 250.0;
+        o.sensors.vision.shroud_clearing_range = 250.0;
 
-        o.experience.level = VeterancyLevel::Elite;
-        o.experience.current = 200.0;
+        o.veterancy.experience.level = VeterancyLevel::Elite;
+        o.veterancy.experience.current = 200.0;
         o
     });
     let mut vt = ThingTemplate::new("Car");
@@ -121,9 +121,9 @@ fn car_bomb_convert_endows_vision_and_veterancy() {
     let vid = ObjectId(5302);
     logic.objects.insert(vid, {
         let mut o = Object::new(vt, vid, Team::USA);
-        o.vision.vision_range = 100.0;
+        o.sensors.vision.vision_range = 100.0;
 
-        o.vision.shroud_clearing_range = 100.0;
+        o.sensors.vision.shroud_clearing_range = 100.0;
 
         crate::fixture_content::arm_with_stats(
             &mut o,
@@ -149,10 +149,10 @@ fn car_bomb_convert_endows_vision_and_veterancy() {
     let car = &logic.objects[&vid];
     assert!(car.status.is_carbomb);
     assert_eq!(car.team, Team::GLA);
-    assert!((car.vision.vision_range - 220.0).abs() < 0.01);
-    assert!((car.vision.shroud_clearing_range - 250.0).abs() < 0.01);
-    assert_eq!(car.experience.level, VeterancyLevel::Elite);
-    assert!(car.weapon.is_some());
+    assert!((car.sensors.vision.vision_range - 220.0).abs() < 0.01);
+    assert!((car.sensors.vision.shroud_clearing_range - 250.0).abs() < 0.01);
+    assert_eq!(car.veterancy.experience.level, VeterancyLevel::Elite);
+    assert!(car.armament.weapon.is_some());
 }
 
 #[test]
@@ -164,8 +164,8 @@ fn car_bomb_booby_trap_cancels_when_vehicle_dies() {
     let tid = ObjectId(5310);
     logic.objects.insert(tid, {
         let mut o = Object::new(tt, tid, Team::GLA);
-        o.health.current = 50.0;
-        o.health.maximum = 50.0;
+        o.active_body_ledger.health.current = 50.0;
+        o.active_body_ledger.health.maximum = 50.0;
         o
     });
     let mut vt = ThingTemplate::new("MinedCar");
@@ -173,8 +173,8 @@ fn car_bomb_booby_trap_cancels_when_vehicle_dies() {
     let vid = ObjectId(5311);
     logic.objects.insert(vid, {
         let mut o = Object::new(vt, vid, Team::USA);
-        o.health.current = 30.0;
-        o.health.maximum = 30.0;
+        o.active_body_ledger.health.current = 30.0;
+        o.active_body_ledger.health.maximum = 30.0;
         o.set_status_booby_trapped(true);
         o
     });
@@ -182,7 +182,7 @@ fn car_bomb_booby_trap_cancels_when_vehicle_dies() {
     {
         let (objects, health_events) = (&mut logic.objects, &mut logic.feedback.health_events);
         let t = objects.get_mut(&vid).unwrap();
-        let _ = t.take_damage(t.health.maximum, 0, health_events);
+        let _ = t.take_damage(t.active_body_ledger.health.maximum, 0, health_events);
     }
     {
         let (objects, health_events) = (&mut logic.objects, &mut logic.feedback.health_events);

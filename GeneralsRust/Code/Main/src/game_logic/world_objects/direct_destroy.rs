@@ -49,9 +49,9 @@ impl GameLogic {
         id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        self.object_lifecycle_callback_depth += 1;
+        self.work.object_lifecycle_callback_depth += 1;
         let result = self.apply_object_delete_callbacks_body_with_effects(id, effects);
-        self.object_lifecycle_callback_depth -= 1;
+        self.work.object_lifecycle_callback_depth -= 1;
         result
     }
 
@@ -63,7 +63,7 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id) else {
             return Ok(());
         };
-        let birth = std::sync::Arc::downgrade(&object.visual_draw_identity_token);
+        let birth = std::sync::Arc::downgrade(&object.display.visual_draw_identity_token);
         let callbacks = object.behavior_callback_order();
 
         // Object::onDestroy removes this rider before entering its behavior list.
@@ -126,7 +126,7 @@ impl GameLogic {
             if radar_index == 0 {
                 self.remove_host_radar_provider(id);
             } else {
-                self.recon.host_radar.providers.remove(&id);
+                self.special_ops.recon.host_radar.providers.remove(&id);
             }
         } else {
             self.remove_propaganda_tower_influence(id);
@@ -155,25 +155,25 @@ impl GameLogic {
         let spawn_children = self.objects.get(&id).and_then(|parent| {
             Self::spawn_behavior_requires_spawner(parent).then(|| {
                 (
-                    parent.visual_object_generation,
-                    parent.spawn_behavior.child_births(),
+                    parent.display.visual_object_generation,
+                    parent.life.spawn_behavior.child_births(),
                 )
             })
         });
         if let Some((parent_birth, children)) = spawn_children {
-            let epoch = self.visual_world_epoch;
+            let epoch = self.view.visual_world_epoch;
             for (child_id, birth) in children {
-                if self.visual_world_epoch != epoch
+                if self.view.visual_world_epoch != epoch
                     || !self.objects.get(&id).is_some_and(|parent| {
-                        parent.visual_object_generation == parent_birth
-                            && parent.spawn_behavior.contains_child(child_id, &birth)
+                        parent.display.visual_object_generation == parent_birth
+                            && parent.life.spawn_behavior.contains_child(child_id, &birth)
                     })
                 {
                     continue;
                 }
                 if self.objects.get(&child_id).is_some_and(|child| {
                     birth != 0
-                        && child.visual_object_generation == birth
+                        && child.display.visual_object_generation == birth
                         && !child.status.effectively_dead
                 }) {
                     self.destroy_object_with_effects(child_id, effects)?;
@@ -200,11 +200,11 @@ impl GameLogic {
                 self.remove_direct_contained_child_with_effects(redirected, child, effects)?;
             }
             if let Some(outer) = self.teardown_object_mut(id) {
-                outer.passengers.overlord_redirection_active = false;
+                outer.transit.passengers.overlord_redirection_active = false;
             }
             let payloads = self
                 .teardown_object(id)
-                .map(|object| object.occupants.clone())
+                .map(|object| object.transit.occupants.clone())
                 .unwrap_or_default();
             for payload in payloads {
                 self.remove_direct_contained_child_with_effects(id, payload, effects)?;
@@ -212,8 +212,8 @@ impl GameLogic {
             return Ok(());
         }
         if let Some(portable) = self.objects.get(&id)
-            .filter(|object| object.passengers.is_helix_transport)
-            .and_then(|object| object.passengers.overlord_portable_occupant)
+            .filter(|object| object.transit.passengers.is_helix_transport)
+            .and_then(|object| object.transit.passengers.overlord_portable_occupant)
         {
             self.destroy_object_with_effects(portable, effects)?;
         }
@@ -228,13 +228,13 @@ impl GameLogic {
             return Ok(());
         }
         if object.is_overlord_style_container() {
-            let children = object.occupants.clone();
+            let children = object.transit.occupants.clone();
             for child in children {
                 self.destroy_object_with_effects(child, effects)?;
             }
             return Ok(());
         }
-        let kind = object.thing().template.contain_module.kind;
+        let kind = object.thing().template.transport.contain_module.kind;
         if matches!(
             kind,
             ContainModuleKind::Transport
@@ -280,11 +280,11 @@ impl GameLogic {
         };
         let Some(child) = self.teardown_object(child_id) else { return Ok(()) };
         if !container.contained_unit_ids().contains(&child_id)
-            || child.contained_by != Some(container_id)
+            || child.transit.contained_by != Some(container_id)
         {
             return Ok(());
         }
-        let kind = container.get_template().contain_module.kind;
+        let kind = container.get_template().transport.contain_module.kind;
         if kind == ContainModuleKind::RailedTransport {
             self.railed_remove_contained_with_effects(container_id, child_id, effects)
                 .map_err(generals_sim::GameLogicError::Configuration)?;
@@ -302,10 +302,10 @@ impl GameLogic {
             }
             return Ok(());
         }
-        let container_birth = std::sync::Arc::downgrade(&container.visual_draw_identity_token);
-        let child_birth = std::sync::Arc::downgrade(&child.visual_draw_identity_token);
+        let container_birth = std::sync::Arc::downgrade(&container.display.visual_draw_identity_token);
+        let child_birth = std::sync::Arc::downgrade(&child.display.visual_draw_identity_token);
         let garrison = container.is_garrison_contain();
-        let helix = container.passengers.is_helix_transport;
+        let helix = container.transit.passengers.is_helix_transport;
         let transport = matches!(
             kind,
             ContainModuleKind::Transport
@@ -324,8 +324,8 @@ impl GameLogic {
             return Ok(());
         }
         if let Some(container) = self.objects.get_mut(&container_id) {
-            if container.passengers.overlord_portable_occupant == Some(child_id) {
-                container.passengers.overlord_portable_occupant = None;
+            if container.transit.passengers.overlord_portable_occupant == Some(child_id) {
+                container.transit.passengers.overlord_portable_occupant = None;
             }
         }
         if !garrison && !helix {
@@ -335,7 +335,7 @@ impl GameLogic {
             Self::set_owned_containment_in_parts(
                 &mut self.objects,
                 &mut self.partition_manager,
-                &mut self.ai_groups,
+                &mut self.roster.ai_groups,
                 &mut self.pathfinding_system,
                 child_id,
                 None,
@@ -347,10 +347,10 @@ impl GameLogic {
                 .expect("installed detached child");
             if transport && !helix {
                 if airborne {
-                    child.physics_motion.allow_to_fall = true;
+                    child.motion.physics_motion.allow_to_fall = true;
                 }
                 if let Some(velocity) = velocity {
-                    child.apply_motive_force(velocity * child.physics_get_mass(), self.frame);
+                    child.apply_motive_force(velocity * child.physics_get_mass(), self.timing.frame);
                 }
                 if aggressive {
                     child.set_ai_attitude(
@@ -365,9 +365,9 @@ impl GameLogic {
         if transport && !helix {
             self.scatter_dying_transport_rider_with_effects(container_id, child_id, effects);
             self.reset_rider_mood_check_on_exit(container_id, child_id);
-            let frame = self.frame;
+            let frame = self.timing.frame;
             if let Some(container) = self.teardown_object_mut(container_id) {
-                container.passengers.frame_exit_not_busy = frame.wrapping_add(delay);
+                container.transit.passengers.frame_exit_not_busy = frame.wrapping_add(delay);
                 if container.contained_units().is_empty() {
                     let bit = crate::game_logic::host_enum_table_residual::loaded_model_bit();
                     container.model_condition_bits &= !(1u128 << bit);
@@ -392,11 +392,11 @@ impl GameLogic {
         let player = object.tunnel_system_key();
         // CPP TunnelContain347: only a currently registered entrance
         // calls onTunnelDestroyed. Construction/reset may leave it inert.
-        if !self.infrastructure.tunnel_network.tunnel_ids_for(player).contains(&id) {
+        if !self.economy.infrastructure.tunnel_network.tunnel_ids_for(player).contains(&id) {
             return Ok(());
         }
         let remaining: Vec<_> = self
-            .infrastructure.tunnel_network
+            .economy.infrastructure.tunnel_network
             .tunnel_ids_for(player)
             .iter()
             .copied()
@@ -405,7 +405,7 @@ impl GameLogic {
             })
             .collect();
         let outcome = self
-            .infrastructure.tunnel_network
+            .economy.infrastructure.tunnel_network
             .on_tunnel_destroyed(player, id, &remaining);
         if outcome.cave_in {
             for child in outcome.cave_in_units {
@@ -414,7 +414,7 @@ impl GameLogic {
                     Self::set_owned_containment_in_parts(
                         &mut self.objects,
                         &mut self.partition_manager,
-                        &mut self.ai_groups,
+                        &mut self.roster.ai_groups,
                         &mut self.pathfinding_system,
                         containment_actor_id,
                         None,
@@ -428,14 +428,14 @@ impl GameLogic {
                 self.destroy_object_with_effects(child, effects)?;
             }
         } else if let Some(entrance) = outcome.remapped_to {
-            for child in self.infrastructure.tunnel_network.contained_for_player(player) {
+            for child in self.economy.infrastructure.tunnel_network.contained_for_player(player) {
                 if let Some(object) = self.objects.get_mut(&child) {
-                    if object.contained_by == Some(id) {
+                    if object.transit.contained_by == Some(id) {
                         let containment_actor_id = object.id;
                         Self::set_owned_containment_in_parts(
                             &mut self.objects,
                             &mut self.partition_manager,
-                            &mut self.ai_groups,
+                            &mut self.roster.ai_groups,
                             &mut self.pathfinding_system,
                             containment_actor_id,
                             Some(entrance),
@@ -445,8 +445,8 @@ impl GameLogic {
                             .objects
                             .get_mut(&containment_actor_id)
                             .expect("containment operation preserves this birth");
-                        self.infrastructure.tunnel_network
-                            .stamp_contained_by_frame(child, self.frame);
+                        self.economy.infrastructure.tunnel_network
+                            .stamp_contained_by_frame(child, self.timing.frame);
                     }
                 }
             }
@@ -459,11 +459,11 @@ impl GameLogic {
     fn detach_destroyed_object_from_contain(
         &mut self, id: ObjectId, effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let containing = self.objects.get(&id).and_then(|o| o.contained_by);
+        let containing = self.objects.get(&id).and_then(|o| o.transit.contained_by);
         if let Some(cave) = containing {
-            if self.infrastructure.cave_system.index_holding_unit(id).is_some_and(|index| {
+            if self.economy.infrastructure.cave_system.index_holding_unit(id).is_some_and(|index| {
                 self.objects.get(&cave).is_some_and(|object| {
-                    object.is_cave_style_container() && object.passengers.cave_index == index
+                    object.is_cave_style_container() && object.transit.passengers.cave_index == index
                 })
             }) {
                 self.exit_cave_unit_with_effects(id, cave, effects)?;
@@ -472,14 +472,14 @@ impl GameLogic {
         }
         if let Some(cid) = containing {
             if self.objects.get(&cid).is_some_and(|container| {
-                container.thing().template.contain_module.kind == ContainModuleKind::RailedTransport
+                container.thing().template.transport.contain_module.kind == ContainModuleKind::RailedTransport
             }) {
                 self.railed_remove_contained_with_effects(cid, id, effects)
                     .map_err(generals_sim::GameLogicError::Configuration)?;
                 return Ok(());
             }
             if self.objects.get(&cid).is_some_and(|container| {
-                container.get_template().contain_module.kind == ContainModuleKind::RiderChange
+                container.get_template().transport.contain_module.kind == ContainModuleKind::RiderChange
                     && !container.status.effectively_dead
             }) {
                 self.rider_change_remove_occupant_with_effects(cid, id, effects);
@@ -490,9 +490,9 @@ impl GameLogic {
                 .get(&cid)
                 .is_some_and(|c| c.is_garrison_contain());
             if let Some(container) = self.objects.get_mut(&cid) {
-                if container.passengers.overlord_portable_occupant == Some(id) {
-                    container.passengers.overlord_portable_occupant = None;
-                    container.passengers.overlord_redirection_active = false;
+                if container.transit.passengers.overlord_portable_occupant == Some(id) {
+                    container.transit.passengers.overlord_portable_occupant = None;
+                    container.transit.passengers.overlord_redirection_active = false;
                 }
             }
             self.remove_owned_occupant_with_bonus_callback(cid, id, effects);
@@ -501,7 +501,7 @@ impl GameLogic {
                 Self::set_owned_containment_in_parts(
                     &mut self.objects,
                     &mut self.partition_manager,
-                    &mut self.ai_groups,
+                    &mut self.roster.ai_groups,
                     &mut self.pathfinding_system,
                     containment_actor_id,
                     None,
@@ -516,9 +516,9 @@ impl GameLogic {
                 self.recalc_garrison_apparent_controller_with_effects(cid, effects)?;
             }
         }
-        if let Some(player) = self.infrastructure.tunnel_network.player_holding_unit(id) {
+        if let Some(player) = self.economy.infrastructure.tunnel_network.player_holding_unit(id) {
             let _ = self
-                .infrastructure.tunnel_network
+                .economy.infrastructure.tunnel_network
                 .record_exit(player, id, containing.unwrap_or(id));
         }
         // Cave-in clears contained_by before destruction and retains the
@@ -542,23 +542,23 @@ impl GameLogic {
         if let Some(error) = self.object_retirement_error() {
             return Err(error);
         }
-        self.tactical_powers.pending_special_abilities.remove(&id);
-        self.tactical_powers.pending_special_abilities
+        self.special_ops.tactical_powers.pending_special_abilities.remove(&id);
+        self.special_ops.tactical_powers.pending_special_abilities
             .retain(|_, ability| ability.target_id() != id);
         self.finish_building_sound(id);
         let Some(object) = self.take_object_for_physical_retirement(id, effects)? else {
             return Ok(None);
         };
-        self.remove_host_dock_approach_queue(id, object.docking.active_docker);
+        self.remove_host_dock_approach_queue(id, object.work.docking.active_docker);
         self.clear_removed_object_references(id);
         Ok(Some(object))
     }
 
     pub(in super::super) fn clear_removed_object_references(&mut self, id: ObjectId) {
-        self.environment.landscape.carried.remove(&id.0);
-        self.beacons.beacon_client.remove(id);
+        self.battle.environment.landscape.carried.remove(&id.0);
+        self.mission.beacons.beacon_client.remove(id);
         self.admit_local_drawable_deselected(id);
-        for player in self.players.values_mut() {
+        for player in self.roster.players.values_mut() {
             player.selected_objects.retain(|&selected| selected != id);
         }
         // Scan once. Preserve registration order within each phase and stop
@@ -566,7 +566,7 @@ impl GameLogic {
         let mut attackers = Vec::new();
         let mut guards = Vec::new();
         for (&other, object) in self.objects.registered() {
-            if object.target == Some(id) {
+            if object.targeting.target == Some(id) {
                 attackers.push(other);
             }
             if object.active_guard_target() == Some(id) {
@@ -585,7 +585,7 @@ impl GameLogic {
             if object.ai_state() == AIState::GuardingObject {
                 object.set_ai_state(
                     AIState::Idle,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }

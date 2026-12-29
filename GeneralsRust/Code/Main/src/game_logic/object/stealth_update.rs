@@ -116,7 +116,7 @@ pub(crate) struct StealthWorldFacts {
 impl Object {
     /// C++ `Object::getStealth()` reads the actual admitted module.
     pub fn stealth_update_data(&self) -> Option<&StealthUpdateData> {
-        self.thing.template.stealth_update.as_ref()
+        self.thing.template.stealth.stealth_update.as_ref()
     }
 
     /// C++ `StealthUpdate::canDisguise()` (`m_teamDisguised`, the authored
@@ -135,13 +135,13 @@ impl Object {
         let Some(data) = self.stealth_update_data().copied() else {
             return;
         };
-        self.stealth_update.allowed_frame = now.wrapping_add(data.stealth_delay_frames);
-        self.stealth_update.pulse_phase_rate = super::STEALTH_UPDATE_PULSE_PHASE_RATE;
-        self.stealth_update.pulse_phase = client_random.next_real(0.0, std::f32::consts::PI);
-        self.stealth_update.enabled = !data.disguises_as_team;
-        self.concealment.stealth_update_awake = !data.granted_by_special_power;
+        self.sensors.stealth_update.allowed_frame = now.wrapping_add(data.stealth_delay_frames);
+        self.sensors.stealth_update.pulse_phase_rate = super::STEALTH_UPDATE_PULSE_PHASE_RATE;
+        self.sensors.stealth_update.pulse_phase = client_random.next_real(0.0, std::f32::consts::PI);
+        self.sensors.stealth_update.enabled = !data.disguises_as_team;
+        self.sensors.concealment.stealth_update_awake = !data.granted_by_special_power;
         if data.innate_stealth {
-            self.concealment.innate_stealth = true;
+            self.sensors.concealment.innate_stealth = true;
         }
     }
 
@@ -160,12 +160,12 @@ impl Object {
 
     /// Whether the enabled module is awake in the update scheduler.
     pub(crate) fn stealth_update_runs(&self) -> bool {
-        self.stealth_update.enabled && self.concealment.stealth_update_awake
+        self.sensors.stealth_update.enabled && self.sensors.concealment.stealth_update_awake
     }
 
     /// C++ `Weapon::getLastShotFrame() >= now - 1` for `slot`.
     fn fired_slot_since_last_frame(&self, slot: u8, now: u32) -> bool {
-        self.weapon_slot(slot)
+        self.armament.slot(slot)
             .is_some_and(|weapon| weapon.last_fire_frame >= now.wrapping_sub(1))
     }
 
@@ -235,12 +235,12 @@ impl Object {
     /// roll `m_stealthAllowedFrame = now + stealthDelay` and drop STEALTHED.
     pub(crate) fn apply_stealth_allowed(&mut self, now: u32, allowed: bool, stealth_delay: u32) {
         if allowed {
-            if self.stealth_update.allowed_frame > now {
+            if self.sensors.stealth_update.allowed_frame > now {
                 return;
             }
             self.set_status_stealthed(true);
         } else {
-            self.stealth_update.allowed_frame = now.wrapping_add(stealth_delay);
+            self.sensors.stealth_update.allowed_frame = now.wrapping_add(stealth_delay);
             self.set_status_stealthed(false);
         }
     }
@@ -254,9 +254,9 @@ impl Object {
             self.clear_disguise();
         }
         if num_frames == 0 {
-            self.stealth_update.detection_expires_frame = now.wrapping_add(stealth_delay);
-        } else if self.stealth_update.detection_expires_frame < now.wrapping_add(num_frames) {
-            self.stealth_update.detection_expires_frame = now.wrapping_add(num_frames);
+            self.sensors.stealth_update.detection_expires_frame = now.wrapping_add(stealth_delay);
+        } else if self.sensors.stealth_update.detection_expires_frame < now.wrapping_add(num_frames) {
+            self.sensors.stealth_update.detection_expires_frame = now.wrapping_add(num_frames);
         }
     }
 }

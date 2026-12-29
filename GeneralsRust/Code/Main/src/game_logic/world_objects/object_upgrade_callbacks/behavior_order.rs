@@ -85,8 +85,8 @@ impl Object {
     pub(in crate::game_logic) fn behavior_callback_order(&self) -> BehaviorCallbackOrder {
         let template = self.get_template();
         BehaviorCallbackOrder {
-            admitted: template.receiving_client_template.clone(),
-            projected: template.receiving_object_definition.clone(),
+            admitted: template.draw.receiving_client_template.clone(),
+            projected: template.modules.receiving_object_definition.clone(),
         }
     }
 }

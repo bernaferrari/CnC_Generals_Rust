@@ -6,13 +6,13 @@ use generals_sim::containment_door::DoorMotion;
 
 impl Object {
     pub(in crate::game_logic) fn arm_containment_door(&mut self, duration: u32) {
-        if let Some(motion) = self.passengers.containment_door.open(duration) {
+        if let Some(motion) = self.transit.passengers.containment_door.open(duration) {
             self.apply_containment_door_motion(motion);
         }
     }
 
     pub(in crate::game_logic) fn tick_containment_door(&mut self) {
-        if let Some(motion) = self.passengers.containment_door.tick() {
+        if let Some(motion) = self.transit.passengers.containment_door.tick() {
             self.apply_containment_door_motion(motion);
         }
     }

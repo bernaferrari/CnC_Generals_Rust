@@ -11,7 +11,7 @@ fn capture_sets_private_captured_and_score() {
     b.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    logic.templates.insert("AmericaBarracks".into(), b);
+    logic.definitions.templates.insert("AmericaBarracks".into(), b);
 
     let id = logic
         .create_object_for_player("AmericaBarracks", 0, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -28,7 +28,7 @@ fn capture_sets_private_captured_and_score() {
 
     assert!(logic.host_object(id).unwrap().is_private_captured());
     let captured = logic
-        .players
+        .roster.players
         .get(&1)
         .map(|p| p.statistics.objects_captured())
         .unwrap_or(0);
@@ -112,7 +112,7 @@ End
     let sid = logic
         .create_object("GLABarracks", Team::USA, glam::Vec3::new(5.0, 0.0, 0.0))
         .expect("shack");
-    let before_hp = logic.host_object(sid).unwrap().health.current;
+    let before_hp = logic.host_object(sid).unwrap().active_body_ledger.health.current;
 
     assert!(logic.maybe_detonate_carbomb_on_unmanned(cid).unwrap());
     assert!(logic.observations.construction.carbomb_unmanned_detonations > 0);
@@ -127,7 +127,7 @@ End
     // Object::kill invokes the authored death module rather than firing the
     // selected CARBOMB weapon or manufacturing a residual blast.
     logic.apply_owned_projectileless_delayed_damage().unwrap();
-    assert!(logic.host_object(sid).unwrap().health.current < before_hp);
+    assert!(logic.host_object(sid).unwrap().active_body_ledger.health.current < before_hp);
 }
 
 #[test]
@@ -140,12 +140,12 @@ fn infantry_collision_reclaims_unmanned_vehicle() {
     let mut humvee = ThingTemplate::new("AmericaVehicleHumvee");
     humvee.add_kind_of(KindOf::Vehicle).set_health(300.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".into(), humvee);
     let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
 
     let vid = logic
@@ -175,7 +175,7 @@ fn infantry_collision_reclaims_unmanned_vehicle() {
         )
         .expect("ranger");
     if let Some(i) = logic.host_object_mut(iid) {
-        i.experience.level = VeterancyLevel::Veteran;
+        i.veterancy.experience.level = VeterancyLevel::Veteran;
     }
 
     assert!(logic.try_infantry_unmanned_reclaim(iid, vid));
@@ -201,7 +201,7 @@ fn infantry_collision_reclaims_unmanned_vehicle() {
     // C++ plain-infantry reclaim (PhysicsUpdate.cpp:1187-1210) clears
     // DISABLED_UNMANNED, sets captured, defects the vehicle — it touches no
     // experience; veterancy transfer is the pilot-crate path only.
-    assert_eq!(v.experience.level, VeterancyLevel::Rookie);
+    assert_eq!(v.veterancy.experience.level, VeterancyLevel::Rookie);
     assert!(v.is_private_captured());
     logic
         .process_destroy_list_with_effects_checked(&mut Default::default())
@@ -219,12 +219,12 @@ fn unmanned_recrew_transfers_script_name_and_captured_bit() {
     let mut humvee = ThingTemplate::new("AmericaVehicleHumvee");
     humvee.add_kind_of(KindOf::Vehicle).set_health(300.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".into(), humvee);
     let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
 
     let vid = logic
@@ -241,7 +241,7 @@ fn unmanned_recrew_transfers_script_name_and_captured_bit() {
             ownership_events,
             &mut logic.partition_manager,
         );
-        v.name.clear();
+        v.identity.name.clear();
     }
     let iid = logic
         .create_object(
@@ -251,13 +251,13 @@ fn unmanned_recrew_transfers_script_name_and_captured_bit() {
         )
         .expect("ranger");
     if let Some(i) = logic.host_object_mut(iid) {
-        i.name = "NamedRanger".into();
+        i.identity.name = "NamedRanger".into();
     }
 
     assert!(logic.try_infantry_unmanned_reclaim(iid, vid));
     let v = logic.host_object(vid).expect("vehicle survives");
     assert!(v.is_private_captured());
-    assert_eq!(v.name, "NamedRanger");
+    assert_eq!(v.identity.name, "NamedRanger");
 }
 
 #[test]
@@ -269,7 +269,7 @@ fn capture_tech_building_sets_captured_model_condition() {
 
     let mut oil = ThingTemplate::new("TechOilDerrick");
     oil.add_kind_of(KindOf::Structure).set_health(2000.0);
-    logic.templates.insert("TechOilDerrick".into(), oil);
+    logic.definitions.templates.insert("TechOilDerrick".into(), oil);
 
     let id = logic
         .create_object(
@@ -331,12 +331,12 @@ fn capture_last_tunnel_ejects_shared_pool_for_old_owner() {
 
     // Retail GLATunnelNetwork authors Body/Contain = TunnelContain.
 
-    tn.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
+    tn.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
     tn.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("GLATunnelNetwork".into(), tn);
+    logic.definitions.templates.insert("GLATunnelNetwork".into(), tn);
     let mut rebel = ThingTemplate::new("GLARebel");
     rebel.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("GLARebel".into(), rebel);
+    logic.definitions.templates.insert("GLARebel".into(), rebel);
 
     let tnl = logic
         .create_object(
@@ -352,9 +352,9 @@ fn capture_last_tunnel_ejects_shared_pool_for_old_owner() {
         .host_object(tnl)
         .map(|o| o.tunnel_system_key())
         .expect("tn key");
-    logic.infrastructure.tunnel_network.on_tunnel_created(gla_key, tnl);
-    assert!(logic.infrastructure.tunnel_network.record_enter(gla_key, uid, tnl));
-    assert_eq!(logic.infrastructure.tunnel_network.contain_count(gla_key), 1);
+    logic.economy.infrastructure.tunnel_network.on_tunnel_created(gla_key, tnl);
+    assert!(logic.economy.infrastructure.tunnel_network.record_enter(gla_key, uid, tnl));
+    assert_eq!(logic.economy.infrastructure.tunnel_network.contain_count(gla_key), 1);
 
     // Flip ownership then onCapture.
     if let Some((o, ownership_events, fixture_partition_o)) =
@@ -373,15 +373,15 @@ fn capture_last_tunnel_ejects_shared_pool_for_old_owner() {
 
     assert!(logic.observations.construction.capture_tunnel_transfers > 0);
     assert!(logic.observations.construction.capture_tunnel_last_ejects > 0);
-    assert_eq!(logic.infrastructure.tunnel_network.contain_count(gla_key), 0);
+    assert_eq!(logic.economy.infrastructure.tunnel_network.contain_count(gla_key), 0);
     // C++ last-tunnel capture → TunnelTracker::destroyObject (cave-in).
     let unit = logic.host_object(uid).expect("rebel queued for destroy");
-    assert!(unit.status.destroyed || unit.health.current <= 0.0);
+    assert!(unit.status.destroyed || unit.active_body_ledger.health.current <= 0.0);
     let usa_key = crate::game_logic::host_tunnel_network::tunnel_system_key(
         logic.unique_player_id_for_team(Team::USA),
         Team::USA,
     );
-    assert_eq!(logic.infrastructure.tunnel_network.tunnel_count(usa_key), 1);
+    assert_eq!(logic.economy.infrastructure.tunnel_network.tunnel_count(usa_key), 1);
 }
 
 #[test]
@@ -395,12 +395,12 @@ fn capture_non_last_tunnel_keeps_old_team_pool() {
 
     // Retail GLATunnelNetwork authors Body/Contain = TunnelContain.
 
-    tn.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
+    tn.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
     tn.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("GLATunnelNetwork".into(), tn);
+    logic.definitions.templates.insert("GLATunnelNetwork".into(), tn);
     let mut rebel = ThingTemplate::new("GLARebel");
     rebel.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("GLARebel".into(), rebel);
+    logic.definitions.templates.insert("GLARebel".into(), rebel);
 
     let t1 = logic
         .create_object(
@@ -423,14 +423,14 @@ fn capture_non_last_tunnel_keeps_old_team_pool() {
         .host_object(t1)
         .map(|o| o.tunnel_system_key())
         .expect("t1 key");
-    logic.infrastructure.tunnel_network.on_tunnel_created(gla_key, t1);
-    logic.infrastructure.tunnel_network.on_tunnel_created(gla_key, t2);
-    assert!(logic.infrastructure.tunnel_network.record_enter(gla_key, uid, t1));
+    logic.economy.infrastructure.tunnel_network.on_tunnel_created(gla_key, t1);
+    logic.economy.infrastructure.tunnel_network.on_tunnel_created(gla_key, t2);
+    assert!(logic.economy.infrastructure.tunnel_network.record_enter(gla_key, uid, t1));
     if let Some((u, fixture_partition_u)) = logic.host_object_and_partition_mut(uid) {
         u.set_contained_by_with_partition_owner(Some(t1), true, fixture_partition_u);
     }
-    logic.infrastructure.tunnel_network.stamp_contained_by_frame(uid, 0);
-    logic.frame = 25;
+    logic.economy.infrastructure.tunnel_network.stamp_contained_by_frame(uid, 0);
+    logic.timing.frame = 25;
 
     if let Some((o, ownership_events, fixture_partition_o)) =
         logic.host_object_ownership_partition_mut(t1)
@@ -449,13 +449,13 @@ fn capture_non_last_tunnel_keeps_old_team_pool() {
     assert!(logic.observations.construction.capture_tunnel_transfers > 0);
     assert_eq!(logic.observations.construction.capture_tunnel_last_ejects, 0);
     // Pool stays with GLA (second entrance remains).
-    assert_eq!(logic.infrastructure.tunnel_network.contain_count(gla_key), 1);
+    assert_eq!(logic.economy.infrastructure.tunnel_network.contain_count(gla_key), 1);
     assert_eq!(
-        logic.host_object(uid).and_then(|u| u.contained_by),
+        logic.host_object(uid).and_then(|u| u.transit.contained_by),
         Some(t2)
     );
     assert_eq!(
-        logic.infrastructure.tunnel_network.contained_by_frame(uid),
+        logic.economy.infrastructure.tunnel_network.contained_by_frame(uid),
         Some(25),
         "capture remap must restart TimeForFullHeal"
     );
@@ -478,12 +478,12 @@ fn capture_object_idle_deselect_ai_sell() {
         .add_kind_of(KindOf::Selectable)
         .set_health(1000.0)
         .set_authored_ai_update_interface(Some(true));
-    logic.templates.insert("AmericaBarracks".into(), barracks);
+    logic.definitions.templates.insert("AmericaBarracks".into(), barracks);
 
     let id = logic
         .create_object_for_player("AmericaBarracks", 0, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("barracks");
-    if let Some(p) = logic.players.get_mut(&0) {
+    if let Some(p) = logic.roster.players.get_mut(&0) {
         p.selected_objects.push(id);
     }
     logic.host_object_mut(id).expect("barracks").select();
@@ -509,7 +509,7 @@ fn capture_object_idle_deselect_ai_sell() {
     assert!(!obj.status.attacking);
     assert!(
         logic
-            .players
+            .roster.players
             .get(&0)
             .map(|p| !p.selected_objects.contains(&id))
             .unwrap_or(false),
@@ -534,10 +534,10 @@ fn create_stamps_threat_value_not_build_cost_and_capture_restamps_mask() {
         .add_kind_of(KindOf::Structure)
         .set_health(1000.0)
         .set_cost(2000, 0);
-    barracks.threat_value = 3;
-    barracks.sight_range = 150.0;
+    barracks.construction.threat_value = 3;
+    barracks.vision.sight_range = 150.0;
     logic
-        .templates
+        .definitions.templates
         .insert("ThreatStampBarracks".into(), barracks);
 
     let id = logic
@@ -549,12 +549,12 @@ fn create_stamps_threat_value_not_build_cost_and_capture_restamps_mask() {
         .expect("barracks");
     {
         let obj = logic.host_object(id).expect("obj");
-        assert_eq!(obj.vision.partition_cash_value, 2000);
+        assert_eq!(obj.sensors.vision.partition_cash_value, 2000);
         assert_eq!(
-            obj.vision.partition_threat_value, 3,
+            obj.sensors.vision.partition_threat_value, 3,
             "addThreat uses getThreatValue, not BuildCost"
         );
-        let stamp = obj.vision.partition_last_affect.expect("stamped on create");
+        let stamp = obj.sensors.vision.partition_last_affect.expect("stamped on create");
         assert_eq!(stamp.threat, 3);
         assert_eq!(stamp.value, 2000);
         assert_eq!(stamp.mask, 1u32 << 0);
@@ -575,7 +575,7 @@ fn create_stamps_threat_value_not_build_cost_and_capture_restamps_mask() {
         .expect("valid capture test fixture");
     let stamp = logic
         .host_object(id)
-        .and_then(|o| o.vision.partition_last_affect)
+        .and_then(|o| o.sensors.vision.partition_last_affect)
         .expect("restamped after capture");
     assert_eq!(stamp.threat, 3);
     assert_eq!(
@@ -594,21 +594,21 @@ fn capture_kicks_transport_passengers_but_not_tunnel_pool() {
     let mut humvee = ThingTemplate::new("AmericaVehicleHumvee");
     humvee.add_kind_of(KindOf::Vehicle).set_health(300.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".into(), humvee);
     let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let mut tn = ThingTemplate::new("GLATunnelNetwork");
     // Retail GLATunnelNetwork authors Body/Contain = TunnelContain.
-    tn.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
+    tn.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
     tn.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("GLATunnelNetwork".into(), tn);
+    logic.definitions.templates.insert("GLATunnelNetwork".into(), tn);
     let mut rebel = ThingTemplate::new("GLARebel");
     rebel.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("GLARebel".into(), rebel);
+    logic.definitions.templates.insert("GLARebel".into(), rebel);
 
     // Transport capture kick.
     let tid = logic
@@ -645,7 +645,7 @@ fn capture_kicks_transport_passengers_but_not_tunnel_pool() {
         "manned transport capture walk-exits via pending evacuate"
     );
     let r = logic.host_object(rid).expect("ranger");
-    assert_eq!(r.contained_by, Some(tid));
+    assert_eq!(r.transit.contained_by, Some(tid));
     assert_eq!(r.team, Team::USA); // passenger keeps team
 
     // Tunnel does not kick shared pool.
@@ -663,11 +663,11 @@ fn capture_kicks_transport_passengers_but_not_tunnel_pool() {
         .host_object(tnl)
         .map(|o| o.tunnel_system_key())
         .expect("tn key");
-    assert!(logic.infrastructure.tunnel_network.record_enter(gla_key, uid, tnl));
+    assert!(logic.economy.infrastructure.tunnel_network.record_enter(gla_key, uid, tnl));
     let before = logic.observations.construction.capture_kick_outs;
     logic.on_capture_kick_passengers(tnl, Team::GLA, Team::USA);
     assert_eq!(logic.observations.construction.capture_kick_outs, before);
-    assert_eq!(logic.infrastructure.tunnel_network.contain_count(gla_key), 1);
+    assert_eq!(logic.economy.infrastructure.tunnel_network.contain_count(gla_key), 1);
 }
 
 #[test]
@@ -679,13 +679,13 @@ fn capture_team_flips_overlord_helix_portable_addon() {
 
     let mut ov = ThingTemplate::new("ChinaTankOverlord");
     ov.add_kind_of(KindOf::Vehicle).set_health(1100.0);
-    ov.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
-    ov.contain_module.is_overlord_contain = true;
-    ov.contain_module.slots = Some(1);
+    ov.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
+    ov.transport.contain_module.is_overlord_contain = true;
+    ov.transport.contain_module.slots = Some(1);
     let mut portable = ThingTemplate::new("CapturePortableRider");
     portable.add_kind_of(KindOf::PortableStructure).set_health(100.0);
-    logic.templates.insert(portable.name.clone(), portable);
-    logic.templates.insert("ChinaTankOverlord".into(), ov);
+    logic.definitions.templates.insert(portable.name.clone(), portable);
+    logic.definitions.templates.insert("ChinaTankOverlord".into(), ov);
     let overlord = logic
         .create_object(
             "ChinaTankOverlord",
@@ -713,11 +713,11 @@ fn capture_team_flips_overlord_helix_portable_addon() {
     let addon_obj = logic.host_object(addon).expect("addon stays live");
     assert_eq!(addon_obj.team, Team::USA, "C++ setTeam portable rider");
     assert_eq!(addon_obj.owner_player_id, Some(1));
-    assert_eq!(addon_obj.contained_by, Some(overlord));
+    assert_eq!(addon_obj.transit.contained_by, Some(overlord));
     assert_eq!(
         logic
             .host_object(overlord)
-            .and_then(|o| o.passengers.overlord_portable_occupant),
+            .and_then(|o| o.transit.passengers.overlord_portable_occupant),
         Some(addon)
     );
     assert!(
@@ -731,10 +731,10 @@ fn capture_team_flips_overlord_helix_portable_addon() {
     hx.add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Aircraft)
         .set_health(400.0);
-    hx.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
-    hx.contain_module.is_helix_contain = true;
-    hx.contain_module.slots = Some(5);
-    logic.templates.insert("ChinaHelix".into(), hx);
+    hx.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
+    hx.transport.contain_module.is_helix_contain = true;
+    hx.transport.contain_module.slots = Some(5);
+    logic.definitions.templates.insert("ChinaHelix".into(), hx);
     let helix = logic
         .create_object("ChinaHelix", Team::China, glam::Vec3::new(40.0, 0.0, 0.0))
         .expect("helix");
@@ -754,7 +754,7 @@ fn capture_team_flips_overlord_helix_portable_addon() {
     logic.on_capture_kick_passengers(helix, Team::China, Team::USA);
     let ha = logic.host_object(helix_addon).expect("helix addon");
     assert_eq!(ha.team, Team::USA);
-    assert_eq!(ha.contained_by, Some(helix));
+    assert_eq!(ha.transit.contained_by, Some(helix));
 }
 
 #[test]
@@ -764,13 +764,13 @@ fn helix_named_host_without_authored_contain_does_not_create_payload() {
     logic.add_player(Player::new(0, Team::China, "China", true));
     let mut t = ThingTemplate::new("TestHelix");
     t.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    logic.templates.insert("TestHelix".into(), t);
+    logic.definitions.templates.insert("TestHelix".into(), t);
     let host = logic
         .create_object("TestHelix", Team::China, glam::Vec3::ZERO)
         .expect("host");
-    assert!(!logic.host_object(host).unwrap().passengers.is_helix_transport);
+    assert!(!logic.host_object(host).unwrap().transit.passengers.is_helix_transport);
     logic.apply_upgrade_to_object(host, "Upgrade_ChinaHelixGattlingCannon");
-    assert!(logic.host_object(host).unwrap().passengers.overlord_portable_occupant.is_none());
+    assert!(logic.host_object(host).unwrap().transit.passengers.overlord_portable_occupant.is_none());
 }
 
 #[test]
@@ -781,14 +781,14 @@ fn helix_containment_is_authored_not_inferred_from_name_or_weapon() {
         template.add_kind_of(KindOf::Vehicle).add_kind_of(KindOf::Aircraft)
             .set_health(400.0).set_primary_weapon_name("HelixMinigunWeapon");
         if contain {
-            template.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
-            template.contain_module.is_helix_contain = true;
-            template.contain_module.slots = Some(1);
+            template.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
+            template.transport.contain_module.is_helix_contain = true;
+            template.transport.contain_module.slots = Some(1);
         }
-        logic.templates.insert(name.into(), template);
+        logic.definitions.templates.insert(name.into(), template);
     }
     let authored = logic.create_object("CustomFlyingCarrier", Team::China, Vec3::ZERO).unwrap();
     let named = logic.create_object("ChinaVehicleHelix", Team::China, Vec3::ZERO).unwrap();
-    assert!(logic.host_object(authored).unwrap().passengers.is_helix_transport);
-    assert!(!logic.host_object(named).unwrap().passengers.is_helix_transport);
+    assert!(logic.host_object(authored).unwrap().transit.passengers.is_helix_transport);
+    assert!(!logic.host_object(named).unwrap().transit.passengers.is_helix_transport);
 }

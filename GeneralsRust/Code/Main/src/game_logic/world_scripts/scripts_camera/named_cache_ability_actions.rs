@@ -8,7 +8,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
             .and_then(|execution| execution.interpreter().current_player());
         let id = self.script_player_id(token, current_player.as_deref())?;
         self.world
-            .players
+            .roster.players
             .get(&id)
             .map(|player| player.map_side.map_player_name.clone())
     }

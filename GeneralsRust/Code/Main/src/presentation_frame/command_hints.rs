@@ -213,7 +213,7 @@ mod tests {
             .add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        infantry_template.transport_slot_count = Some(1);
+        infantry_template.transport.transport_slot_count = Some(1);
         let mut infantry = Object::new(infantry_template, infantry_id, Team::USA);
         infantry.owner_player_id = Some(0);
         infantry.set_position(Vec3::ZERO);
@@ -296,7 +296,7 @@ mod tests {
         let infantry_after = game_logic
             .host_object(infantry_id)
             .expect("infantry remains live while walking to carrier");
-        assert_eq!(infantry_after.target, Some(humvee_id));
+        assert_eq!(infantry_after.targeting.target, Some(humvee_id));
         assert_eq!(infantry_after.ai_state(), AIState::Entering);
     }
 
@@ -341,7 +341,7 @@ End
                 .expect("parsed RiderChange definition"),
             None,
         );
-        let rider_change = &bike_template.contain_module;
+        let rider_change = &bike_template.transport.contain_module;
         assert!(
             rider_change.has_supported_rider_change_roster(),
             "the complete parsed RiderChange roster, not a vehicle basename, enables it"
@@ -349,7 +349,7 @@ End
         assert_eq!(rider_change.slots, Some(1));
         assert_eq!(rider_change.rider_change_scuttle_delay_frames, Some(45));
         assert_eq!(
-            bike_template.locomotor_name.as_deref(),
+            bike_template.locomotion.locomotor_name.as_deref(),
             Some("CombatBikeGroundLocomotor"),
             "RiderChange uses the authored SET_NORMAL primary, not the later sluggish row"
         );
@@ -378,7 +378,7 @@ End
                 .add_kind_of(KindOf::Infantry)
                 .add_kind_of(KindOf::Selectable)
                 .set_health(100.0);
-            template.transport_slot_count = Some(1);
+            template.transport.transport_slot_count = Some(1);
             template
         }
 
@@ -400,9 +400,9 @@ End
         let mut bike = Object::new(bike_template, bike_id, Team::GLA);
         bike.owner_player_id = Some(0);
         bike.set_position(bike_position);
-        bike.experience.level = VeterancyLevel::Veteran;
-        bike.occupants.push(old_rider_id);
-        bike.passengers.initial_transport_payload_created = true;
+        bike.veterancy.experience.level = VeterancyLevel::Veteran;
+        bike.transit.occupants.push(old_rider_id);
+        bike.transit.passengers.initial_transport_payload_created = true;
 
         let mut old_rider =
             Object::new(rider_template("GLAInfantryWorker"), old_rider_id, Team::GLA);
@@ -411,20 +411,20 @@ End
         old_rider.set_contained_by(Some(bike_id));
         old_rider.set_ai_state(
             AIState::Docked,
-            game_logic.frame,
+            game_logic.timing.frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
 
         let mut variant = rider_template("FactionRebelVariant");
         variant.reskinned_from = Some("GLAInfantryRebel".into());
-        game_logic.templates.insert(
+        game_logic.definitions.templates.insert(
             "GLAInfantryRebel".into(),
             rider_template("GLAInfantryRebel"),
         );
         let mut incoming_rider = Object::new(variant, incoming_rider_id, Team::GLA);
         incoming_rider.owner_player_id = Some(0);
         incoming_rider.set_position(Vec3::ZERO);
-        incoming_rider.experience.level = VeterancyLevel::Elite;
+        incoming_rider.veterancy.experience.level = VeterancyLevel::Elite;
         incoming_rider.select();
 
         let mut slow_rider = Object::new(
@@ -492,14 +492,14 @@ End
         let peer_bike_id = ObjectId(809);
         game_logic.add_object(Object::new(source_roster.clone(), peer_bike_id, Team::GLA));
         let mut disabled_first = source_roster;
-        let rows = &mut disabled_first.contain_module.rider_change_riders;
+        let rows = &mut disabled_first.transport.contain_module.rider_change_riders;
         let mut rejected = rows.iter().find(|row| row.slot == 2).unwrap().clone();
         let mut alternate = rider_template("AlternateRebel");
         alternate.reskinned_from = Some("GLAInfantryRebel".into());
         rejected.template_name.clone_from(&alternate.name);
         rejected.physical_enter_supported = false;
         game_logic
-            .templates
+            .definitions.templates
             .insert(alternate.name.clone(), alternate);
         rows.insert(0, rejected);
         let blocked_bike_id = ObjectId(810);
@@ -601,12 +601,12 @@ End
             bike_after.orders.command_set_override.as_deref(),
             Some("GLAVehicleCombatBikeDefaultCommandSet")
         );
-        assert_eq!(bike_after.passengers.combat_cycle_rider, 2);
+        assert_eq!(bike_after.transit.passengers.combat_cycle_rider, 2);
         assert!(
-            bike_after.weapon.is_none(),
+            bike_after.armament.weapon.is_none(),
             "a RiderN without an authored WeaponSet does not invent a weapon"
         );
-        assert_eq!(bike_after.experience.level, VeterancyLevel::Elite);
+        assert_eq!(bike_after.veterancy.experience.level, VeterancyLevel::Elite);
         assert!(
             bike_after.status.selected,
             "selected incoming rider transfers selection to bike"
@@ -620,15 +620,15 @@ End
         let old_after = game_logic
             .host_object(old_rider_id)
             .expect("ejected rider remains live");
-        assert_eq!(old_after.contained_by, None);
+        assert_eq!(old_after.transit.contained_by, None);
         assert_eq!(old_after.ai_state(), AIState::Idle);
-        assert_eq!(old_after.experience.level, VeterancyLevel::Veteran);
+        assert_eq!(old_after.veterancy.experience.level, VeterancyLevel::Veteran);
         let incoming_after = game_logic
             .host_object(incoming_rider_id)
             .expect("new rider remains contained");
-        assert_eq!(incoming_after.contained_by, Some(bike_id));
+        assert_eq!(incoming_after.transit.contained_by, Some(bike_id));
         assert_eq!(incoming_after.ai_state(), AIState::Docked);
-        assert_eq!(incoming_after.experience.level, VeterancyLevel::Rookie);
+        assert_eq!(incoming_after.veterancy.experience.level, VeterancyLevel::Rookie);
         assert!(!incoming_after.status.selected);
 
         // Generic host refresh is intentionally unable to replace the parsed
@@ -636,7 +636,7 @@ End
         game_logic.refresh_combat_cycle_rider_weapon(bike_id);
         let bike_after_refresh = game_logic.host_object(bike_id).expect("bike after refresh");
         assert_eq!(bike_after_refresh.rider_change.active_slot, Some(2));
-        assert_eq!(bike_after_refresh.passengers.combat_cycle_rider, 2);
+        assert_eq!(bike_after_refresh.transit.passengers.combat_cycle_rider, 2);
         assert_eq!(
             bike_after_refresh.rider_change.weapon_set.as_deref(),
             Some("WEAPON_RIDER2")
@@ -701,13 +701,13 @@ End
             .add_kind_of(KindOf::Selectable)
             .add_kind_of(KindOf::Attackable)
             .set_health(100.0);
-        infantry_template.transport_slot_count = Some(1);
+        infantry_template.transport.transport_slot_count = Some(1);
         let mut infantry = Object::new(infantry_template, infantry_id, Team::USA);
         infantry.owner_player_id = Some(0);
         // Make the alternate branch genuinely available: prior to this fix,
         // physical RMB classified this exact input as AttackObject before it
         // could reach Enter.
-        infantry.weapon = Some(Weapon::default());
+        infantry.armament.weapon = Some(Weapon::default());
         infantry.set_position(Vec3::ZERO);
         game_logic.add_object(infantry);
 
@@ -717,7 +717,7 @@ End
             .add_kind_of(KindOf::Selectable)
             .add_kind_of(KindOf::Attackable)
             .set_health(1_000.0);
-        garrison_template.contain_module = ContainModuleMetadata {
+        garrison_template.transport.contain_module = ContainModuleMetadata {
             kind: ContainModuleKind::Garrison,
             slots: Some(5),
             admission: ContainAdmission::InfantryOnly,
@@ -785,7 +785,7 @@ End
         let infantry_after = game_logic
             .host_object(infantry_id)
             .expect("infantry remains live while approaching the garrison");
-        assert_eq!(infantry_after.target, Some(garrison_id));
+        assert_eq!(infantry_after.targeting.target, Some(garrison_id));
         assert_eq!(infantry_after.ai_state(), AIState::Entering);
     }
 
@@ -805,7 +805,7 @@ End
             .add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        rider_template.transport_slot_count = Some(1);
+        rider_template.transport.transport_slot_count = Some(1);
         let mut rider = Object::new(rider_template, rider_id, Team::USA);
         rider.owner_player_id = Some(0);
         rider.set_position(Vec3::ZERO);
@@ -816,7 +816,7 @@ End
             .add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Selectable)
             .set_health(300.0);
-        transport_template.contain_module = ContainModuleMetadata {
+        transport_template.transport.contain_module = ContainModuleMetadata {
             kind: ContainModuleKind::Transport,
             slots: Some(3),
             admission: ContainAdmission::InfantryOnly,
@@ -889,7 +889,7 @@ End
             .add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Selectable)
             .set_health(250.0);
-        heavy_template.transport_slot_count = Some(2);
+        heavy_template.transport.transport_slot_count = Some(2);
         let mut existing = Object::new(heavy_template.clone(), existing_id, Team::USA);
         existing.owner_player_id = Some(0);
         game_logic.add_object(existing);
@@ -903,7 +903,7 @@ End
             .add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Selectable)
             .set_health(300.0);
-        transport_template.contain_module = ContainModuleMetadata {
+        transport_template.transport.contain_module = ContainModuleMetadata {
             kind: ContainModuleKind::Transport,
             slots: Some(3),
             admission: ContainAdmission::AnyMobile,

@@ -12,19 +12,19 @@ impl GameLogic {
             return false;
         };
         ({
-            let ground_owner = self.world_services.terrain();
+            let ground_owner = self.services.world_services.terrain();
             let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                self.map_load.map_loaded,
-                self.terrain.as_ref(),
+                self.scenario.map_load.map_loaded,
+                self.battle.terrain.as_ref(),
                 &self.pathfinding_system.grid,
             );
             self.pathfinding_system.adjust_to_possible_destination_for(
                 obj,
                 self.objects
                     .read()
-                    .with_players(&self.players)
+                    .with_players(&self.roster.players)
                     .with_team_factory(&self.team_factory),
                 dest,
                 &ground_source,
@@ -54,8 +54,8 @@ impl GameLogic {
         // without a current weapon. doPathfind then computes ordinary fallback.
         if !compute_fallback
             && self.objects.lookup(&unit_id).is_none_or(|unit| {
-                unit.selected_weapon_slot()
-                    .and_then(|slot| unit.weapon_slot(slot))
+                unit.armament.selected_slot()
+                    .and_then(|slot| unit.armament.slot(slot))
                     .is_none()
             })
         {
@@ -63,11 +63,11 @@ impl GameLogic {
         }
         let (from, range, can_move, contact, is_crusher) = match self.objects.lookup(&unit_id) {
             Some(u) => {
-                let slot = u.selected_weapon_slot();
-                let weapon = slot.and_then(|s| u.weapon_slot(s));
+                let slot = u.armament.selected_slot();
+                let weapon = slot.and_then(|s| u.armament.slot(s));
                 let range = weapon
                     .map(|w| {
-                        u.attack_range_with_solo_set(w.range, &self.combat_rules.solo_weapon_bonus_set)
+                        u.attack_range_with_solo_set(w.range, &self.rules.combat_rules.solo_weapon_bonus_set)
                     })
                     .unwrap_or(50.0);
                 let raw_range = weapon.map(|w| w.range).unwrap_or(0.0);
@@ -78,7 +78,7 @@ impl GameLogic {
                     range,
                     u.can_move() && u.is_alive(),
                     contact,
-                    u.collision.crusher_level > 0,
+                    u.motion.collision.crusher_level > 0,
                 )
             }
             None => return false,
@@ -97,7 +97,7 @@ impl GameLogic {
             if let Some(tid) = target_id {
                 self.pathfinding_system.set_ignore_obstacle(Some(tid));
                 if let Some(unit) = self.objects.get_mut(&unit_id) {
-                    unit.blocking.ignored_obstacle_id = Some(tid);
+                    unit.motion.blocking.ignored_obstacle_id = Some(tid);
                 }
             }
         } else {
@@ -111,7 +111,7 @@ impl GameLogic {
         let surfaces = self
             .objects
             .lookup(&unit_id)
-            .map(|unit| unit.locomotor.locomotor_surfaces)
+            .map(|unit| unit.motion.locomotor.locomotor_surfaces)
             .unwrap_or(0);
         let is_human = owner
             .and_then(|pid| self.get_player(pid))
@@ -120,12 +120,12 @@ impl GameLogic {
         self.use_path_width_of(unit_id, is_crusher);
         let path = if contact {
             ({
-                let ground_owner = self.world_services.terrain();
+                let ground_owner = self.services.world_services.terrain();
                 let ground_loan = read_or_recover(ground_owner);
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
-                    self.map_load.map_loaded,
-                    self.terrain.as_ref(),
+                    self.scenario.map_load.map_loaded,
+                    self.battle.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system.find_closest_path(
@@ -138,19 +138,19 @@ impl GameLogic {
                     &ground_source,
                     self.objects
                         .read()
-                        .with_players(&self.players)
+                        .with_players(&self.roster.players)
                         .with_team_factory(&self.team_factory),
                     unit_id,
                 )
             })
         } else {
             ({
-                let ground_owner = self.world_services.terrain();
+                let ground_owner = self.services.world_services.terrain();
                 let ground_loan = read_or_recover(ground_owner);
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
-                    self.map_load.map_loaded,
-                    self.terrain.as_ref(),
+                    self.scenario.map_load.map_loaded,
+                    self.battle.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system.find_attack_firing_position_for_target(
@@ -160,7 +160,7 @@ impl GameLogic {
                     path_range,
                     self.objects
                         .read()
-                        .with_players(&self.players)
+                        .with_players(&self.roster.players)
                         .with_team_factory(&self.team_factory),
                     is_crusher,
                     Some(unit_id),
@@ -207,30 +207,30 @@ impl GameLogic {
                 if let Some(unit) = self.objects.get_mut(&unit_id) {
                     unit.movement.path = full_path;
                     // AIUpdate.cpp:1985 timestamps a computed attack path.
-                    unit.navigation.path_timestamp = self.frame;
-                    unit.blocking.num_frames_blocked = 0;
-                    unit.blocking.is_blocked_and_stuck = false;
+                    unit.motion.navigation.path_timestamp = self.timing.frame;
+                    unit.motion.blocking.num_frames_blocked = 0;
+                    unit.motion.blocking.is_blocked_and_stuck = false;
 
                     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
 
                     unit.movement.target_position = Some(unit.movement.path[1]);
                     if contact {
-                        unit.navigation.is_attack_path = true;
-                        unit.navigation.path_extra_distance =
+                        unit.motion.navigation.is_attack_path = true;
+                        unit.motion.navigation.path_extra_distance =
                             10.0 * crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
                     } else {
-                        unit.navigation.is_attack_path = false;
+                        unit.motion.navigation.is_attack_path = false;
                         // Ranged AIAttackApproachTargetState installs its path
                         // without entering AIFollowPathState. C++ keeps the
                         // attack-approach value (0) until a follow-path state
                         // takes over and computes a waypoint-link offset.
-                        unit.navigation.path_extra_distance = 0.0;
+                        unit.motion.navigation.path_extra_distance = 0.0;
                     }
                     unit.set_status_moving(true);
                     if !matches!(unit.ai_state(), AIState::AttackMoving | AIState::Patrolling) {
                         unit.set_ai_state(
                             AIState::Attacking,
-                            self.frame,
+                            self.timing.frame,
                             &mut crate::game_logic::ObjectAudio::queue(
                                 &mut self.queued_audio_events,
                             ),
@@ -242,11 +242,11 @@ impl GameLogic {
                     unit.set_status_attacking(true);
                     {
                         if let Some(tid) = target_id {
-                            unit.target = Some(tid);
+                            unit.targeting.target = Some(tid);
                         }
                     }
                     self.feedback.movement_events.record(
-                        self.frame,
+                        self.timing.frame,
                         unit_id,
                         Some([target_pos.x, target_pos.y, target_pos.z]),
                     );
@@ -267,21 +267,21 @@ impl GameLogic {
         }
         if let Some(tid) = target_id {
             if let Some(unit) = self.objects.get_mut(&unit_id) {
-                unit.blocking.ignored_obstacle_id = Some(tid);
+                unit.motion.blocking.ignored_obstacle_id = Some(tid);
             }
         }
         if self.assign_unit_path_ignoring(unit_id, dest, &[], target_id) {
             {}
             if let Some(unit) = self.objects.get_mut(&unit_id) {
                 if contact {
-                    unit.navigation.is_attack_path = true;
-                    unit.navigation.path_extra_distance =
+                    unit.motion.navigation.is_attack_path = true;
+                    unit.motion.navigation.path_extra_distance =
                         10.0 * crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
                 }
                 if !matches!(unit.ai_state(), AIState::AttackMoving | AIState::Patrolling) {
                     unit.set_ai_state(
                         AIState::Attacking,
-                        self.frame,
+                        self.timing.frame,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
                     if !unit.movement.path.is_empty() {
@@ -291,7 +291,7 @@ impl GameLogic {
                 unit.set_status_attacking(true);
                 {
                     if let Some(tid) = target_id {
-                        unit.target = Some(tid);
+                        unit.targeting.target = Some(tid);
                     }
                 }
             }
@@ -360,12 +360,12 @@ impl GameLogic {
         // Use the same authored sight rules as the firing-cell search. Otherwise
         // indirect units keep rejecting the very position the pathfinder chose.
         let victim = target_id.and_then(|id| self.objects.lookup(&id));
-        let ground_owner = self.world_services.terrain();
+        let ground_owner = self.services.world_services.terrain();
         let ground_loan = read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            self.map_load.map_loaded,
-            self.terrain.as_ref(),
+            self.scenario.map_load.map_loaded,
+            self.battle.terrain.as_ref(),
             &self.pathfinding_system.grid,
         );
         self.pathfinding_system.is_attack_view_blocked_for(
@@ -410,8 +410,8 @@ impl GameLogic {
         // the route of the last one, and the collector would never set off.
         let on_his_way = self.objects.lookup(&object_id).is_some_and(|unit| {
             unit.ai_state() == state
-                && (unit.navigation.waiting_for_path || unit.movement.path_cursor.current().is_some())
-                && unit.navigation.requested_destination.is_some_and(|to| {
+                && (unit.motion.navigation.waiting_for_path || unit.movement.path_cursor.current().is_some())
+                && unit.motion.navigation.requested_destination.is_some_and(|to| {
                     (to.x - goal.x).hypot(to.z - goal.z) < crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL
                 })
         });
@@ -445,11 +445,11 @@ impl GameLogic {
                     // queued findClosestPath(..., 0.2) branch, not a normal
                     // final-goal path. `begin_request_move_path` resets these
                     // fields for requestPath, so write them after enqueueing.
-                    obj.navigation.is_final_goal = true;
-                    obj.navigation.is_approach_path = true;
-                    obj.navigation.is_attack_path = false;
-                    obj.navigation.is_safe_path = false;
-                    obj.navigation.requested_victim_id = None;
+                    obj.motion.navigation.is_final_goal = true;
+                    obj.motion.navigation.is_approach_path = true;
+                    obj.motion.navigation.is_attack_path = false;
+                    obj.motion.navigation.is_safe_path = false;
+                    obj.motion.navigation.requested_victim_id = None;
                 }
             }
             let already = self
@@ -461,7 +461,7 @@ impl GameLogic {
                 if !already {
                     obj.set_ai_state(
                         state.clone(),
-                        self.frame,
+                        self.timing.frame,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
                 }
@@ -469,7 +469,7 @@ impl GameLogic {
                     obj.set_status_moving(true);
                 }
                 if let Some(id) = ignore_obstacle {
-                    obj.blocking.ignored_obstacle_id = Some(id);
+                    obj.motion.blocking.ignored_obstacle_id = Some(id);
                 }
             }
             assigned = true;
@@ -477,19 +477,19 @@ impl GameLogic {
             if !already {
                 obj.set_ai_state(
                     state,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
             if obj.is_alive() && !obj.can_move() {
-                obj.navigation.pending_move = Some(goal);
+                obj.motion.navigation.pending_move = Some(goal);
                 obj.movement.target_position = None;
                 obj.movement.clear_path();
             }
         }
         if attack_moving {
             if let Some(obj) = self.objects.get_mut(&object_id) {
-                obj.navigation.requested_destination = Some(goal);
+                obj.motion.navigation.requested_destination = Some(goal);
             }
         }
         assigned
@@ -525,7 +525,7 @@ impl GameLogic {
                     unit.movement.path.clone(),
                     unit.movement.target_position,
                     unit.can_move(),
-                    unit.navigation.waiting_for_path,
+                    unit.motion.navigation.waiting_for_path,
                 ),
                 None => return false,
             };
@@ -541,19 +541,19 @@ impl GameLogic {
             let unit = self.objects.get_mut(&unit_id).expect("checked above");
             Self::prepare_appended_waypoint(
                 unit,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             if !matches!(unit.ai_state(), AIState::Moving | AIState::Panic) {
                 unit.set_ai_state(
                     AIState::Moving,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
             unit.set_status_moving(true);
             self.feedback.movement_events.record(
-                self.frame,
+                self.timing.frame,
                 unit_id,
                 Some([waypoint.x, waypoint.y, waypoint.z]),
             );
@@ -570,12 +570,12 @@ impl GameLogic {
         let last_goal = current_path.last().copied().unwrap_or(unit_pos);
 
         let segment = ({
-            let ground_owner = self.world_services.terrain();
+            let ground_owner = self.services.world_services.terrain();
             let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                self.map_load.map_loaded,
-                self.terrain.as_ref(),
+                self.scenario.map_load.map_loaded,
+                self.battle.terrain.as_ref(),
                 &self.pathfinding_system.grid,
             );
             self.pathfinding_system.find_path_ex(
@@ -583,7 +583,7 @@ impl GameLogic {
                 waypoint,
                 self.objects
                     .read()
-                    .with_players(&self.players)
+                    .with_players(&self.roster.players)
                     .with_team_factory(&self.team_factory),
                 false,
                 Some(unit_id),
@@ -594,7 +594,7 @@ impl GameLogic {
         let mut appended = current_path;
         // Appending makes the previous destination an intermediate stop.
         // An exact cell-center click may still carry A*'s optimizable flag.
-        if self.motion_rules.enhanced() && !appended.is_empty() {
+        if self.rules.motion_rules.enhanced() && !appended.is_empty() {
             appended.set_node_can_optimize(appended.nodes().len() - 1, false);
         }
         match segment {
@@ -633,15 +633,15 @@ impl GameLogic {
         if !handoff {
             Self::prepare_appended_waypoint(
                 unit,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
         }
         unit.movement.path = appended;
-        if self.motion_rules.enhanced() {
+        if self.rules.motion_rules.enhanced() {
             // Both name the last stop, or he plans anew and skips the others.
-            unit.navigation.requested_destination = Some(waypoint);
-            unit.navigation.path_goal_position = Some(waypoint);
+            unit.motion.navigation.requested_destination = Some(waypoint);
+            unit.motion.navigation.path_goal_position = Some(waypoint);
         }
         if had_no_path {
             unit.movement.path_cursor = unit
@@ -666,7 +666,7 @@ impl GameLogic {
         }
         if !handoff {
             self.feedback.movement_events.record(
-                self.frame,
+                self.timing.frame,
                 unit_id,
                 Some([waypoint.x, waypoint.y, waypoint.z]),
             );
@@ -675,7 +675,7 @@ impl GameLogic {
         if entered_move {
             unit.set_ai_state(
                 AIState::Moving,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
         }
@@ -699,8 +699,8 @@ impl GameLogic {
         unit.end_guard_retaliate(audio);
         unit.set_hunting(false);
         unit.stop_attack(audio);
-        unit.navigation.is_attack_path = false;
-        unit.navigation.is_exact_path = false;
+        unit.motion.navigation.is_attack_path = false;
+        unit.motion.navigation.is_exact_path = false;
     }
 
     #[cfg(test)]

@@ -801,7 +801,7 @@ impl ParticleSystem {
         // immediately, so the manager deletes the system and its particles
         // instead of merely blocking new emissions.
         let use_fx = game_engine::common::ini::ini_game_data::get_global_data()
-            .map(|data| data.read().use_fx)
+            .map(|data| data.read().media.use_fx)
             .unwrap_or(true);
         if !use_fx {
             return FrameEmitPhase::Dead;
@@ -1064,7 +1064,7 @@ impl ParticleSystem {
     /// never cache it on the particle system.
     fn read_particle_scale_from_global_data() -> f32 {
         match game_engine::common::ini::ini_game_data::get_global_data() {
-            Some(arc) => arc.read().particle_scale,
+            Some(arc) => arc.read().particles.particle_scale,
             None => 1.0,
         }
     }

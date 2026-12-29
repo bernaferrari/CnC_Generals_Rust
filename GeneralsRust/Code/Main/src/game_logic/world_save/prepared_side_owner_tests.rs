@@ -77,7 +77,7 @@ fn prepare_restore_foundation(world: &mut GameLogic) {
 
 fn retained(world: &GameLogic, name: &str) -> u32 {
     world
-        .players
+        .roster.players
         .values()
         .find(|p| p.map_side.map_player_name == name)
         .unwrap_or_else(|| panic!("missing retained owner {name}"))
@@ -122,7 +122,7 @@ fn skirmish_scripts_use_receiving_team_prototypes_and_draw_in_slot_order() {
     // A legacy adapter can carry another factory. Native admission takes its
     // prototype facts from the receiving world while retaining the interpreter.
     owner.install_owned_script_engine(
-        ScriptEngine::new_with_services(&peer.world_services).unwrap(),
+        ScriptEngine::new_with_services(&peer.services.world_services).unwrap(),
     );
 
     owner.with_own_services_mut(|owner| {
@@ -141,7 +141,7 @@ fn skirmish_scripts_use_receiving_team_prototypes_and_draw_in_slot_order() {
             script.condition = Some(Box::new(branch));
             let mut list = ScriptList::new();
             list.append_script(Box::new(script));
-            let sides = &mut owner.player_setup.prepared_map_sides;
+            let sides = &mut owner.definitions.player_setup.prepared_map_sides;
             let row = sides.find_side_info(side, key_player_name).unwrap();
             sides
                 .get_side_info_mut(row)
@@ -150,10 +150,10 @@ fn skirmish_scripts_use_receiving_team_prototypes_and_draw_in_slot_order() {
         }
     });
 
-    owner.logic_random.seed_random(81);
-    peer.logic_random.seed_random(19);
-    let expected = SessionRandom::from_state(owner.logic_random.snapshot());
-    let peer_before = peer.logic_random.seed_words();
+    owner.timing.logic_random.seed_random(81);
+    peer.timing.logic_random.seed_random(19);
+    let expected = SessionRandom::from_state(owner.timing.logic_random.snapshot());
+    let peer_before = peer.timing.logic_random.seed_words();
     owner.with_own_services_mut(|owner| owner.install_skirmish_side_scripts());
 
     for (slot, name) in [(0, "DelayedFirst"), (3, "DelayedThird")] {
@@ -169,7 +169,7 @@ fn skirmish_scripts_use_receiving_team_prototypes_and_draw_in_slot_order() {
             expected.next_int(0, 60) as u32
         );
         assert_eq!(
-            owner.scripting.loaded_script_lists[slot]
+            owner.scenario.scripting.loaded_script_lists[slot]
                 .get_script()
                 .unwrap()
                 .script_name,
@@ -183,8 +183,8 @@ fn skirmish_scripts_use_receiving_team_prototypes_and_draw_in_slot_order() {
                 .is_none()
         );
     }
-    assert_eq!(owner.logic_random.seed_words(), expected.seed_words());
-    assert_eq!(peer.logic_random.seed_words(), peer_before);
+    assert_eq!(owner.timing.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(peer.timing.logic_random.seed_words(), peer_before);
 }
 
 #[test]
@@ -242,7 +242,7 @@ fn prepared_map_adapter_calibration_preserves_source_order_and_scripts() {
                 assert_eq!(build.get_angle(), 0.75);
                 assert_eq!(build.get_script().as_str(), "BuildSource");
             });
-            assert_eq!(world.players[&3].map_side.map_player_name, "player3");
+            assert_eq!(world.roster.players[&3].map_side.map_player_name, "player3");
         },
     );
 }
@@ -255,30 +255,30 @@ fn prepared_skirmish_admits_retained_owners_without_raw_side_overwrite() {
             let mut world = configured();
             prepare(&mut world, "PlyrCivilian", true);
             assert_eq!(
-                world.players.len(),
+                world.roster.players.len(),
                 5,
                 "final prepared rows admit both retained owners"
             );
-            assert_eq!(world.players[&0].map_side.map_player_name, "player0");
-            assert_eq!(world.players[&3].map_side.map_player_name, "player3");
+            assert_eq!(world.roster.players[&0].map_side.map_player_name, "player0");
+            assert_eq!(world.roster.players[&3].map_side.map_player_name, "player3");
             assert!(
                 !world
-                    .players
+                    .roster.players
                     .values()
                     .any(|p| p.map_side.map_player_name == "MapFactionSource")
             );
             let neutral = retained(&world, "");
             let named = retained(&world, "PlyrCivilian");
             assert_ne!(neutral, named);
-            assert!(world.players[&neutral].is_reserved_neutral());
-            assert_eq!(world.players[&neutral].resources.supplies, 0);
-            assert!(!world.players[&neutral].is_human);
-            assert_eq!(world.players[&named].resources.supplies, 10_000);
-            assert_eq!(world.players[&named].name, "ReplayObserver");
+            assert!(world.roster.players[&neutral].is_reserved_neutral());
+            assert_eq!(world.roster.players[&neutral].resources.supplies, 0);
+            assert!(!world.roster.players[&neutral].is_human);
+            assert_eq!(world.roster.players[&named].resources.supplies, 10_000);
+            assert_eq!(world.roster.players[&named].name, "ReplayObserver");
             assert_ne!(world.replay_observer_player_id(), Some(named));
             prepare(&mut world, "PlyrCivilian", true);
             assert_eq!(
-                world.players.len(),
+                world.roster.players.len(),
                 5,
                 "same admitted rows do not allocate again"
             );
@@ -302,7 +302,7 @@ fn busy_compatibility_adapter_cannot_skip_host_admission() {
             foreign.add_side(&marker);
             prepare(&mut world, "PlyrCivilian", false);
             assert_eq!(
-                world.players.len(),
+                world.roster.players.len(),
                 5,
                 "host admission precedes compatibility publication"
             );
@@ -322,7 +322,7 @@ fn busy_compatibility_adapter_cannot_skip_host_admission() {
                     )
                     .is_none()
             );
-            assert!(world.players[&retained(&world, "")].is_reserved_neutral());
+            assert!(world.roster.players[&retained(&world, "")].is_reserved_neutral());
         },
     );
 }
@@ -338,19 +338,19 @@ fn prepared_owners_survive_foreign_same_id_world_reset_and_query_clone() {
             let mut second = configured();
             prepare(&mut second, "SecondCivilian", false);
             assert_eq!(retained(&second, "SecondCivilian"), owner);
-            second.players.get_mut(&owner).unwrap().name = "Foreign mutation".into();
+            second.roster.players.get_mut(&owner).unwrap().name = "Foreign mutation".into();
             second.reset();
             drop(second);
-            assert_eq!(first.players[&owner].name, "ReplayObserver");
-            let clone = first.players[&owner].clone();
+            assert_eq!(first.roster.players[&owner].name, "ReplayObserver");
+            let clone = first.roster.players[&owner].clone();
             first.add_player(clone);
             prepare(&mut first, "FirstCivilian", false);
             assert_eq!(retained(&first, "FirstCivilian"), owner);
-            assert_eq!(first.players.len(), 5);
+            assert_eq!(first.roster.players.len(), 5);
             first.reset();
             assert!(
                 !first
-                    .players
+                    .roster.players
                     .values()
                     .any(|p| p.map_side.map_player_name == "FirstCivilian")
             );
@@ -388,10 +388,10 @@ fn prepared_admission_roles_survive_encoded_snapshot_restore() {
                 .restore_from_snapshot(&decoded, &mut restored)
                 .unwrap();
             assert_eq!(retained(&restored, "PlyrCivilian"), civilian);
-            assert!(restored.players[&neutral].is_reserved_neutral());
-            assert_eq!(restored.players[&0].map_side.map_player_name, "player0");
+            assert!(restored.roster.players[&neutral].is_reserved_neutral());
+            assert_eq!(restored.roster.players[&0].map_side.map_player_name, "player0");
             prepare(&mut restored, "PlyrCivilian", false);
-            assert_eq!(restored.players.len(), 5);
+            assert_eq!(restored.roster.players.len(), 5);
             assert_eq!(retained(&restored, "PlyrCivilian"), civilian);
         },
     );
@@ -404,16 +404,16 @@ fn empty_map_bootstrap_is_not_mistaken_for_an_admitted_lobby() {
         || {
             crate::skirmish_config::lobby_definition_tests::admit_slot_definitions();
             let mut world = GameLogic::new();
-            world.match_rules.game_mode = GameMode::Skirmish;
+            world.rules.match_rules.game_mode = GameMode::Skirmish;
             prepare(&mut world, "PlyrCivilian", false);
             assert!(
-                world.players.is_empty(),
+                world.roster.players.is_empty(),
                 "empty bootstrap must reach its later map-player admission"
             );
-            world.match_rules.game_mode = GameMode::SinglePlayer;
+            world.rules.match_rules.game_mode = GameMode::SinglePlayer;
             prepare(&mut world, "PlyrCivilian", false);
             assert!(
-                world.players.is_empty(),
+                world.roster.players.is_empty(),
                 "campaign bootstrap must reach its later map-player admission"
             );
         },
@@ -434,11 +434,11 @@ fn retry_with_different_map_retires_previous_authored_owners() {
             });
             prepare(&mut world, "FirstCivilian", false);
             let previous = retained(&world, "FirstCivilian");
-            world.players.get_mut(&0).unwrap().set_map_relationship(
+            world.roster.players.get_mut(&0).unwrap().set_map_relationship(
                 previous,
                 game_engine::common::game_common::Relationship::Enemies,
             );
-            let lobby_team_id = world.players[&0].default_team_id.unwrap();
+            let lobby_team_id = world.roster.players[&0].default_team_id.unwrap();
             let lobby_team = world
                 .team_factory
                 .lock()
@@ -455,13 +455,13 @@ fn retry_with_different_map_retires_previous_authored_owners() {
                 );
             prepare(&mut world, "SecondCivilian", true);
             assert_eq!(
-                world.players.len(),
+                world.roster.players.len(),
                 5,
                 "a new map does not retain prior authored owners"
             );
             assert!(
                 !world
-                    .players
+                    .roster.players
                     .values()
                     .any(|p| p.map_side.map_player_name == "FirstCivilian"),
                 "new map roster must not include FirstCivilian"
@@ -473,7 +473,7 @@ fn retry_with_different_map_retires_previous_authored_owners() {
             );
 
             assert_eq!(
-                world.players[&0].map_relationship(previous),
+                world.roster.players[&0].map_relationship(previous),
                 None,
                 "retired map relationship does not attach to reused identity"
             );
@@ -513,7 +513,7 @@ fn retry_with_different_map_retires_previous_authored_owners() {
                         .is_some()
                 );
             });
-            assert_eq!(world.players[&3].map_side.map_player_name, "player3");
+            assert_eq!(world.roster.players[&3].map_side.map_player_name, "player3");
         },
     );
 }

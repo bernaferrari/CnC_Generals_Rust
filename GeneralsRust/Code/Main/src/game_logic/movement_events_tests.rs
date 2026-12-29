@@ -14,7 +14,7 @@ fn immediate_move_records_with_the_object_owner_and_preserves_force_inputs() {
     }
     let id = ObjectId(48_110);
     let mut first = world_with_object(id);
-    first.frame = 7;
+    first.timing.frame = 7;
     let velocity = glam::Vec3::new(-2.0, 0.5, 4.0);
     let path = vec![glam::Vec3::ZERO, glam::Vec3::X];
     let object = first.host_object_mut(id).unwrap();
@@ -36,7 +36,7 @@ fn immediate_move_records_with_the_object_owner_and_preserves_force_inputs() {
     assert_eq!(receipts[0].destination, Some(goal.to_array()));
 
     let mut foreign = world_with_object(id);
-    foreign.frame = 9;
+    foreign.timing.frame = 9;
     assert!(foreign.move_object_to(id, glam::Vec3::splat(99.0)));
     assert_ne!(
         foreign.feedback.movement_events.session(),

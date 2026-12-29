@@ -330,10 +330,10 @@ impl TerrainVisualImpl {
     /// The terrain shader samples the quilt in world space. Neighbouring
     /// cells share all corner attributes, but choose their own diagonal.
     fn indexed_ground(&self, chunk: &crate::terrain::chunk::TerrainChunk) -> IndexedGround {
-        let ground = self.height_map.as_ref().map(|map| TerrainReceiverHeight {
+        let ground = self.sources.height_map.as_ref().map(|map| TerrainReceiverHeight {
             map,
-            classes: &self.source_tile_classes,
-            surfaces: &self.source_surfaces,
+            classes: &self.sources.source_tile_classes,
+            surfaces: &self.sources.source_surfaces,
         });
         let mut vertices = Vec::with_capacity(chunk.vertices.len());
         let mut static_colors = Vec::with_capacity(chunk.vertices.len());
@@ -342,7 +342,7 @@ impl TerrainVisualImpl {
             let mut v = chunk.vertices[i];
             if let Some(ground) = &ground {
                 (v.meadow_edge, v.surface_cover) =
-                    surface_corner(ground.map, ground.surfaces, &self.source_tiles, v.position);
+                    surface_corner(ground.map, ground.surfaces, &self.sources.source_tiles, v.position);
             }
             // A live remesh may already carry pulse lighting. Restore static
             // diffuse before baking the current scene lights exactly once.
@@ -412,11 +412,11 @@ impl TerrainVisualImpl {
     }
 
     pub fn impact_surface_at(&self, x: f32, y: f32) -> crate::terrain::scorch_mesh::ImpactSurface {
-        if let Some(surface) = self.road_impact_surfaces.at(x, y) {
+        if let Some(surface) = self.roads.road_impact_surfaces.at(x, y) {
             return surface;
         }
-        let Some(map) = &self.height_map else { return Default::default() };
-        surface_at(map, &self.source_surfaces, x, y)
+        let Some(map) = &self.sources.height_map else { return Default::default() };
+        surface_at(map, &self.sources.source_surfaces, x, y)
     }
 
     /// Initialize WGPU resources
@@ -426,62 +426,62 @@ impl TerrainVisualImpl {
         queue: Arc<wgpu::Queue>,
     ) -> TerrainResult<()> {
         let device_changed = self
-            .device
+            .gpu.device
             .as_ref()
             .is_none_or(|current| !Arc::ptr_eq(current, &device));
         if device_changed {
-            self.tree_buffer.force_vertex_rebuild();
-            self.water_plane_inputs = None;
-            self.snow_mesh = SnowMesh::default();
+            self.vegetation.tree_buffer.force_vertex_rebuild();
+            self.water.water_plane_inputs = None;
+            self.snow.mesh = SnowMesh::default();
         }
-        if device_changed && self.device.is_some() {
-            self.terrain_sampler = None;
-            self.terrain_sampler_mode = None;
-            self.ground_resources = None;
-            self.water_sampler = None;
-            self.water_texture = None;
-            self.water_texture_bind_group = None;
-            self.water_texture_search_exhausted = false;
-            self.water_named_bind_groups.clear();
-            self.river_gpu = RiverGpuState::default();
-            self.tree_meshes.clear();
-            self.tree_atlas_sampler = None;
-            self.tree_atlas_texture = None;
-            self.tree_atlas_bind_group = None;
-            self.tree_sway_uniform_buffer = None;
-            self.tree_sway_bind_group = None;
-            self.ground_memory_gpu = GroundMemoryGpuState::default();
+        if device_changed && self.gpu.device.is_some() {
+            self.gpu.terrain_sampler = None;
+            self.gpu.terrain_sampler_mode = None;
+            self.ground.ground_resources = None;
+            self.water_gpu.water_sampler = None;
+            self.water_gpu.water_texture = None;
+            self.water_gpu.water_texture_bind_group = None;
+            self.water_gpu.water_texture_search_exhausted = false;
+            self.water_gpu.water_named_bind_groups.clear();
+            self.water_gpu.river_gpu = RiverGpuState::default();
+            self.vegetation.tree_meshes.clear();
+            self.vegetation.tree_atlas_sampler = None;
+            self.vegetation.tree_atlas_texture = None;
+            self.vegetation.tree_atlas_bind_group = None;
+            self.vegetation.tree_sway_uniform_buffer = None;
+            self.vegetation.tree_sway_bind_group = None;
+            self.overlays.ground_memory_gpu = GroundMemoryGpuState::default();
         }
-        self.device = Some(Arc::clone(&device));
-        self.queue = Some(Arc::clone(&queue));
-        self.shoreline_meshes.clear();
-        self.polygon_water_meshes.clear();
-        self.overlay.polygon_water_mesh_stamp = None;
-        self.overlay.polygon_water_depths.clear();
-        self.overlay.polygon_water_indices.clear();
-        self.overlay.overlays_dirty = true;
-        self.quilt_stale = true;
+        self.gpu.device = Some(Arc::clone(&device));
+        self.gpu.queue = Some(Arc::clone(&queue));
+        self.water.shoreline_meshes.clear();
+        self.water.polygon_water_meshes.clear();
+        self.overlays.overlay.polygon_water_mesh_stamp = None;
+        self.overlays.overlay.polygon_water_depths.clear();
+        self.overlays.overlay.polygon_water_indices.clear();
+        self.overlays.overlay.overlays_dirty = true;
+        self.ground.quilt_stale = true;
         self.chunk_meshes.clear();
-        self.water_track_meshes.clear();
-        self.water_track_index_buffer = None;
+        self.water_fx.water_track_meshes.clear();
+        self.water_fx.water_track_index_buffer = None;
         // Skybox face textures (incl. the synthetic horizon gradient) and
         // their bind group belong to the previous device after a re-init;
         // drop them so the next refresh rebuilds against this device instead
         // of binding stale textures (wgpu cross-device bind is invalid).
-        self.skybox_textures = [None, None, None, None, None];
-        self.skybox_face_bind_groups = [None, None, None, None, None];
-        self.road_named_bind_groups.clear();
-        self.overlay_gpu_meshes_dirty = true;
-        self.projected_shadow_gpu = None;
-        self.tree_decal_texture_requested = false;
-        self.tank_track_draws = TankTrackDraws::default();
-        self.road_texture = None;
-        self.road_sampler = None;
-        self.road_texture_bind_group = None;
-        self.road_texture_search_exhausted = false;
-        self.skybox_background_bind_group = None;
-        self.skybox_background_view = None;
-        self.last_skybox_face_bind = None;
+        self.skybox.skybox_textures = [None, None, None, None, None];
+        self.skybox.skybox_face_bind_groups = [None, None, None, None, None];
+        self.roads.road_named_bind_groups.clear();
+        self.overlays.overlay_gpu_meshes_dirty = true;
+        self.overlays.projected_shadow_gpu = None;
+        self.vegetation.tree_decal_texture_requested = false;
+        self.tracks.tank_track_draws = TankTrackDraws::default();
+        self.roads.road_texture = None;
+        self.roads.road_sampler = None;
+        self.roads.road_texture_bind_group = None;
+        self.roads.road_texture_search_exhausted = false;
+        self.skybox.skybox_background_bind_group = None;
+        self.skybox.skybox_background_view = None;
+        self.skybox.last_skybox_face_bind = None;
 
         // Create terrain render pipeline
         self.create_terrain_pipeline(device.as_ref())?;
@@ -505,8 +505,8 @@ impl TerrainVisualImpl {
         self.bind_tree_atlas_group();
 
         // Create uniform buffer
-        self.terrain_uniforms_uploaded = None;
-        self.uniform_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+        self.gpu.terrain_uniforms_uploaded = None;
+        self.gpu.uniform_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Terrain Uniform Buffer"),
             size: std::mem::size_of::<TerrainUniforms>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
@@ -514,9 +514,9 @@ impl TerrainVisualImpl {
         }));
 
         if let (Some(layout), Some(buffer)) =
-            (&self.terrain_camera_bind_group_layout, &self.uniform_buffer)
+            (&self.gpu.terrain_camera_bind_group_layout, &self.gpu.uniform_buffer)
         {
-            self.terrain_camera_bind_group =
+            self.gpu.terrain_camera_bind_group =
                 Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("Terrain Camera Bind Group"),
                     layout: layout.as_ref(),
@@ -533,8 +533,8 @@ impl TerrainVisualImpl {
     fn chunk_ids_for_gpu_draw(&self) -> Vec<ChunkId> {
         let draw_bounds = self.draw_area_bounds_world();
         let scale = self.map_scale().max(f32::EPSILON);
-        let half_x = (self.draw_width.max(1) as f32) * scale * 0.5;
-        let half_z = (self.draw_height.max(1) as f32) * scale * 0.5;
+        let half_x = (self.viewport.draw_width.max(1) as f32) * scale * 0.5;
+        let half_z = (self.viewport.draw_height.max(1) as f32) * scale * 0.5;
         let (look_x, look_z) = crate::display::view::with_tactical_view_ref(|view| {
             let look = view.position();
             // Terrain GPU is Y-up (x,z). Tactical View may still store C++ XY ground.
@@ -550,7 +550,7 @@ impl TerrainVisualImpl {
         // window. Keep every chunk admitted by the current view, using the
         // two windows only as extra coverage during camera transitions.
         let mut ids: Vec<_> = self
-            .chunk_manager
+            .sources.chunk_manager
             .iter_chunks()
             .filter(|chunk| {
                 chunk.visible
@@ -565,34 +565,34 @@ impl TerrainVisualImpl {
 
     fn update_chunk_meshes(&mut self) -> TerrainResult<()> {
         let started = crate::ClientInstant::now();
-        let device = match &self.device {
+        let device = match &self.gpu.device {
             Some(device) => Arc::clone(device),
             None => return Ok(()),
         };
 
-        let queue = match &self.queue {
+        let queue = match &self.gpu.queue {
             Some(queue) => Arc::clone(queue),
             None => return Ok(()),
         };
 
         let visible_chunk_ids = self.chunk_ids_for_gpu_draw();
-        let quilt_started = self.terrain_metrics_enabled.then(crate::ClientInstant::now);
+        let quilt_started = self.metrics.terrain_metrics_enabled.then(crate::ClientInstant::now);
         let reused = self.refresh_quilt(&device, &queue);
         let quilt_elapsed = quilt_started.map(|t| t.elapsed()).unwrap_or_default();
-        let scene_lights = Arc::clone(&self.dynamic_lights);
-        let dynamic_light_revision = self.dynamic_light_revision;
+        let scene_lights = Arc::clone(&self.lighting.dynamic_lights);
+        let dynamic_light_revision = self.lighting.dynamic_light_revision;
         let lights_active = scene_lights.iter().any(|light| light.enabled);
         // As in C++ HeightMap::doTheDynamicLight, changed lighting is
         // applied to the static colors. Repeated presentations can share
         // the uploaded bytes of the same lighting observation.
-        let needs_light_rebake = lights_active || self.had_dynamic_lights;
+        let needs_light_rebake = lights_active || self.lighting.had_dynamic_lights;
 
         let mut mesh_uploads = 0usize;
         let mut vertices_uploaded = 0usize;
         let mut indices_uploaded = 0usize;
         let mut mesh_upload_elapsed = std::time::Duration::ZERO;
         for &chunk_id in &visible_chunk_ids {
-            let Some(chunk) = self.chunk_manager.get_chunk(chunk_id) else {
+            let Some(chunk) = self.sources.chunk_manager.get_chunk(chunk_id) else {
                 continue;
             };
             let chunk_revision = chunk.geometry_revision;
@@ -639,7 +639,7 @@ impl TerrainVisualImpl {
 
                 // Keep patch seeds in map order. Only the opaque ground index
                 // buffer is partitioned, once on mesh creation or revision.
-                let meadow = meadow_buffer(&device, &gpu_vertices, &chunk_indices, &static_colors, &self.impact_road_segments);
+                let meadow = meadow_buffer(&device, &gpu_vertices, &chunk_indices, &static_colors, &self.roads.impact_road_segments);
                 // Level cells first: they never need the side projections.
                 let level = partition_top_cells(&gpu_vertices, &mut chunk_indices);
                 let batches = [(true, 0..level), (false, level..chunk_indices.len() as u32)]
@@ -694,28 +694,28 @@ impl TerrainVisualImpl {
         }
 
         self.chunk_meshes
-            .retain(|id, _| self.chunk_manager.has_chunk(*id));
+            .retain(|id, _| self.sources.chunk_manager.has_chunk(*id));
 
-        self.had_dynamic_lights = lights_active;
+        self.lighting.had_dynamic_lights = lights_active;
 
-        self.stats.rendered_chunks = visible_chunk_ids.len();
-        self.stats.triangles_rendered = visible_chunk_ids
+        self.metrics.stats.rendered_chunks = visible_chunk_ids.len();
+        self.metrics.stats.triangles_rendered = visible_chunk_ids
             .iter()
-            .filter_map(|chunk_id| self.chunk_manager.get_chunk(*chunk_id))
+            .filter_map(|chunk_id| self.sources.chunk_manager.get_chunk(*chunk_id))
             .map(|chunk| chunk.stats.triangle_count as usize)
             .sum();
 
         let elapsed = started.elapsed();
-        if self.terrain_metrics_enabled {
-            self.terrain_metrics_frame = self.terrain_metrics_frame.wrapping_add(1);
-            if self.terrain_metrics_frame % 60 == 1 {
+        if self.metrics.terrain_metrics_enabled {
+            self.metrics.terrain_metrics_frame = self.metrics.terrain_metrics_frame.wrapping_add(1);
+            if self.metrics.terrain_metrics_frame % 60 == 1 {
                 let mut lod_chunks = [0usize; 5];
                 let mut visible_vertices = 0usize;
                 let mut visible_indices = 0usize;
                 let mut draw_calls = 0usize;
                 let mut shrouded_chunk_centers = 0usize;
                 for &chunk_id in &visible_chunk_ids {
-                    let Some(chunk) = self.chunk_manager.get_chunk(chunk_id) else {
+                    let Some(chunk) = self.sources.chunk_manager.get_chunk(chunk_id) else {
                         continue;
                     };
                     lod_chunks[usize::from(chunk.lod_level).min(4)] += 1;
@@ -730,40 +730,40 @@ impl TerrainVisualImpl {
                     }
                 }
                 let shroud_zero_cells = self
-                    .overlay
+                    .overlays.overlay
                     .shroud_cells
                     .iter()
                     .filter(|&&alpha| alpha == 0)
                     .count();
                 let mut shroud_seen_bounds = [i32::MAX, i32::MAX, i32::MIN, i32::MIN];
-                if self.overlay.shroud_width > 0 {
-                    for (index, &alpha) in self.overlay.shroud_cells.iter().enumerate() {
+                if self.overlays.overlay.shroud_width > 0 {
+                    for (index, &alpha) in self.overlays.overlay.shroud_cells.iter().enumerate() {
                         if alpha == 0 {
                             continue;
                         }
-                        let x = index as i32 % self.overlay.shroud_width;
-                        let y = index as i32 / self.overlay.shroud_width;
+                        let x = index as i32 % self.overlays.overlay.shroud_width;
+                        let y = index as i32 / self.overlays.overlay.shroud_width;
                         shroud_seen_bounds[0] = shroud_seen_bounds[0].min(x);
                         shroud_seen_bounds[1] = shroud_seen_bounds[1].min(y);
                         shroud_seen_bounds[2] = shroud_seen_bounds[2].max(x);
                         shroud_seen_bounds[3] = shroud_seen_bounds[3].max(y);
                     }
                 }
-                let shroud_center_x = (self.draw_origin_x + self.draw_width / 2
-                    - self.height_map.as_ref().map_or(0, |hm| hm.border_size))
+                let shroud_center_x = (self.viewport.draw_origin_x + self.viewport.draw_width / 2
+                    - self.sources.height_map.as_ref().map_or(0, |hm| hm.border_size))
                     as f32
                     * self.map_scale();
-                let shroud_center_z = (self.draw_origin_y + self.draw_height / 2
-                    - self.height_map.as_ref().map_or(0, |hm| hm.border_size))
+                let shroud_center_z = (self.viewport.draw_origin_y + self.viewport.draw_height / 2
+                    - self.sources.height_map.as_ref().map_or(0, |hm| hm.border_size))
                     as f32
                     * self.map_scale();
                 info!(
                     "terrain_metrics frame={} origin=({}, {}) draw_samples={}x{} lod_chunks={:?} draw_calls={} visible_vertices={} visible_triangles={} uploaded_vertices={} uploaded_indices={} mesh_uploads={} shroud_grid={}x{} shroud_zero_cells={} shroud_seen_bounds={:?} shrouded_chunk_centers={} shroud_center_alpha={:.3} update_ms={:.3} upload_ms={:.3} quilt_ms={:.3} material_reused={} corners_reused={}",
-                    self.terrain_metrics_frame,
-                    self.draw_origin_x,
-                    self.draw_origin_y,
-                    self.draw_width,
-                    self.draw_height,
+                    self.metrics.terrain_metrics_frame,
+                    self.viewport.draw_origin_x,
+                    self.viewport.draw_origin_y,
+                    self.viewport.draw_width,
+                    self.viewport.draw_height,
                     lod_chunks,
                     draw_calls,
                     visible_vertices,
@@ -771,8 +771,8 @@ impl TerrainVisualImpl {
                     vertices_uploaded,
                     indices_uploaded,
                     mesh_uploads,
-                    self.overlay.shroud_width,
-                    self.overlay.shroud_height,
+                    self.overlays.overlay.shroud_width,
+                    self.overlays.overlay.shroud_height,
                     shroud_zero_cells,
                     shroud_seen_bounds,
                     shrouded_chunk_centers,
@@ -794,7 +794,7 @@ impl TerrainVisualImpl {
                 vertices_uploaded,
                 indices_uploaded,
                 mesh_upload_elapsed,
-                self.chunk_manager.pending_visible_chunk_count()
+                self.sources.chunk_manager.pending_visible_chunk_count()
             );
         }
 
@@ -802,21 +802,21 @@ impl TerrainVisualImpl {
     }
 
     fn texture_id_for_class_name(&self, class_name: &str) -> Option<TextureId> {
-        if let Some(id) = self.texture_system.registered_textures()
+        if let Some(id) = self.sources.texture_system.registered_textures()
             .filter(|texture| texture.name.eq_ignore_ascii_case(class_name.trim()))
             .map(|texture| texture.id)
             .min()
         {
             return Some(id);
         }
-        for rule in &self.texture_rules {
-            if let Some(texture) = self.texture_system.get_texture(rule.texture_id) {
+        for rule in &self.sources.texture_rules {
+            if let Some(texture) = self.sources.texture_system.get_texture(rule.texture_id) {
                 if texture_matches_class_name(texture, class_name) {
                     return Some(rule.texture_id);
                 }
             }
         }
-        self.texture_system
+        self.sources.texture_system
             .registered_textures()
             .filter(|texture| texture_matches_class_name(texture, class_name))
             .map(|texture| texture.id)
@@ -824,55 +824,55 @@ impl TerrainVisualImpl {
     }
 
     fn refresh_source_class_texture_ids(&mut self) {
-        let revision = self.texture_system.lookup_revision();
+        let revision = self.sources.texture_system.lookup_revision();
         if self
-            .source_class_texture_revision
+            .sources.source_class_texture_revision
             .as_ref()
             .is_some_and(|cached| Arc::ptr_eq(cached, revision))
         {
             return;
         }
         let ids = self
-            .source_tile_classes
+            .sources.source_tile_classes
             .iter()
             .map(|class| self.texture_id_for_class_name(&class.name))
             .collect::<Vec<_>>();
-        if ids != self.source_class_texture_ids {
-            self.source_class_texture_ids = ids;
+        if ids != self.sources.source_class_texture_ids {
+            self.sources.source_class_texture_ids = ids;
             self.chunk_meshes.clear();
         }
         // Replacing decoded pixels or the fallback can leave every ID intact.
-        self.quilt_stale = true;
-        self.source_class_texture_revision = Some(Arc::clone(revision));
+        self.ground.quilt_stale = true;
+        self.sources.source_class_texture_revision = Some(Arc::clone(revision));
     }
 
     fn update_road_meshes(&mut self) -> TerrainResult<()> {
-        let light_changed = self.road_light_revision != self.dynamic_light_revision;
+        let light_changed = self.roads.road_light_revision != self.lighting.dynamic_light_revision;
         // Keep the existing asset retry occasions for fallback or late art.
-        let retry_road_texture = self.road_texture_bind_group.is_none()
-            || self.overlay_gpu_meshes_dirty
+        let retry_road_texture = self.roads.road_texture_bind_group.is_none()
+            || self.overlays.overlay_gpu_meshes_dirty
             || light_changed;
         if retry_road_texture {
-            if let Some(device) = self.device.clone() {
+            if let Some(device) = self.gpu.device.clone() {
                 self.ensure_road_texture_bind_group(device.as_ref());
             }
         }
-        if !self.overlay_gpu_meshes_dirty && !light_changed {
+        if !self.overlays.overlay_gpu_meshes_dirty && !light_changed {
             return Ok(());
         }
 
-        let Some(device) = self.device.as_ref().cloned() else {
-            self.road_meshes.clear();
-            self.bridge_meshes.clear();
-            self.scorch_meshes.clear();
-            self.overlay_gpu_meshes_dirty = true;
+        let Some(device) = self.gpu.device.as_ref().cloned() else {
+            self.roads.road_meshes.clear();
+            self.bridges.bridge_meshes.clear();
+            self.scorch.meshes.clear();
+            self.overlays.overlay_gpu_meshes_dirty = true;
             return Ok(());
         };
 
-        if !self.overlay_gpu_meshes_dirty {
-            let queue = self.queue.clone();
-            for mesh in &mut self.road_meshes {
-                if mesh.lighting.relight(&self.dynamic_lights) {
+        if !self.overlays.overlay_gpu_meshes_dirty {
+            let queue = self.gpu.queue.clone();
+            for mesh in &mut self.roads.road_meshes {
+                if mesh.lighting.relight(&self.lighting.dynamic_lights) {
                     // Earlier encoded passes can still reference the previous
                     // vertex buffer, so relights alternate between two
                     // persistent slots and refill in place: after the first
@@ -897,30 +897,30 @@ impl TerrainVisualImpl {
                 }
             }
             self.retry_pending_road_textures(&device);
-            self.road_light_revision = self.dynamic_light_revision;
+            self.roads.road_light_revision = self.lighting.dynamic_light_revision;
             return Ok(());
         }
 
-        self.road_system.validate_generated_geometry()?;
-        let mut road_batches = RoadMeshBatches::new(&device, &self.dynamic_lights);
+        self.roads.road_system.validate_generated_geometry()?;
+        let mut road_batches = RoadMeshBatches::new(&device, &self.lighting.dynamic_lights);
         let mut bridge_meshes = Vec::new();
-        let authored_roads = &self.road_presentation;
-        let height_map = self.height_map.as_ref();
+        let authored_roads = &self.roads.road_presentation;
+        let height_map = self.sources.height_map.as_ref();
         let height_at = |x: f32, y: f32| {
             height_map
                 .map(|height_map| height_map.get_max_cell_height(x, y))
                 .unwrap_or(0.0)
         };
         // C++ updateSegLighting shades with all lights admitted by this world.
-        let lighting = self.chunk_manager.static_lighting();
+        let lighting = self.sources.chunk_manager.static_lighting();
         let global_lights = &lighting.lights;
         let ambient_color = lighting.ambient;
 
-        self.road_system
+        self.roads.road_system
             .for_each_visible_overlay_source(|road, segment| {
                 // Bridge UVs, per-face normals and heights come from the W3D
                 // bind pose. Road draping would collapse the deck into the river.
-                if let Some(texture) = self.bridge_decks.texture(segment.id) {
+                if let Some(texture) = self.bridges.bridge_decks.texture(segment.id) {
                     let Some(geometry) = segment.geometry.as_ref() else { return };
                     let vertices: Vec<_> = geometry.vertices.iter().map(|vertex| {
                         let [r, g, b, _] = Self::terrain_static_diffuse_from_normal(
@@ -999,7 +999,7 @@ impl TerrainVisualImpl {
                     if let Some(map) = height_map
                         && !matches!(road.road_type, RoadType::WoodenBridge { .. })
                     {
-                        let ground = TerrainReceiverHeight { map, classes: &self.source_tile_classes, surfaces: &self.source_surfaces };
+                        let ground = TerrainReceiverHeight { map, classes: &self.sources.source_tile_classes, surfaces: &self.sources.source_surfaces };
                         road_surface::conform(&ground, &mut vertices, &mut indices);
                     }
                     Self::apply_road_vertex_static_diffuse(
@@ -1079,15 +1079,15 @@ impl TerrainVisualImpl {
                 upload(gpu_vertices, indices.to_vec());
             });
 
-        self.road_meshes = road_batches.finish();
-        self.road_light_revision = self.dynamic_light_revision;
-        self.bridge_meshes = bridge_meshes;
+        self.roads.road_meshes = road_batches.finish();
+        self.roads.road_light_revision = self.lighting.dynamic_light_revision;
+        self.bridges.bridge_meshes = bridge_meshes;
         let mut road_texture_names = Vec::new();
         for mesh in self
-            .road_meshes
+            .roads.road_meshes
             .iter()
             .map(|mesh| &mesh.draw)
-            .chain(&self.bridge_meshes) {
+            .chain(&self.bridges.bridge_meshes) {
             if !mesh.texture_name.is_empty()
                 && !road_texture_names
                     .iter()
@@ -1096,11 +1096,11 @@ impl TerrainVisualImpl {
                 road_texture_names.push(mesh.texture_name.clone());
             }
         }
-        self.pending_road_textures = road_texture_names;
+        self.roads.pending_road_textures = road_texture_names;
         self.retry_pending_road_textures(&device);
         self.update_scorch_meshes(&device);
         // The receiving visual already owns the authored road art.
-        self.overlay_gpu_meshes_dirty = false;
+        self.overlays.overlay_gpu_meshes_dirty = false;
         Ok(())
     }
 
@@ -1108,18 +1108,18 @@ impl TerrainVisualImpl {
         self.ensure_scorch_texture_bind_group(device);
         // BaseHeightMap::updateScorches reuses the baked vertices during road
         // rebuilds. Scorch vertices use static terrain height and diffuse.
-        let replaced_art = self.imprints.first().is_some_and(|imprint| {
-            Some(&imprint.source) != self.scorch_texture_bind_group.as_ref()
+        let replaced_art = self.tracks.imprints.first().is_some_and(|imprint| {
+            Some(&imprint.source) != self.scorch.texture_bind_group.as_ref()
         });
         if !replaced_art && !self.scorches_need_gpu_rebuild() {
             return;
         }
-        let Some(height_map) = self.height_map.as_ref() else {
-            self.imprints.clear();
-            self.scorch_meshes.clear();
+        let Some(height_map) = self.sources.height_map.as_ref() else {
+            self.tracks.imprints.clear();
+            self.scorch.meshes.clear();
             return;
         };
-        let lighting = self.chunk_manager.static_lighting();
+        let lighting = self.sources.chunk_manager.static_lighting();
         let diffuse = crate::terrain::scorch_mesh::scorch_diffuse_bgra(
             lighting.ambient,
             lighting.scorch_diffuse,
@@ -1127,15 +1127,15 @@ impl TerrainVisualImpl {
         let ground = TerrainScorchHeight {
             ground: TerrainReceiverHeight {
                 map: height_map,
-                classes: &self.source_tile_classes,
-                surfaces: &self.source_surfaces,
+                classes: &self.sources.source_tile_classes,
+                surfaces: &self.sources.source_surfaces,
             },
-            road_surfaces: &self.road_impact_surfaces,
+            road_surfaces: &self.roads.road_impact_surfaces,
         };
-        let baked = self.scorches.update_scorches(&ground, diffuse);
+        let baked = self.scorch.scorches.update_scorches(&ground, diffuse);
         if baked.vertices.is_empty() || baked.indices.is_empty() {
-            self.imprints.clear();
-            self.scorch_meshes.clear();
+            self.tracks.imprints.clear();
+            self.scorch.meshes.clear();
             return;
         }
         let gpu_vertices: Vec<RoadVertex> = baked
@@ -1157,7 +1157,7 @@ impl TerrainVisualImpl {
             })
             .collect();
         let gpu_indices: Vec<u32> = baked.indices.iter().map(|index| *index as u32).collect();
-        self.scorch_meshes =
+        self.scorch.meshes =
             Self::upload_overlay_mesh(device, "Scorch Mesh", &gpu_vertices, &gpu_indices)
                 .into_iter()
                 .collect();
@@ -1172,13 +1172,13 @@ impl TerrainVisualImpl {
         device: &wgpu::Device,
         mut marks: Vec<crate::terrain::scorch_mesh::ImpactFootprint>,
     ) {
-        let mut old = std::mem::take(&mut self.imprints);
+        let mut old = std::mem::take(&mut self.tracks.imprints);
         if marks.is_empty() { return; }
         let (Some(mesh), Some([bake, _]), Some(layout), Some(camera), Some(source),
              Some(sampler), Some(queue)) = (
-            self.scorch_meshes.first(), &self.imprint_pipelines, &self.road_texture_bind_group_layout,
-            &self.terrain_camera_bind_group, &self.scorch_texture_bind_group,
-            &self.scorch_sampler, &self.queue,
+            self.scorch.meshes.first(), &self.tracks.imprint_pipelines, &self.roads.road_texture_bind_group_layout,
+            &self.gpu.terrain_camera_bind_group, &self.scorch.texture_bind_group,
+            &self.scorch.sampler, &self.gpu.queue,
         ) else { return; };
 
         // Positive radius bits sort in size order. Restore the authored blend
@@ -1191,7 +1191,7 @@ impl TerrainVisualImpl {
             if let Some(i) = old.iter().position(|x| x.mark.key == mark.key && x.source == *source) {
                 let mut imprint = old.swap_remove(i);
                 imprint.mark = mark;
-                self.imprints.push(imprint);
+                self.tracks.imprints.push(imprint);
                 continue;
             }
             let extent = (mark.indices.len() as f32 / 6.).sqrt();
@@ -1236,7 +1236,7 @@ impl TerrainVisualImpl {
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
                 ],
             });
-            self.imprints.push(ScorchImprint { mark, source: source.clone(), material });
+            self.tracks.imprints.push(ScorchImprint { mark, source: source.clone(), material });
         }
         if let Some(encoder) = commands { queue.submit([encoder.finish()]); }
     }
@@ -1330,8 +1330,8 @@ impl TerrainVisualImpl {
 
         self.record_skybox_background_draw(pass);
 
-        if let Some(pipelines) = &self.terrain_pipeline {
-            if let Some(camera_bg) = &self.terrain_camera_bind_group {
+        if let Some(pipelines) = &self.gpu.terrain_pipeline {
+            if let Some(camera_bg) = &self.gpu.terrain_camera_bind_group {
                 pass.set_bind_group(0, camera_bg, &[]);
             }
             if let Some(memory) = self.ground_memory_binding() {
@@ -1339,14 +1339,14 @@ impl TerrainVisualImpl {
             }
 
             let draw_ids = &ground.visible;
-            let Some(quilt) = self.quilt.as_ref().and_then(|q| q.bind_group.as_ref()) else { return };
+            let Some(quilt) = self.ground.quilt.as_ref().and_then(|q| q.bind_group.as_ref()) else { return };
             pass.set_bind_group(1, quilt, &[]);
             let mut current = None;
             for chunk_id in draw_ids {
                 let mesh = &self.chunk_meshes[chunk_id];
                 let activity = self.ground_activity(mesh.light_bounds.as_ref());
                 let general = pipelines.for_activity(activity);
-                let single = self.single_top_pipelines.as_ref()
+                let single = self.gpu.single_top_pipelines.as_ref()
                     .map_or(general, |set| set.for_activity(activity));
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
@@ -1391,12 +1391,12 @@ impl TerrainVisualImpl {
         // skybox only while TheGlobalData->m_drawSkyBox stands (GameData.ini
         // `DrawSkyBox`; script DRAW_SKYBOX_BEGIN/END -> doSkyBoxSet,
         // W3DWater.cpp:150-154).
-        if !self.skybox_enabled {
+        if !self.skybox.skybox_enabled {
             return;
         }
         let (Some(pipeline), Some(bind_group)) = (
-            self.skybox_background_pipeline.as_ref(),
-            self.skybox_background_bind_group.as_ref(),
+            self.skybox.skybox_background_pipeline.as_ref(),
+            self.skybox.skybox_background_bind_group.as_ref(),
         ) else {
             return;
         };
@@ -1412,24 +1412,24 @@ impl TerrainVisualImpl {
     }
 
     fn record_water_plane(&self, pass: &mut RenderPass<'_>) {
-        let Some(camera_bg) = self.terrain_camera_bind_group.as_ref() else {
+        let Some(camera_bg) = self.gpu.terrain_camera_bind_group.as_ref() else {
             return;
         };
 
-        if let Some(water_plane) = self.water_plane.as_ref() {
+        if let Some(water_plane) = self.water.water_plane.as_ref() {
             // C++ W3DWater.cpp:1799-1844 (`drawSea`): prefer the 32-frame
             // animated bump + reflection pipeline when initialized, falling back
             // to the plain water texture pipeline for minimal test harnesses.
-            let sea_pipeline = if self.water_additive_blend {
-                self.river_gpu
+            let sea_pipeline = if self.water_gpu.water_additive_blend {
+                self.water_gpu.river_gpu
                     .sea_additive_pipeline
                     .as_ref()
-                    .or(self.river_gpu.sea_pipeline.as_ref())
+                    .or(self.water_gpu.river_gpu.sea_pipeline.as_ref())
             } else {
-                self.river_gpu.sea_pipeline.as_ref()
+                self.water_gpu.river_gpu.sea_pipeline.as_ref()
             };
             if let (Some(sea_pipeline), Some(sea_bg)) =
-                (sea_pipeline, self.river_gpu.sea_bind_group.as_ref())
+                (sea_pipeline, self.water_gpu.river_gpu.sea_bind_group.as_ref())
             {
                 pass.set_pipeline(sea_pipeline);
                 pass.set_bind_group(0, camera_bg, &[]);
@@ -1444,14 +1444,14 @@ impl TerrainVisualImpl {
                 );
                 pass.draw_indexed(0..water_plane.index_count, 0, 0..1);
             } else if let (Some(water_pipeline), Some(water_bg)) = (
-                if self.water_additive_blend {
-                    self.water_additive_pipeline
+                if self.water_gpu.water_additive_blend {
+                    self.water_gpu.water_additive_pipeline
                         .as_ref()
-                        .or(self.water_pipeline.as_ref())
+                        .or(self.water_gpu.water_pipeline.as_ref())
                 } else {
-                    self.water_pipeline.as_ref()
+                    self.water_gpu.water_pipeline.as_ref()
                 },
-                self.water_texture_bind_group.as_ref(),
+                self.water_gpu.water_texture_bind_group.as_ref(),
             ) {
                 pass.set_pipeline(water_pipeline);
                 pass.set_bind_group(0, camera_bg, &[]);
@@ -1470,17 +1470,17 @@ impl TerrainVisualImpl {
     }
 
     fn record_water_tracks(&self, pass: &mut RenderPass<'_>, with_shroud: bool) {
-        if self.water_track_meshes.is_empty() {
+        if self.water_fx.water_track_meshes.is_empty() {
             return;
         }
-        let Some(camera) = self.terrain_camera_bind_group.as_ref() else { return };
-        let shroud = &self.shroud_gpu;
-        if with_shroud && !self.overlay.shroud_cells.is_empty()
+        let Some(camera) = self.gpu.terrain_camera_bind_group.as_ref() else { return };
+        let shroud = &self.overlays.shroud_gpu;
+        if with_shroud && !self.overlays.overlay.shroud_cells.is_empty()
             && let (Some(pipeline), Some(mask)) = (&shroud.wake_pipeline, &shroud.bind_group)
         {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(2, mask, &[]);
-        } else if let Some(pipeline) = &self.wake_pipeline {
+        } else if let Some(pipeline) = &self.water_gpu.wake_pipeline {
             // The plane's additive mode must never override wake opacity.
             pass.set_pipeline(pipeline);
         } else {
@@ -1489,8 +1489,8 @@ impl TerrainVisualImpl {
         pass.set_bind_group(0, camera, &[]);
         // Meshes are consecutive runs of the same stage-zero texture. Never
         // reuse the preceding run's texture if the next one is unavailable.
-        for mesh in &self.water_track_meshes {
-            let Some(material) = self.water_named_bind_groups.get(&mesh.texture_name) else {
+        for mesh in &self.water_fx.water_track_meshes {
+            let Some(material) = self.water_gpu.water_named_bind_groups.get(&mesh.texture_name) else {
                 continue;
             };
             pass.set_bind_group(1, &material.bind_group, &[]);
@@ -1502,29 +1502,29 @@ impl TerrainVisualImpl {
 
     fn record_road_draws(&self, pass: &mut RenderPass<'_>) {
         let (Some(road_pipeline), Some(camera_bg)) = (
-            self.road_pipeline.as_ref(),
-            self.terrain_camera_bind_group.as_ref(),
+            self.roads.road_pipeline.as_ref(),
+            self.gpu.terrain_camera_bind_group.as_ref(),
         ) else {
             return;
         };
 
-        if (!self.road_meshes.is_empty() || !self.bridge_meshes.is_empty())
-            && let Some(road_bg) = self.road_texture_bind_group.as_ref()
+        if (!self.roads.road_meshes.is_empty() || !self.bridges.bridge_meshes.is_empty())
+            && let Some(road_bg) = self.roads.road_texture_bind_group.as_ref()
         {
             pass.set_bind_group(0, camera_bg, &[]);
-            let (fallback, authored) = match &self.placement_road_pipelines {
+            let (fallback, authored) = match &self.roads.placement_road_pipelines {
                 Some([fallback, authored]) => (fallback, authored),
-                _ => (road_pipeline, self.terrain_alpha_pipeline.as_ref().unwrap_or(road_pipeline)),
+                _ => (road_pipeline, self.gpu.terrain_alpha_pipeline.as_ref().unwrap_or(road_pipeline)),
             };
             let mut current_pipeline: Option<&wgpu::RenderPipeline> = None;
             let mut current_texture = None;
             // A bridge deck cannot inherit a river's foam or a bank's fire scar.
             let mut bound_deck = None;
             for (mesh, deck) in self
-                .road_meshes
+                .roads.road_meshes
                 .iter()
                 .map(|mesh| (&mesh.draw, false))
-                .chain(self.bridge_meshes.iter().map(|mesh| (mesh, true)))
+                .chain(self.bridges.bridge_meshes.iter().map(|mesh| (mesh, true)))
             {
                 if bound_deck != Some(deck) {
                     let memory = if deck {
@@ -1538,10 +1538,10 @@ impl TerrainVisualImpl {
                     bound_deck = Some(deck);
                 }
                 let texture = self
-                    .road_named_bind_groups
+                    .roads.road_named_bind_groups
                     .get(mesh.texture_key.as_ref());
                 let pipeline = match (deck, mesh.diffuse_mode, texture) {
-                    (true, _, Some(_)) => self.bridge_pipeline.as_ref().unwrap_or(fallback),
+                    (true, _, Some(_)) => self.bridges.bridge_pipeline.as_ref().unwrap_or(fallback),
                     (false, RoadDiffuseMode::AuthoredRoad, Some(_)) => authored,
                     _ => fallback,
                 };
@@ -1564,11 +1564,11 @@ impl TerrainVisualImpl {
         // BaseHeightMap.cpp drawScorches uses _PresetAlphaShader (SC_ALPHA).
         // Even transparent atlas margins cover entire cells. Writing biased
         // depth there would cut the later projected shadow at a cell boundary.
-        if !self.scorch_meshes.is_empty()
-            && let Some(scorch_bg) = self.scorch_texture_bind_group.as_ref()
-            && let Some(pipeline) = self.scorch_pipeline.as_ref()
+        if !self.scorch.meshes.is_empty()
+            && let Some(scorch_bg) = self.scorch.texture_bind_group.as_ref()
+            && let Some(pipeline) = self.scorch.pipeline.as_ref()
         {
-            for mesh in &self.scorch_meshes {
+            for mesh in &self.scorch.meshes {
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 let mut start = 0;
@@ -1581,8 +1581,8 @@ impl TerrainVisualImpl {
                         start = end;
                     }
                 };
-                if let Some([_, lit]) = &self.imprint_pipelines {
-                    for imprint in &self.imprints {
+                if let Some([_, lit]) = &self.tracks.imprint_pipelines {
+                    for imprint in &self.tracks.imprints {
                         draw(pipeline, scorch_bg, imprint.mark.indices.start);
                         draw(lit, &imprint.material, imprint.mark.indices.end);
                     }

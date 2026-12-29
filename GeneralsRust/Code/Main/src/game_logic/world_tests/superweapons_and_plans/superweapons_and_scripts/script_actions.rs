@@ -9,7 +9,7 @@ fn script_disable_unit_construction_and_techtree_override_write_live() {
     use generals_sim::scripting::program::{Parameter, ParameterType, ScriptActionType, THIS_PLAYER};
 
     let mut logic = GameLogic::new();
-    logic.scripts_loaded = true;
+    logic.scenario.scripts_loaded = true;
     ensure_test_player_for_team(&mut logic, Team::USA);
     ensure_test_barracks_template(&mut logic);
     ensure_test_infantry_template(&mut logic);
@@ -139,31 +139,31 @@ End";
     let (mut world, plant, consumer) = fixture();
     let (peer, peer_plant, peer_consumer) = fixture();
     assert_eq!((plant, consumer), (peer_plant, peer_consumer));
-    assert_eq!(world.players[&0].power_produced, 40);
+    assert_eq!(world.roster.players[&0].power_produced, 40);
 
     set_held(&mut world, true);
     assert!(world.objects[&plant].is_held_disabled());
-    assert_eq!(world.players[&0].power_produced, 20, "setDisabledUntil(FOREVER)");
+    assert_eq!(world.roster.players[&0].power_produced, 20, "setDisabledUntil(FOREVER)");
     assert!(world.objects[&consumer].status.disabled_underpowered);
-    assert!(!world.players[&0].has_radar());
+    assert!(!world.roster.players[&0].has_radar());
     set_held(&mut world, true);
-    assert_eq!(world.players[&0].power_produced, 20);
+    assert_eq!(world.roster.players[&0].power_produced, 20);
 
     set_held(&mut world, false);
     assert!(!world.objects[&plant].is_held_disabled());
-    assert_eq!(world.players[&0].power_produced, 20, "setDisabledUntil(NEVER)");
+    assert_eq!(world.roster.players[&0].power_produced, 20, "setDisabledUntil(NEVER)");
     world.update_player_resources(0.);
-    assert_eq!(world.players[&0].power_produced, 20, "after resource update");
+    assert_eq!(world.roster.players[&0].power_produced, 20, "after resource update");
 
     // An already active object still takes onDisabledEdge(true) when the
     // script calls setDisabledUntil(NEVER) again. The mask stays clear.
     set_held(&mut world, false);
     assert!(!world.objects[&plant].has_disabled_type());
-    assert_eq!(world.players[&0].power_produced, 0);
+    assert_eq!(world.roster.players[&0].power_produced, 0);
     world.update_player_resources(0.);
-    assert_eq!(world.players[&0].power_produced, 0);
-    assert_eq!(peer.players[&0].power_produced, 40);
-    assert!(peer.players[&0].has_radar());
+    assert_eq!(world.roster.players[&0].power_produced, 0);
+    assert_eq!(peer.roster.players[&0].power_produced, 40);
+    assert!(peer.roster.players[&0].has_radar());
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
@@ -172,7 +172,7 @@ End";
     let (mut restored, _, _) = fixture();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
     assert!(!restored.objects[&plant].has_disabled_type());
-    assert_eq!(restored.players[&0].power_produced, 40, "derived Energy on load");
+    assert_eq!(restored.roster.players[&0].power_produced, 40, "derived Energy on load");
 }
 
 #[test]
@@ -224,37 +224,37 @@ End";
     let (mut world, plant, consumer) = fixture();
     let (peer, peer_plant, peer_consumer) = fixture();
     assert_eq!((plant, consumer), (peer_plant, peer_consumer));
-    assert_eq!(world.players[&0].power_produced, 20);
+    assert_eq!(world.roster.players[&0].power_produced, 20);
 
     run(&mut world, ScriptActionType::PlayerDisableFactories);
     assert!(world.objects[&plant].is_script_disabled());
     assert_eq!(
-        world.players[&0].power_produced, 0,
+        world.roster.players[&0].power_produced, 0,
         "SCRIPT_DISABLED withdraws the producer before returning"
     );
-    assert!(!world.players[&0].has_radar());
+    assert!(!world.roster.players[&0].has_radar());
     assert!(world.objects[&consumer].status.disabled_underpowered);
     run(&mut world, ScriptActionType::PlayerDisableFactories);
-    assert_eq!(world.players[&0].power_produced, 0);
+    assert_eq!(world.roster.players[&0].power_produced, 0);
 
     world.set_current_frame(4);
     assert!(world.apply_owned_emp_disabled(plant, 6));
     run(&mut world, ScriptActionType::PlayerEnableFactories);
     assert!(!world.objects[&plant].is_script_disabled());
     assert!(world.objects[&plant].status.disabled_emp);
-    assert_eq!(world.players[&0].power_produced, 0);
+    assert_eq!(world.roster.players[&0].power_produced, 0);
     world.set_current_frame(6);
     world.expire_owned_disabled_statuses();
-    assert_eq!(world.players[&0].power_produced, 20);
-    assert!(world.players[&0].has_radar());
+    assert_eq!(world.roster.players[&0].power_produced, 20);
+    assert!(world.roster.players[&0].has_radar());
 
     run(&mut world, ScriptActionType::PlayerDisableFactories);
-    assert_eq!(world.players[&0].power_produced, 0);
+    assert_eq!(world.roster.players[&0].power_produced, 0);
     run(&mut world, ScriptActionType::PlayerEnableFactories);
-    assert_eq!(world.players[&0].power_produced, 20);
+    assert_eq!(world.roster.players[&0].power_produced, 20);
     assert!(!world.objects[&consumer].status.disabled_underpowered);
-    assert_eq!(peer.players[&0].power_produced, 20);
-    assert!(peer.players[&0].has_radar());
+    assert_eq!(peer.roster.players[&0].power_produced, 20);
+    assert!(peer.roster.players[&0].has_radar());
     assert!(!peer.objects[&peer_consumer].status.disabled_underpowered);
 }
 
@@ -266,14 +266,14 @@ fn script_named_receive_upgrade_writes_live_object() {
     };
 
     let mut logic = GameLogic::new();
-    logic.scripts_loaded = true;
+    logic.scenario.scripts_loaded = true;
     ensure_test_player_for_team(&mut logic, Team::USA);
     ensure_test_infantry_template(&mut logic);
     let id = logic
         .create_object("TestInfantry", Team::USA, glam::Vec3::ZERO)
         .expect("unit");
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.name = "Hero".into();
+        obj.identity.name = "Hero".into();
     }
 
     logic.initialize_receiving_named_cache_for_fixture();
@@ -362,7 +362,7 @@ fn script_exclude_from_score_and_select_skillset_write_live() {
     let mut logic = GameLogic::new();
     ensure_test_player_for_team(&mut logic, Team::USA);
     logic
-        .ai_manager
+        .behavior.ai_manager
         .add_ai_player(0, Team::USA, AIDifficulty::Medium);
     assert!(logic.get_player(0).expect("p").list_in_score_screen);
 
@@ -385,7 +385,7 @@ fn script_exclude_from_score_and_select_skillset_write_live() {
     );
     assert_eq!(
         logic
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get(&0)
             .expect("ai")
@@ -426,7 +426,7 @@ fn script_unit_destroy_all_contained_kills_live_occupants() {
     use generals_sim::scripting::program::{Parameter, ParameterType, ScriptActionType};
 
     let mut logic = GameLogic::new();
-    logic.scripts_loaded = true;
+    logic.scenario.scripts_loaded = true;
     ensure_test_player_for_team(&mut logic, Team::USA);
     admit_fixture_content(
         &mut logic,
@@ -453,7 +453,7 @@ fn script_unit_destroy_all_contained_kills_live_occupants() {
         )
         .expect("rider");
     let object = logic.host_object_mut(container).unwrap();
-    object.name = "NamedBunker".into();
+    object.identity.name = "NamedBunker".into();
     assert!(object.add_occupant(rider));
     logic.set_fixture_object_contained_by(rider, Some(container));
     assert!(logic.add_receiving_named_script_object(container));
@@ -489,7 +489,7 @@ fn script_idle_all_units_and_resume_supply_write_live() {
     use generals_sim::scripting::program::ScriptActionType;
 
     let mut logic = GameLogic::new();
-    logic.scripts_loaded = true;
+    logic.scenario.scripts_loaded = true;
     ensure_test_player_for_team(&mut logic, Team::USA);
     use crate::fixture_content::{FixtureObject, admit_fixture_objects};
     admit_fixture_objects(
@@ -521,14 +521,14 @@ fn script_idle_all_units_and_resume_supply_write_live() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        obj.supply.force_pending = false;
+        obj.work.supply.force_pending = false;
     }
 
     let opponent = logic
         .create_object_for_player("IdleInfantry", 1, Vec3::new(50.0, 0.0, 0.0))
         .unwrap();
     assert!(logic.unit_command_move_to(opponent, far));
-    let opponent_goal = logic.host_object(opponent).unwrap().navigation.requested_destination;
+    let opponent_goal = logic.host_object(opponent).unwrap().motion.navigation.requested_destination;
     assert!(opponent_goal.is_some());
     execute_owned_fixture_action(&mut logic, ScriptActionType::IdleAllUnits, Vec::new());
     assert_eq!(
@@ -536,7 +536,7 @@ fn script_idle_all_units_and_resume_supply_write_live() {
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(
-        logic.host_object(opponent).unwrap().navigation.requested_destination,
+        logic.host_object(opponent).unwrap().motion.navigation.requested_destination,
         opponent_goal
     );
     let tank_pos = logic.host_object(tank).expect("tank").get_position();
@@ -567,7 +567,7 @@ fn script_idle_all_units_and_resume_supply_write_live() {
         logic
             .host_object(truck)
             .expect("truck")
-            .supply.force_pending,
+            .work.supply.force_pending,
         "RESUME_SUPPLY_TRUCKING must setForceWantingState on idle collectors"
     );
 }
@@ -578,7 +578,7 @@ fn script_idle_and_guard_for_framecount_write_live() {
     use generals_sim::scripting::program::{Parameter, ParameterType, ScriptActionType};
 
     let mut logic = GameLogic::new();
-    logic.scripts_loaded = true;
+    logic.scenario.scripts_loaded = true;
     ensure_test_player_for_team(&mut logic, Team::USA);
     ensure_test_infantry_template(&mut logic);
     let named = logic
@@ -588,7 +588,7 @@ fn script_idle_and_guard_for_framecount_write_live() {
         .create_object("TestInfantry", Team::USA, glam::Vec3::new(20.0, 0.0, 0.0))
         .expect("teammate");
     if let Some(obj) = logic.host_object_mut(named) {
-        obj.name = "NamedRanger".into();
+        obj.identity.name = "NamedRanger".into();
     }
     register_owned_fixture_team(&mut logic, "USA_RangerSquad", &[teammate]);
     let far = glam::Vec3::new(400.0, 0.0, 0.0);
@@ -664,22 +664,22 @@ fn script_move_towards_nearest_writes_live() {
     );
     let mut logic = GameLogic::new();
     logic
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .expect("owned terrain")
         .regions_mut().replace_triggers([trigger]);
-    logic.scripts_loaded = true;
+    logic.scenario.scripts_loaded = true;
     ensure_test_player_for_team(&mut logic, Team::USA);
     ensure_test_infantry_template(&mut logic);
     logic
-        .templates
+        .definitions.templates
         .get_mut("TestInfantry")
         .unwrap()
         .set_authored_ai_update_interface(Some(true));
     let mut cc = ThingTemplate::new("AmericaCommandCenter");
     cc.set_health(1000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
 
     let scout = logic
         .create_object("TestInfantry", Team::USA, glam::Vec3::new(5.0, 0.0, 5.0))
@@ -692,8 +692,8 @@ fn script_move_towards_nearest_writes_live() {
         )
         .expect("cc");
     if let Some(obj) = logic.host_object_mut(scout) {
-        obj.name = "NamedScout".into();
-        obj.team_instance_name = "USA_Scout".into();
+        obj.identity.name = "NamedScout".into();
+        obj.identity.team_instance_name = "USA_Scout".into();
     }
 
     {
@@ -717,7 +717,7 @@ fn script_move_towards_nearest_writes_live() {
     let dest_pos = logic.host_object(dest).expect("cc").get_position();
     let moving = logic
         .host_object(scout)
-        .and_then(|o| o.navigation.requested_destination);
+        .and_then(|o| o.motion.navigation.requested_destination);
     assert!(
         moving
             .map(|p| (p - dest_pos).length() < 2.0)
@@ -737,7 +737,7 @@ fn script_move_towards_nearest_writes_live() {
     let dest_pos = logic.host_object(dest).expect("cc").get_position();
     let moving = logic
         .host_object(scout)
-        .and_then(|o| o.navigation.requested_destination);
+        .and_then(|o| o.motion.navigation.requested_destination);
     assert!(
         moving
             .map(|p| (p - dest_pos).length() < 2.0)
@@ -752,7 +752,7 @@ fn script_named_use_command_button_stops_live_unit() {
     use generals_sim::scripting::program::{Parameter, ParameterType, ScriptActionType};
 
     let mut logic = GameLogic::new();
-    logic.scripts_loaded = true;
+    logic.scenario.scripts_loaded = true;
     ensure_test_player_for_team(&mut logic, Team::USA);
     ensure_test_infantry_template(&mut logic);
     let team_id = {
@@ -788,7 +788,7 @@ fn script_named_use_command_button_stops_live_unit() {
         .unwrap()
         .expect("unit on actual receiving Team");
     assert_eq!(
-        logic.host_object(id).unwrap().team_instance_id,
+        logic.host_object(id).unwrap().identity.team_instance_id,
         Some(team_id)
     );
     assert!(
@@ -804,7 +804,7 @@ fn script_named_use_command_button_stops_live_unit() {
             .has_member(id.0)
     );
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.name = "Hero".into();
+        obj.identity.name = "Hero".into();
         obj.orders.command_set_override = Some("HeroCommandSet".into());
     }
     logic.edit_own_command_definitions_for_test(|_, manager| {
@@ -854,11 +854,11 @@ fn script_set_base_construction_speed_writes_live_ai_team_seconds() {
     let mut logic = GameLogic::new();
     ensure_test_player_for_team(&mut logic, Team::USA);
     logic
-        .ai_manager
+        .behavior.ai_manager
         .add_ai_player(0, Team::USA, AIDifficulty::Medium);
     assert_eq!(
         logic
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get(&0)
             .expect("ai")
@@ -876,7 +876,7 @@ fn script_set_base_construction_speed_writes_live_ai_team_seconds() {
     );
     assert_eq!(
         logic
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get(&0)
             .expect("ai")
@@ -899,18 +899,18 @@ fn script_team_nearest_and_partial_command_button_live() {
     logic
         .admit_fixture_command_action_source(command_source)
         .expect("authored STOP and HIJACK command definitions");
-    logic.scripts_loaded = true;
+    logic.scenario.scripts_loaded = true;
     ensure_test_player_for_team(&mut logic, Team::USA);
     ensure_test_player_for_team(&mut logic, Team::China);
     // CPP PartitionFilterValidCommandButtonTarget reads the actual controlling
     // players. A faction label and team roster do not supply object ownership.
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .set_map_relationship(1, game_engine::common::game_common::Relationship::Enemies);
     logic
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .set_map_relationship(0, game_engine::common::game_common::Relationship::Enemies);
@@ -923,7 +923,7 @@ fn script_team_nearest_and_partial_command_button_live() {
     // CPP CommandButton::isValidToUseOn validates this no-target button
     // against a real special-power module even though its command is STOP.
     hijacker
-        .special_power_modules
+        .powers.special_power_modules
         .push(crate::game_logic::SpecialPowerModuleMetadata {
             source_index: 0,
             module_tag: None,
@@ -944,15 +944,15 @@ fn script_team_nearest_and_partial_command_button_live() {
 });
     // CPP AIGroup::getSpecialPowerSourceObject selects the first authored
     // object-target module for the button before its nearest-target query.
-    let mut nearest_module = hijacker.special_power_modules[0].clone();
+    let mut nearest_module = hijacker.powers.special_power_modules[0].clone();
     nearest_module.source_index = 1;
     nearest_module.special_power_template = "FixtureNearestObjectPower".into();
     nearest_module.special_power_template_id = 100;
     nearest_module.command_power =
         Some(crate::command_system::SpecialPowerType::MissileDefenderLaserGuided);
-    hijacker.special_power_modules.push(nearest_module);
+    hijacker.powers.special_power_modules.push(nearest_module);
     logic
-        .templates
+        .definitions.templates
         .insert("GLAInfantryHijacker".into(), hijacker);
     let near = logic
         .create_object_for_player("GLAInfantryHijacker", 0, glam::Vec3::ZERO)
@@ -983,7 +983,7 @@ fn script_team_nearest_and_partial_command_button_live() {
             .host_object_mut(id)
             .unwrap()
             .template_mut()
-            .receiving_object_definition = Some(hijack_definition.clone());
+            .modules.receiving_object_definition = Some(hijack_definition.clone());
     }
     register_owned_fixture_team(&mut logic, "teamAmerica", &[near, far]);
     let _ = logic.unit_command_move_to(near, glam::Vec3::new(300.0, 0.0, 0.0));
@@ -1039,8 +1039,8 @@ fn script_team_nearest_and_partial_command_button_live() {
             Parameter::with_string(ParameterType::CommandButton, "FixtureNearestHijack".into()),
         ],
     );
-    let near_target = logic.host_object(near).and_then(|o| o.target);
-    let far_target = logic.host_object(far).and_then(|o| o.target);
+    let near_target = logic.host_object(near).and_then(|o| o.targeting.target);
+    let far_target = logic.host_object(far).and_then(|o| o.targeting.target);
     assert!(
         near_target == Some(enemy_near) || far_target == Some(enemy_near),
         "TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY must pick the closer China unit, near={near_target:?} far={far_target:?}"
@@ -1078,7 +1078,7 @@ fn script_skirmish_command_button_most_valuable_does_button_not_force_attack() {
             .command,
         "STOP"
     );
-    logic.scripts_loaded = true;
+    logic.scenario.scripts_loaded = true;
     ensure_test_player_for_team(&mut logic, Team::USA);
     ensure_test_player_for_team(&mut logic, Team::China);
     ensure_test_infantry_template(&mut logic);
@@ -1087,7 +1087,7 @@ fn script_skirmish_command_button_most_valuable_does_button_not_force_attack() {
         .create_object("TestInfantry", Team::USA, glam::Vec3::ZERO)
         .expect("attacker");
     if let Some(obj) = logic.host_object_mut(attacker) {
-        obj.team_instance_name = "teamAmerica".into();
+        obj.identity.team_instance_name = "teamAmerica".into();
         obj.owner_player_id = Some(0);
         obj.set_command_set_override(Some(STOP_SET.into()));
     }
@@ -1105,9 +1105,9 @@ fn script_skirmish_command_button_most_valuable_does_button_not_force_attack() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    expensive_tmpl.build_cost.supplies = 5000;
+    expensive_tmpl.construction.build_cost.supplies = 5000;
     logic
-        .templates
+        .definitions.templates
         .insert("ExpensiveInfantry".into(), expensive_tmpl);
     let expensive = logic
         .create_object(
@@ -1141,7 +1141,7 @@ fn script_skirmish_command_button_most_valuable_does_button_not_force_attack() {
         "SKIRMISH most-valuable must execute the scripted button, not force-attack"
     );
     assert_eq!(
-        after.target, None,
+        after.targeting.target, None,
         "Command_Stop must not leave a force-attack target"
     );
 }

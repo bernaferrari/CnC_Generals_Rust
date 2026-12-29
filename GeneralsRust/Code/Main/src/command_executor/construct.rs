@@ -71,7 +71,7 @@ impl<'a> CommandExecutor<'a> {
         placement: BuildPlacement<'_>,
     ) -> generals_sim::GameLogicResult<CommandResult> {
         let (base_cost, is_structure) = match self.game_logic.get_templates().get(template_name) {
-            Some(t) => (t.build_cost, t.is_kind_of(KindOf::Structure)),
+            Some(t) => (t.construction.build_cost, t.is_kind_of(KindOf::Structure)),
             None => {
                 return Ok(CommandResult::InvalidCommand);
             }
@@ -250,8 +250,8 @@ impl<'a> CommandExecutor<'a> {
                 return Ok(CommandResult::InvalidCommand);
             }
             (
-                obj.template_name.clone(),
-                obj.thing().template.build_cost.supplies,
+                obj.identity.template_name.clone(),
+                obj.thing().template.construction.build_cost.supplies,
                 obj.status.reconstructing,
             )
         };
@@ -314,10 +314,10 @@ impl<'a> CommandExecutor<'a> {
         if obj.is_kind_of(KindOf::Inert) {
             return false;
         }
-        let leftover = self.game_logic.world_services.common().thing_factory.try_lock()
+        let leftover = self.game_logic.services.world_services.common().thing_factory.try_lock()
             .and_then(|guard| {
                 guard.as_ref()?
-                    .find_effective_template(&obj.template_name)
+                    .find_effective_template(&obj.identity.template_name)
                     .map(|template| template.get_kindof_bits())
             })
             .unwrap_or(0);
@@ -362,7 +362,7 @@ impl<'a> CommandExecutor<'a> {
             let p = obj.get_position();
             let dx = p.x - location.x;
             let dz = p.z - location.z;
-            let r = obj.selection_radius.max(1.0);
+            let r = obj.display.selection_radius.max(1.0);
             if dx * dx + dz * dz <= (place_r + r) * (place_r + r) {
                 to_destroy.push(id);
             }

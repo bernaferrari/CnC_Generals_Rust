@@ -17,7 +17,7 @@ struct RetiringTeamDepartureHost<'w, 'o> {
 impl TeamDepartureHost for RetiringTeamDepartureHost<'_, '_> {
     fn team_departure_facts(&mut self, _object_id: u32) -> Option<TeamDepartureFacts> {
         Some(TeamDepartureFacts {
-            current_team: self.object.team_instance_id,
+            current_team: self.object.identity.team_instance_id,
         })
     }
 
@@ -35,8 +35,8 @@ impl TeamDepartureHost for RetiringTeamDepartureHost<'_, '_> {
     }
 
     fn commit_team_departure(&mut self, _object_id: u32) {
-        self.object.team_instance_id = None;
-        self.object.team_instance_name.clear();
+        self.object.identity.team_instance_id = None;
+        self.object.identity.team_instance_name.clear();
     }
 }
 
@@ -77,31 +77,31 @@ impl GameLogic {
             return Ok(None);
         };
         #[cfg(feature = "game_client")]
-        if let Some(changes) = &mut self.snapshot_cache.worker_pose_changes {
+        if let Some(changes) = &mut self.work.snapshot_cache.worker_pose_changes {
             changes.settled.remove(&id);
             changes.retired.push(id);
         }
         // MissileAIUpdate dies with its Object. InstantDeathBehavior can
         // remove the actor before KILL_SELF reaches its flight deadline.
-        let birth = Some((object.visual_object_generation, self.visual_world_epoch));
-        self.combat_system.retire_projectile_incarnation(id, birth);
-        self.countermeasures.retire_aircraft(id);
+        let birth = Some((object.display.visual_object_generation, self.view.visual_world_epoch));
+        self.weapons.combat_system.retire_projectile_incarnation(id, birth);
+        self.special_ops.countermeasures.retire_aircraft(id);
         // Object::~Object first removes its pathfinder entries after unlinking.
         if !object.is_kind_of(KindOf::Immobile) {
             if self.pathfinding_system.map_ready && object.has_ai_update_interface() {
                 self.pathfinding_system.grid.clear_path_position_square(
                     id.0,
                     object.geometry_info().bounding_circle_radius(),
-                    object.navigation.pathfind_cur_cell,
-                    object.pathfind_layer,
+                    object.motion.navigation.pathfind_cur_cell,
+                    object.motion.pathfind_layer,
                 );
-                object.navigation.pathfind_cur_cell = (-1, -1);
+                object.motion.navigation.pathfind_cur_cell = (-1, -1);
             }
             self.pathfinding_system.grid.clear_path_goal_square(
                 id.0,
                 object.geometry_info().bounding_circle_radius(),
-                object.navigation.pathfind_goal_cell,
-                object.navigation.pathfind_goal_layer,
+                object.motion.navigation.pathfind_goal_cell,
+                object.motion.navigation.pathfind_goal_layer,
             );
         }
         self.pathfinding_system.retire_detached_wall_piece(&object);
@@ -115,7 +115,7 @@ impl GameLogic {
         // Object.cpp604 sendObjectDestroyed completes, then setTeam(NULL)607.
         self.host_radar_remove_object(id);
         if let Err(reason) = self.retire_owned_object_drawable(&object, effects)
-            && !self.faults.absorb("retire_owned_object_drawable", &reason)
+            && !self.work.faults.absorb("retire_owned_object_drawable", &reason)
         {
             self.objects
                 .retain_failed_retirement(object, reason.clone());
@@ -137,7 +137,7 @@ impl GameLogic {
         self.cancel_retiring_dock_reservation(&object);
         // Object::~Object623 follows Drawable/sendDestroyed/team teardown and
         // precedes module destruction. Pending dirty identity retires with it.
-        self.draw_effects.host_ghost_draws.remove(&id);
+        self.view.draw_effects.host_ghost_draws.remove(&id);
         if !self.partition_manager.unregister_object(id.0) {
             // Contained actors can still have visibility-query cache entries.
             self.partition_manager
@@ -147,13 +147,13 @@ impl GameLogic {
         // before module destruction.
         self.leave_ai_group_with_birth(
             id,
-            &std::sync::Arc::downgrade(&object.visual_draw_identity_token),
+            &std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
         );
         object.partition_namespace = Default::default();
         // Object.cpp635-640 module destruction, after actor Drawable/team/
         // partition teardown and before script destruction notification.
         if let Err(reason) = self.retire_jet_lockon_for_object(&mut object, effects)
-            && !self.faults.absorb("retire_jet_lockon_for_object", &reason)
+            && !self.work.faults.absorb("retire_jet_lockon_for_object", &reason)
         {
             self.objects
                 .retain_failed_retirement(object, reason.clone());
@@ -161,13 +161,13 @@ impl GameLogic {
         }
 
         // BoneFXUpdate::~BoneFXUpdate releases its emitters at physical removal.
-        if let Some(bone_fx) = object.damage.bone_fx_damage.as_mut() {
+        if let Some(bone_fx) = object.condition.damage.bone_fx_damage.as_mut() {
             bone_fx.kill_running_particle_systems_with_owner(effects);
         }
 
         // FlammableUpdate.cpp:70–73 and 227–234 stop this module's handle.
         let position = object.get_position();
-        if let Some(fire) = object.damage.fire_spread.as_mut()
+        if let Some(fire) = object.condition.damage.fire_spread.as_mut()
             && std::mem::take(&mut fire.burning_sound_active)
         {
             self.stop_fire_spread_burning_sound(id, position, &fire.burning_sound_name);
@@ -176,13 +176,13 @@ impl GameLogic {
         self.retire_railroad_car(&object);
 
         // Retire the host CrateCollide entry with its Object.
-        self.income.host_money_crates.forget(id);
+        self.economy.income.host_money_crates.forget(id);
 
         // Object.cpp665 follows current destructor obligations. Ordinary
         // death and direct deletion converge here on the same Object birth.
-        if !object.name.is_empty() {
-            self.scripting.named_script_cache
-                .remove(id, &object.visual_draw_identity_token);
+        if !object.identity.name.is_empty() {
+            self.scenario.scripting.named_script_cache
+                .remove(id, &object.display.visual_draw_identity_token);
         }
         self.script_interpreter()
             .expect("retirement interpreter preflight")
@@ -241,7 +241,7 @@ impl GameLogic {
         if let Some(error) = self.object_retirement_error() {
             return Err(error);
         }
-        if self.object_lifecycle_callback_depth != 0 {
+        if self.work.object_lifecycle_callback_depth != 0 {
             return Err(generals_sim::GameLogicError::Configuration(
                 "bulk Object retirement cannot replace an active lifecycle callback".into(),
             ));
@@ -285,7 +285,7 @@ impl GameLogic {
                 .map(|object| {
                     (
                         object.id,
-                        object.template_name.as_str(),
+                        object.identity.template_name.as_str(),
                         object.status.destroyed,
                         object.status.on_die_started,
                     )

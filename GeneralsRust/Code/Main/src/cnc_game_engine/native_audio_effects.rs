@@ -13,12 +13,12 @@ impl super::CnCGameEngine {
         let player = player.map_or(-1, |id| id as i32);
         let world = self.game_logic.host_mut();
         let locality = world.receiving_audio_locality_for_player(player);
-        if let Some(mut audio) = NativeAudioService::receiving(&mut self.subsystem_manager) {
+        if let Some(mut audio) = NativeAudioService::receiving(&mut self.application.subsystem_manager) {
             let mut event = AudioEventRts::with_event_name(name);
             event.set_player_index(player);
             let mut selection = crate::game_logic::SessionAudioSelection {
-                logic: &world.logic_random,
-                audio: &mut world.session_view.audio_random,
+                logic: &world.timing.logic_random,
+                audio: &mut world.view.session_view.audio_random,
             };
             if let Err(error) = audio.submit_selected_audio(
                 &event,
@@ -85,8 +85,8 @@ impl<'a> NativeAudioService<'a> {
 
         let locality = world.receiving_audio_locality_for_player(player as i32);
         let mut selection = crate::game_logic::SessionAudioSelection {
-            logic: &world.logic_random,
-            audio: &mut world.session_view.audio_random,
+            logic: &world.timing.logic_random,
+            audio: &mut world.view.session_view.audio_random,
         };
         let Some(info) = device
             .find_audio_event_info(&track)
@@ -129,7 +129,7 @@ impl<'a> NativeAudioService<'a> {
         if let Ok(mut device) = self.device.lock() {
             device.refresh_receiving_object_audio_positions(self.receipts, |id, identity| {
                 let object = world.host_object(crate::game_logic::ObjectId(id))?;
-                if identity.as_ptr() != Arc::as_ptr(&object.visual_draw_identity_token) {
+                if identity.as_ptr() != Arc::as_ptr(&object.display.visual_draw_identity_token) {
                     return None;
                 }
                 let position = object.get_position();
@@ -708,7 +708,7 @@ mod music_completion_tests {
             let mut world = GameLogic::new();
             world.add_player(Player::new(player, Team::USA, "Local", true));
             assert!(world.select_local_player(Some(player)));
-            let mut shroud = world.world_services.shroud().lock().unwrap();
+            let mut shroud = world.services.world_services.shroud().lock().unwrap();
             shroud.init_shroud_grid(128., 128.);
             shroud.do_shroud_reveal(&cell, 32., 1 << player);
             drop(shroud);
@@ -772,7 +772,7 @@ mod music_completion_tests {
 
         first_audio.update_with_view(&first, observation, &mut |_| true);
         assert!(playback.lock().unwrap().starts.is_empty());
-        first.world_services.shroud().lock().unwrap().undo_shroud_reveal(&cell, 32., 1 << player);
+        first.services.world_services.shroud().lock().unwrap().undo_shroud_reveal(&cell, 32., 1 << player);
         assert!(!first.receiving_audio_cell_shroud_clear(player as i32, host_position));
         assert!(peer.receiving_audio_cell_shroud_clear(player as i32, host_position));
 
@@ -998,7 +998,7 @@ mod music_completion_tests {
             world.script_interpreter().unwrap().current_track_name(),
             "Game_USA_11"
         );
-        let logic_seed = world.logic_random.seed_words();
+        let logic_seed = world.timing.logic_random.seed_words();
         let pending_map_music = || {
             let mut pending = PendingNativeAudio::default();
             pending.capture_sound_service(Some(Arc::clone(&device)));
@@ -1039,7 +1039,7 @@ mod music_completion_tests {
         assert!(pending_map_music()
             .admit_after_restore(&mut world, Some(&mut audio))
             .is_err());
-        assert_eq!(world.logic_random.seed_words(), logic_seed);
+        assert_eq!(world.timing.logic_random.seed_words(), logic_seed);
         // Restored ambient follows ScriptEngine's music in the mixer queue.
         let ambient = submit_music_fixture(&mut audio, "GUIClick", false);
         let mut mixer = device.lock().unwrap();

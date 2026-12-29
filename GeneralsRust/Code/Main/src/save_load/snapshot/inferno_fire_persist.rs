@@ -18,7 +18,7 @@ use std::collections::HashSet;
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<InfernoFireRecordSnapshot>> {
-    let payload = game_logic.bombs.inferno_fire_zones.snapshot();
+    let payload = game_logic.weapons.bombs.inferno_fire_zones.snapshot();
     if payload.zones.is_empty() && payload.zones_spawned == 0 {
         return Ok(None);
     }
@@ -31,11 +31,11 @@ pub(super) fn apply(
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     let Some(snapshot) = saved else {
-        game_logic.bombs.inferno_fire_zones.clear();
+        game_logic.weapons.bombs.inferno_fire_zones.clear();
         return Ok(());
     };
     validate_typed_payload(snapshot)?;
-    game_logic.bombs.inferno_fire_zones = HostInfernoFireZoneRegistry::from_snapshot(snapshot);
+    game_logic.weapons.bombs.inferno_fire_zones = HostInfernoFireZoneRegistry::from_snapshot(snapshot);
     Ok(())
 }
 
@@ -106,7 +106,7 @@ mod tests {
     #[test]
     fn snapshot_round_trips_inferno_zones() {
         let mut source = GameLogic::new();
-        source.bombs.inferno_fire_zones.spawn_zone(
+        source.weapons.bombs.inferno_fire_zones.spawn_zone(
             ObjectId(1),
             Team::China,
             Vec3::new(40.0, 0.0, 12.0),
@@ -125,8 +125,8 @@ mod tests {
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
-        assert_eq!(restored.bombs.inferno_fire_zones.active_count(), 1);
-        let zone = &restored.bombs.inferno_fire_zones.active_zones()[0];
+        assert_eq!(restored.weapons.bombs.inferno_fire_zones.active_count(), 1);
+        let zone = &restored.weapons.bombs.inferno_fire_zones.active_zones()[0];
         assert!(zone.upgraded);
         assert_eq!(
             zone.expires_frame,
@@ -138,10 +138,10 @@ mod tests {
     fn absent_suffix_clears_stale_inferno_zones() {
         let mut logic = GameLogic::new();
         logic
-            .bombs.inferno_fire_zones
+            .weapons.bombs.inferno_fire_zones
             .spawn_zone(ObjectId(1), Team::China, Vec3::ZERO, 0, false);
         apply(None, &mut logic).expect("apply");
-        assert_eq!(logic.bombs.inferno_fire_zones.active_count(), 0);
+        assert_eq!(logic.weapons.bombs.inferno_fire_zones.active_count(), 0);
     }
 
     #[test]
@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn malformed_typed_inferno_fire_rejects_before_receiver_mutation() {
         let mut source = GameLogic::new();
-        source.bombs.inferno_fire_zones.spawn_zone(
+        source.weapons.bombs.inferno_fire_zones.spawn_zone(
             ObjectId(1),
             Team::China,
             Vec3::new(40.0, 0.0, 12.0),
@@ -170,7 +170,7 @@ mod tests {
 
         let mut receiving = GameLogic::new();
         receiving
-            .bombs.inferno_fire_zones
+            .weapons.bombs.inferno_fire_zones
             .spawn_zone(ObjectId(2), Team::USA, Vec3::ZERO, 4, false);
         let error = builder
             .restore_from_snapshot(&snapshot, &mut receiving)
@@ -181,9 +181,9 @@ mod tests {
                 .contains("invalid inferno-fire zone state"),
             "{error}"
         );
-        assert_eq!(receiving.bombs.inferno_fire_zones.active_count(), 1);
+        assert_eq!(receiving.weapons.bombs.inferno_fire_zones.active_count(), 1);
         assert_eq!(
-            receiving.bombs.inferno_fire_zones.active_zones()[0].source_object,
+            receiving.weapons.bombs.inferno_fire_zones.active_zones()[0].source_object,
             ObjectId(2)
         );
     }

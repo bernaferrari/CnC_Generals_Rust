@@ -19,16 +19,16 @@ fn pathfinder_grant_does_not_recloak_while_moving() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    pf_tpl.stealth_update = Some(pathfinder_stealth_update());
+    pf_tpl.stealth.stealth_update = Some(pathfinder_stealth_update());
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryPathfinder".into(), pf_tpl);
     let pf = logic
         .create_object("AmericaInfantryPathfinder", Team::USA, Vec3::ZERO)
         .expect("pf");
     {
         let o = logic.host_object_mut(pf).unwrap();
-        o.concealment.innate_stealth = true;
+        o.sensors.concealment.innate_stealth = true;
         o.set_status_stealthed(true);
         o.set_status_moving(true);
         o.set_ai_state(
@@ -38,7 +38,7 @@ fn pathfinder_grant_does_not_recloak_while_moving() {
         );
         o.set_physical_velocity(Vec3::X * 4.);
     }
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         !logic.host_object(pf).unwrap().status.stealthed,
@@ -55,16 +55,16 @@ fn pathfinder_move_order_below_threshold_stays_stealthed() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    pf_tpl.stealth_update = Some(pathfinder_stealth_update());
+    pf_tpl.stealth.stealth_update = Some(pathfinder_stealth_update());
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryPathfinder".into(), pf_tpl);
     let pf = logic
         .create_object("AmericaInfantryPathfinder", Team::USA, Vec3::ZERO)
         .expect("pf");
     {
         let o = logic.host_object_mut(pf).unwrap();
-        o.concealment.innate_stealth = true;
+        o.sensors.concealment.innate_stealth = true;
         o.set_status_stealthed(true);
         o.set_status_moving(true);
         o.set_ai_state(
@@ -74,7 +74,7 @@ fn pathfinder_move_order_below_threshold_stays_stealthed() {
         );
         o.set_physical_velocity(Vec3::X * 2.);
     }
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         logic.host_object(pf).unwrap().status.stealthed,
@@ -91,16 +91,16 @@ fn pathfinder_sliding_stop_above_threshold_destalths() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    pf_tpl.stealth_update = Some(pathfinder_stealth_update());
+    pf_tpl.stealth.stealth_update = Some(pathfinder_stealth_update());
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryPathfinder".into(), pf_tpl);
     let pf = logic
         .create_object("AmericaInfantryPathfinder", Team::USA, Vec3::ZERO)
         .expect("pf");
     {
         let o = logic.host_object_mut(pf).unwrap();
-        o.concealment.innate_stealth = true;
+        o.sensors.concealment.innate_stealth = true;
         o.set_status_stealthed(true);
         o.set_status_moving(false);
         o.set_ai_state(
@@ -111,7 +111,7 @@ fn pathfinder_sliding_stop_above_threshold_destalths() {
         // A completed order can leave the unit sliding above the threshold.
         o.set_physical_velocity(Vec3::X * 4.);
     }
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(
         !logic.host_object(pf).unwrap().status.stealthed,

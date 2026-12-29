@@ -287,7 +287,7 @@ fn set_edit_description(
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
     let default_desc = campaign_save_description(effects).unwrap_or_else(|| {
-        let map = get_global_data().map(|data| data.read().map_name.clone()).unwrap_or_default();
+        let map = get_global_data().map(|data| data.read().files.map_name.clone()).unwrap_or_default();
         normalize_default_save_description_from_map_name(map)
     });
     if default_desc.is_empty() {

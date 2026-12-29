@@ -80,7 +80,7 @@ fn spawn_saved_crate(world: &mut GameLogic, name: &str) -> ObjectId {
     use crate::game_logic::{KindOf, ThingTemplate};
     let mut template = ThingTemplate::new(name);
     template.add_kind_of(KindOf::Crate);
-    world.templates.insert(name.into(), template);
+    world.definitions.templates.insert(name.into(), template);
     world.create_object(name, Team::Neutral, Vec3::ZERO).unwrap()
 }
 

@@ -7,13 +7,13 @@ fn owner() -> GameLogic {
     map.height = 64;
     map.heightmap = vec![0; 4096];
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
         .load_map_data(map);
-    world.session_view.target = Vec3::new(250., 0., 250.);
-    let camera = &mut world.session_view.camera;
+    world.view.session_view.target = Vec3::new(250., 0., 250.);
+    let camera = &mut world.view.session_view.camera;
     camera.rebuild_projection();
     camera
         .constraints
@@ -28,7 +28,7 @@ fn owner() -> GameLogic {
             30.,
             0.,
         ));
-    world.session_view.commit_orbit_pose();
+    world.view.session_view.commit_orbit_pose();
     world
 }
 #[test]
@@ -38,23 +38,23 @@ fn two_wheel_spins_perform_two_complete_setters_even_at_minimum_without_hag_cloc
         let peer = owner();
         let peer_saved = peer.capture_camera_continuation().unwrap();
         world
-            .session_view
+            .view.session_view
             .camera
             .native_camera
             .set_height(initial_goal, 100., 300.);
         let before = serde_json::to_value(
             world
-                .session_view
+                .view.session_view
                 .camera
                 .native_camera
                 .capture_continuation(),
         )
         .unwrap();
-        let zoom = world.session_view.camera.camera_zoom;
+        let zoom = world.view.session_view.camera.camera_zoom;
         world
             .admit_player_camera_wheel(2, &mut ScriptPresentationEffects::default())
             .unwrap();
-        let camera = &world.session_view.camera;
+        let camera = &world.view.session_view.camera;
         assert_eq!(
             camera.native_camera.desired(),
             (initial_goal - 20.).max(100.)
@@ -89,23 +89,23 @@ fn delivered_equal_x_rotation_is_a_setter_but_opposite_held_keys_are_not() {
     let mut world = owner();
     let peer = owner();
     let peer_saved = peer.capture_camera_continuation().unwrap();
-    world.session_view.camera.rotation_registers.begin_scalar(
+    world.view.session_view.camera.rotation_registers.begin_scalar(
         world
-            .session_view
+            .view.session_view
             .camera
             .rotation_registers
             .scalar_start()
             .unwrap_or(0.),
         0.4,
     );
-    world.session_view.camera.rotation =
+    world.view.session_view.camera.rotation =
         crate::presentation_frame::camera::rotation::RotationTiming::historical(
             1.,
-            world.session_view.camera.rotation.ease_in(),
-            world.session_view.camera.rotation.ease_out(),
-            world.session_view.camera.rotation.time,
+            world.view.session_view.camera.rotation.ease_in(),
+            world.view.session_view.camera.rotation.ease_out(),
+            world.view.session_view.camera.rotation.time,
         );
-    world.session_view.camera.camera_zoom_target = Some(1.2);
+    world.view.session_view.camera.camera_zoom_target = Some(1.2);
     let pending = world.capture_camera_continuation().unwrap();
     world
         .admit_player_camera_held_keys(
@@ -123,10 +123,10 @@ fn delivered_equal_x_rotation_is_a_setter_but_opposite_held_keys_are_not() {
         pending,
         "opposite keys never enter setters or cancel motion"
     );
-    let yaw = world.session_view.camera.camera_yaw_radians;
+    let yaw = world.view.session_view.camera.camera_yaw_radians;
     let hag = serde_json::to_vec(
         &world
-            .session_view
+            .view.session_view
             .camera
             .native_camera
             .capture_continuation(),
@@ -135,17 +135,17 @@ fn delivered_equal_x_rotation_is_a_setter_but_opposite_held_keys_are_not() {
     world
         .admit_player_camera_rotation(0., &mut ScriptPresentationEffects::default())
         .unwrap();
-    assert_eq!(world.session_view.camera.camera_yaw_radians, yaw);
-    assert!(!world.session_view.camera.rotation_registers.active());
-    assert!(world.session_view.camera.camera_zoom_target.is_none());
+    assert_eq!(world.view.session_view.camera.camera_yaw_radians, yaw);
+    assert!(!world.view.session_view.camera.rotation_registers.active());
+    assert!(world.view.session_view.camera.camera_zoom_target.is_none());
     assert_eq!(
-        world.session_view.camera.script_camera_shakers[0].elapsed_seconds,
+        world.view.session_view.camera.script_camera_shakers[0].elapsed_seconds,
         1. / 30.
     );
     assert_eq!(
         serde_json::to_vec(
             &world
-                .session_view
+                .view.session_view
                 .camera
                 .native_camera
                 .capture_continuation()
@@ -201,7 +201,7 @@ fn actual_receiving_setter_counts_replay_extracted_cpp_input_branches() {
         };
         let expected_elapsed = (0..expected_builds).fold(0., |elapsed, _| elapsed + 1. / 30.);
         assert_eq!(
-            world.session_view.camera.script_camera_shakers[0].elapsed_seconds, expected_elapsed,
+            world.view.session_view.camera.script_camera_shakers[0].elapsed_seconds, expected_elapsed,
             "{row}"
         );
     }

@@ -20,9 +20,9 @@ fn can_make_hero_maxed_out_at_one() {
         .add_kind_of(KindOf::Hero)
         .set_health(200.0)
         .set_cost(1500, 0);
-    burton.max_simultaneous_of_type = 1;
+    burton.construction.max_simultaneous_of_type = 1;
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryColonelBurton".into(), burton);
 
     let barracks = logic
@@ -42,10 +42,10 @@ fn can_make_hero_maxed_out_at_one() {
     let mut logic2 = GameLogic::new();
     ensure_test_player_for_team(&mut logic2, Team::USA);
     ensure_test_barracks_template(&mut logic2);
-    logic2.templates.insert(
+    logic2.definitions.templates.insert(
         "AmericaInfantryColonelBurton".into(),
         logic
-            .templates
+            .definitions.templates
             .get("AmericaInfantryColonelBurton")
             .unwrap()
             .clone(),
@@ -78,9 +78,9 @@ fn unique_building_max_simultaneous_from_ini_blocks_second() {
         .add_kind_of(KindOf::Structure)
         .set_health(2_000.0)
         .set_cost(2_000, 0);
-    factory.max_simultaneous_of_type = 1;
+    factory.construction.max_simultaneous_of_type = 1;
     logic
-        .templates
+        .definitions.templates
         .insert("TestUniqueWarFactory".into(), factory);
 
     let first =
@@ -111,15 +111,15 @@ fn max_simultaneous_link_key_counts_rebuild_hole() {
     scud.add_kind_of(KindOf::Structure)
         .set_health(4_000.0)
         .set_cost(5_000, 0);
-    scud.max_simultaneous_of_type = 1;
-    scud.max_simultaneous_link_key = Some("Superweapon".into());
-    logic.templates.insert("TestLinkedScud".into(), scud);
+    scud.construction.max_simultaneous_of_type = 1;
+    scud.construction.max_simultaneous_link_key = Some("Superweapon".into());
+    logic.definitions.templates.insert("TestLinkedScud".into(), scud);
 
     let mut hole = ThingTemplate::new("TestLinkedScudHole");
     hole.add_kind_of(KindOf::Structure).set_health(500.0);
-    hole.max_simultaneous_of_type = 1;
-    hole.max_simultaneous_link_key = Some("Superweapon".into());
-    logic.templates.insert("TestLinkedScudHole".into(), hole);
+    hole.construction.max_simultaneous_of_type = 1;
+    hole.construction.max_simultaneous_link_key = Some("Superweapon".into());
+    logic.definitions.templates.insert("TestLinkedScudHole".into(), hole);
 
     // The hole counts toward its owning Player's quota (Player::countExisting).
     let hole_id = logic
@@ -151,7 +151,7 @@ fn can_make_aircraft_blocked_when_airfield_parking_full() {
     af_t.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSAirfield)
         .set_health(2000.0);
-    af_t.parking_place = Some(ParkingPlaceMetadata {
+    af_t.docking.parking_place = Some(ParkingPlaceMetadata {
         num_rows: 2,
         num_cols: 2,
         approach_height: 50.0,
@@ -160,20 +160,20 @@ fn can_make_aircraft_blocked_when_airfield_parking_full() {
         park_in_hangars: true,
         heal_amount_per_second: 10.0,
     });
-    logic.templates.insert("TestAirfield".into(), af_t);
+    logic.definitions.templates.insert("TestAirfield".into(), af_t);
     let mut jet_t = ThingTemplate::new("TestRaptor");
     jet_t
         .add_kind_of(KindOf::Aircraft)
         .set_health(200.0)
         .set_cost(1000, 0);
-    logic.templates.insert("TestRaptor".into(), jet_t);
+    logic.definitions.templates.insert("TestRaptor".into(), jet_t);
 
     let af = logic
         .create_object("TestAirfield", Team::USA, glam::Vec3::ZERO)
         .expect("af");
     // Force Airfield building type.
     if let Some(o) = logic.host_object_mut(af) {
-        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
+        o.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
     }
     assert_eq!(logic.can_make_unit(af, "TestRaptor"), CANMAKE_OK);
 
@@ -215,7 +215,7 @@ fn can_make_aircraft_blocked_when_airfield_parking_full() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSAirfield)
         .set_health(2000.0);
-    queue_only_airfield.parking_place = Some(ParkingPlaceMetadata {
+    queue_only_airfield.docking.parking_place = Some(ParkingPlaceMetadata {
         num_rows: 3,
         num_cols: 3,
         approach_height: 50.0,
@@ -225,7 +225,7 @@ fn can_make_aircraft_blocked_when_airfield_parking_full() {
         heal_amount_per_second: 10.0,
     });
     logic
-        .templates
+        .definitions.templates
         .insert("TestQueuePriorityAirfield".into(), queue_only_airfield);
     let queued_airfield = logic
         .create_object(
@@ -235,7 +235,7 @@ fn can_make_aircraft_blocked_when_airfield_parking_full() {
         )
         .expect("queue-priority airfield");
     if let Some(object) = logic.host_object_mut(queued_airfield) {
-        object.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
+        object.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
     }
     for _ in 0..DEFAULT_PRODUCTION_QUEUE_LIMIT {
         assert!(logic.enqueue_production(queued_airfield, "TestRaptor".into()));
@@ -248,11 +248,11 @@ fn can_make_aircraft_blocked_when_airfield_parking_full() {
 
     let queue_state = |world: &GameLogic| {
         let queue = &world.host_object(queued_airfield).unwrap()
-            .building_data.as_ref().unwrap().production_queue;
+            .work.building_data.as_ref().unwrap().production_queue;
         (queue.len(), queue[0].construction_frames)
     };
     let reserved_exits = |world: &GameLogic| {
-        world.airfields.parking.stalls(queued_airfield).unwrap()
+        world.logistics.airfields.parking.stalls(queued_airfield).unwrap()
             .iter()
             .filter(|space| space.reserved_for_exit)
             .count()
@@ -274,7 +274,7 @@ fn can_make_aircraft_blocked_when_airfield_parking_full() {
     assert_eq!(reserved_exits(&logic), paid_reservations - 1);
     assert_eq!(
         logic.get_player(0).unwrap().resources.supplies,
-        paid_cash + logic.templates["TestRaptor"].build_cost.supplies,
+        paid_cash + logic.definitions.templates["TestRaptor"].construction.build_cost.supplies,
     );
 }
 
@@ -336,7 +336,7 @@ fn can_make_unit_gates_prereq_money_queue_disabled() {
     veh.add_kind_of(KindOf::Vehicle)
         .set_health(100.0)
         .set_cost(200, 0);
-    logic.templates.insert("TestVehicleUnit".into(), veh);
+    logic.definitions.templates.insert("TestVehicleUnit".into(), veh);
     assert_eq!(
         logic.can_make_unit(barracks, "TestVehicleUnit"),
         CANMAKE_NO_PREREQ
@@ -366,7 +366,7 @@ fn can_make_unit_missing_or_dead_producer_is_no_prereq() {
         CANMAKE_NO_PREREQ
     );
     if let Some(o) = logic.host_object_mut(barracks) {
-        o.health.current = 0.0;
+        o.active_body_ledger.health.current = 0.0;
     }
     assert_eq!(
         logic.can_make_unit(barracks, "TestInfantry"),
@@ -391,8 +391,8 @@ fn can_make_unit_reports_disabled_and_maxed_before_prereq() {
         .expect("barracks");
 
     // Missing prereq + disabled factory → FACTORY_IS_DISABLED (C++ order).
-    if let Some(tmpl) = logic.templates.get_mut("TestInfantry") {
-        tmpl.buildable_status =
+    if let Some(tmpl) = logic.definitions.templates.get_mut("TestInfantry") {
+        tmpl.construction.buildable_status =
             crate::game_logic::host_production_buildable_command_residual::BSTATUS_NO;
     }
     if let Some(o) = logic.host_object_mut(barracks) {
@@ -407,8 +407,8 @@ fn can_make_unit_reports_disabled_and_maxed_before_prereq() {
     }
 
     // Missing prereq + maxed → MAXED_OUT (C++ does maxed before isPossibleToMakeUnit).
-    if let Some(tmpl) = logic.templates.get_mut("TestInfantry") {
-        tmpl.max_simultaneous_of_type = 1;
+    if let Some(tmpl) = logic.definitions.templates.get_mut("TestInfantry") {
+        tmpl.construction.max_simultaneous_of_type = 1;
     }
     let _ = logic.create_object("TestInfantry", Team::USA, glam::Vec3::new(10.0, 0.0, 0.0));
     assert_eq!(
@@ -417,9 +417,9 @@ fn can_make_unit_reports_disabled_and_maxed_before_prereq() {
     );
 
     // TECHTREE leftover override NO gates live can_make (no factory disable/maxed).
-    if let Some(tmpl) = logic.templates.get_mut("TestInfantry") {
-        tmpl.max_simultaneous_of_type = 0;
-        tmpl.buildable_status =
+    if let Some(tmpl) = logic.definitions.templates.get_mut("TestInfantry") {
+        tmpl.construction.max_simultaneous_of_type = 0;
+        tmpl.construction.buildable_status =
             crate::game_logic::host_production_buildable_command_residual::BSTATUS_YES;
     }
     logic.set_buildable_status_override("TestInfantry", 2);

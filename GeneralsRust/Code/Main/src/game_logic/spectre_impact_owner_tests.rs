@@ -9,7 +9,7 @@ fn loaded(raw: u8) -> GameLogic {
     map.height = 8;
     map.heightmap = vec![raw; 64];
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()

@@ -532,10 +532,10 @@ impl CnCGameEngine {
         // Recorder lifecycle remains a distinct capability, not
         // equivalent to the receiving GameMode enum at start/stop boundaries.
         self.game_logic
-            .replay_pending
+            .timing.replay_pending
             .recorder_owned()
             .is_playback()
-            && self.ui_manager.replay_camera_preferences().1
+            && self.control.ui_manager.replay_camera_preferences().1
             && self.receiving_observer_look_at_player() == Some(player_index)
     }
 }
@@ -1120,22 +1120,22 @@ impl CnCGameEngine {
     pub(super) fn reconcile_camera_cursor_after_restore(&mut self) {
         // Modal/shell policy belongs to the receiving UI. Invalidate only the
         // presentation cache so its next world-cursor observation can reapply.
-        if self.shell_menu_active || self.quit_menu_host_active || self.popup_host_pause_owned {
-            self.last_context_cursor = None;
-            self.look_at_modes.letterbox_os_cursor_hidden = false;
+        if self.shell.shell_menu_active || self.pause.quit_menu_host_active || self.pause.popup_host_pause_owned {
+            self.pointer.last_context_cursor = None;
+            self.camera.look_at_modes.letterbox_os_cursor_hidden = false;
             return;
         }
-        self.window
-            .set_cursor_visible(!self.look_at_modes.letterbox_os_cursor_hidden);
-        let icon = if self.look_at_modes.mouse_locked {
+        self.application.window
+            .set_cursor_visible(!self.camera.look_at_modes.letterbox_os_cursor_hidden);
+        let icon = if self.camera.look_at_modes.mouse_locked {
             winit::window::CursorIcon::AllScroll
         } else {
-            self.last_context_cursor
+            self.pointer.last_context_cursor
                 .and_then(super::camera_continuation::cursor_presentation)
                 .map(|(_, icon)| icon)
                 .unwrap_or(winit::window::CursorIcon::Default)
         };
-        self.window.set_cursor(icon);
+        self.application.window.set_cursor(icon);
     }
 }
 

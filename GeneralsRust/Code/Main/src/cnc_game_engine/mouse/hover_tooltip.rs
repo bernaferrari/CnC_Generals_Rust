@@ -15,7 +15,7 @@ impl CnCGameEngine {
         let mut facts = ReceivingMouseoverFacts {
             multiplayer: self
                 .game_logic
-                .replay_pending
+                .timing.replay_pending
                 .recorder_owned()
                 .is_multiplayer_for_game_mode(match self.game_logic.game_mode() {
                     crate::game_logic::GameMode::SinglePlayer => 0,
@@ -41,7 +41,7 @@ impl CnCGameEngine {
             .get(&local_id)
             .ok_or("native hover local player absent")?;
         let ui = self
-            .game_client
+            .control.game_client
             .in_game_ui_subsystem()
             .ok_or("native hover has no receiving UI")?;
         let entry = ui
@@ -81,18 +81,18 @@ impl CnCGameEngine {
             let friendly = allied || !local.is_alive || local.is_observer;
             let hidden_garrison = player.is_some()
                 && object
-                    .building_data
+                    .work.building_data
                     .as_ref()
                     .is_some_and(|data| data.hide_garrisoned_state)
                 && !allied;
             let apparent_id = if hidden_garrison {
-                let data = object.building_data.as_ref().expect("checked building");
+                let data = object.work.building_data.as_ref().expect("checked building");
                 if data.original_team.is_none() {
                     return Err("hidden garrison lacks original owner admission".into());
                 }
                 data.original_garrison_player_id
             } else if object.status.disguised && !friendly {
-                object.disguise.shown_player_id
+                object.sensors.disguise.shown_player_id
             } else {
                 object.owner_player_id
             };
@@ -121,7 +121,7 @@ impl CnCGameEngine {
             let mut names = std::collections::HashMap::new();
             let template = if object.status.disguised && !friendly {
                 let name = object
-                    .disguise.shown_template
+                    .sensors.disguise.shown_template
                     .as_ref()
                     .ok_or("disguised hover lacks copied template")?;
                 self.game_logic

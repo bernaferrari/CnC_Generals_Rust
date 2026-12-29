@@ -17,7 +17,7 @@ const CAPTURE_CHANNEL_COMPLETE_EPSILON: f32 = 0.000_1;
 fn same_live_object_birth(world: &GameLogic, id: ObjectId, birth: &std::sync::Weak<()>) -> bool {
     world.objects.get(&id).is_some_and(|object| {
         birth.ptr_eq(&std::sync::Arc::downgrade(
-            &object.visual_draw_identity_token,
+            &object.display.visual_draw_identity_token,
         ))
     })
 }
@@ -48,7 +48,7 @@ impl GameLogic {
         dt: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let tree_move_frame = self.frame;
+        let tree_move_frame = self.timing.frame;
         // Object::set_ai_state records DockUpdate's synchronous cancellation
         // callback as an epoch. Reconcile it at this regular mutable world
         // update boundary so a retasked active docker is released even when
@@ -58,8 +58,8 @@ impl GameLogic {
         self.update_laser_guided_channels_with_effects(dt, effects);
         self.expire_disable_fx(effects);
 
-        let has_any_ability_channels = self.unit_abilities.hero_abilities.has_any_ability_channels();
-        let has_any_pending_special = !self.tactical_powers.pending_special_abilities.is_empty();
+        let has_any_ability_channels = self.special_ops.unit_abilities.hero_abilities.has_any_ability_channels();
+        let has_any_pending_special = !self.special_ops.tactical_powers.pending_special_abilities.is_empty();
         for &object_id in object_ids {
             let Some(object) = self.objects.get(&object_id).filter(|object| object.is_alive()) else {
                 continue;
@@ -71,10 +71,10 @@ impl GameLogic {
             if state == AIState::Idle
                 && !has_any_ability_channels
                 && !has_any_pending_special
-                && object.interactions.hacker_disable_channel.is_none()
+                && object.abilities.interactions.hacker_disable_channel.is_none()
                 && !object.has_guard_quick_exit_overlay()
                 && object.unit_ai_runtime.quick_exit_deadline().is_none()
-                && object.thing().template.supply_truck_metadata.is_none()
+                && object.thing().template.docking.supply_truck_metadata.is_none()
             {
                 continue;
             }
@@ -95,19 +95,19 @@ impl GameLogic {
             let has_quick_exit = object.unit_ai_runtime.quick_exit_deadline().is_some();
             let has_ability_channel = has_any_ability_channels
                 || has_any_pending_special
-                || object.interactions.hacker_disable_channel.is_some();
+                || object.abilities.interactions.hacker_disable_channel.is_some();
             let snapshot = (
                 state,
                 object.team,
                 object.owner_player_id,
                 object.get_position(),
-                object.target,
+                object.targeting.target,
                 object.active_guard_target(),
                 if needs_can_move { object.can_move() } else { false },
                 needs_attack && object.can_attack(),
-                object.health.current,
-                object.health.maximum,
-                object.selection_radius,
+                object.active_body_ledger.health.current,
+                object.active_body_ledger.health.maximum,
+                object.display.selection_radius,
             );
 
             let (

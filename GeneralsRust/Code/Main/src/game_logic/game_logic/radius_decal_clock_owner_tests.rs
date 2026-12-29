@@ -149,7 +149,7 @@ End
         )
         .expect("receiving Object admission");
     let definition = world
-        .object_content.receiving_object_definitions
+        .definitions.object_content.receiving_object_definitions
         .as_ref()
         .unwrap()
         .get("GLAScudStormClockOwnerProbe")
@@ -161,14 +161,14 @@ End
             .any(|module| module.class_name == "RadiusDecalUpdate")
     );
     assert_eq!(
-        world.templates["GLAScudStormClockOwnerProbe"]
-            .primary_weapon_name
+        world.definitions.templates["GLAScudStormClockOwnerProbe"]
+            .weapons.primary_weapon_name
             .as_deref(),
         Some("RadiusClockOwnerGun")
     );
     assert!(
-        world.templates["RadiusClockOwnerTarget"]
-            .primary_weapon
+        world.definitions.templates["RadiusClockOwnerTarget"]
+            .weapons.primary_weapon
             .is_none()
     );
     // This world owns the real weapon rows used by can_attack and firing;
@@ -202,14 +202,14 @@ End
         world
             .host_object(source)
             .unwrap()
-            .appearance.radius_decal_update
+            .display.appearance.radius_decal_update
             .is_some()
     );
     assert_eq!(
         world
             .host_object(source)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .unwrap()
             .damage,
@@ -217,10 +217,10 @@ End
     );
     // ActiveBody's C++ default InitialHealth is zero; this scenario explicitly
     // authors a live, completed attacker rather than relying on a fixture fallback.
-    assert_eq!(world.host_object(source).unwrap().health.current, 100.0);
+    assert_eq!(world.host_object(source).unwrap().active_body_ledger.health.current, 100.0);
     assert!(world.host_object(source).unwrap().can_attack());
     {
-        let current_frame = world.frame;
+        let current_frame = world.timing.frame;
         let (object, attack_events) = world.host_object_and_attack_events_mut(source).unwrap();
         object.attack_target(
             target,
@@ -234,7 +234,7 @@ End
     let decal = &world
         .host_object(source)
         .unwrap()
-        .appearance.radius_decal_update
+        .display.appearance.radius_decal_update
         .as_ref()
         .unwrap()
         .delivery_decal;
@@ -255,7 +255,7 @@ fn opacity(world: &GameLogic, id: ObjectId) -> f32 {
     let state = world
         .host_object(id)
         .unwrap()
-        .appearance.radius_decal_update
+        .display.appearance.radius_decal_update
         .as_ref()
         .unwrap();
     assert!(
@@ -265,10 +265,10 @@ fn opacity(world: &GameLogic, id: ObjectId) -> f32 {
     state.delivery_decal.opacity
 }
 fn ordinary(world: &mut GameLogic, before: u32) {
-    assert_eq!(world.frame, before);
+    assert_eq!(world.timing.frame, before);
     world.tick_logic_frame(LOGIC_FRAME_TIMESTEP, None, Some(1));
     assert_eq!(
-        world.frame,
+        world.timing.frame,
         before + 1,
         "exact one ordinary simulation frame"
     );
@@ -323,12 +323,12 @@ fn radius_decal_same_owner_clock_control_and_real_stop_kill() {
             let rd = world
                 .host_object(id)
                 .unwrap()
-                .appearance.radius_decal_update
+                .display.appearance.radius_decal_update
                 .as_ref()
                 .unwrap();
             assert!(!rd.awake && rd.delivery_decal.is_empty());
             assert!(rd.kill_when_no_longer_attacking);
-            assert_eq!(world.behavior_modules.radius_decal_update_reg.attack_kills, 1);
+            assert_eq!(world.behavior.behavior_modules.radius_decal_update_reg.attack_kills, 1);
         },
     );
 }
@@ -361,7 +361,7 @@ fn actual_decal_and_horde_updates_read_only_the_driving_icon_policy() {
                 let mut world = GameLogic::new();
                 let mut template = ThingTemplate::new("OwnedIconPolicyProbe");
                 template.set_health(100.0).add_kind_of(KindOf::Vehicle);
-                world.templates.insert(template.name.clone(), template);
+                world.definitions.templates.insert(template.name.clone(), template);
                 let id = world
                     .create_object("OwnedIconPolicyProbe", Team::China, Vec3::ZERO)
                     .unwrap();
@@ -372,7 +372,7 @@ fn actual_decal_and_horde_updates_read_only_the_driving_icon_policy() {
                     Vec3::ZERO,
                     0,
                 );
-                world.host_object_mut(id).unwrap().appearance.radius_decal_update = Some(Box::new(data));
+                world.host_object_mut(id).unwrap().display.appearance.radius_decal_update = Some(Box::new(data));
                 (world, id)
             }
             let (mut a, aid) = owner();
@@ -385,12 +385,12 @@ fn actual_decal_and_horde_updates_read_only_the_driving_icon_policy() {
                 (&mut a, aid, !foreign_policy),
                 (&mut b, bid, foreign_policy),
             ] {
-                world.frame = 3;
+                world.timing.frame = 3;
                 world.update_radius_decal_update();
                 let opacity = world
                     .host_object(id)
                     .unwrap()
-                    .appearance.radius_decal_update
+                    .display.appearance.radius_decal_update
                     .as_ref()
                     .unwrap()
                     .delivery_decal
@@ -418,7 +418,7 @@ fn actual_decal_and_horde_updates_read_only_the_driving_icon_policy() {
             let retained = b
                 .host_object(bid)
                 .unwrap()
-                .appearance.radius_decal_update
+                .display.appearance.radius_decal_update
                 .as_ref()
                 .unwrap()
                 .delivery_decal
@@ -428,7 +428,7 @@ fn actual_decal_and_horde_updates_read_only_the_driving_icon_policy() {
             assert_eq!(
                 b.host_object(bid)
                     .unwrap()
-                    .appearance.radius_decal_update
+                    .display.appearance.radius_decal_update
                     .as_ref()
                     .unwrap()
                     .delivery_decal

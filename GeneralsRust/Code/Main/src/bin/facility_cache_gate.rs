@@ -8,9 +8,9 @@ fn main() {
     let mut cc = ThingTemplate::new("CacheCC");
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter);
-    a.templates.insert("CacheCC".into(), cc.clone());
+    a.definitions.templates.insert("CacheCC".into(), cc.clone());
     a.invalidate_build_facility_template_names_cache();
-    b.templates.insert("CacheCC".into(), cc);
+    b.definitions.templates.insert("CacheCC".into(), cc);
     b.invalidate_build_facility_template_names_cache();
 
     let first_a = a.build_facility_template_names();
@@ -24,7 +24,7 @@ fn main() {
     let first_b = b.build_facility_template_names();
     assert!(first_b.contains("cachecc"));
 
-    a.templates.clear();
+    a.definitions.templates.clear();
     a.invalidate_build_facility_template_names_cache();
     let after = a.build_facility_template_names();
     assert!(

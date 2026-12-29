@@ -12,28 +12,28 @@ fn tunnel_occupants_do_not_garrison_fire() {
     use crate::game_logic::{ContainAdmission, ContainModuleKind, ContainModuleMetadata};
     let mut logic = GameLogic::new();
     logic
-        .players
+        .roster.players
         .insert(0, Player::new(0, Team::GLA, "GLA", true));
     let mut tunnel_t = ThingTemplate::new("GLATunnelNetwork");
     // Retail GLATunnelNetwork authors Body/Contain = TunnelContain.
-    tunnel_t.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
+    tunnel_t.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
     tunnel_t
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(1000.0);
-    tunnel_t.contain_module = ContainModuleMetadata {
+    tunnel_t.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Tunnel,
         slots: Some(10),
         admission: ContainAdmission::InfantryOrVehicle,
         ..ContainModuleMetadata::default()
     };
-    logic.templates.insert("GLATunnelNetwork".into(), tunnel_t);
+    logic.definitions.templates.insert("GLATunnelNetwork".into(), tunnel_t);
     logic
-        .templates
+        .definitions.templates
         .insert("GLARebel".into(), infantry_template("GLARebel"));
     logic
-        .templates
+        .definitions.templates
         .insert("UsaRanger".into(), infantry_template("UsaRanger"));
 
     let tunnel = logic
@@ -66,11 +66,11 @@ fn tunnel_occupants_do_not_garrison_fire() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        r.target = Some(tunnel);
+        r.targeting.target = Some(tunnel);
     }
     let _ = logic.update_support_states(&[rebel], 1.0 / 30.0);
     let after_enter = logic.host_object(rebel).unwrap();
-    assert_eq!(after_enter.contained_by, Some(tunnel));
+    assert_eq!(after_enter.transit.contained_by, Some(tunnel));
     assert_eq!(
         after_enter.ai_state(),
         AIState::Docked,
@@ -80,10 +80,10 @@ fn tunnel_occupants_do_not_garrison_fire() {
     let enemy = logic
         .create_object("UsaRanger", Team::USA, Vec3::new(20.0, 0.0, 0.0))
         .unwrap();
-    let hp_before = logic.host_object(enemy).unwrap().health.current;
+    let hp_before = logic.host_object(enemy).unwrap().active_body_ledger.health.current;
     logic.set_current_frame(30);
     logic.try_garrison_fire(rebel);
-    let hp_after = logic.host_object(enemy).unwrap().health.current;
+    let hp_after = logic.host_object(enemy).unwrap().active_body_ledger.health.current;
     assert!(
         (hp_after - hp_before).abs() < 0.01,
         "tunnel occupants must not fire as garrison (before={hp_before} after={hp_after})"
@@ -91,7 +91,7 @@ fn tunnel_occupants_do_not_garrison_fire() {
     assert_eq!(logic.garrison_fires(), 0);
 
     // Defense: even a wrongly stamped Garrisoned occupant stays silent.
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(r) = logic.host_object_mut(rebel) {
         r.set_ai_state(
             AIState::Garrisoned,
@@ -100,7 +100,7 @@ fn tunnel_occupants_do_not_garrison_fire() {
         );
     }
     logic.try_garrison_fire(rebel);
-    let hp_forced = logic.host_object(enemy).unwrap().health.current;
+    let hp_forced = logic.host_object(enemy).unwrap().active_body_ledger.health.current;
     assert!(
         (hp_forced - hp_before).abs() < 0.01,
         "try_garrison_fire must refuse TunnelContain"
@@ -111,18 +111,18 @@ fn tunnel_occupants_do_not_garrison_fire() {
 #[test]
 fn firebase_does_not_spawn_garrison_gun() {
     let mut logic = GameLogic::new();
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "AmericaFireBase".into(),
         garrison_template("AmericaFireBase", false, false),
     );
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaRanger".into(), infantry_template("AmericaRanger"));
     logic
-        .templates
+        .definitions.templates
         .insert("GLARebel".into(), infantry_template("GLARebel"));
     logic
-        .templates
+        .definitions.templates
         .insert("GarrisonGun".into(), garrison_gun_template());
 
     let fb = logic
@@ -130,8 +130,8 @@ fn firebase_does_not_spawn_garrison_gun() {
         .unwrap();
     {
         let b = logic.host_object_mut(fb).unwrap();
-        if b.building_data.is_none() {
-            b.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
+        if b.work.building_data.is_none() {
+            b.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
                 crate::game_logic::BuildingType::Bunker,
             )));
         }
@@ -169,7 +169,7 @@ fn firebase_does_not_spawn_garrison_gun() {
     assert!(logic.garrison_fires() > 0);
     let guns = logic
         .host_object(fb)
-        .and_then(|c| c.building_data.as_ref())
+        .and_then(|c| c.work.building_data.as_ref())
         .map(|bd| {
             bd.garrison_guns
                 .iter()
@@ -181,7 +181,7 @@ fn firebase_does_not_spawn_garrison_gun() {
     let spawned = logic
         .objects
         .registered_values()
-        .filter(|o| o.template_name == "GarrisonGun")
+        .filter(|o| o.identity.template_name == "GarrisonGun")
         .count();
     assert_eq!(spawned, 0, "no GarrisonGun object at Fire Base stations");
     let _ = enemy;
@@ -192,18 +192,18 @@ fn firebase_does_not_spawn_garrison_gun() {
 fn poison_garrison_shot_skips_muzzle_flash() {
     use crate::game_logic::host_enum_table_residual::MC_BIT_FIRING_A;
     let mut logic = GameLogic::new();
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "CivBunker".into(),
         garrison_template("CivBunker", false, true),
     );
     let mut toxin = infantry_template("GLAToxinRebel");
     toxin.set_primary_weapon_name("ToxinTruckGun");
-    logic.templates.insert("GLAToxinRebel".into(), toxin);
+    logic.definitions.templates.insert("GLAToxinRebel".into(), toxin);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaRanger".into(), infantry_template("AmericaRanger"));
     logic
-        .templates
+        .definitions.templates
         .insert("GarrisonGun".into(), garrison_gun_template());
 
     let bunker = logic
@@ -211,8 +211,8 @@ fn poison_garrison_shot_skips_muzzle_flash() {
         .unwrap();
     {
         let b = logic.host_object_mut(bunker).unwrap();
-        if b.building_data.is_none() {
-            b.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
+        if b.work.building_data.is_none() {
+            b.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
                 crate::game_logic::BuildingType::Bunker,
             )));
         }
@@ -255,7 +255,7 @@ fn poison_garrison_shot_skips_muzzle_flash() {
     assert!(logic.garrison_fires() > 0);
     let gun_id = logic
         .host_object(bunker)
-        .and_then(|c| c.building_data.as_ref())
+        .and_then(|c| c.work.building_data.as_ref())
         .and_then(|bd| bd.garrison_guns.iter().find_map(|g| g.drawable_id));
     let Some(gid) = gun_id else {
         panic!("enclosing bunker must still spawn GarrisonGun");
@@ -273,18 +273,18 @@ fn poison_garrison_shot_skips_muzzle_flash() {
 #[test]
 fn garrison_gun_aims_at_occupant_target() {
     let mut logic = GameLogic::new();
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "CivBunker".into(),
         garrison_template("CivBunker", false, true),
     );
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaRanger".into(), infantry_template("AmericaRanger"));
     logic
-        .templates
+        .definitions.templates
         .insert("GLARebel".into(), infantry_template("GLARebel"));
     logic
-        .templates
+        .definitions.templates
         .insert("GarrisonGun".into(), garrison_gun_template());
 
     let bunker = logic
@@ -292,8 +292,8 @@ fn garrison_gun_aims_at_occupant_target() {
         .unwrap();
     {
         let b = logic.host_object_mut(bunker).unwrap();
-        if b.building_data.is_none() {
-            b.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
+        if b.work.building_data.is_none() {
+            b.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
                 crate::game_logic::BuildingType::Bunker,
             )));
         }
@@ -331,7 +331,7 @@ fn garrison_gun_aims_at_occupant_target() {
     assert!(logic.garrison_fires() > 0);
     let gun_id = logic
         .host_object(bunker)
-        .and_then(|c| c.building_data.as_ref())
+        .and_then(|c| c.work.building_data.as_ref())
         .and_then(|bd| bd.garrison_guns.iter().find_map(|g| g.drawable_id));
     let Some(gid) = gun_id else {
         panic!("enclosing bunker must spawn GarrisonGun");
@@ -350,16 +350,16 @@ fn garrison_gun_aims_at_occupant_target() {
 fn partial_exit_recalcs_hide_garrisoned_state() {
     // C++ GarrisonContain::onRemoving always recals hide.
     let mut logic = GameLogic::new();
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "CivBunker".into(),
         garrison_template("CivBunker", false, true),
     );
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaRanger".into(), infantry_template("AmericaRanger"));
     let mut ninja = infantry_template("JapanNinja");
     ninja.add_kind_of(KindOf::StealthGarrison);
-    logic.templates.insert("JapanNinja".into(), ninja);
+    logic.definitions.templates.insert("JapanNinja".into(), ninja);
 
     let bunker = logic
         .create_object("CivBunker", Team::Neutral, Vec3::ZERO)
@@ -394,7 +394,7 @@ fn partial_exit_recalcs_hide_garrisoned_state() {
         !logic
             .host_object(bunker)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .hide_garrisoned_state,
@@ -406,7 +406,7 @@ fn partial_exit_recalcs_hide_garrisoned_state() {
         logic
             .host_object(bunker)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .hide_garrisoned_state,
@@ -417,16 +417,16 @@ fn partial_exit_recalcs_hide_garrisoned_state() {
 #[test]
 fn occupant_death_recalcs_hide_garrisoned_state() {
     let mut logic = GameLogic::new();
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "CivBunker".into(),
         garrison_template("CivBunker", false, true),
     );
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaRanger".into(), infantry_template("AmericaRanger"));
     let mut ninja = infantry_template("JapanNinja");
     ninja.add_kind_of(KindOf::StealthGarrison);
-    logic.templates.insert("JapanNinja".into(), ninja);
+    logic.definitions.templates.insert("JapanNinja".into(), ninja);
 
     let bunker = logic
         .create_object("CivBunker", Team::Neutral, Vec3::ZERO)
@@ -463,7 +463,7 @@ fn occupant_death_recalcs_hide_garrisoned_state() {
         logic
             .host_object(bunker)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .hide_garrisoned_state,
@@ -477,20 +477,20 @@ fn player_who_entered_pulses_one_frame() {
 
     let mut logic = GameLogic::new();
     logic
-        .players
+        .roster.players
         .insert(0, Player::new(0, Team::USA, "PlyrAmerica", true));
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "CivBunker".into(),
         garrison_template("CivBunker", false, true),
     );
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaRanger".into(), infantry_template("AmericaRanger"));
     let bunker = logic
         .create_object("CivBunker", Team::Neutral, Vec3::ZERO)
         .unwrap();
     if let Some(b) = logic.host_object_mut(bunker) {
-        b.name = "NamedBunker".into();
+        b.identity.name = "NamedBunker".into();
     }
     let ranger_id = logic
         .create_object("AmericaRanger", Team::USA, Vec3::new(2.0, 0.0, 0.0))
@@ -510,7 +510,7 @@ fn player_who_entered_pulses_one_frame() {
     logic.stamp_player_who_entered(bunker, ranger_id);
     logic.inject_host_script_query_snapshot();
     assert_eq!(
-        gamelogic::scripting::HostScriptQuery::of(&logic.world_services).host_building_entered_by_player("NamedBunker", "PlyrAmerica"),
+        gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_building_entered_by_player("NamedBunker", "PlyrAmerica"),
         Some(true),
         "enter frame must pulse BUILDING_ENTERED"
     );
@@ -521,7 +521,7 @@ fn player_who_entered_pulses_one_frame() {
     let _ = logic.update_support_states(&[bunker, ranger_id], 1.0 / 30.0);
     logic.inject_host_script_query_snapshot();
     assert_eq!(
-        gamelogic::scripting::HostScriptQuery::of(&logic.world_services).host_building_entered_by_player("NamedBunker", "PlyrAmerica"),
+        gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_building_entered_by_player("NamedBunker", "PlyrAmerica"),
         Some(false),
         "next OpenContain::update must clear the pulse even while occupied"
     );

@@ -154,7 +154,7 @@ impl MapSelectMenu {
                 let mut data = data.write();
                 data.pending_file = pending.clone();
             }
-            runtime_global_data::write().pending_file = pending;
+            runtime_global_data::write().files.pending_file = pending;
         }
         queue_shell_reverse_animate_window(effects);
     }

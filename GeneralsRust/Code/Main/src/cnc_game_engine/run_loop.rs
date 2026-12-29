@@ -210,7 +210,7 @@ impl WindowFrames {
                     ww3d_elapsed,
                     update_elapsed,
                     render_elapsed,
-                    engine.startup_last_reported_progress * 100.0
+                    engine.startup.last_reported_progress * 100.0
                 );
                 self.last_slow_frame_log = Some(frame_started);
             }
@@ -220,8 +220,8 @@ impl WindowFrames {
                 info!(
                     "Render health: ok (state={:?}, render_items={}, no slow frames >120ms in last 5s, startup_progress={:.0}%)",
                     engine.get_state(),
-                    engine.render_pipeline.debug_render_item_count(),
-                    engine.startup_last_reported_progress * 100.0
+                    engine.render.render_pipeline.debug_render_item_count(),
+                    engine.startup.last_reported_progress * 100.0
                 );
             } else {
                 info!(
@@ -232,8 +232,8 @@ impl WindowFrames {
                     self.slow.update,
                     self.slow.render,
                     engine.get_state(),
-                    engine.render_pipeline.debug_render_item_count(),
-                    engine.startup_last_reported_progress * 100.0
+                    engine.render.render_pipeline.debug_render_item_count(),
+                    engine.startup.last_reported_progress * 100.0
                 );
             }
             self.slow = SlowFrames::default();
@@ -262,7 +262,7 @@ impl WindowFrames {
                 bridge.publish_status(&snapshot);
             }
             if engine.take_runtime_host_pending_capture() {
-                bridge.force_capture_request(&engine.ww3d);
+                bridge.force_capture_request(&engine.render.ww3d);
             }
         }
 
@@ -289,7 +289,7 @@ impl WindowFrames {
 
         let render_started = Instant::now();
         let render_frame = render_frame
-            && (runtime_headless_mode || film.is_some() || engine.render_limit.due(started))
+            && (runtime_headless_mode || film.is_some() || engine.clock.render_limit.due(started))
             && engine.should_present_w3d_frame();
         if render_frame {
             if dfn < 15 || (dfn < 50 && matches!(engine.get_state(), GameState::Menu)) {
@@ -303,7 +303,7 @@ impl WindowFrames {
                     // still uses capture to publish a live frame.
                     if !runtime_headless_mode
                         && let Some(bridge) = runtime_host_bridge.as_mut()
-                        && let Some(output) = engine.render_pipeline.last_window_frame_output()
+                        && let Some(output) = engine.render.render_pipeline.last_window_frame_output()
                     {
                         bridge.note_windowed_gpu_frame(output);
                     }
@@ -342,7 +342,7 @@ impl WindowFrames {
         if should_exit_for_smoke_test(
             smoke_test,
             engine.get_state(),
-            engine.startup_last_reported_progress,
+            engine.startup.last_reported_progress,
             engine.is_state_change_pending(GameState::Exiting),
         ) {
             info!("Smoke test reached main menu; exiting successfully");
@@ -359,10 +359,10 @@ impl WindowFrames {
             snapshot.host_render_ms = render_elapsed.as_secs_f32() * 1000.0;
             if !runtime_headless_mode {
                 snapshot.present_period_ms = engine
-                    .render_limit.period()
+                    .clock.render_limit.period()
                     .map(|period| period.as_secs_f32() * 1000.0);
             }
-            bridge.publish_runtime(&engine.ww3d, &snapshot);
+            bridge.publish_runtime(&engine.render.ww3d, &snapshot);
         }
         Ok(())
     }
@@ -671,7 +671,7 @@ pub async fn run_cnc_game_with_archive_images(
                                 let mut new_engine = Box::new(new_engine);
                                 #[cfg(gpui_menu_native)]
                                 if poll_for_gpui_menu {
-                                    new_engine.gpui_menu = Some(super::gpui_menu_host::GpuiMenuHost::new(
+                                    new_engine.application.gpui_menu = Some(super::gpui_menu_host::GpuiMenuHost::new(
                                         application_services.user_data_root(),
                                     ));
                                 }
@@ -685,7 +685,7 @@ pub async fn run_cnc_game_with_archive_images(
                                 startup_focus = None;
                                 if let Some(bridge) = runtime_host_bridge.as_mut() {
                                     let snapshot = new_engine.runtime_host_status_snapshot();
-                                    bridge.publish_runtime(&new_engine.ww3d, &snapshot);
+                                    bridge.publish_runtime(&new_engine.render.ww3d, &snapshot);
                                 }
                                 *services = Some(application_services);
                                 *engine = Some(new_engine);
@@ -697,7 +697,7 @@ pub async fn run_cnc_game_with_archive_images(
                                     let drain_deadline =
                                         Instant::now() + Duration::from_secs(180);
                                     while matches!(
-                                        eng.startup_load_state,
+                                        eng.startup.load_state,
                                         super::StartupLoadState::InProgress { .. }
                                     ) && Instant::now() < drain_deadline
                                     {
@@ -716,7 +716,7 @@ pub async fn run_cnc_game_with_archive_images(
                                 if matches!(
                                     engine
                                         .as_ref()
-                                        .map(|e| &e.startup_load_state),
+                                        .map(|e| &e.startup.load_state),
                                     Some(super::StartupLoadState::InProgress { .. })
                                 ) || runtime_host_bridge.is_some()
                                     || poll_for_gpui_menu
@@ -750,7 +750,7 @@ pub async fn run_cnc_game_with_archive_images(
 
                     next_redraw_at = Instant::now() + STARTUP_POLL_INTERVAL;
                     if matches!(
-                        engine.as_ref().map(|e| &e.startup_load_state),
+                        engine.as_ref().map(|e| &e.startup.load_state),
                         Some(super::StartupLoadState::InProgress { .. })
                     ) || runtime_host_bridge.is_some()
                     {
@@ -778,7 +778,7 @@ pub async fn run_cnc_game_with_archive_images(
             }
             if let Some(bridge) = runtime_host_bridge.as_mut() {
                 let snapshot = engine.runtime_host_status_snapshot();
-                bridge.publish_runtime(&engine.ww3d, &snapshot);
+                bridge.publish_runtime(&engine.render.ww3d, &snapshot);
             }
             elwt.exit();
             return Ok(());
@@ -854,7 +854,7 @@ pub async fn run_cnc_game_with_archive_images(
                             update_iconic_state_and_wake_audio(
                                 current_window,
                                 &mut runtime_window_minimized,
-                                &mut engine.subsystem_manager,
+                                &mut engine.application.subsystem_manager,
                             );
                             if !runtime_window_minimized {
                                 engine.resize(*physical_size);
@@ -865,7 +865,7 @@ pub async fn run_cnc_game_with_archive_images(
                             update_iconic_state_and_wake_audio(
                                 current_window,
                                 &mut runtime_window_minimized,
-                                &mut engine.subsystem_manager,
+                                &mut engine.application.subsystem_manager,
                             );
                             if !runtime_window_minimized {
                                 engine.resize(current_window.inner_size());
@@ -875,7 +875,7 @@ pub async fn run_cnc_game_with_archive_images(
                             update_iconic_state_and_wake_audio(
                                 current_window,
                                 &mut runtime_window_minimized,
-                                &mut engine.subsystem_manager,
+                                &mut engine.application.subsystem_manager,
                             );
                             let runtime_window_suspended = runtime_window_minimized;
                             if runtime_headless_mode {
@@ -938,7 +938,7 @@ pub async fn run_cnc_game_with_archive_images(
                     update_iconic_state_and_wake_audio(
                         current_window,
                         &mut runtime_window_minimized,
-                        &mut engine.subsystem_manager,
+                        &mut engine.application.subsystem_manager,
                     );
                     let runtime_window_suspended = runtime_window_minimized;
                     if runtime_headless_mode {
@@ -965,7 +965,7 @@ pub async fn run_cnc_game_with_archive_images(
                         }
                         next_redraw_at = now + STARTUP_POLL_INTERVAL;
                     } else if matches!(
-                        engine.startup_load_state,
+                        engine.startup.load_state,
                         super::StartupLoadState::InProgress { .. }
                     ) {
                         // macOS often stops delivering AboutToWait after
@@ -998,11 +998,11 @@ pub async fn run_cnc_game_with_archive_images(
                 // stops waking AboutToWait once the window loses focus, which
                 // freezes status.txt at Loading and blocks open_skirmish_menu.
                 #[cfg(gpui_menu_native)]
-                let gpui_menu_open = engine.gpui_menu.as_ref().is_some_and(|menu| menu.is_open());
+                let gpui_menu_open = engine.application.gpui_menu.as_ref().is_some_and(|menu| menu.is_open());
                 #[cfg(not(gpui_menu_native))]
                 let gpui_menu_open = false;
                 if matches!(
-                    engine.startup_load_state,
+                    engine.startup.load_state,
                     super::StartupLoadState::InProgress { .. }
                 ) || runtime_host_bridge.is_some()
                     || gpui_menu_open
@@ -1112,20 +1112,20 @@ impl CnCGameEngine {
                 && !self.presentation_or_boot_in_replay_game()
                 && self.presentation_or_boot_visual_speed() == 1.
                 && self.modern_setting("ModernSpeed", 100) == 100
-                && self.current_state == GameState::InGame
-                && !self.game_paused
+                && self.transition.current_state == GameState::InGame
+                && !self.pause.game_paused
                 && self.published_render_meta().is_some()
                 && self.last_presentation_frame.as_ref().is_some_and(|p| !p.fow_shell_bypass)
-                && self.replay_seek_target.is_none()
-                && self.golden_capture.is_none()
+                && self.replay.seek_target.is_none()
+                && self.host.golden_capture.is_none()
                 && self.live_multiplayer.is_none()
                 // A skirmish speed override changes the number of original
                 // steps per second. The fixed-rate worker can only drive a
                 // normal-speed window. Explicit non-window runners own dt.
-                && (self.fixed_logic_step.is_some()
-                    || self.runtime_host_headless
-                    || self.render_limit.worker_matches_window(
-                        self.host_direct_visual_world_epoch,
+                && (self.clock.fixed_logic_step.is_some()
+                    || self.host.headless
+                    || self.clock.render_limit.worker_matches_window(
+                        self.render.host_direct_visual_world_epoch,
                         self.window_tick_period(),
                     ))
         }
@@ -1176,8 +1176,8 @@ impl CnCGameEngine {
         // `GameLogic` tick on Main while full decoupled mode is eligible.
         #[cfg(feature = "game_client")]
         if self.async_full_tick_eligible() {
-            if self.needs_scene_recollect
-                || (self.fixed_logic_step.is_none() && !self.sim_tick_due(frame_started))
+            if self.render.needs_scene_recollect
+                || (self.clock.fixed_logic_step.is_none() && !self.sim_tick_due(frame_started))
             {
                 return Ok(HostFrameUpdate {
                     frame_started,
@@ -1186,7 +1186,7 @@ impl CnCGameEngine {
                 });
             }
             let dt = self
-                .fixed_logic_step
+                .clock.fixed_logic_step
                 .map_or(generals_sim::time::LOGIC_FRAME_TIMESTEP, |s| s.as_secs_f32());
             self.start_worker_frame(dt)?;
             return Ok(HostFrameUpdate {
@@ -1215,7 +1215,7 @@ impl CnCGameEngine {
             // match scrutinee lives for the whole match, so locking again
             // inside an arm self-deadlocks the non-reentrant mutex.
             let timing = {
-                let mut ww3d = self.ww3d.lock();
+                let mut ww3d = self.render.ww3d.lock();
                 ww3d.update().map(|()| ww3d.timing())
             };
             let timing = match timing {
@@ -1240,7 +1240,7 @@ impl CnCGameEngine {
         // measured ~16-17 fps equilibrium (1.6-2 logic steps per
         // 98-190 ms frame). Post-fix this never fires; the ww3d clock
         // stamp and this anchor differ only by microseconds.
-        let fixed_logic_step = self.fixed_logic_step;
+        let fixed_logic_step = self.clock.fixed_logic_step;
         let frame_timing = frame_timing.map(|mut timing| {
             if let Some(step) = fixed_logic_step {
                 timing.delta_time = step;
@@ -1248,7 +1248,7 @@ impl CnCGameEngine {
             }
             if let Some(prev_start) = *last_drive_frame_start {
                 let true_elapsed = frame_started.duration_since(prev_start);
-                if self.render_limit.paced() {
+                if self.clock.render_limit.paced() {
                     // WW3D may stamp multiple interpolated draws per tick.
                     // Client timing spans updates, never just the last draw.
                     timing.delta_time = true_elapsed;
@@ -1273,7 +1273,7 @@ impl CnCGameEngine {
         // Admit the app's presentation control into this specific session.
         #[cfg(feature = "game_client")]
         let client_quiet = self
-            .game_client
+            .control.game_client
             .in_game_ui_subsystem()
             .expect("receiving InGameUI initialized")
             .is_client_quiet();
@@ -1349,27 +1349,27 @@ impl CnCGameEngine {
     /// C++ `GameEngine::update` (`GameEngine.cpp:732`) `TheRadar->UPDATE()`.
     pub(super) fn host_update_the_radar(&mut self) {
         #[cfg(feature = "game_client")]
-        if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+        if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             admit_radar_presentations(&mut self.game_logic, ui.take_radar_acknowledgments());
         }
         // C++ W3DRadar::refreshTerrain after WorldHeightMap tiles arrive.
         // Source tiles may hydrate after newMap's first black band admit.
         #[cfg(feature = "game_client")]
         {
-            let colors_gen = self.render_pipeline.radar_terrain_colors_generation();
-            if colors_gen != self.render_pipeline.radar_terrain_colors_admitted_generation {
+            let colors_gen = self.render.render_pipeline.radar_terrain_colors_generation();
+            if colors_gen != self.render.render_pipeline.radar_terrain_colors_admitted_generation {
                 let logic = self.game_logic.host_mut();
                 let colors = self
-                    .render_pipeline
+                    .render.render_pipeline
                     .frozen_radar_terrain_colors(logic.radar());
                 if colors.iter().any(Option::is_some)
                     && logic.admit_radar_terrain_colors(colors, logic.radar_water_color())
                 {
-                    self.render_pipeline.radar_terrain_colors_admitted_generation = colors_gen;
+                    self.render.render_pipeline.radar_terrain_colors_admitted_generation = colors_gen;
                 }
             }
         }
-        let frame = self.game_logic.frame;
+        let frame = self.game_logic.timing.frame;
         if self.game_logic.radar_mut().update_owned(frame) {
             self.game_logic.host_radar_refresh_terrain();
         }
@@ -1380,7 +1380,7 @@ impl CnCGameEngine {
         let local_player_active = player.map(|p| p.is_alive && !p.is_observer).unwrap_or(true);
         let local_has_radar = player.map(|p| p.has_radar()).unwrap_or(false);
         let radar_forced = self.game_logic.radar_forced();
-        let shroud_handle = self.game_logic.world_services.shroud().clone();
+        let shroud_handle = self.game_logic.services.world_services.shroud().clone();
         let radar = self.game_logic.radar_mut();
         radar.set_local_player_active(local_player_active);
         radar.set_local_has_radar(local_has_radar);
@@ -1398,7 +1398,7 @@ impl CnCGameEngine {
             // C++ W3DRadar::drawEvents admits its once-only chirp on the first
             // visible radar draw. The GUI admits sound once and returns checked
             // event identities; it cannot mutate the session's event ring.
-            if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+            if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
                 ui.set_radar_presentation(std::sync::Arc::new(radar.presentation()));
             }
         }
@@ -1416,30 +1416,30 @@ impl CnCGameEngine {
     /// `true` for the frames it will not draw so their presentation build is
     /// skipped; see [`PresentationDefer`].
     pub(super) fn set_next_frame_unseen(&mut self, unseen: bool) {
-        self.presentation_defer.next_frame_unseen = unseen;
+        self.render.presentation_defer.next_frame_unseen = unseen;
     }
 
     pub(super) fn should_present_w3d_frame(&self) -> bool {
-        self.native_display.should_present()
+        self.application.native_display.should_present()
     }
 
     pub(super) fn begin_window_frame(&mut self, now: Instant, visible: bool) -> bool {
         let cadence = visible.then(|| self.window_tick_period()).flatten()
-            .map(|period| (self.host_direct_visual_world_epoch, period));
+            .map(|period| (self.render.host_direct_visual_world_epoch, period));
         let planning_frozen = self.planning_frozen();
-        let tick = self.render_limit.begin_window(
-            now, cadence, planning_frozen, &mut self.next_sim_tick_at,
+        let tick = self.clock.render_limit.begin_window(
+            now, cadence, planning_frozen, &mut self.simulation.next_sim_tick_at,
         );
         // Async tracking captures its eye in finish_worker_frame, when the
         // new pose arrives. A scheduling wake alone has no new camera pose.
         if tick && !self.game_logic.is_simulating() && !self.async_full_tick_eligible() {
-            self.render_limit.begin_camera_tick(self.game_logic.session_view.camera.camera_position);
+            self.clock.render_limit.begin_camera_tick(self.game_logic.view.session_view.camera.camera_position);
         }
         tick
     }
 
     pub(super) fn window_deadline(&self, started: Instant) -> Instant {
-        self.render_limit.wake().unwrap_or_else(|| {
+        self.clock.render_limit.wake().unwrap_or_else(|| {
             execute_wait_deadline(started, self.live_present_interval())
         })
     }
@@ -1448,20 +1448,20 @@ impl CnCGameEngine {
     // the command phase, client update, audio, radar or script clock again.
     pub(super) fn window_tick_period(&self) -> Option<Duration> {
         #[cfg(gpui_menu_native)]
-        if self.modern_camera_enabled() && !self.runtime_host_headless && self.fixed_logic_step.is_none()
-            && self.golden_capture.is_none() && !self.game_paused && self.get_state()==GameState::InGame
+        if self.modern_camera_enabled() && !self.host.headless && self.clock.fixed_logic_step.is_none()
+            && self.host.golden_capture.is_none() && !self.pause.game_paused && self.get_state()==GameState::InGame
             && self.live_multiplayer.is_none() && self.presentation_or_boot_visual_speed() <= 1.0
         {
             if self.presentation_or_boot_in_replay_game() {
-                return if self.replay_seek_target.is_some() || self.replay_fast_forward {None} else {Some(HEADLESS_LOGIC_INTERVAL)};
+                return if self.replay.seek_target.is_some() || self.replay.fast_forward {None} else {Some(HEADLESS_LOGIC_INTERVAL)};
             }
             let speed = self.modern_setting("ModernSpeed",100);
             if speed != 100 && matches!(self.presentation_or_live_game_mode(),GameMode::Skirmish|GameMode::SinglePlayer){
                 return Some(HEADLESS_LOGIC_INTERVAL.mul_f64(100. / speed as f64));
             }
         }
-        if self.runtime_host_headless || self.fixed_logic_step.is_some()
-            || self.golden_capture.is_some() || self.game_paused
+        if self.host.headless || self.clock.fixed_logic_step.is_some()
+            || self.host.golden_capture.is_some() || self.pause.game_paused
             || self.presentation_or_boot_in_replay_game()
             || self.presentation_or_boot_visual_speed() > 1.0
         {
@@ -1470,14 +1470,14 @@ impl CnCGameEngine {
         if self.get_state() != GameState::InGame {
             return shell_motion_period(
                 self.get_state(),
-                self.last_presentation_frame.as_ref().map(|frame| frame.game_mode),
+                self.last_presentation_frame.as_ref().map(|frame| frame.match_info.game_mode),
             );
         }
         match self.presentation_or_live_game_mode() {
-            GameMode::Skirmish => self.fps_limiter.skirmish_interval(),
-            GameMode::SinglePlayer if !self.fps_limiter.enabled()
-                || self.fps_limiter.rate() == self.fps_limiter.configured_rate()
-                || self.fps_limiter.rate() == 30 => Some(HEADLESS_LOGIC_INTERVAL),
+            GameMode::Skirmish => self.clock.fps_limiter.skirmish_interval(),
+            GameMode::SinglePlayer if !self.clock.fps_limiter.enabled()
+                || self.clock.fps_limiter.rate() == self.clock.fps_limiter.configured_rate()
+                || self.clock.fps_limiter.rate() == 30 => Some(HEADLESS_LOGIC_INTERVAL),
             _ => None,
         }
     }
@@ -1487,11 +1487,11 @@ impl CnCGameEngine {
     pub(super) fn live_present_interval(&self) -> Option<Duration> {
         let visual_speed = self.presentation_or_boot_visual_speed();
         let max_fps = Self::effective_fps_limit_for_frame(
-            self.fps_limiter.enabled(),
-            self.fps_limiter.rate(),
+            self.clock.fps_limiter.enabled(),
+            self.clock.fps_limiter.rate(),
             visual_speed,
             self.script_time_fast(),
-            self.replay_fast_forward,
+            self.replay.fast_forward,
             self.presentation_or_boot_in_replay_game(),
         )?;
         windowed_present_interval(max_fps)
@@ -1499,7 +1499,7 @@ impl CnCGameEngine {
 
     /// C++ `W3DDisplay::updateAverageFPS` + `findDynamicLODLevel` / force VERY_HIGH.
     pub(super) fn apply_live_draw_dynamic_lod(&mut self) {
-        let average = self.average_fps_tracker.note_frame();
+        let average = self.clock.average_fps_tracker.note_frame();
         self.game_logic.apply_draw_dynamic_lod(average);
     }
 }

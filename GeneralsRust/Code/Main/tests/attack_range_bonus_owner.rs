@@ -47,7 +47,7 @@ End
         )])
         .unwrap();
     logic
-        .templates
+        .definitions.templates
         .get_mut("RangeBonusTarget")
         .unwrap()
         .add_kind_of(generals_main::game_logic::KindOf::Attackable);
@@ -71,7 +71,7 @@ End
     logic
         .host_object_mut(attacker)
         .expect("attacker object")
-        .bonuses
+        .armament.bonuses
         .solo =
         generals_main::game_logic::host_enum_table_residual::WEAPON_BONUS_SOLO_HUMAN_EASY_ORDINAL
             as u8;
@@ -139,14 +139,14 @@ fn assert_only_boosted_fires(
 ) {
     for game in [&mut boosted, &mut reduced] {
         assert!(game.unit_command_attack(attacker, target).unwrap());
-        assert_eq!(game.host_object(target).unwrap().health.current, 100.0);
+        assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 100.0);
     }
     for _ in 0..10 {
         boosted.tick_logic_frame(1.0 / 30.0, None, Some(1));
         reduced.tick_logic_frame(1.0 / 30.0, None, Some(1));
     }
-    assert!(boosted.host_object(target).unwrap().health.current < 100.0);
-    assert_eq!(reduced.host_object(target).unwrap().health.current, 100.0);
+    assert!(boosted.host_object(target).unwrap().active_body_ledger.health.current < 100.0);
+    assert_eq!(reduced.host_object(target).unwrap().active_body_ledger.health.current, 100.0);
 }
 
 #[test]
@@ -161,7 +161,7 @@ fn explicit_secondary_target_selection_uses_receiving_bonus() {
         // approach. The receiving range bonus is checked at fire admission.
         assert!(world.choose_best_weapon_for_target(attacker, Some(target), 10.0));
         assert_eq!(
-            world.host_object(attacker).unwrap().selected_weapon_slot(),
+            world.host_object(attacker).unwrap().armament.selected_slot(),
             Some(generals_sim::weapon::WeaponSlotType::Secondary as u8),
         );
     }

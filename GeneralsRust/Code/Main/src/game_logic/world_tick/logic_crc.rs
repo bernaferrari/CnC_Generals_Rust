@@ -29,7 +29,7 @@ impl GameLogic {
     /// The checksum taken apart: one line per object, in roster order.
     pub(crate) fn mismatch_report(&self) -> String {
         use std::fmt::Write as _;
-        let mut out = format!("frame {} world {:08x}\n", self.frame, self.logic_crc());
+        let mut out = format!("frame {} world {:08x}\n", self.timing.frame, self.logic_crc());
         for id in self.objects.ordered_ids() {
             let object = &self.objects[id];
             let mut crc = WordCrc::new();
@@ -39,12 +39,12 @@ impl GameLogic {
                 out,
                 "{} {} {:08x} at {:08x} {:08x} {:08x} health {:08x}",
                 id.0,
-                object.template_name,
+                object.identity.template_name,
                 crc.digest(),
                 at.x.to_bits(),
                 at.y.to_bits(),
                 at.z.to_bits(),
-                object.health.current.to_bits(),
+                object.active_body_ledger.health.current.to_bits(),
             );
         }
         out
@@ -69,29 +69,29 @@ impl GameLogic {
         }
 
         let mut seed_crc = Crc::new();
-        for word in self.logic_random.seed_words() {
+        for word in self.timing.logic_random.seed_words() {
             seed_crc.compute_single(&word);
         }
         crc.write_u32(seed_crc.get());
 
         crc.write_ascii("MARKER:ThePartitionManager");
-        if let Ok(shroud) = self.world_services.shroud().lock() {
+        if let Ok(shroud) = self.services.world_services.shroud().lock() {
             shroud.write_crc(&mut crc);
         }
         self.partition_manager.write_crc(&mut crc);
 
         crc.write_ascii("MARKER:ThePlayerList");
-        crc.write_i32(self.players.len() as i32);
-        let mut players: Vec<_> = self.players.values().collect();
+        crc.write_i32(self.roster.players.len() as i32);
+        let mut players: Vec<_> = self.roster.players.values().collect();
         players.sort_unstable_by_key(|player| player.id);
         for player in players {
-            write_player_crc(&mut crc, player, &self.tactical_powers.battle_plans);
+            write_player_crc(&mut crc, player, &self.special_ops.tactical_powers.battle_plans);
         }
 
         crc.write_ascii("MARKER:TheAI");
         self.pathfinding_system.write_crc(&mut crc);
-        self.map_definitions.ai_definitions.fold_crc(&mut crc);
-        for group_id in self.ai_groups.group_ids_sorted() {
+        self.definitions.map_definitions.ai_definitions.fold_crc(&mut crc);
+        for group_id in self.roster.ai_groups.group_ids_sorted() {
             crc.write_ascii("MARKER:AIGroup");
             let members = self.ai_group_members(group_id);
             for member in &members {
@@ -106,18 +106,18 @@ impl GameLogic {
 
         // Rust-only rules never alter a Classic checksum. Peers that disagree
         // about Enhanced motion desynchronize on the first frame.
-        if self.motion_rules.enhanced() {
+        if self.rules.motion_rules.enhanced() {
             crc.write_ascii("MARKER:EnhancedMotion");
             self.write_crew_crc(&mut crc);
-            self.income.oil_derricks.write_crc(&mut crc);
-            if !self.environment.landscape.is_empty() {
+            self.economy.income.oil_derricks.write_crc(&mut crc);
+            if !self.battle.environment.landscape.is_empty() {
                 crc.write_u32(u32::from_le_bytes(*b"LAND"));
-                self.environment.landscape.fingerprint(|word| crc.write_u32(word));
+                self.battle.environment.landscape.fingerprint(|word| crc.write_u32(word));
             }
-            if !self.environment.atmosphere.is_empty() {
+            if !self.battle.environment.atmosphere.is_empty() {
                 crc.write_ascii("MARKER:Atmosphere");
-                crc.write_u32(self.environment.atmosphere.fronts().len() as u32);
-                for f in self.environment.atmosphere.fronts() {
+                crc.write_u32(self.battle.environment.atmosphere.fronts().len() as u32);
+                for f in self.battle.environment.atmosphere.fronts() {
                     for x in f
                         .origin
                         .to_array()
@@ -130,16 +130,16 @@ impl GameLogic {
                     crc.write_u32(f.age as u32);
                     crc.write_bool(f.nuclear);
                 }
-                crc.write_u32(self.environment.atmosphere.losses().len() as u32);
-                for l in self.environment.atmosphere.losses() {
+                crc.write_u32(self.battle.environment.atmosphere.losses().len() as u32);
+                for l in self.battle.environment.atmosphere.losses() {
                     crc.write_u32(l.x as u32);
                     crc.write_u32(l.z as u32);
                     crc.write_u32(l.level as u32);
                     crc.write_u32(l.missing.to_bits());
                     crc.write_bool(l.water);
                 }
-                crc.write_u32(self.environment.atmosphere.parcels().len() as u32);
-                for p in self.environment.atmosphere.parcels() {
+                crc.write_u32(self.battle.environment.atmosphere.parcels().len() as u32);
+                for p in self.battle.environment.atmosphere.parcels() {
                     for v in p
                         .center
                         .to_array()
@@ -152,7 +152,7 @@ impl GameLogic {
                     crc.write_u32(p.ceiling.map_or(u32::MAX, f32::to_bits));
                 }
             }
-            if let Some(surface) = &self.environment.ground_surface {
+            if let Some(surface) = &self.battle.environment.ground_surface {
                 crc.write_u32(surface.checksum);
                 let rain = self.sky().rain;
                 if rain > 0. || !surface.moisture.is_dry() {
@@ -179,35 +179,35 @@ fn write_object_crc(crc: &mut WordCrc, object: &Object) {
     crc.write_matrix3d_from_cols(object.get_transform_matrix().to_cols_array());
     crc.write_u32(object.id.0);
 
-    write_sorted_string_set(crc, &object.upgrades.completed_object_upgrades);
-    write_sorted_string_set(crc, &object.upgrades.applied_upgrades);
+    write_sorted_string_set(crc, &object.armament.upgrades.completed_object_upgrades);
+    write_sorted_string_set(crc, &object.armament.upgrades.applied_upgrades);
 
-    crc.write_f32(object.experience.current);
-    crc.write_i32(object.experience.level as i32);
+    crc.write_f32(object.veterancy.experience.current);
+    crc.write_i32(object.veterancy.experience.level as i32);
 
-    crc.write_f32(object.health.current);
-    crc.write_f32(object.health.maximum);
+    crc.write_f32(object.active_body_ledger.health.current);
+    crc.write_f32(object.active_body_ledger.health.maximum);
     crc.write_u32(object.weapon_bonus_condition_flags().bits() as u32);
-    crc.write_f32(object.upgrades.body_damage_scalar);
+    crc.write_f32(object.armament.upgrades.body_damage_scalar);
 
     let weapon_slots: [(u32, Option<&Weapon>, &WeaponInstanceState, bool); 3] = [
         (
             0,
-            object.weapon.as_ref(),
-            &object.firing.weapon_instances[0],
-            object.firing.leech_range_active_primary,
+            object.armament.weapon.as_ref(),
+            &object.armament.firing.weapon_instances[0],
+            object.armament.firing.leech_range_active_primary,
         ),
         (
             1,
-            object.secondary_weapon.as_ref(),
-            &object.firing.weapon_instances[1],
-            object.firing.leech_range_active_secondary,
+            object.armament.secondary_weapon.as_deref(),
+            &object.armament.firing.weapon_instances[1],
+            object.armament.firing.leech_range_active_secondary,
         ),
         (
             2,
-            object.tertiary_weapon.as_ref(),
-            &object.firing.weapon_instances[2],
-            object.firing.leech_range_active_tertiary,
+            object.armament.tertiary_weapon.as_deref(),
+            &object.armament.firing.weapon_instances[2],
+            object.armament.firing.leech_range_active_tertiary,
         ),
     ];
     for (slot, weapon, instance, leech_active) in weapon_slots {
@@ -219,7 +219,7 @@ fn write_object_crc(crc: &mut WordCrc, object: &Object) {
                 weapon,
                 instance,
                 leech_active,
-                object.firing.max_shots_to_fire,
+                object.armament.firing.max_shots_to_fire,
             );
         }
     }
@@ -242,26 +242,26 @@ fn write_object_crc(crc: &mut WordCrc, object: &Object) {
     crc.write_u32(object.status.disabled_emp_until_frame);
     crc.write_u32(object.status.disabled_paralyzed_until_frame);
 
-    crc.write_f32(object.construction.percent);
+    crc.write_f32(object.work.construction.percent);
 
-    write_option_object_id(crc, object.target);
-    write_option_vec3(crc, object.target_location);
-    crc.write_bool(object.force_attack);
-    crc.write_u8(object.firing.active_weapon_slot);
-    crc.write_u8(object.firing.weapon_lock_type as u8);
-    crc.write_u8(object.firing.weapon_lock_slot);
-    crc.write_u32(object.upgrades.weapon_condition_flags);
+    write_option_object_id(crc, object.targeting.target);
+    write_option_vec3(crc, object.targeting.target_location);
+    crc.write_bool(object.targeting.force_attack);
+    crc.write_u8(object.armament.firing.active_weapon_slot);
+    crc.write_u8(object.armament.firing.weapon_lock_type as u8);
+    crc.write_u8(object.armament.firing.weapon_lock_slot);
+    crc.write_u32(object.armament.upgrades.weapon_condition_flags);
 
     // Rigid contacts can change momentum before the next pose is published.
     write_vec3(crc, object.physical_velocity());
-    if object.physics.pending_velocity_change != glam::Vec3::ZERO {
+    if object.motion.physics.pending_velocity_change != glam::Vec3::ZERO {
         crc.write_ascii("Physics:Impulse");
-        write_vec3(crc, object.physics.pending_velocity_change);
+        write_vec3(crc, object.motion.physics.pending_velocity_change);
     }
     write_option_vec3(crc, object.movement.target_position);
-    write_option_vec3(crc, object.navigation.requested_destination);
-    write_option_vec3(crc, object.navigation.path_goal_position);
-    write_option_vec3(crc, object.navigation.pending_move);
+    write_option_vec3(crc, object.motion.navigation.requested_destination);
+    write_option_vec3(crc, object.motion.navigation.path_goal_position);
+    write_option_vec3(crc, object.motion.navigation.pending_move);
     crc.write_bool(object.movement.path.blocked_by_ally);
     let path_nodes = object.movement.path.nodes();
     crc.write_u32(path_nodes.len() as u32);
@@ -272,14 +272,14 @@ fn write_object_crc(crc: &mut WordCrc, object: &Object) {
     write_option_u32(crc, object.movement.path_cursor.previous().map(|i| i as u32));
     write_option_u32(crc, object.movement.path_cursor.current().map(|i| i as u32));
 
-    write_option_object_id(crc, object.contained_by);
-    crc.write_u32(object.occupants.len() as u32);
-    for occupant in &object.occupants {
+    write_option_object_id(crc, object.transit.contained_by);
+    crc.write_u32(object.transit.occupants.len() as u32);
+    for occupant in &object.transit.occupants {
         crc.write_u32(occupant.0);
     }
 
-    crc.write_bool(object.building_data.is_some());
-    if let Some(building) = &object.building_data {
+    crc.write_bool(object.work.building_data.is_some());
+    if let Some(building) = &object.work.building_data {
         crc.write_bool(building.production_paused);
         write_option_vec3(crc, building.rally_point);
         crc.write_u32(building.garrisoned_units.len() as u32);

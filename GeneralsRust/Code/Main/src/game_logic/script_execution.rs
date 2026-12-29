@@ -60,7 +60,7 @@ impl GameLogic {
         &mut self,
         operation: impl FnOnce(ScriptExecution<'_>, &mut Self) -> R,
     ) -> Option<R> {
-        let scripts = self.scripting.session_scripts.take()?;
+        let scripts = self.scenario.scripting.session_scripts.take()?;
         let owner = ScriptLoan {
             world: self,
             scripts: Some(scripts),
@@ -79,28 +79,28 @@ impl GameLogic {
     }
 
     pub(crate) fn script_interpreter(&self) -> Option<&ScriptInterpreter> {
-        self.scripting.session_scripts
+        self.scenario.scripting.session_scripts
             .as_deref()
             .map(SessionScripts::interpreter)
     }
 
     pub(super) fn script_interpreter_mut(&mut self) -> Option<&mut ScriptInterpreter> {
-        self.scripting.session_scripts
+        self.scenario.scripting.session_scripts
             .as_deref_mut()
             .map(SessionScripts::interpreter_mut)
     }
 
     #[cfg(any(test, feature = "internal"))]
     pub(crate) fn install_owned_script_engine(&mut self, engine: ScriptEngine) {
-        self.scripting.named_script_cache.clear();
-        self.scripting.session_scripts = Some(Box::new(SessionScripts::Legacy(engine)));
+        self.scenario.scripting.named_script_cache.clear();
+        self.scenario.scripting.session_scripts = Some(Box::new(SessionScripts::Legacy(engine)));
     }
 
     #[cfg(test)]
     pub(crate) fn take_legacy_script_engine_for_test(&mut self) -> Option<ScriptEngine> {
-        Some(match *self.scripting.session_scripts.take()? {
+        Some(match *self.scenario.scripting.session_scripts.take()? {
             SessionScripts::Receiving(interpreter) => {
-                ScriptEngine::from_interpreter(&self.world_services, interpreter)
+                ScriptEngine::from_interpreter(&self.services.world_services, interpreter)
             }
             SessionScripts::Legacy(engine) => engine,
         })
@@ -112,9 +112,9 @@ impl GameLogic {
         &mut self,
         operation: impl FnOnce(&ScriptEngine, &mut Self) -> R,
     ) -> Option<R> {
-        let (engine, detach_legacy) = match *self.scripting.session_scripts.take()? {
+        let (engine, detach_legacy) = match *self.scenario.scripting.session_scripts.take()? {
             SessionScripts::Receiving(interpreter) => (
-                ScriptEngine::from_interpreter(&self.world_services, interpreter),
+                ScriptEngine::from_interpreter(&self.services.world_services, interpreter),
                 true,
             ),
             SessionScripts::Legacy(engine) => (engine, false),
@@ -141,7 +141,7 @@ struct ScriptLoan<'a> {
 
 impl Drop for ScriptLoan<'_> {
     fn drop(&mut self) {
-        self.world.scripting.session_scripts = match self.scripts.take() {
+        self.world.scenario.scripting.session_scripts = match self.scripts.take() {
             #[cfg(test)]
             Some(boxed) if self.detach_legacy => match *boxed {
                 SessionScripts::Legacy(engine) => {

@@ -38,14 +38,14 @@ fn guard_return_movement_receipts_stay_with_same_id_owner() {
                 object.set_guard_position_data(Some(anchor));
                 object.set_ai_state(
                     AIState::GuardingArea,
-                    world.frame,
+                    world.timing.frame,
                     &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
                 );
                 object.begin_guard_retaliate(
                     ObjectId(49_211),
                     Some(anchor),
                     None,
-                    world.frame,
+                    world.timing.frame,
                     &mut world.events.attack_events,
                     &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
                 );
@@ -56,7 +56,7 @@ fn guard_return_movement_receipts_stay_with_same_id_owner() {
             let mut first = guard_test_world();
             let first_anchor = glam::Vec3::new(7.0, 0.0, 11.0);
             let id = returning_guard(&mut first, first_anchor);
-            first.frame = 72;
+            first.timing.frame = 72;
             let first_session = first.feedback.movement_events.session().clone();
             first
                 .tick_guard_retaliate_states()
@@ -76,7 +76,7 @@ fn guard_return_movement_receipts_stay_with_same_id_owner() {
             let mut foreign = guard_test_world();
             let foreign_anchor = glam::Vec3::new(301.0, 0.0, 401.0);
             assert_eq!(returning_guard(&mut foreign, foreign_anchor), id);
-            foreign.frame = 91;
+            foreign.timing.frame = 91;
             foreign
                 .tick_guard_retaliate_states()
                 .expect("valid guard retaliation fixture");
@@ -94,7 +94,7 @@ fn guard_return_movement_receipts_stay_with_same_id_owner() {
             drop(foreign);
             assert_eq!(first.feedback.movement_events.snapshot_pending(), first_receipts);
 
-            first.frame = 73;
+            first.timing.frame = 73;
             first
                 .tick_guard_retaliate_states()
                 .expect("valid guard retaliation fixture");

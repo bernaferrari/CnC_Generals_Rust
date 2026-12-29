@@ -31,7 +31,7 @@ fn sides(world: &GameLogic) -> SidesList {
     let mut result = SidesList::new();
     // Authored Civilian rows are map inputs, not occupied lobby slots.
     for player in world
-        .players
+        .roster.players
         .values()
         .filter(|p| p.map_side.role == PlayerSideRole::Authored)
     {
@@ -107,9 +107,9 @@ fn loaded_prototypes(world: &GameLogic) -> Vec<(String, u32)> {
 fn role_admission_calibration() {
     isolated("role_admission_calibration", || {
         let world = configured(false, false);
-        assert_eq!(world.players.len(), 3);
-        assert_eq!(world.players[&0].map_side.map_player_name, "player0");
-        assert_eq!(world.players[&3].map_side.map_player_name, "player3");
+        assert_eq!(world.roster.players.len(), 3);
+        assert_eq!(world.roster.players[&0].map_side.map_player_name, "player0");
+        assert_eq!(world.roster.players[&3].map_side.map_player_name, "player3");
     });
 }
 
@@ -124,7 +124,7 @@ fn participant_display_cannot_capture_replay_observer_identity() {
                 observer, 0,
                 "occupied display label is not ReplayObserver admission"
             );
-            assert_eq!(world.players.len(), 3);
+            assert_eq!(world.roster.players.len(), 3);
             assert!(
                 !world.is_local_player(observer),
                 "admission is not replay selection"
@@ -134,9 +134,9 @@ fn participant_display_cannot_capture_replay_observer_identity() {
                 "the occupied human remains local"
             );
             assert_eq!(usize::from(world.local_player_id().is_some()), 1);
-            assert_eq!(world.players[&0].name, "ReplayObserver");
+            assert_eq!(world.roster.players[&0].name, "ReplayObserver");
             assert!(
-                world.players[&observer].is_human,
+                world.roster.players[&observer].is_human,
                 "CPP ReplayObserver is human"
             );
             let authored = sides(&world);
@@ -164,7 +164,7 @@ fn participant_display_cannot_capture_replay_observer_identity() {
 fn blank_occupied_observer_remains_an_authored_slot() {
     isolated("blank_occupied_observer_remains_an_authored_slot", || {
         let world = configured(true, false);
-        assert!(world.players[&3].is_observer);
+        assert!(world.roster.players[&3].is_observer);
         assert_ne!(world.replay_observer_player_id(), Some(3));
         let authored = sides(&world);
         let slot = side(&authored, "player3");
@@ -195,8 +195,8 @@ fn observer_identity_survives_display_edits_and_other_world_reset() {
         || {
             let mut first = configured(false, false);
             let observer = first.replay_observer_player_id().unwrap();
-            first.players.get_mut(&observer).unwrap().name = "Renamed view".into();
-            first.players.get_mut(&0).unwrap().name = "ReplayObserver".into();
+            first.roster.players.get_mut(&observer).unwrap().name = "Renamed view".into();
+            first.roster.players.get_mut(&0).unwrap().name = "ReplayObserver".into();
             let mut foreign = configured(false, false);
             assert_eq!(foreign.replay_observer_player_id(), Some(observer));
             foreign.reset();
@@ -206,8 +206,8 @@ fn observer_identity_survives_display_edits_and_other_world_reset() {
                 observer,
                 "admission, not mutable display, identifies the observer"
             );
-            assert_eq!(first.players.len(), 3);
-            let clone = first.players[&observer].clone();
+            assert_eq!(first.roster.players.len(), 3);
+            let clone = first.roster.players[&observer].clone();
             first.add_player(clone);
             assert_eq!(first.ensure_replay_observer_player(), observer);
             first.reset();
@@ -252,16 +252,16 @@ fn unnamed_neutral_and_named_civilian_have_distinct_owned_admissions() {
             let mut world = configured(false, false);
             world.apply_host_players_from_side_dicts(&civilian_rows(), true, None);
             assert_eq!(
-                world.players[&0].map_side.map_player_name, "player0",
+                world.roster.players[&0].map_side.map_player_name, "player0",
                 "neutral cannot overwrite the first lobby owner"
             );
             assert_eq!(
-                world.players.len(),
+                world.roster.players.len(),
                 5,
                 "neutral and named Civilian each require an owner"
             );
             let neutral = world
-                .players
+                .roster.players
                 .values()
                 .find(|p| p.map_side.map_player_name.is_empty())
                 .unwrap();
@@ -271,7 +271,7 @@ fn unnamed_neutral_and_named_civilian_have_distinct_owned_admissions() {
             assert!(neutral.name.is_empty());
             assert_eq!(neutral.color_rgb, (255, 255, 255));
             let civilian = world
-                .players
+                .roster.players
                 .values()
                 .find(|p| p.map_side.map_player_name == "PlyrCivilian")
                 .unwrap();
@@ -310,9 +310,9 @@ fn owned_admission_roles_and_names_survive_encoded_save_continuation() {
             );
             let prototypes = loaded_prototypes(&source);
             assert!(!prototypes.is_empty(), "real prepared map prototypes");
-            source.players.get_mut(&0).unwrap().start_position = -1;
+            source.roster.players.get_mut(&0).unwrap().start_position = -1;
             let observer = source.replay_observer_player_id().unwrap();
-            source.players.get_mut(&observer).unwrap().name = "Renamed replay".into();
+            source.roster.players.get_mut(&observer).unwrap().name = "Renamed replay".into();
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
             let bytes = generals_save::codec::encode(&snapshot).unwrap();
@@ -333,12 +333,12 @@ fn owned_admission_roles_and_names_survive_encoded_save_continuation() {
                 .restore_from_snapshot(&decoded, &mut restored)
                 .unwrap();
             assert_eq!(
-                restored.players[&0].map_side.map_player_name, "player0",
+                restored.roster.players[&0].map_side.map_player_name, "player0",
                 "saved canonical admission name"
             );
-            assert_eq!(restored.players[&0].start_position, -1);
+            assert_eq!(restored.roster.players[&0].start_position, -1);
             assert_eq!(restored.ensure_replay_observer_player(), observer);
-            assert_eq!(restored.players.len(), source.players.len());
+            assert_eq!(restored.roster.players.len(), source.roster.players.len());
             let authored = sides(&restored);
             assert_eq!(
                 side(&authored, "player3").get_ascii_string(key_player_faction()),
@@ -371,7 +371,7 @@ fn owned_admission_roles_and_names_survive_encoded_save_continuation() {
                 .restore_from_snapshot(&second, &mut restarted)
                 .unwrap();
             assert_eq!(restarted.ensure_replay_observer_player(), observer);
-            assert_eq!(restarted.players[&0].map_side.map_player_name, "player0");
+            assert_eq!(restarted.roster.players[&0].map_side.map_player_name, "player0");
         },
     );
 }
@@ -386,7 +386,7 @@ fn missing_admission_capsule_rejects_before_touching_the_receiving_world() {
             let mut snapshot = builder.create_world_snapshot(&source).unwrap();
             snapshot.initial_skirmish = None;
             let mut receiving = configured(false, false);
-            receiving.players.get_mut(&0).unwrap().resources.supplies = 42;
+            receiving.roster.players.get_mut(&0).unwrap().resources.supplies = 42;
             let observer = receiving.replay_observer_player_id();
             assert!(
                 builder
@@ -394,8 +394,8 @@ fn missing_admission_capsule_rejects_before_touching_the_receiving_world() {
                     .is_err(),
                 "missing admission metadata must fail before mutation"
             );
-            assert_eq!(receiving.players[&0].resources.supplies, 42);
-            assert_eq!(receiving.players[&0].name, "Player");
+            assert_eq!(receiving.roster.players[&0].resources.supplies, 42);
+            assert_eq!(receiving.roster.players[&0].name, "Player");
             assert_eq!(receiving.replay_observer_player_id(), observer);
         },
     );

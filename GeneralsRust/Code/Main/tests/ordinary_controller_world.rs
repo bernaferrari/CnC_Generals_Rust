@@ -54,9 +54,9 @@ End
         ])
         .unwrap();
     assert!(
-        world.templates.contains_key("PathOccupant"),
+        world.definitions.templates.contains_key("PathOccupant"),
         "admitted templates: {:?}",
-        world.templates.keys().collect::<Vec<_>>()
+        world.definitions.templates.keys().collect::<Vec<_>>()
     );
     world.start_new_game(GameMode::SinglePlayer).unwrap();
     assert!(world.load_map(map.to_str().unwrap()));
@@ -75,11 +75,11 @@ End
     world.update_with_dt(1.0 / 30.0);
     world.update_with_dt(1.0 / 30.0);
     let unit = world.host_object_mut(mover).unwrap();
-    unit.navigation.is_approach_path = false;
-    unit.navigation.is_final_goal = true;
-    unit.navigation.requested_destination = Some(Vec3::new(145.0, 0.0, 55.0));
-    unit.navigation.waiting_for_path = true;
-    unit.locomotor.locomotor_surfaces = SURFACE_GROUND;
+    unit.motion.navigation.is_approach_path = false;
+    unit.motion.navigation.is_final_goal = true;
+    unit.motion.navigation.requested_destination = Some(Vec3::new(145.0, 0.0, 55.0));
+    unit.motion.navigation.waiting_for_path = true;
+    unit.motion.locomotor.locomotor_surfaces = SURFACE_GROUND;
     world.restore_pending_host_paths([PendingHostPath {
         unit_id: mover,
         start: from,
@@ -139,16 +139,16 @@ fn queued_ordinary_path_uses_controller_type_and_survives_save_load() {
         no_controller
             .host_object(no_controller_id)
             .unwrap()
-            .navigation.pathfind_cur_cell,
+            .motion.navigation.pathfind_cur_cell,
         (-1, -1),
         "the original mover must be admitted to the pathfinding grid before saving"
     );
     assert_eq!(
-        restored.host_object(restored_id).unwrap().navigation.pathfind_cur_cell,
+        restored.host_object(restored_id).unwrap().motion.navigation.pathfind_cur_cell,
         no_controller
             .host_object(no_controller_id)
             .unwrap()
-            .navigation.pathfind_cur_cell
+            .motion.navigation.pathfind_cur_cell
     );
 
     computer.update_with_dt(1.0 / 30.0);
@@ -177,7 +177,7 @@ fn queued_ordinary_path_uses_controller_type_and_survives_save_load() {
         restored_unit.movement.path, missing.movement.path,
         "queued search must continue with the same controller policy after save/load"
     );
-    assert!(!restored_unit.navigation.waiting_for_path);
+    assert!(!restored_unit.motion.navigation.waiting_for_path);
     assert!(restored.snapshot_pending_host_paths().is_empty());
 }
 
@@ -191,7 +191,7 @@ fn appended_waypoint_search_uses_the_movers_controller() {
     let first = Vec3::new(65.0, 0.0, 55.0);
     let next = Vec3::new(145.0, 0.0, 55.0);
     for (w, id) in [(&mut computer, computer_id), (&mut human, human_id)] {
-        w.host_object_mut(id).unwrap().navigation.requested_destination = Some(first);
+        w.host_object_mut(id).unwrap().motion.navigation.requested_destination = Some(first);
         w.update_with_dt(1.0 / 30.0);
         assert_eq!(
             w.host_object(id).unwrap().movement.path.last().copied(),
@@ -240,12 +240,12 @@ fn start_occupant_move_before_queued_search(
 ) {
     let pending = world.snapshot_pending_host_paths();
     world.restore_pending_host_paths(std::iter::empty::<PendingHostPath>());
-    world.host_object_mut(mover).unwrap().navigation.waiting_for_path = false;
-    world.host_object_mut(occupant).unwrap().navigation.is_final_goal = true;
+    world.host_object_mut(mover).unwrap().motion.navigation.waiting_for_path = false;
+    world.host_object_mut(occupant).unwrap().motion.navigation.is_final_goal = true;
     assert!(world.assign_unit_path(occupant, destination, &[]));
     world.update_with_dt(1.0 / 30.0);
     world.restore_pending_host_paths(pending);
-    world.host_object_mut(mover).unwrap().navigation.waiting_for_path = true;
+    world.host_object_mut(mover).unwrap().motion.navigation.waiting_for_path = true;
 }
 
 #[test]
@@ -301,8 +301,8 @@ fn queued_ordinary_path_with_moving_occupant_survives_save_and_peer_interleaving
     assert!(restored.host_object(occupant).unwrap().host_ai_is_moving());
     assert_eq!(restored.pathfinding_ground_position(occupied), Some(occupant));
     assert_eq!(
-        restored.host_object(occupant).unwrap().navigation.pathfind_cur_cell,
-        owner.host_object(occupant).unwrap().navigation.pathfind_cur_cell,
+        restored.host_object(occupant).unwrap().motion.navigation.pathfind_cur_cell,
+        owner.host_object(occupant).unwrap().motion.navigation.pathfind_cur_cell,
     );
     assert_ne!(restored.pathfinding_ground_goal(occupied), Some(occupant));
     assert_eq!(restored.snapshot_pending_host_paths().len(), 1);
@@ -352,7 +352,7 @@ fn queued_ordinary_path_with_crushable_fixed_occupant_survives_save_and_peer_int
         .can_crush_or_squish(owner.host_object(occupant).unwrap(), false));
     owner.set_pathfinding_static_block(3, 4, true);
     peer.set_pathfinding_static_block(3, 4, true);
-    peer.host_object_mut(peer_occupant).unwrap().collision.crushable_level = 255;
+    peer.host_object_mut(peer_occupant).unwrap().motion.collision.crushable_level = 255;
     assert!(!peer
         .host_object(peer_mover)
         .unwrap()

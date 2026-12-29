@@ -36,12 +36,12 @@ impl Object {
         transitioning_to: bool,
         halfpoint: bool,
     ) {
-        self.disguise.shown_template = as_template.filter(|name| !name.is_empty());
-        self.disguise.shown_team = as_team;
-        self.disguise.shown_player_id = as_player_id;
-        self.disguise.pending_template = pending_template.filter(|name| !name.is_empty());
-        self.disguise.pending_team = pending_team;
-        self.disguise.pending_player_id = pending_player_id;
+        self.sensors.disguise.shown_template = as_template.filter(|name| !name.is_empty());
+        self.sensors.disguise.shown_team = as_team;
+        self.sensors.disguise.shown_player_id = as_player_id;
+        self.sensors.disguise.pending_template = pending_template.filter(|name| !name.is_empty());
+        self.sensors.disguise.pending_team = pending_team;
+        self.sensors.disguise.pending_player_id = pending_player_id;
         self.set_status_disguised(disguised);
         self.status.disguise_transition_frames = transition_frames;
         self.set_status_disguise_transitioning_to(transitioning_to);
@@ -53,8 +53,8 @@ impl Object {
 
     /// Looks like something else to everybody, and is nobody's secret.
     pub(crate) fn dress_as(&mut self, template: Option<&str>) {
-        self.disguise.shown_template = template.map(str::to_owned);
-        self.disguise.shown_team = template.map(|_| Team::Neutral);
+        self.sensors.disguise.shown_template = template.map(str::to_owned);
+        self.sensors.disguise.shown_team = template.map(|_| Team::Neutral);
         self.set_status_disguised(template.is_some());
     }
 
@@ -78,12 +78,12 @@ impl Object {
         if self.status.destroyed {
             return;
         }
-        self.stealth_update.enabled = true;
-        self.concealment.stealth_update_awake = true;
-        self.disguise.pending_template = Some(template_name.to_string());
+        self.sensors.stealth_update.enabled = true;
+        self.sensors.concealment.stealth_update_awake = true;
+        self.sensors.disguise.pending_template = Some(template_name.to_string());
 
-        self.disguise.pending_team = Some(as_team);
-        self.disguise.pending_player_id = Some(as_player_id);
+        self.sensors.disguise.pending_team = Some(as_team);
+        self.sensors.disguise.pending_player_id = Some(as_player_id);
         // Not fully disguised until halfpoint.
         self.set_status_disguised(false);
         self.set_status_stealthed(true);
@@ -103,8 +103,8 @@ impl Object {
     /// true visual; end clears STEALTHED.
     pub fn clear_disguise(&mut self) {
         if !self.status.disguised
-            && self.disguise.shown_template.is_none()
-            && self.disguise.pending_template.is_none()
+            && self.sensors.disguise.shown_template.is_none()
+            && self.sensors.disguise.pending_template.is_none()
             && self.status.disguise_transition_frames == 0
         {
             return;
@@ -121,12 +121,12 @@ impl Object {
     /// Force-clear disguise residual immediately (no transition).
     pub fn clear_disguise_instant(&mut self) {
         self.set_status_disguised(false);
-        self.disguise = Default::default();
+        self.sensors.disguise = Default::default();
         self.set_status_stealthed(false);
         self.set_status_detected(false);
-        self.stealth_update.detection_expires_frame = 0;
-        self.stealth_update.enabled = false;
-        self.concealment.stealth_update_awake = false;
+        self.sensors.stealth_update.detection_expires_frame = 0;
+        self.sensors.stealth_update.enabled = false;
+        self.sensors.concealment.stealth_update_awake = false;
         self.status.disguise_transition_frames = 0;
         self.set_status_disguise_transitioning_to(false);
         self.set_status_disguise_halfpoint_reached(false);
@@ -163,13 +163,13 @@ impl Object {
             halfpoint = true;
             if self.status.disguise_transitioning_to {
                 // changeVisualDisguise residual: commit pending appearance.
-                if let Some(tpl) = self.disguise.pending_template.take() {
-                    self.disguise.shown_template = Some(tpl);
+                if let Some(tpl) = self.sensors.disguise.pending_template.take() {
+                    self.sensors.disguise.shown_template = Some(tpl);
                 }
-                if let Some(team) = self.disguise.pending_team.take() {
-                    self.disguise.shown_team = Some(team);
+                if let Some(team) = self.sensors.disguise.pending_team.take() {
+                    self.sensors.disguise.shown_team = Some(team);
                 }
-                self.disguise.shown_player_id = self.disguise.pending_player_id.take();
+                self.sensors.disguise.shown_player_id = self.sensors.disguise.pending_player_id.take();
                 self.set_status_disguised(true);
 
                 self.set_status_stealthed(true);
@@ -177,17 +177,17 @@ impl Object {
             } else {
                 // Reveal halfpoint: restore true look residual.
                 self.set_status_disguised(false);
-                self.disguise = Default::default();
+                self.sensors.disguise = Default::default();
             }
         }
 
         if remaining == 0 && !self.status.disguise_transitioning_to {
-            self.stealth_update.enabled = false;
-            self.concealment.stealth_update_awake = false;
+            self.sensors.stealth_update.enabled = false;
+            self.sensors.concealment.stealth_update_awake = false;
             // Finished removing disguise — clear stealth residual.
             self.set_status_stealthed(false);
             self.set_status_detected(false);
-            self.stealth_update.detection_expires_frame = 0;
+            self.sensors.stealth_update.detection_expires_frame = 0;
             self.status.disguise_transition_opacity = 1.0;
         }
 
@@ -225,8 +225,8 @@ impl Object {
     /// C++: DetectionRange if > 0 else vision range.
     pub fn effective_detection_range(&self) -> f32 {
         generals_sim::stealth_detector::effective_detection_range(
-            self.detector.range,
-            self.get_template().sight_range,
+            self.sensors.detector.range,
+            self.get_template().vision.sight_range,
         )
     }
 
@@ -237,12 +237,12 @@ impl Object {
     /// Players can still click-attack (`from_player` skips the mood bit check).
     pub fn apply_mine_innate_stealth(&mut self) {
         use crate::game_logic::host_radar_stealth_vision::MINE_STEALTH_OPACITY;
-        self.concealment.innate_stealth = true;
+        self.sensors.concealment.innate_stealth = true;
         self.set_status_stealthed(true);
         self.set_status_detected(false);
-        self.stealth_update.detection_expires_frame = 0;
-        self.stealth_update.allowed_frame = 0;
-        self.appearance.camo_friendly_opacity = MINE_STEALTH_OPACITY;
+        self.sensors.stealth_update.detection_expires_frame = 0;
+        self.sensors.stealth_update.allowed_frame = 0;
+        self.display.appearance.camo_friendly_opacity = MINE_STEALTH_OPACITY;
         // Mines aren't auto-acquirable (MinefieldBehavior ctor).
         self.apply_mine_no_attack_from_ai();
     }
@@ -264,7 +264,7 @@ impl Object {
         }
         self.set_status_stealthed(false);
         self.set_status_detected(false);
-        self.stealth_update.detection_expires_frame = 0;
+        self.sensors.stealth_update.detection_expires_frame = 0;
     }
 
     /// C++ StealthUpdate.cpp:178-201 `receiveGrant(true)`:
@@ -274,9 +274,9 @@ impl Object {
         if self.status.destroyed || self.stealth_can_disguise() {
             return;
         }
-        self.stealth_update.grant(now, 0);
-        self.concealment.stealth_update_awake = true;
-        self.concealment.innate_stealth = true;
+        self.sensors.stealth_update.grant(now, 0);
+        self.sensors.concealment.stealth_update_awake = true;
+        self.sensors.concealment.innate_stealth = true;
         self.set_status_stealthed(true);
     }
 
@@ -287,10 +287,10 @@ impl Object {
         if self.stealth_can_disguise() {
             return;
         }
-        self.stealth_update.revoke_grant();
-        self.concealment.innate_stealth = false;
+        self.sensors.stealth_update.revoke_grant();
+        self.sensors.concealment.innate_stealth = false;
         self.set_status_stealthed(false);
-        self.appearance.camo_friendly_opacity = 1.0;
+        self.display.appearance.camo_friendly_opacity = 1.0;
     }
 
     /// C++ `StealthUpdate::update` drawable opacity (StealthUpdate.cpp:630-671):
@@ -298,7 +298,7 @@ impl Object {
     /// awake module pulses `0.5 + sin(m_pulsePhase) * 0.5` and advances the phase.
     pub(crate) fn apply_stealth_update_pulse(&mut self, data: &StealthUpdateData) {
         if self.is_kind_of(KindOf::Mine) {
-            self.appearance.camo_friendly_opacity = 0.0;
+            self.display.appearance.camo_friendly_opacity = 0.0;
             return;
         }
         if self.status.disguise_transition_frames > 0 {
@@ -309,9 +309,9 @@ impl Object {
         } else {
             1.0
         };
-        let (op, _) = stealth_update_pulse_opacity(self.stealth_update.pulse_phase, floor);
-        self.stealth_update.pulse_phase += self.stealth_update.pulse_phase_rate;
-        self.appearance.camo_friendly_opacity = op;
+        let (op, _) = stealth_update_pulse_opacity(self.sensors.stealth_update.pulse_phase, floor);
+        self.sensors.stealth_update.pulse_phase += self.sensors.stealth_update.pulse_phase_rate;
+        self.display.appearance.camo_friendly_opacity = op;
     }
 
     /// C++ `OBJECT_STATUS_IS_FIRING_WEAPON` (AIAttackFireWeaponState, after approach).
@@ -322,7 +322,7 @@ impl Object {
     /// C++ TAKING_DAMAGE: `lastDamageTimestamp >= now - 1` and the retained
     /// `lastDamageInfo` type is not `DAMAGE_HEALING` (StealthUpdate.cpp:299-309).
     pub fn stealth_taking_non_healing_damage(&self, now: u32) -> bool {
-        let Some(ts) = self.last_damage_timestamp else {
+        let Some(ts) = self.active_body_ledger.last_damage_timestamp else {
             return false;
         };
         // C++ evaluates unsigned `m_lastDamageTimestamp >= now - 1`; frame zero
@@ -330,7 +330,7 @@ impl Object {
         if ts == u32::MAX || ts < now.wrapping_sub(1) {
             return false;
         }
-        self.last_damage_info_type != Some(crate::game_logic::combat::DamageType::Healing)
+        self.active_body_ledger.last_damage_info_type != Some(crate::game_logic::combat::DamageType::Healing)
     }
 
     /// C++ `StealthDetectorUpdate.cpp:284-290` — every detector scan (not only first-spot).
@@ -379,7 +379,7 @@ impl Object {
         partition: Option<&mut crate::game_logic::partition_manager::PartitionManager>,
     ) {
         self.require_partition_owner(partition.as_deref());
-        if self.concealment.vision_spies.update(player_id as usize, on) {
+        if self.sensors.concealment.vision_spies.update(player_id as usize, on) {
             if let Some(partition) = partition {
                 self.handle_partition_cell_maintenance_with_partition_owner(partition);
             }
@@ -388,7 +388,7 @@ impl Object {
 
     /// True if the player can use this object's vision.
     pub fn is_vision_spied_by_player(&self, player_id: u32) -> bool {
-        self.concealment.vision_spies.contains(player_id as usize)
+        self.sensors.concealment.vision_spies.contains(player_id as usize)
     }
 
     /// C++ `Object::getShroudClearingRange` (Object.cpp:5128-5140).
@@ -397,7 +397,7 @@ impl Object {
         if self.status.under_construction {
             return (*self.geometry_info()).bounding_circle_radius();
         }
-        self.vision.shroud_clearing_range
+        self.sensors.vision.shroud_clearing_range
     }
 
     /// Whether an enemy of `attacker_team` may target this object.
@@ -420,7 +420,7 @@ impl Object {
         if self.status.disguised {
             return crate::game_logic::host_bomb_truck_disguise::is_auto_targetable_as_enemy(
                 self.team,
-                self.disguise.shown_team,
+                self.sensors.disguise.shown_team,
                 true,
                 attacker_team,
             ) && !self.is_effectively_stealthed();
@@ -501,14 +501,14 @@ impl Object {
         // C++ Weapon::hasLeechRange: once activated, max range waived
         // for the remainder of the attack cycle.
         let leech = match slot {
-            Some(1) => self.firing.leech_range_active_secondary,
-            Some(0) => self.firing.leech_range_active_primary,
-            Some(2) => self.firing.leech_range_active_tertiary,
+            Some(1) => self.armament.firing.leech_range_active_secondary,
+            Some(0) => self.armament.firing.leech_range_active_primary,
+            Some(2) => self.armament.firing.leech_range_active_tertiary,
             Some(_) => false,
             None => {
-                self.firing.leech_range_active_primary
-                    || self.firing.leech_range_active_secondary
-                    || self.firing.leech_range_active_tertiary
+                self.armament.firing.leech_range_active_primary
+                    || self.armament.firing.leech_range_active_secondary
+                    || self.armament.firing.leech_range_active_tertiary
             }
         };
         // SearchAndDestroy residual: BATTLEPLAN_SEARCHANDDESTROY RANGE 120%.
@@ -545,17 +545,17 @@ impl Object {
         {
             return false;
         }
-        if let Some(weapon) = self.weapon_slot(0) {
+        if let Some(weapon) = self.armament.slot(0) {
             if self.can_target_with_slot(target, weapon, Some(0)) {
                 return true;
             }
         }
-        if let Some(weapon) = &self.secondary_weapon {
+        if let Some(weapon) = &self.armament.secondary_weapon {
             if self.can_target_with_slot(target, weapon, Some(1)) {
                 return true;
             }
         }
-        if let Some(weapon) = &self.tertiary_weapon {
+        if let Some(weapon) = &self.armament.tertiary_weapon {
             if self.can_target_with_slot(target, weapon, Some(2)) {
                 return true;
             }
@@ -565,24 +565,24 @@ impl Object {
 
     /// C++ `Drawable::fadeIn` (Drawable.cpp:1059-1065).
     pub fn start_drawable_fade_in(&mut self, frames: u32, now: u32) {
-        self.appearance.drawable_fade_mode = DRAWABLE_FADE_IN;
-        self.appearance.drawable_fade_start_frame = now;
-        self.appearance.drawable_fade_frames = frames.max(1);
+        self.display.appearance.drawable_fade_mode = DRAWABLE_FADE_IN;
+        self.display.appearance.drawable_fade_start_frame = now;
+        self.display.appearance.drawable_fade_frames = frames.max(1);
     }
 
     /// C++ `Drawable::fadeOut` (Drawable.cpp:1048-1054).
     pub fn start_drawable_fade_out(&mut self, frames: u32, now: u32) {
-        self.appearance.drawable_fade_mode = DRAWABLE_FADE_OUT;
-        self.appearance.drawable_fade_start_frame = now;
-        self.appearance.drawable_fade_frames = frames.max(1);
+        self.display.appearance.drawable_fade_mode = DRAWABLE_FADE_OUT;
+        self.display.appearance.drawable_fade_start_frame = now;
+        self.display.appearance.drawable_fade_frames = frames.max(1);
     }
 
     /// C++ `updateDrawable` fade ramp sampled at `now`.
     pub fn drawable_fade_opacity(&self, now: u32) -> f32 {
         drawable_explicit_fade_opacity(
-            self.appearance.drawable_fade_mode,
-            self.appearance.drawable_fade_start_frame,
-            self.appearance.drawable_fade_frames,
+            self.display.appearance.drawable_fade_mode,
+            self.display.appearance.drawable_fade_start_frame,
+            self.display.appearance.drawable_fade_frames,
             now,
         )
     }
@@ -593,10 +593,10 @@ impl Object {
         use game_engine::common::system::kind_of::KindOfMask;
         const DISPLAY_FRAMES: u32 = 3 * 30;
         !self.status.sold
-            && self.health.current != self.health.maximum
+            && self.active_body_ledger.health.current != self.active_body_ledger.health.maximum
             && now > DISPLAY_FRAMES
-            && self.last_healing_timestamp.is_some_and(|last| now.wrapping_sub(last) <= DISPLAY_FRAMES)
-            && !self.get_template().receiving_client_template.as_ref().is_some_and(|template| {
+            && self.active_body_ledger.last_healing_timestamp.is_some_and(|last| now.wrapping_sub(last) <= DISPLAY_FRAMES)
+            && !self.get_template().draw.receiving_client_template.as_ref().is_some_and(|template| {
                 template.authored_kind_of_bits() & KindOfMask::NO_HEAL_ICON.bits() != 0
             })
     }
@@ -935,7 +935,7 @@ mod stealth_grant_tests {
     #[test]
     fn disguise_uses_authored_gain_and_reveal_durations() {
         let mut template = ThingTemplate::new("CustomDisguise");
-        template.stealth_update = Some(StealthUpdateData {
+        template.stealth.stealth_update = Some(StealthUpdateData {
             disguise_transition_frames: 4,
             disguise_reveal_transition_frames: 6,
             ..Default::default()
@@ -958,7 +958,7 @@ mod stealth_grant_tests {
     fn grant_recloaks_after_fire_and_rolling_delay() {
         let mut unit = Object::new(ThingTemplate::new("TestTank"), super::ObjectId(1), super::Team::GLA);
         unit.apply_grant_stealth(0);
-        assert!(unit.status.stealthed && unit.concealment.innate_stealth);
+        assert!(unit.status.stealthed && unit.sensors.concealment.innate_stealth);
         let data = StealthUpdateData::default();
         let facts = StealthWorldFacts { flags: C::ATTACKING, owner_can_stealth: true, ..Default::default() };
         unit.set_status_firing_weapon(true);
@@ -968,8 +968,8 @@ mod stealth_grant_tests {
             unit.apply_stealth_allowed(frame, allowed, 30);
         }
         assert!(!unit.status.stealthed);
-        assert!(unit.concealment.innate_stealth);
-        assert_eq!(unit.stealth_update.allowed_frame, 50);
+        assert!(unit.sensors.concealment.innate_stealth);
+        assert_eq!(unit.sensors.stealth_update.allowed_frame, 50);
         unit.set_status_firing_weapon(false);
         let allowed = unit.allowed_to_stealth(&data, facts, 40);
         unit.apply_stealth_allowed(40, allowed, 30);
@@ -981,11 +981,11 @@ mod stealth_grant_tests {
     #[test]
     fn authored_spawn_delay_and_upgrade_wait_for_deadline() {
         let mut template = ThingTemplate::new("Hero");
-        template.stealth_update = Some(StealthUpdateData { innate_stealth: true, stealth_delay_frames: 60, ..Default::default() });
+        template.stealth.stealth_update = Some(StealthUpdateData { innate_stealth: true, stealth_delay_frames: 60, ..Default::default() });
         let mut hero = Object::new(template, super::ObjectId(2), super::Team::USA);
         let mut random = game_engine::common::random_value::RandomState::default();
         hero.construct_stealth_update(0, &mut random);
-        assert!(hero.concealment.innate_stealth);
+        assert!(hero.sensors.concealment.innate_stealth);
         hero.apply_stealth_allowed(59, true, 60);
         assert!(!hero.status.stealthed);
         hero.apply_stealth_allowed(60, true, 60);
@@ -993,7 +993,7 @@ mod stealth_grant_tests {
 
         let mut rebel = Object::new(ThingTemplate::new("Rebel"), super::ObjectId(3), super::Team::GLA);
         rebel.apply_stealth_allowed(0, false, 75);
-        rebel.concealment.innate_stealth = true;
+        rebel.sensors.concealment.innate_stealth = true;
         rebel.apply_stealth_allowed(10, true, 75);
         assert!(!rebel.status.stealthed);
         rebel.apply_stealth_allowed(75, true, 75);
@@ -1024,12 +1024,12 @@ mod stealth_grant_tests {
         unit.core.script_unstealthed = false;
         facts.flags = C::FIRING_PRIMARY;
         unit.set_status_firing_weapon(true);
-        unit.secondary_weapon = Some(crate::game_logic::Weapon {
+        unit.armament.secondary_weapon = Some(Box::new(crate::game_logic::Weapon {
             last_fire_frame: 10,
             ..Default::default()
-        });
+        }));
         assert!(unit.allowed_to_stealth(&data, facts, 10));
-        unit.weapon = Some(crate::game_logic::Weapon {
+        unit.armament.weapon = Some(crate::game_logic::Weapon {
             last_fire_frame: 10,
             ..Default::default()
         });
@@ -1038,7 +1038,7 @@ mod stealth_grant_tests {
         assert!(unit.allowed_to_stealth(&data, facts, 12));
         // C++ compares each extant slot, including the initial frame-zero
         // value, and unsigned subtraction wraps at frame zero.
-        unit.weapon.as_mut().unwrap().last_fire_frame = 0;
+        unit.armament.weapon.as_mut().unwrap().last_fire_frame = 0;
         assert!(!unit.allowed_to_stealth(&data, facts, 1));
         assert!(unit.allowed_to_stealth(&data, facts, 0));
         unit.set_status_firing_weapon(false);
@@ -1106,11 +1106,11 @@ mod stealth_grant_tests {
             super::ObjectId(6),
             super::Team::USA,
         );
-        unit.health.current = 50.0;
-        unit.health.maximum = 100.0;
-        unit.healing.sole_healing_benefactor_expiration_frame = 999;
+        unit.active_body_ledger.health.current = 50.0;
+        unit.active_body_ledger.health.maximum = 100.0;
+        unit.condition.healing.sole_healing_benefactor_expiration_frame = 999;
         assert!(!unit.should_show_healing_icon(100));
-        unit.last_healing_timestamp = Some(51);
+        unit.active_body_ledger.last_healing_timestamp = Some(51);
         assert!(!unit.should_show_healing_icon(90));
         assert!(unit.should_show_healing_icon(91));
         assert!(unit.should_show_healing_icon(141));
@@ -1118,7 +1118,7 @@ mod stealth_grant_tests {
         unit.status.sold = true;
         assert!(!unit.should_show_healing_icon(95));
         unit.status.sold = false;
-        unit.health.current = unit.health.maximum;
+        unit.active_body_ledger.health.current = unit.active_body_ledger.health.maximum;
         assert!(!unit.should_show_healing_icon(95));
     }
 
@@ -1129,19 +1129,19 @@ mod stealth_grant_tests {
             super::ObjectId(6),
             super::Team::USA,
         );
-        unit.last_damage_timestamp = Some(10);
-        unit.last_damage_info_type = Some(crate::game_logic::combat::DamageType::Bullet);
+        unit.active_body_ledger.last_damage_timestamp = Some(10);
+        unit.active_body_ledger.last_damage_info_type = Some(crate::game_logic::combat::DamageType::Bullet);
         assert!(unit.stealth_taking_non_healing_damage(10));
         assert!(unit.stealth_taking_non_healing_damage(11));
         assert!(!unit.stealth_taking_non_healing_damage(12));
-        unit.last_damage_info_type = Some(crate::game_logic::combat::DamageType::Healing);
+        unit.active_body_ledger.last_damage_info_type = Some(crate::game_logic::combat::DamageType::Healing);
         assert!(!unit.stealth_taking_non_healing_damage(10));
 
         // A same-frame non-healing hit after healing keeps the healing timestamp
         // but may replace the retained DamageInfo. C++ reads that DamageInfo type,
         // not the healing clock.
-        unit.last_healing_timestamp = Some(10);
-        unit.last_damage_info_type = Some(crate::game_logic::combat::DamageType::Bullet);
+        unit.active_body_ledger.last_healing_timestamp = Some(10);
+        unit.active_body_ledger.last_damage_info_type = Some(crate::game_logic::combat::DamageType::Bullet);
         assert!(unit.stealth_taking_non_healing_damage(10));
     }
 
@@ -1152,7 +1152,7 @@ mod stealth_grant_tests {
             super::ObjectId(8),
             super::Team::USA,
         );
-        unit.last_damage_timestamp = Some(0);
+        unit.active_body_ledger.last_damage_timestamp = Some(0);
         assert!(
             !unit.stealth_taking_non_healing_damage(0),
             "C++ unsigned `now - 1` wraps to FOREVER on frame zero"
@@ -1180,18 +1180,18 @@ mod stealth_grant_tests {
         hero.status.stealthed = true;
         hero.apply_stealth_update_pulse(&data);
         assert!(
-            hero.appearance.camo_friendly_opacity >= 0.5 - 1e-4
-                && hero.appearance.camo_friendly_opacity <= 1.0 + 1e-4
-                && (hero.appearance.camo_friendly_opacity - 1.0).abs() > 1e-3,
+            hero.display.appearance.camo_friendly_opacity >= 0.5 - 1e-4
+                && hero.display.appearance.camo_friendly_opacity <= 1.0 + 1e-4
+                && (hero.display.appearance.camo_friendly_opacity - 1.0).abs() > 1e-3,
             "cloaked unit must pulse away from full opacity, got {}",
-            hero.appearance.camo_friendly_opacity
+            hero.display.appearance.camo_friendly_opacity
         );
-        assert!(hero.stealth_update.pulse_phase > 0.0);
-        let phase_after = hero.stealth_update.pulse_phase;
+        assert!(hero.sensors.stealth_update.pulse_phase > 0.0);
+        let phase_after = hero.sensors.stealth_update.pulse_phase;
         hero.status.stealthed = false;
         hero.apply_stealth_update_pulse(&data);
-        assert!((hero.appearance.camo_friendly_opacity - 1.0).abs() < 1e-4);
-        assert!(hero.stealth_update.pulse_phase > phase_after);
+        assert!((hero.display.appearance.camo_friendly_opacity - 1.0).abs() < 1e-4);
+        assert!(hero.sensors.stealth_update.pulse_phase > phase_after);
     }
 
     #[test]
@@ -1205,21 +1205,21 @@ mod stealth_grant_tests {
             super::Team::GLA,
         );
         worker.apply_grant_stealth(10);
-        worker.stealth_update.frames_granted = 600;
-        worker.appearance.camo_friendly_opacity = 0.5;
-        assert!(worker.concealment.innate_stealth);
+        worker.sensors.stealth_update.frames_granted = 600;
+        worker.display.appearance.camo_friendly_opacity = 0.5;
+        assert!(worker.sensors.concealment.innate_stealth);
         assert!(worker.status.stealthed);
 
         worker.revoke_grant_stealth();
         assert!(
-            !worker.concealment.innate_stealth,
+            !worker.sensors.concealment.innate_stealth,
             "receiveGrant(false) clears CAN_STEALTH"
         );
         assert!(!worker.status.stealthed);
-        assert_eq!(worker.stealth_update.frames_granted, 0);
-        assert_eq!(worker.stealth_update.allowed_frame, u32::MAX);
-        assert!((worker.appearance.camo_friendly_opacity - 1.0).abs() < 1e-5);
-        let facts = StealthWorldFacts { owner_can_stealth: worker.concealment.innate_stealth, ..Default::default() };
+        assert_eq!(worker.sensors.stealth_update.frames_granted, 0);
+        assert_eq!(worker.sensors.stealth_update.allowed_frame, u32::MAX);
+        assert!((worker.display.appearance.camo_friendly_opacity - 1.0).abs() < 1e-5);
+        let facts = StealthWorldFacts { owner_can_stealth: worker.sensors.concealment.innate_stealth, ..Default::default() };
         assert!(!worker.allowed_to_stealth(&StealthUpdateData::default(), facts, 700));
     }
 
@@ -1327,9 +1327,9 @@ mod vision_spied_refcount_tests {
         obj.set_vision_spied_by_player(2, true);
         obj.set_vision_spied_by_player(2, false);
         assert!(obj.is_vision_spied_by_player(2), "one spy source still on");
-        assert_eq!(obj.concealment.vision_spies.mask(), 1 << 2);
+        assert_eq!(obj.sensors.concealment.vision_spies.mask(), 1 << 2);
         obj.set_vision_spied_by_player(2, false);
         assert!(!obj.is_vision_spied_by_player(2));
-        assert_eq!(obj.concealment.vision_spies.mask(), 0);
+        assert_eq!(obj.sensors.concealment.vision_spies.mask(), 0);
     }
 }

@@ -22,21 +22,21 @@ fn alt_turret_state_machine_ticks_alongside_primary() {
     let mut logic = GameLogic::new();
     let id = ObjectId(9731);
     let mut unit = Object::new(ThingTemplate::new("AltTank"), id, Team::USA);
-    unit.turret_ai = recentering(40.0);
-    unit.alt_turret_ai = Some(Box::new(recentering(-60.0)));
-    unit.alt_turret_runtime = Some(Box::new(HostTurretExtra::default()));
+    unit.turrets.turret_ai = recentering(40.0);
+    unit.turrets.alt_turret_ai = Some(Box::new(recentering(-60.0)));
+    unit.turrets.alt_turret_runtime = Some(Box::new(HostTurretExtra::default()));
     logic.objects.insert(id, unit);
     logic.tick_all_turret_state_machines(&[id], 0.0, 1);
     let obj = logic.objects.get(&id).expect("tank");
-    assert!(obj.turret_ai.turret_angle_deg < 40.0, "primary recenters");
-    let alt = obj.alt_turret_ai.as_ref().expect("alt slot kept");
+    assert!(obj.turrets.turret_ai.turret_angle_deg < 40.0, "primary recenters");
+    let alt = obj.turrets.alt_turret_ai.as_ref().expect("alt slot kept");
     assert!(
         alt.turret_angle_deg > -60.0,
         "alt TurretAI must update independently, angle={}",
         alt.turret_angle_deg
     );
     // Slots stay in place (no swap leak).
-    assert!(obj.turret_ai.turret_angle_deg > 0.0 && alt.turret_angle_deg < 0.0);
+    assert!(obj.turrets.turret_ai.turret_angle_deg > 0.0 && alt.turret_angle_deg < 0.0);
 }
 
 #[test]
@@ -44,12 +44,12 @@ fn primary_only_turret_unchanged_by_alt_ticking() {
     let mut logic = GameLogic::new();
     let id = ObjectId(9732);
     let mut unit = Object::new(ThingTemplate::new("Tank"), id, Team::USA);
-    unit.turret_ai = recentering(40.0);
+    unit.turrets.turret_ai = recentering(40.0);
     logic.objects.insert(id, unit);
     logic.tick_all_turret_state_machines(&[id], 0.0, 1);
     let obj = logic.objects.get(&id).expect("tank");
-    assert!(obj.turret_ai.turret_angle_deg < 40.0);
-    assert!(obj.alt_turret_ai.is_none() && obj.alt_turret_runtime.is_none());
+    assert!(obj.turrets.turret_ai.turret_angle_deg < 40.0);
+    assert!(obj.turrets.alt_turret_ai.is_none() && obj.turrets.alt_turret_runtime.is_none());
 }
 
 /// setTurretTarget* lands on the TurretAI that controls the
@@ -59,15 +59,15 @@ fn alt_tank(logic: &mut GameLogic, id: ObjectId, active_slot: u8) {
     let mut main = TurretAiState::default();
     main.turret_enabled = true;
     main.turret_substate = TurretSubState::Idle;
-    unit.turret_ai = main.clone();
-    unit.turret_runtime.has_authored_turret = true;
-    unit.turret_runtime.controlled_weapon_slots = 1 << 0;
-    unit.alt_turret_ai = Some(Box::new(main));
+    unit.turrets.turret_ai = main.clone();
+    unit.turrets.turret_runtime.has_authored_turret = true;
+    unit.turrets.turret_runtime.controlled_weapon_slots = 1 << 0;
+    unit.turrets.alt_turret_ai = Some(Box::new(main));
     let mut alt_rt = HostTurretExtra::default();
     alt_rt.has_authored_turret = true;
     alt_rt.controlled_weapon_slots = 1 << 1;
-    unit.alt_turret_runtime = Some(Box::new(alt_rt));
-    unit.firing.active_weapon_slot = active_slot;
+    unit.turrets.alt_turret_runtime = Some(Box::new(alt_rt));
+    unit.armament.firing.active_weapon_slot = active_slot;
     logic.objects.insert(id, unit);
 }
 
@@ -79,10 +79,10 @@ fn set_turret_target_position_routes_to_alt_for_alt_slot() {
     let p = glam::Vec3::new(10.0, 20.0, 0.0);
     logic.set_turret_target_position(id, Some(p));
     let obj = logic.objects.get(&id).unwrap();
-    assert_eq!(obj.alt_turret_runtime.as_ref().unwrap().target_pos, Some(p));
-    assert_eq!(obj.alt_turret_ai.as_ref().unwrap().turret_substate, TurretSubState::Aim);
-    assert_eq!(obj.turret_runtime.target_pos, None, "primary untouched");
-    assert_ne!(obj.turret_ai.turret_substate, TurretSubState::Aim);
+    assert_eq!(obj.turrets.alt_turret_runtime.as_ref().unwrap().target_pos, Some(p));
+    assert_eq!(obj.turrets.alt_turret_ai.as_ref().unwrap().turret_substate, TurretSubState::Aim);
+    assert_eq!(obj.turrets.turret_runtime.target_pos, None, "primary untouched");
+    assert_ne!(obj.turrets.turret_ai.turret_substate, TurretSubState::Aim);
 }
 
 #[test]
@@ -95,11 +95,11 @@ fn set_turret_target_object_routes_by_active_slot() {
     logic.set_turret_target_object(id, Some(victim), false);
     {
         let obj = logic.objects.get(&id).unwrap();
-        assert_eq!(obj.alt_turret_ai.as_ref().unwrap().turret_target_id, Some(victim));
-        assert_eq!(obj.turret_ai.turret_target_id, None, "primary untouched");
+        assert_eq!(obj.turrets.alt_turret_ai.as_ref().unwrap().turret_target_id, Some(victim));
+        assert_eq!(obj.turrets.turret_ai.turret_target_id, None, "primary untouched");
     }
     // Primary slot still drives TURRET_MAIN.
-    logic.objects.get_mut(&id).unwrap().firing.active_weapon_slot = 0;
+    logic.objects.get_mut(&id).unwrap().armament.firing.active_weapon_slot = 0;
     logic.set_turret_target_object(id, Some(victim), false);
-    assert_eq!(logic.objects.get(&id).unwrap().turret_ai.turret_target_id, Some(victim));
+    assert_eq!(logic.objects.get(&id).unwrap().turrets.turret_ai.turret_target_id, Some(victim));
 }

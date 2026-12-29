@@ -26,7 +26,7 @@ enum Participation {
 impl Berth {
     fn participation(&mut self, o: &Object, room: &ElbowRoom) -> Participation {
         if !o.is_alive()
-            || o.contained_by.is_some()
+            || o.transit.contained_by.is_some()
             || (o.ai_state() == AIState::Moving && reserved_leg(o))
         {
             return Participation::Release;
@@ -40,12 +40,12 @@ impl Berth {
         };
         let post_radius = 2.5 * size;
         let parked = match o.ai_state() {
-            AIState::Moving if o.movement_yield.is_moving_away() => return Participation::KeepPost,
-            AIState::Idle if !infantry && o.movement_yield.is_moving_away() => {
+            AIState::Moving if o.motion.movement_yield.is_moving_away() => return Participation::KeepPost,
+            AIState::Idle if !infantry && o.motion.movement_yield.is_moving_away() => {
                 return Participation::KeepPost;
             }
             AIState::Moving
-                if o.navigation.requested_destination
+                if o.motion.navigation.requested_destination
                     .is_some_and(|to| to.xz().distance(self.at) < 2.) =>
             {
                 false
@@ -69,7 +69,7 @@ impl Berth {
             return Participation::KeepPost;
         }
         let slow = o.physical_velocity().xz().length() < 0.35 * o.effective_max_speed();
-        self.slow = if !parked && slow && !o.navigation.waiting_for_path {
+        self.slow = if !parked && slow && !o.motion.navigation.waiting_for_path {
             (self.slow + 1).min(40)
         } else {
             0
@@ -81,7 +81,7 @@ impl Berth {
             size,
             infantry,
             parked,
-            layer: o.pathfind_layer,
+            layer: o.motion.pathfind_layer,
         })
     }
 }
@@ -99,7 +99,7 @@ impl Member {
             && (other.size - self.size).abs() < 0.05 * self.size
             && other.at.distance(self.at) < self.reach()
             && world.objects[&self.id].owner_player_id == world.objects[&other.id].owner_player_id
-            && world.objects[&self.id].template_name == world.objects[&other.id].template_name
+            && world.objects[&self.id].identity.template_name == world.objects[&other.id].identity.template_name
     }
 
     /// A parked unit only gives up its post when it blocks a slow unit
@@ -182,7 +182,7 @@ fn plan_exchanges(world: &GameLogic, members: &mut [Member]) -> Vec<usize> {
             .then_with(|| a.at.x.total_cmp(&b.at.x))
             .then(a.id.0.cmp(&b.id.0))
     });
-    let grid = trade_grid(members, world.frame);
+    let grid = trade_grid(members, world.timing.frame);
     let mut changed = Vec::new();
     for i in 0..members.len() {
         if changed.len() >= 2 * MAX_EXCHANGES {
@@ -210,16 +210,16 @@ fn plan_exchanges(world: &GameLogic, members: &mut [Member]) -> Vec<usize> {
 
 impl GameLogic {
     pub(in crate::game_logic) fn trade_places(&mut self) {
-        if self.field_operations.fieldcraft.room.berths.is_empty() {
+        if self.logistics.field_operations.fieldcraft.room.berths.is_empty() {
             return;
         }
-        let mut berths = std::mem::take(&mut self.field_operations.fieldcraft.room.berths);
+        let mut berths = std::mem::take(&mut self.logistics.field_operations.fieldcraft.room.berths);
         let mut members = Vec::new();
         berths.retain(|&id, berth| {
             let Some(o) = self.objects.get(&id) else {
                 return false;
             };
-            match berth.participation(o, &self.field_operations.fieldcraft.room) {
+            match berth.participation(o, &self.logistics.field_operations.fieldcraft.room) {
                 Participation::Release => false,
                 Participation::KeepPost => true,
                 Participation::CanTrade(member) => {
@@ -238,7 +238,7 @@ impl GameLogic {
             let to = Vec3::new(member.berth.at.x, height, member.berth.at.y);
             let to = to.with_y(self.terrain_ground_height_at(to).unwrap_or(height));
             if self.assign_player_move_path(id, to, &[]) {
-                let now = self.frame;
+                let now = self.timing.frame;
                 if let Some(o) = self.objects.get_mut(&id) {
                     o.set_ai_state(
                         AIState::Moving,
@@ -246,11 +246,11 @@ impl GameLogic {
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
                 }
-                self.field_operations.fieldcraft.room.stalls.remove(&id);
-                self.field_operations.fieldcraft.room.errands.remove(&id);
+                self.logistics.field_operations.fieldcraft.room.stalls.remove(&id);
+                self.logistics.field_operations.fieldcraft.room.errands.remove(&id);
             }
         }
-        self.field_operations.fieldcraft.room.berths = berths;
+        self.logistics.field_operations.fieldcraft.room.berths = berths;
     }
 }
 

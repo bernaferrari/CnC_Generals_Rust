@@ -23,9 +23,9 @@ impl GameLogic {
             return;
         };
         unit.clear_pending_waypoint_labels();
-        unit.navigation.requested_destination = None;
-        unit.navigation.waiting_for_path = false;
-        unit.navigation.pending_move = None;
+        unit.motion.navigation.requested_destination = None;
+        unit.motion.navigation.waiting_for_path = false;
+        unit.motion.navigation.pending_move = None;
         self.host_object_leave_group(id);
         self.apply_unit_locomotor_set(id, "normal");
         let Some(unit) = self.host_object_mut(id) else {
@@ -36,7 +36,7 @@ impl GameLogic {
         }
         unit.orders.last_command_source =
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
-        unit.blocking.num_frames_blocked = 0;
+        unit.motion.blocking.num_frames_blocked = 0;
         match goal {
             ScriptFacingGoal::Object(target) => self.private_face_object(id, target),
             ScriptFacingGoal::Position(position) => self.private_face_position(id, position),
@@ -77,8 +77,8 @@ impl GameLogic {
         self.clear_unit_movement_path(id);
         // The existing Rust stream is owned by this session. Initialize at
         // onEnter, rather than adopting an ambient stream on the next tick.
-        let deadline = self.frame.wrapping_add(self.logic_random.next_u32() % 31);
-        let frame = self.frame;
+        let deadline = self.timing.frame.wrapping_add(self.timing.logic_random.next_u32() % 31);
+        let frame = self.timing.frame;
         let Some((unit, audio_events)) = self.host_object_and_audio_events_mut(id) else {
             return;
         };
@@ -111,7 +111,7 @@ impl GameLogic {
             == crate::game_logic::host_strategy_center::HostAiAttitude::Sleep
             && unit
                 .owner_player_id
-                .and_then(|pid| self.players.get(&pid))
+                .and_then(|pid| self.roster.players.get(&pid))
                 .is_none_or(|p| !p.is_human);
         unit.is_alive()
             && !unit.status.effectively_dead
@@ -150,9 +150,9 @@ impl GameLogic {
             unit.set_turret_target_object(None, false);
         }
         unit.clear_pending_waypoint_labels();
-        unit.navigation.requested_destination = None;
-        unit.navigation.waiting_for_path = false;
-        unit.navigation.pending_move = None;
+        unit.motion.navigation.requested_destination = None;
+        unit.motion.navigation.waiting_for_path = false;
+        unit.motion.navigation.pending_move = None;
         unit.clear_target(audio);
         unit.set_target_location(None, frame, audio);
         unit.set_force_attack(false);
@@ -192,7 +192,7 @@ impl GameLogic {
         if !unit.has_ai_update_interface() || unit.refuses_ai_orders() {
             return;
         }
-        let occupants = if unit.thing().template.contain_module.kind != ContainModuleKind::None {
+        let occupants = if unit.thing().template.transport.contain_module.kind != ContainModuleKind::None {
             unit.contained_units()
         } else {
             Vec::new()
@@ -203,7 +203,7 @@ impl GameLogic {
             == crate::game_logic::host_strategy_center::HostAiAttitude::Sleep
             && unit
                 .owner_player_id
-                .and_then(|pid| self.players.get(&pid))
+                .and_then(|pid| self.roster.players.get(&pid))
                 .is_none_or(|player| !player.is_human);
         if !unit.is_alive()
             || unit.status.effectively_dead
@@ -215,7 +215,7 @@ impl GameLogic {
         }
         self.drop_jet_targeters_on_attack_exit(id);
         self.clear_unit_movement_path(id);
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let Some((unit, audio_events)) = self.host_object_and_audio_events_mut(id) else {
             return;
         };
@@ -338,7 +338,7 @@ impl GameLogic {
             self.set_host_team_common_target(id, None);
         }
         self.clear_unit_movement_path(id);
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let Some((unit, audio_events)) = self.host_object_and_audio_events_mut(id) else {
             return;
         };
@@ -401,7 +401,7 @@ impl GameLogic {
 
         let entry = self.host_object_mut(id).and_then(|object| {
             let pos = object.get_position();
-            let ai = object.chinook_ai.as_mut()?;
+            let ai = object.aircraft.chinook_ai.as_mut()?;
             ai.pos = [pos.x, pos.z, pos.y];
             ai.queue_script_evacuate()
         });
@@ -409,7 +409,7 @@ impl GameLogic {
             if entry == ChinookFlightEntry::Landing {
                 // ChinookAIUpdate::setMyState clears the previous flight order.
                 self.drop_jet_targeters_on_attack_exit(id);
-                let frame = self.frame;
+                let frame = self.timing.frame;
                 if let Some((object, events)) = self.host_object_and_audio_events_mut(id) {
                     let mut audio = crate::game_logic::ObjectAudio::queue(events);
                     Self::clear_owned_named_ai_goal(object, frame, &mut audio);
@@ -445,7 +445,7 @@ impl GameLogic {
             return false;
         };
         let passengers = if container.is_cave_style_container() {
-            self.infrastructure.cave_system.contained_for_index(container.passengers.cave_index)
+            self.economy.infrastructure.cave_system.contained_for_index(container.transit.passengers.cave_index)
         } else if container.is_tunnel_network_style_container() {
             let mut passengers = self.tunnel_network_contained_for_player(container.tunnel_system_key());
             for passenger in container.contained_units() {
@@ -487,7 +487,7 @@ impl GameLogic {
         if reject_subdued && container.is_subdued_disabled() {
             return false;
         }
-        let cave_index = container.is_cave_style_container().then_some(container.passengers.cave_index);
+        let cave_index = container.is_cave_style_container().then_some(container.transit.passengers.cave_index);
         let tunnel_member = container.is_tunnel_network_style_container()
             && self
                 .tunnel_network_registry()
@@ -499,11 +499,11 @@ impl GameLogic {
                     && p.is_alive()
                     && !p.status.effectively_dead
                     && if let Some(index) = cave_index {
-                        self.infrastructure.cave_system.is_in_network(index, passenger)
+                        self.economy.infrastructure.cave_system.is_in_network(index, passenger)
                     } else if tunnel_member {
                         true
                     } else {
-                        p.contained_by == Some(container_id)
+                        p.transit.contained_by == Some(container_id)
                     }
             })
         {
@@ -512,7 +512,7 @@ impl GameLogic {
         self.drop_jet_targeters_on_attack_exit(passenger);
         self.clear_unit_movement_path(passenger);
         self.stop_hacker_internet_hack(passenger);
-        let operation_frame = self.frame;
+        let operation_frame = self.timing.frame;
         let Some((object, attack_events, audio_events, partition)) =
             self.host_object_attack_audio_partition_mut(passenger)
         else {
@@ -540,7 +540,7 @@ impl GameLogic {
         // seek a landing place. No passenger is removed by this command.
         if let Some(ai) = self
             .host_object_mut(container_id)
-            .and_then(|c| c.chinook_ai.as_mut())
+            .and_then(|c| c.aircraft.chinook_ai.as_mut())
         {
             ai.wanting_enter_or_exit = true;
         }
@@ -561,7 +561,7 @@ impl GameLogic {
         let Some(object) = self.host_object(passenger) else {
             return Ok(());
         };
-        let Some(container_id) = object.target.filter(|id| *id != passenger) else {
+        let Some(container_id) = object.targeting.target.filter(|id| *id != passenger) else {
             self.apply_owned_script_idle(passenger);
             return Ok(());
         };
@@ -577,20 +577,20 @@ impl GameLogic {
         // garrison no longer accepts entry, but that entry rule must not trap
         // occupants already inside: AI_EXIT validates roster membership only.
         let valid_membership = if container.is_cave_style_container() {
-            self.infrastructure.cave_system.is_in_network(container.passengers.cave_index, passenger)
+            self.economy.infrastructure.cave_system.is_in_network(container.transit.passengers.cave_index, passenger)
         } else if container.is_tunnel_network_style_container() {
             self.tunnel_network_registry()
                 .player_holding_unit(passenger)
                 .is_some()
         } else {
-            object.contained_by == Some(container_id)
+            object.transit.contained_by == Some(container_id)
                 && container.contained_units().contains(&passenger)
         };
         if !valid_membership {
             self.apply_owned_script_idle(passenger);
             return Ok(());
         }
-        let rail_contain = container.thing().template.contain_module.kind
+        let rail_contain = container.thing().template.transport.contain_module.kind
             == crate::game_logic::ContainModuleKind::RailedTransport;
         if rail_contain && self.railed_dock_config(container_id).is_some()
             && !self.railed_dock_reserve_exit(container_id)
@@ -599,8 +599,8 @@ impl GameLogic {
         }
         let transport_contain = container.uses_transport_contain_exit_busy();
         if container.is_subdued_disabled()
-            || (transport_contain && container.is_transport_exit_busy(self.frame))
-            || container.chinook_ai.as_ref().is_some_and(|ai| {
+            || (transport_contain && container.is_transport_exit_busy(self.timing.frame))
+            || container.aircraft.chinook_ai.as_ref().is_some_and(|ai| {
                 ai.ai_free_to_exit(can_rappel)
                     == generals_sim::chinook::ChinookFreeToExit::WaitToExit
             })
@@ -652,10 +652,10 @@ impl GameLogic {
             return;
         }
         let is_overlord = container.is_overlord_style_container()
-            || container.contained_by.is_some_and(|outer| {
+            || container.transit.contained_by.is_some_and(|outer| {
                 self.host_object(outer).is_some_and(|hull| {
                     hull.is_overlord_style_container()
-                        && hull.passengers.overlord_portable_occupant == Some(container_id)
+                        && hull.transit.passengers.overlord_portable_occupant == Some(container_id)
                         && self.redirected_containment_owner(outer) == container_id
                 })
             });
@@ -736,10 +736,10 @@ impl GameLogic {
                 )? {
                     // Preserve the existing Enter state's obstacle continuation
                     // when no ordinary path reaches the contained destination.
-                    let frame = self.frame;
+                    let frame = self.timing.frame;
                     if let Some((object, audio_events)) = self.host_object_and_audio_events_mut(id)
                     {
-                        object.blocking.ignored_obstacle_id = Some(target);
+                        object.motion.blocking.ignored_obstacle_id = Some(target);
                         object.set_ai_state(
                             AIState::Entering,
                             frame,

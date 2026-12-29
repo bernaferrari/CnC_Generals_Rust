@@ -33,14 +33,14 @@ pub(super) fn stamp(selected: Option<&Path>) -> u64 {
 impl CnCGameEngine {
     /// Called right before a map is loaded, while no unit exists.
     pub(super) fn reload_edited_mod(&mut self) {
-        let assets = std::sync::Arc::clone(&self.application_assets);
+        let assets = std::sync::Arc::clone(&self.application.application_assets);
         let content = {
             let mut manager = crate::lock_or_recover(&assets);
             let now = stamp(manager.selected_mod());
-            if now == self.mod_stamp {
+            if now == self.application.mod_stamp {
                 return;
             }
-            self.mod_stamp = now;
+            self.application.mod_stamp = now;
             manager.clear_caches();
             self.read_edited_mod(&mut manager)
         };
@@ -51,7 +51,7 @@ impl CnCGameEngine {
                 .map_err(|_| "Thing factory lock poisoned".to_owned())? = Some(view);
             // Another player's copy was started with these files, or it was
             // not: either way it no longer matches one that changed underway.
-            let (crc, now) = (game_engine::common::global_data::read().ini_crc, self.mod_stamp);
+            let (crc, now) = (game_engine::common::global_data::read().files.ini_crc, self.application.mod_stamp);
             super::ini_crc_boot::publish_ini_crc(crc ^ now as u32 ^ (now >> 32) as u32);
             Ok(())
         });
@@ -68,7 +68,7 @@ impl CnCGameEngine {
         &self,
         manager: &mut crate::assets::manager::AssetManager,
     ) -> Result<crate::assets::ReceivingStartupContent, String> {
-        let current = self.game_logic.object_content.receiving_module_content.as_ref().ok_or("nothing was loaded yet")?;
+        let current = self.game_logic.definitions.object_content.receiving_module_content.as_ref().ok_or("nothing was loaded yet")?;
         let (sciences, actions) = (current.science_facts(), current.action_definitions_shared());
         manager.reload_weapons()?;
         let objects = super::object_ini_boot::capture_receiving_object_sources(
@@ -103,9 +103,9 @@ mod tests {
         world.replace_startup_content(content("250")).unwrap();
         world.add_player(Player::new(0, Team::USA, "USA", true));
         let id = world.create_object_for_player("ModUnit", 0, glam::Vec3::ZERO).unwrap();
-        assert_eq!(world.get_object(id).unwrap().health.maximum, 250.);
+        assert_eq!(world.get_object(id).unwrap().active_body_ledger.health.maximum, 250.);
         assert!(world.replace_startup_content(content("9")).is_err());
-        assert_eq!(world.get_object(id).unwrap().health.maximum, 250.);
+        assert_eq!(world.get_object(id).unwrap().active_body_ledger.health.maximum, 250.);
     }
 
     #[test]

@@ -109,7 +109,7 @@ impl GameClient {
             receiver.draw_native_views_drawables(
                 manager,
                 Some(assets),
-                &global_data.standard_public_bones,
+                &global_data.balance.standard_public_bones,
                 frames,
                 materials,
                 views,

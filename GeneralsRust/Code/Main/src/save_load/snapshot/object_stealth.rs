@@ -16,9 +16,9 @@ pub struct ObjectStealthSnapshot {
 impl ObjectStealthSnapshot {
     pub(super) fn capture(object: &Object) -> SaveLoadResult<Self> {
         let saved = Self {
-            can_stealth: object.concealment.innate_stealth,
-            awake: object.concealment.stealth_update_awake,
-            runtime: object.stealth_update.saved_state(),
+            can_stealth: object.sensors.concealment.innate_stealth,
+            awake: object.sensors.concealment.stealth_update_awake,
+            runtime: object.sensors.stealth_update.saved_state(),
         };
         saved.validate()?;
         Ok(saved)
@@ -35,9 +35,9 @@ impl ObjectStealthSnapshot {
 
     /// Overlay grant, scheduler, and pulse state after restore installs upgrades.
     pub(super) fn apply(self, object: &mut Object) {
-        object.concealment.innate_stealth = self.can_stealth;
-        object.concealment.stealth_update_awake = self.awake;
-        object.stealth_update = self.runtime.saved_state();
+        object.sensors.concealment.innate_stealth = self.can_stealth;
+        object.sensors.concealment.stealth_update_awake = self.awake;
+        object.sensors.stealth_update = self.runtime.saved_state();
     }
 }
 
@@ -50,7 +50,7 @@ mod tests {
     #[test]
     fn snapshot_round_trips_temporary_stealth_grant() {
         let mut source = GameLogic::new();
-        source.templates.insert(
+        source.definitions.templates.insert(
             "GLAInfantryWorker".to_string(),
             ThingTemplate::new("GLAInfantryWorker"),
         );
@@ -60,7 +60,7 @@ mod tests {
             .expect("worker");
         {
             let object = source.host_object_mut(id).expect("worker obj");
-            object.stealth_update.frames_granted = 600;
+            object.sensors.stealth_update.frames_granted = 600;
         }
 
         let builder = super::super::SnapshotBuilder::new();
@@ -69,13 +69,13 @@ mod tests {
 
         let mut restored = GameLogic::new();
         restored.add_player(Player::new(0, Team::GLA, "GLA", true));
-        restored.templates = source.templates.clone();
+        restored.definitions.templates = source.definitions.templates.clone();
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
 
         let loaded = restored.host_object(id).expect("restored worker");
-        assert_eq!(loaded.stealth_update.frames_granted, 600);
+        assert_eq!(loaded.sensors.stealth_update.frames_granted, 600);
     }
 
     #[test]
@@ -84,18 +84,18 @@ mod tests {
 
         let mut source = GameLogic::new();
         let mut innate = ThingTemplate::new("Innate");
-        innate.stealth_update = Some(StealthUpdateData {
+        innate.stealth.stealth_update = Some(StealthUpdateData {
             innate_stealth: true,
             ..Default::default()
         });
-        source.templates.insert("Innate".into(), innate);
+        source.definitions.templates.insert("Innate".into(), innate);
         let mut special = ThingTemplate::new("Granted");
-        special.stealth_update = Some(StealthUpdateData {
+        special.stealth.stealth_update = Some(StealthUpdateData {
             innate_stealth: false,
             granted_by_special_power: true,
             ..Default::default()
         });
-        source.templates.insert("Granted".into(), special);
+        source.definitions.templates.insert("Granted".into(), special);
         source.add_player(Player::new(0, Team::GLA, "GLA", true));
         let revoked = source
             .create_object("Innate", Team::GLA, Vec3::ZERO)
@@ -113,13 +113,13 @@ mod tests {
         let object = source.host_object_mut(granted).unwrap();
         object.apply_grant_stealth(0);
         object.set_status_stealthed(false);
-        object.stealth_update.frames_granted = 2;
-        object.stealth_update.pulse_phase = 1.25;
+        object.sensors.stealth_update.frames_granted = 2;
+        object.sensors.stealth_update.pulse_phase = 1.25;
 
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
         let mut restored = GameLogic::new();
-        restored.templates = source.templates.clone();
+        restored.definitions.templates = source.definitions.templates.clone();
         restored.add_player(Player::new(0, Team::GLA, "GLA", true));
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
@@ -127,33 +127,33 @@ mod tests {
 
         let object = restored.host_object(revoked).unwrap();
         assert!(
-            !object.concealment.innate_stealth,
+            !object.sensors.concealment.innate_stealth,
             "revocation overrides innate constructor"
         );
-        assert!(!object.stealth_update.enabled);
+        assert!(!object.sensors.stealth_update.enabled);
         let object = restored.host_object(granted).unwrap();
-        assert!(object.concealment.innate_stealth, "grant survives while revealed");
-        assert!(object.stealth_update.enabled);
-        assert!(object.concealment.stealth_update_awake);
+        assert!(object.sensors.concealment.innate_stealth, "grant survives while revealed");
+        assert!(object.sensors.stealth_update.enabled);
+        assert!(object.sensors.concealment.stealth_update_awake);
         assert!(!object.status.stealthed);
-        assert_eq!(object.stealth_update.frames_granted, 2);
-        assert_eq!(object.stealth_update.pulse_phase, 1.25);
+        assert_eq!(object.sensors.stealth_update.frames_granted, 2);
+        assert_eq!(object.sensors.stealth_update.pulse_phase, 1.25);
         let object = restored.host_object(sleeping).unwrap();
-        assert!(object.stealth_update.enabled);
-        assert!(!object.concealment.stealth_update_awake);
-        assert!(!object.concealment.innate_stealth);
+        assert!(object.sensors.stealth_update.enabled);
+        assert!(!object.sensors.concealment.stealth_update_awake);
+        assert!(!object.sensors.concealment.innate_stealth);
 
-        restored.frame += 1;
+        restored.timing.frame += 1;
         restored.update_stealth_and_detection().unwrap();
         let object = restored.host_object(granted).unwrap();
-        assert_eq!(object.stealth_update.frames_granted, 1);
-        assert!(object.concealment.innate_stealth);
-        assert!((object.stealth_update.pulse_phase - 1.45).abs() < 1e-5);
-        restored.frame += 1;
+        assert_eq!(object.sensors.stealth_update.frames_granted, 1);
+        assert!(object.sensors.concealment.innate_stealth);
+        assert!((object.sensors.stealth_update.pulse_phase - 1.45).abs() < 1e-5);
+        restored.timing.frame += 1;
         restored.update_stealth_and_detection().unwrap();
         let object = restored.host_object(granted).unwrap();
-        assert_eq!(object.stealth_update.frames_granted, 0);
-        assert!(!object.concealment.innate_stealth);
+        assert_eq!(object.sensors.stealth_update.frames_granted, 0);
+        assert!(!object.sensors.concealment.innate_stealth);
     }
 
     #[test]
@@ -182,7 +182,7 @@ mod tests {
     #[test]
     fn malformed_typed_stealth_grant_rejects_before_receiver_mutation() {
         let mut source = GameLogic::new();
-        source.templates.insert(
+        source.definitions.templates.insert(
             "GLAInfantryWorker".to_string(),
             ThingTemplate::new("GLAInfantryWorker"),
         );
@@ -193,7 +193,7 @@ mod tests {
         source
             .host_object_mut(id)
             .unwrap()
-            .stealth_update
+            .sensors.stealth_update
             .frames_granted = 42;
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -206,7 +206,7 @@ mod tests {
             .pulse_phase = f32::NAN;
 
         let mut receiving = GameLogic::new();
-        receiving.templates = source.templates.clone();
+        receiving.definitions.templates = source.definitions.templates.clone();
         receiving.add_player(Player::new(0, Team::GLA, "GLA", true));
         let receiving_id = receiving
             .create_object("GLAInfantryWorker", Team::GLA, Vec3::ZERO)
@@ -214,7 +214,7 @@ mod tests {
         receiving
             .host_object_mut(receiving_id)
             .unwrap()
-            .stealth_update
+            .sensors.stealth_update
             .frames_granted = 900;
         let error = builder
             .restore_from_snapshot(&snapshot, &mut receiving)
@@ -229,7 +229,7 @@ mod tests {
             receiving
                 .host_object(receiving_id)
                 .unwrap()
-                .stealth_update
+                .sensors.stealth_update
                 .frames_granted,
             900
         );

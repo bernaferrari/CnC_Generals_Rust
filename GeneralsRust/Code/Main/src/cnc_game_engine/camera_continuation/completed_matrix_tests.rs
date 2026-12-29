@@ -103,14 +103,14 @@ fn paired_world_snapshot_preserves_full_completed_view_without_peer_or_hag_step(
     let view = reflected_view();
     let state = fixture(view);
     let mut source = GameLogic::new();
-    state.admit_session_camera_fields(&mut source.session_view.camera);
-    source.session_view.camera.view_matrix = view;
-    source.session_view.target = state.camera_target;
+    state.admit_session_camera_fields(&mut source.view.session_view.camera);
+    source.view.session_view.camera.view_matrix = view;
+    source.view.session_view.target = state.camera_target;
     #[cfg(feature = "game_client")]
     {
         let (scroll, previous) = filter().unwrap();
-        source.session_view.camera.native_filter_scroll = scroll;
-        source.session_view.camera.native_filter_previous_target = previous;
+        source.view.session_view.camera.native_filter_scroll = scroll;
+        source.view.session_view.camera.native_filter_previous_target = previous;
     }
     let source_before = source.capture_camera_continuation().unwrap();
     let native = with_completed_view(&state, view, filter());
@@ -123,7 +123,7 @@ fn paired_world_snapshot_preserves_full_completed_view_without_peer_or_hag_step(
     let bytes = generals_save::codec::encode(&snapshot).unwrap();
     let snapshot: crate::save_load::WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     let mut peer = GameLogic::new();
-    peer.session_view.camera.view_matrix = Mat4::from_translation(Vec3::new(101.0, 103.0, 107.0));
+    peer.view.session_view.camera.view_matrix = Mat4::from_translation(Vec3::new(101.0, 103.0, 107.0));
     let peer_before = peer.capture_camera_continuation().unwrap();
     let mut receiving = GameLogic::new();
     builder
@@ -133,7 +133,7 @@ fn paired_world_snapshot_preserves_full_completed_view_without_peer_or_hag_step(
         .unwrap()
         .unwrap();
     assert_eq!(bits(received.completed_view()), bits(view));
-    assert_eq!(bits(receiving.session_view.camera.view_matrix), bits(view));
+    assert_eq!(bits(receiving.view.session_view.camera.view_matrix), bits(view));
     assert_eq!(
         receiving.capture_camera_continuation().unwrap(),
         source_before
@@ -142,9 +142,9 @@ fn paired_world_snapshot_preserves_full_completed_view_without_peer_or_hag_step(
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
     peer.reset();
     source.reset();
-    assert_eq!(bits(receiving.session_view.camera.view_matrix), bits(view));
-    assert_eq!(receiving.session_view.camera.native_camera.desired(), 470.0);
-    assert_eq!(receiving.session_view.camera.camera_yaw_frame, 0);
+    assert_eq!(bits(receiving.view.session_view.camera.view_matrix), bits(view));
+    assert_eq!(receiving.view.session_view.camera.native_camera.desired(), 470.0);
+    assert_eq!(receiving.view.session_view.camera.camera_yaw_frame, 0);
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn full_matrix_pairing_detects_handedness_that_eye_forward_up_cannot() {
     // Both views have identical semantic observations; their X basis differs.
     let mut fixture_owner = GameLogic::new();
     super::super::tests::fixture_on_owner(&mut state, &mut fixture_owner);
-    fixture_owner.session_view.camera.view_matrix = Mat4::IDENTITY;
+    fixture_owner.view.session_view.camera.view_matrix = Mat4::IDENTITY;
     state.completed_eye = Vec3::ZERO;
     state.completed_forward = Vec3::NEG_Z;
     state.completed_up = Vec3::Y;
@@ -284,9 +284,9 @@ fn actual_general_affine_inverse_roundoff_is_retained_without_matrix_repair() {
 #[test]
 fn canonical_view_rejects_projective_candidate_but_projection_remains_projective() {
     let mut receiving = GameLogic::new();
-    receiving.session_view.camera.projection_matrix = Mat4::perspective_rh(1.0, 1.5, 0.1, 1000.0);
+    receiving.view.session_view.camera.projection_matrix = Mat4::perspective_rh(1.0, 1.5, 0.1, 1000.0);
     assert_ne!(
-        receiving.session_view.camera.projection_matrix.z_axis.w,
+        receiving.view.session_view.camera.projection_matrix.z_axis.w,
         0.0
     );
     let before = receiving.capture_camera_continuation().unwrap();
@@ -295,11 +295,11 @@ fn canonical_view_rejects_projective_candidate_but_projection_remains_projective
         .admit_camera_continuation(GameLogic::decode_camera_continuation(&before).unwrap())
         .unwrap();
     assert_eq!(
-        bits(restored.session_view.camera.projection_matrix),
-        bits(receiving.session_view.camera.projection_matrix)
+        bits(restored.view.session_view.camera.projection_matrix),
+        bits(receiving.view.session_view.camera.projection_matrix)
     );
     let mut candidate = GameLogic::new();
-    candidate.session_view.camera.view_matrix = receiving.session_view.camera.projection_matrix;
+    candidate.view.session_view.camera.view_matrix = receiving.view.session_view.camera.projection_matrix;
     assert!(
         candidate
             .capture_camera_continuation()
@@ -307,7 +307,7 @@ fn canonical_view_rejects_projective_candidate_but_projection_remains_projective
             .contains("non-affine")
     );
     let detached = crate::presentation_frame::camera::continuation::SessionCameraState::capture(
-        &candidate.session_view.camera,
+        &candidate.view.session_view.camera,
     );
     assert!(detached.validate().unwrap_err().contains("non-affine"));
     assert_eq!(receiving.capture_camera_continuation().unwrap(), before);

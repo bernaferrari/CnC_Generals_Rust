@@ -58,7 +58,7 @@ End
     let mut ini = game_engine::common::ini::INI::new();
     ini.with_inline_source(&format!("Upgrade {UPGRADE}\nType = OBJECT\nEnd\n"), |ini| {
         ini.read_line()?;
-        owner.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
+        owner.definitions.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
     })
     .expect("pulse upgrade definition admits");
     for (id, team, name) in [
@@ -69,11 +69,11 @@ End
     ] {
         owner.add_player(Player::new(id, team, name, id == 0));
     }
-    let player = owner.players.get_mut(&0).unwrap();
+    let player = owner.roster.players.get_mut(&0).unwrap();
     player.set_map_relationship(1, relation);
     player.set_map_relationship(2, Relationship::Allies);
     player.set_map_relationship(3, Relationship::Neutral);
-    owner.frame = 53;
+    owner.timing.frame = 53;
     let site = owner
         .create_object_for_player(SITE, 0, Vec3::new(100., 0., 100.))
         .unwrap();
@@ -85,7 +85,7 @@ fn mine(owner: &mut GameLogic, player: u32) -> ObjectId {
         .create_object_for_player(MINE, player, Vec3::new(100., 0., 100.))
         .unwrap();
     assert!(
-        owner.host_object(id).unwrap().mine_data.is_none(),
+        owner.host_object(id).unwrap().effects.mine_data.is_none(),
         "KINDOF_MINE and its name cannot synthesize an undeclared MinefieldBehavior"
     );
     id
@@ -98,10 +98,10 @@ fn wave(owner: &mut GameLogic) -> [ObjectId; 3] {
 /// C++ PartitionManager::update, after births and before the later UC edge.
 /// This is deliberately not hidden inside factory/mine helpers or the sweep.
 fn resident_partition_phase(owner: &mut GameLogic) {
-    let frame = owner.frame;
+    let frame = owner.timing.frame;
     owner.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     assert_eq!(
-        owner.frame, frame,
+        owner.timing.frame, frame,
         "PM phase does not advance the logic clock"
     );
 }
@@ -116,7 +116,7 @@ fn pending_count(owner: &GameLogic, id: ObjectId) -> usize {
 
 fn assert_killed(owner: &GameLogic, id: ObjectId) {
     let object = owner.host_object(id).expect("kill retains the queued Body");
-    assert_eq!(object.health.current, 0.);
+    assert_eq!(object.active_body_ledger.health.current, 0.);
     assert!(object.status.effectively_dead);
     assert!(object.status.on_die_started);
     assert!(
@@ -125,15 +125,15 @@ fn assert_killed(owner: &GameLogic, id: ObjectId) {
     );
     // Object::setStatus calls default Object::kill, not mine proximity fire.
     assert_eq!(
-        object.last_damage_info_type,
+        object.active_body_ledger.last_damage_info_type,
         Some(crate::game_logic::combat::DamageType::Unresistable)
     );
     assert_eq!(
         object.status.death_type,
         crate::game_logic::host_usa_pilot::HostDeathType::Normal
     );
-    assert_eq!(object.damage.last_damage_source, None);
-    assert_eq!(object.last_damage_timestamp, Some(53));
+    assert_eq!(object.condition.damage.last_damage_source, None);
+    assert_eq!(object.active_body_ledger.last_damage_timestamp, Some(53));
     assert_eq!(pending_count(owner, id), 1);
 }
 
@@ -141,18 +141,18 @@ fn assert_silently_destroyed(owner: &GameLogic, id: ObjectId) {
     let object = owner
         .host_object(id)
         .expect("direct destruction remains queued");
-    assert_eq!(object.health.current, 25.);
+    assert_eq!(object.active_body_ledger.health.current, 25.);
     assert!(object.status.destroyed);
     assert!(!object.status.on_die_started);
-    assert_eq!(object.last_damage_info_type, None);
-    assert_eq!(object.last_damage_timestamp, None);
+    assert_eq!(object.active_body_ledger.last_damage_info_type, None);
+    assert_eq!(object.active_body_ledger.last_damage_timestamp, None);
     assert_eq!(pending_count(owner, id), 1);
 }
 
 fn assert_live(owner: &GameLogic, ids: impl IntoIterator<Item = ObjectId>) {
     for id in ids {
         let object = owner.host_object(id).unwrap();
-        assert_eq!(object.health.current, 25.);
+        assert_eq!(object.active_body_ledger.health.current, 25.);
         assert!(!object.status.destroyed);
         assert!(!object.status.on_die_started);
         assert_eq!(pending_count(owner, id), 0);
@@ -251,7 +251,7 @@ fn effective_uc_edges_normalize_bool_and_raw_bits_without_duplicate_callback_or_
             let object = owner.host_object_mut(site).unwrap();
             object.status.under_construction = boolean;
             object.core.object_status_bits = if raw { bit } else { 0 };
-            object.construction.power_admitted = true;
+            object.work.construction.power_admitted = true;
             resident_partition_phase(&mut owner);
             if via_masks {
                 let (set, clear): (&[&str], &[&str]) = if effective {
@@ -284,7 +284,7 @@ fn effective_uc_edges_normalize_bool_and_raw_bits_without_duplicate_callback_or_
                 effective
             );
             assert!(
-                object.construction.power_admitted,
+                object.work.construction.power_admitted,
                 "normalization is not a false-to-true edge"
             );
             if via_masks {
@@ -318,7 +318,7 @@ fn effective_uc_edges_normalize_bool_and_raw_bits_without_duplicate_callback_or_
                 !effective
             );
             assert_eq!(
-                object.construction.power_admitted, effective,
+                object.work.construction.power_admitted, effective,
                 "only an actual entering edge resets power admission"
             );
         }
@@ -353,16 +353,16 @@ fn authored_status_bits_upgrade_uses_receiving_module_and_inline_set_then_clear(
     owner
         .host_object_mut(site)
         .unwrap()
-        .construction.power_admitted = true;
+        .work.construction.power_admitted = true;
     owner
         .apply_upgrade_to_object_with_effects_checked(site, UPGRADE, &mut Default::default())
         .unwrap();
     assert_killed(&owner, id);
-    assert_eq!(owner.behavior_modules.status_bits_upgrade_reg.applies, 1);
+    assert_eq!(owner.behavior.behavior_modules.status_bits_upgrade_reg.applies, 1);
     assert_eq!(
         (
-            owner.behavior_modules.status_bits_upgrade_reg.bits_set,
-            owner.behavior_modules.status_bits_upgrade_reg.bits_cleared
+            owner.behavior.behavior_modules.status_bits_upgrade_reg.bits_set,
+            owner.behavior.behavior_modules.status_bits_upgrade_reg.bits_cleared
         ),
         (1, 1),
         "the authored set and clear operations both execute"
@@ -375,7 +375,7 @@ fn authored_status_bits_upgrade_uses_receiving_module_and_inline_set_then_clear(
         "UNDER_CONSTRUCTION"
     ));
     assert!(
-        !object.construction.power_admitted,
+        !object.work.construction.power_admitted,
         "set/clear may not collapse into a final no-edge result"
     );
     assert_live(&peer, [peer_id]);
@@ -386,13 +386,13 @@ fn authored_status_bits_upgrade_uses_receiving_module_and_inline_set_then_clear(
         .unwrap();
     assert_live(&owner, [later_mine]);
     assert_eq!(
-        owner.behavior_modules.status_bits_upgrade_reg.applies, 1,
+        owner.behavior.behavior_modules.status_bits_upgrade_reg.applies, 1,
         "an already-given upgrade does not replay its pulse"
     );
     assert_eq!(
         (
-            owner.behavior_modules.status_bits_upgrade_reg.bits_set,
-            owner.behavior_modules.status_bits_upgrade_reg.bits_cleared
+            owner.behavior.behavior_modules.status_bits_upgrade_reg.bits_set,
+            owner.behavior.behavior_modules.status_bits_upgrade_reg.bits_cleared
         ),
         (1, 1)
     );
@@ -418,8 +418,8 @@ fn construction_completion_observes_uc_mine_death_before_player_and_build_comple
     assert_eq!(site, peer_site);
     assert!(owner.set_object_under_construction_with_effects(site, true, &mut Default::default()));
     let object = owner.host_object_mut(site).unwrap();
-    object.construction.percent = 0.75;
-    object.internal_change_health(150. - object.health.current);
+    object.work.construction.percent = 0.75;
+    object.internal_change_health(150. - object.active_body_ledger.health.current);
     object.set_under_construction_model_conditions(true);
     let id = mine(&mut owner, 1);
     let peer_id = mine(&mut peer, 1);
@@ -434,12 +434,12 @@ fn construction_completion_observes_uc_mine_death_before_player_and_build_comple
         let object = owner.host_object(site).unwrap();
         assert!(!object.status.under_construction);
         assert_eq!(
-            object.health.current, 150.,
+            object.active_body_ledger.health.current, 150.,
             "completion preserves existing scaffold damage"
         );
-        assert_eq!(object.construction.percent, 1.);
+        assert_eq!(object.work.construction.percent, 1.);
         assert!(
-            !object.construction.power_admitted,
+            !object.work.construction.power_admitted,
             "Player completion is still later"
         );
         for bit in [
@@ -451,7 +451,7 @@ fn construction_completion_observes_uc_mine_death_before_player_and_build_comple
         }
     });
     assert!(observed);
-    assert!(owner.host_object(site).unwrap().construction.power_admitted);
+    assert!(owner.host_object(site).unwrap().work.construction.power_admitted);
     assert_killed(&owner, id);
     assert!(owner.objects.ordered_ids().contains(&id));
     assert_live(&peer, [peer_id]);

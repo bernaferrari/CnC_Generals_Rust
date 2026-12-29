@@ -95,10 +95,10 @@ fn global_camera_pitch_radians() -> f32 {
     let pitch_deg = get_global_data()
         .map(|global| {
             let global = global.read();
-            if global.camera_pitch.abs() < 0.1 {
+            if global.camera.camera_pitch.abs() < 0.1 {
                 DEFAULT_CAMERA_PITCH_DEG
             } else {
-                global.camera_pitch
+                global.camera.camera_pitch
             }
         })
         .unwrap_or(DEFAULT_CAMERA_PITCH_DEG);
@@ -109,12 +109,12 @@ fn camera_offset_from_global(ground_level: f32) -> Point3 {
     let (height, yaw_deg) = get_global_data()
         .map(|global| {
             let global = global.read();
-            let height = if global.camera_height.abs() < 1.0 {
+            let height = if global.camera.camera_height.abs() < 1.0 {
                 DEFAULT_CAMERA_HEIGHT
             } else {
-                global.camera_height
+                global.camera.camera_height
             };
-            (height, global.camera_yaw)
+            (height, global.camera.camera_yaw)
         })
         .unwrap_or((DEFAULT_CAMERA_HEIGHT, 0.0));
     let z = ground_level + height;
@@ -786,8 +786,8 @@ impl View {
 
         if let Some(global) = get_global_data() {
             let data = global.read();
-            self.max_height_above_ground = data.max_camera_height;
-            self.min_height_above_ground = data.min_camera_height;
+            self.max_height_above_ground = data.camera.max_camera_height;
+            self.min_height_above_ground = data.camera.min_camera_height;
             if self.min_height_above_ground > self.max_height_above_ground {
                 self.max_height_above_ground = self.min_height_above_ground;
             }
@@ -1012,7 +1012,7 @@ impl View {
     pub fn set_default_view(&mut self, pitch: f32, _angle: f32, max_height: f32) {
         self.default_pitch_angle = pitch;
         let global_max_height = get_global_data()
-            .map(|global| global.read().max_camera_height)
+            .map(|global| global.read().camera.max_camera_height)
             .unwrap_or(self.max_height_above_ground);
         self.max_height_above_ground =
             (global_max_height * max_height).max(self.min_height_above_ground);
@@ -1168,7 +1168,7 @@ impl View {
         // onto an object while camera movement is disabled.
         if id.is_some()
             && get_global_data()
-                .map(|g| g.read().disable_camera_movement)
+                .map(|g| g.read().media.disable_camera_movement)
                 .unwrap_or(false)
         {
             return;
@@ -1234,7 +1234,7 @@ impl View {
         let dx = objpos.x - cur_x;
         let dy = objpos.y - cur_y;
         let cell = get_global_data()
-            .map(|g| g.read().partition_cell_size)
+            .map(|g| g.read().physics.partition_cell_size)
             .unwrap_or(0.0);
         let snap_thresh_sqr = cell * cell;
         let cur_dist_sqr = dx * dx + dy * dy;
@@ -1301,9 +1301,9 @@ impl View {
             .map(|g| {
                 let g = g.read();
                 (
-                    g.camera_adjust_speed,
-                    g.scroll_amount_cutoff,
-                    g.enforce_max_camera_height,
+                    g.camera.camera_adjust_speed,
+                    g.camera.scroll_amount_cutoff,
+                    g.camera.enforce_max_camera_height,
                 )
             })
             .unwrap_or((0.1, 10.0, true));

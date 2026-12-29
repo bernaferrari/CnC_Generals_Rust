@@ -280,7 +280,7 @@ fn fingerprint_lone_eagle_skirmish(
     seed: u32,
     orders_token: u32,
 ) -> Result<LoneEagleSkirmishFingerprint, String> {
-    let services = std::sync::Arc::clone(&logic.world_services);
+    let services = std::sync::Arc::clone(&logic.services.world_services);
     // Prefer owned session flags on this instance (no ambient read).
     services
         .session_flags()
@@ -311,8 +311,8 @@ fn fingerprint_lone_eagle_skirmish(
         frame_crcs.push(logic.logic_crc());
     }
     let after = logic.get_frame();
-    let players_ptr = std::sync::Arc::as_ptr(logic.world_services.players()) as usize;
-    let sides_ptr = std::sync::Arc::as_ptr(logic.world_services.sides()) as usize;
+    let players_ptr = std::sync::Arc::as_ptr(logic.services.world_services.players()) as usize;
+    let sides_ptr = std::sync::Arc::as_ptr(logic.services.world_services.sides()) as usize;
     let order_overlay = services
         .map_string_overlay()
         .read()
@@ -543,7 +543,7 @@ fn lone_eagle_church_route() {
             let o = w.host_object(id).unwrap();
             let p = o.get_position();
             assert!(p.is_finite(), "invalid vehicle pose at {tick}");
-            assert!(w.pathfinding_system.grid.solid_contact(previous, p, o.collision.crusher_level > 0).is_none(),
+            assert!(w.pathfinding_system.grid.solid_contact(previous, p, o.motion.collision.crusher_level > 0).is_none(),
                 "crossed solid terrain at {tick}: {previous:?} -> {p:?}");
             previous = p;
             if p.with_y(0.).distance(goal) < 12. { return; }
@@ -560,7 +560,7 @@ fn lone_eagle_snow_departure() {
     let assets = SharedSkirmishAssets::load_retail().unwrap();
     let mut world = assets.prepare_skirmish(12345).unwrap();
     world.with_own_services_mut(|w| {
-        w.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        w.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
         for _ in 0..10 { w.update(); }
         let id = w.host_objects().registered_values()
             .filter(|o| o.get_template().name.eq_ignore_ascii_case("AmericaVehicleDozer"))
@@ -577,12 +577,12 @@ fn lone_eagle_snow_departure() {
             w.update();
             let o = w.host_object(id).unwrap();
             let p = o.get_position();
-            if !o.navigation.waiting_for_path && !o.movement.path.is_empty() {
+            if !o.motion.navigation.waiting_for_path && !o.movement.path.is_empty() {
                 let route = committed.get_or_insert_with(|| o.movement.path.clone());
                 assert_eq!(&o.movement.path, route, "replanned open ground at tick {tick}");
             }
             assert!(p.x >= previous.x - 0.05, "reversed course at {tick}: {previous:?} -> {p:?}");
-            assert!(w.pathfinding_system.grid.solid_contact(previous, p, o.collision.crusher_level > 0).is_none());
+            assert!(w.pathfinding_system.grid.solid_contact(previous, p, o.motion.collision.crusher_level > 0).is_none());
             previous = p;
             if p.with_y(0.).distance(goal) < 12. {
                 assert!(committed.is_some());

@@ -90,12 +90,12 @@ fn deletion_phase_scene(recrew: bool) {
             &mut world.feedback.health_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        v.name.clear();
+        v.identity.name.clear();
         let i = world.objects.get_mut(&infantry).unwrap();
-        i.name = "RecrewNamedInfantry".into();
+        i.identity.name = "RecrewNamedInfantry".into();
         i.movement.max_speed = 30.;
         // Exercise the actual collision's ignored-obstacle recrew admission.
-        i.blocking.ignored_obstacle_id = Some(vehicle);
+        i.motion.blocking.ignored_obstacle_id = Some(vehicle);
     }
     assert!(world.can_execute_infantry_unmanned_recrew(infantry, vehicle));
     with_physical_retirement_view(
@@ -128,7 +128,7 @@ fn deletion_phase_scene(recrew: bool) {
                 assert_eq!(world.unmanned_reclaim_count_for_test(), 1);
                 assert!(!world.objects[&vehicle].status.disabled_unmanned);
                 assert!(world.objects[&vehicle].is_private_captured());
-                assert_eq!(world.objects[&vehicle].name, "RecrewNamedInfantry");
+                assert_eq!(world.objects[&vehicle].identity.name, "RecrewNamedInfantry");
             } else {
                 let _ = world.destroy_object_with_effects(
                     infantry,
@@ -171,7 +171,7 @@ fn deletion_phase_scene(recrew: bool) {
                 assert!(world.objects.ordered_ids().contains(&id));
                 assert!(
                     queued
-                        .direct_host_drawables
+                        .poses.direct_host_drawables
                         .iter()
                         .any(|row| { row.object.id == id && row.object.destroyed && row.resident })
                 );
@@ -197,7 +197,7 @@ fn deletion_phase_scene(recrew: bool) {
             for id in [infantry, unrelated] {
                 assert!(
                     !retired
-                        .direct_host_drawables
+                        .poses.direct_host_drawables
                         .iter()
                         .any(|row| row.object.id == id)
                 );
@@ -209,7 +209,7 @@ fn deletion_phase_scene(recrew: bool) {
             assert!(world.objects.contains_key(&vehicle));
             assert!(
                 retired
-                    .direct_host_drawables
+                    .poses.direct_host_drawables
                     .iter()
                     .any(|row| row.object.id == vehicle)
             );
@@ -334,7 +334,7 @@ fn actual_ai_startup_build_callbacks_keep_map_cc_and_unrelated_drawables_until_c
     );
     world.add_ai_opponent(1, Team::USA, crate::ai::AIDifficulty::Medium);
     {
-        let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+        let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
         ai.building_queue.clear();
         ai.next_team_queue_time = 999.;
     }
@@ -450,9 +450,9 @@ fn actual_ai_startup_build_callbacks_keep_map_cc_and_unrelated_drawables_until_c
                 },
             );
             assert!(!probe.births.iter().any(|name| name == "AmericaVehicleChinook"));
-            assert_eq!(world.ai_manager.ai_players[&1].next_team_queue_time, 999.);
+            assert_eq!(world.behavior.ai_manager.ai_players[&1].next_team_queue_time, 999.);
             // SpawnBehavior.cpp:186-247 admits the collector on its first update.
-            world.frame += 1;
+            world.timing.frame += 1;
             world
                 .update_spawn_behavior_with_effects(
                     &mut crate::game_logic::ScriptPresentationEffects {
@@ -472,14 +472,14 @@ fn actual_ai_startup_build_callbacks_keep_map_cc_and_unrelated_drawables_until_c
                 );
             }
             assert_eq!(
-                world.ai_manager.ai_players[&1].next_team_queue_time, 0.,
+                world.behavior.ai_manager.ai_players[&1].next_team_queue_time, 0.,
                 "actual collector callback reaches canonical AI owner"
             );
             for id in [old_cc, unrelated] {
                 assert!(world.objects.contains_key(&id));
                 assert!(world.objects.ordered_ids().contains(&id));
                 assert!(world.objects[&id].status.destroyed);
-                assert_eq!(world.objects[&id].health.current, 40.);
+                assert_eq!(world.objects[&id].active_body_ledger.health.current, 40.);
             }
             assert_eq!(
                 probe.runtime.drawables.binding_key(EPOCH, old_cc.0),

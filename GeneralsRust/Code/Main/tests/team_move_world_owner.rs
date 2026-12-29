@@ -119,7 +119,7 @@ fn contact_attack_uses_reachable_nearby_position_in_its_own_world() {
     let actual = blocked
         .host_object(attacker)
         .unwrap()
-        .target_location
+        .targeting.target_location
         .unwrap();
     assert_ne!(actual, destination, "blocked contact goal must be adjusted");
     assert!(actual.distance(destination) <= 100.0);
@@ -127,15 +127,15 @@ fn contact_attack_uses_reachable_nearby_position_in_its_own_world() {
         !blocked.is_pathfinding_static_blocked((actual.x / 10.0) as i32, (actual.z / 10.0) as i32)
     );
     assert_eq!(
-        peer.host_object(attacker).unwrap().target_location,
+        peer.host_object(attacker).unwrap().targeting.target_location,
         Some(destination)
     );
     assert_eq!(
-        sealed.host_object(attacker).unwrap().target_location,
+        sealed.host_object(attacker).unwrap().targeting.target_location,
         Some(destination),
         "an exhausted search preserves the requested position"
     );
-    assert_eq!(blocked.host_object(attacker).unwrap().firing.max_shots_to_fire, 3);
+    assert_eq!(blocked.host_object(attacker).unwrap().armament.firing.max_shots_to_fire, 3);
 }
 
 fn move_script(team: &str, waypoint: &str) -> ScriptEngine {
@@ -181,7 +181,7 @@ fn live_team_move_uses_receiving_world_when_object_ids_collide() {
         .unwrap();
 
     assert_eq!(
-        owner.host_object(owner_unit).unwrap().navigation.requested_destination,
+        owner.host_object(owner_unit).unwrap().motion.navigation.requested_destination,
         Some(glam::Vec3::new(180.0, 0.0, 210.0))
     );
     assert_eq!(
@@ -193,7 +193,7 @@ fn live_team_move_uses_receiving_world_when_object_ids_collide() {
         Some(vec![owner_unit])
     );
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().navigation.requested_destination,
+        peer.host_object(peer_unit).unwrap().motion.navigation.requested_destination,
         None
     );
 }
@@ -209,7 +209,7 @@ fn live_team_move_admits_roster_before_missing_waypoint_returns() {
         .unwrap();
 
     assert_eq!(world.ai_group_members_of(unit), Some(vec![unit]));
-    assert_eq!(world.host_object(unit).unwrap().navigation.requested_destination, None);
+    assert_eq!(world.host_object(unit).unwrap().motion.navigation.requested_destination, None);
 }
 
 #[test]
@@ -255,13 +255,13 @@ fn live_team_move_preserves_a_formed_multi_unit_roster_and_speed() {
             !unit.movement.path.is_empty(),
             "{id:?} receives a group route: can_move={} destination={:?} state={:?} moving={} formation={} position={:?}",
             unit.can_move(),
-            unit.navigation.requested_destination,
+            unit.motion.navigation.requested_destination,
             unit.ai_state(),
             unit.status.moving,
-            unit.navigation.formation_id,
+            unit.motion.navigation.formation_id,
             unit.get_position()
         );
-        assert_eq!(unit.navigation.formation_id, 41);
+        assert_eq!(unit.motion.navigation.formation_id, 41);
         assert_eq!(
             unit.orders.last_command_source,
             1 // C++ CMD_FROM_SCRIPT
@@ -270,11 +270,11 @@ fn live_team_move_preserves_a_formed_multi_unit_roster_and_speed() {
     let first = world.host_object(first).unwrap();
     let second = world.host_object(second).unwrap();
     assert!(
-        (first.locomotor.group_speed_factor - 1.0).abs() < 1e-5
-            && (second.locomotor.group_speed_factor - 0.5).abs() < 1e-5,
+        (first.motion.locomotor.group_speed_factor - 1.0).abs() < 1e-5
+            && (second.motion.locomotor.group_speed_factor - 0.5).abs() < 1e-5,
         "formed group uses slowest member speed: {}, {}",
-        first.locomotor.group_speed_factor,
-        second.locomotor.group_speed_factor
+        first.motion.locomotor.group_speed_factor,
+        second.motion.locomotor.group_speed_factor
     );
     assert_ne!(
         first.movement.path.last(),
@@ -300,7 +300,7 @@ fn live_team_move_preserves_a_formed_multi_unit_roster_and_speed() {
         (first, glam::Vec3::new(100.0, 0.0, 100.0)),
         (second, glam::Vec3::new(115.0, 0.0, 100.0)),
     ] {
-        let goal = unit.navigation.requested_destination.unwrap();
+        let goal = unit.motion.navigation.requested_destination.unwrap();
         assert!(line_blocked(start, goal), "fixture must block the direct route");
         let route = unit.movement.path.coords();
         assert!(route.last().is_some_and(|last| last.distance(goal) <= 10.0));
@@ -334,12 +334,12 @@ fn live_team_move_uses_snapped_spine_endpoint_when_formation_trim_is_empty() {
     let first_goal = world
         .host_object(first)
         .unwrap()
-        .navigation.requested_destination
+        .motion.navigation.requested_destination
         .unwrap();
     let second_goal = world
         .host_object(second)
         .unwrap()
-        .navigation.requested_destination
+        .motion.navigation.requested_destination
         .unwrap();
     let first_center = first_goal - glam::Vec3::new(-20.0, 0.0, 0.0);
     let second_center = second_goal - glam::Vec3::new(20.0, 0.0, 0.0);
@@ -383,13 +383,13 @@ fn live_formed_team_move_queues_a_shared_spine_in_receiving_world() {
     assert!(
         peer.host_object(peer_first)
             .unwrap()
-            .navigation.requested_destination
+            .motion.navigation.requested_destination
             .is_none()
     );
     assert!(
         peer.host_object(peer_second)
             .unwrap()
-            .navigation.requested_destination
+            .motion.navigation.requested_destination
             .is_none()
     );
     let pending = world.snapshot_pending_host_paths();

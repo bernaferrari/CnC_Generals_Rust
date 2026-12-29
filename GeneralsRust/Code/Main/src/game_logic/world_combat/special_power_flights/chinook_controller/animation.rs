@@ -38,7 +38,7 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return false;
         };
-        match ChinookCargoDump::for_carrier(object.get_template().supply_truck_metadata.is_some()) {
+        match ChinookCargoDump::for_carrier(object.get_template().docking.supply_truck_metadata.is_some()) {
             ChinookCargoDump::DrainSupplyBoxes => {
                 self.drain_receiving_supply_boxes(id, effects);
             }
@@ -57,7 +57,7 @@ mod tests {
         let mut tpl = ThingTemplate::new(name);
         tpl.add_kind_of(KindOf::Vehicle).set_health(350.0);
         if supply_truck {
-            tpl.supply_truck_metadata = Some(crate::game_logic::SupplyTruckMetadata {
+            tpl.docking.supply_truck_metadata = Some(crate::game_logic::SupplyTruckMetadata {
                 max_boxes: 8,
                 warehouse_scan_distance: 700.0,
                 warehouse_delay_frames: 0,
@@ -65,7 +65,7 @@ mod tests {
                 upgraded_supply_boost: 60,
             });
         }
-        logic.templates.insert(name.into(), tpl);
+        logic.definitions.templates.insert(name.into(), tpl);
         let id = logic
             .create_object(name, Team::USA, glam::Vec3::ZERO)
             .expect("carrier");
@@ -82,7 +82,7 @@ mod tests {
         assert!(logic.dump_chinook_cargo_on_entry(id, &mut Default::default()));
         let obj = logic.host_object(id).unwrap();
         assert_eq!(obj.carried_supply_boxes(), 0);
-        assert_eq!(obj.supply.drawable_boxes, 0);
+        assert_eq!(obj.work.supply.drawable_boxes, 0);
     }
 
     #[test]
@@ -90,7 +90,7 @@ mod tests {
         let (mut logic, id) = logic_with("AnimLayerTransport", false);
         logic.host_object_mut(id).unwrap().set_stored_supplies(40);
         assert!(logic.dump_chinook_cargo_on_entry(id, &mut Default::default()));
-        assert_eq!(logic.host_object(id).unwrap().stored_resources.supplies, 0);
+        assert_eq!(logic.host_object(id).unwrap().work.stored_resources.supplies, 0);
         assert!(!logic.dump_chinook_cargo_on_entry(ObjectId(u32::MAX), &mut Default::default()));
     }
 }

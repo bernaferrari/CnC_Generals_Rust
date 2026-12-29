@@ -8,7 +8,7 @@ fn structure(id: u32) -> Object {
     template.add_kind_of(KindOf::Structure);
     let mut object = Object::new(template, ObjectId(id), Team::USA);
     object.set_position(Vec3::new(45.0, 0.0, 45.0));
-    object.selection_radius = 20.0;
+    object.display.selection_radius = 20.0;
     object
 }
 
@@ -156,7 +156,7 @@ fn boundary_classifier_derives_rubble_from_the_live_object_body() {
     use generals_sim::object::BodyDamageType;
     use generals_main::game_logic::pathfinding::PathfindingSystem;
     let mut object = structure(11);
-    object.body_damage_state = BodyDamageType::Rubble;
+    object.active_body_ledger.body_damage_state = BodyDamageType::Rubble;
     let mut pathfinder = PathfindingSystem::new(100.0, 100.0);
     let center = pathfinder.grid.world_to_grid(object.get_position());
     pathfinder.classify_and_pinch_object(&object, &PathfindingGround::Flat(0.0));

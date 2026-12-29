@@ -15,7 +15,7 @@ fn angry_mob_projectile_flies_and_impacts() {
         .add_kind_of(KindOf::Attackable)
         .set_health(500.0);
     logic
-        .templates
+        .definitions.templates
         .insert("GLAInfantryAngryMobNexus".to_string(), nexus_tpl);
 
     let mut enemy_tpl = ThingTemplate::new("TestInfantry");
@@ -25,7 +25,7 @@ fn angry_mob_projectile_flies_and_impacts() {
         .add_kind_of(KindOf::Attackable)
         .set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("TestInfantry".to_string(), enemy_tpl);
 
     let nexus = logic
@@ -40,7 +40,7 @@ fn angry_mob_projectile_flies_and_impacts() {
         .expect("enemy");
     let hp_before = logic
         .host_object(enemy)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
 
     let from = Vec3::new(0.0, 2.0, 0.0);
@@ -56,29 +56,29 @@ fn angry_mob_projectile_flies_and_impacts() {
         .expect("spawn molotov");
     assert!(logic.observations.combat.angry_mob_projectiles_spawned >= 1);
     assert_eq!(
-        logic.host_object(mid).map(|o| o.template_name.as_str()),
+        logic.host_object(mid).map(|o| o.identity.template_name.as_str()),
         Some(ANGRY_MOB_MOLOTOV_PROJECTILE)
     );
 
     use crate::save_load::snapshot::{SnapshotBuilder, decode_bincode_world_snapshot};
-    logic.frame += 1;
+    logic.timing.frame += 1;
     logic.update_angry_mob_projectiles().unwrap();
     let snapshot = SnapshotBuilder::new().create_world_snapshot(&logic).unwrap();
     let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
     let mut restored = GameLogic::new();
-    restored.templates = logic.templates.clone();
+    restored.definitions.templates = logic.definitions.templates.clone();
     SnapshotBuilder::new()
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
     assert_eq!(restored.objects.angry_mob_flight(mid), logic.objects.angry_mob_flight(mid));
-    assert_eq!(restored.frame, logic.frame);
+    assert_eq!(restored.timing.frame, logic.timing.frame);
 
     let max_steps =
         angry_mob_projectile_flight_frames(from, aim, AngryMobProjectileKind::Molotov).max(5);
     for _ in 0..max_steps {
         for world in [&mut logic, &mut restored] {
-            world.frame = world.frame.saturating_add(1);
+            world.timing.frame = world.timing.frame.saturating_add(1);
             world.update_angry_mob_projectiles().unwrap();
         }
         assert_eq!(
@@ -99,9 +99,9 @@ fn angry_mob_projectile_flies_and_impacts() {
 
     let hp_after = logic
         .host_object(enemy)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
-    assert_eq!(restored.host_object(enemy).unwrap().health.current, hp_after);
+    assert_eq!(restored.host_object(enemy).unwrap().active_body_ledger.health.current, hp_after);
     assert!(
         hp_after < hp_before - 0.5,
         "molotov impact should damage enemy {hp_before} -> {hp_after} (base {ANGRY_MOB_MOLOTOV_DAMAGE})"
@@ -140,7 +140,7 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
     ]).unwrap();
     game_logic.admit_receiving_module_content(content).unwrap();
     assert!(game_logic.ensure_host_spawn_template("GLAInfantryAngryMobNexus"));
-    game_logic.templates.get_mut("GLAInfantryAngryMobNexus").unwrap()
+    game_logic.definitions.templates.get_mut("GLAInfantryAngryMobNexus").unwrap()
         .set_primary_weapon_name(ANGRY_MOB_RESIDUAL_WEAPON);
 
     let mob_id = game_logic
@@ -153,14 +153,14 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
     {
         let m = game_logic.host_object(mob_id).expect("mob");
         assert!(
-            is_angry_mob_nexus_template(&m.template_name),
+            is_angry_mob_nexus_template(&m.identity.template_name),
             "template name residual must identify Angry Mob nexus"
         );
         assert!(
-            m.weapon.is_some(),
+            m.armament.weapon.is_some(),
             "Angry Mob nexus must bind residual aggregate fire weapon"
         );
-        let w = m.weapon.as_ref().unwrap();
+        let w = m.armament.weapon.as_ref().unwrap();
         assert!(
             (w.range - ANGRY_MOB_ATTACK_RANGE).abs() < 1.0,
             "Angry Mob authored AttackRange {}, got {}",
@@ -180,18 +180,18 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
         .expect("near enemy");
     {
         let enemy = game_logic.host_object_mut(enemy_id).expect("enemy");
-        enemy.health.current = 5_000.0;
-        enemy.health.maximum = 5_000.0;
-        enemy.template_mut().armor = 0.0;
+        enemy.active_body_ledger.health.current = 5_000.0;
+        enemy.active_body_ledger.health.maximum = 5_000.0;
+        enemy.template_mut().body.armor = 0.0;
     }
     let far_id = game_logic
         .create_object("TestTank", Team::USA, Vec3::new(500.0, 0.0, 0.0))
         .expect("far enemy");
     {
         let far = game_logic.host_object_mut(far_id).expect("far");
-        far.health.current = 5_000.0;
-        far.health.maximum = 5_000.0;
-        far.template_mut().armor = 0.0;
+        far.active_body_ledger.health.current = 5_000.0;
+        far.active_body_ledger.health.maximum = 5_000.0;
+        far.template_mut().body.armor = 0.0;
     }
     // Ally must not take residual friendly fire (fail-closed residual).
     let ally_id = game_logic
@@ -199,14 +199,14 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
         .expect("ally");
     {
         let ally = game_logic.host_object_mut(ally_id).expect("ally");
-        ally.health.current = 5_000.0;
-        ally.health.maximum = 5_000.0;
-        ally.template_mut().armor = 0.0;
+        ally.active_body_ledger.health.current = 5_000.0;
+        ally.active_body_ledger.health.maximum = 5_000.0;
+        ally.template_mut().body.armor = 0.0;
     }
 
-    let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().health.current;
-    let far_hp_before = game_logic.host_object(far_id).unwrap().health.current;
-    let ally_hp_before = game_logic.host_object(ally_id).unwrap().health.current;
+    let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
+    let far_hp_before = game_logic.host_object(far_id).unwrap().active_body_ledger.health.current;
+    let ally_hp_before = game_logic.host_object(ally_id).unwrap().active_body_ledger.health.current;
 
     game_logic.set_current_frame(1);
     game_logic.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
@@ -220,9 +220,9 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
     // Retail SpawnBehavior (WeaponObjects.ini GLAInfantryAngryMobNexus
     // ModuleTag_05): SpawnNumber 10, InitialBurst 5 — the first 5 members
     // spawn immediately, the rest replace one per ExitDelay 5000ms.
-    assert_eq!(game_logic.host_object(mob_id).unwrap().spawn_behavior.child_births().len(), ANGRY_MOB_INITIAL_MEMBERS as usize);
+    assert_eq!(game_logic.host_object(mob_id).unwrap().life.spawn_behavior.child_births().len(), ANGRY_MOB_INITIAL_MEMBERS as usize);
 
-    let hp_after_first = game_logic.host_object(enemy_id).unwrap().health.current;
+    let hp_after_first = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
     assert!(
         hp_after_first < enemy_hp_before,
         "near enemy must take residual Angry Mob damage on first tick (before={enemy_hp_before}, after={hp_after_first})"
@@ -234,11 +234,11 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
         "first tick damage expected {expected}, got {dealt}"
     );
     assert!(
-        (game_logic.host_object(far_id).unwrap().health.current - far_hp_before).abs() < 0.01,
+        (game_logic.host_object(far_id).unwrap().active_body_ledger.health.current - far_hp_before).abs() < 0.01,
         "far enemy outside range must not take residual damage"
     );
     assert!(
-        (game_logic.host_object(ally_id).unwrap().health.current - ally_hp_before).abs() < 0.01,
+        (game_logic.host_object(ally_id).unwrap().active_body_ledger.health.current - ally_hp_before).abs() < 0.01,
         "same-team ally must not take residual Angry Mob damage"
     );
     assert!(
@@ -252,16 +252,16 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
     );
 
     // Second tick only after residual interval (damage over frames).
-    let mid_hp = game_logic.host_object(enemy_id).unwrap().health.current;
-    game_logic.frame = 2;
+    let mid_hp = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
+    game_logic.timing.frame = 2;
     let _ = game_logic.update_angry_mobs();
     assert!(
-        (game_logic.host_object(enemy_id).unwrap().health.current - mid_hp).abs() < 0.01,
+        (game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current - mid_hp).abs() < 0.01,
         "no Angry Mob damage before tick interval"
     );
-    game_logic.frame = 1 + ANGRY_MOB_TICK_INTERVAL_FRAMES;
+    game_logic.timing.frame = 1 + ANGRY_MOB_TICK_INTERVAL_FRAMES;
     let _ = game_logic.update_angry_mobs();
-    let hp_after_second = game_logic.host_object(enemy_id).unwrap().health.current;
+    let hp_after_second = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
     assert!(
         hp_after_second < mid_hp,
         "second fire tick after interval must apply more damage (mid={mid_hp}, after={hp_after_second})"
@@ -277,11 +277,11 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
     // frame 900.
     // SpawnBehavior is sparsely solved: one update call per frame.
     for frame in 2..=900u32 {
-        game_logic.frame = frame;
+        game_logic.timing.frame = frame;
         tick_nexus_spawn_modules(&mut game_logic, mob_id);
     }
     let _ = game_logic.update_angry_mobs();
-    assert_eq!(game_logic.host_object(mob_id).unwrap().spawn_behavior.child_births().len(), ANGRY_MOB_MAX_MEMBERS as usize);
+    assert_eq!(game_logic.host_object(mob_id).unwrap().life.spawn_behavior.child_births().len(), ANGRY_MOB_MAX_MEMBERS as usize);
     // C++ SpawnBehavior::computeAggregateStates sets OBJECT_STATUS_MASKED on
     // the nexus every update (SpawnBehavior.cpp:992-995) so enemies cannot
     // shoot the aggregate nexus.
@@ -306,12 +306,12 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
         game_logic.apply_host_damage(*first, 1000.0).unwrap();
     }
     let _ = game_logic.update_angry_mobs();
-    assert_eq!(game_logic.host_object(mob_id).unwrap().spawn_behavior.child_births().len(), (ANGRY_MOB_MAX_MEMBERS - 1) as usize);
+    assert_eq!(game_logic.host_object(mob_id).unwrap().life.spawn_behavior.child_births().len(), (ANGRY_MOB_MAX_MEMBERS - 1) as usize);
     let _ = ANGRY_MOB_INITIAL_MEMBERS;
 
     // ArmTheMob upgrade residual multiplies damage.
     {
-        let player = game_logic.players.get_mut(&1).expect("player");
+        let player = game_logic.roster.players.get_mut(&1).expect("player");
         player
             .unlocked_sciences
             .insert(UPGRADE_GLA_ARM_THE_MOB.to_string());
@@ -324,24 +324,24 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
         let e = game_logic
             .host_object_mut(armed_enemy_id)
             .expect("armed enemy");
-        e.health.current = 500.0;
-        e.health.maximum = 500.0;
-        e.template_mut().armor = 0.0;
+        e.active_body_ledger.health.current = 500.0;
+        e.active_body_ledger.health.maximum = 500.0;
+        e.template_mut().body.armor = 0.0;
     }
     let hp_pre_armed = game_logic
         .host_object(armed_enemy_id)
         .unwrap()
-        .health
+        .active_body_ledger.health
         .current;
     // Force next tick due past any prior cadence.
-    game_logic.frame = game_logic
-        .frame
+    game_logic.timing.frame = game_logic
+        .timing.frame
         .saturating_add(ANGRY_MOB_TICK_INTERVAL_FRAMES + 2);
     let _ = game_logic.update_angry_mobs();
     let hp_post_armed = game_logic
         .host_object(armed_enemy_id)
         .unwrap()
-        .health
+        .active_body_ledger.health
         .current;
     let armed_dealt = hp_pre_armed - hp_post_armed;
     let expected_armed = angry_mob_damage_for_tick(ANGRY_MOB_MAX_MEMBERS - 1, true);
@@ -376,7 +376,7 @@ fn production_upgrade_researches_on_building_queue() {
     logic
         .host_object_mut(barracks_id)
         .expect("barracks object")
-        .production.power_consumed = 0;
+        .work.production.power_consumed = 0;
 
     logic.queue_command(GameCommand {
         command_type: CommandType::QueueUpgrade {
@@ -393,7 +393,7 @@ fn production_upgrade_researches_on_building_queue() {
     // PRODUCTION_UPGRADE residual sits on the producer queue.
     let (kind, qty, progress, total_time) = logic
         .host_object(barracks_id)
-        .and_then(|o| o.building_data.as_ref())
+        .and_then(|o| o.work.building_data.as_ref())
         .and_then(|b| b.production_queue.first())
         .map(|i| (i.kind, i.quantity_total, i.progress, i.total_time))
         .expect("upgrade queue entry");
@@ -445,7 +445,7 @@ fn production_upgrade_researches_on_building_queue() {
     assert!(
         logic
             .host_object(barracks_id)
-            .and_then(|o| o.building_data.as_ref())
+            .and_then(|o| o.work.building_data.as_ref())
             .map(|b| b.production_queue.is_empty())
             .unwrap_or(false),
         "queue cleared after upgrade complete"

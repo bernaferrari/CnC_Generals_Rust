@@ -12,7 +12,7 @@ fn ambulance_auto_heal_recovers_infantry_hp() {
         .set_health(240.0)
         .set_cost(600, 0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleMedic".to_string(), ambulance_tpl);
 
     let ambulance_id = game_logic
@@ -28,14 +28,14 @@ fn ambulance_auto_heal_recovers_infantry_hp() {
             .expect("infantry");
         let _ = infantry.take_damage(40.0, 0, health_events);
         assert!(
-            infantry.health.current + 0.01 < infantry.health.maximum,
+            infantry.active_body_ledger.health.current + 0.01 < infantry.active_body_ledger.health.maximum,
             "infantry must be damaged before ambulance heal"
         );
     }
     let before = game_logic
         .host_object(infantry_id)
         .expect("infantry")
-        .health
+        .active_body_ledger.health
         .current;
 
     assert_eq!(game_logic.heal_ambulance_heals(), 0);
@@ -46,7 +46,7 @@ fn ambulance_auto_heal_recovers_infantry_hp() {
     // Live-clock stamp: the C++-faithful sole-benefactor gate
     // (Object.cpp:1905 `now > m_soleHealingBenefactorExpirationFrame`)
     // refuses frame-0 healers, so the fixture clock must sit past frame 0.
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     // Several logic frames of residual AutoHeal (no command required — StartsActive).
     for _ in 0..30 {
         game_logic.update_ambulance_auto_heal(1.0 / 30.0).unwrap();
@@ -55,7 +55,7 @@ fn ambulance_auto_heal_recovers_infantry_hp() {
     let after = game_logic
         .host_object(infantry_id)
         .expect("infantry")
-        .health
+        .active_body_ledger.health
         .current;
     assert!(
         after > before,
@@ -94,7 +94,7 @@ fn ambulance_auto_heal_out_of_range_then_in_range() {
         .set_health(240.0)
         .set_cost(600, 0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("USA_Ambulance".to_string(), ambulance_tpl);
 
     let _ambulance_id = game_logic
@@ -112,7 +112,7 @@ fn ambulance_auto_heal_out_of_range_then_in_range() {
     let before = game_logic
         .host_object(infantry_id)
         .expect("infantry")
-        .health
+        .active_body_ledger.health
         .current;
 
     // Out of residual radius (100): no heal.
@@ -122,7 +122,7 @@ fn ambulance_auto_heal_out_of_range_then_in_range() {
     let mid = game_logic
         .host_object(infantry_id)
         .expect("infantry")
-        .health
+        .active_body_ledger.health
         .current;
     assert!(
         (mid - before).abs() < 0.01,
@@ -143,14 +143,14 @@ fn ambulance_auto_heal_out_of_range_then_in_range() {
         );
     }
     // Live-clock stamp past frame 0 (C++ sole-benefactor expiration gate).
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     for _ in 0..30 {
         game_logic.update_ambulance_auto_heal(1.0 / 30.0).unwrap();
     }
     let after = game_logic
         .host_object(infantry_id)
         .expect("infantry")
-        .health
+        .active_body_ledger.health
         .current;
     assert!(
         after > before,
@@ -171,7 +171,7 @@ fn ambulance_auto_heal_skips_enemy_infantry() {
         .set_health(240.0)
         .set_cost(600, 0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleMedic".to_string(), ambulance_tpl);
 
     let _ambulance_id = game_logic
@@ -189,7 +189,7 @@ fn ambulance_auto_heal_skips_enemy_infantry() {
     let before = game_logic
         .host_object(enemy_id)
         .expect("enemy")
-        .health
+        .active_body_ledger.health
         .current;
 
     for _ in 0..30 {
@@ -198,7 +198,7 @@ fn ambulance_auto_heal_skips_enemy_infantry() {
     let after = game_logic
         .host_object(enemy_id)
         .expect("enemy")
-        .health
+        .active_body_ledger.health
         .current;
     assert!(
         (after - before).abs() < 0.01,
@@ -219,7 +219,7 @@ fn propaganda_tower_recovers_hp_and_sets_enthusiastic() {
         .set_health(300.0)
         .set_cost(500, 0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaSpeakerTower".to_string(), tower_tpl);
 
     let tower_id = game_logic
@@ -246,16 +246,16 @@ fn propaganda_tower_recovers_hp_and_sets_enthusiastic() {
             .expect("unit");
         let _ = unit.take_damage(40.0, 0, health_events);
         assert!(
-            unit.health.current + 0.01 < unit.health.maximum,
+            unit.active_body_ledger.health.current + 0.01 < unit.active_body_ledger.health.maximum,
             "unit must be damaged before propaganda heal"
         );
-        assert!(!unit.bonuses.enthusiastic);
-        assert!(!unit.bonuses.subliminal);
+        assert!(!unit.armament.bonuses.enthusiastic);
+        assert!(!unit.armament.bonuses.subliminal);
     }
     let before = game_logic
         .host_object(unit_id)
         .expect("unit")
-        .health
+        .active_body_ledger.health
         .current;
 
     assert_eq!(game_logic.propaganda_heals(), 0);
@@ -266,7 +266,7 @@ fn propaganda_tower_recovers_hp_and_sets_enthusiastic() {
     // Several logic frames of residual pulse (no command — continuous AoE).
     // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim;
     // frame 60 is also the first scan for a tower present since frame zero.
-    game_logic.frame = 60;
+    game_logic.timing.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..30 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
@@ -274,16 +274,16 @@ fn propaganda_tower_recovers_hp_and_sets_enthusiastic() {
 
     let unit = game_logic.host_object(unit_id).expect("unit");
     assert!(
-        unit.health.current > before,
+        unit.active_body_ledger.health.current > before,
         "propaganda residual must restore HP (before={before}, after={})",
-        unit.health.current
+        unit.active_body_ledger.health.current
     );
     assert!(
-        unit.bonuses.enthusiastic,
+        unit.armament.bonuses.enthusiastic,
         "in-range unit must receive ENTHUSIASTIC residual buff"
     );
     assert!(
-        !unit.bonuses.subliminal,
+        !unit.armament.bonuses.subliminal,
         "base tower without upgrade must not grant SUBLIMINAL"
     );
     assert!(
@@ -322,7 +322,7 @@ fn propaganda_two_towers_heal_through_sole_benefactor_claim() {
         .set_health(300.0)
         .set_cost(500, 0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaSpeakerTower".to_string(), tower_tpl);
     let a = game_logic
         .create_object("ChinaSpeakerTower", Team::China, Vec3::new(0.0, 0.0, 0.0))
@@ -339,21 +339,21 @@ fn propaganda_two_towers_heal_through_sole_benefactor_claim() {
             .expect("unit");
         let _ = unit.take_damage(60.0, 0, health_events);
     }
-    let before = game_logic.host_object(unit_id).unwrap().health.current;
+    let before = game_logic.host_object(unit_id).unwrap().active_body_ledger.health.current;
     // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim;
     // frame 60 is also the first scan for a tower present since frame zero.
-    game_logic.frame = 60;
+    game_logic.timing.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     let unit = game_logic.host_object(unit_id).unwrap();
-    let claimant = unit.healing.sole_healing_benefactor;
+    let claimant = unit.condition.healing.sole_healing_benefactor;
     assert!(
         claimant == Some(a) || claimant == Some(b),
         "propaganda heal must claim a tower as sole benefactor, got {claimant:?}"
     );
-    assert!(unit.healing.sole_healing_benefactor_expiration_frame > 0);
-    let one_frame = unit.health.current - before;
-    let max_hp = unit.health.maximum.max(unit.max_health);
+    assert!(unit.condition.healing.sole_healing_benefactor_expiration_frame > 0);
+    let one_frame = unit.active_body_ledger.health.current - before;
+    let max_hp = unit.active_body_ledger.health.maximum.max(unit.active_body_ledger.max_health);
     let single = crate::game_logic::host_propaganda::propaganda_heal_amount(
         max_hp,
         false,
@@ -378,7 +378,7 @@ fn propaganda_tower_out_of_range_then_in_range() {
         .set_health(300.0)
         .set_cost(500, 0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaSpeakerTower".to_string(), tower_tpl);
 
     let _tower_id = game_logic
@@ -407,11 +407,11 @@ fn propaganda_tower_out_of_range_then_in_range() {
     let before = game_logic
         .host_object(unit_id)
         .expect("unit")
-        .health
+        .active_body_ledger.health
         .current;
 
     // Out of residual radius (150): no heal / no buff.
-    game_logic.frame = 60;
+    game_logic.timing.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..15 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
@@ -419,10 +419,10 @@ fn propaganda_tower_out_of_range_then_in_range() {
     {
         let unit = game_logic.host_object(unit_id).expect("unit");
         assert!(
-            (unit.health.current - before).abs() < 0.01,
+            (unit.active_body_ledger.health.current - before).abs() < 0.01,
             "out-of-range unit must not receive propaganda heal"
         );
-        assert!(!unit.bonuses.enthusiastic);
+        assert!(!unit.armament.bonuses.enthusiastic);
     }
     assert!(game_logic.propaganda_heals() == 0
         && game_logic.propaganda_buffs() == 0);
@@ -444,11 +444,11 @@ fn propaganda_tower_out_of_range_then_in_range() {
     {
         let unit = game_logic.host_object(unit_id).expect("unit");
         assert!(
-            !unit.bonuses.enthusiastic,
+            !unit.armament.bonuses.enthusiastic,
             "enter waits for next scan (C++ m_scanDelayInFrames)"
         );
     }
-    game_logic.frame = game_logic.frame.saturating_add(
+    game_logic.timing.frame = game_logic.timing.frame.saturating_add(
         crate::game_logic::host_propaganda::HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_FRAMES,
     );
     for _ in 0..30 {
@@ -457,10 +457,10 @@ fn propaganda_tower_out_of_range_then_in_range() {
     {
         let unit = game_logic.host_object(unit_id).expect("unit");
         assert!(
-            unit.health.current > before,
+            unit.active_body_ledger.health.current > before,
             "in-range unit must recover HP from propaganda residual"
         );
-        assert!(unit.bonuses.enthusiastic);
+        assert!(unit.armament.bonuses.enthusiastic);
     }
     assert!(game_logic.propaganda_heals() > 0
         || game_logic.propaganda_buffs() > 0);
@@ -482,21 +482,21 @@ fn propaganda_tower_out_of_range_then_in_range() {
     {
         let unit = game_logic.host_object(unit_id).expect("unit");
         assert!(
-            unit.bonuses.enthusiastic,
+            unit.armament.bonuses.enthusiastic,
             "leave keeps ENTHUSIASTIC until next scan"
         );
     }
-    game_logic.frame = game_logic.frame.saturating_add(
+    game_logic.timing.frame = game_logic.timing.frame.saturating_add(
         crate::game_logic::host_propaganda::HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_FRAMES,
     );
     game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     {
         let unit = game_logic.host_object(unit_id).expect("unit");
         assert!(
-            !unit.bonuses.enthusiastic,
+            !unit.armament.bonuses.enthusiastic,
             "next scan after leave must clear ENTHUSIASTIC"
         );
-        assert!(!unit.bonuses.subliminal);
+        assert!(!unit.armament.bonuses.subliminal);
     }
 }
 
@@ -512,7 +512,7 @@ fn propaganda_tower_skips_enemy_units() {
         .set_health(300.0)
         .set_cost(500, 0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaSpeakerTower".to_string(), tower_tpl);
 
     let _tower_id = game_logic
@@ -530,20 +530,20 @@ fn propaganda_tower_skips_enemy_units() {
     let before = game_logic
         .host_object(enemy_id)
         .expect("enemy")
-        .health
+        .active_body_ledger.health
         .current;
 
-    game_logic.frame = 60;
+    game_logic.timing.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..30 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     }
     let enemy = game_logic.host_object(enemy_id).expect("enemy");
     assert!(
-        (enemy.health.current - before).abs() < 0.01,
+        (enemy.active_body_ledger.health.current - before).abs() < 0.01,
         "enemy unit must not be healed by China speaker tower residual"
     );
-    assert!(!enemy.bonuses.enthusiastic);
+    assert!(!enemy.armament.bonuses.enthusiastic);
     assert!(game_logic.propaganda_heals() == 0
         && game_logic.propaganda_buffs() == 0);
 }
@@ -560,7 +560,7 @@ fn propaganda_tower_subliminal_upgrade_buff_and_faster_heal() {
         .set_health(300.0)
         .set_cost(500, 0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaSpeakerTower".to_string(), tower_tpl);
 
     // C++ PropagandaTowerBehavior::effectLogic:275 reads
@@ -602,12 +602,12 @@ fn propaganda_tower_subliminal_upgrade_buff_and_faster_heal() {
     let before = game_logic
         .host_object(unit_id)
         .expect("unit")
-        .health
+        .active_body_ledger.health
         .current;
 
     // A scan grants the buff immediately; advance past frame zero so the
     // sole healing benefactor can claim the recipient as well.
-    game_logic.frame = game_logic.frame.saturating_add(
+    game_logic.timing.frame = game_logic.timing.frame.saturating_add(
         crate::game_logic::host_propaganda::HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_FRAMES,
     );
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
@@ -616,16 +616,16 @@ fn propaganda_tower_subliminal_upgrade_buff_and_faster_heal() {
     }
 
     let unit = game_logic.host_object(unit_id).expect("unit");
-    assert!(unit.bonuses.enthusiastic);
+    assert!(unit.armament.bonuses.enthusiastic);
     assert!(
-        unit.bonuses.subliminal,
+        unit.armament.bonuses.subliminal,
         "upgraded tower must grant SUBLIMINAL residual buff"
     );
     // 4% of max (80) per second * 1s = ~3.2 HP; base would be ~1.6.
     assert!(
-        unit.health.current > before + 2.5,
+        unit.active_body_ledger.health.current > before + 2.5,
         "upgraded heal rate residual should exceed base (before={before}, after={})",
-        unit.health.current
+        unit.active_body_ledger.health.current
     );
     assert!(game_logic.propaganda_heals() > 0
         || game_logic.propaganda_buffs() > 0);
@@ -643,7 +643,7 @@ fn propaganda_tower_name_helix_propaganda_heals() {
         .set_health(200.0)
         .set_cost(0, 0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaHelixPropagandaTower".to_string(), tower_tpl);
 
     let _tower_id = game_logic
@@ -676,19 +676,19 @@ fn propaganda_tower_name_helix_propaganda_heals() {
     let before = game_logic
         .host_object(unit_id)
         .expect("unit")
-        .health
+        .active_body_ledger.health
         .current;
 
     // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim;
     // frame 60 is also the first scan for a tower present since frame zero.
-    game_logic.frame = 60;
+    game_logic.timing.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..30 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     }
     let unit = game_logic.host_object(unit_id).expect("unit");
-    assert!(unit.health.current > before);
-    assert!(unit.bonuses.enthusiastic);
+    assert!(unit.active_body_ledger.health.current > before);
+    assert!(unit.armament.bonuses.enthusiastic);
     assert!(game_logic.propaganda_heals() > 0
         || game_logic.propaganda_buffs() > 0);
 }

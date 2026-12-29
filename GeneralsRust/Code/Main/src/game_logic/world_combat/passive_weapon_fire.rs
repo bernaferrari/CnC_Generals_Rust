@@ -12,12 +12,12 @@ impl GameLogic {
     ) -> [Option<f32>; 3] {
         std::array::from_fn(|slot| {
             let slot = slot as u8;
-            let weapon = shooter.weapon_slot(slot)?;
+            let weapon = shooter.armament.slot(slot)?;
             Some(if inherit_transport_bonuses {
                 let bonus = self.receiving_weapon_bonus_fields_for_slot(shooter, slot).1;
                 generals_sim::weapon::attack_range_with_multiplier(weapon.range, bonus)
             } else {
-                shooter.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.combat_rules.solo_weapon_bonus_set)
+                shooter.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.rules.combat_rules.solo_weapon_bonus_set)
             })
         })
     }
@@ -55,7 +55,7 @@ impl GameLogic {
         };
         // A garrison can reposition a rider between acquisition and discharge.
         // Recheck the live teams, containment and victim before spending ammo.
-        let allow_held = shooter.contained_by.is_some();
+        let allow_held = shooter.transit.contained_by.is_some();
         if allow_held && (!self.passenger_allowed_to_fire(source)
             || !self.passenger_can_target(shooter, victim))
         {
@@ -72,23 +72,23 @@ impl GameLogic {
         let Some((slot, shot)) = shooter.prepare_passive_weapon_shot_with_operation_and_solo_set(
             slot,
             target,
-            self.frame as f32 * LOGIC_FRAME_TIMESTEP,
+            self.timing.frame as f32 * LOGIC_FRAME_TIMESTEP,
             infantry,
-            self.frame,
+            self.timing.frame,
             origin,
-            &mut self.combat_system.fire_sound_loop_events,
+            &mut self.weapons.combat_system.fire_sound_loop_events,
             &mut self.events.attack_events,
-            self.combat_rules.weapon_definitions
+            self.rules.combat_rules.weapon_definitions
                 .as_ref()
-                .map(|_| &self.combat_rules.projectile_definitions),
+                .map(|_| &self.rules.combat_rules.projectile_definitions),
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            self.frame,
+            self.timing.frame,
             &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-            &self.combat_rules.solo_weapon_bonus_set,
+            &self.rules.combat_rules.solo_weapon_bonus_set,
             bonuses.0,
             bonuses.3,
             rates,
-            &self.logic_random,
+            &self.timing.logic_random,
             projectile_team_id,
             allow_held,
         ) else {

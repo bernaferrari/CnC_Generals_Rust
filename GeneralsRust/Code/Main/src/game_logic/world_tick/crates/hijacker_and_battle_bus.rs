@@ -48,7 +48,7 @@ impl GameLogic {
         }
         v.thing()
             .template
-            .eject_pilot_die
+            .destruction.eject_pilot_die
             .as_ref()
             .is_some_and(|metadata| metadata.has_eject_pilot_die_interface())
     }
@@ -60,23 +60,23 @@ impl GameLogic {
         use crate::game_logic::combat::DamageType;
         use crate::game_logic::host_battle_bus::battle_bus_undeath_passenger_damage;
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
 
         // Snapshot bus state without overlapping borrows.
-        let epoch = self.visual_world_epoch;
+        let epoch = self.view.visual_world_epoch;
         let mut bus_snapshots = Vec::new();
         for (id, o) in self.objects.awake() {
-            if !o.passengers.is_battle_bus_transport {
+            if !o.transit.passengers.is_battle_bus_transport {
                 continue;
             }
-            let Some(body) = o.damage.battle_bus_body.as_ref() else {
+            let Some(body) = o.condition.damage.battle_bus_body.as_ref() else {
                 continue;
             };
             bus_snapshots.push((
                 *id,
-                o.visual_object_generation,
-                body.pending_passenger_damage.then(|| o.occupants.clone()),
-                o.occupants.len(),
+                o.display.visual_object_generation,
+                body.pending_passenger_damage.then(|| o.transit.occupants.clone()),
+                o.transit.occupants.len(),
             ));
         }
 
@@ -84,17 +84,17 @@ impl GameLogic {
         for (bus_id, _, pending, _) in &bus_snapshots {
             let Some(occupants) = pending else { continue };
             if let Some(bus) = self.objects.get_mut(bus_id) {
-                if let Some(body) = bus.damage.battle_bus_body.as_mut() {
+                if let Some(body) = bus.condition.damage.battle_bus_body.as_mut() {
                     body.pending_passenger_damage = false;
                 }
             }
             for pid in occupants {
                 if let Some(p) = self.objects.get(pid) {
-                    let dmg = battle_bus_undeath_passenger_damage(p.health.maximum.max(1.0));
+                    let dmg = battle_bus_undeath_passenger_damage(p.active_body_ledger.health.maximum.max(1.0));
                     passenger_hits.push((*pid, dmg));
                 }
             }
-            self.transports.battle_bus.record_undeath_detonate();
+            self.logistics.transports.battle_bus.record_undeath_detonate();
         }
 
         for (pid, dmg) in passenger_hits {
@@ -131,12 +131,12 @@ impl GameLogic {
             let Some(bus) = self.objects.get_mut(bus_id) else {
                 continue;
             };
-            let throw = bus.damage.battle_bus_body.as_ref().and_then(|body| {
+            let throw = bus.condition.damage.battle_bus_body.as_ref().and_then(|body| {
                 if !body.is_in_first_death {
                     return None;
                 }
                 let pos = bus.get_position();
-                let ground = bus.surface.ground_height;
+                let ground = bus.motion.surface.ground_height;
                 let mut y = pos.y + body.throw_vz;
                 let mut velocity = body.throw_vz - 0.5;
                 if velocity < 0.0 && y <= ground {
@@ -150,28 +150,28 @@ impl GameLogic {
                 if !self.set_owned_object_position_with_effects(*bus_id, position, frame, presentation_effects) {
                     continue;
                 }
-                if let Some(body) = self.objects.get_mut(bus_id).and_then(|bus| bus.damage.battle_bus_body.as_mut()) {
+                if let Some(body) = self.objects.get_mut(bus_id).and_then(|bus| bus.condition.damage.battle_bus_body.as_mut()) {
                     body.throw_vz = velocity;
                 }
             }
             let Some(bus) = self.objects.get_mut(bus_id) else { continue };
             #[cfg(feature = "game_client")]
             let (landed, empty_kill) = Self::with_object_fx_services(
-                &mut self.session_view,
+                &mut self.view.session_view,
                 &mut self.queued_audio_events,
                 fx_player,
-                self.world_services.shroud(),
+                self.services.world_services.shroud(),
                 presentation_effects,
                 &fx_operation_environment,
-                self.world_services.terrain(),
+                self.services.world_services.terrain(),
                 &self.pathfinding_system.grid,
-                &self.logic_random,
+                &self.timing.logic_random,
                 |view| {
                     let result = bus.advance_battle_bus_landing(frame, *passenger_count);
                     if result.0 {
-                        let fx = crate::game_logic::host_battle_bus::battle_bus_hit_ground_fx_name(&bus.template_name);
+                        let fx = crate::game_logic::host_battle_bus::battle_bus_hit_ground_fx_name(&bus.identity.template_name);
                         Self::dispatch_object_phase_fx_with_view(
-                            &fx, bus, true, fx_player, self.world_services.shroud(), view,
+                            &fx, bus, true, fx_player, self.services.world_services.shroud(), view,
                         );
                         bus.complete_battle_bus_landing(frame, &mut crate::game_logic::ObjectAudio::queue(view.audio));
                     }
@@ -196,9 +196,9 @@ impl GameLogic {
             if !self.spawn_identity_matches(bus_id, birth, epoch) {
                 continue;
             }
-            self.transports.battle_bus.record_empty_hulk_destruction();
+            self.logistics.transports.battle_bus.record_empty_hulk_destruction();
             if let Some(bus) = self.objects.get_mut(&bus_id) {
-                if let Some(body) = bus.damage.battle_bus_body.as_mut() {
+                if let Some(body) = bus.condition.damage.battle_bus_body.as_mut() {
                     body.mark_real_death();
                 }
             }
@@ -216,7 +216,7 @@ impl GameLogic {
     /// Host Y is up; sample terrain (XZ ground) and fall back to the object's ground cache.
     fn vehicle_is_significantly_above_terrain(&self, vehicle: &crate::game_logic::Object) -> bool {
         let pos = vehicle.get_position();
-        let terrain_y = self.terrain_height_at(pos).unwrap_or(vehicle.surface.ground_height);
+        let terrain_y = self.terrain_height_at(pos).unwrap_or(vehicle.motion.surface.ground_height);
         vehicle.height_treats_as_airborne(pos.y - terrain_y)
     }
 
@@ -233,18 +233,18 @@ impl GameLogic {
         let riders: Vec<_> = self
             .objects
             .registered()
-            .filter(|(_, rider)| rider.interactions.hijacker.update_active)
+            .filter(|(_, rider)| rider.abilities.interactions.hijacker.update_active)
             .map(|(id, rider)| {
                 (
                     *id,
-                    std::sync::Arc::downgrade(&rider.visual_draw_identity_token),
+                    std::sync::Arc::downgrade(&rider.display.visual_draw_identity_token),
                 )
             })
             .collect();
         for (rider_id, rider_birth) in riders {
             let same_rider = |object: &Object| {
                 rider_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.visual_draw_identity_token,
+                    &object.display.visual_draw_identity_token,
                 ))
             };
             let Some(rider) = self
@@ -254,27 +254,27 @@ impl GameLogic {
             else {
                 continue;
             };
-            if !rider.interactions.hijacker.in_vehicle {
+            if !rider.abilities.interactions.hijacker.in_vehicle {
                 if let Some(hijacker) = self
                     .objects
                     .get_mut(&rider_id)
-                    .and_then(|rider| rider.interactions.hijacker.present_mut())
+                    .and_then(|rider| rider.abilities.interactions.hijacker.present_mut())
                 {
                     hijacker.clear_airborne_when_idle();
                 }
                 continue;
             }
-            let vehicle_id = rider.interactions.hijacker.vehicle_id;
+            let vehicle_id = rider.abilities.interactions.hijacker.vehicle_id;
             // C++ deliberately tests target existence, not effectively-dead.
             // Keep following a retained wreck until the registry removes it.
             let vehicle = vehicle_id.and_then(|id| self.objects.get(&id));
             let Some(vehicle) = vehicle else {
                 let eject_pos = rider
-                    .interactions.hijacker
+                    .abilities.interactions.hijacker
                     .eject_pos
                     .map(glam::Vec3::from_array)
                     .unwrap_or(rider.get_position());
-                let was_airborne = rider.interactions.hijacker.was_airborne;
+                let was_airborne = rider.abilities.interactions.hijacker.was_airborne;
                 let has_ai = rider.has_ai_update_interface();
                 {
                     let Some(rider) = self.objects.get_mut(&rider_id) else {
@@ -312,14 +312,14 @@ impl GameLogic {
                     .filter(|rider| same_rider(rider))
                 {
                     // Source module completion follows the optional containment.
-                    rider.interactions.hijacker.clear_on_eject();
+                    rider.abilities.interactions.hijacker.clear_on_eject();
                 }
                 continue;
             };
             let vehicle_id = vehicle_id.expect("existing target has ID");
-            let vehicle_birth = std::sync::Arc::downgrade(&vehicle.visual_draw_identity_token);
+            let vehicle_birth = std::sync::Arc::downgrade(&vehicle.display.visual_draw_identity_token);
             let position = vehicle.get_position();
-            if !self.set_owned_object_position_with_effects(rider_id, position, self.frame, effects)
+            if !self.set_owned_object_position_with_effects(rider_id, position, self.timing.frame, effects)
             {
                 continue;
             }
@@ -327,7 +327,7 @@ impl GameLogic {
             // from its original receiving target, not a pre-callback snapshot.
             let same_vehicle = |object: &Object| {
                 vehicle_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.visual_draw_identity_token,
+                    &object.display.visual_draw_identity_token,
                 ))
             };
             let Some(vehicle) = self
@@ -339,7 +339,7 @@ impl GameLogic {
             };
             let airborne = self.vehicle_is_significantly_above_terrain(vehicle);
             let eject_pos = vehicle.get_position();
-            let vehicle_level = vehicle.experience.level;
+            let vehicle_level = vehicle.veterancy.experience.level;
             let Some(rider) = self
                 .objects
                 .get_mut(&rider_id)
@@ -347,13 +347,13 @@ impl GameLogic {
             else {
                 continue;
             };
-            rider.interactions.hijacker.record_vehicle_pose(airborne, eject_pos.to_array());
+            rider.abilities.interactions.hijacker.record_vehicle_pose(airborne, eject_pos.to_array());
             let highest = if hijacker_veterancy_rank(vehicle_level)
-                > hijacker_veterancy_rank(rider.experience.level)
+                > hijacker_veterancy_rank(rider.veterancy.experience.level)
             {
                 vehicle_level
             } else {
-                rider.experience.level
+                rider.veterancy.experience.level
             };
             // Original jacker setter precedes target setter, both with feedback.
             self.set_exact_veterancy_level_with_upgrade_callback(rider_id, highest, effects)?;

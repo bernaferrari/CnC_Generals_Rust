@@ -29,5 +29,5 @@ fn insert_fixture_template(world: &mut GameLogic, name: &str, hp: f32) {
     template.set_health(hp);
     template.add_kind_of(KindOf::Selectable);
     template.add_kind_of(KindOf::Attackable);
-    world.templates.insert(name.into(), template);
+    world.definitions.templates.insert(name.into(), template);
 }

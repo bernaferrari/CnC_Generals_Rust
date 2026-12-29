@@ -227,7 +227,7 @@ fn human_power_plant_completes_in_its_cpp_build_time_while_worlds_take_turns() {
                     assert_eq!(sites.len(), 1, "world {index}: one scaffold, got {sites:?}");
                     let (site, under_construction, percent) = sites[0];
                     let actor = world.logic().host_object(dozer).expect("starting dozer");
-                    let phase = actor.dozer_tasks.build_sub_task;
+                    let phase = actor.work.dozer_tasks.build_sub_task;
                     if !saw_approach_path[index] && !actor.movement.path.is_empty() {
                         let dock = actor.dozer_dock_action().expect("build task has an ACTION dock");
                         assert_eq!(world.footprint_contains(site, dock), Some(false),
@@ -248,7 +248,7 @@ fn human_power_plant_completes_in_its_cpp_build_time_while_worlds_take_turns() {
                         // AIStates.cpp:1887-1916 checks the end of the selected
                         // path, which can differ from the requested dock.
                         let delta = actor.get_position() - dock_path_end[index].expect("dock path");
-                        let tolerance = actor.navigation.close_enough_dist.unwrap_or(1.0);
+                        let tolerance = actor.motion.navigation.close_enough_dist.unwrap_or(1.0);
                         assert!(delta.x.hypot(delta.z) < tolerance,
                             "world {index}: dozer began construction {delta:?} from its dock");
                         assert!((percent - 1.0 / expected as f32).abs() < 1e-6,

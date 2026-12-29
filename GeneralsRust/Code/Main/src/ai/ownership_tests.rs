@@ -67,7 +67,7 @@ fn strategic_ai_queries_and_repair_requests_use_the_driving_world() {
         world.add_player(player);
         let mut template = ThingTemplate::new("OwnedRepairPlan");
         template.add_kind_of(KindOf::Structure);
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
     }
     let first_id = first
         .create_object("OwnedRepairPlan", Team::USA, Vec3::ZERO)
@@ -76,12 +76,12 @@ fn strategic_ai_queries_and_repair_requests_use_the_driving_world() {
         .create_object("OwnedRepairPlan", Team::USA, Vec3::ZERO)
         .unwrap();
     assert_eq!(first_id, second_id);
-    first.host_object_mut(first_id).unwrap().health.current = 20.0;
-    first.host_object_mut(first_id).unwrap().health.maximum = 100.0;
-    first.host_object_mut(first_id).unwrap().body_damage_state =
+    first.host_object_mut(first_id).unwrap().active_body_ledger.health.current = 20.0;
+    first.host_object_mut(first_id).unwrap().active_body_ledger.health.maximum = 100.0;
+    first.host_object_mut(first_id).unwrap().active_body_ledger.body_damage_state =
         generals_sim::object::BodyDamageType::ReallyDamaged;
-    second.host_object_mut(second_id).unwrap().health.current = 100.0;
-    second.host_object_mut(second_id).unwrap().health.maximum = 100.0;
+    second.host_object_mut(second_id).unwrap().active_body_ledger.health.current = 100.0;
+    second.host_object_mut(second_id).unwrap().active_body_ledger.health.maximum = 100.0;
 
     let mut first_ai = AIPlayer::new(player_id, Team::USA, AIDifficulty::Medium);
     let mut second_ai = AIPlayer::new(player_id, Team::USA, AIDifficulty::Medium);
@@ -91,15 +91,15 @@ fn strategic_ai_queries_and_repair_requests_use_the_driving_world() {
     assert!(second_ai.structures_to_repair.is_empty());
 
     // A new borrowed decision view sees prior synchronous changes, not a stale snapshot.
-    second.host_object_mut(second_id).unwrap().health.current = 40.0;
-    second.host_object_mut(second_id).unwrap().body_damage_state =
+    second.host_object_mut(second_id).unwrap().active_body_ledger.health.current = 40.0;
+    second.host_object_mut(second_id).unwrap().active_body_ledger.body_damage_state =
         generals_sim::object::BodyDamageType::Damaged;
     second_ai.repair_structure(&second, second_id);
     assert_eq!(second_ai.structures_to_repair, vec![second_id]);
-    assert_eq!(first.host_object(first_id).unwrap().health.current, 20.0);
+    assert_eq!(first.host_object(first_id).unwrap().active_body_ledger.health.current, 20.0);
     first.reset();
     first_ai.structures_to_repair.clear();
     first_ai.repair_structure(&first, first_id);
     assert!(first_ai.structures_to_repair.is_empty());
-    assert_eq!(second.host_object(second_id).unwrap().health.current, 40.0);
+    assert_eq!(second.host_object(second_id).unwrap().active_body_ledger.health.current, 40.0);
 }

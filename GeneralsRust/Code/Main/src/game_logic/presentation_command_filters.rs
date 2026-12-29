@@ -70,18 +70,18 @@ mod tests {
         barracks.set_health(1000.0);
         barracks.add_kind_of(KindOf::Structure);
         barracks.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("SellBarracks217".into(), barracks);
+        logic.definitions.templates.insert("SellBarracks217".into(), barracks);
         let mut cc = ThingTemplate::new("SellCC217");
         cc.set_health(2000.0);
         cc.add_kind_of(KindOf::Structure);
         cc.add_kind_of(KindOf::CommandCenter);
         cc.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("SellCC217".into(), cc);
+        logic.definitions.templates.insert("SellCC217".into(), cc);
         let mut ranger = ThingTemplate::new("SellRanger217");
         ranger.set_health(100.0);
         ranger.add_kind_of(KindOf::Infantry);
         ranger.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("SellRanger217".into(), ranger);
+        logic.definitions.templates.insert("SellRanger217".into(), ranger);
 
         let bid = logic
             .create_object("SellBarracks217", Team::USA, Vec3::new(10.0, 0.0, 0.0))

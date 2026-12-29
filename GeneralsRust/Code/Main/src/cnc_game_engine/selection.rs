@@ -268,7 +268,7 @@ pub(super) fn can_edit_actor(
     }
     if let Some(frame) = displayed {
         let Some(shown) = frame.objects.by_id(id) else { return false };
-        if frame.local_player_id != player
+        if frame.local.player_id != player
             || !frame.is_owned_by_local(shown)
             || shown.destroyed
             || shown.construction.sold
@@ -290,7 +290,7 @@ fn editable_selection(
     player: u32,
     mut ids: Vec<ObjectId>,
 ) -> Vec<ObjectId> {
-    if world.isInReplayGame() || world.replay_pending.recorder_owned().is_playback() {
+    if world.isInReplayGame() || world.timing.replay_pending.recorder_owned().is_playback() {
         return Vec::new();
     }
     ids.retain(|&id| can_edit_actor(world, displayed, player, id));
@@ -536,7 +536,7 @@ fn idle_worker_query<'a>(
     use crate::unit_control::UnitControlSystem;
 
     let pending = modern
-        .then(|| pending_worker_jobs(world, orders, frame.local_player_id))
+        .then(|| pending_worker_jobs(world, orders, frame.local.player_id))
         .unwrap_or_default();
     move |worker| {
         if modern {
@@ -637,7 +637,7 @@ impl CnCGameEngine {
 
     /// C++ `W3DView::pickDrawable` + point `iterateDrawablesInRegion`.
     pub(super) fn host_pick_object_at_cursor(&self, command_context: bool) -> Option<ObjectId> {
-        self.host_pick_object_at_screen(self.mouse_position, command_context)
+        self.host_pick_object_at_screen(self.pointer.mouse_position, command_context)
     }
 
     pub(super) fn host_pick_object_at_screen(
@@ -654,7 +654,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn host_pick_selection_at_screen(&self, screen: (f32, f32)) -> Option<ObjectId> {
-        let mode = if self.modern_camera_enabled() && self.use_alternate_mouse {
+        let mode = if self.modern_camera_enabled() && self.pointer.use_alternate_mouse {
             ScreenPick::ModernSelection
         } else {
             ScreenPick::Standard
@@ -665,10 +665,10 @@ impl CnCGameEngine {
     /// C++ `SelectionXlat.cpp:429` mouseover hardcodes `getPickTypesForContext(true)`.
     pub(super) fn host_pick_hover_object_at_cursor(&self) -> Option<ObjectId> {
         #[cfg(gpui_menu_native)]
-        if self.native_bar_visible() && !self.mouse_cursor_seen {
+        if self.native_bar_visible() && !self.pointer.mouse_cursor_seen {
             return None;
         }
-        self.host_pick_object_at_screen_ex(self.mouse_position, ScreenPick::Hover)
+        self.host_pick_object_at_screen_ex(self.pointer.mouse_position, ScreenPick::Hover)
     }
 
     fn host_pick_object_at_screen_ex(
@@ -682,7 +682,7 @@ impl CnCGameEngine {
         }
         let has_selected_units = !self.ui_selected_ids(self.current_player_id).is_empty();
         let frozen = self.last_presentation_frame.as_ref()?;
-        let frame = match self.render_pipeline.presentation_frame() {
+        let frame = match self.render.render_pipeline.presentation_frame() {
             Some(pipeline) if pipeline.frame.0 > frozen.frame.0 => pipeline,
             _ => frozen,
         };
@@ -695,7 +695,7 @@ impl CnCGameEngine {
         let (view_w, view_h) = self.tactical_viewport_size();
         let (ray_start, ray_end) = super::mouse::unproject_mouse_ray(
             self.displayed_view_matrix(),
-            self.game_logic.session_view.camera.projection_matrix,
+            self.game_logic.view.session_view.camera.projection_matrix,
             self.tactical_pointer(screen),
             view_w,
             view_h,
@@ -703,8 +703,8 @@ impl CnCGameEngine {
         let player_team = Some(frame.local_team());
         let prioritize_enemy_targets = command_context && has_selected_units;
 
-        let force_attack_mode = self.meta_force_attack_held
-            || self.keys_pressed.contains(&winit::keyboard::Key::Named(
+        let force_attack_mode = self.keyboard.meta_force_attack_held
+            || self.keyboard.keys_pressed.contains(&winit::keyboard::Key::Named(
                 winit::keyboard::NamedKey::Control,
             ));
         let mut profile = host_context_pick_profile(
@@ -718,7 +718,7 @@ impl CnCGameEngine {
         let ray_dir = ray_end - ray_start;
         let hit = |object: &crate::presentation_frame::RenderableObject| {
             if let Some(sprite_hit) = self
-                .render_pipeline
+                .render.render_pipeline
                 .sprite_stack_pick_hit(object.id, ray_start, ray_dir)
             {
                 return sprite_hit;
@@ -732,7 +732,7 @@ impl CnCGameEngine {
             )?;
             if object.bounds.pick_box_half_extents.is_some() {
                 return self
-                    .render_pipeline
+                    .render.render_pipeline
                     .building_pick(object.id, ray_start, ray_end, t);
             }
             Some(t)
@@ -784,7 +784,7 @@ impl CnCGameEngine {
         {
             let x = screen.0 as i32;
             let y = screen.1 as i32;
-            self.game_client
+            self.control.game_client
                 .window_manager_owner()
                 .with_manager_ref(|manager| {
                     crate::pick_ray::opaque_window_chain_blocks_pick(&opaque_see_thru_chain(
@@ -806,7 +806,7 @@ impl CnCGameEngine {
             return false;
         };
         let (view_w, view_h) = self.tactical_viewport_size();
-        let view_projection = self.game_logic.session_view.camera.projection_matrix
+        let view_projection = self.game_logic.view.session_view.camera.projection_matrix
             * self.displayed_view_matrix();
         let Some(screen) =
             project_world_to_screen(view_projection, object.position, view_w, view_h)
@@ -835,7 +835,7 @@ impl CnCGameEngine {
         modern: bool,
     ) -> impl Fn(&crate::presentation_frame::RenderableObject) -> Option<SelectionCycleTarget> + 'a {
         let world = (modern && !self.game_logic.is_simulating()).then(|| self.host_game_logic());
-        idle_worker_query(frame, modern, world, &self.planned_orders)
+        idle_worker_query(frame, modern, world, &self.orders.planned_orders)
     }
 
     pub(super) fn host_cycle_idle_worker(&mut self, backwards: bool) {
@@ -847,17 +847,17 @@ impl CnCGameEngine {
             let mut targets: Vec<_> = frame.objects.iter()
                 .filter_map(self.idle_worker_picker(frame, modern)).collect();
             targets.sort_by_key(|target| target.cycle_id);
-            (frame.local_player_id, targets)
+            (frame.local.player_id, targets)
         };
         let target = if modern {
             modern_cycle_target(
                 &targets,
-                &self.selected_objects,
-                self.game_logic.session_view.target,
+                &self.selection.selected_objects,
+                self.game_logic.view.session_view.target,
                 backwards,
             )
         } else {
-            select_next_idle_worker_target(&targets, &self.selected_objects)
+            select_next_idle_worker_target(&targets, &self.selection.selected_objects)
         };
         let Some(target) = target else {
             if modern {
@@ -887,14 +887,14 @@ impl CnCGameEngine {
         let targets = modern_cycle_candidates(frame, matches);
         let Some(target) = modern_cycle_target(
             &targets,
-            &self.selected_objects,
-            self.game_logic.session_view.target,
+            &self.selection.selected_objects,
+            self.game_logic.view.session_view.target,
             delta < 0,
         ) else {
             self.host_push_info_message(empty);
             return;
         };
-        self.host_set_selection(frame.local_player_id, vec![target.selection_id]);
+        self.host_set_selection(frame.local.player_id, vec![target.selection_id]);
         self.modern_focus_group(target.focus_position);
         self.play_sound_effect(SoundType::Select);
     }
@@ -923,7 +923,7 @@ impl CnCGameEngine {
             return;
         }
 
-        let next = if let Some(current) = self.selected_objects.first().copied() {
+        let next = if let Some(current) = self.selection.selected_objects.first().copied() {
             // C++ CommandXlat.cpp:2396 — non-local inspect selection is a no-op.
             let Some(idx) = all.iter().position(|id| *id == current) else {
                 return;
@@ -980,7 +980,7 @@ impl CnCGameEngine {
 
         // Ascending ObjectId = oldest first. C++ NEXT from nothing picks oldest;
         // NEXT from current walks toward newer (+1).
-        let next = if let Some(current) = self.selected_objects.first().copied() {
+        let next = if let Some(current) = self.selection.selected_objects.first().copied() {
             let Some(idx) = workers.iter().position(|(id, _)| *id == current) else {
                 return;
             };
@@ -1002,7 +1002,7 @@ impl CnCGameEngine {
     pub(super) fn resume_selected_construction(&mut self) {
         let player_id = self.current_player_id;
         let Some(frame) = self.last_presentation_frame.as_deref() else { return };
-        if frame.local_player_id != player_id {
+        if frame.local.player_id != player_id {
             return;
         }
         let selected = self.ui_selected_ids(player_id);
@@ -1013,8 +1013,8 @@ impl CnCGameEngine {
                 frame,
                 &selected,
                 world,
-                &self.planned_orders,
-                world.session_view.target,
+                &self.orders.planned_orders,
+                world.view.session_view.target,
             ) else {
                 self.host_push_info_message("No available builder or unfinished site for this selection.");
                 return;
@@ -1041,7 +1041,7 @@ impl CnCGameEngine {
             return;
         }
 
-        let next = if let Some(current) = self.selected_objects.first().copied() {
+        let next = if let Some(current) = self.selection.selected_objects.first().copied() {
             ids.iter()
                 .position(|id| *id == current)
                 .map(|idx| {
@@ -1095,7 +1095,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         {
             game_client::helpers::TheControlBar::toggle_purchase_science(
-                self.game_client
+                self.control.game_client
                     .in_game_ui_subsystem_mut()
                     .expect("receiving native UI"),
             );
@@ -1124,7 +1124,7 @@ impl CnCGameEngine {
         query: impl FnOnce(&crate::presentation_frame::PresentationFrame, Team) -> Vec<ObjectId>,
     ) {
         let Some(frame) = self.last_presentation_frame.as_ref() else { return };
-        if frame.local_player_id != self.current_player_id {
+        if frame.local.player_id != self.current_player_id {
             return;
         }
         let ids = query(frame, frame.local_team());
@@ -1206,9 +1206,9 @@ impl CnCGameEngine {
     /// Clear movement path / waypoints on selection (Alt+Z).
     pub(super) fn clear_selected_path_waypoints(&mut self) {
         let selected = self.editable_selected_ids();
-        let mut changed = std::mem::take(&mut self.sticky_waypoint_mode);
+        let mut changed = std::mem::take(&mut self.orders.sticky_waypoint_mode);
         if !selected.is_empty() {
-            changed |= self.planned_orders.clear_routes_for(&selected);
+            changed |= self.orders.planned_orders.clear_routes_for(&selected);
             for id in selected {
                 changed |= self.host_clear_unit_movement_path(id);
             }
@@ -1260,7 +1260,7 @@ impl CnCGameEngine {
 
     /// Runtime-host residual: ensure at least one local mobile is selected.
     pub(super) fn ensure_host_mobile_selection(&mut self) {
-        if !self.selected_objects.is_empty() {
+        if !self.selection.selected_objects.is_empty() {
             return;
         }
         // Auto-pick first friendly mobile is opt-in only (default fail-closed).
@@ -1353,14 +1353,14 @@ impl CnCGameEngine {
             &self.game_logic,
             frame,
             self.current_player_id,
-            self.last_control_group_select.map(|(slot, _)| slot),
+            self.selection.last_control_group_select.map(|(slot, _)| slot),
             backwards,
             self.modern_camera_enabled(),
         ) else {
             return;
         };
         self.host_set_selection(self.current_player_id, selection);
-        self.last_control_group_select = Some((group_num, self.game_logic.get_frame()));
+        self.selection.last_control_group_select = Some((group_num, self.game_logic.get_frame()));
         self.play_sound_effect(SoundType::Select);
     }
 
@@ -1445,11 +1445,11 @@ impl CnCGameEngine {
     /// toggle and offer an expanded view even from the hover-only setting.
     pub(super) fn displayed_health_bar_mode(&self) -> i32 {
         let preferred = self.modern_setting("ModernHealth", 0);
-        if self.show_health_bars { preferred } else if preferred == 3 { 2 } else { 3 }
+        if self.overlays.show_health_bars { preferred } else if preferred == 3 { 2 } else { 3 }
     }
 
     pub(super) fn toggle_health_bars_hotkey(&mut self) {
-        self.show_health_bars = !self.show_health_bars;
+        self.overlays.show_health_bars = !self.overlays.show_health_bars;
         let mode = self.displayed_health_bar_mode();
         self.game_hud_mut().set_show_selection_health(mode != 3);
         self.host_push_info_message(match mode {
@@ -1480,7 +1480,7 @@ impl CnCGameEngine {
         let selection = frame.filter_ids_on_screen(
             &frame.alive_selectable_friendly_ids(team),
             self.displayed_view_matrix(),
-            self.game_logic.session_view.camera.projection_matrix,
+            self.game_logic.view.session_view.camera.projection_matrix,
             glam::Vec2::from(self.tactical_viewport_size()),
         );
         if selection.is_empty() {
@@ -1546,7 +1546,7 @@ impl CnCGameEngine {
             let on_screen = frame.filter_ids_on_screen(
                 &candidates,
                 self.displayed_view_matrix(),
-                self.game_logic.session_view.camera.projection_matrix,
+                self.game_logic.view.session_view.camera.projection_matrix,
                 viewport,
             );
             (incompatible, current, candidates, on_screen)
@@ -1588,7 +1588,7 @@ impl CnCGameEngine {
         };
         kept.extend(added);
         self.host_set_selection(self.current_player_id, kept);
-        if !self.selected_objects.is_empty() {
+        if !self.selection.selected_objects.is_empty() {
             self.play_sound_effect(SoundType::Select);
         }
         if let Some(msg) = msg {
@@ -1630,7 +1630,7 @@ impl CnCGameEngine {
                 frame,
                 &current,
                 self.displayed_view_matrix(),
-                self.game_logic.session_view.camera.projection_matrix,
+                self.game_logic.view.session_view.camera.projection_matrix,
                 glam::Vec2::new(vw, vh),
             )
         };

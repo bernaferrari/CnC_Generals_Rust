@@ -41,7 +41,7 @@ fn increment(name: &str) -> ScriptAction {
 fn update(engine: &ScriptEngine, world: &mut GameLogic) {
     engine
         .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.frame),
+            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
             &mut HostScriptExecutionDriver::with_interpreter(world, engine),
         )
         .unwrap();
@@ -54,8 +54,8 @@ fn condition_loop_guards_both_same_name_instances_even_after_oneshot_success() {
     let second_id = admit(&world, "SiblingRoster", second, 2);
     assert_ne!(first_id, second_id);
     // Names on objects are deliberately uninformative; actual rosters decide.
-    world.host_object_mut(first).unwrap().team_instance_name = "Wrong".into();
-    world.host_object_mut(second).unwrap().team_instance_name = "Wrong".into();
+    world.host_object_mut(first).unwrap().identity.team_instance_name = "Wrong".into();
+    world.host_object_mut(second).unwrap().identity.team_instance_name = "Wrong".into();
     let mut branch = OrCondition::new();
     branch.set_first_and_condition(Some(Box::new(Condition::new(ConditionType::ConditionTrue))));
     let mut script = Script::new();

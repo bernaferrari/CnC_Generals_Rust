@@ -114,12 +114,12 @@ fn skirmish_starts_one_structure_with_a_live_dozer_assignment() {
     let before = logic
         .host_object(structure_id)
         .expect("under-construction scaffold")
-        .construction.percent;
+        .work.construction.percent;
     for _ in 0..40 {
         logic.update_with_dt(1.0 / LOGIC_FRAMES_PER_SECOND);
         if logic
             .host_object(structure_id)
-            .is_some_and(|scaffold| scaffold.construction.percent > before)
+            .is_some_and(|scaffold| scaffold.work.construction.percent > before)
         {
             break;
         }
@@ -127,7 +127,7 @@ fn skirmish_starts_one_structure_with_a_live_dozer_assignment() {
     let after = logic
         .host_object(structure_id)
         .expect("live scaffold")
-        .construction.percent;
+        .work.construction.percent;
     assert!(
         after > before,
         "the assigned dozer advances construction instead of leaving a dead scaffold"
@@ -150,7 +150,7 @@ fn lost_dozer_queues_priority_command_center_replacement() {
     cc.add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::CommandCenter)
         .set_cost(2000, 0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
 
     let mut dozer = crate::game_logic::ThingTemplate::new("AmericaVehicleDozer");
     dozer
@@ -158,14 +158,14 @@ fn lost_dozer_queues_priority_command_center_replacement() {
         .add_kind_of(crate::game_logic::KindOf::Worker)
         .add_kind_of(crate::game_logic::KindOf::Dozer)
         .set_cost(1000, 0);
-    dozer.build_time = 5.0;
-    logic.templates.insert("AmericaVehicleDozer".into(), dozer);
+    dozer.construction.build_time = 5.0;
+    logic.definitions.templates.insert("AmericaVehicleDozer".into(), dozer);
 
     let mut barracks = crate::game_logic::ThingTemplate::new("AmericaBarracks");
     barracks
         .add_kind_of(crate::game_logic::KindOf::Structure)
         .set_cost(500, 0);
-    logic.templates.insert("AmericaBarracks".into(), barracks);
+    logic.definitions.templates.insert("AmericaBarracks".into(), barracks);
 
     let peer_cc = logic
         .create_object_for_player("AmericaCommandCenter", 2, Vec3::ZERO)
@@ -179,7 +179,7 @@ fn lost_dozer_queues_priority_command_center_replacement() {
         .expect("command center");
     if let Some(obj) = logic.host_object_mut(cc_id) {
         obj.owner_player_id = Some(1);
-        if let Some(bd) = obj.building_data.as_mut() {
+        if let Some(bd) = obj.work.building_data.as_mut() {
             bd.building_type = crate::game_logic::BuildingType::CommandCenter;
         }
     }
@@ -206,12 +206,12 @@ fn lost_dozer_queues_priority_command_center_replacement() {
     );
     let queued = logic
         .host_object(cc_id)
-        .and_then(|o| o.building_data.as_ref())
+        .and_then(|o| o.work.building_data.as_ref())
         .map(|b| b.production_queue.len())
         .unwrap_or(0);
     assert_eq!(queued, 1, "Command Center must start training the dozer");
     assert!(
-        logic.host_object(peer_cc).unwrap().building_data
+        logic.host_object(peer_cc).unwrap().work.building_data
             .as_ref().unwrap().production_queue.is_empty()
     );
     assert_eq!(logic.get_player(2).unwrap().resources.supplies, 5_000);
@@ -236,7 +236,7 @@ fn empty_dozer_catalog_queues_nothing() {
     cc.add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::CommandCenter)
         .set_cost(2000, 0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     // Intentionally no KindOf::Dozer template in the catalog.
 
     let cc_id = logic
@@ -244,7 +244,7 @@ fn empty_dozer_catalog_queues_nothing() {
         .expect("command center");
     if let Some(obj) = logic.host_object_mut(cc_id) {
         obj.owner_player_id = Some(1);
-        if let Some(bd) = obj.building_data.as_mut() {
+        if let Some(bd) = obj.work.building_data.as_mut() {
             bd.building_type = crate::game_logic::BuildingType::CommandCenter;
         }
     }
@@ -274,7 +274,7 @@ fn ai_kindof_gates_fail_closed_without_name_peel() {
     let mut logic = crate::game_logic::GameLogic::new();
     let mut cc = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
     cc.add_kind_of(crate::game_logic::KindOf::CommandCenter);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     assert!(AIPlayer::template_is_command_center(
         &logic,
         "AmericaCommandCenter"
@@ -284,7 +284,7 @@ fn ai_kindof_gates_fail_closed_without_name_peel() {
     plant
         .add_kind_of(crate::game_logic::KindOf::FSPower)
         .add_kind_of(crate::game_logic::KindOf::PowerPlant);
-    logic.templates.insert("AmericaPowerPlant".into(), plant);
+    logic.definitions.templates.insert("AmericaPowerPlant".into(), plant);
     assert!(AIPlayer::template_is_power_plan(&logic, "AmericaPowerPlant"));
 }
 
@@ -311,7 +311,7 @@ fn aidata_rebuild_delay_gates_destroyed_structure() {
     let mut barracks_t = crate::game_logic::ThingTemplate::new("USA_Barracks");
     barracks_t.set_cost(500, 0);
     barracks_t.add_kind_of(crate::game_logic::KindOf::Structure);
-    logic.templates.insert("USA_Barracks".into(), barracks_t);
+    logic.definitions.templates.insert("USA_Barracks".into(), barracks_t);
 
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
     ai.add_building("USA_Barracks", Vec3::new(0.0, 0.0, 0.0), 3);
@@ -351,7 +351,7 @@ fn captured_pad_unbinds_and_gla_hole_rebinds() {
     barracks
         .add_kind_of(crate::game_logic::KindOf::Structure)
         .set_cost(500, 0);
-    logic.templates.insert("AmericaBarracks".into(), barracks);
+    logic.definitions.templates.insert("AmericaBarracks".into(), barracks);
 
     let factory_id = logic
         .create_object("AmericaBarracks", Team::USA, Vec3::ZERO)
@@ -384,8 +384,8 @@ fn captured_pad_unbinds_and_gla_hole_rebinds() {
     if let Some((hole, ownership_events, partition)) =
         logic.host_object_ownership_partition_mut(hole_id)
     {
-        hole.rebuild_hole.present = true;
-        hole.rebuild_hole.spawner_id = Some(factory_id);
+        hole.life.rebuild_hole.present = true;
+        hole.life.rebuild_hole.spawner_id = Some(factory_id);
         hole.owner_player_id = Some(1);
         hole.set_team_with_partition_owner(Team::USA, ownership_events, partition);
     }
@@ -406,12 +406,12 @@ fn build_by_supplies_places_named_template_near_warehouse() {
         .add_kind_of(crate::game_logic::KindOf::Harvestable)
         .add_kind_of(crate::game_logic::KindOf::Resource)
         .add_kind_of(crate::game_logic::KindOf::SupplySource);
-    pile.dock_kind = crate::game_logic::DockKind::SupplyWarehouse;
-    logic.templates.insert("SupplyWarehouse".into(), pile);
+    pile.docking.dock_kind = crate::game_logic::DockKind::SupplyWarehouse;
+    logic.definitions.templates.insert("SupplyWarehouse".into(), pile);
     let mut sc = crate::game_logic::ThingTemplate::new("AmericaSupplyCenter");
     sc.add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::SupplyCenter);
-    logic.templates.insert("AmericaSupplyCenter".into(), sc);
+    logic.definitions.templates.insert("AmericaSupplyCenter".into(), sc);
 
     let warehouse = logic
         .create_object("SupplyWarehouse", Team::Neutral, Vec3::new(200.0, 0.0, 0.0))
@@ -482,10 +482,10 @@ fn skirmish_new_map_uses_aidata_side_build_list() {
         let mut cc = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
         cc.add_kind_of(crate::game_logic::KindOf::Structure)
             .add_kind_of(crate::game_logic::KindOf::CommandCenter);
-        logic.templates.insert("AmericaCommandCenter".into(), cc);
+        logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
         let mut wf = crate::game_logic::ThingTemplate::new("AmericaWarFactory");
         wf.add_kind_of(crate::game_logic::KindOf::Structure);
-        logic.templates.insert("AmericaWarFactory".into(), wf);
+        logic.definitions.templates.insert("AmericaWarFactory".into(), wf);
 
         let start_cc = logic
             .create_object(
@@ -929,7 +929,7 @@ fn find_dozer_skips_assigned_bridge_repair_dozer() {
         .add_kind_of(crate::game_logic::KindOf::Vehicle)
         .set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleDozer".into(), dozer_t);
     let repair = logic
         .create_object("AmericaVehicleDozer", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -956,22 +956,22 @@ fn check_bridges_does_not_queue_every_damaged_span() {
     bridge_t
         .add_kind_of(crate::game_logic::KindOf::Structure)
         .set_health(2000.0);
-    logic.templates.insert("CabinBridge".into(), bridge_t);
+    logic.definitions.templates.insert("CabinBridge".into(), bridge_t);
     let mut dozer_t = crate::game_logic::ThingTemplate::new("AmericaVehicleDozer");
     dozer_t
         .add_kind_of(crate::game_logic::KindOf::Dozer)
         .add_kind_of(crate::game_logic::KindOf::Vehicle)
         .set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleDozer".into(), dozer_t);
 
     let bridge = logic
         .create_object("CabinBridge", Team::Neutral, Vec3::new(80.0, 0.0, 0.0))
         .expect("bridge");
     if let Some(o) = logic.host_object_mut(bridge) {
-        o.health.current = 400.0;
-        o.body_damage_state = BodyDamageType::Damaged;
+        o.active_body_ledger.health.current = 400.0;
+        o.active_body_ledger.body_damage_state = BodyDamageType::Damaged;
     }
     let dozer = logic
         .create_object("AmericaVehicleDozer", Team::USA, Vec3::ZERO)
@@ -995,7 +995,7 @@ fn factory_exit_nudge_idle_ally_on_dest_line() {
     let mut t = crate::game_logic::ThingTemplate::new("AmericaInfantryRanger");
     t.add_kind_of(crate::game_logic::KindOf::Infantry)
         .set_health(100.0);
-    logic.templates.insert("AmericaInfantryRanger".into(), t);
+    logic.definitions.templates.insert("AmericaInfantryRanger".into(), t);
     let mover = logic
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::new(5.0, 0.0, 5.0))
         .expect("mover");
@@ -1009,7 +1009,7 @@ fn factory_exit_nudge_idle_ally_on_dest_line() {
     logic.move_allies_away_from_destination(mover, Vec3::new(25.0, 0.0, 5.0));
     let ally_obj = logic.host_object(ally).expect("ally");
     assert_eq!(
-        ally_obj.movement_yield.move_away_from,
+        ally_obj.motion.movement_yield.move_away_from,
         Some(mover),
         "idle ally on factory-exit dest line must scoot"
     );
@@ -1020,10 +1020,10 @@ fn factory_exit_nudge_scoots_idle_ally_on_destination_line() {
     let mut logic = crate::game_logic::GameLogic::new();
     let mut mover_t = crate::game_logic::ThingTemplate::new("Ranger");
     mover_t.add_kind_of(crate::game_logic::KindOf::Infantry);
-    logic.templates.insert("Ranger".into(), mover_t);
+    logic.definitions.templates.insert("Ranger".into(), mover_t);
     let mut ally_t = crate::game_logic::ThingTemplate::new("Humvee");
     ally_t.add_kind_of(crate::game_logic::KindOf::Vehicle);
-    logic.templates.insert("Humvee".into(), ally_t);
+    logic.definitions.templates.insert("Humvee".into(), ally_t);
 
     let mover = logic
         .create_object("Ranger", Team::USA, Vec3::new(10.0, 0.0, 10.0))
@@ -1041,7 +1041,7 @@ fn factory_exit_nudge_scoots_idle_ally_on_destination_line() {
     logic.move_allies_away_from_destination(mover, Vec3::new(80.0, 0.0, 10.0));
     let ally_obj = logic.host_object(ally).expect("ally after nudge");
     assert_eq!(
-        ally_obj.movement_yield.move_away_from,
+        ally_obj.motion.movement_yield.move_away_from,
         Some(mover),
         "idle ally on the dest line must aiMoveAwayFromUnit"
     );
@@ -1053,10 +1053,10 @@ fn compute_center_and_radius_pads_geom_point_four() {
     let mut pad = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
     pad.add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::CommandCenter);
-    pad.geometry_info.authored = true;
-    pad.geometry_info.geom_type = crate::game_logic::HostGeometryType::Cylinder;
-    pad.geometry_info.major_radius = 50.0;
-    logic.templates.insert("AmericaCommandCenter".into(), pad);
+    pad.geometry.geometry_info.authored = true;
+    pad.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Cylinder;
+    pad.geometry.geometry_info.major_radius = 50.0;
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), pad);
 
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
     ai.add_building("AmericaCommandCenter", Vec3::new(0.0, 0.0, 0.0), 1);
@@ -1120,12 +1120,12 @@ fn stock_laser_skirmish_new_map_uses_bound_general_build_list() {
             let start = logic
                 .create_object_for_player(LASER_CENTER, 1, Vec3::new(180.0, 0.0, 220.0))
                 .expect("initial stock Laser command center");
-            logic.ai_manager.add_ai_player(1, Team::USA, AIDifficulty::Hard);
+            logic.behavior.ai_manager.add_ai_player(1, Team::USA, AIDifficulty::Hard);
 
             logic.new_map_owned_ai_with_effects(&mut Default::default()).unwrap();
             logic.process_destroy_list();
 
-            let ai = &logic.ai_manager.ai_players[&1];
+            let ai = &logic.behavior.ai_manager.ai_players[&1];
             assert!(ai.skirmish_new_map_applied);
             let center = ai
                 .building_queue
@@ -1160,10 +1160,10 @@ fn base_defense_structure_reads_parsed_aidata_side_info() {
         .add_kind_of(crate::game_logic::KindOf::FSBaseDefense)
         .set_health(1000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ModAmericaPatriot".into(), mod_defense);
 
-    let mut defs = logic.map_definitions.ai_definitions.data().clone();
+    let mut defs = logic.definitions.map_definitions.ai_definitions.data().clone();
     let mut america = game_engine::common::ini::AiSideInfo::default();
     america.side = "America".into();
     america.base_defense_structure_1 = "ModAmericaPatriot".into();
@@ -1198,7 +1198,7 @@ fn base_defense_fan_aims_at_center_flank_backdoor_waypoints_and_aborts_missing_f
     let mut cc = crate::game_logic::ThingTemplate::new("GLACommandCenter");
     cc.add_kind_of(crate::game_logic::KindOf::Structure)
         .set_health(2000.0);
-    logic.templates.insert("GLACommandCenter".into(), cc);
+    logic.definitions.templates.insert("GLACommandCenter".into(), cc);
     logic
         .create_object_for_player("GLACommandCenter", 2, Vec3::new(0.0, 0.0, -500.0))
         .unwrap();
@@ -1239,7 +1239,7 @@ fn base_defense_fan_aims_at_center_flank_backdoor_waypoints_and_aborts_missing_f
         });
     }
     logic
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -1271,11 +1271,11 @@ fn base_defense_fan_spacing_uses_template_bounding_circle_radius() {
         t.add_kind_of(crate::game_logic::KindOf::Structure)
             .add_kind_of(crate::game_logic::KindOf::FSBaseDefense)
             .set_health(1000.0);
-        t.geometry_info.authored = true;
-        t.geometry_info.geom_type = crate::game_logic::HostGeometryType::Cylinder;
-        t.geometry_info.major_radius = radius;
-        t.geometry_info.minor_radius = radius;
-        logic.templates.insert(name.into(), t);
+        t.geometry.geometry_info.authored = true;
+        t.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Cylinder;
+        t.geometry.geometry_info.major_radius = radius;
+        t.geometry.geometry_info.minor_radius = radius;
+        logic.definitions.templates.insert(name.into(), t);
     }
 
     let angle_step_for = |template: &str| -> f32 {
@@ -1320,11 +1320,11 @@ fn skirmish_base_rotation_pivots_on_last_cc_and_gates_on_head_entry() {
     cc.add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::CommandCenter)
         .set_health(5000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let mut pp = crate::game_logic::ThingTemplate::new("AmericaPowerPlant");
     pp.add_kind_of(crate::game_logic::KindOf::Structure)
         .set_health(1000.0);
-    logic.templates.insert("AmericaPowerPlant".into(), pp);
+    logic.definitions.templates.insert("AmericaPowerPlant".into(), pp);
 
     let ai_data = AiDataView::from_world(&logic);
     let start_pos = Vec3::new(100.0, 0.0, 100.0);

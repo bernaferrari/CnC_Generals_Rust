@@ -4,10 +4,10 @@ impl CnCGameEngine {
         override_screen: Option<&'static str>,
     ) -> Result<(), String> {
         self.set_runtime_host_ui_screen_override(override_screen);
-        self.ui_manager.suspend_for_shell_overlay();
+        self.control.ui_manager.suspend_for_shell_overlay();
         // Shell residual — presentation peels treat FOW shell bypass as true.
-        self.host_match_in_shell = Some(true);
-        if self.current_state != GameState::Menu {
+        self.match_view.in_shell = Some(true);
+        if self.transition.current_state != GameState::Menu {
             self.request_state_change(GameState::Menu);
         }
         Ok(())
@@ -23,7 +23,7 @@ impl CnCGameEngine {
         {
             // GENERALS_RUNTIME_HOST_WND=0 keeps soft UI override without shell push.
             // Executable smoke defaults to WND=1 so ButtonStart residual can run.
-            if self.command_line.use_runtime_host_wnd() {
+            if self.application.command_line.use_runtime_host_wnd() {
                 self.show_shell_menu()?;
                 let push_result = self
                     .with_receiving_menu_shell(|shell, effects| {
@@ -90,7 +90,7 @@ impl CnCGameEngine {
             // Menu/shell transitions can run before InGameUI is installed.
             self.game_logic.script_input_enabled()
                 && self
-                    .game_client
+                    .control.game_client
                     .in_game_ui_subsystem()
                     .map(|ui| ui.get_input_enabled())
                     .unwrap_or(false)
@@ -126,7 +126,7 @@ impl CnCGameEngine {
         loading_save_game: bool,
     ) -> Option<game_client::gui::load_screen::LoadScreenKind> {
         let (has_current_campaign, current_campaign_is_challenge) = {
-            let campaign_manager = self.game_client.campaign_manager();
+            let campaign_manager = self.control.game_client.campaign_manager();
             campaign_manager
                 .get_current_campaign()
                 .map(|campaign| (true, campaign.is_challenge_campaign()))
@@ -149,7 +149,7 @@ impl CnCGameEngine {
         mode: GameMode,
         loading_save_game: bool,
     ) {
-        self.active_load_screen = self.select_cpp_load_screen(mode, loading_save_game);
+        self.startup.active_load_screen = self.select_cpp_load_screen(mode, loading_save_game);
     }
 
     #[cfg(feature = "game_client")]
@@ -159,21 +159,21 @@ impl CnCGameEngine {
         // Prefer presentation game_mode residual when installed.
         let lobby_context = match self.presentation_or_live_game_mode() {
             GameMode::Lan | GameMode::Multiplayer => Some({
-                let setup_handle = self.game_client.lan_setup();
+                let setup_handle = self.control.game_client.lan_setup();
 
                 let setup = lock_or_recover(&setup_handle);
                 game_client::gui::load_screen::load_screen_init_context_from_lobby(
                     setup.game_info(),
-                    self.game_client.challenge_generals(),
+                    self.control.game_client.challenge_generals(),
                 )
             }),
             GameMode::Skirmish => Some({
-                let setup_handle = self.game_client.skirmish_setup();
+                let setup_handle = self.control.game_client.skirmish_setup();
 
                 let setup = lock_or_recover(&setup_handle);
                 game_client::gui::load_screen::load_screen_init_context_from_lobby(
                     setup.lobby(),
-                    self.game_client.challenge_generals(),
+                    self.control.game_client.challenge_generals(),
                 )
             }),
             _ => None,
@@ -189,7 +189,7 @@ impl CnCGameEngine {
         if let Some(frame) = self.last_presentation_frame.as_ref() {
             if !frame.players.is_empty() {
                 let local = frame
-                    .player_info(frame.local_player_id)
+                    .player_info(frame.local.player_id)
                     .or_else(|| frame.players.first());
                 let mut context = game_client::gui::load_screen::LoadScreenInitContext::default();
                 if let Some(local) = local {
@@ -254,26 +254,26 @@ impl CnCGameEngine {
     }
 
     pub(super) fn ensure_shell_loading_overlay(&mut self) -> Result<(), String> {
-        if self.startup_loading_phase.trim().is_empty() {
-            self.startup_loading_phase = DEFAULT_LOADING_PHASE.to_string();
+        if self.startup.loading_phase.trim().is_empty() {
+            self.startup.loading_phase = DEFAULT_LOADING_PHASE.to_string();
         }
         self.set_runtime_ui_state_projection(Screen::Loading);
 
         #[cfg(feature = "game_client")]
         {
-            if self.loading_overlay_active {
+            if self.startup.loading_overlay_active {
                 return Ok(());
             }
 
             let kind = self
-                .active_load_screen
+                .startup.active_load_screen
                 .or_else(|| {
                     // Prefer presentation game_mode residual when installed.
                     self.select_cpp_load_screen(self.presentation_or_live_game_mode(), false)
                 })
                 .unwrap_or(game_client::gui::load_screen::LoadScreenKind::ShellGame);
             let mut context = self.load_screen_init_context();
-            if self.runtime_host_headless
+            if self.host.headless
                 && kind == game_client::gui::load_screen::LoadScreenKind::ShellGame
             {
                 // Headless hosts have no visible window; never sleep 3s on an
@@ -296,16 +296,16 @@ impl CnCGameEngine {
         {
             self.end_native_deployment();
             if self.begin_native_deployment(kind, context) {
-                self.active_load_screen = Some(kind);
-                self.loading_overlay_active = true;
+                self.startup.active_load_screen = Some(kind);
+                self.startup.loading_overlay_active = true;
                 return Ok(());
             }
         }
-        self.active_load_screen = Some(kind);
+        self.startup.active_load_screen = Some(kind);
         // GameWindowManagerScript scales against the live logical display size.
         let (logical_w, logical_h) =
-            logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
-        self.game_client.window_manager_owner().with_manager(|manager| {
+            logical_window_extent_for_mode(&self.application.window, self.host.headless);
+        self.control.game_client.window_manager_owner().with_manager(|manager| {
             manager.set_screen_size(logical_w as i32, logical_h as i32);
         });
         let result = self.with_native_load_screen_presentation(|load, pump| {
@@ -319,9 +319,9 @@ impl CnCGameEngine {
             self.with_receiving_load_screen_audio(|runtime| {
                 game_client::gui::load_screen::reset_load_screen(kind, runtime)
             });
-            self.active_load_screen = None;
+            self.startup.active_load_screen = None;
         } else {
-            self.loading_overlay_active = true;
+            self.startup.loading_overlay_active = true;
             info!("Loading screen overlay created as {:?}", kind);
         }
         result
@@ -337,13 +337,13 @@ impl CnCGameEngine {
         let world = self.game_logic.host_mut();
         let locality = world.receiving_audio_locality_for_player(-1);
         let view = super::audio_view::CompletedAudioView::capture(world);
-        let mut audio = self.menu_audio.lend(
-            &mut world.session_view.audio_random,
+        let mut audio = self.sound.menu_audio.lend(
+            &mut world.view.session_view.audio_random,
             world.queued_audio_events.policy(),
             locality,
             view,
         );
-        let mut load = self.game_client.load_screen_runtime_mut(&mut audio);
+        let mut load = self.control.game_client.load_screen_runtime_mut(&mut audio);
         operation(&mut load)
     }
 
@@ -355,25 +355,25 @@ impl CnCGameEngine {
             &mut game_client::gui::load_screen::LoadScreenPresentationPump<'_>,
         ) -> Result<R, String>,
     ) -> Result<R, String> {
-        self.menu_audio.require_bound()?;
+        self.sound.menu_audio.require_bound()?;
         let world = self.game_logic.host_mut();
         let locality = world.receiving_audio_locality_for_player(-1);
         let view = super::audio_view::CompletedAudioView::capture(world);
-        let mut audio = self.menu_audio.lend(
-            &mut world.session_view.audio_random,
+        let mut audio = self.sound.menu_audio.lend(
+            &mut world.view.session_view.audio_random,
             world.queued_audio_events.policy(),
             locality,
             view,
         );
         let logical_size =
-            logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
-        let (mut load, _default_pump) = self.game_client.split_load_screen_services(&mut audio);
+            logical_window_extent_for_mode(&self.application.window, self.host.headless);
+        let (mut load, _default_pump) = self.control.game_client.split_load_screen_services(&mut audio);
         if !load.has_renderer() {
             return Err("native load screen has no receiving UI renderer".into());
         }
-        let mut surface = self.render_pipeline.borrow_native_load_surface();
+        let mut surface = self.render.render_pipeline.borrow_native_load_surface();
         #[cfg(gpui_menu_native)]
-        let gpui_presents = self.gpui_menu.as_ref().is_some_and(|host| {
+        let gpui_presents = self.application.gpui_menu.as_ref().is_some_and(|host| {
             host.native_loading.is_some() || host.restore.as_ref().is_some_and(|restore| restore.loading())
         });
         let mut present = |services: game_client::gui::load_screen::LoadScreenDrawServices<'_>| {
@@ -396,8 +396,8 @@ impl CnCGameEngine {
             )
             .for_load_screen();
             #[cfg(gpui_menu_native)]
-            if let Some(video) = self.gpui_menu.as_mut().and_then(|host| {
-                host.loading_video_surface(self.active_load_screen, services.windows)
+            if let Some(video) = self.application.gpui_menu.as_mut().and_then(|host| {
+                host.loading_video_surface(self.startup.active_load_screen, services.windows)
             }) {
                 draw = draw.with_gpui_surface(video, &[]);
             }
@@ -420,17 +420,17 @@ impl CnCGameEngine {
             LoadScreenKind, LoadScreenPreludeStepResult, advance_load_screen_prelude_with_pump,
             pump_load_screen_prelude_presentation_with_pump,
         };
-        if !self.loading_overlay_active {
+        if !self.startup.loading_overlay_active {
             return Ok(true);
         }
-        let Some(kind) = self.active_load_screen else {
+        let Some(kind) = self.startup.active_load_screen else {
             return Ok(true);
         };
         let now = Instant::now();
         if now < pending.prelude_retry_at {
             return Ok(false);
         }
-        let focused = self.message_processor.is_active();
+        let focused = self.control.message_processor.is_active();
         let step = self.with_native_load_screen_presentation(|load, pump| {
             advance_load_screen_prelude_with_pump(kind, focused, Some(pump), load.runtime_mut())
         })?;
@@ -459,7 +459,7 @@ impl CnCGameEngine {
         #[cfg(gpui_menu_native)]
         if (presentation_needed || finished)
             && matches!(kind, LoadScreenKind::SinglePlayer | LoadScreenKind::Challenge)
-            && self.gpui_menu.as_ref().is_some_and(|host| host.native_loading.is_some())
+            && self.application.gpui_menu.as_ref().is_some_and(|host| host.native_loading.is_some())
         {
             let frame = if finished {
                 None
@@ -468,7 +468,7 @@ impl CnCGameEngine {
                     game_client::gui::load_screen::mission_movie_frame(kind, runtime)
                 })
             };
-            if let Some(host) = self.gpui_menu.as_mut() {
+            if let Some(host) = self.application.gpui_menu.as_mut() {
                 host.loading_video.capture_native(kind, frame);
             }
         }
@@ -476,23 +476,23 @@ impl CnCGameEngine {
     }
 
     pub(super) fn hide_shell_loading_overlay(&mut self) {
-        if self.startup_loading_phase.trim().is_empty() {
-            self.startup_loading_phase = "Startup complete".to_string();
+        if self.startup.loading_phase.trim().is_empty() {
+            self.startup.loading_phase = "Startup complete".to_string();
         }
 
         #[cfg(feature = "game_client")]
         {
             #[cfg(gpui_menu_native)]
             if self.end_native_deployment() {
-                self.active_load_screen = None;
-                self.loading_overlay_active = false;
+                self.startup.active_load_screen = None;
+                self.startup.loading_overlay_active = false;
                 return;
             }
             // Do not early-return on a stale `loading_overlay_active` flag.
             // Timeout Loading→Menu and failed overlay init can leave
             // ShellGameLoadScreen.wnd (92%) stacked over MainMenu.
-            let owner = self.game_client.window_manager_owner();
-            if let Some(kind) = self.active_load_screen.take() {
+            let owner = self.control.game_client.window_manager_owner();
+            if let Some(kind) = self.startup.active_load_screen.take() {
                 self.with_receiving_load_screen_audio(|runtime| {
                     game_client::gui::load_screen::reset_load_screen(kind, runtime)
                 });
@@ -509,16 +509,16 @@ impl CnCGameEngine {
                     game_client::gui::load_screen::reset_load_screen(kind, runtime)
                 });
             }
-            self.loading_overlay_active = false;
+            self.startup.loading_overlay_active = false;
         }
     }
 
     /// Product-name title + load-screen teardown for every Menu enter.
     /// C++ GameText.cpp:347 SetWindowText; load screens are not the shell menu.
     pub(super) fn apply_shell_menu_window_chrome(&mut self) {
-        self.last_loading_title_update = None;
+        self.startup.last_loading_title_update = None;
         self.hide_shell_loading_overlay();
-        self.window.set_title(SHELL_MENU_WINDOW_TITLE);
+        self.application.window.set_title(SHELL_MENU_WINDOW_TITLE);
     }
 
     /// C++ parity: Shell::push("Menus/MainMenu.wnd") + Shell::doPush()
@@ -528,14 +528,14 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         {
             let (logical_w, logical_h) =
-                logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
-            self.game_client
+                logical_window_extent_for_mode(&self.application.window, self.host.headless);
+            self.control.game_client
                 .window_manager_owner()
                 .with_manager(|manager| manager.set_screen_size(logical_w as i32, logical_h as i32));
 
-            let native = self.game_client.host_presents_startup();
+            let native = self.control.game_client.host_presents_startup();
             #[cfg(gpui_menu_native)]
-            if native && !self.shell_menu_active {
+            if native && !self.shell.shell_menu_active {
                 self.reset_native_navigation();
             }
             let screens = self
@@ -559,9 +559,9 @@ impl CnCGameEngine {
                     Ok(screens)
                 })?
                 .ok_or_else(|| "Shell activation has no receiving Shell".to_string())??;
-            self.shell_menu_active = true;
+            self.shell.shell_menu_active = true;
             if native {
-                let roots = self.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
+                let roots = self.control.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
                     manager.get_window_list().iter().map(|root| root.borrow().get_name().to_owned()).collect::<Vec<_>>()
                 });
                 info!("Native GPUI shell activated (layouts={screens}, WND roots={roots:?})");
@@ -575,33 +575,33 @@ impl CnCGameEngine {
     pub(super) fn hide_shell_menu(&mut self) -> Result<(), String> {
         #[cfg(feature = "game_client")]
         {
-            if !self.shell_menu_active {
+            if !self.shell.shell_menu_active {
                 return Ok(());
             }
             self.with_receiving_menu_shell(|shell, effects| shell.hide_shell(effects))?
                 .ok_or_else(|| "Shell hide has no receiving Shell".to_string())?
                 .map_err(|err| format!("Failed to hide shell menu: {err}"))?;
-            self.shell_menu_active = false;
+            self.shell.shell_menu_active = false;
         }
         Ok(())
     }
 
     pub(super) fn log_startup_health_summary(&mut self) {
-        if self.startup_health_summary_logged {
+        if self.startup.health_summary_logged {
             return;
         }
 
-        if self.startup_stall_events == 0 {
+        if self.startup.stall_events == 0 {
             info!("Startup health: all checks succeeded (progress=100%, stalls=0, render_boot=ok)");
         } else {
             info!(
                 "Startup health: completed with {} transient stalls (max_stall={:.2}s), no fatal startup errors",
-                self.startup_stall_events,
-                self.startup_max_stall_duration.as_secs_f32()
+                self.startup.stall_events,
+                self.startup.max_stall_duration.as_secs_f32()
             );
         }
 
-        self.startup_health_summary_logged = true;
+        self.startup.health_summary_logged = true;
     }
 
     pub(super) fn update_shell_loading_progress(
@@ -609,24 +609,24 @@ impl CnCGameEngine {
         progress: f32,
         phase: Option<&str>,
     ) -> Result<(), String> {
-        self.startup_last_reported_progress = progress.clamp(0.0, 1.0);
+        self.startup.last_reported_progress = progress.clamp(0.0, 1.0);
         if let Some(phase) = phase {
             let phase = phase.trim();
             if !phase.is_empty() {
-                self.startup_loading_phase = phase.to_string();
+                self.startup.loading_phase = phase.to_string();
             }
         }
 
         #[cfg(feature = "game_client")]
         {
-            if let Some(kind) = self.active_load_screen {
-                let percent = self.startup_last_reported_progress * 100.0;
+            if let Some(kind) = self.startup.active_load_screen {
+                let percent = self.startup.last_reported_progress * 100.0;
                 #[cfg(gpui_menu_native)]
-                if let Some(screen) = self.gpui_menu.as_mut().and_then(|host| host.native_loading.as_mut()) {
+                if let Some(screen) = self.application.gpui_menu.as_mut().and_then(|host| host.native_loading.as_mut()) {
                     for control in &mut screen.controls {
                         if let crate::gpui_menu::MenuControl::Progress { percent: value, label } = control {
                             *value = percent.round() as u8;
-                            label.clone_from(&self.startup_loading_phase);
+                            label.clone_from(&self.startup.loading_phase);
                         }
                     }
                 }
@@ -669,36 +669,36 @@ impl CnCGameEngine {
         phase: &str,
     ) -> Result<(), String> {
         let progress = progress.clamp(0.0, 1.0);
-        if progress > self.startup_last_reported_progress + 0.001 {
-            self.startup_last_reported_progress = progress;
-            self.startup_last_progress_change_at = Instant::now();
-            self.startup_last_stall_warning_at = None;
+        if progress > self.startup.last_reported_progress + 0.001 {
+            self.startup.last_reported_progress = progress;
+            self.startup.last_progress_change_at = Instant::now();
+            self.startup.last_stall_warning_at = None;
             return Ok(());
         }
 
-        let stalled_for = self.startup_last_progress_change_at.elapsed();
+        let stalled_for = self.startup.last_progress_change_at.elapsed();
         let stall_threshold = Self::startup_stall_warning_threshold(progress, phase);
         if stalled_for < Duration::from_secs(2) || stalled_for < stall_threshold {
             return Ok(());
         }
 
         let should_warn = self
-            .startup_last_stall_warning_at
+            .startup.last_stall_warning_at
             .map(|last| last.elapsed() >= Duration::from_secs(2))
             .unwrap_or(true);
         if !should_warn {
             return Ok(());
         }
 
-        self.startup_stall_events = self.startup_stall_events.saturating_add(1);
-        self.startup_max_stall_duration = self.startup_max_stall_duration.max(stalled_for);
+        self.startup.stall_events = self.startup.stall_events.saturating_add(1);
+        self.startup.max_stall_duration = self.startup.max_stall_duration.max(stalled_for);
         if stalled_for >= Duration::from_secs(8) {
             warn!(
                 "Startup progress stalled at {:.0}% in phase '{}' for {:.2}s (game_state={:?})",
                 progress * 100.0,
                 phase,
                 stalled_for.as_secs_f32(),
-                self.current_state
+                self.transition.current_state
             );
         } else {
             debug!(
@@ -706,10 +706,10 @@ impl CnCGameEngine {
                 progress * 100.0,
                 phase,
                 stalled_for.as_secs_f32(),
-                self.current_state
+                self.transition.current_state
             );
         }
-        self.startup_last_stall_warning_at = Some(Instant::now());
+        self.startup.last_stall_warning_at = Some(Instant::now());
 
         Ok(())
     }
@@ -750,19 +750,19 @@ impl CnCGameEngine {
     /// the client GUI is available. Missing assets are logged honestly.
     pub(super) fn ensure_gameplay_layouts(&mut self) {
         #[cfg(feature = "gpui-menu")]
-        if self.control_bar.native_hud() {
+        if self.control.control_bar.native_hud() {
             // Bind the receiving world and command bridge without loading a layout.
             self.show_owned_control_bar(true);
             return;
         }
         #[cfg(feature = "game_client")]
-        let window_manager_owner = self.game_client.window_manager_owner();
+        let window_manager_owner = self.control.game_client.window_manager_owner();
         // C++ ShowControlBar: resolve + validate + load into TheWindowManager
         // when assets present. Ready-gate window_count is the live instance.
         #[cfg(feature = "game_client")]
         let honesty = {
             let facts = self.receiving_menu_world_facts();
-            self.game_client
+            self.control.game_client
                 .with_window_event_effects(Some(facts), |effects| {
                     crate::gameplay_layout::control_bar_layout_report_with_owner(true, effects)
                 })
@@ -782,7 +782,7 @@ impl CnCGameEngine {
                 // Headless smoke hosts skip the live bar for speed; a golden
                 // capture presents exactly what a windowed player sees.
                 #[cfg(feature = "game_client")]
-                if !self.runtime_host_headless || self.golden_capture.is_some() {
+                if !self.host.headless || self.host.golden_capture.is_some() {
                     if crate::gameplay_layout::control_bar_parent_is_live_with_owner(
                         &window_manager_owner,
                     ) {
@@ -790,7 +790,7 @@ impl CnCGameEngine {
                     } else {
                         let facts = self.receiving_menu_world_facts();
                         let loaded =
-                            self.game_client
+                            self.control.game_client
                                 .with_window_event_effects(Some(facts), |effects| {
                                     crate::gameplay_layout::materialise_live_control_bar_with_owner(
                                         effects,
@@ -836,12 +836,12 @@ impl CnCGameEngine {
         // ControlBarParent on TheWindowManager. Disk-probe Ready/miss must
         // not skip the archive resolver when the live parent is still gone.
         #[cfg(feature = "game_client")]
-        if (!self.runtime_host_headless || self.golden_capture.is_some())
+        if (!self.host.headless || self.host.golden_capture.is_some())
             && !crate::gameplay_layout::control_bar_parent_is_live_with_owner(&window_manager_owner)
         {
             let facts = self.receiving_menu_world_facts();
             let loaded = self
-                .game_client
+                .control.game_client
                 .with_window_event_effects(Some(facts), |effects| {
                     crate::gameplay_layout::materialise_live_control_bar_with_owner(effects)
                 });

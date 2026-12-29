@@ -9,18 +9,18 @@ fn authored_1999_milliseconds_survive_camera_record_restore() {
     assert_eq!(timing.turn_frames, 60);
     let mut source = GameLogic::new();
     source
-        .session_view
+        .view.session_view
         .install_rotate(0.25, 1.999, 0.033, 0.066, 2.);
-    assert_eq!(source.session_view.camera.rotation.duration_ms(), 1999);
+    assert_eq!(source.view.session_view.camera.rotation.duration_ms(), 1999);
     let saved = source.capture_camera_continuation().unwrap();
     let mut restored = GameLogic::new();
     restored
         .admit_camera_continuation(GameLogic::decode_camera_continuation(&saved).unwrap())
         .unwrap();
-    assert_eq!(restored.session_view.camera.rotation.duration_ms(), 1999);
+    assert_eq!(restored.view.session_view.camera.rotation.duration_ms(), 1999);
     assert_eq!(
-        restored.session_view.camera.rotation,
-        source.session_view.camera.rotation
+        restored.view.session_view.camera.rotation,
+        source.view.session_view.camera.rotation
     );
 }
 
@@ -31,30 +31,30 @@ fn near_zero_prefix_count_and_retained_curve_survive_save_and_shortened_expiry()
     }
     for (seconds, first_offers) in [(0.99, 1), (0.001, 10)] {
         let mut source = GameLogic::new();
-        source.session_view.install_rotate(
+        source.view.session_view.install_rotate(
             0.25,
             if first_offers == 1 { 0.132 } else { 0.99 },
             0.033,
             0.033,
             1.,
         );
-        source.session_view.camera.rotation.time.end = 31;
+        source.view.session_view.camera.rotation.time.end = 31;
         for _ in 0..first_offers {
             offer(&mut source);
         }
-        let curve_before = source.session_view.camera.rotation;
-        let frame_before = source.session_view.camera.camera_yaw_frame;
-        let current_before = source.script_view.visual_speed_multiplier;
-        let target = source.session_view.target;
+        let curve_before = source.view.session_view.camera.rotation;
+        let frame_before = source.view.session_view.camera.camera_yaw_frame;
+        let current_before = source.mission.script_view.visual_speed_multiplier;
+        let target = source.view.session_view.target;
         assert!(
             !source
-                .session_view
+                .view.session_view
                 .install_look_toward(target, target, seconds, 0., 0., false, 99.)
         );
-        assert_eq!(source.session_view.camera.camera_yaw_frame, frame_before);
+        assert_eq!(source.view.session_view.camera.camera_yaw_frame, frame_before);
         assert_eq!(
             source
-                .session_view
+                .view.session_view
                 .camera
                 .rotation
                 .duration_seconds()
@@ -62,12 +62,12 @@ fn near_zero_prefix_count_and_retained_curve_survive_save_and_shortened_expiry()
             curve_before.duration_seconds().to_bits()
         );
         assert_eq!(
-            source.session_view.camera.rotation.ease_in().to_bits(),
+            source.view.session_view.camera.rotation.ease_in().to_bits(),
             curve_before.ease_in().to_bits()
         );
-        assert_eq!(source.session_view.camera.rotation.time, curve_before.time);
+        assert_eq!(source.view.session_view.camera.rotation.time, curve_before.time);
         assert_eq!(
-            source.session_view.camera.rotation.turn_frames,
+            source.view.session_view.camera.rotation.turn_frames,
             if first_offers == 1 { 30 } else { 1 }
         );
         let saved = source.capture_camera_continuation().unwrap();
@@ -76,7 +76,7 @@ fn near_zero_prefix_count_and_retained_curve_survive_save_and_shortened_expiry()
             .admit_camera_continuation(GameLogic::decode_camera_continuation(&saved).unwrap())
             .unwrap();
         let mut peer = GameLogic::new();
-        peer.session_view.install_rotate(1., 0.033, 0., 0., 17.);
+        peer.view.session_view.install_rotate(1., 0.033, 0., 0., 17.);
         offer(&mut peer);
         offer(&mut source);
         offer(&mut restored);
@@ -88,16 +88,16 @@ fn near_zero_prefix_count_and_retained_curve_survive_save_and_shortened_expiry()
             let factor =
                 crate::presentation_frame::camera::motion::parabolic_ease(2. / 30., 0.25, 0.25);
             assert_eq!(
-                source.script_view.visual_speed_multiplier,
+                source.mission.script_view.visual_speed_multiplier,
                 curve_before.time.sample(factor)
             );
-            assert!(source.session_view.camera.rotation_registers.active());
+            assert!(source.view.session_view.camera.rotation_registers.active());
         } else {
             assert_eq!(
-                source.script_view.visual_speed_multiplier, current_before,
+                source.mission.script_view.visual_speed_multiplier, current_before,
                 "expired interpolation must not publish the endpoint"
             );
-            assert!(!source.session_view.camera.rotation_registers.active());
+            assert!(!source.view.session_view.camera.rotation_registers.active());
         }
     }
 }
@@ -115,7 +115,7 @@ fn malformed_owned_rotation_rejects_capture_and_direct_admission_without_mutatio
     let before = receiving.capture_camera_continuation().unwrap();
     assert!(receiving.admit_camera_continuation(malformed).is_err());
     assert_eq!(receiving.capture_camera_continuation().unwrap(), before);
-    source.session_view.camera.rotation.turn_frames = 0;
+    source.view.session_view.camera.rotation.turn_frames = 0;
     assert!(source.capture_camera_continuation().is_err());
 }
 
@@ -123,11 +123,11 @@ fn malformed_owned_rotation_rejects_capture_and_direct_admission_without_mutatio
 fn inconsistent_tracking_timing_rejects_capture_and_direct_admission_without_mutation() {
     use crate::presentation_frame::camera::rotation::{RotationTime, RotationTiming};
     let mut source = GameLogic::new();
-    source.session_view.camera.rotation =
+    source.view.session_view.camera.rotation =
         RotationTiming::milliseconds(132, 0., 0., RotationTime::constant(1));
-    source.session_view.camera.rotation_registers.begin_scalar(
+    source.view.session_view.camera.rotation_registers.begin_scalar(
         source
-            .session_view
+            .view.session_view
             .camera
             .rotation_registers
             .scalar_start()
@@ -135,12 +135,12 @@ fn inconsistent_tracking_timing_rejects_capture_and_direct_admission_without_mut
         0.2,
     );
     source
-        .session_view
+        .view.session_view
         .camera
         .rotation_registers
         .begin_tracking(42, 4);
     source
-        .session_view
+        .view.session_view
         .camera
         .rotation_registers
         .observe_tracking(Some(Vec3::new(100., 0., 0.)));
@@ -159,7 +159,7 @@ fn inconsistent_tracking_timing_rejects_capture_and_direct_admission_without_mut
             .contains("tracking rotation timing")
     );
     assert_eq!(receiving.capture_camera_continuation().unwrap(), before);
-    source.session_view.camera.rotation.turn_frames = 999;
+    source.view.session_view.camera.rotation.turn_frames = 999;
     assert!(
         source
             .capture_camera_continuation()

@@ -43,7 +43,7 @@ fn player_hunt_leaves_groups_and_stamps_script_source_on_its_own_roster() {
         "Player::setUnitsShouldHunt forwards CMD_FROM_SCRIPT"
     );
     assert_eq!(receiving.ai_group_id_of(unit), None);
-    assert_eq!(object.navigation.formation_id, 19);
+    assert_eq!(object.motion.navigation.formation_id, 19);
     assert!(!receiving.host_object(other).unwrap().is_hunting());
     assert!(!peer.get_player(1).unwrap().units_should_hunt);
     assert!(!peer.host_object(peer_unit).unwrap().is_hunting());
@@ -62,14 +62,14 @@ fn hunt_enters_driving_object_without_leaving_group() {
         unit.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
-    assert_eq!(unit.navigation.formation_id, 19);
-    assert_eq!(unit.navigation.formation_offset, glam::Vec2::new(4.0, 6.0));
+    assert_eq!(unit.motion.navigation.formation_id, 19);
+    assert_eq!(unit.motion.navigation.formation_offset, glam::Vec2::new(4.0, 6.0));
     assert!(!unit.orders.is_panicking, "NORMAL must precede Hunt");
     assert_eq!(
-        unit.locomotor.cur_locomotor_name.as_deref(),
+        unit.motion.locomotor.cur_locomotor_name.as_deref(),
         Some("BasicHumanLocomotor")
     );
-    assert_eq!(unit.locomotor.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
+    assert_eq!(unit.motion.locomotor.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
     assert!(!foreign.host_object(id).unwrap().is_hunting());
     foreign.reset();
     assert!(first.host_object(id).unwrap().is_hunting());
@@ -79,13 +79,13 @@ fn hunt_enters_driving_object_without_leaving_group() {
 fn hunt_reentry_clears_previous_route_target_and_scan() {
     let (mut world, id, target) = world();
     hunt(&mut world, "NamedUnit");
-    world.frame = 100;
+    world.timing.frame = 100;
     world
         .host_object_mut(id)
         .unwrap()
         .unit_ai_runtime
         .set_hunt_scan_deadline(Some(9000));
-    let frame = world.frame;
+    let frame = world.timing.frame;
     {
         let (object, attack_events) = world.host_object_and_attack_events_mut(id).unwrap();
         object.set_target(
@@ -95,21 +95,21 @@ fn hunt_reentry_clears_previous_route_target_and_scan() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     };
-    world.host_object_mut(id).unwrap().navigation.pending_move = Some(Vec3::splat(200.0));
+    world.host_object_mut(id).unwrap().motion.navigation.pending_move = Some(Vec3::splat(200.0));
     assert!(world.append_unit_waypoint(id, Vec3::new(200.0, 0.0, 200.0)));
     hunt(&mut world, "NamedUnit");
     let _ = world.reissue_pending_moves();
     let unit = world.host_object(id).unwrap();
     assert!(unit.is_hunting());
-    assert_eq!(unit.target, None);
-    assert_eq!(unit.navigation.pending_move, None);
+    assert_eq!(unit.targeting.target, None);
+    assert_eq!(unit.motion.navigation.pending_move, None);
     assert!(unit.movement.path.is_empty());
     assert!(
         unit.unit_ai_runtime
             .hunt_scan_deadline()
             .is_some_and(|n| (100..=130).contains(&n))
     );
-    assert_eq!(unit.navigation.formation_id, 19);
+    assert_eq!(unit.motion.navigation.formation_id, 19);
 }
 
 /// C++ AIHuntState::update ends Hunt when its scan finds no enemy, so the
@@ -163,7 +163,7 @@ fn hunt_snapshot_continues_on_restored_owner() {
         assert!(world
             .set_ai_state_decision_aware_with_effects(id, AIState::Idle, &mut Default::default())
             .unwrap());
-        world.frame = 1;
+        world.timing.frame = 1;
         world
             .update_ai(&[id], 1.0 / 30.0)
             .expect("receiving AI operation succeeds");
@@ -177,7 +177,7 @@ fn hunt_snapshot_continues_on_restored_owner() {
     source.reset();
     hunt(&mut restored, "NamedUnit");
     assert!(restored.host_object(id).unwrap().is_hunting());
-    assert_eq!(restored.host_object(id).unwrap().navigation.formation_id, 19);
+    assert_eq!(restored.host_object(id).unwrap().motion.navigation.formation_id, 19);
 }
 
 #[test]
@@ -212,7 +212,7 @@ fn existing_hunt_parent_survives_snapshot_without_reissuing_order() {
 #[test]
 fn sleeping_computer_rejects_hunt_after_normal_selection() {
     let (mut world, id, _) = world();
-    world.players.get_mut(&1).unwrap().is_human = false;
+    world.roster.players.get_mut(&1).unwrap().is_human = false;
     // Display locality is independent of the simulation controller.
     assert!(world.select_local_player(Some(1)));
     world
@@ -223,12 +223,12 @@ fn sleeping_computer_rejects_hunt_after_normal_selection() {
     let unit = world.host_object(id).unwrap();
     assert!(!unit.orders.is_panicking);
     assert_eq!(
-        unit.locomotor.cur_locomotor_name.as_deref(),
+        unit.motion.locomotor.cur_locomotor_name.as_deref(),
         Some("BasicHumanLocomotor")
     );
-    assert_eq!(unit.locomotor.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
+    assert_eq!(unit.motion.locomotor.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
     assert!(!unit.is_hunting());
-    assert_eq!(unit.navigation.formation_id, 19);
+    assert_eq!(unit.motion.navigation.formation_id, 19);
 }
 
 #[test]
@@ -272,7 +272,7 @@ fn nonmobile_and_projectile_units_reject_hunt() {
         let id = world
             .create_object_for_player("RejectedHunt", 1, Vec3::ZERO)
             .unwrap();
-        world.host_object_mut(id).unwrap().name = "Rejected".into();
+        world.host_object_mut(id).unwrap().identity.name = "Rejected".into();
         assert!(world.host_object(id).unwrap().has_ai_update_interface());
         assert_eq!(
             world.host_object(id).unwrap().is_mobile_for_ai_command(),
@@ -287,7 +287,7 @@ fn nonmobile_and_projectile_units_reject_hunt() {
 fn hunt_exits_attack_submachine_before_reentering_parent() {
     let (mut world, id, target) = world();
     hunt(&mut world, "NamedUnit");
-    let frame = world.frame;
+    let frame = world.timing.frame;
     let (unit, attack_events) = world.host_object_and_attack_events_mut(id).unwrap();
     unit.set_ai_state(
         AIState::Attacking,
@@ -306,9 +306,9 @@ fn hunt_exits_attack_submachine_before_reentering_parent() {
     unit.status.ignoring_stealth = true;
     unit.model_condition_bits |=
         1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_ATTACKING;
-    unit.firing.leech_range_active_primary = true;
-    unit.firing.leech_range_active_secondary = true;
-    unit.turret_ai.turret_enabled = true;
+    unit.armament.firing.leech_range_active_primary = true;
+    unit.armament.firing.leech_range_active_secondary = true;
+    unit.turrets.turret_ai.turret_enabled = true;
     unit.set_turret_target_object(Some(target), true);
     hunt(&mut world, "NamedUnit");
     let unit = world.host_object(id).unwrap();
@@ -322,9 +322,9 @@ fn hunt_exits_attack_submachine_before_reentering_parent() {
             & (1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_ATTACKING),
         0
     );
-    assert!(!unit.firing.leech_range_active_primary);
-    assert!(!unit.firing.leech_range_active_secondary);
-    assert_eq!(unit.turret_ai.turret_target_id, None);
+    assert!(!unit.armament.firing.leech_range_active_primary);
+    assert!(!unit.armament.firing.leech_range_active_secondary);
+    assert_eq!(unit.turrets.turret_ai.turret_target_id, None);
 }
 
 #[test]
@@ -363,7 +363,7 @@ fn admitted_no_ai_template_is_inert_despite_mobile_type() {
     hunt(&mut world, "NamedUnit");
     assert!(!world.host_object(id).unwrap().is_hunting());
     assert_eq!(
-        world.host_object(id).unwrap().locomotor.cur_locomotor_name.as_deref(),
+        world.host_object(id).unwrap().motion.locomotor.cur_locomotor_name.as_deref(),
         Some("RedguardLocomotor")
     );
 }
@@ -381,8 +381,8 @@ fn immobile_infantry_rejects_hunt_even_with_owned_ai() {
     hunt(&mut world, "NamedUnit");
     let unit = world.host_object(id).unwrap();
     assert!(!unit.is_hunting());
-    assert_eq!(unit.locomotor.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
-    assert_eq!(unit.navigation.formation_id, 19);
+    assert_eq!(unit.motion.locomotor.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
+    assert_eq!(unit.motion.navigation.formation_id, 19);
 }
 
 #[test]
@@ -410,8 +410,8 @@ fn every_disabled_mask_rejects_hunt_after_normal_selection() {
             unit.orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
         );
-        assert_eq!(unit.locomotor.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
-        assert_eq!(unit.navigation.formation_id, 19);
+        assert_eq!(unit.motion.locomotor.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
+        assert_eq!(unit.motion.navigation.formation_id, 19);
     }
 }
 

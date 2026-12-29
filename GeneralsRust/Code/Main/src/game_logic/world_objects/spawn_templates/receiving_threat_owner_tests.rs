@@ -35,7 +35,7 @@ fn reset_receiving(world: &mut GameLogic) {
 fn assert_partition_stamp(world: &GameLogic, id: ObjectId, expected: u32) {
     let object = world.host_object(id).unwrap();
     let stamp = object
-        .vision.partition_last_affect
+        .sensors.vision.partition_last_affect
         .expect("actual factory/maintenance partition affect stamp");
     assert_eq!(
         stamp.threat, expected,
@@ -50,7 +50,7 @@ fn assert_partition_stamp(world: &GameLogic, id: ObjectId, expected: u32) {
 fn spawn(world: &mut GameLogic, expected: u32) -> ObjectId {
     let id = world.create_object(NAME, Team::USA, Vec3::ZERO).unwrap();
     assert_eq!(
-        world.host_object(id).unwrap().vision.partition_threat_value,
+        world.host_object(id).unwrap().sensors.vision.partition_threat_value,
         expected,
         "actual Object partition threat must come from its exact receiving template version"
     );
@@ -89,14 +89,14 @@ fn receiving_threat_factory_stamp_ignores_same_name_foreign_factory_and_peer() {
                 "authored zero shares IDs but never the foreign threat"
             );
             let held = game_engine::common::thing::get_thing_factory().unwrap();
-            assert_eq!(first.templates[NAME].get_threat_value(), 17);
-            assert_eq!(peer.templates[NAME].get_threat_value(), 91);
-            assert_eq!(zero.templates[NAME].get_threat_value(), 0);
+            assert_eq!(first.definitions.templates[NAME].get_threat_value(), 17);
+            assert_eq!(peer.definitions.templates[NAME].get_threat_value(), 91);
+            assert_eq!(zero.definitions.templates[NAME].get_threat_value(), 0);
             spawn(&mut first, 17);
             spawn(&mut zero, 0);
             drop(held);
             reset_receiving(&mut peer);
-            assert_eq!(first.host_object(a).unwrap().vision.partition_threat_value, 17);
+            assert_eq!(first.host_object(a).unwrap().sensors.vision.partition_threat_value, 17);
             spawn(&mut peer, 91);
         },
     );
@@ -141,7 +141,7 @@ fn receiving_threat_map_solo_zero_reset_and_encoded_continuation_use_effective_v
                 nonzero_restored
                     .host_object(nonzero)
                     .unwrap()
-                    .vision.partition_threat_value,
+                    .sensors.vision.partition_threat_value,
                 37,
                 "nonzero receiving threat must be reconstructed at actual encoded restore"
             );
@@ -154,7 +154,7 @@ fn receiving_threat_map_solo_zero_reset_and_encoded_continuation_use_effective_v
                 .unwrap();
             let zero = spawn(&mut world, 0);
             assert_eq!(
-                world.templates[NAME].get_threat_value(),
+                world.definitions.templates[NAME].get_threat_value(),
                 0,
                 "authored zero is authoritative"
             );
@@ -171,7 +171,7 @@ fn receiving_threat_map_solo_zero_reset_and_encoded_continuation_use_effective_v
                 .restore_from_snapshot(&decoded, &mut restored)
                 .unwrap();
             assert_eq!(
-                restored.host_object(zero).unwrap().vision.partition_threat_value,
+                restored.host_object(zero).unwrap().sensors.vision.partition_threat_value,
                 0,
                 "encoded restore binds the actual receiving effective template"
             );
@@ -181,17 +181,17 @@ fn receiving_threat_map_solo_zero_reset_and_encoded_continuation_use_effective_v
             reset_receiving(&mut world);
             spawn(&mut world, 7);
             assert_eq!(
-                restored.host_object(zero).unwrap().vision.partition_threat_value,
+                restored.host_object(zero).unwrap().sensors.vision.partition_threat_value,
                 0
             );
-            assert_eq!(peer.templates[NAME].get_threat_value(), 91);
+            assert_eq!(peer.definitions.templates[NAME].get_threat_value(), 91);
         },
     );
 }
 
 fn receiving_scalar_grid(threat: u16) -> GameLogic {
     let mut world = receiving(threat);
-    let services = std::sync::Arc::clone(&world.world_services);
+    let services = std::sync::Arc::clone(&world.services.world_services);
     let mut shroud = services.shroud().lock().unwrap();
     shroud
         .init_shroud_grid_at_origin_with_cell_size([0., 0.], 400., 400., 40.)
@@ -202,7 +202,7 @@ fn receiving_scalar_grid(threat: u16) -> GameLogic {
 }
 fn threat_cell(world: &GameLogic, x: f32) -> u32 {
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -251,7 +251,7 @@ fn actual_scalar_factory_dirty_phase_same_id_peer_and_drop_use_receiving_grid() 
             world.host_object_mut(id).unwrap().status.effectively_dead = true;
             world.maintain_owned_partition_scalars(id);
             assert_eq!(threat_cell(&world, 160.), 0);
-            let held = std::sync::Arc::clone(peer.world_services.shroud());
+            let held = std::sync::Arc::clone(peer.services.world_services.shroud());
             drop(peer);
             assert_eq!(
                 held.lock().unwrap().host_scalar_value_at(
@@ -415,7 +415,7 @@ fn actual_nearest_enemy_scalar_query_observes_factory_phase_and_saved_stale_cell
                 .restore_from_snapshot(&decoded, &mut loaded)
                 .unwrap();
             assert_eq!(
-                loaded.host_object(id).unwrap().vision.partition_cash_value,
+                loaded.host_object(id).unwrap().sensors.vision.partition_cash_value,
                 200,
                 "the first restored maintenance must use the receiving template's live cash payload"
             );
@@ -496,7 +496,7 @@ fn actual_direct_delete_retains_original_scalar_residual_but_lethal_body_clears_
                 17,
                 "native grid snapshot preserves residual without a surviving actor receipt"
             );
-            let held = std::sync::Arc::clone(loaded.world_services.shroud());
+            let held = std::sync::Arc::clone(loaded.services.world_services.shroud());
             drop(loaded);
             assert_eq!(
                 held.lock().unwrap().host_scalar_value_at(
@@ -538,7 +538,7 @@ fn receiving_threat_stamp_keeps_authored_zero_and_subunit_vision_radius() {
                 let stamp = world
                     .host_object(id)
                     .unwrap()
-                    .vision.partition_last_affect
+                    .sensors.vision.partition_last_affect
                     .expect("positive shroud clearing range still stamps");
                 let expected: f32 = vision.parse().unwrap();
                 assert_eq!(stamp.threat, 13);

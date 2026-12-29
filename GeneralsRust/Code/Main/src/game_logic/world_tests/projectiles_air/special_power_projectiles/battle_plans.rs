@@ -30,9 +30,9 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         .add_kind_of(KindOf::Selectable)
         .set_health(1500.0)
         .set_cost(2500, 0);
-    sc_template.sight_range = 200.0;
+    sc_template.vision.sight_range = 200.0;
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaStrategyCenter".to_string(), sc_template);
     // C++ SpecialPower.cpp:308: the authored SuperweaponBattlePlan*
     // SpecialPowerModule on the Strategy Center is the cast authority for the
@@ -55,12 +55,12 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         let center = game_logic.host_object_mut(center_id).expect("center");
         // Creation-armed per-module ReloadTime marked elapsed (setReadyFrame(0)).
         center.set_special_power_ready_seconds(&SpecialPowerType::BattlePlanBombardment, 0.0);
-        center.object_type = ObjectType::Building;
+        center.identity.object_type = ObjectType::Building;
         // A retail Strategy Center's turret rests at NaturalTurretAngle/Pitch
         // (-90/45); BattlePlanUpdate packs Bombardment only from that pose.
-        center.turret_ai.turret_angle_deg =
+        center.turrets.turret_ai.turret_angle_deg =
             crate::game_logic::host_strategy_center::STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
-        center.turret_ai.turret_pitch_deg =
+        center.turrets.turret_ai.turret_pitch_deg =
             crate::game_logic::host_strategy_center::STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG;
     }
 
@@ -92,7 +92,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
                 ..Default::default()
             },
         );
-        unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        unit.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
     {
         let air = game_logic.host_object_mut(aircraft_id).expect("air");
@@ -106,7 +106,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
                 ..Default::default()
             },
         );
-        air.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        air.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
     assert_eq!(game_logic.battle_plans().selection_count(), 0);
@@ -136,7 +136,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         !game_logic
             .host_object(ally_id)
             .unwrap()
-            .bonuses.battle_plan_bombardment,
+            .armament.bonuses.battle_plan_bombardment,
         "army buffs must wait for unpack ACTIVE residual"
     );
     assert_eq!(
@@ -162,13 +162,13 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
 
     let ally = game_logic.host_object(ally_id).expect("ally");
     assert!(
-        ally.bonuses.battle_plan_bombardment,
+        ally.armament.bonuses.battle_plan_bombardment,
         "ally tank must receive Bombardment residual after ACTIVE"
     );
     assert!((ally.battle_plan_damage_multiplier() - BOMBARDMENT_DAMAGE_MULT).abs() < 0.001);
     let infantry = game_logic.host_object(infantry_id).expect("infantry");
     assert!(
-        infantry.bonuses.battle_plan_bombardment,
+        infantry.armament.bonuses.battle_plan_bombardment,
         "ally infantry must receive Bombardment residual"
     );
     // Enemy residual: not buffed (same-team filter).
@@ -176,7 +176,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         !game_logic
             .host_object(enemy_id)
             .unwrap()
-            .bonuses.battle_plan_bombardment,
+            .armament.bonuses.battle_plan_bombardment,
         "enemy must not receive battle plan residual"
     );
     // Structure residual: InvalidMember STRUCTURE.
@@ -184,7 +184,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         !game_logic
             .host_object(barracks_id)
             .unwrap()
-            .bonuses.battle_plan_bombardment,
+            .armament.bonuses.battle_plan_bombardment,
         "structure must not receive army battle plan residual"
     );
     // Aircraft residual: InvalidMember AIRCRAFT.
@@ -192,7 +192,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         !game_logic
             .host_object(aircraft_id)
             .unwrap()
-            .bonuses.battle_plan_bombardment,
+            .armament.bonuses.battle_plan_bombardment,
         "aircraft must not receive army battle plan residual"
     );
 
@@ -200,14 +200,14 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
     let enemy_hp_before = game_logic
         .host_object(enemy_id)
         .expect("enemy")
-        .health
+        .active_body_ledger.health
         .current;
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (ally, fixture_partition_ally) = game_logic
             .host_object_and_partition_mut(ally_id)
             .expect("ally");
-        ally.target = Some(enemy_id);
+        ally.targeting.target = Some(enemy_id);
         ally.set_ai_state(
             AIState::Attacking,
             ai_entry_frame,
@@ -231,14 +231,14 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
             &mut Default::default(),
             fixture_partition_enemy,
         );
-        enemy.template_mut().armor = 0.0;
+        enemy.template_mut().body.armor = 0.0;
     }
     game_logic.feedback.health_events.clear_damage();
     let _ = game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
     let enemy_hp_after = game_logic
         .host_object(enemy_id)
         .expect("enemy")
-        .health
+        .active_body_ledger.health
         .current;
     let dealt = test_observed_damage_to(
         &game_logic.feedback.health_events,
@@ -255,9 +255,9 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
     {
         let center = game_logic.host_object_mut(center_id).expect("center");
         center.set_special_power_ready(true);
-        center.powers.special_power_cooldown_remaining = 0.0;
+        center.abilities.powers.special_power_cooldown_remaining = 0.0;
     }
-    let center_max_before = game_logic.host_object(center_id).unwrap().max_health;
+    let center_max_before = game_logic.host_object(center_id).unwrap().active_body_ledger.max_health;
     assert!(
         game_logic.activate_battle_plan(0, HostBattlePlan::HoldTheLine, Some(center_id)),
         "HoldTheLine residual must activate"
@@ -267,20 +267,20 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         !game_logic
             .host_object(ally_id)
             .unwrap()
-            .bonuses.battle_plan_bombardment,
+            .armament.bonuses.battle_plan_bombardment,
         "PACKING residual must clear prior army buffs"
     );
     assert!(game_logic.battle_plans().pack_clear_count() >= 1);
     advance_battle_plan_switch_to_active(&mut game_logic);
     let ally = game_logic.host_object(ally_id).expect("ally");
-    assert!(ally.bonuses.battle_plan_hold_the_line);
-    assert!(!ally.bonuses.battle_plan_bombardment);
+    assert!(ally.armament.bonuses.battle_plan_hold_the_line);
+    assert!(!ally.armament.bonuses.battle_plan_bombardment);
     assert!(
         (ally.battle_plan_armor_damage_scalar() - HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR).abs() < 0.001
     );
     let center = game_logic.host_object(center_id).expect("center");
     assert!(
-        (center.max_health - center_max_before * STRATEGY_CENTER_HOLD_THE_LINE_MAX_HEALTH_SCALAR)
+        (center.active_body_ledger.max_health - center_max_before * STRATEGY_CENTER_HOLD_THE_LINE_MAX_HEALTH_SCALAR)
             .abs()
             < 0.5,
         "HoldTheLine residual must double Strategy Center max health after ACTIVE"
@@ -289,14 +289,14 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
     // Observable armor effect: ally takes 90% damage under HoldTheLine.
     {
         let ally = game_logic.host_object_mut(ally_id).expect("ally");
-        ally.template_mut().armor = 0.0;
-        ally.health.current = 100.0;
-        ally.max_health = 100.0;
-        ally.health.maximum = 100.0;
+        ally.template_mut().body.armor = 0.0;
+        ally.active_body_ledger.health.current = 100.0;
+        ally.active_body_ledger.max_health = 100.0;
+        ally.active_body_ledger.health.maximum = 100.0;
     }
-    let ally_hp_before = game_logic.host_object(ally_id).unwrap().health.current;
+    let ally_hp_before = game_logic.host_object(ally_id).unwrap().active_body_ledger.health.current;
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (enemy, fixture_partition_enemy) = game_logic
             .host_object_and_partition_mut(enemy_id)
             .expect("enemy");
@@ -310,8 +310,8 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
                 ..Default::default()
             },
         );
-        enemy.weapon.as_mut().unwrap().last_fire_time = -10.0;
-        enemy.target = Some(ally_id);
+        enemy.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        enemy.targeting.target = Some(ally_id);
         enemy.set_ai_state(
             AIState::Attacking,
             ai_entry_frame,
@@ -324,7 +324,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
             &mut Default::default(),
             fixture_partition_enemy,
         );
-        enemy.template_mut().armor = 0.0;
+        enemy.template_mut().body.armor = 0.0;
     }
     {
         let (ally, fixture_partition_ally) = game_logic
@@ -336,20 +336,20 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
             &mut Default::default(),
             fixture_partition_ally,
         );
-        ally.target = None;
+        ally.targeting.target = None;
         ally.set_status_attacking(false);
     }
     game_logic.feedback.health_events.clear_damage();
     game_logic.feedback.health_events.clear_damage();
     // He first has to turn round.
     for _ in 0..30 {
-        game_logic.frame += 1;
+        game_logic.timing.frame += 1;
         game_logic.update_combat(&[enemy_id, ally_id], 1.0 / 30.0).unwrap();
-        if game_logic.host_object(ally_id).unwrap().health.current < ally_hp_before {
+        if game_logic.host_object(ally_id).unwrap().active_body_ledger.health.current < ally_hp_before {
             break;
         }
     }
-    let ally_hp_after = game_logic.host_object(ally_id).unwrap().health.current;
+    let ally_hp_after = game_logic.host_object(ally_id).unwrap().active_body_ledger.health.current;
     let taken = test_observed_damage_to(
         &game_logic.feedback.health_events,
         ally_id,
@@ -365,18 +365,18 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
     {
         let center = game_logic.host_object_mut(center_id).expect("center");
         center.set_special_power_ready(true);
-        center.powers.special_power_cooldown_remaining = 0.0;
+        center.abilities.powers.special_power_cooldown_remaining = 0.0;
     }
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::SearchAndDestroy, Some(center_id)));
     advance_battle_plan_switch_to_active(&mut game_logic);
     let ally = game_logic.host_object(ally_id).expect("ally");
-    assert!(ally.bonuses.battle_plan_search_and_destroy);
-    assert!(!ally.bonuses.battle_plan_hold_the_line);
+    assert!(ally.armament.bonuses.battle_plan_search_and_destroy);
+    assert!(!ally.armament.bonuses.battle_plan_hold_the_line);
     let range_multiplier = game_logic.receiving_weapon_bonus_fields_for_slot(ally, 0).1;
     assert!((range_multiplier - SEARCH_AND_DESTROY_RANGE_MULT).abs() < 0.001);
     let center = game_logic.host_object(center_id).expect("center");
     assert!(
-        center.detector.enabled,
+        center.sensors.detector.enabled,
         "SearchAndDestroy residual must enable Strategy Center stealth detect after ACTIVE"
     );
     // Range residual: ally can hit target beyond base 100 range up to 120.
@@ -384,12 +384,12 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
     // clear for combat observation of RANGE residual (paralyze tested separately).
     // Flat synthetic LOS for range: clear coarse height samples and
     // structure static blocks so AttackNeedsLineOfSight fails-open without a map.
-    if game_logic.terrain.as_ref().is_some_and(|terrain| terrain.coarse_heights().is_some()) {
-        game_logic.terrain = None;
+    if game_logic.battle.terrain.as_ref().is_some_and(|terrain| terrain.coarse_heights().is_some()) {
+        game_logic.battle.terrain = None;
     }
     game_logic.pathfinding_system.clear_static_blocks();
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (ally, fixture_partition_ally) = game_logic
             .host_object_and_partition_mut(ally_id)
             .expect("ally");
@@ -405,14 +405,14 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
                 ..Default::default()
             },
         );
-        ally.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        ally.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
         ally.set_position_with_partition_owner(
             Vec3::new(0.0, 0.0, 0.0),
             0,
             &mut Default::default(),
             fixture_partition_ally,
         );
-        ally.target = Some(enemy_id);
+        ally.targeting.target = Some(enemy_id);
         ally.set_ai_state(
             AIState::Attacking,
             ai_entry_frame,
@@ -433,15 +433,15 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
             &mut Default::default(),
             fixture_partition_enemy,
         ); // 110 > 100 base, < 120 residual
-        enemy.template_mut().armor = 0.0;
-        enemy.health.current = 100.0;
-        enemy.target = None;
+        enemy.template_mut().body.armor = 0.0;
+        enemy.active_body_ledger.health.current = 100.0;
+        enemy.targeting.target = None;
         enemy.set_status_attacking(false);
     }
-    let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().health.current;
+    let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
     game_logic.feedback.health_events.clear_damage();
     let _ = game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
-    let enemy_hp_after = game_logic.host_object(enemy_id).unwrap().health.current;
+    let enemy_hp_after = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
     let sn_dealt = test_observed_damage_to(
         &game_logic.feedback.health_events,
         enemy_id,
@@ -471,7 +471,7 @@ fn strategy_center_battle_plan_paralyze_on_plan_change() {
         .set_health(1500.0);
     author_strategy_center_turret(&mut sc_template);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaStrategyCenter".to_string(), sc_template);
     ensure_test_player_for_team(&mut game_logic, Team::USA);
 
@@ -501,7 +501,7 @@ fn strategy_center_battle_plan_paralyze_on_plan_change() {
                 ..Default::default()
             },
         );
-        u.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        u.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
     // First select: unpack → ACTIVE applies buffs; no BattlePlanChangeParalyze.
@@ -525,7 +525,7 @@ fn strategy_center_battle_plan_paralyze_on_plan_change() {
         assert!(ally.is_disabled());
         assert_eq!(
             ally.status.disabled_paralyzed_until_frame,
-            game_logic.frame + BATTLE_PLAN_PARALYZE_FRAMES
+            game_logic.timing.frame + BATTLE_PLAN_PARALYZE_FRAMES
         );
     }
     assert!(
@@ -551,13 +551,13 @@ fn strategy_center_battle_plan_paralyze_on_plan_change() {
     );
 
     // Observable: paralyzed unit cannot fire residual.
-    let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().health.current;
+    let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (ally, fixture_partition_ally) = game_logic
             .host_object_and_partition_mut(ally_id)
             .expect("ally");
-        ally.target = Some(enemy_id);
+        ally.targeting.target = Some(enemy_id);
         ally.set_ai_state(
             AIState::Attacking,
             ai_entry_frame,
@@ -581,11 +581,11 @@ fn strategy_center_battle_plan_paralyze_on_plan_change() {
             &mut Default::default(),
             fixture_partition_enemy,
         );
-        enemy.template_mut().armor = 0.0;
+        enemy.template_mut().body.armor = 0.0;
     }
     game_logic.feedback.health_events.clear_damage();
     let _ = game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
-    let enemy_hp_mid = game_logic.host_object(enemy_id).unwrap().health.current;
+    let enemy_hp_mid = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
     let dealt_mid = test_observed_damage_to(
         &game_logic.feedback.health_events,
         enemy_id,
@@ -598,8 +598,8 @@ fn strategy_center_battle_plan_paralyze_on_plan_change() {
     );
 
     // Expire DISABLED_PARALYZED residual after 150 frames.
-    game_logic.frame = game_logic.frame.saturating_add(BATTLE_PLAN_PARALYZE_FRAMES);
-    let expire_frame = game_logic.frame;
+    game_logic.timing.frame = game_logic.timing.frame.saturating_add(BATTLE_PLAN_PARALYZE_FRAMES);
+    let expire_frame = game_logic.timing.frame;
     if let Some(ally) = game_logic.host_object_mut(ally_id) {
         ally.tick_disabled_paralyzed(expire_frame);
     }
@@ -613,9 +613,9 @@ fn strategy_center_battle_plan_paralyze_on_plan_change() {
 
     // After expiry, fire residual works again (HoldTheLine has no damage mult).
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let ally = game_logic.host_object_mut(ally_id).expect("ally");
-        ally.target = Some(enemy_id);
+        ally.targeting.target = Some(enemy_id);
         ally.set_ai_state(
             AIState::Attacking,
             ai_entry_frame,
@@ -631,11 +631,11 @@ fn strategy_center_battle_plan_paralyze_on_plan_change() {
                 ..Default::default()
             },
         );
-        ally.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        ally.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
     game_logic.feedback.health_events.clear_damage();
     let _ = game_logic.update_combat(&[ally_id, enemy_id], 1.0 / 30.0);
-    let enemy_hp_after = game_logic.host_object(enemy_id).unwrap().health.current;
+    let enemy_hp_after = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
     let dealt_after = test_observed_damage_to(
         &game_logic.feedback.health_events,
         enemy_id,

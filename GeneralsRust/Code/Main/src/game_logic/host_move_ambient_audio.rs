@@ -49,20 +49,20 @@ pub fn host_template_move_ambient(
     slot: TemplateMoveAmbientSlot,
 ) -> Option<String> {
     let raw = match slot {
-        TemplateMoveAmbientSlot::SoundMoveStart => template.sound_move_start.as_deref(),
+        TemplateMoveAmbientSlot::SoundMoveStart => template.audio.sound_move_start.as_deref(),
         TemplateMoveAmbientSlot::SoundMoveStartDamaged => {
-            template.sound_move_start_damaged.as_deref()
+            template.audio.sound_move_start_damaged.as_deref()
         }
-        TemplateMoveAmbientSlot::SoundMoveLoop => template.sound_move_loop.as_deref(),
+        TemplateMoveAmbientSlot::SoundMoveLoop => template.audio.sound_move_loop.as_deref(),
         TemplateMoveAmbientSlot::SoundMoveLoopDamaged => {
-            template.sound_move_loop_damaged.as_deref()
+            template.audio.sound_move_loop_damaged.as_deref()
         }
-        TemplateMoveAmbientSlot::SoundAmbient => template.sound_ambient.as_deref(),
-        TemplateMoveAmbientSlot::SoundAmbientDamaged => template.sound_ambient_damaged.as_deref(),
+        TemplateMoveAmbientSlot::SoundAmbient => template.audio.sound_ambient.as_deref(),
+        TemplateMoveAmbientSlot::SoundAmbientDamaged => template.audio.sound_ambient_damaged.as_deref(),
         TemplateMoveAmbientSlot::SoundAmbientReallyDamaged => {
-            template.sound_ambient_really_damaged.as_deref()
+            template.audio.sound_ambient_really_damaged.as_deref()
         }
-        TemplateMoveAmbientSlot::SoundAmbientRubble => template.sound_ambient_rubble.as_deref(),
+        TemplateMoveAmbientSlot::SoundAmbientRubble => template.audio.sound_ambient_rubble.as_deref(),
     }?;
     nonempty_audio_event_name(raw)
 }
@@ -107,7 +107,7 @@ pub fn resolve_for_object(
     template: &ThingTemplate,
     slot: TemplateMoveAmbientSlot,
 ) -> Option<String> {
-    if let Some(receiving) = template.receiving_client_template.as_ref() {
+    if let Some(receiving) = template.draw.receiving_client_template.as_ref() {
         use game_engine::common::thing::thing_template::ThingTemplateAudioType as Audio;
         let audio = match slot {
             TemplateMoveAmbientSlot::SoundMoveStart => Audio::SoundMoveStart,
@@ -173,28 +173,28 @@ pub fn apply_authored_audio_events(
             .find_map(|(attr, value)| attr.eq_ignore_ascii_case(key).then(|| value.as_str()))
     };
     if let Some(v) = attr("SoundMoveStart") {
-        template.sound_move_start = nonempty_audio_event_name(v);
+        template.audio.sound_move_start = nonempty_audio_event_name(v).map(String::into_boxed_str);
     }
     if let Some(v) = attr("SoundMoveStartDamaged") {
-        template.sound_move_start_damaged = nonempty_audio_event_name(v);
+        template.audio.sound_move_start_damaged = nonempty_audio_event_name(v).map(String::into_boxed_str);
     }
     if let Some(v) = attr("SoundMoveLoop") {
-        template.sound_move_loop = nonempty_audio_event_name(v);
+        template.audio.sound_move_loop = nonempty_audio_event_name(v).map(String::into_boxed_str);
     }
     if let Some(v) = attr("SoundMoveLoopDamaged") {
-        template.sound_move_loop_damaged = nonempty_audio_event_name(v);
+        template.audio.sound_move_loop_damaged = nonempty_audio_event_name(v).map(String::into_boxed_str);
     }
     if let Some(v) = attr("SoundAmbient") {
-        template.sound_ambient = nonempty_audio_event_name(v);
+        template.audio.sound_ambient = nonempty_audio_event_name(v).map(String::into_boxed_str);
     }
     if let Some(v) = attr("SoundAmbientDamaged") {
-        template.sound_ambient_damaged = nonempty_audio_event_name(v);
+        template.audio.sound_ambient_damaged = nonempty_audio_event_name(v).map(String::into_boxed_str);
     }
     if let Some(v) = attr("SoundAmbientReallyDamaged") {
-        template.sound_ambient_really_damaged = nonempty_audio_event_name(v);
+        template.audio.sound_ambient_really_damaged = nonempty_audio_event_name(v).map(String::into_boxed_str);
     }
     if let Some(v) = attr("SoundAmbientRubble") {
-        template.sound_ambient_rubble = nonempty_audio_event_name(v);
+        template.audio.sound_ambient_rubble = nonempty_audio_event_name(v).map(String::into_boxed_str);
     }
 }
 
@@ -221,8 +221,8 @@ mod tests {
     #[test]
     fn host_template_fields_resolve() {
         let mut tmpl = ThingTemplate::new("AmericaTankCrusader");
-        tmpl.sound_move_start = Some("CrusaderMoveStart".into());
-        tmpl.sound_ambient = Some("CrusaderAmbientLoop".into());
+        tmpl.audio.sound_move_start = Some("CrusaderMoveStart".into());
+        tmpl.audio.sound_ambient = Some("CrusaderAmbientLoop".into());
         assert_eq!(
             host_template_move_ambient(&tmpl, TemplateMoveAmbientSlot::SoundMoveStart).as_deref(),
             Some("CrusaderMoveStart")

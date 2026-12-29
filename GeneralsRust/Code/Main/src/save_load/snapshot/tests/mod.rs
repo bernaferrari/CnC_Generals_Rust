@@ -37,7 +37,7 @@ fn ensure_strike_test_tank(logic: &mut GameLogic) {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(500.0);
-    logic.templates.insert("StrikeTestTank".to_string(), t);
+    logic.definitions.templates.insert("StrikeTestTank".to_string(), t);
 }
 
 /// Residual: DaisyCutter queued mid-flight must survive snapshot and still
@@ -48,7 +48,7 @@ fn ensure_strike_test_tank(logic: &mut GameLogic) {
 /// Bincode / SaveFileManager path also keeps pending strikes.
 
 fn ensure_upgrade_test_templates(logic: &mut GameLogic) {
-    if !logic.templates.contains_key("TestInfantry") {
+    if !logic.definitions.templates.contains_key("TestInfantry") {
         let mut t = ThingTemplate::new("TestInfantry");
         t.add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
@@ -57,20 +57,20 @@ fn ensure_upgrade_test_templates(logic: &mut GameLogic) {
             .set_cost(100, 0);
         // Model the explicit Object INI capture SpecialAbility; capture is
         // data-driven and must not depend on the fixture name.
-        t.capture_power = crate::game_logic::CapturePowerKind::Ranger;
-        t.capture_start_ability_range = Some(5.0);
-        logic.templates.insert("TestInfantry".to_string(), t);
+        t.capture.power = crate::game_logic::CapturePowerKind::Ranger;
+        t.capture.start_ability_range = Some(5.0);
+        logic.definitions.templates.insert("TestInfantry".to_string(), t);
     }
-    if !logic.templates.contains_key("TestBuilding") {
+    if !logic.definitions.templates.contains_key("TestBuilding") {
         let mut t = ThingTemplate::new("TestBuilding");
         t.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::Selectable)
             .add_kind_of(KindOf::Attackable)
             .set_health(1200.0)
             .set_cost(500, -1);
-        logic.templates.insert("TestBuilding".to_string(), t);
+        logic.definitions.templates.insert("TestBuilding".to_string(), t);
     }
-    if !logic.templates.contains_key("TestBarracks") {
+    if !logic.definitions.templates.contains_key("TestBarracks") {
         let mut t = ThingTemplate::new("TestBarracks");
         t.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::FSBarracks)
@@ -78,7 +78,7 @@ fn ensure_upgrade_test_templates(logic: &mut GameLogic) {
             .add_kind_of(KindOf::Attackable)
             .set_health(1000.0)
             .set_cost(600, -1);
-        logic.templates.insert("TestBarracks".to_string(), t);
+        logic.definitions.templates.insert("TestBarracks".to_string(), t);
     }
 }
 

@@ -151,7 +151,7 @@ fn player_attack_rejects_hidden_garrison_without_script_targetable() {
     let mut bunker = ThingTemplate::new("CivBunkerHide");
     bunker.add_kind_of(KindOf::Structure);
     bunker.add_kind_of(KindOf::Attackable);
-    bunker.contain_module = ContainModuleMetadata {
+    bunker.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Garrison,
         slots: Some(5),
         is_enclosing_container: true,
@@ -164,7 +164,7 @@ fn player_attack_rejects_hidden_garrison_without_script_targetable() {
         bd.max_garrison = 5;
         bd.original_team = Some(Team::Neutral);
         bd.hide_garrisoned_state = true;
-        o.building_data = Some(Box::new(bd));
+        o.work.building_data = Some(Box::new(bd));
         o.set_team_and_owner(Team::GLA, Some(1), &mut logic.events.ownership_events);
         o
     });
@@ -223,7 +223,7 @@ fn player_attack_rejects_hidden_garrison_without_script_targetable() {
         .objects
         .get_mut(&ObjectId(4302))
         .unwrap()
-        .building_data
+        .work.building_data
         .as_mut()
     {
         bd.hide_garrisoned_state = false;

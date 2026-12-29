@@ -80,9 +80,9 @@ fn detached_command_processors_record_each_order_to_the_driving_world() {
     first.with_own_services(|| {
         assert_eq!(second_commands.process_commands(&mut second).len(), 1);
     });
-    assert!(first.replay_pending.recorded_messages.is_empty());
+    assert!(first.timing.replay_pending.recorded_messages.is_empty());
     assert!(matches!(
-        second.replay_pending.recorded_messages.as_slice(),
+        second.timing.replay_pending.recorded_messages.as_slice(),
         [message] if message.get_player_index() == 4
             && matches!(message.get_type(), GameMessageType::DoMoveTo(_))
     ));
@@ -91,11 +91,11 @@ fn detached_command_processors_record_each_order_to_the_driving_world() {
         assert!(first_commands.process_commands(&mut first).is_empty());
     });
     assert!(matches!(
-        first.replay_pending.recorded_messages.as_slice(),
+        first.timing.replay_pending.recorded_messages.as_slice(),
         [message] if message.get_player_index() == 3
             && matches!(message.get_type(), GameMessageType::DoStop)
     ));
-    assert_eq!(second.replay_pending.recorded_messages.len(), 1);
+    assert_eq!(second.timing.replay_pending.recorded_messages.len(), 1);
 }
 
 #[test]
@@ -549,10 +549,10 @@ fn main_command_flush_crc_observes_driving_world_with_foreign_core_ai_held() {
             let mut ids = Vec::new();
             for world in [&mut first, &mut second] {
                 world.set_logic_random_seed(0x5EED);
-                world.frame = 100;
+                world.timing.frame = 100;
                 world.add_player(Player::new(0, Team::USA, "Human", true));
                 world
-                    .templates
+                    .definitions.templates
                     .insert("CrcUnit".into(), ThingTemplate::new("CrcUnit"));
                 ids.push(
                     world
@@ -561,7 +561,7 @@ fn main_command_flush_crc_observes_driving_world_with_foreign_core_ai_held() {
                 );
             }
             assert_eq!(ids[0], ids[1], "same admitted identity in distinct owners");
-            second.get_object_mut(ids[1]).unwrap().health.current = 37.0;
+            second.get_object_mut(ids[1]).unwrap().active_body_ledger.health.current = 37.0;
             second.get_player_mut(0).unwrap().resources.supplies = 27;
             let first_crc = first.logic_crc();
             let second_crc = second.logic_crc();
@@ -570,28 +570,28 @@ fn main_command_flush_crc_observes_driving_world_with_foreign_core_ai_held() {
                 "CRC sees canonical owner state, not an empty Core registry"
             );
             gamelogic::system::engine_stores::with_active_stores(&foreign, || {
-                let first_services = first.world_services.clone();
+                let first_services = first.services.world_services.clone();
                 gamelogic::system::engine_stores::with_world_services(&first_services, || {
                     first.process_commands();
                 });
-                assert_eq!(first.replay_pending.last_logic_crc, first_crc);
-                assert_eq!(first.replay_pending.last_logic_crc_frame, 100);
-                let second_services = second.world_services.clone();
+                assert_eq!(first.timing.replay_pending.last_logic_crc, first_crc);
+                assert_eq!(first.timing.replay_pending.last_logic_crc_frame, 100);
+                let second_services = second.services.world_services.clone();
                 gamelogic::system::engine_stores::with_world_services(&second_services, || {
                     second.process_commands();
                 });
-                assert_eq!(second.replay_pending.last_logic_crc, second_crc);
+                assert_eq!(second.timing.replay_pending.last_logic_crc, second_crc);
                 assert_eq!(
                     first.logic_crc(),
                     first_crc,
                     "interleaved command flush leaves A intact"
                 );
-                first.get_object_mut(ids[0]).unwrap().health.current = 19.0;
+                first.get_object_mut(ids[0]).unwrap().active_body_ledger.health.current = 19.0;
                 gamelogic::system::engine_stores::with_world_services(&first_services, || {
                     first.process_commands();
                 });
                 assert_eq!(
-                    first.replay_pending.last_logic_crc, first_crc,
+                    first.timing.replay_pending.last_logic_crc, first_crc,
                     "second pass cannot replace the original pre-command checksum"
                 );
             });
@@ -881,7 +881,7 @@ fn native_client_stream_routes_once_to_receiving_world_without_core_player_queue
                 .append_message_value(second.clone());
             let mut deliveries = 0;
             {
-                let (recorder, mut receive) = owner.replay_pending.client_message_receiver();
+                let (recorder, mut receive) = owner.timing.replay_pending.client_message_receiver();
                 client
                     .pump_message_stream_to_receiving_owner(
                         recorder,
@@ -900,39 +900,39 @@ fn native_client_stream_routes_once_to_receiving_world_without_core_player_queue
                 0,
                 "explicit native handoff must not select the ambient host callback"
             );
-            let batch = owner.replay_pending.take_incoming();
+            let batch = owner.timing.replay_pending.take_incoming();
             assert_eq!(batch.len(), 2);
             assert_eq!(batch[0].get_player_index(), 0);
             assert!(matches!(batch[0].get_type(), GameMessageType::DoMoveTo(_)));
             assert_eq!(batch[1].get_player_index(), 3);
             assert!(matches!(batch[1].get_type(), GameMessageType::DoStop));
-            assert!(peer.replay_pending.take_incoming().is_empty());
+            assert!(peer.timing.replay_pending.take_incoming().is_empty());
             client
                 .pump_message_stream_to_receiving_owner(
-                    owner.replay_pending.recorder_owned(),
+                    owner.timing.replay_pending.recorder_owned(),
                     &mut |_| panic!("empty second pump must not redeliver the batch"),
                     0,
                     0,
                 )
                 .unwrap();
-            owner.replay_pending.clear();
+            owner.timing.replay_pending.clear();
             client
                 .message_stream_mut()
                 .append_message_value(second.clone());
             {
-                let (recorder, mut receive) = owner.replay_pending.client_message_receiver();
+                let (recorder, mut receive) = owner.timing.replay_pending.client_message_receiver();
                 client
                     .pump_message_stream_to_receiving_owner(recorder, &mut receive, 0, 0)
                     .unwrap();
             }
-            assert_eq!(owner.replay_pending.take_incoming().len(), 1);
-            assert!(peer.replay_pending.take_incoming().is_empty());
+            assert_eq!(owner.timing.replay_pending.take_incoming().len(), 1);
+            assert!(peer.timing.replay_pending.take_incoming().is_empty());
             client
                 .message_stream_mut()
                 .append_message_value(first.clone());
             let error = client
                 .pump_message_stream_to_receiving_owner(
-                    owner.replay_pending.recorder_owned(),
+                    owner.timing.replay_pending.recorder_owned(),
                     &mut |_| {
                         Err(game_client::core::GameClientError::InvalidOperation(
                             "receiving rejection".into(),
@@ -996,39 +996,39 @@ fn native_world_reset_preserves_foreign_core_callback_and_explicit_command_owner
                 vec![0],
                 "Main activation must neither overwrite nor clear foreign Core callback"
             );
-            assert!(first.replay_pending.take_incoming().is_empty());
-            assert!(second.replay_pending.take_incoming().is_empty());
+            assert!(first.timing.replay_pending.take_incoming().is_empty());
+            assert!(second.timing.replay_pending.take_incoming().is_empty());
             let native_first = GameMessage::with_player(GameMessageType::DoStop, 3);
             client
                 .message_stream_mut()
                 .append_message_value(native_first.clone());
             {
-                let (recorder, mut receive) = first.replay_pending.client_message_receiver();
+                let (recorder, mut receive) = first.timing.replay_pending.client_message_receiver();
                 client
                     .pump_message_stream_to_receiving_owner(recorder, &mut receive, 0, 0)
                     .unwrap();
             }
-            let first_batch = first.replay_pending.take_incoming();
+            let first_batch = first.timing.replay_pending.take_incoming();
             assert_eq!(first_batch.len(), 1);
             assert_eq!(first_batch[0].get_player_index(), 3);
-            assert!(second.replay_pending.take_incoming().is_empty());
+            assert!(second.timing.replay_pending.take_incoming().is_empty());
             let native_second = GameMessage::with_player(GameMessageType::DoStop, 4);
             client
                 .message_stream_mut()
                 .append_message_value(native_second.clone());
             {
-                let (recorder, mut receive) = second.replay_pending.client_message_receiver();
+                let (recorder, mut receive) = second.timing.replay_pending.client_message_receiver();
                 client
                     .pump_message_stream_to_receiving_owner(recorder, &mut receive, 0, 0)
                     .unwrap();
             }
-            let second_batch = second.replay_pending.take_incoming();
+            let second_batch = second.timing.replay_pending.take_incoming();
             assert_eq!(second_batch.len(), 1);
             assert_eq!(second_batch[0].get_player_index(), 4);
-            assert!(first.replay_pending.take_incoming().is_empty());
+            assert!(first.timing.replay_pending.take_incoming().is_empty());
             client
                 .pump_message_stream_to_receiving_owner(
-                    second.replay_pending.recorder_owned(),
+                    second.timing.replay_pending.recorder_owned(),
                     &mut |_| panic!("native batch delivered twice"),
                     0,
                     0,
@@ -1174,10 +1174,10 @@ fn playback_admits_recorded_rules_before_first_simulation_frame() {
         let filename = format!("{}{}", recorder.last_replay_filename(), recorder.replay_extension());
         state.stop_recording_owned();
         let mut receiver = GameLogic::new();
-        receiver.replay_pending.reset_recorder_owned(inputs.clone());
-        receiver.motion_rules = if rules.enhanced() { MotionRules::Classic } else { MotionRules::Enhanced };
+        receiver.timing.replay_pending.reset_recorder_owned(inputs.clone());
+        receiver.rules.motion_rules = if rules.enhanced() { MotionRules::Classic } else { MotionRules::Enhanced };
         assert_eq!(receiver.playback_replay_owned(filename).unwrap(), (true, Some(inputs.seed)));
-        assert_eq!(receiver.motion_rules, rules);
+        assert_eq!(receiver.rules.motion_rules, rules);
         assert_eq!(receiver.pathfinding_system.grid.courtesy, rules.enhanced());
     }
 }

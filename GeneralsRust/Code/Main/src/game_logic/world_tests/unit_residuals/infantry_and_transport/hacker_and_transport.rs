@@ -19,7 +19,7 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
     hacker_tpl.set_locomotor_name(crate::game_logic::BASIC_HUMAN_LOCOMOTOR);
-    hacker_tpl.hacker_disable_building = Some(HackerDisableBuildingMetadata {
+    hacker_tpl.powers.hacker_disable_building = Some(HackerDisableBuildingMetadata {
         special_power_template: "SpecialAbilityHackerDisableBuilding".to_string(),
         update_module_starts_attack: true,
         starts_paused: false,
@@ -39,7 +39,7 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
         persistence_requires_recharge: false,
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("TypedHackerDisableSource".to_string(), hacker_tpl);
     game_logic.admit_default_locomotors_if_unadmitted();
 
@@ -52,7 +52,7 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
     let initial_health = game_logic
         .host_object(target_id)
         .expect("building")
-        .health
+        .active_body_ledger.health
         .current;
 
     game_logic.queue_command(crate::command_system::GameCommand {
@@ -68,10 +68,10 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
         .host_object(hacker_id)
         .expect("hacker after issue");
     assert_eq!(issued.ai_state(), AIState::SpecialAbility);
-    assert_eq!(issued.target, Some(target_id));
+    assert_eq!(issued.targeting.target, Some(target_id));
     assert_eq!(
         issued
-            .interactions.hacker_disable_channel
+            .abilities.interactions.hacker_disable_channel
             .expect("approach channel")
             .phase,
         HackerDisableChannelPhase::Approaching
@@ -91,7 +91,7 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
     assert_eq!(
         game_logic
             .host_object(hacker_id)
-            .and_then(|source| source.interactions.hacker_disable_channel)
+            .and_then(|source| source.abilities.interactions.hacker_disable_channel)
             .expect("approach remains live")
             .phase,
         HackerDisableChannelPhase::Approaching
@@ -113,7 +113,7 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
             .expect("receiving AI operation succeeds");
         if game_logic
             .host_object(hacker_id)
-            .and_then(|source| source.interactions.hacker_disable_channel)
+            .and_then(|source| source.abilities.interactions.hacker_disable_channel)
             .is_some_and(|channel| channel.phase == HackerDisableChannelPhase::Unpacking)
         {
             break;
@@ -122,7 +122,7 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
     assert_eq!(
         game_logic
             .host_object(hacker_id)
-            .and_then(|source| source.interactions.hacker_disable_channel)
+            .and_then(|source| source.abilities.interactions.hacker_disable_channel)
             .expect("unpack channel")
             .phase,
         HackerDisableChannelPhase::Unpacking
@@ -132,7 +132,7 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
         .expect("receiving AI operation succeeds");
     let preparing = game_logic
         .host_object(hacker_id)
-        .and_then(|source| source.interactions.hacker_disable_channel)
+        .and_then(|source| source.abilities.interactions.hacker_disable_channel)
         .expect("initial preparation");
     assert_eq!(preparing.phase, HackerDisableChannelPhase::Preparing);
     assert!(
@@ -154,7 +154,7 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
         .expect("receiving AI operation succeeds");
     let first = game_logic
         .host_object(hacker_id)
-        .and_then(|source| source.interactions.hacker_disable_channel)
+        .and_then(|source| source.abilities.interactions.hacker_disable_channel)
         .expect("persistent preparation after first trigger");
     assert_eq!(first.phase, HackerDisableChannelPhase::Preparing);
     assert!(
@@ -165,14 +165,14 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
     let building_after_first = game_logic
         .host_object(target_id)
         .expect("building after trigger");
-    assert_eq!(building_after_first.health.current, initial_health);
+    assert_eq!(building_after_first.active_body_ledger.health.current, initial_health);
     assert_eq!(building_after_first.team, Team::GLA);
     assert!(building_after_first.is_hacked_disabled());
     assert_eq!(game_logic.hacker_disable_building_count(), 1);
 
     // C++ allows the same already-disabled building to remain a target and
     // refreshes its effect on the next persistent trigger.
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     game_logic
         .update_ai(&[hacker_id, target_id], 0.333)
         .expect("receiving AI operation succeeds");
@@ -201,7 +201,7 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
     assert_eq!(
         game_logic
             .host_object(hacker_id)
-            .and_then(|source| source.interactions.hacker_disable_channel)
+            .and_then(|source| source.abilities.interactions.hacker_disable_channel)
             .expect("packing channel")
             .phase,
         HackerDisableChannelPhase::Packing
@@ -217,9 +217,9 @@ fn hacker_disable_building_uses_typed_persistent_channel_and_packs_on_relation_l
         .update_ai(&[hacker_id, target_id], 5.2)
         .expect("receiving AI operation succeeds");
     let finished = game_logic.host_object(hacker_id).expect("finished hacker");
-    assert!(finished.interactions.hacker_disable_channel.is_none());
+    assert!(finished.abilities.interactions.hacker_disable_channel.is_none());
     assert_eq!(finished.ai_state(), AIState::Idle);
-    assert_eq!(finished.target, None);
+    assert_eq!(finished.targeting.target, None);
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn hacker_disable_building_queues_pack_unpack_prep_audio() {
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
     hacker_tpl.set_locomotor_name(crate::game_logic::BASIC_HUMAN_LOCOMOTOR);
-    hacker_tpl.hacker_disable_building = Some(HackerDisableBuildingMetadata {
+    hacker_tpl.powers.hacker_disable_building = Some(HackerDisableBuildingMetadata {
         special_power_template: "SpecialAbilityHackerDisableBuilding".to_string(),
         update_module_starts_attack: true,
         starts_paused: false,
@@ -261,7 +261,7 @@ fn hacker_disable_building_queues_pack_unpack_prep_audio() {
         persistence_requires_recharge: false,
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("TypedHackerDisableAudio".to_string(), hacker_tpl);
     game_logic.admit_default_locomotors_if_unadmitted();
 
@@ -294,7 +294,7 @@ fn hacker_disable_building_queues_pack_unpack_prep_audio() {
             .expect("receiving AI operation succeeds");
         if game_logic
             .host_object(hacker_id)
-            .and_then(|source| source.interactions.hacker_disable_channel)
+            .and_then(|source| source.abilities.interactions.hacker_disable_channel)
             .is_some_and(|channel| channel.phase == HackerDisableChannelPhase::Unpacking)
         {
             break;
@@ -303,7 +303,7 @@ fn hacker_disable_building_queues_pack_unpack_prep_audio() {
     assert_eq!(
         game_logic
             .host_object(hacker_id)
-            .and_then(|source| source.interactions.hacker_disable_channel)
+            .and_then(|source| source.abilities.interactions.hacker_disable_channel)
             .expect("unpack channel")
             .phase,
         HackerDisableChannelPhase::Unpacking
@@ -323,7 +323,7 @@ fn hacker_disable_building_queues_pack_unpack_prep_audio() {
     assert_eq!(
         game_logic
             .host_object(hacker_id)
-            .and_then(|source| source.interactions.hacker_disable_channel)
+            .and_then(|source| source.abilities.interactions.hacker_disable_channel)
             .expect("prep channel")
             .phase,
         HackerDisableChannelPhase::Preparing
@@ -354,7 +354,7 @@ fn hacker_disable_building_queues_pack_unpack_prep_audio() {
     assert_eq!(
         game_logic
             .host_object(hacker_id)
-            .and_then(|source| source.interactions.hacker_disable_channel)
+            .and_then(|source| source.abilities.interactions.hacker_disable_channel)
             .expect("packing channel")
             .phase,
         HackerDisableChannelPhase::Packing
@@ -392,7 +392,7 @@ fn hacker_disable_building_rejects_hacker_basename_without_typed_metadata() {
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryHacker".to_string(), lookalike);
     let hacker_id = game_logic
         .create_object_for_player("ChinaInfantryHacker", 0, Vec3::new(10.0, 0.0, 0.0))
@@ -412,7 +412,7 @@ fn hacker_disable_building_rejects_hacker_basename_without_typed_metadata() {
     game_logic.process_commands();
 
     let source = game_logic.host_object(hacker_id).expect("lookalike source");
-    assert!(source.interactions.hacker_disable_channel.is_none());
+    assert!(source.abilities.interactions.hacker_disable_channel.is_none());
     assert_ne!(source.ai_state(), AIState::SpecialAbility);
     assert!(
         !game_logic
@@ -433,19 +433,19 @@ fn troop_crawler_capacity_detect_and_payload() {
     let mut game_logic = GameLogic::new();
     let crawler_id = create_test_troop_crawler(&mut game_logic, Vec3::new(0.0, 0.0, 0.0));
     let crawler = game_logic.host_object(crawler_id).expect("crawler");
-    assert!(is_troop_crawler_template(&crawler.template_name));
+    assert!(is_troop_crawler_template(&crawler.identity.template_name));
     assert!(crawler.is_troop_crawler_style_container());
     assert!(crawler.can_contain());
     assert_eq!(crawler.transport_capacity(), TROOP_CRAWLER_TRANSPORT_SLOTS);
-    assert!(!crawler.passengers.passengers_allowed_to_fire);
-    assert!(crawler.detector.enabled, "troop crawler detector residual");
+    assert!(!crawler.transit.passengers.passengers_allowed_to_fire);
+    assert!(crawler.sensors.detector.enabled, "troop crawler detector residual");
     assert!(
-        (crawler.detector.range - TROOP_CRAWLER_DETECTION_RANGE).abs() < 0.1,
+        (crawler.sensors.detector.range - TROOP_CRAWLER_DETECTION_RANGE).abs() < 0.1,
         "detection range residual 175, got {}",
-        crawler.detector.range
+        crawler.sensors.detector.range
     );
     let prim = crawler
-        .weapon
+        .armament.weapon
         .as_ref()
         .expect("TroopCrawlerAssault residual");
     assert!(
@@ -470,7 +470,7 @@ fn troop_crawler_detect_stealth_in_range() {
 
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
-    game_logic.templates.get_mut("TestInfantry").unwrap().stealth_update =
+    game_logic.definitions.templates.get_mut("TestInfantry").unwrap().stealth.stealth_update =
         Some(crate::game_logic::object::StealthUpdateData {
             innate_stealth: false,
             granted_by_special_power: true,
@@ -487,7 +487,7 @@ fn troop_crawler_detect_stealth_in_range() {
         )
         .expect("stealthed enemy");
     {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         let e = game_logic.host_object_mut(stealth_id).unwrap();
         e.apply_grant_stealth(frame);
         e.set_status_detected(false);
@@ -496,7 +496,7 @@ fn troop_crawler_detect_stealth_in_range() {
     // C++ StealthDetectorUpdate scans on its authored DetectionRate cadence
     // (crawler next-scan ~frame 6 at creation); one tick is not a scan.
     for f in 1..60u32 {
-        game_logic.frame = f;
+        game_logic.timing.frame = f;
         game_logic.update_stealth_and_detection().unwrap();
         if game_logic
             .host_object(stealth_id)
@@ -521,7 +521,7 @@ fn troop_crawler_detect_stealth_in_range() {
         )
         .expect("far stealthed");
     {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         let e = game_logic.host_object_mut(far_id).unwrap();
         e.apply_grant_stealth(frame);
         e.set_status_detected(false);
@@ -530,7 +530,7 @@ fn troop_crawler_detect_stealth_in_range() {
     // must still never be detected (C++ StealthDetectorUpdate.cpp:179-180
     // FROM_CENTER_2D range gate).
     for f in 60..120u32 {
-        game_logic.frame = f;
+        game_logic.timing.frame = f;
         game_logic.update_stealth_and_detection().unwrap();
     }
     {
@@ -582,7 +582,7 @@ fn troop_crawler_transport_load_unload() {
         if count == 0 {
             break;
         }
-        game_logic.frame += 1;
+        game_logic.timing.frame += 1;
         game_logic.drain_pending_transport_exits_for_test();
         let riders = game_logic.host_object(crawler_id).unwrap().contained_units();
         game_logic.update_ai(&riders, 1.0 / 30.0).expect("rider AI_EXIT update");
@@ -604,7 +604,7 @@ fn troop_crawler_transport_load_unload() {
         .expect("unit b");
 
     for unit_id in [unit_a, unit_b] {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         {
             let unit = game_logic.host_object_mut(unit_id).expect("unit mut");
             crate::fixture_content::arm_with_stats(
@@ -616,8 +616,8 @@ fn troop_crawler_transport_load_unload() {
                     ..Default::default()
                 },
             );
-            unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
-            unit.target = Some(crawler_id);
+            unit.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
+            unit.targeting.target = Some(crawler_id);
             unit.set_ai_state(
                 AIState::Entering,
                 frame,
@@ -657,7 +657,7 @@ fn troop_crawler_transport_load_unload() {
         if count == 0 {
             break;
         }
-        game_logic.frame += 1;
+        game_logic.timing.frame += 1;
         game_logic.drain_pending_transport_exits_for_test();
         let riders = game_logic.host_object(crawler_id).unwrap().contained_units();
         game_logic.update_ai(&riders, 1.0 / 30.0).expect("rider AI_EXIT update");
@@ -665,7 +665,7 @@ fn troop_crawler_transport_load_unload() {
 
     for unit_id in [unit_a, unit_b] {
         let unit = game_logic.host_object(unit_id).expect("free unit");
-        assert!(unit.contained_by.is_none());
+        assert!(unit.transit.contained_by.is_none());
         assert!(unit.can_move());
         // C++ OpenContain::exitObjectViaDoor → aiFollowPath: an exiting rider
         // walks out (Moving); Idle only after the walk completes.

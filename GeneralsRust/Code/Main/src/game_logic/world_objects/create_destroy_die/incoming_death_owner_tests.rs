@@ -19,7 +19,7 @@ fn authored(name: &str, body: &str, kind: &str, behaviors: &str) -> String {
 
 fn setup(body: &str, toppler: bool) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
-    world.frame = 20;
+    world.timing.frame = 20;
     let victim = authored(
         "IncomingVictim",
         body,
@@ -88,8 +88,8 @@ fn preferred_hit(world: &mut GameLogic, victim: ObjectId, source: ObjectId) {
         HostDeathType::Normal
     ));
     let object = world.host_object(victim).unwrap();
-    assert_eq!(object.health.current, 99.0);
-    assert_eq!(object.damage.last_damage_source, Some(source));
+    assert_eq!(object.active_body_ledger.health.current, 99.0);
+    assert_eq!(object.condition.damage.last_damage_source, Some(source));
 }
 
 #[test]
@@ -100,7 +100,7 @@ fn lethal_crush_uses_current_source_without_replacing_preferred_body_history() {
         assert_eq!(victim, peer_victim);
         preferred_hit(&mut owner, victim, preferred);
         if next_frame {
-            owner.frame += 1;
+            owner.timing.frame += 1;
         }
         assert!(hit(
             &mut owner,
@@ -111,14 +111,14 @@ fn lethal_crush_uses_current_source_without_replacing_preferred_body_history() {
             HostDeathType::Crushed
         ));
         let object = owner.host_object(victim).unwrap();
-        assert_eq!(object.damage.last_damage_source, Some(preferred));
+        assert_eq!(object.condition.damage.last_damage_source, Some(preferred));
         assert!(object.status.on_die_started);
-        assert!(object.front_crushed);
-        assert!(!object.back_crushed);
+        assert!(object.active_body_ledger.front_crushed);
+        assert!(!object.active_body_ledger.back_crushed);
         assert!(!peer.host_object(peer_victim).unwrap().status.on_die_started);
-        peer.frame += 100;
+        peer.timing.frame += 100;
         assert_eq!(
-            owner.host_object(victim).unwrap().damage.last_damage_source,
+            owner.host_object(victim).unwrap().condition.damage.last_damage_source,
             Some(preferred)
         );
     }
@@ -133,8 +133,8 @@ fn crush_callback_requires_damage_type_independently_of_death_type() {
         let (mut owner, victim, _, incoming) = setup("ActiveBody", false);
         assert!(hit(&mut owner, victim, Some(incoming), 200.0, kind, death));
         let object = owner.host_object(victim).unwrap();
-        assert_eq!(object.front_crushed, crushed);
-        assert!(!object.back_crushed);
+        assert_eq!(object.active_body_ledger.front_crushed, crushed);
+        assert!(!object.active_body_ledger.back_crushed);
     }
 }
 
@@ -151,9 +151,9 @@ fn initial_topple_direction_uses_incoming_source_and_preserves_history() {
         HostDeathType::Normal
     ));
     let object = owner.host_object(victim).unwrap();
-    assert_eq!(object.damage.last_damage_source, Some(preferred));
+    assert_eq!(object.condition.damage.last_damage_source, Some(preferred));
     let topple = object
-        .collapse.structure_topple_data
+        .display.collapse.structure_topple_data
         .as_ref()
         .expect("authored topple admitted");
     assert!(
@@ -177,13 +177,13 @@ fn inactive_body_delivers_incoming_source_without_manufacturing_hit_history() {
     ));
     let object = owner.host_object(victim).unwrap();
     // InactiveBody.cpp:77-84 — onDie(damageInfo) only; never stamps ActiveBody hit history.
-    assert_eq!(object.damage.last_damage_source, None);
-    assert_eq!(object.last_damage_timestamp, None);
+    assert_eq!(object.condition.damage.last_damage_source, None);
+    assert_eq!(object.active_body_ledger.last_damage_timestamp, None);
     assert!(object.status.on_die_started);
     assert_eq!(object.status.death_type, HostDeathType::Detonated);
     // StructureToppleUpdate reads OnDieInput.source/direction from the lethal hit.
     let topple = object
-        .collapse.structure_topple_data
+        .display.collapse.structure_topple_data
         .as_ref()
         .expect("inactive onDie forwards incoming damage context");
     assert!(topple.dir_x < -0.9);
@@ -203,9 +203,9 @@ fn invalid_current_source_does_not_reuse_preferred_crusher() {
         HostDeathType::Crushed
     ));
     let object = owner.host_object(victim).unwrap();
-    assert_eq!(object.damage.last_damage_source, Some(preferred));
+    assert_eq!(object.condition.damage.last_damage_source, Some(preferred));
     // CPP release behavior: absent incoming dealer produces TOTAL_CRUSH.
-    assert!(object.front_crushed && object.back_crushed);
+    assert!(object.active_body_ledger.front_crushed && object.active_body_ledger.back_crushed);
 }
 
 #[test]
@@ -231,7 +231,7 @@ fn immortal_body_rejects_both_ordinary_detonation_and_explicit_kill() {
         DamageType::Unresistable,
         HostDeathType::Detonated
     ));
-    assert_eq!(owner.host_object(victim).unwrap().health.current, 1.0);
+    assert_eq!(owner.host_object(victim).unwrap().active_body_ledger.health.current, 1.0);
     assert!(!owner.host_object(victim).unwrap().status.on_die_started);
     assert!(
         !owner
@@ -240,7 +240,7 @@ fn immortal_body_rejects_both_ordinary_detonation_and_explicit_kill() {
             .unwrap()
             .destroyed
     );
-    assert_eq!(owner.host_object(victim).unwrap().health.current, 1.0);
+    assert_eq!(owner.host_object(victim).unwrap().active_body_ledger.health.current, 1.0);
     assert!(!owner.host_object(victim).unwrap().status.on_die_started);
 }
 
@@ -271,10 +271,10 @@ fn missing_incoming_source_id_does_not_reuse_captured_pose_or_preferred_history(
             .destroyed
     );
     let object = owner.host_object(victim).unwrap();
-    assert_eq!(object.damage.last_damage_source, Some(preferred));
+    assert_eq!(object.condition.damage.last_damage_source, Some(preferred));
     // CPP CrushDie release behavior resolves the current source ID and uses
     // TOTAL_CRUSH when absent. Neither the captured east pose nor A is valid.
-    assert!(object.front_crushed && object.back_crushed);
+    assert!(object.active_body_ledger.front_crushed && object.active_body_ledger.back_crushed);
 }
 
 #[test]
@@ -290,8 +290,8 @@ fn retained_mark_adapter_does_not_fabricate_current_input_from_body_history() {
     ));
     {
         let object = owner.host_object_mut(victim).unwrap();
-        assert_eq!(object.last_damage_info_type, Some(DamageType::Flame));
-        assert_eq!(object.damage.last_damage_source, Some(preferred));
+        assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Flame));
+        assert_eq!(object.condition.damage.last_damage_source, Some(preferred));
         object.status.death_type = HostDeathType::Crushed;
     }
     // Compatibility-boundary control only: this old mark API has no accepted
@@ -301,10 +301,10 @@ fn retained_mark_adapter_does_not_fabricate_current_input_from_body_history() {
     let _ = owner.mark_object_for_destruction(victim, None);
     let object = owner.host_object(victim).unwrap();
     assert!(object.status.on_die_started);
-    assert!(!object.front_crushed);
-    assert!(object.back_crushed);
-    assert_eq!(object.last_damage_info_type, Some(DamageType::Flame));
-    assert_eq!(object.damage.last_damage_source, Some(preferred));
+    assert!(!object.active_body_ledger.front_crushed);
+    assert!(object.active_body_ledger.back_crushed);
+    assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Flame));
+    assert_eq!(object.condition.damage.last_damage_source, Some(preferred));
 }
 
 #[test]
@@ -340,7 +340,7 @@ fn authored_highlander_body_binds_from_module_not_template_name() {
         DamageType::Explosive,
         HostDeathType::Normal
     ));
-    assert_eq!(owner.host_object(highlander).unwrap().health.current, 1.0);
+    assert_eq!(owner.host_object(highlander).unwrap().active_body_ledger.health.current, 1.0);
     assert!(hit(
         &mut owner,
         highlander,
@@ -383,13 +383,13 @@ fn authored_body_subclass_binds_immortal_floor_not_template_name() {
         .create_object("SupplyWarehouseActivePeer", Team::USA, glam::Vec3::new(200.0, 0.0, 0.0))
         .unwrap();
     assert!(!hit(&mut owner, immortal, None, 100.0, DamageType::Unresistable, HostDeathType::Detonated));
-    assert_eq!(owner.host_object(immortal).unwrap().health.current, 1.0);
+    assert_eq!(owner.host_object(immortal).unwrap().active_body_ledger.health.current, 1.0);
     assert!(!owner.host_object(immortal).unwrap().status.on_die_started);
     assert!(!owner.apply_owned_kill(immortal, DamageType::Unresistable, HostDeathType::Detonated).unwrap().unwrap().destroyed);
-    assert_eq!(owner.host_object(immortal).unwrap().health.current, 1.0);
+    assert_eq!(owner.host_object(immortal).unwrap().active_body_ledger.health.current, 1.0);
     hit(&mut owner, active, None, 100.0, DamageType::Unresistable, HostDeathType::Detonated);
     let active_obj = owner.host_object(active);
-    assert!(active_obj.map_or(true, |o| o.health.current <= 0.0 || o.status.on_die_started));
+    assert!(active_obj.map_or(true, |o| o.active_body_ledger.health.current <= 0.0 || o.status.on_die_started));
 }
 
 #[test]
@@ -415,12 +415,12 @@ fn authored_highlander_body_subclass_binds_floor_not_template_name() {
         .create_object("TreeActivePeer", Team::USA, glam::Vec3::new(200.0, 0.0, 0.0))
         .unwrap();
     hit(&mut owner, highlander, None, 10_000.0, DamageType::Flame, HostDeathType::Normal);
-    assert_eq!(owner.host_object(highlander).unwrap().health.current, 1.0);
+    assert_eq!(owner.host_object(highlander).unwrap().active_body_ledger.health.current, 1.0);
     assert!(!owner.host_object(highlander).unwrap().status.on_die_started);
     hit(&mut owner, highlander, None, 10_000.0, DamageType::Unresistable, HostDeathType::Detonated);
     let h = owner.host_object(highlander);
-    assert!(h.map_or(true, |o| o.health.current <= 0.0 || o.status.on_die_started));
+    assert!(h.map_or(true, |o| o.active_body_ledger.health.current <= 0.0 || o.status.on_die_started));
     hit(&mut owner, tree, None, 10_000.0, DamageType::Flame, HostDeathType::Normal);
     let t = owner.host_object(tree);
-    assert!(t.map_or(true, |o| o.health.current <= 0.0 || o.status.on_die_started));
+    assert!(t.map_or(true, |o| o.active_body_ledger.health.current <= 0.0 || o.status.on_die_started));
 }

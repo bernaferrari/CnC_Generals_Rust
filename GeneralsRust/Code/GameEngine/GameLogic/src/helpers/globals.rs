@@ -99,7 +99,7 @@ impl TheGlobalData {
     pub fn get_special_power_view_object_name(&self) -> String {
         let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
         let guard = data.read();
-        guard.special_power_view_object_name.clone()
+        guard.balance.special_power_view_object_name.clone()
     }
 
     /// Check if special powers use delay (matches C++ TheGlobalData->m_specialPowerUsesDelay)
@@ -107,14 +107,14 @@ impl TheGlobalData {
     pub fn get_special_power_uses_delay(&self) -> bool {
         let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
         let guard = data.read();
-        guard.special_power_uses_delay
+        guard.balance.special_power_uses_delay
     }
 
     pub fn solo_player_health_bonus(&self, player_type: usize, difficulty: usize) -> f32 {
         let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
         let guard = data.read();
         guard
-            .solo_player_health_bonus_for_difficulty
+            .balance.solo_player_health_bonus_for_difficulty
             .get(player_type)
             .and_then(|row| row.get(difficulty))
             .copied()
@@ -123,7 +123,7 @@ impl TheGlobalData {
 
     pub fn get_time_of_day(&self) -> TimeOfDay {
         let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
-        map_time_of_day(data.read().time_of_day)
+        map_time_of_day(data.read().lighting.time_of_day)
     }
 
     pub fn set_time_of_day(&self, value: TimeOfDay) {

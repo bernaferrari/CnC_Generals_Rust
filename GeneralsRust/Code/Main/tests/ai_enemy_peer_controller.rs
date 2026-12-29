@@ -57,9 +57,9 @@ fn selected_enemy(peer_is_skirmish: bool) -> Option<u32> {
     infantry.add_kind_of(KindOf::Infantry);
     let mut prerequisite = ProductionPrerequisite::new();
     prerequisite.add_unit_prereq("PeerBarracks".into(), false);
-    infantry.production_prerequisites.push(prerequisite);
-    world.templates.insert("PeerBarracks".into(), barracks);
-    world.templates.insert("PeerInfantry".into(), infantry);
+    infantry.construction.production_prerequisites.push(prerequisite);
+    world.definitions.templates.insert("PeerBarracks".into(), barracks);
+    world.definitions.templates.insert("PeerInfantry".into(), infantry);
 
     for (id, team, _position) in [
         (1, Team::USA, Vec3::ZERO),

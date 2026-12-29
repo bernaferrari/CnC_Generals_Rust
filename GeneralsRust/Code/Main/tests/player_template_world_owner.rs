@@ -602,9 +602,9 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
             .host_objects()
             .registered_values()
             .any(|object| {
-                object.template_name == "OwnedSite"
+                object.identity.template_name == "OwnedSite"
                     && object.owner_player_id == Some(1)
-                    && object.construction.builder_id == Some(owner_builder)
+                    && object.work.construction.builder_id == Some(owner_builder)
                     && object.status.under_construction
             })
     );
@@ -612,7 +612,7 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
         !build_peer
             .host_objects()
             .registered_values()
-            .any(|object| object.template_name == "OwnedSite")
+            .any(|object| object.identity.template_name == "OwnedSite")
     );
 
     // The same supply-center identity carries different typed SpawnBehavior
@@ -634,8 +634,8 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
         world
             .host_objects()
             .registered_values()
-            .filter(|object| object.producer_id == Some(producer))
-            .map(|object| object.template_name.clone())
+            .filter(|object| object.work.producer_id == Some(producer))
+            .map(|object| object.identity.template_name.clone())
             .collect::<Vec<_>>()
     };
     assert_eq!(children(&supply_owner, center), ["FirstCollector"]);
@@ -683,9 +683,9 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
         world
             .host_object_mut(carrier)
             .unwrap()
-            .occupants
+            .transit.occupants
             .push(rider);
-        world.host_object_mut(rider).unwrap().contained_by = Some(carrier);
+        world.host_object_mut(rider).unwrap().transit.contained_by = Some(carrier);
         (carrier, rider)
     };
     let (carrier, rider) = attach_rider(&mut visual_owner);

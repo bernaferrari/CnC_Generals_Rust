@@ -27,7 +27,7 @@ fn second_attack_starts_after_first_raid_finishes() {
     unit_t.set_health(100.0);
     unit_t.add_kind_of(KindOf::Infantry);
     unit_t.add_kind_of(KindOf::Attackable);
-    logic.templates.insert("Ai2Infantry".into(), unit_t);
+    logic.definitions.templates.insert("Ai2Infantry".into(), unit_t);
 
     let usa_unit = logic
         .create_object("Ai2Infantry", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -55,9 +55,9 @@ fn second_attack_starts_after_first_raid_finishes() {
     team.execute_actions = true;
     install_ready_roster(&mut logic, 1, &mut team);
     ai.team_ready_queue.push_back(team);
-    logic.ai_manager.ai_players.insert(1, ai);
+    logic.behavior.ai_manager.ai_players.insert(1, ai);
     logic.check_owned_ai_ready_teams(1);
-    let mut ai = logic.ai_manager.ai_players.remove(&1).unwrap();
+    let mut ai = logic.behavior.ai_manager.ai_players.remove(&1).unwrap();
     assert!(
         ai.team_ready_queue.is_empty(),
         "ready team must activate via setActive"
@@ -93,9 +93,9 @@ fn second_attack_starts_after_first_raid_finishes() {
     logic.host_object_mut(usa_unit).unwrap().unit_ai_runtime
         .set_guard_phase(Some(generals_sim::object::ai::GuardPhase::Idle));
     install_ready_roster(&mut logic, 1, ai.team_ready_queue.back_mut().unwrap());
-    logic.ai_manager.ai_players.insert(1, ai);
+    logic.behavior.ai_manager.ai_players.insert(1, ai);
     logic.check_owned_ai_ready_teams(1);
-    let ai = &logic.ai_manager.ai_players[&1];
+    let ai = &logic.behavior.ai_manager.ai_players[&1];
     assert!(
         ai.activity_count > first_count,
         "second ready team setActive still counts as activity"
@@ -122,13 +122,13 @@ fn evaluate_attack_opportunities_moves_scriptless_ready_team_on_known_enemy() {
     unit_t.set_health(100.0);
     unit_t.add_kind_of(KindOf::Infantry);
     unit_t.add_kind_of(KindOf::Attackable);
-    logic.templates.insert("Ai4Infantry".into(), unit_t);
+    logic.definitions.templates.insert("Ai4Infantry".into(), unit_t);
 
     let mut base_t = ThingTemplate::new("Ai4Hut");
     base_t.set_health(500.0);
     base_t.add_kind_of(KindOf::Structure);
     base_t.add_kind_of(KindOf::Attackable);
-    logic.templates.insert("Ai4Hut".into(), base_t);
+    logic.definitions.templates.insert("Ai4Hut".into(), base_t);
 
     let usa_unit = logic
         .create_object("Ai4Infantry", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -192,7 +192,7 @@ fn evaluate_attack_opportunities_stays_noop_without_team_or_enemy() {
     unit_t.set_health(100.0);
     unit_t.add_kind_of(KindOf::Infantry);
     unit_t.add_kind_of(KindOf::Attackable);
-    logic.templates.insert("Ai5Infantry".into(), unit_t);
+    logic.definitions.templates.insert("Ai5Infantry".into(), unit_t);
 
     let usa_unit = logic
         .create_object("Ai5Infantry", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -260,19 +260,19 @@ fn acquire_enemy_keeps_healthy_current_target() {
         .add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::FSBarracks)
         .set_health(1000.0);
-    logic.templates.insert("GLABarracks".into(), barracks);
+    logic.definitions.templates.insert("GLABarracks".into(), barracks);
     let mut rebel = crate::game_logic::ThingTemplate::new("GLAInfantryRebel");
     rebel
         .add_kind_of(crate::game_logic::KindOf::Infantry)
         .set_health(100.0);
-    logic.templates.insert("GLAInfantryRebel".into(), rebel);
+    logic.definitions.templates.insert("GLAInfantryRebel".into(), rebel);
     let mut china_cc = crate::game_logic::ThingTemplate::new("ChinaCommandCenter");
     china_cc
         .add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::CommandCenter)
         .set_health(5000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaCommandCenter".into(), china_cc);
 
     let _ = logic.create_object("GLABarracks", Team::GLA, Vec3::new(400.0, 0.0, 0.0));
@@ -301,10 +301,10 @@ fn enemy_check_deadline_is_a_logic_frame_with_immediate_first_check() {
     assert_eq!(ai.frame_to_check_enemy, 0);
     ai.update_enemy_assessment(&mut logic, 0.0);
     assert_eq!(ai.frame_to_check_enemy, 150, "first check is immediate");
-    logic.frame = 149;
+    logic.timing.frame = 149;
     ai.update_enemy_assessment(&mut logic, 4.97);
     assert_eq!(ai.frame_to_check_enemy, 150, "no check before the deadline");
-    logic.frame = 150;
+    logic.timing.frame = 150;
     ai.update_enemy_assessment(&mut logic, 5.0);
     assert_eq!(ai.frame_to_check_enemy, 300, "check fires at frame >= deadline");
 }

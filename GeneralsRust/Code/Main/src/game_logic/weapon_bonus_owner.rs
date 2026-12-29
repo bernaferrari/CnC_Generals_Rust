@@ -10,7 +10,7 @@ impl crate::game_logic::GameLogic {
     pub(crate) fn combat_bonus_baseline(
         &self,
     ) -> &game_engine::common::ini::ini_game_data::CombatBonusRules {
-        &self.combat_rules.combat_bonus_base
+        &self.rules.combat_rules.combat_bonus_base
     }
 
     fn install_combat_bonus_rules(
@@ -19,7 +19,7 @@ impl crate::game_logic::GameLogic {
     ) {
         self.admit_weapon_bonus_entries(&rules.weapon_entries);
         self.admit_solo_player_health_bonus_for_difficulty(rules.solo_health);
-        self.combat_rules.veterancy_health_bonus = rules.veterancy_health;
+        self.rules.combat_rules.veterancy_health_bonus = rules.veterancy_health;
     }
 
     /// Admit the application baseline before any Object uses these definitions.
@@ -32,11 +32,11 @@ impl crate::game_logic::GameLogic {
             "combat bonus admission requires an empty receiving world"
         );
         self.install_combat_bonus_rules(&rules);
-        self.combat_rules.combat_bonus_base = rules;
+        self.rules.combat_rules.combat_bonus_base = rules;
     }
 
     pub(crate) fn restore_combat_bonus_baseline(&mut self) {
-        let baseline = self.combat_rules.combat_bonus_base.clone();
+        let baseline = self.rules.combat_rules.combat_bonus_base.clone();
         self.install_combat_bonus_rules(&baseline);
     }
 
@@ -64,7 +64,7 @@ impl crate::game_logic::GameLogic {
         if !self.objects.registered_is_empty() {
             return Err("combat bonus map admission requires an empty receiving world".into());
         }
-        let mut rules = self.combat_rules.combat_bonus_base.clone();
+        let mut rules = self.rules.combat_rules.combat_bonus_base.clone();
         for source in sources {
             rules = rules.overlay_ini_text(source)?;
         }
@@ -77,7 +77,7 @@ impl crate::game_logic::GameLogic {
         &mut self,
         entries: &[game_engine::common::ini::ini_game_data::WeaponBonusEntry],
     ) {
-        self.combat_rules.solo_weapon_bonus_set = WeaponBonusSet::from_game_data_entries(entries);
+        self.rules.combat_rules.solo_weapon_bonus_set = WeaponBonusSet::from_game_data_entries(entries);
     }
 
     pub(crate) fn admit_solo_player_health_bonus_for_difficulty(
@@ -85,6 +85,6 @@ impl crate::game_logic::GameLogic {
         bonuses: [[f32; game_engine::common::global_data::DIFFICULTY_COUNT];
             game_engine::common::global_data::PLAYERTYPE_COUNT],
     ) {
-        self.combat_rules.solo_player_health_bonus_for_difficulty = bonuses;
+        self.rules.combat_rules.solo_player_health_bonus_for_difficulty = bonuses;
     }
 }

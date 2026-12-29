@@ -15,7 +15,7 @@ fn resolve_dozer_voice_task_complete(
     use game_engine::common::thing::thing_template::ThingTemplateAudioType as Audio;
 
     let event = template
-        .receiving_client_template
+        .draw.receiving_client_template
         .as_ref()?
         .audio_event(Audio::VoiceTaskComplete)?;
     let name = event.get_event_name();
@@ -27,7 +27,7 @@ impl GameLogic {
     pub fn unit_training(
         &self,
     ) -> &crate::game_logic::host_unit_training::HostUnitTrainingRegistry {
-        &self.upgrade_effects.unit_training
+        &self.behavior.upgrade_effects.unit_training
     }
 
     #[cfg(test)]
@@ -62,7 +62,7 @@ impl GameLogic {
                 return Ok(false);
             };
             (rule.affects_mask.bits(), rule.damage_type, rule.death_type)
-        } else if template.receiving_client_template.is_some() {
+        } else if template.draw.receiving_client_template.is_some() {
             // An admitted object with no receiving row must not consult the
             // process-global catalog (including a legacy pre-bound row).
             return Ok(false);
@@ -103,7 +103,7 @@ impl GameLogic {
     pub fn radar_notification_snapshot(
         &self,
     ) -> Vec<crate::game_logic::radar_notifications::RadarEntry> {
-        self.alerts.radar_notifications.snapshot()
+        self.mission.alerts.radar_notifications.snapshot()
     }
 
     pub fn queue_radar_message<S: Into<String>>(&mut self, message: S) {
@@ -135,8 +135,8 @@ impl GameLogic {
             timestamp: self.get_total_play_time(),
             kind,
         };
-        self.alerts.radar_notifications.push(entry.clone());
-        self.alerts.last_radar_event = Some(entry);
+        self.mission.alerts.radar_notifications.push(entry.clone());
+        self.mission.alerts.last_radar_event = Some(entry);
         // C++ W3DRadar.cpp:546-576: the `RadarEvent` chirp is not a queue-time
         // cue. It plays exactly once per radar event on the first visible draw
         // (`soundPlayed`, suppressed for beacons) inside `drawEvents`, which the
@@ -158,7 +158,7 @@ impl GameLogic {
     #[cfg(test)]
     /// Last radar message text.
     pub fn last_radar_message_text(&self) -> Option<&str> {
-        self.alerts.last_radar_event.as_ref().map(|e| e.text.as_str())
+        self.mission.alerts.last_radar_event.as_ref().map(|e| e.text.as_str())
     }
 
     /// C++ Object::isLocallyControlled — controlling player is local, not faction Team.
@@ -204,7 +204,7 @@ impl GameLogic {
             .get(&victim_id)
             .map(|o| o.get_position())
             .unwrap_or(glam::Vec3::ZERO);
-        let frame = self.frame;
+        let frame = self.timing.frame;
         // Host world uses Y-up; C++ Coord3D.z is height → map to .y.
         let add = HostMoneyFloatingText {
             text: format!("+${amount}"),
@@ -230,9 +230,9 @@ impl GameLogic {
             crate_id: victim_id,
             picker_id: saboteur_id,
         };
-        self.income.host_money_crates.record_money_floating_text(add);
-        self.income.host_money_crates.record_money_floating_text(lose);
-        self.unit_abilities.saboteur.record_cash_floating_texts();
+        self.economy.income.host_money_crates.record_money_floating_text(add);
+        self.economy.income.host_money_crates.record_money_floating_text(lose);
+        self.special_ops.unit_abilities.saboteur.record_cash_floating_texts();
     }
 
     pub fn do_sabotage_feedback_fx(
@@ -261,9 +261,9 @@ impl GameLogic {
         }
         if let Some(obj) = self.objects.get_mut(&victim_id) {
             obj.flash_as_selected();
-            self.unit_abilities.saboteur.record_flash_as_selected();
+            self.special_ops.unit_abilities.saboteur.record_flash_as_selected();
         }
-        self.unit_abilities.saboteur.record_feedback_fx();
+        self.special_ops.unit_abilities.saboteur.record_feedback_fx();
     }
 
     /// C++ TheEva->setShouldPlay(EVA_BuildingBeingStolen) when capture prep starts.
@@ -333,7 +333,7 @@ impl GameLogic {
         let kind = obj
             .thing()
             .template
-            .special_power_modules
+            .powers.special_power_modules
             .iter()
             .filter(|module| module.public_timer)
             .filter_map(|module| module.command_power.as_ref())
@@ -350,7 +350,7 @@ impl GameLogic {
         let kind = obj
             .thing()
             .template
-            .special_power_modules
+            .powers.special_power_modules
             .iter()
             .find(|module| module.public_timer && module.source_index == module_index)
             .and_then(|module| module.command_power.as_ref())
@@ -462,11 +462,11 @@ impl GameLogic {
         }
         self.feedback.eva_announcements
             .request(generals_sim::eva::EvaEvent::BeaconDetected);
-        self.alerts.eva_beacon_detected = self.alerts.eva_beacon_detected.saturating_add(1);
+        self.mission.alerts.eva_beacon_detected = self.mission.alerts.eva_beacon_detected.saturating_add(1);
     }
 
     pub fn eva_beacon_detected_count(&self) -> u32 {
-        self.alerts.eva_beacon_detected
+        self.mission.alerts.eva_beacon_detected
     }
 
     #[cfg(test)]
@@ -500,9 +500,9 @@ impl GameLogic {
             return;
         }
         let event = if want_own {
-            obj.thing().template.stealth_own_detection_eva.as_deref()
+            obj.thing().template.stealth.stealth_own_detection_eva.as_deref()
         } else {
-            obj.thing().template.stealth_enemy_detection_eva.as_deref()
+            obj.thing().template.stealth.stealth_enemy_detection_eva.as_deref()
         };
         let Some(event) = event else {
             return;
@@ -585,7 +585,7 @@ impl GameLogic {
             return;
         };
         let owner_team = self
-            .players
+            .roster.players
             .get(&owner_player_id)
             .map(|player| player.team)
             .unwrap_or(Team::Neutral);
@@ -633,7 +633,7 @@ impl GameLogic {
     /// Global `m_superweaponHiddenByScript` is draw-only — do not consult
     /// `script_superweapon_display_enabled` here.
     fn eva_superweapon_ready_timer_hidden(&mut self, source_id: ObjectId) -> bool {
-        if self.script_hud.script_superweapon_hidden_objects.contains(&source_id) {
+        if self.mission.script_hud.script_superweapon_hidden_objects.contains(&source_id) {
             return true;
         }
         self.latch_eva_superweapon_science_hidden(source_id)
@@ -642,21 +642,21 @@ impl GameLogic {
     /// C++ SuperweaponInfo::m_hiddenByScience is captured at addSuperweapon
     /// (InGameUI.cpp:559) and never cleared (srj :568-570).
     fn latch_eva_superweapon_science_hidden(&mut self, source_id: ObjectId) -> bool {
-        if let Some(&hidden) = self.script_hud.eva_superweapon_science_hidden.get(&source_id) {
+        if let Some(&hidden) = self.mission.script_hud.eva_superweapon_science_hidden.get(&source_id) {
             return hidden;
         }
         if !self.objects.contains_key(&source_id) {
             return false;
         }
         let hidden = self.compute_eva_hidden_by_science_now(source_id);
-        self.script_hud.eva_superweapon_science_hidden
+        self.mission.script_hud.eva_superweapon_science_hidden
             .insert(source_id, hidden);
         hidden
     }
 
     #[cfg(test)]
     fn eva_science_hidden_latched(&self, source_id: ObjectId) -> bool {
-        self.script_hud.eva_superweapon_science_hidden
+        self.mission.script_hud.eva_superweapon_science_hidden
             .get(&source_id)
             .copied()
             .unwrap_or(false)
@@ -664,10 +664,10 @@ impl GameLogic {
 
     #[cfg(test)]
     fn clear_eva_science_hidden_latch(&mut self, source_id: ObjectId) {
-        self.script_hud.eva_superweapon_science_hidden.remove(&source_id);
+        self.mission.script_hud.eva_superweapon_science_hidden.remove(&source_id);
         if let Some(obj) = self.objects.get_mut(&source_id) {
-            obj.special_powers.authored_public_timer_registered.clear();
-            obj.special_powers.authored_public_timer_hidden_by_science.clear();
+            obj.abilities.special_powers.authored_public_timer_registered.clear();
+            obj.abilities.special_powers.authored_public_timer_hidden_by_science.clear();
         }
     }
 
@@ -676,7 +676,7 @@ impl GameLogic {
         source_id: ObjectId,
         module_index: u32,
     ) -> bool {
-        if self.script_hud.script_superweapon_hidden_objects.contains(&source_id) {
+        if self.mission.script_hud.script_superweapon_hidden_objects.contains(&source_id) {
             return true;
         }
         self.latch_eva_superweapon_science_hidden_for_module(source_id, module_index)
@@ -690,16 +690,16 @@ impl GameLogic {
         let Some(obj) = self.objects.get(&source_id) else {
             return false;
         };
-        if obj.special_powers.authored_public_timer_registered.contains(&module_index) {
+        if obj.abilities.special_powers.authored_public_timer_registered.contains(&module_index) {
             return obj
-                .special_powers.authored_public_timer_hidden_by_science
+                .abilities.special_powers.authored_public_timer_hidden_by_science
                 .contains(&module_index);
         }
         let hidden = self.compute_eva_hidden_by_science_for_module_now(source_id, module_index);
         if let Some(obj) = self.objects.get_mut(&source_id) {
-            obj.special_powers.authored_public_timer_registered.insert(module_index);
+            obj.abilities.special_powers.authored_public_timer_registered.insert(module_index);
             if hidden {
-                obj.special_powers.authored_public_timer_hidden_by_science
+                obj.abilities.special_powers.authored_public_timer_hidden_by_science
                     .insert(module_index);
             }
         }
@@ -717,7 +717,7 @@ impl GameLogic {
         let required = obj
             .thing()
             .template
-            .special_power_modules
+            .powers.special_power_modules
             .iter()
             .find(|module| module.public_timer && module.source_index == module_index)
             .and_then(|module| {
@@ -734,7 +734,7 @@ impl GameLogic {
         let Some(req) = required else {
             return false;
         };
-        match obj.owner_player_id.and_then(|id| self.players.get(&id)) {
+        match obj.owner_player_id.and_then(|id| self.roster.players.get(&id)) {
             Some(player) => !player.has_unlocked_science(req),
             None => true,
         }
@@ -747,7 +747,7 @@ impl GameLogic {
         let required = obj
             .thing()
             .template
-            .special_power_modules
+            .powers.special_power_modules
             .iter()
             .filter(|module| module.public_timer)
             .filter(|module| {
@@ -771,7 +771,7 @@ impl GameLogic {
         let Some(req) = required else {
             return false;
         };
-        match obj.owner_player_id.and_then(|id| self.players.get(&id)) {
+        match obj.owner_player_id.and_then(|id| self.roster.players.get(&id)) {
             Some(player) => !player.has_unlocked_science(req),
             None => true,
         }
@@ -785,7 +785,7 @@ impl GameLogic {
                 let is_owner = obj.owner_player_id == Some(owner_player_id);
                 obj.thing()
                     .template
-                    .special_power_modules
+                    .powers.special_power_modules
                     .iter()
                     .filter(move |module| {
                         is_owner
@@ -843,7 +843,7 @@ impl GameLogic {
             return;
         };
         let owner_team = self
-            .players
+            .roster.players
             .get(&owner_player_id)
             .map(|player| player.team)
             .unwrap_or(Team::Neutral);
@@ -951,10 +951,10 @@ impl GameLogic {
         }
         let owner_id = self.player_owner_for_host_object(obj);
         // C++ SpecialPowerCreate walks every getSpecialPower() behavior — not a type whitelist.
-        let modules: Vec<_> = obj.thing().template.special_power_modules.clone();
+        let modules: Vec<_> = obj.thing().template.powers.special_power_modules.clone();
         let hidden_indices: std::collections::HashSet<u32> = modules.iter()
             .filter(|module| module.required_science.as_deref().is_some_and(|science|
-                !owner_id.and_then(|id| self.players.get(&id)).is_some_and(|p| p.has_unlocked_science(science))))
+                !owner_id.and_then(|id| self.roster.players.get(&id)).is_some_and(|p| p.has_unlocked_science(science))))
             .map(|module| module.source_index).collect();
         if modules.is_empty() {
             return;
@@ -967,11 +967,11 @@ impl GameLogic {
         // SpecialPowerCreate module never run this residual, so hand-built /
         // map-spawned fixtures stay ready instead of silently arming a reload.
         let mut shared_ready = Vec::new();
-        if obj.thing().template.has_special_power_create {
+        if obj.thing().template.modules.has_special_power_create {
             if let Some(obj) = self.objects.get_mut(&structure_id) {
                 let register_public = owner_id.is_some() && obj.is_kind_of(KindOf::Structure);
                 for module in modules.iter() {
-                    let state = obj.special_powers.authored_special_power_timers.entry(module.source_index).or_default();
+                    let state = obj.abilities.special_powers.authored_special_power_timers.entry(module.source_index).or_default();
                     if module.shared_n_sync {
                         shared_ready.push(module.special_power_template.to_ascii_lowercase());
                         state.0 = 0.0;
@@ -982,23 +982,23 @@ impl GameLogic {
                         state.1 = state.1.saturating_add(1);
                     }
                     if module.public_timer && register_public
-                        && obj.special_powers.authored_public_timer_registered.insert(module.source_index)
+                        && obj.abilities.special_powers.authored_public_timer_registered.insert(module.source_index)
                         && hidden_indices.contains(&module.source_index) {
-                        obj.special_powers.authored_public_timer_hidden_by_science.insert(module.source_index);
+                        obj.abilities.special_powers.authored_public_timer_hidden_by_science.insert(module.source_index);
                     }
                 }
                 obj.refresh_special_power_aggregate_cooldown();
             }
         }
         if let Some(player_id) = owner_id {
-            if let Some(player) = self.players.get_mut(&player_id) {
+            if let Some(player) = self.roster.players.get_mut(&player_id) {
                 for template in shared_ready {
                     player.authored_special_power_timers.insert(template, 0.0);
                 }
             }
         }
         let _ = self
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .reset_timers_for_source_object(structure_id);
         let _ = self.latch_eva_superweapon_science_hidden(structure_id);
         for module in modules.iter().filter(|m| m.public_timer) {
@@ -1037,7 +1037,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let Some(birth) = self.objects.get(&structure_id)
-            .map(|object| std::sync::Arc::downgrade(&object.visual_draw_identity_token))
+            .map(|object| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
         else {
             return;
         };
@@ -1063,7 +1063,7 @@ impl GameLogic {
         let Some(obj) = self.objects.get(&structure_id) else {
             return;
         };
-        let structure_birth = std::sync::Arc::downgrade(&obj.visual_draw_identity_token);
+        let structure_birth = std::sync::Arc::downgrade(&obj.display.visual_draw_identity_token);
         // Object::updateUpgradeModules never runs for construction or an
         // object already marked destroyed, even if it is still in a Team.
         if obj.under_construction_status() || obj.status.destroyed {
@@ -1073,7 +1073,7 @@ impl GameLogic {
             return;
         };
         let upgrades: Vec<String> = self
-            .players
+            .roster.players
             .get(&player_id)
             .map(|player| {
                 let mut names: Vec<String> = player.completed_upgrades.iter().cloned().collect();
@@ -1265,7 +1265,7 @@ impl GameLogic {
         let pos = unit.get_position();
         let local = self
             .local_player_id()
-            .and_then(|id| self.players.get(&id))
+            .and_then(|id| self.roster.players.get(&id))
             .is_some_and(|p| p.is_alive && p.team == team);
         // C++ getVoiceCreated() — authored Voice.ini name, not the slot token.
         if let Some(event) = crate::game_logic::audio_dispatch_impl::resolve_receiving_unit_voice(
@@ -1299,15 +1299,15 @@ impl GameLogic {
                 return;
             }
             let is_producing = obj
-                .building_data
+                .work.building_data
                 .as_ref()
                 .is_some_and(|b| !b.production_queue.is_empty());
             if !is_producing && !obj.can_construct() && (obj.model_condition_bits & ac_mask) == 0 {
                 return;
             }
-            let is_dozer_building = (obj.dozer_tasks.action_is_running(DozerTask::Build)
-                && obj.dozer_tasks.build_sub_task == DozerBuildSubTask::DoBuildAtDock)
-                || obj.dozer_tasks.action_is_running(DozerTask::Repair);
+            let is_dozer_building = (obj.work.dozer_tasks.action_is_running(DozerTask::Build)
+                && obj.work.dozer_tasks.build_sub_task == DozerBuildSubTask::DoBuildAtDock)
+                || obj.work.dozer_tasks.action_is_running(DozerTask::Repair);
             let want = is_dozer_building || is_producing;
             obj.set_actively_constructing(want);
         });
@@ -1341,7 +1341,7 @@ impl GameLogic {
                 object.apply_kill_pilot_unmanned_at_frame(
                     &mut self.feedback.health_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    self.frame,
+                    self.timing.frame,
                 );
             }
         }
@@ -1356,8 +1356,8 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         let Some(object) = self.objects.get(&vehicle_id) else { return Ok(false) };
-        let birth = std::sync::Arc::downgrade(&object.visual_draw_identity_token);
-        if let Some(source) = object.damage.last_damage_source.filter(|id| self.objects.get(id).is_some()) {
+        let birth = std::sync::Arc::downgrade(&object.display.visual_draw_identity_token);
+        if let Some(source) = object.condition.damage.last_damage_source.filter(|id| self.objects.get(id).is_some()) {
             self.score_the_kill_experience_with_effects_and_interpreter(
                 source, vehicle_id, None, effects,
             )?;
@@ -1387,7 +1387,7 @@ impl GameLogic {
         energy_bonus: i32,
         has_power_plant_update: bool,
     ) -> bool {
-        if !self.objects.get(&object_id).is_some_and(|obj| obj.production.overcharge_enabled) {
+        if !self.objects.get(&object_id).is_some_and(|obj| obj.work.production.overcharge_enabled) {
             return false;
         }
         if has_power_plant_update {
@@ -1411,9 +1411,9 @@ impl GameLogic {
             self.objects.get(&object_id).and_then(|obj| {
                 (obj.is_alive() && obj.thing().template.supports_overcharge()).then(|| {
                     (
-                        obj.thing().template.energy_bonus.unwrap_or(0),
-                        obj.thing().template.power_plant_update.is_some(),
-                        obj.production.overcharge_enabled,
+                        obj.thing().template.power_plant.energy_bonus.unwrap_or(0),
+                        obj.thing().template.power_plant.power_plant_update.is_some(),
+                        obj.work.production.overcharge_enabled,
                     )
                 })
             })
@@ -1458,17 +1458,17 @@ impl GameLogic {
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, object)| object.production.overcharge_enabled)
+            .filter(|(_, object)| object.work.production.overcharge_enabled)
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
             let Some((behavior, energy_bonus, has_power_plant_update)) =
                 self.objects.get(&id).and_then(|obj| {
-                    obj.thing().template.overcharge_behavior.map(|behavior| {
+                    obj.thing().template.power_plant.overcharge_behavior.map(|behavior| {
                         (
                             behavior,
-                            obj.thing().template.energy_bonus.unwrap_or(0),
-                            obj.thing().template.power_plant_update.is_some(),
+                            obj.thing().template.power_plant.energy_bonus.unwrap_or(0),
+                            obj.thing().template.power_plant.power_plant_update.is_some(),
                         )
                     })
                 })
@@ -1490,7 +1490,7 @@ impl GameLogic {
                 } else {
                     // C++ reads BodyModule::getMaxHealth directly; do not
                     // synthesize a 1 HP minimum for malformed/zero-body data.
-                    let max_health = obj.max_health.max(0.0);
+                    let max_health = obj.active_body_ledger.max_health.max(0.0);
                     // C++ computes this once per 30 Hz logic frame.  This
                     // host receives seconds, so the equivalent is max × rate
                     // × dt and retains the parsed per-template rate.
@@ -1508,8 +1508,8 @@ impl GameLogic {
                         continue;
                     };
                     (
-                        !obj.is_alive() || obj.health.current <= 0.0,
-                        obj.health.current
+                        !obj.is_alive() || obj.active_body_ledger.health.current <= 0.0,
+                        obj.active_body_ledger.health.current
                             < max_health * behavior.not_allowed_when_health_below_percent,
                     )
                 }
@@ -1576,18 +1576,18 @@ impl GameLogic {
         if self
             .objects
             .get(&structure_id)
-            .is_some_and(|object| object.construction.power_admitted)
+            .is_some_and(|object| object.work.construction.power_admitted)
         {
             return Ok(());
         }
         let Some(object) = self.objects.get(&structure_id) else {
             return Ok(());
         };
-        let birth = std::sync::Arc::clone(&object.visual_draw_identity_token);
-        let builder = source_builder.or(object.construction.builder_id).and_then(|id| {
+        let birth = std::sync::Arc::clone(&object.display.visual_draw_identity_token);
+        let builder = source_builder.or(object.work.construction.builder_id).and_then(|id| {
             self.objects
                 .get(&id)
-                .map(|actor| (id, std::sync::Arc::clone(&actor.visual_draw_identity_token)))
+                .map(|actor| (id, std::sync::Arc::clone(&actor.display.visual_draw_identity_token)))
         });
         if source_builder.is_some() && builder.is_none() {
             return Err(generals_sim::GameLogicError::Configuration(
@@ -1596,10 +1596,10 @@ impl GameLogic {
         }
         let stable = |world: &GameLogic| -> generals_sim::GameLogicResult<()> {
             if !world.objects.get(&structure_id).is_some_and(|object| {
-                std::sync::Arc::ptr_eq(&birth, &object.visual_draw_identity_token)
+                std::sync::Arc::ptr_eq(&birth, &object.display.visual_draw_identity_token)
             }) || builder.as_ref().is_some_and(|(id, birth)| {
                 !world.objects.get(id).is_some_and(|actor| {
-                    std::sync::Arc::ptr_eq(birth, &actor.visual_draw_identity_token)
+                    std::sync::Arc::ptr_eq(birth, &actor.display.visual_draw_identity_token)
                 })
             }) {
                 return Err(generals_sim::GameLogicError::Configuration(
@@ -1609,7 +1609,7 @@ impl GameLogic {
             Ok(())
         };
         // Complete the inline status callback before model/player/Create callbacks.
-        let now = self.frame.max(1);
+        let now = self.timing.frame.max(1);
         self.set_object_under_construction_with_effects(structure_id, false, ui);
         stable(self)?;
         if let Some(object) = self.objects.get_mut(&structure_id) {
@@ -1621,7 +1621,7 @@ impl GameLogic {
         };
         obj.status.reconstructing = false;
         obj.clear_under_construction_model_conditions();
-        obj.construction.percent = 1.0;
+        obj.work.construction.percent = 1.0;
         // Setting COMPLETE refreshes damage visuals from canonical body HP,
         // after construction model flags have been cleared (CPP544-559).
         obj.set_construction_complete_condition_at(now);
@@ -1629,7 +1629,7 @@ impl GameLogic {
         let rebuilding = builder
             .as_ref()
             .and_then(|(id, _)| self.objects.get(id))
-            .is_some_and(|actor| actor.dozer_tasks.construct_is_rebuild);
+            .is_some_and(|actor| actor.work.dozer_tasks.construct_is_rebuild);
         let owner_and_rebuild = self
             .objects
             .get(&structure_id)
@@ -1653,11 +1653,11 @@ impl GameLogic {
                     crate::game_logic::host_radar_stealth_vision::live_object_kind_of_cpp_mask(
                         object.thing().template.kind_of.iter(),
                     );
-                let tunnel = object.passengers.is_tunnel_network;
-                if let Some(player) = self.players.get_mut(&owner) {
+                let tunnel = object.transit.passengers.is_tunnel_network;
+                if let Some(player) = self.roster.players.get_mut(&owner) {
                     player
                         .academy_stats
-                        .record_production_at(mask, tunnel, self.frame);
+                        .record_production_at(mask, tunnel, self.timing.frame);
                 }
             }
         }
@@ -1672,7 +1672,7 @@ impl GameLogic {
             let arm_recharge: Vec<(crate::command_system::SpecialPowerType, u32)> = obj
                 .thing()
                 .template
-                .special_power_modules
+                .powers.special_power_modules
                 .iter()
                 .filter(|module| !module.starts_paused && !module.shared_n_sync)
                 .filter_map(|module| {
@@ -1717,16 +1717,16 @@ impl GameLogic {
             // C++ getTemplate()->getDisplayName(); the unauthored default
             // (the template name) counts as empty.
             Some(object.get_template().display_name.clone())
-                .filter(|label| !label.is_empty() && label != &object.template_name)
+                .filter(|label| !label.is_empty() && label != &object.identity.template_name)
                 .unwrap_or_default(),
         );
-        let template_name = object.template_name.clone();
+        let template_name = object.identity.template_name.clone();
         let local = builder
             .as_ref()
             .map(|(id, _)| self.is_object_locally_controlled(*id))
             .unwrap_or_else(|| {
                 self.local_player_id()
-                    .and_then(|id| self.players.get(&id))
+                    .and_then(|id| self.roster.players.get(&id))
                     .is_some_and(|p| p.is_alive && p.team == team)
             });
         if !local {

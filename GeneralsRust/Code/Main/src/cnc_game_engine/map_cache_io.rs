@@ -148,7 +148,7 @@ impl CnCGameEngine {
         &mut self,
     ) -> Arc<Mutex<game_client::map_util::MapCache>> {
         let inputs = {
-            let recorder = self.game_logic.replay_pending.recorder_owned();
+            let recorder = self.game_logic.timing.replay_pending.recorder_owned();
             recorder
                 .owner_inputs()
                 .expect("receiving Recorder inputs")
@@ -161,13 +161,13 @@ impl CnCGameEngine {
             .join("Maps")
             .to_string_lossy()
             .into_owned();
-        let text_store = self.game_client.ensure_game_text_store();
+        let text_store = self.control.game_client.ensure_game_text_store();
         let text_lookup: game_client::map_util::MapCacheTextLookup =
             std::sync::Arc::new(move |tag| write_or_recover(&text_store).fetch_csf_owned(tag));
-        let build_map_cache = self.command_line.options.contains_key("buildmapcache")
-            || self.command_line.options.contains_key("buildcache");
-        let application_assets = std::sync::Arc::clone(&self.application_assets);
-        self.game_client.ensure_map_cache_manager_with(|| {
+        let build_map_cache = self.application.command_line.options.contains_key("buildmapcache")
+            || self.application.command_line.options.contains_key("buildcache");
+        let application_assets = std::sync::Arc::clone(&self.application.application_assets);
+        self.control.game_client.ensure_map_cache_manager_with(|| {
             game_client::map_util::MapCache::new_owned_with_policy(
                 game_client::map_util::MapCachePolicy {
                     map_dir: "Maps".into(),

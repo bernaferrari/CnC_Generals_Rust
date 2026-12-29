@@ -70,7 +70,7 @@ fn mounted_campaign_factory_lookup_uses_preplaced_rows_and_clears_only_visited_c
             // base AI controller. Supply the receiving controller here;
             // the real map loader must build its factory rows.
             world
-                .ai_manager
+                .behavior.ai_manager
                 .add_ai_player(2, Team::USA, AIDifficulty::Medium);
             assert!(world.load_map(map.to_str().unwrap()));
             assert_eq!(
@@ -78,13 +78,13 @@ fn mounted_campaign_factory_lookup_uses_preplaced_rows_and_clears_only_visited_c
                 Some("Commander")
             );
             assert!(world.get_player(2).unwrap().map_side.build_list.is_empty());
-            let mut ai = world.ai_manager.ai_players.remove(&2).unwrap();
+            let mut ai = world.behavior.ai_manager.ai_players.remove(&2).unwrap();
             let factories: Vec<_> = world
                 .host_objects()
                 .registered_values()
                 .rev()
                 .filter_map(|object| {
-                    (object.owner_player_id == Some(2) && object.template_name == "AmericaBarracks")
+                    (object.owner_player_id == Some(2) && object.identity.template_name == "AmericaBarracks")
                         .then_some(object.id)
                 })
                 .collect();
@@ -127,7 +127,7 @@ fn mounted_campaign_factory_lookup_uses_preplaced_rows_and_clears_only_visited_c
             world
                 .host_object_mut(middle)
                 .unwrap()
-                .building_data
+                .work.building_data
                 .as_mut()
                 .unwrap()
                 .production_queue
@@ -234,19 +234,19 @@ fn callback_world_with(content: &[crate::fixture_content::FixtureObject]) -> Gam
         world.add_player(player);
         world.add_ai_opponent(id, Team::USA, AIDifficulty::Medium);
         world.get_player_mut(id).unwrap().set_can_build_units(true);
-        let ai = world.ai_manager.ai_players.get_mut(&id).unwrap();
+        let ai = world.behavior.ai_manager.ai_players.get_mut(&id).unwrap();
         ai.building_queue.clear();
         ai.next_building_time = 100_000.0;
         ai.next_team_time = 100_000.0;
         ai.next_team_queue_time = 100_000.0;
     }
-    world.ai_manager.ai_players.get_mut(&2).unwrap().is_active = false;
+    world.behavior.ai_manager.ai_players.get_mut(&2).unwrap().is_active = false;
     let mut infantry = ThingTemplate::new("AmericaInfantryRanger");
     infantry.add_kind_of(KindOf::Infantry);
-    world.templates.insert(infantry.name.clone(), infantry);
+    world.definitions.templates.insert(infantry.name.clone(), infantry);
     let mut factory = ThingTemplate::new("AmericaBarracks");
     factory.add_kind_of(KindOf::Structure);
-    world.templates.insert(factory.name.clone(), factory);
+    world.definitions.templates.insert(factory.name.clone(), factory);
     for id in [1, 2] {
         world
             .create_object_for_player("AmericaBarracks", id, Vec3::ZERO)
@@ -279,7 +279,7 @@ fn callback_world_with(content: &[crate::fixture_content::FixtureObject]) -> Gam
         .write()
         .unwrap()
         .add_member(unit.0);
-    world.host_object_mut(unit).unwrap().team_instance_name = "Parent".into();
+    world.host_object_mut(unit).unwrap().identity.team_instance_name = "Parent".into();
     let mut order = AIWorkOrder::new("AmericaInfantryRanger".into(), 2, 100);
     order.num_completed = 1;
     order.observed_unit_ids.push(unit);
@@ -287,7 +287,7 @@ fn callback_world_with(content: &[crate::fixture_content::FixtureObject]) -> Gam
     parent.team_id = Some(parent_id);
     parent.execute_actions = true;
     world
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&1)
         .unwrap()
@@ -336,24 +336,24 @@ fn actual_ai_pass_accepts_nested_current_and_peer_team_builds_immediately() {
     let mut world = callback_world();
     AIManager::update_owned(&mut world, 0.0);
     assert!(
-        world.ai_manager.ai_players[&1]
+        world.behavior.ai_manager.ai_players[&1]
             .team_queue
             .iter()
             .any(|n| n.name == "Child")
     );
     assert!(
-        world.ai_manager.ai_players[&2]
+        world.behavior.ai_manager.ai_players[&2]
             .team_queue
             .iter()
             .any(|n| n.name == "PeerChild")
     );
-    assert_eq!(world.ai_manager.ai_players[&2].next_team_queue_time, 0.0);
+    assert_eq!(world.behavior.ai_manager.ai_players[&2].next_team_queue_time, 0.0);
     assert_eq!(
         world.peek_new_script_messages(),
         vec!["nested:current-and-peer"; 4]
     );
     assert!(world.script_interpreter().is_some());
-    assert_eq!(world.ai_manager.ai_players.len(), 2);
+    assert_eq!(world.behavior.ai_manager.ai_players.len(), 2);
 }
 
 #[test]
@@ -427,7 +427,7 @@ fn failed_reentrant_create_callback_keeps_receipt_and_queue_retry_does_not_recre
         let child_id = child.read().unwrap().get_id();
         (child_id, child)
     };
-    let ai = &world.ai_manager.ai_players[&1];
+    let ai = &world.behavior.ai_manager.ai_players[&1];
     assert_eq!(
         ai.team_queue
             .iter()
@@ -452,7 +452,7 @@ fn failed_reentrant_create_callback_keeps_receipt_and_queue_retry_does_not_recre
     // The production queue processor is the retry boundary. It must keep
     // the completed callback receipt and must not enter the legacy binder.
     world
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&1)
         .unwrap()
@@ -484,7 +484,7 @@ fn failed_reentrant_create_callback_keeps_receipt_and_queue_retry_does_not_recre
         1
     );
     assert_eq!(
-        world.ai_manager.ai_players[&1]
+        world.behavior.ai_manager.ai_players[&1]
             .team_queue
             .iter()
             .filter(|node| node.name == "Child")
@@ -501,19 +501,19 @@ fn automatic_military_selection_runs_owned_condition_and_nested_build_immediatel
     world
         .create_object_for_player("AmericaBarracks", 1, Vec3::new(80.0, 0.0, 0.0))
         .unwrap();
-    let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+    let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
     ai.next_team_queue_time = 0.0;
     ai.next_team_time = 0.0;
     let data = AiDataView::from_world(&world);
     world.update_owned_ai_military(1, 0.0, &data);
     assert!(
-        world.ai_manager.ai_players[&1]
+        world.behavior.ai_manager.ai_players[&1]
             .team_queue
             .iter()
             .any(|q| q.name == "Child")
     );
     assert!(
-        world.ai_manager.ai_players[&2]
+        world.behavior.ai_manager.ai_players[&2]
             .team_queue
             .iter()
             .any(|q| q.name == "PeerChild")
@@ -522,9 +522,9 @@ fn automatic_military_selection_runs_owned_condition_and_nested_build_immediatel
         world.peek_new_script_messages(),
         vec!["nested:current-and-peer"; 4]
     );
-    assert!(world.ai_manager.ai_players[&1].next_team_time > 0.0);
+    assert!(world.behavior.ai_manager.ai_players[&1].next_team_time > 0.0);
     assert!(
-        world.ai_manager.ai_players[&1].production_condition_states["Child"]
+        world.behavior.ai_manager.ai_players[&1].production_condition_states["Child"]
             .script
             .is_some()
     );
@@ -550,7 +550,7 @@ fn ordinary_team_cadence_pauses_and_selects_with_the_signed_clock() {
         frame_last_building_built: 0,
         bridge_timer: 0,
     };
-    let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+    let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
     ai.ordinary_timing = Some(initial);
     ai.set_team_delay_seconds(-3);
     let initial = ai.ordinary_timing.unwrap();
@@ -563,7 +563,7 @@ fn ordinary_team_cadence_pauses_and_selects_with_the_signed_clock() {
         ));
     }
     world
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&2)
         .unwrap()
@@ -571,24 +571,24 @@ fn ordinary_team_cadence_pauses_and_selects_with_the_signed_clock() {
         team_delay: 77,
         ..initial
     });
-    let mut definitions = world.map_definitions.ai_definitions.data().clone();
+    let mut definitions = world.definitions.map_definitions.ai_definitions.data().clone();
     definitions.resources_poor = 0;
     definitions.resources_wealthy = 7_000;
     definitions.team_wealthy_mod = 2.0;
     world.set_ai_definition_base(definitions);
-    world.frame = (1 << 24) + 1;
+    world.timing.frame = (1 << 24) + 1;
     let data = AiDataView::from_world(&world);
 
     world.get_player_mut(1).unwrap().set_can_build_units(false);
     tick_ordinary_team(&mut world, &data);
-    let ai = &world.ai_manager.ai_players[&1];
+    let ai = &world.behavior.ai_manager.ai_players[&1];
     assert_eq!(ai.ordinary_timing, Some(initial));
     assert_eq!(ai.team_queue.len(), 3);
     assert_eq!(ai.team_queue[0].work_orders[0].factory_id, None);
 
     world.get_player_mut(1).unwrap().set_can_build_units(true);
     tick_ordinary_team(&mut world, &data);
-    let ai = &world.ai_manager.ai_players[&1];
+    let ai = &world.behavior.ai_manager.ai_players[&1];
     assert_eq!(
         ai.ordinary_timing,
         Some(OrdinaryAiTiming {
@@ -601,7 +601,7 @@ fn ordinary_team_cadence_pauses_and_selects_with_the_signed_clock() {
     assert!(ai.team_queue[0].work_orders[0].factory_id.is_some());
 
     tick_ordinary_team(&mut world, &data);
-    let ai = &world.ai_manager.ai_players[&1];
+    let ai = &world.behavior.ai_manager.ai_players[&1];
     assert_eq!(
         ai.ordinary_timing,
         Some(OrdinaryAiTiming {
@@ -615,11 +615,11 @@ fn ordinary_team_cadence_pauses_and_selects_with_the_signed_clock() {
         .iter()
         .find(|node| node.name == "Child")
         .unwrap();
-    assert_eq!(child.frame_started, world.frame);
+    assert_eq!(child.frame_started, world.timing.frame);
     assert!(child.work_orders[0].factory_id.is_some());
     assert_eq!(ai.next_team_time, 100_000.0);
     assert_eq!(ai.next_team_queue_time, 100_000.0);
-    let peer = &world.ai_manager.ai_players[&2];
+    let peer = &world.behavior.ai_manager.ai_players[&2];
     assert!(peer.team_queue.iter().any(|node| node.name == "PeerChild"));
     assert_eq!(peer.ordinary_timing.unwrap().team_delay, 0);
     assert_eq!(peer.ordinary_timing.unwrap().team_timer, 2);
@@ -627,11 +627,11 @@ fn ordinary_team_cadence_pauses_and_selects_with_the_signed_clock() {
 }
 
 fn tick_ordinary_team(world: &mut GameLogic, data: &AiDataView) {
-    world.frame += 1;
+    world.timing.frame += 1;
     world
         .update_owned_ordinary_ai_team_building_with_effects(
             1,
-            world.frame as f32 / LOGIC_FRAMES_PER_SECOND,
+            world.timing.frame as f32 / LOGIC_FRAMES_PER_SECOND,
             data,
             &mut Default::default(),
         )
@@ -647,9 +647,9 @@ fn ordinary_work_orders_recruit_again_after_an_active_singleton_trains() {
     world
         .create_object_for_player("AmericaBarracks", 1, Vec3::new(80., 0., 0.))
         .unwrap();
-    let template = world.templates.get_mut(RANGER).unwrap();
+    let template = world.definitions.templates.get_mut(RANGER).unwrap();
     template.set_cost(225, 0);
-    template.buildable_status =
+    template.construction.buildable_status =
         crate::game_logic::host_production_buildable_command_residual::BSTATUS_ONLY_BY_AI;
     template.set_authored_ai_update_interface(Some(true));
     let recruit = world
@@ -689,7 +689,7 @@ fn ordinary_work_orders_recruit_again_after_an_active_singleton_trains() {
     };
 
     let base = Vec3::new(113., 0., 62.);
-    let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+    let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
     ai.team_queue.clear();
     ai.base_center = base;
     ai.base_center_set = true;
@@ -706,18 +706,18 @@ fn ordinary_work_orders_recruit_again_after_an_active_singleton_trains() {
     });
     assert!(world.build_owned_specific_ai_team(1, HIGH, false, None));
     assert!(world.build_owned_specific_ai_team(1, LOW, true, None));
-    let ai = &world.ai_manager.ai_players[&1];
+    let ai = &world.behavior.ai_manager.ai_players[&1];
     assert_eq!(ai.team_queue[0].team_id, Some(low_id));
     let high_id = ai.team_queue[1].team_id.unwrap();
     let cash = world.host_authoritative_cash(1).unwrap();
 
-    let mut definitions = world.map_definitions.ai_definitions.data().clone();
+    let mut definitions = world.definitions.map_definitions.ai_definitions.data().clone();
     definitions.max_recruit_distance = 200.;
     world.set_ai_definition_base(definitions);
     let data = AiDataView::from_world(&world);
     tick_ordinary_team(&mut world, &data);
 
-    let ai = &world.ai_manager.ai_players[&1];
+    let ai = &world.behavior.ai_manager.ai_players[&1];
     let low = &ai.team_queue[0].work_orders[0];
     let high = &ai.team_queue[1].work_orders[0];
     assert_eq!(low.num_completed, 1);
@@ -728,7 +728,7 @@ fn ordinary_work_orders_recruit_again_after_an_active_singleton_trains() {
         world
             .host_object(producing)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue
@@ -741,7 +741,7 @@ fn ordinary_work_orders_recruit_again_after_an_active_singleton_trains() {
     assert!(ai.instance_member_ids(Some(low_id)).is_empty());
     assert_eq!(ai.instance_member_ids(Some(high_id)), [recruit.0]);
     let unit = world.host_object(recruit).unwrap();
-    assert_eq!(unit.team_instance_id, Some(high_id));
+    assert_eq!(unit.identity.team_instance_id, Some(high_id));
     assert_eq!(
         unit.orders.last_command_source,
         crate::game_logic::HUNT_CMD_FROM_AI
@@ -759,7 +759,7 @@ fn ordinary_work_order_validation_yields_the_idle_factory_to_waiting_orders() {
         .host_objects()
         .registered_values()
         .find(|object| {
-            object.template_name == "AmericaBarracks" && object.owner_player_id == Some(1)
+            object.identity.template_name == "AmericaBarracks" && object.owner_player_id == Some(1)
         })
         .unwrap()
         .id;
@@ -769,18 +769,18 @@ fn ordinary_work_order_validation_yields_the_idle_factory_to_waiting_orders() {
     let replacement = world
         .create_object_for_player("AmericaBarracks", 1, Vec3::new(160.0, 0.0, 0.0))
         .unwrap();
-    world.templates.get_mut(RANGER).unwrap().set_cost(225, 0);
+    world.definitions.templates.get_mut(RANGER).unwrap().set_cost(225, 0);
     let mut missile_defender = ThingTemplate::new(MISSILE_DEFENDER);
     missile_defender
         .add_kind_of(KindOf::Infantry)
         .set_cost(300, 0);
     world
-        .templates
+        .definitions.templates
         .insert(MISSILE_DEFENDER.into(), missile_defender);
 
     assert!(world.enqueue_production(captured, RANGER.into()));
     assert!(world.enqueue_production(removed, RANGER.into()));
-    let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+    let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
     ai.ordinary_timing = Some(OrdinaryAiTiming {
         ready_to_build_team: false,
         ready_to_build_structure: false,
@@ -814,7 +814,7 @@ fn ordinary_work_order_validation_yields_the_idle_factory_to_waiting_orders() {
     let data = AiDataView::from_world(&world);
     tick_ordinary_team(&mut world, &data);
 
-    let orders = &world.ai_manager.ai_players[&1].team_queue[0].work_orders;
+    let orders = &world.behavior.ai_manager.ai_players[&1].team_queue[0].work_orders;
     assert_eq!(
         orders
             .iter()
@@ -825,7 +825,7 @@ fn ordinary_work_order_validation_yields_the_idle_factory_to_waiting_orders() {
     let queue = &world
         .host_object(replacement)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap()
         .production_queue;
@@ -840,7 +840,7 @@ fn owned_condition_cache_preserves_delay_missing_and_difficulty_isolation() {
     let mut world = callback_world();
     assert!(world.evaluate_owned_team_condition(1, "Child"));
     let state = world
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&1)
         .unwrap()
@@ -848,10 +848,10 @@ fn owned_condition_cache_preserves_delay_missing_and_difficulty_isolation() {
         .get_mut("Child")
         .unwrap();
     state.script.as_mut().unwrap().delay_evaluation_seconds = 2;
-    world.frame = 10;
+    world.timing.frame = 10;
     assert!(world.evaluate_owned_team_condition(1, "Child"));
     assert_eq!(
-        world.ai_manager.ai_players[&1].production_condition_states["Child"]
+        world.behavior.ai_manager.ai_players[&1].production_condition_states["Child"]
             .script
             .as_ref()
             .unwrap()
@@ -862,7 +862,7 @@ fn owned_condition_cache_preserves_delay_missing_and_difficulty_isolation() {
     snapshot.ai_player_queue =
         Some(crate::save_load::snapshot::ai_player_queue_persist::capture(&world).unwrap());
     world
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&1)
         .unwrap()
@@ -870,14 +870,14 @@ fn owned_condition_cache_preserves_delay_missing_and_difficulty_isolation() {
         .clear();
     crate::save_load::snapshot::ai_player_queue_persist::apply_from_snapshot(&snapshot, &mut world)
         .unwrap();
-    world.frame = 69;
+    world.timing.frame = 69;
     assert!(!world.evaluate_owned_team_condition(1, "Child"));
-    world.frame = 70;
+    world.timing.frame = 70;
     assert!(world.evaluate_owned_team_condition(1, "Child"));
     assert!(!world.evaluate_owned_team_condition(1, "Absent"));
-    assert!(world.ai_manager.ai_players[&1].production_condition_states["Absent"].always_false);
+    assert!(world.behavior.ai_manager.ai_players[&1].production_condition_states["Absent"].always_false);
     assert!(
-        world.ai_manager.ai_players[&2]
+        world.behavior.ai_manager.ai_players[&2]
             .production_condition_states
             .is_empty()
     );
@@ -896,13 +896,13 @@ fn owned_condition_cache_preserves_delay_missing_and_difficulty_isolation() {
         .unwrap();
     rejected.install_owned_script_engine(engine);
     rejected
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&1)
         .unwrap()
         .difficulty = AIDifficulty::Medium;
     assert!(!rejected.evaluate_owned_team_condition(1, "Child"));
-    assert!(rejected.ai_manager.ai_players[&1].production_condition_states["Child"].always_false);
+    assert!(rejected.behavior.ai_manager.ai_players[&1].production_condition_states["Child"].always_false);
 }
 
 #[test]
@@ -911,7 +911,7 @@ fn skirmish_command_center_retirement_undoes_only_the_owning_players_score() {
     let mut world = callback_world_with(&[FixtureObject::new("AmericaCommandCenter")
         .kind_of("STRUCTURE COMMANDCENTER SCORE")
         .build_cost(2000)]);
-    world.frame = 1;
+    world.timing.frame = 1;
     for owner in [1, 2] {
         world
             .create_object_for_player("AmericaCommandCenter", owner, Vec3::X * (owner * 60) as f32)
@@ -941,7 +941,7 @@ fn skirmish_command_center_retirement_undoes_only_the_owning_players_score() {
     );
 
     // A new map installs its initial structures before ordinary frame scoring begins.
-    world.frame = 0;
+    world.timing.frame = 0;
     let replacement = world
         .build_initial_skirmish_structure(
             "AmericaCommandCenter",
@@ -1025,36 +1025,36 @@ fn startup_factory_collector_callback_observes_its_canonical_ai_owner() {
         .create_object_for_player("AmericaCommandCenter", 1, Vec3::new(110., 0., 120.))
         .unwrap();
     assert_eq!(original_cc, peer_cc);
-    let original_health = world.objects[&original_cc].health.current;
+    let original_health = world.objects[&original_cc].active_body_ledger.health.current;
     let _ = world.destroy_object(unrelated);
-    let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+    let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
     ai.skirmish_new_map_applied = false;
     ai.next_team_queue_time = 999.0;
-    let peer_timer = world.ai_manager.ai_players[&2].next_team_queue_time;
+    let peer_timer = world.behavior.ai_manager.ai_players[&2].next_team_queue_time;
     let data = AiDataView::from_world(&world);
     world.initialize_owned_skirmish_ai(1, &data);
     // SpawnBehavior creates the free collector on its first update
     // (SpawnBehavior.cpp:186-247), not inside newMap.
-    world.frame += 1;
+    world.timing.frame += 1;
     world
         .update_spawn_behavior_with_effects(&mut Default::default())
         .unwrap();
-    assert_eq!(world.ai_manager.ai_players[&1].next_team_queue_time, 0.0);
+    assert_eq!(world.behavior.ai_manager.ai_players[&1].next_team_queue_time, 0.0);
     assert_eq!(
-        world.ai_manager.ai_players[&2].next_team_queue_time,
+        world.behavior.ai_manager.ai_players[&2].next_team_queue_time,
         peer_timer
     );
-    let pad = world.ai_manager.ai_players[&1]
+    let pad = world.behavior.ai_manager.ai_players[&1]
         .building_queue
         .iter()
         .find(|p| p.template_name == "AmericaSupplyCenter")
         .unwrap();
     assert!(world.host_objects().registered_values().any(|o| {
-        o.template_name == "AmericaVehicleChinook"
-            && o.producer_id == pad.object_id
+        o.identity.template_name == "AmericaVehicleChinook"
+            && o.work.producer_id == pad.object_id
             && o.owner_player_id == Some(1)
     }));
-    assert_eq!(world.ai_manager.ai_players.len(), 2);
+    assert_eq!(world.behavior.ai_manager.ai_players.len(), 2);
     for id in [original_cc, unrelated] {
         assert!(
             world.objects.contains_key(&id),
@@ -1063,7 +1063,7 @@ fn startup_factory_collector_callback_observes_its_canonical_ai_owner() {
         assert!(world.objects.ordered_ids().contains(&id));
         assert!(world.objects[&id].status.destroyed);
     }
-    assert_eq!(world.objects[&original_cc].health.current, original_health);
+    assert_eq!(world.objects[&original_cc].active_body_ledger.health.current, original_health);
     assert!(world.has_pending_object_removals());
     assert!(!peer.objects[&peer_cc].status.destroyed);
     world
@@ -1078,10 +1078,10 @@ fn startup_factory_collector_callback_observes_its_canonical_ai_owner() {
 #[test]
 fn factory_null_team_then_admitted_team_callbacks_do_not_inherit_caller_team() {
     let mut world = callback_world();
-    let parent = world.ai_manager.ai_players[&1].team_queue.front().unwrap();
+    let parent = world.behavior.ai_manager.ai_players[&1].team_queue.front().unwrap();
     let parent_id = parent.team_id.unwrap();
     let unit = parent.work_orders[0].observed_unit_ids[0];
-    let frame = world.frame;
+    let frame = world.timing.frame;
     world.host_object_mut(unit).unwrap().set_ai_state(
         AIState::Moving,
         frame,
@@ -1123,7 +1123,7 @@ fn factory_null_team_then_admitted_team_callbacks_do_not_inherit_caller_team() {
     // passes the admitted Leaf. Neither callback can stop the caller Parent.
     assert_eq!(world.peek_new_script_messages(), vec!["leaf:phase"; 2]);
     assert_eq!(world.host_object(unit).unwrap().ai_state(), AIState::Moving);
-    let leaf = world.ai_manager.ai_players[&1]
+    let leaf = world.behavior.ai_manager.ai_players[&1]
         .team_queue
         .iter()
         .find(|q| q.name == "Leaf")
@@ -1137,7 +1137,7 @@ fn promotion_restarts_queue_walk_after_synchronous_prepend() {
     let mut world = callback_world();
     let complete = AITeamQueue::new("Completed".into(), Vec::new(), false, 0);
     world
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&1)
         .unwrap()
@@ -1148,9 +1148,9 @@ fn promotion_restarts_queue_walk_after_synchronous_prepend() {
         world.peek_new_script_messages(),
         vec!["nested:current-and-peer"; 8]
     );
-    assert_eq!(world.ai_manager.ai_players[&2].team_queue.len(), 4);
+    assert_eq!(world.behavior.ai_manager.ai_players[&2].team_queue.len(), 4);
     assert!(
-        world.ai_manager.ai_players[&1]
+        world.behavior.ai_manager.ai_players[&1]
             .team_ready_queue
             .iter()
             .any(|node| node.name == "Completed")
@@ -1161,8 +1161,8 @@ fn promotion_restarts_queue_walk_after_synchronous_prepend() {
 fn queued_condition_reads_actual_team_members_and_ai_idle_without_name_heuristics() {
     use generals_sim::object::ai::GuardPhase;
     let mut world = callback_world();
-    let unit = world.ai_manager.ai_players[&1].team_queue[0].work_orders[0].observed_unit_ids[0];
-    world.ai_manager.ai_players.get_mut(&1).unwrap().team_queue[0].work_orders[0]
+    let unit = world.behavior.ai_manager.ai_players[&1].team_queue[0].work_orders[0].observed_unit_ids[0];
+    world.behavior.ai_manager.ai_players.get_mut(&1).unwrap().team_queue[0].work_orders[0]
         .observed_unit_ids
         .clear();
     let mut factory = world.team_factory.lock().unwrap();
@@ -1191,11 +1191,11 @@ fn queued_condition_reads_actual_team_members_and_ai_idle_without_name_heuristic
     let mut absent = ThingTemplate::new("NoAiMember");
     absent.add_kind_of(KindOf::Infantry);
     absent.set_authored_ai_update_interface(Some(false));
-    world.templates.insert(absent.name.clone(), absent);
+    world.definitions.templates.insert(absent.name.clone(), absent);
     let no_ai = world
         .create_object_for_player("NoAiMember", 1, Vec3::ZERO)
         .unwrap();
-    let team_id = world.ai_manager.ai_players[&1].team_queue[0]
+    let team_id = world.behavior.ai_manager.ai_players[&1].team_queue[0]
         .team_id
         .unwrap();
     let team = world

@@ -11,7 +11,7 @@ fn authored_weapon_damage_status_type_paints_receiving_body() {
         "authored_weapon_damage_status_type_paints_receiving_body",
         || {
             let mut world = GameLogic::new();
-            world.frame = 50;
+            world.timing.frame = 50;
             world.add_player(Player::new(1, Team::USA, "Victim", true));
             world.add_player(Player::new(2, Team::China, "Painter", false));
             let mut rule = generals_sim::weapon::WeaponDefinition::new("StatusPaintRule".to_string());
@@ -19,10 +19,10 @@ fn authored_weapon_damage_status_type_paints_receiving_body() {
                 generals_sim::object::ObjectStatusTypes::FaerieFire.into();
             let mut vt = ThingTemplate::new("StatusPaintVictim");
             vt.set_health(100.0).add_kind_of(KindOf::Vehicle);
-            world.templates.insert("StatusPaintVictim".into(), vt);
+            world.definitions.templates.insert("StatusPaintVictim".into(), vt);
             let mut st = ThingTemplate::new("StatusPaintSource");
             st.set_health(50.0).add_kind_of(KindOf::Infantry);
-            world.templates.insert("StatusPaintSource".into(), st);
+            world.definitions.templates.insert("StatusPaintSource".into(), st);
             let victim = world
                 .create_object_for_player("StatusPaintVictim", 1, Vec3::ZERO)
                 .unwrap();
@@ -51,9 +51,9 @@ fn authored_weapon_damage_status_type_paints_receiving_body() {
                 object.status.faerie_fire,
                 "DamageStatusType FAERIE_FIRE must paint receiving Body"
             );
-            assert_eq!(object.health.current, 100.0, "STATUS never deals HP");
+            assert_eq!(object.active_body_ledger.health.current, 100.0, "STATUS never deals HP");
             assert_eq!(
-                object.last_damage_info_type,
+                object.active_body_ledger.last_damage_info_type,
                 Some(DamageType::Status)
             );
         },

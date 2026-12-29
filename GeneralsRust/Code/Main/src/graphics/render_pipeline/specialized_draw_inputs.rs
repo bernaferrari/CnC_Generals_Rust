@@ -37,7 +37,7 @@ impl FrozenSpecializedDrawFrame {
             .map(|object| object.id)
             .chain(
                 frame
-                    .direct_host_drawables
+                    .poses.direct_host_drawables
                     .iter()
                     .filter(|direct| direct.resident)
                     .map(|direct| direct.object.id),

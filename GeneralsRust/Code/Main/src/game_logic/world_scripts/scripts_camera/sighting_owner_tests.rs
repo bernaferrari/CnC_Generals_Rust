@@ -27,27 +27,27 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
         Player::new(2, Team::China, "Opponent", false).with_script_identity("Opponent"),
     );
     world
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .set_map_relationship(2, Relationship::Enemies);
     world
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .set_map_relationship(1, Relationship::Allies);
     let mut template = ThingTemplate::new(TYPE);
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
-    world.templates.insert(TYPE.into(), template);
+    world.definitions.templates.insert(TYPE.into(), template);
     let observer = world
         .create_object_for_player(TYPE, 1, Vec3::new(50.0, 0.0, 50.0))
         .unwrap();
     let target = world
         .create_object_for_player(TYPE, 2, Vec3::new(60.0, 900.0, 50.0))
         .unwrap();
-    world.host_object_mut(observer).unwrap().name = OBSERVER.into();
-    world.host_object_mut(observer).unwrap().vision.vision_range = 20.0;
-    world.host_object_mut(target).unwrap().name = TARGET.into();
+    world.host_object_mut(observer).unwrap().identity.name = OBSERVER.into();
+    world.host_object_mut(observer).unwrap().sensors.vision.vision_range = 20.0;
+    world.host_object_mut(target).unwrap().identity.name = TARGET.into();
     world.initialize_receiving_named_cache_for_fixture();
     (world, observer, target)
 }
@@ -111,11 +111,11 @@ fn engine(condition: Condition) -> ScriptEngine {
 fn tick(engine: &ScriptEngine, world: &mut GameLogic) -> i32 {
     engine
         .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.frame),
+            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
             &mut HostScriptExecutionDriver::with_interpreter(world, engine),
         )
         .unwrap();
-    world.frame += 1;
+    world.timing.frame += 1;
     engine.get_counter("Seen").unwrap().value
 }
 
@@ -213,7 +213,7 @@ fn sighting_candidate_flags_and_observer_lifetime_match_cpp_filters() {
         both(&mut world, true);
         world.host_object_mut(target).unwrap().status.detected = false;
         world.host_object_mut(target).unwrap().status.disguised = true;
-        world.host_object_mut(target).unwrap().disguise.shown_template =
+        world.host_object_mut(target).unwrap().sensors.disguise.shown_template =
             Some("ForeignDisguise".into());
         both(&mut world, true); // actual type/controller, not disguise
         world
@@ -232,12 +232,12 @@ fn sighting_candidate_flags_and_observer_lifetime_match_cpp_filters() {
             .unwrap()
             .status
             .effectively_dead = true;
-        world.host_object_mut(observer).unwrap().health.current = 0.0;
+        world.host_object_mut(observer).unwrap().active_body_ledger.health.current = 0.0;
         both(&mut world, true); // original filter applies only to candidates
         world.host_object_mut(target).unwrap().status.destroyed = true;
         both(&mut world, true); // queued destruction has not unregistered it
         world.host_object_mut(target).unwrap().status.destroyed = false;
-        world.host_object_mut(target).unwrap().health.current = 0.0;
+        world.host_object_mut(target).unwrap().active_body_ledger.health.current = 0.0;
         both(&mut world, true); // health alone is not the effectively-dead bit
         world.host_object_mut(target).unwrap().owner_player_id = Some(1);
         assert!(!observed(&mut world, types(OBSERVER, TYPE, "Opponent")));
@@ -256,21 +256,21 @@ fn sighting_respects_enclosing_containment_and_non_enclosing_ancestors() {
         let carrier = world
             .create_object_for_player(TYPE, 1, Vec3::new(55.0, 0.0, 50.0))
             .unwrap();
-        world.host_object_mut(target).unwrap().contained_by = Some(carrier);
+        world.host_object_mut(target).unwrap().transit.contained_by = Some(carrier);
         both(&mut world, false); // OpenContain removes enclosed riders
-        world.host_object_mut(carrier).unwrap().payload.paradrop_parachute = true;
+        world.host_object_mut(carrier).unwrap().effects.payload.paradrop_parachute = true;
         both(&mut world, true); // non-enclosing riders remain registered
         let outer = world
             .create_object_for_player(TYPE, 1, Vec3::new(55.0, 0.0, 50.0))
             .unwrap();
-        world.host_object_mut(carrier).unwrap().contained_by = Some(outer);
+        world.host_object_mut(carrier).unwrap().transit.contained_by = Some(outer);
         both(&mut world, false); // enclosing ancestor also removes descendants
-        world.host_object_mut(outer).unwrap().payload.paradrop_parachute = true;
+        world.host_object_mut(outer).unwrap().effects.payload.paradrop_parachute = true;
         both(&mut world, true);
-        world.host_object_mut(outer).unwrap().contained_by = Some(carrier);
+        world.host_object_mut(outer).unwrap().transit.contained_by = Some(carrier);
         both(&mut world, false); // malformed cycle does not hang the query
-        world.host_object_mut(outer).unwrap().contained_by = None;
-        world.host_object_mut(target).unwrap().contained_by = None;
+        world.host_object_mut(outer).unwrap().transit.contained_by = None;
+        world.host_object_mut(target).unwrap().transit.contained_by = None;
         both(&mut world, true); // restored partition membership
     });
 }
@@ -295,7 +295,7 @@ fn sighting_reads_live_exact_object_types_and_authoritative_absence() {
         );
         // A candidate whose template equals the list name must not turn an
         // empty registered list into the singleton fallback.
-        world.host_object_mut(target).unwrap().template_name = TYPES.into();
+        world.host_object_mut(target).unwrap().identity.template_name = TYPES.into();
         assert_eq!(tick(&engine, &mut world), 1);
         let mut list = generals_sim::scripting::object_types::ObjectTypes::new();
         list.add_object_type(TYPES.into());
@@ -327,13 +327,13 @@ fn sighting_reads_live_exact_object_types_and_authoritative_absence() {
 fn sighting_relationship_precedence_and_defection_use_owned_maps() {
     isolated(|| {
         let (mut world, observer, target) = world();
-        world.host_object_mut(observer).unwrap().team_instance_name = "LookerTeam".into();
-        world.host_object_mut(target).unwrap().team_instance_name = "TargetTeam".into();
-        let target_team = world.host_object(target).unwrap().team_instance_id.unwrap();
+        world.host_object_mut(observer).unwrap().identity.team_instance_name = "LookerTeam".into();
+        world.host_object_mut(target).unwrap().identity.team_instance_name = "TargetTeam".into();
+        let target_team = world.host_object(target).unwrap().identity.team_instance_id.unwrap();
         let source_team = world
             .host_object(observer)
             .unwrap()
-            .team_instance_id
+            .identity.team_instance_id
             .unwrap();
         let source = world
             .team_factory
@@ -342,10 +342,10 @@ fn sighting_relationship_precedence_and_defection_use_owned_maps() {
             .instances()
             .find_by_id(source_team)
             .unwrap();
-        world.players.get_mut(&2).unwrap().is_alive = false;
+        world.roster.players.get_mut(&2).unwrap().is_alive = false;
         both(&mut world, true); // defeated player still has relationships
         world
-            .players
+            .roster.players
             .get_mut(&1)
             .unwrap()
             .set_team_relationship_override(target_team, Relationship::Allies);
@@ -368,23 +368,23 @@ fn sighting_relationship_precedence_and_defection_use_owned_maps() {
         let mut defector =
             crate::game_logic::host_defection_helper::HostDefectionHelperData::default();
         defector.set_undetected_defector(true);
-        world.host_object_mut(target).unwrap().interactions.defection_helper = Some(defector.clone());
+        world.host_object_mut(target).unwrap().abilities.interactions.defection_helper = Some(defector.clone());
         assert!(observed(&mut world, enemy(OBSERVER, 2, "Opponent")));
-        world.host_object_mut(observer).unwrap().interactions.defection_helper = Some(defector);
+        world.host_object_mut(observer).unwrap().abilities.interactions.defection_helper = Some(defector);
         assert!(
             observed(&mut world, enemy(OBSERVER, 1, "Opponent")),
             "observer defection wins"
         );
-        world.host_object_mut(observer).unwrap().interactions.defection_helper = None;
-        world.host_object_mut(target).unwrap().interactions.defection_helper = None;
+        world.host_object_mut(observer).unwrap().abilities.interactions.defection_helper = None;
+        world.host_object_mut(target).unwrap().abilities.interactions.defection_helper = None;
         world
-            .players
+            .roster.players
             .get_mut(&1)
             .unwrap()
             .map_side
             .relations
             .clear();
-        world.players.get_mut(&1).unwrap().team_relations.clear();
+        world.roster.players.get_mut(&1).unwrap().team_relations.clear();
         // A different raw player token selects absence rather than a foreign
         // Core player. Invalid relation ordinals never match a candidate.
         assert!(!observed(&mut world, enemy(OBSERVER, 99, "Opponent")));
@@ -395,8 +395,8 @@ fn sighting_relationship_precedence_and_defection_use_owned_maps() {
 fn sighting_owned_factory_overrides_precede_host_player_maps() {
     isolated(|| {
         let (mut world, observer, target) = world();
-        world.host_object_mut(observer).unwrap().team_instance_name = "FactoryLooker".into();
-        world.host_object_mut(target).unwrap().team_instance_name = "FactoryTarget".into();
+        world.host_object_mut(observer).unwrap().identity.team_instance_name = "FactoryLooker".into();
+        world.host_object_mut(target).unwrap().identity.team_instance_name = "FactoryTarget".into();
         let (source, destination) = {
             let mut factory = world.team_factory.lock().unwrap();
             for name in ["FactoryLooker", "FactoryTarget"] {
@@ -415,11 +415,11 @@ fn sighting_owned_factory_overrides_precede_host_player_maps() {
             .unwrap()
             .set_controlling_player_id(Some(2));
         let target_id = destination.read().unwrap().get_id();
-        world.host_object_mut(observer).unwrap().team_instance_id =
+        world.host_object_mut(observer).unwrap().identity.team_instance_id =
             Some(source.read().unwrap().get_id());
-        world.host_object_mut(target).unwrap().team_instance_id = Some(target_id);
+        world.host_object_mut(target).unwrap().identity.team_instance_id = Some(target_id);
         world
-            .players
+            .roster.players
             .get_mut(&1)
             .unwrap()
             .set_team_relationship_override(target_id, Relationship::Enemies);
@@ -453,17 +453,17 @@ fn sighting_default_team_uses_authored_player_name() {
         world
             .host_object_mut(observer)
             .unwrap()
-            .team_instance_name
+            .identity.team_instance_name
             .clear();
         world
             .host_object_mut(target)
             .unwrap()
-            .team_instance_name
+            .identity.team_instance_name
             .clear();
-        world.players.get_mut(&2).unwrap().map_side.map_player_name = "AuthoredOpponent".into();
-        let target_team = world.host_object(target).unwrap().team_instance_id.unwrap();
+        world.roster.players.get_mut(&2).unwrap().map_side.map_player_name = "AuthoredOpponent".into();
+        let target_team = world.host_object(target).unwrap().identity.team_instance_id.unwrap();
         world
-            .players
+            .roster.players
             .get_mut(&1)
             .unwrap()
             .set_team_relationship_override(target_team, Relationship::Allies);
@@ -528,7 +528,7 @@ fn sighting_caches_side_only_after_resolving_the_observer() {
         let mut before_observer = judge.find_script_clone_by_name("ObserveSighting").unwrap();
         let mut absent_player = before_observer.clone();
 
-        session.scripting.named_script_cache.clear();
+        session.scenario.scripting.named_script_cache.clear();
         assert!(!session.evaluate_owned_script_conditions(session.script_execution_for(&judge), &mut before_observer, None));
         let side_mask = |script: &Script| {
             script.condition.as_ref().unwrap().first_and.as_ref().unwrap()
@@ -539,14 +539,14 @@ fn sighting_caches_side_only_after_resolving_the_observer() {
         assert!(session.add_receiving_named_script_object(observer));
         assert!(!session.evaluate_owned_script_conditions(session.script_execution_for(&judge), &mut absent_player, None));
 
-        session.players.get_mut(&2).unwrap().map_side.map_player_name = "Later".into();
+        session.roster.players.get_mut(&2).unwrap().map_side.map_player_name = "Later".into();
         assert!(!session.evaluate_owned_script_conditions(session.script_execution_for(&judge), &mut absent_player, None),
             "an already-failed SIDE is inert even after its player is admitted");
         assert_eq!(side_mask(&absent_player), 0xffff_0000);
 
         assert!(session.evaluate_owned_script_conditions(session.script_execution_for(&judge), &mut before_observer, None));
         assert_eq!(side_mask(&before_observer), 1 << 2);
-        session.players.get_mut(&2).unwrap().map_side.map_player_name = "Renamed".into();
+        session.roster.players.get_mut(&2).unwrap().map_side.map_player_name = "Renamed".into();
         assert!(session.evaluate_owned_script_conditions(session.script_execution_for(&judge), &mut before_observer, None),
             "the cached SIDE still selects the exact player slot");
     });
@@ -570,8 +570,8 @@ fn typed_sparse_slot_names_resolve_in_live_script_sighting() {
             let observer = world
                 .create_object_for_player(TYPE, 0, Vec3::new(50.0, 0.0, 50.0))
                 .unwrap();
-            world.host_object_mut(observer).unwrap().name = OBSERVER.into();
-            world.host_object_mut(observer).unwrap().vision.vision_range = 20.0;
+            world.host_object_mut(observer).unwrap().identity.name = OBSERVER.into();
+            world.host_object_mut(observer).unwrap().sensors.vision.vision_range = 20.0;
             world
                 .create_object_for_player(TYPE, 3, Vec3::new(60.0, 0.0, 50.0))
                 .unwrap();

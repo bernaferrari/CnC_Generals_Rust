@@ -23,7 +23,7 @@ fn insert_fixture_template(logic: &mut GameLogic, name: &str, hp: f32) {
     template.set_health(hp);
     template.add_kind_of(KindOf::Selectable);
     template.add_kind_of(KindOf::Attackable);
-    logic.templates.insert(name.into(), template);
+    logic.definitions.templates.insert(name.into(), template);
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn attack_command_sets_target_and_state_in_the_same_frame() {
 
     let host = logic.host_objects().lookup(&oid).unwrap();
     assert_eq!(
-        host.target,
+        host.targeting.target,
         Some(vid),
         "host applies AttackTarget same-frame"
     );
@@ -169,7 +169,7 @@ fn attack_path_installs_and_publishes_its_victim() {
 
     let host = logic.host_objects().lookup(&uid).unwrap();
     assert_eq!(
-        host.target,
+        host.targeting.target,
         Some(vid),
         "original path assignment installs its victim immediately"
     );
@@ -199,7 +199,7 @@ fn path_approach_preserves_the_requested_state() {
     {
         let mut t = ThingTemplate::new("PsU");
         t.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("PsU".into(), t);
+        logic.definitions.templates.insert("PsU".into(), t);
     }
     let oid = logic
         .create_object("PsU", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -272,11 +272,11 @@ fn troop_crawler_assault_engages_from_the_receiving_world() {
     let host_engaged = logic
         .host_objects()
         .registered()
-        .any(|(id, o)| *id != enemy && o.target == Some(enemy));
+        .any(|(id, o)| *id != enemy && o.targeting.target == Some(enemy));
     assert!(
         host_engaged,
         "assault deploy must set host target same-frame; ordered={ordered} occ_target={:?}",
-        logic.host_objects().lookup(&occ).map(|o| o.target)
+        logic.host_objects().lookup(&occ).map(|o| o.targeting.target)
     );
 
     let frame = publish(&mut logic);
@@ -347,9 +347,9 @@ fn laser_guided_preparation_engages_with_the_secondary_weapon() {
     // secondary-weapon engagement on the canonical object.
     for _ in 0..600 {
         if logic.host_object(mid).is_some_and(|object| {
-            object.target == Some(eid)
+            object.targeting.target == Some(eid)
                 && object.ai_state() == crate::game_logic::AIState::Attacking
-                && object.firing.active_weapon_slot == 1
+                && object.armament.firing.active_weapon_slot == 1
         }) {
             break;
         }
@@ -357,7 +357,7 @@ fn laser_guided_preparation_engages_with_the_secondary_weapon() {
     }
 
     assert_eq!(
-        logic.host_objects().lookup(&mid).unwrap().target,
+        logic.host_objects().lookup(&mid).unwrap().targeting.target,
         Some(eid),
         "completed preparation installs the target"
     );
@@ -366,7 +366,7 @@ fn laser_guided_preparation_engages_with_the_secondary_weapon() {
             .host_objects()
             .lookup(&mid)
             .unwrap()
-            .firing.active_weapon_slot,
+            .armament.firing.active_weapon_slot,
         1
     );
 
@@ -420,7 +420,7 @@ fn private_attack_object_publishes_the_actor_target() {
 
     // AIUpdate.cpp:3395 installs the goal before entering the attack state.
     // Diagnostic decision recording does not postpone the host transition.
-    assert_eq!(logic.host_objects().lookup(&uid).unwrap().target, Some(vid));
+    assert_eq!(logic.host_objects().lookup(&uid).unwrap().targeting.target, Some(vid));
     assert_eq!(actor(&publish(&mut logic), uid).orders.attack_target, Some(vid));
 }
 
@@ -441,7 +441,7 @@ fn transfer_attack_retargets_the_original_attacker() {
             let mut t = ThingTemplate::new(name);
             t.add_kind_of(KindOf::Infantry);
             t.add_kind_of(KindOf::Attackable);
-            logic.templates.insert(name.into(), t);
+            logic.definitions.templates.insert(name.into(), t);
         }
     }
     let attacker = logic
@@ -455,7 +455,7 @@ fn transfer_attack_retargets_the_original_attacker() {
         .expect("to");
     // Seed host engagement on destroyed/old victim.
     if let Some(o) = logic.host_object_mut(attacker) {
-        o.target = Some(from);
+        o.targeting.target = Some(from);
         o.status.attacking = true;
     }
     let before = publish(&mut logic);
@@ -463,7 +463,7 @@ fn transfer_attack_retargets_the_original_attacker() {
     assert_eq!(logic.transfer_attack(from, to), 1);
 
     assert_eq!(
-        logic.host_objects().lookup(&attacker).unwrap().target,
+        logic.host_objects().lookup(&attacker).unwrap().targeting.target,
         Some(to),
         "host must retarget immediately"
     );
@@ -510,7 +510,7 @@ fn engagement_publishes_the_selected_target() {
     logic.apply_engagement_decision_aware_for_test(uid, vid);
 
     // AIAttackState::onEnter installs the victim (AIStates.cpp).
-    assert_eq!(logic.host_objects().lookup(&uid).unwrap().target, Some(vid));
+    assert_eq!(logic.host_objects().lookup(&uid).unwrap().targeting.target, Some(vid));
     assert_eq!(actor(&publish(&mut logic), uid).orders.attack_target, Some(vid));
 }
 
@@ -559,7 +559,7 @@ fn idle_mood_publishes_the_auto_acquired_target() {
         // the start units is shroud-clear for the owning local player.
         if let Some(pid) = logic.player_id_for_team(Team::USA) {
             logic
-                .world_services
+                .services.world_services
                 .shroud()
                 .lock()
                 .expect("fixture world shroud must be available")
@@ -599,7 +599,7 @@ fn idle_mood_publishes_the_auto_acquired_target() {
     logic.tick_mood_auto_acquire_for_test(&[oid]);
 
     // AIStates.cpp:1417-1427 enters the attack during the owning mood update.
-    assert_eq!(logic.host_objects().lookup(&oid).unwrap().target, Some(vid));
+    assert_eq!(logic.host_objects().lookup(&oid).unwrap().targeting.target, Some(vid));
     assert_eq!(actor(&publish(&mut logic), oid).orders.attack_target, Some(vid));
 }
 
@@ -632,7 +632,7 @@ fn support_guard_publishes_its_engagement() {
     logic.engage_target_decision_aware_for_test(oid, vid);
 
     assert_eq!(
-        logic.host_objects().lookup(&oid).unwrap().target,
+        logic.host_objects().lookup(&oid).unwrap().targeting.target,
         Some(vid),
         "host engage immediate"
     );
@@ -656,7 +656,7 @@ fn stop_attack_clears_the_current_target_without_rewriting_the_previous_frame() 
             let mut t = ThingTemplate::new(name);
             t.add_kind_of(KindOf::Infantry);
             t.add_kind_of(KindOf::Attackable);
-            logic.templates.insert(name.into(), t);
+            logic.definitions.templates.insert(name.into(), t);
         }
     }
     let oid = logic
@@ -667,7 +667,7 @@ fn stop_attack_clears_the_current_target_without_rewriting_the_previous_frame() 
         .expect("e");
     // Seed host target as if previously engaged.
     if let Some(o) = logic.host_object_mut(oid) {
-        o.target = Some(vid);
+        o.targeting.target = Some(vid);
         o.status.attacking = true;
     }
     let before = publish(&mut logic);
@@ -676,7 +676,7 @@ fn stop_attack_clears_the_current_target_without_rewriting_the_previous_frame() 
 
     // Host engagement clears same-frame so combat cannot keep firing.
     assert!(
-        logic.host_objects().lookup(&oid).unwrap().target.is_none(),
+        logic.host_objects().lookup(&oid).unwrap().targeting.target.is_none(),
         "host target must clear immediately on stop"
     );
 
@@ -694,7 +694,7 @@ fn assigning_a_path_enters_moving() {
         .expect("fixture Object content admitted before NewGame");
     apply_skirmish_config(&mut logic, &cfg).expect("cfg");
     insert_fixture_template(&mut logic, "AiUnit", 100.0);
-    if let Some(t) = logic.templates.get_mut("AiUnit") {
+    if let Some(t) = logic.definitions.templates.get_mut("AiUnit") {
         t.add_kind_of(KindOf::Infantry);
     }
     let id = logic
@@ -787,13 +787,13 @@ fn created_structure_starts_completed() {
         .expect("fixture Object content admitted before NewGame");
     apply_skirmish_config(&mut logic, &cfg).expect("cfg");
     insert_fixture_template(&mut logic, "HoleT", 500.0);
-    if let Some(t) = logic.templates.get_mut("HoleT") {
+    if let Some(t) = logic.definitions.templates.get_mut("HoleT") {
         t.add_kind_of(KindOf::Structure);
     }
     let id = logic
         .create_object("HoleT", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("hole");
-    assert_eq!(logic.host_object(id).unwrap().construction.percent, 1.0);
+    assert_eq!(logic.host_object(id).unwrap().work.construction.percent, 1.0);
     assert!(!logic.host_object(id).unwrap().status.under_construction);
 }
 
@@ -825,7 +825,7 @@ fn target_choice_publishes_the_exact_attack_receipt() {
         );
     }
 
-    assert_eq!(logic.host_object(a).unwrap().target, Some(b));
+    assert_eq!(logic.host_object(a).unwrap().targeting.target, Some(b));
     logic.complete_presentation_observations();
     let frame = publish(&mut logic);
     let receipts: Vec<_> = frame
@@ -854,7 +854,7 @@ fn destination_and_stop_publish_the_receiving_movement_goal() {
     );
     apply_skirmish_config(&mut logic, &cfg).expect("cfg");
     logic
-        .templates
+        .definitions.templates
         .get_mut("MoveWA")
         .unwrap()
         .add_kind_of(KindOf::Infantry);
@@ -919,19 +919,19 @@ fn ordinary_object_writes_feed_later_frames_and_leave_earlier_frames_frozen() {
     {
         logic
             .with_host_object_mut(oid, |o| {
-                o.health.current = 60.0;
+                o.active_body_ledger.health.current = 60.0;
                 let mut w = crate::game_logic::Weapon::default();
                 w.clip_size = 6;
                 w.ammo = Some(4);
-                o.weapon = Some(w);
+                o.armament.weapon = Some(w);
                 o.movement.target_position = Some(Vec3::new(11.0, 0.0, 5.0));
-                o.target = Some(victim);
+                o.targeting.target = Some(victim);
             })
             .expect("shipped mutate");
         let stamped = logic
             .host_stamp_attack_substate_at_frame(oid, crate::game_logic::AttackSubState::FireWeapon)
             .expect("split-borrow store + frame");
-        assert_eq!(stamped, logic.frame);
+        assert_eq!(stamped, logic.timing.frame);
     };
 
     let spawn_hp = logic.host_authoritative_health(oid);
@@ -952,12 +952,12 @@ fn ordinary_object_writes_feed_later_frames_and_leave_earlier_frames_frozen() {
     assert_eq!(actor(&initial, oid).orders.attack_target, None);
 
     if let Some(o) = logic.objects.get_mut(&oid) {
-        o.health.current = 1.0;
-        if let Some(w) = o.weapon.as_mut() {
+        o.active_body_ledger.health.current = 1.0;
+        if let Some(w) = o.armament.weapon.as_mut() {
             w.ammo = Some(1);
         }
         o.movement.target_position = Some(Vec3::new(99.0, 0.0, 99.0));
-        o.target = Some(ObjectId(9999));
+        o.targeting.target = Some(ObjectId(9999));
     }
     assert_eq!(
         logic.host_authoritative_health(oid),
@@ -968,10 +968,10 @@ fn ordinary_object_writes_feed_later_frames_and_leave_earlier_frames_frozen() {
     assert_eq!(actor(&updated, oid).orders.attack_target, Some(victim));
 
     // Split-borrow: mutate store field while reading frame.
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     let obj = logic.objects.get_mut(&oid).expect("store");
     obj.set_attack_substate(crate::game_logic::AttackSubState::AimAtTarget);
-    assert_eq!(frame, logic.frame);
+    assert_eq!(frame, logic.timing.frame);
 }
 
 #[test]
@@ -1021,7 +1021,7 @@ fn attack_receipts_and_published_targets_stay_with_the_receiving_world() {
             output,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        assert_eq!(object.target, Some(target));
+        assert_eq!(object.targeting.target, Some(target));
         assert_eq!(object.ai_state(), crate::game_logic::AIState::Attacking);
         assert!(object.status.attacking);
         logic.events.attack_events.complete_boundary();
@@ -1056,12 +1056,12 @@ fn attack_receipts_and_published_targets_stay_with_the_receiving_world() {
     order(&mut peer, peer_attacker, peer_first);
     builder.restore_from_snapshot(&snapshot, &mut peer).unwrap();
     assert!(peer.events.attack_events.take_completed().is_empty());
-    assert_eq!(peer.host_object(attacker).unwrap().target, Some(second));
+    assert_eq!(peer.host_object(attacker).unwrap().targeting.target, Some(second));
     owner
         .host_object_mut(attacker)
         .unwrap()
         .stop_attack(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
-    assert!(owner.host_object(attacker).unwrap().target.is_none());
+    assert!(owner.host_object(attacker).unwrap().targeting.target.is_none());
     assert!(!owner.host_object(attacker).unwrap().status.attacking);
     owner.events.attack_events.complete_boundary();
     let frame = publish(&mut owner);
@@ -1110,7 +1110,7 @@ fn idle_order_clears_the_target_and_enters_idle() {
             let mut t = ThingTemplate::new(name);
             t.add_kind_of(KindOf::Infantry);
             t.add_kind_of(KindOf::Attackable);
-            logic.templates.insert(name.into(), t);
+            logic.definitions.templates.insert(name.into(), t);
         }
     }
     let oid = logic
@@ -1120,7 +1120,7 @@ fn idle_order_clears_the_target_and_enters_idle() {
         .create_object("IdE", Team::GLA, Vec3::new(10.0, 0.0, 0.0))
         .expect("e");
     if let Some(o) = logic.host_object_mut(oid) {
-        o.target = Some(vid);
+        o.targeting.target = Some(vid);
         o.status.attacking = true;
         o.set_ai_state(
             AIState::Attacking,
@@ -1134,7 +1134,7 @@ fn idle_order_clears_the_target_and_enters_idle() {
 
     // AIUpdate.cpp:3067 clears the state machine and enters Idle immediately.
     let idle = logic.host_objects().lookup(&oid).unwrap();
-    assert!(idle.target.is_none());
+    assert!(idle.targeting.target.is_none());
     assert_eq!(idle.ai_state(), AIState::Idle);
 
     let frame = publish(&mut logic);
@@ -1163,7 +1163,7 @@ fn private_stop_clears_published_engagement() {
             let mut t = ThingTemplate::new(name);
             t.add_kind_of(KindOf::Infantry);
             t.add_kind_of(KindOf::Attackable);
-            logic.templates.insert(name.into(), t);
+            logic.definitions.templates.insert(name.into(), t);
         }
     }
     let oid = logic
@@ -1173,14 +1173,14 @@ fn private_stop_clears_published_engagement() {
         .create_object("PsE", Team::GLA, Vec3::new(10.0, 0.0, 0.0))
         .expect("e");
     if let Some(o) = logic.host_object_mut(oid) {
-        o.target = Some(vid);
+        o.targeting.target = Some(vid);
         o.status.attacking = true;
     }
     let before = publish(&mut logic);
     assert_eq!(actor(&before, oid).orders.attack_target, Some(vid));
     assert!(logic.private_stop(oid));
     assert!(
-        logic.host_objects().lookup(&oid).unwrap().target.is_none(),
+        logic.host_objects().lookup(&oid).unwrap().targeting.target.is_none(),
         "private_stop must clear host target immediately"
     );
 
@@ -1201,7 +1201,7 @@ fn ai_state_changes_appear_in_the_next_frame() {
         let mut t = ThingTemplate::new("AiU");
         t.set_health(100.0);
         t.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("AiU".into(), t);
+        logic.definitions.templates.insert("AiU".into(), t);
     }
     let id = logic
         .create_object("AiU", Team::USA, Vec3::new(1.0, 0.0, 1.0))
@@ -1299,7 +1299,7 @@ fn target_location_publishes_and_can_be_cleared() {
         let mut t = ThingTemplate::new("TLocU");
         t.set_health(100.0);
         t.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("TLocU".into(), t);
+        logic.definitions.templates.insert("TLocU".into(), t);
     }
     let oid = logic
         .create_object("TLocU", Team::USA, Vec3::new(9.0, 0.0, 9.0))
@@ -1317,7 +1317,7 @@ fn target_location_publishes_and_can_be_cleared() {
     let before = publish(&mut logic);
     let destination = Vec3::new(11.0, 0.0, 13.0);
     assert_eq!(
-        logic.host_object(oid).unwrap().target_location,
+        logic.host_object(oid).unwrap().targeting.target_location,
         Some(destination)
     );
     assert_eq!(actor(&before, oid).orders.target_location, Some(destination));
@@ -1351,13 +1351,13 @@ fn combat_intent_publishes_the_receiving_flags_and_targets() {
         .expect("guard");
     {
         let obj = logic.host_object_mut(id).expect("obj");
-        obj.force_attack = true;
-        obj.appearance.show_health_bar = false;
-        obj.target_location = Some(Vec3::new(10.0, 0.0, 10.0));
+        obj.targeting.force_attack = true;
+        obj.display.appearance.show_health_bar = false;
+        obj.targeting.target_location = Some(Vec3::new(10.0, 0.0, 10.0));
         obj.set_guard_position_data(Some(Vec3::new(1.0, 0.0, 1.0)));
         obj.set_guard_target_data(Some(guard));
         obj.restore_ai_state(crate::game_logic::AIState::GuardingObject);
-        obj.occupants = vec![guard];
+        obj.transit.occupants = vec![guard];
     }
 
     let frame = publish(&mut logic);

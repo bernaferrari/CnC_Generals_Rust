@@ -100,7 +100,7 @@ fn add_team_member(world: &mut GameLogic) -> generals_main::game_logic::ObjectId
             glam::Vec3::new(50.0, 0.0, 50.0),
         )
         .unwrap();
-    world.host_object_mut(id).unwrap().team_instance_name = TEAM.into();
+    world.host_object_mut(id).unwrap().identity.team_instance_name = TEAM.into();
     world.activate_team_for_host_object(id);
     id
 }

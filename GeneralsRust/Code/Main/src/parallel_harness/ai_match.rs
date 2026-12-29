@@ -76,7 +76,7 @@ impl HeadlessSkirmish {
     /// Per-slot counters exclude any map-owned AI players.
     pub fn ai_actions(&self, player: u32) -> Option<u64> {
         self.logic
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get(&player)
             .map(|ai| ai.activity_count)

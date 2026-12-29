@@ -26,23 +26,23 @@ impl Object {
                     body_fx(object, BodyStateFx::MovementStop(request), None)
                 }),
             );
-            self.target = None;
+            self.targeting.target = None;
             health_events.record_applied_damage(
                 self.id,
-                if self.health.maximum > 0.0 {
-                    self.health.maximum
+                if self.active_body_ledger.health.maximum > 0.0 {
+                    self.active_body_ledger.health.maximum
                 } else {
-                    self.max_health.max(1.0)
+                    self.active_body_ledger.max_health.max(1.0)
                 },
                 continuation.source,
                 true,
                 continuation.damage_type.to_store() as u32,
                 crate::game_logic::host_damage_log::BodyHealthObservation {
-                    current: self.health.current,
-                    maximum: if self.health.maximum > 0.0 {
-                        self.health.maximum
+                    current: self.active_body_ledger.health.current,
+                    maximum: if self.active_body_ledger.health.maximum > 0.0 {
+                        self.active_body_ledger.health.maximum
                     } else {
-                        self.max_health.max(0.0)
+                        self.active_body_ledger.max_health.max(0.0)
                     },
                 },
             );
@@ -64,7 +64,7 @@ impl Object {
             );
             player_effects(BodyPlayerEffect::AttackedBy {
                 victim_player: self.owner_player_id,
-                selected_source: self.damage.last_damage_source,
+                selected_source: self.condition.damage.last_damage_source,
             });
         }
         body_fx(
@@ -72,7 +72,7 @@ impl Object {
             BodyStateFx::ArmorDamage {
                 damage_type: continuation.fx_type,
                 actual_damage: if continuation.is_kill {
-                    self.health.current
+                    self.active_body_ledger.health.current
                 } else {
                     continuation.amount.max(0.0)
                 },
@@ -104,7 +104,7 @@ impl Object {
         );
         // Weapon.cpp sets m_sourcePlayerMask before projectile→launcher rewrite.
         // Refresh every impact so Object.cpp radar gating never re-reads sourceID.
-        self.damage.last_damage_source_player_mask = context.source_player_mask();
+        self.condition.damage.last_damage_source_player_mask = context.source_player_mask();
     }
 
     fn stamp_last_damage_cpp_with_observations(
@@ -118,16 +118,16 @@ impl Object {
     ) {
         // CPP initializes m_lastDamageTimestamp to UINT_MAX. None represents
         // that initial/unknown older-save state without inventing a frame.
-        let timestamp = self.last_damage_timestamp.unwrap_or(u32::MAX);
+        let timestamp = self.active_body_ledger.last_damage_timestamp.unwrap_or(u32::MAX);
         let same_or_next = timestamp == frame || timestamp == frame.wrapping_sub(1);
         // CPP copies the entire DamageInfo only on this branch. A raw source
         // ID and a lethal result cannot stand in for current source identity.
         if !same_or_next || (incoming.exists && (!previous.exists || incoming.preferred)) {
-            self.last_damage_info_type = Some(damage_type);
-            self.damage.last_damage_source = source;
-            self.damage.last_damage_source_template = source_template;
-            self.last_damage_cleared = false;
-            self.last_damage_timestamp = Some(frame);
+            self.active_body_ledger.last_damage_info_type = Some(damage_type);
+            self.condition.damage.last_damage_source = source;
+            self.condition.damage.last_damage_source_template = source_template;
+            self.active_body_ledger.last_damage_cleared = false;
+            self.active_body_ledger.last_damage_timestamp = Some(frame);
         }
     }
 }

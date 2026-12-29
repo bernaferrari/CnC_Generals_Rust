@@ -44,7 +44,7 @@ fn fixture() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
         let mut ini = game_engine::common::ini::INI::new();
         ini.with_inline_source(&format!("Upgrade {name}\nType = {scope}\nEnd\n"), |ini| {
             ini.read_line()?;
-            world.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
+            world.definitions.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
         })
         .unwrap();
     }
@@ -216,7 +216,7 @@ fn command_button_waits_hold_the_exact_sequential_actor_until_ready() {
 
         set_shared_timer(&mut world, 6.0);
         for frame in 100..102 {
-            world.frame = frame;
+            world.timing.frame = frame;
             world
                 .update_local_script_engine_with_owner(&engine)
                 .unwrap();
@@ -226,7 +226,7 @@ fn command_button_waits_hold_the_exact_sequential_actor_until_ready() {
             assert!(heads[0].dont_advance_instruction);
         }
         set_shared_timer(&mut world, 0.0);
-        world.frame = 102;
+        world.timing.frame = 102;
         world
             .update_local_script_engine_with_owner(&engine)
             .unwrap();

@@ -13,25 +13,25 @@ fn owner() -> GameLogic {
     map.boundaries = vec![glam::IVec2::new(64, 64)];
     map.heightmap = (0..4096).map(|i| ((i % 64) / 4) as u8).collect();
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
         .load_map_data(map);
-    world.session_view.target = Vec3::new(180., 0., 200.);
+    world.view.session_view.target = Vec3::new(180., 0., 200.);
     let mut parser = crate::assets::IniParser::new();
     parser.parse_ini_content("Object MmbOwner\n Draw = W3DModelDraw DrawTag\n DefaultConditionState\n Model = CameraModel\n End\n End\nEnd\n", "mmb.ini").unwrap();
     let definition = parser.get_definition("MmbOwner").unwrap();
     let mut template = ThingTemplate::new("MmbOwner");
     template.set_authored_draw_models(definition.model_name.as_deref(), &definition.draw_modules);
     let mut object = Object::new(template, ObjectId(42), Team::USA);
-    object.name = "MmbSource".into();
+    object.identity.name = "MmbSource".into();
     world.add_object(object);
     world.initialize_receiving_named_cache_for_fixture();
-    world.session_view.scripted.camera_follow_target = Some(ObjectId(42));
-    world.session_view.scripted.camera_tether_play = Some(30.);
-    world.session_view.scripted.script_default_camera_pitch = 0.37;
-    world.session_view.scripted.script_default_camera_angle = 0.91;
+    world.view.session_view.scripted.camera_follow_target = Some(ObjectId(42));
+    world.view.session_view.scripted.camera_tether_play = Some(30.);
+    world.view.session_view.scripted.script_default_camera_pitch = 0.37;
+    world.view.session_view.scripted.script_default_camera_angle = 0.91;
     world.start_camera_move_to_oriented(
         CameraMoveToRequest {
             position: Vec3::new(250., 0., 280.),
@@ -42,9 +42,9 @@ fn owner() -> GameLogic {
         },
         false,
     );
-    world.session_view.scripted.motion.active = true;
-    world.session_view.scripted.path_arrived = true;
-    let camera = &mut world.session_view.camera;
+    world.view.session_view.scripted.motion.active = true;
+    world.view.session_view.scripted.path_arrived = true;
+    let camera = &mut world.view.session_view.camera;
     camera.camera_zoom = 0.7;
     camera.camera_yaw_radians = 0.6;
     camera.camera_pitch_radians = 0.2;
@@ -71,7 +71,7 @@ fn owner() -> GameLogic {
             30.,
             0.,
         ));
-    world.session_view.commit_orbit_pose();
+    world.view.session_view.commit_orbit_pose();
     world
 }
 struct Effects {
@@ -128,11 +128,11 @@ fn short_mmb_defaults_keep_first_setter_motion_then_cancel_second_and_sample_pos
         let peer = owner();
         let peer_before = peer.capture_camera_continuation().unwrap();
         if invalid {
-            world.session_view.camera.constraints.invalidate();
+            world.view.session_view.camera.constraints.invalidate();
         }
         let hag_before = serde_json::to_value(
             world
-                .session_view
+                .view.session_view
                 .camera
                 .native_camera
                 .capture_continuation(),
@@ -155,21 +155,21 @@ fn short_mmb_defaults_keep_first_setter_motion_then_cancel_second_and_sample_pos
             pristine_bones: None,
         };
         world.mmb_angle_pitch_defaults(&mut effects).unwrap();
-        assert!(world.session_view.scripted.motion.active);
-        assert!(world.session_view.scripted.path_arrived);
+        assert!(world.view.session_view.scripted.motion.active);
+        assert!(world.view.session_view.scripted.path_arrived);
         assert_eq!(
-            world.session_view.camera.rotation_registers.scalar_target(),
+            world.view.session_view.camera.rotation_registers.scalar_target(),
             Some(2.)
         );
-        assert_eq!(world.session_view.camera.camera_zoom_target, Some(2.));
-        assert_eq!(world.session_view.camera.camera_pitch_target, Some(2.));
-        assert_eq!(world.session_view.camera.camera_yaw_radians, 0.);
-        assert_eq!(world.session_view.camera.camera_pitch_radians, 0.37);
-        assert_eq!(world.session_view.camera.camera_fx_pitch, 1.);
+        assert_eq!(world.view.session_view.camera.camera_zoom_target, Some(2.));
+        assert_eq!(world.view.session_view.camera.camera_pitch_target, Some(2.));
+        assert_eq!(world.view.session_view.camera.camera_yaw_radians, 0.);
+        assert_eq!(world.view.session_view.camera.camera_pitch_radians, 0.37);
+        assert_eq!(world.view.session_view.camera.camera_fx_pitch, 1.);
         assert_eq!(
             serde_json::to_value(
                 world
-                    .session_view
+                    .view.session_view
                     .camera
                     .native_camera
                     .capture_continuation()
@@ -177,11 +177,11 @@ fn short_mmb_defaults_keep_first_setter_motion_then_cancel_second_and_sample_pos
             .unwrap(),
             hag_before
         );
-        assert_eq!(world.session_view.target, Vec3::new(480., 70., 300.));
-        let terrain_owner = world.world_services.terrain();
+        assert_eq!(world.view.session_view.target, Vec3::new(480., 70., 300.));
+        let terrain_owner = world.services.world_services.terrain();
         let terrain = terrain_owner.read().unwrap();
         let height = crate::presentation_frame::camera::height::height_around(
-            world.session_view.target,
+            world.view.session_view.target,
             |x, z| Some(terrain.get_ground_height(x, z, None)),
         )
         .unwrap();
@@ -197,16 +197,16 @@ fn short_mmb_defaults_keep_first_setter_motion_then_cancel_second_and_sample_pos
         drop(terrain);
         let max_hag = world.receiving_camera_max_hag();
         let expected_zoom = world
-            .session_view
+            .view.session_view
             .camera
             .native_camera
             .default_zoom(height, max_hag);
         world.mmb_zoom_default(&mut effects).unwrap();
         drop(effects);
         assert_eq!(view.calls, if invalid { 4 } else { 3 });
-        assert!(!world.session_view.scripted.motion.active);
-        assert!(!world.session_view.scripted.path_arrived);
-        let camera = &world.session_view.camera;
+        assert!(!world.view.session_view.scripted.motion.active);
+        assert!(!world.view.session_view.scripted.path_arrived);
+        let camera = &world.view.session_view.camera;
         assert_eq!(camera.camera_zoom, expected_zoom);
         assert_eq!(camera.native_camera.desired(), max_hag);
         let after = serde_json::to_value(camera.native_camera.capture_continuation()).unwrap();
@@ -220,14 +220,14 @@ fn short_mmb_defaults_keep_first_setter_motion_then_cancel_second_and_sample_pos
         );
         assert!(camera.camera_slave_mode.is_some());
         assert_eq!(
-            world.session_view.scripted.camera_follow_target,
+            world.view.session_view.scripted.camera_follow_target,
             Some(ObjectId(42))
         );
-        assert_eq!(world.session_view.scripted.camera_tether_play, Some(30.));
+        assert_eq!(world.view.session_view.scripted.camera_tether_play, Some(30.));
         assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
         let mut combined = owner();
         if invalid {
-            combined.session_view.camera.constraints.invalidate();
+            combined.view.session_view.camera.constraints.invalidate();
         }
         let mut second_view = Effects {
             calls: 0,
@@ -258,8 +258,8 @@ fn reset_and_mmb_default_share_minimum_hag_floor_without_mutating_peer() {
     let mut world = owner();
     let peer = owner();
     let peer_before = peer.capture_camera_continuation().unwrap();
-    let rules = world.session_view.camera.settings.current();
-    let floor = world.session_view.camera.settings.bounds().0;
+    let rules = world.view.session_view.camera.settings.current();
+    let floor = world.view.session_view.camera.settings.bounds().0;
     assert!(floor > 0. && rules.max_camera_height > 0.);
     world
         .apply_script_camera_default(
@@ -271,7 +271,7 @@ fn reset_and_mmb_default_share_minimum_hag_floor_without_mutating_peer() {
         )
         .unwrap();
     assert_eq!(world.receiving_camera_max_hag(), floor);
-    let target = world.session_view.target;
+    let target = world.view.session_view.target;
     let zoom = world.owned_script_camera_max_zoom_at(target).unwrap();
     world.admit_camera_reset_motion(CameraResetRequest {
         position: target,
@@ -279,7 +279,7 @@ fn reset_and_mmb_default_share_minimum_hag_floor_without_mutating_peer() {
         ease_in_seconds: 0.,
         ease_out_seconds: 0.,
     });
-    assert_eq!(world.session_view.camera.camera_zoom_target, Some(zoom));
+    assert_eq!(world.view.session_view.camera.camera_zoom_target, Some(zoom));
     let mut view = Effects {
         calls: 0,
         position: target,
@@ -298,7 +298,7 @@ fn reset_and_mmb_default_share_minimum_hag_floor_without_mutating_peer() {
             pristine_bones: None,
         })
         .unwrap();
-    assert_eq!(world.session_view.camera.native_camera.desired(), floor);
+    assert_eq!(world.view.session_view.camera.native_camera.desired(), floor);
     let saved = world.capture_camera_continuation().unwrap();
     let mut restored = owner();
     restored
@@ -317,14 +317,14 @@ fn current_terrain_boundary_drives_recalculation_not_cached_host_world_bounds() 
     map.heightmap = vec![0; 4096];
     map.boundaries = vec![glam::IVec2::new(51, 47)];
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
         .load_map_data(map);
-    world.session_view.camera.camera_slave_mode = None;
-    world.session_view.camera.constraints.invalidate();
-    let terrain = world.world_services.terrain().read().unwrap();
+    world.view.session_view.camera.camera_slave_mode = None;
+    world.view.session_view.camera.constraints.invalidate();
+    let terrain = world.services.world_services.terrain().read().unwrap();
     assert_eq!(terrain.get_active_boundary(), 0);
     let extent = terrain.get_extent();
     assert_eq!((extent.hi.x, extent.hi.y), (510., 470.));
@@ -334,7 +334,7 @@ fn current_terrain_boundary_drives_recalculation_not_cached_host_world_bounds() 
     world
         .commit_native_camera_with_effects(&mut ScriptPresentationEffects::default())
         .unwrap();
-    let cache = world.session_view.camera.constraints.bounds(None).unwrap();
+    let cache = world.view.session_view.camera.constraints.bounds(None).unwrap();
     // Source uses the same inset on each opposite edge. Their sums identify
     // the actual current boundary independently of the provisional ray inset.
     assert!((cache.x_min + cache.x_max - 510.).abs() < 0.001);
@@ -365,7 +365,7 @@ fn script_defaults_restore_the_captured_camera_rules() {
             max_height: 0.75,
         })
         .unwrap();
-    assert_eq!(world.session_view.camera.settings.bounds(), (100., 450.));
+    assert_eq!(world.view.session_view.camera.settings.bounds(), (100., 450.));
     let saved = world.capture_camera_continuation().unwrap();
     let mut peer = crate::game_logic::GameLogic::new();
     peer.admit_camera_application_rules(camera_rules(20., 50.))
@@ -378,11 +378,11 @@ fn script_defaults_restore_the_captured_camera_rules() {
         )
         .unwrap();
     assert_eq!(
-        receiver.session_view.camera.settings,
-        world.session_view.camera.settings
+        receiver.view.session_view.camera.settings,
+        world.view.session_view.camera.settings
     );
     assert_eq!(
-        receiver.session_view.scripted.script_default_camera_pitch,
+        receiver.view.session_view.scripted.script_default_camera_pitch,
         37.
     );
     assert_eq!(before, peer.capture_camera_continuation().unwrap());
@@ -410,12 +410,12 @@ fn repeated_logic_reset_retains_the_once_captured_client_default() {
         .admit_camera_map_rules(camera_rules(200., 600.))
         .unwrap();
     // Exact native Client/UI reset admission, before override removal.
-    world.session_view.camera.settings = world.session_view.camera.settings.reset_seed();
+    world.view.session_view.camera.settings = world.view.session_view.camera.settings.reset_seed();
     world.reset();
     world.reset();
-    assert_eq!(world.session_view.camera.settings.bounds(), (100., 600.));
+    assert_eq!(world.view.session_view.camera.settings.bounds(), (100., 600.));
     assert_eq!(
-        world.session_view.camera.settings.current(),
+        world.view.session_view.camera.settings.current(),
         camera_rules(100., 300.)
     );
 }

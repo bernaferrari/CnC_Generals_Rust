@@ -165,9 +165,9 @@ fn all_beam_modes_share_one_grounded_target_before_scorch_damage_and_remnant() {
         );
         let field = &mut registry.beam_fields[0];
         field.bind_source_axis(Vec3::new(20., 17., 30.));
-        field.scripted_waypoint_mode = scripted;
+        field.drive.scripted_waypoint_mode = scripted;
         registry.advance_beam_targets(birth, &terrain, &random);
-        let target = registry.beam_fields()[0].current_target_position;
+        let target = registry.beam_fields()[0].drive.current_target_position;
         assert_eq!(
             target.y.to_bits(),
             terrain
@@ -187,7 +187,7 @@ fn all_beam_modes_share_one_grounded_target_before_scorch_damage_and_remnant() {
         }
         assert_eq!(terrain.geometry.height_map.get_ground_height(target.x, target.z, None), 0.);
         registry.advance_beam_targets(birth, &terrain, &random);
-        assert_eq!(registry.beam_fields()[0].current_target_position, target);
+        assert_eq!(registry.beam_fields()[0].drive.current_target_position, target);
         let scorch = registry.apply_due_beam_scorch_reveals(birth);
         assert_eq!(scorch.len(), 1);
         assert_eq!(scorch[0].position, target);
@@ -197,10 +197,10 @@ fn all_beam_modes_share_one_grounded_target_before_scorch_damage_and_remnant() {
         assert_eq!(plans[0].hits.len(), 1);
         registry.record_beam_tick_complete(id, plans[0].hits[0].damage, 1, 0, birth);
         assert_eq!(registry.remnant_fields()[0].position, target);
-        assert_eq!(registry.beam_fields()[0].last_swath_position, target);
-        assert_eq!(registry.beam_fields()[0].last_scorch_position, target);
+        assert_eq!(registry.beam_fields()[0].pulse.last_swath_position, target);
+        assert_eq!(registry.beam_fields()[0].scorch.last_scorch_position, target);
         registry.advance_beam_targets(birth + 1, &terrain, &random);
-        assert_eq!(registry.beam_fields()[0].current_target_position.y, 0.);
+        assert_eq!(registry.beam_fields()[0].drive.current_target_position.y, 0.);
     }
 }
 
@@ -217,33 +217,33 @@ fn swath_retarget_uses_latest_live_frame_and_encoded_frame_is_not_replayed() {
     registry.beam_fields[0].bind_source_axis(Vec3::new(20., 17., 30.));
     registry.advance_beam_targets(10, &terrain, &random);
     registry.record_beam_tick_complete(id, 0., 0, 0, 10);
-    let last_damage_target = registry.beam_fields()[0].last_swath_position;
+    let last_damage_target = registry.beam_fields()[0].pulse.last_swath_position;
     registry.advance_beam_targets(11, &terrain, &random);
-    let current = registry.beam_fields()[0].current_target_position;
+    let current = registry.beam_fields()[0].drive.current_target_position;
     assert_ne!(
         current, last_damage_target,
         "position advances between damage pulses"
     );
     assert!(registry.set_beam_override_destination(id, current + Vec3::X * 100., 11));
-    assert_eq!(registry.beam_fields()[0].current_target_position, current);
+    assert_eq!(registry.beam_fields()[0].drive.current_target_position, current);
     let bytes = generals_save::codec::encode(&registry.beam_fields()[0]).unwrap();
     let restored: HostParticleBeamField = generals_save::codec::decode_exact(&bytes).unwrap();
-    assert_eq!(restored.last_drive_update_frame, 11);
-    assert_eq!(restored.current_target_position, current);
+    assert_eq!(restored.drive.last_drive_update_frame, 11);
+    assert_eq!(restored.drive.current_target_position, current);
     let mut peer = HostSpecialPowerStrikeRegistry::new();
     peer.beam_fields.push(restored);
     peer.advance_beam_targets(11, &terrain, &random);
-    assert_eq!(peer.beam_fields()[0].current_target_position, current);
+    assert_eq!(peer.beam_fields()[0].drive.current_target_position, current);
     for frame in 12..15 {
         registry.advance_beam_targets(frame, &terrain, &random);
         peer.advance_beam_targets(frame, &terrain, &random);
         assert_eq!(
-            peer.beam_fields()[0].current_target_position,
-            registry.beam_fields()[0].current_target_position
+            peer.beam_fields()[0].drive.current_target_position,
+            registry.beam_fields()[0].drive.current_target_position
         );
         assert_eq!(
-            peer.beam_fields()[0].last_drive_update_frame,
-            registry.beam_fields()[0].last_drive_update_frame
+            peer.beam_fields()[0].drive.last_drive_update_frame,
+            registry.beam_fields()[0].drive.last_drive_update_frame
         );
     }
 }
@@ -264,7 +264,7 @@ fn authored_swath_settings_change_beam_epicenter() {
     };
     retail.beam_fields[0].bind_source_axis(building);
     retail.advance_beam_targets(birth + 20, &terrain, &random);
-    let retail_pos = retail.beam_fields()[0].current_target_position;
+    let retail_pos = retail.beam_fields()[0].drive.current_target_position;
 
     let mut authored = HostSpecialPowerStrikeRegistry::new();
     authored.spawn_beam_field_with_settings(
@@ -284,7 +284,7 @@ fn authored_swath_settings_change_beam_epicenter() {
     );
     authored.beam_fields[0].bind_source_axis(building);
     authored.advance_beam_targets(birth + 20, &terrain, &random);
-    let authored_pos = authored.beam_fields()[0].current_target_position;
+    let authored_pos = authored.beam_fields()[0].drive.current_target_position;
     let plans = authored.plan_due_beam_ticks(
         birth + 20,
         &[(ObjectId(2), authored_pos, Team::GLA, true)],
@@ -340,11 +340,11 @@ fn production_strike_carries_authored_swath_settings_per_source() {
     for (world, distance, amplitude) in [(&mut worlds[0], 250., 150.)] {
         let source = world.create_object("AuthoredPUC", Team::USA, Vec3::ZERO).unwrap();
         let id = world.queue_special_power_strike(&power, source, Vec3::new(100., 0., 100.)).unwrap();
-        let settings = world.special_power_strikes.get(id).unwrap().uplink_settings.swath;
+        let settings = world.special_ops.special_power_strikes.get(id).unwrap().uplink_settings.swath;
         assert_eq!((settings.swath_of_death_distance, settings.swath_of_death_amplitude), (distance, amplitude));
     }
     let source = worlds[1].create_object("AuthoredPUC", Team::USA, Vec3::ZERO).unwrap();
     let id = worlds[1].queue_special_power_strike(&power, source, Vec3::new(100., 0., 100.)).unwrap();
-    let settings = worlds[1].special_power_strikes.get(id).unwrap().uplink_settings.swath;
+    let settings = worlds[1].special_ops.special_power_strikes.get(id).unwrap().uplink_settings.swath;
     assert_eq!((settings.swath_of_death_distance, settings.swath_of_death_amplitude), (200., 50.));
 }

@@ -28,10 +28,10 @@ impl OptionsMenu {
             (
                 (global.writable.x_resolution, global.writable.y_resolution),
                 global.writable.windowed,
-                (!owns_camera_preferences).then(|| (global.keyboard_scroll_factor * 100.0) as i32),
-                (global.music_volume_factor * 100.0) as i32,
-                (global.sfx_volume_factor * 100.0) as i32,
-                (global.voice_volume_factor * 100.0) as i32,
+                (!owns_camera_preferences).then(|| (global.camera.keyboard_scroll_factor * 100.0) as i32),
+                (global.audio.music_volume_factor * 100.0) as i32,
+                (global.audio.sfx_volume_factor * 100.0) as i32,
+                (global.audio.voice_volume_factor * 100.0) as i32,
             )
         };
 
@@ -167,23 +167,23 @@ impl OptionsMenu {
             checked(self.check_2d_shadows_id)
         };
         let use_cloud_map = if host_apply {
-            pref.get_bool_or("UseCloudMap", current.use_cloud_map)
+            pref.get_bool_or("UseCloudMap", current.terrain.use_cloud_map)
         } else {
             checked(self.check_cloud_shadows_id)
         };
         let use_light_map = if host_apply {
-            pref.get_bool_or("UseLightMap", current.use_light_map)
+            pref.get_bool_or("UseLightMap", current.terrain.use_light_map)
         } else {
             checked(self.check_ground_lighting_id)
         };
         let show_soft_water_edge = if host_apply {
-            pref.get_bool_or("ShowSoftWaterEdge", current.show_soft_water_edge)
+            pref.get_bool_or("ShowSoftWaterEdge", current.water.show_soft_water_edge)
         } else {
             checked(self.check_smooth_water_id)
         };
         let extra_animations = if host_apply {
             pref.get_bool("ExtraAnimations")
-                .unwrap_or(!current.use_draw_module_lod)
+                .unwrap_or(!current.terrain.use_draw_module_lod)
         } else {
             checked(self.check_extra_animations_id)
         };
@@ -202,17 +202,17 @@ impl OptionsMenu {
             checked(self.check_unlock_fps_id)
         };
         let heat_effects = if host_apply {
-            pref.get_bool_or("HeatEffects", current.use_heat_effects)
+            pref.get_bool_or("HeatEffects", current.terrain.use_heat_effects)
         } else {
             checked(self.check_heat_effects_id)
         };
         let building_occlusion = if host_apply {
-            pref.get_bool_or("BuildingOcclusion", current.enable_behind_building_markers)
+            pref.get_bool_or("BuildingOcclusion", current.display.enable_behind_building_markers)
         } else {
             checked(self.check_building_occlusion_id)
         };
         let show_props = if host_apply {
-            pref.get_bool_or("ShowTrees", current.use_trees)
+            pref.get_bool_or("ShowTrees", current.terrain.use_trees)
         } else {
             checked(self.check_props_id)
         };
@@ -275,7 +275,7 @@ impl OptionsMenu {
         let texture_resolution = if host_apply {
             let reduction = pref
                 .get_int("TextureReduction")
-                .unwrap_or(runtime_global_data::read().texture_reduction_factor)
+                .unwrap_or(runtime_global_data::read().display.texture_reduction_factor)
                 .clamp(0, 2);
             2 - reduction
         } else {
@@ -292,7 +292,7 @@ impl OptionsMenu {
         };
         let particle_cap = if host_apply {
             pref.get_int("MaxParticleCount")
-                .unwrap_or(runtime_global_data::read().max_particle_count)
+                .unwrap_or(runtime_global_data::read().particles.max_particle_count)
                 .max(100)
         } else {
             effects
@@ -387,35 +387,35 @@ impl OptionsMenu {
         let display_gamma = Self::slider_to_gamma(gamma_slider);
         {
             let mut global = runtime_global_data::write();
-            global.client_retaliation_mode_enabled = retaliation;
-            global.double_click_attack_move = double_click_attack_move;
-            global.language_filter_pref = language_filter;
-            global.firewall_send_delay = send_delay;
+            global.controls.client_retaliation_mode_enabled = retaliation;
+            global.controls.double_click_attack_move = double_click_attack_move;
+            global.developer.language_filter_pref = language_filter;
+            global.connections.firewall_send_delay = send_delay;
             if !owns_camera_preferences {
-                global.save_camera_in_replay = save_camera;
-                global.use_camera_in_replay = use_camera;
+                global.camera.save_camera_in_replay = save_camera;
+                global.camera.use_camera_in_replay = use_camera;
             }
-            global.display_gamma = display_gamma;
-            global.anti_alias_box_value = anti_aliasing;
+            global.display.display_gamma = display_gamma;
+            global.display.anti_alias_box_value = anti_aliasing;
             if !owns_camera_preferences {
                 if let Some(scroll_speed) = scroll_speed {
-                    global.keyboard_scroll_factor = scroll_speed as f32 / 100.0;
+                    global.camera.keyboard_scroll_factor = scroll_speed as f32 / 100.0;
                 }
             }
-            global.music_volume_factor = music_volume as f32 / 100.0;
-            global.sfx_volume_factor = sfx_volume as f32 / 100.0;
-            global.voice_volume_factor = voice_volume as f32 / 100.0;
+            global.audio.music_volume_factor = music_volume as f32 / 100.0;
+            global.audio.sfx_volume_factor = sfx_volume as f32 / 100.0;
+            global.audio.voice_volume_factor = voice_volume as f32 / 100.0;
             global.writable.x_resolution = resolution.0;
             global.writable.y_resolution = resolution.1;
             if detail_index == CUSTOMDETAIL {
-                global.use_cloud_map = use_cloud_map;
-                global.use_light_map = use_light_map;
-                global.show_soft_water_edge = show_soft_water_edge;
-                global.use_draw_module_lod = !extra_animations;
-                global.use_heat_effects = heat_effects;
-                global.enable_behind_building_markers = building_occlusion;
-                global.use_trees = show_props;
-                global.max_particle_count = particle_cap;
+                global.terrain.use_cloud_map = use_cloud_map;
+                global.terrain.use_light_map = use_light_map;
+                global.water.show_soft_water_edge = show_soft_water_edge;
+                global.terrain.use_draw_module_lod = !extra_animations;
+                global.terrain.use_heat_effects = heat_effects;
+                global.display.enable_behind_building_markers = building_occlusion;
+                global.terrain.use_trees = show_props;
+                global.particles.max_particle_count = particle_cap;
                 global.writable.use_shadow_volumes = use_shadow_volumes;
                 global.writable.use_shadow_decals = use_shadow_decals;
                 global.writable.enable_dynamic_lod = !no_dynamic_lod;
@@ -538,9 +538,9 @@ impl OptionsMenu {
         host: Option<&mut crate::gui::options_host_bridge::HostOptionsBridge>,
     ) {
         if let Some(data) = game_engine::common::ini::get_global_data() {
-            data.write().use_alternate_mouse = alternate_mouse;
+            data.write().controls.use_alternate_mouse = alternate_mouse;
         }
-        runtime_global_data::write().use_alternate_mouse = alternate_mouse;
+        runtime_global_data::write().controls.use_alternate_mouse = alternate_mouse;
         if let Some(host) = host {
             host.publish(HostOptionsRequest::AlternateMouse {
                 enabled: alternate_mouse,

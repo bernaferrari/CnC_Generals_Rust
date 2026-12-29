@@ -116,7 +116,7 @@ pub(super) struct PreparedBridgeBehavior {
 
 impl PreparedBridgeBehavior {
     pub(super) fn apply(self, game_logic: &mut GameLogic) -> BTreeMap<MapBridgeSource, ObjectId> {
-        game_logic.infrastructure.bridge_behavior.restore(self.registry);
+        game_logic.economy.infrastructure.bridge_behavior.restore(self.registry);
         self.bindings
     }
 }
@@ -132,7 +132,7 @@ pub(super) fn prepare(
 ) -> SaveLoadResult<Option<PreparedBridgeBehavior>> {
     let mut decks = HashMap::new();
     let mut duplicate_deck = None;
-    read_or_recover(game_logic.world_services.terrain())
+    read_or_recover(game_logic.services.world_services.terrain())
         .for_each_bridge(|bridge| {
             let info = bridge.get_bridge_info();
             if let Some(source) = MapBridgeSource::of(info) {
@@ -226,9 +226,9 @@ pub(super) fn prepare(
 }
 
 fn capture(game_logic: &GameLogic) -> BridgeBehaviorRecordSnapshot {
-    let mut registry = game_logic.infrastructure.bridge_behavior.clone();
+    let mut registry = game_logic.economy.infrastructure.bridge_behavior.clone();
     let mut map_bridges = Vec::new();
-    read_or_recover(game_logic.world_services.terrain())
+    read_or_recover(game_logic.services.world_services.terrain())
         .for_each_bridge(|bridge| {
             let info = bridge.get_bridge_info();
             if MapBridgeSource::of(info).is_none() {
@@ -292,19 +292,19 @@ mod tests {
     fn snapshot_round_trips_bridge_scaffold() {
         let mut source = GameLogic::new();
         let span = ObjectId(20);
-        source.infrastructure.bridge_behavior.register_span(
+        source.economy.infrastructure.bridge_behavior.register_span(
             span,
             Vec3::new(-16.0, 0.0, -4.0),
             Vec3::new(16.0, 0.0, -4.0),
             Vec3::new(-16.0, 0.0, 4.0),
             Vec3::new(16.0, 0.0, 4.0),
         );
-        source.infrastructure.bridge_behavior.bind_towers(
+        source.economy.infrastructure.bridge_behavior.bind_towers(
             span,
             [ObjectId(21), ObjectId(22), ObjectId(23), ObjectId(24)],
         );
-        assert!(source.infrastructure.bridge_behavior.create_scaffolding(span));
-        if let Some(live) = source.infrastructure.bridge_behavior.span_mut(span) {
+        assert!(source.economy.infrastructure.bridge_behavior.create_scaffolding(span));
+        if let Some(live) = source.economy.infrastructure.bridge_behavior.span_mut(span) {
             live.death_frame = 90;
             live.scaffold_ids = vec![ObjectId(30), ObjectId(31)];
             live.scaffold_motion_frames = 12;
@@ -319,7 +319,7 @@ mod tests {
                 last_pos: Vec3::new(0.0, -8.0, 0.0),
             }];
         }
-        let created = source.infrastructure.bridge_behavior.scaffolds_created;
+        let created = source.economy.infrastructure.bridge_behavior.scaffolds_created;
 
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
@@ -329,22 +329,22 @@ mod tests {
         );
 
         let mut restored = GameLogic::new();
-        restored.infrastructure.bridge_behavior.register_span(
+        restored.economy.infrastructure.bridge_behavior.register_span(
             ObjectId(99),
             Vec3::ZERO,
             Vec3::ZERO,
             Vec3::ZERO,
             Vec3::ZERO,
         );
-        restored.infrastructure.bridge_behavior.create_scaffolding(ObjectId(99));
+        restored.economy.infrastructure.bridge_behavior.create_scaffolding(ObjectId(99));
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
 
-        assert_eq!(restored.infrastructure.bridge_behavior.scaffolds_created, created);
-        assert!(restored.infrastructure.bridge_behavior.is_scaffold_present(span));
-        assert!(restored.infrastructure.bridge_behavior.span(ObjectId(99)).is_none());
-        let loaded = restored.infrastructure.bridge_behavior.span(span).expect("restored span");
+        assert_eq!(restored.economy.infrastructure.bridge_behavior.scaffolds_created, created);
+        assert!(restored.economy.infrastructure.bridge_behavior.is_scaffold_present(span));
+        assert!(restored.economy.infrastructure.bridge_behavior.span(ObjectId(99)).is_none());
+        let loaded = restored.economy.infrastructure.bridge_behavior.span(span).expect("restored span");
         assert_eq!(
             loaded.tower_ids,
             [ObjectId(21), ObjectId(22), ObjectId(23), ObjectId(24)]
@@ -356,7 +356,7 @@ mod tests {
         assert_eq!(loaded.scaffold_anims[0].motion, HostScaffoldMotion::Rise);
         assert!((loaded.scaffold_anims[0].last_pos.y + 8.0).abs() < 0.01);
         assert_eq!(
-            restored.infrastructure.bridge_behavior.span_id_for(ObjectId(21)),
+            restored.economy.infrastructure.bridge_behavior.span_id_for(ObjectId(21)),
             Some(span)
         );
     }
@@ -364,7 +364,7 @@ mod tests {
     #[test]
     fn absent_suffix_leaves_restore_registered_spans() {
         let mut logic = GameLogic::new();
-        logic.infrastructure.bridge_behavior.register_span(
+        logic.economy.infrastructure.bridge_behavior.register_span(
             ObjectId(3),
             Vec3::ZERO,
             Vec3::ZERO,
@@ -374,8 +374,8 @@ mod tests {
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&logic).expect("snapshot");
         assert!(prepare(None, &snapshot, &logic).unwrap().is_none());
-        assert!(logic.infrastructure.bridge_behavior.span(ObjectId(3)).is_some());
-        assert!(!logic.infrastructure.bridge_behavior.is_scaffold_present(ObjectId(3)));
+        assert!(logic.economy.infrastructure.bridge_behavior.span(ObjectId(3)).is_some());
+        assert!(!logic.economy.infrastructure.bridge_behavior.is_scaffold_present(ObjectId(3)));
     }
 }
 
@@ -466,7 +466,7 @@ mod typed_tests {
     fn live_registry_snapshot_preserves_spans_for_typed_capture() {
         let mut source = GameLogic::new();
         let span = ObjectId(20);
-        source.infrastructure.bridge_behavior.register_span(
+        source.economy.infrastructure.bridge_behavior.register_span(
             span,
             Vec3::new(-16.0, 0.0, -4.0),
             Vec3::new(16.0, 0.0, -4.0),

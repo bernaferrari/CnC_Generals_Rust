@@ -76,7 +76,7 @@ impl TeamAreaHost for OwnedTeamAreaHost<'_> {
         let status = host_script_object_status(object);
         Some(TeamAreaMemberFacts {
             locomotor_surfaces: if object.has_ai_update_interface() {
-                object.locomotor.locomotor_surfaces
+                object.motion.locomotor.locomotor_surfaces
             } else {
                 generals_sim::pathfinding::SURFACE_GROUND
             },
@@ -175,7 +175,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
         execute: impl FnOnce(&ScriptInterpreter, u32, &mut ReceivingScriptProgram<'_>) -> R,
     ) -> R {
         let ScriptExecution(runtime) = self.interpreter.expect("script walk borrowed its interpreter");
-        let frame = self.world.frame;
+        let frame = self.world.timing.frame;
         let mut program = ReceivingScriptProgram::new(runtime, self);
         execute(runtime, frame, &mut program)
     }
@@ -277,8 +277,8 @@ impl HostScriptExecutionDriver<'_> {
             return Ok(());
         };
         let mut selection = crate::game_logic::SessionAudioSelection {
-            logic: &self.world.logic_random,
-            audio: &mut self.world.session_view.audio_random,
+            logic: &self.world.timing.logic_random,
+            audio: &mut self.world.view.session_view.audio_random,
         };
         audio
             .submit_selected_audio(
@@ -297,7 +297,7 @@ impl HostScriptExecutionDriver<'_> {
         // A valid containment chain cannot visit more objects than this world
         // owns. Broken references and cycles cannot supply a visible candidate.
         for _ in 0..self.world.host_objects().registered_len() {
-            let Some(container_id) = rider.contained_by else {
+            let Some(container_id) = rider.transit.contained_by else {
                 return true;
             };
             let Some(container) = self.world.host_object(container_id) else {

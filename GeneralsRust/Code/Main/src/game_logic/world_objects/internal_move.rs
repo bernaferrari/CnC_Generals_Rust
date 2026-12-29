@@ -8,13 +8,13 @@ impl GameLogic {
     /// arrival. This runs before this frame's locomotor pass, so it observes the
     /// path/position produced by the previous pass.
     pub(crate) fn host_internal_move_reached_goal(unit: &Object) -> bool {
-        if unit.navigation.waiting_for_path {
+        if unit.motion.navigation.waiting_for_path {
             return false;
         }
-        if unit.locomotor.cur_locomotor_name.is_none() {
+        if unit.motion.locomotor.cur_locomotor_name.is_none() {
             return false;
         }
-        let Some(binding) = unit.locomotor.selected_locomotor_definition.as_ref() else {
+        let Some(binding) = unit.motion.locomotor.selected_locomotor_definition.as_ref() else {
             return false;
         };
         let Some(last) = unit.movement.path.last().copied() else {
@@ -22,7 +22,7 @@ impl GameLogic {
         };
         let current = unit.get_position();
         let close_enough = unit
-            .navigation.close_enough_dist
+            .motion.navigation.close_enough_dist
             .filter(|distance| distance.is_finite() && *distance >= 0.5)
             .unwrap_or(binding.close_enough_dist);
         if !(unit.host_locomotor_distance_to_goal(current, last) < close_enough) {

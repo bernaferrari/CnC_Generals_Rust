@@ -22,10 +22,10 @@ impl GameLogic {
                 };
                 (
                     u.is_alive(),
-                    u.weapon.is_some()
-                        || u.secondary_weapon.is_some()
-                        || u.tertiary_weapon.is_some(),
-                    u.target,
+                    u.armament.weapon.is_some()
+                        || u.armament.secondary_weapon.is_some()
+                        || u.armament.tertiary_weapon.is_some(),
+                    u.targeting.target,
                 )
             };
             if !alive || !has_wpn {
@@ -35,14 +35,14 @@ impl GameLogic {
             if let Some(u) = self.objects.get_mut(&unit_id) {
                 u.set_status_aiming_weapon(true);
                 u.set_status_attacking(true);
-                entered_attack = !(self.motion_rules.enhanced() && u.fires_in_passing()) && !matches!(
+                entered_attack = !(self.rules.motion_rules.enhanced() && u.fires_in_passing()) && !matches!(
                     u.ai_state(),
                     AIState::Patrolling | AIState::AttackMoving | AIState::Attacking
                 );
                 if entered_attack {
                     u.set_ai_state(
                         AIState::Attacking,
-                        self.frame,
+                        self.timing.frame,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
                 }
@@ -57,7 +57,7 @@ impl GameLogic {
                 )? {
                     return Ok(false);
                 }
-                let force = self.objects.get(&unit_id).is_some_and(|unit| unit.force_attack);
+                let force = self.objects.get(&unit_id).is_some_and(|unit| unit.targeting.force_attack);
                 self.set_turret_target_object(unit_id, Some(vid), force);
             }
             true
@@ -108,11 +108,11 @@ impl GameLogic {
                 if !v.is_alive() || v.status.destroyed {
                     return Ok(AttackAimResult::Failure);
                 }
-                v.apply_sneaky_targeting_offset(v.get_position(), self.frame)
+                v.apply_sneaky_targeting_offset(v.get_position(), self.timing.frame)
             };
 
             // Ensure turret tracks the same victim (C++ setTurretTargetObject).
-            let force = self.objects.get(&unit_id).is_some_and(|unit| unit.force_attack);
+            let force = self.objects.get(&unit_id).is_some_and(|unit| unit.targeting.force_attack);
             self.set_turret_target_object(unit_id, Some(victim_id), force);
 
             // AIStates.cpp:4998-5020: a weapon on a turning turret never succeeds
@@ -120,9 +120,9 @@ impl GameLogic {
             // Zero-turn/fake turrets and slots outside that turret still fall through.
             let turning_turret = self.objects.get(&unit_id).is_some_and(|u| {
                 u.is_alive()
-                    && u.selected_weapon_slot()
+                    && u.armament.selected_slot()
                         .is_some_and(|slot| u.is_weapon_slot_on_turret(slot))
-                    && u.turret_ai.turret_turn_rate_rad != 0.0
+                    && u.turrets.turret_ai.turret_turn_rate_rad != 0.0
             });
             if turning_turret {
                 return Ok(AttackAimResult::Continue);
@@ -135,7 +135,7 @@ impl GameLogic {
                 if !u.is_alive() {
                     return Ok(AttackAimResult::Failure);
                 }
-                if u.weapon.is_none() && u.secondary_weapon.is_none() && u.tertiary_weapon.is_none()
+                if u.armament.weapon.is_none() && u.armament.secondary_weapon.is_none() && u.armament.tertiary_weapon.is_none()
                 {
                     return Ok(AttackAimResult::Failure);
                 }
@@ -144,11 +144,11 @@ impl GameLogic {
                     victim_id,
                     &mut self.events.attack_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    self.frame,
+                    self.timing.frame,
                     &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
                 {}
-                let Some(slot) = u.selected_weapon_slot() else {
+                let Some(slot) = u.armament.selected_slot() else {
                     return Ok(AttackAimResult::Failure);
                 };
                 // A gun crew that cannot turn its mount fires from where it stands.
@@ -156,10 +156,10 @@ impl GameLogic {
                     victim_pos,
                     slot,
                     max_turn_rad.max(0.05),
-                    self.frame,
+                    self.timing.frame,
                     &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
-                (body_aimed, u.turret_ai.turret_enabled)
+                (body_aimed, u.turrets.turret_ai.turret_enabled)
             };
 
             // C++ body-aim path: if no turret turn rate, body alignment is enough.
@@ -184,7 +184,7 @@ impl GameLogic {
                 if self
                     .objects
                     .get(&victim_id)
-                    .is_some_and(|target| target.is_temporarily_preventing_aim_success(self.frame))
+                    .is_some_and(|target| target.is_temporarily_preventing_aim_success(self.timing.frame))
                 {
                     return Ok(AttackAimResult::Continue);
                 }
@@ -199,12 +199,12 @@ impl GameLogic {
     }
 
     pub fn attack_fire_weapon_enter(&mut self, unit_id: ObjectId) -> bool {
-        let enhanced = self.motion_rules.enhanced();
+        let enhanced = self.rules.motion_rules.enhanced();
         let Some(unit) = self.objects.get(&unit_id).filter(|unit| unit.is_alive()) else {
             return false;
         };
         let reveal_on_prefire = unit.is_undetected_defector()
-            && unit.current_weapon_prefire_due(self.frame, |slot| {
+            && unit.current_weapon_prefire_due(self.timing.frame, |slot| {
                 self.receiving_weapon_bonus_fields_for_slot(unit, slot).2
             });
         let Some(unit) = self.objects.get_mut(&unit_id) else {
@@ -224,7 +224,7 @@ impl GameLogic {
         ) {
             unit.set_ai_state(
                 AIState::Attacking,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
         }
@@ -287,15 +287,15 @@ impl GameLogic {
             if !vic.is_alive() || vic.status.destroyed {
                 return Ok(AttackFireResult::Failure);
             }
-            let pre_continue = atk.firing.pre_attack_target == Some(victim_id)
-                && atk.firing.pre_attack_ready_at > current_time + 1e-6;
-            let Some(slot) = atk.selected_weapon_slot() else {
+            let pre_continue = atk.armament.firing.pre_attack_target == Some(victim_id)
+                && atk.armament.firing.pre_attack_ready_at > current_time + 1e-6;
+            let Some(slot) = atk.armament.selected_slot() else {
                 return Ok(AttackFireResult::Failure);
             };
             let range_ok = atk.is_within_attack_range_for_slot_with_solo_set(
                 slot,
                 vic,
-                &self.combat_rules.solo_weapon_bonus_set,
+                &self.rules.combat_rules.solo_weapon_bonus_set,
             );
             if range_ok && self.screened(atk, vic) {
                 return Ok(AttackFireResult::Continue);
@@ -311,7 +311,7 @@ impl GameLogic {
             let Some(atk) = self.objects.get(&unit_id) else {
                 return Ok(AttackFireResult::Failure);
             };
-            if atk.firing.pre_attack_ready_at <= 0.0 {
+            if atk.armament.firing.pre_attack_ready_at <= 0.0 {
                 return Ok(AttackFireResult::Failure);
             }
         }
@@ -340,11 +340,11 @@ impl GameLogic {
                 victim_id,
                 &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
+                self.timing.frame,
                 &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
             // Enhanced: a hull under orders drives on while its turret fires.
-            let under_way = self.motion_rules.enhanced() && u.fires_in_passing();
+            let under_way = self.rules.motion_rules.enhanced() && u.fires_in_passing();
             let entered_attack = !under_way && !matches!(
                 u.ai_state(),
                 AIState::Patrolling | AIState::AttackMoving | AIState::Attacking
@@ -352,7 +352,7 @@ impl GameLogic {
             if entered_attack {
                 u.set_ai_state(
                     AIState::Attacking,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
@@ -367,7 +367,7 @@ impl GameLogic {
         }) else {
             return Ok(AttackFireResult::Failure);
         };
-        let enhanced = self.motion_rules.enhanced();
+        let enhanced = self.rules.motion_rules.enhanced();
         let prepared = {
             let Some(u) = self.objects.get_mut(&unit_id) else {
                 return Ok(AttackFireResult::Failure);
@@ -377,19 +377,19 @@ impl GameLogic {
                 victim_id,
                 current_time,
                 victim_infantry,
-                self.frame,
-                &mut self.combat_system.fire_sound_loop_events,
+                self.timing.frame,
+                &mut self.weapons.combat_system.fire_sound_loop_events,
                 &mut self.events.attack_events,
-                self.combat_rules.weapon_definitions
+                self.rules.combat_rules.weapon_definitions
                     .as_ref()
-                    .map(|_| &self.combat_rules.projectile_definitions),
+                    .map(|_| &self.rules.combat_rules.projectile_definitions),
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
+                self.timing.frame,
                 &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                &self.combat_rules.solo_weapon_bonus_set,
+                &self.rules.combat_rules.solo_weapon_bonus_set,
                 rates,
                 bonuses,
-                &self.logic_random,
+                &self.timing.logic_random,
                 projectile_team_id,
                 drives_on,
             )
@@ -412,7 +412,7 @@ impl GameLogic {
             let Some(u) = self.objects.get(&unit_id) else {
                 return Ok(AttackFireResult::Failure);
             };
-            if u.firing.pre_attack_ready_at > current_time + 1e-6 {
+            if u.armament.firing.pre_attack_ready_at > current_time + 1e-6 {
                 Ok(AttackFireResult::Continue)
             } else {
                 Ok(AttackFireResult::Failure)

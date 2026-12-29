@@ -7,13 +7,13 @@ fn attack_order_chases_target_when_out_of_range() {
     // A C++ attack approach needs both a bound current weapon and a
     // current ground locomotor. The shared bare tank fixture intentionally
     // supplies neither; author this combat case's own dependencies.
-    let template = game_logic.templates.get_mut("TestTank").unwrap();
+    let template = game_logic.definitions.templates.get_mut("TestTank").unwrap();
     template.set_primary_weapon(Weapon {
         range: 50.0,
         reload_time: 0.0,
         ..Weapon::default()
     });
-    template.locomotor_name =
+    template.locomotion.locomotor_name =
         Some(crate::game_logic::locomotor_bootstrap::CRUSADER_LOCOMOTOR.to_string());
     game_logic.pathfinding_system = PathfindingSystem::new(400.0, 400.0);
     game_logic.force_map_loaded_for_path_test(true);
@@ -35,26 +35,26 @@ fn attack_order_chases_target_when_out_of_range() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        let weapon = attacker.weapon.as_mut().expect("authored current weapon");
+        let weapon = attacker.armament.weapon.as_mut().expect("authored current weapon");
         weapon.range = 50.0;
         weapon.reload_time = 0.0;
         weapon.last_fire_time = 0.0;
         assert!(
             attacker
-                .locomotor.cur_locomotor_name
+                .motion.locomotor.cur_locomotor_name
                 .as_ref()
                 .is_some_and(|name| !name.is_empty()),
             "authored current locomotor"
         );
     }
 
-    game_logic.frame = 60;
+    game_logic.timing.frame = 60;
     let _ = game_logic.update_combat(&[attacker_id, target_id], 1.0 / 60.0);
 
     let attacker = game_logic
         .host_object(attacker_id)
         .expect("attacker should exist");
-    assert!(attacker.navigation.waiting_for_path || !attacker.movement.path.is_empty(), "it asks for a route into range");
+    assert!(attacker.motion.navigation.waiting_for_path || !attacker.movement.path.is_empty(), "it asks for a route into range");
     // C++ AIAttackState chases via findAttackPath to an in-range cell of the
     // current target; the chase destination is the pathfinder's cell, not the
     // target pose. The chase is observable through the attack state machine.
@@ -96,13 +96,13 @@ fn attack_order_clears_dead_target() {
         target.status.destroyed = true;
     }
 
-    game_logic.frame = 60;
+    game_logic.timing.frame = 60;
     let _ = game_logic.update_combat(&[attacker_id, target_id], 1.0 / 60.0);
 
     let attacker = game_logic
         .host_object(attacker_id)
         .expect("attacker should exist");
-    assert!(attacker.target.is_none(), "dead targets should be cleared");
+    assert!(attacker.targeting.target.is_none(), "dead targets should be cleared");
     assert_eq!(attacker.ai_state(), AIState::Idle);
     assert!(!attacker.status.attacking);
 }
@@ -117,7 +117,7 @@ fn attack_move_to_command_sets_moving() {
     t.add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    logic.templates.insert("AmericaInfantryRanger".into(), t);
+    logic.definitions.templates.insert("AmericaInfantryRanger".into(), t);
     let id = logic
         .create_object("AmericaInfantryRanger", Team::USA, glam::Vec3::ZERO)
         .expect("ranger");

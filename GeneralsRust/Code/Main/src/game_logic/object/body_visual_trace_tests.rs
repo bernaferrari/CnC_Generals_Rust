@@ -12,9 +12,9 @@ fn emit(object: &Object, scenario: &str, phase: &str, calls: u32) {
         "BODY_CPP_PARITY {}",
         serde_json::json!({
             "scenario": scenario, "phase": phase,
-            "hp_bits": object.health.current.to_bits(),
-            "previous_bits": object.previous_health.to_bits(),
-            "state": object.body_damage_state.ordinal(),
+            "hp_bits": object.active_body_ledger.health.current.to_bits(),
+            "previous_bits": object.active_body_ledger.previous_health.to_bits(),
+            "state": object.active_body_ledger.body_damage_state.ordinal(),
             "effectively_dead": object.status.effectively_dead,
             "under_construction": object.status.under_construction,
             "visual_calls": calls,

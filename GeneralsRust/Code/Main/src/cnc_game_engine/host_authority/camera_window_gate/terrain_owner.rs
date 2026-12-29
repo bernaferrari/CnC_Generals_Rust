@@ -83,14 +83,14 @@ impl CnCGameEngine {
             .canonicalize()
             .map_err(|e| e.to_string())?;
         let options = self
-            .ui_manager
+            .control.ui_manager
             .options_preferences_mut()
             .configured_path()
             .ok_or("receiving camera options have no admitted filename")?
             .to_owned();
-        let saves = self.save_file_manager.save_directory().to_owned();
+        let saves = self.saves.save_file_manager.save_directory().to_owned();
         let replays = self.receiving_replay_menu_inputs().replay_directory;
-        let campaign = self.campaign_manager.campaign_directory().to_owned();
+        let campaign = self.transition.campaign_manager.campaign_directory().to_owned();
         for path in [&options, &saves, &replays, &campaign] {
             require(
                 path.is_absolute()
@@ -122,7 +122,7 @@ impl CnCGameEngine {
     fn terrain_gate_observe(&self) -> Result<TerrainObservation, String> {
         let terrain = self
             .game_logic
-            .world_services
+            .services.world_services
             .terrain()
             .read()
             .map_err(|_| "receiving terrain poisoned")?;
@@ -133,7 +133,7 @@ impl CnCGameEngine {
         let (width, height) = terrain.logic_height_map_extents();
         let logical_raw = terrain.logic_height_map_bytes().to_vec();
         let visual = self
-            .render_pipeline
+            .render.render_pipeline
             .native_terrain()
             .ok_or("actual pipeline has no native terrain owner")?;
         let mut native_raw = Vec::with_capacity(logical_raw.len());
@@ -177,7 +177,7 @@ impl CnCGameEngine {
         )?;
         let mut terrain = self
             .game_logic
-            .world_services
+            .services.world_services
             .terrain()
             .write()
             .map_err(|_| "receiving terrain poisoned")?;
@@ -207,7 +207,7 @@ impl CnCGameEngine {
         let old = terrain.logic_height_map_bytes()
             [((selected.1 + border) * width + selected.0 + border) as usize];
         let visual = self
-            .render_pipeline
+            .render.render_pipeline
             .native_terrain_mut()
             .ok_or("native terrain unavailable")?;
         require(
@@ -271,10 +271,10 @@ impl CnCGameEngine {
             restored.content_equals(&state.saved),
             "actual host restore lost receiving raw/water/scorch state",
         )?;
-        self.render_pipeline
+        self.render.render_pipeline
             .hydrate_native_terrain_gpu(
-                &self.graphics_system.device_arc(),
-                &self.graphics_system.queue_arc(),
+                &self.render.graphics_system.device_arc(),
+                &self.render.graphics_system.queue_arc(),
             )
             .map_err(|e| e.to_string())?;
         let hydrated = self.terrain_gate_observe()?;
@@ -295,7 +295,7 @@ impl CnCGameEngine {
         let origin = {
             let terrain = peer
                 .logic
-                .world_services
+                .services.world_services
                 .terrain()
                 .read()
                 .map_err(|_| "peer terrain poisoned")?;
@@ -330,10 +330,10 @@ impl CnCGameEngine {
         state.evidence["staged_peer_receiver_unchanged"] = json!(true);
         let camera = logic_camera(&self.game_logic)?;
         let corrupt = "terrain_owner_truncated";
-        let path = self.save_file_manager.get_save_path(corrupt);
+        let path = self.saves.save_file_manager.get_save_path(corrupt);
         require(!path.exists(), "failed-archive slot must be fresh")?;
         let bytes =
-            std::fs::read(self.save_file_manager.get_save_path(slot)).map_err(|e| e.to_string())?;
+            std::fs::read(self.saves.save_file_manager.get_save_path(slot)).map_err(|e| e.to_string())?;
         require(
             bytes.len() > 32,
             "saved archive too small for bounded truncation",
@@ -365,10 +365,10 @@ impl CnCGameEngine {
             "later camera save/load changed terrain continuation",
         )?;
         let observe = |engine: &Self| {
-            let fs = engine.ww3d.lock().frame_submit_state();
+            let fs = engine.render.ww3d.lock().frame_submit_state();
             let guard = fs.lock();
             NativeFrameWitness {
-                frame: engine.graphics_system.get_statistics().frame_count,
+                frame: engine.render.graphics_system.get_statistics().frame_count,
                 total: ww3d_engine::total_owned_submits(&guard),
                 last: ww3d_engine::last_frame_submit_count(&guard),
                 active: ww3d_engine::frame_is_active(&guard),

@@ -35,7 +35,7 @@ End
     let jet = world
         .create_object("HealingAirfieldJet", Team::USA, Vec3::ZERO)
         .unwrap();
-    world.host_object_mut(jet).unwrap().health.current = 50.0;
+    world.host_object_mut(jet).unwrap().active_body_ledger.health.current = 50.0;
     (world, airfield, jet)
 }
 
@@ -47,10 +47,10 @@ fn saved_land_airfield_heals_on_its_original_frame() {
     assert_eq!((airfield, jet), (reused_airfield, reused_jet));
     assert_eq!((airfield, jet), (peer_airfield, peer_jet));
 
-    source.frame = 5;
+    source.timing.frame = 5;
     source.set_airfield_healee(airfield, jet, true);
-    source.frame = 10;
-    peer.frame = 100;
+    source.timing.frame = 10;
+    peer.timing.frame = 100;
     peer.set_airfield_healee(peer_airfield, peer_jet, true);
 
     let builder = SnapshotBuilder::new();
@@ -62,8 +62,8 @@ fn saved_land_airfield_heals_on_its_original_frame() {
         .unwrap();
 
     for frame in [10, 11, 16, 17] {
-        source.frame = frame;
-        restored.frame = frame;
+        source.timing.frame = frame;
+        restored.timing.frame = frame;
         source.pulse_airfield_healees().unwrap();
         restored.pulse_airfield_healees().unwrap();
         let expected_health = if frame < 11 {
@@ -74,17 +74,17 @@ fn saved_land_airfield_heals_on_its_original_frame() {
             54.0
         };
         assert_eq!(
-            source.host_object(jet).unwrap().health.current,
+            source.host_object(jet).unwrap().active_body_ledger.health.current,
             expected_health
         );
         assert_eq!(
-            restored.host_object(jet).unwrap().health.current,
+            restored.host_object(jet).unwrap().active_body_ledger.health.current,
             expected_health,
             "frame {frame}"
         );
-        assert_eq!(peer.host_object(peer_jet).unwrap().health.current, 50.0);
+        assert_eq!(peer.host_object(peer_jet).unwrap().active_body_ledger.health.current, 50.0);
     }
-    peer.frame = 106;
+    peer.timing.frame = 106;
     peer.pulse_airfield_healees().unwrap();
-    assert_eq!(peer.host_object(peer_jet).unwrap().health.current, 52.0);
+    assert_eq!(peer.host_object(peer_jet).unwrap().active_body_ledger.health.current, 52.0);
 }

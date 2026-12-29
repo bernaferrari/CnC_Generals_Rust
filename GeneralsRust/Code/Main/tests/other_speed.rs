@@ -46,70 +46,70 @@ fn host_vector(row: &[&str], first: usize) -> Vec3 {
     )
 }
 fn active_guards(object: &Object, ultra: bool) {
-    assert_eq!(object.locomotor.loco_appearance, LocomotorAppearance::Other);
+    assert_eq!(object.motion.locomotor.loco_appearance, LocomotorAppearance::Other);
     assert!(object.is_kind_of(KindOf::Worker));
     assert!(!object.is_kind_of(KindOf::Infantry) && !object.is_kind_of(KindOf::Vehicle));
     assert!(object.is_mobile() && object.can_move() && object.is_alive());
     assert_eq!(
-        (object.health.current, object.health.maximum),
+        (object.active_body_ledger.health.current, object.active_body_ledger.health.maximum),
         (100.0, 100.0)
     );
-    assert_eq!(object.body_damage_state, BodyDamageType::Pristine);
+    assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
     assert!(!object.is_disabled() && !object.is_shock_stunned());
     assert!(!object.is_physics_held() && !object.is_freefall_disabled() && !object.is_rappelling());
-    assert!(!object.physics_motion.allow_to_fall && !object.physics_motion.is_in_freefall && !object.shock.allow_bounce);
+    assert!(!object.motion.physics_motion.allow_to_fall && !object.motion.physics_motion.is_in_freefall && !object.motion.shock.allow_bounce);
     assert!(object.contained_units().is_empty());
-    assert_eq!(object.physics.contained_items_mass, 0.0);
+    assert_eq!(object.motion.physics.contained_items_mass, 0.0);
     assert_eq!(object.physics_get_mass(), 1.0);
     assert!(!object.orders.worker_ai_update);
     assert!(
-        object.dozer_tasks.requests[0].target.is_none()
-            && object.dozer_tasks.requests[1].target.is_none()
+        object.work.dozer_tasks.requests[0].target.is_none()
+            && object.work.dozer_tasks.requests[1].target.is_none()
     );
-    assert!(object.supply.preferred_dock_id.is_none());
+    assert!(object.work.supply.preferred_dock_id.is_none());
     assert!(
-        object.weapon.is_none()
-            && object.secondary_weapon.is_none()
-            && object.tertiary_weapon.is_none()
+        object.armament.weapon.is_none()
+            && object.armament.secondary_weapon.is_none()
+            && object.armament.tertiary_weapon.is_none()
     );
-    assert!(!object.navigation.waiting_for_path && !object.blocking.is_blocked && !object.blocking.is_blocked_and_stuck);
-    assert_eq!(object.blocking.num_frames_blocked, 0);
-    assert!(object.movement.path.is_empty() && object.navigation.requested_destination.is_none());
-    assert_eq!(object.navigation.path_extra_distance, 0.0);
-    assert_ne!(object.locomotor.locomotor_goal_type, LocoGoalType::PositionExplicit);
-    assert!(!object.locomotor.moving_backwards && !object.locomotor.doing_three_point_turn);
-    assert_eq!(object.locomotor.ultra_accurate, ultra);
-    assert!(!object.locomotor.is_braking);
-    assert_eq!(object.locomotor.braking_factor, 1.0);
-    assert_eq!(object.locomotor.turn_pivot_offset, 0.0);
-    assert_eq!(object.locomotor.wander_width_factor, 0.0);
-    assert_eq!(object.locomotor.min_speed, 0.0);
-    assert_eq!(object.locomotor.group_speed_factor, 1.0);
-    assert!(object.blocking.bump_speed_limit >= object.movement.max_speed);
+    assert!(!object.motion.navigation.waiting_for_path && !object.motion.blocking.is_blocked && !object.motion.blocking.is_blocked_and_stuck);
+    assert_eq!(object.motion.blocking.num_frames_blocked, 0);
+    assert!(object.movement.path.is_empty() && object.motion.navigation.requested_destination.is_none());
+    assert_eq!(object.motion.navigation.path_extra_distance, 0.0);
+    assert_ne!(object.motion.locomotor.locomotor_goal_type, LocoGoalType::PositionExplicit);
+    assert!(!object.motion.locomotor.moving_backwards && !object.motion.locomotor.doing_three_point_turn);
+    assert_eq!(object.motion.locomotor.ultra_accurate, ultra);
+    assert!(!object.motion.locomotor.is_braking);
+    assert_eq!(object.motion.locomotor.braking_factor, 1.0);
+    assert_eq!(object.motion.locomotor.turn_pivot_offset, 0.0);
+    assert_eq!(object.motion.locomotor.wander_width_factor, 0.0);
+    assert_eq!(object.motion.locomotor.min_speed, 0.0);
+    assert_eq!(object.motion.locomotor.group_speed_factor, 1.0);
+    assert!(object.motion.blocking.bump_speed_limit >= object.movement.max_speed);
     assert_eq!(object.effective_max_speed(), object.movement.max_speed);
-    assert!(object.locomotor.desired_speed >= object.movement.max_speed);
+    assert!(object.motion.locomotor.desired_speed >= object.movement.max_speed);
     assert_eq!(
         object.effective_acceleration(),
         object.movement.acceleration
     );
-    assert_eq!(object.physics.pending_velocity_change.x, 0.0);
-    assert_eq!(object.physics.pending_velocity_change.z, 0.0);
-    assert_eq!(object.surface.ground_height, 0.0);
+    assert_eq!(object.motion.physics.pending_velocity_change.x, 0.0);
+    assert_eq!(object.motion.physics.pending_velocity_change.z, 0.0);
+    assert_eq!(object.motion.surface.ground_height, 0.0);
     assert!(!object.height_treats_as_airborne(object.get_position().y));
-    assert!(object.collision.collision_interaction.current_overlap.is_none() && object.collision.collision_interaction.previous_overlap.is_none());
-    assert!(object.collision.collision_interaction.last_collidee.is_none());
+    assert!(object.motion.collision.collision_interaction.current_overlap.is_none() && object.motion.collision.collision_interaction.previous_overlap.is_none());
+    assert!(object.motion.collision.collision_interaction.last_collidee.is_none());
     // Keep the ordinary physics options installed by the public ultra setter.
-    assert_eq!(object.physics.lateral_friction, 0.15);
-    assert_eq!(object.physics.forward_friction, 0.15);
+    assert_eq!(object.motion.physics.lateral_friction, 0.15);
+    assert_eq!(object.motion.physics.forward_friction, 0.15);
     let definition = object.locomotor_definition().expect("authored Other locomotor");
     assert_eq!(definition.extra_2d_friction, 0.0);
-    assert_eq!(object.physics_motion.extra_friction, if ultra { 0.5 } else { 0.0 });
+    assert_eq!(object.motion.physics_motion.extra_friction, if ultra { 0.5 } else { 0.0 });
     assert_eq!(
         object.get_lateral_friction(),
         0.15 + if ultra { 0.5 } else { 0.0 }
     );
     assert_eq!(
-        object.physics_motion.apply_friction_2d_when_airborne,
+        object.motion.physics_motion.apply_friction_2d_when_airborne,
         definition.apply_2d_friction_when_airborne
     );
 }
@@ -177,7 +177,7 @@ fn run_case(name: &str) -> Vec3 {
         .set_health(100.0)
         .add_kind_of(KindOf::Worker)
         .set_locomotor_name(&loco);
-    game.templates.insert(unit.clone(), template);
+    game.definitions.templates.insert(unit.clone(), template);
     let id = game.create_object(&unit, Team::USA, Vec3::ZERO).unwrap();
     assert_eq!(game.host_objects().registered_len(), 1);
     assert!(game.set_registered_object_position(id, start));
@@ -185,11 +185,11 @@ fn run_case(name: &str) -> Vec3 {
     {
         let object = game.host_object_mut(id).unwrap();
         assert_eq!(object.movement.velocity, Vec3::ZERO);
-        assert_eq!(object.physics.pending_velocity_change, Vec3::ZERO);
+        assert_eq!(object.motion.physics.pending_velocity_change, Vec3::ZERO);
         assert_eq!(object.previous_velocity_change(), Vec3::ZERO);
         assert_eq!(object.movement.max_speed, binding.movement.max_speed);
         assert_eq!(object.movement.acceleration, binding.movement.acceleration);
-        assert_eq!(object.locomotor.braking, binding.braking);
+        assert_eq!(object.motion.locomotor.braking, binding.braking);
         assert_eq!(object.movement.turn_rate, binding.movement.turn_rate);
         assert_eq!(
             object.ultra_accurate_slide_factor(),
@@ -238,11 +238,11 @@ fn run_case(name: &str) -> Vec3 {
         } else if name.starts_with("metric_") {
             assert!(entry_speed > object.movement.max_speed, "diagonal overspeed");
         }
-        assert!(!object.locomotor.no_slow_down_as_approaching_dest);
+        assert!(!object.motion.locomotor.no_slow_down_as_approaching_dest);
         let slow = generals_main::game_logic::calc_slow_down_dist(
             entry_speed / 30.0,
-            object.locomotor.min_speed / 30.0,
-            object.locomotor.braking / 30.0 / 30.0,
+            object.motion.locomotor.min_speed / 30.0,
+            object.motion.locomotor.braking / 30.0 / 30.0,
         );
         assert!(
             (target - start).length() - slow > 10.0,
@@ -270,7 +270,7 @@ fn run_case(name: &str) -> Vec3 {
             admitted_slide, slide,
             "authored flag and distance select the intended slide branch"
         );
-        assert_eq!(object.navigation.close_enough_dist, Some(1.0));
+        assert_eq!(object.motion.navigation.close_enough_dist, Some(1.0));
         assert!((target - start).length() > 1.0);
         println!(
             "ENTRY {name} yaw={:08x} direction={:08x},{:08x} position={:08x},{:08x} velocity={:08x},{:08x} target={:08x},{:08x}",
@@ -305,10 +305,10 @@ fn run_case(name: &str) -> Vec3 {
     assert_eq!(game.host_objects().registered_len(), 1);
     let object = game.host_object(id).unwrap();
     active_guards(object, ultra);
-    assert_eq!(object.locomotor.cur_locomotor_name.as_deref(), Some(loco.as_str()));
+    assert_eq!(object.motion.locomotor.cur_locomotor_name.as_deref(), Some(loco.as_str()));
     assert_eq!(object.movement.max_speed, binding.movement.max_speed);
     assert_eq!(object.movement.acceleration, binding.movement.acceleration);
-    assert_eq!(object.locomotor.braking, binding.braking);
+    assert_eq!(object.motion.locomotor.braking, binding.braking);
     assert_eq!(object.movement.turn_rate, binding.movement.turn_rate);
     assert_eq!(
         object.ultra_accurate_slide_factor(),

@@ -54,18 +54,18 @@ fn fixture() -> Fixture {
     let husk = logic.host_object(kept).unwrap();
     assert!(husk.status.on_die_started);
     assert!(husk.status.keep_as_rubble && husk.status.effectively_dead);
-    assert!(!husk.status.destroyed && husk.health.current == 0.0);
-    assert_eq!(husk.death_effects.keep_object_die.as_ref().unwrap().rubble_frame, 37);
+    assert!(!husk.status.destroyed && husk.active_body_ledger.health.current == 0.0);
+    assert_eq!(husk.life.death_effects.keep_object_die.as_ref().unwrap().rubble_frame, 37);
     // A living damaged control can heal without a retained-object module.
     logic
         .host_object_mut(live)
         .unwrap()
         .internal_change_health(-50.0);
     // Encoding control only: dead HP without dispatch must not invent retained state.
-    logic.host_object_mut(zero_hp).unwrap().health.current = 0.0;
+    logic.host_object_mut(zero_hp).unwrap().active_body_ledger.health.current = 0.0;
     // Compatibility control uses the real existing bridge-husk operation, not KeepObject dispatch.
     {
-        let body_frame = logic.frame;
+        let body_frame = logic.timing.frame;
         logic
             .host_object_mut(bridge)
             .unwrap()
@@ -106,7 +106,7 @@ fn save_and_load(source: &GameLogic, target: &mut GameLogic) {
         .unwrap();
     assert!(manager.get_save_path("kept_rubble").is_file());
     // Catalog installation is the same restored-map prerequisite used by existing save tests.
-    if target.object_content.receiving_module_content.is_none() {
+    if target.definitions.object_content.receiving_module_content.is_none() {
         keep_content(target);
     }
     if target.get_player(0).is_none() {
@@ -126,13 +126,13 @@ fn heal(logic: &mut GameLogic, id: ObjectId) {
 fn keepobject_save_file_nonbridge_healing_remains_rejected_after_load() {
     let mut f = fixture();
     heal(&mut f.logic, f.kept);
-    assert_eq!(f.logic.host_object(f.kept).unwrap().health.current, 0.0);
+    assert_eq!(f.logic.host_object(f.kept).unwrap().active_body_ledger.health.current, 0.0);
     let mut loaded = GameLogic::new();
     save_and_load(&f.logic, &mut loaded);
     heal(&mut loaded, f.kept);
     // First restored assertion is the actual behavioral failure on OLD.
     assert_eq!(
-        loaded.host_object(f.kept).unwrap().health.current,
+        loaded.host_object(f.kept).unwrap().active_body_ledger.health.current,
         0.0,
         "restored nonbridge KeepObject husk must reject Healing exactly as before save"
     );
@@ -156,7 +156,7 @@ fn keepobject_save_file_preserves_flags_module_frame_and_latch_independently() {
     assert!(kept.status.on_die_started);
     assert!(!kept.status.destroyed);
     let module = kept
-        .death_effects.keep_object_die
+        .life.death_effects.keep_object_die
         .as_ref()
         .expect("retain existing owned module state");
     assert!(module.is_rubble);
@@ -165,7 +165,7 @@ fn keepobject_save_file_preserves_flags_module_frame_and_latch_independently() {
         f.logic
             .host_object(f.kept)
             .unwrap()
-            .death_effects.keep_object_die
+            .life.death_effects.keep_object_die
             .as_ref()
             .unwrap()
             .rubble_frame,
@@ -186,11 +186,11 @@ fn keepobject_save_in_place_restores_retained_state_without_losing_live_controls
     let kept = f.logic.host_object_mut(f.kept).unwrap();
     kept.status.keep_as_rubble = false;
     kept.status.effectively_dead = false;
-    kept.death_effects.keep_object_die = None;
+    kept.life.death_effects.keep_object_die = None;
     manager.load_game("kept_rubble", &mut f.logic).unwrap();
     heal(&mut f.logic, f.kept);
     assert_eq!(
-        f.logic.host_object(f.kept).unwrap().health.current,
+        f.logic.host_object(f.kept).unwrap().active_body_ledger.health.current,
         0.0,
         "in-place restore must reinstate nonbridge rubble's healing rejection"
     );
@@ -213,17 +213,17 @@ fn keepobject_save_file_live_and_zero_hp_controls_do_not_invent_retained_state()
     for id in [f.live, f.zero_hp] {
         let object = loaded.host_object(id).unwrap();
         assert!(!object.status.keep_as_rubble);
-        assert_eq!(object.status.effectively_dead, object.health.current <= 0.0);
+        assert_eq!(object.status.effectively_dead, object.active_body_ledger.health.current <= 0.0);
         assert!(!object.status.on_die_started && !object.status.destroyed);
-        assert!(object.death_effects.keep_object_die.is_none());
+        assert!(object.life.death_effects.keep_object_die.is_none());
     }
     assert!(loaded.host_object(f.live).unwrap().is_alive());
     assert!(!loaded.host_object(f.zero_hp).unwrap().is_alive());
     heal(&mut loaded, f.live);
-    assert_eq!(loaded.host_object(f.live).unwrap().health.current, 75.0);
+    assert_eq!(loaded.host_object(f.live).unwrap().active_body_ledger.health.current, 75.0);
     heal(&mut loaded, f.zero_hp);
     assert_eq!(
-        loaded.host_object(f.zero_hp).unwrap().health.current,
+        loaded.host_object(f.zero_hp).unwrap().active_body_ledger.health.current,
         0.0,
         "CPP ActiveBody.cpp:795 rejects healing an effectively dead non-bridge, independently of KeepObject"
     );
@@ -238,7 +238,7 @@ fn keepobject_save_file_bridge_rubble_still_allows_existing_revival() {
     for logic in [&mut f.logic, &mut loaded] {
         heal(logic, f.bridge);
         let bridge = logic.host_object(f.bridge).unwrap();
-        assert_eq!(bridge.health.current, 25.0);
+        assert_eq!(bridge.active_body_ledger.health.current, 25.0);
         assert!(!bridge.status.effectively_dead && !bridge.status.keep_as_rubble);
         assert!(!bridge.status.destroyed && bridge.is_alive());
         assert!(!bridge.status.on_die_started);
@@ -260,11 +260,11 @@ fn keepobject_snapshot_builder_restores_kept_state_alongside_exact_latch() {
     let kept = loaded.host_object(f.kept).unwrap();
     assert!(kept.status.keep_as_rubble && kept.status.effectively_dead);
     assert!(kept.status.on_die_started);
-    assert_eq!(kept.death_effects.keep_object_die.as_ref().unwrap().rubble_frame, 37);
+    assert_eq!(kept.life.death_effects.keep_object_die.as_ref().unwrap().rubble_frame, 37);
     for id in [f.live, f.zero_hp] {
         let object = loaded.host_object(id).unwrap();
         assert!(!object.status.keep_as_rubble);
-        assert_eq!(object.status.effectively_dead, object.health.current <= 0.0);
-        assert!(!object.status.on_die_started && object.death_effects.keep_object_die.is_none());
+        assert_eq!(object.status.effectively_dead, object.active_body_ledger.health.current <= 0.0);
+        assert!(!object.status.on_die_started && object.life.death_effects.keep_object_die.is_none());
     }
 }

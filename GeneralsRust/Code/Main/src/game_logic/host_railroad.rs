@@ -55,7 +55,7 @@ fn resolve_railroad_sound(
 ) -> Option<String> {
     let name = if let RailroadSound::VictimBounce(name) = sound {
         name
-    } else if let Some(receiving) = &template.receiving_client_template {
+    } else if let Some(receiving) = &template.draw.receiving_client_template {
         receiving.railroad.as_ref()?.sound_name(sound)?
     } else {
         fixture_sound_name(sound)
@@ -78,7 +78,7 @@ fn fixture_sound_name(sound: &RailroadSound) -> &str {
 fn authored_railroad(object: &crate::game_logic::Object) -> Option<&RailroadDefinition> {
     object
         .get_template()
-        .receiving_client_template
+        .draw.receiving_client_template
         .as_ref()?
         .railroad
         .as_deref()
@@ -88,9 +88,9 @@ fn railroad_role(
     registry: &mut HostRailroadRegistry,
     object: &crate::game_logic::Object,
 ) -> Option<RailroadTemplateRole> {
-    match &object.get_template().receiving_client_template {
+    match &object.get_template().draw.receiving_client_template {
         Some(template) => template.railroad.as_ref().map(|definition| definition.role),
-        None => registry.role_for_template(&object.template_name),
+        None => registry.role_for_template(&object.identity.template_name),
     }
 }
 
@@ -173,7 +173,7 @@ mod contact;
 impl GameLogic {
     /// RailroadBehavior::~RailroadBehavior releases the running sound handle.
     pub(crate) fn retire_railroad_car(&mut self, object: &crate::game_logic::Object) {
-        let Some(car) = self.infrastructure.railroad.remove_car(object.id) else {
+        let Some(car) = self.economy.infrastructure.railroad.remove_car(object.id) else {
             return;
         };
         if car.running_sound_playing
@@ -190,27 +190,27 @@ impl GameLogic {
     }
 
     pub fn railroad_registry_reset(&mut self) {
-        self.infrastructure.railroad = HostRailroadRegistry::default();
+        self.economy.infrastructure.railroad = HostRailroadRegistry::default();
     }
     #[cfg(test)]
     pub fn with_railroad_registry_mut<R>(
         &mut self,
         f: impl FnOnce(&mut HostRailroadRegistry) -> R,
     ) -> R {
-        f(&mut self.infrastructure.railroad)
+        f(&mut self.economy.infrastructure.railroad)
     }
     #[cfg(test)]
     pub fn inject_railroad_track(&mut self, id: ObjectId, track: HostTrainTrack) {
-        self.infrastructure.railroad.inject_track(id, track);
+        self.economy.infrastructure.railroad.inject_track(id, track);
     }
     pub fn railroad_car(&self, id: ObjectId) -> Option<HostRailroadCar> {
-        self.infrastructure.railroad.get(id).cloned()
+        self.economy.infrastructure.railroad.get(id).cloned()
     }
     pub fn restore_railroad_car(&mut self, car: HostRailroadCar) {
-        self.infrastructure.railroad.restore_car(car);
+        self.economy.infrastructure.railroad.restore_car(car);
     }
     pub(crate) fn owned_railroad_waypoints(&self) -> Vec<HostWaypointSnap> {
-        let terrain = crate::read_or_recover(self.world_services.terrain());
+        let terrain = crate::read_or_recover(self.services.world_services.terrain());
         terrain
             .waypoints()
             .iter()
@@ -246,10 +246,10 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let pose_frame = self.frame;
+        let pose_frame = self.timing.frame;
         // Keep the C++ list traversal order while reusing this world's
         // template classifications on subsequent ticks.
-        let railroad = &mut self.infrastructure.railroad;
+        let railroad = &mut self.economy.infrastructure.railroad;
         let living: Vec<_> = self
             .objects
             .registered()
@@ -278,11 +278,11 @@ impl GameLogic {
         for (id, pos, role) in &living {
             let locomotive = *role == Some(RailroadTemplateRole::Locomotive);
             let definition = self.objects.get(id).and_then(authored_railroad);
-            self.infrastructure.railroad
+            self.economy.infrastructure.railroad
                 .load_car_track(*id, locomotive, definition, *pos, &terrain_snaps);
             if definition.is_some()
                 && let Some(object) = self.objects.get(id)
-                && let Some(car) = self.infrastructure.railroad.get_mut(*id)
+                && let Some(car) = self.economy.infrastructure.railroad.get_mut(*id)
             {
                 car.hitch_radius = object.geometry_info().major_radius;
             }
@@ -296,7 +296,7 @@ impl GameLogic {
             .collect();
 
         for &loco_id in &loco_ids {
-            let Some(locomotive) = self.infrastructure.railroad.get(loco_id) else {
+            let Some(locomotive) = self.economy.infrastructure.railroad.get(loco_id) else {
                 continue;
             };
             let Some(track) = locomotive.track.as_ref() else {
@@ -308,14 +308,14 @@ impl GameLogic {
             let track = track.clone();
             let templates = locomotive.carriage_template_names.clone();
             self.create_railroad_carriages(loco_id, &track, &templates, &living, effects);
-            if let Some(locomotive) = self.infrastructure.railroad.get_mut(loco_id) {
+            if let Some(locomotive) = self.economy.infrastructure.railroad.get_mut(loco_id) {
                 locomotive.carriages_created = true;
             }
         }
 
         let mut step = RailroadStep::default();
         for (id, _, _) in living {
-            self.infrastructure.railroad.step_car(id, &mut step, |trailer| {
+            self.economy.infrastructure.railroad.step_car(id, &mut step, |trailer| {
                 self.objects.lookup(&trailer).is_some()
             });
         }
@@ -357,8 +357,8 @@ impl GameLogic {
                         if let Some(hidden) = hidden {
                             object.set_drawable_hidden(hidden);
                         }
-                        if object.surface.over_water != suppress_smoke {
-                            object.surface.over_water = suppress_smoke;
+                        if object.motion.surface.over_water != suppress_smoke {
+                            object.motion.surface.over_water = suppress_smoke;
                             object.refresh_model_condition_bits();
                         }
                     }
@@ -373,7 +373,7 @@ impl GameLogic {
 
         // C++ TheAudio add/remove on the locomotive / car pose.
         let audio = self
-            .infrastructure.railroad
+            .economy.infrastructure.railroad
             .drain_audio(self.objects.registered_keys().copied());
         for (id, cue) in audio {
             let Some(object) = self.objects.get(&id) else {
@@ -421,7 +421,7 @@ impl GameLogic {
             let Some(first) = templates.first() else {
                 return;
             };
-            if !self.templates.contains_key(first) && !self.ensure_host_spawn_template(first) {
+            if !self.definitions.templates.contains_key(first) && !self.ensure_host_spawn_template(first) {
                 return;
             }
         }
@@ -434,7 +434,7 @@ impl GameLogic {
             };
             let pos = engine.get_position();
             let radius = self
-                .infrastructure.railroad
+                .economy.infrastructure.railroad
                 .get(locomotive)
                 .map_or(0.0, |car| car.hitch_radius * 6.0);
             if let Some(car) = living
@@ -442,7 +442,7 @@ impl GameLogic {
                 .filter(|(id, _, role)| {
                     *role == Some(RailroadTemplateRole::Carriage)
                         && self
-                            .infrastructure.railroad
+                            .economy.infrastructure.railroad
                             .get(*id)
                             .is_some_and(|car| !car.has_ever_been_hitched)
                 })
@@ -489,7 +489,7 @@ impl GameLogic {
         use game_engine::common::game_common::Relationship;
 
         let parent = self.objects.lookup(&puller)?;
-        if let Some(existing) = self.infrastructure.railroad.get(puller)?.trailer_id
+        if let Some(existing) = self.economy.infrastructure.railroad.get(puller)?.trailer_id
             && self.objects.lookup(&existing).is_some()
         {
             return Some(existing);
@@ -505,7 +505,7 @@ impl GameLogic {
                     || !other.is_alive()
                     || authored_railroad(other)?.role != RailroadTemplateRole::Carriage
                     || self
-                        .infrastructure.railroad
+                        .economy.infrastructure.railroad
                         .get(id)
                         .is_some_and(|car| car.has_ever_been_hitched)
                     || self.object_relationship(parent, other) != Relationship::Allies
@@ -529,35 +529,35 @@ impl GameLogic {
             return false;
         };
         let definition = authored_railroad(object);
-        if object.get_template().receiving_client_template.is_some() && definition.is_none() {
+        if object.get_template().draw.receiving_client_template.is_some() && definition.is_none() {
             return false;
         }
         let radius = definition.map(|_| object.geometry_info().major_radius);
         if !self
-            .infrastructure.railroad
+            .economy.infrastructure.railroad
             .attach_carriage(puller, carriage, track, definition, radius)
         {
             return false;
         }
-        object.producer_id = Some(producer);
+        object.work.producer_id = Some(producer);
         true
     }
 
     pub fn set_railroad_held(&mut self, id: ObjectId, held: bool) {
-        if self.infrastructure.railroad.get(id).is_none() {
+        if self.economy.infrastructure.railroad.get(id).is_none() {
             let Some(object) = self.objects.get(&id) else {
                 return;
             };
-            let Some(role) = railroad_role(&mut self.infrastructure.railroad, object) else {
+            let Some(role) = railroad_role(&mut self.economy.infrastructure.railroad, object) else {
                 return;
             };
-            self.infrastructure.railroad.ensure_authored_car(
+            self.economy.infrastructure.railroad.ensure_authored_car(
                 id,
                 role == RailroadTemplateRole::Locomotive,
                 authored_railroad(object),
             );
         }
-        self.infrastructure.railroad
+        self.economy.infrastructure.railroad
             .get_mut(id)
             .expect("admitted railroad car")
             .held = held;
@@ -570,7 +570,7 @@ impl GameLogic {
         event: RailroadStationEvent,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let chain: Vec<_> = self.infrastructure.railroad.chain(head).collect();
+        let chain: Vec<_> = self.economy.infrastructure.railroad.chain(head).collect();
         for id in &chain {
             let Some(obj) = self.objects.get(id) else {
                 continue;
@@ -652,12 +652,12 @@ mod tests {
     fn spawn_train(logic: &mut GameLogic, name: &str, pos: Vec3) -> ObjectId {
         let mut tmpl = ThingTemplate::new(name);
         tmpl.add_kind_of(KindOf::Vehicle).set_health(1000.0);
-        logic.templates.insert(name.into(), tmpl);
+        logic.definitions.templates.insert(name.into(), tmpl);
         let id = logic
             .create_object(name, Team::USA, pos)
             .expect("spawn railroad object");
         if let Some(o) = logic.objects.get_mut(&id) {
-            o.construction.percent = 1.0;
+            o.work.construction.percent = 1.0;
             o.status.under_construction = false;
         }
         id
@@ -727,30 +727,30 @@ mod tests {
             assert!(logic.link_railroad_carriage(engine, trailer, engine, &track));
 
             logic.update_railroads();
-            assert!(logic.host_object(engine).unwrap().appearance.drawable_hidden);
+            assert!(logic.host_object(engine).unwrap().display.appearance.drawable_hidden);
             assert_eq!(
-                logic.host_object(trailer).unwrap().appearance.drawable_hidden,
+                logic.host_object(trailer).unwrap().display.appearance.drawable_hidden,
                 engine_first,
             );
             logic.update_railroads();
-            assert!(logic.host_object(trailer).unwrap().appearance.drawable_hidden);
+            assert!(logic.host_object(trailer).unwrap().display.appearance.drawable_hidden);
 
-            logic.infrastructure.railroad.get_mut(engine).unwrap().puller_distance = Some(50.0);
+            logic.economy.infrastructure.railroad.get_mut(engine).unwrap().puller_distance = Some(50.0);
             logic.update_railroads();
-            assert!(!logic.host_object(engine).unwrap().appearance.drawable_hidden);
+            assert!(!logic.host_object(engine).unwrap().display.appearance.drawable_hidden);
             assert_eq!(
-                logic.host_object(trailer).unwrap().appearance.drawable_hidden,
+                logic.host_object(trailer).unwrap().display.appearance.drawable_hidden,
                 !engine_first,
             );
             logic.update_railroads();
-            assert!(!logic.host_object(trailer).unwrap().appearance.drawable_hidden);
+            assert!(!logic.host_object(trailer).unwrap().display.appearance.drawable_hidden);
 
-            logic.infrastructure.railroad.get_mut(engine).unwrap().puller_distance = Some(100.0);
+            logic.economy.infrastructure.railroad.get_mut(engine).unwrap().puller_distance = Some(100.0);
             logic.update_railroads();
             assert!(logic.railroad_car(engine).unwrap().end_of_line);
             assert!(!logic.railroad_car(trailer).unwrap().end_of_line);
-            assert!(logic.host_object(engine).unwrap().appearance.drawable_hidden);
-            assert!(!logic.host_object(trailer).unwrap().appearance.drawable_hidden);
+            assert!(logic.host_object(engine).unwrap().display.appearance.drawable_hidden);
+            assert!(!logic.host_object(trailer).unwrap().display.appearance.drawable_hidden);
         }
     }
 
@@ -780,9 +780,9 @@ mod tests {
 
         logic.update_railroads();
         let object = logic.host_object(engine).unwrap();
-        assert!(object.appearance.drawable_hidden);
+        assert!(object.display.appearance.drawable_hidden);
         assert_eq!(object.get_position().y, -4.0);
-        assert!(object.surface.over_water);
+        assert!(object.motion.surface.over_water);
         assert_ne!(object.model_condition_bits & (1u128 << over_water_bit), 0);
 
         let mut transform = object.get_transform_matrix();
@@ -790,9 +790,9 @@ mod tests {
         assert!(logic.set_registered_object_transform(engine, transform));
         logic.update_railroads();
         let object = logic.host_object(engine).unwrap();
-        assert!(object.appearance.drawable_hidden);
+        assert!(object.display.appearance.drawable_hidden);
         assert_eq!(object.get_position().y, -3.0);
-        assert!(!object.surface.over_water);
+        assert!(!object.motion.surface.over_water);
         assert_eq!(object.model_condition_bits & (1u128 << over_water_bit), 0);
     }
 
@@ -895,7 +895,7 @@ mod tests {
         let trailer = first.railroad_car(slow.trailer_id.unwrap()).unwrap();
         assert!(!trailer.is_locomotive);
         assert_eq!(
-            first.host_object(trailer.object_id).unwrap().template_name,
+            first.host_object(trailer.object_id).unwrap().identity.template_name,
             "FreightFixture"
         );
 
@@ -903,7 +903,7 @@ mod tests {
             (&mut first, HostConductorState::ApplyBrakes),
             (&mut second, HostConductorState::Coast),
         ] {
-            let car = world.infrastructure.railroad.get_mut(id).unwrap();
+            let car = world.economy.infrastructure.railroad.get_mut(id).unwrap();
             car.speed = 0.2;
             car.conductor_state = state;
             world.update_railroads();
@@ -929,7 +929,7 @@ mod tests {
         fn world() -> (GameLogic, [ObjectId; 6]) {
             let mut logic = GameLogic::new();
             {
-                let mut shroud = logic.world_services.shroud().lock().unwrap();
+                let mut shroud = logic.services.world_services.shroud().lock().unwrap();
                 shroud
                     .init_shroud_grid_at_origin_with_cell_size(
                         [0.0, 0.0],
@@ -1005,8 +1005,8 @@ mod tests {
             .unwrap();
         for child in [first_spawn, second_spawn] {
             let car = fallback.host_object(child).unwrap();
-            assert_eq!(car.template_name, "AuthoredCar");
-            assert_eq!(car.producer_id, Some(fallback_engine));
+            assert_eq!(car.identity.template_name, "AuthoredCar");
+            assert_eq!(car.work.producer_id, Some(fallback_engine));
             assert_eq!(car.owner_player_id, Some(0));
         }
         assert_eq!(fallback.host_objects().registered_len(), 3);
@@ -1020,7 +1020,7 @@ mod tests {
                 let parent_state = world.railroad_car(parent).unwrap();
                 let child_state = world.railroad_car(child).unwrap();
                 assert_eq!(parent_state.trailer_id, Some(child));
-                assert_eq!(world.host_object(child).unwrap().producer_id, Some(parent));
+                assert_eq!(world.host_object(child).unwrap().work.producer_id, Some(parent));
                 assert_eq!(child_state.hitch_radius, 10.0);
                 assert_eq!(
                     child_state.track_distance,
@@ -1030,7 +1030,7 @@ mod tests {
             assert!(world.railroad_car(third).unwrap().trailer_id.is_none());
             for decoy in [forward_decoy, enemy] {
                 assert!(!world.railroad_car(decoy).unwrap().has_ever_been_hitched);
-                assert!(world.host_object(decoy).unwrap().producer_id.is_none());
+                assert!(world.host_object(decoy).unwrap().work.producer_id.is_none());
             }
             assert_eq!(world.host_objects().registered_len(), ids.len());
         };
@@ -1142,7 +1142,7 @@ mod tests {
                 assert_eq!(coast.speed, speed);
             }
 
-            receiver.infrastructure.railroad.get_mut(car).unwrap().puller_distance = Some(161.0);
+            receiver.economy.infrastructure.railroad.get_mut(car).unwrap().puller_distance = Some(161.0);
             receiver.update_railroads();
             assert!(
                 receiver
@@ -1199,7 +1199,7 @@ mod tests {
             for (rider, hull) in [(head_rider, engine), (trailer_rider, car)] {
                 assert!(logic.unit_command_order_enter(rider, hull));
                 logic.update_ai(&[rider], 1.0 / 30.0).unwrap();
-                assert_eq!(logic.host_object(rider).unwrap().contained_by, Some(hull));
+                assert_eq!(logic.host_object(rider).unwrap().transit.contained_by, Some(hull));
             }
 
             // The car behind the first point stands at the far end of the
@@ -1212,7 +1212,7 @@ mod tests {
             track.points[0].is_station = !disembark;
             logic.inject_railroad_track(engine, track.clone());
             logic.set_railroad_held(engine, true);
-            let head = logic.infrastructure.railroad.get_mut(engine).unwrap();
+            let head = logic.economy.infrastructure.railroad.get_mut(engine).unwrap();
             head.carriages_created = true;
             head.puller_distance = Some(20.0);
             assert!(logic.link_railroad_carriage(engine, car, engine, &track));
@@ -1229,7 +1229,7 @@ mod tests {
         assert!(braking.disembark);
         for (rider, hull) in riders {
             let object = source.host_object(rider).unwrap();
-            assert_eq!(object.contained_by, Some(hull));
+            assert_eq!(object.transit.contained_by, Some(hull));
             assert_ne!(object.ai_state(), AIState::Exiting);
         }
 
@@ -1251,11 +1251,11 @@ mod tests {
             for (rider, hull) in riders {
                 let object = world.host_object(rider).unwrap();
                 assert_eq!(object.ai_state(), AIState::Exiting);
-                assert_eq!(object.target, Some(hull));
-                assert_eq!(object.contained_by, Some(hull));
+                assert_eq!(object.targeting.target, Some(hull));
+                assert_eq!(object.transit.contained_by, Some(hull));
                 assert_eq!(object.orders.last_command_source, HUNT_CMD_FROM_AI);
                 world.update_owned_passenger_exit(rider).unwrap();
-                assert!(world.host_object(rider).unwrap().contained_by.is_none());
+                assert!(world.host_object(rider).unwrap().transit.contained_by.is_none());
             }
             world.update_railroads();
             assert!(!world.railroad_car(engine).unwrap().disembark);
@@ -1271,7 +1271,7 @@ mod tests {
         );
         for (rider, hull) in riders {
             let object = ordinary.host_object(rider).unwrap();
-            assert_eq!(object.contained_by, Some(hull));
+            assert_eq!(object.transit.contained_by, Some(hull));
             assert_ne!(object.ai_state(), AIState::Exiting);
         }
     }
@@ -1468,10 +1468,10 @@ mod tests {
     #[test]
     fn script_set_train_held_blocks_station_departure() {
         let mut logic = GameLogic::new();
-        logic.scripts_loaded = true;
+        logic.scenario.scripts_loaded = true;
         let id = spawn_train(&mut logic, "CivilianTrainEngine", Vec3::ZERO);
         if let Some(obj) = logic.objects.get_mut(&id) {
-            obj.name = "CivilianTrain".into();
+            obj.identity.name = "CivilianTrain".into();
         }
         // Object::setName registers the name with the ScriptEngine's cache
         // (C++ addObjectToCache); the SET_TRAIN_HELD action resolves through it.
@@ -1724,15 +1724,15 @@ mod tests {
             tmpl.add_kind_of(*kind);
         }
         tmpl.set_health(100.0);
-        logic.templates.insert(name.into(), tmpl);
+        logic.definitions.templates.insert(name.into(), tmpl);
         let id = logic
             .create_object(name, Team::USA, pos)
             .expect("spawn victim");
         if let Some(o) = logic.objects.get_mut(&id) {
-            o.construction.percent = 1.0;
+            o.work.construction.percent = 1.0;
             o.status.under_construction = false;
             o.owner_player_id = Some(3);
-            o.selection_radius = 8.0;
+            o.display.selection_radius = 8.0;
         }
         id
     }
@@ -1888,7 +1888,7 @@ mod tests {
         logic.inject_railroad_track(loco, straight_track(400.0, None));
         let victim = spawn_victim(&mut logic, "BounceRanger", Vec3::ZERO, &[KindOf::Infantry]);
         if let Some(o) = logic.objects.get_mut(&victim) {
-            o.collision.landing_bounce.sound_name = "VictimBounce".into();
+            o.motion.collision.landing_bounce.sound_name = "VictimBounce".into();
         }
         logic.update_railroads();
         logic

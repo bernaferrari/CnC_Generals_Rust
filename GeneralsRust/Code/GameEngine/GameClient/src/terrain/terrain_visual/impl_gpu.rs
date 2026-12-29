@@ -92,11 +92,11 @@ impl TerrainVisualImpl {
         &self, x: f32, z: f32,
         relief: Option<&generals_sim::environment::relief::GroundRelief>,
     ) -> Option<f32> {
-        let map = self.height_map.as_ref()?;
+        let map = self.sources.height_map.as_ref()?;
         if map.scale <= 0. || !x.is_finite() || !z.is_finite() { return None; }
         let (i, j) = height_map_cell_at_world(map, x, z);
         let ground = TerrainReceiverHeight {
-            map, classes: &self.source_tile_classes, surfaces: &self.source_surfaces,
+            map, classes: &self.sources.source_tile_classes, surfaces: &self.sources.source_surfaces,
         };
         let corner = |a: i32, b: i32| {
             let p = glam::Vec2::new((a-map.border_size) as f32, (b-map.border_size) as f32) * map.scale;

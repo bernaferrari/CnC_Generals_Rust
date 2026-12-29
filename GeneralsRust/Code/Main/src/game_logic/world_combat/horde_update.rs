@@ -106,12 +106,12 @@ impl GameLogic {
 
     /// One logic frame of every live authored `HordeUpdate` module.
     pub(crate) fn update_horde_modules(&mut self) {
-        let wake_frame = self.frame;
+        let wake_frame = self.timing.frame;
         let members: Vec<HordeMember> = self
             .objects
             .registered()
             .filter_map(|(id, object)| {
-                let rules = object.thing().template.horde_update.clone()?;
+                let rules = object.thing().template.upgrades.horde_update.clone()?;
                 if !object.is_alive() {
                     return None;
                 }
@@ -119,11 +119,11 @@ impl GameLogic {
                 // loop mutates below; a member's fields only change when that
                 // member itself is processed, so this precomputation is exact.
                 let (_, scan_due, ..) = horde_take_wake(
-                    object.bonuses.horde_wake_initialized,
+                    object.armament.bonuses.horde_wake_initialized,
                     object.is_kind_of(KindOf::Infantry),
                     wake_frame,
-                    object.bonuses.last_horde_refresh_frame,
-                    object.bonuses.horde_next_wake_frame,
+                    object.armament.bonuses.last_horde_refresh_frame,
+                    object.armament.bonuses.horde_next_wake_frame,
                     rules.update_rate_frames,
                 );
                 let position = object.get_position();
@@ -132,12 +132,12 @@ impl GameLogic {
                     id: *id,
                     team: object.team,
                     owner: object.owner_player_id,
-                    template_name: object.template_name.clone(),
+                    template_name: object.identity.template_name.clone(),
                     kind_of: object.kind_of_cpp_mask(),
                     off_map: object.status.off_map,
                     is_infantry: object.is_kind_of(KindOf::Infantry),
                     rules,
-                    true_horde_member: object.bonuses.horde_true_member && object.bonuses.horde,
+                    true_horde_member: object.armament.bonuses.horde_true_member && object.armament.bonuses.horde,
                     scan_due,
                     scan: HordeScanUnit {
                         x: position.x,
@@ -149,7 +149,7 @@ impl GameLogic {
                         sphere_radius: horde_bounding_sphere_radius(
                             geometry.authored,
                             geometry.bounding_sphere_radius(),
-                            object.selection_radius,
+                            object.display.selection_radius,
                         ),
                         alive: true,
                     },
@@ -166,7 +166,7 @@ impl GameLogic {
         let mut true_states: Vec<bool> = members.iter().map(|m| m.true_horde_member).collect();
 
         let draw_icon = self.get_draw_icon_ui();
-        let frame = self.frame;
+        let frame = self.timing.frame;
         for (member_index, member) in members.iter().enumerate() {
             let membership = grid.as_ref().filter(|_| member.scan_due)
                 .map(|grid| self.horde_scan(&members, grid, &true_states, member_index));
@@ -176,25 +176,25 @@ impl GameLogic {
                     continue;
                 };
                 let (awake, due, initialized, last, next) = horde_take_wake(
-                    object.bonuses.horde_wake_initialized,
+                    object.armament.bonuses.horde_wake_initialized,
                     member.is_infantry,
                     frame,
-                    object.bonuses.last_horde_refresh_frame,
-                    object.bonuses.horde_next_wake_frame,
+                    object.armament.bonuses.last_horde_refresh_frame,
+                    object.armament.bonuses.horde_next_wake_frame,
                     member.rules.update_rate_frames,
                 );
-                object.bonuses.horde_wake_initialized = initialized;
-                object.bonuses.last_horde_refresh_frame = last;
-                object.bonuses.horde_next_wake_frame = next;
+                object.armament.bonuses.horde_wake_initialized = initialized;
+                object.armament.bonuses.last_horde_refresh_frame = last;
+                object.armament.bonuses.horde_next_wake_frame = next;
                 if !awake {
                     continue;
                 }
-                let was = object.bonuses.horde;
+                let was = object.armament.bonuses.horde;
                 let mut now = was;
-                let mut true_member = object.bonuses.horde_true_member;
+                let mut true_member = object.armament.bonuses.horde_true_member;
                 if due {
                     (now, true_member) = membership.expect("wake and scan share the same frame");
-                    object.bonuses.horde_true_member = true_member;
+                    object.armament.bonuses.horde_true_member = true_member;
                 }
                 (awake, due, was, now, true_member)
             };
@@ -236,9 +236,9 @@ impl GameLogic {
     fn set_owned_morale_condition(&mut self, id: ObjectId, index: u8, enabled: bool) {
         let Some(object) = self.objects.get_mut(&id) else { return };
         let flag = match index {
-            0 => &mut object.bonuses.horde,
-            1 => &mut object.bonuses.nationalism,
-            _ => &mut object.bonuses.fanaticism,
+            0 => &mut object.armament.bonuses.horde,
+            1 => &mut object.armament.bonuses.nationalism,
+            _ => &mut object.armament.bonuses.fanaticism,
         };
         if *flag == enabled { return; }
         *flag = enabled;
@@ -248,9 +248,9 @@ impl GameLogic {
         let rates = self.receiving_weapon_rates_of_fire(object);
         if let Some(object) = self.objects.get_mut(&id) {
             object.on_owned_weapon_bonus_change(
-                self.frame,
+                self.timing.frame,
                 &rates,
-                &self.logic_random,
+                &self.timing.logic_random,
             );
         }
     }
@@ -319,10 +319,10 @@ mod tests {
                 // the constructor's random first wake. Wake them deterministically;
                 // dedicated scheduling tests cover the constructor stagger.
                 let object = world.objects.get_mut(&id).unwrap();
-                if object.thing().template.horde_update.is_some() {
-                    object.bonuses.horde_wake_initialized = true;
-                    object.bonuses.last_horde_refresh_frame = 0;
-                    object.bonuses.horde_next_wake_frame = 0;
+                if object.thing().template.upgrades.horde_update.is_some() {
+                    object.armament.bonuses.horde_wake_initialized = true;
+                    object.armament.bonuses.last_horde_refresh_frame = 0;
+                    object.armament.bonuses.horde_next_wake_frame = 0;
                 }
                 id
             })
@@ -330,7 +330,7 @@ mod tests {
     }
 
     fn in_horde(world: &GameLogic, id: ObjectId) -> bool {
-        world.host_object(id).unwrap().bonuses.horde
+        world.host_object(id).unwrap().armament.bonuses.horde
     }
 
     #[test]
@@ -344,19 +344,19 @@ mod tests {
         let id_a = spawn(&mut a, "PlainRifleman", 0, &[0.0])[0];
         let id_b = spawn(&mut b, "PlainRifleman", 0, &[0.0])[0];
         for (world, id) in [(&mut a, id_a), (&mut b, id_b)] {
-            world.objects.get_mut(&id).unwrap().weapon = Some(Weapon {
+            world.objects.get_mut(&id).unwrap().armament.weapon = Some(Weapon {
                 reload_time: 10.0,
                 last_fire_time: 0.25,
                 ..Weapon::default()
             });
-            world.frame = 30;
+            world.timing.frame = 30;
         }
         a.apply_owned_horde_morale(id_a, true, MoraleUpgrades::default());
-        assert_eq!(a.objects.get(&id_a).unwrap().weapon.as_ref().unwrap().last_fire_time, 1.0);
-        assert_eq!(b.objects.get(&id_b).unwrap().weapon.as_ref().unwrap().last_fire_time, 0.25);
-        a.frame = 60;
+        assert_eq!(a.objects.get(&id_a).unwrap().armament.weapon.as_ref().unwrap().last_fire_time, 1.0);
+        assert_eq!(b.objects.get(&id_b).unwrap().armament.weapon.as_ref().unwrap().last_fire_time, 0.25);
+        a.timing.frame = 60;
         a.apply_owned_horde_morale(id_a, false, MoraleUpgrades::default());
-        assert_eq!(a.objects.get(&id_a).unwrap().weapon.as_ref().unwrap().last_fire_time, 2.0);
+        assert_eq!(a.objects.get(&id_a).unwrap().armament.weapon.as_ref().unwrap().last_fire_time, 2.0);
     }
 
     #[test]
@@ -371,8 +371,8 @@ mod tests {
         });
         world.apply_owned_horde_morale(id, false, MoraleUpgrades::default());
         let object = world.objects.get(&id).unwrap();
-        assert!(!object.bonuses.nationalism);
-        assert!(object.bonuses.fanaticism);
+        assert!(!object.armament.bonuses.nationalism);
+        assert!(object.armament.bonuses.fanaticism);
     }
 
     #[test]
@@ -403,10 +403,10 @@ mod tests {
         let mut source = armed_world(&ini);
         let shooter = spawn(&mut source, "PlainRifleman", 0, &[0.0])[0];
         let target = spawn(&mut source, "PlainRifleman", 1, &[20.0])[0];
-        source.objects.get_mut(&shooter).unwrap().weapon.as_mut().unwrap().last_fire_time = -10.0;
-        source.frame = 30;
+        source.objects.get_mut(&shooter).unwrap().armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        source.timing.frame = 30;
         assert!(source.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
-        source.frame = 35;
+        source.timing.frame = 35;
         source.apply_owned_horde_morale(shooter, true, MoraleUpgrades {
             nationalism: true,
             fanaticism: true,
@@ -419,17 +419,17 @@ mod tests {
         let mut restored = armed_world(&ini);
         builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
         let restored_shooter = restored.host_object(shooter).unwrap();
-        assert!(restored_shooter.bonuses.horde);
-        assert!(!restored_shooter.bonuses.nationalism);
-        assert!(restored_shooter.bonuses.fanaticism);
+        assert!(restored_shooter.armament.bonuses.horde);
+        assert!(!restored_shooter.armament.bonuses.nationalism);
+        assert!(restored_shooter.armament.bonuses.fanaticism);
         for game in [&mut source, &mut restored] {
-            game.frame = 36;
+            game.timing.frame = 36;
             assert!(!game.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
-            game.frame = 37;
+            game.timing.frame = 37;
             game.apply_owned_horde_morale(shooter, false, MoraleUpgrades::default());
-            game.frame = 38;
+            game.timing.frame = 38;
             assert!(!game.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
-            game.frame = 90;
+            game.timing.frame = 90;
             assert!(game.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
         }
     }
@@ -469,26 +469,26 @@ mod tests {
         let (mut authored, a, a_target) = session(true);
         let (mut empty, b, b_target) = session(false);
         for (world, shooter, target) in [(&mut authored, a, a_target), (&mut empty, b, b_target)] {
-            world.frame = 15;
+            world.timing.frame = 15;
             assert!(world.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
-            world.frame = 35;
+            world.timing.frame = 35;
             world.apply_owned_horde_morale(shooter, true, MoraleUpgrades::default());
             world.refresh_red_guard_weapon(shooter);
         }
         // Restart at the receiving callback frame, not the previous shot:
         // floor(30 / 1.5) = 20 frames. Frame 55 must not slip to 56
         // when its deadline cannot be represented exactly in seconds.
-        assert_eq!(authored.objects[&a].weapon.as_ref().unwrap().next_fire_frame, 55);
-        assert_eq!(empty.objects[&b].weapon.as_ref().unwrap().next_fire_frame, 65);
-        authored.frame = 54;
-        empty.frame = 54;
+        assert_eq!(authored.objects[&a].armament.weapon.as_ref().unwrap().next_fire_frame, 55);
+        assert_eq!(empty.objects[&b].armament.weapon.as_ref().unwrap().next_fire_frame, 65);
+        authored.timing.frame = 54;
+        empty.timing.frame = 54;
         assert!(!authored.fire_owned_passive_weapon(a, a_target, 0, Vec3::ZERO));
         assert!(!empty.fire_owned_passive_weapon(b, b_target, 0, Vec3::ZERO));
-        authored.frame = 55;
-        empty.frame = 55;
+        authored.timing.frame = 55;
+        empty.timing.frame = 55;
         assert!(authored.fire_owned_passive_weapon(a, a_target, 0, Vec3::ZERO));
         assert!(!empty.fire_owned_passive_weapon(b, b_target, 0, Vec3::ZERO));
-        empty.frame = 65;
+        empty.timing.frame = 65;
         assert!(empty.fire_owned_passive_weapon(b, b_target, 0, Vec3::ZERO));
     }
 
@@ -507,7 +507,7 @@ mod tests {
             // infantry wake the core's persisted true-member state is visible.
             world.update_horde_modules();
             assert!(core.iter().all(|&id| in_horde(&world, id)));
-            world.frame = 30;
+            world.timing.frame = 30;
             world.update_horde_modules();
             assert_eq!(in_horde(&world, straggler), expected, "RubOffRadius {rub_off}");
         }
@@ -573,7 +573,7 @@ mod tests {
         assert!(riflemen.iter().all(|&id| !in_horde(&world, id)));
 
         let more = spawn(&mut world, "PlainTankA", 0, &[30.0, 40.0]);
-        world.frame = 31;
+        world.timing.frame = 31;
         world.update_horde_modules();
         assert!(a.iter().chain(&more).all(|&id| in_horde(&world, id)));
         assert!(b.iter().all(|&id| !in_horde(&world, id)));
@@ -597,7 +597,7 @@ mod tests {
         assert!(a_ids.iter().chain(&b_ids).all(|&id| !in_horde(&world, id)));
 
         let a_more = spawn(&mut world, "PlainRifleman", 1, &[24.0, 2.0]);
-        world.frame = 30;
+        world.timing.frame = 30;
         world.update_horde_modules();
         assert!(in_horde(&world, a_ids[0]));
         assert!(a_more.iter().all(|&id| in_horde(&world, id)));
@@ -620,13 +620,13 @@ End
         let b = world.create_object_for_player("PlainRifleman", 0, Vec3::new(10.0, 0.0, 0.0)).unwrap();
         for id in [a, b] {
             let object = world.objects.get(&id).unwrap();
-            assert!(!object.bonuses.horde_wake_initialized);
-            assert!((1..=30).contains(&object.bonuses.horde_next_wake_frame));
+            assert!(!object.armament.bonuses.horde_wake_initialized);
+            assert!((1..=30).contains(&object.armament.bonuses.horde_next_wake_frame));
         }
         world.update_horde_modules();
         assert!(!in_horde(&world, a));
         assert!(!in_horde(&world, b));
-        world.frame = 30;
+        world.timing.frame = 30;
         world.update_horde_modules();
         assert!(in_horde(&world, a));
         assert!(in_horde(&world, b));
@@ -666,14 +666,14 @@ End
         let ini = object_ini("PlainRifleman", "INFANTRY", modules);
         let mut world = world(&[ini]);
         let ids = spawn(&mut world, "PlainRifleman", 0, &[0.0, 10.0]);
-        world.frame = 10;
+        world.timing.frame = 10;
         for &id in &ids {
             let object = world.objects.get_mut(&id).unwrap();
-            object.bonuses.horde_next_wake_frame = 10;
+            object.armament.bonuses.horde_next_wake_frame = 10;
         }
         world.update_horde_modules();
         assert!(ids.iter().all(|&id| in_horde(&world, id)));
-        let frame = world.frame;
+        let frame = world.timing.frame;
         let (object, partition) = world.host_object_and_partition_mut(ids[1]).unwrap();
         object.set_position_with_partition_owner(
             Vec3::new(200.0, 0.0, 0.0),
@@ -681,10 +681,10 @@ End
             &mut Default::default(),
             partition,
         );
-        world.frame = 39;
+        world.timing.frame = 39;
         world.update_horde_modules();
         assert!(ids.iter().all(|&id| in_horde(&world, id)), "still asleep before frame 40");
-        world.frame = 40;
+        world.timing.frame = 40;
         world.update_horde_modules();
         assert!(ids.iter().all(|&id| !in_horde(&world, id)));
     }
@@ -703,10 +703,10 @@ End
         let ini = object_ini("PlainTank", "VEHICLE", modules);
         let mut world = world(&[ini]);
         let ids = spawn(&mut world, "PlainTank", 0, &[0.0, 10.0]);
-        world.frame = 41;
+        world.timing.frame = 41;
         world.update_horde_modules();
         assert!(ids.iter().all(|&id| in_horde(&world, id)));
-        let frame = world.frame;
+        let frame = world.timing.frame;
         let (object, partition) = world.host_object_and_partition_mut(ids[1]).unwrap();
         object.set_position_with_partition_owner(
             Vec3::new(200.0, 0.0, 0.0),
@@ -714,10 +714,10 @@ End
             &mut Default::default(),
             partition,
         );
-        world.frame = 71;
+        world.timing.frame = 71;
         world.update_horde_modules();
         assert!(ids.iter().all(|&id| in_horde(&world, id)), "frame == last + rate is not due");
-        world.frame = 72;
+        world.timing.frame = 72;
         world.update_horde_modules();
         assert!(ids.iter().all(|&id| !in_horde(&world, id)));
     }
@@ -773,12 +773,12 @@ End
                 object_ini("Rifle", "INFANTRY", &modules),
                 object_ini("Tank", "VEHICLE", &modules),
             ]);
-            world.motion_rules = mode;
+            world.rules.motion_rules = mode;
             let squad = spawn(&mut world, "Rifle", 0, &[0., 1., 2., 3., 4.]);
             spawn(&mut world, "Tank", 0, &[6.; 192]);
             world.update_horde_modules();
             for id in squad {
-                assert!(world.objects[&id].bonuses.horde_true_member, "lost member {id:?} in {mode:?}");
+                assert!(world.objects[&id].armament.bonuses.horde_true_member, "lost member {id:?} in {mode:?}");
                 assert!(in_horde(&world, id));
             }
         }
@@ -796,14 +796,14 @@ End
         let ini = object_ini("PlainRifleman", "INFANTRY", modules);
         let mut world = world(&[ini]);
         let ids = spawn(&mut world, "PlainRifleman", 0, &[0.0, 10.0]);
-        world.frame = 10;
+        world.timing.frame = 10;
         for &id in &ids {
-            world.objects.get_mut(&id).unwrap().bonuses.horde_next_wake_frame = 10;
+            world.objects.get_mut(&id).unwrap().armament.bonuses.horde_next_wake_frame = 10;
         }
         world.update_horde_modules();
         assert!(ids.iter().all(|&id| in_horde(&world, id)));
-        world.objects.get_mut(&ids[1]).unwrap().health.current = 0.0;
-        world.frame = 40;
+        world.objects.get_mut(&ids[1]).unwrap().active_body_ledger.health.current = 0.0;
+        world.timing.frame = 40;
         world.update_horde_modules();
         assert!(!in_horde(&world, ids[0]));
     }

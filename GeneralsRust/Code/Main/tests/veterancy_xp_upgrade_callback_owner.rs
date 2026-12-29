@@ -50,14 +50,14 @@ fn kill_reward_dispatches_authored_status_upgrade_in_each_receiving_world() {
         (true, false)
     );
     let promoted = first.host_object(first_id).expect("first world unit");
-    assert_eq!(promoted.experience.level, VeterancyLevel::Veteran);
-    assert_eq!(promoted.experience.current, 125.0);
+    assert_eq!(promoted.veterancy.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(promoted.veterancy.experience.current, 125.0);
     assert!(promoted.has_object_status_bit("BOOBY_TRAPPED"));
     assert!(!promoted.has_object_status_bit("CAN_STEALTH"));
 
     let untouched = peer.host_object(peer_id).expect("peer unit");
-    assert_eq!(untouched.experience.level, VeterancyLevel::Rookie);
-    assert_eq!(untouched.experience.current, 0.0);
+    assert_eq!(untouched.veterancy.experience.level, VeterancyLevel::Rookie);
+    assert_eq!(untouched.veterancy.experience.current, 0.0);
     assert!(!untouched.has_object_status_bit("BOOBY_TRAPPED"));
     assert!(!untouched.has_object_status_bit("CAN_STEALTH"));
 
@@ -72,8 +72,8 @@ fn kill_reward_dispatches_authored_status_upgrade_in_each_receiving_world() {
         (true, false)
     );
     let peer_promoted = peer.host_object(peer_id).expect("peer promoted unit");
-    assert_eq!(peer_promoted.experience.level, VeterancyLevel::Veteran);
-    assert_eq!(peer_promoted.experience.current, 125.0);
+    assert_eq!(peer_promoted.veterancy.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(peer_promoted.veterancy.experience.current, 125.0);
     assert!(peer_promoted.has_object_status_bit("CAN_STEALTH"));
     assert!(!peer_promoted.has_object_status_bit("BOOBY_TRAPPED"));
 }

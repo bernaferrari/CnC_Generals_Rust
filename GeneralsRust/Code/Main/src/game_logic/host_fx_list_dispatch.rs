@@ -337,7 +337,7 @@ fn host_object_fx_radius(obj: &crate::game_logic::Object) -> f32 {
     crate::game_logic::host_supply_gather::host_bounding_circle_radius(
         (*obj.geometry_info()).authored,
         (*obj.geometry_info()).bounding_circle_radius(),
-        obj.thing().geometry.radius.max(obj.selection_radius),
+        obj.thing().geometry.radius.max(obj.display.selection_radius),
     )
 }
 
@@ -421,9 +421,9 @@ impl crate::game_logic::GameLogic {
     ) -> R {
         let player = self.local_player_id();
         Self::with_host_fx_view_parts(
-            &mut self.session_view,
+            &mut self.view.session_view,
             player,
-            self.world_services.shroud(),
+            self.services.world_services.shroud(),
             run,
         )
     }
@@ -436,9 +436,9 @@ impl crate::game_logic::GameLogic {
     ) -> R {
         let player = self.local_player_id();
         Self::with_host_fx_view_parts_and_terrain(
-            &mut self.session_view,
+            &mut self.view.session_view,
             player,
-            self.world_services.shroud(),
+            self.services.world_services.shroud(),
             terrain,
             run,
         )
@@ -459,9 +459,9 @@ impl crate::game_logic::GameLogic {
             }
         };
         Self::with_host_fx_view_parts_with_scorch_and_bones(
-            &mut self.session_view,
+            &mut self.view.session_view,
             player,
-            self.world_services.shroud(),
+            self.services.world_services.shroud(),
             &mut add_scorch,
             bone_transforms,
             run,
@@ -621,7 +621,7 @@ impl crate::game_logic::GameLogic {
 
     /// Matches the original emission boundary; no Core local identity.
     pub(crate) fn host_fx_object_is_shrouded(&self, id: u32) -> bool {
-        Self::host_fx_visibility_for(self.local_player_id(), self.world_services.shroud(), id)
+        Self::host_fx_visibility_for(self.local_player_id(), self.services.world_services.shroud(), id)
     }
     pub(crate) fn host_fx_visibility_for(
         player: Option<u32>,
@@ -861,7 +861,7 @@ mod emission_player_owner_tests {
         let mut world = GameLogic::new();
         world.add_player(Player::new(1, Team::USA, "SameLocal", true));
         let template = ThingTemplate::new("FxEmissionPlayerOwnerProbe");
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let id = world
             .create_object(
                 "FxEmissionPlayerOwnerProbe",
@@ -870,7 +870,7 @@ mod emission_player_owner_tests {
             )
             .unwrap();
         world.host_object_mut(id).unwrap().owner_player_id = Some(1);
-        let mut shroud = world.world_services.shroud().lock().unwrap();
+        let mut shroud = world.services.world_services.shroud().lock().unwrap();
         shroud.init_shroud_grid(128.0, 128.0);
         shroud.set_host_object_shroud_status(1, id.0, status);
         drop(shroud);
@@ -892,7 +892,7 @@ mod emission_player_owner_tests {
                     publish_host_fx_object_from_receiver(
                         object,
                         world.local_player_id(),
-                        world.world_services.shroud(),
+                        world.services.world_services.shroud(),
                     );
                     gamelogic::helpers::host_fx_object_pose(id.0).unwrap()
                 };
@@ -967,7 +967,7 @@ mod emission_player_owner_tests {
                 // Leave a stale standalone event pose under the same ID in both owners.
                 for world in [&source, &peer] {
                     gamelogic::helpers::set_host_fx_object_pose_on(
-                        &world.world_services,
+                        &world.services.world_services,
                         host_fx_object_pose(id.0, Vec3::splat(90.), 0.5, 1, 0., false),
                     );
                 }
@@ -988,7 +988,7 @@ mod emission_player_owner_tests {
                 );
 
                 source
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -998,7 +998,7 @@ mod emission_player_owner_tests {
                     (source_position, true),
                 );
                 source
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -1014,7 +1014,7 @@ mod emission_player_owner_tests {
                 let client_archive = source_particles.capture_archive();
                 let (mut restored, prepared_id) = world(ObjectShroudStatus::Clear, position);
                 assert_eq!(prepared_id, id);
-                restored.templates = source.templates.clone();
+                restored.definitions.templates = source.definitions.templates.clone();
                 builder
                     .restore_from_snapshot(&saved, &mut restored)
                     .unwrap();
@@ -1051,7 +1051,7 @@ mod emission_player_owner_tests {
         assert!(world.host_fx_object_is_shrouded(999));
         assert!(!GameLogic::host_fx_visibility_for(
             Some(1),
-            world.world_services.shroud(),
+            world.services.world_services.shroud(),
             999
         ));
     }

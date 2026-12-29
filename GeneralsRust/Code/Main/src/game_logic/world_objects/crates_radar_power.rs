@@ -34,16 +34,16 @@ impl GameLogic {
             || object.is_physics_held()
             || host_deliver_payload::crate_is_above_terrain(
                 at.y,
-                self.terrain_height_at(at).unwrap_or(object.surface.ground_height),
+                self.terrain_height_at(at).unwrap_or(object.motion.surface.ground_height),
             )
     }
 
     pub(crate) fn presentation_crate_flags(&self, object: &Object) -> (bool, bool) {
-        let legacy = self.income.host_money_crates.get(object.id);
+        let legacy = self.economy.income.host_money_crates.get(object.id);
         let is_salvage = object
             .authored_crate_collides()
             .is_some_and(|collides| collides.iter().any(|collide| collide.is_salvage()))
-            || (object.get_template().receiving_client_template.is_none()
+            || (object.get_template().draw.receiving_client_template.is_none()
                 && legacy.is_some_and(|entry| entry.is_salvage));
         (
             is_salvage || object.is_kind_of(KindOf::Crate) || legacy.is_some(),
@@ -73,7 +73,7 @@ impl GameLogic {
         use crate::game_logic::host_money_crate::HostMoneyCrateRegistry;
         use crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES;
 
-        self.income.host_deliver_payloads.clear_frame_events();
+        self.economy.income.host_deliver_payloads.clear_frame_events();
         // C++ death interaction: the payload is inside (or visibly racked on)
         // the delivery aircraft until its individual drop tick. If that aircraft
         // dies before or mid-delivery, undropped payload dies with it; already
@@ -81,28 +81,28 @@ impl GameLogic {
         // history here, so later loss of the egressing transport cannot revoke
         // an already-delivered payload. DeliverPayloadAIUpdate.cpp:671-814 and
         // CleanUpState destruction semantics.
-        let transports = self.income.host_deliver_payloads.active_transports();
+        let transports = self.economy.income.host_deliver_payloads.active_transports();
         for &(id, plane) in &transports {
             if !self.objects.get(&plane).is_some_and(Object::is_alive) {
                 // Hand motion to the normal crash sequence immediately.
-                self.income.host_deliver_payloads.lose_transport(id);
+                self.economy.income.host_deliver_payloads.lose_transport(id);
             }
         }
-        self.income.host_deliver_payloads.advance_cargo_flights(Some(self.world_bounds()));
+        self.economy.income.host_deliver_payloads.advance_cargo_flights(Some(self.world_bounds()));
         for (id, tid) in transports {
-            let Some(flight) = self.income.host_deliver_payloads.cargo_flight(id) else { continue };
+            let Some(flight) = self.economy.income.host_deliver_payloads.cargo_flight(id) else { continue };
             if !self.objects.get(&tid).is_some_and(Object::is_alive) {
-                self.income.host_deliver_payloads.lose_transport(id);
+                self.economy.income.host_deliver_payloads.lose_transport(id);
                 continue;
             }
             if flight.phase == crate::game_logic::host_deliver_payload::HostCargoPlaneFlightPhase::Complete {
-                self.income.host_deliver_payloads.lose_transport(id);
+                self.economy.income.host_deliver_payloads.lose_transport(id);
                 let _ = self.destroy_object_with_effects(tid, effects);
                 continue;
             }
             let pos = flight.current_pos;
             let yaw = flight.dir_z.p_atan2(flight.dir_x);
-            if !self.set_owned_object_position_with_effects(tid, pos, self.frame, effects) {
+            if !self.set_owned_object_position_with_effects(tid, pos, self.timing.frame, effects) {
                 continue;
             }
             if let Some(o) = self.objects.get_mut(&tid) {
@@ -113,26 +113,26 @@ impl GameLogic {
         // AmericaParadrop cargo bookkeeping is completed from update_paradrops
         // (infantry spawn ownership). Only spawn-capable kinds resolve here.
         let item_plans: Vec<_> = self
-            .income.host_deliver_payloads
-            .plan_due_item_spawns(self.frame)
+            .economy.income.host_deliver_payloads
+            .plan_due_item_spawns(self.timing.frame)
             .into_iter()
             .filter(|p| p.kind.spawns_payload_objects())
             .collect();
 
         for plan in item_plans {
-            if !self.templates.contains_key(&plan.payload_template) {
+            if !self.definitions.templates.contains_key(&plan.payload_template) {
                 self.ensure_supply_drop_crate_template();
             }
-            let template_name = if self.templates.contains_key(&plan.payload_template) {
+            let template_name = if self.definitions.templates.contains_key(&plan.payload_template) {
                 plan.payload_template.clone()
             } else {
                 SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE.to_string()
             };
 
             let authored_money_crate = plan.is_final_item
-                && self.templates.get(&template_name).is_some_and(|template| {
+                && self.definitions.templates.get(&template_name).is_some_and(|template| {
                     template
-                        .receiving_client_template
+                        .draw.receiving_client_template
                         .as_ref()
                         .is_some_and(|data| data.has_money_crate_collide())
                 });
@@ -163,34 +163,34 @@ impl GameLogic {
                 {
                     // OCL bomb/missile: course-home to target; no crate parachute.
                     if let Some(obj) = self.objects.get_mut(&id) {
-                        if let Some(m) = self.income.host_deliver_payloads.get(plan.mission_id) {
+                        if let Some(m) = self.economy.income.host_deliver_payloads.get(plan.mission_id) {
                             let _ = obj.set_smart_bomb_target(m.target_position);
                             if let Some(tid) = m.transport_object_id {
-                                obj.producer_id = Some(tid);
+                                obj.work.producer_id = Some(tid);
                             }
                         }
                         // C++ CreateObjectDie + HeightDie on fuel-air / daisy payloads.
                         obj.ensure_create_object_die();
-                        obj.ensure_height_die(self.frame);
+                        obj.ensure_height_die(self.timing.frame);
                     }
-                    self.warheads.ocl_special_power_reg.record_payload_spawn();
+                    self.weapons.warheads.ocl_special_power_reg.record_payload_spawn();
                 } else {
                 // Residual MoneyCrateCollide registration.
                 if plan.kind
                     == crate::game_logic::host_deliver_payload::HostDeliverPayloadKind::SuperweaponCrateDrop
                 {
-                    self.income.host_money_crates.register(
+                    self.economy.income.host_money_crates.register(
                         id,
                         crate::game_logic::host_money_crate::SUPERWEAPON_CRATE_DROP_MONEY,
                         false,
                         0,
                     );
                 } else {
-                    self.income.host_money_crates.register_supply_drop_crate(id);
+                    self.economy.income.host_money_crates.register_supply_drop_crate(id);
                 }
-                if let Some(name) = self.objects.get(&id).map(|o| o.template_name.clone()) {
+                if let Some(name) = self.objects.get(&id).map(|o| o.identity.template_name.clone()) {
                     let gates = crate::game_logic::host_money_crate::crate_collision_gates(&name);
-                    self.income.host_money_crates.apply_crate_collide_gates(id, gates);
+                    self.economy.income.host_money_crates.apply_crate_collide_gates(id, gates);
                 }
                 // AmericaCrateParachute residual: freefall → OpenDist → open → land.
                 if let Some(obj) = self.objects.get_mut(&id) {
@@ -200,13 +200,13 @@ impl GameLogic {
                 // contain->setOverrideDestination(ai->getTargetPos()).
                 if crate::game_logic::host_deliver_payload::SUPPLY_DROP_PARACHUTE_DIRECTLY {
                     if self.set_parachute_override_destination(id, plan.target_position) {
-                        self.income.host_deliver_payloads
+                        self.economy.income.host_deliver_payloads
                             .record_parachute_directly_override();
                     }
                 }
                 } // else crate path
             }
-            self.income.host_deliver_payloads
+            self.economy.income.host_deliver_payloads
                 .record_item_spawned(plan.mission_id, spawned_id);
 
             // Drop audio / particle on first item of the mission.
@@ -217,10 +217,10 @@ impl GameLogic {
                         .with_position(plan.target_position)
                         .with_priority(130),
                 );
-                let _ = self.combat_particles.spawn(
+                let _ = self.weapons.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,
                     plan.target_position,
-                    self.frame,
+                    self.timing.frame,
                     Some(plan.source_object),
                     None,
                 );
@@ -233,20 +233,20 @@ impl GameLogic {
                 && !authored_money_crate
                 && let Some(owner) =
                     self.player_owner_for_event(plan.source_owner_player_id, plan.source_team)
-                && let Some(mission) = self.income.host_deliver_payloads.get(plan.mission_id)
+                && let Some(mission) = self.economy.income.host_deliver_payloads.get(plan.mission_id)
             {
-                let has_supply_lines = self.players.get(&owner)
+                let has_supply_lines = self.roster.players.get(&owner)
                     .is_some_and(|p| p.has_unlocked_upgrade(UPGRADE_AMERICA_SUPPLY_LINES));
                 let (amount, boost) = mission.spawned_payload_ids.iter()
                     .filter(|id| self.objects.get(id).is_some_and(|o| !o.status.destroyed))
-                    .filter_map(|id| self.income.host_money_crates.get(*id))
+                    .filter_map(|id| self.economy.income.host_money_crates.get(*id))
                     .map(|entry| HostMoneyCrateRegistry::cash_for_pickup(entry, has_supply_lines))
                     .fold((0u32, 0u32), |(cash, bonus), (value, extra)| {
                         (cash.saturating_add(value), bonus.saturating_add(extra))
                     });
-                self.income.host_money_crates
+                self.economy.income.host_money_crates
                     .mark_building_pickup_residual_paid(&mission.spawned_payload_ids);
-                self.income.supply_drop_zones.record_payload_cash(amount, boost);
+                self.economy.income.supply_drop_zones.record_payload_cash(amount, boost);
                 if let Some((player, economy_events)) = self.player_and_economy_events_mut(owner) {
                     player.credit_supplies(amount, economy_events);
                     player.add_money_earned(amount);
@@ -256,7 +256,7 @@ impl GameLogic {
                     self.observations.support.supply_lines_bonus_cash_total =
                         self.observations.support.supply_lines_bonus_cash_total.saturating_add(boost);
                 }
-                self.income.host_deliver_payloads
+                self.economy.income.host_deliver_payloads
                     .record_cash_credited(plan.mission_id, amount);
 
                 log::info!(
@@ -310,10 +310,10 @@ impl GameLogic {
         use crate::game_logic::host_money_crate::{HostMoneyCrateRegistry, MONEY_CRATE_PICKUP_AUDIO};
         use crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES;
 
-        if crate_id == picker_id || self.field_operations.air_drops.guards(crate_id) {
+        if crate_id == picker_id || self.logistics.field_operations.air_drops.guards(crate_id) {
             return false;
         }
-        let Some(entry) = self.income.host_money_crates.get(crate_id).cloned() else {
+        let Some(entry) = self.economy.income.host_money_crates.get(crate_id).cloned() else {
             return false;
         };
         if entry.building_pickup_residual_paid {
@@ -348,7 +348,7 @@ impl GameLogic {
             horiz_overlaps,
         ) = {
             let Some(crate_obj) = self.objects.get(&crate_id) else {
-                self.income.host_money_crates.forget(crate_id);
+                self.economy.income.host_money_crates.forget(crate_id);
                 return false;
             };
             if crate_obj.authored_crate_collides().is_some() {
@@ -357,7 +357,7 @@ impl GameLogic {
             if !crate_obj.is_alive() || crate_obj.status.destroyed || crate_obj.status.no_collisions
             {
                 if !crate_obj.is_alive() {
-                    self.income.host_money_crates.forget(crate_id);
+                    self.economy.income.host_money_crates.forget(crate_id);
                 }
                 return false;
             }
@@ -371,7 +371,7 @@ impl GameLogic {
             let crate_pos = crate_obj.get_position();
             let picker_pos = picker_obj.get_position();
             let above = self.crate_is_in_flight(crate_obj);
-            let template = crate_obj.template_name.as_str();
+            let template = crate_obj.identity.template_name.as_str();
             let crate_owner = crate_obj.owner_player_id;
             let human = entry.human_only
                 || crate::game_logic::host_money_crate::crate_object_human_only(template);
@@ -385,7 +385,7 @@ impl GameLogic {
             // C++ rejects `other->isKindOf(KINDOF_PARACHUTE)`, not OBJECT_STATUS_PARACHUTING.
             let is_parachute_picker = picker_obj.is_kind_of(KindOf::Parachute);
             let is_structure = picker_obj.is_kind_of(KindOf::Structure)
-                || picker_obj.object_type == ObjectType::Building;
+                || picker_obj.identity.object_type == ObjectType::Building;
             let constructed =
                 picker_obj.is_constructed() && !picker_obj.status.under_construction;
             let is_salvager = picker_obj.is_kind_of(KindOf::Salvager)
@@ -393,7 +393,7 @@ impl GameLogic {
                 || picker_obj.is_kind_of(KindOf::ArmorSalvager);
             let is_mine = picker_obj.is_kind_of(KindOf::Mine)
                 || picker_obj.is_kind_of(KindOf::DemoTrap)
-                || picker_obj.mine_data.is_some();
+                || picker_obj.effects.mine_data.is_some();
             let is_crate = picker_obj.is_kind_of(KindOf::Crate);
             let has_ai = HostMoneyCrateRegistry::picker_has_ai_update(
                 is_structure,
@@ -435,7 +435,7 @@ impl GameLogic {
         // C++ CrateCollide::isValidToExecute: isNeutralControlled rejects.
         let picker_is_neutral = team == Team::Neutral
             || picker_owner
-                .and_then(|pid| self.players.get(&pid))
+                .and_then(|pid| self.roster.players.get(&pid))
                 .is_some_and(|player| player.team == Team::Neutral);
         if picker_is_neutral {
             return false;
@@ -445,7 +445,7 @@ impl GameLogic {
             // Preserve airborne-unit rejection telemetry when a unit stands
             // beneath a descending crate.
             if above_terrain && !is_structure && horiz_overlaps {
-                self.income.host_money_crates.record_above_terrain_unit_reject();
+                self.economy.income.host_money_crates.record_above_terrain_unit_reject();
             }
             return false;
         }
@@ -459,7 +459,7 @@ impl GameLogic {
         if let Some(required_science) = required_science.as_deref() {
             let picker_player = self.player_owner_for_event(picker_owner, team);
             let has_science = picker_player
-                .and_then(|pid| self.players.get(&pid))
+                .and_then(|pid| self.roster.players.get(&pid))
                 .is_some_and(|player| {
                     crate::game_logic::host_supply_gather::player_has_science(
                         player.unlocked_sciences.iter().map(|s| s.as_str()),
@@ -488,7 +488,7 @@ impl GameLogic {
                 entry.forbidden_kind_of,
             )
         {
-            self.income.host_money_crates.record_forbidden_kindof_reject();
+            self.economy.income.host_money_crates.record_forbidden_kindof_reject();
             return false;
         }
         if is_structure {
@@ -503,7 +503,7 @@ impl GameLogic {
             }
         } else {
             if above_terrain {
-                self.income.host_money_crates.record_above_terrain_unit_reject();
+                self.economy.income.host_money_crates.record_above_terrain_unit_reject();
                 return false;
             }
             if !HostMoneyCrateRegistry::is_legal_unit_picker(
@@ -521,14 +521,14 @@ impl GameLogic {
 
         let owner_player_id = self.player_owner_for_event(picker_owner, team);
         let has_supply_lines = owner_player_id
-            .and_then(|player_id| self.players.get(&player_id))
+            .and_then(|player_id| self.roster.players.get(&player_id))
             .is_some_and(|player| player.has_unlocked_upgrade(UPGRADE_AMERICA_SUPPLY_LINES));
 
         // C++ ShroudCrateCollide residual path.
         if entry.is_shroud_crate {
             let _ = self.execute_shroud_crate_behavior(picker_id);
             if !self
-                .income.host_money_crates
+                .economy.income.host_money_crates
                 .record_pickup(crate_id, 1, 0, is_structure)
             {
                 return false;
@@ -551,7 +551,7 @@ impl GameLogic {
         if entry.is_heal_crate {
             let _ = self.execute_heal_crate_behavior(picker_id);
             if !self
-                .income.host_money_crates
+                .economy.income.host_money_crates
                 .record_pickup(crate_id, 1, 0, is_structure)
             {
                 return false;
@@ -584,7 +584,7 @@ impl GameLogic {
                 return false;
             };
             if !self
-                .income.host_money_crates
+                .economy.income.host_money_crates
                 .record_pickup(crate_id, 1, 0, is_structure)
             {
                 return false;
@@ -621,7 +621,7 @@ impl GameLogic {
             );
 
             if !self
-                .income.host_money_crates
+                .economy.income.host_money_crates
                 .record_pickup(crate_id, 1, 0, is_structure)
             {
                 return false;
@@ -654,7 +654,7 @@ impl GameLogic {
             return false;
         }
         if !self
-            .income.host_money_crates
+            .economy.income.host_money_crates
             .record_pickup(crate_id, amount.max(1), boost, is_structure)
         {
             return false;
@@ -689,12 +689,12 @@ impl GameLogic {
         if money_crate {
             // ExecuteAnimation MoneyPickUp (INI-authored money crates).
             let anim =
-                HostMoneyCrateRegistry::money_pickup_anim(crate_id, picker_id, pos, self.frame);
+                HostMoneyCrateRegistry::money_pickup_anim(crate_id, picker_id, pos, self.timing.frame);
             self.admit_money_pickup_animation(anim);
         }
         if salvage_money && amount > 0 {
             let player_color = owner_player_id
-                .and_then(|player_id| self.players.get(&player_id))
+                .and_then(|player_id| self.roster.players.get(&player_id))
                 .map(|player| player.color_rgb)
                 .unwrap_or((200, 200, 200));
             let floating = HostMoneyCrateRegistry::salvage_money_floating_text(
@@ -702,10 +702,10 @@ impl GameLogic {
                 picker_id,
                 pos,
                 amount,
-                self.frame,
+                self.timing.frame,
                 player_color,
             );
-            self.income.host_money_crates.record_money_floating_text(floating);
+            self.economy.income.host_money_crates.record_money_floating_text(floating);
         }
         let money_feedback = money_crate || salvage_money;
 
@@ -741,7 +741,7 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let mut crate_ids = self.income.host_money_crates.ids();
+        let mut crate_ids = self.economy.income.host_money_crates.ids();
         if crate_ids.is_empty() {
             return;
         }
@@ -749,7 +749,7 @@ impl GameLogic {
 
         for crate_id in crate_ids {
             let Some(crate_obj) = self.host_object(crate_id) else {
-                self.income.host_money_crates.forget(crate_id);
+                self.economy.income.host_money_crates.forget(crate_id);
                 continue;
             };
             if crate_obj.authored_crate_collides().is_some() {
@@ -757,13 +757,13 @@ impl GameLogic {
                 continue;
             }
             if !crate_obj.is_alive() {
-                self.income.host_money_crates.forget(crate_id);
+                self.economy.income.host_money_crates.forget(crate_id);
                 continue;
             }
 
-            if self.field_operations.air_drops.guards(crate_id)
+            if self.logistics.field_operations.air_drops.guards(crate_id)
                 || self
-                    .income.host_money_crates
+                    .economy.income.host_money_crates
                     .get(crate_id)
                     .is_some_and(|entry| entry.building_pickup_residual_paid)
             {
@@ -820,7 +820,7 @@ impl GameLogic {
         };
 
         // Only residual money crates use this path (pilot path is separate).
-        if !self.income.host_money_crates.contains(crate_id) {
+        if !self.economy.income.host_money_crates.contains(crate_id) {
             return;
         }
         let (pos, chute_open, start_h, pitch, roll, landing_override) =
@@ -859,18 +859,18 @@ impl GameLogic {
         if just_opened && let Some(obj) = self.objects.get_mut(&crate_id) {
             obj.open_eject_parachute();
         }
-        if !self.set_owned_object_position_with_effects(crate_id, next, self.frame, effects) {
+        if !self.set_owned_object_position_with_effects(crate_id, next, self.timing.frame, effects) {
             return;
         }
         if landed && let Some(obj) = self.objects.get_mut(&crate_id) {
             obj.clear_eject_parachuting();
         }
         if did_override_step {
-            self.unit_abilities.usa_pilot.record_landing_override_step();
-            self.income.host_deliver_payloads.record_parachute_directly_step();
+            self.special_ops.unit_abilities.usa_pilot.record_landing_override_step();
+            self.economy.income.host_deliver_payloads.record_parachute_directly_step();
         }
         if just_opened {
-            self.income.host_deliver_payloads.record_crate_parachute_open();
+            self.economy.income.host_deliver_payloads.record_crate_parachute_open();
             self.queue_audio_event(
                 AudioEventRequest::new(CRATE_PARACHUTE_OPEN_AUDIO)
                     .with_position(next)
@@ -879,7 +879,7 @@ impl GameLogic {
         }
         // AmericaCrateParachute bone attach residual presentation (open chute).
         if open && !landed {
-            let _attach = self.income.host_deliver_payloads.build_crate_parachute_attach(
+            let _attach = self.economy.income.host_deliver_payloads.build_crate_parachute_attach(
                 (next.x, next.y, next.z),
                 pitch,
                 roll,
@@ -887,7 +887,7 @@ impl GameLogic {
             );
         }
         if landed {
-            self.income.host_deliver_payloads.record_crate_parachute_land();
+            self.economy.income.host_deliver_payloads.record_crate_parachute_land();
             self.queue_audio_event(
                 AudioEventRequest::new(CRATE_PARACHUTE_LAND_AUDIO)
                     .with_position(next)
@@ -910,21 +910,21 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let has_providers = !self.recon.host_radar.providers.is_empty();
+        let has_providers = !self.special_ops.recon.host_radar.providers.is_empty();
         let mut radar_work_ids: Vec<ObjectId> = Vec::new();
         for (&id, object) in self.objects.registered() {
-            let has_radar_work = !object.upgrades.applied_modules.pending_radar_disabled_edges.is_empty()
+            let has_radar_work = !object.armament.upgrades.applied_modules.pending_radar_disabled_edges.is_empty()
                 || object
                     .thing()
                     .template
-                    .radar_upgrade_rules
+                    .vision.radar_upgrade_rules
                     .as_ref()
                     .is_some_and(|rules| {
                         !rules.is_empty()
-                            || !object.upgrades.applied_modules.radar_upgrade_executed.is_empty()
-                            || !object.upgrades.applied_modules.radar_upgrade_contributors.is_empty()
+                            || !object.armament.upgrades.applied_modules.radar_upgrade_executed.is_empty()
+                            || !object.armament.upgrades.applied_modules.radar_upgrade_contributors.is_empty()
                     })
-                || (has_providers && self.recon.host_radar.providers.contains_key(&id));
+                || (has_providers && self.special_ops.recon.host_radar.providers.contains_key(&id));
             if has_radar_work {
                 radar_work_ids.push(id);
             }
@@ -940,9 +940,9 @@ impl GameLogic {
         for &id in radar_work_ids {
             self.admit_host_radar_provider_with_effects(id, effects);
         }
-        if !self.recon.host_radar.providers.is_empty() {
+        if !self.special_ops.recon.host_radar.providers.is_empty() {
             let mut removed: Vec<ObjectId> = Vec::new();
-            for &id in self.recon.host_radar.providers.keys() {
+            for &id in self.special_ops.recon.host_radar.providers.keys() {
                 if !self.objects.contains_key(&id) {
                     removed.push(id);
                 }
@@ -957,7 +957,7 @@ impl GameLogic {
         let mut stack_player_ids = [0u32; 16];
         let mut stack_len = 0usize;
         let mut overflow_player_ids: Vec<u32> = Vec::new();
-        for (&id, player) in &self.players {
+        for (&id, player) in &self.roster.players {
             if player.power_sabotaged_till_frame == 0 {
                 if stack_len < stack_player_ids.len() {
                     stack_player_ids[stack_len] = id;
@@ -971,11 +971,11 @@ impl GameLogic {
             .iter()
             .chain(overflow_player_ids.iter())
         {
-            let Some(player) = self.players.get_mut(&id) else {
+            let Some(player) = self.roster.players.get_mut(&id) else {
                 continue;
             };
             let had = player.has_radar();
-            let brownout = !player.has_sufficient_energy_at(self.frame);
+            let brownout = !player.has_sufficient_energy_at(self.timing.frame);
             if brownout {
                 player.disable_radar();
             } else {
@@ -1007,7 +1007,7 @@ impl GameLogic {
             return false;
         }
         crate::game_logic::host_usa_pilot::vehicle_can_gain_exp_for_levels(
-            picker.experience.level,
+            picker.veterancy.experience.level,
             levels,
         )
     }
@@ -1015,12 +1015,12 @@ impl GameLogic {
     /// Use this producer's own power at its update boundary. An earlier
     /// synchronous upgrade can change Energy within the same frame.
     pub(in super::super) fn production_power_factor_for_player(&self, id: u32) -> f32 {
-        let Some(player) = self.players.get(&id) else {
+        let Some(player) = self.roster.players.get(&id) else {
             return 1.0;
         };
         let rules = self.production_energy_rules();
         generals_sim::production::build_cost::production_energy_rate(
-            player.energy_supply_ratio_at(self.frame),
+            player.energy_supply_ratio_at(self.timing.frame),
             rules.penalty,
             rules.min_speed,
             rules.max_speed,
@@ -1055,7 +1055,7 @@ impl GameLogic {
             if obj.is_kind_of(KindOf::GarrisonableUntilDestroyed) {
                 continue;
             }
-            if obj.body_damage_state
+            if obj.active_body_ledger.body_damage_state
                 != generals_sim::object::BodyDamageType::ReallyDamaged
             {
                 continue;
@@ -1089,8 +1089,8 @@ impl GameLogic {
         let mut players_stack = [0u32; 16];
         let mut players_heap = Vec::new();
         let mut n = 0usize;
-        let use_stack = self.players.len() <= players_stack.len();
-        for (&id, player) in &self.players {
+        let use_stack = self.roster.players.len() <= players_stack.len();
+        for (&id, player) in &self.roster.players {
             if player.power_sabotaged_till_frame == 0 {
                 if use_stack {
                     players_stack[n] = id;
@@ -1109,7 +1109,7 @@ impl GameLogic {
         };
         let mut brownout_mask = 0u32;
         for &id in players {
-            if id < 32 && !self.players[&id].has_sufficient_energy_at(self.frame) {
+            if id < 32 && !self.roster.players[&id].has_sufficient_energy_at(self.timing.frame) {
                 brownout_mask |= 1u32 << id;
             }
         }
@@ -1146,7 +1146,7 @@ impl GameLogic {
             let brownout = if id < 32 {
                 (brownout_mask & (1u32 << id)) != 0
             } else {
-                !self.players[&id].has_sufficient_energy_at(self.frame)
+                !self.roster.players[&id].has_sufficient_energy_at(self.timing.frame)
             };
             let needs_members = if id < 32 {
                 (needs_member_mask & (1u32 << id)) != 0

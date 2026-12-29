@@ -15,7 +15,7 @@ impl CnCGameEngine {
         }
         let reduce_motion = self.modern_setting("ModernMotion", 0) != 0;
         let shake = self.modern_setting("ModernShake", 100).clamp(0, 100) as u8;
-        let view = &mut self.game_logic.session_view;
+        let view = &mut self.game_logic.view.session_view;
         if view.camera.reduced_motion != reduce_motion || view.camera.shake_percent != shake {
             view.camera.shake_percent = shake;
             view.camera.reduced_motion = reduce_motion;
@@ -28,7 +28,7 @@ impl CnCGameEngine {
             let follow = self
                 .last_presentation_frame
                 .as_ref()
-                .map(|frame| (frame.camera_follow_object_id, frame.camera_follow_facts));
+                .map(|frame| (frame.camera_follow_object_id, frame.camera.follow_facts));
             if let Some((id, facts)) = follow {
                 let paused = self.native_view_is_paused();
                 followed = self.apply_camera_follow_or_tether(id, facts, paused)?;
@@ -56,8 +56,8 @@ impl CnCGameEngine {
 
         // W3DView samples shake activity before the corresponding timestep,
         // including active rotational shakers outside this camera's radius.
-        let shaking = self.game_logic.session_view.impulse.intensity > 0.01
-            || !self.game_logic.session_view.camera.script_camera_shakers.is_empty();
+        let shaking = self.game_logic.view.session_view.impulse.intensity > 0.01
+            || !self.game_logic.view.session_view.camera.script_camera_shakers.is_empty();
         self.update_script_camera_shake();
         let adjusted_height = self.ease_camera_height_above_ground(scroll, followed || scripted);
         Ok(followed || movement_refreshed_center || shaking || adjusted_height)

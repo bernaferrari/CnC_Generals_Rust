@@ -5,19 +5,19 @@ impl GameLogic {
         volley_index: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
-        let tree_move_frame = self.frame;
+        let tree_move_frame = self.timing.frame;
         use generals_sim::combat::countermeasures::{
             FLARE_LIFETIME_FRAMES, FLARE_MAX_HEALTH, FLARE_TEMPLATE_NAME, VOLLEY_SIZE,
             flare_volley_motive_force,
         };
         use crate::game_logic::{KindOf, ThingTemplate};
 
-        if !self.templates.contains_key(FLARE_TEMPLATE_NAME) {
+        if !self.definitions.templates.contains_key(FLARE_TEMPLATE_NAME) {
             let mut t = ThingTemplate::new(FLARE_TEMPLATE_NAME);
             t.add_kind_of(KindOf::Projectile)
                 .set_health(FLARE_MAX_HEALTH)
                 .set_cost(0, 0);
-            self.templates.insert(FLARE_TEMPLATE_NAME.to_string(), t);
+            self.definitions.templates.insert(FLARE_TEMPLATE_NAME.to_string(), t);
         }
         let (team, origin, ori, vel, facing, speed, owner_player_id) = {
             let o = self.objects.get(&aircraft_id)?;
@@ -48,7 +48,7 @@ impl GameLogic {
             None,
             effects,
         )?;
-        let expires = self.frame.saturating_add(FLARE_LIFETIME_FRAMES.max(1));
+        let expires = self.timing.frame.saturating_add(FLARE_LIFETIME_FRAMES.max(1));
         if let Some(o) = self.objects.get_mut(&fid) {
             let _ = o;
             if !self.set_owned_object_position_with_effects(fid, origin, tree_move_frame, effects) {
@@ -58,18 +58,18 @@ impl GameLogic {
             o.set_orientation_with_partition_owner(ori, &mut self.partition_manager);
             o.add_velocity(vel);
             let (mx, my, mz) = flare_volley_motive_force(facing, volley_index, VOLLEY_SIZE, speed);
-            o.apply_motive_force(glam::Vec3::new(mx, my, mz), self.frame);
+            o.apply_motive_force(glam::Vec3::new(mx, my, mz), self.timing.frame);
             o.apply_pending_velocity_change();
-            o.payload.countermeasure_flare = true;
-            o.payload.countermeasure_flare_expires_frame = Some(expires);
-            o.producer_id = Some(aircraft_id);
-            o.health.maximum = FLARE_MAX_HEALTH;
+            o.effects.payload.countermeasure_flare = true;
+            o.effects.payload.countermeasure_flare_expires_frame = Some(expires);
+            o.work.producer_id = Some(aircraft_id);
+            o.active_body_ledger.health.maximum = FLARE_MAX_HEALTH;
             Self::write_object_health_authority_aware(o, FLARE_MAX_HEALTH, &mut self.feedback.health_events);
-            o.weapon = None;
-            o.secondary_weapon = None;
+            o.armament.weapon = None;
+            o.armament.secondary_weapon = None;
         }
-        self.countermeasures.record_flare_spawned(1);
-        self.countermeasures.record_flare_id(aircraft_id, fid);
+        self.special_ops.countermeasures.record_flare_spawned(1);
+        self.special_ops.countermeasures.record_flare_id(aircraft_id, fid);
         Some(fid)
     }
 
@@ -83,7 +83,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         self.update_countermeasure_volleys();
-        let pending = self.countermeasures.take_pending_flare_spawns();
+        let pending = self.special_ops.countermeasures.take_pending_flare_spawns();
         for spawn in pending {
             let _ = self.spawn_countermeasure_flare_object_with_effects(
                 spawn.aircraft_id,
@@ -96,8 +96,8 @@ impl GameLogic {
     /// C++ CountermeasuresBehavior::update volley launch while airborne.
     pub fn update_countermeasure_volleys(&mut self) {
         use generals_sim::combat::countermeasures::update_countermeasures;
-        let frame = self.frame;
-        let ids = self.countermeasures.aircraft_ids();
+        let frame = self.timing.frame;
+        let ids = self.special_ops.countermeasures.aircraft_ids();
         for id in ids {
             // CountermeasuresBehavior.cpp:190-197 leaves the entire update —
             // including flare-list validation — asleep for dead or inactive
@@ -105,12 +105,12 @@ impl GameLogic {
             let behavior_update_active = self.objects.get(&id).is_some_and(|o| {
                 o.is_alive()
                     && generals_sim::combat::countermeasures::aircraft_has_countermeasures_upgrade(
-                        &o.upgrades.applied_upgrades,
+                        &o.armament.upgrades.applied_upgrades,
                     )
             });
             if behavior_update_active {
                 let objects = &self.objects;
-                self.countermeasures
+                self.special_ops.countermeasures
                     .validate_countermeasure_objects(id, |flare_id| {
                         objects.get(&flare_id).is_some()
                     });
@@ -120,7 +120,7 @@ impl GameLogic {
                     .objects
                     .get(&id)
                     .is_some_and(|o| o.status.airborne_target);
-            update_countermeasures(&mut self.countermeasures, id, frame, airborne);
+            update_countermeasures(&mut self.special_ops.countermeasures, id, frame, airborne);
         }
     }
 
@@ -133,12 +133,12 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let tree_move_frame = self.frame;
-        let frame = self.frame;
+        let tree_move_frame = self.timing.frame;
+        let frame = self.timing.frame;
         let live: Vec<ObjectId> = self
             .objects
             .awake()
-            .filter(|(_, o)| o.payload.countermeasure_flare)
+            .filter(|(_, o)| o.effects.payload.countermeasure_flare)
             .map(|(id, _)| *id)
             .collect();
         if live.is_empty() {
@@ -155,12 +155,12 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if !o.payload.countermeasure_flare {
+                if !o.effects.payload.countermeasure_flare {
                     return None;
                 }
-                if let Some(exp) = o.payload.countermeasure_flare_expires_frame {
+                if let Some(exp) = o.effects.payload.countermeasure_flare_expires_frame {
                     if exp <= frame {
-                        return Some((*id, o.producer_id));
+                        return Some((*id, o.work.producer_id));
                     }
                 }
                 None
@@ -169,14 +169,14 @@ impl GameLogic {
         for (id, producer) in due {
             if let Some(o) = self.objects.get_mut(&id) {
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.payload.countermeasure_flare = false;
+                o.effects.payload.countermeasure_flare = false;
             }
             if let Some(pid) = producer {
-                self.countermeasures.retire_flare(pid, id);
+                self.special_ops.countermeasures.retire_flare(pid, id);
             }
             let _ = self.mark_object_for_destruction_with_effects(id, None, effects);
         }

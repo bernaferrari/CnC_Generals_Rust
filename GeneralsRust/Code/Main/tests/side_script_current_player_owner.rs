@@ -140,10 +140,10 @@ fn ai_world(local_id: u32) -> GameLogic {
     assert!(world.select_local_player(Some(local_id)));
     let mut barracks = ThingTemplate::new("AmericaBarracks");
     barracks.add_kind_of(KindOf::Structure);
-    world.templates.insert(barracks.name.clone(), barracks);
+    world.definitions.templates.insert(barracks.name.clone(), barracks);
     let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(KindOf::Infantry);
-    world.templates.insert(ranger.name.clone(), ranger);
+    world.definitions.templates.insert(ranger.name.clone(), ranger);
     for id in [1, 2] {
         world
             .create_object_for_player("AmericaBarracks", id, glam::Vec3::ZERO)

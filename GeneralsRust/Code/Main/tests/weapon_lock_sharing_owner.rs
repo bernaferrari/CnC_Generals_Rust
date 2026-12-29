@@ -45,7 +45,7 @@ fn spawn(world: &mut GameLogic) -> ObjectId {
 
 fn lock_secondary(world: &mut GameLogic, id: ObjectId) {
     let object = world.host_object_mut(id).unwrap();
-    assert!(object.weapon_slot(1).is_some());
+    assert!(object.armament.slot(1).is_some());
     assert!(object.set_weapon_lock(1, WeaponLockType::LockedPermanently));
 }
 
@@ -53,14 +53,14 @@ fn add_player_upgrade_and_assert_lock(world: &mut GameLogic, id: ObjectId, expec
     assert!(world.unit_command_set_weapon_set_flag(id, 0, true));
     let object = world.host_object(id).unwrap();
     assert_eq!(
-        object.firing.weapon_lock_type,
+        object.armament.firing.weapon_lock_type,
         if expected {
             WeaponLockType::LockedPermanently
         } else {
             WeaponLockType::NotLocked
         }
     );
-    assert_eq!(object.firing.active_weapon_slot, if expected { 1 } else { 0 });
+    assert_eq!(object.armament.firing.active_weapon_slot, if expected { 1 } else { 0 });
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn same_named_receiving_weapon_sets_keep_lock_policy_across_restore() {
         .unwrap();
     let restored_id = sharing_id;
     assert_eq!(
-        restored.host_object(restored_id).unwrap().firing.weapon_lock_type,
+        restored.host_object(restored_id).unwrap().armament.firing.weapon_lock_type,
         WeaponLockType::LockedPermanently
     );
 
@@ -98,14 +98,14 @@ fn same_named_receiving_weapon_sets_keep_lock_policy_across_restore() {
     // Interleave the two sessions after the transition. Their same-name
     // authored rows must continue to produce independent lock outcomes.
     assert_eq!(
-        sharing.host_object(sharing_id).unwrap().firing.weapon_lock_type,
+        sharing.host_object(sharing_id).unwrap().armament.firing.weapon_lock_type,
         WeaponLockType::LockedPermanently
     );
     assert_eq!(
         releasing
             .host_object(releasing_id)
             .unwrap()
-            .firing.weapon_lock_type,
+            .armament.firing.weapon_lock_type,
         WeaponLockType::NotLocked
     );
 }

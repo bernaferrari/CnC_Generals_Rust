@@ -67,13 +67,13 @@ impl Fires {
 impl GunfireTracker {
     fn watch_zones(&mut self, world: &GameLogic, seen: &impl Fn(glam::Vec3) -> bool) {
         for o in world.get_objects().registered_values() {
-            let name = &o.template_name;
+            let name = &o.identity.template_name;
             let reach = o.geometry_info().major_radius;
             let (kind, radius) = if let Some(reach) = o.pulse_reach() {
                 (ZoneKind::Pulse, reach)
             } else if crate::game_logic::elements::whirls(o) {
                 (ZoneKind::Whirl, crate::game_logic::elements::WHIRL)
-            } else if o.area_effect.inferno_fire_field || name.starts_with("FireField") {
+            } else if o.effects.area_effect.inferno_fire_field || name.starts_with("FireField") {
                 (ZoneKind::Fire, 19.)
             } else if name.starts_with("FireWallSegment") {
                 (ZoneKind::Fire, 11.)
@@ -84,17 +84,17 @@ impl GunfireTracker {
             if !seen(at) { continue; }
             let id = o.id.0;
             let slot = self.zones.iter().position(|z| z.id == id).unwrap_or_else(|| {
-                self.zones.push(Standing { id, born: world.frame, last: world.frame, zone: Zone {
+                self.zones.push(Standing { id, born: world.timing.frame, last: world.timing.frame, zone: Zone {
                     kind, at: at.xzy(), radius, age: 0., left: 0., seed: id.wrapping_mul(0x9E37_79B9),
                 } });
                 self.zones.len() - 1
             });
             let standing = &mut self.zones[slot];
-            standing.last = world.frame;
+            standing.last = world.timing.frame;
             (standing.zone.at, standing.zone.radius) = (at.xzy(), radius);
         }
         let ticks = (ZONE_FADE / generals_sim::time::LOGIC_FRAME_TIMESTEP) as u32;
-        self.zones.retain(|z| z.born <= world.frame && world.frame - z.last < ticks);
+        self.zones.retain(|z| z.born <= world.timing.frame && world.timing.frame - z.last < ticks);
     }
 
     /// A sprayer fires dozens of small shots a second. Together they are one
@@ -149,17 +149,17 @@ impl GunfireTracker {
     pub(crate) fn observe(&mut self, frame: &PresentationFrame, world: &GameLogic) {
         let seen = |p: glam::Vec3| {
             frame.fow_shell_bypass
-                || frame.fow_grid.state_at_world_xy(p.x, p.z) == crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE
+                || frame.visibility.fow_grid.state_at_world_xy(p.x, p.z) == crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE
         };
         // A ruin stays on show once found, and so does its smoke.
         let found = |p: glam::Vec3| {
             frame.fow_shell_bypass
-                || frame.fow_grid.state_at_world_xy(p.x, p.z) != crate::fow_rendering::PresentationFowGrid::CELL_HIDDEN
+                || frame.visibility.fow_grid.state_at_world_xy(p.x, p.z) != crate::fow_rendering::PresentationFowGrid::CELL_HIDDEN
         };
         self.rounds.clear();
-        self.rounds.extend(world.gunnery.rounds.iter().filter(|r| r.pending_or_visible(world.frame) && (seen(r.from) || seen(r.to))));
+        self.rounds.extend(world.weapons.gunnery.rounds.iter().filter(|r| r.pending_or_visible(world.timing.frame) && (seen(r.from) || seen(r.to))));
         self.charges.clear();
-        self.charges.extend(world.gunnery.charges.iter().filter(|c| world.frame.wrapping_sub(c.tick) < gunnery::CHARGE_TICKS).map(|c| Charge {
+        self.charges.extend(world.weapons.gunnery.charges.iter().filter(|c| world.timing.frame.wrapping_sub(c.tick) < gunnery::CHARGE_TICKS).map(|c| Charge {
             kind: match c.kind {
                 gunnery::ChargeKind::Gun => ChargeKind::Gun,
                 gunnery::ChargeKind::Rocket => ChargeKind::Rocket,
@@ -168,21 +168,21 @@ impl GunfireTracker {
             },
             at: c.at.xzy(), tick: c.tick, damage: c.damage, reach: c.reach,
         }));
-        self.falls.clone_from(&world.gunnery.falls);
-        self.knocks.clone_from(&world.gunnery.knocks);
+        self.falls.clone_from(&world.weapons.gunnery.falls);
+        self.knocks.clone_from(&world.weapons.gunnery.knocks);
         self.motors.clear();
         self.wakes.clear();
         let before = std::mem::take(&mut self.sites);
-        if !world.motion_rules.enhanced() { self.hulls.clear(); self.beams.clear(); self.zones.clear(); self.hoses.clear(); return; }
+        if !world.rules.motion_rules.enhanced() { self.hulls.clear(); self.beams.clear(); self.zones.clear(); self.hoses.clear(); return; }
         self.watch_zones(world, &seen);
         self.watch_hoses(world, &seen);
-        let now = world.frame as f32 * generals_sim::time::LOGIC_FRAME_TIMESTEP;
+        let now = world.timing.frame as f32 * generals_sim::time::LOGIC_FRAME_TIMESTEP;
         for (_, beam) in &mut self.beams {
             beam.power = 0.;
             beam.path.retain(|(_, when)| *when <= now && now - when < SCAR_SECONDS);
         }
-        for field in world.special_power_strikes().beam_fields().iter().filter(|f| world.frame < f.expires_frame && seen(f.current_target_position)) {
-            let at = field.current_target_position.xzy();
+        for field in world.special_power_strikes().beam_fields().iter().filter(|f| world.timing.frame < f.expires_frame && seen(f.drive.current_target_position)) {
+            let at = field.drive.current_target_position.xzy();
             let uplink = world.host_object(field.source_object).filter(|o| seen(o.get_position()))
                 .map(|o| (o.get_position() + glam::Vec3::Y * o.geometry_info().height).xzy());
             let slot = self.beams.iter().position(|(id, _)| *id == field.id).unwrap_or_else(|| {
@@ -190,7 +190,7 @@ impl GunfireTracker {
                 self.beams.len() - 1
             });
             let beam = &mut self.beams[slot].1;
-            (beam.power, beam.uplink) = (field.width_scalar_at(world.frame).clamp(0., 1.), uplink);
+            (beam.power, beam.uplink) = (field.width_scalar_at(world.timing.frame).clamp(0., 1.), uplink);
             if beam.path.last().is_none_or(|(_, when)| *when < now) { beam.path.push((at, now)); }
         }
         self.beams.retain(|(_, beam)| !beam.path.is_empty());
@@ -201,7 +201,7 @@ impl GunfireTracker {
             let busy = match old {
                 // Taking down is work as well.
                 Some(old) if done == old.done || done < old.done && !row.construction.sold => old.busy,
-                Some(_) => world.frame,
+                Some(_) => world.timing.frame,
                 None => 0,
             };
             self.sites.push(Worksite {
@@ -217,23 +217,23 @@ impl GunfireTracker {
                     && frame.objects.iter().any(|o| o.id.0.wrapping_mul(0x9E37_79B9) == site.seed && !o.destroyed) => 0.,
                 None => continue,
             };
-            if age < FINISH_SECONDS { self.sites.push(Worksite { finished: Some(age), busy: world.frame, done: 1., ..site }); }
+            if age < FINISH_SECONDS { self.sites.push(Worksite { finished: Some(age), busy: world.timing.frame, done: 1., ..site }); }
         }
-        self.motors.extend(world.combat_system.projectiles_snapshot().into_iter()
+        self.motors.extend(world.weapons.combat_system.projectiles_snapshot().into_iter()
             .filter(|p| !p.exhaust_name.is_empty() && !p.exhaust_name.eq_ignore_ascii_case("none") && seen(p.position))
             .map(|p| Motor { at: p.position.lerp(gunnery::nozzle(&p.exhaust_name, p.position, p.velocity), 0.45).xzy(), velocity: p.velocity.xzy(), damage: p.damage, flame: Rocket::plume(Rocket::of(&p.projectile_object_name)).flame.into(), seed: p.id.0.wrapping_mul(0x9E37_79B9) }));
         // Missiles of an air strike fly outside the projectile system.
         let known: Vec<_> = self.motors.iter().map(|m| m.seed).collect();
-        self.motors.extend(world.gunnery.wakes.iter().filter_map(|w| {
+        self.motors.extend(world.weapons.gunnery.wakes.iter().filter_map(|w| {
             let [.., (from, before), (at, tick)] = w.points[..] else { return None };
             let seed = w.id.wrapping_mul(0x9E37_79B9);
-            (tick == world.frame && before + 1 == tick && seen(at) && !known.contains(&seed)).then(|| Motor {
+            (tick == world.timing.frame && before + 1 == tick && seen(at) && !known.contains(&seed)).then(|| Motor {
                 at: at.xzy(), velocity: ((at - from) * generals_sim::time::LOGIC_FRAMES_PER_SECOND as f32).xzy(), damage: 200., flame: Rocket::plume(w.kind).flame.into(), seed,
             })
         }));
         // A gunship runs in and out on its afterburners.
         for ship in world.get_objects().registered_values().filter(|o| o.is_alive() && seen(o.get_position())) {
-            let Some(flight) = ship.powers.spectre_gunship_update.as_ref() else { continue };
+            let Some(flight) = ship.abilities.powers.spectre_gunship_update.as_ref() else { continue };
             use crate::game_logic::host_spectre_gunship_update::HostGunshipStatus as Leg;
             if !matches!(flight.status, Leg::Inserting | Leg::Departing) { continue; }
             let (ahead, across) = (ship.get_transform_matrix().x_axis.truncate(), ship.get_transform_matrix().z_axis.truncate());
@@ -245,19 +245,19 @@ impl GunfireTracker {
                 });
             }
         }
-        self.wakes.extend(world.gunnery.wakes.iter().filter_map(|w| {
+        self.wakes.extend(world.weapons.gunnery.wakes.iter().filter_map(|w| {
             let points: Vec<_> = w.points.iter().filter(|(at, _)| seen(*at)).map(|(at, tick)| (at.xzy(), *tick as f32)).collect();
             let plume = Rocket::plume(w.kind);
             (points.len() > 1).then_some(Wake { points, size: w.size, smoke: plume.smoke.into(), thick: plume.thick, coil: plume.coil, seed: w.id.wrapping_mul(0x9E37_79B9) })
         }));
-        let mut fires = Fires { known: std::mem::take(&mut self.hulls), lit: Vec::new(), tick: world.frame };
+        let mut fires = Fires { known: std::mem::take(&mut self.hulls), lit: Vec::new(), tick: world.timing.frame };
         // Fires left in the rubble burn down slowly, each at its own pace.
-        for fall in world.gunnery.falls.iter().rev().take(12).filter(|f| found(f.at)) {
+        for fall in world.weapons.gunnery.falls.iter().rev().take(12).filter(|f| found(f.at)) {
             // Bullets set nothing alight. What they bring down only smokes a little.
             let gentle = fall.cause == crate::game_logic::hit_cause::Cause::Bullet;
             for spot in 0..if gentle { 1 } else { 3u32 } {
                 let r = |lane| noise(fall.id.0 as u32 ^ (spot * 977), lane);
-                let age = world.frame.wrapping_sub(fall.tick) as f32 / gunnery::SMOULDER as f32;
+                let age = world.timing.frame.wrapping_sub(fall.tick) as f32 / gunnery::SMOULDER as f32;
                 let loss = (1. - age / (0.35 + 0.65 * r(1))).clamp(0., 1.) * if gentle { 0.3 } else { 1. };
                 if age < 0.02 || loss <= 0. { continue; }
                 let away = glam::Vec3::new(r(2) - 0.5, 0., r(3) - 0.5) * (0.9 * fall.radius);
@@ -282,7 +282,7 @@ impl GunfireTracker {
                 }
                 continue;
             }
-            if !(o.is_kind_of(KindOf::Vehicle) || o.is_kind_of(KindOf::Aircraft)) || o.contained_by.is_some() || !seen(row.position) { continue; }
+            if !(o.is_kind_of(KindOf::Vehicle) || o.is_kind_of(KindOf::Aircraft)) || o.transit.contained_by.is_some() || !seen(row.position) { continue; }
             let shape = o.geometry_info();
             let size = shape.major_radius.clamp(5., 24.);
             let back = o.get_transform_matrix().x_axis.truncate() * (-0.35 * size);

@@ -62,7 +62,7 @@ fn admit_tree_map(
     }
     world.admit_map_tree_setting(use_trees);
     world.require_native_drawable_owner();
-    let mut expected_random = world.session_view.client_random.clone();
+    let mut expected_random = world.view.session_view.client_random.clone();
     // Both source calls occur. A real interval of [1,1] consumes no word.
     let expected_sway = use_trees
         .then(|| expected_random.next_int(0, MAX_SWAY_TYPES as i32 - 1));
@@ -123,7 +123,7 @@ fn admit_tree_map(
         assert!(record.is_none(), "disabled SHRUBBERY row creates no tree record");
     }
     assert_eq!(
-        world.session_view.client_random.seed_words(),
+        world.view.session_view.client_random.seed_words(),
         expected_random.seed_words()
     );
     (candidate, world, record)
@@ -178,7 +178,7 @@ fn mounted_optimized_map_tree_retires_its_drawable_on_fresh_and_saved_foundation
                     0.75,
                 );
             let fresh_record = fresh_record.unwrap();
-            let fresh_rng = fresh_world.session_view.client_random.seed_words();
+            let fresh_rng = fresh_world.view.session_view.client_random.seed_words();
             let (mut saved, mut saved_world, saved_record) =
                 admit_tree_map(
                     &mut pipeline,
@@ -238,12 +238,12 @@ fn mounted_optimized_map_tree_retires_its_drawable_on_fresh_and_saved_foundation
             assert_eq!(terrain.tree_records(), [falling.clone()]);
             let receiver = saved.visual.as_mut().unwrap();
             assert_eq!(receiver.capture_tree_records(), [saved_record]);
-            let mut expected_random = saved_world.session_view.client_random.clone();
+            let mut expected_random = saved_world.view.session_view.client_random.clone();
             let expected_sway = expected_random.next_int(0, MAX_SWAY_TYPES as i32 - 1);
             receiver.apply_saved_terrain_visual(
                 &terrain,
                 &mut super::super::native_frame_receiver::ReceivingTreeRandom(
-                    &mut saved_world.session_view.client_random,
+                    &mut saved_world.view.session_view.client_random,
                 ),
             );
             let restored = receiver.capture_tree_records().pop().unwrap();
@@ -254,7 +254,7 @@ fn mounted_optimized_map_tree_retires_its_drawable_on_fresh_and_saved_foundation
             assert_eq!(restored, expected_restored);
             assert_eq!(receiver.tree_buffer_mut().trees()[0].sway_type, expected_sway);
             assert_eq!(
-                saved_world.session_view.client_random.seed_words(),
+                saved_world.view.session_view.client_random.seed_words(),
                 expected_random.seed_words(),
             );
             assert_eq!(
@@ -267,7 +267,7 @@ fn mounted_optimized_map_tree_retires_its_drawable_on_fresh_and_saved_foundation
                 [falling],
             );
             assert_eq!(
-                fresh_world.session_view.client_random.seed_words(),
+                fresh_world.view.session_view.client_random.seed_words(),
                 fresh_rng
             );
 

@@ -58,11 +58,11 @@ pub(super) fn apply_authored_special_power_module_metadata(
     use game_engine::common::ini::parse_decimal_integer_prefix;
 
     if receiving.is_none() {
-        template.energy_production =
+        template.power_plant.energy_production =
             GameLogic::object_definition_attr(definition, "energyproduction")
                 .and_then(|value| parse_decimal_integer_prefix(&value));
     }
-    template.max_simultaneous_link_key =
+    template.construction.max_simultaneous_link_key =
         GameLogic::object_definition_attr(definition, "maxsimultaneouslinkkey")
             .map(|value| strip_comment(&value).to_string())
             .filter(|value| !value.is_empty());
@@ -71,19 +71,19 @@ pub(super) fn apply_authored_special_power_module_metadata(
     if let Some(value) = GameLogic::object_definition_attr(definition, "maxsimultaneousoftype") {
         let token = strip_comment(&value);
         if token.eq_ignore_ascii_case("DeterminedBySuperweaponRestriction") {
-            template.max_simultaneous_determined_by_superweapon_restriction = true;
-            template.max_simultaneous_of_type = 0;
+            template.construction.max_simultaneous_determined_by_superweapon_restriction = true;
+            template.construction.max_simultaneous_of_type = 0;
         } else if let Some(n) =
             parse_decimal_integer_prefix(token).and_then(|v| u16::try_from(v).ok())
         {
-            template.max_simultaneous_of_type = n;
-            template.max_simultaneous_determined_by_superweapon_restriction = false;
+            template.construction.max_simultaneous_of_type = n;
+            template.construction.max_simultaneous_determined_by_superweapon_restriction = false;
         }
     }
 
-    template.special_power_modules.clear();
-    template.cash_hack_module = None;
-    template.defector_detection_frames = None;
+    template.powers.special_power_modules.clear();
+    template.powers.cash_hack_module = None;
+    template.powers.defector_detection_frames = None;
     with_power_store(receiving, |power_store| {
         for (source_index, module) in definition.behavior_modules.iter().enumerate() {
             let Some(module_kind) =
@@ -92,7 +92,7 @@ pub(super) fn apply_authored_special_power_module_metadata(
                 continue;
             };
             if module_kind == SpecialPowerModuleKind::CashHackSpecialPower
-                && template.cash_hack_module.is_none()
+                && template.powers.cash_hack_module.is_none()
             {
                 let default_amount_to_steal = module
                     .attribute("MoneyAmount")
@@ -110,7 +110,7 @@ pub(super) fn apply_authored_special_power_module_metadata(
                         }
                     }
                 }
-                template.cash_hack_module = Some(CashHackModuleMetadata {
+                template.powers.cash_hack_module = Some(CashHackModuleMetadata {
                     default_amount_to_steal,
                     upgrades,
                 });
@@ -122,9 +122,9 @@ pub(super) fn apply_authored_special_power_module_metadata(
                 continue;
             };
             if module_kind == SpecialPowerModuleKind::DefectorSpecialPower
-                && template.defector_detection_frames.is_none()
+                && template.powers.defector_detection_frames.is_none()
             {
-                template.defector_detection_frames = Some(power.detection_time);
+                template.powers.defector_detection_frames = Some(power.detection_time);
             }
             // The C++ module points at a live ScienceTemplate; do not weaken
             // an unresolved science prerequisite into `None`.
@@ -184,7 +184,7 @@ pub(super) fn apply_authored_special_power_module_metadata(
                 })
             })();
             if let Some(parsed) = parsed {
-                template.special_power_modules.push(parsed);
+                template.powers.special_power_modules.push(parsed);
             }
         }
     });
@@ -205,7 +205,7 @@ pub(super) fn apply_authored_hacker_disable_building_metadata(
 
     const DEFAULT_ABILITY_RANGE: f32 = 10_000_000.0;
 
-    template.hacker_disable_building = None;
+    template.powers.hacker_disable_building = None;
     with_power_store(receiving, |power_store| {
         let abilities: Vec<_> = definition
             .behavior_modules
@@ -322,7 +322,7 @@ pub(super) fn apply_authored_hacker_disable_building_metadata(
                 )?,
             })
         };
-        template.hacker_disable_building = parse();
+        template.powers.hacker_disable_building = parse();
     });
 }
 
@@ -339,7 +339,7 @@ pub(super) fn apply_authored_charge_plant_metadata(
             || name.contains("tntattack")
     }
 
-    template.charge_plant_abilities.clear();
+    template.powers.charge_plant_abilities.clear();
     for module in &definition.behavior_modules {
         if !module
             .class_name
@@ -355,7 +355,7 @@ pub(super) fn apply_authored_charge_plant_metadata(
             continue;
         };
         template
-            .charge_plant_abilities
+            .powers.charge_plant_abilities
             .push(ChargePlantAbilityMetadata {
                 special_power_template: power.to_string(),
                 unpack_time_ms: module
@@ -407,7 +407,7 @@ pub(super) fn apply_authored_special_ability_trigger_sound(
     template: &mut ThingTemplate,
     definition: &ObjectDefinition,
 ) {
-    template.leftover_sa_trigger_sound = None;
+    template.powers.leftover_sa_trigger_sound = None;
     for module in &definition.behavior_modules {
         if !module
             .class_name
@@ -427,23 +427,23 @@ pub(super) fn apply_authored_special_ability_trigger_sound(
             continue;
         }
         if let Some(sound) = module.attribute("TriggerSound").and_then(trimmed_nonempty) {
-            template.leftover_sa_trigger_sound = Some(sound);
+            template.powers.leftover_sa_trigger_sound = Some(sound);
         }
     }
 }
 
 fn clear_capture_metadata(template: &mut ThingTemplate) {
-    template.capture_starts_paused = false;
-    template.capture_upgrade_trigger = None;
-    template.capture_start_ability_range = None;
-    template.capture_unpack_time_ms = None;
-    template.capture_preparation_time_ms = None;
-    template.capture_do_fx = false;
-    template.capture_pack_time_ms = None;
-    template.capture_pack_unpack_variation_factor = 0.0;
-    template.capture_unpack_sound = None;
-    template.capture_pack_sound = None;
-    template.capture_trigger_sound = None;
+    template.capture.starts_paused = false;
+    template.capture.upgrade_trigger = None;
+    template.capture.start_ability_range = None;
+    template.capture.unpack_time_ms = None;
+    template.capture.preparation_time_ms = None;
+    template.capture.do_fx = false;
+    template.capture.pack_time_ms = None;
+    template.capture.pack_unpack_variation_factor = 0.0;
+    template.capture.unpack_sound = None;
+    template.capture.pack_sound = None;
+    template.capture.trigger_sound = None;
 }
 
 /// Retain the small exact data slice consumed by C++
@@ -455,9 +455,9 @@ pub(super) fn apply_authored_capture_metadata(
 ) {
     use crate::game_logic::CapturePowerKind;
 
-    template.capturable = has_kind_token(kind_of, "capturable");
-    template.immune_to_capture = has_kind_token(kind_of, "immune_to_capture");
-    template.garrison_contain_max = definition
+    template.capture.capturable = has_kind_token(kind_of, "capturable");
+    template.capture.immune_to_capture = has_kind_token(kind_of, "immune_to_capture");
+    template.transport.garrison_contain_max = definition
         .behavior_modules
         .iter()
         .find(|module| module.class_name.eq_ignore_ascii_case("GarrisonContain"))
@@ -479,14 +479,14 @@ pub(super) fn apply_authored_capture_metadata(
             continue;
         }
         if power != CapturePowerKind::None && power != candidate {
-            template.capture_power = CapturePowerKind::None;
+            template.capture.power = CapturePowerKind::None;
             clear_capture_metadata(template);
             return;
         }
         power = candidate;
     }
 
-    template.capture_power = power;
+    template.capture.power = power;
     clear_capture_metadata(template);
     if power == CapturePowerKind::None {
         return;
@@ -501,39 +501,39 @@ pub(super) fn apply_authored_capture_metadata(
             continue;
         }
         if module.class_name.eq_ignore_ascii_case("SpecialAbility") {
-            template.capture_starts_paused =
+            template.capture.starts_paused =
                 module.attribute("StartsPaused").and_then(parse_bool) == Some(true);
         } else if module
             .class_name
             .eq_ignore_ascii_case("SpecialAbilityUpdate")
         {
-            template.capture_start_ability_range = module
+            template.capture.start_ability_range = module
                 .attribute("StartAbilityRange")
                 .and_then(parse_strict_nonnegative_real);
-            template.capture_unpack_time_ms =
+            template.capture.unpack_time_ms =
                 module.attribute("UnpackTime").and_then(parse_strict_u32);
-            template.capture_preparation_time_ms = module
+            template.capture.preparation_time_ms = module
                 .attribute("PreparationTime")
                 .and_then(parse_strict_u32);
-            template.capture_do_fx = module
+            template.capture.do_fx = module
                 .attribute("DoCaptureFX")
                 .and_then(|value| game_engine::common::ini::INI::parse_bool(value.trim()).ok())
                 .unwrap_or_default();
-            template.capture_pack_time_ms = module.attribute("PackTime").and_then(parse_strict_u32);
-            template.capture_pack_unpack_variation_factor = module
+            template.capture.pack_time_ms = module.attribute("PackTime").and_then(parse_strict_u32);
+            template.capture.pack_unpack_variation_factor = module
                 .attribute("PackUnpackVariationFactor")
                 .and_then(parse_strict_nonnegative_real)
                 .unwrap_or(0.0);
-            template.capture_unpack_sound =
+            template.capture.unpack_sound =
                 module.attribute("UnpackSound").and_then(trimmed_nonempty);
-            template.capture_pack_sound = module.attribute("PackSound").and_then(trimmed_nonempty);
-            template.capture_trigger_sound =
+            template.capture.pack_sound = module.attribute("PackSound").and_then(trimmed_nonempty);
+            template.capture.trigger_sound =
                 module.attribute("TriggerSound").and_then(trimmed_nonempty);
         } else if module
             .class_name
             .eq_ignore_ascii_case("UnpauseSpecialPowerUpgrade")
         {
-            template.capture_upgrade_trigger =
+            template.capture.upgrade_trigger =
                 module.attribute("TriggeredBy").and_then(trimmed_nonempty);
         }
     }

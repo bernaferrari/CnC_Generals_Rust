@@ -48,21 +48,21 @@ fn money_crate_collide_unit_pickup() {
     let mut game_logic = GameLogic::new();
     ensure_test_player_for_team(&mut game_logic, Team::USA);
 
-    if !game_logic.templates.contains_key("TestSupplyDropZoneCrate") {
+    if !game_logic.definitions.templates.contains_key("TestSupplyDropZoneCrate") {
         let mut t = ThingTemplate::new("TestSupplyDropZoneCrate");
         t.add_kind_of(KindOf::Resource)
             .add_kind_of(KindOf::Selectable)
             .set_health(1.0);
         game_logic
-            .templates
+            .definitions.templates
             .insert("TestSupplyDropZoneCrate".to_string(), t);
     }
-    if !game_logic.templates.contains_key("TestRanger") {
+    if !game_logic.definitions.templates.contains_key("TestRanger") {
         let mut t = ThingTemplate::new("TestRanger");
         t.add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        game_logic.templates.insert("TestRanger".to_string(), t);
+        game_logic.definitions.templates.insert("TestRanger".to_string(), t);
     }
 
     let crate_id = game_logic
@@ -73,7 +73,7 @@ fn money_crate_collide_unit_pickup() {
         )
         .expect("crate");
     game_logic
-        .income.host_money_crates
+        .economy.income.host_money_crates
         .register_supply_drop_crate(crate_id);
 
     let ranger_id = game_logic
@@ -145,7 +145,7 @@ fn money_crate_collide_unit_pickup() {
         )
         .expect("crate2");
     game_logic
-        .income.host_money_crates
+        .economy.income.host_money_crates
         .register_supply_drop_crate(crate2);
     let _r2 = game_logic
         .create_object("TestRanger", Team::USA, Vec3::new(51.0, 0.0, 50.0))
@@ -186,26 +186,26 @@ fn money_crate_above_terrain_and_forbidden_kindof() {
     let mut game_logic = GameLogic::new();
     ensure_test_player_for_team(&mut game_logic, Team::USA);
 
-    if !game_logic.templates.contains_key("TestSupplyDropZoneCrate") {
+    if !game_logic.definitions.templates.contains_key("TestSupplyDropZoneCrate") {
         let mut t = ThingTemplate::new("TestSupplyDropZoneCrate");
         t.add_kind_of(KindOf::Resource)
             .add_kind_of(KindOf::Selectable)
             .set_health(1.0);
         game_logic
-            .templates
+            .definitions.templates
             .insert("TestSupplyDropZoneCrate".to_string(), t);
     }
-    if !game_logic.templates.contains_key("TestRanger") {
+    if !game_logic.definitions.templates.contains_key("TestRanger") {
         let mut t = ThingTemplate::new("TestRanger");
         t.add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        game_logic.templates.insert("TestRanger".to_string(), t);
+        game_logic.definitions.templates.insert("TestRanger".to_string(), t);
     }
-    if !game_logic.templates.contains_key("TestProjectile") {
+    if !game_logic.definitions.templates.contains_key("TestProjectile") {
         let mut t = ThingTemplate::new("TestProjectile");
         t.add_kind_of(KindOf::Projectile).set_health(1.0);
-        game_logic.templates.insert("TestProjectile".to_string(), t);
+        game_logic.definitions.templates.insert("TestProjectile".to_string(), t);
     }
 
     let drop_y = cargo_crate_drop_height(SUPPLY_DROP_DROP_OFFSET_Y);
@@ -217,7 +217,7 @@ fn money_crate_above_terrain_and_forbidden_kindof() {
         )
         .expect("airborne crate");
     game_logic
-        .income.host_money_crates
+        .economy.income.host_money_crates
         .register_supply_drop_crate(crate_id);
     if let Some(obj) = game_logic.objects.get_mut(&crate_id) {
         obj.apply_crate_parachuting();
@@ -296,7 +296,7 @@ fn money_crate_above_terrain_and_forbidden_kindof() {
         )
         .expect("crate2");
     game_logic
-        .income.host_money_crates
+        .economy.income.host_money_crates
         .register_supply_drop_crate(crate2);
     let _proj = game_logic
         .create_object("TestProjectile", Team::USA, Vec3::new(81.0, 0.0, 80.0))
@@ -327,21 +327,21 @@ fn money_crate_required_kindof_rejects_infantry() {
 
     let mut game_logic = GameLogic::new();
     ensure_test_player_for_team(&mut game_logic, Team::USA);
-    if !game_logic.templates.contains_key("TestSupplyDropZoneCrate") {
+    if !game_logic.definitions.templates.contains_key("TestSupplyDropZoneCrate") {
         let mut t = ThingTemplate::new("TestSupplyDropZoneCrate");
         t.add_kind_of(KindOf::Crate).set_health(1.0);
         game_logic
-            .templates
+            .definitions.templates
             .insert("TestSupplyDropZoneCrate".to_string(), t);
     }
-    if !game_logic.templates.contains_key("TestRanger") {
+    if !game_logic.definitions.templates.contains_key("TestRanger") {
         let mut t = ThingTemplate::new("TestRanger");
         t.add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        game_logic.templates.insert("TestRanger".to_string(), t);
+        game_logic.definitions.templates.insert("TestRanger".to_string(), t);
     }
-    if !game_logic.templates.contains_key("TestTank") {
+    if !game_logic.definitions.templates.contains_key("TestTank") {
         ensure_test_tank_template(&mut game_logic);
     }
 
@@ -353,10 +353,10 @@ fn money_crate_required_kindof_rejects_infantry() {
         )
         .expect("crate");
     game_logic
-        .income.host_money_crates
+        .economy.income.host_money_crates
         .register_supply_drop_crate(crate_id);
     game_logic
-        .income.host_money_crates
+        .economy.income.host_money_crates
         .set_kindof_gates(crate_id, KindOfMask::VEHICLE.bits(), 0);
 
     let _ranger = game_logic
@@ -375,7 +375,7 @@ fn money_crate_required_kindof_rejects_infantry() {
         cash_inf, cash_before,
         "RequiredKindOf VEHICLE must reject infantry"
     );
-    assert!(game_logic.income.host_money_crates.contains(crate_id));
+    assert!(game_logic.economy.income.host_money_crates.contains(crate_id));
 
     let _tank = game_logic
         .create_object("TestTank", Team::USA, Vec3::new(11.0, 0.0, 10.0))
@@ -399,17 +399,17 @@ fn money_crate_mine_without_ai_does_not_pickup() {
 
     let mut game_logic = GameLogic::new();
     ensure_test_player_for_team(&mut game_logic, Team::USA);
-    if !game_logic.templates.contains_key("TestSupplyDropZoneCrate") {
+    if !game_logic.definitions.templates.contains_key("TestSupplyDropZoneCrate") {
         let mut t = ThingTemplate::new("TestSupplyDropZoneCrate");
         t.add_kind_of(KindOf::Crate).set_health(1.0);
         game_logic
-            .templates
+            .definitions.templates
             .insert("TestSupplyDropZoneCrate".to_string(), t);
     }
-    if !game_logic.templates.contains_key("TestLandMine") {
+    if !game_logic.definitions.templates.contains_key("TestLandMine") {
         let mut t = ThingTemplate::new("TestLandMine");
         t.add_kind_of(KindOf::Mine).set_health(10.0);
-        game_logic.templates.insert("TestLandMine".to_string(), t);
+        game_logic.definitions.templates.insert("TestLandMine".to_string(), t);
     }
 
     let crate_id = game_logic
@@ -420,7 +420,7 @@ fn money_crate_mine_without_ai_does_not_pickup() {
         )
         .expect("crate");
     game_logic
-        .income.host_money_crates
+        .economy.income.host_money_crates
         .register_supply_drop_crate(crate_id);
     let _mine = game_logic
         .create_object("TestLandMine", Team::USA, Vec3::new(11.0, 0.0, 10.0))
@@ -438,5 +438,5 @@ fn money_crate_mine_without_ai_does_not_pickup() {
         cash_after, cash_before,
         "mine has no AIUpdateInterface and must not absorb crate"
     );
-    assert!(game_logic.income.host_money_crates.contains(crate_id));
+    assert!(game_logic.economy.income.host_money_crates.contains(crate_id));
 }

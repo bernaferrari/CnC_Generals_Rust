@@ -334,18 +334,18 @@ impl GameLogic {
         target: &'a Object,
     ) -> impl Iterator<Item = u32> + 'a {
         let template = source.get_template();
-        let legacy_duration = (template.receiving_client_template.is_none()
+        let legacy_duration = (template.draw.receiving_client_template.is_none()
             && source.plays(crate::game_logic::Role::Saboteur))
         .then_some(SABOTEUR_POWER_DURATION_FRAMES);
         let target_player = target.owner_player_id.and_then(|id| self.get_player(id));
-        let eligible = !template.power_plant_sabotage_rules.is_empty()
+        let eligible = !template.power_plant.power_plant_sabotage_rules.is_empty()
             && target.is_kind_of(KindOf::FSPower)
             && target.is_alive()
             && !target.is_kind_of(KindOf::Parachute)
             && !target_player.is_some_and(|player| player.is_reserved_neutral())
             && self.object_relationship(source, target) == game_engine::common::game_common::Relationship::Enemies;
         let rules = if eligible {
-            &*template.power_plant_sabotage_rules
+            &*template.power_plant.power_plant_sabotage_rules
         } else {
             &[]
         };
@@ -374,7 +374,7 @@ impl GameLogic {
         use generals_sim::crate_pickup::CrateCollideDataAdapter;
 
         let template = source.get_template();
-        if template.receiving_client_template.is_some() {
+        if template.draw.receiving_client_template.is_some() {
             return template
                 .authored_module_data::<CrateCollideDataAdapter<SabotageSupplyCenterCrateCollideModuleData>>(
                     "SabotageSupplyCenterCrateCollide",
@@ -394,7 +394,7 @@ impl GameLogic {
         use generals_sim::crate_pickup::CrateCollideDataAdapter;
 
         let template = source.get_template();
-        if template.receiving_client_template.is_some() {
+        if template.draw.receiving_client_template.is_some() {
             return template
                 .authored_module_data::<CrateCollideDataAdapter<SabotageSupplyDropzoneCrateCollideModuleData>>(
                     "SabotageSupplyDropzoneCrateCollide",
@@ -411,7 +411,7 @@ impl GameLogic {
         use generals_sim::crate_pickup::CrateCollideDataAdapter;
 
         let template = source.get_template();
-        if template.receiving_client_template.is_some() {
+        if template.draw.receiving_client_template.is_some() {
             return template
                 .authored_module_data::<CrateCollideDataAdapter<SabotageMilitaryFactoryCrateCollideModuleData>>(
                     "SabotageMilitaryFactoryCrateCollide",
@@ -428,7 +428,7 @@ impl GameLogic {
         use generals_sim::crate_pickup::CrateCollideDataAdapter;
 
         let template = source.get_template();
-        if template.receiving_client_template.is_some() {
+        if template.draw.receiving_client_template.is_some() {
             return template
                 .authored_module_data::<CrateCollideDataAdapter<SabotageInternetCenterCrateCollideModuleData>>(
                     "SabotageInternetCenterCrateCollide",
@@ -442,9 +442,9 @@ impl GameLogic {
     /// (or is a legacy unauthored saboteur template).
     pub(crate) fn saboteur_supports_effect(&self, source: &Object, effect: SaboteurEffectKind) -> bool {
         let template = source.get_template();
-        if template.receiving_client_template.is_some() {
+        if template.draw.receiving_client_template.is_some() {
             return match effect {
-                SaboteurEffectKind::PowerPlant => !template.power_plant_sabotage_rules.is_empty(),
+                SaboteurEffectKind::PowerPlant => !template.power_plant.power_plant_sabotage_rules.is_empty(),
                 SaboteurEffectKind::SupplyCenter => {
                     self.sabotage_supply_center_steal_cash_amount(source).is_some()
                 }
@@ -477,13 +477,13 @@ impl GameLogic {
             return false;
         }
         if target.is_kind_of(KindOf::FSPower)
-            && source.get_template().receiving_client_template.is_some()
+            && source.get_template().draw.receiving_client_template.is_some()
         {
             return self.power_plant_sabotage_durations(source, target).next().is_some();
         }
-        if source.get_template().receiving_client_template.is_some() {
+        if source.get_template().draw.receiving_client_template.is_some() {
             if let Some(effect) = classify_sabotage_target(
-                &target.template_name,
+                &target.identity.template_name,
                 target.is_kind_of(KindOf::FSPower),
                 target.is_kind_of(KindOf::PowerPlant),
                 target.is_kind_of(KindOf::FSSupplyCenter),

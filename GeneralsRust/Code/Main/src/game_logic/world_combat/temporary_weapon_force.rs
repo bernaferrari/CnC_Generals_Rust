@@ -17,7 +17,7 @@ impl GameLogic {
         &self,
         name: &str,
     ) -> Option<std::sync::Arc<WeaponDefinition>> {
-        self.combat_rules.weapon_definitions.as_ref()?.get_shared_by_name(name).cloned()
+        self.rules.combat_rules.weapon_definitions.as_ref()?.get_shared_by_name(name).cloned()
     }
 
     pub(super) fn force_fire_temporary_runtime_with_effects(
@@ -32,7 +32,7 @@ impl GameLogic {
                 None => return Ok(0),
             };
             let weapon = match object
-                .powers.temporary_weapon_runtime
+                .abilities.powers.temporary_weapon_runtime
                 .damaged
                 .iter_mut()
                 .find_map(|runtime| runtime.weapon_mut(key))
@@ -40,13 +40,13 @@ impl GameLogic {
                 Some(weapon) => weapon,
                 None => return Ok(0),
             };
-            if promote_temporary_weapon_status(weapon, self.frame)
+            if promote_temporary_weapon_status(weapon, self.timing.frame)
                 != TemporaryWeaponStatus::ReadyToFire
             {
                 return Ok(0);
             }
             let fire_state = (weapon.current_barrel, weapon.suspend_fx_frame, weapon.ammo_in_clip);
-            (weapon.weapon_template_name.clone(), fire_state, object.visual_draw_identity_token.clone())
+            (weapon.weapon_template_name.clone(), fire_state, object.display.visual_draw_identity_token.clone())
         };
         let Some(rule) = self.temporary_weapon_rule(&template_name) else {
             return Ok(0);
@@ -56,13 +56,13 @@ impl GameLogic {
         // before template effects and damage can reenter the attacking object.
         if fields.defaults.leech_range_weapon {
             if let Some(weapon) = self.objects.get_mut(&source)
-                .and_then(|object| object.powers.temporary_weapon_runtime.damaged.iter_mut()
+                .and_then(|object| object.abilities.powers.temporary_weapon_runtime.damaged.iter_mut()
                     .find_map(|runtime| runtime.weapon_mut(key)))
             {
                 weapon.leech_weapon_range_active = true;
             }
         }
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let mut bonus = generals_sim::weapon::WeaponBonus::new();
         if let Some(object) = self.objects.get(&source) {
             bonus.set_field(
@@ -83,17 +83,17 @@ impl GameLogic {
             return Ok(0);
         };
         let Some(object) = self.objects.get(&source) else { return Ok(hits); };
-        if !std::sync::Arc::ptr_eq(&identity, &object.visual_draw_identity_token) {
+        if !std::sync::Arc::ptr_eq(&identity, &object.display.visual_draw_identity_token) {
             return Ok(hits);
         }
         // Reentry can spend ammunition on this same private Weapon. Read
         // the remaining clip after the callback, not the capture's clip.
-        let Some(weapon) = object.powers.temporary_weapon_runtime.damaged.iter()
+        let Some(weapon) = object.abilities.powers.temporary_weapon_runtime.damaged.iter()
             .find_map(|runtime| runtime.weapon(key)) else { return Ok(hits); };
         if weapon.ammo_in_clip > 1 {
             fields.delay_between_shots =
                 crate::game_logic::weapon_bootstrap::weapon_delay_between_shots(
-                    &rule, &bonus, Some(&self.logic_random),
+                    &rule, &bonus, Some(&self.timing.logic_random),
                 ).max(0) as u32;
         } else if fields.auto_reloads_clip {
             // reloadAmmo recomputes bonuses after template callbacks.
@@ -104,7 +104,7 @@ impl GameLogic {
             fields.defaults.clip_reload_frames = rule.get_clip_reload_time(&bonus).max(0) as u32;
         }
         if let Some(weapon) = self.objects.get_mut(&source)
-            .and_then(|object| object.powers.temporary_weapon_runtime.damaged.iter_mut()
+            .and_then(|object| object.abilities.powers.temporary_weapon_runtime.damaged.iter_mut()
                 .find_map(|runtime| runtime.weapon_mut(key)))
         {
             apply_private_fire_mutation(weapon, fields, frame);
@@ -159,10 +159,10 @@ impl GameLogic {
     ) -> crate::game_logic::combat::PendingProjectile {
         let position = object.get_position();
         let bonuses = self.receiving_weapon_bonus_fields(object, Some(rule));
-        let rank = object.experience.level;
+        let rank = object.veterancy.experience.level;
         let projectile_team_id = object.owner_player_id
             .and_then(|player| self.host_default_team_id(player));
-        let projectile_lifecycle = self.combat_rules.projectile_definitions.get(&rule.projectile_name)
+        let projectile_lifecycle = self.rules.combat_rules.projectile_definitions.get(&rule.projectile_name)
             .map(|definition| definition.lifecycle);
         crate::game_logic::combat::PendingProjectile {
             shooter_id: object.id,
@@ -246,7 +246,7 @@ impl GameLogic {
                     state.map_or(0, |weapon| weapon.0),
                     state.map_or(0, |weapon| weapon.1),
                     state.map(|weapon| weapon.2),
-                    self.frame,
+                    self.timing.frame,
                     target_position,
                 );
                 let mut capture = object.take_pending_weapon_visual_capture()?;

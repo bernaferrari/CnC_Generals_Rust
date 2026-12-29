@@ -70,7 +70,7 @@ impl GameLogic {
                 .get_mut(&id)
                 .expect("constructor lookup object");
             if let Some((slots, proximity)) = object
-                .mine_data
+                .effects.mine_data
                 .as_ref()
                 .and_then(|data| Some((data.authored_demo_trap?, data.proximity_enabled)))
             {
@@ -78,7 +78,7 @@ impl GameLogic {
                 object.set_weapon_condition_at_frame(
                     WeaponSetType::Veteran as u8,
                     true,
-                    self.frame,
+                    self.timing.frame,
                 );
                 let _ = object.set_weapon_lock(
                     slots.initial_slot(proximity),
@@ -116,19 +116,19 @@ impl GameLogic {
         let payloads = self.objects[&id]
             .thing()
             .template
-            .contain_module
+            .transport.contain_module
             .payload_template_names
             .clone();
         for payload_name in payloads {
-            if !self.templates.contains_key(&payload_name)
-                && !(self.object_content.receiving_module_content.is_some()
+            if !self.definitions.templates.contains_key(&payload_name)
+                && !(self.definitions.object_content.receiving_module_content.is_some()
                     && self.ensure_host_spawn_template(&payload_name))
             {
                 continue;
             }
             let (team_name, team_id) = {
                 let parent = &self.objects[&id];
-                (parent.team_instance_name.clone(), parent.team_instance_id)
+                (parent.identity.team_instance_name.clone(), parent.identity.team_instance_id)
             };
             let payload_team = team_id.map(|team_id| (team_name.as_str(), team_id, false));
             let Some(payload) = self.create_object_with_initial_team_and_ui_checked(
@@ -152,8 +152,8 @@ impl GameLogic {
                 let parent = &self.objects[&destination];
                 let child = &self.objects[&payload];
                 let portable = child.is_kind_of(KindOf::PortableStructure);
-                let free_portable = parent.passengers.overlord_portable_occupant.is_none();
-                let special_helix = parent.passengers.is_helix_transport && portable && free_portable;
+                let free_portable = parent.transit.passengers.overlord_portable_occupant.is_none();
+                let special_helix = parent.transit.passengers.is_helix_transport && portable && free_portable;
                 let used: usize = parent
                     .contained_unit_ids()
                     .iter()
@@ -165,12 +165,12 @@ impl GameLogic {
                     && parent
                         .thing()
                         .template
-                        .contain_module
+                        .transport.contain_module
                         .kind_masks_admit(child.kind_of_cpp_mask())
                     && used.saturating_add(slots) <= parent.transport_capacity();
                 let attach_portable = portable
                     && free_portable
-                    && (parent.passengers.is_helix_transport || parent.is_overlord_style_container());
+                    && (parent.transit.passengers.is_helix_transport || parent.is_overlord_style_container());
                 (attach_portable, special_helix || ordinary)
             };
             if !admitted {
@@ -187,7 +187,7 @@ impl GameLogic {
                 Self::set_owned_containment_in_parts(
                     &mut self.objects,
                     &mut self.partition_manager,
-                    &mut self.ai_groups,
+                    &mut self.roster.ai_groups,
                     &mut self.pathfinding_system,
                     payload,
                     Some(destination),

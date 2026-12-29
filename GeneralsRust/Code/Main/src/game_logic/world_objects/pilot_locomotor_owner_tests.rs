@@ -18,7 +18,7 @@ fn world_with_training(
         .create_object_for_player("OwnedPilot", 1, Vec3::ZERO)
         .unwrap();
     assert_eq!(
-        owner.host_object(pilot).unwrap().experience.level,
+        owner.host_object(pilot).unwrap().veterancy.experience.level,
         crate::game_logic::VeterancyLevel::Veteran,
         "actual companion VeterancyGainCreate must admit a positive pilot transfer"
     );
@@ -27,7 +27,7 @@ fn world_with_training(
         .unwrap();
     let vehicle_object = owner.host_object_mut(vehicle).unwrap();
     assert!(
-        vehicle_object.locomotor.selected_locomotor_definition.is_some(),
+        vehicle_object.motion.locomotor.selected_locomotor_definition.is_some(),
         "real factory must bind selected definition"
     );
     vehicle_object.status.disabled_unmanned = true;
@@ -77,7 +77,7 @@ End
     owner.admit_receiving_module_content(content).unwrap();
     for name in ["OwnedPilot", "OwnedVehicle"] {
         assert_eq!(
-            owner.templates[name].authored_ai_update_interface(),
+            owner.definitions.templates[name].authored_ai_update_interface(),
             Some(true)
         );
     }
@@ -115,12 +115,12 @@ fn pilot_admission_and_acquisition_observe_selected_air_not_targeting_status() {
     air.host_object_mut(peer_vehicle).unwrap().status.disabled_unmanned = false;
     for world in [&mut ground, &mut air] {
         world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
-        world.frame = 30;
+        world.timing.frame = 30;
     }
     air.try_pilot_find_vehicle(peer_pilot);
     ground.try_pilot_find_vehicle(pilot);
-    assert_eq!(ground.host_object(pilot).unwrap().target, Some(vehicle));
-    assert_eq!(air.host_object(peer_pilot).unwrap().target, None);
+    assert_eq!(ground.host_object(pilot).unwrap().targeting.target, Some(vehicle));
+    assert_eq!(air.host_object(peer_pilot).unwrap().targeting.target, None);
     assert_eq!(
         ground.host_object(vehicle).unwrap().owner_player_id,
         Some(1)
@@ -166,9 +166,9 @@ fn selected_air_admission_reconstructs_through_normal_world_save() {
             .selected_locomotor_is_airborne()
     );
     assert!(!restored.can_execute_pilot_recrew(pilot, vehicle));
-    restored.frame = 30;
+    restored.timing.frame = 30;
     restored.try_pilot_find_vehicle(pilot);
-    assert_eq!(restored.host_object(pilot).unwrap().target, None);
+    assert_eq!(restored.host_object(pilot).unwrap().targeting.target, None);
 }
 
 #[test]
@@ -185,8 +185,8 @@ fn no_ai_or_no_selected_locomotor_is_not_air_even_with_aircraft_kind() {
     actor
         .template_mut()
         .set_authored_ai_update_interface(Some(true));
-    actor.locomotor.cur_locomotor_name = None;
-    actor.locomotor.selected_locomotor_definition = None;
+    actor.motion.locomotor.cur_locomotor_name = None;
+    actor.motion.locomotor.selected_locomotor_definition = None;
     assert!(!actor.selected_locomotor_is_airborne());
 }
 
@@ -198,9 +198,9 @@ fn parsed_nontrainable_ground_vehicle_rejects_pilot_entry() {
     assert!(!target.selected_locomotor_is_airborne());
     assert!(!target.is_trainable());
     assert!(!owner.can_execute_pilot_recrew(pilot, vehicle));
-    owner.frame = 30;
+    owner.timing.frame = 30;
     owner.try_pilot_find_vehicle(pilot);
-    assert_eq!(owner.host_object(pilot).unwrap().target, None);
+    assert_eq!(owner.host_object(pilot).unwrap().targeting.target, None);
 }
 
 #[test]
@@ -219,7 +219,7 @@ fn pilot_enter_promotes_a_manned_vehicle_without_recapturing_it() {
         .host_object_mut(vehicle)
         .unwrap()
         .set_experience_scalar(3.0);
-    world.host_object_mut(pilot).unwrap().name = "AuthoredPilotName".into();
+    world.host_object_mut(pilot).unwrap().identity.name = "AuthoredPilotName".into();
     world.initialize_receiving_named_cache_for_fixture();
     let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
     let pilot_view = frame
@@ -234,14 +234,14 @@ fn pilot_enter_promotes_a_manned_vehicle_without_recapturing_it() {
         .unwrap();
     assert_eq!(pilot_view.experience.pilot_promotion_source_owner, Some(1));
     assert_eq!(vehicle_view.experience.pilot_promotion_target_owner, Some(1));
-    let team = world.host_object(vehicle).unwrap().team_instance_id;
+    let team = world.host_object(vehicle).unwrap().identity.team_instance_id;
     assert!(!world.host_object(vehicle).unwrap().is_unmanned());
     assert_eq!(
-        world.host_object(vehicle).unwrap().experience.level,
+        world.host_object(vehicle).unwrap().veterancy.experience.level,
         VeterancyLevel::Rookie
     );
     assert_eq!(
-        world.host_object(pilot).unwrap().experience.level,
+        world.host_object(pilot).unwrap().veterancy.experience.level,
         VeterancyLevel::Veteran
     );
 
@@ -256,18 +256,18 @@ fn pilot_enter_promotes_a_manned_vehicle_without_recapturing_it() {
     world.process_commands();
     let approaching = world.host_object(pilot).unwrap();
     assert_eq!(approaching.ai_state(), AIState::Entering);
-    assert_eq!(approaching.target, Some(vehicle));
+    assert_eq!(approaching.targeting.target, Some(vehicle));
     world
         .update_support_states(&[pilot, vehicle], 1.0 / 30.0)
         .unwrap();
 
     let target = world.host_object(vehicle).unwrap();
-    assert_eq!(target.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(target.veterancy.experience.level, VeterancyLevel::Veteran);
     assert_eq!(
-        target.experience.current,
-        target.get_template().veterancy_xp_thresholds[0]
+        target.veterancy.experience.current,
+        target.get_template().veterancy.veterancy_xp_thresholds[0]
     );
-    assert_eq!(target.team_instance_id, team);
+    assert_eq!(target.identity.team_instance_id, team);
     assert_eq!(target.owner_player_id, Some(1));
     assert!(!target.is_private_captured());
     assert!(!target.is_unmanned());
@@ -300,7 +300,7 @@ fn pilot_crate_collision_requires_a_matching_goal_and_exact_controller() {
         .dispatch_host_collide_modules_with_effects(pilot, vehicle, &mut effects)
         .unwrap();
     assert_eq!(
-        world.host_object(vehicle).unwrap().experience.level,
+        world.host_object(vehicle).unwrap().veterancy.experience.level,
         VeterancyLevel::Rookie
     );
     assert!(world.host_object(pilot).unwrap().is_alive());
@@ -315,7 +315,7 @@ fn pilot_crate_collision_requires_a_matching_goal_and_exact_controller() {
         .dispatch_host_collide_modules_with_effects(pilot, peer, &mut effects)
         .unwrap();
     assert_eq!(
-        world.host_object(peer).unwrap().experience.level,
+        world.host_object(peer).unwrap().veterancy.experience.level,
         VeterancyLevel::Rookie
     );
     assert!(world.host_object(pilot).unwrap().is_alive());
@@ -330,14 +330,14 @@ fn pilot_crate_collision_requires_a_matching_goal_and_exact_controller() {
         .dispatch_host_collide_modules_with_effects(pilot, vehicle, &mut effects)
         .unwrap();
     assert_eq!(
-        world.host_object(vehicle).unwrap().experience.level,
+        world.host_object(vehicle).unwrap().veterancy.experience.level,
         VeterancyLevel::Veteran
     );
     world
         .dispatch_host_collide_modules_with_effects(pilot, vehicle, &mut effects)
         .unwrap();
     assert_eq!(
-        world.host_object(vehicle).unwrap().experience.level,
+        world.host_object(vehicle).unwrap().veterancy.experience.level,
         VeterancyLevel::Veteran
     );
     assert!(
@@ -372,16 +372,16 @@ fn ai_pilot_selects_closest_eligible_occupied_vehicle() {
     assert_eq!(world.host_object(enemy_owner).unwrap().team, Team::USA);
     world.host_object_mut(off_map).unwrap().status.off_map = true;
     let wounded = world.host_object_mut(damaged).unwrap();
-    wounded.health.current = wounded.health.maximum * 0.25;
+    wounded.active_body_ledger.health.current = wounded.active_body_ledger.health.maximum * 0.25;
     assert!(!world.host_object(nearest).unwrap().is_unmanned());
     assert!(!world.host_object(farther).unwrap().is_unmanned());
 
     world
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
-    world.frame = 30;
+    world.timing.frame = 30;
     world.try_pilot_find_vehicle(pilot);
-    assert_eq!(world.host_object(pilot).unwrap().target, Some(nearest));
+    assert_eq!(world.host_object(pilot).unwrap().targeting.target, Some(nearest));
 }
 
 #[test]
@@ -389,19 +389,19 @@ fn pilot_scan_uses_birth_relative_wake_frame_across_save() {
     use crate::save_load::snapshot::{SnapshotBuilder, decode_bincode_world_snapshot};
 
     let mut source = admitted_world("CrusaderLocomotor", "VEHICLE SELECTABLE", "Yes");
-    let scan_frames = source.templates["OwnedPilot"]
-        .pilot_find_vehicle
+    let scan_frames = source.definitions.templates["OwnedPilot"]
+        .destruction.pilot_find_vehicle
         .unwrap()
         .scan_frames;
     let birth_frame = 17;
-    source.frame = birth_frame;
+    source.timing.frame = birth_frame;
     let pilot = source
         .create_object_for_player("OwnedPilot", 1, Vec3::ZERO)
         .unwrap();
     let first_scan = birth_frame + 1;
-    source.frame = first_scan;
+    source.timing.frame = first_scan;
     source.try_pilot_find_vehicle(pilot);
-    assert_eq!(source.host_object(pilot).unwrap().target, None);
+    assert_eq!(source.host_object(pilot).unwrap().targeting.target, None);
 
     let vehicle = source
         .create_object_for_player("OwnedVehicle", 1, Vec3::new(40.0, 0.0, 0.0))
@@ -409,7 +409,7 @@ fn pilot_scan_uses_birth_relative_wake_frame_across_save() {
     source
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
-    source.frame = scan_frames;
+    source.timing.frame = scan_frames;
     let snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .unwrap();
@@ -419,21 +419,21 @@ fn pilot_scan_uses_birth_relative_wake_frame_across_save() {
     SnapshotBuilder::new()
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
-    assert_eq!(restored.frame, source.frame);
+    assert_eq!(restored.timing.frame, source.timing.frame);
 
     for world in [&mut source, &mut restored] {
         for early_frame in [scan_frames, scan_frames + 1, first_scan + scan_frames - 1] {
-            world.frame = early_frame;
+            world.timing.frame = early_frame;
             world.try_pilot_find_vehicle(pilot);
             assert_eq!(
-                world.host_object(pilot).unwrap().target,
+                world.host_object(pilot).unwrap().targeting.target,
                 None,
                 "pilot scanned too early at frame {early_frame}"
             );
         }
-        world.frame = first_scan + scan_frames;
+        world.timing.frame = first_scan + scan_frames;
         world.try_pilot_find_vehicle(pilot);
-        assert_eq!(world.host_object(pilot).unwrap().target, Some(vehicle));
+        assert_eq!(world.host_object(pilot).unwrap().targeting.target, Some(vehicle));
     }
 }
 
@@ -442,7 +442,7 @@ fn disabled_pilot_retries_next_frame_and_human_pilot_stays_asleep() {
     for human in [false, true] {
         let mut world = admitted_world("CrusaderLocomotor", "VEHICLE SELECTABLE", "Yes");
         world.get_player_mut(1).unwrap().is_human = human;
-        world.frame = 17;
+        world.timing.frame = 17;
         let pilot = world
             .create_object_for_player("OwnedPilot", 1, Vec3::ZERO)
             .unwrap();
@@ -457,26 +457,26 @@ fn disabled_pilot_retries_next_frame_and_human_pilot_stays_asleep() {
             .unwrap()
             .set_status_disabled_emp(!human);
 
-        world.frame = 18;
+        world.timing.frame = 18;
         world.try_pilot_find_vehicle(pilot);
-        assert_eq!(world.host_object(pilot).unwrap().target, None);
+        assert_eq!(world.host_object(pilot).unwrap().targeting.target, None);
 
         world.get_player_mut(1).unwrap().is_human = false;
         world
             .host_object_mut(pilot)
             .unwrap()
             .set_status_disabled_emp(false);
-        world.frame = 19;
+        world.timing.frame = 19;
         world.try_pilot_find_vehicle(pilot);
         assert_eq!(
-            world.host_object(pilot).unwrap().target,
+            world.host_object(pilot).unwrap().targeting.target,
             (!human).then_some(vehicle)
         );
 
         if human {
-            world.frame = 60;
+            world.timing.frame = 60;
             world.try_pilot_find_vehicle(pilot);
-            assert_eq!(world.host_object(pilot).unwrap().target, None);
+            assert_eq!(world.host_object(pilot).unwrap().targeting.target, None);
         }
     }
 }

@@ -9,7 +9,7 @@ pub(super) fn validate_receiving(object: &ObjectSnapshot, world: &GameLogic) -> 
     let template = super::receiving_template::resolve(world, &object.template_name)?;
     if let Some(error) = template
         .as_deref()
-        .and_then(|template| template.native_lifecycle_error.as_ref())
+        .and_then(|template| template.modules.native_lifecycle_error.as_ref())
     {
         return Err(corrupted(format!(
             "receiving lifecycle definitions invalid: {error}"
@@ -17,7 +17,7 @@ pub(super) fn validate_receiving(object: &ObjectSnapshot, world: &GameLogic) -> 
     }
     let definitions = template
         .as_deref()
-        .and_then(|template| template.native_lifecycle_definitions.as_deref());
+        .and_then(|template| template.modules.native_lifecycle_definitions.as_deref());
     let behaviors = &object.lifecycle.behaviors;
     let lifetime = behaviors.lifetime_update.is_some();
     let height_die = behaviors.height_die.is_some();

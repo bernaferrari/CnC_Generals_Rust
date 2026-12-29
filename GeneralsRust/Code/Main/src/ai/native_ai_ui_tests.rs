@@ -32,7 +32,7 @@ fn native_ui_world() -> GameLogic {
         proto.set_production_priority(if name == "Parent" { 100 } else { 0 });
         factory.replace_team_prototype(proto);
     }
-    for ai in world.ai_manager.ai_players.values_mut() {
+    for ai in world.behavior.ai_manager.ai_players.values_mut() {
         ai.skirmish_new_map_applied = true;
     }
     let mut script = Script::new();
@@ -85,10 +85,10 @@ fn native_ai_queued_callback_delivers_ui_at_each_action_in_full_fixed_step() {
         [(true, None), (false, Some(2.))],
         "queued callback must deliver before its nested zoom; native pending flush is too late"
     );
-    assert!(owner.session_view.pending_letterbox_visibility.is_empty());
+    assert!(owner.view.session_view.pending_letterbox_visibility.is_empty());
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
-    assert!(owner.ai_manager.ai_players.contains_key(&1));
-    assert!(owner.ai_manager.ai_players.contains_key(&2));
+    assert!(owner.behavior.ai_manager.ai_players.contains_key(&1));
+    assert!(owner.behavior.ai_manager.ai_players.contains_key(&2));
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn native_ai_military_admission_borrows_ui_for_creation_and_admitted_callbacks()
     let mut owner = native_ui_world();
     let peer = native_ui_world();
     let peer_before = peer.capture_camera_continuation().unwrap();
-    let ai = owner.ai_manager.ai_players.get_mut(&1).unwrap();
+    let ai = owner.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
     ai.team_queue.clear();
     ai.next_team_time = 0.;
     ai.next_team_queue_time = 0.;
@@ -117,7 +117,7 @@ fn native_ai_military_admission_borrows_ui_for_creation_and_admitted_callbacks()
     let mut ui = NativeAiUiRecorder::default();
     let data = AiDataView::from_world(&owner);
     assert!(
-        owner.ai_manager.ai_players[&1]
+        owner.behavior.ai_manager.ai_players[&1]
             .is_possible_to_build_team_with_ai_data(&owner, "Parent", &data),
         "authored military candidate must have funds and a ready producer"
     );
@@ -133,11 +133,11 @@ fn native_ai_military_admission_borrows_ui_for_creation_and_admitted_callbacks()
         "both original factory and admitted-team action phases must inherit UI"
     );
     assert!(
-        owner.ai_manager.ai_players[&1]
+        owner.behavior.ai_manager.ai_players[&1]
             .team_queue
             .iter()
             .any(|team| team.name == "Parent")
     );
-    assert!(owner.session_view.pending_letterbox_visibility.is_empty());
+    assert!(owner.view.session_view.pending_letterbox_visibility.is_empty());
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
 }

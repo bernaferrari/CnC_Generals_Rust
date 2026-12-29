@@ -355,23 +355,23 @@ impl CnCGameEngine {
             return;
         }
         let mut audio = super::native_audio_effects::NativeAudioService::receiving(
-            &mut self.subsystem_manager,
+            &mut self.application.subsystem_manager,
         );
         for event in feedback.tree_fx {
-            let (poses, terrain) = self.render_pipeline.borrow_native_installed_poses_and_terrain();
+            let (poses, terrain) = self.render.render_pipeline.borrow_native_installed_poses_and_terrain();
             let policy =
                 super::native_view_effects::receiving_native_drawable_policy_for(&self.game_logic);
             let mut retirement = game_client::core::game_client::NativeParticleRetirementService;
             let mut view = super::native_view_effects::NativeRendererViewEffects::new(
                 poses,
-                &mut self.graphics_system,
-                self.game_client.borrow_native_drawable_owner(),
-                self.host_direct_visual_world_epoch,
+                &mut self.render.graphics_system,
+                self.control.game_client.borrow_native_drawable_owner(),
+                self.render.host_direct_visual_world_epoch,
                 self.current_player_id,
                 policy,
                 &mut retirement,
             );
-            view.set_motion_rules(self.game_logic.motion_rules);
+            view.set_motion_rules(self.game_logic.rules.motion_rules);
             self.game_logic
                 .dispatch_fx_list_at_host_position_oriented_with_effects(
                     &event.fx_name,
@@ -381,7 +381,7 @@ impl CnCGameEngine {
                     0.0,
                     None,
                     &mut crate::game_logic::ScriptPresentationEffects {
-                        pristine_bones: Some(self.application_assets.as_ref()),
+                        pristine_bones: Some(self.application.application_assets.as_ref()),
                         terrain: terrain.map(|t| t as &mut dyn crate::game_logic::NativeTerrainEffects),
                         view: Some(&mut view),
                         audio: audio.as_mut().map(|audio| audio.receiver()),
@@ -443,12 +443,12 @@ mod tree_center_tests {
         map.boundaries = vec![glam::IVec2::new(64, 64)];
         map.heightmap = vec![0; 4096];
         world
-            .world_services
+            .services.world_services
             .terrain()
             .write()
             .unwrap()
             .load_map_data(map);
-        world.session_view.target = Vec3::new(180., 0., 200.);
+        world.view.session_view.target = Vec3::new(180., 0., 200.);
         world
             .admit_player_camera_rotation(0., &mut ScriptPresentationEffects::default())
             .unwrap();
@@ -456,7 +456,7 @@ mod tree_center_tests {
     }
 
     fn draw_owned(terrain: &mut TerrainVisualImpl, world: &mut GameLogic) {
-        let view = &mut world.session_view;
+        let view = &mut world.view.session_view;
         terrain.observe_native_tree_view(&view.camera.view_matrix, &view.camera.projection_matrix);
         transfer_tree_center_refresh(&mut view.camera, terrain);
         let motion = TerrainVisualMotion {
@@ -475,7 +475,7 @@ mod tree_center_tests {
 
     fn add_late_tree(terrain: &mut TerrainVisualImpl, world: &GameLogic, id: u32) {
         let center = world
-            .session_view
+            .view.session_view
             .camera
             .view_matrix
             .inverse()

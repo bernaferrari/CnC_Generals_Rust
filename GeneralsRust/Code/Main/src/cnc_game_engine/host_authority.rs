@@ -179,8 +179,8 @@ struct RestoreReceiver<'a> {
 impl<'a> RestoreReceiver<'a> {
     fn from_world(world: &'a crate::game_logic::GameLogic) -> Self {
         Self {
-            services: &world.world_services,
-            camera: &world.session_view.camera,
+            services: &world.services.world_services,
+            camera: &world.view.session_view.camera,
         }
     }
 }
@@ -205,12 +205,12 @@ impl<'a> RestoreBaseline<'a> {
         Self {
             source: world,
             receiver: RestoreReceiver::from_world(world),
-            templates: &world.templates,
-            upgrade_definition_base: &world.map_definitions.upgrade_definition_base,
+            templates: &world.definitions.templates,
+            upgrade_definition_base: &world.definitions.map_definitions.upgrade_definition_base,
             ocl: world.ocl_application_definitions(),
             armor: world.current_armor_definitions(),
-            session_sell_percentage: world.combat_rules.session_sell_percentage,
-            max_beacons_per_player: world.combat_rules.max_beacons_per_player,
+            session_sell_percentage: world.rules.combat_rules.session_sell_percentage,
+            max_beacons_per_player: world.rules.combat_rules.max_beacons_per_player,
             static_lod_level: world.current_static_lod_level(),
             dynamic_debris_skip_mask: world.current_dynamic_debris_skip_mask(),
         }
@@ -221,23 +221,23 @@ impl CnCGameEngine {
     /// Reserve the next receiving identity without touching the live world.
     #[inline]
     pub(super) fn next_native_world_epoch(&self) -> u64 {
-        let next = self.host_direct_visual_world_epoch.wrapping_add(1);
+        let next = self.render.host_direct_visual_world_epoch.wrapping_add(1);
         if next == 0 { 1 } else { next }
     }
     pub(super) fn commit_native_world_epoch(&mut self, epoch: u64) {
         debug_assert_eq!(epoch, self.next_native_world_epoch());
         #[cfg(feature = "game_client")]
         {
-            self.control_bar.clear_observer_target_owned();
-            self.pending_bar_inputs.clear();
+            self.control.control_bar.clear_observer_target_owned();
+            self.orders.pending_bar_inputs.clear();
         }
         #[cfg(gpui_menu_native)]
-        { self.build_plans = Default::default(); }
-        self.host_direct_visual_world_epoch = epoch;
+        { self.orders.build_plans = Default::default(); }
+        self.render.host_direct_visual_world_epoch = epoch;
         // Same-size reloads can have the same clock and different terrain.
-        self.world_environment = Default::default();
-        self.autosave_clock = Default::default();
-        self.native_display.reset_world(epoch);
+        self.effects.world_environment = Default::default();
+        self.saves.autosave_clock = Default::default();
+        self.application.native_display.reset_world(epoch);
     }
     #[cfg(feature = "game_client")]
     pub(super) fn discard_receiving_world_candidate(
@@ -253,14 +253,14 @@ impl CnCGameEngine {
         let mut retirement = game_client::core::game_client::NativeParticleRetirementService;
         let mut attempt = candidate
             .attempt(
-                self.render_pipeline.borrow_native_draw_services(),
-                &mut self.graphics_system,
+                self.render.render_pipeline.borrow_native_draw_services(),
+                &mut self.render.graphics_system,
                 self.current_player_id,
                 policy,
                 &mut retirement,
-                super::map_native_admission::receiving_candidate_audio(&self.subsystem_manager),
+                super::map_native_admission::receiving_candidate_audio(&self.application.subsystem_manager),
             )?
-            .with_pristine_bones(self.application_assets.as_ref());
+            .with_pristine_bones(self.application.application_assets.as_ref());
         world
             .destroy_all_objects_immediate_with_effects_checked(&mut attempt.effects())
             .map_err(|error| error.to_string())?;
@@ -302,7 +302,7 @@ impl CnCGameEngine {
         match self.discard_receiving_world_candidate(&mut world, &mut candidate) {
             Ok(()) => Ok(()),
             Err(reason) => {
-                self.rejected_native_worlds.retain(
+                self.transition.rejected_native_worlds.retain(
                     Some(Box::new(world)),
                     candidate,
                     reason.clone(),
@@ -321,7 +321,7 @@ impl CnCGameEngine {
             retained_logic,
         } = failure;
         if retained_logic.is_some() {
-            self.rejected_native_worlds
+            self.transition.rejected_native_worlds
                 .retain(retained_logic, candidate, reason.clone());
         }
         reason

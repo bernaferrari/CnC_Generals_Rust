@@ -10,7 +10,7 @@ impl crate::game_logic::GameLogic {
         self.set_registered_object_position_with_effects(
             id,
             position,
-            self.frame,
+            self.timing.frame,
             &mut Default::default(),
         )
     }
@@ -18,7 +18,7 @@ impl crate::game_logic::GameLogic {
     /// Install a complete transform through the same receiving partition and
     /// synchronous pose callbacks as other registered Object movement.
     pub fn set_registered_object_transform(&mut self, id: ObjectId, transform: Mat4) -> bool {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let mut effects = crate::game_logic::ScriptPresentationEffects::default();
         self.set_owned_object_transform_with_effects(id, transform, frame, &mut effects)
     }
@@ -89,7 +89,7 @@ impl crate::game_logic::GameLogic {
         #[cfg(feature = "game_client")]
         Self::observe_owned_track_transform(
             effects,
-            self.world_services.terrain().as_ref(),
+            self.services.world_services.terrain().as_ref(),
             || {
                 let object = self
                     .objects
@@ -163,22 +163,22 @@ impl crate::game_logic::GameLogic {
             return;
         }
         let radius = object.geometry_info().bounding_circle_radius();
-        let layer = object.pathfind_layer;
+        let layer = object.motion.pathfind_layer;
         if !crate::game_logic::pathfinding::PathfindingGrid::is_doing_ground_movement(object) {
-            let old = object.navigation.pathfind_cur_cell;
+            let old = object.motion.navigation.pathfind_cur_cell;
             if old.0 >= 0 && old.1 >= 0 {
                 self.pathfinding_system
                     .grid
                     .clear_path_position_square(id.0, radius, old, layer);
-                object.navigation.pathfind_cur_cell = (-1, -1);
+                object.motion.navigation.pathfind_cur_cell = (-1, -1);
             }
             return;
         }
         let position = object.get_position();
         let footprint = self.pathfinding_system.grid.path_position_footprint(object);
-        object.navigation.pathfind_cur_cell = self.pathfinding_system.grid.update_path_position_cell(
+        object.motion.navigation.pathfind_cur_cell = self.pathfinding_system.grid.update_path_position_cell(
             &footprint,
-            object.navigation.pathfind_cur_cell,
+            object.motion.navigation.pathfind_cur_cell,
             position,
         );
     }
@@ -188,7 +188,7 @@ impl crate::game_logic::GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return;
         };
-        if object.pathfind_layer == layer {
+        if object.motion.pathfind_layer == layer {
             return;
         }
         if self.pathfinding_system.map_ready
@@ -198,12 +198,12 @@ impl crate::game_logic::GameLogic {
             self.pathfinding_system.grid.clear_path_position_square(
                 id.0,
                 object.geometry_info().bounding_circle_radius(),
-                object.navigation.pathfind_cur_cell,
-                object.pathfind_layer,
+                object.motion.navigation.pathfind_cur_cell,
+                object.motion.pathfind_layer,
             );
-            object.navigation.pathfind_cur_cell = (-1, -1);
+            object.motion.navigation.pathfind_cur_cell = (-1, -1);
         }
-        object.pathfind_layer = layer;
+        object.motion.pathfind_layer = layer;
         self.update_owned_pathfinder_position(id);
     }
 }

@@ -82,7 +82,7 @@ fn add_authored_team_member(world: &mut GameLogic) -> generals_main::game_logic:
         .create_object_for_player("HuntUnit", 1, glam::Vec3::new(50.0, 0.0, 50.0))
         .unwrap();
     let object = world.host_object_mut(id).unwrap();
-    object.team_instance_name = "SameNamedCallbackTeam".into();
+    object.identity.team_instance_name = "SameNamedCallbackTeam".into();
     world.activate_team_for_host_object(id);
     id
 }

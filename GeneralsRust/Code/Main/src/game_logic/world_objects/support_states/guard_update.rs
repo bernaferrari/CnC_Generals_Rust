@@ -27,7 +27,7 @@ impl GameLogic {
                 continue;
             }
             let guard_target = unit.active_guard_target();
-            let now = self.frame;
+            let now = self.timing.frame;
             if !self
                 .unit_ai_runtime_mut(object_id)
                 .is_some_and(|runtime| runtime.begin_guard_update(now))
@@ -155,12 +155,12 @@ impl GameLogic {
                 let enter_guard = self
                     .objects
                     .get(&object_id)
-                    .map(|o| o.thing().template.enter_guard)
+                    .map(|o| o.thing().template.ai.enter_guard)
                     .unwrap_or(false);
                 let hijack_guard = self
                     .objects
                     .get(&object_id)
-                    .map(|o| o.thing().template.hijack_guard)
+                    .map(|o| o.thing().template.ai.hijack_guard)
                     .unwrap_or(false);
                 if scan_due && can_attack {
                     if let Some(team_id) = self.host_team_common_target(object_id) {
@@ -215,7 +215,7 @@ impl GameLogic {
                     if let Some(obj) = self.objects.get_mut(&object_id) {
                         obj.set_guard_target(
                             None,
-                            self.frame,
+                            self.timing.frame,
                             &mut crate::game_logic::ObjectAudio::queue(
                                 &mut self.queued_audio_events,
                             ),
@@ -247,17 +247,17 @@ impl GameLogic {
                 let picking_crate = self
                     .objects
                     .get(&object_id)
-                    .and_then(|o| o.navigation.requested_victim_id)
+                    .and_then(|o| o.motion.navigation.requested_victim_id)
                     .is_some();
                 let enter_guard = self
                     .objects
                     .get(&object_id)
-                    .map(|o| o.thing().template.enter_guard)
+                    .map(|o| o.thing().template.ai.enter_guard)
                     .unwrap_or(false);
                 let hijack_guard = self
                     .objects
                     .get(&object_id)
-                    .map(|o| o.thing().template.hijack_guard)
+                    .map(|o| o.thing().template.ai.hijack_guard)
                     .unwrap_or(false);
                 if scan_due && can_attack {
                     if let Some(team_id) = self.host_team_common_target(object_id) {

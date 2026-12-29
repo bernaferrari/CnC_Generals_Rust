@@ -526,7 +526,7 @@ impl AIPlayer {
                 pad.object_id.is_none()
                     && (pad
                         .template_name
-                        .eq_ignore_ascii_case(&building.template_name)
+                        .eq_ignore_ascii_case(&building.identity.template_name)
                         || (building.is_kind_of(KindOf::CommandCenter)
                             && Self::template_is_command_center(world, &pad.template_name)))
             }) else {
@@ -709,7 +709,7 @@ impl AIPlayer {
             // always the template geometry, never a zero fallback.
             // Cylinder/sphere bounding circle == majorRadius (Geometry.cpp
             // calcBoundingStuff), so major_radius is the C++ metric.
-            let geom_r = template.geometry_info.bounding_circle_radius();
+            let geom_r = template.geometry.geometry_info.bounding_circle_radius();
             entries.push((building.position.x, building.position.z, geom_r));
         }
         let (set, cx, cz, radius) =
@@ -1158,7 +1158,7 @@ impl AIPlayer {
             // `structureRadius = tTemplate->getTemplateGeometryInfo().getBoundingCircleRadius()`.
             let structure_radius = game_logic
                 .and_then(|gl| gl.template(thing_name))
-                .map(|t| t.geometry_info.bounding_circle_radius())
+                .map(|t| t.geometry.geometry_info.bounding_circle_radius())
                 .filter(|&r| r > 0.0)
                 .unwrap_or(20.0);
             let base_circumference = 2.0 * std::f32::consts::PI * defense_distance.max(1.0);
@@ -1389,19 +1389,19 @@ impl AIPlayer {
             return *target;
         }
         let frame = game_logic.get_frame();
-        let cached = game_logic.ai_manager.ai_players.get(&player_id)?;
+        let cached = game_logic.behavior.ai_manager.ai_players.get(&player_id)?;
         if frame < cached.frame_to_check_enemy
             && cached.enemy_player_id.is_none_or(|enemy| cached.may_keep_enemy(game_logic, enemy))
         {
             return cached.enemy_player_id;
         }
-        let mut peer = game_logic.ai_manager.ai_players.remove(&player_id)?;
+        let mut peer = game_logic.behavior.ai_manager.ai_players.remove(&player_id)?;
         peer.frame_to_check_enemy = frame.wrapping_add(5 * LOGIC_FRAMES_PER_SECOND as u32);
         active.push((player_id, peer.enemy_player_id));
         peer.acquire_enemy_recursive(game_logic, active);
         active.pop();
         let target = peer.enemy_player_id;
-        game_logic.ai_manager.ai_players.insert(player_id, peer);
+        game_logic.behavior.ai_manager.ai_players.insert(player_id, peer);
         target
     }
 
@@ -1466,7 +1466,7 @@ impl AIPlayer {
         game_logic.host_objects().registered_values().any(|object| {
             game_logic.object_owned_by_player(object, player_id)
                 && game_logic.can_see_enemy(self.player_id, object)
-                && build_facilities.contains(&object.template_name.to_ascii_lowercase())
+                && build_facilities.contains(&object.identity.template_name.to_ascii_lowercase())
         })
     }
 

@@ -9,7 +9,7 @@ mod radius_damage;
 mod scheduling_tests;
 
 fn needs_stun_or_landing(object: &Object) -> bool {
-    object.shock.stun_frames > 0 || object.collision.landing_bounce.audio_pending > 0
+    object.motion.shock.stun_frames > 0 || object.motion.collision.landing_bounce.audio_pending > 0
 }
 
 impl GameLogic {
@@ -42,11 +42,11 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         let mut carriers = Vec::new();
-        let lift_water = self.motion_rules.enhanced() && self.frame.is_multiple_of(6);
+        let lift_water = self.rules.motion_rules.enhanced() && self.timing.frame.is_multiple_of(6);
         let mut sprays = Vec::new();
         // Water picked up below may create the first mist this tick.
-        let sample_air = self.motion_rules.enhanced()
-            && (lift_water || !self.environment.atmosphere.fronts().is_empty() || !self.environment.atmosphere.parcels().is_empty());
+        let sample_air = self.rules.motion_rules.enhanced()
+            && (lift_water || !self.battle.environment.atmosphere.fronts().is_empty() || !self.battle.environment.atmosphere.parcels().is_empty());
         let mut aircraft = Vec::new();
         let mut any_stun_or_bounce = false;
         let mut loose = Vec::new();
@@ -54,10 +54,10 @@ impl GameLogic {
         // Snapshot ground heights before mut pass (terrain borrow).
         // Only mobile / physics-active bodies need terrain samples + motion step —
         // sampling every structure on Lone Eagle (~900 objs) dominated host frames.
-        let mut ground_heights = std::mem::take(&mut self.frame_scratch.physics_ground_heights_scratch);
+        let mut ground_heights = std::mem::take(&mut self.work.frame_scratch.physics_ground_heights_scratch);
         ground_heights.clear();
         {
-            let projectiles = self.combat_system.get_projectiles();
+            let projectiles = self.weapons.combat_system.get_projectiles();
             let has_strike_flights = self.objects.has_neutron_missile_flights();
             let has_projectile_actors = !projectiles.is_empty()
                 && projectiles
@@ -65,16 +65,16 @@ impl GameLogic {
                     .any(|shot| shot.projectile_actor_birth.is_some());
             // Hold one terrain read guard across the entire snapshot pass
             // rather than re-acquiring the RwLock once per mobile unit.
-            let terrain_owner = self.world_services.terrain();
+            let terrain_owner = self.services.world_services.terrain();
             let terrain_guard = read_or_recover(terrain_owner);
             let geometry = terrain_guard.geometry();
             let terrain_gen = self.pathfinding_system.grid.terrain_gen;
-            if self.frame_scratch.physics_ground_cache_terrain_gen != terrain_gen {
-                self.frame_scratch.physics_ground_cache.clear();
-                self.frame_scratch.physics_ground_cache_terrain_gen = terrain_gen;
+            if self.work.frame_scratch.physics_ground_cache_terrain_gen != terrain_gen {
+                self.work.frame_scratch.physics_ground_cache.clear();
+                self.work.frame_scratch.physics_ground_cache_terrain_gen = terrain_gen;
             }
-            let mut ground_cache = std::mem::take(&mut self.frame_scratch.physics_ground_cache);
-            let enhanced = self.motion_rules.enhanced();
+            let mut ground_cache = std::mem::take(&mut self.work.frame_scratch.physics_ground_cache);
+            let enhanced = self.rules.motion_rules.enhanced();
             for (id, o) in self.objects.awake() {
                 // A mutable walk of the registered roster wakes every sleeping
                 // soldier. Only loose bodies need a force transfer, in the
@@ -101,7 +101,7 @@ impl GameLogic {
                 if has_strike_flights && self.objects.neutron_missile_flight(*id).is_some() && o.is_alive() {
                     continue;
                 }
-                if o.retired_blast_shell() || o.loose.is_some() {
+                if o.retired_blast_shell() || o.motion.loose.is_some() {
                     continue;
                 }
                 // The projectile phase advances the actor's owned flight.
@@ -114,37 +114,37 @@ impl GameLogic {
                     continue;
                 }
                 let wreck = o.status.destroyed || !o.is_alive();
-                let wreck_airborne = wreck && o.get_position().y > o.surface.ground_height + 0.05;
+                let wreck_airborne = wreck && o.get_position().y > o.motion.surface.ground_height + 0.05;
                 if (o.is_kind_of(KindOf::Immobile) || o.is_kind_of(KindOf::Structure))
-                    && !o.physics_motion.allow_to_fall
+                    && !o.motion.physics_motion.allow_to_fall
                     && !wreck_airborne
-                    && o.shock.stun_frames == 0
-                    && o.collision.landing_bounce.audio_pending == 0
-                    && !o.physics_motion.pending_ground_collide
+                    && o.motion.shock.stun_frames == 0
+                    && o.motion.collision.landing_bounce.audio_pending == 0
+                    && !o.motion.physics_motion.pending_ground_collide
                     && o.movement.velocity.length_squared() <= 1e-6
-                    && o.physics.pending_velocity_change.length_squared() <= 1e-6
+                    && o.motion.physics.pending_velocity_change.length_squared() <= 1e-6
                     && !o.is_physics_held()
-                    && !o.is_motive(self.frame)
+                    && !o.is_motive(self.timing.frame)
                 {
                     continue;
                 }
                 let physics_active = o.can_move()
-                    || o.shock.stun_frames > 0
-                    || o.collision.landing_bounce.audio_pending > 0
-                    || o.physics_motion.pending_ground_collide
+                    || o.motion.shock.stun_frames > 0
+                    || o.motion.collision.landing_bounce.audio_pending > 0
+                    || o.motion.physics_motion.pending_ground_collide
                     || o.movement.velocity.length_squared() > 1e-6
-                    || o.physics.pending_velocity_change.length_squared() > 1e-6
-                    || o.physics_motion.allow_to_fall
+                    || o.motion.physics.pending_velocity_change.length_squared() > 1e-6
+                    || o.motion.physics_motion.allow_to_fall
                     || o.is_physics_held()
-                    || o.is_motive(self.frame)
-                    || (o.locomotor.selected_locomotor_definition.is_some()
+                    || o.is_motive(self.timing.frame)
+                    || (o.motion.locomotor.selected_locomotor_definition.is_some()
                         && o.has_ai_update_interface()
-                        && !matches!(o.locomotor.loco_behavior_z, LocomotorBehaviorZ::NoZMotiveForce))
+                        && !matches!(o.motion.locomotor.loco_behavior_z, LocomotorBehaviorZ::NoZMotiveForce))
                     || wreck_airborne;
                 if !physics_active {
                     continue;
                 }
-                if o.is_kind_of(KindOf::Structure) && !o.physics_motion.allow_to_fall && !wreck_airborne {
+                if o.is_kind_of(KindOf::Structure) && !o.motion.physics_motion.allow_to_fall && !wreck_airborne {
                     continue;
                 }
                 let p = o.get_position();
@@ -153,7 +153,7 @@ impl GameLogic {
                 let layer_height = if let Some(&(cx, cz, cl, cached_y)) = ground_cache.get(id)
                     && cx == x_bits
                     && cz == z_bits
-                    && cl == o.pathfind_layer
+                    && cl == o.motion.pathfind_layer
                 {
                     cached_y
                 } else {
@@ -162,10 +162,10 @@ impl GameLogic {
                         .unwrap_or(0.0);
                     let lh = self.pathfinding_system.grid.layer_height_clipped(
                         p,
-                        o.pathfind_layer,
+                        o.motion.pathfind_layer,
                         terrain_y,
                     );
-                    ground_cache.insert(*id, (x_bits, z_bits, o.pathfind_layer, lh));
+                    ground_cache.insert(*id, (x_bits, z_bits, o.motion.pathfind_layer, lh));
                     lh
                 };
                 if lift_water
@@ -179,11 +179,11 @@ impl GameLogic {
                 }
                 ground_heights.push((
                     *id,
-                    std::sync::Arc::downgrade(&o.visual_draw_identity_token),
+                    std::sync::Arc::downgrade(&o.display.visual_draw_identity_token),
                     self.physics_ground_y_with_deck(o, layer_height),
                 ));
             }
-            self.frame_scratch.physics_ground_cache = ground_cache;
+            self.work.frame_scratch.physics_ground_cache = ground_cache;
         }
         loose.retain(|id| {
             self.objects.get_mut(id).is_some_and(Object::admit_loose_body)
@@ -191,7 +191,7 @@ impl GameLogic {
         // Spend the shared reservoir in registration order after releasing
         // the terrain read guard. Dry travel stores no temporary contacts.
         for spray in sprays {
-            spray.release(&mut self.environment.atmosphere, &mut self.environment.landscape.ground);
+            spray.release(&mut self.battle.environment.atmosphere, &mut self.battle.environment.landscape.ground);
         }
         // Ground sampling is mass independent. Refresh nested payloads
         // before the first force is applied without another roster walk.
@@ -204,7 +204,7 @@ impl GameLogic {
         for index in aircraft {
             let (id, ref birth, floor) = ground_heights[index];
             let Some(o) = self.objects.get(&id) else { continue };
-            if !std::ptr::eq(birth.as_ptr(), std::sync::Arc::as_ptr(&o.visual_draw_identity_token)) {
+            if !std::ptr::eq(birth.as_ptr(), std::sync::Arc::as_ptr(&o.display.visual_draw_identity_token)) {
                 continue;
             }
             let kick = self.aircraft_air_acceleration(o, floor);
@@ -216,11 +216,11 @@ impl GameLogic {
         // registrations in order. Per-object work here cannot add or retire
         // Objects, so the sampled actors can be consumed as a subsequence.
         let mut physics_due = ground_heights.iter().peekable();
-        let surface = self.environment.ground_surface.as_ref();
-        let ground = &self.environment.landscape.ground;
-        let rules = self.motion_rules;
-        let frame = self.frame;
-        let locomotors = self.combat_rules.locomotor_definitions.receiving();
+        let surface = self.battle.environment.ground_surface.as_ref();
+        let ground = &self.battle.environment.landscape.ground;
+        let rules = self.rules.motion_rules;
+        let frame = self.timing.frame;
+        let locomotors = self.rules.combat_rules.locomotor_definitions.receiving();
         let events = &mut self.queued_audio_events;
         self.objects.for_each_awake_mut_if(
             |id, object| {
@@ -232,7 +232,7 @@ impl GameLogic {
             },
             |_, object, height| {
                 object.clear_blocked_frame_state();
-                if object.movement_yield.move_away_frames > 0 {
+                if object.motion.movement_yield.move_away_frames > 0 {
                     object.tick_move_away_state(locomotors);
                 }
                 if object.has_temporary_ai_move() {
@@ -258,7 +258,7 @@ impl GameLogic {
         let order = super::motion_sweep::TravelPass::traffic_order(self, &ground_heights, |entry| entry.0);
         for &(id, ref birth, ground_y) in order {
             let Some(object) = self.objects.get(&id) else { continue };
-            if !std::ptr::eq(birth.as_ptr(), std::sync::Arc::as_ptr(&object.visual_draw_identity_token)) {
+            if !std::ptr::eq(birth.as_ptr(), std::sync::Arc::as_ptr(&object.display.visual_draw_identity_token)) {
                 continue;
             }
             if rules.enhanced() && Self::rolling_body(object, frame) {
@@ -276,7 +276,7 @@ impl GameLogic {
                     MotionContact::Swept(_, pos) => *pos,
                     _ => object.get_position(),
                 };
-                let on_deck = object.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+                let on_deck = object.motion.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
                     || object.has_object_status_bit("DECK_HEIGHT_OFFSET");
                 let (cliff, water) = if on_deck {
                     (false, false)
@@ -284,9 +284,9 @@ impl GameLogic {
                     self.sample_stun_surface_at(at)
                 };
                 if let Some(o) = self.objects.get_mut(&id) {
-                    o.surface.cell_is_cliff = cliff;
-                    o.surface.cell_is_underwater = water;
-                    o.surface.last_surface_sample = None;
+                    o.motion.surface.cell_is_cliff = cliff;
+                    o.motion.surface.cell_is_underwater = water;
+                    o.motion.surface.last_surface_sample = None;
                 }
             }
             let driven = self.drive_owned_contact_with_effects(
@@ -302,7 +302,7 @@ impl GameLogic {
             }
             if let Some(o) = self.objects.lookup(&id) {
                 any_stun_or_bounce |= needs_stun_or_landing(o);
-                if o.physics_motion.pending_ground_collide {
+                if o.motion.physics_motion.pending_ground_collide {
                     if let Err(err) = self.dispatch_physics_ground_collide_with_effects(id, effects)
                     {
                         result = Err(err);
@@ -319,7 +319,7 @@ impl GameLogic {
             }
         }
         ground_heights.clear();
-        self.frame_scratch.physics_ground_heights_scratch = ground_heights;
+        self.work.frame_scratch.physics_ground_heights_scratch = ground_heights;
         for id in loose {
             self.step_loose_body(id, effects)?;
             // A heavy landing can create the first bounce sound of this tick.
@@ -356,18 +356,18 @@ impl GameLogic {
         let owner = o.owner_player_id?;
         let role = GroundRole::active(o)?;
         if !matches!(o.ai_state(), AIState::Moving | AIState::AttackMoving | AIState::Idle | AIState::Attacking)
-            || o.blocking.ignored_obstacle_id.is_some() || o.contained_by.is_some()
+            || o.motion.blocking.ignored_obstacle_id.is_some() || o.transit.contained_by.is_some()
             || o.is_kind_of(KindOf::Projectile) || o.is_kind_of(KindOf::Structure)
             || o.is_kind_of(KindOf::Hulk) || o.status.no_collisions
             || o.status.destroyed || o.status.disabled_unmanned
             || o.authored_crate_collides().is_some()
-            || o.get_template().veterancy_crate_collide.is_some()
-            || o.get_template().receiving_client_template.as_ref().is_some_and(|t| t.has_fire_weapon_collide)
-            || self.income.host_money_crates.contains(o.id) || self.infrastructure.railroad.get(o.id).is_some()
+            || o.get_template().destruction.veterancy_crate_collide.is_some()
+            || o.get_template().draw.receiving_client_template.as_ref().is_some_and(|t| t.has_fire_weapon_collide)
+            || self.economy.income.host_money_crates.contains(o.id) || self.economy.infrastructure.railroad.get(o.id).is_some()
         {
             return None;
         }
-        Some((owner, o.pathfind_layer, role == GroundRole::Walker))
+        Some((owner, o.motion.pathfind_layer, role == GroundRole::Walker))
     }
 
     fn update_owned_partition_with_effects_inner(
@@ -382,13 +382,13 @@ impl GameLogic {
             contacts_solver.commit(self, effects);
             return Ok(0);
         }
-        let mut contacts = std::mem::take(&mut self.frame_scratch.partition_contacts_scratch);
+        let mut contacts = std::mem::take(&mut self.work.frame_scratch.partition_contacts_scratch);
         // Gather large formations from one immutable set of current
         // poses. No callback runs between stamping and gathering. Small
         // groups and classic rules retain interleaved maintenance.
-        let large = self.motion_rules.enhanced() && self.objects.registered_len() >= 256;
+        let large = self.rules.motion_rules.enhanced() && self.objects.registered_len() >= 256;
         let batch = large && self.partition_manager.many_dirty();
-        let mut patches = crate::game_logic::partition_manager::ContactPatches::new(self.frame);
+        let mut patches = crate::game_logic::partition_manager::ContactPatches::new(self.timing.frame);
         if batch {
             let objects = &self.objects;
             self.partition_manager.refresh_moving_cells(|id| {
@@ -403,7 +403,7 @@ impl GameLogic {
                 "attached partition dirty Object remains installed until physical retirement",
             );
             assert!(
-                dirty.matches(&object.visual_draw_identity_token),
+                dirty.matches(&object.display.visual_draw_identity_token),
                 "partition phase cannot consume a different Object lifetime"
             );
             if dirty.update_cells {
@@ -445,12 +445,12 @@ impl GameLogic {
                     },
                 );
                 let added = contacts.len() - previous;
-                if added > self.tick_work.busiest_contact.map_or(0, |(_, n)| n) {
-                    self.tick_work.busiest_contact = Some((id.0, added));
+                if added > self.work.tick_work.busiest_contact.map_or(0, |(_, n)| n) {
+                    self.work.tick_work.busiest_contact = Some((id.0, added));
                 }
             }
         }
-        self.tick_work.contacts += contacts.len();
+        self.work.tick_work.contacts += contacts.len();
         // PartitionContactList::addToContactList prepends each first pair.
         let mut handled = 0u32;
         let mut result = Ok(());
@@ -471,7 +471,7 @@ impl GameLogic {
             }
             // Wrecks often disable collision callbacks. Use the same
             // partition pair and exact footprint before that early exit.
-            if self.motion_rules.enhanced() {
+            if self.rules.motion_rules.enhanced() {
                 use super::contact_policy::tread_on_wreck;
                 let crushed = if tread_on_wreck(a, b) {
                     Some(b_id)
@@ -501,7 +501,7 @@ impl GameLogic {
                     // death owner still dispatches scheduled weapons and credit.
                     super::contact_policy::flatten_wreck(wreck);
                     if let Some(terrain) = effects.terrain.as_deref_mut() {
-                        let p = wreck.get_position().with_y(wreck.surface.ground_height);
+                        let p = wreck.get_position().with_y(wreck.motion.surface.ground_height);
                         let radius = wreck.geometry_info().major_radius.clamp(3., 24.);
                         terrain.add_world_scorch(p, radius, (id.0 % 4) as i32);
                     }
@@ -572,7 +572,7 @@ impl GameLogic {
                     if !object.status.destroyed && !object.is_kind_of(KindOf::Immobile) {
                         self.partition_manager.mark_receiving_object_dirty(
                             id.0,
-                            &object.visual_draw_identity_token,
+                            &object.display.visual_draw_identity_token,
                             false,
                         );
                     }
@@ -580,7 +580,7 @@ impl GameLogic {
             }
         }
         contacts.clear();
-        self.frame_scratch.partition_contacts_scratch = contacts;
+        self.work.frame_scratch.partition_contacts_scratch = contacts;
         result?;
         contacts_solver.resolve_attachments(self);
         contacts_solver.commit(self, effects);
@@ -609,20 +609,20 @@ impl GameLogic {
         for id in ids {
             if let Some(o) = self.objects.get_mut(&id) {
                 o.finish_shock_motion();
-                if o.collision.landing_bounce.audio_pending == 0 {
+                if o.motion.collision.landing_bounce.audio_pending == 0 {
                     continue;
                 }
             }
-            let muffled = self.motion_rules.enhanced()
+            let muffled = self.rules.motion_rules.enhanced()
                 && self.objects.lookup(&id).is_some_and(|o| {
-                    if o.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+                    if o.motion.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
                         || o.has_object_status_bit("DECK_HEIGHT_OFFSET")
                     {
                         return false;
                     }
                     let p = o.get_position();
                     self.is_underwater_at(p)
-                        || self.environment.ground_surface.as_ref()
+                        || self.battle.environment.ground_surface.as_ref()
                             .and_then(|map| map.at(p.x, p.z))
                             .is_some_and(|m| m.muffles_impacts())
                 });

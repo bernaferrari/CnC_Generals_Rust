@@ -11,18 +11,18 @@ impl GameLogic {
         use game_client::gui::callbacks::score_screen::ScoreScreenPlayerSnapshot;
         use game_engine::common::game_common::Relationship;
 
-        let local = self.local_player_id().and_then(|id| self.players.get(&id));
+        let local = self.local_player_id().and_then(|id| self.roster.players.get(&id));
         // C++ grabSinglePlayerInfo substitutes the first human Player when
         // the selected local Player is an observer, then uses that Player for
         // exclusion and relationship grouping. It still uses the actual local
         // Player's template for the screen image below.
         let relationship_local = local.filter(|player| !player.is_observer).or_else(|| {
-            self.players
+            self.roster.players
                 .values()
                 .filter(|player| player.is_human)
                 .min_by_key(|player| player.id)
         });
-        let mut players: Vec<_> = self.players.values().collect();
+        let mut players: Vec<_> = self.roster.players.values().collect();
         players.sort_by_key(|player| player.id);
         players
             .into_iter()
@@ -103,7 +103,7 @@ impl GameLogic {
 
     #[cfg(feature = "game_client")]
     pub(crate) fn score_screen_session_difficulty(&self) -> Option<i32> {
-        self.scripting.session_difficulty.map(|difficulty| match difficulty {
+        self.scenario.scripting.session_difficulty.map(|difficulty| match difficulty {
             crate::ai::AIDifficulty::Easy => 0,
             crate::ai::AIDifficulty::Medium => 1,
             crate::ai::AIDifficulty::Hard => 2,
@@ -125,7 +125,7 @@ impl GameLogic {
         // numbers. Player rows cannot reproduce empty-slot, observer or
         // unadmitted-slot semantics, so omit the honor decision if this match
         // has no receiving slot admission.
-        let admission = self.player_setup.initial_skirmish_admission.as_ref()?;
+        let admission = self.definitions.player_setup.initial_skirmish_admission.as_ref()?;
         let local_slot = admission.local_slot? as usize;
         let local_input = admission
             .config
@@ -139,11 +139,11 @@ impl GameLogic {
         });
 
         let local_id = self.local_player_id();
-        let local = local_id.and_then(|id| self.players.get(&id));
+        let local = local_id.and_then(|id| self.roster.players.get(&id));
         let (allied_victory, allied_defeat) =
             crate::game_logic::victory_conditions::host_local_alliance_result(
-                &self.victory.victory_conditions,
-                &self.players,
+                &self.scenario.victory.victory_conditions,
+                &self.roster.players,
                 local_id,
             );
         Some(ScoreScreenSkirmishOutcome {
@@ -156,18 +156,18 @@ impl GameLogic {
 
     pub(crate) fn score_academy_context(&self) -> AcademyAdviceContext {
         AcademyAdviceContext {
-            frame: self.frame,
+            frame: self.timing.frame,
             // Input preference is app-owned; capture it once with match observations.
             use_alternate_mouse: game_engine::common::global_data::read_safe()
-                .map(|data| data.use_alternate_mouse)
+                .map(|data| data.controls.use_alternate_mouse)
                 .unwrap_or(false),
             local_player_mines: self
                 .local_player_id()
-                .and_then(|id| self.players.get(&id))
+                .and_then(|id| self.roster.players.get(&id))
                 .map(|p| p.academy_stats.get_mines())
                 .unwrap_or(0),
             neutral_vehicles_sniped: self
-                .players
+                .roster.players
                 .values()
                 .filter(|p| p.is_reserved_neutral())
                 .min_by_key(|p| p.id)
@@ -179,12 +179,12 @@ impl GameLogic {
     pub(crate) fn score_academy_advice(&mut self) -> AcademyAdviceInfo {
         let mut advice = AcademyAdviceInfo::default();
         let context = self.score_academy_context();
-        if let Some(player) = self.local_player_id().and_then(|id| self.players.get(&id)) {
+        if let Some(player) = self.local_player_id().and_then(|id| self.roster.players.get(&id)) {
             player
                 .academy_stats
                 .calculate_academy_advice_with_context(
                     &mut advice,
-                    &mut self.session_view.client_random,
+                    &mut self.view.session_view.client_random,
                     context,
                 );
         }
@@ -235,13 +235,13 @@ mod receiving_roster_relationship_tests {
 
         // Team-specific overrides have precedence over playerRelations.
         world
-            .players
+            .roster.players
             .get_mut(&1)
             .unwrap()
             .set_team_relationship_override(target_team, Relationship::Allies);
         assert_eq!(relation(&world), Relationship::Allies);
         world
-            .players
+            .roster.players
             .get_mut(&1)
             .unwrap()
             .remove_team_relationship_override(target_team);
@@ -249,7 +249,7 @@ mod receiving_roster_relationship_tests {
         // C++ Player::getRelationship(nullptr) is Neutral, even when the
         // Player relationship map contains entries for the Player or current
         // Team controller.
-        world.players.get_mut(&2).unwrap().default_team_id = None;
+        world.roster.players.get_mut(&2).unwrap().default_team_id = None;
         assert_eq!(relation(&world), Relationship::Neutral);
     }
 
@@ -305,7 +305,7 @@ mod receiving_roster_relationship_tests {
             config.slots[0].team = 4;
             config.slots[1].team = opponent_team;
             config.slots[1].is_active = opponent_occupied;
-            world.player_setup.initial_skirmish_admission = Some(Box::new(
+            world.definitions.player_setup.initial_skirmish_admission = Some(Box::new(
                 crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
                     config,
                     source: None,
@@ -339,7 +339,7 @@ mod receiving_roster_relationship_tests {
         assert!(world.select_local_player(Some(4)));
 
         let config = crate::skirmish_config::golden_skirmish_config("SelectedPlayerOutcome");
-        world.player_setup.initial_skirmish_admission = Some(Box::new(
+        world.definitions.player_setup.initial_skirmish_admission = Some(Box::new(
             crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
                 config,
                 source: None,
@@ -365,7 +365,7 @@ mod tests {
 
     fn world(frame: u32) -> GameLogic {
         let mut world = GameLogic::new();
-        world.frame = frame;
+        world.timing.frame = frame;
         let mut neutral = Player::new(0, Team::Neutral, "Neutral", false);
         neutral.map_side.role = PlayerSideRole::Neutral;
         neutral.map_side.map_player_name.clear();
@@ -387,14 +387,14 @@ mod tests {
         let mut actual = world(100);
         let mut peer = world(900);
         actual
-            .players
+            .roster.players
             .get_mut(&0)
             .unwrap()
             .academy_stats
             .record_vehicle_sniped();
         let frozen = actual.score_academy_context();
         for _ in 0..4 {
-            peer.players
+            peer.roster.players
                 .get_mut(&0)
                 .unwrap()
                 .academy_stats
@@ -414,7 +414,7 @@ mod tests {
     fn encoded_save_retains_the_receiving_score_counters() {
         let mut actual = world(100);
         actual
-            .players
+            .roster.players
             .get_mut(&0)
             .unwrap()
             .academy_stats

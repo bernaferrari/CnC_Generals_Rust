@@ -26,10 +26,10 @@ fn superweapon_timer_strip_name(
         return timer.name.clone();
     }
     let owner_id = match timer.power_key.rsplit_once('#') {
-        Some((key, id)) if !key.is_empty() => id.parse::<u32>().unwrap_or(pres.local_player_id),
-        _ => pres.local_player_id,
+        Some((key, id)) if !key.is_empty() => id.parse::<u32>().unwrap_or(pres.local.player_id),
+        _ => pres.local.player_id,
     };
-    if owner_id == pres.local_player_id {
+    if owner_id == pres.local.player_id {
         return timer.name.clone();
     }
     let owner = pres.players.iter().find(|p| p.id == owner_id);
@@ -37,7 +37,7 @@ fn superweapon_timer_strip_name(
     let local_alliance = pres
         .players
         .iter()
-        .find(|lp| lp.id == pres.local_player_id)
+        .find(|lp| lp.id == pres.local.player_id)
         .map(|lp| lp.alliance_team)
         .unwrap_or(-1);
     let rel = owner

@@ -34,7 +34,7 @@ fn frenzy_execute_rejects_selection_without_module() {
     logic.add_player(Player::new(0, Team::China, "China", true));
     let mut tank = ThingTemplate::new("Hq4vpduCasterTank");
     tank.set_health(100.0);
-    logic.templates.insert("Hq4vpduCasterTank".into(), tank);
+    logic.definitions.templates.insert("Hq4vpduCasterTank".into(), tank);
     let tank_id = logic
         .create_object("Hq4vpduCasterTank", Team::China, Vec3::ZERO)
         .expect("tank");
@@ -56,9 +56,9 @@ fn frenzy_execute_rejects_selection_without_module() {
 
     let mut cc = ThingTemplate::new("Hq4vpduCasterCC");
     cc.set_health(5000.0);
-    cc.special_power_modules
+    cc.powers.special_power_modules
         .push(test_module(SpecialPowerType::Frenzy, "SuperweaponFrenzy"));
-    logic.templates.insert("Hq4vpduCasterCC".into(), cc);
+    logic.definitions.templates.insert("Hq4vpduCasterCC".into(), cc);
     let cc_id = logic
         .create_object("Hq4vpduCasterCC", Team::China, Vec3::new(20.0, 0.0, 0.0))
         .expect("cc");
@@ -90,22 +90,22 @@ fn cash_hack_and_defector_consume_only_on_valid_object() {
     let mut cc = ThingTemplate::new("HqPvymnChinaCC");
     cc.set_health(5000.0);
     cc.add_kind_of(crate::game_logic::KindOf::Structure);
-    cc.special_power_modules.push(cash_mod);
-    cc.special_power_modules.push(def_mod);
-    logic.templates.insert("HqPvymnChinaCC".into(), cc);
+    cc.powers.special_power_modules.push(cash_mod);
+    cc.powers.special_power_modules.push(def_mod);
+    logic.definitions.templates.insert("HqPvymnChinaCC".into(), cc);
 
     let mut tank = ThingTemplate::new("HqPvymnTank");
     tank.set_health(200.0);
     tank.add_kind_of(crate::game_logic::KindOf::Vehicle);
-    logic.templates.insert("HqPvymnTank".into(), tank);
+    logic.definitions.templates.insert("HqPvymnTank".into(), tank);
 
     let mut depot = ThingTemplate::new("HqPvymnDepot");
     depot.set_health(2000.0);
     depot
         .add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::FSSupplyCenter);
-    depot.capturable = true;
-    logic.templates.insert("HqPvymnDepot".into(), depot);
+    depot.capture.capturable = true;
+    logic.definitions.templates.insert("HqPvymnDepot".into(), depot);
 
     let caster = logic
         .create_object("HqPvymnChinaCC", Team::China, Vec3::ZERO)
@@ -195,11 +195,11 @@ fn microwave_disable_building_starts_hdb_channel() {
     tank.add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable);
-    tank.special_power_modules.push(test_module(
+    tank.powers.special_power_modules.push(test_module(
         SpecialPowerType::MicrowaveDisableBuilding,
         "SpecialAbilityMicrowaveDisableBuilding",
     ));
-    tank.hacker_disable_building = Some(HackerDisableBuildingMetadata {
+    tank.powers.hacker_disable_building = Some(HackerDisableBuildingMetadata {
         special_power_template: "SpecialAbilityMicrowaveDisableBuilding".to_string(),
         update_module_starts_attack: true,
         starts_paused: false,
@@ -218,14 +218,14 @@ fn microwave_disable_building_starts_hdb_channel() {
         pack_unpack_variation_factor: 0.0,
         persistence_requires_recharge: false,
     });
-    logic.templates.insert("HqY2oosMicrowaveTank".into(), tank);
+    logic.definitions.templates.insert("HqY2oosMicrowaveTank".into(), tank);
 
     let mut building = ThingTemplate::new("HqY2oosEnemyBuilding");
     building.set_health(2000.0);
     building.add_kind_of(KindOf::Structure);
-    building.capturable = true;
+    building.capture.capturable = true;
     logic
-        .templates
+        .definitions.templates
         .insert("HqY2oosEnemyBuilding".into(), building);
 
     let tank_id = logic
@@ -245,10 +245,10 @@ fn microwave_disable_building_starts_hdb_channel() {
     }
     let issued = logic.host_object(tank_id).expect("tank after issue");
     assert_eq!(issued.ai_state(), AIState::SpecialAbility);
-    assert_eq!(issued.target, Some(building_id));
+    assert_eq!(issued.targeting.target, Some(building_id));
     assert_eq!(
         issued
-            .interactions.hacker_disable_channel
+            .abilities.interactions.hacker_disable_channel
             .expect("microwave must start the disable-building channel")
             .phase,
         HackerDisableChannelPhase::Approaching
@@ -280,13 +280,13 @@ fn baikonur_location_does_not_open_door_object_does_not_spend() {
     let mut tower = ThingTemplate::new("HqMsvesBaikonur");
     tower.set_health(5000.0);
     tower.add_kind_of(KindOf::Structure);
-    tower.special_power_modules.push(tower_mod);
-    logic.templates.insert("HqMsvesBaikonur".into(), tower);
+    tower.powers.special_power_modules.push(tower_mod);
+    logic.definitions.templates.insert("HqMsvesBaikonur".into(), tower);
 
     let mut dummy = ThingTemplate::new("HqMsvesDummy");
     dummy.set_health(100.0);
     dummy.add_kind_of(KindOf::Vehicle);
-    logic.templates.insert("HqMsvesDummy".into(), dummy);
+    logic.definitions.templates.insert("HqMsvesDummy".into(), dummy);
 
     let tower_id = logic
         .create_object_for_player("HqMsvesBaikonur", 0, Vec3::ZERO)
@@ -330,7 +330,7 @@ fn baikonur_location_does_not_open_door_object_does_not_spend() {
         logic
             .host_objects()
             .registered_values()
-            .any(|o| o.template_name == "BaikonurRocketDetonation")
+            .any(|o| o.identity.template_name == "BaikonurRocketDetonation")
     );
 
     assert!(
@@ -358,13 +358,13 @@ fn battleship_object_target_locks_object_not_position() {
     let mut ship = ThingTemplate::new("HqFwovsBattleship");
     ship.set_health(2000.0);
     ship.add_kind_of(KindOf::Vehicle);
-    ship.special_power_modules.push(ship_mod);
-    logic.templates.insert("HqFwovsBattleship".into(), ship);
+    ship.powers.special_power_modules.push(ship_mod);
+    logic.definitions.templates.insert("HqFwovsBattleship".into(), ship);
 
     let mut tgt = ThingTemplate::new("HqFwovsTarget");
     tgt.set_health(400.0);
     tgt.add_kind_of(KindOf::Vehicle);
-    logic.templates.insert("HqFwovsTarget".into(), tgt);
+    logic.definitions.templates.insert("HqFwovsTarget".into(), tgt);
 
     let ship_id = logic
         .create_object_for_player("HqFwovsBattleship", 0, Vec3::ZERO)
@@ -373,7 +373,7 @@ fn battleship_object_target_locks_object_not_position() {
         .create_object_for_player("HqFwovsTarget", 1, Vec3::new(80.0, 0.0, 0.0))
         .expect("tgt");
     if let Some(o) = logic.host_object_mut(ship_id) {
-        o.turret_ai.turret_enabled = true;
+        o.turrets.turret_ai.turret_enabled = true;
     }
     // C++ ctor arms the pre-built module (SpecialPowerModule.cpp:86-101);
     // simulate the authored reload having elapsed before the click.
@@ -391,11 +391,11 @@ fn battleship_object_target_locks_object_not_position() {
             ).unwrap() == CommandResult::Success);
     }
     let ship = logic.host_object(ship_id).expect("ship after fire");
-    assert_eq!(ship.target, Some(tgt_id));
-    assert!(ship.target_location.is_none());
-    assert_eq!(ship.turret_ai.turret_target_id, Some(tgt_id));
+    assert_eq!(ship.targeting.target, Some(tgt_id));
+    assert!(ship.targeting.target_location.is_none());
+    assert_eq!(ship.turrets.turret_ai.turret_target_id, Some(tgt_id));
     assert!(
-        ship.powers.fire_weapon_power
+        ship.abilities.powers.fire_weapon_power
             .as_ref()
             .is_some_and(|r| r.target_object_id == Some(tgt_id) && !r.has_location)
     );
@@ -702,21 +702,21 @@ fn object_target_click_rejects_fogged_ghost() {
     let mut cc = ThingTemplate::new("HqA76exChinaCC");
     cc.set_health(5000.0);
     cc.add_kind_of(KindOf::Structure);
-    cc.special_power_modules.push(cash_mod);
-    logic.templates.insert("HqA76exChinaCC".into(), cc);
+    cc.powers.special_power_modules.push(cash_mod);
+    logic.definitions.templates.insert("HqA76exChinaCC".into(), cc);
 
     let mut ship = ThingTemplate::new("HqA76exBattleship");
     ship.set_health(2000.0);
     ship.add_kind_of(KindOf::Vehicle);
-    ship.special_power_modules.push(ship_mod);
-    logic.templates.insert("HqA76exBattleship".into(), ship);
+    ship.powers.special_power_modules.push(ship_mod);
+    logic.definitions.templates.insert("HqA76exBattleship".into(), ship);
 
     let mut hunter = ThingTemplate::new("ChinaInfantryTankHunter");
     hunter.set_health(100.0);
     hunter.add_kind_of(KindOf::Infantry);
-    hunter.special_power_modules.push(tnt_mod);
+    hunter.powers.special_power_modules.push(tnt_mod);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryTankHunter".into(), hunter);
 
     let mut depot = ThingTemplate::new("HqA76exDepot");
@@ -724,13 +724,13 @@ fn object_target_click_rejects_fogged_ghost() {
     depot
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSSupplyCenter);
-    depot.capturable = true;
-    logic.templates.insert("HqA76exDepot".into(), depot);
+    depot.capture.capturable = true;
+    logic.definitions.templates.insert("HqA76exDepot".into(), depot);
 
     let mut tank = ThingTemplate::new("HqA76exTank");
     tank.set_health(400.0);
     tank.add_kind_of(KindOf::Vehicle);
-    logic.templates.insert("HqA76exTank".into(), tank);
+    logic.definitions.templates.insert("HqA76exTank".into(), tank);
 
     let caster = logic
         .create_object_for_player("HqA76exChinaCC", 0, Vec3::ZERO)
@@ -760,7 +760,7 @@ fn object_target_click_rejects_fogged_ghost() {
     }
 
     {
-        let shroud_manager = logic.world_services.shroud();
+        let shroud_manager = logic.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         shroud.set_host_object_shroud_status(0, depot_id.0, ObjectShroudStatus::Fogged);
         shroud.set_host_object_shroud_status(0, tank_id.0, ObjectShroudStatus::Fogged);
@@ -799,7 +799,7 @@ fn object_target_click_rejects_fogged_ghost() {
     );
 
     {
-        let shroud_manager = logic.world_services.shroud();
+        let shroud_manager = logic.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         shroud.set_host_object_shroud_status(0, depot_id.0, ObjectShroudStatus::Clear);
         shroud.set_host_object_shroud_status(0, tank_id.0, ObjectShroudStatus::Clear);
@@ -836,13 +836,13 @@ fn location_power_unit_click_gates_shroud() {
 
     let mut cc = ThingTemplate::new("HqHr2aeCommandCenter");
     cc.set_health(5000.0);
-    cc.special_power_modules.push(a10_mod);
-    logic.templates.insert("HqHr2aeCommandCenter".into(), cc);
+    cc.powers.special_power_modules.push(a10_mod);
+    logic.definitions.templates.insert("HqHr2aeCommandCenter".into(), cc);
 
     let mut enemy = ThingTemplate::new("HqHr2aeEnemy");
     enemy.set_health(200.0);
     enemy.add_kind_of(KindOf::Vehicle);
-    logic.templates.insert("HqHr2aeEnemy".into(), enemy);
+    logic.definitions.templates.insert("HqHr2aeEnemy".into(), enemy);
 
     let cc_id = logic
         .create_object_for_player("HqHr2aeCommandCenter", 0, Vec3::ZERO)
@@ -853,7 +853,7 @@ fn location_power_unit_click_gates_shroud() {
     // Initialize this map owner's 512x shroud grid so the cell-shroud gate
     // sees CELLSHROUD_SHROUDED the way a loaded C++ map does.
     {
-        let shroud_manager = logic.world_services.shroud();
+        let shroud_manager = logic.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         shroud.clear_all();
         shroud.init_shroud_grid(512.0, 512.0);
@@ -897,7 +897,7 @@ fn location_power_unit_click_gates_underwater_paradrop() {
         trigger.add_point(ICoord3D::new(0, 200, 12));
         let mut map_data = MapData::new();
         map_data.polygon_triggers.push(trigger);
-        let terrain = logic.world_services.terrain();
+        let terrain = logic.services.world_services.terrain();
         terrain
             .write()
             .expect("driving map terrain")
@@ -910,13 +910,13 @@ fn location_power_unit_click_gates_underwater_paradrop() {
 
     let mut cc = ThingTemplate::new("HqHr2aeParaCC");
     cc.set_health(5000.0);
-    cc.special_power_modules.push(para_mod);
-    logic.templates.insert("HqHr2aeParaCC".into(), cc);
+    cc.powers.special_power_modules.push(para_mod);
+    logic.definitions.templates.insert("HqHr2aeParaCC".into(), cc);
 
     let mut enemy = ThingTemplate::new("HqHr2aeWaterUnit");
     enemy.set_health(200.0);
     enemy.add_kind_of(KindOf::Vehicle);
-    logic.templates.insert("HqHr2aeWaterUnit".into(), enemy);
+    logic.definitions.templates.insert("HqHr2aeWaterUnit".into(), enemy);
 
     let cc_id = logic
         .create_object_for_player("HqHr2aeParaCC", 0, Vec3::ZERO)
@@ -962,13 +962,13 @@ fn battleship_object_click_rejects_allies_without_consuming() {
     let mut ship = ThingTemplate::new("HqI9iw1Battleship");
     ship.set_health(2000.0);
     ship.add_kind_of(KindOf::Vehicle);
-    ship.special_power_modules.push(ship_mod);
-    logic.templates.insert("HqI9iw1Battleship".into(), ship);
+    ship.powers.special_power_modules.push(ship_mod);
+    logic.definitions.templates.insert("HqI9iw1Battleship".into(), ship);
 
     let mut tgt = ThingTemplate::new("HqI9iw1Ally");
     tgt.set_health(400.0);
     tgt.add_kind_of(KindOf::Vehicle);
-    logic.templates.insert("HqI9iw1Ally".into(), tgt);
+    logic.definitions.templates.insert("HqI9iw1Ally".into(), tgt);
 
     let ship_id = logic
         .create_object_for_player("HqI9iw1Battleship", 0, Vec3::ZERO)
@@ -991,7 +991,7 @@ fn battleship_object_click_rejects_allies_without_consuming() {
             ).unwrap(), CommandResult::InvalidCommand, "C++ ActionManager refuses allied battleship object clicks");
     }
     let ship = logic.host_object(ship_id).expect("ship");
-    assert!(ship.powers.fire_weapon_power.is_none());
+    assert!(ship.abilities.powers.fire_weapon_power.is_none());
     assert!(
         logic.is_special_power_ready_for(ship_id, &SpecialPowerType::BattleshipBombardment),
         "illegal ally click must not start recharge"
@@ -1024,32 +1024,32 @@ fn laser_object_click_requires_enemy_vehicle() {
     let mut md = ThingTemplate::new("AmericaInfantryMissileDefender");
     md.set_health(100.0);
     md.add_kind_of(KindOf::Infantry);
-    md.special_power_modules.push(laser_mod);
+    md.powers.special_power_modules.push(laser_mod);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryMissileDefender".into(), md);
 
     let mut tank = ThingTemplate::new("Hq4jxbcEnemyTank");
     tank.set_health(400.0);
     tank.add_kind_of(KindOf::Vehicle);
-    logic.templates.insert("Hq4jxbcEnemyTank".into(), tank);
+    logic.definitions.templates.insert("Hq4jxbcEnemyTank".into(), tank);
 
     let mut rebel = ThingTemplate::new("Hq4jxbcRebel");
     rebel.set_health(100.0);
     rebel.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("Hq4jxbcRebel".into(), rebel);
+    logic.definitions.templates.insert("Hq4jxbcRebel".into(), rebel);
 
     let mut ally_t = ThingTemplate::new("Hq4jxbcAllyTank");
     ally_t.set_health(400.0);
     ally_t.add_kind_of(KindOf::Vehicle);
-    logic.templates.insert("Hq4jxbcAllyTank".into(), ally_t);
+    logic.definitions.templates.insert("Hq4jxbcAllyTank".into(), ally_t);
 
     let md_id = logic
         .create_object_for_player("AmericaInfantryMissileDefender", 0, Vec3::ZERO)
         .expect("md");
     if let Some(o) = logic.host_object_mut(md_id) {
-        o.weapon = Some(missile_defender_primary_weapon());
-        o.secondary_weapon = Some(missile_defender_laser_guided_weapon());
+        o.armament.weapon = Some(missile_defender_primary_weapon());
+        o.armament.secondary_weapon = Some(Box::new(missile_defender_laser_guided_weapon()));
     }
     let enemy_tank = logic
         .create_object_for_player("Hq4jxbcEnemyTank", 1, Vec3::new(40.0, 0.0, 0.0))

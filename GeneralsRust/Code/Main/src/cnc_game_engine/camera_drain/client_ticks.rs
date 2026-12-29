@@ -53,20 +53,20 @@ impl CnCGameEngine {
     ) {
         #[cfg(feature = "game_client")]
         {
-            if let Some(ref name) = pres.pending_movie {
+            if let Some(ref name) = pres.messages.pending_movie {
                 let started = game_client::core::script_action_handler::play_script_display_movie(
-                    self.game_client.script_display_receiver(),
+                    self.control.game_client.script_display_receiver(),
                     name,
                 );
                 if !started {
                     log::trace!("presentation movie play deferred/failed: {name}");
                 }
             }
-            if let Some(ref name) = pres.pending_radar_movie {
+            if let Some(ref name) = pres.messages.pending_radar_movie {
                 // Radar movies use InGameUI path when available.
                 // C++ doMoviePlayRadar only attempts the receiving InGameUI
                 // radar path; a missing window or media title is silently ignored.
-                let _ = self.game_client.play_radar_movie(name);
+                let _ = self.control.game_client.play_radar_movie(name);
             }
         }
         // C++ ScriptActions.cpp:2705-2716 one-shot playMovie parity: each script
@@ -74,27 +74,27 @@ impl CnCGameEngine {
         // presentation of the request — even when playback itself fails (the C++
         // action never retries). Consume the live request and scrub the installed
         // freeze so later client frames never restart the movie.
-        if let Some(name) = &pres.pending_movie {
+        if let Some(name) = &pres.messages.pending_movie {
             let logic = self.host_game_logic_mut();
             if logic.peek_pending_movie() == Some(name.as_str()) {
                 logic.take_pending_movie();
             }
             if let Some(installed) = self.last_presentation_frame.as_mut() {
                 let installed = std::sync::Arc::make_mut(installed);
-                if installed.pending_movie.as_deref() == Some(name.as_str()) {
-                    installed.pending_movie = None;
+                if installed.messages.pending_movie.as_deref() == Some(name.as_str()) {
+                    installed.messages.pending_movie = None;
                 }
             }
         }
-        if let Some(name) = &pres.pending_radar_movie {
+        if let Some(name) = &pres.messages.pending_radar_movie {
             let logic = self.host_game_logic_mut();
             if logic.peek_pending_radar_movie() == Some(name.as_str()) {
                 logic.take_pending_radar_movie();
             }
             if let Some(installed) = self.last_presentation_frame.as_mut() {
                 let installed = std::sync::Arc::make_mut(installed);
-                if installed.pending_radar_movie.as_deref() == Some(name.as_str()) {
-                    installed.pending_radar_movie = None;
+                if installed.messages.pending_radar_movie.as_deref() == Some(name.as_str()) {
+                    installed.messages.pending_radar_movie = None;
                 }
             }
         }
@@ -113,18 +113,18 @@ impl CnCGameEngine {
         // C++ InGameUI has one active popup layout. Only its final frozen
         // record may own Main's pause; older historical requests must not
         // repeatedly re-pause an acknowledged dialog.
-        if let Some(popup) = pres.pending_popup_messages.last() {
+        if let Some(popup) = pres.messages.pending_popup_messages.last() {
             self.host_reconcile_active_popup_pause(Some((popup.pause, popup.pause_music)));
             if popup.pause_music {
-                if let Some(sink) = self.background_music.take() {
+                if let Some(sink) = self.sound.background_music.take() {
                     sink.stop();
                 }
             }
         } else {
             self.host_reconcile_active_popup_pause(None);
         }
-        if pres.pending_music_stop {
-            if let Some(sink) = self.background_music.take() {
+        if pres.messages.pending_music_stop {
+            if let Some(sink) = self.sound.background_music.take() {
                 sink.stop();
             }
         }
@@ -152,18 +152,18 @@ impl CnCGameEngine {
         // Focus and scalar commands already mutated this session synchronously
         // in authored action order. This transport acknowledges only; replaying
         // a frozen request would restart an axis or move a completed path twice.
-        let _ = self.look_at_modes.take_scripted_camera_player_cancel();
+        let _ = self.camera.look_at_modes.take_scripted_camera_player_cancel();
         self.rebuild_tactical_projection();
 
         // Slave mode already changed synchronously on the receiving camera.
         // Frozen request generations acknowledge transport, never replay state.
 
-        for intensity in pres.screen_shakes.iter().take(admitted.screen_shakes) {
+        for intensity in pres.camera.screen_shakes.iter().take(admitted.screen_shakes) {
             self.enqueue_script_screen_shake(*intensity);
         }
 
         for &(position, amplitude, duration_seconds, radius) in
-            pres.camera_shakers.iter().take(admitted.shakers)
+            pres.camera.shakers.iter().take(admitted.shakers)
         {
             self.enqueue_script_camera_shaker(CameraAddShakerRequest {
                 position: Vec3::new(position[0], position[1], position[2]),
@@ -211,11 +211,11 @@ impl CnCGameEngine {
         visual_dt: f32,
         dt: f32,
     ) -> std::result::Result<bool, String> {
-        if matches!(self.startup_load_state, StartupLoadState::InProgress { .. }) {
+        if matches!(self.startup.load_state, StartupLoadState::InProgress { .. }) {
             if let Err(err) = self.update_startup_loading() {
                 warn!("Menu late startup load failed: {err}");
             }
-            if self.current_state != GameState::Menu {
+            if self.transition.current_state != GameState::Menu {
                 return Ok(false);
             }
         }
@@ -226,7 +226,7 @@ impl CnCGameEngine {
         // Menu residual via presentation_affirms_shell_or_boot
         // (stale InGame freeze does not suppress shell ticks).
         let in_shell = self.presentation_affirms_shell_or_boot();
-        if in_shell && !self.game_paused {
+        if in_shell && !self.pause.game_paused {
             self.host_update_shell_with_budget(dt, 1)?;
             self.apply_shell_script_fps_limit();
         }
@@ -248,7 +248,7 @@ impl CnCGameEngine {
         let menu_tick_elapsed = menu_tick_started.elapsed();
         if menu_tick_elapsed >= Duration::from_millis(40)
             && self
-                .last_slow_menu_tick_log
+                .shell.last_slow_menu_tick_log
                 .map(|last| last.elapsed() >= Duration::from_secs(2))
                 .unwrap_or(true)
         {
@@ -262,29 +262,29 @@ impl CnCGameEngine {
                 process_commands_elapsed,
                 script_camera_elapsed,
                 camera_elapsed,
-                self.current_state,
-                self.frame_counter,
+                self.transition.current_state,
+                self.clock.frame_counter,
                 fixed_steps,
                 budget_hit,
                 acc_s * 1000.0
             );
-            self.last_slow_menu_tick_log = Some(Instant::now());
+            self.shell.last_slow_menu_tick_log = Some(Instant::now());
         }
 
-        if !self.pending_shell_model_prewarm.is_empty()
+        if !self.shell.pending_shell_model_prewarm.is_empty()
             && self
-                .last_shell_prewarm_log
+                .shell.last_shell_prewarm_log
                 .map(|last| last.elapsed() >= Duration::from_millis(2_000))
                 .unwrap_or(true)
         {
-            let missing_models = self.render_pipeline.debug_last_model_missing();
-            let missing_samples = self.render_pipeline.debug_last_missing_model_samples();
+            let missing_models = self.render.render_pipeline.debug_last_model_missing();
+            let missing_samples = self.render.render_pipeline.debug_last_missing_model_samples();
             debug!(
                 "Shell prewarm progress: pending_models={} render_items={} missing_models={} budget_skips={}",
-                self.pending_shell_model_prewarm.len(),
-                self.render_pipeline.debug_render_item_count(),
+                self.shell.pending_shell_model_prewarm.len(),
+                self.render.render_pipeline.debug_render_item_count(),
                 missing_models,
-                self.render_pipeline.debug_last_model_budget_skips()
+                self.render.render_pipeline.debug_last_model_budget_skips()
             );
             if missing_models > 0 && !missing_samples.is_empty() {
                 debug!(
@@ -292,7 +292,7 @@ impl CnCGameEngine {
                     missing_samples.join(", ")
                 );
             }
-            self.last_shell_prewarm_log = Some(Instant::now());
+            self.shell.last_shell_prewarm_log = Some(Instant::now());
         }
 
         self.set_runtime_ui_state_projection(Screen::MainMenu);
@@ -333,20 +333,20 @@ impl CnCGameEngine {
         // C++ GameClient.cpp:560-565 — snow + Anim2D in every client state.
         self.host_update_cpp_snow_and_anim2d();
         self.update_startup_loading()?;
-        if self.current_state != GameState::Loading {
+        if self.transition.current_state != GameState::Loading {
             // Loading completed and transitioned this frame; avoid re-applying loading UI.
             return Ok(());
         }
         // Finish a parked UI start after status has published `state=Loading`.
         // Must run before boot Loading→Menu release so a live match start is
         // not discarded. Still calls `host_load_map_or_default` (does not skip).
-        if let Some(mut pending) = self.pending_match_start.take() {
+        if let Some(mut pending) = self.transition.pending_match_start.take() {
             #[cfg(feature = "game_client")]
             if !self
                 .advance_cpp_load_screen_prelude(&mut pending)
                 .map_err(anyhow::Error::msg)?
             {
-                self.pending_match_start = Some(pending);
+                self.transition.pending_match_start = Some(pending);
                 return Ok(());
             }
             info!(
@@ -359,7 +359,7 @@ impl CnCGameEngine {
         }
         #[cfg(feature = "game_client")]
         if self
-            .game_client
+            .control.game_client
             .message_stream()
             .get_messages()
             .iter()
@@ -404,7 +404,7 @@ impl CnCGameEngine {
             );
             self.update_shell_loading_progress(1.0, Some("Startup complete"))
                 .map_err(anyhow::Error::msg)?;
-            self.startup_last_reported_progress = 1.0;
+            self.startup.last_reported_progress = 1.0;
             self.apply_shell_menu_window_chrome();
             self.transition_to_state(GameState::Menu)
                 .map_err(anyhow::Error::msg)?;
@@ -430,7 +430,7 @@ impl CnCGameEngine {
         self.update_camera(visual_dt);
         self.cleanup_sound_effects();
         self.set_runtime_ui_state_projection(Screen::PauseMenu);
-        if let Err(err) = self.ui_manager.update(dt) {
+        if let Err(err) = self.control.ui_manager.update(dt) {
             warn!("UI manager update failed in paused state: {}", err);
         }
     }
@@ -447,7 +447,7 @@ impl CnCGameEngine {
         self.host_update_cpp_snow_and_anim2d();
         self.update_camera(visual_dt);
         self.cleanup_sound_effects();
-        if let Err(err) = self.ui_manager.update(dt) {
+        if let Err(err) = self.control.ui_manager.update(dt) {
             warn!("UI manager update failed in endgame state: {}", err);
         }
     }
@@ -466,11 +466,11 @@ impl CnCGameEngine {
         // Retail m_TiVOFastMode: extra logic steps while armed.
         // Seeking always runs whole 30 Hz simulation steps. Bound the batch
         // so input, rendering and cancellation are serviced on long jumps.
-        let seeking = self.replay_seek_target.is_some() && self.game_logic.game_mode() == GameMode::Replay;
+        let seeking = self.replay.seek_target.is_some() && self.game_logic.game_mode() == GameMode::Replay;
         let (ff_steps, dt) = if seeking {
             (96, game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL)
         } else {
-            (replay_logic_step_count(self.replay_fast_forward), dt)
+            (replay_logic_step_count(self.replay.fast_forward), dt)
         };
         // Windowed passes None: one C++-equivalent logic step per presented
         // frame, dropping any excess backlog after a stall.
@@ -478,7 +478,7 @@ impl CnCGameEngine {
         // many steps and the match stays in slow motion. Headless keeps Some(4).
         let step_budget = if seeking {
             Some(1)
-        } else if self.runtime_host_headless {
+        } else if self.host.headless {
             Some(4usize)
         } else {
             None
@@ -489,11 +489,11 @@ impl CnCGameEngine {
             Some(remaining) => Some(step_budget.unwrap_or(1).min(remaining)),
             None => step_budget,
         };
-        let timed = self.runtime_host_update_timings.is_some();
+        let timed = self.host.update_timings.is_some();
         let logic_started = timed.then(Instant::now);
         let result = self.host_run_fast_forward_loop(dt, ff_steps, step_budget);
         if let Some((timings, started)) =
-            self.runtime_host_update_timings.as_mut().zip(logic_started)
+            self.host.update_timings.as_mut().zip(logic_started)
         {
             timings.fixed_logic = started.elapsed();
         }
@@ -528,9 +528,9 @@ impl CnCGameEngine {
 
         // A host that renders less often than it simulates skips the build for
         // frames it will not draw (headless multi-instance grid only).
-        if self.presentation_defer.skip_this_frame(
+        if self.render.presentation_defer.skip_this_frame(
             self.last_presentation_frame.is_some(),
-            self.golden_capture.is_some(),
+            self.host.golden_capture.is_some(),
         ) {
             return Ok(());
         }
@@ -539,7 +539,7 @@ impl CnCGameEngine {
         let publish_started = timed.then(Instant::now);
         self.host_finalize_presentation_after_logic()?;
         if let Some((timings, started)) =
-            self.runtime_host_update_timings.as_mut().zip(publish_started)
+            self.host.update_timings.as_mut().zip(publish_started)
         {
             timings.publish_frame = started.elapsed();
         }
@@ -550,7 +550,7 @@ impl CnCGameEngine {
             // GameClient presentation shell residual via helper.
             self.host_tick_game_client_presentation_shell();
             if let Some((timings, started)) =
-                self.runtime_host_update_timings.as_mut().zip(shell_started)
+                self.host.update_timings.as_mut().zip(shell_started)
             {
                 timings.client_shell = started.elapsed();
             }
@@ -585,7 +585,7 @@ impl CnCGameEngine {
         let map = self.presentation_or_boot_map_name();
         let mode = self.presentation_or_live_game_mode();
         let faction = if let Some(pres) = self.last_presentation_frame.as_ref() {
-            pres.local_team.get_name().to_string()
+            pres.local.team.get_name().to_string()
         } else {
             self.ui_local_player_team_name()
                 .unwrap_or_else(|| "USA".to_string())

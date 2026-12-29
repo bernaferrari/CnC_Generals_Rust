@@ -65,7 +65,7 @@ impl GameLogic {
                 if !u.is_alive() || u.status.under_construction {
                     return Ok(AttackMachineResult::Failure);
                 }
-                if u.weapon.is_none() && u.secondary_weapon.is_none() && u.tertiary_weapon.is_none()
+                if u.armament.weapon.is_none() && u.armament.secondary_weapon.is_none() && u.armament.tertiary_weapon.is_none()
                 {
                     return Ok(AttackMachineResult::Failure);
                 }
@@ -86,7 +86,7 @@ impl GameLogic {
                 return Ok(AttackMachineResult::Failure);
             }
             // C++ AIAttackState::chooseWeapon (PreferMostDamage).
-            let t = self.frame as f32 * LOGIC_FRAME_TIMESTEP;
+            let t = self.timing.frame as f32 * LOGIC_FRAME_TIMESTEP;
             if !self.choose_best_weapon_for_target(unit_id, Some(victim_id), t) {
                 return Ok(AttackMachineResult::Failure);
             }
@@ -110,16 +110,16 @@ impl GameLogic {
                 // The decision log below is in addition to these writes, not instead of them.
                 // A real body attack takes ownership from independent turret mood,
                 // even when the command keeps the same goal (TurretAI.cpp:565-566).
-                u.turret_ai.turret_mood_target = false;
+                u.turrets.turret_ai.turret_mood_target = false;
                 u.set_attack_substate(crate::game_logic::AttackSubState::AimAtTarget);
-                if u.firing.max_shots_to_fire == 0 {
-                    u.firing.max_shots_to_fire = -1;
+                if u.armament.firing.max_shots_to_fire == 0 {
+                    u.armament.firing.max_shots_to_fire = -1;
                 }
                 u.note_attack_target_with_operation(
                     victim_id,
                     &mut self.events.attack_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    self.frame,
+                    self.timing.frame,
                     &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
                 entered_attack = u.unit_ai_runtime.current_leaf_state() != AIState::Attacking;
@@ -127,11 +127,11 @@ impl GameLogic {
                     let mut audio =
                         crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events);
                     if u.unit_ai_runtime.can_enter_child() {
-                        if !u.set_ai_child_state(AIState::Attacking, self.frame, &mut audio) {
+                        if !u.set_ai_child_state(AIState::Attacking, self.timing.frame, &mut audio) {
                             return Ok(AttackMachineResult::Failure);
                         }
                     } else {
-                        u.set_ai_state(AIState::Attacking, self.frame, &mut audio);
+                        u.set_ai_state(AIState::Attacking, self.timing.frame, &mut audio);
                     }
                 }
                 // Parent goals were captured by child admission before this target.
@@ -153,7 +153,7 @@ impl GameLogic {
         let ignored = self
             .objects
             .get(&unit_id)
-            .and_then(|u| u.blocking.ignored_obstacle_id);
+            .and_then(|u| u.motion.blocking.ignored_obstacle_id);
         let drop_ignore = ignored.is_some_and(|id| {
             self.objects
                 .get(&id)
@@ -161,7 +161,7 @@ impl GameLogic {
         });
         if let Some(u) = self.objects.get_mut(&unit_id) {
             if u.attack_substate() == crate::game_logic::AttackSubState::ChaseTarget {
-                u.locomotor.desired_speed = 999_999.0;
+                u.motion.locomotor.desired_speed = 999_999.0;
             }
             u.unit_ai_runtime.clear_attack_original_victim_pos();
             u.release_weapon_lock(WeaponLockType::LockedTemporarily);
@@ -171,7 +171,7 @@ impl GameLogic {
             u.set_attack_substate(crate::game_logic::AttackSubState::AimAtTarget);
             u.sync_weapon_model_conditions_from_status();
             if drop_ignore {
-                u.blocking.ignored_obstacle_id = None;
+                u.motion.blocking.ignored_obstacle_id = None;
             }
         }
     }
@@ -183,7 +183,7 @@ impl GameLogic {
         victim: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let now = self.frame as f32 * LOGIC_FRAME_TIMESTEP;
+        let now = self.timing.frame as f32 * LOGIC_FRAME_TIMESTEP;
         match self.engage_step(id, victim, now, effects)? {
             AttackMachineResult::Continue => Ok(()),
             AttackMachineResult::Success | AttackMachineResult::Failure => self.leave_attack(id, effects),
@@ -208,7 +208,7 @@ impl GameLogic {
         if retaliating && unit.guard_retaliate_victim() != Some(victim_id) {
             return Ok(Continue);
         }
-        let armed = unit.weapon.is_some() || unit.secondary_weapon.is_some() || unit.tertiary_weapon.is_some();
+        let armed = unit.armament.weapon.is_some() || unit.armament.secondary_weapon.is_some() || unit.armament.tertiary_weapon.is_some();
         if !unit.is_alive() || unit.status.under_construction || !armed || !unit.has_max_shots_remaining() {
             return Ok(Failure);
         }
@@ -216,13 +216,13 @@ impl GameLogic {
         if unit.is_out_of_ammo() && !unit.is_kind_of(crate::game_logic::KindOf::Projectile) {
             return Ok(Failure);
         }
-        let force = unit.force_attack;
-        let passing = self.motion_rules.enhanced() && unit.fires_in_passing();
+        let force = unit.targeting.force_attack;
+        let passing = self.rules.motion_rules.enhanced() && unit.fires_in_passing();
         let engaged = retaliating || passing || unit.unit_ai_runtime.current_leaf_state() == AIState::Attacking;
 
         if !self.objects.get(&victim_id).is_some_and(|victim| victim.is_alive() && !victim.status.destroyed) {
             if let Some(unit) = self.objects.get_mut(&id) {
-                unit.notify_jet_victim_is_dead(self.frame);
+                unit.notify_jet_victim_is_dead(self.timing.frame);
             }
             return Ok(Success);
         }
@@ -241,7 +241,7 @@ impl GameLogic {
                 victim_id,
                 &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
+                self.timing.frame,
                 &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
             unit.set_status_attacking(true);
@@ -260,20 +260,20 @@ impl GameLogic {
 
         let legs = self.objects.get(&id).map(Object::attack_substate);
         if legs == Some(AttackSubState::ChaseTarget) {
-            if self.update_attack_pursuit_path(id, victim_id, self.frame) {
+            if self.update_attack_pursuit_path(id, victim_id, self.timing.frame) {
                 return Ok(self.keep_up_with(id, victim_id));
             }
             if let Some(unit) = self.objects.get_mut(&id) {
-                unit.locomotor.desired_speed = 999_999.0;
+                unit.motion.locomotor.desired_speed = 999_999.0;
                 unit.set_attack_substate(AttackSubState::ApproachTarget);
                 unit.set_prev_victim_pos(None);
-                unit.set_approach_timestamp(self.frame.wrapping_sub(crate::game_logic::MIN_RECOMPUTE_TIME_RESIDUAL));
+                unit.set_approach_timestamp(self.timing.frame.wrapping_sub(crate::game_logic::MIN_RECOMPUTE_TIME_RESIDUAL));
             }
         }
         if !in_reach {
             return self.close_in(id, victim_id);
         }
-        if self.want_to_squish_target(id, victim_id) && self.enter_attack_pursuit(id, victim_id, self.frame) {
+        if self.want_to_squish_target(id, victim_id) && self.enter_attack_pursuit(id, victim_id, self.timing.frame) {
             return Ok(Continue);
         }
         self.stand_to_fire(id);
@@ -300,7 +300,7 @@ impl GameLogic {
         unit.status.is_aiming_weapon = false;
         unit.status.is_firing_weapon = false;
         unit.sync_weapon_model_conditions_from_status();
-        if !self.enter_attack_pursuit(id, victim_id, self.frame) {
+        if !self.enter_attack_pursuit(id, victim_id, self.timing.frame) {
             if let Some(unit) = self.objects.get_mut(&id) {
                 unit.set_attack_substate(crate::game_logic::AttackSubState::ApproachTarget);
             }
@@ -320,8 +320,8 @@ impl GameLogic {
             return AttackMachineResult::Failure;
         };
         let Some((slot, weapon)) = unit
-            .selected_weapon_slot()
-            .and_then(|slot| unit.weapon_slot(slot).map(|weapon| (slot, weapon)))
+            .armament.selected_slot()
+            .and_then(|slot| unit.armament.slot(slot).map(|weapon| (slot, weapon)))
         else {
             return AttackMachineResult::Failure;
         };
@@ -331,12 +331,12 @@ impl GameLogic {
             && !victim.is_significantly_above_terrain()
             && self.attack_view_blocked(id, Some(victim_id), victim.get_position());
         let can_shoot = !covered
-            && unit.is_within_attack_range_for_slot_with_solo_set(slot, victim, &self.combat_rules.solo_weapon_bonus_set);
+            && unit.is_within_attack_range_for_slot_with_solo_set(slot, victim, &self.rules.combat_rules.solo_weapon_bonus_set);
         let speed = if can_shoot && !run_over {
             let comfortable = crate::game_logic::weapon_bootstrap::is_goal_pos_within_attack_range(
                 unit.get_position(),
                 victim.get_position(),
-                unit.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.combat_rules.solo_weapon_bonus_set),
+                unit.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.rules.combat_rules.solo_weapon_bonus_set),
                 weapon.min_range,
                 unit.geometry_info().bounding_circle_radius(),
                 victim.geometry_info().bounding_circle_radius(),
@@ -345,16 +345,16 @@ impl GameLogic {
         } else {
             999_999.0
         };
-        let force = unit.force_attack;
+        let force = unit.targeting.force_attack;
         if can_shoot {
             self.set_turret_target_object(id, Some(victim_id), force);
         }
         if let Some(unit) = self.objects.get_mut(&id) {
             if run_over {
-                unit.locomotor.group_speed_factor = 1.0;
-                unit.blocking.bump_speed_limit = 999_999.0;
+                unit.motion.locomotor.group_speed_factor = 1.0;
+                unit.motion.blocking.bump_speed_limit = 999_999.0;
             }
-            unit.locomotor.desired_speed = speed;
+            unit.motion.locomotor.desired_speed = speed;
             unit.set_status_moving(true);
         }
         AttackMachineResult::Continue
@@ -375,7 +375,7 @@ impl GameLogic {
             return;
         }
         if unit.airborne_flier() {
-            unit.navigation.requested_destination = None;
+            unit.motion.navigation.requested_destination = None;
         }
         if !unit.movement.path.is_empty() || unit.movement.velocity.x != 0.0 || unit.movement.velocity.z != 0.0 {
             unit.movement.clear_path();
@@ -433,9 +433,9 @@ impl GameLogic {
     /// The chosen weapon is loaded and past its delay between shots.
     pub(in super::super) fn trigger_ready(&self, id: ObjectId) -> bool {
         self.objects.get(&id).is_some_and(|unit| {
-            unit.selected_weapon_slot().is_some_and(|slot| {
+            unit.armament.selected_slot().is_some_and(|slot| {
                 let rate = self.receiving_weapon_bonus_fields_for_slot(unit, slot).2;
-                unit.weapon_ready_vs_target_with_owned_rof(slot, self.frame, rate)
+                unit.weapon_ready_vs_target_with_owned_rof(slot, self.timing.frame, rate)
             })
         })
     }
@@ -444,7 +444,7 @@ impl GameLogic {
     fn follow_on_search(&self, id: ObjectId, victim_id: ObjectId) -> Option<FollowOnSearch> {
         let unit = self.objects.get(&id)?;
         let victim = self.objects.get(&victim_id)?;
-        let slot = unit.selected_weapon_slot()?;
+        let slot = unit.armament.selected_slot()?;
         let range = unit.selected_native_weapon_rule(slot).map_or_else(
             || unit.weapon_name_for_slot(slot).map_or(0.0, |name| self.receiving_continue_attack_range(name)),
             |weapon| weapon.continue_attack_range.max(0.0),
@@ -452,17 +452,17 @@ impl GameLogic {
         (range > 0.0).then(|| FollowOnSearch {
             range,
             around: unit.unit_ai_runtime.machine().attack_original_victim_pos.unwrap_or(victim.get_position()),
-            attacker: std::sync::Arc::downgrade(&unit.visual_draw_identity_token),
-            victim: std::sync::Arc::downgrade(&victim.visual_draw_identity_token),
-            epoch: self.visual_world_epoch,
+            attacker: std::sync::Arc::downgrade(&unit.display.visual_draw_identity_token),
+            victim: std::sync::Arc::downgrade(&victim.display.visual_draw_identity_token),
+            epoch: self.view.visual_world_epoch,
         })
     }
 
     fn take_next_target(&mut self, id: ObjectId, victim_id: ObjectId, search: FollowOnSearch) {
         let same = |birth: &std::sync::Weak<()>, object: &Object| {
-            std::sync::Weak::ptr_eq(birth, &std::sync::Arc::downgrade(&object.visual_draw_identity_token))
+            std::sync::Weak::ptr_eq(birth, &std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
         };
-        let shooter_stands = self.visual_world_epoch == search.epoch
+        let shooter_stands = self.view.visual_world_epoch == search.epoch
             && self.objects.get(&id).is_some_and(|unit| same(&search.attacker, unit));
         let victim_done = self.objects.get(&victim_id).is_some_and(|victim| {
             same(&search.victim, victim)
@@ -475,7 +475,7 @@ impl GameLogic {
             && let Some((next, position)) = self.find_continue_attack_target(id, victim_id, search.around, search.range)
             && let Some(unit) = self.objects.get_mut(&id)
         {
-            unit.target = Some(next);
+            unit.targeting.target = Some(next);
             unit.unit_ai_runtime.set_machine_goal_object(Some((next, position)));
         }
     }

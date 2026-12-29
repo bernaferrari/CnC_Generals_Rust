@@ -202,7 +202,7 @@ fn show_diplomacy(
     }
     effects.with_diplomacy(|o| {
         o.ui.animate_manager.reset();
-        if !immediate && get_global_data().is_some_and(|d| d.read().animate_windows) {
+        if !immediate && get_global_data().is_some_and(|d| d.read().display.animate_windows) {
             o.ui.animate_manager
                 .register_window(window, AnimationType::SlideTop, true, 200, 0);
         }
@@ -225,7 +225,7 @@ fn hide_selected(
     selected: Option<&mut GameWindow>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(window) = main_window(effects) {
-        if immediate || !get_global_data().is_some_and(|d| d.read().animate_windows) {
+        if immediate || !get_global_data().is_some_and(|d| d.read().display.animate_windows) {
             // Mouse-up lends ButtonHide to its parent until GadgetSelected
             // returns. Both tree walks must use that same mutable reference.
             let mut lent: Vec<_> = effects.lent_windows.iter_mut().map(|w| &mut **w).collect();
@@ -292,7 +292,7 @@ pub fn update_diplomacy_briefing_text(
     owner.update_briefing_text(text, clear, manager);
 }
 pub fn tick_diplomacy_animation(manager: &mut WindowManager, owner: &mut DiplomacyCallbacks) {
-    if !get_global_data().is_some_and(|d| d.read().animate_windows) || owner.ui.window.is_none() {
+    if !get_global_data().is_some_and(|d| d.read().display.animate_windows) || owner.ui.window.is_none() {
         return;
     }
     let was = owner.ui.animate_manager.is_finished();

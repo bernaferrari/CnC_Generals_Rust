@@ -31,7 +31,7 @@ impl<'de> Deserialize<'de> for Thing {
         };
         // Raw predecessor Thing records contain only legacy bounds caches.
         // The typed Object record restores a changed live shape.
-        thing.geometry.shape = Some(thing.template.geometry_info);
+        thing.geometry.shape = Some(thing.template.geometry.geometry_info);
         thing.update_cache();
         Ok(thing)
     }

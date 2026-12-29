@@ -51,10 +51,10 @@ impl PhysicsDamageServices<'_> {
         request: &super::ContactDamage,
     ) -> bool {
         let amount = if request.kill {
-            if victim.thing().template.body_kind.is_some() || victim.health.maximum > 0.0 {
-                victim.health.maximum
+            if victim.thing().template.body.body_kind.is_some() || victim.active_body_ledger.health.maximum > 0.0 {
+                victim.active_body_ledger.health.maximum
             } else {
-                victim.max_health.max(1.0)
+                victim.active_body_ledger.max_health.max(1.0)
             }
         } else {
             request.amount
@@ -84,7 +84,7 @@ impl PhysicsDamageServices<'_> {
         })
         .with_last_damage_observations(
             self.sources.observe(source),
-            self.sources.observe(victim.damage.last_damage_source),
+            self.sources.observe(victim.condition.damage.last_damage_source),
         );
         let supplied = source.and_then(|id| {
             self.sources

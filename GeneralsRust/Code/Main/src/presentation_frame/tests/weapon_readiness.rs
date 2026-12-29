@@ -5,9 +5,9 @@ use crate::game_logic::{Object, Weapon};
 
 fn reloading_world(frame: u32) -> GameLogic {
     let mut world = GameLogic::new();
-    world.frame = frame;
+    world.timing.frame = frame;
     let mut object = Object::new(ThingTemplate::new("ReloadingUnit"), ObjectId(77), Team::USA);
-    object.weapon = Some(Weapon {
+    object.armament.weapon = Some(Weapon {
         last_fire_time: 1.0,
         clip_reload_time: 1.0,
         clip_size: 2,
@@ -15,7 +15,7 @@ fn reloading_world(frame: u32) -> GameLogic {
         reloading_clip: true,
         ..Weapon::default()
     });
-    object.firing.weapon_fire_status = WeaponFireStatus::ReloadingClip;
+    object.armament.firing.weapon_fire_status = WeaponFireStatus::ReloadingClip;
     world.add_object(object);
     world
 }
@@ -56,7 +56,7 @@ fn frozen_weapon_readiness_uses_owning_world_frame() {
         "another world's combat frame must not advance this world's clip"
     );
 
-    first.frame = 60;
+    first.timing.frame = 60;
 
     let advanced = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
     assert_eq!(
@@ -75,15 +75,15 @@ fn frozen_weapon_readiness_uses_the_receiving_combat_rules() {
                 "GameData\n WeaponBonus = SOLO_HUMAN_EASY RATE_OF_FIRE {rate_of_fire_percent}%\nEnd\n"
             )])
             .unwrap();
-        world.frame = 45;
+        world.timing.frame = 45;
         let mut object = Object::new(ThingTemplate::new("CoolingDown"), ObjectId(77), Team::USA);
-        object.weapon = Some(Weapon {
+        object.armament.weapon = Some(Weapon {
             reload_time: 2.0,
             last_fire_time: 1.0,
             ..Weapon::default()
         });
-        object.firing.weapon_fire_status = WeaponFireStatus::BetweenFiringShots;
-        object.bonuses.solo = 16;
+        object.armament.firing.weapon_fire_status = WeaponFireStatus::BetweenFiringShots;
+        object.armament.bonuses.solo = 16;
         world.add_object(object);
         world
     }
@@ -97,7 +97,7 @@ fn frozen_weapon_readiness_uses_the_receiving_combat_rules() {
         (25, 50),
         "the receiving match's rate-of-fire bonus must set HUD readiness"
     );
-    faster.frame = 60;
+    faster.timing.frame = 60;
     let advanced = PresentationFrame::try_build_from_logic(&mut faster, 0).unwrap();
     assert_eq!(readiness(&advanced), 100);
     assert_eq!(readiness(&frozen), 25);

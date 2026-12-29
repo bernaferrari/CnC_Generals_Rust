@@ -45,7 +45,7 @@ impl GameLogic {
             let before = self
                 .objects
                 .get(&target_id)
-                .map(|o| o.health.current)
+                .map(|o| o.active_body_ledger.health.current)
                 .unwrap_or(0.0);
             if let Some(result) = self.apply_owned_damage_with_effects(
                 target_id,
@@ -61,15 +61,15 @@ impl GameLogic {
                 // Preserve excluded special-body deferred death fallback. Ordinary
                 // owned deaths have already set on_die_started and are never queued twice.
                 if let Some(target) = self.objects.get(&target_id) {
-                    self.combat_system.note_kill_for_on_die(
+                    self.weapons.combat_system.note_kill_for_on_die(
                         target_id,
                         before,
                         result.destroyed,
-                        target.health.is_alive(),
+                        target.active_body_ledger.health.is_alive(),
                         target.status.on_die_started,
                     );
                 }
-                self.combat_system.queue_under_attack_if_dealt(
+                self.weapons.combat_system.queue_under_attack_if_dealt(
                     target_id,
                     damage_type,
                     result.actual_damage_dealt,
@@ -81,7 +81,7 @@ impl GameLogic {
                     && self
                         .objects
                         .get(&shooter_id)
-                        .map(|shooter| shooter.passengers.is_helix_transport)
+                        .map(|shooter| shooter.transit.passengers.is_helix_transport)
                         .unwrap_or(false)
                 {
                     #[cfg(test)] {
@@ -186,22 +186,22 @@ impl GameLogic {
                 && victim.is_kind_of(crate::game_logic::KindOf::Shrubbery)
                 && !victim.is_kind_of(crate::game_logic::KindOf::Structure)
                 && !victim.is_kind_of(crate::game_logic::KindOf::Vehicle)
-                && victim.contained_by.is_none()
+                && victim.transit.contained_by.is_none()
                 && victim.is_alive()
-                && (victim.collapse.topple_data.is_some()
+                && (victim.display.collapse.topple_data.is_some()
                     || victim.plays(crate::game_logic::Role::Topples))
             {
                 // A passive tree breaks at the roots instead of disappearing
                 // on an HP kill. A second hit cannot reset an ongoing fall.
                 if victim
-                    .collapse.topple_data
+                    .display.collapse.topple_data
                     .as_ref()
                     .is_none_or(|t| t.is_able_to_be_toppled())
                     && let Some(speed) = area.tree_load(
                         self,
                         contact_pos,
                         Some(victim_id),
-                        &victim.physical_profile(self.environment.ground_surface.as_ref(), self.frame),
+                        &victim.physical_profile(self.battle.environment.ground_surface.as_ref(), self.timing.frame),
                         distance_squared.sqrt(),
                         reach,
                     ).and_then(generals_sim::environment::landscape::hinge_speed)
@@ -215,9 +215,9 @@ impl GameLogic {
                 victim,
                 distance_squared,
                 contact_pos,
-                &self.players,
+                &self.roster.players,
                 &self.team_factory,
-                &self.templates,
+                &self.definitions.templates,
             ) else {
                 continue;
             };
@@ -225,7 +225,7 @@ impl GameLogic {
                 damage *= exposure;
                 shock = shock.map(|f| f * exposure);
             }
-            let before = victim.health.current;
+            let before = victim.active_body_ledger.health.current;
             // Weapon.cpp:1470 attempts every admitted victim, including a
             // zero-damage hit. ActiveBody/Object decide whether that input has
             // no health effect while preserving DamageFX and object callbacks.
@@ -249,18 +249,18 @@ impl GameLogic {
             // then under-attack accounting. No victim borrow crosses completion.
             if let Some(victim) = self.objects.get_mut(&victim_id) {
                 if let Some(result) = &result {
-                    self.combat_system.note_kill_for_on_die(
+                    self.weapons.combat_system.note_kill_for_on_die(
                         victim_id,
                         before,
                         result.destroyed,
-                        victim.health.is_alive(),
+                        victim.active_body_ledger.health.is_alive(),
                         victim.status.on_die_started,
                     );
                 }
                 if let Some(force) = shock {
                     let _ = victim.apply_shock_wave_impulse_with_operation(
                         force,
-                        self.frame,
+                        self.timing.frame,
                         &mut effects.reborrow_for_world(
                             &mut self.partition_manager,
                             &self.host_trigger_world,
@@ -271,23 +271,23 @@ impl GameLogic {
             }
             if let Some(result) = result {
                 applied.record(&result);
-                self.combat_system.queue_under_attack_if_dealt(
+                self.weapons.combat_system.queue_under_attack_if_dealt(
                     victim_id,
                     *damage_type,
                     result.actual_damage_dealt,
                 );
             }
         }
-        if self.motion_rules.enhanced() {
+        if self.rules.motion_rules.enhanced() {
             for (id, force) in contacts.near_misses {
                 if let Some(victim) = self.objects.get_mut(&id)
                     && victim.is_alive()
-                    && victim.contained_by.is_none()
+                    && victim.transit.contained_by.is_none()
                     && !victim.status.airborne_target
                 {
                     let _ = victim.apply_shock_wave_impulse_with_operation(
                         force,
-                        self.frame,
+                        self.timing.frame,
                         &mut effects.reborrow_for_world(
                             &mut self.partition_manager,
                             &self.host_trigger_world,

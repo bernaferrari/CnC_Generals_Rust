@@ -14,9 +14,9 @@ fn command_button_hunt_hijack_issues_nearest_enemy_vehicle() {
         .create_object("TestInfantry", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .expect("hijacker");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let h = logic.host_object_mut(hijacker).unwrap();
-        h.template_name = "GLAInfantryHijacker".into();
+        h.identity.template_name = "GLAInfantryHijacker".into();
         crate::fixture_content::attach_fixture_behavior_module(
             h.template_mut(),
             "ConvertToHijackedVehicleCrateCollide",
@@ -40,16 +40,16 @@ fn command_button_hunt_hijack_issues_nearest_enemy_vehicle() {
             .start_command_button_hunt(hijacker, HostCommandButtonHuntMode::HijackVehicle)
             .unwrap()
     );
-    logic.frame = 0;
+    logic.timing.frame = 0;
     logic.tick_command_button_hunt_updates();
 
-    assert_eq!(logic.behavior_modules.command_button_hunt_reg.hunts_started, 1);
-    assert_eq!(logic.behavior_modules.command_button_hunt_reg.targets_issued, 1);
+    assert_eq!(logic.behavior.behavior_modules.command_button_hunt_reg.hunts_started, 1);
+    assert_eq!(logic.behavior.behavior_modules.command_button_hunt_reg.targets_issued, 1);
     assert!(
-        logic.tactical_powers.pending_special_abilities.get(&hijacker).is_some(),
+        logic.special_ops.tactical_powers.pending_special_abilities.get(&hijacker).is_some(),
         "should queue Hijack on nearest tank"
     );
-    match logic.tactical_powers.pending_special_abilities.get(&hijacker) {
+    match logic.special_ops.tactical_powers.pending_special_abilities.get(&hijacker) {
         Some(PendingSpecialAbility::Hijack { target_id }) => {
             assert_eq!(*target_id, near);
         }
@@ -69,14 +69,14 @@ fn command_button_hunt_named_arms_capture_and_flashbang() {
         .create_object("TestInfantry", Team::USA, Vec3::ZERO)
         .expect("ranger");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let r = logic.host_object_mut(ranger).unwrap();
-        r.template_name = "AmericaInfantryRanger".into();
-        r.secondary_weapon = Some(Weapon {
+        r.identity.template_name = "AmericaInfantryRanger".into();
+        r.armament.secondary_weapon = Some(Box::new(Weapon {
             range: 100.0,
             damage: 5.0,
             ..Weapon::default()
-        });
+        }));
         r.set_ai_state(
             AIState::Idle,
             ai_entry_frame,
@@ -99,20 +99,20 @@ fn command_button_hunt_named_arms_capture_and_flashbang() {
             Some(1)
         );
     }
-    logic.frame = 0;
+    logic.timing.frame = 0;
     logic.tick_command_button_hunt_updates();
     let r = logic.host_object(ranger).unwrap();
     assert_eq!(r.ai_state(), AIState::Patrolling);
-    assert_eq!(r.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
-    assert_eq!(r.firing.weapon_lock_slot, 1);
+    assert_eq!(r.armament.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(r.armament.firing.weapon_lock_slot, 1);
 
     let lotus = logic
         .create_object("TestInfantry", Team::USA, Vec3::new(5.0, 0.0, 0.0))
         .expect("lotus");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let l = logic.host_object_mut(lotus).unwrap();
-        l.template_name = "AmericaInfantryColonelBurton".into();
+        l.identity.template_name = "AmericaInfantryColonelBurton".into();
         l.set_ai_state(
             AIState::Idle,
             ai_entry_frame,
@@ -139,14 +139,14 @@ fn fire_weapon_command_button_hunt_rearms_lock_every_frame() {
         .create_object("TestInfantry", Team::USA, Vec3::ZERO)
         .expect("ranger");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let r = logic.host_object_mut(ranger).unwrap();
-        r.template_name = "AmericaInfantryRanger".into();
-        r.secondary_weapon = Some(Weapon {
+        r.identity.template_name = "AmericaInfantryRanger".into();
+        r.armament.secondary_weapon = Some(Box::new(Weapon {
             range: 100.0,
             damage: 5.0,
             ..Weapon::default()
-        });
+        }));
         r.set_ai_state(
             AIState::Idle,
             ai_entry_frame,
@@ -158,13 +158,13 @@ fn fire_weapon_command_button_hunt_rearms_lock_every_frame() {
             .start_command_button_hunt_named(ranger, Some("Command_AmericaRangerFlashBangGrenade"))
             .unwrap()
     );
-    logic.frame = 0;
+    logic.timing.frame = 0;
     logic.tick_command_button_hunt_updates();
     {
         let r = logic.host_object(ranger).unwrap();
         assert_eq!(r.ai_state(), AIState::Patrolling);
-        assert_eq!(r.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
-        assert_eq!(r.firing.weapon_lock_slot, 1);
+        assert_eq!(r.armament.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+        assert_eq!(r.armament.firing.weapon_lock_slot, 1);
     }
     // C++ Object::fireCurrentWeapon releases temp lock when the clip auto-reloads.
     logic
@@ -172,11 +172,11 @@ fn fire_weapon_command_button_hunt_rearms_lock_every_frame() {
         .unwrap()
         .release_weapon_lock(WeaponLockType::LockedTemporarily);
     assert_eq!(
-        logic.host_object(ranger).unwrap().firing.weapon_lock_type,
+        logic.host_object(ranger).unwrap().armament.firing.weapon_lock_type,
         WeaponLockType::NotLocked
     );
     // Old live scheduled +30 for FireWeapon, so frame 1 would not re-arm.
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.tick_command_button_hunt_updates();
     let r = logic.host_object(ranger).unwrap();
     assert_eq!(
@@ -184,11 +184,11 @@ fn fire_weapon_command_button_hunt_rearms_lock_every_frame() {
         Some(HostCommandButtonHuntMode::FireWeapon)
     );
     assert_eq!(
-        r.firing.weapon_lock_type,
+        r.armament.firing.weapon_lock_type,
         WeaponLockType::LockedTemporarily,
         "FireWeapon hunt must re-arm LOCKED_TEMPORARILY the next frame"
     );
-    assert_eq!(r.firing.weapon_lock_slot, 1);
+    assert_eq!(r.armament.firing.weapon_lock_slot, 1);
 }
 
 #[test]
@@ -206,9 +206,9 @@ fn command_button_hunt_quits_after_player_move() {
         .create_object("TestInfantry", Team::GLA, Vec3::ZERO)
         .expect("hijacker");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let h = logic.host_object_mut(hijacker).unwrap();
-        h.template_name = "GLAInfantryHijacker".into();
+        h.identity.template_name = "GLAInfantryHijacker".into();
         crate::fixture_content::attach_fixture_behavior_module(
             h.template_mut(),
             "ConvertToHijackedVehicleCrateCollide",
@@ -232,14 +232,14 @@ fn command_button_hunt_quits_after_player_move() {
         logic.host_object(hijacker).unwrap().orders.last_command_source,
         HUNT_CMD_FROM_PLAYER
     );
-    logic.frame = 0;
+    logic.timing.frame = 0;
     logic.tick_command_button_hunt_updates();
     let h = logic.host_object(hijacker).unwrap();
     assert!(
         h.orders.command_button_hunt.is_none(),
         "player move must permanently end CommandButtonHunt"
     );
-    assert!(logic.tactical_powers.pending_special_abilities.get(&hijacker).is_none());
+    assert!(logic.special_ops.tactical_powers.pending_special_abilities.get(&hijacker).is_none());
 }
 
 #[test]
@@ -265,15 +265,15 @@ fn command_button_hunt_enter_skips_stealth_ally_and_drone() {
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Drone)
         .set_health(50.0);
-    logic.templates.insert("TestDrone".into(), drone);
+    logic.definitions.templates.insert("TestDrone".into(), drone);
 
     let hijacker = logic
         .create_object("TestInfantry", Team::GLA, Vec3::ZERO)
         .expect("hijacker");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let h = logic.host_object_mut(hijacker).unwrap();
-        h.template_name = "GLAInfantryHijacker".into();
+        h.identity.template_name = "GLAInfantryHijacker".into();
         crate::fixture_content::attach_fixture_behavior_module(
             h.template_mut(),
             "ConvertToHijackedVehicleCrateCollide",
@@ -304,9 +304,9 @@ fn command_button_hunt_enter_skips_stealth_ally_and_drone() {
         .create_object("TestInfantry", Team::USA, Vec3::new(5.0, 0.0, 0.0))
         .expect("usa hunter");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let h = logic.host_object_mut(usa_hunter).unwrap();
-        h.template_name = "GLAInfantryHijacker".into();
+        h.identity.template_name = "GLAInfantryHijacker".into();
         crate::fixture_content::attach_fixture_behavior_module(
             h.template_mut(),
             "ConvertToHijackedVehicleCrateCollide",
@@ -332,9 +332,9 @@ fn command_button_hunt_enter_skips_stealth_ally_and_drone() {
             .start_command_button_hunt(usa_hunter, HostCommandButtonHuntMode::HijackVehicle)
             .unwrap()
     );
-    logic.frame = 0;
+    logic.timing.frame = 0;
     logic.tick_command_button_hunt_updates();
-    match logic.tactical_powers.pending_special_abilities.get(&usa_hunter) {
+    match logic.special_ops.tactical_powers.pending_special_abilities.get(&usa_hunter) {
         Some(PendingSpecialAbility::Hijack { target_id }) => {
             assert_eq!(*target_id, legal, "must skip stealth, 2v2 ally, and drone");
         }
@@ -362,19 +362,19 @@ fn command_button_hunt_special_skips_ally_mine_and_uses_priority() {
     ensure_test_tank_template(&mut logic);
     let mut bldg = ThingTemplate::new("TestBuilding");
     bldg.add_kind_of(KindOf::Structure).set_health(500.0);
-    logic.templates.insert("TestBuilding".into(), bldg);
+    logic.definitions.templates.insert("TestBuilding".into(), bldg);
     let mut mine_t = ThingTemplate::new("TestMine");
     mine_t.add_kind_of(KindOf::Mine).set_health(10.0);
-    logic.templates.insert("TestMine".into(), mine_t);
+    logic.definitions.templates.insert("TestMine".into(), mine_t);
 
     // Capture: ally building closer than enemy — must pick enemy.
     let lotus = logic
         .create_object("TestInfantry", Team::USA, Vec3::ZERO)
         .expect("lotus");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let l = logic.host_object_mut(lotus).unwrap();
-        l.template_name = "AmericaInfantryColonelBurton".into();
+        l.identity.template_name = "AmericaInfantryColonelBurton".into();
         l.owner_player_id = Some(0);
         l.set_ai_state(
             AIState::Idle,
@@ -395,11 +395,11 @@ fn command_button_hunt_special_skips_ally_mine_and_uses_priority() {
             .start_command_button_hunt_named(lotus, Some("Command_CaptureBuilding"))
             .unwrap()
     );
-    logic.frame = 0;
+    logic.timing.frame = 0;
     logic.tick_command_button_hunt_updates();
     let lotus_obj = logic.host_object(lotus).unwrap();
     assert_eq!(
-        lotus_obj.target,
+        lotus_obj.targeting.target,
         Some(enemy_b),
         "capture must skip 2v2 ally"
     );
@@ -410,9 +410,9 @@ fn command_button_hunt_special_skips_ally_mine_and_uses_priority() {
         .create_object("TestInfantry", Team::USA, Vec3::new(-180.0, 0.0, 0.0))
         .expect("th");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let h = logic.host_object_mut(hunter).unwrap();
-        h.template_name = "ChinaInfantryTankHunter".into();
+        h.identity.template_name = "ChinaInfantryTankHunter".into();
         h.owner_player_id = Some(0);
         h.set_ai_state(
             AIState::Idle,
@@ -437,9 +437,9 @@ fn command_button_hunt_special_skips_ally_mine_and_uses_priority() {
             .start_command_button_hunt_named(hunter, Some("Command_ChinaTankHunterTNT"))
             .unwrap()
     );
-    logic.frame = 0;
+    logic.timing.frame = 0;
     logic.tick_command_button_hunt_updates();
-    match logic.tactical_powers.pending_special_abilities.get(&hunter) {
+    match logic.special_ops.tactical_powers.pending_special_abilities.get(&hunter) {
         Some(PendingSpecialAbility::PlantTimedDemoCharge { target_id }) => {
             assert_eq!(*target_id, clean, "TNT hunt must skip already-mined target");
         }
@@ -457,9 +457,9 @@ fn command_button_hunt_special_skips_ally_mine_and_uses_priority() {
         .create_object("TestInfantry", Team::USA, Vec3::new(120.0, 0.0, 0.0))
         .expect("prio");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let h = logic.host_object_mut(prio_hunter).unwrap();
-        h.template_name = "ChinaInfantryTankHunter".into();
+        h.identity.template_name = "ChinaInfantryTankHunter".into();
         h.owner_player_id = Some(0);
         h.orders.attack_priority_set = Some("HuntPrio".into());
         h.set_ai_state(
@@ -481,9 +481,9 @@ fn command_button_hunt_special_skips_ally_mine_and_uses_priority() {
             .start_command_button_hunt_named(prio_hunter, Some("Command_ChinaTankHunterTNT"))
             .unwrap()
     );
-    logic.frame = 0;
+    logic.timing.frame = 0;
     logic.tick_command_button_hunt_updates();
-    match logic.tactical_powers.pending_special_abilities.get(&prio_hunter) {
+    match logic.special_ops.tactical_powers.pending_special_abilities.get(&prio_hunter) {
         Some(PendingSpecialAbility::PlantTimedDemoCharge { target_id }) => {
             assert_eq!(*target_id, far_dozer, "priority must beat raw nearest");
         }
@@ -506,7 +506,7 @@ fn command_button_hunt_script_drain_requires_module_not_mobile() {
         .expect("hijacker");
     {
         let u = logic.host_object_mut(hijacker).unwrap();
-        u.template_name = "GLAInfantryHijacker".into();
+        u.identity.template_name = "GLAInfantryHijacker".into();
         crate::fixture_content::attach_fixture_behavior_module(
             u.template_mut(),
             "ConvertToHijackedVehicleCrateCollide",
@@ -525,7 +525,7 @@ fn command_button_hunt_script_drain_requires_module_not_mobile() {
         .expect("crusader");
     {
         let u = logic.host_object_mut(crusader).unwrap();
-        u.template_name = "AmericaTankCrusader".into();
+        u.identity.template_name = "AmericaTankCrusader".into();
     }
     assert!(
         !logic.unit_can_team_hunt_with_command_button(crusader, Some("Command_ChinaTankHunterTNT")),
@@ -534,7 +534,7 @@ fn command_button_hunt_script_drain_requires_module_not_mobile() {
 
     let mut mine_t = ThingTemplate::new("TestHuntMine");
     mine_t.add_kind_of(KindOf::Mine).set_health(10.0);
-    logic.templates.insert("TestHuntMine".into(), mine_t);
+    logic.definitions.templates.insert("TestHuntMine".into(), mine_t);
     let mine = logic
         .create_object("TestHuntMine", Team::USA, Vec3::new(40.0, 0.0, 0.0))
         .expect("mine");
@@ -566,15 +566,15 @@ fn command_button_hunt_tnt_and_booby_reject_neutral() {
     ensure_test_infantry_template(&mut logic);
     let mut bldg = ThingTemplate::new("TestBuilding");
     bldg.add_kind_of(KindOf::Structure).set_health(500.0);
-    logic.templates.insert("TestBuilding".into(), bldg);
+    logic.definitions.templates.insert("TestBuilding".into(), bldg);
 
     let hunter = logic
         .create_object("TestInfantry", Team::China, Vec3::ZERO)
         .expect("th");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let h = logic.host_object_mut(hunter).unwrap();
-        h.template_name = "ChinaInfantryTankHunter".into();
+        h.identity.template_name = "ChinaInfantryTankHunter".into();
         h.owner_player_id = Some(0);
         h.set_ai_state(
             AIState::Idle,
@@ -596,9 +596,9 @@ fn command_button_hunt_tnt_and_booby_reject_neutral() {
             .start_command_button_hunt_named(hunter, Some("Command_ChinaTankHunterTNT"))
             .unwrap()
     );
-    logic.frame = 0;
+    logic.timing.frame = 0;
     logic.tick_command_button_hunt_updates();
-    match logic.tactical_powers.pending_special_abilities.get(&hunter) {
+    match logic.special_ops.tactical_powers.pending_special_abilities.get(&hunter) {
         Some(PendingSpecialAbility::PlantTimedDemoCharge { target_id }) => {
             assert_eq!(
                 *target_id, enemy,
@@ -608,8 +608,8 @@ fn command_button_hunt_tnt_and_booby_reject_neutral() {
         other => panic!("expected TNT on enemy, got {other:?}"),
     }
 
-    logic.tactical_powers.pending_special_abilities.remove(&hunter);
-    let ai_entry_frame = logic.frame;
+    logic.special_ops.tactical_powers.pending_special_abilities.remove(&hunter);
+    let ai_entry_frame = logic.timing.frame;
     if let Some(h) = logic.host_object_mut(hunter) {
         h.clear_command_button_hunt();
         h.set_ai_state(
@@ -617,16 +617,16 @@ fn command_button_hunt_tnt_and_booby_reject_neutral() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        h.target = None;
+        h.targeting.target = None;
     }
     assert!(
         logic
             .start_command_button_hunt_named(hunter, Some("Command_BoobyTrapBuilding"))
             .unwrap()
     );
-    logic.frame = 0;
+    logic.timing.frame = 0;
     logic.tick_command_button_hunt_updates();
-    match logic.tactical_powers.pending_special_abilities.get(&hunter) {
+    match logic.special_ops.tactical_powers.pending_special_abilities.get(&hunter) {
         Some(PendingSpecialAbility::PlantBoobyTrap { target_id }) => {
             assert_eq!(*target_id, enemy, "booby hunt must ignore Neutral");
         }

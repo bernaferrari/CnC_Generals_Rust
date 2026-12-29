@@ -128,7 +128,7 @@ mod tests {
         let target = logic
             .create_object("OrderLineUnit", Team::USA, Vec3::X * 20.0)
             .unwrap();
-        logic.host_object_mut(attacker).unwrap().target = Some(target);
+        logic.host_object_mut(attacker).unwrap().targeting.target = Some(target);
 
         let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         assert!(pack_order_lines(&frame.objects, false, true, &|_, p| p).is_empty());
@@ -166,7 +166,7 @@ mod tests {
         let mut template = ThingTemplate::new("OrderLineUnit");
         template.set_health(50.0);
         template.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("OrderLineUnit".into(), template);
+        logic.definitions.templates.insert("OrderLineUnit".into(), template);
         logic
     }
 }

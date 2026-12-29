@@ -8,7 +8,7 @@ impl GameLogic {
     pub(crate) fn prepare_native_command_difficulty(&mut self, code: i32) {
         self.admit_session_difficulty(code);
         let difficulty = self
-            .scripting.session_difficulty
+            .scenario.scripting.session_difficulty
             .unwrap_or(generals_game_domain::AIDifficulty::Medium);
         self.script_interpreter()
             .expect("receiving interpreter before source admission")
@@ -17,21 +17,21 @@ impl GameLogic {
     }
 
     pub(crate) fn prepare_native_command_mode(&mut self, mode: GameMode) {
-        self.match_rules.game_mode = mode;
+        self.rules.match_rules.game_mode = mode;
     }
 
     /// GameLogic.cpp2119–2139: actual map is installed before Human skill
     /// points are admitted; computer/civilian rows do not receive this grant.
     pub(crate) fn admit_native_initial_rank_points(&mut self, points: i32) {
         self.set_rank_points_to_add_at_game_start(points);
-        if self.match_rules.game_mode == GameMode::SinglePlayer {
-            let mut slots: Vec<_> = self.players.keys().copied().collect();
+        if self.rules.match_rules.game_mode == GameMode::SinglePlayer {
+            let mut slots: Vec<_> = self.roster.players.keys().copied().collect();
             slots.sort_unstable();
             let limit = self.rank_level_limit();
             let ranks = self.authored_ranks();
             for slot in slots {
                 let player = self
-                    .players
+                    .roster.players
                     .get_mut(&slot)
                     .expect("retained source player slot");
                 if player.is_human {
@@ -42,14 +42,14 @@ impl GameLogic {
     }
 
     pub(super) fn admit_native_command_batch(&mut self) -> Option<AdmittedCommandBatch> {
-        let crc = if self.replay_pending.logic_crc_due_owned(self.frame) {
+        let crc = if self.timing.replay_pending.logic_crc_due_owned(self.timing.frame) {
             self.logic_crc()
         } else {
             0
         };
         let local = self.local_player_id().map_or(-1, |id| id as i32);
-        self.replay_pending.admit_command_batch_owned(
-            self.frame,
+        self.timing.replay_pending.admit_command_batch_owned(
+            self.timing.frame,
             &mut self.command_queue,
             crc,
             local,
@@ -95,7 +95,7 @@ impl GameLogic {
                                         *slot,
                                         &crate::command_system::object_ids_from_message(&message),
                                     );
-                                    self.replay_pending
+                                    self.timing.replay_pending
                                         .queue_selection_remirror(message.get_player_index());
                                     continue;
                                 }
@@ -104,7 +104,7 @@ impl GameLogic {
                                         message.get_player_index() as u32,
                                         *slot,
                                     );
-                                    self.replay_pending
+                                    self.timing.replay_pending
                                         .queue_selection_remirror(message.get_player_index());
                                     continue;
                                 }
@@ -113,7 +113,7 @@ impl GameLogic {
                                         message.get_player_index() as u32,
                                         *slot,
                                     );
-                                    self.replay_pending
+                                    self.timing.replay_pending
                                         .queue_selection_remirror(message.get_player_index());
                                     continue;
                                 }
@@ -156,7 +156,7 @@ impl GameLogic {
         let pending = self.step_simulation_with_callbacks(
             FixedStepBatch::new(delta, budget.map(|n| n.max(1))),
             |world, fixed| {
-                let client_frame = before(world.frame);
+                let client_frame = before(world.timing.frame);
                 if let Some(ui) = ui.ui.as_deref_mut() {
                     ui.admit_command_hint_client_frame(client_frame);
                 }
@@ -193,7 +193,7 @@ impl GameLogic {
         assert!(
             std::sync::Weak::ptr_eq(
                 &pending.receiving_services,
-                &std::sync::Arc::downgrade(&self.world_services)
+                &std::sync::Arc::downgrade(&self.services.world_services)
             ),
             "source cursor resumed on a different receiving world"
         );
@@ -221,7 +221,7 @@ impl GameLogic {
             frame,
             ..
         } = pending.phase;
-        let random = self.logic_random.clone();
+        let random = self.timing.logic_random.clone();
         let outcome = game_engine::common::random_value::with_session_random(&random, || {
             self.with_own_services_mut(|this| {
                 this.with_host_logic_step(|world| {
@@ -271,7 +271,7 @@ impl GameLogic {
                             if let Some(outcome) = completed.take() {
                                 return outcome;
                             }
-                            let client_frame = before(world.frame);
+                            let client_frame = before(world.timing.frame);
                             if let Some(ui) = ui.ui.as_deref_mut() {
                                 ui.admit_command_hint_client_frame(client_frame);
                             }
@@ -286,10 +286,10 @@ impl GameLogic {
                     };
                 }
             };
-        self.last_fixed_step_diagnostics = diagnostics;
+        self.work.last_fixed_step_diagnostics = diagnostics;
         // The normal central loop scopes the receiving stream through its
         // completed-frame callback. Reset/start termination must do so too.
-        let random = self.logic_random.clone();
+        let random = self.timing.logic_random.clone();
         game_engine::common::random_value::with_session_random(&random, || after(self));
         if let Some(error) = self.team_creation_error() {
             return NativeTickProgress::Failed(error);

@@ -74,7 +74,7 @@ fn add_roster_member(world: &mut GameLogic) -> generals_main::game_logic::Object
     let id = world
         .create_object_for_player("CaptureRanger", 1, Vec3::new(10.0, 0.0, 50.0))
         .unwrap();
-    world.host_object_mut(id).unwrap().team_instance_name = "CaptureRoster".into();
+    world.host_object_mut(id).unwrap().identity.team_instance_name = "CaptureRoster".into();
     world.activate_team_for_host_object(id);
     id
 }
@@ -86,7 +86,7 @@ fn add_husk(world: &mut GameLogic, at: Vec3) -> generals_main::game_logic::Objec
     let husk = world.host_object_mut(id).unwrap();
     husk.status.disabled_unmanned = true;
     husk.owner_player_id = None;
-    husk.team_instance_name.clear();
+    husk.identity.team_instance_name.clear();
     id
 }
 
@@ -140,7 +140,7 @@ fn authored_capture_action_is_synchronous_nearest_and_world_owned() {
         .update_local_script_engine_with_owner(&script_engine())
         .unwrap();
     assert_eq!(
-        receiving.host_object(receiving_unit).unwrap().target,
+        receiving.host_object(receiving_unit).unwrap().targeting.target,
         Some(receiving_near),
         "the authored action chooses the nearest on-map unmanned unit in the receiving world"
     );
@@ -149,7 +149,7 @@ fn authored_capture_action_is_synchronous_nearest_and_world_owned() {
         generals_main::game_logic::AIState::Entering
     );
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().target,
+        peer.host_object(peer_unit).unwrap().targeting.target,
         None,
         "the same-ID peer remains untouched"
     );
@@ -160,7 +160,7 @@ fn authored_capture_action_is_synchronous_nearest_and_world_owned() {
     peer.update_local_script_engine_with_owner(&script_engine())
         .unwrap();
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().target,
+        peer.host_object(peer_unit).unwrap().targeting.target,
         None,
         "an action with no eligible target does not issue groupEnter"
     );
@@ -180,7 +180,7 @@ fn capture_uses_ai_member_center_and_rejects_allied_unmanned_units() {
         let structure = world
             .create_object_for_player("CaptureStatic", 1, Vec3::new(300.0, 0.0, 50.0))
             .unwrap();
-        world.host_object_mut(structure).unwrap().team_instance_name = "CaptureRoster".into();
+        world.host_object_mut(structure).unwrap().identity.team_instance_name = "CaptureRoster".into();
         world.activate_team_for_host_object(structure);
         world.add_player(
             generals_main::game_logic::Player::new(3, Team::USA, "Ally", false)
@@ -227,8 +227,8 @@ fn capture_uses_ai_member_center_and_rejects_allied_unmanned_units() {
         .update_local_script_engine_with_owner(&script_engine())
         .unwrap();
     assert_eq!(
-        receiving.host_object(ranger).unwrap().target,
+        receiving.host_object(ranger).unwrap().targeting.target,
         Some(receiving_near)
     );
-    assert_eq!(peer.host_object(peer_ranger).unwrap().target, None);
+    assert_eq!(peer.host_object(peer_ranger).unwrap().targeting.target, None);
 }

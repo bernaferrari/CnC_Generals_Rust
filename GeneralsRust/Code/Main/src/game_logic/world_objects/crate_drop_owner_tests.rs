@@ -33,7 +33,7 @@ fn admitted_world(second_crate: &str) -> (GameLogic, ObjectId) {
         .admit_object_ini_sources([("crate-drop-witness.ini".into(), source)])
         .unwrap();
     world
-        .world_services
+        .services.world_services
         .common()
         .ini
         .gameplay_defs
@@ -45,7 +45,7 @@ fn admitted_world(second_crate: &str) -> (GameLogic, ObjectId) {
              CrateData SecondCrateRow\nCreationChance = 1\nCrateObject = {second_crate} 1\nEnd\n"
         ))
         .unwrap();
-    world.frame = FRAME;
+    world.timing.frame = FRAME;
     let victim = world
         .create_object("CrateWitnessVictim", Team::USA, POSITION)
         .unwrap();
@@ -68,7 +68,7 @@ fn authored_crate_data_keeps_draw_order_and_receiving_catalog_after_save() {
     assert_eq!((restored_victim, peer_victim), (victim, victim));
 
     let kill_and_observe = |world: &mut GameLogic, final_crate: &str| {
-        let mut expected = world.logic_random.snapshot();
+        let mut expected = world.timing.logic_random.snapshot();
         // The unknown row uses no draw. The known but denied row rolls only
         // chance. Successful rows each roll chance, pick and orientation.
         expected.next_real(0., 1.);
@@ -91,11 +91,11 @@ fn authored_crate_data_keeps_draw_order_and_receiving_catalog_after_save() {
                 &DamageHitContext::default(),
             )
             .unwrap();
-        assert_eq!(world.logic_random.seed_words(), expected.seed_words());
+        assert_eq!(world.timing.logic_random.seed_words(), expected.seed_words());
         let mut drops: Vec<_> = world
             .host_objects()
             .registered_values()
-            .filter(|object| [FIRST, SECOND, PEER].contains(&object.template_name.as_str()))
+            .filter(|object| [FIRST, SECOND, PEER].contains(&object.identity.template_name.as_str()))
             .collect();
         drops.sort_by_key(|object| object.id);
         let [first, second] = drops.as_slice() else {
@@ -105,13 +105,13 @@ fn authored_crate_data_keeps_draw_order_and_receiving_catalog_after_save() {
             (first, FIRST, first_angle),
             (second, final_crate, second_angle),
         ] {
-            assert_eq!(object.template_name, template);
+            assert_eq!(object.identity.template_name, template);
             assert_eq!(object.get_position(), POSITION);
-            assert_eq!(object.pathfind_layer, PathfindLayerEnum::Top as u8);
+            assert_eq!(object.motion.pathfind_layer, PathfindLayerEnum::Top as u8);
             assert!((object.get_orientation() - orientation).abs() < 0.000001);
         }
         assert_eq!(
-            first.native_lifecycle.as_ref().unwrap().states.as_ref(),
+            first.life.native_lifecycle.as_ref().unwrap().states.as_ref(),
             &[NativeLifecycleState::Deletion {
                 die_frame: LifecycleDeadline::from_frame(expiry),
                 active: true

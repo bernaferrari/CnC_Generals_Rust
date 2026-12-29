@@ -5,12 +5,12 @@ impl GameLogic {
     /// Allocate a host identity without conflating it with the C++ PlayerList ordinal.
     pub(in super::super) fn next_side_player_id(&self) -> u32 {
         let mut id = self
-            .players
+            .roster.players
             .keys()
             .copied()
             .max()
             .map_or(0, |id| id.wrapping_add(1));
-        while self.players.contains_key(&id) {
+        while self.roster.players.contains_key(&id) {
             id = id.wrapping_add(1);
         }
         id
@@ -29,7 +29,7 @@ impl GameLogic {
 
     fn admit_reserved_neutral(&mut self, general_name: Option<&str>) -> u32 {
         let id = self
-            .players
+            .roster.players
             .iter()
             .filter_map(|(&id, p)| p.is_reserved_neutral().then_some(id))
             .min()
@@ -57,7 +57,7 @@ impl GameLogic {
 
     fn admit_authored_civilian(&mut self, dict: &Dict, name: &str, general_name: Option<&str>) {
         let id = self
-            .players
+            .roster.players
             .iter()
             .find_map(|(&id, p)| (p.map_side.map_player_name == name).then_some(id))
             .unwrap_or_else(|| self.next_side_player_id());
@@ -74,7 +74,7 @@ impl GameLogic {
         }
         // PlayerList::newGame initializes again even for an existing named
         // side. This is an admission operation, never a query/restore hook.
-        player.resources.supplies = self.match_rules.skirmish_rules.starting_cash;
+        player.resources.supplies = self.rules.match_rules.skirmish_rules.starting_cash;
         player.apply_map_side_identity_from_dict(dict);
         self.add_player(player);
         if let Some(identity) =
@@ -83,7 +83,7 @@ impl GameLogic {
             let _ = self.bind_player_template_identity(id, identity);
         }
         // Player.cpp: init(template), then authored handicap/colors/money.
-        self.players
+        self.roster.players
             .get_mut(&id)
             .expect("just admitted civilian")
             .apply_map_side_dict(dict, true, &mut self.events.economy_events);

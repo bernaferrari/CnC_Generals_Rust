@@ -115,12 +115,12 @@ pub(super) fn update_filter_scroll(
 impl CnCGameEngine {
     #[cfg(feature = "game_client")]
     pub(super) fn reset_native_filter_selection(&mut self) {
-        reset_filter_selection(&mut self.game_logic.session_view.filter);
-        self.game_logic.session_view.camera.native_filter_scroll = glam::Vec2::ZERO;
+        reset_filter_selection(&mut self.game_logic.view.session_view.filter);
+        self.game_logic.view.session_view.camera.native_filter_scroll = glam::Vec2::ZERO;
         self.game_logic
-            .session_view
+            .view.session_view
             .camera
-            .native_filter_previous_target = self.game_logic.session_view.target;
+            .native_filter_previous_target = self.game_logic.view.session_view.target;
     }
 }
 
@@ -372,7 +372,7 @@ mod tests {
         let peer = crate::game_logic::GameLogic::new();
         world.install_script_camera_path_for_test();
         world.queue_pending_camera_rotate(1., 3.);
-        let peer_target = peer.session_view.target;
+        let peer_target = peer.view.session_view.target;
         let height = super::super::camera_height::CameraHeight::new(400., 45., 0.);
         let basis_before = height.basis().pose(Vec3::ZERO, 1., 0., 0.);
         let desired = height.desired();
@@ -451,7 +451,7 @@ mod tests {
             yaw_duration, 3.,
             "LookAt retains inactive source rcInfo timing"
         );
-        assert_eq!(peer.session_view.target, peer_target);
+        assert_eq!(peer.view.session_view.target, peer_target);
     }
 
     #[test]

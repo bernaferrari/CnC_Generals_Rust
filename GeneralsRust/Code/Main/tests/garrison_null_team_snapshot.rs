@@ -98,7 +98,7 @@ fn null_team_garrison_recalculation_and_save_keep_null_original_identity() {
     let building = source
         .host_object(host)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap();
     assert_eq!(
@@ -120,7 +120,7 @@ fn null_team_garrison_recalculation_and_save_keep_null_original_identity() {
         .expect("restore null-Team Garrison");
     let restored = receiving.host_object(host).unwrap();
     assert_eq!(restored.team_instance_identity(), None);
-    let building = restored.building_data.as_ref().unwrap();
+    let building = restored.work.building_data.as_ref().unwrap();
     assert_eq!(building.original_team, None);
     assert_eq!(building.original_team_instance_id, None);
 }

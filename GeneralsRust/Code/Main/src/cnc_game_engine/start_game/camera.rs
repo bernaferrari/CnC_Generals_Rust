@@ -106,7 +106,7 @@ impl CnCGameEngine {
         let startup_camera_defaults = Self::startup_camera_defaults_for(&self.game_logic);
         // Prefer pipeline presentation freeze; live GameLogic only if missing.
         let startup_camera_presentation = self
-            .render_pipeline
+            .render.render_pipeline
             .presentation_frame()
             .or(self.last_presentation_frame.as_deref());
         // Prefer presentation fow_shell_bypass when freeze present.
@@ -120,7 +120,7 @@ impl CnCGameEngine {
             )
         });
         Self::initialize_match_start_camera(
-            &mut self.game_logic.session_view,
+            &mut self.game_logic.view.session_view,
             in_shell_camera,
             self.current_player_id,
             startup_camera_defaults,
@@ -133,9 +133,9 @@ impl CnCGameEngine {
         if let Err(error) = self.set_native_camera_transform() {
             log::error!("camera transform: {error}");
         }
-        let clamped_target = self.clamp_to_world_bounds(self.game_logic.session_view.target);
-        if clamped_target != self.game_logic.session_view.target {
-            self.game_logic.session_view.target = clamped_target;
+        let clamped_target = self.clamp_to_world_bounds(self.game_logic.view.session_view.target);
+        if clamped_target != self.game_logic.view.session_view.target {
+            self.game_logic.view.session_view.target = clamped_target;
             if let Err(error) = self.set_native_camera_transform() {
                 log::error!("camera transform: {error}");
             }
@@ -150,40 +150,40 @@ impl CnCGameEngine {
 
     /// Actual receiving View dimensions; never recomputed from a fraction.
     pub(in crate::cnc_game_engine) fn tactical_viewport_size(&self) -> (f32, f32) {
-        let (width, height) = self.game_logic.session_view.camera.viewport.size();
+        let (width, height) = self.game_logic.view.session_view.camera.viewport.size();
         (width as f32, height as f32)
     }
 
     pub(in crate::cnc_game_engine) fn tactical_viewport_origin(&self) -> (f32, f32) {
-        let (x, y) = self.game_logic.session_view.camera.viewport.origin();
+        let (x, y) = self.game_logic.view.session_view.camera.viewport.origin();
         (x as f32, y as f32)
     }
 
     pub(in crate::cnc_game_engine) fn rebuild_tactical_projection(&mut self) {
-        self.game_logic.session_view.camera.rebuild_projection();
+        self.game_logic.view.session_view.camera.rebuild_projection();
     }
 
     /// The same source pose feeds rendering and transform-shaker observation.
     fn native_camera_base_pose(&self) -> (Vec3, Vec3) {
         camera_orbit_pose(
-            &self.game_logic.session_view.camera.native_camera,
-            self.game_logic.session_view.target,
+            &self.game_logic.view.session_view.camera.native_camera,
+            self.game_logic.view.session_view.target,
             self.game_logic
-                .session_view
+                .view.session_view
                 .camera
-                .displayed_shake(self.game_logic.session_view.impulse.offset),
-            self.game_logic.session_view.camera.camera_zoom,
-            self.game_logic.session_view.camera.camera_pitch_radians,
-            self.game_logic.session_view.camera.camera_yaw_radians,
-            self.game_logic.session_view.camera.camera_fx_pitch,
-            self.game_logic.session_view.camera.constraint_bounds(),
+                .displayed_shake(self.game_logic.view.session_view.impulse.offset),
+            self.game_logic.view.session_view.camera.camera_zoom,
+            self.game_logic.view.session_view.camera.camera_pitch_radians,
+            self.game_logic.view.session_view.camera.camera_yaw_radians,
+            self.game_logic.view.session_view.camera.camera_fx_pitch,
+            self.game_logic.view.session_view.camera.constraint_bounds(),
         )
     }
 
     pub(in crate::cnc_game_engine) fn apply_camera_orbit_transform(&mut self) {
         if self
             .game_logic
-            .session_view
+            .view.session_view
             .camera
             .camera_slave_mode
             .is_some()
@@ -191,14 +191,14 @@ impl CnCGameEngine {
             return;
         }
         let (source, look) = self.native_camera_base_pose();
-        self.game_logic.session_view.camera.camera_position = source;
-        self.game_logic.session_view.camera.view_matrix = camera_orbit_view(
+        self.game_logic.view.session_view.camera.camera_position = source;
+        self.game_logic.view.session_view.camera.view_matrix = camera_orbit_view(
             source,
             look,
             self.game_logic
-                .session_view
+                .view.session_view
                 .camera
-                .displayed_shake(self.game_logic.session_view.camera.camera_shake_rotation),
+                .displayed_shake(self.game_logic.view.session_view.camera.camera_shake_rotation),
         );
     }
 
@@ -209,11 +209,11 @@ impl CnCGameEngine {
         !expected.is_finite()
             || !self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_position
                 .is_finite()
-            || (self.game_logic.session_view.camera.camera_position - expected).length_squared()
+            || (self.game_logic.view.session_view.camera.camera_position - expected).length_squared()
                 > 1.0e-6
     }
 
@@ -222,30 +222,30 @@ impl CnCGameEngine {
         // angles against this map's existing basis; never absorb zoom/shake.
         if let Some(pitch) = self
             .game_logic
-            .session_view
+            .view.session_view
             .camera
             .native_camera
             .basis()
             .pitch_from_pose(
-                self.game_logic.session_view.target,
-                self.game_logic.session_view.camera.camera_position,
-                self.game_logic.session_view.camera.camera_zoom,
-                self.game_logic.session_view.camera.camera_yaw_radians,
+                self.game_logic.view.session_view.target,
+                self.game_logic.view.session_view.camera.camera_position,
+                self.game_logic.view.session_view.camera.camera_zoom,
+                self.game_logic.view.session_view.camera.camera_yaw_radians,
             )
         {
-            self.game_logic.session_view.camera.camera_pitch_radians = pitch;
+            self.game_logic.view.session_view.camera.camera_pitch_radians = pitch;
         }
 
-        self.game_logic.session_view.camera.camera_pitch_target = None;
-        self.game_logic.session_view.camera.camera_pitch_start =
-            self.game_logic.session_view.camera.camera_pitch_radians;
-        self.game_logic.session_view.camera.camera_pitch_duration = 0.0;
-        self.game_logic.session_view.camera.camera_pitch_frame = 0;
-        self.game_logic.session_view.camera.camera_pitch_ease_in = 0.0;
-        self.game_logic.session_view.camera.camera_pitch_ease_out = 0.0;
+        self.game_logic.view.session_view.camera.camera_pitch_target = None;
+        self.game_logic.view.session_view.camera.camera_pitch_start =
+            self.game_logic.view.session_view.camera.camera_pitch_radians;
+        self.game_logic.view.session_view.camera.camera_pitch_duration = 0.0;
+        self.game_logic.view.session_view.camera.camera_pitch_frame = 0;
+        self.game_logic.view.session_view.camera.camera_pitch_ease_in = 0.0;
+        self.game_logic.view.session_view.camera.camera_pitch_ease_out = 0.0;
 
         self.game_logic
-            .session_view
+            .view.session_view
             .camera
             .rotation_registers
             .finish();
@@ -261,7 +261,7 @@ impl CnCGameEngine {
         if let Some(fps) = self
             .last_presentation_frame
             .as_ref()
-            .and_then(|p| p.script_fps_limit)
+            .and_then(|p| p.timing.script_fps_limit)
         {
             self.apply_script_fps_limit_request(fps);
         }
@@ -273,14 +273,14 @@ impl CnCGameEngine {
             .last_presentation_frame
             .as_ref()
             .filter(|p| p.fow_shell_bypass)
-            .and_then(|p| p.script_fps_limit)
+            .and_then(|p| p.timing.script_fps_limit)
         {
             self.apply_script_fps_limit_request(fps);
         }
     }
 
     fn apply_script_fps_limit_request(&mut self, fps: i32) {
-        self.fps_limiter.apply_script(fps);
+        self.clock.fps_limiter.apply_script(fps);
     }
 
     pub(in crate::cnc_game_engine) fn effective_fps_limit_for_frame(
@@ -307,35 +307,35 @@ impl CnCGameEngine {
 
     pub(in crate::cnc_game_engine) fn apply_script_frame_limit(&mut self) {
         // Multi-instance hosts and paced windowed play manage their own cadence.
-        if self.fixed_logic_step.is_some() || self.render_limit.paced() {
-            self.fps_limiter_last_tick = None;
+        if self.clock.fixed_logic_step.is_some() || self.clock.render_limit.paced() {
+            self.clock.fps_limiter_last_tick = None;
             return;
         }
         let visual_speed = self.presentation_or_boot_visual_speed();
         let in_replay = self.presentation_or_boot_in_replay_game();
 
         let Some(max_fps) = Self::effective_fps_limit_for_frame(
-            self.fps_limiter.enabled(),
-            self.fps_limiter.rate(),
+            self.clock.fps_limiter.enabled(),
+            self.clock.fps_limiter.rate(),
             visual_speed,
             self.script_time_fast(),
-            self.replay_fast_forward,
+            self.replay.fast_forward,
             in_replay,
         ) else {
-            self.fps_limiter_last_tick = None;
+            self.clock.fps_limiter_last_tick = None;
             return;
         };
 
         // Only positive rates have a portable Rust duration.
         if max_fps <= 0 {
-            self.fps_limiter_last_tick = None;
+            self.clock.fps_limiter_last_tick = None;
             return;
         }
 
         // Mirrors C++ GameEngine::execute frame pacing: (1000 / fps) - 1, Sleep(0) loop.
         let limit_ms = (1000.0 / max_fps as f32 - 1.0).max(0.0);
         if limit_ms <= 0.0 {
-            self.fps_limiter_last_tick = Some(Instant::now());
+            self.clock.fps_limiter_last_tick = Some(Instant::now());
             return;
         }
 
@@ -344,7 +344,7 @@ impl CnCGameEngine {
         #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
         {
             let limit = Duration::from_millis(limit_ms as u64);
-            if let Some(previous) = self.fps_limiter_last_tick {
+            if let Some(previous) = self.clock.fps_limiter_last_tick {
                 let now = Instant::now();
                 if now.duration_since(previous) < limit {
                     let remaining = limit - now.duration_since(previous);
@@ -354,7 +354,7 @@ impl CnCGameEngine {
                 }
             }
         }
-        self.fps_limiter_last_tick = Some(Instant::now());
+        self.clock.fps_limiter_last_tick = Some(Instant::now());
     }
 
     pub(in crate::cnc_game_engine) fn enqueue_script_screen_shake(&mut self, intensity: i32) {
@@ -377,7 +377,7 @@ impl CnCGameEngine {
         }
 
         self.game_logic
-            .session_view
+            .view.session_view
             .camera
             .script_camera_shakers
             .push(ScriptCameraShaker::new(
@@ -389,9 +389,9 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn update_script_camera_shake(&mut self) -> bool {
-        let previous_offset = self.game_logic.session_view.impulse.offset;
-        self.game_logic.session_view.advance_impulse();
-        (self.game_logic.session_view.impulse.offset - previous_offset).length_squared() > 0.000001
+        let previous_offset = self.game_logic.view.session_view.impulse.offset;
+        self.game_logic.view.session_view.advance_impulse();
+        (self.game_logic.view.session_view.impulse.offset - previous_offset).length_squared() > 0.000001
     }
 
     /// C++ player `W3DView::lookAt` — cancel scripted rotate/path then snap.
@@ -405,7 +405,7 @@ impl CnCGameEngine {
         &self,
         world_pos: Vec3,
     ) -> f32 {
-        self.render_pipeline
+        self.render.render_pipeline
             .presentation_frame()
             .or(self.last_presentation_frame.as_deref())
             .and_then(|pres| pres.world_env.sample_height(world_pos.x, world_pos.z))
@@ -414,25 +414,25 @@ impl CnCGameEngine {
                 if let Some(display) = self.game_logic.displayed() {
                     return display.view.target.y;
                 }
-                self.game_logic.session_view.target.y
+                self.game_logic.view.session_view.target.y
             })
     }
 
     fn host_center_camera_on_impl(&mut self, world_pos: Vec3) {
         // LookAt samples the raw requested position and current receiving ray.
         // Constraint calculation/clamping belongs only to setCameraTransform.
-        let terrain_owner = Arc::clone(self.game_logic.world_services.terrain());
+        let terrain_owner = Arc::clone(self.game_logic.services.world_services.terrain());
         let target = match terrain_owner.read() {
             Ok(terrain) => crate::presentation_frame::receiving_look_at_target(
                 world_pos,
-                &self.game_logic.session_view.camera,
+                &self.game_logic.view.session_view.camera,
                 terrain.height_map(),
             ),
             Err(_) => Err("receiving LookAt terrain poisoned".into()),
         };
         match target {
             Ok(target) => {
-                self.game_logic.session_view.target = target;
+                self.game_logic.view.session_view.target = target;
                 if let Err(error) = self.set_native_camera_transform() {
                     log::error!("receiving LookAt transform: {error}");
                 }
@@ -443,7 +443,7 @@ impl CnCGameEngine {
 
     pub(super) fn clamp_to_world_bounds(&self, position: Vec3) -> Vec3 {
         self.game_logic
-            .session_view
+            .view.session_view
             .camera
             .constrain_target_if_cached(position)
     }

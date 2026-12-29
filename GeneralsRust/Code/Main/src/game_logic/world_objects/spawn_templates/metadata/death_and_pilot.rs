@@ -12,12 +12,12 @@ pub(super) fn apply_authored_structure_death_metadata(
     template: &mut ThingTemplate,
     definition: &ObjectDefinition,
 ) {
-    template.authored_structure_topple = definition.behavior_modules.iter().any(|module| {
+    template.destruction.authored_structure_topple = definition.behavior_modules.iter().any(|module| {
         module
             .class_name
             .eq_ignore_ascii_case("StructureToppleUpdate")
     });
-    template.structure_topple_definition = definition
+    template.destruction.structure_topple_definition = definition
         .behavior_modules
         .iter()
         .find(|module| module.class_name.eq_ignore_ascii_case("StructureToppleUpdate"))
@@ -27,7 +27,7 @@ pub(super) fn apply_authored_structure_death_metadata(
             )
             .map(std::sync::Arc::new)
         });
-    template.authored_structure_collapse = definition.behavior_modules.iter().any(|module| {
+    template.destruction.authored_structure_collapse = definition.behavior_modules.iter().any(|module| {
         module
             .class_name
             .eq_ignore_ascii_case("StructureCollapseUpdate")
@@ -63,7 +63,7 @@ pub(super) fn apply_authored_pilot_veterancy_metadata(
         })
         .collect();
     let [module] = pilot_modules.as_slice() else {
-        template.veterancy_crate_collide = None;
+        template.destruction.veterancy_crate_collide = None;
         return;
     };
 
@@ -87,7 +87,7 @@ pub(super) fn apply_authored_pilot_veterancy_metadata(
         .attribute("EffectRange")
         .and_then(|value| value.trim().parse::<f32>().ok())
         .filter(|value| value.is_finite());
-    template.veterancy_crate_collide = Some(VeterancyCrateCollideMetadata {
+    template.destruction.veterancy_crate_collide = Some(VeterancyCrateCollideMetadata {
         is_pilot: true,
         required_kind_of_vehicle: module
             .attribute("RequiredKindOf")
@@ -114,7 +114,7 @@ pub(super) fn apply_authored_pilot_find_vehicle(
             .class_name
             .eq_ignore_ascii_case("PilotFindVehicleUpdate")
     });
-    template.pilot_find_vehicle = (|| {
+    template.destruction.pilot_find_vehicle = (|| {
         let module = modules.next()?;
         if modules.next().is_some() {
             return None;
@@ -142,7 +142,7 @@ pub(super) fn apply_authored_veterancy_gain_create(
     template: &mut ThingTemplate,
     definition: &ObjectDefinition,
 ) {
-    template.veterancy_gain_creates = definition
+    template.upgrades.veterancy_gain_creates = definition
         .behavior_modules
         .iter()
         .filter(|module| {
@@ -261,14 +261,14 @@ pub(super) fn apply_authored_eject_pilot_die_metadata(
         .iter()
         .filter(|module| module.class_name.eq_ignore_ascii_case("EjectPilotDie"));
     let Some(module) = eject_modules.next() else {
-        template.eject_pilot_die = None;
+        template.destruction.eject_pilot_die = None;
         return;
     };
 
     // Retain presence for Hijacker even when multiple die modules cannot be
     // losslessly collapsed into one spawned-pilot behavior.
     if eject_modules.next().is_some() {
-        template.eject_pilot_die = Some(EjectPilotDieMetadata {
+        template.destruction.eject_pilot_die = Some(EjectPilotDieMetadata {
             invulnerable_time_ms: None,
             death_types: EjectPilotDeathTypes::Unsupported,
             veterancy_levels: EjectPilotVeterancyLevels::Unsupported,
@@ -279,7 +279,7 @@ pub(super) fn apply_authored_eject_pilot_die_metadata(
         return;
     }
 
-    template.eject_pilot_die = Some(EjectPilotDieMetadata {
+    template.destruction.eject_pilot_die = Some(EjectPilotDieMetadata {
         ground_creation_list: module
             .attribute("GroundCreationList")
             .and_then(parse_creation_list),
@@ -321,7 +321,7 @@ pub(super) fn apply_authored_rebuild_hole_expose_die_metadata(
             .eq_ignore_ascii_case("RebuildHoleExposeDie")
     });
     let Some(module) = modules.next() else {
-        template.rebuild_hole_expose = None;
+        template.destruction.rebuild_hole_expose = None;
         return;
     };
     let _ = modules.next();
@@ -333,10 +333,10 @@ pub(super) fn apply_authored_rebuild_hole_expose_die_metadata(
         .unwrap_or("")
         .to_string();
     if hole_name.is_empty() {
-        template.rebuild_hole_expose = None;
+        template.destruction.rebuild_hole_expose = None;
         return;
     }
-    template.rebuild_hole_expose = Some(crate::game_logic::RebuildHoleExposeDieMetadata {
+    template.destruction.rebuild_hole_expose = Some(crate::game_logic::RebuildHoleExposeDieMetadata {
         hole_name,
         hole_max_health: module
             .attribute("HoleMaxHealth")
@@ -359,7 +359,7 @@ pub(super) fn apply_authored_temporary_weapon_behavior_metadata(
         parse_fire_weapon_when_damaged_metadata, parse_fire_weapon_when_dead_metadata,
     };
 
-    template.fire_weapon_when_damaged_behaviors = definition
+    template.weapons.fire_weapon_when_damaged_behaviors = definition
         .behavior_modules
         .iter()
         .enumerate()
@@ -367,7 +367,7 @@ pub(super) fn apply_authored_temporary_weapon_behavior_metadata(
             parse_fire_weapon_when_damaged_metadata(module, source_index)
         })
         .collect();
-    template.fire_weapon_when_dead_behaviors = definition
+    template.weapons.fire_weapon_when_dead_behaviors = definition
         .behavior_modules
         .iter()
         .enumerate()

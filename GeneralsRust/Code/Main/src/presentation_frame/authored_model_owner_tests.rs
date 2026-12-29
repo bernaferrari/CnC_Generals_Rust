@@ -26,7 +26,7 @@ fn receiving_model_frame_selects_its_own_condition_table() {
     let models = &peer_frame.objects[0].draw_models;
     assert!(std::sync::Arc::ptr_eq(
         models,
-        &peer_frame.direct_host_drawables[0].object.draw_models,
+        &peer_frame.poses.direct_host_drawables[0].object.draw_models,
     ));
     let input = UnitRenderInput::from_renderable(&peer_frame.objects[0]);
     assert!(std::sync::Arc::ptr_eq(models, &input.draw_models));
@@ -39,7 +39,7 @@ fn receiving_model_frame_selects_its_own_condition_table() {
     assert!(pristine.objects[0].model_key.is_none());
     assert!(pristine.objects[0].draw_models.is_empty());
     let actor = world.host_object_mut(ObjectId(42)).unwrap();
-    actor.body_damage_state =
+    actor.active_body_ledger.body_damage_state =
         generals_sim::object::BodyDamageType::Damaged;
     actor.model_condition_bits = 1u128 << MC_BIT_DAMAGED;
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
@@ -86,10 +86,10 @@ fn receiving_model_render_input_keeps_its_table_through_environment_and_disguise
         .get_template()
         .clone();
     disguise.name = "ReceivingDisguise".into();
-    world.templates.insert(disguise.name.clone(), disguise);
+    world.definitions.templates.insert(disguise.name.clone(), disguise);
     let object = world.host_object_mut(ObjectId(42)).unwrap();
     object.status.disguised = true;
-    object.disguise.shown_template = Some("ReceivingDisguise".into());
+    object.sensors.disguise.shown_template = Some("ReceivingDisguise".into());
     let disguised = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let inputs = disguised.unit_render_inputs();
     let visual = inputs
@@ -123,8 +123,8 @@ fn rendering_uses_receiving_asset_catalogue_for_same_object_name() {
     right.bind_application_assets(Arc::clone(&second));
     // A bound world retains its provider independently of the compatibility
     // publication used by standalone callbacks.
-    left.main_services.asset_manager.lock().unwrap().take();
-    right.main_services.asset_manager.lock().unwrap().take();
+    left.services.main_services.asset_manager.lock().unwrap().take();
+    right.services.main_services.asset_manager.lock().unwrap().take();
     let mut template = ThingTemplate::new("SharedTree");
     template.add_kind_of(crate::game_logic::KindOf::Vehicle);
     template.set_health(100.0);

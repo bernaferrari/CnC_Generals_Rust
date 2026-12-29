@@ -14,7 +14,7 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
     if let Some(p) = game_logic.get_player_mut(0) {
         p.unlock_science("SCIENCE_SpectreGunshipSolo");
     }
-    if let Some(tpl) = game_logic.templates.get_mut("TestTank") {
+    if let Some(tpl) = game_logic.definitions.templates.get_mut("TestTank") {
         attach_command_special_power(
             tpl,
             crate::command_system::SpecialPowerType::SpectreGunship,
@@ -46,21 +46,21 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
     {
         let enemy = game_logic.host_object_mut(enemy_id).expect("enemy");
         // Enough HP for multiple howitzer residual ticks.
-        enemy.health.current = 500.0;
-        enemy.health.maximum = 500.0;
-        enemy.template_mut().armor = 0.0;
+        enemy.active_body_ledger.health.current = 500.0;
+        enemy.active_body_ledger.health.maximum = 500.0;
+        enemy.template_mut().body.armor = 0.0;
     }
     {
         let far = game_logic.host_object_mut(far_id).expect("far");
-        far.health.current = 500.0;
-        far.health.maximum = 500.0;
-        far.template_mut().armor = 0.0;
+        far.active_body_ledger.health.current = 500.0;
+        far.active_body_ledger.health.maximum = 500.0;
+        far.template_mut().body.armor = 0.0;
     }
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
-        caster.powers.special_power_cooldown = 10.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown = 10.0;
     }
 
     let target = Vec3::new(40.0, 0.0, 0.0);
@@ -79,8 +79,8 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
         let mut mgr = crate::lock_or_recover(&shroud);
         if !mgr.has_shroud_grid() {
             mgr.init_shroud_grid(
-                game_logic.bounds.world_width.max(1.0),
-                game_logic.bounds.world_height.max(1.0),
+                game_logic.battle.bounds.world_width.max(1.0),
+                game_logic.battle.bounds.world_height.max(1.0),
             );
         }
         mgr.do_shroud_reveal(
@@ -122,11 +122,11 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
     );
 
     // Before insertion delay: no damage.
-    let health_before = game_logic.host_object(enemy_id).unwrap().health.current;
-    game_logic.frame = 89;
+    let health_before = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
+    game_logic.timing.frame = 89;
     let _ = game_logic.update_special_power_strikes();
     assert_eq!(
-        game_logic.host_object(enemy_id).unwrap().health.current,
+        game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current,
         health_before,
         "no orbit damage before insertion frame 90"
     );
@@ -138,7 +138,7 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
     );
 
     // At insertion: orbit field spawn + first damage tick.
-    game_logic.frame = 90;
+    game_logic.timing.frame = 90;
     let _ = game_logic.update_special_power_strikes();
 
     assert!(
@@ -152,7 +152,7 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
     // delay (SpectreGunshipUpdate shell timing): land the insertion salvo
     // before measuring the first combined howitzer+gattling tick.
     for f in 1..=crate::game_logic::special_power_strikes::SPECTRE_HOWITZER_HEIGHT_DIE_INITIAL_DELAY_FRAMES {
-        game_logic.frame = 90 + f as u32;
+        game_logic.timing.frame = 90 + f as u32;
         let _ = game_logic.update_spectre_howitzer_shell_objects();
     }
     assert!(
@@ -165,7 +165,7 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
 
     let enemy_after = game_logic
         .host_object(enemy_id)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     let enemy_dealt = test_observed_damage_to(
         &game_logic.feedback.health_events,
@@ -201,7 +201,7 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
     assert!(
         game_logic
             .host_object(far_id)
-            .map(|o| (o.health.current - 500.0).abs() < 0.1)
+            .map(|o| (o.active_body_ledger.health.current - 500.0).abs() < 0.1)
             .unwrap_or(false),
         "enemies outside AttackAreaRadius must be untouched"
     );
@@ -223,14 +223,14 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
     // Second orbit tick after interval: more residual damage over time.
     let mid_hp = game_logic
         .host_object(enemy_id)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .expect("enemy still alive for second tick");
     game_logic.feedback.health_events.clear_damage();
-    game_logic.frame = 90 + SPECTRE_ORBIT_TICK_INTERVAL_FRAMES;
+    game_logic.timing.frame = 90 + SPECTRE_ORBIT_TICK_INTERVAL_FRAMES;
     let _ = game_logic.update_special_power_strikes();
     let later_hp = game_logic
         .host_object(enemy_id)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     let tick_dealt = test_observed_damage_to(&game_logic.feedback.health_events, enemy_id, mid_hp, later_hp);
     assert!(
@@ -279,7 +279,7 @@ fn spectre_orbit_skips_gattling_when_gunship_overhead() {
         p.unlock_science("SCIENCE_SpectreGunshipSolo");
     }
 
-    if let Some(tpl) = logic.templates.get_mut("TestTank") {
+    if let Some(tpl) = logic.definitions.templates.get_mut("TestTank") {
         attach_command_special_power(
             tpl,
             crate::command_system::SpecialPowerType::SpectreGunship,
@@ -298,29 +298,29 @@ fn spectre_orbit_skips_gattling_when_gunship_overhead() {
         .expect("enemy");
     {
         let e = logic.host_object_mut(enemy).expect("enemy");
-        e.health.current = 500.0;
-        e.health.maximum = 500.0;
-        e.template_mut().armor = 0.0;
+        e.active_body_ledger.health.current = 500.0;
+        e.active_body_ledger.health.maximum = 500.0;
+        e.template_mut().body.armor = 0.0;
     }
     {
         let c = logic.host_object_mut(caster).expect("caster");
         c.set_special_power_ready(true);
-        c.powers.special_power_cooldown_remaining = 0.0;
-        c.powers.special_power_cooldown = 10.0;
+        c.abilities.powers.special_power_cooldown_remaining = 0.0;
+        c.abilities.powers.special_power_cooldown = 10.0;
     }
 
     let mut ship_tpl = crate::game_logic::ThingTemplate::new(SPECTRE_GUNSHIP_TEMPLATE);
     ship_tpl.add_kind_of(KindOf::Aircraft).set_health(1000.0);
     logic
-        .templates
+        .definitions.templates
         .insert(SPECTRE_GUNSHIP_TEMPLATE.to_string(), ship_tpl);
     let ship = logic
         .create_object(SPECTRE_GUNSHIP_TEMPLATE, Team::USA, enemy_pos)
         .expect("gunship");
     {
         let g = logic.host_object_mut(ship).expect("gunship");
-        g.producer_id = Some(caster);
-        g.powers.spectre_gunship_update = Some(Box::new(HostSpectreGunshipUpdateData::initiate_at(enemy_pos)));
+        g.work.producer_id = Some(caster);
+        g.abilities.powers.spectre_gunship_update = Some(Box::new(HostSpectreGunshipUpdateData::initiate_at(enemy_pos)));
     }
     // Same parallel-batch isolation as the host-path spectre test above:
     // the damaging-strike shroud gate (ThePartitionManager ->
@@ -332,7 +332,7 @@ fn spectre_orbit_skips_gattling_when_gunship_overhead() {
         let shroud = gamelogic::system::shroud_manager::get_shroud_manager();
         let mut mgr = crate::lock_or_recover(&shroud);
         if !mgr.has_shroud_grid() {
-            mgr.init_shroud_grid(logic.bounds.world_width.max(1.0), logic.bounds.world_height.max(1.0));
+            mgr.init_shroud_grid(logic.battle.bounds.world_width.max(1.0), logic.battle.bounds.world_height.max(1.0));
         }
         mgr.do_shroud_reveal(
             &center,
@@ -353,8 +353,8 @@ fn spectre_orbit_skips_gattling_when_gunship_overhead() {
     });
     logic.process_commands();
 
-    let hp0 = logic.host_object(enemy).unwrap().health.current;
-    logic.frame = 90;
+    let hp0 = logic.host_object(enemy).unwrap().active_body_ledger.health.current;
+    logic.timing.frame = 90;
     let _ = logic.update_special_power_strikes();
 
     let bound = logic
@@ -370,7 +370,7 @@ fn spectre_orbit_skips_gattling_when_gunship_overhead() {
 
     let hp1 = logic
         .host_object(enemy)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     let dealt = hp0 - hp1;
     assert!(
@@ -386,7 +386,7 @@ fn spectre_gattling_skips_friendly_presenting_bomb_truck() {
     ensure_test_tank_template(&mut logic);
     ensure_test_bomb_truck_template(&mut logic);
     ensure_test_player_for_team(&mut logic, Team::USA);
-    if let Some(tpl) = logic.templates.get_mut("TestBombTruck") {
+    if let Some(tpl) = logic.definitions.templates.get_mut("TestBombTruck") {
         tpl.add_kind_of(KindOf::Disguiser);
     }
 
@@ -409,7 +409,7 @@ fn spectre_gattling_skips_friendly_presenting_bomb_truck() {
         truck.status.stealthed = true;
         truck.status.detected = false;
         truck.status.disguised = true;
-        truck.disguise.shown_team = Some(Team::USA);
+        truck.sensors.disguise.shown_team = Some(Team::USA);
     }
     {
         let truck = logic.host_object_mut(enemy_face).expect("enemy face");
@@ -417,7 +417,7 @@ fn spectre_gattling_skips_friendly_presenting_bomb_truck() {
         truck.status.stealthed = true;
         truck.status.detected = false;
         truck.status.disguised = true;
-        truck.disguise.shown_team = Some(Team::China);
+        truck.sensors.disguise.shown_team = Some(Team::China);
     }
 
     let viewer = logic.host_object(caster).and_then(|o| o.owner_player_id);
@@ -447,12 +447,12 @@ fn spectre_gattling_skips_friendly_presenting_bomb_truck() {
     // Live gattling tick must not apply damage to the friendly-presenting truck.
     {
         let truck = logic.host_object_mut(friend_face).expect("friend face hp");
-        truck.health.current = 200.0;
-        truck.health.maximum = 200.0;
-        truck.template_mut().armor = 0.0;
+        truck.active_body_ledger.health.current = 200.0;
+        truck.active_body_ledger.health.maximum = 200.0;
+        truck.template_mut().body.armor = 0.0;
     }
-    let hp0 = logic.host_object(friend_face).unwrap().health.current;
-    let strike_frame = logic.frame;
+    let hp0 = logic.host_object(friend_face).unwrap().active_body_ledger.health.current;
+    let strike_frame = logic.timing.frame;
     logic.special_power_strikes_mut().spawn_orbit_field(
         caster,
         Team::USA,
@@ -461,7 +461,7 @@ fn spectre_gattling_skips_friendly_presenting_bomb_truck() {
         1,
     );
     let _ = logic.update_special_power_strikes();
-    let hp1 = logic.host_object(friend_face).unwrap().health.current;
+    let hp1 = logic.host_object(friend_face).unwrap().active_body_ledger.health.current;
     assert_eq!(
         hp1, hp0,
         "friendly-presenting Bomb Truck must not take Spectre gattling"

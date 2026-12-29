@@ -789,7 +789,7 @@ use crate::lock_or_recover;
 impl CnCGameEngine {
     pub(super) fn open_native_skirmish(&mut self) -> Result<(), String> {
         let cache = self.ensure_receiving_map_cache();
-        native_skirmish::open(self.game_client.window_manager_owner_ref(), &cache);
+        native_skirmish::open(self.control.game_client.window_manager_owner_ref(), &cache);
         let catalogs = {
             let cache = lock_or_recover(&cache);
             [false, true].map(|system| {
@@ -807,7 +807,7 @@ impl CnCGameEngine {
                     .collect::<Vec<_>>()
             })
         };
-        let handle = self.game_client.skirmish_setup();
+        let handle = self.control.game_client.skirmish_setup();
         let (active, starting_cash, old_factions_only) = {
             let lobby = lock_or_recover(&handle);
             let active = [lobby.use_system_maps(), !lobby.use_system_maps()]
@@ -838,7 +838,7 @@ impl CnCGameEngine {
             active,
             browsing: None,
             library: MapLibrary::load(
-                self.gpui_menu
+                self.application.gpui_menu
                     .as_ref()
                     .and_then(|h| h.user_data_root.as_deref()),
             ),
@@ -853,16 +853,16 @@ impl CnCGameEngine {
         if let Some(map) = setup.map(active) {
             self.commit_native_map(map, active.system);
         }
-        self.gpui_menu.as_mut().ok_or("GPUI host closed")?.skirmish = Some(setup);
+        self.application.gpui_menu.as_mut().ok_or("GPUI host closed")?.skirmish = Some(setup);
         Ok(())
     }
 
     fn commit_native_map(&self, map: &Map, system: bool) {
         options::set_skirmish_menu_selected_map_on(
-            Some(self.game_client.window_manager_owner_ref()),
+            Some(self.control.game_client.window_manager_owner_ref()),
             map.path.clone(),
         );
-        let handle = self.game_client.skirmish_setup();
+        let handle = self.control.game_client.skirmish_setup();
         let mut setup = lock_or_recover(&handle);
         setup.set_use_system_maps(system);
         let lobby = setup.lobby_mut();
@@ -879,8 +879,8 @@ impl CnCGameEngine {
     }
 
     pub(super) fn native_skirmish_screen(&self) -> Option<MenuScreen> {
-        let setup = self.gpui_menu.as_ref()?.skirmish.as_ref()?;
-        let handle = self.game_client.skirmish_setup();
+        let setup = self.application.gpui_menu.as_ref()?.skirmish.as_ref()?;
+        let handle = self.control.game_client.skirmish_setup();
         let state = lock_or_recover(&handle);
         Some(setup.screen(state.lobby()))
     }
@@ -891,12 +891,12 @@ impl CnCGameEngine {
         action: &MenuAction,
         edits: &[MenuTextEdit],
     ) -> Result<bool, String> {
-        let Some(mut setup) = self.gpui_menu.as_mut().and_then(|h| h.skirmish.take()) else {
+        let Some(mut setup) = self.application.gpui_menu.as_mut().and_then(|h| h.skirmish.take()) else {
             return Ok(false);
         };
         let result = self.native_skirmish_action(&mut setup, layout, action, edits);
         if !matches!(result, Ok(true))
-            && let Some(host) = self.gpui_menu.as_mut()
+            && let Some(host) = self.application.gpui_menu.as_mut()
         {
             host.skirmish = Some(setup);
         }
@@ -938,7 +938,7 @@ impl CnCGameEngine {
                 }
                 MenuAction::Select { name, index } if name == MAPS || name == TOGGLE_FAVORITE => {
                     let root = self
-                        .gpui_menu
+                        .application.gpui_menu
                         .as_ref()
                         .and_then(|h| h.user_data_root.as_deref());
                     setup.select_row(gallery, *index, name == TOGGLE_FAVORITE, root);
@@ -950,7 +950,7 @@ impl CnCGameEngine {
         if layout != OPTIONS {
             return Ok(false);
         }
-        let handle = self.game_client.skirmish_setup();
+        let handle = self.control.game_client.skirmish_setup();
         let mut game = lock_or_recover(&handle);
         let lobby = game.lobby_mut();
         for edit in edits {
@@ -1050,7 +1050,7 @@ impl CnCGameEngine {
                     })? {
                         setup.library.record_start(map.id.clone());
                         let root = self
-                            .gpui_menu
+                            .application.gpui_menu
                             .as_ref()
                             .and_then(|h| h.user_data_root.as_deref());
                         if let Err(error) = setup.library.save(root) {

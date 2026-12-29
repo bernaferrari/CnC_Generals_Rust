@@ -8,7 +8,7 @@ use generals_sim::scripting::program::{
 use gamelogic::scripting::engine::ScriptEngine;
 
 fn attacking(owner: &mut GameLogic, unit: ObjectId, target: ObjectId) {
-    let frame = owner.frame;
+    let frame = owner.timing.frame;
     let (object, attack_events) = owner.host_object_and_attack_events_mut(unit).unwrap();
     object.set_target(
         Some(target),
@@ -21,7 +21,7 @@ fn attacking(owner: &mut GameLogic, unit: ObjectId, target: ObjectId) {
         frame,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    object.navigation.requested_destination = Some(Vec3::new(90.0, 0.0, 90.0));
+    object.motion.navigation.requested_destination = Some(Vec3::new(90.0, 0.0, 90.0));
 }
 fn roster(owner: &GameLogic, unit: ObjectId) -> u32 {
     let mut factory = owner.team_factory.lock().unwrap();
@@ -36,11 +36,11 @@ fn roster(owner: &GameLogic, unit: ObjectId) -> u32 {
 fn assert_idle(owner: &GameLogic, unit: ObjectId) {
     let object = owner.host_object(unit).unwrap();
     assert_eq!(object.ai_state(), AIState::Idle);
-    assert_eq!(object.target, None);
-    assert_eq!(object.navigation.requested_destination, None);
-    assert_eq!(object.navigation.formation_id, 19);
+    assert_eq!(object.targeting.target, None);
+    assert_eq!(object.motion.navigation.requested_destination, None);
+    assert_eq!(object.motion.navigation.formation_id, 19);
     assert_eq!(
-        object.locomotor.cur_locomotor_set.as_deref(),
+        object.motion.locomotor.cur_locomotor_set.as_deref(),
         Some("SET_PANIC")
     );
     assert_eq!(
@@ -49,7 +49,7 @@ fn assert_idle(owner: &GameLogic, unit: ObjectId) {
     );
 }
 fn run(engine: &ScriptEngine, owner: &mut GameLogic, action: &ScriptAction) {
-    let frame = owner.frame;
+    let frame = owner.timing.frame;
     engine.friend_execute_action_with_driver(
         action,
         None,
@@ -72,7 +72,7 @@ fn named_stop_preserves_group_and_locomotor_in_the_driving_owner() {
         ),
         1
     );
-    assert_eq!(owner.host_object(unit).unwrap().target, Some(target));
+    assert_eq!(owner.host_object(unit).unwrap().targeting.target, Some(target));
     assert_eq!(
         execute(
             &mut owner,
@@ -82,7 +82,7 @@ fn named_stop_preserves_group_and_locomotor_in_the_driving_owner() {
     );
     assert_idle(&owner, unit);
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().target,
+        peer.host_object(peer_unit).unwrap().targeting.target,
         Some(peer_target)
     );
     assert_eq!(
@@ -121,7 +121,7 @@ fn timed_guard_uses_idle_without_guard_or_peer_mutation() {
             None
         );
         assert_eq!(
-            peer.host_object(peer_unit).unwrap().target,
+            peer.host_object(peer_unit).unwrap().targeting.target,
             Some(peer_target)
         );
     }
@@ -151,7 +151,7 @@ fn missing_sequential_script_preserves_live_ai_then_valid_script_idles_before_ap
         ))
         .unwrap();
     run(&engine, &mut owner, &action);
-    assert_eq!(owner.host_object(unit).unwrap().target, Some(target));
+    assert_eq!(owner.host_object(unit).unwrap().targeting.target, Some(target));
     assert_eq!(
         owner.host_object(unit).unwrap().ai_state(),
         AIState::Attacking
@@ -173,7 +173,7 @@ fn missing_sequential_script_preserves_live_ai_then_valid_script_idles_before_ap
     );
     assert!(engine.has_active_sequential_script_for_team(team));
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().target,
+        peer.host_object(peer_unit).unwrap().targeting.target,
         Some(peer_target)
     );
     assert_eq!(

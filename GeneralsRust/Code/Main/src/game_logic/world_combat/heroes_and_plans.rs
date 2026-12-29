@@ -23,13 +23,13 @@ impl GameLogic {
     pub fn emergency_repairs(
         &self,
     ) -> &crate::game_logic::host_emergency_repair::HostEmergencyRepairRegistry {
-        &self.tactical_powers.emergency_repairs
+        &self.special_ops.tactical_powers.emergency_repairs
     }
 
     #[cfg(test)]
     /// Host Cleanup Area residual registry (activate + honesty).
     pub fn cleanup_areas(&self) -> &crate::game_logic::host_cleanup_area::HostCleanupAreaRegistry {
-        &self.tactical_powers.cleanup_areas
+        &self.special_ops.tactical_powers.cleanup_areas
     }
 
     #[cfg(test)]
@@ -37,6 +37,6 @@ impl GameLogic {
     pub fn gps_scramblers(
         &self,
     ) -> &crate::game_logic::host_gps_scrambler::HostGpsScramblerRegistry {
-        &self.tactical_powers.gps_scramblers
+        &self.special_ops.tactical_powers.gps_scramblers
     }
 }

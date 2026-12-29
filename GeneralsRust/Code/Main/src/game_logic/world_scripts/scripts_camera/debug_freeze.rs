@@ -103,7 +103,7 @@ impl GameLogic {
         interpreter: Option<&ScriptInterpreter>,
     ) -> generals_sim::GameLogicResult<crate::presentation_frame::follow::FollowAdmission> {
         let resolved = self
-            .session_view
+            .view.session_view
             .scripted
             .camera_follow_target
             .is_some_and(|id| observed_id == Some(id) && facts.is_some_and(|facts| facts.id == id));
@@ -112,7 +112,7 @@ impl GameLogic {
         } else {
             false
         };
-        self.session_view
+        self.view.session_view
             .admit_camera_follow(observed_id, facts, partition_cell_size, record_previous)
             .map_err(|error| generals_sim::GameLogicError::Configuration(error.into()))
     }

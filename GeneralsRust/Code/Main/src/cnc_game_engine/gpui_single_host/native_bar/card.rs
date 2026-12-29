@@ -173,10 +173,10 @@ pub(super) fn site(
     cx: &mut Context<GeneralsGpuiHostView>,
 ) -> gpui::Div {
     let BuilderSite { target, template, progress, rewind } = site;
-    let epoch = engine.host_direct_visual_world_epoch;
+    let epoch = engine.render.host_direct_visual_world_epoch;
     let label = engine.hud_template_label(&template);
     let key = engine.last_presentation_frame.as_ref()
-        .and_then(|frame| frame.hud_templates.get(&template))
+        .and_then(|frame| frame.hud.hud_templates.get(&template))
         .and_then(|t| t.image.clone());
     let (hp, max) = engine.presentation_ro(builder)
         .map_or((0., 0.), |o| (o.health_current.max(0.), o.health_max));
@@ -209,7 +209,7 @@ pub(super) fn site(
                     .child("Cancel")
                     .on_click(cx.listener(move |view, _, _, cx| {
                         if let Some(e) = view.engine.as_mut()
-                            && e.host_direct_visual_world_epoch == epoch
+                            && e.render.host_direct_visual_world_epoch == epoch
                         {
                             e.cancel_builder_site(builder, target);
                             view.cancelled_site = Some(CancelledSite::new(epoch, builder, target, template.clone(), progress));
@@ -235,7 +235,7 @@ pub(super) fn production(
             .map(|run| {
                 let item = &object.production.queue[run.start];
                 (
-                    QueueSlot::read(engine.host_direct_visual_world_epoch, object, run.end - 1),
+                    QueueSlot::read(engine.render.host_direct_visual_world_epoch, object, run.end - 1),
                     item.is_upgrade,
                     engine.hud_template_label(&item.template_name),
                     engine.production_cameo(item),

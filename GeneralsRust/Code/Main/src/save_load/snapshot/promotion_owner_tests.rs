@@ -34,7 +34,7 @@ fn encoded_restore_rebinds_body_promotion_cue_from_actual_receiving_catalog() {
         .create_object_for_player("SavedPromotionUnit", 2, Vec3::ZERO)
         .unwrap();
     assert_eq!(
-        source.objects[&id].thing().template.sound_promoted[0].as_deref(),
+        source.objects[&id].thing().template.audio.sound_promoted[0].as_deref(),
         Some("ForeignBodyCue")
     );
     let builder = SnapshotBuilder::new();
@@ -44,7 +44,7 @@ fn encoded_restore_rebinds_body_promotion_cue_from_actual_receiving_catalog() {
     let mut receiving = promotion_catalog_world("ReceivingBodyCue");
     // No templates inserted or copied: restoration must resolve actual private content.
     assert_eq!(
-        receiving.templates["SavedPromotionUnit"].sound_promoted[0].as_deref(),
+        receiving.definitions.templates["SavedPromotionUnit"].audio.sound_promoted[0].as_deref(),
         Some("ReceivingBodyCue")
     );
     builder
@@ -52,7 +52,7 @@ fn encoded_restore_rebinds_body_promotion_cue_from_actual_receiving_catalog() {
         .unwrap();
     assert!(receiving.queued_audio_events.is_empty(), "restore is inert");
     assert_eq!(
-        receiving.objects[&id].thing().template.sound_promoted[0].as_deref(),
+        receiving.objects[&id].thing().template.audio.sound_promoted[0].as_deref(),
         Some("ReceivingBodyCue")
     );
     receiving.award_experience(id, 60.0);
@@ -62,7 +62,7 @@ fn encoded_restore_rebinds_body_promotion_cue_from_actual_receiving_catalog() {
         .map(|event| event.event_type.as_str())
         .collect::<Vec<_>>();
     assert_eq!(names, vec!["ReceivingBodyCue", "ReceivingMisc"]);
-    assert_eq!(receiving.session_view.world_animations.births().count(), 1);
+    assert_eq!(receiving.view.session_view.world_animations.births().count(), 1);
     assert!(source.queued_audio_events.is_empty());
 }
 
@@ -82,7 +82,7 @@ fn restore_without_camera_record_clears_receiving_transient_animations() {
         .create_object_for_player("SavedPromotionUnit", 2, Vec3::ZERO)
         .unwrap();
     receiving.award_experience(old, 60.0);
-    assert_eq!(receiving.session_view.world_animations.births().count(), 1);
+    assert_eq!(receiving.view.session_view.world_animations.births().count(), 1);
     let mut peer = promotion_catalog_world("PeerBodyCue");
     let peer_id = peer
         .create_object_for_player("SavedPromotionUnit", 2, Vec3::ZERO)
@@ -92,24 +92,24 @@ fn restore_without_camera_record_clears_receiving_transient_animations() {
         .restore_from_snapshot(&decoded, &mut receiving)
         .unwrap();
     assert_eq!(
-        receiving.session_view.world_animations.births().count(),
+        receiving.view.session_view.world_animations.births().count(),
         0,
         "all successful restores clear nonserialized UI births, even without camera continuation"
     );
     assert!(receiving.queued_audio_events.is_empty());
-    assert_eq!(peer.session_view.world_animations.births().count(), 1);
+    assert_eq!(peer.view.session_view.world_animations.births().count(), 1);
 }
 
 #[test]
 fn direct_restore_preflight_failure_preserves_promotion_birth_audio_and_peer() {
     let mut receiving = promotion_catalog_world("ReceivingBodyCue");
-    receiving.frame = 77;
+    receiving.timing.frame = 77;
     let id = receiving
         .create_object_for_player("SavedPromotionUnit", 2, Vec3::new(3.0, 0.0, 7.0))
         .unwrap();
     receiving.award_experience(id, 60.0);
     let mut peer = promotion_catalog_world("PeerBodyCue");
-    peer.frame = 91;
+    peer.timing.frame = 91;
     let peer_id = peer
         .create_object_for_player("SavedPromotionUnit", 2, Vec3::new(9.0, 0.0, 4.0))
         .unwrap();
@@ -121,9 +121,9 @@ fn direct_restore_preflight_failure_preserves_promotion_birth_audio_and_peer() {
     let observe = |world: &GameLogic| {
         let object = &world.objects[&id];
         (
-            world.frame,
+            world.timing.frame,
             world
-                .session_view
+                .view.session_view
                 .world_animations
                 .births()
                 .cloned()
@@ -143,10 +143,10 @@ fn direct_restore_preflight_failure_preserves_promotion_birth_audio_and_peer() {
                     )
                 })
                 .collect::<Vec<_>>(),
-            object.experience.current,
-            object.experience.level,
-            object.health.current,
-            object.health.maximum,
+            object.veterancy.experience.current,
+            object.veterancy.experience.level,
+            object.active_body_ledger.health.current,
+            object.active_body_ledger.health.maximum,
         )
     };
     let receiving_before = observe(&receiving);

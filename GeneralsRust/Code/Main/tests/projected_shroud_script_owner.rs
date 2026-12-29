@@ -10,8 +10,8 @@ fn projected_shroud_enable_disable_border_override_is_frozen() {
     let hooks = MissionScriptHooks::new();
     let peer = MissionScriptHooks::new();
     let mut global = game_engine::common::global_data::GlobalData::default();
-    global.shroud_alpha = 37;
-    global.clear_alpha = 211;
+    global.hud.shroud_alpha = 37;
+    global.hud.clear_alpha = 211;
     let grid = PresentationFowGrid::fully_visible(3, 2, 10.0);
     let handler = MissionScriptActionHandler::new(hooks.clone());
 
@@ -19,7 +19,7 @@ fn projected_shroud_enable_disable_border_override_is_frozen() {
     // receiving script hook. Freeze its override into the complete padded R8
     // allocation before later script state can change.
     handler
-        .set_border_shroud_level(global.clear_alpha)
+        .set_border_shroud_level(global.hud.clear_alpha)
         .expect("DisableBorderShroud display handoff");
     let level = hooks.drain_border_shroud_levels();
     assert_eq!(level, [211]);
@@ -38,7 +38,7 @@ fn projected_shroud_enable_disable_border_override_is_frozen() {
     // C++ EnableBorderShroud sends ShroudAlpha.  A fresh snapshot sees the
     // new border while the prior presentation frame stays fully frozen.
     handler
-        .set_border_shroud_level(global.shroud_alpha)
+        .set_border_shroud_level(global.hud.shroud_alpha)
         .expect("EnableBorderShroud display handoff");
     let level = hooks.drain_border_shroud_levels();
     assert_eq!(level, [37]);

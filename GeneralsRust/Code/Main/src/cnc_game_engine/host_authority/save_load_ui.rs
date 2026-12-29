@@ -6,10 +6,10 @@ use crate::lock_or_recover;
 impl CnCGameEngine {
     #[cfg(feature = "game_client")]
     pub(super) fn admit_pending_native_terrain_trees(&mut self) {
-        let (mut poses, terrain) = self.render_pipeline.borrow_native_installed_poses_and_terrain();
+        let (mut poses, terrain) = self.render.render_pipeline.borrow_native_installed_poses_and_terrain();
         if let Some(terrain) = terrain {
             let mut random = super::super::native_frame_receiver::ReceivingTreeRandom(
-                &mut self.game_logic.session_view.client_random,
+                &mut self.game_logic.view.session_view.client_random,
             );
             poses.admit_pending_native_trees(terrain, &mut random);
         }
@@ -23,7 +23,7 @@ impl CnCGameEngine {
         self.acquire_host_world("save game")?;
         #[cfg(not(target_arch = "wasm32"))]
         self.finish_pending_checkpoint();
-        let save_path = self.save_file_manager.get_save_path(slot);
+        let save_path = self.saves.save_file_manager.get_save_path(slot);
         let result = self.capture_host_save(slot, save_info)
             .and_then(|save| save.write().map_err(|error| error.to_string()));
         // C++ GameState::saveGame (GameState.cpp:547-597): HUD
@@ -48,7 +48,7 @@ impl CnCGameEngine {
         // DrawEvents marks chirps once before saving. Rendering sends immutable
         // receipts; admit them to this session before serializing soundPlayed.
         #[cfg(feature = "game_client")]
-        if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+        if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             super::super::run_loop::admit_radar_presentations(
                 &mut self.game_logic,
                 ui.take_radar_acknowledgments(),
@@ -64,15 +64,15 @@ impl CnCGameEngine {
         // is renderer-local and immutable here; an empty/unresolved cache is
         // intentionally a valid fail-closed companion.
         let camera = crate::save_load::snapshot::CameraPersist {
-            angle: self.game_logic.session_view.camera.camera_yaw_radians,
+            angle: self.game_logic.view.session_view.camera.camera_yaw_radians,
             position: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_position
                 .to_array(),
-            target: self.game_logic.session_view.target.to_array(),
-            zoom: self.game_logic.session_view.camera.camera_zoom,
+            target: self.game_logic.view.session_view.target.to_array(),
+            zoom: self.game_logic.view.session_view.camera.camera_zoom,
         };
         let client_save = crate::save_load::snapshot::ClientSaveState {
             camera: Some(camera),
@@ -80,19 +80,19 @@ impl CnCGameEngine {
             control_groups: None,
         };
         let visual_world = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
-            &self.game_logic.world_services,
+            &self.game_logic.services.world_services,
         ));
         let client_drawables = self
-            .render_pipeline
+            .render.render_pipeline
             .capture_client_drawable_snapshot(&visual_world);
         let request = crate::save_load::SaveRequest::new(slot, &self.game_logic, save_info)
             .with_client_drawables(client_drawables)
             .with_session_state(client_save);
         #[cfg(feature = "game_client")]
         let request = request
-            .with_client(&mut self.game_client)
-            .with_terrain(self.render_pipeline.native_terrain());
-        self.save_file_manager.capture_save(request).map_err(|error| error.to_string())
+            .with_client(&mut self.control.game_client)
+            .with_terrain(self.render.render_pipeline.native_terrain());
+        self.saves.save_file_manager.capture_save(request).map_err(|error| error.to_string())
     }
 
     #[cfg(feature = "game_client")]
@@ -106,7 +106,7 @@ impl CnCGameEngine {
         }
         #[cfg(not(target_arch = "wasm32"))]
         self.finish_pending_checkpoint();
-        let (path, result) = self.save_file_manager.save_campaign_checkpoint(
+        let (path, result) = self.saves.save_file_manager.save_campaign_checkpoint(
             &checkpoint.next_map,
             &checkpoint.description,
             &checkpoint.state,
@@ -129,7 +129,7 @@ impl CnCGameEngine {
         match result {
             Ok(()) => {
                 let message = self.receiving_game_text("GUI:GameSaveComplete").0;
-                self.game_client
+                self.control.game_client
                     .push_hud_message_at(message, self.game_logic.get_frame());
             }
             Err(_) => {
@@ -140,13 +140,13 @@ impl CnCGameEngine {
                 } else {
                     format!("{template} {filepath}")
                 };
-                if self.game_client.host_presents_startup() {
-                    self.game_client.push_hud_message_at(body, self.game_logic.get_frame());
+                if self.control.game_client.host_presents_startup() {
+                    self.control.game_client.push_hud_message_at(body, self.game_logic.get_frame());
                     return;
                 }
                 let title = self.receiving_game_text("GUI:Error").0;
                 let facts = self.receiving_menu_world_facts();
-                self.game_client
+                self.control.game_client
                     .with_window_event_effects(Some(facts), |effects| {
                         effects.with_manager(|manager, effects| {
                             game_client::gui::message_box_ok(&title, &body, None, manager, effects)
@@ -185,7 +185,7 @@ impl CnCGameEngine {
         #[cfg(not(target_arch = "wasm32"))]
         self.finish_pending_checkpoint();
         let save_info = self
-            .save_file_manager
+            .saves.save_file_manager
             .get_save_info(slot)
             .map_err(|err| HostLoadFailure::Staging(format!("{err}")))?;
         if save_info.save_type == SaveFileType::Mission {
@@ -194,16 +194,16 @@ impl CnCGameEngine {
                 .map_err(HostLoadFailure::Staging);
         }
         let campaign_context = self
-            .campaign_manager
+            .transition.campaign_manager
             .map_context_for(&save_info.map_name)
-            .with_base_victory_rules(Arc::clone(&self.map_victory_rules));
+            .with_base_victory_rules(Arc::clone(&self.transition.map_victory_rules));
 
         // Keep the current world untouched until the save metadata, exact map,
         // and snapshot all restore successfully in a staging world.
         // CHUNK_Campaign stays with the staged archive; apply only after commit so
         // a failed load cannot leave half-applied campaign on the live match
         // (C++ GameState.cpp:695-712 clearGameData).
-        self.rejected_native_worlds
+        self.transition.rejected_native_worlds
             .validate_admission()
             .map_err(HostLoadFailure::Staging)?;
         let active_mode = self.game_logic.game_mode();
@@ -218,17 +218,17 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         let mut attempt = candidate
             .attempt(
-                self.render_pipeline.borrow_native_draw_services(),
-                &mut self.graphics_system,
+                self.render.render_pipeline.borrow_native_draw_services(),
+                &mut self.render.graphics_system,
                 self.current_player_id,
                 super::super::native_view_effects::receiving_native_drawable_policy_for(&self.game_logic),
                 &mut retirement,
-                super::super::map_native_admission::receiving_candidate_audio(&self.subsystem_manager),
+                super::super::map_native_admission::receiving_candidate_audio(&self.application.subsystem_manager),
             )
             .map_err(HostLoadFailure::Staging)?
-            .with_pristine_bones(self.application_assets.as_ref());
+            .with_pristine_bones(self.application.application_assets.as_ref());
         let result = Self::stage_saved_world_for_restore(
-            &mut self.save_file_manager,
+            &mut self.saves.save_file_manager,
             slot,
             active_mode,
             campaign_context,
@@ -262,7 +262,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         if let Some(state) = staged.campaign_state.as_ref() {
             if let Err(reason) = self
-                .game_client
+                .control.game_client
                 .campaign_manager()
                 .validate_logic_chunk_state(state)
             {
@@ -296,11 +296,11 @@ impl CnCGameEngine {
         self.host_replace_staged_restore_world(staged, entry)?;
         #[cfg(feature = "game_client")]
         {
-            let source = self.game_logic.map_load.map_definition_source.as_deref()
+            let source = self.game_logic.scenario.map_load.map_definition_source.as_deref()
                 .unwrap_or_else(|| self.game_logic.get_current_map_name());
             let contents = self.game_logic.read_receiving_map_text(source);
             game_client::core::GameClient::admit_map_text_to_store_from_contents(
-                self.game_client.game_text_store(),
+                self.control.game_client.game_text_store(),
                 contents.as_deref(),
             );
         }
@@ -317,7 +317,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         {
             #[cfg(gpui_menu_native)]
-            let save_path = if self.gpui_menu.as_ref().is_some_and(|host| host.restore.is_some()) {
+            let save_path = if self.application.gpui_menu.as_ref().is_some_and(|host| host.restore.is_some()) {
                 save_path.file_name().map(std::path::Path::new).unwrap_or(save_path)
             } else {
                 save_path
@@ -327,7 +327,7 @@ impl CnCGameEngine {
                 self.receiving_game_text(key).0
             });
             let facts = self.receiving_menu_world_facts();
-            self.game_client
+            self.control.game_client
                 .with_window_event_effects(Some(facts), |effects| {
                     effects.with_manager(|manager, effects| {
                         game_client::gui::message_box_ok(&title, &body, None, manager, effects)
@@ -348,14 +348,14 @@ impl CnCGameEngine {
     ) -> Result<SaveGameInfo, String> {
         // Listing metadata can be intact even when the campaign payload is
         // corrupt. Admit map and progress together before touching the match.
-        let (mut save_info, state) = self.save_file_manager.read_mission_checkpoint(slot)
+        let (mut save_info, state) = self.saves.save_file_manager.read_mission_checkpoint(slot)
             .map_err(|err| format!("Cannot read mission checkpoint '{slot}': {err}"))?;
         #[cfg(not(feature = "game_client"))]
         if crate::save_load::campaign_state_requires_owner(&state) {
             return Err("mission campaign save requires a receiving campaign owner".into());
         }
         #[cfg(feature = "game_client")]
-        self.game_client
+        self.control.game_client
             .campaign_manager()
             .validate_logic_chunk_state(&state)?;
         save_info.difficulty = match state.difficulty {
@@ -370,20 +370,20 @@ impl CnCGameEngine {
         let is_campaign_session = crate::save_load::campaign_state_requires_owner(&state);
         let is_challenge_session = state.is_challenge;
         #[cfg(feature = "game_client")]
-        self.game_client
+        self.control.game_client
             .campaign_manager_mut()
             .apply_logic_chunk_state(state);
         #[cfg(feature = "game_client")]
         {
             self.game_logic.seed_fx_random(0);
-            self.game_client
+            self.control.game_client
                 .particle_systems_mut()
                 .seed_presentation_random(0);
         }
         self.host_game_logic_mut().set_logic_random_seed(0);
         {
             let mut global = game_engine::common::global_data::write();
-            global.pending_file = save_info.map_name.clone();
+            global.files.pending_file = save_info.map_name.clone();
         }
         let difficulty = match save_info.difficulty {
             GameDifficulty::Easy => 0,
@@ -393,7 +393,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         {
             let msg = self
-                .game_client
+                .control.game_client
                 .message_stream_mut()
                 .append_message(game_engine::common::message_stream::GameMessageType::NewGame);
             msg.append_integer_argument(0);
@@ -485,7 +485,7 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn quick_load_from_hotkey(&mut self, source: &str) {
-        let restore_screen = match self.current_state {
+        let restore_screen = match self.transition.current_state {
             GameState::Paused => Some(Screen::PauseMenu),
             GameState::InGame => Some(Screen::GameHUD),
             _ => None,
@@ -497,22 +497,22 @@ impl CnCGameEngine {
                 "{} ignored: quick load is only available in single-player or skirmish (mode={:?})",
                 source, mode
             );
-            if self.ui_manager.current_screen() == Some(Screen::Loading) {
+            if self.control.ui_manager.current_screen() == Some(Screen::Loading) {
                 if let Some(screen) = restore_screen {
-                    self.ui_manager.transition_to_screen(screen);
+                    self.control.ui_manager.transition_to_screen(screen);
                 }
             }
             return;
         }
 
-        if !self.save_file_manager.save_exists("quicksave") {
+        if !self.saves.save_file_manager.save_exists("quicksave") {
             warn!(
                 "{} requested quick load, but no 'quicksave' slot exists",
                 source
             );
-            if self.ui_manager.current_screen() == Some(Screen::Loading) {
+            if self.control.ui_manager.current_screen() == Some(Screen::Loading) {
                 if let Some(screen) = restore_screen {
-                    self.ui_manager.transition_to_screen(screen);
+                    self.control.ui_manager.transition_to_screen(screen);
                 }
             }
             return;
@@ -564,7 +564,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn default_ui_save_description(&mut self, map_name: &str) -> String {
         #[cfg(feature = "game_client")]
         let campaign_state = Some(
-            self.game_client
+            self.control.game_client
                 .campaign_manager()
                 .capture_logic_chunk_state(),
         );
@@ -614,7 +614,7 @@ impl CnCGameEngine {
             self.transition_to_state(GameState::Exiting)?;
             return Err(err);
         }
-        if committed && self.rejected_native_worlds.validate_admission().is_err() {
+        if committed && self.transition.rejected_native_worlds.validate_admission().is_err() {
             // Detached failed owners prohibit subsystem reset too. A staging
             // rejection may preserve its healthy old world; after committed
             // failure that rollback is no longer guaranteed.
@@ -631,14 +631,14 @@ impl CnCGameEngine {
             self.return_to_main_menu_after_match()?;
         } else {
             let return_state = Self::staged_load_failure_return_state(prior_state);
-            if self.current_state != return_state {
+            if self.transition.current_state != return_state {
                 self.transition_to_state(return_state)?;
             }
         }
         // C++ GameState.cpp:695-712 resets the engine before showing
         // GUI:ErrorLoadingGame. A committed failure's menu teardown
         // would otherwise destroy a dialog created beforehand.
-        let save_path = self.save_file_manager.get_save_path(slot);
+        let save_path = self.saves.save_file_manager.get_save_path(slot);
         self.surface_load_game_ui_feedback(&save_path);
         Err(err)
     }
@@ -653,22 +653,22 @@ impl CnCGameEngine {
 
         // Detached archive/map validation leaves the live UI and mixer in
         // place. The accepted swap chooses the loading screen from the save.
-        let prior_state = self.current_state;
+        let prior_state = self.transition.current_state;
 
         // Headless host: skip load-screen SFX / GPU rebinds that block the
         // control loop for many seconds after snapshot restore.
-        let headless_host = self.runtime_host_headless;
+        let headless_host = self.host.headless;
 
         match self.host_try_load_game_authority(slot, SaveLoadEntry::UserInterface) {
             Ok(save_info) => {
-                self.autosave_clock.resumed(&self.save_file_manager.get_save_path(slot));
+                self.saves.autosave_clock.resumed(&self.saves.save_file_manager.get_save_path(slot));
                 // A camera continuation includes the physical keys held at
                 // capture (e.g. Ctrl+S). Their releases belong to the old
                 // session. Only live UI loads discard that keyboard state.
                 if !headless_host {
                     self.release_gameplay_keys();
                 }
-                if self.pending_match_start.is_some() {
+                if self.transition.pending_match_start.is_some() {
                     // Mission save posted MSG_NEW_GAME and parked startNewGame.
                     // Stay on Loading so complete_parked_match_start loads the
                     // next map clean instead of installing a mid-world snapshot.
@@ -695,34 +695,34 @@ impl CnCGameEngine {
                 // point and preserve the prior active world instead.
                 let loaded_match_mode = self.game_logic.game_mode();
                 self.host_clear_match();
-                self.host_match_game_mode = Some(loaded_match_mode);
-                self.host_match_map_name = Some(loaded_map_name.clone());
+                self.match_view.game_mode = Some(loaded_match_mode);
+                self.match_view.map_name = Some(loaded_map_name.clone());
                 if !loaded_map_name.trim().is_empty() {
-                    self.application_map_fallback = Some(loaded_map_name.clone());
+                    self.transition.application_map_fallback = Some(loaded_map_name.clone());
                 }
                 self.last_presentation_frame = None;
-                self.last_tick_meta = None;
-                self.sim_feedback.clear();
-                self.last_ui_state = None;
-                self.render_pipeline.set_presentation_frame(None);
+                self.simulation.last_tick_meta = None;
+                self.simulation.sim_feedback.clear();
+                self.control.last_ui_state = None;
+                self.render.render_pipeline.set_presentation_frame(None);
 
                 self.host_set_paused(false);
-                self.match_over = false;
-                self.victory_summary = None;
-                self.selected_objects.clear();
+                self.outcome.match_over = false;
+                self.outcome.victory_summary = None;
+                self.selection.selected_objects.clear();
 
                 if !headless_host {
                     // Seed presentation env then apply presentation-only heightmap/skybox hints.
                     // Seed presentation env then apply presentation-only hints.
                     self.ensure_presentation_env_seeded()?;
-                    Self::apply_heightmap_hint(&mut self.render_pipeline);
-                    Self::apply_skybox_hint(&mut self.render_pipeline);
+                    Self::apply_heightmap_hint(&mut self.render.render_pipeline);
+                    Self::apply_skybox_hint(&mut self.render.render_pipeline);
                     self.ensure_presentation_env_seeded()?;
                     Self::sync_render_terrain_visual(
                         &mut self.game_logic,
-                        &mut self.render_pipeline,
-                        &self.graphics_system,
-                        &self.application_assets,
+                        &mut self.render.render_pipeline,
+                        &self.render.graphics_system,
+                        &self.application.application_assets,
                         loaded_map_name.as_str(),
                     );
                     if let Err(err) = self.reinitialize_minimap_renderer() {
@@ -732,7 +732,7 @@ impl CnCGameEngine {
                         );
                     }
                     self.ensure_presentation_env_seeded()?;
-                    Self::apply_map_lighting(&mut self.graphics_system, &mut self.render_pipeline);
+                    Self::apply_map_lighting(&mut self.render.graphics_system, &mut self.render.render_pipeline);
                 }
 
                 // Seed presentation before first InGame render (units/HUD identity).

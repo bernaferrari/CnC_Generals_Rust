@@ -6,7 +6,7 @@ impl GameLogic {
     pub fn baikonur_launches(
         &self,
     ) -> &crate::game_logic::host_baikonur_launch::HostBaikonurLaunchRegistry {
-        &self.tactical_powers.baikonur_launches
+        &self.special_ops.tactical_powers.baikonur_launches
     }
 
     /// C++ BaikonurLaunchPower::doSpecialPower residual — DOOR_1_OPENING on tower.
@@ -21,7 +21,7 @@ impl GameLogic {
         let bit = door_1_opening_model_bit();
         obj.model_condition_bits |= 1u128 << bit;
         obj.refresh_model_condition_bits();
-        self.tactical_powers.baikonur_launches.record_launch_door();
+        self.special_ops.tactical_powers.baikonur_launches.record_launch_door();
         true
     }
 
@@ -60,11 +60,11 @@ impl GameLogic {
         }
         let team = src.team;
         // Ensure detonation template exists.
-        if !self.templates.contains_key(BAIKONUR_DETONATION_OBJECT) {
+        if !self.definitions.templates.contains_key(BAIKONUR_DETONATION_OBJECT) {
             let mut t = crate::game_logic::ThingTemplate::new(BAIKONUR_DETONATION_OBJECT);
             t.set_health(1.0);
             t.add_kind_of(crate::game_logic::KindOf::Immobile);
-            self.templates
+            self.definitions.templates
                 .insert(BAIKONUR_DETONATION_OBJECT.to_string(), t);
         }
         let det_id = match self.create_object_with_script_effects(
@@ -81,18 +81,18 @@ impl GameLogic {
         #[cfg(feature = "game_client")]
         {
             let player = self.local_player_id();
-            let frame = self.frame;
-            let receiver = &mut self.special_power_strikes;
+            let frame = self.timing.frame;
+            let receiver = &mut self.special_ops.special_power_strikes;
             Self::with_object_fx_services(
-                &mut self.session_view,
+                &mut self.view.session_view,
                 &mut self.queued_audio_events,
                 player,
-                self.world_services.shroud(),
+                self.services.world_services.shroud(),
                 presentation_effects,
                 &fx_operation_environment,
-                self.world_services.terrain(),
+                self.services.world_services.terrain(),
                 &self.pathfinding_system.grid,
-                &self.logic_random,
+                &self.timing.logic_random,
                 |view| {
                     receiver.spawn_neutron_slow_death_field_with_view(
                         det_id, team, location, frame, 0, view,
@@ -110,14 +110,14 @@ impl GameLogic {
         #[cfg(feature = "game_client")]
         let fx_operation_environment = self.observe_object_fx_environment();
         if let Some(d) = self.objects.get_mut(&det_id) {
-            d.death_effects.pending_death_fx = Some(BAIKONUR_NUKE_FX.to_string());
+            d.life.death_effects.pending_death_fx = Some(BAIKONUR_NUKE_FX.to_string());
             // Lifetime 0 residual — mark for quick completion after blasts.
             d.ensure_lifetime_update_with_hulk_override(
-                self.frame,
-                self.draw_effects.native_hulk_max_lifetime_override,
+                self.timing.frame,
+                self.view.draw_effects.native_hulk_max_lifetime_override,
             );
         }
-        self.tactical_powers.baikonur_launches
+        self.special_ops.tactical_powers.baikonur_launches
             .record_detonation(location.x, location.z);
         // Queue audio.
         self.queue_audio_event(
@@ -201,7 +201,7 @@ impl GameLogic {
     ) -> bool {
         use crate::game_logic::host_emp_pulse::EMP_PULSE_ACTIVATE_AUDIO;
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let spheroid_id = if let Some(pid) = caster_id {
             self.spawn_emp_pulse_spheroid_with_effects(location, pid, presentation_effects)
         } else {
@@ -213,7 +213,7 @@ impl GameLogic {
         if let Some(sid) = spheroid_id
             && !self.objects.get(&sid).is_some_and(Object::has_native_emp_update)
         {
-            self.tactical_powers.emp_pulses
+            self.special_ops.tactical_powers.emp_pulses
                 .begin_spheroid(sid, player_id, location, caster_id, frame);
         }
 
@@ -222,7 +222,7 @@ impl GameLogic {
                 .with_position(location)
                 .with_priority(180),
         );
-        let _ = self.combat_particles.spawn(
+        let _ = self.weapons.combat_particles.spawn(
             CombatParticleKind::WeaponImpact,
             location,
             frame,
@@ -264,7 +264,7 @@ impl GameLogic {
             should_emp_kill_airborne, should_emp_skip_hardened_airborne,
         };
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let until = frame.saturating_add(EMP_PULSE_DISABLED_DURATION_FRAMES);
         self.surface_impact(location, HOST_EMP_PULSE_RADIUS,
             crate::game_logic::combat::DamageType::EMP, 160., false, Default::default());
@@ -277,7 +277,7 @@ impl GameLogic {
                     return None;
                 }
                 // C++ EMPUpdate.cpp:192 — skip the spheroid (`object`), not caster_id.
-                if obj.area_effect.emp_pulse_spheroid {
+                if obj.effects.area_effect.emp_pulse_spheroid {
                     return None;
                 }
                 let pos = obj.get_position();
@@ -285,7 +285,7 @@ impl GameLogic {
                     obj.thing().geometry.radius,
                     obj.thing().geometry.bounds_min,
                     obj.thing().geometry.bounds_max,
-                    obj.selection_radius,
+                    obj.display.selection_radius,
                 );
                 if !in_emp_pulse_radius_from_bounding_sphere_3d(
                     location,
@@ -384,8 +384,8 @@ impl GameLogic {
             );
         }
 
-        let pulse_id = self.tactical_powers.emp_pulses.alloc_id();
-        self.tactical_powers.emp_pulses.record_activation(HostEmpPulse {
+        let pulse_id = self.special_ops.tactical_powers.emp_pulses.alloc_id();
+        self.special_ops.tactical_powers.emp_pulses.record_activation(HostEmpPulse {
             id: pulse_id,
             player_id,
             location,
@@ -403,26 +403,26 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let now = self.frame;
-        self.tactical_powers.emp_pulses.tick_spheroids(now);
+        let now = self.timing.frame;
+        self.special_ops.tactical_powers.emp_pulses.tick_spheroids(now);
         let visual: Vec<(ObjectId, f32)> = self
-            .tactical_powers.emp_pulses
+            .special_ops.tactical_powers.emp_pulses
             .spheroids()
             .iter()
             .map(|s| (s.id, s.current_scale))
             .collect();
         for (id, scale) in visual {
             if let Some(o) = self.objects.get_mut(&id) {
-                if o.area_effect.emp_pulse_spheroid {
+                if o.effects.area_effect.emp_pulse_spheroid {
                     // EMPUpdate.cpp:120-121 changes Drawable scale, not physical geometry.
-                    o.appearance.drawable_instance_scale = scale;
-                    o.visuals.visual_draw_state_revision = o.visuals.visual_draw_state_revision.wrapping_add(1);
+                    o.display.appearance.drawable_instance_scale = scale;
+                    o.display.visuals.visual_draw_state_revision = o.display.visuals.visual_draw_state_revision.wrapping_add(1);
                 }
             }
         }
-        let due = self.tactical_powers.emp_pulses.due_disable_spheroids(now);
+        let due = self.special_ops.tactical_powers.emp_pulses.due_disable_spheroids(now);
         for sph in due {
-            self.tactical_powers.emp_pulses.mark_disable_applied(sph.id);
+            self.special_ops.tactical_powers.emp_pulses.mark_disable_applied(sph.id);
             let _ = self.apply_emp_pulse_disable_field_at_with_effects(
                 sph.player_id,
                 sph.location,
@@ -435,12 +435,12 @@ impl GameLogic {
     #[cfg(test)]
     /// Host China Frenzy ("Rage") residual registry (activate + counters).
     pub fn frenzies(&self) -> &crate::game_logic::host_frenzy::HostFrenzyRegistry {
-        &self.tactical_powers.frenzies
+        &self.special_ops.tactical_powers.frenzies
     }
 
     /// Host USA Strategy Center battle-plan residual registry (select + honesty).
     pub fn battle_plans(&self) -> &crate::game_logic::host_strategy_center::HostBattlePlanRegistry {
-        &self.tactical_powers.battle_plans
+        &self.special_ops.tactical_powers.battle_plans
     }
 
     /// C++ `Player::xfer` (`Player.cpp:4480-4507`) restores `m_battlePlanBonuses`.
@@ -448,7 +448,7 @@ impl GameLogic {
         &mut self,
         registry: crate::game_logic::host_strategy_center::HostBattlePlanRegistry,
     ) {
-        self.tactical_powers.battle_plans = registry;
+        self.special_ops.tactical_powers.battle_plans = registry;
     }
 
     /// Strategy-specific selection at the existing turret Idle/Hold boundary.
@@ -470,9 +470,9 @@ impl GameLogic {
         };
         let team = obj.team;
         let fire_pos = obj.get_position();
-        let has_mood = obj.turret_ai.turret_mood_target;
+        let has_mood = obj.turrets.turret_ai.turret_mood_target;
         let attitude = HostAiAttitude::from_i8(obj.orders.ai_attitude);
-        let last_dmg = obj.damage.last_damage_source;
+        let last_dmg = obj.condition.damage.last_damage_source;
         // Partition / AI vision: VisionRange **400**.
         // Bombardment ACTIVE path: S&D sight scalar does not apply (plans
         // are mutually exclusive). Host residual still uses the vision
@@ -593,15 +593,15 @@ impl GameLogic {
                     tid,
                     &mut self.events.attack_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ScriptPresentationEffects::default()
                         .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
-                o.turret_ai.turret_mood_target = true;
-                o.turret_ai.turret_idle_scanning = false;
-                o.turret_ai.turret_holding = false;
-                o.turret_ai.turret_hold_until_frame = 0;
-                o.turret_ai.turret_idle_recentering = false;
+                o.turrets.turret_ai.turret_mood_target = true;
+                o.turrets.turret_ai.turret_idle_scanning = false;
+                o.turrets.turret_ai.turret_holding = false;
+                o.turrets.turret_ai.turret_hold_until_frame = 0;
+                o.turrets.turret_ai.turret_idle_recentering = false;
                 entered_attack = !matches!(
                     o.ai_state(),
                     AIState::Patrolling | AIState::AttackMoving | AIState::Attacking
@@ -609,13 +609,13 @@ impl GameLogic {
                 if entered_attack {
                     o.set_ai_state(
                         AIState::Attacking,
-                        self.frame,
+                        self.timing.frame,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
                 }
             }
             {}
-            self.tactical_powers.battle_plans.record_turret_mood_target_acquire();
+            self.special_ops.tactical_powers.battle_plans.record_turret_mood_target_acquire();
         }
     }
 
@@ -635,7 +635,7 @@ impl GameLogic {
 
         // Bombardment ACTIVE centers.
         let mut centers: Vec<ObjectId> = self
-            .tactical_powers.battle_plans
+            .special_ops.tactical_powers.battle_plans
             .door_states()
             .iter()
             .filter(|s| {
@@ -650,12 +650,12 @@ impl GameLogic {
         // door record. Keep the same ownership clear path as their Idle hook,
         // after the existing registered-center order above.
         for (&cid, obj) in self.objects.registered() {
-            if obj.turret_ai.turret_mood_target
+            if obj.turrets.turret_ai.turret_mood_target
                 && (obj.plays(crate::game_logic::Role::StrategyCenter)
                     || obj.is_kind_of(KindOf::FSStrategyCenter))
-                && self.tactical_powers.battle_plans.door_state_for_center(cid).is_none()
+                && self.special_ops.tactical_powers.battle_plans.door_state_for_center(cid).is_none()
                 && self
-                    .tactical_powers.battle_plans
+                    .special_ops.tactical_powers.battle_plans
                     .active_plan_for_player(self.player_id_for_team(obj.team).unwrap_or(0))
                     == Some(HostBattlePlan::Bombardment)
             {
@@ -674,12 +674,12 @@ impl GameLogic {
             {
                 continue;
             }
-            if obj.weapon.is_none() {
+            if obj.armament.weapon.is_none() {
                 continue;
             }
             let team = obj.team;
             let fire_pos = obj.get_position();
-            let has_mood = obj.turret_ai.turret_mood_target;
+            let has_mood = obj.turrets.turret_ai.turret_mood_target;
             // Partition / AI vision: VisionRange **400**.
             // Bombardment ACTIVE path: S&D sight scalar does not apply (plans
             // are mutually exclusive). Host residual still uses the vision
@@ -687,8 +687,8 @@ impl GameLogic {
             let vision_range = strategy_center_mood_vision_range(false);
             // Retain/clear bookkeeping at the pre-existing late Strategy boundary.
             if has_mood {
-                let tgt = obj.target;
-                let mut clear = tgt.is_none() || tgt != obj.turret_ai.turret_target_id;
+                let tgt = obj.targeting.target;
+                let mut clear = tgt.is_none() || tgt != obj.turrets.turret_ai.turret_target_id;
                 if let Some(tid) = tgt {
                     if let Some(t) = self.objects.get(&tid) {
                         let tp = t.get_position();
@@ -720,9 +720,9 @@ impl GameLogic {
                 if clear {
                     self.set_turret_target_object(cid, None, false);
                     let was_attacking = if let Some(o) = self.objects.get_mut(&cid) {
-                        o.turret_ai.turret_mood_target = false;
+                        o.turrets.turret_ai.turret_mood_target = false;
                         o.set_status_attacking(false);
-                        o.target = None;
+                        o.targeting.target = None;
                         matches!(o.ai_state(), AIState::Attacking)
                     } else {
                         false
@@ -744,7 +744,7 @@ impl GameLogic {
                         if entered_attack {
                             o.set_ai_state(
                                 AIState::Attacking,
-                                self.frame,
+                                self.timing.frame,
                                 &mut crate::game_logic::ObjectAudio::queue(
                                     &mut self.queued_audio_events,
                                 ),
@@ -756,7 +756,7 @@ impl GameLogic {
             }
         }
         for _ in 0..clears {
-            self.tactical_powers.battle_plans.record_turret_mood_target_clear();
+            self.special_ops.tactical_powers.battle_plans.record_turret_mood_target_clear();
         }
         Ok(())
     }

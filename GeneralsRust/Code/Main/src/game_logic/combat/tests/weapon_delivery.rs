@@ -326,7 +326,7 @@ fn projectileless_finite_speed_queues_delayed_damage() {
             5.0,
         ),
     );
-    let hp0 = objects.get(&ObjectId(502)).unwrap().health.current;
+    let hp0 = objects.get(&ObjectId(502)).unwrap().active_body_ledger.health.current;
     let mut pending =
         projectileless_pending(parsed.projectile_speed, Vec3::new(100.0, 0.0, 0.0), NAME);
     pending.detonation_fx_name = "FX_ProjectileOnly".into();
@@ -360,7 +360,7 @@ fn projectileless_finite_speed_queues_delayed_damage() {
         &mut health_events,
         &mut _ownership_output,
     );
-    let hp_mid = objects.get(&ObjectId(502)).unwrap().health.current;
+    let hp_mid = objects.get(&ObjectId(502)).unwrap().active_body_ledger.health.current;
     assert_eq!(hp_mid, hp0, "damage waits travel frames");
 
     apply_ready_projectileless_delayed_damage(
@@ -371,7 +371,7 @@ fn projectileless_finite_speed_queues_delayed_damage() {
         &mut health_events,
         &mut _ownership_output,
     );
-    let hp1 = objects.get(&ObjectId(502)).unwrap().health.current;
+    let hp1 = objects.get(&ObjectId(502)).unwrap().active_body_ledger.health.current;
     assert!(
         hp1 < hp0 - 1.0,
             "leftover delayed damage must apply on the live host ({hp0}->{hp1})"
@@ -403,7 +403,7 @@ fn projectileless_subframe_delay_applies_same_frame() {
             5.0,
         ),
     );
-    let hp0 = objects.get(&ObjectId(502)).unwrap().health.current;
+    let hp0 = objects.get(&ObjectId(502)).unwrap().active_body_ledger.health.current;
     queue_projectile(
         &mut combat,
         projectileless_pending(10.0, Vec3::new(5.0, 0.0, 0.0), "Hq0c9b4CombatRifleNow"),
@@ -428,7 +428,7 @@ fn projectileless_subframe_delay_applies_same_frame() {
         &mut health_events,
         &mut _ownership_output,
     );
-    let hp1 = objects.get(&ObjectId(502)).unwrap().health.current;
+    let hp1 = objects.get(&ObjectId(502)).unwrap().active_body_ledger.health.current;
     assert!(hp1 < hp0 - 1.0, "sub-frame projectileless must apply now");
 }
 
@@ -524,7 +524,7 @@ fn fire_at_projectileless_weapon_skips_dummy_projectile() {
     // fire path resolves that stand-in from prev_victim_pos.
     atk.set_position(Vec3::ZERO);
     atk.set_prev_victim_pos(Some(Vec3::new(100.0, 0.0, 0.0)));
-    atk.weapon = Some(Weapon {
+    atk.armament.weapon = Some(Weapon {
         damage: 15.0,
         range: 200.0,
         projectile_speed: 10.0,
@@ -598,7 +598,7 @@ fn unbound_weapon_uses_slot_damage_and_speed_without_peer_impact_rules() {
     // WeaponSet entry. The peer's same-named rule belongs to its own world.
     const NAME: &str = "Lazr_UnboundShot";
     shooter.template_mut().set_primary_weapon_name(NAME);
-    shooter.weapon = Some(Weapon {
+    shooter.armament.weapon = Some(Weapon {
         damage: 15.0,
         range: 200.0,
         projectile_speed: 10.0,
@@ -662,5 +662,5 @@ fn unbound_weapon_uses_slot_damage_and_speed_without_peer_impact_rules() {
     assert_eq!(pending[0].scatter_radius, 0.0);
     assert_eq!(pending[0].historic_bonus_count, 0);
     assert!(pending[0].historic_bonus_weapon.is_empty());
-    assert!(!shooter.firing.leech_range_active_primary);
+    assert!(!shooter.armament.firing.leech_range_active_primary);
 }

@@ -11,22 +11,22 @@ fn garrison_fire_points_switch_with_body_damage() {
     bd.garrison_fire_points_damaged = vec![Vec3::new(30.0, 0.0, 20.0)];
     bd.garrison_fire_points_really_damaged = vec![Vec3::new(50.0, 0.0, 20.0)];
     bd.garrison_point_occupant = vec![None];
-    obj.building_data = Some(Box::new(bd));
-    obj.body_damage_state = BodyDamageType::Pristine;
+    obj.work.building_data = Some(Box::new(bd));
+    obj.active_body_ledger.body_damage_state = BodyDamageType::Pristine;
     let (_, p0) = garrison_occupant_fire_point(
         &obj,
         crate::game_logic::ObjectId(2),
         Vec3::new(100.0, 0.0, 20.0),
     );
     assert!((p0 - Vec3::new(11.0, 0.0, 20.0)).length() < 0.01);
-    obj.body_damage_state = BodyDamageType::Damaged;
+    obj.active_body_ledger.body_damage_state = BodyDamageType::Damaged;
     let (_, p1) = garrison_occupant_fire_point(
         &obj,
         crate::game_logic::ObjectId(2),
         Vec3::new(100.0, 0.0, 20.0),
     );
     assert!((p1 - Vec3::new(30.0, 0.0, 20.0)).length() < 0.01);
-    obj.body_damage_state = BodyDamageType::ReallyDamaged;
+    obj.active_body_ledger.body_damage_state = BodyDamageType::ReallyDamaged;
     let (_, p2) = garrison_occupant_fire_point(
         &obj,
         crate::game_logic::ObjectId(2),
@@ -38,15 +38,15 @@ fn garrison_fire_points_switch_with_body_damage() {
 #[test]
 fn garrison_fire_releases_old_firepoint_before_taking_closer() {
     let mut logic = GameLogic::new();
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "CivBunker".into(),
         garrison_template("CivBunker", false, true),
     );
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaRanger".into(), infantry_template("AmericaRanger"));
     logic
-        .templates
+        .definitions.templates
         .insert("GLARebel".into(), infantry_template("GLARebel"));
     let bunker = logic
         .create_object("CivBunker", Team::USA, Vec3::ZERO)
@@ -57,7 +57,7 @@ fn garrison_fire_releases_old_firepoint_before_taking_closer() {
         bd.garrison_fire_points = vec![Vec3::new(-20.0, 0.0, 0.0), Vec3::new(20.0, 0.0, 0.0)];
         bd.garrison_point_occupant = vec![None, None];
         bd.garrison_points_initialized = true;
-        b.building_data = Some(Box::new(bd));
+        b.work.building_data = Some(Box::new(bd));
     }
     let ranger = logic
         .create_object("AmericaRanger", Team::USA, Vec3::new(1.0, 0.0, 0.0))
@@ -85,7 +85,7 @@ fn garrison_fire_releases_old_firepoint_before_taking_closer() {
     assert!(logic.host_object_mut(bunker).unwrap().add_occupant(ranger));
     {
         let b = logic.host_object_mut(bunker).unwrap();
-        if let Some(bd) = b.building_data.as_mut() {
+        if let Some(bd) = b.work.building_data.as_mut() {
             bd.garrison_point_occupant = vec![Some(ranger), None];
         }
     }
@@ -96,7 +96,7 @@ fn garrison_fire_releases_old_firepoint_before_taking_closer() {
     logic.try_garrison_fire(ranger);
     let slots = logic
         .host_object(bunker)
-        .and_then(|b| b.building_data.as_ref())
+        .and_then(|b| b.work.building_data.as_ref())
         .map(|bd| bd.garrison_point_occupant.clone())
         .unwrap_or_default();
     assert_eq!(
@@ -109,12 +109,12 @@ fn garrison_fire_releases_old_firepoint_before_taking_closer() {
 #[test]
 fn garrison_fire_frees_firepoint_when_no_in_range_victim() {
     let mut logic = GameLogic::new();
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "CivBunker".into(),
         garrison_template("CivBunker", false, true),
     );
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaRanger".into(), infantry_template("AmericaRanger"));
     let bunker = logic
         .create_object("CivBunker", Team::USA, Vec3::ZERO)
@@ -125,7 +125,7 @@ fn garrison_fire_frees_firepoint_when_no_in_range_victim() {
         bd.garrison_fire_points = vec![Vec3::new(-8.0, 0.0, 0.0), Vec3::new(8.0, 0.0, 0.0)];
         bd.garrison_point_occupant = vec![None, None];
         bd.garrison_points_initialized = true;
-        b.building_data = Some(Box::new(bd));
+        b.work.building_data = Some(Box::new(bd));
     }
     let ranger = logic
         .create_object("AmericaRanger", Team::USA, Vec3::new(1.0, 0.0, 0.0))
@@ -153,7 +153,7 @@ fn garrison_fire_frees_firepoint_when_no_in_range_victim() {
     assert!(logic.host_object_mut(bunker).unwrap().add_occupant(ranger));
     {
         let b = logic.host_object_mut(bunker).unwrap();
-        if let Some(bd) = b.building_data.as_mut() {
+        if let Some(bd) = b.work.building_data.as_mut() {
             bd.garrison_point_occupant = vec![Some(ranger), None];
         }
     }
@@ -161,7 +161,7 @@ fn garrison_fire_frees_firepoint_when_no_in_range_victim() {
     logic.try_garrison_fire(ranger);
     let slots = logic
         .host_object(bunker)
-        .and_then(|b| b.building_data.as_ref())
+        .and_then(|b| b.work.building_data.as_ref())
         .map(|bd| bd.garrison_point_occupant.clone())
         .unwrap_or_default();
     assert_eq!(
@@ -254,7 +254,7 @@ End
         world.apply_garrison_contain_on_enter_with_effects(bunker, rider, &mut effects).unwrap();
         let object = world.host_object(bunker).unwrap();
         let point = |z| origin + Vec3::new(offset, 2.0, z);
-        let building = object.building_data.as_ref().unwrap();
+        let building = object.work.building_data.as_ref().unwrap();
         assert!(building.garrison_points_initialized);
         assert_eq!(building.garrison_fire_points, [point(1.0)]);
         assert_eq!(building.garrison_fire_points_damaged, [point(2.0)]);
@@ -308,15 +308,15 @@ fn helix_fire_origin_is_hull_plus_eight_not_firepoint() {
 #[test]
 fn garrison_fire_skips_undetected_stealth() {
     let mut logic = GameLogic::new();
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "CivBunker".into(),
         garrison_template("CivBunker", false, true),
     );
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaRanger".into(), infantry_template("AmericaRanger"));
     logic
-        .templates
+        .definitions.templates
         .insert("GLARebel".into(), infantry_template("GLARebel"));
 
     let bunker = logic
@@ -356,10 +356,10 @@ fn garrison_fire_skips_undetected_stealth() {
         assert!(e.is_effectively_stealthed());
     }
 
-    let hp_before = logic.host_object(rebel).unwrap().health.current;
+    let hp_before = logic.host_object(rebel).unwrap().active_body_ledger.health.current;
     logic.set_current_frame(30);
     logic.try_garrison_fire(ranger);
-    let hp_after = logic.host_object(rebel).unwrap().health.current;
+    let hp_after = logic.host_object(rebel).unwrap().active_body_ledger.health.current;
     assert!(
         (hp_after - hp_before).abs() < 0.01,
         "undetected stealth must not be auto-acquired (before={hp_before} after={hp_after})"
@@ -372,7 +372,7 @@ fn garrison_fire_skips_undetected_stealth() {
         assert!(!e.is_effectively_stealthed());
     }
     logic.try_garrison_fire(ranger);
-    let hp_detected = logic.host_object(rebel).unwrap().health.current;
+    let hp_detected = logic.host_object(rebel).unwrap().active_body_ledger.health.current;
     assert!(
         hp_detected < hp_before - 0.01,
         "detected stealth remains a legal acquire"
@@ -388,15 +388,15 @@ fn garrison_fire_uses_garrisoned_133_range() {
             "GameData\n WeaponBonus = GARRISONED RANGE 133%\nEnd\n",
         ])
         .unwrap();
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "CivBunker".into(),
         garrison_template("CivBunker", false, true),
     );
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaRanger".into(), infantry_template("AmericaRanger"));
     logic
-        .templates
+        .definitions.templates
         .insert("GLATank".into(), infantry_template("GLATank"));
 
     let bunker = logic
@@ -441,10 +441,10 @@ fn garrison_fire_uses_garrisoned_133_range() {
         "Garrisoned infantry must receive RANGE 133%"
     );
 
-    let hp_before = logic.host_object(enemy).unwrap().health.current;
+    let hp_before = logic.host_object(enemy).unwrap().active_body_ledger.health.current;
     logic.set_current_frame(30);
     logic.try_garrison_fire(ranger);
-    let hp_after = logic.host_object(enemy).unwrap().health.current;
+    let hp_after = logic.host_object(enemy).unwrap().active_body_ledger.health.current;
     assert!(
         hp_after < hp_before - 0.01,
         "garrisoned 133% range must reach 120 with base 100 (before={hp_before} after={hp_after})"
@@ -468,16 +468,16 @@ fn helix_infantry_fire_uses_garrisoned_133_range() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(600.0);
-    helix.contain_module.kind = ContainModuleKind::Transport;
-    helix.contain_module.is_helix_contain = true;
-    helix.contain_module.slots = Some(3);
-    helix.contain_module.passengers_allowed_to_fire = true;
-    logic.templates.insert("AuthoredAirCarrier".into(), helix);
+    helix.transport.contain_module.kind = ContainModuleKind::Transport;
+    helix.transport.contain_module.is_helix_contain = true;
+    helix.transport.contain_module.slots = Some(3);
+    helix.transport.contain_module.passengers_allowed_to_fire = true;
+    logic.definitions.templates.insert("AuthoredAirCarrier".into(), helix);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaRedguard".into(), infantry_template("ChinaRedguard"));
     logic
-        .templates
+        .definitions.templates
         .insert("UsaRanger".into(), infantry_template("UsaRanger"));
 
     let heli = logic
@@ -488,7 +488,7 @@ fn helix_infantry_fire_uses_garrisoned_133_range() {
         .unwrap();
     assert!(logic.host_object_mut(heli).unwrap().add_occupant(rider));
     GameLogic::set_owned_containment_in_parts(
-        &mut logic.objects, &mut logic.partition_manager, &mut logic.ai_groups,
+        &mut logic.objects, &mut logic.partition_manager, &mut logic.roster.ai_groups,
         &mut logic.pathfinding_system, rider, Some(heli), true,
     );
     logic.apply_helix_contain_on_enter(heli, rider);
@@ -518,7 +518,7 @@ fn helix_infantry_fire_uses_garrisoned_133_range() {
         .create_object("UsaRanger", Team::USA, Vec3::new(120.0, 0.0, 0.0))
         .unwrap();
     assert!((logic.receiving_weapon_bonus_fields_for_slot(logic.host_object(rider).unwrap(), 0).1 - 1.33).abs() < 0.001);
-    let hp_before = logic.host_object(victim).unwrap().health.current;
+    let hp_before = logic.host_object(victim).unwrap().active_body_ledger.health.current;
     logic.set_current_frame(30);
     logic
         .try_transport_passenger_fire_with_effects(
@@ -526,7 +526,7 @@ fn helix_infantry_fire_uses_garrisoned_133_range() {
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
         .expect("transport passenger fire");
-    let hp_after = logic.host_object(victim).unwrap().health.current;
+    let hp_after = logic.host_object(victim).unwrap().active_body_ledger.health.current;
     assert!(
         hp_after < hp_before - 0.01,
         "Helix infantry GARRISONED 133% must reach 120 with base 100 (before={hp_before} after={hp_after})"
@@ -537,15 +537,15 @@ fn helix_infantry_fire_uses_garrisoned_133_range() {
 fn garrison_initial_roster_spawns_occupants_on_create() {
     let mut logic = GameLogic::new();
     let mut bunker = garrison_template("RosterBunker", false, true);
-    bunker.contain_module.initial_roster.template_name = "AmericaRanger".to_string();
-    bunker.contain_module.initial_roster.count = 3;
-    logic.templates.insert("RosterBunker".into(), bunker);
+    bunker.transport.contain_module.initial_roster.template_name = "AmericaRanger".to_string();
+    bunker.transport.contain_module.initial_roster.count = 3;
+    logic.definitions.templates.insert("RosterBunker".into(), bunker);
     let mut ranger = ThingTemplate::new("AmericaRanger");
     ranger
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(120.0);
-    logic.templates.insert("AmericaRanger".into(), ranger);
+    logic.definitions.templates.insert("AmericaRanger".into(), ranger);
 
     let bunker_id = logic
         .create_object("RosterBunker", Team::USA, Vec3::ZERO)
@@ -569,8 +569,8 @@ fn garrison_initial_roster_spawns_occupants_on_create() {
     assert_eq!(actual, expected, "the garrison registers after its payloads");
     for occupant_id in occupants {
         let occupant = logic.host_object(occupant_id).expect("roster occupant");
-        assert_eq!(occupant.template_name, "AmericaRanger");
-        assert_eq!(occupant.contained_by, Some(bunker_id));
+        assert_eq!(occupant.identity.template_name, "AmericaRanger");
+        assert_eq!(occupant.transit.contained_by, Some(bunker_id));
         assert_eq!(occupant.team, Team::USA);
     }
 }
@@ -578,13 +578,13 @@ fn garrison_initial_roster_spawns_occupants_on_create() {
 #[test]
 fn garrison_without_heal_objects_does_not_heal_occupants() {
     let mut logic = GameLogic::new();
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "CivBunker".into(),
         garrison_template("CivBunker", false, true),
     );
     let mut ranger = ThingTemplate::new("AmericaRanger");
     ranger.add_kind_of(KindOf::Infantry).set_health(120.0);
-    logic.templates.insert("AmericaRanger".into(), ranger);
+    logic.definitions.templates.insert("AmericaRanger".into(), ranger);
     let bunker = logic
         .create_object("CivBunker", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -598,16 +598,16 @@ fn garrison_without_heal_objects_does_not_heal_occupants() {
             .add_occupant(ranger_id)
     );
     if let Some((r, fixture_partition_r)) = logic.host_object_and_partition_mut(ranger_id) {
-        r.health.current = 40.0;
-        r.health.maximum = 120.0;
+        r.active_body_ledger.health.current = 40.0;
+        r.active_body_ledger.health.maximum = 120.0;
         r.set_contained_by_with_partition_owner(Some(bunker), true, fixture_partition_r);
     }
     logic
-        .infrastructure.tunnel_network
-        .stamp_contained_by_frame(ranger_id, logic.frame);
-    logic.frame = logic.frame.saturating_add(1);
+        .economy.infrastructure.tunnel_network
+        .stamp_contained_by_frame(ranger_id, logic.timing.frame);
+    logic.timing.frame = logic.timing.frame.saturating_add(1);
     let _ = logic.update_support_states(&[ranger_id], 1.0 / 30.0);
-    let after = logic.host_object(ranger_id).unwrap().health.current;
+    let after = logic.host_object(ranger_id).unwrap().active_body_ledger.health.current;
     assert!(
         (after - 40.0).abs() < 0.01,
         "HealObjects=No must not regenerate occupants, got {after}"

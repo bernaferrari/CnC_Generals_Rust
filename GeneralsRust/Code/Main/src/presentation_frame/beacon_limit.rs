@@ -7,16 +7,16 @@ use crate::game_logic::{GameLogic, ObjectId};
 /// under construction (Player.h's default argument).
 pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> Option<bool> {
     logic.get_player(player_id)?;
-    let store = logic.player_setup.player_template_definitions.as_ref()?;
+    let store = logic.definitions.player_setup.player_template_definitions.as_ref()?;
     let player_template = logic
         .player_template_identity(player_id)?
         .resolve_in(store)?;
     let beacon_name = player_template.get_beacon_template();
     let admitted = logic
-        .object_content.receiving_module_content
+        .definitions.object_content.receiving_module_content
         .as_ref()
         .and_then(|content| content.admitted_template(beacon_name));
-    let host_template = logic.templates.get(beacon_name);
+    let host_template = logic.definitions.templates.get(beacon_name);
     let teams = crate::lock_factory(&logic.team_factory)
         .owned_team_instances_for_controller(player_id);
     let mut count = 0i32;
@@ -30,7 +30,7 @@ pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> Option<bool> {
                 continue;
             }
             let object_template = object.get_template();
-            let equivalent = match (&object_template.receiving_client_template, &admitted) {
+            let equivalent = match (&object_template.draw.receiving_client_template, &admitted) {
                 (Some(source), Some(target)) => source.is_equivalent_to_admitted(target),
                 _ => host_template.is_some_and(|target| object_template.is_equivalent_to(target)),
             };
@@ -39,5 +39,5 @@ pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> Option<bool> {
             }
         }
     }
-    Some(count < logic.combat_rules.max_beacons_per_player)
+    Some(count < logic.rules.combat_rules.max_beacons_per_player)
 }

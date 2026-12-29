@@ -28,7 +28,7 @@ impl GameLogic {
     /// arithmetic edge that led here.
     pub(crate) fn jam_combat_projectile_after_subdual_edge(&mut self, missile_id: ObjectId) {
         let Some((base, scatter)) = (|| {
-            let projectile = self.combat_system.get_projectiles().get(&missile_id)?;
+            let projectile = self.weapons.combat_system.get_projectiles().get(&missile_id)?;
             if !matches!(
                 projectile.flight,
                 Some(generals_sim::combat::projectile_flight::ProjectileFlight::Missile(_))
@@ -43,14 +43,14 @@ impl GameLogic {
                     .target_id
                     .and_then(|target| self.objects.get(&target).map(|object| object.get_position()))
                     .unwrap_or(projectile.target_position),
-                self.combat_rules.projectile_definitions
+                self.rules.combat_rules.projectile_definitions
                     .missile_distance_scatter_when_jammed(&projectile.projectile_object_name),
             ))
         })() else {
             return;
         };
 
-        let random = &self.logic_random;
+        let random = &self.timing.logic_random;
         let (sx, sz) = crate::game_logic::host_ecm_jam::ecm_missile_scatter_offset_with_radius(
             scatter,
             |lo, hi| random.next_int(lo, hi),
@@ -61,7 +61,7 @@ impl GameLogic {
             .terrain_height_at(glam::Vec3::new(scattered_x, 0.0, scattered_z))
             .unwrap_or(0.0);
         let scattered_target = glam::Vec3::new(scattered_x, scattered_y, scattered_z);
-        if let Some(projectile) = self.combat_system.projectile_mut(missile_id)
+        if let Some(projectile) = self.weapons.combat_system.projectile_mut(missile_id)
             && projectile.jam_missile(scattered_target)
         {
             if let Some(object) = self.objects.get_mut(&missile_id) {
@@ -81,42 +81,42 @@ impl GameLogic {
     pub fn hero_abilities(
         &self,
     ) -> &crate::game_logic::host_hero_abilities::HostHeroAbilityRegistry {
-        &self.unit_abilities.hero_abilities
+        &self.special_ops.unit_abilities.hero_abilities
     }
 
     /// Restore leftover SpecialAbilityUpdate channels after load.
     pub fn hero_abilities_mut(
         &mut self,
     ) -> &mut crate::game_logic::host_hero_abilities::HostHeroAbilityRegistry {
-        &mut self.unit_abilities.hero_abilities
+        &mut self.special_ops.unit_abilities.hero_abilities
     }
 
     /// Host black market residual registry (deposits + honesty).
     pub fn black_markets(&self) -> &crate::game_logic::host_black_market::HostBlackMarketRegistry {
-        &self.income.black_markets
+        &self.economy.income.black_markets
     }
 
     /// Host oil derrick residual registry (deposits + capture bonus + honesty).
     pub fn oil_derricks(&self) -> &crate::game_logic::host_oil_derrick::HostOilDerrickRegistry {
-        &self.income.oil_derricks
+        &self.economy.income.oil_derricks
     }
 
     /// Host hacker income residual registry (deposits + honesty).
     pub fn hacker_income(
         &self,
     ) -> &crate::game_logic::host_hacker_income::HostHackerIncomeRegistry {
-        &self.income.hacker_income
+        &self.economy.income.hacker_income
     }
 
     /// Host Supply Drop Zone residual registry (drops + honesty).
     pub fn supply_drop_zones(
         &self,
     ) -> &crate::game_logic::host_supply_drop_zone::HostSupplyDropZoneRegistry {
-        &self.income.supply_drop_zones
+        &self.economy.income.supply_drop_zones
     }
 
     /// Host CommandCenter / RadarVan radar residual registry.
     pub fn host_radar(&self) -> &crate::game_logic::host_radar::HostRadarRegistry {
-        &self.recon.host_radar
+        &self.special_ops.recon.host_radar
     }
 }

@@ -24,14 +24,14 @@ fn body() -> Object {
     );
     let mut object = Object::new(template, ObjectId(953), Team::USA);
     assert_eq!(
-        (object.health.current, object.health.maximum),
+        (object.active_body_ledger.health.current, object.active_body_ledger.health.maximum),
         (100.0, 100.0)
     );
     assert_eq!(object.body_initial_health(), 100.0);
     assert!(object.is_alive());
     object.internal_change_health(-80.0);
-    object.last_damage_info_type = Some(DamageType::Bullet);
-    object.last_damage_timestamp = Some(10);
+    object.active_body_ledger.last_damage_info_type = Some(DamageType::Bullet);
+    object.active_body_ledger.last_damage_timestamp = Some(10);
     let mut authored = HostBoneFxAuthored::default();
     authored.damage_fx_types = generals_sim::damage::DamageTypeFlags::HEALING.bits();
     for state in [BodyDamageType::Damaged, BodyDamageType::Pristine] {
@@ -43,7 +43,7 @@ fn body() -> Object {
             name: format!("HealingState{}", state.ordinal()),
         });
     }
-    object.damage.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::from_authored(authored)));
+    object.condition.damage.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::from_authored(authored)));
     object
 }
 
@@ -76,14 +76,14 @@ fn install_damage_reaction(
     let mut state = TemporaryWeaponRuntimeState::from_cxx_constructor(&spec, defaults, 0);
     state.reload_ammo_from_cxx(defaults, 0);
     assert!(reaction.replace_weapon_state(state));
-    object.powers.temporary_weapon_runtime.damaged.push(reaction);
-    object.powers.temporary_weapon_runtime.clone()
+    object.abilities.powers.temporary_weapon_runtime.damaged.push(reaction);
+    object.abilities.powers.temporary_weapon_runtime.clone()
 }
 
 fn poison(object: &mut Object) {
     let mut state = crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default();
     state.start_poisoned_effects(100, 3.0, HostDeathType::Poisoned);
-    object.damage.poisoned_behavior = Some(state);
+    object.condition.damage.poisoned_behavior = Some(state);
 }
 
 fn begin(object: &mut Object, amount: f32) -> damage::DamageApplication {
@@ -113,21 +113,21 @@ fn healing_commits_and_stamps_before_exactly_one_healing_filtered_state_callback
     let mut object = body();
     let mut application = begin(&mut object, 30.0);
     assert_eq!(
-        (object.previous_health, object.health.current),
+        (object.active_body_ledger.previous_health, object.active_body_ledger.health.current),
         (20.0, 50.0)
     );
-    assert_eq!(object.body_damage_state, BodyDamageType::Damaged);
-    assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(object.damage.last_damage_source, Some(ObjectId(954)));
-    assert_eq!(object.last_damage_timestamp, Some(123));
-    assert_eq!(object.last_healing_timestamp, Some(123));
-    let bone = object.damage.bone_fx_damage.as_ref().unwrap();
+    assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::Damaged);
+    assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
+    assert_eq!(object.condition.damage.last_damage_source, Some(ObjectId(954)));
+    assert_eq!(object.active_body_ledger.last_damage_timestamp, Some(123));
+    assert_eq!(object.active_body_ledger.last_healing_timestamp, Some(123));
+    let bone = object.condition.damage.bone_fx_damage.as_ref().unwrap();
     assert_eq!(bone.transitions, 0);
     assert!(bone.pending.is_empty());
     application.complete_body_state_callbacks(&mut object, None);
     application.complete_body_state_callbacks(&mut object, None);
     application.finish_standalone(&mut object, None, &false);
-    let bone = object.damage.bone_fx_damage.as_ref().unwrap();
+    let bone = object.condition.damage.bone_fx_damage.as_ref().unwrap();
     assert_eq!(bone.transitions, 1);
     assert_eq!(bone.pending.len(), 1);
     // BoneFXUpdate::changeBodyDamageState (BoneFXUpdate.cpp) fires the slots of
@@ -144,13 +144,13 @@ fn healing_state_callback_observes_intervening_body_operation_and_ignores_return
         let application = begin(&mut object, 30.0);
         object.internal_change_health(if return_to_prior { -30.0 } else { 40.0 });
         application.finish_standalone(&mut object, None, &false);
-        let bone = object.damage.bone_fx_damage.as_ref().unwrap();
+        let bone = object.condition.damage.bone_fx_damage.as_ref().unwrap();
         if return_to_prior {
-            assert_eq!(object.body_damage_state, BodyDamageType::ReallyDamaged);
+            assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::ReallyDamaged);
             assert_eq!(bone.transitions, 0);
             assert!(bone.pending.is_empty());
         } else {
-            assert_eq!(object.body_damage_state, BodyDamageType::Pristine);
+            assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
             assert_eq!(bone.transitions, 1);
             assert_eq!(bone.pending.len(), 1);
             assert_eq!(bone.pending[0].old_state, BodyDamageType::Pristine);
@@ -167,15 +167,15 @@ fn positive_healing_at_max_stamps_history_without_on_healing_poison_clear() {
     poison(&mut object);
     begin(&mut object, 5.0).finish_standalone(&mut object, None, &false);
     assert_eq!(
-        (object.previous_health, object.health.current),
+        (object.active_body_ledger.previous_health, object.active_body_ledger.health.current),
         (100.0, 100.0)
     );
-    assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(object.damage.last_damage_source, Some(ObjectId(954)));
-    assert_eq!(object.last_damage_timestamp, Some(123));
-    assert_eq!(object.last_healing_timestamp, Some(123));
-    assert!(object.damage.poisoned_behavior.as_ref().unwrap().is_active());
-    assert_eq!(object.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
+    assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
+    assert_eq!(object.condition.damage.last_damage_source, Some(ObjectId(954)));
+    assert_eq!(object.active_body_ledger.last_damage_timestamp, Some(123));
+    assert_eq!(object.active_body_ledger.last_healing_timestamp, Some(123));
+    assert!(object.condition.damage.poisoned_behavior.as_ref().unwrap().is_active());
+    assert_eq!(object.condition.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
 }
 
 #[test]
@@ -184,19 +184,19 @@ fn positive_healing_above_max_clamps_down_without_on_healing_poison_clear() {
     object.internal_change_health(80.0);
     // Exercise original internalChangeHealth's upper clamp on preexisting
     // above-maximum state; setup is intentionally not another health operation.
-    object.health.current = 150.0;
+    object.active_body_ledger.health.current = 150.0;
     poison(&mut object);
     begin(&mut object, 5.0).finish_standalone(&mut object, None, &false);
     assert_eq!(
-        (object.previous_health, object.health.current),
+        (object.active_body_ledger.previous_health, object.active_body_ledger.health.current),
         (150.0, 100.0)
     );
-    assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(object.damage.last_damage_source, Some(ObjectId(954)));
-    assert_eq!(object.last_damage_timestamp, Some(123));
-    assert_eq!(object.last_healing_timestamp, Some(123));
-    assert!(object.damage.poisoned_behavior.as_ref().unwrap().is_active());
-    assert_eq!(object.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
+    assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
+    assert_eq!(object.condition.damage.last_damage_source, Some(ObjectId(954)));
+    assert_eq!(object.active_body_ledger.last_damage_timestamp, Some(123));
+    assert_eq!(object.active_body_ledger.last_healing_timestamp, Some(123));
+    assert!(object.condition.damage.poisoned_behavior.as_ref().unwrap().is_active());
+    assert_eq!(object.condition.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
 }
 
 #[test]
@@ -219,7 +219,7 @@ fn receiving_world_healing_keeps_same_id_peer_body_and_callbacks_unchanged() {
     let id = object.id;
     world.objects.insert(id, object);
     peer.objects.insert(id, body());
-    world.frame = 123;
+    world.timing.frame = 123;
     let result = world
         .apply_owned_damage(
             id,
@@ -233,19 +233,19 @@ fn receiving_world_healing_keeps_same_id_peer_body_and_callbacks_unchanged() {
         .expect("receiving native healing");
     assert!(!result.unwrap().destroyed());
     let object = &world.objects[&id];
-    assert_eq!(object.health.current, 50.0);
-    assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(object.last_healing_timestamp, Some(123));
-    assert_eq!(object.damage.bone_fx_damage.as_ref().unwrap().transitions, 1);
+    assert_eq!(object.active_body_ledger.health.current, 50.0);
+    assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
+    assert_eq!(object.active_body_ledger.last_healing_timestamp, Some(123));
+    assert_eq!(object.condition.damage.bone_fx_damage.as_ref().unwrap().transitions, 1);
     // Source callbacks never populate the legacy pending receipts (see
     // update_owned_bone_fx_with_effects); the owned tick fires from the state.
-    assert!(object.damage.bone_fx_damage.as_ref().unwrap().pending.is_empty());
+    assert!(object.condition.damage.bone_fx_damage.as_ref().unwrap().pending.is_empty());
     let foreign = &peer.objects[&id];
-    assert_eq!(foreign.health.current, 20.0);
-    assert_eq!(foreign.last_damage_info_type, Some(DamageType::Bullet));
-    assert_eq!(foreign.last_healing_timestamp, None);
-    assert_eq!(foreign.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
-    assert!(foreign.damage.bone_fx_damage.as_ref().unwrap().pending.is_empty());
+    assert_eq!(foreign.active_body_ledger.health.current, 20.0);
+    assert_eq!(foreign.active_body_ledger.last_damage_info_type, Some(DamageType::Bullet));
+    assert_eq!(foreign.active_body_ledger.last_healing_timestamp, None);
+    assert_eq!(foreign.condition.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
+    assert!(foreign.condition.damage.bone_fx_damage.as_ref().unwrap().pending.is_empty());
 }
 
 #[test]
@@ -253,28 +253,28 @@ fn nonpositive_or_nan_healing_preserves_body_history_poison_and_retains_fx_phase
     for amount in [0.0, -5.0, f32::NAN] {
         let mut object = body();
         poison(&mut object);
-        let previous = object.previous_health;
+        let previous = object.active_body_ledger.previous_health;
         let application = begin(&mut object, amount);
         assert!(
             matches!(&application, damage::DamageApplication::Healing(_)),
             "CPP attemptHealing always reaches doDamageFX after nonpositive armor result"
         );
         assert_eq!(
-            (object.previous_health, object.health.current),
+            (object.active_body_ledger.previous_health, object.active_body_ledger.health.current),
             (previous, 20.0)
         );
-        assert_eq!(object.last_damage_info_type, Some(DamageType::Bullet));
-        assert_eq!(object.last_damage_timestamp, Some(10));
-        assert_eq!(object.damage.last_damage_source, None);
-        assert_eq!(object.last_healing_timestamp, None);
-        assert!(object.damage.poisoned_behavior.as_ref().unwrap().is_active());
-        assert_eq!(object.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
+        assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Bullet));
+        assert_eq!(object.active_body_ledger.last_damage_timestamp, Some(10));
+        assert_eq!(object.condition.damage.last_damage_source, None);
+        assert_eq!(object.active_body_ledger.last_healing_timestamp, None);
+        assert!(object.condition.damage.poisoned_behavior.as_ref().unwrap().is_active());
+        assert_eq!(object.condition.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
         application.finish_standalone(&mut object, None, &false);
-        assert!(object.damage.poisoned_behavior.as_ref().unwrap().is_active());
-        assert!(object.damage.bone_fx_damage.as_ref().unwrap().pending.is_empty());
+        assert!(object.condition.damage.poisoned_behavior.as_ref().unwrap().is_active());
+        assert!(object.condition.damage.bone_fx_damage.as_ref().unwrap().pending.is_empty());
         // No ArmorSet/DamageFX is authored here: continuation admission proves
         // ordering, not a dispatched renderer effect or DamageFX-store coverage.
-        assert_eq!(object.last_damage_fx_done, None);
+        assert_eq!(object.active_body_ledger.last_damage_fx_done, None);
     }
 }
 
@@ -284,18 +284,18 @@ fn positive_infinite_healing_uses_original_upper_clamp_and_positive_history() {
     poison(&mut object);
     let application = begin(&mut object, f32::INFINITY);
     assert_eq!(
-        (object.previous_health, object.health.current),
+        (object.active_body_ledger.previous_health, object.active_body_ledger.health.current),
         (20.0, 100.0)
     );
-    assert_eq!(object.body_damage_state, BodyDamageType::Pristine);
-    assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(object.damage.last_damage_source, Some(ObjectId(954)));
-    assert_eq!(object.last_damage_timestamp, Some(123));
-    assert_eq!(object.last_healing_timestamp, Some(123));
-    assert_eq!(object.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
+    assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
+    assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
+    assert_eq!(object.condition.damage.last_damage_source, Some(ObjectId(954)));
+    assert_eq!(object.active_body_ledger.last_damage_timestamp, Some(123));
+    assert_eq!(object.active_body_ledger.last_healing_timestamp, Some(123));
+    assert_eq!(object.condition.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
     application.finish_standalone(&mut object, None, &false);
-    assert!(!object.damage.poisoned_behavior.as_ref().unwrap().is_active());
-    let bone = object.damage.bone_fx_damage.as_ref().unwrap();
+    assert!(!object.condition.damage.poisoned_behavior.as_ref().unwrap().is_active());
+    let bone = object.condition.damage.bone_fx_damage.as_ref().unwrap();
     assert_eq!(bone.transitions, 1);
     assert_eq!(bone.pending.len(), 1);
     assert_eq!(bone.pending[0].new_state, BodyDamageType::Pristine);
@@ -315,9 +315,9 @@ fn zero_maximum_bridge_healing_keeps_canonical_dead_body_and_retained_husk() {
         None,
     );
     let mut object = Object::new(template, ObjectId(955), Team::USA);
-    assert_eq!((object.health.current, object.health.maximum), (0.0, 0.0));
+    assert_eq!((object.active_body_ledger.health.current, object.active_body_ledger.health.maximum), (0.0, 0.0));
     assert_eq!(object.body_initial_health(), 0.0);
-    assert_eq!(object.body_damage_state, BodyDamageType::Rubble);
+    assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::Rubble);
     // Existing retained-husk adapter state is explicit fixture setup, not a
     // claim that this bounded test executed all original bridge death modules.
     object.status.keep_as_rubble = true;
@@ -333,15 +333,15 @@ fn zero_maximum_bridge_healing_keeps_canonical_dead_body_and_retained_husk() {
         &DamageHitContext::default().with_healing_entry(),
     )
     .finish_standalone(&mut object, None, &false);
-    assert_eq!((object.previous_health, object.health.current), (0.0, 0.0));
-    assert_eq!(object.health.maximum, 0.0);
-    assert_eq!(object.body_damage_state, BodyDamageType::Rubble);
+    assert_eq!((object.active_body_ledger.previous_health, object.active_body_ledger.health.current), (0.0, 0.0));
+    assert_eq!(object.active_body_ledger.health.maximum, 0.0);
+    assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::Rubble);
     assert!(object.status.effectively_dead);
     assert!(object.status.keep_as_rubble);
     assert!(object.status.destroyed);
     assert!(object.status.on_die_started);
-    assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(object.last_healing_timestamp, Some(123));
+    assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
+    assert_eq!(object.active_body_ledger.last_healing_timestamp, Some(123));
 }
 
 #[test]
@@ -352,18 +352,18 @@ fn receiving_world_above_max_healing_preserves_damage_reaction_weapons() {
     object.internal_change_health(80.0);
     // A preexisting over-maximum state exercises original upper clamping;
     // assignment is explicitly setup, not a supported ordinary Body operation.
-    object.health.current = 150.0;
+    object.active_body_ledger.health.current = 150.0;
     poison(&mut object);
     let before = install_damage_reaction(&mut object, "OwnerDamageReactionWitness");
     let id = object.id;
     let mut foreign = body();
     foreign.internal_change_health(80.0);
-    foreign.health.current = 150.0;
+    foreign.active_body_ledger.health.current = 150.0;
     poison(&mut foreign);
     let peer_before = install_damage_reaction(&mut foreign, "PeerDamageReactionWitness");
     world.objects.insert(id, object);
     peer.objects.insert(id, foreign);
-    world.frame = 123;
+    world.timing.frame = 123;
     let result = world
         .apply_owned_damage(
             id,
@@ -378,24 +378,24 @@ fn receiving_world_above_max_healing_preserves_damage_reaction_weapons() {
     assert!(!result.unwrap().destroyed());
     let object = &world.objects[&id];
     assert_eq!(
-        (object.previous_health, object.health.current),
+        (object.active_body_ledger.previous_health, object.active_body_ledger.health.current),
         (150.0, 100.0)
     );
-    assert_eq!(object.powers.temporary_weapon_runtime, before);
-    assert!(object.damage.poisoned_behavior.as_ref().unwrap().is_active());
+    assert_eq!(object.abilities.powers.temporary_weapon_runtime, before);
+    assert!(object.condition.damage.poisoned_behavior.as_ref().unwrap().is_active());
     assert!(!object.status.on_die_started);
     assert!(!object.status.destroyed);
-    assert_eq!(object.experience.current, 0.0);
-    assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(object.last_healing_timestamp, Some(123));
+    assert_eq!(object.veterancy.experience.current, 0.0);
+    assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
+    assert_eq!(object.active_body_ledger.last_healing_timestamp, Some(123));
     let foreign = &peer.objects[&id];
-    assert_eq!(foreign.health.current, 150.0);
-    assert_eq!(foreign.powers.temporary_weapon_runtime, peer_before);
-    assert!(foreign.damage.poisoned_behavior.as_ref().unwrap().is_active());
-    assert_eq!(foreign.last_damage_info_type, Some(DamageType::Bullet));
-    assert_eq!(foreign.last_healing_timestamp, None);
+    assert_eq!(foreign.active_body_ledger.health.current, 150.0);
+    assert_eq!(foreign.abilities.powers.temporary_weapon_runtime, peer_before);
+    assert!(foreign.condition.damage.poisoned_behavior.as_ref().unwrap().is_active());
+    assert_eq!(foreign.active_body_ledger.last_damage_info_type, Some(DamageType::Bullet));
+    assert_eq!(foreign.active_body_ledger.last_healing_timestamp, None);
     assert!(!foreign.status.on_die_started);
-    assert_eq!(foreign.experience.current, 0.0);
+    assert_eq!(foreign.veterancy.experience.current, 0.0);
 }
 
 #[test]
@@ -412,7 +412,7 @@ fn direct_healing_bypasses_indestructible_but_damage_healing_does_not() {
     let mut benefactor = body();
     benefactor.id = ObjectId(954);
     world.objects.insert(benefactor.id, benefactor);
-    world.frame = 123;
+    world.timing.frame = 123;
     for direct in [false, true] {
         let result = if direct {
             world.apply_owned_healing(id, 30.0, Some(ObjectId(954)))
@@ -430,26 +430,26 @@ fn direct_healing_bypasses_indestructible_but_damage_healing_does_not() {
         .expect("installed receiving Body");
         assert!(!result.unwrap().destroyed());
         let object = &world.objects[&id];
-        assert_eq!(object.health.current, if direct { 50.0 } else { 20.0 });
+        assert_eq!(object.active_body_ledger.health.current, if direct { 50.0 } else { 20.0 });
         assert_eq!(
-            object.last_damage_info_type,
+            object.active_body_ledger.last_damage_info_type,
             Some(if direct {
                 DamageType::Healing
             } else {
                 DamageType::Bullet
             })
         );
-        assert_eq!(object.last_healing_timestamp, direct.then_some(123));
-        assert_eq!(object.damage.last_damage_source, direct.then_some(ObjectId(954)));
+        assert_eq!(object.active_body_ledger.last_healing_timestamp, direct.then_some(123));
+        assert_eq!(object.condition.damage.last_damage_source, direct.then_some(ObjectId(954)));
         assert_eq!(
-            object.damage.bone_fx_damage.as_ref().unwrap().transitions,
+            object.condition.damage.bone_fx_damage.as_ref().unwrap().transitions,
             u32::from(direct)
         );
         let foreign = &peer.objects[&id];
-        assert_eq!(foreign.health.current, 20.0);
-        assert_eq!(foreign.last_damage_info_type, Some(DamageType::Bullet));
-        assert_eq!(foreign.last_healing_timestamp, None);
-        assert_eq!(foreign.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
+        assert_eq!(foreign.active_body_ledger.health.current, 20.0);
+        assert_eq!(foreign.active_body_ledger.last_damage_info_type, Some(DamageType::Bullet));
+        assert_eq!(foreign.active_body_ledger.last_healing_timestamp, None);
+        assert_eq!(foreign.condition.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
     }
 }
 
@@ -463,14 +463,14 @@ fn healing_damage_with_kill_input_does_not_mutate_body_or_history() {
         &false,
     );
     assert_eq!(
-        (object.previous_health, object.health.current),
+        (object.active_body_ledger.previous_health, object.active_body_ledger.health.current),
         (100.0, 20.0)
     );
-    assert_eq!(object.last_damage_info_type, Some(DamageType::Bullet));
-    assert_eq!(object.last_damage_timestamp, Some(10));
-    assert_eq!(object.last_healing_timestamp, None);
-    assert!(object.damage.poisoned_behavior.as_ref().unwrap().is_active());
-    assert_eq!(object.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
+    assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Bullet));
+    assert_eq!(object.active_body_ledger.last_damage_timestamp, Some(10));
+    assert_eq!(object.active_body_ledger.last_healing_timestamp, None);
+    assert!(object.condition.damage.poisoned_behavior.as_ref().unwrap().is_active());
+    assert_eq!(object.condition.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
     assert!(!object.status.on_die_started);
 }
 
@@ -490,10 +490,10 @@ fn dead_non_bridge_rejects_both_healing_entry_kinds() {
             None,
             &false,
         );
-        assert_eq!((object.previous_health, object.health.current), (20.0, 0.0));
-        assert_eq!(object.last_damage_info_type, Some(DamageType::Bullet));
-        assert_eq!(object.last_healing_timestamp, None);
-        assert_eq!(object.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
+        assert_eq!((object.active_body_ledger.previous_health, object.active_body_ledger.health.current), (20.0, 0.0));
+        assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Bullet));
+        assert_eq!(object.active_body_ledger.last_healing_timestamp, None);
+        assert_eq!(object.condition.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
         assert!(object.status.effectively_dead);
     }
 }
@@ -518,10 +518,10 @@ fn dead_bridge_rejects_damage_healing_and_accepts_direct_healing() {
     assert!(object.status.effectively_dead);
     begin(&mut object, 30.0).finish_standalone(&mut object, None, &false);
     assert_eq!(
-        (object.previous_health, object.health.current),
+        (object.active_body_ledger.previous_health, object.active_body_ledger.health.current),
         (100.0, 0.0)
     );
-    assert_eq!(object.last_healing_timestamp, None);
+    assert_eq!(object.active_body_ledger.last_healing_timestamp, None);
     assert!(object.status.effectively_dead);
     assert!(object.status.keep_as_rubble);
     assert!(object.status.destroyed);
@@ -532,9 +532,9 @@ fn dead_bridge_rejects_damage_healing_and_accepts_direct_healing() {
         &DamageHitContext::default().with_healing_entry(),
     )
     .finish_standalone(&mut object, None, &false);
-    assert_eq!((object.previous_health, object.health.current), (0.0, 30.0));
-    assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(object.last_healing_timestamp, Some(123));
+    assert_eq!((object.active_body_ledger.previous_health, object.active_body_ledger.health.current), (0.0, 30.0));
+    assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
+    assert_eq!(object.active_body_ledger.last_healing_timestamp, Some(123));
     assert!(!object.status.effectively_dead);
     assert!(!object.status.keep_as_rubble);
     assert!(!object.status.destroyed);
@@ -545,7 +545,7 @@ fn dead_bridge_rejects_damage_healing_and_accepts_direct_healing() {
 fn receiving_positive_healing_preserves_prior_damage_reaction_without_firing_it() {
     let mut world = GameLogic::new();
     let mut object = body();
-    assert_eq!(object.health.current, 20.0);
+    assert_eq!(object.active_body_ledger.health.current, 20.0);
     let before = install_damage_reaction(&mut object, "OwnerDamageReactionWitness");
     let id = object.id;
     world.objects.insert(id, object);
@@ -562,7 +562,7 @@ fn receiving_positive_healing_preserves_prior_damage_reaction_without_firing_it(
         .unwrap();
     assert!(!result.unwrap().destroyed());
     let object = world.host_object(id).unwrap();
-    assert_eq!(object.health.current, 30.0);
-    assert_eq!(object.powers.temporary_weapon_runtime, before);
+    assert_eq!(object.active_body_ledger.health.current, 30.0);
+    assert_eq!(object.abilities.powers.temporary_weapon_runtime, before);
     assert!(!object.status.on_die_started);
 }

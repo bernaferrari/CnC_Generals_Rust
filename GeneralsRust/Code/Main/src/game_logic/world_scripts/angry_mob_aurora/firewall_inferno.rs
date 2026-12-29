@@ -9,7 +9,7 @@ impl GameLogic {
 
     /// Host FireWall registry.
     pub fn fire_walls(&self) -> &crate::game_logic::host_firewall::HostFireWallRegistry {
-        &self.bombs.fire_walls
+        &self.weapons.bombs.fire_walls
     }
 
     #[cfg(test)]
@@ -43,12 +43,12 @@ impl GameLogic {
             (
                 obj.get_position(),
                 obj.team,
-                has_black_napalm_upgrade(&obj.upgrades.applied_upgrades),
+                has_black_napalm_upgrade(&obj.armament.upgrades.applied_upgrades),
             )
         };
 
-        let frame = self.frame;
-        let id = self.bombs.fire_walls.activate(
+        let frame = self.timing.frame;
+        let id = self.weapons.bombs.fire_walls.activate(
             source_object,
             source_team,
             caster_pos,
@@ -78,9 +78,9 @@ impl GameLogic {
         );
 
         // Residual flame particle at first segment (presentation observability).
-        if let Some(wall) = self.bombs.fire_walls.active_walls().iter().find(|w| w.id == id) {
+        if let Some(wall) = self.weapons.bombs.fire_walls.active_walls().iter().find(|w| w.id == id) {
             if let Some(seg) = wall.segments.first() {
-                let _ = self.combat_particles.spawn(
+                let _ = self.weapons.combat_particles.spawn(
                     CombatParticleKind::WeaponMuzzleFlash,
                     seg.position,
                     frame,
@@ -107,9 +107,9 @@ impl GameLogic {
         self.objects
             .registered()
             .filter(|(_, segment)| {
-                segment.area_effect.firewall_segment
+                segment.effects.area_effect.firewall_segment
                     && !segment.status.destroyed
-                    && segment.area_effect.firewall_segment_wall_id == Some(wall_id)
+                    && segment.effects.area_effect.firewall_segment_wall_id == Some(wall_id)
             })
             .filter_map(|(id, segment)| {
                 let pos = segment.get_position();
@@ -128,9 +128,9 @@ impl GameLogic {
     /// Resolve the FireFieldSmall object that owns this zone's weapon damage.
     fn inferno_fire_field_damage_source(&self, zone_id: u32) -> Option<ObjectId> {
         self.objects.registered().find_map(|(id, field)| {
-            (field.area_effect.inferno_fire_field
+            (field.effects.area_effect.inferno_fire_field
                 && !field.status.destroyed
-                && field.area_effect.inferno_fire_field_zone_id == Some(zone_id))
+                && field.effects.area_effect.inferno_fire_field_zone_id == Some(zone_id))
             .then_some(*id)
         })
     }
@@ -145,21 +145,21 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let plans = self.bombs.fire_walls.plan_due_ticks_with_objects(self.frame, || {
+        let plans = self.weapons.bombs.fire_walls.plan_due_ticks_with_objects(self.timing.frame, || {
             self.objects
                 .registered()
                 .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
                 .collect::<Vec<_>>()
         });
-        let frame = self.frame;
+        let frame = self.timing.frame;
 
         for plan in plans {
-            if self.motion_rules.enhanced()
-                && let Some((i, wall)) = self.bombs.fire_walls.active_walls().iter().enumerate().find(|(_, w)| w.id == plan.wall_id)
+            if self.rules.motion_rules.enhanced()
+                && let Some((i, wall)) = self.weapons.bombs.fire_walls.active_walls().iter().enumerate().find(|(_, w)| w.id == plan.wall_id)
             {
                 let heat = generals_sim::firewall::HostFireWallRegistry::wall_damage_per_tick(wall.upgraded);
                 for index in 0..wall.segments.len() {
-                    let segment = &self.bombs.fire_walls.active_walls()[i].segments[index];
+                    let segment = &self.weapons.bombs.fire_walls.active_walls()[i].segments[index];
                     self.heat_surface(segment.position, segment.radius, heat, plan.source_object);
                 }
             }
@@ -207,7 +207,7 @@ impl GameLogic {
                 let _ = self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects);
             }
 
-            self.bombs.fire_walls.record_tick_complete(
+            self.weapons.bombs.fire_walls.record_tick_complete(
                 plan.wall_id,
                 total_damage,
                 applications,
@@ -216,7 +216,7 @@ impl GameLogic {
             );
         }
 
-        self.bombs.fire_walls.prune_expired(frame);
+        self.weapons.bombs.fire_walls.prune_expired(frame);
         Ok(())
     }
 
@@ -229,7 +229,7 @@ impl GameLogic {
     pub fn inferno_fire_zones(
         &self,
     ) -> &crate::game_logic::host_inferno_cannon::HostInfernoFireZoneRegistry {
-        &self.bombs.inferno_fire_zones
+        &self.weapons.bombs.inferno_fire_zones
     }
 
     #[cfg(test)]
@@ -262,9 +262,9 @@ impl GameLogic {
             INFERNO_CANNON_FIRE_AUDIO, INFERNO_FIRE_BURN_AUDIO,
         };
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let id =
-            self.bombs.inferno_fire_zones
+            self.weapons.bombs.inferno_fire_zones
                 .spawn_zone(source_object, source_team, impact, frame, upgraded);
 
         self.queue_audio_event(
@@ -336,12 +336,12 @@ impl GameLogic {
         } else {
             INFERNO_FIRE_FIELD_TEMPLATE
         };
-        if !self.templates.contains_key(name) {
+        if !self.definitions.templates.contains_key(name) {
             let mut t = ThingTemplate::new(name);
             t.add_kind_of(KindOf::Immobile)
                 .set_health(INFERNO_FIRE_FIELD_MAX_HEALTH)
                 .set_cost(0, 0);
-            self.templates.insert(name.to_string(), t);
+            self.definitions.templates.insert(name.to_string(), t);
         }
         let mut pos = impact;
         pos.y = 0.0; // ON_GROUND_ALIGNED residual
@@ -363,26 +363,26 @@ impl GameLogic {
             effects,
         )?;
         let expires = self
-            .frame
+            .timing.frame
             .saturating_add(INFERNO_FIRE_DURATION_FRAMES.max(1));
         if let Some(o) = self.objects.get_mut(&pid) {
             if let Some(source_object) = source_object {
                 o.note_producer(source_object);
             }
-            o.area_effect.inferno_fire_field = true;
-            o.area_effect.inferno_fire_field_upgraded = upgraded;
-            o.area_effect.inferno_fire_field_expires_frame = Some(expires);
-            o.area_effect.inferno_fire_field_zone_id = Some(zone_id);
+            o.effects.area_effect.inferno_fire_field = true;
+            o.effects.area_effect.inferno_fire_field_upgraded = upgraded;
+            o.effects.area_effect.inferno_fire_field_expires_frame = Some(expires);
+            o.effects.area_effect.inferno_fire_field_zone_id = Some(zone_id);
             // Native body semantics come from this receiving definition. The
             // bootstrap substitute has no authored body to initialize it.
-            if o.thing().template.body_kind.is_none() {
-                o.health.current = INFERNO_FIRE_FIELD_MAX_HEALTH;
-                o.health.maximum = INFERNO_FIRE_FIELD_MAX_HEALTH;
-                o.damage.uses_inactive_body = true;
+            if o.thing().template.body.body_kind.is_none() {
+                o.active_body_ledger.health.current = INFERNO_FIRE_FIELD_MAX_HEALTH;
+                o.active_body_ledger.health.maximum = INFERNO_FIRE_FIELD_MAX_HEALTH;
+                o.condition.damage.uses_inactive_body = true;
                 o.status.effectively_dead = true;
             }
         }
-        self.bombs.inferno_fire_zones.record_fire_field_object(1);
+        self.weapons.bombs.inferno_fire_zones.record_fire_field_object(1);
         Some(pid)
     }
 
@@ -396,17 +396,17 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let plans = self.bombs.inferno_fire_zones.plan_due_ticks_with_objects(self.frame, || {
+        let plans = self.weapons.bombs.inferno_fire_zones.plan_due_ticks_with_objects(self.timing.frame, || {
             self.objects
                 .registered()
                 .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
                 .collect::<Vec<_>>()
         });
-        let frame = self.frame;
+        let frame = self.timing.frame;
 
         for plan in plans {
-            if self.motion_rules.enhanced()
-                && let Some(zone) = self.bombs.inferno_fire_zones.active_zones().iter().find(|z| z.id == plan.zone_id)
+            if self.rules.motion_rules.enhanced()
+                && let Some(zone) = self.weapons.bombs.inferno_fire_zones.active_zones().iter().find(|z| z.id == plan.zone_id)
             {
                 self.heat_surface(zone.position, zone.radius, zone.damage_per_tick, plan.source_object);
             }
@@ -451,7 +451,7 @@ impl GameLogic {
                 let _ = self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects);
             }
 
-            self.bombs.inferno_fire_zones.record_tick_complete(
+            self.weapons.bombs.inferno_fire_zones.record_tick_complete(
                 plan.zone_id,
                 total_damage,
                 applications,
@@ -460,7 +460,7 @@ impl GameLogic {
             );
         }
 
-        self.bombs.inferno_fire_zones.prune_expired(frame);
+        self.weapons.bombs.inferno_fire_zones.prune_expired(frame);
         Ok(())
     }
 }

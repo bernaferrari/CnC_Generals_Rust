@@ -262,7 +262,7 @@ impl AIWorkOrderPersist {
 }
 
 pub(crate) fn capture(world: &GameLogic) -> SaveLoadResult<AiPlayerQueueSnapshot> {
-    let controllers = &world.ai_manager.ai_players;
+    let controllers = &world.behavior.ai_manager.ai_players;
     let mut owners = Vec::with_capacity(controllers.len());
     for (&id, ai) in controllers {
         if id != ai.player_id {
@@ -303,7 +303,7 @@ pub fn apply_from_snapshot(
     let mut initialized = HashSet::new();
     for owner in &queues.owners {
         let id = owner.queue.player_id;
-        let has_controller = game_logic.ai_manager.ai_players.contains_key(&id);
+        let has_controller = game_logic.behavior.ai_manager.ai_players.contains_key(&id);
         if owner.ordinary.is_some()
             && (!has_controller
                 || game_logic
@@ -324,7 +324,7 @@ pub fn apply_from_snapshot(
         }
     }
 
-    for (&id, ai) in &mut game_logic.ai_manager.ai_players {
+    for (&id, ai) in &mut game_logic.behavior.ai_manager.ai_players {
         ai.restore_map_initialization(initialized.contains(&id));
         ai.production_condition_states.clear();
     }
@@ -338,7 +338,7 @@ pub fn apply_from_snapshot(
     );
     for owner in &queues.owners {
         if let Some(ai) = game_logic
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get_mut(&owner.queue.player_id)
         {
@@ -380,14 +380,14 @@ mod tests {
 
     fn china_ai_logic() -> GameLogic {
         let mut logic = GameLogic::new();
-        logic.templates.insert(
+        logic.definitions.templates.insert(
             "ChinaTankBattleMaster".into(),
             ThingTemplate::new("ChinaTankBattleMaster"),
         );
         logic
-            .templates
+            .definitions.templates
             .insert("ChinaDozer".into(), ThingTemplate::new("ChinaDozer"));
-        logic.templates.insert(
+        logic.definitions.templates.insert(
             "ChinaSupplyWarehouse".into(),
             ThingTemplate::new("ChinaSupplyWarehouse"),
         );
@@ -401,14 +401,14 @@ mod tests {
     /// skirmish fixture without marking the receiving Player as skirmish AI.
     fn china_ordinary_receiving_logic() -> GameLogic {
         let mut logic = GameLogic::new();
-        logic.templates.insert(
+        logic.definitions.templates.insert(
             "ChinaTankBattleMaster".into(),
             ThingTemplate::new("ChinaTankBattleMaster"),
         );
         logic
-            .templates
+            .definitions.templates
             .insert("ChinaDozer".into(), ThingTemplate::new("ChinaDozer"));
-        logic.templates.insert(
+        logic.definitions.templates.insert(
             "ChinaSupplyWarehouse".into(),
             ThingTemplate::new("ChinaSupplyWarehouse"),
         );
@@ -489,11 +489,11 @@ mod tests {
         second.is_priority = true;
         second.automatic_build = false;
         second.ordinary = Some(Box::new(next.clone()));
-        let ai = source.ai_manager.ai_players.get_mut(&1).unwrap();
+        let ai = source.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
         ai.is_active = false;
         ai.ordinary_timing = Some(timing);
         ai.building_queue = vec![first, second];
-        let empty = source.ai_manager.ai_players.get_mut(&2).unwrap();
+        let empty = source.behavior.ai_manager.ai_players.get_mut(&2).unwrap();
         empty.is_active = false;
         empty.ordinary_timing = Some(OrdinaryAiTiming {
             structure_timer: 7,
@@ -510,7 +510,7 @@ mod tests {
         // each authored default prototype before the save applies the roster.
         receiving.add_player(civilian());
         let mut peer = china_ai_logic();
-        let peer_ai = peer.ai_manager.ai_players.get_mut(&1).unwrap();
+        let peer_ai = peer.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
         let peer_timing = OrdinaryAiTiming {
             team_timer: 76,
             ..timing
@@ -523,7 +523,7 @@ mod tests {
 
         let player = receiving.get_player(1).unwrap();
         assert!(!player.can_build_base && !player.can_build_units);
-        let ai = &receiving.ai_manager.ai_players[&1];
+        let ai = &receiving.behavior.ai_manager.ai_players[&1];
         assert!(!ai.is_active);
         assert_eq!(ai.ordinary_timing, Some(timing));
         let [first, second] = ai.building_queue.as_slice() else {
@@ -540,18 +540,18 @@ mod tests {
         assert_eq!(first.ordinary.as_deref(), Some(&former));
         assert_eq!(second.ordinary.as_deref(), Some(&next));
         assert!(
-            receiving.ai_manager.ai_players[&2]
+            receiving.behavior.ai_manager.ai_players[&2]
                 .building_queue
                 .is_empty()
         );
         assert_eq!(
-            receiving.ai_manager.ai_players[&2]
+            receiving.behavior.ai_manager.ai_players[&2]
                 .ordinary_timing
                 .unwrap()
                 .structure_timer,
             7
         );
-        let peer_ai = &peer.ai_manager.ai_players[&1];
+        let peer_ai = &peer.behavior.ai_manager.ai_players[&1];
         assert_eq!(peer_ai.ordinary_timing, Some(peer_timing));
         assert_eq!(peer_ai.building_queue.len(), peer_layout_len);
     }
@@ -559,7 +559,7 @@ mod tests {
     #[test]
     fn typed_queue_restores_authored_pad_callback_and_supply_continuation() {
         let mut source = china_ai_logic();
-        let ai = source.ai_manager.ai_players.get_mut(&1).unwrap();
+        let ai = source.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
         ai.building_queue.clear();
         let mut pad =
             crate::ai::AIBuildingInfo::new("ChinaSupplyCenter".into(), Vec3::new(1.0, 0.0, 3.0), 4);
@@ -577,13 +577,13 @@ mod tests {
         let snapshot = queue_snapshot(capture(&source).unwrap());
         let mut target = china_ai_logic();
         apply_from_snapshot(&snapshot, &mut target).unwrap();
-        assert!(target.ai_manager.ai_players[&1].initialized_on_map());
-        let pad = &target.ai_manager.ai_players[&1].building_queue[0];
+        assert!(target.behavior.ai_manager.ai_players[&1].initialized_on_map());
+        let pad = &target.behavior.ai_manager.ai_players[&1].building_queue[0];
         assert_eq!(pad.template_name, "ChinaSupplyCenter");
         assert_eq!(pad.position, Vec3::new(1.0, 0.0, 3.0));
         assert_eq!(
             pad.completion,
-            source.ai_manager.ai_players[&1].building_queue[0].completion
+            source.behavior.ai_manager.ai_players[&1].building_queue[0].completion
         );
         assert!(pad.supply_building);
         assert_eq!((pad.current_gatherers, pad.desired_gatherers), (-1, 8));
@@ -596,7 +596,7 @@ mod tests {
         script.frame_to_evaluate_at = 600;
         script.delay_evaluation_seconds = 2;
         source
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get_mut(&1)
             .unwrap()
@@ -612,7 +612,7 @@ mod tests {
         let snapshot = queue_snapshot(capture(&source).unwrap());
         let mut target = china_ai_logic();
         apply_from_snapshot(&snapshot, &mut target).unwrap();
-        let state = &target.ai_manager.ai_players[&1].production_condition_states["CachedTeam"];
+        let state = &target.behavior.ai_manager.ai_players[&1].production_condition_states["CachedTeam"];
         assert_eq!(state.condition_name, "AITQCondition");
         assert_eq!(state.script.as_ref().unwrap().frame_to_evaluate_at, 600);
         assert_eq!(state.script.as_ref().unwrap().delay_evaluation_seconds, 2);
@@ -621,7 +621,7 @@ mod tests {
     #[test]
     fn capture_rejects_controller_with_mismatched_player_identity() {
         let mut source = china_ai_logic();
-        source.ai_manager.ai_players.get_mut(&1).unwrap().player_id = 2;
+        source.behavior.ai_manager.ai_players.get_mut(&1).unwrap().player_id = 2;
         assert!(capture(&source).is_err());
     }
 
@@ -632,7 +632,7 @@ mod tests {
         let snapshot = queue_snapshot(queue);
         assert!(snapshot.to_bytes().is_err());
         let mut target = china_ai_logic();
-        let ai = target.ai_manager.ai_players.get_mut(&1).unwrap();
+        let ai = target.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
         ai.next_building_time = 987.0;
         ai.production_condition_states.insert(
             "Retained".into(),
@@ -770,7 +770,7 @@ mod tests {
         );
 
         let mut restored = china_ai_logic();
-        restored.templates = source.templates.clone();
+        restored.definitions.templates = source.definitions.templates.clone();
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
@@ -848,7 +848,7 @@ mod tests {
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         let mut restored = china_ai_logic();
-        restored.templates = source.templates.clone();
+        restored.definitions.templates = source.definitions.templates.clone();
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
@@ -890,7 +890,7 @@ mod tests {
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         let mut restored = china_ai_logic();
-        restored.templates = source.templates.clone();
+        restored.definitions.templates = source.definitions.templates.clone();
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
@@ -914,7 +914,7 @@ mod tests {
     #[test]
     fn snapshot_round_trips_build_list_object_binding() {
         let mut source = china_ai_logic();
-        source.templates.insert(
+        source.definitions.templates.insert(
             "ChinaPowerPlant".into(),
             ThingTemplate::new("ChinaPowerPlant"),
         );
@@ -945,7 +945,7 @@ mod tests {
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         let mut restored = china_ai_logic();
-        restored.templates = source.templates.clone();
+        restored.definitions.templates = source.definitions.templates.clone();
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");

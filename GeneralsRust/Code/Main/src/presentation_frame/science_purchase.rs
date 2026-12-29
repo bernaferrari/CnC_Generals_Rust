@@ -36,14 +36,14 @@ fn hidden_button() -> ScienceButtonState {
 }
 
 pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> [Vec<ScienceButtonState>; 3] {
-    let Some(content) = logic.object_content.receiving_module_content.as_ref() else {
+    let Some(content) = logic.definitions.object_content.receiving_module_content.as_ref() else {
         return Default::default();
     };
     let Some(player) = logic.get_player(player_id) else {
         return Default::default();
     };
     let Some(template) = logic
-        .player_setup.player_template_definitions
+        .definitions.player_setup.player_template_definitions
         .as_ref()
         .and_then(|definitions| {
             logic
@@ -143,7 +143,7 @@ pub(super) fn freeze_selected_owners(
     logic: &GameLogic,
 ) -> std::collections::HashMap<u32, game_client::gui::control_bar::control_bar::SelectedPlayerFacts>
 {
-    let content = logic.object_content.receiving_module_content.as_ref();
+    let content = logic.definitions.object_content.receiving_module_content.as_ref();
     logic
         .get_players()
         .iter()
@@ -156,7 +156,7 @@ pub(super) fn freeze_selected_owners(
             science_ids.sort_unstable();
             science_ids.dedup();
             let template = logic
-                .player_setup.player_template_definitions
+                .definitions.player_setup.player_template_definitions
                 .as_ref()
                 .and_then(|store| logic.player_template_identity(id)?.resolve_in(store));
             let purchase_command_sets = template

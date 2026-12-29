@@ -7,10 +7,10 @@ fn steal_cash_from_broke_victim_is_zero() {
     logic.add_player(Player::new(1, Team::China, "Lotus", false));
     // Player::new seeds DEFAULT_STARTING_MONEY (10000); pin both sides so a
     // zero steal is observable on the attacker too.
-    if let Some(p) = logic.players.get_mut(&0) {
+    if let Some(p) = logic.roster.players.get_mut(&0) {
         p.resources.supplies = 0;
     }
-    if let Some(p) = logic.players.get_mut(&1) {
+    if let Some(p) = logic.roster.players.get_mut(&1) {
         p.resources.supplies = 500;
     }
     let stolen = logic.steal_cash_between_players(0, 1, 1000);
@@ -36,7 +36,7 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
 
     let mut game_logic = GameLogic::new();
     // Enhanced rules harm through the dose in the ground instead.
-    game_logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    game_logic.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     // Retail delivery needs a real map: C++ CREATE_AT_EDGE_NEAR_SOURCE spawns
     // the cargo plane at TerrainLogic::findClosestEdgePoint and it flies the
     // DeliverPayload approach to DeliveryDistance 140 before the drop.
@@ -77,34 +77,34 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
     {
         let enemy = game_logic.host_object_mut(enemy_id).expect("enemy");
         // Blast = 200; keep HP so we can also observe toxin if still alive.
-        enemy.health.current = 100.0;
-        enemy.health.maximum = 100.0;
-        enemy.template_mut().armor = 0.0;
+        enemy.active_body_ledger.health.current = 100.0;
+        enemy.active_body_ledger.health.maximum = 100.0;
+        enemy.template_mut().body.armor = 0.0;
     }
     {
         let v = game_logic
             .host_object_mut(tox_victim_id)
             .expect("tox victim");
-        v.health.current = 500.0;
-        v.health.maximum = 500.0;
-        v.template_mut().armor = 0.0;
+        v.active_body_ledger.health.current = 500.0;
+        v.active_body_ledger.health.maximum = 500.0;
+        v.template_mut().body.armor = 0.0;
     }
     {
         let far = game_logic.host_object_mut(far_id).expect("far");
-        far.health.current = 500.0;
-        far.health.maximum = 500.0;
-        far.template_mut().armor = 0.0;
+        far.active_body_ledger.health.current = 500.0;
+        far.active_body_ledger.health.maximum = 500.0;
+        far.template_mut().body.armor = 0.0;
     }
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
         // create_object pre-arms the module ReloadTime on the per-power
         // map; simulate a fully recharged caster like C++ isReady.
         caster
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .remove(&SpecialPowerType::AnthraxBomb);
-        caster.powers.special_power_cooldown = 10.0;
+        caster.abilities.powers.special_power_cooldown = 10.0;
     }
 
     let target = Vec3::new(640.0, 0.0, 0.0);
@@ -148,20 +148,20 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
     // with FireOCL OCL_PoisonFieldAnthraxBomb (Weapon.ini
     // AnthraxBombWeapon). Blast + toxin therefore land at the BOMB IMPACT,
     // after the approach + fall delay — not at the special-power click.
-    let health_before = game_logic.host_object(enemy_id).unwrap().health.current;
+    let health_before = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
     let tox_before = game_logic
         .host_object(tox_victim_id)
         .unwrap()
-        .health
+        .active_body_ledger.health
         .current;
 
     // While the bomb is still in flight: no damage, strike still pending.
     // Tick like the world tick (step.rs): strikes drain first, then flights.
-    game_logic.frame = 2;
+    game_logic.timing.frame = 2;
     let _ = game_logic.update_special_power_strikes();
     let _ = game_logic.update_anthrax_bomb_flights();
     assert_eq!(
-        game_logic.host_object(enemy_id).unwrap().health.current,
+        game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current,
         health_before,
         "no blast damage while the bomb is still in flight"
     );
@@ -177,10 +177,10 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
     let mut detonation_frame = None;
     let mut tox_after_first_tick: Option<f32> = None;
     for f in 3..=400 {
-        game_logic.frame = f;
+        game_logic.timing.frame = f;
         let _ = game_logic.update_special_power_strikes();
         let _ = game_logic.update_anthrax_bomb_flights();
-        if detonation_frame.is_none() && game_logic.deliveries.anthrax_bomb.detonations >= 1 {
+        if detonation_frame.is_none() && game_logic.special_ops.deliveries.anthrax_bomb.detonations >= 1 {
             detonation_frame = Some(f);
         }
         if let (Some(d), None) = (detonation_frame, tox_after_first_tick) {
@@ -189,7 +189,7 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
                 // spawn frame, retail FireWeaponUpdate residual).
                 tox_after_first_tick = game_logic
                     .host_object(tox_victim_id)
-                    .map(|o| o.health.current);
+                    .map(|o| o.active_body_ledger.health.current);
             }
         }
         if let Some(d) = detonation_frame {
@@ -206,7 +206,7 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
         "DeliverPayload approach + HeightDie fall must delay the impact (frame {detonation_frame})"
     );
     assert!(
-        game_logic.deliveries.anthrax_bomb.bombs_dropped >= 1,
+        game_logic.special_ops.deliveries.anthrax_bomb.bombs_dropped >= 1,
         "cargo plane must drop the AnthraxBomb payload"
     );
 
@@ -227,7 +227,7 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
         "AnthraxBomb must spawn residual toxin"
     );
 
-    let enemy_after = game_logic.host_object(enemy_id).map(|o| o.health.current);
+    let enemy_after = game_logic.host_object(enemy_id).map(|o| o.active_body_ledger.health.current);
     let enemy_dealt = test_observed_damage_to(
         &game_logic.feedback.health_events,
         enemy_id,
@@ -249,7 +249,7 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
     // Toxin victim outside blast radius took toxin tick only.
     let tox_after = game_logic
         .host_object(tox_victim_id)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     let tox_dealt = test_observed_damage_to(
         &game_logic.feedback.health_events,
@@ -265,7 +265,7 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
     assert!(
         game_logic
             .host_object(far_id)
-            .map(|o| (o.health.current - 500.0).abs() < 0.1)
+            .map(|o| (o.active_body_ledger.health.current - 500.0).abs() < 0.1)
             .unwrap_or(false),
         "enemies outside blast/toxin radius must be untouched"
     );
@@ -300,7 +300,7 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
     if let Some(first_tick_hp) = tox_after_first_tick {
         let tox_later = game_logic
             .host_object(tox_victim_id)
-            .map(|o| o.health.current)
+            .map(|o| o.active_body_ledger.health.current)
             .unwrap_or(0.0);
         let second_tick_dealt = first_tick_hp - tox_later;
         assert!(
@@ -324,8 +324,8 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
         .special_power_strikes()
         .completed_of_kind(HostSuperweaponKind::AnthraxBomb);
     assert_eq!(completed.len(), 1);
-    assert!(game_logic.deliveries.anthrax_bomb.detonations >= 1);
-    assert!(game_logic.deliveries.anthrax_bomb.toxin_fields_spawned >= 1);
+    assert!(game_logic.special_ops.deliveries.anthrax_bomb.detonations >= 1);
+    assert!(game_logic.special_ops.deliveries.anthrax_bomb.toxin_fields_spawned >= 1);
 
     game_logic.process_destroy_list();
 }

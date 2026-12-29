@@ -24,7 +24,7 @@ impl Object {
         if self.is_kind_of(KindOf::Aircraft) || self.is_kind_of(KindOf::Structure) {
             0.
         } else {
-            self.locomotor.loco_preferred_height.max(0.)
+            self.motion.locomotor.loco_preferred_height.max(0.)
         }
     }
 
@@ -44,9 +44,9 @@ impl Object {
     /// that we pass to the surface, even while a motor is stunned.
     pub(crate) fn moving_contact(&self) -> Option<(Coupling, glam::Vec3)> {
         let v = self.physical_velocity();
-        if v.x * v.x + v.z * v.z <= 1. || self.health.current <= 0.01
+        if v.x * v.x + v.z * v.z <= 1. || self.active_body_ledger.health.current <= 0.01
             || self.status.destroyed || self.status.airborne_target
-            || self.status.disabled_held || self.contained_by.is_some()
+            || self.status.disabled_held || self.transit.contained_by.is_some()
         {
             return None;
         }
@@ -61,12 +61,12 @@ impl Object {
             || !self.is_alive()
             || self.is_physics_held()
             || self.status.disabled_held
-            || self.contained_by.is_some()
-            || self.physics.crash_skid.is_some()
+            || self.transit.contained_by.is_some()
+            || self.motion.physics.crash_skid.is_some()
         {
             return None;
         }
-        match self.locomotor.loco_appearance {
+        match self.motion.locomotor.loco_appearance {
             LocomotorAppearance::Hover => Some(Coupling::Rotor),
             LocomotorAppearance::Wings => Some(Coupling::Wing),
             _ => None,
@@ -76,7 +76,7 @@ impl Object {
     /// Material released on the lethal transition, independent of sight.
     pub(crate) fn surface_release(&self) -> Option<generals_sim::environment::transport::Release> {
         use generals_sim::environment::transport::Release;
-        if self.contained_by.is_some() || self.is_kind_of(KindOf::Projectile) {
+        if self.transit.contained_by.is_some() || self.is_kind_of(KindOf::Projectile) {
             return None;
         }
         let structure = self.is_kind_of(KindOf::Structure);
@@ -88,7 +88,7 @@ impl Object {
             return None;
         }
         let storage = structure && {
-            let name = self.template_name.to_ascii_lowercase();
+            let name = self.identity.template_name.to_ascii_lowercase();
             [
                 "oilderrick",
                 "oilrefinery",
@@ -115,7 +115,7 @@ impl Object {
             radius: self
                 .geometry_info()
                 .bounding_circle_radius()
-                .max(self.selection_radius),
+                .max(self.display.selection_radius),
             material,
             direction,
             fuel: if storage {
@@ -130,13 +130,13 @@ impl Object {
 
     pub(crate) fn road_chassis(&self) -> bool {
         use super::LocomotorAppearance::{Motorcycle, Treads, WheelsFour};
-        matches!(self.locomotor.loco_appearance, Motorcycle | Treads | WheelsFour)
+        matches!(self.motion.locomotor.loco_appearance, Motorcycle | Treads | WheelsFour)
     }
 
     /// What this body is made of. Gameplay categories decide first; names
     /// only refine scenery and structures.
     pub(crate) fn body_material(&self) -> Material {
-        if let Some(material) = self.appearance.debris_draw.as_ref().and_then(|chunk| chunk.material) {
+        if let Some(material) = self.display.appearance.debris_draw.as_ref().and_then(|chunk| chunk.material) {
             return material;
         }
         let (named, _) = self.get_template().physical_class();
@@ -161,11 +161,11 @@ impl Object {
     /// Wrecks and torn off parts never stand in the way of a building. The
     /// builders clear them off the site.
     pub(crate) fn cleared_by_builders(&self) -> bool {
-        self.is_kind_of(KindOf::Hulk) || self.appearance.debris_draw.is_some()
+        self.is_kind_of(KindOf::Hulk) || self.display.appearance.debris_draw.is_some()
     }
 
     pub(crate) fn fallen_trunk(&self) -> bool {
-        self.collapse.topple_data.as_ref().is_some_and(|t| {
+        self.display.collapse.topple_data.as_ref().is_some_and(|t| {
             !t.kill_when_toppled && t.state == super::host_topple::HostToppleState::Down
         })
     }
@@ -175,8 +175,8 @@ impl Object {
     }
 
     fn body_mobility(&self, material: Material, size: SizeClass) -> Mobility {
-        if self.loose.is_some() || self.loose_remnant() {
-            return if self.get_position().y > self.surface.ground_height + 1. {
+        if self.motion.loose.is_some() || self.loose_remnant() {
+            return if self.get_position().y > self.motion.surface.ground_height + 1. {
                 Mobility::Ballistic
             } else {
                 Mobility::Loose
@@ -186,7 +186,7 @@ impl Object {
             return Mobility::Fixed;
         }
         // Ground height follows the current support. A deck is a floor.
-        let airborne = self.get_position().y - self.surface.ground_height > 1.;
+        let airborne = self.get_position().y - self.motion.surface.ground_height > 1.;
         if self.is_kind_of(KindOf::Aircraft) && airborne {
             return if self.is_alive() { Mobility::Flying } else { Mobility::Ballistic };
         }
@@ -195,7 +195,7 @@ impl Object {
         }
         if self.is_kind_of(KindOf::Infantry) {
             Mobility::Walker
-        } else if self.appearance.debris_draw.is_some() || airborne {
+        } else if self.display.appearance.debris_draw.is_some() || airborne {
             Mobility::Ballistic
         } else {
             Mobility::Chassis
@@ -205,16 +205,16 @@ impl Object {
     /// A skid or slow death has already taken velocity from the engine,
     /// even though the object still names its former locomotor.
     pub(in crate::game_logic) fn thrust_controls_motion(&self) -> bool {
-        self.locomotor.loco_appearance == super::LocomotorAppearance::Thrust
-            && self.physics.crash_skid.is_none()
-            && self.slow_death.is_none()
-            && self.appearance.debris_draw.is_none()
+        self.motion.locomotor.loco_appearance == super::LocomotorAppearance::Thrust
+            && self.motion.physics.crash_skid.is_none()
+            && self.life.slow_death.is_none()
+            && self.display.appearance.debris_draw.is_none()
     }
 
     /// World units per second, independent of the controller that last stepped.
     /// Rigid bodies own their live momentum until the end of the contact pass.
     pub(crate) fn physical_velocity(&self) -> glam::Vec3 {
-        self.loose.as_ref().map_or(self.movement.velocity, |body| body.velocity)
+        self.motion.loose.as_ref().map_or(self.movement.velocity, |body| body.velocity)
     }
 
     /// Set all three axes in world units per second. Keep the last valid
@@ -223,7 +223,7 @@ impl Object {
         if !velocity.length_squared().is_finite() {
             return;
         }
-        if let Some(body) = &mut self.loose {
+        if let Some(body) = &mut self.motion.loose {
             if body.asleep() && velocity != glam::Vec3::ZERO {
                 // Sleeping rigid bodies have zero momentum. A direct launch
                 // must wake the solver as well as update the host mirror.
@@ -240,7 +240,7 @@ impl Object {
     /// Publish impulses before the next integration so combat, saves and
     /// effects all observe the same velocity even between contacts.
     pub(in crate::game_logic) fn publish_loose_velocity(&mut self) {
-        if let Some(body) = &self.loose {
+        if let Some(body) = &self.motion.loose {
             self.movement.velocity = body.velocity;
         }
     }
@@ -274,7 +274,7 @@ impl Object {
         };
         let mobility = self.body_mobility(material, size);
         // Structures and scenery carry no authored PhysicsBehavior mass.
-        let mass = if self.loose.is_some() || self.is_kind_of(KindOf::Hulk) {
+        let mass = if self.motion.loose.is_some() || self.is_kind_of(KindOf::Hulk) {
             self.physics_get_mass()
         } else if self.is_kind_of(KindOf::Structure) {
             material.props().density * radius * radius
@@ -286,14 +286,14 @@ impl Object {
         let p = self.get_position();
         let support = match mobility {
             Mobility::Flying | Mobility::Ballistic => Support::Air,
-            _ if self.pathfind_layer != PathfindLayerEnum::Ground as u8 => Support::Deck,
+            _ if self.motion.pathfind_layer != PathfindLayerEnum::Ground as u8 => Support::Deck,
             _ => Support::Terrain,
         };
         let moisture = match support {
             Support::Terrain => surface.and_then(|s| s.ground_at(p.x, p.z)).map_or(0., |(_, w)| w),
             _ => 0.,
         };
-        let heat = self.damage.fire_spread.as_ref().map_or(0., |fire| fire.heat_at(frame));
+        let heat = self.condition.damage.fire_spread.as_ref().map_or(0., |fire| fire.heat_at(frame));
         let v = self.physical_velocity();
         PhysicalProfile {
             material,

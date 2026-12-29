@@ -80,8 +80,8 @@ impl generals_sim::object::collision_avoidance::CollisionProcessHost
         // unmanned state, crusher level, and the victim-side squish module.
         !self.obstacle_sees_actor_as_ally
             && !self.obstacle.status.disabled_unmanned
-            && self.obstacle.collision.crusher_level > 0
-            && self.obstacle.collision.has_squish_collide
+            && self.obstacle.motion.collision.crusher_level > 0
+            && self.obstacle.motion.collision.has_squish_collide
     }
 }
 
@@ -100,7 +100,7 @@ impl Object {
     /// PitchRollYawFactor (PhysicsUpdate.cpp:711–735). A yaw-only rebuild at
     /// impact loses any previous tumble and advances the pose a frame early.
     pub fn apply_shock_random_rotation(&mut self) {
-        if self.physics_motion.stick_to_ground {
+        if self.motion.physics_motion.stick_to_ground {
             return;
         }
         // C++ PhysicsUpdate.cpp:365-372 — GameLogicRandomValue(-1.0f, 1.0f)
@@ -110,8 +110,8 @@ impl Object {
         let yaw_m = game_engine::common::random_value::get_game_logic_random_value(-1, 1) as f32;
         let pitch_m = game_engine::common::random_value::get_game_logic_random_value(-1, 1) as f32;
         let roll_m = game_engine::common::random_value::get_game_logic_random_value(-1, 1) as f32;
-        let _ = self.shock.apply_random_rotation(
-            self.physics_motion.stick_to_ground,
+        let _ = self.motion.shock.apply_random_rotation(
+            self.motion.physics_motion.stick_to_ground,
             yaw_m,
             pitch_m,
             roll_m,
@@ -137,12 +137,12 @@ impl Object {
         if self.status.airborne_target {
             return false;
         }
-        if self.is_kind_of(KindOf::Projectile) || self.object_type == ObjectType::Projectile {
+        if self.is_kind_of(KindOf::Projectile) || self.identity.object_type == ObjectType::Projectile {
             return false;
         }
         // Anchored structures take damage, but have no motion pass to spend
         // the impulse or settle a toss. Falling structures can move normally.
-        if self.is_kind_of(KindOf::Structure) && !self.physics_motion.allow_to_fall {
+        if self.is_kind_of(KindOf::Structure) && !self.motion.physics_motion.allow_to_fall {
             return false;
         }
         // PhysicsUpdate.cpp:342-349 scales by (1 - clamp(shockResistance, 0, 1)),
@@ -152,13 +152,13 @@ impl Object {
         // timing are all observable parts of the original operation.
         // Shock is authored per tick. Accumulate it on the same clock as
         // the velocity it will change, even on a previously moving actor.
-        let resisted = self.shock.resisted_force(force) * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
+        let resisted = self.motion.shock.resisted_force(force) * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
         if !self.try_apply_force(resisted, self.is_motive(operation_frame)) {
             return false;
         }
         // C++ Object.cpp:1829 applyRandomRotation — shared logic stream draws.
         self.apply_shock_random_rotation();
-        self.shock.arm_no_duration_stun();
+        self.motion.shock.arm_no_duration_stun();
         self.ensure_locomotor_surfaces();
         // C++ never sets MODELCONDITION_FREEFALL from shock: IS_IN_FREEFALL is
         // raised only through PhysicsBehavior::setIsInFreeFall by non-shock
@@ -226,39 +226,39 @@ impl Object {
             position: self.get_position(),
             orientation: self.get_orientation(),
             velocity: self.physical_velocity(),
-            pathfind_goal_cell: self.navigation.pathfind_goal_cell,
+            pathfind_goal_cell: self.motion.navigation.pathfind_goal_cell,
             path_last: self.movement.path.last().copied(),
-            path_goal_position: self.navigation.path_goal_position,
-            requested_destination: self.navigation.requested_destination,
-            moving_backwards: self.locomotor.moving_backwards,
+            path_goal_position: self.motion.navigation.path_goal_position,
+            requested_destination: self.motion.navigation.requested_destination,
+            moving_backwards: self.motion.locomotor.moving_backwards,
             has_current_locomotor: self
-                .locomotor.cur_locomotor_name
+                .motion.locomotor.cur_locomotor_name
                 .as_ref()
                 .is_some_and(|name| !name.is_empty()),
             infantry: self.is_kind_of(crate::game_logic::KindOf::Infantry),
             vehicle: self.is_kind_of(crate::game_logic::KindOf::Vehicle),
             dozer: self.is_kind_of(crate::game_logic::KindOf::Dozer),
-            locomotor_goal_active: self.locomotor.locomotor_goal_type != super::LocoGoalType::None,
-            num_frames_blocked: self.blocking.num_frames_blocked,
+            locomotor_goal_active: self.motion.locomotor.locomotor_goal_type != super::LocoGoalType::None,
+            num_frames_blocked: self.motion.blocking.num_frames_blocked,
             destroyed: self.status.destroyed,
             alive: self.is_alive(),
-            formation_id: self.navigation.formation_id,
-            cur_max_blocked_speed: self.blocking.cur_max_blocked_speed,
-            allow_collide_force: self.collision.allow_collide_force,
-            can_path_through_units: self.collision.can_path_through_units,
-            ignore_collisions_until_frame: self.collision.ignore_collisions_until_frame,
+            formation_id: self.motion.navigation.formation_id,
+            cur_max_blocked_speed: self.motion.blocking.cur_max_blocked_speed,
+            allow_collide_force: self.motion.collision.allow_collide_force,
+            can_path_through_units: self.motion.collision.can_path_through_units,
+            ignore_collisions_until_frame: self.motion.collision.ignore_collisions_until_frame,
             mobile: self.is_mobile(),
             ai_idle: self.ai_state() == AIState::Idle,
             artillery_wing_physics: self
-                .flights.artillery_barrage_transport
+                .aircraft.flights.artillery_barrage_transport
                 .as_ref()
                 .is_some_and(|flight| flight.uses_wing_physics()),
             status_moving: self.status.moving,
             ai_panic: self.ai_state() == super::AIState::Panic,
-            waiting_for_path: self.navigation.waiting_for_path,
-            move_away_frames: self.movement_yield.move_away_frames,
-            move_away_from: self.movement_yield.move_away_from,
-            move_away_from_2: self.movement_yield.move_away_from_2,
+            waiting_for_path: self.motion.navigation.waiting_for_path,
+            move_away_frames: self.motion.movement_yield.move_away_frames,
+            move_away_from: self.motion.movement_yield.move_away_from,
+            move_away_from_2: self.motion.movement_yield.move_away_from_2,
             using_ability: self.status.using_ability,
             ai_busy: matches!(
                 self.ai_state(),
@@ -298,22 +298,22 @@ impl Object {
     /// Watch real progress along a route. Every other jam counter resets as
     /// soon as a driver politely stops, so a ring of them could wait forever.
     pub(crate) fn note_progress(&mut self) {
-        self.on_supply_run = matches!(self.ai_state(), AIState::Gathering | AIState::ReturningResources);
+        self.work.on_supply_run = matches!(self.ai_state(), AIState::Gathering | AIState::ReturningResources);
         let here = self.get_position();
         let going = self.status.moving
             && self.movement.path.len() >= 2
-            && self.locomotor.locomotor_goal_type == super::LocoGoalType::PositionOnPath
+            && self.motion.locomotor.locomotor_goal_type == super::LocoGoalType::PositionOnPath
             && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(self);
         // Only a chase matches the speed of its target. Whatever ended it, a
         // tank with new orders must not keep the pace of a parked victim.
         if self.attack_substate() != crate::game_logic::AttackSubState::ChaseTarget {
-            self.locomotor.desired_speed = 999_999.;
+            self.motion.locomotor.desired_speed = 999_999.;
         }
         if !going {
-            self.blocking.standstill = (here, 0);
+            self.motion.blocking.standstill = (here, 0);
             return;
         }
-        if (here - self.blocking.standstill.0).with_y(0.).length_squared() > 36. {
+        if (here - self.motion.blocking.standstill.0).with_y(0.).length_squared() > 36. {
             // Past one corner there is often the next. Do not start over.
             let patience = if self.fed_up() {
                 self.patience() - 10
@@ -322,10 +322,10 @@ impl Object {
             } else {
                 0
             };
-            self.blocking.standstill = (here, patience);
+            self.motion.blocking.standstill = (here, patience);
             return;
         }
-        self.blocking.standstill.1 = self.blocking.standstill.1.saturating_add(1);
+        self.motion.blocking.standstill.1 = self.motion.blocking.standstill.1.saturating_add(1);
     }
 
     /// Held up for so long that the route itself may be wrong: something was
@@ -333,9 +333,9 @@ impl Object {
     /// whatever the order was. Plain moves have their own patience, see
     /// `GameLogic::think_again`, and only ask here when that has not helped.
     pub(crate) fn wants_another_way(&self) -> bool {
-        let (tries, rest) = (self.blocking.standstill.1 / Self::REROUTE, self.blocking.standstill.1 % Self::REROUTE);
+        let (tries, rest) = (self.motion.blocking.standstill.1 / Self::REROUTE, self.motion.blocking.standstill.1 % Self::REROUTE);
         rest == 0 && tries > 0 && (tries.is_power_of_two() || tries.is_multiple_of(8))
-            && (tries > 3 || self.ai_state() != AIState::Moving || self.navigation.is_approach_path
+            && (tries > 3 || self.ai_state() != AIState::Moving || self.motion.navigation.is_approach_path
                 || crate::game_logic::elbow_room::reserved_leg(self))
     }
 
@@ -343,7 +343,7 @@ impl Object {
     /// corners little room. One that can neither drive on nor turn for them
     /// brushes past the wall. Its middle still never enters one.
     pub(in crate::game_logic) fn wedged(&self) -> bool {
-        self.blocking.standstill.1 > Self::WEDGED && self.road_chassis()
+        self.motion.blocking.standstill.1 > Self::WEDGED && self.road_chassis()
     }
 
     fn patience(&self) -> u16 {
@@ -353,7 +353,7 @@ impl Object {
     /// Courtesy and caution have led nowhere: he no longer waits for his
     /// turn, pushes past his friends and climbs over wrecks.
     pub(in crate::game_logic) fn fed_up(&self) -> bool {
-        self.blocking.standstill.1 > self.patience()
+        self.motion.blocking.standstill.1 > self.patience()
     }
 
     /// Two of the same side who build or gather, one of them on a supply run.
@@ -362,11 +362,11 @@ impl Object {
     /// else of his side a collector passes only after waiting a while.
     pub(in crate::game_logic) fn works_beside(&self, other: &Object) -> bool {
         let hand = |o: &Object| o.is_kind_of(KindOf::Harvester) || o.is_kind_of(KindOf::Dozer);
-        (self.on_supply_run || other.on_supply_run)
+        (self.work.on_supply_run || other.work.on_supply_run)
             && self.owner_player_id.is_some() && self.owner_player_id == other.owner_player_id
             && (hand(self) && hand(other)
-                || self.on_supply_run && self.blocking.standstill.1 > Self::SQUEEZE
-                || other.on_supply_run && other.blocking.standstill.1 > Self::SQUEEZE)
+                || self.work.on_supply_run && self.motion.blocking.standstill.1 > Self::SQUEEZE
+                || other.work.on_supply_run && other.motion.blocking.standstill.1 > Self::SQUEEZE)
     }
 
     /// One of two friends on foot is running for his life, or both are at
@@ -377,7 +377,7 @@ impl Object {
         }
         let afoot = |o: &Object| o.is_kind_of(KindOf::Infantry);
         let on_foot = afoot(self) && afoot(other);
-        if !(self.fed_up() || other.fed_up() || on_foot && (self.physics.slipping || other.physics.slipping))
+        if !(self.fed_up() || other.fed_up() || on_foot && (self.motion.physics.slipping || other.motion.physics.slipping))
             || self.owner_player_id != other.owner_player_id
         {
             return false;
@@ -403,9 +403,9 @@ impl Object {
 
     /// C++ AIUpdateInterface::setCanPathThroughUnits.
     pub(crate) fn set_can_path_through_units(&mut self, enabled: bool) {
-        self.collision.can_path_through_units = enabled;
+        self.motion.collision.can_path_through_units = enabled;
         if enabled {
-            self.blocking.is_blocked_and_stuck = false;
+            self.motion.blocking.is_blocked_and_stuck = false;
         }
     }
 
@@ -442,45 +442,45 @@ impl Object {
             )
         };
         if decision.set_blocked {
-            self.blocking.is_blocked = true;
+            self.motion.blocking.is_blocked = true;
         }
         if let Some(max_speed) = decision.cur_max_blocked_speed {
-            self.blocking.cur_max_blocked_speed = max_speed;
+            self.motion.blocking.cur_max_blocked_speed = max_speed;
         }
         if let Some(other_id) = decision.request_other_move_away {
-            self.movement_yield.request_other_move_away = Some(other_id);
+            self.motion.movement_yield.request_other_move_away = Some(other_id);
         }
         if let Some(frames) = decision.num_frames_blocked {
-            self.blocking.num_frames_blocked = frames;
+            self.motion.blocking.num_frames_blocked = frames;
         }
         if decision.set_blocked_and_stuck {
-            self.blocking.is_blocked_and_stuck = true;
+            self.motion.blocking.is_blocked_and_stuck = true;
         }
         if let Some(other_id) = decision.request_self_yield_from {
-            self.movement_yield.request_self_yield_from = Some(other_id);
+            self.motion.movement_yield.request_self_yield_from = Some(other_id);
         }
         if let Some(other_id) = decision.unstack_partner {
-            self.movement_yield.unstack_partner = Some(other_id);
+            self.motion.movement_yield.unstack_partner = Some(other_id);
         }
         decision.apply_force
     }
 
     /// Apply cur_max_blocked_speed cap (2D XZ).
     pub fn apply_blocked_speed_cap(&mut self) {
-        if self.blocking.is_blocked {
-            self.scrub_velocity_2d(self.blocking.cur_max_blocked_speed);
+        if self.motion.blocking.is_blocked {
+            self.scrub_velocity_2d(self.motion.blocking.cur_max_blocked_speed);
         }
     }
 
     /// C++ PhysicsBehavior::getMass: hull + contained riders.
     #[inline]
     pub fn physics_get_mass(&self) -> f32 {
-        (self.physics.physics_mass + self.physics.contained_items_mass).max(1.0e-4)
+        (self.motion.physics.physics_mass + self.motion.physics.contained_items_mass).max(1.0e-4)
     }
 
     /// C++ PhysicsBehavior::isMotive.
     pub fn is_motive(&self, frame: u32) -> bool {
-        self.physics.motive_force_expires > frame
+        self.motion.physics.motive_force_expires > frame
     }
 
     /// Authored impulses use distance per frame. Convert once, before mass
@@ -520,48 +520,48 @@ impl Object {
     /// Reject a bad contribution without losing valid impulses from this tick.
     /// Even finite components can overflow the squared speeds used by contact.
     pub(in crate::game_logic) fn queue_velocity_change(&mut self, delta: glam::Vec3) -> bool {
-        let next = self.physics.pending_velocity_change + delta;
+        let next = self.motion.physics.pending_velocity_change + delta;
         if !next.length_squared().is_finite() {
             return false;
         }
-        self.physics.pending_velocity_change = next;
+        self.motion.physics.pending_velocity_change = next;
         true
     }
 
     /// C++ PhysicsBehavior::setExtraFriction (OCL / SlowDeath).
     pub fn set_extra_friction(&mut self, friction: f32) {
-        self.physics_motion.extra_friction = friction;
+        self.motion.physics_motion.extra_friction = friction;
     }
 
     /// C++ PhysicsBehavior::setExtraBounciness (OCL CreateDebris / SlowDeath).
     pub fn set_extra_bounciness(&mut self, bounciness: f32) {
-        self.physics_motion.extra_bounciness = bounciness;
+        self.motion.physics_motion.extra_bounciness = bounciness;
     }
 
     /// C++ PhysicsBehavior::setBounceSound.
     pub fn set_bounce_sound(&mut self, name: impl Into<String>) {
-        self.collision.landing_bounce.sound_name = name.into();
+        self.motion.collision.landing_bounce.sound_name = name.into();
     }
 
     /// C++ Object::isAboveTerrain — height above ground > 0.
     pub fn is_above_terrain(&self) -> bool {
-        self.get_position().y > self.surface.ground_height
+        self.get_position().y > self.motion.surface.ground_height
     }
 
     /// Authored vertical acceleration after damage and the runtime lift cap.
     pub fn max_lift_per_tick_squared(&self) -> f32 {
         use generals_sim::object::BodyDamageType;
         let definition = self
-            .locomotor.selected_locomotor_definition
+            .motion.locomotor.selected_locomotor_definition
             .as_ref()
             .expect("lift controller requires its admitted immutable locomotor definition");
         // Source Locomotor.cpp831: select the damage-conditioned template
         // value, including explicit zero, then apply the mutable runtime cap.
-        let lift = match self.body_damage_state {
+        let lift = match self.active_body_ledger.body_damage_state {
             BodyDamageType::Pristine | BodyDamageType::Damaged => definition.max_lift,
             BodyDamageType::ReallyDamaged | BodyDamageType::Rubble => definition.max_lift_damaged,
         };
-        lift.min(self.locomotor.max_lift)
+        lift.min(self.motion.locomotor.max_lift)
     }
 
     /// Requested lift in world units per tick squared, before gravity.
@@ -579,7 +579,7 @@ impl Object {
             // particular, never pass NaN speed bounds to f32::clamp.
             return 0.;
         }
-        let max_accel = if self.locomotor.ultra_accurate {
+        let max_accel = if self.motion.locomotor.ultra_accurate {
             if cur_vy < 0.0 {
                 2.0 * max_net
             } else {
@@ -593,7 +593,7 @@ impl Object {
         let desired_accel = if max_accel.abs() > 0.001 {
             let delta_y = preferred_height - cur_y;
             let brake_dist = (cur_vy * cur_vy) / max_accel.abs();
-            let limit = self.locomotor.speed_limit_z.max(0.);
+            let limit = self.motion.locomotor.speed_limit_z.max(0.);
             if brake_dist > delta_y.abs() {
                 if max_accel.abs() < cur_vy.abs() {
                     max_accel
@@ -613,7 +613,7 @@ impl Object {
             0.0
         };
         let mut lift = desired_accel - gravity;
-        if self.locomotor.ultra_accurate {
+        if self.motion.locomotor.ultra_accurate {
             const UP_FACTOR: f32 = 3.0;
             if lift > UP_FACTOR * max_gross {
                 lift = UP_FACTOR * max_gross;
@@ -636,17 +636,17 @@ impl Object {
         current_frame: u32,
     ) -> bool {
         // Returns false if should defer (repath too soon).
-        self.navigation.requested_destination = Some(victim_pos);
+        self.motion.navigation.requested_destination = Some(victim_pos);
 
-        self.navigation.requested_victim_id = victim_id;
+        self.motion.navigation.requested_victim_id = victim_id;
 
-        self.navigation.is_attack_path = true;
-        self.navigation.is_approach_path = false;
-        self.navigation.is_safe_path = false;
-        self.navigation.waiting_for_path = true;
-        if self.navigation.path_timestamp > current_frame.wrapping_sub(3) {
+        self.motion.navigation.is_attack_path = true;
+        self.motion.navigation.is_approach_path = false;
+        self.motion.navigation.is_safe_path = false;
+        self.motion.navigation.waiting_for_path = true;
+        if self.motion.navigation.path_timestamp > current_frame.wrapping_sub(3) {
             // C++ setQueueForPathTime(2 * LOGICFRAMES_PER_SECOND) and setLocomotorGoalNone.
-            self.navigation.queue_for_path_frame = current_frame.wrapping_add(2 * LOGIC_HZ);
+            self.motion.navigation.queue_for_path_frame = current_frame.wrapping_add(2 * LOGIC_HZ);
             self.set_locomotor_goal_none();
             return false;
         }
@@ -657,11 +657,11 @@ impl Object {
     /// C++ AIUpdateInterface::requestPath flag (non-attack).
     pub fn begin_request_move_path(&mut self, destination: glam::Vec3, current_frame: u32) -> bool {
         let ok = self.begin_request_move_path_inner(destination, current_frame, true);
-        if !ok && !self.movement.path.is_empty() && self.blocking.is_blocked_and_stuck {
-            self.collision.ignore_collisions_until_frame = current_frame.saturating_add(2 * LOGIC_HZ);
-            self.blocking.num_frames_blocked = 0;
-            self.blocking.is_blocked = false;
-            self.blocking.is_blocked_and_stuck = false;
+        if !ok && !self.movement.path.is_empty() && self.motion.blocking.is_blocked_and_stuck {
+            self.motion.collision.ignore_collisions_until_frame = current_frame.saturating_add(2 * LOGIC_HZ);
+            self.motion.blocking.num_frames_blocked = 0;
+            self.motion.blocking.is_blocked = false;
+            self.motion.blocking.is_blocked_and_stuck = false;
         }
         ok
     }
@@ -672,20 +672,20 @@ impl Object {
         current_frame: u32,
         allow_quick: bool,
     ) -> bool {
-        self.navigation.requested_destination = Some(destination);
+        self.motion.navigation.requested_destination = Some(destination);
 
-        self.navigation.requested_victim_id = None;
+        self.motion.navigation.requested_victim_id = None;
 
-        self.navigation.is_attack_path = false;
-        self.navigation.is_approach_path = false;
-        self.navigation.is_safe_path = false;
-        self.navigation.is_final_goal = true;
+        self.motion.navigation.is_attack_path = false;
+        self.motion.navigation.is_approach_path = false;
+        self.motion.navigation.is_safe_path = false;
+        self.motion.navigation.is_final_goal = true;
         if allow_quick && self.try_non_aircraft_quick_path(destination, current_frame) {
             return true;
         }
-        self.navigation.waiting_for_path = true;
-        if self.navigation.path_timestamp > current_frame.wrapping_sub(3) {
-            self.navigation.queue_for_path_frame = current_frame.wrapping_add(LOGIC_HZ);
+        self.motion.navigation.waiting_for_path = true;
+        if self.motion.navigation.path_timestamp > current_frame.wrapping_sub(3) {
+            self.motion.navigation.queue_for_path_frame = current_frame.wrapping_add(LOGIC_HZ);
             return false;
         }
 
@@ -711,13 +711,13 @@ impl Object {
         };
         self.movement.path = route;
         self.movement.target_position = Some(lead);
-        self.navigation.waiting_for_path = false;
-        self.navigation.queue_for_path_frame = 0;
-        self.navigation.is_attack_path = false;
-        self.navigation.is_exact_path = false;
-        self.blocking.num_frames_blocked = 0;
-        self.blocking.is_blocked_and_stuck = false;
-        self.navigation.path_timestamp = frame;
+        self.motion.navigation.waiting_for_path = false;
+        self.motion.navigation.queue_for_path_frame = 0;
+        self.motion.navigation.is_attack_path = false;
+        self.motion.navigation.is_exact_path = false;
+        self.motion.blocking.num_frames_blocked = 0;
+        self.motion.blocking.is_blocked_and_stuck = false;
+        self.motion.navigation.path_timestamp = frame;
         self.refresh_follow_path_extra_distance();
     }
 
@@ -729,7 +729,7 @@ impl Object {
         fallback: glam::Vec3,
         frame: u32,
     ) {
-        self.collision.can_path_through_units = false;
+        self.motion.collision.can_path_through_units = false;
         self.set_locomotor_goal_position_on_path();
         self.install_travel_route(route, fallback, frame);
         self.set_status_moving(true);
@@ -739,7 +739,7 @@ impl Object {
     /// on the world pathfinder, so they return false and stay queued.
     fn try_non_aircraft_quick_path(&mut self, destination: glam::Vec3, current_frame: u32) -> bool {
         let air_surface =
-            (self.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR) != 0;
+            (self.motion.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR) != 0;
         if !air_surface || crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(self) {
             return false;
         }
@@ -767,10 +767,10 @@ impl Object {
         current_frame: u32,
     ) -> bool {
         let ok = self.begin_request_move_path_inner(destination, current_frame, false);
-        self.navigation.is_approach_path = true;
-        self.navigation.is_final_goal = true;
+        self.motion.navigation.is_approach_path = true;
+        self.motion.navigation.is_final_goal = true;
         if !ok {
-            self.navigation.queue_for_path_frame = current_frame.wrapping_add(2 * LOGIC_HZ);
+            self.motion.navigation.queue_for_path_frame = current_frame.wrapping_add(2 * LOGIC_HZ);
         }
         ok
     }
@@ -783,20 +783,20 @@ impl Object {
         current_frame: u32,
     ) -> bool {
         self.set_adjust_destinations(false);
-        let previous = self.navigation.requested_victim_id;
+        let previous = self.motion.navigation.requested_victim_id;
         let ok = self.begin_request_move_path_inner(flee_pos, current_frame, false);
-        self.navigation.is_safe_path = true;
-        self.navigation.is_final_goal = false;
+        self.motion.navigation.is_safe_path = true;
+        self.motion.navigation.is_final_goal = false;
         // C++ AIMoveAwayFromRepulsorsState keeps adjustsDestination false
         // (AIStates.cpp:2265 and :2294). It never restores true.
         self.set_adjust_destinations(false);
         if !ok {
-            self.navigation.queue_for_path_frame = current_frame.wrapping_add(2 * LOGIC_HZ);
+            self.motion.navigation.queue_for_path_frame = current_frame.wrapping_add(2 * LOGIC_HZ);
         }
         if previous != Some(repulsor) {
-            self.navigation.safe_path_repulsor2 = previous;
+            self.motion.navigation.safe_path_repulsor2 = previous;
         }
-        self.navigation.requested_victim_id = Some(repulsor);
+        self.motion.navigation.requested_victim_id = Some(repulsor);
 
         ok
     }
@@ -804,10 +804,10 @@ impl Object {
     /// Consume the actor's path retry at the C++ AIUpdate deadline.
     #[inline]
     pub(crate) fn consume_due_path_retry(&mut self, current_frame: u32) -> bool {
-        if self.navigation.queue_for_path_frame == 0 || current_frame < self.navigation.queue_for_path_frame {
+        if self.motion.navigation.queue_for_path_frame == 0 || current_frame < self.motion.navigation.queue_for_path_frame {
             return false;
         }
-        self.navigation.queue_for_path_frame = 0;
+        self.motion.navigation.queue_for_path_frame = 0;
         true
     }
 
@@ -825,7 +825,7 @@ impl Object {
         {
             let arrived = self.movement.path.is_empty()
                 && self.movement.target_position.is_none()
-                && !self.navigation.waiting_for_path;
+                && !self.motion.navigation.waiting_for_path;
             let expired = self
                 .unit_ai_runtime
                 .temporary_move()
@@ -840,13 +840,13 @@ impl Object {
     /// receiving GameData threshold, including authored zero rates.
     fn movement_rate(&self, pristine: f32, damaged: f32) -> f32 {
         use crate::game_logic::body_damage_rules::BodyDamagePolicy;
-        let threshold = match self.damage.body_damage_policy {
+        let threshold = match self.condition.damage.body_damage_policy {
             BodyDamagePolicy::StandaloneRetail => {
                 generals_sim::object::BodyDamageType::ReallyDamaged
             }
             BodyDamagePolicy::Receiving(rules) => rules.movement_penalty_damage_state,
         };
-        let rate = if self.body_damage_state < threshold {
+        let rate = if self.active_body_ledger.body_damage_state < threshold {
             pristine
         } else {
             damaged
@@ -861,7 +861,7 @@ impl Object {
     pub fn effective_turn_rate(&self) -> f32 {
         let turn = self.movement_rate(self.movement.turn_rate, self.movement.turn_rate_damaged);
         // C++ Locomotor.cpp:796-798 ULTRA_ACCURATE monster turning.
-        if self.locomotor.ultra_accurate {
+        if self.motion.locomotor.ultra_accurate {
             turn * 2.0
         } else {
             turn
@@ -876,23 +876,23 @@ impl Object {
     }
 
     pub fn set_max_shots_to_fire(&mut self, max_shots: i32) {
-        self.firing.max_shots_to_fire = max_shots;
+        self.armament.firing.max_shots_to_fire = max_shots;
     }
 
     /// C++ Weapon::getMaxShotCount: 0 means cannot fire more.
     /// Host uses -1 as unlimited (also accepts C++ NO_MAX_SHOTS_LIMIT).
     #[inline]
     pub fn has_max_shots_remaining(&self) -> bool {
-        self.firing.max_shots_to_fire != 0
+        self.armament.firing.max_shots_to_fire != 0
     }
 
     /// C++ `--m_maxShotCount` residual after a successful discharge.
     pub fn consume_max_shot_count(&mut self) {
-        if self.firing.max_shots_to_fire == -1 || self.firing.max_shots_to_fire == NO_MAX_SHOTS_LIMIT {
+        if self.armament.firing.max_shots_to_fire == -1 || self.armament.firing.max_shots_to_fire == NO_MAX_SHOTS_LIMIT {
             return;
         }
-        if self.firing.max_shots_to_fire > 0 {
-            self.firing.max_shots_to_fire -= 1;
+        if self.armament.firing.max_shots_to_fire > 0 {
+            self.armament.firing.max_shots_to_fire -= 1;
         }
     }
 
@@ -923,9 +923,9 @@ impl Object {
         waypoints: Option<crate::game_logic::pathfinding::PathRoute>,
         frame: Option<u32>,
     ) {
-        self.navigation.waiting_for_path = true;
-        self.navigation.queue_for_path_frame = 0;
-        self.locomotor.maintain_pos_valid = false;
+        self.motion.navigation.waiting_for_path = true;
+        self.motion.navigation.queue_for_path_frame = 0;
+        self.motion.locomotor.maintain_pos_valid = false;
         if let Some(mut route) = waypoints {
             if route.is_empty() {
                 route.push(destination);
@@ -944,36 +944,36 @@ impl Object {
             self.movement.path_cursor = self.movement.path.cursor_start();
             self.movement.target_position = self.movement.path.first().copied();
         }
-        self.navigation.is_attack_path = false;
-        self.navigation.is_exact_path = false;
+        self.motion.navigation.is_attack_path = false;
+        self.motion.navigation.is_exact_path = false;
         self.set_locomotor_goal_position_on_path();
         self.refresh_follow_path_extra_distance();
-        self.navigation.waiting_for_path = false;
-        self.locomotor.is_braking = false;
+        self.motion.navigation.waiting_for_path = false;
+        self.motion.locomotor.is_braking = false;
         if let Some(frame) = frame {
             self.start_move_at_frame(frame);
         } else {
             self.start_move();
         }
-        self.blocking.num_frames_blocked = 0;
-        self.blocking.is_blocked_and_stuck = false;
+        self.motion.blocking.num_frames_blocked = 0;
+        self.motion.blocking.is_blocked_and_stuck = false;
         self.set_status_moving(true);
     }
 
     /// C++ Locomotor::startMove (Locomotor.cpp:761-765) — reset donut timer only.
     pub fn start_move(&mut self) {
-        self.locomotor.donut_timer = u32::MAX;
+        self.motion.locomotor.donut_timer = u32::MAX;
     }
 
     /// C++ startMove/maintainCurrentPosition with its driving GameLogic frame.
     /// Use wrapping integer arithmetic for the serialized u32 frame counter.
     pub(in crate::game_logic) fn start_move_at_frame(&mut self, frame: u32) {
-        self.locomotor.donut_timer = frame.wrapping_add(LOCOMOTOR_DONUT_DELAY_FRAMES);
+        self.motion.locomotor.donut_timer = frame.wrapping_add(LOCOMOTOR_DONUT_DELAY_FRAMES);
     }
 
     /// True if effectively moving (C++ isMoving || isWaitingForPath).
     pub fn is_effectively_moving(&self) -> bool {
-        self.navigation.waiting_for_path
+        self.motion.navigation.waiting_for_path
             || self.movement.target_position.is_some()
             || self.physical_velocity().length_squared() > 0.01
     }
@@ -982,7 +982,7 @@ impl Object {
     pub fn calc_min_turn_radius(&self) -> f32 {
         let max_turn_rate = self.effective_turn_rate();
         if max_turn_rate > 0.0 {
-            self.locomotor.min_speed / max_turn_rate
+            self.motion.locomotor.min_speed / max_turn_rate
         } else {
             const NO_TURN_RADIUS: f32 = 99_999.0;
             NO_TURN_RADIUS
@@ -1061,7 +1061,7 @@ impl Object {
         if self.orders.is_dozer || self.is_kind_of(crate::game_logic::KindOf::Dozer) {
             return false;
         }
-        if !self.surface.on_invalid_movement_terrain && !self.surface.cell_is_cliff {
+        if !self.motion.surface.on_invalid_movement_terrain && !self.motion.surface.cell_is_cliff {
             return false;
         }
         let origin = self.get_position();
@@ -1079,26 +1079,26 @@ impl Object {
     /// the motive window. A rejected input leaves the current window intact.
     pub fn apply_motive_force(&mut self, force: glam::Vec3, frame: u32) {
         if self.try_apply_force(force, false) {
-            self.physics.motive_force_expires = frame.wrapping_add(MOTIVE_FRAMES_RESIDUAL);
+            self.motion.physics.motive_force_expires = frame.wrapping_add(MOTIVE_FRAMES_RESIDUAL);
         }
     }
 
     /// C++ PhysicsBehavior::resetDynamicPhysics.
     pub fn reset_dynamic_physics(&mut self) {
-        self.physics.pending_velocity_change = glam::Vec3::ZERO;
-        self.physics.last_velocity_change = glam::Vec3::ZERO;
-        if let Some(body) = &mut self.loose {
+        self.motion.physics.pending_velocity_change = glam::Vec3::ZERO;
+        self.motion.physics.last_velocity_change = glam::Vec3::ZERO;
+        if let Some(body) = &mut self.motion.loose {
             body.rest();
         }
         self.set_physical_velocity(glam::Vec3::ZERO);
-        self.shock.clear_rotation_rates();
-        self.physics.physics_turning = PhysicsTurningType::TurnNone;
+        self.motion.shock.clear_rotation_rates();
+        self.motion.physics.physics_turning = PhysicsTurningType::TurnNone;
     }
 
     /// Last tick’s pending change in world velocity, before gravity and friction.
     #[must_use]
     pub fn previous_velocity_change(&self) -> glam::Vec3 {
-        self.physics.last_velocity_change
+        self.motion.physics.last_velocity_change
     }
 
     /// Apply pending impulses, gravity and friction once. Record the
@@ -1121,9 +1121,9 @@ impl Object {
     ) {
         // PhysicsUpdate.cpp622: previous acceleration excludes this phase's
         // gravity/friction. HELD still clears accumulated acceleration.
-        self.physics.last_velocity_change = self.physics.pending_velocity_change;
+        self.motion.physics.last_velocity_change = self.motion.physics.pending_velocity_change;
         if self.is_physics_held() {
-            self.physics.pending_velocity_change = glam::Vec3::ZERO;
+            self.motion.physics.pending_velocity_change = glam::Vec3::ZERO;
             return;
         }
         // A blast disables control, not gravity. The same acceleration
@@ -1133,21 +1133,21 @@ impl Object {
         } else {
             self.gravity_per_tick_squared()
         };
-        self.physics.pending_velocity_change.y += gravity * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
+        self.motion.physics.pending_velocity_change.y += gravity * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
         self.apply_contact_friction(frame, grip, drag);
         self.integrate_physics_velocity();
     }
 
     pub(in crate::game_logic) fn rolling_chassis(&self) -> bool {
         matches!(
-            self.locomotor.loco_appearance,
+            self.motion.locomotor.loco_appearance,
             LocomotorAppearance::Motorcycle | LocomotorAppearance::WheelsFour
         ) && self.is_alive()
-            && self.shock.stun_frames == 0
+            && self.motion.shock.stun_frames == 0
             && !self.is_physics_held()
-            && !self.physics_motion.stick_to_ground
-            && !self.physics_motion.allow_to_fall
-            && !self.physics_motion.is_in_freefall
+            && !self.motion.physics_motion.stick_to_ground
+            && !self.motion.physics_motion.allow_to_fall
+            && !self.motion.physics_motion.is_in_freefall
     }
 
     /// Compress the airborne portion of ground travel to half the hang time
@@ -1164,14 +1164,14 @@ impl Object {
         let feet = glam::Vec2::new(p.x, p.z);
         let max = self.movement.max_speed.max(0.);
         let velocity = self.physical_velocity();
-        let measured = self.visuals.gait_sample.map_or_else(
+        let measured = self.display.visuals.gait_sample.map_or_else(
             || glam::Vec2::new(velocity.x, velocity.z).length(),
             |last| feet.distance(last.feet) * LOGIC_HZ as f32,
         );
         // Separation can move a planted soldier out and back every other tick.
         // Measure net travel for small corrections, keeping full-speed starts
         // immediate. A reversal then cannot restart a run or turn the launcher.
-        let measured = match self.visuals.gait_sample {
+        let measured = match self.display.visuals.gait_sample {
             Some(last) if enhanced && last.enhanced && measured < 0.45 * max => {
                 measured.min(feet.distance(last.previous_feet) * (LOGIC_HZ as f32 * 0.5))
             }
@@ -1179,39 +1179,39 @@ impl Object {
         };
         // Starting a stride takes more movement than continuing one.
         // This prevents tiny separation impulses from restarting a run clip.
-        let threshold = if enhanced && self.visuals.gait_sample.is_some_and(|s| s.stationary >= 3) {
+        let threshold = if enhanced && self.display.visuals.gait_sample.is_some_and(|s| s.stationary >= 3) {
             0.27
         } else {
             0.15
         };
         let stationary = if measured < (threshold * max).max(0.03) {
-            self.visuals.gait_sample.map_or(0, |last| last.stationary.saturating_add(1))
+            self.display.visuals.gait_sample.map_or(0, |last| last.stationary.saturating_add(1))
         } else {
             0
         };
         // A move order can clear before the final braking steps. Never turn
         // teleportation, blast flight or an anchored firing pose into a walk.
-        let gait_eligible = self.is_alive() && self.contained_by.is_none()
+        let gait_eligible = self.is_alive() && self.transit.contained_by.is_none()
             && !self.is_shock_stunned() && !self.is_significantly_above_terrain();
         let planted = self.status.attacking
             && (self.status.is_aiming_weapon || self.status.is_firing_weapon)
             && measured <= 0.27 * max;
-        let stepping = enhanced && self.visuals.gait_sample.is_some() && stationary == 0
+        let stepping = enhanced && self.display.visuals.gait_sample.is_some() && stationary == 0
             && measured <= 1.5 * max && !planted && gait_eligible;
         let walking = stepping || (enhanced && stationary > 0 && stationary < 3
             && self.status.moving && !planted
-            && self.visuals.gait_sample.is_some_and(|last| last.enhanced && last.walking)
+            && self.display.visuals.gait_sample.is_some_and(|last| last.enhanced && last.walking)
             && gait_eligible);
         // Crowd separation can reverse one step without reversing the march.
         // Follow sustained travel, but leave the weapon in charge while aiming.
         let yaw = self.get_orientation();
         let facing = if enhanced && self.is_alive() && !self.is_shock_stunned()
             && !self.is_significantly_above_terrain() && measured <= 1.5 * max
-            && let Some(last) = self.visuals.gait_sample
+            && let Some(last) = self.display.visuals.gait_sample
         {
             let aiming = self.status.is_aiming_weapon || self.status.is_firing_weapon
                 || (self.status.attacking && !stepping);
-            let desired = if stepping && !aiming && !self.locomotor.moving_backwards {
+            let desired = if stepping && !aiming && !self.motion.locomotor.moving_backwards {
                 let delta = feet - last.feet;
                 (-delta.y).p_atan2(delta.x)
             } else {
@@ -1223,34 +1223,34 @@ impl Object {
         } else {
             yaw
         };
-        self.visuals.gait_sample = Some(GaitSample {
+        self.display.visuals.gait_sample = Some(GaitSample {
             enhanced,
             facing,
-            previous_feet: self.visuals.gait_sample.map_or(feet, |last| last.feet),
+            previous_feet: self.display.visuals.gait_sample.map_or(feet, |last| last.feet),
             feet, stationary, walking,
             speed: if stationary == 0 { measured.min(max) } else { 0. },
         });
     }
 
     pub(crate) fn gait_facing(&self) -> f32 {
-        self.visuals.gait_sample.map_or_else(|| self.get_orientation(), |sample| sample.facing)
+        self.display.visuals.gait_sample.map_or_else(|| self.get_orientation(), |sample| sample.facing)
     }
 
     pub(crate) fn observed_stride_speed(&self) -> Option<f32> {
-        self.visuals.gait_sample.map(|sample| sample.speed)
+        self.display.visuals.gait_sample.map(|sample| sample.speed)
     }
 
     /// Keep the firing stance through a brief change of target. This does
     /// not extend the FIRE condition, muzzle flash or the actual shot.
     pub(crate) fn holds_weapon_pose(&self, frame: u32) -> bool {
-        self.visuals.gait_sample.is_some_and(|s| s.enhanced && s.speed <= 0.27 * self.movement.max_speed)
-            && self.firing.fire_intent_count > 0 && frame.wrapping_sub(self.firing.last_fire_frame) < 10
-            && self.is_alive() && self.contained_by.is_none()
+        self.display.visuals.gait_sample.is_some_and(|s| s.enhanced && s.speed <= 0.27 * self.movement.max_speed)
+            && self.armament.firing.fire_intent_count > 0 && frame.wrapping_sub(self.armament.firing.last_fire_frame) < 10
+            && self.is_alive() && self.transit.contained_by.is_none()
             && !self.is_shock_stunned() && !self.is_significantly_above_terrain()
     }
 
     pub(crate) fn visually_moving(&self) -> bool {
-        self.visuals.gait_sample.map_or(self.status.moving, |sample| {
+        self.display.visuals.gait_sample.map_or(self.status.moving, |sample| {
             if sample.enhanced && (!self.is_alive() || self.is_shock_stunned()
                 || (self.status.attacking && (self.status.is_aiming_weapon || self.status.is_firing_weapon)
                     && sample.speed <= 0.27 * self.movement.max_speed))
@@ -1272,12 +1272,12 @@ impl Object {
         // a weapon cycle. Classic and unsampled objects retain the legacy flag.
         braced
             || (self.status.attacking
-                && (!self.visuals.gait_sample.is_some_and(|s| s.enhanced)
+                && (!self.display.visuals.gait_sample.is_some_and(|s| s.enhanced)
                     || self.visually_moving()
                     || self.status.is_aiming_weapon
                     || self.status.is_firing_weapon
                     || matches!(
-                        self.firing.weapon_fire_status,
+                        self.armament.firing.weapon_fire_status,
                         crate::game_logic::WeaponFireStatus::PreAttack
                             | crate::game_logic::WeaponFireStatus::BetweenFiringShots
                             | crate::game_logic::WeaponFireStatus::ReloadingClip
@@ -1288,10 +1288,10 @@ impl Object {
     /// before starting their own flight without stepping gravity or friction.
     pub fn apply_pending_velocity_change(&mut self) {
         self.integrate_physics_velocity();
-        self.physics.pending_velocity_change = glam::Vec3::ZERO;
+        self.motion.physics.pending_velocity_change = glam::Vec3::ZERO;
     }
     fn integrate_physics_velocity(&mut self) {
-        self.integrate_physics_delta_velocity(self.physics.pending_velocity_change, true);
+        self.integrate_physics_delta_velocity(self.motion.physics.pending_velocity_change, true);
     }
     fn integrate_physics_delta_velocity(&mut self, delta: glam::Vec3, vertical: bool) {
         self.add_velocity(delta);
@@ -1308,11 +1308,11 @@ impl Object {
     /// the Physics motive window before the actual Physics operation.
     fn apply_horizontal_velocity_change(&mut self) {
         self.integrate_physics_delta_velocity(
-            glam::Vec3::new(self.physics.pending_velocity_change.x, 0., self.physics.pending_velocity_change.z),
+            glam::Vec3::new(self.motion.physics.pending_velocity_change.x, 0., self.motion.physics.pending_velocity_change.z),
             false,
         );
-        self.physics.pending_velocity_change.x = 0.;
-        self.physics.pending_velocity_change.z = 0.;
+        self.motion.physics.pending_velocity_change.x = 0.;
+        self.motion.physics.pending_velocity_change.z = 0.;
     }
 
     /// Read the solver's current speed, even between impulses and pose publication.
@@ -1328,25 +1328,25 @@ impl Object {
 
     /// C++ getAerodynamicFriction (clamped).
     pub fn get_aerodynamic_friction(&self) -> f32 {
-        self.physics_motion
-            .effective_aerodynamic_friction(self.physics.aerodynamic_friction)
+        self.motion.physics_motion
+            .effective_aerodynamic_friction(self.motion.physics.aerodynamic_friction)
     }
 
     /// C++ getForwardFriction.
     pub fn get_forward_friction(&self) -> f32 {
-        self.physics_motion
-            .effective_forward_friction(self.physics.forward_friction)
+        self.motion.physics_motion
+            .effective_forward_friction(self.motion.physics.forward_friction)
     }
 
     /// C++ getLateralFriction.
     pub fn get_lateral_friction(&self) -> f32 {
-        self.physics_motion
-            .effective_lateral_friction(self.physics.lateral_friction)
+        self.motion.physics_motion
+            .effective_lateral_friction(self.motion.physics.lateral_friction)
     }
 
     /// C++ Thing::isSignificantlyAboveTerrain — height > -(3*3)*gravity.
     pub fn is_significantly_above_terrain(&self) -> bool {
-        self.height_treats_as_airborne(self.get_position().y - self.surface.ground_height)
+        self.height_treats_as_airborne(self.get_position().y - self.motion.surface.ground_height)
     }
 
     /// C++ Locomotor.cpp:1005-1008 treatAsAirborne — 3 frames of gravity.
@@ -1356,7 +1356,7 @@ impl Object {
 
     /// C++ DISABLED_HELD: garrisoned / parachute-cargo / prison / Battle Bus hulk.
     pub fn is_physics_held(&self) -> bool {
-        self.contained_by.is_some() || self.status.disabled_held
+        self.transit.contained_by.is_some() || self.status.disabled_held
     }
 
     /// C++ deckTaxiing: DECK_HEIGHT_OFFSET && AI && curSet == LOCOMOTORSET_TAXIING.
@@ -1374,19 +1374,19 @@ impl Object {
 
     fn apply_contact_friction(&mut self, frame: u32, grip: f32, drag: f32) {
         // C++: APPLY_FRICTION2D_WHEN_AIRBORNE || !isSignificantlyAboveTerrain || deckTaxiing
-        let use_2d = self.physics_motion.apply_friction_2d_when_airborne
+        let use_2d = self.motion.physics_motion.apply_friction_2d_when_airborne
             || !self.is_significantly_above_terrain()
             || self.is_deck_taxiing();
 
         if use_2d {
             // YPR damping: DEFAULT_LATERAL_FRICTION on shock rates.
-            self.shock
+            self.motion.shock
                 .apply_ypr_damping(1.0 - DEFAULT_LATERAL_FRICTION_RESIDUAL);
 
             let v = self.physical_velocity();
             // The skid controller already charged surface drag for this
             // tick. Applying the old aircraft friction too would brake twice.
-            if self.physics.crash_skid.as_ref().is_some_and(|skid| skid.is_sliding()) {
+            if self.motion.physics.crash_skid.as_ref().is_some_and(|skid| skid.is_sliding()) {
                 return;
             }
             if v.x != 0.0 || v.z != 0.0 {
@@ -1395,7 +1395,7 @@ impl Object {
                 let lateral_dot = v.x * (-dir.y) + v.z * dir.x;
                 let lat_x = lateral_dot * (-dir.y);
                 let lat_z = lateral_dot * dir.x;
-                let tracked = self.locomotor.loco_appearance == LocomotorAppearance::Treads;
+                let tracked = self.motion.locomotor.loco_appearance == LocomotorAppearance::Treads;
                 let bite = crate::game_logic::ground_surface::sliding_bite(grip, lateral_dot, tracked);
                 // Terrain can more than double the authored damping. Limit the
                 // combined force on each axis so drag cannot reverse a slide.
@@ -1417,7 +1417,7 @@ impl Object {
             let v = self.physical_velocity();
             self.queue_velocity_change(v * aero);
             let d = 1.0 + aero;
-            self.shock.apply_ypr_damping(d);
+            self.motion.shock.apply_ypr_damping(d);
         }
     }
 
@@ -1427,7 +1427,7 @@ impl Object {
     }
 
     pub fn add_velocity(&mut self, vel: glam::Vec3) {
-        if let Some(body) = &mut self.loose {
+        if let Some(body) = &mut self.motion.loose {
             // A push uses the solver's speed cap and sleep rules.
             if !(body.velocity + vel).length_squared().is_finite() {
                 return;
@@ -1484,14 +1484,14 @@ mod source_lift_cap_tests {
 
     fn hover_fixture(height: f32, goal: f32, incoming: f32) -> Object {
         let mut body = admitted(4., 4.);
-        body.locomotor.loco_appearance = LocomotorAppearance::Hover;
-        body.locomotor.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
-        body.locomotor.loco_preferred_height = goal;
-        body.locomotor.loco_preferred_height_damping = 1.;
-        body.locomotor.speed_limit_z = 1.;
-        body.locomotor.max_lift = 4.;
-        body.physics.aerodynamic_friction = 0.;
-        body.physics.physics_mass = 2.;
+        body.motion.locomotor.loco_appearance = LocomotorAppearance::Hover;
+        body.motion.locomotor.loco_behavior_z = LocomotorBehaviorZ::SurfaceRelativeHeight;
+        body.motion.locomotor.loco_preferred_height = goal;
+        body.motion.locomotor.loco_preferred_height_damping = 1.;
+        body.motion.locomotor.speed_limit_z = 1.;
+        body.motion.locomotor.max_lift = 4.;
+        body.motion.physics.aerodynamic_friction = 0.;
+        body.motion.physics.physics_mass = 2.;
         body.set_position(glam::Vec3::Y * height);
         body.set_physical_velocity(glam::Vec3::Y * incoming);
         body
@@ -1531,27 +1531,27 @@ mod source_lift_cap_tests {
     fn actual_admitted_lift_definition_zero_damage_and_runtime_cap_are_distinct() {
         let mut object = admitted(0.2, 0.);
         assert_eq!(
-            object.locomotor.max_lift,
+            object.motion.locomotor.max_lift,
             crate::game_logic::locomotor_bootstrap::DEFAULT_HOST_LIFT_CAP
         );
         assert_eq!(object.max_lift_per_tick_squared(), 0.2);
-        object.body_damage_state = generals_sim::object::BodyDamageType::ReallyDamaged;
+        object.active_body_ledger.body_damage_state = generals_sim::object::BodyDamageType::ReallyDamaged;
         assert_eq!(
             object.max_lift_per_tick_squared(),
             0.,
             "explicit damaged zero is not invented half healthy lift"
         );
-        object.body_damage_state = generals_sim::object::BodyDamageType::Pristine;
-        object.locomotor.max_lift = 0.05;
+        object.active_body_ledger.body_damage_state = generals_sim::object::BodyDamageType::Pristine;
+        object.motion.locomotor.max_lift = 0.05;
         assert_eq!(object.max_lift_per_tick_squared(), 0.05);
-        assert_eq!(object.locomotor.selected_locomotor_definition.unwrap().max_lift, 0.2);
+        assert_eq!(object.motion.locomotor.selected_locomotor_definition.unwrap().max_lift, 0.2);
     }
     #[test]
     fn actual_admitted_damaged_lift_can_exceed_healthy_until_source_cap() {
         let mut object = admitted(0.1, 0.3);
-        object.body_damage_state = generals_sim::object::BodyDamageType::ReallyDamaged;
+        object.active_body_ledger.body_damage_state = generals_sim::object::BodyDamageType::ReallyDamaged;
         assert_eq!(object.max_lift_per_tick_squared(), 0.3);
-        object.locomotor.max_lift = 0.25;
+        object.motion.locomotor.max_lift = 0.25;
         assert_eq!(object.max_lift_per_tick_squared(), 0.25);
     }
 }

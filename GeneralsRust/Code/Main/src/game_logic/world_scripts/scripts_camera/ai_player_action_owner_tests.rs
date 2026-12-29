@@ -11,7 +11,7 @@ fn authored_ai_repair_resolves_the_receiving_scripts_enemy() {
 
     let prepare = |enemy| {
         let mut world = GameLogic::new();
-        world.match_rules.game_mode = GameMode::Skirmish;
+        world.rules.match_rules.game_mode = GameMode::Skirmish;
         for (id, team, name) in [
             (1, Team::USA, "Caller"),
             (2, Team::China, "East"),
@@ -19,24 +19,24 @@ fn authored_ai_repair_resolves_the_receiving_scripts_enemy() {
         ] {
             world.add_player(Player::new(id, team, name, false).with_script_identity(name));
             world
-                .ai_manager
+                .behavior.ai_manager
                 .add_ai_player(id, team, AIDifficulty::Medium);
         }
         world.get_player_mut(1).unwrap().map_side.is_skirmish_ai = true;
-        let caller = world.ai_manager.ai_players.get_mut(&1).unwrap();
+        let caller = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
         caller.enemy_player_id = Some(enemy);
         caller.frame_to_check_enemy = 30;
 
         let mut template = ThingTemplate::new("RepairTarget");
         template.add_kind_of(KindOf::Structure).set_health(100.0);
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let id = world
             .create_object_for_player("RepairTarget", enemy, Vec3::ZERO)
             .unwrap();
         let target = world.host_object_mut(id).unwrap();
-        target.name = "DamagedStructure".into();
-        target.health.current = 20.0;
-        target.body_damage_state = BodyDamageType::ReallyDamaged;
+        target.identity.name = "DamagedStructure".into();
+        target.active_body_ledger.health.current = 20.0;
+        target.active_body_ledger.body_damage_state = BodyDamageType::ReallyDamaged;
         world.initialize_receiving_named_cache_for_fixture();
         (world, id)
     };
@@ -71,7 +71,7 @@ fn authored_ai_repair_resolves_the_receiving_scripts_enemy() {
     };
 
     let queued_repairs = |world: &GameLogic, player| {
-        world.ai_manager.ai_players[&player]
+        world.behavior.ai_manager.ai_players[&player]
             .capture_queue_persist()
             .structures_to_repair
     };

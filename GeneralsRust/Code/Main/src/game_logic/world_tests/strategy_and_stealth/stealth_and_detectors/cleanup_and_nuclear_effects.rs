@@ -74,7 +74,7 @@ fn cleanup_stream_projectile_flies_and_clears() {
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable)
         .set_health(240.0);
-    logic.templates.insert("USA_Ambulance".to_string(), amb_tpl);
+    logic.definitions.templates.insert("USA_Ambulance".to_string(), amb_tpl);
 
     let amb = logic
         .create_object("USA_Ambulance", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -90,7 +90,7 @@ fn cleanup_stream_projectile_flies_and_clears() {
         aim,
         0,
     );
-    logic.frame = 90;
+    logic.timing.frame = 90;
     logic
         .special_power_strikes_mut()
         .record_impact_complete(strike_id, 0.0, 0, 0);
@@ -102,7 +102,7 @@ fn cleanup_stream_projectile_flies_and_clears() {
     // the spray stream spawns in the update loop (GameLogic step ticks it
     // every frame). One loop tick fires the first shot at the idle caster.
     let _ = logic.update_cleanup_area_orders();
-    assert!(logic.contamination.cleanup_stream_missiles_spawned > 0);
+    assert!(logic.weapons.contamination.cleanup_stream_missiles_spawned > 0);
     let snap = logic.projectile_stream_snapshot();
     assert!(
         snap.iter().any(|(sid, name, pts, _)| {
@@ -120,7 +120,7 @@ fn cleanup_stream_projectile_flies_and_clears() {
         .saturating_add(CLEANUP_STREAM_MISSILE_FUEL_FRAMES)
         .max(20);
     for _ in 0..max_steps {
-        logic.frame = logic.frame.saturating_add(1);
+        logic.timing.frame = logic.timing.frame.saturating_add(1);
         let _ = logic.update_cleanup_stream_projectiles();
         if !logic
             .objects
@@ -178,7 +178,7 @@ fn cleanup_area_clears_hazards_and_mines() {
         0,
     );
     game_logic
-        .templates
+        .definitions.templates
         .insert("USA_Ambulance".to_string(), amb_tpl);
 
     let caster_id = game_logic
@@ -187,7 +187,7 @@ fn cleanup_area_clears_hazards_and_mines() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
     }
 
     // Spawn anthrax toxin residual via strike, then clear with CleanupArea.
@@ -202,7 +202,7 @@ fn cleanup_area_clears_hazards_and_mines() {
         0,
     );
     // Force complete impact to spawn toxin field at (20,0,0).
-    game_logic.frame = 90;
+    game_logic.timing.frame = 90;
     game_logic
         .special_power_strikes_mut()
         .record_impact_complete(strike_id, 0.0, 0, 0);
@@ -219,7 +219,7 @@ fn cleanup_area_clears_hazards_and_mines() {
     assert!(
         game_logic
             .host_object(mine_id)
-            .and_then(|o| o.mine_data.as_ref())
+            .and_then(|o| o.effects.mine_data.as_ref())
             .is_some()
     );
 
@@ -240,7 +240,7 @@ fn cleanup_area_clears_hazards_and_mines() {
     // update_cleanup_area_orders, then the stream drain): approach/spray,
     // then advance the CleanupStreamProjectile flight to impact clear.
     for _ in 0..60 {
-        game_logic.frame = game_logic.frame.saturating_add(1);
+        game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
         let _ = game_logic.update_cleanup_area_orders();
         let _ = game_logic.update_cleanup_stream_projectiles();
         if !game_logic
@@ -284,7 +284,7 @@ fn cleanup_area_clears_hazards_and_mines() {
     // Mine disarmed (detonated residual bookkeeping) and queued for destroy.
     let mine_disarmed = game_logic
         .host_object(mine_id)
-        .and_then(|o| o.mine_data.as_ref())
+        .and_then(|o| o.effects.mine_data.as_ref())
         .map(|d| d.detonated)
         .unwrap_or(true);
     assert!(
@@ -337,7 +337,7 @@ fn cleanup_area_does_not_queue_superweapon_strike() {
         0,
     );
     game_logic
-        .templates
+        .definitions.templates
         .insert("USA_Ambulance".to_string(), amb_tpl);
     let caster_id = game_logic
         .create_object("USA_Ambulance", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -345,7 +345,7 @@ fn cleanup_area_does_not_queue_superweapon_strike() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
     }
     game_logic.queue_command(GameCommand {
         command_type: CommandType::DoSpecialPower {
@@ -376,10 +376,10 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
 
     let mut game_logic = GameLogic::new();
     // Enhanced rules harm through the dose in the ground instead.
-    game_logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    game_logic.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     ensure_test_tank_template(&mut game_logic);
     ensure_test_player_for_team(&mut game_logic, Team::China);
-    if let Some(tpl) = game_logic.templates.get_mut("TestTank") {
+    if let Some(tpl) = game_logic.definitions.templates.get_mut("TestTank") {
         attach_command_special_power(
             tpl,
             crate::command_system::SpecialPowerType::NuclearMissile,
@@ -407,30 +407,30 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
         .expect("far enemy");
     {
         let enemy = game_logic.host_object_mut(enemy_id).expect("enemy");
-        enemy.health.current = 800.0;
-        enemy.health.maximum = 800.0;
-        enemy.template_mut().armor = 0.0;
+        enemy.active_body_ledger.health.current = 800.0;
+        enemy.active_body_ledger.health.maximum = 800.0;
+        enemy.template_mut().body.armor = 0.0;
     }
     {
         let v = game_logic
             .host_object_mut(rad_victim_id)
             .expect("rad victim");
         // Blast falloff at 150: inner 60, outer 210 → t=(150-60)/150=0.6 → dmg=3500*0.4=1400
-        v.health.current = 5000.0;
-        v.health.maximum = 5000.0;
-        v.template_mut().armor = 0.0;
+        v.active_body_ledger.health.current = 5000.0;
+        v.active_body_ledger.health.maximum = 5000.0;
+        v.template_mut().body.armor = 0.0;
     }
     {
         let far = game_logic.host_object_mut(far_id).expect("far");
-        far.health.current = 500.0;
-        far.health.maximum = 500.0;
-        far.template_mut().armor = 0.0;
+        far.active_body_ledger.health.current = 500.0;
+        far.active_body_ledger.health.maximum = 500.0;
+        far.template_mut().body.armor = 0.0;
     }
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
-        caster.powers.special_power_cooldown = 10.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown = 10.0;
     }
 
     let target = Vec3::new(40.0, 0.0, 0.0);
@@ -470,16 +470,16 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
     );
 
     // Before impact delay: no damage.
-    let health_before = game_logic.host_object(enemy_id).unwrap().health.current;
+    let health_before = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
     let rad_before = game_logic
         .host_object(rad_victim_id)
         .unwrap()
-        .health
+        .active_body_ledger.health
         .current;
-    game_logic.frame = 179;
+    game_logic.timing.frame = 179;
     let _ = game_logic.update_special_power_strikes();
     assert_eq!(
-        game_logic.host_object(enemy_id).unwrap().health.current,
+        game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current,
         health_before,
         "no blast damage before impact frame 180"
     );
@@ -492,7 +492,7 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
 
     // At impact: blast + radiation field spawn + first radiation tick.
     game_logic.feedback.health_events.clear_damage();
-    game_logic.frame = 180;
+    game_logic.timing.frame = 180;
     let _ = game_logic.update_special_power_strikes();
 
     assert!(
@@ -508,7 +508,7 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
     // strike fields, and slow-death every frame) so the MIDPOINT request is
     // observed on its frame.
     for f in 181..=1200 {
-        game_logic.frame = f;
+        game_logic.timing.frame = f;
         let _ = game_logic.update_neutron_missile_flights();
         let _ = game_logic.update_neutron_slow_death_fields();
         game_logic.update_nuclear_radiation_fields().unwrap();
@@ -538,12 +538,12 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
 
     // Advance multi-blast residual through Blast6 (~1180ms @ 30 FPS).
     for _ in 0..40 {
-        game_logic.frame = game_logic.frame.saturating_add(1);
+        game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
         let _ = game_logic.update_neutron_slow_death_fields();
         game_logic.update_nuclear_radiation_fields().unwrap();
     }
 
-    let enemy_after = game_logic.host_object(enemy_id).map(|o| o.health.current);
+    let enemy_after = game_logic.host_object(enemy_id).map(|o| o.active_body_ledger.health.current);
     let enemy_dealt = test_observed_damage_to(
         &game_logic.feedback.health_events,
         enemy_id,
@@ -564,7 +564,7 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
     // Radiation victim took multi-blast falloff and/or radiation ticks.
     let rad_after = game_logic
         .host_object(rad_victim_id)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     let rad_dealt = test_observed_damage_to(
         &game_logic.feedback.health_events,
@@ -580,7 +580,7 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
     assert!(
         game_logic
             .host_object(far_id)
-            .map(|o| (o.health.current - 500.0).abs() < 0.1)
+            .map(|o| (o.active_body_ledger.health.current - 500.0).abs() < 0.1)
             .unwrap_or(false),
         "enemies outside blast/radiation radius must be untouched"
     );
@@ -610,16 +610,16 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
     // Second radiation tick after interval: more residual damage if still alive.
     let rad_mid = game_logic
         .host_object(rad_victim_id)
-        .map(|o| o.health.current);
+        .map(|o| o.active_body_ledger.health.current);
     if let Some(mid_hp) = rad_mid {
         game_logic.feedback.health_events.clear_damage();
         // Frame is already past impact + multi-blast advance; step one radiation interval.
-        game_logic.frame = game_logic.frame.saturating_add(23);
+        game_logic.timing.frame = game_logic.timing.frame.saturating_add(23);
         let _ = game_logic.update_special_power_strikes();
         game_logic.update_nuclear_radiation_fields().unwrap();
         let rad_later = game_logic
             .host_object(rad_victim_id)
-            .map(|o| o.health.current)
+            .map(|o| o.active_body_ledger.health.current)
             .unwrap_or(0.0);
         let tick_dealt =
             test_observed_damage_to(&game_logic.feedback.health_events, rad_victim_id, mid_hp, rad_later);
@@ -657,8 +657,8 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
                 .special_power_strikes()
                 .neutron_slow_death_field_count()
                 >= 1
-            || completed[0].objects_hit >= 1
-            || completed[0].total_damage_applied > 0.0,
+            || completed[0].result.objects_hit >= 1
+            || completed[0].result.total_damage_applied > 0.0,
         "nuclear path must arm multi-blast residual or record blast damage"
     );
 

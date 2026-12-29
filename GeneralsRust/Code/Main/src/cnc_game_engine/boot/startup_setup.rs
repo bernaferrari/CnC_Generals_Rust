@@ -24,7 +24,7 @@ impl CnCGameEngine {
         let music_on = global.writable.music_on;
         let sounds_on = global.writable.sounds_on;
         let speech_on = global.writable.speech_on;
-        let sounds_3d_on = global.sounds_3d_on;
+        let sounds_3d_on = global.audio.sounds_3d_on;
         drop(global);
 
         if let Some(manager) = game_engine::common::audio::game_audio::get_global_audio_manager() {

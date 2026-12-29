@@ -118,8 +118,8 @@ impl CnCGameEngine {
         if self.camera_transform_needs_rebuild() {
             self.apply_camera_orbit_transform();
         }
-        if let Some(position) = self.mouse_world_position_at_screen(self.mouse_position) {
-            self.mouse_world_position = position;
+        if let Some(position) = self.mouse_world_position_at_screen(self.pointer.mouse_position) {
+            self.pointer.mouse_world_position = position;
         }
     }
 
@@ -140,13 +140,13 @@ impl CnCGameEngine {
         }
         let (world_min, world_max) = self.presentation_world_bounds();
         let world_env = self
-            .render_pipeline
+            .render.render_pipeline
             .presentation_frame()
             .or(self.last_presentation_frame.as_deref())
             .map(|frame| &frame.world_env);
         let (near, far) = unproject_mouse_ray(
             self.displayed_view_matrix(),
-            self.game_logic.session_view.camera.projection_matrix,
+            self.game_logic.view.session_view.camera.projection_matrix,
             screen,
             view_w,
             view_h,
@@ -183,9 +183,9 @@ impl CnCGameEngine {
         &mut self,
         enabled: bool,
     ) {
-        self.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click = enabled;
+        self.pointer.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click = enabled;
         #[cfg(feature = "game_client")]
-        self.game_client
+        self.control.game_client
             .in_game_ui_subsystem_mut()
             .expect("receiving InGameUI initialized")
             .set_prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click(enabled);
@@ -197,14 +197,14 @@ impl CnCGameEngine {
     ) -> bool {
         #[cfg(feature = "game_client")]
         let leftover = self
-            .game_client
+            .control.game_client
             .in_game_ui_subsystem()
             .expect("receiving InGameUI initialized")
             .get_prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click();
         #[cfg(not(feature = "game_client"))]
         let leftover = false;
         let prevent =
-            self.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click || leftover;
+            self.pointer.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click || leftover;
         if prevent {
             self.host_set_prevent_left_click_deselection(false);
         }

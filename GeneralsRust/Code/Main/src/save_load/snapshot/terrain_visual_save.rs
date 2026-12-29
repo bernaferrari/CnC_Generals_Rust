@@ -20,7 +20,7 @@ pub fn capture_receiving_terrain_visual_archive(
     tree_records: Vec<TreeSaveRecord>,
 ) -> SaveLoadResult<TerrainVisualArchive> {
     let terrain = world
-        .world_services
+        .services.world_services
         .terrain()
         .read()
         .map_err(|_| SaveLoadError::Serialization("receiving terrain lock poisoned".into()))?;
@@ -40,7 +40,7 @@ pub fn prepare_receiving_terrain_visual(
         return Ok(None);
     };
     let terrain = world
-        .world_services
+        .services.world_services
         .terrain()
         .read()
         .map_err(|_| SaveLoadError::Corrupted("receiving terrain lock poisoned".into()))?;
@@ -53,7 +53,7 @@ pub fn admit_receiving_terrain_visual(
     prepared: &PreparedTerrainVisual,
 ) -> SaveLoadResult<()> {
     let mut terrain = world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .map_err(|_| SaveLoadError::Corrupted("candidate terrain lock poisoned".into()))?;

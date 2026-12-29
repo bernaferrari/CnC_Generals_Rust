@@ -30,31 +30,31 @@ fn actual_tick_records_receiving_crc_cadence_without_touching_global_command_lis
             let config = crate::skirmish_config::golden_skirmish_config(&inputs.map);
             let config = crate::skirmish_config::lobby_definition_tests::slot_config(&world, &config);
             crate::skirmish_config::apply_skirmish_config(&mut world, &config).unwrap();
-            world.replay_pending.reset_recorder_owned(inputs.clone());
+            world.timing.replay_pending.reset_recorder_owned(inputs.clone());
             let mut lobby = ReplayGameInfo::new();
             lobby.set_map(inputs.map.clone());
             lobby.set_crc_interval(7);
-            world.replay_pending.recording_lobby_owned(lobby, 0);
+            world.timing.replay_pending.recording_lobby_owned(lobby, 0);
             world
-                .replay_pending
+                .timing.replay_pending
                 .record_new_game_owned(GameMode::Skirmish, Default::default(), 23, 1, 0, 30);
             world.process_commands();
-            assert!(world.replay_pending.recorder_owned().is_recording());
+            assert!(world.timing.replay_pending.recorder_owned().is_recording());
             let filename = format!(
                 "{}{}",
-                world.replay_pending.recorder_owned().last_replay_filename(),
-                world.replay_pending.recorder_owned().replay_extension()
+                world.timing.replay_pending.recorder_owned().last_replay_filename(),
+                world.timing.replay_pending.recorder_owned().replay_extension()
             );
             for frame in [1, 7] {
-                world.frame = frame;
+                world.timing.frame = frame;
                 world.update();
-                assert_eq!(world.frame, frame + 1, "actual tick must complete");
+                assert_eq!(world.timing.frame, frame + 1, "actual tick must complete");
                 assert!(
                     list.read().unwrap().snapshot_messages().is_empty(),
                     "receiving tick must not post a foreign CRC into global CommandList"
                 );
             }
-            world.replay_pending.stop_recording_owned();
+            world.timing.replay_pending.stop_recording_owned();
             let mut reader = Recorder::new_owned(inputs);
             assert!(reader.playback_file_owned(filename, false).unwrap());
             reader.drain_pending_commands();

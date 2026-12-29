@@ -22,7 +22,7 @@ fn locomotor_layer_uses_receiving_bridge_and_raw_predecessor() {
         assert!(PathfindingGrid::is_doing_ground_movement_full(&unit));
         assert_eq!(
             world.pathfinding_system.grid.object_interacts_with_bridge_layer(
-                unit.get_position(), unit.geometry_info().minor_radius, unit.pathfind_layer, 2,
+                unit.get_position(), unit.geometry_info().minor_radius, unit.motion.pathfind_layer, 2,
             ),
             deck_height == 20.0,
         );
@@ -49,8 +49,8 @@ fn locomotor_layer_uses_receiving_bridge_and_raw_predecessor() {
     for world in &mut worlds {
         world.update_movement_locomotor_pass(&[id], 0.0).unwrap();
     }
-    assert_eq!(worlds[0].objects.get(&id).unwrap().pathfind_layer, 2);
-    assert_eq!(worlds[1].objects.get(&id).unwrap().pathfind_layer, 1);
+    assert_eq!(worlds[0].objects.get(&id).unwrap().motion.pathfind_layer, 2);
+    assert_eq!(worlds[1].objects.get(&id).unwrap().motion.pathfind_layer, 1);
 
     // The next optimized segment starts at the ground node, whose raw
     // predecessor is the skipped bridge node. It must leave the bridge even
@@ -59,14 +59,14 @@ fn locomotor_layer_uses_receiving_bridge_and_raw_predecessor() {
         world.set_fixture_object_position(id, Vec3::new(85.0, 20.0, 50.0));
         world.update_movement_locomotor_pass(&[id], 0.0).unwrap();
         let unit = world.objects.get(&id).unwrap();
-        assert_eq!(unit.pathfind_layer, 1);
+        assert_eq!(unit.motion.pathfind_layer, 1);
         assert_eq!(unit.movement.path.cursor_ordinal(&unit.movement.path_cursor), 2);
         assert_eq!(unit.movement.path.len(), 3);
         assert!(unit.status.moving, "movement must continue after the skipped raw node");
         world.set_fixture_object_position(id, Vec3::new(95.0, 20.0, 50.0));
         world.update_movement_locomotor_pass(&[id], 0.0).unwrap();
         let unit = world.objects.get(&id).unwrap();
-        assert_eq!(unit.pathfind_layer, 1);
+        assert_eq!(unit.motion.pathfind_layer, 1);
         assert_eq!(unit.movement.path.cursor_ordinal(&unit.movement.path_cursor), 2);
         assert!(unit.status.moving);
     }
@@ -90,10 +90,10 @@ fn batched_repaths_install_each_units_own_searched_layers() {
     for (id, height, z, layer) in [(9635, 0.0, 45.0, 1), (9636, 20.0, 55.0, 2)] {
         let id = ObjectId(id);
         let mut unit = ranger_at(id.0, Vec3::new(45.0, height, z));
-        unit.pathfind_layer = layer;
-        unit.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_GROUND;
-        unit.navigation.requested_destination = Some(Vec3::new(115.0, height, z));
-        unit.navigation.is_final_goal = true;
+        unit.motion.pathfind_layer = layer;
+        unit.motion.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_GROUND;
+        unit.motion.navigation.requested_destination = Some(Vec3::new(115.0, height, z));
+        unit.motion.navigation.is_final_goal = true;
         unit.set_status_moving(true);
         logic.objects.insert(id, unit);
         ids.push(id);
@@ -126,8 +126,8 @@ fn appended_waypoint_keeps_existing_and_searched_bridge_layers() {
     let prior_goal = Vec3::new(75.0, 20.0, 55.0);
     let waypoint = Vec3::new(115.0, 20.0, 55.0);
     let mut unit = ranger_at(id.0, start);
-    unit.pathfind_layer = 2;
-    unit.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_GROUND;
+    unit.motion.pathfind_layer = 2;
+    unit.motion.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_GROUND;
     unit.movement.set_path_with_layers(vec![start, prior_goal], vec![2, 2]);
     unit.movement.target_position = Some(prior_goal);
     unit.set_status_moving(true);
@@ -186,8 +186,8 @@ fn multi_hop_search_installs_every_bridge_node_layer() {
     let mid = Vec3::new(75.0, 20.0, 55.0);
     let goal = Vec3::new(115.0, 20.0, 55.0);
     let mut unit = ranger_at(id.0, start);
-    unit.pathfind_layer = 2;
-    unit.navigation.is_final_goal = true;
+    unit.motion.pathfind_layer = 2;
+    unit.motion.navigation.is_final_goal = true;
     logic.objects.insert(id, unit);
     assert!(logic.assign_unit_path(id, goal, &[mid]));
     let unit = logic.objects.get(&id).unwrap();
@@ -200,30 +200,30 @@ fn fast_attack_approach_and_safe_repath_wait_two_seconds() {
     let mut attack = Object::new(ThingTemplate::new("Ranger"), ObjectId(9621), Team::USA);
     attack.set_locomotor_goal_position_explicit(Vec3::new(5.0, 0.0, 0.0));
     assert!(attack.begin_request_attack_path(None, Vec3::new(10.0, 0.0, 0.0), 100));
-    attack.navigation.path_timestamp = 100;
+    attack.motion.navigation.path_timestamp = 100;
     assert!(!attack.begin_request_attack_path(None, Vec3::new(20.0, 0.0, 0.0), 102));
-    assert_eq!(attack.navigation.queue_for_path_frame, 162);
+    assert_eq!(attack.motion.navigation.queue_for_path_frame, 162);
     assert_eq!(
-        attack.locomotor.locomotor_goal_type,
+        attack.motion.locomotor.locomotor_goal_type,
         crate::game_logic::object::LocoGoalType::None
     );
 
     let mut approach = Object::new(ThingTemplate::new("Ranger"), ObjectId(9622), Team::USA);
     approach.set_locomotor_goal_position_explicit(Vec3::new(5.0, 0.0, 0.0));
     assert!(approach.begin_request_approach_path(Vec3::new(10.0, 0.0, 0.0), 100));
-    approach.navigation.path_timestamp = 100;
+    approach.motion.navigation.path_timestamp = 100;
     assert!(!approach.begin_request_approach_path(Vec3::new(20.0, 0.0, 0.0), 102));
-    assert_eq!(approach.navigation.queue_for_path_frame, 162);
+    assert_eq!(approach.motion.navigation.queue_for_path_frame, 162);
     assert_ne!(
-        approach.locomotor.locomotor_goal_type,
+        approach.motion.locomotor.locomotor_goal_type,
         crate::game_logic::object::LocoGoalType::None
     );
 
     let mut safe = Object::new(ThingTemplate::new("Ranger"), ObjectId(9623), Team::USA);
     assert!(safe.begin_request_safe_path(ObjectId(1), Vec3::new(10.0, 0.0, 0.0), 100));
-    safe.navigation.path_timestamp = 100;
+    safe.motion.navigation.path_timestamp = 100;
     assert!(!safe.begin_request_safe_path(ObjectId(1), Vec3::new(20.0, 0.0, 0.0), 102));
-    assert_eq!(safe.navigation.queue_for_path_frame, 162);
+    assert_eq!(safe.motion.navigation.queue_for_path_frame, 162);
 }
 
 #[test]
@@ -235,16 +235,16 @@ fn expired_path_delay_is_queued_again() {
     let mut unit = Object::new(tmpl, id, Team::USA);
     let dest = Vec3::new(40.0, 0.0, 0.0);
     assert!(unit.begin_request_move_path(dest, 100));
-    unit.navigation.path_timestamp = 100;
+    unit.motion.navigation.path_timestamp = 100;
     assert!(!unit.begin_request_move_path(Vec3::new(50.0, 0.0, 0.0), 102));
-    unit.navigation.queue_for_path_frame = 1;
+    unit.motion.navigation.queue_for_path_frame = 1;
     unit.movement.max_speed = 20.0;
     logic.objects.insert(id, unit);
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_owned_path_retry(id);
     let _ = logic.process_pathfind_queue();
     let obj = logic.objects.get(&id).expect("ranger");
-    assert_eq!(obj.navigation.queue_for_path_frame, 0);
+    assert_eq!(obj.motion.navigation.queue_for_path_frame, 0);
     assert!(!obj.movement.path.is_empty());
 
     let atk_id = ObjectId(9625);
@@ -261,31 +261,31 @@ fn expired_path_delay_is_queued_again() {
     let mut victim = ranger_at(victim_id.0, Vec3::new(30.0, 0.0, 0.0));
     victim.team = Team::China;
     logic.objects.insert(victim_id, victim);
-    assert!(attack.weapon.is_some());
+    assert!(attack.armament.weapon.is_some());
     assert!(attack.begin_request_attack_path(Some(victim_id), Vec3::new(10.0, 0.0, 0.0), 200));
-    attack.navigation.path_timestamp = 200;
+    attack.motion.navigation.path_timestamp = 200;
     assert!(!attack.begin_request_attack_path(Some(victim_id), Vec3::new(30.0, 0.0, 0.0), 202));
-    assert!(attack.navigation.is_attack_path);
-    attack.navigation.queue_for_path_frame = 2;
+    assert!(attack.motion.navigation.is_attack_path);
+    attack.motion.navigation.queue_for_path_frame = 2;
     logic.objects.insert(atk_id, attack);
     logic.update_owned_path_retry(atk_id);
     let mid = logic.objects.get(&atk_id).expect("attack");
-    assert_eq!(mid.navigation.queue_for_path_frame, 2);
-    assert!(mid.navigation.waiting_for_path);
+    assert_eq!(mid.motion.navigation.queue_for_path_frame, 2);
+    assert!(mid.motion.navigation.waiting_for_path);
     assert!(mid.movement.path.is_empty());
-    logic.frame = 2;
+    logic.timing.frame = 2;
     logic.update_owned_path_retry(atk_id);
     let _ = logic.process_pathfind_queue();
     let done = logic.objects.get(&atk_id).expect("attack");
-    assert_eq!(done.navigation.queue_for_path_frame, 0);
-    assert!(done.navigation.is_attack_path);
+    assert_eq!(done.motion.navigation.queue_for_path_frame, 0);
+    assert!(done.motion.navigation.is_attack_path);
     assert!(!done.movement.path.is_empty());
 }
 
 #[test]
 fn safe_queue_one_repulsor_clears_the_old_path() {
     let mut logic = GameLogic::new();
-    let mut definitions = logic.map_definitions.ai_definitions.data().clone();
+    let mut definitions = logic.definitions.map_definitions.ai_definitions.data().clone();
     definitions.repulsed_distance = 40.0;
     logic.set_ai_definition_base(definitions);
     let id = ObjectId(9631);
@@ -294,17 +294,17 @@ fn safe_queue_one_repulsor_clears_the_old_path() {
     tmpl.add_kind_of(KindOf::Infantry);
     let mut unit = Object::new(tmpl.clone(), id, Team::USA);
     unit.movement.max_speed = 20.0;
-    unit.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
-    unit.vision.vision_range = 30.0;
-    unit.navigation.is_safe_path = true;
-    unit.navigation.requested_victim_id = Some(threat);
-    unit.navigation.is_attack_path = true;
+    unit.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+    unit.sensors.vision.vision_range = 30.0;
+    unit.motion.navigation.is_safe_path = true;
+    unit.motion.navigation.requested_victim_id = Some(threat);
+    unit.motion.navigation.is_attack_path = true;
     unit.set_locomotor_goal_position_explicit(Vec3::new(5.0, 0.0, 0.0));
-    unit.navigation.safe_path_repulsor2 = None;
+    unit.motion.navigation.safe_path_repulsor2 = None;
     unit.movement.set_path_coords(vec![Vec3::new(999.0, 0.0, 999.0)]);
     unit.set_position(Vec3::new(10.0, 0.0, 0.0));
     // C++ requestSafePath/requestApproachPath admits this latch before queueForPath.
-    unit.navigation.waiting_for_path = true;
+    unit.motion.navigation.waiting_for_path = true;
     logic.objects.insert(id, unit);
     logic
         .objects
@@ -328,16 +328,16 @@ fn safe_queue_one_repulsor_clears_the_old_path() {
         });
     let _ = logic.process_pathfind_queue();
     let obj = logic.objects.get(&id).expect("ranger");
-    assert!(!obj.navigation.waiting_for_path);
+    assert!(!obj.motion.navigation.waiting_for_path);
     assert!(
         !obj.movement.path.is_empty(),
         "one repulsor must still produce a flee path"
     );
     let radius = 30.0 + 40.0;
-    assert!(!obj.navigation.waiting_for_path);
-    assert!(!obj.navigation.is_attack_path);
+    assert!(!obj.motion.navigation.waiting_for_path);
+    assert!(!obj.motion.navigation.is_attack_path);
     assert_eq!(
-        obj.locomotor.locomotor_goal_type,
+        obj.motion.locomotor.locomotor_goal_type,
         crate::game_logic::object::LocoGoalType::None
     );
     let goal = *obj.movement.path.last().expect("flee goal");
@@ -359,14 +359,14 @@ fn airborne_approach_request_drops_the_approach_flag() {
     let mut tmpl = ThingTemplate::new("Jet");
     tmpl.add_kind_of(KindOf::Aircraft);
     let mut unit = Object::new(tmpl, id, Team::USA);
-    unit.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    unit.motion.locomotor.loco_appearance = LocomotorAppearance::Wings;
     unit.movement.max_speed = 40.0;
-    unit.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
-    unit.navigation.is_approach_path = true;
+    unit.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    unit.motion.navigation.is_approach_path = true;
     unit.movement.set_path_coords(vec![Vec3::new(999.0, 0.0, 999.0)]);
     unit.set_position(Vec3::new(0.0, 20.0, 0.0));
     // C++ requestSafePath/requestApproachPath admits this latch before queueForPath.
-    unit.navigation.waiting_for_path = true;
+    unit.motion.navigation.waiting_for_path = true;
     logic.objects.insert(id, unit);
     let _ = logic
         .pathfinding_system
@@ -385,7 +385,7 @@ fn airborne_approach_request_drops_the_approach_flag() {
     let _ = logic.process_pathfind_queue();
     let obj = logic.objects.get(&id).expect("jet");
     assert!(
-        !obj.navigation.is_approach_path,
+        !obj.motion.navigation.is_approach_path,
         "an airborne approach is not findClosestPath"
     );
     assert!(

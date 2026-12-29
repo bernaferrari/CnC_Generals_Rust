@@ -83,7 +83,7 @@ impl NativeDieDeclaration {
     ) -> bool {
         self.gate.allows(
             death.ordinal(),
-            object.experience.level,
+            object.veterancy.experience.level,
             object.object_status_mask_for_queries(),
         )
     }

@@ -9,10 +9,10 @@ fn rest_strategy_center_turret_at_natural_pose(logic: &mut GameLogic, sc_id: cra
         STRATEGY_CENTER_TURRET_TURN_DEG_PER_FRAME,
     };
     let sc = logic.host_object_mut(sc_id).expect("strategy center");
-    sc.turret_ai.turret_angle_deg = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
-    sc.turret_ai.turret_pitch_deg = STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG;
+    sc.turrets.turret_ai.turret_angle_deg = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
+    sc.turrets.turret_ai.turret_pitch_deg = STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG;
     // Retail AIUpdate Turret TurretTurnRate = 60 deg/sec (FactionBuilding.ini:305826).
-    sc.turret_ai.turret_turn_rate_rad = STRATEGY_CENTER_TURRET_TURN_DEG_PER_FRAME.to_radians();
+    sc.turrets.turret_ai.turret_turn_rate_rad = STRATEGY_CENTER_TURRET_TURN_DEG_PER_FRAME.to_radians();
 }
 
 const STRATEGY_CENTER_GUN_WEAPON_INI: &str = "Weapon StrategyCenterGun\n PrimaryDamage = 200.0\n PrimaryDamageRadius = 25.0\n ScatterRadius = 15.0\n ScatterRadiusVsInfantry = 15.0\n AttackRange = 400.0\n MinimumAttackRange = 100.0\n DamageType = EXPLOSION\n DeathType = EXPLODED\n WeaponSpeed = 150\n ProjectileObject = StrategyCenterArtilleryShell\n FireSound = StrategyCenter_ArtilleryRound\n DelayBetweenShots = 7000\n ClipSize = 0\nEnd\n";

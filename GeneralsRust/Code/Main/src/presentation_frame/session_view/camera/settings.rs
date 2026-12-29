@@ -84,14 +84,14 @@ impl crate::game_logic::GameLogic {
         &mut self,
         rules: CameraContentRules,
     ) -> Result<(), String> {
-        self.session_view.camera.settings = CameraSettings::for_application(rules)?;
+        self.view.session_view.camera.settings = CameraSettings::for_application(rules)?;
         Ok(())
     }
     pub(crate) fn admit_camera_map_rules(
         &mut self,
         rules: CameraContentRules,
     ) -> Result<(), String> {
-        self.session_view.camera.settings.admit_map(rules)
+        self.view.session_view.camera.settings.admit_map(rules)
     }
 }
 

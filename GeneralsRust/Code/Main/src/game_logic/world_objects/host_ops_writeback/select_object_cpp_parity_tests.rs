@@ -21,7 +21,7 @@ fn queued_select_voices(logic: &GameLogic) -> Vec<&str> {
 }
 
 fn ensure_tpl(logic: &mut GameLogic, name: &str, kinds: &[KindOf]) {
-    if logic.templates.contains_key(name) {
+    if logic.definitions.templates.contains_key(name) {
         return;
     }
     let mut t = ThingTemplate::new(name);
@@ -29,7 +29,7 @@ fn ensure_tpl(logic: &mut GameLogic, name: &str, kinds: &[KindOf]) {
     for kind in kinds {
         t.add_kind_of(*kind);
     }
-    logic.templates.insert(name.to_string(), t);
+    logic.definitions.templates.insert(name.to_string(), t);
 }
 
 fn two_player_logic() -> GameLogic {
@@ -95,7 +95,7 @@ fn hidden_drawable_deselects_like_cpp_update_hidden_status() {
     if let Some(obj) = logic.host_object_mut(unit) {
         obj.set_drawable_hidden(false);
         obj.select();
-        obj.appearance.camo_stealth_look = 5;
+        obj.display.appearance.camo_stealth_look = 5;
         obj.update_drawable_hidden_status();
     }
     logic.drain_hidden_drawable_selection();
@@ -237,7 +237,7 @@ fn select_objects_keeps_garrisoned_and_transported_members() {
     let mut logic = two_player_logic();
     let walker = spawn(&mut logic, "SelectParityUnit", 0, 0.0);
     let rider = spawn(&mut logic, "SelectParityUnit", 0, 10.0);
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (o, partition) = logic.host_object_and_partition_mut(rider).expect("rider");
         o.set_contained_by_with_partition_owner(Some(ObjectId(99)), true, partition);
@@ -422,7 +422,7 @@ fn select_overlord_flashes_portable_addon() {
         &[KindOf::Vehicle, KindOf::Selectable],
     );
     {
-        let contain = &mut logic.templates.get_mut("ChinaTankOverlord").unwrap().contain_module;
+        let contain = &mut logic.definitions.templates.get_mut("ChinaTankOverlord").unwrap().transport.contain_module;
         contain.kind = ContainModuleKind::Transport;
         contain.is_overlord_contain = true;
         contain.slots = Some(1);
@@ -437,14 +437,14 @@ fn select_overlord_flashes_portable_addon() {
         logic
             .host_object(overlord)
             .expect("hull")
-            .appearance.selection_flash.remaining,
+            .display.appearance.selection_flash.remaining,
         SABOTEUR_FLASH_DECAY_FRAMES
     );
     assert_eq!(
         logic
             .host_object(addon)
             .expect("addon")
-            .appearance.selection_flash.remaining,
+            .display.appearance.selection_flash.remaining,
         SABOTEUR_FLASH_DECAY_FRAMES,
         "portable addon must flash with the hull"
     );
@@ -469,7 +469,7 @@ fn select_helix_flashes_portable_addon_not_infantry() {
         &[KindOf::Vehicle, KindOf::Aircraft, KindOf::Selectable],
     );
     {
-        let contain = &mut logic.templates.get_mut("ChinaVehicleHelix").unwrap().contain_module;
+        let contain = &mut logic.definitions.templates.get_mut("ChinaVehicleHelix").unwrap().transport.contain_module;
         contain.kind = ContainModuleKind::Transport;
         contain.is_helix_contain = true;
         contain.slots = Some(5);
@@ -481,8 +481,8 @@ fn select_helix_flashes_portable_addon_not_infantry() {
     let infantry = spawn(&mut logic, "SelectParityUnit", 0, 10.0);
     {
         let h = logic.host_object_mut(helix).expect("helix");
-        if !h.occupants.contains(&infantry) {
-            h.occupants.push(infantry);
+        if !h.transit.occupants.contains(&infantry) {
+            h.transit.occupants.push(infantry);
         }
     }
     {
@@ -497,14 +497,14 @@ fn select_helix_flashes_portable_addon_not_infantry() {
         logic
             .host_object(helix)
             .expect("hull")
-            .appearance.selection_flash.remaining,
+            .display.appearance.selection_flash.remaining,
         SABOTEUR_FLASH_DECAY_FRAMES
     );
     assert_eq!(
         logic
             .host_object(addon)
             .expect("addon")
-            .appearance.selection_flash.remaining,
+            .display.appearance.selection_flash.remaining,
         SABOTEUR_FLASH_DECAY_FRAMES,
         "Helix portable addon must flash with the hull"
     );
@@ -512,7 +512,7 @@ fn select_helix_flashes_portable_addon_not_infantry() {
         logic
             .host_object(infantry)
             .expect("infantry")
-            .appearance.selection_flash.remaining,
+            .display.appearance.selection_flash.remaining,
         0,
         "Helix infantry occupants must not flash"
     );

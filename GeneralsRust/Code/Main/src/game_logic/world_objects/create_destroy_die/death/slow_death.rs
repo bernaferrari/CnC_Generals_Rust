@@ -20,11 +20,11 @@ impl GameLogic {
         declarations: &'a [NativeDieDeclaration],
     ) -> Option<(u32, &'a NativeSlowFamily, &'a HostSlowDeathIni)> {
         let object = self.objects.get(&id)?;
-        let overkill = input.overkill_fraction(object.health.maximum);
+        let overkill = input.overkill_fraction(object.active_body_ledger.health.maximum);
         // Gas and fire kill the man himself. The original swapped him for a
         // glowing stand-in, which has neither his clothes nor his weight.
         let name = input.death_type.as_name();
-        let death_type = if self.motion_rules.enhanced() && object.is_kind_of(KindOf::Infantry)
+        let death_type = if self.rules.motion_rules.enhanced() && object.is_kind_of(KindOf::Infantry)
             && (name.contains("POISONED") || name.contains("BURNED")) { HostDeathType::Normal } else { input.death_type };
         let applicable = declarations.iter().filter_map(|declaration| {
             let NativeDieKind::Slow { family, config } = &declaration.kind else {
@@ -38,7 +38,7 @@ impl GameLogic {
             })
         });
         generals_sim::object_death::select_weighted_slow_death(applicable, |lo, hi| {
-            self.logic_random.next_int(lo, hi)
+            self.timing.logic_random.next_int(lo, hi)
         })
     }
 
@@ -46,10 +46,10 @@ impl GameLogic {
     fn slow_death_lod_scale(&self, id: ObjectId) -> f32 {
         // Scaling absolute deadlines mid-flight can move retirement into
         // the past. Give enhanced infantry a continuous landing/fade clock.
-        if self.motion_rules.enhanced() && self.objects.get(&id).is_some_and(|o| o.is_kind_of(KindOf::Infantry)) {
+        if self.rules.motion_rules.enhanced() && self.objects.get(&id).is_some_and(|o| o.is_kind_of(KindOf::Infantry)) {
             return 1.0;
         }
-        self.world_services
+        self.services.world_services
             .common()
             .ini
             .game_lod
@@ -65,7 +65,7 @@ impl GameLogic {
                 .ocls
                 .iter()
                 .any(|name| self.has_object_creation_list(name))
-                || self.combat_rules.weapon_definitions.as_ref().is_some_and(|definitions| {
+                || self.rules.combat_rules.weapon_definitions.as_ref().is_some_and(|definitions| {
                     phase
                         .weapons
                         .iter()
@@ -89,34 +89,34 @@ impl GameLogic {
             let Some(object) = self.objects.get(&id) else {
                 return Ok(false);
             };
-            if object.slow_death.is_some() || object.ai_death_pending() {
+            if object.life.slow_death.is_some() || object.ai_death_pending() {
                 return Ok(false);
             }
             (
-                (object.visual_object_generation, self.visual_world_epoch),
+                (object.display.visual_object_generation, self.view.visual_world_epoch),
                 self.objects_to_destroy.iter().any(|event| event.id == id),
-                self.draw_effects.native_hulk_max_lifetime_override != -1 && object.is_kind_of(KindOf::Hulk),
+                self.view.draw_effects.native_hulk_max_lifetime_override != -1 && object.is_kind_of(KindOf::Hulk),
             )
         };
         if time_scale == 0.0 && !self.authored_slow_death_has_non_lod_effects(base) {
             // C++ beginSlowDeath returns before drawing clocks or running the
             // INITIAL phase when a scale-zero LOD can skip this death.
-            let credit = self.objects[&id].demise.deferred_destruction_credit;
+            let credit = self.objects[&id].life.demise.deferred_destruction_credit;
             self.request_object_destruction_with_effects(id, credit, effects)?;
             return Ok(self.spawn_identity_matches(id, birth.0, birth.1));
         }
         let deadlines = if scripted_hulk {
-            SlowDeathDeadlines::scripted_hulk(self.frame)
+            SlowDeathDeadlines::scripted_hulk(self.timing.frame)
         } else {
-            SlowDeathDeadlines::draw(self.frame, config, time_scale, |lo, hi| {
-                self.logic_random.next_int(lo, hi)
+            SlowDeathDeadlines::draw(self.timing.frame, config, time_scale, |lo, hi| {
+                self.timing.logic_random.next_int(lo, hi)
             })
         };
         let Some(object) = self.objects.get_mut(&id) else {
             return Ok(false);
         };
         if !object.begin_slow_death_with_deadlines(
-            self.frame,
+            self.timing.frame,
             config,
             deletion_queued,
             Some(&deadlines),
@@ -125,12 +125,12 @@ impl GameLogic {
         }
         // Only stretch the cosmetic tail. Leave scripted removals and deaths
         // with delayed payloads on their authored clocks.
-        if self.motion_rules.enhanced()
+        if self.rules.motion_rules.enhanced()
             && object.is_kind_of(KindOf::Infantry)
             && !deletion_queued
             && !scripted_hulk
             && base.phases[1..].iter().all(|p| p.ocls.is_empty() && p.weapons.is_empty() && p.fx.is_empty())
-            && let Some(timer) = object.slow_death.as_mut()
+            && let Some(timer) = object.life.slow_death.as_mut()
             && timer.sink_rate_per_frame > 0.0
         {
             // Flight already advances both deadlines until ground contact.
@@ -138,14 +138,14 @@ impl GameLogic {
             // He does not sink. The body stays on the field as scenery long
             // after the rules have let go of him.
             let rest = 240 + id.0.wrapping_mul(2654435761) % 91;
-            timer.destroy_at_frame = timer.destroy_at_frame.max(self.frame.saturating_add(rest));
+            timer.destroy_at_frame = timer.destroy_at_frame.max(self.timing.frame.saturating_add(rest));
             timer.sink_rate_per_frame = 0.;
         }
         let hulk = object.is_kind_of(KindOf::Hulk);
         // A machine that dies on the move rolls to a stop and burns.
-        if self.motion_rules.enhanced() && !hulk && object.is_kind_of(KindOf::Vehicle)
+        if self.rules.motion_rules.enhanced() && !hulk && object.is_kind_of(KindOf::Vehicle)
             && !object.is_kind_of(KindOf::Aircraft) && !object.is_kind_of(KindOf::Boat)
-            && !object.status.airborne_target && object.contained_by.is_none()
+            && !object.status.airborne_target && object.transit.contained_by.is_none()
         {
             let half = object.hull_box();
             object.set_loose(half).fuel = 1.;
@@ -153,21 +153,21 @@ impl GameLogic {
         // Wrecks and pieces stay on the field as cover and as things to throw
         // about. Later they stay as scenery that forces can still move.
         // Small scrap is handed over first.
-        if self.motion_rules.enhanced() && object.loose.is_some() && !scripted_hulk && !deletion_queued
-            && (hulk || object.appearance.debris_draw.is_some())
-            && let Some(timer) = object.slow_death.as_mut()
+        if self.rules.motion_rules.enhanced() && object.motion.loose.is_some() && !scripted_hulk && !deletion_queued
+            && (hulk || object.display.appearance.debris_draw.is_some())
+            && let Some(timer) = object.life.slow_death.as_mut()
         {
             let spread = id.0.wrapping_mul(2654435761) % 300;
-            let rest = match object.physics.physics_mass {
+            let rest = match object.motion.physics.physics_mass {
                 _ if hulk => 5400 + 2 * spread,
                 m if m >= 15. => 900 + spread,
                 _ => 150 + spread,
             };
-            timer.sink_at_frame = self.frame.saturating_add(rest);
+            timer.sink_at_frame = self.timing.frame.saturating_add(rest);
             timer.destroy_at_frame = timer.sink_at_frame;
             timer.sink_rate_per_frame = 0.;
         }
-        object.native_die_runtime.slow_death = Some(NativeSlowDeath {
+        object.life.native_die_runtime.slow_death = Some(NativeSlowDeath {
             source_index,
             midpoint_frame: deadlines.midpoint,
             flight: SlowDeathFlight::NotFlung,
@@ -198,14 +198,14 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id) else {
             return Ok(());
         };
-        let Some(runtime) = object.native_die_runtime.slow_death else {
+        let Some(runtime) = object.life.native_die_runtime.slow_death else {
             return Ok(());
         };
-        let birth = (object.visual_object_generation, self.visual_world_epoch);
+        let birth = (object.display.visual_object_generation, self.view.visual_world_epoch);
         let data = object
             .thing()
             .template
-            .native_die_declarations
+            .modules.native_die_declarations
             .as_deref()
             .and_then(|slots| runtime.family_in(slots))
             .map(NativeSlowFamily::base)
@@ -241,7 +241,7 @@ impl GameLogic {
                 .ocls
                 .iter()
                 .any(|name| self.has_object_creation_list(name))
-                || self.combat_rules.weapon_definitions.as_ref().is_some_and(|definitions| {
+                || self.rules.combat_rules.weapon_definitions.as_ref().is_some_and(|definitions| {
                     phase
                         .weapons
                         .iter()
@@ -253,7 +253,7 @@ impl GameLogic {
         }
 
         let index = |world: &Self, len: usize| {
-            (len != 0).then(|| world.logic_random.next_int(0, len as i32 - 1) as usize)
+            (len != 0).then(|| world.timing.logic_random.next_int(0, len as i32 - 1) as usize)
         };
         if let Some(i) = index(self, phase.fx.len()) {
             self.dispatch_fx_list_at_host_object_with_effects(&phase.fx[i], id, None, effects);
@@ -293,7 +293,7 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id) else {
             return false;
         };
-        let birth = (object.visual_object_generation, self.visual_world_epoch);
+        let birth = (object.display.visual_object_generation, self.view.visual_world_epoch);
         if object.status.disabled_held {
             self.stop_owned_slaved_effects(id, effects);
         }
@@ -310,7 +310,7 @@ impl GameLogic {
             && (!self.set_owned_object_position_with_effects(
                 id,
                 position + Vec3::Y * MIN_ALTITUDE,
-                self.frame,
+                self.timing.frame,
                 effects,
             ) || !self.spawn_identity_matches(id, birth.0, birth.1))
         {
@@ -318,20 +318,20 @@ impl GameLogic {
         }
 
         use std::f32::consts::PI;
-        let azimuth = self.logic_random.next_real(-PI, PI);
+        let azimuth = self.timing.logic_random.next_real(-PI, PI);
         let pitch = self
-            .logic_random
+            .timing.logic_random
             .next_real(fling.min_pitch, fling.max_pitch);
         let magnitude = self
-            .logic_random
+            .timing.logic_random
             .next_real(fling.min_force, fling.max_force);
         let force =
             generals_sim::object_creation_list::calc_random_force_xyz(azimuth, pitch, magnitude);
         let Some(object) = self.objects.get_mut(&id) else {
             return false;
         };
-        object.physics_motion.allow_to_fall = true;
-        object.apply_tick_force(Vec3::new(force.x, force.z, force.y), self.frame);
+        object.motion.physics_motion.allow_to_fall = true;
+        object.apply_tick_force(Vec3::new(force.x, force.z, force.y), self.timing.frame);
         object.set_extra_bounciness(-1.0);
         object.set_extra_friction(
             -3.0 * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL,
@@ -341,7 +341,7 @@ impl GameLogic {
         // becomes host +Z, but a positive glam Y rotation turns +X toward -Z.
         let transform = glam::Mat4::from_translation(object.get_position())
             * glam::Mat4::from_rotation_y((-force.y).p_atan2(force.x));
-        if !self.set_owned_object_transform_with_effects(id, transform, self.frame, effects)
+        if !self.set_owned_object_transform_with_effects(id, transform, self.timing.frame, effects)
             || !self.spawn_identity_matches(id, birth.0, birth.1)
         {
             return false;
@@ -354,7 +354,7 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return;
         };
-        if let Some(receipt) = object.native_die_runtime.slow_death.as_mut() {
+        if let Some(receipt) = object.life.native_die_runtime.slow_death.as_mut() {
             receipt.flight = flight;
             flight.apply_model(object);
         }
@@ -374,8 +374,8 @@ impl GameLogic {
             return Ok(false);
         };
         let (Some(timer), Some(receipt)) = (
-            object.slow_death.as_mut(),
-            object.native_die_runtime.slow_death.as_mut(),
+            object.life.slow_death.as_mut(),
+            object.life.native_die_runtime.slow_death.as_mut(),
         ) else {
             return Ok(false);
         };
@@ -383,7 +383,7 @@ impl GameLogic {
         timer.destroy_at_frame = timer.destroy_at_frame.wrapping_add(1);
         receipt.midpoint_frame = receipt.midpoint_frame.wrapping_add(1);
         let position = object.get_position();
-        let collidee = object.collision.collision_interaction.last_collidee;
+        let collidee = object.motion.collision.collision_interaction.last_collidee;
         // Use the receiving layer and the same contact tolerance as Physics.
         // A bridge or a small sampling difference must not freeze the airborne
         // animation and suspend all death deadlines indefinitely.
@@ -404,7 +404,7 @@ impl GameLogic {
             .is_some_and(|other| other.is_kind_of(KindOf::Shrubbery));
         // Enhanced casualties keep following gravity. A stale foliage contact
         // must never freeze a body or retire it on impact.
-        if !hit_tree || (self.motion_rules.enhanced() && self.objects[&id].is_kind_of(KindOf::Infantry)) {
+        if !hit_tree || (self.rules.motion_rules.enhanced() && self.objects[&id].is_kind_of(KindOf::Infantry)) {
             return Ok(false);
         }
 
@@ -421,7 +421,7 @@ impl GameLogic {
             },
         );
         let position = self.objects[&id].get_position() - Vec3::Y * (sink_rate * 50.0);
-        if !self.set_owned_object_position_with_effects(id, position, self.frame, effects)
+        if !self.set_owned_object_position_with_effects(id, position, self.timing.frame, effects)
             || !self.spawn_identity_matches(id, birth.0, birth.1)
         {
             return Ok(false);
@@ -431,7 +431,7 @@ impl GameLogic {
         if position.y > self.raw_terrain_ground_height_at(position) {
             return Ok(false);
         }
-        let credit = object.demise.deferred_destruction_credit;
+        let credit = object.life.demise.deferred_destruction_credit;
         self.request_object_destruction_with_effects(id, credit, effects)?;
         Ok(true)
     }
@@ -446,12 +446,12 @@ impl GameLogic {
         // weapon effects are exempt from this update-time acceleration.
         let time_scale = self.slow_death_lod_scale(id);
         let scale_state = self.objects.get(&id).and_then(|object| {
-            let receipt = object.native_die_runtime.slow_death?;
-            let timer = object.slow_death.as_ref()?;
+            let receipt = object.life.native_die_runtime.slow_death?;
+            let timer = object.life.slow_death.as_ref()?;
             let base = object
                 .thing()
                 .template
-                .native_die_declarations
+                .modules.native_die_declarations
                 .as_deref()
                 .and_then(|slots| receipt.family_in(slots))
                 .map(|family| family.base().clone());
@@ -463,18 +463,18 @@ impl GameLogic {
                 .is_some_and(|base| self.authored_slow_death_has_non_lod_effects(base));
             if time_scale != 1.0 && accelerated_time_scale == 1.0 && !has_non_lod_effects {
                 if time_scale == 0.0 {
-                    let credit = self.objects[&id].demise.deferred_destruction_credit;
+                    let credit = self.objects[&id].life.demise.deferred_destruction_credit;
                     self.request_object_destruction_with_effects(id, credit, effects)?;
                     return Ok(true);
                 }
                 let scale_frame = |frame: u32| (frame as f32 * time_scale) as u32;
                 if let Some(object) = self.objects.get_mut(&id) {
-                    if let Some(timer) = object.slow_death.as_mut() {
+                    if let Some(timer) = object.life.slow_death.as_mut() {
                         timer.sink_at_frame = scale_frame(timer.sink_at_frame);
                         timer.destroy_at_frame = scale_frame(timer.destroy_at_frame);
                         timer.accelerated_time_scale = time_scale;
                     }
-                    if let Some(receipt) = object.native_die_runtime.slow_death.as_mut() {
+                    if let Some(receipt) = object.life.native_die_runtime.slow_death.as_mut() {
                         receipt.midpoint_frame = scale_frame(receipt.midpoint_frame);
                     }
                 }
@@ -485,15 +485,15 @@ impl GameLogic {
             return Ok(false);
         };
         let (Some(receipt), Some(timer)) = (
-            object.native_die_runtime.slow_death,
-            object.slow_death.as_ref(),
+            object.life.native_die_runtime.slow_death,
+            object.life.slow_death.as_ref(),
         ) else {
             return Ok(false);
         };
-        let birth = (object.visual_object_generation, self.visual_world_epoch);
+        let birth = (object.display.visual_object_generation, self.view.visual_world_epoch);
         let in_flight = receipt.flight.is_airborne();
         let initial_sink_rate = timer.sink_rate_per_frame;
-        let sink_due = self.frame >= timer.sink_at_frame && initial_sink_rate > 0.0;
+        let sink_due = self.timing.frame >= timer.sink_at_frame && initial_sink_rate > 0.0;
         let (object, expedited_retirement) = if in_flight || sink_due {
             let expedited_retirement = if in_flight {
                 self.advance_authored_slow_death_flight(
@@ -513,13 +513,13 @@ impl GameLogic {
             let Some(timer) = self
                 .objects
                 .get(&id)
-                .and_then(|object| object.slow_death.as_ref())
+                .and_then(|object| object.life.slow_death.as_ref())
             else {
                 return Ok(false);
             };
             // C++ divides the authored sink rate by m_acceleratedTimeScale.
             let sink_rate = timer.sink_rate_per_frame / timer.accelerated_time_scale;
-            let sinking = self.frame >= timer.sink_at_frame && timer.sink_rate_per_frame > 0.0;
+            let sinking = self.timing.frame >= timer.sink_at_frame && timer.sink_rate_per_frame > 0.0;
             if sinking && !self.sink_authored_slow_death(id, birth, sink_rate, effects) {
                 return Ok(false);
             }
@@ -527,7 +527,7 @@ impl GameLogic {
                 return Ok(false);
             };
             if sinking
-                && let Some(timer) = object.slow_death.as_mut()
+                && let Some(timer) = object.life.slow_death.as_mut()
             {
                 timer.phase = HostSlowDeathPhase::Sinking;
             }
@@ -536,16 +536,16 @@ impl GameLogic {
             (object, false)
         };
         let (Some(receipt), Some(timer)) = (
-            object.native_die_runtime.slow_death,
-            object.slow_death.as_mut(),
+            object.life.native_die_runtime.slow_death,
+            object.life.slow_death.as_mut(),
         ) else {
             return Ok(expedited_retirement);
         };
-        let done = self.frame >= timer.destroy_at_frame;
+        let done = self.timing.frame >= timer.destroy_at_frame;
         if done {
             timer.phase = HostSlowDeathPhase::Done;
         }
-        if !timer.midpoint_played && self.frame >= receipt.midpoint_frame {
+        if !timer.midpoint_played && self.timing.frame >= receipt.midpoint_frame {
             timer.midpoint_played = true;
             self.run_authored_slow_death_phase(id, SlowDeathEffectPhase::Midpoint, None, effects)?;
         }
@@ -553,13 +553,13 @@ impl GameLogic {
             let timer = self
                 .objects
                 .get_mut(&id)
-                .and_then(|object| object.slow_death.as_mut());
+                .and_then(|object| object.life.slow_death.as_mut());
             if let Some(timer) = timer.filter(|timer| !timer.final_played) {
                 timer.final_played = true;
                 self.run_authored_slow_death_phase(id, SlowDeathEffectPhase::Final, None, effects)?;
             }
             if self.spawn_identity_matches(id, birth.0, birth.1) {
-                let credit = self.objects[&id].demise.deferred_destruction_credit;
+                let credit = self.objects[&id].life.demise.deferred_destruction_credit;
                 self.request_object_destruction_with_effects(id, credit, effects)?;
             }
         }
@@ -579,11 +579,11 @@ impl GameLogic {
         }
         // The fade owns retirement. Moving the skeleton underground first
         // clips the torso and leaves isolated boots above the terrain.
-        if self.motion_rules.enhanced() && self.objects[&id].is_kind_of(KindOf::Infantry) {
+        if self.rules.motion_rules.enhanced() && self.objects[&id].is_kind_of(KindOf::Infantry) {
             return true;
         }
         let position = self.objects[&id].get_position() - Vec3::Y * sink_rate;
-        self.set_owned_object_position_with_effects(id, position, self.frame, effects)
+        self.set_owned_object_position_with_effects(id, position, self.timing.frame, effects)
             && self.spawn_identity_matches(id, birth.0, birth.1)
     }
 
@@ -612,8 +612,8 @@ impl GameLogic {
         births: &mut Vec<ObjectId>,
     ) -> generals_sim::GameLogicResult<bool> {
         let birth = (
-            self.objects[&id].visual_object_generation,
-            self.visual_world_epoch,
+            self.objects[&id].display.visual_object_generation,
+            self.view.visual_world_epoch,
         );
         if let Some(fx) = fx {
             self.dispatch_fx_list_at_host_object_with_effects(fx, id, None, effects);

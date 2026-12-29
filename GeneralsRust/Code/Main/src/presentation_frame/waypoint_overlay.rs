@@ -82,7 +82,7 @@ pub(crate) fn capture(
 ) -> Vec<WaypointOverlayPath> {
     if in_waypoint_mode {
         world
-            .selected_objects
+            .selection.selected_objects
             .iter()
             .filter_map(|id| world.host_object(*id))
             .filter(|object| {
@@ -111,7 +111,7 @@ fn revealed_enemy_path(
     // The original breaks at the first locally controlled revealer, even if
     // that revealer cannot see the enemy. A later outpost may not take over.
     let revealer = world
-        .selected_objects
+        .selection.selected_objects
         .iter()
         .filter_map(|id| world.host_object(*id))
         .find(|object| {
@@ -119,7 +119,7 @@ fn revealed_enemy_path(
                 && world.is_object_locally_controlled(object.id)
         })?;
     let in_vision_range =
-        enemy.get_position().distance(revealer.get_position()) <= revealer.vision.vision_range;
+        enemy.get_position().distance(revealer.get_position()) <= revealer.sensors.vision.vision_range;
     if !enemy.has_ai_update_interface()
         || world.object_relationship(enemy, revealer) != Relationship::Enemies
         || !in_vision_range
@@ -163,7 +163,7 @@ mod tests {
         let id = ObjectId(id);
         let mut object = Object::new(template, id, team);
         object.owner_player_id = Some(owner);
-        object.vision.vision_range = 60.0;
+        object.sensors.vision.vision_range = 60.0;
         world.add_object(object);
         world.set_fixture_object_position(id, pos);
         id
@@ -199,7 +199,7 @@ mod tests {
             .unwrap()
             .unit_ai_runtime
             .start_follow_path(vec![Vec3::X]);
-        world.selected_objects = vec![ignored, selected];
+        world.selection.selected_objects = vec![ignored, selected];
 
         let mut peer = GameLogic::new();
         peer.add_player(Player::new(0, Team::USA, "Peer", true));
@@ -210,7 +210,7 @@ mod tests {
             .unwrap()
             .unit_ai_runtime
             .start_follow_path(vec![peer_goal]);
-        peer.selected_objects = vec![peer_selected];
+        peer.selection.selected_objects = vec![peer_selected];
 
         let paths = peer.with_own_services(|| capture(&world, true, None));
         let [path] = paths.as_slice() else {
@@ -260,9 +260,9 @@ mod tests {
             .unit_ai_runtime
             .set_machine_goal_position(machine_goal);
 
-        world.selected_objects = vec![high, near];
+        world.selection.selected_objects = vec![high, near];
         assert!(capture(&world, false, Some(enemy)).is_empty());
-        world.selected_objects = vec![near, high];
+        world.selection.selected_objects = vec![near, high];
         let paths = capture(&world, false, Some(enemy));
         assert_eq!(
             paths,

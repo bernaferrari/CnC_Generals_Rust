@@ -15,10 +15,10 @@ fn fixture(
     world.add_player(Player::new(1, Team::GLA, "Enemy", false));
     let mut unit = ThingTemplate::new("Mover");
     unit.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    unit.geometry_info.geom_type = HostGeometryType::Sphere;
-    unit.geometry_info.major_radius = 2.0;
-    unit.geometry_info.authored = true;
-    world.templates.insert("Mover".into(), unit);
+    unit.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+    unit.geometry.geometry_info.major_radius = 2.0;
+    unit.geometry.geometry_info.authored = true;
+    world.definitions.templates.insert("Mover".into(), unit);
     let mover = world
         .create_object_for_player("Mover", 0, Vec3::new(25.0, 0.0, 55.0))
         .unwrap();
@@ -26,8 +26,8 @@ fn fixture(
     let enemy = world
         .create_object_for_player("Mover", 1, enemy_pos)
         .unwrap();
-    world.host_object_mut(mover).unwrap().collision.crusher_level = crusher;
-    world.host_object_mut(enemy).unwrap().collision.crushable_level = 1;
+    world.host_object_mut(mover).unwrap().motion.collision.crusher_level = crusher;
+    world.host_object_mut(enemy).unwrap().motion.collision.crushable_level = 1;
     let mut finder = PathfindingSystem::new(200.0, 120.0);
     finder.grid.set_cell_type(
         generals_main::game_logic::pathfinding::GridPos::new(3, 4),

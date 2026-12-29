@@ -12,7 +12,7 @@ fn follow_waypoint_path_assigns_multi_point_path() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("WP_V".to_string(), tpl);
+    logic.definitions.templates.insert("WP_V".to_string(), tpl);
     let id = logic.create_object("WP_V", Team::USA, Vec3::ZERO).unwrap();
     let wps = vec![
         Vec3::new(10.0, 0.0, 0.0),
@@ -43,7 +43,7 @@ fn attack_position_own_location_and_max_shots() {
     tpl.add_kind_of(KindOf::Selectable);
     tpl.add_kind_of(KindOf::Attackable);
     tpl.set_health(200.0);
-    logic.templates.insert("AP_V".to_string(), tpl);
+    logic.definitions.templates.insert("AP_V".to_string(), tpl);
     let id = logic
         .create_object("AP_V", Team::USA, Vec3::new(5.0, 0.0, 7.0))
         .unwrap();
@@ -65,11 +65,11 @@ fn attack_position_own_location_and_max_shots() {
     }
     let u = logic.host_object(id).unwrap();
     assert_eq!(u.ai_state(), AIState::AttackingGround);
-    assert_eq!(u.firing.max_shots_to_fire, 3);
+    assert_eq!(u.armament.firing.max_shots_to_fire, 3);
     // AIStates.cpp:686 builds AI_ATTACK_POSITION as AIAttackState(follow=false,
     // attackingObject=false, forceAttacking=false): a ground target is not a
     // forced object attack.
-    assert!(!u.force_attack);
+    assert!(!u.targeting.force_attack);
 }
 
 #[test]
@@ -111,7 +111,7 @@ Object ContinuePositionEnemy
  End
 End
 "#.into())]).unwrap();
-        world.templates.get_mut("ContinuePositionEnemy").unwrap().add_kind_of(KindOf::Attackable);
+        world.definitions.templates.get_mut("ContinuePositionEnemy").unwrap().add_kind_of(KindOf::Attackable);
         let mut weapon = WeaponTemplate::new("ContinuePositionWeapon".into());
         weapon.primary_damage = 100.0;
         weapon.attack_range = 200.0;
@@ -158,10 +158,10 @@ End
     order(&mut first, source);
     order(&mut second, source);
     order(&mut restored, source);
-    assert_eq!(first.host_object(source).unwrap().target, Some(transient));
-    assert_eq!(second.host_object(source).unwrap().target, Some(outside));
-    assert_eq!(restored.host_object(source).unwrap().target, Some(transient));
-    assert_eq!(first.host_object(source).unwrap().firing.max_shots_to_fire, 3);
+    assert_eq!(first.host_object(source).unwrap().targeting.target, Some(transient));
+    assert_eq!(second.host_object(source).unwrap().targeting.target, Some(outside));
+    assert_eq!(restored.host_object(source).unwrap().targeting.target, Some(transient));
+    assert_eq!(first.host_object(source).unwrap().armament.firing.max_shots_to_fire, 3);
     assert!(first.set_registered_object_position(transient, Vec3::new(100.02, 0.0, 50.0)));
     assert!(first.host_object(transient).unwrap().status.off_map);
     assert!(!second.host_object(transient).unwrap().status.off_map);
@@ -259,12 +259,12 @@ End
             .unwrap();
         // SpawnBehavior::update creates the OneShot child on the first logic
         // frame through the nest's ExitInterface (SpawnBehavior.cpp:186-247).
-        world.frame = 1;
+        world.timing.frame = 1;
         world
             .update_spawn_behavior_with_effects(&mut Default::default())
             .unwrap();
         let child = |world: &GameLogic, parent| {
-            world.host_object(parent).unwrap().spawn_behavior.child_births()[0].0
+            world.host_object(parent).unwrap().life.spawn_behavior.child_births()[0].0
         };
         let children = [child(&world, locked), child(&world, free)];
         for id in [children[0], children[1], locked, free] {
@@ -331,8 +331,8 @@ End
             assert!(world.command_queue.is_empty());
             for id in parents.into_iter().chain(children) {
                 let unit = world.host_object(id).unwrap();
-                assert_eq!(unit.target, None);
-                assert!(!unit.force_attack);
+                assert_eq!(unit.targeting.target, None);
+                assert!(!unit.targeting.force_attack);
             }
             let mut issue = |command| {
                 CommandExecutor::new(world, 1)
@@ -348,9 +348,9 @@ End
                 CommandResult::Success,
             );
             let child = world.host_object(children[0]).unwrap();
-            assert_eq!(child.target, Some(victim));
-            assert!(child.force_attack);
-            assert_eq!(world.host_object(children[1]).unwrap().target, None);
+            assert_eq!(child.targeting.target, Some(victim));
+            assert!(child.targeting.force_attack);
+            assert_eq!(world.host_object(children[1]).unwrap().targeting.target, None);
         }
     }
 }
@@ -389,12 +389,12 @@ fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
         parents,
     );
     assert_eq!(
-        owner.host_object(children[0]).unwrap().target_location,
+        owner.host_object(children[0]).unwrap().targeting.target_location,
         Some(ground)
     );
-    assert_eq!(owner.host_object(children[0]).unwrap().firing.max_shots_to_fire, 3);
-    assert_eq!(owner.host_object(children[1]).unwrap().target_location, None);
-    assert_eq!(peer.host_object(children[0]).unwrap().target_location, None);
+    assert_eq!(owner.host_object(children[0]).unwrap().armament.firing.max_shots_to_fire, 3);
+    assert_eq!(owner.host_object(children[1]).unwrap().targeting.target_location, None);
+    assert_eq!(peer.host_object(children[0]).unwrap().targeting.target_location, None);
 
     // Same IDs, different receiving authored values: in the peer the first
     // nest is free-will and the second is locked, so the same position order
@@ -408,13 +408,13 @@ fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
         },
         peer_parents,
     );
-    assert_eq!(peer.host_object(children[0]).unwrap().target_location, None);
+    assert_eq!(peer.host_object(children[0]).unwrap().targeting.target_location, None);
     assert_eq!(
-        peer.host_object(children[1]).unwrap().target_location,
+        peer.host_object(children[1]).unwrap().targeting.target_location,
         Some(ground)
     );
     assert_eq!(
-        owner.host_object(children[0]).unwrap().target_location,
+        owner.host_object(children[0]).unwrap().targeting.target_location,
         Some(ground)
     );
 
@@ -426,7 +426,7 @@ fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
         .unwrap();
     // SpawnBehavior dispatches the AI command even if a child currently has
     // no usable weapon; attack-state admission is not a passenger preflight.
-    restored.host_object_mut(children[0]).unwrap().weapon = None;
+    restored.host_object_mut(children[0]).unwrap().armament.weapon = None;
     restored.events.attack_events.clear();
     order(
         &mut restored,
@@ -434,11 +434,11 @@ fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
         parents,
     );
     assert_eq!(
-        restored.host_object(children[0]).unwrap().target,
+        restored.host_object(children[0]).unwrap().targeting.target,
         Some(victim)
     );
-    assert!(restored.host_object(children[0]).unwrap().force_attack);
-    assert_eq!(restored.host_object(children[1]).unwrap().target, None);
+    assert!(restored.host_object(children[0]).unwrap().targeting.force_attack);
+    assert_eq!(restored.host_object(children[1]).unwrap().targeting.target, None);
     restored.events.attack_events.complete_boundary();
     let events = restored.events.attack_events.take_completed();
     let index = |id| events.iter().position(|event| event.attacker == id).unwrap();
@@ -464,7 +464,7 @@ fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
         // The ordinary AttackObject witness deliberately disarmed the locked
         // child above; SpawnBehavior still forwards DoWeapon, and the finite
         // limit now lands on the re-armed slot.
-        restored.host_object_mut(children[0]).unwrap().weapon = Some(Weapon {
+        restored.host_object_mut(children[0]).unwrap().armament.weapon = Some(Weapon {
             damage: 10.0,
             range: 200.0,
             can_target_ground: true,
@@ -482,10 +482,10 @@ fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
     );
     {
         let locked_child = restored.host_object(children[0]).unwrap();
-        assert_eq!(locked_child.target, Some(victim));
-        assert!(locked_child.force_attack);
-        assert_eq!(locked_child.firing.max_shots_to_fire, 2);
-        assert_eq!(restored.host_object(children[1]).unwrap().target, None);
+        assert_eq!(locked_child.targeting.target, Some(victim));
+        assert!(locked_child.targeting.force_attack);
+        assert_eq!(locked_child.armament.firing.max_shots_to_fire, 2);
+        assert_eq!(restored.host_object(children[1]).unwrap().targeting.target, None);
     }
     order(
         &mut restored,
@@ -498,10 +498,10 @@ fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
     );
     {
         let locked_child = restored.host_object(children[0]).unwrap();
-        assert_eq!(locked_child.target_location, Some(ground));
-        assert_eq!(locked_child.firing.max_shots_to_fire, 4);
+        assert_eq!(locked_child.targeting.target_location, Some(ground));
+        assert_eq!(locked_child.armament.firing.max_shots_to_fire, 4);
         assert_eq!(
-            restored.host_object(children[1]).unwrap().target_location,
+            restored.host_object(children[1]).unwrap().targeting.target_location,
             None
         );
     }
@@ -514,7 +514,7 @@ fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
         // Put the free-will child in the same active attack state the
         // parent's forwarding produces for the locked child (fixture state
         // setup mirrors the garrisoned-occupant stop tests).
-        let frame = restored.frame;
+        let frame = restored.timing.frame;
         let (child, attack_events) = restored
             .host_object_and_attack_events_mut(children[1])
             .unwrap();
@@ -531,32 +531,32 @@ fn player_attack_forwards_only_locked_spawn_roster_after_restore() {
         );
     }
     assert_eq!(
-        restored.host_object(children[1]).unwrap().target,
+        restored.host_object(children[1]).unwrap().targeting.target,
         Some(victim)
     );
     order(&mut restored, CommandType::Stop, parents);
     for id in children {
         let child = restored.host_object(id).unwrap();
-        assert_eq!(child.target, None);
+        assert_eq!(child.targeting.target, None);
         assert_eq!(
             child.orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER
         );
         assert_eq!(child.ai_state(), crate::game_logic::AIState::Idle);
     }
-    assert_eq!(peer.host_object(children[0]).unwrap().target, None);
-    assert_eq!(peer.host_object(children[1]).unwrap().target, None);
+    assert_eq!(peer.host_object(children[0]).unwrap().targeting.target, None);
+    assert_eq!(peer.host_object(children[1]).unwrap().targeting.target, None);
 
     order(
         &mut owner,
         CommandType::ForceAttackObject { target_id: victim },
         parents,
     );
-    assert_eq!(owner.host_object(children[0]).unwrap().target, Some(victim));
-    assert!(owner.host_object(children[0]).unwrap().force_attack);
-    assert_eq!(owner.host_object(children[1]).unwrap().target, None);
-    assert_eq!(peer.host_object(children[0]).unwrap().target, None);
-    assert_eq!(peer.host_object(children[1]).unwrap().target, None);
+    assert_eq!(owner.host_object(children[0]).unwrap().targeting.target, Some(victim));
+    assert!(owner.host_object(children[0]).unwrap().targeting.force_attack);
+    assert_eq!(owner.host_object(children[1]).unwrap().targeting.target, None);
+    assert_eq!(peer.host_object(children[0]).unwrap().targeting.target, None);
+    assert_eq!(peer.host_object(children[1]).unwrap().targeting.target, None);
 
     restored.destroy_object(children[0]).unwrap();
     restored.process_destroy_list();

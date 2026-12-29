@@ -35,7 +35,7 @@ fn cluster_mines_delivery_resumes_after_roundtrip() {
         .create_object_for_player(CLUSTER_MINES_OCL_TRANSPORT, 1, launch)
         .unwrap();
     let bounds = Vec3::splat(500.0);
-    source.host_object_mut(plane).unwrap().flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
+    source.host_object_mut(plane).unwrap().aircraft.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
         launch, target, Vec3::ZERO, bounds, CargoPayload::ClusterMines,
     )));
     let other_cargo = [
@@ -47,7 +47,7 @@ fn cluster_mines_delivery_resumes_after_roundtrip() {
         let id = source
             .create_object_for_player(CLUSTER_MINES_OCL_TRANSPORT, 1, launch)
             .unwrap();
-        source.host_object_mut(id).unwrap().flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
+        source.host_object_mut(id).unwrap().aircraft.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
             launch, target, Vec3::ZERO, bounds, payload,
         )));
         (id, payload)
@@ -56,7 +56,7 @@ fn cluster_mines_delivery_resumes_after_roundtrip() {
     let approach = source
         .host_object(plane)
         .unwrap()
-        .flights.cargo_delivery
+        .aircraft.flights.cargo_delivery
         .as_ref()
         .unwrap();
     assert!(!approach.flight.delivery_complete());
@@ -74,11 +74,11 @@ fn cluster_mines_delivery_resumes_after_roundtrip() {
     }
     let observe = |world: &GameLogic| {
         let cargo = world.host_object(plane).unwrap();
-        let flight = &cargo.flights.cargo_delivery.as_ref().unwrap().flight;
+        let flight = &cargo.aircraft.flights.cargo_delivery.as_ref().unwrap().flight;
         let bombs = world
             .host_objects()
             .registered()
-            .filter(|(_, object)| object.payload.cluster_mines_bomb)
+            .filter(|(_, object)| object.effects.payload.cluster_mines_bomb)
             .map(|(&id, object)| (id, object.get_position(), object.movement.velocity))
             .collect::<Vec<_>>();
         (
@@ -90,8 +90,8 @@ fn cluster_mines_delivery_resumes_after_roundtrip() {
     };
     assert_eq!(observe(&restored), observe(&source));
     for _ in 0..5 {
-        source.frame += 1;
-        restored.frame += 1;
+        source.timing.frame += 1;
+        restored.timing.frame += 1;
         source.update_cluster_mines_flights().unwrap();
         restored.update_cluster_mines_flights().unwrap();
         assert_eq!(observe(&restored), observe(&source));
@@ -105,14 +105,14 @@ fn cluster_mines_delivery_resumes_after_roundtrip() {
 fn malformed_turret_state_rejects_before_replacing_receiving_objects() {
     let mut world = GameLogic::new();
     let template = crate::game_logic::ThingTemplate::new("TurretOwner");
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object("TurretOwner", Team::USA, Vec3::ZERO)
         .unwrap();
     world
         .host_object_mut(id)
         .unwrap()
-        .turret_ai
+        .turrets.turret_ai
         .turret_angle_deg = 34.0;
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     for missing_owner in [true, false] {
@@ -130,7 +130,7 @@ fn malformed_turret_state_rejects_before_replacing_receiving_objects() {
             .unwrap_err();
         assert!(error.to_string().contains(expected), "{error}");
         assert_eq!(
-            world.host_object(id).unwrap().turret_ai.turret_angle_deg,
+            world.host_object(id).unwrap().turrets.turret_ai.turret_angle_deg,
             34.0
         );
     }
@@ -139,7 +139,7 @@ fn malformed_turret_state_rejects_before_replacing_receiving_objects() {
 #[test]
 fn malformed_body_history_owner_preserves_receiving_history_and_pose() {
     let mut receiving = GameLogic::new();
-    receiving.templates.insert(
+    receiving.definitions.templates.insert(
         "BodyHistoryOwner".into(),
         crate::game_logic::ThingTemplate::new("BodyHistoryOwner"),
     );
@@ -150,7 +150,7 @@ fn malformed_body_history_owner_preserves_receiving_history_and_pose() {
             glam::Vec3::new(3.0, 0.0, 9.0),
         )
         .unwrap();
-    receiving.host_object_mut(id).unwrap().last_damage_info_type =
+    receiving.host_object_mut(id).unwrap().active_body_ledger.last_damage_info_type =
         Some(crate::game_logic::combat::DamageType::Flame);
     let matrix = receiving.host_object(id).unwrap().get_transform_matrix();
     let mut record = capture_record(&receiving).unwrap();
@@ -167,7 +167,7 @@ fn malformed_body_history_owner_preserves_receiving_history_and_pose() {
         Err(SaveLoadError::Corrupted(message)) if message == "invalid saved body history"
     ));
     assert_eq!(
-        receiving.host_object(id).unwrap().last_damage_info_type,
+        receiving.host_object(id).unwrap().active_body_ledger.last_damage_info_type,
         Some(crate::game_logic::combat::DamageType::Flame)
     );
     assert_eq!(
@@ -181,8 +181,8 @@ fn malformed_structure_matrix_rejects_before_receiving_state_changes() {
     let mut receiving = GameLogic::new();
     let mut template = crate::game_logic::ThingTemplate::new("ReceivingTopple");
     template.add_kind_of(crate::game_logic::KindOf::Structure);
-    template.authored_structure_topple = true;
-    receiving.templates.insert(template.name.clone(), template);
+    template.destruction.authored_structure_topple = true;
+    receiving.definitions.templates.insert(template.name.clone(), template);
     let id = receiving
         .create_object(
             "ReceivingTopple",
@@ -224,7 +224,7 @@ fn malformed_structure_matrix_rejects_before_receiving_state_changes() {
     ));
     let object = receiving.host_object(id).unwrap();
     assert!(object.core.script_targetable);
-    assert!(object.collapse.structure_topple_data.is_some());
+    assert!(object.display.collapse.structure_topple_data.is_some());
     assert_eq!(object.get_transform_matrix(), before);
 }
 
@@ -232,7 +232,7 @@ fn malformed_structure_matrix_rejects_before_receiving_state_changes() {
 fn malformed_object_payload_preserves_receiving_script_flags_and_clocks() {
     let mut receiving = GameLogic::new();
     let template = crate::game_logic::ThingTemplate::new("ReceivingScriptStatusOwner");
-    receiving.templates.insert(template.name.clone(), template);
+    receiving.definitions.templates.insert(template.name.clone(), template);
     let id = receiving
         .create_object(
             "ReceivingScriptStatusOwner",
@@ -244,8 +244,8 @@ fn malformed_object_payload_preserves_receiving_script_flags_and_clocks() {
     object.core.script_targetable = true;
     object.status.masked = true;
     object.core.single_use_command_used = true;
-    object.firing.pre_attack_ready_at = 19.0;
-    object.firing.last_fire_frame = 223;
+    object.armament.firing.pre_attack_ready_at = 19.0;
+    object.armament.firing.last_fire_frame = 223;
 
     let mut record = capture_record(&receiving).unwrap();
     record
@@ -260,8 +260,8 @@ fn malformed_object_payload_preserves_receiving_script_flags_and_clocks() {
     assert!(object.core.script_targetable);
     assert!(object.status.masked);
     assert!(object.core.single_use_command_used);
-    assert_eq!(object.firing.pre_attack_ready_at, 19.0);
-    assert_eq!(object.firing.last_fire_frame, 223);
+    assert_eq!(object.armament.firing.pre_attack_ready_at, 19.0);
+    assert_eq!(object.armament.firing.last_fire_frame, 223);
 }
 
 use crate::game_logic::object::TurretSubState;
@@ -298,34 +298,34 @@ fn snapshot_round_trips_object_xfer_clocks() {
         object.status.disabled_held = true;
         object.core.single_use_command_used = true;
         object.orders.ai_attitude = -1;
-        object.appearance.custom_indicator_color = Some(0xFFFF_0000);
-        object.vision.vision_range = 220.0;
-        object.vision.shroud_clearing_range = 240.0;
-        object.vision.shroud_range = 80.0;
-        object.firing.pre_attack_ready_at = 12.5;
-        object.firing.pre_attack_target = Some(ObjectId(9));
-        object.firing.consecutive_shot_target = Some(ObjectId(9));
-        object.firing.max_shots_to_fire = 3;
-        object.turret_ai.turret_angle_deg = 45.0;
-        object.turret_ai.turret_substate = TurretSubState::Aim;
-        object.turret_ai.turret_target_id = Some(ObjectId(9));
-        object.stealth_update.frames_granted = 600;
-        object.bonuses.solo = 16;
-        object.passengers.exit_path_cursor = generals_sim::containment_exit::ExitPathCursor::from_saved(260);
-        object.appearance.cheer_timer = 1.5;
+        object.display.appearance.custom_indicator_color = Some(0xFFFF_0000);
+        object.sensors.vision.vision_range = 220.0;
+        object.sensors.vision.shroud_clearing_range = 240.0;
+        object.sensors.vision.shroud_range = 80.0;
+        object.armament.firing.pre_attack_ready_at = 12.5;
+        object.armament.firing.pre_attack_target = Some(ObjectId(9));
+        object.armament.firing.consecutive_shot_target = Some(ObjectId(9));
+        object.armament.firing.max_shots_to_fire = 3;
+        object.turrets.turret_ai.turret_angle_deg = 45.0;
+        object.turrets.turret_ai.turret_substate = TurretSubState::Aim;
+        object.turrets.turret_ai.turret_target_id = Some(ObjectId(9));
+        object.sensors.stealth_update.frames_granted = 600;
+        object.armament.bonuses.solo = 16;
+        object.transit.passengers.exit_path_cursor = generals_sim::containment_exit::ExitPathCursor::from_saved(260);
+        object.display.appearance.cheer_timer = 1.5;
         object.model_condition_bits |=
             1u128 << crate::game_logic::host_enum_table_residual::special_cheering_model_bit();
-        for (state, remaining) in object.firing.weapon_instances.iter_mut().zip([Some(vec![2, 0]), Some(vec![1]), None]) {
+        for (state, remaining) in object.armament.firing.weapon_instances.iter_mut().zip([Some(vec![2, 0]), Some(vec![1]), None]) {
             state.restore_scatter_targets(remaining.map(generals_sim::weapon::ScatterTargets::from_remaining));
         }
-        object.bonuses.horde = true;
-        object.bonuses.enthusiastic = true;
-        object.bonuses.subliminal = true;
-        object.appearance.safe_occlusion_frame = 12_345;
-        object.appearance.health_box_offset = [12.5, -3.0, 4.25];
-        object.firing.last_fire_frame = 4_200;
+        object.armament.bonuses.horde = true;
+        object.armament.bonuses.enthusiastic = true;
+        object.armament.bonuses.subliminal = true;
+        object.display.appearance.safe_occlusion_frame = 12_345;
+        object.display.appearance.health_box_offset = [12.5, -3.0, 4.25];
+        object.armament.firing.last_fire_frame = 4_200;
         object.orders.is_recruitable = false;
-        object.collision.ignore_collisions_until_frame = 88;
+        object.motion.collision.ignore_collisions_until_frame = 88;
     }
     source
         .unit_ai_runtime_mut(id)
@@ -355,25 +355,25 @@ fn snapshot_round_trips_object_xfer_clocks() {
     assert!(loaded.status.disabled_held);
     assert!(loaded.core.single_use_command_used);
     assert_eq!(loaded.orders.ai_attitude, -1);
-    assert_eq!(loaded.appearance.custom_indicator_color, Some(0xFFFF_0000));
-    assert_eq!(loaded.vision.vision_range, 220.0);
-    assert_eq!(loaded.vision.shroud_clearing_range, 240.0);
-    assert_eq!(loaded.vision.shroud_range, 80.0);
-    assert!((loaded.firing.pre_attack_ready_at - 12.5).abs() < 1e-4);
-    assert_eq!(loaded.firing.pre_attack_target, Some(ObjectId(9)));
-    assert_eq!(loaded.firing.consecutive_shot_target, Some(ObjectId(9)));
-    assert_eq!(loaded.firing.max_shots_to_fire, 3);
-    assert!((loaded.turret_ai.turret_angle_deg - 45.0).abs() < 1e-4);
-    assert_eq!(loaded.turret_ai.turret_substate, TurretSubState::Aim);
-    assert_eq!(loaded.turret_ai.turret_target_id, Some(ObjectId(9)));
-    assert_eq!(loaded.stealth_update.frames_granted, 600);
-    assert_eq!(loaded.bonuses.solo, 16);
+    assert_eq!(loaded.display.appearance.custom_indicator_color, Some(0xFFFF_0000));
+    assert_eq!(loaded.sensors.vision.vision_range, 220.0);
+    assert_eq!(loaded.sensors.vision.shroud_clearing_range, 240.0);
+    assert_eq!(loaded.sensors.vision.shroud_range, 80.0);
+    assert!((loaded.armament.firing.pre_attack_ready_at - 12.5).abs() < 1e-4);
+    assert_eq!(loaded.armament.firing.pre_attack_target, Some(ObjectId(9)));
+    assert_eq!(loaded.armament.firing.consecutive_shot_target, Some(ObjectId(9)));
+    assert_eq!(loaded.armament.firing.max_shots_to_fire, 3);
+    assert!((loaded.turrets.turret_ai.turret_angle_deg - 45.0).abs() < 1e-4);
+    assert_eq!(loaded.turrets.turret_ai.turret_substate, TurretSubState::Aim);
+    assert_eq!(loaded.turrets.turret_ai.turret_target_id, Some(ObjectId(9)));
+    assert_eq!(loaded.sensors.stealth_update.frames_granted, 600);
+    assert_eq!(loaded.armament.bonuses.solo, 16);
     assert!(
-        loaded.bonuses.is_receiving_difficulty_bonus,
+        loaded.armament.bonuses.is_receiving_difficulty_bonus,
         "m_isReceivingDifficultyBonus latch follows restored SOLO bits"
     );
-    assert_eq!(loaded.passengers.exit_path_cursor.saved(), 260);
-    assert!((loaded.appearance.cheer_timer - 1.5).abs() < 1e-4);
+    assert_eq!(loaded.transit.passengers.exit_path_cursor.saved(), 260);
+    assert!((loaded.display.appearance.cheer_timer - 1.5).abs() < 1e-4);
     assert!(
         object_has_special_cheering(&loaded),
         "SPECIAL_CHEERING must survive load"
@@ -382,17 +382,17 @@ fn snapshot_round_trips_object_xfer_clocks() {
         [0, 1, 2].map(|slot| loaded.weapon_scatter_targets_remaining(slot)),
         [Some(&[2, 0][..]), Some(&[1][..]), None]
     );
-    assert!(loaded.bonuses.horde);
-    assert!(loaded.bonuses.enthusiastic);
-    assert!(loaded.bonuses.subliminal);
-    assert_eq!(loaded.appearance.safe_occlusion_frame, 12_345);
-    assert_eq!(loaded.appearance.health_box_offset, [12.5, -3.0, 4.25]);
-    assert_eq!(loaded.firing.last_fire_frame, 4_200);
+    assert!(loaded.armament.bonuses.horde);
+    assert!(loaded.armament.bonuses.enthusiastic);
+    assert!(loaded.armament.bonuses.subliminal);
+    assert_eq!(loaded.display.appearance.safe_occlusion_frame, 12_345);
+    assert_eq!(loaded.display.appearance.health_box_offset, [12.5, -3.0, 4.25]);
+    assert_eq!(loaded.armament.firing.last_fire_frame, 4_200);
     assert!(
         !loaded.orders.is_recruitable,
         "m_isRecruitable=false must survive load"
     );
-    assert_eq!(loaded.collision.ignore_collisions_until_frame, 88);
+    assert_eq!(loaded.motion.collision.ignore_collisions_until_frame, 88);
     assert_eq!(
         restored
             .unit_ai_runtime(id)
@@ -460,7 +460,7 @@ fn snapshot_keeps_script_selectability_after_unselectable_status_clears() {
 #[test]
 fn owned_runtime_round_trips_indicator_vision_single_use_preattack() {
     let mut source = GameLogic::new();
-    source.templates.insert(
+    source.definitions.templates.insert(
         "AmericaInfantryRanger".to_string(),
         ThingTemplate::new("AmericaInfantryRanger"),
     );
@@ -471,20 +471,20 @@ fn owned_runtime_round_trips_indicator_vision_single_use_preattack() {
     {
         let object = source.host_object_mut(id).expect("unit");
         object.core.single_use_command_used = true;
-        object.appearance.custom_indicator_color = Some(0xFFFF_0000);
-        object.vision.vision_range = 220.0;
-        object.vision.shroud_clearing_range = 240.0;
-        object.vision.shroud_range = 80.0;
-        object.firing.pre_attack_ready_at = 12.5;
-        object.firing.pre_attack_target = Some(ObjectId(9));
-        object.firing.consecutive_shot_target = Some(ObjectId(9));
-        object.firing.max_shots_to_fire = 3;
+        object.display.appearance.custom_indicator_color = Some(0xFFFF_0000);
+        object.sensors.vision.vision_range = 220.0;
+        object.sensors.vision.shroud_clearing_range = 240.0;
+        object.sensors.vision.shroud_range = 80.0;
+        object.armament.firing.pre_attack_ready_at = 12.5;
+        object.armament.firing.pre_attack_target = Some(ObjectId(9));
+        object.armament.firing.consecutive_shot_target = Some(ObjectId(9));
+        object.armament.firing.max_shots_to_fire = 3;
     }
 
     let record = capture_record(&source).expect("capture Object runtime");
 
     let mut dest = GameLogic::new();
-    dest.templates = source.templates.clone();
+    dest.definitions.templates = source.definitions.templates.clone();
     dest.add_player(Player::new(0, Team::USA, "USA", true));
     let dest_id = dest
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO)
@@ -503,20 +503,20 @@ fn owned_runtime_round_trips_indicator_vision_single_use_preattack() {
 
     let loaded = dest.host_object(dest_id).expect("loaded");
     assert!(loaded.core.single_use_command_used);
-    assert_eq!(loaded.appearance.custom_indicator_color, Some(0xFFFF_0000));
-    assert_eq!(loaded.vision.vision_range, 220.0);
-    assert_eq!(loaded.vision.shroud_clearing_range, 240.0);
-    assert_eq!(loaded.vision.shroud_range, 80.0);
-    assert!((loaded.firing.pre_attack_ready_at - 12.5).abs() < 1e-4);
-    assert_eq!(loaded.firing.pre_attack_target, Some(ObjectId(9)));
-    assert_eq!(loaded.firing.consecutive_shot_target, Some(ObjectId(9)));
-    assert_eq!(loaded.firing.max_shots_to_fire, 3);
+    assert_eq!(loaded.display.appearance.custom_indicator_color, Some(0xFFFF_0000));
+    assert_eq!(loaded.sensors.vision.vision_range, 220.0);
+    assert_eq!(loaded.sensors.vision.shroud_clearing_range, 240.0);
+    assert_eq!(loaded.sensors.vision.shroud_range, 80.0);
+    assert!((loaded.armament.firing.pre_attack_ready_at - 12.5).abs() < 1e-4);
+    assert_eq!(loaded.armament.firing.pre_attack_target, Some(ObjectId(9)));
+    assert_eq!(loaded.armament.firing.consecutive_shot_target, Some(ObjectId(9)));
+    assert_eq!(loaded.armament.firing.max_shots_to_fire, 3);
 }
 
 #[test]
 fn owned_runtime_round_trips_cheer_scatter_horde_bonus() {
     let mut source = GameLogic::new();
-    source.templates.insert(
+    source.definitions.templates.insert(
         "AmericaInfantryRanger".to_string(),
         ThingTemplate::new("AmericaInfantryRanger"),
     );
@@ -526,21 +526,21 @@ fn owned_runtime_round_trips_cheer_scatter_horde_bonus() {
         .expect("unit");
     {
         let object = source.host_object_mut(id).expect("unit");
-        object.appearance.cheer_timer = 2.25;
+        object.display.appearance.cheer_timer = 2.25;
         object.model_condition_bits |=
             1u128 << crate::game_logic::host_enum_table_residual::special_cheering_model_bit();
-        for (state, remaining) in object.firing.weapon_instances.iter_mut().zip([Some(vec![4, 1, 0]), None, Some(vec![2])]) {
+        for (state, remaining) in object.armament.firing.weapon_instances.iter_mut().zip([Some(vec![4, 1, 0]), None, Some(vec![2])]) {
             state.restore_scatter_targets(remaining.map(generals_sim::weapon::ScatterTargets::from_remaining));
         }
-        object.bonuses.horde = true;
-        object.bonuses.enthusiastic = true;
-        object.bonuses.subliminal = true;
+        object.armament.bonuses.horde = true;
+        object.armament.bonuses.enthusiastic = true;
+        object.armament.bonuses.subliminal = true;
     }
 
     let record = capture_record(&source).expect("capture Object runtime");
 
     let mut dest = GameLogic::new();
-    dest.templates = source.templates.clone();
+    dest.definitions.templates = source.definitions.templates.clone();
     dest.add_player(Player::new(0, Team::USA, "USA", true));
     let dest_id = dest
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO)
@@ -548,21 +548,21 @@ fn owned_runtime_round_trips_cheer_scatter_horde_bonus() {
     restore_test_record(&record, &mut dest).expect("apply");
 
     let loaded = dest.host_object(dest_id).expect("loaded");
-    assert!((loaded.appearance.cheer_timer - 2.25).abs() < 1e-4);
+    assert!((loaded.display.appearance.cheer_timer - 2.25).abs() < 1e-4);
     assert!(object_has_special_cheering(&loaded));
     assert_eq!(
         [0, 1, 2].map(|slot| loaded.weapon_scatter_targets_remaining(slot)),
         [Some(&[4, 1, 0][..]), None, Some(&[2][..])]
     );
-    assert!(loaded.bonuses.horde);
-    assert!(loaded.bonuses.enthusiastic);
-    assert!(loaded.bonuses.subliminal);
+    assert!(loaded.armament.bonuses.horde);
+    assert!(loaded.armament.bonuses.enthusiastic);
+    assert!(loaded.armament.bonuses.subliminal);
 }
 
 #[test]
 fn owned_runtime_round_trips_safe_occlusion_frame() {
     let mut source = GameLogic::new();
-    source.templates.insert(
+    source.definitions.templates.insert(
         "AmericaInfantryRanger".to_string(),
         ThingTemplate::new("AmericaInfantryRanger"),
     );
@@ -573,26 +573,26 @@ fn owned_runtime_round_trips_safe_occlusion_frame() {
     {
         let object = source.host_object_mut(id).expect("unit");
         // Garrison/tunnel exit stamp (now + delay) or HUGE_FRAME leftover.
-        object.appearance.safe_occlusion_frame = 30_090;
+        object.display.appearance.safe_occlusion_frame = 30_090;
     }
 
     let record = capture_record(&source).expect("capture Object runtime");
 
     let mut dest = GameLogic::new();
-    dest.templates = source.templates.clone();
+    dest.definitions.templates = source.definitions.templates.clone();
     dest.add_player(Player::new(0, Team::USA, "USA", true));
     let dest_id = dest
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO)
         .expect("dest unit");
     {
         let object = dest.host_object_mut(dest_id).expect("dest");
-        object.appearance.safe_occlusion_frame = 90;
+        object.display.appearance.safe_occlusion_frame = 90;
     }
     restore_test_record(&record, &mut dest).expect("apply");
 
     let loaded = dest.host_object(dest_id).expect("loaded");
     assert_eq!(
-        loaded.appearance.safe_occlusion_frame, 30_090,
+        loaded.display.appearance.safe_occlusion_frame, 30_090,
         "m_safeOcclusionFrame must survive load"
     );
 }
@@ -600,7 +600,7 @@ fn owned_runtime_round_trips_safe_occlusion_frame() {
 #[test]
 fn owned_runtime_round_trips_health_box_last_fire_recruit_ignore() {
     let mut source = GameLogic::new();
-    source.templates.insert(
+    source.definitions.templates.insert(
         "AmericaInfantryRanger".to_string(),
         ThingTemplate::new("AmericaInfantryRanger"),
     );
@@ -610,31 +610,31 @@ fn owned_runtime_round_trips_health_box_last_fire_recruit_ignore() {
         .expect("unit");
     {
         let object = source.host_object_mut(id).expect("unit");
-        object.appearance.health_box_offset = [8.0, 20.0, -1.5];
-        object.firing.last_fire_frame = 77;
+        object.display.appearance.health_box_offset = [8.0, 20.0, -1.5];
+        object.armament.firing.last_fire_frame = 77;
         object.orders.is_recruitable = false;
-        object.collision.ignore_collisions_until_frame = 150;
-        object.upgrades.locomotor_upgrade = true;
-        object.locomotor.cur_locomotor_set = Some("SET_NORMAL_UPGRADED".to_string());
-        object.locomotor.braking = 40.0;
-        object.locomotor.max_lift = 9.5;
-        object.locomotor.braking_factor = 0.25;
-        object.navigation.close_enough_dist = Some(25.0);
-        object.navigation.close_enough_dist_3d = true;
-        object.locomotor.donut_timer = 80;
-        object.locomotor.loco_preferred_height = 12.0;
-        object.locomotor.loco_preferred_height_damping = 0.4;
-        object.locomotor.is_braking = true;
-        object.locomotor.is_climbing = true;
-        object.locomotor.doing_three_point_turn = true;
-        object.locomotor.cur_locomotor_name = Some("WorkerShoes".to_string());
-        object.locomotor.locomotor_surfaces = 0x11;
-        object.locomotor.downhill_only = true;
-        object.locomotor.maintain_pos_valid = true;
-        object.locomotor.maintain_pos = Some(glam::Vec3::new(3.0, 1.0, 4.0));
-        object.locomotor.wander_angle_offset = 0.7;
-        object.locomotor.wander_offset_increment = 0.15;
-        object.locomotor.wander_offset_increasing = true;
+        object.motion.collision.ignore_collisions_until_frame = 150;
+        object.armament.upgrades.locomotor_upgrade = true;
+        object.motion.locomotor.cur_locomotor_set = Some("SET_NORMAL_UPGRADED".to_string());
+        object.motion.locomotor.braking = 40.0;
+        object.motion.locomotor.max_lift = 9.5;
+        object.motion.locomotor.braking_factor = 0.25;
+        object.motion.navigation.close_enough_dist = Some(25.0);
+        object.motion.navigation.close_enough_dist_3d = true;
+        object.motion.locomotor.donut_timer = 80;
+        object.motion.locomotor.loco_preferred_height = 12.0;
+        object.motion.locomotor.loco_preferred_height_damping = 0.4;
+        object.motion.locomotor.is_braking = true;
+        object.motion.locomotor.is_climbing = true;
+        object.motion.locomotor.doing_three_point_turn = true;
+        object.motion.locomotor.cur_locomotor_name = Some("WorkerShoes".to_string());
+        object.motion.locomotor.locomotor_surfaces = 0x11;
+        object.motion.locomotor.downhill_only = true;
+        object.motion.locomotor.maintain_pos_valid = true;
+        object.motion.locomotor.maintain_pos = Some(glam::Vec3::new(3.0, 1.0, 4.0));
+        object.motion.locomotor.wander_angle_offset = 0.7;
+        object.motion.locomotor.wander_offset_increment = 0.15;
+        object.motion.locomotor.wander_offset_increasing = true;
     }
     // Guard/hunt scan clocks travel in the BaseAI capsule (AIUpdateInterface::xfer),
     // not in the OXOB record; snapshot_round_trips_object_xfer_clocks covers them.
@@ -642,30 +642,30 @@ fn owned_runtime_round_trips_health_box_last_fire_recruit_ignore() {
     let record = capture_record(&source).expect("capture Object runtime");
 
     let mut dest = GameLogic::new();
-    dest.templates = source.templates.clone();
+    dest.definitions.templates = source.definitions.templates.clone();
     dest.add_player(Player::new(0, Team::USA, "USA", true));
     let dest_id = dest
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO)
         .expect("dest unit");
     {
         let object = dest.host_object_mut(dest_id).expect("dest");
-        object.appearance.health_box_offset = [99.0, 99.0, 99.0];
-        object.firing.last_fire_frame = 1;
+        object.display.appearance.health_box_offset = [99.0, 99.0, 99.0];
+        object.armament.firing.last_fire_frame = 1;
         object.orders.is_recruitable = true;
-        object.collision.ignore_collisions_until_frame = 3;
-        object.locomotor.locomotor_surfaces = 0x40;
-        object.locomotor.cur_locomotor_name = Some("CreateTime".to_string());
+        object.motion.collision.ignore_collisions_until_frame = 3;
+        object.motion.locomotor.locomotor_surfaces = 0x40;
+        object.motion.locomotor.cur_locomotor_name = Some("CreateTime".to_string());
     }
     restore_test_record(&record, &mut dest).expect("apply");
 
     let loaded = dest.host_object(dest_id).expect("loaded");
     assert_eq!(
-        loaded.appearance.health_box_offset,
+        loaded.display.appearance.health_box_offset,
         [8.0, 20.0, -1.5],
         "m_healthBoxOffset must survive load"
     );
     assert_eq!(
-        loaded.firing.last_fire_frame, 77,
+        loaded.armament.firing.last_fire_frame, 77,
         "Weapon::m_lastFireFrame must survive load"
     );
     assert!(
@@ -673,33 +673,33 @@ fn owned_runtime_round_trips_health_box_last_fire_recruit_ignore() {
         "AIUpdateInterface::m_isRecruitable=false must survive load"
     );
     assert_eq!(
-        loaded.collision.ignore_collisions_until_frame, 150,
+        loaded.motion.collision.ignore_collisions_until_frame, 150,
         "m_ignoreCollisionsUntil must survive load"
     );
-    assert!(loaded.upgrades.locomotor_upgrade);
+    assert!(loaded.armament.upgrades.locomotor_upgrade);
     assert_eq!(
-        loaded.locomotor.cur_locomotor_set.as_deref(),
+        loaded.motion.locomotor.cur_locomotor_set.as_deref(),
         Some("SET_NORMAL_UPGRADED")
     );
-    assert!((loaded.locomotor.braking - 40.0).abs() < 0.001);
-    assert!((loaded.locomotor.max_lift - 9.5).abs() < 0.001);
-    assert!((loaded.locomotor.braking_factor - 0.25).abs() < 0.001);
-    assert_eq!(loaded.navigation.close_enough_dist, Some(25.0));
-    assert!(loaded.navigation.close_enough_dist_3d);
-    assert_eq!(loaded.locomotor.donut_timer, 80);
-    assert!((loaded.locomotor.loco_preferred_height - 12.0).abs() < 0.001);
-    assert!((loaded.locomotor.loco_preferred_height_damping - 0.4).abs() < 0.001);
-    assert!(loaded.locomotor.is_braking);
-    assert!(loaded.locomotor.is_climbing);
-    assert!(loaded.locomotor.doing_three_point_turn);
-    assert_eq!(loaded.locomotor.cur_locomotor_name.as_deref(), Some("WorkerShoes"));
-    assert_eq!(loaded.locomotor.locomotor_surfaces, 0x11);
-    assert!(loaded.locomotor.downhill_only);
-    assert!(loaded.locomotor.maintain_pos_valid);
-    assert_eq!(loaded.locomotor.maintain_pos, Some(glam::Vec3::new(3.0, 1.0, 4.0)));
-    assert!((loaded.locomotor.wander_angle_offset - 0.7).abs() < 0.001);
-    assert!((loaded.locomotor.wander_offset_increment - 0.15).abs() < 0.001);
-    assert!(loaded.locomotor.wander_offset_increasing);
+    assert!((loaded.motion.locomotor.braking - 40.0).abs() < 0.001);
+    assert!((loaded.motion.locomotor.max_lift - 9.5).abs() < 0.001);
+    assert!((loaded.motion.locomotor.braking_factor - 0.25).abs() < 0.001);
+    assert_eq!(loaded.motion.navigation.close_enough_dist, Some(25.0));
+    assert!(loaded.motion.navigation.close_enough_dist_3d);
+    assert_eq!(loaded.motion.locomotor.donut_timer, 80);
+    assert!((loaded.motion.locomotor.loco_preferred_height - 12.0).abs() < 0.001);
+    assert!((loaded.motion.locomotor.loco_preferred_height_damping - 0.4).abs() < 0.001);
+    assert!(loaded.motion.locomotor.is_braking);
+    assert!(loaded.motion.locomotor.is_climbing);
+    assert!(loaded.motion.locomotor.doing_three_point_turn);
+    assert_eq!(loaded.motion.locomotor.cur_locomotor_name.as_deref(), Some("WorkerShoes"));
+    assert_eq!(loaded.motion.locomotor.locomotor_surfaces, 0x11);
+    assert!(loaded.motion.locomotor.downhill_only);
+    assert!(loaded.motion.locomotor.maintain_pos_valid);
+    assert_eq!(loaded.motion.locomotor.maintain_pos, Some(glam::Vec3::new(3.0, 1.0, 4.0)));
+    assert!((loaded.motion.locomotor.wander_angle_offset - 0.7).abs() < 0.001);
+    assert!((loaded.motion.locomotor.wander_offset_increment - 0.15).abs() < 0.001);
+    assert!(loaded.motion.locomotor.wander_offset_increasing);
 }
 
 #[test]
@@ -847,11 +847,11 @@ fn world_motion_and_exact_march_tick_survive_repeated_saves() {
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::new(10., 30., 8.))
         .unwrap();
     let actor = source.host_object_mut(id).unwrap();
-    actor.locomotor.horizontal_stepped_frame = Some(0);
+    actor.motion.locomotor.horizontal_stepped_frame = Some(0);
     actor.set_physical_velocity(Vec3::new(30., -2., 15.));
-    actor.physics.pending_velocity_change = Vec3::new(3., 1., 0.);
-    actor.physics.last_velocity_change = Vec3::new(0., 2., 5.);
-    source.frame = 100_000;
+    actor.motion.physics.pending_velocity_change = Vec3::new(3., 1., 0.);
+    actor.motion.physics.last_velocity_change = Vec3::new(0., 2., 5.);
+    source.timing.frame = 100_000;
 
     let builder = SnapshotBuilder::new();
     let mut record = builder.create_world_snapshot(&source).unwrap();
@@ -866,9 +866,9 @@ fn world_motion_and_exact_march_tick_survive_repeated_saves() {
         let expected = Vec3::new(30., -2., 15.);
         assert_eq!(actor.movement.velocity, expected);
         assert_eq!(actor.velocity_magnitude(), expected.length());
-        assert_eq!(actor.physics.pending_velocity_change, Vec3::new(3., 1., 0.));
+        assert_eq!(actor.motion.physics.pending_velocity_change, Vec3::new(3., 1., 0.));
         assert_eq!(actor.previous_velocity_change(), Vec3::new(0., 2., 5.));
-        assert_eq!(actor.locomotor.horizontal_stepped_frame, Some(0));
+        assert_eq!(actor.motion.locomotor.horizontal_stepped_frame, Some(0));
         record = builder.create_world_snapshot(&restored).unwrap();
     }
 }
@@ -883,7 +883,7 @@ fn save_uses_live_rigid_motion_and_rejects_conflicting_copies() {
         .unwrap();
     let mut body = generals_sim::body::loose::Loose::new(Vec3::ONE);
     body.velocity = Vec3::new(3., 4., 5.);
-    world.host_object_mut(id).unwrap().loose = Some(Box::new(body));
+    world.host_object_mut(id).unwrap().motion.loose = Some(Box::new(body));
 
     let mut record = capture_record(&world).unwrap();
     assert_eq!(record.objects[&id].movement.velocity, body.velocity);

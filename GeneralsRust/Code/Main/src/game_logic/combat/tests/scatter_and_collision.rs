@@ -45,8 +45,8 @@ fn projectile_collides_mask_gates_structure_intercept() {
             5.0,
         ),
     );
-    let wall0 = objects.get(&wall).unwrap().health.current;
-    let tgt0 = objects.get(&tgt).unwrap().health.current;
+    let wall0 = objects.get(&wall).unwrap().active_body_ledger.health.current;
+    let tgt0 = objects.get(&tgt).unwrap().active_body_ledger.health.current;
 
     let mut combat = CombatSystem::new();
     let w = Weapon {
@@ -78,8 +78,8 @@ fn projectile_collides_mask_gates_structure_intercept() {
             break;
         }
     }
-    let wall1 = objects.get(&wall).unwrap().health.current;
-    let tgt1 = objects.get(&tgt).unwrap().health.current;
+    let wall1 = objects.get(&wall).unwrap().active_body_ledger.health.current;
+    let tgt1 = objects.get(&tgt).unwrap().active_body_ledger.health.current;
     assert_eq!(wall1, wall0, "mask=0 must not intercept structure");
     assert!(
         tgt1 < tgt0 - 1.0,
@@ -346,7 +346,7 @@ fn scaled_shell_speed_uses_selected_launch_position() {
         let mut objects = crate::game_logic::HostObjectStore::new();
         let target = ObjectId(91);
         let mut template = ThingTemplate::new("ShellTarget");
-        template.geometry_info = crate::game_logic::HostGeometryInfo {
+        template.geometry.geometry_info = crate::game_logic::HostGeometryInfo {
             geom_type: crate::game_logic::HostGeometryType::Box,
             height: 20.0,
             ..Default::default()

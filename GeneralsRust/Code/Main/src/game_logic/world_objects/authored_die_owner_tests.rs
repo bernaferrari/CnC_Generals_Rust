@@ -116,18 +116,18 @@ End"
     let pilot = air
         .objects
         .registered_values()
-        .find(|object| object.template_name == "AirCrew")
+        .find(|object| object.identity.template_name == "AirCrew")
         .expect("the source's named air list creates its authored rider");
     let chute = &air.objects[&pilot
-        .contained_by
+        .transit.contained_by
         .expect("the actual parachute contains its rider")];
-    assert_eq!(chute.template_name, "AuthoredCanopy");
+    assert_eq!(chute.identity.template_name, "AuthoredCanopy");
     assert!(pilot.is_held_disabled());
-    assert_eq!(pilot.producer_id, Some(source));
+    assert_eq!(pilot.work.producer_id, Some(source));
     assert_eq!(pilot.owner_player_id, Some(1));
     assert_eq!(pilot.get_position(), Vec3::new(32.0, 64.0, 48.0));
     assert_eq!(chute.get_position(), pilot.get_position());
-    assert_eq!(pilot.status.eject_invulnerable_until_frame, air.frame + 30);
+    assert_eq!(pilot.status.eject_invulnerable_until_frame, air.timing.frame + 30);
     assert_eq!(ground.objects.registered_values().count(), 1);
     let sounds = |world: &GameLogic| {
         world
@@ -155,9 +155,9 @@ End"
     let pilot = ground
         .objects
         .registered_values()
-        .find(|object| object.template_name == "GroundCrew")
+        .find(|object| object.identity.template_name == "GroundCrew")
         .expect("the receiving ground list creates its own rider");
-    assert_eq!(pilot.contained_by, None);
+    assert_eq!(pilot.transit.contained_by, None);
     assert_eq!(pilot.get_position(), Vec3::new(30.0, 0.0, 45.0));
     assert_eq!(pilot.status.eject_invulnerable_until_frame, 0);
 
@@ -292,7 +292,7 @@ fn world_with_kind(
         .unwrap();
     world.objects.get_mut(&source).unwrap().owner_player_id = Some(2);
     {
-        let mut shroud = world.world_services.shroud().lock().unwrap();
+        let mut shroud = world.services.world_services.shroud().lock().unwrap();
         shroud.init_shroud_grid(128., 128.);
         shroud.reveal_map_for_player_permanently(1).unwrap();
         shroud.set_host_object_shroud_status(
@@ -343,8 +343,8 @@ fn queued_destroy_keeps_later_authored_fx_and_receiving_camera() {
                 "destroy queues removal until its original phase"
             );
             assert!(owner.objects[&victim].status.destroyed);
-            assert!(owner.session_view.impulse.intensity > 0.);
-            assert_eq!(peer.session_view.impulse.intensity, 0.);
+            assert!(owner.view.session_view.impulse.intensity > 0.);
+            assert_eq!(peer.view.session_view.impulse.intensity, 0.);
             assert!(!peer.objects[&peer_id].status.on_die_started);
         },
     );
@@ -361,7 +361,7 @@ fn authored_die_uses_incoming_null_or_self_not_retained_damage_history() {
                 let (mut owner, victim, source) =
                     world("Behavior = KeepObjectDie KeepTag\nEnd", &catalog);
                 hit(&mut owner, victim, Some(source), 1.);
-                assert_eq!(owner.objects[&victim].damage.last_damage_source, Some(source));
+                assert_eq!(owner.objects[&victim].condition.damage.last_damage_source, Some(source));
                 hit(&mut owner, victim, self_source.then_some(victim), 1000.);
                 let expected = self_source.then_some(victim.0);
                 assert_eq!(
@@ -419,7 +419,7 @@ fn slow_initial_fx_is_inline_and_cannot_revoke_prior_destroy_slot() {
                 ],
                 "INITIAL executes before the next authored Die callback"
             );
-            assert!(owner.objects[&victim].slow_death.is_some());
+            assert!(owner.objects[&victim].life.slow_death.is_some());
             assert!(
                 owner.objects[&victim].status.destroyed,
                 "Slow cannot undo an earlier destroy request"
@@ -454,7 +454,7 @@ fn authored_jet_on_elevated_ground_uses_receiving_ground_effect_before_delete() 
                 &mut Default::default(),
                 fixture_partition_object,
             );
-            object.surface.ground_height = 100.;
+            object.motion.surface.ground_height = 100.;
             assert!(!object.is_significantly_above_terrain());
             hit(&mut owner, victim, Some(source), 1000.);
             assert_eq!(
@@ -466,8 +466,8 @@ fn authored_jet_on_elevated_ground_uses_receiving_ground_effect_before_delete() 
                 ],
                 "Jet ground override bypasses the Slow mux and name heuristics"
             );
-            assert!(owner.objects[&victim].demise.jet_slow_death.is_none());
-            assert!(owner.objects[&victim].slow_death.is_none());
+            assert!(owner.objects[&victim].life.demise.jet_slow_death.is_none());
+            assert!(owner.objects[&victim].life.slow_death.is_none());
             assert!(owner.objects[&victim].status.destroyed);
             assert!(owner.objects.contains_key(&victim));
         },
@@ -496,8 +496,8 @@ fn retained_authored_die_receipts_survive_encoded_world_restore() {
                 .restore_from_snapshot(&decoded, &mut restored)
                 .unwrap();
             assert_eq!(
-                restored.objects[&victim].native_die_runtime.completed,
-                owner.objects[&victim].native_die_runtime.completed
+                restored.objects[&victim].life.native_die_runtime.completed,
+                owner.objects[&victim].life.native_die_runtime.completed
             );
             assert!(restored.objects[&victim].status.on_die_started);
             for world in [&mut owner, &mut restored] {
@@ -531,7 +531,7 @@ fn bridge_repair_starts_a_new_authored_die_episode() {
             assert!(owner.objects[&victim].status.on_die_started);
             assert!(
                 !owner.objects[&victim]
-                    .native_die_runtime
+                    .life.native_die_runtime
                     .completed
                     .is_empty()
             );
@@ -542,12 +542,12 @@ fn bridge_repair_starts_a_new_authored_die_episode() {
                     .all(|event| event.id != victim)
             );
             owner.apply_owned_healing(victim, 100., None).unwrap();
-            assert_eq!(owner.objects[&victim].health.current, 100.);
+            assert_eq!(owner.objects[&victim].active_body_ledger.health.current, 100.);
             assert!(!owner.objects[&victim].status.on_die_started);
             assert!(!owner.objects[&victim].status.effectively_dead);
             assert!(
                 owner.objects[&victim]
-                    .native_die_runtime
+                    .life.native_die_runtime
                     .completed
                     .is_empty()
             );
@@ -563,7 +563,7 @@ fn bridge_repair_starts_a_new_authored_die_episode() {
             );
             assert!(
                 !owner.objects[&victim]
-                    .native_die_runtime
+                    .life.native_die_runtime
                     .completed
                     .is_empty()
             );
@@ -583,9 +583,9 @@ fn duplicate_create_slots_interleave_with_fx_and_transfer_previous_body_history(
             ), &catalog);
             // Retain this fixture's exact Body/armor-FX override on the
             // already admitted child; do not erase its paired constructor data.
-            let child = owner.templates.get_mut("AuthoredDieChild").unwrap();
+            let child = owner.definitions.templates.get_mut("AuthoredDieChild").unwrap();
             child.set_health(100.);
-            child.armor_sets.push(crate::game_logic::HostArmorSet {
+            child.body.armor_sets.push(crate::game_logic::HostArmorSet {
                 conditions: 0,
                 armor: None,
                 damage_fx: Some("DamageFX_AuthoredDieChild".into()),
@@ -606,10 +606,10 @@ fn duplicate_create_slots_interleave_with_fx_and_transfer_previous_body_history(
             let children: Vec<_> = owner
                 .objects
                 .registered_values()
-                .filter(|o| o.template_name == "AuthoredDieChild")
+                .filter(|o| o.identity.template_name == "AuthoredDieChild")
                 .collect();
             assert_eq!(children.len(), 2, "each authored Create slot executes once");
-            assert!(children.iter().all(|o| o.health.current == 99.));
+            assert!(children.iter().all(|o| o.active_body_ledger.health.current == 99.));
         },
     );
 }
@@ -620,16 +620,16 @@ fn standalone_body_create_receipt_resolves_against_the_receiving_world() {
         "Behavior = CreateObjectDie CreateTag\nCreationList = OCL_AuthoredDieChild\nEnd",
         &game_client::fx_list::FXListStore::new(),
     );
-    let frame = owner.frame;
+    let frame = owner.timing.frame;
     {
         let object = owner.host_object_mut(victim).unwrap();
         let mut health_events = crate::game_logic::HostHealthEvents::default();
         let _ = object.take_damage_from_immediate(1000.0, None, frame, &mut health_events);
-        let pending = object.native_die_runtime.pending_create.expect("pending Create receipt");
+        let pending = object.life.native_die_runtime.pending_create.expect("pending Create receipt");
         let declaration = object
             .thing()
             .template
-            .native_die_declarations
+            .modules.native_die_declarations
             .as_ref()
             .unwrap()
             .iter()
@@ -642,7 +642,7 @@ fn standalone_body_create_receipt_resolves_against_the_receiving_world() {
             } => assert_eq!(config.ocl_name, "OCL_AuthoredDieChild"),
             _ => panic!("pending receipt must identify the authored CreateObjectDie"),
         }
-        assert!(object.death_effects.pending_create_object_die_spawns.is_empty());
+        assert!(object.life.death_effects.pending_create_object_die_spawns.is_empty());
     }
     // Deliver the real bounded-body pending receipt through the receiving
     // owner's continuation. It must resolve the admitted list at this point.
@@ -650,12 +650,12 @@ fn standalone_body_create_receipt_resolves_against_the_receiving_world() {
     assert!(owner
         .host_objects()
         .registered_values()
-        .any(|object| object.template_name == "AuthoredDieChild"));
+        .any(|object| object.identity.template_name == "AuthoredDieChild"));
     assert_eq!(
         owner
             .host_object(victim)
             .unwrap()
-            .native_die_runtime
+            .life.native_die_runtime
             .pending_create,
         None
     );
@@ -697,9 +697,9 @@ fn actual_death_weapon_runs_after_kill_credit_before_outer_armor_fx() {
                 {
                     let object = owner.objects.get_mut(&victim).unwrap();
                     object.owner_player_id = Some(1);
-                    object.template_mut().experience_value = 100.;
-                    object.template_mut().experience_values = [100.; 4];
-                    object.template_mut().armor_sets.push(HostArmorSet {
+                    object.template_mut().veterancy.experience_value = 100.;
+                    object.template_mut().veterancy.experience_values = [100.; 4];
+                    object.template_mut().body.armor_sets.push(HostArmorSet {
                         conditions: 0,
                         armor: None,
                         damage_fx: Some("DamageFX_AuthoredDieRank".into()),
@@ -708,17 +708,17 @@ fn actual_death_weapon_runs_after_kill_credit_before_outer_armor_fx() {
                 {
                     let object = owner.objects.get_mut(&source).unwrap();
                     object.owner_player_id = Some(2);
-                    object.template_mut().is_trainable = true;
-                    object.template_mut().veterancy_xp_thresholds = [1., 100000., 200000.];
+                    object.template_mut().veterancy.is_trainable = true;
+                    object.template_mut().veterancy.veterancy_xp_thresholds = [1., 100000., 200000.];
                 }
                 hit(&mut owner, victim, Some(source), 1000.);
                 assert_eq!(
-                    owner.objects[&source].experience.level,
+                    owner.objects[&source].veterancy.experience.level,
                     VeterancyLevel::Veteran
                 );
-                assert_eq!(owner.objects[&source].health.maximum, 100.0_f32 * 1.2);
+                assert_eq!(owner.objects[&source].active_body_ledger.health.maximum, 100.0_f32 * 1.2);
                 assert_eq!(
-                    owner.objects[&source].health.current,
+                    owner.objects[&source].active_body_ledger.health.current,
                     (100.0_f32 * 1.2 - blast as f32).max(0.),
                     "kill credit promotes before the synchronous authored blast"
                 );
@@ -763,7 +763,7 @@ fn authored_neutron_die_dispatches_radius_and_air_filters_after_destroy_die() {
     map.height = 32;
     map.heightmap = vec![0; 1024];
     map.boundaries = vec![glam::IVec2::new(32, 32)];
-    world.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
     world.initialize_receiving_partition_grid().unwrap();
     admit_fixture_objects(
         &mut world,
@@ -817,8 +817,8 @@ fn authored_neutron_die_dispatches_radius_and_air_filters_after_destroy_die() {
     assert!(result.destroyed());
     let husk = world.host_object(victim).unwrap();
     assert!(husk.is_unmanned(), "authored Die slot must run after DestroyDie");
-    assert_eq!(husk.team_instance_id, Some(neutral_team));
-    assert_eq!(husk.health.current, 100.0);
+    assert_eq!(husk.identity.team_instance_id, Some(neutral_team));
+    assert_eq!(husk.active_body_ledger.health.current, 100.0);
     assert_eq!(world.get_player(2).unwrap().power_produced, 20);
     for id in [out_of_range, ally, aircraft] {
         assert!(!world.host_object(id).unwrap().is_unmanned());

@@ -32,7 +32,7 @@ End
         None,
     );
     assert_eq!(
-        rider.hijacker_parachute_name.as_deref(),
+        rider.destruction.hijacker_parachute_name.as_deref(),
         Some("ArbitraryAuthoredChute")
     );
     let chute = GameLogic::build_template_from_object_definition(
@@ -41,19 +41,19 @@ End
         None,
     );
     assert_eq!(
-        chute.contain_module.kind,
+        chute.transport.contain_module.kind,
         crate::game_logic::ContainModuleKind::Parachute
     );
-    assert_eq!(chute.contain_module.slots, None);
-    let data = chute.contain_module.parachute.as_ref().unwrap();
+    assert_eq!(chute.transport.contain_module.slots, None);
+    let data = chute.transport.contain_module.parachute.as_ref().unwrap();
     assert!((data.pitch_rate_max - 60f32.to_radians() / 30.).abs() < 1e-6);
     assert_eq!(data.open_distance, 45.);
     assert_eq!(data.free_fall_damage_percent, 0.25);
     assert_eq!(data.open_sound, "CustomOpen");
     assert_eq!(data.low_altitude_damping, 0.2);
     let plain = ThingTemplate::new("AmericaParachute");
-    assert!(plain.contain_module.parachute.is_none());
-    assert!(plain.hijacker_parachute_name.is_none());
+    assert!(plain.transport.contain_module.parachute.is_none());
+    assert!(plain.destruction.hijacker_parachute_name.is_none());
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn parachute_zero_rate_does_not_consume_a_logic_draw() {
         )]).unwrap(),
     ).unwrap();
     world.set_logic_random_seed(0x1234);
-    let mut expected = world.logic_random.snapshot();
+    let mut expected = world.timing.logic_random.snapshot();
     // ParachuteContain.cpp:100-101 and RandomValue.cpp:263-269: the
     // zero-width pitch interval consumes nothing; roll consumes one draw.
     let roll = expected.next_real(-std::f32::consts::PI / 180.0, std::f32::consts::PI / 180.0);
@@ -78,5 +78,5 @@ fn parachute_zero_rate_does_not_consume_a_logic_draw() {
     let object = world.host_object(id).unwrap();
     assert_eq!(object.status.parachute_pitch_rate, 0.0);
     assert!((object.status.parachute_roll_rate - roll).abs() < 1e-6);
-    assert_eq!(world.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(world.timing.logic_random.seed_words(), expected.seed_words());
 }

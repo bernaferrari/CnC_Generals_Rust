@@ -322,8 +322,8 @@ fn native_frames_preserve_same_faction_player_radar_ownership_case() {
         assert!(!other.has_radar());
         assert_eq!(
             (
-                logic.recon.host_radar.online_transitions,
-                logic.recon.host_radar.offline_transitions
+                logic.special_ops.recon.host_radar.online_transitions,
+                logic.special_ops.recon.host_radar.offline_transitions
             ),
             expected_transitions,
             "restoring a provider must not invent another online edge"
@@ -331,16 +331,16 @@ fn native_frames_preserve_same_faction_player_radar_ownership_case() {
         let dish = logic
             .host_objects()
             .registered_values()
-            .find(|obj| obj.template_name == "AmericaCommandCenter")
+            .find(|obj| obj.identity.template_name == "AmericaCommandCenter")
             .expect("actual provider object");
         // The adapter reports the next frame, after completing the previous
         // frame's RadarUpdate phase. C++ compares that processed frame > 1.
         let completed = logic.get_frame().saturating_sub(1) > 1;
         assert_eq!(
-            dish.vision.radar_extension.is_complete(), completed,
+            dish.sensors.vision.radar_extension.is_complete(), completed,
             "C++ strict frame > deadline"
         );
-        assert_eq!(dish.vision.radar_extension.deadline(), if completed { 0 } else { 1 });
+        assert_eq!(dish.sensors.vision.radar_extension.deadline(), if completed { 0 } else { 1 });
         use crate::game_logic::host_enum_table_residual::{
             host_model_condition_has, radar_extending_model_bit, radar_upgraded_model_bit,
         };
@@ -392,22 +392,22 @@ fn native_frames_preserve_same_faction_player_radar_ownership_case() {
     assert!(restored.objects.registered_is_empty());
     assert_eq!(
         (
-            restored.recon.host_radar.online_transitions,
-            restored.recon.host_radar.offline_transitions
+            restored.special_ops.recon.host_radar.online_transitions,
+            restored.special_ops.recon.host_radar.offline_transitions
         ),
         (1, 1)
     );
     let restored_transitions = (
-        restored.recon.host_radar.online_transitions,
-        restored.recon.host_radar.offline_transitions,
+        restored.special_ops.recon.host_radar.online_transitions,
+        restored.special_ops.recon.host_radar.offline_transitions,
     );
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore pending radar timer");
     assert_eq!(
         (
-            restored.recon.host_radar.online_transitions,
-            restored.recon.host_radar.offline_transitions
+            restored.special_ops.recon.host_radar.online_transitions,
+            restored.special_ops.recon.host_radar.offline_transitions
         ),
         restored_transitions
     );
@@ -427,8 +427,8 @@ fn native_frames_preserve_same_faction_player_radar_ownership_case() {
                     for (slot, radar_count) in [(0, 1), (1, 0)] {
                         let frame = PresentationFrame::try_build_from_logic(owner, slot).unwrap();
                         assert_eq!(frame.frame.0, expected_frame);
-                        assert_eq!(frame.local_player_id, slot);
-                        assert_eq!(frame.local_radar_count, radar_count);
+                        assert_eq!(frame.local.player_id, slot);
+                        assert_eq!(frame.local.radar_count, radar_count);
                         assert_eq!(frame.local_radar_active(), radar_count > 0);
                     }
                     assert_radar(owner, expected_transitions);
@@ -464,7 +464,7 @@ fn client_frame_is_admitted_before_each_actual_catchup_step() {
             client.set_frame(frame);
             admitted.push(frame);
         },
-        |owner| completed.push(owner.frame),
+        |owner| completed.push(owner.timing.frame),
     );
     assert_eq!(snapshot.steps_run, 3);
     assert_eq!(admitted, vec![0, 1, 2]);
@@ -474,5 +474,5 @@ fn client_frame_is_admitted_before_each_actual_catchup_step() {
         2,
         "presentation retains last executed client frame"
     );
-    assert_eq!(logic.frame, 3, "logic has advanced to its next frame");
+    assert_eq!(logic.timing.frame, 3, "logic has advanced to its next frame");
 }

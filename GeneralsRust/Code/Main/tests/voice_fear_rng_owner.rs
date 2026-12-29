@@ -33,7 +33,7 @@ fn receiving_world(seed: u32) -> (GameLogic, ObjectId) {
     let id = game
         .create_object_for_player(OBJECT, 1, Vec3::new(120., 4., 80.))
         .unwrap();
-    game.host_object_mut(id).unwrap().health.current = 40.;
+    game.host_object_mut(id).unwrap().active_body_ledger.health.current = 40.;
 
     // The public snapshot API admits the match seed without exposing an RNG
     // mutator solely for integration tests. Capture the object first, then

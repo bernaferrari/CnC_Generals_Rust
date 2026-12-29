@@ -3,7 +3,7 @@ use super::Object;
 
 impl Object {
     pub(crate) fn queue_second_material_pass(&mut self, opacity: f32) {
-        self.appearance.pending_second_material_pass = Some(opacity);
+        self.display.appearance.pending_second_material_pass = Some(opacity);
     }
 
     /// Material side effect of a changed C++ StealthLook, at logic time.
@@ -20,13 +20,13 @@ impl Object {
     }
 
     pub(crate) fn pending_second_material_pass(&self) -> Option<f32> {
-        self.appearance.pending_second_material_pass
+        self.display.appearance.pending_second_material_pass
     }
 
     /// Acknowledge only the command accepted by the receiving visual owner.
     pub(crate) fn acknowledge_second_material_pass(&mut self, expected: f32) {
-        if self.appearance.pending_second_material_pass.map(f32::to_bits) == Some(expected.to_bits()) {
-            self.appearance.pending_second_material_pass = None;
+        if self.display.appearance.pending_second_material_pass.map(f32::to_bits) == Some(expected.to_bits()) {
+            self.display.appearance.pending_second_material_pass = None;
         }
     }
 }

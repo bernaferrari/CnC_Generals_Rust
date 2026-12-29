@@ -22,7 +22,7 @@ pub(super) fn ensure_default_team_definition(
 
 impl GameLogic {
     pub(in crate::game_logic) fn ensure_host_default_team(&mut self, player_id: u32) {
-        let Some(player) = self.players.get(&player_id) else {
+        let Some(player) = self.roster.players.get(&player_id) else {
             return;
         };
         let name = self.default_host_team_instance_name(Some(player_id), player.team);
@@ -77,7 +77,7 @@ impl GameLogic {
         }
         let identity = read_or_recover(&team).get_id();
         write_or_recover(&team).set_active();
-        if let Some(player) = self.players.get_mut(&player_id) {
+        if let Some(player) = self.roster.players.get_mut(&player_id) {
             player.default_team_id = Some(identity);
         }
     }

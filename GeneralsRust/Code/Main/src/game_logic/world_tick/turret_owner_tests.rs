@@ -30,15 +30,15 @@ fn receiving_world() -> (GameLogic, ObjectId) {
         .unwrap();
     let object = world.host_object(owner).unwrap();
     assert!(
-        object.turret_ai.turret_enabled,
+        object.turrets.turret_ai.turret_enabled,
         "actual Humvee turret definition is installed at birth"
     );
     assert!(
-        object.turret_ai.turret_turn_rate_rad > 0.07,
+        object.turrets.turret_ai.turret_turn_rate_rad > 0.07,
         "authored turn rate admits one sweep step"
     );
     assert!(
-        object.weapon.is_some(),
+        object.armament.weapon.is_some(),
         "template authors the actual primary weapon"
     );
     (world, owner)
@@ -58,13 +58,13 @@ fn turret_containment_pose_updates_only_receiving_world_path_cells() {
             .unwrap();
         {
             let rider = world.host_object_mut(passenger).unwrap();
-            rider.locomotor.cur_locomotor_name = Some("ground".into());
-            rider.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_GROUND;
+            rider.motion.locomotor.cur_locomotor_name = Some("ground".into());
+            rider.motion.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_GROUND;
         }
         assert!(world.set_registered_object_position(carrier, Vec3::new(100.0, 0.0, 100.0)));
         assert!(world.set_registered_object_position(passenger, Vec3::new(40.0, 0.0, 100.0)));
-        world.host_object_mut(carrier).unwrap().occupants.push(passenger);
-        world.host_object_mut(carrier).unwrap().turret_ai.turret_angle_deg = 30.0;
+        world.host_object_mut(carrier).unwrap().transit.occupants.push(passenger);
+        world.host_object_mut(carrier).unwrap().turrets.turret_ai.turret_angle_deg = 30.0;
         (world, carrier, passenger)
     };
     let (mut world, carrier, passenger) = setup();
@@ -80,7 +80,7 @@ fn turret_containment_pose_updates_only_receiving_world_path_cells() {
 }
 
 fn admit_sweep(world: &mut GameLogic, owner: ObjectId, frame: u32, sweep: f32) {
-    world.frame = frame;
+    world.timing.frame = frame;
     world.set_turret_target_position(owner, Some(glam::Vec3::new(20.0, 0.0, 0.0)));
     world.set_turret_fire_angle_sweep(owner, 0, sweep);
     world.notify_turret_fired(owner);
@@ -97,20 +97,20 @@ fn receiving_turret_sweep_and_target_do_not_observe_same_id_peer() {
     let _ = peer.tick_turret_aim(peer_owner, 1.0);
     let _ = world.tick_turret_aim(owner, 1.0);
     let actual = world.host_object(owner).unwrap();
-    assert!((actual.turret_ai.turret_angle_deg.to_radians() - 0.035).abs() < 0.0001);
-    assert_eq!(actual.turret_runtime.enable_sweep_until, 13);
-    assert!(!actual.turret_runtime.positive_sweep);
+    assert!((actual.turrets.turret_ai.turret_angle_deg.to_radians() - 0.035).abs() < 0.0001);
+    assert_eq!(actual.turrets.turret_runtime.enable_sweep_until, 13);
+    assert!(!actual.turrets.turret_runtime.positive_sweep);
     assert_eq!(
-        actual.turret_runtime.target_pos,
+        actual.turrets.turret_runtime.target_pos,
         Some(glam::Vec3::new(20.0, 0.0, 0.0))
     );
     let clone = actual.clone();
     peer.set_turret_target_position(peer_owner, None);
     drop(peer);
-    assert_eq!(clone.turret_runtime.enable_sweep_until, 13);
-    world.frame = 11;
+    assert_eq!(clone.turrets.turret_runtime.enable_sweep_until, 13);
+    world.timing.frame = 11;
     let _ = world.tick_turret_aim(owner, 1.0);
-    assert!(world.host_object(owner).unwrap().turret_ai.turret_angle_deg < 0.0);
+    assert!(world.host_object(owner).unwrap().turrets.turret_ai.turret_angle_deg < 0.0);
     world
         .host_object_mut(owner)
         .unwrap()
@@ -123,7 +123,7 @@ fn receiving_turret_sweep_and_target_do_not_observe_same_id_peer() {
         world
             .host_object(owner)
             .unwrap()
-            .turret_runtime
+            .turrets.turret_runtime
             .target_pos
             .is_none()
     );
@@ -137,7 +137,7 @@ fn idle_scan_random_draws_belong_to_each_receiving_world() {
 
     const SEED: u32 = 0x51A7_CAFE;
     for logic in [&mut world, &mut peer] {
-        logic.logic_random.seed_random(SEED);
+        logic.timing.logic_random.seed_random(SEED);
         logic.set_turret_idle_scan_params(owner, 0.2, 0.8, 0, 0);
     }
 
@@ -161,8 +161,8 @@ fn idle_scan_random_draws_belong_to_each_receiving_world() {
         AttackAimResult::Continue
     );
 
-    let world_extra = &world.host_object(owner).unwrap().turret_runtime;
-    let peer_extra = &peer.host_object(peer_owner).unwrap().turret_runtime;
+    let world_extra = &world.host_object(owner).unwrap().turrets.turret_runtime;
+    let peer_extra = &peer.host_object(peer_owner).unwrap().turrets.turret_runtime;
     assert!(world_extra.idle_scan_entered && peer_extra.idle_scan_entered);
     assert_eq!(
         world_extra.idle_scan_desired_rad,
@@ -177,38 +177,38 @@ fn idle_scan_random_draws_belong_to_each_receiving_world() {
         expected_angle = -expected_angle;
     }
     assert!((world_extra.idle_scan_desired_rad - expected_angle).abs() < 1e-6);
-    assert_eq!(world.logic_random.seed_words(), expected.seed_words());
-    assert_eq!(peer.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(world.timing.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(peer.timing.logic_random.seed_words(), expected.seed_words());
 }
 
 #[test]
 fn idle_scan_keeps_disabled_and_zero_angle_rng_draws_suppressed() {
     let (mut world, owner) = receiving_world();
-    world.logic_random.seed_random(0x1D1E_5CA1);
+    world.timing.logic_random.seed_random(0x1D1E_5CA1);
     world.set_turret_idle_scan_params(owner, 0.0, 0.0, 0, 0);
-    let before = world.logic_random.seed_words();
+    let before = world.timing.logic_random.seed_words();
 
     // Disabled TurretAI returns before the idle state machine.
-    world.host_object_mut(owner).unwrap().turret_ai.turret_enabled = false;
+    world.host_object_mut(owner).unwrap().turrets.turret_ai.turret_enabled = false;
     assert_eq!(
         world.tick_turret_state_machine(owner, 0.0, 10),
         AttackAimResult::Failure
     );
-    assert_eq!(world.logic_random.seed_words(), before);
+    assert_eq!(world.timing.logic_random.seed_words(), before);
 
     // The classic zero-angle IdleScan entry transitions directly to HOLD
     // without drawing either the random offset or the random sign.
     {
         let unit = world.host_object_mut(owner).unwrap();
-        unit.turret_ai.turret_enabled = true;
-        unit.turret_ai.turret_substate = crate::game_logic::object::TurretSubState::IdleScan;
-        unit.turret_runtime.idle_scan_entered = false;
+        unit.turrets.turret_ai.turret_enabled = true;
+        unit.turrets.turret_ai.turret_substate = crate::game_logic::object::TurretSubState::IdleScan;
+        unit.turrets.turret_runtime.idle_scan_entered = false;
     }
     assert_eq!(
         world.tick_turret_state_machine(owner, 0.0, 10),
         AttackAimResult::Continue
     );
-    assert_eq!(world.logic_random.seed_words(), before);
+    assert_eq!(world.timing.logic_random.seed_words(), before);
 }
 
 #[test]
@@ -220,7 +220,7 @@ fn normal_encoded_save_continues_existing_sweep_before_another_shot() {
         !original
             .host_object(owner)
             .unwrap()
-            .turret_runtime
+            .turrets.turret_runtime
             .positive_sweep
     );
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -236,7 +236,7 @@ fn normal_encoded_save_continues_existing_sweep_before_another_shot() {
         loaded
             .host_object(owner)
             .unwrap()
-            .turret_runtime
+            .turrets.turret_runtime
             .enable_sweep_until,
         13
     );
@@ -244,38 +244,38 @@ fn normal_encoded_save_continues_existing_sweep_before_another_shot() {
         !loaded
             .host_object(owner)
             .unwrap()
-            .turret_runtime
+            .turrets.turret_runtime
             .positive_sweep
     );
     for frame in [11, 12, 13, 14] {
-        original.frame = frame;
-        loaded.frame = frame;
+        original.timing.frame = frame;
+        loaded.timing.frame = frame;
         let expected = original.tick_turret_aim(owner, 1.0);
         let actual = loaded.tick_turret_aim(owner, 1.0);
         assert_eq!(actual, expected, "frame {frame}");
         let original_owner = original.host_object(owner).unwrap();
         let loaded_owner = loaded.host_object(owner).unwrap();
         assert!(
-            (original_owner.turret_ai.turret_angle_deg - loaded_owner.turret_ai.turret_angle_deg).abs() < 0.0001,
+            (original_owner.turrets.turret_ai.turret_angle_deg - loaded_owner.turrets.turret_ai.turret_angle_deg).abs() < 0.0001,
             "frame {frame}"
         );
         assert_eq!(
-            original_owner.turret_runtime.positive_sweep,
-            loaded_owner.turret_runtime.positive_sweep
+            original_owner.turrets.turret_runtime.positive_sweep,
+            loaded_owner.turrets.turret_runtime.positive_sweep
         );
         assert_eq!(
-            loaded_owner.turret_runtime.target_pos,
-            original_owner.turret_runtime.target_pos
+            loaded_owner.turrets.turret_runtime.target_pos,
+            original_owner.turrets.turret_runtime.target_pos
         );
         if frame == 11 {
             assert!(
-                loaded_owner.turret_ai.turret_angle_deg < 0.0,
+                loaded_owner.turrets.turret_ai.turret_angle_deg < 0.0,
                 "saved negative sweep applies without notifyFired"
             );
         }
         if frame >= 13 {
             assert!(
-                loaded_owner.turret_ai.turret_angle_deg.abs() < 0.0001,
+                loaded_owner.turrets.turret_ai.turret_angle_deg.abs() < 0.0001,
                 "original three-frame sweep expiry"
             );
         }
@@ -294,7 +294,7 @@ fn receiving_object_target_captures_team_immediately_and_load_resolves_actual_vi
         .unwrap();
     world.set_turret_target_object(owner, Some(victim), false);
     assert_eq!(
-        world.host_object(owner).unwrap().turret_runtime.victim_team,
+        world.host_object(owner).unwrap().turrets.turret_runtime.victim_team,
         Some(Team::China)
     );
     assert_eq!(
@@ -303,7 +303,7 @@ fn receiving_object_target_captures_team_immediately_and_load_resolves_actual_vi
     );
     world.set_turret_target_object(owner, Some(owner), true);
     assert_eq!(
-        world.host_object(owner).unwrap().turret_runtime.victim_team,
+        world.host_object(owner).unwrap().turrets.turret_runtime.victim_team,
         Some(Team::USA)
     );
     world.set_turret_target_object(owner, Some(victim), false);
@@ -325,12 +325,12 @@ fn receiving_object_target_captures_team_immediately_and_load_resolves_actual_vi
         loaded
             .host_object(owner)
             .unwrap()
-            .turret_runtime
+            .turrets.turret_runtime
             .victim_team,
         Some(actual_team)
     );
     assert_eq!(
-        loaded.host_object(owner).unwrap().turret_ai.turret_target_id,
+        loaded.host_object(owner).unwrap().turrets.turret_ai.turret_target_id,
         Some(victim)
     );
 }
@@ -345,7 +345,7 @@ fn turret_launch_pose_faces_the_target_on_either_side_of_a_rotated_chassis() {
         let direction = body.transform_vector3(Vec3::Z * side);
         world.set_turret_target_position(owner, Some(direction * 100.0));
         for frame in 1..=20 {
-            world.frame = frame;
+            world.timing.frame = frame;
             let _ = world.tick_turret_aim(owner, 1.0);
         }
         let unit = world.host_object(owner).unwrap();

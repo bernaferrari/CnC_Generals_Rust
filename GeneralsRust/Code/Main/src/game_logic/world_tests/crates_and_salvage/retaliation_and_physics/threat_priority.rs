@@ -141,7 +141,7 @@ fn set_default_and_kind_priority() {
     vt.add_kind_of(KindOf::Attackable);
     let vid = ObjectId(2810);
     let v = Object::new(vt, vid, Team::GLA);
-    let pinfo = logic.combat_priorities.get("kindset").unwrap();
+    let pinfo = logic.rules.combat_priorities.get("kindset").unwrap();
     assert_eq!(logic.attack_priority_for_target(pinfo, &v), 40);
 }
 
@@ -301,7 +301,7 @@ fn find_closest_enemy_skips_pure_buildings_by_default() {
     let bid = ObjectId(2602);
     logic.objects.insert(bid, {
         let mut o = Object::new(bt, bid, Team::GLA);
-        o.object_type = ObjectType::Building;
+        o.identity.object_type = ObjectType::Building;
         o.set_position(Vec3::new(30.0, 0.0, 0.0));
         o
     });

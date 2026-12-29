@@ -106,7 +106,7 @@ fn blocked_route_does_not_walk_the_click() {
     let mut logic = GameLogic::new();
     let mut tmpl = ThingTemplate::new("Ranger");
     tmpl.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("Ranger".into(), tmpl);
+    logic.definitions.templates.insert("Ranger".into(), tmpl);
     let from = Vec3::new(20.0, 0.0, 50.0);
     let to = Vec3::new(150.0, 0.0, 50.0);
     let id = logic
@@ -125,8 +125,8 @@ fn blocked_route_does_not_walk_the_click() {
     // an AIUpdate with a live ground locomotor before updateGoal can stamp.
     for unit_id in [id, scatter, tight, stun] {
         if let Some(unit) = logic.host_object_mut(unit_id) {
-            unit.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-            unit.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+            unit.motion.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+            unit.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
         }
     }
     let wall_x = {
@@ -145,12 +145,12 @@ fn blocked_route_does_not_walk_the_click() {
     }
     logic.force_map_loaded_for_path_test(true);
     if let Some(unit) = logic.host_object_mut(stun) {
-        unit.shock.stun_frames = 20;
+        unit.motion.shock.stun_frames = 20;
     }
     assert!(logic.unit_command_move_to_moving(stun, to));
     {
         let unit = logic.host_object(stun).expect("stun");
-        assert_eq!(unit.navigation.pending_move, Some(to));
+        assert_eq!(unit.motion.navigation.pending_move, Some(to));
         assert!(unit.movement.target_position.is_none());
         assert!(unit.movement.path.is_empty());
     }
@@ -162,7 +162,7 @@ fn blocked_route_does_not_walk_the_click() {
     }
     for unit_id in [id, scatter, tight] {
         let unit = logic.host_object(unit_id).expect("mover");
-        assert!(!unit.navigation.waiting_for_path);
+        assert!(!unit.motion.navigation.waiting_for_path);
         // CPP adjustDestination searches outward from a disconnected click
         // until it finds a valid cell in the mover's source zone. The path may
         // therefore end at the near side of this wall, but never cross it.
@@ -183,13 +183,13 @@ fn blocked_route_does_not_walk_the_click() {
         assert!(unit.movement.target_position.is_some());
     }
     if let Some(unit) = logic.host_object_mut(stun) {
-        unit.shock.stun_frames = 0;
+        unit.motion.shock.stun_frames = 0;
     }
     let _ = logic.reissue_pending_moves();
     {
         let unit = logic.host_object(stun).expect("stun");
-        assert!(unit.navigation.pending_move.is_none());
-        assert!(unit.navigation.waiting_for_path);
+        assert!(unit.motion.navigation.pending_move.is_none());
+        assert!(unit.motion.navigation.waiting_for_path);
         assert!(unit.movement.target_position.is_none());
     }
     let _ = logic.process_pathfind_queue();
@@ -216,8 +216,8 @@ fn blocked_route_does_not_walk_the_click() {
         .expect("packed");
     let near = Vec3::new(from.x + 20.0, 0.0, from.z);
     if let Some(unit) = logic.host_object_mut(packed) {
-        unit.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-        unit.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        unit.motion.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+        unit.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
         unit.squad.deploy_style = Some(crate::game_logic::host_deploy_style::HostDeployStyleData {
             state: crate::game_logic::host_deploy_style::HostDeployStyleState::ReadyToAttack,
             ready_frame: 0,
@@ -231,12 +231,12 @@ fn blocked_route_does_not_walk_the_click() {
         );
     }
     assert!(logic.unit_command_move_to_moving(packed, near));
-    logic.frame = 0;
+    logic.timing.frame = 0;
     let _ = logic.reissue_pending_moves();
     let pack_ready_frame = {
         let unit = logic.host_object(packed).expect("packed");
-        assert_eq!(unit.navigation.pending_move, Some(near));
-        assert!(!unit.navigation.waiting_for_path);
+        assert_eq!(unit.motion.navigation.pending_move, Some(near));
+        assert!(!unit.motion.navigation.waiting_for_path);
         assert!(unit.movement.path.is_empty());
         assert!(unit.movement.target_position.is_none());
         let ds = unit.squad.deploy_style.as_ref().expect("deploy style");
@@ -244,7 +244,7 @@ fn blocked_route_does_not_walk_the_click() {
             ds.state,
             crate::game_logic::host_deploy_style::HostDeployStyleState::Undeploying
         );
-        assert!(ds.ready_frame > logic.frame);
+        assert!(ds.ready_frame > logic.timing.frame);
         ds.ready_frame
     };
     let _ = logic.reissue_pending_moves();
@@ -256,12 +256,12 @@ fn blocked_route_does_not_walk_the_click() {
             crate::game_logic::host_deploy_style::HostDeployStyleState::Undeploying
         );
         assert_eq!(ds.ready_frame, pack_ready_frame);
-        assert_eq!(unit.navigation.pending_move, Some(near));
-        assert!(!unit.navigation.waiting_for_path);
+        assert_eq!(unit.motion.navigation.pending_move, Some(near));
+        assert!(!unit.motion.navigation.waiting_for_path);
         assert!(unit.movement.path.is_empty());
     }
     let pack_done = 2u32;
-    logic.frame = pack_done;
+    logic.timing.frame = pack_done;
     if let Some(unit) = logic.host_object_mut(packed) {
         if let Some(ds) = unit.squad.deploy_style.as_mut() {
             let (_attack, ready) = ds.tick(pack_done);
@@ -271,8 +271,8 @@ fn blocked_route_does_not_walk_the_click() {
     let _ = logic.reissue_pending_moves();
     {
         let unit = logic.host_object(packed).expect("ready");
-        assert!(unit.navigation.pending_move.is_none());
-        assert!(unit.navigation.waiting_for_path);
+        assert!(unit.motion.navigation.pending_move.is_none());
+        assert!(unit.motion.navigation.waiting_for_path);
         assert!(unit.movement.target_position.is_none());
     }
 }
@@ -296,13 +296,13 @@ fn assign_unit_path_rubble_capable_crusher_walks_rubble() {
     }
     let mut tmpl = ThingTemplate::new("Overlord");
     tmpl.add_kind_of(KindOf::Vehicle);
-    logic.templates.insert("Overlord".into(), tmpl);
+    logic.definitions.templates.insert("Overlord".into(), tmpl);
     let id = logic
         .create_object("Overlord", Team::USA, start)
         .expect("overlord");
     if let Some(u) = logic.host_object_mut(id) {
-        u.collision.crusher_level = 2;
-        u.locomotor.locomotor_surfaces = SURFACE_GROUND | SURFACE_RUBBLE;
+        u.motion.collision.crusher_level = 2;
+        u.motion.locomotor.locomotor_surfaces = SURFACE_GROUND | SURFACE_RUBBLE;
         u.movement.max_speed = 20.0;
     }
     assert!(
@@ -331,7 +331,7 @@ fn adjust_destination_refuses_enemy_fixed_occupant() {
         dest,
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     ));
-    car.collision.crushable_level = 1;
+    car.motion.collision.crushable_level = 1;
     car.owner_player_id = Some(1);
     objects.admit(car.id, car);
     g.update_dynamic_obstacles_after_creation_events(
@@ -342,7 +342,7 @@ fn adjust_destination_refuses_enemy_fixed_occupant() {
     for (id, crusher_level) in [(50, 0), (51, 2)] {
         let mut seeker = Object::new(ThingTemplate::new("Seeker"), ObjectId(id), Team::USA);
         seeker.owner_player_id = Some(0);
-        seeker.collision.crusher_level = crusher_level;
+        seeker.motion.collision.crusher_level = crusher_level;
         objects.admit(seeker.id, seeker);
     }
     g.bind_query_occupants(objects.read(), Some(ObjectId(50)));
@@ -415,11 +415,11 @@ fn destroyed_building_stamps_rubble_not_clear() {
     tmpl.add_kind_of(KindOf::Structure);
     let mut factory = Object::new(tmpl, ObjectId(3), Team::USA);
     factory.set_position(Vec3::new(80.0, 0.0, 80.0));
-    factory.selection_radius = 20.0;
-    factory.body_damage_state = BodyDamageType::Rubble;
+    factory.display.selection_radius = 20.0;
+    factory.active_body_ledger.body_damage_state = BodyDamageType::Rubble;
     factory.status.keep_as_rubble = true;
     factory.status.effectively_dead = true;
-    factory.health.current = 0.0;
+    factory.active_body_ledger.health.current = 0.0;
     objects.admit(factory.id, factory);
     sys.apply_structure_static_blocks(
         objects.read(),

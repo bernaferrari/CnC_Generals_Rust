@@ -40,7 +40,7 @@ impl GameLogic {
         // Scrub drift and choose NORMAL before searching. The locomotor alone
         // performs movement; entry contributes only properties and a goal.
         object.scrub_velocity_2d(0.0);
-        if let Some(locomotors) = self.combat_rules.locomotor_definitions.receiving() {
+        if let Some(locomotors) = self.rules.combat_rules.locomotor_definitions.receiving() {
             use crate::game_logic::host_upgrade_module::{
                 HostLocomotorSetKind, apply_locomotor_set_kind_for_surfaces_in,
             };
@@ -64,12 +64,12 @@ impl GameLogic {
         was_landing: bool,
         entry: ChinookFlightEntry,
     ) -> generals_sim::GameLogicResult<()> {
-        if self.motion_rules.enhanced()
+        if self.rules.motion_rules.enhanced()
             && was_landing
             && entry == ChinookFlightEntry::None
-            && let Some(ai) = self.objects.get(&id).and_then(|o| o.chinook_ai.as_ref())
+            && let Some(ai) = self.objects.get(&id).and_then(|o| o.aircraft.chinook_ai.as_ref())
             && ai.flight_status == ChinookFlightStatus::Landing
-            && landing_recheck_due(ai, self.frame, id)
+            && landing_recheck_due(ai, self.timing.frame, id)
         {
             let [x, z, y] = ai.dest;
             self.choose_landing_site(id, Some(Vec3::new(x, y, z)))?;
@@ -89,7 +89,7 @@ impl GameLogic {
             if let Some(obj) = self.objects.get_mut(&id) {
                 let p = obj.get_position();
                 let remaining = obj.contained_units().len() as u32;
-                if let Some(ai) = obj.chinook_ai.as_mut() {
+                if let Some(ai) = obj.aircraft.chinook_ai.as_mut() {
                     ai.pos = [p.x, p.z, p.y];
                     let _ = ai.complete_evacuation(effect, remaining);
                 }
@@ -107,19 +107,19 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         let object = &self.objects[&id];
         let from = object.get_position();
-        let fallback_ground = object.surface.ground_height;
+        let fallback_ground = object.motion.surface.ground_height;
         let radius = object.geometry_info().bounding_circle_radius();
 
         let landing_surface = |pos: Vec3| {
             let view = crate::game_logic::game_logic::FlightTerrainView {
                 grid: &self.pathfinding_system.grid,
-                logical: Some(self.world_services.terrain().as_ref()),
-                terrain: self.terrain.as_ref(),
+                logical: Some(self.services.world_services.terrain().as_ref()),
+                terrain: self.battle.terrain.as_ref(),
             };
             let ground = view.raw_ground(pos, fallback_ground);
             view.support_below(pos, ground, true)
         };
-        let enhanced = self.motion_rules.enhanced();
+        let enhanced = self.rules.motion_rules.enhanced();
         // A reservation is already in world coordinates. Only initial planning
         // needs the support under the cabin and the authored search.
         let (seed, found) = match recheck {
@@ -130,12 +130,12 @@ impl GameLogic {
             }
         };
         let selected = if let Some(found) = found.or(enhanced.then_some(seed)) {
-            let ground_owner = self.world_services.terrain();
+            let ground_owner = self.services.world_services.terrain();
             let ground = crate::read_or_recover(ground_owner);
             let source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground.geometry(),
-                self.map_load.map_loaded,
-                self.terrain.as_ref(),
+                self.scenario.map_load.map_loaded,
+                self.battle.terrain.as_ref(),
                 &self.pathfinding_system.grid,
             );
             if enhanced {
@@ -166,7 +166,7 @@ impl GameLogic {
             from
         };
         if let Some(object) = self.objects.get_mut(&id) {
-            if let Some(ai) = object.chinook_ai.as_mut() {
+            if let Some(ai) = object.aircraft.chinook_ai.as_mut() {
                 ai.pad_search_applied = selected.is_some();
                 ai.dest = [dest.x, dest.z, dest.y];
             }

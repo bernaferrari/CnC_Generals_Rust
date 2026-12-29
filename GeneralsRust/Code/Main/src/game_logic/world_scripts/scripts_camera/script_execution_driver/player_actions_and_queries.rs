@@ -10,7 +10,7 @@ impl HostScriptExecutionDriver<'_> {
         match self.query_script_player_id(raw, current_player) {
             Some(id) => ScriptOwnerQuery::Present(
                 self.world
-                    .players
+                    .roster.players
                     .get(&id)
                     .map(|player| player.map_side.map_player_name.clone()),
             ),
@@ -36,7 +36,7 @@ impl HostScriptExecutionDriver<'_> {
         // list's ordinal, not the side dictionary's player-name key.
         let player = u32::try_from(side_index)
             .ok()
-            .and_then(|id| self.world.players.get(&id));
+            .and_then(|id| self.world.roster.players.get(&id));
         ScriptOwnerQuery::Present(player.map(|player| player.map_side.map_player_name.clone()))
     }
 
@@ -53,7 +53,7 @@ impl HostScriptExecutionDriver<'_> {
             }
         }
         let difficulty = self.world.authored_script_player_id(player)
-            .and_then(|id| self.world.ai_manager.ai_difficulty(id));
+            .and_then(|id| self.world.behavior.ai_manager.ai_difficulty(id));
         let result = difficulty.map_or(ScriptOwnerQuery::Missing, |difficulty| {
             ScriptOwnerQuery::Present(ScriptDifficulty::from(difficulty))
         });
@@ -64,8 +64,8 @@ impl HostScriptExecutionDriver<'_> {
     pub(super) fn drive_local_victory_state(
         &self,
     ) -> generals_sim::scripting::world::ScriptOwnerQuery<(bool, bool, bool)> {
-        let victory = &self.world.victory.victory_conditions;
-        let players = &self.world.players;
+        let victory = &self.world.scenario.victory.victory_conditions;
+        let players = &self.world.roster.players;
         let local = self.world.local_player_id();
         let (won, lost) =
             crate::game_logic::victory_conditions::host_local_alliance_result(victory, players, local);
@@ -88,7 +88,7 @@ impl HostScriptExecutionDriver<'_> {
         let destination = self.query_script_player_id(destination, current);
         let source = self.query_script_player_id(source, current);
         if let Some((source, destination)) = source.zip(destination)
-            && let Some(player) = self.world.players.get_mut(&source)
+            && let Some(player) = self.world.roster.players.get_mut(&source)
         {
             player.set_map_relationship(destination, relationship);
             // The next path query in this script walk must see the new relation.
@@ -103,7 +103,7 @@ impl HostScriptExecutionDriver<'_> {
         current_player: Option<&str>,
     ) -> Option<generals_sim::GameLogicResult<()>> {
         if let Some(id) = current_player.and_then(|name| self.world.authored_script_player_id(name)) {
-            self.world.ai_manager.build_specific_ai_building(id, template);
+            self.world.behavior.ai_manager.build_specific_ai_building(id, template);
         }
         Some(Ok(()))
     }
@@ -125,7 +125,7 @@ impl HostScriptExecutionDriver<'_> {
         current: Option<&str>,
     ) -> Option<generals_sim::GameLogicResult<()>> {
         if let Some(id) = self.query_script_player_id(player, current)
-            && let Some(player) = self.world.players.get_mut(&id)
+            && let Some(player) = self.world.roster.players.get_mut(&id)
         {
             player.list_in_score_screen = false;
         }
@@ -208,7 +208,7 @@ impl HostScriptExecutionDriver<'_> {
     pub(super) fn drive_player_discovered_by(&self, owner: u32, viewer: u32) -> ScriptOwnerQuery<bool> {
         let shroud = self
             .world
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .expect("owned player discovery visibility");
@@ -254,7 +254,7 @@ impl HostScriptExecutionDriver<'_> {
     ) -> ScriptOwnerQuery<(u32, bool)> {
         let Some(player) = self
             .query_condition_player_id(player, mask, current_player)
-            .and_then(|id| self.world.players.get(&id))
+            .and_then(|id| self.world.roster.players.get(&id))
         else {
             return ScriptOwnerQuery::Missing;
         };
@@ -281,12 +281,12 @@ impl HostScriptExecutionDriver<'_> {
         };
         match request {
             ScriptPlayerConstructionRequest::Units { enabled, .. } => {
-                if let Some(player) = self.world.players.get_mut(&player_id) {
+                if let Some(player) = self.world.roster.players.get_mut(&player_id) {
                     player.set_can_build_units(*enabled);
                 }
             }
             ScriptPlayerConstructionRequest::Base { enabled, .. } => {
-                if let Some(player) = self.world.players.get_mut(&player_id) {
+                if let Some(player) = self.world.roster.players.get_mut(&player_id) {
                     player.set_can_build_base(*enabled);
                 }
             }
@@ -308,17 +308,17 @@ impl HostScriptExecutionDriver<'_> {
         current_player: Option<&str>,
     ) -> ScriptOwnerQuery<(usize, Option<ScienceType>)> {
         let Some(id) = self.query_condition_player_id(player, player_mask, current_player)
-            .filter(|id| self.world.players.contains_key(id)) else {
+            .filter(|id| self.world.roster.players.contains_key(id)) else {
             return ScriptOwnerQuery::Missing;
         };
-        let science = self.world.object_content.receiving_module_content.as_ref()
+        let science = self.world.definitions.object_content.receiving_module_content.as_ref()
             .and_then(|content| content.science_facts_ref().science(science));
         ScriptOwnerQuery::Present((id as usize, science))
     }
 
     pub(super) fn drive_player_can_purchase_science(&self, player: u32, science: &str) -> ScriptOwnerQuery<bool> {
         let Some((player, content)) = self.world.get_player(player)
-            .zip(self.world.object_content.receiving_module_content.as_ref()) else {
+            .zip(self.world.definitions.object_content.receiving_module_content.as_ref()) else {
             return ScriptOwnerQuery::Missing;
         };
         ScriptOwnerQuery::Present(player.science_purchase_cost_with_facts(
@@ -410,7 +410,7 @@ impl HostScriptExecutionDriver<'_> {
         let Some(id) = self.script_player_id(token, current_player) else {
             return Some(Ok(()));
         };
-        let Some(player) = self.world.players.get_mut(&id) else {
+        let Some(player) = self.world.roster.players.get_mut(&id) else {
             return Some(Ok(()));
         };
         let current = player.rank_level.max(1);
@@ -431,7 +431,7 @@ impl HostScriptExecutionDriver<'_> {
         if let Action::SetRank(requested) = action {
             let count = self
                 .world
-                .world_services
+                .services.world_services
                 .common()
                 .ini
                 .gameplay_defs
@@ -508,7 +508,7 @@ impl HostScriptExecutionDriver<'_> {
         current_player: Option<&str>,
     ) -> ScriptOwnerQuery<u32> {
         self.query_condition_player_id(player, mask, current_player)
-            .filter(|id| self.world.players.contains_key(id))
+            .filter(|id| self.world.roster.players.contains_key(id))
             .map_or(ScriptOwnerQuery::Missing, ScriptOwnerQuery::Present)
     }
 
@@ -519,7 +519,7 @@ impl HostScriptExecutionDriver<'_> {
 
         let player = self.world.get_player(player_id)?;
         if let Some(identity) = self.world.player_template_identity(player_id) {
-            let template = identity.resolve_in(self.world.player_setup.player_template_definitions.as_ref()?)?;
+            let template = identity.resolve_in(self.world.definitions.player_setup.player_template_definitions.as_ref()?)?;
             return Some(template.get_side());
         }
         Some(if player.is_observer {
@@ -564,9 +564,9 @@ impl HostScriptExecutionDriver<'_> {
                     .apply_owned_script_base_defense(player, structure, flank);
             }
             ScriptAiPlayerRequest::FireSpecialPower { player, power } => {
-                let mut manager = std::mem::take(&mut self.world.ai_manager);
+                let mut manager = std::mem::take(&mut self.world.behavior.ai_manager);
                 manager.fire_skirmish_special_power_at_most_cost(self.world, player, power);
-                self.world.ai_manager = manager;
+                self.world.behavior.ai_manager = manager;
             }
             ScriptAiPlayerRequest::BuildTeam { team } => {
                 self.world.apply_owned_script_team_build_with_effects(
@@ -594,7 +594,7 @@ impl HostScriptExecutionDriver<'_> {
                     .world
                     .host_player_id_for_script_token(player)
                     .filter(|id| {
-                        self.world.ai_manager.ai_players.get(id)
+                        self.world.behavior.ai_manager.ai_players.get(id)
                             .is_some_and(|ai| ai.ordinary_timing.is_some())
                     });
                 if let Some(id) = ordinary {
@@ -623,7 +623,7 @@ impl HostScriptExecutionDriver<'_> {
                 script_skillset,
             } => {
                 if let Some(pid) = self.world.host_player_id_for_script_token(player) {
-                    if let Some(ai) = self.world.ai_manager.ai_players.get_mut(&pid) {
+                    if let Some(ai) = self.world.behavior.ai_manager.ai_players.get_mut(&pid) {
                         // CPP doAffectPlayerSkillset decrements exactly once.
                         ai.select_skillset(script_skillset - 1);
                     }
@@ -631,7 +631,7 @@ impl HostScriptExecutionDriver<'_> {
             }
             ScriptAiPlayerRequest::SetTeamDelay { player, seconds } => {
                 if let Some(pid) = self.world.host_player_id_for_script_token(player) {
-                    if let Some(ai) = self.world.ai_manager.ai_players.get_mut(&pid) {
+                    if let Some(ai) = self.world.behavior.ai_manager.ai_players.get_mut(&pid) {
                         ai.set_team_delay_seconds(seconds);
                     }
                 }
@@ -655,7 +655,7 @@ impl HostScriptExecutionDriver<'_> {
         let census = match scope {
             ScriptPlayerCensusScope::MoneyAndPower => self.world.owned_host_player_economy_for(id),
             ScriptPlayerCensusScope::ObjectCounts => self.world.owned_script_building_census_for(id),
-            ScriptPlayerCensusScope::TemplateCounts => self.world.players.get(&id).map(|_| Default::default()),
+            ScriptPlayerCensusScope::TemplateCounts => self.world.roster.players.get(&id).map(|_| Default::default()),
         };
         match census {
             Some(census) => ScriptOwnerQuery::Present((id as i32, census)),
@@ -671,7 +671,7 @@ impl HostScriptExecutionDriver<'_> {
     ) -> ScriptOwnerQuery<Option<i32>> {
         let templates: Vec<_> = templates
             .iter()
-            .filter_map(|name| self.world.templates.get(name))
+            .filter_map(|name| self.world.definitions.templates.get(name))
             .collect();
         if templates.is_empty() {
             return ScriptOwnerQuery::Present(None);
@@ -694,7 +694,7 @@ impl HostScriptExecutionDriver<'_> {
     ) -> ScriptOwnerQuery<bool> {
         let Some(player) = self
             .script_player_id(player, current_player)
-            .filter(|id| self.world.players.contains_key(id))
+            .filter(|id| self.world.roster.players.contains_key(id))
         else {
             return ScriptOwnerQuery::Missing;
         };
@@ -719,7 +719,7 @@ impl HostScriptExecutionDriver<'_> {
     ) -> ScriptOwnerQuery<(u32, bool)> {
         let Some(player) = self
             .query_condition_player_id(token, player_mask, current_player)
-            .filter(|id| self.world.players.contains_key(id))
+            .filter(|id| self.world.roster.players.contains_key(id))
         else {
             return ScriptOwnerQuery::Missing;
         };
@@ -730,17 +730,17 @@ impl HostScriptExecutionDriver<'_> {
                 // findSupplyCenter, after the script condition cache admits this query.
                 self.world.query_owned_ai_enemy(player);
                 self.world
-                    .ai_manager
+                    .behavior.ai_manager
                     .ai_players
                     .get(&player)
                     .is_none_or(|ai| ai.is_supply_source_safe(self.world, minimum_cash))
             }
             ScriptSupplyQuery::Attacked => {
-                let Some(mut ai) = self.world.ai_manager.ai_players.remove(&player) else {
+                let Some(mut ai) = self.world.behavior.ai_manager.ai_players.remove(&player) else {
                     return ScriptOwnerQuery::Present((player_mask, false));
                 };
                 let attacked = ai.is_supply_source_attacked(self.world);
-                self.world.ai_manager.ai_players.insert(player, ai);
+                self.world.behavior.ai_manager.ai_players.insert(player, ai);
                 attacked
             }
         };
@@ -770,8 +770,8 @@ impl HostScriptExecutionDriver<'_> {
         // becomes the sequential current player. Human/absent owners are final.
         ScriptOwnerQuery::Present(
             player
-                .filter(|id| self.world.ai_manager.ai_players.contains_key(id))
-                .and_then(|id| self.world.players.get(&id))
+                .filter(|id| self.world.behavior.ai_manager.ai_players.contains_key(id))
+                .and_then(|id| self.world.roster.players.get(&id))
                 .map(|player| Self::player_script_name(player).to_string()),
         )
     }

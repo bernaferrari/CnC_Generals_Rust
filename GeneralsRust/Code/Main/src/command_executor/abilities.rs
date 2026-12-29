@@ -37,7 +37,7 @@ impl CommandExecutor<'_> {
         let Some(target) = self.game_logic.approach_target(ability) else {
             return Ok(CommandResult::InvalidTarget);
         };
-        let (goal, radius, target_id) = (target.get_position(), target.selection_radius, target.id);
+        let (goal, radius, target_id) = (target.get_position(), target.display.selection_radius, target.id);
         let mut accepted = Vec::new();
         for &id in units {
             if !self.game_logic.approach_actor(id, ability) {
@@ -50,7 +50,7 @@ impl CommandExecutor<'_> {
                         crate::game_logic::host_hero_abilities::snipe_in_killpilot_range(
                             range,
                             unit.get_position(),
-                            unit.selection_radius,
+                            unit.display.selection_radius,
                             goal,
                             radius,
                         )
@@ -176,7 +176,7 @@ impl CommandExecutor<'_> {
             let Some(power) = self
                 .game_logic
                 .host_object(unit_id)
-                .and_then(|unit| unit.thing().template.capture_power.special_power_type())
+                .and_then(|unit| unit.thing().template.capture.power.special_power_type())
             else {
                 continue;
             };

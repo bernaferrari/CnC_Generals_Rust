@@ -203,22 +203,22 @@ impl CnCGameEngine {
     /// the area selection.
     pub(in crate::cnc_game_engine) fn cancel_area_select_from_control_bar(&mut self) {
         if self
-            .pending_structure_placement
+            .orders.pending_structure_placement
             .as_ref()
             .is_some_and(|p| p.anchor.is_some())
         {
             self.clear_structure_placement_anchor();
         }
-        self.is_dragging = false;
-        self.planned_orders.editing = false;
-        self.last_click_time = None;
-        self.last_click_position = None;
-        self.selection_start = None;
-        self.selection_start_screen = None;
-        self.left_click_release_behavior = LeftMouseReleaseBehavior::Selection;
+        self.selection.is_dragging = false;
+        self.orders.planned_orders.editing = false;
+        self.pointer.last_click_time = None;
+        self.pointer.last_click_position = None;
+        self.selection.selection_start = None;
+        self.selection.selection_start_screen = None;
+        self.pointer.left_click_release_behavior = LeftMouseReleaseBehavior::Selection;
         #[cfg(feature = "game_client")]
         {
-            self.game_client
+            self.control.game_client
                 .in_game_ui_subsystem_mut()
                 .expect("receiving InGameUI initialized")
                 .set_selecting(false);
@@ -234,17 +234,17 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn host_quit_menu_blocks_world_selection(&self) -> bool {
-        if self.quit_menu_host_active {
+        if self.pause.quit_menu_host_active {
             return true;
         }
         #[cfg(feature = "game_client")]
         {
             return self
-                .game_client
+                .control.game_client
                 .in_game_ui_subsystem()
                 .expect("receiving InGameUI initialized")
                 .is_quit_menu_visible()
-                || self.game_client.quit_menu_visible();
+                || self.control.game_client.quit_menu_visible();
         }
         #[cfg(not(feature = "game_client"))]
         {
@@ -254,27 +254,27 @@ impl CnCGameEngine {
 
     /// C++ `SelectionXlat.cpp:953-961` RMB-down click-vs-scroll samples.
     pub(in crate::cnc_game_engine) fn note_rmb_deselect_anchor(&mut self) {
-        self.rmb_deselect_down_at = Some(self.host_input_at.unwrap_or_else(Instant::now));
-        self.rmb_deselect_down_screen = Some(self.mouse_position);
-        self.rmb_deselect_down_camera = Some(self.game_logic.session_view.camera.camera_position);
+        self.pointer.rmb_deselect_down_at = Some(self.pointer.host_input_at.unwrap_or_else(Instant::now));
+        self.pointer.rmb_deselect_down_screen = Some(self.pointer.mouse_position);
+        self.pointer.rmb_deselect_down_camera = Some(self.game_logic.view.session_view.camera.camera_position);
     }
 
     /// C++ `SelectionXlat.cpp:982-1000`: pixel + time + camera 3D gates.
     pub(in crate::cnc_game_engine) fn rmb_release_is_deselect_click(&self) -> bool {
         let elapsed_ms = self
-            .rmb_deselect_down_at
-            .map(|started| self.host_input_at.unwrap_or_else(Instant::now).saturating_duration_since(started).as_millis())
+            .pointer.rmb_deselect_down_at
+            .map(|started| self.pointer.host_input_at.unwrap_or_else(Instant::now).saturating_duration_since(started).as_millis())
             .unwrap_or(u128::MAX);
         let camera_delta = self
-            .rmb_deselect_down_camera
-            .map(|down| (self.game_logic.session_view.camera.camera_position - down).length())
+            .pointer.rmb_deselect_down_camera
+            .map(|down| (self.game_logic.view.session_view.camera.camera_position - down).length())
             .unwrap_or(f32::MAX);
         right_release_with_threshold(
-            self.rmb_deselect_down_screen,
-            self.mouse_position,
+            self.pointer.rmb_deselect_down_screen,
+            self.pointer.mouse_position,
             elapsed_ms,
             camera_delta,
-            self.modern_camera_enabled() && self.use_alternate_mouse,
+            self.modern_camera_enabled() && self.pointer.use_alternate_mouse,
             self.drag_threshold(),
         )
     }
@@ -282,11 +282,11 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn marquee_mode(&self) -> MarqueeMode {
         if !self.modern_camera_enabled() {
             MarqueeMode::Classic
-        } else if self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) {
+        } else if self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Shift)) {
             MarqueeMode::Add
-        } else if self.use_alternate_mouse
-            && self.keys_pressed.contains(&Key::Named(NamedKey::Control))
-            && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
+        } else if self.pointer.use_alternate_mouse
+            && self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Control))
+            && !self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Alt))
         {
             MarqueeMode::Remove
         } else {
@@ -295,25 +295,25 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn host_is_selecting(&self) -> bool {
-        self.is_dragging
-            && !self.planned_orders.editing
-            && self.pending_structure_placement.is_none()
+        self.selection.is_dragging
+            && !self.orders.planned_orders.editing
+            && self.orders.pending_structure_placement.is_none()
             && matches!(
-                self.left_click_release_behavior,
+                self.pointer.left_click_release_behavior,
                 LeftMouseReleaseBehavior::SelectionDragHint
                     | LeftMouseReleaseBehavior::ContextCommandDragHint
             )
     }
 
     pub(in crate::cnc_game_engine) fn update_area_selection_from_cursor(&mut self) {
-        if self.is_dragging
-            && self.pending_structure_placement.is_none()
-            && let Some(anchor) = self.selection_start_screen
+        if self.selection.is_dragging
+            && self.orders.pending_structure_placement.is_none()
+            && let Some(anchor) = self.selection.selection_start_screen
         {
-            self.left_click_release_behavior = track_area_with_threshold(
-                self.left_click_release_behavior,
+            self.pointer.left_click_release_behavior = track_area_with_threshold(
+                self.pointer.left_click_release_behavior,
                 anchor,
-                self.mouse_position,
+                self.pointer.mouse_position,
                 if self.modern_camera_enabled() {
                     self.drag_threshold()
                 } else {
@@ -328,7 +328,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         {
             let selecting = self.host_is_selecting();
-            self.game_client
+            self.control.game_client
                 .in_game_ui_subsystem_mut()
                 .expect("receiving InGameUI initialized")
                 .set_selecting(selecting);
@@ -336,14 +336,14 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn apply_structure_placement_angle(&mut self, angle: f32) {
-        if let Some(pending) = self.pending_structure_placement.as_mut() {
+        if let Some(pending) = self.orders.pending_structure_placement.as_mut() {
             pending.facing = angle;
         }
         self.game_hud_mut()
             .construction_panel
             .set_structure_placement_facing(angle);
         #[cfg(feature = "game_client")]
-        if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+        if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             ui.set_placement_angle(angle);
         }
     }
@@ -355,13 +355,13 @@ impl CnCGameEngine {
         let (view_w, view_h) = self.tactical_viewport_size();
         let (world_min, world_max) = self.presentation_world_bounds();
         let world_env = self
-            .render_pipeline
+            .render.render_pipeline
             .presentation_frame()
             .or(self.last_presentation_frame.as_deref())
             .map(|frame| &frame.world_env);
         unproject_mouse_ray(
             self.displayed_view_matrix(),
-            self.game_logic.session_view.camera.projection_matrix,
+            self.game_logic.view.session_view.camera.projection_matrix,
             self.tactical_pointer(screen),
             view_w,
             view_h,
@@ -377,7 +377,7 @@ impl CnCGameEngine {
     /// place source. Dead/sold/missing builder cancels instead of anchoring.
     fn pending_place_builder_is_gone(&self) -> bool {
         let Some(id) = self
-            .pending_structure_placement
+            .orders.pending_structure_placement
             .as_ref()
             .and_then(|pending| pending.source)
         else {
@@ -391,7 +391,7 @@ impl CnCGameEngine {
 
     pub(in crate::cnc_game_engine) fn build_grid_mode(&self) -> i32 {
         #[cfg(gpui_menu_native)]
-        if self.control_bar.native_hud() {
+        if self.control.control_bar.native_hud() {
             return self.modern_setting("ModernBuildGrid", 0);
         }
         0
@@ -402,7 +402,7 @@ impl CnCGameEngine {
             return point;
         }
         let sites = self
-            .pending_structure_placement
+            .orders.pending_structure_placement
             .as_ref()
             .map_or([None; 2], |p| p.grid_sites);
         let mut snapped = Self::aligned_grid_point(point, sites);
@@ -487,7 +487,7 @@ impl CnCGameEngine {
     ) -> Vec3 {
         let origin = placement_ground_point(
             anchor,
-            self.mouse_world_position,
+            self.pointer.mouse_world_position,
             self.modern_camera_enabled(),
             |screen| self.screen_to_terrain(screen),
         );
@@ -497,22 +497,22 @@ impl CnCGameEngine {
     /// C++ PlaceEventTranslator RAW_MOUSE_POSITION: `setPlacementEnd` after 5px.
     pub(in crate::cnc_game_engine) fn update_anchored_placement_from_cursor(&mut self) {
         let Some(anchor) = self
-            .pending_structure_placement
+            .orders.pending_structure_placement
             .as_ref()
             .and_then(|pending| pending.anchor)
         else {
             return;
         };
-        if !self.is_dragging
+        if !self.selection.is_dragging
             || self
-                .pending_structure_placement
+                .orders.pending_structure_placement
                 .as_ref()
                 .is_some_and(|p| p.row_drag)
         {
             return;
         }
-        let dx = self.mouse_position.0 - anchor.screen.0;
-        let dy = self.mouse_position.1 - anchor.screen.1;
+        let dx = self.pointer.mouse_position.0 - anchor.screen.0;
+        let dy = self.pointer.mouse_position.1 - anchor.screen.1;
         if !placement_screen_drag_exceeds_threshold(dx, dy) {
             return;
         }
@@ -524,7 +524,7 @@ impl CnCGameEngine {
         } else {
             self.placement_origin(Some(anchor))
         };
-        let end_world = self.mouse_world_position;
+        let end_world = self.pointer.mouse_world_position;
         let wdx = end_world.x - start_world.x;
         let wdz = end_world.z - start_world.z;
         if wdx.abs() <= f32::EPSILON && wdz.abs() <= f32::EPSILON {
@@ -535,11 +535,11 @@ impl CnCGameEngine {
 
     fn mirror_structure_placement_end(&mut self) {
         #[cfg(feature = "game_client")]
-        if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+        if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             ui.set_placement_end(Some(
                 game_client::message_stream::game_message::ICoord2D::new(
-                    self.mouse_position.0 as i32,
-                    self.mouse_position.1 as i32,
+                    self.pointer.mouse_position.0 as i32,
+                    self.pointer.mouse_position.1 as i32,
                 ),
             ));
         }
@@ -549,13 +549,13 @@ impl CnCGameEngine {
         if !self.lookat_input_enabled() {
             return;
         }
-        self.is_dragging = true;
-        self.selection_start = Some(self.mouse_world_position);
-        self.selection_start_screen = Some(self.mouse_position);
-        self.left_click_release_behavior = LeftMouseReleaseBehavior::Selection;
-        let mouse_pos = self.mouse_world_position;
-        self.planned_orders.editing = self.planning_gesture_enabled();
-        if self.planned_orders.editing {
+        self.selection.is_dragging = true;
+        self.selection.selection_start = Some(self.pointer.mouse_world_position);
+        self.selection.selection_start_screen = Some(self.pointer.mouse_position);
+        self.pointer.left_click_release_behavior = LeftMouseReleaseBehavior::Selection;
+        let mouse_pos = self.pointer.mouse_world_position;
+        self.orders.planned_orders.editing = self.planning_gesture_enabled();
+        if self.orders.planned_orders.editing {
             return;
         }
 
@@ -563,33 +563,33 @@ impl CnCGameEngine {
         // PlaceEventTranslator 30, GUICommandTranslator 40, SelectionTranslator
         // 50, CommandTranslator 70.  Both Place and GUI own LMB in every
         // mouse layout and must outrank a stale double-click selection.
-        if self.pending_structure_placement.is_some() {
+        if self.orders.pending_structure_placement.is_some() {
             let row_drag = self.modern_shift_order() && self.row_gesture_available();
             if self.pending_place_builder_is_gone() {
                 self.cancel_structure_placement_from_ui();
-            } else if let Some(pending) = self.pending_structure_placement.as_mut() {
+            } else if let Some(pending) = self.orders.pending_structure_placement.as_mut() {
                 pending.row_drag = row_drag;
                 pending.anchor = Some(StructurePlacementAnchor {
-                    screen: self.mouse_position,
+                    screen: self.pointer.mouse_position,
                     world: mouse_pos,
                 });
                 #[cfg(feature = "game_client")]
-                if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+                if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
                     ui.set_placement_start(Some(
                         game_client::message_stream::game_message::ICoord2D::new(
-                            self.mouse_position.0 as i32,
-                            self.mouse_position.1 as i32,
+                            self.pointer.mouse_position.0 as i32,
+                            self.pointer.mouse_position.1 as i32,
                         ),
                     ));
                 }
                 return;
             }
         }
-        if self.pending_map_command.is_some() {
+        if self.orders.pending_map_command.is_some() {
             // C++ CommandXlat issueMoveToLocationCommand / evaluateContextCommand:
             // waypoint mode (Alt or sticky) outranks any armed GUI command.
             let waypoint =
-                self.sticky_waypoint_mode || self.keys_pressed.contains(&Key::Named(NamedKey::Alt));
+                self.orders.sticky_waypoint_mode || self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Alt));
             if waypoint {
                 let selected = self.ui_selected_ids(self.current_player_id);
                 if !selected.is_empty() {
@@ -608,23 +608,23 @@ impl CnCGameEngine {
                         },
                     });
                 }
-                self.left_click_release_behavior = LeftMouseReleaseBehavior::Suppress;
+                self.pointer.left_click_release_behavior = LeftMouseReleaseBehavior::Suppress;
                 return;
             }
             let target = self.find_object_at_cursor(false);
             self.commit_pending_map_command(mouse_pos, target);
-            self.left_click_release_behavior = LeftMouseReleaseBehavior::Suppress;
+            self.pointer.left_click_release_behavior = LeftMouseReleaseBehavior::Suppress;
             return;
         }
 
         // C++ Mouse.cpp:209-214 — OS double-click (GetDoubleClickTime + SM_CXDOUBLECLK).
-        let now = self.host_input_at.unwrap_or_else(Instant::now);
+        let now = self.pointer.host_input_at.unwrap_or_else(Instant::now);
         let is_double_click = if let (Some(last_time), Some(last_screen)) =
-            (self.last_click_time, self.last_click_position)
+            (self.pointer.last_click_time, self.pointer.last_click_position)
         {
             let time_delta = now.duration_since(last_time).as_millis();
-            let dx = self.mouse_position.0 - last_screen.0;
-            let dy = self.mouse_position.1 - last_screen.1;
+            let dx = self.pointer.mouse_position.0 - last_screen.0;
+            let dy = self.pointer.mouse_position.1 - last_screen.1;
             is_os_style_double_click(
                 time_delta,
                 dx,
@@ -636,47 +636,47 @@ impl CnCGameEngine {
             false
         };
 
-        self.last_click_time = Some(now);
-        self.last_click_position = Some(self.mouse_position);
+        self.pointer.last_click_time = Some(now);
+        self.pointer.last_click_position = Some(self.pointer.mouse_position);
 
-        let ctrl_down = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
-        let alt_down = self.keys_pressed.contains(&Key::Named(NamedKey::Alt));
+        let ctrl_down = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Control));
+        let alt_down = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Alt));
 
         if is_double_click && !ctrl_down {
             // C++ SelectionXlat.cpp:453-521 DESTROYs LEFT_DOUBLE_CLICK only when
             // the pick is mass-selectable and locally controlled. Otherwise
             // KEEP_MESSAGE so CommandXlat.cpp:3698-3713 can issue DoGuardPosition
             // (enemy, building, or terrain) when UseDoubleClickAttackMove is on.
-            let picked = self.host_pick_selection_at_screen(self.mouse_position);
+            let picked = self.host_pick_selection_at_screen(self.pointer.mouse_position);
             if let Some(object_id) = picked {
                 if self.presentation_double_click_consumes(object_id) {
                     self.select_similar_units_for_double_click(object_id, alt_down);
-                    self.left_click_release_behavior = LeftMouseReleaseBehavior::Suppress;
+                    self.pointer.left_click_release_behavior = LeftMouseReleaseBehavior::Suppress;
                     return;
                 }
             }
             if self.host_try_double_click_guard_command(false) {
-                self.left_click_release_behavior = LeftMouseReleaseBehavior::Suppress;
+                self.pointer.left_click_release_behavior = LeftMouseReleaseBehavior::Suppress;
                 return;
             }
         }
 
         let had_selection = !self.ui_selected_ids(self.current_player_id).is_empty();
-        if !self.use_alternate_mouse && ctrl_down && had_selection {
+        if !self.pointer.use_alternate_mouse && ctrl_down && had_selection {
             // Classic layout: CommandXlat consumes Ctrl+LMB as force attack.
             // Alternate layout leaves force attack on its RMB context route.
             let target = self.find_object_at_cursor(false);
             self.issue_force_attack_from_left_click(mouse_pos, target);
-            self.left_click_release_behavior = LeftMouseReleaseBehavior::Suppress;
+            self.pointer.left_click_release_behavior = LeftMouseReleaseBehavior::Suppress;
             return;
         }
 
-        if !self.use_alternate_mouse && had_selection {
+        if !self.pointer.use_alternate_mouse && had_selection {
             // In C++'s classic layout, LMB first gives CommandXlat an
             // opportunity to issue a context command.  Defer until release so
             // a box drag remains SelectionXlat-owned and SelectionInfo tests
             // the released region for a locally selectable Shift target.
-            self.left_click_release_behavior = LeftMouseReleaseBehavior::ContextCommand;
+            self.pointer.left_click_release_behavior = LeftMouseReleaseBehavior::ContextCommand;
             return;
         }
 
@@ -705,8 +705,8 @@ impl CnCGameEngine {
         // C++ SelectionXlat.cpp:734-739 always posts MSG_CREATE_SELECTED_GROUP.
         // host_set_selection skips another admitted selection when residuals
         // already match, so re-click must still pickAndPlay VoiceSelect.
-        let replay_voice = self.selected_objects.as_slice() == [object_id]
-            && self.host_match_selected_ids.as_deref() == Some(&[object_id][..]);
+        let replay_voice = self.selection.selected_objects.as_slice() == [object_id]
+            && self.local.selected_ids.as_deref() == Some(&[object_id][..]);
         // Selection residual via host_set_selection.
         self.host_set_selection(self.current_player_id, vec![object_id]);
         if replay_voice {
@@ -714,7 +714,7 @@ impl CnCGameEngine {
                 .queue_create_selected_group_voice(&[object_id]);
         }
         // C++ SelectionXlat.cpp:704-705: successful LMB select resets last group.
-        self.last_control_group_select = None;
+        self.selection.last_control_group_select = None;
         self.play_sound_effect(SoundType::Select);
     }
 
@@ -777,7 +777,7 @@ impl CnCGameEngine {
             self.host_set_selection(self.current_player_id, selection);
         }
         // C++ SelectionXlat.cpp:704-705 after DESTROY_MESSAGE LMB select.
-        self.last_control_group_select = None;
+        self.selection.last_control_group_select = None;
         self.play_sound_effect(SoundType::Select);
     }
 
@@ -832,13 +832,13 @@ impl CnCGameEngine {
         // C++ Mouse.cpp promotes right MBS_DoubleClick from the OS, so the
         // gate is the OS double-click time plus the SM_CXDOUBLECLK screen
         // slop — not a 10-world-unit pad (matches the LMB residual path).
-        let now = self.host_input_at.unwrap_or_else(Instant::now);
+        let now = self.pointer.host_input_at.unwrap_or_else(Instant::now);
         let is_double = if let (Some(last_time), Some(last_screen)) =
-            (self.last_right_click_time, self.last_right_click_screen)
+            (self.pointer.last_right_click_time, self.pointer.last_right_click_screen)
         {
             let time_delta = now.duration_since(last_time).as_millis();
-            let dx = self.mouse_position.0 - last_screen.0;
-            let dy = self.mouse_position.1 - last_screen.1;
+            let dx = self.pointer.mouse_position.0 - last_screen.0;
+            let dy = self.pointer.mouse_position.1 - last_screen.1;
             is_os_style_double_click(
                 time_delta,
                 dx,
@@ -849,8 +849,8 @@ impl CnCGameEngine {
         } else {
             false
         };
-        self.last_right_click_time = Some(now);
-        self.last_right_click_screen = Some(self.mouse_position);
+        self.pointer.last_right_click_time = Some(now);
+        self.pointer.last_right_click_screen = Some(self.pointer.mouse_position);
         is_double
     }
 
@@ -875,14 +875,14 @@ impl CnCGameEngine {
     /// C++ CommandXlat.cpp:3635-3713 double-click attack-move → MSG_DO_GUARD_POSITION.
     fn host_try_double_click_guard_command(&mut self, right_click: bool) -> bool {
         let double_click_attack_move =
-            game_engine::common::global_data::read().double_click_attack_move;
+            game_engine::common::global_data::read().controls.double_click_attack_move;
         if !double_click_attack_move {
             return false;
         }
         let should_issue_guard = if right_click {
-            self.use_alternate_mouse
+            self.pointer.use_alternate_mouse
         } else {
-            !self.use_alternate_mouse
+            !self.pointer.use_alternate_mouse
         };
         if !should_issue_guard {
             return false;
@@ -892,7 +892,7 @@ impl CnCGameEngine {
         if !selected.is_empty() {
             self.host_admit_user_command(crate::command_system::GameCommand {
                 command_type: crate::command_system::CommandType::Guard {
-                    target: crate::command_system::GuardTarget::Position(self.mouse_world_position),
+                    target: crate::command_system::GuardTarget::Position(self.pointer.mouse_world_position),
                     mode: crate::game_logic::GuardMode::Normal,
                 },
                 player_id: self.current_player_id,
@@ -907,13 +907,13 @@ impl CnCGameEngine {
             });
         }
         #[cfg(feature = "game_client")]
-        self.game_client
+        self.control.game_client
             .in_game_ui_subsystem_mut()
             .expect("receiving InGameUI initialized")
             .trigger_double_click_attack_move_guard_hint((
-                self.mouse_world_position.x,
-                self.mouse_world_position.z,
-                self.mouse_world_position.y,
+                self.pointer.mouse_world_position.x,
+                self.pointer.mouse_world_position.z,
+                self.pointer.mouse_world_position.y,
             ));
         true
     }
@@ -981,7 +981,7 @@ impl CnCGameEngine {
                     *seed,
                     player_team,
                     self.displayed_view_matrix(),
-                    self.game_logic.session_view.camera.projection_matrix,
+                    self.game_logic.view.session_view.camera.projection_matrix,
                     viewport,
                 ),
             );
@@ -1014,7 +1014,7 @@ impl CnCGameEngine {
         clicked_object_id: ObjectId,
         across_map: bool,
     ) {
-        let shift_down = self.keys_pressed.contains(&Key::Named(NamedKey::Shift));
+        let shift_down = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Shift));
         let previous = if shift_down {
             self.ui_selected_ids(self.current_player_id)
         } else {
@@ -1036,7 +1036,7 @@ impl CnCGameEngine {
                 player_team,
                 across_map,
                 self.displayed_view_matrix(),
-                self.game_logic.session_view.camera.projection_matrix,
+                self.game_logic.view.session_view.camera.projection_matrix,
                 glam::Vec2::new(vw, vh),
             )
         };
@@ -1062,7 +1062,7 @@ impl CnCGameEngine {
         };
         // C++ selectSingleDrawableWithoutSound + MSG_CREATE_SELECTED_GROUP_NO_SOUND.
         self.host_set_selection_no_sound(self.current_player_id, selection);
-        self.last_control_group_select = None;
+        self.selection.last_control_group_select = None;
         if nearby {
             self.host_push_info_message("Selected matching units nearby");
         } else {
@@ -1074,7 +1074,7 @@ impl CnCGameEngine {
         }
         info!(
             "Selected {} similar units ({})",
-            self.selected_objects.len(),
+            self.selection.selected_objects.len(),
             template_label
         );
     }
@@ -1098,33 +1098,33 @@ impl CnCGameEngine {
         physical_lmb_gesture: bool,
     ) {
         if !self.lookat_input_enabled() {
-            self.is_dragging = false;
-            self.selection_start = None;
-            self.selection_start_screen = None;
-            self.left_click_release_behavior = LeftMouseReleaseBehavior::Selection;
+            self.selection.is_dragging = false;
+            self.selection.selection_start = None;
+            self.selection.selection_start_screen = None;
+            self.pointer.left_click_release_behavior = LeftMouseReleaseBehavior::Selection;
             self.sync_host_selecting_flag();
             return;
         }
         let marquee_was_visible = self.host_is_selecting();
-        self.is_dragging = false;
+        self.selection.is_dragging = false;
         self.sync_host_selecting_flag();
         // SelectionXlat.cpp:918 emits AREA_SELECTION to end the hint.
         // MetaEvent.cpp:563-610 independently derives the release click/region.
-        let release_behavior = match std::mem::take(&mut self.left_click_release_behavior) {
+        let release_behavior = match std::mem::take(&mut self.pointer.left_click_release_behavior) {
             LeftMouseReleaseBehavior::SelectionDragHint => LeftMouseReleaseBehavior::Selection,
             LeftMouseReleaseBehavior::ContextCommandDragHint => {
                 LeftMouseReleaseBehavior::ContextCommand
             }
             release => release,
         };
-        let selection_start_screen = self.selection_start_screen.take();
+        let selection_start_screen = self.selection.selection_start_screen.take();
 
-        let Some(start) = self.selection_start.take() else {
+        let Some(start) = self.selection.selection_start.take() else {
             return;
         };
 
-        let end = self.mouse_world_position;
-        if std::mem::take(&mut self.planned_orders.editing) {
+        let end = self.pointer.mouse_world_position;
+        if std::mem::take(&mut self.orders.planned_orders.editing) {
             if let Some(anchor) = selection_start_screen {
                 self.finish_planning_gesture(anchor);
             }
@@ -1139,15 +1139,15 @@ impl CnCGameEngine {
             return;
         }
 
-        if let Some(pending) = self.pending_structure_placement.as_ref() {
+        if let Some(pending) = self.orders.pending_structure_placement.as_ref() {
             // C++ PlaceEventTranslator requires the press to have armed this placement.
             let Some(anchor) = pending.anchor else {
                 return;
             };
             let template = pending.template.clone();
             let (drag_dx, drag_dy) = (
-                self.mouse_position.0 - anchor.screen.0,
-                self.mouse_position.1 - anchor.screen.1,
+                self.pointer.mouse_position.0 - anchor.screen.0,
+                self.pointer.mouse_position.1 - anchor.screen.1,
             );
             let line_build = self.is_wall_structure_template(&template);
             if line_build && is_point_click_drag(drag_dx, drag_dy) {
@@ -1179,28 +1179,28 @@ impl CnCGameEngine {
             return;
         }
 
-        let shift_down = self.keys_pressed.contains(&Key::Named(NamedKey::Shift));
-        let ctrl_down = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
-        let alt_down = self.keys_pressed.contains(&Key::Named(NamedKey::Alt));
+        let shift_down = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Shift));
+        let ctrl_down = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Control));
+        let alt_down = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Alt));
 
-        let anchor = selection_start_screen.unwrap_or(self.mouse_position);
+        let anchor = selection_start_screen.unwrap_or(self.pointer.mouse_position);
         let modern = self.modern_camera_enabled();
         let (region_lo, region_hi) = if modern {
             let region = modern_left_release_region(
                 anchor,
-                self.mouse_position,
+                self.pointer.mouse_position,
                 self.drag_threshold(),
                 marquee_was_visible,
             );
             if region.is_none_or(|(lo, hi)| lo != hi) {
                 // A box should never count as the first tap of a double-click.
-                self.last_click_time = None;
-                self.last_click_position = None;
+                self.pointer.last_click_time = None;
+                self.pointer.last_click_position = None;
             }
             let Some(region) = region else { return };
             region
         } else {
-            left_release_with_threshold(anchor, self.mouse_position, host_mouse_drag_tolerance_px())
+            left_release_with_threshold(anchor, self.pointer.mouse_position, host_mouse_drag_tolerance_px())
         };
         if region_lo == region_hi {
             // C++'s SelectionXlat and CommandXlat both pick the same point
@@ -1221,8 +1221,8 @@ impl CnCGameEngine {
                     shift_down,
                     target_is_locally_selectable,
                 ) {
-                    let world = if point == self.mouse_position {
-                        Some(self.mouse_world_position)
+                    let world = if point == self.pointer.mouse_position {
+                        Some(self.pointer.mouse_world_position)
                     } else {
                         self.mouse_world_position_at_screen(point)
                     };
@@ -1235,8 +1235,8 @@ impl CnCGameEngine {
                             target,
                         )
                     });
-                    self.interactive_playability.note_gameplay_order(
-                        matches!(origin, MouseInputOrigin::Physical) && !self.runtime_host_headless,
+                    self.host.interactive_playability.note_gameplay_order(
+                        matches!(origin, MouseInputOrigin::Physical) && !self.host.headless,
                         issued,
                     );
                     if issued {
@@ -1248,7 +1248,7 @@ impl CnCGameEngine {
                 self.select_left_click_target(object_id, shift_down);
             } else if !context_click
                 && alternate_mouse_blank_click_deselects(
-                    self.use_alternate_mouse,
+                    self.pointer.use_alternate_mouse,
                     shift_down,
                     ctrl_down,
                     alt_down,
@@ -1259,7 +1259,7 @@ impl CnCGameEngine {
                 // protected by the one-click prevent flag.
                 if !self.host_consume_prevent_left_click_deselection() {
                     self.host_set_selection(self.current_player_id, Vec::new());
-                    self.last_control_group_select = None;
+                    self.selection.last_control_group_select = None;
                 }
             }
             return;
@@ -1288,18 +1288,18 @@ impl CnCGameEngine {
             let region_hi = region_hi - origin;
             // Only classic infantry orders can consume a marquee as an
             // enter command. Avoid a second world projection for other drags.
-            let garrison_target = if !self.use_alternate_mouse && has_local_infantry
+            let garrison_target = if !self.pointer.use_alternate_mouse && has_local_infantry
                 && !(modern && shift_down)
             {
                 let candidates = frame.garrisonable_building_ids_in_screen_rect(
                     self.displayed_view_matrix(),
-                    self.game_logic.session_view.camera.projection_matrix,
+                    self.game_logic.view.session_view.camera.projection_matrix,
                     region_lo,
                     region_hi,
                     viewport,
                 );
                 infantry_garrison_context_takes_region(
-                    self.use_alternate_mouse,
+                    self.pointer.use_alternate_mouse,
                     has_enemy || has_civilian || has_ally,
                     has_local_infantry,
                     candidates.len(),
@@ -1308,21 +1308,21 @@ impl CnCGameEngine {
             } else {
                 None
             };
-            let inv_view_proj = (self.game_logic.session_view.camera.projection_matrix
+            let inv_view_proj = (self.game_logic.view.session_view.camera.projection_matrix
                 * self.displayed_view_matrix())
                 .inverse();
             let boxed: Vec<ObjectId> = frame
                 .box_select_unit_ids_in_screen_rect(
                     player_team,
                     self.displayed_view_matrix(),
-                    self.game_logic.session_view.camera.projection_matrix,
+                    self.game_logic.view.session_view.camera.projection_matrix,
                     region_lo,
                     region_hi,
                     viewport,
                 )
                 .into_iter()
                 .filter(|&id| {
-                    let matches_stack = self.render_pipeline.sprite_stack_overlaps_screen_rect(
+                    let matches_stack = self.render.render_pipeline.sprite_stack_overlaps_screen_rect(
                         id,
                         inv_view_proj,
                         region_lo,
@@ -1356,7 +1356,7 @@ impl CnCGameEngine {
         if mode == MarqueeMode::Remove {
             if let Some(remaining) = subtract_boxed_units(current, &boxed) {
                 self.host_set_selection_no_sound(self.current_player_id, remaining);
-                self.last_control_group_select = None;
+                self.selection.last_control_group_select = None;
             }
             return;
         }
@@ -1377,7 +1377,7 @@ impl CnCGameEngine {
         // C++ CommandXlat.cpp:326-329 — VoiceSelect via pickAndPlay on
         // MSG_CREATE_SELECTED_GROUP. host_set_selection → select_objects already
         // queues that line. Do not layer an invented UnitSelect beep.
-        self.last_control_group_select = None;
+        self.selection.last_control_group_select = None;
     }
 
     /// Issue a context-sensitive command through Alternate Mouse's RMB route.
@@ -1393,14 +1393,14 @@ impl CnCGameEngine {
             return false;
         }
         let queue_move = self.modern_camera_enabled()
-            && self.use_alternate_mouse
-            && (self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
-                || self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-                || self.sticky_waypoint_mode);
+            && self.pointer.use_alternate_mouse
+            && (self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Shift))
+                || self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Alt))
+                || self.orders.sticky_waypoint_mode);
         if queue_move {
             // Two close waypoints must not be promoted to a guard order.
-            self.last_right_click_time = None;
-            self.last_right_click_screen = None;
+            self.pointer.last_right_click_time = None;
+            self.pointer.last_right_click_screen = None;
         } else if self.host_note_right_double_click()
             && self.host_try_double_click_guard_command(true)
         {
@@ -1410,8 +1410,8 @@ impl CnCGameEngine {
         self.handle_context_click(
             origin,
             physical_rmb_gesture,
-            self.mouse_position,
-            self.mouse_world_position,
+            self.pointer.mouse_position,
+            self.pointer.mouse_world_position,
             target,
         )
     }
@@ -1436,21 +1436,21 @@ impl CnCGameEngine {
         // C++ context-sensitive click residual via CommandSystem:
         // attack / gather / repair / enter / get-repaired / get-healed / move / attack-move.
         let target_object = self.peel_locally_controlled_mine_target(target);
-        let ctrl = self.meta_force_attack_held
-            || self.keys_pressed.iter().any(|k| {
+        let ctrl = self.keyboard.meta_force_attack_held
+            || self.keyboard.keys_pressed.iter().any(|k| {
                 matches!(
                     k,
                     winit::keyboard::Key::Named(winit::keyboard::NamedKey::Control)
                 )
             });
-        let shift = self.keys_pressed.iter().any(|k| {
+        let shift = self.keyboard.keys_pressed.iter().any(|k| {
             matches!(
                 k,
                 winit::keyboard::Key::Named(winit::keyboard::NamedKey::Shift)
             )
         });
-        let alt = self.sticky_waypoint_mode
-            || self.keys_pressed.iter().any(|k| {
+        let alt = self.orders.sticky_waypoint_mode
+            || self.keyboard.keys_pressed.iter().any(|k| {
                 matches!(
                     k,
                     winit::keyboard::Key::Named(winit::keyboard::NamedKey::Alt)
@@ -1487,7 +1487,7 @@ impl CnCGameEngine {
 
         let mut cmd_sys = crate::command_system::CommandSystem::new();
         // C++ MetaBeginForceMove latches force-move until MetaEndForceMove.
-        if self.meta_force_move_held && !alt && !ctrl {
+        if self.keyboard.meta_force_move_held && !alt && !ctrl {
             cmd_sys.set_mode(crate::command_system::CommandMode::ForceMove);
         }
         // Presentation-only mouse path when frame installed.
@@ -1503,7 +1503,7 @@ impl CnCGameEngine {
                 destination,
                 self.host_selection_can_set_rally(),
                 self.default_attack_move(&context.selected_presentation),
-                shift && self.use_alternate_mouse && self.modern_camera_enabled(),
+                shift && self.pointer.use_alternate_mouse && self.modern_camera_enabled(),
             )
         };
         if let Some(mut command) = command {
@@ -1555,7 +1555,7 @@ impl CnCGameEngine {
                     // live world. Recover AUTO_RALLYPOINT from that same
                     // snapshot before the generic MoveTo is admitted.
                     command.command_type = terrain_order(destination);
-                } else if self.sticky_auto_attack {
+                } else if self.orders.sticky_auto_attack {
                     command.command_type = crate::command_system::CommandType::AttackMoveTo {
                         destination,
                         max_shots: -1,
@@ -1593,17 +1593,17 @@ impl CnCGameEngine {
     /// a pending placement also deselects the builder in the original
     /// input scheme. Modern right-click orders keep the builder selected.
     pub(in crate::cnc_game_engine) fn cancel_world_mouse_targeting(&mut self) -> bool {
-        if self.pending_map_command.take().is_some() {
+        if self.orders.pending_map_command.take().is_some() {
             // C++ SelectionXlat.cpp:1007-1013 — RMB cancel is silent.
             self.clear_radius_cursor_overlays();
             #[cfg(feature = "game_client")]
-            if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+            if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
                 ui.clear_attack_move_to_mode();
             }
             return true;
         }
-        if self.pending_structure_placement.is_some() {
-            if self.use_alternate_mouse && self.modern_camera_enabled() {
+        if self.orders.pending_structure_placement.is_some() {
+            if self.pointer.use_alternate_mouse && self.modern_camera_enabled() {
                 // Do not reinterpret a held placement click as a new
                 // marquee or a blank deselection when LMB is released.
                 self.cancel_area_select_from_control_bar();
@@ -1622,7 +1622,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn deselect_world_selection_from_right_click(&mut self) {
         if !self.ui_selected_ids(self.current_player_id).is_empty() {
             self.host_set_selection(self.current_player_id, Vec::new());
-            self.last_control_group_select = None;
+            self.selection.last_control_group_select = None;
         }
     }
 
@@ -1646,7 +1646,7 @@ impl CnCGameEngine {
             if self.host_physical_gather_evidence_eligible()
                 && attempt.player_id == self.local_player_id_for_ui()
             {
-                self.pending_physical_gather_attempts.push(attempt);
+                self.orders.pending_physical_gather_attempts.push(attempt);
             }
         }
         self.host_admit_user_command(command);
@@ -1710,11 +1710,11 @@ impl CnCGameEngine {
     /// offline match. This intentionally does not infer input provenance from
     /// `CommandSourceType::FromUser` or a runtime-host command name.
     pub(in crate::cnc_game_engine) fn host_physical_gather_evidence_eligible(&self) -> bool {
-        !self.runtime_host_headless
+        !self.host.headless
             && self.runtime_host_window_visible()
-            && matches!(self.current_state, GameState::InGame)
+            && matches!(self.transition.current_state, GameState::InGame)
             && matches!(
-                self.host_match_game_mode,
+                self.match_view.game_mode,
                 Some(
                     crate::game_logic::GameMode::SinglePlayer
                         | crate::game_logic::GameMode::Skirmish

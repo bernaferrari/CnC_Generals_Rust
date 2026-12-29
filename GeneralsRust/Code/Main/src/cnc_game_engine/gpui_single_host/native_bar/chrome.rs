@@ -430,7 +430,7 @@ pub(super) fn render_bar_chrome(
         column.push(key(
             "hud-briefing",
             "icons/users.svg",
-            if frame.game_mode == crate::game_logic::GameMode::SinglePlayer {
+            if frame.match_info.game_mode == crate::game_logic::GameMode::SinglePlayer {
                 "Briefing"
             } else {
                 "Roster"
@@ -526,13 +526,13 @@ pub(super) fn render_bar_chrome(
                     "Shrink the console to a single strip"
                 },
                 |e| {
-                    e.control_bar
-                        .toggle_native_density(&mut e.game_logic.session_view.camera)
+                    e.control.control_bar
+                        .toggle_native_density(&mut e.game_logic.view.session_view.camera)
                 },
             ));
         }
         if side.is_none() {
-            energy = Some(power_readout(dock.power_slot(), frame.local_power_consumed, frame.local_power_produced, tips).into_any_element());
+            energy = Some(power_readout(dock.power_slot(), frame.local.power_consumed, frame.local.power_produced, tips).into_any_element());
         }
         let rank = button(
             "hud-rank",
@@ -541,7 +541,7 @@ pub(super) fn render_bar_chrome(
             } else {
                 "Promotions"
             },
-            Some(frame.local_science_purchase_points.max(0) as u32),
+            Some(frame.local.science_purchase_points.max(0) as u32),
             "Spend available promotion points",
             CnCGameEngine::try_purchase_next_generals_science,
         );
@@ -554,7 +554,7 @@ pub(super) fn render_bar_chrome(
     let mut side_cash = None;
     let mut slot_cash = None;
     if !replay {
-        let money = formatted_supplies(frame.local_supplies as u64);
+        let money = formatted_supplies(frame.local.supplies as u64);
         // Reserve the full balance and income first on narrow docks.
         let mut balance_width = money.len() as f32 * (font + 2.) * 0.69;
         let mut balance = div()
@@ -736,8 +736,8 @@ pub(super) fn render_bar_chrome(
                     cx.listener(|view, _, _, cx| {
                         if let Some(engine) = view.engine.as_mut() {
                             engine
-                                .control_bar
-                                .toggle_native_density(&mut engine.game_logic.session_view.camera);
+                                .control.control_bar
+                                .toggle_native_density(&mut engine.game_logic.view.session_view.camera);
                         }
                         cx.stop_propagation();
                         cx.notify();
@@ -776,8 +776,8 @@ pub(super) fn render_bar_chrome(
             .when(s.power_w > 0., |d| {
                 d.child(power_rail(
                     s,
-                    frame.local_power_produced,
-                    frame.local_power_consumed,
+                    frame.local.power_produced,
+                    frame.local.power_consumed,
                     tips,
                 ))
             })
@@ -798,8 +798,8 @@ pub(super) fn render_bar_chrome(
             .children(column);
         // Tab above the unit card: the selected unit's name, as in Red
         // Alert 3, and one rank badge. Details live in the tooltip.
-        let level = (frame.local_rank_level as i64).clamp(1, 5);
-        let points = frame.local_science_purchase_points.max(0);
+        let level = (frame.local.rank_level as i64).clamp(1, 5);
+        let points = frame.local.science_purchase_points.max(0);
         let ready = points > 0;
         let tip = HudTip::new(
             format!("General rank {level}"),

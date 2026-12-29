@@ -11,8 +11,8 @@ fn injured_world() -> (GameLogic, ObjectId) {
     world.add_player(Player::new(0, Team::USA, "Body owner", true));
     let mut template = ThingTemplate::new("OwnerHealingVehicle");
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    template.is_trainable = true;
-    world.templates.insert(template.name.clone(), template);
+    template.veterancy.is_trainable = true;
+    world.definitions.templates.insert(template.name.clone(), template);
     admit_injured_body(world)
 }
 
@@ -21,8 +21,8 @@ pub(super) fn admit_injured_body(mut world: GameLogic) -> (GameLogic, ObjectId) 
         .create_object("OwnerHealingVehicle", Team::USA, Vec3::ZERO)
         .unwrap();
     let object = world.host_object_mut(id).unwrap();
-    object.internal_change_health(40.0 - object.health.current);
-    object.previous_health = 40.0;
+    object.internal_change_health(40.0 - object.active_body_ledger.health.current);
+    object.active_body_ledger.previous_health = 40.0;
     (world, id)
 }
 
@@ -31,7 +31,7 @@ fn fixed_frame_auto_heal_commits_before_publication() {
     let (mut world, id) = injured_world();
     // Pre-activated as an elite/heroic promotion would leave it: the retail
     // module is inactive until the TriggeredBy veterancy upgrade fires.
-    world.host_object_mut(id).unwrap().healing.default_auto_heal =
+    world.host_object_mut(id).unwrap().condition.healing.default_auto_heal =
         Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
             upgrade_active: true,
             ..crate::game_logic::host_heal::HostDefaultAutoHealData::new()
@@ -42,7 +42,7 @@ fn fixed_frame_auto_heal_commits_before_publication() {
     assert_eq!(world.get_frame(), frame + 1);
     let object = world.host_object(id).unwrap();
     assert_eq!(
-        (object.health.current, object.previous_health),
+        (object.active_body_ledger.health.current, object.active_body_ledger.previous_health),
         (50.0, 40.0)
     );
     assert_eq!(world.feedback.health_events.snapshot_heal()[0].health, 50.0);
@@ -107,7 +107,7 @@ fn health_receipts_preserve_the_order_of_completed_body_operations() {
             world.complete_presentation_observations();
             let object = world.host_object(id).unwrap();
             assert_eq!(
-                (object.health.current, object.previous_health),
+                (object.active_body_ledger.health.current, object.active_body_ledger.previous_health),
                 (expected, previous)
             );
         }
@@ -132,16 +132,16 @@ fn successive_body_loans_see_each_heal_and_the_damage_state_change() {
             set_fixture_health(owner, id, 90.0);
             let object = owner.host_object(id).unwrap();
             assert_eq!(
-                (object.health.current, object.previous_health),
+                (object.active_body_ledger.health.current, object.active_body_ledger.previous_health),
                 (90.0, 60.0)
             );
-            assert_eq!(object.body_damage_state, BodyDamageType::Pristine);
+            assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
             set_fixture_health(owner, id, 190.0);
             assert_eq!(owner.host_authoritative_health(id), Some(100.0));
-            assert_eq!(owner.host_object(id).unwrap().previous_health, 90.0);
+            assert_eq!(owner.host_object(id).unwrap().active_body_ledger.previous_health, 90.0);
         })
         .unwrap();
-    assert_eq!(world.host_object_mut(id).unwrap().health.current, 100.0);
+    assert_eq!(world.host_object_mut(id).unwrap().active_body_ledger.health.current, 100.0);
     world.complete_presentation_observations();
     world.complete_presentation_observations();
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
@@ -172,12 +172,12 @@ fn health_publication_keeps_the_later_body_cap_and_experience() {
         (row.id, row.health_current, row.health_max),
         (id, 60.0, 60.0)
     );
-    assert_eq!(world.host_object(id).unwrap().experience.current, 12.0);
+    assert_eq!(world.host_object(id).unwrap().veterancy.experience.current, 12.0);
     assert!(frame.events.iter().any(|event| matches!(
         event, PresentationEvent::HealApplied { target, health: 90.0 } if *target == id
     )));
     world.complete_presentation_observations();
-    assert_eq!(world.host_object(id).unwrap().health.current, 60.0);
+    assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 60.0);
 }
 
 #[test]
@@ -202,7 +202,7 @@ fn first_frame_for_a_new_body_keeps_its_own_effects() {
     assert_eq!(health, [(original, 70.0), (new, 90.0)]);
     assert_eq!(old.renderable_object_ids(), [original]);
     assert_eq!(old.objects[0].health_current, 40.0);
-    assert_eq!(world.host_object(new).unwrap().experience.current, 12.0);
+    assert_eq!(world.host_object(new).unwrap().veterancy.experience.current, 12.0);
     let hits: Vec<_> = frame
         .events
         .iter()
@@ -268,8 +268,8 @@ fn body_damage_marks_lethal_health_before_frame_completion() {
     let (object, health_events) = world.host_object_and_health_events_mut(id).unwrap();
     assert!(object.take_damage(999.0, 0, health_events));
     assert!(object.status.destroyed && !object.is_alive());
-    assert_eq!(object.health.current, 0.0);
-    assert_eq!(object.previous_health, 40.0);
+    assert_eq!(object.active_body_ledger.health.current, 0.0);
+    assert_eq!(object.active_body_ledger.previous_health, 40.0);
     let receipt = world.feedback.health_events.snapshot_damage();
     assert_eq!(receipt.len(), 1);
     assert!(receipt[0].destroyed);
@@ -290,13 +290,13 @@ fn formation_speed_uses_damage_applied_by_the_same_step() {
 
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "USA", true));
-    logic.scripts_loaded = true;
+    logic.scenario.scripts_loaded = true;
     let mut template = ThingTemplate::new("OwnerGroupSpeedVehicle");
     template
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    logic.templates.insert(template.name.clone(), template);
+    logic.definitions.templates.insert(template.name.clone(), template);
 
     let fast = logic
         .create_object("OwnerGroupSpeedVehicle", Team::USA, Vec3::ZERO)
@@ -312,17 +312,17 @@ fn formation_speed_uses_damage_applied_by_the_same_step() {
         let object = logic.host_object_mut(fast).expect("fast");
         object.movement.max_speed = 20.0;
         object.movement.max_speed_damaged = 20.0;
-        object.health.current = 100.0;
-        object.health.maximum = 100.0;
+        object.active_body_ledger.health.current = 100.0;
+        object.active_body_ledger.health.maximum = 100.0;
         object.refresh_model_condition_bits();
     }
     {
         let object = logic.host_object_mut(slow).expect("slow");
         object.movement.max_speed = 10.0;
         object.movement.max_speed_damaged = 10.0;
-        object.health.current = 100.0;
-        object.health.maximum = 100.0;
-        object.name = "SlowOwnerPhaseMember".into();
+        object.active_body_ledger.health.current = 100.0;
+        object.active_body_ledger.health.maximum = 100.0;
+        object.identity.name = "SlowOwnerPhaseMember".into();
         object.refresh_model_condition_bits();
     }
     // Use the actual command executor to establish the authored formation
@@ -378,11 +378,11 @@ fn formation_speed_uses_damage_applied_by_the_same_step() {
         .lookup(&slow)
         .expect("slow after damage");
     assert_eq!(
-        slow_object.health.current, 30.0,
+        slow_object.active_body_ledger.health.current, 30.0,
         "named damage applied on host"
     );
     assert_eq!(
-        fast_object.locomotor.group_speed_factor, 1.0,
+        fast_object.motion.locomotor.group_speed_factor, 1.0,
         "the really-damaged 10-speed member is excluded; healthy group speed is 20"
     );
     assert!(

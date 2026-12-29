@@ -39,7 +39,7 @@ impl PresentationRestrictA {
         let desired = door.and_then(|s| s.desired_plan.or(s.door_plan));
         let object = logic.host_object(id);
         let dock_open = object
-            .map(|obj| obj.is_railed_transport() && !obj.railed_transit.in_transit)
+            .map(|obj| obj.is_railed_transport() && !obj.transit.railed_transit.in_transit)
             .unwrap_or(false);
         Self {
             has_battle_plan_update: is_center,
@@ -72,8 +72,8 @@ impl PresentationFrame {
             .skip(1)
             .map(|object| (object.id, facts(object)))
             .collect();
-        self.restrict_a = primary;
-        self.selected_restrict_a = others;
+        self.commands.restrict_a = primary;
+        self.commands.selected_restrict_a = others;
     }
 
     /// C++ getCommandAvailability restrict-A residual on the live command strip.
@@ -83,7 +83,7 @@ impl PresentationFrame {
         ro: &RenderableObject,
     ) {
         for cmd in cmds.iter_mut() {
-            match host_restrict_a_command_state(&cmd.command_name, &self.restrict_a, ro) {
+            match host_restrict_a_command_state(&cmd.command_name, &self.commands.restrict_a, ro) {
                 HostRestrictAState::Restricted => cmd.enabled = false,
                 HostRestrictAState::Available | HostRestrictAState::Active => {}
             }
@@ -96,16 +96,16 @@ impl PresentationFrame {
         residual: &mut game_client::gui::control_bar::PresentationAvailabilityResidual,
         primary: Option<&RenderableObject>,
     ) {
-        residual.dock_open = self.restrict_a.dock_open;
-        residual.has_battle_plan_update = self.restrict_a.has_battle_plan_update;
-        residual.active_battle_plan_bombardment = self.restrict_a.active_bombardment;
-        residual.battle_plan_bombardment = self.restrict_a.desired_bombardment;
-        residual.battle_plan_hold_the_line = self.restrict_a.desired_hold_the_line;
-        residual.battle_plan_search_and_destroy = self.restrict_a.desired_search_and_destroy;
+        residual.dock_open = self.commands.restrict_a.dock_open;
+        residual.has_battle_plan_update = self.commands.restrict_a.has_battle_plan_update;
+        residual.active_battle_plan_bombardment = self.commands.restrict_a.active_bombardment;
+        residual.battle_plan_bombardment = self.commands.restrict_a.desired_bombardment;
+        residual.battle_plan_hold_the_line = self.commands.restrict_a.desired_hold_the_line;
+        residual.battle_plan_search_and_destroy = self.commands.restrict_a.desired_search_and_destroy;
         if let Some(ro) = primary {
             residual.overcharge_active = ro.power.overcharge_enabled;
             residual.special_power_in_use =
-                ro.orders.using_ability && !self.restrict_a.has_battle_plan_update;
+                ro.orders.using_ability && !self.commands.restrict_a.has_battle_plan_update;
         }
     }
 }
@@ -278,15 +278,15 @@ mod restrict_a_tests {
         center.add_kind_of(KindOf::Selectable);
         center.set_health(1500.0);
         logic
-            .templates
+            .definitions.templates
             .insert("AmericaStrategyCenter".into(), center);
         let mut ferry = ThingTemplate::new("AmericaRailedTransport");
         ferry.add_kind_of(KindOf::Vehicle);
         ferry.add_kind_of(KindOf::Selectable);
-        ferry.dock_kind = crate::game_logic::DockKind::RailedTransport;
+        ferry.docking.dock_kind = crate::game_logic::DockKind::RailedTransport;
         ferry.set_health(200.0);
         logic
-            .templates
+            .definitions.templates
             .insert("AmericaRailedTransport".into(), ferry);
 
         let cid = logic
@@ -306,27 +306,27 @@ mod restrict_a_tests {
             p.selected_objects = vec![cid];
         }
         let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-        assert!(frame.restrict_a.has_battle_plan_update);
-        assert!(!frame.restrict_a.active_bombardment);
-        assert!(!frame.restrict_a.dock_open);
+        assert!(frame.commands.restrict_a.has_battle_plan_update);
+        assert!(!frame.commands.restrict_a.active_bombardment);
+        assert!(!frame.commands.restrict_a.dock_open);
 
         if let Some(o) = logic.host_object_mut(cid) {
             o.status.selected = false;
         }
         if let Some(o) = logic.host_object_mut(fid) {
             o.status.selected = true;
-            o.railed_transit.in_transit = false;
+            o.transit.railed_transit.in_transit = false;
         }
         if let Some(p) = logic.get_player_mut(0) {
             p.selected_objects = vec![fid];
         }
         let ferry_frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-        assert!(ferry_frame.restrict_a.dock_open);
+        assert!(ferry_frame.commands.restrict_a.dock_open);
         if let Some(o) = logic.host_object_mut(fid) {
-            o.railed_transit.in_transit = true;
+            o.transit.railed_transit.in_transit = true;
         }
         let closed = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-        assert!(!closed.restrict_a.dock_open);
+        assert!(!closed.commands.restrict_a.dock_open);
     }
 
     fn sample_ro(name: &str) -> RenderableObject {
@@ -349,7 +349,7 @@ mod restrict_a_tests {
         t.add_kind_of(KindOf::Infantry);
         t.add_kind_of(KindOf::Selectable);
         t.set_health(10.0);
-        logic.templates.insert("RestrictADummy".into(), t);
+        logic.definitions.templates.insert("RestrictADummy".into(), t);
         let id = logic
             .create_object("RestrictADummy", Team::USA, glam::Vec3::ZERO)
             .expect("dummy");

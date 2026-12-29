@@ -154,19 +154,19 @@ End
                     game_engine::common::ini::ini_game_data::init_global_data();
                     let definitions = game_engine::common::ini::get_global_data().unwrap();
                     let mut definitions = definitions.write();
-                    definitions.vertex_water_available_maps[0] = map_name.clone();
-                    definitions.vertex_water_x_grid_cells[0] = 1;
-                    definitions.vertex_water_y_grid_cells[0] = 1;
-                    definitions.vertex_water_grid_size[0] = 1.0;
-                    definitions.vertex_water_attenuation_a[0] = 1.0;
-                    definitions.vertex_water_attenuation_range[0] = 1.0;
+                    definitions.water.vertex_water_available_maps[0] = map_name.clone();
+                    definitions.water.vertex_water_x_grid_cells[0] = 1;
+                    definitions.water.vertex_water_y_grid_cells[0] = 1;
+                    definitions.water.vertex_water_grid_size[0] = 1.0;
+                    definitions.water.vertex_water_attenuation_a[0] = 1.0;
+                    definitions.water.vertex_water_attenuation_range[0] = 1.0;
                 });
                 assert!(
                     source.load_map(&map_name),
                     "actual owned map load under foreign Core scope"
                 );
                 let mut saved_heights = source
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -177,19 +177,19 @@ End
                 assert_eq!(saved_heights.samples[9], 40, "authored map base");
                 saved_heights.samples[9] = 7;
                 source
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .write()
                     .unwrap()
                     .height_map_mut().restore_saved(&saved_heights)
                     .unwrap();
                 source.set_logic_random_seed(0x5EED_A001);
-                let _ = source.logic_random.next_u32();
-                let saved_rng = source.logic_random.seed_words();
+                let _ = source.timing.logic_random.next_u32();
+                let saved_rng = source.timing.logic_random.seed_words();
                 let saved_player_count = source.get_players().len();
-                let live_terrain = Arc::clone(source.world_services.terrain());
+                let live_terrain = Arc::clone(source.services.world_services.terrain());
                 let live_light = gamelogic::system::engine_stores::with_world_services(
-                    &source.world_services,
+                    &source.services.world_services,
                     gamelogic::helpers::create_scene_point_light,
                 );
                 let mut saves = SaveFileManager::with_save_directory(temp.path().join("saves"));
@@ -199,7 +199,7 @@ End
                     let mut visual = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
                     visual.admit_water_state(
                         source
-                            .world_services
+                            .services.world_services
                             .terrain()
                             .read()
                             .unwrap()
@@ -210,7 +210,7 @@ End
                     assert!(!observed.mesh_motion.is_empty());
                     assert!(
                         source
-                            .world_services
+                            .services.world_services
                             .terrain()
                             .read()
                             .unwrap()
@@ -220,7 +220,7 @@ End
                     );
                     let mut client = game_client::core::game_client::GameClient::new().unwrap();
                     client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(
-                        Arc::clone(&source.world_services),
+                        Arc::clone(&source.services.world_services),
                     ));
                     let info = save_info("owned_services", map_name.clone());
                     saves
@@ -240,7 +240,7 @@ End
                         &save_info("owned_services", map_name.clone()),
                     )
                     .unwrap();
-                let catalog = source.templates.clone();
+                let catalog = source.definitions.templates.clone();
                 let crate::save_load::DecodedGameSave {
                     snapshot,
                     save_info: info,
@@ -280,7 +280,7 @@ End
                         }
                     }
                     let source_count = source.get_objects().registered_len();
-                    let source_rng = source.logic_random.seed_words();
+                    let source_rng = source.timing.logic_random.seed_words();
                     let source_player_count = source.get_players().len();
                     let mut terminal_native =
                         super::super::super::map_native_admission::NativeMapCandidate::with_epoch(900);
@@ -399,28 +399,28 @@ End
                     assert_eq!(failed_binding.object_id, failed_id.0);
                     assert_eq!(failed_binding.drawable_id, terminal_retirement.selected[0]);
                     assert_ne!(failed_binding.binding_generation, 0);
-                    assert_ne!(failed_object.visual_object_generation, 0);
-                    let retained_token = Arc::downgrade(&failed_object.visual_draw_identity_token);
+                    assert_ne!(failed_object.display.visual_object_generation, 0);
+                    let retained_token = Arc::downgrade(&failed_object.display.visual_draw_identity_token);
                     let peer_object = source
                         .host_object(failed_id)
                         .expect("same-ID source peer remains live");
                     assert!(
                         !Arc::ptr_eq(
-                            &peer_object.visual_draw_identity_token,
-                            &failed_object.visual_draw_identity_token
+                            &peer_object.display.visual_draw_identity_token,
+                            &failed_object.display.visual_draw_identity_token
                         ),
                         "same IDs never select another world's Object lifetime"
                     );
                     assert!(!terminal_native.retirement_complete());
                     assert_eq!(source.get_objects().registered_len(), source_count);
                     assert_eq!(source.get_players().len(), source_player_count);
-                    assert_eq!(source.logic_random.seed_words(), source_rng);
-                    assert!(Arc::ptr_eq(source.world_services.terrain(), &live_terrain));
+                    assert_eq!(source.timing.logic_random.seed_words(), source_rng);
+                    assert!(Arc::ptr_eq(source.services.world_services.terrain(), &live_terrain));
                     assert!(Arc::ptr_eq(
                         &gamelogic::system::engine_stores::active(),
                         &foreign
                     ));
-                    let retained_services = Arc::downgrade(&failed_world.world_services);
+                    let retained_services = Arc::downgrade(&failed_world.services.world_services);
                     let mut rejected =
                         super::super::super::map_native_admission::RejectedNativeWorlds::default();
                     rejected.retain(Some(failed_world), terminal_native, failure.to_string());
@@ -483,7 +483,7 @@ End
                     |_, candidate| {
                         assert!(candidate.isInGame());
                         assert!(!Arc::ptr_eq(
-                            candidate.world_services.terrain(),
+                            candidate.services.world_services.terrain(),
                             &live_terrain
                         ));
                         Err("owned-service rollback witness".into())
@@ -521,7 +521,7 @@ End
                 assert!(source.isInGame());
                 assert!(
                     source
-                        .world_services
+                        .services.world_services
                         .terrain()
                         .read()
                         .unwrap()
@@ -532,7 +532,7 @@ End
                 );
                 assert_eq!(
                     source
-                        .world_services
+                        .services.world_services
                         .terrain()
                         .read()
                         .unwrap()
@@ -541,13 +541,13 @@ End
                     "failed staged restore cannot change receiving saved heights"
                 );
                 assert_eq!(
-                    source.logic_random.seed_words(),
+                    source.timing.logic_random.seed_words(),
                     saved_rng,
                     "failed candidate leaves live continuation intact"
                 );
-                assert_eq!(source.logic_base_seed, 0x5EED_A001);
+                assert_eq!(source.timing.logic_base_seed, 0x5EED_A001);
                 assert_eq!(source.get_current_map_name(), map_name);
-                assert!(Arc::ptr_eq(source.world_services.terrain(), &live_terrain));
+                assert!(Arc::ptr_eq(source.services.world_services.terrain(), &live_terrain));
                 assert_eq!(
                     gamelogic::ai::integration::with_ai_integration(|ai| ai.get_ai_player_count()),
                     Some(integration_count)
@@ -609,7 +609,7 @@ End
                 assert_eq!(
                     staged
                         .logic
-                        .world_services
+                        .services.world_services
                         .terrain()
                         .read()
                         .unwrap()
@@ -626,7 +626,7 @@ End
                 assert_eq!(
                     staged
                         .logic
-                        .world_services
+                        .services.world_services
                         .terrain()
                         .read()
                         .unwrap()
@@ -635,15 +635,15 @@ End
                     saved_native_water.mesh_motion,
                     "actual native archive retains receiving water motion through map staging"
                 );
-                assert_eq!(staged.logic.logic_base_seed, 0x5EED_A001);
-                assert_eq!(staged.logic.logic_random.seed_words(), saved_rng);
+                assert_eq!(staged.logic.timing.logic_base_seed, 0x5EED_A001);
+                assert_eq!(staged.logic.timing.logic_random.seed_words(), saved_rng);
                 assert!(!Arc::ptr_eq(
-                    staged.logic.world_services.terrain(),
+                    staged.logic.services.world_services.terrain(),
                     &live_terrain
                 ));
                 assert_eq!(
                     gamelogic::system::engine_stores::with_world_services(
-                        &source.world_services,
+                        &source.services.world_services,
                         gamelogic::helpers::scene_point_lights,
                     )
                     .len(),
@@ -663,7 +663,7 @@ End
                     ..
                 } = staged;
                 runtime_world
-                    .preflight_native(&logic.world_services)
+                    .preflight_native(&logic.services.world_services)
                     .unwrap()
                     .publish_services();
                 let old = std::mem::replace(&mut source, logic);
@@ -672,7 +672,7 @@ End
                 assert_eq!(source.get_players().len(), saved_player_count);
                 assert!(source.get_player(0).unwrap().is_human);
                 assert!(gamelogic::system::engine_stores::is_services_active(
-                    &source.world_services
+                    &source.services.world_services
                 ));
                 assert_eq!(
                     gamelogic::ai::integration::with_ai_integration(|ai| ai.get_ai_player_count()),

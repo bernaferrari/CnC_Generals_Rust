@@ -71,10 +71,10 @@ impl Object {
         random: &game_engine::common::random_value::SessionRandom,
         frame: u32,
     ) -> (Option<String>, Option<String>) {
-        let Some(audio) = self.thing.template.wave_guide_audio.as_ref() else {
+        let Some(audio) = self.thing.template.audio.wave_guide_audio.as_ref() else {
             return (None, None);
         };
-        let Some(state) = self.collapse.wave_guide_data.as_mut() else {
+        let Some(state) = self.display.collapse.wave_guide_data.as_mut() else {
             return (None, None);
         };
         crate::game_logic::host_wave_guide::wave_guide_audio_tick(state, audio, random, frame)
@@ -85,7 +85,7 @@ impl Object {
         self.ai_state() == AIState::Moving
             && self.unit_ai_runtime.guard_phase().is_some()
             && self.unit_ai_runtime.quick_exit_deadline().is_some()
-            && self.collision.can_path_through_units
+            && self.motion.collision.can_path_through_units
             && !self.adjust_destinations()
     }
 
@@ -121,13 +121,13 @@ impl Object {
         ) {
             generals_sim::object::locomotor::LocomotorPathLegFinish::ClearTargetAndBraking => {
                 self.movement.target_position = None;
-                self.locomotor.is_braking = false;
+                self.motion.locomotor.is_braking = false;
             }
             generals_sim::object::locomotor::LocomotorPathLegFinish::ObservedInternalMoveArrival => {
                 self.movement.target_position = None;
                 self.set_physical_velocity(glam::Vec3::ZERO);
                 self.set_status_moving(false);
-                self.locomotor.is_braking = false;
+                self.motion.locomotor.is_braking = false;
             }
             generals_sim::object::locomotor::LocomotorPathLegFinish::StopMoving => {
                 self.stop_moving(audio);
@@ -152,30 +152,30 @@ impl Object {
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> (bool, Vec<u32>) {
         let _ = audio;
-        if self.appearance.cheer_timer <= 0.0
-            && self.appearance.prone_timer <= 0.0
-            && self.appearance.emoticon.frames_left <= 0
-            && self.special_powers.authored_special_power_timers.is_empty()
-            && self.special_powers.cooldowns.is_empty()
-            && self.powers.special_power_cooldown_remaining <= 0.0
-            && self.thing.template.special_power_modules.is_empty()
-            && self.powers.special_power_ready
-            && !self.powers.eva_superweapon_ready_pending
+        if self.display.appearance.cheer_timer <= 0.0
+            && self.display.appearance.prone_timer <= 0.0
+            && self.display.appearance.emoticon.frames_left <= 0
+            && self.abilities.special_powers.authored_special_power_timers.is_empty()
+            && self.abilities.special_powers.cooldowns.is_empty()
+            && self.abilities.powers.special_power_cooldown_remaining <= 0.0
+            && self.thing.template.powers.special_power_modules.is_empty()
+            && self.abilities.powers.special_power_ready
+            && !self.abilities.powers.eva_superweapon_ready_pending
             && !self.status.under_construction
         {
             return (false, Vec::new());
         }
-        if self.appearance.cheer_timer > 0.0 {
-            self.appearance.cheer_timer -= dt;
-            if self.appearance.cheer_timer <= 0.0 {
-                self.appearance.cheer_timer = 0.0;
+        if self.display.appearance.cheer_timer > 0.0 {
+            self.display.appearance.cheer_timer -= dt;
+            if self.display.appearance.cheer_timer <= 0.0 {
+                self.display.appearance.cheer_timer = 0.0;
             }
         }
 
-        if self.appearance.prone_timer > 0.0 {
-            self.appearance.prone_timer -= dt;
-            if self.appearance.prone_timer <= 0.0 {
-                self.appearance.prone_timer = 0.0;
+        if self.display.appearance.prone_timer > 0.0 {
+            self.display.appearance.prone_timer -= dt;
+            if self.display.appearance.prone_timer <= 0.0 {
+                self.display.appearance.prone_timer = 0.0;
                 if let Some(bit) =
                     crate::game_logic::host_enum_table_residual::model_condition_bit_name_index(
                         "PRONE",
@@ -186,18 +186,18 @@ impl Object {
             }
         }
 
-        if self.appearance.emoticon.frames_left > 0 {
+        if self.display.appearance.emoticon.frames_left > 0 {
             // dt is seconds; logic is 30Hz — consume fractional frames.
             let frames = (dt * 30.0).max(0.0);
-            let next = self.appearance.emoticon.frames_left as f32 - frames;
+            let next = self.display.appearance.emoticon.frames_left as f32 - frames;
             if next <= 0.0 {
-                self.appearance.emoticon = Default::default();
+                self.display.appearance.emoticon = Default::default();
             } else {
-                self.appearance.emoticon.frames_left = next.ceil() as i32;
+                self.display.appearance.emoticon.frames_left = next.ceil() as i32;
             }
         }
 
-        let was_ready = self.powers.special_power_ready;
+        let was_ready = self.abilities.powers.special_power_ready;
         // C++ SpecialPowerModule readiness is `(m_pausedCount==0) && (frame >=
         // m_availableOnFrame)` — an absolute frame comparison. Object::setDisabled
         // calls pauseAllSpecialPowers(TRUE) for every disable type except HELD
@@ -210,7 +210,7 @@ impl Object {
 
         let countdown_frozen = self.has_disabled_type_except_held();
         if dt > 0.0 && !countdown_frozen {
-            if let Some(timers) = self.special_powers.present_mut() {
+            if let Some(timers) = self.abilities.special_powers.present_mut() {
                 for (remaining, paused) in timers.authored_special_power_timers.values_mut() {
                     if *paused == 0 {
                         *remaining = (*remaining - dt).max(0.0);
@@ -218,46 +218,46 @@ impl Object {
                 }
             }
         }
-        if dt > 0.0 && !countdown_frozen && !self.special_powers.cooldowns.is_empty() {
+        if dt > 0.0 && !countdown_frozen && !self.abilities.special_powers.cooldowns.is_empty() {
             let paused: Vec<_> = self
-                .special_powers.cooldowns
+                .abilities.special_powers.cooldowns
                 .keys()
                 .filter(|power| self.is_special_power_countdown_paused(power))
                 .cloned()
                 .collect();
-            for (power, rem) in &mut self.special_powers.cooldowns {
+            for (power, rem) in &mut self.abilities.special_powers.cooldowns {
                 if !paused.iter().any(|p| p == power) {
                     *rem = (*rem - dt).max(0.0);
                 }
             }
         }
         // Legacy single-timer (older paths / saves).
-        if dt > 0.0 && !countdown_frozen && self.powers.special_power_cooldown_remaining > 0.0 {
-            self.powers.special_power_cooldown_remaining =
-                (self.powers.special_power_cooldown_remaining - dt).max(0.0);
+        if dt > 0.0 && !countdown_frozen && self.abilities.powers.special_power_cooldown_remaining > 0.0 {
+            self.abilities.powers.special_power_cooldown_remaining =
+                (self.abilities.powers.special_power_cooldown_remaining - dt).max(0.0);
         }
         self.refresh_special_power_aggregate_cooldown();
         let mut ready_modules = Vec::new();
         if !self.status.under_construction {
-            for module in &self.thing.template.special_power_modules {
+            for module in &self.thing.template.powers.special_power_modules {
                 if !module.public_timer || module.shared_n_sync {
                     continue;
                 }
                 let Some(&(remaining, paused)) =
-                    self.special_powers.authored_special_power_timers.get(&module.source_index)
+                    self.abilities.special_powers.authored_special_power_timers.get(&module.source_index)
                 else {
                     continue;
                 };
                 let is_ready = remaining <= 0.0 && paused == 0 && !countdown_frozen;
                 if is_ready {
                     if self
-                        .special_powers.authored_superweapon_eva_ready_played
+                        .abilities.special_powers.authored_superweapon_eva_ready_played
                         .insert(module.source_index)
                     {
                         ready_modules.push(module.source_index);
                     }
                 } else {
-                    self.special_powers.authored_superweapon_eva_ready_played
+                    self.abilities.special_powers.authored_superweapon_eva_ready_played
                         .remove(&module.source_index);
                 }
             }
@@ -266,15 +266,15 @@ impl Object {
         // OBJECT_STATUS_UNDER_CONSTRUCTION; latch pending so the first tick
         // after construction completes announces once instead of losing the edge.
         if self.status.under_construction {
-            if self.powers.special_power_ready {
-                self.powers.eva_superweapon_ready_pending = true;
+            if self.abilities.powers.special_power_ready {
+                self.abilities.powers.eva_superweapon_ready_pending = true;
             }
             return (false, ready_modules);
         }
         let became_ready =
-            self.powers.special_power_ready && (!was_ready || self.powers.eva_superweapon_ready_pending);
-        if became_ready || !self.powers.special_power_ready {
-            self.powers.eva_superweapon_ready_pending = false;
+            self.abilities.powers.special_power_ready && (!was_ready || self.abilities.powers.eva_superweapon_ready_pending);
+        if became_ready || !self.abilities.powers.special_power_ready {
+            self.abilities.powers.eva_superweapon_ready_pending = false;
         }
         (became_ready, ready_modules)
     }
@@ -294,11 +294,11 @@ impl Object {
             return (None, false);
         }
         use crate::game_logic::host_missile_launcher_building_update::HostMissileLauncherBuildingUpdateData;
-        if self.powers.missile_launcher_building.is_none() {
+        if self.abilities.powers.missile_launcher_building.is_none() {
             let Some(ini) = self.missile_launcher_ini() else {
                 return (None, false);
             };
-            self.powers.missile_launcher_building =
+            self.abilities.powers.missile_launcher_building =
                 Some(Box::new(HostMissileLauncherBuildingUpdateData::from_ini(ini)));
         }
         let power = self.installed_missile_launcher_power();
@@ -314,7 +314,7 @@ impl Object {
         } else {
             (0, false)
         };
-        let Some(data) = self.powers.missile_launcher_building.as_mut() else {
+        let Some(data) = self.abilities.powers.missile_launcher_building.as_mut() else {
             return (None, false);
         };
         let before = data.door_state;
@@ -343,7 +343,7 @@ impl Object {
         };
         use crate::game_logic::host_missile_launcher_building_update::HostMissileLauncherDoorState;
         let Some(state) = self
-            .powers.missile_launcher_building
+            .abilities.powers.missile_launcher_building
             .as_ref()
             .map(|d| d.door_state)
         else {
@@ -376,21 +376,21 @@ impl Object {
 
     pub fn update_construction(&mut self, dt: f32) {
         if self.status.under_construction {
-            let build_rate = 1.0 / self.thing.template.build_time;
-            self.construction.percent += build_rate * dt;
+            let build_rate = 1.0 / self.thing.template.construction.build_time;
+            self.work.construction.percent += build_rate * dt;
 
             // C++ DozerAIUpdate.cpp:1708+526: start 1 HP, then
             // +maxHealth / framesToBuild each logic frame — including the
             // completing frame. Completion (cpp:536-561) does not snap HP.
-            let frames = (self.thing.template.build_time * 30.0).max(1.0);
-            let per_frame = self.health.maximum / frames;
+            let frames = (self.thing.template.construction.build_time * 30.0).max(1.0);
+            let per_frame = self.active_body_ledger.health.maximum / frames;
             let logic_frames = (dt * 30.0).max(0.0);
             let target =
-                (self.health.current.max(1.0) + per_frame * logic_frames).min(self.health.maximum);
-            self.internal_change_health(target - self.health.current);
+                (self.active_body_ledger.health.current.max(1.0) + per_frame * logic_frames).min(self.active_body_ledger.health.maximum);
+            self.internal_change_health(target - self.active_body_ledger.health.current);
 
-            if self.construction.percent >= 1.0 {
-                self.construction.percent = 1.0;
+            if self.work.construction.percent >= 1.0 {
+                self.work.construction.percent = 1.0;
                 self.set_status_under_construction(false);
             }
         }
@@ -400,14 +400,14 @@ impl Object {
     /// leftover `FLAG_CLOSE_ENOUGH_3D` or `KINDOF_PROJECTILE`.
     #[inline]
     pub fn host_uses_close_enough_dist_3d(&self) -> bool {
-        self.navigation.close_enough_dist_3d
+        self.motion.navigation.close_enough_dist_3d
             || self.is_kind_of(KindOf::Projectile)
-            || self.object_type == ObjectType::Projectile
+            || self.identity.object_type == ObjectType::Projectile
     }
 
     /// Locomotor's authored arrival radius, with its original default.
     pub(in crate::game_logic) fn host_close_enough_dist(&self) -> f32 {
-        generals_sim::object::locomotor::evaluate_close_enough_dist(self.navigation.close_enough_dist)
+        generals_sim::object::locomotor::evaluate_close_enough_dist(self.motion.navigation.close_enough_dist)
     }
 
     /// Leftover unused `get_locomotor_distance_to_goal` metric to `goal`.
@@ -422,8 +422,8 @@ impl Object {
                 close_enough_dist_3d: self.host_uses_close_enough_dist_3d(),
                 doing_ground_movement:
                     crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(self),
-                hover_appearance: matches!(self.locomotor.loco_appearance, LocomotorAppearance::Hover),
-                path_extra_distance: self.navigation.path_extra_distance,
+                hover_appearance: matches!(self.motion.locomotor.loco_appearance, LocomotorAppearance::Hover),
+                path_extra_distance: self.motion.navigation.path_extra_distance,
             },
         )
     }
@@ -441,15 +441,15 @@ impl Object {
             generals_sim::object::path_progression::FollowPathExtraDistanceFacts {
                 active_selected_follow_path: self.has_active_selected_follow_path(),
                 is_projectile: self.is_kind_of(crate::game_logic::KindOf::Projectile),
-                is_attack_path: self.navigation.is_attack_path,
-                is_exact_path: self.navigation.is_exact_path,
-                current_extra_distance: self.navigation.path_extra_distance,
+                is_attack_path: self.motion.navigation.is_attack_path,
+                is_exact_path: self.motion.navigation.is_exact_path,
+                current_extra_distance: self.motion.navigation.path_extra_distance,
             },
         );
         if decision.latch_precise_z_pos {
             self.set_precise_z_pos(true);
         }
-        self.navigation.path_extra_distance = decision.extra_distance;
+        self.motion.navigation.path_extra_distance = decision.extra_distance;
     }
 
     /// C++ `AIFollowWaypointPathState::calcExtraPathDistance`: one tenth of a
@@ -475,17 +475,17 @@ impl Object {
         self.set_locomotor_physics_options();
 
         // Stunned residual: no loco move while shock-stunned.
-        if self.shock.stun_frames > 0 {
+        if self.motion.shock.stun_frames > 0 {
             return;
         }
-        if self.locomotor.locomotor_goal_type == LocoGoalType::Angle {
+        if self.motion.locomotor.locomotor_goal_type == LocoGoalType::Angle {
             // C++ doLocomotor ANGLE — Face leftover-marches via
             // locoUpdate_moveTowardsAngle; do not maintain/follow a path.
             return;
         }
 
-        if matches!(self.ai_state(), AIState::AttackMoving) && self.target.is_some() {
-            let dest_walk = self.navigation.requested_destination.map(|dest| {
+        if matches!(self.ai_state(), AIState::AttackMoving) && self.targeting.target.is_some() {
+            let dest_walk = self.motion.navigation.requested_destination.map(|dest| {
                 let near = |p: Vec3| {
                     let dx = p.x - dest.x;
                     let dz = p.z - dest.z;
@@ -518,7 +518,7 @@ impl Object {
         }
 
         // Moving: invalidate maintain pos residual.
-        self.locomotor.maintain_pos_valid = false;
+        self.motion.locomotor.maintain_pos_valid = false;
         // C++ locoUpdate_moveTowardsPosition applyMotiveForce(0) (Locomotor.cpp:1010-1014).
         self.apply_motive_force(glam::Vec3::ZERO, frame);
 
@@ -553,8 +553,8 @@ impl Object {
                 } else {
                     if !matches!(self.ai_state(), AIState::Panic) {
                         self.note_waypoint_path_arrival();
-                        self.blocking.ignored_obstacle_id = None;
-                        self.navigation.queue_for_path_frame = 0;
+                        self.motion.blocking.ignored_obstacle_id = None;
+                        self.motion.navigation.queue_for_path_frame = 0;
                         self.set_locomotor_goal_none();
                     }
                     self.finish_locomotor_path_leg(audio);
@@ -564,15 +564,15 @@ impl Object {
 
             // C++ locoUpdate_moveTowardsPosition (treads-like host default).
             let max_speed = self.effective_max_speed().max(0.0);
-            let mut desired_speed = max_speed * self.locomotor.group_speed_factor.clamp(0.0, 1.0);
+            let mut desired_speed = max_speed * self.motion.locomotor.group_speed_factor.clamp(0.0, 1.0);
             // Cap by blocked speed (convert frame→sec: blocked is per-frame).
-            if self.blocking.is_blocked && self.blocking.cur_max_blocked_speed.is_finite() {
-                let blocked_per_sec = self.blocking.cur_max_blocked_speed * 30.0;
+            if self.motion.blocking.is_blocked && self.motion.blocking.cur_max_blocked_speed.is_finite() {
+                let blocked_per_sec = self.motion.blocking.cur_max_blocked_speed * 30.0;
                 desired_speed = desired_speed.min(blocked_per_sec);
             }
 
             // C++ moveTowardsPositionLegs only (Locomotor.cpp:1596-1598).
-            if matches!(self.locomotor.loco_appearance, LocomotorAppearance::LegsTwo) && self.locomotor.downhill_only {
+            if matches!(self.motion.locomotor.loco_appearance, LocomotorAppearance::LegsTwo) && self.motion.locomotor.downhill_only {
                 let goal_y = self
                     .movement
                     .path_cursor.current()
@@ -587,9 +587,9 @@ impl Object {
             // Legs wander: bias desired heading before rotate.
             let mut rotate_goal = target_pos;
             if matches!(
-                self.locomotor.loco_appearance,
+                self.motion.locomotor.loco_appearance,
                 LocomotorAppearance::LegsTwo | LocomotorAppearance::Climber
-            ) && self.locomotor.wander_width_factor != 0.0
+            ) && self.motion.locomotor.wander_width_factor != 0.0
             {
                 let actual = self.forward_speed_2d().abs();
                 let wobble = self.tick_wander_angle_offset(actual);
@@ -609,7 +609,7 @@ impl Object {
             // pivots toward the mirrored point behind it.
             let mut move_backwards = false;
             if matches!(
-                self.locomotor.loco_appearance,
+                self.motion.locomotor.loco_appearance,
                 LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle
             ) {
                 let current_angle = self.get_orientation();
@@ -625,9 +625,9 @@ impl Object {
                 let major_radius = if geometry.authored {
                     geometry.major_radius
                 } else {
-                    self.selection_radius.max(1.0)
+                    self.display.selection_radius.max(1.0)
                 };
-                let on_path_dist = dist_2d + self.navigation.path_extra_distance.max(0.0);
+                let on_path_dist = dist_2d + self.motion.navigation.path_extra_distance.max(0.0);
                 let reverse = generals_sim::object::locomotor_motion::evaluate_wheeled_reverse(
                     generals_sim::object::locomotor_motion::WheeledReverseFacts {
                         current_angle,
@@ -637,12 +637,12 @@ impl Object {
                         major_radius,
                         can_move_backward: self.can_move_backward(),
                         actual_stopped: actual_speed_is_zero(self),
-                        moving_backwards: self.locomotor.moving_backwards,
-                        doing_three_point_turn: self.locomotor.doing_three_point_turn,
+                        moving_backwards: self.motion.locomotor.moving_backwards,
+                        doing_three_point_turn: self.motion.locomotor.doing_three_point_turn,
                     },
                 );
-                self.locomotor.moving_backwards = reverse.moving_backwards;
-                self.locomotor.doing_three_point_turn = reverse.doing_three_point_turn;
+                self.motion.locomotor.moving_backwards = reverse.moving_backwards;
+                self.motion.locomotor.doing_three_point_turn = reverse.doing_three_point_turn;
                 move_backwards = reverse.move_backwards;
                 if reverse.use_reverse_aim {
                     // C++ Locomotor.cpp:1448-1452 backwardPos pivot target.
@@ -668,7 +668,7 @@ impl Object {
             // C++ Locomotor.cpp:1315-1323; angle_diff is the post-reflection
             // relAngle when reversing (desiredAngle reflected by PI at :1309).
             if matches!(
-                self.locomotor.loco_appearance,
+                self.motion.locomotor.loco_appearance,
                 LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle
             ) {
                 let turn_speed = self.wheeled_turn_speed_floor();
@@ -678,7 +678,7 @@ impl Object {
                 }
             }
 
-            let mut goal_speed = match self.locomotor.loco_appearance {
+            let mut goal_speed = match self.motion.locomotor.loco_appearance {
                 LocomotorAppearance::LegsTwo
                 | LocomotorAppearance::Climber
                 | LocomotorAppearance::Treads => (1.0 - angle_coeff) * desired_speed,
@@ -700,9 +700,9 @@ impl Object {
                 // C++ Locomotor.cpp:1326-1328 signed actualSpeed reversal.
                 actual_speed = -actual_speed;
             }
-            let approach_dist = dist_2d + self.navigation.path_extra_distance.max(0.0);
+            let approach_dist = dist_2d + self.motion.navigation.path_extra_distance.max(0.0);
             // Treads near-goal tight turn (Locomotor.cpp:1190-1192), before IS_BRAKING.
-            if matches!(self.locomotor.loco_appearance, LocomotorAppearance::Treads)
+            if matches!(self.motion.locomotor.loco_appearance, LocomotorAppearance::Treads)
                 && dist_2d < 2.0 * PATHFIND_CELL_SIZE_F_RESIDUAL
                 && angle_coeff > 0.05
             {
@@ -712,10 +712,10 @@ impl Object {
                 self.apply_cpp_approach_brake(approach_dist, actual_speed, goal_speed, frame);
 
             // Wings/Thrust specialized (may set position itself).
-            if matches!(self.locomotor.loco_appearance, LocomotorAppearance::Thrust) {
+            if matches!(self.motion.locomotor.loco_appearance, LocomotorAppearance::Thrust) {
                 self.move_towards_thrust(target_pos, dist_2d, goal_speed, dt, frame);
                 let _ = self.handle_behavior_z(self.get_position().y, Some(target_pos.y), frame);
-            } else if matches!(self.locomotor.loco_appearance, LocomotorAppearance::Wings) {
+            } else if matches!(self.motion.locomotor.loco_appearance, LocomotorAppearance::Wings) {
                 // 2D other-like + preferred height via BehaviorZ.
                 self.apply_forward_speed_force(goal_speed, dt, frame);
                 let new_position = current_pos + self.movement.velocity * dt;
@@ -727,7 +727,7 @@ impl Object {
 
                 // Arm motive window so collide forces stay lateral while driving.
                 if goal_speed.abs() > 0.1 {
-                    self.physics.motive_force_expires = frame.wrapping_add(MOTIVE_FRAMES_RESIDUAL);
+                    self.motion.physics.motive_force_expires = frame.wrapping_add(MOTIVE_FRAMES_RESIDUAL);
                 }
 
                 // Position integrate (host dt seconds).
@@ -746,7 +746,7 @@ impl Object {
             // Leftover get_locomotor_distance_to_goal: 3D only when
             // CloseEnoughDist3D or KINDOF_PROJECTILE; else 2D / flight-dist.
             let arrive_dist = self
-                .navigation.close_enough_dist
+                .motion.navigation.close_enough_dist
                 .filter(|d| d.is_finite() && *d >= 0.5)
                 .unwrap_or(2.0);
             let distance_to_target = self.host_locomotor_distance_to_goal(current_pos, target_pos);
@@ -766,17 +766,17 @@ impl Object {
                             crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(self)
                         },
                     );
-                    self.locomotor.is_braking = false;
+                    self.motion.locomotor.is_braking = false;
                     self.refresh_follow_path_extra_distance();
                 } else {
                     if !matches!(self.ai_state(), AIState::Panic) {
                         self.note_waypoint_path_arrival();
-                        self.blocking.ignored_obstacle_id = None;
-                        self.navigation.queue_for_path_frame = 0;
+                        self.motion.blocking.ignored_obstacle_id = None;
+                        self.motion.navigation.queue_for_path_frame = 0;
                         self.set_locomotor_goal_none();
                     }
                     self.finish_locomotor_path_leg(audio);
-                    self.locomotor.is_braking = false;
+                    self.motion.locomotor.is_braking = false;
                 }
             }
         }
@@ -808,7 +808,7 @@ impl Object {
             self.adopt_weapon_set_lock_share_for_condition(crate_condition);
             self.release_weapon_lock_on_set_change();
             if let Some(wname) = crate::game_logic::host_car_bomb::crateupgrade_primary_weapon(
-                &self.template_name,
+                &self.identity.template_name,
                 self.weapon_crate_upgrade(),
             ) {
                 if let Some(weapon) = crate::game_logic::thing::ThingTemplate::weapon_from_store(&wname)
@@ -821,18 +821,18 @@ impl Object {
 
     /// C++ SalvageCrateCollide::doArmorSet.
     pub fn apply_salvage_armor_upgrade(&mut self) {
-        if self.upgrades.armor_crate_upgrade >= 2 {
+        if self.armament.upgrades.armor_crate_upgrade >= 2 {
             return;
         }
-        self.upgrades.armor_crate_upgrade = self.upgrades.armor_crate_upgrade.saturating_add(1);
-        self.upgrades.applied_upgrades.remove("ARMORSET_CRATEUPGRADE_ONE");
-        self.upgrades.applied_upgrades.remove("ARMORSET_CRATEUPGRADE_TWO");
-        let tag = if self.upgrades.armor_crate_upgrade >= 2 {
+        self.armament.upgrades.armor_crate_upgrade = self.armament.upgrades.armor_crate_upgrade.saturating_add(1);
+        self.armament.upgrades.applied_upgrades.remove("ARMORSET_CRATEUPGRADE_ONE");
+        self.armament.upgrades.applied_upgrades.remove("ARMORSET_CRATEUPGRADE_TWO");
+        let tag = if self.armament.upgrades.armor_crate_upgrade >= 2 {
             "ARMORSET_CRATEUPGRADE_TWO"
         } else {
             "ARMORSET_CRATEUPGRADE_ONE"
         };
-        self.upgrades.applied_upgrades.insert(tag.to_string());
+        self.armament.upgrades.applied_upgrades.insert(tag.to_string());
         self.validate_armor_and_damage_fx();
     }
 
@@ -845,7 +845,7 @@ impl Object {
         let two = armorset_crateupgrade_two_model_bit();
         self.model_condition_bits &= !(1u128 << one);
         self.model_condition_bits &= !(1u128 << two);
-        match self.upgrades.armor_crate_upgrade {
+        match self.armament.upgrades.armor_crate_upgrade {
             1 => self.model_condition_bits |= 1u128 << one,
             n if n >= 2 => self.model_condition_bits |= 1u128 << two,
             _ => {}
@@ -856,9 +856,9 @@ impl Object {
     fn set_veterancy_armor_set_flags(&mut self, level: VeterancyLevel) {
         // Sim owns the exclusive-flag matrix; the host only stores it.
         let (veteran, elite, hero) = generals_sim::object::veterancy::veterancy_level_flags(level);
-        self.upgrades.armor_set_veteran = veteran;
-        self.upgrades.armor_set_elite = elite;
-        self.upgrades.armor_set_hero = hero;
+        self.armament.upgrades.armor_set_veteran = veteran;
+        self.armament.upgrades.armor_set_elite = elite;
+        self.armament.upgrades.armor_set_hero = hero;
     }
 
     /// C++ `Object::onVeterancyLevelChanged` exclusive WEAPONSET + WEAPONBONUSCONDITION.
@@ -896,7 +896,7 @@ impl Object {
     /// C++ WeaponSet::updateWeaponSet: unless the incoming set has
     /// WeaponLockSharedAcrossSets, release permanent lock and return to PRIMARY.
     pub(in crate::game_logic::object) fn release_weapon_lock_on_set_change(&mut self) {
-        if self.thing.template.weapon_lock_shared_across_sets {
+        if self.thing.template.weapons.weapon_lock_shared_across_sets {
             return;
         }
         self.release_weapon_lock(WeaponLockType::LockedPermanently);
@@ -908,7 +908,7 @@ impl Object {
         &mut self,
         condition: &str,
     ) {
-        let sharing = if let Some(definition) = &self.thing.template.receiving_object_definition {
+        let sharing = if let Some(definition) = &self.thing.template.modules.receiving_object_definition {
             weapon_set_lock_share_from_definition(definition, condition)
         } else {
             let Some(manager) = crate::assets::get_asset_manager() else {
@@ -918,11 +918,11 @@ impl Object {
                 return;
             };
             guard
-                .get_object_definition(&self.template_name)
+                .get_object_definition(&self.identity.template_name)
                 .and_then(|definition| weapon_set_lock_share_from_definition(definition, condition))
         };
         if let Some(sharing) = sharing {
-            self.thing.template.weapon_lock_shared_across_sets = sharing;
+            self.thing.template.weapons.weapon_lock_shared_across_sets = sharing;
         }
     }
 
@@ -937,10 +937,10 @@ impl Object {
         // required(next) - current in one addition. There is no minimum-1.0
         // clamp; the target computation is sim-owned.
         let Some((_target, needed)) = generals_sim::object::veterancy::gain_exp_for_level_target(
-            self.experience.level,
-            self.experience.current,
+            self.veterancy.experience.level,
+            self.veterancy.experience.current,
             1,
-            self.thing.template.veterancy_xp_thresholds,
+            self.thing.template.veterancy.veterancy_xp_thresholds,
         ) else {
             return;
         };
@@ -962,12 +962,12 @@ impl Object {
         // C++ ExperienceTracker::gainExpForLevel: one addition of
         // required(target) - current points and one old->final transition,
         // never a per-rank loop of intermediate promotions.
-        let current = self.experience.level;
+        let current = self.veterancy.experience.level;
         let Some((target, needed)) = generals_sim::object::veterancy::gain_exp_for_level_target(
             current,
-            self.experience.current,
+            self.veterancy.experience.current,
             i32::from(levels),
-            self.thing.template.veterancy_xp_thresholds,
+            self.thing.template.veterancy.veterancy_xp_thresholds,
         ) else {
             return 0;
         };
@@ -978,12 +978,12 @@ impl Object {
 
     /// C++ ThingTemplate::isTrainable.
     pub fn is_trainable(&self) -> bool {
-        self.thing.template.is_trainable
+        self.thing.template.veterancy.is_trainable
     }
 
     /// C++ ExperienceTracker::isAcceptingExperiencePoints.
     pub fn is_accepting_experience_points(&self) -> bool {
-        self.is_trainable() || self.experience_sink.is_some()
+        self.is_trainable() || self.veterancy.experience_sink.is_some()
     }
 
     /// C++ ExperienceTracker::getExperienceValue + UNDER_CONSTRUCTION gate.
@@ -1001,7 +1001,7 @@ impl Object {
         }
         self.thing
             .template
-            .experience_value_for_level(self.experience.level)
+            .experience_value_for_level(self.veterancy.experience.level)
     }
 
     /// C++ ThingTemplate::getSkillPointValue(victimLevel).
@@ -1012,17 +1012,17 @@ impl Object {
         }
         self.thing
             .template
-            .skill_point_value_for_level(self.experience.level)
+            .skill_point_value_for_level(self.veterancy.experience.level)
     }
 
     /// C++ ExperienceTracker::setExperienceSink.
     pub fn set_experience_sink(&mut self, sink: Option<ObjectId>) {
-        self.experience_sink = sink;
+        self.veterancy.experience_sink = sink;
     }
 
     /// C++ Weapon.cpp:3021 / NeutronMissileUpdate.cpp:219: projectiles sink XP to launcher.
     pub fn note_producer(&mut self, source: ObjectId) {
-        self.producer_id = Some(source);
+        self.work.producer_id = Some(source);
         if self.is_kind_of(crate::game_logic::KindOf::Projectile) {
             self.set_experience_sink(Some(source));
         }
@@ -1030,13 +1030,13 @@ impl Object {
 
     /// C++ ExperienceTracker::setExperienceScalar.
     pub fn set_experience_scalar(&mut self, scalar: f32) {
-        self.experience_scalar = if scalar.is_finite() { scalar } else { 1.0 };
+        self.veterancy.experience_scalar = if scalar.is_finite() { scalar } else { 1.0 };
     }
 
     /// C++ ExperienceScalarUpgrade::upgradeImplementation (get + AddXPScalar).
     pub fn add_experience_scalar(&mut self, add: f32) {
         if add.is_finite() && add != 0.0 {
-            self.set_experience_scalar(self.experience_scalar + add);
+            self.set_experience_scalar(self.veterancy.experience_scalar + add);
         }
     }
 
@@ -1102,28 +1102,28 @@ impl Object {
         // re-test), and the ordered scan recomputes the rank from Regular so
         // point loss can demote. The f32 ledger only keeps a finiteness
         // admission because C++ Int cannot be NaN.
-        let scalar = if self.experience_scalar.is_finite() {
-            self.experience_scalar
+        let scalar = if self.veterancy.experience_scalar.is_finite() {
+            self.veterancy.experience_scalar
         } else {
             1.0
         };
         let decision = generals_sim::object::veterancy::accumulation_decision(
-            self.experience.current,
-            self.experience.level,
+            self.veterancy.experience.current,
+            self.veterancy.experience.level,
             amount,
             scalar,
             scale_for_bonus,
-            self.thing.template.veterancy_xp_thresholds,
+            self.thing.template.veterancy.veterancy_xp_thresholds,
         );
         if !decision.new_experience.is_finite() {
             return None;
         }
         // ExperienceTracker.cpp updates points before onVeterancyLevelChanged.
         // This object's ledger is authoritative at every callback observation.
-        self.experience.current = decision.new_experience;
+        self.veterancy.experience.current = decision.new_experience;
 
         if decision.level_changed() {
-            self.experience.level = decision.new_level;
+            self.veterancy.experience.level = decision.new_level;
             Some((decision.previous_level, decision.new_level))
         } else {
             None
@@ -1168,10 +1168,10 @@ impl Object {
         let scale = health_bonus.map_or(1.0, |table| {
             Self::veterancy_health_bonus_scale_from_table(table, previous_level, new_level)
         });
-        let old_max = if self.health.maximum > 0.0 {
-            self.health.maximum
+        let old_max = if self.active_body_ledger.health.maximum > 0.0 {
+            self.active_body_ledger.health.maximum
         } else {
-            self.max_health.max(1.0)
+            self.active_body_ledger.max_health.max(1.0)
         };
         let new_max = (old_max * scale).max(1.0);
         self.set_body_max_health_with_mode(new_max, super::MaxHealthChange::PreserveRatio);
@@ -1324,7 +1324,7 @@ impl Object {
         // Scale the *current* body max so Composite Armor / difficulty HP survive rank-up.
         self.apply_veterancy_max_health_scale(previous_level, new_level, health_bonus);
 
-        self.set_body_max_health(self.health.maximum.max(1.0));
+        self.set_body_max_health(self.active_body_ledger.health.maximum.max(1.0));
         self.set_veterancy_armor_set_flags(new_level);
         self.validate_armor_and_damage_fx();
         if defer_weapon_conditions {
@@ -1334,9 +1334,9 @@ impl Object {
         // C++ Object::onVeterancyLevelChanged: exclusive WEAPONSET + WEAPONBONUSCONDITION.
         self.set_veterancy_weapon_set_flags(new_level, frame);
         let (vet, elite, hero) = crate::game_logic::host_unit_training::veterancy_weapon_set_flags(new_level);
-        self.upgrades.weapon_bonus_veteran = vet;
-        self.upgrades.weapon_bonus_elite = elite;
-        self.upgrades.weapon_bonus_hero = hero;
+        self.armament.upgrades.weapon_bonus_veteran = vet;
+        self.armament.upgrades.weapon_bonus_elite = elite;
+        self.armament.upgrades.weapon_bonus_hero = hero;
         self.finish_veterancy_weapon_stats(previous_level, new_level);
 
         if let Some((audio, feedback)) = outputs.as_mut() {
@@ -1355,7 +1355,7 @@ impl Object {
         // replace the Weapon instances; GameData WeaponBonus then stacks at
         // fire time from the exclusive condition flags.
         if !rebound_authored {
-            if let Some(weapon) = &mut self.weapon {
+            if let Some(weapon) = &mut self.armament.weapon {
                 let dmg_scale = if old_damage_bonus > 0.0 {
                     damage_bonus / old_damage_bonus
                 } else {
@@ -1377,13 +1377,13 @@ impl Object {
         &mut self,
         level: VeterancyLevel,
     ) -> Option<VeterancyLevel> {
-        let previous = self.experience.level;
+        let previous = self.veterancy.experience.level;
         if previous == level {
             return None;
         }
-        self.experience.level = level;
-        let thresholds = self.thing.template.veterancy_xp_thresholds;
-        self.experience.current =
+        self.veterancy.experience.level = level;
+        let thresholds = self.thing.template.veterancy.veterancy_xp_thresholds;
+        self.veterancy.experience.current =
             generals_sim::object::veterancy::experience_required_for_level(level, thresholds);
         Some(previous)
     }
@@ -1407,13 +1407,13 @@ impl Object {
         feedback: &mut crate::game_logic::VeterancyFeedback<'_>,
         locomotors: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
     ) -> bool {
-        let previous = self.experience.level;
+        let previous = self.veterancy.experience.level;
         if previous == level {
             return false;
         }
-        self.experience.level = level;
-        let thresholds = self.thing.template.veterancy_xp_thresholds;
-        self.experience.current =
+        self.veterancy.experience.level = level;
+        let thresholds = self.thing.template.veterancy.veterancy_xp_thresholds;
+        self.veterancy.experience.current =
             generals_sim::object::veterancy::experience_required_for_level(level, thresholds);
         self.apply_veterancy_bonuses_impl(
             previous,
@@ -1468,8 +1468,8 @@ impl Object {
         feedback: &mut crate::game_logic::VeterancyFeedback<'_>,
         locomotors: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
     ) -> bool {
-        let previous = self.experience.level;
-        let thresholds = self.thing.template.veterancy_xp_thresholds;
+        let previous = self.veterancy.experience.level;
+        let thresholds = self.thing.template.veterancy.veterancy_xp_thresholds;
         // C++ ExperienceTracker.cpp:65-78: no-op unless promoting; on promotion
         // XP is assigned the template minimum for the new level.
         let Some(seed) =
@@ -1477,8 +1477,8 @@ impl Object {
         else {
             return false;
         };
-        self.experience.level = level;
-        self.experience.current = seed;
+        self.veterancy.experience.level = level;
+        self.veterancy.experience.current = seed;
         self.apply_veterancy_bonuses_impl(
             previous,
             level,
@@ -1519,11 +1519,11 @@ impl Object {
     ) {
         let threshold = generals_sim::object::veterancy::experience_required_for_level(
             level,
-            self.thing.template.veterancy_xp_thresholds,
+            self.thing.template.veterancy.veterancy_xp_thresholds,
         );
-        let previous = self.experience.level;
-        self.experience.level = level;
-        self.experience.current = threshold.max(0.0);
+        let previous = self.veterancy.experience.level;
+        self.veterancy.experience.level = level;
+        self.veterancy.experience.current = threshold.max(0.0);
         if previous != level {
             self.apply_veterancy_bonuses_impl(
                 previous,

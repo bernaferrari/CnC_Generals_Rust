@@ -4,7 +4,7 @@ fn owned_tint_world(disabled: bool) -> (crate::game_logic::GameLogic, crate::gam
     use crate::game_logic::{GameLogic, Team, ThingTemplate};
     let mut logic = GameLogic::new();
     logic
-        .templates
+        .definitions.templates
         .insert("TintOwner".into(), ThingTemplate::new("TintOwner"));
     let id = logic
         .create_object("TintOwner", Team::USA, glam::Vec3::ZERO)
@@ -23,7 +23,7 @@ fn owned_tint_same_id_worlds_do_not_share_envelope() {
     let _ = PresentationFrame::try_build_from_logic(&mut first, 0)
         .unwrap()
         .unit_render_inputs();
-    first.frame = 30;
+    first.timing.frame = 30;
     let dark = PresentationFrame::try_build_from_logic(&mut first, 0)
         .unwrap()
         .unit_render_inputs();
@@ -45,7 +45,7 @@ fn owned_tint_frozen_frame_conversion_does_not_advance_envelope() {
     let _ = PresentationFrame::try_build_from_logic(&mut logic, 0)
         .unwrap()
         .unit_render_inputs();
-    logic.frame = 10;
+    logic.timing.frame = 10;
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let mut first = frame.unit_render_inputs()[0].status_tint;
     let again = frame.unit_render_inputs()[0].status_tint;
@@ -59,15 +59,15 @@ fn owned_tint_frozen_frame_conversion_does_not_advance_envelope() {
 fn owned_tint_removed_objects_and_reset_do_not_retain_envelopes() {
     let (mut logic, id) = owned_tint_world(true);
     let _ = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert!(logic.draw_effects.drawable_tint_envelopes.capture(id.0).is_some());
+    assert!(logic.view.draw_effects.drawable_tint_envelopes.capture(id.0).is_some());
     logic.objects.remove(&id);
     let _ = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert!(logic.draw_effects.drawable_tint_envelopes.capture(id.0).is_none());
+    assert!(logic.view.draw_effects.drawable_tint_envelopes.capture(id.0).is_none());
     logic
-        .draw_effects.drawable_tint_envelopes
+        .view.draw_effects.drawable_tint_envelopes
         .sample(id.0, 30, true, false, false, false);
     logic.reset();
-    assert!(logic.draw_effects.drawable_tint_envelopes.capture(id.0).is_none());
+    assert!(logic.view.draw_effects.drawable_tint_envelopes.capture(id.0).is_none());
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn owned_tint_samples_stay_frozen_through_peer_publication_and_retirement() {
     let (mut peer, peer_id) = owned_tint_world(false);
     assert_eq!(id, peer_id);
     let _ = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
-    first.frame = 30;
+    first.timing.frame = 30;
     let dark = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
     let tint = dark.unit_render_inputs()[0].status_tint;
     assert!(tint[0] < -0.45);
@@ -86,7 +86,7 @@ fn owned_tint_samples_stay_frozen_through_peer_publication_and_retirement() {
     first.process_destroy_list();
     let retired = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
     assert!(retired.objects.is_empty());
-    assert!(first.draw_effects.drawable_tint_envelopes.capture(id.0).is_none());
+    assert!(first.view.draw_effects.drawable_tint_envelopes.capture(id.0).is_none());
     assert_eq!(dark.unit_render_inputs()[0].status_tint, tint);
 }
 
@@ -355,7 +355,7 @@ fn carrying_bit_stamps_from_stored_supplies() {
     let mut template = ThingTemplate::new("AmericaVehicleChinook");
     template.set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleChinook".into(), template);
     let id = logic
         .create_object(
@@ -390,10 +390,10 @@ fn scalar_warehouse_stock_does_not_invent_drawable_bones() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::Neutral, "N", false));
     let mut warehouse = ThingTemplate::new("SupplyWarehouse");
-    warehouse.dock_kind = DockKind::SupplyWarehouse;
-    warehouse.dock_starting_boxes = Some(10);
+    warehouse.docking.dock_kind = DockKind::SupplyWarehouse;
+    warehouse.docking.dock_starting_boxes = Some(10);
     warehouse.set_health(1000.0);
-    logic.templates.insert(warehouse.name.clone(), warehouse);
+    logic.definitions.templates.insert(warehouse.name.clone(), warehouse);
     let id = logic
         .create_object("SupplyWarehouse", Team::Neutral, glam::Vec3::ZERO)
         .expect("warehouse");
@@ -443,7 +443,7 @@ fn status_tint_gate_skips_unmanned_and_tints_underpowered() {
     let mut template = ThingTemplate::new("AmericaTankCrusader");
     template.set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaTankCrusader".into(), template);
     let id = logic
         .create_object(
@@ -466,7 +466,7 @@ fn status_tint_gate_skips_unmanned_and_tints_underpowered() {
             .expect("unmanned input");
     assert_eq!(unmanned.status_tint, [0.0, 0.0, 0.0]);
 
-    logic.draw_effects.drawable_tint_envelopes.clear();
+    logic.view.draw_effects.drawable_tint_envelopes.clear();
     {
         let o = logic.host_object_mut(id).expect("tank obj");
         o.status.disabled_unmanned = false;
@@ -482,7 +482,7 @@ fn status_tint_gate_skips_unmanned_and_tints_underpowered() {
     assert!(underpowered.status_tint[0] < -0.01);
     assert!(underpowered.status_tint[0] > -0.5);
 
-    logic.draw_effects.drawable_tint_envelopes.clear();
+    logic.view.draw_effects.drawable_tint_envelopes.clear();
     {
         let o = logic.host_object_mut(id).expect("tank obj");
         o.status.disabled_underpowered = false;
@@ -500,11 +500,11 @@ fn status_tint_gate_skips_unmanned_and_tints_underpowered() {
     );
     assert!(subdued.status_tint[2] < 0.0);
 
-    logic.draw_effects.drawable_tint_envelopes.clear();
+    logic.view.draw_effects.drawable_tint_envelopes.clear();
     {
         let o = logic.host_object_mut(id).expect("tank obj");
         o.status.disabled_subdued = false;
-        o.subdual_damage = 10.0;
+        o.active_body_ledger.subdual_damage = 10.0;
     }
     let subdual = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0)
         .unwrap()
@@ -515,11 +515,11 @@ fn status_tint_gate_skips_unmanned_and_tints_underpowered() {
     // C++ TintEnvelope::setAttackFrames: one update adds peak * reciprocal frames.
     assert_eq!(subdual.status_tint[2], 0.8 * (1.0 / 150.0));
 
-    logic.draw_effects.drawable_tint_envelopes.clear();
+    logic.view.draw_effects.drawable_tint_envelopes.clear();
     {
         let o = logic.host_object_mut(id).expect("tank obj");
-        o.subdual_damage = 0.0;
-        o.bonuses.frenzy = true;
+        o.active_body_ledger.subdual_damage = 0.0;
+        o.armament.bonuses.frenzy = true;
     }
     let frenzy = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0)
         .unwrap()
@@ -539,7 +539,7 @@ fn detected_stealth_drops_blob_shadow() {
     let mut template = ThingTemplate::new("GLAInfantryJarmenKell");
     template.set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("GLAInfantryJarmenKell".into(), template);
     let id = logic
         .create_object(
@@ -553,7 +553,7 @@ fn detected_stealth_drops_blob_shadow() {
         o.status.stealthed = true;
         o.status.detected = true;
         o.queue_second_material_pass(1.0);
-        o.appearance.camo_stealth_look = HostCamoStealthLook::VisibleDetected as u8;
+        o.display.appearance.camo_stealth_look = HostCamoStealthLook::VisibleDetected as u8;
     }
     let input = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0)
         .unwrap()
@@ -584,7 +584,7 @@ fn own_mines_freeze_zero_friendly_opacity() {
     let mut template = ThingTemplate::new("ChinaStandardMine");
     template.set_health(10.0);
     template.add_kind_of(KindOf::Mine);
-    logic.templates.insert("ChinaStandardMine".into(), template);
+    logic.definitions.templates.insert("ChinaStandardMine".into(), template);
     let id = logic
         .create_object(
             "ChinaStandardMine",
@@ -594,7 +594,7 @@ fn own_mines_freeze_zero_friendly_opacity() {
         .expect("mine");
     {
         let o = logic.host_object_mut(id).expect("mine obj");
-        o.mine_data = Some(Box::new(
+        o.effects.mine_data = Some(Box::new(
             crate::game_logic::host_mines::HostMineData::land_mine(),
         ));
         o.apply_mine_innate_stealth();
@@ -638,7 +638,7 @@ End
             glam::Vec3::new(10.0, 0.0, 20.0),
         )
         .expect("create debris");
-    world.host_object_mut(id).unwrap().appearance.debris_draw = Some(
+    world.host_object_mut(id).unwrap().display.appearance.debris_draw = Some(
         crate::game_logic::object::visual::DebrisDrawState {
             model_name: "CVGeneric_X01".to_string(),
             anim_initial: String::new(),
@@ -677,10 +677,10 @@ fn sticky_and_carbomb_overlay_follow_cpp_gates() {
     logic.add_player(Player::new(1, Team::GLA, "Enemy", false));
     let mut car = ThingTemplate::new("CivilianCar");
     car.set_health(100.0);
-    logic.templates.insert("CivilianCar".into(), car);
+    logic.definitions.templates.insert("CivilianCar".into(), car);
     let mut charge = ThingTemplate::new("TNTStickyBomb");
     charge.set_health(10.0);
-    logic.templates.insert("TNTStickyBomb".into(), charge);
+    logic.definitions.templates.insert("TNTStickyBomb".into(), charge);
 
     let local_car = logic
         .create_object("CivilianCar", Team::USA, glam::Vec3::new(1.0, 0.0, 1.0))
@@ -708,7 +708,7 @@ fn sticky_and_carbomb_overlay_follow_cpp_gates() {
         .expect("timed");
     {
         let o = logic.host_object_mut(timed).expect("timed obj");
-        o.mine_data = Some(Box::new(
+        o.effects.mine_data = Some(Box::new(
             HostMineData::timed_demo_charge(0).with_attach(target),
         ));
     }
@@ -717,7 +717,7 @@ fn sticky_and_carbomb_overlay_follow_cpp_gates() {
         .expect("remote");
     {
         let o = logic.host_object_mut(remote).expect("remote obj");
-        o.mine_data = Some(Box::new(
+        o.effects.mine_data = Some(Box::new(
             HostMineData::remote_demo_charge().with_attach(target),
         ));
     }

@@ -116,7 +116,7 @@ impl QueueSlot {
 
     fn valid(&self, epoch: u64, frame: &PresentationFrame, selected_only: bool) -> bool {
         self.epoch == epoch
-            && frame.local_is_alive
+            && frame.local.is_alive
             && (!selected_only || frame.selected.first() == Some(&self.producer))
             && frame
                 .objects
@@ -147,8 +147,8 @@ impl GeneralsGpuiHostView {
         let Some(frame) = engine.last_presentation_frame.as_ref() else {
             return;
         };
-        let epoch = engine.host_direct_visual_world_epoch;
-        let player = frame.local_player_id;
+        let epoch = engine.render.host_direct_visual_world_epoch;
+        let player = frame.local.player_id;
         if slot.upgrade
             || !self.economy.open
             || !engine.native_bar_visible()
@@ -163,7 +163,7 @@ impl GeneralsGpuiHostView {
         match edit {
             QueueEdit::Repeat => {
                 engine
-                    .production_loops
+                    .orders.production_loops
                     .toggle((epoch, player), slot.producer, &slot.template);
             }
             QueueEdit::Earlier(previous) => {
@@ -265,16 +265,16 @@ impl GeneralsGpuiHostView {
         let Some(frame) = engine.last_presentation_frame.as_ref() else {
             return;
         };
-        if engine.host_direct_visual_world_epoch != epoch
+        if engine.render.host_direct_visual_world_epoch != epoch
             || !engine.modern_production_enabled()
             || !engine.native_bar_visible()
             || !engine.host_effective_input_enabled()
             || engine.presentation_or_boot_in_replay_game()
-            || !frame.local_is_alive
+            || !frame.local.is_alive
         {
             return;
         }
-        let player = frame.local_player_id;
+        let player = frame.local.player_id;
         let mut slots = Vec::new();
         for id in &frame.selected {
             if self.economy.edited_sites.contains(id) {
@@ -325,13 +325,13 @@ impl GeneralsGpuiHostView {
             || !engine.host_effective_input_enabled()
             || engine.presentation_or_boot_in_replay_game()
             || (!selected_only && (!self.economy.open || !engine.modern_production_enabled()))
-            || !slot.valid(engine.host_direct_visual_world_epoch, frame, selected_only)
+            || !slot.valid(engine.render.host_direct_visual_world_epoch, frame, selected_only)
             || (engine.modern_production_enabled()
                 && self.economy.edited_sites.contains(&slot.producer))
         {
             return;
         }
-        let player = frame.local_player_id;
+        let player = frame.local.player_id;
         let Some(producer) = engine.presentation_ro(slot.producer) else {
             return;
         };
@@ -370,20 +370,20 @@ impl GeneralsGpuiHostView {
         let engine = self.engine.as_ref()?;
         let frame = engine.last_presentation_frame.as_ref()?;
         if !engine.modern_production_enabled()
-            || !frame.local_is_alive
+            || !frame.local.is_alive
             || engine.presentation_or_boot_in_replay_game()
         {
             return None;
         }
-        let epoch = engine.host_direct_visual_world_epoch;
+        let epoch = engine.render.host_direct_visual_world_epoch;
         let tips = !engine.receiving_tooltips_disabled();
         let width = f32::from(window.viewport_size().width);
         let side = engine.side_layout(window);
         let bottom = side.map_or_else(
-            || engine.control_bar.native_panel_height(width) + 42.,
+            || engine.control.control_bar.native_panel_height(width) + 42.,
             |_| 14.,
         );
-        let top = if engine.gpui_menu.as_ref().is_some_and(|host| host.freeze) {
+        let top = if engine.application.gpui_menu.as_ref().is_some_and(|host| host.freeze) {
             64.
         } else {
             16.
@@ -450,7 +450,7 @@ impl GeneralsGpuiHostView {
                 let Some(e) = view.engine.as_mut() else {
                     return;
                 };
-                if e.host_direct_visual_world_epoch != epoch
+                if e.render.host_direct_visual_world_epoch != epoch
                     || !e.modern_production_enabled()
                     || !e.lookat_input_enabled()
                 {
@@ -467,7 +467,7 @@ impl GeneralsGpuiHostView {
                     return;
                 };
                 let position = factory.position;
-                e.host_set_selection(frame.local_player_id, vec![id]);
+                e.host_set_selection(frame.local.player_id, vec![id]);
                 e.modern_focus_group(position);
                 view.economy.open = false;
                 cx.notify();
@@ -536,8 +536,8 @@ impl GeneralsGpuiHostView {
                     })
                     .flatten();
                 let repeat = (can_repeat && !item.is_upgrade).then(|| {
-                    let active = engine.production_loops.enabled(
-                        (epoch, frame.local_player_id),
+                    let active = engine.orders.production_loops.enabled(
+                        (epoch, frame.local.player_id),
                         id,
                         &item.template_name,
                     );
@@ -694,7 +694,7 @@ mod tests {
         producer.owner_player_id = Some(0);
         world.add_object(producer);
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-        frame.local_is_alive = true;
+        frame.local.is_alive = true;
         frame.selected.clear();
         let index = frame.objects.iter().position(|o| o.id == id).unwrap();
         frame.objects[index]

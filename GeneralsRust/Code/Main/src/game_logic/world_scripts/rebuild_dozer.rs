@@ -57,7 +57,7 @@ impl GameLogic {
             Self::set_owned_containment_in_parts(
                 &mut self.objects,
                 &mut self.partition_manager,
-                &mut self.ai_groups,
+                &mut self.roster.ai_groups,
                 &mut self.pathfinding_system,
                 containment_actor_id,
                 None,
@@ -69,7 +69,7 @@ impl GameLogic {
                 .expect("containment operation preserves this birth");
             unit.set_ai_state(
                 AIState::Idle,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             unit.set_status_moving(false);

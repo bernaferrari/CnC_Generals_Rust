@@ -19,14 +19,14 @@ fn raw(value: RawRegisters) -> RotationRegistersState {
 }
 fn tracking() -> GameLogic {
     let mut owner = GameLogic::new();
-    owner.session_view.camera.rotation =
+    owner.view.session_view.camera.rotation =
         RotationTiming::milliseconds(132, 0., 0., RotationTime::constant(1));
     owner
-        .session_view
+        .view.session_view
         .camera
         .rotation_registers
         .begin_tracking(7, 0);
-    owner.scripting.mission_scripts.set_camera_movement_finished(false);
+    owner.scenario.scripting.mission_scripts.set_camera_movement_finished(false);
     owner
 }
 #[test]
@@ -34,13 +34,13 @@ fn camera_record_preserves_unobserved_and_zero_tracking_targets() {
     let mut source = tracking();
     for observation in [None, Some(Vec3::ZERO)] {
         source
-            .session_view
+            .view.session_view
             .camera
             .rotation_registers
             .begin_tracking(7, 2);
         if observation.is_some() {
             source
-                .session_view
+                .view.session_view
                 .camera
                 .rotation_registers
                 .observe_tracking(observation);
@@ -52,7 +52,7 @@ fn camera_record_preserves_unobserved_and_zero_tracking_targets() {
             .unwrap();
         assert_eq!(
             restored
-                .session_view
+                .view.session_view
                 .camera
                 .rotation_registers
                 .cached_target(),
@@ -68,7 +68,7 @@ fn malformed_saved_registers_and_projection_reject_before_receiving_mutation() {
     let valid = source.capture_camera_continuation().unwrap();
     let mut receiver = GameLogic::new();
     receiver
-        .session_view
+        .view.session_view
         .install_rotate(0.125, 0.231, 0., 0., 1.);
     let before = receiver.capture_camera_continuation().unwrap();
     let peer = tracking();

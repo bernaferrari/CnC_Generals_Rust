@@ -16,14 +16,14 @@ fn shared_hud_contract_borrows_frozen_values_and_updates_live_ui() {
     assert!(std::ptr::eq(hud.players.as_ptr(), frame.players.as_ptr()));
     assert!(std::ptr::eq(
         hud.superweapon_timers.as_ptr(),
-        frame.superweapon_timers.as_ptr()
+        frame.indicators.superweapon_timers.as_ptr()
     ));
     assert!(std::ptr::eq(
         hud.objectives.as_ptr(),
-        frame.objectives.as_ptr()
+        frame.messages.objectives.as_ptr()
     ));
-    assert_eq!(hud.local_player_id, frame.local_player_id);
-    assert_eq!(hud.local_team, frame.local_team);
+    assert_eq!(hud.local_player_id, frame.local.player_id);
+    assert_eq!(hud.local_team, frame.local.team);
 
     let event_contract: Option<&generals_presentation::PresentationEvent> = frame.events.first();
     let _ = event_contract;
@@ -32,15 +32,15 @@ fn shared_hud_contract_borrows_frozen_values_and_updates_live_ui() {
 
     let mut ui = crate::ui::GameUIState::default();
     frame.apply_to_ui_state(&mut ui);
-    assert_eq!(ui.player_id, frame.local_player_id);
-    assert_eq!(ui.credits, frame.local_supplies as i32);
+    assert_eq!(ui.player_id, frame.local.player_id);
+    assert_eq!(ui.credits, frame.local.supplies as i32);
     assert_eq!(
         ui.power_generated,
-        frame.local_power_produced.max(frame.local_power).max(0)
+        frame.local.power_produced.max(frame.local.power).max(0)
     );
-    assert_eq!(ui.power_used, frame.local_power_consumed.max(0));
-    assert_eq!(ui.radar_enabled, frame.radar_ui_enabled);
-    assert_eq!(ui.objectives, frame.objectives);
+    assert_eq!(ui.power_used, frame.local.power_consumed.max(0));
+    assert_eq!(ui.radar_enabled, frame.indicators.radar_ui_enabled);
+    assert_eq!(ui.objectives, frame.messages.objectives);
 }
 
 #[test]

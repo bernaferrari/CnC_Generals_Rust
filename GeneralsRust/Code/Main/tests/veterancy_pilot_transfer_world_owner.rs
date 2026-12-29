@@ -41,7 +41,7 @@ fn spawn_pair(world: &mut GameLogic) -> (ObjectId, ObjectId) {
         .create_object_for_player(VEHICLE, PLAYER, Vec3::ZERO)
         .expect("trainable receiving vehicle");
     assert_eq!(
-        world.host_object(pilot).unwrap().experience.level,
+        world.host_object(pilot).unwrap().veterancy.experience.level,
         VeterancyLevel::Veteran,
         "VeterancyGainCreate must seed the pilot's rank from admitted Object INI"
     );
@@ -72,7 +72,7 @@ fn enter_vehicle(world: &mut GameLogic, pilot: ObjectId, vehicle: ObjectId) {
         world.update_with_dt(1.0 / 30.0);
         if world
             .host_object(vehicle)
-            .is_some_and(|object| object.experience.level == VeterancyLevel::Veteran)
+            .is_some_and(|object| object.veterancy.experience.level == VeterancyLevel::Veteran)
         {
             break;
         }
@@ -92,9 +92,9 @@ fn pilot_recrew_uses_receiving_health_bonus_across_same_id_worlds_and_restore() 
     for (owner, vehicle, expected) in [(&first, first_vehicle, 325.0), (&peer, peer_vehicle, 437.5)]
     {
         let object = owner.host_object(vehicle).expect("recrewed vehicle");
-        assert_eq!(object.experience.level, VeterancyLevel::Veteran);
-        assert!((object.health.maximum - expected).abs() < 0.001);
-        assert!((object.health.current - expected).abs() < 0.001);
+        assert_eq!(object.veterancy.experience.level, VeterancyLevel::Veteran);
+        assert!((object.active_body_ledger.health.maximum - expected).abs() < 0.001);
+        assert!((object.active_body_ledger.health.current - expected).abs() < 0.001);
         assert!(!object.is_unmanned());
     }
 
@@ -116,8 +116,8 @@ fn pilot_recrew_uses_receiving_health_bonus_across_same_id_worlds_and_restore() 
         (&peer, peer_vehicle, 550.0),
     ] {
         let object = owner.host_object(vehicle).expect("continued vehicle");
-        assert_eq!(object.experience.level, VeterancyLevel::Elite);
-        assert!((object.health.maximum - expected).abs() < 0.001);
-        assert!((object.health.current - expected).abs() < 0.001);
+        assert_eq!(object.veterancy.experience.level, VeterancyLevel::Elite);
+        assert!((object.active_body_ledger.health.maximum - expected).abs() < 0.001);
+        assert!((object.active_body_ledger.health.current - expected).abs() < 0.001);
     }
 }

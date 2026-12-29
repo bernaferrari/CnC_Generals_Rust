@@ -41,18 +41,18 @@ fn startup_game_data_load_overlays_options_ini_alternate_mouse_to_both_global_re
             *data = GlobalData::new();
             data.init();
             data.set_path_user_data(user_data.path().to_string_lossy().into_owned());
-            data.use_alternate_mouse = false;
+            data.controls.use_alternate_mouse = false;
         }
         *runtime_global_data::write() = runtime_global_data::GlobalData::default();
 
         parse("GameData\nEnd\n").expect("minimal GameData block parses");
 
         assert!(
-            ini_global.read().use_alternate_mouse,
+            ini_global.read().controls.use_alternate_mouse,
             "Options.ini must override the authored GameData value"
         );
         assert!(
-            runtime_global_data::read().use_alternate_mouse,
+            runtime_global_data::read().controls.use_alternate_mouse,
             "the startup overlay must reach Main's runtime GlobalData residence"
         );
     }));
@@ -84,11 +84,11 @@ fn startup_game_data_load_overlays_scroll_retaliation_double_click_gamma() {
             *data = GlobalData::new();
             data.init();
             data.set_path_user_data(user_data.path().to_string_lossy().into_owned());
-            data.keyboard_scroll_factor = 2.0;
-            data.keyboard_default_scroll_factor = 0.5;
-            data.client_retaliation_mode_enabled = true;
-            data.double_click_attack_move = false;
-            data.display_gamma = 1.0;
+            data.camera.keyboard_scroll_factor = 2.0;
+            data.camera.keyboard_default_scroll_factor = 0.5;
+            data.controls.client_retaliation_mode_enabled = true;
+            data.controls.double_click_attack_move = false;
+            data.display.display_gamma = 1.0;
         }
         *runtime_global_data::write() = runtime_global_data::GlobalData::default();
 
@@ -97,19 +97,19 @@ fn startup_game_data_load_overlays_scroll_retaliation_double_click_gamma() {
 
         let ini = ini_global.read();
         assert!(
-            (ini.keyboard_scroll_factor - 0.25).abs() < 0.001,
+            (ini.camera.keyboard_scroll_factor - 0.25).abs() < 0.001,
             "ScrollFactor must overlay GameData KeyboardScrollSpeedFactor, got {}",
-            ini.keyboard_scroll_factor
+            ini.camera.keyboard_scroll_factor
         );
-        assert!(!ini.client_retaliation_mode_enabled);
-        assert!(ini.double_click_attack_move);
-        assert!((ini.display_gamma - 2.0).abs() < 0.01);
+        assert!(!ini.controls.client_retaliation_mode_enabled);
+        assert!(ini.controls.double_click_attack_move);
+        assert!((ini.display.display_gamma - 2.0).abs() < 0.01);
 
         let runtime = runtime_global_data::read();
-        assert!((runtime.keyboard_scroll_factor - 0.25).abs() < 0.001);
-        assert!(!runtime.client_retaliation_mode_enabled);
-        assert!(runtime.double_click_attack_move);
-        assert!((runtime.display_gamma - 2.0).abs() < 0.01);
+        assert!((runtime.camera.keyboard_scroll_factor - 0.25).abs() < 0.001);
+        assert!(!runtime.controls.client_retaliation_mode_enabled);
+        assert!(runtime.controls.double_click_attack_move);
+        assert!((runtime.display.display_gamma - 2.0).abs() < 0.01);
     }));
 
     *ini_global.write() = previous_ini;
@@ -139,7 +139,7 @@ fn startup_missing_scroll_factor_uses_keyboard_default_not_gamedata() {
             *data = GlobalData::new();
             data.init();
             data.set_path_user_data(user_data.path().to_string_lossy().into_owned());
-            data.keyboard_default_scroll_factor = 0.5;
+            data.camera.keyboard_default_scroll_factor = 0.5;
         }
         *runtime_global_data::write() = runtime_global_data::GlobalData::default();
 
@@ -147,10 +147,10 @@ fn startup_missing_scroll_factor_uses_keyboard_default_not_gamedata() {
             .expect("GameData with retail scroll factor parses");
 
         assert!(
-            (ini_global.read().keyboard_scroll_factor - 0.5).abs() < 0.001,
+            (ini_global.read().camera.keyboard_scroll_factor - 0.5).abs() < 0.001,
             "missing ScrollFactor must use keyboardDefaultScrollFactor"
         );
-        assert!((runtime_global_data::read().keyboard_scroll_factor - 0.5).abs() < 0.001);
+        assert!((runtime_global_data::read().camera.keyboard_scroll_factor - 0.5).abs() < 0.001);
     }));
 
     *ini_global.write() = previous_ini;

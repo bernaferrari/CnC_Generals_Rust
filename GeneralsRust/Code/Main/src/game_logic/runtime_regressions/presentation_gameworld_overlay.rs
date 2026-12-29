@@ -25,7 +25,7 @@ fn receiving_frame_updates_body_and_authoritative_transform_together() {
 
     let before = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let (object, partition) = logic.host_object_and_partition_mut(id).unwrap();
-    object.health.current = 77.0;
+    object.active_body_ledger.health.current = 77.0;
     let destination = Vec3::new(42.0, 0.0, 43.0);
     object.set_position_with_partition_owner(destination, 0, &mut Default::default(), partition);
     object.set_orientation_with_partition_owner(1.25, partition);

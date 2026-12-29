@@ -31,7 +31,7 @@ fn auto_chooser_never_promotes_a_tertiary_weapon() {
 
     assert_eq!(attacker.select_combat_weapon_slot(&target, 1.0), Some(0));
 
-    attacker.weapon = None;
+    attacker.armament.weapon = None;
     assert_eq!(
         attacker.select_combat_weapon_slot(&target, 1.0),
         None,
@@ -54,8 +54,8 @@ fn unknown_weapon_slot_fails_closed() {
         0,
         weapon(5.0),
     );
-    assert!(object.weapon_slot(99).is_none());
-    assert!(object.weapon_slot_mut(99).is_none());
+    assert!(object.armament.slot(99).is_none());
+    assert!(object.armament.slot_mut(99).is_none());
     assert!(!object.set_weapon_lock(99, WeaponLockType::LockedPermanently));
 }
 
@@ -66,7 +66,7 @@ fn preferred_against_primary_infantry_beats_higher_damage_secondary() {
     let mut attacker = Object::new(
         {
             let mut t = ThingTemplate::new("AmericaVehicleComanche");
-            t.preferred_against[0] = vec![KindOf::Infantry];
+            t.weapons.preferred_against[0] = vec![KindOf::Infantry];
             t
         },
         ObjectId(1),
@@ -101,7 +101,7 @@ fn preferred_against_secondary_infantry_beats_higher_damage_primary() {
     let mut attacker = Object::new(
         {
             let mut t = ThingTemplate::new("GLAVehicleSCUDLauncher");
-            t.preferred_against[1] = vec![KindOf::Infantry];
+            t.weapons.preferred_against[1] = vec![KindOf::Infantry];
             t
         },
         ObjectId(1),
@@ -136,24 +136,24 @@ fn share_weapon_reload_time_syncs_sibling_last_fire() {
     let mut attacker = Object::new(
         {
             let mut t = ThingTemplate::new("SharedReload");
-            t.share_weapon_reload_time = true;
+            t.weapons.share_weapon_reload_time = true;
             t
         },
         ObjectId(1),
         Team::USA,
     );
-    attacker.weapon = Some(Weapon {
+    attacker.armament.weapon = Some(Weapon {
         last_fire_time: 4.0,
         ..weapon(10.0)
     });
-    attacker.secondary_weapon = Some(Weapon {
+    attacker.armament.secondary_weapon = Some(Box::new(Weapon {
         last_fire_time: 0.0,
         ..weapon(10.0)
-    });
+    }));
     attacker.sync_shared_weapon_reload();
-    assert_eq!(attacker.weapon.as_ref().unwrap().last_fire_time, 4.0);
+    assert_eq!(attacker.armament.weapon.as_ref().unwrap().last_fire_time, 4.0);
     assert_eq!(
-        attacker.secondary_weapon.as_ref().unwrap().last_fire_time,
+        attacker.armament.secondary_weapon.as_deref().unwrap().last_fire_time,
         4.0
     );
 }
@@ -165,25 +165,25 @@ fn share_weapon_reload_time_copies_firing_slot_next_shot() {
     let mut attacker = Object::new(
         {
             let mut t = ThingTemplate::new("AmericaVehicleComanche");
-            t.share_weapon_reload_time = true;
+            t.weapons.share_weapon_reload_time = true;
             t
         },
         ObjectId(1),
         Team::USA,
     );
-    attacker.weapon = Some(Weapon {
+    attacker.armament.weapon = Some(Weapon {
         last_fire_time: 4.0,
         reload_time: 0.2,
         ..weapon(10.0)
     });
-    attacker.secondary_weapon = Some(Weapon {
+    attacker.armament.secondary_weapon = Some(Box::new(Weapon {
         last_fire_time: 0.0,
         reload_time: 3.0,
         ..weapon(10.0)
-    });
+    }));
     attacker.sync_shared_weapon_reload();
-    let gun = attacker.weapon.as_ref().unwrap();
-    let pods = attacker.secondary_weapon.as_ref().unwrap();
+    let gun = attacker.armament.weapon.as_ref().unwrap();
+    let pods = attacker.armament.secondary_weapon.as_deref().unwrap();
     let gun_ready = gun.last_fire_time + 0.2;
     let pods_ready = pods.last_fire_time + 3.0;
     assert!(
@@ -240,13 +240,13 @@ fn share_weapon_reload_marks_sibling_reloading_clip() {
     let mut attacker = Object::new(
         {
             let mut t = ThingTemplate::new("AmericaVehicleComanche");
-            t.share_weapon_reload_time = true;
+            t.weapons.share_weapon_reload_time = true;
             t
         },
         ObjectId(1),
         Team::USA,
     );
-    attacker.weapon = Some(Weapon {
+    attacker.armament.weapon = Some(Weapon {
         last_fire_time: 4.0,
         clip_size: 12,
         ammo: Some(0),
@@ -254,32 +254,32 @@ fn share_weapon_reload_marks_sibling_reloading_clip() {
         reloading_clip: true,
         ..weapon(10.0)
     });
-    attacker.secondary_weapon = Some(Weapon {
+    attacker.armament.secondary_weapon = Some(Box::new(Weapon {
         last_fire_time: 0.0,
         clip_size: 8,
         ammo: Some(8),
         clip_reload_time: 10.0,
         ..weapon(40.0)
-    });
+    }));
     attacker.sync_shared_weapon_reload();
     assert!(
-        attacker.secondary_weapon.as_ref().unwrap().reloading_clip,
+        attacker.armament.secondary_weapon.as_deref().unwrap().reloading_clip,
         "C++ setStatus(RELOADING_CLIP) on every sibling"
     );
-    assert_eq!(attacker.secondary_weapon.as_ref().unwrap().ammo, Some(8));
-    attacker.firing.active_weapon_slot = 1;
+    assert_eq!(attacker.armament.secondary_weapon.as_deref().unwrap().ammo, Some(8));
+    attacker.armament.firing.active_weapon_slot = 1;
     attacker.refresh_weapon_fire_status(4.5);
     assert!(
-        attacker.secondary_weapon.as_ref().unwrap().reloading_clip,
+        attacker.armament.secondary_weapon.as_deref().unwrap().reloading_clip,
         "sibling ReloadingClip must survive getStatus refresh"
     );
-    assert_eq!(attacker.firing.weapon_fire_status, WeaponFireStatus::ReloadingClip);
+    assert_eq!(attacker.armament.firing.weapon_fire_status, WeaponFireStatus::ReloadingClip);
 }
 
 #[test]
 fn clip_reload_elapse_refills_and_clears_reloading() {
     let mut attacker = Object::new(ThingTemplate::new("ClipWait"), ObjectId(1), Team::USA);
-    attacker.weapon = Some(Weapon {
+    attacker.armament.weapon = Some(Weapon {
         last_fire_time: 1.0,
         clip_size: 4,
         ammo: Some(0),
@@ -289,18 +289,18 @@ fn clip_reload_elapse_refills_and_clears_reloading() {
         ..weapon(10.0)
     });
     attacker.refresh_weapon_fire_status(1.5);
-    assert_eq!(attacker.firing.weapon_fire_status, WeaponFireStatus::ReloadingClip);
-    assert_eq!(attacker.weapon.as_ref().unwrap().ammo, Some(0));
+    assert_eq!(attacker.armament.firing.weapon_fire_status, WeaponFireStatus::ReloadingClip);
+    assert_eq!(attacker.armament.weapon.as_ref().unwrap().ammo, Some(0));
     attacker.refresh_weapon_fire_status(2.05);
-    assert_eq!(attacker.weapon.as_ref().unwrap().ammo, Some(4));
-    assert!(!attacker.weapon.as_ref().unwrap().reloading_clip);
-    assert_eq!(attacker.firing.weapon_fire_status, WeaponFireStatus::ReadyToFire);
+    assert_eq!(attacker.armament.weapon.as_ref().unwrap().ammo, Some(4));
+    assert!(!attacker.armament.weapon.as_ref().unwrap().reloading_clip);
+    assert_eq!(attacker.armament.firing.weapon_fire_status, WeaponFireStatus::ReadyToFire);
 }
 
 #[test]
 fn clip_reload_time_zero_is_ready_same_frame() {
     let mut attacker = Object::new(ThingTemplate::new("InstantClip"), ObjectId(1), Team::USA);
-    attacker.weapon = Some(Weapon {
+    attacker.armament.weapon = Some(Weapon {
         last_fire_time: 1.0,
         clip_size: 2,
         ammo: Some(0),
@@ -310,21 +310,21 @@ fn clip_reload_time_zero_is_ready_same_frame() {
         ..weapon(10.0)
     });
     attacker.refresh_weapon_fire_status(1.0);
-    assert_eq!(attacker.weapon.as_ref().unwrap().ammo, Some(2));
-    assert!(!attacker.weapon.as_ref().unwrap().reloading_clip);
-    assert_eq!(attacker.firing.weapon_fire_status, WeaponFireStatus::ReadyToFire);
+    assert_eq!(attacker.armament.weapon.as_ref().unwrap().ammo, Some(2));
+    assert!(!attacker.armament.weapon.as_ref().unwrap().reloading_clip);
+    assert_eq!(attacker.armament.firing.weapon_fire_status, WeaponFireStatus::ReadyToFire);
 }
 
 #[test]
 fn rof_bonus_change_restarts_in_progress_reload() {
     let mut attacker = Object::new(ThingTemplate::new("RofWait"), ObjectId(1), Team::USA);
-    attacker.weapon = Some(Weapon {
+    attacker.armament.weapon = Some(Weapon {
         last_fire_time: 1.0,
         reload_time: 1.0,
         last_bonus_rof: 1.0,
         ..weapon(10.0)
     });
-    attacker.upgrades.weapon_bonus_veteran = true;
+    attacker.armament.upgrades.weapon_bonus_veteran = true;
     let mut veteran = generals_sim::weapon::WeaponBonus::new();
     veteran.set_field(generals_sim::weapon::WeaponBonusField::RateOfFire, 1.2);
     let mut bonus_set = generals_sim::weapon::WeaponBonusSet::new();
@@ -333,7 +333,7 @@ fn rof_bonus_change_restarts_in_progress_reload() {
         veteran,
     );
     attacker.refresh_weapon_fire_status_with_optional_solo_set(1.5, Some(&bonus_set), None);
-    let last = attacker.weapon.as_ref().unwrap().last_fire_time;
+    let last = attacker.armament.weapon.as_ref().unwrap().last_fire_time;
     assert!(
         (last - 1.5).abs() < 1e-4,
         "C++ onWeaponBonusChange restarts the wait from now, last={last}"
@@ -347,8 +347,8 @@ fn weaponset_change_unlocks_unless_shared_across_sets() {
         ObjectId(1),
         Team::USA,
     );
-    attacker.weapon = Some(weapon(10.0));
-    attacker.secondary_weapon = Some(weapon(30.0));
+    attacker.armament.weapon = Some(weapon(10.0));
+    attacker.armament.secondary_weapon = Some(Box::new(weapon(30.0)));
     assert!(attacker.set_weapon_lock(1, WeaponLockType::LockedPermanently));
     attacker.apply_veterancy_bonuses(
         crate::game_logic::VeterancyLevel::Rookie,
@@ -357,9 +357,9 @@ fn weaponset_change_unlocks_unless_shared_across_sets() {
         &mut crate::game_logic::VeterancyFeedback::standalone(),
     );
     assert!(!attacker.is_weapon_locked());
-    assert_eq!(attacker.firing.active_weapon_slot, 0);
+    assert_eq!(attacker.armament.firing.active_weapon_slot, 0);
 
-    attacker.thing.template.weapon_lock_shared_across_sets = true;
+    attacker.thing.template.weapons.weapon_lock_shared_across_sets = true;
     assert!(attacker.set_weapon_lock(1, WeaponLockType::LockedPermanently));
     attacker.apply_veterancy_bonuses(
         crate::game_logic::VeterancyLevel::Veteran,
@@ -368,7 +368,7 @@ fn weaponset_change_unlocks_unless_shared_across_sets() {
         &mut crate::game_logic::VeterancyFeedback::standalone(),
     );
     assert!(attacker.is_weapon_locked());
-    assert_eq!(attacker.firing.weapon_lock_slot, 1);
+    assert_eq!(attacker.armament.firing.weapon_lock_slot, 1);
 }
 
 #[test]
@@ -379,22 +379,22 @@ fn stop_attack_preserves_firing_tracker_count_and_victim() {
         Team::USA,
     );
     let victim = ObjectId(2);
-    attacker.firing.consecutive_shot_target = Some(victim);
-    attacker.firing.consecutive_shots_at_target = 4;
-    attacker.discharge.continuous_fire_level = 1;
-    attacker.discharge.continuous_fire_coast_until_frame = 100;
-    attacker.target = Some(victim);
+    attacker.armament.firing.consecutive_shot_target = Some(victim);
+    attacker.armament.firing.consecutive_shots_at_target = 4;
+    attacker.armament.discharge.continuous_fire_level = 1;
+    attacker.armament.discharge.continuous_fire_coast_until_frame = 100;
+    attacker.targeting.target = Some(victim);
 
     attacker.stop_attack(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
 
     // AIAttackState::onExit clears the AI victim/status, not FiringTracker
     // (AIStates.cpp:5668-5691). The tracker victim/count restart only in
     // coolDown (FiringTracker.cpp:319-321).
-    assert_eq!(attacker.target, None);
-    assert_eq!(attacker.firing.consecutive_shot_target, Some(victim));
-    assert_eq!(attacker.firing.consecutive_shots_at_target, 4);
-    assert_eq!(attacker.discharge.continuous_fire_level, 1);
-    assert_eq!(attacker.discharge.continuous_fire_coast_until_frame, 100);
+    assert_eq!(attacker.targeting.target, None);
+    assert_eq!(attacker.armament.firing.consecutive_shot_target, Some(victim));
+    assert_eq!(attacker.armament.firing.consecutive_shots_at_target, 4);
+    assert_eq!(attacker.armament.discharge.continuous_fire_level, 1);
+    assert_eq!(attacker.armament.discharge.continuous_fire_coast_until_frame, 100);
 }
 
 #[test]
@@ -406,27 +406,27 @@ fn retarget_inside_continuous_fire_coast_keeps_consecutive_shots() {
     );
     // Explicit admitted GattlingTankGun thresholds; a bare object template
     // without Weapon.ini cannot imply a continuous-fire state machine.
-    attacker.discharge.continuous_fire_one_shots = 2;
-    attacker.discharge.continuous_fire_two_shots = 6;
-    attacker.firing.consecutive_shot_target = Some(ObjectId(2));
-    attacker.firing.consecutive_shots_at_target = 5;
-    attacker.discharge.continuous_fire_coast_until_frame = u32::MAX;
+    attacker.armament.discharge.continuous_fire_one_shots = 2;
+    attacker.armament.discharge.continuous_fire_two_shots = 6;
+    attacker.armament.firing.consecutive_shot_target = Some(ObjectId(2));
+    attacker.armament.firing.consecutive_shots_at_target = 5;
+    attacker.armament.discharge.continuous_fire_coast_until_frame = u32::MAX;
     attacker.record_shot_at_target(Some(ObjectId(3)), 10, 10);
-    assert_eq!(attacker.firing.consecutive_shots_at_target, 6);
-    assert_eq!(attacker.firing.consecutive_shot_target, Some(ObjectId(3)));
+    assert_eq!(attacker.armament.firing.consecutive_shots_at_target, 6);
+    assert_eq!(attacker.armament.firing.consecutive_shot_target, Some(ObjectId(3)));
     assert_eq!(
-        attacker.discharge.continuous_fire_level, 1,
+        attacker.armament.discharge.continuous_fire_level, 1,
         "six shots cross One2 into MEAN, not strictly beyond Two6"
     );
 
-    attacker.discharge.continuous_fire_coast_until_frame = 0;
+    attacker.armament.discharge.continuous_fire_coast_until_frame = 0;
     attacker.record_shot_at_target(Some(ObjectId(4)), 10, 10);
     // C++ FiringTracker::shotFired (:111-131) + coolDown (:319-321):
     // block 1 crossed '> ContinuousFireOne=2' into MEAN; this retargeted
     // shot restarts at 1 < ContinuousFireOne, so it coolDown()s — the
     // demoting shot leaves no count and no victim.
-    assert_eq!(attacker.firing.consecutive_shots_at_target, 0);
-    assert_eq!(attacker.firing.consecutive_shot_target, None);
+    assert_eq!(attacker.armament.firing.consecutive_shots_at_target, 0);
+    assert_eq!(attacker.armament.firing.consecutive_shot_target, None);
 }
 
 #[test]
@@ -460,7 +460,7 @@ fn choose_best_skips_zero_damage_unless_unresistable() {
     });
     attacker.thing.template.set_primary_weapon_name(UNRES);
     // The authored rule's DamageType rides with the fixture rule too.
-    let backup = attacker.weapon_slot(1).cloned();
+    let backup = attacker.armament.slot(1).cloned();
     crate::fixture_content::arm_with_slot_stats_and_fields(
         &mut attacker,
         [Some(weapon(0.0)), backup, None],
@@ -486,9 +486,9 @@ fn choose_best_turret_aim_demotes_ready_slot() {
         1,
         weapon(10.0),
     );
-    attacker.turret_ai.turret_enabled = true;
-    attacker.turret_ai.turret_substate = TurretSubState::Aim;
-    attacker.turret_ai.turret_target_id = Some(ObjectId(2));
+    attacker.turrets.turret_ai.turret_enabled = true;
+    attacker.turrets.turret_ai.turret_substate = TurretSubState::Aim;
+    attacker.turrets.turret_ai.turret_target_id = Some(ObjectId(2));
     let mut target = Object::new(ThingTemplate::new("Target"), ObjectId(2), Team::GLA);
     target.set_position(glam::Vec3::new(50.0, 0.0, 0.0));
     assert!(attacker.is_weapon_slot_on_turret_and_aiming_at_target(0, &target));
@@ -516,8 +516,8 @@ fn choose_best_skips_slot_outside_target_pitch() {
     let mut t = ThingTemplate::new("PitchChooser");
     t.set_primary_weapon_name(LOFT);
     let mut attacker = Object::new(t, ObjectId(1), Team::USA);
-    attacker.weapon = Some(weapon(100.0));
-    attacker.secondary_weapon = Some(weapon(10.0));
+    attacker.armament.weapon = Some(weapon(100.0));
+    attacker.armament.secondary_weapon = Some(Box::new(weapon(10.0)));
     let mut target = Object::new(ThingTemplate::new("HighTarget"), ObjectId(2), Team::GLA);
     target.set_position(glam::Vec3::new(10.0, 50.0, 0.0));
     assert_eq!(attacker.authored_weapon_name_for_slot(0), Some(LOFT));
@@ -675,13 +675,13 @@ fn choose_best_ground_resets_primary_unless_locked() {
     attacker.set_active_weapon_slot(1);
     assert_eq!(attacker.choose_best_ground_slot(), 0);
     attacker.leftover_choose_best_reset_primary_for_ground();
-    assert_eq!(attacker.firing.active_weapon_slot, 0);
+    assert_eq!(attacker.armament.firing.active_weapon_slot, 0);
 
     assert!(attacker.set_weapon_lock(1, WeaponLockType::LockedTemporarily));
     assert_eq!(attacker.choose_best_ground_slot(), 1);
     attacker.leftover_choose_best_reset_primary_for_ground();
-    assert_eq!(attacker.firing.active_weapon_slot, 1);
-    assert_eq!(attacker.firing.weapon_lock_slot, 1);
+    assert_eq!(attacker.armament.firing.active_weapon_slot, 1);
+    assert_eq!(attacker.armament.firing.weapon_lock_slot, 1);
 }
 
 #[path = "clip_pitch_contract_tests.rs"]
@@ -693,8 +693,8 @@ fn weapon_slot_picks_controlling_turret_primary_then_alt() {
     // TurretAI::isWeaponSlotOnTurret(wslot) holds wins (MAIN before ALT).
     use crate::game_logic::object::turret_runtime::HostTurretExtra;
     let mut obj = Object::new(ThingTemplate::new("DualTurret"), ObjectId(1), Team::USA);
-    obj.turret_runtime.has_authored_turret = true;
-    obj.turret_runtime.controlled_weapon_slots = 0b001; // PRIMARY
+    obj.turrets.turret_runtime.has_authored_turret = true;
+    obj.turrets.turret_runtime.controlled_weapon_slots = 0b001; // PRIMARY
     assert_eq!(obj.which_turret_for_weapon_slot(0), TurretType::Primary);
     assert_eq!(obj.which_turret_for_weapon_slot(1), TurretType::Invalid);
     assert!(!obj.is_weapon_slot_on_turret(1));
@@ -702,14 +702,14 @@ fn weapon_slot_picks_controlling_turret_primary_then_alt() {
     let mut alt = HostTurretExtra::default();
     alt.has_authored_turret = true;
     alt.controlled_weapon_slots = 0b110; // SECONDARY | TERTIARY
-    obj.alt_turret_runtime = Some(Box::new(alt));
+    obj.turrets.alt_turret_runtime = Some(Box::new(alt));
     assert_eq!(obj.which_turret_for_weapon_slot(0), TurretType::Primary);
     assert_eq!(obj.which_turret_for_weapon_slot(1), TurretType::Secondary);
     assert_eq!(obj.which_turret_for_weapon_slot(2), TurretType::Secondary);
     assert!(obj.is_weapon_slot_on_turret(1), "alt turret controls slot 1");
 
     // Overlap: MAIN wins (loop order i=0 first).
-    obj.turret_runtime.controlled_weapon_slots = 0b011;
+    obj.turrets.turret_runtime.controlled_weapon_slots = 0b011;
     assert_eq!(obj.which_turret_for_weapon_slot(1), TurretType::Primary);
     assert_eq!(obj.which_turret_for_weapon_slot(7), TurretType::Invalid);
 }

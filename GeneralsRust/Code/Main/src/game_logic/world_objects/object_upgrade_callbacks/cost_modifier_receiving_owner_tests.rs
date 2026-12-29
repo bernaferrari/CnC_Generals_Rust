@@ -121,7 +121,7 @@ End
             world
                 .host_object(payload)
                 .unwrap()
-                .upgrades.applied_modules.cost_modifier_upgrade_executed,
+                .armament.upgrades.applied_modules.cost_modifier_upgrade_executed,
             [true]
         );
         (hull, payload)
@@ -132,7 +132,7 @@ End
     }
 
     fn cost_order(world: &GameLogic, owner: u32) -> Vec<f32> {
-        world.players[&owner]
+        world.roster.players[&owner]
             .kind_of_production_cost_changes
             .iter()
             .map(|entry| entry.percent)
@@ -179,10 +179,10 @@ End
         assert_eq!(quote(&peer), before, "same ObjectIds in the peer");
         assert!(cost_order(&peer, 2).is_empty());
         let child = receiver.host_object(payload).unwrap();
-        assert_eq!(child.team_instance_id, Some(capture_default));
-        assert_eq!(child.contained_by, Some(hull));
+        assert_eq!(child.identity.team_instance_id, Some(capture_default));
+        assert_eq!(child.transit.contained_by, Some(hull));
         assert_eq!(
-            receiver.host_object(passenger).unwrap().contained_by,
+            receiver.host_object(passenger).unwrap().transit.contained_by,
             Some(passenger_carrier),
             "the outer onCapture never eagerly ejects either roster"
         );
@@ -200,7 +200,7 @@ End
             "only the Overlord payload's own TransportContain orders its passenger to exit"
         );
         assert_eq!(
-            receiver.host_object(hull).unwrap().team_instance_id,
+            receiver.host_object(hull).unwrap().identity.team_instance_id,
             Some(hull_team)
         );
         {
@@ -236,7 +236,7 @@ End
         assert_eq!(quote(&restored), [before[1], before[0]]);
         assert_eq!(cost_order(&restored, 2), expected_cost_order);
         assert_eq!(
-            restored.host_object(payload).unwrap().team_instance_id,
+            restored.host_object(payload).unwrap().identity.team_instance_id,
             Some(capture_default)
         );
     }
@@ -278,12 +278,12 @@ fn stock_world(definitions: &crate::parallel_harness::RetailWorldDefinitions) ->
     world.add_player(neutral);
     world.add_player(Player::new(1, Team::USA, "Capturer", true));
     world.add_player(Player::new(2, Team::USA, "Recapturer", true));
-    world.frame = 40;
+    world.timing.frame = 40;
 
     assert!(world.ensure_host_spawn_template(STOCK_CRUSADER));
     let crusader = &world.get_templates()[STOCK_CRUSADER];
     assert!(crusader.is_kind_of(crate::game_logic::KindOf::Vehicle));
-    assert_eq!(crusader.build_cost.supplies, STOCK_PRICE);
+    assert_eq!(crusader.construction.build_cost.supplies, STOCK_PRICE);
     world
 }
 
@@ -321,7 +321,7 @@ fn stock_refinery(world: &mut GameLogic) -> ObjectId {
         .expect("stock refinery on the reserved Neutral default Team");
     let id = birth.id;
     let refinery = world.host_object(id).unwrap();
-    let [grant] = refinery.get_template().grant_upgrade_creates.as_slice() else {
+    let [grant] = refinery.get_template().upgrades.grant_upgrade_creates.as_slice() else {
         panic!("stock refinery must have one authored GrantUpgradeCreate");
     };
     assert_eq!(grant.upgrade_name, STOCK_UPGRADE);
@@ -343,7 +343,7 @@ fn stock_refinery(world: &mut GameLogic) -> ObjectId {
 
     let refinery = world.host_object(id).unwrap();
     assert!(refinery.has_object_upgrade_complete(STOCK_UPGRADE));
-    assert_eq!(refinery.upgrades.applied_modules.cost_modifier_upgrade_executed.as_slice(), &[true]);
+    assert_eq!(refinery.armament.upgrades.applied_modules.cost_modifier_upgrade_executed.as_slice(), &[true]);
     assert_eq!(
         stock_quotes(world),
         [STOCK_DISCOUNTED_PRICE, STOCK_PRICE, STOCK_PRICE]
@@ -360,7 +360,7 @@ fn capture_stock_refinery(world: &mut GameLogic, refinery: ObjectId, owner: u32)
     assert!(world.set_host_object_team(refinery, team).unwrap());
     let refinery = world.host_object(refinery).unwrap();
     assert_eq!(refinery.owner_player_id, Some(owner));
-    assert_eq!(refinery.team_instance_id, Some(team));
+    assert_eq!(refinery.identity.team_instance_id, Some(team));
 }
 
 #[test]
@@ -464,7 +464,7 @@ fn mounted_stock_refinery_rubble_immediately_returns_its_bonus_to_neutral() {
                 [STOCK_DISCOUNTED_PRICE, STOCK_PRICE, STOCK_PRICE]
             );
             assert_eq!(rubble.owner_player_id, Some(0));
-            assert_eq!(rubble.team_instance_id, Some(neutral_team));
+            assert_eq!(rubble.identity.team_instance_id, Some(neutral_team));
             assert!(!rubble.has_captured_model_condition());
             world.process_destroy_list();
             assert!(world.host_object(refinery).is_some());
@@ -495,7 +495,7 @@ fn cost_world_with_players() -> GameLogic {
     let mut ini = game_engine::common::ini::INI::new();
     ini.with_inline_source(&format!("Upgrade {UPGRADE}\nType = OBJECT\nEnd\n"), |ini| {
         ini.read_line()?;
-        world.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
+        world.definitions.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
     })
     .expect("admit cost upgrade definition");
     world
@@ -574,7 +574,7 @@ fn authored_cost_modifier_is_world_scoped_across_capture_delete_and_snapshot() {
         750
     );
 
-    let new_team = a.players[&1]
+    let new_team = a.roster.players[&1]
         .default_team_id
         .expect("player's admitted default team");
     assert!(a.set_host_object_team(source_a, new_team).unwrap());
@@ -635,7 +635,7 @@ fn cost_modifier_callbacks_keep_the_definitions_bound_to_each_object() {
     owner.apply_upgrade_to_object(later, UPGRADE);
     assert_eq!(owner.modified_build_cost_supplies(1, "CostModifierDualKind", 1000), 750);
 
-    let new_team = owner.players[&1].default_team_id.unwrap();
+    let new_team = owner.roster.players[&1].default_team_id.unwrap();
     assert!(owner.set_host_object_team(source, new_team).unwrap());
     assert_eq!(owner.modified_build_cost_supplies(0, "CostModifierDualKind", 1000), 1000);
     assert_eq!(owner.modified_build_cost_supplies(1, "CostModifierDualKind", 1000), 656);
@@ -654,9 +654,9 @@ fn cost_modifier_save_preserves_each_ordered_row_and_wrapped_refcount() {
     let source = source.unwrap();
     owner.apply_upgrade_to_object(source, UPGRADE);
     let other = owner.create_object_for_player("CostModifierSource", 0, glam::Vec3::ZERO).unwrap();
-    owner.players.get_mut(&0).unwrap().kind_of_production_cost_changes[0].ref_count = u32::MAX;
+    owner.roster.players.get_mut(&0).unwrap().kind_of_production_cost_changes[0].ref_count = u32::MAX;
     owner.apply_upgrade_to_object(other, UPGRADE);
-    let rows = &mut owner.players.get_mut(&0).unwrap().kind_of_production_cost_changes;
+    let rows = &mut owner.roster.players.get_mut(&0).unwrap().kind_of_production_cost_changes;
     assert_eq!(rows[0].ref_count, 0);
     // Player::xfer admits every row in order, including two equal entries.
     let mut duplicate = rows[0].clone();
@@ -672,7 +672,7 @@ fn cost_modifier_save_preserves_each_ordered_row_and_wrapped_refcount() {
     let (mut restored, _) = world("-25%", false);
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
     let counts = |world: &GameLogic| {
-        world.players[&0].kind_of_production_cost_changes.iter()
+        world.roster.players[&0].kind_of_production_cost_changes.iter()
             .map(|entry| entry.ref_count).collect::<Vec<_>>()
     };
     assert_eq!(counts(&restored), [0, 2]);
@@ -698,12 +698,12 @@ fn map_added_cost_module_keeps_its_own_capture_and_delete_slot_through_save() {
     let mut owner = make_world();
     let source = owner.create_object_for_player("CostModifierSource", 0, glam::Vec3::ZERO).unwrap();
     owner.apply_upgrade_to_object(source, UPGRADE);
-    assert_eq!(owner.objects[&source].upgrades.applied_modules.cost_modifier_upgrade_executed, [true, true]);
+    assert_eq!(owner.objects[&source].armament.upgrades.applied_modules.cost_modifier_upgrade_executed, [true, true]);
     let quote = |logic: &GameLogic, player| {
         logic.modified_build_cost_supplies(player, "CostModifierDualKind", 1000)
     };
     assert_eq!(quote(&owner, 0), 1093);
-    let new_team = owner.players[&1].default_team_id.unwrap();
+    let new_team = owner.roster.players[&1].default_team_id.unwrap();
     assert!(owner.set_host_object_team(source, new_team).unwrap());
     assert_eq!(quote(&owner, 0), 1000);
     assert_eq!(quote(&owner, 1), 1093);
@@ -714,9 +714,9 @@ fn map_added_cost_module_keeps_its_own_capture_and_delete_slot_through_save() {
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = make_world();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
-    assert_eq!(restored.objects[&source].upgrades.applied_modules.cost_modifier_upgrade_executed, [true, true]);
+    assert_eq!(restored.objects[&source].armament.upgrades.applied_modules.cost_modifier_upgrade_executed, [true, true]);
     assert_eq!(
-        restored.players[&1].kind_of_production_cost_changes.iter()
+        restored.roster.players[&1].kind_of_production_cost_changes.iter()
             .map(|row| row.percent).collect::<Vec<_>>(),
         [-0.125, 0.25],
     );
@@ -733,18 +733,18 @@ fn cost_modifier_reset_reenables_the_slot_without_undoing_the_effect() {
     assert_eq!(owner.objects[&unowned].owner_player_id, None);
     owner.apply_upgrade_to_object(unowned, UPGRADE);
     owner.destroy_object(unowned).unwrap();
-    assert!(owner.players.values().all(|player| player.kind_of_production_cost_changes.is_empty()));
+    assert!(owner.roster.players.values().all(|player| player.kind_of_production_cost_changes.is_empty()));
 
     owner.apply_upgrade_to_object(source, UPGRADE);
     assert!(owner.remove_object_upgrade_with_receiving_rules(source, UPGRADE));
-    assert_eq!(owner.objects[&source].upgrades.applied_modules.cost_modifier_upgrade_executed, [false]);
-    assert_eq!(owner.players[&0].kind_of_production_cost_changes[0].ref_count, 1);
+    assert_eq!(owner.objects[&source].armament.upgrades.applied_modules.cost_modifier_upgrade_executed, [false]);
+    assert_eq!(owner.roster.players[&0].kind_of_production_cost_changes[0].ref_count, 1);
     owner.apply_upgrade_to_object(source, UPGRADE);
-    assert_eq!(owner.objects[&source].upgrades.applied_modules.cost_modifier_upgrade_executed, [true]);
-    assert_eq!(owner.players[&0].kind_of_production_cost_changes[0].ref_count, 2);
+    assert_eq!(owner.objects[&source].armament.upgrades.applied_modules.cost_modifier_upgrade_executed, [true]);
+    assert_eq!(owner.roster.players[&0].kind_of_production_cost_changes[0].ref_count, 2);
     assert_eq!(owner.modified_build_cost_supplies(0, "CostModifierDualKind", 1000), 1250);
     owner.destroy_object(source).unwrap();
-    assert_eq!(owner.players[&0].kind_of_production_cost_changes[0].ref_count, 1);
+    assert_eq!(owner.roster.players[&0].kind_of_production_cost_changes[0].ref_count, 1);
 }
 
 #[test]
@@ -786,15 +786,15 @@ End
     )]).unwrap();
     let source = world.create_object_for_player("InheritedCostSource", 0, glam::Vec3::ZERO).unwrap();
     world.apply_upgrade_to_object(source, UPGRADE);
-    assert_eq!(world.objects[&source].upgrades.applied_modules.cost_modifier_upgrade_executed, [true, true]);
+    assert_eq!(world.objects[&source].armament.upgrades.applied_modules.cost_modifier_upgrade_executed, [true, true]);
     let quote = |logic: &GameLogic, player| {
         logic.modified_build_cost_supplies(player, "InheritedCostTarget", 1000)
     };
     assert_eq!(quote(&world, 0), 1093);
-    let team = world.players[&1].default_team_id.unwrap();
+    let team = world.roster.players[&1].default_team_id.unwrap();
     assert!(world.set_host_object_team(source, team).unwrap());
     assert_eq!(quote(&world, 0), 1000);
-    let captured = &world.players[&1].kind_of_production_cost_changes;
+    let captured = &world.roster.players[&1].kind_of_production_cost_changes;
     assert_eq!(captured.iter().map(|row| row.percent).collect::<Vec<_>>(), [-0.125, 0.25]);
     world.destroy_object(source).unwrap();
     assert_eq!(quote(&world, 1), 1000);

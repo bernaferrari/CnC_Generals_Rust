@@ -5,17 +5,17 @@ fn build_world(first: &str) -> GameLogic {
     world.add_player(
         Player::new(7, Team::USA, "BuildOwner", false).with_script_identity("BuildOwner"),
     );
-    world.ai_manager.ai_players.insert(
+    world.behavior.ai_manager.ai_players.insert(
         7,
         crate::ai::AIPlayer::new(7, Team::USA, crate::ai::AIDifficulty::Medium),
     );
     let mut dict = Dict::new();
     dict.set_ascii_string(key_player_name(), "BuildOwner");
-    world.player_setup.prepared_map_sides.add_side(&dict);
+    world.definitions.player_setup.prepared_map_sides.add_side(&dict);
     for name in ["FirstBuilding", "SecondBuilding"] {
         let mut template = ThingTemplate::new(name);
         template.add_kind_of(KindOf::Structure).set_health(100.0);
-        world.templates.insert(name.into(), template);
+        world.definitions.templates.insert(name.into(), template);
     }
     for (index, name) in [first, "SecondBuilding"].into_iter().enumerate() {
         let mut entry = generals_sim::build_list::BuildListInfo::new();
@@ -26,7 +26,7 @@ fn build_world(first: &str) -> GameLogic {
         entry.set_health(73 + index as i32);
         entry.set_unsellable(index == 0);
         world
-            .player_setup.prepared_map_sides
+            .definitions.player_setup.prepared_map_sides
             .get_side_info_mut(0)
             .unwrap()
             .add_to_build_list(entry, index as i32);
@@ -39,7 +39,7 @@ fn receiving_side_lists_keep_order_owner_and_ai_save_continuation() {
     let (mut owner, mut peer) = (build_world("FirstBuilding"), build_world("SecondBuilding"));
     assert!(
         owner
-            .player_setup.prepared_map_sides
+            .definitions.player_setup.prepared_map_sides
             .get_side_info(0)
             .unwrap()
             .get_build_list()
@@ -60,7 +60,7 @@ fn receiving_side_lists_keep_order_owner_and_ai_save_continuation() {
         "SecondBuilding"
     );
     assert_eq!(
-        owner.ai_manager.ai_players[&7].building_queue[0].template_name,
+        owner.behavior.ai_manager.ai_players[&7].building_queue[0].template_name,
         "FirstBuilding"
     );
     let builder = crate::save_load::SnapshotBuilder::new();
@@ -72,7 +72,7 @@ fn receiving_side_lists_keep_order_owner_and_ai_save_continuation() {
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
     assert_eq!(
-        restored.ai_manager.ai_players[&7].building_queue[0].template_name,
+        restored.behavior.ai_manager.ai_players[&7].building_queue[0].template_name,
         "FirstBuilding"
     );
     peer.reset();
@@ -90,7 +90,7 @@ fn staged_observer_grants_rank_one_sciences_without_a_published_world() {
         let mut rank = RankInfo::new();
         rank.sciences_granted = vec![science, science];
         {
-            let rows = world.world_services.common().ini.rank_handle();
+            let rows = world.services.world_services.common().ini.rank_handle();
             let mut rows = rows.write();
             rows.init();
             rows.add_rank(rank).unwrap();
@@ -106,7 +106,7 @@ fn staged_observer_grants_rank_one_sciences_without_a_published_world() {
     let id = first.replay_observer_player_id().unwrap();
     assert_eq!(second.replay_observer_player_id(), Some(id));
     for (world, acquired, foreign) in [(&first, 701, 702), (&second, 702, 701)] {
-        let roster = world.world_services.players().read().unwrap();
+        let roster = world.services.world_services.players().read().unwrap();
         let player = roster.get_player(id as i32).unwrap().read().unwrap();
         assert_eq!(player.get_sciences().iter().filter(|&&s| s == acquired).count(), 1);
         assert!(!player.has_science(foreign));
@@ -117,8 +117,8 @@ fn staged_observer_grants_rank_one_sciences_without_a_published_world() {
 fn receiving_replay_observer_keeps_local_identity_through_peer_reset_and_restore() {
     let mut owner = GameLogic::new();
     let mut peer = GameLogic::new();
-    owner.match_rules.game_mode = GameMode::Replay;
-    peer.match_rules.game_mode = GameMode::Replay;
+    owner.rules.match_rules.game_mode = GameMode::Replay;
+    peer.rules.match_rules.game_mode = GameMode::Replay;
     owner.install_replay_observer_side();
     peer.install_replay_observer_side();
     let id = owner.replay_observer_player_id().unwrap();

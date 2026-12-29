@@ -119,7 +119,7 @@ pub(super) fn render_multi_selection(
                 continue;
             }
             let owned = frame.is_owned_by_local(unit);
-            let key = frame.selected_portraits.get(&id).and_then(Option::as_deref);
+            let key = frame.commands.selected_portraits.get(&id).and_then(Option::as_deref);
             // Do not reveal a concealed identity in a mixed selection.
             let kind = if owned || !unit.stealth.disguised {
                 unit.template_name.as_str()
@@ -160,7 +160,7 @@ pub(super) fn render_multi_selection(
     } else {
         roster.len()
     };
-    let page_index = engine.gpui_menu.as_ref().map_or(0, |h| h.portrait_page);
+    let page_index = engine.application.gpui_menu.as_ref().map_or(0, |h| h.portrait_page);
     let inner_w = detail_width + if side.is_some() { 12. } else { 0. } - padding * 2. - 2.;
     let fit = |titled| selection_layout(inner_w, height - 2. * padding - 2., font, entries, single_type, titled);
     let mut layout = fit(side.is_none());
@@ -213,7 +213,7 @@ pub(super) fn render_multi_selection(
                     .hover(|d| d.text_color(rgba(0xffd080ff)))
                     .child(format!("{}/{} ›", page + 1, pages))
                     .on_click(cx.listener(move |view, _, window, cx| {
-                        if let Some(h) = view.engine.as_mut().and_then(|e| e.gpui_menu.as_mut()) {
+                        if let Some(h) = view.engine.as_mut().and_then(|e| e.application.gpui_menu.as_mut()) {
                             h.portrait_page = if window.modifiers().shift {
                                 (page + pages - 1) % pages
                             } else {

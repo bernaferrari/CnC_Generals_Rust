@@ -262,10 +262,10 @@ fn special_power_construct_button_state_is_owned_by_the_receiving_producer() {
     let mut equivalent_reskin = ThingTemplate::new("SpecialConstructTargetReskin");
     equivalent_reskin.reskinned_from = Some("SpecialConstructTarget".into());
     assert!(
-        equivalent_reskin.is_equivalent_to(owner.templates.get("SpecialConstructTarget").unwrap())
+        equivalent_reskin.is_equivalent_to(owner.definitions.templates.get("SpecialConstructTarget").unwrap())
     );
     owner
-        .templates
+        .definitions.templates
         .insert(equivalent_reskin.name.clone(), equivalent_reskin);
     assert!(
         owner
@@ -338,14 +338,14 @@ fn construct_and_produce(world: &mut GameLogic, dozer: ObjectId) -> (ObjectId, O
     let barracks = world
         .objects
         .registered_values()
-        .find(|object| object.template_name == "AmericaBarracks")
+        .find(|object| object.identity.template_name == "AmericaBarracks")
         .unwrap()
         .id;
     let site = world.host_object(barracks).unwrap();
     assert!(site.status.under_construction);
-    assert_eq!(site.construction.builder_id, Some(dozer));
-    assert_eq!(site.producer_id, Some(dozer));
-    assert_eq!(site.health.current, 1.0);
+    assert_eq!(site.work.construction.builder_id, Some(dozer));
+    assert_eq!(site.work.producer_id, Some(dozer));
+    assert_eq!(site.active_body_ledger.health.current, 1.0);
     assert_eq!(
         world.get_player(0).unwrap().effective_supplies(),
         1000 - 300
@@ -366,7 +366,7 @@ fn construct_and_produce(world: &mut GameLogic, dozer: ObjectId) -> (ObjectId, O
         !building.status.under_construction,
         "real dock/build operation must complete"
     );
-    assert!(building.construction.power_admitted);
+    assert!(building.work.construction.power_admitted);
     assert_eq!(
         world.get_player(0).unwrap().statistics.structures_built(),
         structures_before + 1
@@ -383,15 +383,15 @@ fn construct_and_produce(world: &mut GameLogic, dozer: ObjectId) -> (ObjectId, O
         let produced = world
             .objects
             .registered_values()
-            .find(|object| object.template_name == "AmericaInfantryRanger")
-            .map(|unit| (unit.id, unit.producer_id));
+            .find(|object| object.identity.template_name == "AmericaInfantryRanger")
+            .map(|unit| (unit.id, unit.work.producer_id));
         if let Some((unit_id, producer_id)) = produced {
             assert_eq!(producer_id, Some(barracks));
             for _ in 0..240 {
                 let unit = world.host_object(unit_id).unwrap();
                 if unit.ai_state() == AIState::Idle && !unit.status.moving {
-                    assert_eq!(unit.blocking.ignored_obstacle_id, None);
-                    assert!(!unit.collision.can_path_through_units);
+                    assert_eq!(unit.motion.blocking.ignored_obstacle_id, None);
+                    assert!(!unit.motion.collision.can_path_through_units);
                     return (barracks, unit_id);
                 }
                 frame(world);
@@ -420,7 +420,7 @@ fn connected_construction_movement_combat_save_continues_without_peer_interferen
     assert!(moving.status.moving);
     let admitted_goal = *moving.movement.path.last().expect("actual admitted path");
     let arrival_band = moving
-        .navigation.close_enough_dist
+        .motion.navigation.close_enough_dist
         .expect("authored locomotor stopping distance");
     assert!(arrival_band.is_finite() && arrival_band > 0.0);
     // CPP AIInternalMoveToState uses the accepted path's final node and
@@ -483,28 +483,28 @@ fn connected_construction_movement_combat_save_continues_without_peer_interferen
         frame(&mut receiver);
         let left = source
             .host_object(target)
-            .map(|object| (object.health.current, object.is_alive()));
+            .map(|object| (object.active_body_ledger.health.current, object.is_alive()));
         let right = receiver
             .host_object(target)
-            .map(|object| (object.health.current, object.is_alive()));
+            .map(|object| (object.active_body_ledger.health.current, object.is_alive()));
         assert_eq!(
             left,
             right,
             "saved combat must continue at the same observation phase: frame={} source={:?} receiver={:?}",
-            source.frame,
+            source.timing.frame,
             source.host_object(unit).map(|o| (
                 format!("{:?}", o.attack_substate()),
                 o.status.is_aiming_weapon,
                 o.status.is_firing_weapon,
-                o.firing.fire_intent_count,
-                format!("{:?}", o.weapon)
+                o.armament.firing.fire_intent_count,
+                format!("{:?}", o.armament.weapon)
             )),
             receiver.host_object(unit).map(|o| (
                 format!("{:?}", o.attack_substate()),
                 o.status.is_aiming_weapon,
                 o.status.is_firing_weapon,
-                o.firing.fire_intent_count,
-                format!("{:?}", o.weapon)
+                o.armament.firing.fire_intent_count,
+                format!("{:?}", o.armament.weapon)
             )),
         );
         witnessed_damage |= left.is_none_or(|(health, _)| health < 80.0);
@@ -518,14 +518,14 @@ fn connected_construction_movement_combat_save_continues_without_peer_interferen
         "actual attack must reach damage: actor={:?} target={:?}",
         source.host_object(unit).map(|o| (
             format!("{:?}", o.ai_state()),
-            o.target,
-            o.firing.fire_intent_count,
-            o.firing.last_fire_damage,
-            format!("{:?}", o.weapon)
+            o.targeting.target,
+            o.armament.firing.fire_intent_count,
+            o.armament.firing.last_fire_damage,
+            format!("{:?}", o.armament.weapon)
         )),
         source
             .host_object(target)
-            .map(|o| (o.health.current, format!("{:?}", o.ai_state()), o.owner_player_id)),
+            .map(|o| (o.active_body_ledger.health.current, format!("{:?}", o.ai_state()), o.owner_player_id)),
     );
     assert!(
         source
@@ -534,8 +534,8 @@ fn connected_construction_movement_combat_save_continues_without_peer_interferen
         "actual lethal attack must reach death/cleanup"
     );
     assert_eq!(
-        source.host_object(barracks).unwrap().construction.percent,
-        receiver.host_object(barracks).unwrap().construction.percent
+        source.host_object(barracks).unwrap().work.construction.percent,
+        receiver.host_object(barracks).unwrap().work.construction.percent
     );
     assert_eq!(peer.get_player(0).unwrap().effective_supplies(), peer_cash);
 }

@@ -251,9 +251,9 @@ fn lower_graphics_detail(
     }
     let mut runtime = common.system.runtime_global_data.write();
     runtime.writable.use_shadow_volumes = false;
-    runtime.use_light_map = false;
-    runtime.use_cloud_map = false;
-    runtime.max_particle_count = DROPPED_MAX_PARTICLE_COUNT;
+    runtime.terrain.use_light_map = false;
+    runtime.terrain.use_cloud_map = false;
+    runtime.particles.max_particle_count = DROPPED_MAX_PARTICLE_COUNT;
     Some(())
 }
 

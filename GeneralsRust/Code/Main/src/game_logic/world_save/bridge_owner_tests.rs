@@ -46,14 +46,14 @@ fn authored_terrain_admission_does_not_replace_the_standalone_area_tracker() {
         assert!(original.is_some());
 
         let contains = |world: &GameLogic, coordinate| {
-            let terrain = world.world_services.terrain().read().unwrap();
+            let terrain = world.services.world_services.terrain().read().unwrap();
             terrain.regions().triggers().get_by_name("AuthoredReceivingArea")
                 .is_some_and(|area| {
                     area.point_in_trigger_int(&glam::IVec3::new(coordinate, coordinate, 0))
                 })
         };
         for (world, origin, height) in [(&mut first, 0, 16), (&mut peer, 100, 32)] {
-            let owner = world.world_services.terrain().clone();
+            let owner = world.services.world_services.terrain().clone();
             let mut terrain = owner.write().unwrap();
             world
                 .stage_authored_map_bridge_geometry(terrain.map_state_mut(), make_map(origin, height))
@@ -138,14 +138,14 @@ fn load(path: &Path) -> GameLogic {
     attach_bridge_art(&mut world, path);
     assert!(world.load_map(path.to_str().unwrap()));
     assert!(
-        world.terrain.is_some(),
+        world.battle.terrain.is_some(),
         "map raw height samples are admitted"
     );
     world
 }
 
 fn bridges(world: &GameLogic) -> Vec<(u8, u32, f32)> {
-    let owner = world.world_services.terrain().clone();
+    let owner = world.services.world_services.terrain().clone();
     let mut rows = Vec::new();
     owner.read().unwrap().for_each_bridge(|bridge| {
         let info = bridge.get_bridge_info();
@@ -215,13 +215,13 @@ fn invalid_native_bridge_bindings_leave_the_receiving_world_intact() {
                 });
                 // Frame and object birth tokens expose even a clear-and-recreate
                 // that leaves identical terrain rows behind.
-                receiving.frame = 91;
+                receiving.timing.frame = 91;
                 let id = ObjectId(original_bridges[0].1);
                 let birth = std::sync::Arc::downgrade(
                     &receiving
                         .host_object(id)
                         .unwrap()
-                        .visual_draw_identity_token,
+                        .display.visual_draw_identity_token,
                 );
                 let result = gamelogic::system::engine_stores::with_active_stores(&foreign, || {
                     saves.restore_game_snapshot(&snapshot, &mut receiving)
@@ -230,7 +230,7 @@ fn invalid_native_bridge_bindings_leave_the_receiving_world_intact() {
                     matches!(&result, Err(SaveLoadError::Corrupted(message)) if message.contains(expected)),
                     "{case}: {result:?}"
                 );
-                assert_eq!(receiving.frame, 91, "{case}");
+                assert_eq!(receiving.timing.frame, 91, "{case}");
                 assert!(receiving.object_birth_matches(id, &birth), "{case}");
                 assert_eq!(bridges(&receiving), original_bridges, "{case}");
                 assert_eq!(bridges(&peer), original_bridges, "{case}");
@@ -268,8 +268,8 @@ fn save_after_bridge_actor_retirement_drops_the_orphaned_span_on_load() {
                 .restore_game_snapshot(&decoded.snapshot, &mut restored)
                 .unwrap();
             assert_eq!(bridges(&restored), rows[1..]);
-            assert!(restored.infrastructure.bridge_behavior.span(retired).is_none());
-            assert!(restored.infrastructure.bridge_behavior.span(ObjectId(rows[1].1)).is_some());
+            assert!(restored.economy.infrastructure.bridge_behavior.span(retired).is_none());
+            assert!(restored.economy.infrastructure.bridge_behavior.span(ObjectId(rows[1].1)).is_some());
         },
     );
 }
@@ -371,7 +371,7 @@ fn native_map_and_save_use_owned_model_bounds_and_sampled_bridge_heights() {
             };
 
             let check = |world: &GameLogic| {
-                let terrain = world.world_services.terrain().read().unwrap();
+                let terrain = world.services.world_services.terrain().read().unwrap();
                 let first = terrain
                     .find_bridge_at(&Coord3D::new(60.0, 35.0, 0.0))
                     .unwrap();
@@ -417,24 +417,24 @@ fn native_map_and_save_use_owned_model_bounds_and_sampled_bridge_heights() {
                     .unwrap();
                 assert_eq!(
                     (
-                        first_actor.name.as_str(),
-                        first_actor.health.maximum,
-                        first_actor.indestructible
+                        first_actor.identity.name.as_str(),
+                        first_actor.active_body_ledger.health.maximum,
+                        first_actor.active_body_ledger.indestructible
                     ),
                     ("FirstBridge", 460.0, true),
                 );
                 assert_eq!(
                     (
-                        second_actor.name.as_str(),
-                        second_actor.health.maximum,
-                        second_actor.indestructible
+                        second_actor.identity.name.as_str(),
+                        second_actor.active_body_ledger.health.maximum,
+                        second_actor.active_body_ledger.indestructible
                     ),
                     ("SecondBridge", 620.0, false),
                 );
                 let ordinary = world
                     .host_objects()
                     .registered_values()
-                    .find(|object| object.template_name == "OrdinaryObject")
+                    .find(|object| object.identity.template_name == "OrdinaryObject")
                     .expect("ordinary map object");
                 assert!(first_actor.id.0 < second_actor.id.0 && second_actor.id.0 < ordinary.id.0);
                 (info.bridge_object_id, second_info.bridge_object_id)
@@ -455,14 +455,14 @@ fn native_map_and_save_use_owned_model_bounds_and_sampled_bridge_heights() {
             let mut no_actor = prepare("no-bridge-actor", 3.0, 2.0, false);
             assert!(no_actor.load_map(path.to_str().unwrap()));
             let check_actorless = |world: &GameLogic| {
-                assert!(!world.templates.contains_key("GenericBridge"));
+                assert!(!world.definitions.templates.contains_key("GenericBridge"));
                 assert!(
                     world
                         .host_objects()
                         .registered_values()
-                        .all(|object| object.template_name != "GenericBridge")
+                        .all(|object| object.identity.template_name != "GenericBridge")
                 );
-                let no_actor_terrain = world.world_services.terrain().read().unwrap();
+                let no_actor_terrain = world.services.world_services.terrain().read().unwrap();
                 let deck = no_actor_terrain
                     .find_bridge_at(&Coord3D::new(60.0, 35.0, 0.0))
                     .unwrap();
@@ -510,7 +510,7 @@ fn native_map_and_save_use_owned_model_bounds_and_sampled_bridge_heights() {
             });
             assert_eq!(check(&restored), identities);
 
-            let peer_terrain = peer.world_services.terrain().read().unwrap();
+            let peer_terrain = peer.services.world_services.terrain().read().unwrap();
             let peer_first = peer_terrain
                 .find_bridge_at(&Coord3D::new(60.0, 44.0, 0.0))
                 .unwrap();
@@ -575,15 +575,15 @@ fn actual_map_admission_keeps_source_layers_across_bounds_and_foreign_ai() {
                 let tied = Vec3::new(50.0, 38.0, 50.0);
                 assert_eq!(
                     ({
-                        let ground_owner = first.world_services.terrain();
+                        let ground_owner = first.services.world_services.terrain();
                         let ground_loan = ground_owner
                             .read()
                             .unwrap_or_else(|error| error.into_inner());
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                first.map_load.map_loaded,
-                                first.terrain.as_ref(),
+                                first.scenario.map_load.map_loaded,
+                                first.battle.terrain.as_ref(),
                                 &first.pathfinding_system.grid,
                             );
                         first
@@ -596,15 +596,15 @@ fn actual_map_admission_keeps_source_layers_across_bounds_and_foreign_ai() {
                 );
                 assert_eq!(
                     ({
-                        let ground_owner = second.world_services.terrain();
+                        let ground_owner = second.services.world_services.terrain();
                         let ground_loan = ground_owner
                             .read()
                             .unwrap_or_else(|error| error.into_inner());
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                second.map_load.map_loaded,
-                                second.terrain.as_ref(),
+                                second.scenario.map_load.map_loaded,
+                                second.battle.terrain.as_ref(),
                                 &second.pathfinding_system.grid,
                             );
                         second
@@ -622,15 +622,15 @@ fn actual_map_admission_keeps_source_layers_across_bounds_and_foreign_ai() {
                 assert_eq!(bridges(&first), first_rows);
                 assert_eq!(
                     ({
-                        let ground_owner = first.world_services.terrain();
+                        let ground_owner = first.services.world_services.terrain();
                         let ground_loan = ground_owner
                             .read()
                             .unwrap_or_else(|error| error.into_inner());
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                first.map_load.map_loaded,
-                                first.terrain.as_ref(),
+                                first.scenario.map_load.map_loaded,
+                                first.battle.terrain.as_ref(),
                                 &first.pathfinding_system.grid,
                             );
                         first
@@ -665,7 +665,7 @@ fn canonical_body_scaffold_repair_and_delete_ignore_foreign_same_id() {
             let ai = foreign.ai();
             let held = ai.write().unwrap();
             gamelogic::system::engine_stores::with_active_stores(&foreign, || {
-                world.objects.get_mut(&id).unwrap().health.current = 0.0;
+                world.objects.get_mut(&id).unwrap().active_body_ledger.health.current = 0.0;
                 world.refresh_owned_bridge_pathfinder_states();
                 let pos = world
                     .pathfinding_system
@@ -675,17 +675,17 @@ fn canonical_body_scaffold_repair_and_delete_ignore_foreign_same_id() {
                     world.pathfinding_system.grid.layer_cell_type(layer, pos),
                     Some(generals_sim::pathfinding::PathfindCellType::BridgeImpassable)
                 );
-                world.objects.get_mut(&id).unwrap().health.current = 300.0;
-                assert!(world.infrastructure.bridge_behavior.create_scaffolding(id));
+                world.objects.get_mut(&id).unwrap().active_body_ledger.health.current = 300.0;
+                assert!(world.economy.infrastructure.bridge_behavior.create_scaffolding(id));
                 let motion = world
-                    .infrastructure.bridge_behavior
+                    .economy.infrastructure.bridge_behavior
                     .span(id)
                     .unwrap()
                     .scaffold_motion_frames;
                 world.refresh_owned_bridge_pathfinder_states();
                 assert_eq!(
                     world
-                        .infrastructure.bridge_behavior
+                        .economy.infrastructure.bridge_behavior
                         .span(id)
                         .unwrap()
                         .scaffold_motion_frames,
@@ -696,7 +696,7 @@ fn canonical_body_scaffold_repair_and_delete_ignore_foreign_same_id() {
                     world.pathfinding_system.grid.layer_cell_type(layer, pos),
                     Some(generals_sim::pathfinding::PathfindCellType::BridgeImpassable)
                 );
-                world.infrastructure.bridge_behavior.span_mut(id).unwrap().scaffold_present = false;
+                world.economy.infrastructure.bridge_behavior.span_mut(id).unwrap().scaffold_present = false;
                 world.refresh_owned_bridge_pathfinder_states();
                 assert_ne!(
                     world.pathfinding_system.grid.layer_cell_type(layer, pos),
@@ -704,19 +704,19 @@ fn canonical_body_scaffold_repair_and_delete_ignore_foreign_same_id() {
                 );
                 assert!(world.delete_owned_bridge_at(Vec3::new(50.0, 21.0, 50.0)));
                 assert!(bridges(&world).is_empty(), "unlink precedes destruction");
-                assert!(world.infrastructure.bridge_behavior.span(id).is_none());
+                assert!(world.economy.infrastructure.bridge_behavior.span(id).is_none());
                 world.refresh_owned_bridge_pathfinder_states();
                 assert_eq!(
                     ({
-                        let ground_owner = world.world_services.terrain();
+                        let ground_owner = world.services.world_services.terrain();
                         let ground_loan = ground_owner
                             .read()
                             .unwrap_or_else(|error| error.into_inner());
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                world.map_load.map_loaded,
-                                world.terrain.as_ref(),
+                                world.scenario.map_load.map_loaded,
+                                world.battle.terrain.as_ref(),
                                 &world.pathfinding_system.grid,
                             );
                         world
@@ -806,7 +806,7 @@ fn a_unit_saved_while_crossing_a_bridge_still_holds_the_deck_and_not_the_ground(
 
             // Use the real layer transition to establish the moving save.
             source.set_owned_pathfinder_layer(id, layer_id);
-            let frame = source.frame;
+            let frame = source.timing.frame;
             let mut nodes = PathRoute::from_coords(vec![Vec3::new(45.0, 21.0, 50.0), goal])
                 .nodes()
                 .to_vec();
@@ -820,7 +820,7 @@ fn a_unit_saved_while_crossing_a_bridge_still_holds_the_deck_and_not_the_ground(
                 mover.movement.path = route.clone();
                 mover.movement.path_cursor = cursor;
                 mover.movement.target_position = Some(goal);
-                mover.navigation.requested_destination = Some(goal);
+                mover.motion.navigation.requested_destination = Some(goal);
                 mover.set_ai_state(
                     AIState::Moving,
                     frame,
@@ -851,8 +851,8 @@ fn a_unit_saved_while_crossing_a_bridge_still_holds_the_deck_and_not_the_ground(
             assert_eq!(mover.get_position(), pose);
             assert_eq!(mover.movement.path, route);
             assert_eq!(mover.movement.path_cursor, cursor);
-            assert_eq!(mover.pathfind_layer, layer_id);
-            assert_eq!(mover.navigation.pathfind_cur_cell, (pose_cell.x, pose_cell.y));
+            assert_eq!(mover.motion.pathfind_layer, layer_id);
+            assert_eq!(mover.motion.navigation.pathfind_cur_cell, (pose_cell.x, pose_cell.y));
             let grid = &restored.pathfinding_system.grid;
             assert!(grid.layer_cell_type(layer_id, pose_cell).is_some());
             assert_eq!(grid.goal_unit_on_layer(goal_cell, layer), id.0);
@@ -876,7 +876,7 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
             let mut source = load(&path);
             let rows = bridges(&source);
             let id = ObjectId(rows[0].1);
-            assert!(source.infrastructure.bridge_behavior.create_scaffolding(id));
+            assert!(source.economy.infrastructure.bridge_behavior.create_scaffolding(id));
             source.refresh_owned_bridge_pathfinder_states();
             let mut saves = SaveFileManager::with_save_directory(temp.path().join("save"));
             saves.init().unwrap();
@@ -889,7 +889,7 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                         display_name: "Bridge owner".into(),
                         description: "native reconstruction".into(),
                         map_name: path.to_string_lossy().into_owned(),
-                        pristine_map_name: source.map_load.map_definition_source.clone(),
+                        pristine_map_name: source.scenario.map_load.map_definition_source.clone(),
                         campaign_side: None,
                         mission_number: None,
                         save_date: std::time::SystemTime::now(),
@@ -915,7 +915,7 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                     map_bytes(50.0, &[21.0, 55.0])
                 );
                 let mut restored = load(Path::new(&info.map_name));
-                restored.templates = source.templates.clone();
+                restored.definitions.templates = source.definitions.templates.clone();
                 SnapshotBuilder::new()
                     .restore_from_snapshot(&snapshot, &mut restored)
                     .unwrap();
@@ -926,17 +926,17 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                 );
                 assert_eq!(
                     restored
-                        .infrastructure.bridge_behavior
+                        .economy.infrastructure.bridge_behavior
                         .span(id)
                         .unwrap()
                         .scaffold_motion_frames,
                     source
-                        .infrastructure.bridge_behavior
+                        .economy.infrastructure.bridge_behavior
                         .span(id)
                         .unwrap()
                         .scaffold_motion_frames
                 );
-                assert!(restored.infrastructure.bridge_behavior.is_scaffold_present(id));
+                assert!(restored.economy.infrastructure.bridge_behavior.is_scaffold_present(id));
                 let pos = restored
                     .pathfinding_system
                     .grid
@@ -949,27 +949,27 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                 let _ = restored.sync_host_bridge_rubble_and_scaffolds();
                 assert_eq!(
                     restored
-                        .infrastructure.bridge_behavior
+                        .economy.infrastructure.bridge_behavior
                         .span(id)
                         .unwrap()
                         .scaffold_motion_frames,
                     source
-                        .infrastructure.bridge_behavior
+                        .economy.infrastructure.bridge_behavior
                         .span(id)
                         .unwrap()
                         .scaffold_motion_frames
                 );
                 assert_eq!(
                     ({
-                        let ground_owner = restored.world_services.terrain();
+                        let ground_owner = restored.services.world_services.terrain();
                         let ground_loan = ground_owner
                             .read()
                             .unwrap_or_else(|error| error.into_inner());
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                restored.map_load.map_loaded,
-                                restored.terrain.as_ref(),
+                                restored.scenario.map_load.map_loaded,
+                                restored.battle.terrain.as_ref(),
                                 &restored.pathfinding_system.grid,
                             );
                         restored
@@ -978,15 +978,15 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                             .layer_for_destination(Vec3::new(50.0, 38.0, 50.0), &ground_source)
                     }),
                     ({
-                        let ground_owner = source.world_services.terrain();
+                        let ground_owner = source.services.world_services.terrain();
                         let ground_loan = ground_owner
                             .read()
                             .unwrap_or_else(|error| error.into_inner());
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                source.map_load.map_loaded,
-                                source.terrain.as_ref(),
+                                source.scenario.map_load.map_loaded,
+                                source.battle.terrain.as_ref(),
                                 &source.pathfinding_system.grid,
                             );
                         source
@@ -1021,7 +1021,7 @@ fn saved_coincident_overflow_bridges_keep_source_bindings_after_ids_change() {
         let original_ground = ground_observation(&peer);
         assert_eq!(ground_observation(&source), original_ground);
         let flight_layer = |world: &GameLogic| {
-            let terrain = world.world_services.terrain().read().unwrap();
+            let terrain = world.services.world_services.terrain().read().unwrap();
             world.pathfinding_system.grid.highest_layer_at_or_below_in(
                 Some(terrain.geometry()), Vec3::new(50.0, 30.0, 50.0), 0.0, false,
             )
@@ -1032,7 +1032,7 @@ fn saved_coincident_overflow_bridges_keep_source_bindings_after_ids_change() {
         assert_eq!(ground_observation(&source), original_ground);
         let capture = |world: &GameLogic| {
             let mut rows = Vec::new();
-            world.world_services.terrain().read().unwrap().for_each_bridge(|bridge| {
+            world.services.world_services.terrain().read().unwrap().for_each_bridge(|bridge| {
                 let info = bridge.get_bridge_info();
                 rows.push((info.bridge_index, bridge.get_layer() as u8, info.bridge_object_id));
             });
@@ -1044,7 +1044,7 @@ fn saved_coincident_overflow_bridges_keep_source_bindings_after_ids_change() {
         let overflow_ids: Vec<_> = expected.iter().filter(|row| row.1 == 1).map(|row| row.2).collect();
         assert_ne!(overflow_ids[0], overflow_ids[1]);
         let scaffold_id = ObjectId(expected.iter().find(|row| row.1 == 3).unwrap().2);
-        assert!(source.infrastructure.bridge_behavior.create_scaffolding(scaffold_id));
+        assert!(source.economy.infrastructure.bridge_behavior.create_scaffolding(scaffold_id));
         source.refresh_owned_bridge_pathfinder_states();
         let mut saves = SaveFileManager::with_save_directory(temp.path().join("saves"));
         saves.init().unwrap();
@@ -1053,7 +1053,7 @@ fn saved_coincident_overflow_bridges_keep_source_bindings_after_ids_change() {
             display_name: "Coincident".into(),
             description: "bridge source identity".into(),
             map_name: path.to_string_lossy().into_owned(),
-            pristine_map_name: source.map_load.map_definition_source.clone(),
+            pristine_map_name: source.scenario.map_load.map_definition_source.clone(),
             campaign_side: None,
             mission_number: None,
             save_date: std::time::SystemTime::now(),
@@ -1070,7 +1070,7 @@ fn saved_coincident_overflow_bridges_keep_source_bindings_after_ids_change() {
         assert!(restored.load_map(&decoded.save_info.map_name));
         let reconstructed = capture(&restored);
         assert_ne!(reconstructed[0].2, expected[0].2);
-        restored.templates = source.templates.clone();
+        restored.definitions.templates = source.definitions.templates.clone();
         SnapshotBuilder::new().restore_from_snapshot(&decoded.snapshot, &mut restored).unwrap();
         assert_eq!(capture(&restored), expected);
         assert_eq!(capture(&peer).len(), 17);
@@ -1078,7 +1078,7 @@ fn saved_coincident_overflow_bridges_keep_source_bindings_after_ids_change() {
         assert_eq!(ground_observation(&restored), ground_observation(&source));
         assert_eq!(flight_layer(&restored), 1);
         assert_eq!(flight_layer(&peer), 1);
-        assert!(restored.infrastructure.bridge_behavior.is_scaffold_present(scaffold_id));
+        assert!(restored.economy.infrastructure.bridge_behavior.is_scaffold_present(scaffold_id));
         let cell = restored.pathfinding_system.grid.world_to_grid(Vec3::new(50.0, 21.0, 50.0));
         assert_eq!(
             restored.pathfinding_system.grid.layer_cell_type(2, cell),
@@ -1094,7 +1094,7 @@ fn saved_coincident_overflow_bridges_keep_source_bindings_after_ids_change() {
             Some(generals_sim::pathfinding::PathfindCellType::BridgeImpassable)
         );
         for (_, _, id) in expected {
-            let span = restored.infrastructure.bridge_behavior.span(ObjectId(id)).unwrap();
+            let span = restored.economy.infrastructure.bridge_behavior.span(ObjectId(id)).unwrap();
             assert!(span.point_on_deck(Vec3::new(50.0, 21.0, 50.0)));
         }
     });
@@ -1153,22 +1153,22 @@ fn placed_landmark_identity_survives_coincident_spans_and_changed_object_ids() {
                     .add_kind_of(KindOf::LandmarkBridge)
                     .add_kind_of(KindOf::Bridge)
                     .set_health(400.0);
-                template.geometry_info.authored = false;
-                template.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
-                template.geometry_info.major_radius = 25.0;
-                template.geometry_info.minor_radius = 10.0;
+                template.geometry.geometry_info.authored = false;
+                template.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+                template.geometry.geometry_info.major_radius = 25.0;
+                template.geometry.geometry_info.minor_radius = 10.0;
                 let mut neutral = crate::game_logic::Player::new(0, Team::Neutral, "", false);
                 neutral.map_side.role = crate::game_logic::PlayerSideRole::Neutral;
                 neutral.map_side.map_player_name.clear();
                 world.add_player(neutral);
-                world.templates.insert("IdentityLandmark".into(), template);
+                world.definitions.templates.insert("IdentityLandmark".into(), template);
                 let mut tower = crate::game_logic::ThingTemplate::new("IdentityTower");
                 tower
                     .add_kind_of(KindOf::Structure)
                     .add_kind_of(KindOf::BridgeTower)
                     .set_health(100.0);
-                tower.geometry_info.major_radius = 4.0;
-                world.templates.insert("IdentityTower".into(), tower);
+                tower.geometry.geometry_info.major_radius = 4.0;
+                world.definitions.templates.insert("IdentityTower".into(), tower);
                 let mut roads = world.terrain_road_baseline().clone();
                 roads
                     .new_bridge("IdentityLandmark".into())
@@ -1182,12 +1182,12 @@ fn placed_landmark_identity_survives_coincident_spans_and_changed_object_ids() {
             prepare(&mut peer);
             assert!(peer.load_map(path.to_str().unwrap()));
             let source_ids: Vec<_> = source
-                .map_load.spawned_map_object_ids
+                .scenario.map_load.spawned_map_object_ids
                 .iter()
                 .map(|(id, _)| *id)
                 .collect();
             let peer_ids: Vec<_> = peer
-                .map_load.spawned_map_object_ids
+                .scenario.map_load.spawned_map_object_ids
                 .iter()
                 .map(|(id, _)| *id)
                 .collect();
@@ -1195,9 +1195,9 @@ fn placed_landmark_identity_survives_coincident_spans_and_changed_object_ids() {
             assert_eq!(source_ids, peer_ids);
             let [east_id, north_id, deleted_id] = source_ids[RESERVED_SPANS..].try_into().unwrap();
             assert!(source.delete_owned_bridge_at(Vec3::new(50.0, 21.0, 50.0)));
-            assert!(source.infrastructure.bridge_behavior.span(deleted_id).is_none());
-            assert!(source.infrastructure.bridge_behavior.create_scaffolding(north_id));
-            assert!(source.infrastructure.bridge_behavior.create_scaffolding(source_ids[1]));
+            assert!(source.economy.infrastructure.bridge_behavior.span(deleted_id).is_none());
+            assert!(source.economy.infrastructure.bridge_behavior.create_scaffolding(north_id));
+            assert!(source.economy.infrastructure.bridge_behavior.create_scaffolding(source_ids[1]));
             source.refresh_owned_bridge_pathfinder_states();
             let mut saves =
                 SaveFileManager::with_save_directory(temp.path().join("landmark_saves"));
@@ -1211,7 +1211,7 @@ fn placed_landmark_identity_survives_coincident_spans_and_changed_object_ids() {
                         display_name: "Landmarks".into(),
                         description: "placed bridge source identity".into(),
                         map_name: path.to_string_lossy().into_owned(),
-                        pristine_map_name: source.map_load.map_definition_source.clone(),
+                        pristine_map_name: source.scenario.map_load.map_definition_source.clone(),
                         campaign_side: None,
                         mission_number: None,
                         save_date: std::time::SystemTime::now(),
@@ -1228,7 +1228,7 @@ fn placed_landmark_identity_survives_coincident_spans_and_changed_object_ids() {
             restored.set_next_object_id_for_restore(ObjectId(1000));
             assert!(restored.load_map(&decoded.save_info.map_name));
             let reconstructed: Vec<_> = restored
-                .map_load.spawned_map_object_ids
+                .scenario.map_load.spawned_map_object_ids
                 .iter()
                 .map(|(id, _)| *id)
                 .collect();
@@ -1244,7 +1244,7 @@ fn placed_landmark_identity_survives_coincident_spans_and_changed_object_ids() {
             let rows = |world: &GameLogic| {
                 let mut rows = Vec::new();
                 world
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -1273,14 +1273,14 @@ fn placed_landmark_identity_survives_coincident_spans_and_changed_object_ids() {
                 assert_eq!(*id, expected_id);
                 assert_eq!(
                     *towers,
-                    restored.infrastructure.bridge_behavior.span(*id).unwrap().tower_ids
+                    restored.economy.infrastructure.bridge_behavior.span(*id).unwrap().tower_ids
                 );
                 for tower in towers {
                     assert!(
                         tower_ids.insert(*tower),
                         "each overflow bridge has its own towers"
                     );
-                    assert_eq!(restored.infrastructure.bridge_behavior.span_id_for(*tower), Some(*id));
+                    assert_eq!(restored.economy.infrastructure.bridge_behavior.span_id_for(*tower), Some(*id));
                     assert!(
                         restored
                             .host_object(*tower)
@@ -1289,14 +1289,14 @@ fn placed_landmark_identity_survives_coincident_spans_and_changed_object_ids() {
                     );
                 }
             }
-            assert!(restored.infrastructure.bridge_behavior.span(deleted_id).is_none());
-            assert!(!peer.infrastructure.bridge_behavior.is_scaffold_present(north_id));
-            assert!(restored.infrastructure.bridge_behavior.is_scaffold_present(north_id));
-            assert!(restored.infrastructure.bridge_behavior.is_scaffold_present(source_ids[1]));
+            assert!(restored.economy.infrastructure.bridge_behavior.span(deleted_id).is_none());
+            assert!(!peer.economy.infrastructure.bridge_behavior.is_scaffold_present(north_id));
+            assert!(restored.economy.infrastructure.bridge_behavior.is_scaffold_present(north_id));
+            assert!(restored.economy.infrastructure.bridge_behavior.is_scaffold_present(source_ids[1]));
             let east = Vec3::new(70.0, 21.0, 50.0);
             let north = Vec3::new(50.0, 21.0, 70.0);
-            let east_span = restored.infrastructure.bridge_behavior.span(east_id).unwrap();
-            let north_span = restored.infrastructure.bridge_behavior.span(north_id).unwrap();
+            let east_span = restored.economy.infrastructure.bridge_behavior.span(east_id).unwrap();
+            let north_span = restored.economy.infrastructure.bridge_behavior.span(north_id).unwrap();
             assert!(east_span.point_on_deck(east));
             assert!(!east_span.point_on_deck(north));
             assert!(north_span.point_on_deck(north));
@@ -1328,9 +1328,9 @@ fn native_bridge_body_callbacks_continue_through_damage_and_direct_healing() {
             let (layer, raw_id, _) = bridges(&source)[0];
             let id = ObjectId(raw_id);
             assert_eq!(source.host_objects().registered_len(), 1, "only the bridge span is an actor");
-            source.frame = 23;
+            source.timing.frame = 23;
             source.spawn_bridge_scaffolding(id);
-            let maximum = source.objects[&id].health.maximum;
+            let maximum = source.objects[&id].active_body_ledger.health.maximum;
             source
                 .apply_owned_damage(
                     id,
@@ -1351,7 +1351,7 @@ fn native_bridge_body_callbacks_continue_through_damage_and_direct_healing() {
                     &SaveGameInfo {
                         filename: "bridge_body".into(),
                         display_name: "BridgeBody".into(),
-                        pristine_map_name: source.map_load.map_definition_source.clone(),
+                        pristine_map_name: source.scenario.map_load.map_definition_source.clone(),
                         campaign_side: None,
                         mission_number: None,
                         description: "synchronous callback continuation".into(),
@@ -1370,7 +1370,7 @@ fn native_bridge_body_callbacks_continue_through_damage_and_direct_healing() {
                 ..
             } = saves.load_game_snapshot("bridge_body").unwrap();
             let mut restored = load(Path::new(&info.map_name));
-            restored.templates = source.templates.clone();
+            restored.definitions.templates = source.definitions.templates.clone();
             SnapshotBuilder::new()
                 .restore_from_snapshot(&snapshot, &mut restored)
                 .unwrap();
@@ -1379,7 +1379,7 @@ fn native_bridge_body_callbacks_continue_through_damage_and_direct_healing() {
                 (DamageType::Healing, maximum * 0.25),
             ] {
                 for (receiver_index, owner) in [&mut source, &mut restored].into_iter().enumerate() {
-                    owner.frame = owner.frame.wrapping_add(1);
+                    owner.timing.frame = owner.timing.frame.wrapping_add(1);
                     if kind == DamageType::Healing {
                         // C++ attemptDamage rejects dead bodies before its healing
                         // switch. Direct attemptHealing admits dead bridge bodies.
@@ -1397,7 +1397,7 @@ fn native_bridge_body_callbacks_continue_through_damage_and_direct_healing() {
                             )
                             .unwrap();
                     }
-                    let terrain = owner.world_services.terrain().read().unwrap();
+                    let terrain = owner.services.world_services.terrain().read().unwrap();
                     assert!(terrain.bridge_damage_states_changed());
                     if kind == DamageType::Healing {
                         assert!(terrain.is_bridge_repaired(id.0));
@@ -1406,9 +1406,9 @@ fn native_bridge_body_callbacks_continue_through_damage_and_direct_healing() {
                         assert!(
                             terrain.is_bridge_broken(id.0),
                             "receiver {receiver_index} bridge {id} health {} of {} state {:?}",
-                            bridge_object.health.current,
-                            bridge_object.health.maximum,
-                            bridge_object.body_damage_state,
+                            bridge_object.active_body_ledger.health.current,
+                            bridge_object.active_body_ledger.health.maximum,
+                            bridge_object.active_body_ledger.body_damage_state,
                         );
                     }
                     let cell = owner
@@ -1421,15 +1421,15 @@ fn native_bridge_body_callbacks_continue_through_damage_and_direct_healing() {
                     );
                 }
                 assert_eq!(
-                    source.objects[&id].health.current,
-                    restored.objects[&id].health.current
+                    source.objects[&id].active_body_ledger.health.current,
+                    restored.objects[&id].active_body_ledger.health.current
                 );
                 assert_eq!(
-                    source.objects[&id].body_damage_state,
-                    restored.objects[&id].body_damage_state
+                    source.objects[&id].active_body_ledger.body_damage_state,
+                    restored.objects[&id].active_body_ledger.body_damage_state
                 );
-                let a = source.infrastructure.bridge_behavior.span(id).unwrap();
-                let b = restored.infrastructure.bridge_behavior.span(id).unwrap();
+                let a = source.economy.infrastructure.bridge_behavior.span(id).unwrap();
+                let b = restored.economy.infrastructure.bridge_behavior.span(id).unwrap();
                 assert_eq!(
                     (a.last_body_state, a.death_frame, a.scaffold_motion_frames),
                     (b.last_body_state, b.death_frame, b.scaffold_motion_frames)

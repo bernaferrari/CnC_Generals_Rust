@@ -48,11 +48,11 @@ fn evaluate_team_condition(
                 return false;
             };
             if cached {
-                if world.frame < script.frame_to_evaluate_at {
+                if world.timing.frame < script.frame_to_evaluate_at {
                     return false;
                 }
                 if script.delay_evaluation_seconds > 0 {
-                    script.frame_to_evaluate_at = world.frame.wrapping_add(
+                    script.frame_to_evaluate_at = world.timing.frame.wrapping_add(
                         (script.delay_evaluation_seconds as u32).wrapping_mul(30),
                     );
                 }
@@ -86,7 +86,7 @@ impl GameLogic {
         // before the footprint is released. Spending is not reversed.
         if self.is_scoring_enabled() {
             let object = self.host_object(id)?;
-            let name = object.template_name.clone();
+            let name = object.identity.template_name.clone();
             let kind = crate::game_logic::game_logic::score_kind_of(object.get_template());
             if let Some(owner) = self.get_player_mut(player) {
                 owner.statistics.undo_structure_built(&name, &kind);
@@ -117,10 +117,10 @@ impl GameLogic {
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let data = AiDataView::from_world(self);
-        let mut ids: Vec<u32> = self.ai_manager.ai_players.keys().copied().collect();
+        let mut ids: Vec<u32> = self.behavior.ai_manager.ai_players.keys().copied().collect();
         ids.sort_unstable();
         for id in ids {
-            let Some(ai) = self.ai_manager.ai_players.get(&id) else {
+            let Some(ai) = self.behavior.ai_manager.ai_players.get(&id) else {
                 continue;
             };
             if ai.ordinary_timing.is_some() {
@@ -143,7 +143,7 @@ impl GameLogic {
         }
         let has_authored_rows = self.get_player(owner)
             .is_some_and(|player| !player.map_side.build_list.is_empty());
-        if let Some(ai) = self.ai_manager.ai_players.get_mut(&owner) {
+        if let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&owner) {
             if has_authored_rows || ai.ordinary_timing.is_some() {
                 preplaced.append(&mut ai.building_queue);
             }
@@ -165,7 +165,7 @@ impl GameLogic {
         data: &AiDataView,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let Some(ai) = self.ai_manager.ai_players.get_mut(&player) else {
+        let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) else {
             return;
         };
         if !ai.is_active || ai.skirmish_new_map_applied || ai.ordinary_timing.is_some() {
@@ -181,7 +181,7 @@ impl GameLogic {
             return;
         }
         let Some(entries) = self
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get(&player)
             .and_then(|ai| ai.authored_skirmish_build_pads(self, data))
@@ -189,11 +189,11 @@ impl GameLogic {
             return;
         };
         let start = self.retire_skirmish_command_center(player, ui).unwrap_or(fallback);
-        let Some(mut ai) = self.ai_manager.ai_players.remove(&player) else {
+        let Some(mut ai) = self.behavior.ai_manager.ai_players.remove(&player) else {
             return;
         };
         let pads = ai.prepare_skirmish_new_map(self, data, start, entries);
-        self.ai_manager.ai_players.insert(player, ai);
+        self.behavior.ai_manager.ai_players.insert(player, ai);
         let Some(pads) = pads else {
             return;
         };
@@ -207,7 +207,7 @@ impl GameLogic {
                     ui,
                 );
             }
-            if let Some(ai) = self.ai_manager.ai_players.get_mut(&player) {
+            if let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) {
                 ai.building_queue.push(building);
             }
         }
@@ -215,14 +215,14 @@ impl GameLogic {
     }
 
     fn compute_owned_ai_base_extent(&mut self, player: u32) {
-        if let Some(mut ai) = self.ai_manager.ai_players.remove(&player) {
+        if let Some(mut ai) = self.behavior.ai_manager.ai_players.remove(&player) {
             ai.compute_center_and_radius_of_base(self);
-            self.ai_manager.ai_players.insert(player, ai);
+            self.behavior.ai_manager.ai_players.insert(player, ai);
         }
     }
 
     fn evaluate_owned_team_condition(&mut self, player: u32, team: &str) -> bool {
-        let Some(ai) = self.ai_manager.ai_players.get_mut(&player) else {
+        let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) else {
             return false;
         };
         let condition = ai.prototype_production_condition(team);
@@ -232,7 +232,7 @@ impl GameLogic {
             .remove(team)
             .unwrap_or_default();
         let result = evaluate_team_condition(self, player, difficulty, condition, &mut state);
-        if let Some(ai) = self.ai_manager.ai_players.get_mut(&player) {
+        if let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) {
             ai.production_condition_states
                 .insert(team.to_owned(), state);
         }
@@ -255,7 +255,7 @@ impl GameLogic {
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use super::teams::OwnedTeamSelection;
-        let Some(mut ai) = self.ai_manager.ai_players.remove(&player) else {
+        let Some(mut ai) = self.behavior.ai_manager.ai_players.remove(&player) else {
             return Ok(());
         };
         let due = now >= ai.next_team_queue_time;
@@ -264,10 +264,10 @@ impl GameLogic {
         } else {
             Ok(())
         };
-        self.ai_manager.ai_players.insert(player, ai);
+        self.behavior.ai_manager.ai_players.insert(player, ai);
         queue_result?;
         let candidates = self
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get(&player)
             .filter(|ai| {
@@ -277,7 +277,7 @@ impl GameLogic {
             })
             .map_or_else(Vec::new, AIPlayer::player_team_prototype_candidates);
         let conditions = self.evaluate_owned_ai_team_conditions(player, &candidates);
-        let Some(mut ai) = self.ai_manager.ai_players.remove(&player) else {
+        let Some(mut ai) = self.behavior.ai_manager.ai_players.remove(&player) else {
             return Ok(());
         };
         // selectTeamToBuild considers reinforcement even when every new
@@ -293,7 +293,7 @@ impl GameLogic {
         } else {
             OwnedTeamSelection::None
         };
-        self.ai_manager.ai_players.insert(player, ai);
+        self.behavior.ai_manager.ai_players.insert(player, ai);
         let (selected, new_pick) = match selection {
             OwnedTeamSelection::None => (false, false),
             OwnedTeamSelection::Reinforced => (true, false),
@@ -303,7 +303,7 @@ impl GameLogic {
                 (selected, selected)
             }
         };
-        let Some(mut ai) = self.ai_manager.ai_players.remove(&player) else {
+        let Some(mut ai) = self.behavior.ai_manager.ai_players.remove(&player) else {
             return Ok(());
         };
         let queue_result = if due {
@@ -326,7 +326,7 @@ impl GameLogic {
         if queue_result.is_ok() {
             ai.evaluate_attack_opportunities(self, now);
         }
-        self.ai_manager.ai_players.insert(player, ai);
+        self.behavior.ai_manager.ai_players.insert(player, ai);
         queue_result?;
         Ok(())
     }
@@ -350,13 +350,13 @@ impl GameLogic {
         now: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let Some(mut ai) = self.ai_manager.ai_players.remove(&player) else {
+        let Some(mut ai) = self.behavior.ai_manager.ai_players.remove(&player) else {
             return Ok(());
         };
         let epoch = self.host_visual_world_epoch();
         let result = ai.process_ordinary_team_queue(self, now, effects);
         if self.host_visual_world_epoch() == epoch {
-            self.ai_manager.ai_players.insert(player, ai);
+            self.behavior.ai_manager.ai_players.insert(player, ai);
         }
         result
     }
@@ -376,7 +376,7 @@ impl GameLogic {
             return Ok(());
         }
         let Some(timing) = self
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get_mut(&player)
             .and_then(|ai| ai.ordinary_timing.as_mut())
@@ -397,7 +397,7 @@ impl GameLogic {
 
         self.run_owned_ordinary_ai_queue_units(player, now, ui)?;
         let candidates = self
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get(&player)
             .filter(|ai| {
@@ -409,7 +409,7 @@ impl GameLogic {
         let selection = if let Some(candidates) = candidates {
             // Evaluate authored conditions with the canonical controllers installed.
             let conditions = self.evaluate_owned_ai_team_conditions(player, &candidates);
-            let Some(mut ai) = self.ai_manager.ai_players.remove(&player) else {
+            let Some(mut ai) = self.behavior.ai_manager.ai_players.remove(&player) else {
                 return Ok(());
             };
             let selection = ai.prepare_team_selection_with_conditions(
@@ -419,7 +419,7 @@ impl GameLogic {
                 &conditions,
                 candidates,
             );
-            self.ai_manager.ai_players.insert(player, ai);
+            self.behavior.ai_manager.ai_players.insert(player, ai);
             selection
         } else {
             OwnedTeamSelection::None
@@ -432,9 +432,9 @@ impl GameLogic {
                 // call even when the admission or an authored action fails.
                 self.build_owned_specific_ai_team_with_effects(player, &name, false, None, ui);
                 let money = self.get_player(player).map_or(0, |p| p.resources.supplies);
-                let definitions = self.map_definitions.ai_definitions.data();
+                let definitions = self.definitions.map_definitions.ai_definitions.data();
                 if let Some(timing) = self
-                    .ai_manager
+                    .behavior.ai_manager
                     .ai_players
                     .get_mut(&player)
                     .and_then(|ai| ai.ordinary_timing.as_mut())
@@ -460,7 +460,7 @@ impl GameLogic {
 
         // The final write wins over any synchronous team admission shortcut.
         if let Some(timing) = self
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get_mut(&player)
             .and_then(|ai| ai.ordinary_timing.as_mut())
@@ -524,7 +524,7 @@ impl GameLogic {
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         let prepared = (|| {
-            let ai = self.ai_manager.ai_players.get(&player)?;
+            let ai = self.behavior.ai_manager.ai_players.get(&player)?;
             if !self.get_player(player).is_some_and(|p| p.can_build_units) {
                 return None;
             }
@@ -548,11 +548,11 @@ impl GameLogic {
         let Some((factory, orders, execute)) = prepared else {
             return false;
         };
-        let Some(mut ai) = self.ai_manager.ai_players.remove(&player) else {
+        let Some(mut ai) = self.behavior.ai_manager.ai_players.remove(&player) else {
             return false;
         };
         let available = ai.team_factories_exist(self, &orders);
-        self.ai_manager.ai_players.insert(player, ai);
+        self.behavior.ai_manager.ai_players.insert(player, ai);
         if !available {
             return false;
         }
@@ -562,9 +562,9 @@ impl GameLogic {
         }
         // CPP AIPlayer.cpp2480 admits the work-order node before the
         // factory's null-team action. Nested actions must observe that node.
-        let mut team = AITeamQueue::new(name.to_owned(), orders, priority, self.frame);
+        let mut team = AITeamQueue::new(name.to_owned(), orders, priority, self.timing.frame);
         team.execute_actions = execute;
-        let Some(ai) = self.ai_manager.ai_players.get_mut(&player) else {
+        let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) else {
             return false;
         };
         let token = ai.next_queue_visit_token;
@@ -582,7 +582,7 @@ impl GameLogic {
             .ok()
             .and_then(|mut definitions| definitions.create_inactive_team_with_owned_effects(name));
         let Some((created, effects)) = creation else {
-            if let Some(ai) = self.ai_manager.ai_players.get_mut(&player) {
+            if let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) {
                 ai.team_queue.retain(|node| node.visit_token != token);
             }
             return false;
@@ -603,7 +603,7 @@ impl GameLogic {
                 .instances()
                 .find_by_id(team_id)
                 .filter(|current| std::sync::Arc::ptr_eq(current, &created));
-            if let Some(ai) = self.ai_manager.ai_players.get_mut(&player) {
+            if let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) {
                 if let Some(index) = ai
                     .team_queue
                     .iter()
@@ -631,7 +631,7 @@ impl GameLogic {
                 prototype.get_production_condition().to_owned(),
             ))
         });
-        let Some(ai) = self.ai_manager.ai_players.get_mut(&player) else {
+        let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) else {
             return false;
         };
         let Some(node) = ai
@@ -724,10 +724,10 @@ impl GameLogic {
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let skirmish = AiWorldView::new(self).player_is_skirmish_ai(player);
-        let Some(ai) = self.ai_manager.ai_players.get_mut(&player) else {
+        let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) else {
             return;
         };
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let ordinary = ai.ordinary_timing.is_some();
         let skirmish = skirmish && !ordinary;
         for node in ai.team_queue.iter_mut() {
@@ -742,7 +742,7 @@ impl GameLogic {
         // Node identities survive synchronous insertion/removal. Promotion
         // restarts at the head, exactly as the original linked-list iterator.
         loop {
-            let decision = self.ai_manager.ai_players.get(&player).and_then(|ai| {
+            let decision = self.behavior.ai_manager.ai_players.get(&player).and_then(|ai| {
                 ai.team_queue.iter().enumerate().find_map(|(index, team)| {
                     let expired = if ordinary {
                         team.is_ordinary_build_time_expired(&ai.team_factory, frame)
@@ -757,7 +757,7 @@ impl GameLogic {
             let Some((index, minimum)) = decision else {
                 break;
             };
-            let Some(ai) = self.ai_manager.ai_players.get_mut(&player) else {
+            let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) else {
                 break;
             };
             let Some(team) = ai.team_queue.remove(index) else {
@@ -771,12 +771,12 @@ impl GameLogic {
             // CPP explicitly restarts the iterator after each removal.
         }
         let mut cursor = self
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get(&player)
             .and_then(|ai| ai.team_queue.front().map(|node| node.visit_token));
         while let Some(token) = cursor {
-            let Some((index, complete)) = self.ai_manager.ai_players.get(&player).and_then(|ai| {
+            let Some((index, complete)) = self.behavior.ai_manager.ai_players.get(&player).and_then(|ai| {
                 ai.team_queue
                     .iter()
                     .position(|n| n.visit_token == token)
@@ -790,7 +790,7 @@ impl GameLogic {
                 break;
             };
             if complete {
-                let Some(ai) = self.ai_manager.ai_players.get_mut(&player) else {
+                let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) else {
                     break;
                 };
                 let Some(team) = ai.team_queue.remove(index) else {
@@ -800,14 +800,14 @@ impl GameLogic {
                 cursor = ai.team_queue.front().map(|node| node.visit_token);
                 continue;
             }
-            let successors: Vec<_> = self.ai_manager.ai_players[&player]
+            let successors: Vec<_> = self.behavior.ai_manager.ai_players[&player]
                 .team_queue
                 .iter()
                 .skip(index + 1)
                 .map(|node| node.visit_token)
                 .collect();
             let prepared = {
-                let ai = &self.ai_manager.ai_players[&player];
+                let ai = &self.behavior.ai_manager.ai_players[&player];
                 let team = &ai.team_queue[index];
                 let members: Vec<_> = ai
                     .instance_member_ids(team.team_id)
@@ -828,7 +828,7 @@ impl GameLogic {
                     world.execute_owned_ai_condition_with_effects(engine, &condition, team, ui)
                 });
             }
-            cursor = self.ai_manager.ai_players.get(&player).and_then(|ai| {
+            cursor = self.behavior.ai_manager.ai_players.get(&player).and_then(|ai| {
                 match ai
                     .team_queue
                     .iter()
@@ -848,7 +848,7 @@ impl GameLogic {
         // Reinforcement nodes point at the existing receiving squad.
         // Timing out a replacement must not dismantle that squad.
         if team.reinforcement { return; }
-        let Some(ai) = self.ai_manager.ai_players.get(&player) else {
+        let Some(ai) = self.behavior.ai_manager.ai_players.get(&player) else {
             return;
         };
         let default = self.default_host_team_instance_name(Some(player), ai.team);
@@ -884,9 +884,9 @@ impl GameLogic {
                 let Some(object) = self.host_object_mut(ObjectId(id)) else {
                     continue;
                 };
-                object.team_instance_name = default.clone();
+                object.identity.team_instance_name = default.clone();
                 // C++ Team::transferUnitsTo -> Object::setTeam retargets m_team.
-                object.team_instance_id = destination_id;
+                object.identity.team_instance_id = destination_id;
                 object.apply_named_team_ai_profile(&factory, true);
 
                 write_or_recover(&source_team).remove_member(id);

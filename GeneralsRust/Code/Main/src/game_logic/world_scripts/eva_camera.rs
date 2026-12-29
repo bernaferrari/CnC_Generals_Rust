@@ -116,31 +116,31 @@ impl GameLogic {
         use crate::game_logic::host_ui_presentation::EVA_LOWPOWER_FRAMES_BETWEEN_CHECKS_INI;
         let local_low = self
             .local_player_id()
-            .and_then(|id| self.players.get(&id))
-            .is_some_and(|p| p.is_alive && !p.has_sufficient_energy_at(self.frame));
+            .and_then(|id| self.roster.players.get(&id))
+            .is_some_and(|p| p.is_alive && !p.has_sufficient_energy_at(self.timing.frame));
         if !local_low {
-            self.alerts.eva_low_power_active = false;
+            self.mission.alerts.eva_low_power_active = false;
             return;
         }
-        let edge = !self.alerts.eva_low_power_active;
-        self.alerts.eva_low_power_active = true;
-        if !edge && self.frame < self.alerts.eva_low_power_next_frame {
+        let edge = !self.mission.alerts.eva_low_power_active;
+        self.mission.alerts.eva_low_power_active = true;
+        if !edge && self.timing.frame < self.mission.alerts.eva_low_power_next_frame {
             return;
         }
         self.feedback.eva_announcements
             .request(generals_sim::eva::EvaEvent::LowPower);
-        self.alerts.eva_low_power = self.alerts.eva_low_power.saturating_add(1);
+        self.mission.alerts.eva_low_power = self.mission.alerts.eva_low_power.saturating_add(1);
         // Eva.ini:63-66 LowPower TimeBetweenChecksMS=120000 → 3600 frames;
         // the C++ poll replays every 2 minutes while power stays low.
-        self.alerts.eva_low_power_next_frame = self
-            .frame
+        self.mission.alerts.eva_low_power_next_frame = self
+            .timing.frame
             .saturating_add(EVA_LOWPOWER_FRAMES_BETWEEN_CHECKS_INI);
     }
 
     /// C++ TheEva->setShouldPlay(EVA_InsufficientFunds) on every failed click.
     /// Replay suppression is leftover Eva.ini TimeBetweenChecksMS, not a host throttle.
     pub fn try_eva_insufficient_funds(&mut self, player_id: u32) {
-        let Some(p) = self.players.get(&player_id) else {
+        let Some(p) = self.roster.players.get(&player_id) else {
             return;
         };
         if !self.is_local_player(player_id) || !p.is_alive {
@@ -148,23 +148,23 @@ impl GameLogic {
         }
         self.feedback.eva_announcements
             .request(generals_sim::eva::EvaEvent::InsufficientFunds);
-        self.alerts.eva_insufficient_funds = self.alerts.eva_insufficient_funds.saturating_add(1);
+        self.mission.alerts.eva_insufficient_funds = self.mission.alerts.eva_insufficient_funds.saturating_add(1);
     }
 
     pub fn eva_low_power_count(&self) -> u32 {
-        self.alerts.eva_low_power
+        self.mission.alerts.eva_low_power
     }
 
     pub fn eva_insufficient_funds_count(&self) -> u32 {
-        self.alerts.eva_insufficient_funds
+        self.mission.alerts.eva_insufficient_funds
     }
 
     pub fn eva_base_under_attack_count(&self) -> u32 {
-        self.alerts.eva_base_under_attack
+        self.mission.alerts.eva_base_under_attack
     }
 
     pub fn eva_ally_under_attack_count(&self) -> u32 {
-        self.alerts.eva_ally_under_attack
+        self.mission.alerts.eva_ally_under_attack
     }
 
     pub fn try_under_attack_event(&mut self, victim_id: ObjectId) -> bool {
@@ -182,13 +182,13 @@ impl GameLogic {
         }
         let pos = obj.get_position();
         let team = obj.team;
-        let team_instance_name = obj.team_instance_name.clone();
-        let team_instance_id = obj.team_instance_id;
+        let team_instance_name = obj.identity.team_instance_name.clone();
+        let team_instance_id = obj.identity.team_instance_id;
         let owner_player_id = obj.owner_player_id;
         let is_infantry = obj.is_kind_of(KindOf::Infantry);
         let is_vehicle = obj.is_kind_of(KindOf::Vehicle);
         let is_structure = obj.is_kind_of(KindOf::Structure);
-        let name_l = obj.template_name.to_ascii_lowercase();
+        let name_l = obj.identity.template_name.to_ascii_lowercase();
         let is_harvester = name_l.contains("supplytruck")
             || name_l.contains("supply_truck")
             || name_l.contains("harvester")
@@ -202,19 +202,19 @@ impl GameLogic {
         // C++ Radar.cpp:1293-1294 operator-precedence quirk: 250² is not a
         // real distance filter. Same-type UnderAttack pings throttle map-wide
         // for 10s (LOGICFRAMES_PER_SECOND * 10).
-        let now = self.frame;
+        let now = self.timing.frame;
         let frames_between = SPOTTER_TRY_EVENT_FRAMES_BETWEEN_EVENTS;
         let px = pos.x;
         let pz = pos.z;
-        for &(frame, _ex, _ez) in &self.alerts.under_attack_event_history {
+        for &(frame, _ex, _ez) in &self.mission.alerts.under_attack_event_history {
             if now.saturating_sub(frame) < frames_between {
                 return false;
             }
         }
-        self.alerts.under_attack_event_history.push((now, px, pz));
-        if self.alerts.under_attack_event_history.len() > 64 {
-            let drain = self.alerts.under_attack_event_history.len() - 64;
-            self.alerts.under_attack_event_history.drain(0..drain);
+        self.mission.alerts.under_attack_event_history.push((now, px, pz));
+        if self.mission.alerts.under_attack_event_history.len() > 64 {
+            let drain = self.mission.alerts.under_attack_event_history.len() - 64;
+            self.mission.alerts.under_attack_event_history.drain(0..drain);
         }
         #[cfg(test)] { self.observations.announcements.under_attack_events = self.observations.announcements.under_attack_events.saturating_add(1); }
 
@@ -256,7 +256,7 @@ impl GameLogic {
                 &loc,
             );
         }
-        gamelogic::helpers::TheControlBar::trigger_radar_attack_glow_in(&self.world_services);
+        gamelogic::helpers::TheControlBar::trigger_radar_attack_glow_in(&self.services.world_services);
         self.queue_audio_event(
             AudioEventRequest::new(audio)
                 .with_object(victim_id)
@@ -274,13 +274,13 @@ impl GameLogic {
             // activity, not the selected local Player pointer, so do not
             // discard an explicitly admitted owner because it is inactive.
             let owner_id = owner_player_id
-                .filter(|id| self.players.contains_key(id))
+                .filter(|id| self.roster.players.contains_key(id))
                 .or_else(|| self.unique_player_id_for_team(team));
             let local_owns = owner_id.is_some_and(|id| self.is_local_player(id));
             let local_ally = !local_owns
                 && owner_id.is_some_and(|oid| {
                     self.local_player_id().is_some_and(|local_id| {
-                        self.players
+                        self.roster.players
                             .get(&local_id)
                             .and_then(|player| {
                                 Self::team_id_for_relationship(
@@ -298,11 +298,11 @@ impl GameLogic {
             if local_owns {
                 self.feedback.eva_announcements
                     .request(generals_sim::eva::EvaEvent::BaseUnderAttack);
-                self.alerts.eva_base_under_attack = self.alerts.eva_base_under_attack.saturating_add(1);
+                self.mission.alerts.eva_base_under_attack = self.mission.alerts.eva_base_under_attack.saturating_add(1);
             } else if local_ally {
                 self.feedback.eva_announcements
                     .request(generals_sim::eva::EvaEvent::AllyUnderAttack);
-                self.alerts.eva_ally_under_attack = self.alerts.eva_ally_under_attack.saturating_add(1);
+                self.mission.alerts.eva_ally_under_attack = self.mission.alerts.eva_ally_under_attack.saturating_add(1);
             }
         }
 
@@ -331,7 +331,7 @@ impl GameLogic {
         }
         // C++ damageType != PENALTY && != HEALING.
         if matches!(
-            obj.last_damage_fx_done,
+            obj.active_body_ledger.last_damage_fx_done,
             Some(crate::game_logic::combat::DamageType::Penalty)
                 | Some(crate::game_logic::combat::DamageType::Healing)
         ) {
@@ -343,11 +343,11 @@ impl GameLogic {
         let victim_owner = self.player_owner_for_host_object(obj);
         if let Some(victim_pid) = victim_owner {
             let victim_mask = 1u32 << victim_pid.min(31);
-            if obj.damage.last_damage_source_player_mask != 0 {
-                if (obj.damage.last_damage_source_player_mask & victim_mask) != 0 {
+            if obj.condition.damage.last_damage_source_player_mask != 0 {
+                if (obj.condition.damage.last_damage_source_player_mask & victim_mask) != 0 {
                     return false;
                 }
-            } else if let Some(src_id) = obj.damage.last_damage_source {
+            } else if let Some(src_id) = obj.condition.damage.last_damage_source {
                 if let Some(src) = self.objects.get(&src_id) {
                     if self.player_owner_for_host_object(src) == Some(victim_pid) {
                         return false;
@@ -356,7 +356,7 @@ impl GameLogic {
             }
         }
         // C++ m_radarData != NULL — live NotOnRadar never gets radar data.
-        if obj.thing().template.radar_priority == 1 {
+        if obj.thing().template.vision.radar_priority == 1 {
             return false;
         }
         true
@@ -382,7 +382,7 @@ impl GameLogic {
         let self_inflicted = self
             .objects
             .get(&victim_id)
-            .and_then(|o| o.damage.last_damage_source)
+            .and_then(|o| o.condition.damage.last_damage_source)
             == Some(victim_id);
         if self_inflicted {
             return;
@@ -397,11 +397,11 @@ impl GameLogic {
         if is_structure && is_mp_count_for_victory {
             self.feedback.eva_announcements
                 .request(generals_sim::eva::EvaEvent::BuildingLost);
-            self.unit_abilities.saboteur.record_eva_building_lost();
+            self.special_ops.unit_abilities.saboteur.record_eva_building_lost();
         } else if is_infantry || is_vehicle {
             self.feedback.eva_announcements
                 .request(generals_sim::eva::EvaEvent::UnitLost);
-            self.unit_abilities.saboteur.record_eva_unit_lost();
+            self.special_ops.unit_abilities.saboteur.record_eva_unit_lost();
             // C++ TheRadar->tryEvent(RADAR_EVENT_FAKE, pos) — spacebar jump, no text.
             {
                 let radar = self.radar_mut();
@@ -424,7 +424,7 @@ impl GameLogic {
         }
         self.feedback.eva_announcements
             .request(generals_sim::eva::EvaEvent::VehicleStolen);
-        self.bombs.car_bomb.record_eva_vehicle_stolen();
+        self.weapons.bombs.car_bomb.record_eva_vehicle_stolen();
     }
 
     pub fn try_eva_building_being_stolen(&mut self, victim_id: ObjectId) {
@@ -433,7 +433,7 @@ impl GameLogic {
         }
         self.feedback.eva_announcements
             .request(generals_sim::eva::EvaEvent::BuildingBeingStolen);
-        self.unit_abilities.hero_abilities.record_eva_building_being_stolen();
+        self.special_ops.unit_abilities.hero_abilities.record_eva_building_being_stolen();
     }
 
     /// C++ TheEva->setShouldPlay(EVA_BuildingStolen) when capture completes.
@@ -443,7 +443,7 @@ impl GameLogic {
         }
         self.feedback.eva_announcements
             .request(generals_sim::eva::EvaEvent::BuildingStolen);
-        self.unit_abilities.hero_abilities.record_eva_building_stolen();
+        self.special_ops.unit_abilities.hero_abilities.record_eva_building_stolen();
     }
 
     pub fn try_eva_building_sabotaged(&mut self, victim_id: ObjectId) {
@@ -452,7 +452,7 @@ impl GameLogic {
         }
         self.feedback.eva_announcements
             .request(generals_sim::eva::EvaEvent::BuildingSabotaged);
-        self.unit_abilities.saboteur.record_eva_building_sabotaged();
+        self.special_ops.unit_abilities.saboteur.record_eva_building_sabotaged();
     }
 
     /// C++ TheEva->setShouldPlay(EVA_CashStolen) when local supply center is robbed.
@@ -462,7 +462,7 @@ impl GameLogic {
         }
         self.feedback.eva_announcements
             .request(generals_sim::eva::EvaEvent::CashStolen);
-        self.unit_abilities.saboteur.record_eva_cash_stolen();
+        self.special_ops.unit_abilities.saboteur.record_eva_cash_stolen();
     }
 
     pub fn try_infiltration_event(&mut self, victim_id: ObjectId) {
@@ -477,7 +477,7 @@ impl GameLogic {
         // C++ Radar.cpp:1243 — only the local victim is warned.
         let local_victim = self
             .local_player_id()
-            .and_then(|id| self.players.get(&id))
+            .and_then(|id| self.roster.players.get(&id))
             .is_some_and(|p| p.team == victim_team);
         if !local_victim {
             return;
@@ -505,7 +505,7 @@ impl GameLogic {
             .with_position(pos)
             .with_priority(175),
         );
-        self.unit_abilities.saboteur.record_infiltration_event();
+        self.special_ops.unit_abilities.saboteur.record_infiltration_event();
     }
 
     pub fn queue_radar_message_for_team<S: Into<String>>(&mut self, team: Team, message: S) {
@@ -518,36 +518,36 @@ impl GameLogic {
 
     /// Request placement highlighting for an actual beacon object.
     pub fn note_beacon_placed(&mut self, position: Vec3) {
-        self.beacons.recent_beacons.push(position);
+        self.mission.beacons.recent_beacons.push(position);
     }
 
     /// Replays can carry a position-only beacon event without a game object.
     #[cfg(test)]
     pub(crate) fn note_replay_beacon(&mut self, position: Vec3) {
         const MATCH: f32 = 3.0;
-        self.beacons.replay_beacons
+        self.mission.beacons.replay_beacons
             .retain(|p| (*p - position).length() > MATCH);
-        self.beacons.replay_beacons.push(position);
+        self.mission.beacons.replay_beacons.push(position);
         self.note_beacon_placed(position);
     }
 
     pub(crate) fn remove_replay_beacon_at(&mut self, position: Vec3) {
         const MATCH: f32 = 3.0;
         if let Some(index) = self
-            .beacons.replay_beacons
+            .mission.beacons.replay_beacons
             .iter()
             .position(|p| (*p - position).length() <= MATCH)
         {
-            self.beacons.replay_beacons.remove(index);
+            self.mission.beacons.replay_beacons.remove(index);
         }
     }
 
     pub(crate) fn replay_beacons(&self) -> &[Vec3] {
-        &self.beacons.replay_beacons
+        &self.mission.beacons.replay_beacons
     }
 
     pub fn last_radar_event_position(&self) -> Option<Vec3> {
-        self.alerts.last_radar_event.as_ref().map(|entry| entry.position)
+        self.mission.alerts.last_radar_event.as_ref().map(|entry| entry.position)
     }
 
     #[cfg(test)]
@@ -570,17 +570,17 @@ impl GameLogic {
             ));
         }
         self.with_current_camera_sampler(effects, |world, sample| {
-            let owner = std::sync::Arc::clone(world.world_services.terrain());
+            let owner = std::sync::Arc::clone(world.services.world_services.terrain());
             let terrain = owner
                 .read()
                 .map_err(|_| "receiving LookAt terrain poisoned")?;
             let bounds = Self::camera_bounds_for_terrain(terrain.geometry());
             world.cancel_scripted_camera_from_player_look_at();
             let position = world
-                .session_view
+                .view.session_view
                 .receiving_look_at_with_sampler(position, bounds, terrain.height_map(), sample)?;
-            world.session_view.pending_focus_previous_target = None;
-            world.script_view.pending_camera_focus = Some(position);
+            world.view.session_view.pending_focus_previous_target = None;
+            world.mission.script_view.pending_camera_focus = Some(position);
             Ok(())
         })
         .map_err(generals_sim::GameLogicError::Configuration)
@@ -590,9 +590,9 @@ impl GameLogic {
     /// changing it. Preserve origin with the pending focus, including completion.
     #[cfg(test)]
     pub(crate) fn request_path_camera_focus(&mut self, position: Vec3) {
-        let previous = self.session_view.target;
+        let previous = self.view.session_view.target;
         self.request_camera_focus(position);
-        self.session_view.pending_focus_previous_target = Some(previous);
+        self.view.session_view.pending_focus_previous_target = Some(previous);
     }
 
     /// C++ `W3DView::setAngle`/`setPitch`/`setZoom`/`setHeightAboveGround`:
@@ -600,43 +600,43 @@ impl GameLogic {
     pub fn cancel_scripted_camera_from_player_set(&mut self) {
         // Live native callers are setAngle/setHeightAboveGround/setZoom.
         // Source setPitch has distinct arrival semantics and uses no such caller.
-        self.session_view.scripted.path_arrived = false;
+        self.view.session_view.scripted.path_arrived = false;
         self.clear_in_flight_scripted_camera_move();
         // Cancel requests that have not yet reached presentation admission,
         // as well as the already installed motion below.
-        self.script_view.pending_camera_rotate = None;
-        self.script_view.pending_camera_zoom = None;
-        self.script_view.pending_camera_pitch = None;
-        self.script_view.pending_camera_zoom_reset = false;
-        self.script_view.pending_camera_zoom_reset_duration = 0.0;
-        self.script_view.pending_camera_zoom_reset_ease_in = 0.0;
-        self.script_view.pending_camera_zoom_reset_ease_out = 0.0;
+        self.mission.script_view.pending_camera_rotate = None;
+        self.mission.script_view.pending_camera_zoom = None;
+        self.mission.script_view.pending_camera_pitch = None;
+        self.mission.script_view.pending_camera_zoom_reset = false;
+        self.mission.script_view.pending_camera_zoom_reset_duration = 0.0;
+        self.mission.script_view.pending_camera_zoom_reset_ease_in = 0.0;
+        self.mission.script_view.pending_camera_zoom_reset_ease_out = 0.0;
         self.clear_script_camera_orientation_remaining();
     }
 
     /// C++ `W3DView::lookAt`: drop rotate + waypoint path + scripted lock.
     pub fn cancel_scripted_camera_from_player_look_at(&mut self) {
-        self.session_view.camera.rotation_registers.finish();
+        self.view.session_view.camera.rotation_registers.finish();
         self.player_camera_look_at_cancellation().cancel();
     }
 
     /// C++ scrollBy clears only m_doingRotateCamera. Retain its source timing
     /// data, independent axes, waypoint path, follow and stored freeze flag.
     pub fn cancel_scripted_camera_from_player_scroll(&mut self) {
-        self.session_view.camera.rotation_registers.finish();
+        self.view.session_view.camera.rotation_registers.finish();
     }
 
     fn player_camera_look_at_cancellation(&mut self) -> PlayerCameraLookAtCancellation<'_> {
         PlayerCameraLookAtCancellation {
-            motion: &mut self.session_view.scripted.motion,
-            path_arrived: &mut self.session_view.scripted.path_arrived,
-            look_toward: &mut self.script_view.pending_camera_look_toward,
-            focus: &mut self.script_view.pending_camera_focus,
-            focus_origin: &mut self.session_view.pending_focus_previous_target,
-            rotate: &mut self.script_view.pending_camera_rotate,
-            independent_axis_active: self.session_view.camera.camera_zoom_target.is_some()
-                || self.session_view.camera.camera_pitch_target.is_some(),
-            hooks: &self.scripting.mission_scripts,
+            motion: &mut self.view.session_view.scripted.motion,
+            path_arrived: &mut self.view.session_view.scripted.path_arrived,
+            look_toward: &mut self.mission.script_view.pending_camera_look_toward,
+            focus: &mut self.mission.script_view.pending_camera_focus,
+            focus_origin: &mut self.view.session_view.pending_focus_previous_target,
+            rotate: &mut self.mission.script_view.pending_camera_rotate,
+            independent_axis_active: self.view.session_view.camera.camera_zoom_target.is_some()
+                || self.view.session_view.camera.camera_pitch_target.is_some(),
+            hooks: &self.scenario.scripting.mission_scripts,
         }
     }
 
@@ -652,21 +652,21 @@ impl GameLogic {
         &mut crate::presentation_frame::camera::SessionCamera,
     ) {
         (
-            &mut self.session_view.filter,
-            &mut self.session_view.target,
-            self.session_view.impulse.offset,
+            &mut self.view.session_view.filter,
+            &mut self.view.session_view.target,
+            self.view.session_view.impulse.offset,
             PlayerCameraLookAtCancellation {
-                motion: &mut self.session_view.scripted.motion,
-                path_arrived: &mut self.session_view.scripted.path_arrived,
-                look_toward: &mut self.script_view.pending_camera_look_toward,
-                focus: &mut self.script_view.pending_camera_focus,
-                focus_origin: &mut self.session_view.pending_focus_previous_target,
-                rotate: &mut self.script_view.pending_camera_rotate,
-                independent_axis_active: self.session_view.camera.camera_zoom_target.is_some()
-                    || self.session_view.camera.camera_pitch_target.is_some(),
-                hooks: &self.scripting.mission_scripts,
+                motion: &mut self.view.session_view.scripted.motion,
+                path_arrived: &mut self.view.session_view.scripted.path_arrived,
+                look_toward: &mut self.mission.script_view.pending_camera_look_toward,
+                focus: &mut self.mission.script_view.pending_camera_focus,
+                focus_origin: &mut self.view.session_view.pending_focus_previous_target,
+                rotate: &mut self.mission.script_view.pending_camera_rotate,
+                independent_axis_active: self.view.session_view.camera.camera_zoom_target.is_some()
+                    || self.view.session_view.camera.camera_pitch_target.is_some(),
+                hooks: &self.scenario.scripting.mission_scripts,
             },
-            &mut self.session_view.camera,
+            &mut self.view.session_view.camera,
         )
     }
 
@@ -681,16 +681,16 @@ impl GameLogic {
     }
 
     fn clear_in_flight_scripted_camera_move(&mut self) {
-        self.session_view.scripted.motion.active = false;
-        self.script_view.pending_camera_look_toward = None;
-        self.script_view.pending_camera_focus = None;
-        self.session_view.pending_focus_previous_target = None;
-        self.scripting.mission_scripts.set_camera_movement_finished(true);
+        self.view.session_view.scripted.motion.active = false;
+        self.mission.script_view.pending_camera_look_toward = None;
+        self.mission.script_view.pending_camera_focus = None;
+        self.view.session_view.pending_focus_previous_target = None;
+        self.scenario.scripting.mission_scripts.set_camera_movement_finished(true);
     }
 
     pub(in super::super) fn selected_objects_center_for_local_player(&self) -> Option<Vec3> {
         let local_player_id = self.local_player_id()?;
-        let player = self.players.get(&local_player_id)?;
+        let player = self.roster.players.get(&local_player_id)?;
         if player.selected_objects.is_empty() {
             return None;
         }
@@ -717,7 +717,7 @@ impl GameLogic {
 
     pub(in super::super) fn local_player_camera_home_position(&self) -> Option<Vec3> {
         let local_player_id = self.local_player_id()?;
-        let team = self.players.get(&local_player_id)?.team;
+        let team = self.roster.players.get(&local_player_id)?.team;
         self.command_center_position(team)
             .or_else(|| self.team_base_position(team))
     }
@@ -725,46 +725,46 @@ impl GameLogic {
     pub fn peek_pending_screen_shakes(
         &self,
     ) -> &[crate::game_logic::mission_scripts::ScreenShakeRequest] {
-        &self.script_view.pending_screen_shakes
+        &self.mission.script_view.pending_screen_shakes
     }
 
     pub fn peek_script_skybox_enabled(&self) -> bool {
-        self.script_hud.script_skybox_enabled
+        self.mission.script_hud.script_skybox_enabled
     }
 
     pub fn peek_script_superweapon_display_enabled(&self) -> bool {
-        self.script_hud.script_superweapon_display_enabled
+        self.mission.script_hud.script_superweapon_display_enabled
     }
 
     pub fn peek_script_named_timer_display_shown(&self) -> bool {
-        self.script_hud.script_named_timer_display_shown
+        self.mission.script_hud.script_named_timer_display_shown
     }
 
     pub fn peek_script_superweapon_hidden_objects(
         &self,
     ) -> &std::collections::HashSet<crate::game_logic::ObjectId> {
-        &self.script_hud.script_superweapon_hidden_objects
+        &self.mission.script_hud.script_superweapon_hidden_objects
     }
 
     #[cfg(test)]
     pub fn queue_pending_screen_shake(&mut self, intensity: i32) {
-        self.script_view.pending_screen_shakes
+        self.mission.script_view.pending_screen_shakes
             .push(crate::game_logic::mission_scripts::ScreenShakeRequest { intensity });
     }
 
     #[cfg(test)]
     pub fn set_script_skybox_enabled_for_test(&mut self, enabled: bool) {
-        self.script_hud.script_skybox_enabled = enabled;
+        self.mission.script_hud.script_skybox_enabled = enabled;
     }
 
     #[cfg(test)]
     pub fn set_script_superweapon_display_enabled_for_test(&mut self, enabled: bool) {
-        self.script_hud.script_superweapon_display_enabled = enabled;
+        self.mission.script_hud.script_superweapon_display_enabled = enabled;
     }
 
     #[cfg(test)]
     pub fn set_script_named_timer_display_shown_for_test(&mut self, shown: bool) {
-        self.script_hud.script_named_timer_display_shown = shown;
+        self.mission.script_hud.script_named_timer_display_shown = shown;
     }
 
     #[cfg(test)]
@@ -772,51 +772,51 @@ impl GameLogic {
         &mut self,
         object_id: crate::game_logic::ObjectId,
     ) {
-        self.script_hud.script_superweapon_hidden_objects.insert(object_id);
+        self.mission.script_hud.script_superweapon_hidden_objects.insert(object_id);
     }
 
     pub fn peek_pending_camera_zoom(
         &self,
     ) -> Option<&crate::game_logic::mission_scripts::CameraZoomRequest> {
-        self.script_view.pending_camera_zoom.as_ref()
+        self.mission.script_view.pending_camera_zoom.as_ref()
     }
 
     pub fn peek_pending_camera_zoom_reset(&self) -> bool {
-        self.script_view.pending_camera_zoom_reset
+        self.mission.script_view.pending_camera_zoom_reset
     }
 
     pub fn peek_pending_camera_zoom_reset_duration(&self) -> f32 {
-        self.script_view.pending_camera_zoom_reset_duration
+        self.mission.script_view.pending_camera_zoom_reset_duration
     }
 
     pub fn peek_pending_camera_zoom_reset_ease(&self) -> (f32, f32) {
         (
-            self.script_view.pending_camera_zoom_reset_ease_in,
-            self.script_view.pending_camera_zoom_reset_ease_out,
+            self.mission.script_view.pending_camera_zoom_reset_ease_in,
+            self.mission.script_view.pending_camera_zoom_reset_ease_out,
         )
     }
 
     pub fn peek_pending_camera_pitch(
         &self,
     ) -> Option<&crate::game_logic::mission_scripts::CameraPitchRequest> {
-        self.script_view.pending_camera_pitch.as_ref()
+        self.mission.script_view.pending_camera_pitch.as_ref()
     }
 
     pub fn peek_pending_camera_rotate(
         &self,
     ) -> Option<&crate::game_logic::mission_scripts::CameraRotateRequest> {
-        self.script_view.pending_camera_rotate.as_ref()
+        self.mission.script_view.pending_camera_rotate.as_ref()
     }
 
     pub fn peek_pending_camera_look_toward(
         &self,
     ) -> Option<&crate::game_logic::mission_scripts::CameraLookTowardWaypointRequest> {
-        self.script_view.pending_camera_look_toward.as_ref()
+        self.mission.script_view.pending_camera_look_toward.as_ref()
     }
 
     #[cfg(test)]
     pub fn set_pending_camera_look_toward_reverse_rotation(&mut self, reverse: bool) {
-        if let Some(req) = self.script_view.pending_camera_look_toward.as_mut() {
+        if let Some(req) = self.mission.script_view.pending_camera_look_toward.as_mut() {
             req.reverse_rotation = reverse;
         }
     }
@@ -824,24 +824,24 @@ impl GameLogic {
     pub fn peek_pending_camera_slave_enable(
         &self,
     ) -> Option<&crate::game_logic::mission_scripts::CameraSlaveModeRequest> {
-        self.script_view.pending_camera_slave_mode_enable.as_ref()
+        self.mission.script_view.pending_camera_slave_mode_enable.as_ref()
     }
 
     pub fn peek_pending_camera_slave_disable(&self) -> bool {
-        self.script_view.pending_camera_slave_mode_disable
+        self.mission.script_view.pending_camera_slave_mode_disable
     }
 
     pub fn peek_script_named_timers(&self) -> &std::collections::HashMap<String, (String, bool)> {
-        &self.script_hud.script_named_timers
+        &self.mission.script_hud.script_named_timers
     }
 
     pub fn peek_script_cameo_flash_count(&self) -> &std::collections::HashMap<String, i32> {
-        &self.script_hud.script_cameo_flash_count
+        &self.mission.script_hud.script_cameo_flash_count
     }
 
     #[cfg(test)]
     pub fn queue_pending_camera_zoom(&mut self, zoom: f32, duration_seconds: f32) {
-        self.script_view.pending_camera_zoom = Some(crate::game_logic::mission_scripts::CameraZoomRequest {
+        self.mission.script_view.pending_camera_zoom = Some(crate::game_logic::mission_scripts::CameraZoomRequest {
             zoom,
             duration_seconds,
             ease_in_seconds: 0.0,
@@ -851,15 +851,15 @@ impl GameLogic {
 
     #[cfg(test)]
     pub fn queue_pending_camera_zoom_reset(&mut self) {
-        self.script_view.pending_camera_zoom_reset = true;
-        self.script_view.pending_camera_zoom_reset_duration = 0.0;
-        self.script_view.pending_camera_zoom_reset_ease_in = 0.0;
-        self.script_view.pending_camera_zoom_reset_ease_out = 0.0;
+        self.mission.script_view.pending_camera_zoom_reset = true;
+        self.mission.script_view.pending_camera_zoom_reset_duration = 0.0;
+        self.mission.script_view.pending_camera_zoom_reset_ease_in = 0.0;
+        self.mission.script_view.pending_camera_zoom_reset_ease_out = 0.0;
     }
 
     #[cfg(test)]
     pub fn queue_pending_camera_pitch(&mut self, pitch: f32, duration_seconds: f32) {
-        self.script_view.pending_camera_pitch = Some(crate::game_logic::mission_scripts::CameraPitchRequest {
+        self.mission.script_view.pending_camera_pitch = Some(crate::game_logic::mission_scripts::CameraPitchRequest {
             pitch,
             duration_seconds,
             ease_in_seconds: 0.0,
@@ -869,7 +869,7 @@ impl GameLogic {
 
     #[cfg(test)]
     pub fn queue_pending_camera_rotate(&mut self, rotations: f32, duration_seconds: f32) {
-        self.script_view.pending_camera_rotate =
+        self.mission.script_view.pending_camera_rotate =
             Some(crate::game_logic::mission_scripts::CameraRotateRequest {
                 rotations,
                 duration_seconds,
@@ -880,7 +880,7 @@ impl GameLogic {
 
     #[cfg(test)]
     pub fn queue_pending_camera_look_toward(&mut self, position: Vec3, duration_seconds: f32) {
-        self.script_view.pending_camera_look_toward = Some(
+        self.mission.script_view.pending_camera_look_toward = Some(
             crate::game_logic::mission_scripts::CameraLookTowardWaypointRequest {
                 position,
                 duration_seconds,
@@ -901,15 +901,15 @@ impl GameLogic {
             thing_template_name: thing_template_name.into(),
             bone_name: bone_name.into(),
         };
-        self.session_view.camera.camera_slave_mode = Some(mode.clone());
-        self.script_view.pending_camera_slave_mode_enable = Some(mode);
-        self.script_view.pending_camera_slave_mode_disable = false;
+        self.view.session_view.camera.camera_slave_mode = Some(mode.clone());
+        self.mission.script_view.pending_camera_slave_mode_enable = Some(mode);
+        self.mission.script_view.pending_camera_slave_mode_disable = false;
     }
     #[cfg(test)]
     pub fn queue_pending_camera_slave_disable(&mut self) {
-        self.session_view.camera.camera_slave_mode = None;
-        self.script_view.pending_camera_slave_mode_disable = true;
-        self.script_view.pending_camera_slave_mode_enable = None;
+        self.view.session_view.camera.camera_slave_mode = None;
+        self.mission.script_view.pending_camera_slave_mode_disable = true;
+        self.mission.script_view.pending_camera_slave_mode_enable = None;
     }
 
     #[cfg(test)]
@@ -919,7 +919,7 @@ impl GameLogic {
         text: impl Into<String>,
         countdown: bool,
     ) {
-        self.script_hud.script_named_timers
+        self.mission.script_hud.script_named_timers
             .insert(name.into(), (text.into(), countdown));
     }
 
@@ -927,35 +927,35 @@ impl GameLogic {
         &mut self,
         timers: impl IntoIterator<Item = (String, String, bool)>,
     ) {
-        self.script_hud.script_named_timers = timers
+        self.mission.script_hud.script_named_timers = timers
             .into_iter()
             .map(|(name, text, countdown)| (name, (text, countdown)))
             .collect();
     }
 
     pub fn restore_script_named_timer_display_shown(&mut self, shown: bool) {
-        self.script_hud.script_named_timer_display_shown = shown;
+        self.mission.script_hud.script_named_timer_display_shown = shown;
     }
 
     pub fn restore_script_superweapon_display_enabled(&mut self, enabled: bool) {
-        self.script_hud.script_superweapon_display_enabled = enabled;
+        self.mission.script_hud.script_superweapon_display_enabled = enabled;
     }
 
     pub fn restore_script_superweapon_hidden_objects(
         &mut self,
         ids: impl IntoIterator<Item = crate::game_logic::ObjectId>,
     ) {
-        self.script_hud.script_superweapon_hidden_objects = ids.into_iter().collect();
+        self.mission.script_hud.script_superweapon_hidden_objects = ids.into_iter().collect();
     }
 
     pub fn restore_radar_script_state(&mut self, enabled: bool, forced: bool) {
-        self.cinematics.radar_enabled = enabled;
-        self.cinematics.radar_forced = forced;
+        self.mission.cinematics.radar_enabled = enabled;
+        self.mission.cinematics.radar_forced = forced;
     }
 
     pub fn restore_script_actives(&mut self, entries: &[(String, bool, bool)]) {
         for (name, is_group, active) in entries {
-            for list in &mut self.scripting.loaded_script_lists {
+            for list in &mut self.scenario.scripting.loaded_script_lists {
                 if *is_group {
                     let mut group = list.first_group.as_mut();
                     while let Some(node) = group {
@@ -995,65 +995,65 @@ impl GameLogic {
     pub fn set_script_cameo_flash(&mut self, button: impl Into<String>, flash_count: i32) {
         let button = button.into();
         let script_actions = gamelogic::helpers::ClientVisualHandle::new(std::sync::Arc::clone(
-            &self.world_services,
+            &self.services.world_services,
         ))
         .script_action_port();
         script_actions.queue_cameo_flash(&button, flash_count);
-        self.script_hud.script_cameo_flash_count.insert(button, flash_count);
+        self.mission.script_hud.script_cameo_flash_count.insert(button, flash_count);
     }
 
     pub fn peek_pending_camera_focus(&self) -> Option<Vec3> {
-        self.script_view.pending_camera_focus
+        self.mission.script_view.pending_camera_focus
     }
 
     pub fn peek_pending_script_fps_limit(&self) -> Option<i32> {
-        self.script_view.pending_script_fps_limit
+        self.mission.script_view.pending_script_fps_limit
     }
 
     pub fn peek_pending_camera_bw_mode(
         &self,
     ) -> Option<&crate::game_logic::mission_scripts::CameraBwModeRequest> {
-        self.script_view.pending_camera_bw_mode.as_ref()
+        self.mission.script_view.pending_camera_bw_mode.as_ref()
     }
 
     pub fn peek_pending_camera_add_shakers(
         &self,
     ) -> &[crate::game_logic::mission_scripts::CameraAddShakerRequest] {
-        &self.script_view.pending_camera_add_shakers
+        &self.mission.script_view.pending_camera_add_shakers
     }
 
     pub fn peek_pending_camera_motion_blur(&self) -> &[CameraMotionBlurRequest] {
-        &self.script_view.pending_camera_motion_blur
+        &self.mission.script_view.pending_camera_motion_blur
     }
 
     pub fn peek_pending_camera_motion_blur_count(&self) -> usize {
-        self.script_view.pending_camera_motion_blur.len()
+        self.mission.script_view.pending_camera_motion_blur.len()
     }
 
     #[cfg(test)]
     pub fn queue_pending_camera_focus(&mut self, pos: Vec3) {
-        self.session_view.pending_focus_previous_target = None;
-        self.script_view.pending_camera_focus = Some(pos);
+        self.view.session_view.pending_focus_previous_target = None;
+        self.mission.script_view.pending_camera_focus = Some(pos);
     }
 
     pub fn native_view_guardband(&self) -> [f32; 2] {
-        self.script_view.native_view_guardband
+        self.mission.script_view.native_view_guardband
     }
 
     pub fn queue_pending_view_guardband(&mut self, x_bias: f32, y_bias: f32) {
-        self.script_view.native_view_guardband = [x_bias, y_bias];
-        self.script_view.pending_view_guardband =
+        self.mission.script_view.native_view_guardband = [x_bias, y_bias];
+        self.mission.script_view.pending_view_guardband =
             Some(crate::game_logic::mission_scripts::ViewGuardbandRequest { x_bias, y_bias });
     }
 
     #[cfg(test)]
     pub fn queue_pending_script_fps_limit(&mut self, fps: i32) {
-        self.script_view.pending_script_fps_limit = Some(fps);
+        self.mission.script_view.pending_script_fps_limit = Some(fps);
     }
 
     #[cfg(test)]
     pub fn queue_pending_camera_bw_mode(&mut self, enabled: bool, frames: i32) {
-        self.script_view.pending_camera_bw_mode =
+        self.mission.script_view.pending_camera_bw_mode =
             Some(crate::game_logic::mission_scripts::CameraBwModeRequest { enabled, frames });
     }
 
@@ -1065,7 +1065,7 @@ impl GameLogic {
         duration_seconds: f32,
         radius: f32,
     ) {
-        self.script_view.pending_camera_add_shakers.push(
+        self.mission.script_view.pending_camera_add_shakers.push(
             crate::game_logic::mission_scripts::CameraAddShakerRequest {
                 position,
                 amplitude,
@@ -1076,111 +1076,111 @@ impl GameLogic {
     }
 
     pub fn set_script_time_frozen_for_test(&mut self, frozen: bool) {
-        self.script_view.script_time_frozen_by_script = frozen;
+        self.mission.script_view.script_time_frozen_by_script = frozen;
     }
 
     #[cfg(test)]
     pub fn take_camera_focus_request(&mut self) -> Option<Vec3> {
-        self.session_view.pending_focus_previous_target = None;
-        self.script_view.pending_camera_focus.take()
+        self.view.session_view.pending_focus_previous_target = None;
+        self.mission.script_view.pending_camera_focus.take()
     }
 
     pub fn script_default_camera_pitch(&self) -> f32 {
-        self.session_view.scripted.script_default_camera_pitch
+        self.view.session_view.scripted.script_default_camera_pitch
     }
 
     pub fn script_default_camera_max_height(&self) -> f32 {
-        self.session_view.scripted.script_default_camera_max_height
+        self.view.session_view.scripted.script_default_camera_max_height
     }
 
     pub fn visual_speed_multiplier(&self) -> f32 {
-        self.script_view.visual_speed_multiplier
+        self.mission.script_view.visual_speed_multiplier
     }
 
     pub fn is_script_camera_time_frozen(&self) -> bool {
         // C++ GameLogic.cpp3603 observes one View-owned freeze flag. Older
         // path continuation records also carry per-request metadata, but that
         // cannot re-arm the View after rotation/path completion cleared it.
-        self.session_view.scripted.script_camera_freeze_time && !self.camera_movement_finished()
+        self.view.session_view.scripted.script_camera_freeze_time && !self.camera_movement_finished()
     }
 
     pub fn take_camera_zoom_reset(&mut self) -> bool {
-        self.script_view.pending_camera_zoom_reset_duration = 0.0;
-        self.script_view.pending_camera_zoom_reset_ease_in = 0.0;
-        self.script_view.pending_camera_zoom_reset_ease_out = 0.0;
-        std::mem::take(&mut self.script_view.pending_camera_zoom_reset)
+        self.mission.script_view.pending_camera_zoom_reset_duration = 0.0;
+        self.mission.script_view.pending_camera_zoom_reset_ease_in = 0.0;
+        self.mission.script_view.pending_camera_zoom_reset_ease_out = 0.0;
+        std::mem::take(&mut self.mission.script_view.pending_camera_zoom_reset)
     }
 
     #[cfg(test)]
     pub fn take_camera_rotate_request(&mut self) -> Option<CameraRotateRequest> {
-        self.script_view.pending_camera_rotate.take()
+        self.mission.script_view.pending_camera_rotate.take()
     }
 
     #[cfg(test)]
     pub fn take_camera_look_toward_request(&mut self) -> Option<CameraLookTowardWaypointRequest> {
-        self.script_view.pending_camera_look_toward.take()
+        self.mission.script_view.pending_camera_look_toward.take()
     }
 
     #[cfg(test)]
     pub fn take_camera_slave_mode_enable_request(&mut self) -> Option<CameraSlaveModeRequest> {
-        self.script_view.pending_camera_slave_mode_enable.take()
+        self.mission.script_view.pending_camera_slave_mode_enable.take()
     }
 
     #[cfg(test)]
     pub fn take_camera_slave_mode_disable_request(&mut self) -> bool {
-        std::mem::take(&mut self.script_view.pending_camera_slave_mode_disable)
+        std::mem::take(&mut self.mission.script_view.pending_camera_slave_mode_disable)
     }
 
     #[cfg(test)]
     pub fn take_screen_shake_requests(&mut self) -> Vec<ScreenShakeRequest> {
-        std::mem::take(&mut self.script_view.pending_screen_shakes)
+        std::mem::take(&mut self.mission.script_view.pending_screen_shakes)
     }
 
     #[cfg(test)]
     pub fn take_camera_add_shaker_requests(&mut self) -> Vec<CameraAddShakerRequest> {
-        std::mem::take(&mut self.script_view.pending_camera_add_shakers)
+        std::mem::take(&mut self.mission.script_view.pending_camera_add_shakers)
     }
 
     pub fn take_popup_message_requests(&mut self) -> Vec<ScriptPopupMessageRequest> {
-        std::mem::take(&mut self.script_view.pending_popup_messages)
+        std::mem::take(&mut self.mission.script_view.pending_popup_messages)
     }
 
     #[cfg(test)]
     pub fn take_view_guardband_request(&mut self) -> Option<ViewGuardbandRequest> {
-        self.script_view.pending_view_guardband.take()
+        self.mission.script_view.pending_view_guardband.take()
     }
 
     #[cfg(test)]
     pub fn take_camera_bw_mode_request(&mut self) -> Option<CameraBwModeRequest> {
-        self.script_view.pending_camera_bw_mode.take()
+        self.mission.script_view.pending_camera_bw_mode.take()
     }
 
     #[cfg(test)]
     pub fn take_camera_motion_blur_requests(&mut self) -> Vec<CameraMotionBlurRequest> {
-        std::mem::take(&mut self.script_view.pending_camera_motion_blur)
+        std::mem::take(&mut self.mission.script_view.pending_camera_motion_blur)
     }
 
     #[cfg(test)]
     pub fn queue_pending_movie(&mut self, name: impl Into<String>) {
-        self.cinematics.pending_movie = Some(name.into());
+        self.mission.cinematics.pending_movie = Some(name.into());
     }
 
     #[cfg(test)]
     pub fn queue_pending_radar_movie(&mut self, name: impl Into<String>) {
-        self.cinematics.pending_radar_movie = Some(name.into());
+        self.mission.cinematics.pending_radar_movie = Some(name.into());
     }
 
     #[cfg(test)]
     pub fn queue_pending_music_stop(&mut self) {
-        self.cinematics.pending_music_stop = true;
+        self.mission.cinematics.pending_music_stop = true;
     }
 
     #[cfg(test)]
     pub fn queue_pending_popup_message(&mut self, message: impl Into<String>) {
         // Presentation retains the one currently active C++ popup, never an
         // historical list of already-replaced dialogs.
-        self.script_view.pending_popup_messages.clear();
-        self.script_view.pending_popup_messages.push(
+        self.mission.script_view.pending_popup_messages.clear();
+        self.mission.script_view.pending_popup_messages.push(
             crate::game_logic::mission_scripts::ScriptPopupMessageRequest {
                 message: message.into(),
                 x_percent: 50,
@@ -1199,51 +1199,51 @@ impl GameLogic {
     /// Opaque identity of the one Main-retained popup, if it was emitted by a
     /// live mission-script hook.  Zero is intentionally not acknowledgeable.
     pub(crate) fn active_popup_message_generation(&self) -> Option<usize> {
-        self.script_view.pending_popup_messages
+        self.mission.script_view.pending_popup_messages
             .last()
             .and_then(|popup| (popup.popup_generation != 0).then_some(popup.popup_generation))
     }
 
     pub fn peek_pending_movie(&self) -> Option<&str> {
-        self.cinematics.pending_movie.as_deref()
+        self.mission.cinematics.pending_movie.as_deref()
     }
 
     pub fn peek_pending_radar_movie(&self) -> Option<&str> {
-        self.cinematics.pending_radar_movie.as_deref()
+        self.mission.cinematics.pending_radar_movie.as_deref()
     }
 
     /// Consume pending script movie (after presentation freeze/apply).
     pub fn take_pending_movie(&mut self) -> Option<String> {
-        self.cinematics.pending_movie.take()
+        self.mission.cinematics.pending_movie.take()
     }
 
     /// Consume pending radar movie (after presentation freeze/apply).
     pub fn take_pending_radar_movie(&mut self) -> Option<String> {
-        self.cinematics.pending_radar_movie.take()
+        self.mission.cinematics.pending_radar_movie.take()
     }
 
     pub fn peek_pending_music_stop(&self) -> bool {
-        self.cinematics.pending_music_stop
+        self.mission.cinematics.pending_music_stop
     }
 
     pub fn peek_pending_popup_messages(
         &self,
     ) -> &[crate::game_logic::mission_scripts::ScriptPopupMessageRequest] {
-        &self.script_view.pending_popup_messages
+        &self.mission.script_view.pending_popup_messages
     }
 
     #[cfg(test)]
     pub fn take_music_stop_request(&mut self) -> bool {
-        std::mem::take(&mut self.cinematics.pending_music_stop)
+        std::mem::take(&mut self.mission.cinematics.pending_music_stop)
     }
 
     #[cfg(test)]
     pub fn take_script_fps_limit_request(&mut self) -> Option<i32> {
-        self.script_view.pending_script_fps_limit.take()
+        self.mission.script_view.pending_script_fps_limit.take()
     }
 
     pub fn is_script_time_frozen(&self) -> bool {
-        self.script_view.script_time_frozen_by_script
+        self.mission.script_view.script_time_frozen_by_script
     }
 
     pub fn is_time_frozen_for_simulation(&self) -> bool {
@@ -1251,24 +1251,24 @@ impl GameLogic {
     }
 
     pub fn set_camera_follow_object(&mut self, id: Option<ObjectId>) {
-        self.session_view.set_camera_follow(id);
+        self.view.session_view.set_camera_follow(id);
     }
     pub fn set_camera_tether_object(&mut self, id: ObjectId, snap_to_unit: bool, play: f32) {
-        self.session_view.set_camera_tether(id, snap_to_unit, play);
+        self.view.session_view.set_camera_tether(id, snap_to_unit, play);
     }
 
     pub fn peek_camera_tether_play(&self) -> Option<f32> {
-        self.session_view.scripted.camera_tether_play
+        self.view.session_view.scripted.camera_tether_play
     }
 
     pub fn camera_follow_object_id(&self) -> Option<ObjectId> {
-        self.session_view.scripted.camera_follow_target
+        self.view.session_view.scripted.camera_follow_target
     }
 
     /// Peek camera-follow world position without clearing the follow target.
     /// Used to freeze presentation each frame.
     pub fn peek_camera_follow_target_position(&self) -> Option<Vec3> {
-        let target = self.session_view.scripted.camera_follow_target?;
+        let target = self.view.session_view.scripted.camera_follow_target?;
         let obj = self.objects.get(&target)?;
         if !obj.is_alive() {
             return None;
@@ -1355,7 +1355,7 @@ mod tests {
             .add_kind_of(KindOf::FSBlackMarket)
             .add_kind_of(KindOf::MpCountForVictory)
             .set_health(500.0);
-        logic.templates.insert("GLABlackMarket".into(), st);
+        logic.definitions.templates.insert("GLABlackMarket".into(), st);
         let id = logic
             .create_object(
                 "GLABlackMarket",
@@ -1380,7 +1380,7 @@ mod tests {
         st.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::CommandCenter)
             .set_health(5000.0);
-        logic.templates.insert("AmericaCommandCenter".into(), st);
+        logic.definitions.templates.insert("AmericaCommandCenter".into(), st);
         let id = logic
             .create_object(
                 "AmericaCommandCenter",
@@ -1407,7 +1407,7 @@ mod tests {
             .add_kind_of(KindOf::CommandCenter)
             .add_kind_of(KindOf::MpCountForVictory)
             .set_health(5000.0);
-        logic.templates.insert("AmericaCommandCenter".into(), st);
+        logic.definitions.templates.insert("AmericaCommandCenter".into(), st);
         let id = logic
             .create_object_for_player("AmericaCommandCenter", 1, glam::Vec3::new(10.0, 0.0, 20.0))
             .expect("ally cc");
@@ -1433,7 +1433,7 @@ mod tests {
         logic.add_player(Player::new(2, Team::GLA, "GLA", false));
         let mut t = ThingTemplate::new("ChinaTankBattleMaster");
         t.add_kind_of(KindOf::Vehicle).set_health(400.0);
-        logic.templates.insert("ChinaTankBattleMaster".into(), t);
+        logic.definitions.templates.insert("ChinaTankBattleMaster".into(), t);
         let victim = logic
             .create_object_for_player("ChinaTankBattleMaster", 1, glam::Vec3::new(10.0, 0.0, 10.0))
             .expect("ai victim");
@@ -1446,7 +1446,7 @@ mod tests {
         let mut ranger_t = ThingTemplate::new("AmericaInfantryRanger");
         ranger_t.add_kind_of(KindOf::Infantry).set_health(100.0);
         logic
-            .templates
+            .definitions.templates
             .insert("AmericaInfantryRanger".into(), ranger_t);
         let local = logic
             .create_object_for_player("AmericaInfantryRanger", 0, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -1468,7 +1468,7 @@ mod tests {
             .add_kind_of(KindOf::CommandCenter)
             .add_kind_of(KindOf::MpCountForVictory)
             .set_health(5000.0);
-        logic.templates.insert("ChinaCommandCenter".into(), st);
+        logic.definitions.templates.insert("ChinaCommandCenter".into(), st);
         let id = logic
             .create_object_for_player("ChinaCommandCenter", 1, glam::Vec3::new(10.0, 0.0, 20.0))
             .expect("china cc");
@@ -1490,7 +1490,7 @@ mod tests {
         logic.add_player(Player::new(1, Team::USA, "Ally", false));
         let mut t = ThingTemplate::new("AmericaInfantryRanger");
         t.add_kind_of(KindOf::Infantry).set_health(100.0);
-        logic.templates.insert("AmericaInfantryRanger".into(), t);
+        logic.definitions.templates.insert("AmericaInfantryRanger".into(), t);
         let ally_id = logic
             .create_object_for_player("AmericaInfantryRanger", 1, glam::Vec3::ZERO)
             .expect("ally ranger");
@@ -1505,7 +1505,7 @@ mod tests {
             glam::Vec3::ZERO,
             Some(Team::GLA),
         );
-        assert_eq!(logic.unit_abilities.saboteur.eva_unit_lost, 0);
+        assert_eq!(logic.special_ops.unit_abilities.saboteur.eva_unit_lost, 0);
         let events = logic.take_eva_requests();
         assert!(
             !events.iter().any(|e| *e == EvaEvent::UnitLost),
@@ -1521,7 +1521,7 @@ mod tests {
         logic.add_player(Player::new(1, Team::USA, "Ally", false));
         let mut t = ThingTemplate::new("AmericaInfantryRanger");
         t.add_kind_of(KindOf::Infantry).set_health(100.0);
-        logic.templates.insert("AmericaInfantryRanger".into(), t);
+        logic.definitions.templates.insert("AmericaInfantryRanger".into(), t);
         let mine = logic
             .create_object_for_player("AmericaInfantryRanger", 0, glam::Vec3::ZERO)
             .expect("local ranger");
@@ -1530,7 +1530,7 @@ mod tests {
             .expect("ally ranger");
 
         if let Some(obj) = logic.objects.get_mut(&mine) {
-            obj.damage.last_damage_source = Some(ally);
+            obj.condition.damage.last_damage_source = Some(ally);
         }
         assert!(logic.is_object_locally_controlled(mine));
         logic.try_eva_on_local_object_death(
@@ -1543,7 +1543,7 @@ mod tests {
             glam::Vec3::ZERO,
             Some(Team::USA),
         );
-        assert!(logic.unit_abilities.saboteur.eva_unit_lost >= 1);
+        assert!(logic.special_ops.unit_abilities.saboteur.eva_unit_lost >= 1);
     }
 
     #[test]
@@ -1553,7 +1553,7 @@ mod tests {
         let mut logic = GameLogic::new();
         logic.add_player(Player::new(0, Team::USA, "Local", true));
         logic.try_eva_insufficient_funds(0);
-        logic.frame = 1;
+        logic.timing.frame = 1;
         logic.try_eva_insufficient_funds(0);
         assert_eq!(logic.eva_insufficient_funds_count(), 2);
         let events = logic.take_eva_requests();

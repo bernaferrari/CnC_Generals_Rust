@@ -8,7 +8,7 @@ fn fixture() -> (GameLogic, u32, CombatParticleAttachment) {
     let mut world = GameLogic::new();
     let mut template = ThingTemplate::new("AttachmentOwner");
     template.set_health(100.0);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let owner = world
         .create_object("AttachmentOwner", Team::USA, Vec3::new(11.0, 12.0, 13.0))
         .unwrap();
@@ -46,7 +46,7 @@ fn combat_particle_attachment_roundtrip_preserves_authored_bone_and_local_pose()
     let snapshot = builder.create_world_snapshot(&world).unwrap();
     let decoded = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
     let mut restored = GameLogic::new();
-    restored.templates = world.templates.clone();
+    restored.definitions.templates = world.definitions.templates.clone();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
 
     let entry = restored.combat_particles().get(id).unwrap();

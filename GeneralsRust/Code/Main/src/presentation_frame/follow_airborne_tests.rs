@@ -32,7 +32,7 @@ End
             None,
         );
         assert_eq!(template.authored_ai_update_interface(), Some(true));
-        world.templates.insert(name.into(), template);
+        world.definitions.templates.insert(name.into(), template);
     }
     world
         .admit_receiving_module_content(
@@ -55,14 +55,14 @@ End
     object
         .set_orientation_with_partition_owner(0.4 - std::f32::consts::PI, fixture_partition_object);
     object.status.airborne_target = true;
-    assert!(object.locomotor.selected_locomotor_definition.is_some());
+    assert!(object.motion.locomotor.selected_locomotor_definition.is_some());
     assert!(!object.selected_locomotor_is_airborne());
     let (object, fixture_partition_object) = world.host_object_and_partition_mut(air).unwrap();
     object.set_orientation_with_partition_owner(0.4, fixture_partition_object);
     object.status.airborne_target = false;
-    assert!(object.locomotor.selected_locomotor_definition.is_some());
+    assert!(object.motion.locomotor.selected_locomotor_definition.is_some());
     assert!(object.selected_locomotor_is_airborne());
-    world.session_view.set_camera_follow(Some(air));
+    world.view.session_view.set_camera_follow(Some(air));
     (world, ground, air)
 }
 fn terrain(world: &GameLogic, raw_ground: u8, water: Option<i32>) {
@@ -70,7 +70,7 @@ fn terrain(world: &GameLogic, raw_ground: u8, water: Option<i32>) {
     map.width = 16;
     map.height = 16;
     map.heightmap = vec![raw_ground; 256];
-    let owner = world.world_services.terrain();
+    let owner = world.services.world_services.terrain();
     let mut terrain = owner.write().unwrap_or_else(|error| error.into_inner());
     assert!(terrain.load_map_geometry(map).is_empty());
     let mut grid = generals_sim::terrain::WaterGridState::default();
@@ -103,17 +103,17 @@ fn actual_follow_freeze_uses_selected_air_surface_and_exact_colocated_identity()
     assert_eq!(facts.airborne_orientation, Some(heading));
     let frame = PresentationFrame::try_build_from_logic(&mut a, 0).unwrap();
     assert_eq!(
-        frame.camera_follow_facts,
+        frame.camera.follow_facts,
         Some(facts),
         "production frame builder freezes the exact receiving owner facts"
     );
     assert_eq!(freeze(&peer).unwrap().airborne_orientation, None);
     // Both exact IDs occupy the same coordinate with opposite headings. The
     // ground locomotor must not acquire orientation from its airborne neighbor.
-    a.session_view.set_camera_follow(Some(ground));
+    a.view.session_view.set_camera_follow(Some(ground));
     assert_eq!(freeze(&a).unwrap().id, ground);
     assert_eq!(freeze(&a).unwrap().airborne_orientation, None);
-    a.session_view.set_camera_follow(Some(air));
+    a.view.session_view.set_camera_follow(Some(air));
     assert_eq!(freeze(&a).unwrap().airborne_orientation, Some(heading));
     // Source isAboveTerrainOrWater is strict >0, including exact zero.
     for height in [19., 20.] {

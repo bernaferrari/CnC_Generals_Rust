@@ -7,7 +7,7 @@ fn world(name: &str) -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
     let mut template = ThingTemplate::new("NamedOwnerProbe");
     template.add_kind_of(KindOf::Infantry);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object("NamedOwnerProbe", Team::USA, glam::Vec3::ZERO)
         .unwrap();
@@ -58,7 +58,7 @@ fn literal_host_name_lookup_ignores_foreign_same_id_cache_and_applies_to_own_nam
                     ),
                 7.0
             );
-            assert_eq!(peer.host_object(peer_id).unwrap().name, "ForeignOnly");
+            assert_eq!(peer.host_object(peer_id).unwrap().identity.name, "ForeignOnly");
             assert!(owner.set_host_object_name(id, "RenamedOwner"));
             assert_eq!(owner.host_object_id_by_script_name("OwnerOnly"), Some(id));
             assert_eq!(owner.host_object_id_by_script_name("RenamedOwner"), None);
@@ -105,7 +105,7 @@ fn actual_name_transfer_and_save_keep_only_current_receiving_names() {
                 .unwrap();
             assert!(owner.transfer_script_object_name(from, to));
             assert_eq!(
-                owner.host_object(from).unwrap().name,
+                owner.host_object(from).unwrap().identity.name,
                 "TransferredName",
                 "CPP transfer preserves donor field while moving cached pointer"
             );

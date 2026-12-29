@@ -105,7 +105,7 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                     source.bind_application_assets(Arc::clone(assets));
                 }
 
-                let mut base = source.map_definitions.ai_definitions.baseline().clone();
+                let mut base = source.definitions.map_definitions.ai_definitions.baseline().clone();
                 base.resources_poor = 4321;
                 base.guard_enemy_scan_rate = 15;
                 base.wall_height = 21.0;
@@ -119,20 +119,20 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                     "resolved companion identity must not replace the logical map name"
                 );
                 assert_eq!(source.host_guard_enemy_scan_rate(), 75);
-                assert_eq!(source.map_definitions.ai_definitions.data().wall_height, 31.0);
-                assert!(!source.map_definitions.ai_definitions.data().attack_uses_line_of_sight);
+                assert_eq!(source.definitions.map_definitions.ai_definitions.data().wall_height, 31.0);
+                assert!(!source.definitions.map_definitions.ai_definitions.data().attack_uses_line_of_sight);
                 assert_eq!(
                     source.last_parsed_map_settings().unwrap().ambient_color,
                     Some([0.1, 0.2, 0.3])
                 );
-                let source_definitions = source.map_definitions.ai_definitions.snapshot();
+                let source_definitions = source.definitions.map_definitions.ai_definitions.snapshot();
                 // The mover is an Object of the admitted retail boot content
                 // (GameEngine.cpp:428-458), not a template inserted after it.
                 let mover_id = source
                     .create_object("AmericaInfantryRanger", Team::USA, glam::Vec3::ZERO)
                     .expect("retail Ranger in the admitted boot content");
                 let saved_destination = glam::Vec3::new(23.0, 0.0, 24.0);
-                let frame = source.frame;
+                let frame = source.timing.frame;
                 let (object, mut writer) = source
                     .host_object_and_movement_events_mut(mover_id)
                     .unwrap();
@@ -145,7 +145,7 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                 let _ = source.feedback.movement_events.drain_for_host_boundary();
                 let source_movement_session = source.feedback.movement_events.session().clone();
                 let source_movement_receipts = source.feedback.movement_events.snapshot_completed().to_vec();
-                let catalog = source.templates.clone();
+                let catalog = source.definitions.templates.clone();
                 let mut saves = SaveFileManager::with_save_directory(temp.path().join("save"));
                 saves.init().unwrap();
                 saves
@@ -187,7 +187,7 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                         .expect("native pristine identity");
                     assert_eq!(pristine, resolved_source);
                     assert_eq!(
-                        source.map_load.map_definition_source.as_deref(),
+                        source.scenario.map_load.map_definition_source.as_deref(),
                         Some(resolved_source.as_str())
                     );
                     let mut staged = CnCGameEngine::stage_decoded_saved_world_for_restore(
@@ -233,11 +233,11 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                         "decode saved geometry, never reread changed original geometry"
                     );
                     assert_eq!(
-                        format!("{:?}", staged.logic.map_definitions.ai_definitions.data()),
+                        format!("{:?}", staged.logic.definitions.map_definitions.ai_definitions.data()),
                         format!("{:?}", source_definitions),
                         "rebuild original engine + Map.ini + Solo.ini definitions"
                     );
-                    assert_eq!(staged.logic.map_definitions.ai_definitions.baseline().resources_poor, 4321);
+                    assert_eq!(staged.logic.definitions.map_definitions.ai_definitions.baseline().resources_poor, 4321);
                     assert_eq!(staged.logic.production_energy_baseline().min_speed, 0.5);
                     assert_eq!(staged.logic.production_energy_rules().min_speed, 0.7);
                     assert_eq!(staged.logic.production_energy_rules().max_speed, 0.75);
@@ -274,7 +274,7 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                         source_movement_receipts
                     );
                     let restored_movement_session = staged.logic.feedback.movement_events.session().clone();
-                    let frame = staged.logic.frame;
+                    let frame = staged.logic.timing.frame;
                     let (object, mut writer) = staged
                         .logic
                         .host_object_and_movement_events_mut(mover_id)
@@ -308,7 +308,7 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                     );
                     assert!(Arc::ptr_eq(
                         &source_definitions,
-                        &source.map_definitions.ai_definitions.snapshot()
+                        &source.definitions.map_definitions.ai_definitions.snapshot()
                     ));
                     // Re-save the extracted map, retaining its original companion identity.
                     saves
@@ -328,11 +328,11 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                     );
                     let mut ordinary = staged.logic;
                     ordinary.reset();
-                    assert!(ordinary.map_load.map_definition_source.is_none());
+                    assert!(ordinary.scenario.map_load.map_definition_source.is_none());
                     std::fs::write(&original_map, &changed_geometry).unwrap();
                     assert!(ordinary.load_map(&map_name));
                     assert_eq!(
-                        ordinary.map_load.map_definition_source.as_deref(),
+                        ordinary.scenario.map_load.map_definition_source.as_deref(),
                         Some(resolved_source.as_str())
                     );
                     assert_eq!(
@@ -447,7 +447,7 @@ End
                 )
                 .unwrap();
             let rules = source
-                .session_view
+                .view.session_view
                 .camera
                 .movement_policy
                 .current()
@@ -500,7 +500,7 @@ End
             // tick's published-owner scope does — so the save-point words
             // provably sit past a fresh re-derivation of the base seed.
             let draw_through_instance = |logic: &mut GameLogic, draws: usize| -> Vec<i32> {
-                game_engine::common::random_value::with_session_random(&logic.logic_random, || {
+                game_engine::common::random_value::with_session_random(&logic.timing.logic_random, || {
                     (0..draws)
                         .map(|_| {
                             game_engine::common::random_value::get_game_logic_random_value(
@@ -511,7 +511,7 @@ End
                 })
             };
             let _ = draw_through_instance(&mut source, 16);
-            let saved_words = source.logic_random.seed_words();
+            let saved_words = source.timing.logic_random.seed_words();
             let mut fresh_derivation = game_engine::common::random_value::RandomState::default();
             fresh_derivation.seed_random(0x1BAD_B002);
             assert_ne!(
@@ -520,7 +520,7 @@ End
                 "pre-save draws must move the instance stream off the fresh derivation"
             );
 
-            let catalog = source.templates.clone();
+            let catalog = source.definitions.templates.clone();
             saves
                 .save_game(
                     "rng_continue",
@@ -531,14 +531,14 @@ End
             // Cosmetic streams are not in C++ saves. Loading after further
             // play starts from the receiving session, not the save point.
             source.seed_fx_random(0x65a1_2345);
-            source.session_view.client_random.next_real(0.0, 1.0);
-            source.session_view.audio_random.next_real(0.0, 1.0);
-            let client_before_load = source.session_view.client_random.clone();
-            let audio_before_load = source.session_view.audio_random.clone();
+            source.view.session_view.client_random.next_real(0.0, 1.0);
+            source.view.session_view.audio_random.next_real(0.0, 1.0);
+            let client_before_load = source.view.session_view.client_random.clone();
+            let audio_before_load = source.view.session_view.audio_random.clone();
 
             // Branch A: the live match continues from the save point.
             let branch_a_draws = draw_through_instance(&mut source, 6);
-            let branch_a_words = source.logic_random.seed_words();
+            let branch_a_words = source.timing.logic_random.seed_words();
 
             // Branch B: restore the detached candidate's selected seed and exact
             // continuation, then preserve it across presentation commit work.
@@ -561,8 +561,8 @@ End
             )
             .expect("stage RNG continuation save");
             assert_eq!(
-                staged.logic.host_object(stealth_id).unwrap().stealth_update.pulse_phase,
-                source.host_object(stealth_id).unwrap().stealth_update.pulse_phase,
+                staged.logic.host_object(stealth_id).unwrap().sensors.stealth_update.pulse_phase,
+                source.host_object(stealth_id).unwrap().sensors.stealth_update.pulse_phase,
                 "actual staged restoration overlays the constructor draw with saved phase"
             );
             fn is_continuation(
@@ -579,14 +579,14 @@ End
             }
             assert!(is_continuation(
                 client_before_load.clone(),
-                staged.logic.session_view.client_random.seed_words(),
+                staged.logic.view.session_view.client_random.seed_words(),
             ));
             assert!(is_continuation(
                 audio_before_load.clone(),
-                staged.logic.session_view.audio_random.seed_words(),
+                staged.logic.view.session_view.audio_random.seed_words(),
             ));
-            assert_eq!(source.session_view.client_random.seed_words(), client_before_load.seed_words());
-            assert_eq!(source.session_view.audio_random.seed_words(), audio_before_load.seed_words());
+            assert_eq!(source.view.session_view.client_random.seed_words(), client_before_load.seed_words());
+            assert_eq!(source.view.session_view.audio_random.seed_words(), audio_before_load.seed_words());
             assert_eq!(
                 staged.logic_rng_seed_words, saved_words,
                 "the snapshot must carry the save-point driving-instance words"
@@ -596,12 +596,12 @@ End
                 staged.logic_rng_seed_words,
             );
             assert_eq!(
-                staged.logic.logic_random.seed_words(),
+                staged.logic.timing.logic_random.seed_words(),
                 saved_words,
                 "commit must reseed the staged instance from the saved words"
             );
             assert_eq!(
-                staged.logic.logic_base_seed, 0x1BAD_B002,
+                staged.logic.timing.logic_base_seed, 0x1BAD_B002,
                 "commit must retain the saved selected seed"
             );
             let branch_b_draws = draw_through_instance(&mut staged.logic, 6);
@@ -610,7 +610,7 @@ End
                 "first post-load draws must continue the save-point stream"
             );
             assert_eq!(
-                staged.logic.logic_random.seed_words(),
+                staged.logic.timing.logic_random.seed_words(),
                 branch_a_words,
                 "post-load stream state must match the unreloaded branch"
             );
@@ -637,7 +637,7 @@ fn restored_object_allocator_rewinds_and_reuses_a_dead_object_id() {
             ranger
                 .add_kind_of(crate::game_logic::KindOf::Infantry)
                 .add_kind_of(crate::game_logic::KindOf::Selectable);
-            source.templates.insert("USARanger".to_string(), ranger);
+            source.definitions.templates.insert("USARanger".to_string(), ranger);
             source.add_player(Player::new(0, Team::USA, "USA", true));
 
             let mut live_ids = Vec::new();
@@ -680,7 +680,7 @@ fn restored_object_allocator_rewinds_and_reuses_a_dead_object_id() {
 
             let restore_and_create = |snapshot: &crate::save_load::WorldSnapshot| -> u32 {
                 let mut restored = GameLogic::new();
-                restored.templates = source.templates.clone();
+                restored.definitions.templates = source.definitions.templates.clone();
                 // This allocator fixture has no map loader: admit the same
                 // receiving player/default-team definition as its source.
                 // Strict saved roster validation must remain enabled.
@@ -712,7 +712,7 @@ fn saved_zero_rng_words_survive_restore_and_staged_commit() {
     let mut source = GameLogic::new();
     let seed = 0x1BAD_B002;
     source.set_logic_random_seed(seed);
-    source.logic_random.set_seed_words([0; 6]);
+    source.timing.logic_random.set_seed_words([0; 6]);
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let bytes = snapshot.to_bytes().unwrap();
@@ -721,12 +721,12 @@ fn saved_zero_rng_words_survive_restore_and_staged_commit() {
 
     let mut receiving = GameLogic::new();
     builder.restore_from_snapshot(&snapshot, &mut receiving).unwrap();
-    assert_eq!(receiving.logic_base_seed, seed);
-    assert_eq!(receiving.logic_random.seed_words(), [0; 6]);
+    assert_eq!(receiving.timing.logic_base_seed, seed);
+    assert_eq!(receiving.timing.logic_random.seed_words(), [0; 6]);
     // Commit work may draw in the staged world before installing the saved stream.
-    receiving.logic_random.next_u32();
+    receiving.timing.logic_random.next_u32();
     CnCGameEngine::host_restore_staged_logic_rng(&mut receiving, snapshot.logic_rng_seed_words);
-    assert_eq!(receiving.logic_base_seed, seed);
-    assert_eq!(receiving.logic_random.seed_words(), [0; 6]);
-    assert_eq!(receiving.logic_random.next_u32(), source.logic_random.next_u32());
+    assert_eq!(receiving.timing.logic_base_seed, seed);
+    assert_eq!(receiving.timing.logic_random.seed_words(), [0; 6]);
+    assert_eq!(receiving.timing.logic_random.next_u32(), source.timing.logic_random.next_u32());
 }

@@ -134,34 +134,34 @@ impl CnCGameEngine {
         &mut self,
         pres: &crate::presentation_frame::PresentationFrame,
     ) {
-        match self.eva_recipient.admit(&pres.eva_delivery) {
+        match self.voice.eva_recipient.admit(&pres.eva.delivery) {
             EvaAdmission::Repeated => return,
             EvaAdmission::NewSession => {
-                self.last_eva_low_power_count = 0;
-                self.last_eva_insufficient_funds_count = 0;
-                self.last_eva_base_under_attack_count = 0;
-                self.last_eva_ally_under_attack_count = 0;
+                self.voice.last_eva_low_power_count = 0;
+                self.voice.last_eva_insufficient_funds_count = 0;
+                self.voice.last_eva_base_under_attack_count = 0;
+                self.voice.last_eva_ally_under_attack_count = 0;
             }
             EvaAdmission::Continued => {}
         }
         [
-            self.last_eva_low_power_count,
-            self.last_eva_insufficient_funds_count,
-            self.last_eva_base_under_attack_count,
-            self.last_eva_ally_under_attack_count,
+            self.voice.last_eva_low_power_count,
+            self.voice.last_eva_insufficient_funds_count,
+            self.voice.last_eva_base_under_attack_count,
+            self.voice.last_eva_ally_under_attack_count,
         ] = absorb_request_counters(
-            &pres.eva_delivery,
+            &pres.eva.delivery,
             [
-                self.last_eva_low_power_count,
-                self.last_eva_insufficient_funds_count,
-                self.last_eva_base_under_attack_count,
-                self.last_eva_ally_under_attack_count,
+                self.voice.last_eva_low_power_count,
+                self.voice.last_eva_insufficient_funds_count,
+                self.voice.last_eva_base_under_attack_count,
+                self.voice.last_eva_ally_under_attack_count,
             ],
             [
-                pres.eva_low_power_count,
-                pres.eva_insufficient_funds_count,
-                pres.eva_base_under_attack_count,
-                pres.eva_ally_under_attack_count,
+                pres.eva.low_power_count,
+                pres.eva.insufficient_funds_count,
+                pres.eva.base_under_attack_count,
+                pres.eva.ally_under_attack_count,
             ],
         );
         for ev in &pres.events {
@@ -173,29 +173,29 @@ impl CnCGameEngine {
             }
             match Self::eva_alert_client_token(name).as_str() {
                 "LOWPOWER" => {
-                    self.last_eva_low_power_count =
-                        self.last_eva_low_power_count.max(pres.eva_low_power_count)
+                    self.voice.last_eva_low_power_count =
+                        self.voice.last_eva_low_power_count.max(pres.eva.low_power_count)
                 }
                 "INSUFFICIENTFUNDS" => {
-                    self.last_eva_insufficient_funds_count = self
-                        .last_eva_insufficient_funds_count
-                        .max(pres.eva_insufficient_funds_count)
+                    self.voice.last_eva_insufficient_funds_count = self
+                        .voice.last_eva_insufficient_funds_count
+                        .max(pres.eva.insufficient_funds_count)
                 }
                 "BASEUNDERATTACK" => {
-                    self.last_eva_base_under_attack_count = self
-                        .last_eva_base_under_attack_count
-                        .max(pres.eva_base_under_attack_count)
+                    self.voice.last_eva_base_under_attack_count = self
+                        .voice.last_eva_base_under_attack_count
+                        .max(pres.eva.base_under_attack_count)
                 }
                 "ALLYUNDERATTACK" => {
-                    self.last_eva_ally_under_attack_count = self
-                        .last_eva_ally_under_attack_count
-                        .max(pres.eva_ally_under_attack_count)
+                    self.voice.last_eva_ally_under_attack_count = self
+                        .voice.last_eva_ally_under_attack_count
+                        .max(pres.eva.ally_under_attack_count)
                 }
                 _ => {}
             }
-            if self.eva_recipient.is_enabled() {
+            if self.voice.eva_recipient.is_enabled() {
                 let human = Self::eva_alert_human_message(name);
-                self.chat_panel.add_eva_message(&human);
+                self.control.chat_panel.add_eva_message(&human);
                 self.host_push_info_message(&human);
             }
         }
@@ -244,18 +244,18 @@ impl CnCGameEngine {
         ally: u32,
     ) {
         // C++ Eva::update early-returns when disabled (Eva.cpp:264-267).
-        if !self.eva_recipient.is_enabled() {
-            self.last_eva_low_power_count = self.last_eva_low_power_count.max(low_power);
-            self.last_eva_insufficient_funds_count =
-                self.last_eva_insufficient_funds_count.max(funds);
-            self.last_eva_base_under_attack_count = self.last_eva_base_under_attack_count.max(base);
-            self.last_eva_ally_under_attack_count = self.last_eva_ally_under_attack_count.max(ally);
+        if !self.voice.eva_recipient.is_enabled() {
+            self.voice.last_eva_low_power_count = self.voice.last_eva_low_power_count.max(low_power);
+            self.voice.last_eva_insufficient_funds_count =
+                self.voice.last_eva_insufficient_funds_count.max(funds);
+            self.voice.last_eva_base_under_attack_count = self.voice.last_eva_base_under_attack_count.max(base);
+            self.voice.last_eva_ally_under_attack_count = self.voice.last_eva_ally_under_attack_count.max(ally);
             return;
         }
-        let chat_panel = &mut self.chat_panel;
-        let hud = self.ui_manager.game_hud_mut();
+        let chat_panel = &mut self.control.chat_panel;
+        let hud = self.control.ui_manager.game_hud_mut();
         #[cfg(feature = "game_client")]
-        let mut native_ui = self.game_client.in_game_ui_subsystem_mut();
+        let mut native_ui = self.control.game_client.in_game_ui_subsystem_mut();
         let logic_frame = self.game_logic.get_frame();
         let mut push = |msg: &str| {
             chat_panel.add_eva_message(msg);
@@ -265,20 +265,20 @@ impl CnCGameEngine {
                 ui.push_hud_message_at(msg.to_owned(), logic_frame);
             }
         };
-        if low_power > self.last_eva_low_power_count {
-            self.last_eva_low_power_count = low_power;
+        if low_power > self.voice.last_eva_low_power_count {
+            self.voice.last_eva_low_power_count = low_power;
             push("Warning: low power");
         }
-        if funds > self.last_eva_insufficient_funds_count {
-            self.last_eva_insufficient_funds_count = funds;
+        if funds > self.voice.last_eva_insufficient_funds_count {
+            self.voice.last_eva_insufficient_funds_count = funds;
             push("Insufficient funds");
         }
-        if base > self.last_eva_base_under_attack_count {
-            self.last_eva_base_under_attack_count = base;
+        if base > self.voice.last_eva_base_under_attack_count {
+            self.voice.last_eva_base_under_attack_count = base;
             push("Our base is under attack");
         }
-        if ally > self.last_eva_ally_under_attack_count {
-            self.last_eva_ally_under_attack_count = ally;
+        if ally > self.voice.last_eva_ally_under_attack_count {
+            self.voice.last_eva_ally_under_attack_count = ally;
             push("Ally under attack");
         }
     }

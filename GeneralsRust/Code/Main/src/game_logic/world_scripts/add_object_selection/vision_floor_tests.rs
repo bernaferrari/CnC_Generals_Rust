@@ -68,11 +68,11 @@ fn ai_faction_templates_carry_retail_vision() {
         logic.ensure_ai_faction_templates(*team);
         for (name, vision) in *entries {
             let template = logic
-                .templates
+                .definitions.templates
                 .get(*name)
                 .unwrap_or_else(|| panic!("{team:?} catalog entry {name} missing"));
             assert_eq!(
-                template.sight_range, *vision,
+                template.vision.sight_range, *vision,
                 "{team:?} {name} must carry its retail VisionRange"
             );
             let resolved = template.resolved_shroud_clearing_range();
@@ -98,18 +98,18 @@ fn fallback_starting_builders_spawn_with_their_faction_roles_and_shroud() {
         logic.ensure_ai_faction_templates(team);
         let starter = find_player_template_by_side(side).unwrap().starting_unit0;
         for (i, name) in [starter, alias].into_iter().enumerate() {
-            let template = &logic.templates[name];
-            assert_eq!(template.sight_range, sight, "{name}");
+            let template = &logic.definitions.templates[name];
+            assert_eq!(template.vision.sight_range, sight, "{name}");
             assert_eq!(template.resolved_shroud_clearing_range(), shroud, "{name}");
-            assert!(template.primary_weapon_name.is_none(), "{name}");
-            assert!(template.secondary_weapon_name.is_none(), "{name}");
+            assert!(template.weapons.primary_weapon_name.is_none(), "{name}");
+            assert!(template.weapons.secondary_weapon_name.is_none(), "{name}");
             let locomotor = template
-                .locomotor_name
+                .locomotion.locomotor_name
                 .as_deref()
                 .expect("builder locomotor");
             assert!(
                 logic
-                    .combat_rules.locomotor_definitions
+                    .rules.combat_rules.locomotor_definitions
                     .store()
                     .find_template(locomotor)
                     .is_some(),
@@ -157,14 +157,14 @@ fn fallback_technical_names_share_weapon_and_movement() {
     let mut logic = GameLogic::new();
     logic.ensure_ai_faction_templates(Team::GLA);
     for name in ["GLA_Technical", "GLAVehicleTechnical"] {
-        let technical = &logic.templates[name];
+        let technical = &logic.definitions.templates[name];
         assert!(technical.is_kind_of(KindOf::Vehicle));
         assert_eq!(
-            technical.primary_weapon_name.as_deref(),
+            technical.weapons.primary_weapon_name.as_deref(),
             Some(TECHNICAL_MACHINE_GUN)
         );
         assert_eq!(
-            technical.locomotor_name.as_deref(),
+            technical.locomotion.locomotor_name.as_deref(),
             Some(TECHNICAL_LOCOMOTOR)
         );
     }
@@ -178,22 +178,22 @@ fn seeding_missing_dozer_alias_preserves_authored_builder() {
         .set_health(777.)
         .set_cost(4321, 0)
         .set_locomotor_name("CustomDozer");
-    authored.sight_range = 123.;
-    authored.shroud_clearing_range = 456.;
-    logic.templates.insert("ChinaVehicleDozer".into(), authored);
+    authored.vision.sight_range = 123.;
+    authored.vision.shroud_clearing_range = 456.;
+    logic.definitions.templates.insert("ChinaVehicleDozer".into(), authored);
     logic.ensure_ai_faction_templates(Team::China);
     logic.ensure_ai_faction_templates(Team::China);
 
-    let existing = &logic.templates["ChinaVehicleDozer"];
-    assert_eq!(existing.max_health, 777.);
-    assert_eq!(existing.build_cost.supplies, 4321);
-    assert_eq!(existing.sight_range, 123.);
+    let existing = &logic.definitions.templates["ChinaVehicleDozer"];
+    assert_eq!(existing.body.max_health, 777.);
+    assert_eq!(existing.construction.build_cost.supplies, 4321);
+    assert_eq!(existing.vision.sight_range, 123.);
     assert_eq!(existing.resolved_shroud_clearing_range(), 456.);
-    assert_eq!(existing.locomotor_name.as_deref(), Some("CustomDozer"));
-    let fallback = &logic.templates["China_Dozer"];
-    assert_eq!(fallback.max_health, 250.);
-    assert_eq!(fallback.build_cost.supplies, 1000);
-    assert_eq!(fallback.build_time, 5.);
+    assert_eq!(existing.locomotion.locomotor_name.as_deref(), Some("CustomDozer"));
+    let fallback = &logic.definitions.templates["China_Dozer"];
+    assert_eq!(fallback.body.max_health, 250.);
+    assert_eq!(fallback.construction.build_cost.supplies, 1000);
+    assert_eq!(fallback.construction.build_time, 5.);
 }
 
 /// A curated starter that already exists keeps every host binding but, when
@@ -204,16 +204,16 @@ fn blind_existing_entry_gains_vision_floor_authored_value_wins() {
     let mut logic = GameLogic::new();
     let mut blind = ThingTemplate::new("GLACommandCenter");
     blind.set_health(1800.0);
-    logic.templates.insert("GLACommandCenter".into(), blind);
+    logic.definitions.templates.insert("GLACommandCenter".into(), blind);
     let mut authored = ThingTemplate::new("GLASupplyStash");
-    authored.sight_range = 123.0;
-    logic.templates.insert("GLASupplyStash".into(), authored);
+    authored.vision.sight_range = 123.0;
+    logic.definitions.templates.insert("GLASupplyStash".into(), authored);
 
     logic.ensure_ai_faction_templates(Team::GLA);
 
-    let cc = logic.templates.get("GLACommandCenter").expect("cc");
-    assert_eq!(cc.sight_range, 300.0, "blind entry gains retail vision");
+    let cc = logic.definitions.templates.get("GLACommandCenter").expect("cc");
+    assert_eq!(cc.vision.sight_range, 300.0, "blind entry gains retail vision");
     assert_eq!(cc.resolved_shroud_clearing_range(), 300.0);
-    let stash = logic.templates.get("GLASupplyStash").expect("stash");
-    assert_eq!(stash.sight_range, 123.0, "authored vision wins");
+    let stash = logic.definitions.templates.get("GLASupplyStash").expect("stash");
+    assert_eq!(stash.vision.sight_range, 123.0, "authored vision wins");
 }

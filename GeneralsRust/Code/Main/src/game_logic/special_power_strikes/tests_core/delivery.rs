@@ -169,7 +169,7 @@ fn carpet_bomb_delayed_line_multi_strike_damage() {
     assert!(reg.toxin_fields().is_empty());
     assert!(reg.orbit_fields().is_empty());
     assert!(reg.beam_fields().is_empty());
-    assert_eq!(reg.get(id).unwrap().multi_strike_applied, china_count);
+    assert_eq!(reg.get(id).unwrap().result.multi_strike_applied, china_count);
 }
 
 #[test]
@@ -354,7 +354,7 @@ fn artillery_barrage_delayed_multi_shell_scatter_damage() {
     assert!(reg.toxin_fields().is_empty());
     assert!(reg.orbit_fields().is_empty());
     assert_eq!(
-        reg.get(id).unwrap().multi_strike_applied,
+        reg.get(id).unwrap().result.multi_strike_applied,
         ARTILLERY_BARRAGE_SHELL_COUNT
     );
 }
@@ -726,8 +726,8 @@ fn a10_exact_delivery_credit_does_not_select_oldest_queued_strike() {
         0,
     );
     assert!(reg.credit_live_a10_delivery_impact(newer, 12.0, 1, 0, false, Vec3::X));
-    assert_eq!(reg.get(older).unwrap().multi_strike_applied, 0);
-    assert_eq!(reg.get(newer).unwrap().multi_strike_applied, 1);
+    assert_eq!(reg.get(older).unwrap().result.multi_strike_applied, 0);
+    assert_eq!(reg.get(newer).unwrap().result.multi_strike_applied, 1);
     // The older strike remains untouched because credit names the newer ID;
     // zero-damage admitted A10 shots are still real events and must be allowed.
 }
@@ -767,12 +767,12 @@ fn a10_empty_delivery_cancels_without_impact_but_prior_effect_completes() {
     );
     assert!(reg.finish_live_a10_delivery_without_more_effects(empty));
     assert_eq!(reg.get(empty).unwrap().phase, HostStrikePhase::Cancelled);
-    assert_eq!(reg.get(empty).unwrap().multi_strike_applied, 0);
+    assert_eq!(reg.get(empty).unwrap().result.multi_strike_applied, 0);
     assert!(reg.credit_live_a10_delivery_impact(effected, 0.0, 0, 0, false, Vec3::ZERO));
-    assert_eq!(reg.get(effected).unwrap().multi_strike_applied, 1);
+    assert_eq!(reg.get(effected).unwrap().result.multi_strike_applied, 1);
     assert!(reg.finish_live_a10_delivery_without_more_effects(effected));
     assert_eq!(reg.get(effected).unwrap().phase, HostStrikePhase::Completed);
-    assert_eq!(reg.get(effected).unwrap().multi_strike_applied, 1);
+    assert_eq!(reg.get(effected).unwrap().result.multi_strike_applied, 1);
 }
 
 #[test]

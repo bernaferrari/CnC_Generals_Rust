@@ -42,7 +42,7 @@ fn rows_for(world: &GameLogic, name: &str, money: Option<i32>) -> Vec<Dict> {
 
 fn key_in(world: &GameLogic, name: &str) -> game_engine::common::name_key_generator::NameKeyType {
     world
-        .world_services
+        .services.world_services
         .common()
         .name_key_namespace
         .lock()
@@ -54,7 +54,7 @@ fn prepare(world: &mut GameLogic, rows: &[Dict]) -> u32 {
     world.with_own_services_mut(|world| {
         world.sync_legacy_sides_list_from_dicts(rows, &[], &[], &[], None);
         world
-            .players
+            .roster.players
             .values()
             .find(|p| p.map_side.map_player_name == rows[1].get_ascii_string(key_player_name()))
             .expect("retained civilian")
@@ -106,11 +106,11 @@ fn default_cash_and_reserved_neutral_calibrate_prepared_admission() {
             let mut world = configured(10_000);
             let input = rows_for(&world, "Civilian", None);
             let id = prepare(&mut world, &input);
-            assert_eq!(world.players[&id].resources.supplies, 10_000);
-            assert_eq!(world.players[&0].resources.supplies, 10_000);
+            assert_eq!(world.roster.players[&id].resources.supplies, 10_000);
+            assert_eq!(world.roster.players[&0].resources.supplies, 10_000);
             assert_eq!(
                 world
-                    .players
+                    .roster.players
                     .values()
                     .find(|p| p.is_reserved_neutral())
                     .unwrap()
@@ -191,17 +191,17 @@ fn custom_cash_reaches_civilian_and_replay_without_reading_a_wallet() {
         "custom_cash_reaches_civilian_and_replay_without_reading_a_wallet",
         || {
             let mut world = configured(12_500);
-            world.players.get_mut(&0).unwrap().resources.supplies = 9;
+            world.roster.players.get_mut(&0).unwrap().resources.supplies = 9;
             let input = rows_for(&world, "Civilian", None);
             let id = prepare(&mut world, &input);
             assert_eq!(
-                world.players[&id].resources.supplies, 12_500,
+                world.roster.players[&id].resources.supplies, 12_500,
                 "configured admission cash"
             );
             let replay = world.replay_observer_player_id().unwrap();
-            assert_eq!(world.players[&replay].resources.supplies, 12_500);
+            assert_eq!(world.roster.players[&replay].resources.supplies, 12_500);
             assert_eq!(
-                world.players[&0].resources.supplies, 9,
+                world.roster.players[&0].resources.supplies, 9,
                 "participant wallet is not an input"
             );
         },
@@ -216,7 +216,7 @@ fn chunky_map_load_uses_session_cash_for_retained_civilian() {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("StartingCashAdmission.map");
             let mut world = configured(12_500);
-            world.players.get_mut(&0).unwrap().resources.supplies = 9;
+            world.roster.players.get_mut(&0).unwrap().resources.supplies = 9;
             let map_rows = rows_for(&world, "Civilian", Some(700));
             let mut out = game_engine::common::system::DataChunkOutput::new();
             out.open_data_chunk("HeightMapData", 3);
@@ -249,14 +249,14 @@ fn chunky_map_load_uses_session_cash_for_retained_civilian() {
             std::fs::write(&path, out.into_ckmp_bytes()).unwrap();
             let mut marker = crate::game_logic::ThingTemplate::new("CashAdmissionMarker");
             marker.set_health(10.0);
-            world.templates.insert("CashAdmissionMarker".into(), marker);
+            world.definitions.templates.insert("CashAdmissionMarker".into(), marker);
             assert!(
                 world.load_map(path.to_str().unwrap()),
                 "actual CKMP map must load"
             );
-            assert!(world.terrain.is_some());
+            assert!(world.battle.terrain.is_some());
             let civilian = world
-                .players
+                .roster.players
                 .values()
                 .find(|p| p.map_side.map_player_name == "Civilian")
                 .unwrap();
@@ -264,10 +264,10 @@ fn chunky_map_load_uses_session_cash_for_retained_civilian() {
                 civilian.resources.supplies, 13_200,
                 "loaded map deposits onto session cash"
             );
-            assert_eq!(world.players[&0].resources.supplies, 9);
+            assert_eq!(world.roster.players[&0].resources.supplies, 9);
             assert_eq!(
                 world
-                    .players
+                    .roster.players
                     .values()
                     .find(|p| p.is_reserved_neutral())
                     .unwrap()
@@ -286,12 +286,12 @@ fn present_zero_cash_is_not_the_default_cash() {
         let input = rows_for(&world, "Civilian", None);
         let id = prepare(&mut world, &input);
         assert_eq!(
-            world.players[&id].resources.supplies, 0,
+            world.roster.players[&id].resources.supplies, 0,
             "present zero GameInfo cash"
         );
-        assert_eq!(world.players[&0].resources.supplies, 0);
+        assert_eq!(world.roster.players[&0].resources.supplies, 0);
         assert_eq!(
-            world.players[&world.replay_observer_player_id().unwrap()]
+            world.roster.players[&world.replay_observer_player_id().unwrap()]
                 .resources
                 .supplies,
             0
@@ -306,14 +306,14 @@ fn unsigned_cash_and_authored_deposit_wrap_like_cpp_money() {
         || {
             let mut world = configured(-1);
             assert_eq!(
-                world.players[&0].resources.supplies,
+                world.roster.players[&0].resources.supplies,
                 u32::MAX,
                 "GameInfo unsigned bit pattern"
             );
             let input = rows_for(&world, "Civilian", Some(2));
             let id = prepare(&mut world, &input);
             assert_eq!(
-                world.players[&id].resources.supplies, 1,
+                world.roster.players[&id].resources.supplies, 1,
                 "unsigned deposit wraps"
             );
         },
@@ -327,7 +327,7 @@ fn authored_negative_money_is_an_unsigned_deposit() {
         let input = rows_for(&world, "Civilian", Some(-1));
         let id = prepare(&mut world, &input);
         assert_eq!(
-            world.players[&id].resources.supplies, 12_499,
+            world.roster.players[&id].resources.supplies, 12_499,
             "Int converts before addition"
         );
     });
@@ -345,11 +345,11 @@ fn template_money_precedes_authored_money_and_color() {
         input[1].set_int(key_in(&world, "playerNightColor"), 0x0011_3355);
         let id = prepare(&mut world, &input);
         assert_eq!(
-            world.players[&id].resources.supplies, 7_000,
+            world.roster.players[&id].resources.supplies, 7_000,
             "template assignment then authored deposit"
         );
-        assert_eq!(world.players[&id].color_rgb, (0xaa, 0x33, 0x11));
-        assert_eq!(world.players[&id].color_night_rgb, (0x11, 0x33, 0x55));
+        assert_eq!(world.roster.players[&id].color_rgb, (0xaa, 0x33, 0x11));
+        assert_eq!(world.roster.players[&id].color_night_rgb, (0x11, 0x33, 0x55));
     });
 }
 
@@ -362,28 +362,28 @@ fn same_name_map_initialization_does_not_reuse_spent_cash_or_overrides() {
             let input = rows_for(&world, "Civilian", Some(700));
             let id = prepare(&mut world, &input);
             let neutral = world
-                .players
+                .roster.players
                 .values()
                 .find(|p| p.is_reserved_neutral())
                 .unwrap()
                 .id;
-            world.players.get_mut(&neutral).unwrap().resources.supplies = 123;
-            world.players.get_mut(&id).unwrap().resources.supplies = 2;
-            world.players.get_mut(&id).unwrap().color_rgb = (9, 8, 7);
+            world.roster.players.get_mut(&neutral).unwrap().resources.supplies = 123;
+            world.roster.players.get_mut(&id).unwrap().resources.supplies = 2;
+            world.roster.players.get_mut(&id).unwrap().color_rgb = (9, 8, 7);
             world
-                .players
+                .roster.players
                 .get_mut(&id)
                 .unwrap()
                 .set_map_relationship(0, game_engine::common::game_common::Relationship::Enemies);
             assert_eq!(prepare(&mut world, &input), id, "identity stays stable");
             assert_eq!(
-                world.players[&id].resources.supplies, 13_200,
+                world.roster.players[&id].resources.supplies, 13_200,
                 "new map init uses admission cash again"
             );
-            assert_ne!(world.players[&id].color_rgb, (9, 8, 7));
-            assert_eq!(world.players[&id].map_relationship(0), None);
+            assert_ne!(world.roster.players[&id].color_rgb, (9, 8, 7));
+            assert_eq!(world.roster.players[&id].map_relationship(0), None);
             assert_eq!(
-                world.players[&neutral].resources.supplies, 0,
+                world.roster.players[&neutral].resources.supplies, 0,
                 "neutral init(NULL) resets at new-map admission"
             );
         },
@@ -401,13 +401,13 @@ fn relationship_admission_does_not_deposit_authored_money_twice() {
                 world.apply_host_players_from_side_dicts(&input, true, None);
             });
             let id = world
-                .players
+                .roster.players
                 .values()
                 .find(|p| p.map_side.map_player_name == "Civilian")
                 .unwrap()
                 .id;
             assert_eq!(
-                world.players[&id].resources.supplies, 13_200,
+                world.roster.players[&id].resources.supplies, 13_200,
                 "one deposit in initFromDict"
             );
         },
@@ -428,8 +428,8 @@ fn two_worlds_with_same_ids_keep_cash_across_foreign_reset_and_clone() {
             assert_eq!(a, b);
             second.reset();
             drop(second);
-            first.players.get_mut(&a).unwrap().resources.supplies = 7;
-            let query = first.players[&a].clone();
+            first.roster.players.get_mut(&a).unwrap().resources.supplies = 7;
+            let query = first.roster.players[&a].clone();
             assert_eq!(
                 query.resources.supplies, 7,
                 "query clone must not reinitialize"
@@ -438,16 +438,16 @@ fn two_worlds_with_same_ids_keep_cash_across_foreign_reset_and_clone() {
             let input = rows_for(&first, "NextCivilian", None);
             let id = prepare(&mut first, &input);
             assert_eq!(
-                first.players[&id].resources.supplies, 12_500,
+                first.roster.players[&id].resources.supplies, 12_500,
                 "foreign reset cannot change initial cash"
             );
             first.reset();
-            first.match_rules.game_mode = GameMode::Skirmish;
+            first.rules.match_rules.game_mode = GameMode::Skirmish;
             first.add_player(Player::new(0, Team::USA, "Bootstrap", true));
             let input = rows_for(&first, "AfterReset", None);
             let id = prepare(&mut first, &input);
             assert_eq!(
-                first.players[&id].resources.supplies, 10_000,
+                first.roster.players[&id].resources.supplies, 10_000,
                 "own reset clears config cash"
             );
         },
@@ -469,15 +469,15 @@ fn encoded_restore_keeps_spent_balances_and_initial_cash_separately() {
                 "actual source map foundation"
             );
             let id = source
-                .players
+                .roster.players
                 .values()
                 .find(|player| player.map_side.map_player_name == "Civilian")
                 .unwrap()
                 .id;
             let prototypes = loaded_prototypes(&source);
             assert!(!prototypes.is_empty(), "real prepared map prototypes");
-            source.players.get_mut(&id).unwrap().resources.supplies = 2;
-            source.players.get_mut(&0).unwrap().resources.supplies = 3;
+            source.roster.players.get_mut(&id).unwrap().resources.supplies = 2;
+            source.roster.players.get_mut(&0).unwrap().resources.supplies = 3;
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
             let bytes = generals_save::codec::encode(&snapshot).unwrap();
@@ -496,14 +496,14 @@ fn encoded_restore_keeps_spent_balances_and_initial_cash_separately() {
                 .restore_from_snapshot(&decoded, &mut restored)
                 .unwrap();
             assert_eq!(
-                restored.players[&id].resources.supplies, 2,
+                restored.roster.players[&id].resources.supplies, 2,
                 "restore does not rerun deposits"
             );
-            assert_eq!(restored.players[&0].resources.supplies, 3);
+            assert_eq!(restored.roster.players[&0].resources.supplies, 3);
             let input = rows_for(&restored, "NextCivilian", None);
             let next = prepare(&mut restored, &input);
             assert_eq!(
-                restored.players[&next].resources.supplies, 12_500,
+                restored.roster.players[&next].resources.supplies, 12_500,
                 "saved admission input survives spent wallets"
             );
         },
@@ -536,7 +536,7 @@ fn prepared_cash_matches_executed_original_cpp_component() {
         let input = rows_for(&world, "Civilian", Some(deposit));
         let id = prepare(&mut world, &input);
         assert_eq!(
-            world.players[&id].resources.supplies, expected,
+            world.roster.players[&id].resources.supplies, expected,
             "executed C++ cash input {line}"
         );
         count += 1;

@@ -145,7 +145,7 @@ impl crate::game_logic::GameLogic {
             return Err("BoneFX particle receipt names another manager".into());
         }
         for object in self.objects.registered_values_mut() {
-            if let Some(bfx) = object.damage.bone_fx_damage.as_mut() {
+            if let Some(bfx) = object.condition.damage.bone_fx_damage.as_mut() {
                 bfx.particle_system_ids.retain(|id| {
                     receipt.contains_system(*id)
                         && manager
@@ -201,7 +201,7 @@ impl HostBoneFxDamageData {
 
     /// C++ Object construction binds the effective ThingTemplate's modules.
     pub(crate) fn from_object_template(template: &crate::game_logic::ThingTemplate) -> Option<Self> {
-        let definition = template.receiving_object_definition.as_deref()?;
+        let definition = template.modules.receiving_object_definition.as_deref()?;
         let module = definition
             .behavior_modules
             .iter()
@@ -629,18 +629,18 @@ impl crate::game_logic::GameLogic {
         id: crate::game_logic::ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let now = self.frame as i32;
+        let now = self.timing.frame as i32;
         let saved = {
             let Some(object) = self.objects.get_mut(&id) else {
                 return Ok(());
             };
-            let last_damage_info_type = object.last_damage_info_type;
-            let Some(bfx) = object.damage.bone_fx_damage.as_mut() else {
+            let last_damage_info_type = object.active_body_ledger.last_damage_info_type;
+            let Some(bfx) = object.condition.damage.bone_fx_damage.as_mut() else {
                 return Ok(());
             };
             bfx.stamp_last_damage_type(last_damage_info_type);
             if !bfx.active {
-                bfx.init_times_with_random(now, &mut |lo, hi| self.logic_random.next_real(lo, hi));
+                bfx.init_times_with_random(now, &mut |lo, hi| self.timing.logic_random.next_real(lo, hi));
                 bfx.active = true;
             }
             // Old snapshots may contain pending receipts. Consume them once
@@ -655,26 +655,26 @@ impl crate::game_logic::GameLogic {
                 let event = self
                     .objects
                     .get(&id)
-                    .and_then(|object| object.damage.bone_fx_damage.as_ref())
+                    .and_then(|object| object.condition.damage.bone_fx_damage.as_ref())
                     .and_then(|bfx| bfx.source_due_event(kind, index, now));
                 let Some(event) = event else {
                     continue;
                 };
                 self.execute_owned_bone_fx_step(id, &event, effects)?;
-                let frame = self.frame as i32;
+                let frame = self.timing.frame as i32;
                 if let Some(bfx) = self
                     .objects
                     .get_mut(&id)
-                    .and_then(|object| object.damage.bone_fx_damage.as_mut())
+                    .and_then(|object| object.condition.damage.bone_fx_damage.as_mut())
                 {
                     match kind {
                         FireKind::Psys => {
                             bfx.complete_source_event(kind, index, frame, &mut |lo, hi| {
-                                self.session_view.client_random.next_real(lo, hi)
+                                self.view.session_view.client_random.next_real(lo, hi)
                             })
                         }
                         _ => bfx.complete_source_event(kind, index, frame, &mut |lo, hi| {
-                            self.logic_random.next_real(lo, hi)
+                            self.timing.logic_random.next_real(lo, hi)
                         }),
                     }
                 }
@@ -692,7 +692,7 @@ impl crate::game_logic::GameLogic {
             if let Some(bfx) = self
                 .objects
                 .get_mut(&id)
-                .and_then(|object| object.damage.bone_fx_damage.as_mut())
+                .and_then(|object| object.condition.damage.bone_fx_damage.as_mut())
             {
                 bfx.track_particle_with_owner(system, effects);
             }
@@ -754,7 +754,7 @@ fn resolve_pristine_state(
     let object = world
         .host_object(crate::game_logic::ObjectId(owner))
         .ok_or(generals_sim::GameLogicError::InvalidObject(owner))?;
-    let bfx = object.damage.bone_fx_damage.as_ref().ok_or_else(|| {
+    let bfx = object.condition.damage.bone_fx_damage.as_ref().ok_or_else(|| {
         generals_sim::GameLogicError::Configuration("BoneFX current owner data absent".into())
     })?;
     if bfx.pristine.resolved[state] {
@@ -786,7 +786,7 @@ fn resolve_pristine_state(
     let object = world
         .host_object_mut(crate::game_logic::ObjectId(owner))
         .ok_or(generals_sim::GameLogicError::InvalidObject(owner))?;
-    let bfx = object.damage.bone_fx_damage.as_mut().ok_or_else(|| {
+    let bfx = object.condition.damage.bone_fx_damage.as_mut().ok_or_else(|| {
         generals_sim::GameLogicError::Configuration("BoneFX current owner data absent".into())
     })?;
     bfx.pristine.fx[state] = fx;
@@ -821,7 +821,7 @@ pub(crate) fn play_bone_fx_event_with_effects(
     } else {
         let bfx = world
             .host_object(crate::game_logic::ObjectId(owner))
-            .and_then(|object| object.damage.bone_fx_damage.as_ref())
+            .and_then(|object| object.condition.damage.bone_fx_damage.as_ref())
             .ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration("BoneFX saved event owner absent".into())
             })?;
@@ -850,7 +850,7 @@ pub(crate) fn play_bone_fx_event_with_effects(
     let object = world
         .host_object(crate::game_logic::ObjectId(owner))
         .ok_or(generals_sim::GameLogicError::InvalidObject(owner))?;
-    let bfx = object.damage.bone_fx_damage.as_ref().ok_or_else(|| {
+    let bfx = object.condition.damage.bone_fx_damage.as_ref().ok_or_else(|| {
         generals_sim::GameLogicError::Configuration("BoneFX current owner data absent".into())
     })?;
     let (position, allowed) = match kind {
@@ -895,7 +895,7 @@ pub(crate) fn play_bone_fx_event_with_effects(
         };
         let (team, veterancy, yaw, velocity) = (
             object.team,
-            object.experience.level,
+            object.veterancy.experience.level,
             object.get_orientation(),
             object.movement.velocity,
         );
@@ -918,7 +918,7 @@ pub(crate) fn play_bone_fx_event_with_effects(
         let Some(object) = world.host_object(crate::game_logic::ObjectId(owner)) else {
             return Ok(None);
         };
-        let hidden = object.appearance.drawable_hidden;
+        let hidden = object.display.appearance.drawable_hidden;
         // A match nobody is watching has no smoke to draw.
         let Some(manager) = effects.particle_systems_mut() else {
             return Ok(None);
@@ -1030,7 +1030,7 @@ mod tests {
         let rubble = BodyDamageType::Rubble.ordinal() as usize;
         let observation = |world: &crate::game_logic::GameLogic| {
             let object = world.host_object(id).unwrap();
-            let authored = &object.damage.bone_fx_damage.as_ref().unwrap().authored;
+            let authored = &object.condition.damage.bone_fx_damage.as_ref().unwrap().authored;
             let slot = authored.fx[rubble][0].as_ref().unwrap();
             let ocl = authored.ocl[BodyDamageType::ReallyDamaged.ordinal() as usize][7]
                 .as_ref()
@@ -1173,7 +1173,7 @@ mod owned_body_frame_tests {
         world.add_player(Player::new(0, Team::USA, "BodyClockOwner", true));
         let mut template = ThingTemplate::new("OwnedBodyClockTank");
         template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let id = world
             .create_object_for_player("OwnedBodyClockTank", 0, Vec3::ZERO)
             .unwrap();
@@ -1200,7 +1200,7 @@ mod owned_body_frame_tests {
         // update, so a damage-driven schedule is the one that stands.
         let mut data = HostBoneFxDamageData::from_authored(authored);
         data.active = true;
-        world.host_object_mut(id).unwrap().damage.bone_fx_damage = Some(Box::new(data));
+        world.host_object_mut(id).unwrap().condition.damage.bone_fx_damage = Some(Box::new(data));
         (world, id)
     }
     fn damage(world: &mut GameLogic, id: ObjectId, amount: f32, kind: DamageType) {
@@ -1220,7 +1220,7 @@ mod owned_body_frame_tests {
         world
             .host_object(id)
             .unwrap()
-            .damage.bone_fx_damage
+            .condition.damage.bone_fx_damage
             .as_ref()
             .unwrap()
             .next_fx_frame[state.ordinal() as usize][0]
@@ -1230,7 +1230,7 @@ mod owned_body_frame_tests {
         let bone = world
             .host_object_mut(id)
             .unwrap()
-            .damage.bone_fx_damage
+            .condition.damage.bone_fx_damage
             .as_mut()
             .unwrap();
         bone.tick(frame as i32);
@@ -1246,9 +1246,9 @@ mod owned_body_frame_tests {
         let (mut peer, peer_id) = world(900);
         assert_eq!(id, peer_id);
         damage(&mut owner, id, 40.0, DamageType::Unresistable);
-        assert_eq!(owner.host_object(id).unwrap().health.current, 60.0);
+        assert_eq!(owner.host_object(id).unwrap().active_body_ledger.health.current, 60.0);
         assert_eq!(
-            owner.host_object(id).unwrap().body_damage_state,
+            owner.host_object(id).unwrap().active_body_ledger.body_damage_state,
             BodyDamageType::Damaged
         );
         assert_eq!(deadline(&owner, id, BodyDamageType::Damaged), 105);
@@ -1271,9 +1271,9 @@ mod owned_body_frame_tests {
         // DAMAGE_HEALING uses the same production Body callback path, including
         // lastDamageInfo and lastHealingTimestamp, before visual evaluation.
         damage(&mut owner, id, 40.0, DamageType::Healing);
-        assert_eq!(owner.host_object(id).unwrap().health.current, 100.0);
+        assert_eq!(owner.host_object(id).unwrap().active_body_ledger.health.current, 100.0);
         assert_eq!(
-            owner.host_object(id).unwrap().last_healing_timestamp,
+            owner.host_object(id).unwrap().active_body_ledger.last_healing_timestamp,
             Some(222)
         );
         assert_eq!(deadline(&owner, id, BodyDamageType::Pristine), 229);
@@ -1293,16 +1293,16 @@ mod owned_body_frame_tests {
         let (mut owner, id) = world(500);
         let (peer, peer_id) = world(900);
         assert_eq!(id, peer_id);
-        owner.host_object_mut(id).unwrap().passengers.is_battle_bus_transport = true;
+        owner.host_object_mut(id).unwrap().transit.passengers.is_battle_bus_transport = true;
         // CPP UndeadBody excludes UNRESISTABLE; PENALTY is ordinary HP.
         damage(&mut owner, id, 200.0, DamageType::Penalty);
         let object = owner.host_object(id).unwrap();
         assert_eq!(
-            object.health.current,
+            object.active_body_ledger.health.current,
             crate::game_logic::host_battle_bus::BATTLE_BUS_SECOND_LIFE_MAX_HEALTH
         );
         assert!(!object.status.destroyed && !object.status.effectively_dead);
-        let body = object.damage.battle_bus_body.as_ref().unwrap();
+        let body = object.condition.damage.battle_bus_body.as_ref().unwrap();
         assert!(body.is_second_life && body.is_in_first_death);
         assert_eq!(
             body.ground_check_frame,
@@ -1311,11 +1311,11 @@ mod owned_body_frame_tests {
         // UndeadBody first leaves 1 HP through attemptDamage. Its FULLY_HEAL
         // then calls ActiveBody::internalChangeHealth, which updates visual
         // damage state without notifying BoneFXDamage.
-        assert_eq!(object.body_damage_state, BodyDamageType::Pristine);
+        assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
         assert_eq!(deadline(&owner, id, BodyDamageType::Pristine), -1);
         assert_eq!(deadline(&owner, id, BodyDamageType::ReallyDamaged), 505);
-        assert_eq!(peer.host_object(peer_id).unwrap().health.current, 100.0);
-        assert!(peer.host_object(peer_id).unwrap().damage.battle_bus_body.is_none());
+        assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 100.0);
+        assert!(peer.host_object(peer_id).unwrap().condition.damage.battle_bus_body.is_none());
         assert!(fire_due(&mut owner, id, 504).is_empty());
         assert_eq!(
             fire_due(&mut owner, id, 505),

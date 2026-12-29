@@ -68,7 +68,7 @@ fn conditional_weapon_binding_is_world_owned_and_locked_after_objects_are_live()
     let active_damage = |game: &GameLogic, id| {
         game.host_object(id)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .expect("active primary")
             .damage
@@ -77,13 +77,13 @@ fn conditional_weapon_binding_is_world_owned_and_locked_after_objects_are_live()
     assert_eq!(active_damage(&b, id_b), 83.0);
     for game in [&a, &b] {
         let object = game.host_object(id_a).unwrap();
-        assert!(object.secondary_weapon.is_none());
-        assert!(object.tertiary_weapon.is_none());
+        assert!(object.armament.secondary_weapon.is_none());
+        assert!(object.armament.tertiary_weapon.is_none());
     }
     assert_eq!(
         a.host_object(id_a)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .unwrap()
             .suspend_fx_frame,
@@ -120,11 +120,11 @@ fn conditional_weapon_binding_is_world_owned_and_locked_after_objects_are_live()
     restored.award_experience(id_a, 40.0);
     assert_eq!(active_damage(&a, id_a), active_damage(&restored, id_a));
     assert_eq!(
-        a.host_object(id_a).unwrap().experience.current,
-        restored.host_object(id_a).unwrap().experience.current
+        a.host_object(id_a).unwrap().veterancy.experience.current,
+        restored.host_object(id_a).unwrap().veterancy.experience.current
     );
     assert_eq!(
-        a.host_object(id_a).unwrap().experience.level,
-        restored.host_object(id_a).unwrap().experience.level
+        a.host_object(id_a).unwrap().veterancy.experience.level,
+        restored.host_object(id_a).unwrap().veterancy.experience.level
     );
 }

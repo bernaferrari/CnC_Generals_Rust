@@ -43,7 +43,7 @@ impl PresentationTerrainMotion {
         let interpreter = logic.script_interpreter();
         let sky = logic.sky();
         let gale = sky.gale();
-        let bolt = logic.environment.last_bolt.map_or([0.; 4], |(at, p)| {
+        let bolt = logic.battle.environment.last_bolt.map_or([0.; 4], |(at, p)| {
             [p.x, p.y, p.z, generals_sim::sky::afterglow(logic.get_frame().wrapping_sub(at))]
         });
         let breeze = interpreter.map(|interpreter| {
@@ -65,7 +65,7 @@ impl PresentationTerrainMotion {
                     frame.freeze_by_debug || frame.freeze_by_script
                 }),
             frame: logic.get_frame(),
-            gravity: logic.combat_rules.physics_definitions.effective.gravity,
+            gravity: logic.rules.combat_rules.physics_definitions.effective.gravity,
             breeze,
             sky,
             bolt,
@@ -112,8 +112,8 @@ mod tests {
         second_engine.set_breeze_info(1.25, 2.5, 3.75, 29, 0.625);
         second_engine.set_time_frozen_debug(true);
         second.install_owned_script_engine(second_engine);
-        first.combat_rules.physics_definitions.effective.gravity = -0.25;
-        second.combat_rules.physics_definitions.effective.gravity = -2.0;
+        first.rules.combat_rules.physics_definitions.effective.gravity = -0.25;
+        second.rules.combat_rules.physics_definitions.effective.gravity = -2.0;
         let baseline = PresentationTerrainMotion::from_logic(&first);
         let foreign = PresentationTerrainMotion::from_logic(&second);
         assert!(!baseline.paused);
@@ -174,7 +174,7 @@ mod tests {
                 assert_eq!(behind.y, 0.);
                 let surface = hull.terrain.surface_contact.unwrap().height();
                 let stern = glam::Vec3::new(x, surface + 2., z);
-                if world.environment.atmosphere.parcels().iter().any(|p|
+                if world.battle.environment.atmosphere.parcels().iter().any(|p|
                     p.heat == 0. && p.visible_vapor() && p.influence(stern) > 0.)
                 {
                     wet_trails.insert(id);
@@ -195,14 +195,14 @@ mod tests {
         rock.position = Vec3::ZERO;
         rock.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
         rock.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
-        frame.surface_motion = frame.freeze_surface_motion(None);
+        frame.poses.surface_motion = frame.freeze_surface_motion(None);
         let first = |f: &PresentationFrame| f.visible_coastal_rocks(glam::Mat4::IDENTITY).next();
         for mode in [GameMode::Shell, GameMode::Skirmish, GameMode::SinglePlayer] {
-            frame.game_mode = mode;
+            frame.match_info.game_mode = mode;
             assert_eq!(first(&frame), Some([0., 0., 0., 43.]));
         }
         frame.objects[0].drawable_shroud.raw_status = PresentationObjectShroudStatus::Fogged;
-        frame.surface_motion = frame.freeze_surface_motion(None);
+        frame.poses.surface_motion = frame.freeze_surface_motion(None);
         assert_eq!(first(&frame), None);
     }
 
@@ -267,7 +267,7 @@ mod tests {
         frame.objects[0].motion.velocity *= -1.;
         assert!(trail(&frame).unwrap()[0] > center.x);
         frame.world_env.terrain_motion.frame = 6;
-        frame.surface_motion = frame.freeze_surface_motion(None);
+        frame.poses.surface_motion = frame.freeze_surface_motion(None);
         // Tick 6 is never drawn. The hidden tick 7 carries only the old
         // visible wake and cannot mutate or expose the previous snapshot.
         let mut next = frame.clone();
@@ -275,13 +275,13 @@ mod tests {
         next.objects[0].stealth.effectively_stealthed = true;
         let hidden = next.freeze_surface_motion(Some(&frame));
         assert!(hidden.live.is_empty());
-        assert_eq!(frame.surface_motion.live.len(), 1);
+        assert_eq!(frame.poses.surface_motion.live.len(), 1);
         let fresh = next.freeze_surface_motion(None);
         assert_ne!(hidden.deposits, fresh.deposits);
-        next.local_player_id += 1;
+        next.local.player_id += 1;
         assert_eq!(next.freeze_surface_motion(Some(&frame)).deposits, fresh.deposits);
-        next.local_player_id = frame.local_player_id;
-        next.host_physics_visuals.world_epoch += 1;
+        next.local.player_id = frame.local.player_id;
+        next.poses.host_physics_visuals.world_epoch += 1;
         assert_eq!(next.freeze_surface_motion(Some(&frame)).deposits, fresh.deposits);
         frame.objects[0].stealth.effectively_stealthed = true;
         assert!(trail(&frame).is_none());
@@ -342,10 +342,10 @@ impl PresentationFrame {
     pub(super) fn freeze_surface_motion(&self, previous: Option<&Self>) -> SurfaceMotion {
         let mut motion = SurfaceMotion::default();
         if let Some(prev) = previous.filter(|prev| {
-            prev.local_player_id == self.local_player_id
-                && prev.host_physics_visuals.world_epoch == self.host_physics_visuals.world_epoch
+            prev.local.player_id == self.local.player_id
+                && prev.poses.host_physics_visuals.world_epoch == self.poses.host_physics_visuals.world_epoch
         }) {
-            motion.deposits.clone_from(&prev.surface_motion.deposits);
+            motion.deposits.clone_from(&prev.poses.surface_motion.deposits);
         }
         let mut sample = motion.deposits.advance(self.world_env.terrain_motion.frame);
         for o in self.objects.iter() {
@@ -416,7 +416,7 @@ impl PresentationFrame {
         &self,
         view_projection: glam::Mat4,
     ) -> impl Iterator<Item = [f32; 4]> + '_ {
-        self.surface_motion.rocks.iter().copied().filter(move |&[x, y, z, _]| {
+        self.poses.surface_motion.rocks.iter().copied().filter(move |&[x, y, z, _]| {
             in_surface_view(view_projection, glam::Vec3::new(x, y, z), 1.4)
         })
     }

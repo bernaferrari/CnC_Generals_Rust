@@ -60,7 +60,7 @@ pub const LEAFLET_FX_PARTICLE: &str = "LeafletParticles1";
 pub(crate) fn leaflet_fx_particle_name(
     template: &crate::game_logic::ThingTemplate,
 ) -> Option<String> {
-    let receiving = template.receiving_client_template.as_ref()?;
+    let receiving = template.draw.receiving_client_template.as_ref()?;
     let entry = receiving.behavior_modules().iter().find(|entry| {
         entry
             .name
@@ -114,7 +114,7 @@ pub(crate) fn retail_leaflet_container_tuning() -> LeafletDropBehaviorTuning {
 pub(crate) fn leaflet_behavior_tuning(
     template: &crate::game_logic::ThingTemplate,
 ) -> Option<LeafletDropBehaviorTuning> {
-    let receiving = template.receiving_client_template.as_ref()?;
+    let receiving = template.draw.receiving_client_template.as_ref()?;
     let entry = receiving.behavior_modules().iter().find(|entry| {
         entry
             .name

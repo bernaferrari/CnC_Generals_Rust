@@ -31,7 +31,7 @@ fn replay_start_camera_uses_recorded_human_not_synthetic_observer() {
     config.slots[0].start_position = 2;
     config.slots[1].is_human = true;
     config.slots[1].start_position = 5;
-    world.player_setup.initial_skirmish_admission = Some(Box::new(
+    world.definitions.player_setup.initial_skirmish_admission = Some(Box::new(
         crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
             config,
             source: None,
@@ -62,7 +62,7 @@ fn challenge_random_slot_feeds_receiving_player_and_presentation() {
                 entry.set_color(day);
                 entry.set_night_color(night);
             }
-            world.player_setup.multiplayer_definitions = Some(std::sync::Arc::new(settings));
+            world.definitions.player_setup.multiplayer_definitions = Some(std::sync::Arc::new(settings));
             world.add_player(crate::game_logic::Player::new(
                 0,
                 crate::game_logic::Team::USA,
@@ -84,14 +84,14 @@ fn challenge_random_slot_feeds_receiving_player_and_presentation() {
                 &mut colors,
                 2,
                 "missing-challenge-map",
-                &world.logic_random,
+                &world.timing.logic_random,
             )
             .unwrap();
             assert_eq!(
                 (colors[0], slots[0].start_position),
                 (expected_color, expected_start)
             );
-            assert_eq!(world.logic_random.seed_words(), oracle.seed_words());
+            assert_eq!(world.timing.logic_random.seed_words(), oracle.seed_words());
             admit_challenge_player_fields(&mut world, 0, slots[0].start_position, colors[0])
                 .unwrap();
             let (day, night) = if expected_color == 0 {

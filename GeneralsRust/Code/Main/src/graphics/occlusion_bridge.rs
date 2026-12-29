@@ -335,7 +335,7 @@ pub(crate) fn stage_occluded_player_color_pass(
         roles,
         buildings: Vec::new(),
         selection: EdgeGroup::default(),
-        selection_color: Edge::Selected.selection_color(selected_count, frame.high_contrast),
+        selection_color: Edge::Selected.selection_color(selected_count, frame.scene.high_contrast),
         hover: EdgeGroup::default(),
         units,
         gpu,

@@ -6,8 +6,8 @@ impl generals_sim::object::body_damage::ActiveBodySpecialDamageHostFacts for Obj
     }
 
     fn kill_pilot_rider_change_contain(&mut self) -> bool {
-        self.passengers.is_combat_cycle_transport
-            || self.thing.template.contain_module.kind
+        self.transit.passengers.is_combat_cycle_transport
+            || self.thing.template.transport.contain_module.kind
                 == crate::game_logic::ContainModuleKind::RiderChange
     }
 
@@ -16,7 +16,7 @@ impl generals_sim::object::body_damage::ActiveBodySpecialDamageHostFacts for Obj
     }
 
     fn kill_garrisoned_contain_count(&mut self) -> usize {
-        self.building_data
+        self.work.building_data
             .as_ref()
             .map(|building| building.garrisoned_units.len())
             .unwrap_or(0)
@@ -32,9 +32,9 @@ impl generals_sim::object::body_damage::ActiveBodySpecialDamageHostFacts for Obj
 
     fn subdual_body_facts(&mut self) -> generals_sim::object::body_damage::SubdualBodyFacts {
         generals_sim::object::body_damage::SubdualBodyFacts {
-            subdual_damage_cap: self.subdual_damage_cap,
-            current_subdual_damage: self.subdual_damage,
-            maximum_health: self.health.maximum,
+            subdual_damage_cap: self.active_body_ledger.subdual_damage_cap,
+            current_subdual_damage: self.active_body_ledger.subdual_damage,
+            maximum_health: self.active_body_ledger.health.maximum,
         }
     }
 }
@@ -43,7 +43,7 @@ impl Object {
     pub(super) fn is_host_bridge_member(&self) -> bool {
         self.is_kind_of(KindOf::Bridge)
             || self.is_kind_of(KindOf::BridgeTower)
-            || generals_sim::bridge_behavior::is_bridge_or_tower_template(&self.template_name)
+            || generals_sim::bridge_behavior::is_bridge_or_tower_template(&self.identity.template_name)
     }
 
     /// C++ KeepObjectDie-style husk so rubble spans/towers stay repairable.
@@ -61,7 +61,7 @@ impl Object {
         }
         self.status.keep_as_rubble = true;
         self.status.effectively_dead = true;
-        self.health.current = 0.0;
+        self.active_body_ledger.health.current = 0.0;
         self.refresh_model_condition_bits_with_source(None, frame);
     }
 
@@ -91,15 +91,15 @@ impl Object {
     /// ParticleUplink TrailRemnant, GPSScrambler invisible marker.
     /// ImmortalBody.cpp:31-37 never lets HP drop below 1 (unlike Highlander).
     pub fn uses_immortal_body(&self) -> bool {
-        if self.area_effect.firewall_segment {
+        if self.effects.area_effect.firewall_segment {
             return true;
         }
         // Authored Body subclass owns the floor; name peel is only the
         // fallback for unbound host templates.
-        if let Some(kind) = self.thing.template.body_kind {
+        if let Some(kind) = self.thing.template.body.body_kind {
             return kind == crate::game_logic::thing::BodyKind::Immortal;
         }
-        let n = self.template_name.to_ascii_lowercase();
+        let n = self.identity.template_name.to_ascii_lowercase();
         n.contains("supplywarehouse")
             || n.contains("supply_warehouse")
             || n.contains("supplypile")
@@ -114,17 +114,17 @@ impl Object {
 
     /// C++ InactiveBody templates: FireField / PoisonField / RadiationField.
     pub fn is_inactive_body(&self) -> bool {
-        if let Some(kind) = self.thing.template.body_kind {
+        if let Some(kind) = self.thing.template.body.body_kind {
             return kind == crate::game_logic::thing::BodyKind::Inactive;
         }
-        if self.damage.uses_inactive_body
-            || self.area_effect.inferno_fire_field
-            || self.area_effect.nuke_radiation_field
-            || self.area_effect.anthrax_toxin_field
+        if self.condition.damage.uses_inactive_body
+            || self.effects.area_effect.inferno_fire_field
+            || self.effects.area_effect.nuke_radiation_field
+            || self.effects.area_effect.anthrax_toxin_field
         {
             return true;
         }
-        let n = self.template_name.to_ascii_lowercase();
+        let n = self.identity.template_name.to_ascii_lowercase();
         n.contains("firefield") || n.contains("poisonfield") || n.contains("radiationfield")
     }
 
@@ -140,9 +140,9 @@ impl Object {
         if matches!(
             damage_type,
             crate::game_logic::combat::DamageType::Unresistable
-        ) && !self.damage.inactive_body_die_called
+        ) && !self.condition.damage.inactive_body_die_called
         {
-            self.damage.inactive_body_die_called = true;
+            self.condition.damage.inactive_body_die_called = true;
             self.status.death_type = death_type;
             self.status.destroyed = true;
             self.status.effectively_dead = true;

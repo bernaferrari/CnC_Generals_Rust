@@ -104,7 +104,7 @@ impl Object {
     /// Live active RemoteDemoCharge bond to its planter, read from `mine_data`
     /// — the placement bond, not the generic producer field.
     pub(crate) fn remote_charge_planter(&self) -> Option<ObjectId> {
-        let data = self.mine_data.as_ref()?;
+        let data = self.effects.mine_data.as_ref()?;
         if data.kind == crate::game_logic::host_mines::HostMineKind::RemoteDemoCharge
             && data.is_active()
             && self.is_alive()
@@ -119,7 +119,7 @@ impl Object {
         &self,
     ) -> Option<&std::sync::Arc<[AuthoredCrateCollide]>> {
         self.get_template()
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()?
             .crate_collides()
     }
@@ -203,28 +203,28 @@ impl Object {
     /// C++ LandMineInterface::disarm (safe clear, no splash).
     /// Regenerates pads stay at MIN_HEALTH rubble so AutoHeal can refill.
     pub fn disarm_mine_safe(&mut self) -> bool {
-        if !self.is_disarmable_mine() || self.mine_data.as_ref().is_some_and(|mine| mine.detonated)
+        if !self.is_disarmable_mine() || self.effects.mine_data.as_ref().is_some_and(|mine| mine.detonated)
         {
             return false;
         }
-        let keep_regen = self.mine_data.as_ref().is_some_and(|md| md.regenerates);
+        let keep_regen = self.effects.mine_data.as_ref().is_some_and(|md| md.regenerates);
         if keep_regen {
             use crate::game_logic::host_enum_table_residual::rubble_model_bit;
             use crate::game_logic::host_mines::MINE_MIN_HEALTH;
-            if let Some(md) = self.mine_data.as_mut() {
+            if let Some(md) = self.effects.mine_data.as_mut() {
                 let _ = md.disarm_regenerating_pad();
             }
-            self.internal_change_health(MINE_MIN_HEALTH - self.health.current);
+            self.internal_change_health(MINE_MIN_HEALTH - self.active_body_ledger.health.current);
             self.model_condition_bits |= 1u128 << rubble_model_bit();
             self.set_status_masked(true);
             return false;
         }
-        if let Some(md) = self.mine_data.as_mut() {
+        if let Some(md) = self.effects.mine_data.as_mut() {
             md.detonated = true;
             md.proximity_enabled = false;
             md.detonate_at_frame = None;
         }
-        self.internal_change_health(-self.health.current);
+        self.internal_change_health(-self.active_body_ledger.health.current);
         self.status.destroyed = true;
         true
     }
@@ -233,15 +233,15 @@ impl Object {
     #[inline]
     pub fn is_subdued(&self) -> bool {
         generals_sim::object::body_damage::active_body_is_subdued(
-            self.health.maximum,
-            self.subdual_damage,
+            self.active_body_ledger.health.maximum,
+            self.active_body_ledger.subdual_damage,
         )
     }
 
     /// C++ ActiveBody::canBeSubdued (`SubdualDamageCap > 0`).
     #[inline]
     pub fn can_be_subdued(&self) -> bool {
-        generals_sim::object::body_damage::active_body_can_be_subdued(self.subdual_damage_cap)
+        generals_sim::object::body_damage::active_body_can_be_subdued(self.active_body_ledger.subdual_damage_cap)
     }
 
     /// C++ ActiveBody::internalAddSubdualDamage + onSubdualChange.
@@ -254,17 +254,17 @@ impl Object {
         let decision = generals_sim::object::body_damage::evaluate_subdual_damage(
             amount,
             generals_sim::object::body_damage::SubdualBodyFacts {
-                subdual_damage_cap: self.subdual_damage_cap,
-                current_subdual_damage: self.subdual_damage,
-                maximum_health: self.health.maximum,
+                subdual_damage_cap: self.active_body_ledger.subdual_damage_cap,
+                current_subdual_damage: self.active_body_ledger.subdual_damage,
+                maximum_health: self.active_body_ledger.health.maximum,
             },
         );
         let generals_sim::object::body_damage::SubdualDamageDecision::Apply(plan) = decision else {
             return;
         };
-        self.subdual_damage = plan.new_subdual_damage;
+        self.active_body_ledger.subdual_damage = plan.new_subdual_damage;
         // Heal rate/amount come from INI module data (0 = no auto-heal).
-        self.subdual_heal_countdown = self.subdual_heal_rate_frames;
+        self.active_body_ledger.subdual_heal_countdown = self.active_body_ledger.subdual_heal_rate_frames;
         if plan.subdual_state_changed {
             self.set_disabled_subdued(plan.now_subdued, health_events, audio);
         } else if plan.now_subdued {
@@ -278,26 +278,26 @@ impl Object {
         health_events: &mut crate::game_logic::HostHealthEvents,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) {
-        if self.subdual_damage <= 0.0 {
+        if self.active_body_ledger.subdual_damage <= 0.0 {
             if self.status.disabled_subdued && !self.is_emp_disabled() {
                 // Keep subdued clear if no other disable source.
                 // Only clear subdual-driven disable when subdual healed out.
             }
             return;
         }
-        if self.subdual_heal_rate_frames == 0 || self.subdual_heal_amount <= 0.0 {
+        if self.active_body_ledger.subdual_heal_rate_frames == 0 || self.active_body_ledger.subdual_heal_amount <= 0.0 {
             return;
         }
         // C++ SubdualDamageHelper.cpp:36-40: decrement first, heal on reaching 0.
-        if self.subdual_heal_countdown > 0 {
-            self.subdual_heal_countdown -= 1;
-            if self.subdual_heal_countdown > 0 {
+        if self.active_body_ledger.subdual_heal_countdown > 0 {
+            self.active_body_ledger.subdual_heal_countdown -= 1;
+            if self.active_body_ledger.subdual_heal_countdown > 0 {
                 return;
             }
         }
         let was = self.is_subdued();
-        self.subdual_damage = (self.subdual_damage - self.subdual_heal_amount).max(0.0);
-        self.subdual_heal_countdown = self.subdual_heal_rate_frames;
+        self.active_body_ledger.subdual_damage = (self.active_body_ledger.subdual_damage - self.active_body_ledger.subdual_heal_amount).max(0.0);
+        self.active_body_ledger.subdual_heal_countdown = self.active_body_ledger.subdual_heal_rate_frames;
         let now = self.is_subdued();
         if was && !now {
             self.set_disabled_subdued(false, health_events, audio);
@@ -330,8 +330,8 @@ impl Object {
             // C++ orderAllPassengersToIdle: drop attack / move orders.
             self.status.attacking = false;
             self.set_status_force_attack(false);
-            self.target = None;
-            self.target_location = None;
+            self.targeting.target = None;
+            self.targeting.target_location = None;
             // Structures do not move; stop any residual production-related AI.
             if !self.is_kind_of(KindOf::Structure) {
                 self.set_status_moving(false);
@@ -394,8 +394,8 @@ impl Object {
         self.status.attacking = false;
         self.set_status_moving(false);
         self.stop_moving(audio);
-        self.target = None;
-        self.target_location = None;
+        self.targeting.target = None;
+        self.targeting.target_location = None;
         self.set_status_force_attack(false);
         // C++ TheGameLogic->deselectObject(obj, PLAYERMASK_ALL, TRUE).
         self.deselect();
@@ -408,7 +408,7 @@ impl Object {
 
     pub(in crate::game_logic) fn reset_unmanned_veterancy_and_healing(&mut self, frame: u32) {
         self.set_rider_change_veterancy_level_inner(VeterancyLevel::Rookie, None, None, frame);
-        if let Some(heal) = self.healing.default_auto_heal.as_mut() {
+        if let Some(heal) = self.condition.healing.default_auto_heal.as_mut() {
             heal.undo_upgrade();
         }
     }
@@ -493,8 +493,8 @@ impl Object {
         self.status.attacking = false;
         self.set_status_moving(false);
         self.stop_moving(audio);
-        self.target = None;
-        self.target_location = None;
+        self.targeting.target = None;
+        self.targeting.target_location = None;
         self.set_status_force_attack(false);
         self.set_team_and_owner_with_partition_context(
             pilot_team,
@@ -504,7 +504,7 @@ impl Object {
         );
         self.set_private_captured(true);
 
-        let previous = self.experience.level;
+        let previous = self.veterancy.experience.level;
         let merged = merged_recrew_veterancy(previous, pilot_level);
         let transferred = veterancy_rank(merged) > veterancy_rank(previous);
         if transferred {
@@ -550,7 +550,7 @@ impl Object {
         if self.squad.deploy_style.is_some() {
             return;
         }
-        if let Some(metadata) = self.get_template().deploy_style_metadata.as_ref() {
+        if let Some(metadata) = self.get_template().ai.deploy_style_metadata.as_ref() {
             self.squad.deploy_style = Some(
                 crate::game_logic::host_deploy_style::HostDeployStyleData::from_metadata(metadata),
             );
@@ -564,7 +564,7 @@ impl Object {
         }
         if let Some(data) =
             crate::game_logic::host_tensile_formation::HostTensileFormationData::for_template(
-                &self.template_name,
+                &self.identity.template_name,
             )
         {
             self.squad.tensile_formation = Some(Box::new(data));
@@ -572,8 +572,8 @@ impl Object {
     }
 
     pub fn install_fire_spread_if_needed(&mut self) {
-        if self.damage.fire_spread.is_none() {
-            self.damage.fire_spread =
+        if self.condition.damage.fire_spread.is_none() {
+            self.condition.damage.fire_spread =
                 crate::game_logic::host_fire_spread::fire_spread_from_authored(
                     self.get_template(),
                 ).map(Box::new);
@@ -582,16 +582,16 @@ impl Object {
 
     /// C++ Object::setShroudRange (ActiveShroudUpgrade).
     pub fn set_shroud_range(&mut self, new_range: f32) {
-        self.vision.shroud_range =
+        self.sensors.vision.shroud_range =
             crate::game_logic::host_active_shroud_upgrade::apply_active_shroud_range(
-                self.vision.shroud_range,
+                self.sensors.vision.shroud_range,
                 new_range,
             );
     }
 
     pub fn install_animation_steering_if_needed(&mut self) {
-        if self.collapse.animation_steering.is_none() {
-            self.collapse.animation_steering =
+        if self.display.collapse.animation_steering.is_none() {
+            self.display.collapse.animation_steering =
                 crate::game_logic::host_animation_steering::authored_animation_steering(
                     self.get_template(),
                 );
@@ -605,73 +605,73 @@ impl Object {
             .get_template()
             .authored_module_data::<FloatUpdateModuleData>("FloatUpdate")
             .map(|data| FloatUpdateState::new(data.enabled));
-        self.collapse.float_update = state;
+        self.display.collapse.float_update = state;
     }
 
     pub(in crate::game_logic) fn install_authored_prone_update(&mut self) {
         use generals_sim::object::prone_update::{ProneUpdateModuleData, ProneUpdateState};
 
-        self.collapse.prone_update = self
+        self.display.collapse.prone_update = self
             .get_template()
             .authored_module_data::<ProneUpdateModuleData>("ProneUpdate")
             .map(|data| ProneUpdateState::new(data.damage_to_frames_ratio));
     }
 
     pub fn install_radius_decal_update_if_needed(&mut self) {
-        if self.appearance.radius_decal_update.is_some() {
+        if self.display.appearance.radius_decal_update.is_some() {
             return;
         }
         if let Some(data) =
             crate::game_logic::host_radius_decal_update::HostRadiusDecalUpdateData::for_template(
-                &self.template_name,
+                &self.identity.template_name,
             )
         {
-            self.appearance.radius_decal_update = Some(Box::new(data));
+            self.display.appearance.radius_decal_update = Some(Box::new(data));
         }
     }
 
     pub fn install_spectre_gunship_deployment_if_needed(&mut self) {
-        if self.powers.spectre_gunship_deployment.is_some() {
+        if self.abilities.powers.spectre_gunship_deployment.is_some() {
             return;
         }
         if let Some(data) =
             crate::game_logic::host_spectre_gunship_deployment::HostSpectreGunshipDeploymentData::for_template(
-                &self.template_name,
+                &self.identity.template_name,
             )
         {
-            self.powers.spectre_gunship_deployment = Some(Box::new(data));
+            self.abilities.powers.spectre_gunship_deployment = Some(Box::new(data));
         }
     }
 
     pub fn install_spectre_gunship_update_if_needed(&mut self) {
-        if self.powers.spectre_gunship_update.is_some() {
+        if self.abilities.powers.spectre_gunship_update.is_some() {
             return;
         }
         if let Some(data) =
             crate::game_logic::host_spectre_gunship_update::HostSpectreGunshipUpdateData::for_template(
-                &self.template_name,
+                &self.identity.template_name,
             )
         {
-            self.powers.spectre_gunship_update = Some(Box::new(data));
+            self.abilities.powers.spectre_gunship_update = Some(Box::new(data));
         }
     }
 
     pub fn install_smart_bomb_target_homing_if_needed(&mut self) {
-        if self.flights.smart_bomb_target_homing.is_some() {
+        if self.aircraft.flights.smart_bomb_target_homing.is_some() {
             return;
         }
         if let Some(data) =
             crate::game_logic::host_smart_bomb_target_homing::HostSmartBombTargetHomingData::for_template(
-                &self.template_name,
+                &self.identity.template_name,
             )
         {
-            self.flights.smart_bomb_target_homing = Some(data);
+            self.aircraft.flights.smart_bomb_target_homing = Some(data);
         }
     }
 
     pub fn set_smart_bomb_target(&mut self, target: glam::Vec3) -> bool {
         self.install_smart_bomb_target_homing_if_needed();
-        self.flights.smart_bomb_target_homing
+        self.aircraft.flights.smart_bomb_target_homing
             .as_mut()
             .map(|h| h.set_target_position(target))
             .unwrap_or(false)
@@ -680,7 +680,7 @@ impl Object {
     pub fn create_delivery_radius_decal(&mut self, pos: glam::Vec3, frame: u32) -> bool {
         let radius =
             crate::game_logic::host_radius_decal_update::default_delivery_decal_radius_for_template(
-                &self.template_name,
+                &self.identity.template_name,
             );
         self.create_delivery_radius_decal_with_radius(pos, frame, radius)
     }
@@ -739,7 +739,7 @@ impl Object {
             radius
         } else {
             crate::game_logic::host_radius_decal_update::default_delivery_decal_radius_for_template(
-                &self.template_name,
+                &self.identity.template_name,
             )
         };
         self.install_radius_decal_update_if_needed();
@@ -750,11 +750,11 @@ impl Object {
             Some(crate::game_logic::host_deliver_payload::CargoPayload::Anthrax(_))
         );
         let rd = self
-            .appearance.radius_decal_update
+            .display.appearance.radius_decal_update
             .get_or_insert_with(Default::default);
         let tmpl =
             crate::game_logic::host_radius_decal_update::default_delivery_decal_template_for_host(
-                &self.template_name,
+                &self.identity.template_name,
             );
         (
             rd,
@@ -767,7 +767,7 @@ impl Object {
 
     /// C++ HeadOffMapState::onEnter killDeliveryDecal.
     pub fn kill_delivery_radius_decal(&mut self) {
-        if let Some(rd) = self.appearance.radius_decal_update.as_mut() {
+        if let Some(rd) = self.display.appearance.radius_decal_update.as_mut() {
             rd.kill_radius_decal();
         }
         self.status.attacking = false;
@@ -776,40 +776,40 @@ impl Object {
     /// C++ ModuleFactory constructs BaseRegenerateUpdate only when the
     /// template authors the module (empty INI body); no KindOf or name peel.
     pub fn install_base_regenerate_if_needed(&mut self) {
-        if self.healing.base_regenerate.is_some() {
+        if self.condition.healing.base_regenerate.is_some() {
             return;
         }
         if self
             .get_template()
             .authors_behavior_module("BaseRegenerateUpdate")
         {
-            self.healing.base_regenerate =
+            self.condition.healing.base_regenerate =
                 Some(crate::game_logic::host_base_regenerate::HostBaseRegenerateData::new());
         }
     }
 
     pub fn install_default_auto_heal_if_needed(&mut self) {
-        if self.healing.default_auto_heal.is_some() {
+        if self.condition.healing.default_auto_heal.is_some() {
             return;
         }
         if let Some(data) =
             crate::game_logic::host_heal::HostDefaultAutoHealData::for_trainable_template(
-                &self.template_name,
+                &self.identity.template_name,
                 self.is_trainable(),
             )
         {
-            self.healing.default_auto_heal = Some(data);
+            self.condition.healing.default_auto_heal = Some(data);
         }
     }
 
     pub fn notify_base_regenerate_damage(&mut self, current_frame: u32, is_healing: bool) {
-        if let Some(br) = self.healing.base_regenerate.as_mut() {
+        if let Some(br) = self.condition.healing.base_regenerate.as_mut() {
             br.on_damage(current_frame, is_healing);
         }
     }
 
     pub fn has_fire_spread(&self) -> bool {
-        self.damage.fire_spread.is_some()
+        self.condition.damage.fire_spread.is_some()
     }
 
     pub(in crate::game_logic) fn try_ignite_fire_spread_with_body_fx(
@@ -818,7 +818,7 @@ impl Object {
         body_fx: &mut crate::game_logic::object::BodyStateFxReceiver<'_>,
     ) -> bool {
         let can_ignite = self
-            .damage.fire_spread
+            .condition.damage.fire_spread
             .as_ref()
             .is_some_and(|fire| fire.would_ignite());
         if !can_ignite {
@@ -835,12 +835,12 @@ impl Object {
 
     /// Health fraction for BODY_DAMAGED residual gate.
     pub fn health_fraction(&self) -> f32 {
-        let max_h = if self.health.maximum > 0.0 {
-            self.health.maximum
+        let max_h = if self.active_body_ledger.health.maximum > 0.0 {
+            self.active_body_ledger.health.maximum
         } else {
-            self.max_health.max(1.0)
+            self.active_body_ledger.max_health.max(1.0)
         };
-        (self.health.current / max_h).clamp(0.0, 1.0)
+        (self.active_body_ledger.health.current / max_h).clamp(0.0, 1.0)
     }
 
     /// True when DeployStyle residual allows firing this frame.
@@ -883,13 +883,13 @@ impl Object {
     }
 
     pub fn flash_as_selected(&mut self) {
-        self.appearance.selection_flash
+        self.display.appearance.selection_flash
             .flash(crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES);
     }
 
     /// C++ `Drawable::flashAsSelected(&color)` — explicit envelope RGB (already saturated).
     pub fn flash_as_selected_with_color(&mut self, color: [f32; 3]) {
-        self.appearance.selection_flash.flash_with_color(
+        self.display.appearance.selection_flash.flash_with_color(
             crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES,
             color,
         );
@@ -897,13 +897,13 @@ impl Object {
 
     /// True while selection flash envelope residual is active.
     pub fn is_selection_flashing(&self) -> bool {
-        self.appearance.selection_flash.is_flashing()
+        self.display.appearance.selection_flash.is_flashing()
     }
 
     /// Tick selection flash residual once per logic frame.
     #[inline]
     pub fn tick_selection_flash(&mut self) {
-        self.appearance.selection_flash.tick();
+        self.display.appearance.selection_flash.tick();
     }
 
     #[cfg(test)]
@@ -941,8 +941,8 @@ impl Object {
         self.set_status_attacking(false);
         self.set_status_moving(false);
         self.stop_moving(audio);
-        self.target = None;
-        self.target_location = None;
+        self.targeting.target = None;
+        self.targeting.target_location = None;
         self.set_status_force_attack(false);
         true
     }
@@ -1107,9 +1107,9 @@ impl Object {
     }
 
     pub(in crate::game_logic) fn pause_authored_powers_for_disable(&mut self, pause: bool) {
-        for module in &self.thing.template.special_power_modules {
+        for module in &self.thing.template.powers.special_power_modules {
             let state = self
-                .special_powers.authored_special_power_timers
+                .abilities.special_powers.authored_special_power_timers
                 .entry(module.source_index)
                 .or_default();
             if pause {
@@ -1188,9 +1188,9 @@ impl Object {
     /// Energy edge, even if another module has given this object a bonus.
     pub(in crate::game_logic) fn producer_energy_on_disabled_edge(&self) -> Option<i32> {
         self.get_template()
-            .energy_production
+            .power_plant.energy_production
             .filter(|&base| base > 0)
-            .map(|_| self.production.power_provided)
+            .map(|_| self.work.production.power_provided)
             .filter(|&delta| delta != 0)
     }
 
@@ -1202,7 +1202,7 @@ impl Object {
         // Older compound setters also announce this edge after the canonical
         // status setter. Preserve one callback per actual aggregate transition.
         if self
-            .upgrades.applied_modules.pending_radar_disabled_edges
+            .armament.upgrades.applied_modules.pending_radar_disabled_edges
             .last()
             .is_some_and(|edge| edge.becoming_disabled == becoming_disabled)
         {
@@ -1213,18 +1213,18 @@ impl Object {
 
     /// A dispatched Object::onDisabledEdge may repeat after a nested clear.
     pub(in crate::game_logic) fn queue_radar_disabled_callback(&mut self, becoming_disabled: bool) {
-        if let Some(rules) = &self.thing.template.radar_upgrade_rules {
+        if let Some(rules) = &self.thing.template.vision.radar_upgrade_rules {
             for (module_index, rule) in rules.iter().enumerate().take(1) {
                 if self
-                    .upgrades.applied_modules.radar_upgrade_executed
+                    .armament.upgrades.applied_modules.radar_upgrade_executed
                     .get(module_index)
                     .copied()
                     .unwrap_or(false)
                 {
-                    self.upgrades.applied_modules.radar_upgrade_contributors
+                    self.armament.upgrades.applied_modules.radar_upgrade_contributors
                         .resize(rules.len(), Vec::new());
                     if let Some(owner) = self.owner_player_id {
-                        let contributions = &mut self.upgrades.applied_modules.radar_upgrade_contributors[module_index];
+                        let contributions = &mut self.armament.upgrades.applied_modules.radar_upgrade_contributors[module_index];
                         if becoming_disabled {
                             if let Some(position) = contributions.iter().position(|&id| id == owner)
                             {
@@ -1234,7 +1234,7 @@ impl Object {
                             contributions.push(owner);
                         }
                     }
-                    self.upgrades.applied_modules.pending_radar_disabled_edges.push(
+                    self.armament.upgrades.applied_modules.pending_radar_disabled_edges.push(
                         crate::game_logic::host_radar::RadarDisabledEdge {
                             player_id: self.owner_player_id,
                             becoming_disabled,
@@ -1253,7 +1253,7 @@ impl Object {
     pub(crate) fn take_radar_disabled_edges(
         &mut self,
     ) -> Vec<crate::game_logic::host_radar::RadarDisabledEdge> {
-        self.upgrades.applied_modules
+        self.armament.upgrades.applied_modules
             .present_mut()
             .map(|modules| std::mem::take(&mut modules.pending_radar_disabled_edges))
             .unwrap_or_default()
@@ -1341,8 +1341,8 @@ impl Object {
         self.set_status_parachute_open(true);
         // C++ ParachuteContain.cpp:385-386 — opening chute sets CloseEnoughDist 10
         // and CloseEnoughDist3D FALSE.
-        self.navigation.close_enough_dist = Some(10.0);
-        self.navigation.close_enough_dist_3d = false;
+        self.motion.navigation.close_enough_dist = Some(10.0);
+        self.motion.navigation.close_enough_dist_3d = false;
         self.status.parachute_pitch = 0.0;
         self.status.parachute_roll = 0.0;
         self.status.parachute_pitch_rate = parachute_initial_pitch_rate();
@@ -1453,14 +1453,14 @@ mod receiving_ejection_frame_tests {
         let id = ObjectId(74001);
         let mut first = GameLogic::new();
         let mut second = GameLogic::new();
-        first.frame = 41;
-        second.frame = 900;
+        first.timing.frame = 41;
+        second.timing.frame = 900;
         for world in [&mut first, &mut second] {
             world.objects.insert(
                 id,
                 Object::new(ThingTemplate::new("OwnedEjectedPilot"), id, Team::USA),
             );
-            let now = world.frame;
+            let now = world.timing.frame;
             world
                 .objects
                 .get_mut(&id)
@@ -1468,7 +1468,7 @@ mod receiving_ejection_frame_tests {
                 .apply_eject_invulnerable_at(now + 60, now);
         }
         let first_pilot = first.objects.get_mut(&id).unwrap();
-        let first_timer = first_pilot.interactions.defection_helper.as_ref().unwrap();
+        let first_timer = first_pilot.abilities.interactions.defection_helper.as_ref().unwrap();
         assert_eq!(
             (first_timer.detection_start, first_timer.detection_end),
             (41, 101)
@@ -1479,7 +1479,7 @@ mod receiving_ejection_frame_tests {
         first_pilot.tick_eject_invulnerable(101);
         assert!(!first_pilot.is_eject_invulnerable());
         let second_pilot = second.objects.get(&id).unwrap();
-        let second_timer = second_pilot.interactions.defection_helper.as_ref().unwrap();
+        let second_timer = second_pilot.abilities.interactions.defection_helper.as_ref().unwrap();
         assert_eq!(
             (second_timer.detection_start, second_timer.detection_end),
             (900, 960)

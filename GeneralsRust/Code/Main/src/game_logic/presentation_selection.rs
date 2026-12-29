@@ -69,7 +69,7 @@ mod tests {
         t.set_health(100.0);
         t.add_kind_of(KindOf::Infantry);
         t.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("UiSelRanger215".into(), t);
+        logic.definitions.templates.insert("UiSelRanger215".into(), t);
         let id = logic
             .create_object("UiSelRanger215", Team::USA, Vec3::new(3.0, 0.0, 4.0))
             .expect("create");

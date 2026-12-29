@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 /// Validate construction-critical turret data without publishing an object.
 pub(super) fn validate_turret_source(world: &GameLogic, name: &str) -> SaveLoadResult<()> {
-    let Some(content) = &world.object_content.receiving_module_content else {
+    let Some(content) = &world.definitions.object_content.receiving_module_content else {
         return Ok(());
     };
     let plan = content.admitted_template(name).ok_or_else(|| {
@@ -26,8 +26,8 @@ pub(super) fn resolve<'a>(
     world: &'a GameLogic,
     name: &str,
 ) -> SaveLoadResult<Option<Cow<'a, ThingTemplate>>> {
-    let Some(content) = &world.object_content.receiving_module_content else {
-        return Ok(world.templates.get(name).map(Cow::Borrowed));
+    let Some(content) = &world.definitions.object_content.receiving_module_content else {
+        return Ok(world.definitions.templates.get(name).map(Cow::Borrowed));
     };
     let missing = || {
         SaveLoadError::Corrupted(format!(
@@ -36,13 +36,13 @@ pub(super) fn resolve<'a>(
     };
     let plan = content.admitted_template(name).ok_or_else(missing)?;
     let definition = world
-        .object_content.receiving_object_definitions
+        .definitions.object_content.receiving_object_definitions
         .as_ref()
         .and_then(|definitions| definitions.get(name))
         .ok_or_else(missing)?;
-    if let Some(template) = world.templates.get(name).filter(|template| {
+    if let Some(template) = world.definitions.templates.get(name).filter(|template| {
         template
-            .receiving_object_definition
+            .modules.receiving_object_definition
             .as_ref()
             .is_some_and(|existing| std::sync::Arc::ptr_eq(existing, definition))
     }) {
@@ -53,11 +53,11 @@ pub(super) fn resolve<'a>(
         definition,
         definition.get_primary_texture(),
         Some(content),
-        world.combat_rules.locomotor_definitions.receiving(),
+        world.rules.combat_rules.locomotor_definitions.receiving(),
     )
     .map_err(SaveLoadError::Corrupted)?;
-    template.receiving_object_definition = Some(std::sync::Arc::clone(definition));
-    template.receiving_client_template =
+    template.modules.receiving_object_definition = Some(std::sync::Arc::clone(definition));
+    template.draw.receiving_client_template =
         Some(crate::game_logic::thing::ReceivingClientTemplate::new(plan));
     Ok(Some(Cow::Owned(template)))
 }

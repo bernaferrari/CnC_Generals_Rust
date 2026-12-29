@@ -170,10 +170,10 @@ fn science_hide_and_disable_gate_purchase() {
             player.science_purchase_points = 5;
             assert!(player.set_science_availability("SCIENCE_DaisyCutter", "Hidden"));
             assert!(player.is_science_hidden("SCIENCE_DaisyCutter"));
-            world.players.insert(0, player);
+            world.roster.players.insert(0, player);
             assert!(!world.player_can_purchase_science(0, "SCIENCE_DaisyCutter"));
             assert!(!world.attempt_player_science_purchase(0, "SCIENCE_DaisyCutter"));
-            let player = world.players.get_mut(&0).unwrap();
+            let player = world.roster.players.get_mut(&0).unwrap();
             assert!(player.set_science_availability("SCIENCE_DaisyCutter", "Available"));
             assert!(!player.is_science_hidden("SCIENCE_DaisyCutter"));
             assert!(player.set_science_availability("SCIENCE_DaisyCutter", "Disabled"));
@@ -197,7 +197,7 @@ fn handicap_multiplies_live_build_cost_and_time() {
             logic.add_player(p);
             let mut factory = ThingTemplate::new("WarFactory");
             factory.add_kind_of(KindOf::Structure);
-            logic.templates.insert("WarFactory".into(), factory);
+            logic.definitions.templates.insert("WarFactory".into(), factory);
             assert_eq!(
                 logic.modified_build_cost_supplies(0, "WarFactory", 1000),
                 750
@@ -227,7 +227,7 @@ fn live_build_cost_preserves_cpp_rounding_before_handicap() {
             let mut template = ThingTemplate::new("ExactRoundingVehicle");
             template.add_kind_of(KindOf::Vehicle);
             logic
-                .templates
+                .definitions.templates
                 .insert("ExactRoundingVehicle".into(), template);
 
             // Compiled ThingTemplate.cpp yields (100 * 0.9) * 0.9 = 81.

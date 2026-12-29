@@ -149,7 +149,7 @@ fn follow_identity_validation_missing_target_and_peer_are_bounded() {
 fn saved_owner_with_active_follow_path() -> crate::game_logic::GameLogic {
     use super::super::waypoint::{Point, WaypointMotion};
     let mut world = crate::game_logic::GameLogic::new();
-    let view = &mut world.session_view;
+    let view = &mut world.view.session_view;
     view.target = Vec3::new(3., 2., -7.);
     view.camera.camera_yaw_radians = 0.75;
     view.camera.camera_follow_factor = 0.25;
@@ -190,21 +190,21 @@ fn invalid_tether_threshold_rejects_before_mutating_saved_owner() {
         let before = world.capture_camera_continuation().unwrap();
         let facts = FollowTargetFacts {
             id: crate::game_logic::ObjectId(42),
-            position: world.session_view.target,
+            position: world.view.session_view.target,
             airborne_orientation: None,
         };
         assert_eq!(
             world
-                .session_view
+                .view.session_view
                 .admit_camera_follow(Some(facts.id), Some(facts), cell, true),
             Err("invalid tether partition threshold"),
             "cell bits {:08x}",
             cell.to_bits(),
         );
         assert_eq!(before, world.capture_camera_continuation().unwrap());
-        assert!(world.session_view.scripted.motion.active);
-        assert!(world.session_view.scripted.path_arrived);
-        assert!(!world.session_view.camera.camera_follow_snap_immediate);
+        assert!(world.view.session_view.scripted.motion.active);
+        assert!(world.view.session_view.scripted.path_arrived);
+        assert!(!world.view.session_view.camera.camera_follow_snap_immediate);
         assert_eq!(peer_before, peer.capture_camera_continuation().unwrap());
     }
 }
@@ -213,28 +213,28 @@ fn invalid_tether_threshold_rejects_before_mutating_saved_owner() {
 fn snap_and_ordinary_follow_do_not_observe_unused_tether_threshold() {
     for cell in [0., f32::from_bits(1), f32::MAX, f32::INFINITY, f32::NAN] {
         let mut snap = saved_owner_with_active_follow_path();
-        snap.session_view.camera.camera_follow_snap_immediate = true;
+        snap.view.session_view.camera.camera_follow_snap_immediate = true;
         let facts = FollowTargetFacts {
             id: crate::game_logic::ObjectId(42),
             position: Vec3::new(83., 37., 73.),
             airborne_orientation: None,
         };
         assert_eq!(
-            snap.session_view
+            snap.view.session_view
                 .admit_camera_follow(Some(facts.id), Some(facts), cell, true),
             Ok(FollowAdmission::Followed),
         );
-        assert_eq!(snap.session_view.target, Vec3::new(83., 2., 73.));
-        assert!(!snap.session_view.camera.camera_follow_snap_immediate);
+        assert_eq!(snap.view.session_view.target, Vec3::new(83., 2., 73.));
+        assert!(!snap.view.session_view.camera.camera_follow_snap_immediate);
         let mut follow = saved_owner_with_active_follow_path();
-        follow.session_view.set_camera_follow(Some(facts.id));
+        follow.view.session_view.set_camera_follow(Some(facts.id));
         assert_eq!(
             follow
-                .session_view
+                .view.session_view
                 .admit_camera_follow(Some(facts.id), Some(facts), cell, true),
             Ok(FollowAdmission::Followed),
         );
-        assert_eq!(follow.session_view.target, Vec3::new(27., 2., 17.));
+        assert_eq!(follow.view.session_view.target, Vec3::new(27., 2., 17.));
     }
 }
 
@@ -242,10 +242,10 @@ fn snap_and_ordinary_follow_do_not_observe_unused_tether_threshold() {
 fn finite_follow_inputs_with_overflow_reject_before_mutating_saved_owner() {
     for tether in [false, true] {
         let mut world = saved_owner_with_active_follow_path();
-        world.session_view.target.x = f32::MAX;
+        world.view.session_view.target.x = f32::MAX;
         if !tether {
             world
-                .session_view
+                .view.session_view
                 .set_camera_follow(Some(crate::game_logic::ObjectId(42)));
         }
         let before = world.capture_camera_continuation().unwrap();
@@ -256,7 +256,7 @@ fn finite_follow_inputs_with_overflow_reject_before_mutating_saved_owner() {
         };
         assert_eq!(
             world
-                .session_view
+                .view.session_view
                 .admit_camera_follow(Some(facts.id), Some(facts), 10., true),
             Err("nonfinite camera follow result"),
         );

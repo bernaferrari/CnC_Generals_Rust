@@ -297,7 +297,7 @@ End
     // The two independent worlds intentionally allocate the same numeric id.
     let make_world = || {
         let mut world = GameLogic::new();
-        world.templates.insert(
+        world.definitions.templates.insert(
             "TransitionPlayProbe".into(),
             ThingTemplate::new("TransitionPlayProbe"),
         );
@@ -412,7 +412,7 @@ End
         .objects
         .get(&id_b)
         .expect("world B object")
-        .visual_object_generation;
+        .display.visual_object_generation;
     let replacement =
         crate::game_logic::Object::new(ThingTemplate::new("TransitionPlayProbe"), id_b, Team::USA);
     // A new lifetime follows ordinary old-Object retirement; it never replaces

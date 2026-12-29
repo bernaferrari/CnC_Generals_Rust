@@ -5,12 +5,12 @@ use glam::Vec3;
 impl GameLogic {
     pub(in crate::game_logic) fn uses_authored_parachute_path(&self, id: ObjectId) -> bool {
         self.objects.get(&id).is_some_and(|object| {
-            object.thing().template.contain_module.kind == ContainModuleKind::Parachute
+            object.thing().template.transport.contain_module.kind == ContainModuleKind::Parachute
                 || object
-                    .contained_by
+                    .transit.contained_by
                     .and_then(|parent| self.objects.get(&parent))
                     .is_some_and(|parent| {
-                        parent.thing().template.contain_module.kind == ContainModuleKind::Parachute
+                        parent.thing().template.transport.contain_module.kind == ContainModuleKind::Parachute
                     })
         })
     }
@@ -26,31 +26,31 @@ impl GameLogic {
             return Ok(false);
         };
         if object
-            .contained_by
+            .transit.contained_by
             .and_then(|parent| self.objects.get(&parent))
             .is_some_and(|parent| {
-                parent.thing().template.contain_module.kind == ContainModuleKind::Parachute
+                parent.thing().template.transport.contain_module.kind == ContainModuleKind::Parachute
             })
         {
             return Ok(true);
         }
-        if object.thing().template.contain_module.kind != ContainModuleKind::Parachute {
+        if object.thing().template.transport.contain_module.kind != ContainModuleKind::Parachute {
             return Ok(false);
         }
         let data = object
             .thing()
             .template
-            .contain_module
+            .transport.contain_module
             .parachute
             .clone()
             .ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration("ParachuteContain data missing".into())
             })?;
-        let birth = std::sync::Arc::downgrade(&object.visual_draw_identity_token);
+        let birth = std::sync::Arc::downgrade(&object.display.visual_draw_identity_token);
         let original = |world: &Self| {
             world.objects.get(&id).is_some_and(|object| {
                 birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.visual_draw_identity_token,
+                    &object.display.visual_draw_identity_token,
                 ))
             })
         };
@@ -66,17 +66,17 @@ impl GameLogic {
         }
         // Source captures the first rider once for opening/collision/layer tail;
         // positionContainedObjects below resolves the current roster again.
-        let rider = object.occupants.first().copied();
+        let rider = object.transit.occupants.first().copied();
         let rider_birth = rider
             .and_then(|rider| self.objects.get(&rider))
-            .map(|rider| std::sync::Arc::downgrade(&rider.visual_draw_identity_token));
+            .map(|rider| std::sync::Arc::downgrade(&rider.display.visual_draw_identity_token));
         let original_rider = |world: &Self| {
             rider
                 .zip(rider_birth.as_ref())
                 .filter(|(id, birth)| {
                     world.objects.get(id).is_some_and(|object| {
                         birth.ptr_eq(&std::sync::Arc::downgrade(
-                            &object.visual_draw_identity_token,
+                            &object.display.visual_draw_identity_token,
                         ))
                     })
                 })
@@ -87,7 +87,7 @@ impl GameLogic {
         };
         if object.status.parachute_start_height == 1e10 {
             let position = object.get_position();
-            let ground = self.parachute_raw_ground(position, object.surface.ground_height);
+            let ground = self.parachute_raw_ground(position, object.motion.surface.ground_height);
             let start = if position.y - ground < 2. * data.open_distance {
                 ground + 2. * data.open_distance
             } else {
@@ -113,7 +113,7 @@ impl GameLogic {
                 self.objects
                     .get_mut(&id)
                     .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?
-                    .flights.parachute_attachments
+                    .aircraft.flights.parachute_attachments
                     .as_mut()
                     .ok_or_else(|| {
                         generals_sim::GameLogicError::Configuration(
@@ -126,7 +126,7 @@ impl GameLogic {
                     self.objects
                         .get_mut(&id)
                         .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?
-                        .flights.parachute_attachments
+                        .aircraft.flights.parachute_attachments
                         .as_mut()
                         .ok_or_else(|| {
                             generals_sim::GameLogicError::Configuration(
@@ -145,7 +145,7 @@ impl GameLogic {
                 };
                 if object.has_ai_update_interface() {
                     let landing_override = object.parachute_landing_override();
-                    let has_locomotor = object.locomotor.selected_locomotor_definition.is_some();
+                    let has_locomotor = object.motion.locomotor.selected_locomotor_definition.is_some();
                     let position = object.get_position();
                     let target = if let Some(target) = landing_override {
                         // Source modifies the currently selected FreeFall locomotor,
@@ -172,7 +172,7 @@ impl GameLogic {
             return Ok(true);
         };
         let opened = object.status.parachute_open;
-        let no_collisions = !opened || object.occupants.is_empty();
+        let no_collisions = !opened || object.transit.occupants.is_empty();
         if let Some(object) = self.objects.get_mut(&id) {
             object.set_drawable_hidden(!opened);
             object.set_status_no_collisions(no_collisions);
@@ -194,7 +194,7 @@ impl GameLogic {
             } else {
                 HostLocomotorSetKind::Freefall
             };
-            let requested_kind = if kind == HostLocomotorSetKind::Normal && object.upgrades.locomotor_upgrade
+            let requested_kind = if kind == HostLocomotorSetKind::Normal && object.armament.upgrades.locomotor_upgrade
             {
                 HostLocomotorSetKind::NormalUpgraded
             } else {
@@ -203,7 +203,7 @@ impl GameLogic {
             let requested_exists = object
                 .thing()
                 .template
-                .authored_locomotor_sets
+                .locomotion.authored_locomotor_sets
                 .as_ref()
                 .is_some_and(|sets| sets.iter().any(|row| row.kind == requested_kind));
             // AIUpdate.cpp813: an absent vector returns FALSE and leaves the
@@ -216,7 +216,7 @@ impl GameLogic {
                 object_mut,
                 kind,
                 0,
-                self.combat_rules.locomotor_definitions.receiving(),
+                self.rules.combat_rules.locomotor_definitions.receiving(),
             ) && requested_exists
             {
                 return Err(generals_sim::GameLogicError::Configuration(
@@ -226,13 +226,13 @@ impl GameLogic {
             let Some(object) = self.objects.get(&id) else {
                 return Ok(true);
             };
-            if let Some(definition) = object.locomotor.selected_locomotor_definition {
-                let current_rider = object.occupants.first().copied();
+            if let Some(definition) = object.motion.locomotor.selected_locomotor_definition {
+                let current_rider = object.transit.occupants.first().copied();
                 let altitude_damping = current_rider
                     .and_then(|rider| self.objects.get(&rider))
                     .map(|rider| {
                         let position = rider.get_position();
-                        if position.y - self.parachute_raw_ground(position, rider.surface.ground_height)
+                        if position.y - self.parachute_raw_ground(position, rider.motion.surface.ground_height)
                             <= 20.
                         {
                             data.low_altitude_damping
@@ -252,8 +252,8 @@ impl GameLogic {
                         state.parachute_pitch += state.parachute_pitch_rate;
                         state.parachute_roll += state.parachute_roll_rate;
                         if object.has_parachute_landing_override() {
-                            object.navigation.close_enough_dist = Some(10.);
-                            object.navigation.close_enough_dist_3d = false;
+                            object.motion.navigation.close_enough_dist = Some(10.);
+                            object.motion.navigation.close_enough_dist_3d = false;
                         }
                     }
                 }
@@ -265,7 +265,7 @@ impl GameLogic {
                         .get(&id)
                         .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?;
                     let pivot = object
-                        .flights.parachute_attachments
+                        .aircraft.flights.parachute_attachments
                         .as_ref()
                         .ok_or_else(|| {
                             generals_sim::GameLogicError::Configuration(
@@ -295,7 +295,7 @@ impl GameLogic {
                 if let Some(rider) = self
                     .objects
                     .get(&id)
-                    .and_then(|object| object.occupants.first().copied())
+                    .and_then(|object| object.transit.occupants.first().copied())
                 {
                     if !self.position_parachute_rider_owned(id, rider, effects)? || !original(self)
                     {
@@ -311,11 +311,11 @@ impl GameLogic {
             return Ok(true);
         };
         let position = object.get_position();
-        let ground = self.parachute_raw_ground(position, object.surface.ground_height);
+        let ground = self.parachute_raw_ground(position, object.motion.surface.ground_height);
         let layer = super::super::super::FlightTerrainView {
             grid: &self.pathfinding_system.grid,
-            logical: Some(self.world_services.terrain().as_ref()),
-            terrain: self.terrain.as_ref(),
+            logical: Some(self.services.world_services.terrain().as_ref()),
+            terrain: self.battle.terrain.as_ref(),
         }.highest_layer(position, ground, false);
         self.set_parachute_pathfind_layer_owned(id, layer);
         if let Some(rider) = original_rider(self) {
@@ -324,7 +324,7 @@ impl GameLogic {
         if self
             .objects
             .get(&id)
-            .is_some_and(|object| object.occupants.is_empty())
+            .is_some_and(|object| object.transit.occupants.is_empty())
         {
             let _ = self.apply_owned_kill_with_effects(
                 id,
@@ -341,7 +341,7 @@ impl GameLogic {
         };
         let position = object.get_position();
         if object.is_alive()
-            && object.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+            && object.motion.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
             && self.water_surface_at(position).is_some_and(|water| {
                 self.is_underwater_at(position)
                     && position.y - water < data.kill_when_landing_in_water_slop
@@ -360,8 +360,8 @@ impl GameLogic {
     fn parachute_raw_ground(&self, position: Vec3, fallback: f32) -> f32 {
         super::super::super::FlightTerrainView {
             grid: &self.pathfinding_system.grid,
-            logical: Some(self.world_services.terrain().as_ref()),
-            terrain: self.terrain.as_ref(),
+            logical: Some(self.services.world_services.terrain().as_ref()),
+            terrain: self.battle.terrain.as_ref(),
         }
         .raw_ground(position, fallback)
     }
@@ -394,7 +394,7 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return Ok(());
         };
-        object.passengers.player_who_entered = None;
+        object.transit.passengers.player_who_entered = None;
         let bits = if let Some(local_player_id) =
             effects.view.as_ref().map(|view| view.local_player_id())
         {
@@ -414,7 +414,7 @@ impl GameLogic {
             return Ok(());
         };
         let previous = object
-            .flights.parachute_attachments
+            .aircraft.flights.parachute_attachments
             .as_ref()
             .ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration(
@@ -423,12 +423,12 @@ impl GameLogic {
             })?
             .observed_condition_bits;
         if let Some(bits) = bits.filter(|bits| *bits != previous) {
-            let birth = std::sync::Arc::downgrade(&object.visual_draw_identity_token);
-            for rider in object.occupants.clone() {
+            let birth = std::sync::Arc::downgrade(&object.display.visual_draw_identity_token);
+            for rider in object.transit.occupants.clone() {
                 let Some(child) = self.objects.get(&rider) else {
                     continue;
                 };
-                let child_birth = std::sync::Arc::downgrade(&child.visual_draw_identity_token);
+                let child_birth = std::sync::Arc::downgrade(&child.display.visual_draw_identity_token);
                 let complete = if let Some(firepoint) =
                     self.parachute_bone_matrix(id, "FIREPOINT", 1, effects)?
                 {
@@ -443,7 +443,7 @@ impl GameLogic {
                     };
                     let reaction = rider_obj.prepare_owned_transform_tree_reaction(
                         transform,
-                        self.frame,
+                        self.timing.frame,
                         &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                         trigger_position,
                     );
@@ -454,12 +454,12 @@ impl GameLogic {
                     };
                     let position = parent.get_position();
                     self.set_owned_object_position_with_effects(
-                        rider, position, self.frame, effects,
+                        rider, position, self.timing.frame, effects,
                     )
                 };
                 if !self.objects.get(&id).is_some_and(|object| {
                     birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &object.visual_draw_identity_token,
+                        &object.display.visual_draw_identity_token,
                     ))
                 }) {
                     return Ok(());
@@ -467,7 +467,7 @@ impl GameLogic {
                 if !complete
                     || !self.objects.get(&rider).is_some_and(|object| {
                         child_birth.ptr_eq(&std::sync::Arc::downgrade(
-                            &object.visual_draw_identity_token,
+                            &object.display.visual_draw_identity_token,
                         ))
                     })
                 {
@@ -477,7 +477,7 @@ impl GameLogic {
             self.objects
                 .get_mut(&id)
                 .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?
-                .flights.parachute_attachments
+                .aircraft.flights.parachute_attachments
                 .as_mut()
                 .ok_or_else(|| {
                     generals_sim::GameLogicError::Configuration(

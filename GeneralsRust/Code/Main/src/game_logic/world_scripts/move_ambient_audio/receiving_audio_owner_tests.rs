@@ -16,13 +16,13 @@ fn world(audio: &str) -> GameLogic {
     .unwrap();
     let mut world = GameLogic::new();
     world.admit_receiving_module_content(content).unwrap();
-    assert!(world.templates[NAME].receiving_client_template.is_some());
+    assert!(world.definitions.templates[NAME].draw.receiving_client_template.is_some());
     world
 }
 fn spawn(world: &mut GameLogic) -> ObjectId {
     let id = world.create_object(NAME, Team::USA, Vec3::ZERO).unwrap();
     assert!(
-        world.host_object(id).unwrap().sounds.ambient_audio.is_none(),
+        world.host_object(id).unwrap().display.sounds.ambient_audio.is_none(),
         "headless birth must not duplicate native Drawable constructor audio"
     );
     assert!(world.enable_owned_object_sound(id, true));
@@ -73,7 +73,7 @@ fn receiving_silence_and_same_id_peer_never_acquire_foreign_move_or_ambient() {
             );
             let a = spawn(&mut silent);
             assert_eq!(
-                silent.host_object(a).unwrap().sounds.ambient_audio,
+                silent.host_object(a).unwrap().display.sounds.ambient_audio,
                 None,
                 "receiving NoSound must not fall through to foreign template"
             );
@@ -92,14 +92,14 @@ fn receiving_silence_and_same_id_peer_never_acquire_foreign_move_or_ambient() {
                 BodyDamageType::ReallyDamaged,
                 BodyDamageType::Rubble,
             ] {
-                silent.objects.get_mut(&a).unwrap().body_damage_state = state;
+                silent.objects.get_mut(&a).unwrap().active_body_ledger.body_damage_state = state;
                 silent.start_ambient_sound(a);
                 silent.start_move_sound(a);
                 assert_cues(&mut silent, a, &[]);
             }
             drop(held);
             peer.reset();
-            assert_eq!(silent.host_object(a).unwrap().sounds.ambient_audio, None);
+            assert_eq!(silent.host_object(a).unwrap().display.sounds.ambient_audio, None);
             let c = spawn(&mut peer);
             assert_eq!(c, b);
             assert_cues(&mut peer, c, &[("PeerAmbient", true)]);
@@ -128,11 +128,11 @@ fn receiving_damage_fallbacks_use_effective_owner_not_foreign_slots() {
             ));
             assert_cues(&mut world, id, &[("OwnLoop", true)]);
             assert_eq!(
-                world.host_object(id).unwrap().sounds.move_loop_audio.as_deref(),
+                world.host_object(id).unwrap().display.sounds.move_loop_audio.as_deref(),
                 Some("OwnLoop")
             );
             let held = game_engine::common::thing::get_thing_factory().unwrap();
-            world.objects.get_mut(&id).unwrap().body_damage_state =
+            world.objects.get_mut(&id).unwrap().active_body_ledger.body_damage_state =
                 BodyDamageType::ReallyDamaged;
             world.start_move_sound(id);
             assert_cues(&mut world, id, &[("OwnDamageLoop", true)]);
@@ -141,11 +141,11 @@ fn receiving_damage_fallbacks_use_effective_owner_not_foreign_slots() {
             world.stop_ambient_sound(id);
             world.start_ambient_sound(id);
             assert_cues(&mut world, id, &[("OwnAmbient", true)]);
-            world.objects.get_mut(&id).unwrap().body_damage_state = BodyDamageType::Rubble;
+            world.objects.get_mut(&id).unwrap().active_body_ledger.body_damage_state = BodyDamageType::Rubble;
             world.start_ambient_sound(id);
             assert_cues(&mut world, id, &[]);
             assert_eq!(
-                world.host_object(id).unwrap().sounds.ambient_audio,
+                world.host_object(id).unwrap().display.sounds.ambient_audio,
                 None,
                 "C++ rubble never falls back to pristine ambient"
             );
@@ -175,7 +175,7 @@ fn receiving_retry_borrows_exact_audio_manager_for_same_id_and_event_name() {
     assert_eq!(a, b);
     // Actual receiving cue admission, without publishing an audio manager or
     // parsing any global audio definitions. Birth remains ambient-inactive.
-    assert!(first.host_object(a).unwrap().sounds.ambient_audio.is_none());
+    assert!(first.host_object(a).unwrap().display.sounds.ambient_audio.is_none());
     first.start_ambient_sound(a);
     peer.start_ambient_sound(b);
     assert_cues(&mut first, a, &[("BorrowedSameName", true)]);
@@ -193,16 +193,16 @@ fn receiving_retry_borrows_exact_audio_manager_for_same_id_and_event_name() {
         loop_count: 1,
         ..Default::default()
     });
-    first.frame = 100;
-    peer.frame = 100;
+    first.timing.frame = 100;
+    peer.timing.frame = 100;
     first.retry_dropped_ambient_sounds_with_audio(Some(&audio));
     assert_cues(&mut first, a, &[("BorrowedSameName", true)]);
     peer.retry_dropped_ambient_sounds_with_audio(Some(&peer_audio));
     assert_cues(&mut peer, b, &[]);
-    first.frame = 129;
+    first.timing.frame = 129;
     first.retry_dropped_ambient_sounds_with_audio(Some(&audio));
     assert_cues(&mut first, a, &[]);
-    first.frame = 130;
+    first.timing.frame = 130;
     first.retry_dropped_ambient_sounds_with_audio(Some(&audio));
     assert_cues(&mut first, a, &[("BorrowedSameName", true)]);
     peer.retry_dropped_ambient_sounds_with_audio(Some(&peer_audio));
@@ -246,8 +246,8 @@ fn live_retry_uses_the_receiving_audio_observation_for_same_id_peers() {
     assert_eq!(id, spawn(&mut peer));
     assert_cues(&mut receiving, id, &[("SharedReceivingLoop", true)]);
     assert_cues(&mut peer, id, &[("SharedReceivingLoop", true)]);
-    receiving.frame = 100;
-    peer.frame = 100;
+    receiving.timing.frame = 100;
+    peer.timing.frame = 100;
 
     let mut receiving_audio = Observation {
         available: true,
@@ -280,7 +280,7 @@ fn live_retry_uses_the_receiving_audio_observation_for_same_id_peers() {
     let unavailable_id = spawn(&mut unavailable);
     assert_eq!(unavailable_id, id);
     assert_cues(&mut unavailable, id, &[("SharedReceivingLoop", true)]);
-    unavailable.frame = 100;
+    unavailable.timing.frame = 100;
     assert!(
         unavailable
             .process_audio_events_with_receiving_audio(None, None)

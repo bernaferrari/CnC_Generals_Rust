@@ -722,7 +722,7 @@ End
             HELLFIRE_DRONE_TEMPLATE,
         ] {
             assert!(
-                logic.templates[name].slaved_update_metadata.is_some(),
+                logic.definitions.templates[name].ai.slaved_update_metadata.is_some(),
                 "{name} has actual authored SlavedUpdate"
             );
         }
@@ -748,21 +748,21 @@ End
     #[test]
     fn receiving_drone_rebuilds_missing_or_stale_host_projection_from_owner() {
         let (mut logic, mid) = receiving_drone_world();
-        logic.templates.remove(SCOUT_DRONE_TEMPLATE);
+        logic.definitions.templates.remove(SCOUT_DRONE_TEMPLATE);
         let scout = logic
             .attach_slave_drone(mid, SlaveDroneKind::Scout)
             .expect("missing host projection resolves from receiving owner");
-        assert!(logic.objects[&scout].thing().template.slaved_update_metadata.is_some());
+        assert!(logic.objects[&scout].thing().template.ai.slaved_update_metadata.is_some());
 
         let (mut logic, mid) = receiving_drone_world();
-        logic.templates.insert(
+        logic.definitions.templates.insert(
             BATTLE_DRONE_TEMPLATE.to_owned(),
             crate::game_logic::ThingTemplate::new(BATTLE_DRONE_TEMPLATE),
         );
         let battle = logic
             .attach_slave_drone(mid, SlaveDroneKind::Battle)
             .expect("stale host projection resolves from receiving owner");
-        assert!(logic.objects[&battle].thing().template.slaved_update_metadata.is_some());
+        assert!(logic.objects[&battle].thing().template.ai.slaved_update_metadata.is_some());
     }
 
     #[test]
@@ -779,7 +779,7 @@ End
                 .attach_slave_drone(mid, kind)
                 .expect("drone attach");
             assert_eq!(
-                logic.objects[&drone].experience.level,
+                logic.objects[&drone].veterancy.experience.level,
                 VeterancyLevel::Veteran,
                 "{kind:?} must inherit veteran Humvee rank"
             );
@@ -794,7 +794,7 @@ End
             .attach_slave_drone(mid, SlaveDroneKind::Scout)
             .expect("scout attach");
         assert_eq!(
-            logic.objects[&drone].experience.level,
+            logic.objects[&drone].veterancy.experience.level,
             VeterancyLevel::Rookie
         );
         logic
@@ -806,11 +806,11 @@ End
         // gates rank synchronization on m_aggregateHealth, absent from this roster.
         logic.update_with_dt(1.0 / 30.0);
         assert_eq!(
-            logic.objects[&drone].experience.level,
+            logic.objects[&drone].veterancy.experience.level,
             VeterancyLevel::Elite
         );
         assert_eq!(
-            logic.objects[&mid].experience.level,
+            logic.objects[&mid].veterancy.experience.level,
             VeterancyLevel::Rookie,
             "SlavedUpdate has no XP synchronization; SpawnBehavior aggregateHealth owns it"
         );

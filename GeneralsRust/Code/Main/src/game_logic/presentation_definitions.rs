@@ -92,8 +92,8 @@ impl super::GameLogic {
         {
             return Err("Non-finite promotion animation definition".into());
         }
-        self.session_view.definitions = definitions;
-        self.session_view.world_animations.clear();
+        self.view.session_view.definitions = definitions;
+        self.view.session_view.world_animations.clear();
         Ok(())
     }
 }

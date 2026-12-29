@@ -154,7 +154,7 @@ impl GameLogic {
         use crate::game_logic::host_radar_stealth_vision::{
             MINE_STEALTH_OPACITY, is_mine_stealth_kind,
         };
-        let frame = self.frame;
+        let frame = self.timing.frame;
         // Single read pass to snapshot stealth-capable actors, detect whether any
         // authored StealthUpdate or mine exists, collect detectors due to scan
         // on this frame, and check whether local stealth look needs updating.
@@ -171,7 +171,7 @@ impl GameLogic {
             let is_mine = is_mine_stealth_kind(
                 o.is_kind_of(KindOf::Mine),
                 o.is_kind_of(KindOf::DemoTrap),
-                o.mine_data.is_some(),
+                o.effects.mine_data.is_some(),
             );
             if has_stealth_mod {
                 stealth_module_ids.push(id);
@@ -188,19 +188,19 @@ impl GameLogic {
                 stealth_snap.push((id, o.status.stealthed, o.status.detected));
                 has_local_stealth_look = true;
             } else if !has_local_stealth_look
-                && (o.disguise.shown_template.is_some()
-                    || o.disguise.pending_template.is_some()
-                    || o.appearance.camo_stealth_look != 0
+                && (o.sensors.disguise.shown_template.is_some()
+                    || o.sensors.disguise.pending_template.is_some()
+                    || o.display.appearance.camo_stealth_look != 0
                     || o.drawable_is_effectively_hidden()
                     || o.status.masked)
             {
                 has_local_stealth_look = true;
             }
-            if o.detector.enabled
+            if o.sensors.detector.enabled
                 && !o.status.under_construction
                 && !o.status.destroyed
                 && !o.status.sold
-                && o.detector.scan_due(frame)
+                && o.sensors.detector.scan_due(frame)
             {
                 due_detector_ids.push(id);
             }
@@ -221,8 +221,8 @@ impl GameLogic {
                 obj.apply_mine_innate_stealth();
             } else {
                 obj.apply_mine_no_attack_from_ai();
-                if (obj.appearance.camo_friendly_opacity - MINE_STEALTH_OPACITY).abs() > 1e-4 {
-                    obj.appearance.camo_friendly_opacity = MINE_STEALTH_OPACITY;
+                if (obj.display.appearance.camo_friendly_opacity - MINE_STEALTH_OPACITY).abs() > 1e-4 {
+                    obj.display.appearance.camo_friendly_opacity = MINE_STEALTH_OPACITY;
                 }
             }
         }
@@ -255,7 +255,7 @@ impl GameLogic {
             let Some(o) = self.objects.get(&id) else {
                 continue;
             };
-            if !(o.detector.enabled
+            if !(o.sensors.detector.enabled
                 && o.is_alive()
                 && !o.status.under_construction
                 && !o.status.destroyed
@@ -270,18 +270,18 @@ impl GameLogic {
             if range <= 0.0 {
                 continue;
             }
-            if !o.detector.scan_due(frame) {
+            if !o.sensors.detector.scan_due(frame) {
                 continue;
             }
             // C++ StealthDetectorUpdate.cpp:139-166 — contained detectors
             // sleep unless CanDetectWhileGarrisoned / CanDetectWhileTransported.
             if o.is_contained() {
                 let garrisonable = o
-                    .contained_by
+                    .transit.contained_by
                     .and_then(|cid| self.objects.get(&cid))
                     .map(|c| {
-                        c.thing().template.garrison_contain_max.is_some()
-                            || (c.is_kind_of(KindOf::Structure) && c.building_data.is_some())
+                        c.thing().template.transport.garrison_contain_max.is_some()
+                            || (c.is_kind_of(KindOf::Structure) && c.work.building_data.is_some())
                     })
                     .unwrap_or(false);
                 // C++ StealthDetectorUpdate.cpp:147-160 reads the authored
@@ -302,8 +302,8 @@ impl GameLogic {
                 }
             }
             let flags = DetFlags {
-                extra_required: o.detector.required_kinds,
-                extra_forbidden: o.detector.forbidden_kinds,
+                extra_required: o.sensors.detector.required_kinds,
+                extra_forbidden: o.sensors.detector.forbidden_kinds,
             };
             detectors.push((
                 id,
@@ -312,7 +312,7 @@ impl GameLogic {
                 o.get_position(),
                 range,
                 flags,
-                o.detector.rate_frames,
+                o.sensors.detector.rate_frames,
                 o.status.off_map,
             ));
             scanned_detector_ids.push(id);
@@ -322,7 +322,7 @@ impl GameLogic {
         // this tick (C++ returns UPDATE_SLEEP(m_updateRate) after each wake).
         for det_id in &scanned_detector_ids {
             if self.objects.get_mut(det_id)
-                .is_some_and(|obj| obj.detector.complete_scan(frame))
+                .is_some_and(|obj| obj.sensors.detector.complete_scan(frame))
             {
                 #[cfg(test)] {
                 self.observations.combat.stealth_detector_rate_scans =
@@ -424,7 +424,7 @@ impl GameLogic {
                 // Residual bookkeeping: count reveals by drone detector kinds
                 // (declared counters were never incremented anywhere).
                 for det_id in &spotting_detectors {
-                    match self.objects.get(det_id).map(|d| d.template_name.as_str()) {
+                    match self.objects.get(det_id).map(|d| d.identity.template_name.as_str()) {
                         Some(name)
                             if crate::game_logic::host_sentry_drone::is_sentry_drone_template(name) =>
                         {
@@ -685,14 +685,14 @@ impl GameLogic {
         }
         // C++ Object::getShroudedStatus (Object.cpp:1778-1788): ALWAYS_VISIBLE
         // or no PartitionData (garrisoned) → CLEAR.
-        if obj.get_template().always_visible || obj.contained_by.is_some() {
+        if obj.get_template().vision.always_visible || obj.transit.contained_by.is_some() {
             return true;
         }
         let Some(local) = self.local_player_id() else {
             return true;
         };
         let status = self
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .ok()
@@ -741,7 +741,7 @@ impl GameLogic {
         use crate::game_logic::host_upgrades::calc_stealthed_status_for_player;
         let local = self.local_player_id();
         let local_inactive = local
-            .and_then(|id| self.players.get(&id))
+            .and_then(|id| self.roster.players.get(&id))
             .map(|p| !p.is_alive)
             .unwrap_or(true);
         let mut ids: Vec<ObjectId> = Vec::new();
@@ -753,9 +753,9 @@ impl GameLogic {
             // objects: hint=false, look=None(0), look_changed=false, deselection=no-op.
             if !o.status.stealthed
                 && !o.status.disguised
-                && o.disguise.shown_template.is_none()
-                && o.disguise.pending_template.is_none()
-                && o.appearance.camo_stealth_look == 0
+                && o.sensors.disguise.shown_template.is_none()
+                && o.sensors.disguise.pending_template.is_none()
+                && o.display.appearance.camo_stealth_look == 0
                 && !o.drawable_is_effectively_hidden()
                 && !o.status.masked
                 && o.stealth_update_data().is_none()
@@ -792,8 +792,8 @@ impl GameLogic {
             // disguiseAsObject, before halfpoint). Host keeps the template in
             // pending until halfpoint, then `status.disguised`.
             let is_disguised = obj.status.disguised
-                || obj.disguise.shown_template.is_some()
-                || obj.disguise.pending_template.is_some();
+                || obj.sensors.disguise.shown_template.is_some()
+                || obj.sensors.disguise.pending_template.is_some();
             let look = calc_stealthed_status_for_player(
                 obj.status.stealthed,
                 obj.status.detected,
@@ -807,21 +807,21 @@ impl GameLogic {
                     obj.queue_second_material_pass(1.0);
                 }
                 let look_u8 = look.as_u8();
-                let look_changed = obj.appearance.camo_stealth_look != look_u8;
+                let look_changed = obj.display.appearance.camo_stealth_look != look_u8;
                 if look_changed {
                     obj.queue_changed_stealth_material(look_u8, is_disguised);
-                    obj.appearance.camo_stealth_look = look_u8;
+                    obj.display.appearance.camo_stealth_look = look_u8;
                     obj.update_drawable_hidden_status();
                     // Drawable::setStealthLook dispatches effective hide without a pose change.
                     #[cfg(feature = "game_client")]
                     if obj.drawable_is_effectively_hidden() {
                         _effects.cap_owned_drawable_tracks(
                             obj,
-                            self.world_services.terrain().as_ref(),
+                            self.services.world_services.terrain().as_ref(),
                             || {
                                 Self::live_draw_playback_identity_in_world(
-                                    &self.live_draw_playback_world,
-                                    self.visual_world_epoch,
+                                    &self.view.live_draw_playback_world,
+                                    self.view.visual_world_epoch,
                                     obj,
                                 )
                             },
@@ -855,8 +855,8 @@ impl GameLogic {
         let pos = target.get_position();
         let is_mine = target.is_kind_of(KindOf::Mine)
             || target.is_kind_of(KindOf::DemoTrap)
-            || target.mine_data.is_some()
-            || target.payload.booby_trap_special;
+            || target.effects.mine_data.is_some()
+            || target.effects.payload.booby_trap_special;
         let loc = Coord3D {
             x: pos.x,
             y: pos.z,
@@ -897,7 +897,7 @@ impl GameLogic {
                 .radar_mut()
                 .try_event(RadarEventType::StealthDiscovered, &loc);
             if do_feedback {
-                let msg = crate::localization::manager_in(&self.main_services)
+                let msg = crate::localization::manager_in(&self.services.main_services)
                     .read()
                     .translate(SPOTTER_MESSAGE_STEALTH_DISCOVERED)
                     .unwrap_or_else(|| "Stealth discovered".to_owned());
@@ -928,7 +928,7 @@ impl GameLogic {
                 }
             };
             if do_feedback {
-                let msg = crate::localization::manager_in(&self.main_services)
+                let msg = crate::localization::manager_in(&self.services.main_services)
                     .read()
                     .translate(SPOTTER_MESSAGE_STEALTH_NEUTRALIZED)
                     .unwrap_or_else(|| "Stealth neutralized".to_owned());
@@ -1046,8 +1046,8 @@ End"
         particles: &mut ParticleSystemManager,
         bones: Option<&dyn crate::assets::pristine_bones::PristineBoneAssets>,
     ) {
-        world.frame = frame;
-        world.host_object_mut(id).unwrap().detector.next_scan_frame = frame;
+        world.timing.frame = frame;
+        world.host_object_mut(id).unwrap().sensors.detector.next_scan_frame = frame;
         world.queued_audio_events.clear();
         world
             .update_stealth_and_detection_with_effects(&mut ScriptPresentationEffects {
@@ -1176,7 +1176,7 @@ End"
         let mut particles = ParticleSystemManager::new();
         particles.register_template(Arc::new(ParticleSystemTemplate::new("FixturePulse".into())));
 
-        world.host_object_mut(detector).unwrap().contained_by = Some(container);
+        world.host_object_mut(detector).unwrap().transit.contained_by = Some(container);
         scan(&mut world, detector, 1, &mut particles, None);
         assert!(world.queued_audio_events.is_empty());
         assert_eq!(particles.active_system_count(), 0);
@@ -1184,13 +1184,13 @@ End"
             world
                 .host_object(detector)
                 .unwrap()
-                .detector
+                .sensors.detector
                 .next_scan_frame,
             16
         );
 
         let object = world.host_object_mut(detector).unwrap();
-        object.contained_by = None;
+        object.transit.contained_by = None;
         object.set_status_stealthed(true);
         scan(&mut world, detector, 2, &mut particles, None);
         assert!(

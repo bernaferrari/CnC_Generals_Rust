@@ -64,7 +64,7 @@ impl<'a> VeterancyFeedback<'a> {
         let Some(name) = object
             .thing()
             .template
-            .sound_promoted
+            .audio.sound_promoted
             .get(index)
             .and_then(Clone::clone)
         else {
@@ -159,19 +159,19 @@ impl super::GameLogic {
         let local = self.local_player_id();
         let draw_icon_ui = self.get_draw_icon_ui();
         let mut feedback = VeterancyFeedback::new(
-            self.frame,
+            self.timing.frame,
             local,
             draw_icon_ui,
-            &self.session_view.definitions,
-            &mut self.session_view.world_animations,
-            &mut self.session_view.client_random,
+            &self.view.session_view.definitions,
+            &mut self.view.session_view.world_animations,
+            &mut self.view.session_view.client_random,
         );
         let mut audio = ObjectAudio::queue(&mut self.queued_audio_events);
         action(
             object,
             &mut audio,
             &mut feedback,
-            self.combat_rules.locomotor_definitions.receiving(),
+            self.rules.combat_rules.locomotor_definitions.receiving(),
         )
     }
     #[cfg(test)]
@@ -228,12 +228,12 @@ impl super::GameLogic {
         let local = self.local_player_id();
         let draw_icon_ui = self.get_draw_icon_ui();
         let mut feedback = VeterancyFeedback::new(
-            self.frame,
+            self.timing.frame,
             local,
             draw_icon_ui,
-            &self.session_view.definitions,
-            &mut self.session_view.world_animations,
-            &mut self.session_view.client_random,
+            &self.view.session_view.definitions,
+            &mut self.view.session_view.world_animations,
+            &mut self.view.session_view.client_random,
         );
         let mut audio = ObjectAudio::queue(&mut self.queued_audio_events);
         Some(action(
@@ -241,7 +241,7 @@ impl super::GameLogic {
             &mut audio,
             &mut feedback,
             &mut self.partition_manager,
-            self.combat_rules.locomotor_definitions.receiving(),
+            self.rules.combat_rules.locomotor_definitions.receiving(),
         ))
     }
 
@@ -272,7 +272,7 @@ impl super::GameLogic {
         let Some(birth) = self
             .objects
             .get(&id)
-            .map(|object| std::sync::Arc::downgrade(&object.visual_draw_identity_token))
+            .map(|object| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
         else {
             return Ok(false);
         };
@@ -289,14 +289,14 @@ impl super::GameLogic {
 
         let same_birth = self.objects.get(&id).is_some_and(|object| {
             birth.ptr_eq(&std::sync::Arc::downgrade(
-                &object.visual_draw_identity_token,
+                &object.display.visual_draw_identity_token,
             ))
         });
         if !same_birth {
             return Ok(false);
         }
 
-        let health_bonus = self.combat_rules.veterancy_health_bonus;
+        let health_bonus = self.rules.combat_rules.veterancy_health_bonus;
         self.with_object_veterancy_feedback_and_locomotors(
             id,
             |object, audio, feedback, _locomotors| {
@@ -336,7 +336,7 @@ impl super::GameLogic {
         let Some(object) = self.objects.get(&id) else {
             return Ok(false);
         };
-        let birth = std::sync::Arc::downgrade(&object.visual_draw_identity_token);
+        let birth = std::sync::Arc::downgrade(&object.display.visual_draw_identity_token);
         let Some(previous) = self
             .objects
             .get_mut(&id)
@@ -352,13 +352,13 @@ impl super::GameLogic {
 
         let same_birth = self.objects.get(&id).is_some_and(|object| {
             birth.ptr_eq(&std::sync::Arc::downgrade(
-                &object.visual_draw_identity_token,
+                &object.display.visual_draw_identity_token,
             ))
         });
         if !same_birth {
             return Ok(true);
         }
-        let health_bonus = self.combat_rules.veterancy_health_bonus;
+        let health_bonus = self.rules.combat_rules.veterancy_health_bonus;
         if provide_feedback {
             self.with_object_veterancy_feedback_and_locomotors(
                 id,
@@ -373,7 +373,7 @@ impl super::GameLogic {
                 },
             );
         } else if let Some(object) = self.objects.get_mut(&id) {
-            let frame = self.frame;
+            let frame = self.timing.frame;
             object.apply_veterancy_bonuses_after_rank_upgrade_quiet_in(
                 previous,
                 level,
@@ -394,7 +394,7 @@ impl super::GameLogic {
         &mut self, id: super::ObjectId, previous: super::VeterancyLevel, level: super::VeterancyLevel,
     ) {
         let Some(object) = self.objects.get_mut(&id) else { return };
-        object.set_veterancy_weapon_set_flags(level, self.frame);
+        object.set_veterancy_weapon_set_flags(level, self.timing.frame);
         let (veteran, elite, hero) = super::host_unit_training::veterancy_weapon_set_flags(level);
         // Object.cpp:3095-3122 mutates VETERAN, ELITE, HERO individually.
         for (index, enabled) in [veteran, elite, hero].into_iter().enumerate() {
@@ -402,9 +402,9 @@ impl super::GameLogic {
                 return;
             };
             let flag = match index {
-                0 => &mut object.upgrades.weapon_bonus_veteran,
-                1 => &mut object.upgrades.weapon_bonus_elite,
-                _ => &mut object.upgrades.weapon_bonus_hero,
+                0 => &mut object.armament.upgrades.weapon_bonus_veteran,
+                1 => &mut object.armament.upgrades.weapon_bonus_elite,
+                _ => &mut object.armament.upgrades.weapon_bonus_hero,
             };
             if *flag != enabled {
                 *flag = enabled;
@@ -420,15 +420,15 @@ impl super::GameLogic {
 impl super::GameLogic {
     /// C++ InGameUI preDraw phase. Snapshot collection itself stays read-only.
     pub(crate) fn advance_world_animations_for_presentation(&mut self) {
-        self.session_view
+        self.view.session_view
             .world_animations
-            .advance(self.frame, self.is_paused());
+            .advance(self.timing.frame, self.is_paused());
     }
     pub(crate) fn admit_money_pickup_animation(
         &mut self,
         animation: super::host_money_crate::HostMoneyPickUpAnim,
     ) {
-        let view = &mut self.session_view;
+        let view = &mut self.view.session_view;
         if let Some(template) = view
             .definitions
             .animation_templates()
@@ -440,7 +440,7 @@ impl super::GameLogic {
                 &mut view.client_random,
             );
         }
-        self.income.host_money_crates.record_money_pickup_anim(animation);
+        self.economy.income.host_money_crates.record_money_pickup_anim(animation);
     }
 }
 
@@ -460,12 +460,12 @@ impl super::GameLogic {
         let local = self.local_player_id();
         let draw_icon_ui = self.get_draw_icon_ui();
         let mut feedback = VeterancyFeedback::new(
-            self.frame,
+            self.timing.frame,
             local,
             draw_icon_ui,
-            &self.session_view.definitions,
-            &mut self.session_view.world_animations,
-            &mut self.session_view.client_random,
+            &self.view.session_view.definitions,
+            &mut self.view.session_view.world_animations,
+            &mut self.view.session_view.client_random,
         );
         let mut audio = ObjectAudio::queue(&mut self.queued_audio_events);
         Some(action(
@@ -474,7 +474,7 @@ impl super::GameLogic {
             &mut audio,
             &mut feedback,
             &mut self.partition_manager,
-            self.combat_rules.locomotor_definitions.receiving(),
+            self.rules.combat_rules.locomotor_definitions.receiving(),
         ))
     }
 }

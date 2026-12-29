@@ -17,7 +17,7 @@ impl GameLogic {
         request: ScriptWaterRequest<'_>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let handle = self.world_services.terrain().clone();
+        let handle = self.services.world_services.terrain().clone();
         let change = {
             let mut terrain = handle.write().map_err(|_| {
                 generals_sim::GameLogicError::Threading("owned terrain lock poisoned".into())
@@ -56,7 +56,7 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let handle = self.world_services.terrain().clone();
+        let handle = self.services.world_services.terrain().clone();
         // CPP TerrainLogic.cpp:1007: scripts observe last frame's bridge
         // transitions before this terrain phase clears the aggregate gate.
         handle
@@ -73,7 +73,7 @@ impl GameLogic {
                 .write()
                 .expect("owned terrain write")
                 .regions_mut()
-                .advance_dynamic_water(index, self.frame);
+                .advance_dynamic_water(index, self.timing.frame);
             if let Some((change, terminal)) = change {
                 self.apply_owned_water_change(change, effects)?;
                 handle
@@ -91,7 +91,7 @@ impl GameLogic {
         change: WaterHeightChange,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let handle = self.world_services.terrain().clone();
+        let handle = self.services.world_services.terrain().clone();
         let ids = {
             let terrain = handle.read().map_err(|_| {
                 generals_sim::GameLogicError::Threading("owned terrain lock poisoned".into())
@@ -132,7 +132,7 @@ impl GameLogic {
             let underwater = regions
                 .underwater_height_at(position.x, position.z, height_map)
                 .is_some();
-            object.surface.cell_is_underwater = underwater;
+            object.motion.surface.cell_is_underwater = underwater;
             let dx = position.x - center_x;
             let dy = position.z - center_y;
             if change.damage_amount > 0.0 && dx * dx + dy * dy <= radius_squared {
@@ -158,7 +158,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<u32> {
         let mut hit = 0;
-        let terrain = self.world_services.terrain().clone();
+        let terrain = self.services.world_services.terrain().clone();
         for id in ids {
             let Some(position) = self.objects.get(&id).map(|object| object.get_position()) else {
                 continue;
@@ -202,7 +202,7 @@ impl GameLogic {
                 || self
                     .objects
                     .get(&id)
-                    .is_some_and(|object| object.status.destroyed || object.health.current <= 0.0)
+                    .is_some_and(|object| object.status.destroyed || object.active_body_ledger.health.current <= 0.0)
             {
                 self.mark_object_for_destruction_with_effects(id, None, effects)?;
             }

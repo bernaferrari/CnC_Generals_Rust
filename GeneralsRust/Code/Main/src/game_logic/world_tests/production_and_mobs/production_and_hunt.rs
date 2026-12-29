@@ -19,19 +19,19 @@ fn assert_reserved_dock_approach_path(
     let registered = queue.approach_world_position(slot, start, dock_pos, dock_radius);
     let unit = logic.host_object(docker_id).expect("docker");
     assert!(
-        unit.navigation.is_approach_path,
+        unit.motion.navigation.is_approach_path,
         "dock request must keep approach mode"
     );
-    assert_eq!(unit.navigation.requested_destination, Some(registered));
-    assert!(unit.blocking.ignored_obstacle_id.is_none());
+    assert_eq!(unit.motion.navigation.requested_destination, Some(registered));
+    assert!(unit.motion.blocking.ignored_obstacle_id.is_none());
     let end = *unit.movement.path.last().expect("approach path endpoint");
     let endpoint_cell = logic.pathfinding_system.grid.world_to_grid(end);
     assert!(
         logic.pathfinding_system.grid.valid_movement_position(
             endpoint_cell,
             generals_sim::pathfinding::PathfindLayerEnum::Ground,
-            unit.locomotor.locomotor_surfaces,
-            unit.collision.crusher_level > 0,
+            unit.motion.locomotor.locomotor_surfaces,
+            unit.motion.collision.crusher_level > 0,
             0,
         ),
         "closest approach endpoint must be a legal ground cell, end={end:?}"
@@ -43,7 +43,7 @@ fn assert_reserved_dock_approach_path(
     assert!(
         unit.movement.path.coords().windows(2).all(|segment| logic
             .pathfinding_system
-            .line_passable_for_surfaces(segment[0], segment[1], unit.locomotor.locomotor_surfaces)),
+            .line_passable_for_surfaces(segment[0], segment[1], unit.motion.locomotor.locomotor_surfaces)),
         "dock approach path must not cross the dock obstacle: {:?}",
         unit.movement.path
     );

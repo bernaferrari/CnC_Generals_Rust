@@ -128,7 +128,7 @@ mod tests {
         // Restore validation requires the saved initial SkirmishGameInfo
         // admission in skirmish mode; a real skirmish session establishes it
         // at setup before the first save.
-        owner.player_setup.initial_skirmish_admission = Some(Box::new(
+        owner.definitions.player_setup.initial_skirmish_admission = Some(Box::new(
             crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
                 config: crate::skirmish_config::golden_skirmish_config("EncodedRestoreFixture"),
                 source: None,

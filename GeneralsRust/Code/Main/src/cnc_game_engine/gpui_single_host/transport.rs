@@ -241,22 +241,22 @@ impl ReplayTimeline {
 
 impl CnCGameEngine {
     pub(super) fn update_replay_timeline(&mut self) {
-        let Some(host) = self.gpui_menu.as_mut() else {
+        let Some(host) = self.application.gpui_menu.as_mut() else {
             return;
         };
-        let replay = &self.game_logic.replay_pending;
+        let replay = &self.game_logic.timing.replay_pending;
         let timeline = &mut host.replay_timeline;
         if !replay.recorder_owned().is_playback() {
-            if self.replay_seek_target.is_none() && timeline.epoch.is_some() {
+            if self.replay.seek_target.is_none() && timeline.epoch.is_some() {
                 *timeline = ReplayTimeline::default();
             }
             return;
         }
-        if !host.hud_enabled || self.current_state != GameState::InGame {
+        if !host.hud_enabled || self.transition.current_state != GameState::InGame {
             return;
         }
         let duration = replay.recorder_owned().current_replay_frame_count();
-        if timeline.epoch != Some(self.host_direct_visual_world_epoch) {
+        if timeline.epoch != Some(self.render.host_direct_visual_world_epoch) {
             // Reconstructing a replay changes its world epoch. Only carry
             // personal bookmarks over a successful rewind, never a new match.
             let bookmarks = if timeline.rewinding {
@@ -266,20 +266,20 @@ impl CnCGameEngine {
             };
             *timeline = ReplayTimeline {
                 bookmarks,
-                epoch: Some(self.host_direct_visual_world_epoch),
+                epoch: Some(self.render.host_direct_visual_world_epoch),
                 rewind_player: timeline.rewind_player,
                 index_pending: duration > 1,
                 ..Default::default()
             };
         }
-        timeline.update_index(duration, self.replay_seek_target.is_some(), || {
+        timeline.update_index(duration, self.replay.seek_target.is_some(), || {
             replay.replay_index_reader().ok().map(Box::new)
         });
-        if self.replay_seek_target.is_none()
+        if self.replay.seek_target.is_none()
             && let Some(roster) = host.observer_roster.as_ref()
             && let Some(target) = timeline.rewind_player.take()
         {
-            select_observer_target(&mut self.control_bar, roster, Some(target));
+            select_observer_target(&mut self.control.control_bar, roster, Some(target));
         }
     }
 }
@@ -287,7 +287,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn stop_native_replay(&mut self) -> Result<(), String> {
         if !self
             .game_logic
-            .replay_pending
+            .timing.replay_pending
             .recorder_owned()
             .is_playback()
         {
@@ -295,7 +295,7 @@ impl CnCGameEngine {
         }
         self.require_native_world_boundary("Stop replay")
             .map_err(|err| err.to_string())?;
-        self.game_logic.replay_pending.stop_playback_owned();
+        self.game_logic.timing.replay_pending.stop_playback_owned();
         self.dispatch_receiving_recorder_lifecycle().map(|_| ())
     }
 }
@@ -305,15 +305,15 @@ impl GeneralsGpuiHostView {
         let Some(e) = self.engine.as_mut() else {
             return;
         };
-        if e.current_state != GameState::InGame
+        if e.transition.current_state != GameState::InGame
             || !e.presentation_or_boot_in_replay_game()
-            || (e.replay_seek_target.is_some()
+            || (e.replay.seek_target.is_some()
                 && !matches!(a, Action::Stay | Action::Stop | Action::Seek(_)))
         {
             return;
         }
         let origin = e.presentation_or_boot_logic_frame();
-        let Some(host) = e.gpui_menu.as_mut() else {
+        let Some(host) = e.application.gpui_menu.as_mut() else {
             return;
         };
         let result = match a {
@@ -335,7 +335,7 @@ impl GeneralsGpuiHostView {
                 let observed = host
                     .observer_roster
                     .as_ref()
-                    .and_then(|roster| e.control_bar.observer_target_owned(roster))
+                    .and_then(|roster| e.control.control_bar.observer_target_owned(roster))
                     .and_then(|id| u32::try_from(id).ok());
                 crate::cnc_game_engine::replay_fork::playable_replay_slots(&e.game_logic).map(
                     |mut slots| {
@@ -363,7 +363,7 @@ impl GeneralsGpuiHostView {
                 Ok(())
             }
             Action::Stay => {
-                e.replay_seek_target = None;
+                e.replay.seek_target = None;
                 host.freeze = true;
                 Ok(())
             }
@@ -376,14 +376,14 @@ impl GeneralsGpuiHostView {
                 let observer = host.replay_timeline.rewind_player.or_else(|| {
                     host.observer_roster
                         .as_ref()
-                        .and_then(|roster| e.control_bar.observer_target_owned(roster))
+                        .and_then(|roster| e.control.control_bar.observer_target_owned(roster))
                 });
                 e.seek_replay(target).map(|()| {
-                    if let Some(h) = e.gpui_menu.as_mut() {
+                    if let Some(h) = e.application.gpui_menu.as_mut() {
                         h.freeze = true;
                         h.replay_timeline.hover = None;
                         h.replay_timeline.bookmarks = bookmarks;
-                        h.replay_timeline.rewinding = e.pending_match_start.is_some();
+                        h.replay_timeline.rewinding = e.transition.pending_match_start.is_some();
                         h.replay_timeline.seek_origin =
                             if h.replay_timeline.rewinding { 0 } else { origin };
                         h.replay_timeline.rewind_player = observer;
@@ -393,14 +393,14 @@ impl GeneralsGpuiHostView {
             Action::TakeOver(level) => {
                 let target = host.replay_timeline.practice_slots.first().copied();
                 e.fork_replay(target, level).map(|()| {
-                    if let Some(h) = e.gpui_menu.as_mut() {
+                    if let Some(h) = e.application.gpui_menu.as_mut() {
                         h.fork_prompt = false;
                         h.freeze = false;
                     }
                 })
             }
         };
-        if let Some(host) = e.gpui_menu.as_mut() {
+        if let Some(host) = e.application.gpui_menu.as_mut() {
             host.transport_error = result.err();
         }
         self.last_frame_start = None;
@@ -413,8 +413,8 @@ impl GeneralsGpuiHostView {
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let e = self.engine.as_ref()?;
-        let host = e.gpui_menu.as_ref()?;
-        if e.current_state != GameState::InGame || !host.hud_enabled {
+        let host = e.application.gpui_menu.as_ref()?;
+        if e.transition.current_state != GameState::InGame || !host.hud_enabled {
             return None;
         }
         let replay = e.presentation_or_boot_in_replay_game();
@@ -464,7 +464,7 @@ impl GeneralsGpuiHostView {
                 .gap_2()
                 .px_1()
                 .child(div().flex_shrink_0().child(time));
-            if let Some(target) = e.replay_seek_target {
+            if let Some(target) = e.replay.seek_target {
                 let percent = seek_percent(timeline.seek_origin, frame, target);
                 let label = if track < 215. {
                     format!("{percent}%")
@@ -570,7 +570,7 @@ impl GeneralsGpuiHostView {
                 }
             }
             bar = bar.child(status);
-            let buttons = if e.replay_seek_target.is_some() {
+            let buttons = if e.replay.seek_target.is_some() {
                 vec![("Stay here", Action::Stay), ("Stop", Action::Stop)]
             } else if host.fork_prompt {
                 vec![
@@ -585,7 +585,7 @@ impl GeneralsGpuiHostView {
                     (if host.freeze { "Play" } else { "Pause" }, Action::Pause),
                     ("+15s", Action::Seek(frame.saturating_add(SKIP_FRAMES))),
                     (
-                        if e.replay_fast_forward { "1×" } else { "4×" },
+                        if e.replay.fast_forward { "1×" } else { "4×" },
                         Action::Speed,
                     ),
                     ("Take control", Action::Fork),
@@ -718,7 +718,7 @@ impl GeneralsGpuiHostView {
                             .bg(rgba(0xffcc6bff)),
                     );
                 }
-                if let Some(at) = e.replay_seek_target.or(timeline.hover) {
+                if let Some(at) = e.replay.seek_target.or(timeline.hover) {
                     strip = strip.child(
                         div()
                             .absolute()
@@ -744,7 +744,7 @@ impl GeneralsGpuiHostView {
                         .on_hover(cx.listener(|view, over: &bool, _, cx| {
                             if !*over
                                 && let Some(host) =
-                                    view.engine.as_mut().and_then(|e| e.gpui_menu.as_mut())
+                                    view.engine.as_mut().and_then(|e| e.application.gpui_menu.as_mut())
                                 && host.replay_timeline.hover.take().is_some()
                             {
                                 cx.notify();
@@ -753,7 +753,7 @@ impl GeneralsGpuiHostView {
                         .on_mouse_move(cx.listener(
                             move |view, ev: &gpui::MouseMoveEvent, _, cx| {
                                 let Some(host) =
-                                    view.engine.as_mut().and_then(|e| e.gpui_menu.as_mut())
+                                    view.engine.as_mut().and_then(|e| e.application.gpui_menu.as_mut())
                                 else {
                                     return;
                                 };
@@ -770,7 +770,7 @@ impl GeneralsGpuiHostView {
                             cx.listener(move |view, _: &gpui::MouseDownEvent, _, cx| {
                                 cx.stop_propagation();
                                 if let Some(host) =
-                                    view.engine.as_mut().and_then(|e| e.gpui_menu.as_mut())
+                                    view.engine.as_mut().and_then(|e| e.application.gpui_menu.as_mut())
                                 {
                                     host.replay_timeline.dragging = true;
                                 }
@@ -780,7 +780,7 @@ impl GeneralsGpuiHostView {
                             MouseButton::Left,
                             cx.listener(move |view, ev: &gpui::MouseUpEvent, _, cx| {
                                 let Some(host) =
-                                    view.engine.as_mut().and_then(|e| e.gpui_menu.as_mut())
+                                    view.engine.as_mut().and_then(|e| e.application.gpui_menu.as_mut())
                                 else {
                                     return;
                                 };
@@ -800,7 +800,7 @@ impl GeneralsGpuiHostView {
                             MouseButton::Left,
                             cx.listener(|view, _: &gpui::MouseUpEvent, _, _| {
                                 if let Some(host) =
-                                    view.engine.as_mut().and_then(|e| e.gpui_menu.as_mut())
+                                    view.engine.as_mut().and_then(|e| e.application.gpui_menu.as_mut())
                                 {
                                     host.replay_timeline.dragging = false;
                                 }
@@ -958,22 +958,22 @@ impl GeneralsGpuiHostView {
         };
         if !engine.native_bar_visible()
             || !engine.presentation_or_boot_in_replay_game()
-            || engine.replay_seek_target.is_some()
-            || engine.host_direct_visual_world_epoch != epoch
+            || engine.replay.seek_target.is_some()
+            || engine.render.host_direct_visual_world_epoch != epoch
         {
             return;
         }
         let Some(roster) = engine
-            .gpui_menu
+            .application.gpui_menu
             .as_ref()
             .and_then(|host| host.observer_roster.as_ref())
         else {
             return;
         };
-        if !select_observer_target(&mut engine.control_bar, roster, target) {
+        if !select_observer_target(&mut engine.control.control_bar, roster, target) {
             return;
         }
-        if let Some(host) = engine.gpui_menu.as_mut() {
+        if let Some(host) = engine.application.gpui_menu.as_mut() {
             host.transport_error = None;
         }
         cx.notify();
@@ -986,13 +986,13 @@ impl GeneralsGpuiHostView {
     ) -> Option<gpui::AnyElement> {
         use gpui::FontWeight;
         let engine = self.engine.as_ref()?;
-        if !engine.presentation_or_boot_in_replay_game() || engine.replay_seek_target.is_some() {
+        if !engine.presentation_or_boot_in_replay_game() || engine.replay.seek_target.is_some() {
             return None;
         }
-        let epoch = engine.host_direct_visual_world_epoch;
-        let roster = engine.gpui_menu.as_ref()?.observer_roster.as_ref()?;
+        let epoch = engine.render.host_direct_visual_world_epoch;
+        let roster = engine.application.gpui_menu.as_ref()?.observer_roster.as_ref()?;
         let width = f32::from(window.viewport_size().width);
-        let height = engine.control_bar.native_panel_height(width);
+        let height = engine.control.control_bar.native_panel_height(width);
         let font = (width / 78.).clamp(10., 15.);
         let mut area = div()
             .absolute()
@@ -1008,7 +1008,7 @@ impl GeneralsGpuiHostView {
             .overflow_hidden()
             .text_size(px(font))
             .text_color(rgba(0xe5f3ffff));
-        let target = engine.control_bar.observer_target_owned(roster);
+        let target = engine.control.control_bar.observer_target_owned(roster);
         let stripe = |color: u32| {
             div()
                 .w(px(4.))

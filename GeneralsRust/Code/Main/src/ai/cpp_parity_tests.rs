@@ -12,7 +12,7 @@ fn install_player_team_prototype(
     // world's ScriptEngine. Seeding the process compatibility engine cannot
     // satisfy this world's production-condition evaluation.
     let engine = gamelogic::scripting::engine::ScriptEngine::new_with_services(
-        &logic.world_services,
+        &logic.services.world_services,
     )
     .expect("receiving script engine");
     let mut or_c = generals_sim::scripting::program::OrCondition::new();
@@ -82,8 +82,8 @@ fn install_ready_roster(world: &mut GameLogic, player: u32, node: &mut AITeamQue
     for member in node.work_orders.iter().flat_map(|order| &order.observed_unit_ids) {
         team.add_member(member.0);
         let unit = world.host_object_mut(*member).unwrap();
-        unit.team_instance_id = node.team_id;
-        unit.team_instance_name = node.name.clone();
+        unit.identity.team_instance_id = node.team_id;
+        unit.identity.team_instance_name = node.name.clone();
     }
 }
 

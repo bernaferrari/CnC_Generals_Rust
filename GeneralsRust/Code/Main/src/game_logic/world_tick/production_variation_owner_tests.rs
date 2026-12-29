@@ -13,15 +13,15 @@ fn world(seed: u32, variations: [&str; 2]) -> (GameLogic, ObjectId) {
         variations[1],
     ] {
         logic
-            .templates
+            .definitions.templates
             .insert(name.to_string(), ThingTemplate::new(name));
     }
     logic
-        .templates
+        .definitions.templates
         .get_mut("VariationBuildBase")
         .unwrap()
-        .build_variations = variations.iter().map(|name| (*name).to_string()).collect();
-    logic.logic_random.seed_random(seed);
+        .construction.build_variations = variations.iter().map(|name| (*name).to_string()).collect();
+    logic.timing.logic_random.seed_random(seed);
     let producer = logic
         .create_object_for_player("VariationOwnerProducer", 0, Vec3::ZERO)
         .expect("create production owner");
@@ -55,14 +55,14 @@ fn same_id_production_completion_uses_receiving_template_variations_and_rng() {
     let mut expected_owner = game_engine::common::random_value::SessionRandom::default();
     expected_owner.seed_random(101);
     let owner_index = expected_owner.next_int(0, 1) as usize;
-    let peer_before = peer.0.logic_random.seed_words();
+    let peer_before = peer.0.timing.logic_random.seed_words();
 
     complete(&mut owner.0, owner.1);
     assert_eq!(
-        owner.0.logic_random.seed_words(),
+        owner.0.timing.logic_random.seed_words(),
         expected_owner.seed_words()
     );
-    assert_eq!(peer.0.logic_random.seed_words(), peer_before);
+    assert_eq!(peer.0.timing.logic_random.seed_words(), peer_before);
     let owner_output = owner
         .0
         .host_objects()
@@ -70,7 +70,7 @@ fn same_id_production_completion_uses_receiving_template_variations_and_rng() {
         .find(|object| object.id != owner.1)
         .expect("production output");
     assert_eq!(
-        owner_output.template_name,
+        owner_output.identity.template_name,
         ["OwnerVariationOne", "OwnerVariationTwo"][owner_index]
     );
 
@@ -78,7 +78,7 @@ fn same_id_production_completion_uses_receiving_template_variations_and_rng() {
     expected_peer.seed_random(809);
     let peer_index = expected_peer.next_int(0, 1) as usize;
     complete(&mut peer.0, peer.1);
-    assert_eq!(peer.0.logic_random.seed_words(), expected_peer.seed_words());
+    assert_eq!(peer.0.timing.logic_random.seed_words(), expected_peer.seed_words());
     let peer_output = peer
         .0
         .host_objects()
@@ -86,7 +86,7 @@ fn same_id_production_completion_uses_receiving_template_variations_and_rng() {
         .find(|object| object.id != peer.1)
         .expect("production output");
     assert_eq!(
-        peer_output.template_name,
+        peer_output.identity.template_name,
         ["PeerVariationOne", "PeerVariationTwo"][peer_index]
     );
 }
@@ -95,10 +95,10 @@ fn same_id_production_completion_uses_receiving_template_variations_and_rng() {
 fn missing_case_sensitive_build_variation_falls_back_after_one_draw() {
     let (mut logic, _) = world(541, ["OwnerVariationOne", "OwnerVariationTwo"]);
     logic
-        .templates
+        .definitions.templates
         .get_mut("VariationBuildBase")
         .unwrap()
-        .build_variations = vec!["ownervariationone".to_string()];
+        .construction.build_variations = vec!["ownervariationone".to_string()];
     let mut expected = game_engine::common::random_value::SessionRandom::default();
     expected.seed_random(541);
     let _ = expected.next_int(0, 0);
@@ -108,12 +108,12 @@ fn missing_case_sensitive_build_variation_falls_back_after_one_draw() {
         "VariationBuildBase",
         "missing exact-case selected template falls back to its source"
     );
-    assert_eq!(logic.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(logic.timing.logic_random.seed_words(), expected.seed_words());
 
     assert_eq!(
         resolve_production_build_variation(&logic, "variationbuildbase"),
         "variationbuildbase",
         "source lookup is exact case-sensitive and consumes no draw"
     );
-    assert_eq!(logic.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(logic.timing.logic_random.seed_words(), expected.seed_words());
 }

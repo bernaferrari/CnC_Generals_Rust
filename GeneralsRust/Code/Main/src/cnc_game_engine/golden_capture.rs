@@ -188,8 +188,8 @@ impl GoldenCapture {
 
 impl super::CnCGameEngine {
     pub(super) fn golden_source_frame(&self) -> Option<u32> {
-        let golden = self.golden_capture.as_ref()?;
-        match (golden.in_shell, self.current_state) {
+        let golden = self.host.golden_capture.as_ref()?;
+        match (golden.in_shell, self.transition.current_state) {
             (true, super::GameState::Menu)
                 if self.game_logic.isInShellGame() && self.game_logic.isInGame() =>
             {
@@ -205,7 +205,7 @@ impl super::CnCGameEngine {
     /// Fire the staged weapons whose frame has come, through the same paths a
     /// superweapon or bomb uses in play.
     fn fire_golden_strikes(&mut self, frame: u32) {
-        let Some(golden) = self.golden_capture.as_mut().filter(|golden| !golden.strikes.is_empty())
+        let Some(golden) = self.host.golden_capture.as_mut().filter(|golden| !golden.strikes.is_empty())
         else {
             return;
         };
@@ -276,7 +276,7 @@ impl super::CnCGameEngine {
                     return Ok(());
                 }
                 if strike.weapon == "ignite" {
-                    world.environment.landscape.ground.burn(strike.at.into(), 1.2);
+                    world.battle.environment.landscape.ground.burn(strike.at.into(), 1.2);
                     return Ok(());
                 }
                 // `drop`, or with a wish: `drop:Soldier*5`, `drop:Tank`, `drop:4000`.
@@ -363,7 +363,7 @@ impl super::CnCGameEngine {
             crate::presentation_frame::WorldEnvironment::collect_impacts(
                 &self.game_logic, self.game_logic.local_player_id().unwrap_or_default(), &mut contacts,
             );
-            self.world_environment.enqueue_impacts(contacts);
+            self.effects.world_environment.enqueue_impacts(contacts);
         }
     }
 
@@ -374,50 +374,50 @@ impl super::CnCGameEngine {
         if let Some(frame) = source_frame {
             self.fire_golden_strikes(frame);
         }
-        if let (Some(frame), Some(golden)) = (source_frame, self.golden_capture.as_mut())
+        if let (Some(frame), Some(golden)) = (source_frame, self.host.golden_capture.as_mut())
             && !golden.in_shell
             && frame + VIEW_LEAD >= golden.view_needed
             && let Some([x, z, zoom]) = golden.view.take()
         {
             if let Some(player) = self.game_logic.local_player_id()
-                && let Ok(mut shroud) = self.game_logic.world_services.shroud().lock()
+                && let Ok(mut shroud) = self.game_logic.services.world_services.shroud().lock()
             {
                 let _ = shroud.reveal_map_for_player_permanently(player);
             }
-            self.game_logic.session_view.camera.invalidate_constraints();
-            self.game_logic.session_view.camera.camera_zoom = zoom.clamp(0.2, 4.);
+            self.game_logic.view.session_view.camera.invalidate_constraints();
+            self.game_logic.view.session_view.camera.camera_zoom = zoom.clamp(0.2, 4.);
             self.host_player_look_at(glam::Vec3::new(x, 0., z));
             self.apply_camera_orbit_transform();
         }
-        let Some(golden) = self.golden_capture.as_mut() else {
+        let Some(golden) = self.host.golden_capture.as_mut() else {
             return false;
         };
         if source_frame.is_some_and(|frame| golden.observe_logic_frame(frame)) {
-            self.ww3d.lock().set_fixed_clock(Some(golden.frozen_clock()));
+            self.render.ww3d.lock().set_fixed_clock(Some(golden.frozen_clock()));
         }
         golden.logic_frozen()
     }
 
     /// Logic steps the golden capture still allows (`None` = unlimited).
     pub(super) fn golden_remaining_logic_steps(&self) -> Option<usize> {
-        self.golden_capture
+        self.host.golden_capture
             .as_ref()?
             .remaining_logic_steps(self.golden_source_frame()?)
     }
 
     /// Drive the capture after a successful present.
     pub(super) fn golden_after_present(&mut self) {
-        let Some(golden) = self.golden_capture.as_mut() else {
+        let Some(golden) = self.host.golden_capture.as_mut() else {
             return;
         };
         match golden.after_present() {
             GoldenAction::None => {}
             GoldenAction::RequestCapture(path) => {
                 log::info!("golden capture: requesting {}", path.display());
-                self.ww3d.lock().make_screenshot(&path);
+                self.render.ww3d.lock().make_screenshot(&path);
             }
             GoldenAction::Finish(stats) => {
-                let line = self.ww3d.lock().last_frame_stats().to_string();
+                let line = self.render.ww3d.lock().last_frame_stats().to_string();
                 if let Err(err) = std::fs::write(&stats, format!("{line}\n")) {
                     log::error!("golden capture: cannot write {}: {err}", stats.display());
                 }

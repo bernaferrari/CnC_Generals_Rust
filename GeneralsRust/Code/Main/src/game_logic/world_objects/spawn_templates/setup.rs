@@ -22,7 +22,7 @@ impl GameLogic {
                 super::super::super::weapon_bootstrap::RANGER_SECONDARY_WEAPON,
             )
             .set_locomotor_name(super::super::super::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
-        self.templates.insert("USA_Ranger".to_string(), usa_ranger);
+        self.definitions.templates.insert("USA_Ranger".to_string(), usa_ranger);
 
         let mut usa_missile_defender = ThingTemplate::new("USA_MissileDefender");
         usa_missile_defender
@@ -39,7 +39,7 @@ impl GameLogic {
             .set_secondary_weapon_name(
                 super::super::super::weapon_bootstrap::MISSILE_DEFENDER_LASER_GUIDED_WEAPON,
             );
-        self.templates
+        self.definitions.templates
             .insert("USA_MissileDefender".to_string(), usa_missile_defender);
 
         // USA Vehicles
@@ -56,7 +56,7 @@ impl GameLogic {
                 super::super::super::weapon_bootstrap::HUMVEE_SECONDARY_WEAPON,
             )
             .set_locomotor_name(super::super::super::locomotor_bootstrap::HUMVEE_LOCOMOTOR);
-        self.templates.insert("USA_Humvee".to_string(), usa_humvee);
+        self.definitions.templates.insert("USA_Humvee".to_string(), usa_humvee);
 
         let mut usa_crusader = ThingTemplate::new("USA_CrusaderTank");
         usa_crusader
@@ -69,7 +69,7 @@ impl GameLogic {
             .set_model("avleopard")
             .set_primary_weapon_name(super::super::super::weapon_bootstrap::CRUSADER_TANK_GUN)
             .set_locomotor_name(super::super::super::locomotor_bootstrap::CRUSADER_LOCOMOTOR);
-        self.templates
+        self.definitions.templates
             .insert("USA_CrusaderTank".to_string(), usa_crusader);
 
         let mut usa_paladin = ThingTemplate::new("USA_PaladinTank");
@@ -83,7 +83,7 @@ impl GameLogic {
             .set_model("avpaladin")
             .set_primary_weapon_name(super::super::super::weapon_bootstrap::PALADIN_TANK_GUN)
             .set_locomotor_name(super::super::super::locomotor_bootstrap::CRUSADER_LOCOMOTOR);
-        self.templates
+        self.definitions.templates
             .insert("USA_PaladinTank".to_string(), usa_paladin);
 
         // USA Aircraft
@@ -104,7 +104,7 @@ impl GameLogic {
             .set_primary_weapon_name(
                 super::super::super::weapon_bootstrap::RAPTOR_JET_MISSILE_WEAPON,
             );
-        self.templates.insert("USA_Raptor".to_string(), usa_raptor);
+        self.definitions.templates.insert("USA_Raptor".to_string(), usa_raptor);
 
         // ====== GLA FACTION UNITS ======
 
@@ -122,7 +122,7 @@ impl GameLogic {
                 super::super::super::weapon_bootstrap::GLA_REBEL_PRIMARY_WEAPON,
             )
             .set_locomotor_name(super::super::super::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
-        self.templates
+        self.definitions.templates
             .insert("GLA_Soldier".to_string(), gla_soldier);
 
         let mut gla_rpg = ThingTemplate::new("GLA_RPGTrooper");
@@ -138,7 +138,7 @@ impl GameLogic {
                 super::super::super::weapon_bootstrap::TUNNEL_DEFENDER_ROCKET_WEAPON,
             )
             .set_locomotor_name(super::super::super::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
-        self.templates.insert("GLA_RPGTrooper".to_string(), gla_rpg);
+        self.definitions.templates.insert("GLA_RPGTrooper".to_string(), gla_rpg);
 
         // GLA Vehicles
         let mut gla_technical = ThingTemplate::new("GLA_Technical");
@@ -152,7 +152,7 @@ impl GameLogic {
             .set_model("uvtechtrck")
             .set_primary_weapon_name(super::super::super::weapon_bootstrap::TECHNICAL_MACHINE_GUN)
             .set_locomotor_name(super::super::super::locomotor_bootstrap::TECHNICAL_LOCOMOTOR);
-        self.templates
+        self.definitions.templates
             .insert("GLA_Technical".to_string(), gla_technical);
 
         let mut gla_scorpion = ThingTemplate::new("GLA_ScorpionTank");
@@ -166,7 +166,7 @@ impl GameLogic {
             .set_model("uvlitetank")
             .set_locomotor_name(super::super::super::locomotor_bootstrap::SCORPION_LOCOMOTOR)
             .set_primary_weapon_name(super::super::super::weapon_bootstrap::SCORPION_TANK_GUN);
-        self.templates
+        self.definitions.templates
             .insert("GLA_ScorpionTank".to_string(), gla_scorpion);
 
         let mut gla_marauder = ThingTemplate::new("GLA_MarauderTank");
@@ -180,12 +180,12 @@ impl GameLogic {
             .set_model("uvmarauder")
             .set_primary_weapon_name(super::super::super::weapon_bootstrap::MARAUDER_TANK_GUN)
             .set_locomotor_name(super::super::super::locomotor_bootstrap::SCORPION_LOCOMOTOR);
-        self.templates
+        self.definitions.templates
             .insert("GLA_MarauderTank".to_string(), gla_marauder);
 
         // C++ shell scripts and map logic still reference original INI object names.
         // Keep those aliases live so the simplified template table does not change behavior.
-        if let Some(base) = self.templates.get("GLA_Soldier").cloned() {
+        if let Some(base) = self.definitions.templates.get("GLA_Soldier").cloned() {
             for alias in ["GLAInfantryRebel", "GLAInfantryTerrorist"] {
                 let mut template = base.clone();
                 template.name = alias.to_string();
@@ -196,14 +196,14 @@ impl GameLogic {
                     // identity must not borrow the Rebel's mesh.
                     template.set_model("uitrst_skn");
                 }
-                self.templates.insert(alias.to_string(), template);
+                self.definitions.templates.insert(alias.to_string(), template);
             }
         }
-        if let Some(base) = self.templates.get("GLA_RPGTrooper").cloned() {
+        if let Some(base) = self.definitions.templates.get("GLA_RPGTrooper").cloned() {
             let mut template = base.clone();
             template.name = "GLAInfantryTunnelDefender".to_string();
             template.display_name = "GLAInfantryTunnelDefender".to_string();
-            self.templates
+            self.definitions.templates
                 .insert("GLAInfantryTunnelDefender".to_string(), template);
         }
         {
@@ -220,16 +220,16 @@ impl GameLogic {
                 .set_locomotor_name(
                     super::super::super::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR,
                 );
-            self.templates
+            self.definitions.templates
                 .insert("GLAInfantryStingerSoldier".to_string(), stinger);
         }
-        if let Some(base) = self.templates.get("GLA_Technical").cloned() {
+        if let Some(base) = self.definitions.templates.get("GLA_Technical").cloned() {
             let mut template = base;
             template.name = "GLAVehicleCombatBike".to_string();
             template.display_name = "GLAVehicleCombatBike".to_string();
             // GLAVehicleCombatBike → UVComBike, not the Technical chassis.
             template.set_model("uvcombike");
-            self.templates
+            self.definitions.templates
                 .insert("GLAVehicleCombatBike".to_string(), template);
         }
 
@@ -247,7 +247,7 @@ impl GameLogic {
             .set_model("nicnsc_skn")
             .set_primary_weapon_name(super::super::super::weapon_bootstrap::REDGUARD_PRIMARY_WEAPON)
             .set_locomotor_name(super::super::super::locomotor_bootstrap::REDGUARD_LOCOMOTOR);
-        self.templates
+        self.definitions.templates
             .insert("China_RedGuard".to_string(), china_infantry);
 
         let mut china_tank_hunter = ThingTemplate::new("China_TankHunter");
@@ -262,7 +262,7 @@ impl GameLogic {
             .set_primary_weapon_name(
                 super::super::super::weapon_bootstrap::TANK_HUNTER_PRIMARY_WEAPON,
             );
-        self.templates
+        self.definitions.templates
             .insert("China_TankHunter".to_string(), china_tank_hunter);
 
         // China Vehicles
@@ -277,7 +277,7 @@ impl GameLogic {
             .set_model("nvbtmstr")
             .set_primary_weapon_name(super::super::super::weapon_bootstrap::BATTLE_MASTER_TANK_GUN)
             .set_locomotor_name(super::super::super::locomotor_bootstrap::BATTLE_MASTER_LOCOMOTOR);
-        self.templates
+        self.definitions.templates
             .insert("China_BattlemasterTank".to_string(), china_battlemaster);
 
         let mut china_overlord = ThingTemplate::new("China_OverlordTank");
@@ -290,7 +290,7 @@ impl GameLogic {
             // ChinaTankOverlord → NVOvrlrd (W3DZH.big).
             .set_model("nvovrlrd")
             .set_primary_weapon_name(super::super::super::weapon_bootstrap::OVERLORD_TANK_GUN);
-        self.templates
+        self.definitions.templates
             .insert("China_OverlordTank".to_string(), china_overlord);
 
         // China Inferno Cannon — residual FireFieldSmall DoT on shell impact.
@@ -306,14 +306,14 @@ impl GameLogic {
             .set_primary_weapon_name(
                 super::super::super::weapon_bootstrap::INFERNO_CANNON_PRIMARY_WEAPON,
             );
-        self.templates
+        self.definitions.templates
             .insert("China_InfernoCannon".to_string(), china_inferno.clone());
         // Retail INI name alias.
         {
             let mut alias = china_inferno;
             alias.name = "ChinaVehicleInfernoCannon".to_string();
             alias.display_name = "ChinaVehicleInfernoCannon".to_string();
-            self.templates
+            self.definitions.templates
                 .insert("ChinaVehicleInfernoCannon".to_string(), alias);
         }
 
@@ -329,7 +329,7 @@ impl GameLogic {
             .set_cost(900, 0)
             // ChinaJetMIG → NVMIG (W3DZH.big).
             .set_model("nvmig");
-        self.templates.insert("China_MiG".to_string(), china_mig);
+        self.definitions.templates.insert("China_MiG".to_string(), china_mig);
 
         let mut china_helix = ThingTemplate::new("China_Helix");
         china_helix
@@ -342,7 +342,7 @@ impl GameLogic {
             .set_cost(1200, 0)
             // ChinaVehicleHelix → NVHELIX.  Do not draw a Humvee as a proxy.
             .set_model("nvhelix");
-        self.templates
+        self.definitions.templates
             .insert("China_Helix".to_string(), china_helix);
 
         // ====== BUILDINGS (SHARED) ======
@@ -355,7 +355,7 @@ impl GameLogic {
             .set_health(2000.0)
             .set_cost(2000, 0)
             .set_model("abbtcmdhq"); // USA Command Center model - correct model name
-        self.templates
+        self.definitions.templates
             .insert("CommandCenter".to_string(), command_center);
 
         let mut supply_center = ThingTemplate::new("SupplyCenter");
@@ -366,7 +366,7 @@ impl GameLogic {
             .set_health(1000.0)
             .set_cost(1000, 0)
             .set_model("absupplyct"); // FactionBuilding.ini pristine USA supply center
-        self.templates
+        self.definitions.templates
             .insert("SupplyCenter".to_string(), supply_center);
 
         let mut power_plant = ThingTemplate::new("PowerPlant");
@@ -377,7 +377,7 @@ impl GameLogic {
             .set_health(800.0)
             .set_cost(800, 0)
             .set_model("abpwrplant"); // FactionBuilding.ini pristine USA power plant
-        self.templates.insert("PowerPlant".to_string(), power_plant);
+        self.definitions.templates.insert("PowerPlant".to_string(), power_plant);
 
         // CRITICAL: Add missing generic building templates that are referenced in the code
         // These templates ensure perfect alignment with C++ implementation expectations
@@ -390,7 +390,7 @@ impl GameLogic {
             .set_health(1000.0)
             .set_cost(600, -1)
             .set_model("abbarracks"); // FactionBuilding.ini pristine USA barracks
-        self.templates.insert("Barracks".to_string(), barracks);
+        self.definitions.templates.insert("Barracks".to_string(), barracks);
 
         // Generic WarFactory template (matches what's expected by the engine)
         let mut war_factory = ThingTemplate::new("WarFactory");
@@ -400,33 +400,33 @@ impl GameLogic {
             .set_health(1500.0)
             .set_cost(1000, -2)
             .set_model("abwarfact"); // FactionBuilding.ini pristine USA war factory
-        self.templates.insert("WarFactory".to_string(), war_factory);
+        self.definitions.templates.insert("WarFactory".to_string(), war_factory);
 
         // Add faction-specific building templates for complete C++ alignment
         self.add_faction_building_templates();
 
         log::info!(
             "Set up {} comprehensive RTS unit templates covering all factions",
-            self.templates.len()
+            self.definitions.templates.len()
         );
     }
 
     pub(in super::super::super) fn create_default_players(&mut self) {
         // If map-defined players already exist, keep them; otherwise seed defaults.
-        if !self.players.is_empty() {
+        if !self.roster.players.is_empty() {
             return;
         }
         let player1 = Player::new(0, Team::USA, "USA Commander", true);
         let player2 = Player::new(1, Team::GLA, "GLA General", false);
         let player3 = Player::new(2, Team::China, "China Commander", false);
 
-        self.players.insert(0, player1);
-        self.players.insert(1, player2);
-        self.players.insert(2, player3);
+        self.roster.players.insert(0, player1);
+        self.roster.players.insert(1, player2);
+        self.roster.players.insert(2, player3);
 
         log::info!(
             "Created {} default players for shell/skirmish bootstrap",
-            self.players.len()
+            self.roster.players.len()
         );
     }
 
@@ -444,7 +444,7 @@ impl GameLogic {
         }
         println!("🗺️ Creating comprehensive RTS test map with faction-aware bases...");
 
-        let mut player_ids: Vec<u32> = self.players.keys().cloned().collect();
+        let mut player_ids: Vec<u32> = self.roster.players.keys().cloned().collect();
         player_ids.sort_unstable();
         let spawn_positions = [
             Vec3::new(-200.0, 0.0, -200.0),
@@ -455,7 +455,7 @@ impl GameLogic {
 
         for (idx, player_id) in player_ids.iter().enumerate() {
             let team = self
-                .players
+                .roster.players
                 .get(player_id)
                 .map(|p| p.team)
                 .unwrap_or(Team::Neutral);

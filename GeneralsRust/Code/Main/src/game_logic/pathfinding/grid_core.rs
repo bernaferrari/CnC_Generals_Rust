@@ -885,8 +885,8 @@ impl PathfindingGrid {
     pub(super) fn object_is_pathfind_rubble(obj: &Object) -> bool {
         use generals_sim::object::BodyDamageType;
         obj.status.keep_as_rubble
-            || obj.body_damage_state == BodyDamageType::Rubble
-            || obj.death_effects.keep_object_die.as_ref().is_some_and(|d| d.is_rubble)
+            || obj.active_body_ledger.body_damage_state == BodyDamageType::Rubble
+            || obj.life.death_effects.keep_object_die.as_ref().is_some_and(|d| d.is_rubble)
     }
 
     /// C++ `Pathfinder::classifyFence` raster (AIPathfind.cpp:3983+).
@@ -1002,13 +1002,13 @@ impl PathfindingGrid {
         {
             return None;
         }
-        let fence_width = obj.thing().template.fence_width;
+        let fence_width = obj.thing().template.geometry.fence_width;
         if fence_width > 0.0 && !obj.is_kind_of(KindOf::DefensiveWall) {
             return self.classify_fence_world(
                 obj.get_position(),
                 obj.get_orientation(),
                 fence_width,
-                obj.thing().template.fence_x_offset,
+                obj.thing().template.geometry.fence_x_offset,
                 obj.is_kind_of(KindOf::CanSeeThrough),
                 obj.id.0,
                 obj.owner_player_id,
@@ -1086,7 +1086,7 @@ impl PathfindingGrid {
         let major = if geom.authored && geom.major_radius > 0.0 {
             geom.major_radius
         } else {
-            obj.selection_radius.max(self.grid_size * 0.5)
+            obj.display.selection_radius.max(self.grid_size * 0.5)
         };
         if geom.authored && geom.geom_type == crate::game_logic::HostGeometryType::Box {
             let minor = if geom.minor_radius > 0.0 { geom.minor_radius } else { major };

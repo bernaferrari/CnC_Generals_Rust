@@ -42,8 +42,8 @@ pub(super) fn owned_can_do_special_power_at_location(
     let Some(power_type) = generals_sim::command::cpp_special_power(power_type) else {
         return true;
     };
-    let terrain_handle = logic.world_services.terrain();
-    let shroud_handle = logic.world_services.shroud();
+    let terrain_handle = logic.services.world_services.terrain();
+    let shroud_handle = logic.services.world_services.shroud();
     let terrain = terrain_handle
         .read()
         .expect("driving location-power terrain");
@@ -113,7 +113,7 @@ fn power_casters<'a>(
             o.is_alive()
                 && (!forced_script_position || !o.is_disabled())
                 && (o.thing().template.special_power_module_for_command(power).is_some()
-                    || o.special_powers.cooldowns.contains_key(power))
+                    || o.abilities.special_powers.cooldowns.contains_key(power))
         })
     })
 }
@@ -176,7 +176,7 @@ fn power_order_allowed(
     }
     let capture = CapturePowerKind::from_special_power_type(power);
     if capture != CapturePowerKind::None {
-        return unit.thing().template.capture_power == capture
+        return unit.thing().template.capture.power == capture
             && world.can_unit_capture_building(id, target_id, true);
     }
     match power {
@@ -254,7 +254,7 @@ impl<'a> CommandExecutor<'a> {
                     .into_iter()
                     .filter(|&id| {
                         self.game_logic.host_object(id).is_some_and(|o| {
-                            o.powers.spectre_gunship_update
+                            o.abilities.powers.spectre_gunship_update
                                 .as_ref()
                                 .is_some_and(|d| d.status.overridable_destination_active())
                         })
@@ -293,7 +293,7 @@ impl<'a> CommandExecutor<'a> {
                 .template
                 .special_power_module_for_command(power_type)
                 .is_some()
-                || o.special_powers.cooldowns.contains_key(power_type)
+                || o.abilities.special_powers.cooldowns.contains_key(power_type)
             {
                 return Some(id);
             }
@@ -432,13 +432,13 @@ impl<'a> CommandExecutor<'a> {
                 src.and_then(|id| {
                     self.game_logic
                         .host_object(id)
-                        .and_then(|o| o.special_powers.override_destination)
+                        .and_then(|o| o.abilities.special_powers.override_destination)
                 })
                 .or_else(|| {
                     units.iter().find_map(|id| {
                         self.game_logic
                             .host_object(*id)
-                            .and_then(|o| o.special_powers.override_destination)
+                            .and_then(|o| o.abilities.special_powers.override_destination)
                     })
                 })
                 .or_else(|| {
@@ -1075,7 +1075,7 @@ impl<'a> CommandExecutor<'a> {
             // Object module's field, not the SpecialPowerTemplate's field.
             let authored_sound = obj
                 .get_template()
-                .receiving_object_definition
+                .modules.receiving_object_definition
                 .as_ref()
                 .and_then(|definition| {
                     definition
@@ -1257,7 +1257,7 @@ impl<'a> CommandExecutor<'a> {
         let Some(unit) = self.game_logic.host_object(unit_id) else {
             return Ok(false);
         };
-        if !unit.is_alive() || !is_helix_napalm_caster(&unit.template_name) {
+        if !unit.is_alive() || !is_helix_napalm_caster(&unit.identity.template_name) {
             return Ok(false);
         }
         let has_upgrade = unit.has_upgrade_tag(UPGRADE_HELIX_NAPALM_BOMB)
@@ -1265,7 +1265,7 @@ impl<'a> CommandExecutor<'a> {
             || unit.has_upgrade_tag(UPGRADE_HELIX_NUKE_BOMB)
             || unit.has_upgrade_tag("Nuke_Upgrade_HelixNukeBomb")
             || unit.has_upgrade_tag("Upgrade_HelixNukeBomb");
-        if !helix_napalm_unlocked(&unit.template_name, has_upgrade) {
+        if !helix_napalm_unlocked(&unit.identity.template_name, has_upgrade) {
             return Ok(false);
         }
         self.game_logic

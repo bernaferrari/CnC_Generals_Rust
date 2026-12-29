@@ -26,8 +26,8 @@ fn receiving_shock_splash_source_to_victim_relationship(
             source_team_id,
             source_team_instance,
             victim.owner_player_id,
-            victim.team_instance_id,
-            &victim.team_instance_name,
+            victim.identity.team_instance_id,
+            &victim.identity.team_instance_name,
         )
     }
 }
@@ -52,8 +52,8 @@ fn receiving_shock_splash_victim_to_source_relationship(
             team_factory,
             players,
             victim.owner_player_id,
-            victim.team_instance_id,
-            &victim.team_instance_name,
+            victim.identity.team_instance_id,
+            &victim.identity.team_instance_name,
             source_owner,
             source_team_id,
             source_team_instance,
@@ -112,7 +112,7 @@ impl GameLogic {
             if let Some(o) = self.objects.get_mut(&id) {
                 if o.apply_shock_wave_impulse_with_operation(
                     force,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ScriptPresentationEffects::default()
                         .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 ) {
@@ -149,12 +149,12 @@ impl GameLogic {
 
         let max_r = primary_radius.max(secondary_radius);
         if max_r <= 0.0 {
-            if self.motion_rules.enhanced()
+            if self.rules.motion_rules.enhanced()
                 && let Some(rule) = native_rule
                 && rule.shock_wave_amount > 0.
                 && rule.shock_wave_radius > 0.
             {
-                self.environment.atmosphere.release_pressure(
+                self.battle.environment.atmosphere.release_pressure(
                     impact,
                     attacker_id.0,
                     rule.shock_wave_radius,
@@ -176,11 +176,11 @@ impl GameLogic {
             .lookup(&attacker_id)
             .map(|a| {
                 (
-                    a.template_name.clone(),
+                    a.identity.template_name.clone(),
                     a.owner_player_id,
-                    a.team_instance_id,
-                    a.team_instance_name.clone(),
-                    a.producer_id,
+                    a.identity.team_instance_id,
+                    a.identity.team_instance_name.clone(),
+                    a.work.producer_id,
                     a.is_undetected_defector(),
                 )
             })
@@ -215,10 +215,10 @@ impl GameLogic {
         // order, never HostObjectStore registration order. Distances freeze at
         // iterator creation; admission and pose are live at each victim's turn.
         let tunnel_held: std::collections::HashSet<u32> = if filter_enclosing_hidden {
-            self.infrastructure.tunnel_network
+            self.economy.infrastructure.tunnel_network
                 .occupant_player_ids()
                 .into_iter()
-                .flat_map(|pid| self.infrastructure.tunnel_network.contained_for_player(pid))
+                .flat_map(|pid| self.economy.infrastructure.tunnel_network.contained_for_player(pid))
                 .map(|id| id.0)
                 .collect()
         } else {
@@ -244,7 +244,7 @@ impl GameLogic {
                 // The enclosing-container test is frozen at candidate
                 // collection, before any victim callback can change riders.
                 if filter_enclosing_hidden
-                    && obj.contained_by.is_some_and(|container| {
+                    && obj.transit.contained_by.is_some_and(|container| {
                         self.objects.get_registered(&id).is_some()
                             && self
                                 .objects
@@ -281,7 +281,7 @@ impl GameLogic {
                 let source_to_victim = || {
                     let relationship = receiving_shock_splash_source_to_victim_relationship(
                         &self.team_factory,
-                        &self.players,
+                        &self.roster.players,
                         attacker_owner,
                         attacker_team_id,
                         &attacker_team_instance,
@@ -308,7 +308,7 @@ impl GameLogic {
                 let victim_to_source = || {
                     let relationship = receiving_shock_splash_victim_to_source_relationship(
                         &self.team_factory,
-                        &self.players,
+                        &self.roster.players,
                         attacker_owner,
                         attacker_team_id,
                         &attacker_team_instance,
@@ -346,9 +346,9 @@ impl GameLogic {
                         attacker_producer,
                         || {
                             crate::game_logic::weapon_bootstrap::receiving_splash_templates_equivalent(
-                            &self.templates,
+                            &self.definitions.templates,
                             &shooter_template,
-                            &obj.template_name,
+                            &obj.identity.template_name,
                         )
                         },
                         source_to_victim,
@@ -445,7 +445,7 @@ impl GameLogic {
                 if let Some(victim) = self.objects.get_mut(&id) {
                     let _ = victim.apply_shock_wave_impulse_with_operation(
                         force,
-                        self.frame,
+                        self.timing.frame,
                         &mut effects.reborrow_for_world(
                             &mut self.partition_manager,
                             &self.host_trigger_world, &self.team_factory,

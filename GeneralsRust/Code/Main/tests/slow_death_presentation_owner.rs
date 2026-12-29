@@ -12,7 +12,7 @@ fn world(start_timer: bool) -> (GameLogic, ObjectId) {
     template
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable);
-    world.templates.insert("OwnedSlowDeath".into(), template);
+    world.definitions.templates.insert("OwnedSlowDeath".into(), template);
     let id = world
         .create_object("OwnedSlowDeath", Team::USA, Vec3::new(0.0, 10.0, 0.0))
         .unwrap();
@@ -52,7 +52,7 @@ fn slow_death_stays_with_receiving_world_during_peer_publication() {
     let due = owner
         .host_object(id)
         .unwrap()
-        .slow_death
+        .life.slow_death
         .as_ref()
         .unwrap()
         .destroy_at_frame;

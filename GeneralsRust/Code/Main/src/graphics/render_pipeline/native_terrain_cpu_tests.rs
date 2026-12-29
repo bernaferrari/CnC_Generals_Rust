@@ -34,7 +34,7 @@ fn detached_native_cpu_map_admission_uses_receiving_bytes_and_authored_scorches_
             map.height = 8;
             map.heightmap = vec![40; 64];
             source
-                .world_services
+                .services.world_services
                 .terrain()
                 .write()
                 .unwrap()

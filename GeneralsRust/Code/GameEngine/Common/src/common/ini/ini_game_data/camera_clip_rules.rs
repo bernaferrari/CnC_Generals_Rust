@@ -7,7 +7,7 @@ pub struct CameraClipRules {
 impl CameraClipRules {
     pub fn overlay_ini_text(self, contents: &str) -> Result<Self, String> {
         let mut draft = GlobalData::new();
-        draft.draw_entire_terrain = self.draw_entire_terrain;
+        draft.terrain.draw_entire_terrain = self.draw_entire_terrain;
         let mut ini = INI::new();
         ini.with_inline_source(contents, |ini| {
             loop {
@@ -26,7 +26,7 @@ impl CameraClipRules {
         })
         .map_err(|e| e.to_string())?;
         Ok(Self {
-            draw_entire_terrain: draft.draw_entire_terrain,
+            draw_entire_terrain: draft.terrain.draw_entire_terrain,
         })
     }
 }

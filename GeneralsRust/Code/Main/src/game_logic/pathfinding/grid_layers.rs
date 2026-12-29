@@ -1498,7 +1498,7 @@ impl PathfindingGrid {
             has_ai: unit.has_ai_update_interface(),
             infantry: unit.is_kind_of(KindOf::Infantry),
             can_crush: mover.is_some_and(|mover| mover.can_crush_or_squish(unit, allied)),
-            crushable_level: unit.collision.crushable_level,
+            crushable_level: unit.motion.collision.crushable_level,
         })
     }
 

@@ -25,13 +25,13 @@ fn control_bar_queue_slot_cancel_releases_player_upgrade_state() {
         .add_kind_of(KindOf::Selectable)
         .set_health(1_000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("TestBarracks".to_string(), producer_template);
     let producer = logic
         .create_object("TestBarracks", Team::USA, Vec3::ZERO)
         .expect("producer");
     let building = logic.host_object_mut(producer).expect("producer object");
-    building.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
+    building.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
 
     // Queue research through the coupled player + producer state that the
     // ControlBar's build-queue icon later cancels by slot.
@@ -47,7 +47,7 @@ fn control_bar_queue_slot_cancel_releases_player_upgrade_state() {
     assert!(
         logic
             .host_object_mut(producer)
-            .and_then(|object| object.building_data.as_mut())
+            .and_then(|object| object.work.building_data.as_mut())
             .expect("building data")
             .add_upgrade_to_queue(UPGRADE.to_string(), 30.0, cost.clone())
     );
@@ -68,7 +68,7 @@ fn control_bar_queue_slot_cancel_releases_player_upgrade_state() {
     assert!(
         logic
             .host_object(producer)
-            .and_then(|object| object.building_data.as_ref())
+            .and_then(|object| object.work.building_data.as_ref())
             .is_some_and(|building| building.production_queue.is_empty())
     );
 }
@@ -273,7 +273,7 @@ fn dozer_construction_rate_applies_handicap_buildtime() {
     };
     let mut logic = GameLogic::new();
     // A live session runs past frame 0 (the Dozer machine picks its request next update).
-    logic.frame = 10;
+    logic.timing.frame = 10;
     // Authored dozer content (DozerAIUpdate is the only builder) and the
     // authored TestBuilding (BuildTime = 10 seconds).
     super::super::super::helpers::admit_retail_production_energy_rules(&mut logic);
@@ -281,7 +281,7 @@ fn dozer_construction_rate_applies_handicap_buildtime() {
     // A powered grid, so the Min/MaxLowEnergyProductionSpeed rules do not apply.
     super::super::super::helpers::add_completed_power_plant(&mut logic, 0);
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .expect("player")
         .map_side
@@ -295,14 +295,14 @@ fn dozer_construction_rate_applies_handicap_buildtime() {
     {
         let obj = logic.host_object_mut(pad_id).expect("pad");
         obj.set_status_under_construction(true);
-        obj.construction.percent = 0.0;
+        obj.work.construction.percent = 0.0;
     }
     assert!(logic.resume_construction(&[dozer], pad_id).expect("resume"));
     // The builder walks to its dock; the first BUILD frame is the first progress.
     let mut progress = 0.0;
     for _ in 0..300 {
         advance_logic_frames(&mut logic, 1);
-        progress = logic.host_object(pad_id).unwrap().construction.percent;
+        progress = logic.host_object(pad_id).unwrap().work.construction.percent;
         if progress > 0.0 {
             break;
         }
@@ -323,14 +323,14 @@ fn arrived_moving_dozer_builds_at_the_dock() {
     pad.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(1_000.0);
-    pad.build_time = 10.0;
-    logic.templates.insert("ArrivedPad".into(), pad);
+    pad.construction.build_time = 10.0;
+    logic.definitions.templates.insert("ArrivedPad".into(), pad);
     let mut dozer_tpl = ThingTemplate::new("ArrivedDozer");
     dozer_tpl
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Dozer)
         .set_health(200.0);
-    logic.templates.insert("ArrivedDozer".into(), dozer_tpl);
+    logic.definitions.templates.insert("ArrivedDozer".into(), dozer_tpl);
     let pad_id = logic
         .create_object_for_player("ArrivedPad", 0, Vec3::ZERO)
         .expect("pad");
@@ -345,10 +345,10 @@ fn arrived_moving_dozer_builds_at_the_dock() {
     {
         let obj = logic.host_object_mut(pad_id).expect("pad");
         obj.set_status_under_construction(true);
-        obj.construction.builder_id = Some(dozer);
+        obj.work.construction.builder_id = Some(dozer);
     }
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (obj, attack_events, _fixture_audio_obj, fixture_partition_obj) = logic
             .host_object_attack_audio_partition_mut(dozer)
             .expect("dozer");
@@ -370,10 +370,10 @@ fn arrived_moving_dozer_builds_at_the_dock() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         obj.movement.clear_path();
-        obj.navigation.waiting_for_path = false;
+        obj.motion.navigation.waiting_for_path = false;
     }
     let _ = logic.update_construction(&[pad_id], 1.0);
-    let progress = logic.host_object(pad_id).unwrap().construction.percent;
+    let progress = logic.host_object(pad_id).unwrap().work.construction.percent;
     assert!(
         progress > 0.0,
         "an arrived dozer still tagged Moving must build, got {progress}"
@@ -389,14 +389,14 @@ fn simulation_step_builds_when_dozer_is_at_the_pad() {
     pad.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(1_000.0);
-    pad.build_time = 10.0;
-    logic.templates.insert("SimPad".into(), pad);
+    pad.construction.build_time = 10.0;
+    logic.definitions.templates.insert("SimPad".into(), pad);
     let mut dozer_tpl = ThingTemplate::new("SimDozer");
     dozer_tpl
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Dozer)
         .set_health(200.0);
-    logic.templates.insert("SimDozer".into(), dozer_tpl);
+    logic.definitions.templates.insert("SimDozer".into(), dozer_tpl);
     let pad_id = logic
         .create_object_for_player("SimPad", 0, Vec3::ZERO)
         .expect("pad");
@@ -411,10 +411,10 @@ fn simulation_step_builds_when_dozer_is_at_the_pad() {
     {
         let obj = logic.host_object_mut(pad_id).expect("pad");
         obj.set_status_under_construction(true);
-        obj.construction.builder_id = Some(dozer);
+        obj.work.construction.builder_id = Some(dozer);
     }
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (obj, attack_events, _fixture_audio_obj, fixture_partition_obj) = logic
             .host_object_attack_audio_partition_mut(dozer)
             .expect("dozer");
@@ -436,12 +436,12 @@ fn simulation_step_builds_when_dozer_is_at_the_pad() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         obj.movement.clear_path();
-        obj.navigation.waiting_for_path = false;
+        obj.motion.navigation.waiting_for_path = false;
     }
     for _ in 0..30 {
         logic.update();
     }
-    let progress = logic.host_object(pad_id).unwrap().construction.percent;
+    let progress = logic.host_object(pad_id).unwrap().work.construction.percent;
     assert!(
         progress > 0.0,
         "a simulation step must build while the dozer is at the pad, got {progress}"
@@ -456,7 +456,7 @@ fn run_authored_short_build() -> (GameLogic, ObjectId, ObjectId, Vec3, Vec3, Opt
     use super::super::super::helpers::{advance_logic_frames, ensure_admitted_dozer_content};
     let mut logic = GameLogic::new();
     // A live session runs past frame 0 (the Dozer machine picks its request next update).
-    logic.frame = 10;
+    logic.timing.frame = 10;
     super::super::super::helpers::admit_retail_production_energy_rules(&mut logic);
     ensure_admitted_dozer_content(&mut logic).expect("authored dozer content admits");
     super::super::super::helpers::add_completed_power_plant(&mut logic, 0);
@@ -468,9 +468,9 @@ fn run_authored_short_build() -> (GameLogic, ObjectId, ObjectId, Vec3, Vec3, Opt
         .expect("dozer");
     {
         let obj = logic.host_object_mut(pad_id).expect("pad");
-        obj.template_mut().build_time = 0.1; // 3 frames
+        obj.template_mut().construction.build_time = 0.1; // 3 frames
         obj.set_status_under_construction(true);
-        obj.construction.percent = 0.0;
+        obj.work.construction.percent = 0.0;
     }
     assert!(logic.resume_construction(&[dozer], pad_id).expect("resume"));
     let action = logic
@@ -484,7 +484,7 @@ fn run_authored_short_build() -> (GameLogic, ObjectId, ObjectId, Vec3, Vec3, Opt
         advance_logic_frames(&mut logic, 1);
         let done = logic
             .host_object(pad_id)
-            .is_some_and(|pad| !pad.status.under_construction && pad.construction.percent >= 1.0);
+            .is_some_and(|pad| !pad.status.under_construction && pad.work.construction.percent >= 1.0);
         if done {
             let unit = logic.host_object(dozer).expect("dozer");
             path_end = unit.movement.path.last().copied();
@@ -504,9 +504,9 @@ fn simulation_step_finishes_a_short_build() {
     let (logic, pad_id, dozer, action, end_dock, path_end) = run_authored_short_build();
     let pad = logic.host_object(pad_id).unwrap();
     assert!(
-        !pad.status.under_construction && pad.construction.percent >= 1.0,
+        !pad.status.under_construction && pad.work.construction.percent >= 1.0,
         "a short build must finish, percent={} under={}",
-        pad.construction.percent,
+        pad.work.construction.percent,
         pad.status.under_construction
     );
     let path_end = path_end.expect("completion-frame path to the end dock");
@@ -521,7 +521,7 @@ fn simulation_step_finishes_a_short_build() {
         unit.get_position(),
         unit.ai_state(),
         unit.movement.velocity,
-        unit.blocking.ignored_obstacle_id,
+        unit.motion.blocking.ignored_obstacle_id,
         unit.movement.target_position,
         unit.movement.path
     );
@@ -545,7 +545,7 @@ fn owned_construction_completion_walks_the_dozer_off_the_pad() {
         unit.get_position(),
         unit.ai_state(),
         unit.movement.velocity,
-        unit.blocking.ignored_obstacle_id,
+        unit.motion.blocking.ignored_obstacle_id,
         unit.movement.target_position,
         unit.movement.path
     );

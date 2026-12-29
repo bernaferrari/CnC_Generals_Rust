@@ -10,7 +10,7 @@ impl TunnelCapacityRules {
     /// Apply one ordered application or map source using the GameData parser.
     pub fn overlay_ini_text(self, text: &str) -> Result<Self, String> {
         let mut draft = GlobalData::new();
-        draft.max_tunnel_capacity = self.max_capacity;
+        draft.economy.max_tunnel_capacity = self.max_capacity;
         let mut ini = INI::new();
         ini.with_inline_source(text, |ini| {
             loop {
@@ -29,7 +29,7 @@ impl TunnelCapacityRules {
         })
         .map_err(|error| error.to_string())?;
         Ok(Self {
-            max_capacity: draft.max_tunnel_capacity,
+            max_capacity: draft.economy.max_tunnel_capacity,
         })
     }
 }

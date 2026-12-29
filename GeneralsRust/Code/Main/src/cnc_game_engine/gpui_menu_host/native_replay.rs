@@ -158,7 +158,7 @@ impl CnCGameEngine {
     pub(super) fn open_native_replay(&mut self) -> Result<(), String> {
         let mut menu = ReplayMenu::new_owned(self.receiving_replay_menu_inputs());
         menu.populate_replay_listbox();
-        self.gpui_menu
+        self.application.gpui_menu
             .as_mut()
             .ok_or("Missing GPUI host")?
             .replay_browser = Some(Browser { menu, prompt: None });
@@ -166,8 +166,8 @@ impl CnCGameEngine {
     }
 
     pub(super) fn native_replay_screen(&self) -> Option<MenuScreen> {
-        let browser = self.gpui_menu.as_ref()?.replay_browser.as_ref()?;
-        self.game_client
+        let browser = self.application.gpui_menu.as_ref()?.replay_browser.as_ref()?;
+        self.control.game_client
             .window_manager_owner_ref()
             .with_manager_ref(|manager| {
                 let label = |key: &str, fallback: &str| {
@@ -195,7 +195,7 @@ impl CnCGameEngine {
         action: &MenuAction,
         edits: &[MenuTextEdit],
     ) -> Result<bool, String> {
-        let Some(host) = self.gpui_menu.as_mut() else {
+        let Some(host) = self.application.gpui_menu.as_mut() else {
             return Ok(false);
         };
         let Some(browser) = host.replay_browser.as_mut() else {
@@ -264,7 +264,7 @@ impl CnCGameEngine {
         // End all menu borrows before Recorder admission can reset the world.
         if layout == LIBRARY && self.version_differs(&filename) {
             if let Some(browser) = self
-                .gpui_menu
+                .application.gpui_menu
                 .as_mut()
                 .and_then(|h| h.replay_browser.as_mut())
             {
@@ -272,7 +272,7 @@ impl CnCGameEngine {
             }
         } else {
             let result = self.playback_file(filename);
-            if let Some(host) = self.gpui_menu.as_mut() {
+            if let Some(host) = self.application.gpui_menu.as_mut() {
                 match result {
                     Ok(()) => host.replay_browser = None,
                     Err(error) => {

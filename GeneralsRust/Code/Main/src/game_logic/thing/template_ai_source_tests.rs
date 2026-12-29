@@ -14,8 +14,8 @@ fn admitted(name: &str, behaviors: &str) -> ReceivingClientTemplate {
         )
         .unwrap();
     assert!(world.ensure_host_spawn_template(name));
-    world.templates[name]
-        .receiving_client_template
+    world.definitions.templates[name]
+        .draw.receiving_client_template
         .clone()
         .expect("actual admitted template")
 }

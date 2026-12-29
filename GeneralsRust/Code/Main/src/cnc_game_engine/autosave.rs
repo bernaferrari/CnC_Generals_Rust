@@ -122,16 +122,16 @@ impl AutosaveClock {
 impl CnCGameEngine {
     pub(super) fn tick_autosave(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(pending) = &self.autosave_clock.pending {
+        if let Some(pending) = &self.saves.autosave_clock.pending {
             if !pending.finished() {
                 return;
             }
             self.finish_pending_checkpoint();
         }
-        if self.current_state != GameState::InGame
-            || self.pending_state.is_some()
-            || self.game_paused
-            || self.match_over
+        if self.transition.current_state != GameState::InGame
+            || self.transition.pending_state.is_some()
+            || self.pause.game_paused
+            || self.outcome.match_over
             || self.game_logic.is_paused()
             || self.presentation_or_boot_time_frozen()
             || self.presentation_or_boot_in_replay_game()
@@ -146,21 +146,21 @@ impl CnCGameEngine {
         let frame = self.presentation_or_boot_logic_frame();
         #[cfg(gpui_menu_native)]
         let default_minutes = self
-            .gpui_menu
+            .application.gpui_menu
             .as_ref()
             .filter(|h| h.in_process_mode)
             .map_or(0, |host| host.play_value("AutosaveMinutes"));
         #[cfg(not(gpui_menu_native))]
         let default_minutes = 0;
-        let preferences = self.ui_manager.options_preferences_mut();
-        if !self.autosave_clock.due(
+        let preferences = self.control.ui_manager.options_preferences_mut();
+        if !self.saves.autosave_clock.due(
             frame,
             preferences.get_int_or("AutosaveMinutes", default_minutes),
         ) {
             return;
         }
         let count = preferences.get_int_or("AutosaveSlots", 3).clamp(1, 10);
-        let Some(slot) = self.save_file_manager.next_autosave_slot(count) else {
+        let Some(slot) = self.saves.save_file_manager.next_autosave_slot(count) else {
             self.host_push_info_message("Autosave unavailable. All automatic slots are protected.");
             return;
         };
@@ -172,7 +172,7 @@ impl CnCGameEngine {
         #[cfg(not(target_arch = "wasm32"))]
         if let Err(error) = self.start_checkpoint(&slot, &info) {
             #[cfg(feature = "game_client")]
-            self.save_capture.finish_checkpoint(false);
+            self.saves.save_capture.finish_checkpoint(false);
             log::warn!("Could not start {slot}: {error}");
             self.host_push_info_message("Could not save the automatic checkpoint.");
         }
@@ -336,7 +336,7 @@ mod native {
             info: &SaveGameInfo,
         ) -> Result<(), String> {
             let started = Instant::now();
-            let path = self.save_file_manager.get_save_path(slot);
+            let path = self.saves.save_file_manager.get_save_path(slot);
             let expected = SlotVersion::read(&path)?;
             let save = self.capture_host_save(slot, info)?;
             #[cfg(feature = "game_client")]
@@ -360,7 +360,7 @@ mod native {
                     Ok(staged)
                 })
                 .map_err(|error| error.to_string())?;
-            self.autosave_clock.pending = Some(PendingCheckpoint {
+            self.saves.autosave_clock.pending = Some(PendingCheckpoint {
                 path,
                 expected,
                 writer,
@@ -370,17 +370,17 @@ mod native {
         }
 
         pub(in crate::cnc_game_engine) fn finish_pending_checkpoint(&mut self) {
-            let Some(pending) = self.autosave_clock.pending.take() else {
+            let Some(pending) = self.saves.autosave_clock.pending.take() else {
                 return;
             };
             let path = pending.path.clone();
             let result = pending.publish(true).map(|marker| {
                 if let Some(marker) = marker {
-                    self.autosave_clock.recovery = Some(marker);
+                    self.saves.autosave_clock.recovery = Some(marker);
                 }
             });
             #[cfg(feature = "game_client")]
-            self.save_capture.finish_checkpoint(result.is_ok());
+            self.saves.save_capture.finish_checkpoint(result.is_ok());
             if let Err(error) = &result {
                 log::warn!("Could not finish {}: {error}", path.display());
                 self.host_push_info_message("Could not save the automatic checkpoint.");

@@ -10,13 +10,13 @@ impl GameLogic {
         if !jet.is_runway_jet() || Self::object_is_produced_at_helipad(jet) {
             return false;
         }
-        if jet.jet_ai.taxi_to_takeoff || jet.jet_ai.takeoff_in_progress {
+        if jet.aircraft.jet_ai.taxi_to_takeoff || jet.aircraft.jet_ai.takeoff_in_progress {
             return true;
         }
-        let Some(field_id) = jet.contained_by else { return false };
+        let Some(field_id) = jet.transit.contained_by else { return false };
         let Some(field) = self.objects.get(&field_id) else { return false };
         Self::has_usable_airfield_parking_behavior(field)
-            && field.thing().template.parking_place.as_ref()
+            && field.thing().template.docking.parking_place.as_ref()
                 .and_then(|p| p.runway_count()).is_some_and(|count| count > 0)
             && self.airfield_parking_runway_column(field_id, id).is_some()
     }
@@ -31,11 +31,11 @@ impl GameLogic {
             return false;
         }
         let jet = self.objects.get_mut(&id).expect("checked jet");
-        jet.jet_ai.pending_resume = order;
-        jet.jet_ai.pending_enter_airfield = None;
-        jet.jet_ai.has_pending_command = true;
-        jet.jet_ai.allow_interrupt_for_reload = false;
-        jet.jet_ai.return_to_base_frame = 0;
+        jet.aircraft.jet_ai.pending_resume = order;
+        jet.aircraft.jet_ai.pending_enter_airfield = None;
+        jet.aircraft.jet_ai.has_pending_command = true;
+        jet.aircraft.jet_ai.allow_interrupt_for_reload = false;
+        jet.aircraft.jet_ai.return_to_base_frame = 0;
         true
     }
 
@@ -44,12 +44,12 @@ impl GameLogic {
             .objects
             .get(&airfield_id)
             .filter(|object| Self::has_usable_airfield_parking_behavior(object))
-            .and_then(|object| object.thing().template.parking_place.as_ref())
+            .and_then(|object| object.thing().template.docking.parking_place.as_ref())
             .and_then(|metadata| metadata.runway_count())?;
         if runway_count == 0 {
             return None;
         }
-        self.airfields.runways.ensure_layout(airfield_id, runway_count);
+        self.logistics.airfields.runways.ensure_layout(airfield_id, runway_count);
         Some(runway_count)
     }
 
@@ -58,14 +58,14 @@ impl GameLogic {
         airfield_id: ObjectId,
         jet_id: ObjectId,
     ) -> Option<usize> {
-        let spaces = self.airfields.parking.stalls(airfield_id)?;
+        let spaces = self.logistics.airfields.parking.stalls(airfield_id)?;
         let index = spaces
             .iter()
             .position(|space| space.object_id == Some(jet_id))?;
         let cols = self
             .objects
             .get(&airfield_id)
-            .and_then(|object| object.thing().template.parking_place.as_ref())
+            .and_then(|object| object.thing().template.docking.parking_place.as_ref())
             .and_then(|metadata| usize::try_from(metadata.num_cols).ok())
             .filter(|&cols| cols > 0)?;
         Some(index % cols)
@@ -73,14 +73,14 @@ impl GameLogic {
 
     #[cfg(test)]
     pub(super) fn jet_holds_airfield_runway(&self, airfield_id: ObjectId, jet_id: ObjectId) -> bool {
-        self.airfields.runways.slots(airfield_id)
+        self.logistics.airfields.runways.slots(airfield_id)
             .iter()
             .any(|slot| slot.occupant == Some(jet_id))
     }
 
     /// C++ `ParkingPlaceBehavior::transferRunwayReservationToNextInLineForTakeoff`.
     pub(crate) fn transfer_runway_reservation_to_next_in_line(&mut self, jet_id: ObjectId) {
-        self.airfields.runways.transfer_to_next(jet_id);
+        self.logistics.airfields.runways.transfer_to_next(jet_id);
     }
 
     /// C++ ParkingPlaceBehavior::transferRunwayReservationToNext / reserve.
@@ -107,26 +107,26 @@ impl GameLogic {
         // docked jet always has a stall→runway mapping. Rebuild the host
         // table the same way before the column lookup.
         self.normalize_airfield_parking_spaces(airfield_id);
-        if let Some(index) = self.airfields.runways.slots(airfield_id)
+        if let Some(index) = self.logistics.airfields.runways.slots(airfield_id)
             .iter().position(|slot| slot.occupant == Some(jet_id))
         {
             return Some(index);
         }
         // C++: no stall → DEBUG_CRASH and false. Never first-free across columns.
         let column = self.airfield_parking_runway_column(airfield_id, jet_id)?;
-        let slot = self.airfields.runways.slots_mut(airfield_id).get_mut(column)?;
+        let slot = self.logistics.airfields.runways.slots_mut(airfield_id).get_mut(column)?;
         slot.reserve(jet_id, for_landing).then_some(column)
     }
 
     /// Release any runway held by this jet (all airfields).
     pub(crate) fn release_airfield_runway_for_jet(&mut self, jet_id: ObjectId) {
-        self.airfields.runways.release_aircraft(jet_id);
+        self.logistics.airfields.runways.release_aircraft(jet_id);
     }
 
     #[cfg(test)]
     /// Count reserved runways at airfield.
     pub(crate) fn airfield_runway_reserved_count(&self, airfield_id: ObjectId) -> usize {
-        self.airfields.runways.slots(airfield_id)
+        self.logistics.airfields.runways.slots(airfield_id)
             .iter().filter(|slot| slot.occupant.is_some()).count()
     }
 
@@ -142,7 +142,7 @@ impl GameLogic {
         jet_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        let pose_frame = self.frame;
+        let pose_frame = self.timing.frame;
         use crate::game_logic::host_dock_contain_exit_heal::PARKING_PLACE_RUNWAY_PREP_SPACING;
         let (af_id, producer_birth, metadata, airfield_position) = {
             let Some(jet) = self.objects.get(&jet_id) else {
@@ -151,13 +151,13 @@ impl GameLogic {
             if !Self::is_aircraft(jet) {
                 return false;
             }
-            let parked = jet.is_parked_at_airfield() || jet.contained_by.is_some();
+            let parked = jet.is_parked_at_airfield() || jet.transit.contained_by.is_some();
             if !parked {
                 // Already free — still clear any stale reservation.
                 self.release_airfield_runway_for_jet(jet_id);
                 return true;
             }
-            let Some(af_id) = jet.contained_by else {
+            let Some(af_id) = jet.transit.contained_by else {
                 return false;
             };
             let Some(airfield) = self
@@ -167,12 +167,12 @@ impl GameLogic {
             else {
                 return false;
             };
-            let Some(metadata) = airfield.thing().template.parking_place.clone() else {
+            let Some(metadata) = airfield.thing().template.docking.parking_place.clone() else {
                 return false;
             };
             (
                 af_id,
-                std::sync::Arc::downgrade(&airfield.visual_draw_identity_token),
+                std::sync::Arc::downgrade(&airfield.display.visual_draw_identity_token),
                 metadata,
                 airfield.get_position(),
             )
@@ -259,7 +259,7 @@ impl GameLogic {
             (vec![prep], prep, 80.0)
         };
         let dest = *taxi.last().unwrap_or(&airfield_position);
-        let waited = self.airfields.runways.slots(af_id).get(runway_idx)
+        let waited = self.logistics.airfields.runways.slots(af_id).get(runway_idx)
             .is_some_and(|slot| slot.was_in_line);
         // C++ taxi is ground SET_TAXIING — do not lift to ApproachHeight yet.
         if !self.airfield_transfer_clear(jet_id, Some(af_id), jet_pos.with_y(dest.y)) {
@@ -284,7 +284,7 @@ impl GameLogic {
             // Taxi owns movement until the pending flight command is replayed.
             jet.set_ai_state(
                 AIState::Moving,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             jet.arm_jet_taxi_to_takeoff_in(
@@ -292,7 +292,7 @@ impl GameLogic {
                 runway_end,
                 runway_dist,
                 waited,
-                self.combat_rules.locomotor_definitions.receiving(),
+                self.rules.combat_rules.locomotor_definitions.receiving(),
             );
         }
         if horiz_dist_sq(jet_pos, dest) <= 12.0 * 12.0 {
@@ -312,10 +312,10 @@ impl GameLogic {
         self.note_move_to_request_path(id);
         let Some(jet) = self.objects.get_mut(&id) else { return };
         let start = jet.get_position();
-        jet.navigation.requested_destination = Some(goal);
-        jet.navigation.pending_quick_path_goal = false;
-        jet.blocking.retry_path = false;
-        jet.blocking.try_one_more_repath = false;
+        jet.motion.navigation.requested_destination = Some(goal);
+        jet.motion.navigation.pending_quick_path_goal = false;
+        jet.motion.blocking.retry_path = false;
+        jet.motion.blocking.try_one_more_repath = false;
         // apply_computed_unit_path expects node zero to be the origin.
         points.insert(0, start);
         points.dedup();
@@ -330,23 +330,23 @@ impl GameLogic {
         use crate::game_logic::host_dock_contain_exit_heal::PARKING_PLACE_RUNWAY_CLEAR_DIST;
         let clear_sq = PARKING_PLACE_RUNWAY_CLEAR_DIST * PARKING_PLACE_RUNWAY_CLEAR_DIST;
         let mut to_clear: Vec<(ObjectId, usize, bool)> = Vec::new();
-        let airfields: Vec<ObjectId> = self.airfields.runways.ids().collect();
+        let airfields: Vec<ObjectId> = self.logistics.airfields.runways.ids().collect();
         for af_id in airfields {
             let af_pos = match self.objects.get(&af_id) {
                 Some(o) if Self::has_usable_airfield_parking_behavior(o) => o.get_position(),
                 _ => {
-                    self.airfields.runways.remove(af_id);
+                    self.logistics.airfields.runways.remove(af_id);
                     continue;
                 }
             };
-            for (idx, slot) in self.airfields.runways.slots(af_id).iter().enumerate() {
+            for (idx, slot) in self.logistics.airfields.runways.slots(af_id).iter().enumerate() {
                 let Some(jet_id) = slot.occupant else {
                     continue;
                 };
                 let (clear, dead) = match self.objects.get(&jet_id) {
                     None => (true, true),
                     Some(jet) if !jet.is_alive() => (true, true),
-                    Some(jet) if jet.contained_by.is_some() => (true, false),
+                    Some(jet) if jet.transit.contained_by.is_some() => (true, false),
                     Some(jet) => {
                         let p = jet.get_position();
                         let dx = p.x - af_pos.x;
@@ -354,7 +354,7 @@ impl GameLogic {
                         let d2 = dx * dx + dz * dz;
                         let far = jet.status.airborne_target && d2 >= clear_sq;
                         // C++ transfers during pause + every takeoff-roll frame.
-                        (far || jet.jet_should_transfer_runway(self.frame), false)
+                        (far || jet.jet_should_transfer_runway(self.timing.frame), false)
                     }
                 };
                 if clear {
@@ -363,7 +363,7 @@ impl GameLogic {
             }
         }
         for (af_id, idx, dead) in to_clear {
-            if let Some(slot) = self.airfields.runways.slots_mut(af_id).get_mut(idx) {
+            if let Some(slot) = self.logistics.airfields.runways.slots_mut(af_id).get_mut(idx) {
                 slot.complete_reservation(!dead);
             }
         }
@@ -378,7 +378,7 @@ impl GameLogic {
         let Some(airfield) = self.objects.get_mut(&af_id) else {
             return;
         };
-        if let Some(building) = airfield.building_data.as_mut() {
+        if let Some(building) = airfield.work.building_data.as_mut() {
             if let Some(pos) = building
                 .garrisoned_units
                 .iter()
@@ -386,8 +386,8 @@ impl GameLogic {
             {
                 building.garrisoned_units.remove(pos);
             }
-        } else if let Some(pos) = airfield.occupants.iter().position(|&id| id == jet_id) {
-            airfield.occupants.remove(pos);
+        } else if let Some(pos) = airfield.transit.occupants.iter().position(|&id| id == jet_id) {
+            airfield.transit.occupants.remove(pos);
         }
     }
 
@@ -398,12 +398,12 @@ impl GameLogic {
             let Some(jet) = self.objects.get(&jet_id) else {
                 return false;
             };
-            jet.contained_by.or(jet.producer_id)
+            jet.transit.contained_by.or(jet.work.producer_id)
         };
         let was_parked = self
             .objects
             .get(&jet_id)
-            .is_some_and(|jet| jet.is_parked_at_airfield() || jet.contained_by.is_some());
+            .is_some_and(|jet| jet.is_parked_at_airfield() || jet.transit.contained_by.is_some());
         let taxi_surfaces = self
             .objects
             .get(&jet_id)
@@ -414,7 +414,7 @@ impl GameLogic {
             Self::set_owned_containment_in_parts(
                 &mut self.objects,
                 &mut self.partition_manager,
-                &mut self.ai_groups,
+                &mut self.roster.ai_groups,
                 &mut self.pathfinding_system,
                 containment_actor_id,
                 None,
@@ -430,7 +430,7 @@ impl GameLogic {
             // Bind first — apply_host_locomotor_binding clears both flags.
             jet.apply_taxiing_locomotor_set_for_surfaces_in(
                 taxi_surfaces,
-                self.combat_rules.locomotor_definitions.receiving(),
+                self.rules.combat_rules.locomotor_definitions.receiving(),
             );
             jet.set_precise_z_and_ultra_accurate(true);
         }
@@ -457,10 +457,10 @@ impl GameLogic {
             let Some(jet) = self.objects.get(&jet_id) else {
                 return false;
             };
-            jet.contained_by.or(jet.producer_id)
+            jet.transit.contained_by.or(jet.work.producer_id)
         };
         let af_hint = af_hint.or_else(|| {
-            self.airfields.parking.airfields_for_aircraft(jet_id).next()
+            self.logistics.airfields.parking.airfields_for_aircraft(jet_id).next()
         });
         if let Some(target) = self.objects.get(&jet_id).and_then(|jet| jet.airfield_lift_target())
             && !self.airfield_transfer_clear(jet_id, af_hint, target)
@@ -476,15 +476,15 @@ impl GameLogic {
             let Some(jet) = self.objects.get_mut(&jet_id) else {
                 return false;
             };
-            let was_parked = jet.is_parked_at_airfield() || jet.contained_by.is_some();
+            let was_parked = jet.is_parked_at_airfield() || jet.transit.contained_by.is_some();
             let (af, takeoff_position) = jet.prepare_airfield_takeoff(
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
+                self.timing.frame,
             );
             let _ = jet;
             if let Some(position) = takeoff_position {
                 if !self.set_owned_object_position_with_effects(
-                    jet_id, position, self.frame, &mut Default::default(),
+                    jet_id, position, self.timing.frame, &mut Default::default(),
                 ) {
                     return false;
                 }
@@ -494,7 +494,7 @@ impl GameLogic {
             Self::set_owned_containment_in_parts(
                 &mut self.objects,
                 &mut self.partition_manager,
-                &mut self.ai_groups,
+                &mut self.roster.ai_groups,
                 &mut self.pathfinding_system,
                 containment_actor_id,
                 None,

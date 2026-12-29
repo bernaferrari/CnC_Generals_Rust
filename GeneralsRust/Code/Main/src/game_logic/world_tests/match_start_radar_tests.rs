@@ -32,7 +32,7 @@ fn spawn_constructed_cc(logic: &mut GameLogic, owner: u32, at: Vec3) -> u32 {
     {
         let obj = logic.host_object_mut(id).expect("obj");
         obj.set_status_under_construction(false);
-        obj.construction.percent = 1.0;
+        obj.work.construction.percent = 1.0;
     }
     id.0
 }
@@ -48,7 +48,7 @@ fn update_and_publish_radar(logic: &mut GameLogic, local: u32) {
     let player = logic.get_player(local).unwrap();
     assert_eq!(player.radar_count, 1);
     assert!(player.has_radar());
-    assert_eq!(frame.local_radar_count, 1);
+    assert_eq!(frame.local.radar_count, 1);
     assert!(frame.local_radar_active());
 }
 

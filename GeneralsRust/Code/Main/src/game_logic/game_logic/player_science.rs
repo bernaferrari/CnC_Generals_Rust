@@ -10,7 +10,7 @@ impl GameLogic {
         &self,
         read: impl FnOnce(FallbackScienceCatalog<'_>) -> R,
     ) -> R {
-        let common = self.world_services.common();
+        let common = self.services.world_services.common();
         let science_handle = common.ini.science_handle();
         let ini = science_handle.read();
         let gameplay = common.ini.gameplay_defs.read();
@@ -26,7 +26,7 @@ impl GameLogic {
     pub(super) fn fallback_science_id(&self, name: &str) -> Option<ScienceType> {
         self.with_fallback_science_catalog(|catalog| catalog.science_id(name))
             .or_else(|| {
-                crate::lock_or_recover(&self.world_services.common().name_key_namespace)
+                crate::lock_or_recover(&self.services.world_services.common().name_key_namespace)
                     .key_for_name(name)
                     .map(|key| key as ScienceType)
             })
@@ -59,7 +59,7 @@ impl GameLogic {
             Some((cost, catalog.science_id(name)))
         })?;
         let id = science.or_else(|| {
-            crate::lock_or_recover(&self.world_services.common().name_key_namespace)
+            crate::lock_or_recover(&self.services.world_services.common().name_key_namespace)
                 .key_for_name(name)
                 .map(|key| key as ScienceType)
         });
@@ -75,13 +75,13 @@ impl GameLogic {
 
     pub(super) fn purchase_fallback_player_science(&mut self, id: u32, name: &str) -> bool {
         let Some((cost, science)) = self
-            .players
+            .roster.players
             .get(&id)
             .and_then(|player| self.fallback_science_purchase(player, name))
         else {
             return false;
         };
-        let Some(player) = self.players.get_mut(&id) else {
+        let Some(player) = self.roster.players.get_mut(&id) else {
             return false;
         };
         player.science_purchase_points -= cost;
@@ -100,7 +100,7 @@ impl GameLogic {
         &self,
         id: u32,
     ) -> Option<Arc<RwLock<gamelogic::player::Player>>> {
-        let roster = self.world_services.players().read().ok()?;
+        let roster = self.services.world_services.players().read().ok()?;
         roster
             .get_player(id as gamelogic::player::PlayerIndex)
             .cloned()
@@ -114,11 +114,11 @@ impl GameLogic {
         points: i32,
     ) {
         let science = science.unwrap_or_else(|| {
-            crate::lock_or_recover(&self.world_services.common().name_key_namespace)
+            crate::lock_or_recover(&self.services.world_services.common().name_key_namespace)
                 .name_to_key(name) as ScienceType
         });
         let (legacy, local) = {
-            let Ok(roster) = self.world_services.players().read() else {
+            let Ok(roster) = self.services.world_services.players().read() else {
                 return;
             };
             let index = id as gamelogic::player::PlayerIndex;
@@ -133,10 +133,10 @@ impl GameLogic {
         let Ok(mut legacy) = legacy.write() else {
             return;
         };
-        legacy.add_science_impl_for_world(science, Some(&self.world_services), self.frame);
+        legacy.add_science_impl_for_world(science, Some(&self.services.world_services), self.timing.frame);
         legacy.project_native_science_purchase_points(
             points,
-            local.then_some(self.world_services.as_ref()),
+            local.then_some(self.services.world_services.as_ref()),
         );
     }
 }
@@ -150,14 +150,14 @@ mod tests {
         const NAME: &str = "SCIENCE_OwnerProbe";
         fn with_catalog(cost: i32, grantable: &str) -> super::super::GameLogic {
             let mut world = super::super::GameLogic::new();
-            world.with_own_services(|| world.world_services.common().ini.gameplay_defs.write().rts_science
+            world.with_own_services(|| world.services.world_services.common().ini.gameplay_defs.write().rts_science
                 .apply_override_text(&format!(
                     "Science {NAME}\n SciencePurchasePointCost = {cost}\n IsGrantable = {grantable}\nEnd\n",
                 ))
                 .unwrap());
             let mut player = super::Player::new(1, super::super::Team::USA, "SameId", true);
             player.science_purchase_points = 3;
-            world.players.insert(1, player);
+            world.roster.players.insert(1, player);
             world
         }
 
@@ -165,7 +165,7 @@ mod tests {
         let peer = with_catalog(4, "No");
         for world in [&owner, &peer] {
             let legacy = Arc::new(RwLock::new(gamelogic::player::Player::new(1)));
-            let mut roster = world.world_services.players().write().unwrap();
+            let mut roster = world.services.world_services.players().write().unwrap();
             roster.add_player(legacy);
             roster.set_local_player_index(1);
         }

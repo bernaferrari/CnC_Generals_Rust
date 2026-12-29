@@ -8,14 +8,14 @@ fn adjust_goal_to_ground(
     cell: crate::game_logic::pathfinding::GridPos,
     center: bool,
 ) -> glam::Vec3 {
-    let ground_owner = logic.world_services.terrain();
+    let ground_owner = logic.services.world_services.terrain();
     let ground_loan = ground_owner
         .read()
         .unwrap_or_else(|error| error.into_inner());
     let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
         ground_loan.geometry(),
-        logic.map_load.map_loaded,
-        logic.terrain.as_ref(),
+        logic.scenario.map_load.map_loaded,
+        logic.battle.terrain.as_ref(),
         &logic.pathfinding_system.grid,
     );
     logic
@@ -25,14 +25,14 @@ fn adjust_goal_to_ground(
 }
 
 fn rebuild_dynamic_obstacles(logic: &mut GameLogic) {
-    let ground_owner = logic.world_services.terrain();
+    let ground_owner = logic.services.world_services.terrain();
     let ground_loan = ground_owner
         .read()
         .unwrap_or_else(|error| error.into_inner());
     let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
         ground_loan.geometry(),
-        logic.map_load.map_loaded,
-        logic.terrain.as_ref(),
+        logic.scenario.map_load.map_loaded,
+        logic.battle.terrain.as_ref(),
         &logic.pathfinding_system.grid,
     );
     logic
@@ -49,13 +49,13 @@ fn set_common_target_skips_easy_and_human() {
     let mut ranger = ThingTemplate::new("W21Ranger");
     ranger.add_kind_of(KindOf::Infantry);
     ranger.add_kind_of(KindOf::Attackable);
-    logic.templates.insert("W21Ranger".into(), ranger);
+    logic.definitions.templates.insert("W21Ranger".into(), ranger);
     let attacker = logic
         .create_object("W21Ranger", Team::USA, glam::Vec3::ZERO)
         .expect("atk");
     if let Some(o) = logic.host_object_mut(attacker) {
         o.owner_player_id = Some(1);
-        o.team_instance_name = "USA_AttackSquad".into();
+        o.identity.team_instance_name = "USA_AttackSquad".into();
     }
     let victim = logic
         .create_object("W21Ranger", Team::GLA, glam::Vec3::new(12.0, 0.0, 0.0))
@@ -100,13 +100,13 @@ fn set_common_target_uses_controller_difficulty_not_session() {
     let mut ranger = ThingTemplate::new("W26RangerCtrl");
     ranger.add_kind_of(KindOf::Infantry);
     ranger.add_kind_of(KindOf::Attackable);
-    logic.templates.insert("W26RangerCtrl".into(), ranger);
+    logic.definitions.templates.insert("W26RangerCtrl".into(), ranger);
     let attacker = logic
         .create_object("W26RangerCtrl", Team::USA, glam::Vec3::ZERO)
         .expect("atk");
     if let Some(o) = logic.host_object_mut(attacker) {
         o.owner_player_id = Some(1);
-        o.team_instance_name = "USA_AttackSquad".into();
+        o.identity.team_instance_name = "USA_AttackSquad".into();
     }
     let victim = logic
         .create_object("W26RangerCtrl", Team::GLA, glam::Vec3::new(12.0, 0.0, 0.0))
@@ -137,18 +137,18 @@ fn get_common_target_clears_garrisoned_and_aircraft() {
     let mut ranger = ThingTemplate::new("W21Ranger2");
     ranger.add_kind_of(KindOf::Infantry);
     ranger.add_kind_of(KindOf::Attackable);
-    logic.templates.insert("W21Ranger2".into(), ranger);
+    logic.definitions.templates.insert("W21Ranger2".into(), ranger);
     let mut jet = ThingTemplate::new("W21Jet");
     jet.add_kind_of(KindOf::Aircraft);
     jet.add_kind_of(KindOf::Attackable);
-    logic.templates.insert("W21Jet".into(), jet);
+    logic.definitions.templates.insert("W21Jet".into(), jet);
 
     let attacker = logic
         .create_object("W21Ranger2", Team::USA, glam::Vec3::ZERO)
         .expect("atk");
     if let Some(o) = logic.host_object_mut(attacker) {
         o.owner_player_id = Some(1);
-        o.team_instance_name = "USA_AttackSquad2".into();
+        o.identity.team_instance_name = "USA_AttackSquad2".into();
     }
     let plane = logic
         .create_object("W21Jet", Team::GLA, glam::Vec3::new(20.0, 40.0, 0.0))
@@ -165,7 +165,7 @@ fn get_common_target_clears_garrisoned_and_aircraft() {
         .create_object("W21Ranger2", Team::GLA, glam::Vec3::new(8.0, 0.0, 0.0))
         .expect("garr");
     if let Some(o) = logic.host_object_mut(garrisoned) {
-        o.contained_by = Some(crate::game_logic::ObjectId(99));
+        o.transit.contained_by = Some(crate::game_logic::ObjectId(99));
     }
     logic.set_fixture_common_target(attacker, garrisoned);
     assert!(logic.host_team_common_target(attacker).is_none());
@@ -185,14 +185,14 @@ fn detected_stealthed_idle_requires_stealthed_bit() {
         guard_outer_modifier_ai: 2.2,
         ..Default::default()
     });
-    logic.frame = 100;
+    logic.timing.frame = 100;
     let mut at = ThingTemplate::new("StealthScout");
     at.set_authored_ai_update_interface(Some(true));
     at.add_kind_of(KindOf::Infantry);
     at.add_kind_of(KindOf::Attackable);
-    at.stealth_update = Some(crate::game_logic::object::StealthUpdateData::default());
+    at.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData::default());
     let mut granted_template = at.clone();
-    granted_template.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    granted_template.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         granted_by_special_power: true,
         ..Default::default()
     });
@@ -201,7 +201,7 @@ fn detected_stealthed_idle_requires_stealthed_bit() {
         let mut o = Object::new(at, aid, Team::USA);
         o.set_position(glam::Vec3::ZERO);
         o.orders.ai_attitude = 0;
-        o.vision.vision_range = 200.0;
+        o.sensors.vision.vision_range = 200.0;
         o.orders.next_mood_check_time = 0;
         o.orders.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE;
         o.status.stealthed = true;
@@ -243,7 +243,7 @@ fn detected_stealthed_idle_requires_stealthed_bit() {
     let mut granted = Object::new(granted_template, granted_id, Team::USA);
     granted.set_position(glam::Vec3::ZERO);
     granted.orders.ai_attitude = 0;
-    granted.vision.vision_range = 200.0;
+    granted.sensors.vision.vision_range = 200.0;
     granted.orders.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE;
     granted.status.stealthed = true;
     crate::fixture_content::arm_with_stats(
@@ -273,10 +273,10 @@ fn mood_scan_ignores_insignificant_buildings() {
         guard_outer_modifier_ai: 2.2,
         ..Default::default()
     });
-    let mut definitions = logic.map_definitions.ai_definitions.data().clone();
+    let mut definitions = logic.definitions.map_definitions.ai_definitions.data().clone();
     definitions.attack_ignore_insignificant_buildings = true;
     logic.set_ai_definition_base(definitions);
-    logic.frame = 100;
+    logic.timing.frame = 100;
     let mut at = ThingTemplate::new("MoodHutAtk");
     at.set_authored_ai_update_interface(Some(true));
     at.add_kind_of(KindOf::Infantry);
@@ -286,7 +286,7 @@ fn mood_scan_ignores_insignificant_buildings() {
         let mut o = Object::new(at, aid, Team::USA);
         o.set_position(glam::Vec3::ZERO);
         o.orders.ai_attitude = 0;
-        o.vision.vision_range = 200.0;
+        o.sensors.vision.vision_range = 200.0;
         o.orders.next_mood_check_time = 0;
         o.orders.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE | AUTO_ACQUIRE_IDLE_ATTACK_BUILDINGS;
         crate::fixture_content::arm_with_stats(
@@ -343,7 +343,7 @@ fn resting_infantry_keep_watch_and_wake_on_orders_and_impact() {
     template.set_authored_ai_update_interface(Some(true));
     let id = ObjectId(2710);
     let mut sentry = Object::new(template, id, Team::USA);
-    sentry.pathfind_layer = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+    sentry.motion.pathfind_layer = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
     sentry.set_position(glam::Vec3::ZERO);
     crate::fixture_content::arm_with_stats(
         &mut sentry,
@@ -375,13 +375,13 @@ fn resting_infantry_keep_watch_and_wake_on_orders_and_impact() {
     world.objects.get_mut(&id).unwrap().model_condition_bits &= !ember;
     world.settle_ground_units();
     assert!(world.objects.is_resting(&id));
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     world.integrate_owned_physics_motion_with_effects(&mut Default::default()).unwrap();
     assert!(world.objects.is_resting(&id), "checking for loose debris woke a sentry");
-    world.frame = 30;
+    world.timing.frame = 30;
     world.tick_mood_auto_acquire_for_test(&[id]);
     assert_eq!(world.objects[&id].orders.next_mood_check_time, 31);
-    world.frame = 31;
+    world.timing.frame = 31;
     world.tick_mood_auto_acquire_for_test(&[id]);
     assert_eq!(world.objects[&id].orders.next_mood_check_time, 61);
     assert!(
@@ -389,7 +389,7 @@ fn resting_infantry_keep_watch_and_wake_on_orders_and_impact() {
             "scheduling a scan is not movement"
     );
 
-    world.world_services.shroud().lock().unwrap()
+    world.services.world_services.shroud().lock().unwrap()
         .init_shroud_grid_at_origin_with_cell_size([0., 0.], 100., 60., 10.).unwrap();
     world.update_main_crate_vision();
     assert_eq!(world.vision_work().0, 1);
@@ -407,14 +407,14 @@ fn resting_infantry_keep_watch_and_wake_on_orders_and_impact() {
     world
         .host_object_mut(id)
         .unwrap()
-        .special_powers.authored_special_power_timers
+        .abilities.special_powers.authored_special_power_timers
         .insert(1, (2., 0));
     world.settle_ground_units();
     assert!(!world.objects.is_resting(&id), "active timer must continue");
     world
         .host_object_mut(id)
         .unwrap()
-        .special_powers.authored_special_power_timers
+        .abilities.special_powers.authored_special_power_timers
         .insert(1, (2., 1));
     world.settle_ground_units();
     assert!(
@@ -481,7 +481,7 @@ fn find_closest_enemy_ranks_by_bounding_sphere_2d() {
     let mut at = ThingTemplate::new("HuntHullRanker");
     at.add_kind_of(KindOf::Infantry);
     at.add_kind_of(KindOf::Attackable);
-    at.geometry_info = HostGeometryInfo {
+    at.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Sphere,
         is_small: true,
         height: 5.0,
@@ -508,7 +508,7 @@ fn find_closest_enemy_ranks_by_bounding_sphere_2d() {
     let mut bt = ThingTemplate::new("HuntHullBuilding");
     bt.add_kind_of(KindOf::Structure);
     bt.add_kind_of(KindOf::Attackable);
-    bt.geometry_info = HostGeometryInfo {
+    bt.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Sphere,
         is_small: false,
         height: 50.0,
@@ -519,7 +519,7 @@ fn find_closest_enemy_ranks_by_bounding_sphere_2d() {
     let bid = ObjectId(2721);
     logic.objects.insert(bid, {
         let mut o = Object::new(bt, bid, Team::GLA);
-        o.object_type = ObjectType::Building;
+        o.identity.object_type = ObjectType::Building;
         o.set_position(glam::Vec3::new(200.0, 0.0, 0.0));
         o
     });
@@ -527,7 +527,7 @@ fn find_closest_enemy_ranks_by_bounding_sphere_2d() {
     let mut it = ThingTemplate::new("HuntHullInfantry");
     it.add_kind_of(KindOf::Infantry);
     it.add_kind_of(KindOf::Attackable);
-    it.geometry_info = HostGeometryInfo {
+    it.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Sphere,
         is_small: true,
         height: 5.0,
@@ -589,9 +589,9 @@ fn find_closest_enemy_uses_exact_disguise_player_on_the_same_faction() {
     target.set_position(glam::Vec3::new(20.0, 0.0, 0.0));
     target.status.stealthed = true;
     target.status.disguised = true;
-    target.disguise.shown_template = Some("CopiedUSAUnit".into());
-    target.disguise.shown_team = Some(Team::USA);
-    target.disguise.shown_player_id = Some(1);
+    target.sensors.disguise.shown_template = Some("CopiedUSAUnit".into());
+    target.sensors.disguise.shown_team = Some(Team::USA);
+    target.sensors.disguise.shown_player_id = Some(1);
     logic.objects.insert(target_id, target);
 
     assert_eq!(logic.find_closest_enemy(source_id, 100.0, 0), None);
@@ -599,7 +599,7 @@ fn find_closest_enemy_uses_exact_disguise_player_on_the_same_faction() {
         .objects
         .get_mut(&target_id)
         .unwrap()
-        .disguise.shown_player_id = Some(3);
+        .sensors.disguise.shown_player_id = Some(3);
     assert_eq!(
         logic.find_closest_enemy(source_id, 100.0, 0),
         Some(target_id)
@@ -642,7 +642,7 @@ fn find_closest_enemy_checks_garrisons_apparent_owner_and_first_passenger() {
     let target_id = ObjectId(2745);
     let mut template = ThingTemplate::new("OccupiedGarrison");
     template.add_kind_of(KindOf::Structure);
-    template.contain_module = ContainModuleMetadata {
+    template.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Garrison,
         slots: Some(4),
         ..Default::default()
@@ -653,7 +653,7 @@ fn find_closest_enemy_checks_garrisons_apparent_owner_and_first_passenger() {
     let mut building = BuildingData::new(BuildingType::Bunker);
     building.garrisoned_units = vec![first_id, second_id];
     building.max_garrison = 4;
-    target.building_data = Some(Box::new(building));
+    target.work.building_data = Some(Box::new(building));
     logic.objects.insert(target_id, target);
 
     let search = |logic: &GameLogic| {
@@ -676,7 +676,7 @@ fn find_closest_enemy_checks_garrisons_apparent_owner_and_first_passenger() {
         .objects
         .get_mut(&target_id)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_mut()
         .unwrap();
     building.hide_garrisoned_state = true;
@@ -788,11 +788,11 @@ fn idle_enter_delays_the_mood_check_then_jitters_once() {
             glam::Vec3::new(500.0, 0.0, 500.0),
         )
         .expect("jet");
-    logic.frame = 50;
+    logic.timing.frame = 50;
     let id = logic
         .create_object("Ranger", Team::USA, glam::Vec3::ZERO)
         .expect("ranger");
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(o) = logic.host_object_mut(id) {
         // AIUpdateInterface::onObjectCreated runs initDefaultState after
         // Object caches m_ai (Object.cpp:426, AIUpdate.cpp:603-612), so
@@ -816,14 +816,14 @@ fn idle_enter_delays_the_mood_check_then_jitters_once() {
         assert!(o.orders.idle_mood_reset_pending);
         o.orders.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE;
         o.orders.mood_attack_check_rate = 30;
-        o.navigation.requested_victim_id = Some(ObjectId(4));
-        o.target = Some(jet_id);
-        o.locomotor.locomotor_goal_type = crate::game_logic::object::LocoGoalType::PositionOnPath;
+        o.motion.navigation.requested_victim_id = Some(ObjectId(4));
+        o.targeting.target = Some(jet_id);
+        o.motion.locomotor.locomotor_goal_type = crate::game_logic::object::LocoGoalType::PositionOnPath;
     }
     logic
         .host_object_mut(jet_id)
         .expect("jet")
-        .jet_ai
+        .aircraft.jet_ai
         .targeted_by
         .push(id);
     logic.apply_pending_idle_mood_reset(id);
@@ -831,24 +831,24 @@ fn idle_enter_delays_the_mood_check_then_jitters_once() {
     assert_eq!(o.orders.next_mood_check_time, 53);
     assert!(o.orders.randomly_offset_mood_check);
     assert!(!o.orders.idle_mood_reset_pending);
-    assert_eq!(o.navigation.requested_victim_id, Some(ObjectId(4)));
-    assert!(o.target.is_none());
+    assert_eq!(o.motion.navigation.requested_victim_id, Some(ObjectId(4)));
+    assert!(o.targeting.target.is_none());
     assert!(
         logic
             .host_object(jet_id)
             .expect("jet")
-            .jet_ai
+            .aircraft.jet_ai
             .targeted_by
             .is_empty()
     );
     assert_eq!(
-        o.locomotor.locomotor_goal_type,
+        o.motion.locomotor.locomotor_goal_type,
         crate::game_logic::object::LocoGoalType::None
     );
     assert!(logic.get_next_mood_target(id, true, true).is_none());
     assert!(logic.host_object(id).unwrap().orders.randomly_offset_mood_check);
 
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(o) = logic.host_object_mut(id) {
         o.set_ai_state(
             crate::game_logic::AIState::Idle,
@@ -858,10 +858,10 @@ fn idle_enter_delays_the_mood_check_then_jitters_once() {
         assert!(!o.orders.idle_mood_reset_pending, "already idle must not rearm");
     }
 
-    logic.frame = 53;
-    logic.logic_random.seed_random(0xC0FFEE);
-    let jitter = logic.logic_random.next_int(-15, 15);
-    logic.logic_random.seed_random(0xC0FFEE);
+    logic.timing.frame = 53;
+    logic.timing.logic_random.seed_random(0xC0FFEE);
+    let jitter = logic.timing.logic_random.next_int(-15, 15);
+    logic.timing.logic_random.seed_random(0xC0FFEE);
     assert!(logic.get_next_mood_target(id, true, true).is_none());
     let o = logic.host_object(id).expect("ranger");
     assert!(!o.orders.randomly_offset_mood_check);
@@ -898,24 +898,24 @@ fn owned_idle_entry_commits_mood_now_and_doinit_consumes_only_receiving_leaf() {
             glam::Vec3::new(500.0, 0.0, 500.0),
         )
         .expect("jet");
-    logic.frame = 50;
+    logic.timing.frame = 50;
     let id = logic
         .create_object("Ranger", Team::USA, glam::Vec3::ZERO)
         .expect("ranger");
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(unit) = logic.host_object_mut(id) {
         unit.set_ai_state(
             crate::game_logic::AIState::Moving,
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.target = Some(jet_id);
-        unit.locomotor.locomotor_goal_type = crate::game_logic::object::LocoGoalType::PositionOnPath;
+        unit.targeting.target = Some(jet_id);
+        unit.motion.locomotor.locomotor_goal_type = crate::game_logic::object::LocoGoalType::PositionOnPath;
     }
     logic
         .host_object_mut(jet_id)
         .expect("target")
-        .jet_ai
+        .aircraft.jet_ai
         .targeted_by
         .push(id);
 
@@ -939,16 +939,16 @@ fn owned_idle_entry_commits_mood_now_and_doinit_consumes_only_receiving_leaf() {
             "doInit does not re-enter Idle"
     );
     assert!(!unit.unit_ai_runtime.machine().idle_initialized);
-    assert!(unit.target.is_none());
+    assert!(unit.targeting.target.is_none());
     assert_eq!(
-        unit.locomotor.locomotor_goal_type,
+        unit.motion.locomotor.locomotor_goal_type,
         crate::game_logic::object::LocoGoalType::None
     );
     assert!(
         logic
             .host_object(jet_id)
             .expect("target")
-            .jet_ai
+            .aircraft.jet_ai
             .targeted_by
             .is_empty()
     );
@@ -957,10 +957,10 @@ fn owned_idle_entry_commits_mood_now_and_doinit_consumes_only_receiving_leaf() {
 #[test]
 fn idle_frame_one_snaps_onto_the_stored_goal_cell() {
     let mut logic = GameLogic::new();
-    logic.frame = 1;
+    logic.timing.frame = 1;
     let mut tmpl = ThingTemplate::new("Ranger");
     tmpl.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("Ranger".into(), tmpl);
+    logic.definitions.templates.insert("Ranger".into(), tmpl);
     let start = glam::Vec3::new(3.0, 0.0, 3.0);
     let id = logic
         .create_object("Ranger", Team::USA, start)
@@ -970,10 +970,10 @@ fn idle_frame_one_snaps_onto_the_stored_goal_cell() {
     )
     .expect("authored infantry locomotor");
     let unit = logic.host_object_mut(id).expect("ranger");
-    unit.locomotor.locomotor_set_names = vec!["BasicHumanLocomotor".into()];
-    unit.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+    unit.motion.locomotor.locomotor_set_names = vec!["BasicHumanLocomotor".into()];
+    unit.motion.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
     crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(unit, &binding);
-    let radius = logic.host_object(id).expect("ranger").selection_radius;
+    let radius = logic.host_object(id).expect("ranger").display.selection_radius;
     let cell_size = logic.pathfinding_system.grid.grid_size();
     let (_, center) = crate::game_logic::PathfindingGrid::radius_and_center(radius, cell_size);
     let cell = logic
@@ -988,7 +988,7 @@ fn idle_frame_one_snaps_onto_the_stored_goal_cell() {
     logic.apply_pending_idle_mood_reset(id);
     let (stored, snapped_pos) = {
         let o = logic.host_object(id).expect("ranger");
-        (o.navigation.pathfind_goal_cell, o.get_position())
+        (o.motion.navigation.pathfind_goal_cell, o.get_position())
     };
     assert_eq!(stored, (cell.x, cell.y));
     assert_eq!(logic.pathfinding_system.grid.ground_goal_unit(cell), id.0);
@@ -1003,7 +1003,7 @@ fn idle_frame_one_snaps_onto_the_stored_goal_cell() {
             "frame <= 1 must setPosition to the stored goal cell"
     );
 
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(o) = logic.host_object_mut(id) {
         o.set_ai_state(
             crate::game_logic::AIState::Moving,
@@ -1017,13 +1017,13 @@ fn idle_frame_one_snaps_onto_the_stored_goal_cell() {
         );
     }
     logic.set_fixture_object_position(id, start);
-    logic.frame = 2;
+    logic.timing.frame = 2;
     logic.apply_pending_idle_mood_reset(id);
     let o = logic.host_object(id).expect("ranger");
     assert_eq!(o.get_position(), start, "later frames must not slide");
-    assert_eq!(o.navigation.pathfind_goal_cell, (cell.x, cell.y));
+    assert_eq!(o.motion.navigation.pathfind_goal_cell, (cell.x, cell.y));
     let far = glam::Vec3::new(80.0, 0.0, 80.0);
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(o) = logic.host_object_mut(id) {
         o.set_ai_state(
             crate::game_logic::AIState::Moving,
@@ -1037,14 +1037,14 @@ fn idle_frame_one_snaps_onto_the_stored_goal_cell() {
         );
     }
     logic.set_fixture_object_position(id, far);
-    logic.frame = 5;
+    logic.timing.frame = 5;
     logic.apply_pending_idle_mood_reset(id);
     assert_eq!(logic.pathfinding_system.grid.ground_goal_unit(cell), 0);
     let o = logic.host_object(id).expect("ranger");
-    assert_ne!(o.navigation.pathfind_goal_cell, (cell.x, cell.y));
+    assert_ne!(o.motion.navigation.pathfind_goal_cell, (cell.x, cell.y));
     let moved = crate::game_logic::pathfinding::GridPos::new(
-        o.navigation.pathfind_goal_cell.0,
-        o.navigation.pathfind_goal_cell.1,
+        o.motion.navigation.pathfind_goal_cell.0,
+        o.motion.navigation.pathfind_goal_cell.1,
     );
     assert_eq!(logic.pathfinding_system.grid.ground_goal_unit(moved), id.0);
 }
@@ -1052,10 +1052,10 @@ fn idle_frame_one_snaps_onto_the_stored_goal_cell() {
 #[test]
 fn finished_move_does_not_keep_the_old_idle_goal() {
     let mut logic = GameLogic::new();
-    logic.frame = 1;
+    logic.timing.frame = 1;
     let mut tmpl = ThingTemplate::new("Ranger");
     tmpl.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("Ranger".into(), tmpl);
+    logic.definitions.templates.insert("Ranger".into(), tmpl);
     let start = glam::Vec3::new(3.0, 0.0, 3.0);
     let id = logic
         .create_object("Ranger", Team::USA, start)
@@ -1064,8 +1064,8 @@ fn finished_move_does_not_keep_the_old_idle_goal() {
     let idle_cell = {
         let o = logic.host_object(id).expect("ranger");
         crate::game_logic::pathfinding::GridPos::new(
-            o.navigation.pathfind_goal_cell.0,
-            o.navigation.pathfind_goal_cell.1,
+            o.motion.navigation.pathfind_goal_cell.0,
+            o.motion.navigation.pathfind_goal_cell.1,
         )
     };
     let far = glam::Vec3::new(80.0, 0.0, 80.0);
@@ -1092,7 +1092,7 @@ fn finished_move_does_not_keep_the_old_idle_goal() {
     );
     let o = logic.host_object(id).expect("ranger");
     assert_eq!(
-        (o.navigation.pathfind_goal_cell.0, o.navigation.pathfind_goal_cell.1),
+        (o.motion.navigation.pathfind_goal_cell.0, o.motion.navigation.pathfind_goal_cell.1),
         (idle_cell.x, idle_cell.y),
             "the stale field is what the rebuild must ignore"
     );
@@ -1106,9 +1106,9 @@ fn ground_movement_keeps_the_cpp_exceptions() {
     // Retail Comanche authors KindOf PRODUCED_AT_HELIPAD.
     heli_template.add_kind_of(KindOf::ProducedAtHelipad);
     let mut heli = Object::new(heli_template, ObjectId(1), Team::USA);
-    heli.locomotor.loco_appearance = crate::game_logic::object::LocomotorAppearance::Thrust;
-    heli.locomotor.cur_locomotor_name = Some("ComancheLocomotor".into());
-    heli.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    heli.motion.locomotor.loco_appearance = crate::game_logic::object::LocomotorAppearance::Thrust;
+    heli.motion.locomotor.cur_locomotor_name = Some("ComancheLocomotor".into());
+    heli.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
     assert!(GameLogic::object_is_produced_at_helipad(&heli));
     assert!(
         !PathfindingGrid::is_doing_ground_movement(&heli),
@@ -1119,23 +1119,23 @@ fn ground_movement_keeps_the_cpp_exceptions() {
     assert!(PathfindingGrid::is_doing_ground_movement_full(&heli));
 
     let mut tank = Object::new(ThingTemplate::new("Tank"), ObjectId(2), Team::USA);
-    tank.locomotor.locomotor_set_names = vec!["Basic".into()];
+    tank.motion.locomotor.locomotor_set_names = vec!["Basic".into()];
     assert!(!PathfindingGrid::is_doing_ground_movement(&tank));
     assert!(
         !PathfindingGrid::is_doing_ground_movement_full(&tank),
             "a set with no current locomotor is not ground movement"
     );
-    tank.locomotor.cur_locomotor_name = Some("Basic".into());
+    tank.motion.locomotor.cur_locomotor_name = Some("Basic".into());
     tank.status.disabled_held = true;
     assert!(!PathfindingGrid::is_doing_ground_movement(&tank));
     assert!(!PathfindingGrid::is_doing_ground_movement_full(&tank));
     tank.status.disabled_held = false;
     tank.set_position(glam::Vec3::new(0.0, 5.0, 0.0));
-    tank.surface.ground_height = 0.0;
-    tank.physics_motion.allow_to_fall = true;
+    tank.motion.surface.ground_height = 0.0;
+    tank.motion.physics_motion.allow_to_fall = true;
     assert!(!PathfindingGrid::is_doing_ground_movement(&tank));
     assert!(!PathfindingGrid::is_doing_ground_movement_full(&tank));
-    tank.physics_motion.allow_to_fall = false;
+    tank.motion.physics_motion.allow_to_fall = false;
     assert!(PathfindingGrid::is_doing_ground_movement(&tank));
     assert!(PathfindingGrid::is_doing_ground_movement_full(&tank));
 }

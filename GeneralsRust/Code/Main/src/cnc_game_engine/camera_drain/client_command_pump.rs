@@ -16,20 +16,20 @@ impl CnCGameEngine {
                     Action::TakeRank => old.saturating_sub(1).max(1),
                     _ => return false,
                 };
-                let count = self.game_logic.world_services.common().ini.gameplay_defs.read().rank.get_rank_level_count();
+                let count = self.game_logic.services.world_services.common().ini.gameplay_defs.read().rank.get_rank_level_count();
                 count > 0 && requested.min(self.game_logic.rank_level_limit().max(1) as u32)
                     .min(count as u32) < old
             });
         let default_general_name = if resets_rank {
-            Some(self.game_client.game_text_store().write()
+            Some(self.control.game_client.game_text_store().write()
                 .map_err(|error| format!("receiving GameText lock poisoned: {error}"))?
                 .fetch_owned("SCIENCE:GeneralName"))
         } else {
             None
         };
-        let owner = self.game_client.window_manager_owner();
-        let bar = &mut self.control_bar;
-        let client = &mut self.game_client;
+        let owner = self.control.game_client.window_manager_owner();
+        let bar = &mut self.control.control_bar;
+        let client = &mut self.control.game_client;
         self.game_logic.apply_receiving_rank_science(id, action, default_general_name, None, &mut |event| {
             match event {
                 ReceivingRankScienceUi::ScienceAdded => bar.mark_ui_dirty(),
@@ -50,7 +50,7 @@ impl CnCGameEngine {
             Action::TakeRank => "Subtracting a RankLevel",
             Action::SetRank(_) | Action::AddSkillPoints(_) => return Ok(()),
         };
-        if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+        if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             ui.message(text, self.game_logic.get_frame());
         }
         Ok(())
@@ -62,8 +62,8 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         {
             let dt = self.snow_anim2d_dt_for_present();
-            self.game_client
-                .update_cpp_snow_and_anim2d(dt, self.game_logic.frame);
+            self.control.game_client
+                .update_cpp_snow_and_anim2d(dt, self.game_logic.timing.frame);
         }
     }
 
@@ -74,19 +74,19 @@ impl CnCGameEngine {
     /// The host branch observes wall time only outside a running/paused match.
     /// Keeping observation here allows deterministic tests of the real API.
     pub(super) fn snow_anim2d_dt_for_present_with_now(&mut self, now: impl FnOnce() -> Instant) -> f32 {
-        if matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            let now = self.host_match_logic_frame;
-            let steps = match (now, self.host_snow_logic_frame_applied) {
+        if matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            let now = self.match_view.logic_frame;
+            let steps = match (now, self.effects.host_snow_logic_frame_applied) {
                 (Some(now), Some(prev)) if now > prev => now - prev,
                 (Some(_), None) => 1,
                 _ => 0,
             };
-            if now.is_some() && now != self.host_snow_logic_frame_applied {
-                self.host_snow_logic_frame_applied = now;
+            if now.is_some() && now != self.effects.host_snow_logic_frame_applied {
+                self.effects.host_snow_logic_frame_applied = now;
             }
             return steps as f32 * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL;
         }
-        snow_anim2d_client_only_dt(&mut self.host_snow_client_only_last_tick, now())
+        snow_anim2d_client_only_dt(&mut self.effects.host_snow_client_only_last_tick, now())
     }
 
     /// Route surviving client messages into the driving world's existing queue.
@@ -118,7 +118,7 @@ impl CnCGameEngine {
         ),
         String,
     > {
-        self.menu_audio.require_bound()?;
+        self.sound.menu_audio.require_bound()?;
         let menu_audio_locality = self.game_logic.receiving_audio_locality_for_player(-1);
         let menu_audio_view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
         let menu_world = self.receiving_menu_world_facts();
@@ -126,7 +126,7 @@ impl CnCGameEngine {
         let diplomacy_world = self.receiving_diplomacy_world_facts().ok();
         let playback = self
             .game_logic
-            .replay_pending
+            .timing.replay_pending
             .recorder_owned()
             .is_playback();
         let replay = matches!(
@@ -137,14 +137,14 @@ impl CnCGameEngine {
         let tooltips_disabled = self.receiving_tooltips_disabled();
         let observer_roster = self.receiving_observer_roster();
         let camera_rules = self.game_logic.camera_input_rules();
-        self.control_bar.set_receiving_upgrade_definitions(
-            &self.game_logic.map_definitions.upgrade_definitions,
+        self.control.control_bar.set_receiving_upgrade_definitions(
+            &self.game_logic.definitions.map_definitions.upgrade_definitions,
             self.game_logic
-                .object_content.receiving_module_content
+                .definitions.object_content.receiving_module_content
                 .as_ref()
                 .map(|content| content.action_definitions_shared()),
         );
-        self.control_bar
+        self.control.control_bar
             .bind_logic_owner(
                 Some(self.game_logic.command_definitions()),
                 self.game_logic.control_bar_bridge(),
@@ -154,27 +154,27 @@ impl CnCGameEngine {
         let mut replay_operation =
             game_client::gui::callbacks::replay_menu::ingress::ReplayMenuOperation::new(
                 !self.game_logic.isInNetworkGame(),
-                self.game_client.window_manager_owner().downgrade(),
+                self.control.game_client.window_manager_owner().downgrade(),
             );
         let mut steps = Vec::new();
         let rank_action = std::cell::Cell::new(None);
         let result = {
             let logic = self.game_logic.host_mut();
-            let pending = &mut logic.replay_pending;
+            let pending = &mut logic.timing.replay_pending;
             let mut replay_version = |filename: &str| {
                 pending
                     .replay_version_differs_owned(filename.to_owned())
                     .unwrap_or(false)
             };
             let mut terrain_lod = super::super::options_bridge::receiving_terrain_lod(
-                &mut logic.combat_rules.lighting_definitions,
-                &mut self.render_pipeline,
+                &mut logic.rules.combat_rules.lighting_definitions,
+                &mut self.render.render_pipeline,
             );
-            let preferences = self.ui_manager.options_preferences_mut();
-            let control_bar = &mut self.control_bar;
-            let viewport = &mut logic.session_view.camera;
-            let common = logic.world_services.common();
-            let show_markers = &mut logic.display_options.show_behind_building_markers;
+            let preferences = self.control.ui_manager.options_preferences_mut();
+            let control_bar = &mut self.control.control_bar;
+            let viewport = &mut logic.view.session_view.camera;
+            let common = logic.services.world_services.common();
+            let show_markers = &mut logic.view.display_options.show_behind_building_markers;
             let mut driver = |menu_audio: &mut dyn game_client::gui::menu_audio::MenuAudioEffects, owner: &game_client::gui::window_manager::WindowManagerOwner,
                               campaign: &mut game_client::gui::campaign_manager::CampaignManager,
                               main_menu: &mut game_client::gui::shell::main_menu::MainMenu,
@@ -227,13 +227,13 @@ impl CnCGameEngine {
                 if let Some(step) = replay_operation.take() { steps.push(step); }
                 result
             };
-            let audio = self.menu_audio.lend(
-                &mut logic.session_view.audio_random,
+            let audio = self.sound.menu_audio.lend(
+                &mut logic.view.session_view.audio_random,
                 logic.queued_audio_events.policy(),
                 menu_audio_locality,
                 menu_audio_view,
             );
-            let eva_speaker = &mut self.eva_recipient.speaker;
+            let eva_speaker = &mut self.voice.eva_recipient.speaker;
             let mut phases = super::translation_audio_phase::NativeTranslationPhases {
                 dispatch: &mut driver,
                 audio,
@@ -243,9 +243,9 @@ impl CnCGameEngine {
                 eva_speaker,
             };
             operation(
-                &mut self.game_client,
+                &mut self.control.game_client,
                 &mut phases,
-                &mut self.subsystem_manager,
+                &mut self.application.subsystem_manager,
             )
         };
         Ok((result, steps, rank_action.get()))
@@ -274,7 +274,7 @@ impl CnCGameEngine {
                     // translated message. Drain their typed LOD effect at the
                     // same completed-client boundary as emitted commands.
                     self.host_tick_options_bridge();
-                    self.game_logic.replay_pending.receive_client_messages(messages);
+                    self.game_logic.timing.replay_pending.receive_client_messages(messages);
                     for step in steps {
                         step.complete(self)?;
                     }
@@ -316,7 +316,7 @@ impl CnCGameEngine {
             if matches!(request.mode, GameMode::Shell) {
                 info!("Menu NewGame drain: ignore GAME_SHELL (shell map already live)");
                 Self::take_shell_new_game_messages_from_common_stream(
-                    self.game_client.message_stream_mut(),
+                    self.control.game_client.message_stream_mut(),
                 );
             } else {
                 info!(
@@ -328,12 +328,12 @@ impl CnCGameEngine {
                 );
                 self.start_game_from_ui(request)?;
                 let _ = Self::take_new_game_dispatch_from_common_stream(
-                    self.game_client.message_stream_mut(),
+                    self.control.game_client.message_stream_mut(),
                 );
                 return Ok(true);
             }
         }
-        let early_menu_frame = self.menu_world_frames_rendered < 5;
+        let early_menu_frame = self.shell.menu_world_frames_rendered < 5;
         let t0 = Instant::now();
         let snow_dt = self.snow_anim2d_dt_for_present();
         let menu_world = self.receiving_menu_world_facts();
@@ -341,12 +341,12 @@ impl CnCGameEngine {
         let weather_is_snowy = self.game_logic.weather_state().is_snowy();
         let requested_time_of_day;
         {
-            let gc = &mut self.game_client;
+            let gc = &mut self.control.game_client;
             gc.set_session_model_environment(lighting, weather_is_snowy);
             if early_menu_frame {
                 debug!(
                     "Menu update_internal: calling gc.ensure_shell_visible (menu_frame={})",
-                    self.menu_world_frames_rendered
+                    self.shell.menu_world_frames_rendered
                 );
             }
             let _ = gc.ensure_shell_visible(Some(menu_world));
@@ -358,15 +358,15 @@ impl CnCGameEngine {
             let _ = gc.update_input();
             requested_time_of_day = gc.take_requested_session_time_of_day();
             // C++ GameClient.cpp:560-565 — snow + Anim2D at execute cadence.
-            gc.update_cpp_snow_and_anim2d(snow_dt, self.game_logic.frame);
+            gc.update_cpp_snow_and_anim2d(snow_dt, self.game_logic.timing.frame);
             if early_menu_frame {
                 debug!("Menu update_internal: calling gc.update_pre_draw_ui");
             }
             let locality = self.game_logic.receiving_audio_locality_for_player(-1);
             let audio_view = super::super::audio_view::CompletedAudioView::capture(&self.game_logic);
             let logic = self.game_logic.host_mut();
-            let mut menu_audio = self.menu_audio.lend(
-                &mut logic.session_view.audio_random,
+            let mut menu_audio = self.sound.menu_audio.lend(
+                &mut logic.view.session_view.audio_random,
                 logic.queued_audio_events.policy(),
                 locality,
                 audio_view,
@@ -398,7 +398,7 @@ impl CnCGameEngine {
                 // by finalize. Treating it as a match start loads Defcon6.
                 info!("Menu NewGame drain: ignore GAME_SHELL (shell map already live)");
                 Self::take_shell_new_game_messages_from_common_stream(
-                    self.game_client.message_stream_mut(),
+                    self.control.game_client.message_stream_mut(),
                 );
             } else {
                 info!(
@@ -416,7 +416,7 @@ impl CnCGameEngine {
                     self.pump_native_client_commands()?;
                 }
                 let _ = Self::take_new_game_dispatch_from_common_stream(
-                    self.game_client.message_stream_mut(),
+                    self.control.game_client.message_stream_mut(),
                 );
                 return Ok(true);
             }
@@ -437,7 +437,7 @@ impl CnCGameEngine {
                 menu_gc_elapsed,
                 t4.duration_since(t0),
                 t5.duration_since(t4),
-                self.frame_counter,
+                self.clock.frame_counter,
             );
         }
         Ok(false)

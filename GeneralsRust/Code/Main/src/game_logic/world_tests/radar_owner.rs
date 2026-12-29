@@ -7,7 +7,7 @@ fn world_with_unit(position: Vec3) -> (GameLogic, ObjectId) {
     let mut template = ThingTemplate::new("RadarOwnerProbe");
     template.set_health(100.0);
     template.add_kind_of(KindOf::Infantry);
-    logic.templates.insert(template.name.clone(), template);
+    logic.definitions.templates.insert(template.name.clone(), template);
     let id = logic
         .create_object("RadarOwnerProbe", Team::USA, position)
         .expect("world-owned unit");
@@ -98,10 +98,10 @@ fn radar_owner_preserves_fifo_and_timestamps_without_kind_dedup() {
     // queued message is retained in FIFO order.
     let mut logic = GameLogic::new();
     logic.queue_radar_message_at("first", Vec3::X, RadarKind::Attack);
-    logic.restore_session_clock(0.499, logic.simulation_clock.carried_seconds());
+    logic.restore_session_clock(0.499, logic.timing.simulation_clock.carried_seconds());
     logic.queue_radar_message_at("same kind rapid", Vec3::Y, RadarKind::Attack);
     logic.queue_radar_message_at("independent kind", Vec3::Z, RadarKind::Ally);
-    logic.restore_session_clock(0.5, logic.simulation_clock.carried_seconds());
+    logic.restore_session_clock(0.5, logic.timing.simulation_clock.carried_seconds());
     logic.queue_radar_message_at("at boundary", Vec3::Y, RadarKind::Attack);
     let snapshot = logic.radar_notification_snapshot();
     assert_eq!(

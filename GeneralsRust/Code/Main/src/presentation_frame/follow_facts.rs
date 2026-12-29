@@ -5,7 +5,7 @@ pub(super) fn freeze(logic: &crate::game_logic::GameLogic) -> Option<follow::Fol
     let object = logic.objects.get(&id)?;
     let position = object.get_position();
     let airborne_orientation = if object.selected_locomotor_is_airborne() {
-        let owner = logic.world_services.terrain();
+        let owner = logic.services.world_services.terrain();
         let terrain = crate::read_or_recover(owner);
         let height_map = terrain.height_map();
         let surface = match terrain.regions().water_column_at(position.x, position.z, height_map) {
@@ -33,9 +33,9 @@ mod tests {
         let mut peer = GameLogic::new();
         a.add_player(Player::new(0, Team::USA, "Owner", true));
         peer.add_player(Player::new(0, Team::USA, "Peer", true));
-        a.templates
+        a.definitions.templates
             .insert("FollowUnit".into(), ThingTemplate::new("FollowUnit"));
-        peer.templates
+        peer.definitions.templates
             .insert("FollowUnit".into(), ThingTemplate::new("FollowUnit"));
         let id = a
             .create_object_for_player("FollowUnit", 0, Vec3::new(80., 37., 90.))
@@ -44,11 +44,11 @@ mod tests {
             .create_object_for_player("FollowUnit", 0, Vec3::new(800., 370., 900.))
             .unwrap();
         assert_eq!(id, peer_id);
-        a.session_view.set_camera_follow(Some(id));
-        peer.session_view.set_camera_follow(Some(peer_id));
+        a.view.session_view.set_camera_follow(Some(id));
+        peer.view.session_view.set_camera_follow(Some(peer_id));
         assert_eq!(freeze(&a).unwrap().position, Vec3::new(80., 37., 90.));
         assert_eq!(freeze(&peer).unwrap().position, Vec3::new(800., 370., 900.));
-        a.session_view
+        a.view.session_view
             .set_camera_follow(Some(crate::game_logic::ObjectId(u32::MAX)));
         assert!(freeze(&a).is_none());
         assert_eq!(freeze(&peer).unwrap().id, peer_id);

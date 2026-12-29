@@ -15,21 +15,21 @@ fn superweapon_grid_uses_source_ceil_and_receiving_logic_random() {
     bounds.set_health(1000.0);
     bounds.set_cost(0, 0);
     bounds.add_kind_of(KindOf::Structure);
-    world.templates.insert("SwBounds".into(), bounds);
+    world.definitions.templates.insert("SwBounds".into(), bounds);
     let mut target = ThingTemplate::new("SwTarget");
     target.set_health(1000.0);
     target.set_cost(1000, 0);
-    world.templates.insert("SwTarget".into(), target);
+    world.definitions.templates.insert("SwTarget".into(), target);
     for x in [0.0, 150.0] {
         world.create_object_for_player("SwBounds", 2, glam::Vec3::new(x, 0.0, 20.0)).unwrap();
     }
     world.create_object_for_player("SwTarget", 2, glam::Vec3::new(80.0, 0.0, 20.0)).unwrap();
     let peer = GameLogic::new();
     // Scripted GameLogicRandomValue(1, 4) = 4: the fourth scan direction.
-    world.logic_random.script_int(1, 4, 4);
-    peer.logic_random.seed_random(0xBEEF);
-    let peer_before = peer.logic_random.seed_words();
-    let untouched = world.logic_random.seed_words();
+    world.timing.logic_random.script_int(1, 4, 4);
+    peer.timing.logic_random.seed_random(0xBEEF);
+    let peer_before = peer.timing.logic_random.seed_words();
+    let untouched = world.timing.logic_random.seed_words();
 
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
     let position = ai.compute_superweapon_target(&world, 2, 50.0, true).unwrap();
@@ -37,9 +37,9 @@ fn superweapon_grid_uses_source_ceil_and_receiving_logic_random() {
     // gets closer to the target at 80 without moving away in Z.
     assert!((position.x - 78.333_336).abs() < 0.001, "{position:?}");
     assert!((position.z - 20.0).abs() < 0.001, "{position:?}");
-    assert_eq!(world.logic_random.script_remaining(), 0, "one receiving-world draw");
-    assert_eq!(world.logic_random.seed_words(), untouched);
-    assert_eq!(peer.logic_random.seed_words(), peer_before);
+    assert_eq!(world.timing.logic_random.script_remaining(), 0, "one receiving-world draw");
+    assert_eq!(world.timing.logic_random.seed_words(), untouched);
+    assert_eq!(peer.timing.logic_random.seed_words(), peer_before);
 }
 
 #[test]
@@ -55,21 +55,21 @@ fn superweapon_grid_ties_follow_each_source_scan_direction() {
     bounds.set_health(1000.0);
     bounds.set_cost(0, 0);
     bounds.add_kind_of(KindOf::Structure);
-    world.templates.insert("SwTieBounds".into(), bounds);
+    world.definitions.templates.insert("SwTieBounds".into(), bounds);
     for (x, z) in [(0.0, 20.0), (150.0, 120.0)] {
         world.create_object_for_player("SwTieBounds", 2, glam::Vec3::new(x, 0.0, z)).unwrap();
     }
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
-    let untouched = world.logic_random.seed_words();
+    let untouched = world.timing.logic_random.seed_words();
     for direction in 1..=4 {
-        world.logic_random.script_int(1, 4, direction);
+        world.timing.logic_random.script_int(1, 4, direction);
         let position = ai.compute_superweapon_target(&world, 2, 50.0, true).unwrap();
         let x = if direction == 1 || direction == 3 { 50.0 } else { 100.0 };
         let z = if direction <= 2 { 20.0 } else { 120.0 };
         assert!((position.x - x).abs() < 0.001, "direction {direction}: {position:?}");
         assert!((position.z - z).abs() < 0.001, "direction {direction}: {position:?}");
-        assert_eq!(world.logic_random.script_remaining(), 0, "direction {direction} draw consumed");
-        assert_eq!(world.logic_random.seed_words(), untouched);
+        assert_eq!(world.timing.logic_random.script_remaining(), 0, "direction {direction} draw consumed");
+        assert_eq!(world.timing.logic_random.seed_words(), untouched);
     }
 }
 
@@ -92,7 +92,7 @@ fn live_ai_fires_ready_superweapon_at_enemy_cluster() {
     puc.set_health(4000.0);
     puc.add_kind_of(KindOf::Structure);
     puc.add_kind_of(KindOf::FSSuperweapon);
-    puc.special_power_modules.push(SpecialPowerModuleMetadata {
+    puc.powers.special_power_modules.push(SpecialPowerModuleMetadata {
         source_index: 0,
         module_tag: Some("ModuleTag_SpecialPower".into()),
         module_kind: SpecialPowerModuleKind::OclSpecialPower,
@@ -110,14 +110,14 @@ fn live_ai_fires_ready_superweapon_at_enemy_cluster() {
         cash_bounty: None,
         reference_object: None,
 });
-    logic.templates.insert("AiSwPuc".into(), puc);
+    logic.definitions.templates.insert("AiSwPuc".into(), puc);
 
     let mut barracks = ThingTemplate::new("AiSwBarracks");
     barracks.set_health(1000.0);
     barracks.set_cost(500, 0);
     barracks.add_kind_of(KindOf::Structure);
     barracks.add_kind_of(KindOf::Attackable);
-    logic.templates.insert("AiSwBarracks".into(), barracks);
+    logic.definitions.templates.insert("AiSwBarracks".into(), barracks);
 
     let caster = logic
         .create_object("AiSwPuc", Team::USA, glam::Vec3::new(-40.0, 0.0, 0.0))
@@ -163,7 +163,7 @@ fn two_ready_particle_cannons() -> (
     puc.set_health(4000.0);
     puc.add_kind_of(KindOf::Structure);
     puc.add_kind_of(KindOf::FSSuperweapon);
-    puc.special_power_modules.push(SpecialPowerModuleMetadata {
+    puc.powers.special_power_modules.push(SpecialPowerModuleMetadata {
         source_index: 0,
         module_tag: Some("ModuleTag_SpecialPower".into()),
         module_kind: SpecialPowerModuleKind::OclSpecialPower,
@@ -181,14 +181,14 @@ fn two_ready_particle_cannons() -> (
         cash_bounty: None,
         reference_object: None,
     });
-    logic.templates.insert("AiSwPuc2".into(), puc);
+    logic.definitions.templates.insert("AiSwPuc2".into(), puc);
 
     let mut barracks = ThingTemplate::new("AiSwBarracks2");
     barracks.set_health(1000.0);
     barracks.set_cost(500, 0);
     barracks.add_kind_of(KindOf::Structure);
     barracks.add_kind_of(KindOf::Attackable);
-    logic.templates.insert("AiSwBarracks2".into(), barracks);
+    logic.definitions.templates.insert("AiSwBarracks2".into(), barracks);
 
     let caster_a = logic
         .create_object("AiSwPuc2", Team::USA, glam::Vec3::new(-40.0, 0.0, 0.0))
@@ -211,11 +211,11 @@ fn live_ai_fires_one_superweapon_per_team_instance() {
     logic
         .host_object_mut(caster_a)
         .expect("caster a")
-        .team_instance_id = Some(101);
+        .identity.team_instance_id = Some(101);
     logic
         .host_object_mut(caster_b)
         .expect("caster b")
-        .team_instance_id = Some(102);
+        .identity.team_instance_id = Some(102);
 
     let mut ai = AIPlayer::new(1, crate::game_logic::Team::USA, AIDifficulty::Medium);
     ai.enemy_player_id = Some(2);
@@ -242,11 +242,11 @@ fn live_ai_fires_at_most_one_superweapon_per_team_instance() {
     logic
         .host_object_mut(caster_a)
         .expect("caster a")
-        .team_instance_id = Some(101);
+        .identity.team_instance_id = Some(101);
     logic
         .host_object_mut(caster_b)
         .expect("caster b")
-        .team_instance_id = Some(101);
+        .identity.team_instance_id = Some(101);
 
     let mut ai = AIPlayer::new(1, crate::game_logic::Team::USA, AIDifficulty::Medium);
     ai.enemy_player_id = Some(2);
@@ -279,7 +279,7 @@ fn update_does_not_auto_fire_first_ready_special() {
     let mut a10 = ThingTemplate::new("AiSwA10");
     a10.set_health(4000.0);
     a10.add_kind_of(KindOf::Structure);
-    a10.special_power_modules.push(SpecialPowerModuleMetadata {
+    a10.powers.special_power_modules.push(SpecialPowerModuleMetadata {
         source_index: 0,
         module_tag: Some("ModuleTag_A10".into()),
         module_kind: SpecialPowerModuleKind::OclSpecialPower,
@@ -297,15 +297,15 @@ fn update_does_not_auto_fire_first_ready_special() {
         cash_bounty: None,
         reference_object: None,
 });
-    logic.templates.insert("AiSwA10".into(), a10);
+    logic.definitions.templates.insert("AiSwA10".into(), a10);
     let _ = logic.create_object("AiSwA10", Team::USA, glam::Vec3::new(-40.0, 0.0, 0.0));
 
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
     ai.enemy_player_id = Some(2);
     ai.is_active = true;
-    logic.ai_manager.ai_players.insert(1, ai);
+    logic.behavior.ai_manager.ai_players.insert(1, ai);
     AIManager::update_owned(&mut logic, 1.0);
-    let mut ai = logic.ai_manager.ai_players.remove(&1).unwrap();
+    let mut ai = logic.behavior.ai_manager.ai_players.remove(&1).unwrap();
     logic.process_commands();
     assert_eq!(
         logic.special_power_strikes().strike_count(),
@@ -328,13 +328,13 @@ fn named_ai_research_uses_matching_barracks_command() {
     let mut player = crate::game_logic::Player::new(1, Team::USA, "USA AI", false);
     player.resources.supplies = 20_000;
     logic.add_player(player);
-    logic.frame = 2;
+    logic.timing.frame = 2;
     let mut barracks = crate::game_logic::ThingTemplate::new("AmericaBarracks");
     barracks
         .add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::FSBarracks)
         .set_health(1000.0);
-    logic.templates.insert("AmericaBarracks".into(), barracks);
+    logic.definitions.templates.insert("AmericaBarracks".into(), barracks);
     let _ = logic.create_object("AmericaBarracks", Team::USA, Vec3::ZERO);
 
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
@@ -390,7 +390,7 @@ fn cluster_mines_land_on_own_approach_not_enemy_centroid() {
         .add_kind_of(crate::game_logic::KindOf::Structure)
         .set_cost(500, 0)
         .set_health(1000.0);
-    logic.templates.insert("AmericaBarracks".into(), barracks);
+    logic.definitions.templates.insert("AmericaBarracks".into(), barracks);
     let _ = logic.create_object_for_player("AmericaBarracks", 2, Vec3::new(400.0, 0.0, 0.0));
 
     let mut ai = AIPlayer::new(1, Team::China, AIDifficulty::Medium);
@@ -434,13 +434,13 @@ fn cluster_mines_draw_logic_stream_and_use_skirmish_waypoint() {
         bi_directional: false,
     });
     logic
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
         .load_map_data(map);
 
-    logic.logic_random.script_int(0, 2, 1);
+    logic.timing.logic_random.script_int(0, 2, 1);
     let mut ai = AIPlayer::new(1, Team::China, AIDifficulty::Medium);
     ai.base_center = Vec3::new(10.0, 0.0, 10.0);
     ai.base_radius = 20.0;
@@ -450,7 +450,7 @@ fn cluster_mines_draw_logic_stream_and_use_skirmish_waypoint() {
     assert!((target.x - 10.0).abs() < 0.001, "{target:?}");
     assert!((target.z - 30.0).abs() < 0.001, "{target:?}");
     assert_eq!(
-        logic.logic_random.script_remaining(),
+        logic.timing.logic_random.script_remaining(),
         0,
         "cluster-mine mode must consume the receiving world's logic stream"
     );
@@ -466,14 +466,14 @@ fn superweapon_value_aircraft_skip_uses_height_above_terrain_only() {
         .add_kind_of(crate::game_logic::KindOf::Aircraft)
         .set_cost(1_000, 0)
         .set_health(1_000.0);
-    logic.templates.insert("ValueAircraft".into(), aircraft);
+    logic.definitions.templates.insert("ValueAircraft".into(), aircraft);
     let id = logic
         .create_object_for_player("ValueAircraft", 2, Vec3::new(0.0, 1_000.0, 0.0))
         .expect("aircraft");
 
     {
         let object = logic.host_object_mut(id).expect("aircraft object");
-        object.surface.ground_height = 1_000.0;
+        object.motion.surface.ground_height = 1_000.0;
         object.status.airborne_target = true;
     }
     let ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
@@ -485,7 +485,7 @@ fn superweapon_value_aircraft_skip_uses_height_above_terrain_only() {
 
     {
         let object = logic.host_object_mut(id).expect("aircraft object");
-        object.surface.ground_height = 0.0;
+        object.motion.surface.ground_height = 0.0;
         object.status.airborne_target = false;
     }
     assert_eq!(
@@ -507,7 +507,7 @@ fn superweapon_value_uses_owner_modified_build_cost() {
         .add_kind_of(crate::game_logic::KindOf::Structure)
         .set_cost(1_000, 0)
         .set_health(1_000.0);
-    logic.templates.insert("ValueStructure".into(), structure);
+    logic.definitions.templates.insert("ValueStructure".into(), structure);
     logic
         .create_object_for_player("ValueStructure", 2, Vec3::ZERO)
         .expect("structure");
@@ -523,7 +523,7 @@ fn superweapon_value_uses_owner_modified_build_cost() {
 #[test]
 fn skillset_selector_uses_chosen_ai_side_info_set() {
     let mut logic = crate::game_logic::GameLogic::new();
-    logic.frame = 2;
+    logic.timing.frame = 2;
     let mut player = crate::game_logic::Player::new(1, Team::China, "China AI", false);
     player.science_purchase_points = 1;
     logic.add_player(player);
@@ -545,7 +545,7 @@ fn spending_points_skips_first_two_frames_like_cpp() {
     // C++ AIPlayer.cpp:2910-2912 — if (TheGameLogic->getFrame() < 2) return;
     // PlayerList is per-world; a fresh GameLogic starts empty — no process clear.
     let mut logic = crate::game_logic::GameLogic::new();
-    logic.frame = 0;
+    logic.timing.frame = 0;
     let mut player = crate::game_logic::Player::new(1, Team::China, "China AI", false);
     player.science_purchase_points = 1;
     logic.add_player(player);
@@ -560,11 +560,11 @@ fn spending_points_skips_first_two_frames_like_cpp() {
         "frame 0 must not spend Rank1 SPP"
     );
 
-    logic.frame = 1;
+    logic.timing.frame = 1;
     ai.spending_turn(&mut logic, 0.0);
     assert_eq!(ai.skillset_selector, INVALID_SKILLSET_SELECTION);
 
-    logic.frame = 2;
+    logic.timing.frame = 2;
     ai.spending_turn(&mut logic, 0.0);
     assert_eq!(
         ai.skillset_selector, 0,
@@ -580,7 +580,7 @@ fn non_skirmish_ai_skillset_defaults_to_skillset1() {
         || {
             // C++ AIPlayer.cpp:2944-2948 — isSkirmishAI() false → selector 0.
             let mut logic = crate::game_logic::GameLogic::new();
-            logic.frame = 2;
+            logic.timing.frame = 2;
             let mut player = crate::game_logic::Player::new(1, Team::China, "China AI", false);
             player.science_purchase_points = 1;
             logic.add_player(player);
@@ -603,7 +603,7 @@ fn skirmish_ai_skillset_randomizes_like_cpp() {
         || {
             // C++ AIPlayer.cpp:2944-2945 — isSkirmishAI() true → GameLogicRandomValue(0, limit).
             let mut logic = crate::game_logic::GameLogic::new();
-            logic.frame = 2;
+            logic.timing.frame = 2;
             let mut player = crate::game_logic::Player::new(1, Team::China, "China AI", false);
             player.science_purchase_points = 1;
             logic.add_player(player);
@@ -669,7 +669,7 @@ fn air_force_side_info_skillset_is_a10_not_paladin() {
 fn skillset_purchase_does_not_wake_a_power_without_an_owned_module() {
     use crate::command_system::SpecialPowerType;
     let mut logic = crate::game_logic::GameLogic::new();
-    logic.frame = 2;
+    logic.timing.frame = 2;
     let mut player = crate::game_logic::Player::new(1, Team::USA, "USA AI", false);
     player.science_purchase_points = 10;
     assert!(player.unlock_science("SCIENCE_AMERICA"));
@@ -706,7 +706,7 @@ fn sneak_attack_valuation_penalizes_tech_base_defense() {
     tech.set_cost(1000, 0);
     tech.add_kind_of(KindOf::Structure);
     tech.add_kind_of(KindOf::TechBaseDefense);
-    world.templates.insert("TechDefenseGun".into(), tech);
+    world.definitions.templates.insert("TechDefenseGun".into(), tech);
     world
         .create_object_for_player("TechDefenseGun", 2, glam::Vec3::new(10.0, 0.0, 10.0))
         .unwrap();
@@ -739,9 +739,9 @@ fn sneak_attack_legalizes_against_module_reference_template() {
     fn template_with_geometry(name: &str, radius: f32) -> ThingTemplate {
         let mut t = ThingTemplate::new(name);
         t.add_kind_of(KindOf::Structure).set_health(1000.0);
-        t.geometry_info.authored = true;
-        t.geometry_info.major_radius = radius;
-        t.geometry_info.minor_radius = radius;
+        t.geometry.geometry_info.authored = true;
+        t.geometry.geometry_info.major_radius = radius;
+        t.geometry.geometry_info.minor_radius = radius;
         t
     }
 
@@ -756,7 +756,7 @@ fn sneak_attack_legalizes_against_module_reference_template() {
         let mut cc = ThingTemplate::new("AiSneakSpawner");
         cc.set_health(4000.0);
         cc.add_kind_of(KindOf::Structure);
-        cc.special_power_modules.push(SpecialPowerModuleMetadata {
+        cc.powers.special_power_modules.push(SpecialPowerModuleMetadata {
             source_index: 0,
             module_tag: Some("ModuleTag_Sneak".into()),
             module_kind: SpecialPowerModuleKind::OclSpecialPower,
@@ -774,16 +774,16 @@ fn sneak_attack_legalizes_against_module_reference_template() {
             cash_bounty: None,
             reference_object: reference_template.map(str::to_string),
         });
-        logic.templates.insert("AiSneakSpawner".into(), cc);
+        logic.definitions.templates.insert("AiSneakSpawner".into(), cc);
 
         // The reference object the module names.
         logic
-            .templates
+            .definitions.templates
             .insert(reference_name.into(), template_with_geometry(reference_name, reference_radius));
         // The hardcoded GLA tunnel the buggy port legalized against: give it a
         // footprint so large that no location on the map can ever be legal for
         // it (every position collides with an existing object).
-        logic.templates.insert(
+        logic.definitions.templates.insert(
             "GLASneakAttackTunnelNetwork".into(),
             template_with_geometry("GLASneakAttackTunnelNetwork", 100_000.0),
         );
@@ -793,12 +793,12 @@ fn sneak_attack_legalizes_against_module_reference_template() {
         target.set_health(1000.0);
         target.set_cost(800, 0);
         target.add_kind_of(KindOf::Structure);
-        logic.templates.insert("SneakEnemyBarracks".into(), target);
+        logic.definitions.templates.insert("SneakEnemyBarracks".into(), target);
         let mut bounds = ThingTemplate::new("SneakEnemyBounds");
         bounds.set_health(1000.0);
         bounds.set_cost(0, 0);
         bounds.add_kind_of(KindOf::Structure);
-        logic.templates.insert("SneakEnemyBounds".into(), bounds);
+        logic.definitions.templates.insert("SneakEnemyBounds".into(), bounds);
         for x in [0.0, 150.0] {
             logic
                 .create_object_for_player("SneakEnemyBounds", 2, glam::Vec3::new(x, 0.0, 20.0))
@@ -857,14 +857,14 @@ fn skirmish_skillset_choice_draws_from_shared_logic_rng() {
     player.science_purchase_points = 1;
     player.map_side.is_skirmish_ai = true;
     logic.add_player(player);
-    logic.logic_random.script_int(0, 4, 3);
+    logic.timing.logic_random.script_int(0, 4, 3);
 
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
     let ai_data = AiDataView::from_world(&logic);
     let _sciences = ai.prepare_skillset_sciences(&logic, &ai_data);
     assert_eq!(ai.skillset_selector, 3, "must pick the scripted logic RNG skillset index");
     assert_eq!(
-        logic.logic_random.script_remaining(),
+        logic.timing.logic_random.script_remaining(),
         0,
         "skillset selection must consume the world's shared logic RNG"
     );

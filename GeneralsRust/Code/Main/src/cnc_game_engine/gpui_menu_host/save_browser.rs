@@ -315,16 +315,16 @@ impl NativeGallery {
 impl CnCGameEngine {
     pub(super) fn open_native_saves(&mut self) -> Result<(), String> {
         let mut gallery = NativeGallery::default();
-        match self.save_file_manager.list_saves() {
+        match self.saves.save_file_manager.list_saves() {
             Ok(saves) => {
                 let labels = crate::save_load::popup_save_load_entries(&saves);
                 gallery.rows = saves
                     .into_iter()
                     .zip(labels)
                     .map(|(save, label)| {
-                        let path = self.save_file_manager.get_save_path(&save.filename);
+                        let path = self.saves.save_file_manager.get_save_path(&save.filename);
                         NativeSave {
-                            card: SaveCard::new(save, path, &self.game_client),
+                            card: SaveCard::new(save, path, &self.control.game_client),
                             title: label.description,
                             detail: format!("{} · {}", label.display_time, label.display_date),
                         }
@@ -336,21 +336,21 @@ impl CnCGameEngine {
                 gallery.error = Some("Couldn’t read saved games. Go back and try again.".into());
             }
         }
-        let browser = &mut self.gpui_menu.as_mut().ok_or("Missing GPUI host")?.browser;
+        let browser = &mut self.application.gpui_menu.as_mut().ok_or("Missing GPUI host")?.browser;
         browser.showing_main = false;
         browser.native = Some(gallery);
         Ok(())
     }
 
     pub(super) fn native_saves_screen(&self) -> Option<MenuScreen> {
-        Some(self.gpui_menu.as_ref()?.browser.native.as_ref()?.screen())
+        Some(self.application.gpui_menu.as_ref()?.browser.native.as_ref()?.screen())
     }
 
     fn gallery_preview(&self) -> SavePreview {
         let capture = self.current_save_preview();
         let map_source = self.presentation_or_boot_map_name();
         SavePreview {
-            map: gallery_map_label(&self.game_client, &map_source),
+            map: gallery_map_label(&self.control.game_client, &map_source),
             map_source,
             faction: faction_name(&capture.faction).to_owned(),
             mode: capture.mode,
@@ -368,7 +368,7 @@ impl CnCGameEngine {
             (preview, suggestion)
         });
         let Some(gallery) = self
-            .gpui_menu
+            .application.gpui_menu
             .as_mut()
             .and_then(|h| h.browser.native.as_mut())
         else {
@@ -394,7 +394,7 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn finish_native_popup_gallery(&mut self, success: bool) {
-        let Some(browser) = self.gpui_menu.as_mut().map(|host| &mut host.browser) else {
+        let Some(browser) = self.application.gpui_menu.as_mut().map(|host| &mut host.browser) else {
             return;
         };
         if let Some(gallery) = browser.native.as_mut().filter(|g| g.layout() == POPUP) {
@@ -411,7 +411,7 @@ impl CnCGameEngine {
         action: &MenuAction,
         edits: &[MenuTextEdit],
     ) -> Result<(), String> {
-        let Some(host) = self.gpui_menu.as_mut() else {
+        let Some(host) = self.application.gpui_menu.as_mut() else {
             return Ok(());
         };
         let Some(gallery) = host.browser.native.as_mut() else {
@@ -464,12 +464,12 @@ impl CnCGameEngine {
             };
             let new = slot.is_none();
             let slot = slot.unwrap_or_else(|| self.next_popup_save_slot());
-            let result = if self.save_file_manager.save_exists(&slot) == new {
+            let result = if self.saves.save_file_manager.save_exists(&slot) == new {
                 Err("Save inventory changed".to_owned())
             } else {
                 self.save_game_from_ui(&slot, &title)
             };
-            if let Some(host) = self.gpui_menu.as_mut() {
+            if let Some(host) = self.application.gpui_menu.as_mut() {
                 if let Err(error) = result {
                     log::warn!("Cannot save {slot}: {error}");
                     if let Some(gallery) = host.browser.native.as_mut() {
@@ -501,7 +501,7 @@ impl CnCGameEngine {
                     let Some(slot) = gallery.confirm_delete() else {
                         return Ok(());
                     };
-                    match self.save_file_manager.delete_existing_save(&slot) {
+                    match self.saves.save_file_manager.delete_existing_save(&slot) {
                         Ok(()) => {
                             gallery.rows.remove(gallery.selected);
                             gallery.selected =
@@ -535,7 +535,7 @@ impl CnCGameEngine {
                 else {
                     return Ok(());
                 };
-                match self.save_file_manager.rename_save(&row.card.slot, value) {
+                match self.saves.save_file_manager.rename_save(&row.card.slot, value) {
                     Ok(()) => {
                         row.title = value.trim().into();
                         gallery.error = None;
@@ -592,23 +592,23 @@ impl CnCGameEngine {
     /// delete must never resolve a display index by re-reading the directory.
     fn refresh_save_cards(&mut self, open: bool) -> Result<(), String> {
         let saves = self
-            .save_file_manager
+            .saves.save_file_manager
             .list_saves()
             .map_err(|e| e.to_string())?;
         let entries = crate::save_load::popup_save_load_entries(&saves);
         let files = saves
             .into_iter()
             .map(|save| {
-                let path = self.save_file_manager.get_save_path(&save.filename);
-                SaveCard::new(save, path, &self.game_client)
+                let path = self.saves.save_file_manager.get_save_path(&save.filename);
+                SaveCard::new(save, path, &self.control.game_client)
             })
             .collect();
         if open {
-            self.game_client.complete_popup_save_load_delete(entries);
+            self.control.game_client.complete_popup_save_load_delete(entries);
         } else {
-            self.game_client.publish_popup_save_load_entries(entries);
+            self.control.game_client.publish_popup_save_load_entries(entries);
         }
-        if let Some(host) = self.gpui_menu.as_mut() {
+        if let Some(host) = self.application.gpui_menu.as_mut() {
             host.browser.error = None;
             host.browser.files = files;
             host.browser.selected = None;
@@ -622,7 +622,7 @@ impl CnCGameEngine {
         action: &mut MenuAction,
         edits: &[MenuTextEdit],
     ) -> Result<bool, String> {
-        let Some(host) = self.gpui_menu.as_ref().filter(|h| !h.classic_buttons) else {
+        let Some(host) = self.application.gpui_menu.as_ref().filter(|h| !h.classic_buttons) else {
             return Ok(false);
         };
         if let Some(gallery) = &host.browser.native {
@@ -650,9 +650,9 @@ impl CnCGameEngine {
                 else {
                     return Ok(true);
                 };
-                if let Err(error) = self.save_file_manager.rename_save(&slot, value) {
+                if let Err(error) = self.saves.save_file_manager.rename_save(&slot, value) {
                     log::warn!("Cannot rename {slot}: {error}");
-                    if let Some(host) = self.gpui_menu.as_mut() {
+                    if let Some(host) = self.application.gpui_menu.as_mut() {
                         host.browser.error =
                             Some("Couldn’t rename this save. The original is unchanged.".into());
                     }
@@ -677,19 +677,19 @@ impl CnCGameEngine {
                 if layout == "quitmenu.wnd" && matches!(name.as_str(), SAVE | LOAD) =>
             {
                 let saving = name == SAVE;
-                if host.in_process_mode && self.game_client.quit_menu_visible() {
+                if host.in_process_mode && self.control.game_client.quit_menu_visible() {
                     self.open_native_popup(saving)?;
                     return Ok(true);
                 }
                 self.refresh_save_cards(false)?;
-                if let Some(host) = self.gpui_menu.as_mut() {
+                if let Some(host) = self.application.gpui_menu.as_mut() {
                     host.browser.saving = saving;
                 }
                 *name = BOTH.into();
                 Ok(false)
             }
             MenuAction::Press(name) if layout == "mainmenu.wnd" && name.ends_with("LoadGame") => {
-                if !host.in_process_mode || !self.game_client.host_presents_startup() {
+                if !host.in_process_mode || !self.control.game_client.host_presents_startup() {
                     self.refresh_save_cards(false)?;
                 }
                 Ok(false)
@@ -699,7 +699,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn project_save_browser(&mut self, screen: &mut MenuScreen) {
-        let Some(host) = self.gpui_menu.as_mut().filter(|h| !h.classic_buttons) else {
+        let Some(host) = self.application.gpui_menu.as_mut().filter(|h| !h.classic_buttons) else {
             return;
         };
         if matches!(screen.layout.as_str(), FULL | POPUP) && host.browser.native.is_some() {
@@ -717,15 +717,15 @@ impl CnCGameEngine {
             if !host.browser.showing_main {
                 host.browser.recovering = false;
                 host.browser.latest = self
-                    .save_file_manager
+                    .saves.save_file_manager
                     .list_saves()
                     .ok()
                     .and_then(|saves| saves.into_iter().next())
                     .map(|save| {
-                        let path = self.save_file_manager.get_save_path(&save.filename);
+                        let path = self.saves.save_file_manager.get_save_path(&save.filename);
                         host.browser.recovering = save.save_info.save_type == SaveFileType::AutoSave
                             && super::super::autosave::interrupted_checkpoint(&path);
-                        SaveCard::new(save, path, &self.game_client)
+                        SaveCard::new(save, path, &self.control.game_client)
                     });
                 host.browser.showing_main = true;
             }
@@ -817,7 +817,7 @@ impl CnCGameEngine {
             }
         }
         let current = popup.then(|| self.gallery_preview());
-        let Some(host) = self.gpui_menu.as_mut() else {
+        let Some(host) = self.application.gpui_menu.as_mut() else {
             return;
         };
         let browser = &mut host.browser;

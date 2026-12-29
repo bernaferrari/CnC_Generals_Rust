@@ -78,16 +78,16 @@ fn take_due<T>(queue: &mut Vec<T>, now: u32, tick: impl Fn(&T) -> u32) -> Vec<T>
 /// Side it was built by, and how many work in it.
 fn staff(o: &Object) -> Option<u8> {
     if !o.is_kind_of(KindOf::Structure) || o.is_kind_of(KindOf::FSBaseDefense) || o.is_kind_of(KindOf::Bridge)
-        || o.is_kind_of(KindOf::BridgeTower) || o.status.under_construction || o.mine_data.is_some() { return None; }
+        || o.is_kind_of(KindOf::BridgeTower) || o.status.under_construction || o.effects.mine_data.is_some() { return None; }
     let radius = o.geometry_info().bounding_circle_radius();
-    if radius < 16. || o.health.maximum < 300. { return None; }
+    if radius < 16. || o.active_body_ledger.health.maximum < 300. { return None; }
     let count = ((radius / 11.) as u8).clamp(2, 7);
     Some(if o.is_kind_of(KindOf::CommandCenter) { 12 } else { count })
 }
 
 /// A headquarters has officers and crews in it, a workshop has mechanics.
 fn worker(o: &Object, i: u32) -> &'static str {
-    let name = o.template_name.as_str();
+    let name = o.identity.template_name.as_str();
     let r = noise(o.id.0 ^ i.wrapping_mul(0x9E37_79B9), 71);
     let pick = |from: &[&'static str]| from[((r * from.len() as f32) as usize).min(from.len() - 1)];
     let head = o.is_kind_of(KindOf::CommandCenter);
@@ -112,7 +112,7 @@ impl GameLogic {
     /// `left` is the share of health after a hit that came from `from`.
     pub(super) fn alarm_crew(&mut self, id: ObjectId, from: Vec3, left: f32) {
         if left > ALARM || left <= 0. { return; }
-        if let Some(home) = self.field_operations.crews.homes.get_mut(&id) {
+        if let Some(home) = self.logistics.field_operations.crews.homes.get_mut(&id) {
             // Now it is hopeless, and all but the last two go.
             if left < HOPELESS && !home.lost {
                 home.lost = true;
@@ -123,18 +123,18 @@ impl GameLogic {
         let Some(o) = self.objects.get(&id) else { return };
         let Some(count) = staff(o) else { return };
         let from = (from - o.get_position()).xz().normalize_or(Vec2::X);
-        self.field_operations.crews.homes.insert(id, Home { inside: count, leaving: count.div_ceil(2), next: self.frame.wrapping_add(6), from, lost: false });
+        self.logistics.field_operations.crews.homes.insert(id, Home { inside: count, leaving: count.div_ceil(2), next: self.timing.frame.wrapping_add(6), from, lost: false });
     }
 
     /// The building is dead. Decide what became of everyone in it.
     pub(super) fn bury_crew(&mut self, id: ObjectId, cause: super::hit_cause::Cause) {
         let Some(count) = self.objects.get(&id).and_then(staff) else { return };
-        let home = self.field_operations.crews.homes.remove(&id).unwrap_or(Home { inside: count, leaving: 0, next: 0, from: Vec2::X, lost: true });
+        let home = self.logistics.field_operations.crews.homes.remove(&id).unwrap_or(Home { inside: count, leaving: 0, next: 0, from: Vec2::X, lost: true });
         let Some(o) = self.objects.get(&id) else { return };
-        let (root, info, side, now) = (o.get_position(), o.geometry_info(), o.owner_player_id, self.frame);
+        let (root, info, side, now) = (o.get_position(), o.geometry_info(), o.owner_player_id, self.timing.frame);
         let radius = info.bounding_circle_radius();
-        let army = ["America", "China", "GLA"].iter().any(|n| o.template_name.contains(n));
-        let whole = o.construction.percent <= 0. || o.construction.percent >= 1. || !o.status.under_construction;
+        let army = ["America", "China", "GLA"].iter().any(|n| o.identity.template_name.contains(n));
+        let whole = o.work.construction.percent <= 0. || o.work.construction.percent >= 1. || !o.status.under_construction;
         let mut finds = Vec::new();
         for i in 0..u32::from(home.inside) {
             let r = |lane| noise(id.0 ^ i.wrapping_mul(0x9E37_79B9), lane);
@@ -159,10 +159,10 @@ impl GameLogic {
             let r = |lane| noise(id.0 ^ i.wrapping_mul(0x85EB_CA6B), lane);
             let along = home.from * (0.55 - 1.1 * (i as f32 + 0.5) / stores as f32);
             let flat = root.xz() + (along + home.from.perp() * (1.1 * r(81) - 0.55)) * radius * 0.8;
-            self.field_operations.crews.stores.push(Store { tick: when, at: Vec3::new(flat.x, root.y + 0.3 * info.height.min(50.) * (0.4 + r(82)), flat.y), power: 0.55 + 0.45 * r(83) + if i + 1 == stores { 0.35 } else { 0. } });
+            self.logistics.field_operations.crews.stores.push(Store { tick: when, at: Vec3::new(flat.x, root.y + 0.3 * info.height.min(50.) * (0.4 + r(82)), flat.y), power: 0.55 + 0.45 * r(83) + if i + 1 == stores { 0.35 } else { 0. } });
             when = when.wrapping_add(7 + (11. * r(84)) as u32);
         }
-        self.field_operations.crews.finds.extend(finds);
+        self.logistics.field_operations.crews.finds.extend(finds);
     }
 
     /// Soldiers who were in the building and are still fit for duty.
@@ -176,8 +176,8 @@ impl GameLogic {
             // In twos and threes, wherever there is a way through.
             let away = Vec2::from_angle(turn + (i % 3) as f32 * 2.1 + 0.5 * r(86));
             let flat = root.xz() + away * radius * 0.92;
-            self.field_operations.crews.finds.push(Find {
-                tick: self.frame.wrapping_add(80 + i * 13 + (20. * r(87)) as u32), walls, at: Vec3::new(flat.x, root.y, flat.y), away, who: who.to_owned(), side: Some(side), fate: Fate::Serves,
+            self.logistics.field_operations.crews.finds.push(Find {
+                tick: self.timing.frame.wrapping_add(80 + i * 13 + (20. * r(87)) as u32), walls, at: Vec3::new(flat.x, root.y, flat.y), away, who: who.to_owned(), side: Some(side), fate: Fate::Serves,
             });
         }
     }
@@ -198,12 +198,12 @@ impl GameLogic {
         let reach = info.bounding_circle_radius() * 0.8 + 0.3 * high;
         if high < 8. || reach < 12. { return; }
         let at = house.get_position();
-        self.field_operations.crews.masonry.push(Masonry { tick: self.frame.wrapping_add(13), id, at, high, reach });
+        self.logistics.field_operations.crews.masonry.push(Masonry { tick: self.timing.frame.wrapping_add(13), id, at, high, reach });
     }
 
     fn land_masonry(&mut self, effects: &mut ScriptPresentationEffects<'_>) -> GameLogicResult<()> {
-        let now = self.frame;
-        let due = take_due(&mut self.field_operations.crews.masonry, now, |m| m.tick);
+        let now = self.timing.frame;
+        let due = take_due(&mut self.logistics.field_operations.crews.masonry, now, |m| m.tick);
         for Masonry { id, at, high, reach, .. } in due {
             let mut near = Vec::new();
             self.partition_manager.visit_radius_coi_order(at.x, at.z, reach, |raw| near.push(ObjectId(raw)));
@@ -213,8 +213,8 @@ impl GameLogic {
                 let o = self.objects.get(&other)?;
                 let hurt = if o.is_kind_of(KindOf::Infantry) { 1.9 } else if o.is_kind_of(KindOf::Vehicle) { 3.4 } else { return None };
                 let away = (o.get_position() - at).xz().length();
-                if other == id || !o.is_alive() || o.status.destroyed || o.contained_by.is_some() || o.status.airborne_target
-                    || away > reach || self.field_operations.crews.spared.iter().any(|(id, until)| *id == other && tick_age(now, *until) < 0) || self.field_operations.crews.out.iter().any(|r| r.id == other) { return None; }
+                if other == id || !o.is_alive() || o.status.destroyed || o.transit.contained_by.is_some() || o.status.airborne_target
+                    || away > reach || self.logistics.field_operations.crews.spared.iter().any(|(id, until)| *id == other && tick_age(now, *until) < 0) || self.logistics.field_operations.crews.out.iter().any(|r| r.id == other) { return None; }
                 // Not every spot gets a slab.
                 let luck = 0.35 + 0.95 * noise(other.0 ^ id.0, 91);
                 Some((other, (o.get_position() - at), hurt * high * luck * (1. - 0.6 * away / reach)))
@@ -230,8 +230,8 @@ impl GameLogic {
     }
 
     fn blow_stores(&mut self, effects: &mut ScriptPresentationEffects<'_>) -> GameLogicResult<()> {
-        let now = self.frame;
-        let due = take_due(&mut self.field_operations.crews.stores, now, |s| s.tick);
+        let now = self.timing.frame;
+        let due = take_due(&mut self.logistics.field_operations.crews.stores, now, |s| s.tick);
         for Store { at, power, .. } in due {
             self.note_charge(super::gunnery::ChargeKind::Blast, at, 260. * power, 34. * power);
             self.dispatch_fx_list_at_host_position_with_effects(if power > 0.9 { "FX_GenericTankDeathExplosion" } else { "FX_BarrelDeathExplosion" }, at, effects);
@@ -246,10 +246,10 @@ impl GameLogic {
         let Some(at) = self.objects.get(&id).map(Object::get_position) else { return };
         let mut dangers = self.dangers_near(at.xz());
         // What hit the building came from the other side of it.
-        dangers.push(super::bystanders::Danger { at: at.xz() - away * 90., tick: self.frame });
+        dangers.push(super::bystanders::Danger { at: at.xz() - away * 90., tick: self.timing.frame });
         let roof = self.objects.registered().map(|(_, o)| o).filter(|o| {
             Some(o.id) != not && o.owner_player_id == side && o.is_alive() && staff(o).is_some()
-                && o.health.current > 0.6 * o.health.maximum
+                && o.active_body_ledger.health.current > 0.6 * o.active_body_ledger.health.maximum
                 && super::bystanders::leads_away(&dangers, at.xz(), door(o, at))
         }).map(|o| (o.get_position().distance(at), o)).filter(|(d, _)| *d < 700.)
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.0.cmp(&b.1.id.0)))
@@ -263,24 +263,24 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&id) { o.orders.is_panicking = noise(id.0, 78) < 0.35; }
         let _ = self.unit_command_script_move_to(id, goal);
         self.escort(id, to);
-        let until = self.frame.wrapping_add(if roof.is_some() { 1500 } else { 900 });
-        self.field_operations.crews.out.push(Runner { id, until, roof: roof.map(|r| r.0) });
+        let until = self.timing.frame.wrapping_add(if roof.is_some() { 1500 } else { 900 });
+        self.logistics.field_operations.crews.out.push(Runner { id, until, roof: roof.map(|r| r.0) });
     }
 
     pub(super) fn tick_crews(&mut self, effects: &mut ScriptPresentationEffects<'_>) -> GameLogicResult<()> {
-        if !self.motion_rules.enhanced() { return Ok(()); }
-        let now = self.frame;
-        self.field_operations.crews.spared.retain(|(_, until)| tick_age(now, *until) < 0);
+        if !self.rules.motion_rules.enhanced() { return Ok(()); }
+        let now = self.timing.frame;
+        self.logistics.field_operations.crews.spared.retain(|(_, until)| tick_age(now, *until) < 0);
         self.mind_bystanders(effects);
         self.blow_stores(effects)?;
         self.land_masonry(effects)?;
-        let now = self.frame;
+        let now = self.timing.frame;
         // Out of the door, one after another.
-        if !self.field_operations.crews.homes.is_empty() {
-            let due: Vec<(ObjectId, Home)> = self.field_operations.crews.homes.iter()
+        if !self.logistics.field_operations.crews.homes.is_empty() {
+            let due: Vec<(ObjectId, Home)> = self.logistics.field_operations.crews.homes.iter()
                 .filter(|(_, h)| h.leaving > 0 && tick_age(now, h.next) >= 0).map(|(&id, &h)| (id, h)).collect();
             for (id, home) in due {
-                let Some(o) = self.objects.get(&id).filter(|o| o.is_alive()) else { self.field_operations.crews.homes.remove(&id); continue };
+                let Some(o) = self.objects.get(&id).filter(|o| o.is_alive()) else { self.logistics.field_operations.crews.homes.remove(&id); continue };
                 if staff(o).is_none() { continue; }
                 let who = worker(o, u32::from(home.inside));
                 let (root, radius, side) = (o.get_position(), o.geometry_info().bounding_circle_radius(), o.owner_player_id);
@@ -289,10 +289,10 @@ impl GameLogic {
                 let away = Vec2::from_angle(turn).rotate(-home.from);
                 let ways = self.ways_out(&Walls::of(o), away, 1);
                 let door = ways.first().map_or(root.xz() + away * radius * 0.92, |w| w.0);
-                if self.field_operations.crews.out.len() < MOST && let Some(man) = self.place_staff(who, Vec3::new(door.x, root.y, door.y), None, effects) {
+                if self.logistics.field_operations.crews.out.len() < MOST && let Some(man) = self.place_staff(who, Vec3::new(door.x, root.y, door.y), None, effects) {
                     self.send_to_safety(man, side, away, Some(id));
                 }
-                if let Some(h) = self.field_operations.crews.homes.get_mut(&id) {
+                if let Some(h) = self.logistics.field_operations.crews.homes.get_mut(&id) {
                     h.leaving -= 1;
                     h.inside -= 1;
                     h.next = now.wrapping_add(7 + (16. * noise(id.0 ^ now, 80)) as u32);
@@ -301,23 +301,23 @@ impl GameLogic {
             if now.is_multiple_of(64) {
                 // Repaired buildings are staffed again.
                 let objects = &self.objects;
-                self.field_operations.crews.homes.retain(|id, _| objects.get(id).is_some_and(|o| o.is_alive() && o.health.current < 0.85 * o.health.maximum));
+                self.logistics.field_operations.crews.homes.retain(|id, _| objects.get(id).is_some_and(|o| o.is_alive() && o.active_body_ledger.health.current < 0.85 * o.active_body_ledger.health.maximum));
             }
         }
-        let due = take_due(&mut self.field_operations.crews.finds, now, |f| f.tick);
+        let due = take_due(&mut self.logistics.field_operations.crews.finds, now, |f| f.tick);
         for mut find in due {
             // At the edge, where nobody else just came out.
             let ways = self.ways_out(&find.walls, find.away, 5);
-            let men = &self.field_operations.crews.out;
+            let men = &self.logistics.field_operations.crews.out;
             let free = |at: Vec2| men.iter().filter_map(|r| self.objects.get(&r.id)).all(|o| o.get_position().xz().distance(at) > 5.);
             if let Some((at, away)) = ways.iter().copied().find(|(at, _)| free(*at)).or(ways.first().copied()) {
                 (find.at.x, find.at.z, find.away) = (at.x, at.y, away);
             }
             let serves = find.fate == Fate::Serves;
-            if !serves && self.field_operations.crews.out.len() >= MOST { continue; }
+            if !serves && self.logistics.field_operations.crews.out.len() >= MOST { continue; }
             let Some(man) = self.place_staff(&find.who, find.at, find.side.filter(|_| serves), effects) else { continue };
             if find.fate != Fate::Runs && let Some(o) = self.objects.get_mut(&man) {
-                o.health.current *= if serves { 0.7 } else { 0.4 };
+                o.active_body_ledger.health.current *= if serves { 0.7 } else { 0.4 };
             }
             if serves {
                 // Clear of the rubble, and ready for orders.
@@ -329,9 +329,9 @@ impl GameLogic {
                 self.send_to_safety(man, find.side, find.away, None);
             }
         }
-        if now.is_multiple_of(10) && !self.field_operations.crews.out.is_empty() {
+        if now.is_multiple_of(10) && !self.logistics.field_operations.crews.out.is_empty() {
             let mut inside = Vec::new();
-            self.field_operations.crews.out.retain(|r| {
+            self.logistics.field_operations.crews.out.retain(|r| {
                 let Some(o) = self.objects.get(&r.id).filter(|o| o.is_alive()) else { return false };
                 let home = r.roof.and_then(|id| self.objects.get(&id)).filter(|b| b.is_alive())
                     .is_some_and(|b| b.get_position().xz().distance(o.get_position().xz()) < b.geometry_info().bounding_circle_radius() + 14.);
@@ -353,22 +353,22 @@ mod tests {
 
     fn shelled(rules: MotionRules) -> usize {
         let mut world = GameLogic::new();
-        world.motion_rules = rules;
+        world.rules.motion_rules = rules;
         let mut man = ThingTemplate::new("AmericanFarmer01");
         man.add_kind_of(KindOf::Infantry);
-        world.templates.insert("AmericanFarmer01".into(), man);
+        world.definitions.templates.insert("AmericanFarmer01".into(), man);
         let mut template = ThingTemplate::new("AmericaBarracks");
         template.add_kind_of(KindOf::Structure);
-        template.geometry_info = crate::game_logic::HostGeometryInfo {
+        template.geometry.geometry_info = crate::game_logic::HostGeometryInfo {
             geom_type: crate::game_logic::HostGeometryType::Box, major_radius: 40., minor_radius: 30., height: 25., is_small: false, authored: true,
         };
         let mut house = Object::new(template, ObjectId(1), Team::USA);
-        house.health.maximum = 1000.;
-        house.health.current = 500.;
+        house.active_body_ledger.health.maximum = 1000.;
+        house.active_body_ledger.health.current = 500.;
         world.objects.insert(ObjectId(1), house);
         world.alarm_crew(ObjectId(1), Vec3::X * 100., 0.5);
         for _ in 0..200 {
-            world.frame += 1;
+            world.timing.frame += 1;
             world.tick_crews(&mut Default::default()).unwrap();
         }
         world.objects.registered().count() - 1

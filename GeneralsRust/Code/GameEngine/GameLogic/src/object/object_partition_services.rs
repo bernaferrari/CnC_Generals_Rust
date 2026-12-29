@@ -192,10 +192,10 @@ impl<'a> ObjectPartitionServices<'a> {
             } => *unlook_persist_frames,
             VisionOwners::Deferred { clock: VisionClock::Compatibility, .. } =>
                 game_engine::common::global_data::read_safe()
-                    .map(|data| data.unlook_persist_duration)
+                    .map(|data| data.balance.unlook_persist_duration)
                     .unwrap_or(0),
             VisionOwners::Deferred { world, .. } =>
-                world.common().system.runtime_global_data.read().unlook_persist_duration,
+                world.common().system.runtime_global_data.read().balance.unlook_persist_duration,
         }
     }
 }

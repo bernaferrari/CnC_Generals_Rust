@@ -773,7 +773,7 @@ mod player_owner_tests {
         world.add_player(owner);
         world.add_player(Player::new(1, Team::GLA, "SameViewer", local == 1));
         let template = ThingTemplate::new("GLAScudStormOwnedColorProbe");
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let object = world
             .create_object("GLAScudStormOwnedColorProbe", Team::USA, Vec3::ZERO)
             .unwrap();
@@ -799,7 +799,7 @@ mod player_owner_tests {
             world
                 .host_object(object)
                 .unwrap()
-                .appearance.radius_decal_update
+                .display.appearance.radius_decal_update
                 .as_ref()
                 .unwrap()
                 .delivery_decal
@@ -832,7 +832,7 @@ mod player_owner_tests {
         let saved = crate::save_load::decode_bincode_world_snapshot(&bytes).unwrap();
         let (mut restored, prepared_object) = world((11, 22, 33), 0);
         assert_eq!(prepared_object, object);
-        restored.templates = source.templates.clone();
+        restored.definitions.templates = source.definitions.templates.clone();
         builder
             .restore_from_snapshot(&saved, &mut restored)
             .unwrap();
@@ -1045,7 +1045,7 @@ mod player_owner_tests {
             let mut world = GameLogic::new();
             prepare(&mut world, local);
             let template = ThingTemplate::new("AmericaCommandCenter");
-            world.templates.insert(template.name.clone(), template);
+            world.definitions.templates.insert(template.name.clone(), template);
             let caster = world
                 .create_object("AmericaCommandCenter", Team::USA, Vec3::ZERO)
                 .unwrap();
@@ -1080,7 +1080,7 @@ mod player_owner_tests {
         let data = source
             .host_object(ship)
             .unwrap()
-            .powers.spectre_gunship_update
+            .abilities.powers.spectre_gunship_update
             .as_ref()
             .unwrap();
         assert!(!data.attack_area_decal.is_empty());
@@ -1105,7 +1105,7 @@ mod player_owner_tests {
             let enemy = peer
                 .host_object(peer_ship)
                 .unwrap()
-                .powers.spectre_gunship_update
+                .abilities.powers.spectre_gunship_update
                 .as_ref()
                 .unwrap();
             assert!(!enemy.attack_area_decal.is_empty());
@@ -1117,7 +1117,7 @@ mod player_owner_tests {
         let decoded = crate::save_load::decode_bincode_world_snapshot(&encoded).unwrap();
         let mut restored = GameLogic::new();
         prepare(&mut restored, 0);
-        restored.templates = source.templates.clone();
+        restored.definitions.templates = source.definitions.templates.clone();
         builder
             .restore_from_snapshot(&decoded, &mut restored)
             .unwrap();
@@ -1126,7 +1126,7 @@ mod player_owner_tests {
             !restored
                 .host_object(ship)
                 .unwrap()
-                .powers.spectre_gunship_update
+                .abilities.powers.spectre_gunship_update
                 .as_ref()
                 .unwrap()
                 .attack_area_decal
@@ -1150,7 +1150,7 @@ mod player_owner_tests {
             restored
                 .host_object(ship)
                 .unwrap()
-                .powers.spectre_gunship_update
+                .abilities.powers.spectre_gunship_update
                 .as_ref()
                 .unwrap()
                 .attack_area_decal
@@ -1161,7 +1161,7 @@ mod player_owner_tests {
         restored
             .host_object_mut(ship)
             .unwrap()
-            .powers.spectre_gunship_update
+            .abilities.powers.spectre_gunship_update
             .as_mut()
             .unwrap()
             .clean_up_decals();
@@ -1178,7 +1178,7 @@ mod player_owner_tests {
         let data = restored
             .host_object(ship)
             .unwrap()
-            .powers.spectre_gunship_update
+            .abilities.powers.spectre_gunship_update
             .as_ref()
             .unwrap();
         assert!(data.attack_area_decal.is_empty());

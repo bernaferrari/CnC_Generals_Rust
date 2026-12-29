@@ -268,10 +268,10 @@ impl CnCGameEngine {
         }
         // Before the synchronous map load the old lobby can still appear
         // first in the root list. Project the newly initialized layout directly.
-        let deployment = self.gpui_menu.as_ref().and_then(|host| host.native_loading.clone()).or_else(|| {
-            self.gpui_menu.as_ref().and_then(|host| host.prepared_map.as_ref())
-            .and_then(|_| self.active_load_screen)
-            .and_then(|kind| self.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
+        let deployment = self.application.gpui_menu.as_ref().and_then(|host| host.native_loading.clone()).or_else(|| {
+            self.application.gpui_menu.as_ref().and_then(|host| host.prepared_map.as_ref())
+            .and_then(|_| self.startup.active_load_screen)
+            .and_then(|kind| self.control.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
                 let root = game_client::gui::load_screen::descriptor_for_kind(kind).root;
                 let layout = manager.find_window_by_name(root)?.borrow().get_layout()?;
                 project_screen(&layout.borrow(), None, GameState::Loading, manager, false, None)
@@ -282,32 +282,32 @@ impl CnCGameEngine {
             MenuProjection::Transitioning => return MenuProjection::Transitioning,
             // The lobby is retired one tick before the resolved map exists.
             // Keep its last frame instead of exposing the cleared Metal view.
-            MenuProjection::Close if self.pending_match_start.is_some()
+            MenuProjection::Close if self.transition.pending_match_start.is_some()
                 && self.get_state() == GameState::Loading => return MenuProjection::Transitioning,
             MenuProjection::Close => {
-                if let Some(menu) = self.gpui_menu.as_mut() {
+                if let Some(menu) = self.application.gpui_menu.as_mut() {
                     menu.set_in_process_overlay_active(false);
                 }
                 return MenuProjection::Close;
             }
         };
         self.project_save_browser(&mut screen);
-        if let Some(menu) = self.gpui_menu.as_mut() {
-            let logo = self.game_client.receiving_ui_image("GeneralsLogo");
+        if let Some(menu) = self.application.gpui_menu.as_mut() {
+            let logo = self.control.game_client.receiving_ui_image("GeneralsLogo");
             menu.add_shell_backdrop(
                 &mut screen,
                 logo,
-                &self.game_logic.world_services,
-                &self.application_assets,
+                &self.game_logic.services.world_services,
+                &self.application.application_assets,
             );
             menu.add_menu_artwork(
                 &mut screen,
-                &mut self.game_client,
-                &self.game_logic.world_services,
-                &self.application_assets,
+                &mut self.control.game_client,
+                &self.game_logic.services.world_services,
+                &self.application.application_assets,
             );
             let battlefield = menu.prepared_map.as_ref().map(|prepared| &prepared.map_name)
-                .or_else(|| self.pending_match_start.as_ref()
+                .or_else(|| self.transition.pending_match_start.as_ref()
                     .filter(|pending| pending.request.mode == super::GameMode::Replay)
                     .map(|pending| &pending.request.map));
             if let Some(map_name) = battlefield
@@ -317,15 +317,15 @@ impl CnCGameEngine {
                 // The retail backdrop has baked-in empty frames at the WND
                 // coordinates. Use the shell logo above the GPUI map card.
                 screen.shell_backdrop = None;
-                info.battlefield = gallery_map_label(&self.game_client, map_name);
+                info.battlefield = gallery_map_label(&self.control.game_client, map_name);
                 if info.map.image.is_none()
                     && let Some(path) = save_map_path(map_name)
                     && let Some(cache) = menu.menu_artwork.as_mut()
                 {
                     let dest = cache.directory.path().join(format!("{}.png", cache.images.len()));
                     info.map.image = cache.images.entry((path.clone(), false)).or_insert_with(|| {
-                        export_map_thumbnail(&path, &self.game_logic.world_services,
-                            &self.application_assets, dest)
+                        export_map_thumbnail(&path, &self.game_logic.services.world_services,
+                            &self.application.application_assets, dest)
                     }).clone();
                 }
                 // ShellGameLoadScreen has no WND map rectangle for replays.
@@ -380,7 +380,7 @@ impl CnCGameEngine {
         // as the shell tick that created its controls. Only live match
         // overlays need the simulation services for their callbacks.
         let services = (self.get_state() != GameState::Menu)
-            .then(|| std::sync::Arc::clone(&self.game_logic.world_services));
+            .then(|| std::sync::Arc::clone(&self.game_logic.services.world_services));
         let commit_edits = |effects: &mut game_client::gui::game_window::WindowEventEffects<'_>| {
             edits.iter().all(|edit| {
                 game_client::gui::game_window::set_named_menu_text(&edit.name, &edit.value, effects)
@@ -404,13 +404,13 @@ impl CnCGameEngine {
                     return Ok(());
                 }
             }
-            if let Some(host) = self.gpui_menu.as_mut() {
+            if let Some(host) = self.application.gpui_menu.as_mut() {
                 let previous = host.pending_modern_camera;
-                host.select_option(name, *index, &mut self.render_limit.pending);
+                host.select_option(name, *index, &mut self.clock.render_limit.pending);
                 if previous != host.pending_modern_camera {
                     // Only the order checkbox is shared with the legacy settings page.
                     let right = game_client::gui::callbacks::menu_callbacks::right_click_orders(
-                        self.ui_manager.options_preferences_mut(), host.pending_modern_camera,
+                        self.control.ui_manager.options_preferences_mut(), host.pending_modern_camera,
                     );
                     self.sync_order_button_draft(right)?;
                 }
@@ -472,16 +472,16 @@ impl CnCGameEngine {
                         match route {
                             MenuButtonRoute::AcceptOptions => self.accept_gameplay_options()?,
                             MenuButtonRoute::ResetOptions => {
-                                self.render_limit.pending = super::render_limit::DEFAULT_RATE;
-                                if let Some(host) = self.gpui_menu.as_mut() {
+                                self.clock.render_limit.pending = super::render_limit::DEFAULT_RATE;
+                                if let Some(host) = self.application.gpui_menu.as_mut() {
                                     reset_controls = host.in_process_mode;
                                     host.pending_modern_camera = true;
                                     host.draft = PlayOptions::default();
                                 }
                             }
                             MenuButtonRoute::CancelOptions | MenuButtonRoute::OpenOptions => {
-                                self.render_limit.cancel();
-                                if let Some(host) = self.gpui_menu.as_mut() {
+                                self.clock.render_limit.cancel();
+                                if let Some(host) = self.application.gpui_menu.as_mut() {
                                     host.pending_modern_camera = host.modern_camera;
                                     host.draft = host.play.clone();
                                 }
@@ -512,7 +512,7 @@ impl CnCGameEngine {
                 _ => None,
             })
         {
-            let description = gallery_map_label(&self.game_client, &self.presentation_or_boot_map_name());
+            let description = gallery_map_label(&self.control.game_client, &self.presentation_or_boot_map_name());
             let value = if description.is_empty() || description.len() > field.max_bytes {
                 "Saved Game"
             } else {
@@ -523,47 +523,47 @@ impl CnCGameEngine {
             })?;
         }
         if matches!(projection, MenuProjection::Close) {
-            if let Some(menu) = self.gpui_menu.as_mut() {
-                menu.close(&self.window);
+            if let Some(menu) = self.application.gpui_menu.as_mut() {
+                menu.close(&self.application.window);
             }
         }
         Ok(())
     }
 
     pub(super) fn tick_gpui_menu(&mut self) -> Result<(), String> {
-        if self.gpui_menu.is_none() {
+        if self.application.gpui_menu.is_none() {
             return Ok(());
         }
-        if self.gpui_menu.as_ref().is_some_and(|menu| menu.in_process_mode) {
+        if self.application.gpui_menu.as_ref().is_some_and(|menu| menu.in_process_mode) {
             return Ok(());
         }
         let mut screen = match active_menu(self) {
             MenuProjection::Active(screen) => screen,
             MenuProjection::Transitioning => return Ok(()),
             MenuProjection::Close => {
-                if let Some(menu) = self.gpui_menu.as_mut() {
-                    menu.close(&self.window);
+                if let Some(menu) = self.application.gpui_menu.as_mut() {
+                    menu.close(&self.application.window);
                 }
                 return Ok(());
             }
         };
         self.project_save_browser(&mut screen);
         let input = self
-            .gpui_menu
+            .application.gpui_menu
             .as_mut()
             .and_then(|menu| {
-                let logo = self.game_client.receiving_ui_image("GeneralsLogo");
+                let logo = self.control.game_client.receiving_ui_image("GeneralsLogo");
                 menu.add_shell_backdrop(
                     &mut screen,
                     logo,
-                    &self.game_logic.world_services,
-                    &self.application_assets,
+                    &self.game_logic.services.world_services,
+                    &self.application.application_assets,
                 );
                 menu.add_menu_artwork(
-                    &mut screen, &mut self.game_client, &self.game_logic.world_services,
-                    &self.application_assets,
+                    &mut screen, &mut self.control.game_client, &self.game_logic.services.world_services,
+                    &self.application.application_assets,
                 );
-                menu.poll(&self.window, &screen)
+                menu.poll(&self.application.window, &screen)
             });
         if let Some((action, edits)) = input {
             self.apply_gpui_menu_action(&screen.layout, action, edits)?;

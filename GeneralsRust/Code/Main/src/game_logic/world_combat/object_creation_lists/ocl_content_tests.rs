@@ -27,7 +27,7 @@ fn application_map_solo_reset_are_receiving_and_failed_parse_is_transactional() 
                 .unwrap();
             peer.admit_ocl_application_sources(&[text("Peer")]).unwrap();
             for world in [&mut owner, &mut peer] {
-                world.templates.insert(
+                world.definitions.templates.insert(
                     "SameSource".into(),
                     crate::game_logic::ThingTemplate::new("SameSource"),
                 );

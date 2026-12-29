@@ -35,7 +35,7 @@ fn host_discovered_by_player_names(
         return Vec::new();
     }
     let mut names = Vec::new();
-    for player in logic.players.values() {
+    for player in logic.roster.players.values() {
         let status =
             shroud.and_then(|mgr| mgr.get_host_object_shroud_status(player.id, object_id));
         let visible = match status {
@@ -186,7 +186,7 @@ fn host_query_player_who_entered(
     logic: &GameLogic,
     obj: &crate::game_logic::object::Object,
 ) -> String {
-    obj.passengers.player_who_entered
+    obj.transit.passengers.player_who_entered
         .and_then(|id| logic.player_name(id))
         .unwrap_or_default()
 }

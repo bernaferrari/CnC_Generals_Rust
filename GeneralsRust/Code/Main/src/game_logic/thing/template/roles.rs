@@ -159,20 +159,20 @@ pub(crate) struct Roles(std::sync::OnceLock<(usize, u128)>);
 
 impl ThingTemplate {
     pub(crate) fn plays(&self, role: Role) -> bool {
-        let definition = self.receiving_object_definition.as_deref();
+        let definition = self.modules.receiving_object_definition.as_deref();
         let source = definition.map_or(0, |d| std::ptr::from_ref(d).addr());
         let judge = || match definition {
             Some(definition) => read(&Authored { template: self, definition }),
             None => guess(&self.name),
         };
-        let (known, set) = *self.roles.0.get_or_init(|| (source, judge()));
+        let (known, set) = *self.classification.roles.0.get_or_init(|| (source, judge()));
         let set = if known == source { set } else { judge() };
         set & (1 << role as u32) != 0
     }
 
     /// The first authored module of this class.
     pub(crate) fn module(&self, class: &str) -> Option<&BehaviorModuleDefinition> {
-        self.receiving_object_definition
+        self.modules.receiving_object_definition
             .as_deref()?
             .behavior_modules
             .iter()

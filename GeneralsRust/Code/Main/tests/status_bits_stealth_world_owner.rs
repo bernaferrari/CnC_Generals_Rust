@@ -50,7 +50,7 @@ fn status_bits_upgrade_updates_visibility_state_per_receiving_world() {
     );
 
     let upgraded = first.host_object(first_id).expect("upgraded object");
-    assert_eq!(upgraded.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(upgraded.veterancy.experience.level, VeterancyLevel::Veteran);
     assert!(upgraded.has_object_status_bit("STEALTHED"));
     assert!(upgraded.status.stealthed);
     assert!(!upgraded.has_object_status_bit("DETECTED"));
@@ -86,7 +86,7 @@ fn status_bits_upgrade_updates_visibility_state_per_receiving_world() {
         (true, false)
     );
     let detected = peer.host_object(peer_id).expect("peer updated object");
-    assert_eq!(detected.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(detected.veterancy.experience.level, VeterancyLevel::Veteran);
     assert!(detected.has_object_status_bit("DETECTED"));
     assert!(detected.status.detected);
     assert!(!detected.has_object_status_bit("STEALTHED"));

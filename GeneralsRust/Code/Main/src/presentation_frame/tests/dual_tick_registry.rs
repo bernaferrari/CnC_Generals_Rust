@@ -42,7 +42,7 @@ fn presentation_frame_is_built_from_authority_without_arc() {
     let mut t = ThingTemplate::new("PresUnit");
     t.set_health(100.0);
     t.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("PresUnit".into(), t);
+    logic.definitions.templates.insert("PresUnit".into(), t);
     let id = logic
         .create_object("PresUnit", Team::USA, glam::Vec3::new(1.0, 0.0, 2.0))
         .expect("unit");
@@ -50,7 +50,7 @@ fn presentation_frame_is_built_from_authority_without_arc() {
     let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(snap.frame.0, logic.get_frame());
     assert!(snap.objects.iter().any(|o| o.id == id));
-    assert_eq!(snap.local_supplies, 10_000);
+    assert_eq!(snap.local.supplies, 10_000);
     // Snapshot is owned — mutating world after build must not require re-borrow of snap.
     logic.update();
     assert_eq!(snap.objects.len(), 1);
@@ -72,7 +72,7 @@ fn dual_presentation_hashes_match_for_identical_worlds() {
         let mut t = ThingTemplate::new("HashUnit");
         t.set_health(50.0);
         t.add_kind_of(KindOf::Vehicle);
-        logic.templates.insert("HashUnit".into(), t);
+        logic.definitions.templates.insert("HashUnit".into(), t);
         let _ = logic.create_object("HashUnit", Team::USA, glam::Vec3::ZERO);
         PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap().presentation_hash()
     };
@@ -89,7 +89,7 @@ fn client_reads_snapshot_not_live_world() {
     let mut t = ThingTemplate::new("SnapUnit");
     t.set_health(100.0);
     t.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("SnapUnit".into(), t);
+    logic.definitions.templates.insert("SnapUnit".into(), t);
     let id = logic
         .create_object("SnapUnit", Team::USA, glam::Vec3::ZERO)
         .expect("unit");
@@ -98,7 +98,7 @@ fn client_reads_snapshot_not_live_world() {
     // Authority continues without client re-borrowing world during "render".
     if let Some(o) = logic.host_object_mut(id) {
         o.status.destroyed = true;
-        o.health.current = 0.0;
+        o.active_body_ledger.health.current = 0.0;
     }
     // Stale presentation still has the pre-destroy object; proves client feed is owned data.
     assert_eq!(client_view.objects.len(), 1);
@@ -153,7 +153,7 @@ fn shipped_hud_consumer_uses_snapshot_owned_fields() {
 
     let mut ui = crate::ui::GameUIState::default();
     snap.apply_to_ui_state(&mut ui);
-    assert_eq!(ui.credits, snap.local_supplies as i32);
+    assert_eq!(ui.credits, snap.local.supplies as i32);
     assert!(ui.selected_units.contains(&id));
 
     let mut hud = crate::ui::GameHUD::new();
@@ -222,7 +222,7 @@ fn dual_tick_build_and_apply_after_logic_step_seeds_hud() {
     assert!((info.health_current - 88.0).abs() < 0.01);
     // World mutates after apply; HUD must keep snapshot health.
     if let Some(o) = logic.host_object_mut(id) {
-        o.health.current = 1.0;
+        o.active_body_ledger.health.current = 1.0;
     }
     assert!((info.health_current - 88.0).abs() < 0.01);
 }
@@ -269,7 +269,7 @@ fn dual_tick_applies_selection_panel_to_shell_ui_consumers() {
     assert!((cmd.selection_panel().health_current - 64.0).abs() < 0.01);
     // Live mutation must not rewrite consumer snapshots.
     if let Some(o) = logic.host_object_mut(id) {
-        o.health.current = 1.0;
+        o.active_body_ledger.health.current = 1.0;
     }
     assert!((hud.selection_panel().health_current - 64.0).abs() < 0.01);
     assert!((rts.selection_panel().health_current - 64.0).abs() < 0.01);
@@ -285,12 +285,12 @@ fn presentation_snapshot_includes_selection_radius_for_cull() {
     let mut t = ThingTemplate::new("RadiusUnit");
     t.set_health(50.0);
     t.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("RadiusUnit".into(), t);
+    logic.definitions.templates.insert("RadiusUnit".into(), t);
     let id = logic
         .create_object("RadiusUnit", Team::USA, glam::Vec3::ZERO)
         .expect("unit");
     if let Some(o) = logic.host_object_mut(id) {
-        o.selection_radius = 12.5;
+        o.display.selection_radius = 12.5;
     }
     let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let ro = snap.objects.iter().find(|o| o.id == id).expect("in snap");
@@ -352,7 +352,7 @@ fn mesh_scale_preserved_on_presentation_frame() {
         t.set_health(240.0);
         t.set_model("avhummer");
         t.add_kind_of(KindOf::Vehicle);
-        logic.templates.insert("USA_Humvee".into(), t);
+        logic.definitions.templates.insert("USA_Humvee".into(), t);
     }
     let id = logic
         .create_object("USA_Humvee", Team::USA, glam::Vec3::new(5.0, 0.0, 5.0))
@@ -380,7 +380,7 @@ fn ground_height_defaults_on_presentation_frame() {
         t.set_health(120.0);
         t.set_model("airanger");
         t.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("USA_Ranger".into(), t);
+        logic.definitions.templates.insert("USA_Ranger".into(), t);
     }
     let id = logic
         .create_object("USA_Ranger", Team::USA, glam::Vec3::new(7.0, 0.0, 9.0))
@@ -409,8 +409,8 @@ fn presentation_build_includes_unit_render_fields_and_positions() {
         .expect("unit");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.selected = true;
-        o.selection_radius = 11.0;
-        o.appearance.team_color = [0.1, 0.2, 0.9, 1.0];
+        o.display.selection_radius = 11.0;
+        o.display.appearance.team_color = [0.1, 0.2, 0.9, 1.0];
         // Not bridged — main mesh pass owns draw.
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -486,14 +486,14 @@ fn presentation_fow_matches_bridge_at_build_and_stays_frozen() {
     let mut t = ThingTemplate::new("FowUnit");
     t.set_health(50.0);
     t.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("FowUnit".into(), t);
+    logic.definitions.templates.insert("FowUnit".into(), t);
     let id = logic
         .create_object("FowUnit", Team::USA, glam::Vec3::new(5.0, 0.0, 5.0))
         .expect("unit");
 
     // Bridge state at build time is the source of truth for the snapshot.
     let bridge_at_build = FOWRenderingBridge::get_object_visibility(
-        logic.world_services.shroud().lock().ok().as_deref(),
+        logic.services.world_services.shroud().lock().ok().as_deref(),
         0,
         id,
     );
@@ -505,24 +505,24 @@ fn presentation_fow_matches_bridge_at_build_and_stays_frozen() {
     );
     assert_eq!(snap.fow_for_object(id), Some(bridge_at_build));
     assert_eq!(snap.fow_shell_bypass, logic.isInShellGame());
-    assert_eq!(snap.in_replay_game, logic.isInReplayGame());
+    assert_eq!(snap.match_info.in_replay_game, logic.isInReplayGame());
     assert_eq!(
-        snap.logic_steps_run,
+        snap.timing.logic_steps_run,
         logic.fixed_step_diagnostics().steps_run as u32
     );
     assert_eq!(
-        snap.logic_steps_budget_hit,
+        snap.timing.logic_steps_budget_hit,
         logic.fixed_step_diagnostics().budget_hit
     );
     assert_eq!(
-        snap.logic_steps_accumulated_seconds.to_bits(),
+        snap.timing.logic_steps_accumulated_seconds.to_bits(),
         logic
             .fixed_step_diagnostics()
             .accumulated_time_seconds
             .to_bits()
     );
     assert!(
-        snap.known_template_names.windows(2).all(|w| w[0] <= w[1]),
+        snap.hud.known_template_names.windows(2).all(|w| w[0] <= w[1]),
         "known_template_names must be sorted"
     );
 
@@ -611,7 +611,7 @@ fn presentation_world_env_freezes_bounds_and_map_name() {
     assert_eq!(snap.world_env.world_max, [b.x, b.y, b.z]);
     // Shell bypass matches frozen flag used by render execute.
     assert_eq!(snap.fow_shell_bypass, logic.isInShellGame());
-    assert_eq!(snap.in_replay_game, logic.isInReplayGame());
+    assert_eq!(snap.match_info.in_replay_game, logic.isInReplayGame());
     let sig = snap.world_env.prewarm_signature(snap.fow_shell_bypass);
     assert!(sig.contains(&snap.world_env.map_name) || snap.world_env.map_name.is_empty());
     assert!(sig.contains(&format!("shell:{}", snap.fow_shell_bypass)));
@@ -655,7 +655,7 @@ fn presentation_fow_grid_matches_shroud_snapshot_and_stays_frozen() {
     // Activate FOW runtime (visible membership) without permanent map reveal so
     // baseline is not fail-open fully-visible and reveal can change fingerprint.
     {
-        let shroud_manager = logic.world_services.shroud();
+        let shroud_manager = logic.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         shroud.clear_all();
         shroud.init_shroud_grid(500.0, 500.0); // manager-owned 40-wu cells
@@ -668,7 +668,7 @@ fn presentation_fow_grid_matches_shroud_snapshot_and_stays_frozen() {
 
     // Build with active hidden grid (last_update_frame > 0 after update above).
     let bridge_grid = FOWRenderingBridge::snapshot_terrain_grid(
-        logic.world_services.shroud().lock().ok().as_deref(),
+        logic.services.world_services.shroud().lock().ok().as_deref(),
         0,
         false,
     );
@@ -676,35 +676,35 @@ fn presentation_fow_grid_matches_shroud_snapshot_and_stays_frozen() {
 
     assert!(
         !snap
-            .fow_grid
+            .visibility.fow_grid
             .cells
             .iter()
             .all(|&c| c == PresentationFowGrid::CELL_VISIBLE),
         "baseline snapshot must not be fully visible before reveal"
     );
     assert_eq!(
-        snap.fow_grid.content_fingerprint(),
+        snap.visibility.fow_grid.content_fingerprint(),
         bridge_grid.content_fingerprint(),
         "presentation fow_grid must match FOW bridge grid at build time"
     );
     assert_eq!(snap.fow_grid(), &bridge_grid);
-    assert!(snap.fow_grid.active, "grid should be active after init");
+    assert!(snap.visibility.fow_grid.active, "grid should be active after init");
     // Cell size is the shroud manager's constant (SHROUD_GRID_CELL_SIZE = 40 wu,
     // C++ parity), so derive the frozen dims from the bridge grid instead of
     // pinning the stale 50-wu 10x10 arithmetic.
-    assert_eq!(snap.fow_grid.width, bridge_grid.width);
-    assert_eq!(snap.fow_grid.height, bridge_grid.height);
+    assert_eq!(snap.visibility.fow_grid.width, bridge_grid.width);
+    assert_eq!(snap.visibility.fow_grid.height, bridge_grid.height);
     assert_eq!(
-        snap.fow_grid.cell_count(),
-        (snap.fow_grid.width * snap.fow_grid.height) as usize,
+        snap.visibility.fow_grid.cell_count(),
+        (snap.visibility.fow_grid.width * snap.visibility.fow_grid.height) as usize,
         "compact grid"
     );
     // Projected shroud is 1:1 with the frozen FOW grid (no extra source
     // border at the current C++-parity cell size).
-    assert_eq!(snap.projected_shroud.grid_width, snap.fow_grid.width);
-    assert_eq!(snap.projected_shroud.grid_height, snap.fow_grid.height);
-    assert_eq!(snap.projected_shroud.texture_extent(), Some((16, 16)));
-    assert_eq!(snap.projected_shroud.texels.len(), 256);
+    assert_eq!(snap.visibility.projected_shroud.grid_width, snap.visibility.fow_grid.width);
+    assert_eq!(snap.visibility.projected_shroud.grid_height, snap.visibility.fow_grid.height);
+    assert_eq!(snap.visibility.projected_shroud.texture_extent(), Some((16, 16)));
+    assert_eq!(snap.visibility.projected_shroud.texels.len(), 256);
     assert!(
         snap.terrain_projected_shroud().is_some(),
         "active non-shell frame must expose only its frozen shroud projection"
@@ -712,35 +712,35 @@ fn presentation_fow_grid_matches_shroud_snapshot_and_stays_frozen() {
 
     // R8 payload length matches grid; encoding is deterministic.
     let r8 = snap.terrain_fow_r8().expect("active grid has r8");
-    assert_eq!(r8.len(), snap.fow_grid.cell_count());
-    assert_eq!(r8, snap.fow_grid.to_r8_texture());
+    assert_eq!(r8.len(), snap.visibility.fow_grid.cell_count());
+    assert_eq!(r8, snap.visibility.fow_grid.to_r8_texture());
 
     // Dual-build consistency.
     let snap2 = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(
-        snap.fow_grid.content_fingerprint(),
-        snap2.fow_grid.content_fingerprint()
+        snap.visibility.fow_grid.content_fingerprint(),
+        snap2.visibility.fow_grid.content_fingerprint()
     );
     assert_eq!(snap.presentation_hash(), snap2.presentation_hash());
 
     // Freeze: mutate live shroud after snapshot — presentation cells must not change.
-    let frozen_fp = snap.fow_grid.content_fingerprint();
-    let frozen_r8 = snap.fow_grid.to_r8_texture();
-    let frozen_projected_fp = snap.projected_shroud.content_fingerprint();
+    let frozen_fp = snap.visibility.fow_grid.content_fingerprint();
+    let frozen_r8 = snap.visibility.fow_grid.to_r8_texture();
+    let frozen_projected_fp = snap.visibility.projected_shroud.content_fingerprint();
     {
-        let shroud_manager = logic.world_services.shroud();
+        let shroud_manager = logic.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         // Permanent reveal → all cells Visible on the live manager.
         shroud.reveal_map_for_player_permanently(0).expect("reveal");
     }
     assert_eq!(
-        snap.fow_grid.content_fingerprint(),
+        snap.visibility.fow_grid.content_fingerprint(),
         frozen_fp,
         "owned grid must stay frozen after live shroud mutation"
     );
-    assert_eq!(snap.fow_grid.to_r8_texture(), frozen_r8);
+    assert_eq!(snap.visibility.fow_grid.to_r8_texture(), frozen_r8);
     assert_eq!(
-        snap.projected_shroud.content_fingerprint(),
+        snap.visibility.projected_shroud.content_fingerprint(),
         frozen_projected_fp,
         "projected R8 snapshot must stay frozen after live shroud mutation"
     );
@@ -749,19 +749,19 @@ fn presentation_fow_grid_matches_shroud_snapshot_and_stays_frozen() {
     let snap_after = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
         snap_after
-            .fow_grid
+            .visibility.fow_grid
             .cells
             .iter()
             .all(|&c| c == PresentationFowGrid::CELL_VISIBLE),
         "fresh snapshot after permanent reveal must be fully visible"
     );
     assert_ne!(
-        snap_after.fow_grid.content_fingerprint(),
+        snap_after.visibility.fow_grid.content_fingerprint(),
         frozen_fp,
         "new frame must differ after live reveal"
     );
     assert_ne!(
-        snap_after.projected_shroud.content_fingerprint(),
+        snap_after.visibility.projected_shroud.content_fingerprint(),
         frozen_projected_fp,
         "new projected R8 snapshot must differ after live reveal"
     );
@@ -774,10 +774,10 @@ fn presentation_fow_grid_matches_shroud_snapshot_and_stays_frozen() {
         shell_logic.start_new_game(GameMode::Shell).unwrap();
         let shell_snap = PresentationFrame::try_build_from_logic(&mut shell_logic, 0).unwrap();
         assert!(shell_snap.fow_shell_bypass);
-        if shell_snap.fow_grid.active {
+        if shell_snap.visibility.fow_grid.active {
             assert!(
                 shell_snap
-                    .fow_grid
+                    .visibility.fow_grid
                     .cells
                     .iter()
                     .all(|&c| c == PresentationFowGrid::CELL_VISIBLE)
@@ -805,7 +805,7 @@ fn unit_render_inputs_keep_resident_direct_destroyed_drawable_without_duplicate(
     let mut t = ThingTemplate::new("SkipUnit");
     t.set_health(40.0);
     t.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("SkipUnit".into(), t);
+    logic.definitions.templates.insert("SkipUnit".into(), t);
 
     let alive_id = logic
         .create_object("SkipUnit", Team::China, glam::Vec3::new(1.0, 0.0, 1.0))
@@ -818,7 +818,7 @@ fn unit_render_inputs_keep_resident_direct_destroyed_drawable_without_duplicate(
         .expect("other");
     if let Some(o) = logic.host_object_mut(dead_id) {
         o.status.destroyed = true;
-        o.health.current = 0.0;
+        o.active_body_ledger.health.current = 0.0;
     }
 
     let mut snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -840,7 +840,7 @@ fn unit_render_inputs_keep_resident_direct_destroyed_drawable_without_duplicate(
         "a direct source may fill a missing normal row but must not duplicate it"
     );
     let direct = snap
-        .direct_host_drawables
+        .poses.direct_host_drawables
         .iter()
         .find(|drawable| drawable.object.id == dead_id)
         .expect("destroyed host object retains direct source");
@@ -861,7 +861,7 @@ fn unit_render_inputs_keep_resident_direct_destroyed_drawable_without_duplicate(
     let original_position = direct.object.position;
     let mut duplicate = direct.clone();
     duplicate.object.position.x += 20.0;
-    snap.direct_host_drawables.push(duplicate);
+    snap.poses.direct_host_drawables.push(duplicate);
     snap.objects
         .iter_mut()
         .find(|object| object.id == alive_id)
@@ -888,13 +888,13 @@ fn modern_display_preferences_style_retained_models_without_identifying_disguise
     let mut template = ThingTemplate::new("RetainedUnit");
     template.set_health(40.0);
     template.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("RetainedUnit".into(), template);
+    logic.definitions.templates.insert("RetainedUnit".into(), template);
     let id = logic
         .create_object("RetainedUnit", Team::China, glam::Vec3::ONE)
         .unwrap();
     let mut snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let row = snap.objects.iter().find(|o| o.id == id).unwrap();
-    let direct = &snap.direct_host_drawables.iter().find(|d| d.object.id == id).unwrap().object;
+    let direct = &snap.poses.direct_host_drawables.iter().find(|d| d.object.id == id).unwrap().object;
     assert!(std::ptr::eq(&**row, &**direct));
     let mut edited = row.clone();
     edited.status_tint = [0.5; 3];
@@ -904,18 +904,18 @@ fn modern_display_preferences_style_retained_models_without_identifying_disguise
     assert_eq!(row.position, direct.position);
     snap.objects.retain(|o| o.id != id);
     let direct = snap
-        .direct_host_drawables
+        .poses.direct_host_drawables
         .iter_mut()
         .find(|d| d.object.id == id)
         .unwrap();
     let original = [0.4, 0.4, 0.4, 1.0];
     direct.object.team_color = original;
-    direct.object.owner_player_id = Some(snap.local_player_id);
+    direct.object.owner_player_id = Some(snap.local.player_id);
     direct.object.selection.flash_remaining = 12;
     direct.object.selection.flash_color = Some([1., 1., 1.]);
     let mut disguised = snap.clone();
     disguised
-        .direct_host_drawables
+        .poses.direct_host_drawables
         .iter_mut()
         .find(|d| d.object.id == id)
         .unwrap()
@@ -934,7 +934,7 @@ fn modern_display_preferences_style_retained_models_without_identifying_disguise
 
     disguised.apply_display_preferences(0, true, false);
     let object = &disguised
-        .direct_host_drawables
+        .poses.direct_host_drawables
         .iter()
         .find(|d| d.object.id == id)
         .unwrap()
@@ -959,7 +959,7 @@ fn retained_drawable_uses_the_receiving_visual_identity_until_physical_removal()
     template.set_health(40.0);
     template.add_kind_of(KindOf::Infantry);
     logic
-        .templates
+        .definitions.templates
         .insert("DirectHostVisualActual".into(), template);
     let id = logic
         .create_object(
@@ -971,18 +971,18 @@ fn retained_drawable_uses_the_receiving_visual_identity_until_physical_removal()
     {
         let object = logic.host_object_mut(id).expect("host object");
         // The visual selector must not take this mutable bookkeeping name.
-        object.template_name = "MutableRuntimeTemplate".into();
+        object.identity.template_name = "MutableRuntimeTemplate".into();
         object.status.disguised = true;
-        object.disguise.shown_template = Some("DirectHostVisualDisguise".into());
+        object.sensors.disguise.shown_template = Some("DirectHostVisualDisguise".into());
         // The registered Object still owns its Drawable after gameplay death.
-        object.health.current = 0.0;
+        object.active_body_ledger.health.current = 0.0;
     }
     logic.destroy_object(id).unwrap();
     assert!(logic.has_pending_object_removals());
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let direct = frame
-        .direct_host_drawables
+        .poses.direct_host_drawables
         .iter()
         .find(|drawable| drawable.object.id == id)
         .expect("direct host source");
@@ -993,11 +993,11 @@ fn retained_drawable_uses_the_receiving_visual_identity_until_physical_removal()
     logic
         .host_object_mut(id)
         .expect("host object")
-        .disguise.shown_template = None;
+        .sensors.disguise.shown_template = None;
     let fallback_frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(
         fallback_frame
-            .direct_host_drawables
+            .poses.direct_host_drawables
             .iter()
             .find(|drawable| drawable.object.id == id)
             .expect("direct fallback source")
@@ -1006,7 +1006,7 @@ fn retained_drawable_uses_the_receiving_visual_identity_until_physical_removal()
         "a committed disguise without a replacement template falls back to ThingTemplate, not mutable Object bookkeeping"
     );
 
-    assert_eq!(frame.direct_host_drawables.len(), 1);
+    assert_eq!(frame.poses.direct_host_drawables.len(), 1);
     assert!(
         frame
             .objects
@@ -1032,13 +1032,13 @@ fn retained_drawable_uses_the_receiving_visual_identity_until_physical_removal()
     let retired = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
         retired
-            .direct_host_drawables
+            .poses.direct_host_drawables
             .iter()
             .all(|draw| draw.object.id != id)
     );
     assert!(
         frame
-            .direct_host_drawables
+            .poses.direct_host_drawables
             .iter()
             .any(|draw| draw.object.id == id)
     );

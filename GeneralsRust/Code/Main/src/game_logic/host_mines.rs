@@ -1340,7 +1340,7 @@ pub fn should_detonate_when_killed(
 pub(in crate::game_logic) fn demo_trap_detonates_when_killed(
     object: &crate::game_logic::Object,
 ) -> bool {
-    match object.thing().template.receiving_object_definition.as_ref() {
+    match object.thing().template.modules.receiving_object_definition.as_ref() {
         Some(definition) => definition
             .behavior_modules
             .iter()

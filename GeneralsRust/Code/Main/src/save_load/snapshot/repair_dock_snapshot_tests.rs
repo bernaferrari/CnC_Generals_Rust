@@ -6,8 +6,8 @@ use crate::save_load::snapshot::SnapshotBuilder;
 fn owner(frames: f32) -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
     let mut template = ThingTemplate::new("RepairCacheOwner");
-    template.repair_dock_frames_for_full_heal = Some(frames);
-    world.templates.insert(template.name.clone(), template);
+    template.docking.repair_dock_frames_for_full_heal = Some(frames);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object("RepairCacheOwner", Team::USA, glam::Vec3::ZERO)
         .unwrap();
@@ -33,22 +33,22 @@ fn repair_cache_roundtrip_preserves_zero_rate_fractional_duration_and_peer() {
         .unwrap();
     let object = &restored.objects[&id];
     assert_eq!(
-        object.thing().template.repair_dock_frames_for_full_heal,
+        object.thing().template.docking.repair_dock_frames_for_full_heal,
         Some(2.5)
     );
-    assert_eq!(object.docking.repair.last_repair, Some(ObjectId(900)));
+    assert_eq!(object.work.docking.repair.last_repair, Some(ObjectId(900)));
     assert_eq!(
-        object.docking.repair.health_per_frame.to_bits(),
+        object.work.docking.repair.health_per_frame.to_bits(),
         0.0f32.to_bits()
     );
     assert_eq!(
         peer.objects[&id]
             .thing()
             .template
-            .repair_dock_frames_for_full_heal,
+            .docking.repair_dock_frames_for_full_heal,
         Some(7.0)
     );
-    assert_eq!(peer.objects[&id].docking.repair.last_repair, None);
+    assert_eq!(peer.objects[&id].work.docking.repair.last_repair, None);
 }
 
 #[test]
@@ -74,18 +74,18 @@ fn repair_cache_raw_float_values_and_historical_ids_survive() {
             .unwrap();
         let object = &restored.objects[&id];
         assert_eq!(
-            object.docking.repair.last_repair,
+            object.work.docking.repair.last_repair,
             Some(ObjectId(u32::MAX))
         );
         assert_eq!(
-            object.docking.repair.health_per_frame.to_bits(),
+            object.work.docking.repair.health_per_frame.to_bits(),
             rate.to_bits()
         );
         assert_eq!(
             object
                 .thing()
                 .template
-                .repair_dock_frames_for_full_heal
+                .docking.repair_dock_frames_for_full_heal
                 .unwrap()
                 .to_bits(),
             frames.to_bits()
@@ -106,7 +106,7 @@ fn repair_cache_missing_on_receiving_dock_is_transactional() {
         .get_mut(&same_id)
         .unwrap()
         .restore_repair_dock_state(3.0, Some(ObjectId(42)), 9.0);
-    receiver.frame = 77;
+    receiver.timing.frame = 77;
     let error = builder
         .restore_from_snapshot(&snapshot, &mut receiver)
         .unwrap_err();
@@ -115,14 +115,14 @@ fn repair_cache_missing_on_receiving_dock_is_transactional() {
             .to_string()
             .contains("missing receiving RepairDock owner")
     );
-    assert_eq!(receiver.frame, 77);
+    assert_eq!(receiver.timing.frame, 77);
     assert_eq!(
-        receiver.objects[&same_id].docking.repair.last_repair,
+        receiver.objects[&same_id].work.docking.repair.last_repair,
         Some(ObjectId(42))
     );
     assert_eq!(
         receiver.objects[&same_id]
-            .docking.repair
+            .work.docking.repair
             .health_per_frame,
         9.0
     );
@@ -134,18 +134,18 @@ fn repair_cache_receiving_definition_mismatch_is_transactional() {
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let (mut receiver, id) = owner(4.0);
-    receiver.frame = 91;
+    receiver.timing.frame = 91;
     assert!(
         builder
             .restore_from_snapshot(&snapshot, &mut receiver)
             .is_err()
     );
-    assert_eq!(receiver.frame, 91);
+    assert_eq!(receiver.timing.frame, 91);
     assert_eq!(
         receiver.objects[&id]
             .thing()
             .template
-            .repair_dock_frames_for_full_heal,
+            .docking.repair_dock_frames_for_full_heal,
         Some(4.0)
     );
 }
@@ -163,7 +163,7 @@ fn repair_cache_save_load_continues_real_docked_action_without_recomputing_rate(
         parser.get_definition("SavedRepairDock").unwrap(),
         None,
     );
-    assert_eq!(template.repair_dock_frames_for_full_heal, Some(3.0));
+    assert_eq!(template.docking.repair_dock_frames_for_full_heal, Some(3.0));
     let mut source = GameLogic::new();
     source.add_player(Player::new(1, Team::USA, "SavedRepairOwner", true));
     source
@@ -182,23 +182,23 @@ fn repair_cache_save_load_continues_real_docked_action_without_recomputing_rate(
     let master = source
         .create_object_for_player("SavedRepairPatient", 1, glam::Vec3::ZERO)
         .unwrap();
-    let frame = source.frame;
+    let frame = source.timing.frame;
     {
         let object = source.objects.get_mut(&master).unwrap();
-        object.target = Some(dock);
+        object.targeting.target = Some(dock);
         object.set_ai_state(
             AIState::SeekingRepair,
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
-    source.objects.get_mut(&dock).unwrap().docking.active_docker = Some(master);
-    source.frame = 10;
+    source.objects.get_mut(&dock).unwrap().work.docking.active_docker = Some(master);
+    source.timing.frame = 10;
     source.update_support_states_for_test(&[master], 1.0 / 30.0);
-    assert!(source.objects[&master].health.current > 20.0);
-    assert!(source.objects[&master].health.current < 100.0);
-    let rate = source.objects[&dock].docking.repair.health_per_frame;
-    assert_eq!(source.objects[&dock].docking.repair.last_repair, Some(master));
+    assert!(source.objects[&master].active_body_ledger.health.current > 20.0);
+    assert!(source.objects[&master].active_body_ledger.health.current < 100.0);
+    let rate = source.objects[&dock].work.docking.repair.health_per_frame;
+    assert_eq!(source.objects[&dock].work.docking.repair.last_repair, Some(master));
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let bytes = generals_save::codec::encode(&snapshot).unwrap();
@@ -221,52 +221,52 @@ fn repair_cache_save_load_continues_real_docked_action_without_recomputing_rate(
         .unwrap();
     assert_eq!(
         restored.objects[&dock]
-            .docking.repair.health_per_frame
+            .work.docking.repair.health_per_frame
             .to_bits(),
         rate.to_bits()
     );
     for frame in 11..=15 {
-        source.frame = frame;
-        restored.frame = frame;
+        source.timing.frame = frame;
+        restored.timing.frame = frame;
         source.update_support_states_for_test(&[master], 1.0 / 30.0);
         restored.update_support_states_for_test(&[master], 1.0 / 30.0);
         let original = &source.objects[&master];
         let resumed = &restored.objects[&master];
         if frame == 12 {
             // Original f32 additions leave the third pulse one ULP below max.
-            assert_eq!(original.health.current.to_bits(), 100.0_f32.to_bits() - 1);
+            assert_eq!(original.active_body_ledger.health.current.to_bits(), 100.0_f32.to_bits() - 1);
             assert_eq!(original.ai_state(), AIState::SeekingRepair);
-            assert_eq!(source.objects[&dock].docking.repair.last_repair, Some(master));
+            assert_eq!(source.objects[&dock].work.docking.repair.last_repair, Some(master));
         } else if frame == 13 {
-            assert_eq!(original.health.current, 100.0);
+            assert_eq!(original.active_body_ledger.health.current, 100.0);
             assert_eq!(original.ai_state(), AIState::SeekingRepair);
-            assert_eq!(source.objects[&dock].docking.repair.last_repair, Some(master));
+            assert_eq!(source.objects[&dock].work.docking.repair.last_repair, Some(master));
         } else if frame == 14 {
-            assert_eq!(source.objects[&dock].docking.repair.last_repair, None);
+            assert_eq!(source.objects[&dock].work.docking.repair.last_repair, None);
         }
         assert_eq!(
-            resumed.health.current.to_bits(),
-            original.health.current.to_bits()
+            resumed.active_body_ledger.health.current.to_bits(),
+            original.active_body_ledger.health.current.to_bits()
         );
         assert_eq!(
-            resumed.previous_health.to_bits(),
-            original.previous_health.to_bits()
+            resumed.active_body_ledger.previous_health.to_bits(),
+            original.active_body_ledger.previous_health.to_bits()
         );
-        assert_eq!(resumed.damage.last_damage_source, original.damage.last_damage_source);
+        assert_eq!(resumed.condition.damage.last_damage_source, original.condition.damage.last_damage_source);
         assert_eq!(
-            resumed.last_healing_timestamp,
-            original.last_healing_timestamp
+            resumed.active_body_ledger.last_healing_timestamp,
+            original.active_body_ledger.last_healing_timestamp
         );
         assert_eq!(resumed.ai_state(), original.ai_state());
         assert_eq!(
-            restored.objects[&dock].docking.repair.last_repair,
-            source.objects[&dock].docking.repair.last_repair
+            restored.objects[&dock].work.docking.repair.last_repair,
+            source.objects[&dock].work.docking.repair.last_repair
         );
         assert_eq!(
             restored.objects[&dock]
-                .docking.repair.health_per_frame
+                .work.docking.repair.health_per_frame
                 .to_bits(),
-            source.objects[&dock].docking.repair.health_per_frame.to_bits()
+            source.objects[&dock].work.docking.repair.health_per_frame.to_bits()
         );
     }
 }
@@ -288,7 +288,7 @@ fn repair_cache_saved_definition_rebinds_factory_for_future_creations() {
         .restore_from_snapshot(&decoded, &mut receiver)
         .unwrap();
     assert_eq!(
-        receiver.templates["RepairCacheOwner"].repair_dock_frames_for_full_heal,
+        receiver.definitions.templates["RepairCacheOwner"].docking.repair_dock_frames_for_full_heal,
         Some(2.5)
     );
     let created = receiver
@@ -298,13 +298,13 @@ fn repair_cache_saved_definition_rebinds_factory_for_future_creations() {
         receiver.objects[&created]
             .thing()
             .template
-            .repair_dock_frames_for_full_heal,
+            .docking.repair_dock_frames_for_full_heal,
         Some(2.5)
     );
-    assert_eq!(receiver.objects[&created].docking.repair.last_repair, None);
-    assert_eq!(receiver.objects[&created].docking.repair.health_per_frame, 0.0);
+    assert_eq!(receiver.objects[&created].work.docking.repair.last_repair, None);
+    assert_eq!(receiver.objects[&created].work.docking.repair.health_per_frame, 0.0);
     assert_eq!(
-        receiver.objects[&id].docking.repair.last_repair,
+        receiver.objects[&id].work.docking.repair.last_repair,
         Some(ObjectId(90))
     );
 }
@@ -328,15 +328,15 @@ fn repair_cache_rejects_inconsistent_saved_template_without_receiving_catalog() 
         ..record
     });
     let mut receiver = GameLogic::new();
-    receiver.frame = 81;
+    receiver.timing.frame = 81;
     assert!(
         builder
             .restore_from_snapshot(&snapshot, &mut receiver)
             .is_err()
     );
-    assert_eq!(receiver.frame, 81);
+    assert_eq!(receiver.timing.frame, 81);
     assert!(receiver.objects.registered_is_empty());
-    assert!(receiver.templates.is_empty());
+    assert!(receiver.definitions.templates.is_empty());
 }
 
 #[test]
@@ -362,7 +362,7 @@ fn malformed_typed_repair_dock_rejects_before_receiver_mutation() {
         .get_mut(&same_id)
         .unwrap()
         .restore_repair_dock_state(3.0, Some(ObjectId(42)), 9.0);
-    receiver.frame = 77;
+    receiver.timing.frame = 77;
     let error = builder
         .restore_from_snapshot(&snapshot, &mut receiver)
         .unwrap_err();
@@ -370,9 +370,9 @@ fn malformed_typed_repair_dock_rejects_before_receiver_mutation() {
         error.to_string().contains("nonfinite authored duration"),
         "{error}"
     );
-    assert_eq!(receiver.frame, 77);
+    assert_eq!(receiver.timing.frame, 77);
     assert_eq!(
-        receiver.objects[&same_id].docking.repair.last_repair,
+        receiver.objects[&same_id].work.docking.repair.last_repair,
         Some(ObjectId(42))
     );
 }

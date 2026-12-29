@@ -46,7 +46,7 @@ fn world() -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
     world.add_player(Player::new(0, Team::USA, "RadiusOwner", true));
     let template = ThingTemplate::new("GLAScudStormReceivingRadiusProbe");
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object("GLAScudStormReceivingRadiusProbe", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -142,7 +142,7 @@ fn actual_world_radius_creation_clone_drop_and_clear_are_receiving_client_local(
     source
         .host_object_mut(id)
         .unwrap()
-        .appearance.radius_decal_update
+        .display.appearance.radius_decal_update
         .as_mut()
         .unwrap()
         .delivery_decal
@@ -161,7 +161,7 @@ fn actual_world_radius_creation_clone_drop_and_clear_are_receiving_client_local(
     source
         .host_object_mut(id)
         .unwrap()
-        .appearance.radius_decal_update
+        .display.appearance.radius_decal_update
         .as_mut()
         .unwrap()
         .kill_radius_decal();
@@ -211,7 +211,7 @@ fn encoded_world_radius_reconstruction_allocates_only_in_receiving_client() {
     // Admit the same receiving player/team prototype before strict roster
     // restoration, without creating an Object or native resource.
     restored.add_player(Player::new(0, Team::USA, "RadiusOwner", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
@@ -221,7 +221,7 @@ fn encoded_world_radius_reconstruction_allocates_only_in_receiving_client() {
         !restored
             .host_object(id)
             .unwrap()
-            .appearance.radius_decal_update
+            .display.appearance.radius_decal_update
             .as_ref()
             .unwrap()
             .delivery_decal

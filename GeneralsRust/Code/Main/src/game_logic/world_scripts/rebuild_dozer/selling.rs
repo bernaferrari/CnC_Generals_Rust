@@ -15,13 +15,13 @@ impl GameLogic {
         structure_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let tree_move_frame = self.frame;
+        let tree_move_frame = self.timing.frame;
         let Some(container) = self.objects.get(&structure_id) else {
             return;
         };
         // ParkingPlace's docked roster has a host containment projection, but
         // that does not install C++ OpenContain::onSelling on the airfield.
-        if container.thing().template.contain_module.kind == ContainModuleKind::None {
+        if container.thing().template.transport.contain_module.kind == ContainModuleKind::None {
             return;
         }
         if container.is_cave_style_container() {
@@ -42,7 +42,7 @@ impl GameLogic {
         // Eject passengers around structure (OpenContain::onSelling).
         for (i, uid) in occupants.iter().copied().enumerate() {
             if self.objects.get(&structure_id).is_some_and(|container| {
-                container.thing().template.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
+                container.thing().template.transport.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
             }) {
                 if self.objects.get(&uid).is_some_and(|rider| rider.has_ai_update_interface()) {
                     if let Some(config) = self.railed_dock_config(structure_id) {
@@ -86,13 +86,13 @@ impl GameLogic {
                 // friend_getTunnelCount()==1 means this is the last (others already gone).
                 // Count other live tunnels; if 0, we are last.
                 if tunnel_count == 0 {
-                    let units = self.infrastructure.tunnel_network.contained_for_player(player_id);
+                    let units = self.economy.infrastructure.tunnel_network.contained_for_player(player_id);
                     for (i, uid) in units.into_iter().enumerate() {
-                        let Some(birth) = self.objects.get(&uid).map(|unit| unit.visual_object_generation)
+                        let Some(birth) = self.objects.get(&uid).map(|unit| unit.display.visual_object_generation)
                         else {
                             continue;
                         };
-                        let epoch = self.visual_world_epoch;
+                        let epoch = self.view.visual_world_epoch;
                         if !self.exit_tunnel_network_unit_with_effects(uid, structure_id, effects) {
                             continue;
                         }
@@ -116,7 +116,7 @@ impl GameLogic {
                             ));
                             unit.set_ai_state(
                                 AIState::Idle,
-                                self.frame,
+                                self.timing.frame,
                                 &mut crate::game_logic::ObjectAudio::queue(
                                     &mut self.queued_audio_events,
                                 ),
@@ -164,14 +164,14 @@ impl GameLogic {
         if obj.is_script_unsellable() {
             return Ok(false);
         }
-        if self.sell_list.contains(object_id) {
+        if self.economy.sell_list.contains(object_id) {
             return Ok(false);
         }
         let team = obj.team;
-        let frame = self.frame;
+        let frame = self.timing.frame;
         if let Some(obj) = self.objects.get_mut(&object_id) {
             // C++ setConstructionPercent(99.9f) on 0..100 scale → host 0.999
-            obj.construction.percent = 0.999;
+            obj.work.construction.percent = 0.999;
 
             obj.set_status_sold(true);
             obj.set_status_unselectable(true);
@@ -179,11 +179,11 @@ impl GameLogic {
             obj.apply_sell_scaffold_model_conditions();
         }
         // Deselect from all players.
-        for p in self.players.values_mut() {
+        for p in self.roster.players.values_mut() {
             p.selected_objects.retain(|&id| id != object_id);
         }
         self.admit_local_drawable_deselected(object_id);
-        self.sell_list.enqueue(object_id, frame);
+        self.economy.sell_list.enqueue(object_id, frame);
         #[cfg(test)] { self.observations.construction.sell_process_starts = self.observations.construction.sell_process_starts.saturating_add(1); }
         // BuildAssistant.cpp: callbacks observe the installed SOLD/list state.
         self.cancel_all_production(object_id);
@@ -202,12 +202,12 @@ impl GameLogic {
                 if !o.is_alive() {
                     return None;
                 }
-                if o.mine_data.is_none() {
+                if o.effects.mine_data.is_none() {
                     return None;
                 }
                 let producer = o
-                    .producer_id
-                    .or_else(|| o.mine_data.as_ref().and_then(|m| m.producer_id));
+                    .work.producer_id
+                    .or_else(|| o.effects.mine_data.as_ref().and_then(|m| m.producer_id));
                 if producer == Some(object_id) {
                     Some(*id)
                 } else {
@@ -234,15 +234,15 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let objects = &mut self.objects;
-        let finished = self.sell_list.advance(|sale| {
+        let finished = self.economy.sell_list.advance(|sale| {
             let obj = objects.get_mut(&sale.object_id)?;
             if !obj.is_alive() {
                 return None;
             }
-            let step = sale.step(frame, obj.construction.percent);
-            obj.construction.percent = step.construction_percent;
+            let step = sale.step(frame, obj.work.construction.percent);
+            obj.work.construction.percent = step.construction_percent;
             if step.reached_ground {
                 obj.apply_sold_model_condition();
             }
@@ -283,7 +283,7 @@ impl GameLogic {
     /// calculation.  The completion paths (normal host tick and coupled
     /// GameWorld writeback) deliberately share this one calculation.
     fn sell_refund_for_object(&self, object: &Object, owner_player_id: Option<u32>) -> u32 {
-        let authored_refund = object.thing().template.refund_value;
+        let authored_refund = object.thing().template.construction.refund_value;
         if authored_refund != 0 {
             return authored_refund as u32;
         }
@@ -292,16 +292,16 @@ impl GameLogic {
             .map(|player_id| {
                 self.modified_build_cost_supplies(
                     player_id,
-                    &object.template_name,
-                    object.thing().template.build_cost.supplies,
+                    &object.identity.template_name,
+                    object.thing().template.construction.build_cost.supplies,
                 )
             })
-            .unwrap_or(object.thing().template.build_cost.supplies);
-        ((build_cost as f32) * self.combat_rules.session_sell_percentage).max(0.0) as u32
+            .unwrap_or(object.thing().template.construction.build_cost.supplies);
+        ((build_cost as f32) * self.rules.combat_rules.session_sell_percentage).max(0.0) as u32
     }
 
     pub fn is_object_being_sold(&self, id: ObjectId) -> bool {
-        self.sell_list.contains(id)
+        self.economy.sell_list.contains(id)
             || self
                 .objects
                 .get(&id)
@@ -311,7 +311,7 @@ impl GameLogic {
 
     /// C++ `BuildAssistant::xferTheSellList` capture (id + sell frame).
     pub fn sell_list_for_snapshot(&self) -> Vec<(ObjectId, u32)> {
-        self.sell_list
+        self.economy.sell_list
             .pending()
             .iter()
             .map(|entry| (entry.object_id, entry.sell_frame))
@@ -320,6 +320,6 @@ impl GameLogic {
 
     /// Restore BuildAssistant sell list so mid-sell buildings keep tearing down.
     pub fn restore_sell_list_from_snapshot(&mut self, entries: &[(ObjectId, u32)]) {
-        self.sell_list.restore(entries);
+        self.economy.sell_list.restore(entries);
     }
 }

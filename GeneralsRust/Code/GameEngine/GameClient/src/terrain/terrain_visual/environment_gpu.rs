@@ -108,7 +108,7 @@ impl TerrainVisualImpl {
     fn ground_activity(&self, bounds: Option<&ChunkLightBounds>) -> flow_grid::GroundActivity {
         use flow_grid::GroundActivity::*;
         use generals_sim::environment::{CELL, relief::RELIEF_CELL};
-        let (Some(bounds), Some(camera)) = (bounds, &self.terrain_uniforms_uploaded) else {
+        let (Some(bounds), Some(camera)) = (bounds, &self.gpu.terrain_uniforms_uploaded) else {
             return Wake;
         };
         let (lo, hi) = bounds.ground_extent();
@@ -119,7 +119,7 @@ impl TerrainVisualImpl {
         if camera.grid_center_step[2] > 0. {
             return Marked;
         }
-        let state = &self.ground_memory_gpu;
+        let state = &self.overlays.ground_memory_gpu;
         if state.bind_group.is_none() || state.last_params.is_some_and(|p| {
             !state.surface_marks.intersects(p.origin, CELL, lo, hi)
                 && !state.relief_marks.intersects(p.relief_origin, RELIEF_CELL, lo, hi)
@@ -133,8 +133,8 @@ impl TerrainVisualImpl {
     /// Populate the immutable lookup once per device. Only world-space noise
     /// corners are static. The shaders still evaluate moving footprints live.
     fn prepare_surface_lattice(&mut self, device: &wgpu::Device, shader: &wgpu::ShaderModule) {
-        let Some(queue) = &self.queue else { return };
-        let state = &mut self.ground_memory_gpu;
+        let Some(queue) = &self.gpu.queue else { return };
+        let state = &mut self.overlays.ground_memory_gpu;
         if state.lattice.as_ref().is_some_and(|b| b.size() > 16) {
             return;
         }
@@ -177,7 +177,7 @@ impl TerrainVisualImpl {
 
     /// Group 2 of the terrain base and extra-blend pipelines.
     fn ground_memory_layout(&mut self, device: &wgpu::Device) -> Arc<BindGroupLayout> {
-        if let Some(layout) = &self.ground_memory_gpu.layout {
+        if let Some(layout) = &self.overlays.ground_memory_gpu.layout {
             return Arc::clone(layout);
         }
         let buffer = |binding, ty, visibility| wgpu::BindGroupLayoutEntry {
@@ -200,16 +200,16 @@ impl TerrainVisualImpl {
         }));
         // Standalone water and road layouts can precede terrain setup.
         // A one-element binding always uses the procedural fallback.
-        self.ground_memory_gpu.lattice.get_or_insert_with(|| {
+        self.overlays.ground_memory_gpu.lattice.get_or_insert_with(|| {
             Self::ground_memory_words(device, "Neutral terrain lattice", 4)
         });
-        self.ground_memory_gpu.layout = Some(Arc::clone(&layout));
+        self.overlays.ground_memory_gpu.layout = Some(Arc::clone(&layout));
         self.bind_foundations(device, &layout);
         layout
     }
 
     fn bind_foundations(&mut self, device: &wgpu::Device, layout: &BindGroupLayout) {
-        let state = &mut self.ground_memory_gpu;
+        let state = &mut self.overlays.ground_memory_gpu;
         let lattice = state.lattice.as_ref().expect("ground layout initializes lattice");
         let words = foundations::pack(&state.walls);
         let index = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -274,22 +274,22 @@ impl TerrainVisualImpl {
     pub fn sync_ground_memory(&mut self, ground: Option<&generals_sim::environment::EnvironmentField>) {
         let ground = ground.filter(|g| !g.is_empty());
         let (Some(ground), Some(device), Some(queue)) =
-            (ground, self.device.clone(), self.queue.clone())
+            (ground, self.gpu.device.clone(), self.gpu.queue.clone())
         else {
-            self.ground_memory_gpu.bind_group = None;
-            self.ground_memory_gpu.key = None;
+            self.overlays.ground_memory_gpu.bind_group = None;
+            self.overlays.ground_memory_gpu.key = None;
             return;
         };
         let layout = self.ground_memory_layout(&device);
-        self.grove.wither(self.time, |at| ground.harm_at(at));
+        self.vegetation.grove.wither(self.clock.time, |at| ground.harm_at(at));
         let (cols, rows) = ground.dimensions();
         let origin = ground.origin();
         let relief = ground.relief();
         let (relief_cols, relief_rows) = if relief.is_empty() { (0, 0) } else { relief.dimensions() };
         let key = (cols as u32, rows as u32, [origin.x.to_bits(), origin.y.to_bits()],
             [relief_cols as u32, relief_rows as u32]);
-        let light = toward_sun(self.sun_direction);
-        let state = &mut self.ground_memory_gpu;
+        let light = toward_sun(self.lighting.sun_direction);
+        let state = &mut self.overlays.ground_memory_gpu;
         let fresh = state.key != Some(key)
             || state.bind_group.is_none()
             || !state.source.as_ref().is_some_and(|s| Arc::ptr_eq(s, ground.revision_source()));
@@ -426,13 +426,13 @@ impl TerrainVisualImpl {
 
     /// Bridges read what happened on them, or nothing at all.
     fn deck_memory_binding(&self) -> Option<&BindGroup> {
-        self.ground_memory_gpu.deck_group.as_ref().filter(|_| self.ground_memory_gpu.bind_group.is_some())
-            .or(self.ground_memory_gpu.neutral.as_ref())
+        self.overlays.ground_memory_gpu.deck_group.as_ref().filter(|_| self.overlays.ground_memory_gpu.bind_group.is_some())
+            .or(self.overlays.ground_memory_gpu.neutral.as_ref())
     }
 
     /// The group 2 binding for terrain draws: live memory or the zero word.
     fn ground_memory_binding(&self) -> Option<&BindGroup> {
-        self.ground_memory_gpu.bind_group.as_ref().or(self.ground_memory_gpu.neutral.as_ref())
+        self.overlays.ground_memory_gpu.bind_group.as_ref().or(self.overlays.ground_memory_gpu.neutral.as_ref())
     }
 }
 

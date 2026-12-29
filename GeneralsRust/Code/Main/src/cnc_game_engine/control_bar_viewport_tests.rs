@@ -153,7 +153,7 @@ fn script_rank_reset_uses_receiving_map_text_and_borrowed_interpreter() {
         let mut world = GameLogic::new();
         world.admit_receiving_module_content(content).unwrap();
         {
-            let mut gameplay = world.world_services.common().ini.gameplay_defs.write();
+            let mut gameplay = world.services.world_services.common().ini.gameplay_defs.write();
             let ranks = &mut gameplay.rank;
             ranks.init();
             for (science, skill, points) in [(ids[0], 0, 2), (ids[1], 137, 7), (ids[2], 419, 11)] {
@@ -225,7 +225,7 @@ fn script_rank_reset_uses_receiving_map_text_and_borrowed_interpreter() {
     a.get_player_mut(1).unwrap().general_name = "Old Alpha".into();
     b.get_player_mut(1).unwrap().general_name = "Old Beta".into();
     foreign.get_player_mut(1).unwrap().general_name = "Foreign".into();
-    let foreign_services = Arc::clone(&foreign.world_services);
+    let foreign_services = Arc::clone(&foreign.services.world_services);
     gamelogic::system::engine_stores::with_world_services(&foreign_services, || {
         assert_eq!(rank(&mut a_client, &mut a, ScriptActionType::PlayerSetRanklevel, 3), vec![ids[1], ids[2]]);
         assert_eq!(rank(&mut b_client, &mut b, ScriptActionType::PlayerSetRanklevel, 3), vec![ids[1], ids[2]]);

@@ -83,7 +83,7 @@ impl GameLogic {
     ) -> Vec3 {
         let origin = container.get_position();
         // C++ HelixContain::redeployOccupants moves every rider to hull +8 Y.
-        if container.passengers.is_helix_transport {
+        if container.transit.passengers.is_helix_transport {
             return origin + Vec3::Y * HELIX_OCCUPANT_FIRE_HEIGHT;
         }
         let Some(bones) = self.optional_pristine_world_bone_positions(
@@ -161,7 +161,7 @@ pub(super) fn garrison_occupant_fire_point(
     target_pos: glam::Vec3,
 ) -> (usize, glam::Vec3) {
     let fallback = container.get_position();
-    let Some(bd) = container.building_data.as_ref() else {
+    let Some(bd) = container.work.building_data.as_ref() else {
         return (0, fallback);
     };
     // C++ WeaponSet.cpp:632-633 / GarrisonContain.cpp:662-663:
@@ -170,7 +170,7 @@ pub(super) fn garrison_occupant_fire_point(
     if !container.is_enclosing_garrison_container() {
         return station_occupant_fire_point(bd, occupant_id, fallback);
     }
-    let idx = garrison_condition_index(container.body_damage_state);
+    let idx = garrison_condition_index(container.active_body_ledger.body_damage_state);
     closest_free_garrison_point(
         garrison_points_for_condition(bd, idx),
         &bd.garrison_point_occupant,

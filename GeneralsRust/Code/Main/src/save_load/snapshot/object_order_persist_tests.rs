@@ -9,7 +9,7 @@ fn world() -> GameLogic {
     world.add_player(Player::new(0, Team::USA, "OrderOwner", true));
     let mut template = ThingTemplate::new("SavedListUnit");
     template.set_health(100.0);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     for id in [700, 9, 300] {
         world.set_next_object_id_for_restore(ObjectId(id));
         world
@@ -30,7 +30,7 @@ fn a_loaded_game_visits_its_objects_in_the_saved_order() {
     );
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(0, Team::USA, "OrderOwner", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
@@ -54,7 +54,7 @@ fn snapshot_rewinds_object_cursor_to_max_live_id_after_load() {
     let decoded = super::super::WorldSnapshot::from_bytes(&bytes).unwrap();
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(0, Team::USA, "OrderOwner", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
     assert_eq!(restored.next_object_id_for_snapshot(), ObjectId(701));
     let id = restored.create_object_for_player("SavedListUnit", 0, Vec3::ZERO).unwrap();
@@ -86,7 +86,7 @@ fn a_loaded_team_keeps_its_member_order_even_after_a_member_rejoined() {
     let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(0, Team::USA, "OrderOwner", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
 
     let restored_team = restored
@@ -133,7 +133,7 @@ fn invalid_typed_team_members_leave_receiving_roster_unchanged() {
             .restore_from_snapshot(&invalid, &mut receiving)
             .unwrap_err();
         assert!(error.to_string().contains("Invalid or duplicate saved member"));
-        assert_eq!(receiving.frame, 713);
+        assert_eq!(receiving.timing.frame, 713);
         assert_eq!(team.read().unwrap().get_members(), before);
     }
 }
@@ -173,6 +173,6 @@ fn invalid_order_is_rejected_before_mutating_receiving_world() {
             .restore_from_snapshot(&snapshot, &mut receiving)
             .is_err()
     );
-    assert_eq!(receiving.frame, 713);
+    assert_eq!(receiving.timing.frame, 713);
     assert_eq!(receiving.objects.ordered_ids(), before);
 }

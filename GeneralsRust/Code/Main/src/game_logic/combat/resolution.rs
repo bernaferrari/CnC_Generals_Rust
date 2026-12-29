@@ -47,7 +47,7 @@ fn missile_goal_object_facts(
         has_physics: target
             .thing()
             .template
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()
             .map_or(true, |template| {
                 template.has_behavior_module("PhysicsBehavior")
@@ -379,25 +379,25 @@ impl CombatSystem {
             shooter_team_instance_name: if moving_projectile {
                 String::new()
             } else {
-                live.map(|o| o.team_instance_name.clone())
+                live.map(|o| o.identity.team_instance_name.clone())
                     .unwrap_or_default()
             },
             shooter_template: if moving_projectile {
                 projectile.projectile_object_name.clone()
             } else {
-                live.map(|o| o.template_name.clone()).unwrap_or_default()
+                live.map(|o| o.identity.template_name.clone()).unwrap_or_default()
             },
             radius_source_present,
             radius_source_id,
             radius_source_producer: if moving_projectile {
                 Some(projectile.shooter_id)
             } else {
-                live.and_then(|o| o.producer_id)
+                live.and_then(|o| o.work.producer_id)
             },
             radius_source_team_id: if moving_projectile {
                 projectile.source_projectile_team_id
             } else {
-                live.and_then(|o| o.team_instance_id)
+                live.and_then(|o| o.identity.team_instance_id)
             },
             radius_source_pose: moving_projectile.then_some((
                 projectile.position,
@@ -696,7 +696,7 @@ impl CombatSystem {
                     )
                     .with_damage_status(*damage_status_type);
                     if let Some(target) = objects.get_mut(target_id) {
-                        let before = target.health.current;
+                        let before = target.active_body_ledger.health.current;
                         let (destroyed, actual_damage_dealt) = target
                             .take_damage_with_context_and_actual_damage(
                                 *damage,
@@ -713,7 +713,7 @@ impl CombatSystem {
                             *target_id,
                             before,
                             destroyed,
-                            target.health.is_alive(),
+                            target.active_body_ledger.health.is_alive(),
                             target.status.on_die_started,
                         );
                         self.queue_under_attack_if_dealt(
@@ -787,8 +787,8 @@ impl CombatSystem {
                                     team_factory.expect("guarded Some"),
                                     map,
                                     obj.owner_player_id,
-                                    obj.team_instance_id,
-                                    &obj.team_instance_name,
+                                    obj.identity.team_instance_id,
+                                    &obj.identity.team_instance_name,
                                     *shooter_owner_player_id,
                                     *radius_source_team_id,
                                     shooter_team_instance_name,
@@ -827,7 +827,7 @@ impl CombatSystem {
                             || {
                                 crate::game_logic::weapon_bootstrap::splash_templates_equivalent(
                                     shooter_template,
-                                    &obj.template_name,
+                                    &obj.identity.template_name,
                                 )
                             },
                             || victim_relationship,
@@ -884,7 +884,7 @@ impl CombatSystem {
                                 shock_wave_taper_off: *shock_wave_taper_off,
                             },
                         );
-                        let before = obj.health.current;
+                        let before = obj.active_body_ledger.health.current;
                         let (destroyed, actual_damage_dealt) = obj
                             .take_damage_with_context_and_actual_damage(
                                 hit.amount,
@@ -901,7 +901,7 @@ impl CombatSystem {
                             *vid,
                             before,
                             destroyed,
-                            obj.health.is_alive(),
+                            obj.active_body_ledger.health.is_alive(),
                             obj.status.on_die_started,
                         );
                         self.queue_under_attack_if_dealt(*vid, *damage_type, actual_damage_dealt);
@@ -992,7 +992,7 @@ impl CombatSystem {
             });
         proj.source_team_instance_name = objects
             .lookup(&p.shooter_id)
-            .map(|o| o.team_instance_name.clone())
+            .map(|o| o.identity.team_instance_name.clone())
             .unwrap_or_default();
         proj.source_veterancy = p
             .source_context
@@ -1084,7 +1084,7 @@ impl generals_sim::combat::countermeasure_diversion::CountermeasureDiversionWorl
                 // C++ `findObjectByID` does not screen the flare's health or
                 // death state; CountermeasuresBehavior removes IDs only after
                 // the object itself can no longer be resolved.
-                object.payload.countermeasure_flare && object.producer_id == Some(victim_id)
+                object.effects.payload.countermeasure_flare && object.work.producer_id == Some(victim_id)
             })
             .map(|(id, object)| {
                 let position = object.get_position();
@@ -1158,7 +1158,7 @@ pub(crate) fn victim_splash_sphere_radius(obj: &Object) -> f32 {
     crate::game_logic::host_battlemaster::horde_bounding_sphere_radius(
         geom.authored,
         geom.bounding_sphere_radius(),
-        obj.selection_radius,
+        obj.display.selection_radius,
     )
 }
 

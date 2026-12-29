@@ -60,7 +60,7 @@ impl GameLogic {
             if builder_id == Some(*id) || !obj.is_alive() {
                 continue;
             }
-            let leftover = kindof_bits(&obj.template_name);
+            let leftover = kindof_bits(&obj.identity.template_name);
             if obj.is_kind_of(KindOf::Mine)
                 || obj.is_kind_of(KindOf::Inert)
                 || leftover & (KindOfMask::MINE.bits() | KindOfMask::INERT.bits()) != 0
@@ -127,7 +127,7 @@ impl GameLogic {
             }
             // Leftover `move_object_aside`: C++ getAIUpdateInterface().
             // Live `is_mobile` is the host stand-in for getAI() (physics.rs).
-            if leftover_has_ai_update(&obj.template_name).unwrap_or(false) || obj.is_mobile() {
+            if leftover_has_ai_update(&obj.identity.template_name).unwrap_or(false) || obj.is_mobile() {
                 let dir = if dx * dx + dz * dz < 0.01 {
                     glam::Vec3::new(1.0, 0.0, 0.0)
                 } else {
@@ -142,9 +142,9 @@ impl GameLogic {
             if let Some(obj) = self.objects.get_mut(&id) {
                 obj.set_destination_with_operation(
                     dest,
-                    &mut self.feedback.movement_events.writer(self.frame),
+                    &mut self.feedback.movement_events.writer(self.timing.frame),
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    self.frame,
+                    self.timing.frame,
                     &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
             }
@@ -161,7 +161,7 @@ impl GameLogic {
     /// C++ Player::getPlayerType()==PLAYER_HUMAN on this match's controller.
     /// Local presentation selection is independent of human/computer policy.
     pub(crate) fn player_is_human(&self, player_id: u32) -> bool {
-        self.players
+        self.roster.players
             .get(&player_id)
             .is_some_and(|player| player.is_human)
     }
@@ -172,7 +172,7 @@ impl GameLogic {
         if obj.is_kind_of(KindOf::Inert) {
             return false;
         }
-        let leftover = kindof_bits(&obj.template_name);
+        let leftover = kindof_bits(&obj.identity.template_name);
         if leftover & KindOfMask::INERT.bits() != 0 {
             return false;
         }
@@ -207,7 +207,7 @@ impl GameLogic {
             }
         };
         let snapped_height = {
-            let mut terrain = write_or_recover(self.world_services.terrain());
+            let mut terrain = write_or_recover(self.services.world_services.terrain());
             if terrain.has_height_map() {
                 if !skip_flatten {
                     if geom.authored
@@ -254,7 +254,7 @@ impl GameLogic {
             return self.set_owned_object_position_with_effects(
                 id,
                 glam::Vec3::new(pos.x, h, pos.z),
-                self.frame,
+                self.timing.frame,
                 effects,
             );
         }
@@ -322,7 +322,7 @@ impl GameLogic {
     pub fn is_build_location_shroud_clear(&self, player_id: u32, position: glam::Vec3) -> bool {
         use glam::Vec3 as Coord3D;
         use gamelogic::system::shroud_manager::ShroudState;
-        let shroud_manager = self.world_services.shroud();
+        let shroud_manager = self.services.world_services.shroud();
         let Ok(shroud) = shroud_manager.lock() else {
             return true;
         };

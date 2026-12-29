@@ -21,10 +21,10 @@ fn world(map: &std::path::Path, human: bool) -> (GameLogic, ObjectId) {
         if immobile {
             template.add_kind_of(KindOf::Immobile);
         }
-        template.geometry_info.geom_type = HostGeometryType::Sphere;
-        template.geometry_info.major_radius = 2.0;
-        template.geometry_info.authored = true;
-        world.templates.insert(name.into(), template);
+        template.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+        template.geometry.geometry_info.major_radius = 2.0;
+        template.geometry.geometry_info.authored = true;
+        world.definitions.templates.insert(name.into(), template);
     }
     let from = Vec3::new(150.0, 0.0, 150.0);
     let mover = world.create_object_for_player("Mover", 0, from).unwrap();
@@ -32,12 +32,12 @@ fn world(map: &std::path::Path, human: bool) -> (GameLogic, ObjectId) {
         .create_object_for_player("Threat", 1, Vec3::new(170.0, 0.0, 150.0))
         .unwrap();
     let unit = world.host_object_mut(mover).unwrap();
-    unit.navigation.is_approach_path = true;
-    unit.navigation.waiting_for_path = true;
-    unit.navigation.requested_victim_id = Some(threat);
-    unit.vision.vision_range = 60.0;
-    unit.locomotor.locomotor_surfaces = SURFACE_GROUND;
-    unit.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
+    unit.motion.navigation.is_approach_path = true;
+    unit.motion.navigation.waiting_for_path = true;
+    unit.motion.navigation.requested_victim_id = Some(threat);
+    unit.sensors.vision.vision_range = 60.0;
+    unit.motion.locomotor.locomotor_surfaces = SURFACE_GROUND;
+    unit.motion.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
     world.restore_pending_host_paths([PendingHostPath {
         unit_id: mover,
         start: from,

@@ -7,12 +7,12 @@ const VICTIM: ObjectId = ObjectId(5102);
 
 fn world(loaded: bool, target: Vec3) -> GameLogic {
     let mut world = GameLogic::new();
-    world.frame = 100;
-    world.map_load.map_loaded = loaded;
+    world.timing.frame = 100;
+    world.scenario.map_load.map_loaded = loaded;
     let mut template = ThingTemplate::new("AttackRequestUnit");
     template.add_kind_of(KindOf::Vehicle);
     world
-        .templates
+        .definitions.templates
         .insert(template.name.clone(), template.clone());
     let mut unit = Object::new(template, ATTACKER, Team::USA);
     unit.set_position(Vec3::ZERO);
@@ -21,7 +21,7 @@ fn world(loaded: bool, target: Vec3) -> GameLogic {
     let mut template = ThingTemplate::new("AttackRequestVictim");
     template.add_kind_of(KindOf::Infantry);
     world
-        .templates
+        .definitions.templates
         .insert(template.name.clone(), template.clone());
     let mut victim = Object::new(template, VICTIM, Team::GLA);
     victim.set_position(target);
@@ -79,16 +79,16 @@ fn queued_attack_fallback_uses_receiver_ignore_after_snapshot() {
         // A moving victim rebuilds its separate saved goal on load. An idle
         // victim would correctly reserve its current position during
         // AIUpdate.cpp:5231-5245 and replace the reservation under test.
-        receiver.host_object_mut(victim).unwrap().navigation.is_final_goal = true;
+        receiver.host_object_mut(victim).unwrap().motion.navigation.is_final_goal = true;
         assert!(receiver.assign_unit_path_exact(victim, Vec3::new(255.0, 0.0, 105.0), &[]));
         assert!(receiver.host_object(victim).unwrap().host_ai_is_moving());
-        assert_ne!(receiver.host_object(victim).unwrap().navigation.pathfind_goal_cell, (15, 10));
-        receiver.host_object_mut(reserving).unwrap().navigation.is_final_goal = true;
+        assert_ne!(receiver.host_object(victim).unwrap().motion.navigation.pathfind_goal_cell, (15, 10));
+        receiver.host_object_mut(reserving).unwrap().motion.navigation.is_final_goal = true;
         assert!(receiver.assign_unit_path_exact(reserving, goal, &[]));
         ids.push((attacker, victim, reserving));
     }
     assert_eq!(ids[0], ids[1]);
-    worlds[0].host_object_mut(ids[0].0).unwrap().blocking.ignored_obstacle_id = Some(ids[0].2);
+    worlds[0].host_object_mut(ids[0].0).unwrap().motion.blocking.ignored_obstacle_id = Some(ids[0].2);
     for receiver in &mut worlds {
         assert!(receiver.request_attack_path(ids[0].0, Some(ids[0].1), goal).unwrap());
     }
@@ -102,8 +102,8 @@ fn queued_attack_fallback_uses_receiver_ignore_after_snapshot() {
     for (label, receiver, ignored) in [("owner", owner, true), ("restored", &mut restored, true), ("peer", peer, false)] {
         assert!(receiver.host_object(ids[0].1).unwrap().host_ai_is_moving(), "{label}: victim must retain its separate moving goal");
         let before = receiver.host_object(ids[0].0).unwrap();
-        assert!(before.navigation.waiting_for_path, "{label}: attack request was not restored/queued");
-        assert_eq!(before.blocking.ignored_obstacle_id, ignored.then_some(ids[0].2), "{label}: receiver ignore before queue drain");
+        assert!(before.motion.navigation.waiting_for_path, "{label}: attack request was not restored/queued");
+        assert_eq!(before.motion.blocking.ignored_obstacle_id, ignored.then_some(ids[0].2), "{label}: receiver ignore before queue drain");
         assert_eq!(receiver.pathfinding_ground_goal(crate::game_logic::pathfinding::GridPos::new(15, 10)), Some(ids[0].2), "{label}: reservation before queue drain");
         let mut initial_destination = goal;
         assert!(receiver.adjust_to_possible_destination(ids[0].0, &mut initial_destination));
@@ -112,10 +112,10 @@ fn queued_attack_fallback_uses_receiver_ignore_after_snapshot() {
         // runs object updates before this boundary.
         receiver.process_pathfind_queue().unwrap();
         let attacker = receiver.host_object(ids[0].0).unwrap();
-        assert!(!attacker.navigation.waiting_for_path);
-        assert!(!attacker.navigation.is_attack_path, "the weaponless request must take the fallback");
-        assert_eq!(attacker.blocking.ignored_obstacle_id, Some(ids[0].1));
-        let actual = attacker.navigation.requested_destination.expect("fallback destination");
+        assert!(!attacker.motion.navigation.waiting_for_path);
+        assert!(!attacker.motion.navigation.is_attack_path, "the weaponless request must take the fallback");
+        assert_eq!(attacker.motion.blocking.ignored_obstacle_id, Some(ids[0].1));
+        let actual = attacker.motion.navigation.requested_destination.expect("fallback destination");
         assert_eq!(actual == goal, ignored, "{label}: queued fallback destination {actual:?}, victim position {:?}", receiver.host_object(ids[0].1).unwrap().get_position());
     }
 }
@@ -124,19 +124,19 @@ fn queued_attack_fallback_uses_receiver_ignore_after_snapshot() {
 fn attack_request_mapless_fallback_keeps_victim_and_skips_move_initializer() {
     let goal = Vec3::new(80.0, 0.0, 0.0);
     let mut world = world(false, goal);
-    world.objects.get_mut(&ATTACKER).unwrap().navigation.is_final_goal = true;
+    world.objects.get_mut(&ATTACKER).unwrap().motion.navigation.is_final_goal = true;
     assert!(
         world
             .request_attack_path(ATTACKER, Some(VICTIM), goal)
             .expect("valid attack request fixture")
     );
     let unit = &world.objects[&ATTACKER];
-    assert_eq!(unit.navigation.requested_victim_id, Some(VICTIM));
-    assert!(!unit.navigation.is_attack_path);
-    assert!(!unit.navigation.waiting_for_path);
-    assert_eq!(unit.navigation.queue_for_path_frame, 0);
+    assert_eq!(unit.motion.navigation.requested_victim_id, Some(VICTIM));
+    assert!(!unit.motion.navigation.is_attack_path);
+    assert!(!unit.motion.navigation.waiting_for_path);
+    assert_eq!(unit.motion.navigation.queue_for_path_frame, 0);
     assert!(!unit.movement.path.is_empty());
-    assert!(unit.navigation.is_final_goal);
+    assert!(unit.motion.navigation.is_final_goal);
 }
 
 #[test]
@@ -152,9 +152,9 @@ fn attack_request_loaded_admission_preserves_old_path_until_resolution() {
     );
     let unit = &world.objects[&ATTACKER];
     assert_eq!(unit.movement.path.coords(), old);
-    assert!(unit.navigation.waiting_for_path);
-    assert!(unit.navigation.is_attack_path);
-    assert_eq!(unit.navigation.requested_victim_id, Some(VICTIM));
+    assert!(unit.motion.navigation.waiting_for_path);
+    assert!(unit.motion.navigation.is_attack_path);
+    assert_eq!(unit.motion.navigation.requested_victim_id, Some(VICTIM));
     assert_eq!(world.pathfinding_system.pending_path_count(), 1);
     // A second accepted request replaces its queued entry, rather than searching.
     assert!(
@@ -187,13 +187,13 @@ fn attack_request_queued_fallback_observes_current_victim_position() {
     world.adjust_to_possible_destination(ATTACKER, &mut adjusted);
     resolve(&mut world);
     let unit = &world.objects[&ATTACKER];
-    assert_eq!(unit.navigation.requested_victim_id, Some(VICTIM));
-    assert_eq!(unit.navigation.requested_destination, Some(adjusted));
-    assert_eq!(unit.blocking.ignored_obstacle_id, Some(VICTIM));
-    assert!(!unit.navigation.is_attack_path);
-    assert!(!unit.navigation.waiting_for_path);
+    assert_eq!(unit.motion.navigation.requested_victim_id, Some(VICTIM));
+    assert_eq!(unit.motion.navigation.requested_destination, Some(adjusted));
+    assert_eq!(unit.motion.blocking.ignored_obstacle_id, Some(VICTIM));
+    assert!(!unit.motion.navigation.is_attack_path);
+    assert!(!unit.motion.navigation.waiting_for_path);
     assert!(!unit.movement.path.is_empty());
-    assert_eq!(unit.navigation.queue_for_path_frame, 0);
+    assert_eq!(unit.motion.navigation.queue_for_path_frame, 0);
 }
 
 #[test]
@@ -208,18 +208,18 @@ fn attack_request_missing_victim_keeps_destination_without_new_ignore() {
     world.objects.remove(&VICTIM);
     resolve(&mut world);
     let unit = &world.objects[&ATTACKER];
-    assert_eq!(unit.navigation.requested_victim_id, Some(VICTIM));
-    assert_eq!(unit.navigation.requested_destination, Some(goal));
-    assert_eq!(unit.blocking.ignored_obstacle_id, None);
-    assert!(!unit.navigation.is_attack_path);
-    assert!(!unit.navigation.waiting_for_path);
+    assert_eq!(unit.motion.navigation.requested_victim_id, Some(VICTIM));
+    assert_eq!(unit.motion.navigation.requested_destination, Some(goal));
+    assert_eq!(unit.motion.blocking.ignored_obstacle_id, None);
+    assert!(!unit.motion.navigation.is_attack_path);
+    assert!(!unit.motion.navigation.waiting_for_path);
 }
 
 #[test]
 fn attack_request_ranged_search_restores_attack_flag() {
     let goal = Vec3::new(80.0, 0.0, 0.0);
     let mut world = world(true, goal);
-    world.objects.get_mut(&ATTACKER).unwrap().weapon = Some(Weapon {
+    world.objects.get_mut(&ATTACKER).unwrap().armament.weapon = Some(Weapon {
         range: 30.0,
         damage: 10.0,
         can_target_ground: true,
@@ -232,9 +232,9 @@ fn attack_request_ranged_search_restores_attack_flag() {
     );
     resolve(&mut world);
     let unit = &world.objects[&ATTACKER];
-    assert!(unit.navigation.is_attack_path);
-    assert!(!unit.navigation.waiting_for_path);
-    assert_eq!(unit.navigation.requested_victim_id, Some(VICTIM));
+    assert!(unit.motion.navigation.is_attack_path);
+    assert!(!unit.motion.navigation.waiting_for_path);
+    assert_eq!(unit.motion.navigation.requested_victim_id, Some(VICTIM));
     assert!(!unit.movement.path.is_empty());
     assert_ne!(unit.movement.path.last(), Some(&goal));
 }
@@ -248,7 +248,7 @@ fn attack_request_cancelled_waiting_does_not_install_stale_entry() {
             .request_attack_path(ATTACKER, Some(VICTIM), goal)
             .expect("valid attack request fixture")
     );
-    world.objects.get_mut(&ATTACKER).unwrap().navigation.waiting_for_path = false;
+    world.objects.get_mut(&ATTACKER).unwrap().motion.navigation.waiting_for_path = false;
     resolve(&mut world);
     assert!(world.objects[&ATTACKER].movement.path.is_empty());
     assert_eq!(world.pathfinding_system.pending_path_count(), 0);
@@ -268,10 +268,10 @@ fn attack_request_fresh_move_replaces_attack_metadata() {
     assert_eq!(world.pathfinding_system.pending_path_count(), 1);
     resolve(&mut world);
     let unit = &world.objects[&ATTACKER];
-    assert_eq!(unit.navigation.requested_victim_id, None);
-    assert_eq!(unit.navigation.requested_destination, Some(newest));
-    assert!(!unit.navigation.is_attack_path);
-    assert!(!unit.navigation.waiting_for_path);
+    assert_eq!(unit.motion.navigation.requested_victim_id, None);
+    assert_eq!(unit.motion.navigation.requested_destination, Some(newest));
+    assert!(!unit.motion.navigation.is_attack_path);
+    assert!(!unit.motion.navigation.waiting_for_path);
 }
 
 #[test]
@@ -279,8 +279,8 @@ fn attack_request_repath_two_and_three_frame_boundary() {
     let goal = Vec3::new(80.0, 0.0, 0.0);
     for (frame, accepted) in [(101, false), (102, false), (103, true)] {
         let mut world = world(true, goal);
-        world.frame = frame;
-        world.objects.get_mut(&ATTACKER).unwrap().navigation.path_timestamp = 100;
+        world.timing.frame = frame;
+        world.objects.get_mut(&ATTACKER).unwrap().motion.navigation.path_timestamp = 100;
         assert_eq!(
             world
                 .request_attack_path(ATTACKER, Some(VICTIM), goal)
@@ -288,14 +288,14 @@ fn attack_request_repath_two_and_three_frame_boundary() {
             accepted
         );
         let unit = &world.objects[&ATTACKER];
-        assert_eq!(unit.navigation.requested_victim_id, Some(VICTIM));
-        assert!(unit.navigation.is_attack_path);
-        assert!(unit.navigation.waiting_for_path);
+        assert_eq!(unit.motion.navigation.requested_victim_id, Some(VICTIM));
+        assert!(unit.motion.navigation.is_attack_path);
+        assert!(unit.motion.navigation.waiting_for_path);
         assert_eq!(
             world.pathfinding_system.pending_path_count(),
             usize::from(accepted)
         );
-        assert_eq!(unit.navigation.queue_for_path_frame, if accepted { 0 } else { frame + 60 });
+        assert_eq!(unit.motion.navigation.queue_for_path_frame, if accepted { 0 } else { frame + 60 });
         if !accepted {
             assert!(unit.movement.target_position.is_none());
         }
@@ -317,11 +317,11 @@ fn attack_request_same_ids_resolve_in_their_own_world() {
     resolve(&mut b);
     resolve(&mut a);
     assert_ne!(
-        a.objects[&ATTACKER].navigation.requested_destination,
-        b.objects[&ATTACKER].navigation.requested_destination
+        a.objects[&ATTACKER].motion.navigation.requested_destination,
+        b.objects[&ATTACKER].motion.navigation.requested_destination
     );
-    assert_eq!(a.objects[&ATTACKER].navigation.requested_victim_id, Some(VICTIM));
-    assert_eq!(b.objects[&ATTACKER].navigation.requested_victim_id, Some(VICTIM));
+    assert_eq!(a.objects[&ATTACKER].motion.navigation.requested_victim_id, Some(VICTIM));
+    assert_eq!(b.objects[&ATTACKER].motion.navigation.requested_victim_id, Some(VICTIM));
     assert_ne!(
         a.objects[&ATTACKER].movement.path,
         b.objects[&ATTACKER].movement.path
@@ -335,7 +335,7 @@ fn attack_request_snapshot_retains_queued_and_deferred_continuation() {
     for deferred in [false, true] {
         let mut source = world(true, goal);
         if deferred {
-            source.objects.get_mut(&ATTACKER).unwrap().navigation.path_timestamp = 99;
+            source.objects.get_mut(&ATTACKER).unwrap().motion.navigation.path_timestamp = 99;
         }
         assert_eq!(
             source
@@ -346,17 +346,17 @@ fn attack_request_snapshot_retains_queued_and_deferred_continuation() {
         let builder = SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
         let mut restored = GameLogic::new();
-        restored.templates = source.templates.clone();
+        restored.definitions.templates = source.definitions.templates.clone();
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .unwrap();
         let a = &source.objects[&ATTACKER];
         let b = &restored.objects[&ATTACKER];
-        assert_eq!(a.navigation.requested_victim_id, b.navigation.requested_victim_id);
-        assert_eq!(a.navigation.requested_destination, b.navigation.requested_destination);
-        assert_eq!(a.navigation.is_attack_path, b.navigation.is_attack_path);
-        assert_eq!(a.navigation.waiting_for_path, b.navigation.waiting_for_path);
-        assert_eq!(a.navigation.queue_for_path_frame, b.navigation.queue_for_path_frame);
+        assert_eq!(a.motion.navigation.requested_victim_id, b.motion.navigation.requested_victim_id);
+        assert_eq!(a.motion.navigation.requested_destination, b.motion.navigation.requested_destination);
+        assert_eq!(a.motion.navigation.is_attack_path, b.motion.navigation.is_attack_path);
+        assert_eq!(a.motion.navigation.waiting_for_path, b.motion.navigation.waiting_for_path);
+        assert_eq!(a.motion.navigation.queue_for_path_frame, b.motion.navigation.queue_for_path_frame);
         assert_eq!(
             source.pathfinding_system.pending_path_count(),
             restored.pathfinding_system.pending_path_count()
@@ -364,12 +364,12 @@ fn attack_request_snapshot_retains_queued_and_deferred_continuation() {
         if deferred {
             // Same expiry phase used by the fixed-step path request requeue.
             for world in [&mut source, &mut restored] {
-                world.frame += 60;
+                world.timing.frame += 60;
                 world
                     .objects
                     .get_mut(&ATTACKER)
                     .unwrap()
-                    .navigation.queue_for_path_frame = 0;
+                    .motion.navigation.queue_for_path_frame = 0;
                 world.requeue_expired_path_request(ATTACKER);
             }
         }
@@ -378,9 +378,9 @@ fn attack_request_snapshot_retains_queued_and_deferred_continuation() {
         let a = &source.objects[&ATTACKER];
         let b = &restored.objects[&ATTACKER];
         assert_eq!(a.movement.path, b.movement.path);
-        assert_eq!(a.navigation.requested_victim_id, b.navigation.requested_victim_id);
-        assert_eq!(a.navigation.is_attack_path, b.navigation.is_attack_path);
-        assert_eq!(a.navigation.waiting_for_path, b.navigation.waiting_for_path);
+        assert_eq!(a.motion.navigation.requested_victim_id, b.motion.navigation.requested_victim_id);
+        assert_eq!(a.motion.navigation.is_attack_path, b.motion.navigation.is_attack_path);
+        assert_eq!(a.motion.navigation.waiting_for_path, b.motion.navigation.waiting_for_path);
     }
 }
 
@@ -390,7 +390,7 @@ fn attack_request_loaded_contact_approach_waits_for_owned_search_phase() {
     for old in [Vec::new(), vec![Vec3::ZERO, Vec3::new(0.0, 0.0, 20.0)]] {
         let mut world = world(true, goal);
         let unit = world.objects.get_mut(&ATTACKER).unwrap();
-        unit.weapon = Some(Weapon {
+        unit.armament.weapon = Some(Weapon {
             range: 5.0,
             damage: 10.0,
             can_target_ground: true,
@@ -403,15 +403,15 @@ fn attack_request_loaded_contact_approach_waits_for_owned_search_phase() {
                 .expect("valid attack request fixture")
         );
         let unit = &world.objects[&ATTACKER];
-        assert!(unit.navigation.waiting_for_path);
-        assert!(unit.navigation.is_attack_path);
-        assert_eq!(unit.navigation.requested_victim_id, Some(VICTIM));
+        assert!(unit.motion.navigation.waiting_for_path);
+        assert!(unit.motion.navigation.is_attack_path);
+        assert_eq!(unit.motion.navigation.requested_victim_id, Some(VICTIM));
         assert_eq!(unit.movement.path.coords(), old);
         assert_eq!(world.pathfinding_system.pending_path_count(), 1);
         resolve(&mut world);
         let unit = &world.objects[&ATTACKER];
-        assert!(!unit.navigation.waiting_for_path);
-        assert_eq!(unit.navigation.requested_victim_id, Some(VICTIM));
+        assert!(!unit.motion.navigation.waiting_for_path);
+        assert_eq!(unit.motion.navigation.requested_victim_id, Some(VICTIM));
         assert!(!unit.movement.path.is_empty());
     }
 }

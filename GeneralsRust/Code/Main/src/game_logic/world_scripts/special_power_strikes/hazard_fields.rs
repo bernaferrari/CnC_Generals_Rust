@@ -18,8 +18,8 @@ impl GameLogic {
         // FireWeaponUpdate scan can execute in the same frame. Bind it before
         // victim planning so even the first tick is sourced by the field object.
         self.spawn_nuke_radiation_field_objects_for_new_fields_with_effects(effects);
-        let frame = self.frame;
-        if !self.special_power_strikes.radiation_fields().is_empty() {
+        let frame = self.timing.frame;
+        if !self.special_ops.special_power_strikes.radiation_fields().is_empty() {
             let object_geometry: Vec<_> = self
                 .objects
                 .registered()
@@ -36,14 +36,14 @@ impl GameLogic {
                 })
                 .collect();
             let plans = self
-                .special_power_strikes
-                .plan_due_radiation_ticks_with_geometry(self.frame, &object_geometry);
+                .special_ops.special_power_strikes
+                .plan_due_radiation_ticks_with_geometry(self.timing.frame, &object_geometry);
 
             for mut plan in plans {
                 let mut total_damage = 0.0_f32;
                 let mut applications = 0_u32;
                 let mut destroyed = 0_u32;
-                if self.motion_rules.enhanced() {
+                if self.rules.motion_rules.enhanced() {
                     // The dose in the ground does the harm from here on.
                     use generals_sim::special_power_strikes::{NUKE_RADIATION_DAMAGE_PER_TICK, NUKE_RADIATION_RADIUS};
                     self.surface_impact(plan.position, NUKE_RADIATION_RADIUS,
@@ -66,7 +66,7 @@ impl GameLogic {
                     destroyed += u32::from(killed);
                 }
 
-                self.special_power_strikes.record_radiation_tick_complete(
+                self.special_ops.special_power_strikes.record_radiation_tick_complete(
                     plan.field_id,
                     total_damage,
                     applications,
@@ -80,7 +80,7 @@ impl GameLogic {
         {
             self.update_nuke_radiation_field_objects_with_effects(effects)?;
         }
-        self.special_power_strikes.prune_expired_radiation(frame);
+        self.special_ops.special_power_strikes.prune_expired_radiation(frame);
         Ok(())
     }
 
@@ -101,8 +101,8 @@ impl GameLogic {
         // FireWeaponUpdate scan can execute in the same frame. Bind it before
         // victim planning so even the first tick is sourced by the field object.
         self.spawn_anthrax_toxin_field_objects_for_new_fields_with_effects(effects);
-        let frame = self.frame;
-        if !self.special_power_strikes.toxin_fields().is_empty() {
+        let frame = self.timing.frame;
+        if !self.special_ops.special_power_strikes.toxin_fields().is_empty() {
             let object_geometry: Vec<_> = self
                 .objects
                 .registered()
@@ -120,16 +120,16 @@ impl GameLogic {
                 })
                 .collect();
             let plans = self
-                .special_power_strikes
-                .plan_due_toxin_ticks_with_geometry(self.frame, &object_geometry);
+                .special_ops.special_power_strikes
+                .plan_due_toxin_ticks_with_geometry(self.timing.frame, &object_geometry);
 
             for mut plan in plans {
                 let mut total_damage = 0.0_f32;
                 let mut applications = 0_u32;
                 let mut destroyed = 0_u32;
                 let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
-                if self.motion_rules.enhanced() {
-                    let field = self.special_power_strikes.toxin_fields().iter()
+                if self.rules.motion_rules.enhanced() {
+                    let field = self.special_ops.special_power_strikes.toxin_fields().iter()
                         .find(|f| f.id == plan.field_id).map(|f| (f.radius, f.damage_per_tick));
                     if let Some((radius, dose)) = field {
                         self.surface_impact(plan.position, radius,
@@ -171,7 +171,7 @@ impl GameLogic {
                     self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects)?;
                 }
 
-                self.special_power_strikes.record_toxin_tick_complete(
+                self.special_ops.special_power_strikes.record_toxin_tick_complete(
                     plan.field_id,
                     total_damage,
                     applications,
@@ -184,7 +184,7 @@ impl GameLogic {
         {
             self.update_anthrax_toxin_field_objects_with_effects(effects)?;
         }
-        self.special_power_strikes.prune_expired_toxin(frame);
+        self.special_ops.special_power_strikes.prune_expired_toxin(frame);
         Ok(())
     }
 
@@ -207,10 +207,10 @@ impl GameLogic {
 
         // Consume arrivals once, even on maps where the field actor is
         // unavailable. Leave any new arrivals from creation callbacks queued.
-        let arrivals = std::mem::take(&mut self.special_power_strikes.toxin_spawned_this_frame);
+        let arrivals = std::mem::take(&mut self.special_ops.special_power_strikes.toxin_spawned_this_frame);
         let pending: Vec<_> = arrivals.iter()
             .filter_map(|tid| {
-                self.special_power_strikes
+                self.special_ops.special_power_strikes
                     .toxin_fields()
                     .iter()
                     .find(|f| f.id == *tid && f.object_id.is_none())
@@ -248,7 +248,7 @@ impl GameLogic {
             } else {
                 template
             };
-            if !self.templates.contains_key(&tmpl) {
+            if !self.definitions.templates.contains_key(&tmpl) {
                 let mut t = ThingTemplate::new(&tmpl);
                 // C++ retail poison fields (PoisonFieldAnthraxBomb / Large /
                 // UpgradedLarge) carry KindOf IMMOBILE CLEANUP_HAZARD INERT
@@ -261,7 +261,7 @@ impl GameLogic {
                     .add_kind_of(KindOf::NoCollide)
                     .set_health(max_hp)
                     .set_cost(0, 0);
-                t.armor_sets.push(crate::game_logic::HostArmorSet {
+                t.body.armor_sets.push(crate::game_logic::HostArmorSet {
                     conditions: 0,
                     armor: Some(
                         crate::game_logic::armor::HAZARDOUS_MATERIAL_ARMOR
@@ -269,35 +269,35 @@ impl GameLogic {
                     ),
                     damage_fx: None,
                 });
-                self.templates.insert(tmpl.clone(), t);
+                self.definitions.templates.insert(tmpl.clone(), t);
             }
-            let expires = self.frame.saturating_add(lifetime.max(1));
+            let expires = self.timing.frame.saturating_add(lifetime.max(1));
             if let Some(oid) =
                 self.create_object_with_script_effects(&tmpl, team, pos, None, effects)
             {
                 if let Some(o) = self.objects.get_mut(&oid) {
-                    o.area_effect.anthrax_toxin_field = true;
+                    o.effects.area_effect.anthrax_toxin_field = true;
                     o.note_producer(source);
-                    o.area_effect.anthrax_toxin_field_expires_frame = Some(expires);
+                    o.effects.area_effect.anthrax_toxin_field_expires_frame = Some(expires);
                     // Bind the receiving module now, not by a later global name peel.
-                    if let Some(native) = &o.native_lifecycle {
+                    if let Some(native) = &o.life.native_lifecycle {
                         let deadline = native.first_lifetime_deadline();
-                        if o.area_effect.anthrax_toxin_field {
-                            o.area_effect.anthrax_toxin_field_expires_frame = deadline;
+                        if o.effects.area_effect.anthrax_toxin_field {
+                            o.effects.area_effect.anthrax_toxin_field_expires_frame = deadline;
                         }
-                        if o.area_effect.nuke_radiation_field {
-                            o.area_effect.nuke_radiation_field_expires_frame = deadline;
+                        if o.effects.area_effect.nuke_radiation_field {
+                            o.effects.area_effect.nuke_radiation_field_expires_frame = deadline;
                         }
                     } else {
-                        o.demise.lifetime_update = Some(
+                        o.life.demise.lifetime_update = Some(
                             generals_sim::object::lifetime::LifetimeTimer {
                                 expire_at_frame: expires,
                                 active: true,
                             },
                         );
                     }
-                    if o.thing().template.body_kind.is_none() {
-                        o.health.maximum = max_hp;
+                    if o.thing().template.body.body_kind.is_none() {
+                        o.active_body_ledger.health.maximum = max_hp;
                         Self::write_object_health_authority_aware(
                             o,
                             max_hp,
@@ -305,7 +305,7 @@ impl GameLogic {
                         );
                     }
                 }
-                let _ = self.special_power_strikes.bind_toxin_object(tid, oid);
+                let _ = self.special_ops.special_power_strikes.bind_toxin_object(tid, oid);
             }
         }
     }
@@ -327,11 +327,11 @@ impl GameLogic {
         use crate::game_logic::{KindOf, ThingTemplate};
 
         let pending: Vec<(u32, ObjectId, Team, Vec3)> = self
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .radiation_spawned_this_frame()
             .iter()
             .filter_map(|rid| {
-                self.special_power_strikes
+                self.special_ops.special_power_strikes
                     .radiation_fields()
                     .iter()
                     .find(|f| f.id == *rid && f.object_id.is_none())
@@ -341,7 +341,7 @@ impl GameLogic {
         if pending.is_empty() {
             return;
         }
-        if !self.templates.contains_key(NUKE_RADIATION_OBJECT_NAME) {
+        if !self.definitions.templates.contains_key(NUKE_RADIATION_OBJECT_NAME) {
             let mut t = ThingTemplate::new(NUKE_RADIATION_OBJECT_NAME);
             // C++ NukeRadiationFieldWeapon retail Object
             // (radiation.rs NUKE_RADIATION_KIND_OF / NUKE_RADIATION_ARMOR):
@@ -355,17 +355,17 @@ impl GameLogic {
                 .add_kind_of(KindOf::NoCollide)
                 .set_health(NUKE_RADIATION_FIELD_MAX_HEALTH)
                 .set_cost(0, 0);
-            t.armor_sets.push(crate::game_logic::HostArmorSet {
+            t.body.armor_sets.push(crate::game_logic::HostArmorSet {
                 conditions: 0,
                 armor: Some(
                     crate::game_logic::armor::HAZARDOUS_MATERIAL_ARMOR.to_string(),
                 ),
                 damage_fx: None,
             });
-            self.templates
+            self.definitions.templates
                 .insert(NUKE_RADIATION_OBJECT_NAME.to_string(), t);
         }
-        let expires = self.frame.saturating_add(NUKE_RADIATION_DURATION_FRAMES);
+        let expires = self.timing.frame.saturating_add(NUKE_RADIATION_DURATION_FRAMES);
         for (rid, source, team, pos) in pending {
             if let Some(oid) = self.create_object_with_script_effects(
                 NUKE_RADIATION_OBJECT_NAME,
@@ -375,28 +375,28 @@ impl GameLogic {
                 effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&oid) {
-                    o.area_effect.nuke_radiation_field = true;
+                    o.effects.area_effect.nuke_radiation_field = true;
                     o.note_producer(source);
-                    o.area_effect.nuke_radiation_field_expires_frame = Some(expires);
+                    o.effects.area_effect.nuke_radiation_field_expires_frame = Some(expires);
                     // Bind the receiving module now, not by a later global name peel.
-                    if let Some(native) = &o.native_lifecycle {
+                    if let Some(native) = &o.life.native_lifecycle {
                         let deadline = native.first_lifetime_deadline();
-                        if o.area_effect.anthrax_toxin_field {
-                            o.area_effect.anthrax_toxin_field_expires_frame = deadline;
+                        if o.effects.area_effect.anthrax_toxin_field {
+                            o.effects.area_effect.anthrax_toxin_field_expires_frame = deadline;
                         }
-                        if o.area_effect.nuke_radiation_field {
-                            o.area_effect.nuke_radiation_field_expires_frame = deadline;
+                        if o.effects.area_effect.nuke_radiation_field {
+                            o.effects.area_effect.nuke_radiation_field_expires_frame = deadline;
                         }
                     } else {
-                        o.demise.lifetime_update = Some(
+                        o.life.demise.lifetime_update = Some(
                             generals_sim::object::lifetime::LifetimeTimer {
                                 expire_at_frame: expires,
                                 active: true,
                             },
                         );
                     }
-                    if o.thing().template.body_kind.is_none() {
-                        o.health.maximum = NUKE_RADIATION_FIELD_MAX_HEALTH;
+                    if o.thing().template.body.body_kind.is_none() {
+                        o.active_body_ledger.health.maximum = NUKE_RADIATION_FIELD_MAX_HEALTH;
                         Self::write_object_health_authority_aware(
                             o,
                             NUKE_RADIATION_FIELD_MAX_HEALTH,
@@ -404,7 +404,7 @@ impl GameLogic {
                         );
                     }
                 }
-                let _ = self.special_power_strikes.bind_radiation_object(rid, oid);
+                let _ = self.special_ops.special_power_strikes.bind_radiation_object(rid, oid);
             }
         }
     }

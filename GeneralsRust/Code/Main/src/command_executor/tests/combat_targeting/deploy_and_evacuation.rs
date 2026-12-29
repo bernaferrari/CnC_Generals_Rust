@@ -13,14 +13,14 @@ fn go_prone_sets_prone_timer_and_bit() {
     tpl.add_kind_of(KindOf::Infantry);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("GP_I".to_string(), tpl);
+    logic.definitions.templates.insert("GP_I".to_string(), tpl);
     let i = logic.create_object("GP_I", Team::USA, Vec3::ZERO).unwrap();
     {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_go_prone(&[i]) == CommandResult::Success);
     }
     let u = logic.host_object(i).unwrap();
-    assert!(u.appearance.prone_timer > 0.0);
+    assert!(u.display.appearance.prone_timer > 0.0);
     if let Some(bit) = model_condition_bit_name_index("PRONE") {
         assert_ne!(u.model_condition_bits & (1u128 << bit), 0);
     }
@@ -39,7 +39,7 @@ fn attack_area_engages_enemy_inside_radius() {
         tpl.add_kind_of(KindOf::Vehicle);
         tpl.add_kind_of(KindOf::Selectable);
         tpl.set_health(200.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
         let _ = team;
     }
     let u = logic.create_object("AA_U", Team::USA, Vec3::ZERO).unwrap();
@@ -60,13 +60,13 @@ fn attack_area_engages_enemy_inside_radius() {
         unit.orders.attack_priority_set
     );
     assert!(
-        unit.target == Some(e)
+        unit.targeting.target == Some(e)
             || matches!(
                 unit.ai_state(),
                 AIState::Attacking | AIState::AttackMoving | AIState::Moving
             ),
         "attack area should engage or path, target={:?} state={:?}",
-        unit.target,
+        unit.targeting.target,
         unit.ai_state()
     );
 }
@@ -84,12 +84,12 @@ fn move_to_and_evacuate_sets_pending_flag() {
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(500.0);
     // transport capacity residual
-    logic.templates.insert("EV_T".to_string(), tpl);
+    logic.definitions.templates.insert("EV_T".to_string(), tpl);
     let mut pax_tpl = ThingTemplate::new("EV_P");
     pax_tpl.add_kind_of(KindOf::Infantry);
     pax_tpl.add_kind_of(KindOf::Selectable);
     pax_tpl.set_health(100.0);
-    logic.templates.insert("EV_P".to_string(), pax_tpl);
+    logic.definitions.templates.insert("EV_P".to_string(), pax_tpl);
 
     let transport = logic.create_object("EV_T", Team::USA, Vec3::ZERO).unwrap();
     let pax = logic
@@ -100,7 +100,7 @@ fn move_to_and_evacuate_sets_pending_flag() {
         // Force containable capacity
         let _ = t.add_occupant(pax);
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (p, fixture_partition_p) = logic.host_object_and_partition_mut(pax).unwrap();
         p.set_contained_by_with_partition_owner(Some(transport), true, fixture_partition_p);
@@ -147,7 +147,7 @@ fn move_to_and_evacuate_unloads_when_path_completes() {
         if kind == KindOf::Infantry {
             tpl.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
         }
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let transport = logic.create_object("EV2_T", Team::USA, Vec3::ZERO).unwrap();
     let pax = logic
@@ -157,7 +157,7 @@ fn move_to_and_evacuate_unloads_when_path_completes() {
         let t = logic.host_object_mut(transport).unwrap();
         assert!(t.add_occupant(pax));
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (p, fixture_partition_p) = logic.host_object_and_partition_mut(pax).unwrap();
         p.set_contained_by_with_partition_owner(Some(transport), true, fixture_partition_p);
@@ -203,7 +203,7 @@ fn move_to_and_evacuate_unloads_when_path_completes() {
         "passengers should unload"
     );
     let p = logic.host_object(pax).unwrap();
-    assert!(p.contained_by.is_none());
+    assert!(p.transit.contained_by.is_none());
     assert_ne!(p.ai_state(), crate::game_logic::AIState::Docked);
 }
 
@@ -219,7 +219,7 @@ fn evacuate_requires_container_not_passenger_only() {
     tpl.add_kind_of(KindOf::Infantry);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("EV_INF".to_string(), tpl);
+    logic.definitions.templates.insert("EV_INF".to_string(), tpl);
     let a = logic
         .create_object("EV_INF", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -256,13 +256,13 @@ fn deploy_command_uses_authored_metadata_and_pack_unpack_timing() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(300.0);
-    authored.deploy_style_metadata = Some(DeployStyleMetadata {
+    authored.ai.deploy_style_metadata = Some(DeployStyleMetadata {
         pack_time_frames: 3,
         unpack_time_frames: 3,
         ..Default::default()
     });
     logic
-        .templates
+        .definitions.templates
         .insert("ArbitraryDeployStyleVehicle".to_string(), authored);
 
     let mut ordinary = ThingTemplate::new("PlainVehicleWithoutBehavior");
@@ -271,7 +271,7 @@ fn deploy_command_uses_authored_metadata_and_pack_unpack_timing() {
         .add_kind_of(KindOf::Selectable)
         .set_health(300.0);
     logic
-        .templates
+        .definitions.templates
         .insert("PlainVehicleWithoutBehavior".to_string(), ordinary);
 
     let deployable = logic
@@ -299,13 +299,13 @@ fn deploy_command_uses_authored_metadata_and_pack_unpack_timing() {
     );
     assert!(!first.is_deployed());
 
-    logic.frame = 2;
+    logic.timing.frame = 2;
     logic.tick_deploy_style_updates();
     assert!(
         !logic.host_object(deployable).unwrap().is_deployed(),
         "unpack must still be pending before its authored frame boundary"
     );
-    logic.frame = 3;
+    logic.timing.frame = 3;
     logic.tick_deploy_style_updates();
     let unpacked = logic.host_object(deployable).expect("unpacked unit");
     assert!(unpacked.is_deployed());
@@ -325,7 +325,7 @@ fn deploy_command_uses_authored_metadata_and_pack_unpack_timing() {
                 .expect("undeploy command result") == CommandResult::Success);
     }
     assert!(!logic.host_object(deployable).unwrap().is_deployed());
-    logic.frame = 5;
+    logic.timing.frame = 5;
     logic.tick_deploy_style_updates();
     assert!(
         !logic
@@ -334,7 +334,7 @@ fn deploy_command_uses_authored_metadata_and_pack_unpack_timing() {
             .deploy_style_allows_move(),
         "pack remains active through frame 5"
     );
-    logic.frame = 6;
+    logic.timing.frame = 6;
     logic.tick_deploy_style_updates();
     assert!(
         logic
@@ -372,19 +372,19 @@ fn stop_delays_mood_for_unstealthed_stealth_unit() {
     tpl.add_kind_of(KindOf::Infantry);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    tpl.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    tpl.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         stealth_delay_frames: 45,
         ..Default::default()
     });
     // AIUpdate defaults to no auto-acquisition; this combat unit opts in.
-    tpl.auto_acquire_enemies_when_idle =
+    tpl.ai.auto_acquire_enemies_when_idle =
         game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
-    logic.templates.insert("ST_A".to_string(), tpl);
+    logic.definitions.templates.insert("ST_A".to_string(), tpl);
     let a = logic.create_object("ST_A", Team::USA, Vec3::ZERO).unwrap();
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let u = logic.host_object_mut(a).unwrap();
-        u.concealment.innate_stealth = true;
+        u.sensors.concealment.innate_stealth = true;
         u.set_auto_acquire_when_idle(true);
         u.status.stealthed = false;
         u.status.detected = false;

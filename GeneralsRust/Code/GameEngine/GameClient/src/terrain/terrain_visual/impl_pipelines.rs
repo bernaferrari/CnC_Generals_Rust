@@ -53,7 +53,7 @@ impl TerrainVisualImpl {
         ));
 
         let quilt = GroundQuilt::new(device);
-        self.terrain_camera_bind_group_layout = Some(Arc::clone(&camera_layout));
+        self.gpu.terrain_camera_bind_group_layout = Some(Arc::clone(&camera_layout));
 
         let ground_memory_layout = self.ground_memory_layout(device);
         let bind_group_layouts = [
@@ -125,8 +125,8 @@ impl TerrainVisualImpl {
             marked: ground_pipeline("fs_main", single_top, false),
             wake: ground_pipeline("fs_main", single_top, true),
         };
-        self.terrain_pipeline = Some(variants(false));
-        self.single_top_pipelines = Some(variants(true));
+        self.gpu.terrain_pipeline = Some(variants(false));
+        self.gpu.single_top_pipelines = Some(variants(true));
 
         let depth_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -137,10 +137,10 @@ impl TerrainVisualImpl {
             });
 
         self.release_blades();
-        self.meadow = Some(Meadow::new(device, &shader, &camera_layout, &quilt.layout, &ground_memory_layout));
-        self.quilt = Some(quilt);
+        self.vegetation.meadow = Some(Meadow::new(device, &shader, &camera_layout, &quilt.layout, &ground_memory_layout));
+        self.ground.quilt = Some(quilt);
 
-        self.terrain_depth_pipeline = Some(device.create_render_pipeline(
+        self.gpu.terrain_depth_pipeline = Some(device.create_render_pipeline(
             &wgpu::RenderPipelineDescriptor {
                 label: Some("Terrain Depth Pipeline"),
                 layout: Some(&depth_pipeline_layout),
@@ -216,7 +216,7 @@ impl TerrainVisualImpl {
             immediate_size: 0,
         });
 
-        self.skybox_background_pipeline = Some(device.create_render_pipeline(
+        self.skybox.skybox_background_pipeline = Some(device.create_render_pipeline(
             &wgpu::RenderPipelineDescriptor {
                 label: Some("Terrain Skybox Background Pipeline"),
                 layout: Some(&pipeline_layout),
@@ -262,7 +262,7 @@ impl TerrainVisualImpl {
             },
         ));
 
-        self.skybox_background_bind_group_layout = Some(bind_group_layout);
+        self.skybox.skybox_background_bind_group_layout = Some(bind_group_layout);
         Ok(())
     }
 
@@ -340,7 +340,7 @@ impl TerrainVisualImpl {
         });
         let ground_memory_layout = self.ground_memory_layout(device);
 
-        let Some(camera_layout) = self.terrain_camera_bind_group_layout.as_ref() else {
+        let Some(camera_layout) = self.gpu.terrain_camera_bind_group_layout.as_ref() else {
             return Err(TerrainError::GPUError(
                 "terrain camera bind group layout must exist before water pipeline creation"
                     .to_string(),
@@ -378,14 +378,14 @@ impl TerrainVisualImpl {
             bind_group_layouts: &[Some(camera_layout.as_ref()), Some(texture_layout.as_ref())],
             immediate_size: 0,
         });
-        self.water_texture_bind_group_layout = Some(texture_layout);
+        self.water_gpu.water_texture_bind_group_layout = Some(texture_layout);
 
         // Only the open-water surface reads the shared ground memory.
         let surface_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Water Surface Pipeline Layout"),
             bind_group_layouts: &[
                 Some(camera_layout.as_ref()),
-                self.water_texture_bind_group_layout.as_deref(),
+                self.water_gpu.water_texture_bind_group_layout.as_deref(),
                 Some(ground_memory_layout.as_ref()),
             ],
             immediate_size: 0,
@@ -393,15 +393,15 @@ impl TerrainVisualImpl {
         let make_pipeline = |label: &str, blend: wgpu::BlendState| {
             Self::build_water_pipeline(device, &surface_layout, &shader, "fs_main", label, blend)
         };
-        self.water_pipeline = Some(make_pipeline(
+        self.water_gpu.water_pipeline = Some(make_pipeline(
             "Water Pipeline",
             wgpu::BlendState::ALPHA_BLENDING,
         ));
-        self.wake_pipeline = Some(Self::build_water_pipeline(
+        self.water_gpu.wake_pipeline = Some(Self::build_water_pipeline(
             device, &pipeline_layout, &shader, "fs_wake", "Water track alpha without shroud",
             wgpu::BlendState::ALPHA_BLENDING,
         ));
-        self.water_additive_pipeline = Some(make_pipeline(
+        self.water_gpu.water_additive_pipeline = Some(make_pipeline(
             "Water Additive Pipeline",
             wgpu::BlendState {
                 color: wgpu::BlendComponent {
@@ -416,7 +416,7 @@ impl TerrainVisualImpl {
                 },
             },
         ));
-        self.shoreline_alpha_pipeline = Some(device.create_render_pipeline(
+        self.water_gpu.shoreline_alpha_pipeline = Some(device.create_render_pipeline(
             &wgpu::RenderPipelineDescriptor {
                 label: Some("Shoreline Destination Alpha Pipeline"),
                 layout: Some(&pipeline_layout),
@@ -478,7 +478,7 @@ impl TerrainVisualImpl {
             source: wgpu::ShaderSource::Wgsl(ROAD_SHADER.into()),
         });
 
-        let Some(camera_layout) = self.terrain_camera_bind_group_layout.as_ref() else {
+        let Some(camera_layout) = self.gpu.terrain_camera_bind_group_layout.as_ref() else {
             return Err(TerrainError::InitializationError(
                 "Terrain camera bind group layout must exist before road pipeline creation"
                     .to_string(),
@@ -525,7 +525,7 @@ impl TerrainVisualImpl {
             ],
             immediate_size: 0,
         });
-        self.road_texture_bind_group_layout = Some(texture_layout);
+        self.roads.road_texture_bind_group_layout = Some(texture_layout);
 
         let ground_overlay_pipeline = |label, vertex_entry, vertex_layout, fragment, write_depth| {
             let pipeline_layout = match fragment {
@@ -580,24 +580,24 @@ impl TerrainVisualImpl {
                 cache: None,
             })
         };
-        self.road_pipeline = Some(ground_overlay_pipeline(
+        self.roads.road_pipeline = Some(ground_overlay_pipeline(
             "Road Pipeline",
             "vs_main",
             RoadVertex::desc(),
             "fs_main",
             true,
         ));
-        self.bridge_pipeline = Some(ground_overlay_pipeline(
+        self.bridges.bridge_pipeline = Some(ground_overlay_pipeline(
             "Bridge deck", "vs_main", RoadVertex::desc(), "fs_bridge", true,
         ));
-        self.scorch_pipeline = Some(ground_overlay_pipeline(
+        self.scorch.pipeline = Some(ground_overlay_pipeline(
             "Scorch relief", "vs_scorch", RoadVertex::desc(), "fs_scorch", false,
         ));
-        self.imprint_pipelines = Some([
+        self.tracks.imprint_pipelines = Some([
             ground_overlay_pipeline("Impact material bake", "vs_imprint", RoadVertex::desc(), "fs_imprint", false),
             ground_overlay_pipeline("Lit impact material", "vs_scorch", RoadVertex::desc(), "fs_lit_imprint", false),
         ]);
-        self.terrain_alpha_pipeline = Some(ground_overlay_pipeline(
+        self.gpu.terrain_alpha_pipeline = Some(ground_overlay_pipeline(
             "Terrain Alpha Pipeline",
             "vs_main",
             RoadVertex::desc(),
@@ -606,18 +606,18 @@ impl TerrainVisualImpl {
         ));
         // Only road draws use these variants. Props, snow, tracks and bibs
         // share the ordinary pipelines and must never inherit placement tint.
-        self.placement_road_pipelines = Some([
+        self.roads.placement_road_pipelines = Some([
             ground_overlay_pipeline("Road placement", "vs_main", RoadVertex::desc(), "fs_main_placement", true),
             ground_overlay_pipeline("Authored road placement", "vs_main", RoadVertex::desc(), "fs_texture_diffuse_placement", false),
         ]);
-        self.tank_track_pipeline = Some(ground_overlay_pipeline(
+        self.tracks.tank_track_pipeline = Some(ground_overlay_pipeline(
             "Tank Track Pipeline",
             "vs_tank_track",
             TerrainTrackVertex::gpu_layout(),
             "fs_track",
             false,
         ));
-        self.snow_pipeline = Some(
+        self.snow.pipeline = Some(
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("Snow Pipeline"),
                 layout: Some(&pipeline_layout),
@@ -681,13 +681,13 @@ impl TerrainVisualImpl {
             ),
         });
 
-        let Some(camera_layout) = self.terrain_camera_bind_group_layout.as_ref() else {
+        let Some(camera_layout) = self.gpu.terrain_camera_bind_group_layout.as_ref() else {
             return Err(TerrainError::InitializationError(
                 "Terrain camera bind group layout must exist before tree pipeline creation"
                     .to_string(),
             ));
         };
-        let Some(shroud_layout) = self.shroud_gpu.bind_layout.as_ref() else {
+        let Some(shroud_layout) = self.overlays.shroud_gpu.bind_layout.as_ref() else {
             return Err(TerrainError::InitializationError(
                 "A projected shroud layout is required for tree materials".to_owned(),
             ));
@@ -712,7 +712,7 @@ impl TerrainVisualImpl {
         );
         let sway_uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Tree Sway Uniform Buffer"),
-            contents: bytemuck::bytes_of(&self.tree_buffer.sway_uniform()),
+            contents: bytemuck::bytes_of(&self.vegetation.tree_buffer.sway_uniform()),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let sway_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -759,11 +759,11 @@ impl TerrainVisualImpl {
             ],
             immediate_size: 0,
         });
-        self.tree_atlas_bind_group_layout = Some(atlas_layout);
-        self.tree_sway_uniform_buffer = Some(sway_uniform_buffer);
-        self.tree_sway_bind_group = Some(sway_bind_group);
+        self.vegetation.tree_atlas_bind_group_layout = Some(atlas_layout);
+        self.vegetation.tree_sway_uniform_buffer = Some(sway_uniform_buffer);
+        self.vegetation.tree_sway_bind_group = Some(sway_bind_group);
 
-        self.tree_pipeline = Some(
+        self.vegetation.tree_pipeline = Some(
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("Tree Pipeline"),
                 layout: Some(&pipeline_layout),

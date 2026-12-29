@@ -50,9 +50,9 @@ impl RouteSearch<'_> {
             unit.get_position(),
             first,
             second,
-            unit.vision.vision_range.max(50.),
+            unit.sensors.vision.vision_range.max(50.),
             unit.ground_surfaces(),
-            unit.collision.crusher_level > 0,
+            unit.motion.collision.crusher_level > 0,
             self.human,
             &self.ground,
             self.objects,
@@ -68,7 +68,7 @@ impl RouteSearch<'_> {
             self.objects,
             aircraft,
             unit.ground_surfaces(),
-            unit.collision.crusher_level > 0,
+            unit.motion.collision.crusher_level > 0,
             Some(unit.id),
             &self.ground,
         )
@@ -80,7 +80,7 @@ impl RouteSearch<'_> {
             unit.get_position(),
             goal,
             unit.ground_surfaces(),
-            unit.collision.crusher_level > 0,
+            unit.motion.collision.crusher_level > 0,
             self.human,
             0.,
             &self.ground,
@@ -94,11 +94,11 @@ impl RouteSearch<'_> {
         let from = unit.get_position();
         let surfaces = unit.ground_surfaces();
         let aircraft = unit.is_kind_of(KindOf::Aircraft)
-            || unit.object_type == crate::game_logic::ObjectType::Aircraft;
+            || unit.identity.object_type == crate::game_logic::ObjectType::Aircraft;
         if surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0
             && !PathfindingGrid::is_doing_ground_movement_full(unit)
         {
-            if unit.blocking.is_blocked_and_stuck
+            if unit.motion.blocking.is_blocked_and_stuck
                 && unit
                     .movement
                     .path
@@ -113,14 +113,14 @@ impl RouteSearch<'_> {
             return Repair::Direct { airborne: true };
         }
 
-        let ignore = unit.blocking.ignored_obstacle_id;
+        let ignore = unit.motion.blocking.ignored_obstacle_id;
         if self
             .finder
             .leftover_should_force_direct_path_for_off_map_start(from, goal, &self.ground)
             || self
                 .finder
                 .leftover_should_use_direct_path_for_line_passable_non_final_goal(
-                    unit.navigation.is_final_goal,
+                    unit.motion.navigation.is_final_goal,
                     from,
                     goal,
                     surfaces,
@@ -134,10 +134,10 @@ impl RouteSearch<'_> {
             grid.world_to_grid(goal),
             grid.layer_for_destination(goal, &self.ground),
             surfaces,
-            unit.collision.crusher_level > 0,
+            unit.motion.collision.crusher_level > 0,
             ignore.map_or(0, |id| id.0),
         );
-        if unit.blocking.is_blocked_and_stuck {
+        if unit.motion.blocking.is_blocked_and_stuck {
             // A failed patch of a real route concedes the lane. A unit
             // starting without a route can still try a nearby endpoint.
             if valid
@@ -145,7 +145,7 @@ impl RouteSearch<'_> {
                     from,
                     &unit.movement.path,
                     surfaces,
-                    unit.collision.crusher_level > 0,
+                    unit.motion.collision.crusher_level > 0,
                     self.objects,
                     Some(unit.id),
                     &self.ground,
@@ -165,7 +165,7 @@ impl RouteSearch<'_> {
 
 impl GameLogic {
     pub(super) fn refresh_movement_routes(&mut self, object_ids: &[ObjectId]) {
-        if self.motion_rules.enhanced() {
+        if self.rules.motion_rules.enhanced() {
             for &id in object_ids {
                 if let Some(obj) = self.objects.get_mut(&id) {
                     obj.note_progress();
@@ -197,11 +197,11 @@ impl GameLogic {
             .and_then(|pid| self.get_player(pid))
             .is_none_or(|player| player.is_human);
         let (goal, result) = {
-            let terrain = read_or_recover(self.world_services.terrain());
+            let terrain = read_or_recover(self.services.world_services.terrain());
             let ground = PathfindingGround::for_terrain(
                 terrain.geometry(),
-                self.map_load.map_loaded,
-                self.terrain.as_ref(),
+                self.scenario.map_load.map_loaded,
+                self.battle.terrain.as_ref(),
                 &self.pathfinding_system.grid,
             );
             let mut search = RouteSearch {
@@ -212,7 +212,7 @@ impl GameLogic {
                 objects: self
                     .objects
                     .read()
-                    .with_players(&self.players)
+                    .with_players(&self.roster.players)
                     .with_team_factory(&self.team_factory),
             };
             let goal = match request {
@@ -224,7 +224,7 @@ impl GameLogic {
                 }
                 RouteRequest::Destination(goal) => goal,
             };
-            search.finder.set_ignore_obstacle(unit.blocking.ignored_obstacle_id);
+            search.finder.set_ignore_obstacle(unit.motion.blocking.ignored_obstacle_id);
             let result = search.repair(goal);
             search.finder.set_ignore_obstacle(None);
             (goal, result)
@@ -242,13 +242,13 @@ impl GameLogic {
         }
         for id in repairs.quick_misses {
             if let Some(unit) = self.objects.get_mut(&id) {
-                clear_failed_path(unit, self.frame);
+                clear_failed_path(unit, self.timing.frame);
             }
         }
         for id in repairs.failed {
             if let Some(unit) = self.objects.get_mut(&id) {
-                clear_failed_path(unit, self.frame);
-                unit.blocking.retry_path = true;
+                clear_failed_path(unit, self.timing.frame);
+                unit.motion.blocking.retry_path = true;
                 unit.set_status_moving(false);
             }
         }
@@ -259,12 +259,12 @@ impl GameLogic {
         // only once all routes have been installed and allies notified.
         for id in repairs.closest {
             if let Some(unit) = self.objects.get_mut(&id) {
-                unit.blocking.retry_path = true;
+                unit.motion.blocking.retry_path = true;
             }
         }
         for (id, retry) in repairs.quick_retries {
             if let Some(unit) = self.objects.get_mut(&id) {
-                unit.blocking.retry_path = retry;
+                unit.motion.blocking.retry_path = retry;
             }
         }
         for id in repairs.concessions {
@@ -282,7 +282,7 @@ impl GameLogic {
         if path.len() < 2 {
             return;
         }
-        if let Some(dest) = obj.navigation.requested_destination
+        if let Some(dest) = obj.motion.navigation.requested_destination
             && let Some(layer) = self.precise_endpoint_layer(obj, dest)
         {
             let last = path.nodes().len() - 1;
@@ -293,10 +293,10 @@ impl GameLogic {
             return;
         };
         let lead = path[1];
-        obj.follow_replacement_route(path, lead, self.frame);
-        obj.blocking.retry_path = false;
+        obj.follow_replacement_route(path, lead, self.timing.frame);
+        obj.motion.blocking.retry_path = false;
         if PathfindingGrid::is_doing_ground_movement_full(obj) {
-            if obj.navigation.is_final_goal
+            if obj.motion.navigation.is_final_goal
                 && let Some(last) = obj.movement.path.last().copied()
             {
                 self.register_path_goal(id, last);
@@ -311,65 +311,65 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return;
         };
-        if obj.movement.path.is_empty() || obj.movement_yield.move_away_frames > 0 {
+        if obj.movement.path.is_empty() || obj.motion.movement_yield.move_away_frames > 0 {
             return;
         }
         let grid = &self.pathfinding_system.grid;
         let (_, center) =
-            PathfindingGrid::radius_and_center(obj.selection_radius, grid.grid_size());
+            PathfindingGrid::radius_and_center(obj.display.selection_radius, grid.grid_size());
         let goal_pos = {
-            let terrain = read_or_recover(self.world_services.terrain());
+            let terrain = read_or_recover(self.services.world_services.terrain());
             let ground = PathfindingGround::for_terrain(
                 terrain.geometry(),
-                self.map_load.map_loaded,
-                self.terrain.as_ref(),
+                self.scenario.map_load.map_loaded,
+                self.battle.terrain.as_ref(),
                 grid,
             );
             grid.snap_position(obj.get_position(), center, &ground)
         };
         obj.movement.clear_path();
         obj.movement.target_position = None;
-        obj.navigation.waiting_for_path = true;
-        obj.navigation.is_attack_path = false;
-        obj.navigation.final_position = FinalPosition::new(goal_pos, false);
+        obj.motion.navigation.waiting_for_path = true;
+        obj.motion.navigation.is_attack_path = false;
+        obj.motion.navigation.final_position = FinalPosition::new(goal_pos, false);
         obj.set_locomotor_goal_none();
-        obj.navigation.queue_for_path_frame = self.frame.wrapping_add(generals_sim::time::LOGIC_HZ);
-        obj.blocking.num_frames_blocked = 0;
-        obj.navigation.path_timestamp = self.frame;
-        obj.blocking.is_blocked = false;
-        obj.blocking.is_blocked_and_stuck = false;
-        obj.blocking.retry_path = false;
+        obj.motion.navigation.queue_for_path_frame = self.timing.frame.wrapping_add(generals_sim::time::LOGIC_HZ);
+        obj.motion.blocking.num_frames_blocked = 0;
+        obj.motion.navigation.path_timestamp = self.timing.frame;
+        obj.motion.blocking.is_blocked = false;
+        obj.motion.blocking.is_blocked_and_stuck = false;
+        obj.motion.blocking.retry_path = false;
         obj.set_status_moving(false);
     }
 }
 
 impl RouteRepairs {
     fn request_for(&mut self, world: &GameLogic, unit: &Object) -> Option<RouteRequest> {
-        if unit.navigation.is_safe_path {
-            let threat = unit.navigation.requested_victim_id?;
+        if unit.motion.navigation.is_safe_path {
+            let threat = unit.motion.navigation.requested_victim_id?;
             let position = |id| world.objects.get(&id).map(|o| o.get_position());
             let first = position(threat)
-                .or(unit.movement_yield.move_away_destination)
+                .or(unit.motion.movement_yield.move_away_destination)
                 .unwrap_or_else(|| unit.get_position());
-            let second = unit.navigation.safe_path_repulsor2.and_then(position).unwrap_or(first);
+            let second = unit.motion.navigation.safe_path_repulsor2.and_then(position).unwrap_or(first);
             return Some(RouteRequest::Escape { first, second });
         }
-        if unit.movement_yield.move_away_frames > 0 {
-            if unit.blocking.is_blocked_and_stuck {
+        if unit.motion.movement_yield.move_away_frames > 0 {
+            if unit.motion.blocking.is_blocked_and_stuck {
                 self.yield_stuck.push(unit.id);
             }
             return None;
         }
-        if unit.navigation.queue_for_path_frame != 0 || unit.navigation.waiting_for_path {
+        if unit.motion.navigation.queue_for_path_frame != 0 || unit.motion.navigation.waiting_for_path {
             return None;
         }
         let path = &unit.movement.path;
         let goal = if path.is_empty() && unit.status.moving {
-            unit.navigation.requested_destination
+            unit.motion.navigation.requested_destination
         } else if path.len() >= 2
-            && (unit.blocking.is_blocked_and_stuck || unit.blocking.num_frames_blocked > 60 || unit.wants_another_way())
+            && (unit.motion.blocking.is_blocked_and_stuck || unit.motion.blocking.num_frames_blocked > 60 || unit.wants_another_way())
         {
-            unit.navigation.requested_destination.or_else(|| path.last().copied())
+            unit.motion.navigation.requested_destination.or_else(|| path.last().copied())
         } else {
             None
         };
@@ -382,14 +382,14 @@ impl RouteRepairs {
             Repair::Keep => return,
             Repair::Direct { airborne } => {
                 if airborne {
-                    self.quick_retries.push((id, unit.blocking.retry_path));
+                    self.quick_retries.push((id, unit.motion.blocking.retry_path));
                 }
                 let points =
                     PathfindingSystem::leftover_compute_quick_path_nodes(unit.get_position(), goal);
                 world.route_for_points(points)
             }
             Repair::Flight(Some(path)) => {
-                self.quick_retries.push((id, unit.blocking.retry_path));
+                self.quick_retries.push((id, unit.motion.blocking.retry_path));
                 path
             }
             Repair::Flight(None) => {
@@ -421,12 +421,12 @@ impl RouteRepairs {
 fn clear_failed_path(obj: &mut Object, frame: u32) {
     obj.movement.clear_path();
     obj.movement.target_position = None;
-    obj.navigation.waiting_for_path = false;
-    obj.navigation.is_attack_path = false;
+    obj.motion.navigation.waiting_for_path = false;
+    obj.motion.navigation.is_attack_path = false;
     obj.set_locomotor_goal_none();
-    obj.blocking.num_frames_blocked = 0;
-    obj.blocking.is_blocked_and_stuck = false;
-    obj.navigation.path_timestamp = frame;
+    obj.motion.blocking.num_frames_blocked = 0;
+    obj.motion.blocking.is_blocked_and_stuck = false;
+    obj.motion.navigation.path_timestamp = frame;
 }
 
 #[cfg(test)]

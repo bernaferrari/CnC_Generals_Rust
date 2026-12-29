@@ -71,7 +71,7 @@ fn admit(world: &mut GameLogic, path: &Path, rows: &[(&str, i32, i32)]) {
         std::fs::read(path).unwrap(),
     )
     .unwrap();
-    let owner = world.world_services.terrain().clone();
+    let owner = world.services.world_services.terrain().clone();
     let mut saw_early = false;
     assert!(
         world.sync_legacy_runtime_from_fast_chunky_with_script_difficulty(
@@ -153,7 +153,7 @@ fn actual_map_polygon_admission_preserves_duplicates_and_same_id_receiving_owner
                 let rows_b = [("Same", 10, 70), ("Same", 11, 80), ("Second", 10, 90)];
                 admit(&mut a, &temp.path().join("A.map"), &rows_a);
                 admit(&mut b, &temp.path().join("B.map"), &rows_b);
-                let owner_a = a.world_services.terrain().clone();
+                let owner_a = a.services.world_services.terrain().clone();
                 assert_eq!(observed(&owner_a.read().unwrap()), expected(&rows_a));
                 b.reset();
                 admit(

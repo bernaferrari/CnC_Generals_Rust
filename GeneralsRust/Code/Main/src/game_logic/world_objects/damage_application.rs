@@ -132,10 +132,10 @@ impl GameLogic {
         let player = self.local_player_id();
         let bone_source =
             player.and_then(|player| self.current_native_slave_source(id, player).ok());
-        let frame = self.frame;
-        let shroud = self.world_services.shroud();
-        let particles = &mut self.combat_particles;
-        let random = &mut self.session_view.client_random;
+        let frame = self.timing.frame;
+        let shroud = self.services.world_services.shroud();
+        let particles = &mut self.weapons.combat_particles;
+        let random = &mut self.view.session_view.client_random;
         let object = self.objects.get_mut(&id)?;
         object.set_body_max_health_with_mode_and_body_fx(
             maximum,
@@ -166,7 +166,7 @@ impl GameLogic {
                     crate::game_logic::body_particle_runtime::update_body_auto_particles(
                         particles,
                         object,
-                        object.body_damage_state,
+                        object.active_body_ledger.body_damage_state,
                         frame,
                         player,
                         shroud,
@@ -361,14 +361,14 @@ impl GameLogic {
         let Some(victim) = self.objects.get(&victim_id) else {
             return Ok(None);
         };
-        let amount = if victim.thing().template.body_kind.is_some() {
+        let amount = if victim.thing().template.body.body_kind.is_some() {
             // CPP Object::kill takes the actual receiving Body max health,
             // including zero for InactiveBody; the kill bit is independent.
-            victim.health.maximum
-        } else if victim.health.maximum > 0.0 {
-            victim.health.maximum
+            victim.active_body_ledger.health.maximum
+        } else if victim.active_body_ledger.health.maximum > 0.0 {
+            victim.active_body_ledger.health.maximum
         } else {
-            victim.max_health.max(1.0)
+            victim.active_body_ledger.max_health.max(1.0)
         };
         self.apply_owned_damage_with_effects(
             victim_id,

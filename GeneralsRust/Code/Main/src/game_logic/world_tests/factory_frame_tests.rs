@@ -17,7 +17,7 @@ fn production_queue_advances_once_per_update_and_publishes_progress() {
         let mut t = ThingTemplate::new("P4Fact");
         t.add_kind_of(KindOf::Structure);
         t.add_kind_of(KindOf::FSBarracks);
-        logic.templates.insert("P4Fact".into(), t);
+        logic.definitions.templates.insert("P4Fact".into(), t);
     }
     let owner = logic.local_player_id().unwrap();
     let oid = logic
@@ -44,7 +44,7 @@ fn production_queue_advances_once_per_update_and_publishes_progress() {
             quantity_produced: 0,
             kind: ProductionKind::Unit,
         });
-        logic.host_object_mut(oid).unwrap().building_data = Some(Box::new(data));
+        logic.host_object_mut(oid).unwrap().work.building_data = Some(Box::new(data));
     }
     let initial = PresentationFrame::try_build_from_logic(&mut logic, owner).unwrap();
     let producer = initial.objects.iter().find(|row| row.id == oid).unwrap();
@@ -54,7 +54,7 @@ fn production_queue_advances_once_per_update_and_publishes_progress() {
     for tick in 1..=TICKS {
         logic.update_production(STEP);
         let host = logic.host_object(oid).unwrap();
-        let queue = &host.building_data.as_ref().unwrap().production_queue;
+        let queue = &host.work.building_data.as_ref().unwrap().production_queue;
         assert_eq!(queue[0].construction_frames, tick);
         let frame = PresentationFrame::try_build_from_logic(&mut logic, owner).unwrap();
         let producer = frame.objects.iter().find(|row| row.id == oid).unwrap();
@@ -82,15 +82,15 @@ fn production_door_advances_opening_to_waiting_open() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.production.production_doors.phases[0] = 1;
-        o.production.production_doors.phase_end_frames[0] = 10;
+        o.work.production.production_doors.phases[0] = 1;
+        o.work.production.production_doors.phase_end_frames[0] = 10;
     }
     // C++ ProductionUpdate::updateDoors advances after the deadline.
     let producer = logic.host_object_mut(oid).unwrap();
     assert!(!producer.tick_production_door(10));
-    assert_eq!(producer.production.production_doors.phases[0], 1);
+    assert_eq!(producer.work.production.production_doors.phases[0], 1);
     assert!(!producer.tick_production_door(11));
-    assert_eq!(producer.production.production_doors.phases[0], 2);
+    assert_eq!(producer.work.production.production_doors.phases[0], 2);
 }
 
 #[test]
@@ -105,9 +105,9 @@ fn publishing_a_construction_site_does_not_advance_it() {
     {
         let mut t = ThingTemplate::new("P4Ctor");
         t.set_health(400.0);
-        t.build_time = 10.0;
+        t.construction.build_time = 10.0;
         t.add_kind_of(KindOf::Structure);
-        logic.templates.insert("P4Ctor".into(), t);
+        logic.definitions.templates.insert("P4Ctor".into(), t);
     }
     let oid = logic
         .create_object("P4Ctor", Team::USA, Vec3::new(7.0, 0.0, 7.0))
@@ -115,7 +115,7 @@ fn publishing_a_construction_site_does_not_advance_it() {
     {
         let o = logic.host_object_mut(oid).expect("o");
         o.status.under_construction = true;
-        o.construction.percent = 0.99;
+        o.work.construction.percent = 0.99;
     }
 
     let frame = logic.get_frame();
@@ -130,7 +130,7 @@ fn publishing_a_construction_site_does_not_advance_it() {
         assert!(site.construction.under_construction);
     }
     let site = logic.host_object(oid).unwrap();
-    assert!((site.construction.percent - 0.99).abs() < 1e-5);
+    assert!((site.work.construction.percent - 0.99).abs() < 1e-5);
     assert!(site.status.under_construction);
     assert_eq!(logic.get_frame(), frame);
 }
@@ -173,15 +173,15 @@ fn evacuation_clears_the_published_roster_before_bunker_retirement() {
         .find(|row| row.id == bunker)
         .unwrap();
     assert_eq!(container.occupants.garrisoned_units, [inf]);
-    assert_eq!(logic.host_object(inf).unwrap().contained_by, Some(bunker));
+    assert_eq!(logic.host_object(inf).unwrap().transit.contained_by, Some(bunker));
 
     let frame = logic.get_frame();
     assert!(logic.evacuate_container_now(bunker, false).unwrap());
     // Evacuate orders AI_EXIT. Only the passenger's next update releases
     // capacity and publishes a visible infantry object outside the bunker.
-    assert_eq!(logic.host_object(inf).unwrap().contained_by, Some(bunker));
+    assert_eq!(logic.host_object(inf).unwrap().transit.contained_by, Some(bunker));
     logic.update_ai(&[inf], 1.0 / 30.0).unwrap();
-    assert_eq!(logic.host_object(inf).unwrap().contained_by, None);
+    assert_eq!(logic.host_object(inf).unwrap().transit.contained_by, None);
     let evacuated = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let empty = evacuated
         .objects
@@ -198,7 +198,7 @@ fn evacuation_clears_the_published_roster_before_bunker_retirement() {
     let retired = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(retired.objects.iter().all(|row| row.id != bunker));
     assert!(retired.objects.iter().any(|row| row.id == inf));
-    assert_eq!(logic.host_object(inf).unwrap().contained_by, None);
+    assert_eq!(logic.host_object(inf).unwrap().transit.contained_by, None);
 }
 
 #[test]
@@ -249,7 +249,7 @@ End",
     });
     data.max_garrison = 5;
     data.garrisoned_units.push(rider);
-    actor.building_data = Some(Box::new(data));
+    actor.work.building_data = Some(Box::new(data));
     let first_rally = Vec3::new(20.0, 0.0, 20.0);
     actor.set_rally_point_for_exit(first_rally);
     let (rider_actor, partition) = logic.host_object_and_partition_mut(rider).unwrap();
@@ -273,7 +273,7 @@ End",
     let next_rally = Vec3::new(9.0, 0.0, 8.0);
     let actor = logic.host_object_mut(factory).unwrap();
     actor.set_rally_point_for_exit(next_rally);
-    actor.building_data.as_mut().unwrap().production_queue[0].progress = 0.75;
+    actor.work.building_data.as_mut().unwrap().production_queue[0].progress = 0.75;
     let after = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let next = after.objects.iter().find(|row| row.id == factory).unwrap();
     assert_eq!(next.production.rally_point, Some(next_rally));
@@ -299,7 +299,7 @@ fn construction_frames_use_their_own_actor_state_with_equal_ids() {
             .create_object("VisibleSite", Team::USA, Vec3::ZERO)
             .unwrap();
         let actor = world.host_object_mut(id).unwrap();
-        actor.construction.percent = 0.0;
+        actor.work.construction.percent = 0.0;
         actor.set_status_under_construction(true);
         (world, id)
     }
@@ -311,9 +311,9 @@ fn construction_frames_use_their_own_actor_state_with_equal_ids() {
     assert_eq!(initial.construction.construction_percent, 0.0);
     assert!(initial.construction.under_construction);
 
-    owner.host_object_mut(id).unwrap().construction.percent = 0.25;
+    owner.host_object_mut(id).unwrap().work.construction.percent = 0.25;
     let foreign_actor = peer.host_object_mut(peer_id).unwrap();
-    foreign_actor.construction.percent = 0.9;
+    foreign_actor.work.construction.percent = 0.9;
     foreign_actor.status.sold = true;
     foreign_actor.status.reconstructing = true;
     foreign_actor.status.unselectable = true;
@@ -361,8 +361,8 @@ fn construction_completion_and_body_heal_publish_separate_changes() {
     {
         let o = logic.host_object_mut(oid).expect("o");
         o.status.under_construction = true;
-        o.construction.percent = 0.99;
-        o.health.current = 50.0;
+        o.work.construction.percent = 0.99;
+        o.active_body_ledger.health.current = 50.0;
     }
     // CPP VictoryConditions87–95/168–196: skirmish requires a live
     // victory-counting structure. Otherwise the session defeats this player
@@ -388,7 +388,7 @@ fn construction_completion_and_body_heal_publish_separate_changes() {
     let frame = logic.get_frame();
     let (body, events) = logic.host_object_and_health_events_mut(oid).unwrap();
     body.heal(450.0, events, frame);
-    assert_eq!(body.health.current, 500.0);
+    assert_eq!(body.active_body_ledger.health.current, 500.0);
     let heals = logic.feedback.health_events.drain_heal();
     assert_eq!(heals.len(), 1);
     assert_eq!(heals[0].target, oid);
@@ -422,7 +422,7 @@ fn rebuild_frame_keeps_receiving_actor_links_and_deadline() {
         {
             let mut t = ThingTemplate::new(name);
             t.add_kind_of(KindOf::Structure);
-            logic.templates.insert(name.into(), t);
+            logic.definitions.templates.insert(name.into(), t);
         }
     }
     let hole = logic
@@ -436,14 +436,14 @@ fn rebuild_frame_keeps_receiving_actor_links_and_deadline() {
         .expect("worker");
     {
         let o = logic.host_object_mut(hole).expect("o");
-        o.rebuild_hole.present = true;
-        o.rebuild_hole.template_name = Some("BldA".into());
-        o.rebuild_hole.ready_frame = 100;
-        o.rebuild_hole.spawner_id = Some(bld);
-        o.rebuild_hole.worker_id = Some(worker);
-        o.rebuild_hole.reconstructing_id = Some(bld);
-        o.producer_id = Some(hole);
-        o.construction.complete_clear_frame = 250;
+        o.life.rebuild_hole.present = true;
+        o.life.rebuild_hole.template_name = Some("BldA".into());
+        o.life.rebuild_hole.ready_frame = 100;
+        o.life.rebuild_hole.spawner_id = Some(bld);
+        o.life.rebuild_hole.worker_id = Some(worker);
+        o.life.rebuild_hole.reconstructing_id = Some(bld);
+        o.work.producer_id = Some(hole);
+        o.work.construction.complete_clear_frame = 250;
     }
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -459,12 +459,12 @@ fn rebuild_frame_keeps_receiving_actor_links_and_deadline() {
         logic
             .host_object(hole)
             .unwrap()
-            .construction.complete_clear_frame,
+            .work.construction.complete_clear_frame,
         250
     );
 
     let actor = logic.host_object_mut(hole).unwrap();
-    actor.rebuild_hole.ready_frame = 101;
+    actor.life.rebuild_hole.ready_frame = 101;
     let refreshed = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let next = refreshed.objects.iter().find(|row| row.id == hole).unwrap();
     assert_eq!(next.construction.rebuild_ready_frame, 101);
@@ -497,7 +497,7 @@ fn rotated_default_exit_leaves_turning_room_only_for_unrallied_vehicles() {
             is_small: false,
             authored: true,
         };
-        yard.geometry_info = shape;
+        yard.geometry.geometry_info = shape;
         let exit = ProductionExitMetadata {
             style: ProductionExitStyle::Default,
             unit_create_point: [-18., 40., 0.],
@@ -508,20 +508,20 @@ fn rotated_default_exit_leaves_turning_room_only_for_unrallied_vehicles() {
             use_spawn_rally_point: false,
             grant_temporary_stealth_frames: 0,
         };
-        yard.production_exit_metadata = Some(exit);
-        logic.templates.insert("ExitYard".into(), yard);
+        yard.construction.production_exit_metadata = Some(exit);
+        logic.definitions.templates.insert("ExitYard".into(), yard);
         let mut builder = ThingTemplate::new("ExitBuilder");
         builder
             .add_kind_of(kind)
             .add_kind_of(KindOf::Dozer)
             .set_health(100.);
-        builder.geometry_info = HostGeometryInfo {
+        builder.geometry.geometry_info = HostGeometryInfo {
             major_radius: 17.,
             minor_radius: 10.,
             height: 15.,
             ..shape
         };
-        logic.templates.insert("ExitBuilder".into(), builder);
+        logic.definitions.templates.insert("ExitBuilder".into(), builder);
         let center = Vec3::new(300., 0., 300.);
         let producer = logic
             .create_object("ExitYard", Team::China, center)

@@ -132,7 +132,7 @@ fn global_terrain_load_map_data_does_not_deadlock_on_bridge() {
     let started = std::time::Instant::now();
     {
         // Main admits terrain and pathfinder geometry through the same owner.
-        let terrain_owner_handle = logic.world_services.terrain().clone();
+        let terrain_owner_handle = logic.services.world_services.terrain().clone();
         let mut terrain = terrain_owner_handle.write().expect("own terrain");
         logic
             .admit_map_bridge_geometry(&mut terrain, map_data)
@@ -259,7 +259,7 @@ fn skirmish_razing_last_enemy_building_defeats_player_with_units_left() {
     // structure topple keeps a sliver of HP so the object stays in the map;
     // victory must still treat that razed building as gone.
     if let Some(obj) = logic.host_object_mut(gla_cc) {
-        obj.health.current = 0.0;
+        obj.active_body_ledger.health.current = 0.0;
         obj.status.effectively_dead = true;
     }
     assert!(

@@ -536,7 +536,7 @@ impl RenderPipeline {
         };
         // C++ constructor-prepended Drawable visitation; render depth sorting
         // remains a later stage and never chooses callback execution priority.
-        let enhanced = presentation.as_deref().is_some_and(|f| f.host_physics_visuals.enhanced);
+        let enhanced = presentation.as_deref().is_some_and(|f| f.poses.host_physics_visuals.enhanced);
         self.hear_sites(presentation.as_deref());
         let mut taking: Option<(ObjectID, usize, super::super::ruins::remains::Kind, usize)> = None;
         for candidate in candidates {
@@ -599,7 +599,7 @@ impl RenderPipeline {
             }
             let native_ghost_scales = presentation
                 .as_ref()
-                .and_then(|frame| frame.native_ghost_scale_sources.get(&object_id))
+                .and_then(|frame| frame.scene.native_ghost_scale_sources.get(&object_id))
                 .filter(|scales| u.draw_playback_identity.as_ref() == Some(&scales.identity));
             // The receiving completion copies only the actual Drawable instance
             // for this draw. Its canonical mutable owner remains in GameClient;
@@ -1810,7 +1810,7 @@ impl RenderPipeline {
         let enhanced_projectile_models = self.forward_pass.field_models.use_replacements(
             self.presentation_frame
                 .as_ref()
-                .is_some_and(|frame| frame.host_physics_visuals.enhanced),
+                .is_some_and(|frame| frame.poses.host_physics_visuals.enhanced),
         );
         for p in projectiles {
             let model_name = p.model_key.as_str();

@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn camera_mod_final_look_toward_uses_remaining_script_camera_time() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic.start_camera_move_to(CameraMoveToRequest {
         position: Vec3::new(200.0, 0.0, 120.0),
@@ -13,14 +13,14 @@ fn camera_mod_final_look_toward_uses_remaining_script_camera_time() {
         ease_out_seconds: 0.0,
     });
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_mod_final_look_toward(CameraModFinalLookTowardRequest {
             position: Vec3::new(300.0, 0.0, 220.0),
         });
 
     game_logic.evaluate_and_execute_scripts(0.0);
 
-    let motion = &game_logic.session_view.scripted.motion;
+    let motion = &game_logic.view.session_view.scripted.motion;
     assert!(motion.active);
     assert_eq!(motion.total_time_ms, 4000);
     assert_eq!(
@@ -41,18 +41,18 @@ fn camera_mod_final_look_toward_uses_remaining_script_camera_time() {
         "path does not request a second yaw interpolation"
     );
     game_logic.headless_camera_view_offer(33).unwrap();
-    assert_eq!(game_logic.session_view.scripted.motion.elapsed_ms, 33);
-    assert!(game_logic.session_view.camera.camera_yaw_radians < 0.);
-    assert!(!game_logic.session_view.camera.rotation_registers.active());
+    assert_eq!(game_logic.view.session_view.scripted.motion.elapsed_ms, 33);
+    assert!(game_logic.view.session_view.camera.camera_yaw_radians < 0.);
+    assert!(!game_logic.view.session_view.camera.rotation_registers.active());
 }
 
 #[test]
 fn camera_mod_look_toward_is_noop_without_active_move() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_mod_look_toward(CameraModLookTowardRequest {
             position: Vec3::new(150.0, 0.0, 50.0),
         });
@@ -68,7 +68,7 @@ fn camera_mod_look_toward_is_noop_without_active_move() {
 #[test]
 fn camera_mod_look_toward_applies_during_active_move() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic.start_camera_move_to(CameraMoveToRequest {
         position: Vec3::new(200.0, 0.0, 120.0),
@@ -78,7 +78,7 @@ fn camera_mod_look_toward_applies_during_active_move() {
         ease_out_seconds: 0.0,
     });
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_mod_look_toward(CameraModLookTowardRequest {
             position: Vec3::new(150.0, 0.0, 50.0),
         });
@@ -86,7 +86,7 @@ fn camera_mod_look_toward_applies_during_active_move() {
     game_logic.evaluate_and_execute_scripts(0.0);
     game_logic.headless_camera_view_offer(33).unwrap();
 
-    let motion = &game_logic.session_view.scripted.motion;
+    let motion = &game_logic.view.session_view.scripted.motion;
     assert!(motion.active);
     assert_eq!(motion.elapsed_ms, 33);
     assert_eq!(motion.total_time_ms, 4000);
@@ -115,9 +115,9 @@ fn camera_mod_look_toward_applies_during_active_move() {
 #[test]
 fn camera_mod_freeze_time_applies_to_next_script_camera_move() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
-    game_logic.scripting.mission_scripts.push_camera_mod_freeze_time();
+    game_logic.scenario.scripting.mission_scripts.push_camera_mod_freeze_time();
     game_logic.evaluate_and_execute_scripts(0.0);
     assert!(
         !game_logic.is_script_camera_time_frozen(),
@@ -125,7 +125,7 @@ fn camera_mod_freeze_time_applies_to_next_script_camera_move() {
     );
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_move_to(CameraMoveToRequest {
             position: Vec3::new(200.0, 0.0, 120.0),
             seconds: 3.0,
@@ -151,13 +151,13 @@ fn camera_mod_freeze_time_applies_to_next_script_camera_move() {
 #[test]
 fn camera_mod_freeze_time_marks_simulation_as_frozen() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     assert!(!game_logic.is_time_frozen_for_simulation());
 
-    game_logic.scripting.mission_scripts.push_camera_mod_freeze_time();
+    game_logic.scenario.scripting.mission_scripts.push_camera_mod_freeze_time();
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_move_to(CameraMoveToRequest {
             position: Vec3::new(120.0, 0.0, 60.0),
             seconds: 2.0,
@@ -174,18 +174,18 @@ fn camera_mod_freeze_time_marks_simulation_as_frozen() {
 #[test]
 fn camera_mod_freeze_time_and_finished_include_rotate_zoom_pitch() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
-    game_logic.scripting.mission_scripts.push_camera_mod_freeze_time();
+    game_logic.scenario.scripting.mission_scripts.push_camera_mod_freeze_time();
     game_logic.evaluate_and_execute_scripts(0.0);
     assert!(
         !game_logic.is_script_camera_time_frozen(),
         "freeze time should not freeze sim until rotate/zoom/pitch starts"
     );
-    assert!(game_logic.scripting.mission_scripts.is_camera_movement_finished());
+    assert!(game_logic.scenario.scripting.mission_scripts.is_camera_movement_finished());
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_rotate(CameraRotateRequest {
             rotations: 0.5,
             duration_seconds: 1.0,
@@ -198,7 +198,7 @@ fn camera_mod_freeze_time_and_finished_include_rotate_zoom_pitch() {
         "FREEZE_TIME + ROTATE_CAMERA must freeze sim"
     );
     assert!(
-        !game_logic.scripting.mission_scripts.is_camera_movement_finished(),
+        !game_logic.scenario.scripting.mission_scripts.is_camera_movement_finished(),
         "CAMERA_MOVEMENT_FINISHED must be false during rotate"
     );
 
@@ -209,10 +209,10 @@ fn camera_mod_freeze_time_and_finished_include_rotate_zoom_pitch() {
         !game_logic.is_script_camera_time_frozen(),
         "freeze must clear when rotate finishes"
     );
-    assert!(game_logic.scripting.mission_scripts.is_camera_movement_finished());
+    assert!(game_logic.scenario.scripting.mission_scripts.is_camera_movement_finished());
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_zoom(CameraZoomRequest {
             zoom: 1.1,
             duration_seconds: 0.5,
@@ -221,22 +221,22 @@ fn camera_mod_freeze_time_and_finished_include_rotate_zoom_pitch() {
         });
     game_logic.evaluate_and_execute_scripts(0.0);
     assert!(
-        !game_logic.scripting.mission_scripts.is_camera_movement_finished(),
+        !game_logic.scenario.scripting.mission_scripts.is_camera_movement_finished(),
         "CAMERA_MOVEMENT_FINISHED must be false during zoom"
     );
     for _ in 0..15 {
         game_logic.headless_camera_view_offer(33).unwrap();
     }
-    assert!(game_logic.scripting.mission_scripts.is_camera_movement_finished());
+    assert!(game_logic.scenario.scripting.mission_scripts.is_camera_movement_finished());
 }
 
 #[test]
 fn camera_look_toward_cancels_in_flight_move() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_move_to(CameraMoveToRequest {
             position: Vec3::new(200.0, 0.0, 120.0),
             seconds: 4.0,
@@ -248,7 +248,7 @@ fn camera_look_toward_cancels_in_flight_move() {
     assert!(game_logic.script_camera_move_to_target().is_some());
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_look_toward_waypoint(CameraLookTowardWaypointRequest {
             position: Vec3::new(10.0, 0.0, 40.0),
             duration_seconds: 2.0,
@@ -268,7 +268,7 @@ fn camera_look_toward_cancels_in_flight_move() {
         .expect("look toward should remain queued");
     assert_eq!(look.position, Vec3::new(10.0, 0.0, 40.0));
     assert!(
-        !game_logic.scripting.mission_scripts.is_camera_movement_finished(),
+        !game_logic.scenario.scripting.mission_scripts.is_camera_movement_finished(),
         "look-toward is a rotate and must keep movement unfinished"
     );
 
@@ -287,10 +287,10 @@ fn camera_look_toward_cancels_in_flight_move() {
 #[test]
 fn camera_mod_final_zoom_uses_remaining_rotate_time() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_rotate(CameraRotateRequest {
             rotations: 0.25,
             duration_seconds: 3.0,
@@ -298,14 +298,14 @@ fn camera_mod_final_zoom_uses_remaining_rotate_time() {
             ease_out_seconds: 0.0,
         });
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_mod_final_zoom(CameraModFinalZoomRequest {
             zoom: 0.8,
             ease_in: 0.0,
             ease_out: 0.0,
         });
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_mod_final_pitch(CameraModFinalPitchRequest {
             pitch: 1.1,
             ease_in: 0.0,
@@ -341,17 +341,17 @@ fn camera_mod_final_zoom_uses_remaining_rotate_time() {
 #[test]
 fn camera_mod_final_zoom_idle_is_noop() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_mod_final_zoom(CameraModFinalZoomRequest {
             zoom: 0.8,
             ease_in: 0.0,
             ease_out: 0.0,
         });
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_mod_final_pitch(CameraModFinalPitchRequest {
             pitch: 1.1,
             ease_in: 0.0,
@@ -387,11 +387,11 @@ fn projectiles_step_inside_game_logic_update() {
         "GLARebel".to_string(),
     );
     t.set_position(glam::Vec3::new(5.0, 0.0, 0.0));
-    let hp_before = t.health.current;
+    let hp_before = t.active_body_ledger.health.current;
     logic.objects.insert(shooter, s);
     logic.objects.insert(target, t);
 
-    crate::game_logic::combat::queue_projectile(&mut logic.combat_system, crate::game_logic::combat::PendingProjectile {
+    crate::game_logic::combat::queue_projectile(&mut logic.weapons.combat_system, crate::game_logic::combat::PendingProjectile {
         shooter_id: shooter,
         shooter_pos: glam::Vec3::ZERO,
         self_damage_position: None,
@@ -446,7 +446,7 @@ fn projectiles_step_inside_game_logic_update() {
     let hp_after = logic
         .objects
         .get(&target)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     // Either still in-flight on host combat system or already applied damage.
     assert!(
@@ -508,7 +508,7 @@ fn camera_mod_freeze_time_blocks_simulation_movement_updates() {
         .expect("baseline unit should be created");
     baseline.update_with_dt_budget(LOGIC_FRAME_TIMESTEP, 1);
     assert_eq!(
-        baseline.frame, 1,
+        baseline.timing.frame, 1,
         "warm-up must advance the actual initial frame"
     );
     assert_eq!(baseline.fixed_step_diagnostics().steps_run, 1);
@@ -524,11 +524,11 @@ fn camera_mod_freeze_time_blocks_simulation_movement_updates() {
         .host_object(baseline_unit)
         .expect("baseline unit should exist")
         .get_position();
-    let baseline_frame = baseline.frame;
+    let baseline_frame = baseline.timing.frame;
     // A tank takes a moment to turn and pick up speed.
     for step in 1..=15 {
         baseline.update_with_dt_budget(LOGIC_FRAME_TIMESTEP, 1);
-        assert_eq!(baseline.frame, baseline_frame + step);
+        assert_eq!(baseline.timing.frame, baseline_frame + step);
         assert_eq!(baseline.fixed_step_diagnostics().steps_run, 1);
         assert_eq!(baseline.fixed_step_diagnostics().frozen_steps, 0);
     }
@@ -542,14 +542,14 @@ fn camera_mod_freeze_time_blocks_simulation_movement_updates() {
     );
 
     let mut frozen = GameLogic::new();
-    frozen.scripts_loaded = true;
+    frozen.scenario.scripts_loaded = true;
     ensure_test_tank_template(&mut frozen);
     let frozen_unit = frozen
         .create_object("TestTank", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("frozen unit should be created");
     frozen.update_with_dt_budget(LOGIC_FRAME_TIMESTEP, 1);
     assert_eq!(
-        frozen.frame, 1,
+        frozen.timing.frame, 1,
         "warm-up must advance the actual initial frame"
     );
     assert_eq!(frozen.fixed_step_diagnostics().steps_run, 1);
@@ -562,9 +562,9 @@ fn camera_mod_freeze_time_blocks_simulation_movement_updates() {
         obj.movement.acceleration = 3600.0;
     }
 
-    frozen.scripting.mission_scripts.push_camera_mod_freeze_time();
+    frozen.scenario.scripting.mission_scripts.push_camera_mod_freeze_time();
     frozen
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_move_to(CameraMoveToRequest {
             position: Vec3::new(220.0, 0.0, 120.0),
             seconds: 2.0,
@@ -579,7 +579,7 @@ fn camera_mod_freeze_time_blocks_simulation_movement_updates() {
         .host_object(frozen_unit)
         .expect("frozen unit should exist")
         .get_position();
-    let frozen_frame = frozen.frame;
+    let frozen_frame = frozen.timing.frame;
     let frozen_time = frozen.get_total_play_time();
     // A full fixed step exercises GameLogic's early-script/freeze return;
     // a half-step could leave pose unchanged without reaching that boundary.
@@ -587,7 +587,7 @@ fn camera_mod_freeze_time_blocks_simulation_movement_updates() {
         frozen.update_with_dt_budget(LOGIC_FRAME_TIMESTEP, 1);
         assert_eq!(frozen.fixed_step_diagnostics().frozen_steps, 1);
         assert_eq!(frozen.fixed_step_diagnostics().steps_run, 0);
-        assert_eq!(frozen.frame, frozen_frame);
+        assert_eq!(frozen.timing.frame, frozen_frame);
     }
     assert_eq!(frozen.get_total_play_time(), frozen_time);
     let frozen_after = frozen
@@ -603,13 +603,13 @@ fn camera_mod_freeze_time_blocks_simulation_movement_updates() {
 #[test]
 fn camera_mod_freeze_angle_is_noop_without_active_move() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
-    game_logic.scripting.mission_scripts.push_camera_mod_freeze_angle();
+    game_logic.scenario.scripting.mission_scripts.push_camera_mod_freeze_angle();
     game_logic.evaluate_and_execute_scripts(0.0);
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_rotate(CameraRotateRequest {
             rotations: 0.25,
             duration_seconds: 1.0,
@@ -627,10 +627,10 @@ fn camera_mod_freeze_angle_is_noop_without_active_move() {
 #[test]
 fn camera_mod_freeze_angle_pins_move_but_later_rotate_applies() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_move_to(CameraMoveToRequest {
             position: Vec3::new(180.0, 0.0, 90.0),
             seconds: 2.0,
@@ -638,7 +638,7 @@ fn camera_mod_freeze_angle_pins_move_but_later_rotate_applies() {
             ease_in_seconds: 0.0,
             ease_out_seconds: 0.0,
         });
-    game_logic.scripting.mission_scripts.push_camera_mod_freeze_angle();
+    game_logic.scenario.scripting.mission_scripts.push_camera_mod_freeze_angle();
     game_logic.evaluate_and_execute_scripts(0.0);
 
     assert!(
@@ -651,7 +651,7 @@ fn camera_mod_freeze_angle_pins_move_but_later_rotate_applies() {
     );
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_rotate(CameraRotateRequest {
             rotations: 0.5,
             duration_seconds: 1.0,
@@ -668,10 +668,10 @@ fn camera_mod_freeze_angle_pins_move_but_later_rotate_applies() {
 #[test]
 fn camera_mod_freeze_angle_pins_in_flight_rotate() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_rotate(CameraRotateRequest {
             rotations: 0.5,
             duration_seconds: 2.0,
@@ -682,11 +682,11 @@ fn camera_mod_freeze_angle_pins_in_flight_rotate() {
     for _ in 0..10 {
         game_logic.headless_camera_view_offer(33).unwrap();
     }
-    let pinned = game_logic.session_view.camera.camera_yaw_radians;
+    let pinned = game_logic.view.session_view.camera.camera_yaw_radians;
     assert_ne!(pinned.to_bits(), 0.0f32.to_bits());
-    game_logic.scripting.mission_scripts.push_camera_mod_freeze_angle();
+    game_logic.scenario.scripting.mission_scripts.push_camera_mod_freeze_angle();
     game_logic.evaluate_and_execute_scripts(0.0);
-    let camera = &game_logic.session_view.camera;
+    let camera = &game_logic.view.session_view.camera;
     assert_eq!(
         camera
             .rotation_registers
@@ -706,20 +706,20 @@ fn camera_mod_freeze_angle_pins_in_flight_rotate() {
     }
     assert_eq!(
         game_logic
-            .session_view
+            .view.session_view
             .camera
             .rotation_registers
             .scalar_target(),
         Some(pinned)
     );
     assert_eq!(
-        game_logic.session_view.camera.camera_yaw_radians.to_bits(),
+        game_logic.view.session_view.camera.camera_yaw_radians.to_bits(),
         pinned.to_bits()
     );
     game_logic.headless_camera_view_offer(33).unwrap();
-    assert!(!game_logic.session_view.camera.rotation_registers.active());
+    assert!(!game_logic.view.session_view.camera.rotation_registers.active());
     assert_eq!(
-        game_logic.session_view.camera.camera_yaw_radians.to_bits(),
+        game_logic.view.session_view.camera.camera_yaw_radians.to_bits(),
         pinned.to_bits()
     );
 }
@@ -727,10 +727,10 @@ fn camera_mod_freeze_angle_pins_in_flight_rotate() {
 #[test]
 fn script_reset_camera_animates_zoom_pitch_and_yaw() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_reset(CameraResetRequest {
             position: Vec3::new(100.0, 0.0, 80.0),
             duration_seconds: 2.5,
@@ -750,10 +750,10 @@ fn script_reset_camera_animates_zoom_pitch_and_yaw() {
 #[test]
 fn camera_setup_cancels_in_flight_move() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_move_to(CameraMoveToRequest {
             position: Vec3::new(200.0, 0.0, 120.0),
             seconds: 4.0,
@@ -765,7 +765,7 @@ fn camera_setup_cancels_in_flight_move() {
     assert!(game_logic.script_camera_move_to_target().is_some());
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_setup(CameraSetupRequest {
             position: Vec3::new(10.0, 0.0, 20.0),
             zoom: 0.7,
@@ -773,7 +773,7 @@ fn camera_setup_cancels_in_flight_move() {
             look_toward: Vec3::new(30.0, 0.0, 40.0),
         });
     game_logic.evaluate_and_execute_scripts(0.0);
-    let motion = &game_logic.session_view.scripted.motion;
+    let motion = &game_logic.view.session_view.scripted.motion;
     assert!(
         motion.active,
         "Setup replaces prior path with its instantaneous original motion"
@@ -782,22 +782,22 @@ fn camera_setup_cancels_in_flight_move() {
     assert_eq!(motion.points[2].world(), Vec3::new(10., 0., 20.));
     assert!(game_logic.peek_pending_camera_look_toward().is_none());
     assert_eq!(
-        game_logic.session_view.camera.camera_pitch_target,
+        game_logic.view.session_view.camera.camera_pitch_target,
         Some(0.4)
     );
     game_logic.headless_camera_view_offer(33).unwrap();
-    assert!(!game_logic.session_view.scripted.motion.active);
-    assert_eq!(game_logic.session_view.target, Vec3::new(10., 0., 20.));
+    assert!(!game_logic.view.session_view.scripted.motion.active);
+    assert_eq!(game_logic.view.session_view.target, Vec3::new(10., 0., 20.));
     assert!(game_logic.peek_pending_camera_look_toward().is_none());
 }
 
 #[test]
 fn reset_camera_clears_stale_rotate() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_rotate(CameraRotateRequest {
             rotations: 0.5,
             duration_seconds: 3.0,
@@ -808,7 +808,7 @@ fn reset_camera_clears_stale_rotate() {
     assert!(game_logic.peek_pending_camera_rotate().is_some());
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_reset(CameraResetRequest {
             position: Vec3::new(100.0, 0.0, 80.0),
             duration_seconds: 2.5,
@@ -823,26 +823,26 @@ fn reset_camera_clears_stale_rotate() {
     assert!(game_logic.peek_pending_camera_zoom_reset());
     let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut game_logic, 0).unwrap();
     assert!(
-        frame.camera_rotate.is_none(),
+        frame.camera.rotate.is_none(),
         "RESET_CAMERA must not leave ROTATE_CAMERA on the presentation frame"
     );
-    assert!(frame.camera_zoom_reset);
+    assert!(frame.camera.zoom_reset);
 }
 
 #[test]
 fn camera_mod_final_zoom_pitch_idle_is_noop() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_mod_final_zoom(CameraModFinalZoomRequest {
             zoom: 0.8,
             ease_in: 0.0,
             ease_out: 0.0,
         });
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_mod_final_pitch(CameraModFinalPitchRequest {
             pitch: 1.1,
             ease_in: 0.0,
@@ -863,10 +863,10 @@ fn camera_mod_final_zoom_pitch_idle_is_noop() {
 #[test]
 fn camera_mod_freeze_angle_pins_already_queued_rotate() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_rotate(CameraRotateRequest {
             rotations: 0.5,
             duration_seconds: 2.0,
@@ -880,9 +880,9 @@ fn camera_mod_freeze_angle_pins_already_queued_rotate() {
             .is_some_and(|r| (r.rotations - 0.5).abs() < f32::EPSILON)
     );
 
-    game_logic.scripting.mission_scripts.push_camera_mod_freeze_angle();
+    game_logic.scenario.scripting.mission_scripts.push_camera_mod_freeze_angle();
     game_logic.evaluate_and_execute_scripts(0.0);
-    let camera = &game_logic.session_view.camera;
+    let camera = &game_logic.view.session_view.camera;
     assert_eq!(
         camera
             .rotation_registers
@@ -903,20 +903,20 @@ fn camera_mod_freeze_angle_pins_already_queued_rotate() {
     }
     assert_eq!(
         game_logic
-            .session_view
+            .view.session_view
             .camera
             .rotation_registers
             .scalar_target(),
         Some(pinned)
     );
     assert_eq!(
-        game_logic.session_view.camera.camera_yaw_radians.to_bits(),
+        game_logic.view.session_view.camera.camera_yaw_radians.to_bits(),
         pinned.to_bits()
     );
     game_logic.headless_camera_view_offer(33).unwrap();
-    assert!(!game_logic.session_view.camera.rotation_registers.active());
+    assert!(!game_logic.view.session_view.camera.rotation_registers.active());
     assert_eq!(
-        game_logic.session_view.camera.camera_yaw_radians.to_bits(),
+        game_logic.view.session_view.camera.camera_yaw_radians.to_bits(),
         pinned.to_bits()
     );
 }
@@ -924,10 +924,10 @@ fn camera_mod_freeze_angle_pins_already_queued_rotate() {
 #[test]
 fn script_zoom_pitch_rotate_preserve_ease_on_presentation_frame() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_zoom(CameraZoomRequest {
             zoom: 1.2,
             duration_seconds: 2.0,
@@ -935,7 +935,7 @@ fn script_zoom_pitch_rotate_preserve_ease_on_presentation_frame() {
             ease_out_seconds: 0.5,
         });
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_pitch(CameraPitchRequest {
             pitch: 0.8,
             duration_seconds: 1.5,
@@ -943,7 +943,7 @@ fn script_zoom_pitch_rotate_preserve_ease_on_presentation_frame() {
             ease_out_seconds: 0.4,
         });
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_rotate(CameraRotateRequest {
             rotations: 0.25,
             duration_seconds: 3.0,
@@ -953,20 +953,20 @@ fn script_zoom_pitch_rotate_preserve_ease_on_presentation_frame() {
     game_logic.evaluate_and_execute_scripts(0.0);
 
     let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut game_logic, 0).unwrap();
-    assert_eq!(frame.camera_zoom, Some((1.2, 2.0)));
-    assert_eq!(frame.camera_zoom_ease, (0.3, 0.5));
-    assert_eq!(frame.camera_pitch, Some((0.8, 1.5)));
-    assert_eq!(frame.camera_pitch_ease, (0.2, 0.4));
-    assert_eq!(frame.camera_rotate, Some((0.25, 3.0)));
-    assert_eq!(frame.camera_rotate_ease, (0.1, 0.2));
+    assert_eq!(frame.camera.zoom, Some((1.2, 2.0)));
+    assert_eq!(frame.camera.zoom_ease, (0.3, 0.5));
+    assert_eq!(frame.camera.pitch, Some((0.8, 1.5)));
+    assert_eq!(frame.camera.pitch_ease, (0.2, 0.4));
+    assert_eq!(frame.camera.rotate, Some((0.25, 3.0)));
+    assert_eq!(frame.camera.rotate_ease, (0.1, 0.2));
 }
 
 #[test]
 fn camera_mod_final_speed_multiplier_applies_to_next_script_camera_move() {
     let mut baseline = GameLogic::new();
-    baseline.scripts_loaded = true;
+    baseline.scenario.scripts_loaded = true;
     baseline
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_move_to(CameraMoveToRequest {
             position: Vec3::new(300.0, 0.0, 200.0),
             seconds: 6.0,
@@ -981,15 +981,15 @@ fn camera_mod_final_speed_multiplier_applies_to_next_script_camera_move() {
     let baseline_remaining = baseline.script_camera_remaining_seconds();
 
     let mut modified = GameLogic::new();
-    modified.scripts_loaded = true;
+    modified.scenario.scripts_loaded = true;
     modified
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_mod_final_speed_multiplier(CameraModFinalSpeedMultiplierRequest {
             multiplier: 4,
         });
     modified.evaluate_and_execute_scripts(0.0);
     modified
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_move_to(CameraMoveToRequest {
             position: Vec3::new(300.0, 0.0, 200.0),
             seconds: 6.0,
@@ -1008,16 +1008,16 @@ fn camera_mod_final_speed_multiplier_applies_to_next_script_camera_move() {
         "CPP modifier changes client time multiplier, not path elapsed per admitted view"
     );
     assert_eq!(modified.visual_speed_multiplier(), 4.);
-    assert_eq!(modified.session_view.scripted.motion.time_multipliers[2], 4);
+    assert_eq!(modified.view.session_view.scripted.motion.time_multipliers[2], 4);
 }
 
 #[test]
 fn camera_mod_rolling_average_idle_does_not_arm_next_path() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_mod_rolling_average(CameraModRollingAverageRequest { frames: 7 });
     game_logic.evaluate_and_execute_scripts(0.0);
 
@@ -1038,11 +1038,11 @@ fn camera_mod_rolling_average_idle_does_not_arm_next_path() {
 #[test]
 fn camera_mod_rolling_average_applies_to_in_flight_path() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
     game_logic.install_script_camera_path_for_test();
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_mod_rolling_average(CameraModRollingAverageRequest { frames: 7 });
     game_logic.evaluate_and_execute_scripts(0.0);
 

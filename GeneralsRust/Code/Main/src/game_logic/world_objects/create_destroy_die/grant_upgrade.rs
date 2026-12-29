@@ -49,7 +49,7 @@ impl GameLogic {
             return Ok(());
         };
         let player_id = self.player_owner_for_host_object(obj);
-        let object_birth = std::sync::Arc::downgrade(&obj.visual_draw_identity_token);
+        let object_birth = std::sync::Arc::downgrade(&obj.display.visual_draw_identity_token);
         for grant in grants {
             if !self.object_birth_matches(object_id, &object_birth) {
                 return Ok(());

@@ -13,10 +13,10 @@ pub struct PhysicsContentRules {
 impl PhysicsContentRules {
     pub fn from_global_data(data: &runtime_global_data::GlobalData) -> Self {
         Self {
-            gravity: data.gravity,
-            ground_stiffness: data.ground_stiffness,
-            structure_stiffness: data.structure_stiffness,
-            default_structure_rubble_height: data.default_structure_rubble_height,
+            gravity: data.physics.gravity,
+            ground_stiffness: data.physics.ground_stiffness,
+            structure_stiffness: data.physics.structure_stiffness,
+            default_structure_rubble_height: data.economy.default_structure_rubble_height,
         }
     }
     pub fn validate(self) -> Result<Self, String> {
@@ -33,9 +33,9 @@ impl PhysicsContentRules {
     pub fn overlay_ini_text(self, contents: &str) -> Result<Self, String> {
         let mut draft = GlobalData::new();
         draft.gravity = self.gravity;
-        draft.ground_stiffness = self.ground_stiffness;
-        draft.structure_stiffness = self.structure_stiffness;
-        draft.default_structure_rubble_height = self.default_structure_rubble_height;
+        draft.physics.ground_stiffness = self.ground_stiffness;
+        draft.physics.structure_stiffness = self.structure_stiffness;
+        draft.economy.default_structure_rubble_height = self.default_structure_rubble_height;
         let mut ini = INI::new();
         ini.with_inline_source(contents, |ini| {
             loop {
@@ -55,9 +55,9 @@ impl PhysicsContentRules {
         .map_err(|error| error.to_string())?;
         Self {
             gravity: draft.gravity,
-            ground_stiffness: draft.ground_stiffness,
-            structure_stiffness: draft.structure_stiffness,
-            default_structure_rubble_height: draft.default_structure_rubble_height,
+            ground_stiffness: draft.physics.ground_stiffness,
+            structure_stiffness: draft.physics.structure_stiffness,
+            default_structure_rubble_height: draft.economy.default_structure_rubble_height,
         }
         .validate()
     }

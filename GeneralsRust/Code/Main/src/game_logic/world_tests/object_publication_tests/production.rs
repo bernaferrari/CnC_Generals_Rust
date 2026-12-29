@@ -16,7 +16,7 @@ fn unit_completion_identifies_the_published_object() {
         .add_kind_of(KindOf::FSBarracks)
         .add_kind_of(KindOf::MpCountForVictory)
         .set_health(500.0);
-    factory.production_exit_metadata = Some(ProductionExitMetadata {
+    factory.construction.production_exit_metadata = Some(ProductionExitMetadata {
         style: crate::game_logic::thing::ProductionExitStyle::Default,
         unit_create_point: [0.0; 3],
         natural_rally_point: [0.0; 3],
@@ -26,17 +26,17 @@ fn unit_completion_identifies_the_published_object() {
         use_spawn_rally_point: false,
         grant_temporary_stealth_frames: 0,
     });
-    logic.templates.insert(factory.name.clone(), factory);
+    logic.definitions.templates.insert(factory.name.clone(), factory);
     let mut unit = ThingTemplate::new("CompletionInfantry");
     unit.add_kind_of(KindOf::Infantry).set_health(100.0);
-    unit.build_time = 0.05;
-    unit.build_cost.supplies = 0;
-    unit.build_cost.power = 0;
-    logic.templates.insert(unit.name.clone(), unit);
+    unit.construction.build_time = 0.05;
+    unit.construction.build_cost.supplies = 0;
+    unit.construction.build_cost.power = 0;
+    logic.definitions.templates.insert(unit.name.clone(), unit);
     let producer = logic
         .create_object_for_player("CompletionFactory", 0, Vec3::ZERO)
         .unwrap();
-    logic.host_object_mut(producer).unwrap().building_data =
+    logic.host_object_mut(producer).unwrap().work.building_data =
         Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     let before: std::collections::HashSet<_> =
         logic.host_objects().registered_keys().copied().collect();
@@ -69,7 +69,7 @@ fn unit_completion_identifies_the_published_object() {
     let object = logic
         .host_object(spawned)
         .expect("Complete names an actual live Object");
-    assert_eq!(object.template_name, "CompletionInfantry");
+    assert_eq!(object.identity.template_name, "CompletionInfantry");
     assert_eq!(object.owner_player_id, Some(0));
     assert_eq!(object.team, Team::USA);
     let position = object.get_position();
@@ -93,7 +93,7 @@ fn enqueue_publishes_the_queue_before_any_completion_receipt() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(500.0);
-    barracks.production_exit_metadata = Some(ProductionExitMetadata {
+    barracks.construction.production_exit_metadata = Some(ProductionExitMetadata {
         style: crate::game_logic::thing::ProductionExitStyle::Default,
         unit_create_point: [0.0; 3],
         natural_rally_point: [0.0; 3],
@@ -103,22 +103,22 @@ fn enqueue_publishes_the_queue_before_any_completion_receipt() {
         use_spawn_rally_point: false,
         grant_temporary_stealth_frames: 0,
     });
-    logic.templates.insert(barracks.name.clone(), barracks);
+    logic.definitions.templates.insert(barracks.name.clone(), barracks);
     let mut unit = ThingTemplate::new("ReceiptQueueInfantry");
     unit.add_kind_of(KindOf::Infantry).set_health(100.0);
-    unit.build_time = 1.0;
-    unit.build_cost.supplies = 100;
-    logic.templates.insert(unit.name.clone(), unit);
+    unit.construction.build_time = 1.0;
+    unit.construction.build_cost.supplies = 100;
+    logic.definitions.templates.insert(unit.name.clone(), unit);
     let producer = logic
         .create_object_for_player("ReceiptQueueFactory", 0, Vec3::ZERO)
         .unwrap();
-    logic.host_object_mut(producer).unwrap().building_data =
+    logic.host_object_mut(producer).unwrap().work.building_data =
         Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     assert!(logic.enqueue_production(producer, "ReceiptQueueInfantry".into()));
     let queue = &logic
         .host_object(producer)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap()
         .production_queue;
@@ -151,7 +151,7 @@ fn stored_supplies_follow_the_object_and_freeze_between_frames() {
         let mut t = ThingTemplate::new("SsU");
         t.set_health(100.0);
         t.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("SsU".into(), t);
+        logic.definitions.templates.insert("SsU".into(), t);
     }
     let id = logic
         .create_object("SsU", Team::USA, glam::Vec3::new(2.0, 0.0, 2.0))
@@ -166,7 +166,7 @@ fn stored_supplies_follow_the_object_and_freeze_between_frames() {
 
     assert_eq!(row.supply.stored_supplies, 900);
     assert_eq!(
-        logic.host_object(id).unwrap().stored_resources.supplies,
+        logic.host_object(id).unwrap().work.stored_resources.supplies,
         900
     );
     logic.host_object_mut(id).unwrap().set_stored_supplies(125);
@@ -194,7 +194,7 @@ fn cancel_production_updates_only_subsequent_frames() {
         t.set_health(500.0);
         t.add_kind_of(KindOf::Structure);
         t.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("ProdAuthBarracks".into(), t);
+        logic.definitions.templates.insert("ProdAuthBarracks".into(), t);
     }
     let oid = logic
         .create_object(
@@ -220,7 +220,7 @@ fn cancel_production_updates_only_subsequent_frames() {
             quantity_produced: 0,
             kind: ProductionKind::Unit,
         });
-        o.building_data = Some(Box::new(bd));
+        o.work.building_data = Some(Box::new(bd));
     }
     let queued = publish(&mut logic);
     assert_eq!(actor(&queued, oid).production.queue.len(), 1);
@@ -232,7 +232,7 @@ fn cancel_production_updates_only_subsequent_frames() {
         logic
             .host_object(oid)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue
@@ -244,7 +244,7 @@ fn cancel_production_updates_only_subsequent_frames() {
         logic
             .host_object(oid)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue
@@ -265,7 +265,7 @@ fn radar_extension_status_stays_with_the_receiving_structure() {
     {
         let mut t = ThingTemplate::new("RadarB");
         t.add_kind_of(KindOf::Structure);
-        logic.templates.insert("RadarB".into(), t);
+        logic.definitions.templates.insert("RadarB".into(), t);
     }
     let oid = logic
         .create_object("RadarB", Team::USA, glam::Vec3::new(8.0, 0.0, 8.0))
@@ -279,7 +279,7 @@ fn radar_extension_status_stays_with_the_receiving_structure() {
 
     assert!(row.vision.radar_active);
     assert!(!row.vision.radar_extend_complete);
-    assert_eq!(logic.host_object(oid).unwrap().vision.radar_extension.deadline(), 120);
+    assert_eq!(logic.host_object(oid).unwrap().sensors.vision.radar_extension.deadline(), 120);
     assert!(logic.host_object_mut(oid).unwrap().tick_radar_extend(121));
     assert!(actor(&publish(&mut logic), oid).vision.radar_extend_complete);
     assert!(!actor(&frame, oid).vision.radar_extend_complete);
@@ -291,7 +291,7 @@ fn construction_receipt_publishes_the_live_structure_once() {
     let mut t = ThingTemplate::new("USA_Barracks");
     t.set_health(1000.0);
     t.add_kind_of(KindOf::Structure);
-    logic.templates.insert("USA_Barracks".into(), t);
+    logic.definitions.templates.insert("USA_Barracks".into(), t);
     let id = logic
         .create_object("USA_Barracks", Team::USA, glam::Vec3::ZERO)
         .expect("barracks");
@@ -336,16 +336,16 @@ fn production_door_phase_publishes_without_consuming_its_deadline() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.production.production_doors.phases[0] = 2;
-        o.production.production_doors.phase_end_frames[0] = 500;
-        o.production.production_doors.hold_opens[0] = true;
+        o.work.production.production_doors.phases[0] = 2;
+        o.work.production.production_doors.phase_end_frames[0] = 500;
+        o.work.production.production_doors.hold_opens[0] = true;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
     assert_eq!(row.production.door_phase, 2);
     let o = logic.host_object(oid).unwrap();
 
-    assert_eq!(o.production.production_doors.phases[0], 2);
-    assert_eq!(o.production.production_doors.phase_end_frames[0], 500);
-    assert!(o.production.production_doors.hold_opens[0]);
+    assert_eq!(o.work.production.production_doors.phases[0], 2);
+    assert_eq!(o.work.production.production_doors.phase_end_frames[0], 500);
+    assert!(o.work.production.production_doors.hold_opens[0]);
 }

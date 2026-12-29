@@ -79,13 +79,13 @@ mod tests {
             world.collect_delivery_flight_objects(
                 mask,
                 |o| matches!(o.cargo_payload(), Some(CargoPayload::EmpPulse { .. })),
-                |o| o.payload.emp_pulse_bomb,
+                |o| o.effects.payload.emp_pulse_bomb,
             )
         };
         world.objects.insert(ObjectId(1), unit(1));
         assert_eq!(world.objects.active_mask() & mask, 0);
         let mut plane = unit(2);
-        plane.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
+        plane.aircraft.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
             Vec3::X * 90.,
             Vec3::X * 100.,
             Vec3::ZERO,

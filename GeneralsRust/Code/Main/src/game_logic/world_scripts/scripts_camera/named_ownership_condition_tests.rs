@@ -28,7 +28,7 @@ fn named_ownership_uses_canonical_player_identity_without_alive_gate_or_foreign_
     // Zero health and destruction state do not erase the controlling Player
     // pointer while the canonical named object still exists.
     let object = owner.host_object_mut(unit).unwrap();
-    object.health.current = 0.0;
+    object.active_body_ledger.health.current = 0.0;
     object.status.effectively_dead = true;
     object.status.destroyed = true;
     assert!(owner.owned_script_condition_for_test(owned("NamedUnit", "NamedOwner")));
@@ -36,8 +36,8 @@ fn named_ownership_uses_canonical_player_identity_without_alive_gate_or_foreign_
     assert!(!owner.owned_script_condition_for_test(owned("NamedUnit", "AbsentPlayer")));
     // Authored map names identify players; matching display/faction labels do
     // not fabricate identity or transfer ownership to another real player.
-    owner.players.get_mut(&1).unwrap().map_side.map_player_name = "AuthoredOwner".into();
-    owner.players.get_mut(&2).unwrap().name = "NamedOwner".into();
+    owner.roster.players.get_mut(&1).unwrap().map_side.map_player_name = "AuthoredOwner".into();
+    owner.roster.players.get_mut(&2).unwrap().name = "NamedOwner".into();
     assert!(owner.owned_script_condition_for_test(owned("NamedUnit", "AuthoredOwner")));
     assert!(!owner.owned_script_condition_for_test(owned("NamedUnit", "NamedOwner")));
     let driver = HostScriptExecutionDriver::new(&mut owner);

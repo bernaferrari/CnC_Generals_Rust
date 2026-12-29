@@ -44,7 +44,7 @@ fn garrison_entry_retains_occupant_when_receiving_controller_has_no_default_team
         .unwrap();
 
     enter(&mut world, host, rider);
-    assert_eq!(world.host_object(rider).unwrap().contained_by, Some(host));
+    assert_eq!(world.host_object(rider).unwrap().transit.contained_by, Some(host));
     assert_eq!(
         world.host_object(host).unwrap().team_instance_identity(),
         original_team,
@@ -54,7 +54,7 @@ fn garrison_entry_retains_occupant_when_receiving_controller_has_no_default_team
         world
             .host_object(host)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .original_team_instance_id,
@@ -133,14 +133,14 @@ fn garrison_owner_switch_uses_each_receiving_default_team_and_restores_exact_tea
     let original_team_id = first
         .host_object(first_host)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap()
         .original_team_instance_id;
     first
         .host_object_mut(first_host)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_mut()
         .unwrap()
         .original_team_instance_id = Some(u32::MAX);
@@ -151,7 +151,7 @@ fn garrison_owner_switch_uses_each_receiving_default_team_and_restores_exact_tea
     first
         .host_object_mut(first_host)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_mut()
         .unwrap()
         .original_team_instance_id = original_team_id;
@@ -219,7 +219,7 @@ fn garrison_owner_switch_uses_each_receiving_default_team_and_restores_exact_tea
     );
     let restored_host = restored.host_object(first_host).unwrap();
     assert!(!restored_host.has_object_status_bit("CAN_ATTACK"));
-    let restored_building = restored_host.building_data.as_ref().unwrap();
+    let restored_building = restored_host.work.building_data.as_ref().unwrap();
     assert!(restored_building.garrison_guns.is_empty());
     assert!(restored_building.garrison_point_occupant.is_empty());
     assert_eq!(
@@ -250,7 +250,7 @@ fn empty_uninitialized_garrison_keeps_its_current_team_after_last_rider_exit() {
     let building = world
         .host_object_mut(host)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_mut()
         .unwrap();
     building.original_team = None;
@@ -265,7 +265,7 @@ fn empty_uninitialized_garrison_keeps_its_current_team_after_last_rider_exit() {
     );
     let host_object = world.host_object(host).unwrap();
     assert!(!host_object.has_object_status_bit("CAN_ATTACK"));
-    let building = host_object.building_data.as_ref().unwrap();
+    let building = host_object.work.building_data.as_ref().unwrap();
     assert!(building.garrison_guns.is_empty());
     assert!(building.garrison_point_occupant.is_empty());
     assert_eq!(building.original_team_instance_id, current_team);
@@ -276,15 +276,15 @@ fn entrant_pulse_survives_bincode_and_typed_world_then_clears() {
     let root = tempfile::tempdir().unwrap();
     let map = map_file(root.path());
     let (mut original, host, rider, players) = world(&map, false);
-    original.host_object_mut(host).unwrap().name = "EnteredHost".into();
+    original.host_object_mut(host).unwrap().identity.name = "EnteredHost".into();
     enter(&mut original, host, rider);
     // Save an unconsumed pulse, as can be produced after the container's update.
-    original.host_object_mut(host).unwrap().passengers.player_who_entered = Some(players.rider);
+    original.host_object_mut(host).unwrap().transit.passengers.player_who_entered = Some(players.rider);
     let plain = original
         .create_object_for_player("PlainNonContainer", players.host, Vec3::new(70.0, 0.0, 70.0))
         .unwrap();
     assert_eq!(
-        original.host_object(host).unwrap().passengers.player_who_entered,
+        original.host_object(host).unwrap().transit.passengers.player_who_entered,
         Some(players.rider)
     );
     let builder = SnapshotBuilder::new();
@@ -301,7 +301,7 @@ fn entrant_pulse_survives_bincode_and_typed_world_then_clears() {
     let before = unchanged
         .host_object(unchanged_host)
         .unwrap()
-        .health
+        .active_body_ledger.health
         .current;
     assert!(
         builder
@@ -312,7 +312,7 @@ fn entrant_pulse_survives_bincode_and_typed_world_then_clears() {
         unchanged
             .host_object(unchanged_host)
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current,
         before
     );
@@ -333,7 +333,7 @@ fn entrant_pulse_survives_bincode_and_typed_world_then_clears() {
         unchanged
             .host_object(unchanged_host)
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current,
         before
     );
@@ -347,11 +347,11 @@ fn entrant_pulse_survives_bincode_and_typed_world_then_clears() {
         .unwrap()
         .modules
         .open_contain_entered = Some(players.rider);
-    assert!(unchanged.templates.remove("PlainNonContainer").is_some());
+    assert!(unchanged.definitions.templates.remove("PlainNonContainer").is_some());
     unchanged
         .host_object_mut(unchanged_host)
         .unwrap()
-        .health
+        .active_body_ledger.health
         .current = 321.0;
     let error = builder
         .restore_from_snapshot(&uncached_container, &mut unchanged)
@@ -360,7 +360,7 @@ fn entrant_pulse_survives_bincode_and_typed_world_then_clears() {
     assert_eq!(
         unchanged
             .host_object(unchanged_host)
-            .map(|object| object.health.current),
+            .map(|object| object.active_body_ledger.health.current),
         Some(321.0),
         "a rejected uncached template must not replace the receiving world"
     );
@@ -374,11 +374,11 @@ fn entrant_pulse_survives_bincode_and_typed_world_then_clears() {
     let (mut first, first_host, _, _) = world(&map, false);
     let (mut second, second_host, _, _) = world(&map, false);
     assert_eq!((host, host), (first_host, second_host));
-    assert!(first.templates.remove("OwnedGarrison").is_some());
+    assert!(first.definitions.templates.remove("OwnedGarrison").is_some());
     builder.restore_from_snapshot(&binary, &mut first).unwrap();
     builder.restore_from_snapshot(&direct, &mut second).unwrap();
     for game in [&mut first, &mut second] {
-        assert_eq!(game.host_object(host).unwrap().passengers.player_who_entered, Some(players.rider));
+        assert_eq!(game.host_object(host).unwrap().transit.passengers.player_who_entered, Some(players.rider));
         assert!(observe_building_entered(game, "GarrisonRider"));
         assert!(!observe_building_entered(game, "GarrisonHost"));
     }

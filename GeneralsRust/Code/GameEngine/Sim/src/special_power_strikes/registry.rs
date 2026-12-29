@@ -388,10 +388,7 @@ impl HostSpecialPowerStrikeRegistry {
     /// yet captured by the snapshot.
     pub fn fail_live_delivery_ownership_back_to_registry(&mut self) {
         for strike in self.strikes.values_mut() {
-            strike.live_neutron_delivery = false;
-            strike.live_scud_delivery = false;
-            strike.live_a10_delivery = false;
-            // Carpet and Anthrax transport/payload continuations are saved.
+            strike.delivery.release_unsaved_flights();
         }
     }
 
@@ -403,9 +400,15 @@ impl HostSpecialPowerStrikeRegistry {
         live_strike_ids: &std::collections::HashSet<u32>,
     ) {
         for strike in self.strikes.values_mut() {
-            strike.live_a10_delivery = strike.kind == HostSuperweaponKind::A10Strike
-                && strike.phase == HostStrikePhase::Queued
-                && live_strike_ids.contains(&strike.id);
+            if strike.kind == HostSuperweaponKind::A10Strike {
+                strike.delivery = if strike.phase == HostStrikePhase::Queued
+                    && live_strike_ids.contains(&strike.id)
+                {
+                    StrikeDelivery::A10
+                } else {
+                    StrikeDelivery::Registry
+                };
+            }
         }
     }
 
@@ -562,7 +565,7 @@ impl HostSpecialPowerStrikeRegistry {
                 continue;
             }
             if let Some(frame) = resolve(strike.source_object) {
-                strike.particle_ready_frame = frame;
+                strike.particle.ready_frame = frame;
             }
         }
     }
@@ -595,12 +598,12 @@ impl HostSpecialPowerStrikeRegistry {
                     carpet_tier,
                 ));
             }
-            strike.ocl_points = points;
-            strike.ocl_shell_frames = frames;
-            strike.ocl_once_at_queue_armed = 1;
-            strike.carpet_bomb_count_applications = 1;
-            strike.carpet_drop_delay_applications = 1;
-            strike.carpet_delivery_distance_applications = 1;
+            strike.targets.points = points;
+            strike.targets.shell_frames = frames;
+            strike.targets.once_at_queue_armed = 1;
+            strike.carpet.bomb_count_applications = 1;
+            strike.carpet.drop_delay_applications = 1;
+            strike.carpet.delivery_distance_applications = 1;
         }
         true
     }
@@ -772,111 +775,86 @@ impl HostSpecialPowerStrikeRegistry {
             activate_frame,
             impact_frame,
             phase,
-            total_damage_applied: 0.0,
-            objects_hit: 0,
-            objects_destroyed: 0,
+            result: StrikeResult {
+                nuke_radiation_residual_pack_applications: 0,
+                anthrax_toxin_residual_pack_applications: 0,
+                total_damage_applied: 0.0,
+                objects_hit: 0,
+                objects_destroyed: 0,
+                multi_strike_applied: 0,
+                committed_deliveries: Vec::new(),
+            },
             artillery_tier,
             spectre_tier,
             scud_anthrax_tier,
             a10_tier,
             a10_formation_size_applications: 0,
-            multi_strike_applied: 0,
-            committed_deliveries: Vec::new(),
-            // Pre-stamp placeholder; the host stamps the owning structure's
-            // special-power ready frame before the schedule advances.
-            particle_ready_frame: impact_frame,
-            particle_status: ParticleUplinkStatus::Idle,
-            particle_status_peak: ParticleUplinkStatus::Idle,
-            particle_intensity_transitions: 0,
-            particle_charging_applications: 0,
-            particle_preparing_applications: 0,
-            particle_almost_ready_applications: 0,
-            particle_ready_applications: 0,
-            particle_model_unpacking_sets: 0,
-            particle_model_deployed_sets: 0,
-            particle_model_packing_sets: 0,
-            particle_powerup_audio_applications: 0,
-            particle_unpack_audio_applications: 0,
-            scud_pre_attack_active: false,
-            scud_pre_attack_frames: 0,
-            scud_chem_fx_bones: 0,
-            scud_fire_fx_applications: 0,
-            scud_detonation_fx_applications: 0,
-            scud_launch_bone_applications: 0,
-            scud_missile_loft_applications: 0,
-            scud_ignition_fx_applications: 0,
-            scud_launch_sound_applications: 0,
-            scud_exhaust_applications: 0,
-            scud_height_die_applications: 0,
-            scud_special_power_completion_applications: 0,
-            ocl_points: Vec::new(),
-            ocl_shell_frames: Vec::new(),
-            ocl_once_at_queue_armed: 0,
-            scud_spawn_height_applications: 0,
-            scud_preferred_height_spring_applications: 0,
-            scud_loft_phase_peak: ScudMissileLoftPhase::Loft,
-            scud_last_spring_height: 0.0,
-            scud_ballistic_flight_applications: 0,
-            scud_only_moving_down_applications: 0,
-            scud_snap_to_ground_applications: 0,
-            scud_model_draw_applications: 0,
-            scud_last_flight_distance: 0.0,
-            scud_peak_flight_distance: 0.0,
-            scud_last_flight_height: 0.0,
-            scud_thrust_wobble_applications: 0,
-            scud_last_thrust_wobble: 0.0,
-            scud_peak_abs_thrust_wobble: 0.0,
-            scud_geometry_applications: 0,
-            scud_object_params_applications: 0,
-            scud_missile_ai_applications: 0,
-            scud_fire_weapon_when_dead_applications: 0,
-            scud_body_draw_params_applications: 0,
-            scud_locomotor_appearance_applications: 0,
-            scud_destroy_die_locomotor_name_applications: 0,
-            scud_death_fire_ocl_applications: 0,
-            scud_locomotor_speed_table_applications: 0,
-            scud_death_damage_table_applications: 0,
-            scud_weapon_launch_applications: 0,
-            scud_weapon_special_applications: 0,
-            scud_missile_ai_defaults_applications: 0,
+            particle: ParticleCharge {
+                // Pre-stamp placeholder; the host stamps the owning structure's
+                // special-power ready frame before the schedule advances.
+                ready_frame: impact_frame,
+                status: ParticleUplinkStatus::Idle,
+                status_peak: ParticleUplinkStatus::Idle,
+                intensity_transitions: 0,
+                charging_applications: 0,
+                preparing_applications: 0,
+                almost_ready_applications: 0,
+                ready_applications: 0,
+                model_unpacking_sets: 0,
+                model_deployed_sets: 0,
+                model_packing_sets: 0,
+                powerup_audio_applications: 0,
+                unpack_audio_applications: 0,
+            },
+            scud: None,
+            targets: StrikePattern {
+                points: Vec::new(),
+                shell_frames: Vec::new(),
+                once_at_queue_armed: 0,
+            },
             carpet_tier: if kind == HostSuperweaponKind::CarpetBomb {
                 CarpetBombFactionTier::from_team(source_team)
             } else {
                 CarpetBombFactionTier::America
             },
-            carpet_residual_pack_armed: 0,
-            carpet_preferred_height_applications: 0,
-            carpet_drop_delay_applications: 0,
-            carpet_drop_variance_applications: 0,
-            carpet_bomb_count_applications: 0,
-            carpet_fire_fx_applications: 0,
-            carpet_delivery_distance_applications: 0,
-            artillery_residual_pack_armed: 0,
-            artillery_cannon_transport_applications: 0,
-            artillery_formation_size_applications: 0,
-            artillery_delay_delivery_applications: 0,
-            artillery_weapon_error_radius_applications: 0,
-            artillery_preferred_height_applications: 0,
-            artillery_fire_fx_applications: 0,
-            cruise_residual_pack_armed: 0,
-            cruise_loft_applications: 0,
-            cruise_height_die_applications: 0,
-            cruise_projectile_applications: 0,
-            cruise_moab_weapon_applications: 0,
-            cruise_moab_flame_applications: 0,
-            cruise_moab_fire_fx_applications: 0,
-            nuke_radiation_residual_pack_applications: 0,
-            anthrax_toxin_residual_pack_applications: 0,
-            live_neutron_delivery: false,
-            live_scud_delivery: false,
-            artillery_projectiles: carrier_artillery.then(Vec::new),
-            live_carpet_delivery: false,
-            live_anthrax_delivery: false,
-            live_a10_delivery: false,
-            manual_beam_hold: false,
-            scripted_waypoint_mode: false,
-            next_dest_waypoint_id: 0,
-            waypoint_override: Vec3::ZERO,
+            carpet: CarpetBombRun {
+                residual_pack_armed: 0,
+                preferred_height_applications: 0,
+                drop_delay_applications: 0,
+                drop_variance_applications: 0,
+                bomb_count_applications: 0,
+                fire_fx_applications: 0,
+                delivery_distance_applications: 0,
+            },
+            artillery: ArtillerySalvo {
+                residual_pack_armed: 0,
+                cannon_transport_applications: 0,
+                formation_size_applications: 0,
+                delay_delivery_applications: 0,
+                weapon_error_radius_applications: 0,
+                preferred_height_applications: 0,
+                fire_fx_applications: 0,
+            },
+            cruise: CruiseFlight {
+                residual_pack_armed: 0,
+                loft_applications: 0,
+                height_die_applications: 0,
+                projectile_applications: 0,
+                moab_weapon_applications: 0,
+                moab_flame_applications: 0,
+                moab_fire_fx_applications: 0,
+            },
+            delivery: if carrier_artillery {
+                StrikeDelivery::Artillery(Vec::new())
+            } else {
+                StrikeDelivery::Registry
+            },
+            steering: StrikeSteering {
+                manual_beam_hold: false,
+                scripted_waypoint_mode: false,
+                next_dest_waypoint_id: 0,
+                waypoint_override: Vec3::ZERO,
+            },
         };
         // Once-at-queue multi-strike OCL residual: store epicenters + shell
         // frames so plan_due reuses the same ADC draws (retail once-at-create).
@@ -903,9 +881,9 @@ impl HostSpecialPowerStrikeRegistry {
                 };
                 frames.push(shell_frame);
             }
-            strike.ocl_points = points;
-            strike.ocl_shell_frames = frames;
-            strike.ocl_once_at_queue_armed = 1;
+            strike.targets.points = points;
+            strike.targets.shell_frames = frames;
+            strike.targets.once_at_queue_armed = 1;
         }
         // Seed ParticleCannon pre-fire intensity residual at activate frame.
         if kind == HostSuperweaponKind::ParticleCannon
@@ -915,36 +893,36 @@ impl HostSpecialPowerStrikeRegistry {
         }
         // Seed ScudStorm PreAttack + Chem FX residual at activate.
         if phase == HostStrikePhase::Queued && kind == HostSuperweaponKind::ScudStorm {
-            strike.scud_pre_attack_active = true;
-            strike.scud_chem_fx_bones = SCUD_STORM_CHEM_FX_BONE_COUNT;
-            strike.scud_launch_bone_applications = 1;
+            strike.scud_mut().pre_attack_active = true;
+            strike.scud_mut().chem_fx_bones = SCUD_STORM_CHEM_FX_BONE_COUNT;
+            strike.scud_mut().launch_bone_applications = 1;
         }
         // Wave 56: arm CarpetBomb / Artillery / Cruise residual packs at queue.
         if kind == HostSuperweaponKind::CarpetBomb {
-            strike.carpet_residual_pack_armed = 1;
-            strike.carpet_preferred_height_applications = 1;
-            strike.carpet_drop_delay_applications = 1;
-            strike.carpet_drop_variance_applications = 1;
-            strike.carpet_bomb_count_applications = 1;
-            strike.carpet_delivery_distance_applications = 1;
+            strike.carpet.residual_pack_armed = 1;
+            strike.carpet.preferred_height_applications = 1;
+            strike.carpet.drop_delay_applications = 1;
+            strike.carpet.drop_variance_applications = 1;
+            strike.carpet.bomb_count_applications = 1;
+            strike.carpet.delivery_distance_applications = 1;
         }
         if kind == HostSuperweaponKind::ArtilleryBarrage {
-            strike.artillery_residual_pack_armed = 1;
-            strike.artillery_cannon_transport_applications = 1;
-            strike.artillery_formation_size_applications = 1;
-            strike.artillery_delay_delivery_applications = 1;
-            strike.artillery_weapon_error_radius_applications = 1;
-            strike.artillery_preferred_height_applications = 1;
+            strike.artillery.residual_pack_armed = 1;
+            strike.artillery.cannon_transport_applications = 1;
+            strike.artillery.formation_size_applications = 1;
+            strike.artillery.delay_delivery_applications = 1;
+            strike.artillery.weapon_error_radius_applications = 1;
+            strike.artillery.preferred_height_applications = 1;
         }
         if kind == HostSuperweaponKind::A10Strike {
             strike.a10_formation_size_applications = 1;
         }
         if kind == HostSuperweaponKind::CruiseMissile {
-            strike.cruise_residual_pack_armed = 1;
-            strike.cruise_loft_applications = 1;
-            strike.cruise_height_die_applications = 1;
-            strike.cruise_projectile_applications = 1;
-            strike.cruise_moab_weapon_applications = 1;
+            strike.cruise.residual_pack_armed = 1;
+            strike.cruise.loft_applications = 1;
+            strike.cruise.height_die_applications = 1;
+            strike.cruise.projectile_applications = 1;
+            strike.cruise.moab_weapon_applications = 1;
         }
         self.strikes.insert(id, strike);
         self.activated_this_frame.push(id);

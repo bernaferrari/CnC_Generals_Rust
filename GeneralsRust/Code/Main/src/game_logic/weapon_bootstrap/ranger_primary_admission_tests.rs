@@ -19,7 +19,7 @@ fn parsed_ranger(name: &str, weapon_set: &str) -> (ThingTemplate, String) {
     let template = GameLogic::build_template_from_object_definition(name, definition, None);
     assert!(template.is_kind_of(KindOf::Infantry));
     assert!(template.is_kind_of(KindOf::Attackable));
-    assert_eq!(template.max_health, 100.0);
+    assert_eq!(template.body.max_health, 100.0);
     (template, source)
 }
 
@@ -61,7 +61,7 @@ fn ordinary_create_with_weapons(
     let id = world
         .create_object(&name, Team::USA, Vec3::ZERO)
         .expect("ordinary Main creation of actual projected definition");
-    assert_eq!(world.host_object(id).unwrap().health.current, 100.0);
+    assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 100.0);
     (world, id)
 }
 
@@ -76,28 +76,28 @@ fn ranger_primary_admission_authored_none_stays_unarmed() {
                 "  WeaponSet\n    Conditions = None\n    Weapon = PRIMARY None\n  End\n",
             );
             assert!(
-                template.primary_weapon_explicitly_none,
+                template.weapons.primary_weapon_explicitly_none,
                 "projection retains authored None"
             );
             assert!(
-                !template.primary_auto_choose_none,
+                !template.weapons.primary_auto_choose_none,
                 "this witness isolates PRIMARY None"
             );
-            assert!(template.primary_weapon_name.is_none());
-            assert!(template.primary_weapon.is_none());
+            assert!(template.weapons.primary_weapon_name.is_none());
+            assert!(template.weapons.primary_weapon.is_none());
             assert!(
                 template.resolve_primary_weapon(0).is_none(),
                 "resolution is already correctly unarmed"
             );
             let (world, id) = ordinary_create(template, &source);
             let object = world.host_object(id).unwrap();
-            assert!(object.thing().template.primary_weapon_explicitly_none);
-            assert!(object.thing().template.primary_weapon_name.is_none());
-            assert!(object.thing().template.primary_weapon.is_none());
-            assert!(object.secondary_weapon.is_none());
-            assert!(object.tertiary_weapon.is_none());
+            assert!(object.thing().template.weapons.primary_weapon_explicitly_none);
+            assert!(object.thing().template.weapons.primary_weapon_name.is_none());
+            assert!(object.thing().template.weapons.primary_weapon.is_none());
+            assert!(object.armament.secondary_weapon.is_none());
+            assert!(object.armament.tertiary_weapon.is_none());
             assert!(
-                object.weapon.is_none(),
+                object.armament.weapon.is_none(),
                 "actual creation must not re-arm authored PRIMARY None via Ranger name fallback"
             );
             assert!(!object.can_attack());
@@ -122,13 +122,13 @@ fn ranger_primary_admission_named_auto_choose_none_keeps_real_weapon() {
                 "AuthoredPrimaryNamedRanger",
                 "  WeaponSet\n    Conditions = None\n    Weapon = PRIMARY AuthoredPrimaryRangerRule\n    AutoChooseSources = PRIMARY NONE\n  End\n",
             );
-            assert!(!template.primary_weapon_explicitly_none);
+            assert!(!template.weapons.primary_weapon_explicitly_none);
             assert!(
-                template.primary_auto_choose_none,
+                template.weapons.primary_auto_choose_none,
                 "autonomous source policy is not absence of a valid weapon"
             );
-            assert_eq!(template.primary_weapon_name.as_deref(), Some(RULE));
-            assert!(template.primary_weapon.is_none());
+            assert_eq!(template.weapons.primary_weapon_name.as_deref(), Some(RULE));
+            assert!(template.weapons.primary_weapon.is_none());
             let resolved = template
                 .resolve_primary_weapon(0)
                 .expect("real named rule resolves before auto-choose suppression");
@@ -140,13 +140,13 @@ fn ranger_primary_admission_named_auto_choose_none_keeps_real_weapon() {
                 "Weapon AuthoredPrimaryRangerRule\n  PrimaryDamage = 37\n  AttackRange = 123\n  DelayBetweenShots = 1000\n  WeaponSpeed = 30000000\n  ClipSize = 8\n  DamageType = SMALL_ARMS\n  AntiGround = Yes\n  ProjectileObject = NONE\nEnd\n",
             );
             let object = world.host_object(id).unwrap();
-            assert!(object.thing().template.primary_auto_choose_none);
+            assert!(object.thing().template.weapons.primary_auto_choose_none);
             assert_eq!(
-                object.thing().template.primary_weapon_name.as_deref(),
+                object.thing().template.weapons.primary_weapon_name.as_deref(),
                 Some(RULE)
             );
             let weapon = object
-                .weapon
+                .armament.weapon
                 .as_ref()
                 .expect("actual authored primary retained");
             assert_eq!(weapon.damage, 37.0);
@@ -164,15 +164,15 @@ fn ranger_primary_admission_missing_rule_stays_unarmed() {
         || {
             let _restore = RestoreStore::install();
             let (template, source) = parsed_ranger("MissingPrimaryRanger", "");
-            assert!(!template.primary_weapon_explicitly_none);
-            assert!(!template.primary_auto_choose_none);
-            assert!(template.primary_weapon_name.is_none());
-            assert!(template.primary_weapon.is_none());
+            assert!(!template.weapons.primary_weapon_explicitly_none);
+            assert!(!template.weapons.primary_auto_choose_none);
+            assert!(template.weapons.primary_weapon_name.is_none());
+            assert!(template.weapons.primary_weapon.is_none());
             let (world, id) = ordinary_create(template, &source);
             let object = world.host_object(id).unwrap();
             // WeaponSet.cpp:279-320 allocates only authored getNth(slot): a Ranger
             // whose WeaponSet authors nothing stays unarmed (no name fallback).
-            assert!(object.weapon.is_none());
+            assert!(object.armament.weapon.is_none());
             assert!(!object.can_attack());
         },
     );

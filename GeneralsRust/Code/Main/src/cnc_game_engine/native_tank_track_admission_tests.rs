@@ -213,7 +213,7 @@ fn exercise_retail_track(unit: RetailTrackUnit, exercise: TrackExercise) {
         logical_map.height = 16;
         logical_map.heightmap = vec![0; 16 * 16];
         world
-            .world_services
+            .services.world_services
             .terrain()
             .write()
             .unwrap()
@@ -532,7 +532,7 @@ fn enter_retail_ferry(
                 .unwrap()
         );
         let rider = world.objects.get(&id).unwrap();
-        assert_eq!(rider.contained_by, Some(ferry));
+        assert_eq!(rider.transit.contained_by, Some(ferry));
         assert!(rider.drawable_is_effectively_hidden());
         assert_eq!(rider.get_position(), position);
     });
@@ -553,7 +553,7 @@ fn hide_retail_track_by_stealth_look(
             .unwrap();
     });
     let rider = world.objects.get(&id).unwrap();
-    assert!(!rider.appearance.drawable_hidden);
+    assert!(!rider.display.appearance.drawable_hidden);
     assert!(rider.drawable_is_effectively_hidden());
     assert_eq!(
         (rider.get_transform_matrix(), rider.native_pose_revision()),
@@ -593,7 +593,7 @@ fn enter_retail_tunnel(
             .update_ai_with_effects(&[id, tunnel], 1.0 / 30.0, effects)
             .unwrap();
         let rider = world.objects.get(&id).unwrap();
-        assert_eq!(rider.contained_by, Some(tunnel));
+        assert_eq!(rider.transit.contained_by, Some(tunnel));
         assert!(rider.drawable_is_effectively_hidden());
         assert_eq!(rider.get_position(), Vec3::new(103.0, 0.0, 20.0));
         assert_eq!(world.tunnel_network_enters(), 1);
@@ -607,7 +607,7 @@ fn rotate_registered_tank_in_place(
 ) {
     let object = world.objects.get_mut(&id).unwrap();
     // The original locomotor disables its pivot offset while braking.
-    object.locomotor.is_braking = true;
+    object.motion.locomotor.is_braking = true;
     let before = (
         object.get_position(),
         object.get_orientation(),
@@ -641,11 +641,11 @@ fn replace_with_retail_disguise(
         .drawable;
     let object = world.host_object_mut(id).unwrap();
     object.status.disguised = true;
-    object.disguise.shown_template = Some(DISGUISE.into());
+    object.sensors.disguise.shown_template = Some(DISGUISE.into());
 
     let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(world, 0).unwrap();
     let replacement = frame
-        .direct_host_drawables
+        .poses.direct_host_drawables
         .iter()
         .find(|direct| direct.object.id == id)
         .unwrap();
@@ -663,7 +663,7 @@ fn replace_with_retail_disguise(
         .unwrap();
     let identity = source.draw_playback_identity.as_ref().unwrap();
     let policy = receiving_native_drawable_policy_for(world);
-    let content = world.object_content.receiving_module_content.as_mut().unwrap();
+    let content = world.definitions.object_content.receiving_module_content.as_mut().unwrap();
 
     let (created, _, _) = client
         .sync_presentation_drawables_observed_with_content(

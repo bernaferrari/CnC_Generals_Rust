@@ -120,7 +120,7 @@ pub fn pack_player_color_argb(rgb: (u8, u8, u8)) -> u32 {
 pub fn host_time_of_day_is_night() -> bool {
     use game_engine::common::ini::ini_game_data::{TimeOfDay, get_global_data};
     get_global_data()
-        .map(|data| matches!(data.read().time_of_day, TimeOfDay::Night))
+        .map(|data| matches!(data.read().lighting.time_of_day, TimeOfDay::Night))
         .unwrap_or(false)
 }
 

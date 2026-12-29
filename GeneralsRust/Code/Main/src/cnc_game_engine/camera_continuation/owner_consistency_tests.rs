@@ -5,16 +5,16 @@ use crate::game_logic::GameLogic;
 fn pair() -> (GameLogic, NativeCameraContinuation) {
     let mut state = super::tests::fixture();
     let mut source = GameLogic::new();
-    state.admit_session_camera_fields(&mut source.session_view.camera);
-    source.session_view.camera.view_matrix = state.completed_view();
-    source.session_view.target = state.camera_target;
+    state.admit_session_camera_fields(&mut source.view.session_view.camera);
+    source.view.session_view.camera.view_matrix = state.completed_view();
+    source.view.session_view.target = state.camera_target;
     // Native capture makes these exact observations from the completed matrix.
-    let inverse = source.session_view.camera.view_matrix.inverse();
+    let inverse = source.view.session_view.camera.view_matrix.inverse();
     state.completed_eye = inverse.transform_point3(Vec3::ZERO);
     state.completed_forward = inverse.transform_vector3(Vec3::NEG_Z);
     state.completed_up = inverse.transform_vector3(Vec3::Y);
     state.validate().unwrap();
-    let native = record_for_camera(&state, &source.session_view.camera);
+    let native = record_for_camera(&state, &source.view.session_view.camera);
     (source, native)
 }
 
@@ -99,19 +99,19 @@ fn matching_native_save_rechecks_pair_on_decode_and_detects_owned_record() {
 fn plain_world_snapshot_resumes_actual_headless_camera_owner_without_native_record() {
     use crate::presentation_frame::waypoint::{Point, WaypointMotion};
     let mut source = GameLogic::new();
-    source.session_view.target = Vec3::new(4., 13., 6.);
+    source.view.session_view.target = Vec3::new(4., 13., 6.);
     source
-        .session_view
+        .view.session_view
         .camera
         .native_camera
         .initialize_map(13., 325., 41., 17.);
     source
-        .session_view
+        .view.session_view
         .camera
         .native_camera
         .set_height(240., 50., 500.);
     source
-        .session_view
+        .view.session_view
         .camera
         .native_camera
         .set_adjustment_enabled(true);
@@ -123,7 +123,7 @@ fn plain_world_snapshot_resumes_actual_headless_camera_owner_without_native_reco
     .map(Point::from_world);
     let mut motion = WaypointMotion::along_chain(
         &points,
-        Point::from_world(source.session_view.target),
+        Point::from_world(source.view.session_view.target),
         0.35,
         13.,
         23.,
@@ -141,18 +141,18 @@ fn plain_world_snapshot_resumes_actual_headless_camera_owner_without_native_reco
     let mut admission_speed = source.visual_speed_multiplier();
     motion.final_time_multiplier(2, &mut admission_speed);
     source
-        .session_view
+        .view.session_view
         .install_motion(motion, false, &mut admission_speed, false);
     // Deferred path admission does not change the receiving multiplier. Its
     // original integer ramp is applied by the actual admitted view operation.
     assert_eq!(admission_speed, source.visual_speed_multiplier());
-    source.session_view.scripted.script_camera_freeze_time = true;
+    source.view.session_view.scripted.script_camera_freeze_time = true;
     for _ in 0..7 {
         source.headless_camera_view_offer(33).unwrap();
     }
-    assert!(source.session_view.scripted.motion.active);
+    assert!(source.view.session_view.scripted.motion.active);
     let mut peer = GameLogic::new();
-    peer.session_view.target = Vec3::splat(900.);
+    peer.view.session_view.target = Vec3::splat(900.);
     peer.install_script_camera_path_for_test();
     let peer_before = peer.capture_camera_continuation().unwrap();
     let builder = crate::save_load::SnapshotBuilder::new();
@@ -174,29 +174,29 @@ fn plain_world_snapshot_resumes_actual_headless_camera_owner_without_native_reco
         source.capture_camera_continuation().unwrap()
     );
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
-    let mut observed_segment_arrival = source.session_view.scripted.path_arrived;
+    let mut observed_segment_arrival = source.view.session_view.scripted.path_arrived;
     for _ in 0..65 {
         source.headless_camera_view_offer(33).unwrap();
         peer.headless_camera_view_offer(17).unwrap();
         receiving.headless_camera_view_offer(33).unwrap();
-        observed_segment_arrival |= receiving.session_view.scripted.path_arrived;
+        observed_segment_arrival |= receiving.view.session_view.scripted.path_arrived;
         assert_eq!(
             receiving.capture_camera_continuation().unwrap(),
             source.capture_camera_continuation().unwrap()
         );
     }
-    assert!(!receiving.session_view.scripted.motion.active);
+    assert!(!receiving.view.session_view.scripted.motion.active);
     assert!(
         observed_segment_arrival,
         "source segment crossing must publish arrival"
     );
     // CPP moveAlongWaypointPath3084–3087 clears this observation on the
     // following terminal offer; it is not a latched final-completion flag.
-    assert!(!receiving.session_view.scripted.path_arrived);
-    assert_eq!(receiving.session_view.target, Vec3::new(240., 0., 80.));
+    assert!(!receiving.view.session_view.scripted.path_arrived);
+    assert_eq!(receiving.view.session_view.target, Vec3::new(240., 0., 80.));
     assert_eq!(
         receiving
-            .session_view
+            .view.session_view
             .camera
             .native_camera
             .basis_pitch_degrees(),
@@ -204,14 +204,14 @@ fn plain_world_snapshot_resumes_actual_headless_camera_owner_without_native_reco
     );
     assert_eq!(
         receiving
-            .session_view
+            .view.session_view
             .camera
             .native_camera
             .basis_yaw_degrees(),
         17.
     );
-    assert_eq!(receiving.session_view.camera.native_camera.desired(), 240.);
-    assert!(!receiving.session_view.scripted.script_camera_freeze_time);
+    assert_eq!(receiving.view.session_view.camera.native_camera.desired(), 240.);
+    assert!(!receiving.view.session_view.scripted.script_camera_freeze_time);
     assert_eq!(receiving.visual_speed_multiplier(), 2.);
 }
 
@@ -219,7 +219,7 @@ fn plain_world_snapshot_resumes_actual_headless_camera_owner_without_native_reco
 fn native_scalar_time_preflight_rejects_conflicting_logic_before_admission() {
     let (source, mut native) = pair();
     let before = source.capture_camera_continuation().unwrap();
-    native.1.rotation_timing = source.session_view.camera.rotation;
+    native.1.rotation_timing = source.view.session_view.camera.rotation;
     native.validate_logic_continuation(&logic(&source)).unwrap();
     native.1.rotation_timing.time.end = 5;
     assert!(

@@ -4,7 +4,7 @@ use super::*;
 
 impl GameLogic {
     pub fn transfer_script_object_name(&mut self, from_id: ObjectId, to_id: ObjectId) -> bool {
-        let Some(name) = self.objects.get(&from_id).map(|object| object.name.clone()) else {
+        let Some(name) = self.objects.get(&from_id).map(|object| object.identity.name.clone()) else {
             return false;
         };
         self.transfer_receiving_script_name(&name, to_id)
@@ -22,7 +22,7 @@ impl GameLogic {
             return false;
         };
         self.partition_manager.reveal_map_for_player(
-            &mut crate::lock_or_recover(self.world_services.shroud()),
+            &mut crate::lock_or_recover(self.services.world_services.shroud()),
             player_id,
         );
         true
@@ -50,8 +50,8 @@ impl GameLogic {
         let mut n = 0usize;
         for id in ids {
             if let Some(o) = self.objects.get_mut(&id) {
-                let max = o.health.maximum;
-                if o.health.current < max {
+                let max = o.active_body_ledger.health.maximum;
+                if o.active_body_ledger.health.current < max {
                     Self::write_object_health_authority_aware(o, max, &mut self.feedback.health_events);
                     n += 1;
                 }
@@ -101,11 +101,11 @@ impl GameLogic {
         if unit_type.is_empty() {
             return None;
         }
-        let template_exists = if self.object_content.receiving_module_content.is_some() {
+        let template_exists = if self.definitions.object_content.receiving_module_content.is_some() {
             self.ensure_host_spawn_template(unit_type)
-        } else if self.templates.contains_key(unit_type)
+        } else if self.definitions.templates.contains_key(unit_type)
             || self
-                .templates
+                .definitions.templates
                 .keys()
                 .any(|name| name.eq_ignore_ascii_case(unit_type))
         {
@@ -158,7 +158,7 @@ impl GameLogic {
         let Some(crate_obj) = self.objects.get(&crate_id) else {
             return false;
         };
-        crate_obj.target == Some(picker_id)
+        crate_obj.targeting.target == Some(picker_id)
     }
 
     /// Retail zero-range `VeterancyCrateCollide::executeCrateBehavior`.
@@ -169,8 +169,8 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         if !self.objects.get(&pilot_id).is_some_and(|pilot| {
-            pilot.target == Some(vehicle_id)
-                && pilot.thing().template.veterancy_crate_collide.is_some()
+            pilot.targeting.target == Some(vehicle_id)
+                && pilot.thing().template.destruction.veterancy_crate_collide.is_some()
                 && pilot.has_ai_update_interface()
         }) {
             return Ok(false);
@@ -180,13 +180,13 @@ impl GameLogic {
         };
 
         let pilot_birth =
-            std::sync::Arc::downgrade(&self.objects[&pilot_id].visual_draw_identity_token);
+            std::sync::Arc::downgrade(&self.objects[&pilot_id].display.visual_draw_identity_token);
         let vehicle = &self.objects[&vehicle_id];
-        let vehicle_birth = std::sync::Arc::downgrade(&vehicle.visual_draw_identity_token);
-        let current_rank = crate::game_logic::host_usa_pilot::veterancy_rank(vehicle.experience.level);
-        let thresholds = vehicle.get_template().veterancy_xp_thresholds;
+        let vehicle_birth = std::sync::Arc::downgrade(&vehicle.display.visual_draw_identity_token);
+        let current_rank = crate::game_logic::host_usa_pilot::veterancy_rank(vehicle.veterancy.experience.level);
+        let thresholds = vehicle.get_template().veterancy.veterancy_xp_thresholds;
         let next_rank = usize::from(current_rank + levels).min(thresholds.len());
-        let needed = thresholds[next_rank - 1] - vehicle.experience.current;
+        let needed = thresholds[next_rank - 1] - vehicle.veterancy.experience.current;
 
         // ExperienceTracker::gainExpForLevel(levels, !isPilot) commits
         // only the XP needed for the final rank, then runs one transition.
@@ -250,7 +250,7 @@ impl GameLogic {
                 .collect()
         };
         let mut n = 0usize;
-        let health_bonus = self.combat_rules.veterancy_health_bonus;
+        let health_bonus = self.rules.combat_rules.veterancy_health_bonus;
         for tid in targets {
             let gained = self
                 .with_object_veterancy_feedback_and_locomotors(
@@ -291,7 +291,7 @@ impl GameLogic {
             return ("none", 0);
         };
         // Armor salvager path (no percent).
-        if picker.is_kind_of(KindOf::ArmorSalvager) && picker.upgrades.armor_crate_upgrade < 2 {
+        if picker.is_kind_of(KindOf::ArmorSalvager) && picker.armament.upgrades.armor_crate_upgrade < 2 {
             picker.apply_salvage_armor_upgrade();
             return ("armor", 0);
         }
@@ -301,26 +301,26 @@ impl GameLogic {
             let passed = if SALVAGE_WEAPON_CHANCE >= 1.0 - f32::EPSILON {
                 true
             } else {
-                self.logic_random.next_real(0.0, 1.0) < SALVAGE_WEAPON_CHANCE
+                self.timing.logic_random.next_real(0.0, 1.0) < SALVAGE_WEAPON_CHANCE
             };
             if passed {
-                picker.apply_salvage_weapon_upgrade(self.frame);
+                picker.apply_salvage_weapon_upgrade(self.timing.frame);
                 return ("weapon", 0);
             }
         }
         // C++ SalvageCrateCollide::eligibleForLevel: not HEROIC and isTrainable.
         // Untrainable pickers fall through to doMoney instead of burning the crate.
         let can_level =
-            picker.is_trainable() && !matches!(picker.experience.level, VeterancyLevel::Heroic);
+            picker.is_trainable() && !matches!(picker.veterancy.experience.level, VeterancyLevel::Heroic);
         if can_level {
             // C++ testLevelChance: same 100% no-draw rule.
             let passed = if SALVAGE_LEVEL_CHANCE >= 1.0 - f32::EPSILON {
                 true
             } else {
-                self.logic_random.next_real(0.0, 1.0) < SALVAGE_LEVEL_CHANCE
+                self.timing.logic_random.next_real(0.0, 1.0) < SALVAGE_LEVEL_CHANCE
             };
             if passed {
-                let health_bonus = self.combat_rules.veterancy_health_bonus;
+                let health_bonus = self.rules.combat_rules.veterancy_health_bonus;
                 self.with_object_veterancy_feedback_and_locomotors(
                     picker_id,
                     |picker, audio, feedback, locomotors| {
@@ -340,7 +340,7 @@ impl GameLogic {
         let money = if money_provided > 0 {
             money_provided
         } else {
-            crate::game_logic::host_create_crate_die::salvage_money_draw(&self.logic_random)
+            crate::game_logic::host_create_crate_die::salvage_money_draw(&self.timing.logic_random)
         };
         ("money", money)
     }
@@ -388,7 +388,7 @@ impl GameLogic {
         let victim_vet = self
             .objects
             .get(&victim_id)
-            .map(|v| format!("{:?}", v.experience.level));
+            .map(|v| format!("{:?}", v.veterancy.experience.level));
         let killer_kind_names: Vec<String> = killer_id
             .and_then(|kid| self.objects.get(&kid))
             .map(|k| {
@@ -404,13 +404,13 @@ impl GameLogic {
         let killer_sciences: Vec<String> = killer_id
             .and_then(|kid| self.objects.get(&kid).and_then(|k| k.owner_player_id))
             .and_then(|pid| {
-                self.players
+                self.roster.players
                     .get(&pid)
                     .map(|p| p.unlocked_sciences.iter().cloned().collect())
             })
             .unwrap_or_default();
         let victim_owner = self.objects.get(&victim_id).and_then(|v| v.owner_player_id);
-        let rng = self.logic_random.clone();
+        let rng = self.timing.logic_random.clone();
         let mut spawned = 0usize;
         for (i, name) in crate_data.iter().enumerate() {
             let gates = crate::game_logic::host_create_crate_die::CrateDieGates {
@@ -419,7 +419,7 @@ impl GameLogic {
                 killer_sciences: &killer_sciences,
             };
             let request = {
-                let gameplay = self.world_services.common().ini.gameplay_defs.read();
+                let gameplay = self.services.world_services.common().ini.gameplay_defs.read();
                 let definitions = &gameplay.crate_system;
                 crate::game_logic::host_create_crate_die::try_roll_crate_spawn_gated(
                     &definitions,
@@ -440,12 +440,12 @@ impl GameLogic {
                 victim_pos.z + ang.p_sin() * 5.0,
             );
             // Ensure template exists.
-            if !self.templates.contains_key(&req.object_name) {
+            if !self.definitions.templates.contains_key(&req.object_name) {
                 let mut t = ThingTemplate::new(&req.object_name);
                 t.add_kind_of(crate::game_logic::KindOf::Crate);
                 // Crates are non-combat pickups.
-                self.templates.insert(req.object_name.clone(), t);
-            } else if let Some(existing) = self.templates.get_mut(&req.object_name) {
+                self.definitions.templates.insert(req.object_name.clone(), t);
+            } else if let Some(existing) = self.definitions.templates.get_mut(&req.object_name) {
                 existing.add_kind_of(crate::game_logic::KindOf::Crate);
             }
             let crate_team = if req.owned_by_maker {
@@ -466,7 +466,7 @@ impl GameLogic {
             // one GameLogicRandomValueReal(0, 2*PI) per successfully spawned
             // crate, before the decal/layer presentation setup.
             let orientation =
-                self.logic_random.next_real(0.0, 2.0 * std::f32::consts::PI);
+                self.timing.logic_random.next_real(0.0, 2.0 * std::f32::consts::PI);
             if let Some(crate_obj) = self.objects.get_mut(&crate_id) {
                 crate_obj.set_orientation_with_partition_owner(
                     orientation,
@@ -483,26 +483,26 @@ impl GameLogic {
             }
 
             if req.is_shroud_crate {
-                self.income.host_money_crates.register_shroud_crate(crate_id);
+                self.economy.income.host_money_crates.register_shroud_crate(crate_id);
             } else if req.is_heal_crate {
-                self.income.host_money_crates.register_heal_crate(crate_id);
+                self.economy.income.host_money_crates.register_heal_crate(crate_id);
             } else if req.is_unit_crate {
-                self.income.host_money_crates.register_unit_crate(
+                self.economy.income.host_money_crates.register_unit_crate(
                     crate_id,
                     &req.unit_crate_type,
                     req.unit_crate_count,
                 );
             } else if req.is_veterancy {
-                self.income.host_money_crates.register_level_up_crate(
+                self.economy.income.host_money_crates.register_level_up_crate(
                     crate_id,
                     req.veterancy_effect_range,
                     req.veterancy_levels,
                 );
             } else if req.object_name.eq_ignore_ascii_case("SalvageCrate") {
-                self.income.host_money_crates
+                self.economy.income.host_money_crates
                     .register_salvage_crate(crate_id, req.money_provided);
             } else {
-                self.income.host_money_crates.register(
+                self.economy.income.host_money_crates.register(
                     crate_id,
                     req.money_provided,
                     req.building_pickup,
@@ -511,7 +511,7 @@ impl GameLogic {
             }
             let gates =
                 crate::game_logic::host_money_crate::crate_collision_gates(&req.object_name);
-            self.income.host_money_crates.apply_crate_collide_gates(crate_id, gates);
+            self.economy.income.host_money_crates.apply_crate_collide_gates(crate_id, gates);
             if let Some(kid) = killer_id {
                 let _ = self.notify_computer_killer_of_crate(kid, crate_id);
             }
@@ -530,7 +530,7 @@ impl GameLogic {
         };
         // Computer = non-local player.
         let is_computer = self
-            .players
+            .roster.players
             .values()
             .find(|p| p.team == killer_team)
             .map(|p| !self.is_local_player(p.id))

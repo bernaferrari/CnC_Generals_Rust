@@ -36,7 +36,7 @@ fn template(
     let mut template = ThingTemplate::new(name);
     template.set_health(health);
     template.set_cost(supplies, 0);
-    template.build_time = build_time;
+    template.construction.build_time = build_time;
     for kind in kind_of {
         template.add_kind_of(*kind);
     }
@@ -161,13 +161,13 @@ fn install_smoke_templates(game_logic: &mut GameLogic) -> TempDir {
 
     for template in templates {
         let admitted = game_logic
-            .templates
+            .definitions.templates
             .get_mut(&template.name)
             .unwrap_or_else(|| panic!("smoke template {} should be admitted", template.name));
         admitted.kind_of = template.kind_of;
-        admitted.max_health = template.max_health;
-        admitted.build_cost = template.build_cost;
-        admitted.build_time = template.build_time;
+        admitted.body.max_health = template.body.max_health;
+        admitted.construction.build_cost = template.construction.build_cost;
+        admitted.construction.build_time = template.construction.build_time;
         if template.name == "SmokeRanger" {
             admitted.set_primary_weapon(smoke_ranger_weapon());
         }
@@ -226,7 +226,7 @@ fn assert_ranger_admission(game_logic: &GameLogic, ranger_id: ObjectId) {
         .expect("produced ranger exists");
     assert_eq!(ranger.owner_player_id, Some(0));
     assert_eq!(ranger.weapon_name_for_slot(0), Some("SmokeRangerGun"));
-    let weapon = ranger.weapon.as_ref().expect("authored weapon is admitted");
+    let weapon = ranger.armament.weapon.as_ref().expect("authored weapon is admitted");
     // Whatever its clock went through in the barracks, he comes out able to fire.
     assert!(weapon.next_fire_frame <= game_logic.get_frame());
     let expected = Weapon {
@@ -245,8 +245,8 @@ fn assert_ranger_admission(game_logic: &GameLogic, ranger_id: ObjectId) {
         game_logic.get_frame().wrapping_sub(1),
         "the authored zero-delay deadline is the processed installation frame"
     );
-    assert_eq!(ranger.health.current, 120.0);
-    assert_eq!(ranger.firing.fire_intent_count, 0);
+    assert_eq!(ranger.active_body_ledger.health.current, 120.0);
+    assert_eq!(ranger.armament.firing.fire_intent_count, 0);
     assert_eq!(ranger.weapon_discharge_marker().sequence, 0);
 }
 
@@ -280,7 +280,7 @@ fn assert_fresh_smoke_discharge(
         .expect("shooter remains admitted");
     let marker = ranger.weapon_discharge_marker();
     assert!(
-        ranger.firing.fire_intent_count > prior_shots,
+        ranger.armament.firing.fire_intent_count > prior_shots,
         "command window must produce a fresh shot"
     );
     assert!(
@@ -294,8 +294,8 @@ fn assert_fresh_smoke_discharge(
         ranger.team,
         marker.logic_frame,
         game_logic.get_frame(),
-        ranger.firing.fire_intent_count,
-        game_logic.get_object(target).unwrap().health.current,
+        ranger.armament.firing.fire_intent_count,
+        game_logic.get_object(target).unwrap().active_body_ledger.health.current,
     );
 }
 
@@ -384,7 +384,7 @@ fn run_basic_faction_flow(human_team: Team) {
         game_logic
             .get_object(enemy_command_center)
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current,
         2000.0
     );
@@ -404,7 +404,7 @@ fn run_basic_faction_flow(human_team: Team) {
     let barracks_pending = game_logic
         .get_objects()
         .registered_values()
-        .any(|o| o.template_name == "SmokeBarracks");
+        .any(|o| o.identity.template_name == "SmokeBarracks");
     assert!(
         barracks_pending,
         "DozerConstruct must place SmokeBarracks under construction"
@@ -420,7 +420,7 @@ fn run_basic_faction_flow(human_team: Team) {
             .get_objects()
             .registered_values()
             .any(|object| {
-                object.template_name == "SmokeBarracks"
+                object.identity.template_name == "SmokeBarracks"
                     && object.team == human_team
                     && object.is_constructed()
             })),
@@ -432,7 +432,7 @@ fn run_basic_faction_flow(human_team: Team) {
         .get_objects()
         .registered_values()
         .find(|object| {
-            object.template_name == "SmokeBarracks"
+            object.identity.template_name == "SmokeBarracks"
                 && object.team == human_team
                 && object.is_constructed()
         })
@@ -463,7 +463,7 @@ fn run_basic_faction_flow(human_team: Team) {
         "{} worker should accept gather commands from player slot 0",
         human_team.get_name()
     );
-    assert_eq!(dozer_state.target, Some(supply_dock));
+    assert_eq!(dozer_state.targeting.target, Some(supply_dock));
 
     game_logic.queue_command(command(
         11,
@@ -479,7 +479,7 @@ fn run_basic_faction_flow(human_team: Team) {
             .get_objects()
             .registered_values()
             .any(
-                |object| object.template_name == "SmokeRanger" && object.team == human_team
+                |object| object.identity.template_name == "SmokeRanger" && object.team == human_team
             )),
         "{} infantry should finish production",
         human_team.get_name()
@@ -488,7 +488,7 @@ fn run_basic_faction_flow(human_team: Team) {
     let ranger_id = game_logic
         .get_objects()
         .registered_values()
-        .find(|object| object.template_name == "SmokeRanger" && object.team == human_team)
+        .find(|object| object.identity.template_name == "SmokeRanger" && object.team == human_team)
         .map(|object| object.id)
         .expect("barracks production should spawn faction-owned infantry");
     assert_ranger_admission(&game_logic, ranger_id);
@@ -522,12 +522,12 @@ fn run_basic_faction_flow(human_team: Team) {
     assert_smoke_attack_legal(&game_logic, ranger_id, enemy_command_center);
     let first_processed_frame = game_logic.get_frame();
     let ranger_before = game_logic.get_object(ranger_id).unwrap();
-    let prior_shots = ranger_before.firing.fire_intent_count;
+    let prior_shots = ranger_before.armament.firing.fire_intent_count;
     let prior_sequence = ranger_before.weapon_discharge_marker().sequence;
     let enemy_health_before = game_logic
         .get_object(enemy_command_center)
         .expect("enemy command center should exist")
-        .health
+        .active_body_ledger.health
         .current;
     game_logic.queue_command(command(
         12,
@@ -540,7 +540,7 @@ fn run_basic_faction_flow(human_team: Team) {
     assert!(
         run_until(&mut game_logic, 180, |g| {
             g.get_object(enemy_command_center)
-                .map(|o| o.health.current < enemy_health_before)
+                .map(|o| o.active_body_ledger.health.current < enemy_health_before)
                 .unwrap_or(false)
         }),
         "{} infantry should damage the enemy command center",
@@ -635,7 +635,7 @@ fn mini_skirmish_playable_flow_smoke() {
         game_logic
             .get_object(enemy_command_center)
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current,
         2000.0
     );
@@ -661,13 +661,13 @@ fn mini_skirmish_playable_flow_smoke() {
         .get_objects()
         .registered_values()
         .any(
-            |object| object.template_name == "SmokeBarracks" && object.is_constructed()
+            |object| object.identity.template_name == "SmokeBarracks" && object.is_constructed()
         )));
 
     let barracks = game_logic
         .get_objects()
         .registered_values()
-        .find(|object| object.template_name == "SmokeBarracks")
+        .find(|object| object.identity.template_name == "SmokeBarracks")
         .expect("dozer construct command should create barracks");
     assert!(barracks.is_constructed());
     let barracks_id = barracks.id;
@@ -695,13 +695,13 @@ fn mini_skirmish_playable_flow_smoke() {
         .get_objects()
         .registered_values()
         .any(
-            |object| object.template_name == "SmokeRanger" && object.team == Team::USA
+            |object| object.identity.template_name == "SmokeRanger" && object.team == Team::USA
         )));
 
     let ranger_id = game_logic
         .get_objects()
         .registered_values()
-        .find(|object| object.template_name == "SmokeRanger" && object.team == Team::USA)
+        .find(|object| object.identity.template_name == "SmokeRanger" && object.team == Team::USA)
         .map(|object| object.id)
         .expect("barracks production should spawn a ranger");
     assert_ranger_admission(&game_logic, ranger_id);
@@ -760,7 +760,7 @@ fn mini_skirmish_playable_flow_smoke() {
         .get_object(dozer)
         .expect("dozer should exist after gather command");
     assert_eq!(dozer_state.ai_state(), AIState::Gathering);
-    assert_eq!(dozer_state.target, Some(supply_dock));
+    assert_eq!(dozer_state.targeting.target, Some(supply_dock));
 
     assert!(game_logic.is_special_power_ready_for(command_center, &SpecialPowerType::RadarScan));
     game_logic.queue_command(command(
@@ -790,7 +790,7 @@ fn mini_skirmish_playable_flow_smoke() {
         "radar scan must activate through the command"
     );
     assert_eq!(command_center_state.ai_state(), AIState::SpecialAbility);
-    assert!(!command_center_state.powers.special_power_ready);
+    assert!(!command_center_state.abilities.powers.special_power_ready);
 
     let save_dir = TempDir::new().expect("smoke save temp dir should be created");
     let mut save_manager = SaveFileManager::with_save_directory(save_dir.path());
@@ -837,20 +837,20 @@ fn mini_skirmish_playable_flow_smoke() {
         .get_object(command_center)
         .expect("loaded command center should exist");
     assert_eq!(loaded_command_center.ai_state(), AIState::SpecialAbility);
-    assert!(!loaded_command_center.powers.special_power_ready);
-    assert!(loaded_command_center.powers.special_power_cooldown_remaining > 0.0);
+    assert!(!loaded_command_center.abilities.powers.special_power_ready);
+    assert!(loaded_command_center.abilities.powers.special_power_cooldown_remaining > 0.0);
     assert_eq!(
         loaded_game_logic
             .get_object(dozer)
             .expect("loaded dozer should exist")
-            .target,
+            .targeting.target,
         Some(supply_dock)
     );
     assert!(
         loaded_game_logic
             .get_object(ranger_id)
             .expect("loaded ranger should exist")
-            .weapon
+            .armament.weapon
             .is_some()
     );
 
@@ -863,12 +863,12 @@ fn mini_skirmish_playable_flow_smoke() {
     assert_smoke_attack_legal(&game_logic, ranger_id, enemy_command_center);
     let first_processed_frame = game_logic.get_frame();
     let ranger_before = game_logic.get_object(ranger_id).unwrap();
-    let prior_shots = ranger_before.firing.fire_intent_count;
+    let prior_shots = ranger_before.armament.firing.fire_intent_count;
     let prior_sequence = ranger_before.weapon_discharge_marker().sequence;
     let enemy_health_before = game_logic
         .get_object(enemy_command_center)
         .expect("enemy command center should exist")
-        .health
+        .active_body_ledger.health
         .current;
 
     game_logic.queue_command(command(
@@ -882,7 +882,7 @@ fn mini_skirmish_playable_flow_smoke() {
     assert!(
         run_until(&mut game_logic, 120, |g| {
             g.get_object(enemy_command_center)
-                .map(|o| o.health.current < enemy_health_before)
+                .map(|o| o.active_body_ledger.health.current < enemy_health_before)
                 .unwrap_or(false)
         }),
         "post-load ranger attack should damage enemy CC"
@@ -978,7 +978,7 @@ fn dozer_construct_places_barracks_under_construction() {
         game_logic
             .get_objects()
             .registered_values()
-            .any(|o| o.template_name == "SmokeBarracks"),
+            .any(|o| o.identity.template_name == "SmokeBarracks"),
         "barracks must exist after DozerConstruct; supplies={}",
         game_logic
             .get_player(0)
@@ -988,23 +988,23 @@ fn dozer_construct_places_barracks_under_construction() {
     let barracks_id = game_logic
         .get_objects()
         .registered_values()
-        .find(|o| o.template_name == "SmokeBarracks")
+        .find(|o| o.identity.template_name == "SmokeBarracks")
         .map(|o| o.id)
         .expect("placed barracks id");
     assert_eq!(
-        game_logic.get_object(dozer).unwrap().dozer_tasks.requests[0].target,
+        game_logic.get_object(dozer).unwrap().work.dozer_tasks.requests[0].target,
         Some(barracks_id),
         "DozerConstruct queues the admitted scaffold"
     );
     assert!(
         run_until(&mut game_logic, 10, |world| world
             .get_object(dozer)
-            .is_some_and(|object| object.target == Some(barracks_id))),
+            .is_some_and(|object| object.targeting.target == Some(barracks_id))),
         "dozer must enter its queued construction task"
     );
     let dozer_state = game_logic.get_object(dozer).expect("dozer after construct");
     assert_eq!(
-        dozer_state.target,
+        dozer_state.targeting.target,
         Some(barracks_id),
         "DozerConstruct must retain the placed structure as its order target"
     );
@@ -1013,16 +1013,16 @@ fn dozer_construct_places_barracks_under_construction() {
         run_until(&mut game_logic, 90, |world| {
             world
                 .get_object(dozer)
-                .is_some_and(|object| object.dozer_tasks.current == DozerTask::Build)
+                .is_some_and(|object| object.work.dozer_tasks.current == DozerTask::Build)
                 && world
                     .get_object(barracks_id)
-                    .is_some_and(|site| site.construction.percent > 0.0)
+                    .is_some_and(|site| site.work.construction.percent > 0.0)
         }),
         "dozer must enter its build task and advance the scaffold"
     );
     let dozer_state = game_logic.get_object(dozer).expect("dozer after approach");
     assert_eq!(
-        dozer_state.dozer_tasks.current,
+        dozer_state.work.dozer_tasks.current,
         DozerTask::Build,
         "DozerConstruct must enter the owned build task"
     );

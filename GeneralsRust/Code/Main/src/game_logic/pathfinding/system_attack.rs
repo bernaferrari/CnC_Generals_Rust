@@ -198,7 +198,7 @@ impl PathfindingSystem {
         let victim_cell = self.grid.world_to_grid(victim);
         let surfaces = mover
             .and_then(|id| objects.lookup(&id))
-            .map(|o| o.locomotor.locomotor_surfaces)
+            .map(|o| o.motion.locomotor.locomotor_surfaces)
             .filter(|&s| s != 0)
             .unwrap_or(SURFACE_GROUND);
         let crusher_level = if is_crusher {
@@ -215,7 +215,7 @@ impl PathfindingSystem {
         // toward a nearby target, reversing course on the next path request.
         let target = victim_id.and_then(|id| objects.lookup(&id));
         let goal_window = attacker.and_then(|unit| {
-            let weapon = unit.weapon_slot(unit.selected_weapon_slot()?)?;
+            let weapon = unit.armament.slot(unit.armament.selected_slot()?)?;
             Some((
                 weapon.min_range,
                 unit.geometry_info().bounding_circle_radius(),
@@ -630,7 +630,7 @@ impl PathfindingSystem {
         let r = if geom.authored {
             geom.bounding_circle_radius()
         } else {
-            obj.selection_radius.max(0.0)
+            obj.display.selection_radius.max(0.0)
         };
         Some(r + 2.0 * 10.0)
     }
@@ -750,7 +750,7 @@ impl PathfindingSystem {
         seeker: Option<ObjectId>,
     ) -> Option<ObjectId> {
         let obj = seeker.and_then(|id| objects.lookup(&id))?;
-        let ai = obj.chinook_ai.as_ref()?;
+        let ai = obj.aircraft.chinook_ai.as_ref()?;
         use generals_sim::chinook::ChinookAiState;
         if matches!(
             ai.state,

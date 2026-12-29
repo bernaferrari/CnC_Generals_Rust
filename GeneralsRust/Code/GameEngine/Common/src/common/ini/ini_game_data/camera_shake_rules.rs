@@ -20,14 +20,14 @@ impl Default for CameraShakeRules {
 impl CameraShakeRules {
     pub fn from_global_data(data: &runtime_global_data::GlobalData) -> Self {
         Self {
-            shake_subtle_intensity: data.shake_subtle_intensity,
-            shake_normal_intensity: data.shake_normal_intensity,
-            shake_strong_intensity: data.shake_strong_intensity,
-            shake_severe_intensity: data.shake_severe_intensity,
-            shake_cine_extreme_intensity: data.shake_cine_extreme_intensity,
-            shake_cine_insane_intensity: data.shake_cine_insane_intensity,
-            max_shake_intensity: data.max_shake_intensity,
-            max_shake_range: data.max_shake_range,
+            shake_subtle_intensity: data.shake.shake_subtle_intensity,
+            shake_normal_intensity: data.shake.shake_normal_intensity,
+            shake_strong_intensity: data.shake.shake_strong_intensity,
+            shake_severe_intensity: data.shake.shake_severe_intensity,
+            shake_cine_extreme_intensity: data.shake.shake_cine_extreme_intensity,
+            shake_cine_insane_intensity: data.shake.shake_cine_insane_intensity,
+            max_shake_intensity: data.shake.max_shake_intensity,
+            max_shake_range: data.shake.max_shake_range,
         }
     }
     pub fn validate(self) -> Result<Self, String> {
@@ -54,14 +54,14 @@ impl CameraShakeRules {
     /// are discarded, and no global configuration owner is published.
     pub fn overlay_ini_text(self, contents: &str) -> Result<Self, String> {
         let mut draft = GlobalData::new();
-        draft.shake_subtle_intensity = self.shake_subtle_intensity;
-        draft.shake_normal_intensity = self.shake_normal_intensity;
-        draft.shake_strong_intensity = self.shake_strong_intensity;
-        draft.shake_severe_intensity = self.shake_severe_intensity;
-        draft.shake_cine_extreme_intensity = self.shake_cine_extreme_intensity;
-        draft.shake_cine_insane_intensity = self.shake_cine_insane_intensity;
-        draft.max_shake_intensity = self.max_shake_intensity;
-        draft.max_shake_range = self.max_shake_range;
+        draft.shake.shake_subtle_intensity = self.shake_subtle_intensity;
+        draft.shake.shake_normal_intensity = self.shake_normal_intensity;
+        draft.shake.shake_strong_intensity = self.shake_strong_intensity;
+        draft.shake.shake_severe_intensity = self.shake_severe_intensity;
+        draft.shake.shake_cine_extreme_intensity = self.shake_cine_extreme_intensity;
+        draft.shake.shake_cine_insane_intensity = self.shake_cine_insane_intensity;
+        draft.shake.max_shake_intensity = self.max_shake_intensity;
+        draft.shake.max_shake_range = self.max_shake_range;
         let mut ini = INI::new();
         ini.with_inline_source(contents, |ini| {
             loop {
@@ -80,14 +80,14 @@ impl CameraShakeRules {
         })
         .map_err(|error| error.to_string())?;
         Self {
-            shake_subtle_intensity: draft.shake_subtle_intensity,
-            shake_normal_intensity: draft.shake_normal_intensity,
-            shake_strong_intensity: draft.shake_strong_intensity,
-            shake_severe_intensity: draft.shake_severe_intensity,
-            shake_cine_extreme_intensity: draft.shake_cine_extreme_intensity,
-            shake_cine_insane_intensity: draft.shake_cine_insane_intensity,
-            max_shake_intensity: draft.max_shake_intensity,
-            max_shake_range: draft.max_shake_range,
+            shake_subtle_intensity: draft.shake.shake_subtle_intensity,
+            shake_normal_intensity: draft.shake.shake_normal_intensity,
+            shake_strong_intensity: draft.shake.shake_strong_intensity,
+            shake_severe_intensity: draft.shake.shake_severe_intensity,
+            shake_cine_extreme_intensity: draft.shake.shake_cine_extreme_intensity,
+            shake_cine_insane_intensity: draft.shake.shake_cine_insane_intensity,
+            max_shake_intensity: draft.shake.max_shake_intensity,
+            max_shake_range: draft.shake.max_shake_range,
         }
         .validate()
     }

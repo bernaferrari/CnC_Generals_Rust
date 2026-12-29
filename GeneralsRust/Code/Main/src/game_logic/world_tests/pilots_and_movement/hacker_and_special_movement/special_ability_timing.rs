@@ -34,7 +34,7 @@ fn ability_diplomacy_snipe_resolves_against_same_faction_enemy() {
     world.process_commands();
     assert!(world.pending_special_ability(actor).is_some());
     assert!(world.pending_special_ability(escort).is_none());
-    assert_eq!(world.host_object(escort).unwrap().target, None);
+    assert_eq!(world.host_object(escort).unwrap().targeting.target, None);
     world
         .update_support_states(&[actor], LOGIC_FRAME_TIMESTEP)
         .unwrap();
@@ -42,7 +42,7 @@ fn ability_diplomacy_snipe_resolves_against_same_faction_enemy() {
     // An upgraded weapon can take the shot from here. Both the approach
     // and completion must use its current reach.
     let sniper = world.host_object_mut(actor).unwrap();
-    sniper.weapon_slot_mut(1).unwrap().range = 225.;
+    sniper.armament.slot_mut(1).unwrap().range = 225.;
     world
         .update_support_states(&[actor], LOGIC_FRAME_TIMESTEP)
         .unwrap();
@@ -71,7 +71,7 @@ fn ability_diplomacy_aborts_approach_when_target_becomes_an_ally() {
         .create_object_for_player("TestInfantry", 1, Vec3::new(370.0, 0.0, 30.0))
         .unwrap();
     for power in ["SpecialAbilityColonelBurtonTimedCharges", "SpecialAbilityColonelBurtonRemoteCharges"] {
-        world.templates.get_mut("TestInfantry").unwrap().charge_plant_abilities.push(
+        world.definitions.templates.get_mut("TestInfantry").unwrap().powers.charge_plant_abilities.push(
             crate::game_logic::ChargePlantAbilityMetadata {
                 special_power_template: power.into(),
                 ..Default::default()
@@ -137,8 +137,8 @@ fn ability_diplomacy_aborts_approach_when_target_becomes_an_ally() {
         );
         let caster = world.host_object(actor).unwrap();
         assert_eq!(caster.ai_state(), AIState::Idle, "{pending:?}");
-        assert_eq!(caster.target, None);
-        assert_eq!(caster.blocking.ignored_obstacle_id, None);
+        assert_eq!(caster.targeting.target, None);
+        assert_eq!(caster.motion.blocking.ignored_obstacle_id, None);
         assert_eq!(caster.movement.target_position, None);
     }
     assert!(!world.host_object(tank).unwrap().is_unmanned());
@@ -152,8 +152,8 @@ fn special_ability_trigger_queues_ini_trigger_sound() {
     use crate::game_logic::host_hero_abilities::LOTUS_TRIGGER_SOUND;
     let mut game_logic = GameLogic::new();
     ensure_test_black_lotus_template(&mut game_logic);
-    if let Some(template) = game_logic.templates.get_mut("ChinaInfantryBlackLotus") {
-        template.leftover_sa_trigger_sound = Some(LOTUS_TRIGGER_SOUND.to_string());
+    if let Some(template) = game_logic.definitions.templates.get_mut("ChinaInfantryBlackLotus") {
+        template.powers.leftover_sa_trigger_sound = Some(LOTUS_TRIGGER_SOUND.to_string());
     }
     ensure_test_structure_template(&mut game_logic);
     ensure_ability_opponents(&mut game_logic, Team::China, Team::GLA);
@@ -183,7 +183,7 @@ fn special_ability_trigger_queues_ini_trigger_sound() {
     });
     game_logic.process_commands();
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (lotus, fixture_partition_lotus) = game_logic
             .host_object_and_partition_mut(lotus_id)
             .expect("lotus");
@@ -198,7 +198,7 @@ fn special_ability_trigger_queues_ini_trigger_sound() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        lotus.target = Some(target_id);
+        lotus.targeting.target = Some(target_id);
     }
     game_logic
         .update_ai(&[lotus_id, target_id], 1.0 / 60.0)
@@ -272,7 +272,7 @@ fn special_ability_hot_swap_aborts_in_flight_channel() {
     });
     game_logic.process_commands();
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (lotus, fixture_partition_lotus) = game_logic
             .host_object_and_partition_mut(lotus_id)
             .expect("lotus");
@@ -287,7 +287,7 @@ fn special_ability_hot_swap_aborts_in_flight_channel() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        lotus.target = Some(supply_id);
+        lotus.targeting.target = Some(supply_id);
     }
     game_logic
         .update_ai(&[lotus_id, supply_id], 1.0)
@@ -319,7 +319,7 @@ fn special_ability_hot_swap_aborts_in_flight_channel() {
         "new leftover SA must onExit the in-flight steal channel"
     );
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (lotus, fixture_partition_lotus) = game_logic
             .host_object_and_partition_mut(lotus_id)
             .expect("lotus");
@@ -334,7 +334,7 @@ fn special_ability_hot_swap_aborts_in_flight_channel() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        lotus.target = Some(tank_id);
+        lotus.targeting.target = Some(tank_id);
     }
     game_logic
         .update_ai(&[lotus_id, tank_id], 1.0)
@@ -362,7 +362,7 @@ fn burton_flips_180_after_unpack() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     burton
-        .charge_plant_abilities
+        .powers.charge_plant_abilities
         .push(ChargePlantAbilityMetadata {
             special_power_template: "SpecialAbilityColonelBurtonTimedCharges".into(),
             unpack_time_ms: 200,
@@ -377,7 +377,7 @@ fn burton_flips_180_after_unpack() {
     game_logic.admit_default_locomotors_if_unadmitted();
     burton.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryColonelBurton".into(), burton);
     let burton_id = game_logic
         .create_object(
@@ -397,14 +397,14 @@ fn burton_flips_180_after_unpack() {
         burton_id,
         crate::game_logic::PendingSpecialAbility::PlantTimedDemoCharge { target_id },
     );
-    let ai_entry_frame = game_logic.frame;
+    let ai_entry_frame = game_logic.timing.frame;
     if let Some(burton) = game_logic.host_object_mut(burton_id) {
         burton.set_ai_state(
             AIState::SpecialAbility,
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        burton.target = Some(target_id);
+        burton.targeting.target = Some(target_id);
     }
     // C++ NeedToFace precedes Unpack; the facing slice consumes a variable
     // number of ticks at the unit's turn rate, so a total-delta assert from
@@ -455,7 +455,7 @@ fn plant_start_range_requires_approach_los() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     blocked
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryColonelBurton".into(), burton);
     let burton_id = blocked
         .create_object(
@@ -467,10 +467,10 @@ fn plant_start_range_requires_approach_los() {
     let target_id = blocked
         .create_object("TestBuilding", Team::GLA, Vec3::new(80.0, 0.0, 0.0))
         .expect("bldg");
-    let ai_entry_frame = blocked.frame;
+    let ai_entry_frame = blocked.timing.frame;
     if let Some(unit) = blocked.host_object_mut(burton_id) {
         unit.set_selection_radius(80.0);
-        unit.target = Some(target_id);
+        unit.targeting.target = Some(target_id);
         unit.set_ai_state(
             AIState::SpecialAbility,
             ai_entry_frame,
@@ -504,7 +504,7 @@ fn plant_start_range_requires_approach_los() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     clear
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryColonelBurton".into(), burton);
     let burton_id = clear
         .create_object(
@@ -516,10 +516,10 @@ fn plant_start_range_requires_approach_los() {
     let target_id = clear
         .create_object("TestBuilding", Team::GLA, Vec3::new(80.0, 0.0, 0.0))
         .expect("bldg");
-    let ai_entry_frame = clear.frame;
+    let ai_entry_frame = clear.timing.frame;
     if let Some(unit) = clear.host_object_mut(burton_id) {
         unit.set_selection_radius(80.0);
-        unit.target = Some(target_id);
+        unit.targeting.target = Some(target_id);
         unit.set_ai_state(
             AIState::SpecialAbility,
             ai_entry_frame,
@@ -557,14 +557,14 @@ fn burton_and_tnt_plant_reject_bridges() {
         .add_kind_of(KindOf::Bridge)
         .add_kind_of(KindOf::Selectable)
         .set_health(2000.0);
-    game_logic.templates.insert("TestBridge".into(), bridge);
+    game_logic.definitions.templates.insert("TestBridge".into(), bridge);
     let mut burton = ThingTemplate::new("AmericaInfantryColonelBurton");
     burton
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryColonelBurton".into(), burton);
     let mut hunter = ThingTemplate::new("ChinaInfantryTankHunter");
     hunter
@@ -572,7 +572,7 @@ fn burton_and_tnt_plant_reject_bridges() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     hunter
-        .special_power_modules
+        .powers.special_power_modules
         .push(SpecialPowerModuleMetadata {
             source_index: 0,
             module_tag: None,
@@ -592,7 +592,7 @@ fn burton_and_tnt_plant_reject_bridges() {
             reference_object: None,
 });
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryTankHunter".into(), hunter);
 
     let burton_id = game_logic
@@ -658,14 +658,14 @@ fn burton_and_tnt_plant_reject_bridges() {
             target_id: bridge_id,
         },
     );
-    let ai_entry_frame = game_logic.frame;
+    let ai_entry_frame = game_logic.timing.frame;
     if let Some(burton) = game_logic.host_object_mut(burton_id) {
         burton.set_ai_state(
             AIState::SpecialAbility,
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        burton.target = Some(bridge_id);
+        burton.targeting.target = Some(bridge_id);
     }
     game_logic
         .update_ai(&[burton_id, bridge_id], 1.0 / 30.0)
@@ -681,14 +681,14 @@ fn burton_and_tnt_plant_reject_bridges() {
             target_id: bridge_id,
         },
     );
-    let ai_entry_frame = game_logic.frame;
+    let ai_entry_frame = game_logic.timing.frame;
     if let Some(hunter) = game_logic.host_object_mut(hunter_id) {
         hunter.set_ai_state(
             AIState::SpecialAbility,
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        hunter.target = Some(bridge_id);
+        hunter.targeting.target = Some(bridge_id);
     }
     game_logic
         .update_ai(&[hunter_id, bridge_id], 1.0 / 30.0)
@@ -709,13 +709,13 @@ fn tank_hunter_tnt_cooldown_uses_preparation_and_accepts_script_reset() {
     ensure_test_structure_template(&mut game_logic);
     ensure_test_player_for_team(&mut game_logic, Team::China);
     ensure_test_player_for_team(&mut game_logic, Team::GLA);
-    let mut hunter = game_logic.templates["ChinaInfantryTankHunter"].clone();
+    let mut hunter = game_logic.definitions.templates["ChinaInfantryTankHunter"].clone();
     hunter
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     hunter
-        .special_power_modules
+        .powers.special_power_modules
         .push(SpecialPowerModuleMetadata {
             source_index: 0,
             module_tag: None,
@@ -734,14 +734,14 @@ fn tank_hunter_tnt_cooldown_uses_preparation_and_accepts_script_reset() {
             cash_bounty: None,
             reference_object: None,
 });
-    hunter.charge_plant_abilities.push(crate::game_logic::ChargePlantAbilityMetadata {
+    hunter.powers.charge_plant_abilities.push(crate::game_logic::ChargePlantAbilityMetadata {
         special_power_template: "SpecialAbilityTankHunterTNTAttack".into(),
         special_object: Some("TNTStickyBomb".into()),
         max_special_objects: 2,
         ..Default::default()
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryTankHunter".into(), hunter);
     let hunter_id = game_logic
         .create_object(
@@ -801,7 +801,7 @@ fn tank_hunter_tnt_cooldown_uses_preparation_and_accepts_script_reset() {
         &["Surfaces = GROUND", "Speed = 30", "Acceleration = 100", "TurnRate = 180"],
     );
     for _ in 0..200 {
-        game_logic.frame += 1;
+        game_logic.timing.frame += 1;
         game_logic.update_ai(&[hunter_id, target_id], LOGIC_FRAME_TIMESTEP).unwrap();
         game_logic.update_movement_for_test(&[hunter_id, target_id], LOGIC_FRAME_TIMESTEP);
         if game_logic.tank_hunter_tnt_plants() == 1

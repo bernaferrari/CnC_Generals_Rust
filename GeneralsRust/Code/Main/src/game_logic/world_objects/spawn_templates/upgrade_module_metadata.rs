@@ -96,8 +96,8 @@ impl GameLogic {
         definition: &ObjectDefinition,
     ) {
         use crate::game_logic::world_objects::authored_upgrade_modules::upgrade_mux_data;
-        template.horde_update = authored_horde_update(definition);
-        template.model_condition_upgrades = definition
+        template.upgrades.horde_update = authored_horde_update(definition);
+        template.upgrades.model_condition_upgrades = definition
             .behavior_modules
             .iter()
             .filter(|module| module.class_name.eq_ignore_ascii_case("ModelConditionUpgrade"))
@@ -113,7 +113,7 @@ impl GameLogic {
                 }),
             })
             .collect();
-        template.sub_objects_upgrades = definition
+        template.upgrades.sub_objects_upgrades = definition
             .behavior_modules
             .iter()
             .filter(|module| module.class_name.eq_ignore_ascii_case("SubObjectsUpgrade"))

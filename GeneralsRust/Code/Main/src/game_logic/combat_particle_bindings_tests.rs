@@ -95,8 +95,8 @@ fn receiving_particle_actual_frames_are_observations_after_canonical_admission()
     assert!(client.is_some());
     let first = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let second = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    assert_eq!(first.particle_systems[0].client_system_id, client);
-    assert_eq!(second.particle_systems[0].client_system_id, client);
+    assert_eq!(first.effects.particle_systems[0].client_system_id, client);
+    assert_eq!(second.effects.particle_systems[0].client_system_id, client);
     assert_eq!(
         particles.active_system_count(),
         1,
@@ -109,7 +109,7 @@ fn receiving_particle_actual_frames_are_observations_after_canonical_admission()
     let new_id = world.combat_particles().get(host).unwrap().client_system_id;
     assert_ne!(new_id, client);
     // Reading the earlier same-host-ID snapshot cannot admit its old binding.
-    assert_eq!(first.particle_systems[0].client_system_id, client);
+    assert_eq!(first.effects.particle_systems[0].client_system_id, client);
     assert_eq!(
         world.combat_particles().get(host).unwrap().client_system_id,
         new_id
@@ -407,7 +407,7 @@ fn receiving_particle_wrong_owner_world_reset_rejects_before_world_mutation() {
         ObjectId(77),
         Team::USA,
     ));
-    world.frame = 123;
+    world.timing.frame = 123;
     source(world.combat_particles_mut(), "ResetGuardOwner", &mut particles);
     let before = world.combat_particles().systems_snapshot();
     let actual_id = before[0].client_system_id.unwrap();
@@ -419,7 +419,7 @@ fn receiving_particle_wrong_owner_world_reset_rejects_before_world_mutation() {
             .restore_from_snapshot(&replacement, &mut world)
             .is_err()
     );
-    assert_eq!(world.frame, 123);
+    assert_eq!(world.timing.frame, 123);
     assert!(world.host_object(ObjectId(77)).is_some());
     assert_eq!(world.combat_particles().systems_snapshot(), before);
     let reset = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| world.reset()));
@@ -427,7 +427,7 @@ fn receiving_particle_wrong_owner_world_reset_rejects_before_world_mutation() {
         reset.is_err(),
         "void compatibility reset explicitly rejects a different live owner"
     );
-    assert_eq!(world.frame, 123);
+    assert_eq!(world.timing.frame, 123);
     assert!(world.host_object(ObjectId(77)).is_some());
     assert_eq!(world.combat_particles().systems_snapshot(), before);
     assert!(
@@ -446,7 +446,7 @@ fn receiving_particle_wrong_owner_world_reset_rejects_before_world_mutation() {
             .is_destroyed()
     );
     world.reset();
-    assert_eq!(world.frame, 0);
+    assert_eq!(world.timing.frame, 0);
     assert!(world.host_object(ObjectId(77)).is_none());
 }
 

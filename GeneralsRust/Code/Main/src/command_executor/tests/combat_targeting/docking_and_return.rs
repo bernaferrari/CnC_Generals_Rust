@@ -15,22 +15,22 @@ fn dock_uses_controlling_player_for_centers_and_relationship_for_warehouses() {
         .add_kind_of(KindOf::Harvester)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("DockOwnerCollector".to_string(), collector);
 
     let mut center = ThingTemplate::new("DockOwnerCenter");
     center.add_kind_of(KindOf::Structure).set_health(1_000.0);
-    center.dock_kind = DockKind::SupplyCenter;
+    center.docking.dock_kind = DockKind::SupplyCenter;
     logic
-        .templates
+        .definitions.templates
         .insert("DockOwnerCenter".to_string(), center);
 
     let mut warehouse = ThingTemplate::new("DockOwnerWarehouse");
     warehouse.add_kind_of(KindOf::Structure).set_health(1_000.0);
-    warehouse.dock_kind = DockKind::SupplyWarehouse;
-    warehouse.dock_starting_boxes = Some(1);
+    warehouse.docking.dock_kind = DockKind::SupplyWarehouse;
+    warehouse.docking.dock_starting_boxes = Some(1);
     logic
-        .templates
+        .definitions.templates
         .insert("DockOwnerWarehouse".to_string(), warehouse);
 
     let collector_id = logic
@@ -47,7 +47,7 @@ fn dock_uses_controlling_player_for_centers_and_relationship_for_warehouses() {
             .host_object_mut(collector_id)
             .expect("collector object");
         collector.owner_player_id = Some(0);
-        collector.stored_resources.supplies = 1;
+        collector.work.stored_resources.supplies = 1;
     }
     for id in [center_id, warehouse_id] {
         let target = logic.host_object_mut(id).expect("dock target");
@@ -125,15 +125,15 @@ fn return_to_base_prefers_exact_owner_producer_and_only_allows_explicitly_allied
             .add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::FSAirfield)
             .set_health(1_000.0);
-        airfield.parking_place = Some(parking.clone());
-        logic.templates.insert(name.to_string(), airfield);
+        airfield.docking.parking_place = Some(parking.clone());
+        logic.definitions.templates.insert(name.to_string(), airfield);
     }
     let mut jet = ThingTemplate::new("RTBOwnerJet");
     jet.add_kind_of(KindOf::Aircraft)
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    logic.templates.insert("RTBOwnerJet".to_string(), jet);
+    logic.definitions.templates.insert("RTBOwnerJet".to_string(), jet);
 
     let owner_airfield = logic
         .create_object_for_player("RTBExactOwnerAirfield", 0, Vec3::new(80.0, 0.0, 0.0))
@@ -153,7 +153,7 @@ fn return_to_base_prefers_exact_owner_producer_and_only_allows_explicitly_allied
     logic
         .host_object_mut(producer_jet)
         .expect("producer jet object")
-        .producer_id = Some(owner_airfield);
+        .work.producer_id = Some(owner_airfield);
     {
         let mut executor = CommandExecutor::new(&mut logic, 0);
         assert!(
@@ -165,10 +165,10 @@ fn return_to_base_prefers_exact_owner_producer_and_only_allows_explicitly_allied
     // reservation must exist immediately, but containment waits for arrival.
     {
         let jet = logic.host_object(producer_jet).expect("producer jet");
-        assert_eq!(jet.producer_id, Some(owner_airfield));
+        assert_eq!(jet.work.producer_id, Some(owner_airfield));
         assert_eq!(logic.aircraft_parking_stall(producer_jet), Some(0));
         assert_ne!(
-            jet.contained_by,
+            jet.transit.contained_by,
             Some(owner_airfield),
             "C++ jets land via approach/taxi legs, not instant docking"
         );
@@ -206,10 +206,10 @@ fn return_to_base_prefers_exact_owner_producer_and_only_allows_explicitly_allied
     let rejected = logic
         .host_object(rejected_jet)
         .expect("rejected jet object");
-    assert_eq!(rejected.contained_by, None);
-    assert_eq!(rejected.producer_id, None);
+    assert_eq!(rejected.transit.contained_by, None);
+    assert_eq!(rejected.work.producer_id, None);
     assert_eq!(logic.aircraft_parking_stall(rejected_jet), None);
-    assert_ne!(rejected.contained_by, Some(enemy_airfield));
+    assert_ne!(rejected.transit.contained_by, Some(enemy_airfield));
 
     // Once the two separate player slots are explicitly allied, C++
     // ALLOW_ALLIES fallback may choose the actual ParkingPlaceBehavior.
@@ -237,7 +237,7 @@ fn return_to_base_prefers_exact_owner_producer_and_only_allows_explicitly_allied
     let allied = logic
         .host_object(allied_fallback_jet)
         .expect("allied fallback jet object");
-    assert_eq!(allied.contained_by,
+    assert_eq!(allied.transit.contained_by,
         Some(same_faction_other_player_airfield),
         "only an explicit player alliance may unlock alternate-airfield RTB"
     );
@@ -254,7 +254,7 @@ fn return_to_base_prefers_exact_owner_producer_and_only_allows_explicitly_allied
     let allied_again = logic
         .host_object(allied_fallback_jet)
         .expect("persisted allied fallback reservation");
-    assert_eq!(allied_again.producer_id,
+    assert_eq!(allied_again.work.producer_id,
         Some(same_faction_other_player_airfield)
     );
     assert_eq!(logic.aircraft_parking_stall(allied_fallback_jet), Some(0));
@@ -321,14 +321,14 @@ End
     // from the same receiving source; a bare projection cannot spawn.
     logic.admit_receiving_module_content(content).unwrap();
     logic.add_player(Player::new(0, Team::USA, "Railed fixture", true));
-    let carrier_template = logic.templates.get("ArbitraryWaterCarrier").unwrap();
-    assert_eq!(carrier_template.dock_kind, DockKind::RailedTransport);
-    assert_eq!(carrier_template.railed_path_prefix_name, "Ferry");
+    let carrier_template = logic.definitions.templates.get("ArbitraryWaterCarrier").unwrap();
+    assert_eq!(carrier_template.docking.dock_kind, DockKind::RailedTransport);
+    assert_eq!(carrier_template.transport.railed_path_prefix_name, "Ferry");
     assert_eq!(
-        carrier_template.contain_module.kind,
+        carrier_template.transport.contain_module.kind,
         ContainModuleKind::RailedTransport
     );
-    assert_eq!(carrier_template.contain_module.slots, Some(2));
+    assert_eq!(carrier_template.transport.contain_module.slots, Some(2));
 
     let carrier = logic
         .create_object("ArbitraryWaterCarrier", Team::USA, Vec3::ZERO)
@@ -338,7 +338,7 @@ End
         .expect("passenger");
     let original_path = vec![Vec3::new(40.0, 0.0, 20.0), Vec3::new(80.0, 0.0, 25.0)];
     let original_target = Some(Vec3::new(80.0, 0.0, 25.0));
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let ferry = logic.host_object_mut(carrier).expect("carrier");
         assert!(ferry.add_occupant(rider));
@@ -379,6 +379,6 @@ End
     assert_eq!(ferry.movement.path.cursor_ordinal(&ferry.movement.path_cursor), 1);
     assert_eq!(ferry.ai_state(), AIState::Idle);
     let passenger = logic.host_object(rider).expect("passenger after rejection");
-    assert_eq!(passenger.contained_by, Some(carrier));
+    assert_eq!(passenger.transit.contained_by, Some(carrier));
     assert_eq!(passenger.ai_state(), AIState::Docked);
 }

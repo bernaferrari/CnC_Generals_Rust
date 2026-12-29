@@ -24,12 +24,12 @@ impl GameLogic {
             && center.is_alive()
             && center.is_constructed()
             && center.can_attack()
-            && center.weapon.is_some()
-            && center.turret_ai.turret_enabled
+            && center.armament.weapon.is_some()
+            && center.turrets.turret_ai.turret_enabled
             && !self.skirmish_ai_auto_engage_paused(center_id)
-            && self.tactical_powers.battle_plans.active_plan_for_player(player) == Some(HostBattlePlan::Bombardment)
+            && self.special_ops.tactical_powers.battle_plans.active_plan_for_player(player) == Some(HostBattlePlan::Bombardment)
             && self
-                .tactical_powers.battle_plans
+                .special_ops.tactical_powers.battle_plans
                 .door_state_for_center(center_id)
                 .is_none_or(|door| {
                     door.status == HostBattlePlanTransition::Active
@@ -67,19 +67,19 @@ impl GameLogic {
             is_authored_gattling_building, preferred_dual_defense_slot,
         };
 
-        let current_time = self.frame as f32 * LOGIC_FRAME_TIMESTEP;
+        let current_time = self.timing.frame as f32 * LOGIC_FRAME_TIMESTEP;
 
         let Some(attacker) = self.objects.get(&defense_id) else {
             return Ok(());
         };
         if !attacker.is_alive()
             || !attacker.is_constructed()
-            || attacker.weapon.is_none()
+            || attacker.armament.weapon.is_none()
             || !attacker.can_attack()
         {
             return Ok(());
         }
-        let template_name = attacker.template_name.clone();
+        let template_name = attacker.identity.template_name.clone();
         let is_gattling = is_authored_gattling_building(attacker.weapon_name_for_slot(0));
         // C++ KINDOF_SPAWNS_ARE_THE_WEAPONS: the hive itself never fires;
         // its live spawns are the weapons (Object.cpp / SpawnBehavior).
@@ -99,7 +99,7 @@ impl GameLogic {
         if is_stinger {
             let has_live_spawn =
                 attacker
-                    .spawn_behavior.child_births()
+                    .life.spawn_behavior.child_births()
                     .into_iter()
                     .any(|(child_id, birth)| {
                         self.objects.get(&child_id).is_some_and(|child| {
@@ -116,23 +116,23 @@ impl GameLogic {
         let team = attacker.team;
         let fire_pos = attacker.get_position();
         let ground_range = attacker
-            .weapon
+            .armament.weapon
             .as_ref()
             .map(|w| {
                 attacker.attack_range_for_slot_with_solo_set(
                     0,
                     w.range,
-                    &self.combat_rules.solo_weapon_bonus_set,
+                    &self.rules.combat_rules.solo_weapon_bonus_set,
                 )
             })
             .unwrap_or(0.0);
         let air_range = attacker
-            .weapon_slot(air_slot)
+            .armament.slot(air_slot)
             .map(|w| {
                 attacker.attack_range_for_slot_with_solo_set(
                     air_slot,
                     w.range,
-                    &self.combat_rules.solo_weapon_bonus_set,
+                    &self.rules.combat_rules.solo_weapon_bonus_set,
                 )
             })
             .unwrap_or(0.0);
@@ -206,16 +206,16 @@ impl GameLogic {
         let Some(target_birth) = self
             .objects
             .get(&target_id)
-            .map(|target| std::sync::Arc::downgrade(&target.visual_draw_identity_token))
+            .map(|target| std::sync::Arc::downgrade(&target.display.visual_draw_identity_token))
         else {
             return Ok(());
         };
         let slot = if let Some(locked) = self.objects.get(&defense_id).filter(|object| {
-            object.firing.weapon_lock_type != crate::game_logic::WeaponLockType::NotLocked
+            object.armament.firing.weapon_lock_type != crate::game_logic::WeaponLockType::NotLocked
         }) {
             // AssistedTargetingUpdate temporarily locks the assisting WeaponSet
             // slot; automatic target selection must not replace that slot.
-            locked.firing.weapon_lock_slot
+            locked.armament.firing.weapon_lock_slot
         } else if dual_slot {
             match preferred_dual_defense_slot(target_is_air) {
                 1 => air_slot,
@@ -240,9 +240,9 @@ impl GameLogic {
             let Some(attacker) = self.objects.get(&defense_id) else {
                 return Ok(());
             };
-            attacker.weapon_slot(slot).is_some_and(|weapon| {
+            attacker.armament.slot(slot).is_some_and(|weapon| {
                 if weapon.frame_clock_active {
-                    Object::weapon_ready_at_frame(weapon, self.frame)
+                    Object::weapon_ready_at_frame(weapon, self.timing.frame)
                 } else {
                     Object::weapon_ready(weapon, current_time)
                 }
@@ -253,7 +253,7 @@ impl GameLogic {
         let turret_enabled = self
             .objects
             .get(&defense_id)
-            .map(|o| o.turret_ai.turret_enabled)
+            .map(|o| o.turrets.turret_ai.turret_enabled)
             .unwrap_or(false);
         if turret_enabled {
             self.set_turret_target_object(defense_id, Some(target_id), false);
@@ -274,7 +274,7 @@ impl GameLogic {
             let assisting = self
                 .objects
                 .get(&defense_id)
-                .is_some_and(|object| object.firing.weapon_lock_type == WeaponLockType::LockedTemporarily);
+                .is_some_and(|object| object.armament.firing.weapon_lock_type == WeaponLockType::LockedTemporarily);
             if is_patriot && !assisting {
                 self.process_patriot_assist_request_with_effects(
                     defense_id, target_id, slot, presentation_effects,
@@ -341,7 +341,7 @@ impl GameLogic {
             let Some(attacker) = self.objects.get(&defense_id) else {
                 return Ok(());
             };
-            attacker.weapon_slot(slot).map(|w| w.damage).unwrap_or(0.0)
+            attacker.armament.slot(slot).map(|w| w.damage).unwrap_or(0.0)
         };
         if damage <= 0.0 {
             return Ok(());
@@ -356,7 +356,7 @@ impl GameLogic {
         // whose AssistWeapon has no RequestAssistRange: an assisting Patriot
         // never re-requests (Weapon.cpp:2476-2478 gate) until the lock releases.
         let temp_locked_assisting = self.objects.get(&defense_id).is_some_and(|o| {
-            o.firing.weapon_lock_type == crate::game_logic::WeaponLockType::LockedTemporarily
+            o.armament.firing.weapon_lock_type == crate::game_logic::WeaponLockType::LockedTemporarily
         });
 
         // C++ Weapon::privateFireWeapon (Weapon.cpp:2476-2478) requests assistance
@@ -374,7 +374,7 @@ impl GameLogic {
         let weapon_snap = self
             .objects
             .get(&defense_id)
-            .and_then(|a| a.weapon_slot(slot).cloned().or_else(|| a.weapon.clone()));
+            .and_then(|a| a.armament.slot(slot).cloned().or_else(|| a.armament.weapon.clone()));
         // C++ ScatterRadiusVsInfantry: Patriot/Stinger ground fire vs infantry may miss.
         let mut skip_damage = false;
         if (is_patriot || is_stinger) && !target_is_air {
@@ -385,14 +385,14 @@ impl GameLogic {
                 .unwrap_or(false);
             if target_is_infantry {
                 let seed = crate::game_logic::weapon_bootstrap::scatter_shot_draw_logic(
-                    &self.logic_random,
+                    &self.timing.logic_random,
                 );
                 let hit_r = self
                     .objects
                     .get(&target_id)
                     .map(|o| {
-                        if o.selection_radius > 0.0 {
-                            o.selection_radius
+                        if o.display.selection_radius > 0.0 {
+                            o.display.selection_radius
                         } else {
                             crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS
                         }
@@ -429,11 +429,11 @@ impl GameLogic {
         if let Some(attacker) = self.objects.get_mut(&defense_id) {
             let _ = attacker.capture_pending_weapon_visual_dispatch(
                 slot,
-                self.frame,
+                self.timing.frame,
                 Some(target_id),
                 None,
             );
-            if let Some(w) = attacker.weapon_slot_mut(slot) {
+            if let Some(w) = attacker.armament.slot_mut(slot) {
                 crate::game_logic::Object::consume_ammo_on_fire(w, current_time);
             }
             // AI attack authority: residual fire-intent for GameWorld last-writer.
@@ -444,7 +444,7 @@ impl GameLogic {
                 target_id,
                 &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
+                self.timing.frame,
                 &mut presentation_effects
                     .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
@@ -455,7 +455,7 @@ impl GameLogic {
             if entered_attack {
                 attacker.set_ai_state(
                     AIState::Attacking,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
@@ -478,7 +478,7 @@ impl GameLogic {
         if destroyed {
             if !self.objects.get(&target_id).is_some_and(|target| {
                 target_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &target.visual_draw_identity_token,
+                    &target.display.visual_draw_identity_token,
                 ))
             }) {
                 return Ok(());
@@ -491,7 +491,7 @@ impl GameLogic {
             )?;
             if !self.objects.get(&target_id).is_some_and(|target| {
                 target_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &target.visual_draw_identity_token,
+                    &target.display.visual_draw_identity_token,
                 ))
             }) {
                 return Ok(());
@@ -515,10 +515,10 @@ impl GameLogic {
             .map(|a| a.get_position())
             .unwrap_or(fire_pos);
         let impact_pos = self.objects.get(&target_id).map(|t| t.get_position());
-        let _ = self.combat_particles.spawn_weapon_fire_fx(
+        let _ = self.weapons.combat_particles.spawn_weapon_fire_fx(
             muzzle_pos,
             impact_pos,
-            self.frame,
+            self.timing.frame,
             defense_id,
             Some(target_id),
         );
@@ -575,7 +575,7 @@ impl GameLogic {
         }
         if is_tunnel {
             // TunnelNetworkGun residual honesty (base-defense auto-fire path).
-            self.infrastructure.tunnel_network.record_gun_fire(true);
+            self.economy.infrastructure.tunnel_network.record_gun_fire(true);
         }
         Ok(())
     }
@@ -614,7 +614,7 @@ impl GameLogic {
             return Ok(());
         };
         let request_range = rule.get_request_assist_range();
-        let requester_template = requester.template_name.clone();
+        let requester_template = requester.identity.template_name.clone();
         let requester_pos = requester.get_position();
 
         if !self.objects.contains_key(&victim_id) {
@@ -638,7 +638,7 @@ impl GameLogic {
 
         // C++ Weapon.cpp:2865–2893 checks the distance to the requester.
         // The AI attack owns the distance to the eventual victim.
-        let current_time = self.frame as f32 * LOGIC_FRAME_TIMESTEP;
+        let current_time = self.timing.frame as f32 * LOGIC_FRAME_TIMESTEP;
         let candidates: Vec<_> = self
             .objects
             .registered()
@@ -650,11 +650,11 @@ impl GameLogic {
                 // requester->getTemplate()): same/final-override, reskin, or
                 // build variation, not a Lazr_/SupW_ name family.
                 let equivalent = match (
-                    self.templates.get(&requester_template),
-                    self.templates.get(&obj.template_name),
+                    self.definitions.templates.get(&requester_template),
+                    self.definitions.templates.get(&obj.identity.template_name),
                 ) {
                     (Some(a), Some(b)) => b.is_equivalent_to(a),
-                    _ => requester_template == obj.template_name,
+                    _ => requester_template == obj.identity.template_name,
                 };
                 let assistant_pos = obj.get_position();
                 if !equivalent || !generals_sim::weapon::within_request_assist_range(
@@ -667,8 +667,8 @@ impl GameLogic {
                 let assist = obj.assisted_targeting()?;
                 // C++ isFreeToAssist (AssistedTargetingUpdate.cpp:61-70) only checks
                 // isAbleToAttack + READY_TO_FIRE: no already-assisting gate.
-                let weapon_ready = obj.selected_weapon_slot()
-                    .and_then(|slot| obj.weapon_slot(slot))
+                let weapon_ready = obj.armament.selected_slot()
+                    .and_then(|slot| obj.armament.slot(slot))
                     .is_some_and(|weapon| Object::weapon_ready(weapon, current_time));
                 if !is_patriot_free_to_assist(
                     obj.is_alive(),
@@ -682,22 +682,22 @@ impl GameLogic {
                 }
                 // C++ makeAssistanceRequest (Weapon.cpp:2865-2893) has no
                 // assistant-to-victim range check.
-                Some((id, obj.template_name.clone(), assist))
+                Some((id, obj.identity.template_name.clone(), assist))
             })
             .collect();
         for (assistant_id, assistant_template, assist) in candidates {
             // C++ re-assistAttack -> aiAttackObject(victim, clip) retargets and
             // resets max shots (AIUpdate.cpp:3417): replace, never stack.
-            self.weapon_fire.pending_patriot_assists
+            self.weapons.weapon_fire.pending_patriot_assists
                 .retain(|p| p.assistant_id != assistant_id);
             let assistant_laser = self.objects.get(&assistant_id).is_some_and(
                 crate::game_logic::host_base_defense::authors_laser_patriot_weapon_set,
             );
-            self.weapon_fire.pending_patriot_assists.push(PendingPatriotAssist::new(
+            self.weapons.weapon_fire.pending_patriot_assists.push(PendingPatriotAssist::new(
                 assistant_id,
                 victim_id,
                 requester_id,
-                self.frame,
+                self.timing.frame,
                 assistant_template,
                 assist,
                 assistant_laser,
@@ -736,7 +736,7 @@ impl GameLogic {
         else {
             return Ok(());
         };
-        let Some(template) = self.object_content.receiving_module_content.as_ref()
+        let Some(template) = self.definitions.object_content.receiving_module_content.as_ref()
             .and_then(|content| content.admitted_template(&name))
         else {
             return Ok(());
@@ -776,9 +776,9 @@ impl GameLogic {
                         parent_position: assistant_pos,
                         fixed_end: end,
                         visible: !self.host_fx_object_is_shrouded(assistant_id.0),
-                        frame: self.frame,
+                        frame: self.timing.frame,
                     };
-                    match view.initialize_assist_laser(seed, &mut self.session_view.client_random) {
+                    match view.initialize_assist_laser(seed, &mut self.view.session_view.client_random) {
                         Ok(true) => {}
                         Ok(false) => self.destroy_object_with_effects(id, effects)?,
                         Err(error) => {
@@ -806,8 +806,8 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let frame = self.frame;
-        let pending = std::mem::take(&mut self.weapon_fire.pending_patriot_assists);
+        let frame = self.timing.frame;
+        let pending = std::mem::take(&mut self.weapons.weapon_fire.pending_patriot_assists);
         for clip in pending {
             if clip.shots_remaining == 0 {
                 continue;
@@ -822,7 +822,7 @@ impl GameLogic {
                 continue;
             }
             if frame < clip.next_shot_frame {
-                self.weapon_fire.pending_patriot_assists.push(clip);
+                self.weapons.weapon_fire.pending_patriot_assists.push(clip);
                 continue;
             }
 
@@ -891,12 +891,12 @@ impl GameLogic {
         if laser_name.is_empty() {
             return None;
         }
-        if !self.templates.contains_key(laser_name) {
+        if !self.definitions.templates.contains_key(laser_name) {
             let mut t = ThingTemplate::new(laser_name);
             t.add_kind_of(KindOf::Immobile)
                 .set_health(WEAPON_LASER_BEAM_MAX_HEALTH)
                 .set_cost(0, 0);
-            self.templates.insert(laser_name.to_string(), t);
+            self.definitions.templates.insert(laser_name.to_string(), t);
         }
         let team = self
             .objects
@@ -916,15 +916,15 @@ impl GameLogic {
             presentation_effects,
         )?;
         let life = laser_beam_lifetime_frames(laser_name).max(1);
-        let expires = self.frame.saturating_add(life);
+        let expires = self.timing.frame.saturating_add(life);
         if let Some(o) = self.objects.get_mut(&bid) {
-            o.producer_id = Some(from_id);
+            o.work.producer_id = Some(from_id);
             o.set_body_max_health_with_mode(
                 WEAPON_LASER_BEAM_MAX_HEALTH,
                 crate::game_logic::object::MaxHealthChange::FullyHeal,
             );
             self.feedback.health_events
-                .record_applied_heal(o.id, o.health.current);
+                .record_applied_heal(o.id, o.active_body_ledger.health.current);
         }
         self.objects.replace_laser_beam(bid, Some(LaserBeamLifetime {
             kind: LaserBeamKind::Weapon,
@@ -945,7 +945,7 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let due: Vec<ObjectId> = self
             .objects
             .laser_beams()
@@ -957,7 +957,7 @@ impl GameLogic {
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
@@ -1047,7 +1047,7 @@ impl GameLogic {
             .registered()
             .filter_map(|(&id, object)| {
                 if object.status.effectively_dead
-                    || object.thing().template.has_point_defense_laser == Some(false)
+                    || object.thing().template.classification.has_point_defense_laser == Some(false)
                 {
                     return None;
                 }
@@ -1062,7 +1062,7 @@ impl GameLogic {
         for (carrier_id, modules) in carriers {
             for (index, config) in modules.iter().enumerate() {
                 let Some(weapon) = self
-                    .combat_rules.weapon_definitions
+                    .rules.combat_rules.weapon_definitions
                     .as_ref()
                     .and_then(|rules| rules.get(&config.weapon))
                     .cloned()
@@ -1106,7 +1106,7 @@ impl GameLogic {
                             state.in_range = true;
                         } else if state.in_range {
                             state.target = None;
-                            state.next_scan = self.logic_random.next_int(0, 3) as u32;
+                            state.next_scan = self.timing.logic_random.next_int(0, 3) as u32;
                             if state.next_scan == 0 {
                                 (state.target, state.in_range) = self
                                     .scan_point_defense_target(carrier_id, origin, config, &weapon);
@@ -1188,7 +1188,7 @@ impl GameLogic {
                             {
                                 weapon.min_delay_between_shots
                             } else {
-                                self.logic_random.next_int(
+                                self.timing.logic_random.next_int(
                                     weapon.min_delay_between_shots,
                                     weapon.max_delay_between_shots,
                                 )
@@ -1201,7 +1201,7 @@ impl GameLogic {
                             .is_none_or(|target| target.status.effectively_dead)
                         {
                             state.target = None;
-                            state.next_scan = self.logic_random.next_int(0, 3) as u32;
+                            state.next_scan = self.timing.logic_random.next_int(0, 3) as u32;
                             if state.next_scan == 0 {
                                 (state.target, state.in_range) = self
                                     .scan_point_defense_target(carrier_id, origin, config, &weapon);
@@ -1252,6 +1252,6 @@ impl GameLogic {
     pub fn scud_poison_zones(
         &self,
     ) -> &crate::game_logic::host_scud_launcher::HostScudPoisonRegistry {
-        &self.contamination.scud_poison_zones
+        &self.weapons.contamination.scud_poison_zones
     }
 }

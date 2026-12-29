@@ -11,7 +11,7 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
 }
 fn world_with_repair_rate(rate: &str) -> (GameLogic, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
-    world.frame = 10;
+    world.timing.frame = 10;
     world.add_player(Player::new(0, Team::USA, "DozerOwner", true));
     world.admit_receiving_module_content(crate::assets::ReceivingObjectContent::from_sources([(
         "dozer-request-phase.ini".into(),
@@ -43,7 +43,7 @@ fn world_with_repair_rate(rate: &str) -> (GameLogic, ObjectId, ObjectId) {
             .unwrap()
             .thing()
             .template
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()
             .and_then(|d| d.dozer_ai_identity())
             .is_some()
@@ -63,7 +63,7 @@ fn command(world: &mut GameLogic, id: ObjectId, kind: CommandType) -> CommandRes
         .expect("dozer command")
 }
 fn drive(world: &mut GameLogic, id: ObjectId, frame: u32) {
-    world.frame = frame;
+    world.timing.frame = frame;
     world
         .update_ai(&[id], 1.0 / 30.0)
         .expect("actual AI/support boundary");
@@ -71,41 +71,41 @@ fn drive(world: &mut GameLogic, id: ObjectId, frame: u32) {
 #[test]
 fn authored_repair_command_records_request_then_enters_action_on_original_phases() {
     let (mut world, id, target) = world();
-    let hp = world.host_object(target).unwrap().health.current;
+    let hp = world.host_object(target).unwrap().active_body_ledger.health.current;
     assert!(command(&mut world, id, CommandType::Repair { target_id: target }) == CommandResult::Success);
     let actor = world.host_object(id).unwrap();
-    assert_eq!(actor.dozer_tasks.current, DozerTask::Invalid);
-    assert_eq!(actor.dozer_tasks.requests[1].target, Some(target));
-    assert!(actor.dozer_tasks.docks[1].iter().all(|point| point.valid));
-    assert_eq!(world.host_object(target).unwrap().health.current, hp);
+    assert_eq!(actor.work.dozer_tasks.current, DozerTask::Invalid);
+    assert_eq!(actor.work.dozer_tasks.requests[1].target, Some(target));
+    assert!(actor.work.dozer_tasks.docks[1].iter().all(|point| point.valid));
+    assert_eq!(world.host_object(target).unwrap().active_body_ledger.health.current, hp);
     drive(&mut world, id, 11);
     assert_eq!(
-        world.host_object(id).unwrap().dozer_tasks.current,
+        world.host_object(id).unwrap().work.dozer_tasks.current,
         DozerTask::Repair
     );
     assert!(matches!(
-        world.host_object(id).unwrap().dozer_tasks.primary.actions[1].state,
+        world.host_object(id).unwrap().work.dozer_tasks.primary.actions[1].state,
         ActionState::PickPosition { .. }
     ));
-    assert_eq!(world.host_object(target).unwrap().health.current, hp);
+    assert_eq!(world.host_object(target).unwrap().active_body_ledger.health.current, hp);
     drive(&mut world, id, 12);
     assert!(matches!(
-        world.host_object(id).unwrap().dozer_tasks.primary.actions[1].state,
+        world.host_object(id).unwrap().work.dozer_tasks.primary.actions[1].state,
         ActionState::MoveToPosition
     ));
     drive(&mut world, id, 13);
     assert!(matches!(
-        world.host_object(id).unwrap().dozer_tasks.primary.actions[1].state,
+        world.host_object(id).unwrap().work.dozer_tasks.primary.actions[1].state,
         ActionState::DoAction { enter_frame: 13 }
     ));
     assert_eq!(
-        world.host_object(target).unwrap().health.current,
+        world.host_object(target).unwrap().active_body_ledger.health.current,
         hp,
         "DoAction onEnter is not its update"
     );
     drive(&mut world, id, 14);
     assert!(
-        (world.host_object(target).unwrap().health.current - (hp + 500.0 * 0.02 / 30.0))
+        (world.host_object(target).unwrap().active_body_ledger.health.current - (hp + 500.0 * 0.02 / 30.0))
             .abs()
             < 0.001,
         "DoAction heals exactly one authored repair contribution per logic frame"
@@ -127,7 +127,7 @@ fn emp_cancels_the_receiving_authored_dozers_entered_repair() {
             drive(receiver, id, frame);
         }
         let dozer = receiver.host_object(id).unwrap();
-        assert_eq!(dozer.dozer_tasks.current, DozerTask::Repair);
+        assert_eq!(dozer.work.dozer_tasks.current, DozerTask::Repair);
         assert_eq!(dozer.dozer_task_repair_target(), Some(target));
         assert_ne!(dozer.model_condition_bits & constructing, 0);
     }
@@ -135,13 +135,13 @@ fn emp_cancels_the_receiving_authored_dozers_entered_repair() {
     assert!(owner.apply_emp_pulse_disable_field_at(0, Vec3::ZERO, None));
     let dozer = owner.host_object(id).unwrap();
     assert!(dozer.status.disabled_emp);
-    assert_eq!(dozer.dozer_tasks.current, DozerTask::Invalid);
+    assert_eq!(dozer.work.dozer_tasks.current, DozerTask::Invalid);
     assert_eq!(dozer.dozer_task_repair_target(), None);
     assert_eq!(dozer.model_condition_bits & constructing, 0);
 
     let peer_dozer = peer.host_object(peer_id).unwrap();
     assert!(!peer_dozer.status.disabled_emp);
-    assert_eq!(peer_dozer.dozer_tasks.current, DozerTask::Repair);
+    assert_eq!(peer_dozer.work.dozer_tasks.current, DozerTask::Repair);
     assert_eq!(peer_dozer.dozer_task_repair_target(), Some(peer_target));
 
     let (mut queued, queued_id, queued_target) = world();
@@ -149,7 +149,7 @@ fn emp_cancels_the_receiving_authored_dozers_entered_repair() {
         command(&mut queued, queued_id, CommandType::Repair { target_id: queued_target }),
         CommandResult::Success
     );
-    assert_eq!(queued.host_object(queued_id).unwrap().dozer_tasks.current, DozerTask::Invalid);
+    assert_eq!(queued.host_object(queued_id).unwrap().work.dozer_tasks.current, DozerTask::Invalid);
     assert!(queued.apply_emp_pulse_disable_field_at(0, Vec3::ZERO, None));
     let queued_dozer = queued.host_object(queued_id).unwrap();
     assert!(queued_dozer.status.disabled_emp);
@@ -161,30 +161,30 @@ fn repair_action_uses_each_worlds_authored_ai_rate() {
     let (mut first, actor, target) = world_with_repair_rate("7");
     let (mut peer, peer_actor, peer_target) = world_with_repair_rate("2");
     assert_eq!((actor, target), (peer_actor, peer_target));
-    let first_health = first.host_object(target).unwrap().health.current;
-    let peer_health = peer.host_object(target).unwrap().health.current;
+    let first_health = first.host_object(target).unwrap().active_body_ledger.health.current;
+    let peer_health = peer.host_object(target).unwrap().active_body_ledger.health.current;
     for game in [&mut first, &mut peer] {
         assert_eq!(command(game, actor, CommandType::Repair { target_id: target }), CommandResult::Success);
         for frame in 11..=14 {
             drive(game, actor, frame);
         }
     }
-    let first_gain = first.host_object(target).unwrap().health.current - first_health;
-    let peer_gain = peer.host_object(target).unwrap().health.current - peer_health;
+    let first_gain = first.host_object(target).unwrap().active_body_ledger.health.current - first_health;
+    let peer_gain = peer.host_object(target).unwrap().active_body_ledger.health.current - peer_health;
     assert!((first_gain - 500.0 * 0.07 / 30.0).abs() < 0.001);
     assert!((peer_gain - 500.0 * 0.02 / 30.0).abs() < 0.001);
 }
 #[test]
 fn frame_zero_pending_request_is_not_selected_and_same_positive_frame_tie_is_build() {
     let (mut world, id, target) = world();
-    world.frame = 0;
+    world.timing.frame = 0;
     world.dozer_new_task_repair(id, target).unwrap();
     drive(&mut world, id, 0);
     assert_eq!(
-        world.host_object(id).unwrap().dozer_tasks.current,
+        world.host_object(id).unwrap().work.dozer_tasks.current,
         DozerTask::Invalid
     );
-    world.frame = 10;
+    world.timing.frame = 10;
     // Both public original newTask endpoints accept the same supplied object;
     // neither task can be inferred from that shared target identity.
     world.dozer_new_task_build(id, target).unwrap();
@@ -192,12 +192,12 @@ fn frame_zero_pending_request_is_not_selected_and_same_positive_frame_tie_is_bui
     drive(&mut world, id, 11);
     let actor = world.host_object(id).unwrap();
     assert_eq!(
-        actor.dozer_tasks.current,
+        actor.work.dozer_tasks.current,
         DozerTask::Build,
         "CPP2244 strict > scans BUILD before REPAIR; hq-ylhfz title is stale"
     );
-    assert_eq!(actor.dozer_tasks.requests[0].target, Some(target));
-    assert_eq!(actor.dozer_tasks.requests[1].target, Some(target));
+    assert_eq!(actor.work.dozer_tasks.requests[0].target, Some(target));
+    assert_eq!(actor.work.dozer_tasks.requests[1].target, Some(target));
 }
 #[test]
 fn native32_same_target_pending_requests_restore_without_legacy_repair_activation() {
@@ -212,15 +212,15 @@ fn native32_same_target_pending_requests_restore_without_legacy_repair_activatio
         .expect("receiving restore");
     let actor = restored.host_object(id).unwrap();
     assert_eq!(
-        actor.dozer_tasks.current,
+        actor.work.dozer_tasks.current,
         DozerTask::Invalid,
         "DZRP must not invent active Repair"
     );
-    assert_eq!(actor.dozer_tasks.requests[0].target, Some(target));
-    assert_eq!(actor.dozer_tasks.requests[1].target, Some(target));
+    assert_eq!(actor.work.dozer_tasks.requests[0].target, Some(target));
+    assert_eq!(actor.work.dozer_tasks.requests[1].target, Some(target));
     drive(&mut restored, id, 11);
     assert_eq!(
-        restored.host_object(id).unwrap().dozer_tasks.current,
+        restored.host_object(id).unwrap().work.dozer_tasks.current,
         DozerTask::Build
     );
 }
@@ -248,7 +248,7 @@ fn supplied_build_request_does_not_interrupt_busy_motion_but_repair_invalid_curr
         .expect("factory").expect("ObjectId");
     world.dozer_new_task_build(id, site).unwrap();
     let actor = world.host_object(id).unwrap();
-    assert_eq!(actor.dozer_tasks.current, DozerTask::Invalid);
+    assert_eq!(actor.work.dozer_tasks.current, DozerTask::Invalid);
     assert_eq!(
         actor.ai_state(),
         AIState::Moving,
@@ -257,7 +257,7 @@ fn supplied_build_request_does_not_interrupt_busy_motion_but_repair_invalid_curr
     assert_eq!(actor.movement.target_position, before);
     drive(&mut world, id, 11);
     assert_eq!(
-        world.host_object(id).unwrap().dozer_tasks.current,
+        world.host_object(id).unwrap().work.dozer_tasks.current,
         DozerTask::Invalid,
         "primary Idle waits for inherited AI Idle"
     );
@@ -273,9 +273,9 @@ fn supplied_build_request_does_not_interrupt_busy_motion_but_repair_invalid_curr
         actor.movement.path, retained_path,
         "CPP AIMoveToState::onExit marks movement complete without destroying its path"
     );
-    assert_eq!(actor.dozer_tasks.current, DozerTask::Invalid);
+    assert_eq!(actor.work.dozer_tasks.current, DozerTask::Invalid);
     assert!(
-        actor.dozer_tasks.requests[0].target.is_some(),
+        actor.work.dozer_tasks.requests[0].target.is_some(),
         "BUILD remains parked"
     );
 }
@@ -299,22 +299,22 @@ fn native32_entered_repair_continues_on_the_next_tick() {
         .restore_from_snapshot(&decoded, &mut restored)
         .expect("restore entered action");
     let actor = restored.host_object(id).unwrap();
-    assert_eq!(actor.dozer_tasks.current, DozerTask::Repair);
+    assert_eq!(actor.work.dozer_tasks.current, DozerTask::Repair);
     assert!(
         matches!(
-            actor.dozer_tasks.primary.actions[1].state,
+            actor.work.dozer_tasks.primary.actions[1].state,
             ActionState::DoAction { enter_frame: 13 }
         )
     );
-    assert_eq!(actor.dozer_tasks.primary.actions[1].control.goal_object, target.0);
-    let hp = restored.host_object(target).unwrap().health.current;
+    assert_eq!(actor.work.dozer_tasks.primary.actions[1].control.goal_object, target.0);
+    let hp = restored.host_object(target).unwrap().active_body_ledger.health.current;
     drive(&mut restored, id, 14);
-    assert_eq!(source.host_object(target).unwrap().health.current, hp);
+    assert_eq!(source.host_object(target).unwrap().active_body_ledger.health.current, hp);
     drive(&mut source, id, 14);
-    let expected = source.host_object(target).unwrap().health.current;
+    let expected = source.host_object(target).unwrap().active_body_ledger.health.current;
     assert!(expected > hp);
     assert_eq!(
-        restored.host_object(target).unwrap().health.current,
+        restored.host_object(target).unwrap().active_body_ledger.health.current,
         expected
     );
 }
@@ -327,7 +327,7 @@ fn resume_query_uses_recorded_current_owner_even_for_the_same_actor() {
     assert_eq!(source.resume_construction(&[id], site).unwrap(), true);
     drive(&mut source, id, 11);
     assert_eq!(
-        source.host_object(id).unwrap().dozer_tasks.current,
+        source.host_object(id).unwrap().work.dozer_tasks.current,
         DozerTask::Build
     );
     assert!(
@@ -335,9 +335,9 @@ fn resume_query_uses_recorded_current_owner_even_for_the_same_actor() {
         "ActionManager463 has no self-builder exception"
     );
     assert_eq!(source.resume_construction(&[id], site).unwrap(), false);
-    assert_eq!(source.host_object(site).unwrap().construction.builder_id, Some(id));
+    assert_eq!(source.host_object(site).unwrap().work.construction.builder_id, Some(id));
     assert_eq!(
-        source.host_object(id).unwrap().dozer_tasks.current,
+        source.host_object(id).unwrap().work.dozer_tasks.current,
         DozerTask::Build
     );
 }
@@ -346,7 +346,7 @@ fn resume_query_uses_recorded_current_owner_even_for_the_same_actor() {
 fn admitted_same_name_worker_kind_and_dock_end_are_receiving_world_values() {
     fn make(class: &str) -> (GameLogic, ObjectId, ObjectId) {
         let mut owner = GameLogic::new();
-        owner.frame = 20;
+        owner.timing.frame = 20;
         owner.add_player(Player::new(0, Team::USA, "ClassOwner", true));
         let source = format!(
             "Object SameNameTaskActor\nKindOf = INFANTRY DOZER HARVESTER SELECTABLE\nBody = ActiveBody Body\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = {class} TaskAI\nEnd\nEnd\nObject SameNameTaskTarget\nKindOf = STRUCTURE\nBody = ActiveBody Body\nMaxHealth = 500\nInitialHealth = 200\nEnd\nEnd\n"
@@ -392,8 +392,8 @@ fn admitted_same_name_worker_kind_and_dock_end_are_receiving_world_values() {
     );
     dozer.dozer_new_task_build(id, target).unwrap();
     worker.dozer_new_task_build(peer, peer_target).unwrap();
-    let a = &dozer.host_object(id).unwrap().dozer_tasks.docks[0];
-    let b = &worker.host_object(peer).unwrap().dozer_tasks.docks[0];
+    let a = &dozer.host_object(id).unwrap().work.dozer_tasks.docks[0];
+    let b = &worker.host_object(peer).unwrap().work.dozer_tasks.docks[0];
     assert_ne!(a[1], a[2], "Dozer END is five cells beyond ACTION");
     assert_eq!(b[1], b[2], "Worker.cpp638 END equals ACTION");
     let _inert = GameLogic::new();
@@ -405,10 +405,10 @@ fn admitted_same_name_worker_kind_and_dock_end_are_receiving_world_values() {
 fn untouched_admitted_dozer_initial_primary_roundtrips_typed_world() {
     let (source, id, target) = world();
     let actor = source.host_object(id).unwrap();
-    assert!(actor.dozer_tasks.primary.control.initialized);
-    let source_primary = serde_json::to_value(&actor.dozer_tasks.primary).unwrap();
+    assert!(actor.work.dozer_tasks.primary.control.initialized);
+    let source_primary = serde_json::to_value(&actor.work.dozer_tasks.primary).unwrap();
     assert!(actor.test_weapon_condition(8));
-    let hp = source.host_object(target).unwrap().health.current;
+    let hp = source.host_object(target).unwrap().active_body_ledger.health.current;
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let mut snapshot = builder
         .create_world_snapshot(&source)
@@ -420,14 +420,14 @@ fn untouched_admitted_dozer_initial_primary_roundtrips_typed_world() {
         .restore_from_snapshot(&decoded, &mut restored)
         .expect("receiving restore");
     let actor = restored.host_object(id).unwrap();
-    assert_eq!(actor.dozer_tasks.current, DozerTask::Invalid);
+    assert_eq!(actor.work.dozer_tasks.current, DozerTask::Invalid);
     assert_eq!(
-        serde_json::to_value(&actor.dozer_tasks.primary).unwrap(),
+        serde_json::to_value(&actor.work.dozer_tasks.primary).unwrap(),
         source_primary
     );
-    assert!(actor.dozer_tasks.primary.control.initialized);
+    assert!(actor.work.dozer_tasks.primary.control.initialized);
     assert!(actor.test_weapon_condition(8));
-    assert_eq!(restored.host_object(target).unwrap().health.current, hp);
+    assert_eq!(restored.host_object(target).unwrap().active_body_ledger.health.current, hp);
 }
 
 #[test]
@@ -450,11 +450,11 @@ fn actual_player_move_cancels_only_the_receiving_dozer_same_id_task() {
         assert!(world.dozer_new_task_repair(first_id, target).unwrap());
         drive(world, first_id, 11);
         assert_eq!(
-            world.host_object(first_id).unwrap().dozer_tasks.current,
+            world.host_object(first_id).unwrap().work.dozer_tasks.current,
             DozerTask::Repair
         );
     }
-    let peer_request = peer.host_object(peer_id).unwrap().dozer_tasks.requests[1].target;
+    let peer_request = peer.host_object(peer_id).unwrap().work.dozer_tasks.requests[1].target;
 
     assert!(
         system_command(
@@ -464,7 +464,7 @@ fn actual_player_move_cancels_only_the_receiving_dozer_same_id_task() {
                 destination: Vec3::new(500.0, 0.0, 0.0),
             },
         ) == CommandResult::Success);
-    assert_eq!(first.host_object(first_id).unwrap().dozer_tasks.current,
+    assert_eq!(first.host_object(first_id).unwrap().work.dozer_tasks.current,
         DozerTask::Invalid,
         "the checked Dozer aiDoCommand cancel runs before the new move"
     );
@@ -473,11 +473,11 @@ fn actual_player_move_cancels_only_the_receiving_dozer_same_id_task() {
         AIState::Moving
     );
     assert_eq!(
-        peer.host_object(peer_id).unwrap().dozer_tasks.current,
+        peer.host_object(peer_id).unwrap().work.dozer_tasks.current,
         DozerTask::Repair
     );
     assert_eq!(
-        peer.host_object(peer_id).unwrap().dozer_tasks.requests[1].target,
+        peer.host_object(peer_id).unwrap().work.dozer_tasks.requests[1].target,
         peer_request,
         "same numeric ObjectId in a peer world retains its task"
     );
@@ -490,7 +490,7 @@ fn actual_player_move_cancels_only_the_receiving_dozer_same_id_task() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("cancelled construction restore");
     assert_eq!(
-        restored.host_object(first_id).unwrap().dozer_tasks.current,
+        restored.host_object(first_id).unwrap().work.dozer_tasks.current,
         DozerTask::Invalid
     );
 }
@@ -509,12 +509,12 @@ fn request_cancel_preserves_invalid_dock_raw_coordinates_through_native_wire() {
         .expect("target factory")
         .expect("target");
     source.dozer_new_task_repair(id, target).unwrap();
-    let original = source.host_object(id).unwrap().dozer_tasks.docks[1];
+    let original = source.host_object(id).unwrap().work.dozer_tasks.docks[1];
     assert!(original.iter().all(|point| point.valid));
     assert!(original.iter().any(|point| point.location != Vec3::ZERO));
     drive(&mut source, id, 11);
     source.dozer_cancel_current_task_from_player(id).unwrap();
-    let cancelled = source.host_object(id).unwrap().dozer_tasks.docks[1];
+    let cancelled = source.host_object(id).unwrap().work.dozer_tasks.docks[1];
     for (before, after) in original.iter().zip(cancelled) {
         assert!(!after.valid, "original cancel clears validity only");
         assert_eq!(after.location, before.location);
@@ -530,10 +530,10 @@ fn request_cancel_preserves_invalid_dock_raw_coordinates_through_native_wire() {
         .restore_from_snapshot(&decoded, &mut restored)
         .expect("receiving restore");
     let actor = restored.host_object(id).unwrap();
-    assert_eq!(actor.dozer_tasks.current, DozerTask::Invalid);
-    assert!(actor.dozer_tasks.requests[1].target.is_none());
+    assert_eq!(actor.work.dozer_tasks.current, DozerTask::Invalid);
+    assert!(actor.work.dozer_tasks.requests[1].target.is_none());
     assert_eq!(
-        actor.dozer_tasks.docks[1], cancelled,
+        actor.work.dozer_tasks.docks[1], cancelled,
         "invalid raw locations must survive both coordinate conversions"
     );
 }
@@ -560,17 +560,17 @@ fn direct_snapshot_rejects_foreign_action_definition_before_receiving_mutation()
     value["action"]["task"] = serde_json::to_value(DozerTask::Fortify).unwrap();
     *saved = serde_json::from_value(value).unwrap();
     let (mut receiving, _, _) = world();
-    receiving.frame = 77;
+    receiving.timing.frame = 77;
     let error = builder
         .restore_from_snapshot(&snapshot, &mut receiving)
         .expect_err("foreign nested task definition must be rejected");
     assert!(error.to_string().contains("invalid active action continuation"));
-    assert_eq!(receiving.frame, 77);
+    assert_eq!(receiving.timing.frame, 77);
     assert_eq!(
-        receiving.host_object(id).unwrap().dozer_tasks.current,
+        receiving.host_object(id).unwrap().work.dozer_tasks.current,
         DozerTask::Invalid
     );
-    assert_eq!(receiving.host_object(target).unwrap().health.current, 200.0);
+    assert_eq!(receiving.host_object(target).unwrap().active_body_ledger.health.current, 200.0);
 }
 
 fn system_command(world: &mut GameLogic, id: ObjectId, kind: CommandType) -> CommandResult {
@@ -616,7 +616,7 @@ fn fresh_scaffold_admission_rejects_foreign_birth_without_refunding_committed_fa
     assert_eq!(world.get_player(0).unwrap().effective_supplies(), 700);
     assert!(world.host_object(site).unwrap().status.under_construction);
     assert_eq!(
-        world.host_object(id).unwrap().dozer_tasks.requests[0].target,
+        world.host_object(id).unwrap().work.dozer_tasks.requests[0].target,
         None
     );
 }
@@ -624,7 +624,7 @@ fn fresh_scaffold_admission_rejects_foreign_birth_without_refunding_committed_fa
 #[test]
 fn actual_command_system_kindof_dozer_with_base_ai_cannot_admit_a_dozer_task() {
     let mut world = GameLogic::new();
-    world.frame = 10;
+    world.timing.frame = 10;
     world.add_player(Player::new(0, Team::USA, "WrongVirtualConstructor", true));
     world.get_player_mut(0).unwrap().resources.supplies = 1000;
     world.admit_receiving_module_content(crate::assets::ReceivingObjectContent::from_sources([(
@@ -641,7 +641,7 @@ fn actual_command_system_kindof_dozer_with_base_ai_cannot_admit_a_dozer_task() {
         )
         .expect("factory")
         .expect("actor");
-    let birth = std::sync::Arc::clone(&world.host_object(id).unwrap().visual_draw_identity_token);
+    let birth = std::sync::Arc::clone(&world.host_object(id).unwrap().display.visual_draw_identity_token);
     assert!(
         system_command(
             &mut world,
@@ -653,7 +653,7 @@ fn actual_command_system_kindof_dozer_with_base_ai_cannot_admit_a_dozer_task() {
         ) == CommandResult::InvalidCommand);
     assert_eq!(world.get_player(0).unwrap().effective_supplies(), 1000);
     assert_eq!(
-        world.host_object(id).unwrap().dozer_tasks.requests[0].target,
+        world.host_object(id).unwrap().work.dozer_tasks.requests[0].target,
         None
     );
     let site = world
@@ -669,7 +669,7 @@ fn actual_command_system_kindof_dozer_with_base_ai_cannot_admit_a_dozer_task() {
         Err(generals_sim::GameLogicError::Configuration(_))
     ));
     assert_eq!(
-        world.host_object(id).unwrap().dozer_tasks.requests[0].target,
+        world.host_object(id).unwrap().work.dozer_tasks.requests[0].target,
         None
     );
 }
@@ -681,7 +681,7 @@ fn action_build_world() -> (GameLogic, ObjectId, ObjectId) {
     let mut logic = GameLogic::new();
     // CPP newTask records the current frame; mostRecent selects only a
     // strictly positive order frame, as checked by the frame-zero control.
-    logic.frame = 10;
+    logic.timing.frame = 10;
     logic.add_player(Player::new(0, Team::USA, "OwnedBuilder", true));
     logic
         .admit_receiving_module_content(ReceivingObjectContent::from_sources([(
@@ -736,19 +736,19 @@ fn action_build_world() -> (GameLogic, ObjectId, ObjectId) {
 fn action_build_first_piece(world: &mut GameLogic, builder: ObjectId, site: ObjectId, before: f32) {
     for _ in 0..600 {
         world.update_with_dt(1. / 30.);
-        if world.host_object(site).unwrap().construction.percent > before {
+        if world.host_object(site).unwrap().work.construction.percent > before {
             break;
         }
     }
     assert!(
-        world.host_object(site).unwrap().construction.percent > before,
+        world.host_object(site).unwrap().work.construction.percent > before,
         "real full-World BUILD action contributes in its first arrived frame"
     );
     assert_eq!(
         world
             .host_object(builder)
             .unwrap()
-            .dozer_tasks
+            .work.dozer_tasks
             .build_sub_task,
         generals_sim::dozer::DozerBuildSubTask::DoBuildAtDock
     );
@@ -764,16 +764,16 @@ fn owned_dozer_phase_completes_structure_without_ready_writeback() {
     for _ in 0..600 {
         logic.update_with_dt(1.0 / 30.0);
         let builder = logic.host_object(dozer).expect("live builder");
-        if builder.dozer_tasks.build_sub_task
+        if builder.work.dozer_tasks.build_sub_task
             == generals_sim::dozer::DozerBuildSubTask::DoBuildAtDock
         {
             break;
         }
     }
     let builder = logic.host_object(dozer).expect("live builder");
-    assert_eq!(builder.dozer_tasks.current, DozerTask::Build);
+    assert_eq!(builder.work.dozer_tasks.current, DozerTask::Build);
     assert_eq!(
-        builder.dozer_tasks.build_sub_task,
+        builder.work.dozer_tasks.build_sub_task,
         generals_sim::dozer::DozerBuildSubTask::DoBuildAtDock,
         "real approach must reach the selected build dock"
     );
@@ -789,22 +789,22 @@ fn owned_dozer_phase_completes_structure_without_ready_writeback() {
         0,
         "the actual Dozer action marks its builder actively constructing"
     );
-    assert!(logic.host_object(id).unwrap().construction.percent > 0.0);
+    assert!(logic.host_object(id).unwrap().work.construction.percent > 0.0);
     assert!(logic.host_object(id).unwrap().status.under_construction);
-    assert_eq!(logic.host_object(id).unwrap().construction.builder_id, Some(dozer));
+    assert_eq!(logic.host_object(id).unwrap().work.construction.builder_id, Some(dozer));
     // Preserve the original near-complete precondition, but reach the
     // construction phase through admitted Dozer AI before its next action
     // callbacks perform the final increments.
-    logic.host_object_mut(id).unwrap().construction.percent = 0.99;
-    assert_eq!(logic.host_object(id).unwrap().construction.percent, 0.99);
+    logic.host_object_mut(id).unwrap().work.construction.percent = 0.99;
+    assert_eq!(logic.host_object(id).unwrap().work.construction.percent, 0.99);
 
     for _ in 0..6 {
         logic.update_with_dt(1.0 / 30.0);
     }
-    assert_eq!(logic.host_object(id).unwrap().construction.percent, 1.0);
+    assert_eq!(logic.host_object(id).unwrap().work.construction.percent, 1.0);
     assert!(!logic.host_object(id).unwrap().status.under_construction);
     assert_eq!(
-        logic.host_object(dozer).unwrap().dozer_tasks.requests[0].target,
+        logic.host_object(dozer).unwrap().work.dozer_tasks.requests[0].target,
         None
     );
 }
@@ -813,12 +813,12 @@ fn owned_dozer_phase_completes_structure_without_ready_writeback() {
 fn actual_build_native_mid_action_resumes_progress_without_production_timer_contribution() {
     let (mut source, builder, site) = action_build_world();
     action_build_first_piece(&mut source, builder, site, 0.);
-    let before = source.host_object(site).unwrap().construction.percent;
+    let before = source.host_object(site).unwrap().work.construction.percent;
     source
         .update_construction(&[site, builder], 1.)
         .expect("independent timer/door tick");
     assert_eq!(
-        source.host_object(site).unwrap().construction.percent,
+        source.host_object(site).unwrap().work.construction.percent,
         before,
         "timer batch no longer contributes"
     );
@@ -832,17 +832,17 @@ fn actual_build_native_mid_action_resumes_progress_without_production_timer_cont
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
     assert_eq!(
-        restored.host_object(site).unwrap().construction.percent,
+        restored.host_object(site).unwrap().work.construction.percent,
         before
     );
     action_build_first_piece(&mut restored, builder, site, before);
     assert_eq!(
-        source.host_object(site).unwrap().construction.percent,
+        source.host_object(site).unwrap().work.construction.percent,
         before,
         "sameID source remains at saved piece"
     );
     assert_eq!(
-        restored.host_object(site).unwrap().producer_id,
+        restored.host_object(site).unwrap().work.producer_id,
         Some(builder)
     );
 }
@@ -852,11 +852,11 @@ fn scheduled_build_restore_and_same_id_peer_remain_world_owned() {
     let (mut source, builder, site) = action_build_world();
     let (mut peer, peer_builder, peer_site) = action_build_world();
     assert_eq!((builder, site), (peer_builder, peer_site));
-    let peer_initial = peer.host_object(site).unwrap().construction.percent;
+    let peer_initial = peer.host_object(site).unwrap().work.construction.percent;
 
     action_build_first_piece(&mut source, builder, site, 0.0);
-    let saved_progress = source.host_object(site).unwrap().construction.percent;
-    assert_eq!(peer.host_object(site).unwrap().construction.percent, peer_initial);
+    let saved_progress = source.host_object(site).unwrap().work.construction.percent;
+    assert_eq!(peer.host_object(site).unwrap().work.construction.percent, peer_initial);
 
     let factory = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = factory.create_world_snapshot(&source).unwrap();
@@ -867,13 +867,13 @@ fn scheduled_build_restore_and_same_id_peer_remain_world_owned() {
     factory.restore_from_snapshot(&decoded, &mut restored).unwrap();
 
     action_build_first_piece(&mut restored, builder, site, saved_progress);
-    assert_eq!(source.host_object(site).unwrap().construction.percent, saved_progress);
-    assert_eq!(peer.host_object(site).unwrap().construction.percent, peer_initial);
+    assert_eq!(source.host_object(site).unwrap().work.construction.percent, saved_progress);
+    assert_eq!(peer.host_object(site).unwrap().work.construction.percent, peer_initial);
 
     action_build_first_piece(&mut peer, builder, site, peer_initial);
-    assert_eq!(source.host_object(site).unwrap().construction.percent, saved_progress);
-    assert!(restored.host_object(site).unwrap().construction.percent > saved_progress);
-    assert_eq!(peer.host_object(site).unwrap().construction.builder_id, Some(peer_builder));
+    assert_eq!(source.host_object(site).unwrap().work.construction.percent, saved_progress);
+    assert!(restored.host_object(site).unwrap().work.construction.percent > saved_progress);
+    assert_eq!(peer.host_object(site).unwrap().work.construction.builder_id, Some(peer_builder));
 }
 #[test]
 fn actual_construct_latch_is_builder_owned_survives_resume_and_is_omitted_from_original_native_wire()
@@ -899,13 +899,13 @@ fn actual_construct_latch_is_builder_owned_survives_resume_and_is_omitted_from_o
         &source
             .host_object(builder)
             .unwrap()
-            .visual_draw_identity_token,
+            .display.visual_draw_identity_token,
     );
     let foreign = std::sync::Arc::clone(
         &peer
             .host_object(peer_builder)
             .unwrap()
-            .visual_draw_identity_token,
+            .display.visual_draw_identity_token,
     );
     assert!(
         source
@@ -916,7 +916,7 @@ fn actual_construct_latch_is_builder_owned_survives_resume_and_is_omitted_from_o
         !source
             .host_object(builder)
             .unwrap()
-            .dozer_tasks
+            .work.dozer_tasks
             .construct_is_rebuild
     );
     source
@@ -933,7 +933,7 @@ fn actual_construct_latch_is_builder_owned_survives_resume_and_is_omitted_from_o
         source
             .host_object(builder)
             .unwrap()
-            .dozer_tasks
+            .work.dozer_tasks
             .construct_is_rebuild
     );
     assert_eq!(
@@ -952,7 +952,7 @@ fn actual_construct_latch_is_builder_owned_survives_resume_and_is_omitted_from_o
         source
             .host_object(builder)
             .unwrap()
-            .dozer_tasks
+            .work.dozer_tasks
             .construct_is_rebuild,
         "aiResumeConstruction/newTask preserve previous construct latch even on ordinary scaffold"
     );
@@ -964,7 +964,7 @@ fn actual_construct_latch_is_builder_owned_survives_resume_and_is_omitted_from_o
         !source
             .host_object(builder)
             .unwrap()
-            .dozer_tasks
+            .work.dozer_tasks
             .construct_is_rebuild,
         "next fresh construct entry resets false before factory"
     );
@@ -978,7 +978,7 @@ fn actual_construct_latch_is_builder_owned_survives_resume_and_is_omitted_from_o
         !receiving
             .host_object(builder)
             .unwrap()
-            .dozer_tasks
+            .work.dozer_tasks
             .construct_is_rebuild,
         "fresh receiving constructor retains false; site status never repairs an omitted source latch"
     );
@@ -986,7 +986,7 @@ fn actual_construct_latch_is_builder_owned_survives_resume_and_is_omitted_from_o
         !peer
             .host_object(peer_builder)
             .unwrap()
-            .dozer_tasks
+            .work.dozer_tasks
             .construct_is_rebuild
     );
 }
@@ -1013,25 +1013,25 @@ fn actual_entered_build_rejects_changed_controller_without_canceling_pending_req
     };
     assert!(world.set_host_object_team(site, team).unwrap());
     let before = (
-        world.host_object(site).unwrap().construction.percent,
-        world.host_object(site).unwrap().health.current,
+        world.host_object(site).unwrap().work.construction.percent,
+        world.host_object(site).unwrap().active_body_ledger.health.current,
     );
-    world.frame = world.frame.wrapping_add(1);
+    world.timing.frame = world.timing.frame.wrapping_add(1);
     world
         .dozer_update_primary_owned(builder).unwrap();
     assert_eq!(
         (
-            world.host_object(site).unwrap().construction.percent,
-            world.host_object(site).unwrap().health.current
+            world.host_object(site).unwrap().work.construction.percent,
+            world.host_object(site).unwrap().active_body_ledger.health.current
         ),
         before
     );
     assert_eq!(
-        world.host_object(builder).unwrap().dozer_tasks.current,
+        world.host_object(builder).unwrap().work.dozer_tasks.current,
         DozerTask::Invalid
     );
     assert_eq!(
-        world.host_object(builder).unwrap().dozer_tasks.requests[0].target,
+        world.host_object(builder).unwrap().work.dozer_tasks.requests[0].target,
         Some(site),
         "STATE_FAILURE resets primary; it does not invent internalTaskComplete/cancel for the pending request"
     );
@@ -1072,7 +1072,7 @@ fn actual_rebuild_construct_supplies_birth_flags_before_factory_and_uses_builder
                     world
                         .host_object(builder)
                         .unwrap()
-                        .dozer_tasks
+                        .work.dozer_tasks
                         .construct_is_rebuild,
                     "actual construct entry precedes ThingFactory callbacks"
                 );
@@ -1083,19 +1083,19 @@ fn actual_rebuild_construct_supplies_birth_flags_before_factory_and_uses_builder
                     "CPP1667 supplies both bits before onCreate"
                 );
                 assert_eq!(
-                    target.construction.percent, 1.,
+                    target.work.construction.percent, 1.,
                     "authored initial factory state before construct tail"
                 );
-                assert_eq!(target.health.current, 1000.);
-                assert_eq!(target.construction.builder_id, None);
-                assert_eq!(target.producer_id, None);
-                assert!(target.weapon_slot(0).is_some(), "authored PRIMARY exists before completion");
+                assert_eq!(target.active_body_ledger.health.current, 1000.);
+                assert_eq!(target.work.construction.builder_id, None);
+                assert_eq!(target.work.producer_id, None);
+                assert!(target.armament.slot(0).is_some(), "authored PRIMARY exists before completion");
                 assert_eq!(
-                    target.firing.weapon_lock_type,
+                    target.armament.firing.weapon_lock_type,
                     crate::game_logic::WeaponLockType::NotLocked,
                     "onBuildComplete has not run at birth"
                 );
-                assert!(!target.construction.power_admitted);
+                assert!(!target.work.construction.power_admitted);
                 assert_eq!(
                     world.get_player(0).unwrap().power_produced,
                     power,
@@ -1106,11 +1106,11 @@ fn actual_rebuild_construct_supplies_birth_flags_before_factory_and_uses_builder
         .expect("actual rebuild construct")
         .expect("rebuild bypasses normal cost/prerequisite refusal");
     assert!(observed);
-    assert_eq!(world.host_object(site).unwrap().construction.percent, 0.);
-    assert_eq!(world.host_object(site).unwrap().health.current, 1.);
-    assert_eq!(world.host_object(site).unwrap().construction.builder_id, Some(builder));
+    assert_eq!(world.host_object(site).unwrap().work.construction.percent, 0.);
+    assert_eq!(world.host_object(site).unwrap().active_body_ledger.health.current, 1.);
+    assert_eq!(world.host_object(site).unwrap().work.construction.builder_id, Some(builder));
     assert_eq!(
-        world.host_object(builder).unwrap().dozer_tasks.requests[0].target,
+        world.host_object(builder).unwrap().work.dozer_tasks.requests[0].target,
         Some(site)
     );
     assert_eq!(
@@ -1119,7 +1119,7 @@ fn actual_rebuild_construct_supplies_birth_flags_before_factory_and_uses_builder
         "rebuild never withdraws400 authored cost"
     );
     action_build_first_piece(&mut world, builder, site, 0.);
-    world.host_object_mut(site).unwrap().construction.percent = 0.9999;
+    world.host_object_mut(site).unwrap().work.construction.percent = 0.9999;
     assert!(
         world
             .dozer_build_action_frame_owned(builder, site, &mut Default::default())
@@ -1132,7 +1132,7 @@ fn actual_rebuild_construct_supplies_birth_flags_before_factory_and_uses_builder
         "captured builder construct latch survives site status clear and skips rebuild score"
     );
     assert_eq!(
-        world.host_object(site).unwrap().firing.weapon_lock_type,
+        world.host_object(site).unwrap().armament.firing.weapon_lock_type,
         crate::game_logic::WeaponLockType::LockedPermanently
     );
     assert_eq!(world.get_player(0).unwrap().power_produced, power + 20);
@@ -1140,7 +1140,7 @@ fn actual_rebuild_construct_supplies_birth_flags_before_factory_and_uses_builder
         world
             .host_object(builder)
             .unwrap()
-            .dozer_tasks
+            .work.dozer_tasks
             .construct_is_rebuild,
         "internalTaskComplete does not reset the construct latch"
     );
@@ -1175,14 +1175,14 @@ fn begin_construct_routes_to_the_stored_rotated_work_dock_without_axis_swap() {
             ..shape
         };
         builder.set_geometry_info_with_partition_owner(vehicle.to_host_geometry(), partition);
-        builder.target = Some(site);
+        builder.targeting.target = Some(site);
     }
     assert!(logic.unit_command_begin_construct(actor, center).unwrap());
     let builder = logic.host_object(actor).unwrap();
     let dock = builder.dozer_dock_action().unwrap();
     assert!(dock.distance(center - forward * (35.0 + 13.0 + 5.0 + 10.0)) < 0.01, "{dock:?}");
-    assert_eq!(builder.navigation.requested_destination, Some(dock));
-    assert_eq!(builder.dozer_tasks.docks[0][0].point(), Some(dock));
-    assert_eq!(builder.dozer_tasks.requests[0].target, Some(site));
-    assert_eq!(logic.host_object(site).unwrap().construction.builder_id, Some(actor));
+    assert_eq!(builder.motion.navigation.requested_destination, Some(dock));
+    assert_eq!(builder.work.dozer_tasks.docks[0][0].point(), Some(dock));
+    assert_eq!(builder.work.dozer_tasks.requests[0].target, Some(site));
+    assert_eq!(logic.host_object(site).unwrap().work.construction.builder_id, Some(actor));
 }

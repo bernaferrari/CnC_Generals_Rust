@@ -145,7 +145,7 @@ fn capture(game_logic: &GameLogic) -> DockQueueRecordSnapshot {
 fn clear_dock_state(game_logic: &mut GameLogic) {
     game_logic.reset_host_dock_approach_queues();
     for object in game_logic.objects.registered_values_mut() {
-        object.docking.active_docker = None;
+        object.work.docking.active_docker = None;
     }
 }
 
@@ -167,7 +167,7 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &DockQueueRecordSnapshot) 
         let Some(object) = game_logic.host_object_mut(entry.dock_id) else {
             continue;
         };
-        object.docking.active_docker = entry.active_docker;
+        object.work.docking.active_docker = entry.active_docker;
         if let Some(docker_id) = entry.active_docker {
             game_logic.track_restored_active_docker(docker_id);
         }
@@ -298,13 +298,13 @@ mod tests {
             let waiting = world
                 .create_object("SnapshotSupplyTruck", Team::USA, waiting_point)
                 .expect("waiting docker");
-            let frame = world.frame;
+            let frame = world.timing.frame;
             for docker in [active, waiting] {
                 let object = world.host_object_mut(docker).expect("docker");
                 // This is a dock-session target, not a player AttackObject
                 // command: `set_target` enters Attacking, so seed the same
                 // target/session state used by the production gather path.
-                object.target = Some(dock);
+                object.targeting.target = Some(dock);
                 object.set_ai_state(
                     AIState::Gathering,
                     frame,
@@ -360,7 +360,7 @@ mod tests {
         assert!(source_queue.reached[waiting_slot]);
         assert_eq!(source_queue.wait_started.get(&waiting), Some(&41));
         assert_eq!(
-            source.host_object(dock).unwrap().docking.active_docker,
+            source.host_object(dock).unwrap().work.docking.active_docker,
             Some(active)
         );
 
@@ -378,7 +378,7 @@ mod tests {
             Some(&17)
         );
         assert_eq!(
-            other.host_object(other_dock).unwrap().docking.active_docker,
+            other.host_object(other_dock).unwrap().work.docking.active_docker,
             Some(other_active)
         );
 
@@ -401,12 +401,12 @@ mod tests {
                 .unwrap()
                 .thing()
                 .template
-                .dock_kind,
+                .docking.dock_kind,
             DockKind::SupplyWarehouse,
             "restore must use the authoritative warehouse template"
         );
         assert_eq!(
-            restored.host_object(dock).unwrap().docking.active_docker,
+            restored.host_object(dock).unwrap().work.docking.active_docker,
             Some(active)
         );
         let restored_queue = queue_for(&restored);
@@ -453,7 +453,7 @@ mod tests {
             Some(&17)
         );
         assert_eq!(
-            other.host_object(other_dock).unwrap().docking.active_docker,
+            other.host_object(other_dock).unwrap().work.docking.active_docker,
             Some(other_active)
         );
 
@@ -505,7 +505,7 @@ mod tests {
             payload,
         );
         let mut receiving = GameLogic::new();
-        receiving.frame = 913;
+        receiving.timing.frame = 913;
         let error = super::super::SnapshotBuilder::new()
             .restore_from_snapshot(&snapshot, &mut receiving)
             .unwrap_err();
@@ -513,7 +513,7 @@ mod tests {
             error.to_string().contains("duplicate queue dock"),
             "{error}"
         );
-        assert_eq!(receiving.frame, 913);
+        assert_eq!(receiving.timing.frame, 913);
         assert!(receiving.objects.registered_is_empty());
     }
 }

@@ -145,7 +145,7 @@ pub(crate) fn resolve_receiving_per_unit_sound(
     template: &crate::game_logic::ThingTemplate,
     key: &str,
 ) -> Option<String> {
-    if template.receiving_client_template.is_some() {
+    if template.draw.receiving_client_template.is_some() {
         return resolve_admitted_per_unit_sound(template, key);
     }
     #[cfg(test)]
@@ -164,7 +164,7 @@ pub(crate) fn resolve_admitted_per_unit_sound(
     key: &str,
 ) -> Option<String> {
     template
-        .receiving_client_template
+        .draw.receiving_client_template
         .as_ref()?
         .per_unit_sound_event(key)
         .filter(|name| !name.is_empty())
@@ -196,7 +196,7 @@ pub(crate) fn resolve_receiving_unit_voice(
     template: &crate::game_logic::ThingTemplate,
     slot: UnitVoiceSlot,
 ) -> Option<String> {
-    if let Some(receiving) = &template.receiving_client_template {
+    if let Some(receiving) = &template.draw.receiving_client_template {
         if let Some(field) = fixed_template_audio_type(slot) {
             return receiving.audio_event(field).and_then(nonempty_event_name);
         }
@@ -517,7 +517,7 @@ pub(crate) struct AcousticPath {
 
 impl crate::game_logic::GameLogic {
     pub(crate) fn acoustic_path(&self, from: glam::Vec3, ear: glam::Vec3) -> Option<AcousticPath> {
-        if !self.motion_rules.enhanced() || !from.is_finite() || !ear.is_finite() {
+        if !self.rules.motion_rules.enhanced() || !from.is_finite() || !ear.is_finite() {
             return None;
         }
         let distance = ear.distance(from);

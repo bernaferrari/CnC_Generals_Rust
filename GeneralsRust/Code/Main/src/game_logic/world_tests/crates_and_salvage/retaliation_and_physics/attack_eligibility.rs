@@ -37,7 +37,7 @@ fn attack_state_enter_succeeds_without_attacking_when_sleep_mood() {
         logic.attack_state_enter(aid, vid),
         AttackMachineResult::Success
     );
-    assert_eq!(logic.objects[&aid].target, None, "sleep mood never targets");
+    assert_eq!(logic.objects[&aid].targeting.target, None, "sleep mood never targets");
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn jarmen_rifle_mode_has_no_vehicle_attack_cursor() {
                     .damage_type("KILL_PILOT"),
             ],
         );
-        o.firing.active_weapon_slot = 0;
+        o.armament.firing.active_weapon_slot = 0;
         o
     });
     let mut tank_t = ThingTemplate::new("GLATankScorpion");
@@ -131,9 +131,9 @@ fn jarmen_rifle_mode_has_no_vehicle_attack_cursor() {
         "rifle-mode Jarmen must not get a tank cursor via KILLPILOT"
     );
 
-    logic.objects.get_mut(&jid).unwrap().firing.weapon_lock_type =
+    logic.objects.get_mut(&jid).unwrap().armament.firing.weapon_lock_type =
         crate::game_logic::WeaponLockType::LockedPermanently;
-    logic.objects.get_mut(&jid).unwrap().firing.weapon_lock_slot = 1;
+    logic.objects.get_mut(&jid).unwrap().armament.firing.weapon_lock_slot = 1;
     let r_snipe = logic.get_able_to_use_weapon_against_target(
         jid,
         Some(tid),
@@ -199,7 +199,7 @@ fn player_attack_command_uses_weaponset_target_legality_before_stamping_target()
             .unit_command_force_attack(attacker_id, target_id)
             .unwrap()
     );
-    assert_eq!(logic.objects[&attacker_id].target, None);
+    assert_eq!(logic.objects[&attacker_id].targeting.target, None);
 
     let target = logic.objects.get_mut(&target_id).unwrap();
     target.template_mut().kind_of.remove(&KindOf::Unattackable);
@@ -212,7 +212,7 @@ fn player_attack_command_uses_weaponset_target_legality_before_stamping_target()
             .unit_command_attack(attacker_id, target_id)
             .expect("valid attack command fixture")
     );
-    assert_eq!(logic.objects[&attacker_id].target, None);
+    assert_eq!(logic.objects[&attacker_id].targeting.target, None);
 
     let target = logic.objects.get_mut(&target_id).unwrap();
     target.template_mut().kind_of.remove(&KindOf::Projectile);
@@ -221,7 +221,7 @@ fn player_attack_command_uses_weaponset_target_legality_before_stamping_target()
             .unit_command_attack(attacker_id, target_id)
             .expect("valid attack command fixture")
     );
-    assert_eq!(logic.objects[&attacker_id].target, Some(target_id));
+    assert_eq!(logic.objects[&attacker_id].targeting.target, Some(target_id));
 
     // Literal C++ chain for a locked mismatched slot: admission aggregates
     // the set-wide anti-mask (m_totalAntiMask, WeaponSet.cpp:670) and
@@ -263,7 +263,7 @@ fn player_attack_command_uses_weaponset_target_legality_before_stamping_target()
             .unit_command_attack(attacker_id, target_id)
             .expect("valid attack command fixture")
     );
-    assert_eq!(logic.objects[&attacker_id].target, Some(target_id));
+    assert_eq!(logic.objects[&attacker_id].targeting.target, Some(target_id));
     logic
         .objects
         .get_mut(&attacker_id)
@@ -321,7 +321,7 @@ fn host_direct_attack_authority_does_not_bypass_weaponset_target_legality() {
         object
     });
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .expect("local player")
         .selected_objects
@@ -331,7 +331,7 @@ fn host_direct_attack_authority_does_not_bypass_weaponset_target_legality() {
     // than the unit-command helper.  It must still reject the C++ victim
     // override before setting any target/path state.
     logic.command_attack(0, target_id);
-    assert_eq!(logic.objects[&attacker_id].target, None);
+    assert_eq!(logic.objects[&attacker_id].targeting.target, None);
 
     logic
         .objects
@@ -341,7 +341,7 @@ fn host_direct_attack_authority_does_not_bypass_weaponset_target_legality() {
         .kind_of
         .remove(&KindOf::Unattackable);
     logic.command_attack(0, target_id);
-    assert_eq!(logic.objects[&attacker_id].target, Some(target_id));
+    assert_eq!(logic.objects[&attacker_id].targeting.target, Some(target_id));
 }
 
 #[test]
@@ -487,7 +487,7 @@ fn able_to_attack_uses_disguised_target_apparent_team_before_real_owner() {
         victim.set_status_stealthed(true);
         victim.set_status_detected(false);
         victim.set_status_disguised(true);
-        victim.disguise.shown_team = Some(Team::USA);
+        victim.sensors.disguise.shown_team = Some(Team::USA);
         victim
     });
 

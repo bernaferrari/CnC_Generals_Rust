@@ -17,7 +17,7 @@ use std::collections::HashSet;
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<FireWallRecordSnapshot>> {
-    let payload = game_logic.bombs.fire_walls.snapshot();
+    let payload = game_logic.weapons.bombs.fire_walls.snapshot();
     if payload.active.is_empty() && payload.activations == 0 {
         return Ok(None);
     }
@@ -30,11 +30,11 @@ pub(super) fn apply(
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     let Some(payload) = saved else {
-        game_logic.bombs.fire_walls.clear();
+        game_logic.weapons.bombs.fire_walls.clear();
         return Ok(());
     };
     validate_typed_payload(payload)?;
-    game_logic.bombs.fire_walls = HostFireWallRegistry::from_snapshot(payload);
+    game_logic.weapons.bombs.fire_walls = HostFireWallRegistry::from_snapshot(payload);
     Ok(())
 }
 
@@ -114,7 +114,7 @@ mod tests {
 
     fn seed_source() -> GameLogic {
         let mut source = GameLogic::new();
-        source.bombs.fire_walls.activate(
+        source.weapons.bombs.fire_walls.activate(
             ObjectId(1),
             Team::China,
             Vec3::ZERO,
@@ -135,9 +135,9 @@ mod tests {
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
-        assert_eq!(restored.bombs.fire_walls.snapshot(), source.bombs.fire_walls.snapshot());
-        assert_eq!(restored.bombs.fire_walls.active_count(), 1);
-        let wall = &restored.bombs.fire_walls.active_walls()[0];
+        assert_eq!(restored.weapons.bombs.fire_walls.snapshot(), source.weapons.bombs.fire_walls.snapshot());
+        assert_eq!(restored.weapons.bombs.fire_walls.active_count(), 1);
+        let wall = &restored.weapons.bombs.fire_walls.active_walls()[0];
         assert_eq!(wall.activate_frame, 5);
         assert_eq!(wall.expires_frame, 125);
         assert!(!wall.segments.is_empty());
@@ -147,7 +147,7 @@ mod tests {
     fn absent_suffix_clears_stale_firewall() {
         let mut logic = seed_source();
         apply(None, &mut logic).expect("apply");
-        assert_eq!(logic.bombs.fire_walls.active_count(), 0);
+        assert_eq!(logic.weapons.bombs.fire_walls.active_count(), 0);
     }
 
     #[test]
@@ -165,7 +165,7 @@ mod tests {
             error.to_string().contains("invalid firewall row state"),
             "{error}"
         );
-        assert_eq!(receiving.bombs.fire_walls.active_count(), 1);
+        assert_eq!(receiving.weapons.bombs.fire_walls.active_count(), 1);
     }
 
     #[test]

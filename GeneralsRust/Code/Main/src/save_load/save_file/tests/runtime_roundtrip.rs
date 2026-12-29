@@ -11,7 +11,7 @@ fn archive_round_trips_countermeasures_proximity_updates_and_score_keeper() {
 
     let mut source = GameLogic::new();
     for name in ["ArchiveJet", "ArchiveCheckpoint", "ArchiveWall"] {
-        source.templates.insert(name.into(), ThingTemplate::new(name));
+        source.definitions.templates.insert(name.into(), ThingTemplate::new(name));
     }
     let mut player = Player::new(0, Team::USA, "USA", true);
     player.add_money_earned(500);
@@ -33,8 +33,8 @@ fn archive_round_trips_countermeasures_proximity_updates_and_score_keeper() {
     flares.active = 4;
     flares.reaction_frame = 44;
     flares.reaction_armed = true;
-    source.countermeasures.restore_state(jet, flares);
-    source.countermeasures.restore_pending_flare_spawns(vec![
+    source.special_ops.countermeasures.restore_state(jet, flares);
+    source.special_ops.countermeasures.restore_pending_flare_spawns(vec![
         PendingCountermeasureFlareSpawn { aircraft_id: jet, frame: 40, volley_index: 1 },
     ]);
     {
@@ -87,14 +87,14 @@ fn archive_round_trips_countermeasures_proximity_updates_and_score_keeper() {
 
     let mut receiving = GameLogic::new();
     receiving.add_player(Player::new(0, Team::USA, "USA", true));
-    receiving.templates = source.templates.clone();
+    receiving.definitions.templates = source.definitions.templates.clone();
     builder.restore_from_snapshot(&decoded.snapshot, &mut receiving).unwrap();
-    let loaded_flares = receiving.countermeasures.get(jet).expect("restored flares");
+    let loaded_flares = receiving.special_ops.countermeasures.get(jet).expect("restored flares");
     assert_eq!(loaded_flares.available, 12);
     assert_eq!(loaded_flares.active, 4);
     assert_eq!(loaded_flares.reaction_frame, 44);
     assert!(loaded_flares.reaction_armed);
-    assert_eq!(receiving.countermeasures.pending_flare_spawns().len(), 1);
+    assert_eq!(receiving.special_ops.countermeasures.pending_flare_spawns().len(), 1);
     let checkpoint = receiving.host_objects().proximity_updates(gate).unwrap().checkpoint.as_ref().expect("checkpoint");
     assert_eq!(checkpoint.max_minor_radius.to_bits(), (-0.0f32).to_bits());
     assert_eq!(checkpoint.path_radius.to_bits(), 1.0e-42f32.to_bits());
@@ -140,19 +140,19 @@ fn brbh_archive_round_trip_uses_typed_record_without_legacy_frame() {
 
     let mut source = GameLogic::new();
     let span = ObjectId(20);
-    source.infrastructure.bridge_behavior.register_span(
+    source.economy.infrastructure.bridge_behavior.register_span(
         span,
         Vec3::new(-0.0, f32::MIN_POSITIVE, 1.0e-42),
         Vec3::new(16.0, 0.0, -4.0),
         Vec3::new(-16.0, 0.0, 4.0),
         Vec3::new(16.0, 0.0, 4.0),
     );
-    source.infrastructure.bridge_behavior.bind_towers(
+    source.economy.infrastructure.bridge_behavior.bind_towers(
         span,
         [ObjectId(21), ObjectId(22), ObjectId(23), ObjectId(24)],
     );
-    assert!(source.infrastructure.bridge_behavior.create_scaffolding(span));
-    if let Some(live) = source.infrastructure.bridge_behavior.span_mut(span) {
+    assert!(source.economy.infrastructure.bridge_behavior.create_scaffolding(span));
+    if let Some(live) = source.economy.infrastructure.bridge_behavior.span_mut(span) {
         live.death_frame = 90;
         live.scaffold_ids = vec![ObjectId(30)];
         live.scaffold_motion_frames = 12;
@@ -193,7 +193,7 @@ fn brbh_archive_round_trip_uses_typed_record_without_legacy_frame() {
 
     let mut receiving = GameLogic::new();
     builder.restore_from_snapshot(&decoded.snapshot, &mut receiving).unwrap();
-    let restored = receiving.infrastructure.bridge_behavior.span(span).expect("restored span");
+    let restored = receiving.economy.infrastructure.bridge_behavior.span(span).expect("restored span");
     assert_eq!(restored.from_left.x.to_bits(), (-0.0f32).to_bits());
     assert_eq!(restored.from_left.y.to_bits(), f32::MIN_POSITIVE.to_bits());
     assert_eq!(restored.from_left.z.to_bits(), 1.0e-42f32.to_bits());
@@ -204,14 +204,14 @@ fn brbh_archive_round_trip_uses_typed_record_without_legacy_frame() {
     assert_eq!(anim.rise_to.x.to_bits(), 1.0e-42f32.to_bits());
     assert_eq!(anim.rise_to.y.to_bits(), (-0.0f32).to_bits());
     assert_eq!(anim.vertical_speed.to_bits(), (-0.0f32).to_bits());
-    assert_eq!(receiving.infrastructure.bridge_behavior.span_id_for(ObjectId(21)), Some(span));
+    assert_eq!(receiving.economy.infrastructure.bridge_behavior.span_id_for(ObjectId(21)), Some(span));
 }
 
 #[test]
 fn tmai_archive_round_trip_uses_typed_record_without_legacy_frame() {
     let mut source = GameLogic::new();
     for name in ["ArchiveTmaiRanger", "ArchiveTmaiDepot"] {
-        source.templates.insert(name.into(), ThingTemplate::new(name));
+        source.definitions.templates.insert(name.into(), ThingTemplate::new(name));
     }
     source.add_player(Player::new(0, Team::USA, "USA", true));
     let ranger = source
@@ -222,26 +222,26 @@ fn tmai_archive_round_trip_uses_typed_record_without_legacy_frame() {
         .expect("depot");
     {
         let object = source.host_object_mut(ranger).expect("ranger");
-        object.navigation.final_position = FinalPosition::new(
+        object.motion.navigation.final_position = FinalPosition::new(
             Vec3::new(-0.0, f32::MIN_POSITIVE, 1.0e-42),
             true,
         );
-        object.blocking.ignored_obstacle_id = Some(depot);
-        object.navigation.path_extra_distance = 1.0e-42;
-        object.locomotor.group_speed_factor = -0.0;
-        object.locomotor.locomotor_goal_type = crate::game_logic::LocoGoalType::Angle;
-        object.locomotor.locomotor_goal_angle = f32::MIN_POSITIVE;
-        object.locomotor.desired_speed = 1.0e-42;
-        object.collision.can_path_through_units = true;
-        object.navigation.is_final_goal = true;
-        object.navigation.pathfind_goal_cell = (3, 4);
-        object.navigation.pathfind_cur_cell = (8, 9);
-        object.navigation.pathfind_goal_layer = 3;
-        object.navigation.pathfind_goal_on_ground = false;
-        object.navigation.pending_quick_path_goal = true;
+        object.motion.blocking.ignored_obstacle_id = Some(depot);
+        object.motion.navigation.path_extra_distance = 1.0e-42;
+        object.motion.locomotor.group_speed_factor = -0.0;
+        object.motion.locomotor.locomotor_goal_type = crate::game_logic::LocoGoalType::Angle;
+        object.motion.locomotor.locomotor_goal_angle = f32::MIN_POSITIVE;
+        object.motion.locomotor.desired_speed = 1.0e-42;
+        object.motion.collision.can_path_through_units = true;
+        object.motion.navigation.is_final_goal = true;
+        object.motion.navigation.pathfind_goal_cell = (3, 4);
+        object.motion.navigation.pathfind_cur_cell = (8, 9);
+        object.motion.navigation.pathfind_goal_layer = 3;
+        object.motion.navigation.pathfind_goal_on_ground = false;
+        object.motion.navigation.pending_quick_path_goal = true;
         object.set_movement_goal_object(Some(depot));
-        object.navigation.path_goal_position = Some(Vec3::new(-0.0, f32::MIN_POSITIVE, 1.0e-42));
-        object.navigation.path_timestamp = 555;
+        object.motion.navigation.path_goal_position = Some(Vec3::new(-0.0, f32::MIN_POSITIVE, 1.0e-42));
+        object.motion.navigation.path_timestamp = 555;
     }
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -287,40 +287,40 @@ fn tmai_archive_round_trip_uses_typed_record_without_legacy_frame() {
 
     let mut receiving = GameLogic::new();
     receiving.add_player(Player::new(0, Team::USA, "USA", true));
-    receiving.templates = source.templates.clone();
+    receiving.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
     let restored = receiving.host_object(ranger).expect("restored ranger");
-    assert!(restored.navigation.final_position.is_pending());
-    assert_eq!(restored.navigation.final_position.target().x.to_bits(), (-0.0f32).to_bits());
-    assert_eq!(restored.navigation.final_position.target().y.to_bits(), f32::MIN_POSITIVE.to_bits());
-    assert_eq!(restored.navigation.final_position.target().z.to_bits(), 1.0e-42f32.to_bits());
-    assert_eq!(restored.blocking.ignored_obstacle_id, Some(depot));
-    assert_eq!(restored.navigation.path_extra_distance.to_bits(), 1.0e-42f32.to_bits());
-    assert_eq!(restored.locomotor.group_speed_factor.to_bits(), (-0.0f32).to_bits());
-    assert_eq!(restored.locomotor.locomotor_goal_angle.to_bits(), f32::MIN_POSITIVE.to_bits());
-    assert_eq!(restored.locomotor.desired_speed.to_bits(), 1.0e-42f32.to_bits());
-    assert!(restored.collision.can_path_through_units);
-    assert!(restored.navigation.is_final_goal);
-    assert_eq!(restored.navigation.pathfind_goal_cell, (3, 4));
-    assert_eq!(restored.navigation.pathfind_cur_cell, (8, 9));
-    assert_eq!(restored.navigation.pathfind_goal_layer, 3);
-    assert!(!restored.navigation.pathfind_goal_on_ground);
-    assert!(restored.navigation.pending_quick_path_goal);
+    assert!(restored.motion.navigation.final_position.is_pending());
+    assert_eq!(restored.motion.navigation.final_position.target().x.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(restored.motion.navigation.final_position.target().y.to_bits(), f32::MIN_POSITIVE.to_bits());
+    assert_eq!(restored.motion.navigation.final_position.target().z.to_bits(), 1.0e-42f32.to_bits());
+    assert_eq!(restored.motion.blocking.ignored_obstacle_id, Some(depot));
+    assert_eq!(restored.motion.navigation.path_extra_distance.to_bits(), 1.0e-42f32.to_bits());
+    assert_eq!(restored.motion.locomotor.group_speed_factor.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(restored.motion.locomotor.locomotor_goal_angle.to_bits(), f32::MIN_POSITIVE.to_bits());
+    assert_eq!(restored.motion.locomotor.desired_speed.to_bits(), 1.0e-42f32.to_bits());
+    assert!(restored.motion.collision.can_path_through_units);
+    assert!(restored.motion.navigation.is_final_goal);
+    assert_eq!(restored.motion.navigation.pathfind_goal_cell, (3, 4));
+    assert_eq!(restored.motion.navigation.pathfind_cur_cell, (8, 9));
+    assert_eq!(restored.motion.navigation.pathfind_goal_layer, 3);
+    assert!(!restored.motion.navigation.pathfind_goal_on_ground);
+    assert!(restored.motion.navigation.pending_quick_path_goal);
     assert_eq!(restored.movement_goal_object(), Some(depot));
-    let goal = restored.navigation.path_goal_position.expect("path goal");
+    let goal = restored.motion.navigation.path_goal_position.expect("path goal");
     assert_eq!(goal.x.to_bits(), (-0.0f32).to_bits());
     assert_eq!(goal.y.to_bits(), f32::MIN_POSITIVE.to_bits());
     assert_eq!(goal.z.to_bits(), 1.0e-42f32.to_bits());
-    assert_eq!(restored.navigation.path_timestamp, 555);
+    assert_eq!(restored.motion.navigation.path_timestamp, 555);
 }
 
 #[test]
 fn battle_bus_archive_preserves_exact_bits() {
     let mut source = GameLogic::new();
     source
-        .templates
+        .definitions.templates
         .insert("ArchiveOxfrBus".into(), ThingTemplate::new("ArchiveOxfrBus"));
     source.add_player(Player::new(0, Team::USA, "USA", true));
     let bus = source
@@ -328,11 +328,11 @@ fn battle_bus_archive_preserves_exact_bits() {
         .expect("bus");
     {
         let object = source.host_object_mut(bus).expect("bus");
-        object.upgrades.armor_set_second_life = true;
+        object.armament.upgrades.armor_set_second_life = true;
         let mut body = crate::game_logic::host_battle_bus::HostBattleBusBodyData::default();
         body.throw_vz = -0.0;
         body.ground_check_frame = 77;
-        object.damage.battle_bus_body = Some(body);
+        object.condition.damage.battle_bus_body = Some(body);
     }
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -349,7 +349,7 @@ fn battle_bus_archive_preserves_exact_bits() {
 
     let mut restored = GameLogic::new();
     restored
-        .templates
+        .definitions.templates
         .insert("ArchiveOxfrBus".into(), ThingTemplate::new("ArchiveOxfrBus"));
     restored.add_player(Player::new(0, Team::USA, "USA", true));
     builder
@@ -358,7 +358,7 @@ fn battle_bus_archive_preserves_exact_bits() {
     let body = restored
         .host_object(bus)
         .expect("restored bus")
-        .damage.battle_bus_body
+        .condition.damage.battle_bus_body
         .as_ref()
         .expect("restored battle-bus body");
     assert_eq!(body.throw_vz.to_bits(), (-0.0f32).to_bits());
@@ -368,7 +368,7 @@ fn battle_bus_archive_preserves_exact_bits() {
 #[test]
 fn oxob_archive_round_trip_uses_typed_record_without_legacy_frame() {
     let mut source = GameLogic::new();
-    source.templates.insert(
+    source.definitions.templates.insert(
         "ArchiveOxobInfantry".into(),
         ThingTemplate::new("ArchiveOxobInfantry"),
     );
@@ -378,13 +378,13 @@ fn oxob_archive_round_trip_uses_typed_record_without_legacy_frame() {
         .expect("object");
     {
         let object = source.host_object_mut(object_id).expect("object");
-        object.vision.vision_range = -0.0;
-        object.vision.shroud_range = f32::MIN_POSITIVE;
-        object.firing.pre_attack_ready_at = 1.0e-42;
-        object.appearance.cheer_timer = -0.0;
-        object.appearance.health_box_offset = [-0.0, f32::MIN_POSITIVE, 1.0e-42];
-        object.locomotor.braking = -0.0;
-        object.locomotor.loco_preferred_height_damping = f32::MIN_POSITIVE;
+        object.sensors.vision.vision_range = -0.0;
+        object.sensors.vision.shroud_range = f32::MIN_POSITIVE;
+        object.armament.firing.pre_attack_ready_at = 1.0e-42;
+        object.display.appearance.cheer_timer = -0.0;
+        object.display.appearance.health_box_offset = [-0.0, f32::MIN_POSITIVE, 1.0e-42];
+        object.motion.locomotor.braking = -0.0;
+        object.motion.locomotor.loco_preferred_height_damping = f32::MIN_POSITIVE;
     }
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -400,7 +400,7 @@ fn oxob_archive_round_trip_uses_typed_record_without_legacy_frame() {
     );
 
     let mut restored = GameLogic::new();
-    restored.templates.insert(
+    restored.definitions.templates.insert(
         "ArchiveOxobInfantry".into(),
         ThingTemplate::new("ArchiveOxobInfantry"),
     );
@@ -409,28 +409,28 @@ fn oxob_archive_round_trip_uses_typed_record_without_legacy_frame() {
         .restore_from_snapshot(&decoded.snapshot, &mut restored)
         .unwrap();
     let restored_object = restored.host_object(object_id).expect("restored object");
-    assert_eq!(restored_object.vision.vision_range.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(restored_object.sensors.vision.vision_range.to_bits(), (-0.0f32).to_bits());
     assert_eq!(
-        restored_object.vision.shroud_range.to_bits(),
+        restored_object.sensors.vision.shroud_range.to_bits(),
         f32::MIN_POSITIVE.to_bits()
     );
     assert_eq!(
-        restored_object.firing.pre_attack_ready_at.to_bits(),
+        restored_object.armament.firing.pre_attack_ready_at.to_bits(),
         1.0e-42f32.to_bits()
     );
-    assert_eq!(restored_object.appearance.cheer_timer.to_bits(), (-0.0f32).to_bits());
-    assert_eq!(restored_object.appearance.health_box_offset[0].to_bits(), (-0.0f32).to_bits());
+    assert_eq!(restored_object.display.appearance.cheer_timer.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(restored_object.display.appearance.health_box_offset[0].to_bits(), (-0.0f32).to_bits());
     assert_eq!(
-        restored_object.appearance.health_box_offset[1].to_bits(),
+        restored_object.display.appearance.health_box_offset[1].to_bits(),
         f32::MIN_POSITIVE.to_bits()
     );
     assert_eq!(
-        restored_object.appearance.health_box_offset[2].to_bits(),
+        restored_object.display.appearance.health_box_offset[2].to_bits(),
         1.0e-42f32.to_bits()
     );
-    assert_eq!(restored_object.locomotor.braking.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(restored_object.motion.locomotor.braking.to_bits(), (-0.0f32).to_bits());
     assert_eq!(
-        restored_object.locomotor.loco_preferred_height_damping.to_bits(),
+        restored_object.motion.locomotor.loco_preferred_height_damping.to_bits(),
         f32::MIN_POSITIVE.to_bits()
     );
 }
@@ -442,7 +442,7 @@ fn laser_beam_archive_restores_deadlines_and_expires_only_the_receiving_objects(
 
     let mut source = GameLogic::new();
     source.add_player(Player::new(0, Team::USA, "USA", true));
-    source.templates.insert(
+    source.definitions.templates.insert(
         "LaserSource".into(),
         ThingTemplate::new("LaserSource").set_health(100.0).clone(),
     );
@@ -462,7 +462,7 @@ fn laser_beam_archive_restores_deadlines_and_expires_only_the_receiving_objects(
     let decoded = decode_versioned_archive(&archive);
     assert_eq!(encode_snapshot_archive(&decoded.snapshot, &save_info), archive);
     let mut receiving = GameLogic::new();
-    receiving.templates = source.templates.clone();
+    receiving.definitions.templates = source.definitions.templates.clone();
     receiving.add_player(Player::new(0, Team::USA, "USA", true));
     builder.restore_from_snapshot(&decoded.snapshot, &mut receiving).unwrap();
 
@@ -474,7 +474,7 @@ fn laser_beam_archive_restores_deadlines_and_expires_only_the_receiving_objects(
         assert_eq!(lifetime.kind, kind);
         assert_eq!(decoded.snapshot.objects[&id].laser_beam, Some(lifetime));
         assert_eq!(receiving.objects.laser_beam(id), Some(lifetime));
-        assert_eq!(receiving.host_object(id).unwrap().producer_id, Some(producer));
+        assert_eq!(receiving.host_object(id).unwrap().work.producer_id, Some(producer));
 
         let expire = match kind {
             LaserBeamKind::Weapon => GameLogic::update_weapon_laser_beam_objects,

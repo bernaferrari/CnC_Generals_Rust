@@ -319,26 +319,26 @@ impl crate::game_logic::Object {
     #[inline]
     pub(crate) fn missile_launcher_ini(&self) -> Option<HostMissileLauncherIni> {
         let tmpl = self.get_template();
-        if tmpl.has_missile_launcher_behavior == Some(false) {
-            if let Some(traits) = tmpl.legacy_traits_for_name(&self.template_name) {
+        if tmpl.classification.has_missile_launcher_behavior == Some(false) {
+            if let Some(traits) = tmpl.legacy_traits_for_name(&self.identity.template_name) {
                 return fallback_ini_for_power(traits.missile_launcher.clone()?);
             }
         }
-        missile_launcher_module_data(&self.template_name)
+        missile_launcher_module_data(&self.identity.template_name)
             .or_else(|| fallback_ini_for_power(self.fallback_missile_launcher_power()?))
     }
 
     pub(crate) fn installed_missile_launcher_power(&self) -> Option<SpecialPowerType> {
-        missile_launcher_module_data(&self.template_name)
+        missile_launcher_module_data(&self.identity.template_name)
             .and_then(|ini| special_power_from_template_name(&ini.special_power_template_name))
             .or_else(|| self.fallback_missile_launcher_power())
     }
 
     fn fallback_missile_launcher_power(&self) -> Option<SpecialPowerType> {
         self.get_template()
-            .legacy_traits_for_name(&self.template_name)
+            .legacy_traits_for_name(&self.identity.template_name)
             .map_or_else(
-                || special_power_from_object_template(&self.template_name),
+                || special_power_from_object_template(&self.identity.template_name),
                 |traits| traits.missile_launcher.clone(),
             )
     }
@@ -358,11 +358,11 @@ mod tests {
         );
         assert_eq!(object.installed_missile_launcher_power(), Some(SpecialPowerType::NuclearMissile));
 
-        object.template_name = "KernelMissileAliasScudStorm".into();
+        object.identity.template_name = "KernelMissileAliasScudStorm".into();
         assert_eq!(object.installed_missile_launcher_power(), Some(SpecialPowerType::ScudStorm));
         assert_eq!(object.missile_launcher_ini().unwrap().special_power_template_name, "SuperweaponScudStorm");
 
-        object.template_name = "KernelMissileAliasInfantry".into();
+        object.identity.template_name = "KernelMissileAliasInfantry".into();
         assert!(object.installed_missile_launcher_power().is_none());
         assert!(object.missile_launcher_ini().is_none());
     }

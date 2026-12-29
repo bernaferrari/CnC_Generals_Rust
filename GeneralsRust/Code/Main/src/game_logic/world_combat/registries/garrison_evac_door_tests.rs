@@ -36,8 +36,8 @@ fn rappel_garrison_holds_rider_before_center_pose_in_each_world() {
             "RappelPositionRider", Team::USA, Vec3::new(30.0, 0.0, 100.0),
         ).unwrap();
         let actor = world.host_object_mut(rider).unwrap();
-        actor.locomotor.cur_locomotor_name = Some("ground".into());
-        actor.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_GROUND;
+        actor.motion.locomotor.cur_locomotor_name = Some("ground".into());
+        actor.motion.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_GROUND;
         assert!(world.set_registered_object_position(rider, Vec3::new(40.0, 0.0, 100.0)));
         (world, building, rider)
     };
@@ -74,19 +74,19 @@ fn garrison_exit_occupant_via_door_bursts_from_center() {
     let mut logic = GameLogic::new();
     let mut bunker_t = ThingTemplate::new("GARR_DOOR");
     bunker_t.add_kind_of(KindOf::Structure).set_health(1000.0);
-    bunker_t.contain_module = crate::game_logic::ContainModuleMetadata {
+    bunker_t.transport.contain_module = crate::game_logic::ContainModuleMetadata {
         kind: crate::game_logic::ContainModuleKind::Garrison,
         slots: Some(5),
         is_enclosing_container: true,
         ..Default::default()
     };
-    bunker_t.geometry_info.authored = true;
-    bunker_t.geometry_info.major_radius = 20.0;
-    bunker_t.geometry_info.minor_radius = 10.0;
-    logic.templates.insert("GARR_DOOR".into(), bunker_t);
+    bunker_t.geometry.geometry_info.authored = true;
+    bunker_t.geometry.geometry_info.major_radius = 20.0;
+    bunker_t.geometry.geometry_info.minor_radius = 10.0;
+    logic.definitions.templates.insert("GARR_DOOR".into(), bunker_t);
     let mut pax_t = ThingTemplate::new("GARR_DOOR_P");
     pax_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("GARR_DOOR_P".into(), pax_t);
+    logic.definitions.templates.insert("GARR_DOOR_P".into(), pax_t);
     let origin = glam::Vec3::new(10.0, 0.0, 20.0);
     let bunker = logic
         .create_object("GARR_DOOR", crate::game_logic::Team::USA, origin)
@@ -108,8 +108,8 @@ fn garrison_exit_occupant_via_door_bursts_from_center() {
     );
     assert!((p.get_position() - origin).length() < 2.0);
     assert_eq!(
-            p.appearance.safe_occlusion_frame,
-            logic.frame
+            p.display.appearance.safe_occlusion_frame,
+            logic.timing.frame
                 + crate::game_logic::host_gamedata_lobby::DEFAULT_OCCLUSION_DELAY_FRAMES
                     as u32,
             "GarrisonContain::onRemoving must stamp OcclusionDelay"
@@ -122,7 +122,7 @@ fn firebase_exit_snaps_station_height_to_ground() {
     let mut logic = GameLogic::new();
     let mut fb_t = ThingTemplate::new("AmericaFireBase");
     fb_t.add_kind_of(KindOf::Structure).set_health(1000.0);
-    fb_t.contain_module = crate::game_logic::ContainModuleMetadata {
+    fb_t.transport.contain_module = crate::game_logic::ContainModuleMetadata {
         kind: crate::game_logic::ContainModuleKind::Garrison,
         slots: Some(4),
         // GarrisonContain::exitObjectViaDoor (GarrisonContain.cpp:1555-1559)
@@ -131,10 +131,10 @@ fn firebase_exit_snaps_station_height_to_ground() {
         is_enclosing_container: true,
         ..Default::default()
     };
-    logic.templates.insert("AmericaFireBase".into(), fb_t);
+    logic.definitions.templates.insert("AmericaFireBase".into(), fb_t);
     let mut pax_t = ThingTemplate::new("FB_PAX");
     pax_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("FB_PAX".into(), pax_t);
+    logic.definitions.templates.insert("FB_PAX".into(), pax_t);
     let origin = glam::Vec3::new(10.0, 0.0, 20.0);
     let fb = logic
         .create_object("AmericaFireBase", crate::game_logic::Team::USA, origin)

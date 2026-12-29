@@ -2,13 +2,13 @@ impl CnCGameEngine {
     /// C++ `TheInGameUI->getGUICommand()` option bits, or `None` when no
     /// GUI command is armed (force-attack then uses current-selection pick).
     pub(super) fn host_armed_gui_command_options(&self) -> Option<u32> {
-        if let Some(kind) = self.pending_map_command.as_ref() {
+        if let Some(kind) = self.orders.pending_map_command.as_ref() {
             return Some(kind.command_option_bits().unwrap_or(0));
         }
         #[cfg(feature = "game_client")]
         {
             if let Some(pending) = self
-                .game_client
+                .control.game_client
                 .in_game_ui_subsystem()
                 .expect("receiving InGameUI initialized")
                 .get_pending_command()
@@ -16,7 +16,7 @@ impl CnCGameEngine {
                 return Some(pending.options);
             }
             if let Some(pending) = self
-                .game_client
+                .control.game_client
                 .in_game_ui_subsystem()
                 .expect("receiving InGameUI initialized")
                 .get_pending_special_power()
@@ -31,7 +31,7 @@ impl CnCGameEngine {
     /// special power only when its button requires a target position.  Other
     /// armed GUI commands are deliberately not radar context commands.
     pub(super) fn pending_minimap_special_power_accepts_position(&self) -> bool {
-        let Some(kind) = self.pending_map_command.as_ref() else {
+        let Some(kind) = self.orders.pending_map_command.as_ref() else {
             return false;
         };
         matches!(
@@ -56,7 +56,7 @@ impl CnCGameEngine {
             .game_logic
             .host_objects()
             .registered_values()
-            .map(|object| object.template_name.trim())
+            .map(|object| object.identity.template_name.trim())
             .filter(|name| !name.is_empty())
             .map(ToOwned::to_owned)
             .collect();
@@ -68,12 +68,12 @@ impl CnCGameEngine {
             .host_objects()
             .registered_values()
             .filter_map(|object| {
-                let name = object.template_name.trim();
+                let name = object.identity.template_name.trim();
                 (!name.is_empty()).then(|| (name.to_string(), object.model_condition_bits))
             })
             .collect();
 
-        let Ok(mut manager) = self.application_assets.lock() else {
+        let Ok(mut manager) = self.application.application_assets.lock() else {
             warn!("Weapon barrel topology prewarm skipped: asset manager mutex poisoned");
             return;
         };
@@ -102,7 +102,7 @@ impl CnCGameEngine {
         location: glam::Vec3,
         target_object: Option<crate::game_logic::ObjectId>,
     ) {
-        let Some(kind) = self.pending_map_command.clone() else {
+        let Some(kind) = self.orders.pending_map_command.clone() else {
             return;
         };
         let player_id = self.current_player_id;
@@ -141,8 +141,8 @@ impl CnCGameEngine {
             PendingMapCommand::AttackMove | PendingMapCommand::UnitAbility(PendingUnitAbility::Repair)
         );
         if !repeat {
-            let _ = self.pending_map_command.take();
-            if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+            let _ = self.orders.pending_map_command.take();
+            if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
                 ui.clear_attack_move_to_mode();
             }
             self.clear_radius_cursor_overlays();
@@ -178,7 +178,7 @@ impl CnCGameEngine {
                     location,
                     filtered_target,
                 ) else {
-                    self.pending_map_command = Some(PendingMapCommand::CombatDrop(combat_drop));
+                    self.orders.pending_map_command = Some(PendingMapCommand::CombatDrop(combat_drop));
                     return;
                 };
                 command
@@ -201,7 +201,7 @@ impl CnCGameEngine {
             },
             PendingMapCommand::UnitAbility(ability) => {
                 let Some(tid) = filtered_target else {
-                    self.pending_map_command = Some(PendingMapCommand::UnitAbility(ability));
+                    self.orders.pending_map_command = Some(PendingMapCommand::UnitAbility(ability));
                     return;
                 };
                 match ability {
@@ -326,8 +326,8 @@ impl CnCGameEngine {
             let local_team = self
                 .last_presentation_frame
                 .as_ref()
-                .map(|f| f.local_team)
-                .or(self.host_match_local_team)
+                .map(|f| f.local.team)
+                .or(self.match_view.local_team)
                 .unwrap_or(obj.team);
             if needs_ally && obj.team == local_team {
                 return true;

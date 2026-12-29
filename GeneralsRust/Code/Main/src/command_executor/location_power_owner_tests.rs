@@ -28,7 +28,7 @@ fn location_world(water: bool, extent: i32) -> (GameLogic, ObjectId, ObjectId) {
         (SpecialPowerType::SpySatellite, "SpecialPowerSpySatellite"),
     ] {
         caster
-            .special_power_modules
+            .powers.special_power_modules
             .push(SpecialPowerModuleMetadata {
                 source_index: 0,
                 module_tag: Some(format!("ModuleTag_{template}")),
@@ -49,13 +49,13 @@ fn location_world(water: bool, extent: i32) -> (GameLogic, ObjectId, ObjectId) {
 });
     }
     world
-        .templates
+        .definitions.templates
         .insert("HqLocationOwnerCaster".into(), caster);
     let mut target = ThingTemplate::new("HqLocationOwnerTarget");
     target.set_health(200.0);
     target.add_kind_of(KindOf::Vehicle);
     world
-        .templates
+        .definitions.templates
         .insert("HqLocationOwnerTarget".into(), target);
     let caster = world
         .create_object_for_player("HqLocationOwnerCaster", 0, Vec3::ZERO)
@@ -88,13 +88,13 @@ fn location_world(water: bool, extent: i32) -> (GameLogic, ObjectId, ObjectId) {
         map.polygon_triggers.push(lake);
     }
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
         .load_map_geometry(map);
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -145,8 +145,8 @@ fn admitted_command_center_power_does_not_create_an_ai_machine() {
     map.border_size = 1;
     map.heightmap = vec![0; 34 * 34];
     map.boundaries = vec![ICoord2D::new(320, 320)];
-    world.world_services.terrain().write().unwrap().load_map_geometry(map);
-    world.world_services.shroud().lock().unwrap().init_shroud_grid(512.0, 512.0);
+    world.services.world_services.terrain().write().unwrap().load_map_geometry(map);
+    world.services.world_services.shroud().lock().unwrap().init_shroud_grid(512.0, 512.0);
     let center = world.create_object_for_player("AmericaCommandCenter", 0, Vec3::ZERO).unwrap();
     let object = world.host_object_mut(center).unwrap();
     assert!(!object.has_ai_update_interface());
@@ -178,14 +178,14 @@ fn location_command_distinguishes_owner_hidden_fogged_and_visible() {
             assert_eq!((caster, target), (other_caster, other_target));
             assert_eq!((caster, target), (visible_caster, visible_target));
             fogged
-                .world_services
+                .services.world_services
                 .shroud()
                 .lock()
                 .unwrap()
                 .reveal_map_for_player(0)
                 .unwrap();
             visible
-                .world_services
+                .services.world_services
                 .shroud()
                 .lock()
                 .unwrap()
@@ -193,7 +193,7 @@ fn location_command_distinguishes_owner_hidden_fogged_and_visible() {
             let position = glam::Vec3::new(80.0, 40.0, 0.0);
             assert_eq!(
                 hidden
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -202,7 +202,7 @@ fn location_command_distinguishes_owner_hidden_fogged_and_visible() {
             );
             assert_eq!(
                 fogged
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -211,7 +211,7 @@ fn location_command_distinguishes_owner_hidden_fogged_and_visible() {
             );
             assert_eq!(
                 visible
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -255,7 +255,7 @@ fn location_paradrop_reads_driving_water_before_shroud() {
             assert_eq!((caster, target), (other_caster, other_target));
             for world in [&wet, &dry] {
                 world
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()

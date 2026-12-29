@@ -38,8 +38,8 @@ impl Object {
         // C++ WeaponSet.cpp:782-783 / leftover weapon_set.rs:683-685 —
         // locked current slot stays until someone unlocks. A reloading
         // FireWeapon/flashbang/snipe waits; it does not auto-choose PRIMARY.
-        if self.firing.weapon_lock_type != WeaponLockType::NotLocked {
-            return Some(self.firing.weapon_lock_slot);
+        if self.armament.firing.weapon_lock_type != WeaponLockType::NotLocked {
+            return Some(self.armament.firing.weapon_lock_slot);
         }
         if let Some(row) = self.selected_authored_weapon_row() {
             return self.select_authored_combat_weapon_slot(
@@ -76,10 +76,10 @@ impl Object {
         );
 
         // Manual weapon-slot toggle (command residual).
-        if self.firing.active_weapon_slot == 2 {
+        if self.armament.firing.active_weapon_slot == 2 {
             // TERTIARY is intentionally not an auto-choice candidate.  This
             // handles an explicit selected/locked manual weapon only.
-            let tertiary_ok = self.tertiary_weapon.as_ref().is_some_and(|w| {
+            let tertiary_ok = self.armament.tertiary_weapon.as_deref().is_some_and(|w| {
                 solo_set.map_or_else(
                     || self.weapon_ready_vs_target_bonused(w, current_time),
                     |set| {
@@ -122,9 +122,9 @@ impl Object {
             return Some(1);
         }
 
-        if self.firing.active_weapon_slot == 1 {
+        if self.armament.firing.active_weapon_slot == 1 {
             // Explicit secondary (flashbang / TOW) even if AutoChoose is NONE.
-            let secondary_explicit = self.secondary_weapon.as_ref().is_some_and(|w| {
+            let secondary_explicit = self.armament.secondary_weapon.as_deref().is_some_and(|w| {
                 solo_set.map_or_else(
                     || self.weapon_ready_vs_target_bonused(w, current_time),
                     |set| {
@@ -149,7 +149,7 @@ impl Object {
         }
 
         let target_is_structure =
-            target.object_type == ObjectType::Building || target.is_kind_of(KindOf::Structure);
+            target.identity.object_type == ObjectType::Building || target.is_kind_of(KindOf::Structure);
         let target_is_infantry = target.is_kind_of(KindOf::Infantry);
         let target_is_vehicle =
             target.is_kind_of(KindOf::Vehicle) && !target.is_kind_of(KindOf::Aircraft);
@@ -240,7 +240,7 @@ impl Object {
         let slots = std::array::from_fn(|index| {
             let slot = index as u8;
             let rule = row.native_rule(slot)?;
-            self.weapon_slot(slot)?;
+            self.armament.slot(slot)?;
             Some(WeaponSlotSelectionFacts {
                 command_source_mask: policy.command_source_mask(slot).unwrap_or(u32::MAX),
                 anti_mask: rule.get_anti_mask(),
@@ -252,7 +252,7 @@ impl Object {
         let query = WeaponSelectionQuery {
             criteria: WeaponChoiceCriteria::PreferMostDamage,
             command_source: main_command_source_type(command_source),
-            current_weapon_locked: self.firing.weapon_lock_type != WeaponLockType::NotLocked,
+            current_weapon_locked: self.armament.firing.weapon_lock_type != WeaponLockType::NotLocked,
             victim: Some(WeaponSelectionVictimFacts {
                 anti_mask: target.weapon_target_anti_mask(),
                 kind_of_mask: target.kind_of_cpp_mask(),
@@ -272,7 +272,7 @@ impl Object {
                 found: true,
             } => Some(slot_to_commit as u8),
             WeaponSelectionDecision::Victim { found: false, .. } => None,
-            WeaponSelectionDecision::LockedCurrentWeapon => Some(self.firing.weapon_lock_slot),
+            WeaponSelectionDecision::LockedCurrentWeapon => Some(self.armament.firing.weapon_lock_slot),
             WeaponSelectionDecision::ResetPrimaryForGround => Some(0),
         }
     }
@@ -283,7 +283,7 @@ impl Object {
         if !self.thing.template.slot_allows_auto_choose(slot) {
             return false;
         }
-        let Some(weapon) = self.weapon_slot(slot) else {
+        let Some(weapon) = self.armament.slot(slot) else {
             return false;
         };
         // C++ WeaponSet.cpp:834-836 / leftover weapon_set.rs:732-737 —
@@ -320,7 +320,7 @@ impl Object {
         if !self.choose_best_slot_valid(slot, target) {
             return false;
         }
-        let Some(weapon) = self.weapon_slot(slot) else {
+        let Some(weapon) = self.armament.slot(slot) else {
             return false;
         };
         let status_ready = solo_set.map_or_else(
@@ -382,8 +382,8 @@ impl Object {
 
     /// Leftover chooseBest no-victim: lock keeps slot, else PRIMARY.
     pub fn choose_best_ground_slot(&self) -> u8 {
-        if self.firing.weapon_lock_type != WeaponLockType::NotLocked {
-            self.firing.weapon_lock_slot
+        if self.armament.firing.weapon_lock_type != WeaponLockType::NotLocked {
+            self.armament.firing.weapon_lock_slot
         } else {
             WeaponSlotType::Primary as u8
         }
@@ -391,7 +391,7 @@ impl Object {
 
     /// Leftover chooseBest no-victim: unlocked units reset PRIMARY.
     pub fn leftover_choose_best_reset_primary_for_ground(&mut self) {
-        if self.firing.weapon_lock_type == WeaponLockType::NotLocked {
+        if self.armament.firing.weapon_lock_type == WeaponLockType::NotLocked {
             self.set_active_weapon_slot(WeaponSlotType::Primary as u8);
         }
     }
@@ -438,8 +438,8 @@ impl Object {
     /// C++ AIUpdateInterface checks the first turret controlling this weapon.
     pub fn is_weapon_slot_on_turret_and_aiming_at_target(&self, slot: u8, victim: &Object) -> bool {
         let turret = match self.which_turret_for_weapon_slot(slot) {
-            TurretType::Primary => Some(&self.turret_ai),
-            TurretType::Secondary => self.alt_turret_ai.as_deref(),
+            TurretType::Primary => Some(&self.turrets.turret_ai),
+            TurretType::Secondary => self.turrets.alt_turret_ai.as_deref(),
             TurretType::Invalid => None,
         };
         turret.is_some_and(|turret| {
@@ -457,18 +457,18 @@ impl Object {
     /// A hull on its way whose turret does the shooting. Whatever it fires at
     /// in passing is no reason to give up the order.
     pub(crate) fn fires_in_passing(&self) -> bool {
-        self.ai_state() == AIState::Moving && self.weapon_slot_has_turning_turret(self.firing.active_weapon_slot)
+        self.ai_state() == AIState::Moving && self.weapon_slot_has_turning_turret(self.armament.firing.active_weapon_slot)
     }
 
     /// In the air on its own wings, not merely thrown there.
     pub(crate) fn airborne_flier(&self) -> bool {
-        self.is_above_terrain() && self.locomotor.locomotor_surfaces & super::super::LOCO_SURFACE_AIR != 0
+        self.is_above_terrain() && self.motion.locomotor.locomotor_surfaces & super::super::LOCO_SURFACE_AIR != 0
     }
 
     /// Held, fixed and locomotor-less hulls cannot swing round to aim.
     pub(crate) fn hull_can_turn(&self) -> bool {
-        let no_authored_locomotor = self.locomotor.selected_locomotor_definition.is_none()
-            && self.thing().template.authored_locomotor_sets.is_some();
+        let no_authored_locomotor = self.motion.locomotor.selected_locomotor_definition.is_none()
+            && self.thing().template.locomotion.authored_locomotor_sets.is_some();
         !(self.status.disabled_held || self.is_kind_of(KindOf::Immobile) || no_authored_locomotor)
     }
 
@@ -484,15 +484,15 @@ impl Object {
             State::Undeploying => false,
             State::ReadyToMove | State::Deploying | State::AligningTurrets => return,
         };
-        let only_unpacked = self.get_template().deploy_style_metadata.as_ref()
+        let only_unpacked = self.get_template().ai.deploy_style_metadata.as_ref()
             .is_some_and(|metadata| metadata.turrets_function_only_when_deployed);
         if !only_unpacked {
             return;
         }
-        match self.which_turret_for_weapon_slot(self.firing.active_weapon_slot) {
-            TurretType::Primary => self.turret_ai.turret_enabled = live,
+        match self.which_turret_for_weapon_slot(self.armament.firing.active_weapon_slot) {
+            TurretType::Primary => self.turrets.turret_ai.turret_enabled = live,
             TurretType::Secondary => {
-                if let Some(turret) = self.alt_turret_ai.as_deref_mut() {
+                if let Some(turret) = self.turrets.alt_turret_ai.as_deref_mut() {
                     turret.turret_enabled = live;
                 }
             }
@@ -505,11 +505,11 @@ impl Object {
     /// The turret owns aiming; the hull must not snap-rotate toward the target.
     pub fn weapon_slot_has_turning_turret(&self, slot: u8) -> bool {
         match self.which_turret_for_weapon_slot(slot) {
-            TurretType::Primary => self.turret_ai.turret_turn_rate_rad != 0.0,
+            TurretType::Primary => self.turrets.turret_ai.turret_turn_rate_rad != 0.0,
             TurretType::Secondary => self
-                .alt_turret_ai
+                .turrets.alt_turret_ai
                 .as_ref()
-                .map_or(self.turret_ai.turret_turn_rate_rad != 0.0, |alt| {
+                .map_or(self.turrets.turret_ai.turret_turn_rate_rad != 0.0, |alt| {
                     alt.turret_turn_rate_rad != 0.0
                 }),
             TurretType::Invalid => false,
@@ -522,12 +522,12 @@ impl Object {
         fn controls(mask: u32, slot: u8) -> bool {
             slot < 3 && (mask & (1u32 << slot)) != 0
         }
-        if (self.turret_runtime.has_authored_turret || self.turret_ai.turret_enabled)
-            && controls(self.turret_runtime.controlled_weapon_slots, slot)
+        if (self.turrets.turret_runtime.has_authored_turret || self.turrets.turret_ai.turret_enabled)
+            && controls(self.turrets.turret_runtime.controlled_weapon_slots, slot)
         {
             return TurretType::Primary;
         }
-        self.alt_turret_runtime
+        self.turrets.alt_turret_runtime
             .as_ref()
             .filter(|alt| alt.has_authored_turret && controls(alt.controlled_weapon_slots, slot))
             .map_or(TurretType::Invalid, |_| TurretType::Secondary)
@@ -546,7 +546,7 @@ impl Object {
         {
             return false;
         }
-        let Some(weapon) = self.weapon_slot(slot) else {
+        let Some(weapon) = self.armament.slot(slot) else {
             return false;
         };
         // C++ PreferredAgainst leg (WeaponSet.cpp:869-877) magnifies damage and
@@ -569,7 +569,7 @@ impl Object {
 
     /// C++ `Weapon::estimateWeaponDamage` for one live slot vs a victim.
     pub(super) fn estimated_slot_damage_vs(&self, slot: u8, target: &Object) -> f32 {
-        let Some(weapon) = self.weapon_slot(slot) else {
+        let Some(weapon) = self.armament.slot(slot) else {
             return 0.0;
         };
         if let Some(rule) = self.borrow_selected_native_weapon_rule(slot) {

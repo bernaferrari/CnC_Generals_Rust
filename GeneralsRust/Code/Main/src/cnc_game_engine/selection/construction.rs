@@ -66,7 +66,7 @@ pub(super) fn modern(
     plans: &PlannedOrders,
     camera_target: Vec3,
 ) -> Option<(ObjectId, ObjectId)> {
-    let player = frame.local_player_id;
+    let player = frame.local.player_id;
     let is_site = |o: &RenderableObject| o.is_structure && o.construction.under_construction;
     let is_builder =
         |o: &RenderableObject| o.is_mobile && PresentationFrame::object_has_kind(o, KindOf::Dozer);
@@ -142,7 +142,7 @@ mod tests {
             if name == "Builder" {
                 t.add_kind_of(KindOf::Vehicle);
             }
-            world.templates.insert(name.into(), t);
+            world.definitions.templates.insert(name.into(), t);
         }
         let [far, near, rival] = [(0, 200.), (0, 60.), (1, 51.)].map(|(owner, x)| {
             world

@@ -12,11 +12,11 @@ fn admit_fixture_content(
         .expect("actual owned fixture Object admission");
     for name in names {
         let template = logic
-            .templates
+            .definitions.templates
             .get(*name)
             .expect("admitted fixture template");
-        assert!(template.receiving_object_definition.is_some(), "{name}");
-        assert!(template.receiving_client_template.is_some(), "{name}");
+        assert!(template.modules.receiving_object_definition.is_some(), "{name}");
+        assert!(template.draw.receiving_client_template.is_some(), "{name}");
     }
 }
 

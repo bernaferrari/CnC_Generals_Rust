@@ -89,7 +89,7 @@ fn pose_physics_translation_notifies_own_trigger_before_census_case() {
     let (b, bid) = fixture(&area_b);
     assert_eq!(aid, bid, "same allocator-local identity in distinct owners");
     assert_eq!(trigger_pose(&a, aid), (90, 10));
-    let frame = a.frame;
+    let frame = a.timing.frame;
     // The owning world's PhysicsBehavior phase: force integration, then the
     // contact step whose pose write goes through this world's partition owner
     // (PhysicsUpdate.cpp update -> Object::setPosition).
@@ -265,8 +265,8 @@ fn owned_position_marks_same_id_teams_case() {
     assert_eq!(team_a, team_b, "world-local team IDs intentionally collide");
     for (world, id) in [(&mut world_a, id_a), (&mut world_b, id_b)] {
         let object = world.host_object_mut(id).expect("admitted object");
-        object.team_instance_name = "BorrowedEdgeTeam".into();
-        object.team_instance_id = Some(team_a);
+        object.identity.team_instance_name = "BorrowedEdgeTeam".into();
+        object.identity.team_instance_id = Some(team_a);
     }
 
     assert!(world_a.set_owned_object_position_with_effects(
@@ -331,8 +331,8 @@ fn borrowed_pose_marks_same_id_team_in_receiving_world_case() {
     assert_eq!(team_a, team_b, "world-local TeamIds intentionally collide");
     for (world, team_id) in [(&mut world_a, team_a), (&mut world_b, team_b)] {
         let object = world.host_object_mut(id_a).expect("admitted object");
-        object.team_instance_name = "DirectBorrowedEdgeTeam".into();
-        object.team_instance_id = Some(team_id);
+        object.identity.team_instance_name = "DirectBorrowedEdgeTeam".into();
+        object.identity.team_instance_id = Some(team_id);
     }
     let mut effects = crate::game_logic::ScriptPresentationEffects::default();
     world_a.objects.get_mut(&id_a).expect("admitted object").set_position_with_effects(

@@ -253,7 +253,7 @@ impl SideHud {
                             let Some(e) = view.engine.as_mut() else {
                                 return;
                             };
-                            if e.host_direct_visual_world_epoch != epoch
+                            if e.render.host_direct_visual_world_epoch != epoch
                                 || !e.native_bar_visible()
                                 || !e.side_hud()
                                 || !e.modern_production_enabled()
@@ -264,7 +264,7 @@ impl SideHud {
                             let Some(frame) = e
                                 .last_presentation_frame
                                 .as_ref()
-                                .filter(|frame| frame.local_is_alive && frame.selected.is_empty())
+                                .filter(|frame| frame.local.is_alive && frame.selected.is_empty())
                             else {
                                 return;
                             };
@@ -272,7 +272,7 @@ impl SideHud {
                                 .filter_map(|(category, o)| (category == index).then_some(o.id))
                                 .collect();
                             if !ids.is_empty() {
-                                e.host_set_selection(frame.local_player_id, ids);
+                                e.host_set_selection(frame.local.player_id, ids);
                                 cx.notify();
                             }
                         }))
@@ -300,7 +300,7 @@ impl SideHud {
                             .path("icons/chevrons-up.svg")
                             .size(px(font + 2.)),
                     )
-                    .child(frame.local_rank_level.to_string())
+                    .child(frame.local.rank_level.to_string())
                     .child(
                         div()
                             .flex_1()
@@ -322,13 +322,13 @@ impl CnCGameEngine {
         let mut side = SideHud::layout(
             w,
             h,
-            self.control_bar.native_side_width(w, h),
+            self.control.control_bar.native_side_width(w, h),
             self.left_hud(),
         );
         if self.last_presentation_frame.as_ref().is_some_and(|frame| {
             frame.local_team() == crate::game_logic::Team::GLA
-                && frame.local_power_consumed == 0
-                && frame.local_power_produced == 0
+                && frame.local.power_consumed == 0
+                && frame.local.power_produced == 0
         }) {
             // Omit the gauge when there is no grid.
             side.cash_y += side
@@ -339,8 +339,8 @@ impl CnCGameEngine {
         if let Some(frame) = self.last_presentation_frame.as_ref() {
             side.team = frame.local_team();
             if frame.selected.is_empty() {
-                if self.control_bar.get_context().available_commands.is_empty() {
-                    side.deck = if self.modern_production_enabled() && frame.local_is_alive {
+                if self.control.control_bar.get_context().available_commands.is_empty() {
+                    side.deck = if self.modern_production_enabled() && frame.local.is_alive {
                         Deck::QuickSelection
                     } else {
                         Deck::Empty
@@ -364,7 +364,7 @@ impl CnCGameEngine {
             return side.radar();
         }
         let width = f32::from(window.viewport_size().width);
-        let height = self.control_bar.native_panel_height(width);
+        let height = self.control.control_bar.native_panel_height(width);
         let [x, y, w, h] = super::native_dock::Dock::new(width, height).radar();
         [x, f32::from(window.viewport_size().height) - height + y, w, h]
     }

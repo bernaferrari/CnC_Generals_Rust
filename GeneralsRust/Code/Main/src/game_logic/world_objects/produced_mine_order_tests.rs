@@ -7,11 +7,11 @@ fn world() -> (GameLogic, ObjectId, [ObjectId; 3]) {
     let mut producer = ThingTemplate::new("OrderedMineProducer");
     producer.add_kind_of(KindOf::Structure).set_health(100.0);
     producer.set_authored_ai_update_interface(Some(false));
-    world.templates.insert(producer.name.clone(), producer);
+    world.definitions.templates.insert(producer.name.clone(), producer);
     let mut mine = ThingTemplate::new("OrderedProducedMine");
     mine.add_kind_of(KindOf::Mine).set_health(100.0);
     mine.set_authored_ai_update_interface(Some(false));
-    world.templates.insert(mine.name.clone(), mine);
+    world.definitions.templates.insert(mine.name.clone(), mine);
     let producer = world
         .create_object_for_player("OrderedMineProducer", 0, Vec3::ZERO)
         .unwrap();
@@ -21,7 +21,7 @@ fn world() -> (GameLogic, ObjectId, [ObjectId; 3]) {
         *slot = world
             .create_object_for_player("OrderedProducedMine", 0, Vec3::ZERO)
             .unwrap();
-        world.objects.get_mut(slot).unwrap().producer_id = Some(producer);
+        world.objects.get_mut(slot).unwrap().work.producer_id = Some(producer);
     }
     world.events.ownership_events.clear();
     (world, producer, mines)
@@ -75,7 +75,7 @@ fn produced_mines_capture_in_registration_order_and_prepend_roster_synchronously
                 .has_member(third.0),
             "same-ID recursive defection must not mutate the peer world's roster"
         );
-        let peer_origin = peer.objects[&third].team_instance_id.unwrap();
+        let peer_origin = peer.objects[&third].identity.team_instance_id.unwrap();
         assert!(
             peer_factory
                 .instances()
@@ -97,8 +97,8 @@ fn recreated_mine_is_list_head_and_unrelated_or_removed_mines_do_not_transfer() 
         .create_object_for_player("OrderedProducedMine", 0, Vec3::ZERO)
         .unwrap();
     assert_eq!(recreated, first);
-    world.host_object_mut(first).unwrap().producer_id = Some(producer);
-    world.objects.get_mut(&second).unwrap().producer_id = None;
+    world.host_object_mut(first).unwrap().work.producer_id = Some(producer);
+    world.objects.get_mut(&second).unwrap().work.producer_id = None;
     // The return value reports a removed structure, not removal success.
     assert!(!world.finish_direct_object_removal(third));
     assert!(!world.objects.contains_key(&third));
@@ -116,7 +116,7 @@ fn loaded_produced_mines_change_hands_in_the_same_order_as_before_the_save() {
     let mut loaded = GameLogic::new();
     loaded.add_player(Player::new(0, Team::USA, "Original", true));
     loaded.add_player(Player::new(1, Team::USA, "Capturing", false));
-    loaded.templates = source.templates.clone();
+    loaded.definitions.templates = source.definitions.templates.clone();
     builder.restore_from_snapshot(&saved, &mut loaded).unwrap();
     assert_eq!(loaded.objects.ordered_ids(), source.objects.ordered_ids());
     let order = capture_order(&mut loaded, producer);

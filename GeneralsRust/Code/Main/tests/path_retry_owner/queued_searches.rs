@@ -29,14 +29,14 @@ fn delayed_request_runs_on_its_actor_deadline_after_save_and_interleaving() {
     assert_eq!(id, other_id);
     original.set_current_frame(10);
     other.set_current_frame(90);
-    original.host_object_mut(id).unwrap().navigation.path_timestamp = 10;
-    other.host_object_mut(other_id).unwrap().navigation.path_timestamp = 90;
+    original.host_object_mut(id).unwrap().motion.navigation.path_timestamp = 10;
+    other.host_object_mut(other_id).unwrap().motion.navigation.path_timestamp = 90;
     let goal = Vec3::new(100.0, 0.0, 150.0);
     assert!(original.assign_unit_path(id, goal, &[]));
     assert!(other.assign_unit_path(other_id, Vec3::new(150.0, 0.0, 100.0), &[]));
-    assert_eq!(original.host_object(id).unwrap().navigation.queue_for_path_frame, 40);
+    assert_eq!(original.host_object(id).unwrap().motion.navigation.queue_for_path_frame, 40);
     assert_eq!(
-        other.host_object(other_id).unwrap().navigation.queue_for_path_frame,
+        other.host_object(other_id).unwrap().motion.navigation.queue_for_path_frame,
         120
     );
     assert!(original.snapshot_pending_host_paths().is_empty());
@@ -50,14 +50,14 @@ fn delayed_request_runs_on_its_actor_deadline_after_save_and_interleaving() {
     let appended = Vec3::new(250.0, 0.0, 150.0);
     assert!(other.assign_unit_path(queued, first, &[Vec3::new(200.0, 0.0, 125.0)]));
     assert!(other.append_unit_waypoint(queued, appended));
-    other.host_object_mut(queued).unwrap().navigation.queue_for_path_frame = 90;
+    other.host_object_mut(queued).unwrap().motion.navigation.queue_for_path_frame = 90;
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&original).unwrap();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
-    assert_eq!(restored.host_object(id).unwrap().navigation.queue_for_path_frame, 40);
+    assert_eq!(restored.host_object(id).unwrap().motion.navigation.queue_for_path_frame, 40);
 
     for step in 0..30 {
         original.update_with_dt(1.0 / 30.0);
@@ -76,17 +76,17 @@ fn delayed_request_runs_on_its_actor_deadline_after_save_and_interleaving() {
             );
         }
         for world in [&original, &restored] {
-            assert!(world.host_object(id).unwrap().navigation.waiting_for_path);
-            assert_eq!(world.host_object(id).unwrap().navigation.queue_for_path_frame, 40);
+            assert!(world.host_object(id).unwrap().motion.navigation.waiting_for_path);
+            assert_eq!(world.host_object(id).unwrap().motion.navigation.queue_for_path_frame, 40);
             assert!(world.snapshot_pending_host_paths().is_empty());
         }
     }
     for world in [&mut original, &mut restored] {
         world.update_with_dt(1.0 / 30.0);
         let unit = world.host_object(id).unwrap();
-        assert_eq!(unit.navigation.queue_for_path_frame, 0);
+        assert_eq!(unit.motion.navigation.queue_for_path_frame, 0);
         assert!(
-            !unit.navigation.waiting_for_path,
+            !unit.motion.navigation.waiting_for_path,
             "AI must enqueue and the pathfinder must run"
         );
         assert_eq!(unit.movement.path.last().copied(), Some(goal));
@@ -124,11 +124,11 @@ fn queued_search_uses_the_current_owners_locomotor_surfaces() {
             .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
             .unwrap();
         assert!(world.assign_unit_path(id, goal, &[]));
-        assert!(world.host_object(id).unwrap().navigation.waiting_for_path);
+        assert!(world.host_object(id).unwrap().motion.navigation.waiting_for_path);
         ids.push(id);
     }
     assert_eq!(ids[0], ids[1]);
-    changed.host_object_mut(ids[1]).unwrap().locomotor.locomotor_surfaces =
+    changed.host_object_mut(ids[1]).unwrap().motion.locomotor.locomotor_surfaces =
         generals_sim::pathfinding::SURFACE_WATER;
     // C++ findPath fails on the invalid surface, then findClosestPath enters
     // tunneling from the invalid start and may reach the requested goal.
@@ -142,7 +142,7 @@ fn queued_search_uses_the_current_owners_locomotor_surfaces() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
     assert_eq!(
-        restored.host_object(ids[1]).unwrap().locomotor.locomotor_surfaces,
+        restored.host_object(ids[1]).unwrap().motion.locomotor.locomotor_surfaces,
         generals_sim::pathfinding::SURFACE_WATER
     );
     ground.update_with_dt(1.0 / 30.0);
@@ -153,11 +153,11 @@ fn queued_search_uses_the_current_owners_locomotor_surfaces() {
     let restored_unit = restored.host_object(ids[1]).unwrap();
     assert_eq!(ground_unit.movement.path.last().copied(), Some(goal));
     assert!(
-        !ground_unit.blocking.retry_path,
+        !ground_unit.motion.blocking.retry_path,
         "ground route should not need closest-path fallback"
     );
     assert!(
-        water_unit.blocking.retry_path,
+        water_unit.motion.blocking.retry_path,
         "water-only mover must take the original closest-path fallback"
     );
     assert_eq!(
@@ -169,9 +169,9 @@ fn queued_search_uses_the_current_owners_locomotor_surfaces() {
         restored_unit.movement.path, water_unit.movement.path,
         "the queued tunneling route must survive save/load"
     );
-    assert_eq!(restored_unit.blocking.retry_path, water_unit.blocking.retry_path);
+    assert_eq!(restored_unit.motion.blocking.retry_path, water_unit.motion.blocking.retry_path);
     assert_eq!(
-        water_unit.locomotor.locomotor_surfaces,
+        water_unit.motion.locomotor.locomotor_surfaces,
         generals_sim::pathfinding::SURFACE_WATER
     );
 }

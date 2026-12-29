@@ -16,7 +16,7 @@ fn fire_named_template_with_humvee_gun(template: &str, team: Team) -> GameLogic 
         .add_kind_of(KindOf::Attackable)
         .set_health(1000.0)
         .set_primary_weapon_name("HumveeGun");
-    game_logic.templates.insert(template.to_string(), tpl);
+    game_logic.definitions.templates.insert(template.to_string(), tpl);
     let id = game_logic
         .create_object(template, team, Vec3::new(0.0, 0.0, 0.0))
         .expect("attacker");
@@ -31,7 +31,7 @@ fn fire_named_template_with_humvee_gun(template: &str, team: Team) -> GameLogic 
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        if let Some(w) = t.weapon.as_mut() {
+        if let Some(w) = t.armament.weapon.as_mut() {
             w.last_fire_time = -20.0;
             w.reload_time = 0.1;
         }
@@ -71,7 +71,7 @@ fn troop_crawler_named_non_assault_weapon_skips_assault_deploy_object_hit() {
         .set_health(1000.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaVehicleTroopCrawler".to_string(), tpl);
     let id = game_logic
         .create_object(
@@ -85,14 +85,14 @@ fn troop_crawler_named_non_assault_weapon_skips_assault_deploy_object_hit() {
         .expect("enemy");
     {
         let (c, attack_events) = game_logic.host_object_and_attack_events_mut(id).unwrap();
-        c.passengers.is_troop_crawler_transport = true;
+        c.transit.passengers.is_troop_crawler_transport = true;
         c.attack_target(
             enemy,
             0,
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        if let Some(w) = c.weapon.as_mut() {
+        if let Some(w) = c.armament.weapon.as_mut() {
             w.last_fire_time = -20.0;
             w.reload_time = 0.1;
         }

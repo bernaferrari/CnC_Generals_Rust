@@ -27,7 +27,7 @@ fn session() -> Session {
     world.add_player(Player::new(1, Team::GLA, "Occupant", false));
     let mut template = ThingTemplate::new("RelationshipActor");
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    world.templates.insert("RelationshipActor".into(), template);
+    world.definitions.templates.insert("RelationshipActor".into(), template);
     let seeker = world
         .create_object_for_player("RelationshipActor", 0, Vec3::new(95.0, 0.0, 95.0))
         .unwrap();
@@ -36,9 +36,9 @@ fn session() -> Session {
         .unwrap();
     for id in [seeker, occupant] {
         let actor = world.host_object_mut(id).unwrap();
-        actor.selection_radius = 1.0;
-        actor.collision.crushable_level = 255;
-        actor.collision.crusher_level = 0;
+        actor.display.selection_radius = 1.0;
+        actor.motion.collision.crushable_level = 255;
+        actor.motion.collision.crusher_level = 0;
     }
     // The idle occupant owns its position and goal cell (updatePos/updateGoal).
     let mut grid = PathfindingGrid::new(100.0, 100.0, 10.0);
@@ -73,7 +73,7 @@ impl Session {
     fn set_defector(&mut self, id: ObjectId, on: bool) {
         let mut helper = HostDefectionHelperData::default();
         helper.set_undetected_defector(on);
-        self.world.host_object_mut(id).unwrap().interactions.defection_helper = Some(helper);
+        self.world.host_object_mut(id).unwrap().abilities.interactions.defection_helper = Some(helper);
     }
 }
 

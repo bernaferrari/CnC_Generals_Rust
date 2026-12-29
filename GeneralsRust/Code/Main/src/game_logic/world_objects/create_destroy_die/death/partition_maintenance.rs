@@ -38,10 +38,10 @@ impl OwnedObjectDeathPartitionHost<'_> {
         target: u32,
     ) -> game_engine::common::game_common::Relationship {
         use game_engine::common::game_common::Relationship;
-        let Some(source) = world.players.get(&controller) else {
+        let Some(source) = world.roster.players.get(&controller) else {
             return Relationship::Neutral;
         };
-        if world.players.get(&target).is_none() {
+        if world.roster.players.get(&target).is_none() {
             return Relationship::Neutral;
         }
         let Some(default_team) = world.host_default_team_id(target) else {
@@ -106,8 +106,8 @@ impl OwnedObjectDeathPartitionHost<'_> {
     }
 
     fn unshroud(world: &mut GameLogic, id: ObjectId) {
-        if let Some(prev) = world.vision.sightings.cover.remove(&id) {
-            let shroud = std::sync::Arc::clone(world.world_services.shroud());
+        if let Some(prev) = world.battle.vision.sightings.cover.remove(&id) {
+            let shroud = std::sync::Arc::clone(world.services.world_services.shroud());
             let mut shroud = lock_or_recover(&shroud);
             shroud.undo_shroud_cover(&prev.center, prev.range, prev.mask);
         }
@@ -122,7 +122,7 @@ impl ObjectDeathPartitionMaintenanceHost for OwnedObjectDeathPartitionHost<'_> {
         let id = ObjectId(object_id);
         let object = self.world.objects.get(&id)?;
         let controlling_player = self.world.player_owner_for_host_object(object);
-        let mut player_ids: Vec<u32> = self.world.players.keys().copied().collect();
+        let mut player_ids: Vec<u32> = self.world.roster.players.keys().copied().collect();
         player_ids.sort_unstable();
         let players = controlling_player
             .map(|controller| {
@@ -140,14 +140,14 @@ impl ObjectDeathPartitionMaintenanceHost for OwnedObjectDeathPartitionHost<'_> {
             })
             .unwrap_or_default();
         let container_garrisonable = object
-            .contained_by
+            .transit.contained_by
             .and_then(|container_id| self.world.objects.get(&container_id))
             .is_none_or(|container| {
-                container.thing().template.contain_module.kind
+                container.thing().template.transport.contain_module.kind
                     == crate::game_logic::ContainModuleKind::None
                     || container.is_garrison_contain()
             });
-        let scalar_stamp_present = object.vision.partition_last_affect.is_some();
+        let scalar_stamp_present = object.sensors.vision.partition_last_affect.is_some();
         let template = object.get_template();
         Some(ObjectDeathPartitionFacts {
             exact_instance_live: self.exact_instance_live(id),
@@ -156,25 +156,25 @@ impl ObjectDeathPartitionMaintenanceHost for OwnedObjectDeathPartitionHost<'_> {
             controlling_player_mask: controlling_player.map(|player| 1u32 << player.min(31)),
             controlling_player_index: controlling_player,
             players,
-            vision_spied_mask: object.concealment.vision_spies.mask(),
+            vision_spied_mask: object.sensors.concealment.vision_spies.mask(),
             destroyed: object.status.destroyed,
             effectively_dead: object.status.effectively_dead,
             under_construction: object.status.under_construction,
             stealthed: object.status.stealthed,
             detected: object.status.detected,
             disguised: object.status.disguised,
-            contained: object.contained_by.is_some(),
+            contained: object.transit.contained_by.is_some(),
             container_garrisonable,
             shroud_clearing_range: object.get_shroud_clearing_range(),
-            vision_range: object.vision.vision_range,
-            shroud_range: object.vision.shroud_range,
-            shroud_reveal_to_all_range: template.shroud_reveal_to_all_range,
-            reveal_to_all: template.reveal_to_all,
-            build_cost: object.vision.partition_cash_value,
-            threat_value: object.vision.partition_threat_value,
-            look_stamp_present: self.world.vision.sightings.look.get(&id).is_some(),
-            reveal_all_stamp_present: self.world.vision.sightings.reveal_all.get(&id).is_some(),
-            shroud_stamp_present: self.world.vision.sightings.cover.get(&id).is_some(),
+            vision_range: object.sensors.vision.vision_range,
+            shroud_range: object.sensors.vision.shroud_range,
+            shroud_reveal_to_all_range: template.vision.shroud_reveal_to_all_range,
+            reveal_to_all: template.vision.reveal_to_all,
+            build_cost: object.sensors.vision.partition_cash_value,
+            threat_value: object.sensors.vision.partition_threat_value,
+            look_stamp_present: self.world.battle.vision.sightings.look.get(&id).is_some(),
+            reveal_all_stamp_present: self.world.battle.vision.sightings.reveal_all.get(&id).is_some(),
+            shroud_stamp_present: self.world.battle.vision.sightings.cover.get(&id).is_some(),
             value_stamp_present: scalar_stamp_present,
             threat_stamp_present: scalar_stamp_present,
         })
@@ -195,10 +195,10 @@ impl ObjectDeathPartitionMaintenanceHost for OwnedObjectDeathPartitionHost<'_> {
                 // performs its position publication before all receipt refreshes.
             }
             ObjectDeathPartitionEffect::UndoLook => {
-                Self::unlook(self.world.world_services.shroud(), self.world.frame, &mut self.world.vision.sightings.look, id);
+                Self::unlook(self.world.services.world_services.shroud(), self.world.timing.frame, &mut self.world.battle.vision.sightings.look, id);
             }
             ObjectDeathPartitionEffect::UndoRevealAllLook => {
-                Self::unlook(self.world.world_services.shroud(), self.world.frame, &mut self.world.vision.sightings.reveal_all, id);
+                Self::unlook(self.world.services.world_services.shroud(), self.world.timing.frame, &mut self.world.battle.vision.sightings.reveal_all, id);
             }
             ObjectDeathPartitionEffect::UndoShroudCover => {
                 Self::unshroud(self.world, id);
@@ -210,12 +210,12 @@ impl ObjectDeathPartitionMaintenanceHost for OwnedObjectDeathPartitionHost<'_> {
             } => {
                 Self::unshroud(self.world, id);
                 let center = Self::shroud_center(position);
-                let shroud = std::sync::Arc::clone(self.world.world_services.shroud());
+                let shroud = std::sync::Arc::clone(self.world.services.world_services.shroud());
                 let mut shroud = lock_or_recover(&shroud);
                 shroud.do_shroud_cover(&center, range, mask);
                 drop(shroud);
                 self.world
-                    .vision.sightings.cover
+                    .battle.vision.sightings.cover
                     .record(id, Sighting { center, range, mask });
             }
             ObjectDeathPartitionEffect::ApplyLook {
@@ -223,14 +223,14 @@ impl ObjectDeathPartitionMaintenanceHost for OwnedObjectDeathPartitionHost<'_> {
                 range,
                 mask,
             } => {
-                Self::apply_look(self.world.world_services.shroud(), self.world.frame, &mut self.world.vision.sightings.look, id, position, range, mask);
+                Self::apply_look(self.world.services.world_services.shroud(), self.world.timing.frame, &mut self.world.battle.vision.sightings.look, id, position, range, mask);
             }
             ObjectDeathPartitionEffect::ApplyRevealAllLook {
                 position,
                 range,
                 mask,
             } => {
-                Self::apply_look(self.world.world_services.shroud(), self.world.frame, &mut self.world.vision.sightings.reveal_all, id, position, range, mask);
+                Self::apply_look(self.world.services.world_services.shroud(), self.world.timing.frame, &mut self.world.battle.vision.sightings.reveal_all, id, position, range, mask);
             }
             ObjectDeathPartitionEffect::UndoValueAffect => {
                 self.pending_value_add = None;
@@ -265,7 +265,7 @@ impl ObjectDeathPartitionMaintenanceHost for OwnedObjectDeathPartitionHost<'_> {
                             self.world
                                 .objects
                                 .get(&id)
-                                .map_or(0, |object| object.vision.partition_cash_value),
+                                .map_or(0, |object| object.sensors.vision.partition_cash_value),
                         )
                     });
                 // C++ uses the same position, vision range and controller mask
@@ -286,8 +286,8 @@ impl ObjectDeathPartitionMaintenanceHost for OwnedObjectDeathPartitionHost<'_> {
                     .partition_manager
                     .apply_scalar_stamp(&stamp, true);
                 if let Some(object) = self.world.objects.get_mut(&id) {
-                    object.vision.partition_last_affect = Some(stamp);
-                    object.vision.partition_last_affect_applied = applied;
+                    object.sensors.vision.partition_last_affect = Some(stamp);
+                    object.sensors.vision.partition_last_affect_applied = applied;
                 }
             }
         }
@@ -328,14 +328,14 @@ mod tests {
         world.add_player(Player::new(1, Team::China, "other", false));
         let mut template = ThingTemplate::new(PROBE);
         template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        template.sight_range = 100.0;
-        template.shroud_clearing_range = shroud_clearing_range;
-        template.shroud_reveal_to_all_range = reveal_all_range;
-        template.threat_value = 90;
-        template.build_cost.supplies = 700;
-        world.templates.insert(PROBE.into(), template);
+        template.vision.sight_range = 100.0;
+        template.vision.shroud_clearing_range = shroud_clearing_range;
+        template.vision.shroud_reveal_to_all_range = reveal_all_range;
+        template.construction.threat_value = 90;
+        template.construction.build_cost.supplies = 700;
+        world.definitions.templates.insert(PROBE.into(), template);
         {
-            let shroud = std::sync::Arc::clone(world.world_services.shroud());
+            let shroud = std::sync::Arc::clone(world.services.world_services.shroud());
             let mut shroud = shroud.lock().unwrap();
             shroud
                 .init_shroud_grid_at_origin_with_cell_size([0.0, 0.0], 400.0, 400.0, 40.0)
@@ -350,7 +350,7 @@ mod tests {
         which: gamelogic::object::collide::partition_manager::ValueOrThreat,
     ) -> u32 {
         world
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .unwrap()
@@ -365,37 +365,37 @@ mod tests {
         let id = world
             .create_object_for_player(PROBE, 0, Vec3::ZERO)
             .unwrap();
-        world.host_object_mut(id).unwrap().vision.shroud_range = 30.0;
+        world.host_object_mut(id).unwrap().sensors.vision.shroud_range = 30.0;
         world.update_main_crate_vision();
         world
             .update_owned_partition_with_effects(&mut Default::default())
             .unwrap();
-        assert!(world.vision.sightings.look.get(&id).is_some());
-        assert!(world.vision.sightings.reveal_all.get(&id).is_some());
-        assert!(world.vision.sightings.cover.get(&id).is_some());
+        assert!(world.battle.vision.sightings.look.get(&id).is_some());
+        assert!(world.battle.vision.sightings.reveal_all.get(&id).is_some());
+        assert!(world.battle.vision.sightings.cover.get(&id).is_some());
         assert!(
             world
                 .host_object(id)
                 .unwrap()
-                .vision.partition_last_affect
+                .sensors.vision.partition_last_affect
                 .is_some()
         );
         assert_eq!(scalar_cell(&world, ValueOrThreat::ThreatValue), 90);
         assert_eq!(scalar_cell(&world, ValueOrThreat::CashValue), 700);
 
         // Fatal damage reaches Object::onDie with EFFECTIVELY_DEAD already set.
-        world.host_object_mut(id).unwrap().health.current = 0.0;
+        world.host_object_mut(id).unwrap().active_body_ledger.health.current = 0.0;
         world.host_object_mut(id).unwrap().status.effectively_dead = true;
         world.mark_object_for_destruction(id, None).unwrap();
 
-        assert!(world.vision.sightings.look.get(&id).is_none());
-        assert!(world.vision.sightings.reveal_all.get(&id).is_none());
-        assert!(world.vision.sightings.cover.get(&id).is_none());
+        assert!(world.battle.vision.sightings.look.get(&id).is_none());
+        assert!(world.battle.vision.sightings.reveal_all.get(&id).is_none());
+        assert!(world.battle.vision.sightings.cover.get(&id).is_none());
         assert!(
             world
                 .host_object(id)
                 .unwrap()
-                .vision.partition_last_affect
+                .sensors.vision.partition_last_affect
                 .is_none()
         );
         assert_eq!(scalar_cell(&world, ValueOrThreat::ThreatValue), 0);
@@ -409,7 +409,7 @@ mod tests {
         let id = world
             .create_object_for_player(PROBE, 0, Vec3::ZERO)
             .unwrap();
-        world.host_object_mut(id).unwrap().vision.shroud_range = 30.0;
+        world.host_object_mut(id).unwrap().sensors.vision.shroud_range = 30.0;
         world.update_main_crate_vision();
         world
             .update_owned_partition_with_effects(&mut Default::default())
@@ -417,17 +417,17 @@ mod tests {
 
         world.mark_object_for_destruction(id, None).unwrap();
 
-        assert!(world.vision.sightings.look.get(&id).is_none());
-        assert!(world.vision.sightings.reveal_all.get(&id).is_none());
+        assert!(world.battle.vision.sightings.look.get(&id).is_none());
+        assert!(world.battle.vision.sightings.reveal_all.get(&id).is_none());
         assert!(
-            world.vision.sightings.cover.get(&id).is_some(),
+            world.battle.vision.sightings.cover.get(&id).is_some(),
             "C++ shroud/value/threat gates use EFFECTIVELY_DEAD, not DESTROYED"
         );
         assert!(
             world
                 .host_object(id)
                 .unwrap()
-                .vision.partition_last_affect
+                .sensors.vision.partition_last_affect
                 .is_some()
         );
         assert_eq!(scalar_cell(&world, ValueOrThreat::ThreatValue), 90);
@@ -441,13 +441,13 @@ mod tests {
             .create_object_for_player(PROBE, 0, Vec3::ZERO)
             .unwrap();
         world.update_main_crate_vision();
-        assert!(world.vision.sightings.look.get(&id).is_none());
-        assert!(world.vision.sightings.reveal_all.get(&id).is_some());
+        assert!(world.battle.vision.sightings.look.get(&id).is_none());
+        assert!(world.battle.vision.sightings.reveal_all.get(&id).is_some());
 
         world.mark_object_for_destruction(id, None).unwrap();
 
         assert!(
-            world.vision.sightings.reveal_all.get(&id).is_some(),
+            world.battle.vision.sightings.reveal_all.get(&id).is_some(),
             "C++ Object::unlook returns before reveal-all undo when the ordinary look receipt is invalid"
         );
     }

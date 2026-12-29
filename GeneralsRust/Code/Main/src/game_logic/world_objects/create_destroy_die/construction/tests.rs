@@ -8,7 +8,7 @@ fn construction_world(cash: u32, boxes: i32) -> (GameLogic, ObjectId) {
     logic.add_player(player);
     let mut builder = ThingTemplate::new("OwnedDozer");
     builder.add_kind_of(KindOf::Dozer).set_health(200.0);
-    logic.templates.insert("OwnedDozer".into(), builder);
+    logic.definitions.templates.insert("OwnedDozer".into(), builder);
     let constructor = logic
         .create_object_for_player("OwnedDozer", 0, Vec3::ZERO)
         .unwrap();
@@ -18,12 +18,12 @@ fn construction_world(cash: u32, boxes: i32) -> (GameLogic, ObjectId) {
         .set_health(900.0)
         .set_cost(300, -15);
     // A real onCreate effect: SupplyWarehouseCreate registers and seeds stores.
-    template.has_supply_warehouse_create = true;
-    template.has_preorder_create = true;
-    template.has_supply_center_create = true;
-    template.dock_kind = crate::game_logic::DockKind::SupplyWarehouse;
-    template.dock_starting_boxes = Some(boxes);
-    logic.templates.insert("OwnedScaffold".into(), template);
+    template.modules.has_supply_warehouse_create = true;
+    template.modules.has_preorder_create = true;
+    template.modules.has_supply_center_create = true;
+    template.docking.dock_kind = crate::game_logic::DockKind::SupplyWarehouse;
+    template.docking.dock_starting_boxes = Some(boxes);
+    logic.definitions.templates.insert("OwnedScaffold".into(), template);
     (logic, constructor)
 }
 
@@ -50,11 +50,11 @@ fn ordinary_scaffold_factory_observes_cpp_birth_before_payment_and_placement() {
                 witnessed = true;
                 let object = world.host_object(id).unwrap();
                 assert!(object.status.under_construction);
-                assert!(!object.construction.power_admitted);
-                assert_eq!(object.health.current, 900.0);
-                assert_eq!(object.construction.percent, 1.0);
-                assert_eq!(object.producer_id, None);
-                assert_eq!(object.construction.builder_id, None);
+                assert!(!object.work.construction.power_admitted);
+                assert_eq!(object.active_body_ledger.health.current, 900.0);
+                assert_eq!(object.work.construction.percent, 1.0);
+                assert_eq!(object.work.producer_id, None);
+                assert_eq!(object.work.construction.builder_id, None);
                 assert_eq!(object.get_position(), Vec3::ZERO);
                 assert_eq!(object.warehouse_boxes(), 7);
                 assert!(
@@ -69,10 +69,10 @@ fn ordinary_scaffold_factory_observes_cpp_birth_before_payment_and_placement() {
         .unwrap().expect("ObjectId");
     assert!(witnessed);
     let object = logic.host_object(id).unwrap();
-    assert_eq!(object.producer_id, Some(constructor));
-    assert_eq!(object.construction.builder_id, Some(constructor));
-    assert_eq!(object.health.current, 1.0);
-    assert_eq!(object.construction.percent, 0.0);
+    assert_eq!(object.work.producer_id, Some(constructor));
+    assert_eq!(object.work.construction.builder_id, Some(constructor));
+    assert_eq!(object.active_body_ledger.health.current, 1.0);
+    assert_eq!(object.work.construction.percent, 0.0);
     assert_eq!(object.get_position(), position);
     assert_eq!(object.get_orientation(), 0.7);
     assert_eq!(logic.get_player(0).unwrap().effective_supplies(), 700);
@@ -123,7 +123,7 @@ fn same_id_construction_worlds_keep_factory_resources_and_builders_isolated() {
         Vec3::new(20.0, 0.0, 30.0)
     );
     assert_eq!(
-        first.host_object(a).unwrap().construction.builder_id,
+        first.host_object(a).unwrap().work.construction.builder_id,
         Some(first_builder)
     );
     assert_eq!(first.get_player(0).unwrap().effective_supplies(), 700);
@@ -136,10 +136,10 @@ fn completion_refreshes_only_its_current_footprint_in_the_receiving_world() {
 
     fn setup() -> (GameLogic, ObjectId, ObjectId, GridPos) {
         let (mut world, _) = construction_world(1000, 0);
-        let template = world.templates.get_mut("OwnedScaffold").unwrap();
-        template.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
-        template.geometry_info.major_radius = 18.0;
-        template.geometry_info.authored = true;
+        let template = world.definitions.templates.get_mut("OwnedScaffold").unwrap();
+        template.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
+        template.geometry.geometry_info.major_radius = 18.0;
+        template.geometry.geometry_info.authored = true;
         world.pathfinding_system = PathfindingSystem::new(400.0, 400.0);
         let position = Vec3::new(45.0, 0.0, 45.0);
         let site = world.create_object_for_player("OwnedScaffold", 0, position).unwrap();
@@ -155,7 +155,7 @@ fn completion_refreshes_only_its_current_footprint_in_the_receiving_world() {
     let (mut owner, site, other, cell) = setup();
     let (mut peer, peer_site, peer_other, peer_cell) = setup();
     assert_eq!((site, other, cell), (peer_site, peer_other, peer_cell));
-    owner.frame = 17;
+    owner.timing.frame = 17;
     owner.notify_structure_construction_complete(site).unwrap();
     assert_eq!(
         owner
@@ -206,7 +206,7 @@ fn ordinary_scaffold_defers_create_module_completion_until_real_completion() {
         logic.host_object(id).unwrap().model_condition_bits
     ));
     let object = logic.host_object_mut(id).unwrap();
-    object.construction.percent = 1.0;
+    object.work.construction.percent = 1.0;
     object.set_status_under_construction(false);
     logic.notify_structure_construction_complete(id).unwrap();
     assert!(has_preorder_model_bit(
@@ -217,9 +217,9 @@ fn ordinary_scaffold_defers_create_module_completion_until_real_completion() {
 fn prime_ai_completion(world: &mut GameLogic, expected: ObjectId) {
     use crate::ai::{AIBuildingInfo, AIDifficulty};
     world
-        .ai_manager
+        .behavior.ai_manager
         .add_ai_player(0, Team::USA, AIDifficulty::Medium);
-    let ai = world.ai_manager.ai_players.get_mut(&0).unwrap();
+    let ai = world.behavior.ai_manager.ai_players.get_mut(&0).unwrap();
     ai.building_queue.clear();
     ai.next_team_queue_time = 500.0;
     ai.next_building_time = 700.0;
@@ -231,7 +231,7 @@ fn prime_ai_completion(world: &mut GameLogic, expected: ObjectId) {
 }
 
 fn assert_owned_completion(world: &GameLogic, id: ObjectId) {
-    let ai = &world.ai_manager.ai_players[&0];
+    let ai = &world.behavior.ai_manager.ai_players[&0];
     assert_eq!(ai.next_building_time, 0.0);
     assert_eq!(ai.next_team_queue_time, 0.0);
     assert!(ai.building_queue[0].is_built);
@@ -243,17 +243,17 @@ fn assert_owned_completion(world: &GameLogic, id: ObjectId) {
             .object_count_changed_frame(),
         8
     );
-    assert!(world.host_object(id).unwrap().construction.power_admitted);
+    assert!(world.host_object(id).unwrap().work.construction.power_admitted);
 }
 
 #[test]
 fn ordinary_player_completion_reaches_owned_ai_script_and_power_before_modules() {
     let (mut world, builder) = construction_world(1000, 7);
     world
-        .templates
+        .definitions.templates
         .get_mut("OwnedScaffold")
         .unwrap()
-        .energy_production = Some(-15);
+        .power_plant.energy_production = Some(-15);
     let id = world
         .create_dozer_scaffold(
             "OwnedScaffold",
@@ -268,22 +268,22 @@ fn ordinary_player_completion_reaches_owned_ai_script_and_power_before_modules()
         )
         .unwrap().expect("ObjectId");
     prime_ai_completion(&mut world, id);
-    world.frame = 8;
+    world.timing.frame = 8;
     let _ = world.dozer_new_task_build(builder, id);
-    let frame = world.frame;
+    let frame = world.timing.frame;
     world.host_object_mut(builder).unwrap().set_ai_state(
         AIState::Constructing,
         frame,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     let object = world.host_object_mut(id).unwrap();
-    assert_eq!(object.health.maximum, 900.0);
+    assert_eq!(object.active_body_ledger.health.maximum, 900.0);
     // CPP ActiveBody::internalChangeHealth updates canonical state before
     // construction completion observes this partially repaired scaffold.
-    object.internal_change_health(450.0 - object.health.current);
-    assert_eq!(object.health.current, 450.0);
+    object.internal_change_health(450.0 - object.active_body_ledger.health.current);
+    assert_eq!(object.active_body_ledger.health.current, 450.0);
     assert_eq!(
-        object.body_damage_state,
+        object.active_body_ledger.body_damage_state,
         generals_sim::object::BodyDamageType::Damaged
     );
     let mut observed = false;
@@ -292,24 +292,24 @@ fn ordinary_player_completion_reaches_owned_ai_script_and_power_before_modules()
         let object = world.host_object(id).unwrap();
         assert!(!object.status.under_construction);
         assert_eq!(
-            object.health.current, 450.0,
+            object.active_body_ledger.health.current, 450.0,
             "completion preserves scaffold damage"
         );
-        assert_eq!(object.construction.percent, 1.0);
+        assert_eq!(object.work.construction.percent, 1.0);
         assert_eq!(
-            object.body_damage_state,
+            object.active_body_ledger.body_damage_state,
             generals_sim::object::BodyDamageType::Damaged
         );
-        assert_eq!(object.construction.builder_id, Some(builder));
+        assert_eq!(object.work.construction.builder_id, Some(builder));
         assert_eq!(
             world.host_object(builder).unwrap().dozer_task_build_target(),
             Some(id)
         );
-        assert!(!object.construction.power_admitted);
+        assert!(!object.work.construction.power_admitted);
         assert_eq!(world.get_player(0).unwrap().statistics.resources_spent(), 0);
         assert_eq!(world.get_player(0).unwrap().power_consumed, 0);
         assert_eq!(world.observations.construction.supply_create_center_registers, 0);
-        assert_eq!(world.ai_manager.ai_players[&0].next_building_time, 700.0);
+        assert_eq!(world.behavior.ai_manager.ai_players[&0].next_building_time, 700.0);
         assert!(
             !crate::game_logic::host_preorder_create::has_preorder_model_bit(
                 object.model_condition_bits
@@ -344,7 +344,7 @@ fn instant_build_player_completion_admits_power_and_owned_ai_synchronously() {
     let (mut world, builder) = construction_world(1000, 7);
     let expected = ObjectId(builder.0 + 1);
     prime_ai_completion(&mut world, expected);
-    world.frame = 8;
+    world.timing.frame = 8;
     let id = world
         .create_instant_line_build_object_for_player(
             "OwnedScaffold",
@@ -418,7 +418,7 @@ fn structure_player_completion_replaces_only_its_owned_footprint() {
         fixture_partition_object,
     );
     object.set_status_under_construction(false);
-    object.construction.percent = 1.0;
+    object.work.construction.percent = 1.0;
     world.complete_owned_structure_player(id, 0, false).unwrap();
     // Player.cpp:1644-1645 removes then re-adds at the live position
     // (AIPathfind.cpp:4175-4230 rasterizes obj->getPosition()); a raw
@@ -481,7 +481,7 @@ fn attached_completion_engine() -> gamelogic::scripting::engine::ScriptEngine {
 #[test]
 fn authored_ai_completion_applies_metadata_and_nested_script_to_its_owner() {
     let (mut first, builder) = construction_world(1000, 7);
-    first.templates.get_mut("OwnedScaffold").unwrap().dock_kind =
+    first.definitions.templates.get_mut("OwnedScaffold").unwrap().docking.dock_kind =
         crate::game_logic::DockKind::SupplyCenter;
     let (mut foreign, foreign_builder) = construction_world(2000, 11);
     let make = |world: &mut GameLogic, builder| {
@@ -507,7 +507,7 @@ fn authored_ai_completion_applies_metadata_and_nested_script_to_its_owner() {
     first.install_owned_script_engine(attached_completion_engine());
     foreign.install_owned_script_engine(attached_completion_engine());
     first
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&0)
         .unwrap()
@@ -518,16 +518,16 @@ fn authored_ai_completion_applies_metadata_and_nested_script_to_its_owner() {
         health_percent: 25,
         unsellable: true,
     });
-    first.frame = 9000;
+    first.timing.frame = 9000;
     first.notify_structure_construction_complete(id).unwrap();
     let object = first.host_object(id).unwrap();
-    assert_eq!(object.name, "AuthoredStructure");
-    assert_eq!(object.health.current, 225.0);
+    assert_eq!(object.identity.name, "AuthoredStructure");
+    assert_eq!(object.active_body_ledger.health.current, 225.0);
     assert!(object.is_script_unsellable());
     assert!(!object.status.under_construction);
-    assert_eq!(first.scripting.new_script_messages, ["attached:done"]);
+    assert_eq!(first.scenario.scripting.new_script_messages, ["attached:done"]);
     assert!(
-        first.scripting.session_scripts.is_some(),
+        first.scenario.scripting.session_scripts.is_some(),
         "interpreter remains callback visible"
     );
     assert!(
@@ -535,7 +535,7 @@ fn authored_ai_completion_applies_metadata_and_nested_script_to_its_owner() {
             object.model_condition_bits
         )
     );
-    let pad = &first.ai_manager.ai_players[&0].building_queue[0];
+    let pad = &first.behavior.ai_manager.ai_players[&0].building_queue[0];
     assert!(pad.supply_building);
     assert_eq!(pad.current_gatherers, -1);
     assert!(pad.desired_gatherers >= 1);
@@ -545,12 +545,12 @@ fn authored_ai_completion_applies_metadata_and_nested_script_to_its_owner() {
             .unwrap()
             .is_script_unsellable()
     );
-    assert_eq!(foreign.host_object(foreign_id).unwrap().health.current, 1.0);
-    assert!(foreign.scripting.new_script_messages.is_empty());
-    assert_eq!(foreign.ai_manager.ai_players[&0].next_building_time, 700.0);
+    assert_eq!(foreign.host_object(foreign_id).unwrap().active_body_ledger.health.current, 1.0);
+    assert!(foreign.scenario.scripting.new_script_messages.is_empty());
+    assert_eq!(foreign.behavior.ai_manager.ai_players[&0].next_building_time, 700.0);
     first.notify_structure_construction_complete(id).unwrap();
     assert_eq!(
-        first.scripting.new_script_messages.len(),
+        first.scenario.scripting.new_script_messages.len(),
         1,
         "completion must not replay attachment"
     );
@@ -560,7 +560,7 @@ fn authored_ai_completion_applies_metadata_and_nested_script_to_its_owner() {
 fn ordinary_completion_records_canonical_academy_exactly_once() {
     let (mut world, builder) = construction_world(1000, 7);
     world
-        .templates
+        .definitions.templates
         .get_mut("OwnedScaffold")
         .unwrap()
         .add_kind_of(KindOf::FSSupplyCenter)
@@ -578,7 +578,7 @@ fn ordinary_completion_records_canonical_academy_exactly_once() {
             },
         )
         .unwrap().expect("ObjectId");
-    world.frame = 9000;
+    world.timing.frame = 9000;
     assert!(
         !world
             .get_player(0)
@@ -624,7 +624,7 @@ fn completion_callback_executes_attachment_with_already_borrowed_interpreter() {
         .unwrap().expect("ObjectId");
     prime_ai_completion(&mut world, id);
     world
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&0)
         .unwrap()
@@ -635,7 +635,7 @@ fn completion_callback_executes_attachment_with_already_borrowed_interpreter() {
         health_percent: 75,
         unsellable: true,
     });
-    let detached = world.scripting.session_scripts.take().unwrap();
+    let detached = world.scenario.scripting.session_scripts.take().unwrap();
     let detached_frame = detached.interpreter().object_count_changed_frame();
     let runtime = ScriptInterpreter::new(1, &mut NameKeyNamespace::default());
     runtime
@@ -649,15 +649,15 @@ fn completion_callback_executes_attachment_with_already_borrowed_interpreter() {
     world
         .notify_structure_construction_complete_with_interpreter(id, ScriptExecution(&runtime))
         .unwrap();
-    assert_eq!(world.scripting.new_script_messages, ["attached:done"]);
-    assert_eq!(world.host_object(id).unwrap().health.current, 675.0);
-    assert_eq!(runtime.object_count_changed_frame(), world.frame);
+    assert_eq!(world.scenario.scripting.new_script_messages, ["attached:done"]);
+    assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 675.0);
+    assert_eq!(runtime.object_count_changed_frame(), world.timing.frame);
     assert_eq!(detached.interpreter().object_count_changed_frame(), detached_frame);
-    assert!(world.scripting.session_scripts.is_none());
+    assert!(world.scenario.scripting.session_scripts.is_none());
 
-    world.scripting.session_scripts = Some(detached);
+    world.scenario.scripting.session_scripts = Some(detached);
     world.notify_structure_construction_complete(id).unwrap();
-    assert_eq!(world.scripting.new_script_messages.len(), 1);
+    assert_eq!(world.scenario.scripting.new_script_messages.len(), 1);
 }
 
 #[test]
@@ -685,20 +685,20 @@ fn rebuilt_structure_callback_rebinds_only_exact_owned_hole_successor() {
     world
         .host_object_mut(hole)
         .unwrap()
-        .rebuild_hole
+        .life.rebuild_hole
         .present = true;
     world
         .host_object_mut(hole)
         .unwrap()
-        .rebuild_hole
+        .life.rebuild_hole
         .reconstructing_id = Some(structure);
     world
         .host_object_mut(unrelated_hole)
         .unwrap()
-        .rebuild_hole
+        .life.rebuild_hole
         .present = true;
     prime_ai_completion(&mut world, structure);
-    let ai = world.ai_manager.ai_players.get_mut(&0).unwrap();
+    let ai = world.behavior.ai_manager.ai_players.get_mut(&0).unwrap();
     let mut unrelated = ai.building_queue[0].clone();
     unrelated.object_id = Some(unrelated_hole);
     ai.building_queue[0].object_id = Some(hole);
@@ -711,13 +711,13 @@ fn rebuilt_structure_callback_rebinds_only_exact_owned_hole_successor() {
     ai.building_queue.insert(0, unrelated);
     world.install_owned_script_engine(attached_completion_engine());
     world.notify_owned_ai_structure_produced(structure);
-    let ai = &world.ai_manager.ai_players[&0];
+    let ai = &world.behavior.ai_manager.ai_players[&0];
     assert_eq!(ai.building_queue[0].object_id, Some(unrelated_hole));
     assert_eq!(ai.building_queue[1].object_id, Some(structure));
     assert_eq!(ai.next_building_time, 0.0);
     assert_eq!(ai.next_team_queue_time, 0.0);
-    assert_ne!(world.host_object(structure).unwrap().name, "MustNotApply");
-    assert_eq!(world.host_object(structure).unwrap().health.current, 1.0);
+    assert_ne!(world.host_object(structure).unwrap().identity.name, "MustNotApply");
+    assert_eq!(world.host_object(structure).unwrap().active_body_ledger.health.current, 1.0);
     assert!(
         world
             .host_object(structure)
@@ -725,7 +725,7 @@ fn rebuilt_structure_callback_rebinds_only_exact_owned_hole_successor() {
             .status
             .under_construction
     );
-    assert!(world.scripting.new_script_messages.is_empty());
+    assert!(world.scenario.scripting.new_script_messages.is_empty());
 }
 
 #[test]
@@ -740,21 +740,21 @@ fn retiring_wall_drops_the_deck_without_splatting_its_occupant() {
             .add_kind_of(KindOf::Immobile)
             .add_kind_of(KindOf::WalkOnTopOfWall)
             .set_health(500.0);
-        wall.geometry_info.authored = true;
-        wall.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
-        wall.geometry_info.major_radius = 35.0;
-        wall.geometry_info.minor_radius = 35.0;
-        wall.authored_instant_death = Some(vec![Default::default()]);
-        world.templates.insert("RetiringWall".into(), wall);
+        wall.geometry.geometry_info.authored = true;
+        wall.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+        wall.geometry.geometry_info.major_radius = 35.0;
+        wall.geometry.geometry_info.minor_radius = 35.0;
+        wall.destruction.authored_instant_death = Some(vec![Default::default()]);
+        world.definitions.templates.insert("RetiringWall".into(), wall);
 
         let mut infantry = ThingTemplate::new("WallOccupant");
         infantry.add_kind_of(KindOf::Infantry).set_health(100.0);
-        world.templates.insert("WallOccupant".into(), infantry);
+        world.definitions.templates.insert("WallOccupant".into(), infantry);
 
         let ground = Vec3::new(deck.x, 0.0, deck.z);
         let wall = world.create_object_for_player("RetiringWall", 0, ground).unwrap();
         let occupant = world.create_object_for_player("WallOccupant", 0, deck).unwrap();
-        world.host_object_mut(occupant).unwrap().pathfind_layer = PathfindLayerEnum::Wall as u8;
+        world.host_object_mut(occupant).unwrap().motion.pathfind_layer = PathfindLayerEnum::Wall as u8;
         world.pathfinding_system.sync_wall_pieces_from_objects(world.objects.read(), deck.y);
         assert!(world.pathfinding_system.is_point_on_wall(deck));
         (world, wall, occupant)
@@ -803,7 +803,7 @@ fn retiring_wall_drops_the_deck_without_splatting_its_occupant() {
         // GameLogic.cpp:2498-2505 unlinks the retired piece before the
         // destructor. AIPathfind.cpp:3733 cannot resolve its impact footprint.
         assert_eq!(
-            world.host_object(occupant).map(|object| object.health.current),
+            world.host_object(occupant).map(|object| object.active_body_ledger.health.current),
             Some(100.0),
         );
     }
@@ -815,33 +815,33 @@ fn last_dozer_frame_splats_the_live_wall_layer_before_leaving_the_site() {
     use generals_sim::pathfinding::PathfindLayerEnum;
 
     let (mut world, builder) = construction_world(1000, 0);
-    let wall_template = world.templates.get_mut("OwnedScaffold").unwrap();
+    let wall_template = world.definitions.templates.get_mut("OwnedScaffold").unwrap();
     wall_template
         .add_kind_of(KindOf::Immobile)
         .add_kind_of(KindOf::WalkOnTopOfWall);
-    wall_template.geometry_info.authored = true;
-    wall_template.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
-    wall_template.geometry_info.major_radius = 30.0;
-    wall_template.geometry_info.minor_radius = 30.0;
-    wall_template.build_time = 1.0;
+    wall_template.geometry.geometry_info.authored = true;
+    wall_template.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+    wall_template.geometry.geometry_info.major_radius = 30.0;
+    wall_template.geometry.geometry_info.minor_radius = 30.0;
+    wall_template.construction.build_time = 1.0;
 
     let site_position = Vec3::new(105.0, 0.0, 105.0);
     let site = world.create_dozer_scaffold(
         "OwnedScaffold", 0, builder, site_position, 0.0,
         Resources { supplies: 0, power: 0 },
     ).unwrap().expect("wall scaffold");
-    world.host_object_mut(site).unwrap().construction.percent = 0.9999;
+    world.host_object_mut(site).unwrap().work.construction.percent = 0.9999;
 
     let mut infantry = ThingTemplate::new("WallBuildOccupant");
     infantry.add_kind_of(KindOf::Infantry).set_health(100.0);
-    world.templates.insert("WallBuildOccupant".into(), infantry);
+    world.definitions.templates.insert("WallBuildOccupant".into(), infantry);
     // C++ checks the actual layer, independently of height above the terrain.
     let wall_position = Vec3::new(site_position.x, 4.0, site_position.z);
     let ground_position = Vec3::new(site_position.x, 12.0, site_position.z);
     let victim = world.create_object_for_player("WallBuildOccupant", 0, wall_position).unwrap();
     let ground = world.create_object_for_player("WallBuildOccupant", 0, ground_position).unwrap();
-    world.host_object_mut(victim).unwrap().pathfind_layer = PathfindLayerEnum::Wall as u8;
-    world.host_object_mut(ground).unwrap().pathfind_layer = PathfindLayerEnum::Ground as u8;
+    world.host_object_mut(victim).unwrap().motion.pathfind_layer = PathfindLayerEnum::Wall as u8;
+    world.host_object_mut(ground).unwrap().motion.pathfind_layer = PathfindLayerEnum::Ground as u8;
     world.pathfinding_system.sync_wall_pieces_from_objects(world.objects.read(), 12.0);
     assert!(world.pathfinding_system.is_point_on_wall(site_position));
 
@@ -853,10 +853,10 @@ fn last_dozer_frame_splats_the_live_wall_layer_before_leaving_the_site() {
             assert_eq!((seen_builder, seen_site), (builder, site));
             assert!(!live.host_object(site).unwrap().status.under_construction);
             let affected = live.host_object(victim).unwrap();
-            assert_eq!(affected.health.current, 0.0);
+            assert_eq!(affected.active_body_ledger.health.current, 0.0);
             assert_eq!(affected.status.death_type, HostDeathType::Splatted);
-            assert_eq!(affected.damage.last_damage_source, Some(victim));
-            assert_eq!(live.host_object(ground).unwrap().health.current, 100.0);
+            assert_eq!(affected.condition.damage.last_damage_source, Some(victim));
+            assert_eq!(live.host_object(ground).unwrap().active_body_ledger.health.current, 100.0);
             assert!(!live.pathfinding_system.is_point_on_wall(site_position));
         },
     ).expect("last dozer contribution");

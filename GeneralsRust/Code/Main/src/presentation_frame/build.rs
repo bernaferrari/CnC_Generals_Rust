@@ -24,17 +24,17 @@ pub(super) fn draw_physics(
 ) -> game_client::core::game_client::PresentationDrawPhysics {
     use crate::game_logic::PhysicsTurningType;
     let acceleration = obj.previous_velocity_change();
-    let treads = logic.motion_rules.enhanced()
-        && obj.locomotor.loco_appearance == crate::game_logic::LocomotorAppearance::Treads;
+    let treads = logic.rules.motion_rules.enhanced()
+        && obj.motion.locomotor.loco_appearance == crate::game_logic::LocomotorAppearance::Treads;
     game_client::core::game_client::PresentationDrawPhysics {
         speed: speed_squared.sqrt(),
         vel_x: velocity.x,
         vel_y: velocity.z,
         accel_x: acceleration.x,
         accel_y: acceleration.z,
-        is_motive: obj.is_motive(logic.frame),
+        is_motive: obj.is_motive(logic.timing.frame),
         airborne: obj.is_above_terrain(),
-        turning: match obj.physics.physics_turning {
+        turning: match obj.motion.physics.physics_turning {
             PhysicsTurningType::TurnNegative => -1.,
             PhysicsTurningType::TurnNone => 0.,
             PhysicsTurningType::TurnPositive => 1.,
@@ -50,7 +50,7 @@ pub(super) fn object_pose(
     is_infantry: bool,
 ) -> Option<super::FrozenObjectPose> {
     // These facts also belong to registered Objects with hidden meshes.
-    if enhanced && obj.loose.is_some() {
+    if enhanced && obj.motion.loose.is_some() {
         // Keep the complete rolling transform on both full and retained draws.
         let pose = obj.get_transform_matrix();
         return Some(if obj.is_kind_of(KindOf::Hulk) {
@@ -59,11 +59,11 @@ pub(super) fn object_pose(
             super::FrozenObjectPose::Tumble(pose)
         });
     }
-    if obj.collapse.structure_topple_data.is_some() {
+    if obj.display.collapse.structure_topple_data.is_some() {
         return Some(super::FrozenObjectPose::Topple(obj.get_transform_matrix()));
     } else if enhanced
         && obj.is_kind_of(KindOf::Shrubbery)
-        && let Some(td) = &obj.collapse.topple_data
+        && let Some(td) = &obj.display.collapse.topple_data
         && td.lean_radians > 0.
     {
         // The trunk sweeps in world space regardless of planting yaw.
@@ -109,11 +109,11 @@ pub(super) fn actor_attitude(
     } else {
         obj.get_orientation()
     };
-    let computed_local_lean = if enhanced && is_infantry && is_alive && obj.contained_by.is_none() {
+    let computed_local_lean = if enhanced && is_infantry && is_alive && obj.transit.contained_by.is_none() {
         infantry_combat_lean(logic, obj)
     } else if enhanced && is_infantry && !is_alive {
         // The falling body only wants to know where the last blow came from.
-        obj.damage.last_damage_source.and_then(|id| logic.host_object(id)).map_or([0.; 2], |source| {
+        obj.condition.damage.last_damage_source.and_then(|id| logic.host_object(id)).map_or([0.; 2], |source| {
             impact_axes(source.get_position() - obj.get_position(), obj.get_orientation(), 0.1)
         })
     } else {
@@ -155,20 +155,20 @@ fn impact_axes(toward_source: Vec3, orientation: f32, lean: f32) -> [f32; 2] {
 // Firing and receiving damage share one bounded pose. A hit takes
 // precedence so simultaneous impulses cannot stack or cancel each other.
 fn infantry_combat_lean(logic: &GameLogic, obj: &Object) -> [f32; 2] {
-    if !obj.last_damage_cleared
-        && let Some(hit) = obj.last_damage_timestamp
+    if !obj.active_body_ledger.last_damage_cleared
+        && let Some(hit) = obj.active_body_ledger.last_damage_timestamp
     {
-        let lean = impact_lean(logic.frame.wrapping_sub(hit), obj.last_damage_info_type);
+        let lean = impact_lean(logic.timing.frame.wrapping_sub(hit), obj.active_body_ledger.last_damage_info_type);
         if lean > 0. {
-            let source = obj.damage.last_damage_source.and_then(|id| logic.host_object(id));
+            let source = obj.condition.damage.last_damage_source.and_then(|id| logic.host_object(id));
             return source.map_or([lean, 0.], |source| {
                 impact_axes(source.get_position() - obj.get_position(), obj.gait_facing(), lean)
             });
         }
     }
-    if obj.firing.fire_intent_count > 0 {
-        let age = logic.frame.wrapping_sub(obj.firing.last_fire_frame);
-        return [shot_recoil(age, obj.firing.last_fire_damage), 0.];
+    if obj.armament.firing.fire_intent_count > 0 {
+        let age = logic.timing.frame.wrapping_sub(obj.armament.firing.last_fire_frame);
+        return [shot_recoil(age, obj.armament.firing.last_fire_damage), 0.];
     }
     [0.; 2]
 }
@@ -230,7 +230,7 @@ impl RiderChangeRosters {
         if !container.supports_authored_rider_change_normal_enter() {
             return Vec::new();
         }
-        let rows = &container.get_template().contain_module.rider_change_riders;
+        let rows = &container.get_template().transport.contain_module.rider_change_riders;
         // Keep unsupported rows and their order: an unsupported equivalent
         // row can precede a supported row in matching_rider_change_row.
         let rules = || {
@@ -317,23 +317,23 @@ fn freeze_direct_object_shroud_facts_from_status(
     let effectively_dead = obj.status.effectively_dead
         || obj.status.keep_as_rubble
         || obj
-            .slow_death
+            .life.slow_death
             .as_ref()
             .is_some_and(|slow_death| slow_death.is_active())
         || obj
-            .demise.jet_slow_death
+            .life.demise.jet_slow_death
             .as_ref()
             .is_some_and(|slow_death| slow_death.is_active())
         || obj
-            .demise.helicopter_slow_death
+            .life.demise.helicopter_slow_death
             .as_ref()
             .is_some_and(|slow_death| slow_death.is_active())
         || obj
-            .collapse.structure_topple_data
+            .display.collapse.structure_topple_data
             .as_ref()
             .is_some_and(|topple| topple.is_active())
         || obj
-            .collapse.structure_collapse_data
+            .display.collapse.structure_collapse_data
             .as_ref()
             .is_some_and(|collapse| collapse.is_active());
 
@@ -364,14 +364,14 @@ fn overlapping_dock_joints_receive_distinct_local_depths() {
 
 pub(super) fn object_is_mine_kind(obj: &crate::game_logic::Object) -> bool {
     use crate::game_logic::KindOf;
-    obj.mine_data.is_some() || obj.is_kind_of(KindOf::Mine) || obj.is_kind_of(KindOf::DemoTrap)
+    obj.effects.mine_data.is_some() || obj.is_kind_of(KindOf::Mine) || obj.is_kind_of(KindOf::DemoTrap)
 }
 
 /// C++ mines force `setEffectiveOpacity(0,0)` every frame; other units keep
 /// template FriendlyOpacityMin for the friendly pulse.
 pub(super) fn freeze_friendly_stealth_opacity(obj: &crate::game_logic::Object) -> f32 {
     if object_is_mine_kind(obj) {
-        obj.appearance.camo_friendly_opacity
+        obj.display.appearance.camo_friendly_opacity
     } else {
         obj.stealth_friendly_opacity_min()
     }
@@ -379,7 +379,7 @@ pub(super) fn freeze_friendly_stealth_opacity(obj: &crate::game_logic::Object) -
 
 /// C++ drawBombed StickyBombUpdate: timed vs remote + countdown seconds.
 pub(super) fn freeze_sticky_bomb_overlay(obj: &crate::game_logic::Object, now: u32) -> (u8, u32) {
-    let Some(md) = obj.mine_data.as_ref() else {
+    let Some(md) = obj.effects.mine_data.as_ref() else {
         return (0, 0);
     };
     if md.attached_to.is_none() {
@@ -388,7 +388,7 @@ pub(super) fn freeze_sticky_bomb_overlay(obj: &crate::game_logic::Object, now: u
     match md.kind {
         crate::game_logic::host_mines::HostMineKind::TimedDemoCharge => {
             let deadline = obj
-                .native_lifecycle
+                .life.native_lifecycle
                 .as_ref()
                 .and_then(|lifecycle| lifecycle.first_lifetime_deadline())
                 .or(md.detonate_at_frame);
@@ -409,7 +409,7 @@ pub(super) fn freeze_sticky_bomb_overlay(obj: &crate::game_logic::Object, now: u
 pub(super) fn freeze_spawn_children(logic: &GameLogic, owner: &Object) -> Option<Vec<ObjectId>> {
     owner.authors_behavior_module("SpawnBehavior").then(|| {
         owner
-            .spawn_behavior.child_births()
+            .life.spawn_behavior.child_births()
             .into_iter()
             .filter_map(|(id, birth)| {
                 let child = logic.host_object(id)?;
@@ -436,7 +436,7 @@ pub(super) fn freeze_direct_can_disguise_as_team(obj: &crate::game_logic::Object
 fn direct_host_visual_template_str(obj: &crate::game_logic::Object) -> &str {
     let actual_template_name = obj.thing().template.name.as_str();
     if obj.status.disguised {
-        obj.disguise.shown_template
+        obj.sensors.disguise.shown_template
             .as_deref()
             .filter(|template_name| !template_name.trim().is_empty())
             .unwrap_or(actual_template_name)
@@ -456,7 +456,7 @@ pub(super) fn direct_host_visual_mesh_scale(
     obj: &crate::game_logic::Object,
     _visual_template_name: &str,
 ) -> f32 {
-    obj.appearance.drawable_instance_scale
+    obj.display.appearance.drawable_instance_scale
 }
 
 /// Controls query membership here, so truncating to the number of
@@ -474,8 +474,8 @@ fn freeze_host_player_power(logic: &GameLogic, local_player_id: u32) -> (i32, i3
         return (0, 0, 0);
     };
     (
-        player.energy_available_at(logic.frame),
-        player.energy_production_at(logic.frame),
+        player.energy_available_at(logic.timing.frame),
+        player.energy_production_at(logic.timing.frame),
         player.power_consumed,
     )
 }
@@ -542,14 +542,14 @@ fn freeze_superweapon_timers(
                     .or_insert_with(|| logic.unique_player_id_for_team(obj.team))
             });
             let Some(owner) = owner else { continue };
-            for module in &obj.thing().template.special_power_modules {
+            for module in &obj.thing().template.powers.special_power_modules {
                 if module.public_timer
                     && obj
-                        .special_powers
+                        .abilities.special_powers
                         .authored_public_timer_registered
                         .contains(&module.source_index)
                     && !obj
-                        .special_powers
+                        .abilities.special_powers
                         .authored_public_timer_hidden_by_science
                         .contains(&module.source_index)
                 {
@@ -587,7 +587,7 @@ fn freeze_superweapon_timers(
                     }
                     (value, 0)
                 } else {
-                    obj.special_powers
+                    obj.abilities.special_powers
                         .authored_special_power_timers
                         .get(&module.source_index)
                         .copied()
@@ -601,9 +601,9 @@ fn freeze_superweapon_timers(
                     public_timer_row_name(&display, false, rel, p.color_rgb)
                 };
                 let icon = logic
-                    .object_content.receiving_module_content
+                    .definitions.object_content.receiving_module_content
                     .as_ref()
-                    .and_then(|content| content.admitted_template(&obj.template_name))
+                    .and_then(|content| content.admitted_template(&obj.identity.template_name))
                     .map(|template| template.button_image_name().to_owned())
                     .unwrap_or_default();
                 superweapon_timers.push(PresentationSuperweaponTimer {
@@ -650,10 +650,10 @@ fn production_targets(logic: &GameLogic, producer: &Object) -> Vec<String> {
 
     // Preserve missing compatibility targets as unavailable quotes. Omitting
     // the quote lets the command strip enable a button for a nonexistent unit.
-    if let Some(pack) = factory_command_set_for_producer(&producer.template_name) {
+    if let Some(pack) = factory_command_set_for_producer(&producer.identity.template_name) {
         return pack.slots.iter().map(|&(_, name)| name.to_owned()).collect();
     }
-    let Some(building) = &producer.building_data else {
+    let Some(building) = &producer.work.building_data else {
         return Vec::new();
     };
     // With no resolved command set or known factory, quote_unit falls back
@@ -661,7 +661,7 @@ fn production_targets(logic: &GameLogic, producer: &Object) -> Vec<String> {
     // only a stable prefix of borrowed names before cloning and quoting.
     const LEGACY_LIMIT: usize = 32;
     let mut names = std::collections::BinaryHeap::new();
-    for (name, template) in &logic.templates {
+    for (name, template) in &logic.definitions.templates {
         if !building.can_produce(template) {
             continue;
         }
@@ -694,7 +694,7 @@ fn freeze_production_preview(
         .flatten();
     let eligible = |o: &Object| {
         (o.owner_player_id == Some(local_player_id) || legacy_team == Some(o.team))
-            && (o.building_data.is_some()
+            && (o.work.building_data.is_some()
                 || o.is_kind_of(KindOf::Dozer)
                 || o.is_kind_of(KindOf::Worker))
             && o.is_alive()
@@ -731,11 +731,11 @@ fn freeze_production_preview(
         .into_iter()
         .map(|name| {
             let status = logic.quote_unit(id, &name, counts.as_ref());
-            let template = logic.templates.get(&name);
+            let template = logic.definitions.templates.get(&name);
             let is_structure = template.is_some_and(|t| t.is_kind_of(KindOf::Structure));
             // Show the player's actual price even while broke or at the queue limit.
             let build_cost = local.zip(template).map(|(player, template)| {
-                logic.modified_build_cost_supplies(player.id, &name, template.build_cost.supplies)
+                logic.modified_build_cost_supplies(player.id, &name, template.construction.build_cost.supplies)
             });
             PresentationCanMakeCameo {
                 can_make: status,
@@ -821,7 +821,7 @@ impl PresentationFrame {
         }
         let mut portraits = std::collections::HashMap::with_capacity(occupant_upper_bound);
         let registered = logic.host_objects();
-        let content = logic.object_content.receiving_module_content.as_ref();
+        let content = logic.definitions.object_content.receiving_module_content.as_ref();
         let mut button_image_cache: game_engine::common::fast_hash::FxHashMap<&str, String> =
             game_engine::common::fast_hash::FxHashMap::default();
         for id in objects.iter().flat_map(|object| &object.occupants.garrisoned_units) {
@@ -834,10 +834,10 @@ impl PresentationFrame {
             let button_image = content
                 .map(|content| {
                     button_image_cache
-                        .entry(object.template_name.as_str())
+                        .entry(object.identity.template_name.as_str())
                         .or_insert_with(|| {
                             content
-                                .admitted_template(&object.template_name)
+                                .admitted_template(&object.identity.template_name)
                                 .map(|template| template.button_image_name().to_owned())
                                 .unwrap_or_default()
                         })
@@ -847,7 +847,7 @@ impl PresentationFrame {
             entry.insert(StructureInventoryOccupant {
                 object_id: object.id.0,
                 button_image,
-                overlay_image: PresentationVeterancy::from_host(object.experience.level)
+                overlay_image: PresentationVeterancy::from_host(object.veterancy.experience.level)
                     .chevron_overlay()
                     .map(str::to_owned),
             });
@@ -878,8 +878,8 @@ impl PresentationFrame {
             PresentationWorldEnv::from_receiving_logic(logic, runtime_heightmap);
         // Freeze team base proximity once (camera snap / host residual).
         let local_team_base_position = logic.team_base_position(local_team);
-        let enhanced = logic.motion_rules.enhanced();
-        let logic_frame = logic.frame;
+        let enhanced = logic.rules.motion_rules.enhanced();
+        let logic_frame = logic.timing.frame;
         let scene::Scene {
             objects,
             direct_host_drawables,
@@ -904,17 +904,17 @@ impl PresentationFrame {
         let projected_shroud = {
             // Freeze this session's script override beside its own FOW grid.
             // No published display or peer session supplies presentation state.
-            let border_alpha_override = logic.session_view.border_shroud_level;
+            let border_alpha_override = logic.view.session_view.border_shroud_level;
             let metadata = ProjectedShroudMetadata::from_lighting_rules(
                 logic.lighting_rules_baseline(),
                 border_alpha_override,
             );
-            logic.snapshot_cache.projected_shroud_cache.snapshot(&fow_grid, metadata)
+            logic.work.snapshot_cache.projected_shroud_cache.snapshot(&fow_grid, metadata)
         };
         #[cfg(feature = "game_client")]
         let host_physics_visuals = {
             let capture = super::physics_visual_host::HostPhysicsVisualState::capture(logic);
-            logic.draw_effects.host_physics_visuals.freeze(capture)
+            logic.view.draw_effects.host_physics_visuals.freeze(capture)
         };
         let local = logic.get_player(local_player_id);
         #[cfg(gpui_menu_native)]
@@ -961,7 +961,7 @@ impl PresentationFrame {
         let local_science_purchase_points = local.map(|p| p.science_purchase_points).unwrap_or(0);
         let local_rank_progress_percent = {
             use crate::game_logic::host_rank_ui::{RankSkillState, rank_progress_percent_residual};
-            let gameplay = logic.world_services.common().ini.gameplay_defs.read();
+            let gameplay = logic.services.world_services.common().ini.gameplay_defs.read();
             let ranks = &gameplay.rank;
             let state = RankSkillState {
                 rank_level: local_rank_level,
@@ -1044,8 +1044,8 @@ impl PresentationFrame {
             let pos = obj.get_position();
             floating_texts.push(PresentationFloatingText::from_parts(
                 PresentationFloatingTextKind::Emoticon,
-                obj.appearance.emoticon.name.clone(),
-                obj.appearance.emoticon.name.clone(),
+                obj.display.appearance.emoticon.name.clone(),
+                obj.display.appearance.emoticon.name.clone(),
                 glam::Vec3::new(pos.x, pos.y + 12.0, pos.z),
                 (255, 255, 200, 255),
                 0,
@@ -1058,7 +1058,7 @@ impl PresentationFrame {
         let (events, eva_delivery) = freeze_events(logic, discharges);
         #[cfg(feature = "game_client")]
         let eva_context = game_client::eva::EvaFrameContext {
-            frame: logic.frame,
+            frame: logic.timing.frame,
             local_player: logic.get_player(local_player_id).map(|player| {
                 let side = logic
                     .resolved_player_template(player.id)
@@ -1073,7 +1073,7 @@ impl PresentationFrame {
                 game_client::eva::EvaLocalPlayerContext {
                     side,
                     index: player.id,
-                    sufficient_power: player.has_sufficient_energy_at(logic.frame),
+                    sufficient_power: player.has_sufficient_energy_at(logic.timing.frame),
                 }
             }),
         };
@@ -1103,342 +1103,360 @@ impl PresentationFrame {
         }
         let (beacons, new_beacons) = crate::command_executor::freeze_host_beacon_positions(logic);
         let (use_shadow_decals, occluded_luminance) = {
-            let settings = logic.world_services.common().system.runtime_global_data.read();
+            let settings = logic.services.world_services.common().system.runtime_global_data.read();
             (
                 settings.writable.use_shadow_decals,
-                (settings.enable_behind_building_markers && logic.show_behind_building_markers())
-                    .then_some(settings.occluded_luminance_scale),
+                (settings.display.enable_behind_building_markers && logic.show_behind_building_markers())
+                    .then_some(settings.display.occluded_luminance_scale),
             )
         };
         #[cfg(feature = "game_client")]
-        let camera_attachment = logic.session_view.camera.camera_slave_mode.as_ref()
+        let camera_attachment = logic.view.session_view.camera.camera_slave_mode.as_ref()
             .and_then(|mode| logic.owned_named_script_object(&mode.thing_template_name, None))
             .map(|id| logic.current_native_slave_source(id, local_player_id));
         let templates = logic.presentation_templates();
         let mut frame = Self {
-            use_shadow_decals,
-            occluded_luminance,
-            #[cfg(feature = "game_client")]
-            camera_attachment,
-            asset_owner: PresentationAssetOwner(application_assets),
-            health_bars: Default::default(),
-            high_contrast: false,
-            render_memo: Default::default(),
+            scene: super::SceneSettings {
+                use_shadow_decals,
+                occluded_luminance,
+                #[cfg(feature = "game_client")]
+                camera_attachment,
+                asset_owner: PresentationAssetOwner(application_assets),
+                health_bars: Default::default(),
+                high_contrast: false,
+                render_memo: Default::default(),
+                native_ghost_scale_sources,
+                #[cfg(feature = "game_client")]
+                w3d_ghost_scene,
+            },
             frame: LogicFrame(logic.get_frame()),
-            money_audio_receipts: logic.events.economy_events.take_money_audio(),
-            // C++ TheAudio->getMiscAudio() of the engine that owns this match.
-            money_audio_event_names: {
-                let assets = logic.world_services.common().ini.asset_defs.read();
-                let misc = &assets.misc_audio;
-                [crate::game_logic::host_economy_log::HostMoneyAudio::Withdraw, crate::game_logic::host_economy_log::HostMoneyAudio::Deposit].map(|kind| {
-                    crate::game_logic::host_economy_log::resolve_misc_audio_event(
-                        &misc,
-                        crate::game_logic::host_economy_log::money_audio_token(kind),
-                    )
-                })
+            audio: super::FrameAudio {
+                money_audio_receipts: logic.events.economy_events.take_money_audio(),
+                // C++ TheAudio->getMiscAudio() of the engine that owns this match.
+                money_audio_event_names: {
+                    let assets = logic.services.world_services.common().ini.asset_defs.read();
+                    let misc = &assets.misc_audio;
+                    [crate::game_logic::host_economy_log::HostMoneyAudio::Withdraw, crate::game_logic::host_economy_log::HostMoneyAudio::Deposit].map(|kind| {
+                        crate::game_logic::host_economy_log::resolve_misc_audio_event(
+                            &misc,
+                            crate::game_logic::host_economy_log::money_audio_token(kind),
+                        )
+                    })
+                },
+                disable_audio_receipts: {
+                    let assets = logic.services.world_services.common().ini.asset_defs.read();
+                    let misc = &assets.misc_audio;
+                    logic
+                        .feedback.health_events
+                        .take_disable_audio()
+                        .into_iter()
+                        .map(|cue| cue.resolve(&misc))
+                        .collect()
+                },
+                fx_sound_names,
             },
-            disable_audio_receipts: {
-                let assets = logic.world_services.common().ini.asset_defs.read();
-                let misc = &assets.misc_audio;
-                logic
-                    .feedback.health_events
-                    .take_disable_audio()
-                    .into_iter()
-                    .map(|cue| cue.resolve(&misc))
-                    .collect()
-            },
-            native_ghost_scale_sources,
-            #[cfg(feature = "game_client")]
-            w3d_ghost_scene,
             #[cfg(feature = "game_client")]
             dynamic_lights: Vec::new(),
-            total_play_time_seconds: logic.get_total_play_time(),
-            ai_difficulty: logic.get_difficulty(),
-            game_mode: logic.game_mode(),
+            match_info: super::PublishedSession {
+                total_play_time_seconds: logic.get_total_play_time(),
+                ai_difficulty: logic.get_difficulty(),
+                game_mode: logic.game_mode(),
+                match_over: false,
+                victory_label: None,
+                defeated_player_ids: Vec::new(),
+                alliance_events: Vec::new(),
+                victory_summary: None,
+                // Freeze replay mode into presentation snapshot.
+                in_replay_game: logic.isInReplayGame(),
+            },
             objects: objects.into(),
-            object_poses,
-            direct_host_drawables,
-            #[cfg(feature = "game_client")]
-            surface_motion: Default::default(),
-            #[cfg(feature = "game_client")]
-            host_physics_visuals,
-            local_player_id,
-            #[cfg(feature = "game_client")]
-            local_beacon_button_enabled: super::beacon_limit::freeze(logic, local_player_id),
-            local_team,
-            local_team_base_position,
+            poses: super::FramePoses {
+                object_poses,
+                direct_host_drawables,
+                #[cfg(feature = "game_client")]
+                surface_motion: Default::default(),
+                #[cfg(feature = "game_client")]
+                host_physics_visuals,
+            },
+            local: super::LocalPlayerView {
+                player_id: local_player_id,
+                #[cfg(feature = "game_client")]
+                beacon_button_enabled: super::beacon_limit::freeze(logic, local_player_id),
+                team: local_team,
+                team_base_position: local_team_base_position,
+                supplies: local_supplies,
+                #[cfg(gpui_menu_native)]
+                earned: local_earned,
+                #[cfg(gpui_menu_native)]
+                groups: local_groups,
+                power: local_power,
+                power_produced: local_power_produced,
+                power_consumed: local_power_consumed,
+                color_rgb: local_color_rgb,
+                completed_upgrades: local_completed_upgrades,
+                is_alive: local_is_alive,
+                radar_count: local_radar_count,
+                radar_disabled: local_radar_disabled,
+                cash_bounty_percent: local_cash_bounty_percent,
+                rank_level: local_rank_level,
+                skill_points: local_skill_points,
+                science_purchase_points: local_science_purchase_points,
+                rank_progress_percent: local_rank_progress_percent,
+                unlocked_sciences: local_unlocked_sciences,
+                receiving_science_player,
+                queued_upgrades: local_queued_upgrades,
+            },
             players,
-            local_supplies,
-            #[cfg(gpui_menu_native)]
-            local_earned,
-            #[cfg(gpui_menu_native)]
-            local_groups,
-            local_power,
-            local_power_produced,
-            local_power_consumed,
-            local_color_rgb,
-            local_completed_upgrades,
-            local_is_alive,
-            local_radar_count,
-            local_radar_disabled,
-            local_cash_bounty_percent,
-            local_rank_level,
-            local_skill_points,
-            local_science_purchase_points,
-            local_rank_progress_percent,
-            local_unlocked_sciences,
-            #[cfg(feature = "game_client")]
-            purchase_science,
-            #[cfg(feature = "game_client")]
-            selected_players,
-            #[cfg(feature = "game_client")]
-            receiving_shortcuts,
-            inventory_occupants,
-            #[cfg(feature = "game_client")]
-            selected_portraits: Default::default(),
-            #[cfg(feature = "game_client")]
-            selected_production_images: Default::default(),
-            disabled_only_underpowered,
-            receiving_science_player,
-            superweapon_timers,
-            notices: super::notices::MatchNotices::read(logic, local_player_id),
-            can_make_cameos,
-            can_make_producer_id,
-            builders_queue: enhanced,
-            restrict_a: PresentationRestrictA::default(),
-            selected_restrict_a: Default::default(),
-            control_bar_overrides: logic.control_bar_overrides().clone(),
-            command_definitions: Some(logic.command_definitions()),
-            control_bar_bridge: super::frame::FrameControlBarBridge(logic.control_bar_bridge()),
-            local_queued_upgrades,
+            commands: super::SelectionCommands {
+                #[cfg(feature = "game_client")]
+                purchase_science,
+                #[cfg(feature = "game_client")]
+                selected_players,
+                #[cfg(feature = "game_client")]
+                receiving_shortcuts,
+                inventory_occupants,
+                #[cfg(feature = "game_client")]
+                selected_portraits: Default::default(),
+                #[cfg(feature = "game_client")]
+                selected_production_images: Default::default(),
+                disabled_only_underpowered,
+                can_make_cameos,
+                can_make_producer_id,
+                builders_queue: enhanced,
+                restrict_a: PresentationRestrictA::default(),
+                selected_restrict_a: Default::default(),
+            },
+            indicators: super::HudIndicators {
+                superweapon_timers,
+                radar_ui_enabled: logic.radar_forced() || (logic.radar_script_enabled() && local_has_radar),
+                radar_forced: logic.radar_forced(),
+                named_timers: {
+                    let mut timers: Vec<(String, String, bool)> = logic
+                        .peek_script_named_timers()
+                        .iter()
+                        .map(|(n, (t, c))| (n.clone(), t.clone(), *c))
+                        .collect();
+                    timers.sort_by(|a, b| a.0.cmp(&b.0));
+                    timers.truncate(16);
+                    timers
+                },
+                cameo_flash: {
+                    let mut flashes: Vec<(String, i32)> = logic
+                        .peek_script_cameo_flash_count()
+                        .iter()
+                        .map(|(b, c)| (b.clone(), *c))
+                        .collect();
+                    flashes.sort_by(|a, b| a.0.cmp(&b.0));
+                    flashes.truncate(16);
+                    flashes
+                },
+                superweapon_display_enabled: logic.peek_script_superweapon_display_enabled(),
+                named_timer_display_shown: logic.peek_script_named_timer_display_shown(),
+                superweapon_hidden_objects: {
+                    let mut ids: Vec<u32> = logic
+                        .peek_script_superweapon_hidden_objects()
+                        .iter()
+                        .map(|id| id.0)
+                        .collect();
+                    ids.sort_unstable();
+                    ids.truncate(32);
+                    ids
+                },
+            },
+            messages: super::MissionMessages {
+                notices: super::notices::MatchNotices::read(logic, local_player_id),
+                beacons,
+                new_beacons,
+                script_messages: {
+                    let mut v = logic.script_broadcast_texts();
+                    v.extend(logic.peek_new_script_messages().iter().cloned());
+                    v.truncate(32);
+                    v
+                },
+                new_script_messages: logic
+                    .peek_new_script_messages()
+                    .iter()
+                    .cloned()
+                    .take(16)
+                    .collect(),
+                objectives: logic.mission_objectives().to_vec(),
+                pending_movie: logic.peek_pending_movie().map(|s| s.to_string()),
+                pending_radar_movie: logic.peek_pending_radar_movie().map(|s| s.to_string()),
+                pending_music_stop: logic.peek_pending_music_stop(),
+                pending_popup_messages: logic
+                    .peek_pending_popup_messages()
+                    .iter()
+                    .map(|p| PresentationPopupMessage {
+                        message: p.message.clone(),
+                        x_percent: p.x_percent,
+                        y_percent: p.y_percent,
+                        width: p.width,
+                        pause: p.pause,
+                        pause_music: p.pause_music,
+                    })
+                    .take(16)
+                    .collect(),
+            },
+            hud: super::HudAssets {
+                control_bar_overrides: logic.control_bar_overrides().clone(),
+                command_definitions: Some(logic.command_definitions()),
+                control_bar_bridge: super::frame::FrameControlBarBridge(logic.control_bar_bridge()),
+                // Freeze template name keys for presentation-owned contains.
+                known_template_names: templates.names,
+                #[cfg(gpui_menu_native)]
+                hud_templates: templates.hud,
+                #[cfg(gpui_menu_native)]
+                hud_definitions: super::HudDefinitions {
+                    upgrades: logic.definitions.map_definitions.upgrade_definitions.clone(),
+                    sciences: logic
+                        .definitions.object_content
+                        .receiving_module_content
+                        .as_ref()
+                        .map(|content| content.science_facts()),
+                },
+            },
             selected,
             events,
-            fx_sound_names,
-            match_over: false,
-            victory_label: None,
-            defeated_player_ids: Vec::new(),
-            alliance_events: Vec::new(),
-            victory_summary: None,
-            beacons,
-            new_beacons,
-            script_messages: {
-                let mut v = logic.script_broadcast_texts();
-                v.extend(logic.peek_new_script_messages().iter().cloned());
-                v.truncate(32);
-                v
+            captions: super::FrameCaptions {
+                cinematic_letterbox: logic.cinematic_letterbox(),
+                cinematic_text: logic.cinematic_text().map(|s| s.to_string()),
+                cinematic_text_remaining_ms: logic.cinematic_text_remaining_ms(),
+                cinematic_font: logic.cinematic_font().map(|s| s.to_string()),
+                military_caption: logic.military_caption_text().map(|s| s.to_string()),
+                military_caption_remaining_ms: logic.military_caption_remaining_ms(),
             },
-            new_script_messages: logic
-                .peek_new_script_messages()
-                .iter()
-                .cloned()
-                .take(16)
-                .collect(),
-            cinematic_letterbox: logic.cinematic_letterbox(),
-            cinematic_text: logic.cinematic_text().map(|s| s.to_string()),
-            cinematic_text_remaining_ms: logic.cinematic_text_remaining_ms(),
-            cinematic_font: logic.cinematic_font().map(|s| s.to_string()),
-            military_caption: logic.military_caption_text().map(|s| s.to_string()),
-            military_caption_remaining_ms: logic.military_caption_remaining_ms(),
-            radar_ui_enabled: logic.radar_forced() || (logic.radar_script_enabled() && local_has_radar),
-            radar_forced: logic.radar_forced(),
-            objectives: logic.mission_objectives().to_vec(),
-            pending_movie: logic.peek_pending_movie().map(|s| s.to_string()),
-            pending_radar_movie: logic.peek_pending_radar_movie().map(|s| s.to_string()),
-            pending_music_stop: logic.peek_pending_music_stop(),
-            pending_popup_messages: logic
-                .peek_pending_popup_messages()
-                .iter()
-                .map(|p| PresentationPopupMessage {
-                    message: p.message.clone(),
-                    x_percent: p.x_percent,
-                    y_percent: p.y_percent,
-                    width: p.width,
-                    pause: p.pause,
-                    pause_music: p.pause_music,
-                })
-                .take(16)
-                .collect(),
-            script_time_frozen: logic.is_script_time_frozen(),
-            script_camera_time_frozen: logic.is_script_camera_time_frozen(),
-            time_frozen_for_simulation: logic.is_time_frozen_for_simulation(),
-            // Freeze visual speed into presentation snapshot.
-            visual_speed_multiplier: logic.visual_speed_multiplier(),
-            // Freeze script default camera.
-            script_default_camera_max_height: logic.script_default_camera_max_height(),
-            script_default_camera_pitch: logic.script_default_camera_pitch(),
-            script_fps_limit: logic.peek_pending_script_fps_limit(),
-            view_guardband: {
-                let [x, y] = logic.native_view_guardband();
-                Some((x, y))
+            timing: super::FrameTimingInfo {
+                script_time_frozen: logic.is_script_time_frozen(),
+                script_camera_time_frozen: logic.is_script_camera_time_frozen(),
+                time_frozen_for_simulation: logic.is_time_frozen_for_simulation(),
+                // Freeze visual speed into presentation snapshot.
+                visual_speed_multiplier: logic.visual_speed_multiplier(),
+                script_fps_limit: logic.peek_pending_script_fps_limit(),
+                // Freeze fixed-step diagnostics.
+                logic_steps_run: logic.fixed_step_diagnostics().steps_run as u32,
+                logic_steps_budget_hit: logic.fixed_step_diagnostics().budget_hit,
+                logic_steps_accumulated_seconds: logic
+                    .fixed_step_diagnostics()
+                    .accumulated_time_seconds,
             },
-            camera_focus: logic.peek_pending_camera_focus().map(|p| [p.x, p.y, p.z]),
-            camera_focus_previous_target: logic
-                .session_view
-                .pending_focus_previous_target
-                .map(|p| p.to_array()),
+            camera: super::CameraDirectives {
+                // Freeze script default camera.
+                script_default_camera_max_height: logic.script_default_camera_max_height(),
+                script_default_camera_pitch: logic.script_default_camera_pitch(),
+                view_guardband: {
+                    let [x, y] = logic.native_view_guardband();
+                    Some((x, y))
+                },
+                focus: logic.peek_pending_camera_focus().map(|p| [p.x, p.y, p.z]),
+                focus_previous_target: logic
+                    .view.session_view
+                    .pending_focus_previous_target
+                    .map(|p| p.to_array()),
+                follow_facts: super::follow_facts::freeze(logic),
+                follow_position: logic
+                    .peek_camera_follow_target_position()
+                    .map(|p| [p.x, p.y, p.z]),
+                bw_mode: logic
+                    .peek_pending_camera_bw_mode()
+                    .map(|m| (m.enabled, m.frames)),
+                shakers: logic
+                    .peek_pending_camera_add_shakers()
+                    .iter()
+                    .map(|s| {
+                        (
+                            [s.position.x, s.position.y, s.position.z],
+                            s.amplitude,
+                            s.duration_seconds,
+                            s.radius,
+                        )
+                    })
+                    .take(8)
+                    .collect(),
+                motion_blur_count: logic.peek_pending_camera_motion_blur_count(),
+                motion_blur: logic.peek_pending_camera_motion_blur().to_vec(),
+                zoom: logic
+                    .peek_pending_camera_zoom()
+                    .map(|z| (z.zoom, z.duration_seconds)),
+                zoom_reset: logic.peek_pending_camera_zoom_reset(),
+                zoom_reset_duration: logic.peek_pending_camera_zoom_reset_duration(),
+                zoom_reset_ease: logic.peek_pending_camera_zoom_reset_ease(),
+                zoom_ease: logic
+                    .peek_pending_camera_zoom()
+                    .map(|z| (z.ease_in_seconds, z.ease_out_seconds))
+                    .unwrap_or((0.0, 0.0)),
+                pitch: logic
+                    .peek_pending_camera_pitch()
+                    .map(|p| (p.pitch, p.duration_seconds)),
+                pitch_ease: logic
+                    .peek_pending_camera_pitch()
+                    .map(|p| (p.ease_in_seconds, p.ease_out_seconds))
+                    .unwrap_or((0.0, 0.0)),
+                rotate: logic
+                    .peek_pending_camera_rotate()
+                    .map(|r| (r.rotations, r.duration_seconds)),
+                rotate_ease: logic
+                    .peek_pending_camera_rotate()
+                    .map(|r| (r.ease_in_seconds, r.ease_out_seconds))
+                    .unwrap_or((0.0, 0.0)),
+                tether_play: logic.peek_camera_tether_play(),
+                slave_enable: logic
+                    .peek_pending_camera_slave_enable()
+                    .map(|s| (s.thing_template_name.clone(), s.bone_name.clone())),
+                slave_disable: logic.peek_pending_camera_slave_disable(),
+                screen_shakes: logic
+                    .peek_pending_screen_shakes()
+                    .iter()
+                    .map(|s| s.intensity)
+                    .take(8)
+                    .collect(),
+                fade: camera_fade,
+            },
             camera_follow_object_id: logic.camera_follow_object_id(),
-            camera_follow_facts: super::follow_facts::freeze(logic),
-            camera_follow_position: logic
-                .peek_camera_follow_target_position()
-                .map(|p| [p.x, p.y, p.z]),
-            camera_bw_mode: logic
-                .peek_pending_camera_bw_mode()
-                .map(|m| (m.enabled, m.frames)),
-            camera_shakers: logic
-                .peek_pending_camera_add_shakers()
-                .iter()
-                .map(|s| {
-                    (
-                        [s.position.x, s.position.y, s.position.z],
-                        s.amplitude,
-                        s.duration_seconds,
-                        s.radius,
-                    )
-                })
-                .take(8)
-                .collect(),
-            camera_motion_blur_count: logic.peek_pending_camera_motion_blur_count(),
-            camera_motion_blur: logic.peek_pending_camera_motion_blur().to_vec(),
-            camera_zoom: logic
-                .peek_pending_camera_zoom()
-                .map(|z| (z.zoom, z.duration_seconds)),
-            camera_zoom_reset: logic.peek_pending_camera_zoom_reset(),
-            camera_zoom_reset_duration: logic.peek_pending_camera_zoom_reset_duration(),
-            camera_zoom_reset_ease: logic.peek_pending_camera_zoom_reset_ease(),
-            camera_zoom_ease: logic
-                .peek_pending_camera_zoom()
-                .map(|z| (z.ease_in_seconds, z.ease_out_seconds))
-                .unwrap_or((0.0, 0.0)),
-            camera_pitch: logic
-                .peek_pending_camera_pitch()
-                .map(|p| (p.pitch, p.duration_seconds)),
-            camera_pitch_ease: logic
-                .peek_pending_camera_pitch()
-                .map(|p| (p.ease_in_seconds, p.ease_out_seconds))
-                .unwrap_or((0.0, 0.0)),
-            camera_rotate: logic
-                .peek_pending_camera_rotate()
-                .map(|r| (r.rotations, r.duration_seconds)),
-            camera_rotate_ease: logic
-                .peek_pending_camera_rotate()
-                .map(|r| (r.ease_in_seconds, r.ease_out_seconds))
-                .unwrap_or((0.0, 0.0)),
-            camera_look_toward: logic
-                .peek_pending_camera_look_toward()
-                .map(|l| [l.position.x, l.position.y, l.position.z]),
-            camera_look_toward_duration: logic
-                .peek_pending_camera_look_toward()
-                .map(|l| l.duration_seconds)
-                .unwrap_or(0.0),
-            camera_look_toward_ease: logic
-                .peek_pending_camera_look_toward()
-                .map(|l| (l.ease_in_seconds, l.ease_out_seconds))
-                .unwrap_or((0.0, 0.0)),
-            camera_look_toward_reverse_rotation: logic
-                .peek_pending_camera_look_toward()
-                .map(|l| l.reverse_rotation)
-                .unwrap_or(false),
-            camera_tether_play: logic.peek_camera_tether_play(),
-            camera_slave_enable: logic
-                .peek_pending_camera_slave_enable()
-                .map(|s| (s.thing_template_name.clone(), s.bone_name.clone())),
-            camera_slave_disable: logic.peek_pending_camera_slave_disable(),
-            named_timers: {
-                let mut timers: Vec<(String, String, bool)> = logic
-                    .peek_script_named_timers()
-                    .iter()
-                    .map(|(n, (t, c))| (n.clone(), t.clone(), *c))
-                    .collect();
-                timers.sort_by(|a, b| a.0.cmp(&b.0));
-                timers.truncate(16);
-                timers
+            look_toward: super::CameraLookToward::from(logic.peek_pending_camera_look_toward()),
+            effects: super::FrameEffects {
+                script_skybox_enabled: logic.peek_script_skybox_enabled(),
+                #[cfg(feature = "game_client")]
+                airborne: super::environment::visible_air(logic, &fow_grid),
+                #[cfg(feature = "game_client")]
+                nuclear_bursts: super::environment::visible_bursts(logic, &fow_grid),
+                particle_systems,
+                laser_beams,
+                scene_lines,
+                projectile_streams,
+                projectiles,
+                floating_texts,
+                world_anims,
             },
-            cameo_flash: {
-                let mut flashes: Vec<(String, i32)> = logic
-                    .peek_script_cameo_flash_count()
-                    .iter()
-                    .map(|(b, c)| (b.clone(), *c))
-                    .collect();
-                flashes.sort_by(|a, b| a.0.cmp(&b.0));
-                flashes.truncate(16);
-                flashes
+            eva: super::EvaAnnouncements {
+                delivery: eva_delivery,
+                #[cfg(feature = "game_client")]
+                context: eva_context,
+                low_power_count: logic.eva_low_power_count(),
+                insufficient_funds_count: logic.eva_insufficient_funds_count(),
+                base_under_attack_count: logic.eva_base_under_attack_count(),
+                ally_under_attack_count: logic.eva_ally_under_attack_count(),
             },
-            screen_shakes: logic
-                .peek_pending_screen_shakes()
-                .iter()
-                .map(|s| s.intensity)
-                .take(8)
-                .collect(),
-            script_skybox_enabled: logic.peek_script_skybox_enabled(),
-            superweapon_display_enabled: logic.peek_script_superweapon_display_enabled(),
-            named_timer_display_shown: logic.peek_script_named_timer_display_shown(),
-            superweapon_hidden_objects: {
-                let mut ids: Vec<u32> = logic
-                    .peek_script_superweapon_hidden_objects()
-                    .iter()
-                    .map(|id| id.0)
-                    .collect();
-                ids.sort_unstable();
-                ids.truncate(32);
-                ids
-            },
-            eva_delivery,
-            #[cfg(feature = "game_client")]
-            eva_context,
-            eva_low_power_count: logic.eva_low_power_count(),
-            eva_insufficient_funds_count: logic.eva_insufficient_funds_count(),
-            eva_base_under_attack_count: logic.eva_base_under_attack_count(),
-            eva_ally_under_attack_count: logic.eva_ally_under_attack_count(),
             fow_shell_bypass,
-            // Freeze replay mode into presentation snapshot.
-            in_replay_game: logic.isInReplayGame(),
-            // Freeze fixed-step diagnostics.
-            logic_steps_run: logic.fixed_step_diagnostics().steps_run as u32,
-            logic_steps_budget_hit: logic.fixed_step_diagnostics().budget_hit,
-            logic_steps_accumulated_seconds: logic
-                .fixed_step_diagnostics()
-                .accumulated_time_seconds,
-            // Freeze template name keys for presentation-owned contains.
-            known_template_names: templates.names,
-            #[cfg(gpui_menu_native)]
-            hud_templates: templates.hud,
-            #[cfg(gpui_menu_native)]
-            hud_definitions: super::HudDefinitions {
-                upgrades: logic.map_definitions.upgrade_definitions.clone(),
-                sciences: logic
-                    .object_content
-                    .receiving_module_content
-                    .as_ref()
-                    .map(|content| content.science_facts()),
+            visibility: super::FrameVisibility {
+                fow_grid,
+                projected_shroud,
             },
-            #[cfg(feature = "game_client")]
-            airborne: super::environment::visible_air(logic, &fow_grid),
-            #[cfg(feature = "game_client")]
-            nuclear_bursts: super::environment::visible_bursts(logic, &fow_grid),
-            fow_grid,
-            projected_shroud,
-            particle_systems,
-            laser_beams,
-            scene_lines,
-            camera_fade,
-            projectile_streams,
-            projectiles,
-            floating_texts,
-            world_anims,
             world_env,
-            gameworld_overlay_stamped: 0,
-            gameworld_appended: 0,
-            gameworld_rebuilt: 0,
-            gameworld_primary_objects: false,
+            publication: super::ScenePublication {
+                overlay_stamped: 0,
+                appended: 0,
+                rebuilt: 0,
+                primary_objects: false,
+            },
         };
         #[cfg(feature = "game_client")]
-        if let Some(content) = &logic.object_content.receiving_module_content {
-            frame.selected_portraits = frame.freeze_selected_portraits(content);
-            frame.selected_production_images = frame.freeze_selected_production_images(content);
+        if let Some(content) = &logic.definitions.object_content.receiving_module_content {
+            frame.commands.selected_portraits = frame.freeze_selected_portraits(content);
+            frame.commands.selected_production_images = frame.freeze_selected_production_images(content);
         }
         #[cfg(feature = "game_client")]
         {
-            frame.surface_motion = frame.freeze_surface_motion(previous);
+            frame.poses.surface_motion = frame.freeze_surface_motion(previous);
         }
         frame.stamp_restrict_a(logic);
         // Named damage/death/bone FX residual → particle observe list.
@@ -1447,9 +1465,9 @@ impl PresentationFrame {
     }
 
     fn freeze_victory(&mut self, logic: &GameLogic, victory: VictoryObservation) {
-        self.match_over = victory.match_over;
+        self.match_info.match_over = victory.match_over;
         if let Some(outcome) = victory.outcome {
-            self.victory_label = Some(format!("{outcome:?}"));
+            self.match_info.victory_label = Some(format!("{outcome:?}"));
             let winner = match outcome {
                 crate::game_logic::VictoryCondition::Winner(id) => Some(id),
                 _ => None,
@@ -1457,10 +1475,10 @@ impl PresentationFrame {
             self.events.push(PresentationEvent::Victory {
                 winner_player: winner,
             });
-            self.victory_summary = Some(logic.build_victory_summary(winner));
+            self.match_info.victory_summary = Some(logic.build_victory_summary(winner));
         }
-        self.defeated_player_ids = logic.peek_defeat_events().to_vec();
-        self.alliance_events = logic.peek_alliance_events().to_vec();
+        self.match_info.defeated_player_ids = logic.peek_defeat_events().to_vec();
+        self.match_info.alliance_events = logic.peek_alliance_events().to_vec();
     }
 
     /// Lightweight fingerprint for dual-run presentation determinism.
@@ -1469,12 +1487,12 @@ impl PresentationFrame {
         use std::hash::{Hash, Hasher};
         let mut h = DefaultHasher::new();
         self.camera_follow_object_id.hash(&mut h);
-        if let Some(facts) = self.camera_follow_facts {
+        if let Some(facts) = self.camera.follow_facts {
             facts.id.hash(&mut h);
             facts.position.to_array().map(f32::to_bits).hash(&mut h);
             facts.airborne_orientation.map(f32::to_bits).hash(&mut h);
         }
-        self.receiving_science_player.hash(&mut h);
+        self.local.receiving_science_player.hash(&mut h);
         self.frame.0.hash(&mut h);
         self.objects.len().hash(&mut h);
         for o in &self.objects {
@@ -1499,8 +1517,8 @@ impl PresentationFrame {
         // This transient source can diverge from the GameWorld-primary object
         // roster during deferred death, so include the direct visual identity
         // in the deterministic presentation fingerprint as well.
-        self.direct_host_drawables.len().hash(&mut h);
-        for drawable in &self.direct_host_drawables {
+        self.poses.direct_host_drawables.len().hash(&mut h);
+        for drawable in &self.poses.direct_host_drawables {
             drawable.object.id.0.hash(&mut h);
             drawable.visual_template_name.hash(&mut h);
             drawable.debris_model_override.hash(&mut h);
@@ -1524,21 +1542,21 @@ impl PresentationFrame {
                 .to_bits()
                 .hash(&mut h);
         }
-        self.local_supplies.hash(&mut h);
-        self.match_over.hash(&mut h);
+        self.local.supplies.hash(&mut h);
+        self.match_info.match_over.hash(&mut h);
         self.fow_shell_bypass.hash(&mut h);
-        self.in_replay_game.hash(&mut h);
-        self.logic_steps_run.hash(&mut h);
-        self.logic_steps_budget_hit.hash(&mut h);
-        self.logic_steps_accumulated_seconds.to_bits().hash(&mut h);
-        self.known_template_names.len().hash(&mut h);
-        for n in self.known_template_names.iter() {
+        self.match_info.in_replay_game.hash(&mut h);
+        self.timing.logic_steps_run.hash(&mut h);
+        self.timing.logic_steps_budget_hit.hash(&mut h);
+        self.timing.logic_steps_accumulated_seconds.to_bits().hash(&mut h);
+        self.hud.known_template_names.len().hash(&mut h);
+        for n in self.hud.known_template_names.iter() {
             n.hash(&mut h);
         }
-        self.fow_grid.content_fingerprint().hash(&mut h);
-        self.projected_shroud.content_fingerprint().hash(&mut h);
-        self.local_player_id.hash(&mut h);
-        match self.local_team {
+        self.visibility.fow_grid.content_fingerprint().hash(&mut h);
+        self.visibility.projected_shroud.content_fingerprint().hash(&mut h);
+        self.local.player_id.hash(&mut h);
+        match self.local.team {
             Team::USA => 0u8,
             Team::China => 1u8,
             Team::GLA => 2u8,
@@ -1557,22 +1575,22 @@ impl PresentationFrame {
             }
             .hash(&mut h);
             p.is_alive.hash(&mut h);
-            (p.id == self.local_player_id).hash(&mut h);
+            (p.id == self.local.player_id).hash(&mut h);
             p.is_ai.hash(&mut h);
             p.color_rgb.0.hash(&mut h);
             p.color_rgb.1.hash(&mut h);
             p.color_rgb.2.hash(&mut h);
         }
-        self.laser_beams.len().hash(&mut h);
-        for beam in &self.laser_beams {
+        self.effects.laser_beams.len().hash(&mut h);
+        for beam in &self.effects.laser_beams {
             beam.beam_index.hash(&mut h);
             beam.from_id.0.hash(&mut h);
             beam.to_id.0.hash(&mut h);
             beam.segments.len().hash(&mut h);
             beam.scroll_offset.to_bits().hash(&mut h);
         }
-        self.scene_lines.len().hash(&mut h);
-        for line in &self.scene_lines {
+        self.effects.scene_lines.len().hash(&mut h);
+        for line in &self.effects.scene_lines {
             line.start.0.to_bits().hash(&mut h);
             line.start.1.to_bits().hash(&mut h);
             line.start.2.to_bits().hash(&mut h);
@@ -1582,8 +1600,8 @@ impl PresentationFrame {
             line.width.to_bits().hash(&mut h);
             line.texture_name.hash(&mut h);
         }
-        self.floating_texts.len().hash(&mut h);
-        for ft in &self.floating_texts {
+        self.effects.floating_texts.len().hash(&mut h);
+        for ft in &self.effects.floating_texts {
             ft.kind.hash(&mut h);
             ft.text.hash(&mut h);
             ft.amount.hash(&mut h);
@@ -1593,8 +1611,8 @@ impl PresentationFrame {
             ft.position.y.to_bits().hash(&mut h);
             ft.position.z.to_bits().hash(&mut h);
         }
-        self.world_anims.len().hash(&mut h);
-        for wa in &self.world_anims {
+        self.effects.world_anims.len().hash(&mut h);
+        for wa in &self.effects.world_anims {
             wa.template.hash(&mut h);
             wa.spawn_frame.hash(&mut h);
             wa.crate_id.0.hash(&mut h);

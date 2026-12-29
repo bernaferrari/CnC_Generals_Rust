@@ -31,11 +31,11 @@ fn actual_receiving_metadata_and_encoded_recreation_keep_same_template_peer_poli
         .create_object_for_player("OwnedActionActor", 0, glam::Vec3::ZERO)
         .unwrap();
     assert_eq!(id, peer_id);
-    let a = &source.objects[&id].thing().template.special_power_modules[0];
+    let a = &source.objects[&id].thing().template.powers.special_power_modules[0];
     let b = &peer.objects[&peer_id]
         .thing()
         .template
-        .special_power_modules[0];
+        .powers.special_power_modules[0];
     assert_eq!(a.special_power_template_id, b.special_power_template_id);
     assert_eq!(a.special_power_template, "ExplicitOwnedPower");
     assert_eq!(a.required_science.as_deref(), Some("SCIENCE_ActionOwner"));
@@ -57,18 +57,18 @@ fn actual_receiving_metadata_and_encoded_recreation_keep_same_template_peer_poli
         receiving.objects[&id]
             .thing()
             .template
-            .special_power_modules[0]
+            .powers.special_power_modules[0]
             .reload_time_frames,
         180
     );
     peer.reset();
     assert_eq!(
-        source.objects[&id].thing().template.special_power_modules[0].reload_time_frames,
+        source.objects[&id].thing().template.powers.special_power_modules[0].reload_time_frames,
         180
     );
     source.reset();
     assert_eq!(
-        source.templates["OwnedActionActor"].special_power_modules[0].reload_time_frames,
+        source.definitions.templates["OwnedActionActor"].powers.special_power_modules[0].reload_time_frames,
         90
     );
 }
@@ -105,14 +105,14 @@ fn authored_cash_bounty_percent_applies_when_required_science_is_added() {
     let mut world = GameLogic::new();
     world.add_player(Player::new(0, Team::GLA, "BountyOwner", true));
     world.admit_receiving_module_content(content).unwrap();
-    let module = &world.templates["AuthoredBountyHall"].special_power_modules[0];
+    let module = &world.definitions.templates["AuthoredBountyHall"].powers.special_power_modules[0];
     assert_eq!(module.cash_bounty, Some(0.15));
     world
         .create_object_for_player("AuthoredBountyHall", 0, glam::Vec3::ZERO)
         .unwrap();
-    assert_eq!(world.players[&0].cash_bounty_percent, 0.0);
+    assert_eq!(world.roster.players[&0].cash_bounty_percent, 0.0);
     world.on_special_power_science_creation(0, "SCIENCE_Unrelated");
-    assert_eq!(world.players[&0].cash_bounty_percent, 0.0);
+    assert_eq!(world.roster.players[&0].cash_bounty_percent, 0.0);
     world.on_special_power_science_creation(0, "SCIENCE_BountyOwner");
-    assert!((world.players[&0].cash_bounty_percent - 0.15).abs() < 1e-6);
+    assert!((world.roster.players[&0].cash_bounty_percent - 0.15).abs() < 1e-6);
 }

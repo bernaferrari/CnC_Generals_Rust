@@ -49,7 +49,7 @@ fn switch_weapons_locks_button_slot_not_cycle() {
         .get_players_mut()
         .insert(0, Player::new(0, Team::USA, "P0", true));
     logic
-        .templates
+        .definitions.templates
         .insert("HumveeSlot".to_string(), ThingTemplate::new("HumveeSlot"));
     let id = logic
         .create_object("HumveeSlot", Team::USA, Vec3::ZERO)
@@ -84,7 +84,7 @@ fn switch_weapons_locks_button_slot_not_cycle() {
                 ..Weapon::default()
             },
         );
-        obj.firing.active_weapon_slot = 0;
+        obj.armament.firing.active_weapon_slot = 0;
     }
 
     let result = {
@@ -98,9 +98,9 @@ fn switch_weapons_locks_button_slot_not_cycle() {
     };
     assert!(result == CommandResult::Success);
     let obj = logic.host_object(id).expect("obj");
-    assert_eq!(obj.firing.weapon_lock_slot, 1, "must lock the button slot");
-    assert_eq!(obj.firing.active_weapon_slot, 1);
-    assert_ne!(obj.firing.weapon_lock_slot, 2, "must not cycle to the next slot");
+    assert_eq!(obj.armament.firing.weapon_lock_slot, 1, "must lock the button slot");
+    assert_eq!(obj.armament.firing.active_weapon_slot, 1);
+    assert_ne!(obj.armament.firing.weapon_lock_slot, 2, "must not cycle to the next slot");
 }
 
 #[test]
@@ -160,7 +160,7 @@ fn self_destruct_transfers_to_living_ally_then_kills() {
 
     let mut unit_tpl = ThingTemplate::new("Ranger");
     unit_tpl.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("Ranger".to_string(), unit_tpl);
+    logic.definitions.templates.insert("Ranger".to_string(), unit_tpl);
     let unit = logic
         .create_object_for_player("Ranger", 0, Vec3::ZERO)
         .expect("unit");
@@ -227,7 +227,7 @@ fn place_beacon_spawns_world_object_and_honors_cap() {
     let beacons: Vec<_> = logic
         .host_objects()
         .registered()
-        .filter(|(_, o)| o.template_name.to_ascii_lowercase().contains("beacon"))
+        .filter(|(_, o)| o.identity.template_name.to_ascii_lowercase().contains("beacon"))
         .map(|(id, _)| *id)
         .collect();
     assert_eq!(beacons.len(), 1);
@@ -468,7 +468,7 @@ fn execute_build_refuses_human_on_unmovables() {
         !logic
             .objects
             .registered_values()
-            .any(|o| o.template_name == "TestUnmovableBarracks"),
+            .any(|o| o.identity.template_name == "TestUnmovableBarracks"),
         "no structure on un-scootable occupants"
     );
     let crate_obj = logic.host_object(ObjectId(9302)).expect("crate");
@@ -518,7 +518,7 @@ fn execute_build_no_money_queues_insufficient_funds_eva_and_refuses() {
         !logic
             .objects
             .registered_values()
-            .any(|o| o.template_name == "TestPoorBarracks"),
+            .any(|o| o.identity.template_name == "TestPoorBarracks"),
         "no structure may be placed without funds"
     );
     let events = logic.take_eva_requests();
@@ -575,12 +575,12 @@ fn dozer_place_and_cancel_use_calc_cost_to_build_handicap() {
     let building_id = logic
         .objects
         .registered_values()
-        .find(|o| o.template_name == "TestHandicapBarracks")
+        .find(|o| o.identity.template_name == "TestHandicapBarracks")
         .map(|o| o.id)
         .expect("placed barracks");
     let building = logic.host_object(building_id).expect("placed scaffold");
-    assert_eq!(building.producer_id, Some(dozer));
-    assert_eq!(building.construction.builder_id, Some(dozer));
+    assert_eq!(building.work.producer_id, Some(dozer));
+    assert_eq!(building.work.construction.builder_id, Some(dozer));
 
     // Keep this actual cancel's output separate from the paid scaffold birth.
     logic.events.economy_events.clear();
@@ -636,7 +636,7 @@ fn context_move_plays_voice_move_not_unit_command() {
         tpl.add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        logic.templates.insert("CTX_MV".into(), tpl);
+        logic.definitions.templates.insert("CTX_MV".into(), tpl);
         let a = logic
             .create_object("CTX_MV", Team::USA, Vec3::ZERO)
             .unwrap();
@@ -719,7 +719,7 @@ fn salvage_click_plays_voice_salvage_not_voice_move() {
             .add_kind_of(KindOf::Selectable)
             .add_kind_of(KindOf::Salvager)
             .set_health(100.0);
-        logic.templates.insert("CTX_SAL".into(), tpl);
+        logic.definitions.templates.insert("CTX_SAL".into(), tpl);
         let a = logic
             .create_object("CTX_SAL", Team::GLA, Vec3::ZERO)
             .unwrap();
@@ -777,14 +777,14 @@ fn move_voice_upgrades_follow_selection_order_not_global_priority() {
                 .add_kind_of(KindOf::Selectable)
                 .add_kind_of(KindOf::Salvager)
                 .set_health(100.0);
-            logic.templates.insert("ORD_SAL".into(), sal);
+            logic.definitions.templates.insert("ORD_SAL".into(), sal);
             let mut wrk = ThingTemplate::new("ORD_WRK");
             wrk.add_kind_of(KindOf::Infantry)
                 .add_kind_of(KindOf::Dozer)
                 .add_kind_of(KindOf::Harvester)
                 .add_kind_of(KindOf::Selectable)
                 .set_health(100.0);
-            logic.templates.insert("ORD_WRK".into(), wrk);
+            logic.definitions.templates.insert("ORD_WRK".into(), wrk);
             let salvager = logic
                 .create_object("ORD_SAL", Team::GLA, Vec3::ZERO)
                 .unwrap();
@@ -856,18 +856,18 @@ fn context_attack_plays_voice_attack_and_air() {
         atk.add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        logic.templates.insert("CTX_ATK".into(), atk);
+        logic.definitions.templates.insert("CTX_ATK".into(), atk);
         let mut ground = ThingTemplate::new("CTX_GND");
         ground
             .add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        logic.templates.insert("CTX_GND".into(), ground);
+        logic.definitions.templates.insert("CTX_GND".into(), ground);
         let mut air = ThingTemplate::new("CTX_AIR");
         air.add_kind_of(KindOf::Aircraft)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        logic.templates.insert("CTX_AIR".into(), air);
+        logic.definitions.templates.insert("CTX_AIR".into(), air);
 
         let ranger = logic
             .create_object("CTX_ATK", Team::USA, Vec3::ZERO)
@@ -969,7 +969,7 @@ fn repair_heal_resume_snipe_and_special_play_authored_voices() {
         map.heightmap = vec![0; 34 * 34];
         map.boundaries = vec![glam::IVec2::new(32, 32)];
         {
-            let terrain = logic.world_services.terrain();
+            let terrain = logic.services.world_services.terrain();
             let mut terrain = terrain.write().unwrap();
             terrain.load_map_geometry(map);
             assert_eq!(terrain.get_extent().hi.x, 320.0);
@@ -981,56 +981,56 @@ fn repair_heal_resume_snipe_and_special_play_authored_voices() {
             .add_kind_of(KindOf::Dozer)
             .add_kind_of(KindOf::Selectable)
             .set_health(200.0);
-        logic.templates.insert("VR_DOZ".into(), doz);
+        logic.definitions.templates.insert("VR_DOZ".into(), doz);
         let mut bld = ThingTemplate::new("VR_BLD");
         bld.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::Selectable)
             .set_health(1000.0);
-        logic.templates.insert("VR_BLD".into(), bld);
+        logic.definitions.templates.insert("VR_BLD".into(), bld);
         let mut tank = ThingTemplate::new("VR_TANK");
         tank.add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Selectable)
             .set_health(200.0);
-        logic.templates.insert("VR_TANK".into(), tank);
+        logic.definitions.templates.insert("VR_TANK".into(), tank);
         let mut pad = ThingTemplate::new("VR_PAD");
-        pad.repair_dock_frames_for_full_heal = Some(150.0);
+        pad.docking.repair_dock_frames_for_full_heal = Some(150.0);
         pad.add_kind_of(KindOf::RepairPad)
             .add_kind_of(KindOf::Selectable)
             .set_health(1000.0);
-        logic.templates.insert("VR_PAD".into(), pad);
+        logic.definitions.templates.insert("VR_PAD".into(), pad);
         let mut inf = ThingTemplate::new("VR_INF");
         inf.add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        inf.transport_slot_count = Some(1);
-        logic.templates.insert("VR_INF".into(), inf);
+        inf.transport.transport_slot_count = Some(1);
+        logic.definitions.templates.insert("VR_INF".into(), inf);
         let mut heal = ThingTemplate::new("VR_HEAL");
         heal.add_kind_of(KindOf::HealPad)
             .add_kind_of(KindOf::Selectable)
             .set_health(1000.0);
-        heal.contain_module = crate::game_logic::ContainModuleMetadata {
+        heal.transport.contain_module = crate::game_logic::ContainModuleMetadata {
             kind: crate::game_logic::ContainModuleKind::Heal,
             slots: Some(2),
             admission: crate::game_logic::ContainAdmission::InfantryOnly,
             frames_for_full_heal: Some(60),
             ..Default::default()
         };
-        logic.templates.insert("VR_HEAL".into(), heal);
+        logic.definitions.templates.insert("VR_HEAL".into(), heal);
         let mut kell = ThingTemplate::new("VR_KELL");
         kell.add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        logic.templates.insert("VR_KELL".into(), kell);
+        logic.definitions.templates.insert("VR_KELL".into(), kell);
         let mut veh = ThingTemplate::new("VR_VEH");
         veh.add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Selectable)
             .set_health(200.0);
-        logic.templates.insert("VR_VEH".into(), veh);
+        logic.definitions.templates.insert("VR_VEH".into(), veh);
         let mut sat = ThingTemplate::new("VR_SAT");
         sat.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::Selectable)
             .set_health(1000.0);
-        sat.special_power_modules.push(crate::game_logic::SpecialPowerModuleMetadata {
+        sat.powers.special_power_modules.push(crate::game_logic::SpecialPowerModuleMetadata {
             source_index: 0,
             module_tag: Some("SpecialPowerTag".into()),
             module_kind: crate::game_logic::SpecialPowerModuleKind::OclSpecialPower,
@@ -1048,7 +1048,7 @@ fn repair_heal_resume_snipe_and_special_play_authored_voices() {
             cash_bounty: None,
             reference_object: None,
 });
-        logic.templates.insert("VR_SAT".into(), sat);
+        logic.definitions.templates.insert("VR_SAT".into(), sat);
 
         let dozer = logic
             .create_object("VR_DOZ", Team::USA, Vec3::ZERO)
@@ -1056,7 +1056,7 @@ fn repair_heal_resume_snipe_and_special_play_authored_voices() {
         let damaged = logic
             .create_object("VR_BLD", Team::USA, Vec3::new(20.0, 0.0, 0.0))
             .unwrap();
-        logic.host_object_mut(damaged).unwrap().health.current = 100.0;
+        logic.host_object_mut(damaged).unwrap().active_body_ledger.health.current = 100.0;
         logic.queued_audio_events.clear();
         {
             let mut exec = CommandExecutor::new(&mut logic, 0);
@@ -1096,7 +1096,7 @@ fn repair_heal_resume_snipe_and_special_play_authored_voices() {
         let tank_id = logic
             .create_object("VR_TANK", Team::USA, Vec3::new(5.0, 0.0, 0.0))
             .unwrap();
-        logic.host_object_mut(tank_id).unwrap().health.current = 10.0;
+        logic.host_object_mut(tank_id).unwrap().active_body_ledger.health.current = 10.0;
         let pad_id = logic
             .create_object("VR_PAD", Team::USA, Vec3::new(8.0, 0.0, 0.0))
             .unwrap();
@@ -1114,7 +1114,7 @@ fn repair_heal_resume_snipe_and_special_play_authored_voices() {
         let inf_id = logic
             .create_object("VR_INF", Team::USA, Vec3::new(9.0, 0.0, 0.0))
             .unwrap();
-        logic.host_object_mut(inf_id).unwrap().health.current = 10.0;
+        logic.host_object_mut(inf_id).unwrap().active_body_ledger.health.current = 10.0;
         let heal_id = logic
             .create_object("VR_HEAL", Team::USA, Vec3::new(12.0, 0.0, 0.0))
             .unwrap();
@@ -1155,9 +1155,9 @@ fn repair_heal_resume_snipe_and_special_play_authored_voices() {
             .unwrap();
         {
             let o = logic.host_object_mut(sat_id).unwrap();
-            o.special_powers.cooldowns
+            o.abilities.special_powers.cooldowns
                 .insert(SpecialPowerType::SpySatellite, 0.0);
-            o.powers.special_power_ready = true;
+            o.abilities.powers.special_power_ready = true;
         }
         logic.queued_audio_events.clear();
         {
@@ -1256,38 +1256,38 @@ fn specialty_attack_voices_replace_voice_attack() {
             .set_health(100.0)
             .set_primary_weapon_name("RangerAdvancedCombatRifle")
             .set_secondary_weapon_name("RangerFlashBangGrenadeWeapon");
-        logic.templates.insert("SA_RNG".into(), ranger);
+        logic.definitions.templates.insert("SA_RNG".into(), ranger);
         let mut bldg = ThingTemplate::new("SA_BLD");
         bldg.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::Selectable)
             .set_health(400.0);
-        logic.templates.insert("SA_BLD".into(), bldg);
+        logic.definitions.templates.insert("SA_BLD".into(), bldg);
         let mut inf = ThingTemplate::new("SA_INF");
         inf.add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(80.0);
-        logic.templates.insert("SA_INF".into(), inf);
+        logic.definitions.templates.insert("SA_INF".into(), inf);
         let mut comanche = ThingTemplate::new("SA_COM");
         comanche
             .add_kind_of(KindOf::Aircraft)
             .add_kind_of(KindOf::Selectable)
             .set_health(200.0)
             .set_tertiary_weapon_name("ComancheRocketPodWeapon");
-        logic.templates.insert("SA_COM".into(), comanche);
+        logic.definitions.templates.insert("SA_COM".into(), comanche);
         let mut dragon = ThingTemplate::new("SA_DRG");
         dragon
             .add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Selectable)
             .set_health(200.0)
             .set_secondary_weapon_name("DragonTankFireWallWeapon");
-        logic.templates.insert("SA_DRG".into(), dragon);
+        logic.definitions.templates.insert("SA_DRG".into(), dragon);
         let mut burton = ThingTemplate::new("SA_BUR");
         burton
             .add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(200.0)
             .set_tertiary_weapon_name("BurtonKnifeWeapon");
-        logic.templates.insert("SA_BUR".into(), burton);
+        logic.definitions.templates.insert("SA_BUR".into(), burton);
 
         let ranger_id = logic
             .create_object("SA_RNG", Team::USA, Vec3::ZERO)
@@ -1372,7 +1372,7 @@ fn specialty_attack_voices_replace_voice_attack() {
             logic.queued_audio_events
         );
 
-        assert_eq!(logic.host_object(ranger_id).unwrap().selected_weapon_slot(),
+        assert_eq!(logic.host_object(ranger_id).unwrap().armament.selected_slot(),
             Some(1)
         );
         {
@@ -1501,7 +1501,7 @@ fn click_to_gather_skips_wide_bbox_over_2000_cells() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("CW_V".to_string(), tpl);
+    logic.definitions.templates.insert("CW_V".to_string(), tpl);
     let a = logic
         .create_object("CW_V", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -1529,12 +1529,12 @@ fn attack_move_includes_immobile_attacker() {
     turret.add_kind_of(KindOf::Immobile);
     turret.add_kind_of(KindOf::Selectable);
     turret.set_health(400.0);
-    logic.templates.insert("AM_TUR".to_string(), turret);
+    logic.definitions.templates.insert("AM_TUR".to_string(), turret);
     let mut tank = ThingTemplate::new("AM_TK");
     tank.add_kind_of(KindOf::Vehicle);
     tank.add_kind_of(KindOf::Selectable);
     tank.set_health(200.0);
-    logic.templates.insert("AM_TK".to_string(), tank);
+    logic.definitions.templates.insert("AM_TK".to_string(), tank);
     let tur = logic
         .create_object("AM_TUR", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -1563,8 +1563,8 @@ fn attack_move_includes_immobile_attacker() {
     }
     let u = logic.host_object(tur).unwrap();
     assert_ne!(u.ai_state(), AIState::AttackMoving);
-    assert!(!u.navigation.is_attack_path);
-    assert_ne!(u.firing.max_shots_to_fire, 4);
+    assert!(!u.motion.navigation.is_attack_path);
+    assert_ne!(u.armament.firing.max_shots_to_fire, 4);
 }
 
 #[test]
@@ -1577,7 +1577,7 @@ fn group_path_thresholds_read_aidata_store() {
 
     {
         let mut logic = GameLogic::new();
-        let mut data = logic.map_definitions.ai_definitions.data().clone();
+        let mut data = logic.definitions.map_definitions.ai_definitions.data().clone();
         data.min_distance_for_group = 10000.0;
         data.distance_requires_group = 50000.0;
         logic.set_ai_definition_base(data);
@@ -1585,7 +1585,7 @@ fn group_path_thresholds_read_aidata_store() {
         tpl.add_kind_of(KindOf::Vehicle);
         tpl.add_kind_of(KindOf::Selectable);
         tpl.set_health(200.0);
-        logic.templates.insert("GP_TH".to_string(), tpl);
+        logic.definitions.templates.insert("GP_TH".to_string(), tpl);
         let a = logic
             .create_object("GP_TH", Team::USA, Vec3::new(0.0, 0.0, 0.0))
             .unwrap();
@@ -1616,13 +1616,13 @@ fn group_attack_skips_weaponless_members_and_rejects_destroyed_targets() {
         .add_kind_of(KindOf::Dozer)
         .add_kind_of(KindOf::Selectable)
         .set_health(200.0);
-    logic.templates.insert("ATK_DOZ".into(), dozer);
+    logic.definitions.templates.insert("ATK_DOZ".into(), dozer);
     let mut vic_tpl = ThingTemplate::new("ATK_VIC");
     vic_tpl
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable)
         .set_health(200.0);
-    logic.templates.insert("ATK_VIC".into(), vic_tpl);
+    logic.definitions.templates.insert("ATK_VIC".into(), vic_tpl);
 
     let dozer_id = logic
         .create_object("ATK_DOZ", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -1640,13 +1640,13 @@ fn group_attack_skips_weaponless_members_and_rejects_destroyed_targets() {
         CommandResult::CannotAttackTarget,
     );
     // The target can be killed between player input and queue dispatch.
-    logic.host_object_mut(victim).unwrap().health.current = 0.;
+    logic.host_object_mut(victim).unwrap().active_body_ledger.health.current = 0.;
     assert_eq!(
         CommandExecutor::new(&mut logic, 0).execute_attack(&[dozer_id], victim).unwrap(),
         CommandResult::TargetDestroyed,
     );
     let d = logic.host_object(dozer_id).unwrap();
-    assert_eq!(d.target, None);
+    assert_eq!(d.targeting.target, None);
     assert_eq!(d.ai_state(), old_state);
 }
 
@@ -1664,7 +1664,7 @@ fn free_move_dissolves_mixed_formation_stamps() {
         tpl.add_kind_of(KindOf::Vehicle);
         tpl.add_kind_of(KindOf::Selectable);
         tpl.set_health(200.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let stamped: Vec<_> = ["FMX_A", "FMX_B", "FMX_C"]
         .iter()
@@ -1689,7 +1689,7 @@ fn free_move_dissolves_mixed_formation_stamps() {
         assert!(
             exec.execute_create_formation(&stamped) == CommandResult::Success);
     }
-    assert_ne!(logic.host_object(stamped[0]).unwrap().navigation.formation_id, 0);
+    assert_ne!(logic.host_object(stamped[0]).unwrap().motion.navigation.formation_id, 0);
     // AIGroup.cpp:320-373 takes the first counted member's formation ID.
     // An unstamped leading member selects the free-move branch.
     let mut all = extra;
@@ -1700,7 +1700,7 @@ fn free_move_dissolves_mixed_formation_stamps() {
         assert!(exec.execute_move(&all, Vec3::new(80.0, 0.0, 0.0)).unwrap() == CommandResult::Success);
     }
     for id in stamped {
-        assert_eq!(logic.host_object(id).unwrap().navigation.formation_id,
+        assert_eq!(logic.host_object(id).unwrap().motion.navigation.formation_id,
             0,
             "free-move must dissolve stale formation stamps"
         );
@@ -1720,7 +1720,7 @@ fn tighten_scatter_include_stunned_members() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("STN_V".into(), tpl);
+    logic.definitions.templates.insert("STN_V".into(), tpl);
     let a = logic
         .create_object("STN_V", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -1729,7 +1729,7 @@ fn tighten_scatter_include_stunned_members() {
         .unwrap();
     {
         let u = logic.host_object_mut(b).unwrap();
-        u.shock.stun_frames = 40;
+        u.motion.shock.stun_frames = 40;
         assert!(!u.can_move(), "stun must block can_move");
     }
     {
@@ -1738,10 +1738,10 @@ fn tighten_scatter_include_stunned_members() {
             exec.execute_tighten_to_position(&[a, b], Vec3::new(15.0, 0.0, 0.0)) == CommandResult::Success);
     }
     assert_eq!(logic.host_object(b).unwrap().ai_state(), AIState::Moving);
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let u = logic.host_object_mut(b).unwrap();
-        u.shock.stun_frames = 40;
+        u.motion.shock.stun_frames = 40;
         u.set_ai_state(
             AIState::Idle,
             frame,
@@ -1768,7 +1768,7 @@ fn free_move_clamp_uses_geometry_not_selection_radius() {
         tpl.add_kind_of(KindOf::Vehicle);
         tpl.add_kind_of(KindOf::Selectable);
         tpl.set_health(200.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let a = logic
         .create_object("CL_A", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -1778,7 +1778,7 @@ fn free_move_clamp_uses_geometry_not_selection_radius() {
         .unwrap();
     for id in [a, b] {
         let o = logic.host_object_mut(id).unwrap();
-        o.selection_radius = 100.0;
+        o.display.selection_radius = 100.0;
         o.set_geometry_radius(2.0);
         o.set_geometry_bounds_min(Vec3::new(-2.0, 0.0, -2.0));
         o.set_geometry_bounds_max(Vec3::new(2.0, 0.0, 2.0));
@@ -1824,11 +1824,11 @@ fn command_execution_preserves_foreign_scope_during_receiving_hint() {
         fn command_hint(&mut self, _attack: bool, _position: Vec3, source: u32, _eligible: bool) {
             self.observations.push((
                 source,
-                gamelogic::system::engine_stores::is_services_active(&self.peer.world_services),
+                gamelogic::system::engine_stores::is_services_active(&self.peer.services.world_services),
                 crate::main_services::try_main_services()
-                    .is_some_and(|active| Arc::ptr_eq(&active, &self.peer.main_services)),
+                    .is_some_and(|active| Arc::ptr_eq(&active, &self.peer.services.main_services)),
                 game_engine::common::common_services::try_common_services()
-                    .is_some_and(|active| Arc::ptr_eq(&active, self.peer.world_services.common())),
+                    .is_some_and(|active| Arc::ptr_eq(&active, self.peer.services.world_services.common())),
             ));
         }
     }
@@ -1837,8 +1837,8 @@ fn command_execution_preserves_foreign_scope_during_receiving_hint() {
         let mut world = GameLogic::new();
         world.add_player(Player::new(0, Team::USA, "Local", true));
         assert!(world.select_local_player(Some(0)));
-        world.world_services.common().system.runtime_global_data.write()
-            .client_retaliation_mode_enabled = client_retaliates;
+        world.services.world_services.common().system.runtime_global_data.write()
+            .controls.client_retaliation_mode_enabled = client_retaliates;
         crate::fixture_content::admit_fixture_content_with_actions(
             &mut world,
             &[crate::fixture_content::FixtureObject::new("RetaliationProbe")
@@ -1903,14 +1903,14 @@ fn group_move_and_attack_voice_come_from_first_selected_unit() {
             tpl.add_kind_of(KindOf::Infantry)
                 .add_kind_of(KindOf::Selectable)
                 .set_health(100.0);
-            logic.templates.insert(name.into(), tpl);
+            logic.definitions.templates.insert(name.into(), tpl);
         }
         let mut target_tpl = ThingTemplate::new("GRP_TGT");
         target_tpl
             .add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        logic.templates.insert("GRP_TGT".into(), target_tpl);
+        logic.definitions.templates.insert("GRP_TGT".into(), target_tpl);
 
         let a = logic.create_object("GRP_VA", Team::USA, Vec3::ZERO).unwrap();
         let b = logic

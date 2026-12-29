@@ -30,7 +30,7 @@ fn install_templates(world: &mut GameLogic, immune: bool) {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(1000.0);
-    bunker.contain_module = ContainModuleMetadata {
+    bunker.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Garrison,
         slots: Some(5),
         admission: ContainAdmission::InfantryOnly,
@@ -38,7 +38,7 @@ fn install_templates(world: &mut GameLogic, immune: bool) {
         is_enclosing_container: true,
         ..ContainModuleMetadata::default()
     };
-    world.templates.insert("CivBunker".into(), bunker);
+    world.definitions.templates.insert("CivBunker".into(), bunker);
 
     let mut ranger = ThingTemplate::new("AmericaRanger");
     ranger
@@ -46,7 +46,7 @@ fn install_templates(world: &mut GameLogic, immune: bool) {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Score)
         .set_health(120.0);
-    world.templates.insert("AmericaRanger".into(), ranger);
+    world.definitions.templates.insert("AmericaRanger".into(), ranger);
 
     // Garrisoned in the fixture roster but lacking the required kindof.
     let mut nurse = ThingTemplate::new("CivWorker");
@@ -54,7 +54,7 @@ fn install_templates(world: &mut GameLogic, immune: bool) {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Score)
         .set_health(120.0);
-    world.templates.insert("CivWorker".into(), nurse);
+    world.definitions.templates.insert("CivWorker".into(), nurse);
 
     let mut launcher = ThingTemplate::new("FlashbangLauncher");
     launcher
@@ -62,7 +62,7 @@ fn install_templates(world: &mut GameLogic, immune: bool) {
         .add_kind_of(KindOf::Selectable)
         .set_health(300.0);
     world
-        .templates
+        .definitions.templates
         .insert("FlashbangLauncher".into(), launcher);
 }
 
@@ -121,7 +121,7 @@ fn insert_projectile(
         shot.flight_runtime.missile_armed = true;
     }
     shot.flight = Some(flight);
-    world.combat_system.projectiles.insert_fixture(projectile, shot);
+    world.weapons.combat_system.projectiles.insert_fixture(projectile, shot);
 }
 
 fn dumb_flight(count: i32) -> HostProjectileFlight {
@@ -163,7 +163,7 @@ fn insert_missile_projectile(
     shot.flight = Some(missile_flight(count));
     shot.bind_authored_flight(shot.position, shot.target_position, shot.speed, |_, _| None);
     shot.flight_runtime.missile_armed = true;
-    world.combat_system.projectiles.insert_fixture(projectile, shot);
+    world.weapons.combat_system.projectiles.insert_fixture(projectile, shot);
 }
 
 fn missile_flight(count: i32) -> HostProjectileFlight {
@@ -191,7 +191,7 @@ fn flashbang_kills_exact_count_in_containment_order_through_owned_kill() {
         garrison_fixture(&mut owner, &["AmericaRanger", "AmericaRanger", "AmericaRanger"]);
     let [a, b, c]: [ObjectId; 3] = occupants.try_into().unwrap();
     let launcher = launcher(&mut owner);
-    let bunker_health = owner.objects[&building].health.current;
+    let bunker_health = owner.objects[&building].active_body_ledger.health.current;
     let academy_before = academy_bytes(&owner, 1);
     let projectile = ObjectId(9001);
     insert_projectile(&mut owner, projectile, launcher, dumb_flight(2));
@@ -202,7 +202,7 @@ fn flashbang_kills_exact_count_in_containment_order_through_owned_kill() {
     for victim in [a, b] {
         let object = &owner.objects[&victim];
         assert!(!object.is_alive(), "victim must die");
-        assert!(object.health.current <= 0.0);
+        assert!(object.active_body_ledger.health.current <= 0.0);
         // The owned Object::kill pipeline stamps the death type; the replaced
         // implementation only zeroed health and set flags directly.
         assert_eq!(
@@ -212,7 +212,7 @@ fn flashbang_kills_exact_count_in_containment_order_through_owned_kill() {
     }
     assert!(owner.objects[&c].is_alive(), "third occupant exceeds the count");
     assert_eq!(
-        owner.objects[&building].health.current,
+        owner.objects[&building].active_body_ledger.health.current,
         bunker_health,
         "clearing subverts the normal detonation damage",
     );
@@ -269,7 +269,7 @@ fn missile_flavor_clears_without_academy_stat() {
 
     for _ in 0..120 {
         owner.update_owned_projectile_impacts(1.0 / 30.0).unwrap();
-        if !owner.combat_system.get_projectiles().contains_key(&ObjectId(9001)) {
+        if !owner.weapons.combat_system.get_projectiles().contains_key(&ObjectId(9001)) {
             break;
         }
     }
@@ -304,13 +304,13 @@ fn immune_and_non_garrison_containers_are_unaffected() {
                 .add_kind_of(KindOf::Selectable)
                 .add_kind_of(KindOf::Attackable)
                 .set_health(400.0);
-            truck.contain_module = ContainModuleMetadata {
+            truck.transport.contain_module = ContainModuleMetadata {
                 kind: ContainModuleKind::Transport,
                 slots: Some(2),
                 admission: ContainAdmission::InfantryOnly,
                 ..ContainModuleMetadata::default()
             };
-            owner.templates.insert("CivTruck".into(), truck);
+            owner.definitions.templates.insert("CivTruck".into(), truck);
         }
         let template = if non_garrison { "CivTruck" } else { "CivBunker" };
         let container = owner
@@ -324,7 +324,7 @@ fn immune_and_non_garrison_containers_are_unaffected() {
             object.set_contained_by_with_partition_owner(Some(container), true, partition);
         }
         let launcher = launcher(&mut owner);
-        let container_health = owner.objects[&container].health.current;
+        let container_health = owner.objects[&container].active_body_ledger.health.current;
         insert_projectile(&mut owner, ObjectId(9001), launcher, dumb_flight(2));
 
         owner.update_owned_projectile_impacts(1.0 / 30.0).unwrap();
@@ -334,7 +334,7 @@ fn immune_and_non_garrison_containers_are_unaffected() {
             "non_garrison={non_garrison}: occupant survives",
         );
         assert!(
-            owner.objects[&container].health.current < container_health,
+            owner.objects[&container].active_body_ledger.health.current < container_health,
             "non_garrison={non_garrison}: normal detonation still fires",
         );
     }

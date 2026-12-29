@@ -264,14 +264,14 @@ mod tests {
         let mut template = ThingTemplate::new("RankMover");
         template.add_kind_of(kind).set_health(100.);
         if kind == KindOf::Vehicle {
-            template.geometry_info.authored = true;
-            template.geometry_info.geom_type = HostGeometryType::Box;
-            template.geometry_info.major_radius = 18.;
-            template.geometry_info.minor_radius = 17.;
-            template.geometry_info.height = 10.;
+            template.geometry.geometry_info.authored = true;
+            template.geometry.geometry_info.geom_type = HostGeometryType::Box;
+            template.geometry.geometry_info.major_radius = 18.;
+            template.geometry.geometry_info.minor_radius = 17.;
+            template.geometry.geometry_info.height = 10.;
         }
         let mut actor = Object::new(template, ObjectId(1), Team::USA);
-        actor.locomotor.loco_appearance = if kind == KindOf::Vehicle {
+        actor.motion.locomotor.loco_appearance = if kind == KindOf::Vehicle {
             LocomotorAppearance::Treads
         } else {
             LocomotorAppearance::LegsTwo

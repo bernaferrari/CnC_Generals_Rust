@@ -180,7 +180,7 @@ fn authored_radar_priority(template_name: &str) -> Option<RadarPriorityType> {
 
 #[inline]
 fn radar_priority_for_object(obj: &Object) -> RadarPriorityType {
-    let mut priority = match obj.thing().template.radar_priority {
+    let mut priority = match obj.thing().template.vision.radar_priority {
         1 => RadarPriorityType::NotOnRadar,
         2 => RadarPriorityType::Structure,
         3 => RadarPriorityType::Unit,
@@ -188,19 +188,19 @@ fn radar_priority_for_object(obj: &Object) -> RadarPriorityType {
         _ => {
             // Receiving templates already parsed `RadarPriority` at admission;
             // skip the legacy `ThingFactory` lookup for admitted `INVALID` props/trees.
-            if obj.thing().template.receiving_object_definition.is_some()
-                && obj.thing().template.matches_name(&obj.template_name)
+            if obj.thing().template.modules.receiving_object_definition.is_some()
+                && obj.thing().template.matches_name(&obj.identity.template_name)
             {
                 RadarPriorityType::Invalid
             } else {
-                authored_radar_priority(&obj.template_name)
+                authored_radar_priority(&obj.identity.template_name)
                     .unwrap_or(RadarPriorityType::Invalid)
             }
         }
     };
     // C++ Object.cpp:6254-6267 infer only when template is INVALID.
     if priority == RadarPriorityType::Invalid {
-        if obj.thing().template.garrison_contain_max.is_some() || obj.thing().template.capturable {
+        if obj.thing().template.transport.garrison_contain_max.is_some() || obj.thing().template.capture.capturable {
             priority = RadarPriorityType::Structure;
         }
     }
@@ -225,7 +225,7 @@ fn radar_priority_for_object(obj: &Object) -> RadarPriorityType {
 
 impl GameLogic {
     pub fn radar_water_color(&self) -> [f32; 3] {
-        self.radar_map.water_color
+        self.view.radar_map.water_color
     }
 
     /// Admit frozen native tile colors for this exact map. No render/global lookup on refresh.
@@ -237,21 +237,21 @@ impl GameLogic {
         if colors.len() != 128 * 128 {
             return false;
         }
-        self.radar_map.colors = colors;
-        self.radar_map.water_color = water;
+        self.view.radar_map.colors = colors;
+        self.view.radar_map.water_color = water;
         self.host_radar_refresh_terrain();
         true
     }
 
     fn host_player_color(&self, player_id: Option<u32>, team: Team) -> u32 {
         if let Some(id) = player_id {
-            if let Some(player) = self.players.get(&id) {
+            if let Some(player) = self.roster.players.get(&id) {
                 return pack_player_color_argb(
                     player.house_color_rgb_at(self.lighting_rules().time_of_day),
                 );
             }
         }
-        if let Some(player) = self.players.values().find(|p| p.team == team) {
+        if let Some(player) = self.roster.players.values().find(|p| p.team == team) {
             return pack_player_color_argb(
                 player.house_color_rgb_at(self.lighting_rules().time_of_day),
             );
@@ -263,7 +263,7 @@ impl GameLogic {
         if let Some(id) = player_id {
             return id as i32;
         }
-        self.players
+        self.roster.players
             .values()
             .find(|p| p.team == team)
             .map(|p| p.id as i32)
@@ -271,7 +271,7 @@ impl GameLogic {
     }
 
     fn host_local_player(&self) -> Option<&Player> {
-        self.local_player_id().and_then(|id| self.players.get(&id))
+        self.local_player_id().and_then(|id| self.roster.players.get(&id))
     }
 
     /// C++ `Player::getRelationship(clientPlayer->getDefaultTeam()) != ALLIES`.
@@ -290,7 +290,7 @@ impl GameLogic {
 
     /// C++ StealthUpdate retains the copied player index independently of faction.
     fn host_disguised_player_id(&self, obj: &Object) -> Option<u32> {
-        obj.disguise.shown_player_id
+        obj.sensors.disguise.shown_player_id
     }
 
     /// C++ `ContainModuleInterface::getApparentControllingPlayer(local)`.
@@ -298,7 +298,7 @@ impl GameLogic {
     fn host_contain_apparent(&self, obj: &Object, owner_color: u32) -> (Option<i32>, Option<u32>) {
         let occupants = obj.contained_unit_ids();
         let hide = obj
-            .building_data
+            .work.building_data
             .as_ref()
             .is_some_and(|bd| bd.hide_garrisoned_state);
         if occupants.is_empty() && !hide {
@@ -308,14 +308,14 @@ impl GameLogic {
         let current_owner = obj.owner_player_id;
         if hide && !self.host_owner_is_ally_of_local(current_owner) {
             if let Some(original) = obj
-                .building_data
+                .work.building_data
                 .as_ref()
                 .filter(|data| data.original_team.is_some())
             {
                 return match original.original_garrison_player_id {
                     Some(id) => (
                         Some(id as i32),
-                        self.players.get(&id).map(|player| {
+                        self.roster.players.get(&id).map(|player| {
                             pack_player_color_argb(
                                 player.house_color_rgb_at(self.lighting_rules().time_of_day),
                             )
@@ -329,7 +329,7 @@ impl GameLogic {
         if let Some(pid) = current_owner {
             if !occupants.is_empty() {
                 let color = self
-                    .players
+                    .roster.players
                     .get(&pid)
                     .map(|p| {
                         pack_player_color_argb(
@@ -344,7 +344,7 @@ impl GameLogic {
         let occupant_owner = occupants.first().copied().and_then(|uid| {
             self.objects.get(&uid).and_then(|occupant| {
                 occupant.owner_player_id.or_else(|| {
-                    self.players
+                    self.roster.players
                         .values()
                         .find(|p| p.team == occupant.team)
                         .map(|p| p.id)
@@ -353,7 +353,7 @@ impl GameLogic {
         });
         if let Some(pid) = occupant_owner {
             let color = self
-                .players
+                .roster.players
                 .get(&pid)
                 .map(|p| {
                     pack_player_color_argb(p.house_color_rgb_at(self.lighting_rules().time_of_day))
@@ -430,15 +430,15 @@ impl GameLogic {
 
         // C++ StealthDetectorUpdate DetectionRange (or VisionRange fallback).
         // RadarSystem::update_stealth_detection only reveals when these are set.
-        radar_obj.can_detect_stealth = obj.detector.enabled;
-        radar_obj.radar_range = if obj.detector.enabled {
+        radar_obj.can_detect_stealth = obj.sensors.detector.enabled;
+        radar_obj.radar_range = if obj.sensors.detector.enabled {
             obj.effective_detection_range()
         } else {
             0.0
         };
         // OBJECT_STATUS_DETECTED at insert → not STEALTHLOOK_INVISIBLE.
         radar_obj.stealth_revealed = radar_obj.is_detected || radar_obj.is_disguised;
-        radar_obj.drawable_hidden = obj.appearance.drawable_hidden || obj.interactions.hijacker.in_vehicle;
+        radar_obj.drawable_hidden = obj.display.appearance.drawable_hidden || obj.abilities.interactions.hijacker.in_vehicle;
         // C++ RadarObject::isTemporarilyHidden uses the *local* drawable
         // getStealthLook() == STEALTHLOOK_INVISIBLE. Own/ally CamoNetting is
         // VISIBLE_FRIENDLY and still blips. Do not trust camo_stealth_look
@@ -458,7 +458,7 @@ impl GameLogic {
         radar_obj.color = owner_color;
 
         // C++ Object::getIndicatorColor — custom (NAMED_CUSTOM_COLOR) first.
-        let indicator_color = obj.appearance.custom_indicator_color.unwrap_or(owner_color);
+        let indicator_color = obj.display.appearance.custom_indicator_color.unwrap_or(owner_color);
 
         RadarObjectInsert {
             object: radar_obj,
@@ -489,7 +489,7 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        if !self.host_radar_new_map_with_extent(self.bounds.world_min, self.bounds.world_max) {
+        if !self.host_radar_new_map_with_extent(self.battle.bounds.world_min, self.battle.bounds.world_max) {
             return;
         }
         let ids: Vec<ObjectId> = self.objects.registered_keys().copied().collect();
@@ -501,16 +501,16 @@ impl GameLogic {
     /// C++ Radar::newMap precedes the per-object boundary notifications.
     pub(crate) fn host_radar_new_map_with_extent(&mut self, min: Vec3, max: Vec3) -> bool {
         self.rebuild_host_radar_provider_admission();
-        self.radar_map.colors.clear();
-        self.radar_map.bridges.clear();
+        self.view.radar_map.colors.clear();
+        self.view.radar_map.bridges.clear();
         let water_color = self
             .lighting_rules()
             .water_definitions
             .transparency()
             .radar_water_color;
-        self.radar_map
-            .admit_effective_definitions(water_color, self.map_definitions.terrain_road_definitions.effective());
-        if store_radar_map_extent(&mut self.radar_map, min, max).is_none() {
+        self.view.radar_map
+            .admit_effective_definitions(water_color, self.definitions.map_definitions.terrain_road_definitions.effective());
+        if store_radar_map_extent(&mut self.view.radar_map, min, max).is_none() {
             return false;
         }
         self.paint_new_host_radar();
@@ -519,19 +519,19 @@ impl GameLogic {
 
     fn paint_new_host_radar(&mut self) {
         self.host_radar_rescan_terrain();
-        let (lo, hi) = self.radar_map.map_extent().expect("admitted radar extent");
-        let heights = self.radar_map.sample_grid(
+        let (lo, hi) = self.view.radar_map.map_extent().expect("admitted radar extent");
+        let heights = self.view.radar_map.sample_grid(
             lo,
             (hi.x - lo.x) / RADAR_CELL_WIDTH as f32,
             (hi.y - lo.y) / RADAR_CELL_HEIGHT as f32,
         );
-        self.radar.set_water_radar_color(self.radar_map.water_color);
-        self.radar.new_map_owned_with_paint(lo, hi, &heights, Some(&self.radar_map));
+        self.view.radar.set_water_radar_color(self.view.radar_map.water_color);
+        self.view.radar.new_map_owned_with_paint(lo, hi, &heights, Some(&self.view.radar_map));
     }
 
     /// Sample leftover TerrainLogic + live height into the 128x128 radar cache.
     pub(in super::super) fn host_radar_rescan_terrain(&mut self) {
-        let (lo, hi, ready) = (self.radar_map.min, self.radar_map.max, self.radar_map.ready);
+        let (lo, hi, ready) = (self.view.radar_map.min, self.view.radar_map.max, self.view.radar_map.ready);
         if !ready {
             return;
         }
@@ -547,7 +547,7 @@ impl GameLogic {
         // terrain_height_at ordinarily obtains this same read borrow for each
         // bridge query. Pass it explicitly so a queued writer cannot cause a
         // recursive read acquisition halfway through the grid.
-        let terrain = crate::read_or_recover(self.world_services.terrain());
+        let terrain = crate::read_or_recover(self.services.world_services.terrain());
         let geometry = terrain.geometry();
         let logical_loaded = geometry.height_map.has_height_map();
         let mut samples = Vec::with_capacity((W * H) as usize);
@@ -564,10 +564,10 @@ impl GameLogic {
                     .unwrap_or(0.0);
                 let mut water = !logical_loaded
                     && self
-                        .terrain
+                        .battle.terrain
                         .as_ref()
                         .is_some_and(|t| t.is_underwater_at_world(world));
-                if self.terrain.is_none() {
+                if self.battle.terrain.is_none() {
                     height = geometry.height_map.get_ground_height(wx, wy, None);
                 }
                 water = water
@@ -579,13 +579,13 @@ impl GameLogic {
                 let bridge = geometry.bridges.find_at(&loc).and_then(|bridge| {
                     let info = bridge.get_bridge_info();
                     let object = self.objects.get(&ObjectId(info.bridge_object_id))?;
-                    if object.body_damage_state
+                    if object.active_body_ledger.body_damage_state
                         == generals_sim::object::BodyDamageType::Rubble
                     {
                         return None;
                     }
                     let color = self
-                        .radar_map
+                        .view.radar_map
                         .bridge_colors
                         .get(bridge.get_bridge_template_name().as_str())
                         .copied()
@@ -604,7 +604,7 @@ impl GameLogic {
         }
         drop(terrain);
         {
-            let guard = &mut self.radar_map;
+            let guard = &mut self.view.radar_map;
             if min_z.is_finite() && max_z.is_finite() && max_z > min_z {
                 guard.min.z = min_z;
                 guard.max.z = max_z;
@@ -626,8 +626,8 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         self.admit_host_radar_provider_with_effects(id, effects);
-        if !self.radar.has_map_extent()
-            && store_radar_map_extent(&mut self.radar_map, self.bounds.world_min, self.bounds.world_max).is_some()
+        if !self.view.radar.has_map_extent()
+            && store_radar_map_extent(&mut self.view.radar_map, self.battle.bounds.world_min, self.battle.bounds.world_max).is_some()
         {
             self.paint_new_host_radar();
         }
@@ -639,25 +639,25 @@ impl GameLogic {
         }
         let spec = self.host_radar_insert_spec(obj);
         {
-            let radar = &mut self.radar;
+            let radar = &mut self.view.radar;
             radar.add_live_object(spec);
         }
     }
 
     /// C++ W3DRadar reads the live Object after ThingFactory return and placement.
     pub(in super::super) fn host_radar_observe_object_position(&mut self, id: ObjectId) {
-        self.frame_scratch.radar_live_cache.remove(&id);
+        self.work.frame_scratch.radar_live_cache.remove(&id);
         if let Some(object) = self.objects.get_registered(&id) {
-            self.radar
+            self.view.radar
                 .set_object_world_position(id.0, host_to_radar_coord(object.get_position()));
         }
     }
 
     /// C++ `TheRadar->removeObject` from Object dtor / destroy list.
     pub(in super::super) fn host_radar_remove_object(&mut self, id: ObjectId) {
-        self.frame_scratch.radar_live_cache.remove(&id);
+        self.work.frame_scratch.radar_live_cache.remove(&id);
         {
-            let radar = &mut self.radar;
+            let radar = &mut self.view.radar;
             radar.remove_object(id.0);
         }
     }
@@ -675,13 +675,13 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         if let Some(local_id) = self.host_local_player().map(|local| local.id) {
-            if let Ok(mut shroud) = self.world_services.shroud().lock() {
-                shroud.refresh_radar_shroud_for_player_into(local_id, self.frame, &mut self.radar);
+            if let Ok(mut shroud) = self.services.world_services.shroud().lock() {
+                shroud.refresh_radar_shroud_for_player_into(local_id, self.timing.frame, &mut self.view.radar);
             }
         }
         {
             let objects = &self.objects;
-            let radar = &mut self.radar;
+            let radar = &mut self.view.radar;
             let mut stale: Vec<u32> = Vec::new();
             for obj in radar.get_all_objects() {
                 if objects.get_registered(&ObjectId(obj.object_id)).is_none() {
@@ -690,23 +690,23 @@ impl GameLogic {
             }
             for id in stale {
                 radar.remove_object(id);
-                self.frame_scratch.radar_live_cache.remove(&ObjectId(id));
+                self.work.frame_scratch.radar_live_cache.remove(&ObjectId(id));
             }
         }
-        if !self.radar.has_map_extent()
-            && store_radar_map_extent(&mut self.radar_map, self.bounds.world_min, self.bounds.world_max).is_some()
+        if !self.view.radar.has_map_extent()
+            && store_radar_map_extent(&mut self.view.radar_map, self.battle.bounds.world_min, self.battle.bounds.world_max).is_some()
         {
             self.paint_new_host_radar();
-            self.frame_scratch.radar_live_cache.clear();
+            self.work.frame_scratch.radar_live_cache.clear();
         }
-        self.radar.prepare_live_object_refresh();
+        self.view.radar.prepare_live_object_refresh();
         let local = self.host_local_player();
         let local_id = local.map(|p| p.id);
         let local_active = local.is_none_or(|player| player.is_active());
         let time_of_day = self.lighting_rules().time_of_day;
         let mut ally_mask = 0u32;
         let mut player_colors = [None::<u32>; 16];
-        for (&pid, player) in &self.players {
+        for (&pid, player) in &self.roster.players {
             if pid < 32 && self.host_owner_is_ally_of_local(Some(pid)) {
                 ally_mask |= 1u32 << pid;
             }
@@ -716,21 +716,21 @@ impl GameLogic {
             }
         }
         let can_cache_radar = !self
-            .world_services
+            .services.world_services
             .common()
             .system
             .has_radar_data_sink
             .load(std::sync::atomic::Ordering::Acquire);
         let cache_context = (local_id, local_active, ally_mask, time_of_day as u8);
         if !can_cache_radar
-            || self.frame_scratch.radar_live_cache_context != Some(cache_context)
-            || (!self.frame_scratch.radar_live_cache.is_empty() && self.radar.get_all_objects().next().is_none())
+            || self.work.frame_scratch.radar_live_cache_context != Some(cache_context)
+            || (!self.work.frame_scratch.radar_live_cache.is_empty() && self.view.radar.get_all_objects().next().is_none())
         {
-            self.frame_scratch.radar_live_cache.clear();
-            self.frame_scratch.radar_live_cache_context = can_cache_radar.then_some(cache_context);
+            self.work.frame_scratch.radar_live_cache.clear();
+            self.work.frame_scratch.radar_live_cache_context = can_cache_radar.then_some(cache_context);
         }
-        let has_providers = !self.recon.host_radar.providers.is_empty();
-        let mut specs = std::mem::take(&mut self.frame_scratch.radar_sync_specs_scratch);
+        let has_providers = !self.special_ops.recon.host_radar.providers.is_empty();
+        let mut specs = std::mem::take(&mut self.work.frame_scratch.radar_sync_specs_scratch);
         specs.clear();
         let mut provider_ids: Vec<ObjectId> = Vec::new();
         let mut dead_ids: Vec<ObjectId> = Vec::new();
@@ -738,8 +738,8 @@ impl GameLogic {
             // The cache is cleared on viewer, alliance and lighting changes.
             if can_cache_radar
                 && self.objects.is_resting(&id)
-                && self.frame_scratch.radar_live_cache.contains_key(&id)
-                && !(has_providers && self.recon.host_radar.providers.contains_key(&id))
+                && self.work.frame_scratch.radar_live_cache.contains_key(&id)
+                && !(has_providers && self.special_ops.recon.host_radar.providers.contains_key(&id))
             {
                 continue;
             }
@@ -747,64 +747,64 @@ impl GameLogic {
                 dead_ids.push(id);
                 continue;
             }
-            let needs_provider = !obj.upgrades.applied_modules.pending_radar_disabled_edges.is_empty()
+            let needs_provider = !obj.armament.upgrades.applied_modules.pending_radar_disabled_edges.is_empty()
                 || obj
                     .thing()
                     .template
-                    .radar_upgrade_rules
+                    .vision.radar_upgrade_rules
                     .as_ref()
                     .is_some_and(|rules| {
                         !rules.is_empty()
-                            || !obj.upgrades.applied_modules.radar_upgrade_executed.is_empty()
-                            || !obj.upgrades.applied_modules.radar_upgrade_contributors.is_empty()
+                            || !obj.armament.upgrades.applied_modules.radar_upgrade_executed.is_empty()
+                            || !obj.armament.upgrades.applied_modules.radar_upgrade_contributors.is_empty()
                     })
-                || (has_providers && self.recon.host_radar.providers.contains_key(&id));
+                || (has_providers && self.special_ops.recon.host_radar.providers.contains_key(&id));
             if needs_provider {
                 provider_ids.push(id);
                 continue;
             }
             let priority = radar_priority_for_object(obj);
             if !priority.is_visible() {
-                self.frame_scratch.radar_live_cache.remove(&id);
+                self.work.frame_scratch.radar_live_cache.remove(&id);
                 continue;
             }
             if can_cache_radar && obj.contained_unit_ids().is_empty() {
                 let pos = obj.get_position();
                 let hide_garrison = obj
-                    .building_data
+                    .work.building_data
                     .as_ref()
                     .is_some_and(|bd| bd.hide_garrisoned_state);
                 let flags = u16::from(obj.status.stealthed)
                     | (u16::from(obj.status.detected) << 1)
                     | (u16::from(obj.status.disguised) << 2)
-                    | (u16::from(obj.appearance.drawable_hidden) << 3)
-                    | (u16::from(obj.interactions.hijacker.in_vehicle) << 4)
-                    | (u16::from(obj.detector.enabled) << 5)
+                    | (u16::from(obj.display.appearance.drawable_hidden) << 3)
+                    | (u16::from(obj.abilities.interactions.hijacker.in_vehicle) << 4)
+                    | (u16::from(obj.sensors.detector.enabled) << 5)
                     | (u16::from(obj.is_hero()) << 6)
                     | (u16::from(hide_garrison) << 7)
                     | (u16::from(obj.is_kind_of(KindOf::Disguiser)) << 8);
-                let det_range_bits = if obj.detector.enabled {
+                let det_range_bits = if obj.sensors.detector.enabled {
                     obj.effective_detection_range().to_bits()
                 } else {
                     0
                 };
                 let key = (
-                    obj.visual_object_generation,
+                    obj.display.visual_object_generation,
                     [pos.x.to_bits(), pos.y.to_bits(), pos.z.to_bits()],
                     obj.owner_player_id,
                     priority as u8,
                     flags,
-                    obj.appearance.custom_indicator_color,
-                    obj.disguise.shown_player_id,
+                    obj.display.appearance.custom_indicator_color,
+                    obj.sensors.disguise.shown_player_id,
                     det_range_bits,
                     obj.team as usize,
                 );
-                if self.frame_scratch.radar_live_cache.get(&id) == Some(&key) {
+                if self.work.frame_scratch.radar_live_cache.get(&id) == Some(&key) {
                     continue;
                 }
-                self.frame_scratch.radar_live_cache.insert(id, key);
+                self.work.frame_scratch.radar_live_cache.insert(id, key);
             } else {
-                self.frame_scratch.radar_live_cache.remove(&id);
+                self.work.frame_scratch.radar_live_cache.remove(&id);
             }
             specs.push(self.host_radar_insert_spec_with_context(
                 obj,
@@ -815,11 +815,11 @@ impl GameLogic {
                 Some(&player_colors),
             ));
         }
-        self.radar.add_live_objects_batch(specs.drain(..));
-        self.frame_scratch.radar_sync_specs_scratch = specs;
+        self.view.radar.add_live_objects_batch(specs.drain(..));
+        self.work.frame_scratch.radar_sync_specs_scratch = specs;
         for id in dead_ids {
-            self.radar.remove_object(id.0);
-            self.frame_scratch.radar_live_cache.remove(&id);
+            self.view.radar.remove_object(id.0);
+            self.work.frame_scratch.radar_live_cache.remove(&id);
         }
         for id in provider_ids {
             self.host_radar_add_object_with_effects(id, effects);
@@ -843,7 +843,7 @@ mod tests {
 
         let mut tpl = ThingTemplate::new("RadarInfantry");
         tpl.add_kind_of(KindOf::Infantry).set_health(100.0);
-        logic.templates.insert("RadarInfantry".into(), tpl);
+        logic.definitions.templates.insert("RadarInfantry".into(), tpl);
 
         let id = logic
             .create_object_for_player("RadarInfantry", 2, Vec3::new(10.0, 0.0, 20.0))
@@ -904,8 +904,8 @@ mod tests {
         logic.add_player(Player::new(1, Team::USA, "USA", true));
         let mut tpl = ThingTemplate::new("Decoy");
         tpl.add_kind_of(KindOf::Infantry).set_health(100.0);
-        tpl.radar_priority = 1; // NOT_ON_RADAR
-        logic.templates.insert("Decoy".into(), tpl);
+        tpl.vision.radar_priority = 1; // NOT_ON_RADAR
+        logic.definitions.templates.insert("Decoy".into(), tpl);
         let id = logic
             .create_object_for_player("Decoy", 1, Vec3::new(2.0, 0.0, 2.0))
             .expect("spawn");
@@ -924,12 +924,12 @@ mod tests {
         logic.add_player(Player::new(2, Team::China, "China", false));
         let mut tpl = ThingTemplate::new("HiddenHijacker");
         tpl.add_kind_of(KindOf::Infantry).set_health(100.0);
-        logic.templates.insert("HiddenHijacker".into(), tpl);
+        logic.definitions.templates.insert("HiddenHijacker".into(), tpl);
         let id = logic
             .create_object_for_player("HiddenHijacker", 2, Vec3::new(5.0, 0.0, 5.0))
             .expect("spawn");
         if let Some(obj) = logic.host_object_mut(id) {
-            obj.appearance.drawable_hidden = true;
+            obj.display.appearance.drawable_hidden = true;
         }
         logic.host_radar_add_object(id);
         let radar = logic.radar();
@@ -950,14 +950,14 @@ mod tests {
         let mut humvee = ThingTemplate::new("AmericaVehicleHumvee");
         humvee.add_kind_of(KindOf::Vehicle).set_health(200.0);
         logic
-            .templates
+            .definitions.templates
             .insert("AmericaVehicleHumvee".into(), humvee);
         let mut burton = ThingTemplate::new("ColonelBurton");
         burton
             .add_kind_of(KindOf::Hero)
             .add_kind_of(KindOf::Infantry)
             .set_health(100.0);
-        logic.templates.insert("ColonelBurton".into(), burton);
+        logic.definitions.templates.insert("ColonelBurton".into(), burton);
         let container = logic
             .create_object_for_player("AmericaVehicleHumvee", 1, Vec3::new(2.0, 0.0, 2.0))
             .expect("humvee");
@@ -965,7 +965,7 @@ mod tests {
             .create_object_for_player("ColonelBurton", 1, Vec3::new(2.0, 0.0, 2.0))
             .expect("burton");
         if let Some(obj) = logic.host_object_mut(container) {
-            obj.occupants.push(hero);
+            obj.transit.occupants.push(hero);
         }
         assert!(
             logic.unit_is_hero(container),
@@ -989,7 +989,7 @@ mod tests {
         logic.add_player(Player::new(1, Team::USA, "USA", true));
         let mut tpl = ThingTemplate::new("CivCar");
         tpl.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        logic.templates.insert("CivCar".into(), tpl);
+        logic.definitions.templates.insert("CivCar".into(), tpl);
         let id = logic
             .create_object_for_player("CivCar", 1, Vec3::new(1.0, 0.0, 1.0))
             .expect("spawn");
@@ -1045,7 +1045,7 @@ mod tests {
 
         let mut tpl = ThingTemplate::new("Pathfinder");
         tpl.add_kind_of(KindOf::Infantry).set_health(100.0);
-        logic.templates.insert("Pathfinder".into(), tpl);
+        logic.definitions.templates.insert("Pathfinder".into(), tpl);
         let id = logic
             .create_object_for_player("Pathfinder", 1, Vec3::new(10.0, 0.0, 10.0))
             .expect("spawn");
@@ -1081,7 +1081,7 @@ mod tests {
 
         let mut tpl = ThingTemplate::new("RedGuard");
         tpl.add_kind_of(KindOf::Infantry).set_health(100.0);
-        logic.templates.insert("RedGuard".into(), tpl);
+        logic.definitions.templates.insert("RedGuard".into(), tpl);
         let id = logic
             .create_object_for_player("RedGuard", 1, Vec3::new(12.0, 0.0, 12.0))
             .expect("spawn");
@@ -1122,14 +1122,14 @@ mod tests {
         tpl.add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Disguiser)
             .set_health(200.0);
-        logic.templates.insert("BombTruck".into(), tpl);
+        logic.definitions.templates.insert("BombTruck".into(), tpl);
         let id = logic
             .create_object_for_player("BombTruck", 1, Vec3::new(8.0, 0.0, 8.0))
             .expect("spawn");
         if let Some(obj) = logic.host_object_mut(id) {
             obj.status.disguised = true;
-            obj.disguise.shown_team = Some(Team::China);
-            obj.disguise.shown_player_id = Some(2);
+            obj.sensors.disguise.shown_team = Some(Team::China);
+            obj.sensors.disguise.shown_player_id = Some(2);
         }
         let spec = insert_spec_for(&logic, id);
         assert!(!spec.owner_is_ally_of_local);
@@ -1159,14 +1159,14 @@ mod tests {
         tpl.add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Disguiser)
             .set_health(200.0);
-        logic.templates.insert("BombTruck".into(), tpl);
+        logic.definitions.templates.insert("BombTruck".into(), tpl);
         let id = logic
             .create_object_for_player("BombTruck", 1, Vec3::new(8.0, 0.0, 8.0))
             .expect("spawn");
         if let Some(obj) = logic.host_object_mut(id) {
             obj.status.disguised = true;
-            obj.disguise.shown_team = Some(Team::USA);
-            obj.disguise.shown_player_id = Some(0);
+            obj.sensors.disguise.shown_team = Some(Team::USA);
+            obj.sensors.disguise.shown_player_id = Some(0);
         }
         let spec = insert_spec_for(&logic, id);
         assert!(
@@ -1202,15 +1202,15 @@ mod tests {
 
         let mut bunker_tpl = ThingTemplate::new("CivBunker");
         bunker_tpl.add_kind_of(KindOf::Structure).set_health(1000.0);
-        bunker_tpl.garrison_contain_max = Some(5);
-        logic.templates.insert("CivBunker".into(), bunker_tpl);
+        bunker_tpl.transport.garrison_contain_max = Some(5);
+        logic.definitions.templates.insert("CivBunker".into(), bunker_tpl);
 
         let mut ninja_tpl = ThingTemplate::new("JarmenKell");
         ninja_tpl
             .add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::StealthGarrison)
             .set_health(120.0);
-        logic.templates.insert("JarmenKell".into(), ninja_tpl);
+        logic.definitions.templates.insert("JarmenKell".into(), ninja_tpl);
 
         let bunker = logic
             .create_object("CivBunker", Team::Neutral, Vec3::ZERO)
@@ -1236,7 +1236,7 @@ mod tests {
             let (obj, ownership_events, partition) = logic
                 .host_object_ownership_partition_mut(bunker)
                 .expect("bunker mut");
-            if let Some(bd) = obj.building_data.as_mut() {
+            if let Some(bd) = obj.work.building_data.as_mut() {
                 bd.original_team = Some(Team::Neutral);
                 bd.original_garrison_player_id = Some(9);
                 bd.hide_garrisoned_state = true;
@@ -1283,14 +1283,14 @@ mod tests {
 
         let mut bunker_tpl = ThingTemplate::new("CivBunker");
         bunker_tpl.add_kind_of(KindOf::Structure).set_health(1000.0);
-        bunker_tpl.garrison_contain_max = Some(5);
-        logic.templates.insert("CivBunker".into(), bunker_tpl);
+        bunker_tpl.transport.garrison_contain_max = Some(5);
+        logic.definitions.templates.insert("CivBunker".into(), bunker_tpl);
         let mut ninja_tpl = ThingTemplate::new("JarmenKell");
         ninja_tpl
             .add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::StealthGarrison)
             .set_health(120.0);
-        logic.templates.insert("JarmenKell".into(), ninja_tpl);
+        logic.definitions.templates.insert("JarmenKell".into(), ninja_tpl);
 
         let bunker = logic
             .create_object("CivBunker", Team::Neutral, Vec3::ZERO)
@@ -1316,7 +1316,7 @@ mod tests {
             let (obj, ownership_events, partition) = logic
                 .host_object_ownership_partition_mut(bunker)
                 .expect("bunker mut");
-            if let Some(bd) = obj.building_data.as_mut() {
+            if let Some(bd) = obj.work.building_data.as_mut() {
                 bd.original_team = Some(Team::Neutral);
                 bd.original_garrison_player_id = Some(9);
                 bd.hide_garrisoned_state = true;
@@ -1354,7 +1354,7 @@ mod tests {
 
         let mut tpl = ThingTemplate::new("Pathfinder");
         tpl.add_kind_of(KindOf::Infantry).set_health(100.0);
-        logic.templates.insert("Pathfinder".into(), tpl);
+        logic.definitions.templates.insert("Pathfinder".into(), tpl);
         let id = logic
             .create_object_for_player("Pathfinder", 1, Vec3::new(10.0, 0.0, 10.0))
             .expect("spawn");
@@ -1380,7 +1380,7 @@ mod tests {
             "defeated local sees undetected enemy stealth as VISIBLE_FRIENDLY"
         );
 
-        if let Some(p) = logic.players.get_mut(&0) {
+        if let Some(p) = logic.roster.players.get_mut(&0) {
             p.is_alive = true;
             p.is_observer = true;
         }

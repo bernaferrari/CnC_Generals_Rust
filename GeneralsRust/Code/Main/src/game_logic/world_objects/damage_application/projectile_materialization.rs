@@ -47,7 +47,7 @@ impl GameLogic {
             self.materialize_owned_shot_with_effects(pending, accepted_rule, None, effects)?;
         self.update_projectile_weapon_bonus_upgrades(None);
         if let Some(shot) = ready.damage {
-            let limit = self.combat_system.historic_damage_limit();
+            let limit = self.weapons.combat_system.historic_damage_limit();
             self.deliver_projectileless_impact(&shot, limit, effects)?;
         }
         Ok(())
@@ -60,10 +60,10 @@ impl GameLogic {
         historic_limit: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let events = self.combat_system.prepare_projectileless_delayed_shot(
+        let events = self.weapons.combat_system.prepare_projectileless_delayed_shot(
             shot,
             self.objects.read(),
-            self.frame,
+            self.timing.frame,
             historic_limit,
         );
         let p = &shot.pending;
@@ -91,7 +91,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let rule = accepted_rule.or_else(|| {
-            self.combat_rules.weapon_definitions
+            self.rules.combat_rules.weapon_definitions
                 .as_ref()?
                 .get(&shot.weapon_key().to_ascii_lowercase())
                 .map(AsRef::as_ref)
@@ -110,7 +110,7 @@ impl GameLogic {
         {
             to.y += 10.0;
         }
-        self.weapon_fire.weapon_lasers.push(
+        self.weapons.weapon_fire.weapon_lasers.push(
             crate::game_logic::host_weapon_laser::WeaponLaserBeam::with_bone(
                 name.clone(),
                 bone,
@@ -118,7 +118,7 @@ impl GameLogic {
                 target,
                 (from.x, from.y, from.z),
                 (to.x, to.y, to.z),
-                self.frame,
+                self.timing.frame,
             ),
         );
         let _ = self
@@ -131,13 +131,13 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let pending = self.combat_system.take_pending_projectiles();
+        let pending = self.weapons.combat_system.take_pending_projectiles();
         for shot in pending {
             if let Some(immediate) = self
                 .materialize_owned_shot_with_effects(shot, None, None, effects)?
                 .damage
             {
-                self.combat_system.defer_projectileless_shot(immediate);
+                self.weapons.combat_system.defer_projectileless_shot(immediate);
             }
         }
         Ok(())
@@ -160,7 +160,7 @@ impl GameLogic {
         if name.is_empty() || name.eq_ignore_ascii_case("none") {
             return ReceivingProjectileResolution::Projectileless;
         }
-        match self.combat_rules.projectile_definitions.template_resolution(name) {
+        match self.rules.combat_rules.projectile_definitions.template_resolution(name) {
             ProjectileTemplateResolution::Absent => ReceivingProjectileResolution::Projectileless,
             ProjectileTemplateResolution::NoProjectileUpdateInterface => {
                 ReceivingProjectileResolution::PlaceAtDestination
@@ -215,7 +215,7 @@ impl GameLogic {
             .objects
             .get_mut(&id)
             .expect("receiving projectile birth");
-        actor.producer_id = Some(shooter_id);
+        actor.work.producer_id = Some(shooter_id);
         self.apply_battle_plan_bonuses_for_object(id);
         self.bind_weapon_projectile_completion(shooter_id, id, effects);
     }
@@ -229,7 +229,7 @@ impl GameLogic {
         inherited_velocity_per_frame: Option<Vec3>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
-        let Some(profile) = self.combat_rules.projectile_definitions.get(payload_template) else {
+        let Some(profile) = self.rules.combat_rules.projectile_definitions.get(payload_template) else {
             return Ok(None);
         };
         if !matches!(
@@ -261,7 +261,7 @@ impl GameLogic {
         use crate::game_logic::weapon_bootstrap::HostProjectileFlight;
 
         let projectile_name = pending.projectile_object_name.clone();
-        let profile = self.combat_rules.projectile_definitions.get(&projectile_name);
+        let profile = self.rules.combat_rules.projectile_definitions.get(&projectile_name);
         let resolution = self.receiving_projectile_resolution(&projectile_name, profile.is_some());
         if let ReceivingProjectileResolution::Unsupported(family) = resolution {
             return Err(generals_sim::GameLogicError::Configuration(format!(
@@ -350,18 +350,18 @@ impl GameLogic {
             ProjectilePlacement::StandaloneFlight
         };
         let accepted = crate::game_logic::combat::materialize_accepted_projectile(
-            &mut self.combat_system,
+            &mut self.weapons.combat_system,
             self.objects.read(),
-            Some(&mut self.countermeasures),
-            self.frame,
+            Some(&mut self.special_ops.countermeasures),
+            self.timing.frame,
             pending,
-            self.combat_rules.projectile_definitions.get(&projectile_name),
-            self.combat_rules.projectile_definitions.geometry(&projectile_name),
+            self.rules.combat_rules.projectile_definitions.get(&projectile_name),
+            self.rules.combat_rules.projectile_definitions.geometry(&projectile_name),
             Some(&self.partition_manager),
-            &mut self.object_ids,
+            &mut self.roster.object_ids,
             placement,
-            &self.logic_random,
-            Some(self.world_services.terrain()),
+            &self.timing.logic_random,
+            Some(self.services.world_services.terrain()),
         );
         let ready = match accepted {
             Some(MaterializedWeaponShot::ImmediateDamage(damage)) => Some(damage),
@@ -387,7 +387,7 @@ impl GameLogic {
                         .expect("receiving projectile birth");
                     actor.set_position_with_partition_owner(
                         at,
-                        self.frame,
+                        self.timing.frame,
                         effects,
                         &mut self.partition_manager,
                     );
@@ -405,7 +405,7 @@ impl GameLogic {
             }
             if !missile
                 && valid
-                && let Some(projectile) = self.combat_system.projectile_mut(id)
+                && let Some(projectile) = self.weapons.combat_system.projectile_mut(id)
             {
                 projectile.projectile_actor_birth = Some(birth);
                 let actor = self
@@ -416,7 +416,7 @@ impl GameLogic {
                 if let Some(pose) = transform {
                     actor.set_transform_matrix_with_partition_owner(
                         pose,
-                        self.frame,
+                        self.timing.frame,
                         effects,
                         &mut self.partition_manager,
                     );
@@ -428,14 +428,14 @@ impl GameLogic {
             }
             let motion = if missile && valid {
                 match (
-                    self.combat_rules.projectile_definitions.get(&projectile_name),
+                    self.rules.combat_rules.projectile_definitions.get(&projectile_name),
                     transform,
-                    self.combat_system.get_projectiles().get(&id),
+                    self.weapons.combat_system.get_projectiles().get(&id),
                     self.objects.get_mut(&id),
                 ) {
                     (Some(profile), Some(transform), Some(projectile), Some(actor)) => {
                         let launch_target = projectile.flight_runtime.original_target_pos;
-                        let transform = if self.motion_rules.enhanced() {
+                        let transform = if self.rules.motion_rules.enhanced() {
                             crate::game_logic::gunnery::scatter_launch(transform, launch_target, id.0 as u32)
                         } else { transform };
                         crate::game_logic::combat::launch_missile_motion(
@@ -446,10 +446,10 @@ impl GameLogic {
                             inherited_velocity_per_frame,
                             launch_target,
                             projectile.speed,
-                            self.frame,
+                            self.timing.frame,
                         )
                         .map(|launched| {
-                            if self.motion_rules.enhanced() {
+                            if self.rules.motion_rules.enhanced() {
                                 crate::game_logic::gunnery::sharpen_seeker(actor);
                             }
                             // MissileAIUpdate.cpp:228-245 applies the motive
@@ -459,7 +459,7 @@ impl GameLogic {
                             // observational rather than input-dependent.
                             actor.set_transform_matrix_with_partition_owner(
                                 launched.pose,
-                                self.frame,
+                                self.timing.frame,
                                 effects,
                                 &mut self.partition_manager,
                             );
@@ -472,7 +472,7 @@ impl GameLogic {
                 None
             };
             if let Some((motion, position, velocity)) = motion {
-                if let Some(projectile) = self.combat_system.projectile_mut(id) {
+                if let Some(projectile) = self.weapons.combat_system.projectile_mut(id) {
                     projectile.position = position;
                     projectile.velocity = velocity;
                     projectile.missile_motion = Some(motion);
@@ -483,7 +483,7 @@ impl GameLogic {
                     });
                 }
             } else {
-                let had_projectile = self.combat_system.remove_projectile(id);
+                let had_projectile = self.weapons.combat_system.remove_projectile(id);
                 if self.spawn_identity_matches(id, birth.0, birth.1) {
                     self.destroy_object_with_effects(id, effects)?;
                 }
@@ -517,11 +517,11 @@ impl GameLogic {
         // appends to the same installed queue and is still visited by this
         // walk. Entries remaining after an error also stay queued rather
         // than being discarded with an eagerly extracted batch.
-        let limit = self.combat_system.historic_damage_limit();
+        let limit = self.weapons.combat_system.historic_damage_limit();
         let mut cursor = 0;
         while let Some(shot) = self
-            .combat_system
-            .take_due_projectileless_shot(self.frame, &mut cursor)
+            .weapons.combat_system
+            .take_due_projectileless_shot(self.timing.frame, &mut cursor)
         {
             self.deliver_projectileless_impact(&shot, limit, effects)?;
         }

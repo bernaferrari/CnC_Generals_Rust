@@ -196,10 +196,10 @@ pub(crate) fn collect_status_bits_for_object(
     upgrade_name: &str,
     object: &crate::game_logic::Object,
 ) -> Vec<(Vec<String>, Vec<String>)> {
-    if let Some(definition) = &object.thing().template.receiving_object_definition {
+    if let Some(definition) = &object.thing().template.modules.receiving_object_definition {
         return status_bits_modules_from_definition(definition, upgrade_name);
     }
-    collect_status_bits_for_upgrade(upgrade_name, &object.template_name)
+    collect_status_bits_for_upgrade(upgrade_name, &object.identity.template_name)
 }
 
 fn status_bits_modules_from_definition(

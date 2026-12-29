@@ -151,7 +151,7 @@ mod tests {
     fn snapshot_round_trips_booby_registry_and_status() {
         let mut source = GameLogic::new();
         source
-            .templates
+            .definitions.templates
             .insert("GLABarracks".to_string(), ThingTemplate::new("GLABarracks"));
         source.add_player(Player::new(0, Team::GLA, "GLA", true));
         let structure_id = source
@@ -181,7 +181,7 @@ mod tests {
 
         let mut restored = GameLogic::new();
         restored.add_player(Player::new(0, Team::GLA, "GLA", true));
-        restored.templates = source.templates.clone();
+        restored.definitions.templates = source.definitions.templates.clone();
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
@@ -223,7 +223,7 @@ mod tests {
         let mut second = GameLogic::new();
         for world in [&mut first, &mut second] {
             world
-                .templates
+                .definitions.templates
                 .insert("GLABarracks".to_string(), ThingTemplate::new("GLABarracks"));
             world.add_player(Player::new(0, Team::GLA, "GLA", true));
         }
@@ -279,7 +279,7 @@ mod tests {
     fn registry_only_plant_save_does_not_repair_missing_object_status_on_restore() {
         let mut receiving = GameLogic::new();
         receiving
-            .templates
+            .definitions.templates
             .insert("GLABarracks".to_string(), ThingTemplate::new("GLABarracks"));
         receiving.add_player(Player::new(0, Team::GLA, "GLA", true));
         let structure = receiving
@@ -323,7 +323,7 @@ mod tests {
     fn restore_clears_receiving_only_status_bits() {
         let mut source = GameLogic::new();
         source
-            .templates
+            .definitions.templates
             .insert("GLABarracks".to_string(), ThingTemplate::new("GLABarracks"));
         source.add_player(Player::new(0, Team::GLA, "GLA", true));
         let source_id = source
@@ -338,7 +338,7 @@ mod tests {
 
         let mut receiving = GameLogic::new();
         receiving
-            .templates
+            .definitions.templates
             .insert("GLABarracks".to_string(), ThingTemplate::new("GLABarracks"));
         receiving.add_player(Player::new(0, Team::GLA, "GLA", true));
         let receiving_id = receiving

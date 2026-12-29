@@ -31,7 +31,7 @@ impl ObjectDeathNotificationHost for OwnedObjectDeathNotificationHost<'_, '_, '_
         // reentrant Die/spawner callbacks.
         let direct_boundary = self.admission.is_none();
         Some(ObjectDeathNotificationFacts {
-            current_team: object.team_instance_id,
+            current_team: object.identity.team_instance_id,
             exact_instance_live,
             on_die_started: direct_boundary || object.status.on_die_started,
         })
@@ -222,7 +222,7 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        if interpreter.is_none() && self.scripting.session_scripts.is_some() {
+        if interpreter.is_none() && self.scenario.scripting.session_scripts.is_some() {
             return self
                 .with_script_execution(|engine, world| {
                     world.merge_owned_script_team_with_effects(
@@ -297,7 +297,7 @@ impl GameLogic {
                 self.objects.get(&ObjectId(*raw_id)).map(|object| {
                     (
                         *raw_id,
-                        std::sync::Arc::downgrade(&object.visual_draw_identity_token),
+                        std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
                     )
                 })
             })
@@ -335,7 +335,7 @@ impl GameLogic {
                 && self
                     .objects
                     .get(&id)
-                    .and_then(|object| object.team_instance_id)
+                    .and_then(|object| object.identity.team_instance_id)
                     != Some(source_id)
             {
                 continue;

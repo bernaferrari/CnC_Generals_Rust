@@ -18,7 +18,7 @@ fn garrisoned_building_recurses_to_occupant_fire() {
         bd.garrisoned_units = vec![ObjectId(4002)];
         bd.garrison_fire_points = vec![Vec3::new(70.0, 0.0, 0.0)];
         bd.garrison_point_occupant = vec![Some(ObjectId(4002))];
-        o.building_data = Some(Box::new(bd));
+        o.work.building_data = Some(Box::new(bd));
         o
     });
     let mut rt = ThingTemplate::new("AmericaRanger");
@@ -27,7 +27,7 @@ fn garrisoned_building_recurses_to_occupant_fire() {
     logic.objects.insert(ObjectId(4002), {
         let mut o = Object::new(rt, ObjectId(4002), Team::USA);
         o.set_position(Vec3::ZERO);
-        o.contained_by = Some(bid);
+        o.transit.contained_by = Some(bid);
         o.movement.max_speed = 10.0;
         crate::fixture_content::arm_with_stats(
             &mut o,
@@ -69,7 +69,7 @@ fn contained_infantry_oor_is_invalid_shot_not_after_moving() {
     logic.objects.insert(ObjectId(4010), {
         let mut o = Object::new(rt, ObjectId(4010), Team::USA);
         o.set_position(Vec3::ZERO);
-        o.contained_by = Some(ObjectId(4099));
+        o.transit.contained_by = Some(ObjectId(4099));
         o.movement.max_speed = 10.0;
         crate::fixture_content::arm_with_stats(
             &mut o,
@@ -179,14 +179,14 @@ fn stinger_site_falls_through_to_hive_slaves() {
     let victim = logic
         .create_object_for_player("FixtureStingerVictim", 2, Vec3::new(80.0, 0.0, 0.0))
         .unwrap();
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic
         .update_spawn_behavior_with_effects(&mut Default::default())
         .unwrap();
     let slaves = logic
         .host_object(site)
         .unwrap()
-        .spawn_behavior
+        .life.spawn_behavior
         .child_births();
     assert_eq!(slaves.len(), 1, "the site spawned its slave");
     crate::fixture_content::arm_with_stats(
@@ -231,7 +231,7 @@ fn get_able_accepts_non_enclosing_firebase_crew() {
     });
     let mut fb = ThingTemplate::new("AmericaFireBase");
     fb.add_kind_of(KindOf::Structure);
-    fb.contain_module = ContainModuleMetadata {
+    fb.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Garrison,
         slots: Some(4),
         is_enclosing_container: false,
@@ -244,7 +244,7 @@ fn get_able_accepts_non_enclosing_firebase_crew() {
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.max_garrison = 4;
         bd.garrisoned_units = vec![ObjectId(4103)];
-        o.building_data = Some(Box::new(bd));
+        o.work.building_data = Some(Box::new(bd));
         o
     });
     let mut crew = ThingTemplate::new("AbleCrew");
@@ -289,7 +289,7 @@ fn get_able_rejects_enclosing_garrison_occupant() {
     });
     let mut bunker = ThingTemplate::new("CivBunkerAble");
     bunker.add_kind_of(KindOf::Structure);
-    bunker.contain_module = ContainModuleMetadata {
+    bunker.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Garrison,
         slots: Some(5),
         is_enclosing_container: true,
@@ -302,7 +302,7 @@ fn get_able_rejects_enclosing_garrison_occupant() {
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.max_garrison = 5;
         bd.garrisoned_units = vec![ObjectId(4113)];
-        o.building_data = Some(Box::new(bd));
+        o.work.building_data = Some(Box::new(bd));
         o
     });
     let mut occ = ThingTemplate::new("AbleOcc");

@@ -96,13 +96,13 @@ impl crate::game_logic::GameLogic {
             .collect::<HashMap<_, _>>();
         localities.insert(-1, self.receiving_audio_locality_for_player(-1));
         let things = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .map(|content| content.shared_compatibility_templates());
         ObjectFxEnvironment {
-            world_identity: std::sync::Arc::clone(&self.live_draw_playback_world),
+            world_identity: std::sync::Arc::clone(&self.view.live_draw_playback_world),
             world_revision: self.host_visual_world_epoch(),
-            frame: self.frame,
+            frame: self.timing.frame,
             player,
             weather: (
                 self.lighting_rules().force_models_to_follow_weather
@@ -125,11 +125,11 @@ impl crate::game_logic::GameLogic {
     /// immutable during a game, so this is built once and shared until the
     /// template set changes (same invalidation as the facility census).
     pub(crate) fn fx_template_drawings(&self) -> crate::game_logic::FxTemplateDrawings {
-        if let Some(cached) = self.template_cache.fx_template_drawings_cache.borrow().as_ref() {
+        if let Some(cached) = self.definitions.template_cache.fx_template_drawings_cache.borrow().as_ref() {
             return Arc::clone(cached);
         }
         let drawings: crate::game_logic::FxTemplateDrawings = Arc::new(
-            self.templates
+            self.definitions.templates
                 .iter()
                 .filter_map(|(name, template)| {
                     template
@@ -138,7 +138,7 @@ impl crate::game_logic::GameLogic {
                 })
                 .collect(),
         );
-        *self.template_cache.fx_template_drawings_cache.borrow_mut() = Some(Arc::clone(&drawings));
+        *self.definitions.template_cache.fx_template_drawings_cache.borrow_mut() = Some(Arc::clone(&drawings));
         drawings
     }
 }
@@ -157,7 +157,7 @@ impl ObjectFxEnvironment {
             .or_else(|| self.drawings.get(&name).cloned())
             .ok_or("missing receiving FX Draw definitions")?;
         let hide = object
-            .building_data
+            .work.building_data
             .as_ref()
             .is_some_and(|building| building.hide_garrisoned_state)
             && object.team != self.local_team
@@ -177,25 +177,25 @@ impl ObjectFxEnvironment {
             hide,
             occupancy,
         );
-        if !object.appearance.drawable_instance_scale.is_finite() {
+        if !object.display.appearance.drawable_instance_scale.is_finite() {
             return Err("nonfinite receiving FX Drawable scale".into());
         }
         let geometry = object.geometry_info();
         Ok(crate::game_logic::NativeSlaveSource {
             identity: crate::assets::LiveDrawPlaybackIdentity::new(
                 std::sync::Arc::clone(&self.world_identity),
-                std::sync::Arc::clone(&object.visual_draw_identity_token),
+                std::sync::Arc::clone(&object.display.visual_draw_identity_token),
                 self.world_revision,
                 object.id.0,
-                object.visual_object_generation,
+                object.display.visual_object_generation,
             )
             .with_native_pose(object.native_pose_revision(), object.get_transform_matrix()),
             template_name: name.to_owned(),
             receiving_draw_models: drawings,
             condition_bits: facts.condition_bits,
-            mesh_scale: object.appearance.drawable_instance_scale,
-            float_yaw: object.collapse.float_update.as_ref().map_or(0., |state| state.yaw),
-            float_pitch: object.collapse.float_update.as_ref().map_or(0., |state| state.pitch),
+            mesh_scale: object.display.appearance.drawable_instance_scale,
+            float_yaw: object.display.collapse.float_update.as_ref().map_or(0., |state| state.yaw),
+            float_pitch: object.display.collapse.float_update.as_ref().map_or(0., |state| state.pitch),
             under_construction: facts.under_construction,
             construction_percent: facts.construction_percent,
             max_height_above_position: if geometry.authored {
@@ -696,7 +696,7 @@ mod tests {
         let mut building = BuildingData::new(BuildingType::Bunker);
         building.hide_garrisoned_state = true;
         building.garrisoned_units = vec![first, second];
-        owner.building_data = Some(Box::new(building));
+        owner.work.building_data = Some(Box::new(building));
         world.add_object(owner);
         for id in [first, second, ObjectId(13)] {
             let mut passenger = Object::new(ThingTemplate::new("Passenger"), id, Team::China);
@@ -714,7 +714,7 @@ mod tests {
         assert_eq!(hidden & garrisoned, 0);
         assert_eq!(single.source(object).unwrap().condition_bits, hidden);
         object
-            .building_data
+            .work.building_data
             .as_mut()
             .unwrap()
             .garrisoned_units

@@ -44,8 +44,8 @@ End
 "#
     );
     let mut owner = GameLogic::new();
-    owner.bounds.world_min = Vec3::ZERO;
-    owner.bounds.world_max = Vec3::splat(1000.0);
+    owner.battle.bounds.world_min = Vec3::ZERO;
+    owner.battle.bounds.world_max = Vec3::splat(1000.0);
     owner.add_player(Player::new(1, Team::USA, "HealingOwner", true));
     owner
         .admit_receiving_module_content(
@@ -68,7 +68,7 @@ End
             .unwrap()
             .thing()
             .template
-            .contain_module
+            .transport.contain_module
             .frames_for_full_heal,
         Some((milliseconds as f32 * 30.0 / 1000.0).ceil() as u32)
     );
@@ -78,7 +78,7 @@ End
             .unwrap()
             .thing()
             .template
-            .contain_module
+            .transport.contain_module
             .slots,
         Some(5),
         "native ContainMax must be parsed before passenger admission"
@@ -95,7 +95,7 @@ End
     }
     if kind == "TunnelContain" {
         let key = owner.host_object(container).unwrap().tunnel_system_key();
-        assert!(owner.infrastructure.tunnel_network.record_enter(key, passenger, container));
+        assert!(owner.economy.infrastructure.tunnel_network.record_enter(key, passenger, container));
     } else {
         assert!(
             owner
@@ -106,17 +106,17 @@ End
     }
     owner.set_fixture_object_contained_by(passenger, Some(container));
     owner
-        .infrastructure.tunnel_network
+        .economy.infrastructure.tunnel_network
         .stamp_contained_by_frame(passenger, 100);
     let object = owner.host_object_mut(passenger).unwrap();
     assert_eq!(
-        (object.health.current, object.health.maximum),
+        (object.active_body_ledger.health.current, object.active_body_ledger.health.maximum),
         (100.0, 100.0)
     );
     object.internal_change_health(-80.0);
-    object.indestructible = true;
-    object.damage.last_damage_source = Some(ObjectId(9999));
-    object.last_damage_info_type = Some(DamageType::Bullet);
+    object.active_body_ledger.indestructible = true;
+    object.condition.damage.last_damage_source = Some(ObjectId(9999));
+    object.active_body_ledger.last_damage_info_type = Some(DamageType::Bullet);
     let mut authored = HostBoneFxAuthored::default();
     authored.damage_fx_types = generals_sim::damage::DamageTypeFlags::HEALING.bits();
     authored.fx[BodyDamageType::Pristine.ordinal() as usize][0] = Some(HostBoneFxSlot {
@@ -126,8 +126,8 @@ End
         delay_max: 0.0,
         name: "ContainmentHealingState".into(),
     });
-    object.damage.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::from_authored(authored)));
-    owner.frame = 101;
+    object.condition.damage.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::from_authored(authored)));
+    owner.timing.frame = 101;
     (owner, container, passenger)
 }
 
@@ -137,13 +137,13 @@ End
 fn assert_healing(owner: &GameLogic, passenger: ObjectId, source: Option<ObjectId>, health: f32) {
     let object = owner.host_object(passenger).unwrap();
     assert!(
-        (object.health.current - health).abs() < 0.0001,
+        (object.active_body_ledger.health.current - health).abs() < 0.0001,
         "current health {} expected {health}",
-        object.health.current
+        object.active_body_ledger.health.current
     );
-    assert_eq!(object.damage.last_damage_source, source);
-    assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(object.last_damage_timestamp, Some(owner.frame));
+    assert_eq!(object.condition.damage.last_damage_source, source);
+    assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
+    assert_eq!(object.active_body_ledger.last_damage_timestamp, Some(owner.timing.frame));
 }
 
 #[test]
@@ -154,17 +154,17 @@ fn heal_contain_uses_container_source_and_receiving_body_callbacks() {
     owner.tick_heal_contain_and_tunnel().unwrap();
     assert_healing(&owner, passenger, Some(container), 20.0 + 100.0 / 30.0);
     assert_eq!(
-        owner.host_object(passenger).unwrap().contained_by,
+        owner.host_object(passenger).unwrap().transit.contained_by,
         Some(container)
     );
     owner
         .host_object_mut(container)
         .unwrap()
-        .passengers.containment_door = generals_sim::containment_door::OpenContainDoor::from_countdown(99);
-    owner.frame = 130;
+        .transit.passengers.containment_door = generals_sim::containment_door::OpenContainDoor::from_countdown(99);
+    owner.timing.frame = 130;
     owner.tick_heal_contain_and_tunnel().unwrap();
     assert_healing(&owner, passenger, Some(container), 100.0);
-    assert_eq!(owner.host_object(passenger).unwrap().contained_by, None);
+    assert_eq!(owner.host_object(passenger).unwrap().transit.contained_by, None);
     assert!(
         owner
             .host_object(container)
@@ -172,21 +172,21 @@ fn heal_contain_uses_container_source_and_receiving_body_callbacks() {
             .contained_units()
             .is_empty()
     );
-    assert_eq!(owner.infrastructure.tunnel_network.contained_by_frame(passenger), None);
-    assert_eq!(owner.infrastructure.tunnel_network.heal_auto_exits, 1);
+    assert_eq!(owner.economy.infrastructure.tunnel_network.contained_by_frame(passenger), None);
+    assert_eq!(owner.economy.infrastructure.tunnel_network.heal_auto_exits, 1);
     assert_eq!(
         owner
             .host_object(passenger)
             .unwrap()
-            .damage.bone_fx_damage
+            .condition.damage.bone_fx_damage
             .as_ref()
             .unwrap()
             .transitions,
         1
     );
-    assert_eq!(peer.host_object(passenger).unwrap().health.current, 20.0);
+    assert_eq!(peer.host_object(passenger).unwrap().active_body_ledger.health.current, 20.0);
     assert_eq!(
-        peer.host_object(passenger).unwrap().last_damage_info_type,
+        peer.host_object(passenger).unwrap().active_body_ledger.last_damage_info_type,
         Some(DamageType::Bullet)
     );
 }
@@ -196,23 +196,23 @@ fn garrison_heal_objects_true_has_no_source_or_auto_exit() {
     let (mut owner, container, passenger) = world("GarrisonContain", "HealObjects = Yes");
     owner.tick_heal_contain_and_tunnel().unwrap();
     assert_healing(&owner, passenger, None, 20.0 + 100.0 / 30.0);
-    owner.frame = 130;
+    owner.timing.frame = 130;
     owner.tick_heal_contain_and_tunnel().unwrap();
     assert_healing(&owner, passenger, None, 100.0);
     assert_eq!(
-        owner.host_object(passenger).unwrap().contained_by,
+        owner.host_object(passenger).unwrap().transit.contained_by,
         Some(container)
     );
     assert_eq!(
         owner.host_object(container).unwrap().contained_units(),
         vec![passenger]
     );
-    assert_eq!(owner.infrastructure.tunnel_network.heal_auto_exits, 0);
+    assert_eq!(owner.economy.infrastructure.tunnel_network.heal_auto_exits, 0);
     assert_eq!(
         owner
             .host_object(passenger)
             .unwrap()
-            .damage.bone_fx_damage
+            .condition.damage.bone_fx_damage
             .as_ref()
             .unwrap()
             .transitions,
@@ -223,14 +223,14 @@ fn garrison_heal_objects_true_has_no_source_or_auto_exit() {
 #[test]
 fn garrison_time_for_full_heal_without_heal_objects_does_not_heal() {
     let (mut owner, container, passenger) = world("GarrisonContain", "HealObjects = No");
-    owner.frame = 130;
+    owner.timing.frame = 130;
     owner.tick_heal_contain_and_tunnel().unwrap();
     let object = owner.host_object(passenger).unwrap();
-    assert_eq!(object.health.current, 20.0);
-    assert_eq!(object.last_damage_info_type, Some(DamageType::Bullet));
-    assert_eq!(object.damage.last_damage_source, Some(ObjectId(9999)));
-    assert_eq!(object.contained_by, Some(container));
-    assert!(object.damage.bone_fx_damage.as_ref().unwrap().transitions == 0);
+    assert_eq!(object.active_body_ledger.health.current, 20.0);
+    assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Bullet));
+    assert_eq!(object.condition.damage.last_damage_source, Some(ObjectId(9999)));
+    assert_eq!(object.transit.contained_by, Some(container));
+    assert!(object.condition.damage.bone_fx_damage.as_ref().unwrap().transitions == 0);
 }
 
 #[test]
@@ -247,42 +247,42 @@ fn each_tunnel_entrance_heals_shared_passenger_with_no_source() {
     );
     owner.tick_heal_contain_and_tunnel().unwrap();
     assert_healing(&owner, passenger, None, 20.0 + 2.0 * (100.0 / 30.0));
-    assert_eq!(owner.infrastructure.tunnel_network.heal_ticks, 2);
+    assert_eq!(owner.economy.infrastructure.tunnel_network.heal_ticks, 2);
     assert_eq!(
-        owner.host_object(passenger).unwrap().contained_by,
+        owner.host_object(passenger).unwrap().transit.contained_by,
         Some(container)
     );
-    assert_eq!(peer.host_object(passenger).unwrap().health.current, 20.0);
-    assert_eq!(peer.infrastructure.tunnel_network.heal_ticks, 0);
-    owner.frame = 130;
+    assert_eq!(peer.host_object(passenger).unwrap().active_body_ledger.health.current, 20.0);
+    assert_eq!(peer.economy.infrastructure.tunnel_network.heal_ticks, 0);
+    owner.timing.frame = 130;
     owner.tick_heal_contain_and_tunnel().unwrap();
     assert_healing(&owner, passenger, None, 100.0);
-    assert_eq!(owner.infrastructure.tunnel_network.heal_ticks, 4);
-    assert_eq!(owner.infrastructure.tunnel_network.heal_auto_exits, 0);
+    assert_eq!(owner.economy.infrastructure.tunnel_network.heal_ticks, 4);
+    assert_eq!(owner.economy.infrastructure.tunnel_network.heal_auto_exits, 0);
     assert_eq!(
         owner
             .host_object(passenger)
             .unwrap()
-            .damage.bone_fx_damage
+            .condition.damage.bone_fx_damage
             .as_ref()
             .unwrap()
             .transitions,
         1
     );
-    assert_eq!(peer.host_object(passenger).unwrap().health.current, 20.0);
+    assert_eq!(peer.host_object(passenger).unwrap().active_body_ledger.health.current, 20.0);
 }
 
 #[test]
 fn contained_duration_wraps_at_logic_frame_boundary() {
     let (mut owner, container, passenger) = world("GarrisonContain", "HealObjects = Yes");
     owner
-        .infrastructure.tunnel_network
+        .economy.infrastructure.tunnel_network
         .stamp_contained_by_frame(passenger, u32::MAX - 4);
-    owner.frame = 25; // elapsed = 30, not a saturating zero
+    owner.timing.frame = 25; // elapsed = 30, not a saturating zero
     owner.tick_heal_contain_and_tunnel().unwrap();
     assert_healing(&owner, passenger, None, 100.0);
     assert_eq!(
-        owner.host_object(passenger).unwrap().contained_by,
+        owner.host_object(passenger).unwrap().transit.contained_by,
         Some(container)
     );
 }
@@ -292,7 +292,7 @@ fn zero_duration_heal_contain_completes_on_first_pulse() {
     let (mut owner, container, passenger) = world_with_duration("HealContain", "", 0);
     owner.tick_heal_contain_and_tunnel().unwrap();
     assert_healing(&owner, passenger, Some(container), 100.0);
-    assert_eq!(owner.host_object(passenger).unwrap().contained_by, None);
+    assert_eq!(owner.host_object(passenger).unwrap().transit.contained_by, None);
     assert!(
         owner
             .host_object(container)
@@ -300,8 +300,8 @@ fn zero_duration_heal_contain_completes_on_first_pulse() {
             .contained_units()
             .is_empty()
     );
-    assert_eq!(owner.infrastructure.tunnel_network.contained_by_frame(passenger), None);
-    assert_eq!(owner.infrastructure.tunnel_network.heal_auto_exits, 1);
+    assert_eq!(owner.economy.infrastructure.tunnel_network.contained_by_frame(passenger), None);
+    assert_eq!(owner.economy.infrastructure.tunnel_network.heal_auto_exits, 1);
 }
 
 #[test]
@@ -320,24 +320,24 @@ fn tunnel_healing_continues_after_real_world_snapshot_restore() {
         .unwrap();
     let key = owner.host_object(first).unwrap().tunnel_system_key();
     assert_eq!(
-        restored.infrastructure.tunnel_network.contained_for_player(key),
+        restored.economy.infrastructure.tunnel_network.contained_for_player(key),
         vec![passenger]
     );
     assert_eq!(
-        restored.infrastructure.tunnel_network.contained_by_frame(passenger),
+        restored.economy.infrastructure.tunnel_network.contained_by_frame(passenger),
         Some(100)
     );
     assert!(restored.host_object(second).is_some());
     for receiving in [&mut owner, &mut restored] {
-        receiving.frame = 102;
+        receiving.timing.frame = 102;
         receiving.tick_heal_contain_and_tunnel().unwrap();
         assert_healing(receiving, passenger, None, 20.0 + 4.0 * (100.0 / 30.0));
         assert_eq!(
-            receiving.host_object(passenger).unwrap().contained_by,
+            receiving.host_object(passenger).unwrap().transit.contained_by,
             Some(first)
         );
         assert_eq!(
-            receiving.infrastructure.tunnel_network.contained_for_player(key),
+            receiving.economy.infrastructure.tunnel_network.contained_for_player(key),
             vec![passenger]
         );
     }
@@ -368,7 +368,7 @@ fn zero_duration_enabled_garrison_heals_fully_without_exit() {
     owner.tick_heal_contain_and_tunnel().unwrap();
     assert_healing(&owner, passenger, None, 100.0);
     assert_eq!(
-        owner.host_object(passenger).unwrap().contained_by,
+        owner.host_object(passenger).unwrap().transit.contained_by,
         Some(container)
     );
     assert_eq!(
@@ -376,15 +376,15 @@ fn zero_duration_enabled_garrison_heals_fully_without_exit() {
         vec![passenger]
     );
     assert_eq!(
-        owner.infrastructure.tunnel_network.contained_by_frame(passenger),
+        owner.economy.infrastructure.tunnel_network.contained_by_frame(passenger),
         Some(100)
     );
-    assert_eq!(owner.infrastructure.tunnel_network.heal_auto_exits, 0);
+    assert_eq!(owner.economy.infrastructure.tunnel_network.heal_auto_exits, 0);
     assert_eq!(
         owner
             .host_object(passenger)
             .unwrap()
-            .damage.bone_fx_damage
+            .condition.damage.bone_fx_damage
             .as_ref()
             .unwrap()
             .transitions,
@@ -428,11 +428,11 @@ fn heal_contain_admits_healing_in_passenger_insertion_order_not_object_id_order(
     );
     let object = owner.host_object_mut(second).unwrap();
     object.internal_change_health(-80.0);
-    object.indestructible = true;
+    object.active_body_ledger.indestructible = true;
     owner.set_fixture_object_contained_by(second, Some(container));
-    owner.infrastructure.tunnel_network.stamp_contained_by_frame(second, 100);
+    owner.economy.infrastructure.tunnel_network.stamp_contained_by_frame(second, 100);
     owner.feedback.health_events.drain_ordered();
-    owner.frame = 130;
+    owner.timing.frame = 130;
     owner.tick_heal_contain_and_tunnel().unwrap();
     let targets: Vec<_> = owner
         .feedback.health_events
@@ -451,11 +451,11 @@ fn heal_contain_admits_healing_in_passenger_insertion_order_not_object_id_order(
             .contained_units()
             .is_empty()
     );
-    assert_eq!(owner.infrastructure.tunnel_network.heal_auto_exits, 2);
+    assert_eq!(owner.economy.infrastructure.tunnel_network.heal_auto_exits, 2);
     for passenger in [second, first] {
         assert_healing(&owner, passenger, Some(container), 100.0);
-        assert_eq!(owner.host_object(passenger).unwrap().contained_by, None);
-        assert_eq!(owner.infrastructure.tunnel_network.contained_by_frame(passenger), None);
+        assert_eq!(owner.host_object(passenger).unwrap().transit.contained_by, None);
+        assert_eq!(owner.economy.infrastructure.tunnel_network.contained_by_frame(passenger), None);
     }
 }
 

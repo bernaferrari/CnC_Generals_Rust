@@ -9,14 +9,14 @@ fn continue_attack_range_chains_to_nearby_same_team_target() {
     let mut logic = GameLogic::new();
     {
         let mut tmpl = ThingTemplate::new("ContAtk");
-        tmpl.primary_weapon_name = Some("DozerMineDisarmingWeapon".into());
+        tmpl.weapons.primary_weapon_name = Some("DozerMineDisarmingWeapon".into());
         tmpl.add_kind_of(KindOf::Vehicle);
         tmpl.add_kind_of(KindOf::Attackable);
-        logic.templates.insert("ContAtk".into(), tmpl);
+        logic.definitions.templates.insert("ContAtk".into(), tmpl);
         let mut tm = ThingTemplate::new("ContMine");
         tm.add_kind_of(KindOf::Attackable);
-        tm.experience_value = 5.0;
-        logic.templates.insert("ContMine".into(), tm);
+        tm.veterancy.experience_value = 5.0;
+        logic.definitions.templates.insert("ContMine".into(), tm);
     }
     let atk = logic
         .create_object("ContAtk", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -42,19 +42,19 @@ fn continue_attack_range_chains_to_nearby_same_team_target() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -100.0;
-        o.target = Some(mine1);
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        o.targeting.target = Some(mine1);
         o.set_ai_state(
             AIState::Attacking,
-            logic.frame,
+            logic.timing.frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         o.set_status_attacking(true);
     }
     for id in [mine1, mine2, mine_far] {
         if let Some(o) = logic.objects.get_mut(&id) {
-            o.health.current = 1.0;
-            o.health.maximum = 1.0;
+            o.active_body_ledger.health.current = 1.0;
+            o.active_body_ledger.health.maximum = 1.0;
         }
     }
     // C++ PartitionManager::update runs every frame and fills cells; the
@@ -67,12 +67,12 @@ fn continue_attack_range_chains_to_nearby_same_team_target() {
     let _ = logic.mark_object_for_destruction(mine1, Some(Team::USA));
     // Force dead flag for is_alive filter.
     if let Some(o) = logic.objects.get_mut(&mine1) {
-        o.health.current = 0.0;
+        o.active_body_ledger.health.current = 0.0;
     }
 
     let next = logic.find_continue_attack_target(atk, mine1, pos, 100.0).map(|(id, _)| id);
     assert_eq!(next, Some(mine2), "the nearer mine comes next");
-    logic.objects.get_mut(&mine2).unwrap().health.current = 0.0;
+    logic.objects.get_mut(&mine2).unwrap().active_body_ledger.health.current = 0.0;
     assert!(logic.find_continue_attack_target(atk, mine2, glam::Vec3::new(40.0, 0.0, 0.0), 100.0).is_none(),
         "the far mine lies outside the follow-on range");
 }
@@ -101,13 +101,13 @@ fn fire_base_shell_scatters_vs_infantry() {
         );
         let infantry_position = logic.objects[&infantry].get_position();
         logic.objects.get_mut(&source).unwrap().set_max_shots_to_fire(1);
-        logic.logic_random.script_raw([first_draw; 16]);
+        logic.timing.logic_random.script_raw([first_draw; 16]);
         assert_eq!(
             logic.attack_fire_weapon_update(source, infantry, 10.0),
             crate::game_logic::AttackFireResult::Success
         );
         logic.drain_pending_projectiles_into_combat();
-        let shots = logic.combat_system.projectiles_snapshot();
+        let shots = logic.weapons.combat_system.projectiles_snapshot();
         assert_eq!(shots.len(), 1);
         assert_eq!(shots[0].projectile_object_name, "GenericTankShell");
         assert!(matches!(
@@ -148,19 +148,19 @@ fn tomahawk_missile_scatters_vs_infantry() {
         );
         let infantry_position = logic.objects[&infantry].get_position();
         logic.objects.get_mut(&source).unwrap().set_max_shots_to_fire(1);
-        logic.logic_random.script_raw([first_draw; 16]);
+        logic.timing.logic_random.script_raw([first_draw; 16]);
         assert_eq!(
             logic.attack_fire_weapon_update(source, infantry, 10.0),
             crate::game_logic::AttackFireResult::Continue,
             "retail PreAttackDelay = 250ms"
         );
-        logic.frame += 8;
+        logic.timing.frame += 8;
         assert_eq!(
             logic.attack_fire_weapon_update(source, infantry, 10.3),
             crate::game_logic::AttackFireResult::Success
         );
         logic.drain_pending_projectiles_into_combat();
-        let shots = logic.combat_system.projectiles_snapshot();
+        let shots = logic.weapons.combat_system.projectiles_snapshot();
         assert_eq!(shots.len(), 1);
         assert_eq!(shots[0].projectile_object_name, "TomahawkMissile");
         assert_eq!(shots[0].target_id, (!expect_scatter).then_some(infantry));
@@ -191,12 +191,12 @@ fn retail_patriot_infantry_scatter_only_drops_tracking_on_a_positive_roll() {
         };
         // The whole accepted-fire operation can also draw for other authored
         // phases. Keep the scatter inputs fixed in this flight test.
-        world.logic_random.script_raw([first_draw; 16]);
+        world.timing.logic_random.script_raw([first_draw; 16]);
         assert_eq!(
             world.attack_fire_weapon_update_with_effects(battery, infantry, 10.0, &mut effects),
             crate::game_logic::AttackFireResult::Success,
         );
-        let shots = world.combat_system.projectiles_snapshot();
+        let shots = world.weapons.combat_system.projectiles_snapshot();
         assert_eq!(shots.len(), 1);
         let missile = &shots[0];
         assert_eq!(missile.projectile_object_name, "PatriotMissile");
@@ -204,7 +204,7 @@ fn retail_patriot_infantry_scatter_only_drops_tracking_on_a_positive_roll() {
         assert_eq!(missile.target_id, (expected_offset == 0.0).then_some(infantry));
         let offset = missile.target_position - infantry_position;
         assert!((glam::Vec2::new(offset.x, offset.z).length() - expected_offset).abs() < 1e-4);
-        assert!(world.logic_random.script_remaining() <= 14);
+        assert!(world.timing.logic_random.script_remaining() <= 14);
     }
 }
 
@@ -232,13 +232,13 @@ fn fire_base_scatter_misses_infantry_residual() {
         );
         let target_pos = logic.objects[&target].get_position();
         logic.objects.get_mut(&source).unwrap().set_max_shots_to_fire(1);
-        logic.logic_random.script_raw([0x8000_0000; 16]);
+        logic.timing.logic_random.script_raw([0x8000_0000; 16]);
         assert_eq!(
             logic.attack_fire_weapon_update(source, target, 10.0),
             crate::game_logic::AttackFireResult::Success
         );
         logic.drain_pending_projectiles_into_combat();
-        let shot = logic.combat_system.projectiles_snapshot()[0];
+        let shot = logic.weapons.combat_system.projectiles_snapshot()[0];
         assert_eq!(shot.target_id, (!expect_scatter).then_some(target));
         let offset = shot.target_position - target_pos;
         let horizontal = glam::Vec2::new(offset.x, offset.z).length();
@@ -271,18 +271,18 @@ fn tomahawk_scatter_misses_infantry_residual() {
         );
         let target_pos = logic.objects[&target].get_position();
         logic.objects.get_mut(&source).unwrap().set_max_shots_to_fire(1);
-        logic.logic_random.script_raw([0x8000_0000; 16]);
+        logic.timing.logic_random.script_raw([0x8000_0000; 16]);
         assert_eq!(
             logic.attack_fire_weapon_update(source, target, 10.0),
             crate::game_logic::AttackFireResult::Continue
         );
-        logic.frame += 8;
+        logic.timing.frame += 8;
         assert_eq!(
             logic.attack_fire_weapon_update(source, target, 10.3),
             crate::game_logic::AttackFireResult::Success
         );
         logic.drain_pending_projectiles_into_combat();
-        let shot = logic.combat_system.projectiles_snapshot()[0];
+        let shot = logic.weapons.combat_system.projectiles_snapshot()[0];
         assert_eq!(shot.projectile_object_name, "TomahawkMissile");
         assert_eq!(shot.target_id, (!expect_scatter).then_some(target));
         let offset = shot.target_position - target_pos;
@@ -302,7 +302,7 @@ fn anthrax_scud_structure_uses_poison_armor() {
     let bldg = logic
         .create_object("TestBuilding", Team::USA, glam::Vec3::new(40.0, 0.0, 0.0))
         .expect("bldg");
-    let hp_before = logic.host_object(bldg).unwrap().health.current;
+    let hp_before = logic.host_object(bldg).unwrap().active_body_ledger.health.current;
     let impact = logic
         .objects
         .get(&bldg)
@@ -311,7 +311,7 @@ fn anthrax_scud_structure_uses_poison_armor() {
     let (hits, _) = logic.apply_scud_area_at(impact, None, Team::GLA, true).unwrap();
     let hp_after = logic
         .host_object(bldg)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     let dealt = hp_before - hp_after;
     assert!(hits > 0, "structure must be in scud toxin blast");
@@ -389,7 +389,7 @@ fn base_defense_fire_time_exactly_one_muzzle_per_shot_hq_2qedt_125() {
         .set_health(1000.0)
         .set_primary_weapon_name("Lazr_PatriotMissileWeapon");
     logic
-        .templates
+        .definitions.templates
         .insert("Lazr_AmericaPatriotBattery".to_string(), pat_tpl);
     ensure_test_tank_template(&mut logic);
     let pat = logic
@@ -397,8 +397,8 @@ fn base_defense_fire_time_exactly_one_muzzle_per_shot_hq_2qedt_125() {
         .expect("patriot");
     if let Some(p) = logic.host_object_mut(pat) {
         p.set_status_under_construction(false);
-        p.construction.percent = 100.0;
-        if let Some(w) = p.weapon.as_mut() {
+        p.work.construction.percent = 100.0;
+        if let Some(w) = p.armament.weapon.as_mut() {
             w.last_fire_time = -10.0;
         }
     }
@@ -412,7 +412,7 @@ fn base_defense_fire_time_exactly_one_muzzle_per_shot_hq_2qedt_125() {
             .filter(|e| e.source_object == Some(pat))
             .count()
     };
-    logic.frame = 30;
+    logic.timing.frame = 30;
     let mut fired = false;
     for _ in 0..30 {
         let before_fires = logic.base_defense_fires();
@@ -425,7 +425,7 @@ fn base_defense_fire_time_exactly_one_muzzle_per_shot_hq_2qedt_125() {
             fired = true;
             break;
         }
-        logic.frame = logic.frame.saturating_add(1);
+        logic.timing.frame = logic.timing.frame.saturating_add(1);
     }
     assert!(fired, "base defense must fire");
 }
@@ -487,7 +487,7 @@ fn fire_callback_transfer_attack_updates_machine_goal_same_frame() {
         } else {
             t.add_kind_of(KindOf::Vehicle);
         }
-        logic.templates.insert(name.into(), t);
+        logic.definitions.templates.insert(name.into(), t);
     }
     let atk = logic
         .create_object("XferAtk", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -505,10 +505,10 @@ fn fire_callback_transfer_attack_updates_machine_goal_same_frame() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
     }
     if let Some(o) = logic.objects.get_mut(&bldg) {
-        o.demise.create_object_die = Some(Box::new(HostCreateObjectDieData {
+        o.life.demise.create_object_die = Some(Box::new(HostCreateObjectDieData {
             ocl_name: "OCL_XferHole".into(),
             spawn_templates: vec!["XferHole".into()],
             transfer_previous_health: true,
@@ -525,11 +525,11 @@ fn fire_callback_transfer_attack_updates_machine_goal_same_frame() {
     let hole = logic
         .objects
         .registered_values()
-        .find(|o| o.template_name == "XferHole")
+        .find(|o| o.identity.template_name == "XferHole")
         .map(|o| o.id)
         .expect("CreateObjectDie hole spawned");
     let a = &logic.objects[&atk];
-    assert_eq!(a.target, Some(hole), "transferAttack retargets host");
+    assert_eq!(a.targeting.target, Some(hole), "transferAttack retargets host");
     assert_eq!(
         a.unit_ai_runtime.machine().goals.object,
         Some(hole),

@@ -81,9 +81,9 @@ impl<'a> CommandExecutor<'a> {
                 self.game_logic.host_object(unit_id).map(|unit| {
                     (
                         unit.is_alive(),
-                        unit.template_name.to_ascii_lowercase(),
+                        unit.identity.template_name.to_ascii_lowercase(),
                         unit.is_kind_of(KindOf::Infantry),
-                        unit.get_template().deploy_style_metadata.is_some(),
+                        unit.get_template().ai.deploy_style_metadata.is_some(),
                     )
                 })
             else {
@@ -163,11 +163,11 @@ impl<'a> CommandExecutor<'a> {
                     // C++ ActionManager::canDockAt: a collector docks at an
                     // object running a SupplyWarehouseDockUpdate (retail
                     // SupplyDock authors SUPPLY_SOURCE, not RESOURCE).
-                    target.thing().template.dock_kind
+                    target.thing().template.docking.dock_kind
                         == crate::game_logic::DockKind::SupplyWarehouse
                         || target.is_kind_of(KindOf::Harvestable)
                         || target.is_kind_of(KindOf::Resource)
-                        || target.object_type == crate::game_logic::ObjectType::Supply,
+                        || target.identity.object_type == crate::game_logic::ObjectType::Supply,
                 ),
                 None => return Ok(CommandResult::InvalidTarget),
             };
@@ -195,14 +195,14 @@ impl<'a> CommandExecutor<'a> {
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             let slots = self.game_logic.host_object(target_id).and_then(|dock| {
-                if dock.thing().template.dock_kind == crate::game_logic::DockKind::RailedTransport {
+                if dock.thing().template.docking.dock_kind == crate::game_logic::DockKind::RailedTransport {
                     self.game_logic.railed_dock_definition(target_id).map(|definition| definition.approach_positions)
                 } else {
                     Some(crate::game_logic::host_supply_gather::number_approach_positions_for_dock(
-                        &dock.template_name,
-                        dock.thing().template.dock_kind,
+                        &dock.identity.template_name,
+                        dock.thing().template.docking.dock_kind,
                         dock.is_kind_of(KindOf::RepairPad),
-                        dock.thing().template.dock_delete_when_empty,
+                        dock.thing().template.docking.dock_delete_when_empty,
                     ))
                 }
             });
@@ -273,7 +273,7 @@ impl<'a> CommandExecutor<'a> {
             }
             let team = unit.team;
             let pos = unit.get_position();
-            let n = unit.template_name.to_ascii_lowercase();
+            let n = unit.identity.template_name.to_ascii_lowercase();
             let is_collector = n.contains("supply")
                 || n.contains("harvester")
                 || n.contains("chinook")
@@ -294,7 +294,7 @@ impl<'a> CommandExecutor<'a> {
                     if obj.team != team || !obj.is_alive() || obj.status.under_construction {
                         return None;
                     }
-                    let on = obj.template_name.to_ascii_lowercase();
+                    let on = obj.identity.template_name.to_ascii_lowercase();
                     let is_sc = obj.is_kind_of(crate::game_logic::KindOf::SupplyCenter)
                         || obj.is_kind_of(crate::game_logic::KindOf::FSSupplyCenter)
                         || on.contains("supplycenter")
@@ -433,10 +433,10 @@ impl<'a> CommandExecutor<'a> {
             }
             if !is_mine_clearer(
                 unit.is_kind_of(crate::game_logic::KindOf::Worker),
-                &unit.template_name,
+                &unit.identity.template_name,
             ) && !unit.orders.is_dozer
-                && !unit.template_name.to_ascii_lowercase().contains("dozer")
-                && !unit.template_name.to_ascii_lowercase().contains("worker")
+                && !unit.identity.template_name.to_ascii_lowercase().contains("dozer")
+                && !unit.identity.template_name.to_ascii_lowercase().contains("worker")
             {
                 continue;
             }
@@ -455,7 +455,7 @@ impl<'a> CommandExecutor<'a> {
                 .host_objects()
                 .registered()
                 .filter_map(|(&id, obj)| {
-                    if !obj.is_alive() || obj.mine_data.is_none() || obj.team == team {
+                    if !obj.is_alive() || obj.effects.mine_data.is_none() || obj.team == team {
                         return None;
                     }
                     Some(
@@ -572,7 +572,7 @@ impl<'a> CommandExecutor<'a> {
         let team = player.team;
         let local_id = self.game_logic.local_player_id();
         let template_name = host_beacon_template_name(self.game_logic, player_id, team);
-        let max_beacons = self.game_logic.combat_rules.max_beacons_per_player;
+        let max_beacons = self.game_logic.rules.combat_rules.max_beacons_per_player;
         let existing = host_count_player_beacons(self.game_logic, player_id, template_name);
         if template_name.is_empty() || existing >= max_beacons {
             if local_id == Some(player_id) {
@@ -588,10 +588,10 @@ impl<'a> CommandExecutor<'a> {
 
         let template_name = template_name.to_owned();
         let pos = clamp_beacon_to_world(self.game_logic, location);
-        if self.game_logic.templates.get(&template_name).is_none() {
+        if self.game_logic.definitions.templates.get(&template_name).is_none() {
             let mut tpl = crate::game_logic::ThingTemplate::new(&template_name);
             tpl.set_health(1.0);
-            self.game_logic.templates.insert(template_name.clone(), tpl);
+            self.game_logic.definitions.templates.insert(template_name.clone(), tpl);
         }
         let Some(beacon_id) = self.game_logic.create_object_for_player_with_effects(
             &template_name,
@@ -608,8 +608,8 @@ impl<'a> CommandExecutor<'a> {
             live_beacon_set_caption(self.game_logic, beacon_id, text);
         }
         self.game_logic
-            .beacons.beacon_client
-            .created(beacon_id, self.game_logic.frame);
+            .mission.beacons.beacon_client
+            .created(beacon_id, self.game_logic.timing.frame);
 
         let allied_or_observer = match local_id {
             Some(local) => {
@@ -681,7 +681,7 @@ impl<'a> CommandExecutor<'a> {
                 }
                 let _ = self.game_logic
                     .destroy_object_with_effects(id, &mut self.ui);
-                self.game_logic.beacons.beacon_client.remove(id);
+                self.game_logic.mission.beacons.beacon_client.remove(id);
                 any = true;
             } else if local_id == Some(player_id) {
                 live_beacon_hide(self.game_logic, id, &mut self.ui);
@@ -785,7 +785,7 @@ fn clamp_beacon_to_world(logic: &GameLogic, location: Vec3) -> Vec3 {
 fn host_beacon_template_name(logic: &GameLogic, player_id: u32, team: Team) -> &str {
     if let Some(identity) = logic.player_template_identity(player_id) {
         return logic
-            .player_setup.player_template_definitions
+            .definitions.player_setup.player_template_definitions
             .as_ref()
             .and_then(|definitions| identity.resolve_in(definitions))
             .map(|template| template.get_beacon_template())
@@ -800,7 +800,7 @@ fn host_beacon_template_name(logic: &GameLogic, player_id: u32, team: Team) -> &
 }
 
 pub(super) fn host_max_beacons_per_player(logic: &GameLogic) -> i32 {
-    logic.combat_rules.max_beacons_per_player
+    logic.rules.combat_rules.max_beacons_per_player
 }
 
 pub fn host_object_is_beacon(logic: &GameLogic, id: ObjectId) -> bool {
@@ -838,11 +838,11 @@ pub(crate) fn host_beacon_template(
     if expected.is_empty() {
         return None;
     }
-    logic.templates.get(expected)
+    logic.definitions.templates.get(expected)
 }
 
 fn host_count_player_beacons(logic: &GameLogic, player_id: u32, template_name: &str) -> i32 {
-    let Some(beacon_template) = logic.templates.get(template_name) else {
+    let Some(beacon_template) = logic.definitions.templates.get(template_name) else {
         return 0;
     };
     logic
@@ -912,7 +912,7 @@ fn host_kill_player(
         .collect();
     logic.kill_player_for_victory_with_effects(player_id, effects)?;
     for id in ids {
-        logic.beacons.beacon_client.remove(id);
+        logic.mission.beacons.beacon_client.remove(id);
     }
     Ok(())
 }
@@ -931,29 +931,29 @@ fn live_beacon_hide(
     if let Some(pos) = pos {
         logic.remove_replay_beacon_at(pos);
     }
-    let smoke_id = logic.beacons.beacon_client.hide(id);
+    let smoke_id = logic.mission.beacons.beacon_client.hide(id);
     if let Some(smoke_id) = smoke_id {
         logic.combat_particles_mut().deactivate(smoke_id, effects);
     }
 }
 
 fn live_beacon_set_caption(logic: &mut GameLogic, id: ObjectId, text: &str) {
-    logic.beacons.beacon_client.set_caption(id, Some(text.to_owned()));
+    logic.mission.beacons.beacon_client.set_caption(id, Some(text.to_owned()));
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.name = text.to_string();
+        obj.identity.name = text.to_string();
     }
 }
 
 fn live_beacon_clear_caption(logic: &mut GameLogic, id: ObjectId) {
-    logic.beacons.beacon_client.set_caption(id, None);
+    logic.mission.beacons.beacon_client.set_caption(id, None);
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.name = obj.template_name.clone();
+        obj.identity.name = obj.identity.template_name.clone();
     }
 }
 
 /// C++ `BeaconClientUpdate::hideBeacon` state for this receiving match.
 pub fn host_beacon_is_hidden(logic: &GameLogic, id: ObjectId) -> bool {
-    logic.beacons.beacon_client.is_hidden(id)
+    logic.mission.beacons.beacon_client.is_hidden(id)
 }
 
 /// C++ hidden drawable has no world or minimap presence.
@@ -961,7 +961,7 @@ pub fn host_beacon_is_hidden(logic: &GameLogic, id: ObjectId) -> bool {
 pub fn host_beacon_position_is_hidden(logic: &GameLogic, pos: Vec3) -> bool {
     logic.host_objects().registered_values().any(|obj| {
         host_object_is_beacon(logic, obj.id)
-            && (host_beacon_is_hidden(logic, obj.id) || obj.appearance.drawable_hidden)
+            && (host_beacon_is_hidden(logic, obj.id) || obj.display.appearance.drawable_hidden)
             && beacon_positions_match(obj.get_position(), pos)
     })
 }
@@ -1000,7 +1000,7 @@ pub(crate) fn freeze_host_beacon_positions(logic: &GameLogic) -> (Vec<Vec3>, Vec
             continue;
         }
         has_living_beacons |= alive;
-        if host_beacon_is_hidden(logic, object.id) || object.appearance.drawable_hidden {
+        if host_beacon_is_hidden(logic, object.id) || object.display.appearance.drawable_hidden {
             if needs_hidden_positions {
                 hidden.push(object.get_position());
             }
@@ -1020,7 +1020,7 @@ pub(crate) fn freeze_host_beacon_positions(logic: &GameLogic) -> (Vec<Vec3>, Vec
 
 /// C++ Drawable::getCaptionText residual for live beacons.
 pub fn host_beacon_caption(logic: &GameLogic, id: ObjectId) -> Option<String> {
-    logic.beacons.beacon_client.caption(id).map(str::to_owned)
+    logic.mission.beacons.beacon_client.caption(id).map(str::to_owned)
 }
 
 /// C++ ControlBar.cpp update — count < MaxBeaconsPerPlayer.
@@ -1054,7 +1054,7 @@ pub fn tick_live_beacon_client_updates_with_effects(
         BeaconClientUpdateModuleData, resolve_beacon_smoke_template_with_lookup,
     };
 
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     let pulse_data = BeaconClientUpdateModuleData::default();
     let pulse_seconds = pulse_data.radar_pulse_duration as f32 / 30.0;
     let mut beacon_templates_stack: [Option<Option<&crate::game_logic::ThingTemplate>>; 16] =
@@ -1086,12 +1086,12 @@ pub fn tick_live_beacon_client_updates_with_effects(
             {
                 return None;
             }
-            let hidden = obj.appearance.drawable_hidden || host_beacon_is_hidden(logic, *id);
+            let hidden = obj.display.appearance.drawable_hidden || host_beacon_is_hidden(logic, *id);
             Some((*id, obj.get_position(), hidden, owner))
         })
         .collect();
     for (id, pos, hidden, owner) in beacons {
-        let smoke_missing = logic.beacons.beacon_client.smoke(id).is_none();
+        let smoke_missing = logic.mission.beacons.beacon_client.smoke(id).is_none();
         if smoke_missing {
             let rgb = logic
                 .get_player(owner)
@@ -1139,7 +1139,7 @@ pub fn tick_live_beacon_client_updates_with_effects(
                         }
                     }
                 }
-                logic.beacons.beacon_client.set_smoke(id, smoke_id);
+                logic.mission.beacons.beacon_client.set_smoke(id, smoke_id);
                 if hidden {
                     logic.combat_particles_mut().deactivate(smoke_id, effects);
                 }
@@ -1150,7 +1150,7 @@ pub fn tick_live_beacon_client_updates_with_effects(
         }
         let should_pulse =
             logic
-                .beacons.beacon_client
+                .mission.beacons.beacon_client
                 .pulse_due(id, frame, pulse_data.frames_between_radar_pulses);
         if should_pulse {
             logic.host_create_radar_event_for(
@@ -1164,19 +1164,19 @@ pub fn tick_live_beacon_client_updates_with_effects(
 
 impl GameLogic {
     pub(super) fn client_retaliation_mode_enabled(&self) -> bool {
-        self.world_services
+        self.services.world_services
             .common()
             .system
             .runtime_global_data
             .read()
-            .client_retaliation_mode_enabled
+            .controls.client_retaliation_mode_enabled
     }
 
     /// C++ `Player::update` (`Player.cpp:708-724`): once per second, if the
     /// local client Auto-Retaliate flag differs from the logical flag, post
     /// `MSG_ENABLE_RETALIATION_MODE` so `CommandExecutor` applies it.
     pub fn dispatch_tick(&mut self) {
-        if self.frame == 0 || self.frame % 30 != 0 {
+        if self.timing.frame == 0 || self.timing.frame % 30 != 0 {
             return;
         }
         let client_enabled = self.client_retaliation_mode_enabled();
@@ -1210,7 +1210,7 @@ pub fn host_rappeller_count(logic: &GameLogic, transport_id: ObjectId) -> usize 
     let Some(obj) = logic.host_object(transport_id) else {
         return 0;
     };
-    obj.occupants
+    obj.transit.occupants
         .iter()
         .copied()
         .filter(|&pid| {

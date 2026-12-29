@@ -75,12 +75,12 @@ impl Object {
     /// Receiving-session identity of the exact Team instance that owns this
     /// object. Unlike `team`, this distinguishes same-faction Team instances.
     pub fn team_instance_identity(&self) -> Option<u32> {
-        self.team_instance_id
+        self.identity.team_instance_id
     }
 
     /// Current model name for presentation, including a per-debris override.
     pub fn current_visual_model_name(&self) -> String {
-        self.appearance.debris_draw
+        self.display.appearance.debris_draw
             .as_ref()
             .map(|draw| draw.model_name.clone())
             .or_else(|| self.thing.template.model_name.clone())
@@ -92,22 +92,22 @@ impl Object {
         ObjectVisualInfo {
             position: self.get_position(),
             orientation: self.get_orientation(),
-            team_color: self.appearance.team_color,
-            selection_radius: self.selection_radius,
-            ground_height: self.surface.ground_height,
-            ground_height_from_terrain: self.surface.ground_height_from_terrain,
+            team_color: self.display.appearance.team_color,
+            selection_radius: self.display.selection_radius,
+            ground_height: self.motion.surface.ground_height,
+            ground_height_from_terrain: self.motion.surface.ground_height_from_terrain,
             is_selected: self.status.selected,
-            show_health_bar: self.appearance.show_health_bar && self.is_alive(),
+            show_health_bar: self.display.appearance.show_health_bar && self.is_alive(),
             health_percentage: self.get_health_percentage(),
             model_name: self
-                .appearance.debris_draw
+                .display.appearance.debris_draw
                 .as_ref()
                 .map(|draw| draw.model_name.clone())
                 .or_else(|| self.thing.template.model_name.clone()),
-            object_type: self.object_type,
+            object_type: self.identity.object_type,
             team: self.team,
             under_construction: self.status.under_construction,
-            construction_percent: self.construction.percent,
+            construction_percent: self.work.construction.percent,
         }
     }
 
@@ -119,7 +119,7 @@ impl Object {
         team_factory: &gamelogic::team::TeamFactoryHandle,
         force_attitude: bool,
     ) {
-        let name = self.team_instance_name.trim();
+        let name = self.identity.team_instance_name.trim();
         if name.is_empty() {
             return;
         }
@@ -193,14 +193,14 @@ impl Object {
         let changed = self.team != team;
         if changed {
             self.team = team;
-            self.appearance.team_color = team.get_color();
+            self.display.appearance.team_color = team.get_color();
             // A team-only transfer has no controlling-player provenance. Do
             // not leave the prior player's identity attached to a captured or
             // neutralized object.
             self.owner_player_id = None;
         } else {
             self.team = team;
-            self.appearance.team_color = team.get_color();
+            self.display.appearance.team_color = team.get_color();
         }
 
         self.apply_fake_building_terrain_decal();
@@ -268,7 +268,7 @@ impl Object {
         self.require_partition_owner(partition.as_deref());
         let changed = self.team != team || self.owner_player_id != owner_player_id;
         self.team = team;
-        self.appearance.team_color = team.get_color();
+        self.display.appearance.team_color = team.get_color();
         self.owner_player_id = owner_player_id;
         if changed {
             ownership_events.record(self.id, team, owner_player_id);
@@ -299,13 +299,13 @@ impl Object {
     /// label, then the template name. A label is translated by the caller's
     /// owning client (`ini_parser::display_label_text`).
     pub fn get_display_name(&self) -> String {
-        if !self.name.is_empty() {
-            return self.name.clone();
+        if !self.identity.name.is_empty() {
+            return self.identity.name.clone();
         }
         let tmpl_display = &self.thing.template.display_name;
-        if !tmpl_display.is_empty() && tmpl_display != &self.template_name {
+        if !tmpl_display.is_empty() && tmpl_display != &self.identity.template_name {
             return tmpl_display.clone();
         }
-        self.template_name.clone()
+        self.identity.template_name.clone()
     }
 }

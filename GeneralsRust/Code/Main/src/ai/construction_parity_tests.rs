@@ -17,7 +17,7 @@ fn automatic_power_override_preserves_priority_and_scaffold_rules() {
         if power {
             template.add_kind_of(KindOf::FSPower);
         }
-        logic.templates.insert(name.into(), template);
+        logic.definitions.templates.insert(name.into(), template);
     }
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
     ai.add_building("PriorityPlan", Vec3::new(100.0, 0.0, 100.0), 1);
@@ -185,7 +185,7 @@ fn actual_factory_energy_is_visible_to_hud_ai_and_radar_before_any_periodic_tick
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
     let mut ordinary = ThingTemplate::new("EnergyPriority");
     ordinary.add_kind_of(KindOf::Structure).set_cost(100, 0);
-    world.templates.insert("EnergyPriority".into(), ordinary);
+    world.definitions.templates.insert("EnergyPriority".into(), ordinary);
     // Seed the real receiving power template through a scaffold; its initial
     // UNDER_CONSTRUCTION membership must not contribute production.
     world
@@ -230,9 +230,9 @@ fn actual_factory_energy_is_visible_to_hud_ai_and_radar_before_any_periodic_tick
     let hud = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
     assert_eq!(
         (
-            hud.local_power,
-            hud.local_power_produced,
-            hud.local_power_consumed
+            hud.local.power,
+            hud.local.power_produced,
+            hud.local.power_consumed
         ),
         (10, 20, 10)
     );
@@ -527,7 +527,7 @@ fn prepare_scripted_external_energy_with_nested(
         Team::USA,
     );
     incoming.owner_player_id = Some(1);
-    incoming.team_instance_name = "ExternalEnergyTeam".into();
+    incoming.identity.team_instance_name = "ExternalEnergyTeam".into();
     incoming
 }
 #[test]
@@ -548,8 +548,8 @@ fn scripted_external_energy_birth_executes_actual_owned_team_actions_before_memb
         1
     );
     let actor = world.host_object(id).unwrap();
-    let team_id = actor.team_instance_id.unwrap();
-    assert_eq!(actor.team_instance_name, "ExternalEnergyTeam");
+    let team_id = actor.identity.team_instance_id.unwrap();
+    assert_eq!(actor.identity.team_instance_name, "ExternalEnergyTeam");
     assert_eq!(
         world
             .team_factory
@@ -625,7 +625,7 @@ fn failed_actual_team_script_retains_partial_script_team_owner_without_publishin
     let mut retry =
         crate::game_logic::Object::new(template, crate::game_logic::ObjectId(990), Team::USA);
     retry.owner_player_id = Some(1);
-    retry.team_instance_name = "ExternalEnergyTeam".into();
+    retry.identity.team_instance_name = "ExternalEnergyTeam".into();
     let retry_error = world.try_add_object(retry).unwrap_err();
     assert_eq!(retry_error.to_string(), error.to_string());
     assert_eq!(
@@ -694,7 +694,7 @@ fn scripted_external_energy_allows_real_nested_member_while_creation_is_running(
     let mut world = energy_admission_world();
     let incoming = prepare_scripted_external_energy_with_nested(&mut world, false, true);
     let id = world.try_add_object(incoming).unwrap();
-    let team_id = world.host_object(id).unwrap().team_instance_id.unwrap();
+    let team_id = world.host_object(id).unwrap().identity.team_instance_id.unwrap();
     let team = world
         .team_factory
         .lock()
@@ -735,7 +735,7 @@ fn incomplete_actual_team_creation_cannot_be_snapshotted_as_ready() {
     let mut world = energy_admission_world();
     let incoming = prepare_scripted_external_energy(&mut world, false);
     let id = world.try_add_object(incoming).unwrap();
-    let team_id = world.host_object(id).unwrap().team_instance_id.unwrap();
+    let team_id = world.host_object(id).unwrap().identity.team_instance_id.unwrap();
     let team = world
         .team_factory
         .lock()

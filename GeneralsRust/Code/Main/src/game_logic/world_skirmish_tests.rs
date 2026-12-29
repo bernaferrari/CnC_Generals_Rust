@@ -59,7 +59,7 @@ fn install_fixture_start_waypoints(logic: &mut GameLogic, starts: &[(u32, f32, f
             )
         })
         .collect();
-    logic.map_load.last_map_settings = Some(std::sync::Arc::new(
+    logic.scenario.map_load.last_map_settings = Some(std::sync::Arc::new(
         super::script_loader::InstalledMapSettings::new(metadata),
     ));
 }
@@ -130,11 +130,11 @@ fn skirmish_starter_adjusts_dozer_footprint_and_reserves_ground_goal() {
     assert!(!overlaps(dozer.get_position()));
     assert!(world.vehicle_dock_clear(id, dozer.get_position()));
     assert!(!world.at_clear_dozer_dock(id, requested, 14., dozer.get_position()));
-    assert_eq!(dozer.navigation.pathfind_goal_layer, PathfindLayerEnum::Ground as u8);
-    assert!(dozer.navigation.pathfind_goal_on_ground);
+    assert_eq!(dozer.motion.navigation.pathfind_goal_layer, PathfindLayerEnum::Ground as u8);
+    assert!(dozer.motion.navigation.pathfind_goal_on_ground);
     let placed = dozer.get_position();
     let cell = world.pathfinding_system.grid.world_to_grid(placed);
-    assert_eq!(dozer.navigation.pathfind_goal_cell, (cell.x, cell.y));
+    assert_eq!(dozer.motion.navigation.pathfind_goal_cell, (cell.x, cell.y));
     assert_eq!(world.pathfinding_ground_goal(cell), Some(id));
 
     // The first render snapshot must expose the adjusted pose immediately,
@@ -162,17 +162,17 @@ fn skirmish_starter_keeps_the_dozer_clear_of_a_rotated_yard_across_spawn_angles(
     };
     let mut yard = ThingTemplate::new("Yard");
     yard.add_kind_of(KindOf::Structure).set_health(1000.);
-    yard.geometry_info = shape;
-    world.templates.insert("Yard".into(), yard);
+    yard.geometry.geometry_info = shape;
+    world.definitions.templates.insert("Yard".into(), yard);
     let mut unit = ThingTemplate::new("Builder");
     unit.add_kind_of(KindOf::Vehicle).set_health(350.);
-    unit.geometry_info = HostGeometryInfo {
+    unit.geometry.geometry_info = HostGeometryInfo {
         major_radius: 17.,
         minor_radius: 10.,
         height: 15.,
         ..shape
     };
-    world.templates.insert("Builder".into(), unit);
+    world.definitions.templates.insert("Builder".into(), unit);
     let id = world.create_object("Yard", Team::China, center).unwrap();
     let yaw = -135_f32.to_radians();
     let (object, partition) = world.host_object_and_partition_mut(id).unwrap();
@@ -212,7 +212,7 @@ fn skirmish_starter_scores_once_in_the_receiving_world() {
     };
     let mut owner = make_world();
     let mut peer = make_world();
-    peer.frame = 20;
+    peer.timing.frame = 20;
 
     for world in [&mut owner, &mut peer] {
         let initial_cash = world.get_player(0).unwrap().resources.supplies;
@@ -341,15 +341,15 @@ fn spawn_skirmish_starting_units_has_no_fallback_and_preserves_non_selectable_te
     // fixture admission merges on top; strip Selectable and remove ChinaVehicleDozer
     // so this test specifically exercises spawn_skirmish_starting_units().
     logic
-        .templates
+        .definitions.templates
         .get_mut("AmericaVehicleDozer")
         .expect("fixture template")
         .kind_of
         .remove(&KindOf::Selectable);
-    logic.templates.remove("ChinaVehicleDozer");
+    logic.definitions.templates.remove("ChinaVehicleDozer");
     assert!(
         !logic
-            .templates
+            .definitions.templates
             .get("AmericaVehicleDozer")
             .expect("fixture template")
             .is_kind_of(KindOf::Selectable),
@@ -361,7 +361,7 @@ fn spawn_skirmish_starting_units_has_no_fallback_and_preserves_non_selectable_te
     let usa_dozer = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.team == Team::USA && o.template_name == "AmericaVehicleDozer")
+        .find(|o| o.team == Team::USA && o.identity.template_name == "AmericaVehicleDozer")
         .expect("USA StartingUnit0 should spawn");
     assert!(
         !usa_dozer.is_kind_of(KindOf::Selectable),
@@ -390,7 +390,7 @@ fn america_vehicle_dozer_is_retail_starting_builder() {
     logic.add_player(p0);
     logic.ensure_ai_faction_templates(Team::USA);
     {
-        let shroud = logic.world_services.shroud();
+        let shroud = logic.services.world_services.shroud();
         let mut shroud = shroud.lock().expect("receiving fixture shroud");
         shroud.clear_all();
         shroud.init_shroud_grid(512.0, 512.0);
@@ -407,8 +407,8 @@ fn america_vehicle_dozer_is_retail_starting_builder() {
         !logic.host_objects().registered_values().any(|o| {
             o.team == Team::USA
                 && o.is_alive()
-                && (o.template_name.eq_ignore_ascii_case("AmericaVehicleDozer")
-                    || o.template_name.eq_ignore_ascii_case("USA_Dozer"))
+                && (o.identity.template_name.eq_ignore_ascii_case("AmericaVehicleDozer")
+                    || o.identity.template_name.eq_ignore_ascii_case("USA_Dozer"))
         }),
         "fixture starts without a dozer (map-style)"
     );
@@ -438,8 +438,8 @@ fn america_vehicle_dozer_is_retail_starting_builder() {
         .add_kind_of(KindOf::Immobile)
         .set_health(1000.0)
         .set_cost(300, 0);
-    scaffold.always_visible = true;
-    logic.templates.insert(scaffold.name.clone(), scaffold);
+    scaffold.vision.always_visible = true;
+    logic.definitions.templates.insert(scaffold.name.clone(), scaffold);
     // Ordinary construction admission includes source SHROUD_REVEALED and
     // CLEAR_PATH. Drive the receiving vision phase before selecting an actual
     // legal pad; this fixture verifies constructor admission, not an arbitrary
@@ -487,10 +487,10 @@ fn america_vehicle_dozer_is_retail_starting_builder() {
     let site = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.template_name == "SpawnedBuilderScaffold")
+        .find(|o| o.identity.template_name == "SpawnedBuilderScaffold")
         .unwrap();
     assert!(site.status.under_construction);
-    assert_eq!(site.construction.builder_id, Some(builder));
+    assert_eq!(site.work.construction.builder_id, Some(builder));
 }
 
 #[test]
@@ -528,7 +528,7 @@ fn cached_player_start_waypoints_pairs_rally() {
             generals_sim::scripting::program::Coord3D::new(30.0, 40.0, 2.0),
         ),
     ];
-    logic.map_load.last_map_settings = Some(std::sync::Arc::new(
+    logic.scenario.map_load.last_map_settings = Some(std::sync::Arc::new(
         super::script_loader::InstalledMapSettings::new(meta),
     ));
     let starts = logic
@@ -574,7 +574,7 @@ fn spawn_skirmish_starting_units_uses_player_rally() {
             bi_directional: false,
         });
     logic
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .expect("receiving terrain")
@@ -590,7 +590,7 @@ fn spawn_skirmish_starting_units_uses_player_rally() {
             generals_sim::scripting::program::Coord3D::new(-120.0, 140.0, 12.0),
         ),
     ];
-    logic.map_load.last_map_settings = Some(std::sync::Arc::new(
+    logic.scenario.map_load.last_map_settings = Some(std::sync::Arc::new(
         super::script_loader::InstalledMapSettings::new(metadata),
     ));
     assert_eq!(
@@ -615,7 +615,7 @@ fn spawn_skirmish_starting_units_uses_player_rally() {
             path_label3: String::new(),
             bi_directional: false,
         });
-    peer.world_services
+    peer.services.world_services
         .terrain()
         .write()
         .expect("peer terrain")
@@ -641,7 +641,7 @@ fn spawn_skirmish_starting_units_uses_player_rally() {
     let radius = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.team == Team::USA && o.template_name == "AmericaCommandCenter")
+        .find(|o| o.team == Team::USA && o.identity.template_name == "AmericaCommandCenter")
         .expect("command center")
         .geometry_info()
         .bounding_circle_radius();
@@ -685,7 +685,7 @@ fn installed_map_freezes_first_256_nonempty_placement_names_in_order() {
             properties: Default::default(),
         });
     }
-    world.map_load.last_map_settings = Some(Arc::new(InstalledMapSettings::new(metadata)));
+    world.scenario.map_load.last_map_settings = Some(Arc::new(InstalledMapSettings::new(metadata)));
     let frozen = world.prewarm_template_names();
     assert!(Arc::ptr_eq(&frozen, &world.prewarm_template_names()));
     assert_eq!(frozen.len(), 256);
@@ -702,7 +702,7 @@ fn frozen_road_spans_survive_world_reset_without_reappearing_in_new_frames() {
     use std::sync::Arc;
 
     let mut world = GameLogic::new();
-    world.terrain_visuals.runtime_road_segments = vec![PresentationRoadSegment {
+    world.view.terrain_visuals.runtime_road_segments = vec![PresentationRoadSegment {
         template_name: "RoadA".into(),
         from: [9.0, 4.0, 2.0],
         to: [20.0, 4.0, 5.0],

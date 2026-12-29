@@ -82,19 +82,19 @@ fn side<'a>(sides: &'a SidesList, name: &str) -> &'a Dict {
 fn lobby_slot_admission_calibration() {
     isolated("lobby_slot_admission_calibration", || {
         let world = configured(3);
-        assert_eq!(world.players.len(), 3);
+        assert_eq!(world.roster.players.len(), 3);
         assert!(
             world
-                .players
+                .roster.players
                 .values()
                 .any(|player| player.name == "ReplayObserver")
         );
-        assert!(world.players.contains_key(&0));
-        assert!(world.players.contains_key(&3));
-        assert!(!world.players.contains_key(&1));
-        assert_eq!(world.players[&0].name, "Player");
-        assert_eq!(world.players[&3].name, "GLA AI");
-        assert_eq!(world.players[&3].start_position, 1);
+        assert!(world.roster.players.contains_key(&0));
+        assert!(world.roster.players.contains_key(&3));
+        assert!(!world.roster.players.contains_key(&1));
+        assert_eq!(world.roster.players[&0].name, "Player");
+        assert_eq!(world.roster.players[&3].name, "GLA AI");
+        assert_eq!(world.roster.players[&3].start_position, 1);
     });
 }
 
@@ -104,9 +104,9 @@ fn typed_lobby_admission_retains_exact_script_names_without_display_rename() {
         "typed_lobby_admission_retains_exact_script_names_without_display_rename",
         || {
             let world = configured(3);
-            assert_eq!(world.players[&0].map_side.map_player_name, "player0");
-            assert_eq!(world.players[&3].map_side.map_player_name, "player3");
-            let clone = world.players[&3].clone();
+            assert_eq!(world.roster.players[&0].map_side.map_player_name, "player0");
+            assert_eq!(world.roster.players[&3].map_side.map_player_name, "player3");
+            let clone = world.roster.players[&3].clone();
             assert_eq!(clone.map_side.map_player_name, "player3");
             assert_eq!(clone.name, "GLA AI");
             assert_eq!(clone.start_position, 1);
@@ -141,7 +141,7 @@ fn prepared_skirmish_player_events_use_the_receiving_sparse_slot() {
             script.action = Some(Box::new(action));
             let mut list = ScriptList::new();
             list.append_script(Box::new(script));
-            let engine = ScriptEngine::new_with_services(&world.world_services).unwrap();
+            let engine = ScriptEngine::new_with_services(&world.services.world_services).unwrap();
             engine.set_counter("Observed", 0).unwrap();
             engine.set_script_list_for_player(3, Some(Box::new(list))).unwrap();
             engine
@@ -149,11 +149,11 @@ fn prepared_skirmish_player_events_use_the_receiving_sparse_slot() {
 
         let mut first = configured(3);
         let mut peer = configured(3);
-        first.player_setup.prepared_map_sides = prepared(&first);
-        peer.player_setup.prepared_map_sides = prepared(&peer);
-        assert_eq!(first.match_rules.game_mode, GameMode::Skirmish);
-        assert_eq!(first.players[&3].script_identity(), Some("player3"));
-        assert_eq!(peer.players[&3].script_identity(), Some("player3"));
+        first.definitions.player_setup.prepared_map_sides = prepared(&first);
+        peer.definitions.player_setup.prepared_map_sides = prepared(&peer);
+        assert_eq!(first.rules.match_rules.game_mode, GameMode::Skirmish);
+        assert_eq!(first.roster.players[&3].script_identity(), Some("player3"));
+        assert_eq!(peer.roster.players[&3].script_identity(), Some("player3"));
         let first_engine = engine(&first);
         let peer_engine = engine(&peer);
         first_engine.notify_of_completed_special_power(3, EVENT, 42);
@@ -234,7 +234,7 @@ fn sparse_slot_alliance_tokens_use_authored_slot_names() {
                 side(&sides, "player3").get_ascii_string(key_player_enemies()),
                 "player0"
             );
-            world.players.get_mut(&3).unwrap().alliance_team = 0;
+            world.roster.players.get_mut(&3).unwrap().alliance_team = 0;
             let allies = prepared(&world);
             assert_eq!(
                 side(&allies, "player0").get_ascii_string(key_player_allies()),
@@ -257,7 +257,7 @@ fn side_authoring_preserves_unresolved_start_position_and_observer_name() {
         "side_authoring_preserves_unresolved_start_position_and_observer_name",
         || {
             let mut world = configured(3);
-            world.players.get_mut(&0).unwrap().start_position = -1;
+            world.roster.players.get_mut(&0).unwrap().start_position = -1;
             let mut neutral = Player::new(77, Team::Neutral, "", false);
             let mut neutral_dict = Dict::new();
             neutral_dict.set_ascii_string(key_player_name(), "");
@@ -311,7 +311,7 @@ fn admitted_names_survive_other_world_construction_reset_and_restart() {
         || {
             let mut first = configured(3);
             let mut foreign = configured(7);
-            assert_eq!(first.players[&0].id, foreign.players[&0].id);
+            assert_eq!(first.roster.players[&0].id, foreign.roster.players[&0].id);
             assert_eq!(
                 side(&prepared(&first), "player3").get_ascii_string(key_player_name()),
                 "player3"
@@ -319,14 +319,14 @@ fn admitted_names_survive_other_world_construction_reset_and_restart() {
             foreign.reset();
             drop(foreign);
             drop(GameLogic::new());
-            assert_eq!(first.players[&3].map_side.map_player_name, "player3");
+            assert_eq!(first.roster.players[&3].map_side.map_player_name, "player3");
             first.reset();
-            assert!(first.players.is_empty());
+            assert!(first.roster.players.is_empty());
             let mut config = golden_skirmish_config("OwnedSlotAdmission.map");
             config.slots[1].slot_index = 3;
             let config = crate::skirmish_config::lobby_definition_tests::slot_config(&first, &config);
             apply_skirmish_config(&mut first, &config).unwrap();
-            assert_eq!(first.players[&3].map_side.map_player_name, "player3");
+            assert_eq!(first.roster.players[&3].map_side.map_player_name, "player3");
         },
     );
 }

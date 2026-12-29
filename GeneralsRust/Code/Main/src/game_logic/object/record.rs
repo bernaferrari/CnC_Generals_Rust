@@ -6,10 +6,10 @@ impl Object {
     #[inline]
     pub fn weapon_discharge_marker(&self) -> WeaponDischargeMarker {
         WeaponDischargeMarker {
-            sequence: self.discharge.last_weapon_discharge_sequence,
-            weapon_slot: self.discharge.last_weapon_discharge_slot,
-            fired_barrel: self.discharge.last_weapon_discharge_barrel,
-            logic_frame: self.discharge.last_weapon_discharge_frame,
+            sequence: self.armament.discharge.last_weapon_discharge_sequence,
+            weapon_slot: self.armament.discharge.last_weapon_discharge_slot,
+            fired_barrel: self.armament.discharge.last_weapon_discharge_barrel,
+            logic_frame: self.armament.discharge.last_weapon_discharge_frame,
         }
     }
 
@@ -24,16 +24,16 @@ impl Object {
         logic_frame: u32,
     ) -> bool {
         if sequence == 0 || weapon_slot >= 3 {
-            self.discharge.last_weapon_discharge_sequence = 0;
-            self.discharge.last_weapon_discharge_slot = 0;
-            self.discharge.last_weapon_discharge_barrel = 0;
-            self.discharge.last_weapon_discharge_frame = 0;
+            self.armament.discharge.last_weapon_discharge_sequence = 0;
+            self.armament.discharge.last_weapon_discharge_slot = 0;
+            self.armament.discharge.last_weapon_discharge_barrel = 0;
+            self.armament.discharge.last_weapon_discharge_frame = 0;
             return false;
         }
-        self.discharge.last_weapon_discharge_sequence = sequence;
-        self.discharge.last_weapon_discharge_slot = weapon_slot;
-        self.discharge.last_weapon_discharge_barrel = fired_barrel;
-        self.discharge.last_weapon_discharge_frame = logic_frame;
+        self.armament.discharge.last_weapon_discharge_sequence = sequence;
+        self.armament.discharge.last_weapon_discharge_slot = weapon_slot;
+        self.armament.discharge.last_weapon_discharge_barrel = fired_barrel;
+        self.armament.discharge.last_weapon_discharge_frame = logic_frame;
         true
     }
 
@@ -48,13 +48,13 @@ impl Object {
     }
 
     pub fn set_ground_height_residual(&mut self, height: f32, from_terrain: bool) {
-        let changed = (self.surface.ground_height - height).abs() > f32::EPSILON
-            || self.surface.ground_height_from_terrain != from_terrain;
+        let changed = (self.motion.surface.ground_height - height).abs() > f32::EPSILON
+            || self.motion.surface.ground_height_from_terrain != from_terrain;
         if !changed {
             return;
         }
-        self.surface.ground_height = height;
-        self.surface.ground_height_from_terrain = from_terrain;
+        self.motion.surface.ground_height = height;
+        self.motion.surface.ground_height_from_terrain = from_terrain;
     }
 
     /// Compact KindOf bits in the historical presentation order.
@@ -70,17 +70,17 @@ impl Object {
         // Clear then set like C++ clearAndSetModelConditionFlags.
         self.model_condition_bits &= !(1u128 << MC_BIT_FRONTCRUSHED);
         self.model_condition_bits &= !(1u128 << MC_BIT_BACKCRUSHED);
-        if self.front_crushed {
+        if self.active_body_ledger.front_crushed {
             self.model_condition_bits |= 1u128 << MC_BIT_FRONTCRUSHED;
         }
-        if self.back_crushed {
+        if self.active_body_ledger.back_crushed {
             self.model_condition_bits |= 1u128 << MC_BIT_BACKCRUSHED;
         }
     }
 
     pub fn set_formation(&mut self, formation_id: u32, formation_offset: glam::Vec2) {
-        self.navigation.formation_id = formation_id;
-        self.navigation.formation_offset = formation_offset;
+        self.motion.navigation.formation_id = formation_id;
+        self.motion.navigation.formation_offset = formation_offset;
     }
 
     pub fn begin_cheer(
@@ -91,7 +91,7 @@ impl Object {
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) {
         self.set_ai_state(AIState::SpecialAbility, frame, audio);
-        self.appearance.cheer_timer = duration_secs.max(0.0);
+        self.display.appearance.cheer_timer = duration_secs.max(0.0);
         if let Some(bit) = cheer_bit {
             if bit < 128 {
                 self.model_condition_bits |= 1u128 << bit;
@@ -100,8 +100,8 @@ impl Object {
     }
 
     pub fn set_selection_radius(&mut self, selection_radius: f32) {
-        if (self.selection_radius - selection_radius).abs() > f32::EPSILON {
-            self.selection_radius = selection_radius;
+        if (self.display.selection_radius - selection_radius).abs() > f32::EPSILON {
+            self.display.selection_radius = selection_radius;
         }
     }
 
@@ -112,8 +112,8 @@ impl Object {
     }
 
     pub fn set_overcharge_enabled(&mut self, enabled: bool) {
-        if self.production.overcharge_enabled != enabled {
-            self.production.overcharge_enabled = enabled;
+        if self.work.production.overcharge_enabled != enabled {
+            self.work.production.overcharge_enabled = enabled;
         }
     }
 
@@ -123,8 +123,8 @@ impl Object {
         loc: Vec3,
         power: Option<crate::command_system::SpecialPowerType>,
     ) {
-        self.special_powers.override_destination = Some(loc);
-        self.special_powers.override_type = power;
+        self.abilities.special_powers.override_destination = Some(loc);
+        self.abilities.special_powers.override_type = power;
     }
 
     /// C++ AICMD_GO_PRONE residual — infantry hit the dirt briefly.
@@ -135,8 +135,8 @@ impl Object {
     ) {
         // C++ AIUpdateInterface::privateGoProne only forwards the damage to
         // ProneUpdate::goProne; the AI state and order remain untouched.
-        self.appearance.prone_timer = duration_secs.max(0.1);
-        if let Some(pu) = self.collapse.prone_update.as_mut() {
+        self.display.appearance.prone_timer = duration_secs.max(0.1);
+        if let Some(pu) = self.display.collapse.prone_update.as_mut() {
             // Approximate seconds → frames at 30 Hz for module residual.
             let frames = (duration_secs.max(0.1) * 30.0).round() as i32;
             let was = pu.prone_frames > 0;
@@ -180,30 +180,30 @@ impl Object {
         if self.status.destroyed || self.is_inactive_body() {
             return;
         }
-        let before = self.health.current;
+        let before = self.active_body_ledger.health.current;
         if amount <= 0.0 || !amount.is_finite() {
             return;
         }
-        let cap = if self.health.maximum > 0.0 {
-            self.health.maximum
+        let cap = if self.active_body_ledger.health.maximum > 0.0 {
+            self.active_body_ledger.health.maximum
         } else {
-            self.max_health
+            self.active_body_ledger.max_health
         };
         let projected = (before + amount).min(cap);
         if projected <= before {
             if projected == before {
-                self.previous_health = before;
+                self.active_body_ledger.previous_health = before;
             }
             return;
         }
         // C++ ActiveBody::attemptHealing -> internalChangeHealth commits the
         // body before subsequent callbacks/readers. Shadow admission observes
         // this completed write; it must not decide when the owner sees healing.
-        if self.health.maximum <= 0.0 && cap > 0.0 {
-            self.health.maximum = cap;
+        if self.active_body_ledger.health.maximum <= 0.0 && cap > 0.0 {
+            self.active_body_ledger.health.maximum = cap;
         }
         let old_body_state = self.internal_change_health(projected - before);
-        health_events.record_applied_heal(self.id, self.health.current);
+        health_events.record_applied_heal(self.id, self.active_body_ledger.health.current);
         // CPP onHealing callbacks run after ordinary Body math/flags.
         self.clear_poisoned_on_healing();
         self.react_to_body_damage_state_change(old_body_state, source, frame);

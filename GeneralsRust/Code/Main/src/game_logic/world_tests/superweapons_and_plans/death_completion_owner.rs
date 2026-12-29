@@ -29,7 +29,7 @@ fn fixture(kind: DeathKind, start: bool) -> (GameLogic, ObjectId) {
     template
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable);
-    logic.templates.insert(name.to_string(), template);
+    logic.definitions.templates.insert(name.to_string(), template);
     let id = logic
         .create_object(name, Team::USA, Vec3::new(0.0, 10.0, 0.0))
         .unwrap();
@@ -125,7 +125,7 @@ fn finish_owner(logic: &mut GameLogic, id: ObjectId) {
             );
             return;
         };
-        assert_eq!(object.health.current, 100.0);
+        assert_eq!(object.active_body_ledger.health.current, 100.0);
         assert!(
             !object.status.on_die_started,
             "finishing a directly begun timer must not re-enter onDie"
@@ -141,7 +141,7 @@ fn finish_owner(logic: &mut GameLogic, id: ObjectId) {
 fn assert_live(logic: &GameLogic, id: ObjectId, why: &str) {
     let object = logic.host_object(id).expect(why);
     assert!(object.is_alive(), "{why}");
-    assert_eq!(object.health.current, 100.0);
+    assert_eq!(object.active_body_ledger.health.current, 100.0);
     assert!(!object.status.on_die_started);
     assert!(logic.objects_to_destroy.iter().all(|event| event.id != id));
 }
@@ -217,13 +217,13 @@ fn owner_boundary(kind: DeathKind) {
 
 fn timer_capsule(logic: &GameLogic, id: ObjectId) -> serde_json::Value {
     let object = logic.host_object(id).expect("installed timer owner");
-    assert_eq!(object.health.current, 100.0);
+    assert_eq!(object.active_body_ledger.health.current, 100.0);
     assert!(!object.status.on_die_started);
     assert!(logic.objects_to_destroy.iter().all(|event| event.id != id));
     serde_json::json!({
-        "slow": object.slow_death,
-        "jet": object.demise.jet_slow_death,
-        "helicopter": object.demise.helicopter_slow_death,
+        "slow": object.life.slow_death,
+        "jet": object.life.demise.jet_slow_death,
+        "helicopter": object.life.demise.helicopter_slow_death,
         "effectively_dead": object.status.effectively_dead,
         "destroyed": object.status.destroyed,
         "position": object.get_position().to_array(),

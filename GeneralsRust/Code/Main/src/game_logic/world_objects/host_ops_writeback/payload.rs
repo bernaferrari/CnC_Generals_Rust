@@ -15,26 +15,26 @@ impl Object {
         let parachuting = matches!(kind, ParadropParachute);
         let step = match kind {
             DaisyCutter { moab_template } => {
-                self.payload.daisy_cutter_bomb = true;
+                self.effects.payload.daisy_cutter_bomb = true;
                 if let Some(name) = moab_template {
-                    self.template_name = name;
+                    self.identity.template_name = name;
                 }
                 Vec3::NEG_Y * 16.
             }
             AnthraxBomb => {
-                self.payload.anthrax_bomb_payload = true;
+                self.effects.payload.anthrax_bomb_payload = true;
                 carrier_step.with_y(-14.)
             }
             ClusterMinesBomb => {
-                self.payload.cluster_mines_bomb = true;
+                self.effects.payload.cluster_mines_bomb = true;
                 carrier_step.with_y(-14.)
             }
             EmpPulseBomb => {
-                self.payload.emp_pulse_bomb = true;
+                self.effects.payload.emp_pulse_bomb = true;
                 Vec3::NEG_Y * 14.
             }
             A10StrikeMissile => {
-                self.payload.a10_strike_missile = true;
+                self.effects.payload.a10_strike_missile = true;
                 crate::game_logic::host_a10_strike_drop_log::a10_missile_fire_velocity(
                     self.get_position(),
                     target,
@@ -47,15 +47,15 @@ impl Object {
                 return;
             }
             CarpetBomb => {
-                self.payload.carpet_bomb_payload = true;
+                self.effects.payload.carpet_bomb_payload = true;
                 Vec3::NEG_Y * 15.
             }
             LeafletContainer => {
-                self.payload.leaflet_container = true;
+                self.effects.payload.leaflet_container = true;
                 Vec3::NEG_Y * 12.
             }
             ParadropParachute => {
-                self.payload.paradrop_parachute = true;
+                self.effects.payload.paradrop_parachute = true;
                 Vec3::NEG_Y * 8.
             }
         };
@@ -67,7 +67,7 @@ impl Object {
     }
 
     pub(in crate::game_logic) fn release_artillery_shell(&mut self) {
-        self.payload.artillery_barrage_shell = true;
+        self.effects.payload.artillery_barrage_shell = true;
         self.set_velocity_per_tick(Vec3::NEG_Y * 18.);
     }
 }
@@ -96,7 +96,7 @@ mod tests {
             o.release_payload(kind, Vec3::ZERO, carrier);
             assert_eq!(o.physical_velocity(), expected * LOGIC_FRAMES_PER_SECOND);
             assert_eq!(o.velocity_per_tick(), expected);
-            assert_eq!(o.payload.paradrop_parachute, chute);
+            assert_eq!(o.effects.payload.paradrop_parachute, chute);
             assert_eq!(o.status.airborne_target, chute);
         }
     }

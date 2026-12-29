@@ -14,7 +14,7 @@ impl GameLogic {
         change_world_membership(
             &mut self.objects,
             &mut self.partition_manager,
-            &mut self.ai_groups,
+            &mut self.roster.ai_groups,
             &mut self.pathfinding_system,
             id,
             add,
@@ -33,7 +33,7 @@ impl GameLogic {
         change_world_membership(
             &mut self.objects,
             &mut self.partition_manager,
-            &mut self.ai_groups,
+            &mut self.roster.ai_groups,
             &mut self.pathfinding_system,
             id,
             add,
@@ -43,11 +43,11 @@ impl GameLogic {
                 #[cfg(feature = "game_client")]
                 _effects.cap_owned_drawable_tracks(
                     _actor,
-                    self.world_services.terrain().as_ref(),
+                    self.services.world_services.terrain().as_ref(),
                     || {
                         Self::live_draw_playback_identity_in_world(
-                            &self.live_draw_playback_world,
-                            self.visual_world_epoch,
+                            &self.view.live_draw_playback_world,
+                            self.view.visual_world_epoch,
                             _actor,
                         )
                     },
@@ -61,7 +61,7 @@ impl GameLogic {
         change_world_membership(
             &mut self.objects,
             &mut self.partition_manager,
-            &mut self.ai_groups,
+            &mut self.roster.ai_groups,
             &mut self.pathfinding_system,
             id,
             false,
@@ -81,7 +81,7 @@ impl GameLogic {
         Self::set_owned_containment_in_parts_observed(
             &mut self.objects,
             &mut self.partition_manager,
-            &mut self.ai_groups,
+            &mut self.roster.ai_groups,
             &mut self.pathfinding_system,
             id,
             Some(container),
@@ -90,11 +90,11 @@ impl GameLogic {
                 #[cfg(feature = "game_client")]
                 _effects.cap_owned_drawable_tracks(
                     _actor,
-                    self.world_services.terrain().as_ref(),
+                    self.services.world_services.terrain().as_ref(),
                     || {
                         Self::live_draw_playback_identity_in_world(
-                            &self.live_draw_playback_world,
-                            self.visual_world_epoch,
+                            &self.view.live_draw_playback_world,
+                            self.view.visual_world_epoch,
                             _actor,
                         )
                     },
@@ -135,10 +135,10 @@ impl GameLogic {
             .get(&id)
             .expect("receiving containment actor remains installed");
         actor.require_partition_owner(Some(partition));
-        let was_enclosed = actor.contained_by.is_some() && actor.status.masked;
+        let was_enclosed = actor.transit.contained_by.is_some() && actor.status.masked;
         // OpenContain::addToContain ignores an already-contained rider. Avoid
         // replaying the world-removal and leaveGroup phase for the same link.
-        let is_new_container = actor.contained_by != container;
+        let is_new_container = actor.transit.contained_by != container;
         if container.is_some() && enclosing && is_new_container {
             change_world_membership(
                 objects,
@@ -197,13 +197,13 @@ fn change_world_membership(
         } else {
             // OpenContain::addOrRemoveObjFromWorld leaves each visited actor's
             // group before removing its partition and hiding its drawable.
-            ai_groups.remove_if_birth(id, &Arc::downgrade(&actor.visual_draw_identity_token));
+            ai_groups.remove_if_birth(id, &Arc::downgrade(&actor.display.visual_draw_identity_token));
             partition.unregister_object(id.0);
         }
-        let was_hidden = actor.appearance.drawable_hidden;
+        let was_hidden = actor.display.appearance.drawable_hidden;
         actor.set_drawable_hidden(!add);
         // Drawable::setDrawableHidden dispatches its effective flag on a raw state change.
-        if was_hidden != actor.appearance.drawable_hidden && actor.drawable_is_effectively_hidden() {
+        if was_hidden != actor.display.appearance.drawable_hidden && actor.drawable_is_effectively_hidden() {
             on_effective_hide(actor);
         }
         // OpenContain removes the rider from the pathfinder after hiding it.
@@ -213,7 +213,7 @@ fn change_world_membership(
             && !actor.is_kind_of(KindOf::Projectile)
             && !actor.is_kind_of(KindOf::BridgeTower)
             && !actor.is_kind_of(KindOf::BlastCrater)
-            && !(actor.get_template().fence_width > 0.0 && !actor.is_kind_of(KindOf::DefensiveWall))
+            && !(actor.get_template().geometry.fence_width > 0.0 && !actor.is_kind_of(KindOf::DefensiveWall))
             && !actor.is_kind_of(KindOf::Immobile)
             && actor.has_ai_update_interface()
         {
@@ -222,18 +222,18 @@ fn change_world_membership(
                 pathfinding.grid.clear_path_position_square(
                     id.0,
                     radius,
-                    actor.navigation.pathfind_cur_cell,
-                    actor.pathfind_layer,
+                    actor.motion.navigation.pathfind_cur_cell,
+                    actor.motion.pathfind_layer,
                 );
-                actor.navigation.pathfind_cur_cell = (-1, -1);
+                actor.motion.navigation.pathfind_cur_cell = (-1, -1);
             }
             pathfinding.grid.clear_path_goal_square(
                 id.0,
                 radius,
-                actor.navigation.pathfind_goal_cell,
-                actor.navigation.pathfind_goal_layer,
+                actor.motion.navigation.pathfind_goal_cell,
+                actor.motion.navigation.pathfind_goal_layer,
             );
-            actor.navigation.pathfind_goal_cell = (-1, -1);
+            actor.motion.navigation.pathfind_goal_cell = (-1, -1);
         }
     }
     if !recurse {

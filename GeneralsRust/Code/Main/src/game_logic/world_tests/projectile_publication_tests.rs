@@ -9,7 +9,7 @@ const STEP: f32 = 1.0 / 30.0;
 
 fn seed_homing_projectile(world: &mut GameLogic, origin: Vec3, damage: f32) -> ObjectId {
     let target = origin + Vec3::X * 90.0;
-    let id = world.combat_system.fire_projectile(
+    let id = world.weapons.combat_system.fire_projectile(
         origin,
         target,
         &Weapon {
@@ -21,7 +21,7 @@ fn seed_homing_projectile(world: &mut GameLogic, origin: Vec3, damage: f32) -> O
         Some(ObjectId(8)),
         200.0,
     );
-    let shot = world.combat_system.projectile_mut(id).unwrap();
+    let shot = world.weapons.combat_system.projectile_mut(id).unwrap();
     shot.velocity = Vec3::X * 5.0;
     shot.lifetime = 0.5;
     shot.max_lifetime = 3.0;
@@ -30,7 +30,7 @@ fn seed_homing_projectile(world: &mut GameLogic, origin: Vec3, damage: f32) -> O
 }
 
 fn projectile_row(frame: &PresentationFrame, id: ObjectId) -> &PresentationProjectile {
-    frame.projectiles.iter().find(|row| row.id == id).unwrap()
+    frame.effects.projectiles.iter().find(|row| row.id == id).unwrap()
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn projectile_frames_freeze_each_worlds_flight_and_retirement() {
     assert_eq!(original.lifetime, 0.5);
     assert_eq!(original.max_lifetime, 3.0);
     assert!(original.is_homing);
-    assert_eq!(owner.combat_system.get_projectiles()[&id].speed, 200.0);
+    assert_eq!(owner.weapons.combat_system.get_projectiles()[&id].speed, 200.0);
 
     for world in [&mut owner, &mut other] {
         world.set_current_frame(16);
@@ -70,16 +70,16 @@ fn projectile_frames_freeze_each_worlds_flight_and_retirement() {
     assert!(advanced.position.x > origin.x);
     assert_eq!(
         advanced.position,
-        owner.combat_system.get_projectiles()[&id].position
+        owner.weapons.combat_system.get_projectiles()[&id].position
     );
     assert!((advanced.lifetime - (0.5 + STEP)).abs() < 1e-6);
     assert_eq!(original.position, origin);
     assert_eq!(original.lifetime, 0.5);
 
-    assert!(owner.combat_system.remove_projectile(id));
+    assert!(owner.weapons.combat_system.remove_projectile(id));
     let retired = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
     let peer = PresentationFrame::try_build_from_logic(&mut other, 0).unwrap();
-    assert!(retired.projectiles.is_empty());
+    assert!(retired.effects.projectiles.is_empty());
     assert_eq!(projectile_row(&peer, id).damage, 31.0);
     assert_eq!(projectile_row(&peer, id).position.z, peer_origin.z);
     assert!(advanced.position.x > origin.x);
@@ -98,7 +98,7 @@ fn armed_world(damage: f32) -> (GameLogic, ObjectId, ObjectId) {
     map.heightmap = vec![0; 32 * 32];
     map.boundaries = vec![glam::IVec2::new(32, 32)];
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -155,41 +155,41 @@ fn accepted_shot_materializes_in_its_receiving_world() {
     assert!(shooter.fire_at(
         target,
         9.5,
-        world.frame,
-        &mut world.combat_system,
+        world.timing.frame,
+        &mut world.weapons.combat_system,
         &mut world.events.attack_events,
         &mut ObjectAudio::record(&mut Vec::new()),
     ));
-    assert_eq!(shooter.firing.last_fire_slot, 1);
-    assert_eq!(shooter.firing.last_fire_damage, 12.0);
-    assert_eq!(shooter.firing.last_fire_sim_time, 9.5);
-    assert_eq!(shooter.firing.last_fire_frame, 77);
-    assert_eq!(shooter.firing.fire_intent_count, 1);
-    assert_eq!(shooter.weapon_slot(1).unwrap().last_fire_time, 9.5);
+    assert_eq!(shooter.armament.firing.last_fire_slot, 1);
+    assert_eq!(shooter.armament.firing.last_fire_damage, 12.0);
+    assert_eq!(shooter.armament.firing.last_fire_sim_time, 9.5);
+    assert_eq!(shooter.armament.firing.last_fire_frame, 77);
+    assert_eq!(shooter.armament.firing.fire_intent_count, 1);
+    assert_eq!(shooter.armament.slot(1).unwrap().last_fire_time, 9.5);
     assert_eq!(
-        pending_projectile_queue_len_for_test(&world.combat_system),
+        pending_projectile_queue_len_for_test(&world.weapons.combat_system),
         1
     );
     let before = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    assert!(before.projectiles.is_empty());
+    assert!(before.effects.projectiles.is_empty());
 
     peer.drain_pending_projectiles_into_combat();
-    assert!(peer.combat_system.get_projectiles().is_empty());
-    assert_eq!(peer.host_object(peer_source).unwrap().firing.fire_intent_count, 0);
+    assert!(peer.weapons.combat_system.get_projectiles().is_empty());
+    assert_eq!(peer.host_object(peer_source).unwrap().armament.firing.fire_intent_count, 0);
     assert_eq!(
-        pending_projectile_queue_len_for_test(&world.combat_system),
+        pending_projectile_queue_len_for_test(&world.weapons.combat_system),
         1
     );
     world.drain_pending_projectiles_into_combat();
     assert_eq!(
-        pending_projectile_queue_len_for_test(&world.combat_system),
+        pending_projectile_queue_len_for_test(&world.weapons.combat_system),
         0
     );
     let view = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    let [shot] = view.projectiles.as_slice() else {
+    let [shot] = view.effects.projectiles.as_slice() else {
         panic!(
             "expected one published flight, got {}",
-            view.projectiles.len()
+            view.effects.projectiles.len()
         );
     };
     assert_eq!(shot.shooter_id, source);
@@ -197,10 +197,10 @@ fn accepted_shot_materializes_in_its_receiving_world() {
     assert_eq!(shot.damage, 12.0);
     assert_eq!(shot.projectile_object_name, "PublicationShell");
     assert!(shot.model_key.eq_ignore_ascii_case("PublicationShellModel"));
-    assert!(before.projectiles.is_empty());
+    assert!(before.effects.projectiles.is_empty());
 
     world.drain_pending_projectiles_into_combat();
     let repeated = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    assert_eq!(repeated.projectiles, view.projectiles);
-    assert_eq!(world.host_object(source).unwrap().firing.fire_intent_count, 1);
+    assert_eq!(repeated.effects.projectiles, view.effects.projectiles);
+    assert_eq!(world.host_object(source).unwrap().armament.firing.fire_intent_count, 1);
 }

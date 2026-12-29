@@ -259,27 +259,27 @@ pub fn map_host_damage_type(dt: crate::game_logic::combat::DamageType) -> Damage
 pub fn live_armor_set_flags(obj: &crate::game_logic::Object) -> u8 {
     use crate::game_logic::VeterancyLevel;
     let mut flags = 0u8;
-    if obj.upgrades.armor_set_veteran {
+    if obj.armament.upgrades.armor_set_veteran {
         flags |= ARMORSET_VETERAN;
-    } else if obj.upgrades.armor_set_elite {
+    } else if obj.armament.upgrades.armor_set_elite {
         flags |= ARMORSET_ELITE;
-    } else if obj.upgrades.armor_set_hero {
+    } else if obj.armament.upgrades.armor_set_hero {
         flags |= ARMORSET_HERO;
     } else {
-        match obj.experience.level {
+        match obj.veterancy.experience.level {
             VeterancyLevel::Veteran => flags |= ARMORSET_VETERAN,
             VeterancyLevel::Elite => flags |= ARMORSET_ELITE,
             VeterancyLevel::Heroic => flags |= ARMORSET_HERO,
             VeterancyLevel::Rookie => {}
         }
     }
-    if obj.upgrades.armor_set_player_upgrade {
+    if obj.armament.upgrades.armor_set_player_upgrade {
         flags |= ARMORSET_PLAYER_UPGRADE;
     }
-    if obj.upgrades.armor_set_second_life {
+    if obj.armament.upgrades.armor_set_second_life {
         flags |= ARMORSET_SECOND_LIFE;
     }
-    match obj.upgrades.armor_crate_upgrade {
+    match obj.armament.upgrades.armor_crate_upgrade {
         1 => flags |= ARMORSET_CRATE_UPGRADE_ONE,
         n if n >= 2 => flags |= ARMORSET_CRATE_UPGRADE_TWO,
         _ => {}
@@ -288,7 +288,7 @@ pub fn live_armor_set_flags(obj: &crate::game_logic::Object) -> u8 {
 }
 
 fn receiving_armor_for_object(obj: &crate::game_logic::Object) -> Option<&ArmorTemplate> {
-    let name = best_armor_set(&obj.thing().template.armor_sets, live_armor_set_flags(obj))?
+    let name = best_armor_set(&obj.thing().template.body.armor_sets, live_armor_set_flags(obj))?
         .armor
         .as_deref()?;
     if name.trim().is_empty() || name.eq_ignore_ascii_case("none") {
@@ -296,7 +296,7 @@ fn receiving_armor_for_object(obj: &crate::game_logic::Object) -> Option<&ArmorT
     }
     obj.thing()
         .template
-        .armor_definitions
+        .body.armor_definitions
         .as_ref()?
         .find_template(name.trim())
 }
@@ -304,8 +304,8 @@ fn receiving_armor_for_object(obj: &crate::game_logic::Object) -> Option<&ArmorT
 /// Programmatic fixtures can use default armor by unit class. An authored None or miss uses neutral armor.
 fn mapless_armor(obj: &crate::game_logic::Object) -> ArmorTemplate {
     use crate::game_logic::KindOf;
-    if obj.thing().template.armor_definitions.is_some()
-        || !obj.thing().template.armor_sets.is_empty()
+    if obj.thing().template.body.armor_definitions.is_some()
+        || !obj.thing().template.body.armor_sets.is_empty()
     {
         return ArmorTemplate::new();
     }
@@ -320,7 +320,7 @@ fn mapless_armor(obj: &crate::game_logic::Object) -> ArmorTemplate {
         if obj.has_upgrade_tag("Upgrade_AmericaChemicalSuits")
             || obj.has_upgrade_tag("UpgradeChemicalSuits")
             || obj
-                .upgrades.applied_upgrades
+                .armament.upgrades.applied_upgrades
                 .iter()
                 .any(|u| u.to_ascii_lowercase().contains("chemicalsuit"))
         {
@@ -330,7 +330,7 @@ fn mapless_armor(obj: &crate::game_logic::Object) -> ArmorTemplate {
     }
     if obj.is_kind_of(KindOf::Vehicle) {
         // Salvage crate with no authored ArmorSet still switches to crate armor.
-        if obj.upgrades.armor_crate_upgrade > 0 {
+        if obj.armament.upgrades.armor_crate_upgrade > 0 {
             return upgraded_tank_armor_fallback();
         }
         return tank_armor_fallback();
@@ -594,8 +594,8 @@ mod tests {
             }
             let mut template = ThingTemplate::new("ReceivingArmor");
             template.add_kind_of(KindOf::Vehicle);
-            template.armor_definitions = Some(std::sync::Arc::new(catalog));
-            template.armor_sets = vec![
+            template.body.armor_definitions = Some(std::sync::Arc::new(catalog));
+            template.body.armor_sets = vec![
                 HostArmorSet {
                     conditions: 0,
                     armor: Some("SharedArmor".into()),
@@ -614,12 +614,12 @@ mod tests {
         let damage = crate::game_logic::combat::DamageType::Explosive;
         assert_eq!(adjust_damage(&a, damage, 100.0), 25.0);
         assert_eq!(adjust_damage(&b, damage, 100.0), 50.0);
-        a.upgrades.armor_set_second_life = true;
+        a.armament.upgrades.armor_set_second_life = true;
         assert_eq!(adjust_damage(&a, damage, 100.0), 75.0);
-        a.upgrades.armor_set_second_life = false;
-        a.template_mut().armor_sets[0].armor = Some("MissingArmor".into());
+        a.armament.upgrades.armor_set_second_life = false;
+        a.template_mut().body.armor_sets[0].armor = Some("MissingArmor".into());
         assert_eq!(adjust_damage(&a, damage, 100.0), 100.0);
-        a.template_mut().armor_sets[0].armor = None;
+        a.template_mut().body.armor_sets[0].armor = None;
         assert_eq!(adjust_damage(&a, damage, 100.0), 100.0);
         assert_eq!(adjust_damage(&b, damage, 100.0), 50.0);
     }

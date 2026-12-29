@@ -28,7 +28,7 @@ pub(crate) fn attach_fixture_behavior_module(template: &mut ThingTemplate, class
 /// [`attach_fixture_behavior_module`] with authored fields.
 pub(crate) fn attach_fixture_module(template: &mut ThingTemplate, class_name: &str, fields: &[(&str, &str)]) {
     let mut definition = template
-        .receiving_object_definition
+        .modules.receiving_object_definition
         .as_deref()
         .cloned()
         .unwrap_or_else(|| crate::assets::ObjectDefinition::new(template.name.clone()));
@@ -45,7 +45,7 @@ pub(crate) fn attach_fixture_module(template: &mut ThingTemplate, class_name: &s
                 attributes: fields.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             });
     }
-    template.receiving_object_definition = Some(std::sync::Arc::new(definition));
+    template.modules.receiving_object_definition = Some(std::sync::Arc::new(definition));
 }
 
 pub(crate) fn retail_content_root() -> std::path::PathBuf {
@@ -837,9 +837,9 @@ pub(crate) fn arm_template(
 ) {
     let names = slots.each_ref().map(|slot| slot.as_ref().map(|weapon| weapon.name.clone()));
     assert!(names.iter().any(Option::is_some), "a WeaponSet authors a slot");
-    template.primary_weapon_name = names[0].clone();
-    template.secondary_weapon_name = names[1].clone();
-    template.tertiary_weapon_name = names[2].clone();
+    template.weapons.primary_weapon_name = names[0].clone();
+    template.weapons.secondary_weapon_name = names[1].clone();
+    template.weapons.tertiary_weapon_name = names[2].clone();
     let weapons: Vec<_> = slots.into_iter().flatten().collect();
     let catalog = fixture_weapon_catalog(&weapons);
     template.bind_receiving_weapon_sets(&catalog);
@@ -904,9 +904,9 @@ pub(crate) fn arm_with_slot_stats_and_fields(
 ) {
     let template = &object.thing().template;
     let authored = [
-        template.primary_weapon_name.clone(),
-        template.secondary_weapon_name.clone(),
-        template.tertiary_weapon_name.clone(),
+        template.weapons.primary_weapon_name.clone(),
+        template.weapons.secondary_weapon_name.clone(),
+        template.weapons.tertiary_weapon_name.clone(),
     ];
     let mut slot = 0;
     let weapons = slots.each_ref().map(|stats| {
@@ -926,7 +926,7 @@ pub(crate) fn arm_with_slot_stats_and_fields(
     arm_slots(object, weapons);
     // Fire state the test states is instance state, not authored content.
     for (slot, stats) in (0u8..).zip(slots) {
-        if let (Some(stats), Some(weapon)) = (stats, object.weapon_slot_mut(slot)) {
+        if let (Some(stats), Some(weapon)) = (stats, object.armament.slot_mut(slot)) {
             weapon.last_fire_time = stats.last_fire_time;
             weapon.last_fire_frame = stats.last_fire_frame;
             if stats.ammo.is_some() {
@@ -956,7 +956,7 @@ pub(crate) fn arm_slot_with_stats(
     stats: crate::game_logic::Weapon,
 ) {
     let mut slots: [Option<crate::game_logic::Weapon>; 3] =
-        std::array::from_fn(|index| object.weapon_slot(index as u8).cloned());
+        std::array::from_fn(|index| object.armament.slot(index as u8).cloned());
     slots[usize::from(slot)] = Some(stats);
     arm_with_slot_stats(object, slots);
 }
@@ -985,7 +985,7 @@ pub(crate) fn locomote(object: &mut crate::game_logic::Object, fields: &[&str]) 
 /// engine's TheLocomotorStore holds Locomotor.ini before Object content).
 pub(crate) fn author_locomotors(world: &mut GameLogic, source: &str) -> usize {
     world
-        .combat_rules.locomotor_definitions
+        .rules.combat_rules.locomotor_definitions
         .store_mut()
         .apply_source(source)
         .expect("fixture Locomotor parses")
@@ -1026,7 +1026,7 @@ mod tests {
         let weapon = world
             .host_object(gunner)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .expect("authored WeaponSet instantiates its PRIMARY");
         assert_eq!(weapon.damage, 12.0);
@@ -1034,7 +1034,7 @@ mod tests {
         let unarmed = world
             .create_object_for_player("FixtureUnarmed", 0, glam::Vec3::ZERO)
             .expect("unarmed fixture object");
-        assert!(world.host_object(unarmed).unwrap().weapon.is_none());
+        assert!(world.host_object(unarmed).unwrap().armament.weapon.is_none());
     }
 
     #[test]
@@ -1051,10 +1051,10 @@ mod tests {
                     .anti_air(),
             ],
         );
-        let primary = object.weapon_slot(0).expect("PRIMARY");
+        let primary = object.armament.slot(0).expect("PRIMARY");
         assert_eq!((primary.damage, primary.range), (9.0, 80.0));
-        assert_eq!(object.weapon_slot(1).expect("SECONDARY").damage, 30.0);
-        assert!(object.weapon_slot(2).is_none());
+        assert_eq!(object.armament.slot(1).expect("SECONDARY").damage, 30.0);
+        assert!(object.armament.slot(2).is_none());
     }
 }
 
@@ -1078,11 +1078,11 @@ pub(crate) fn apply_fixture_damage(logic: &mut GameLogic, id: ObjectId, amount: 
 
 /// Heal up to the requested amount or use the script setter to reduce health.
 pub(crate) fn set_fixture_health(logic: &mut GameLogic, id: ObjectId, health: f32) {
-    let Some(current) = logic.host_object(id).map(|o| o.health.current) else {
+    let Some(current) = logic.host_object(id).map(|o| o.active_body_ledger.health.current) else {
         return;
     };
     if health > current {
-        let body_frame = logic.frame;
+        let body_frame = logic.timing.frame;
         let Some((object, observations)) = logic.host_object_and_health_events_mut(id) else {
             return;
         };

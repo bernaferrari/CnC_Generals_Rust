@@ -5,7 +5,7 @@ use game_engine::common::game_common::FOREVER;
 fn owner() -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
     world
-        .templates
+        .definitions.templates
         .insert("DisabledOwner".into(), ThingTemplate::new("DisabledOwner"));
     let id = world
         .create_object("DisabledOwner", Team::USA, glam::Vec3::ZERO)
@@ -117,7 +117,7 @@ fn both_original_types_defer_native_timer_and_stealth_except_held_override() {
         .unwrap();
     for brainwashed in [false, true] {
         let mut world = GameLogic::new();
-        world.templates.insert(
+        world.definitions.templates.insert(
             "DisabledTimer".into(),
             GameLogic::build_template_from_object_definition(
                 "DisabledTimer",
@@ -140,8 +140,8 @@ fn both_original_types_defer_native_timer_and_stealth_except_held_override() {
         // ActiveBody's original InitialHealth default is zero; this positive
         // expiry fixture must author a live body before applying any disable.
         assert!(world.objects[&id].is_alive());
-        assert_eq!(world.objects[&id].health.current, 100.0);
-        world.frame = 10;
+        assert_eq!(world.objects[&id].active_body_ledger.health.current, 100.0);
+        world.timing.frame = 10;
         let object = world.objects.get_mut(&id).unwrap();
         if brainwashed {
             object.set_brainwashed_until(20, 10);
@@ -159,7 +159,7 @@ fn both_original_types_defer_native_timer_and_stealth_except_held_override() {
         assert!(world.objects[&id].is_alive());
         assert!(
             world.objects[&id]
-                .native_lifecycle
+                .life.native_lifecycle
                 .as_ref()
                 .unwrap()
                 .states

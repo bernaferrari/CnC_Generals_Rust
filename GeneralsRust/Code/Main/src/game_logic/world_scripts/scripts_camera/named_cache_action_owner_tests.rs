@@ -11,10 +11,10 @@ fn world_with_energy(energy: Option<i32>) -> (GameLogic, ObjectId) {
     world.add_player(Player::new(1, Team::USA, "ActionOwner", true));
     let mut template = ThingTemplate::new("NamedActionWarehouse");
     template.add_kind_of(KindOf::Structure).set_health(100.0);
-    template.energy_production = energy;
-    template.dock_kind = crate::game_logic::DockKind::SupplyWarehouse;
+    template.power_plant.energy_production = energy;
+    template.docking.dock_kind = crate::game_logic::DockKind::SupplyWarehouse;
     template
-        .special_power_modules
+        .powers.special_power_modules
         .push(crate::game_logic::SpecialPowerModuleMetadata {
             source_index: 0,
             module_tag: Some("OwnSpySatellite".into()),
@@ -33,7 +33,7 @@ fn world_with_energy(energy: Option<i32>) -> (GameLogic, ObjectId) {
             cash_bounty: None,
             reference_object: None,
 });
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object_for_player("NamedActionWarehouse", 1, Vec3::ZERO)
         .unwrap();
@@ -67,15 +67,15 @@ fn authored_countdown_selects_the_exact_special_power_module() {
 
     let prepare = || {
         let (mut world, _) = world();
-        let mut template = world.templates["NamedActionWarehouse"].clone();
+        let mut template = world.definitions.templates["NamedActionWarehouse"].clone();
         template.name = "CustomPowerWarehouse".into();
-        let mut custom = template.special_power_modules[0].clone();
+        let mut custom = template.powers.special_power_modules[0].clone();
         custom.source_index = 7;
         custom.special_power_template = "CustomAuthoredPower".into();
         custom.special_power_template_id = 63;
         custom.command_power = None;
-        template.special_power_modules.push(custom);
-        world.templates.insert(template.name.clone(), template);
+        template.powers.special_power_modules.push(custom);
+        world.definitions.templates.insert(template.name.clone(), template);
         let id = world
             .create_object_for_player("CustomPowerWarehouse", 1, Vec3::ZERO)
             .unwrap();
@@ -117,7 +117,7 @@ fn authored_countdown_selects_the_exact_special_power_module() {
         Some(-3),
     );
     assert_eq!(
-        owner.host_object(id).unwrap().special_powers.authored_special_power_timers[&7],
+        owner.host_object(id).unwrap().abilities.special_powers.authored_special_power_timers[&7],
         (4.0, 1)
     );
     run(
@@ -125,13 +125,13 @@ fn authored_countdown_selects_the_exact_special_power_module() {
         ScriptActionType::NamedStartSpecialPowerCountdown,
         None,
     );
-    let owner_timers = &owner.host_object(id).unwrap().special_powers.authored_special_power_timers;
+    let owner_timers = &owner.host_object(id).unwrap().abilities.special_powers.authored_special_power_timers;
     assert_eq!(owner_timers[&7], (4.0, 0));
     assert_eq!(owner_timers.get(&0).copied().unwrap_or_default(), (0.0, 0));
     let peer_timers = &peer
         .host_object(peer_id)
         .unwrap()
-        .special_powers.authored_special_power_timers;
+        .abilities.special_powers.authored_special_power_timers;
     assert_eq!(peer_timers.get(&7).copied().unwrap_or_default(), (0.0, 0));
 }
 
@@ -169,11 +169,11 @@ fn team_panel_flag_updates_energy_before_the_next_named_action() {
     {
         let mut observer = |world: &GameLogic| {
             observations.push((
-                world.players[&1].power_produced,
+                world.roster.players[&1].power_produced,
                 world.objects[&id].is_script_underpowered(),
             ));
         };
-        let frame = owner.frame;
+        let frame = owner.timing.frame;
         let mut driver = HostScriptExecutionDriver::with_interpreter(&mut owner, &engine)
             .with_after_action_observer(&mut observer);
         engine.friend_execute_action_with_driver(
@@ -184,7 +184,7 @@ fn team_panel_flag_updates_energy_before_the_next_named_action() {
         );
     }
     assert_eq!(observations, [(0, true), (20, false)]);
-    assert_eq!(peer.players[&1].power_produced, 20);
+    assert_eq!(peer.roster.players[&1].power_produced, 20);
     assert!(!peer.objects[&id].is_script_underpowered());
 }
 
@@ -243,7 +243,7 @@ fn panel_flags_change_pickability_and_deselect_in_the_receiving_match() {
     let mut engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
     engine.set_external_eval_context(None, Some(team));
     let execute = |world: &mut GameLogic, kind, unit, value, frame| {
-        world.frame = frame;
+        world.timing.frame = frame;
         let mut driver = HostScriptExecutionDriver::with_interpreter(world, &engine);
         engine
             .friend_execute_action_with_driver_checked(
@@ -285,8 +285,8 @@ fn panel_flags_change_pickability_and_deselect_in_the_receiving_match() {
     assert_pickability(&mut receiving, true);
     assert_pickability(&mut peer, false);
     receiving.select_objects_no_sound(1, vec![id]);
-    assert_eq!(receiving.selected_objects, [id]);
-    assert_eq!(receiving.players[&1].selected_objects, [id]);
+    assert_eq!(receiving.selection.selected_objects, [id]);
+    assert_eq!(receiving.roster.players[&1].selected_objects, [id]);
 
     execute(
         &mut receiving,
@@ -301,9 +301,9 @@ fn panel_flags_change_pickability_and_deselect_in_the_receiving_match() {
     assert!(!object.status.selected);
     assert!(!object.status.unselectable);
     assert!(!object.is_kind_of(KindOf::Selectable));
-    assert!(receiving.selected_objects.is_empty());
-    assert!(receiving.players[&1].selected_objects.is_empty());
-    assert_eq!(receiving.selection_changed_frame, 18);
+    assert!(receiving.selection.selected_objects.is_empty());
+    assert!(receiving.roster.players[&1].selected_objects.is_empty());
+    assert_eq!(receiving.selection.selection_changed_frame, 18);
 }
 
 #[test]
@@ -408,7 +408,7 @@ fn actual_named_spawn_checks_cached_live_pointer_then_reuses_original_tombstone(
         "actual_named_spawn_checks_cached_live_pointer_then_reuses_original_tombstone",
         || {
             let (mut owner, old) = world();
-            let team = owner.host_object(old).unwrap().team_instance_name.clone();
+            let team = owner.host_object(old).unwrap().identity.team_instance_name.clone();
             let mut spawn = action(
                 ScriptActionType::UnitSpawnNamedLocationOrientation,
                 &["SourceName", "NamedActionWarehouse", &team],
@@ -441,7 +441,7 @@ fn actual_named_spawn_checks_cached_live_pointer_then_reuses_original_tombstone(
                 .unwrap();
             owner.destroy_object(old).unwrap();
             owner.process_destroy_list();
-            assert!(owner.scripting.named_script_cache.did_exist("SourceName"));
+            assert!(owner.scenario.scripting.named_script_cache.did_exist("SourceName"));
             owner
                 .with_owned_script_engine(|engine, receiving| {
                     let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
@@ -457,12 +457,12 @@ fn actual_named_spawn_checks_cached_live_pointer_then_reuses_original_tombstone(
                         .unwrap();
                     assert_ne!(replacement, old);
                     assert_eq!(
-                        driver.world.host_object(replacement).unwrap().name,
+                        driver.world.host_object(replacement).unwrap().identity.name,
                         "SourceName"
                     );
-                    assert!(!driver.world.scripting.named_script_cache.did_exist("SourceName"));
+                    assert!(!driver.world.scenario.scripting.named_script_cache.did_exist("SourceName"));
                     assert_eq!(
-                        driver.world.scripting.named_script_cache.wire(),
+                        driver.world.scenario.scripting.named_script_cache.wire(),
                         [("SourceName".into(), replacement.0)]
                     );
                 })
@@ -524,7 +524,7 @@ fn actual_named_spawn_preserves_calling_same_name_team_and_missing_this_is_not_c
         .host_object_id_by_script_name("CallingSpawn")
         .unwrap();
     assert_eq!(
-        driver.world.host_object(id).unwrap().team_instance_id,
+        driver.world.host_object(id).unwrap().identity.team_instance_id,
         Some(older)
     );
     assert!(driver.world.host_object(id).unwrap().is_indestructible());
@@ -606,8 +606,8 @@ fn reinforcement_uses_the_authored_prototype_name_in_the_receiving_world() {
         .find(|unit| unit.id != existing)
         .unwrap();
     assert_eq!(reinforcement.get_position(), Vec3::new(50.0, 0.0, 70.0));
-    assert_eq!(reinforcement.team_instance_name, prototype);
-    assert_ne!(reinforcement.team_instance_id, Some(calling));
+    assert_eq!(reinforcement.identity.team_instance_name, prototype);
+    assert_ne!(reinforcement.identity.team_instance_id, Some(calling));
     assert_eq!(peer.host_objects().registered().count(), 1);
 }
 
@@ -628,7 +628,7 @@ fn admit_spawn_waypoint(owner: &GameLogic) {
         bi_directional: false,
     });
     owner
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -681,10 +681,10 @@ fn waypoint_creation_dispatches_named_and_unnamed_units_in_order() {
         .find(|unit| unit.id != id && unit.id != existing)
         .unwrap();
     assert_eq!(owner.host_objects().registered().count(), 3);
-    assert_eq!(named.name, "WaypointUnit");
+    assert_eq!(named.identity.name, "WaypointUnit");
     assert!(named.is_indestructible());
     for unit in [named, unnamed] {
-        assert_eq!(unit.team_instance_id, Some(team));
+        assert_eq!(unit.identity.team_instance_id, Some(team));
         assert_eq!(unit.get_position(), Vec3::new(50.0, 0.0, 70.0));
     }
 }

@@ -151,10 +151,10 @@ fn queued_search_uses_ignore_written_after_enqueue() {
     let mut logic = GameLogic::new();
     let mut mover_t = ThingTemplate::new("LiveIgnoreRanger");
     mover_t.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("LiveIgnoreRanger".into(), mover_t);
+    logic.definitions.templates.insert("LiveIgnoreRanger".into(), mover_t);
     let mut wall_t = ThingTemplate::new("LiveIgnoreWall");
     wall_t.add_kind_of(KindOf::Structure);
-    logic.templates.insert("LiveIgnoreWall".into(), wall_t);
+    logic.definitions.templates.insert("LiveIgnoreWall".into(), wall_t);
     let from = Vec3::new(10.0, 0.0, 10.0);
     let goal = Vec3::new(160.0, 0.0, 10.0);
     let wall = logic
@@ -197,7 +197,7 @@ fn queued_search_uses_ignore_written_after_enqueue() {
         "the queued view reflects the current actor"
     );
     if let Some(unit) = logic.host_object_mut(mover) {
-        unit.blocking.ignored_obstacle_id = Some(wall);
+        unit.motion.blocking.ignored_obstacle_id = Some(wall);
     }
     let _ = logic.process_pathfind_queue();
     let path = logic
@@ -305,7 +305,7 @@ fn blast_crater_stamps_above_terrain_and_survives_remove() {
     crater_t.add_kind_of(KindOf::BlastCrater);
     let mut crater = Object::new(crater_t, ObjectId(7), Team::Neutral);
     crater.set_position(Vec3::new(80.0, 50.0, 80.0));
-    crater.selection_radius = 20.0;
+    crater.display.selection_radius = 20.0;
     objects.admit(crater.id, crater);
     sys.apply_structure_static_blocks(
         objects.read(),
@@ -322,7 +322,7 @@ fn blast_crater_stamps_above_terrain_and_survives_remove() {
     floating_t.add_kind_of(KindOf::Structure);
     let mut floating = Object::new(floating_t, ObjectId(8), Team::USA);
     floating.set_position(Vec3::new(40.0, 50.0, 40.0));
-    floating.selection_radius = 20.0;
+    floating.display.selection_radius = 20.0;
     objects.admit(floating.id, floating);
     sys.apply_structure_static_blocks(
         objects.read(),
@@ -383,14 +383,14 @@ fn aircraft_path_first_node_uses_dest_altitude() {
     jet_t.add_kind_of(KindOf::Aircraft);
     let mut jet = Object::new(jet_t, ObjectId(1), Team::USA);
     jet.set_position(start);
-    jet.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    jet.motion.locomotor.loco_appearance = LocomotorAppearance::Wings;
     objects.admit(jet.id, jet);
     let mut bldg_t = ThingTemplate::new("CommandCenter");
     bldg_t.add_kind_of(KindOf::Structure);
     bldg_t.add_kind_of(KindOf::AircraftPathAround);
     let mut bldg = Object::new(bldg_t, ObjectId(2), Team::USA);
     bldg.set_position(Vec3::new(45.0, 0.0, 50.0));
-    bldg.selection_radius = 30.0;
+    bldg.display.selection_radius = 30.0;
     objects.admit(bldg.id, bldg);
     let detoured = sys
         .find_path_ex(
@@ -500,7 +500,7 @@ fn crate_path_uses_adjust_coord_to_cell_not_corners() {
     inf_t.add_kind_of(KindOf::Infantry);
     let mut inf = Object::new(inf_t, ObjectId(1), Team::USA);
     inf.set_position(start);
-    inf.selection_radius = 1.0;
+    inf.display.selection_radius = 1.0;
     inf_objects.admit(inf.id, inf);
     let inf_path = sys
         .find_path_ex(
@@ -533,12 +533,12 @@ fn crate_path_uses_adjust_coord_to_cell_not_corners() {
     let mut veh_objects = HostObjectStore::new();
     let mut veh_t = ThingTemplate::new("CrusaderTank");
     veh_t.add_kind_of(KindOf::Vehicle);
-    veh_t.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
-    veh_t.geometry_info.major_radius = 8.0;
-    veh_t.geometry_info.authored = true;
+    veh_t.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
+    veh_t.geometry.geometry_info.major_radius = 8.0;
+    veh_t.geometry.geometry_info.authored = true;
     let mut veh = Object::new(veh_t, ObjectId(2), Team::USA);
     veh.set_position(start);
-    veh.selection_radius = 8.0;
+    veh.display.selection_radius = 8.0;
     veh_objects.admit(veh.id, veh);
     let veh_path = sys
         .find_path_ex(
@@ -599,8 +599,8 @@ fn patch_path_skips_occupied_ally_waypoints() {
     let mut parked = Object::new(parked_t, ObjectId(9), Team::USA);
     parked.set_position(dest);
     parked.owner_player_id = Some(0);
-    parked.collision.crushable_level = 1;
-    parked.selection_radius = 4.0;
+    parked.motion.collision.crushable_level = 1;
+    parked.display.selection_radius = 4.0;
     let parked_cell = stamp_fixed(&mut sys.grid, &parked, (-1, -1));
     objects.admit(parked.id, parked);
     assert!(
@@ -641,7 +641,7 @@ fn assign_unit_path_non_final_line_passable_is_two_node() {
     let mut logic = GameLogic::new();
     let mut tmpl = ThingTemplate::new("Ranger");
     tmpl.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("Ranger".into(), tmpl);
+    logic.definitions.templates.insert("Ranger".into(), tmpl);
     let start = Vec3::new(10.0, 0.0, 10.0);
     let dest = Vec3::new(80.0, 0.0, 10.0);
     let id = logic
@@ -649,8 +649,8 @@ fn assign_unit_path_non_final_line_passable_is_two_node() {
         .expect("ranger");
     if let Some(u) = logic.host_object_mut(id) {
         u.movement.max_speed = 20.0;
-        u.navigation.is_safe_path = true;
-        u.locomotor.locomotor_surfaces = SURFACE_GROUND;
+        u.motion.navigation.is_safe_path = true;
+        u.motion.locomotor.locomotor_surfaces = SURFACE_GROUND;
     }
     logic.force_map_loaded_for_path_test(true);
     assert!(logic.assign_unit_path_for_test(id, dest, &[]));
@@ -673,7 +673,7 @@ fn assign_unit_path_off_map_start_is_two_node() {
     let mut logic = GameLogic::new();
     let mut tmpl = ThingTemplate::new("Ranger");
     tmpl.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("Ranger".into(), tmpl);
+    logic.definitions.templates.insert("Ranger".into(), tmpl);
     // GameLogic::new world is -256..256. Start and dest are off that region.
     let start = Vec3::new(-300.0, 0.0, -300.0);
     let dest = Vec3::new(-280.0, 0.0, -280.0);
@@ -682,7 +682,7 @@ fn assign_unit_path_off_map_start_is_two_node() {
         .expect("ranger");
     if let Some(u) = logic.host_object_mut(id) {
         u.movement.max_speed = 20.0;
-        u.locomotor.locomotor_surfaces = SURFACE_GROUND;
+        u.motion.locomotor.locomotor_surfaces = SURFACE_GROUND;
     }
     logic.force_map_loaded_for_path_test(true);
     assert!(
@@ -713,7 +713,7 @@ fn team_relationship_override_reaches_occupancy_checks_per_world() {
         world.add_player(Player::new(1, Team::GLA, "Occupant", false));
         let mut template = ThingTemplate::new("OverrideActor");
         template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        world.templates.insert("OverrideActor".into(), template);
+        world.definitions.templates.insert("OverrideActor".into(), template);
         let seeker = world
             .create_object_for_player("OverrideActor", 0, Vec3::new(95.0, 0.0, 95.0))
             .unwrap();
@@ -722,11 +722,11 @@ fn team_relationship_override_reaches_occupancy_checks_per_world() {
             .unwrap();
         for id in [seeker, occupant] {
             let actor = world.host_object_mut(id).unwrap();
-            actor.collision.crushable_level = 255;
-            actor.collision.crusher_level = 0;
+            actor.motion.collision.crushable_level = 255;
+            actor.motion.collision.crusher_level = 0;
         }
-        world.host_object_mut(seeker).unwrap().team_instance_id = None;
-        world.host_object_mut(occupant).unwrap().team_instance_id = Some(77);
+        world.host_object_mut(seeker).unwrap().identity.team_instance_id = None;
+        world.host_object_mut(occupant).unwrap().identity.team_instance_id = Some(77);
         let mut grid = PathfindingGrid::new(100.0, 100.0, 10.0);
         let position = Vec3::new(55.0, 0.0, 55.0);
         grid.update_ground_goal_cell(occupant.0, 1.0, false, (-1, -1), position);

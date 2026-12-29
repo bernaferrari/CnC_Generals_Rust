@@ -87,10 +87,10 @@ impl GameLogic {
     /// Soldiers who were in there and live stand at the edge and walk off.
     pub(super) fn step_clear(&mut self, walls: &Walls, inside: &[ObjectId], effects: &mut ScriptPresentationEffects<'_>) {
         let out: Vec<ObjectId> = inside.iter().copied().filter(|id| self.objects.get(id).is_some_and(|o| {
-            o.is_kind_of(KindOf::Infantry) && o.is_alive() && !o.status.destroyed && o.contained_by.is_none()
+            o.is_kind_of(KindOf::Infantry) && o.is_alive() && !o.status.destroyed && o.transit.contained_by.is_none()
                 && walls.depth(o.get_position().xz()) > -3. * ROOM
         })).collect();
-        let now = self.frame;
+        let now = self.timing.frame;
         for (id, (at, away)) in out.iter().zip(self.ways_out(walls, Vec2::ZERO, out.len())) {
             let to = Vec3::new(at.x, walls.at.y, at.y);
             let to = to.with_y(self.terrain_ground_height_at(to).unwrap_or(walls.at.y));
@@ -99,7 +99,7 @@ impl GameLogic {
             if let Some(o) = self.objects.get_mut(id) {
                 o.set_physical_velocity(Vec3::ZERO);
             }
-            self.field_operations.crews.spare(*id, now.wrapping_add(40));
+            self.logistics.field_operations.crews.spare(*id, now.wrapping_add(40));
             self.stroll(*id, walls.id, at + away * (16. + 14. * noise(id.0, 121)));
         }
     }
@@ -135,27 +135,27 @@ mod tests {
     /// A house in the middle and men where they are wanted.
     fn world(men: &[Vec3]) -> (GameLogic, ObjectId, Vec<ObjectId>) {
         let mut world = GameLogic::new();
-        world.motion_rules = MotionRules::Enhanced;
+        world.rules.motion_rules = MotionRules::Enhanced;
         world.pathfinding_system.grid = crate::game_logic::PathfindingGrid::new(640., 640., 10.);
         world.add_player(Player::new(0, Team::USA, "USA", true));
         let shape = |geom_type, major_radius, minor_radius| HostGeometryInfo { geom_type, major_radius, minor_radius, height: 20., is_small: false, authored: true };
         let mut house = ThingTemplate::new("House");
         house.add_kind_of(KindOf::Structure).add_kind_of(KindOf::Immobile).set_health(1000.);
-        house.geometry_info = shape(HostGeometryType::Box, 50., 40.);
-        world.templates.insert("House".into(), house);
+        house.geometry.geometry_info = shape(HostGeometryType::Box, 50., 40.);
+        world.definitions.templates.insert("House".into(), house);
         let mut man = ThingTemplate::new("Man");
         man.add_kind_of(KindOf::Infantry).set_health(100.);
-        man.geometry_info = shape(HostGeometryType::Cylinder, 3., 3.);
-        world.templates.insert("Man".into(), man);
+        man.geometry.geometry_info = shape(HostGeometryType::Cylinder, 3., 3.);
+        world.definitions.templates.insert("Man".into(), man);
         let house = world.create_object_for_player("House", 0, MIDDLE).unwrap();
         let men = men.iter().map(|at| {
             let id = world.create_object_for_player("Man", 0, *at).unwrap();
             let o = world.objects.get_mut(&id).unwrap();
             let binding = crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding("BasicHumanLocomotor").expect("a locomotor");
             crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(o, &binding);
-            (o.movement.max_speed, o.movement.acceleration, o.locomotor.braking, o.movement.turn_rate) = (20., 80., 80., 8.);
-            o.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
-            o.locomotor.wander_width_factor = 0.;
+            (o.movement.max_speed, o.movement.acceleration, o.motion.locomotor.braking, o.movement.turn_rate) = (20., 80., 80., 8.);
+            o.motion.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
+            o.motion.locomotor.wander_width_factor = 0.;
             id
         }).collect();
         world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
@@ -174,14 +174,14 @@ mod tests {
         world.release_structure(house, walls, 60., false);
         world.release_collapsing_footprint(house);
         world.objects.remove(&house);
-        world.pathfinding_system.grid.observe_landscape(&world.environment.landscape.ground);
+        world.pathfinding_system.grid.observe_landscape(&world.battle.environment.landscape.ground);
         assert!(!world.pathfinding_system.grid.is_static_blocked(middle));
         for (id, at) in men.iter().zip(&start) {
             world.move_object_with_pathfinding_for_test(*id, at.with_x(420.), Some(AIState::Moving));
         }
         for tick in 1..420 {
             let before: Vec<_> = men.iter().map(|id| world.objects[id].get_position()).collect();
-            world.frame = tick;
+            world.timing.frame = tick;
             world.update_movement_for_test(&men, 1. / 30.);
             for (id, was) in men.iter().zip(before) {
                 let at = world.objects[id].get_position();
@@ -207,7 +207,7 @@ mod tests {
         }
         let mut last: Vec<f32> = men.iter().map(|id| walls.depth(world.objects[id].get_position().xz())).collect();
         for tick in 1..200 {
-            world.frame = tick;
+            world.timing.frame = tick;
             world.update_movement_for_test(&men, 1. / 30.);
             for (id, last) in men.iter().zip(&mut last) {
                 let at = world.objects[id].get_position();

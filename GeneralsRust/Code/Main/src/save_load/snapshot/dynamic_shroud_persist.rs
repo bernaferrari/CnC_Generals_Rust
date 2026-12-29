@@ -29,9 +29,9 @@ pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<DynamicShroudRegistrySnapshot>> {
     let payload = DynamicShroudRegistrySnapshot {
-        radar: game_logic.recon.radar_scans.snapshot(),
-        satellites: game_logic.recon.spy_satellites.snapshot(),
-        drones: game_logic.recon.spy_drones.snapshot(),
+        radar: game_logic.special_ops.recon.radar_scans.snapshot(),
+        satellites: game_logic.special_ops.recon.spy_satellites.snapshot(),
+        drones: game_logic.special_ops.recon.spy_drones.snapshot(),
     };
     if payload.radar.active.is_empty()
         && payload.satellites.active.is_empty()
@@ -52,17 +52,17 @@ pub(super) fn apply(
 ) -> SaveLoadResult<()> {
     if let Some(payload) = saved {
         validate_typed_payload(payload)?;
-        game_logic.recon.radar_scans = HostRadarScanRegistry::from_snapshot(&payload.radar);
-        game_logic.recon.spy_satellites = HostSpySatelliteRegistry::from_snapshot(&payload.satellites);
-        game_logic.recon.spy_drones = HostSpyDroneRegistry::from_snapshot(&payload.drones);
+        game_logic.special_ops.recon.radar_scans = HostRadarScanRegistry::from_snapshot(&payload.radar);
+        game_logic.special_ops.recon.spy_satellites = HostSpySatelliteRegistry::from_snapshot(&payload.satellites);
+        game_logic.special_ops.recon.spy_drones = HostSpyDroneRegistry::from_snapshot(&payload.drones);
     } else {
-        game_logic.recon.radar_scans.clear();
-        game_logic.recon.spy_satellites.clear();
-        game_logic.recon.spy_drones.clear();
+        game_logic.special_ops.recon.radar_scans.clear();
+        game_logic.special_ops.recon.spy_satellites.clear();
+        game_logic.special_ops.recon.spy_drones.clear();
     }
     #[cfg(feature = "game_client")]
     {
-        game_logic.recon.spy_grid_decals = Default::default();
+        game_logic.special_ops.recon.spy_grid_decals = Default::default();
     }
     Ok(())
 }
@@ -222,9 +222,9 @@ mod tests {
         );
         let mut receiving = GameLogic::new();
         apply(save.lifecycle_records.dynamic_shroud.as_ref(), &mut receiving).unwrap();
-        assert_eq!(receiving.recon.radar_scans.snapshot(), snapshot.radar);
-        assert_eq!(receiving.recon.spy_satellites.snapshot(), snapshot.satellites);
-        assert_eq!(receiving.recon.spy_drones.snapshot(), snapshot.drones);
+        assert_eq!(receiving.special_ops.recon.radar_scans.snapshot(), snapshot.radar);
+        assert_eq!(receiving.special_ops.recon.spy_satellites.snapshot(), snapshot.satellites);
+        assert_eq!(receiving.special_ops.recon.spy_drones.snapshot(), snapshot.drones);
     }
 
     #[test]
@@ -235,8 +235,8 @@ mod tests {
         let location = Vec3::new(40.0, 0.0, 64.0);
         source.activate_radar_scan(0, Team::USA, location, None);
         source.activate_spy_satellite(0, Team::USA, location, None);
-        assert_eq!(source.recon.radar_scans.active_scans()[0].id, 0);
-        assert_eq!(source.recon.spy_satellites.active_scans()[0].id, 0);
+        assert_eq!(source.special_ops.recon.radar_scans.active_scans()[0].id, 0);
+        assert_eq!(source.special_ops.recon.spy_satellites.active_scans()[0].id, 0);
 
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -247,15 +247,15 @@ mod tests {
             .restore_from_snapshot(&loaded, &mut receiving)
             .unwrap();
         assert_eq!(
-            receiving.recon.radar_scans.snapshot(),
-            source.recon.radar_scans.snapshot()
+            receiving.special_ops.recon.radar_scans.snapshot(),
+            source.special_ops.recon.radar_scans.snapshot()
         );
         assert_eq!(
-            receiving.recon.spy_satellites.snapshot(),
-            source.recon.spy_satellites.snapshot()
+            receiving.special_ops.recon.spy_satellites.snapshot(),
+            source.special_ops.recon.spy_satellites.snapshot()
         );
-        assert_eq!(receiving.recon.radar_scans.alloc_id(), 1);
-        assert_eq!(receiving.recon.spy_satellites.alloc_id(), 1);
+        assert_eq!(receiving.special_ops.recon.radar_scans.alloc_id(), 1);
+        assert_eq!(receiving.special_ops.recon.spy_satellites.alloc_id(), 1);
     }
 
     #[test]
@@ -275,7 +275,7 @@ mod tests {
     fn absent_suffix_clears_stale_dynamic_shroud() {
         let mut logic = GameLogic::new();
         logic
-            .recon.radar_scans
+            .special_ops.recon.radar_scans
             .record_activation(crate::game_logic::host_radar_scan::HostRadarScan {
                 id: 1,
                 player_id: 0,
@@ -291,9 +291,9 @@ mod tests {
                 last_applied_radius: 150.0,
             });
         apply(None, &mut logic).expect("apply");
-        assert_eq!(logic.recon.radar_scans.active_count(), 0);
-        assert_eq!(logic.recon.spy_satellites.active_count(), 0);
-        assert!(logic.recon.spy_drones.last().is_none());
+        assert_eq!(logic.special_ops.recon.radar_scans.active_count(), 0);
+        assert_eq!(logic.special_ops.recon.spy_satellites.active_count(), 0);
+        assert!(logic.special_ops.recon.spy_drones.last().is_none());
     }
 
     #[test]

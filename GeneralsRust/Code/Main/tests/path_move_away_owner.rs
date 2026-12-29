@@ -11,10 +11,10 @@ fn make_world() -> (GameLogic, ObjectId, ObjectId) {
     for (name, radius) in [("Large", 10.0), ("Small", 2.0)] {
         let mut unit = ThingTemplate::new(name);
         unit.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        unit.geometry_info.geom_type = HostGeometryType::Sphere;
-        unit.geometry_info.major_radius = radius;
-        unit.geometry_info.authored = true;
-        world.templates.insert(name.into(), unit);
+        unit.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+        unit.geometry.geometry_info.major_radius = radius;
+        unit.geometry.geometry_info.authored = true;
+        world.definitions.templates.insert(name.into(), unit);
     }
     let large = world
         .create_object_for_player("Large", 0, Vec3::new(100.0, 0.0, 100.0))
@@ -123,8 +123,8 @@ fn move_away_clearance_uses_geometry_instead_of_selection_radius() {
     let ground = PathfindingGround::Flat(0.0);
     let mut finder = PathfindingSystem::new(400.0, 400.0);
     let expected = move_away(&world, small, large, &mut finder, &ground);
-    world.host_object_mut(small).unwrap().selection_radius = 80.0;
-    world.host_object_mut(large).unwrap().selection_radius = 1.0;
+    world.host_object_mut(small).unwrap().display.selection_radius = 80.0;
+    world.host_object_mut(large).unwrap().display.selection_radius = 1.0;
     assert_eq!(
         move_away(&world, small, large, &mut finder, &ground),
         expected
@@ -250,7 +250,7 @@ fn path_through_units_does_not_enable_tunneling_through_walls() {
     use generals_sim::pathfinding::PathfindCellType;
     use generals_main::game_logic::pathfinding::GridPos;
     let (mut world, large, small) = make_world();
-    world.host_object_mut(small).unwrap().collision.can_path_through_units = true;
+    world.host_object_mut(small).unwrap().motion.collision.can_path_through_units = true;
     let ground = PathfindingGround::Flat(0.0);
     let mut finder = PathfindingSystem::new(400.0, 400.0);
     for pos in [
@@ -276,10 +276,10 @@ fn tiny_collision_world() -> (GameLogic, ObjectId, ObjectId) {
     world.add_player(Player::new(0, Team::USA, "Owner", true));
     let mut template = ThingTemplate::new("Unit");
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    template.geometry_info.geom_type = HostGeometryType::Sphere;
-    template.geometry_info.major_radius = 2.0;
-    template.geometry_info.authored = true;
-    world.templates.insert("Unit".into(), template);
+    template.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+    template.geometry.geometry_info.major_radius = 2.0;
+    template.geometry.geometry_info.authored = true;
+    world.definitions.templates.insert("Unit".into(), template);
     let mover = world
         .create_object_for_player("Unit", 0, Vec3::ZERO)
         .unwrap();
@@ -289,7 +289,7 @@ fn tiny_collision_world() -> (GameLogic, ObjectId, ObjectId) {
     world
         .host_object_mut(yielding)
         .unwrap()
-        .blocking.is_blocked_and_stuck = true;
+        .motion.blocking.is_blocked_and_stuck = true;
     (world, mover, yielding)
 }
 
@@ -301,22 +301,22 @@ fn collision_retry_sets_unit_flag_even_when_no_route_exists() {
     world
         .host_object_mut(yielding)
         .unwrap()
-        .blocking.is_blocked_and_stuck = true;
+        .motion.blocking.is_blocked_and_stuck = true;
     peer.host_object_mut(peer_yielding)
         .unwrap()
-        .blocking.is_blocked_and_stuck = true;
+        .motion.blocking.is_blocked_and_stuck = true;
     let actor = world.host_object_mut(mover).unwrap();
-    actor.collision.allow_collide_force = false;
+    actor.motion.collision.allow_collide_force = false;
     actor.movement.path = PathRoute::from_coords(vec![Vec3::new(-100.0, 0.0, 0.0), Vec3::new(100.0, 0.0, 0.0)]);
-    actor.movement_yield.request_other_move_away = Some(yielding);
+    actor.motion.movement_yield.request_other_move_away = Some(yielding);
     world.try_physics_collide(mover, yielding, 1.0).unwrap();
     let actor = world.host_object(yielding).unwrap();
     assert!(
-        actor.collision.can_path_through_units,
+        actor.motion.collision.can_path_through_units,
         "the retry flag persists even if no route is found"
     );
     assert!(
-        !actor.blocking.is_blocked_and_stuck,
+        !actor.motion.blocking.is_blocked_and_stuck,
         "the C++ setter clears stuck state"
     );
     assert!(
@@ -325,11 +325,11 @@ fn collision_retry_sets_unit_flag_even_when_no_route_exists() {
     );
     let peer_unit = peer.host_object(peer_yielding).unwrap();
     assert!(
-        !peer_unit.collision.can_path_through_units,
+        !peer_unit.motion.collision.can_path_through_units,
         "the peer's unit did not receive the retry"
     );
     assert!(
-        peer_unit.blocking.is_blocked_and_stuck,
+        peer_unit.motion.blocking.is_blocked_and_stuck,
         "the peer's stuck state is independent"
     );
 }
@@ -513,10 +513,10 @@ fn move_away_clips_a_start_outside_the_pathfinder_extent() {
     for (name, radius) in [("Wide", 10.0), ("Narrow", 2.0)] {
         let mut template = ThingTemplate::new(name);
         template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        template.geometry_info.geom_type = HostGeometryType::Sphere;
-        template.geometry_info.major_radius = radius;
-        template.geometry_info.authored = true;
-        world.templates.insert(name.into(), template);
+        template.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+        template.geometry.geometry_info.major_radius = radius;
+        template.geometry.geometry_info.authored = true;
+        world.definitions.templates.insert(name.into(), template);
     }
     let mover = world
         .create_object_for_player("Wide", 0, Vec3::new(-25.0, 0.0, 100.0))
@@ -617,7 +617,7 @@ fn even_footprint_rejects_allied_goals_and_uncrushable_enemy_occupants() {
 fn move_away_destination_accepts_the_movers_ignored_obstacle() {
     use generals_main::game_logic::pathfinding::GridPos;
     let (mut world, large, small) = make_world();
-    world.host_object_mut(large).unwrap().blocking.ignored_obstacle_id = Some(small);
+    world.host_object_mut(large).unwrap().motion.blocking.ignored_obstacle_id = Some(small);
     let ground = PathfindingGround::Flat(0.0);
     let mut finder = PathfindingSystem::new(400.0, 400.0);
     finder.grid.set_cell_obstacle_owned(
@@ -681,12 +681,12 @@ fn collision_moves_away_from_a_single_node_path() {
     let (mut world, mover, yielding) = tiny_collision_world();
     let (peer, _, peer_yielding) = tiny_collision_world();
     let actor = world.host_object_mut(mover).unwrap();
-    actor.collision.allow_collide_force = false;
+    actor.motion.collision.allow_collide_force = false;
     actor.movement.path = PathRoute::from_coords(vec![Vec3::ZERO]);
-    actor.movement_yield.request_other_move_away = Some(yielding);
+    actor.motion.movement_yield.request_other_move_away = Some(yielding);
     world.try_physics_collide(mover, yielding, 1.0).unwrap();
     let unit = world.host_object(yielding).unwrap();
-    assert_eq!(unit.movement_yield.move_away_from, Some(mover));
+    assert_eq!(unit.motion.movement_yield.move_away_from, Some(mover));
     assert!(
         unit.movement.path.len() >= 2,
         "the unit receives a move-away route"
@@ -695,6 +695,6 @@ fn collision_moves_away_from_a_single_node_path() {
         !peer
             .host_object(peer_yielding)
             .unwrap()
-            .collision.can_path_through_units
+            .motion.collision.can_path_through_units
     );
 }

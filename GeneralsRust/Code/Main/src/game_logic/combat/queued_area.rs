@@ -120,7 +120,7 @@ impl<'a> AreaDamage<'a> {
         let outer_squared = outer * outer;
         let inner = outer.max(shock_wave_radius);
         let ring = inner * 1.75;
-        let fringe = world.motion_rules.enhanced() && shock_wave_amount > 0. && shock_wave_radius > 0.;
+        let fringe = world.rules.motion_rules.enhanced() && shock_wave_amount > 0. && shock_wave_radius > 0.;
         let mut contacts = AreaContacts::default();
         let reach = if fringe { ring } else { outer };
         // The frame's maximum lateral displacement bounds every interpolated
@@ -144,7 +144,7 @@ impl<'a> AreaDamage<'a> {
             } else if fringe
                 && obj.is_kind_of(crate::game_logic::KindOf::Infantry)
                 && obj.is_alive()
-                && obj.contained_by.is_none()
+                && obj.transit.contained_by.is_none()
                 && !obj.status.airborne_target
             {
                 let d = (pose - self.position).with_y(0.).length();
@@ -153,7 +153,7 @@ impl<'a> AreaDamage<'a> {
             } else {
                 continue;
             };
-            if !world.motion_rules.enhanced() {
+            if !world.rules.motion_rules.enhanced() {
                 contacts.hits.push((id, distance_squared, pose, 1.));
                 continue;
             }
@@ -242,8 +242,8 @@ impl<'a> AreaDamage<'a> {
                     team_factory,
                     players,
                     obj.owner_player_id,
-                    obj.team_instance_id,
-                    &obj.team_instance_name,
+                    obj.identity.team_instance_id,
+                    &obj.identity.team_instance_name,
                     *shooter_owner_player_id,
                     *radius_source_team_id,
                     shooter_team_instance_name,
@@ -265,8 +265,8 @@ impl<'a> AreaDamage<'a> {
                     *radius_source_team_id,
                     shooter_team_instance_name,
                     obj.owner_player_id,
-                    obj.team_instance_id,
-                    &obj.team_instance_name,
+                    obj.identity.team_instance_id,
+                    &obj.identity.team_instance_name,
                 )
             }
         };
@@ -281,7 +281,7 @@ impl<'a> AreaDamage<'a> {
                 crate::game_logic::weapon_bootstrap::receiving_splash_templates_equivalent(
                     templates,
                     shooter_template,
-                    &obj.template_name,
+                    &obj.identity.template_name,
                 )
             },
             source_to_victim,

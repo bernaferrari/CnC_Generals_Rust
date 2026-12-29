@@ -42,50 +42,50 @@ End
         .unwrap();
     world.get_player_mut(0).unwrap().resources.supplies = cash;
     let object = world.objects.get_mut(&source).unwrap();
-    object.health.current = health;
-    object.construction.percent = 0.25;
+    object.active_body_ledger.health.current = health;
+    object.work.construction.percent = 0.25;
     object.status.under_construction = true;
     object.movement.target_position = Some(Vec3::new(x + 10.0, 0.0, 12.0));
-    object.target = Some(target);
+    object.targeting.target = Some(target);
     object.set_attack_substate(crate::game_logic::AttackSubState::ApproachTarget);
-    if let Some(building) = object.building_data.as_mut() {
+    if let Some(building) = object.work.building_data.as_mut() {
         building.garrisoned_units = vec![target];
     } else {
-        object.occupants = vec![target];
+        object.transit.occupants = vec![target];
     }
-    object.weapon = Some(Weapon {
+    object.armament.weapon = Some(Weapon {
         ammo: Some(2),
         clip_size: 4,
         ..Default::default()
     });
-    object.secondary_weapon = Some(Weapon {
+    object.armament.secondary_weapon = Some(Box::new(Weapon {
         ammo: Some(3),
         clip_size: 5,
         ..Default::default()
-    });
-    object.tertiary_weapon = Some(Weapon {
+    }));
+    object.armament.tertiary_weapon = Some(Box::new(Weapon {
         ammo: Some(4),
         clip_size: 6,
         ..Default::default()
-    });
+    }));
     (world, source, target)
 }
 
 fn conflicting_world() -> (GameLogic, ObjectId, ObjectId) {
     let (mut world, id, target) = fixture(0.0, 901, 91.0);
     let object = world.host_object_mut(id).unwrap();
-    let weapon = object.weapon.as_mut().unwrap();
+    let weapon = object.armament.weapon.as_mut().unwrap();
     weapon.ammo = Some(0);
     weapon.clip_size = 9;
     object.set_attack_substate(crate::game_logic::AttackSubState::AimAtTarget);
-    object.target = None;
+    object.targeting.target = None;
     object.movement.target_position = None;
-    object.construction.percent = 1.0;
+    object.work.construction.percent = 1.0;
     object.status.under_construction = false;
-    if let Some(building) = object.building_data.as_mut() {
+    if let Some(building) = object.work.building_data.as_mut() {
         building.garrisoned_units.clear();
     } else {
-        object.occupants.clear();
+        object.transit.occupants.clear();
     }
     (world, id, target)
 }
@@ -104,7 +104,7 @@ fn all_object_and_player_queries_use_the_receiving_owner() {
             let actor = frame.objects.iter().find(|row| row.id == id).unwrap();
             assert_eq!(actor.health_current, 0.0);
             assert_eq!(actor.position, Vec3::new(91.0, 0.0, 2.0));
-            assert_eq!(frame.local_supplies, 901);
+            assert_eq!(frame.local.supplies, 901);
             assert_eq!(actor.orders.attack_target, None);
             assert_eq!(foreign.host_authoritative_move_dest(id), None);
             assert_eq!(
@@ -173,10 +173,10 @@ fn ordinary_mutable_borrows_edit_only_the_receiving_world() {
 
             // C++ Object::setPosition updates the Object's PartitionManager entry.
             let (object, partition) = world.host_object_and_partition_mut(id).unwrap();
-            assert_eq!(object.health.current, 80.0);
+            assert_eq!(object.active_body_ledger.health.current, 80.0);
             assert_eq!(object.get_position(), Vec3::new(1.0, 0.0, 2.0));
-            assert_eq!(object.target, Some(target));
-            object.health.current = 65.0;
+            assert_eq!(object.targeting.target, Some(target));
+            object.active_body_ledger.health.current = 65.0;
             object.set_position_with_partition_owner(
                 Vec3::new(17.0, 0.0, 19.0),
                 0,
@@ -185,13 +185,13 @@ fn ordinary_mutable_borrows_edit_only_the_receiving_world() {
             );
             world
                 .with_host_object_mut(id, |object| {
-                    assert_eq!(object.health.current, 65.0);
+                    assert_eq!(object.active_body_ledger.health.current, 65.0);
                     assert_eq!(object.get_position(), Vec3::new(17.0, 0.0, 19.0));
-                    object.health.current = 55.0;
+                    object.active_body_ledger.health.current = 55.0;
                 })
                 .unwrap();
             let (object, events) = world.host_object_and_health_events_mut(id).unwrap();
-            assert_eq!(object.health.current, 55.0);
+            assert_eq!(object.active_body_ledger.health.current, 55.0);
             assert!(events.snapshot_damage().is_empty());
 
             let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
@@ -219,7 +219,7 @@ fn fixed_step_and_foreign_world_reset_preserve_the_receiving_body() {
             let result = world.update_with_dt(1.0 / 30.0);
             assert_eq!(result.steps_run, 1);
             let object = world.host_object(id).unwrap();
-            assert_eq!(object.health.current, 80.0);
+            assert_eq!(object.active_body_ledger.health.current, 80.0);
             assert!(!object.status.destroyed);
             assert_eq!(object.get_position(), before);
 
@@ -249,16 +249,16 @@ fn victory_phase_preserves_the_latched_player_dead_flag_per_session() {
             // Foreign's only object is dead, but the victory phase never
             // census-clears the latch: player 0 stays alive until killPlayer.
             foreign.evaluate_victory_condition().unwrap();
-            assert!(foreign.players[&0].is_alive);
+            assert!(foreign.roster.players[&0].is_alive);
             assert_eq!(foreign.host_authoritative_health(id), Some(0.0));
 
             // A latched-dead player with a living object stays dead: the
             // census cannot resurrect it, in either session.
-            world.players.get_mut(&0).unwrap().is_alive = false;
+            world.roster.players.get_mut(&0).unwrap().is_alive = false;
             world.evaluate_victory_condition().unwrap();
-            assert!(!world.players[&0].is_alive);
+            assert!(!world.roster.players[&0].is_alive);
             assert_eq!(world.host_authoritative_health(id), Some(80.0));
-            assert!(foreign.players[&0].is_alive);
+            assert!(foreign.roster.players[&0].is_alive);
         },
     );
 }
@@ -274,7 +274,7 @@ fn factory_exit_clearance_does_not_borrow_a_foreign_core_ai_store() {
             let spawn = |world: &mut GameLogic| {
                 let mut template = ThingTemplate::new("ClearanceOwnerInfantry");
                 template.add_kind_of(KindOf::Infantry);
-                world.templates.insert(template.name.clone(), template);
+                world.definitions.templates.insert(template.name.clone(), template);
                 let mover = world
                     .create_object(
                         "ClearanceOwnerInfantry",
@@ -299,12 +299,12 @@ fn factory_exit_clearance_does_not_borrow_a_foreign_core_ai_store() {
                 // block this world's synchronous factory exit.
                 let _unavailable_foreign_ai = foreign.ai().write().unwrap();
                 a.move_allies_away_from_destination(mover, Vec3::new(25.0, 0.0, 5.0));
-                assert_eq!(a.objects[&ally].movement_yield.move_away_from, Some(mover));
-                assert_eq!(b.objects[&ally].movement_yield.move_away_from, None);
-                assert_eq!(a.objects[&mover].movement_yield.move_away_from, None);
+                assert_eq!(a.objects[&ally].motion.movement_yield.move_away_from, Some(mover));
+                assert_eq!(b.objects[&ally].motion.movement_yield.move_away_from, None);
+                assert_eq!(a.objects[&mover].motion.movement_yield.move_away_from, None);
             });
             b.reset();
-            assert_eq!(a.objects[&ally].movement_yield.move_away_from, Some(mover));
+            assert_eq!(a.objects[&ally].motion.movement_yield.move_away_from, Some(mover));
         },
     );
 }

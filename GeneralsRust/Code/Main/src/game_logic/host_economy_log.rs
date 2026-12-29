@@ -87,7 +87,7 @@ impl crate::game_logic::GameLogic {
     /// [`resolve_misc_audio_event`] in this match's own MiscAudio (C++
     /// `TheAudio->getMiscAudio()` of the owning engine).
     pub(crate) fn misc_audio_event(&self, token: &str) -> String {
-        resolve_misc_audio_event(&self.world_services.common().ini.asset_defs.read().misc_audio, token)
+        resolve_misc_audio_event(&self.services.world_services.common().ini.asset_defs.read().misc_audio, token)
     }
 }
 
@@ -128,7 +128,7 @@ mod owned_receipt_tests {
         peer.events.economy_events.complete_boundary();
         let peer_frame = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
         assert_eq!(
-            peer_frame.money_audio_receipts,
+            peer_frame.audio.money_audio_receipts,
             vec![HostMoneyAudioEvent {
                 player_id: 0,
                 kind: HostMoneyAudio::Withdraw
@@ -164,7 +164,7 @@ mod owned_receipt_tests {
             .collect::<Vec<_>>();
         assert_eq!(cash, vec![900, 925]);
         assert_eq!(
-            frame.money_audio_receipts,
+            frame.audio.money_audio_receipts,
             vec![
                 HostMoneyAudioEvent {
                     player_id: 0,
@@ -181,7 +181,7 @@ mod owned_receipt_tests {
         let _ = frame.collect_audio_events();
         assert_eq!(peer.events.economy_events.take_money_audio().len(), 1);
         let again = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
-        assert!(again.money_audio_receipts.is_empty());
+        assert!(again.audio.money_audio_receipts.is_empty());
         assert!(
             !again
                 .events

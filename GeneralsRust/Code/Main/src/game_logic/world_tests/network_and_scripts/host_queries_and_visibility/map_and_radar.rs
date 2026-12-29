@@ -4,18 +4,18 @@ use super::*;
 fn network_mode_helpers_match_lan_internet_multiplayer() {
     let mut game_logic = GameLogic::new();
 
-    game_logic.match_rules.game_mode = GameMode::SinglePlayer;
+    game_logic.rules.match_rules.game_mode = GameMode::SinglePlayer;
     assert!(!game_logic.isInNetworkGame());
 
-    game_logic.match_rules.game_mode = GameMode::Multiplayer;
+    game_logic.rules.match_rules.game_mode = GameMode::Multiplayer;
     assert!(game_logic.isInMultiplayerGame());
     assert!(game_logic.isInNetworkGame());
 
-    game_logic.match_rules.game_mode = GameMode::Lan;
+    game_logic.rules.match_rules.game_mode = GameMode::Lan;
     assert!(game_logic.isInLanGame());
     assert!(game_logic.isInNetworkGame());
 
-    game_logic.match_rules.game_mode = GameMode::Internet;
+    game_logic.rules.match_rules.game_mode = GameMode::Internet;
     assert!(game_logic.isInInternetGame());
     assert!(game_logic.isInNetworkGame());
 }
@@ -30,21 +30,21 @@ fn military_caption_script_duration_uses_milliseconds_like_cpp() {
 #[test]
 fn radar_force_keeps_ui_radar_visible_until_reverted() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
-    game_logic.scripting.mission_scripts.push_radar_enabled(false);
+    game_logic.scenario.scripting.mission_scripts.push_radar_enabled(false);
     game_logic.evaluate_and_execute_scripts(0.0);
     let ui_state = game_logic.update_ui_state(0);
     assert!(!ui_state.radar_enabled);
     assert!(!ui_state.radar_forced);
 
-    game_logic.scripting.mission_scripts.push_radar_forced(true);
+    game_logic.scenario.scripting.mission_scripts.push_radar_forced(true);
     game_logic.evaluate_and_execute_scripts(0.0);
     let ui_state = game_logic.update_ui_state(0);
     assert!(ui_state.radar_enabled);
     assert!(ui_state.radar_forced);
 
-    game_logic.scripting.mission_scripts.push_radar_forced(false);
+    game_logic.scenario.scripting.mission_scripts.push_radar_forced(false);
     game_logic.evaluate_and_execute_scripts(0.0);
     let ui_state = game_logic.update_ui_state(0);
     assert!(!ui_state.radar_enabled);
@@ -56,7 +56,7 @@ fn script_radar_event_reaches_ui_ping() {
     use game_engine::common::system::radar::{Coord3D, RadarEventType, get_radar_system};
 
     let mut owner = GameLogic::new();
-    owner.frame = 17;
+    owner.timing.frame = 17;
     let peer = GameLogic::new();
     let action = script_radar_event(
         ScriptActionType::RadarCreateEvent,
@@ -127,7 +127,7 @@ fn host_ai_rebind_after_world_wipe_keeps_players_cash_and_rebuilds() {
 
     // Force stale build refs: mark first GLA structure as "in progress" on AI queue.
     {
-        let mut mgr = std::mem::take(&mut logic.ai_manager);
+        let mut mgr = std::mem::take(&mut logic.behavior.ai_manager);
         if let Some(ai_player) = mgr.ai_players.get_mut(&1) {
             if let Some(b) = ai_player.building_queue.first_mut() {
                 // Realistic stale map-load binding: a dead object id plus a
@@ -140,7 +140,7 @@ fn host_ai_rebind_after_world_wipe_keeps_players_cash_and_rebuilds() {
                 b.is_built = false;
             }
         }
-        logic.ai_manager = mgr;
+        logic.behavior.ai_manager = mgr;
     }
 
     // Simulate load_map object wipe while preserving host players.
@@ -156,18 +156,18 @@ fn host_ai_rebind_after_world_wipe_keeps_players_cash_and_rebuilds() {
     );
 
     // Strip AI templates then rebind (must reinstall GLA_*).
-    logic.templates.retain(|k, _| !k.starts_with("GLA_"));
-    assert!(!logic.templates.contains_key("GLA_CommandCenter"));
+    logic.definitions.templates.retain(|k, _| !k.starts_with("GLA_"));
+    assert!(!logic.definitions.templates.contains_key("GLA_CommandCenter"));
 
     logic.rebind_host_ai_after_map_load();
 
-    assert!(logic.templates.contains_key("GLA_CommandCenter"));
-    assert!(logic.templates.contains_key("GLA_Soldier"));
+    assert!(logic.definitions.templates.contains_key("GLA_CommandCenter"));
+    assert!(logic.definitions.templates.contains_key("GLA_Soldier"));
     assert!(logic.is_host_ai_active(1));
     assert_eq!(logic.host_ai_difficulty(1), Some(AIDifficulty::Medium));
     // Rebind contract: dead binding dropped, remaining rebuilds preserved.
     {
-        let mgr = &logic.ai_manager;
+        let mgr = &logic.behavior.ai_manager;
         let ai_player = mgr.ai_players.get(&1).expect("ai");
         let first = ai_player.building_queue.first().expect("layout");
         // Map load is not a combat loss: rebind clears the stale object
@@ -234,13 +234,13 @@ fn clear_game_data_scrubs_map_and_player_state() {
     let mut game_logic = GameLogic::new();
     ensure_test_tank_template(&mut game_logic);
 
-    game_logic.match_rules.game_mode = GameMode::Skirmish;
-    game_logic.map_load.map_name = "Maps\\Test\\Test.map".to_string();
-    game_logic.map_load.map_loaded = true;
+    game_logic.rules.match_rules.game_mode = GameMode::Skirmish;
+    game_logic.scenario.map_load.map_name = "Maps\\Test\\Test.map".to_string();
+    game_logic.scenario.map_load.map_loaded = true;
     game_logic.objects.insert(
         ObjectId(7),
         Object::new(
-            game_logic.templates.get("TestTank").cloned().unwrap(),
+            game_logic.definitions.templates.get("TestTank").cloned().unwrap(),
             ObjectId(7),
             Team::USA,
         ),
@@ -249,11 +249,11 @@ fn clear_game_data_scrubs_map_and_player_state() {
 
     game_logic.clearGameData();
 
-    assert_eq!(game_logic.match_rules.game_mode, GameMode::None);
-    assert!(game_logic.map_load.map_name.is_empty());
-    assert!(!game_logic.map_load.map_loaded);
+    assert_eq!(game_logic.rules.match_rules.game_mode, GameMode::None);
+    assert!(game_logic.scenario.map_load.map_name.is_empty());
+    assert!(!game_logic.scenario.map_load.map_loaded);
     assert!(game_logic.objects.registered_is_empty());
-    assert!(game_logic.players.is_empty());
+    assert!(game_logic.roster.players.is_empty());
 }
 
 #[test]
@@ -264,7 +264,7 @@ fn map_fallback_reports_the_map_that_actually_loaded() {
 
     assert_eq!(loaded.as_deref(), Some("TestMap"));
     assert_eq!(game_logic.get_current_map_name(), "TestMap");
-    assert!(game_logic.map_load.map_loaded);
+    assert!(game_logic.scenario.map_load.map_loaded);
 }
 
 #[test]
@@ -309,7 +309,7 @@ fn corrupt_selected_map_uses_and_reports_the_loaded_fallback() {
 
     assert_eq!(loaded.as_deref(), Some("TestMap"));
     assert_eq!(game_logic.get_current_map_name(), "TestMap");
-    assert!(game_logic.map_load.map_loaded);
+    assert!(game_logic.scenario.map_load.map_loaded);
 }
 
 #[test]
@@ -327,7 +327,7 @@ fn map_fallback_failure_leaves_no_active_map_identity_or_playable_world() {
 
     assert_eq!(loaded, None);
     assert!(game_logic.get_current_map_name().is_empty());
-    assert!(!game_logic.map_load.map_loaded);
+    assert!(!game_logic.scenario.map_load.map_loaded);
     assert!(!game_logic.isInGame());
 }
 
@@ -351,7 +351,7 @@ fn asset_template_catalogue_seed_keeps_curated_templates_and_uses_exact_retail_f
     let mut curated = ThingTemplate::new("AmericaTankCrusader");
     curated.set_health(777.0).set_model("CuratedExactModel");
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaTankCrusader".to_string(), curated);
 
     let mut existing = ObjectDefinition::new("AmericaTankCrusader".to_string());
@@ -391,34 +391,34 @@ fn asset_template_catalogue_seed_keeps_curated_templates_and_uses_exact_retail_f
     );
 
     let curated_after = logic
-        .templates
+        .definitions.templates
         .get("AmericaTankCrusader")
         .expect("curated template retained");
-    assert_eq!(curated_after.max_health, 777.0);
+    assert_eq!(curated_after.body.max_health, 777.0);
     assert_eq!(curated_after.model_name.as_deref(), Some("AVCrusader"));
 
     let seeded = logic
-        .templates
+        .definitions.templates
         .get("AmericaTankPaladin")
         .expect("retail definition seeded");
-    assert_eq!(seeded.max_health, 600.0);
-    assert_eq!(seeded.build_cost.supplies, 1100);
-    assert_eq!(seeded.build_time, 12.5);
+    assert_eq!(seeded.body.max_health, 600.0);
+    assert_eq!(seeded.construction.build_cost.supplies, 1100);
+    assert_eq!(seeded.construction.build_time, 12.5);
     assert_eq!(seeded.model_name.as_deref(), Some("AVPaladin"));
     assert_eq!(
-        seeded.primary_weapon_name.as_deref(),
+        seeded.weapons.primary_weapon_name.as_deref(),
         Some("PaladinTankGun")
     );
     assert_eq!(
-        seeded.secondary_weapon_name.as_deref(),
+        seeded.weapons.secondary_weapon_name.as_deref(),
         Some("PaladinPointDefenseLaser")
     );
     assert!(seeded.is_kind_of(KindOf::Vehicle));
     let ambient = logic
-        .templates
+        .definitions.templates
         .get("AmbientOnlyRetailAnchor")
         .expect("SoundAmbient-only map object is now a live template");
-    assert_eq!(ambient.sound_ambient.as_deref(), Some("AmbientWind"));
+    assert_eq!(ambient.audio.sound_ambient.as_deref(), Some("AmbientWind"));
 }
 
 #[test]
@@ -434,7 +434,7 @@ fn shell_game_state_tracks_in_game_status() {
         "GAME_SHELL should report shell state before the map is marked loaded"
     );
 
-    game_logic.map_load.map_loaded = true;
+    game_logic.scenario.map_load.map_loaded = true;
     assert!(game_logic.isInShellGame());
 
     game_logic.start_new_game(GameMode::Skirmish).unwrap();
@@ -468,30 +468,30 @@ fn exact_model_lookup_rejects_legacy_proxy_meshes() {
 #[test]
 fn get_available_templates_filters_faction_prefixed_templates() {
     let mut game_logic = GameLogic::new();
-    game_logic.templates.clear();
+    game_logic.definitions.templates.clear();
     game_logic.invalidate_build_facility_template_names_cache();
 
     let mut usa = ThingTemplate::new("USA_Tank");
     usa.add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Vehicle);
-    game_logic.templates.insert(usa.name.clone(), usa);
+    game_logic.definitions.templates.insert(usa.name.clone(), usa);
 
     let mut china = ThingTemplate::new("China_Tank");
     china
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Vehicle);
-    game_logic.templates.insert(china.name.clone(), china);
+    game_logic.definitions.templates.insert(china.name.clone(), china);
 
     let mut gla = ThingTemplate::new("GLA_Tank");
     gla.add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Vehicle);
-    game_logic.templates.insert(gla.name.clone(), gla);
+    game_logic.definitions.templates.insert(gla.name.clone(), gla);
 
     let mut shared = ThingTemplate::new("TestScout");
     shared
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Infantry);
-    game_logic.templates.insert(shared.name.clone(), shared);
+    game_logic.definitions.templates.insert(shared.name.clone(), shared);
 
     let available = game_logic.get_available_templates(Team::USA);
     assert!(available.contains(&"USA_Tank".to_string()));

@@ -4,20 +4,20 @@ use game_client::display::view::{FilterMode, FilterType, Point3, Vector2};
 
 fn moving_filter() -> GameLogic {
     let mut world = GameLogic::new();
-    world.session_view.target = Vec3::new(7., 8., 9.);
+    world.view.session_view.target = Vec3::new(7., 8., 9.);
     world.request_path_camera_focus(Vec3::new(40., 50., 60.));
     world
-        .session_view
+        .view.session_view
         .filter
         .set_mode(FilterMode::MBInAndOutAlpha);
-    world.session_view.filter.set_filter(FilterType::MotionBlur);
+    world.view.session_view.filter.set_filter(FilterType::MotionBlur);
     world
-        .session_view
+        .view.session_view
         .filter
         .set_pos(Point3::new(10., 20., 30.));
     for frame in 1..7 {
         world
-            .session_view
+            .view.session_view
             .filter
             .post_render(frame, Vector2::zero());
     }
@@ -27,33 +27,33 @@ fn moving_filter() -> GameLogic {
 fn logic_camera_filter_record_preserves_future_focus_and_peer() {
     let mut source = moving_filter();
     let mut peer = GameLogic::new();
-    peer.session_view.filter.set_motion_blur_follow(17);
+    peer.view.session_view.filter.set_motion_blur_follow(17);
     let peer_before =
-        generals_save::codec::encode(&peer.session_view.filter.capture_continuation()).unwrap();
+        generals_save::codec::encode(&peer.view.session_view.filter.capture_continuation()).unwrap();
     let bytes = source.capture_camera_continuation().unwrap();
     let decoded = GameLogic::decode_camera_continuation(&bytes).unwrap();
     let mut restored = GameLogic::new();
     restored.admit_camera_continuation(decoded).unwrap();
     assert_eq!(
-        generals_save::codec::encode(&peer.session_view.filter.capture_continuation()).unwrap(),
+        generals_save::codec::encode(&peer.view.session_view.filter.capture_continuation()).unwrap(),
         peer_before,
         "admitting another world must not mutate the peer filter"
     );
     assert_eq!(
-        restored.session_view.pending_focus_previous_target,
+        restored.view.session_view.pending_focus_previous_target,
         Some(Vec3::new(7., 8., 9.))
     );
-    assert_eq!(restored.script_view.pending_camera_focus, source.script_view.pending_camera_focus);
+    assert_eq!(restored.mission.script_view.pending_camera_focus, source.mission.script_view.pending_camera_focus);
     for frame in 7..26 {
         let a = source
-            .session_view
+            .view.session_view
             .filter
             .post_render(frame, Vector2::zero());
-        peer.session_view
+        peer.view.session_view
             .filter
             .post_render(frame, Vector2::new(0.1, 0.));
         let b = restored
-            .session_view
+            .view.session_view
             .filter
             .post_render(frame, Vector2::zero());
         assert_eq!(a.motion_blur_count, b.motion_blur_count);
@@ -61,10 +61,10 @@ fn logic_camera_filter_record_preserves_future_focus_and_peer() {
         assert_eq!(a.continue_effect, b.continue_effect);
     }
     assert_ne!(
-        generals_save::codec::encode(&peer.session_view.filter.capture_continuation()).unwrap(),
+        generals_save::codec::encode(&peer.view.session_view.filter.capture_continuation()).unwrap(),
         peer_before
     );
-    assert_eq!(peer.session_view.pending_focus_previous_target, None);
+    assert_eq!(peer.view.session_view.pending_focus_previous_target, None);
 }
 #[test]
 fn missing_optional_filter_restores_inactive_phase() {
@@ -74,12 +74,12 @@ fn missing_optional_filter_restores_inactive_phase() {
     decoded.owned_extras.filter = None;
     let mut restored = GameLogic::new();
     restored
-        .session_view
+        .view.session_view
         .filter
         .set_filter(FilterType::BlackAndWhite);
     restored.admit_camera_continuation(decoded).unwrap();
-    assert_eq!(restored.session_view.filter.filter(), FilterType::Null);
-    assert_eq!(restored.session_view.pending_focus_previous_target, None);
+    assert_eq!(restored.view.session_view.filter.filter(), FilterType::Null);
+    assert_eq!(restored.view.session_view.pending_focus_previous_target, None);
 }
 #[test]
 fn logic_camera_filter_nonfinite_saved_filter_and_focus_reject_before_admission() {
@@ -96,7 +96,7 @@ fn logic_camera_filter_nonfinite_saved_filter_and_focus_reject_before_admission(
         GameLogic::decode_camera_continuation(&generals_save::codec::encode(&state).unwrap()).is_err()
     );
     let mut live = moving_filter();
-    live.session_view
+    live.view.session_view
         .filter
         .set_pos(Point3::new(f32::NAN, 0., 0.));
     assert!(live.capture_camera_continuation().is_err());
@@ -110,7 +110,7 @@ fn logic_camera_filter_impossible_phase_rejects_before_receiving_owner_admission
     let before = receiving.capture_camera_continuation().unwrap();
     let peer_before = peer.capture_camera_continuation().unwrap();
     for case in 0..4 {
-        let mut wire = source.session_view.filter.capture_continuation();
+        let mut wire = source.view.session_view.filter.capture_continuation();
         if case < 2 {
             wire.filter = FilterType::BlackAndWhite;
             wire.mode = FilterMode::BWBlackAndWhite;
@@ -141,7 +141,7 @@ fn logic_camera_filter_boundary_phases_resume_without_counter_overflow() {
     let source = moving_filter();
     let saved = source.capture_camera_continuation().unwrap();
     for case in 0..5 {
-        let mut wire = source.session_view.filter.capture_continuation();
+        let mut wire = source.view.session_view.filter.capture_continuation();
         wire.filter = FilterType::BlackAndWhite;
         wire.mode = FilterMode::BWBlackAndWhite;
         wire.fade_total = if case < 2 { 0 } else { i32::MAX };
@@ -163,9 +163,9 @@ fn logic_camera_filter_boundary_phases_resume_without_counter_overflow() {
                 .unwrap();
         let mut receiving = GameLogic::new();
         receiving.admit_camera_continuation(decoded).unwrap();
-        receiving.session_view.filter.tick_fade();
+        receiving.view.session_view.filter.tick_fade();
         let next = receiving
-            .session_view
+            .view.session_view
             .filter
             .post_render(7, Vector2::zero());
         if case == 4 {
@@ -173,7 +173,7 @@ fn logic_camera_filter_boundary_phases_resume_without_counter_overflow() {
             assert!(next.pan);
         } else {
             assert_eq!(
-                receiving.session_view.filter.filter(),
+                receiving.view.session_view.filter.filter(),
                 if case % 2 == 0 {
                     FilterType::Null
                 } else {

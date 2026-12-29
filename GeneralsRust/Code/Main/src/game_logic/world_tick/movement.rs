@@ -19,13 +19,13 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         // Receiving projectile actors are advanced by the projectile phase.
-        let projectiles = self.combat_system.get_projectiles();
+        let projectiles = self.weapons.combat_system.get_projectiles();
         let has_projectile_actors = !projectiles.is_empty()
             && projectiles
                 .values()
                 .any(|shot| shot.projectile_actor_birth.is_some());
         let mut filtered_storage = if has_projectile_actors {
-            let mut buf = std::mem::take(&mut self.frame_scratch.movement_filtered_ids_scratch);
+            let mut buf = std::mem::take(&mut self.work.frame_scratch.movement_filtered_ids_scratch);
             buf.clear();
             for &id in object_ids {
                 let owned_proj = projectiles.get(&id).is_some_and(|shot| {
@@ -45,10 +45,10 @@ impl GameLogic {
         // delivery state has run, in the dedicated flight update.
         for &id in active_ids {
             if self.objects.lookup(&id).is_some_and(|unit| {
-                unit.navigation.pending_quick_path_goal
-                    && !unit.navigation.waiting_for_path
+                unit.motion.navigation.pending_quick_path_goal
+                    && !unit.motion.navigation.waiting_for_path
                     && !unit
-                        .flights.artillery_barrage_transport
+                        .aircraft.flights.artillery_barrage_transport
                         .as_ref()
                         .is_some_and(|flight| flight.uses_wing_physics())
                     && !unit.is_disabled()
@@ -66,7 +66,7 @@ impl GameLogic {
             .and_then(|()| self.run_over(dt, effects));
         if let Some(mut buf) = filtered_storage.take() {
             buf.clear();
-            self.frame_scratch.movement_filtered_ids_scratch = buf;
+            self.work.frame_scratch.movement_filtered_ids_scratch = buf;
         }
         result
     }

@@ -7,12 +7,12 @@ fn enter_guard_does_not_shoot_enemies() {
     let mut ht = ThingTemplate::new("Terrorist");
     ht.add_kind_of(KindOf::Infantry);
     ht.add_kind_of(KindOf::Attackable);
-    ht.enter_guard = true;
+    ht.ai.enter_guard = true;
     let hid = ObjectId(4710);
     let mut h = guard_test_object(ht, hid, Team::GLA);
     h.set_position(glam::Vec3::ZERO);
     h.set_guard_position_data(Some(glam::Vec3::ZERO));
-    h.vision.vision_range = 150.0;
+    h.sensors.vision.vision_range = 150.0;
     crate::fixture_content::arm_with_stats(
         &mut h,
         crate::game_logic::Weapon {
@@ -38,9 +38,9 @@ fn enter_guard_does_not_shoot_enemies() {
     let _ = logic.update_support_states(&[hid, eid], 1.0 / 30.0);
     let h = &logic.objects[&hid];
     assert!(
-        h.target.is_none(),
+        h.targeting.target.is_none(),
         "EnterGuard must not shoot; got target {:?}",
-        h.target
+        h.targeting.target
     );
     assert_eq!(h.ai_state(), AIState::GuardingArea);
 }
@@ -54,13 +54,13 @@ fn hijack_guard_boards_enemy_vehicle() {
     let mut ht = ThingTemplate::new("Hijacker");
     ht.add_kind_of(KindOf::Infantry);
     ht.add_kind_of(KindOf::Attackable);
-    ht.enter_guard = true;
-    ht.hijack_guard = true;
+    ht.ai.enter_guard = true;
+    ht.ai.hijack_guard = true;
     let hid = ObjectId(4720);
     let mut h = guard_test_object(ht, hid, Team::GLA);
     h.set_position(glam::Vec3::ZERO);
     h.set_guard_position_data(Some(glam::Vec3::ZERO));
-    h.vision.vision_range = 150.0;
+    h.sensors.vision.vision_range = 150.0;
     crate::fixture_content::arm_with_stats(
         &mut h,
         crate::game_logic::Weapon {
@@ -86,9 +86,9 @@ fn hijack_guard_boards_enemy_vehicle() {
     mark_guard_scan_due(&mut logic, hid);
     let _ = logic.update_support_states(&[hid, vid], 1.0 / 30.0);
     let h = &logic.objects[&hid];
-    assert_eq!(h.target, Some(vid), "HijackGuard must pick the vehicle");
+    assert_eq!(h.targeting.target, Some(vid), "HijackGuard must pick the vehicle");
     assert_eq!(h.ai_state(), AIState::SpecialAbility);
-    match logic.tactical_powers.pending_special_abilities.get(&hid) {
+    match logic.special_ops.tactical_powers.pending_special_abilities.get(&hid) {
         Some(PendingSpecialAbility::Hijack { target_id }) => {
             assert_eq!(*target_id, vid);
         }
@@ -105,8 +105,8 @@ fn hijack_guard_inner_scan_skips_aircraft_and_drone() {
     let mut ht = ThingTemplate::new("Hijacker");
     ht.add_kind_of(KindOf::Infantry);
     ht.add_kind_of(KindOf::Attackable);
-    ht.enter_guard = true;
-    ht.hijack_guard = true;
+    ht.ai.enter_guard = true;
+    ht.ai.hijack_guard = true;
     let hid = ObjectId(4722);
     let mut h = guard_test_object(ht, hid, Team::GLA);
     h.set_position(glam::Vec3::ZERO);
@@ -167,7 +167,7 @@ fn sleep_guard_range_is_zero_not_hardcoded_80() {
     g.set_position(glam::Vec3::ZERO);
     g.set_guard_position_data(Some(glam::Vec3::ZERO));
     g.orders.guard_radius = 80.0;
-    g.vision.vision_range = 100.0;
+    g.sensors.vision.vision_range = 100.0;
     g.orders.ai_attitude = -2;
     crate::fixture_content::arm_with_stats(
         &mut g,
@@ -196,7 +196,7 @@ fn sleep_guard_range_is_zero_not_hardcoded_80() {
     let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     let g = &logic.objects[&gid];
     assert!(
-        g.target.is_none(),
+        g.targeting.target.is_none(),
         "Sleep guard must not acquire inside leftover 80 bubble"
     );
 }
@@ -209,7 +209,7 @@ fn aggressive_guard_range_is_mood_widened() {
     nt.add_kind_of(KindOf::Infantry);
     let nid = ObjectId(4740);
     let mut n = guard_test_object(nt, nid, Team::China);
-    n.vision.vision_range = 100.0;
+    n.sensors.vision.vision_range = 100.0;
     n.orders.ai_attitude = 0;
     logic.objects.insert(nid, n);
 
@@ -217,7 +217,7 @@ fn aggressive_guard_range_is_mood_widened() {
     at.add_kind_of(KindOf::Infantry);
     let aid = ObjectId(4741);
     let mut a = guard_test_object(at, aid, Team::China);
-    a.vision.vision_range = 100.0;
+    a.sensors.vision.vision_range = 100.0;
     a.orders.ai_attitude = 2;
     logic.objects.insert(aid, a);
 
@@ -282,15 +282,15 @@ fn begin_guard_retaliate_sets_state_and_anchor() {
         victim,
         Some(glam::Vec3::new(10.0, 0.0, 20.0)),
         Some(5),
-        logic.frame,
+        logic.timing.frame,
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     let o = &logic.objects[&id];
     assert_eq!(o.ai_state(), AIState::GuardRetaliating);
     assert_eq!(o.guard_retaliate_victim(), Some(victim));
-    assert_eq!(o.target, Some(victim));
-    assert_eq!(o.firing.max_shots_to_fire, 5);
+    assert_eq!(o.targeting.target, Some(victim));
+    assert_eq!(o.armament.firing.max_shots_to_fire, 5);
 }
 
 #[test]
@@ -313,17 +313,17 @@ fn begin_guard_retaliate_without_limit_resets_stale_burst_to_no_max() {
             ..Default::default()
         },
     );
-    o.firing.max_shots_to_fire = 2;
+    o.armament.firing.max_shots_to_fire = 2;
     logic.objects.insert(id, o);
     logic.objects.get_mut(&id).unwrap().begin_guard_retaliate(
         ObjectId(4522),
         None,
         None,
-        logic.frame,
+        logic.timing.frame,
         &mut attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    assert_eq!(logic.objects[&id].firing.max_shots_to_fire, -1);
+    assert_eq!(logic.objects[&id].armament.firing.max_shots_to_fire, -1);
 }
 
 #[test]
@@ -357,14 +357,14 @@ fn guard_retaliate_ends_when_victim_dead() {
         vid,
         Some(glam::Vec3::ZERO),
         None,
-        logic.frame,
+        logic.timing.frame,
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     // Kill victim
     if let Some(e) = logic.objects.get_mut(&vid) {
         e.status.destroyed = true;
-        e.health.current = 0.0;
+        e.active_body_ledger.health.current = 0.0;
     }
     logic
         .tick_guard_retaliate_states()
@@ -391,12 +391,12 @@ fn friends_retaliate_against_nearby_aggressor() {
     logic.set_logical_retaliation_mode(0, true);
     // The original player's relationship map, not faction spelling, admits enemies.
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .set_map_relationship(2, game_engine::common::game_common::Relationship::Enemies);
     logic
-        .players
+        .roster.players
         .get_mut(&2)
         .unwrap()
         .set_map_relationship(0, game_engine::common::game_common::Relationship::Enemies);
@@ -408,8 +408,8 @@ fn friends_retaliate_against_nearby_aggressor() {
     let vid = ObjectId(4401);
     let mut victim = guard_test_object(vt, vid, Team::USA);
     victim.set_position(glam::Vec3::new(0.0, 0.0, 0.0));
-    victim.health.current = 100.0;
-    victim.health.maximum = 100.0;
+    victim.active_body_ledger.health.current = 100.0;
+    victim.active_body_ledger.health.maximum = 100.0;
     logic.objects.insert(vid, victim);
 
     // Friend idle nearby
@@ -441,14 +441,14 @@ fn friends_retaliate_against_nearby_aggressor() {
     let eid = ObjectId(4403);
     let mut enemy = guard_test_object(et, eid, Team::GLA);
     enemy.set_position(glam::Vec3::new(50.0, 0.0, 0.0));
-    enemy.health.current = 100.0;
-    enemy.health.maximum = 100.0;
+    enemy.active_body_ledger.health.current = 100.0;
+    enemy.active_body_ledger.health.maximum = 100.0;
     logic.objects.insert(eid, enemy);
 
     let n = logic.try_friends_retaliate(vid, eid);
     assert!(n >= 1, "friend should retaliate, got {n}");
     let f = &logic.objects[&fid];
-    assert_eq!(f.target, Some(eid));
+    assert_eq!(f.targeting.target, Some(eid));
     assert_eq!(f.ai_state(), AIState::GuardRetaliating);
     assert_eq!(f.guard_retaliate_victim(), Some(eid));
     assert!(f.guard_retaliate_anchor().is_some());
@@ -498,7 +498,7 @@ fn friends_retaliate_skipped_when_mode_off() {
         o
     });
     assert_eq!(logic.try_friends_retaliate(vid, eid), 0);
-    assert!(logic.objects[&fid].target.is_none());
+    assert!(logic.objects[&fid].targeting.target.is_none());
 }
 
 #[test]
@@ -512,7 +512,7 @@ fn guard_idle_acquire_uses_inner_not_outer() {
     let mut g = guard_test_object(gt, gid, Team::China);
     g.set_position(glam::Vec3::ZERO);
     g.set_guard_position_data(Some(glam::Vec3::ZERO));
-    g.vision.vision_range = 100.0;
+    g.sensors.vision.vision_range = 100.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::GuardingArea,
@@ -535,7 +535,7 @@ fn guard_idle_acquire_uses_inner_not_outer() {
 
     let _ = logic.update_support_states(&[gid, eid], 1.0 / 30.0);
     assert!(
-        logic.objects[&gid].target.is_none(),
+        logic.objects[&gid].targeting.target.is_none(),
         "Normal guard must not acquire between inner and outer"
     );
 }
@@ -550,7 +550,7 @@ fn guarding_object_flying_only_skips_ground() {
     let hid = ObjectId(6110);
     let mut h = guard_test_object(ht, hid, Team::USA);
     h.set_position(glam::Vec3::ZERO);
-    h.vision.vision_range = 200.0;
+    h.sensors.vision.vision_range = 200.0;
     arm_guard(&mut h);
     h.orders.guard_mode = GuardMode::FlyingUnitsOnly;
     h.set_ai_state(
@@ -597,7 +597,7 @@ fn guarding_object_flying_only_skips_ground() {
     mark_guard_scan_due(&mut logic, hid);
     let _ = logic.update_support_states(&[hid, bid, tid, aid], 1.0 / 30.0);
     assert_eq!(
-        logic.objects[&hid].target,
+        logic.objects[&hid].targeting.target,
         Some(aid),
         "FlyingUnitsOnly object guard must ignore the closer tank"
     );
@@ -636,7 +636,7 @@ fn guard_area_polygon_rejects_outside_and_covers_far_corner() {
     g.set_position(glam::Vec3::new(0.0, 0.0, 20.0));
     g.set_guard_position_data(Some(glam::Vec3::new(0.0, 0.0, 20.0)));
     g.set_guard_area_trigger(Some("Wave21GuardAreaPoly".into()));
-    g.vision.vision_range = 100.0;
+    g.sensors.vision.vision_range = 100.0;
     arm_guard(&mut g);
     g.set_ai_state(
         AIState::GuardingArea,
@@ -656,7 +656,7 @@ fn guard_area_polygon_rejects_outside_and_covers_far_corner() {
     mark_guard_scan_due(&mut logic, gid);
     let _ = logic.update_support_states(&[gid, oid], 1.0 / 30.0);
     assert!(
-        logic.objects[&gid].target.is_none(),
+        logic.objects[&gid].targeting.target.is_none(),
         "enemy outside the polygon must not be acquired"
     );
 
@@ -668,11 +668,11 @@ fn guard_area_polygon_rejects_outside_and_covers_far_corner() {
     inside.set_position(glam::Vec3::new(180.0, 0.0, 20.0));
     logic.objects.insert(iid, inside);
 
-    logic.frame += 1; // A second ordinary state update is a new logic frame.
+    logic.timing.frame += 1; // A second ordinary state update is a new logic frame.
     mark_guard_scan_due(&mut logic, gid);
     let _ = logic.update_support_states(&[gid, oid, iid], 1.0 / 30.0);
     assert_eq!(
-        logic.objects[&gid].target,
+        logic.objects[&gid].targeting.target,
         Some(iid),
         "far polygon corner must be covered"
     );

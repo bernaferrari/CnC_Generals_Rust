@@ -17,12 +17,12 @@ fn fixture_with_new_team_condition(
     world.add_player(Player::new(2, Team::USA, "Other", false).with_script_identity("Other"));
     let mut tank = ThingTemplate::new("AmericaTankCrusader");
     tank.add_kind_of(KindOf::Vehicle).set_cost(100, 0);
-    world.templates.insert(tank.name.clone(), tank);
+    world.definitions.templates.insert(tank.name.clone(), tank);
     let mut factory = ThingTemplate::new("AmericaWarFactory");
     factory
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSWarFactory);
-    world.templates.insert(factory.name.clone(), factory);
+    world.definitions.templates.insert(factory.name.clone(), factory);
     let unit = world
         .create_object_for_player("AmericaTankCrusader", 1, Vec3::ZERO)
         .unwrap();
@@ -81,7 +81,7 @@ fn fixture_with_new_team_condition(
         }
     }
     for (member, name) in memberships {
-        world.host_object_mut(member).unwrap().team_instance_name = name;
+        world.host_object_mut(member).unwrap().identity.team_instance_name = name;
         world
             .admit_team_for_host_object_with_effects_checked(
                 member,
@@ -114,7 +114,7 @@ fn actual_native_selection_filters_controller_and_preserves_admission_order() {
     let (mut peer, peer_unit, peer_instance) = fixture(80);
     assert_eq!(unit, peer_unit);
     assert_eq!(instance, peer_instance);
-    let ai = world.ai_manager.ai_players.get(&1).unwrap();
+    let ai = world.behavior.ai_manager.ai_players.get(&1).unwrap();
     assert_eq!(
         ai.player_team_prototype_candidates()
             .into_iter()
@@ -131,14 +131,14 @@ fn actual_native_selection_filters_controller_and_preserves_admission_order() {
     );
     let data = world_view::AiDataView::from_world(&world);
     world.update_owned_ai_military(1, 1.0, &data);
-    let queue = &world.ai_manager.ai_players.get(&1).unwrap().team_queue;
+    let queue = &world.behavior.ai_manager.ai_players.get(&1).unwrap().team_queue;
     assert!(queue.front().unwrap().reinforcement);
     assert_eq!(queue.front().unwrap().team_id, Some(instance));
     assert_eq!(queue.front().unwrap().name, "OwnedZulu");
     let data = world_view::AiDataView::from_world(&peer);
     peer.update_owned_ai_military(1, 1.0, &data);
     assert_eq!(
-        peer.ai_manager
+        peer.behavior.ai_manager
             .ai_players
             .get(&1)
             .unwrap()
@@ -150,7 +150,7 @@ fn actual_native_selection_filters_controller_and_preserves_admission_order() {
     );
     assert_eq!(
         world
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get(&1)
             .unwrap()
@@ -177,33 +177,33 @@ fn owned_new_team_selection_draws_once_from_the_receiving_logic_rng() {
         factory.replace_team_prototype(prototype);
     }
 
-    world.logic_random.seed_random(1234);
-    peer.logic_random.seed_random(9876);
-    let mut expected_world = world.logic_random.snapshot();
+    world.timing.logic_random.seed_random(1234);
+    peer.timing.logic_random.seed_random(9876);
+    let mut expected_world = world.timing.logic_random.snapshot();
     expected_world.next_u32();
-    let mut expected_peer = peer.logic_random.snapshot();
+    let mut expected_peer = peer.timing.logic_random.snapshot();
 
     let data = world_view::AiDataView::from_world(&world);
-    with_session_random(&peer.logic_random, || {
+    with_session_random(&peer.timing.logic_random, || {
         world.update_owned_ai_military(1, 1.0, &data);
     });
-    let queued = world.ai_manager.ai_players[&1].team_queue.front().unwrap();
+    let queued = world.behavior.ai_manager.ai_players[&1].team_queue.front().unwrap();
     assert_eq!(queued.name, "OwnedAlpha");
     assert!(!queued.reinforcement);
-    assert_eq!(world.logic_random.seed_words(), expected_world.seed_words());
-    assert_eq!(peer.logic_random.seed_words(), expected_peer.seed_words());
-    assert!(peer.ai_manager.ai_players[&1].team_queue.is_empty());
+    assert_eq!(world.timing.logic_random.seed_words(), expected_world.seed_words());
+    assert_eq!(peer.timing.logic_random.seed_words(), expected_peer.seed_words());
+    assert!(peer.behavior.ai_manager.ai_players[&1].team_queue.is_empty());
 
     let expected_name = ["OwnedZulu", "OwnedAlpha"][expected_peer.next_int(0, 1) as usize];
     let data = world_view::AiDataView::from_world(&peer);
-    with_session_random(&world.logic_random, || {
+    with_session_random(&world.timing.logic_random, || {
         peer.update_owned_ai_military(1, 1.0, &data);
     });
-    let queued = peer.ai_manager.ai_players[&1].team_queue.front().unwrap();
+    let queued = peer.behavior.ai_manager.ai_players[&1].team_queue.front().unwrap();
     assert_eq!(queued.name, expected_name);
     assert!(!queued.reinforcement);
-    assert_eq!(peer.logic_random.seed_words(), expected_peer.seed_words());
-    assert_eq!(world.logic_random.seed_words(), expected_world.seed_words());
+    assert_eq!(peer.timing.logic_random.seed_words(), expected_peer.seed_words());
+    assert_eq!(world.timing.logic_random.seed_words(), expected_world.seed_words());
 }
 
 #[test]
@@ -215,37 +215,37 @@ fn owned_selection_without_eligible_teams_leaves_logic_rng_untouched() {
         prototype.set_automatically_reinforce(false);
         factory.replace_team_prototype(prototype);
     }
-    let seed = world.logic_random.seed_words();
+    let seed = world.timing.logic_random.seed_words();
     let data = world_view::AiDataView::from_world(&world);
 
     world.update_owned_ai_military(1, 1.0, &data);
 
-    assert!(world.ai_manager.ai_players[&1].team_queue.is_empty());
-    assert_eq!(world.logic_random.seed_words(), seed);
+    assert!(world.behavior.ai_manager.ai_players[&1].team_queue.is_empty());
+    assert_eq!(world.timing.logic_random.seed_words(), seed);
 }
 
 #[test]
 fn owned_selection_reinforces_when_no_new_team_is_eligible() {
     let (mut world, _, instance) = fixture_with_new_team_condition(50, ConditionType::ConditionFalse);
     let first_decision = 2.0;
-    let seed = world.logic_random.seed_words();
-    let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+    let seed = world.timing.logic_random.seed_words();
+    let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
     ai.next_team_time = first_decision;
     ai.next_team_queue_time = first_decision;
     let data = world_view::AiDataView::from_world(&world);
 
-    world.frame = 30;
+    world.timing.frame = 30;
     world.update_owned_ai_military(1, 1.0, &data);
-    assert!(world.ai_manager.ai_players[&1].team_queue.is_empty());
+    assert!(world.behavior.ai_manager.ai_players[&1].team_queue.is_empty());
 
-    world.frame = 60;
+    world.timing.frame = 60;
     world.update_owned_ai_military(1, first_decision, &data);
-    let ai = &world.ai_manager.ai_players[&1];
+    let ai = &world.behavior.ai_manager.ai_players[&1];
     assert_eq!(ai.team_queue.len(), 1);
     let queued = ai.team_queue.front().unwrap();
     assert!(queued.reinforcement);
     assert_eq!(queued.team_id, Some(instance));
-    assert_eq!(world.logic_random.seed_words(), seed);
+    assert_eq!(world.timing.logic_random.seed_words(), seed);
     assert_eq!(queued.work_orders.len(), 1);
     let order = &queued.work_orders[0];
     assert_eq!(order.num_required, 1);
@@ -254,7 +254,7 @@ fn owned_selection_reinforces_when_no_new_team_is_eligible() {
     let queue = &world
         .host_object(producer)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap()
         .production_queue;
@@ -285,7 +285,7 @@ fn encoded_restore_and_foreign_reset_keep_candidate_owner() {
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
     peer.reset();
-    let ai = restored.ai_manager.ai_players.get(&1).unwrap();
+    let ai = restored.behavior.ai_manager.ai_players.get(&1).unwrap();
     assert_eq!(ai.team_queue.front().unwrap().team_id, Some(instance));
     assert_eq!(
         ai.collect_auto_reinforce_candidates()

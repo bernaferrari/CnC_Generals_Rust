@@ -4,10 +4,10 @@ use super::*;
 
 fn host_object_has_production_update(logic: &GameLogic, producer: &Object) -> bool {
     logic
-        .templates
-        .get(&producer.template_name)
-        .and_then(|template| template.receiving_object_definition.as_ref())
-        .map_or(producer.building_data.is_some(), |definition| {
+        .definitions.templates
+        .get(&producer.identity.template_name)
+        .and_then(|template| template.modules.receiving_object_definition.as_ref())
+        .map_or(producer.work.building_data.is_some(), |definition| {
             definition
                 .behavior_modules
                 .iter()
@@ -21,9 +21,9 @@ impl GameLogic {
     /// an authored module without the field also defaults to 9.
     pub(crate) fn production_max_queue_entries_for_object(&self, producer: &Object) -> u32 {
         let definition = self
-            .templates
-            .get(&producer.template_name)
-            .and_then(|template| template.receiving_object_definition.as_deref());
+            .definitions.templates
+            .get(&producer.identity.template_name)
+            .and_then(|template| template.modules.receiving_object_definition.as_deref());
         crate::game_logic::host_production_buildable_command_residual::authored_production_max_queue_entries(
             definition,
         )
@@ -41,16 +41,16 @@ impl GameLogic {
         unit_template: &ThingTemplate,
     ) -> u32 {
         let definition = self
-            .templates
-            .get(&producer.template_name)
-            .and_then(|template| template.receiving_object_definition.as_deref());
+            .definitions.templates
+            .get(&producer.identity.template_name)
+            .and_then(|template| template.modules.receiving_object_definition.as_deref());
         if definition.is_none() {
             // Legacy fixture compatibility: before receiving Object INI existed,
             // the host encoded the retail ChinaBarracks/Redguard sample by name.
             // Once authored module data is present it is authoritative and a
             // non-matching or absent row means the C++ default of one.
             return crate::game_logic::host_production_buildable_command_residual::production_quantity_modifier(
-                &producer.template_name,
+                &producer.identity.template_name,
                 &unit_template.name,
             );
         }
@@ -60,7 +60,7 @@ impl GameLogic {
             )
         {
             if self
-                .templates
+                .definitions.templates
                 .get(&template_name)
                 .is_some_and(|modifier_template| modifier_template.is_equivalent_to(unit_template))
             {
@@ -136,8 +136,8 @@ impl GameLogic {
         template_name: &str,
     ) -> Option<generals_sim::production::PendingSpecialPowerConstructionButton> {
         let pending = self.pending_special_power_construction(producer_id)?;
-        let requested = self.templates.get(template_name)?;
-        self.templates
+        let requested = self.definitions.templates.get(template_name)?;
+        self.definitions.templates
             .get(&pending.template_name)
             .filter(|target| std::ptr::eq(*target, requested))?;
         Some(pending)
@@ -153,7 +153,7 @@ impl GameLogic {
     ) -> game_engine::common::system::build_assistant::CanMakeType {
         use game_engine::common::system::build_assistant::CanMakeType;
 
-        let Some(template) = self.templates.get(template_name) else {
+        let Some(template) = self.definitions.templates.get(template_name) else {
             return CanMakeType::NoPrereq;
         };
         let Some(builder) = self.objects.get(&builder_id) else {
@@ -166,7 +166,7 @@ impl GameLogic {
             .objects
             .special_power_construction_button(builder_id)
             .is_some_and(|button| {
-                self.templates
+                self.definitions.templates
                     .get(&button.template_name)
                     .is_some_and(|target| std::ptr::eq(target, template))
             })
@@ -179,7 +179,7 @@ impl GameLogic {
         let Some(owner_id) = builder.owner_player_id else {
             return CanMakeType::NoPrereq;
         };
-        let Some(owner) = self.players.get(&owner_id) else {
+        let Some(owner) = self.roster.players.get(&owner_id) else {
             return CanMakeType::NoPrereq;
         };
         if !self.can_build_more_of_type(Some(owner_id), builder.team, template_name) {
@@ -197,7 +197,7 @@ impl GameLogic {
                     operation == "UNIT_BUILD" || operation == "DOZER_CONSTRUCT"
                 })
                 .filter_map(|(_, name)| {
-                    self.templates
+                    self.definitions.templates
                         .get(&name)
                         .filter(|candidate| candidate.is_equivalent_to(template))
                         .map(|_| name)
@@ -213,14 +213,14 @@ impl GameLogic {
             return CanMakeType::NoPrereq;
         }
 
-        if let Some(building) = builder.building_data.as_ref() {
+        if let Some(building) = builder.work.building_data.as_ref() {
             // C++ ProductionUpdate::canQueueCreateUnit checks parking first,
             // then `m_maxQueueEntries`.
             let parking_full = !Self::template_is_produced_at_helipad(template)
                 && builder.is_kind_of(KindOf::FSAirfield)
                 && self.airfield_parking_capacity(builder_id).is_some_and(|_| {
                     !self
-                        .airfields.parking
+                        .logistics.airfields.parking
                         .stalls(builder_id)
                         .is_some_and(|spaces| {
                             spaces
@@ -241,7 +241,7 @@ impl GameLogic {
         let cost = self.modified_build_cost_supplies(
             owner_id,
             template_name,
-            template.build_cost.supplies,
+            template.construction.build_cost.supplies,
         );
         if cost > 0 && owner.resources.supplies < cost {
             return CanMakeType::NoMoney;
@@ -300,7 +300,7 @@ impl GameLogic {
             CANMAKE_OK, can_make_type_from_checks,
         };
 
-        let Some(template) = self.templates.get(template_name) else {
+        let Some(template) = self.definitions.templates.get(template_name) else {
             return crate::game_logic::host_production_buildable_command_residual::CANMAKE_NO_PREREQ;
         };
         let Some(producer) = self.objects.get(&producer_id) else {
@@ -314,7 +314,7 @@ impl GameLogic {
         let team = producer.team;
         let owner_player_id = producer.owner_player_id;
         let factory_disabled = producer.is_disabled();
-        let Some(building) = producer.building_data.as_ref() else {
+        let Some(building) = producer.work.building_data.as_ref() else {
             // C++ dozer/worker GUI_COMMAND_DOZER_CONSTRUCT still runs
             // Player::canBuild + BuildAssistant::canMakeUnit (prereq / money /
             // maxed). There is no ProductionUpdate queue or parking place.
@@ -328,7 +328,7 @@ impl GameLogic {
         // ControlBar: Object CommandSet -> typed UNIT_BUILD -> Object target.
         // The small residual table remains only while that catalog has not
         // supplied a producer identity (for example test-only factories).
-        let producer_template = producer.template_name.as_str();
+        let producer_template = producer.identity.template_name.as_str();
         let command_set_ok = match self.receiving_build_authorized(producer, template_name, "UNIT_BUILD") {
             Some(false) => false,
             Some(true) => true,
@@ -404,7 +404,7 @@ impl GameLogic {
             team,
             template_name,
             template.is_kind_of(KindOf::Structure),
-            template.buildable_status,
+            template.construction.buildable_status,
         );
         let has_prereq = player_can_build && command_set_ok && (ignore_prereq || has_prereq);
         let owner = match owner_player_id {
@@ -416,7 +416,7 @@ impl GameLogic {
                 let cost = self.modified_build_cost_supplies(
                     p.id,
                     template_name,
-                    template.build_cost.supplies,
+                    template.construction.build_cost.supplies,
                 );
                 p.resources.supplies >= cost
             }
@@ -460,7 +460,7 @@ impl GameLogic {
             command_set_allows_unit,
         };
 
-        let Some(template) = self.templates.get(template_name) else {
+        let Some(template) = self.definitions.templates.get(template_name) else {
             return CANMAKE_NO_PREREQ;
         };
         let Some(producer) = self.objects.get(&producer_id) else {
@@ -473,7 +473,7 @@ impl GameLogic {
             .receiving_build_authorized(producer, template_name, "DOZER_CONSTRUCT")
             .unwrap_or_else(|| {
                 !matches!(
-                    command_set_allows_unit(&producer.template_name, template_name),
+                    command_set_allows_unit(&producer.identity.template_name, template_name),
                     Some(false)
                 )
             });
@@ -483,7 +483,7 @@ impl GameLogic {
         // a build is pending. A modern builder takes the next site as well and
         // starts on it when the present one is done.
         let factory_disabled = producer.is_disabled()
-            || (producer.dozer_tasks.requests[0].target.is_some() && !self.motion_rules.enhanced());
+            || (producer.work.dozer_tasks.requests[0].target.is_some() && !self.rules.motion_rules.enhanced());
         let has_prereq = match owner_player_id {
             Some(player_id) => {
                 self.prereqs_satisfied(template_name, Some(player_id), None, batch)
@@ -499,7 +499,7 @@ impl GameLogic {
             team,
             template_name,
             template.is_kind_of(KindOf::Structure),
-            template.buildable_status,
+            template.construction.buildable_status,
         );
         let has_prereq = player_can_build && command_set_ok && (ignore_prereq || has_prereq);
         let owner = match owner_player_id {
@@ -511,7 +511,7 @@ impl GameLogic {
                 let cost = self.modified_build_cost_supplies(
                     p.id,
                     template_name,
-                    template.build_cost.supplies,
+                    template.construction.build_cost.supplies,
                 );
                 p.resources.supplies >= cost
             }
@@ -556,11 +556,11 @@ impl GameLogic {
         };
         use crate::game_logic::host_stealth_fighter::requires_stealth_fighter_science;
 
-        let Some(template) = self.templates.get(&template_name) else {
+        let Some(template) = self.definitions.templates.get(&template_name) else {
             return false;
         };
         let Some(producer) = self.objects.get(&producer_id).filter(|producer| {
-            producer.building_data.is_some() && host_object_has_production_update(self, producer)
+            producer.work.building_data.is_some() && host_object_has_production_update(self, producer)
         }) else {
             return false;
         };
@@ -604,7 +604,7 @@ impl GameLogic {
                 && can_make
                     == crate::game_logic::host_production_buildable_command_residual::CANMAKE_NO_PREREQ
             {
-                self.upgrade_effects.stealth_fighter_science.record_production_denied();
+                self.behavior.upgrade_effects.stealth_fighter_science.record_production_denied();
             }
             return false;
         }
@@ -618,14 +618,14 @@ impl GameLogic {
         }) else {
             return false;
         };
-        let mut charged_cost = template.build_cost;
+        let mut charged_cost = template.construction.build_cost;
         charged_cost.supplies = self.modified_build_cost_supplies(
             player_id,
             &template_name,
             charged_cost.supplies,
         );
         let total_time =
-            self.modified_build_time_seconds(player_id, &template_name, template.build_time);
+            self.modified_build_time_seconds(player_id, &template_name, template.construction.build_time);
         let quantity = self.production_quantity_modifier_for_object(producer, template);
 
         // C++ ProductionUpdate::queueCreateUnit reserveDoorForExit before charge.
@@ -658,11 +658,11 @@ impl GameLogic {
         self
             .objects
             .get_mut(&producer_id)
-            .and_then(|producer| producer.building_data.as_mut())
+            .and_then(|producer| producer.work.building_data.as_mut())
             .expect("validated production queue")
             .push_authorized_unit(template_name, quantity, total_time, charged_cost);
         if science_gated {
-            self.upgrade_effects.stealth_fighter_science.record_production_enqueue();
+            self.behavior.upgrade_effects.stealth_fighter_science.record_production_enqueue();
         }
         true
     }
@@ -685,10 +685,10 @@ impl GameLogic {
             player.id
         };
         if is_stealth_fighter_science(science_name) {
-            self.upgrade_effects.stealth_fighter_science.record_science_unlock();
+            self.behavior.upgrade_effects.stealth_fighter_science.record_science_unlock();
         }
         if is_unit_training_science(science_name) {
-            self.upgrade_effects.unit_training.record_science_unlock();
+            self.behavior.upgrade_effects.unit_training.record_science_unlock();
         }
         self.on_special_power_science_creation(player_id, science_name);
         true
@@ -696,13 +696,13 @@ impl GameLogic {
 
     /// Record a SCIENCE_StealthFighter unlock.
     pub fn record_stealth_fighter_science_unlock(&mut self) {
-        self.upgrade_effects.stealth_fighter_science.record_science_unlock();
+        self.behavior.upgrade_effects.stealth_fighter_science.record_science_unlock();
     }
 
     /// Host SCIENCE_StealthFighter registry.
     pub fn stealth_fighter_science(
         &self,
     ) -> &crate::game_logic::host_stealth_fighter::HostStealthFighterRegistry {
-        &self.upgrade_effects.stealth_fighter_science
+        &self.behavior.upgrade_effects.stealth_fighter_science
     }
 }

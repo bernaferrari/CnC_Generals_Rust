@@ -125,12 +125,12 @@ impl CnCGameEngine {
                 ..Default::default()
             });
         }
-        self.gpui_menu.as_mut().ok_or("GPUI menu is closed")?.lan = lobby;
+        self.application.gpui_menu.as_mut().ok_or("GPUI menu is closed")?.lan = lobby;
         Ok(())
     }
 
     pub(in crate::cnc_game_engine) fn lan_screen(&self) -> Option<MenuScreen> {
-        self.gpui_menu
+        self.application.gpui_menu
             .as_ref()?
             .lan
             .screen
@@ -142,7 +142,7 @@ impl CnCGameEngine {
         &mut self,
         action: &LanAction,
     ) -> Result<(), String> {
-        let lobby = &mut self.gpui_menu.as_mut().ok_or("GPUI menu is closed")?.lan;
+        let lobby = &mut self.application.gpui_menu.as_mut().ok_or("GPUI menu is closed")?.lan;
         if matches!(action, LanAction::Back) {
             #[cfg(feature = "network")]
             if lobby.screen.as_ref().is_some_and(|s| {

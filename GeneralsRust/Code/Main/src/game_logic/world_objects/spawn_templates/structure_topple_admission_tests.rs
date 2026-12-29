@@ -7,7 +7,7 @@ fn resident_retail_template_uses_same_definition_admission_and_does_not_fall_bac
         "invalid-retail-topple.ini").unwrap();
     let definition = parser.get_definition("FilteredTopple").unwrap().clone();
     let mut owner = GameLogic::new();
-    owner.templates.insert(
+    owner.definitions.templates.insert(
         "FilteredTopple".into(),
         ThingTemplate::new("FilteredTopple"),
     );
@@ -16,7 +16,7 @@ fn resident_retail_template_uses_same_definition_admission_and_does_not_fall_bac
         definition,
     )]);
     assert!(matches!(
-        &owner.templates["FilteredTopple"].structure_topple_definition,
+        &owner.definitions.templates["FilteredTopple"].destruction.structure_topple_definition,
         Some(Err(_))
     ));
     assert!(

@@ -70,10 +70,10 @@ impl GameLogic {
     }
 
     pub(in crate::game_logic) fn update_last_bases(&mut self) {
-        if self.frame % REVIEW != 0 { return; }
-        if !self.skirmish_rules().extras.reveal_last_bases || self.frame < GRACE {
-            if !self.field_operations.last_bases.cornered.is_empty() {
-                self.field_operations.last_bases.cornered.clear();
+        if self.timing.frame % REVIEW != 0 { return; }
+        if !self.skirmish_rules().extras.reveal_last_bases || self.timing.frame < GRACE {
+            if !self.logistics.field_operations.last_bases.cornered.is_empty() {
+                self.logistics.field_operations.last_bases.cornered.clear();
                 self.look_afresh();
             }
             return;
@@ -92,7 +92,7 @@ impl GameLogic {
                 count.fighters += usize::from(o.can_attack() && !o.is_kind_of(KindOf::Dozer) && !o.is_kind_of(KindOf::Harvester));
             }
         }
-        let before = self.field_operations.last_bases.cornered.clone();
+        let before = self.logistics.field_operations.last_bases.cornered.clone();
         let mut now = BTreeMap::new();
         for (id, count) in counts {
             let was = before.get(&id);
@@ -100,19 +100,19 @@ impl GameLogic {
                 else { count.buildings < BUILDINGS && count.fighters < FIGHTERS };
             if !few || count.buildings + count.units == 0 { continue; }
             now.insert(id, Cornered {
-                since: was.map_or(self.frame, |c| c.since),
+                since: was.map_or(self.timing.frame, |c| c.since),
                 buildings: count.buildings, at: count.at, stragglers: count.buildings == 0,
             });
         }
         let changed = now.len() != before.len()
             || now.iter().any(|(id, c)| before.get(id).is_none_or(|b| b.stragglers != c.stragglers));
-        self.field_operations.last_bases.cornered = now;
+        self.logistics.field_operations.last_bases.cornered = now;
         // Buildings asleep are only looked at again after a full pass.
         if changed { self.look_afresh(); }
-        if self.field_operations.last_bases.cornered.is_empty() { return; }
+        if self.logistics.field_operations.last_bases.cornered.is_empty() { return; }
 
         let mut exposed: Vec<(ObjectId, u32, Vec3, bool)> = self.objects.registered()
-            .filter(|(_, o)| o.is_alive() && !o.is_contained() && shows(o, &self.field_operations.last_bases.cornered))
+            .filter(|(_, o)| o.is_alive() && !o.is_contained() && shows(o, &self.logistics.field_operations.last_bases.cornered))
             .filter_map(|(&id, o)| Some((id, o.owner_player_id?, o.get_position(), o.status.stealthed))).collect();
         exposed.sort_unstable_by_key(|e| e.0);
         for &(id, _, _, hidden) in &exposed {
@@ -120,7 +120,7 @@ impl GameLogic {
         }
         if let Some(viewer) = self.local_player_id() {
             let watches = self.get_player(viewer).is_none_or(|p| p.is_observer);
-            if self.frame % PULSE == 0 {
+            if self.timing.frame % PULSE == 0 {
                 let seen: Vec<_> = exposed.iter()
                     .filter(|e| watches || self.player_relationship(viewer, e.1) == Relationship::Enemies)
                     .map(|e| e.2).take(PULSES).collect();

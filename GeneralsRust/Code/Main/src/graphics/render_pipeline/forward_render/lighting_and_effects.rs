@@ -105,7 +105,7 @@ impl ForwardPass {
         });
         manager.cull_particles_to_visible_box(camera.visible.center, camera.visible.extent, 512);
         let use_heat = game_engine::common::global_data::read_safe()
-            .map(|rules| rules.use_heat_effects)
+            .map(|rules| rules.terrain.use_heat_effects)
             .unwrap_or(true);
         let scene = manager.prepare_render_frame(&camera.uniforms, use_heat)?;
         Some(super::super::NativeParticleFrame { scene, mirror, use_heat, enhance_scene: false })

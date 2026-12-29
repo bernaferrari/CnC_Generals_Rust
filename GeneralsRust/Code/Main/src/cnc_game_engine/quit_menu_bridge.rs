@@ -14,7 +14,7 @@ impl CnCGameEngine {
     /// callers may retain the legacy pause fallback only when WND creation was
     /// unavailable.
     pub(super) fn host_toggle_retail_quit_menu(&mut self) -> Result<bool, String> {
-        if !matches!(self.current_state, GameState::InGame)
+        if !matches!(self.transition.current_state, GameState::InGame)
             || !self.host_quit_menu_bridge_is_offline()
         {
             return Ok(false);
@@ -52,41 +52,41 @@ impl CnCGameEngine {
     /// This runs after other UI bridges have drained: PopupSaveLoad remains its
     /// own authority, while QuitMenu owns only pause/resume/restart/exit.
     pub(crate) fn host_tick_quit_menu_bridge(&mut self) -> Result<(), String> {
-        if !matches!(self.current_state, GameState::InGame)
+        if !matches!(self.transition.current_state, GameState::InGame)
             || !self.host_quit_menu_bridge_is_offline()
         {
-            self.quit_menu_host_active = false;
+            self.pause.quit_menu_host_active = false;
             return Ok(());
         }
 
         // The QuitMenu can also be opened by its retail ControlBar callback.
         // Adopting any live WND here keeps Main authoritative without making
         // that callback depend on an out-of-band pause command.
-        if self.game_client.quit_menu_visible() {
-            if !self.quit_menu_host_active {
-                self.game_client.window_manager_owner_ref().with_manager(|manager| {
-                    self.control_bar.delete_build_tooltip_layout_owned(manager);
+        if self.control.game_client.quit_menu_visible() {
+            if !self.pause.quit_menu_host_active {
+                self.control.game_client.window_manager_owner_ref().with_manager(|manager| {
+                    self.control.control_bar.delete_build_tooltip_layout_owned(manager);
                 });
             }
-            self.quit_menu_host_active = true;
+            self.pause.quit_menu_host_active = true;
             self.host_set_paused(true);
             return Ok(());
         }
 
         // No live WND and no prior QuitMenu-owned pause: leave independent
         // pause reasons alone (legacy PauseMenu, load/restart transitions).
-        if !self.quit_menu_host_active {
+        if !self.pause.quit_menu_host_active {
             return Ok(());
         }
 
-        self.quit_menu_host_active = false;
+        self.pause.quit_menu_host_active = false;
 
         // C++ `restartMissionMenu()` destroys QuitMenu and appends MSG_NEW_GAME
         // with gameMode / difficulty / rankPoints (QuitMenu.cpp:211-216).
         // Drain that payload into the host restart so Challenge general and
         // selected difficulty survive.
         if let Some(dispatch) =
-            Self::take_new_game_dispatch_from_common_stream(self.game_client.message_stream_mut())
+            Self::take_new_game_dispatch_from_common_stream(self.control.game_client.message_stream_mut())
         {
             self.host_set_paused(false);
             self.host_restart_mission_from_dispatch(dispatch)?;
@@ -110,7 +110,7 @@ impl CnCGameEngine {
 
     fn host_quit_menu_bridge_is_offline(&self) -> bool {
         !matches!(
-            self.host_match_game_mode,
+            self.match_view.game_mode,
             Some(
                 crate::game_logic::GameMode::Multiplayer
                     | crate::game_logic::GameMode::Internet

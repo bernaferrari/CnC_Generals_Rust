@@ -43,50 +43,50 @@ fn same_id_factory_initial_damage_heal_and_direct_maxhealth_share_receiving_poli
     let peer_id = born(&mut peer);
     assert_eq!(id, peer_id);
     assert_eq!(
-        owner.host_object(id).unwrap().body_damage_state,
+        owner.host_object(id).unwrap().active_body_ledger.body_damage_state,
         State::Damaged
     );
     assert_eq!(
-        peer.host_object(id).unwrap().body_damage_state,
+        peer.host_object(id).unwrap().active_body_ledger.body_damage_state,
         State::Pristine
     );
     damage(&mut owner, id, 25.0);
     damage(&mut peer, peer_id, 25.0);
     assert_eq!(
-        owner.host_object(id).unwrap().body_damage_state,
+        owner.host_object(id).unwrap().active_body_ledger.body_damage_state,
         State::ReallyDamaged
     );
     assert_eq!(
-        peer.host_object(id).unwrap().body_damage_state,
+        peer.host_object(id).unwrap().active_body_ledger.body_damage_state,
         State::Damaged
     );
     owner
         .apply_owned_healing_with_effects(id, 20.0, None, &mut Default::default())
         .unwrap();
     assert_eq!(
-        owner.host_object(id).unwrap().body_damage_state,
+        owner.host_object(id).unwrap().active_body_ledger.body_damage_state,
         State::Damaged
     );
-    assert_eq!(peer.host_object(id).unwrap().health.current, 35.0);
+    assert_eq!(peer.host_object(id).unwrap().active_body_ledger.health.current, 35.0);
     // Direct health and setMaxHealth must not silently return to retail0.7/0.35.
     let actor = owner.objects.get_mut(&id).unwrap();
     actor.set_body_max_health_with_mode(
         200.0,
         crate::game_logic::object::MaxHealthChange::PreserveRatio,
     );
-    assert_eq!(actor.health.current, 110.0);
-    assert_eq!(actor.body_damage_state, State::Damaged);
+    assert_eq!(actor.active_body_ledger.health.current, 110.0);
+    assert_eq!(actor.active_body_ledger.body_damage_state, State::Damaged);
     actor.internal_change_health(-40.0);
-    assert_eq!(actor.body_damage_state, State::ReallyDamaged);
+    assert_eq!(actor.active_body_ledger.body_damage_state, State::ReallyDamaged);
     actor.apply_overlord_addon_set_damage_state(State::Damaged);
     assert_eq!(
-        actor.health.current, 159.0,
+        actor.active_body_ledger.health.current, 159.0,
         "setDamageState uses receiving0.8 not retail0.7"
     );
-    assert_eq!(actor.body_damage_state, State::Damaged);
+    assert_eq!(actor.active_body_ledger.body_damage_state, State::Damaged);
     actor.internal_change_health(-159.0);
-    assert_eq!(actor.body_damage_state, State::Rubble);
-    assert_eq!(peer.host_object(peer_id).unwrap().health.current, 35.0);
+    assert_eq!(actor.active_body_ledger.body_damage_state, State::Rubble);
+    assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 35.0);
 }
 #[test]
 fn standalone_provenance_is_explicit_and_real_external_admission_rebinds_before_callbacks() {
@@ -97,7 +97,7 @@ fn standalone_provenance_is_explicit_and_real_external_admission_rebinds_before_
         BodyDamagePolicy::StandaloneRetail
     );
     actor.internal_change_health(-40.0);
-    assert_eq!(actor.body_damage_state, State::Damaged);
+    assert_eq!(actor.active_body_ledger.body_damage_state, State::Damaged);
     actor.team = Team::USA;
     actor.owner_player_id = Some(1);
     world.try_add_object(actor).unwrap();
@@ -106,8 +106,8 @@ fn standalone_provenance_is_explicit_and_real_external_admission_rebinds_before_
         admitted.body_damage_policy(),
         BodyDamagePolicy::Receiving(_)
     ));
-    assert_eq!(admitted.health.current, 60.0);
-    assert_eq!(admitted.body_damage_state, State::Pristine);
+    assert_eq!(admitted.active_body_ledger.health.current, 60.0);
+    assert_eq!(admitted.active_body_ledger.body_damage_state, State::Pristine);
 }
 #[test]
 fn parser_order_failure_and_reset_are_receiving_and_do_not_rewrite_live_actor_definitions() {
@@ -132,11 +132,11 @@ fn parser_order_failure_and_reset_are_receiving_and_do_not_rewrite_live_actor_de
     let b = born(&mut peer);
     assert_eq!(a, b);
     assert_eq!(
-        owner.host_object(a).unwrap().body_damage_state,
+        owner.host_object(a).unwrap().active_body_ledger.body_damage_state,
         State::ReallyDamaged
     );
     assert_eq!(
-        peer.host_object(b).unwrap().body_damage_state,
+        peer.host_object(b).unwrap().active_body_ledger.body_damage_state,
         State::Pristine
     );
     assert!(
@@ -146,7 +146,7 @@ fn parser_order_failure_and_reset_are_receiving_and_do_not_rewrite_live_actor_de
     assert_eq!(owner.body_damage_policy(), effective);
     owner.reset();
     assert_eq!(owner.body_damage_policy(), owner.body_damage_baseline());
-    assert_eq!(peer.host_object(b).unwrap().health.current, 60.0);
+    assert_eq!(peer.host_object(b).unwrap().active_body_ledger.health.current, 60.0);
 }
 #[test]
 fn exact_classifier_trace_handles_strict_custom_edges_zero_and_reversed_authored_order() {

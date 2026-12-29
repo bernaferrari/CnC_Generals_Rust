@@ -30,14 +30,14 @@ fn is_selectable_keeps_contained_masked_and_hijacker_like_cpp() {
     let mut template = ThingTemplate::new("Ranger");
     template.add_kind_of(KindOf::Selectable);
     let mut obj = Object::new(template, ObjectId(3), Team::USA);
-    obj.contained_by = Some(ObjectId(99));
+    obj.transit.contained_by = Some(ObjectId(99));
     obj.set_ai_state(
         AIState::Garrisoned,
         0,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     obj.status.masked = true;
-    obj.interactions.hijacker.in_vehicle = true;
+    obj.abilities.interactions.hijacker.in_vehicle = true;
     assert!(
         obj.is_selectable(),
         "garrisoned/transported/masked squad members stay isSelectable"
@@ -144,20 +144,20 @@ fn turret_only_spawns_on_units_that_author_one() {
         ObjectId(1),
         Team::USA,
     );
-    assert!(!ranger.turret_ai.turret_enabled);
-    assert!((ranger.turret_ai.turret_angle_deg).abs() < 0.01);
-    assert!((ranger.turret_ai.turret_pitch_deg).abs() < 0.01);
+    assert!(!ranger.turrets.turret_ai.turret_enabled);
+    assert!((ranger.turrets.turret_ai.turret_angle_deg).abs() < 0.01);
+    assert!((ranger.turrets.turret_ai.turret_pitch_deg).abs() < 0.01);
 
     let dozer = Object::new(
         ThingTemplate::new("AmericaVehicleDozer"),
         ObjectId(2),
         Team::USA,
     );
-    assert!(!dozer.turret_ai.turret_enabled);
+    assert!(!dozer.turrets.turret_ai.turret_enabled);
 
     for name in ["AmericaTankCrusader", "ChinaTankBattleMaster", "GLATunnelNetwork"] {
         let object = Object::new(ThingTemplate::new(name), ObjectId(3), Team::USA);
-        assert!(!object.turret_ai.turret_enabled);
+        assert!(!object.turrets.turret_ai.turret_enabled);
     }
 
     let mut definition = ObjectDefinition::new("CustomCarrier".into());
@@ -171,12 +171,12 @@ fn turret_only_spawns_on_units_that_author_one() {
         ].into(),
     });
     let mut template = ThingTemplate::new("CustomCarrier");
-    template.receiving_object_definition = Some(std::sync::Arc::new(definition));
+    template.modules.receiving_object_definition = Some(std::sync::Arc::new(definition));
     let object = Object::new(template, ObjectId(4), Team::USA);
-    assert!(object.turret_ai.turret_enabled);
-    assert!((object.turret_ai.turret_turn_rate_rad - turret_deg_per_sec_to_rad_per_frame(75.0)).abs() < 1e-5);
-    assert_eq!(object.turret_ai.turret_recenter_frames, 90);
-    assert!(object.turret_runtime.allows_pitch);
+    assert!(object.turrets.turret_ai.turret_enabled);
+    assert!((object.turrets.turret_ai.turret_turn_rate_rad - turret_deg_per_sec_to_rad_per_frame(75.0)).abs() < 1e-5);
+    assert_eq!(object.turrets.turret_ai.turret_recenter_frames, 90);
+    assert!(object.turrets.turret_runtime.allows_pitch);
 }
 
 #[test]
@@ -211,7 +211,7 @@ fn construct_defaults_auto_acquire_idle_bits_off() {
 #[test]
 fn construct_stamps_authored_auto_acquire_when_empty() {
     let mut tpl = ThingTemplate::new("AmericaTankCrusader");
-    tpl.auto_acquire_enemies_when_idle =
+    tpl.ai.auto_acquire_enemies_when_idle =
         game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
     let obj = Object::new(tpl, ObjectId(10), Team::USA);
     assert_eq!(
@@ -271,11 +271,11 @@ fn set_script_disabled_fires_disabled_edge() {
 #[test]
 fn construct_defaults_initial_health_to_max_without() {
     let mut tpl = ThingTemplate::new("NoLeftoverBody");
-    tpl.max_health = 100.0;
+    tpl.body.max_health = 100.0;
     let obj = Object::new(tpl, ObjectId(11), Team::USA);
-    assert_eq!(obj.max_health, 100.0);
-    assert_eq!(obj.initial_health, 100.0);
-    assert_eq!(obj.health.current, 100.0);
+    assert_eq!(obj.active_body_ledger.max_health, 100.0);
+    assert_eq!(obj.active_body_ledger.initial_health, 100.0);
+    assert_eq!(obj.active_body_ledger.health.current, 100.0);
     assert_eq!(obj.body_initial_health(), 100.0);
     assert_eq!(obj.unit_health_script_percent(), 100);
 }
@@ -285,32 +285,32 @@ fn unit_health_percent_uses_stored_initial_not_current_max() {
     // C++ evaluateUnitHealth: (cur*100 + initial/2)/initial.
     // InitialHealth 80 / MaxHealth 100 at authored start → 100%, not 80%.
     let mut tpl = ThingTemplate::new("MismatchedInitial");
-    tpl.max_health = 100.0;
+    tpl.body.max_health = 100.0;
     let mut obj = Object::new(tpl, ObjectId(12), Team::USA);
-    obj.initial_health = 80.0;
-    obj.health.current = 80.0;
-    obj.health.maximum = 100.0;
-    obj.max_health = 100.0;
-    obj.previous_health = 80.0;
+    obj.active_body_ledger.initial_health = 80.0;
+    obj.active_body_ledger.health.current = 80.0;
+    obj.active_body_ledger.health.maximum = 100.0;
+    obj.active_body_ledger.max_health = 100.0;
+    obj.active_body_ledger.previous_health = 80.0;
     assert_eq!(obj.body_initial_health(), 80.0);
     assert_eq!(obj.unit_health_script_percent(), 100);
     obj.set_initial_health_percent(50);
-    assert!((obj.health.current - 40.0).abs() < 1e-4);
-    assert_eq!(obj.initial_health, 80.0);
+    assert!((obj.active_body_ledger.health.current - 40.0).abs() < 1e-4);
+    assert_eq!(obj.active_body_ledger.initial_health, 80.0);
     assert_eq!(obj.unit_health_script_percent(), 50);
     obj.set_body_max_health(160.0);
-    assert_eq!(obj.initial_health, 160.0);
-    assert_eq!(obj.max_health, 160.0);
+    assert_eq!(obj.active_body_ledger.initial_health, 160.0);
+    assert_eq!(obj.active_body_ledger.max_health, 160.0);
 }
 
 #[test]
 fn body_initial_health_falls_back_when_legacy_zero() {
     let mut tpl = ThingTemplate::new("LegacySave");
-    tpl.max_health = 50.0;
+    tpl.body.max_health = 50.0;
     let mut obj = Object::new(tpl, ObjectId(13), Team::USA);
-    obj.initial_health = 0.0;
-    obj.health.maximum = 50.0;
-    obj.max_health = 50.0;
+    obj.active_body_ledger.initial_health = 0.0;
+    obj.active_body_ledger.health.maximum = 50.0;
+    obj.active_body_ledger.max_health = 50.0;
     assert_eq!(obj.body_initial_health(), 50.0);
 }
 
@@ -327,35 +327,35 @@ mod defection_timer_owner_tests {
         let mut obj = object();
         obj.begin_undetected_defection(40, 60, true);
         let _ = obj.tick_defection_helper(41, true);
-        let previous = obj.interactions.defection_helper.as_ref().unwrap().clone();
+        let previous = obj.abilities.interactions.defection_helper.as_ref().unwrap().clone();
         obj.begin_undetected_defection(50, 0, true);
         assert!(!obj.is_undetected_defector());
-        let timer = obj.interactions.defection_helper.as_ref().unwrap();
+        let timer = obj.abilities.interactions.defection_helper.as_ref().unwrap();
         assert_eq!(timer.detection_start, previous.detection_start);
         assert_eq!(timer.detection_end, previous.detection_end);
         assert_eq!(timer.flash_phase.to_bits(), previous.flash_phase.to_bits());
         assert_eq!(timer.do_defector_fx, previous.do_defector_fx);
         let _ = obj.tick_defection_helper(100, true);
-        assert!(!obj.interactions.defection_helper.as_ref().unwrap().final_white_flash);
+        assert!(!obj.abilities.interactions.defection_helper.as_ref().unwrap().final_white_flash);
 
         let mut fresh = object();
         fresh.begin_undetected_defection(90, 0, false);
         assert!(!fresh.is_undetected_defector());
-        assert_eq!(fresh.interactions.defection_helper.as_ref().unwrap().detection_end, 0);
+        assert_eq!(fresh.abilities.interactions.defection_helper.as_ref().unwrap().detection_end, 0);
     }
 
     #[test]
     fn requested_duration_is_not_clamped_to_flash_curve_window() {
         let mut obj = object();
         obj.begin_undetected_defection(20, 600, true);
-        assert_eq!(obj.interactions.defection_helper.as_ref().unwrap().detection_end, 620);
+        assert_eq!(obj.abilities.interactions.defection_helper.as_ref().unwrap().detection_end, 620);
         let _ = obj.tick_defection_helper(320, true);
         assert!(obj.is_undetected_defector());
         let _ = obj.tick_defection_helper(619, true);
         assert!(obj.is_undetected_defector());
         let _ = obj.tick_defection_helper(620, true);
         assert!(!obj.is_undetected_defector());
-        let timer = obj.interactions.defection_helper.as_ref().unwrap();
+        let timer = obj.abilities.interactions.defection_helper.as_ref().unwrap();
         assert_eq!(timer.detection_end, 620);
         assert!(timer.final_white_flash);
     }
@@ -366,11 +366,11 @@ mod defection_timer_owner_tests {
         let now = u32::MAX - 4;
         obj.begin_undetected_defection(now, 5, true);
         assert!(obj.is_undetected_defector());
-        assert_eq!(obj.interactions.defection_helper.as_ref().unwrap().detection_end, 0);
+        assert_eq!(obj.abilities.interactions.defection_helper.as_ref().unwrap().detection_end, 0);
         // C++ compares now >= end, rather than using wrapping elapsed time.
         let _ = obj.tick_defection_helper(now, true);
         assert!(!obj.is_undetected_defector());
-        assert!(obj.interactions.defection_helper.as_ref().unwrap().final_white_flash);
+        assert!(obj.abilities.interactions.defection_helper.as_ref().unwrap().final_white_flash);
     }
 
     #[test]
@@ -381,7 +381,7 @@ mod defection_timer_owner_tests {
             obj.status.is_firing_weapon = true;
             obj.status.effectively_dead = dead;
             let flash = obj.tick_defection_helper(40, true);
-            let timer = obj.interactions.defection_helper.as_ref().unwrap();
+            let timer = obj.abilities.interactions.defection_helper.as_ref().unwrap();
             assert!(!timer.undetected_defector);
             assert!(timer.final_white_flash);
             assert_eq!(
@@ -393,7 +393,7 @@ mod defection_timer_owner_tests {
         early.begin_undetected_defection(10, 30, true);
         early.status.effectively_dead = true;
         let _ = early.tick_defection_helper(39, true);
-        let timer = early.interactions.defection_helper.as_ref().unwrap();
+        let timer = early.abilities.interactions.defection_helper.as_ref().unwrap();
         assert!(!timer.undetected_defector);
         assert!(!timer.final_white_flash);
         assert_eq!((timer.detection_start, timer.detection_end), (10, 40));
@@ -408,9 +408,9 @@ mod defection_timer_owner_tests {
             let _ = original.tick_defection_helper(frame, true);
         }
         let mut restored = object();
-        restored.interactions.defection_helper = Some(
+        restored.abilities.interactions.defection_helper = Some(
             serde_json::from_str(
-                &serde_json::to_string(original.interactions.defection_helper.as_ref().unwrap()).unwrap(),
+                &serde_json::to_string(original.abilities.interactions.defection_helper.as_ref().unwrap()).unwrap(),
             )
             .unwrap(),
         );
@@ -420,12 +420,12 @@ mod defection_timer_owner_tests {
                 restored.tick_defection_helper(frame, true),
             );
             assert_eq!(
-                serde_json::to_value(original.interactions.defection_helper.as_ref().unwrap()).unwrap(),
-                serde_json::to_value(restored.interactions.defection_helper.as_ref().unwrap()).unwrap(),
+                serde_json::to_value(original.abilities.interactions.defection_helper.as_ref().unwrap()).unwrap(),
+                serde_json::to_value(restored.abilities.interactions.defection_helper.as_ref().unwrap()).unwrap(),
             );
         }
         assert!(!restored.is_undetected_defector());
-        let timer = restored.interactions.defection_helper.as_ref().unwrap();
+        let timer = restored.abilities.interactions.defection_helper.as_ref().unwrap();
         assert_eq!((timer.detection_start, timer.detection_end), (10, 70));
     }
 }
@@ -438,9 +438,9 @@ fn constructing_an_already_bound_unit_shares_the_definition_until_a_write() {
     let mut first = Object::new(shared.clone(), ObjectId(101), Team::USA);
     let second = Object::new(shared, ObjectId(102), Team::USA);
     assert!(std::ptr::eq(first.get_template(), second.get_template()));
-    first.template_mut().sight_range = 99.;
+    first.template_mut().vision.sight_range = 99.;
     assert!(!std::ptr::eq(first.get_template(), second.get_template()));
-    assert_ne!(first.get_template().sight_range, second.get_template().sight_range);
+    assert_ne!(first.get_template().vision.sight_range, second.get_template().vision.sight_range);
 }
 
 #[test]
@@ -454,49 +454,49 @@ fn fixture_category_preserves_template_state_and_authored_buildings_use_ini() {
         AMERICA_PARTICLE_CANNON_UPLINK.into(),
     );
     assert_eq!(simple.team, Team::Neutral);
-    assert_eq!(simple.object_type, ObjectType::Building);
-    assert!(simple.building_data.is_none());
-    assert!(simple.get_template().selected_weapon_sets.is_some());
-    assert_eq!((simple.production.power_provided, simple.production.power_consumed), (0, 10));
-    assert_eq!(simple.health.current, 100.);
-    assert_eq!(simple.construction.percent, 1.);
+    assert_eq!(simple.identity.object_type, ObjectType::Building);
+    assert!(simple.work.building_data.is_none());
+    assert!(simple.get_template().weapons.selected_weapon_sets.is_some());
+    assert_eq!((simple.work.production.power_provided, simple.work.production.power_consumed), (0, 10));
+    assert_eq!(simple.active_body_ledger.health.current, 100.);
+    assert_eq!(simple.work.construction.percent, 1.);
 
     let mut template = ThingTemplate::new(AMERICA_PARTICLE_CANNON_UPLINK);
     template.add_kind_of(KindOf::Structure);
-    template.energy_production = Some(-12);
-    template.max_health = 500.;
-    template.body_initial_health = Some(175.);
+    template.power_plant.energy_production = Some(-12);
+    template.body.max_health = 500.;
+    template.body.body_initial_health = Some(175.);
     let authored = Object::new_with_logic_frame(template, id, Team::USA, 41);
-    assert_eq!(authored.object_type, ObjectType::Building);
-    assert!(authored.building_data.is_some());
-    assert!(authored.get_template().selected_weapon_sets.is_some());
-    assert_eq!((authored.production.power_provided, authored.production.power_consumed), (0, 12));
-    assert_eq!(authored.health.current, 175.);
-    assert_eq!(authored.health.maximum, 500.);
+    assert_eq!(authored.identity.object_type, ObjectType::Building);
+    assert!(authored.work.building_data.is_some());
+    assert!(authored.get_template().weapons.selected_weapon_sets.is_some());
+    assert_eq!((authored.work.production.power_provided, authored.work.production.power_consumed), (0, 12));
+    assert_eq!(authored.active_body_ledger.health.current, 175.);
+    assert_eq!(authored.active_body_ledger.health.maximum, 500.);
     assert_eq!(
-        authored.appearance.safe_occlusion_frame,
-        simple.appearance.safe_occlusion_frame + 41
+        authored.display.appearance.safe_occlusion_frame,
+        simple.display.appearance.safe_occlusion_frame + 41
     );
 }
 
 #[test]
 fn work_state_keeps_flat_object_json_and_independent_continuations() {
     let mut template = ThingTemplate::new("WorkSite");
-    template.dock_starting_boxes = Some(15);
+    template.docking.dock_starting_boxes = Some(15);
     let mut site = Object::new(template, ObjectId(34), Team::USA);
     let worker = ObjectId(35);
     let peer = ObjectId(36);
     assert_eq!(site.warehouse_boxes(), 15);
-    assert_eq!(site.supply.drawable_boxes, 15);
+    assert_eq!(site.work.supply.drawable_boxes, 15);
     site.set_warehouse_boxes(12);
-    site.supply.begin_loading(44);
-    site.supply.preferred_dock_id = Some(peer);
-    site.construction.builder_id = Some(worker);
-    site.construction.percent = 0.25;
-    site.construction.complete_clear_frame = 50;
-    site.docking.active_docker = Some(worker);
-    site.docking.repair.last_repair = Some(worker);
-    site.docking.repair.health_per_frame = 2.5;
+    site.work.supply.begin_loading(44);
+    site.work.supply.preferred_dock_id = Some(peer);
+    site.work.construction.builder_id = Some(worker);
+    site.work.construction.percent = 0.25;
+    site.work.construction.complete_clear_frame = 50;
+    site.work.docking.active_docker = Some(worker);
+    site.work.docking.repair.last_repair = Some(worker);
+    site.work.docking.repair.health_per_frame = 2.5;
 
     let json = serde_json::to_value(&site).unwrap();
     assert_eq!(json["construction_percent"], 0.25);
@@ -511,39 +511,39 @@ fn work_state_keeps_flat_object_json_and_independent_continuations() {
     );
     let mut loaded: Object = serde_json::from_value(json).unwrap();
     assert_eq!(
-        loaded.supply.truck_state,
+        loaded.work.supply.truck_state,
         SupplyTruckState::DockingWarehouse
     );
-    assert_eq!(loaded.supply.preferred_dock_id, Some(peer));
+    assert_eq!(loaded.work.supply.preferred_dock_id, Some(peer));
     assert_eq!(loaded.warehouse_boxes(), 12);
-    assert!(loaded.construction.accepts_builder(worker));
-    assert!(!loaded.construction.accepts_builder(peer));
+    assert!(loaded.work.construction.accepts_builder(worker));
+    assert!(!loaded.work.construction.accepts_builder(peer));
     assert!(!loaded.tick_construction_complete_clear(49));
     assert!(loaded.tick_construction_complete_clear(50));
     assert!(!loaded.tick_construction_complete_clear(50));
-    assert_eq!(site.construction.complete_clear_frame, 50);
+    assert_eq!(site.work.construction.complete_clear_frame, 50);
 
-    assert!(!loaded.docking.release(peer));
-    assert_eq!(loaded.docking.repair.last_repair, Some(worker));
-    assert!(loaded.docking.release(worker));
-    assert_eq!(loaded.docking.repair.last_repair, None);
-    assert_eq!(loaded.docking.repair.health_per_frame, 2.5);
-    assert_eq!(site.docking.active_docker, Some(worker));
+    assert!(!loaded.work.docking.release(peer));
+    assert_eq!(loaded.work.docking.repair.last_repair, Some(worker));
+    assert!(loaded.work.docking.release(worker));
+    assert_eq!(loaded.work.docking.repair.last_repair, None);
+    assert_eq!(loaded.work.docking.repair.health_per_frame, 2.5);
+    assert_eq!(site.work.docking.active_docker, Some(worker));
 }
 
 #[test]
 fn target_eligibility_tolerates_roundoff_without_completing_construction() {
     let mut site =
         Object::new_under_construction(ThingTemplate::new("Site"), ObjectId(38), Team::USA);
-    assert_eq!(site.health.current, 1.);
-    assert_eq!(site.construction.percent, 0.);
-    site.construction.percent = 0.999;
+    assert_eq!(site.active_body_ledger.health.current, 1.);
+    assert_eq!(site.work.construction.percent, 0.);
+    site.work.construction.percent = 0.999;
     assert!(site.unfinished_for_targeting());
     site.set_status_under_construction(false);
     assert!(!site.unfinished_for_targeting());
     assert!(!site.is_constructed());
-    site.construction.percent = 0.998;
+    site.work.construction.percent = 0.998;
     assert!(site.unfinished_for_targeting());
-    site.construction.percent = 1.;
+    site.work.construction.percent = 1.;
     assert!(site.is_constructed());
 }

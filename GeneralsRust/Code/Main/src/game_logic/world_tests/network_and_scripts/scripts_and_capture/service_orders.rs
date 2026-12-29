@@ -26,10 +26,10 @@ fn get_healed_enters_heal_contain_and_recovers_infantry_hp() {
     let before = game_logic
         .host_object(infantry_id)
         .expect("infantry")
-        .health
+        .active_body_ledger.health
         .current;
 
-    assert_eq!(game_logic.infrastructure.tunnel_network.heal_ticks, 0);
+    assert_eq!(game_logic.economy.infrastructure.tunnel_network.heal_ticks, 0);
 
     game_logic.queue_command(crate::command_system::GameCommand {
         command_type: crate::command_system::CommandType::GetHealed {
@@ -46,7 +46,7 @@ fn get_healed_enters_heal_contain_and_recovers_infantry_hp() {
     {
         let infantry = game_logic.host_object(infantry_id).expect("infantry");
         assert_eq!(infantry.ai_state(), AIState::Entering);
-        assert_eq!(infantry.target, Some(heal_pad_id));
+        assert_eq!(infantry.targeting.target, Some(heal_pad_id));
     }
 
     for _ in 0..30 {
@@ -56,18 +56,18 @@ fn get_healed_enters_heal_contain_and_recovers_infantry_hp() {
     }
 
     let infantry = game_logic.host_object(infantry_id).expect("infantry");
-    let after = infantry.health.current;
+    let after = infantry.active_body_ledger.health.current;
     assert!(
         after > before,
         "HealContain must restore infantry HP only after entry (before={before}, after={after})"
     );
     assert_eq!(
-        infantry.contained_by,
+        infantry.transit.contained_by,
         Some(heal_pad_id),
         "C++ GetHealed delegates to aiEnter; the occupant must be inside HealContain"
     );
     assert!(
-        game_logic.infrastructure.tunnel_network.heal_ticks > 0,
+        game_logic.economy.infrastructure.tunnel_network.heal_ticks > 0,
         "must record HealContain occupant ticks, not proximity ticks"
     );
 }
@@ -92,7 +92,7 @@ fn physical_service_commands_use_player_relationship_and_revalidate_owner_change
 
     ensure_test_tank_template(&mut game_logic);
     let mut service_pad = ThingTemplate::new("OwnerRelationServicePad");
-    service_pad.repair_dock_frames_for_full_heal = Some(150.0);
+    service_pad.docking.repair_dock_frames_for_full_heal = Some(150.0);
     service_pad
         .add_kind_of(KindOf::Structure)
         // The active service authority is C++ KINDOF_REPAIR_PAD, not the
@@ -103,7 +103,7 @@ fn physical_service_commands_use_player_relationship_and_revalidate_owner_change
         .set_health(1_000.0)
         .set_cost(500, -1);
     game_logic
-        .templates
+        .definitions.templates
         .insert("OwnerRelationServicePad".to_string(), service_pad);
 
     let tank_id = game_logic
@@ -119,13 +119,13 @@ fn physical_service_commands_use_player_relationship_and_revalidate_owner_change
         game_logic
             .host_object_mut(pad_id)
             .expect("service pad")
-            .building_data = Some(Box::new(BuildingData::new(BuildingType::RepairPad)));
+            .work.building_data = Some(Box::new(BuildingData::new(BuildingType::RepairPad)));
     }
     {
         // Keep the service command test independent of a coupled GameWorld
         // damage writeback: command authority observes this host HP directly.
         let tank = game_logic.host_object_mut(tank_id).expect("tank");
-        tank.health.current = (tank.health.maximum - 80.0).max(1.0);
+        tank.active_body_ledger.health.current = (tank.active_body_ledger.health.maximum - 80.0).max(1.0);
     }
 
     let selected_hint = || PresentationSelectedUnitHint {
@@ -257,7 +257,7 @@ fn physical_service_commands_use_player_relationship_and_revalidate_owner_change
         .host_object(tank_id)
         .expect("tank after rejected command");
     assert_ne!(tank.ai_state(), AIState::SeekingRepair);
-    assert_ne!(tank.target, Some(same_faction_enemy_pad));
+    assert_ne!(tank.targeting.target, Some(same_faction_enemy_pad));
 
     let ally_click = command_system
         .process_mouse_input(
@@ -281,7 +281,7 @@ fn physical_service_commands_use_player_relationship_and_revalidate_owner_change
         .host_object(tank_id)
         .expect("tank after allied command");
     assert_eq!(tank.ai_state(), AIState::SeekingRepair);
-    assert_eq!(tank.target, Some(cross_faction_ally_pad));
+    assert_eq!(tank.targeting.target, Some(cross_faction_ally_pad));
 
     // Revalidate while moving/docked: a captured or reassigned repair pad may
     // no longer service this tank even if its original RMB was legal.
@@ -292,7 +292,7 @@ fn physical_service_commands_use_player_relationship_and_revalidate_owner_change
     let tank = game_logic
         .host_object(tank_id)
         .expect("tank after owner change");
-    assert_ne!(tank.target, Some(cross_faction_ally_pad));
+    assert_ne!(tank.targeting.target, Some(cross_faction_ally_pad));
 }
 
 #[test]
@@ -382,7 +382,7 @@ fn get_repaired_command_requires_repair_destination_type() {
         .host_object(vehicle_id)
         .expect("vehicle should exist");
     assert_ne!(vehicle.ai_state(), AIState::SeekingRepair);
-    assert_ne!(vehicle.target, Some(non_repair_structure));
+    assert_ne!(vehicle.targeting.target, Some(non_repair_structure));
 }
 
 #[test]
@@ -426,7 +426,7 @@ fn get_repaired_command_rejects_under_construction_destination() {
         .host_object(vehicle_id)
         .expect("vehicle should exist");
     assert_ne!(vehicle.ai_state(), AIState::SeekingRepair);
-    assert_ne!(vehicle.target, Some(repair_pad_id));
+    assert_ne!(vehicle.targeting.target, Some(repair_pad_id));
 }
 
 #[test]
@@ -586,7 +586,7 @@ fn get_healed_command_requires_heal_destination_type() {
         .host_object(infantry_id)
         .expect("infantry should exist");
     assert_ne!(infantry.ai_state(), AIState::Entering);
-    assert_ne!(infantry.target, Some(non_heal_structure));
+    assert_ne!(infantry.targeting.target, Some(non_heal_structure));
 }
 
 #[test]
@@ -630,5 +630,5 @@ fn get_healed_command_rejects_under_construction_destination() {
         .host_object(infantry_id)
         .expect("infantry should exist");
     assert_ne!(infantry.ai_state(), AIState::Entering);
-    assert_ne!(infantry.target, Some(heal_pad_id));
+    assert_ne!(infantry.targeting.target, Some(heal_pad_id));
 }

@@ -32,8 +32,8 @@ impl BasicDrawable {
                     .map(|data| {
                         let data = data.read();
                         (
-                            data.selection_flash_house_color,
-                            data.selection_flash_saturation_factor,
+                            data.controls.selection_flash_house_color,
+                            data.controls.selection_flash_saturation_factor,
                         )
                     })
                     .unwrap_or((false, 0.5));

@@ -13,10 +13,10 @@ fn previous_acceleration_is_owned_even_when_object_ids_match() {
         first.id,
         Team::GLA,
     );
-    first.physics.pending_velocity_change = Vec3::new(1.0, 2.0, 3.0);
+    first.motion.physics.pending_velocity_change = Vec3::new(1.0, 2.0, 3.0);
     first.integrate_physics_force_phase(0);
     assert_eq!(second.previous_velocity_change(), Vec3::ZERO);
-    second.physics.pending_velocity_change = Vec3::new(4.0, 5.0, 6.0);
+    second.motion.physics.pending_velocity_change = Vec3::new(4.0, 5.0, 6.0);
     second.integrate_physics_force_phase(0);
     assert_eq!(first.previous_velocity_change(), Vec3::new(1.0, 2.0, 3.0));
     assert_eq!(second.previous_velocity_change(), Vec3::new(4.0, 5.0, 6.0));
@@ -37,7 +37,7 @@ fn previous_acceleration_clears_with_cpp_dynamic_physics_reset() {
         ObjectId(934102),
         Team::USA,
     );
-    object.physics.pending_velocity_change = Vec3::ONE;
+    object.motion.physics.pending_velocity_change = Vec3::ONE;
     object.integrate_physics_force_phase(0);
     assert_eq!(object.previous_velocity_change(), Vec3::ONE);
     object.reset_dynamic_physics();
@@ -52,9 +52,9 @@ fn previous_acceleration_survives_clone_and_object_serde_round_trip() {
         ObjectId(934103),
         Team::USA,
     );
-    object.physics.pending_velocity_change = Vec3::new(7.0, 8.0, 9.0);
+    object.motion.physics.pending_velocity_change = Vec3::new(7.0, 8.0, 9.0);
     object.integrate_physics_force_phase(0);
-    object.physics.pending_velocity_change = Vec3::new(2., 1., 3.);
+    object.motion.physics.pending_velocity_change = Vec3::new(2., 1., 3.);
     let mut cloned = object.clone();
     let saved = serde_json::to_value(&object).unwrap();
     assert_eq!(saved["pending_velocity_change"], serde_json::json!([2., 1., 3.]));
@@ -62,17 +62,17 @@ fn previous_acceleration_survives_clone_and_object_serde_round_trip() {
         saved["last_velocity_change"],
         serde_json::json!([7.0, 8.0, 9.0])
     );
-    object.physics.pending_velocity_change = Vec3::ZERO;
+    object.motion.physics.pending_velocity_change = Vec3::ZERO;
     object.integrate_physics_force_phase(0);
     assert_eq!(object.previous_velocity_change(), Vec3::ZERO);
     assert_eq!(cloned.previous_velocity_change(), Vec3::new(7.0, 8.0, 9.0));
     let loaded: Object = serde_json::from_value(saved.clone()).unwrap();
     assert_eq!(loaded.previous_velocity_change(), Vec3::new(7.0, 8.0, 9.0));
-    assert_eq!(loaded.physics.pending_velocity_change, Vec3::new(2., 1., 3.));
+    assert_eq!(loaded.motion.physics.pending_velocity_change, Vec3::new(2., 1., 3.));
     let mut incomplete = saved;
     incomplete.as_object_mut().unwrap().remove("last_velocity_change");
     assert!(serde_json::from_value::<Object>(incomplete).is_err());
-    cloned.physics.pending_velocity_change = Vec3::ZERO;
+    cloned.motion.physics.pending_velocity_change = Vec3::ZERO;
     cloned.integrate_physics_force_phase(0);
     assert_eq!(cloned.previous_velocity_change(), Vec3::ZERO);
     assert_eq!(loaded.previous_velocity_change(), Vec3::new(7.0, 8.0, 9.0));
@@ -87,7 +87,7 @@ fn return_to_base_blocks_fire_until_rearm() {
     use glam::Vec3;
     let mut tmpl = ThingTemplate::new("AmericaJetRaptor");
     // Seed-only name so store cannot peel YES over RETURN_TO_BASE.
-    tmpl.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
+    tmpl.weapons.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
     tmpl.add_kind_of(KindOf::Aircraft);
     tmpl.add_kind_of(KindOf::Attackable);
     let mut jet = Object::new(tmpl, ObjectId(1), Team::USA);
@@ -122,7 +122,7 @@ fn return_to_base_blocks_fire_until_rearm() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(jet.weapon.as_ref().unwrap().ammo, Some(1));
+    assert_eq!(jet.armament.weapon.as_ref().unwrap().ammo, Some(1));
     assert!(jet.fire_at(
         tgt,
         1.0,
@@ -131,7 +131,7 @@ fn return_to_base_blocks_fire_until_rearm() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(jet.weapon.as_ref().unwrap().ammo, Some(0));
+    assert_eq!(jet.armament.weapon.as_ref().unwrap().ammo, Some(0));
     assert!(jet.needs_return_to_base_rearm());
     assert!(!jet.fire_at(
         tgt,
@@ -142,13 +142,13 @@ fn return_to_base_blocks_fire_until_rearm() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
     assert!(!Object::weapon_ready_named(
-        jet.weapon.as_ref().unwrap(),
+        jet.armament.weapon.as_ref().unwrap(),
         2.0,
         Some("HostTestRaptorJetMissileWeapon"),
-        jet.weapon.as_ref().unwrap().reload_time,
+        jet.armament.weapon.as_ref().unwrap().reload_time,
     ));
     assert!(jet.rearm_return_to_base_weapons());
-    assert_eq!(jet.weapon.as_ref().unwrap().ammo, Some(2));
+    assert_eq!(jet.armament.weapon.as_ref().unwrap().ammo, Some(2));
     assert!(jet.fire_at(
         tgt,
         3.0,
@@ -157,7 +157,7 @@ fn return_to_base_blocks_fire_until_rearm() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(jet.weapon.as_ref().unwrap().ammo, Some(1));
+    assert_eq!(jet.armament.weapon.as_ref().unwrap().ammo, Some(1));
 }
 
 #[test]
@@ -192,7 +192,7 @@ fn auto_reload_still_refills_clip() {
 fn airfield_rearm_duration_is_remaining_biased() {
     use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon};
     let mut tmpl = ThingTemplate::new("AmericaJetRaptor");
-    tmpl.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
+    tmpl.weapons.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
     tmpl.add_kind_of(KindOf::Aircraft);
     let mut jet = Object::new(tmpl, ObjectId(1), Team::USA);
     crate::fixture_content::arm_slot_with_stats(
@@ -213,7 +213,7 @@ fn airfield_rearm_duration_is_remaining_biased() {
     );
     // C++ (rt * needed) / clipSize = (240 * 2) / 4 = 120.
     assert_eq!(jet.airfield_rearm_clip_reload_frames(), 120);
-    jet.weapon.as_mut().unwrap().ammo = Some(0);
+    jet.armament.weapon.as_mut().unwrap().ammo = Some(0);
     assert_eq!(jet.airfield_rearm_clip_reload_frames(), 240);
 }
 
@@ -221,7 +221,7 @@ fn airfield_rearm_duration_is_remaining_biased() {
 fn parked_rearm_fills_clip_percent_over_time() {
     use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon};
     let mut tmpl = ThingTemplate::new("AmericaJetRaptor");
-    tmpl.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
+    tmpl.weapons.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
     tmpl.add_kind_of(KindOf::Aircraft);
     let mut jet = Object::new(tmpl, ObjectId(1), Team::USA);
     crate::fixture_content::arm_slot_with_stats(
@@ -243,13 +243,13 @@ fn parked_rearm_fills_clip_percent_over_time() {
     jet.begin_parked_airfield_rearm(10);
     assert_eq!(jet.airfield_rearm_ready_frame(), Some(250));
     assert!(!jet.tick_parked_airfield_rearm(10));
-    assert_eq!(jet.weapon.as_ref().unwrap().ammo, Some(0));
+    assert_eq!(jet.armament.weapon.as_ref().unwrap().ammo, Some(0));
     assert!(!jet.tick_parked_airfield_rearm(70));
-    assert_eq!(jet.weapon.as_ref().unwrap().ammo, Some(1));
+    assert_eq!(jet.armament.weapon.as_ref().unwrap().ammo, Some(1));
     assert!(!jet.tick_parked_airfield_rearm(130));
-    assert_eq!(jet.weapon.as_ref().unwrap().ammo, Some(2));
+    assert_eq!(jet.armament.weapon.as_ref().unwrap().ammo, Some(2));
     assert!(jet.tick_parked_airfield_rearm(250));
-    assert_eq!(jet.weapon.as_ref().unwrap().ammo, Some(4));
+    assert_eq!(jet.armament.weapon.as_ref().unwrap().ammo, Some(4));
     assert!(jet.airfield_rearm_ready_frame().is_none());
 }
 
@@ -258,7 +258,7 @@ fn empty_jet_circles_last_airfield_not_own_pos() {
     use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon};
     use glam::Vec3;
     let mut tmpl = ThingTemplate::new("AmericaJetRaptor");
-    tmpl.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
+    tmpl.weapons.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
     tmpl.add_kind_of(KindOf::Aircraft);
     tmpl.set_health(100.0);
     let mut jet = Object::new(tmpl, ObjectId(1), Team::USA);
@@ -296,7 +296,7 @@ fn parked_jet_takeoff_on_attack_and_move() {
     use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon};
     use glam::Vec3;
     let mut tmpl = ThingTemplate::new("AmericaJetRaptor");
-    tmpl.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
+    tmpl.weapons.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
     tmpl.add_kind_of(KindOf::Aircraft);
     tmpl.add_kind_of(KindOf::Attackable);
     tmpl.set_health(100.0);
@@ -317,7 +317,7 @@ fn parked_jet_takeoff_on_attack_and_move() {
             ..Weapon::default()
         },
     );
-    jet.contained_by = Some(ObjectId(99));
+    jet.transit.contained_by = Some(ObjectId(99));
     jet.set_ai_state(
         AIState::Docked,
         0,
@@ -332,15 +332,15 @@ fn parked_jet_takeoff_on_attack_and_move() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    assert!(jet.contained_by.is_none());
+    assert!(jet.transit.contained_by.is_none());
     assert_ne!(jet.ai_state(), AIState::Docked);
     assert!(jet.status.airborne_target);
     assert!(jet.get_position().y >= PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT - 1e-3);
-    assert_eq!(jet.target, Some(ObjectId(7)));
+    assert_eq!(jet.targeting.target, Some(ObjectId(7)));
     assert_eq!(jet.ai_state(), AIState::Attacking);
 
     // Re-dock and move.
-    jet.contained_by = Some(ObjectId(99));
+    jet.transit.contained_by = Some(ObjectId(99));
     jet.set_ai_state(
         AIState::Docked,
         0,
@@ -356,7 +356,7 @@ fn parked_jet_takeoff_on_attack_and_move() {
         &mut movement_writer,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    assert!(jet.contained_by.is_none());
+    assert!(jet.transit.contained_by.is_none());
     assert!(jet.status.airborne_target || jet.ai_state() != AIState::Docked);
     assert!(jet.get_position().y >= PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT - 1e-3);
 }

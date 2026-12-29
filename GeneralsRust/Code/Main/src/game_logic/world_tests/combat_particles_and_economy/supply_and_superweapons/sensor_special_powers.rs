@@ -51,7 +51,7 @@ fn radar_scan_does_not_queue_superweapon_strike() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .powers.special_power_ready
+            .abilities.powers.special_power_ready
     );
     assert_eq!(
         game_logic.radar_scans().activations(),
@@ -70,7 +70,7 @@ fn radar_scan_special_power_reveals_fow() {
     install_sensor_power_test_map(&mut game_logic);
     // Initialize and inspect the shroud owned by this world.
     {
-        let shroud_manager = game_logic.world_services.shroud();
+        let shroud_manager = game_logic.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         shroud.clear_all();
         shroud.init_shroud_grid(512.0, 512.0);
@@ -107,7 +107,7 @@ fn radar_scan_special_power_reveals_fow() {
 
     // Baseline: target shroud not visible.
     {
-        let shroud_manager = game_logic.world_services.shroud();
+        let shroud_manager = game_logic.services.world_services.shroud();
         let shroud = shroud_manager.lock().expect("shroud");
         assert!(
             !shroud.is_position_visible(0, &center),
@@ -143,7 +143,7 @@ fn radar_scan_special_power_reveals_fow() {
 
     // FOW observable: center cell visible after scan.
     {
-        let shroud_manager = game_logic.world_services.shroud();
+        let shroud_manager = game_logic.services.world_services.shroud();
         let shroud = shroud_manager.lock().expect("shroud");
         assert!(
             shroud.is_position_visible(0, &center),
@@ -156,12 +156,12 @@ fn radar_scan_special_power_reveals_fow() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .powers.special_power_ready
+            .abilities.powers.special_power_ready
     );
     assert_eq!(game_logic.special_power_strikes().strike_count(), 0);
 
     // Expire residual: advance past duration and run update path.
-    game_logic.frame = RADAR_SCAN_DURATION_FRAMES + 1;
+    game_logic.timing.frame = RADAR_SCAN_DURATION_FRAMES + 1;
     game_logic.update_radar_scans();
     assert_eq!(
         game_logic.radar_scans().active_count(),
@@ -170,7 +170,7 @@ fn radar_scan_special_power_reveals_fow() {
     );
     assert!(game_logic.radar_scans().expirations() >= 1);
     {
-        let shroud_manager = game_logic.world_services.shroud();
+        let shroud_manager = game_logic.services.world_services.shroud();
         let shroud = shroud_manager.lock().expect("shroud");
         assert!(
             !shroud.is_position_visible(0, &center),
@@ -183,7 +183,7 @@ fn radar_scan_special_power_reveals_fow() {
     }
 
     // Clear only this world's fixture shroud.
-    if let Ok(mut shroud) = game_logic.world_services.shroud().lock() {
+    if let Ok(mut shroud) = game_logic.services.world_services.shroud().lock() {
         shroud.clear_all();
         shroud.init_shroud_grid(1.0, 1.0);
         shroud.clear_all();
@@ -241,7 +241,7 @@ fn spy_satellite_does_not_queue_superweapon_strike() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .powers.special_power_ready
+            .abilities.powers.special_power_ready
     );
     assert_eq!(
         game_logic.spy_satellites().activations(),
@@ -262,7 +262,7 @@ fn spy_satellite_special_power_reveals_fow() {
     install_sensor_power_test_map(&mut game_logic);
     // Initialize and inspect the shroud owned by this world.
     {
-        let shroud_manager = game_logic.world_services.shroud();
+        let shroud_manager = game_logic.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         shroud.clear_all();
         shroud.init_shroud_grid(1024.0, 1024.0);
@@ -302,7 +302,7 @@ fn spy_satellite_special_power_reveals_fow() {
 
     // Baseline: target shroud not visible.
     {
-        let shroud_manager = game_logic.world_services.shroud();
+        let shroud_manager = game_logic.services.world_services.shroud();
         let shroud = shroud_manager.lock().expect("shroud");
         assert!(
             !shroud.is_position_visible(0, &center),
@@ -331,7 +331,7 @@ fn spy_satellite_special_power_reveals_fow() {
         "scan must start at 0, not instant 300"
     );
     {
-        let shroud_manager = game_logic.world_services.shroud();
+        let shroud_manager = game_logic.services.world_services.shroud();
         let shroud = shroud_manager.lock().expect("shroud");
         assert!(
             !shroud.is_position_visible(0, &near_center),
@@ -339,7 +339,7 @@ fn spy_satellite_special_power_reveals_fow() {
         );
     }
     for _ in 0..crate::game_logic::host_spy_satellite::SPY_SATELLITE_GROW_TIME_FRAMES {
-        game_logic.frame = game_logic.frame.saturating_add(1);
+        game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
         game_logic.update_spy_satellites();
     }
 
@@ -356,7 +356,7 @@ fn spy_satellite_special_power_reveals_fow() {
     // The 1-frame GrowInterval applies on updates 1, 3, ..., 29.
     // Update 30 reaches full range internally and decrements the interval.
     assert_eq!(game_logic.spy_satellites().active_scans()[0].radius, 290.0);
-    game_logic.frame = game_logic.frame.saturating_add(1);
+    game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
     game_logic.update_spy_satellites();
     assert_eq!(
         game_logic.spy_satellites().active_scans()[0].radius,
@@ -365,7 +365,7 @@ fn spy_satellite_special_power_reveals_fow() {
 
     // FOW observable: center cell visible after grow.
     {
-        let shroud_manager = game_logic.world_services.shroud();
+        let shroud_manager = game_logic.services.world_services.shroud();
         let shroud = shroud_manager.lock().expect("shroud");
         assert!(
             shroud.is_position_visible(0, &center),
@@ -382,12 +382,12 @@ fn spy_satellite_special_power_reveals_fow() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .powers.special_power_ready
+            .abilities.powers.special_power_ready
     );
     assert_eq!(game_logic.special_power_strikes().strike_count(), 0);
 
     // Expire residual: advance past duration and run update path.
-    game_logic.frame = SPY_SATELLITE_DURATION_FRAMES + 1;
+    game_logic.timing.frame = SPY_SATELLITE_DURATION_FRAMES + 1;
     game_logic.update_spy_satellites();
     assert_eq!(
         game_logic.spy_satellites().active_count(),
@@ -396,7 +396,7 @@ fn spy_satellite_special_power_reveals_fow() {
     );
     assert!(game_logic.spy_satellites().expirations() >= 1);
     {
-        let shroud_manager = game_logic.world_services.shroud();
+        let shroud_manager = game_logic.services.world_services.shroud();
         let shroud = shroud_manager.lock().expect("shroud");
         assert!(
             !shroud.is_position_visible(0, &center),
@@ -409,7 +409,7 @@ fn spy_satellite_special_power_reveals_fow() {
     }
 
     // Clear only this world's fixture shroud.
-    if let Ok(mut shroud) = game_logic.world_services.shroud().lock() {
+    if let Ok(mut shroud) = game_logic.services.world_services.shroud().lock() {
         shroud.clear_all();
         shroud.init_shroud_grid(1.0, 1.0);
         shroud.clear_all();
@@ -438,11 +438,11 @@ fn cia_intelligence_does_not_queue_superweapon_strike() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
         // create_object pre-arms the module ReloadTime on the per-power
         // map; simulate a fully recharged caster like C++ isReady.
         caster
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .remove(&SpecialPowerType::CiaIntelligence);
     }
     // Enemy unit so residual has a vision-spy target.
@@ -471,7 +471,7 @@ fn cia_intelligence_does_not_queue_superweapon_strike() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .powers.special_power_ready
+            .abilities.powers.special_power_ready
     );
     assert_eq!(
         game_logic.cia_intelligence().activations(),
@@ -494,7 +494,7 @@ fn cia_intelligence_bonus_duration_per_captured() {
     // Detention-style caster with contained captives.
     let mut camp = crate::game_logic::ThingTemplate::new("AmericaDetentionCamp");
     camp.add_kind_of(KindOf::Structure).set_health(2000.0);
-    logic.templates.insert("AmericaDetentionCamp".into(), camp);
+    logic.definitions.templates.insert("AmericaDetentionCamp".into(), camp);
     let caster = logic
         .create_object("AmericaDetentionCamp", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -508,12 +508,12 @@ fn cia_intelligence_bonus_duration_per_captured() {
     {
         let camp_obj = logic.host_object_mut(caster).unwrap();
         // C++ ContainModule getContainCount (contained_units path).
-        if let Some(b) = camp_obj.building_data.as_mut() {
+        if let Some(b) = camp_obj.work.building_data.as_mut() {
             b.garrisoned_units.push(c1);
             b.garrisoned_units.push(c2);
         } else {
-            camp_obj.occupants.push(c1);
-            camp_obj.occupants.push(c2);
+            camp_obj.transit.occupants.push(c1);
+            camp_obj.transit.occupants.push(c2);
         }
     }
     // Free enemy outside for vision spy.
@@ -547,7 +547,7 @@ fn cia_intelligence_special_power_reveals_enemy_units() {
     let mut game_logic = GameLogic::new();
     // Initialize and inspect the shroud owned by this world.
     {
-        let shroud_manager = game_logic.world_services.shroud();
+        let shroud_manager = game_logic.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         shroud.clear_all();
         shroud.init_shroud_grid(1024.0, 1024.0);
@@ -570,11 +570,11 @@ fn cia_intelligence_special_power_reveals_enemy_units() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
         // create_object pre-arms the module ReloadTime on the per-power
         // map; simulate a fully recharged caster like C++ isReady.
         caster
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .remove(&SpecialPowerType::CiaIntelligence);
     }
 
@@ -593,7 +593,7 @@ fn cia_intelligence_special_power_reveals_enemy_units() {
 
     // Baseline: enemy position shrouded, unit effectively stealthed.
     {
-        let shroud_manager = game_logic.world_services.shroud();
+        let shroud_manager = game_logic.services.world_services.shroud();
         let shroud = shroud_manager.lock().expect("shroud");
         assert!(
             !shroud.is_position_visible(0, &center),
@@ -650,7 +650,7 @@ fn cia_intelligence_special_power_reveals_enemy_units() {
 
     // FOW observable: enemy cell visible after spy vision residual.
     {
-        let shroud_manager = game_logic.world_services.shroud();
+        let shroud_manager = game_logic.services.world_services.shroud();
         let shroud = shroud_manager.lock().expect("shroud");
         assert!(
             shroud.is_position_visible(0, &center),
@@ -679,12 +679,12 @@ fn cia_intelligence_special_power_reveals_enemy_units() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .powers.special_power_ready
+            .abilities.powers.special_power_ready
     );
     assert_eq!(game_logic.special_power_strikes().strike_count(), 0);
 
     // Expire residual: advance past duration and run update path.
-    game_logic.frame = CIA_INTELLIGENCE_DURATION_FRAMES + 1;
+    game_logic.timing.frame = CIA_INTELLIGENCE_DURATION_FRAMES + 1;
     game_logic.update_cia_intelligence();
     assert_eq!(
         game_logic.cia_intelligence().active_count(),
@@ -700,7 +700,7 @@ fn cia_intelligence_special_power_reveals_enemy_units() {
         "vision_spied residual mark must clear after expiry"
     );
     {
-        let shroud_manager = game_logic.world_services.shroud();
+        let shroud_manager = game_logic.services.world_services.shroud();
         let shroud = shroud_manager.lock().expect("shroud");
         assert!(
             !shroud.is_position_visible(0, &center),
@@ -713,7 +713,7 @@ fn cia_intelligence_special_power_reveals_enemy_units() {
     }
 
     // Clear only this world's fixture shroud.
-    if let Ok(mut shroud) = game_logic.world_services.shroud().lock() {
+    if let Ok(mut shroud) = game_logic.services.world_services.shroud().lock() {
         shroud.clear_all();
         shroud.init_shroud_grid(1.0, 1.0);
         shroud.clear_all();
@@ -729,7 +729,7 @@ fn cia_intelligence_looker_follows_moving_enemy() {
     // Initialize the owning world's map grid, like C++ newMap.
     // Constructors stay inert and never publish ambient shroud state.
     {
-        let shroud_manager = logic.world_services.shroud();
+        let shroud_manager = logic.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         shroud.clear_all();
         shroud.init_shroud_grid(1024.0, 1024.0);
@@ -756,11 +756,11 @@ fn cia_intelligence_looker_follows_moving_enemy() {
             fixture_partition_obj,
         );
     }
-    logic.frame = 5;
+    logic.timing.frame = 5;
     logic.update_cia_intelligence();
     let new_center = Coord3D::new(moved.x, moved.z, moved.y);
     {
-        let shroud_manager = logic.world_services.shroud();
+        let shroud_manager = logic.services.world_services.shroud();
         let shroud = shroud_manager.lock().expect("shroud");
         assert!(
             shroud.is_position_visible(0, &new_center),
@@ -771,7 +771,7 @@ fn cia_intelligence_looker_follows_moving_enemy() {
         logic.cia_intelligence().is_position_in_active_spy(0, start)
             || CIA_INTELLIGENCE_DEFAULT_VISION_RADIUS > 0.0
     );
-    if let Ok(mut shroud) = logic.world_services.shroud().lock() {
+    if let Ok(mut shroud) = logic.services.world_services.shroud().lock() {
         shroud.clear_all();
         shroud.init_shroud_grid(1.0, 1.0);
         shroud.clear_all();
@@ -790,7 +790,7 @@ fn cia_intelligence_expiry_clears_only_expiring_spy_player_bit() {
 
     let mut logic = GameLogic::new();
     {
-        let shroud_manager = logic.world_services.shroud();
+        let shroud_manager = logic.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         shroud.clear_all();
         shroud.init_shroud_grid(1024.0, 1024.0);
@@ -815,9 +815,9 @@ fn cia_intelligence_expiry_clears_only_expiring_spy_player_bit() {
 
     // Player 0 spies at frame 0 (expires at DURATION); player 1 spies at
     // frame 100 (expires at DURATION + 100).
-    logic.frame = 0;
+    logic.timing.frame = 0;
     assert!(logic.activate_cia_intelligence(0, Team::USA, Some(usa_caster)));
-    logic.frame = 100;
+    logic.timing.frame = 100;
     assert!(logic.activate_cia_intelligence(1, Team::GLA, Some(gla_caster)));
     assert_eq!(logic.cia_intelligence().active_count(), 2);
     assert!(
@@ -830,7 +830,7 @@ fn cia_intelligence_expiry_clears_only_expiring_spy_player_bit() {
     );
 
     // Expire ONLY the USA scan: the GLA bit must survive.
-    logic.frame = CIA_INTELLIGENCE_DURATION_FRAMES + 1;
+    logic.timing.frame = CIA_INTELLIGENCE_DURATION_FRAMES + 1;
     logic.update_cia_intelligence();
     assert_eq!(logic.cia_intelligence().active_count(), 1);
     assert!(
@@ -843,7 +843,7 @@ fn cia_intelligence_expiry_clears_only_expiring_spy_player_bit() {
     );
 
     // Expire the GLA scan: both bits now clear.
-    logic.frame = CIA_INTELLIGENCE_DURATION_FRAMES + 101;
+    logic.timing.frame = CIA_INTELLIGENCE_DURATION_FRAMES + 101;
     logic.update_cia_intelligence();
     assert_eq!(logic.cia_intelligence().active_count(), 0);
     assert!(
@@ -851,11 +851,11 @@ fn cia_intelligence_expiry_clears_only_expiring_spy_player_bit() {
         "expired gla spy bit must clear"
     );
     assert!(
-        logic.host_object(enemy).unwrap().concealment.vision_spies.is_empty(),
+        logic.host_object(enemy).unwrap().sensors.concealment.vision_spies.is_empty(),
         "no spy bits remain after both expiries"
     );
 
-    if let Ok(mut shroud) = logic.world_services.shroud().lock() {
+    if let Ok(mut shroud) = logic.services.world_services.shroud().lock() {
         shroud.clear_all();
         shroud.init_shroud_grid(1.0, 1.0);
         shroud.clear_all();
@@ -876,7 +876,7 @@ fn install_sensor_power_test_map(game_logic: &mut GameLogic) {
     map.heightmap = vec![0; 130 * 130];
     map.boundaries = vec![ICoord2D::new(128, 128)];
     game_logic
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .expect("sensor power fixture terrain")

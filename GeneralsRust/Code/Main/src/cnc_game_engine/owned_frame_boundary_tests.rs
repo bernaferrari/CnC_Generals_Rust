@@ -71,7 +71,7 @@ fn sabotage_command_browns_out_the_owner_until_after_its_deadline_case() {
         let saboteur = world
             .create_object_for_player(source_template, infiltrator, Vec3::new(92., 0., 90.))
             .unwrap();
-        world.session_view.definitions =
+        world.view.session_view.definitions =
             PresentationDefinitions::with_radar_cues("SabotageRadarUp", "SabotageRadarDown");
         advance_owned(&mut world);
         assert!(world.get_player(victim).unwrap().has_radar());
@@ -124,7 +124,7 @@ fn sabotage_command_browns_out_the_owner_until_after_its_deadline_case() {
             .host_object(saboteur)
             .is_none_or(|object| !object.is_alive())
     );
-    assert_eq!(world.recon.host_radar.offline_transitions, 1);
+    assert_eq!(world.special_ops.recon.host_radar.offline_transitions, 1);
 
     for (processed_frame, powered) in [
         (deadline - 1, false),
@@ -152,7 +152,7 @@ fn sabotage_command_browns_out_the_owner_until_after_its_deadline_case() {
                 .disabled_underpowered,
             !powered
         );
-        assert_eq!(world.recon.host_radar.online_transitions, 1 + u32::from(powered));
+        assert_eq!(world.special_ops.recon.host_radar.online_transitions, 1 + u32::from(powered));
     }
     let events = world.process_audio_events(None);
     assert_eq!(
@@ -197,7 +197,7 @@ fn sabotage_command_browns_out_the_owner_until_after_its_deadline_case() {
             .disabled_underpowered
     );
     assert!(peer.host_object(peer_saboteur).unwrap().is_alive());
-    assert_eq!(peer.recon.host_radar.offline_transitions, 0);
+    assert_eq!(peer.special_ops.recon.host_radar.offline_transitions, 0);
     let peer_contact = peer.get_frame();
     sabotage(&mut peer, peer_infiltrator, peer_saboteur, peer_plant);
     advance_owned(&mut peer);
@@ -277,13 +277,13 @@ fn author_timers(logic: &mut GameLogic, id: ObjectId) -> u32 {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     object.begin_undetected_defection(0, 1, false);
-    object.appearance.selection_flash.remaining
+    object.display.appearance.selection_flash.remaining
 }
 
 fn assert_timers(logic: &GameLogic, id: ObjectId, initial_flash: u32) {
     let frame = logic.get_frame();
     let object = logic.host_object(id).expect("live authored unit");
-    assert_eq!(object.appearance.selection_flash.remaining, initial_flash - frame);
+    assert_eq!(object.display.appearance.selection_flash.remaining, initial_flash - frame);
     // GameLogic expires disabled flags at >= the deadline after gameplay. This adapter
     // reports the next frame after completing the previous frame's phases.
     assert_eq!(object.status.disabled_emp, frame <= 1);
@@ -517,7 +517,7 @@ fn ordinary_boundary_keeps_actual_construction_completion_pending_for_presentati
     {
         let plant = logic.host_object_mut(plant).expect("plant");
         plant.set_status_under_construction(false);
-        plant.construction.percent = 1.0;
+        plant.work.construction.percent = 1.0;
     }
     // The real BUILD request (DozerAIUpdate.cpp:1948-2008 newTask): the
     // builder places an authored scaffold and its own DozerAIUpdate enters
@@ -543,30 +543,30 @@ fn ordinary_boundary_keeps_actual_construction_completion_pending_for_presentati
     // Advance owned frames until the builder's first BUILD contribution.
     for _ in 0..600 {
         advance_owned(&mut logic);
-        if logic.host_object(id).unwrap().construction.percent > 0.0 {
+        if logic.host_object(id).unwrap().work.construction.percent > 0.0 {
             break;
         }
     }
     let actor = logic.host_object(dozer).unwrap();
     assert!(
-        logic.host_object(id).unwrap().construction.percent > 0.0,
+        logic.host_object(id).unwrap().work.construction.percent > 0.0,
         "dozer never contributed BUILD progress: frame={} request={:?} ai={:?} build={:?} dozer_pos={:?} dock={:?}",
-        logic.frame,
-        actor.dozer_tasks.requests[0],
+        logic.timing.frame,
+        actor.work.dozer_tasks.requests[0],
         actor.ai_state(),
-        actor.dozer_tasks.build_sub_task,
+        actor.work.dozer_tasks.build_sub_task,
         actor.get_position(),
         actor.dozer_dock_action(),
     );
     assert_eq!(actor.ai_state(), crate::game_logic::AIState::Idle);
     assert_eq!(
-        actor.dozer_tasks.build_sub_task,
+        actor.work.dozer_tasks.build_sub_task,
         DozerBuildSubTask::DoBuildAtDock
     );
     assert!(logic.host_object(id).unwrap().status.under_construction);
     assert!(!logic.feedback.construction_events.has_pending(id));
     // One more BUILD frame (1 / 30 of a one-second BuildTime) completes it.
-    logic.host_object_mut(id).unwrap().construction.percent = 0.99;
+    logic.host_object_mut(id).unwrap().work.construction.percent = 0.99;
     advance_owned(&mut logic);
     assert!(!logic.host_object(id).unwrap().status.under_construction);
     assert!(logic.feedback.construction_events.has_pending(id));
@@ -627,7 +627,7 @@ fn ordinary_disabled_producer_resumes_only_after_the_expiry_frame_case() {
         assert_eq!(object.status.disabled_emp, next_frame == 1);
         assert_eq!(object.status.disabled_hacked, next_frame == 1);
         assert_eq!(object.status.disabled_paralyzed, next_frame == 1);
-        let head = &object.building_data.as_ref().unwrap().production_queue[0];
+        let head = &object.work.building_data.as_ref().unwrap().production_queue[0];
         // C++ GameLogic.cpp:3677/3783-3801 runs ProductionUpdate while still
         // disabled on processed frame 1, then expires the flags and reports 2.
         assert_eq!(head.construction_frames, u32::from(next_frame == 3));
@@ -672,7 +672,7 @@ fn ordinary_expiry_restores_radar_and_generation_in_the_same_completed_frame_cas
         );
         let radar_on = "ExpiryRadarOn";
         let radar_off = "ExpiryRadarOff";
-        logic.session_view.definitions = PresentationDefinitions::with_radar_cues(radar_on, radar_off);
+        logic.view.session_view.definitions = PresentationDefinitions::with_radar_cues(radar_on, radar_off);
         let owner = logic.get_player_by_team(Team::USA).unwrap().id;
         let other = logic
             .get_player(1)
@@ -697,8 +697,8 @@ fn ordinary_expiry_restores_radar_and_generation_in_the_same_completed_frame_cas
         advance_owned_with_test_audio(&mut logic, &mut audio_manager);
         assert_eq!(logic.get_frame(), 1);
         assert!(logic.get_player(owner).unwrap().has_radar());
-        assert_eq!(logic.recon.host_radar.online_transitions, 1);
-        assert_eq!(logic.recon.host_radar.offline_transitions, 0);
+        assert_eq!(logic.special_ops.recon.host_radar.online_transitions, 1);
+        assert_eq!(logic.special_ops.recon.host_radar.offline_transitions, 0);
         let foreign = logic.get_player(other).unwrap();
         let foreign_power = (
             foreign.power_produced,
@@ -750,8 +750,8 @@ fn ordinary_expiry_restores_radar_and_generation_in_the_same_completed_frame_cas
             ),
             foreign_power
         );
-        assert_eq!(logic.recon.host_radar.online_transitions, 2);
-        assert_eq!(logic.recon.host_radar.offline_transitions, 1);
+        assert_eq!(logic.special_ops.recon.host_radar.online_transitions, 2);
+        assert_eq!(logic.special_ops.recon.host_radar.offline_transitions, 1);
         let delivered_audio = AudioManagerSubsystem::take_test_queue(&mut audio_manager);
         let radar_requests: Vec<_> = delivered_audio
             .iter()
@@ -765,10 +765,10 @@ fn ordinary_expiry_restores_radar_and_generation_in_the_same_completed_frame_cas
         advance_owned_with_test_audio(&mut logic, &mut audio_manager);
         assert_eq!(logic.get_player(owner).unwrap().radar_count, 1);
         assert_eq!(
-            logic.recon.host_radar.online_transitions, 2,
+            logic.special_ops.recon.host_radar.online_transitions, 2,
             "no deferred edge replay"
         );
-        assert_eq!(logic.recon.host_radar.offline_transitions, 1);
+        assert_eq!(logic.special_ops.recon.host_radar.offline_transitions, 1);
         assert!(
             AudioManagerSubsystem::take_test_queue(&mut audio_manager)
                 .iter()
@@ -840,7 +840,7 @@ fn ordinary_same_id_worlds_keep_pending_disabled_radar_callbacks_owned_case() {
     assert_eq!(
         b.host_object(id_b)
             .unwrap()
-            .upgrades.applied_modules.pending_radar_disabled_edges
+            .armament.upgrades.applied_modules.pending_radar_disabled_edges
             .len(),
         1
     );
@@ -853,7 +853,7 @@ fn ordinary_same_id_worlds_keep_pending_disabled_radar_callbacks_owned_case() {
     assert_eq!(
         b.host_object(id_b)
             .unwrap()
-            .upgrades.applied_modules.pending_radar_disabled_edges
+            .armament.upgrades.applied_modules.pending_radar_disabled_edges
             .len(),
         1,
         "A cannot consume a same-ID foreign Object's pending owner callback"
@@ -864,7 +864,7 @@ fn ordinary_same_id_worlds_keep_pending_disabled_radar_callbacks_owned_case() {
     assert!(
         b.host_object(id_b)
             .unwrap()
-            .upgrades.applied_modules.pending_radar_disabled_edges
+            .armament.upgrades.applied_modules.pending_radar_disabled_edges
             .is_empty()
     );
     assert_eq!(a.get_player(owner).unwrap().radar_count, 1);

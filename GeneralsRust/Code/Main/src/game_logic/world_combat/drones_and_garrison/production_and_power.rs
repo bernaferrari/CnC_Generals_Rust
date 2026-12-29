@@ -24,10 +24,10 @@ impl GameLogic {
         let frames = obj
             .thing()
             .template
-            .power_plant_update
+            .power_plant.power_plant_update
             .map(|metadata| metadata.rods_extend_time_frames)
-            .unwrap_or_else(|| rods_extend_frames_for_template(&obj.template_name));
-        let done_frame = self.frame.saturating_add(frames.max(1));
+            .unwrap_or_else(|| rods_extend_frames_for_template(&obj.identity.template_name));
+        let done_frame = self.timing.frame.saturating_add(frames.max(1));
         if let Some(obj) = self.objects.get_mut(&object_id) {
             if let Some(bit) = model_condition_bit_name_index("POWER_PLANT_UPGRADING") {
                 obj.model_condition_bits |= 1u128 << bit;
@@ -44,7 +44,7 @@ impl GameLogic {
                 done_frame,
             }),
         );
-        self.tactical_powers.special_power_completion_log.record_rods_start();
+        self.special_ops.tactical_powers.special_power_completion_log.record_rods_start();
         true
     }
 
@@ -72,7 +72,7 @@ impl GameLogic {
             return;
         }
         use crate::game_logic::host_enum_table_residual::model_condition_bit_name_index;
-        let now = self.frame;
+        let now = self.timing.frame;
         // Scan in C++ object-list order exactly as the flat fields did; the
         // sparse roster component only replaces where the state lives.
         let ids: Vec<ObjectId> = self
@@ -99,7 +99,7 @@ impl GameLogic {
                 rods.done_frame = 0;
                 self.objects.replace_power_plant_rods(id, Some(rods));
             }
-            self.tactical_powers.special_power_completion_log.record_rods_complete();
+            self.special_ops.tactical_powers.special_power_completion_log.record_rods_complete();
         }
     }
 
@@ -110,18 +110,18 @@ impl GameLogic {
         };
         // The warehouse module's constructor initialized its signed stock.
         // Generic synthetic sources retain their existing bootstrap.
-        let authored_warehouse = obj.thing().template.dock_kind
+        let authored_warehouse = obj.thing().template.docking.dock_kind
             == crate::game_logic::DockKind::SupplyWarehouse;
         let has_warehouse_create =
-            obj.thing().template.has_supply_warehouse_create || authored_warehouse;
+            obj.thing().template.modules.has_supply_warehouse_create || authored_warehouse;
         let generic_supplies = if authored_warehouse {
             None
         } else {
-            starting_supplies_for_template(&obj.template_name)
+            starting_supplies_for_template(&obj.identity.template_name)
         };
         let had_supplies = generic_supplies.is_some();
         if let Some(supplies) = generic_supplies {
-            if obj.stored_resources.supplies == 0 {
+            if obj.work.stored_resources.supplies == 0 {
                 obj.set_stored_supplies(supplies);
             }
         }
@@ -136,7 +136,7 @@ impl GameLogic {
             }
         }
         if has_warehouse_create {
-            for player in self.players.values_mut() {
+            for player in self.roster.players.values_mut() {
                 player.add_supply_warehouse(object_id);
             }
         }
@@ -149,14 +149,14 @@ impl GameLogic {
         _ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let is_supply_center = self.objects.get(&object_id)
-            .is_some_and(|obj| obj.thing().template.has_supply_center_create);
+            .is_some_and(|obj| obj.thing().template.modules.has_supply_center_create);
         if is_supply_center {
             #[cfg(test)] {
             self.observations.construction.supply_create_center_registers =
                 self.observations.construction.supply_create_center_registers.saturating_add(1);
             }
             // C++ walks every player ResourceGatheringManager::addSupplyCenter.
-            for player in self.players.values_mut() {
+            for player in self.roster.players.values_mut() {
                 player.add_supply_center(object_id);
             }
         }
@@ -179,9 +179,9 @@ impl GameLogic {
         let owner_id = self.objects.get(&object_id)
             .and_then(|obj| self.player_owner_for_host_object(obj));
         let hidden_indices: std::collections::HashSet<u32> = self.objects.get(&object_id).into_iter()
-            .flat_map(|obj| obj.thing().template.special_power_modules.iter())
+            .flat_map(|obj| obj.thing().template.powers.special_power_modules.iter())
             .filter(|module| module.required_science.as_deref().is_some_and(|science|
-                !owner_id.and_then(|id| self.players.get(&id)).is_some_and(|p| p.has_unlocked_science(science))))
+                !owner_id.and_then(|id| self.roster.players.get(&id)).is_some_and(|p| p.has_unlocked_science(science))))
             .map(|module| module.source_index).collect();
         let has_owner = owner_id.is_some();
         let Some(obj) = self.objects.get_mut(&object_id) else {
@@ -198,17 +198,17 @@ impl GameLogic {
             planned.iter().any(|(existing, _, _, _)| existing == power)
         };
 
-        let authored: Vec<_> = obj.thing().template.special_power_modules.iter()
+        let authored: Vec<_> = obj.thing().template.powers.special_power_modules.iter()
             .map(|module| (module.source_index, module.command_power.clone(),
                 module.reload_time_frames, module.shared_n_sync, module.starts_paused, module.public_timer))
             .collect();
         for (index, power, frames, shared, paused, public) in authored {
             let remaining = if has_owner && !under_construction && !shared { frames as f32 / 30.0 } else { 0.0 };
-            obj.special_powers.authored_special_power_timers.insert(index, (remaining, u32::from(paused)));
+            obj.abilities.special_powers.authored_special_power_timers.insert(index, (remaining, u32::from(paused)));
             if shared && public && !paused && has_owner && is_structure {
-                obj.special_powers.authored_public_timer_registered.insert(index);
+                obj.abilities.special_powers.authored_public_timer_registered.insert(index);
                 if hidden_indices.contains(&index) {
-                    obj.special_powers.authored_public_timer_hidden_by_science.insert(index);
+                    obj.abilities.special_powers.authored_public_timer_hidden_by_science.insert(index);
                 }
             }
             if let Some(power) = power {
@@ -217,8 +217,8 @@ impl GameLogic {
         }
         obj.refresh_special_power_aggregate_cooldown();
 
-        if obj.thing().template.capture_starts_paused {
-            if let Some(power) = obj.thing().template.capture_power.special_power_type() {
+        if obj.thing().template.capture.starts_paused {
+            if let Some(power) = obj.thing().template.capture.power.special_power_type() {
                 if !already(&planned, &power) {
                     planned.push((power, None, false, true));
                 }
@@ -257,11 +257,11 @@ impl GameLogic {
     ) -> u32 {
         use crate::game_logic::host_upgrade_module::kindof_cost_tokens;
         use generals_sim::production::build_cost::apply_build_cost_modifiers;
-        let Some(player) = self.players.get(&player_id) else {
+        let Some(player) = self.roster.players.get(&player_id) else {
             return base_supplies;
         };
         let (is_vehicle, is_infantry, is_aircraft, is_structure) = self
-            .templates
+            .definitions.templates
             .get(template_name)
             .map(|t| {
                 (
@@ -274,7 +274,7 @@ impl GameLogic {
             .unwrap_or((false, false, false, false));
         let tokens = kindof_cost_tokens(is_vehicle, is_infantry, is_aircraft, is_structure);
         let kindof_factor = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.admitted_template(template_name))
             .map(|template| {
@@ -330,12 +330,12 @@ impl GameLogic {
         base_seconds: f32,
     ) -> f32 {
         let is_structure = self
-            .templates
+            .definitions.templates
             .get(template_name)
             .map(|t| t.is_kind_of(crate::game_logic::KindOf::Structure))
             .unwrap_or(false);
         let handicap = self
-            .players
+            .roster.players
             .get(&player_id)
             .map(|p| p.handicap_build_time_multiplier(is_structure))
             .unwrap_or(1.0);

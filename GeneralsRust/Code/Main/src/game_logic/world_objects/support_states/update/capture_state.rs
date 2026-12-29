@@ -32,13 +32,13 @@ impl GameLogic {
             .get(&object_id)
             .map(|obj| {
                 (
-                    obj.thing().template.capture_power,
-                    obj.thing().template.capture_start_ability_range,
-                    obj.thing().template.capture_unpack_time_ms,
-                    obj.thing().template.capture_preparation_time_ms,
-                    obj.thing().template.capture_do_fx,
-                    obj.thing().template.capture_pack_time_ms,
-                    obj.interactions.capture_channel,
+                    obj.thing().template.capture.power,
+                    obj.thing().template.capture.start_ability_range,
+                    obj.thing().template.capture.unpack_time_ms,
+                    obj.thing().template.capture.preparation_time_ms,
+                    obj.thing().template.capture.do_fx,
+                    obj.thing().template.capture.pack_time_ms,
+                    obj.abilities.interactions.capture_channel,
                     obj.host_ai_is_moving(),
                 )
             })
@@ -66,7 +66,7 @@ impl GameLogic {
                 let remaining = (channel.remaining_seconds - dt.max(0.0)).max(0.0);
                 if remaining > CAPTURE_CHANNEL_COMPLETE_EPSILON {
                     if let Some(object) = self.objects.get_mut(&object_id) {
-                        object.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState {
+                        object.abilities.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState {
                             phase: crate::game_logic::CaptureChannelPhase::Packing,
                             remaining_seconds: remaining,
                         });
@@ -148,7 +148,7 @@ impl GameLogic {
                     {
                         obj.set_ai_state(
                             AIState::Capturing,
-                            self.frame,
+                            self.timing.frame,
                             &mut crate::game_logic::ObjectAudio::queue(
                                 &mut self.queued_audio_events,
                             ),
@@ -172,15 +172,15 @@ impl GameLogic {
                     let factor = self
                         .objects
                         .get(&object_id)
-                        .map(|object| object.thing().template.capture_pack_unpack_variation_factor)
+                        .map(|object| object.thing().template.capture.pack_unpack_variation_factor)
                         .unwrap_or(0.0);
                     let unpack_time_ms = crate::game_logic::thing::vary_pack_unpack_duration_ms(
                         unpack_time_ms,
                         factor,
-                        &self.logic_random,
+                        &self.timing.logic_random,
                     );
                     if let Some(object) = self.objects.get_mut(&object_id) {
-                        object.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState::new(
+                        object.abilities.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState::new(
                             crate::game_logic::CaptureChannelPhase::Unpacking,
                             unpack_time_ms,
                         ));
@@ -205,7 +205,7 @@ impl GameLogic {
                 let remaining = (channel.remaining_seconds - dt.max(0.0)).max(0.0);
                 if remaining > CAPTURE_CHANNEL_COMPLETE_EPSILON {
                     if let Some(object) = self.objects.get_mut(&object_id) {
-                        object.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState {
+                        object.abilities.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState {
                             phase: crate::game_logic::CaptureChannelPhase::Unpacking,
                             remaining_seconds: remaining,
                         });
@@ -237,7 +237,7 @@ impl GameLogic {
                         }
                     }
                     if let Some(object) = self.objects.get_mut(&object_id) {
-                        object.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState {
+                        object.abilities.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState {
                             phase: crate::game_logic::CaptureChannelPhase::Preparing,
                             remaining_seconds: remaining,
                         });
@@ -299,7 +299,7 @@ impl GameLogic {
             let target_is_garrisonable = self
                 .objects
                 .get(&capture_target_id)
-                .is_some_and(|target| target.thing().template.garrison_contain_max.is_some());
+                .is_some_and(|target| target.thing().template.transport.garrison_contain_max.is_some());
             if target_is_garrisonable {
                 // C++ `removeAllContained(TRUE); break;`: clearing
                 // a garrison is a successful ability trigger but
@@ -320,7 +320,7 @@ impl GameLogic {
                 let destination = self
                     .objects
                     .get(&object_id)
-                    .and_then(|capturer| capturer.team_instance_id);
+                    .and_then(|capturer| capturer.identity.team_instance_id);
                 if let Some(team) = destination {
                     self.defect_host_object_with_effects(capture_target_id, team, 1, effects)?
                 } else {
@@ -342,25 +342,25 @@ impl GameLogic {
                 object.set_status_using_ability(false);
                 // C++ startPacking: clear UNPACKING|RAISING_FLAG, set PACKING.
                 clear_raising_flag_model(object);
-                object.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState::new(
+                object.abilities.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState::new(
                     crate::game_logic::CaptureChannelPhase::Packing,
                     crate::game_logic::thing::vary_pack_unpack_duration_ms(
                         pack_time_ms,
-                        object.thing().template.capture_pack_unpack_variation_factor,
-                        &self.logic_random,
+                        object.thing().template.capture.pack_unpack_variation_factor,
+                        &self.timing.logic_random,
                     ),
                 ));
 
                 object.set_ai_state(
                     AIState::Capturing,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
         }
         if self.objects.get(&object_id).is_some_and(|object| {
             object.is_alive()
-                && object.interactions.capture_channel.map(|channel| channel.phase)
+                && object.abilities.interactions.capture_channel.map(|channel| channel.phase)
                     == Some(crate::game_logic::CaptureChannelPhase::Packing)
         }) {
             self.begin_capture_packing_pose(object_id, capture_power, true);
@@ -382,7 +382,7 @@ impl GameLogic {
                 p.record_building_capture();
             }
             if capture_power == crate::game_logic::CapturePowerKind::BlackLotus {
-                self.unit_abilities.hero_abilities.record_building_capture();
+                self.special_ops.unit_abilities.hero_abilities.record_building_capture();
             }
 
             if capture_power == crate::game_logic::CapturePowerKind::BlackLotus {

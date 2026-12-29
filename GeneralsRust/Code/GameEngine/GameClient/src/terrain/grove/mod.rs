@@ -444,7 +444,7 @@ fn instances(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
 impl super::TerrainVisualImpl {
     /// Trees of ours stand wherever the painted ground does.
     pub fn grove(&mut self) -> Option<&mut Grove> {
-        Some(&mut self.grove)
+        Some(&mut self.vegetation.grove)
     }
 
     pub fn draws_species(&self, model: &str) -> Option<Species> {
@@ -454,31 +454,31 @@ impl super::TerrainVisualImpl {
     /// Bring the trees to this frame's pose. A camera-only frame may arrive
     /// while a worker holds the stand; the last poses then stay as they are.
     pub fn sync_grove(&mut self) {
-        let (Some(device), Some(queue)) = (self.device.clone(), self.queue.clone()) else {
+        let (Some(device), Some(queue)) = (self.gpu.device.clone(), self.gpu.queue.clone()) else {
             return;
         };
-        if self.grove.gpu.is_none() {
-            self.grove.gpu = self.build_grove(&device, &queue);
+        if self.vegetation.grove.gpu.is_none() {
+            self.vegetation.grove.gpu = self.build_grove(&device, &queue);
         }
-        if self.tree_buffer.stand.available() {
-            self.tree_buffer.set_grown(true);
-            self.grove.set_stand(self.tree_buffer.grown_trees());
+        if self.vegetation.tree_buffer.stand.available() {
+            self.vegetation.tree_buffer.set_grown(true);
+            self.vegetation.grove.set_stand(self.vegetation.tree_buffer.grown_trees());
         }
-        let mut grove = std::mem::take(&mut self.grove);
+        let mut grove = std::mem::take(&mut self.vegetation.grove);
         grove.winter(|x, y| self.impact_surface_at(x, y) == super::scorch_mesh::ImpactSurface::Snow);
         grove.sicken();
-        self.grove = grove;
-        if self.tree_buffer.stand.available() { self.grove.shed(self.time); }
-        let stems = self.grove.sort();
+        self.vegetation.grove = grove;
+        if self.vegetation.tree_buffer.stand.available() { self.vegetation.grove.shed(self.clock.time); }
+        let stems = self.vegetation.grove.sort();
         let [light, ..] = self.current_tree_object_lights();
         let sun = Vec3::from_array(light.light_pos).normalize_or(Vec3::Z);
         let air = Air {
             sun: (-sun).extend(0.).to_array(),
             ambient: [light.ambient[0], light.ambient[1], light.ambient[2], 0.],
             diffuse: [light.diffuse[0], light.diffuse[1], light.diffuse[2], 0.],
-            sway: self.tree_buffer.sway_uniform().factors,
+            sway: self.vegetation.tree_buffer.sway_uniform().factors,
         };
-        let grove = &mut self.grove;
+        let grove = &mut self.vegetation.grove;
         let Some(gpu) = grove.gpu.as_mut() else { return };
         queue.write_buffer(&gpu.air, 0, bytemuck::bytes_of(&air));
         refill(&device, &queue, &mut gpu.stems, bytemuck::cast_slice(&stems));
@@ -486,7 +486,7 @@ impl super::TerrainVisualImpl {
     }
 
     pub(super) fn record_grove(&self, pass: &mut wgpu::RenderPass<'_>, camera: &wgpu::BindGroup, shroud: &wgpu::BindGroup) {
-        let Some(gpu) = self.grove.gpu.as_ref().filter(|_| !self.grove.is_empty()) else { return };
+        let Some(gpu) = self.vegetation.grove.gpu.as_ref().filter(|_| !self.vegetation.grove.is_empty()) else { return };
         pass.set_bind_group(0, camera, &[]);
         pass.set_bind_group(1, &gpu.leaves, &[]);
         pass.set_bind_group(2, shroud, &[]);
@@ -495,22 +495,22 @@ impl super::TerrainVisualImpl {
         pass.set_vertex_buffer(0, gpu.vertices.slice(..));
         pass.set_vertex_buffer(1, gpu.stems.slice(..));
         pass.set_index_buffer(gpu.indices.slice(..), wgpu::IndexFormat::Uint16);
-        for (&(first, count), &(start, indices, base)) in self.grove.batches.iter().zip(&gpu.parts) {
+        for (&(first, count), &(start, indices, base)) in self.vegetation.grove.batches.iter().zip(&gpu.parts) {
             if count > 0 {
                 pass.draw_indexed(start..start + indices, base, first..first + count);
             }
         }
-        if !self.grove.flurries.is_empty() {
+        if !self.vegetation.grove.flurries.is_empty() {
             pass.set_pipeline(&gpu.loose);
             pass.set_vertex_buffer(0, gpu.flurries.slice(..));
-            pass.draw(0..6 * FLURRY_LEAVES, 0..self.grove.flurries.len() as u32);
+            pass.draw(0..6 * FLURRY_LEAVES, 0..self.vegetation.grove.flurries.len() as u32);
         }
     }
 
     fn build_grove(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Gpu> {
         use wgpu::util::DeviceExt;
-        let camera = self.terrain_camera_bind_group_layout.as_deref()?;
-        let shroud = self.shroud_gpu.bind_layout.as_deref()?;
+        let camera = self.gpu.terrain_camera_bind_group_layout.as_deref()?;
+        let shroud = self.overlays.shroud_gpu.bind_layout.as_deref()?;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Grove"),
             source: wgpu::ShaderSource::Wgsl(

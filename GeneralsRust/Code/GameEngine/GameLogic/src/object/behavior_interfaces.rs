@@ -207,7 +207,7 @@ impl BehaviorInterfaceHandle {
             .system
             .runtime_global_data
             .read()
-            .structure_stiffness;
+            .physics.structure_stiffness;
         let Some(wake) = behavior
             .entry
             .try_with_module(|module| {

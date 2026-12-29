@@ -250,7 +250,7 @@ impl GameLogic {
             OclPrimary::Object { pre_physics_pose },
             Some(id),
             object.team,
-            object.experience.level,
+            object.veterancy.experience.level,
             object.get_orientation(),
             source_velocity,
             object.get_position(),
@@ -295,7 +295,7 @@ impl GameLogic {
             OclPrimary::Position,
             Some(id),
             object.team,
-            object.experience.level,
+            object.veterancy.experience.level,
             angle,
             source_velocity,
             origin,
@@ -321,10 +321,10 @@ impl GameLogic {
         };
         let actor = OclActor::Object {
             id,
-            birth: (object.visual_object_generation, self.visual_world_epoch),
+            birth: (object.display.visual_object_generation, self.view.visual_world_epoch),
         };
         let team = object.team;
-        let veterancy = object.experience.level;
+        let veterancy = object.veterancy.experience.level;
         let velocity = object.physical_velocity();
         self.execute_ocl_for_actor(
             ocl_name,
@@ -369,7 +369,7 @@ impl GameLogic {
         };
         let actor = OclActor::Object {
             id,
-            birth: (object.visual_object_generation, self.visual_world_epoch),
+            birth: (object.display.visual_object_generation, self.view.visual_world_epoch),
         };
         self.execute_ocl_for_actor(
             ocl_name, primary, actor, source_team, source_veterancy, source_orientation,
@@ -421,16 +421,16 @@ impl GameLogic {
                         && let Some(object) = source_id.and_then(|id| self.objects.get_mut(&id))
                         && object.authors_behavior_module("PhysicsBehavior")
                     {
-                        let applied = force.draw_force(|lo, hi| self.logic_random.next_real(lo, hi));
+                        let applied = force.draw_force(|lo, hi| self.timing.logic_random.next_real(lo, hi));
                         object.apply_tick_force(
                             Vec3::new(applied.x, applied.z, applied.y),
-                            self.frame,
+                            self.timing.frame,
                         );
                         let [yaw, roll, pitch] =
-                            force.draw_spin(|lo, hi| self.logic_random.next_real(lo, hi));
-                        object.shock.yaw_rate = yaw;
-                        object.shock.roll_rate = roll;
-                        object.shock.pitch_rate = pitch;
+                            force.draw_spin(|lo, hi| self.timing.logic_random.next_real(lo, hi));
+                        object.motion.shock.yaw_rate = yaw;
+                        object.motion.shock.roll_rate = roll;
+                        object.motion.shock.pitch_rate = pitch;
                     }
                     continue;
                 }
@@ -513,7 +513,7 @@ impl GameLogic {
             let source_owner_player_id = actor.controller(self);
             if generic.requires_live_player
                 && !source_owner_player_id
-                    .and_then(|owner| self.players.get(&owner))
+                    .and_then(|owner| self.roster.players.get(&owner))
                     .is_some_and(Player::is_active)
             {
                 continue;
@@ -536,7 +536,7 @@ impl GameLogic {
                     // before reading its KindOf (creation would do the same).
                     let name = name.trim();
                     self.ensure_host_spawn_template(name);
-                    self.templates.get(name).is_some_and(|template| {
+                    self.definitions.templates.get(name).is_some_and(|template| {
                         template.is_kind_of(crate::game_logic::KindOf::PortableStructure)
                     })
                 })
@@ -564,9 +564,9 @@ impl GameLogic {
                     let position = transform.w_axis.truncate();
                     let object = source_id.and_then(|id| self.objects.get(&id));
                     let ground = self.terrain_ground_height_at(position)
-                        .unwrap_or_else(|| object.map_or(position.y, |object| object.surface.ground_height));
+                        .unwrap_or_else(|| object.map_or(position.y, |object| object.motion.surface.ground_height));
                     object.map_or_else(
-                        || position.y - ground > -9.0 * self.combat_rules.physics_definitions.effective.gravity,
+                        || position.y - ground > -9.0 * self.rules.combat_rules.physics_definitions.effective.gravity,
                         |object| object.height_treats_as_airborne(position.y - ground),
                     )
                 } else {
@@ -638,8 +638,8 @@ impl GameLogic {
         let (layer, y) = {
             let view = crate::game_logic::game_logic::FlightTerrainView {
                 grid: &self.pathfinding_system.grid,
-                logical: Some(self.world_services.terrain().as_ref()),
-                terrain: self.terrain.as_ref(),
+                logical: Some(self.services.world_services.terrain().as_ref()),
+                terrain: self.battle.terrain.as_ref(),
             };
             let raw_ground = view.raw_ground(pos, pos.y);
             let probe = Vec3::new(pos.x, 99_999.0, pos.z);
@@ -650,13 +650,13 @@ impl GameLogic {
             }
             (layer, y)
         };
-        let yaw = self.logic_random.next_real(0.0, std::f32::consts::TAU);
+        let yaw = self.timing.logic_random.next_real(0.0, std::f32::consts::TAU);
         if let Some(object) = self.objects.get_mut(&id) {
             object.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
         }
         self.set_owned_pathfinder_layer(id, layer);
         let placed = Vec3::new(pos.x, y, pos.z);
-        self.set_owned_object_position_with_effects(id, placed, self.frame, effects);
+        self.set_owned_object_position_with_effects(id, placed, self.timing.frame, effects);
         placed
     }
 
@@ -703,7 +703,7 @@ impl GameLogic {
         let Some((position, layer)) = self
             .objects
             .get(&id)
-            .map(|object| (object.get_position(), object.pathfind_layer))
+            .map(|object| (object.get_position(), object.motion.pathfind_layer))
         else {
             return;
         };
@@ -729,16 +729,16 @@ impl GameLogic {
         let Some((position, layer)) = self
             .objects
             .get(&id)
-            .map(|object| (object.get_position(), object.pathfind_layer))
+            .map(|object| (object.get_position(), object.motion.pathfind_layer))
         else {
             return;
         };
         let offmap = crate::game_logic::host_deliver_payload::is_off_map_residual(
             position,
-            self.bounds.world_min.x,
-            self.bounds.world_min.z,
-            self.bounds.world_max.x,
-            self.bounds.world_max.z,
+            self.battle.bounds.world_min.x,
+            self.battle.bounds.world_min.z,
+            self.battle.bounds.world_max.x,
+            self.battle.bounds.world_max.z,
         );
         let grid = &self.pathfinding_system.grid;
         let cell = grid.world_to_grid(position);
@@ -779,7 +779,7 @@ impl GameLogic {
         let Some(kind) = self
             .objects
             .get(&container_id)
-            .map(|c| c.thing().template.contain_module.kind)
+            .map(|c| c.thing().template.transport.contain_module.kind)
         else {
             return Ok(false);
         };
@@ -795,14 +795,14 @@ impl GameLogic {
             ContainModuleKind::Transport | ContainModuleKind::Garrison => {
                 let valid = self.objects.get(&container_id).zip(self.objects.get(&rider_id)).is_some_and(
                     |(container, rider)| {
-                        let data = &container.thing().template.contain_module;
+                        let data = &container.thing().template.transport.contain_module;
                         if !data.kind_masks_admit(rider.kind_of_cpp_mask()) {
                             return false;
                         }
                         let capacity = container
-                            .passengers.max_transport
+                            .transit.passengers.max_transport
                             .max(data.slots.unwrap_or(0) as usize);
-                        capacity == 0 || container.occupants.len() < capacity
+                        capacity == 0 || container.transit.occupants.len() < capacity
                     },
                 );
                 if !valid {
@@ -838,7 +838,7 @@ impl GameLogic {
         use generals_sim::object_creation_list::DeliverPayloadNugget;
 
         let transport_name = delivery.transport_name.trim();
-        if transport_name.is_empty() || !self.templates.contains_key(transport_name) {
+        if transport_name.is_empty() || !self.definitions.templates.contains_key(transport_name) {
             log::warn!(
                 "receiving OCL `{ocl_name}` DeliverPayload transport `{transport_name}` is not admitted"
             );
@@ -859,7 +859,7 @@ impl GameLogic {
         let container_name = delivery.put_in_container_name.trim();
         let has_container_template = !container_name.is_empty()
             && !container_name.eq_ignore_ascii_case("None")
-            && self.templates.contains_key(container_name);
+            && self.definitions.templates.contains_key(container_name);
 
         for formation_index in 0..count {
             if !actor.is_current(self) {
@@ -867,8 +867,8 @@ impl GameLogic {
             }
             let error_sample = (formation_index > 0 && delivery.error_radius > 1.0).then(|| {
                 (
-                    self.logic_random.next_real(0.0, delivery.error_radius),
-                    self.logic_random.next_real(0.0, std::f32::consts::TAU),
+                    self.timing.logic_random.next_real(0.0, delivery.error_radius),
+                    self.timing.logic_random.next_real(0.0, std::f32::consts::TAU),
                 )
             });
             let pose = DeliverPayloadNugget::formation_flight_pose(
@@ -909,7 +909,7 @@ impl GameLogic {
 
             let delay_frames = if delivery.delay_delivery_frames_max > 0 {
                 let max_delay = delivery.delay_delivery_frames_max.min(i32::MAX as u32) as i32;
-                self.logic_random.next_int(0, max_delay).max(0) as u32
+                self.timing.logic_random.next_int(0, max_delay).max(0) as u32
             } else {
                 0
             };
@@ -925,8 +925,8 @@ impl GameLogic {
                 } else {
                     generals_game_domain::primitives::INVALID_ID
                 });
-                let wing_physics = object.locomotor.loco_appearance == crate::game_logic::LocomotorAppearance::Wings
-                    && object.locomotor.selected_locomotor_definition.is_some()
+                let wing_physics = object.motion.locomotor.loco_appearance == crate::game_logic::LocomotorAppearance::Wings
+                    && object.motion.locomotor.selected_locomotor_definition.is_some()
                     && object.authors_behavior_module("PhysicsBehavior")
                     && object.authors_behavior_module("DeliverPayloadAIUpdate");
                 let orient = if wing_physics { -pose.orient } else { pose.orient };
@@ -937,7 +937,7 @@ impl GameLogic {
                     let force = speed * object.physics_get_mass();
                     object.apply_motive_force(
                         Vec3::new(direction.x, 0.0, direction.y) * force,
-                        self.frame,
+                        self.timing.frame,
                     );
                 }
                 let door_delay = object
@@ -950,7 +950,7 @@ impl GameLogic {
                 (
                     wing_physics,
                     door_delay,
-                    object.locomotor.loco_preferred_height,
+                    object.motion.locomotor.loco_preferred_height,
                     speed_per_frame,
                 )
             };
@@ -960,7 +960,7 @@ impl GameLogic {
                 if !self.set_owned_object_position_with_effects(
                     tid,
                     start_pos,
-                    self.frame,
+                    self.timing.frame,
                     effects,
                 ) {
                     continue;
@@ -981,8 +981,8 @@ impl GameLogic {
             flight.pre_open_distance = delivery.data.pre_open_distance;
             flight.speed_per_frame = speed_per_frame;
             flight.self_destruct_on_departure = delivery.data.self_destruct_object;
-            flight.map_min = self.bounds.world_min;
-            flight.map_max = self.bounds.world_max;
+            flight.map_min = self.battle.bounds.world_min;
+            flight.map_max = self.battle.bounds.world_max;
             flight.reinforcement_drop_offset = Vec3::new(
                 delivery.data.drop_offset.x,
                 delivery.data.drop_offset.z,
@@ -994,7 +994,7 @@ impl GameLogic {
                 delivery.data.drop_variance.y,
             );
             if delay_frames > 0 {
-                flight.delay_until_frame = self.frame.wrapping_add(delay_frames);
+                flight.delay_until_frame = self.timing.frame.wrapping_add(delay_frames);
             }
             if !delivery.data.visible_payload_template_name.as_str().is_empty()
                 && let Some(weapon) = delivery.data.visible_payload_weapon_template.clone()
@@ -1018,12 +1018,12 @@ impl GameLogic {
                 flight.enable_wing_physics();
             }
             if let Some(object) = self.objects.get_mut(&tid) {
-                object.flights.artillery_barrage_transport = Some(Box::new(flight));
+                object.aircraft.flights.artillery_barrage_transport = Some(Box::new(flight));
             }
             if wing_physics {
                 self.issue_artillery_aircraft_move(tid, move_to_pos);
             }
-            self.deliveries.artillery_barrage.record_transport();
+            self.special_ops.deliveries.artillery_barrage.record_transport();
 
             // C++ ObjectCreationList.cpp:414-417: only formation 0 gets a delivery decal.
             if formation_index == 0 {
@@ -1034,7 +1034,7 @@ impl GameLogic {
             // optional PutInContainer, then into transport.
             for item in &delivery.payload {
                 let payload_name = item.payload_name.trim();
-                if payload_name.is_empty() || !self.templates.contains_key(payload_name) {
+                if payload_name.is_empty() || !self.definitions.templates.contains_key(payload_name) {
                     log::warn!(
                         "receiving OCL `{ocl_name}` DeliverPayload payload `{payload_name}` is not admitted"
                     );
@@ -1137,7 +1137,7 @@ impl GameLogic {
         if generic.debris_to_generate <= 0 || generic.names.is_empty() {
             return OclExecutionOutcome::success(Vec::new());
         }
-        if !self.templates.contains_key("GenericDebris") {
+        if !self.definitions.templates.contains_key("GenericDebris") {
             log::warn!(
                 "receiving CreateDebris requires the admitted GenericDebris template; no fallback object geometry was created"
             );
@@ -1151,7 +1151,7 @@ impl GameLogic {
                         return OclExecutionOutcome::success(Vec::new());
                     };
                     (
-                        source.pathfind_layer,
+                        source.motion.pathfind_layer,
                         source.thing().get_direction_vector(),
                         source.get_orientation(),
                         source.authors_behavior_module("PhysicsBehavior"),
@@ -1178,7 +1178,7 @@ impl GameLogic {
         let container_name = generic.put_in_container.trim();
         let container = if !container_name.is_empty()
             && !container_name.eq_ignore_ascii_case("None")
-            && self.templates.contains_key(container_name)
+            && self.definitions.templates.contains_key(container_name)
         {
             match self.create_object_for_owner_or_team_with_birth_checked(
                 container_name,
@@ -1193,7 +1193,7 @@ impl GameLogic {
                     if self.spawn_identity_matches(cid, generation, epoch)
                         && let Some(object) = self.objects.get_mut(&cid)
                     {
-                        object.producer_id = Some(source_id);
+                        object.work.producer_id = Some(source_id);
                     }
                     Some(birth)
                 }
@@ -1251,10 +1251,10 @@ impl GameLogic {
                     // C++ selects ModelNames before calling GameLODManager::isDebrisSkipped.
                     let upper =
                         i32::try_from(generic.names.len().saturating_sub(1)).unwrap_or(i32::MAX);
-                    let pick = usize::try_from(self.logic_random.next_int(0, upper))
+                    let pick = usize::try_from(self.timing.logic_random.next_int(0, upper))
                         .unwrap_or_default()
                         .min(generic.names.len() - 1);
-                    if self.warheads.debris_lod.is_debris_skipped() {
+                    if self.weapons.warheads.debris_lod.is_debris_skipped() {
                         continue;
                     }
                     let model_name = generic.names[pick].trim();
@@ -1297,7 +1297,7 @@ impl GameLogic {
             let is_child = selected_model.is_some();
             if is_child {
                 if let Some(object) = self.objects.get_mut(&id) {
-                    object.producer_id = Some(source_id);
+                    object.work.producer_id = Some(source_id);
                 }
                 if generic.preserve_layer
                     && container.is_none()
@@ -1320,7 +1320,7 @@ impl GameLogic {
             }
 
             let mut position = if is_child && generic.spread_formation {
-                let min_radius = self.logic_random.next_real(
+                let min_radius = self.timing.logic_random.next_real(
                     generic.min_distance_a_formation,
                     generic.min_distance_b_formation,
                 );
@@ -1334,7 +1334,7 @@ impl GameLogic {
                     self.set_owned_object_position_with_effects(
                         id,
                         pos,
-                        self.frame,
+                        self.timing.frame,
                         presentation_effects,
                     );
                     if !self.spawn_identity_matches(id, birth.0, birth.1) {
@@ -1352,7 +1352,7 @@ impl GameLogic {
                 object.set_ignore_collisions_with(Some(source_id));
             }
 
-            let frame = self.frame;
+            let frame = self.timing.frame;
             if let Some(object) = self.objects.get_mut(&id) {
                 // C++ doStuffToObj: a nonzero caller lifetime overrides the
                 // nugget lifetime on the first existing LifetimeUpdate; the
@@ -1364,7 +1364,7 @@ impl GameLogic {
                             minimum: lifetime_frames,
                             maximum: lifetime_frames,
                         },
-                        &self.logic_random,
+                        &self.timing.logic_random,
                     );
                 } else if generic.max_frames > 0 {
                     let _ = object.set_native_lifetime_range(
@@ -1373,14 +1373,14 @@ impl GameLogic {
                             minimum: generic.min_frames,
                             maximum: generic.max_frames,
                         },
-                        &self.logic_random,
+                        &self.timing.logic_random,
                     );
                 }
                 if let Some(model_name) = selected_model {
                     let (anim_initial, anim_flying, anim_final) = if !generic.anim_sets.is_empty() {
                         let upper = i32::try_from(generic.anim_sets.len().saturating_sub(1))
                             .unwrap_or(i32::MAX);
-                        let which = usize::try_from(self.logic_random.next_int(0, upper))
+                        let which = usize::try_from(self.timing.logic_random.next_int(0, upper))
                             .unwrap_or_default()
                             .min(generic.anim_sets.len() - 1);
                         let set = &generic.anim_sets[which];
@@ -1392,7 +1392,7 @@ impl GameLogic {
                     } else {
                         (String::new(), String::new(), String::new())
                     };
-                    object.appearance.debris_draw = Some(crate::game_logic::object::visual::DebrisDrawState {
+                    object.display.appearance.debris_draw = Some(crate::game_logic::object::visual::DebrisDrawState {
                         model_name,
                         anim_initial,
                         anim_flying,
@@ -1405,11 +1405,11 @@ impl GameLogic {
 
                 // C++ calls setInitialHealth before processing dispositions.
                 let health_percent = self
-                    .logic_random
+                    .timing.logic_random
                     .next_real(generic.min_health, generic.max_health)
                     .clamp(0.0, 1.0);
                 let target_health = object.body_initial_health() * health_percent;
-                object.internal_change_health(target_health - object.health.current);
+                object.internal_change_health(target_health - object.active_body_ledger.health.current);
 
                 if generic.invulnerable_time > 0 {
                     object.apply_eject_invulnerable_at(
@@ -1432,7 +1432,7 @@ impl GameLogic {
                     self.set_owned_object_transform_with_effects(
                         id,
                         matrix,
-                        self.frame,
+                        self.timing.frame,
                         presentation_effects,
                     );
                 } else {
@@ -1445,7 +1445,7 @@ impl GameLogic {
                     self.set_owned_object_position_with_effects(
                         id,
                         position,
-                        self.frame,
+                        self.timing.frame,
                         presentation_effects,
                     );
                 }
@@ -1455,7 +1455,7 @@ impl GameLogic {
                 if source_above_terrain
                     && let Some(object) = self.objects.get_mut(&id)
                 {
-                    object.physics_motion.allow_to_fall = true;
+                    object.motion.physics_motion.allow_to_fall = true;
                 }
                 self.apply_ocl_like_existing_structure_grounding(id, presentation_effects);
                 if !self.spawn_identity_matches(id, birth.0, birth.1) {
@@ -1474,7 +1474,7 @@ impl GameLogic {
             // C++ ObjectCreationList.cpp:1074-1099: SEND_IT_OUT
             let mut effective_orientation = orientation;
             if send_it_out {
-                let yaw = self.logic_random.next_real(0.0, std::f32::consts::TAU);
+                let yaw = self.timing.logic_random.next_real(0.0, std::f32::consts::TAU);
                 if let Some(object) = self.objects.get_mut(&id) {
                     object.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
                 }
@@ -1482,25 +1482,25 @@ impl GameLogic {
                 self.set_owned_object_position_with_effects(
                     id,
                     position,
-                    self.frame,
+                    self.timing.frame,
                     presentation_effects,
                 );
                 if !self.spawn_identity_matches(id, birth.0, birth.1) {
                     continue;
                 }
-                let heavy_wreckage = self.motion_rules.enhanced();
+                let heavy_wreckage = self.rules.motion_rules.enhanced();
                 if let Some(object) = self.objects.get_mut(&id) {
                     if generic.mass > 0.0 {
-                        object.physics.physics_mass = generic.mass;
+                        object.motion.physics.physics_mass = generic.mass;
                     }
                     if heavy_wreckage && generic.mass >= HEAVY_WRECKAGE_MASS {
-                        object.collision.kill_when_resting_on_ground = false;
+                        object.motion.collision.kill_when_resting_on_ground = false;
                     }
                     object.set_extra_friction(generic.extra_friction);
                     let horiz = 4.0 * generic.disposition_intensity;
-                    let fx = self.logic_random.next_real(-horiz, horiz);
-                    let fy = self.logic_random.next_real(-horiz, horiz);
-                    object.apply_tick_force(Vec3::new(fx, 0.0, fy), self.frame);
+                    let fx = self.timing.logic_random.next_real(-horiz, horiz);
+                    let fy = self.timing.logic_random.next_real(-horiz, horiz);
+                    object.apply_tick_force(Vec3::new(fx, 0.0, fy), self.timing.frame);
                     if generic.orient_in_force_direction {
                         effective_orientation = fy.p_atan2(fx);
                     }
@@ -1513,28 +1513,28 @@ impl GameLogic {
                     self.set_owned_object_position_with_effects(
                         id,
                         position,
-                        self.frame,
+                        self.timing.frame,
                         presentation_effects,
                     );
                     if !self.spawn_identity_matches(id, birth.0, birth.1) {
                         continue;
                     }
                 }
-                let heavy_wreckage = self.motion_rules.enhanced();
+                let heavy_wreckage = self.rules.motion_rules.enhanced();
                 if let Some(object) = self.objects.get_mut(&id) {
                     if generic.mass > 0.0 {
-                        object.physics.physics_mass = generic.mass;
+                        object.motion.physics.physics_mass = generic.mass;
                     }
                     if heavy_wreckage && generic.mass >= HEAVY_WRECKAGE_MASS {
-                        object.collision.kill_when_resting_on_ground = false;
+                        object.motion.collision.kill_when_resting_on_ground = false;
                     }
                     object.set_extra_bounciness(generic.extra_bounciness);
                     object.set_extra_friction(generic.extra_friction);
                     object.set_allow_bouncing(true);
-                    object.collision.landing_bounce.sound_name = generic.bounce_sound.clone();
+                    object.motion.collision.landing_bounce.sound_name = generic.bounce_sound.clone();
                     let (force, [yaw, roll, pitch]) =
-                        generic.draw_flight(|lo, hi| self.logic_random.next_real(lo, hi));
-                    object.apply_tick_force(Vec3::new(force.x, force.z, force.y), self.frame);
+                        generic.draw_flight(|lo, hi| self.timing.logic_random.next_real(lo, hi));
+                    object.apply_tick_force(Vec3::new(force.x, force.z, force.y), self.timing.frame);
                     let final_orient = if generic.orient_in_force_direction {
                         force.y.p_atan2(force.x)
                     } else {
@@ -1544,9 +1544,9 @@ impl GameLogic {
                         final_orient,
                         &mut self.partition_manager,
                     );
-                    object.shock.yaw_rate = yaw;
-                    object.shock.roll_rate = roll;
-                    object.shock.pitch_rate = pitch;
+                    object.motion.shock.yaw_rate = yaw;
+                    object.motion.shock.roll_rate = roll;
+                    object.motion.shock.pitch_rate = pitch;
                 }
             }
 
@@ -1554,20 +1554,20 @@ impl GameLogic {
             if let Some(object) = self.objects.get_mut(&id) {
                 if generic.disposition.has(D::WHIRLING) {
                     let intensity = generic.disposition_intensity;
-                    object.shock.yaw_rate = self.logic_random.next_real(-intensity, intensity);
-                    object.shock.roll_rate = self.logic_random.next_real(-intensity, intensity);
-                    object.shock.pitch_rate = self.logic_random.next_real(-intensity, intensity);
+                    object.motion.shock.yaw_rate = self.timing.logic_random.next_real(-intensity, intensity);
+                    object.motion.shock.roll_rate = self.timing.logic_random.next_real(-intensity, intensity);
+                    object.motion.shock.pitch_rate = self.timing.logic_random.next_real(-intensity, intensity);
                 }
                 if generic.disposition.has(D::FLOATING)
-                    && let Some(float_update) = object.collapse.float_update.as_mut()
+                    && let Some(float_update) = object.display.collapse.float_update.as_mut()
                 {
                     float_update.enabled = true;
                 }
                 if is_child {
                     if generic.fade_in {
-                        object.start_drawable_fade_in(generic.fade_frames, self.frame);
+                        object.start_drawable_fade_in(generic.fade_frames, self.timing.frame);
                     } else if generic.fade_out {
-                        object.start_drawable_fade_out(generic.fade_frames, self.frame);
+                        object.start_drawable_fade_out(generic.fade_frames, self.timing.frame);
                     }
                 }
             }
@@ -1579,11 +1579,11 @@ impl GameLogic {
                 use crate::game_logic::combat_particles::CombatParticleRegistryMainExt;
                 let is_shrouded = self.host_fx_object_is_shrouded(id.0);
                 let _ = self
-                    .combat_particles
+                    .weapons.combat_particles
                     .attach_named_to_object_with_visibility(
                         id,
                         position,
-                        self.frame,
+                        self.timing.frame,
                         particle,
                         is_shrouded,
                         presentation_effects,
@@ -1610,7 +1610,7 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let fire_ocls = self.combat_system.take_fire_ocl();
+        let fire_ocls = self.weapons.combat_system.take_fire_ocl();
         for fire in fire_ocls {
             // C++ Weapon.cpp:889 wraps FireFX/muzzle in getDrawable(); FireOCL
             // (943+) stays outside that gate. Do not synthesize a generic muzzle
@@ -1618,7 +1618,7 @@ impl GameLogic {
             let source_has_drawable = self
                 .objects
                 .get(&fire.shooter_id)
-                .is_some_and(|o| o.visuals.has_drawable);
+                .is_some_and(|o| o.display.visuals.has_drawable);
             if source_has_drawable
                 && !fire.fire_fx_name.trim().is_empty()
                 && !fire.fire_fx_name.trim().eq_ignore_ascii_case("None")
@@ -1630,7 +1630,7 @@ impl GameLogic {
                 let _ = self.spawn_receiving_weapon_fire_fx_with_effects(
                     fire.origin,
                     fire.target_position,
-                    self.frame,
+                    self.timing.frame,
                     fire.shooter_id,
                     fire.target_id,
                     &fire.fire_fx_name,
@@ -1675,9 +1675,9 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let impacts = self.combat_system.take_impact_fx();
+        let impacts = self.weapons.combat_system.take_impact_fx();
         self.dispatch_projectile_impacts_with_effects(
-            &impacts, self.visual_world_epoch, presentation_effects,
+            &impacts, self.view.visual_world_epoch, presentation_effects,
         )
     }
 
@@ -1690,7 +1690,7 @@ impl GameLogic {
         use crate::game_logic::combat::ProjectileDetonationSource;
 
         for impact in impacts {
-            if self.visual_world_epoch != epoch {
+            if self.view.visual_world_epoch != epoch {
                 break;
             }
             let ranked_weapon = match &impact.detonation_source {
@@ -1698,9 +1698,9 @@ impl GameLogic {
                     if !self.spawn_identity_matches(*id, *generation, *epoch) {
                         continue;
                     }
-                    self.combat_rules.weapon_definitions.as_ref()
+                    self.rules.combat_rules.weapon_definitions.as_ref()
                         .and_then(|definitions| definitions.get(weapon_key))
-                        .map(|rule| (rule.clone(), self.objects[id].experience.level))
+                        .map(|rule| (rule.clone(), self.objects[id].veterancy.experience.level))
                 }
                 ProjectileDetonationSource::VirtualProjectile(projectile)
                     if self.objects.contains_key(&projectile.id) =>
@@ -1729,7 +1729,7 @@ impl GameLogic {
                     if self.spawn_identity_matches(*id, *generation, *epoch) {
                         let ocl_name = ranked_weapon.as_ref().map_or(impact.detonation_ocl_name.as_str(),
                             |(rule, _)| rule.get_projectile_detonation_ocl_name(
-                                self.objects[id].experience.level,
+                                self.objects[id].veterancy.experience.level,
                             ).unwrap_or_default(),
                         );
                         self.execute_object_ocl_with_pose(
@@ -1771,7 +1771,7 @@ impl GameLogic {
         let projectile = death.projectile;
         let position = projectile.pose.w_axis.truncate();
         for effect in death.effects {
-            if self.visual_world_epoch != epoch || self.objects.contains_key(&projectile.id) {
+            if self.view.visual_world_epoch != epoch || self.objects.contains_key(&projectile.id) {
                 break;
             }
             match effect {
@@ -1820,7 +1820,7 @@ impl GameLogic {
                 id: projectile.id,
                 controller: projectile.controller,
                 layer: projectile.layer,
-                epoch: self.visual_world_epoch,
+                epoch: self.view.visual_world_epoch,
             },
             if projectile.controller.is_some() { projectile.team } else { Team::Neutral },
             projectile.veterancy,
@@ -1852,7 +1852,7 @@ impl GameLogic {
                 // The caller has validated the live projectile's birth.
                 let actor = &self.objects[id];
                 let gate = FrozenWeaponVisualSourceGate {
-                    source_has_drawable: actor.visuals.has_drawable,
+                    source_has_drawable: actor.display.visuals.has_drawable,
                     source_is_locally_controlled: super::weapon_visual_capture::source_is_locally_controlled(
                         actor.owner_player_id, self.local_player_id(),
                     ),
@@ -1862,10 +1862,10 @@ impl GameLogic {
                     source_is_mine: actor.is_kind_of(KindOf::Mine),
                     weapon_plays_fx_when_stealthed: rule.is_some_and(|rule| rule.play_fx_when_stealthed),
                     selected_fx_is_present: name.is_some(),
-                    logic_frame: self.frame,
+                    logic_frame: self.timing.frame,
                     // WeaponStore::handleProjectileDetonation constructs a
                     // temporary weapon this frame (Weapon.cpp:1504,1742).
-                    suspend_fx_frame: self.frame.wrapping_add(rule.map_or(0, |rule| rule.suspend_fx_delay)),
+                    suspend_fx_frame: self.timing.frame.wrapping_add(rule.map_or(0, |rule| rule.suspend_fx_delay)),
                 };
                 let has_fx = match gate.fx_route() {
                     None | Some(FrozenWeaponVisualFxRoute::DrawableSuppressed) => return,

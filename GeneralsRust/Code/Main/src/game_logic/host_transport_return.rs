@@ -13,9 +13,9 @@ impl GameLogic {
         if object.transport_movement().state.is_none() {
             return false;
         }
-        object.blocking.num_frames_blocked = 0;
-        object.blocking.is_blocked = false;
-        object.blocking.is_blocked_and_stuck = false;
+        object.motion.blocking.num_frames_blocked = 0;
+        object.motion.blocking.is_blocked = false;
+        object.motion.blocking.is_blocked_and_stuck = false;
         true
     }
 
@@ -27,7 +27,7 @@ impl GameLogic {
         let Some(state) = object.transport_movement().state else {
             return false;
         };
-        let suspended = state.suspend(object.navigation.requested_destination);
+        let suspended = state.suspend(object.motion.navigation.requested_destination);
         object.unit_ai_runtime.update_transport_movement(|movement| {
             movement.state = Some(suspended);
         });
@@ -65,17 +65,17 @@ impl GameLogic {
             return;
         };
         let ready = self.host_object(id).is_some_and(|object| {
-            object.is_alive() && !object.navigation.waiting_for_path && !object.movement.path.is_empty()
+            object.is_alive() && !object.motion.navigation.waiting_for_path && !object.movement.path.is_empty()
         });
         if let Some(object) = self.host_object_mut(id) {
-            object.navigation.allow_invalid_position = true;
+            object.motion.navigation.allow_invalid_position = true;
         }
         if !append_goal || !ready {
             return;
         }
         let height = self.terrain_height_at(origin).unwrap_or_else(|| {
             self.host_object(id)
-                .map_or(origin.y, |object| object.surface.ground_height)
+                .map_or(origin.y, |object| object.motion.surface.ground_height)
         });
         let goal = Vec3::new(origin.x, height, origin.z);
         if let Some(object) = self.host_object_mut(id) {
@@ -117,10 +117,10 @@ impl GameLogic {
                     .unit_ai_runtime
                     .temporary_move()
                     .is_some_and(|temporary| {
-                        let arrived = !object.navigation.waiting_for_path
+                        let arrived = !object.motion.navigation.waiting_for_path
                             && object.movement.path.is_empty()
                             && object.movement.target_position.is_none();
-                        !arrived && !(temporary.deadline < self.frame)
+                        !arrived && !(temporary.deadline < self.timing.frame)
                     })
             });
             if continuing {
@@ -138,8 +138,8 @@ impl GameLogic {
                 (
                     state,
                     object.is_alive(),
-                    !object.navigation.waiting_for_path
-                        && object.navigation.queue_for_path_frame == 0
+                    !object.motion.navigation.waiting_for_path
+                        && object.motion.navigation.queue_for_path_frame == 0
                         && object.movement.path.is_empty()
                         && !object.status.moving,
                 )
@@ -186,8 +186,8 @@ impl GameLogic {
         self.note_move_to_request_path(id);
         if let Some(object) = self.host_object_mut(id) {
             object.set_adjust_destinations(false);
-            object.navigation.is_final_goal = false;
-            object.navigation.allow_invalid_position = true;
+            object.motion.navigation.is_final_goal = false;
+            object.motion.navigation.allow_invalid_position = true;
             object.unit_ai_runtime.update_transport_movement(|movement| {
                 movement.pending_exit = false;
                 movement.state = Some(TransportReturnState::MoveAndDelete {
@@ -197,7 +197,7 @@ impl GameLogic {
             });
         }
         if self.assign_unit_path(id, origin, &[]) {
-            let frame = self.frame;
+            let frame = self.timing.frame;
             if let Some((object, audio_events)) = self.host_object_and_audio_events_mut(id) {
                 object.set_ai_state(
                     AIState::Moving,
@@ -242,10 +242,10 @@ mod tests {
                     .walker(),
             ],
         );
-        let mut template = logic.templates["ReturnCarrier"].clone();
-        template.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
-        template.contain_module.slots = Some(3);
-        logic.templates.insert("ReturnCarrier".into(), template);
+        let mut template = logic.definitions.templates["ReturnCarrier"].clone();
+        template.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
+        template.transport.contain_module.slots = Some(3);
+        logic.definitions.templates.insert("ReturnCarrier".into(), template);
         let id = logic
             .create_object("ReturnCarrier", Team::USA, Vec3::new(10.0, 0.0, 20.0))
             .unwrap();
@@ -273,7 +273,7 @@ mod tests {
         assert_eq!(logic.host_object(id).unwrap().movement.path.len(), 3);
         logic.prepare_transport_return_path(id);
         assert_eq!(logic.host_object(id).unwrap().movement.path.len(), 3);
-        assert!(logic.host_object(id).unwrap().navigation.allow_invalid_position);
+        assert!(logic.host_object(id).unwrap().motion.navigation.allow_invalid_position);
         {
             let (object, output) = logic.host_object_and_audio_events_mut(id).unwrap();
             object.stop_moving(&mut crate::game_logic::ObjectAudio::queue(output));
@@ -281,7 +281,7 @@ mod tests {
         logic.finish_transport_return_phase(id).unwrap();
         let owner = logic.host_object(id).unwrap();
         assert!(owner.status.destroyed);
-        assert_eq!(owner.health.current, 200.0);
+        assert_eq!(owner.active_body_ledger.health.current, 200.0);
         assert!(!peer.host_object(peer_id).unwrap().status.destroyed);
         logic.process_destroy_list();
         assert!(logic.host_object(id).is_none());
@@ -319,16 +319,16 @@ mod tests {
                 Some(TransportReturnState::MoveAndDelete { .. })
             ) {
                 saw_return = true;
-                assert_eq!(object.health.current, 200.0);
+                assert_eq!(object.active_body_ledger.health.current, 200.0);
                 assert!(!object.status.destroyed);
-                assert!(logic.host_object(rider).unwrap().contained_by.is_none());
+                assert!(logic.host_object(rider).unwrap().transit.contained_by.is_none());
             }
             if object.status.destroyed {
                 assert!(
                     saw_return,
                     "the return locomotor phase must execute before deletion"
                 );
-                assert_eq!(object.health.current, 200.0);
+                assert_eq!(object.active_body_ledger.health.current, 200.0);
                 break;
             }
         }
@@ -348,7 +348,7 @@ mod tests {
         let goal = origin + Vec3::new(40.0, 0.0, 0.0);
         assert!(logic.unit_command_set_pending_evacuate(id, true, true, true));
         assert!(logic.assign_unit_path(id, goal, &[]));
-        let frame = logic.frame;
+        let frame = logic.timing.frame;
         {
             let (owner, output) = logic.host_object_and_audio_events_mut(id).unwrap();
             owner.set_ai_state(
@@ -361,7 +361,7 @@ mod tests {
         }
         assert!(logic.private_move_to_position(id, Vec3::new(900.0, 0.0, 900.0)));
         let owner = logic.host_object(id).unwrap();
-        assert_eq!(owner.temporary_ai_move_remaining(logic.frame), 601);
+        assert_eq!(owner.temporary_ai_move_remaining(logic.timing.frame), 601);
         let suspended = owner.transport_movement().state.unwrap();
         assert_eq!(
             serde_json::from_slice::<TransportReturnState>(
@@ -388,16 +388,16 @@ mod tests {
             logic
                 .host_object(id)
                 .unwrap()
-                .temporary_ai_move_remaining(logic.frame),
+                .temporary_ai_move_remaining(logic.timing.frame),
             601
         );
-        logic.frame = 600;
+        logic.timing.frame = 600;
         logic.finish_transport_return_phase(id).unwrap();
         assert!(matches!(
             logic.host_object(id).unwrap().transport_movement().state,
             Some(TransportReturnState::TemporaryMove { .. })
         ));
-        logic.frame = 900; // A receiving-world jump crosses the absolute deadline.
+        logic.timing.frame = 900; // A receiving-world jump crosses the absolute deadline.
         logic.finish_transport_return_phase(id).unwrap();
         let owner = logic.host_object(id).unwrap();
         assert_eq!(
@@ -418,10 +418,10 @@ mod tests {
             let (mut source, id) = carrier();
             let origin = source.host_object(id).unwrap().get_position();
             let goal = origin + Vec3::new(50.0, 0.0, 0.0);
-            source.frame = 80;
+            source.timing.frame = 80;
             assert!(source.unit_command_set_pending_evacuate(id, true, true, true));
             assert!(source.assign_unit_path(id, goal, &[]));
-            let frame = source.frame;
+            let frame = source.timing.frame;
             {
                 let (object, output) = source.host_object_and_audio_events_mut(id).unwrap();
                 object.set_ai_state(
@@ -461,21 +461,21 @@ mod tests {
                 receiving
                     .host_object(id)
                     .unwrap()
-                    .temporary_ai_move_remaining(receiving.frame),
+                    .temporary_ai_move_remaining(receiving.timing.frame),
                 source
                     .host_object(id)
                     .unwrap()
-                    .temporary_ai_move_remaining(source.frame)
+                    .temporary_ai_move_remaining(source.timing.frame)
             );
             assert!(receiving.host_object(id).unwrap().transport_movement().pending_evacuate);
             if temporary {
-                receiving.frame = 680;
+                receiving.timing.frame = 680;
                 receiving.finish_transport_return_phase(id).unwrap();
                 assert!(matches!(
                     receiving.host_object(id).unwrap().transport_movement().state,
                     Some(TransportReturnState::TemporaryMove { .. })
                 ));
-                receiving.frame = 681;
+                receiving.timing.frame = 681;
                 receiving.finish_transport_return_phase(id).unwrap();
                 assert!(matches!(
                     receiving.host_object(id).unwrap().transport_movement().state,
@@ -497,7 +497,7 @@ mod tests {
                 }
                 receiving.finish_transport_return_phase(id).unwrap();
                 assert!(receiving.host_object(id).unwrap().status.destroyed);
-                assert_eq!(receiving.host_object(id).unwrap().health.current, 200.0);
+                assert_eq!(receiving.host_object(id).unwrap().active_body_ledger.health.current, 200.0);
                 receiving.process_destroy_list();
                 assert!(receiving.host_object(id).is_none());
             }
@@ -525,16 +525,16 @@ mod tests {
         assert_eq!(state, restored);
         {
             let owner = logic.host_object_mut(id).unwrap();
-            owner.blocking.num_frames_blocked = 9;
-            owner.blocking.is_blocked = true;
-            owner.blocking.is_blocked_and_stuck = true;
+            owner.motion.blocking.num_frames_blocked = 9;
+            owner.motion.blocking.is_blocked = true;
+            owner.motion.blocking.is_blocked_and_stuck = true;
         }
         let path = logic.host_object(id).unwrap().movement.path.clone();
         assert!(logic.unit_command_move_to(id, Vec3::new(90.0, 0.0, 90.0)));
         let owner = logic.host_object(id).unwrap();
-        assert_eq!(owner.blocking.num_frames_blocked, 0);
-        assert!(!owner.blocking.is_blocked);
-        assert!(!owner.blocking.is_blocked_and_stuck);
+        assert_eq!(owner.motion.blocking.num_frames_blocked, 0);
+        assert!(!owner.motion.blocking.is_blocked);
+        assert!(!owner.motion.blocking.is_blocked_and_stuck);
         assert_eq!(
             owner.orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER

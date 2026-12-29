@@ -38,14 +38,14 @@ impl GameLogic {
         use generals_sim::object::ObjectShroudStatus;
 
         let local_player = self.local_player_id();
-        let camera = &self.session_view.camera;
+        let camera = &self.view.session_view.camera;
         let mut facts = Vec::with_capacity(self.objects.registered_len());
-        let shroud = self.world_services.shroud().lock().ok();
+        let shroud = self.services.world_services.shroud().lock().ok();
         for (id, object) in self.objects.registered() {
             let position = object.get_position();
             let locally_controlled = local_player
                 .is_some_and(|player| object.owner_player_id == Some(player));
-            let hidden_for_local_player = !object.get_template().always_visible
+            let hidden_for_local_player = !object.get_template().vision.always_visible
                 && local_player
                     .and_then(|player| shroud.as_ref()?.get_host_object_shroud_status(player, id.0))
                     .is_some_and(|status| match status {
@@ -57,7 +57,7 @@ impl GameLogic {
                 object_id: id.0,
                 position: [position.x, position.y, position.z],
                 locally_controlled,
-                selectable: object.contained_by.is_none()
+                selectable: object.transit.contained_by.is_none()
                     && object.is_selectable()
                     && object.core.selectable,
                 force_attackable: object.is_kind_of(KindOf::ForceAttackable),
@@ -75,8 +75,8 @@ impl GameLogic {
                 infantry: object.is_kind_of(KindOf::Infantry),
                 vehicle: object.is_kind_of(KindOf::Vehicle),
                 aircraft: object.is_kind_of(KindOf::Aircraft),
-                template_name: object.template_name.clone(),
-                contained: object.contained_by.is_some(),
+                template_name: object.identity.template_name.clone(),
+                contained: object.transit.contained_by.is_some(),
                 off_map: object.status.off_map,
                 car_bomb: object.status.is_carbomb,
             });
@@ -116,7 +116,7 @@ fn object_has_special_power_module(
     if obj
         .thing()
         .template
-        .capture_power
+        .capture.power
         .special_power_type()
         .as_ref()
         == Some(power)
@@ -126,9 +126,9 @@ fn object_has_special_power_module(
     matches!(
         power,
         crate::command_system::SpecialPowerType::HackerDisableBuilding
-    ) && obj.thing().template.hacker_disable_building.is_some()
+    ) && obj.thing().template.powers.hacker_disable_building.is_some()
         // Cooldown-tracked residual evidence (see doc above).
-        || obj.special_powers.cooldowns.contains_key(power)
+        || obj.abilities.special_powers.cooldowns.contains_key(power)
 }
 
 /// C++ `Team::getRelationship` team/player override maps written by
@@ -194,13 +194,13 @@ impl GameLogic {
     /// Whether any road leads there. Aircraft need none.
     pub(crate) fn can_get_to(&self, id: ObjectId, to: Vec3) -> bool {
         let Some(unit) = self.objects.get(&id) else { return false };
-        unit.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0
-            || self.road_leads_to(unit.get_position(), to, unit.locomotor.locomotor_surfaces)
+        unit.motion.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0
+            || self.road_leads_to(unit.get_position(), to, unit.motion.locomotor.locomotor_surfaces)
     }
 
     /// Whether one can drive up to something.
     pub(crate) fn road_leads_to(&self, from: Vec3, to: Vec3, surfaces: u32) -> bool {
-        !self.motion_rules.enhanced() || !self.map_load.map_loaded || self.ground_beside(from, to, surfaces).is_some()
+        !self.rules.motion_rules.enhanced() || !self.scenario.map_load.map_loaded || self.ground_beside(from, to, surfaces).is_some()
     }
 
     /// Ground within reach next to something, on its side of any cliff. The
@@ -232,8 +232,8 @@ impl GameLogic {
         let preferred = self
             .objects
             .get(&query_id)
-            .filter(|collector| collector.thing().template.supply_truck_metadata.is_some())
-            .and_then(|collector| collector.supply.preferred_dock_id);
+            .filter(|collector| collector.thing().template.docking.supply_truck_metadata.is_some())
+            .and_then(|collector| collector.work.supply.preferred_dock_id);
         if let Some(preferred) = preferred
             && self.supply_warehouse_available_for(preferred, query_id)
         {
@@ -242,7 +242,7 @@ impl GameLogic {
         let supply_truck_query = self
             .objects
             .get(&query_id)
-            .is_some_and(|collector| collector.thing().template.supply_truck_metadata.is_some());
+            .is_some_and(|collector| collector.thing().template.docking.supply_truck_metadata.is_some());
         // Snapshot object facts first so cancellation reconciliation can
         // mutably borrow this world without retaining an ObjectStore borrow.
         let candidates: Vec<_> = self
@@ -255,15 +255,15 @@ impl GameLogic {
                 let harvestable = obj.is_kind_of(KindOf::SupplySource)
                     || obj.is_kind_of(KindOf::Harvestable)
                     || obj.is_kind_of(KindOf::Resource)
-                    || obj.object_type == ObjectType::Supply;
+                    || obj.identity.object_type == ObjectType::Supply;
                 if !harvestable {
                     return None;
                 }
                 if obj.warehouse_boxes() == 0
                     && (obj.is_kind_of(KindOf::SupplySource)
                         || obj.is_kind_of(KindOf::Harvestable)
-                        || obj.object_type == ObjectType::Supply)
-                    && obj.thing().template.dock_kind == DockKind::SupplyWarehouse
+                        || obj.identity.object_type == ObjectType::Supply)
+                    && obj.thing().template.docking.dock_kind == DockKind::SupplyWarehouse
                 {
                     return None;
                 }
@@ -272,7 +272,7 @@ impl GameLogic {
                     obj.team,
                     obj.get_position(),
                     obj.status.under_construction,
-                    obj.thing().template.dock_kind,
+                    obj.thing().template.docking.dock_kind,
                 ))
             })
             .collect();
@@ -297,7 +297,7 @@ impl GameLogic {
                     } else {
                         self.sync_host_dock_queue_cancellations_for_dock(id);
                         if !self
-                            .transports.host_dock_approach_queues
+                            .logistics.transports.host_dock_approach_queues
                             .is_clear_to_approach(id, query_id)
                         {
                             return None;
@@ -340,7 +340,7 @@ impl GameLogic {
         query_id: ObjectId,
     ) -> Option<ObjectId> {
         let manager_ids = owner_player_id
-            .and_then(|pid| self.players.get(&pid))
+            .and_then(|pid| self.roster.players.get(&pid))
             .map(|player| player.resource_gathering.get_supply_centers())
             .unwrap_or_default();
         let candidates: Vec<_> = self
@@ -355,10 +355,10 @@ impl GameLogic {
                     return None;
                 }
                 let on_manager = manager_ids.contains(&obj_id);
-                let kind_fallback = obj.thing().template.dock_kind
+                let kind_fallback = obj.thing().template.docking.dock_kind
                     == crate::game_logic::DockKind::SupplyCenter
                     || obj.is_kind_of(KindOf::SupplyCenter)
-                    || obj.thing().template.has_supply_center_create;
+                    || obj.thing().template.modules.has_supply_center_create;
                 if !manager_ids.is_empty() {
                     if !on_manager {
                         return None;
@@ -420,7 +420,7 @@ impl GameLogic {
         let preferred = self
             .objects
             .get(&collector_id)
-            .and_then(|collector| collector.supply.preferred_dock_id);
+            .and_then(|collector| collector.work.supply.preferred_dock_id);
         if let Some(center_id) = preferred {
             let valid_preferred_center = self
                 .supply_center_accepts_deposit(center_id, team, owner_player_id)
@@ -480,14 +480,14 @@ impl GameLogic {
 
     /// Get all players (for snapshot/save system)
     pub fn get_players(&self) -> &game_engine::common::fast_hash::FxHashMap<u32, Player> {
-        &self.players
+        &self.roster.players
     }
 
     /// Get mutable players (for snapshot restoration)
     pub(crate) fn get_players_mut(
         &mut self,
     ) -> &mut game_engine::common::fast_hash::FxHashMap<u32, Player> {
-        &mut self.players
+        &mut self.roster.players
     }
 
     /// Transfer an object to the player's default Team. As in Object::setTeam,

@@ -60,7 +60,7 @@ fn install_templates_and_players(
 
 fn grid(world: &GameLogic) -> Option<(usize, usize, f32)> {
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .expect("world-owned shroud")
@@ -143,16 +143,16 @@ fn cold_world_handlers_do_not_create_grid_or_reset_peer_admission() {
             // Drive the actual receiving beam update and its due scorch pulse. The
             // registry insertion is the same production field producer used by the
             // existing beam update fixture; the source is a live world object.
-            cold.special_power_strikes.spawn_beam_field(
+            cold.special_ops.special_power_strikes.spawn_beam_field(
                 source,
                 Team::USA,
                 Vec3::new(160.0, 0.0, 160.0),
-                cold.frame,
+                cold.timing.frame,
                 1,
             );
             let _ = cold.update_particle_beam_fields();
             assert_eq!(
-                cold.special_power_strikes.beam_fields()[0].scorch_marks_made,
+                cold.special_ops.special_power_strikes.beam_fields()[0].scorch.scorch_marks_made,
                 1,
                 "actual beam handler consumed a due scorch pulse"
             );

@@ -14,27 +14,27 @@ fn combat_cycle_use_rider_stealth_cloaks_from_rider() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
-    bike_tpl.stealth_update = Some(StealthUpdateData {
+    bike_tpl.stealth.stealth_update = Some(StealthUpdateData {
         stealth_delay_frames: 0,
         use_rider_stealth: true,
         innate_stealth: false,
         ..Default::default()
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestRiderBike".to_string(), bike_tpl);
     let mut sniper_tpl = crate::game_logic::ThingTemplate::new("TestStealthRider");
     sniper_tpl
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    sniper_tpl.stealth_update = Some(StealthUpdateData {
+    sniper_tpl.stealth.stealth_update = Some(StealthUpdateData {
         stealth_delay_frames: 0,
         forbidden_conditions: C::FIRING_WEAPON,
         ..Default::default()
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestStealthRider".to_string(), sniper_tpl);
     let mut plain_tpl = crate::game_logic::ThingTemplate::new("TestPlainRider");
     plain_tpl
@@ -42,7 +42,7 @@ fn combat_cycle_use_rider_stealth_cloaks_from_rider() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestPlainRider".to_string(), plain_tpl);
 
     let bike_id = game_logic
@@ -64,7 +64,7 @@ fn combat_cycle_use_rider_stealth_cloaks_from_rider() {
     game_logic
         .host_object_mut(bike_id)
         .unwrap()
-        .occupants
+        .transit.occupants
         .push(stealth_rider);
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
@@ -85,9 +85,9 @@ fn combat_cycle_use_rider_stealth_cloaks_from_rider() {
     {
         let bike = game_logic.host_object_mut(bike_id).unwrap();
         bike.set_status_firing_weapon(false);
-        bike.occupants = vec![plain_rider];
+        bike.transit.occupants = vec![plain_rider];
     }
-    game_logic.frame += 1;
+    game_logic.timing.frame += 1;
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         !game_logic.host_object(bike_id).unwrap().status.stealthed,
@@ -102,13 +102,13 @@ fn stealth_black_market_requires_live_owned_black_market_kind() {
         let mut logic = GameLogic::new();
         let mut unit = crate::game_logic::ThingTemplate::new("MarketStealthUnit");
         unit.add_kind_of(KindOf::Infantry).set_health(100.0);
-        unit.stealth_update = Some(StealthUpdateData {
+        unit.stealth.stealth_update = Some(StealthUpdateData {
             stealth_delay_frames: 0,
             forbidden_conditions: C::NO_BLACK_MARKET,
             innate_stealth: true,
             ..Default::default()
         });
-        logic.templates.insert("MarketStealthUnit".into(), unit);
+        logic.definitions.templates.insert("MarketStealthUnit".into(), unit);
         let mut market = crate::game_logic::ThingTemplate::new("Market");
         market.add_kind_of(KindOf::Structure).set_health(100.0);
         if market_kind {
@@ -117,7 +117,7 @@ fn stealth_black_market_requires_live_owned_black_market_kind() {
         if fake {
             market.add_kind_of(KindOf::FSFake);
         }
-        logic.templates.insert("Market".into(), market);
+        logic.definitions.templates.insert("Market".into(), market);
         let unit = logic.create_object("MarketStealthUnit", Team::GLA, Vec3::ZERO).unwrap();
         let market = logic.create_object("Market", Team::GLA, Vec3::ZERO).unwrap();
         let market = logic.host_object_mut(market).unwrap();
@@ -126,7 +126,7 @@ fn stealth_black_market_requires_live_owned_black_market_kind() {
         if dead {
             market.status.destroyed = true;
         }
-        logic.frame = 1;
+        logic.timing.frame = 1;
         logic.update_stealth_and_detection().unwrap();
         logic.host_object(unit).unwrap().status.stealthed
     };
@@ -161,7 +161,7 @@ fn lazr_patriot_laser_dual_slot() {
         .set_secondary_weapon_name(crate::game_logic::host_base_defense::LAZR_PATRIOT_ASSIST_WEAPON)
         .set_tertiary_weapon_name(LAZR_PATRIOT_SECONDARY_WEAPON);
     game_logic
-        .templates
+        .definitions.templates
         .insert("Lazr_AmericaPatriotBattery".to_string(), pat_tpl);
 
     let mut enemy_tpl = crate::game_logic::ThingTemplate::new("TestTank");
@@ -171,7 +171,7 @@ fn lazr_patriot_laser_dual_slot() {
         .add_kind_of(KindOf::Attackable)
         .set_health(500.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestTank".to_string(), enemy_tpl);
 
     let mut air_tpl = crate::game_logic::ThingTemplate::new("TestJet");
@@ -180,7 +180,7 @@ fn lazr_patriot_laser_dual_slot() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(400.0);
-    game_logic.templates.insert("TestJet".to_string(), air_tpl);
+    game_logic.definitions.templates.insert("TestJet".to_string(), air_tpl);
 
     let pat_id = game_logic
         .create_object(
@@ -192,20 +192,20 @@ fn lazr_patriot_laser_dual_slot() {
     // Mark constructed (structures start under construction).
     if let Some(p) = game_logic.host_object_mut(pat_id) {
         p.set_status_under_construction(false);
-        p.construction.percent = 100.0;
+        p.work.construction.percent = 100.0;
     }
 
     {
         let p = game_logic.host_object(pat_id).expect("patriot");
         assert_eq!(p.authored_weapon_name_for_slot(0), Some(LAZR_PATRIOT_PRIMARY_WEAPON));
-        let g = p.weapon.as_ref().expect("Lazr ground residual");
+        let g = p.armament.weapon.as_ref().expect("Lazr ground residual");
         assert!(
             (g.damage - LAZR_PATRIOT_GROUND_DAMAGE).abs() < 0.5,
             "Lazr Patriot ground 40, got {}",
             g.damage
         );
         // Retail AA lives in TERTIARY (SECONDARY = assist weapon).
-        let a = p.tertiary_weapon.as_ref().expect("Lazr AA residual");
+        let a = p.armament.tertiary_weapon.as_deref().expect("Lazr AA residual");
         assert!(
             (a.damage - LAZR_PATRIOT_AIR_DAMAGE).abs() < 0.5,
             "Lazr Patriot AA 35, got {}",
@@ -225,32 +225,32 @@ fn lazr_patriot_laser_dual_slot() {
     }
 
     // Ground residual auto-fire.
-    let hp_before = game_logic.host_object(enemy_id).unwrap().health.current;
+    let hp_before = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
     {
         let p = game_logic.host_object_mut(pat_id).unwrap();
-        if let Some(w) = p.weapon.as_mut() {
+        if let Some(w) = p.armament.weapon.as_mut() {
             w.last_fire_time = -10.0;
         }
-        if let Some(w) = p.secondary_weapon.as_mut() {
+        if let Some(w) = p.armament.secondary_weapon.as_deref_mut() {
             w.last_fire_time = -10.0;
         }
     }
     game_logic.feedback.health_events.clear_damage();
-    game_logic.frame = 30;
+    game_logic.timing.frame = 30;
     for _ in 0..30 {
         game_logic.try_base_defense_fire(pat_id);
         game_logic.apply_owned_projectileless_delayed_damage().unwrap();
         let _ = game_logic
             .update_owned_projectile_impacts(LOGIC_FRAME_TIMESTEP)
             .unwrap();
-        let hp_now = game_logic.host_object(enemy_id).unwrap().health.current;
+        let hp_now = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
         if hp_now < hp_before || game_logic.base_defense_fires() > 0 {
             break;
         }
-        game_logic.frame = game_logic.frame.saturating_add(1);
+        game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
     }
 
-    let hp_after = game_logic.host_object(enemy_id).unwrap().health.current;
+    let hp_after = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
     let dealt_g = test_observed_damage_to(&game_logic.feedback.health_events, enemy_id, hp_before, hp_after);
     assert!(
         dealt_g > 0.0 || hp_after < hp_before,
@@ -264,7 +264,7 @@ fn lazr_patriot_laser_dual_slot() {
 
     // AA residual: force secondary by placing only air target in range.
     let _ = game_logic; // keep air for dual-slot path on next shot
-    let air_hp_before = game_logic.host_object(air_id).unwrap().health.current;
+    let air_hp_before = game_logic.host_object(air_id).unwrap().active_body_ledger.health.current;
     // Move ground enemy out of range so dual-slot prefers AA.
     if let Some((e, fixture_partition_e)) = game_logic.host_object_and_partition_mut(enemy_id) {
         e.set_position_with_partition_owner(
@@ -276,29 +276,29 @@ fn lazr_patriot_laser_dual_slot() {
     }
     {
         let p = game_logic.host_object_mut(pat_id).unwrap();
-        if let Some(w) = p.weapon.as_mut() {
+        if let Some(w) = p.armament.weapon.as_mut() {
             w.last_fire_time = -10.0;
         }
-        if let Some(w) = p.secondary_weapon.as_mut() {
+        if let Some(w) = p.armament.secondary_weapon.as_deref_mut() {
             w.last_fire_time = -10.0;
         }
     }
     game_logic.feedback.health_events.clear_damage();
-    game_logic.frame = 90;
+    game_logic.timing.frame = 90;
     for _ in 0..30 {
         game_logic.try_base_defense_fire(pat_id);
         game_logic.apply_owned_projectileless_delayed_damage().unwrap();
         let _ = game_logic
             .update_owned_projectile_impacts(LOGIC_FRAME_TIMESTEP)
             .unwrap();
-        let hp_now = game_logic.host_object(air_id).unwrap().health.current;
+        let hp_now = game_logic.host_object(air_id).unwrap().active_body_ledger.health.current;
         if hp_now < air_hp_before {
             break;
         }
-        game_logic.frame = game_logic.frame.saturating_add(1);
+        game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
     }
 
-    let air_hp_after = game_logic.host_object(air_id).unwrap().health.current;
+    let air_hp_after = game_logic.host_object(air_id).unwrap().active_body_ledger.health.current;
     let dealt = test_observed_damage_to(
         &game_logic.feedback.health_events,
         air_id,
@@ -343,7 +343,7 @@ fn laser_patriot_keys_on_authored_weapon_not_template_name() {
             .set_health(1000.0)
             .set_primary_weapon_name(primary)
             .set_secondary_weapon_name(secondary);
-        game_logic.templates.insert(name.to_string(), tpl);
+        game_logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let authored_lazr = game_logic
         .create_object("AmericaPatriotBattery", Team::USA, Vec3::ZERO)
@@ -357,7 +357,7 @@ fn laser_patriot_keys_on_authored_weapon_not_template_name() {
         .expect("named lazr");
     let g = game_logic
         .host_object(authored_lazr)
-        .and_then(|o| o.weapon.clone())
+        .and_then(|o| o.armament.weapon.clone())
         .expect("ground");
     assert!(
         (g.damage - LAZR_PATRIOT_GROUND_DAMAGE).abs() < 0.5,
@@ -366,7 +366,7 @@ fn laser_patriot_keys_on_authored_weapon_not_template_name() {
     );
     let g = game_logic
         .host_object(named_lazr)
-        .and_then(|o| o.weapon.clone())
+        .and_then(|o| o.armament.weapon.clone())
         .expect("ground");
     assert!(
         (g.damage - PATRIOT_GROUND_DAMAGE).abs() < 0.5,
@@ -397,25 +397,25 @@ fn avenger_object_hit_routes_on_authored_weapon_not_chassis_name_hq_2qedt_161() 
         .set_secondary_weapon_name(AVENGER_AIR_LASER);
     assert!(!is_avenger_template(&carrier.name));
     game_logic
-        .templates
+        .definitions.templates
         .insert(carrier.name.clone(), carrier);
     let mut decoy = crate::game_logic::ThingTemplate::new("USA_Avenger");
     decoy.add_kind_of(KindOf::Vehicle).set_health(300.0);
-    game_logic.templates.insert(decoy.name.clone(), decoy);
+    game_logic.definitions.templates.insert(decoy.name.clone(), decoy);
     let decoy_id = game_logic.create_object("USA_Avenger", Team::USA, Vec3::ZERO).unwrap();
-    assert!(game_logic.host_object(decoy_id).unwrap().weapon.is_none(),
+    assert!(game_logic.host_object(decoy_id).unwrap().armament.weapon.is_none(),
         "an Avenger name alone must not create a designator");
     let mut tank = crate::game_logic::ThingTemplate::new("PaintVictimTank");
     tank.add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
-    game_logic.templates.insert(tank.name.clone(), tank);
+    game_logic.definitions.templates.insert(tank.name.clone(), tank);
     let mut jet = crate::game_logic::ThingTemplate::new("AirLaserVictimJet");
     jet.add_kind_of(KindOf::Aircraft)
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
-    game_logic.templates.insert(jet.name.clone(), jet);
+    game_logic.definitions.templates.insert(jet.name.clone(), jet);
 
     // Primary designator vs ground: authored FAERIE_FIRE owns the paint.
     let shooter = game_logic
@@ -424,49 +424,49 @@ fn avenger_object_hit_routes_on_authored_weapon_not_chassis_name_hq_2qedt_161() 
     let tank_id = game_logic
         .create_object("PaintVictimTank", Team::China, Vec3::new(60.0, 0.0, 0.0))
         .unwrap();
-    game_logic.frame = 100;
+    game_logic.timing.frame = 100;
     {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         let a = game_logic.host_object_mut(shooter).unwrap();
-        a.target = Some(tank_id);
+        a.targeting.target = Some(tank_id);
         a.set_ai_state(
             AIState::Attacking,
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        a.firing.active_weapon_slot = 0;
-        if let Some(w) = a.weapon.as_mut() {
+        a.armament.firing.active_weapon_slot = 0;
+        if let Some(w) = a.armament.weapon.as_mut() {
             w.last_fire_time = -10.0;
             w.pre_attack_delay = 0.0;
         }
     }
     let mut painted_at = None;
     for _ in 0..4 {
-        game_logic.frame = game_logic.frame.saturating_add(1);
+        game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
         step_authored_combat(&mut game_logic, &[shooter, tank_id]);
         if painted_at.is_none() && game_logic.host_object(tank_id).unwrap().is_faerie_fire() {
-            painted_at = Some(game_logic.frame);
+            painted_at = Some(game_logic.timing.frame);
         }
     }
     let painted_at = painted_at.expect("authored designator paints FAERIE_FIRE");
     assert_eq!(
-        game_logic.host_object(tank_id).unwrap().damage.faerie_fire_until_frame,
+        game_logic.host_object(tank_id).unwrap().condition.damage.faerie_fire_until_frame,
         painted_at + AVENGER_FAERIE_FIRE_DURATION_FRAMES
     );
-    assert_eq!(game_logic.host_object(tank_id).unwrap().health.current, 100.0);
+    assert_eq!(game_logic.host_object(tank_id).unwrap().active_body_ledger.health.current, 100.0);
 
     // Secondary air laser vs aircraft: authored identity counts the shot and
     // deals authored damage through the generic hit path.
     let jet_id = game_logic
         .create_object("AirLaserVictimJet", Team::China, Vec3::new(80.0, 0.0, 0.0))
         .unwrap();
-    let hp_before = game_logic.host_object(jet_id).unwrap().health.current;
+    let hp_before = game_logic.host_object(jet_id).unwrap().active_body_ledger.health.current;
     {
         let a = game_logic.host_object_mut(shooter).unwrap();
-        a.target = Some(jet_id);
+        a.targeting.target = Some(jet_id);
         a.status.airborne_target = false;
-        a.firing.active_weapon_slot = 1;
-        if let Some(w) = a.secondary_weapon.as_mut() {
+        a.armament.firing.active_weapon_slot = 1;
+        if let Some(w) = a.armament.secondary_weapon.as_deref_mut() {
             w.last_fire_time = -10.0;
             w.reload_time = 0.05;
             w.pre_attack_delay = 0.0;
@@ -474,10 +474,10 @@ fn avenger_object_hit_routes_on_authored_weapon_not_chassis_name_hq_2qedt_161() 
     }
     game_logic.host_object_mut(jet_id).unwrap().status.airborne_target = true;
     for _ in 0..4 {
-        game_logic.frame = game_logic.frame.saturating_add(1);
+        game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
         step_authored_combat(&mut game_logic, &[shooter, jet_id]);
     }
-    assert!(game_logic.host_object(jet_id).unwrap().health.current < hp_before);
+    assert!(game_logic.host_object(jet_id).unwrap().active_body_ledger.health.current < hp_before);
 }
 
 #[test]
@@ -547,7 +547,7 @@ fn humvee_tow_object_hit_and_unit_map_key_on_authored_weapon_not_chassis_name_hq
     }
     let damage_type = crate::game_logic::combat::DamageType::Explosive;
     let victim = game_logic.host_object(victim_id).unwrap();
-    let before = victim.health.current;
+    let before = victim.active_body_ledger.health.current;
     let expected_damage = crate::game_logic::armor::adjust_damage(
         victim,
         damage_type,
@@ -558,15 +558,15 @@ fn humvee_tow_object_hit_and_unit_map_key_on_authored_weapon_not_chassis_name_hq
         game_logic.attack_fire_weapon_update(shooter, victim_id, 100.0 / 30.0),
         crate::game_logic::AttackFireResult::Success
     );
-    assert_eq!(game_logic.host_object(shooter).unwrap().firing.last_fire_slot, 1);
+    assert_eq!(game_logic.host_object(shooter).unwrap().armament.firing.last_fire_slot, 1);
     for frame in 101..=106 {
         game_logic.set_current_frame(frame);
         game_logic.apply_owned_projectileless_delayed_damage().unwrap();
     }
     let victim = game_logic.host_object(victim_id).unwrap();
-    assert_eq!(victim.last_damage_info_type, Some(damage_type));
+    assert_eq!(victim.active_body_ledger.last_damage_info_type, Some(damage_type));
     assert_eq!(
-        before - victim.health.current,
+        before - victim.active_body_ledger.health.current,
         expected_damage,
         "Weapon::fireWeapon applies the authored TOW damage to this renamed carrier's target"
     );
@@ -592,7 +592,7 @@ fn combat_cycle_gates_key_on_container_not_template_name() {
         .set_health(100.0)
         .set_primary_weapon_name(REBEL_BIKER_MG);
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLAVehicleCombatBike".to_string(), bike_tpl);
     let bike_id = game_logic
         .create_object("GLAVehicleCombatBike", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
@@ -600,7 +600,7 @@ fn combat_cycle_gates_key_on_container_not_template_name() {
     game_logic
         .host_object_mut(bike_id)
         .expect("bike")
-        .passengers.is_combat_cycle_transport = false;
+        .transit.passengers.is_combat_cycle_transport = false;
     assert!(
         !game_logic.apply_combat_cycle_rider(bike_id, CombatCycleRider::TunnelDefender),
         "name-only bike (no transport/RiderChangeContain) must not swap rider weapon"
@@ -627,7 +627,7 @@ fn dragon_black_napalm_keys_on_authored_flame_weapon_not_chassis_name() {
         if let Some(p) = primary {
             tpl.set_primary_weapon_name(p);
         }
-        game_logic.templates.insert(name.to_string(), tpl);
+        game_logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let named = game_logic.create_object("ChinaTankDragon", Team::China, Vec3::ZERO).unwrap();
     let authored = game_logic.create_object("ModdedFlameVehicle", Team::China, Vec3::ZERO).unwrap();
@@ -682,18 +682,18 @@ End
             parser.get_definition("ShockMaxProbe").expect("authored"),
             None,
         );
-        assert_eq!(authored.shock_max_yaw, 0.4, "ShockMaxYaw must parse");
-        assert_eq!(authored.shock_max_pitch, 0.2, "ShockMaxPitch must parse");
-        assert_eq!(authored.shock_max_roll, 0.1, "ShockMaxRoll must parse");
+        assert_eq!(authored.physics.shock_max_yaw, 0.4, "ShockMaxYaw must parse");
+        assert_eq!(authored.physics.shock_max_pitch, 0.2, "ShockMaxPitch must parse");
+        assert_eq!(authored.physics.shock_max_roll, 0.1, "ShockMaxRoll must parse");
         let defaults = GameLogic::build_template_from_object_definition(
             "ShockMaxDefaultProbe",
             parser.get_definition("ShockMaxDefaultProbe").expect("default"),
             None,
         );
         // C++ ctor defaults (PhysicsUpdate.cpp:93-95).
-        assert_eq!(defaults.shock_max_yaw, 0.05);
-        assert_eq!(defaults.shock_max_pitch, 0.025);
-        assert_eq!(defaults.shock_max_roll, 0.025);
+        assert_eq!(defaults.physics.shock_max_yaw, 0.05);
+        assert_eq!(defaults.physics.shock_max_pitch, 0.025);
+        assert_eq!(defaults.physics.shock_max_roll, 0.025);
     });
 }
 
@@ -717,56 +717,56 @@ fn shock_random_rotation_scales_by_authored_max_rates() {
         let mut stock_t = ThingTemplate::new("ShockStock");
         stock_t.add_kind_of(KindOf::Vehicle);
         let mut stock = Object::new(stock_t, ObjectId(9301), Team::USA);
-        stock.physics_motion.stick_to_ground = false;
-        stock.shock.yaw_rate = 0.0;
-        stock.shock.pitch_rate = 0.0;
-        stock.shock.roll_rate = 0.0;
+        stock.motion.physics_motion.stick_to_ground = false;
+        stock.motion.shock.yaw_rate = 0.0;
+        stock.motion.shock.pitch_rate = 0.0;
+        stock.motion.shock.roll_rate = 0.0;
         stock.apply_shock_random_rotation();
         assert!(
-            (stock.shock.yaw_rate - 0.05 * yaw_draw).abs() < 1e-6,
+            (stock.motion.shock.yaw_rate - 0.05 * yaw_draw).abs() < 1e-6,
             "default yaw increment must equal 0.05 * draw; got {}",
-            stock.shock.yaw_rate
+            stock.motion.shock.yaw_rate
         );
         assert!(
-            (stock.shock.pitch_rate - 0.025 * pitch_draw).abs() < 1e-6,
+            (stock.motion.shock.pitch_rate - 0.025 * pitch_draw).abs() < 1e-6,
             "default pitch increment must equal 0.025 * draw"
         );
         assert!(
-            (stock.shock.roll_rate - 0.025 * roll_draw).abs() < 1e-6,
+            (stock.motion.shock.roll_rate - 0.025 * roll_draw).abs() < 1e-6,
             "default roll increment must equal 0.025 * draw"
         );
 
         let mut wide_t = ThingTemplate::new("ShockWide");
         wide_t.add_kind_of(KindOf::Vehicle);
-        wide_t.shock_max_yaw = 0.4;
-        wide_t.shock_max_pitch = 0.2;
-        wide_t.shock_max_roll = 0.1;
+        wide_t.physics.shock_max_yaw = 0.4;
+        wide_t.physics.shock_max_pitch = 0.2;
+        wide_t.physics.shock_max_roll = 0.1;
         let mut wide = Object::new(wide_t, ObjectId(9302), Team::USA);
-        wide.physics_motion.stick_to_ground = false;
-        wide.shock.yaw_rate = 0.0;
-        wide.shock.pitch_rate = 0.0;
-        wide.shock.roll_rate = 0.0;
+        wide.motion.physics_motion.stick_to_ground = false;
+        wide.motion.shock.yaw_rate = 0.0;
+        wide.motion.shock.pitch_rate = 0.0;
+        wide.motion.shock.roll_rate = 0.0;
         // Construct-time copy witness: template values land on the object.
-        assert_eq!(wide.shock.max_yaw, 0.4);
-        assert_eq!(wide.shock.max_pitch, 0.2);
-        assert_eq!(wide.shock.max_roll, 0.1);
+        assert_eq!(wide.motion.shock.max_yaw, 0.4);
+        assert_eq!(wide.motion.shock.max_pitch, 0.2);
+        assert_eq!(wide.motion.shock.max_roll, 0.1);
         wide.apply_shock_random_rotation();
         assert!(
-            (wide.shock.yaw_rate - 0.4 * yaw_draw).abs() < 1e-6,
+            (wide.motion.shock.yaw_rate - 0.4 * yaw_draw).abs() < 1e-6,
             "authored yaw increment must equal ShockMaxYaw * draw; got {}",
-            wide.shock.yaw_rate
+            wide.motion.shock.yaw_rate
         );
         assert!(
-            (wide.shock.pitch_rate - 0.2 * pitch_draw).abs() < 1e-6,
+            (wide.motion.shock.pitch_rate - 0.2 * pitch_draw).abs() < 1e-6,
             "authored pitch increment must equal ShockMaxPitch * draw"
         );
         assert!(
-            (wide.shock.roll_rate - 0.1 * roll_draw).abs() < 1e-6,
+            (wide.motion.shock.roll_rate - 0.1 * roll_draw).abs() < 1e-6,
             "authored roll increment must equal ShockMaxRoll * draw"
         );
         // Same draw sequence, authored override tumbles exactly 8x/8x/4x harder.
         assert!(
-            (wide.shock.yaw_rate - 8.0 * stock.shock.yaw_rate).abs() < 1e-5,
+            (wide.motion.shock.yaw_rate - 8.0 * stock.motion.shock.yaw_rate).abs() < 1e-5,
             "0.4/0.05 = 8x yaw ratio for identical draws"
         );
     });

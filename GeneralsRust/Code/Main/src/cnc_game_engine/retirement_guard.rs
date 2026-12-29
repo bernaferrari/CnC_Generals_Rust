@@ -24,15 +24,15 @@ impl CnCGameEngine {
         if self.game_logic.try_host().is_some() {
             return Ok(());
         }
-        let epoch = self.host_direct_visual_world_epoch;
-        if !self.sim_worker.as_ref().is_some_and(|worker| worker.is_in_flight()) {
+        let epoch = self.render.host_direct_visual_world_epoch;
+        if !self.simulation.sim_worker.as_ref().is_some_and(|worker| worker.is_in_flight()) {
             return Err(format!("{operation}: simulation worker lost the active match"));
         }
         self.sync_sim_worker()?;
         if self.game_logic.try_host().is_none() {
             return Err(format!("{operation}: simulation worker did not return the match"));
         }
-        if self.host_direct_visual_world_epoch != epoch {
+        if self.render.host_direct_visual_world_epoch != epoch {
             return Err(format!("{operation}: the requested match has already ended"));
         }
         Ok(())
@@ -49,7 +49,7 @@ impl CnCGameEngine {
         } else if let Some(reason) = self.game_logic.team_creation_error() {
             Some(NativeBoundaryFailure::InstalledWorld(reason.to_string()))
         } else {
-            self.rejected_native_worlds
+            self.transition.rejected_native_worlds
                 .validate_admission()
                 .err()
                 .map(NativeBoundaryFailure::RetainedCandidate)
@@ -60,8 +60,8 @@ impl CnCGameEngine {
                 error!("Rejecting {operation}: {failure}; retaining failed native owner");
                 // Normal Exiting may hide the loading overlay. It performs no
                 // gameplay reset, menu admission, or native destructor retry.
-                self.pending_state = None;
-                self.current_state = GameState::Exiting;
+                self.transition.pending_state = None;
+                self.transition.current_state = GameState::Exiting;
                 Err(failure)
             }
         }

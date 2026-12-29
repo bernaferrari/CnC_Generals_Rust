@@ -11,7 +11,7 @@ fn attack_move_sets_is_attack_path_flag() {
     tpl.add_kind_of(KindOf::Selectable);
     tpl.add_kind_of(KindOf::Attackable);
     tpl.set_health(200.0);
-    logic.templates.insert("AM_V".to_string(), tpl);
+    logic.definitions.templates.insert("AM_V".to_string(), tpl);
     let id = logic.create_object("AM_V", Team::USA, Vec3::ZERO).unwrap();
     {
         let u = logic.host_object_mut(id).unwrap();
@@ -30,7 +30,7 @@ fn attack_move_sets_is_attack_path_flag() {
         assert!(matches!(exec.execute_attack_move(&[id], Vec3::new(90.0, 0.0, 0.0), -1), Ok(CommandResult::Success)));
     }
     let u = logic.host_object(id).unwrap();
-    assert!(!u.navigation.is_attack_path);
+    assert!(!u.motion.navigation.is_attack_path);
     assert_eq!(u.ai_state(), AIState::AttackMoving);
 }
 
@@ -46,7 +46,7 @@ fn follow_waypoint_as_team_preserves_offsets() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("FT_V".to_string(), tpl);
+    logic.definitions.templates.insert("FT_V".to_string(), tpl);
     let a = logic
         .create_object("FT_V", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -89,10 +89,10 @@ fn follow_waypoint_as_team_preserves_offsets() {
         "as-team should preserve formation separation, ga={ga:?} gb={gb:?} sep={sep}"
     );
     // Formation id preserved.
-    assert_eq!(logic.host_object(a).unwrap().navigation.formation_id,
-        logic.host_object(b).unwrap().navigation.formation_id
+    assert_eq!(logic.host_object(a).unwrap().motion.navigation.formation_id,
+        logic.host_object(b).unwrap().motion.navigation.formation_id
     );
-    assert_ne!(logic.host_object(a).unwrap().navigation.formation_id, 0);
+    assert_ne!(logic.host_object(a).unwrap().motion.navigation.formation_id, 0);
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn do_command_button_using_waypoints_does_not_invent_attack_move_path() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("BW_V".to_string(), tpl);
+    logic.definitions.templates.insert("BW_V".to_string(), tpl);
     let id = logic.create_object("BW_V", Team::USA, Vec3::ZERO).unwrap();
     let wps = vec![Vec3::new(10.0, 0.0, 0.0), Vec3::new(80.0, 0.0, 0.0)];
     {
@@ -139,9 +139,9 @@ fn do_command_button_dispatches_stop() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("DC_V".to_string(), tpl);
+    logic.definitions.templates.insert("DC_V".to_string(), tpl);
     let id = logic.create_object("DC_V", Team::USA, Vec3::ZERO).unwrap();
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (u, attack_events) = logic.host_object_and_attack_events_mut(id).unwrap();
         u.set_ai_state(
@@ -162,10 +162,10 @@ fn do_command_button_dispatches_stop() {
     }
     let u = logic.host_object(id).unwrap();
     assert!(
-        matches!(u.ai_state(), AIState::Idle) || u.target.is_none() || !u.status.moving,
+        matches!(u.ai_state(), AIState::Idle) || u.targeting.target.is_none() || !u.status.moving,
         "stop should clear action state={:?} target={:?}",
         u.ai_state(),
-        u.target
+        u.targeting.target
     );
 }
 
@@ -181,7 +181,7 @@ fn do_command_button_at_position_moves() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("DC_M".to_string(), tpl);
+    logic.definitions.templates.insert("DC_M".to_string(), tpl);
     let id = logic.create_object("DC_M", Team::USA, Vec3::ZERO).unwrap();
     let dest = Vec3::new(55.0, 0.0, 10.0);
     {
@@ -207,7 +207,7 @@ fn surrender_stops_and_flags_unit() {
     tpl.add_kind_of(KindOf::Infantry);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("SR_I".to_string(), tpl);
+    logic.definitions.templates.insert("SR_I".to_string(), tpl);
     let id = logic.create_object("SR_I", Team::USA, Vec3::ZERO).unwrap();
     {
         let mut exec = CommandExecutor::new(&mut logic, 0);
@@ -215,7 +215,7 @@ fn surrender_stops_and_flags_unit() {
     }
     let o = logic.host_object(id).unwrap();
     assert!(o.orders.is_surrendered);
-    assert!(o.target.is_none());
+    assert!(o.targeting.target.is_none());
 }
 
 #[test]
@@ -240,7 +240,7 @@ fn attack_team_engages_member_of_team() {
         tpl.add_kind_of(KindOf::Selectable);
         tpl.add_kind_of(KindOf::Attackable);
         tpl.set_health(200.0);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let u = logic
         .create_object_for_player("AT_U", 0, Vec3::ZERO)
@@ -268,16 +268,16 @@ fn attack_team_engages_member_of_team() {
     }
     let unit = logic.host_object(u).unwrap();
     assert!(
-        unit.target == Some(e)
+        unit.targeting.target == Some(e)
             || matches!(
                 unit.ai_state(),
                 AIState::Attacking | AIState::AttackMoving | AIState::Moving
             ),
         "target={:?} state={:?}",
-        unit.target,
+        unit.targeting.target,
         unit.ai_state()
     );
-    assert_eq!(unit.firing.max_shots_to_fire, -1);
+    assert_eq!(unit.armament.firing.max_shots_to_fire, -1);
     assert_eq!(
         unit.orders.attack_priority_set.as_deref(),
         Some("AIGroup.AttackTeam.GLA")

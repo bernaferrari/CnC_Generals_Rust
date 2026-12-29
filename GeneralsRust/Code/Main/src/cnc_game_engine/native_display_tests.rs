@@ -43,7 +43,7 @@ fn guardband_is_owned_persistent_after_request_drain_and_reset_does_not_reset_di
     assert!(world.take_view_guardband_request().is_some());
     let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     assert_eq!(
-        frame.view_guardband,
+        frame.camera.view_guardband,
         Some((4., 9.)),
         "drained command must not erase persistent view configuration"
     );
@@ -88,9 +88,9 @@ fn receiving_debug_freeze_precedes_actual_fast_display_admission() {
     debug.set_time_frozen_debug(true);
     owner.install_owned_script_engine(debug);
     for world in [&mut owner] {
-        world.session_view.camera.camera_zoom_start = 1.;
-        world.session_view.camera.camera_zoom_target = Some(2.);
-        world.session_view.camera.camera_zoom_duration = 1.;
+        world.view.session_view.camera.camera_zoom_start = 1.;
+        world.view.session_view.camera.camera_zoom_target = Some(2.);
+        world.view.session_view.camera.camera_zoom_duration = 1.;
     }
     let mut display = NativeDisplayState::new();
     for frame in [17, 17, 18] {
@@ -113,7 +113,7 @@ fn receiving_debug_freeze_precedes_actual_fast_display_admission() {
                 None,
             )
             .unwrap();
-        assert_eq!(owner.session_view.camera.camera_zoom_frame, 0);
+        assert_eq!(owner.view.session_view.camera.camera_zoom_frame, 0);
     }
     let mut peer_display = NativeDisplayState::new();
     let decision = peer_display
@@ -150,8 +150,8 @@ fn unavailable_receiving_debug_owner_does_not_consume_actual_display_clock() {
                 serde_json::to_value(display.capture_continuation(71).unwrap()).unwrap(),
                 before
             );
-            world.session_view.scripted.script_camera_freeze_time = true;
-            world.session_view.camera.camera_zoom_target = Some(2.);
+            world.view.session_view.scripted.script_camera_freeze_time = true;
+            world.view.session_view.camera.camera_zoom_target = Some(2.);
             let decision = display
                 .admit_receiving(world, false, |frozen| DisplayInputs {
                     frozen,

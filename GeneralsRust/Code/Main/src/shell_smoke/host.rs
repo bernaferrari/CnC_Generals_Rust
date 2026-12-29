@@ -29,7 +29,7 @@ pub(super) fn run_host_session(
     // PlayerTemplate, Multiplayer and Object INI before any NewGame
     // (GameEngine.cpp:281-329, 428-458); NewGame requires that admitted content.
     {
-        let common = logic.world_services.common();
+        let common = logic.services.world_services.common();
         let mut file_system = common.application.file_system.lock().map_err(|error| {
             generals_sim::GameLogicError::Configuration(format!(
                 "cannot lock the shell filesystem: {error}"
@@ -53,7 +53,7 @@ pub(super) fn run_host_session(
     let map_path = resolved.map(|(_, p)| p);
 
     // Production UI path only — no golden_skirmish_config fallback.
-    let settings = logic.player_setup.multiplayer_definitions.clone().ok_or_else(|| {
+    let settings = logic.definitions.player_setup.multiplayer_definitions.clone().ok_or_else(|| {
         generals_sim::GameLogicError::Configuration("missing shell multiplayer definitions".into())
     })?;
     if settings.color_definitions.is_empty() {

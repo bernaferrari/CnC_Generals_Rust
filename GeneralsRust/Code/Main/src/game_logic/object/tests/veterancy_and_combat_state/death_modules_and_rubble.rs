@@ -26,12 +26,12 @@ End
                 3
             );
             let mut tmpl = ThingTemplate::new("FlameLoop");
-            tmpl.primary_weapon_name = Some("FixtureDragonLoopWeapon".into());
+            tmpl.weapons.primary_weapon_name = Some("FixtureDragonLoopWeapon".into());
             tmpl.set_health(100.0);
             tmpl.add_kind_of(KindOf::Vehicle);
             tmpl.add_kind_of(KindOf::Attackable);
             let mut o = Object::new(tmpl, ObjectId(7), Team::China);
-            o.weapon = Some(Weapon {
+            o.armament.weapon = Some(Weapon {
                 damage: 5.0,
                 range: 50.0,
                 reload_time: 0.1,
@@ -41,7 +41,7 @@ End
             let mut combat = crate::game_logic::CombatSystem::new();
             let loop_events = &mut combat.fire_sound_loop_events;
             o.stamp_fire_sound_loop_after_shot(10, Some("FixtureDragonLoopWeapon"), loop_events);
-            assert!(o.sounds.fire_sound_loop_until_frame > 10);
+            assert!(o.display.sounds.fire_sound_loop_until_frame > 10);
             loop_events.complete_boundary();
             let start = loop_events.take_completed();
             assert_eq!(start.len(), 1);
@@ -49,13 +49,13 @@ End
             // refresh should not re-emit start while still active
             o.stamp_fire_sound_loop_after_shot(11, Some("FixtureDragonLoopWeapon"), loop_events);
             assert!(loop_events.pending().is_empty());
-            let stop_at = o.sounds.fire_sound_loop_until_frame;
+            let stop_at = o.display.sounds.fire_sound_loop_until_frame;
             o.tick_fire_sound_loop(stop_at, loop_events);
             loop_events.complete_boundary();
             let stop = loop_events.take_completed();
             assert_eq!(stop.len(), 1);
             assert!(!stop[0].start);
-            assert_eq!(o.sounds.fire_sound_loop_until_frame, 0);
+            assert_eq!(o.display.sounds.fire_sound_loop_until_frame, 0);
 
             // Real same-ID objects use different receiving match output owners.
             // A peer's admission, restore, reset, construction and destruction
@@ -95,9 +95,9 @@ End
                 Some("FixtureDragonLoopWeapon"),
                 loop_events,
             );
-            assert_eq!(o.sounds.fire_sound_loop_until_frame, 1);
+            assert_eq!(o.display.sounds.fire_sound_loop_until_frame, 1);
             o.tick_fire_sound_loop(1, loop_events);
-            assert_eq!(o.sounds.fire_sound_loop_until_frame, 0);
+            assert_eq!(o.display.sounds.fire_sound_loop_until_frame, 0);
             loop_events.complete_boundary();
             assert_eq!(loop_events.take_completed().len(), 2);
             o.stamp_fire_sound_loop_after_shot(40, Some("FixtureDragonLoopWeapon"), loop_events);
@@ -119,7 +119,7 @@ fn height_die_kills_when_low() {
     let mut t = ThingTemplate::new("AmericaAuroraBomb");
     t.set_health(10.0);
     let mut o = Object::new(t, ObjectId(1), Team::USA);
-    o.demise.height_die = Some(HostHeightDieData::with_target(5.0, true, 0));
+    o.life.demise.height_die = Some(HostHeightDieData::with_target(5.0, true, 0));
     o.set_position(glam::Vec3::new(0.0, 100.0, 0.0));
     assert!(!o.tick_height_die(1, 0.0));
     o.set_position(glam::Vec3::new(0.0, 50.0, 0.0));
@@ -142,24 +142,24 @@ fn squish_requires_velocity_toward_victim() {
         vt.add_kind_of(KindOf::Vehicle);
         vt.set_health(100.0);
         let mut tank = Object::new(vt, ObjectId(101), Team::USA);
-        tank.collision.crusher_level = 1;
+        tank.motion.collision.crusher_level = 1;
         tank.set_orientation(0.0);
         tank.movement.velocity = velocity;
         tank.set_position(glam::Vec3::new(0.0, 0.0, 0.0));
-        tank.selection_radius = 8.0;
+        tank.display.selection_radius = 8.0;
 
         let mut it = ThingTemplate::new("CrushableInf");
         it.add_kind_of(KindOf::Infantry);
         it.set_health(100.0);
         let mut inf = Object::new(it, ObjectId(102), Team::GLA);
-        inf.collision.crushable_level = 255;
-        inf.collision.has_squish_collide = true;
-        inf.selection_radius = 5.0;
+        inf.motion.collision.crushable_level = 255;
+        inf.motion.collision.has_squish_collide = true;
+        inf.display.selection_radius = 5.0;
         inf.set_position(glam::Vec3::new(1.0, 0.0, 0.0));
 
         let mut logic = crate::game_logic::GameLogic::new();
         // The original crush modules. Enhanced has run_over.rs instead.
-        logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+        logic.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
         logic.objects.insert(ObjectId(101), tank);
         logic.objects.insert(ObjectId(102), inf);
         logic
@@ -170,14 +170,14 @@ fn squish_requires_velocity_toward_victim() {
         .unwrap();
     let inf = toward.objects.get(&ObjectId(102)).unwrap();
     assert!(
-        inf.status.destroyed || inf.health.current <= 0.0,
+        inf.status.destroyed || inf.active_body_ledger.health.current <= 0.0,
         "squish must kill when moving toward infantry in tight radius"
     );
     let mut away = build(glam::Vec3::new(-5.0, 0.0, 0.0));
     away.dispatch_host_collide_modules(ObjectId(102), ObjectId(101))
         .unwrap();
     assert!(
-        away.objects.get(&ObjectId(102)).unwrap().health.current > 0.0,
+        away.objects.get(&ObjectId(102)).unwrap().active_body_ledger.health.current > 0.0,
         "no squish when the crusher moves away"
     );
 }
@@ -211,7 +211,7 @@ fn fire_weapon_power_queues_shots() {
     t.set_health(100.0);
     let mut o = Object::new(t, ObjectId(302), Team::USA);
     assert!(o.activate_fire_weapon_power(Some((100.0, 200.0)), 0));
-    let req = o.powers.fire_weapon_power.as_ref().unwrap();
+    let req = o.abilities.powers.fire_weapon_power.as_ref().unwrap();
     assert_eq!(req.shots_remaining, 3);
     assert!(req.has_location);
 }
@@ -225,18 +225,18 @@ fn poisoned_behavior_dots_after_toxin() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Infantry);
     let mut o = Object::new(t, ObjectId(201), Team::USA);
-    o.health.current = 100.0;
-    o.health.maximum = 100.0;
+    o.active_body_ledger.health.current = 100.0;
+    o.active_body_ledger.health.maximum = 100.0;
     // Synthetic Object fixtures have no receiving definition, so install the
     // module continuation a real PoisonedBehavior owner would already have.
-    o.damage.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
+    o.condition.damage.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
 
     let _ = o.take_damage_from_typed(20.0, None, DamageType::Toxin, 10, &mut health_events);
     // HP reduced by initial hit
-    let after_hit = o.health.current;
+    let after_hit = o.active_body_ledger.health.current;
     assert!(after_hit < 100.0);
     assert!(
-        o.damage.poisoned_behavior
+        o.condition.damage.poisoned_behavior
             .as_ref()
             .map(|p| p.is_active())
             .unwrap_or(false)
@@ -259,7 +259,7 @@ fn poisoned_behavior_dots_after_toxin() {
         }
     }
     assert!(total_dot > 0.0, "poison DoT must tick");
-    assert!(o.health.current < after_hit || !o.is_alive());
+    assert!(o.active_body_ledger.health.current < after_hit || !o.is_alive());
 }
 
 #[test]
@@ -270,9 +270,9 @@ fn healing_clears_poison() {
     let mut t = ThingTemplate::new("TestInfantry");
     t.set_health(100.0);
     let mut o = Object::new(t, ObjectId(202), Team::USA);
-    o.health.current = 80.0;
-    o.health.maximum = 100.0;
-    o.damage.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
+    o.active_body_ledger.health.current = 80.0;
+    o.active_body_ledger.health.maximum = 100.0;
+    o.condition.damage.poisoned_behavior = Some(crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData::default());
 
     let _ = o.take_damage_from_typed(10.0, None, DamageType::Toxin, 5, &mut health_events);
     assert!(o.is_poison_tinted());
@@ -298,9 +298,9 @@ fn bone_fx_fires_on_body_damage_worsen() {
         delay_max: 0.0,
         name: "FX_ScudLauncherDamageTransition".into(),
     });
-    o.damage.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::from_authored(authored)));
-    o.health.current = 1000.0;
-    o.health.maximum = 1000.0;
+    o.condition.damage.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::from_authored(authored)));
+    o.active_body_ledger.health.current = 1000.0;
+    o.active_body_ledger.health.maximum = 1000.0;
     o.refresh_model_condition_bits();
     // Actual Body damage owns the transition and its operation-local clock.
     o.take_damage_from_typed_death_at_frame(
@@ -312,14 +312,14 @@ fn bone_fx_fires_on_body_damage_worsen() {
         &mut crate::game_logic::HostHealthEvents::default(),
     );
     assert!(
-        o.damage.bone_fx_damage
+        o.condition.damage.bone_fx_damage
             .as_ref()
             .map(|b| b.transitions > 0)
             .unwrap_or(false),
         "BoneFX must fire on damage transition"
     );
     assert_eq!(
-        o.damage.bone_fx_damage.as_ref().and_then(|b| b.last_fx.as_deref()),
+        o.condition.damage.bone_fx_damage.as_ref().and_then(|b| b.last_fx.as_deref()),
         Some("FX_ScudLauncherDamageTransition")
     );
 }
@@ -342,15 +342,15 @@ fn bone_fx_pristine_slots_fire_without_state_change() {
         delay_max: 0.0,
         name: "FX_ScudLauncherPristine".into(),
     });
-    o.damage.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::from_authored(authored)));
-    o.health.current = 1000.0;
-    o.health.maximum = 1000.0;
-    o.body_damage_state = BodyDamageType::Pristine;
-    if let Some(bfx) = o.damage.bone_fx_damage.as_mut() {
+    o.condition.damage.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::from_authored(authored)));
+    o.active_body_ledger.health.current = 1000.0;
+    o.active_body_ledger.health.maximum = 1000.0;
+    o.active_body_ledger.body_damage_state = BodyDamageType::Pristine;
+    if let Some(bfx) = o.condition.damage.bone_fx_damage.as_mut() {
         bfx.tick(10);
     }
     assert_eq!(
-        o.damage.bone_fx_damage.as_ref().and_then(|b| b.last_fx.as_deref()),
+        o.condition.damage.bone_fx_damage.as_ref().and_then(|b| b.last_fx.as_deref()),
         Some("FX_ScudLauncherPristine"),
         "C++ BoneFXUpdate ctor BODY_PRISTINE; first update fires authored pristine slots"
     );
@@ -366,11 +366,11 @@ fn crush_die_sets_model_condition_bits() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Infantry);
     let mut o = Object::new(t, ObjectId(4), Team::USA);
-    o.front_crushed = true;
+    o.active_body_ledger.front_crushed = true;
     o.apply_crush_die_model_conditions();
     assert_ne!(o.model_condition_bits & (1u128 << MC_BIT_FRONTCRUSHED), 0);
     assert_eq!(o.model_condition_bits & (1u128 << MC_BIT_BACKCRUSHED), 0);
-    o.back_crushed = true;
+    o.active_body_ledger.back_crushed = true;
     o.apply_crush_die_model_conditions();
     assert_ne!(o.model_condition_bits & (1u128 << MC_BIT_BACKCRUSHED), 0);
 }
@@ -394,7 +394,7 @@ fn keep_object_die_leaves_rubble() {
     t.set_health(500.0);
     t.add_kind_of(KindOf::Structure);
     let mut o = Object::new(t, ObjectId(9), Team::Neutral);
-    o.health.current = 0.0;
+    o.active_body_ledger.health.current = 0.0;
     assert!(o.begin_keep_object_die(
         10,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
@@ -416,8 +416,8 @@ fn structure_rubble_collapses_geometry_z_and_stamps_no_collisions() {
     let mut t = ThingTemplate::new("AmericaCommandCenter");
     t.set_health(400.0);
     t.add_kind_of(KindOf::Structure);
-    t.structure_rubble_height = 8;
-    t.geometry_info = HostGeometryInfo {
+    t.destruction.structure_rubble_height = 8;
+    t.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Box,
         is_small: false,
         height: 40.0,
@@ -428,9 +428,9 @@ fn structure_rubble_collapses_geometry_z_and_stamps_no_collisions() {
     let mut o = Object::new(t, ObjectId(11), Team::USA);
     assert!(((*o.geometry_info()).height - 40.0).abs() < 1e-4);
     assert!(!o.status.no_collisions);
-    o.internal_change_health(-o.health.current);
+    o.internal_change_health(-o.active_body_ledger.health.current);
     assert_eq!(
-        o.body_damage_state,
+        o.active_body_ledger.body_damage_state,
         generals_sim::object::BodyDamageType::Rubble
     );
     assert!(o.status.no_collisions);
@@ -447,7 +447,7 @@ fn structure_rubble_uses_the_objects_own_physics_rules() {
 
     let mut template = ThingTemplate::new("SameStructure");
     template.add_kind_of(KindOf::Structure);
-    template.geometry_info = HostGeometryInfo {
+    template.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Box,
         is_small: false,
         height: 40.0,
@@ -481,7 +481,7 @@ fn ground_or_structure_height_uses_bounding_circle_not_major() {
     let mut logic = GameLogic::new();
     let mut tmpl = ThingTemplate::new("TestWideFactory");
     tmpl.add_kind_of(KindOf::Structure);
-    tmpl.geometry_info = HostGeometryInfo {
+    tmpl.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Box,
         is_small: false,
         height: 25.0,
@@ -489,7 +489,7 @@ fn ground_or_structure_height_uses_bounding_circle_not_major() {
         minor_radius: 10.0,
         authored: true,
     };
-    logic.templates.insert("TestWideFactory".into(), tmpl);
+    logic.definitions.templates.insert("TestWideFactory".into(), tmpl);
     logic
         .create_object("TestWideFactory", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("spawn factory");
@@ -510,13 +510,13 @@ fn jet_slow_death_begins_for_raptor() {
     t.set_health(200.0);
     t.add_kind_of(KindOf::Aircraft);
     let mut o = Object::new(t, ObjectId(3), Team::USA);
-    o.health.current = 0.0;
+    o.active_body_ledger.health.current = 0.0;
     o.set_position(glam::Vec3::new(0.0, 80.0, 0.0));
     let start =
         o.begin_jet_slow_death(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
     assert!(start.defer_destruction);
     assert!(start.enter_idle, "the owning World performs the Idle entry");
-    assert!(o.demise.jet_slow_death.as_ref().unwrap().is_active());
+    assert!(o.life.demise.jet_slow_death.as_ref().unwrap().is_active());
 }
 
 #[test]
@@ -529,7 +529,7 @@ fn jet_grounded_and_deck_death_destroys_same_frame_without_delay() {
         t.set_health(200.0);
         t.add_kind_of(KindOf::Aircraft);
         let mut o = Object::new(t, ObjectId(3), Team::USA);
-        o.health.current = 0.0;
+        o.active_body_ledger.health.current = 0.0;
         o.set_position(glam::Vec3::new(0.0, y, 0.0));
         o.status.deck_height_offset = deck;
         let start =
@@ -539,7 +539,7 @@ fn jet_grounded_and_deck_death_destroys_same_frame_without_delay() {
             "deck={deck}: destroy is not deferred"
         );
         assert!(!start.enter_idle);
-        let j = o.demise.jet_slow_death.as_mut().unwrap();
+        let j = o.life.demise.jet_slow_death.as_mut().unwrap();
         assert!(j.started_on_ground && j.done && !j.is_active());
         assert!(j.tick(0, 0.0).2, "any later tick reports destroy at once");
         assert!(
@@ -556,12 +556,12 @@ fn helicopter_slow_death_begins() {
     t.set_health(200.0);
     t.add_kind_of(KindOf::Aircraft);
     let mut o = Object::new(t, ObjectId(2), Team::USA);
-    o.health.current = 0.0;
+    o.active_body_ledger.health.current = 0.0;
     let start =
         o.begin_helicopter_slow_death(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
     assert!(start.defer_destruction);
     assert!(start.enter_idle, "the owning World performs the Idle entry");
-    assert!(o.demise.helicopter_slow_death.as_ref().unwrap().is_active());
+    assert!(o.life.demise.helicopter_slow_death.as_ref().unwrap().is_active());
 }
 
 #[test]
@@ -572,7 +572,7 @@ fn slow_death_infantry_defers_and_sinks() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Infantry);
     let mut o = Object::new(t, ObjectId(1), Team::USA);
-    o.health.current = 0.0;
+    o.active_body_ledger.health.current = 0.0;
     // C++ SlowDeathBehavior.cpp:191 beginSlowDeath uses authored module data,
     // not KindOf::Infantry. Bare fixtures must pass INI SinkDelay/SinkRate/DestructionDelay.
     assert!(o.begin_slow_death_from_ini(
@@ -581,8 +581,8 @@ fn slow_death_infantry_defers_and_sinks() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
     assert!(!o.status.destroyed);
-    assert!(o.slow_death.as_ref().unwrap().is_active());
-    let body_before_completion = o.health.current;
+    assert!(o.life.slow_death.as_ref().unwrap().is_active());
+    let body_before_completion = o.active_body_ledger.health.current;
     let mut done = false;
     for f in 0..400 {
         if o.tick_slow_death(f) {
@@ -592,7 +592,7 @@ fn slow_death_infantry_defers_and_sinks() {
     }
     assert!(done);
     assert!(!o.status.destroyed, "timer reports deletion to its owner");
-    assert_eq!(o.health.current, body_before_completion);
+    assert_eq!(o.active_body_ledger.health.current, body_before_completion);
     assert!(o.presentation_slow_death_sink_offset() <= 0.0);
 }
 
@@ -604,7 +604,7 @@ fn create_object_die_queues_spawns() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Structure);
     let mut o = Object::new(t, ObjectId(1), Team::GLA);
-    o.demise.create_object_die = Some(Box::new(HostCreateObjectDieData {
+    o.life.demise.create_object_die = Some(Box::new(HostCreateObjectDieData {
         ocl_name: "OCL_CreateSneakAttackTunnel".into(),
         spawn_templates: vec!["GLASneakAttackTunnelNetwork".into()],
         transfer_previous_health: true,
@@ -632,16 +632,16 @@ fn create_object_die_uses_previous_health_not_current() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Structure);
     let mut o = Object::new(t, ObjectId(3), Team::GLA);
-    o.demise.create_object_die = Some(Box::new(HostCreateObjectDieData {
+    o.life.demise.create_object_die = Some(Box::new(HostCreateObjectDieData {
         ocl_name: "OCL_CreateSneakAttackTunnel".into(),
         spawn_templates: vec!["GLASneakAttackTunnelNetwork".into()],
         transfer_previous_health: true,
         fired: false,
     }));
-    o.health.current = 0.0;
-    o.previous_health = 100.0;
-    o.subdual_damage = 25.0;
-    o.damage.last_damage_source = Some(ObjectId(9));
+    o.active_body_ledger.health.current = 0.0;
+    o.active_body_ledger.previous_health = 100.0;
+    o.active_body_ledger.subdual_damage = 25.0;
+    o.condition.damage.last_damage_source = Some(ObjectId(9));
     o.fire_create_object_die();
     let (_spawns, dmg, transfer, sub, src) = o.take_pending_create_object_die_spawns();
     assert!(transfer);
@@ -662,8 +662,8 @@ fn crush_die_queues_sound_on_crushed_death() {
     t.add_kind_of(KindOf::Infantry);
     let mut o = Object::new(t, ObjectId(4), Team::USA);
     o.status.death_type = HostDeathType::Crushed;
-    o.front_crushed = true;
-    o.back_crushed = true;
+    o.active_body_ledger.front_crushed = true;
+    o.active_body_ledger.back_crushed = true;
     o.fire_crush_die();
     let (_, audio) = o.take_pending_death_fx_audio();
     assert_eq!(audio.as_deref(), Some("InfantryCrush"));
@@ -681,9 +681,9 @@ fn crush_die_zero_flags_defaults_to_total() {
     t.add_kind_of(KindOf::Infantry);
     let mut o = Object::new(t, ObjectId(5), Team::USA);
     o.status.death_type = HostDeathType::Crushed;
-    assert!(!o.front_crushed && !o.back_crushed);
+    assert!(!o.active_body_ledger.front_crushed && !o.active_body_ledger.back_crushed);
     o.fire_crush_die();
-    assert!(o.front_crushed && o.back_crushed);
+    assert!(o.active_body_ledger.front_crushed && o.active_body_ledger.back_crushed);
     assert_ne!(o.model_condition_bits & (1u128 << MC_BIT_FRONTCRUSHED), 0);
     assert_ne!(o.model_condition_bits & (1u128 << MC_BIT_BACKCRUSHED), 0);
     let (_, audio) = o.take_pending_death_fx_audio();
@@ -709,8 +709,8 @@ fn crush_die_recomputes_front_from_crusher_pose() {
     geometry.major_radius = 10.0;
     o.set_geometry_shape(geometry);
     o.fire_crush_die_from_crusher(Some((5.0, 0.0)));
-    assert!(o.front_crushed);
-    assert!(!o.back_crushed);
+    assert!(o.active_body_ledger.front_crushed);
+    assert!(!o.active_body_ledger.back_crushed);
     assert_ne!(o.model_condition_bits & (1u128 << MC_BIT_FRONTCRUSHED), 0);
     assert_eq!(o.model_condition_bits & (1u128 << MC_BIT_BACKCRUSHED), 0);
 }
@@ -735,7 +735,7 @@ fn lifetime_update_expires() {
     let mut t = ThingTemplate::new("PoisonFieldMedium");
     t.set_health(10.0);
     let mut o = Object::new(t, ObjectId(2), Team::Neutral);
-    o.demise.lifetime_update = Some(LifetimeTimer::from_delay_frames(0, 3));
+    o.life.demise.lifetime_update = Some(LifetimeTimer::from_delay_frames(0, 3));
     assert!(!o.tick_lifetime_update_with_hulk_override(2, -1));
     assert!(o.tick_lifetime_update_with_hulk_override(3, -1));
 }
@@ -749,10 +749,10 @@ fn transition_damage_fx_queues_on_worse_state() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Structure);
     let mut o = Object::new(t, ObjectId(1), Team::USA);
-    o.health.current = 100.0;
-    o.health.maximum = 100.0;
-    o.damage.transition_damage_fx = Some(Box::new(HostTransitionDamageFxData::generic_structure()));
-    o.body_damage_state = BodyDamageType::Pristine;
+    o.active_body_ledger.health.current = 100.0;
+    o.active_body_ledger.health.maximum = 100.0;
+    o.condition.damage.transition_damage_fx = Some(Box::new(HostTransitionDamageFxData::generic_structure()));
+    o.active_body_ledger.body_damage_state = BodyDamageType::Pristine;
     o.take_damage_from_typed_death_at_frame(
         60.0,
         None,
@@ -761,7 +761,7 @@ fn transition_damage_fx_queues_on_worse_state() {
         41,
         &mut crate::game_logic::HostHealthEvents::default(),
     );
-    assert_eq!(o.body_damage_state, BodyDamageType::Damaged);
+    assert_eq!(o.active_body_ledger.body_damage_state, BodyDamageType::Damaged);
     let ev = o.take_pending_transition_damage_fx();
     assert!(!ev.is_empty());
     assert_eq!(ev[0].new_state, BodyDamageType::Damaged.ordinal());
@@ -775,7 +775,7 @@ fn fx_list_die_queues_on_rubble() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(2), Team::USA);
-    o.demise.fx_list_die = Some(Box::new(HostFxListDieData {
+    o.life.demise.fx_list_die = Some(Box::new(HostFxListDieData {
         death_fx: Some("FX_VehicleDie".into()),
         death_audio: Some("VehicleDestroyed".into()),
         ..Default::default()
@@ -801,16 +801,16 @@ fn fx_list_die_extra_module_uses_last_damage_source() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(2), Team::USA);
-    o.demise.fx_list_die = Some(Box::new(HostFxListDieData {
+    o.life.demise.fx_list_die = Some(Box::new(HostFxListDieData {
         death_fx: Some("FX_VehicleDie".into()),
         more: vec![HostFxListDieData::with_fx("FX_RicochetDie")],
         ..Default::default()
     }));
-    o.damage.last_damage_source = Some(ObjectId(99));
+    o.condition.damage.last_damage_source = Some(ObjectId(99));
     o.fire_fx_list_die();
     let (fx, _) = o.take_pending_death_fx_audio();
     assert_eq!(fx.as_deref(), Some("FX_VehicleDie"));
-    assert_eq!(o.damage.last_damage_source, Some(ObjectId(99)));
+    assert_eq!(o.condition.damage.last_damage_source, Some(ObjectId(99)));
 }
 
 #[test]
@@ -821,7 +821,7 @@ fn fx_list_die_exempt_status_skips_burned_object() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(3), Team::USA);
-    o.demise.fx_list_die = Some(Box::new(fx_list_die_from_behavior_attrs_for_test()));
+    o.life.demise.fx_list_die = Some(Box::new(fx_list_die_from_behavior_attrs_for_test()));
     o.core.object_status_bits = object_status_mask_from_names(&["BURNED"]);
     o.fire_fx_list_die();
     let (fx, _) = o.take_pending_death_fx_audio();
@@ -834,19 +834,19 @@ fn structure_collapse_on_lethal() {
     let mut t = ThingTemplate::new("CivilianBarn01");
     t.set_health(100.0);
     t.add_kind_of(KindOf::Structure);
-    t.authored_structure_collapse = true;
-    t.geometry_info.authored = true;
-    t.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
-    t.geometry_info.height = 20.0;
+    t.destruction.authored_structure_collapse = true;
+    t.geometry.geometry_info.authored = true;
+    t.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+    t.geometry.geometry_info.height = 20.0;
     let mut b = Object::new(t, ObjectId(1), Team::Neutral);
-    b.health.current = 100.0;
+    b.active_body_ledger.health.current = 100.0;
     let rng = game_engine::common::random_value::SessionRandom::default();
     assert!(b.begin_structure_collapse(
         5,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         &rng,
     ));
-    assert!(b.collapse.structure_collapse_data.as_ref().unwrap().is_active());
+    assert!(b.display.collapse.structure_collapse_data.as_ref().unwrap().is_active());
     let mut done = false;
     for f in 5..800 {
         if b.tick_structure_collapse(f, &rng) {
@@ -864,7 +864,7 @@ fn structure_collapse_on_lethal() {
     // while the serialized machine height remains clamped at the tower depth.
     assert_eq!(b.presentation_collapse_height_offset(), 0.0);
     assert!(
-        b.collapse.structure_collapse_data
+        b.display.collapse.structure_collapse_data
             .as_ref()
             .unwrap()
             .collapse_height_offset()
@@ -888,21 +888,21 @@ fn structure_collapse_height_comes_from_template_geometry() {
     let mut template = ThingTemplate::new("CivilianBarn01");
     template.set_health(5000.0);
     template.add_kind_of(KindOf::Structure);
-    template.authored_structure_collapse = true;
-    template.geometry_info.authored = true;
-    template.geometry_info.geom_type = HostGeometryType::Box;
-    template.geometry_info.height = 37.0;
-    template.geometry_info.major_radius = 9.0;
-    template.geometry_info.minor_radius = 8.0;
+    template.destruction.authored_structure_collapse = true;
+    template.geometry.geometry_info.authored = true;
+    template.geometry.geometry_info.geom_type = HostGeometryType::Box;
+    template.geometry.geometry_info.height = 37.0;
+    template.geometry.geometry_info.major_radius = 9.0;
+    template.geometry.geometry_info.minor_radius = 8.0;
     let mut object = Object::new(template, ObjectId(1), Team::Neutral);
-    object.health.maximum = 5000.0;
+    object.active_body_ledger.health.maximum = 5000.0;
     let rng = game_engine::common::random_value::SessionRandom::default();
 
     let (started, _) = object.prepare_structure_collapse(0, &rng).unwrap();
     assert!(started);
     assert_eq!(
         object
-            .collapse.structure_collapse_data
+            .display.collapse.structure_collapse_data
             .as_ref()
             .unwrap()
             .building_height,
@@ -917,10 +917,10 @@ fn structure_collapse_uses_retail_gravity_timing() {
     let mut template = ThingTemplate::new("CivilianBarn01");
     template.set_health(100.0);
     template.add_kind_of(KindOf::Structure);
-    template.authored_structure_collapse = true;
-    template.geometry_info.authored = true;
-    template.geometry_info.geom_type = HostGeometryType::Box;
-    template.geometry_info.height = 20.0;
+    template.destruction.authored_structure_collapse = true;
+    template.geometry.geometry_info.authored = true;
+    template.geometry.geometry_info.geom_type = HostGeometryType::Box;
+    template.geometry.geometry_info.height = 20.0;
     let mut object = Object::new(template, ObjectId(1), Team::Neutral);
     let rng = game_engine::common::random_value::SessionRandom::default();
     assert!(object.begin_structure_collapse(
@@ -962,11 +962,11 @@ fn structure_collapse_binds_and_plays_phase_fx() {
         let mut template = ThingTemplate::new("CivilianBarn01");
         template.set_health(100.0);
         template.add_kind_of(KindOf::Structure);
-        template.authored_structure_collapse = true;
-        template.geometry_info.authored = true;
-        template.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
-        template.geometry_info.height = 20.0;
-        template.receiving_object_definition = Some(std::sync::Arc::new(definition));
+        template.destruction.authored_structure_collapse = true;
+        template.geometry.geometry_info.authored = true;
+        template.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+        template.geometry.geometry_info.height = 20.0;
+        template.modules.receiving_object_definition = Some(std::sync::Arc::new(definition));
         Object::new(template, ObjectId(1), Team::Neutral)
     };
     // C++ StructureCollapseUpdate parseFX: one `FXList = <PHASE> <fx...>` field per
@@ -992,7 +992,7 @@ fn structure_collapse_binds_and_plays_phase_fx() {
         &rng,
     ));
     {
-        let sc = b.collapse.structure_collapse_data.as_ref().unwrap();
+        let sc = b.display.collapse.structure_collapse_data.as_ref().unwrap();
         assert!(sc.initial_played);
         assert_eq!(sc.min_burst_delay, 66);
         assert_eq!(sc.fx.initial, ["FX_DieInitial"]);
@@ -1005,7 +1005,7 @@ fn structure_collapse_binds_and_plays_phase_fx() {
         );
     }
     {
-        let sc = other.collapse.structure_collapse_data.as_ref().unwrap();
+        let sc = other.display.collapse.structure_collapse_data.as_ref().unwrap();
         assert_eq!(sc.min_burst_delay, 132);
         assert_eq!(sc.fx.initial, ["FX_OtherInitial"]);
         assert_eq!(sc.fx.burst, ["FX_OtherBurst"]);
@@ -1017,7 +1017,7 @@ fn structure_collapse_binds_and_plays_phase_fx() {
             done = true;
             break;
         }
-        if b.collapse.structure_collapse_data
+        if b.display.collapse.structure_collapse_data
             .as_ref()
             .map(|d| d.start_burst_played)
             .unwrap_or(false)
@@ -1028,7 +1028,7 @@ fn structure_collapse_binds_and_plays_phase_fx() {
     assert!(saw_start_burst);
     assert!(done);
     assert!(
-        b.collapse.structure_collapse_data
+        b.display.collapse.structure_collapse_data
             .as_ref()
             .map(|d| d.final_played)
             .unwrap_or(false)
@@ -1058,8 +1058,8 @@ End
     let mut template = ThingTemplate::new("CivilianBarn01");
     template.set_health(100.0);
     template.add_kind_of(KindOf::Structure);
-    template.authored_structure_collapse = true;
-    template.receiving_object_definition = Some(std::sync::Arc::new(definition));
+    template.destruction.authored_structure_collapse = true;
+    template.modules.receiving_object_definition = Some(std::sync::Arc::new(definition));
     let mut object = Object::new(template, ObjectId(1), Team::Neutral);
     let rng = game_engine::common::random_value::SessionRandom::default();
     // C++ beginStructureCollapse consumes the collapse delay first. Its
@@ -1070,7 +1070,7 @@ End
     rng.script_int(0, 1, 1);
     let (started, _) = object.prepare_structure_collapse(7, &rng).unwrap();
     assert!(started);
-    let collapse = object.collapse.structure_collapse_data.as_ref().unwrap();
+    let collapse = object.display.collapse.structure_collapse_data.as_ref().unwrap();
     assert_eq!(collapse.collapse_start_frame, 9);
     assert_eq!(collapse.pending_phase_fx, vec!["FX_InitialB".to_string()]);
     assert_eq!(collapse.pending_phase_ocl, vec!["OCL_InitialB".to_string()]);
@@ -1083,9 +1083,9 @@ fn structure_topple_on_lethal_damage() {
     let mut t = ThingTemplate::new("AmericaWarFactory");
     t.set_health(200.0);
     t.add_kind_of(KindOf::Structure);
-    t.authored_structure_topple = true;
+    t.destruction.authored_structure_topple = true;
     let mut b = Object::new(t, ObjectId(1), Team::USA);
-    b.health.current = 200.0;
+    b.active_body_ledger.health.current = 200.0;
     let mut client_random = game_engine::common::random_value::RandomState::default();
     assert!(b.begin_structure_topple(
         10,
@@ -1094,8 +1094,8 @@ fn structure_topple_on_lethal_damage() {
         &mut client_random,
     ));
     assert!(
-        b.collapse.structure_topple_data.as_ref().unwrap().is_active()
-            || !b.collapse.structure_topple_data.as_ref().unwrap().is_standing()
+        b.display.collapse.structure_topple_data.as_ref().unwrap().is_active()
+            || !b.display.collapse.structure_topple_data.as_ref().unwrap().is_standing()
     );
     assert!(!b.status.destroyed);
     let mut done = false;
@@ -1111,7 +1111,7 @@ fn structure_topple_on_lethal_damage() {
         "animation DONE must not manufacture destruction"
     );
     assert_eq!(
-        b.collapse.structure_topple_data.as_ref().unwrap().state,
+        b.display.collapse.structure_topple_data.as_ref().unwrap().state,
         crate::game_logic::host_structure_topple::HostStructureToppleState::Done
     );
     assert!(b.presentation_topple_lean_radians() > 1.0);
@@ -1124,8 +1124,8 @@ fn topple_falls_and_dies() {
     let mut t = ThingTemplate::new("TreeOak");
     t.set_health(50.0);
     let mut tree = Object::new(t, ObjectId(1), Team::Neutral);
-    tree.health.current = 50.0;
-    tree.collapse.topple_data = Some(Box::new(HostToppleData::default()));
+    tree.active_body_ledger.health.current = 50.0;
+    tree.display.collapse.topple_data = Some(Box::new(HostToppleData::default()));
     assert!(!tree.apply_topple(1.0, 0.0, 2.0, TOPPLE_OPTIONS_NO_BOUNCE));
     assert!(tree.is_alive());
     let mut died = false;
@@ -1153,23 +1153,23 @@ fn crate_and_chemsuit_set_terrain_decal_types() {
     ct.add_kind_of(KindOf::Crate);
     let mut crate_obj = Object::new(ct, ObjectId(1), Team::Neutral);
     crate_obj.apply_crate_terrain_decal();
-    assert_eq!(crate_obj.appearance.terrain_decal.decal_type, TERRAIN_DECAL_CRATE);
-    assert!(crate_obj.appearance.terrain_decal.size > 0.0);
-    assert!(crate_obj.appearance.terrain_decal.fade_rate > 0.0);
+    assert_eq!(crate_obj.display.appearance.terrain_decal.decal_type, TERRAIN_DECAL_CRATE);
+    assert!(crate_obj.display.appearance.terrain_decal.size > 0.0);
+    assert!(crate_obj.display.appearance.terrain_decal.fade_rate > 0.0);
     crate_obj.tick_terrain_decal_fade();
-    assert!(crate_obj.appearance.terrain_decal.opacity > 0.0);
+    assert!(crate_obj.display.appearance.terrain_decal.opacity > 0.0);
 
     let mut it = ThingTemplate::new("AmericaInfantryRanger");
     it.add_kind_of(KindOf::Infantry);
     let mut ranger = Object::new(it, ObjectId(2), Team::USA);
     ranger.apply_chemical_suit_decal();
-    assert_eq!(ranger.appearance.terrain_decal.decal_type, TERRAIN_DECAL_CHEMSUIT);
+    assert_eq!(ranger.display.appearance.terrain_decal.decal_type, TERRAIN_DECAL_CHEMSUIT);
 
     let mut ft = ThingTemplate::new("GLAFakeBarracks");
     ft.add_kind_of(KindOf::Structure);
     ft.add_kind_of(KindOf::FSFake);
     let fake = Object::new(ft, ObjectId(3), Team::GLA);
-    assert_eq!(fake.appearance.terrain_decal.decal_type, TERRAIN_DECAL_SHADOW_TEXTURE);
+    assert_eq!(fake.display.appearance.terrain_decal.decal_type, TERRAIN_DECAL_SHADOW_TEXTURE);
 }
 
 #[test]
@@ -1179,9 +1179,9 @@ fn tree_topple_queues_stump_and_crush_direction() {
     let mut t = ThingTemplate::new("TreeOak");
     t.set_health(50.0);
     let mut tree = Object::new(t, ObjectId(4), Team::Neutral);
-    tree.health.current = 50.0;
+    tree.active_body_ledger.health.current = 50.0;
     assert!(!tree.apply_topple(0.0, 1.0, 2.0, TOPPLE_OPTIONS_NONE));
-    let td = tree.collapse.topple_data.as_ref().expect("topple");
+    let td = tree.display.collapse.topple_data.as_ref().expect("topple");
     assert!(!td.shadows_enabled);
     assert!((td.dir_y - 1.0).abs() < 1e-5);
     assert_eq!(td.pending_stump_name, "TreeOakStump");

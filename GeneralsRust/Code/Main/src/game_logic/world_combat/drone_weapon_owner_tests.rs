@@ -40,13 +40,13 @@ fn world(deployed: bool, pre_delay: f32) -> GameLogic {
         .add_kind_of(KindOf::Attackable);
     template.set_primary_weapon_name(weapon_name);
     if deployed {
-        template.deploy_style_metadata = Some(DeployStyleMetadata {
+        template.ai.deploy_style_metadata = Some(DeployStyleMetadata {
             unpack_time_frames: 3,
             turrets_function_only_when_deployed: true,
             ..Default::default()
         });
     }
-    game.templates
+    game.definitions.templates
         .insert(template.name.clone(), template.clone());
     // Factory admission installs the authored DeployStyle runtime; an inert
     // Object constructor deliberately has no update-module callbacks.
@@ -55,35 +55,35 @@ fn world(deployed: bool, pre_delay: f32) -> GameLogic {
         .unwrap();
     assert_eq!(source_id, SOURCE);
     let source = game.host_object_mut(source_id).unwrap();
-    assert_eq!(source.weapon.as_ref().unwrap().ammo, Some(2));
+    assert_eq!(source.armament.weapon.as_ref().unwrap().ammo, Some(2));
     assert!(source.set_weapon_barrel_count_for_slot(0, 3));
     let mut template = ThingTemplate::new("OwnedDroneVictim");
     template
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
-    game.templates
+    game.definitions.templates
         .insert(template.name.clone(), template.clone());
     let target_id = game
         .create_object_for_player("OwnedDroneVictim", 1, Vec3::new(90.0, 0.0, 0.0))
         .unwrap();
     assert_eq!(target_id, TARGET);
-    game.frame = 30;
+    game.timing.frame = 30;
     game
 }
 fn ammo(game: &GameLogic) -> Option<u32> {
     game.host_object(SOURCE)
         .unwrap()
-        .weapon
+        .armament.weapon
         .as_ref()
         .unwrap()
         .ammo
 }
 fn health(game: &GameLogic) -> f32 {
-    game.host_object(TARGET).unwrap().health.current
+    game.host_object(TARGET).unwrap().active_body_ledger.health.current
 }
 fn delayed(game: &GameLogic) -> usize {
-    crate::game_logic::combat::live_projectileless_delayed_count_for_test(&game.combat_system)
+    crate::game_logic::combat::live_projectileless_delayed_count_for_test(&game.weapons.combat_system)
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn sentry_requires_real_deploy_then_weapon_windup_and_commits_one_delayed_shot()
     assert_eq!(delayed(&game), 0);
     assert!(!game.host_object(SOURCE).unwrap().deploy_style_allows_fire());
     for frame in 31..=33 {
-        game.frame = frame;
+        game.timing.frame = frame;
         game.tick_deploy_style_updates();
     }
     game
@@ -115,7 +115,7 @@ fn sentry_requires_real_deploy_then_weapon_windup_and_commits_one_delayed_shot()
         .expect("receiving projectile admission failed");
     assert!(game.host_object(SOURCE).unwrap().deploy_style_allows_fire());
     assert_eq!(ammo(&game), Some(2));
-    game.frame = 47;
+    game.timing.frame = 47;
     game
         .try_sentry_drone_fire_with_effects(
             SOURCE,
@@ -123,7 +123,7 @@ fn sentry_requires_real_deploy_then_weapon_windup_and_commits_one_delayed_shot()
         )
         .expect("receiving projectile admission failed");
     assert_eq!(ammo(&game), Some(2));
-    game.frame = 48;
+    game.timing.frame = 48;
     game
         .try_sentry_drone_fire_with_effects(
             SOURCE,
@@ -140,7 +140,7 @@ fn sentry_requires_real_deploy_then_weapon_windup_and_commits_one_delayed_shot()
             .weapon_barrel_cursor_for_snapshot(0),
         before
     );
-    game.frame = 49;
+    game.timing.frame = 49;
     game
         .try_sentry_drone_fire_with_effects(
             SOURCE,
@@ -149,10 +149,10 @@ fn sentry_requires_real_deploy_then_weapon_windup_and_commits_one_delayed_shot()
         .expect("receiving projectile admission failed");
     assert_eq!(ammo(&game), Some(1));
     assert_eq!(game.observations.combat.sentry_drone_auto_fires, 1);
-    game.frame = 58;
+    game.timing.frame = 58;
     game.apply_owned_projectileless_delayed_damage().unwrap();
     assert_eq!(health(&game), 100.0);
-    game.frame = 59;
+    game.timing.frame = 59;
     game.apply_owned_projectileless_delayed_damage().unwrap();
     assert_eq!(health(&game), 63.0);
     assert_eq!(delayed(&game), 0);
@@ -172,12 +172,12 @@ fn hellfire_projectileless_variant_consumes_once_and_deals_damage_at_impact_phas
         game.attack_state_enter(SOURCE, TARGET),
         crate::game_logic::AttackMachineResult::Continue
     );
-    game.frame = 31;
+    game.timing.frame = 31;
     game.update_combat(&[SOURCE], 1.0 / 30.0).unwrap();
     crate::game_logic::combat::drain_pending_projectiles(
-        &mut game.combat_system,
+        &mut game.weapons.combat_system,
         game.objects.read(),
-        game.frame,
+        game.timing.frame,
         &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
     );
     assert_eq!(ammo(&game), Some(1));
@@ -194,20 +194,20 @@ fn hellfire_projectileless_variant_consumes_once_and_deals_damage_at_impact_phas
     );
     assert_eq!(health(&game), 100.0);
     assert_eq!(delayed(&game), 1);
-    game.frame = 32;
+    game.timing.frame = 32;
     game.update_combat(&[SOURCE], 0.0).unwrap();
     crate::game_logic::combat::drain_pending_projectiles(
-        &mut game.combat_system,
+        &mut game.weapons.combat_system,
         game.objects.read(),
-        game.frame,
+        game.timing.frame,
         &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
     );
     assert_eq!(ammo(&game), Some(1));
     assert_eq!(game.observations.combat.hellfire_drone_auto_fires, 1);
-    game.frame = 41;
+    game.timing.frame = 41;
     game.apply_owned_projectileless_delayed_damage().unwrap();
     assert_eq!(health(&game), 100.0);
-    game.frame = 42;
+    game.timing.frame = 42;
     game.apply_owned_projectileless_delayed_damage().unwrap();
     assert_eq!(health(&game), 63.0);
     game.apply_owned_projectileless_delayed_damage().unwrap();

@@ -38,7 +38,7 @@ impl<'a> ObjectAudio<'a> {
 
     /// Take the live handle once, before movement exit cleanup can move it.
     pub fn stop_loop(&mut self, object: &mut Object) {
-        let Some(name) = object.sounds.move_loop_audio.take() else {
+        let Some(name) = object.display.sounds.move_loop_audio.take() else {
             return;
         };
         let request = AudioEventRequest::new(&name)

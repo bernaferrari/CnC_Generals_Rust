@@ -9,7 +9,7 @@ impl GameLogic {
         &self,
         strike_id: u32,
     ) -> Option<crate::game_logic::special_power_strikes::CarpetBombFactionTier> {
-        self.special_power_strikes
+        self.special_ops.special_power_strikes
             .get(strike_id)
             .map(|s| s.carpet_tier)
     }
@@ -19,7 +19,7 @@ impl GameLogic {
         &self,
         strike_id: u32,
     ) -> Option<crate::game_logic::special_power_strikes::A10StrikeScienceTier> {
-        self.special_power_strikes
+        self.special_ops.special_power_strikes
             .get(strike_id)
             .map(|s| s.a10_tier)
     }
@@ -57,7 +57,7 @@ impl GameLogic {
                 .objects
                 .get(&source_object)
                 .is_some_and(|object| {
-                    object.get_template().receiving_object_definition.is_some()
+                    object.get_template().modules.receiving_object_definition.is_some()
                 });
         let source_team = self
             .objects
@@ -74,7 +74,7 @@ impl GameLogic {
         } else {
             Default::default()
         };
-        let frame = self.frame;
+        let frame = self.timing.frame;
         // C++ OCLSpecialPower::findOCL: getObject()->getControllingPlayer()->hasScience.
         // Never union same-faction allies or USA-vs-USA opponents.
         let sciences: Vec<String> = self
@@ -110,7 +110,7 @@ impl GameLogic {
         };
         // Authored SCUD dispatches an AI order now; its weapon owns all
         // later effects. Completed = dispatch recorded, no registry impact.
-        let id = self.special_power_strikes.queue_with_all_tiers_and_random(
+        let id = self.special_ops.special_power_strikes.queue_with_all_tiers_and_random(
             kind,
             source_object,
             source_team,
@@ -126,10 +126,10 @@ impl GameLogic {
                 HostStrikePhase::Queued
             },
             kind == HostSuperweaponKind::ArtilleryBarrage,
-            &self.logic_random,
+            &self.timing.logic_random,
         );
         if kind == HostSuperweaponKind::ParticleCannon
-            && let Some(strike) = self.special_power_strikes.get_mut(id)
+            && let Some(strike) = self.special_ops.special_power_strikes.get_mut(id)
         {
             strike.uplink_settings = uplink_settings;
         }
@@ -137,30 +137,30 @@ impl GameLogic {
         // arms m_manualTargetMode so the live beam holds the click.
         if kind == HostSuperweaponKind::ParticleCannon {
             let fired_by_script = self
-                .special_power_strikes
+                .special_ops.special_power_strikes
                 .take_script_fired_special_power(source_object);
             let waypoint_id = self
-                .special_power_strikes
+                .special_ops.special_power_strikes
                 .take_scripted_waypoint_special_power(source_object);
             if let Some(wid) = waypoint_id {
                 let waypoint_override = {
-                    let owner = self.world_services.terrain();
+                    let owner = self.services.world_services.terrain();
                     let terrain = read_or_recover(owner);
                     crate::game_logic::special_power_strikes::particle_waypoint_initial_override(
                         terrain.waypoints(),
-                        &self.logic_random,
+                        &self.timing.logic_random,
                         wid,
                     )
                 };
-                if let Some(strike) = self.special_power_strikes.get_mut(id) {
-                    strike.scripted_waypoint_mode = true;
+                if let Some(strike) = self.special_ops.special_power_strikes.get_mut(id) {
+                    strike.steering.scripted_waypoint_mode = true;
                     let (next_id, next_pos) = waypoint_override.unwrap_or((wid, target_position));
-                    strike.next_dest_waypoint_id = next_id;
-                    strike.waypoint_override = next_pos;
+                    strike.steering.next_dest_waypoint_id = next_id;
+                    strike.steering.waypoint_override = next_pos;
                 }
             } else if !fired_by_script {
-                if let Some(strike) = self.special_power_strikes.get_mut(id) {
-                    strike.manual_beam_hold = true;
+                if let Some(strike) = self.special_ops.special_power_strikes.get_mut(id) {
+                    strike.steering.manual_beam_hold = true;
                 }
             }
         }
@@ -174,7 +174,7 @@ impl GameLogic {
                 .map(|pid| !self.is_local_player(pid))
                 .unwrap_or(false);
             if controller_is_ai {
-                self.special_power_strikes
+                self.special_ops.special_power_strikes
                     .note_spectre_ai_controller(source_object);
             }
         }
@@ -255,8 +255,8 @@ impl GameLogic {
                 )
                 .is_some()
             {
-                if let Some(s) = self.special_power_strikes.get_mut(id) {
-                    s.live_carpet_delivery = true;
+                if let Some(s) = self.special_ops.special_power_strikes.get_mut(id) {
+                    s.delivery = generals_sim::special_power_strikes::StrikeDelivery::Carpet;
                 }
             }
         }
@@ -282,8 +282,8 @@ impl GameLogic {
                 )
                 .is_some()
             {
-                if let Some(s) = self.special_power_strikes.get_mut(id) {
-                    s.live_a10_delivery = true;
+                if let Some(s) = self.special_ops.special_power_strikes.get_mut(id) {
+                    s.delivery = generals_sim::special_power_strikes::StrikeDelivery::A10;
                 }
             }
         }
@@ -320,14 +320,14 @@ impl GameLogic {
             let authored = self
                 .objects
                 .get(&source_object)
-                .is_some_and(|o| o.thing().template.receiving_object_definition.is_some());
+                .is_some_and(|o| o.thing().template.modules.receiving_object_definition.is_some());
             let launched = self
                 .spawn_anthrax_bomb_flight_with_effects(source_object, target_position, effects)
                 .is_some();
             if (authored || launched)
-                && let Some(s) = self.special_power_strikes.get_mut(id)
+                && let Some(s) = self.special_ops.special_power_strikes.get_mut(id)
             {
-                s.live_anthrax_delivery = true;
+                s.delivery = generals_sim::special_power_strikes::StrikeDelivery::Anthrax;
             }
         }
         // C++ OCL FireWeaponNugget / AttackNugget (Neutron / Cruise / ScudStorm).
@@ -361,8 +361,8 @@ impl GameLogic {
                                 .neutron_missile_flight(mid)
                                 .is_some_and(|d| !d.is_cruise);
                             if live {
-                                if let Some(s) = self.special_power_strikes.get_mut(id) {
-                                    s.live_neutron_delivery = true;
+                                if let Some(s) = self.special_ops.special_power_strikes.get_mut(id) {
+                                    s.delivery = generals_sim::special_power_strikes::StrikeDelivery::Neutron;
                                 }
                             }
                         }
@@ -377,8 +377,8 @@ impl GameLogic {
                         effects,
                     ) && kind == HostSuperweaponKind::ScudStorm
                     {
-                        if let Some(s) = self.special_power_strikes.get_mut(id) {
-                            s.live_scud_delivery = true;
+                        if let Some(s) = self.special_ops.special_power_strikes.get_mut(id) {
+                            s.delivery = generals_sim::special_power_strikes::StrikeDelivery::Scud;
                         }
                     }
                 }
@@ -402,7 +402,7 @@ impl GameLogic {
                 )
             };
             let _ =
-                self.special_power_strikes
+                self.special_ops.special_power_strikes
                     .apply_carpet_tier(id, carpet, frame, target_position);
         }
 
@@ -451,7 +451,7 @@ impl GameLogic {
                 .with_priority(180),
         );
         // Launch-site combat particle (not full OCL aircraft).
-        let _ = self.combat_particles.spawn(
+        let _ = self.weapons.combat_particles.spawn(
             CombatParticleKind::WeaponMuzzleFlash,
             self.objects
                 .get(&source_object)
@@ -484,7 +484,7 @@ impl GameLogic {
             // C++ findUpdateModule(RadiusDecalUpdate) on the same primary object.
             let declares_decal = source
                 .get_template()
-                .receiving_object_definition
+                .modules.receiving_object_definition
                 .as_ref()
                 .is_some_and(|definition| {
                     definition.behavior_modules.iter().any(|module| {
@@ -508,13 +508,13 @@ impl GameLogic {
             return;
         }
         let players = self.radius_decal_player_view(owner_player_id);
-        let frame = self.frame;
+        let frame = self.timing.frame;
         // Even an empty decal replaces the previous marker.
         let Some(source) = self.objects.get_mut(&source_id) else {
             return;
         };
         let rd = source
-            .appearance.radius_decal_update
+            .display.appearance.radius_decal_update
             .get_or_insert_with(Default::default);
         rd.create_radius_decal_with_player_view_and_effects(
             HostRadiusDecalTemplate {
@@ -594,7 +594,7 @@ impl GameLogic {
     /// C++ ParticleUplinkCannonUpdate::setClientStatus — play authored loops
     /// on CHARGING / PREPARING / FIRING.
     pub(super) fn drain_puc_loop_audio(&mut self) {
-        let events = self.special_power_strikes.take_puc_loop_audio_this_frame();
+        let events = self.special_ops.special_power_strikes.take_puc_loop_audio_this_frame();
         for (object_id, position, cue) in events {
             // C++ setLogicalStatus binds the loops to the PUC object, not the beam target.
             let pos = self
@@ -654,12 +654,12 @@ impl GameLogic {
             None => return false,
         };
 
-        if !self.templates.contains_key(VIEW_OBJECT_TEMPLATE) {
+        if !self.definitions.templates.contains_key(VIEW_OBJECT_TEMPLATE) {
             let mut t = ThingTemplate::new(VIEW_OBJECT_TEMPLATE);
             t.add_kind_of(KindOf::Unattackable)
                 .set_health(1.0)
                 .set_cost(0, 0);
-            self.templates.insert(VIEW_OBJECT_TEMPLATE.to_string(), t);
+            self.definitions.templates.insert(VIEW_OBJECT_TEMPLATE.to_string(), t);
         }
 
         let object_id = self.create_object_with_script_effects(
@@ -671,7 +671,7 @@ impl GameLogic {
         );
         if let Some(oid) = object_id {
             if let Some(o) = self.objects.get_mut(&oid) {
-                o.vision.vision_range = range;
+                o.sensors.vision.vision_range = range;
                 o.note_producer(source_object);
                 o.owner_player_id = Some(player_id);
                 o.set_shroud_clearing_range_with_partition_owner(
@@ -683,13 +683,13 @@ impl GameLogic {
 
         let player_mask = 1u32 << player_id.min(31);
         let center = Coord3D::new(target_position.x, target_position.z, target_position.y);
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let fow_reveal_ok = {
-            let shroud = std::sync::Arc::clone(self.world_services.shroud());
+            let shroud = std::sync::Arc::clone(self.services.world_services.shroud());
             let mut shroud_mgr = match shroud.lock() {
                 Ok(mgr) => mgr,
                 Err(_) => {
-                    self.special_power_strikes
+                    self.special_ops.special_power_strikes
                         .record_view_object(HostViewObjectReveal {
                             source_object,
                             player_id,
@@ -719,7 +719,7 @@ impl GameLogic {
             visible
         };
 
-        self.special_power_strikes
+        self.special_ops.special_power_strikes
             .record_view_object(HostViewObjectReveal {
                 source_object,
                 player_id,
@@ -741,7 +741,7 @@ fn special_power_is_act_superpower(
     source: ObjectId,
     power: &crate::command_system::SpecialPowerType,
 ) -> bool {
-    if let Some(content) = world.object_content.receiving_module_content.as_ref() {
+    if let Some(content) = world.definitions.object_content.receiving_module_content.as_ref() {
         return world
             .host_object(source)
             .and_then(|object| object.thing().template.special_power_module_for_command(power))

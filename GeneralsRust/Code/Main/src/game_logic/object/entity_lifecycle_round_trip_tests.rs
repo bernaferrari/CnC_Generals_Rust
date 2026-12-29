@@ -16,15 +16,15 @@ fn round_trip_lifecycle_snapshot(object: &Object) -> ObjectLifecycleSnapshot {
 #[test]
 fn representative_objects_capture_present_behavior_records() {
     let mut plain = Object::new(ThingTemplate::new("AuditRanger"), ObjectId(1), Team::USA);
-    plain.death_effects.upgrade_die = Some(HostUpgradeDieData::new("Upgrade_AmericaScoutDrone"));
+    plain.life.death_effects.upgrade_die = Some(HostUpgradeDieData::new("Upgrade_AmericaScoutDrone"));
     assert!(round_trip_lifecycle_snapshot(&plain).behaviors.upgrade_die.is_some());
 
     let mut vehicle_t = ThingTemplate::new("AuditCrusader");
     vehicle_t.add_kind_of(KindOf::Vehicle);
     let mut vehicle = Object::new(vehicle_t, ObjectId(2), Team::USA);
-    vehicle.weapon = Some(Weapon::default());
+    vehicle.armament.weapon = Some(Weapon::default());
     vehicle.squad.slaved_update = Some(Default::default());
-    vehicle.demise.lifetime_update = Some(LifetimeTimer {
+    vehicle.life.demise.lifetime_update = Some(LifetimeTimer {
         expire_at_frame: 30,
         active: true,
     });
@@ -32,9 +32,9 @@ fn representative_objects_capture_present_behavior_records() {
 
     let mut bunker_t = ThingTemplate::new("AuditBunker");
     bunker_t.add_kind_of(KindOf::Structure);
-    bunker_t.garrison_contain_max = Some(8);
+    bunker_t.transport.garrison_contain_max = Some(8);
     let mut bunker = Object::new(bunker_t, ObjectId(3), Team::USA);
-    bunker.death_effects.keep_object_die =
+    bunker.life.death_effects.keep_object_die =
         Some(crate::game_logic::host_keep_object_die::HostKeepObjectDieData::default());
     assert!(round_trip_lifecycle_snapshot(&bunker).behaviors.keep_object_die.is_some());
 
@@ -42,7 +42,7 @@ fn representative_objects_capture_present_behavior_records() {
     factory_t.add_kind_of(KindOf::Structure);
     factory_t.add_kind_of(KindOf::FSBarracks);
     let mut factory = Object::new(factory_t, ObjectId(4), Team::USA);
-    factory.healing.base_regenerate =
+    factory.condition.healing.base_regenerate =
         Some(crate::game_logic::host_base_regenerate::HostBaseRegenerateData::default());
     assert!(round_trip_lifecycle_snapshot(&factory).behaviors.base_regenerate.is_some());
 }
@@ -59,17 +59,17 @@ fn boxed_bone_fx_keeps_saved_values_and_absent_default() {
     assert!(missing.behaviors.bone_fx_damage.is_none());
 
     let mut restored = Object::new(ThingTemplate::new("BoneFxWireTest"), id, Team::USA);
-    restored.damage.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::default()));
-    restored.damage.bone_fx_damage.as_mut().unwrap().transitions = 2;
+    restored.condition.damage.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::default()));
+    restored.condition.damage.bone_fx_damage.as_mut().unwrap().transitions = 2;
     restored.apply_object_lifecycle(&missing).expect("apply absent record");
-    assert_eq!(restored.damage.bone_fx_damage.as_ref().unwrap().transitions, 2);
+    assert_eq!(restored.condition.damage.bone_fx_damage.as_ref().unwrap().transitions, 2);
 
-    source.damage.bone_fx_damage = Some(Box::new(residual));
+    source.condition.damage.bone_fx_damage = Some(Box::new(residual));
     let envelope = round_trip_lifecycle_snapshot(&source);
     restored
         .apply_object_lifecycle(&envelope)
         .expect("apply BoneFX envelope");
-    let restored_bone = restored.damage.bone_fx_damage.expect("restored BoneFX residual");
+    let restored_bone = restored.condition.damage.bone_fx_damage.expect("restored BoneFX residual");
     assert_eq!(restored_bone.transitions, 7);
     assert_eq!(
         restored_bone.last_fx.as_deref(),

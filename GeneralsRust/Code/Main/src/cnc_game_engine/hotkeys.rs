@@ -75,12 +75,12 @@ impl HeldAction {
 impl CnCGameEngine {
     pub(super) fn set_held_action(&mut self, action: HeldAction, held: bool) {
         match action {
-            HeldAction::RotateLeft => self.camera_rotate_left_held = held,
-            HeldAction::RotateRight => self.camera_rotate_right_held = held,
-            HeldAction::ZoomIn => self.camera_zoom_in_held = held,
-            HeldAction::ZoomOut => self.camera_zoom_out_held = held,
-            HeldAction::ForceAttack => self.meta_force_attack_held = held,
-            HeldAction::ForceMove => self.meta_force_move_held = held,
+            HeldAction::RotateLeft => self.camera.rotate_left_held = held,
+            HeldAction::RotateRight => self.camera.rotate_right_held = held,
+            HeldAction::ZoomIn => self.camera.zoom_in_held = held,
+            HeldAction::ZoomOut => self.camera.zoom_out_held = held,
+            HeldAction::ForceAttack => self.keyboard.meta_force_attack_held = held,
+            HeldAction::ForceMove => self.keyboard.meta_force_move_held = held,
         }
     }
 }
@@ -219,9 +219,9 @@ impl CnCGameEngine {
     /// number-row key.  The caller deliberately resolves the group from the
     /// physical key rather than its layout-dependent logical character.
     pub(super) fn handle_control_group_hotkey(&mut self, group_num: u8) {
-        let ctrl_down = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
-        let shift_down = self.keys_pressed.contains(&Key::Named(NamedKey::Shift));
-        let alt_down = self.keys_pressed.contains(&Key::Named(NamedKey::Alt));
+        let ctrl_down = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Control));
+        let shift_down = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Shift));
+        let alt_down = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Alt));
 
         let action = control_group_action(self.modern_camera_enabled(), ctrl_down, shift_down, alt_down);
         match action {
@@ -258,7 +258,7 @@ impl CnCGameEngine {
         use crate::command_system::TeamSlotAction;
 
         if let Some(local_player) = self.game_logic.local_player_id() {
-            self.game_logic.replay_pending.record_team_slot_owned(
+            self.game_logic.timing.replay_pending.record_team_slot_owned(
                 local_player as i32,
                 group_num,
                 TeamSlotAction::Create(ids),
@@ -297,7 +297,7 @@ impl CnCGameEngine {
             .map(|unit| unit.position)
             .collect();
         // Use the shorter visible half-extent at the current zoom.
-        let view = &self.game_logic.session_view;
+        let view = &self.game_logic.view.session_view;
         let projection = view.camera.projection_matrix;
         let scale = projection.x_axis.x.abs().max(projection.y_axis.y.abs()).max(0.01);
         let radius = view.camera.camera_position.distance(view.target) / scale;
@@ -324,10 +324,10 @@ impl CnCGameEngine {
         const DOUBLE_TAP_FRAMES: u32 = 20;
         let now = self.game_logic.get_frame();
         let tap = matches!(
-            self.last_control_group_select,
+            self.selection.last_control_group_select,
             Some((g, t)) if g == group_num && now.saturating_sub(t) < DOUBLE_TAP_FRAMES
         );
-        self.last_control_group_select = Some((group_num, now));
+        self.selection.last_control_group_select = Some((group_num, now));
         tap
     }
 
@@ -349,7 +349,7 @@ impl CnCGameEngine {
         }
         if self.modern_camera_enabled() {
             // Recall after editing a team starts a new double-tap sequence.
-            self.last_control_group_select = None;
+            self.selection.last_control_group_select = None;
         }
         let count = ids.len();
         self.admit_control_group_command(crate::command_system::CommandType::CreateTeamSlot {
@@ -378,7 +378,7 @@ impl CnCGameEngine {
             }
             // Shift+1 then 1 requests two different selections. Only treat
             // two plain presses of the same digit as a camera shortcut.
-            self.last_control_group_select = None;
+            self.selection.last_control_group_select = None;
             return;
         }
         let double_tap = self.note_control_group_double_tap(group_num);
@@ -432,7 +432,7 @@ impl CnCGameEngine {
             return;
         }
         if self.modern_camera_enabled() {
-            self.last_control_group_select = None;
+            self.selection.last_control_group_select = None;
             if let Some(stored) = self.game_logic.pending_hotkey_squad(self.current_player_id, group_num)
                 && let Some(frame) = self.last_presentation_frame.as_deref()
             {
@@ -464,9 +464,9 @@ impl CnCGameEngine {
         let double_tap = self.note_control_group_double_tap(group_num);
         if self.modern_camera_enabled() {
             let Some(frame) = self.last_presentation_frame.as_deref() else { return };
-            match modern_group_recall(frame, &stored, &self.selected_objects, double_tap) {
+            match modern_group_recall(frame, &stored, &self.selection.selected_objects, double_tap) {
                 GroupRecall::Unavailable => {
-                    self.last_control_group_select = None;
+                    self.selection.last_control_group_select = None;
                     self.host_push_info_message(&format!("Group {group_num} has no available units."));
                     return;
                 }
@@ -490,7 +490,7 @@ impl CnCGameEngine {
                 self.host_player_look_at(pos);
                 info!(
                     "Control group {} double-tap camera jump to {:?}",
-                    group_num, self.game_logic.session_view.target
+                    group_num, self.game_logic.view.session_view.target
                 );
             }
             return;
@@ -519,7 +519,7 @@ impl CnCGameEngine {
     fn command_map_binds_host(&self, name: &str) -> bool {
         #[cfg(feature = "game_client")]
         {
-            self.game_client.meta_map().binds_command(name)
+            self.control.game_client.meta_map().binds_command(name)
         }
         #[cfg(not(feature = "game_client"))]
         {
@@ -536,7 +536,7 @@ impl CnCGameEngine {
         physical: Option<winit::keyboard::PhysicalKey>,
         os_repeat: bool,
     ) -> Result<(), String> {
-        if self.chat_panel.is_open() {
+        if self.control.chat_panel.is_open() {
             self.route_key_to_chat_panel(key);
         } else if !os_repeat {
             self.route_mapped_press(key, physical)?;
@@ -550,7 +550,7 @@ impl CnCGameEngine {
         physical: Option<PhysicalKey>,
     ) -> Result<KeyRelease, String> {
         let physical = physical.as_ref();
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             return self.route_shell_press(key, physical);
         }
         // A visible Diplomacy.wnd can decline focus. Give its Escape handler
@@ -558,16 +558,16 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         if matches!(key, Key::Named(NamedKey::Escape))
             && self.communicator_accepts_key()
-            && self.game_client.diplomacy().is_active()
+            && self.control.game_client.diplomacy().is_active()
         {
             self.dismiss_communicator();
             return Ok(KeyRelease::None);
         }
 
         let mods = ModifierKeys {
-            ctrl: self.keys_pressed.contains(&Key::Named(NamedKey::Control)),
-            shift: self.keys_pressed.contains(&Key::Named(NamedKey::Shift)),
-            alt: self.keys_pressed.contains(&Key::Named(NamedKey::Alt)),
+            ctrl: self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Control)),
+            shift: self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Shift)),
+            alt: self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Alt)),
         };
         if !self.lookat_input_enabled() {
             return self.route_disabled_press(key, physical, mods);
@@ -655,7 +655,7 @@ impl CnCGameEngine {
             return Ok(KeyRelease::Command(name));
         }
         let gameplay_key = fallback_gameplay_key(key, physical);
-        let resume_pause = self.game_paused
+        let resume_pause = self.pause.game_paused
             && matches!(
                 &gameplay_key,
                 Key::Character(c)
@@ -664,7 +664,7 @@ impl CnCGameEngine {
                         && !mods.alt
             );
         if resume_pause {
-            if matches!(self.current_state, GameState::Paused) {
+            if matches!(self.transition.current_state, GameState::Paused) {
                 self.request_state_change(GameState::InGame);
             } else {
                 self.toggle_pause()?;
@@ -719,7 +719,7 @@ impl CnCGameEngine {
     }
 
     fn toggle_fullscreen_hotkey(&mut self) {
-        let current_fullscreen = self.window.fullscreen().is_some();
+        let current_fullscreen = self.application.window.fullscreen().is_some();
         if let Err(e) = self.set_fullscreen(!current_fullscreen) {
             error!("Failed to toggle fullscreen: {}", e);
         } else {
@@ -730,13 +730,13 @@ impl CnCGameEngine {
     fn escape_from_game(&mut self) -> Result<(), String> {
         // C++ MSG_META_OPTIONS always ToggleQuitMenu (CommandXlat.cpp:3091).
         // Placement/pending commands cancel via RMB, not OPTIONS.
-        match self.current_state {
+        match self.transition.current_state {
             GameState::InGame => {
-                if self.chat_panel.is_open() {
-                    self.chat_panel.close();
+                if self.control.chat_panel.is_open() {
+                    self.control.chat_panel.close();
                     info!("Escape closed chat residual");
-                } else if self.diplomacy_panel.is_active() {
-                    self.diplomacy_panel.close();
+                } else if self.control.diplomacy_panel.is_active() {
+                    self.control.diplomacy_panel.close();
                     info!("Escape closed diplomacy panel residual");
                 } else {
                     // Retail CommandMap `OPTIONS` routes Escape to
@@ -928,10 +928,10 @@ impl CnCGameEngine {
         if selected.is_empty() {
             return;
         }
-        if self.is_rmb_scrolling {
+        if self.pointer.is_rmb_scrolling {
             self.update_mouse_world_position();
         }
-        let loc = self.mouse_world_position;
+        let loc = self.pointer.mouse_world_position;
         self.host_admit_user_command(crate::command_system::GameCommand {
             command_type: crate::command_system::CommandType::ForceAttackGround { location: loc },
             player_id: self.current_player_id,
@@ -974,18 +974,18 @@ impl CnCGameEngine {
         match key {
             'a' if !ctrl && !alt => {
                 if matches!(
-                    self.pending_map_command,
+                    self.orders.pending_map_command,
                     Some(PendingMapCommand::AttackMove)
                 ) || !self.ui_selected_ids(self.current_player_id).is_empty()
                 {
                     self.toggle_attack_move_from_ui();
                 }
             }
-            'a' if ctrl && shift => self.sticky_auto_attack = !self.sticky_auto_attack,
+            'a' if ctrl && shift => self.orders.sticky_auto_attack = !self.orders.sticky_auto_attack,
             't' if !ctrl && !shift && !alt => self.force_attack_ground_at_cursor(),
             'p' if !ctrl && !alt => self.toggle_pause()?,
             'm' if !alt => self.toggle_background_music(),
-            'z' if !ctrl && !alt => self.sticky_waypoint_mode = !self.sticky_waypoint_mode,
+            'z' if !ctrl && !alt => self.orders.sticky_waypoint_mode = !self.orders.sticky_waypoint_mode,
             'g' if alt && !ctrl => self.try_purchase_next_generals_science(),
             'e' if alt && !ctrl => self.resume_selected_construction(),
             'f' if alt && !ctrl => self.toggle_camera_follow_selection(),
@@ -1125,10 +1125,10 @@ impl CnCGameEngine {
             self.ui_player_name(self.current_player_id)
                 .unwrap_or_else(|| format!("Player{}", self.current_player_id))
         };
-        self.chat_panel.set_local_player_name(&name);
-        self.chat_panel.set_target(target);
-        let _ = self.chat_panel.open();
-        if self.chat_panel.is_open() {
+        self.control.chat_panel.set_local_player_name(&name);
+        self.control.chat_panel.set_target(target);
+        let _ = self.control.chat_panel.open();
+        if self.control.chat_panel.is_open() {
             // The editor can receive releases for gameplay keys held on entry.
             self.release_gameplay_keys();
         }
@@ -1138,9 +1138,9 @@ impl CnCGameEngine {
         use crate::ui::KeyCode;
         // Prefer UI key mapping then character text insert.
         if let Some(ui_key) = Self::to_ui_key_code(key) {
-            if self.chat_panel.press_key(ui_key) {
+            if self.control.chat_panel.press_key(ui_key) {
                 // Drain sent messages into HUD log.
-                for ev in self.chat_panel.drain_events() {
+                for ev in self.control.chat_panel.drain_events() {
                     if let crate::ui::ChatEvent::MessageSent { text, target } = ev {
                         let prefix = match target {
                             crate::ui::ChatTarget::All => "[All]",
@@ -1182,7 +1182,7 @@ impl CnCGameEngine {
             }
         }
         if let Key::Character(s) = key {
-            if self.chat_panel.type_text(s) {
+            if self.control.chat_panel.type_text(s) {
                 return true;
             }
         }
@@ -1193,7 +1193,7 @@ impl CnCGameEngine {
     /// C++ CommandXlat.cpp:3216-3218 only enables; off is auto-clear on empty
     /// selection (GameClient.cpp:587-597).
     pub(super) fn toggle_camera_tracking_drawable_hotkey(&mut self) {
-        self.camera_tracking_selection = true;
+        self.camera.tracking_selection = true;
         info!("Camera tracking selection enabled");
     }
 
@@ -1203,8 +1203,8 @@ impl CnCGameEngine {
         if !self.presentation_or_boot_in_replay_game() {
             return;
         }
-        self.replay_fast_forward = !self.replay_fast_forward;
-        let key = if self.replay_fast_forward {
+        self.replay.fast_forward = !self.replay.fast_forward;
+        let key = if self.replay.fast_forward {
             "GUI:FF_ON"
         } else {
             "GUI:FF_OFF"
@@ -1225,8 +1225,8 @@ impl CnCGameEngine {
         let logic = self.game_logic.host_mut();
         let Some(key) = game_client::message_stream::meta_event::apply_receiving_graphics_meta(
             action,
-            logic.world_services.common(),
-            &mut logic.display_options.show_behind_building_markers,
+            logic.services.world_services.common(),
+            &mut logic.view.display_options.show_behind_building_markers,
         ) else {
             return;
         };
@@ -1250,13 +1250,13 @@ impl CnCGameEngine {
                 return None;
             }
             let mut mods = 0u32;
-            if self.keys_pressed.contains(&Key::Named(NamedKey::Control)) {
+            if self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Control)) {
                 mods |= 1;
             }
-            if self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) {
+            if self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Alt)) {
                 mods |= 2;
             }
-            if self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) {
+            if self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Shift)) {
                 mods |= 4;
             }
             let usable = if shell {
@@ -1265,7 +1265,7 @@ impl CnCGameEngine {
                 game_client::message_stream::meta_event::COMMAND_MAP_USABLE_GAME
             };
             game_client::message_stream::meta_event::lookup_receiving_command_map(
-                self.game_client.meta_map(),
+                self.control.game_client.meta_map(),
                 code,
                 mods,
                 usable,
@@ -1288,19 +1288,19 @@ impl CnCGameEngine {
         if self.host_toggle_retail_quit_menu()? {
             return Ok(true);
         }
-        if matches!(self.current_state, GameState::Paused) {
+        if matches!(self.transition.current_state, GameState::Paused) {
             self.request_state_change(GameState::InGame);
             return Ok(true);
         }
-        if self.game_paused {
+        if self.pause.game_paused {
             // The host-only P pause can pause without entering GameState::Paused.
             // OPTIONS still owns resume in that legacy projection.
             self.host_set_paused(false);
-            self.ui_manager
+            self.control.ui_manager
                 .queue_event(UIEvent::ChangeScreen(Screen::GameHUD));
             return Ok(true);
         }
-        if matches!(self.current_state, GameState::InGame) {
+        if matches!(self.transition.current_state, GameState::InGame) {
             self.request_state_change(GameState::Paused);
             return Ok(true);
         }
@@ -1477,7 +1477,7 @@ impl CnCGameEngine {
                     // process-global TacticalView selected by another session.
                     let limited = self
                         .game_logic
-                        .session_view
+                        .view.session_view
                         .camera
                         .native_camera
                         .toggle_zoom_limited();
@@ -1506,7 +1506,7 @@ impl CnCGameEngine {
                     // C++ CommandXlat.cpp:3091-3094 MSG_META_OPTIONS → ToggleQuitMenu.
                     #[cfg(feature = "game_client")]
                     if !self.host_toggle_retail_quit_menu()?
-                        && matches!(self.current_state, GameState::InGame)
+                        && matches!(self.transition.current_state, GameState::InGame)
                     {
                         info!("OPTIONS QuitMenu WND unavailable - using pause fallback");
                         self.request_state_change(GameState::Paused);
@@ -1529,14 +1529,14 @@ impl CnCGameEngine {
 
     /// Follow the first selected drawable (C++ GameClient.cpp:587-597).
     pub(super) fn update_camera_tracking_drawable(&mut self) {
-        if !self.camera_tracking_selection {
+        if !self.camera.tracking_selection {
             return;
         }
         // Selection via presentation-first ui_selected_ids.
         // C++ `getFirstSelectedDrawable()` is the first list entry, not centroid.
         let ids = self.ui_selected_ids(self.current_player_id);
         let Some(first) = ids.first().copied() else {
-            self.camera_tracking_selection = false;
+            self.camera.tracking_selection = false;
             return;
         };
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -1552,7 +1552,7 @@ impl CnCGameEngine {
     /// Retail TAKE_SCREENSHOT (KEY_F12).
     pub(super) fn take_screenshot_hotkey(&mut self) {
         #[cfg(gpui_menu_native)]
-        let profile = self.gpui_menu.as_ref().and_then(|host| host.screenshot_directory());
+        let profile = self.application.gpui_menu.as_ref().and_then(|host| host.screenshot_directory());
         #[cfg(not(gpui_menu_native))]
         let profile: Option<std::path::PathBuf> = None;
         let dir = profile
@@ -1567,22 +1567,22 @@ impl CnCGameEngine {
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let path = dir.join(format!("screenshot_{stamp}.png"));
-        self.ww3d.lock().make_screenshot(&path);
+        self.render.ww3d.lock().make_screenshot(&path);
         // C++ CommandXlat MSG_META_TAKE_SCREENSHOT only takeScreenShot().
         info!("screenshot queued to {}", path.display());
     }
 
     #[cfg(feature = "game_client")]
     pub(super) fn communicator_accepts_key(&self) -> bool {
-        if self.current_state != GameState::InGame
-            || (self.game_logic.isInNetworkGame() && !self.control_bar.native_hud())
-            || self.chat_panel.is_open()
-            || self.control_bar.get_science_state().is_visible
-            || self.game_client.quit_menu_visible()
+        if self.transition.current_state != GameState::InGame
+            || (self.game_logic.isInNetworkGame() && !self.control.control_bar.native_hud())
+            || self.control.chat_panel.is_open()
+            || self.control.control_bar.get_science_state().is_visible
+            || self.control.game_client.quit_menu_visible()
         {
             return false;
         }
-        self.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
+        self.control.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
             manager.modal_window().is_none() && !manager.get_focus().is_some_and(|focus| {
                 matches!(focus.borrow().widget(), Some(game_client::gui::WindowWidget::TextEntry(_)))
             })
@@ -1606,7 +1606,7 @@ impl CnCGameEngine {
     /// CommandXlat MSG_META_DIPLOMACY and PopupCommunicator share one window.
     pub(super) fn toggle_diplomacy_panel_hotkey(&mut self) {
         #[cfg(feature = "game_client")]
-        if self.control_bar.native_hud() || !self.game_logic.isInNetworkGame() {
+        if self.control.control_bar.native_hud() || !self.game_logic.isInNetworkGame() {
             let result = self.with_receiving_menu_effects(|effects| {
                 effects.with_manager(|manager, effects| {
                     game_client::gui::callbacks::toggle_diplomacy(false, manager, effects, None)
@@ -1619,13 +1619,13 @@ impl CnCGameEngine {
             return;
         }
         self.sync_diplomacy_panel_from_world();
-        self.diplomacy_panel.toggle();
+        self.control.diplomacy_panel.toggle();
     }
 
     pub(super) fn sync_diplomacy_panel_from_world(&mut self) {
         use crate::ui::{DiplomacyPlayerEntry, DiplomacyPlayerStatus, DiplomacyRelation};
         let local_id = self.current_player_id as i32;
-        self.diplomacy_panel.set_local_player_id(local_id);
+        self.control.diplomacy_panel.set_local_player_id(local_id);
         let mut rows = Vec::new();
         // Presentation freeze owns diplomacy roster residual when installed.
         let players = self.presentation_or_boot_diplomacy_players();
@@ -1661,17 +1661,17 @@ impl CnCGameEngine {
                 is_muted: false,
             });
         }
-        self.diplomacy_panel.set_players(rows);
+        self.control.diplomacy_panel.set_players(rows);
         // Keep panel layout in sync with window.
-        let (w, h) = super::types::logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
-        self.diplomacy_panel.resize(w, h);
+        let (w, h) = super::types::logical_window_extent_for_mode(&self.application.window, self.host.headless);
+        self.control.diplomacy_panel.resize(w, h);
     }
 
     /// Retail CAMERA_RESET (KEY_KP5).
     pub(super) fn reset_camera_view_hotkey(&mut self) {
         // C++ InGameUI.cpp:4139-4143 resetCamera at the *current* look-at.
         // Do not retarget the command center / team base.
-        let stay = self.game_logic.session_view.target;
+        let stay = self.game_logic.view.session_view.target;
         self.reset_camera_pose_in_place();
         info!("CAMERA_RESET residual in-place -> {:?}", stay);
     }

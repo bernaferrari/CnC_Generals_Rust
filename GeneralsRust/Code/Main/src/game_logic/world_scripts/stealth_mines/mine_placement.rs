@@ -122,7 +122,7 @@ impl GameLogic {
             let object = self.objects.get_mut(&id)?;
             if object
                 .get_template()
-                .receiving_object_definition
+                .modules.receiving_object_definition
                 .as_deref()
                 .is_some_and(|definition| {
                     definition.behavior_modules.iter().any(|module| {
@@ -130,9 +130,9 @@ impl GameLogic {
                     })
                 })
             {
-                object.producer_id = producer;
+                object.work.producer_id = producer;
                 if let Some(data) = object
-                    .mine_data
+                    .effects.mine_data
                     .as_mut()
                     .filter(|data| data.kind == HostMineKind::DemoTrap)
                 {
@@ -148,12 +148,12 @@ impl GameLogic {
             data = data.with_producer(p);
         }
         if let Some(obj) = self.objects.get_mut(&id) {
-            obj.mine_data = Some(Box::new(data));
-            obj.producer_id = producer;
+            obj.effects.mine_data = Some(Box::new(data));
+            obj.work.producer_id = producer;
 
             obj.movement.max_speed = 0.0;
-            obj.weapon = None;
-            obj.secondary_weapon = None;
+            obj.armament.weapon = None;
+            obj.armament.secondary_weapon = None;
             obj.template_mut().add_kind_of(KindOf::DemoTrap);
             obj.apply_mine_innate_stealth();
         }
@@ -212,7 +212,7 @@ impl GameLogic {
             return placed;
         }
         let producer_template =
-            producer.and_then(|pid| self.objects.get(&pid).map(|o| o.template_name.clone()));
+            producer.and_then(|pid| self.objects.get(&pid).map(|o| o.identity.template_name.clone()));
         let template_name = retail_timed_charge_template(producer_template.as_deref());
         let delay =
             delay_frames.or_else(|| Some(retail_timed_charge_lifetime_frames(template_name)));
@@ -324,7 +324,7 @@ impl GameLogic {
             }
         }
         if count > 0 {
-            self.unit_abilities.hero_abilities.record_remote_charge_detonate(count);
+            self.special_ops.unit_abilities.hero_abilities.record_remote_charge_detonate(count);
         }
         Ok(count)
     }
@@ -341,7 +341,7 @@ impl GameLogic {
                 && mine_spot_under_structure(
                     pos,
                     obj.get_position(),
-                    obj.selection_radius
+                    obj.display.selection_radius
                         .max(obj.thing().geometry.radius)
                         .max(1.0),
                     LAND_MINE_GEOMETRY_RADIUS,
@@ -467,7 +467,7 @@ impl GameLogic {
             // C++ GenerateMinefieldBehavior::update only destroys IDs in m_mineList.
             for mine in old {
                 if self.objects.get(&mine).is_some_and(|object| {
-                    object.mine_data.as_ref().is_some_and(|data| data.producer_id == Some(generator))
+                    object.effects.mine_data.as_ref().is_some_and(|data| data.producer_id == Some(generator))
                 }) {
                     let _ = self.destroy_object_with_effects(mine, effects);
                 }
@@ -492,7 +492,7 @@ impl GameLogic {
         let team = object.team;
         let position = object.get_position();
         let geometry = &object.thing().geometry;
-        let major = object.selection_radius.max(geometry.radius)
+        let major = object.display.selection_radius.max(geometry.radius)
             .max(((geometry.bounds_max.x - geometry.bounds_min.x).abs()) * 0.5).max(1.0);
         let minor = geometry.radius
             .max(((geometry.bounds_max.z - geometry.bounds_min.z).abs()) * 0.5).max(1.0);
@@ -537,12 +537,12 @@ impl GameLogic {
         dest: Vec3,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let tree_move_frame = self.frame;
+        let tree_move_frame = self.timing.frame;
         let ground_y = self.terrain_height_at(dest).unwrap_or(dest.y);
         let Some(obj) = self.objects.get_mut(&mine_id) else {
             return;
         };
-        let Some(md) = obj.mine_data.as_mut() else {
+        let Some(md) = obj.effects.mine_data.as_mut() else {
             return;
         };
         if !matches!(
@@ -561,12 +561,12 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let tree_move_frame = self.frame;
+        let tree_move_frame = self.timing.frame;
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                let md = o.mine_data.as_ref()?;
+                let md = o.effects.mine_data.as_ref()?;
                 if md.is_scooting() && o.is_alive() {
                     Some(*id)
                 } else {
@@ -581,7 +581,7 @@ impl GameLogic {
             };
             let ground_y = self.terrain_height_at(pos).unwrap_or(pos.y);
             if let Some(obj) = self.objects.get_mut(&id) {
-                if let Some(md) = obj.mine_data.as_mut() {
+                if let Some(md) = obj.effects.mine_data.as_mut() {
                     if let Some(next) = md.tick_scoot(pos, ground_y) {
                         let _ = obj;
                         self.set_owned_object_position_with_effects(id, next, tree_move_frame, effects);
@@ -596,7 +596,7 @@ impl GameLogic {
         template_name: &str,
         kind: crate::game_logic::host_mines::HostMineKind,
     ) {
-        if self.templates.contains_key(template_name) {
+        if self.definitions.templates.contains_key(template_name) {
             return;
         }
         let mut t = ThingTemplate::new(template_name);
@@ -617,7 +617,7 @@ impl GameLogic {
                 t.add_kind_of(KindOf::Mine).set_health(100.0).set_cost(0, 0);
             }
         }
-        self.templates.insert(template_name.to_string(), t);
+        self.definitions.templates.insert(template_name.to_string(), t);
     }
 
     #[cfg(test)]
@@ -679,7 +679,7 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
-        let tree_move_frame = self.frame;
+        let tree_move_frame = self.timing.frame;
         use crate::game_logic::host_mines::{
             BURTON_UNIQUE_CHARGE_TARGETS, HostMineData, HostMineKind, can_place_remote_charge,
             can_place_timed_charge,
@@ -697,7 +697,7 @@ impl GameLogic {
                     if !o.is_alive() {
                         continue;
                     }
-                    let Some(md) = o.mine_data.as_ref() else {
+                    let Some(md) = o.effects.mine_data.as_ref() else {
                         continue;
                     };
                     if md.detonated {
@@ -730,7 +730,7 @@ impl GameLogic {
                 if let Some(tid) = attach_to {
                     let dup = self.objects.registered_values().any(|o| {
                         o.is_alive()
-                            && o.mine_data
+                            && o.effects.mine_data
                                 .as_ref()
                                 .map(|m| {
                                     !m.detonated
@@ -761,9 +761,9 @@ impl GameLogic {
         );
         if is_sticky
             && self
-                .templates
+                .definitions.templates
                 .get(template_name)
-                .is_some_and(|template| template.receiving_object_definition.is_some())
+                .is_some_and(|template| template.modules.receiving_object_definition.is_some())
         {
             return self.place_authored_sticky_charge(
                 kind,
@@ -797,7 +797,7 @@ impl GameLogic {
         }
         let source_owner_player_id = source.and_then(|source| {
             self.player_owner_for_host_object(source).or_else(|| {
-                let team_id = source.team_instance_id?;
+                let team_id = source.identity.team_instance_id?;
                 let team = self
                     .team_factory
                     .lock()
@@ -807,7 +807,7 @@ impl GameLogic {
                 team.read()
                     .ok()?
                     .get_controlling_player_id()
-                    .filter(|player_id| self.players.contains_key(player_id))
+                    .filter(|player_id| self.roster.players.contains_key(player_id))
             })
         });
         let id = self.create_object_for_owner_or_team_with_effects(
@@ -830,7 +830,7 @@ impl GameLogic {
                 .is_some_and(|object| {
                     object
                         .get_template()
-                        .receiving_object_definition
+                        .modules.receiving_object_definition
                         .as_deref()
                         .is_some_and(|definition| {
                             definition.behavior_modules.iter().any(|module| {
@@ -842,9 +842,9 @@ impl GameLogic {
             let start =
                 producer.and_then(|pid| self.host_object(pid).map(Object::get_position));
             let mine = self.objects.get_mut(&id)?;
-            mine.producer_id = producer;
+            mine.work.producer_id = producer;
             if let Some(data) = mine
-                .mine_data
+                .effects.mine_data
                 .as_mut()
                 .filter(|data| data.kind == HostMineKind::LandMine)
             {
@@ -865,12 +865,12 @@ impl GameLogic {
             && self.host_object(id).is_some_and(|object| {
                 object
                     .get_template()
-                    .receiving_object_definition
+                    .modules.receiving_object_definition
                     .is_some()
             })
         {
             let mine = self.objects.get_mut(&id)?;
-            mine.producer_id = producer;
+            mine.work.producer_id = producer;
             #[cfg(test)] { self.observations.support.mine_places = self.observations.support.mine_places.saturating_add(1); }
             return Some(id);
         }
@@ -881,9 +881,9 @@ impl GameLogic {
             }
             crate::game_logic::host_mines::HostMineKind::DemoTrap => HostMineData::demo_trap(),
             crate::game_logic::host_mines::HostMineKind::TimedDemoCharge => {
-                let mut d = HostMineData::timed_demo_charge(self.frame);
+                let mut d = HostMineData::timed_demo_charge(self.timing.frame);
                 if let Some(delay) = delay_frames {
-                    d = d.with_lifetime_frames(self.frame, delay);
+                    d = d.with_lifetime_frames(self.timing.frame, delay);
                 }
                 d
             }
@@ -907,8 +907,8 @@ impl GameLogic {
         let sink_to_planter = kind == crate::game_logic::host_mines::HostMineKind::TimedDemoCharge;
 
         if let Some(obj) = self.objects.get_mut(&id) {
-            obj.mine_data = Some(Box::new(data));
-            obj.producer_id = producer;
+            obj.effects.mine_data = Some(Box::new(data));
+            obj.work.producer_id = producer;
             // C++ SpecialAbilityUpdate::createSpecialObject setExperienceSink(planter).
             // Charges are untrainable; without a sink scoreTheKill drops the XP.
             if sink_to_planter {
@@ -922,8 +922,8 @@ impl GameLogic {
 
             // Mines/charges are not combat movers.
             obj.movement.max_speed = 0.0;
-            obj.weapon = None;
-            obj.secondary_weapon = None;
+            obj.armament.weapon = None;
+            obj.armament.secondary_weapon = None;
             match kind {
                 crate::game_logic::host_mines::HostMineKind::DemoTrap => {
                     obj.template_mut().add_kind_of(KindOf::DemoTrap);
@@ -935,7 +935,7 @@ impl GameLogic {
             obj.apply_mine_innate_stealth();
             if matches!(kind, crate::game_logic::host_mines::HostMineKind::LandMine) {
                 if let Some(start) = producer_pos {
-                    if let Some(md) = obj.mine_data.as_mut() {
+                    if let Some(md) = obj.effects.mine_data.as_mut() {
                         let spawn = md.set_scoot_parms(start, position, dest_ground);
                         let _ = obj;
                         if !self.set_owned_object_position_with_effects(id, spawn, tree_move_frame, effects) {
@@ -993,7 +993,7 @@ impl GameLogic {
     ) -> Option<Option<ObjectId>> {
         let planter = self.objects.get(&planter_id)?;
         let template = planter.get_template();
-        let definition = template.receiving_object_definition.as_ref()?;
+        let definition = template.modules.receiving_object_definition.as_ref()?;
         let ability = match kind {
             crate::game_logic::host_mines::HostMineKind::TimedDemoCharge => {
                 template.charge_plant_ability_for_timed()
@@ -1025,15 +1025,15 @@ impl GameLogic {
         let limit = ability.max_special_objects;
         let persistent = ability.special_objects_persistent;
         let planter_birth =
-            std::sync::Arc::downgrade(&planter.visual_draw_identity_token);
+            std::sync::Arc::downgrade(&planter.display.visual_draw_identity_token);
         let target_birth = target.and_then(|id| {
             self.objects
                 .get(&id)
-                .map(|object| std::sync::Arc::downgrade(&object.visual_draw_identity_token))
+                .map(|object| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
         });
         if limit == 0
             || !self
-                .templates
+                .definitions.templates
                 .get(&name)
                 .is_some_and(|template| template.sticky_bomb_offset_z().is_some())
         {
@@ -1045,13 +1045,13 @@ impl GameLogic {
             .objects
             .registered()
             .filter(|(_, object)| {
-                object.template_name.eq_ignore_ascii_case(&name)
-                    && object.mine_data.as_ref().is_some_and(|data| {
+                object.identity.template_name.eq_ignore_ascii_case(&name)
+                    && object.effects.mine_data.as_ref().is_some_and(|data| {
                         data.kind == kind && data.producer_id == Some(planter_id)
                     })
             })
             .map(|(id, object)| {
-                (*id, std::sync::Arc::downgrade(&object.visual_draw_identity_token))
+                (*id, std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
             })
             .collect();
         if roster.len() >= limit as usize {
@@ -1101,14 +1101,14 @@ impl GameLogic {
 
         // The typed immutable offset projection doubles as the
         // StickyBombUpdate-authored gate: without it there is nothing to run.
-        self.templates.get(template_name)?.sticky_bomb_offset_z()?;
+        self.definitions.templates.get(template_name)?.sticky_bomb_offset_z()?;
 
         let participant_birth = |id| match id {
             Some(id) => {
                 let object = self.objects.get(&id)?;
                 Some(Some((
                     id,
-                    std::sync::Arc::downgrade(&object.visual_draw_identity_token),
+                    std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
                 )))
             }
             None => Some(None),
@@ -1119,12 +1119,12 @@ impl GameLogic {
         let owner_player_id =
             planter.and_then(|object| self.player_owner_for_host_object(object));
         let exact_team = planter
-            .filter(|object| !object.team_instance_name.is_empty())
+            .filter(|object| !object.identity.team_instance_name.is_empty())
             .and_then(|object| {
                 Some((
                     object.team,
-                    object.team_instance_name.clone(),
-                    object.team_instance_id?,
+                    object.identity.team_instance_name.clone(),
+                    object.identity.team_instance_id?,
                 ))
             });
         let birth_position = if planter_birth.is_some() {
@@ -1192,7 +1192,7 @@ impl GameLogic {
                 if !self.set_owned_object_position_with_effects(
                     id,
                     planter_position,
-                    self.frame,
+                    self.timing.frame,
                     effects,
                 ) {
                     return None;
@@ -1214,23 +1214,23 @@ impl GameLogic {
             let next_ping = match kind {
                 HostMineKind::TimedDemoCharge => {
                     let deadline =
-                        charge.native_lifecycle.as_ref()?.first_lifetime_deadline()?;
-                    self.frame
-                        .wrapping_add(deadline.wrapping_sub(self.frame) % UNIT_BOMB_PING_FRAMES)
+                        charge.life.native_lifecycle.as_ref()?.first_lifetime_deadline()?;
+                    self.timing.frame
+                        .wrapping_add(deadline.wrapping_sub(self.timing.frame) % UNIT_BOMB_PING_FRAMES)
                 }
                 HostMineKind::RemoteDemoCharge => {
-                    self.frame.wrapping_add(UNIT_BOMB_PING_FRAMES)
+                    self.timing.frame.wrapping_add(UNIT_BOMB_PING_FRAMES)
                 }
                 _ => return None,
             };
-            let data = charge.mine_data.as_mut().filter(|data| data.kind == kind)?;
+            let data = charge.effects.mine_data.as_mut().filter(|data| data.kind == kind)?;
             // StickyBombUpdate.cpp:76-135: generic ProducerID is the TARGET;
             // the planter bond lives in mine_data.
             data.producer_id = planter_id;
             data.attached_to = target_id;
             data.next_ping_frame = Some(next_ping);
             charge.set_experience_sink(planter_id);
-            charge.producer_id = target_id;
+            charge.work.producer_id = target_id;
             if let Some((tid, _)) = &target_birth {
                 let offset = self
                     .objects
@@ -1255,7 +1255,7 @@ impl GameLogic {
                         offset,
                     ),
                 };
-                if !self.set_owned_object_position_with_effects(id, pose, self.frame, effects) {
+                if !self.set_owned_object_position_with_effects(id, pose, self.timing.frame, effects) {
                     return None;
                 }
                 if !participants_match(self) {
@@ -1296,7 +1296,7 @@ struct StructureMinefieldSpec<'a> {
 fn structure_minefield_spec(object: &crate::game_logic::Object) -> Option<StructureMinefieldSpec<'_>> {
     use crate::game_logic::host_mines::{CHINA_EMP_MINE_TEMPLATE, CHINA_STANDARD_MINE_TEMPLATE};
 
-    let Some(source) = &object.get_template().receiving_object_definition else {
+    let Some(source) = &object.get_template().modules.receiving_object_definition else {
         return Some(StructureMinefieldSpec {
             initial: CHINA_STANDARD_MINE_TEMPLATE,
             upgraded: Some(CHINA_EMP_MINE_TEMPLATE),

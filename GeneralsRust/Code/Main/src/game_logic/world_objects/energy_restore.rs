@@ -8,16 +8,16 @@ impl GameLogic {
         saved_team: impl Fn(ObjectId) -> Option<u32>,
     ) -> Result<(), String> {
         let neutral_team = self
-            .players
+            .roster.players
             .values()
             .find(|player| player.is_reserved_neutral())
             .and_then(|player| self.host_default_team_id(player.id));
-        for player in self.players.values_mut() {
+        for player in self.roster.players.values_mut() {
             player.power_produced = 0;
             player.power_consumed = 0;
             player.power_production_adjustment = 0;
             player.power_consumption_adjustment = 0;
-            player.refresh_energy_projection_at(self.frame);
+            player.refresh_energy_projection_at(self.timing.frame);
         }
 
         for &id in object_order {
@@ -26,18 +26,18 @@ impl GameLogic {
                 .objects
                 .get_mut(&id)
                 .ok_or("saved Team member is absent")?;
-            object.team_instance_id = None;
-            let energy = object.get_template().energy_production.unwrap_or(0);
+            object.identity.team_instance_id = None;
+            let energy = object.get_template().power_plant.energy_production.unwrap_or(0);
             if energy == 0 {
                 // Neither Team edge can signal Energy for this object.
                 self.bind_loaded_team_for_energy(id, team)?;
                 continue;
             }
             let saved_status = std::mem::take(&mut object.status);
-            let radar_upgrades = std::mem::take(&mut object.upgrades.applied_modules.radar_upgrade_executed);
-            let power_timers = std::mem::take(&mut object.special_powers.authored_special_power_timers);
-            let output = object.production.power_provided;
-            object.production.power_provided = energy.max(0);
+            let radar_upgrades = std::mem::take(&mut object.armament.upgrades.applied_modules.radar_upgrade_executed);
+            let power_timers = std::mem::take(&mut object.abilities.special_powers.authored_special_power_timers);
+            let output = object.work.production.power_provided;
+            object.work.production.power_provided = energy.max(0);
             // The temporary neutral binding must skip unfinished structures.
             // Restoring UNDER_CONSTRUCTION after this binding would credit
             // Neutral and then suppress the matching debit on transfer.
@@ -59,21 +59,21 @@ impl GameLogic {
                 .get_mut(&id)
                 .ok_or("saved Team member is absent")?;
             object.status = saved_status;
-            object.upgrades.applied_modules.radar_upgrade_executed = radar_upgrades;
-            object.special_powers.authored_special_power_timers = power_timers;
-            object.production.power_provided = output;
+            object.armament.upgrades.applied_modules.radar_upgrade_executed = radar_upgrades;
+            object.abilities.special_powers.authored_special_power_timers = power_timers;
+            object.work.production.power_provided = output;
         }
 
         // C++ XferLoad registers module post-processing in Object record
         // order. Each active module calls addPowerBonus separately.
         for &id in object_order {
             let Some(object) = self.objects.get(&id).filter(|object| {
-                saved_team(id).is_some() && object.get_template().energy_production.is_some()
+                saved_team(id).is_some() && object.get_template().power_plant.energy_production.is_some()
             }) else {
                 continue;
             };
             let owner = object.owner_player_id;
-            let bonus = object.get_template().energy_bonus.unwrap_or(0);
+            let bonus = object.get_template().power_plant.energy_bonus.unwrap_or(0);
             let count = object.active_plant_power_bonus_count();
             for _ in 0..count {
                 self.signal_power_bonus(owner, bonus);
@@ -88,7 +88,7 @@ impl GameLogic {
         id: ObjectId,
         destination: u32,
     ) -> Result<(), String> {
-        let old_id = self.objects[&id].team_instance_id;
+        let old_id = self.objects[&id].identity.team_instance_id;
         if old_id == Some(destination) {
             return Ok(());
         }
@@ -113,9 +113,9 @@ impl GameLogic {
             .ok_or("saved Team member is absent")?;
         {
             let mut team = team.write().map_err(|e| e.to_string())?;
-            object.team_instance_id = Some(destination);
-            object.team_instance_name.clear();
-            object.team_instance_name.push_str(team.get_name().as_str());
+            object.identity.team_instance_id = Some(destination);
+            object.identity.team_instance_name.clear();
+            object.identity.team_instance_name.push_str(team.get_name().as_str());
             object.owner_player_id = team.get_controlling_player_id();
             team.add_member(id.0);
         }

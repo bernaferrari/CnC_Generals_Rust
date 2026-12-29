@@ -319,8 +319,8 @@ impl BuildingData {
             template_name,
             template,
             quantity,
-            template.build_time,
-            template.build_cost,
+            template.construction.build_time,
+            template.construction.build_cost,
         )
     }
 
@@ -902,7 +902,7 @@ impl BuildingBehavior {
         let completion = if let Some(building) = game_logic.host_object_mut(object_id) {
             if !building.is_constructed() || !building.is_alive() {
                 None
-            } else if let Some(building_data) = building.building_data.as_mut() {
+            } else if let Some(building_data) = building.work.building_data.as_mut() {
                 let completed = building_data.update_production(dt, 1.0); // fallback path; main loop handles power
                 let rally = building_data.rally_point;
                 match completed {
@@ -913,7 +913,7 @@ impl BuildingBehavior {
                     }) => {
                         let spawn_pos = building.get_position()
                             + building.thing().get_direction_vector()
-                                * building.selection_radius.max(10.0);
+                                * building.display.selection_radius.max(10.0);
                         Some((building.team, template_name, spawn_pos, rally, quantity))
                     }
                     // PRODUCTION_UPGRADE residual is applied by GameLogic::update_production.
@@ -935,13 +935,13 @@ impl BuildingBehavior {
                 if let Some(new_id) = game_logic.create_object(&template_name, team, spawn_pos) {
                     if let Some(rally) = rally_point {
                         let _ = game_logic.note_move_to_request_path(new_id);
-                        let frame = game_logic.frame;
+                        let frame = game_logic.timing.frame;
                         if !game_logic.assign_unit_path(new_id, rally, &[]) {
                             if let Some((unit, _attack_events, audio_events, _partition)) =
                                 game_logic.host_object_attack_audio_partition_mut(new_id)
                             {
                                 if unit.is_alive() && !unit.can_move() {
-                                    unit.navigation.pending_move = Some(rally);
+                                    unit.motion.navigation.pending_move = Some(rally);
                                     unit.movement.target_position = None;
                                     unit.movement.clear_path();
                                     unit.set_ai_state(
@@ -968,7 +968,7 @@ impl BuildingBehavior {
 
         // Fallback for detached object maps used by isolated tests/tools.
         if let Some(building) = objects.get_mut(&object_id) {
-            if let Some(building_data) = building.building_data.as_mut() {
+            if let Some(building_data) = building.work.building_data.as_mut() {
                 let _ = building_data.update_production(dt, 1.0); // fallback; no power context
             }
         }
@@ -1050,8 +1050,8 @@ impl BuildingBehavior {
 
         for obj in objects.registered_values() {
             if obj.team == team && obj.is_constructed() && obj.is_alive() {
-                power_produced += obj.production.power_provided;
-                power_consumed += obj.production.power_consumed.abs();
+                power_produced += obj.work.production.power_provided;
+                power_consumed += obj.work.production.power_consumed.abs();
             }
         }
 
@@ -1258,7 +1258,7 @@ mod tests {
         let mut t = ThingTemplate::new("CivBunker");
         t.add_kind_of(KindOf::Structure);
         t.set_health(500.0);
-        t.contain_module = ContainModuleMetadata {
+        t.transport.contain_module = ContainModuleMetadata {
             kind: ContainModuleKind::Garrison,
             slots: Some(10),
             ..ContainModuleMetadata::default()
@@ -1269,9 +1269,9 @@ mod tests {
         let survivor = ObjectId(11);
         bd.garrisoned_units = vec![dead, survivor];
         bd.garrison_point_occupant = vec![Some(dead), Some(survivor)];
-        bunker.building_data = Some(Box::new(bd));
+        bunker.work.building_data = Some(Box::new(bd));
         assert!(bunker.remove_occupant(dead, &mut _ownership_output,));
-        let bd = bunker.building_data.as_ref().unwrap();
+        let bd = bunker.work.building_data.as_ref().unwrap();
         assert_eq!(bd.garrisoned_units, vec![survivor]);
         assert_eq!(
             bd.garrison_point_occupant,
@@ -1288,7 +1288,7 @@ mod tests {
         let mut bunker_t = ThingTemplate::new("CivBunker");
         bunker_t.add_kind_of(KindOf::Structure);
         bunker_t.set_health(500.0);
-        bunker_t.contain_module = ContainModuleMetadata {
+        bunker_t.transport.contain_module = ContainModuleMetadata {
             kind: ContainModuleKind::Garrison,
             slots: Some(10),
             ..ContainModuleMetadata::default()
@@ -1298,14 +1298,14 @@ mod tests {
         ranger_t.add_kind_of(KindOf::Infantry);
         ranger_t.set_health(120.0);
         let mut dead = Object::new(ranger_t.clone(), ObjectId(10), Team::USA);
-        dead.health.current = 0.0;
+        dead.active_body_ledger.health.current = 0.0;
         dead.status.effectively_dead = true;
         let live = Object::new(ranger_t, ObjectId(11), Team::USA);
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.garrisoned_units = vec![ObjectId(10), ObjectId(11), ObjectId(99)];
         bd.garrison_point_occupant =
             vec![Some(ObjectId(10)), Some(ObjectId(11)), Some(ObjectId(99))];
-        bunker.building_data = Some(Box::new(bd));
+        bunker.work.building_data = Some(Box::new(bd));
         let mut objects = crate::game_logic::HostObjectStore::new();
         objects.insert(bunker.id, bunker);
         objects.insert(dead.id, dead);
@@ -1314,7 +1314,7 @@ mod tests {
         let bd = objects
             .lookup(&ObjectId(1))
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap();
         assert_eq!(bd.garrisoned_units, vec![ObjectId(11)]);
@@ -1323,7 +1323,7 @@ mod tests {
             vec![None, Some(ObjectId(11)), None]
         );
         assert_eq!(
-            objects.lookup(&ObjectId(10)).unwrap().appearance.safe_occlusion_frame,
+            objects.lookup(&ObjectId(10)).unwrap().display.appearance.safe_occlusion_frame,
             30_000,
             "dead garrison occupant must stamp HUGE_FRAME_IN_FUTURE"
         );

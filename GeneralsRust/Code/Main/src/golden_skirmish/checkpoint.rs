@@ -24,22 +24,22 @@ pub(super) fn same_match_state(live: &GameLogic, restored: &GameLogic) -> bool {
             );
             return false;
         };
-        if unit.template_name != other.template_name
+        if unit.identity.template_name != other.identity.template_name
             || unit.owner_player_id != other.owner_player_id
             || unit.is_alive() != other.is_alive()
-            || unit.health.current != other.health.current
+            || unit.active_body_ledger.health.current != other.active_body_ledger.health.current
             || !other.get_position().is_finite()
             || unit.get_position() != other.get_position()
         {
             eprintln!(
                 "save continuation mismatch at frame {} for {} {:?}: {:?} HP {} vs {:?} HP {}",
                 live.get_frame(),
-                unit.template_name,
+                unit.identity.template_name,
                 unit.id,
                 unit.get_position(),
-                unit.health.current,
+                unit.active_body_ledger.health.current,
                 other.get_position(),
-                other.health.current
+                other.active_body_ledger.health.current
             );
             return false;
         }
@@ -81,7 +81,7 @@ pub(super) fn restore_mid_match(
     let loaded = (|| {
         mgr.init().map_err(|error| error.to_string())?;
         let info = SaveGameInfo {
-            pristine_map_name: logic.map_load.map_definition_source.clone(),
+            pristine_map_name: logic.scenario.map_load.map_definition_source.clone(),
             filename: "golden_mid".into(),
             display_name: "Golden Mid".into(),
             description: "golden mid-match".into(),

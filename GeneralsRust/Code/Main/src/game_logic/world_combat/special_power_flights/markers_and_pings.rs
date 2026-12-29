@@ -8,7 +8,7 @@ use super::*;
 fn authored_dynamic_shroud_config(
     object: &crate::game_logic::Object,
 ) -> Option<generals_sim::object::dynamic_shroud::DynamicShroudConfig> {
-    let receiving = object.get_template().receiving_client_template.as_ref()?;
+    let receiving = object.get_template().draw.receiving_client_template.as_ref()?;
     let module = receiving
         .behavior_modules()
         .iter()
@@ -124,10 +124,10 @@ impl GameLogic {
             }
             None => None,
         };
-        if !self.templates.contains_key(template) {
+        if !self.definitions.templates.contains_key(template) {
             let mut marker = ThingTemplate::new(template);
             marker.add_kind_of(KindOf::Immobile).set_health(1.0).set_cost(0, 0);
-            self.templates.insert(template.to_owned(), marker);
+            self.definitions.templates.insert(template.to_owned(), marker);
         }
         self.create_object_for_owner_or_team_with_effects(
             template, team, owner, position, None, effects,
@@ -151,9 +151,9 @@ impl GameLogic {
             presentation_effects,
         )?;
         if let Some(o) = self.objects.get_mut(&mid) {
-            o.area_effect.gps_scrambler_marker = true;
+            o.effects.area_effect.gps_scrambler_marker = true;
         }
-        self.tactical_powers.gps_scramblers.record_marker_spawn();
+        self.special_ops.tactical_powers.gps_scramblers.record_marker_spawn();
         Some(mid)
     }
 
@@ -165,7 +165,7 @@ impl GameLogic {
         if !self
             .objects
             .get(&id)
-            .map(|o| o.area_effect.gps_scrambler_marker)
+            .map(|o| o.effects.area_effect.gps_scrambler_marker)
             .unwrap_or(false)
         {
             return Ok(());
@@ -196,7 +196,7 @@ impl GameLogic {
         let mut markers_to_destroy: Vec<ObjectId> = Vec::new();
         let work: Vec<(u32, Vec3, f32, Team, Option<ObjectId>, u32)> = {
             let mut out = Vec::new();
-            for a in self.tactical_powers.gps_scramblers.growing_missions_mut() {
+            for a in self.special_ops.tactical_powers.gps_scramblers.growing_missions_mut() {
                 if a.grow_index >= GPS_SCRAMBLER_GROW_UPDATES_TO_FINAL {
                     a.growing = false;
                     a.radius =
@@ -228,7 +228,7 @@ impl GameLogic {
         };
 
         for (_aid, location, radius, team, caster_id, player_id) in work {
-            self.tactical_powers.gps_scramblers.record_grow_pulse();
+            self.special_ops.tactical_powers.gps_scramblers.record_grow_pulse();
             let center = (location.x, location.z);
             let candidates: Vec<(ObjectId, bool, bool, bool, bool, bool, bool)> = self
                 .objects
@@ -237,7 +237,7 @@ impl GameLogic {
                     if !obj.is_alive() {
                         return None;
                     }
-                    if obj.area_effect.gps_scrambler_marker {
+                    if obj.effects.area_effect.gps_scrambler_marker {
                         return None;
                     }
                     let pos = obj.get_position();
@@ -304,8 +304,8 @@ impl GameLogic {
             }
             if grants > 0 {
                 // Bookkeeping on registry grant_count via record if available.
-                self.tactical_powers.gps_scramblers.grant_count =
-                    self.tactical_powers.gps_scramblers.grant_count.saturating_add(grants);
+                self.special_ops.tactical_powers.gps_scramblers.grant_count =
+                    self.special_ops.tactical_powers.gps_scramblers.grant_count.saturating_add(grants);
             }
             let _ = caster_id;
         }
@@ -315,7 +315,7 @@ impl GameLogic {
             self.destroy_gps_scrambler_marker_with_effects(mid, presentation_effects)?;
         }
         let owned: std::collections::HashSet<ObjectId> = self
-            .tactical_powers.gps_scramblers
+            .special_ops.tactical_powers.gps_scramblers
             .growing_missions_mut()
             .filter_map(|a| a.marker_id)
             .collect();
@@ -323,7 +323,7 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                (obj.area_effect.gps_scrambler_marker && obj.is_alive() && !owned.contains(id)).then_some(*id)
+                (obj.effects.area_effect.gps_scrambler_marker && obj.is_alive() && !owned.contains(id)).then_some(*id)
             })
             .collect();
         for mid in orphans {
@@ -349,15 +349,15 @@ impl GameLogic {
             presentation_effects,
         )?;
         if let Some(o) = self.objects.get_mut(&mid) {
-            o.area_effect.emergency_repair_marker = true;
+            o.effects.area_effect.emergency_repair_marker = true;
             // DeletionUpdate Lifetime 0: die immediately after pulse.
             {
-                o.internal_change_health(-o.health.current);
+                o.internal_change_health(-o.active_body_ledger.health.current);
             }
             o.status.destroyed = true;
             o.status.effectively_dead = true;
         }
-        self.tactical_powers.emergency_repairs.record_marker_spawn();
+        self.special_ops.tactical_powers.emergency_repairs.record_marker_spawn();
         // Avoid full destroy pipeline on the one-pulse marker.
         Some(mid)
     }
@@ -371,7 +371,7 @@ impl GameLogic {
         };
 
         let work: Vec<(usize, Option<crate::game_logic::ObjectId>, f32)> = {
-            let acts = self.recon.spy_drones.activations_mut();
+            let acts = self.special_ops.recon.spy_drones.activations_mut();
             let mut out = Vec::new();
             for (i, a) in acts.iter_mut().enumerate() {
                 if !a.growing {
@@ -406,16 +406,16 @@ impl GameLogic {
                             radius,
                             &mut self.partition_manager,
                         );
-                        obj.vision.vision_range = SPY_DRONE_VISION_RANGE;
+                        obj.sensors.vision.vision_range = SPY_DRONE_VISION_RANGE;
                         let pos = obj.get_position();
-                        if let Some(act) = self.recon.spy_drones.activations_mut().get_mut(i) {
+                        if let Some(act) = self.special_ops.recon.spy_drones.activations_mut().get_mut(i) {
                             act.location = pos;
                             act.radius = radius;
                         }
                     }
                 }
             }
-            self.recon.spy_drones.record_grow_pulse();
+            self.special_ops.recon.spy_drones.record_grow_pulse();
         }
     }
 
@@ -432,7 +432,7 @@ impl GameLogic {
         use crate::game_logic::{KindOf, ThingTemplate};
 
         let (positions, upgraded): (Vec<Vec3>, bool) = self
-            .bombs.fire_walls
+            .weapons.bombs.fire_walls
             .active_walls()
             .iter()
             .find(|w| w.id == wall_id)
@@ -442,21 +442,21 @@ impl GameLogic {
             return 0;
         }
         let template = HostFireWallRegistry::wall_segment_template(upgraded);
-        if !self.templates.contains_key(template) {
+        if !self.definitions.templates.contains_key(template) {
             let mut t = ThingTemplate::new(template);
             t.add_kind_of(KindOf::Immobile)
                 .set_health(FIREWALL_SEGMENT_MAX_HEALTH)
                 .set_cost(0, 0);
-            self.templates.insert(template.to_string(), t);
+            self.definitions.templates.insert(template.to_string(), t);
         }
         let (dir_x, dir_z) = self
-            .bombs.fire_walls
+            .weapons.bombs.fire_walls
             .active_walls()
             .iter()
             .find(|w| w.id == wall_id)
             .map(|w| (w.dir_x, w.dir_z))
             .unwrap_or((1.0, 0.0));
-        let expires = self.frame.saturating_add(FIREWALL_DURATION_FRAMES);
+        let expires = self.timing.frame.saturating_add(FIREWALL_DURATION_FRAMES);
         // ObjectCreationList.cpp:917 gives each spawned segment the source
         // object as producer; the segment also inherits the live controlling
         // player so kill scoring can resolve the owning Player even though the
@@ -476,22 +476,22 @@ impl GameLogic {
                 presentation_effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&sid) {
-                    o.area_effect.firewall_segment = true;
+                    o.effects.area_effect.firewall_segment = true;
                     o.note_producer(source_object);
-                    o.area_effect.firewall_segment_expires_frame = Some(expires);
-                    o.area_effect.firewall_segment_wall_id = Some(wall_id);
-                    o.area_effect.firewall_segment_dir = Some([dir_x, dir_z]);
+                    o.effects.area_effect.firewall_segment_expires_frame = Some(expires);
+                    o.effects.area_effect.firewall_segment_wall_id = Some(wall_id);
+                    o.effects.area_effect.firewall_segment_dir = Some([dir_x, dir_z]);
                     o.set_body_max_health_with_mode(
                         FIREWALL_SEGMENT_MAX_HEALTH,
                         crate::game_logic::object::MaxHealthChange::FullyHeal,
                     );
                     self.feedback.health_events
-                        .record_applied_heal(o.id, o.health.current);
+                        .record_applied_heal(o.id, o.active_body_ledger.health.current);
                 }
                 spawned = spawned.saturating_add(1);
             }
         }
-        self.bombs.fire_walls.record_segment_spawns(spawned);
+        self.weapons.bombs.fire_walls.record_segment_spawns(spawned);
         spawned
     }
 
@@ -508,25 +508,25 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_firewall::FIREWALL_INCH_PER_FRAME;
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
 
         // C++ InchForwardLocomotor: segments crawl along wall direction.
         // Keep registry damage zones and live segment objects in lockstep.
-        self.bombs.fire_walls.crawl_segments();
+        self.weapons.bombs.fire_walls.crawl_segments();
         {}
         let mut has_segments = false;
         let crawlers: Vec<(ObjectId, f32, f32)> = self
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if !o.area_effect.firewall_segment {
+                if !o.effects.area_effect.firewall_segment {
                     return None;
                 }
                 has_segments = true;
                 if !o.is_alive() {
                     return None;
                 }
-                let dir = o.area_effect.firewall_segment_dir.unwrap_or([1.0, 0.0]);
+                let dir = o.effects.area_effect.firewall_segment_dir.unwrap_or([1.0, 0.0]);
                 Some((
                     *id,
                     dir[0] * FIREWALL_INCH_PER_FRAME,
@@ -543,7 +543,7 @@ impl GameLogic {
                 p.x += dx;
                 p.z += dz;
                 let _ = o;
-                self.set_owned_object_position_with_effects(id, p, self.frame, presentation_effects);
+                self.set_owned_object_position_with_effects(id, p, self.timing.frame, presentation_effects);
             }
         }
 
@@ -551,8 +551,8 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.area_effect.firewall_segment {
-                    if let Some(exp) = o.area_effect.firewall_segment_expires_frame {
+                if o.effects.area_effect.firewall_segment {
+                    if let Some(exp) = o.effects.area_effect.firewall_segment_expires_frame {
                         if exp <= frame {
                             return Some(*id);
                         }
@@ -564,13 +564,13 @@ impl GameLogic {
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.area_effect.firewall_segment = false;
-                o.area_effect.firewall_segment_wall_id = None;
-                o.area_effect.firewall_segment_dir = None;
+                o.effects.area_effect.firewall_segment = false;
+                o.effects.area_effect.firewall_segment_wall_id = None;
+                o.effects.area_effect.firewall_segment_dir = None;
             }
             self.mark_object_for_destruction_with_effects(id, None, presentation_effects)?;
         }
@@ -608,14 +608,14 @@ impl GameLogic {
         use generals_sim::stealth_detector::detection_hold_frames;
         use crate::game_logic::{KindOf, ThingTemplate};
 
-        if !self.templates.contains_key(RADAR_VAN_PING_TEMPLATE) {
+        if !self.definitions.templates.contains_key(RADAR_VAN_PING_TEMPLATE) {
             let mut t = ThingTemplate::new(RADAR_VAN_PING_TEMPLATE);
             t.add_kind_of(KindOf::Immobile)
                 .set_health(1.0)
                 .set_cost(0, 0);
-            t.sight_range = RADAR_SCAN_VISION_RANGE;
-            t.shroud_clearing_range = RADAR_SCAN_VISION_RANGE;
-            self.templates
+            t.vision.sight_range = RADAR_SCAN_VISION_RANGE;
+            t.vision.shroud_clearing_range = RADAR_SCAN_VISION_RANGE;
+            self.definitions.templates
                 .insert(RADAR_VAN_PING_TEMPLATE.to_string(), t);
         }
         let pid = self.create_object_with_script_effects(
@@ -626,8 +626,8 @@ impl GameLogic {
             presentation_effects,
         )?;
         if let Some(o) = self.objects.get_mut(&pid) {
-            o.area_effect.radar_van_ping = true;
-            o.producer_id = caster_id;
+            o.effects.area_effect.radar_van_ping = true;
+            o.work.producer_id = caster_id;
             // C++ StealthDetectorUpdate.cpp:167-282 on RadarVanPing
             // (DetectionRate 500ms, DetectionRange 0 → VisionRange 150).
             o.set_detector_state(
@@ -635,8 +635,8 @@ impl GameLogic {
                 RADAR_SCAN_STEALTH_DETECTION_RANGE,
                 RADAR_SCAN_STEALTH_DETECTION_RATE_FRAMES,
             );
-            let expires_frame = self.frame.saturating_add(RADAR_SCAN_DURATION_FRAMES);
-            o.area_effect.radar_van_ping_expires_frame = Some(expires_frame);
+            let expires_frame = self.timing.frame.saturating_add(RADAR_SCAN_DURATION_FRAMES);
+            o.effects.area_effect.radar_van_ping_expires_frame = Some(expires_frame);
             // Like the C++ module constructor, spawn only records the lifetime.
             // The first host shroud tick applies the curve after grid/decal
             // admission has captured the object's unmodified native range.
@@ -644,7 +644,7 @@ impl GameLogic {
         let (extra_required, extra_forbidden) = self
             .objects
             .get(&pid)
-            .map(|o| (o.detector.required_kinds, o.detector.forbidden_kinds))
+            .map(|o| (o.sensors.detector.required_kinds, o.sensors.detector.forbidden_kinds))
             .unwrap_or((0, 0));
         // First DetectionRate scan is immediate (C++ UPDATE_SLEEP_NONE).
         let hold = detection_hold_frames(RADAR_SCAN_STEALTH_DETECTION_RATE_FRAMES);
@@ -679,7 +679,7 @@ impl GameLogic {
                 self.fire_stealth_discover_feedback(sid, &[pid]);
             }
         }
-        self.recon.radar_scans.record_ping_spawn();
+        self.special_ops.recon.radar_scans.record_ping_spawn();
         Some(pid)
     }
 
@@ -694,15 +694,15 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let dynamic_ranges: Vec<(ObjectId, f32)> = self
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if !o.area_effect.radar_van_ping || !o.is_alive() {
+                if !o.effects.area_effect.radar_van_ping || !o.is_alive() {
                     return None;
                 }
-                o.area_effect.radar_van_ping_expires_frame.map(|expires_frame| {
+                o.effects.area_effect.radar_van_ping_expires_frame.map(|expires_frame| {
                     (
                         *id,
                         radar_ping_dynamic_range_at_frame(o, expires_frame, frame),
@@ -725,8 +725,8 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.area_effect.radar_van_ping {
-                    if let Some(exp) = o.area_effect.radar_van_ping_expires_frame {
+                if o.effects.area_effect.radar_van_ping {
+                    if let Some(exp) = o.effects.area_effect.radar_van_ping_expires_frame {
                         if exp <= frame {
                             return Some(*id);
                         }
@@ -738,11 +738,11 @@ impl GameLogic {
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.area_effect.radar_van_ping = false;
+                o.effects.area_effect.radar_van_ping = false;
             }
             self.mark_object_for_destruction_with_effects(id, None, presentation_effects)?;
         }
@@ -764,14 +764,14 @@ impl GameLogic {
         use generals_sim::stealth_detector::detection_hold_frames;
         use crate::game_logic::{KindOf, ThingTemplate};
 
-        if !self.templates.contains_key(SPY_SATELLITE_PING_TEMPLATE) {
+        if !self.definitions.templates.contains_key(SPY_SATELLITE_PING_TEMPLATE) {
             let mut t = ThingTemplate::new(SPY_SATELLITE_PING_TEMPLATE);
             t.add_kind_of(KindOf::Immobile)
                 .set_health(1.0)
                 .set_cost(0, 0);
-            t.sight_range = SPY_SATELLITE_VISION_RANGE;
-            t.shroud_clearing_range = SPY_SATELLITE_VISION_RANGE;
-            self.templates
+            t.vision.sight_range = SPY_SATELLITE_VISION_RANGE;
+            t.vision.shroud_clearing_range = SPY_SATELLITE_VISION_RANGE;
+            self.definitions.templates
                 .insert(SPY_SATELLITE_PING_TEMPLATE.to_string(), t);
         }
         let owner_player_id = match caster_id.and_then(|caster| self.objects.get(&caster)) {
@@ -790,16 +790,16 @@ impl GameLogic {
             presentation_effects,
         )?;
         if let Some(o) = self.objects.get_mut(&pid) {
-            o.area_effect.spy_satellite_ping = true;
-            o.producer_id = caster_id;
+            o.effects.area_effect.spy_satellite_ping = true;
+            o.work.producer_id = caster_id;
             o.set_detector_state(
                 true,
                 SPY_SATELLITE_STEALTH_DETECTION_RANGE,
                 SPY_SATELLITE_STEALTH_DETECTION_RATE_FRAMES,
             );
             // DeletionUpdate lifetime residual tracked via destroy at duration.
-            let expires_frame = self.frame.saturating_add(SPY_SATELLITE_DURATION_FRAMES);
-            o.area_effect.spy_satellite_ping_expires_frame = Some(expires_frame);
+            let expires_frame = self.timing.frame.saturating_add(SPY_SATELLITE_DURATION_FRAMES);
+            o.effects.area_effect.spy_satellite_ping_expires_frame = Some(expires_frame);
             // Like the C++ module constructor, spawn only records the lifetime.
             // The first host shroud tick applies the curve after grid/decal
             // admission has captured the object's unmodified native range.
@@ -807,7 +807,7 @@ impl GameLogic {
         let (extra_required, extra_forbidden) = self
             .objects
             .get(&pid)
-            .map(|o| (o.detector.required_kinds, o.detector.forbidden_kinds))
+            .map(|o| (o.sensors.detector.required_kinds, o.sensors.detector.forbidden_kinds))
             .unwrap_or((0, 0));
         // First DetectionRate scan is immediate (C++ UPDATE_SLEEP_NONE).
         let hold = detection_hold_frames(SPY_SATELLITE_STEALTH_DETECTION_RATE_FRAMES);
@@ -838,7 +838,7 @@ impl GameLogic {
         for sid in stealthed {
             self.mark_stealth_detected(sid, hold);
         }
-        self.recon.spy_satellites.record_ping_spawn();
+        self.special_ops.recon.spy_satellites.record_ping_spawn();
         Some(pid)
     }
 
@@ -853,15 +853,15 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let dynamic_ranges: Vec<(ObjectId, f32)> = self
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if !o.area_effect.spy_satellite_ping || !o.is_alive() {
+                if !o.effects.area_effect.spy_satellite_ping || !o.is_alive() {
                     return None;
                 }
-                o.area_effect.spy_satellite_ping_expires_frame.map(|expires_frame| {
+                o.effects.area_effect.spy_satellite_ping_expires_frame.map(|expires_frame| {
                     (
                         *id,
                         spy_ping_dynamic_range_at_frame(o, expires_frame, frame),
@@ -884,8 +884,8 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.area_effect.spy_satellite_ping {
-                    if let Some(exp) = o.area_effect.spy_satellite_ping_expires_frame {
+                if o.effects.area_effect.spy_satellite_ping {
+                    if let Some(exp) = o.effects.area_effect.spy_satellite_ping_expires_frame {
                         if exp <= frame {
                             return Some(*id);
                         }
@@ -897,11 +897,11 @@ impl GameLogic {
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.area_effect.spy_satellite_ping = false;
+                o.effects.area_effect.spy_satellite_ping = false;
             }
             self.mark_object_for_destruction_with_effects(id, None, presentation_effects)?;
         }

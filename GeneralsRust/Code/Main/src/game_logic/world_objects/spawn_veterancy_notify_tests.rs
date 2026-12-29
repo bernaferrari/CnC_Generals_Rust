@@ -18,25 +18,25 @@ fn session() -> (GameLogic, ObjectId, Vec<ObjectId>) {
     // every SPAWN_UPDATE_RATE frames: frame 1 creates the first child and the
     // next sparse update (frame 16) the second (SpawnBehavior.cpp:186-247).
     for frame in 1..=16 {
-        world.frame = frame;
+        world.timing.frame = frame;
         world.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
     }
     let children: Vec<ObjectId> = world
         .host_object(parent)
         .unwrap()
-        .spawn_behavior.child_births()
+        .life.spawn_behavior.child_births()
         .into_iter()
         .map(|(id, _)| id)
         .collect();
     assert_eq!(children.len(), 2);
-    assert_eq!(world.host_object(parent).unwrap().spawn_behavior.schedule.spawn_count, 2);
-    assert_eq!(world.host_object(parent).unwrap().spawn_behavior.schedule.oneshot_remaining, 0);
-    assert_eq!(world.host_object(parent).unwrap().spawn_behavior.template_name, "Child");
+    assert_eq!(world.host_object(parent).unwrap().life.spawn_behavior.schedule.spawn_count, 2);
+    assert_eq!(world.host_object(parent).unwrap().life.spawn_behavior.schedule.oneshot_remaining, 0);
+    assert_eq!(world.host_object(parent).unwrap().life.spawn_behavior.template_name, "Child");
     (world, parent, children)
 }
 
 fn level(world: &GameLogic, id: ObjectId) -> VeterancyLevel {
-    world.host_object(id).unwrap().experience.level
+    world.host_object(id).unwrap().veterancy.experience.level
 }
 
 #[test]
@@ -46,7 +46,7 @@ fn spawn_veterancy_compares_each_child_to_captured_parent_rank_like_cpp() {
         .objects
         .get_mut(&children[0])
         .unwrap()
-        .experience
+        .veterancy.experience
         .level = VeterancyLevel::Elite;
     world.compute_spawn_behavior_aggregate(parent);
     assert_eq!(level(&world, parent), VeterancyLevel::Elite);
@@ -64,13 +64,13 @@ fn spawn_veterancy_uses_exact_setter_in_roster_order_like_cpp() {
         .objects
         .get_mut(&children[0])
         .unwrap()
-        .experience
+        .veterancy.experience
         .level = VeterancyLevel::Elite;
     world
         .objects
         .get_mut(&children[1])
         .unwrap()
-        .experience
+        .veterancy.experience
         .level = VeterancyLevel::Veteran;
     world.compute_spawn_behavior_aggregate(parent);
     // Both exceed captured Rookie: Elite then exact setVeterancyLevel(Veteran).
@@ -80,15 +80,15 @@ fn spawn_veterancy_uses_exact_setter_in_roster_order_like_cpp() {
 #[test]
 fn aggregate_health_and_offset_use_ordinary_authored_children() {
     let (mut world, parent, children) = session();
-    world.objects.get_mut(&children[0]).unwrap().health.current = 50.0;
+    world.objects.get_mut(&children[0]).unwrap().active_body_ledger.health.current = 50.0;
     world.compute_spawn_behavior_aggregate(parent);
     let parent_object = world.host_object(parent).unwrap();
     assert!(parent_object.status.masked);
-    assert_eq!(parent_object.health.current, 375.0);
+    assert_eq!(parent_object.active_body_ledger.health.current, 375.0);
     let mean = (world.host_object(children[0]).unwrap().get_position()
         + world.host_object(children[1]).unwrap().get_position()) / 2.0;
     let expected = mean - parent_object.get_position();
-    assert_eq!(parent_object.appearance.health_box_offset, [expected.x, expected.y, expected.z]);
+    assert_eq!(parent_object.display.appearance.health_box_offset, [expected.x, expected.y, expected.z]);
 }
 
 #[test]
@@ -113,20 +113,20 @@ fn aggregate_selection_and_self_tasking_are_instance_scoped() {
         assert!(world_a.host_object(id).unwrap().status.selected, "{id:?} selected");
     }
     assert_eq!(
-        world_a.selected_objects,
+        world_a.selection.selected_objects,
         vec![parent_a, children_a[1], children_a[0]]
     );
     assert_eq!(
-        world_a.host_object(parent_a).unwrap().spawn_behavior.schedule.self_tasking_spawn_count,
+        world_a.host_object(parent_a).unwrap().life.spawn_behavior.schedule.self_tasking_spawn_count,
         1
     );
 
     for id in [parent_b, children_b[0], children_b[1]] {
         assert!(!world_b.host_object(id).unwrap().status.selected, "{id:?} isolated");
     }
-    assert!(world_b.selected_objects.is_empty());
+    assert!(world_b.selection.selected_objects.is_empty());
     assert_eq!(
-        world_b.host_object(parent_b).unwrap().spawn_behavior.schedule.self_tasking_spawn_count,
+        world_b.host_object(parent_b).unwrap().life.spawn_behavior.schedule.self_tasking_spawn_count,
         0
     );
 }
@@ -139,14 +139,14 @@ fn self_tasking_count_recounts_first_slaved_flag_and_missing_children() {
     }
     world.compute_spawn_behavior_aggregate(parent);
     assert_eq!(
-        world.host_object(parent).unwrap().spawn_behavior.schedule.self_tasking_spawn_count,
+        world.host_object(parent).unwrap().life.spawn_behavior.schedule.self_tasking_spawn_count,
         2
     );
 
     world.objects.get_mut(&children[0]).unwrap().squad.mob_member_self_tasking = false;
     world.compute_spawn_behavior_aggregate(parent);
     assert_eq!(
-        world.host_object(parent).unwrap().spawn_behavior.schedule.self_tasking_spawn_count,
+        world.host_object(parent).unwrap().life.spawn_behavior.schedule.self_tasking_spawn_count,
         1
     );
 
@@ -155,7 +155,7 @@ fn self_tasking_count_recounts_first_slaved_flag_and_missing_children() {
     world.objects.remove(&children[1]);
     world.compute_spawn_behavior_aggregate(parent);
     assert_eq!(
-        world.host_object(parent).unwrap().spawn_behavior.schedule.self_tasking_spawn_count,
+        world.host_object(parent).unwrap().life.spawn_behavior.schedule.self_tasking_spawn_count,
         0
     );
 }

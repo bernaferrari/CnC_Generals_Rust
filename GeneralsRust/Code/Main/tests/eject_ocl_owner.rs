@@ -38,7 +38,7 @@ fn pilot_deadline(world: &GameLogic) -> Option<u32> {
     world
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == "AmericaInfantryPilot")
+        .find(|object| object.identity.template_name == "AmericaInfantryPilot")
         .map(|object| object.status.eject_invulnerable_until_frame)
 }
 

@@ -6,7 +6,7 @@ impl CnCGameEngine {
         prepared: StartupPreparedLoadResult,
     ) -> Result<StartupLoadResult> {
         let shell_map_admission_timer = super::boot::BootStageTimer::start("shell.map_admission");
-        if let Err(reason) = self.rejected_native_worlds.validate_admission() {
+        if let Err(reason) = self.transition.rejected_native_worlds.validate_admission() {
             // Prepared worker output has no native births yet. Its metadata
             // owner can drop without replaying failed native destructors.
             return Err(anyhow::Error::msg(reason));
@@ -49,17 +49,17 @@ impl CnCGameEngine {
                 let policy =
                     super::native_view_effects::receiving_native_drawable_policy_for(&game_logic);
                 game_logic.require_native_drawable_owner();
-                let window = &self.window;
-                let load_kind = self.active_load_screen;
-                self.menu_audio
+                let window = &self.application.window;
+                let load_kind = self.startup.active_load_screen;
+                self.sound.menu_audio
                     .require_bound()
                     .map_err(anyhow::Error::msg)?;
                 let audio_locality = game_logic.receiving_audio_locality_for_player(-1);
                 let audio_view = super::audio_view::CompletedAudioView::capture(&game_logic);
-                let menu_audio = &mut self.menu_audio;
-                let map_text = self.game_client.ensure_game_text_store();
-                let game_client = std::cell::RefCell::new(&mut self.game_client);
-                let control_bar = &mut self.control_bar;
+                let menu_audio = &mut self.sound.menu_audio;
+                let map_text = self.control.game_client.ensure_game_text_store();
+                let game_client = std::cell::RefCell::new(&mut self.control.game_client);
+                let control_bar = &mut self.control.control_bar;
                 let mut rank_ui = |event| {
                     super::map_native_admission::deliver_map_rank_ui(&game_client, control_bar, event)
                 };
@@ -67,7 +67,7 @@ impl CnCGameEngine {
                     return Err(anyhow::anyhow!("startup loading UI renderer unavailable"));
                 }
                 let (draw_services, mut surface) = self
-                    .render_pipeline
+                    .render.render_pipeline
                     .borrow_native_draw_services_and_load_surface();
                 let mut present =
                     |services: game_client::gui::load_screen::LoadScreenDrawServices<'_>| {
@@ -93,16 +93,16 @@ impl CnCGameEngine {
                 let mut attempt = native_map
                     .attempt(
                         draw_services,
-                        &mut self.graphics_system,
+                        &mut self.render.graphics_system,
                         self.current_player_id,
                         policy,
                         &mut retirement,
                         super::map_native_admission::receiving_candidate_audio(
-                            &self.subsystem_manager,
+                            &self.application.subsystem_manager,
                         ),
                     )
                     .map_err(anyhow::Error::msg)?
-                    .with_pristine_bones(self.application_assets.as_ref())
+                    .with_pristine_bones(self.application.application_assets.as_ref())
                     .with_game_text(map_text)
                     .with_rank_ui(&mut rank_ui);
                 // C++ updates the load bar without a full present on every MapReader
@@ -177,7 +177,7 @@ impl CnCGameEngine {
                     // no native actors; failed/partial cleanup preserves this
                     // exact pair, without retrying unwound callbacks.
                     if !native_map.retirement_complete() {
-                        self.rejected_native_worlds.retain(
+                        self.transition.rejected_native_worlds.retain(
                             Some(Box::new(game_logic)),
                             native_map,
                             reason.clone(),
@@ -191,11 +191,11 @@ impl CnCGameEngine {
                     // This worker owns the failed candidate only. Close its
                     // actual file before admitting the shell fallback; no old
                     // running session or native GUI is touched by candidate IO.
-                    game_logic.replay_pending.stop_playback_owned();
-                    game_logic.replay_pending.take_lifecycle_messages_owned();
-                    let seed = game_logic.logic_base_seed;
+                    game_logic.timing.replay_pending.stop_playback_owned();
+                    game_logic.timing.replay_pending.take_lifecycle_messages_owned();
+                    let seed = game_logic.timing.logic_base_seed;
                     game_logic
-                        .replay_pending
+                        .timing.replay_pending
                         .reset_recorder_for_match_owned(String::new(), seed);
                 }
                 if start_in_menu {
@@ -287,7 +287,7 @@ impl CnCGameEngine {
             .map_err(anyhow::Error::msg)?;
         let shell_prewarm_timer = super::boot::BootStageTimer::start("shell.w3d_prewarm");
         let loaded_models = {
-            let Ok(mut manager) = self.application_assets.lock() else {
+            let Ok(mut manager) = self.application.application_assets.lock() else {
                 warn!("Shell model preload skipped: asset manager lock poisoned");
                 return Ok(());
             };
@@ -308,7 +308,7 @@ impl CnCGameEngine {
             if key.is_empty() {
                 continue;
             }
-            self.graphics_system.cache_model(key, model);
+            self.render.graphics_system.cache_model(key, model);
         }
         info!(
             "Preloaded {found}/{} shell W3Ds into the graphics cache before the menu present",
@@ -325,7 +325,7 @@ impl CnCGameEngine {
         // Host residual helper.
         self.update_shell_loading_progress(0.995, Some("Finalizing startup"))
             .map_err(anyhow::Error::msg)?;
-        self.default_starting_cash = result.default_starting_cash;
+        self.transition.default_starting_cash = result.default_starting_cash;
         if !result.start_in_menu {
             if let Some(map) = result
                 .loaded_map_name
@@ -336,14 +336,14 @@ impl CnCGameEngine {
                 // A real startup match consumed its request-local map. Keep
                 // the legacy later-NewGame fallback on this receiving Main;
                 // a shell background is not a selected match map here.
-                self.application_map_fallback = Some(map.to_string());
+                self.transition.application_map_fallback = Some(map.to_string());
             }
         }
         #[cfg(feature = "game_client")]
         if result.replay_requested && !result.start_in_menu && result.loaded_map_name.is_some() {
-            let seed = result.game_logic.replay_pending.recorder_owned().get_game_info().seed;
-            self.game_client.seed_presentation_random(seed);
-            self.game_client.particle_systems_mut().seed_presentation_random(seed);
+            let seed = result.game_logic.timing.replay_pending.recorder_owned().get_game_info().seed;
+            self.control.game_client.seed_presentation_random(seed);
+            self.control.game_client.particle_systems_mut().seed_presentation_random(seed);
         }
         #[cfg(feature = "game_client")]
         let command_map = {
@@ -359,7 +359,7 @@ impl CnCGameEngine {
         self.host_replace_game_logic(result.game_logic, result.native_map)
             .map_err(anyhow::Error::msg)?;
         #[cfg(feature = "game_client")]
-        { *self.game_client.meta_map_mut() = command_map; }
+        { *self.control.game_client.meta_map_mut() = command_map; }
         // The worker has finished PlayerTemplate/Multiplayer definitions and
         // its actual INI CRC. Admit these application observations on the UI
         // thread, not lazily on the first mouse move.
@@ -368,10 +368,10 @@ impl CnCGameEngine {
         // The boot presentation frame describes the pre-load, terrain-less
         // GameLogic instance.  Rebuild it after the worker handoff so WGPU sees
         // the retail map's decoded HeightMapData, lighting, roads, and bounds.
-        self.render_pipeline.set_presentation_frame(None);
+        self.render.render_pipeline.set_presentation_frame(None);
         self.last_presentation_frame = None;
-        self.last_tick_meta = None;
-        self.sim_feedback.clear();
+        self.simulation.last_tick_meta = None;
+        self.simulation.sim_feedback.clear();
 
         if let Some(active_map_name) = result.loaded_map_name.as_ref() {
             if result.replay_requested {
@@ -389,15 +389,15 @@ impl CnCGameEngine {
             // before GameState::Menu; fail-soft if later GPU setup warns.
             self.ensure_presentation_env_seeded()
                 .map_err(anyhow::Error::msg)?;
-            Self::apply_heightmap_hint(&mut self.render_pipeline);
-            Self::apply_skybox_hint(&mut self.render_pipeline);
+            Self::apply_heightmap_hint(&mut self.render.render_pipeline);
+            Self::apply_skybox_hint(&mut self.render.render_pipeline);
             self.ensure_presentation_env_seeded()
                 .map_err(anyhow::Error::msg)?;
             Self::sync_render_terrain_visual(
                 &mut self.game_logic,
-                &mut self.render_pipeline,
-                &self.graphics_system,
-                &self.application_assets,
+                &mut self.render.render_pipeline,
+                &self.render.graphics_system,
+                &self.application.application_assets,
                 active_map_name.as_str(),
             );
             if let Err(err) = self.reinitialize_minimap_renderer() {
@@ -407,55 +407,55 @@ impl CnCGameEngine {
             }
             self.ensure_presentation_env_seeded()
                 .map_err(anyhow::Error::msg)?;
-            Self::apply_map_lighting(&mut self.graphics_system, &mut self.render_pipeline);
+            Self::apply_map_lighting(&mut self.render.graphics_system, &mut self.render.render_pipeline);
             let startup_camera_defaults = Self::startup_camera_defaults_for(&self.game_logic);
             // Prefer pipeline presentation freeze; live GameLogic only if missing.
             let startup_camera_presentation = self
-                .render_pipeline
+                .render.render_pipeline
                 .presentation_frame()
                 .or(self.last_presentation_frame.as_deref());
             // Prefer presentation fow_shell_bypass when freeze present.
             let in_shell_camera = self.shell_bypass_from_presentation(startup_camera_presentation);
-            self.game_logic.session_view.camera.invalidate_constraints();
+            self.game_logic.view.session_view.camera.invalidate_constraints();
             (
-                self.game_logic.session_view.target,
-                self.game_logic.session_view.camera.camera_position,
-                self.game_logic.session_view.camera.camera_zoom,
-                self.game_logic.session_view.camera.native_camera,
+                self.game_logic.view.session_view.target,
+                self.game_logic.view.session_view.camera.camera_position,
+                self.game_logic.view.session_view.camera.camera_zoom,
+                self.game_logic.view.session_view.camera.native_camera,
             ) = Self::bootstrap_native_camera_for_loaded_map(
                 in_shell_camera,
                 self.current_player_id,
                 startup_camera_defaults,
                 startup_camera_presentation,
             );
-            self.game_logic.session_view.camera.camera_pitch_radians = 0.0;
-            self.game_logic.session_view.camera.camera_yaw_radians = 0.0;
+            self.game_logic.view.session_view.camera.camera_pitch_radians = 0.0;
+            self.game_logic.view.session_view.camera.camera_yaw_radians = 0.0;
             #[cfg(feature = "game_client")]
             self.initialize_receiving_replay_controls();
             let (_, render_look) = self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .native_camera
                 .basis()
                 .pose(
-                    self.game_logic.session_view.target,
-                    self.game_logic.session_view.camera.camera_zoom,
+                    self.game_logic.view.session_view.target,
+                    self.game_logic.view.session_view.camera.camera_zoom,
                     0.0,
                     0.0,
                 );
-            self.game_logic.session_view.camera.view_matrix = glam::Mat4::look_at_rh(
-                self.game_logic.session_view.camera.camera_position,
+            self.game_logic.view.session_view.camera.view_matrix = glam::Mat4::look_at_rh(
+                self.game_logic.view.session_view.camera.camera_position,
                 render_look,
                 glam::Vec3::Y,
             );
             #[cfg(feature = "game_client")]
             let terrain_warm_started = Instant::now();
             #[cfg(feature = "game_client")]
-            if let Err(err) = self.render_pipeline.warm_loaded_terrain(
-                &self.game_logic.session_view.camera.view_matrix,
-                &self.game_logic.session_view.camera.projection_matrix,
-                &self.game_client.snow_render_state(),
+            if let Err(err) = self.render.render_pipeline.warm_loaded_terrain(
+                &self.game_logic.view.session_view.camera.view_matrix,
+                &self.game_logic.view.session_view.camera.projection_matrix,
+                &self.control.game_client.snow_render_state(),
                 crate::presentation_frame::PresentationTerrainMotion::from_logic(&self.game_logic),
             ) {
                 warn!("Shell terrain warmup failed: {err}");
@@ -478,28 +478,28 @@ impl CnCGameEngine {
             if result.map_requested_from_cli && result.loaded_map_name.is_none() {
                 warn!("QuickStart map load failed; falling back to menu startup");
             }
-            self.pending_shell_model_prewarm.clear();
-            self.last_shell_prewarm_log = None;
-            self.shell_prewarm_completion_logged = true;
-            self.ui_manager.suspend_for_shell_overlay();
+            self.shell.pending_shell_model_prewarm.clear();
+            self.shell.last_shell_prewarm_log = None;
+            self.shell.shell_prewarm_completion_logged = true;
+            self.control.ui_manager.suspend_for_shell_overlay();
             self.set_runtime_ui_state_projection(Screen::MainMenu);
-            let _ = self.startup_target_state.take();
+            let _ = self.startup.target_state.take();
             self.transition_to_state(GameState::Menu)
                 .map_err(anyhow::Error::msg)?;
-            self.startup_load_state = StartupLoadState::Complete;
-            self.last_loading_title_update = None;
+            self.startup.load_state = StartupLoadState::Complete;
+            self.startup.last_loading_title_update = None;
             self.update_shell_loading_progress(1.0, Some("Startup complete"))
                 .map_err(anyhow::Error::msg)?;
-            self.startup_last_reported_progress = 1.0;
-            self.startup_last_progress_change_at = Instant::now();
-            self.startup_last_stall_warning_at = None;
+            self.startup.last_reported_progress = 1.0;
+            self.startup.last_progress_change_at = Instant::now();
+            self.startup.last_stall_warning_at = None;
             self.hide_shell_loading_overlay();
             self.log_startup_health_summary();
-            self.window.set_title(SHELL_MENU_WINDOW_TITLE);
-            self.window.request_redraw();
+            self.application.window.set_title(SHELL_MENU_WINDOW_TITLE);
+            self.application.window.request_redraw();
             return Ok(());
         }
-        let target_state = self.startup_target_state.take();
+        let target_state = self.startup.target_state.take();
 
         if let Some(target_state) = target_state {
             // Apply the post-load state transition immediately so we do not render additional
@@ -516,34 +516,34 @@ impl CnCGameEngine {
             self.transition_to_state(target_state)
                 .map_err(anyhow::Error::msg)?;
         }
-        self.startup_load_state = StartupLoadState::Complete;
-        self.last_loading_title_update = None;
+        self.startup.load_state = StartupLoadState::Complete;
+        self.startup.last_loading_title_update = None;
         self.update_shell_loading_progress(1.0, Some("Startup complete"))
             .map_err(anyhow::Error::msg)?;
-        self.startup_last_reported_progress = 1.0;
-        self.startup_last_progress_change_at = Instant::now();
-        self.startup_last_stall_warning_at = None;
+        self.startup.last_reported_progress = 1.0;
+        self.startup.last_progress_change_at = Instant::now();
+        self.startup.last_stall_warning_at = None;
         self.hide_shell_loading_overlay();
         self.log_startup_health_summary();
-        self.window.set_title(SHELL_MENU_WINDOW_TITLE);
-        self.window.request_redraw();
+        self.application.window.set_title(SHELL_MENU_WINDOW_TITLE);
+        self.application.window.request_redraw();
         Ok(())
     }
 
     /// Drop an in-flight boot worker so a shipped `start_game_from_ui` / Menu
     /// release owns the session. The worker's later Complete is ignored.
     pub(super) fn abandon_startup_load_worker(&mut self) {
-        if matches!(self.startup_load_state, StartupLoadState::InProgress { .. }) {
+        if matches!(self.startup.load_state, StartupLoadState::InProgress { .. }) {
             // Dropping this request's owner cancels only its worker. A different
             // engine's startup remains independent, even on the same thread.
-            self.startup_load_state = StartupLoadState::Complete;
-            let _ = self.startup_target_state.take();
+            self.startup.load_state = StartupLoadState::Complete;
+            let _ = self.startup.target_state.take();
         }
         if self
-            .fps_limiter
-            .rollback_startup(self.startup_fps_rollback.take())
+            .clock.fps_limiter
+            .rollback_startup(self.startup.fps_rollback.take())
         {
-            self.fps_limiter_last_tick = None;
+            self.clock.fps_limiter_last_tick = None;
         }
     }
 
@@ -553,12 +553,12 @@ impl CnCGameEngine {
             started_at,
             last_worker_progress,
             ..
-        } = &self.startup_load_state
+        } = &self.startup.load_state
         else {
             return false;
         };
-        let wants_menu = self.startup_start_in_menu
-            || matches!(self.startup_target_state, Some(GameState::Menu) | None);
+        let wants_menu = self.startup.start_in_menu
+            || matches!(self.startup.target_state, Some(GameState::Menu) | None);
         if !wants_menu {
             return false;
         }
@@ -567,7 +567,7 @@ impl CnCGameEngine {
         // ShellMapMD paints buttons over an empty black world for many seconds.
         // configured_startup_shell_map disables shell_map_on if the asset is
         // genuinely missing, so that case can still take the timeout below.
-        if self.startup_start_in_menu
+        if self.startup.start_in_menu
             && game_engine::common::global_data::read()
                 .writable
                 .shell_map_on
@@ -583,7 +583,7 @@ impl CnCGameEngine {
         let mut result: Option<std::result::Result<StartupPreparedLoadResult, String>> = None;
         let mut visual_phase = None::<String>;
         let mut visual_progress = None::<f32>;
-        match &mut self.startup_load_state {
+        match &mut self.startup.load_state {
             StartupLoadState::Complete => return Ok(()),
             StartupLoadState::InProgress {
                 receiver,
@@ -621,10 +621,10 @@ impl CnCGameEngine {
                             *last_worker_phase = Some(phase);
                         }
                         Ok(StartupLoadMessage::ApplyFpsLimit(request)) => {
-                            if self.startup_fps_rollback.is_none() {
-                                self.startup_fps_rollback = Some(self.fps_limiter);
+                            if self.startup.fps_rollback.is_none() {
+                                self.startup.fps_rollback = Some(self.clock.fps_limiter);
                             }
-                            let resolved = self.fps_limiter.apply_new_game(request.requested);
+                            let resolved = self.clock.fps_limiter.apply_new_game(request.requested);
                             let _ = request.reply.send(resolved);
                         }
                         Ok(StartupLoadMessage::Prepared(complete)) => {
@@ -662,19 +662,19 @@ impl CnCGameEngine {
             self.observe_startup_progress(progress, &phase)
                 .map_err(anyhow::Error::msg)?;
             if self
-                .last_loading_title_update
+                .startup.last_loading_title_update
                 // Avoid hammering native window-title updates during startup; on macOS these
                 // updates can become expensive when issued every frame.
                 .map(|last| last.elapsed() >= Duration::from_millis(350))
                 .unwrap_or(true)
             {
-                self.window.set_title(&format!(
+                self.application.window.set_title(&format!(
                     "Command & Conquer Generals Zero Hour - Loading {phase} ({:.0}%)",
                     progress * 100.0
                 ));
-                self.last_loading_title_update = Some(Instant::now());
+                self.startup.last_loading_title_update = Some(Instant::now());
             }
-            self.window.request_redraw();
+            self.application.window.request_redraw();
             return Ok(());
         }
 
@@ -685,16 +685,16 @@ impl CnCGameEngine {
                     .and_then(|result| self.finalize_startup_map_load(result));
                 match admitted {
                     Ok(()) => {
-                        self.startup_fps_rollback = None;
+                        self.startup.fps_rollback = None;
                         info!("Startup shell/game load completed");
                         Ok(())
                     }
                     Err(error) => {
                         if self
-                            .fps_limiter
-                            .rollback_startup(self.startup_fps_rollback.take())
+                            .clock.fps_limiter
+                            .rollback_startup(self.startup.fps_rollback.take())
                         {
-                            self.fps_limiter_last_tick = None;
+                            self.clock.fps_limiter_last_tick = None;
                         }
                         Err(error)
                     }
@@ -702,10 +702,10 @@ impl CnCGameEngine {
             }
             Err(err) => {
                 if self
-                    .fps_limiter
-                    .rollback_startup(self.startup_fps_rollback.take())
+                    .clock.fps_limiter
+                    .rollback_startup(self.startup.fps_rollback.take())
                 {
-                    self.fps_limiter_last_tick = None;
+                    self.clock.fps_limiter_last_tick = None;
                 }
                 Err(anyhow::anyhow!(err))
             }

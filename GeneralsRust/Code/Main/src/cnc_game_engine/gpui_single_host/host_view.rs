@@ -36,11 +36,11 @@ impl Inspector {
 
     pub(super) fn observe(&mut self, engine: &CnCGameEngine) {
         if !self.enabled { return; }
-        let Some(worker) = engine.sim_worker.as_ref() else { return };
-        let pipe = &engine.render_pipeline;
+        let Some(worker) = engine.simulation.sim_worker.as_ref() else { return };
+        let pipe = &engine.render.render_pipeline;
         let now = Instant::now();
         if let Some((epoch, at, wait)) = self.press.take()
-            && epoch == engine.host_direct_visual_world_epoch
+            && epoch == engine.render.host_direct_visual_world_epoch
         {
             self.last_press_ms = Some((wait, now.saturating_duration_since(at).as_secs_f32() * 1000.));
         }
@@ -111,7 +111,7 @@ impl GeneralsGpuiHostView {
             // World wait measures time blocked in the event callback. The
             // separate queue row tracks delivery of deferred battlefield input.
             let wait = if over_viewport { 0. } else { start.elapsed().as_secs_f32() * 1000. };
-            self.inspector.press = Some((engine.host_direct_visual_world_epoch, start, wait));
+            self.inspector.press = Some((engine.render.host_direct_visual_world_epoch, start, wait));
         }
         true
     }
@@ -119,7 +119,7 @@ impl GeneralsGpuiHostView {
     // Explicit HUD and lifecycle actions still require the live world. They
     // must never overtake a battlefield gesture waiting for its input turn.
     pub(super) fn acquire_command_world(&mut self) -> bool {
-        let epoch = self.engine.as_ref().map(|engine| engine.host_direct_visual_world_epoch);
+        let epoch = self.engine.as_ref().map(|engine| engine.render.host_direct_visual_world_epoch);
         if let Some(engine) = self.engine.as_mut()
             && engine.game_logic.is_simulating()
             && let Err(error) = engine.sync_sim_worker()
@@ -128,7 +128,7 @@ impl GeneralsGpuiHostView {
             return false;
         }
         self.drain_input();
-        epoch == self.engine.as_ref().map(|engine| engine.host_direct_visual_world_epoch)
+        epoch == self.engine.as_ref().map(|engine| engine.render.host_direct_visual_world_epoch)
     }
 }
 
@@ -193,9 +193,9 @@ impl GeneralsGpuiHostView {
         }
 
         if let Some(engine) = self.engine.as_ref()
-            && (matches!(engine.startup_load_state, StartupLoadState::InProgress { .. })
+            && (matches!(engine.startup.load_state, StartupLoadState::InProgress { .. })
                 || (self.awaiting_main_menu && !self.menu_visible
-                    && engine.current_state == super::super::GameState::Menu))
+                    && engine.transition.current_state == super::super::GameState::Menu))
         {
             return engine.startup_screen(window, self.startup_art.clone()).into_any_element();
         }
@@ -265,7 +265,7 @@ impl GeneralsGpuiHostView {
         }
 
         if let Some(restore) = self.engine.as_mut()
-            .and_then(|engine| engine.gpui_menu.as_mut())
+            .and_then(|engine| engine.application.gpui_menu.as_mut())
             .and_then(|host| host.restore.as_mut())
         {
             return restore.render(window);
@@ -275,7 +275,7 @@ impl GeneralsGpuiHostView {
             && let Some(menu) = &self.menu_view
         {
             if let Some(movie) = self.engine.as_ref()
-                .and_then(|engine| engine.gpui_menu.as_ref())
+                .and_then(|engine| engine.application.gpui_menu.as_ref())
                 .and_then(|host| host.loading_video.render(window))
             {
                 // The original prelude includes its own text, progress and portraits.
@@ -357,7 +357,7 @@ impl GeneralsGpuiHostView {
             .key_context("GeneralsBattlefield")
             .size_full()
             .relative()
-            .children(self.engine.as_ref().and_then(|engine| engine.gpui_menu.as_ref())
+            .children(self.engine.as_ref().and_then(|engine| engine.application.gpui_menu.as_ref())
                 .and_then(|host| host.surface.render_with_hud(window, Some(&host.hud))))
             .cursor(self.last_cursor)
             .track_focus(&self.game_focus)
@@ -413,8 +413,8 @@ impl GeneralsGpuiHostView {
                 let Some(engine) = view.engine.as_mut() else { return };
                 if view.economy.open && !view.menu_visible
                     && ev.keystroke.key == "escape" && engine.native_bar_visible()
-                    && !engine.game_client.diplomacy().is_active()
-                    && !engine.control_bar.get_science_state().is_visible
+                    && !engine.control.game_client.diplomacy().is_active()
+                    && !engine.control.control_bar.get_science_state().is_visible
                 {
                     view.economy.open = false;
                     window.prevent_default();
@@ -427,12 +427,12 @@ impl GeneralsGpuiHostView {
                     && !mods.alt && !mods.platform;
                 if view.menu_visible || (!tab && ev.keystroke.key != "escape")
                     || !engine.communicator_accepts_key()
-                    || (!tab && !engine.game_client.diplomacy().is_active())
+                    || (!tab && !engine.control.game_client.diplomacy().is_active())
                 {
                     return;
                 }
                 if tab {
-                    let map = engine.game_client.meta_map();
+                    let map = engine.control.game_client.meta_map();
                     let binding = engine.lookup_command_map_remap(&Key::Named(NamedKey::Tab),
                         Some(&PhysicalKey::Code(KeyCode::Tab)), false, true);
                     if !binding.as_deref().map_or_else(

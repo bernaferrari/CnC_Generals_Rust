@@ -818,11 +818,11 @@ impl CnCGameEngine {
         batch: RecordedEffectBatch,
     ) {
         #[cfg(feature = "game_client")]
-        self.world_environment.enqueue_impacts(batch.surface_impacts);
+        self.effects.world_environment.enqueue_impacts(batch.surface_impacts);
         // 1. Terrain writes and deferred track retirements strictly in order.
         #[cfg(feature = "game_client")]
         if (!batch.terrain_ops.is_empty() || !batch.retire_tracks.is_empty())
-            && let Some(terrain) = self.render_pipeline.native_terrain_mut()
+            && let Some(terrain) = self.render.render_pipeline.native_terrain_mut()
         {
             for binding in &batch.retire_tracks {
                 let _ = terrain.retire_terrain_track(binding);
@@ -898,7 +898,7 @@ impl CnCGameEngine {
         // 2. Audio receipts and queued script-bus events.
         if !batch.audio_receipts.is_empty() || !batch.audio_queued_events.is_empty() {
             if let Some(audio) = self
-                .subsystem_manager
+                .application.subsystem_manager
                 .get_mut::<crate::subsystem_manager::AudioManagerSubsystem>()
             {
                 audio.extend_audio_receipts_and_queued(batch.audio_receipts, Vec::new());
@@ -911,7 +911,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         if !batch.ui_ops.is_empty() {
             let receiving_callback_observation = self.receiving_control_bar_callback_observation();
-            let window_manager_owner = self.game_client.window_manager_owner();
+            let window_manager_owner = self.control.game_client.window_manager_owner();
             let mut script_window_messages = Vec::new();
             let (
                 client_frame,
@@ -922,11 +922,11 @@ impl CnCGameEngine {
                 script_window_stream,
                 script_game_text,
             ) = self
-                .game_client
+                .control.game_client
                 .split_frame_snow_drawable_script_ui_and_hints(&mut script_window_messages);
             let mut ui = super::control_bar_viewport::NativeScriptUi::new(
                 snow,
-                &mut self.control_bar,
+                &mut self.control.control_bar,
                 window_manager_owner,
             )
             .with_game_text(script_game_text)
@@ -939,7 +939,7 @@ impl CnCGameEngine {
                 script_window_stream,
             )
             .with_command_hints(command_hints, client_frame.frame())
-            .with_menu_audio_receipts(&self.menu_audio);
+            .with_menu_audio_receipts(&self.sound.menu_audio);
             for op in batch.ui_ops {
                 match op {
                     RecordedUiOp::RankScienceEvent(event) => ui.rank_science_event(event),

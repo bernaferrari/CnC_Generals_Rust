@@ -153,7 +153,7 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
                 };
                 a.label = def.object;
                 if let Some(c) = pf
-                    .can_make_cameos
+                    .commands.can_make_cameos
                     .iter()
                     .find(|c| c.template_name == a.label)
                 {
@@ -177,7 +177,7 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
                 // The strip can report CantAfford for a duplicate. Prefer
                 // the explicit completion and queue facts when present.
                 if o.applied_upgrades.iter().any(same)
-                    || (player_upgrade && pf.local_completed_upgrades.iter().any(same))
+                    || (player_upgrade && pf.local.completed_upgrades.iter().any(same))
                 {
                     a.enabled = false;
                     a.status = "Researched";
@@ -186,12 +186,12 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
                     .production.queue
                     .iter()
                     .any(|q| q.is_upgrade && same(&q.template_name))
-                    || (player_upgrade && pf.local_queued_upgrades.iter().any(same))
+                    || (player_upgrade && pf.local.queued_upgrades.iter().any(same))
                 {
                     a.enabled = false;
                     a.status = "Queued";
                     a.cost = None;
-                } else if cost > pf.local_supplies {
+                } else if cost > pf.local.supplies {
                     a.enabled = false;
                     a.status = "Insufficient funds";
                 } else if button.availability == CantAfford {
@@ -231,7 +231,7 @@ fn strip(pf: &PresentationFrame, world: &GameLogic, out: &mut Vec<Action>, globa
 }
 
 pub fn actions(pf: &PresentationFrame, world: &GameLogic) -> Vec<Action> {
-    if !pf.local_is_alive || pf.match_over {
+    if !pf.local.is_alive || pf.match_info.match_over {
         return vec![];
     }
     let mut out = Vec::new();
@@ -246,7 +246,7 @@ pub fn actions(pf: &PresentationFrame, world: &GameLogic) -> Vec<Action> {
             continue;
         };
         let enabled =
-            button.is_enabled && world.player_can_purchase_science(pf.local_player_id, science);
+            button.is_enabled && world.player_can_purchase_science(pf.local.player_id, science);
         out.push(Action {
             source_id: 0, // Player command. No actor is selected or issued an order.
             name: button.command_name.clone(),
@@ -349,7 +349,7 @@ pub fn resolve(
         ensure!(
             pf.fow_shell_bypass
                 || pf.is_owned_by_local(o)
-                || pf.fow_grid.state_at_world_xy(o.position.x, o.position.z)
+                || pf.visibility.fow_grid.state_at_world_xy(o.position.x, o.position.z)
                     == generals_main::fow_rendering::PresentationFowGrid::CELL_VISIBLE,
             "Target obscured"
         );

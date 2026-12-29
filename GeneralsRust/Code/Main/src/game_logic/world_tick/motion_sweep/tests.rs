@@ -73,11 +73,11 @@ fn stride_rejoins_after_braking_turns_and_uneven_footing() {
 fn actor(id: u32, kind: KindOf, pos: Vec3) -> Object {
     let mut t = ThingTemplate::new("SweepProbe");
     t.add_kind_of(kind);
-    t.geometry_info.authored = true;
-    t.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
-    t.geometry_info.major_radius = 2.;
-    t.geometry_info.minor_radius = 3.;
-    t.geometry_info.height = 10.;
+    t.geometry.geometry_info.authored = true;
+    t.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+    t.geometry.geometry_info.major_radius = 2.;
+    t.geometry.geometry_info.minor_radius = 3.;
+    t.geometry.geometry_info.height = 10.;
     let mut o = Object::new(t, ObjectId(id), Team::USA);
     o.set_position(pos);
     o
@@ -87,29 +87,29 @@ fn actor(id: u32, kind: KindOf, pos: Vec3) -> Object {
 fn stationary_carrier_refreshes_nested_payload_before_motion() {
     let mut world = GameLogic::new();
     let mut carrier = actor(1, KindOf::Immobile, Vec3::ZERO);
-    carrier.occupants.push(ObjectId(2));
+    carrier.transit.occupants.push(ObjectId(2));
     let mut vehicle = actor(2, KindOf::Vehicle, Vec3::X * 20.);
-    vehicle.physics.physics_mass = 12.;
-    vehicle.occupants.push(ObjectId(3));
+    vehicle.motion.physics.physics_mass = 12.;
+    vehicle.transit.occupants.push(ObjectId(3));
     let mut passenger = actor(3, KindOf::Infantry, Vec3::X * 40.);
-    passenger.physics.physics_mass = 3.;
+    passenger.motion.physics.physics_mass = 3.;
     for unit in [carrier, vehicle, passenger] {
         register_body(&mut world, unit);
     }
     world.tick_physics_collisions_all();
-    assert_eq!(world.objects[&ObjectId(1)].physics.contained_items_mass, 15.);
-    assert_eq!(world.objects[&ObjectId(2)].physics.contained_items_mass, 3.);
+    assert_eq!(world.objects[&ObjectId(1)].motion.physics.contained_items_mass, 15.);
+    assert_eq!(world.objects[&ObjectId(2)].motion.physics.contained_items_mass, 3.);
 }
 
 #[test]
 fn long_gun_stops_at_a_building_but_clears_a_low_wall() {
     let mut w = GameLogic::new();
-    w.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    w.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
     let mut a = actor(1, KindOf::Vehicle, Vec3::new(50., 0., 100.));
-    a.locomotor.loco_appearance = LocomotorAppearance::Treads;
-    a.turret_ai.turret_enabled = true;
-    a.turret_runtime.gun = Some(crate::assets::models::Barrel {
+    a.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    a.turrets.turret_ai.turret_enabled = true;
+    a.turrets.turret_runtime.gun = Some(crate::assets::models::Barrel {
         art_angles: (0., 0.),
         pitches: true,
         pivot: Vec3::Z * 7.,
@@ -123,8 +123,8 @@ fn long_gun_stops_at_a_building_but_clears_a_low_wall() {
     let stop = sweep(&w);
     assert!(stop.blocked && (57.0..=58.).contains(&stop.end.x), "{:?}", stop.end);
     // Identical geometry on ALT must still block with the main turret off.
-    a.alt_turret_ai = Some(Box::new(std::mem::take(&mut a.turret_ai)));
-    a.alt_turret_runtime = Some(Box::new(std::mem::take(&mut a.turret_runtime)));
+    a.turrets.alt_turret_ai = Some(Box::new(std::mem::take(&mut a.turrets.turret_ai)));
+    a.turrets.alt_turret_runtime = Some(Box::new(std::mem::take(&mut a.turrets.turret_runtime)));
     let sweep = |w: &GameLogic| w.sweep_travel(&a, pos, Vec3::X * 50.);
     assert_eq!(sweep(&w).end, stop.end);
     w.objects.get_mut(&ObjectId(2)).unwrap().set_position(pos - Vec3::Y * 6.);
@@ -135,13 +135,13 @@ fn long_gun_stops_at_a_building_but_clears_a_low_wall() {
 #[test]
 fn parked_tank_cannot_swing_through_a_neighbor_but_can_reverse() {
     let mut w = GameLogic::new();
-    w.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    w.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
     let mut a = actor(1, KindOf::Vehicle, Vec3::new(100., 0., 100.));
-    a.locomotor.loco_appearance = LocomotorAppearance::Treads;
-    a.turret_ai.turret_enabled = true;
-    a.turret_ai.turret_angle_deg = 90.;
-    a.turret_runtime.gun = Some(crate::assets::models::Barrel {
+    a.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    a.turrets.turret_ai.turret_enabled = true;
+    a.turrets.turret_ai.turret_angle_deg = 90.;
+    a.turrets.turret_runtime.gun = Some(crate::assets::models::Barrel {
         art_angles: (0., 0.),
         pitches: true,
         pivot: Vec3::Z * 7.,
@@ -157,22 +157,22 @@ fn parked_tank_cannot_swing_through_a_neighbor_but_can_reverse() {
     w.objects.insert(id, a);
     w.objects.insert(b.id, b);
     assert!(!w.admit_turret_turn(id, (0., 0.)));
-    let yaw = w.objects[&id].turret_ai.turret_angle_deg;
+    let yaw = w.objects[&id].turrets.turret_ai.turret_angle_deg;
     assert!(yaw > 0. && yaw < 45.);
-    w.objects.get_mut(&id).unwrap().turret_ai.turret_angle_deg = 0.;
+    w.objects.get_mut(&id).unwrap().turrets.turret_ai.turret_angle_deg = 0.;
     assert!(w.admit_turret_turn(id, (yaw, 0.)));
 }
 
 fn parked_tanks(positions: &[(u32, f32, f32)]) -> GameLogic {
     let mut w = GameLogic::new();
-    w.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    w.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
     for &(id, x, yaw) in positions {
         let mut tank = actor(id, KindOf::Vehicle, Vec3::new(x, 0., 100.));
-        tank.locomotor.loco_appearance = LocomotorAppearance::Treads;
-        tank.turret_ai.turret_enabled = true;
-        tank.turret_ai.turret_angle_deg = yaw;
-        tank.turret_runtime.gun = Some(crate::assets::models::Barrel {
+        tank.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
+        tank.turrets.turret_ai.turret_enabled = true;
+        tank.turrets.turret_ai.turret_angle_deg = yaw;
+        tank.turrets.turret_runtime.gun = Some(crate::assets::models::Barrel {
             art_angles: (0., 0.), pitches: true,
             pivot: Vec3::Z * 7., hinge: Vec3::Z * 7.,
             center: Vec3::new(16., 0., 7.), half: Vec3::new(13., 0.7, 0.7),
@@ -206,9 +206,9 @@ fn enclosed_tanks_clear_their_guns_without_moving_through_walls() {
         }
     }
     for _ in 0..12 {
-        let before = w.objects[&ObjectId(1)].turret_ai.turret_angle_deg;
+        let before = w.objects[&ObjectId(1)].turrets.turret_ai.turret_angle_deg;
         w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
-        let ai = &w.objects[&ObjectId(1)].turret_ai;
+        let ai = &w.objects[&ObjectId(1)].turrets.turret_ai;
         assert!((ai.turret_angle_deg - before).abs() <= ai.turret_turn_rate_rad.to_degrees() + 0.001);
     }
     let a = &w.objects[&ObjectId(1)];
@@ -259,10 +259,10 @@ fn parked_barrels_recover_without_chassis_contact_and_stop_at_the_tip() {
     let resolve = |w: &mut GameLogic| {
         w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     };
-    w.objects.get_mut(&ObjectId(2)).unwrap().turret_ai.turret_pitch_deg = 45.;
+    w.objects.get_mut(&ObjectId(2)).unwrap().turrets.turret_ai.turret_pitch_deg = 45.;
     resolve(&mut w);
     assert!((gap(&w) - 57.6).abs() < 0.001);
-    w.objects.get_mut(&ObjectId(2)).unwrap().turret_ai.turret_pitch_deg = 0.;
+    w.objects.get_mut(&ObjectId(2)).unwrap().turrets.turret_ai.turret_pitch_deg = 0.;
     resolve(&mut w);
     assert!((gap(&w) - 58.).abs() < 0.001, "gap {}", gap(&w));
     resolve(&mut w);
@@ -283,25 +283,25 @@ fn parked_barrels_recover_without_chassis_contact_and_stop_at_the_tip() {
 #[test]
 fn tracked_gun_clearance_turns_with_turret_and_leaves_reverse_open() {
     let mut a = actor(1, KindOf::Vehicle, Vec3::ZERO);
-    a.locomotor.loco_appearance = LocomotorAppearance::Treads;
-    a.turret_ai.turret_enabled = true;
+    a.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    a.turrets.turret_ai.turret_enabled = true;
     let mut b = actor(2, KindOf::Vehicle, Vec3::X * 6.);
     let shape = |o: &Object| TrafficShape::new(Hull::of(o), o);
     let peer = shape(&b);
     let (t, _) = shape(&a).hit(peer, Vec3::X * 10.).unwrap();
     assert!((t - 0.03).abs() < 0.001);
     assert!(shape(&a).hit(peer, -Vec3::X).is_none());
-    b.locomotor.loco_appearance = LocomotorAppearance::Treads;
-    b.turret_ai.turret_enabled = true;
-    b.turret_ai.turret_angle_deg = 180.;
+    b.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    b.turrets.turret_ai.turret_enabled = true;
+    b.turrets.turret_ai.turret_angle_deg = 180.;
     b.set_position(Vec3::X * 8.);
     let (t, _) = shape(&a).hit(shape(&b), Vec3::X * 10.).unwrap();
     assert!((t - 0.06).abs() < 0.001);
-    a.turret_ai.turret_angle_deg = -90.;
+    a.turrets.turret_ai.turret_angle_deg = -90.;
     assert!(shape(&a).hit(peer, Vec3::X).is_none());
     let side = actor(3, KindOf::Vehicle, -Vec3::Z * 7.);
     assert!(shape(&a).hit(shape(&side), -Vec3::Z * 0.5).is_some());
-    a.turret_ai.turret_pitch_deg = 75.;
+    a.turrets.turret_ai.turret_pitch_deg = 75.;
     assert!(shape(&a).hit(shape(&side), -Vec3::Z * 0.5).is_none());
 }
 
@@ -309,11 +309,11 @@ fn tracked_gun_clearance_turns_with_turret_and_leaves_reverse_open() {
 fn tread_on_wreck_requires_motion_and_grounded_contact() {
     use super::super::contact_policy::tread_on_wreck;
     let mut driver = actor(1, KindOf::Vehicle, Vec3::ZERO);
-    driver.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    driver.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
     let mut wreck = actor(2, KindOf::Vehicle, Vec3::X);
     driver.movement.velocity = Vec3::X;
     assert!(!tread_on_wreck(&driver, &wreck));
-    wreck.health.current = 0.;
+    wreck.active_body_ledger.health.current = 0.;
     wreck.status.destroyed = true;
     assert!(tread_on_wreck(&driver, &wreck));
     driver.movement.velocity = Vec3::ZERO;
@@ -379,12 +379,12 @@ fn register_body(w: &mut GameLogic, obj: Object) {
 #[test]
 fn infantry_slides_off_a_vehicle_roof_and_resumes_falling() {
     let mut world = GameLogic::new();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
     let base = Vec3::new(100., 0., 100.);
     register_body(&mut world, actor(1, KindOf::Vehicle, base));
     let mut walker = actor(2, KindOf::Infantry, base + Vec3::Y * 12.);
-    walker.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
+    walker.motion.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
     for tick in 0..20 {
         let step = world.sweep_travel(&walker, walker.get_position() - Vec3::Y * 3., -Vec3::Y * 90.);
         if tick == 0 {
@@ -402,23 +402,23 @@ fn infantry_slides_off_a_vehicle_roof_and_resumes_falling() {
 #[test]
 fn wreck_blocks_light_traffic_and_intercepts_a_fast_crusher_once() {
     let mut world = GameLogic::new();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
     let mut wreck = actor(1, KindOf::Vehicle, Vec3::new(100., 0., 100.));
-    wreck.health.current = 0.;
+    wreck.active_body_ledger.health.current = 0.;
     wreck.set_status_no_collisions(true);
     register_body(&mut world, wreck);
     let mut car = actor(2, KindOf::Vehicle, Vec3::new(40., 0., 100.));
-    car.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+    car.motion.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
     let end = Vec3::new(170., 0., 100.);
     let step = |w: &GameLogic, o: &Object| w.sweep_travel(o, end, Vec3::X * 130.);
     assert!(step(&world, &car).blocked);
-    car.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    car.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
     let contact = step(&world, &car);
     assert!(!contact.blocked && (96.0..100.).contains(&contact.end.x));
     let shell = world.objects.get_mut(&ObjectId(1)).unwrap();
     super::super::contact_policy::flatten_wreck(shell);
-    assert!(shell.appearance.drawable_hidden && shell.front_crushed && shell.back_crushed);
+    assert!(shell.display.appearance.drawable_hidden && shell.active_body_ledger.front_crushed && shell.active_body_ledger.back_crushed);
     assert_eq!(step(&world, &car).end, end);
 }
 
@@ -439,12 +439,12 @@ fn slow_mixed_traffic_respects_floor_and_vehicle_priority() {
                     },
                     pos,
                 );
-                o.locomotor.loco_appearance = if walker {
+                o.motion.locomotor.loco_appearance = if walker {
                     LocomotorAppearance::LegsTwo
                 } else {
                     LocomotorAppearance::WheelsFour
                 };
-                o.pathfind_layer = layer as u8;
+                o.motion.pathfind_layer = layer as u8;
                 o
             };
             let mover = make(1, start, walking);
@@ -454,13 +454,13 @@ fn slow_mixed_traffic_respects_floor_and_vehicle_priority() {
             register_body(&mut world, parked);
             let step = |w: &GameLogic| w.sweep_travel(&mover, start + Vec3::X, Vec3::X);
             for rules in [MotionRules::Classic, MotionRules::Enhanced] {
-                world.motion_rules = rules;
-                world.objects.get_mut(&ObjectId(2)).unwrap().pathfind_layer = layer as u8;
+                world.rules.motion_rules = rules;
+                world.objects.get_mut(&ObjectId(2)).unwrap().motion.pathfind_layer = layer as u8;
                 // Classic only sweeps fast traffic. At walking speed the
                 // enhanced sweep makes the walker yield to the vehicle.
                 assert_eq!(step(&world).blocked, walking && rules.enhanced(),
                     "walking={walking}, layer={layer:?}, rules={rules:?}");
-                world.objects.get_mut(&ObjectId(2)).unwrap().pathfind_layer =
+                world.objects.get_mut(&ObjectId(2)).unwrap().motion.pathfind_layer =
                     PathfindLayerEnum::Bridge1 as u8;
                 assert!(!step(&world).blocked);
             }
@@ -497,9 +497,9 @@ fn enhanced_traffic_preserves_nonparticipant_slots() {
     let order = |world: &GameLogic| {
         TravelPass::traffic_order(world, &ids, |id| *id).copied().collect::<Vec<_>>()
     };
-    world.motion_rules = MotionRules::Classic;
+    world.rules.motion_rules = MotionRules::Classic;
     assert_eq!(order(&world), ids);
-    world.motion_rules = MotionRules::Enhanced;
+    world.rules.motion_rules = MotionRules::Enhanced;
     assert_eq!(order(&world), [4, 2, 3, 1].map(ObjectId));
 }
 
@@ -537,12 +537,12 @@ fn separated_or_controlled_flights_keep_course() {
     assert!(w.divert_flight(&jet, p + v, v).is_none());
     w.objects.get_mut(&ObjectId(1)).unwrap().set_velocity_per_tick(-v);
     assert!(w.divert_flight(&jet, p + v, v).is_some());
-    jet.jet_ai.landing_in_progress = true;
+    jet.aircraft.jet_ai.landing_in_progress = true;
     assert!(w.divert_flight(&jet, p + v, v).is_none());
-    jet.jet_ai.landing_in_progress = false;
-    jet.blocking.ignored_obstacle_id = Some(ObjectId(1));
+    jet.aircraft.jet_ai.landing_in_progress = false;
+    jet.motion.blocking.ignored_obstacle_id = Some(ObjectId(1));
     assert!(w.divert_flight(&jet, p + v, v).is_none());
-    jet.blocking.ignored_obstacle_id = None;
+    jet.motion.blocking.ignored_obstacle_id = None;
     jet.set_position(p + Vec3::Y * 12.);
     assert!(w.divert_flight(&jet, jet.get_position() + v, v).is_none());
 }
@@ -639,9 +639,9 @@ fn aircraft_crossing_an_entire_airframe_respects_altitude_and_exclusions() {
     } = cross(&plane);
     assert!((145.9..146.).contains(&p.x), "{p:?}");
     assert_eq!(v, Vec3::ZERO);
-    plane.blocking.ignored_obstacle_id = Some(ObjectId(1));
+    plane.motion.blocking.ignored_obstacle_id = Some(ObjectId(1));
     assert_eq!(cross(&plane), TravelStep::free(plane.get_position() + d, d));
-    plane.blocking.ignored_obstacle_id = None;
+    plane.motion.blocking.ignored_obstacle_id = None;
     plane.set_position(plane.get_position().with_y(61.));
     assert_eq!(cross(&plane), TravelStep::free(plane.get_position() + d, d));
 }
@@ -650,7 +650,7 @@ fn aircraft_crossing_an_entire_airframe_respects_altitude_and_exclusions() {
 fn grounded_gravity_preserves_landing_input_without_reserving_a_second_path() {
     use crate::game_logic::object::MotionContact;
     let mut world = GameLogic::new();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
     for (id, height, velocity, traces) in [
         (1, 0., -Vec3::Y * 0.15, 0),
@@ -660,11 +660,11 @@ fn grounded_gravity_preserves_landing_input_without_reserving_a_second_path() {
     ] {
         let at = Vec3::new(50. * id as f32, height, 100.);
         let mut unit = actor(id, KindOf::Vehicle, at);
-        unit.locomotor.loco_appearance = LocomotorAppearance::Treads;
-        unit.surface.ground_height = 0.;
-        unit.physics_motion.allow_to_fall = false;
+        unit.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
+        unit.motion.surface.ground_height = 0.;
+        unit.motion.physics_motion.allow_to_fall = false;
         unit.set_velocity_per_tick(velocity);
-        let expected = unit.motion_destination(world.frame);
+        let expected = unit.motion_destination(world.timing.frame);
         register_body(&mut world, unit);
         let mut pass = TravelPass::default();
         let proposal = world.swept_motion_start(ObjectId(id), 0., &mut pass);
@@ -677,12 +677,12 @@ fn grounded_gravity_preserves_landing_input_without_reserving_a_second_path() {
 fn rear_axle_can_turn_without_swinging_the_chassis_into_a_wall() {
     for blocked in [false, true] {
         let mut world = GameLogic::new();
-        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
         world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
         let from = Vec3::new(85., 12.5, 100.01);
         let mut car = actor(1, KindOf::Vehicle, from);
-        car.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
-        car.locomotor.turn_pivot_offset = -0.5;
+        car.motion.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+        car.motion.locomotor.turn_pivot_offset = -0.5;
         car.set_orientation(0.);
         let id = car.id;
         register_body(&mut world, car);
@@ -705,11 +705,11 @@ fn rear_axle_can_turn_without_swinging_the_chassis_into_a_wall() {
 #[test]
 fn deflection_off_a_rotated_wall_must_stay_on_open_ground() {
     let mut world = GameLogic::new();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
     let from = Vec3::new(85., 0., 100.1);
     let mut car = actor(1, KindOf::Vehicle, from);
-    car.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    car.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
     let mut wall = actor(2, KindOf::Structure, from + Vec3::new(5.6, 0., 2.8));
     wall.set_orientation(-std::f32::consts::FRAC_PI_4);
     register_body(&mut world, wall);
@@ -759,8 +759,8 @@ fn crossing_segments_respect_time_and_altitude_in_both_orders() {
                     ),
                 ];
                 if kind != peer {
-                    paths[0].0.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
-                    paths[1].0.locomotor.loco_appearance = LocomotorAppearance::Treads;
+                    paths[0].0.motion.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
+                    paths[1].0.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
                     for (actor, _) in &mut paths {
                         actor.owner_player_id = Some(1);
                     }
@@ -799,12 +799,12 @@ fn a_structure_stops_overrun_before_the_tree_behind_it() {
     let mut w = GameLogic::new();
     w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
     let mut vehicle = actor(1, KindOf::Vehicle, Vec3::new(30., 0., 100.));
-    vehicle.collision.crusher_level = 2;
+    vehicle.motion.collision.crusher_level = 2;
     let mut tree = actor(2, KindOf::Immobile, Vec3::new(130., 0., 100.));
-    tree.collapse.topple_data = Some(Default::default());
+    tree.display.collapse.topple_data = Some(Default::default());
     let mut wall = actor(3, KindOf::Structure, Vec3::new(90., 0., 100.));
     wall.team = Team::GLA;
-    wall.collision.crushable_level = 0;
+    wall.motion.collision.crushable_level = 0;
     for o in [tree, wall] {
         w.partition_manager.register_object_geometry(
             o.id.0,
@@ -830,7 +830,7 @@ fn opposing_ranks_take_opposite_sides_and_a_third_neighbor_cannot_lock_the_lane(
     let tank = |id, x, z, sign: f32| {
         let mut o = actor(id, KindOf::Vehicle, Vec3::new(x, 0., z));
         o.owner_player_id = Some(1);
-        o.locomotor.loco_appearance = LocomotorAppearance::Treads;
+        o.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
         o.movement.velocity = Vec3::X * (40. * sign);
         o
     };
@@ -854,17 +854,17 @@ fn opposing_ranks_take_opposite_sides_and_a_third_neighbor_cannot_lock_the_lane(
 #[test]
 fn fast_tread_cannot_skip_over_a_friendly_pedestrian() {
     let mut w = GameLogic::new();
-    w.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    w.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
     let mut tank = actor(1, KindOf::Vehicle, Vec3::new(30., 0., 100.));
     tank.owner_player_id = Some(1);
-    tank.locomotor.loco_appearance = LocomotorAppearance::Treads;
-    tank.collision.crusher_level = 3;
+    tank.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    tank.motion.collision.crusher_level = 3;
     let mut man = actor(2, KindOf::Infantry, Vec3::new(130., 0., 100.));
     man.owner_player_id = Some(1);
-    man.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
-    man.collision.crushable_level = 0;
-    man.collision.has_squish_collide = true;
+    man.motion.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
+    man.motion.collision.crushable_level = 0;
+    man.motion.collision.has_squish_collide = true;
     register_body(&mut w, man);
     let step = w.sweep_travel(&tank, Vec3::new(280., 0., 100.), Vec3::X * 250.);
     assert!(step.blocked && step.end.x <= 126.);
@@ -879,21 +879,21 @@ fn armor_right_of_way_is_directional_and_never_overrides_ownership() {
         (3, 2, true, false),
     ] {
         let mut w = GameLogic::new();
-        w.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        w.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
         w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
         let mut a = actor(1, KindOf::Vehicle, Vec3::new(30., 0., 100.));
-        a.locomotor.loco_appearance = LocomotorAppearance::Treads;
+        a.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
         a.owner_player_id = Some(1);
-        a.collision.crusher_level = driver;
-        a.collision.crushable_level = driver;
+        a.motion.collision.crusher_level = driver;
+        a.motion.collision.crushable_level = driver;
         a.movement.velocity = Vec3::X * 250.;
         let mut b = actor(2, KindOf::Vehicle, Vec3::new(130., 0., 100.));
-        b.locomotor.loco_appearance = LocomotorAppearance::Treads;
+        b.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
         b.owner_player_id = Some(if same_owner { 1 } else { 2 });
-        b.collision.crusher_level = parked;
-        b.collision.crushable_level = parked;
+        b.motion.collision.crusher_level = parked;
+        b.motion.collision.crushable_level = parked;
         // Bad content should never make a tank behave like a pedestrian.
-        b.collision.has_squish_collide = true;
+        b.motion.collision.has_squish_collide = true;
         assert_eq!(a.can_crush_or_squish(&b, false), crush);
         register_body(&mut w, b);
         let step = w.sweep_travel(&a, Vec3::new(280., 0., 100.), a.movement.velocity);
@@ -911,10 +911,10 @@ fn fast_vehicle_delivers_a_real_contact_before_it_passes_a_tree_or_infantry() {
     for tree in [false, true] {
         let mut w = GameLogic::new();
         // The original crush modules. Enhanced has run_over.rs instead.
-        w.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+        w.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
         w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
         let mut vehicle = actor(1, KindOf::Vehicle, Vec3::new(30., 0., 100.));
-        vehicle.collision.crusher_level = 2;
+        vehicle.motion.collision.crusher_level = 2;
         vehicle.movement.velocity = Vec3::X * 250.;
         let mut target = actor(
             2,
@@ -927,10 +927,10 @@ fn fast_vehicle_delivers_a_real_contact_before_it_passes_a_tree_or_infantry() {
         );
         target.team = Team::GLA;
         if tree {
-            target.collapse.topple_data = Some(Default::default());
+            target.display.collapse.topple_data = Some(Default::default());
         } else {
-            target.collision.crushable_level = 0;
-            target.collision.has_squish_collide = true;
+            target.motion.collision.crushable_level = 0;
+            target.motion.collision.has_squish_collide = true;
         }
         w.partition_manager.register_object_geometry(
             2,
@@ -950,7 +950,7 @@ fn fast_vehicle_delivers_a_real_contact_before_it_passes_a_tree_or_infantry() {
         assert!((126.0..130.).contains(&end.x), "{end:?}");
         let mover = w.objects.get_mut(&id).unwrap();
         assert_eq!(mover.movement.velocity.x, 250.);
-        assert!(!mover.blocking.is_blocked);
+        assert!(!mover.motion.blocking.is_blocked);
         mover.set_position(end);
         assert!(
             super::super::collide_dispatch::host_geom_collides(
@@ -961,7 +961,7 @@ fn fast_vehicle_delivers_a_real_contact_before_it_passes_a_tree_or_infantry() {
         );
         w.try_physics_collide(id, ObjectId(2), 2.).unwrap();
         if tree {
-            let fall = w.objects[&ObjectId(2)].collapse.topple_data.as_ref().unwrap();
+            let fall = w.objects[&ObjectId(2)].display.collapse.topple_data.as_ref().unwrap();
             assert!(!fall.is_able_to_be_toppled() && fall.dir_x > 0.);
         } else {
             w.try_physics_collide(ObjectId(2), id, 2.).unwrap();
@@ -1015,9 +1015,9 @@ fn flight_legs_only_exempt_their_own_pad() {
     for landing in [false, true] {
         for helicopter in [false, true] {
             let mut jet = actor(3, KindOf::Aircraft, start);
-            jet.navigation.allow_invalid_position = true;
+            jet.motion.navigation.allow_invalid_position = true;
             if helicopter {
-                w.airfields.helipad_motion.set_motion(
+                w.logistics.airfields.helipad_motion.set_motion(
                     jet.id,
                     generals_sim::helipad_motion::HelipadMotion::new(
                         ObjectId(1),
@@ -1027,10 +1027,10 @@ fn flight_legs_only_exempt_their_own_pad() {
                     ),
                 );
             } else {
-                w.airfields.helipad_motion.remove(jet.id);
-                jet.producer_id = Some(ObjectId(1));
-                jet.jet_ai.takeoff_in_progress = !landing;
-                jet.jet_ai.landing_in_progress = landing;
+                w.logistics.airfields.helipad_motion.remove(jet.id);
+                jet.work.producer_id = Some(ObjectId(1));
+                jet.aircraft.jet_ai.takeoff_in_progress = !landing;
+                jet.aircraft.jet_ai.landing_in_progress = landing;
             }
             let TravelStep {
                 end, velocity: v, ..
@@ -1058,7 +1058,7 @@ fn wall_slide_uses_the_rigid_solver_before_velocity_is_published() {
     let wall = grid.world_to_grid(Vec3::new(105., 0., 105.));
     grid.set_cell_obstacle(wall, false, false);
     let mut car = actor(3, KindOf::Vehicle, from);
-    car.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    car.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
     car.set_physical_velocity(-Vec3::Z * 12.);
     car.set_loose(Vec3::ONE).velocity = Vec3::new(240., 0., 30.);
     let (stop, along) = grid.ground_contact(&car, from, from + car.velocity_per_tick()).unwrap();
@@ -1073,7 +1073,7 @@ fn inertial_step_stops_at_a_grid_wall() {
     let grid = &mut w.pathfinding_system.grid;
     grid.set_cell_obstacle(grid.world_to_grid(Vec3::new(105., 0., 105.)), false, false);
     let mut car = actor(3, KindOf::Vehicle, Vec3::new(20., 0., 105.));
-    car.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    car.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
     car.set_velocity_per_tick(Vec3::X * 250.);
     let id = car.id;
     w.objects.insert(id, car);
@@ -1099,7 +1099,7 @@ fn crowded_sweep_keeps_the_wall_and_notices_a_new_arrival() {
     let at = Vec3::new(60., 0., 60.);
     for id in 1..=96 {
         let mut man = actor(id, KindOf::Infantry, at);
-        man.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
+        man.motion.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
         register_body(&mut w, man);
     }
     register_body(&mut w, actor(97, KindOf::Structure, at));
@@ -1118,7 +1118,7 @@ fn crowded_sweep_keeps_the_wall_and_notices_a_new_arrival() {
 #[test]
 fn a_single_wall_stops_every_driver_regardless_of_its_place_in_a_dense_cell() {
     let mut w = GameLogic::new();
-    w.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    w.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     let mut shroud = generals_sim::shroud::ShroudManager::new();
     shroud.init_shroud_grid_at_origin_with_cell_size([0., 0.], 160., 160., 40.).unwrap();
     w.partition_manager.configure_grid_from_shroud(&shroud);
@@ -1130,7 +1130,7 @@ fn a_single_wall_stops_every_driver_regardless_of_its_place_in_a_dense_cell() {
     let mut pass = TravelPass::default();
     for id in 200..210 {
         let mut driver = actor(id, KindOf::Vehicle, start);
-        driver.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+        driver.motion.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
         let step = pass.advance(&w, &driver, start + Vec3::X, Vec3::X * 30.);
         assert!(step.blocked && (50.4..=50.5).contains(&step.end.x), "driver {id}: {:?}", step.end);
     }
@@ -1187,10 +1187,10 @@ fn crowded_cell_bounds_keep_every_exact_contact() {
 #[test]
 fn an_infantry_sweep_fits_between_parked_tanks_but_still_hits_their_sides() {
     let mut world = GameLogic::new();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
     let mut walker = actor(1, KindOf::Infantry, Vec3::new(80., 0., 100.));
-    walker.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
+    walker.motion.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
     walker.owner_player_id = Some(1);
     let mut shape = *walker.geometry_info();
     shape.geom_type = crate::game_logic::HostGeometryType::Cylinder;
@@ -1202,7 +1202,7 @@ fn an_infantry_sweep_fits_between_parked_tanks_but_still_hits_their_sides() {
     assert_eq!(Hull::of(&walker).half.x, 7., "the targeting volume is unchanged");
     for (id, z) in [(2, 93.), (3, 107.)] {
         let mut tank = actor(id, KindOf::Vehicle, Vec3::new(100., 0., z));
-        tank.locomotor.loco_appearance = LocomotorAppearance::Treads;
+        tank.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
         tank.owner_player_id = Some(1);
         register_body(&mut world, tank);
     }
@@ -1219,23 +1219,23 @@ fn an_infantry_sweep_fits_between_parked_tanks_but_still_hits_their_sides() {
 fn formation_orders_do_not_make_friendly_hulls_permeable() {
     use generals_sim::object::group_movement::MASS_ORDER;
     let mut world = GameLogic::new();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
     let start = Vec3::new(100., 0., 100.);
     let end = start + Vec3::X * 100.;
     let mut mover = actor(1, KindOf::Vehicle, start);
-    mover.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    mover.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
     mover.owner_player_id = Some(1);
     mover.set_ai_state(AIState::Moving, 0, &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
-    mover.navigation.requested_destination = Some(end);
+    mover.motion.navigation.requested_destination = Some(end);
     let mut parked = actor(2, KindOf::Vehicle, start + Vec3::X * 4.5);
-    parked.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    parked.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
     parked.owner_player_id = mover.owner_player_id;
     register_body(&mut world, parked);
     let sweep = |w: &GameLogic| w.sweep_travel(&mover, start + Vec3::X, Vec3::X * 30.);
     let normal = sweep(&world);
     assert!(normal.blocked && normal.end.x <= 100.5);
-    world.field_operations.fieldcraft.room.assign((1..1 + MASS_ORDER as u32).map(|id| {
+    world.logistics.field_operations.fieldcraft.room.assign((1..1 + MASS_ORDER as u32).map(|id| {
         (ObjectId(id), glam::Vec2::new(if id == 2 {104.5} else {end.x}, start.z))
     }));
     assert_eq!(sweep(&world), normal);

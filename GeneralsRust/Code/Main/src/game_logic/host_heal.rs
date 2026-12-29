@@ -446,10 +446,10 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                if !obj.is_alive() || obj.occupants.is_empty() {
+                if !obj.is_alive() || obj.transit.occupants.is_empty() {
                     return None;
                 }
-                let percent = transport_health_regen_percent(&obj.template_name);
+                let percent = transport_health_regen_percent(&obj.identity.template_name);
                 if percent == 0.0 {
                     return None;
                 }
@@ -463,14 +463,14 @@ impl GameLogic {
                         self.objects.get(&rider_id).map(|rider| {
                             (
                                 rider_id,
-                                std::sync::Arc::downgrade(&rider.visual_draw_identity_token),
+                                std::sync::Arc::downgrade(&rider.display.visual_draw_identity_token),
                             )
                         })
                     })
                     .collect();
                 Some((
                     *id,
-                    std::sync::Arc::downgrade(&obj.visual_draw_identity_token),
+                    std::sync::Arc::downgrade(&obj.display.visual_draw_identity_token),
                     riders,
                     percent,
                 ))
@@ -483,7 +483,7 @@ impl GameLogic {
                     break;
                 };
                 if !carrier_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &carrier.visual_draw_identity_token,
+                    &carrier.display.visual_draw_identity_token,
                 )) {
                     break;
                 }
@@ -494,15 +494,15 @@ impl GameLogic {
                     continue;
                 };
                 if !rider_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &rider.visual_draw_identity_token,
+                    &rider.display.visual_draw_identity_token,
                 )) {
                     continue;
                 }
                 if !rider.is_alive() {
                     continue;
                 }
-                let max_health = rider.health.maximum.max(rider.max_health);
-                if rider.health.current + 0.01 >= max_health {
+                let max_health = rider.active_body_ledger.health.maximum.max(rider.active_body_ledger.max_health);
+                if rider.active_body_ledger.health.current + 0.01 >= max_health {
                     continue;
                 }
                 let regen = transport_embarked_heal_amount(max_health, percent, dt);
@@ -547,7 +547,7 @@ mod tests {
             .create_object_for_player("TransportRider", 1, Vec3::ZERO)
             .unwrap();
         assert!(world.host_object_mut(carrier).unwrap().add_occupant(rider));
-        world.host_object_mut(rider).unwrap().contained_by = Some(carrier);
+        world.host_object_mut(rider).unwrap().transit.contained_by = Some(carrier);
         world
             .host_object_mut(rider)
             .unwrap()
@@ -562,19 +562,19 @@ mod tests {
         let (mut receiving, carrier, rider) = transport_heal_world();
         let (peer, peer_carrier, peer_rider) = transport_heal_world();
         assert_eq!((carrier, rider), (peer_carrier, peer_rider));
-        receiving.frame = 41;
+        receiving.timing.frame = 41;
         receiving.update_transport_health_regen(1.0).unwrap();
 
         let healed = receiving.host_object(rider).unwrap();
-        assert!((healed.health.current - 45.0).abs() < 0.01);
-        assert_eq!(healed.last_damage_info_type, Some(DamageType::Healing));
-        assert_eq!(healed.damage.last_damage_source, Some(carrier));
-        assert_eq!(healed.last_healing_timestamp, Some(41));
+        assert!((healed.active_body_ledger.health.current - 45.0).abs() < 0.01);
+        assert_eq!(healed.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
+        assert_eq!(healed.condition.damage.last_damage_source, Some(carrier));
+        assert_eq!(healed.active_body_ledger.last_healing_timestamp, Some(41));
         let foreign = peer.host_object(peer_rider).unwrap();
-        assert_eq!(foreign.health.current, 20.0);
-        assert_eq!(foreign.last_damage_info_type, None);
-        assert_eq!(foreign.damage.last_damage_source, None);
-        assert_eq!(foreign.last_healing_timestamp, None);
+        assert_eq!(foreign.active_body_ledger.health.current, 20.0);
+        assert_eq!(foreign.active_body_ledger.last_damage_info_type, None);
+        assert_eq!(foreign.condition.damage.last_damage_source, None);
+        assert_eq!(foreign.active_body_ledger.last_healing_timestamp, None);
     }
 
     #[test]

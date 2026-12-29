@@ -39,7 +39,7 @@ fn retail_maps_advance_and_publish_objects() {
                     .host_objects()
                     .lookup_registered(&row.id)
                     .expect("published retail actor");
-                assert_eq!(row.template_name, object.template_name);
+                assert_eq!(row.template_name, object.identity.template_name);
             }
         }
     }

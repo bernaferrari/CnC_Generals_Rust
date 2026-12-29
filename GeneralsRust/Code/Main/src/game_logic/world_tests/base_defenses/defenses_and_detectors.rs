@@ -89,7 +89,7 @@ End
         None,
     );
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleSentryDrone".to_string(), template);
     game_logic
         .admit_receiving_module_content(
@@ -172,7 +172,7 @@ fn sentry_drone_detect_and_auto_fire() {
     game_logic
         .host_object_mut(producer_id)
         .expect("producer object")
-        .production.power_consumed = 0;
+        .work.production.power_consumed = 0;
 
     let sentry_id = game_logic
         .create_object(
@@ -183,32 +183,32 @@ fn sentry_drone_detect_and_auto_fire() {
         .expect("sentry");
     {
         let s = game_logic.host_object(sentry_id).expect("sentry");
-        assert!(is_sentry_drone_template(&s.template_name));
+        assert!(is_sentry_drone_template(&s.identity.template_name));
         assert!(
-            s.detector.enabled,
+            s.sensors.detector.enabled,
             "sentry must spawn as stealth detector residual"
         );
         assert!(
-            (s.detector.range - SENTRY_DETECTION_RANGE).abs() < 0.1,
+            (s.sensors.detector.range - SENTRY_DETECTION_RANGE).abs() < 0.1,
             "sentry detection range residual 225, got {}",
-            s.detector.range
+            s.sensors.detector.range
         );
         assert!(
             !s.status.stealthed,
             "sentry ctor waits StealthDelay before first cloak"
         );
         assert_eq!(
-            s.stealth_update.allowed_frame,
+            s.sensors.stealth_update.allowed_frame,
             crate::game_logic::host_sentry_drone::SENTRY_STEALTH_DELAY_FRAMES
         );
 
-        assert!(s.concealment.innate_stealth, "sentry InnateStealth Yes");
+        assert!(s.sensors.concealment.innate_stealth, "sentry InnateStealth Yes");
         assert_eq!(
             s.stealth_update_data().map(|d| d.stealth_delay_frames),
             Some(crate::game_logic::host_sentry_drone::SENTRY_STEALTH_DELAY_FRAMES)
         );
         assert!(
-            s.weapon.is_none(),
+            s.armament.weapon.is_none(),
             "pre-upgrade sentry must lack gun residual"
         );
     }
@@ -219,12 +219,12 @@ fn sentry_drone_detect_and_auto_fire() {
         .create_object("FixtureStealthVictim", Team::GLA, Vec3::new(50.0, 0.0, 0.0))
         .expect("stealthed enemy");
     {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         let e = game_logic.host_object_mut(stealth_id).unwrap();
         e.apply_grant_stealth(frame);
         e.set_status_detected(false);
-        e.health.current = 10_000.0;
-        e.health.maximum = 10_000.0;
+        e.active_body_ledger.health.current = 10_000.0;
+        e.active_body_ledger.health.maximum = 10_000.0;
     }
 
     run_detector_first_scan(&mut game_logic, sentry_id);
@@ -242,7 +242,7 @@ fn sentry_drone_detect_and_auto_fire() {
     );
 
     // Without gun: no auto-fire residual.
-    game_logic.frame = 2;
+    game_logic.timing.frame = 2;
     let _ = game_logic.update_combat(&[sentry_id, stealth_id], LOGIC_FRAME_TIMESTEP);
     assert!(
         game_logic.sentry_drone_auto_fires() == 0,
@@ -284,7 +284,7 @@ fn sentry_drone_detect_and_auto_fire() {
     }
     let queued_progress = game_logic
         .host_object(producer_id)
-        .and_then(|producer| producer.building_data.as_ref())
+        .and_then(|producer| producer.work.building_data.as_ref())
         .and_then(|building| building.production_queue.first())
         .map(|item| (item.progress, item.total_time));
     assert!(
@@ -296,7 +296,7 @@ fn sentry_drone_detect_and_auto_fire() {
         game_logic
             .host_object(producer_id)
             .and_then(|producer| producer.owner_player_id),
-        game_logic.frame,
+        game_logic.timing.frame,
         game_logic
             .get_player(0)
             .map(|player| (player.power_produced, player.power_consumed)),
@@ -309,10 +309,10 @@ fn sentry_drone_detect_and_auto_fire() {
             "sentry must receive gun upgrade tag"
         );
         assert!(
-            s.weapon.is_some(),
+            s.armament.weapon.is_some(),
             "sentry must equip SentryDroneGun after upgrade"
         );
-        let w = s.weapon.as_ref().unwrap();
+        let w = s.armament.weapon.as_ref().unwrap();
         assert!(
             (w.damage - 8.0).abs() < 0.1,
             "SentryDroneGun damage residual 8, got {}",
@@ -342,10 +342,10 @@ fn sentry_drone_detect_and_auto_fire() {
             "late sentry must inherit completed PLAYER_UPGRADE tag"
         );
         assert!(
-            s.weapon.is_some(),
+            s.armament.weapon.is_some(),
             "sentry built after research must spawn with SentryDroneGun"
         );
-        let w = s.weapon.as_ref().unwrap();
+        let w = s.armament.weapon.as_ref().unwrap();
         assert!(
             (w.damage - 8.0).abs() < 0.1,
             "late SentryDroneGun damage residual 8, got {}",
@@ -367,8 +367,8 @@ fn sentry_drone_detect_and_auto_fire() {
         let e = game_logic.host_object_mut(stealth_id).unwrap();
         e.set_status_stealthed(false);
         e.set_status_detected(true);
-        e.health.current = 10_000.0;
-        e.health.maximum = 10_000.0;
+        e.active_body_ledger.health.current = 10_000.0;
+        e.active_body_ledger.health.maximum = 10_000.0;
     } else {
         let (e, fixture_partition_e) = game_logic
             .host_object_and_partition_mut(stealth_id)
@@ -381,7 +381,7 @@ fn sentry_drone_detect_and_auto_fire() {
             fixture_partition_e,
         );
     }
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         let s = game_logic.host_object_mut(sentry_id).unwrap();
         s.set_ai_state(
@@ -389,9 +389,9 @@ fn sentry_drone_detect_and_auto_fire() {
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        s.target = None;
-        s.target_location = None;
-        if let Some(w) = s.weapon.as_mut() {
+        s.targeting.target = None;
+        s.targeting.target_location = None;
+        if let Some(w) = s.armament.weapon.as_mut() {
             w.last_fire_time = -100.0;
             w.reload_time = 0.1;
         }
@@ -399,7 +399,7 @@ fn sentry_drone_detect_and_auto_fire() {
 
     let enemy_hp_before = game_logic
         .host_object(stealth_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     game_logic.feedback.health_events.clear_damage();
 
@@ -409,7 +409,7 @@ fn sentry_drone_detect_and_auto_fire() {
     assert!(
         game_logic
             .host_object(sentry_id)
-            .is_some_and(|s| s.target == Some(stealth_id)),
+            .is_some_and(|s| s.targeting.target == Some(stealth_id)),
         "in-range auto acquisition must retain its pending target while unpacking"
     );
     assert!(
@@ -424,7 +424,7 @@ fn sentry_drone_detect_and_auto_fire() {
     );
     let enemy_hp_packed = game_logic
         .host_object(stealth_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         (enemy_hp_packed - enemy_hp_before).abs() < f32::EPSILON,
@@ -436,7 +436,7 @@ fn sentry_drone_detect_and_auto_fire() {
     game_logic.tick_deploy_style_updates();
     let _ = game_logic.update_combat(&[sentry_id, stealth_id], LOGIC_FRAME_TIMESTEP);
     assert_eq!(
-        game_logic.host_object(stealth_id).unwrap().health.current,
+        game_logic.host_object(stealth_id).unwrap().active_body_ledger.health.current,
         enemy_hp_before,
         "no auto shot before the final unpack frame"
     );
@@ -454,7 +454,7 @@ fn sentry_drone_detect_and_auto_fire() {
     }
     let enemy_hp_after = game_logic
         .host_object(stealth_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     let logged = game_logic.feedback.health_events.drain_damage();
     let log_hit = logged
@@ -492,16 +492,16 @@ fn sentry_drone_uncloaks_while_moving_and_recloaks_after_fire_delay() {
             !s.status.stealthed,
             "sentry ctor is visible until StealthDelay"
         );
-        assert!(s.concealment.innate_stealth);
+        assert!(s.sensors.concealment.innate_stealth);
         assert_eq!(
             s.stealth_update_data().map(|d| d.stealth_delay_frames),
             Some(SENTRY_STEALTH_DELAY_FRAMES)
         );
-        assert_eq!(s.stealth_update.allowed_frame, SENTRY_STEALTH_DELAY_FRAMES);
+        assert_eq!(s.sensors.stealth_update.allowed_frame, SENTRY_STEALTH_DELAY_FRAMES);
     }
 
     // MOVING forbids stealth.
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         let s = game_logic.host_object_mut(sentry_id).unwrap();
         s.set_ai_state(
@@ -513,7 +513,7 @@ fn sentry_drone_uncloaks_while_moving_and_recloaks_after_fire_delay() {
         // C++ MOVING is PhysicsBehavior velocity (StealthUpdate.cpp:390-392).
         s.movement.velocity = Vec3::new(10.0, 0.0, 0.0);
     }
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         !game_logic.host_object(sentry_id).unwrap().status.stealthed,
@@ -521,7 +521,7 @@ fn sentry_drone_uncloaks_while_moving_and_recloaks_after_fire_delay() {
     );
 
     // Stop: stay visible until StealthDelay elapses.
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         let s = game_logic.host_object_mut(sentry_id).unwrap();
         s.set_ai_state(
@@ -533,7 +533,7 @@ fn sentry_drone_uncloaks_while_moving_and_recloaks_after_fire_delay() {
         s.movement.velocity = Vec3::ZERO;
         s.set_status_attacking(false);
     }
-    game_logic.frame = 2;
+    game_logic.timing.frame = 2;
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         !game_logic.host_object(sentry_id).unwrap().status.stealthed,
@@ -542,10 +542,10 @@ fn sentry_drone_uncloaks_while_moving_and_recloaks_after_fire_delay() {
     let allowed = game_logic
         .host_object(sentry_id)
         .unwrap()
-        .stealth_update.allowed_frame;
+        .sensors.stealth_update.allowed_frame;
     assert!(allowed > 2, "StealthDelay must schedule re-cloak");
 
-    game_logic.frame = allowed;
+    game_logic.timing.frame = allowed;
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         game_logic.host_object(sentry_id).unwrap().status.stealthed,
@@ -557,27 +557,27 @@ fn sentry_drone_uncloaks_while_moving_and_recloaks_after_fire_delay() {
     // getLastShotFiringFrame, so the sentry must carry its gun
     // (retail: Upgrade_AmericaSentryDroneGun) with a recent per-weapon
     // last_fire_frame — a bare object-level field has no firing weapon.
-    let fire_frame = game_logic.frame.saturating_add(1);
+    let fire_frame = game_logic.timing.frame.saturating_add(1);
     {
         let s = game_logic.host_object_mut(sentry_id).unwrap();
-        s.weapon = Some(crate::game_logic::Weapon {
+        s.armament.weapon = Some(crate::game_logic::Weapon {
             damage: 8.0,
             range: 150.0,
             can_target_ground: true,
             ..Default::default()
         });
         s.set_status_firing_weapon(true);
-        s.firing.last_fire_slot = 0;
-        s.weapon.as_mut().unwrap().last_fire_frame = fire_frame;
+        s.armament.firing.last_fire_slot = 0;
+        s.armament.weapon.as_mut().unwrap().last_fire_frame = fire_frame;
     }
 
-    game_logic.frame = allowed.saturating_add(1);
+    game_logic.timing.frame = allowed.saturating_add(1);
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         !game_logic.host_object(sentry_id).unwrap().status.stealthed,
         "sentry must uncloak while firing"
     );
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         let s = game_logic.host_object_mut(sentry_id).unwrap();
         s.set_ai_state(
@@ -589,8 +589,8 @@ fn sentry_drone_uncloaks_while_moving_and_recloaks_after_fire_delay() {
         s.set_status_firing_weapon(false);
     }
 
-    let after_fire = game_logic.frame.saturating_add(1);
-    game_logic.frame = after_fire;
+    let after_fire = game_logic.timing.frame.saturating_add(1);
+    game_logic.timing.frame = after_fire;
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         !game_logic.host_object(sentry_id).unwrap().status.stealthed,
@@ -599,8 +599,8 @@ fn sentry_drone_uncloaks_while_moving_and_recloaks_after_fire_delay() {
     let allowed_after_fire = game_logic
         .host_object(sentry_id)
         .unwrap()
-        .stealth_update.allowed_frame;
-    game_logic.frame = allowed_after_fire;
+        .sensors.stealth_update.allowed_frame;
+    game_logic.timing.frame = allowed_after_fire;
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         game_logic.host_object(sentry_id).unwrap().status.stealthed,
@@ -619,12 +619,12 @@ fn sentry_drone_skips_non_sentry_units() {
     let tank_id = game_logic
         .create_object("TestTank", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("tank");
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         let t = game_logic.host_object_mut(tank_id).unwrap();
-        t.detector.enabled = true;
-        t.detector.range = 225.0;
-        if let Some(w) = t.weapon.as_mut() {
+        t.sensors.detector.enabled = true;
+        t.sensors.detector.range = 225.0;
+        if let Some(w) = t.armament.weapon.as_mut() {
             w.last_fire_time = -10.0;
             w.reload_time = 0.1;
             w.range = 150.0;
@@ -634,7 +634,7 @@ fn sentry_drone_skips_non_sentry_units() {
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        t.target = None;
+        t.targeting.target = None;
     }
     let enemy_id = game_logic
         .create_object("TestInfantry", Team::GLA, Vec3::new(40.0, 0.0, 0.0))
@@ -642,7 +642,7 @@ fn sentry_drone_skips_non_sentry_units() {
 
     {
         let t = game_logic.host_object(tank_id).unwrap();
-        assert!(!is_sentry_drone_template(&t.template_name));
+        assert!(!is_sentry_drone_template(&t.identity.template_name));
     }
 
     game_logic.set_current_frame(10);
@@ -702,7 +702,7 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
         .add_kind_of(KindOf::Attackable)
         .set_health(200.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".to_string(), humvee_tpl);
 
     let master_id = game_logic
@@ -721,8 +721,8 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
         .expect("scout attach");
     {
         let s = game_logic.host_object(scout_id).expect("scout");
-        assert!(is_scout_drone_template(&s.template_name));
-        assert!(s.detector.enabled, "scout must spawn as detector residual");
+        assert!(is_scout_drone_template(&s.identity.template_name));
+        assert!(s.sensors.detector.enabled, "scout must spawn as detector residual");
         assert!(
             // Retail Scout authors DetectionRate only; DetectionRange 0 falls
             // back to vision range (StealthDetectorUpdate.cpp / Object.cpp).
@@ -730,7 +730,7 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
             "scout detection range residual 150, got {}",
             s.effective_detection_range()
         );
-        assert!(s.weapon.is_none(), "scout sensor drone has no gun residual");
+        assert!(s.armament.weapon.is_none(), "scout sensor drone has no gun residual");
     }
     {
         let m = game_logic.host_object(master_id).unwrap();
@@ -746,7 +746,7 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
         .create_object("TestInfantry", Team::GLA, Vec3::new(30.0, 0.0, 0.0))
         .expect("stealthed");
     {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         let e = game_logic.host_object_mut(stealth_id).unwrap();
         e.apply_grant_stealth(frame);
         e.set_status_detected(false);
@@ -773,9 +773,9 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
         .expect("hellfire attach");
     {
         let h = game_logic.host_object(hf_id).expect("hellfire");
-        assert!(is_hellfire_drone_template(&h.template_name));
-        assert!(h.weapon.is_some(), "hellfire must equip missile residual");
-        let w = h.weapon.as_ref().unwrap();
+        assert!(is_hellfire_drone_template(&h.identity.template_name));
+        assert!(h.armament.weapon.is_some(), "hellfire must equip missile residual");
+        let w = h.armament.weapon.as_ref().unwrap();
         assert!(
             (w.damage - 40.0).abs() < 0.1,
             "hellfire dmg 40, got {}",
@@ -819,7 +819,7 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
 
     // Hellfire auto-fire residual damages the nearby Vehicle. The separate
     // hellfire_scatter_misses_infantry_residual case retains scatter coverage.
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         let (h, fixture_partition_h) = game_logic.host_object_and_partition_mut(hf_id).unwrap();
         h.set_ai_state(
@@ -827,25 +827,25 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        h.target = None;
-        h.target_location = None;
+        h.targeting.target = None;
+        h.targeting.target_location = None;
         h.set_position_with_partition_owner(
             Vec3::new(0.0, 0.0, 0.0),
             0,
             &mut Default::default(),
             fixture_partition_h,
         );
-        if let Some(w) = h.weapon.as_mut() {
+        if let Some(w) = h.armament.weapon.as_mut() {
             w.last_fire_time = -100.0;
             w.reload_time = 0.1;
         }
     }
     let enemy_hp_before = game_logic
         .host_object(damage_target_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     game_logic.set_current_frame(40);
-    assert_eq!(game_logic.host_object(hf_id).unwrap().vision.vision_range, 100.0);
+    assert_eq!(game_logic.host_object(hf_id).unwrap().sensors.vision.vision_range, 100.0);
     assert!(
         game_logic.adjusted_vision_range_for_mood(hf_id) > 100.0,
         "actual supplied AIData must enable idle search radius"
@@ -858,14 +858,14 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
     );
     let _ = game_logic.try_mood_auto_acquire(hf_id);
     assert_eq!(
-        game_logic.host_object(hf_id).unwrap().target,
+        game_logic.host_object(hf_id).unwrap().targeting.target,
         Some(damage_target_id),
         "actual mood scan must select the Vehicle"
     );
-    game_logic.frame = 41;
+    game_logic.timing.frame = 41;
     game_logic.update_combat(&[hf_id, damage_target_id], LOGIC_FRAME_TIMESTEP).unwrap();
     crate::game_logic::combat::drain_pending_projectiles(
-        &mut game_logic.combat_system,
+        &mut game_logic.weapons.combat_system,
         game_logic.objects.read(),
         41,
         &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
@@ -878,14 +878,14 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
         game_logic
             .host_object(damage_target_id)
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current,
         enemy_hp_before,
         "named Hellfire missile launch must not immediately hit the Vehicle"
     );
     assert!(
         game_logic
-            .combat_system
+            .weapons.combat_system
             .projectiles_snapshot()
             .iter()
             .any(|projectile| {
@@ -894,7 +894,7 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
         "accepted authored Hellfire creates its actual physical projectile"
     );
     let launched = game_logic
-        .combat_system
+        .weapons.combat_system
         .projectiles_snapshot()
         .into_iter()
         .find(|p| p.shooter_id == hf_id)
@@ -919,7 +919,7 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
     );
     let mut flight_trace = Vec::new();
     flight_trace.push((
-        game_logic.frame,
+        game_logic.timing.frame,
         vec![(
             launched.position,
             launched.target_position,
@@ -941,9 +941,9 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
         game_logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
         if step < 8 || step == 119 {
             flight_trace.push((
-                game_logic.frame,
+                game_logic.timing.frame,
                 game_logic
-                    .combat_system
+                    .weapons.combat_system
                     .projectiles_snapshot()
                     .into_iter()
                     .filter(|p| p.shooter_id == hf_id)
@@ -964,7 +964,7 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
         if game_logic
             .host_object(damage_target_id)
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current
             < enemy_hp_before
         {
@@ -974,7 +974,7 @@ fn scout_and_hellfire_drone_attach_detect_and_fire() {
     let enemy_hp_after = game_logic
         .host_object(damage_target_id)
         .unwrap()
-        .health
+        .active_body_ledger.health
         .current;
     assert!(
         enemy_hp_after < enemy_hp_before,
@@ -1026,7 +1026,7 @@ fn hellfire_scatter_misses_infantry_residual() {
         .add_kind_of(KindOf::Attackable)
         .set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".to_string(), humvee_tpl);
 
     let master = logic
@@ -1041,15 +1041,15 @@ fn hellfire_scatter_misses_infantry_residual() {
     if let Some(o) = logic.objects.get_mut(&inf) {
         o.set_selection_radius(0.5);
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(h) = logic.objects.get_mut(&hf) {
         h.set_ai_state(
             AIState::Idle,
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        h.target = None;
-        if let Some(w) = h.weapon.as_mut() {
+        h.targeting.target = None;
+        if let Some(w) = h.armament.weapon.as_mut() {
             w.last_fire_time = -100.0;
             w.reload_time = 0.1;
         }
@@ -1066,16 +1066,16 @@ fn hellfire_scatter_misses_infantry_residual() {
         let _ = logic.try_mood_auto_acquire(hf);
         if f == 0 {
             assert_eq!(
-                logic.host_object(hf).unwrap().target,
+                logic.host_object(hf).unwrap().targeting.target,
                 Some(inf),
                 "actual idle mood scan must select Infantry"
             );
         }
         logic.update_combat(&[hf, inf], LOGIC_FRAME_TIMESTEP).unwrap();
         crate::game_logic::combat::drain_pending_projectiles(
-            &mut logic.combat_system,
+            &mut logic.weapons.combat_system,
             logic.objects.read(),
-            logic.frame,
+            logic.timing.frame,
             &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
         );
     }
@@ -1086,29 +1086,29 @@ fn hellfire_scatter_misses_infantry_residual() {
         .create_object("TestTank", Team::GLA, glam::Vec3::new(35.0, 0.0, 0.0))
         .expect("tank");
     if let Some(h) = logic.objects.get_mut(&hf) {
-        if let Some(w) = h.weapon.as_mut() {
+        if let Some(w) = h.armament.weapon.as_mut() {
             w.last_fire_time = -100.0;
         }
     }
     // Remove infantry so acquire prefers tank.
     let _ = logic.mark_object_for_destruction(inf, None);
     logic.process_destroy_list();
-    let hp_before = logic.host_object(tank).unwrap().health.current;
+    let hp_before = logic.host_object(tank).unwrap().active_body_ledger.health.current;
     for f in 100..160u64 {
         logic.set_current_frame(f);
         let _ = logic.try_mood_auto_acquire(hf);
         let _ = logic.update_combat(&[hf, tank], LOGIC_FRAME_TIMESTEP);
         logic.update_combat(&[hf], 0.0).unwrap();
         crate::game_logic::combat::drain_pending_projectiles(
-            &mut logic.combat_system,
+            &mut logic.weapons.combat_system,
             logic.objects.read(),
-            logic.frame,
+            logic.timing.frame,
             &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
         );
     }
     let hp_after = logic
         .host_object(tank)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         hp_after < hp_before || logic.observations.combat.hellfire_drone_auto_fires > 0,

@@ -37,7 +37,7 @@ impl GameLogic {
         let grants: Vec<_> = obj
             .thing()
             .template
-            .grant_upgrade_creates
+            .upgrades.grant_upgrade_creates
             .iter()
             .filter(|grant| grant.exempt_under_construction)
             .cloned()
@@ -88,8 +88,8 @@ impl GameLogic {
         let Some(object) = self.objects.get(&object_id) else {
             return Ok(());
         };
-        let birth = std::sync::Arc::downgrade(&object.visual_draw_identity_token);
-        let grants = object.thing().template.grant_upgrade_creates.clone();
+        let birth = std::sync::Arc::downgrade(&object.display.visual_draw_identity_token);
+        let grants = object.thing().template.upgrades.grant_upgrade_creates.clone();
         self.apply_preorder_create(object_id);
         self.apply_grant_upgrade_creates_with_interpreter_and_effects(
             object_id,
@@ -108,12 +108,12 @@ impl GameLogic {
         if let Some(obj) = self.objects.get_mut(&object_id) {
             if obj.is_tunnel_network_style_container() {
                 let player_id = obj.tunnel_system_key();
-                self.infrastructure.tunnel_network.on_tunnel_created(player_id, object_id);
+                self.economy.infrastructure.tunnel_network.on_tunnel_created(player_id, object_id);
             }
-            if obj.is_cave_style_container() && obj.passengers.cave_needs_build_complete {
-                let idx = obj.passengers.cave_index;
-                obj.passengers.cave_needs_build_complete = false;
-                self.infrastructure.cave_system.register_cave(object_id, idx);
+            if obj.is_cave_style_container() && obj.transit.passengers.cave_needs_build_complete {
+                let idx = obj.transit.passengers.cave_index;
+                obj.transit.passengers.cave_needs_build_complete = false;
+                self.economy.infrastructure.cave_system.register_cave(object_id, idx);
             }
         }
 
@@ -126,13 +126,13 @@ impl GameLogic {
             return;
         };
         if !crate::game_logic::host_preorder_create::is_preorder_create_module(
-            obj.thing().template.has_preorder_create,
+            obj.thing().template.modules.has_preorder_create,
         ) {
             return;
         }
         let did_preorder = self
             .player_owner_for_host_object(obj)
-            .and_then(|id| self.players.get(&id).map(|p| p.did_preorder))
+            .and_then(|id| self.roster.players.get(&id).map(|p| p.did_preorder))
             .unwrap_or(false);
         if let Some(o) = self.objects.get_mut(&object_id) {
             o.model_condition_bits =
@@ -143,9 +143,9 @@ impl GameLogic {
             o.refresh_model_condition_bits();
         }
         if did_preorder {
-            self.behavior_modules.preorder_create_reg.record_set();
+            self.behavior.behavior_modules.preorder_create_reg.record_set();
         } else {
-            self.behavior_modules.preorder_create_reg.record_clear();
+            self.behavior.behavior_modules.preorder_create_reg.record_clear();
         }
     }
 
@@ -154,7 +154,7 @@ impl GameLogic {
         let Some(slot) = self
             .objects
             .get(&object_id)
-            .and_then(|obj| obj.thing().template.lock_weapon_slot)
+            .and_then(|obj| obj.thing().template.weapons.lock_weapon_slot)
         else {
             return;
         };
@@ -206,17 +206,17 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&object_id) else {
             return;
         };
-        if apply == object.bonuses.is_receiving_difficulty_bonus {
+        if apply == object.armament.bonuses.is_receiving_difficulty_bonus {
             return;
         }
         let owner_player_id = object.owner_player_id;
         // CPP Object2038 stores the toggle even outside single-player games.
-        object.bonuses.is_receiving_difficulty_bonus = apply;
+        object.armament.bonuses.is_receiving_difficulty_bonus = apply;
         if !self.is_single_player_scenario() {
             return;
         }
         let is_human = owner_player_id
-            .and_then(|player_id| self.players.get(&player_id))
+            .and_then(|player_id| self.roster.players.get(&player_id))
             .map(|player| player.is_human)
             .unwrap_or(false);
         // C++ Player::getPlayerDifficulty selects the AI's own configured
@@ -231,7 +231,7 @@ impl GameLogic {
             crate::ai::AIDifficulty::Medium => 1,
             crate::ai::AIDifficulty::Hard => 2,
         };
-        let health_factor = self.combat_rules.solo_player_health_bonus_for_difficulty[type_idx][diff_idx];
+        let health_factor = self.rules.combat_rules.solo_player_health_bonus_for_difficulty[type_idx][diff_idx];
         let solo = crate::game_logic::host_faction_skirmish::solo_weapon_bonus_condition(
             is_human, difficulty,
         );
@@ -239,7 +239,7 @@ impl GameLogic {
             let Some(object) = self.objects.get(&object_id) else {
                 return;
             };
-            let old_max = object.health.maximum;
+            let old_max = object.active_body_ledger.health.maximum;
             let new_max = if apply {
                 old_max * health_factor
             } else {
@@ -258,10 +258,10 @@ impl GameLogic {
             return;
         };
         let condition = if apply { solo } else { 0 };
-        if object.bonuses.solo == condition {
+        if object.armament.bonuses.solo == condition {
             return;
         }
-        object.bonuses.solo = condition;
+        object.armament.bonuses.solo = condition;
         self.notify_owned_weapon_bonus_change(object_id);
     }
 

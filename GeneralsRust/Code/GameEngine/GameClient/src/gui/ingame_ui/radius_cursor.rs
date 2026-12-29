@@ -25,10 +25,10 @@ impl InGameUI {
         input: &InGameUiInputContext<'_>,
         ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) {
-        if cursor_type == self.radius_cursor.cursor_type && self.radius_cursor.active {
-            self.radius_cursor.position = position;
+        if cursor_type == self.placement.radius_cursor.cursor_type && self.placement.radius_cursor.active {
+            self.placement.radius_cursor.position = position;
             if radius > 0.0 {
-                self.radius_cursor.radius = radius;
+                self.placement.radius_cursor.radius = radius;
             }
             self.handle_radius_cursor(input, ui);
             return;
@@ -83,50 +83,50 @@ impl InGameUI {
             return;
         }
 
-        if self.radius_cursor_templates.is_empty() {
-            self.radius_cursor_templates = Self::default_radius_cursor_templates();
+        if self.placement.radius_cursor_templates.is_empty() {
+            self.placement.radius_cursor_templates = Self::default_radius_cursor_templates();
         }
         let index = cursor_type as u32 as usize;
-        if index >= self.radius_cursor_templates.len() {
+        if index >= self.placement.radius_cursor_templates.len() {
             return;
         }
-        if !self.radius_cursor_templates[index].valid() {
-            self.radius_cursor_templates[index].set_texture(DEFAULT_RADIUS_DECAL_TEXTURE);
+        if !self.placement.radius_cursor_templates[index].valid() {
+            self.placement.radius_cursor_templates[index].set_texture(DEFAULT_RADIUS_DECAL_TEXTURE);
         }
 
         if let Some(owner_facts) = owner_facts {
             let local_index = visual_handle
                 .as_ref()
                 .and_then(|handle| handle.player_status_port().local_player_index());
-            self.radius_cursor_templates[index].create_radius_decal_with_facts(
+            self.placement.radius_cursor_templates[index].create_radius_decal_with_facts(
                 &Self::radius_decal_pos(position),
                 resolved_radius,
                 Some(owner_facts),
                 local_index,
-                &mut self.cur_radius_decal,
+                &mut self.placement.cur_radius_decal,
             );
         } else if let Some(owner) = legacy_owner {
-            self.radius_cursor_templates[index].create_radius_decal(
+            self.placement.radius_cursor_templates[index].create_radius_decal(
                 &Self::radius_decal_pos(position),
                 resolved_radius,
                 Some(owner),
-                &mut self.cur_radius_decal,
+                &mut self.placement.cur_radius_decal,
             );
         }
 
-        self.radius_cursor.cursor_type = cursor_type;
-        self.radius_cursor.active = !self.cur_radius_decal.is_empty();
-        self.radius_cursor.position = position;
-        self.radius_cursor.radius = resolved_radius;
+        self.placement.radius_cursor.cursor_type = cursor_type;
+        self.placement.radius_cursor.active = !self.placement.cur_radius_decal.is_empty();
+        self.placement.radius_cursor.position = position;
+        self.placement.radius_cursor.radius = resolved_radius;
         // C++ setRadiusCursor does not write m_duringDoubleClickAttackMoveGuardHintStashedPosition.
         self.handle_radius_cursor(input, ui);
     }
 
     pub fn clear_radius_cursor(&mut self) {
-        self.cur_radius_decal.clear();
-        self.radius_cursor.cursor_type = RadiusCursorType::None;
-        self.radius_cursor.active = false;
-        self.radius_cursor.radius = 0.0;
+        self.placement.cur_radius_decal.clear();
+        self.placement.radius_cursor.cursor_type = RadiusCursorType::None;
+        self.placement.radius_cursor.active = false;
+        self.placement.radius_cursor.radius = 0.0;
     }
 
     /// C++ `InGameUI::handleRadiusCursor` (InGameUI.cpp:1275-1310).
@@ -135,40 +135,40 @@ impl InGameUI {
         input: &InGameUiInputContext<'_>,
         ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) {
-        if self.cur_radius_decal.is_empty() {
+        if self.placement.cur_radius_decal.is_empty() {
             return;
         }
 
         let (mx, my) = input.mouse_position;
         let screen = IPoint2::new(mx as i32, my as i32);
         let pos = Self::radius_cursor_world_from_mouse(screen, input)
-            .unwrap_or(self.radius_cursor.position);
+            .unwrap_or(self.placement.radius_cursor.position);
 
         let live_timer = ui.double_click_attack_move_guard_timer();
-        let (guard_timer, stash) = if self.double_click_attack_move_guard_timer > 0 {
+        let (guard_timer, stash) = if self.modes.double_click_attack_move_guard_timer > 0 {
             (
-                self.double_click_attack_move_guard_timer,
-                self.guard_hint_stashed_position,
+                self.modes.double_click_attack_move_guard_timer,
+                self.placement.guard_hint_stashed_position,
             )
         } else {
             let (x, y, z) = ui.guard_hint_stashed_position();
             (live_timer, Coord3D::new(x, y, z))
         };
         let double_click_guard = get_global_data()
-            .map(|data| data.read().double_click_attack_move)
+            .map(|data| data.read().controls.double_click_attack_move)
             .unwrap_or(false)
             && guard_timer > 0;
 
         if double_click_guard {
-            self.cur_radius_decal.set_opacity(guard_timer as f32 * 0.1);
-            self.cur_radius_decal
+            self.placement.cur_radius_decal.set_opacity(guard_timer as f32 * 0.1);
+            self.placement.cur_radius_decal
                 .set_position(&Self::radius_decal_pos(stash));
         } else {
-            self.cur_radius_decal
+            self.placement.cur_radius_decal
                 .set_position(&Self::radius_decal_pos(pos));
-            self.cur_radius_decal.update();
+            self.placement.cur_radius_decal.update();
         }
-        self.radius_cursor.position = pos;
+        self.placement.radius_cursor.position = pos;
     }
 
     fn radius_cursor_world_from_mouse(
@@ -200,7 +200,7 @@ impl InGameUI {
     ) -> Option<u32> {
         if let Some(pending) = ui.get_pending_special_power() {
             if self
-                .gui_command
+                .windows.gui_command
                 .as_deref()
                 .is_some_and(|cmd| cmd.to_ascii_uppercase().contains("SHORTCUT"))
             {

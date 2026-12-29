@@ -78,8 +78,8 @@ End
         .create_object_for_player(RACK, 0, Vec3::new(100.0, 12.0, 100.0))
         .unwrap();
     assert_eq!(world.airfield_parking_capacity(rack), Some(4));
-    world.frame = 40;
-    let frame = world.frame;
+    world.timing.frame = 40;
+    let frame = world.timing.frame;
     let airfield = world.host_object_mut(rack).unwrap();
     assert!(airfield.has_ai_update_interface());
     airfield.set_ai_state(
@@ -97,8 +97,8 @@ fn aircraft(world: &mut GameLogic, template: &str, ground: f32, height: f32) -> 
         .create_object_for_player(template, 0, Vec3::new(100.0, height, 100.0))
         .unwrap();
     let (object, partition) = world.host_object_and_partition_mut(id).unwrap();
-    object.surface.ground_height = ground;
-    object.surface.ground_height_from_terrain = true;
+    object.motion.surface.ground_height = ground;
+    object.motion.surface.ground_height_from_terrain = true;
     object.set_position_with_partition_owner(
         Vec3::new(100.0, height, 100.0),
         0,
@@ -123,13 +123,13 @@ fn assert_instant_die(world: &GameLogic, id: ObjectId) {
     let object = world
         .host_object(id)
         .expect("kill queues physical retirement");
-    assert_eq!(object.health.current, 0.0);
+    assert_eq!(object.active_body_ledger.health.current, 0.0);
     assert!(object.status.on_die_started, "actual Body dispatches onDie");
     assert!(
         object.status.destroyed,
         "authored InstantDeath queues deletion"
     );
-    assert_eq!(object.last_damage_timestamp, Some(40));
+    assert_eq!(object.active_body_ledger.last_damage_timestamp, Some(40));
     assert_eq!(
         object.status.death_type,
         crate::game_logic::host_usa_pilot::HostDeathType::Normal
@@ -152,8 +152,8 @@ fn ordered_roster() -> (GameLogic, ObjectId, [ObjectId; 3], ObjectId) {
     for (index, id) in slots.into_iter().enumerate() {
         assert_eq!(world.reserve_airfield_parking_space(rack, id), Some(index));
         let object = world.host_object(id).unwrap();
-        assert_eq!(object.contained_by, None);
-        assert_eq!(object.producer_id, Some(rack));
+        assert_eq!(object.transit.contained_by, None);
+        assert_eq!(object.work.producer_id, Some(rack));
         assert_eq!(world.aircraft_parking_stall(id), Some(index));
     }
     (world, rack, slots, unrelated)
@@ -171,7 +171,7 @@ fn authored_airfield_sell_dispatches_ordered_die_callbacks_without_flushing_othe
     assert_eq!(queued(&world), vec![unrelated]);
     assert!(world.start_sell_object(rack).unwrap());
     assert!(world.host_object(rack).unwrap().status.sold);
-    assert_eq!(world.host_object(rack).unwrap().construction.percent, 0.999);
+    assert_eq!(world.host_object(rack).unwrap().work.construction.percent, 0.999);
     assert_eq!(world.host_object(rack).unwrap().ai_state(), AIState::Idle);
     assert_eq!(
         world.host_object(rack).unwrap().orders.last_command_source,
@@ -182,11 +182,11 @@ fn authored_airfield_sell_dispatches_ordered_die_callbacks_without_flushing_othe
     assert_eq!(queued(&world), vec![unrelated, slots[0], slots[2]]);
     assert_eq!(world.observations.construction.sell_parked_units_killed, 3);
     let slow = world.host_object(slots[1]).unwrap();
-    assert_eq!(slow.health.current, 0.0);
+    assert_eq!(slow.active_body_ledger.health.current, 0.0);
     assert!(slow.status.on_die_started);
     assert!(!slow.status.destroyed, "SlowDeath retains its dead body");
     let delay = slow
-        .slow_death
+        .life.slow_death
         .as_ref()
         .expect("authored SlowDeath actually ran");
     assert_eq!(delay.begin_frame, 40);
@@ -205,9 +205,9 @@ fn authored_airfield_sell_dispatches_ordered_die_callbacks_without_flushing_othe
     assert!(!peer.host_object(peer_rack).unwrap().status.sold);
     for id in peer_slots {
         let object = peer.host_object(id).unwrap();
-        assert_eq!(object.health.current, 100.0);
+        assert_eq!(object.active_body_ledger.health.current, 100.0);
         assert!(!object.status.on_die_started);
-        assert!(object.slow_death.is_none());
+        assert!(object.life.slow_death.is_none());
         assert!(peer.airfield_has_reserved_space(peer_rack, id));
     }
     world.process_destroy_list();
@@ -228,7 +228,7 @@ fn authored_airfield_sell_dispatches_ordered_die_callbacks_without_flushing_othe
         world
             .host_object(slots[1])
             .unwrap()
-            .slow_death
+            .life.slow_death
             .as_ref()
             .unwrap()
             .destroy_at_frame,
@@ -252,8 +252,8 @@ fn authored_airfield_sell_uses_height_above_ground_and_actual_takeoff_landing_fl
         assert_eq!(world.reserve_airfield_parking_space(rack, id), Some(0));
         {
             let object = world.host_object_mut(id).unwrap();
-            object.jet_ai.takeoff_in_progress = takeoff;
-            object.jet_ai.landing_in_progress = landing;
+            object.aircraft.jet_ai.takeoff_in_progress = takeoff;
+            object.aircraft.jet_ai.landing_in_progress = landing;
             assert_eq!(object.is_above_terrain(), height > ground, "{label}");
         }
         if runway {
@@ -265,10 +265,10 @@ fn authored_airfield_sell_uses_height_above_ground_and_actual_takeoff_landing_fl
             assert!(!world.airfield_has_reserved_space(rack, id), "{label}");
         } else {
             let object = world.host_object(id).unwrap();
-            assert_eq!(object.health.current, 100.0, "{label}");
+            assert_eq!(object.active_body_ledger.health.current, 100.0, "{label}");
             assert!(!object.status.on_die_started, "{label}");
             assert!(world.airfield_has_reserved_space(rack, id), "{label}");
-            assert_eq!(object.producer_id, Some(rack), "{label}");
+            assert_eq!(object.work.producer_id, Some(rack), "{label}");
             assert_eq!(world.aircraft_parking_stall(id), Some(0), "{label}");
             assert!(queued(&world).is_empty(), "{label}");
             if runway {
@@ -296,7 +296,7 @@ fn authored_airfield_sell_does_not_treat_containment_links_as_parking_reservatio
     }
     let object = world.host_object(inactive).unwrap();
     assert!(object.is_inactive_body());
-    assert_eq!(object.health.maximum, 0.0);
+    assert_eq!(object.active_body_ledger.health.maximum, 0.0);
     assert!(!object.is_alive());
     assert!(
         world
@@ -309,12 +309,12 @@ fn authored_airfield_sell_does_not_treat_containment_links_as_parking_reservatio
     assert_instant_die(&world, reserved);
     assert_eq!(queued(&world), vec![reserved]);
     let object = world.host_object(unrostered).unwrap();
-    assert_eq!(object.health.current, 100.0);
+    assert_eq!(object.active_body_ledger.health.current, 100.0);
     assert!(!object.status.on_die_started);
     assert!(!object.status.destroyed);
-    assert_eq!(object.contained_by, Some(rack));
+    assert_eq!(object.transit.contained_by, Some(rack));
     let object = world.host_object(inactive).unwrap();
-    assert_eq!(object.health.current, 0.0);
+    assert_eq!(object.active_body_ledger.health.current, 0.0);
     assert!(
         !object.status.on_die_started,
         "effectively dead is skipped, not killed again"
@@ -332,17 +332,17 @@ fn authored_airfield_sell_keeps_the_reservation_when_the_actual_body_rejects_kil
     let id = aircraft(&mut world, INSTANT, 12.0, 12.0);
     assert_eq!(world.reserve_airfield_parking_space(rack, id), Some(0));
     assert_eq!(world.reserve_airfield_runway(rack, id), Some(0));
-    world.host_object_mut(id).unwrap().indestructible = true;
+    world.host_object_mut(id).unwrap().active_body_ledger.indestructible = true;
     assert!(world.start_sell_object(rack).unwrap());
     let object = world.host_object(id).unwrap();
-    assert_eq!(object.health.current, 100.0);
+    assert_eq!(object.active_body_ledger.health.current, 100.0);
     assert!(!object.status.on_die_started);
     assert!(!object.status.destroyed);
-    assert_eq!(object.producer_id, Some(rack));
+    assert_eq!(object.work.producer_id, Some(rack));
     assert_eq!(world.aircraft_parking_stall(id), Some(0));
     assert!(world.airfield_has_reserved_space(rack, id));
     assert!(world.jet_holds_airfield_runway(rack, id));
-    assert_eq!(world.airfields.parking.stalls(rack).unwrap()[0].object_id, Some(id));
+    assert_eq!(world.logistics.airfields.parking.stalls(rack).unwrap()[0].object_id, Some(id));
     assert!(queued(&world).is_empty());
     assert_eq!(world.observations.construction.sell_parked_units_killed, 0);
 }
@@ -356,7 +356,7 @@ fn authored_airfield_sell_does_not_eject_real_docked_aircraft_through_nonexisten
             .unwrap()
             .thing()
             .template
-            .contain_module
+            .transport.contain_module
             .kind,
         crate::game_logic::ContainModuleKind::None
     );
@@ -374,7 +374,7 @@ fn authored_airfield_sell_does_not_eject_real_docked_aircraft_through_nonexisten
         ));
         let object = world.host_object(id).unwrap();
         assert_eq!(object.get_position(), pad);
-        assert_eq!(object.contained_by, Some(rack));
+        assert_eq!(object.transit.contained_by, Some(rack));
         assert_eq!(object.ai_state(), AIState::Docked);
         assert!(!object.is_above_terrain());
         assert!(world.airfield_has_reserved_space(rack, id));
@@ -385,13 +385,13 @@ fn authored_airfield_sell_does_not_eject_real_docked_aircraft_through_nonexisten
         world
             .host_object(rack)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .garrisoned_units,
         vec![dying, survivor]
     );
-    world.host_object_mut(survivor).unwrap().indestructible = true;
+    world.host_object_mut(survivor).unwrap().active_body_ledger.indestructible = true;
     assert!(world.start_sell_object(rack).unwrap());
     assert_instant_die(&world, dying);
     let dead = world.host_object(dying).unwrap();
@@ -401,14 +401,14 @@ fn authored_airfield_sell_does_not_eject_real_docked_aircraft_through_nonexisten
         "onDie receives the actual docked pose"
     );
     assert_eq!(
-        dead.last_damage_info_type,
+        dead.active_body_ledger.last_damage_info_type,
         Some(crate::game_logic::combat::DamageType::Unresistable)
     );
     assert_eq!(queued(&world), vec![dying]);
     let live = world.host_object(survivor).unwrap();
-    assert_eq!(live.health.current, 100.0);
+    assert_eq!(live.active_body_ledger.health.current, 100.0);
     assert!(!live.status.on_die_started);
-    assert_eq!(live.last_damage_info_type, None);
+    assert_eq!(live.active_body_ledger.last_damage_info_type, None);
     assert_eq!(
         live.get_position(),
         survivor_pad,
@@ -419,8 +419,8 @@ fn authored_airfield_sell_does_not_eject_real_docked_aircraft_through_nonexisten
         AIState::Docked,
         "no nonexistent OpenContain aiIdle"
     );
-    assert_eq!(live.contained_by, Some(rack));
-    assert_eq!(live.producer_id, Some(rack));
+    assert_eq!(live.transit.contained_by, Some(rack));
+    assert_eq!(live.work.producer_id, Some(rack));
     assert_eq!(world.aircraft_parking_stall(survivor), Some(1));
     assert!(world.airfield_has_reserved_space(rack, survivor));
     assert_eq!(world.observations.construction.sell_passengers_ejected, 0);
@@ -429,7 +429,7 @@ fn authored_airfield_sell_does_not_eject_real_docked_aircraft_through_nonexisten
         world
             .host_object(rack)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .garrisoned_units,
@@ -478,8 +478,8 @@ fn airfield_pose_callbacks_deliver_tree_fx_to_the_receiving_owner_before_parking
         };
         {
             let (object, partition) = world.host_object_and_partition_mut(jet).unwrap();
-            object.selection_radius = 8.0;
-            object.collision.crusher_level = 2;
+            object.display.selection_radius = 8.0;
+            object.motion.collision.crusher_level = 2;
             object.movement.velocity = Vec3::new(4.0, 0.0, 0.0);
             object.set_position_with_partition_owner(
                 position - Vec3::new(if entry == 2 { 0.0 } else { 20.0 }, 1.0, 0.0),
@@ -489,13 +489,13 @@ fn airfield_pose_callbacks_deliver_tree_fx_to_the_receiving_owner_before_parking
             );
         }
         world
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .unwrap()
             .init_shroud_grid(1000.0, 1000.0);
         world
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .unwrap()
@@ -570,13 +570,13 @@ fn airfield_pose_callbacks_deliver_tree_fx_to_the_receiving_owner_before_parking
         );
         assert_eq!(world.host_object(jet).unwrap().get_position(), position);
         if entry == 0 {
-            assert_eq!(world.host_object(jet).unwrap().contained_by, Some(rack));
+            assert_eq!(world.host_object(jet).unwrap().transit.contained_by, Some(rack));
             assert_eq!(world.host_object(jet).unwrap().ai_state(), AIState::Docked);
         } else if entry == 1 {
             // ParkInHangars=No (C++ exitObjectViaDoor): the produced jet spawns
             // at hangarInternal and taxies to its parkingSpace through
             // aiFollowExitProductionPath instead of docking in place.
-            assert_eq!(world.host_object(jet).unwrap().contained_by, None);
+            assert_eq!(world.host_object(jet).unwrap().transit.contained_by, None);
             assert_ne!(world.host_object(jet).unwrap().ai_state(), AIState::Docked);
         }
         let pose = world.host_object(jet).unwrap().get_position();
@@ -590,7 +590,7 @@ fn airfield_pose_callbacks_deliver_tree_fx_to_the_receiving_owner_before_parking
 fn airfield_producer_receipt_accepts_queued_dead_but_rejects_equal_id_peer_birth() {
     let (mut world, rack) = owner();
     let birth =
-        std::sync::Arc::downgrade(&world.host_object(rack).unwrap().visual_draw_identity_token);
+        std::sync::Arc::downgrade(&world.host_object(rack).unwrap().display.visual_draw_identity_token);
     world.host_object_mut(rack).unwrap().status.destroyed = true;
     assert!(world.airfield_producer_is_current(rack, &birth));
     let (peer, peer_rack) = owner();
@@ -621,8 +621,8 @@ fn defect_parked_units_uses_height_above_ground_and_jet_ai_flags() {
             assert_eq!(world.reserve_airfield_parking_space(rack, id), Some(0));
             {
                 let object = world.host_object_mut(id).unwrap();
-                object.jet_ai.takeoff_in_progress = takeoff;
-                object.jet_ai.landing_in_progress = landing;
+                object.aircraft.jet_ai.takeoff_in_progress = takeoff;
+                object.aircraft.jet_ai.landing_in_progress = landing;
                 assert_eq!(object.is_above_terrain(), height > ground, "{label}");
                 assert_eq!(object.owner_player_id, Some(0), "{label}");
             }
@@ -657,7 +657,7 @@ fn player_attack_queues_three_jets_for_two_runways() {
         .host_object_mut(rack)
         .unwrap()
         .template_mut()
-        .parking_place
+        .docking.parking_place
         .as_mut()
         .unwrap();
     parking.num_rows = 2;
@@ -702,7 +702,7 @@ fn player_attack_queues_three_jets_for_two_runways() {
             CanAttackResult::PossibleAfterMoving,
         );
         assert!(!world.unit_command_attack(id, rack).unwrap());
-        assert!(!world.host_object(id).unwrap().jet_ai.has_pending_command);
+        assert!(!world.host_object(id).unwrap().aircraft.jet_ai.has_pending_command);
     }
     let order = |world: &mut GameLogic, units: &[ObjectId], command_type| {
         let result = CommandExecutor::new(world, 0)
@@ -725,7 +725,7 @@ fn player_attack_queues_three_jets_for_two_runways() {
     world.tick_jet_ai_update_all().unwrap();
     assert_eq!(world.airfield_runway_reserved_count(rack), 2);
     let waiting = world
-        .airfields.runways
+        .logistics.airfields.runways
         .slots(rack)
         .iter()
         .find_map(|slot| slot.next_takeoff)
@@ -733,16 +733,16 @@ fn player_attack_queues_three_jets_for_two_runways() {
     for &id in &jets {
         let jet = world.host_object(id).unwrap();
         assert!(!jet.status.airborne_target);
-        assert_eq!(jet.target, None, "a parked or taxiing jet cannot fire");
-        assert!(jet.jet_ai.has_pending_command);
-        assert_eq!(jet.jet_ai.taxi_to_takeoff, id != waiting);
-        assert_eq!(jet.contained_by, (id == waiting).then_some(rack));
+        assert_eq!(jet.targeting.target, None, "a parked or taxiing jet cannot fire");
+        assert!(jet.aircraft.jet_ai.has_pending_command);
+        assert_eq!(jet.aircraft.jet_ai.taxi_to_takeoff, id != waiting);
+        assert_eq!(jet.transit.contained_by, (id == waiting).then_some(rack));
     }
 
     // A new order on the ground must preserve the taxi leg and replace
     // just the victim. A cancelled waiter must give up its place in line.
     let first = world
-        .airfields.runways
+        .logistics.airfields.runways
         .slots(rack)
         .iter()
         .find(|slot| slot.next_takeoff == Some(waiting))
@@ -753,7 +753,7 @@ fn player_attack_queues_three_jets_for_two_runways() {
         world
             .host_object(first)
             .unwrap()
-            .jet_ai
+            .aircraft.jet_ai
             .takeoff_runway_start
             .unwrap(),
     );
@@ -767,19 +767,19 @@ fn player_attack_queues_three_jets_for_two_runways() {
             target_id: new_target,
         },
     );
-    assert!(world.host_object(first).unwrap().jet_ai.taxi_to_takeoff);
-    assert_eq!(world.host_object(first).unwrap().target, None);
+    assert!(world.host_object(first).unwrap().aircraft.jet_ai.taxi_to_takeoff);
+    assert_eq!(world.host_object(first).unwrap().targeting.target, None);
     order(&mut world, &[waiting], CommandType::Stop);
     assert!(
         !world
             .host_object(waiting)
             .unwrap()
-            .jet_ai
+            .aircraft.jet_ai
             .has_pending_command
     );
     assert!(
         world
-            .airfields.runways
+            .logistics.airfields.runways
             .slots(rack)
             .iter()
             .all(|slot| slot.next_takeoff.is_none())
@@ -803,10 +803,10 @@ fn player_attack_queues_three_jets_for_two_runways() {
         !world
             .host_object(waiting)
             .unwrap()
-            .jet_ai
+            .aircraft.jet_ai
             .has_pending_command
     );
-    assert_eq!(world.host_object(waiting).unwrap().contained_by, Some(rack));
+    assert_eq!(world.host_object(waiting).unwrap().transit.contained_by, Some(rack));
     order(
         &mut world,
         &[waiting],
@@ -815,12 +815,12 @@ fn player_attack_queues_three_jets_for_two_runways() {
 
     // Drive the same hand-offs as the guard test below, with a climbing jet.
     world.set_fixture_object_position(first, start);
-    world.frame += 1;
+    world.timing.frame += 1;
     world.tick_jet_ai_update_all().unwrap();
     let jet = world.host_object(first).unwrap();
-    assert!(jet.jet_ai.takeoff_in_progress);
-    let end = Vec3::from_array(jet.jet_ai.takeoff_runway_end.unwrap());
-    world.frame = jet.jet_ai.takeoff_pause_until;
+    assert!(jet.aircraft.jet_ai.takeoff_in_progress);
+    let end = Vec3::from_array(jet.aircraft.jet_ai.takeoff_runway_end.unwrap());
+    world.timing.frame = jet.aircraft.jet_ai.takeoff_pause_until;
     let flight =
         crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding("MIGLocomotor").unwrap();
     crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(
@@ -830,13 +830,13 @@ fn player_attack_queues_three_jets_for_two_runways() {
     world.tick_jet_ai_update_all().unwrap();
     world.set_fixture_object_position(first, end + Vec3::Y * 35.);
     world.host_object_mut(first).unwrap().status.airborne_target = true;
-    world.frame += 1;
+    world.timing.frame += 1;
     world.tick_jet_ai_update_all().unwrap();
     let jet = world.host_object(first).unwrap();
-    assert!(!jet.jet_ai.takeoff_in_progress);
-    assert!(!jet.jet_ai.has_pending_command);
-    assert_eq!(jet.target, Some(new_target));
-    assert!(world.host_object(waiting).unwrap().jet_ai.taxi_to_takeoff);
+    assert!(!jet.aircraft.jet_ai.takeoff_in_progress);
+    assert!(!jet.aircraft.jet_ai.has_pending_command);
+    assert_eq!(jet.targeting.target, Some(new_target));
+    assert!(world.host_object(waiting).unwrap().aircraft.jet_ai.taxi_to_takeoff);
 }
 
 #[test]
@@ -851,7 +851,7 @@ fn loaded_map_jet_taxis_through_its_own_airfield_to_the_runway() {
         .host_object_mut(rack)
         .unwrap()
         .template_mut()
-        .parking_place
+        .docking.parking_place
         .as_mut()
         .unwrap();
     parking.num_cols = 1;
@@ -864,8 +864,8 @@ fn loaded_map_jet_taxis_through_its_own_airfield_to_the_runway() {
     let taxi = fixture_locomotor_binding("BasicJetTaxiLocomotor").unwrap();
     let jet = world.host_object_mut(id).unwrap();
     apply_host_locomotor_binding(jet, &taxi);
-    jet.locomotor.cur_locomotor_name = Some("BasicJetTaxiLocomotor".into());
-    jet.locomotor.cur_locomotor_set = Some("SET_TAXIING".into());
+    jet.motion.locomotor.cur_locomotor_name = Some("BasicJetTaxiLocomotor".into());
+    jet.motion.locomotor.cur_locomotor_set = Some("SET_TAXIING".into());
 
     // The exact runway marks lie in cells unavailable to ground traffic.
     for mark in [info.runway_start, info.runway_end] {
@@ -876,27 +876,27 @@ fn loaded_map_jet_taxis_through_its_own_airfield_to_the_runway() {
     assert!(world.unit_command_move_to(id, Vec3::new(330.0, 48.0, 300.0)));
     world.tick_jet_ai_update_all().unwrap();
     let jet = world.host_object(id).unwrap();
-    assert!(jet.jet_ai.taxi_to_takeoff);
-    assert!(!jet.navigation.waiting_for_path);
+    assert!(jet.aircraft.jet_ai.taxi_to_takeoff);
+    assert!(!jet.motion.navigation.waiting_for_path);
     assert_eq!(jet.movement.path.last(), Some(&info.runway_start));
     // Drive real locomotor ticks instead of moving the jet to the runway.
     for _ in 0..180 {
-        world.frame += 1;
+        world.timing.frame += 1;
         world.update_movement_for_test(&[id], 1.0 / 30.0);
         world.tick_jet_ai_update_all().unwrap();
-        if world.host_object(id).unwrap().jet_ai.takeoff_in_progress {
+        if world.host_object(id).unwrap().aircraft.jet_ai.takeoff_in_progress {
             break;
         }
     }
     let jet = world.host_object(id).unwrap();
     assert!(
-        jet.jet_ai.takeoff_in_progress,
+        jet.aircraft.jet_ai.takeoff_in_progress,
         "taxi stopped at {:?}, runway {:?}, goal {:?}",
         jet.get_position(),
         info.runway_start,
         jet.movement.target_position
     );
-    assert!(!jet.navigation.waiting_for_path && jet.jet_ai.has_pending_command);
+    assert!(!jet.motion.navigation.waiting_for_path && jet.aircraft.jet_ai.has_pending_command);
     let roll_goal = info.runway_end.with_y(info.runway_approach.y);
     assert_eq!(jet.movement.path.last(), Some(&roll_goal));
 }
@@ -934,19 +934,19 @@ fn player_move_during_taxi_survives_a_world_snapshot_and_flies_after_takeoff() {
         .restore_from_snapshot(&saved, &mut restored)
         .unwrap();
     let jet = restored.host_object(id).unwrap();
-    assert!(jet.jet_ai.taxi_to_takeoff && jet.jet_ai.has_pending_command);
+    assert!(jet.aircraft.jet_ai.taxi_to_takeoff && jet.aircraft.jet_ai.has_pending_command);
     assert_eq!(
-        jet.jet_ai.pending_resume,
+        jet.aircraft.jet_ai.pending_resume,
         HostJetPendingResume::MoveTo(destination)
     );
     assert!(restored.jet_holds_airfield_runway(rack, id));
 
     restored.set_fixture_object_position(id, info.runway_start);
-    restored.frame += 1;
+    restored.timing.frame += 1;
     restored.tick_jet_ai_update_all().unwrap();
     let jet = restored.host_object(id).unwrap();
-    assert!(jet.jet_ai.takeoff_in_progress);
-    restored.frame = jet.jet_ai.takeoff_pause_until;
+    assert!(jet.aircraft.jet_ai.takeoff_in_progress);
+    restored.timing.frame = jet.aircraft.jet_ai.takeoff_pause_until;
     let flight =
         crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding("MIGLocomotor").unwrap();
     crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(
@@ -957,8 +957,8 @@ fn player_move_during_taxi_survives_a_world_snapshot_and_flies_after_takeoff() {
     restored.host_object_mut(id).unwrap().status.airborne_target = true;
     restored.tick_jet_ai_update_all().unwrap();
     let jet = restored.host_object(id).unwrap();
-    assert!(!jet.jet_ai.takeoff_in_progress && !jet.jet_ai.has_pending_command);
-    assert_eq!(jet.navigation.requested_destination, Some(destination));
+    assert!(!jet.aircraft.jet_ai.takeoff_in_progress && !jet.aircraft.jet_ai.has_pending_command);
+    assert_eq!(jet.motion.navigation.requested_destination, Some(destination));
     assert_eq!(jet.ai_state(), AIState::Moving);
 }
 
@@ -976,27 +976,27 @@ fn rearmed_guard_jet_keeps_the_runway_route_until_takeoff_finishes() {
     {
         let jet = world.host_object_mut(id).unwrap();
         jet.set_guard_position_data(Some(patrol));
-        jet.jet_ai.pending_resume = HostJetPendingResume::GuardArea;
-        jet.jet_ai.has_pending_command = true;
+        jet.aircraft.jet_ai.pending_resume = HostJetPendingResume::GuardArea;
+        jet.aircraft.jet_ai.has_pending_command = true;
     }
 
     world.tick_jet_ai_update_all().unwrap();
     let taxi = world.host_object(id).unwrap();
-    assert!(taxi.jet_ai.taxi_to_takeoff);
-    assert!(!taxi.jet_ai.allow_air_loco);
+    assert!(taxi.aircraft.jet_ai.taxi_to_takeoff);
+    assert!(!taxi.aircraft.jet_ai.allow_air_loco);
     assert_eq!(taxi.ai_state(), AIState::Moving);
-    assert!(taxi.jet_ai.has_pending_command);
+    assert!(taxi.aircraft.jet_ai.has_pending_command);
     assert_ne!(taxi.movement.target_position, Some(patrol));
 
     world.set_fixture_object_position(id, info.runway_start);
-    world.frame += 1;
+    world.timing.frame += 1;
     world.tick_jet_ai_update_all().unwrap();
     let roll = world.host_object(id).unwrap();
-    assert!(roll.jet_ai.takeoff_in_progress);
-    assert!(roll.jet_ai.has_pending_command);
-    let end = Vec3::from_array(roll.jet_ai.takeoff_runway_end.unwrap());
+    assert!(roll.aircraft.jet_ai.takeoff_in_progress);
+    assert!(roll.aircraft.jet_ai.has_pending_command);
+    let end = Vec3::from_array(roll.aircraft.jet_ai.takeoff_runway_end.unwrap());
     assert_eq!(end, info.runway_end, "lift is relative to the runway surface");
-    world.frame = roll.jet_ai.takeoff_pause_until;
+    world.timing.frame = roll.aircraft.jet_ai.takeoff_pause_until;
     world.set_fixture_object_position(id, end);
     // The parking fixture has no vehicle locomotor sets. Admit the flight
     // definition before the lift controller reads its damage-conditioned cap.
@@ -1008,9 +1008,9 @@ fn rearmed_guard_jet_keeps_the_runway_route_until_takeoff_finishes() {
     );
     world.tick_jet_ai_update_all().unwrap();
     let flying = world.host_object(id).unwrap();
-    assert!(flying.jet_ai.allow_air_loco);
-    assert!(!flying.jet_ai.takeoff_in_progress);
-    assert!(!flying.jet_ai.has_pending_command);
+    assert!(flying.aircraft.jet_ai.allow_air_loco);
+    assert!(!flying.aircraft.jet_ai.takeoff_in_progress);
+    assert!(!flying.aircraft.jet_ai.has_pending_command);
     assert_eq!(flying.ai_state(), AIState::GuardingArea);
     assert_eq!(flying.active_guard_position(), Some(patrol));
 }

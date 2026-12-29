@@ -37,7 +37,7 @@ impl generals_sim::weapon::AttackTargetAdmissionHost for AdmissionHost<'_> {
         // true means the apparent controller is an enemy.
         !crate::game_logic::host_bomb_truck_disguise::is_auto_targetable_as_enemy(
             self.victim.team,
-            self.victim.disguise.shown_team,
+            self.victim.sensors.disguise.shown_team,
             true,
             self.source.team,
         )
@@ -62,7 +62,7 @@ impl generals_sim::weapon::AttackTargetAdmissionHost for AdmissionHost<'_> {
     }
 
     fn victim_enclosed_by_container(&mut self) -> bool {
-        self.victim.contained_by.is_some_and(|container_id| {
+        self.victim.transit.contained_by.is_some_and(|container_id| {
             self.logic
                 .objects
                 .get(&container_id)
@@ -86,7 +86,7 @@ impl GameLogic {
         let Some(passenger) = self.objects.get(&passenger_id) else {
             return false;
         };
-        let Some(mut container_id) = passenger.contained_by else {
+        let Some(mut container_id) = passenger.transit.contained_by else {
             return true;
         };
         let mut checked_passenger = Some(passenger_id);
@@ -99,11 +99,11 @@ impl GameLogic {
                 return !container.status.disabled_subdued;
             }
             let overlord = container.is_overlord_style_container();
-            let helix = container.passengers.is_helix_transport;
-            let kind = container.get_template().contain_module.kind;
+            let helix = container.transit.passengers.is_helix_transport;
+            let kind = container.get_template().transport.contain_module.kind;
             let transport = kind.is_mobile_container()
                 || kind == crate::game_logic::ContainModuleKind::InternetHack;
-            if (overlord || helix) && container.contained_by.is_some() {
+            if (overlord || helix) && container.transit.contained_by.is_some() {
                 return false;
             }
             if helix && checked_passenger.is_none() {
@@ -111,7 +111,7 @@ impl GameLogic {
             }
             if helix
                 && checked_passenger.is_some()
-                && checked_passenger == container.passengers.overlord_portable_occupant
+                && checked_passenger == container.transit.passengers.overlord_portable_occupant
             {
                 return true;
             }
@@ -132,14 +132,14 @@ impl GameLogic {
                     return false;
                 }
             }
-            let Some(outer_id) = container.contained_by else {
-                return container.passengers.passengers_allowed_to_fire;
+            let Some(outer_id) = container.transit.contained_by else {
+                return container.transit.passengers.passengers_allowed_to_fire;
             };
             let outer_is_overlord = self.objects.get(&outer_id).is_some_and(|outer| {
-                outer.is_overlord_style_container() || outer.passengers.is_helix_transport
+                outer.is_overlord_style_container() || outer.transit.passengers.is_helix_transport
             });
             if !transport || !outer_is_overlord {
-                if !container.passengers.passengers_allowed_to_fire {
+                if !container.transit.passengers.passengers_allowed_to_fire {
                     return false;
                 }
                 checked_passenger = None;
@@ -268,9 +268,9 @@ impl GameLogic {
         }
         // C++ ActionManager.cpp:740-748 — dozer DISARM InvalidShot → NOT_POSSIBLE.
         if result == CanAttackResult::InvalidShot && source.is_kind_of(KindOf::Dozer) {
-            let disarm = source.slot_uses_disarm(source.firing.active_weapon_slot)
+            let disarm = source.slot_uses_disarm(source.armament.firing.active_weapon_slot)
                 || source
-                    .weapon_name_for_slot(source.firing.active_weapon_slot)
+                    .weapon_name_for_slot(source.armament.firing.active_weapon_slot)
                     .is_none();
             if disarm {
                 return CanAttackResult::NotPossible;
@@ -292,7 +292,7 @@ impl GameLogic {
 
     fn host_controlling_player_id(&self, obj: &Object) -> Option<u32> {
         obj.owner_player_id.or_else(|| {
-            self.players
+            self.roster.players
                 .values()
                 .find(|p| p.team == obj.team)
                 .map(|p| p.id)
@@ -312,7 +312,7 @@ impl GameLogic {
             return None;
         }
         if garrison {
-            let building_data = victim.building_data.as_ref();
+            let building_data = victim.work.building_data.as_ref();
             let hide = building_data.is_some_and(|bd| bd.hide_garrisoned_state);
             let original = building_data.and_then(|bd| bd.original_team);
             let current_to_observer = match (
@@ -342,7 +342,7 @@ impl GameLogic {
         apparent_team: Team,
     ) -> game_engine::common::game_common::Relationship {
         let apparent_owner = self
-            .players
+            .roster.players
             .values()
             .find(|p| p.team == apparent_team)
             .map(|p| p.id);

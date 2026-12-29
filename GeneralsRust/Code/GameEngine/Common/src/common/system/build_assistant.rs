@@ -442,7 +442,7 @@ impl BuildAssistant {
         let backend = get_build_assistant_backend();
         let mut items_to_remove = Vec::new();
         let sell_pct = global_data::read_safe()
-            .map(|data| data.sell_percentage)
+            .map(|data| data.economy.sell_percentage)
             .unwrap_or(1.0);
 
         for (index, sell_info) in self.sell_list.iter_mut().enumerate() {

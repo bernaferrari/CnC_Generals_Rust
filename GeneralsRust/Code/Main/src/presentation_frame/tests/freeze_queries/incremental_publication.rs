@@ -52,15 +52,15 @@ fn incremental_publish_matches_fresh_and_reuses_idle_rows() {
     building_tpl.set_health(500.0);
     building_tpl.add_kind_of(KindOf::Structure);
     building_tpl.add_kind_of(KindOf::Selectable);
-    building_tpl.command_set_name = "AmericaPowerPlantCommandSet".into();
-    logic.templates.insert("IdlePowerPlant".into(), building_tpl);
+    building_tpl.construction.command_set_name = "AmericaPowerPlantCommandSet".into();
+    logic.definitions.templates.insert("IdlePowerPlant".into(), building_tpl);
 
     let mut unit_tpl = ThingTemplate::new("MovingRanger");
     unit_tpl.set_health(100.0);
     unit_tpl.add_kind_of(KindOf::Infantry);
     unit_tpl.add_kind_of(KindOf::Selectable);
-    unit_tpl.command_set_name = "AmericaInfantryRangerCommandSet".into();
-    logic.templates.insert("MovingRanger".into(), unit_tpl);
+    unit_tpl.construction.command_set_name = "AmericaInfantryRangerCommandSet".into();
+    logic.definitions.templates.insert("MovingRanger".into(), unit_tpl);
 
     let idle_building = logic
         .create_object("IdlePowerPlant", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -76,7 +76,7 @@ fn incremental_publish_matches_fresh_and_reuses_idle_rows() {
         .expect("upgraded");
     if let Some(o) = logic.host_object_mut(idle_building) {
         o.status.under_construction = false;
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
     }
 
     let prev = PresentationFrame::try_publish_into(
@@ -92,10 +92,10 @@ fn incremental_publish_matches_fresh_and_reuses_idle_rows() {
     // Mutate only the three active units; leave idle_building untouched.
     assert!(logic.move_object_to(mover, Vec3::new(12.5, 0.0, 3.0)));
     if let Some(o) = logic.host_object_mut(damaged) {
-        o.health.current = 42.0;
+        o.active_body_ledger.health.current = 42.0;
     }
     if let Some(o) = logic.host_object_mut(upgraded) {
-        o.upgrades.applied_upgrades.insert("Upgrade_CaptureBuilding".into());
+        o.armament.upgrades.applied_upgrades.insert("Upgrade_CaptureBuilding".into());
     }
 
     let incremental = PresentationFrame::try_publish_into(
@@ -141,7 +141,7 @@ fn frame_ownership_fallback_tracks_row_edits_even_with_identical_ids() {
     world.add_player(Player::new(0, Team::USA, "Local", true));
     let mut unit = ThingTemplate::new("Scout");
     unit.set_health(100.).add_kind_of(KindOf::Selectable);
-    world.templates.insert(unit.name.clone(), unit);
+    world.definitions.templates.insert(unit.name.clone(), unit);
     let [first, last] = [0., 50.].map(|x| {
         world.create_object("Scout", Team::USA, glam::Vec3::X * x).unwrap()
     });
@@ -175,7 +175,7 @@ fn group_shortcuts_follow_player_ownership_even_in_a_mirror_match() {
         .set_health(100.)
         .add_kind_of(KindOf::Aircraft)
         .add_kind_of(KindOf::Selectable);
-    logic.templates.insert(template.name.clone(), template);
+    logic.definitions.templates.insert(template.name.clone(), template);
     let [mine, other, unknown, captured] = [0, 1, 0, 0].map(|player| {
         logic
             .create_object_for_player("Scout", player, Vec3::ZERO)
@@ -216,17 +216,17 @@ fn visible_inventory_keeps_every_seat_and_updates_beyond_the_first_page() {
     let mut logic = crate::game_logic::GameLogic::new();
     let mut template = ThingTemplate::new("LargeGarrison");
     template.set_health(300.).add_kind_of(KindOf::Structure);
-    logic.templates.insert(template.name.clone(), template);
+    logic.definitions.templates.insert(template.name.clone(), template);
     let id = logic.create_object("LargeGarrison", Team::USA, glam::Vec3::ZERO).unwrap();
     let mut building = BuildingData::new(BuildingType::Bunker);
     building.max_garrison = 64;
     building.garrisoned_units = (10..50).map(ObjectId).collect();
-    logic.host_object_mut(id).unwrap().building_data = Some(Box::new(building));
+    logic.host_object_mut(id).unwrap().work.building_data = Some(Box::new(building));
     let first = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let old = first.objects.by_id(id).unwrap();
     assert_eq!(old.occupants.occupant_count, 40);
     assert_eq!(old.occupants.garrisoned_units.len(), 40);
-    logic.host_object_mut(id).unwrap().building_data.as_mut().unwrap().garrisoned_units[39] = ObjectId(50);
+    logic.host_object_mut(id).unwrap().work.building_data.as_mut().unwrap().garrisoned_units[39] = ObjectId(50);
     let next = PresentationFrame::try_publish_into(&mut logic, 0, None, false, Default::default(), Some(&first)).unwrap();
     assert_eq!(old.occupants.garrisoned_units.last(), Some(&ObjectId(49)));
     assert_eq!(next.objects.by_id(id).unwrap().occupants.garrisoned_units.last(), Some(&ObjectId(50)));
@@ -239,10 +239,10 @@ fn frozen_velocity_uses_world_seconds_on_every_axis() {
     let mut logic = crate::game_logic::GameLogic::new();
     let mut template = ThingTemplate::new("VelocityProbe");
     template.add_kind_of(KindOf::Infantry).set_health(100.);
-    logic.templates.insert("VelocityProbe".into(), template);
+    logic.definitions.templates.insert("VelocityProbe".into(), template);
     let id = logic.create_object("VelocityProbe", Team::USA, Vec3::ZERO).unwrap();
     let obj = logic.host_object_mut(id).unwrap();
-    obj.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
+    obj.motion.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
     obj.movement.velocity = Vec3::new(3., 60., 4.);
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let row = frame.objects.iter().find(|o| o.id == id).unwrap();

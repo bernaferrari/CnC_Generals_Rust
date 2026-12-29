@@ -59,14 +59,14 @@ impl WorldStep {
         use generals_sim::object::ObjectShroudStatus;
         changes.clear();
         let mut effects = super::StepEffects::capture(logic, base);
-        let team = super::live_draw_source::receiving_local_team(logic, base.local_player_id);
+        let team = super::live_draw_source::receiving_local_team(logic, base.local.player_id);
         let shell = logic.isInShellGame();
-        let shroud = logic.world_services.shroud().lock().ok();
-        let visibility = ObjectShroudFrame::new(shroud.as_deref(), base.local_player_id).keeping_fallen(logic.motion_rules.enhanced());
+        let shroud = logic.services.world_services.shroud().lock().ok();
+        let visibility = ObjectShroudFrame::new(shroud.as_deref(), base.local.player_id).keeping_fallen(logic.rules.motion_rules.enhanced());
         // An intermediate frame is relative to the original collection.
         // Keep the last stopped pose even if its first delivery was skipped.
         // Woken rows already appear in awake(), exactly once.
-        let stopped = logic.snapshot_cache.worker_pose_changes.iter().flat_map(|c| &c.settled)
+        let stopped = logic.work.snapshot_cache.worker_pose_changes.iter().flat_map(|c| &c.settled)
             .filter(|id| logic.host_objects().is_resting(id))
             .filter_map(|id| logic.host_object(*id).map(|obj| (id, obj)));
         for (&id, obj) in logic.host_objects().awake().chain(stopped) {
@@ -75,13 +75,13 @@ impl WorldStep {
             // A tank at a sight boundary may be PartialClear for many ticks.
             // An intermediate pose must use the same test as the full scene.
             let (view, status) = super::build::object_visibility(
-                logic, obj, &visibility, base.local_player_id, team, shell,
+                logic, obj, &visibility, base.local.player_id, team, shell,
             );
             let obscured = view.fully_obscures_drawable()
                 || matches!(status, ObjectShroudStatus::Fogged | ObjectShroudStatus::Shrouded)
-                || (obj.owner_player_id != Some(base.local_player_id)
+                || (obj.owner_player_id != Some(base.local.player_id)
                     && obj.status.stealthed && !obj.status.detected);
-            if obj.appearance.drawable_hidden || obj.retired_blast_shell() || obj.contained_by.is_some() || obscured {
+            if obj.display.appearance.drawable_hidden || obj.retired_blast_shell() || obj.transit.contained_by.is_some() || obscured {
                 effects.hidden.insert(InterpKey::Object(id));
                 continue;
             }
@@ -93,9 +93,9 @@ impl WorldStep {
             } else {
                 continue;
             }
-            if obj.template_name.eq_ignore_ascii_case("DockPieceStraightShort") { continue; }
+            if obj.identity.template_name.eq_ignore_ascii_case("DockPieceStraightShort") { continue; }
             let delta = super::unit_render::MeshPose::step_delta(
-                logic, obj, row, base.object_poses.get(&id).copied(),
+                logic, obj, row, base.poses.object_poses.get(&id).copied(),
             );
             if delta != Mat4::IDENTITY && delta.is_finite() {
                 changes.push((InterpKey::Object(id), delta));
@@ -104,11 +104,11 @@ impl WorldStep {
         drop(shroud);
         // A retired object is absent from awake(), so its old drawable
         // otherwise pops back at its collection position during a burst.
-        if let Some(changes) = &logic.snapshot_cache.worker_pose_changes {
+        if let Some(changes) = &logic.work.snapshot_cache.worker_pose_changes {
             effects.hidden.extend(changes.retired.iter().copied().map(InterpKey::Object));
         }
         let flights = logic.combat_system().get_projectiles();
-        for old in &base.projectiles {
+        for old in &base.effects.projectiles {
             if old.model_hidden { continue; }
             let Some(shot) = flights.get(&old.id).filter(|shot| {
                 !shot.missile_drawable_hidden() && shot.shooter_id == old.shooter_id
@@ -131,7 +131,7 @@ impl WorldStep {
             effects: std::sync::Arc::new(effects),
             base: base.frame.0,
             epoch: logic.host_visual_world_epoch(),
-            frame: logic.frame,
+            frame: logic.timing.frame,
             completed: crate::platform::MonotonicInstant::now(),
             changes,
         }
@@ -219,7 +219,7 @@ impl SnapshotStorage {
         let previous = Arc::into_inner(previous)?;
         Some(Self {
             objects: previous.objects.into_unique_rows().unwrap_or_default(),
-            drawables: previous.direct_host_drawables,
+            drawables: previous.poses.direct_host_drawables,
         })
     }
 
@@ -299,7 +299,7 @@ impl UnitPreparation {
         if let Some((owner, rows)) = self.read_only.take()
             && Weak::ptr_eq(&owner, &Arc::downgrade(frame))
         {
-            *frame.render_memo.unit_inputs.lock() = Some(rows);
+            *frame.scene.render_memo.unit_inputs.lock() = Some(rows);
             return;
         }
         self.schedule(frame);
@@ -307,7 +307,7 @@ impl UnitPreparation {
 
     pub(crate) fn end_draw(&mut self, frame: &Arc<PresentationFrame>) {
         self.read_only = frame
-            .render_memo
+            .scene.render_memo
             .unit_inputs
             .lock()
             .take()
@@ -316,7 +316,7 @@ impl UnitPreparation {
     }
 
     pub(crate) fn schedule(&mut self, frame: &Arc<PresentationFrame>) {
-        if frame.objects.len() < 128 || frame.render_memo.pending.lock().is_some() {
+        if frame.objects.len() < 128 || frame.scene.render_memo.pending.lock().is_some() {
             return;
         }
         if self.sender.is_none() {
@@ -343,7 +343,7 @@ impl UnitPreparation {
             .as_ref()
             .is_some_and(|sender| sender.try_send(Work::Project(job)).is_ok())
         {
-            *frame.render_memo.pending.lock() = Some(Pending { owner, result });
+            *frame.scene.render_memo.pending.lock() = Some(Pending { owner, result });
         }
     }
 
@@ -387,17 +387,17 @@ impl Drop for UnitPreparation {
 
 impl PresentationFrame {
     pub(super) fn take_prepared(&self) -> Option<Rows> {
-        if !self.render_memo.is_armed() {
+        if !self.scene.render_memo.is_armed() {
             return None;
         }
-        let pending = self.render_memo.pending.lock().take()?;
+        let pending = self.scene.render_memo.pending.lock().take()?;
         if !std::ptr::eq(pending.owner.as_ptr(), self) {
             return None;
         }
         // The producer publishes all products in one operation. A draw that
         // wins this race computes inline and retires the entire ticket.
         let ready = pending.result.try_lock()?.take()?;
-        *self.render_memo.prepared.lock() = PreparedViews {
+        *self.scene.render_memo.prepared.lock() = PreparedViews {
             roots: Some(ready.roots),
             index: Some(ready.index),
         };
@@ -408,25 +408,25 @@ impl PresentationFrame {
     /// and keep the caller's table allocation across catch-up frames.
     pub(crate) fn project_interpolation_roots(&self, roots: &mut Roots) {
         roots.clear();
-        roots.reserve(self.objects.len() + self.projectiles.len());
+        roots.reserve(self.objects.len() + self.effects.projectiles.len());
         self.visit_unit_sources(|| false, |object, direct| {
-            let pose = self.object_poses.get(&object.id).copied();
+            let pose = self.poses.object_poses.get(&object.id).copied();
             let root = super::unit_render::MeshPose::root(object, pose, direct);
             roots.insert(InterpKey::Object(object.id), root);
         })
         .expect("inline root projection cannot be cancelled");
-        for flight in self.projectiles.iter().filter_map(ProjectileRenderInput::from_presentation) {
+        for flight in self.effects.projectiles.iter().filter_map(ProjectileRenderInput::from_presentation) {
             roots.insert(InterpKey::Projectile(flight.id), flight.world_matrix());
         }
     }
 
     pub(crate) fn take_render_roots(&self, rows: &[UnitRenderInput]) -> Roots {
-        let roots = self.render_memo.prepared.lock().roots.take();
+        let roots = self.scene.render_memo.prepared.lock().roots.take();
         roots.unwrap_or_else(|| render_roots(rows, &self.projectile_render_inputs()))
     }
 
     pub(crate) fn take_draw_index(&self, rows: &[UnitRenderInput]) -> DrawIndex {
-        let index = self.render_memo.prepared.lock().index.take();
+        let index = self.scene.render_memo.prepared.lock().index.take();
         index.unwrap_or_else(|| DrawIndex::new(rows, self.standalone_projectile_render_inputs()))
     }
 }
@@ -442,24 +442,24 @@ mod tests {
     #[test]
     fn nuclear_burst_is_observed_from_the_field_without_consuming_it() {
         let mut logic = GameLogic::new();
-        let id = logic.special_power_strikes.spawn_neutron_slow_death_field_with_dispatch(
+        let id = logic.special_ops.special_power_strikes.spawn_neutron_slow_death_field_with_dispatch(
             crate::game_logic::ObjectId(1), Team::USA, Vec3::new(20., 9., 40.),
             0, 0, &mut |_, _, _, _, _, _| false,
         );
         let first = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         let again = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-        assert_eq!(first.nuclear_bursts, again.nuclear_bursts);
-        assert_eq!(first.nuclear_bursts.len(), 1);
-        let burst = first.nuclear_bursts[0];
+        assert_eq!(first.effects.nuclear_bursts, again.effects.nuclear_bursts);
+        assert_eq!(first.effects.nuclear_bursts.len(), 1);
+        let burst = first.effects.nuclear_bursts[0];
         assert_eq!(burst.center, Vec3::new(20., 40., 9.));
         assert_eq!(burst.id, id);
         assert_eq!(burst.elapsed_ticks, 0);
         assert_eq!(burst.lifetime_ticks, 105);
-        logic.frame = 3;
+        logic.timing.frame = 3;
         let step = WorldStep::capture(&logic, &first, Vec::new());
         assert_eq!(step.effects.bursts[0].elapsed_ticks, 3);
         assert_eq!(step.effects.motion.frame, step.frame);
-        assert_eq!(first.nuclear_bursts[0].elapsed_ticks, 0);
+        assert_eq!(first.effects.nuclear_bursts[0].elapsed_ticks, 0);
     }
 
     #[cfg(feature = "game_client")]
@@ -470,7 +470,7 @@ mod tests {
             let mut template = ThingTemplate::new("StepSoldier");
             template.add_kind_of(KindOf::Infantry);
             template.set_authored_draw_models(Some("test_model"), &[]);
-            logic.templates.insert(template.name.clone(), template);
+            logic.definitions.templates.insert(template.name.clone(), template);
             logic.create_object("StepSoldier", Team::USA, Vec3::ZERO).unwrap();
             logic
         }
@@ -480,7 +480,7 @@ mod tests {
         let mut peer = unit();
         for world in [&mut logic, &mut peer] {
             world.set_fixture_object_position(id, Vec3::X * 3.);
-            world.frame += 1;
+            world.timing.frame += 1;
         }
         let captured = WorldStep::capture(&logic, &base, Vec::new());
         let (_, matrix) = captured.changes.iter().find(|(k, _)| *k == InterpKey::Object(id)).unwrap();
@@ -489,10 +489,10 @@ mod tests {
         assert!(WorldStep::capture(&peer, &base, Vec::new()).changes.is_empty());
         assert_eq!(base.objects[0].position, Vec3::ZERO);
         // Beyond the spawn ticks the AI no longer snaps units to cell centers.
-        logic.frame = 10;
-        logic.snapshot_cache.worker_pose_changes = Some(Default::default());
+        logic.timing.frame = 10;
+        logic.work.snapshot_cache.worker_pose_changes = Some(Default::default());
         let actor = logic.host_object_mut(id).unwrap();
-        actor.pathfind_layer = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+        actor.motion.pathfind_layer = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
         crate::fixture_content::arm_with_stats(actor, crate::game_logic::Weapon {
             range: 120., can_target_ground: true, damage: 5., ..Default::default()
         });
@@ -505,7 +505,7 @@ mod tests {
             if x == 5. {
                 logic.set_fixture_object_position(id, Vec3::X * x);
             }
-            logic.frame += 1;
+            logic.timing.frame += 1;
             let step = WorldStep::capture(&logic, &base, Vec::new());
             let mut poses = step.changes.iter().filter(|(k, _)| *k == InterpKey::Object(id));
             assert_eq!(poses.next().unwrap().1.w_axis.x, x);
@@ -513,7 +513,7 @@ mod tests {
         }
         logic.destroy_all_objects_immediate_with_effects_checked(&mut Default::default()).unwrap();
         for _ in 0..2 {
-            logic.frame += 1;
+            logic.timing.frame += 1;
             let step = WorldStep::capture(&logic, &base, Vec::new());
             assert!(step.effects.hidden.contains(&InterpKey::Object(id)));
         }
@@ -524,7 +524,7 @@ mod tests {
         let mut template = ThingTemplate::new("WorkerTank");
         template.add_kind_of(KindOf::Vehicle);
         template.set_authored_draw_models(Some("test_model"), &[]);
-        logic.templates.insert(template.name.clone(), template);
+        logic.definitions.templates.insert(template.name.clone(), template);
         logic
             .create_object("WorkerTank", Team::USA, Vec3::ZERO)
             .unwrap();
@@ -570,7 +570,7 @@ mod tests {
     fn prepared_crowd_matches_inline_including_fallback_and_skipped_rows() {
         let mut frame = crowd();
         for id in [1, 810, 811] {
-            Arc::make_mut(&mut frame).projectiles.push(
+            Arc::make_mut(&mut frame).effects.projectiles.push(
                 crate::presentation_frame::PresentationProjectile {
                     id: ObjectId(id),
                     position: Vec3::Y,
@@ -595,7 +595,7 @@ mod tests {
         assert_eq!(skipped, render_roots(&expected, &frame.projectile_render_inputs()));
         let mut worker = UnitPreparation::default();
         worker.schedule(&frame);
-        assert!(frame.render_memo.pending.lock().is_some());
+        assert!(frame.scene.render_memo.pending.lock().is_some());
         frame.arm_render_memo();
         drop(worker); // Drain the queue deterministically for the ready path.
         assert_eq!(frame.take_prepared().expect("worker result"), expected);
@@ -614,7 +614,7 @@ mod tests {
         );
         assert_eq!(index.projectiles.len(), 1);
         assert_eq!(index.projectiles[0].id, ObjectId(810));
-        assert!(frame.render_memo.pending.lock().is_none());
+        assert!(frame.scene.render_memo.pending.lock().is_none());
         frame.disarm_render_memo();
     }
 
@@ -628,15 +628,15 @@ mod tests {
         frame.objects[1].collapse.dir_y = 1.;
         frame.objects[2].mesh_scale = 0.;
         frame.objects[3].mesh_scale = f32::NAN;
-        frame.object_poses.insert(ObjectId(2), FrozenObjectPose::Tumble(Mat4::from_rotation_x(0.2)));
-        let direct = &mut frame.direct_host_drawables[0];
+        frame.poses.object_poses.insert(ObjectId(2), FrozenObjectPose::Tumble(Mat4::from_rotation_x(0.2)));
+        let direct = &mut frame.poses.direct_host_drawables[0];
         direct.resident = true;
         direct.visual_mesh_scale = 1.75;
         let mut rubble = direct.clone();
         rubble.object.id = ObjectId(200);
         rubble.object.destroyed = true;
         rubble.visual_mesh_scale = 0.5;
-        frame.direct_host_drawables.push(rubble);
+        frame.poses.direct_host_drawables.push(rubble);
         let mut roots = Roots::default();
         roots.insert(InterpKey::Object(ObjectId(999)), Mat4::IDENTITY);
         frame.project_interpolation_roots(&mut roots);
@@ -652,7 +652,7 @@ mod tests {
         assert_eq!(busy.objects.capacity(), 0);
         assert_eq!(held.objects.len(), 140);
         let rows = held.objects.as_ptr();
-        let direct = held.direct_host_drawables.as_ptr();
+        let direct = held.poses.direct_host_drawables.as_ptr();
         let spare = SnapshotStorage::reclaim(held);
         assert!(spare.objects.is_empty() && spare.drawables.is_empty());
         assert_eq!(spare.objects.as_ptr(), rows);
@@ -720,7 +720,7 @@ mod tests {
         let mut template = ThingTemplate::new("WorkerTank");
         template.add_kind_of(KindOf::Vehicle);
         template.set_authored_draw_models(Some("test_model"), &[]);
-        logic.templates.insert(template.name.clone(), template);
+        logic.definitions.templates.insert(template.name.clone(), template);
         logic.create_object("WorkerTank", Team::USA, Vec3::ZERO).unwrap();
         let first = PresentationFrame::try_publish_into(&mut logic, 0, None, false, Default::default(), None).unwrap();
         let id = first.objects[0].id;
@@ -731,7 +731,7 @@ mod tests {
             &mut logic, 0, None, false, Default::default(), Some(&first),
         ).unwrap();
         assert!(std::ptr::eq(&*first.objects[0], &*next.objects[0]));
-        assert!(std::ptr::eq(&*first.objects[0], &*next.direct_host_drawables[0].object));
+        assert!(std::ptr::eq(&*first.objects[0], &*next.poses.direct_host_drawables[0].object));
         assert_eq!(first.objects.model_representatives().as_ptr(), next.objects.model_representatives().as_ptr());
         next.objects[0].position.x = 11.;
         next.objects[0].id.0 += 1;
@@ -822,7 +822,7 @@ mod tests {
         let expected = frame.build_unit_render_inputs();
         let ticket = Arc::new(Mutex::new(None));
         let late = Arc::downgrade(&ticket);
-        *frame.render_memo.pending.lock() = Some(Pending {
+        *frame.scene.render_memo.pending.lock() = Some(Pending {
             owner: Arc::downgrade(&frame),
             result: ticket,
         });
@@ -842,7 +842,7 @@ mod tests {
         worker.end_draw(&frame);
 
         worker.begin_draw(&frame);
-        assert!(frame.render_memo.pending.lock().is_none());
+        assert!(frame.scene.render_memo.pending.lock().is_none());
         assert!(Arc::ptr_eq(&original, &frame.unit_render_inputs_shared()));
         worker.end_draw(&frame);
 
@@ -868,6 +868,6 @@ mod tests {
         frame.disarm_render_memo();
         worker.schedule(&frame);
         frame.disarm_render_memo();
-        assert!(frame.render_memo.pending.lock().is_none());
+        assert!(frame.scene.render_memo.pending.lock().is_none());
     }
 }

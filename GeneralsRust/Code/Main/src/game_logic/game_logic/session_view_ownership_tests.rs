@@ -4,7 +4,7 @@
 use super::*;
 
 fn configure_native(world: &mut GameLogic, yaw: f32, zoom: f32, ground: f32, desired: f32) {
-    let camera = &mut world.session_view.camera;
+    let camera = &mut world.view.session_view.camera;
     camera.camera_yaw_radians = yaw;
     camera.rotation_registers =
         crate::presentation_frame::camera::registers::RotationRegisters::import_v7_scalar(
@@ -37,7 +37,7 @@ fn configure_native(world: &mut GameLogic, yaw: f32, zoom: f32, ground: f32, des
 /// Immutable observation of the actual receiving native fields. Nothing is
 /// installed from this receipt and no second writable camera is constructed.
 fn native_receipt(world: &GameLogic) -> Vec<u8> {
-    let camera = &world.session_view.camera;
+    let camera = &world.view.session_view.camera;
     serde_json::to_vec(&(
         camera.camera_yaw_radians,
         camera.rotation_registers.scalar_start().unwrap_or(0.),
@@ -66,9 +66,9 @@ fn session_view_peer_reset_and_script_decode_leave_actual_native_and_script_owne
     // Construction has no publication side effect on the already-running owner.
     let mut b = moving_world();
     configure_native(&mut b, -1., 1.7, 55., 410.);
-    b.session_view.camera.camera_zoom_duration = 9.;
-    b.session_view.camera.camera_pitch_target = Some(0.75);
-    b.session_view.camera.camera_pitch_duration = 12.;
+    b.view.session_view.camera.camera_zoom_duration = 9.;
+    b.view.session_view.camera.camera_pitch_target = Some(0.75);
+    b.view.session_view.camera.camera_pitch_duration = 12.;
     assert_eq!(a.capture_camera_continuation().unwrap(), a_script);
     assert_eq!(native_receipt(&a), a_native);
     assert_ne!(native_receipt(&b), a_native);
@@ -85,7 +85,7 @@ fn session_view_peer_reset_and_script_decode_leave_actual_native_and_script_owne
     assert_eq!(native_receipt(&b), b_native);
     b.admit_camera_continuation(candidate).unwrap();
     assert_eq!(b.capture_camera_continuation().unwrap(), a_script);
-    assert!(b.session_view.scripted.motion.active);
+    assert!(b.view.session_view.scripted.motion.active);
     assert_eq!(
         native_receipt(&b),
         a_native,
@@ -93,14 +93,14 @@ fn session_view_peer_reset_and_script_decode_leave_actual_native_and_script_owne
     );
     assert_eq!(a.capture_camera_continuation().unwrap(), a_script);
     assert_eq!(native_receipt(&a), a_native);
-    assert_eq!(a.session_view.camera.native_camera.desired(), 260.);
-    assert_eq!(b.session_view.camera.native_camera.desired(), 260.);
+    assert_eq!(a.view.session_view.camera.native_camera.desired(), 260.);
+    assert_eq!(b.view.session_view.camera.native_camera.desired(), 260.);
     assert_eq!(
-        a.session_view.camera.native_camera.basis().ground_level(),
+        a.view.session_view.camera.native_camera.basis().ground_level(),
         20.
     );
     assert_eq!(
-        b.session_view.camera.native_camera.basis().ground_level(),
+        b.view.session_view.camera.native_camera.basis().ground_level(),
         20.
     );
 }

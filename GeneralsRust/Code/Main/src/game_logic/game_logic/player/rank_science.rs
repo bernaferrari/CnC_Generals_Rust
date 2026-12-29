@@ -15,7 +15,7 @@ impl GameLogic {
         let rank_level_limit = self.rank_level_limit();
         let level_cap = (rank_level_limit.max(1) as u32).min(count);
         let point_cap = ranks.get(level_cap).map_or(i32::MAX, |rank| rank.skill_points_needed);
-        let Some(player) = self.players.get(&id) else {
+        let Some(player) = self.roster.players.get(&id) else {
             return false;
         };
         let Some(points) = generals_sim::player_rank::skill_points_after_award(
@@ -26,7 +26,7 @@ impl GameLogic {
         ) else {
             return false;
         };
-        let Some(player) = self.players.get_mut(&id) else {
+        let Some(player) = self.roster.players.get_mut(&id) else {
             return false;
         };
         player.skill_points = points;
@@ -36,7 +36,7 @@ impl GameLogic {
 
         let mut level_gained = false;
         loop {
-            let (old_rank, skill_points) = match self.players.get(&id) {
+            let (old_rank, skill_points) = match self.roster.players.get(&id) {
                 Some(player) => (player.rank_level.max(1), player.skill_points),
                 None => return level_gained,
             };
@@ -53,7 +53,7 @@ impl GameLogic {
 
             let mut acquired_sciences = Vec::new();
             {
-                let Some(player) = self.players.get_mut(&id) else {
+                let Some(player) = self.roster.players.get_mut(&id) else {
                     return level_gained;
                 };
                 player.science_purchase_points = player
@@ -71,7 +71,7 @@ impl GameLogic {
 
             for science_name in acquired_sciences {
                 self.on_special_power_science_creation(id, &science_name);
-                let science_id = self.object_content.receiving_module_content.as_ref().and_then(|content| {
+                let science_id = self.definitions.object_content.receiving_module_content.as_ref().and_then(|content| {
                     content.science_facts_ref().science(&science_name)
                 });
                 if let (Some(science), Some(interpreter)) = (science_id, self.script_interpreter()) {
@@ -95,7 +95,7 @@ impl GameLogic {
         ui: &mut dyn FnMut(ReceivingRankScienceUi),
     ) -> Result<bool, String> {
         if !self
-            .players
+            .roster.players
             .get(&id)
             .is_some_and(|player| !player.has_unlocked_science(name))
         {
@@ -105,7 +105,7 @@ impl GameLogic {
             return Err("science callback requires the receiving script interpreter".to_owned());
         }
         if !self
-            .players
+            .roster.players
             .get_mut(&id)
             .is_some_and(|player| player.unlock_science(name))
         {
@@ -134,11 +134,11 @@ impl GameLogic {
         ui: &mut dyn FnMut(ReceivingRankScienceUi),
     ) -> Result<(), String> {
         use game_engine::common::message_stream::ReceivingRankScienceAction as Action;
-        if !self.players.contains_key(&id) {
+        if !self.roster.players.contains_key(&id) {
             return Ok(());
         }
         if action == Action::AddPurchasePoint {
-            let Some(player) = self.players.get_mut(&id) else {
+            let Some(player) = self.roster.players.get_mut(&id) else {
                 return Ok(());
             };
             let old = player.science_purchase_points;
@@ -152,7 +152,7 @@ impl GameLogic {
         }
         if action == Action::GrantAllSciences {
             let facts = self
-                .object_content.receiving_module_content
+                .definitions.object_content.receiving_module_content
                 .as_ref()
                 .ok_or_else(|| {
                     "rank/science input requires the receiving science catalog".to_owned()
@@ -168,14 +168,14 @@ impl GameLogic {
             return Ok(());
         }
         let ranks: Vec<_> = {
-            let gameplay = self.world_services.common().ini.gameplay_defs.read();
+            let gameplay = self.services.world_services.common().ini.gameplay_defs.read();
             let ranks = &gameplay.rank;
             (1..=ranks.get_rank_level_count())
                 .filter_map(|level| ranks.get_rank_info(level).cloned())
                 .collect()
         };
         let cap = (self.rank_level_limit() as u32).min(ranks.len() as u32);
-        let player = &self.players[&id];
+        let player = &self.roster.players[&id];
         let old_rank = player.rank_level.max(1);
         if ranks.is_empty() && !matches!(action, Action::AddSkillPoints(_)) {
             return Err("rank input requires the receiving Rank.ini catalog".into());
@@ -208,7 +208,7 @@ impl GameLogic {
         };
         if target == old_rank {
             if let Some(points) = awarded_points {
-                let Some(player) = self.players.get_mut(&id) else {
+                let Some(player) = self.roster.players.get_mut(&id) else {
                     return Ok(());
                 };
                 player.skill_points = points;
@@ -216,7 +216,7 @@ impl GameLogic {
             return Ok(());
         }
         let receiving_facts = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .map(|content| content.science_facts());
         let empty_facts;
@@ -241,9 +241,9 @@ impl GameLogic {
         {
             return Err("Rank.ini references a science missing from the receiving catalog".into());
         }
-        let mut old_points = self.players[&id].science_purchase_points;
+        let mut old_points = self.roster.players[&id].science_purchase_points;
         if let Some(points) = awarded_points {
-            let Some(player) = self.players.get_mut(&id) else {
+            let Some(player) = self.roster.players.get_mut(&id) else {
                 return Ok(());
             };
             player.skill_points = points;
@@ -258,7 +258,7 @@ impl GameLogic {
                 .flat_map(|template| template.get_intrinsic_sciences())
                 .filter_map(|name| facts.science(name))
                 .collect();
-            let Some(player) = self.players.get_mut(&id) else {
+            let Some(player) = self.roster.players.get_mut(&id) else {
                 return Ok(());
             };
             player.rank_level = 1;
@@ -300,10 +300,10 @@ impl GameLogic {
             target
         };
         for end in first_target..=target {
-            let from = self.players[&id].rank_level.max(1);
+            let from = self.roster.players[&id].rank_level.max(1);
             for level in (from + 1)..=end {
                 let rank = &ranks[(level - 1) as usize];
-                let Some(player) = self.players.get_mut(&id) else {
+                let Some(player) = self.roster.players.get_mut(&id) else {
                     return Ok(());
                 };
                 player.science_purchase_points = player
@@ -317,12 +317,12 @@ impl GameLogic {
                     }
                 }
             }
-            let Some(player) = self.players.get_mut(&id) else {
+            let Some(player) = self.roster.players.get_mut(&id) else {
                 return Ok(());
             };
             player.rank_level = end;
             self.try_eva_general_level_up(id);
-            let points = self.players[&id].science_purchase_points;
+            let points = self.roster.players[&id].science_purchase_points;
             ui(ReceivingRankScienceUi::RankChanged {
                 purchase_points: points,
             });
@@ -338,7 +338,7 @@ impl GameLogic {
 
     /// Purchase through this session's science definitions and live player.
     pub(crate) fn attempt_player_science_purchase(&mut self, id: u32, name: &str) -> bool {
-        let Some(content) = self.object_content.receiving_module_content.as_ref() else {
+        let Some(content) = self.definitions.object_content.receiving_module_content.as_ref() else {
             let canonical = normalize_science_name(name);
             return self.purchase_fallback_player_science(id, &canonical);
         };
@@ -348,7 +348,7 @@ impl GameLogic {
         } else {
             normalize_science_name(name)
         };
-        let Some(player) = self.players.get_mut(&id) else {
+        let Some(player) = self.roster.players.get_mut(&id) else {
             return false;
         };
         let Some(cost) = player.science_purchase_cost_with_facts(&canonical, facts) else {
@@ -370,11 +370,11 @@ impl GameLogic {
         interpreter: Option<&ScriptInterpreter>,
         ui: &mut dyn FnMut(ReceivingRankScienceUi),
     ) -> bool {
-        let Some(old_points) = self.players.get(&id).map(|p| p.science_purchase_points) else {
+        let Some(old_points) = self.roster.players.get(&id).map(|p| p.science_purchase_points) else {
             return false;
         };
         let science = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .and_then(|content| {
                 let facts = content.science_facts_ref();
@@ -395,7 +395,7 @@ impl GameLogic {
         if !gained {
             return false;
         }
-        let purchase_points = self.players[&id].science_purchase_points;
+        let purchase_points = self.roster.players[&id].science_purchase_points;
         if old_points != purchase_points {
             ui(ReceivingRankScienceUi::PurchasePointsChanged { purchase_points });
         }
@@ -412,13 +412,13 @@ impl GameLogic {
     /// Grant only a science marked grantable by this session's definitions.
     pub(crate) fn grant_player_science(&mut self, id: u32, name: &str) -> bool {
         let Some(content) = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .filter(|content| !content.science_facts_ref().definitions().is_empty())
         else {
             let canonical = normalize_science_name(name);
             return self.fallback_science_grantable(&canonical)
-                && self.players.get_mut(&id).is_some_and(|player| player.unlock_science(&canonical));
+                && self.roster.players.get_mut(&id).is_some_and(|player| player.unlock_science(&canonical));
         };
         let facts = content.science_facts_ref();
         let canonical = if facts.science(name.trim()).is_some() {
@@ -432,7 +432,7 @@ impl GameLogic {
         {
             return false;
         }
-        self.players
+        self.roster.players
             .get_mut(&id)
             .is_some_and(|player| player.unlock_science(&canonical))
     }

@@ -71,19 +71,19 @@ End
                 weapon.damage_type = generals_sim::damage::DamageType::Unresistable;
                 (name.to_ascii_lowercase(), std::sync::Arc::new(weapon))
             });
-        world.combat_rules.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions(weapons).unwrap());
+        world.rules.combat_rules.weapon_definitions = Some(generals_sim::weapon::WeaponCatalog::from_named_definitions(weapons).unwrap());
         for name in ["TransitionVictim", "TransitionAttacker", "BeforeRetaliation", "AfterRetaliation"] {
             let mut template = ThingTemplate::new(name);
             template.set_health(100.0);
             template.add_kind_of(KindOf::Attackable).add_kind_of(KindOf::Vehicle);
-            world.templates.insert(name.into(), template);
+            world.definitions.templates.insert(name.into(), template);
         }
         let victim = world.create_object("TransitionVictim", Team::USA, Vec3::ZERO).unwrap();
         let attacker = world.create_object("TransitionAttacker", Team::China, Vec3::new(30.0, 0.0, 0.0)).unwrap();
         let mut transition = HostTransitionDamageFxData::default();
         transition.enabled = true;
         transition.ocl_for_state[1].push("TransitionRetaliation".into());
-        world.objects.get_mut(&victim).unwrap().damage.transition_damage_fx = Some(Box::new(transition));
+        world.objects.get_mut(&victim).unwrap().condition.damage.transition_damage_fx = Some(Box::new(transition));
         (world, victim, attacker)
     }
     fn hit(world: &mut GameLogic, victim: ObjectId, attacker: ObjectId, amount: f32) {
@@ -93,7 +93,7 @@ End
         ).unwrap();
     }
     fn health(world: &GameLogic, name: &str) -> f32 {
-        world.objects.registered_values().find(|object| object.template_name == name).unwrap().health.current
+        world.objects.registered_values().find(|object| object.identity.template_name == name).unwrap().active_body_ledger.health.current
     }
 
     let (mut first, victim, attacker) = world("TransitionRetaliationWeapon");
@@ -101,22 +101,22 @@ End
     assert_eq!((victim, attacker), (peer_victim, peer_attacker));
     hit(&mut first, victim, attacker, 1.0);
     hit(&mut second, victim, attacker, 1.0);
-    assert_eq!(first.objects[&attacker].health.current, 100.0);
-    assert_eq!(second.objects[&attacker].health.current, 100.0);
+    assert_eq!(first.objects[&attacker].active_body_ledger.health.current, 100.0);
+    assert_eq!(second.objects[&attacker].active_body_ledger.health.current, 100.0);
     hit(&mut first, victim, attacker, 39.0);
     hit(&mut second, victim, attacker, 39.0);
-    assert_eq!(first.objects[&attacker].health.current, 90.0);
-    assert_eq!(second.objects[&attacker].health.current, 80.0);
-    assert_eq!(first.objects[&attacker].damage.last_damage_source, Some(victim));
-    assert_eq!(second.objects[&attacker].damage.last_damage_source, Some(victim));
+    assert_eq!(first.objects[&attacker].active_body_ledger.health.current, 90.0);
+    assert_eq!(second.objects[&attacker].active_body_ledger.health.current, 80.0);
+    assert_eq!(first.objects[&attacker].condition.damage.last_damage_source, Some(victim));
+    assert_eq!(second.objects[&attacker].condition.damage.last_damage_source, Some(victim));
     assert_eq!(health(&first, "BeforeRetaliation"), 90.0);
     assert_eq!(health(&second, "BeforeRetaliation"), 80.0);
     assert_eq!(health(&first, "AfterRetaliation"), 100.0);
     assert_eq!(health(&second, "AfterRetaliation"), 100.0);
     hit(&mut first, victim, attacker, 1.0);
     hit(&mut second, victim, attacker, 1.0);
-    assert_eq!(first.objects[&attacker].health.current, 90.0);
-    assert_eq!(second.objects[&attacker].health.current, 80.0);
+    assert_eq!(first.objects[&attacker].active_body_ledger.health.current, 90.0);
+    assert_eq!(second.objects[&attacker].active_body_ledger.health.current, 80.0);
 }
 
 /// Weapon.cpp:1589-1604 — the delayed-damage walk keeps an insertion-order
@@ -158,7 +158,7 @@ End
     weapon.primary_damage_radius = 5.0;
     weapon.damage_type = generals_sim::damage::DamageType::Unresistable;
     weapon.weapon_speed = 10.0;
-    world.combat_rules.weapon_definitions = Some(
+    world.rules.combat_rules.weapon_definitions = Some(
         generals_sim::weapon::WeaponCatalog::from_named_definitions([
             ("delayedtransitionretaliation".to_string(), weapon),
         ])
@@ -168,7 +168,7 @@ End
         let mut template = ThingTemplate::new(name);
         template.set_health(100.0);
         template.add_kind_of(KindOf::Attackable).add_kind_of(KindOf::Vehicle);
-        world.templates.insert(name.into(), template);
+        world.definitions.templates.insert(name.into(), template);
     }
     let victim = world
         .create_object("DelayedTransitionVictim", Team::USA, Vec3::ZERO)
@@ -183,13 +183,13 @@ End
     let mut transition = HostTransitionDamageFxData::default();
     transition.enabled = true;
     transition.ocl_for_state[1].push("DelayedTransitionRetaliationOcl".into());
-    world.objects.get_mut(&victim).unwrap().damage.transition_damage_fx = Some(Box::new(transition));
+    world.objects.get_mut(&victim).unwrap().condition.damage.transition_damage_fx = Some(Box::new(transition));
 
     // Seed a still-future entry in front of the due one; the walk must skip
     // it without discarding it.
     let victim_pos = world.objects[&victim].get_position();
     let attacker_pos = world.objects[&attacker].get_position();
-    world.frame = u32::MAX - 1;
+    world.timing.frame = u32::MAX - 1;
     let mut later = lifecycle_test_pending_projectile("NONE", Some(victim), victim_pos);
     later.shooter_id = attacker;
     later.shooter_pos = attacker_pos;
@@ -200,7 +200,7 @@ End
     later.secondary_damage_radius = 0.0;
     later.detonation_fx_name.clear();
     later.detonation_ocl_name.clear();
-    queue_delayed_impact_for_test(&mut world.combat_system, u32::MAX, later, victim_pos);
+    queue_delayed_impact_for_test(&mut world.weapons.combat_system, u32::MAX, later, victim_pos);
     let mut seed = lifecycle_test_pending_projectile("NONE", Some(victim), victim_pos);
     seed.shooter_id = attacker;
     seed.shooter_pos = attacker_pos;
@@ -211,30 +211,30 @@ End
     seed.secondary_damage_radius = 0.0;
     seed.detonation_fx_name.clear();
     seed.detonation_ocl_name.clear();
-    queue_delayed_impact_for_test(&mut world.combat_system, world.frame, seed, victim_pos);
+    queue_delayed_impact_for_test(&mut world.weapons.combat_system, world.timing.frame, seed, victim_pos);
 
     world.apply_owned_projectileless_delayed_damage().unwrap();
     // The seed dealt 40 to the victim; its Pristine→Damaged transition ran
     // the OCL's FireWeapon, whose wrapped deadline was already due, so the
     // retaliation's 10 reached the attacker inside this same update.
-    assert_eq!(world.objects[&victim].health.current, 60.0);
-    assert_eq!(world.objects[&attacker].health.current, 90.0);
+    assert_eq!(world.objects[&victim].active_body_ledger.health.current, 60.0);
+    assert_eq!(world.objects[&attacker].active_body_ledger.health.current, 90.0);
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&world.combat_system),
+        live_projectileless_delayed_count_for_test(&world.weapons.combat_system),
         1,
         "the future entry stays queued; only due entries ran"
     );
-    world.frame = u32::MAX;
+    world.timing.frame = u32::MAX;
     world.apply_owned_projectileless_delayed_damage().unwrap();
-    assert_eq!(world.objects[&victim].health.current, 50.0);
-    assert_eq!(world.objects[&attacker].health.current, 90.0);
+    assert_eq!(world.objects[&victim].active_body_ledger.health.current, 50.0);
+    assert_eq!(world.objects[&attacker].active_body_ledger.health.current, 90.0);
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&world.combat_system),
+        live_projectileless_delayed_count_for_test(&world.weapons.combat_system),
         0
     );
     world.apply_owned_projectileless_delayed_damage().unwrap();
-    assert_eq!(world.objects[&victim].health.current, 50.0);
-    assert_eq!(world.objects[&attacker].health.current, 90.0);
+    assert_eq!(world.objects[&victim].active_body_ledger.health.current, 50.0);
+    assert_eq!(world.objects[&attacker].active_body_ledger.health.current, 90.0);
 }
 
 #[test]
@@ -408,11 +408,11 @@ fn queued_transition_particle_keeps_the_receiving_pose_with_a_same_id_core_actor
             world.add_player(Player::new(0, Team::USA, "Owner", true));
             let mut template = ThingTemplate::new("TransitionOwner");
             template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-            world.templates.insert("TransitionOwner".into(), template);
+            world.definitions.templates.insert("TransitionOwner".into(), template);
             let mut debris = ThingTemplate::new("TransitionQueueDebris");
             debris.set_health(10.0);
             world
-                .templates
+                .definitions.templates
                 .insert("TransitionQueueDebris".into(), debris);
             world.admit_object_creation_list_sources([String::from(
                 "ObjectCreationList OCL_TransitionQueueDebris\nCreateObject\nObjectNames = TransitionQueueDebris\nEnd\nEnd\n",
@@ -422,9 +422,9 @@ fn queued_transition_particle_keeps_the_receiving_pose_with_a_same_id_core_actor
                 .create_object_for_player("TransitionOwner", 0, origin)
                 .unwrap();
             let actor = world.objects.get_mut(&id).unwrap();
-            actor.damage.transition_damage_fx = Some(Box::new(HostTransitionDamageFxData::default()));
+            actor.condition.damage.transition_damage_fx = Some(Box::new(HostTransitionDamageFxData::default()));
             actor
-                .death_effects.pending_transition_damage_fx
+                .life.death_effects.pending_transition_damage_fx
                 .push(HostTransitionDamageFxEvent {
                     new_state: 1,
                     ocl_names: vec!["OCL_TransitionQueueDebris".into()],
@@ -464,8 +464,8 @@ fn queued_transition_particle_keeps_the_receiving_pose_with_a_same_id_core_actor
                 });
             });
             let actor = &world.objects[&id];
-            let particle = actor.damage.transition_damage_fx.as_ref().unwrap().attached_ids[1][0];
-            let entry = world.combat_particles.get(particle).unwrap();
+            let particle = actor.condition.damage.transition_damage_fx.as_ref().unwrap().attached_ids[1][0];
+            let entry = world.weapons.combat_particles.get(particle).unwrap();
             assert_eq!(entry.attach_offset, Vec3::new(3.0, 7.0, 0.0));
             assert_eq!(
                 entry.position,
@@ -475,7 +475,7 @@ fn queued_transition_particle_keeps_the_receiving_pose_with_a_same_id_core_actor
             let debris = world
                 .objects
                 .registered_values()
-                .find(|object| object.template_name == "TransitionQueueDebris")
+                .find(|object| object.identity.template_name == "TransitionQueueDebris")
                 .expect("the queued OCL creates debris in the receiving world");
             assert_eq!(debris.get_position(), origin + Vec3::new(5.0, 2.0, 3.0));
         },

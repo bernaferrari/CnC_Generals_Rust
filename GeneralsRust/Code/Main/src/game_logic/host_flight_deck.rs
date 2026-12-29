@@ -116,9 +116,9 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let mut carriers: Vec<ObjectId> = self.airfields.flight_decks.keys().copied().collect();
+        let mut carriers: Vec<ObjectId> = self.logistics.airfields.flight_decks.keys().copied().collect();
         for (&id, object) in self.objects.registered() {
-            if object.thing().template.flight_deck.is_some() {
+            if object.thing().template.docking.flight_deck.is_some() {
                 carriers.push(id);
             }
         }
@@ -136,52 +136,52 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(carrier) = self.objects.get(&carrier_id) else {
-            self.airfields.flight_decks.remove(&carrier_id);
+            self.logistics.airfields.flight_decks.remove(&carrier_id);
             return Ok(());
         };
-        let carrier_id_birth = carrier.visual_object_generation;
-        let epoch = self.visual_world_epoch;
+        let carrier_id_birth = carrier.display.visual_object_generation;
+        let epoch = self.view.visual_world_epoch;
         if carrier_id_birth == 0 { return Ok(()); }
         if !carrier.is_alive() || carrier.status.destroyed || carrier.status.sold {
             self.kill_flight_deck_parked_units(carrier_id);
-            self.airfields.flight_decks.remove(&carrier_id);
+            self.logistics.airfields.flight_decks.remove(&carrier_id);
             return Ok(());
         }
         if carrier.status.under_construction {
             return Ok(());
         }
-        if carrier.thing().template.flight_deck.is_none() {
-            self.airfields.flight_decks.remove(&carrier_id);
+        if carrier.thing().template.docking.flight_deck.is_none() {
+            self.logistics.airfields.flight_decks.remove(&carrier_id);
             return Ok(());
         }
-        if self.airfields.flight_decks.get(&carrier_id).is_some_and(|state| state.owner_generation != carrier_id_birth) {
-            self.airfields.flight_decks.remove(&carrier_id);
+        if self.logistics.airfields.flight_decks.get(&carrier_id).is_some_and(|state| state.owner_generation != carrier_id_birth) {
+            self.logistics.airfields.flight_decks.remove(&carrier_id);
         }
 
         if !self
-            .airfields.flight_decks
+            .logistics.airfields.flight_decks
             .get(&carrier_id)
             .is_some_and(|state| state.got_info)
         {
-            let create_units = !self.airfields.flight_decks.contains_key(&carrier_id);
+            let create_units = !self.logistics.airfields.flight_decks.contains_key(&carrier_id);
             self.flight_deck_build_info_with_effects(carrier_id, create_units, effects);
-            if !self.airfields.flight_decks.get(&carrier_id).is_some_and(|state| state.got_info) {
+            if !self.logistics.airfields.flight_decks.get(&carrier_id).is_some_and(|state| state.got_info) {
                 return Ok(());
             }
-            if self.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|object| object.visual_object_generation == carrier_id_birth) {
+            if self.view.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|object| object.display.visual_object_generation == carrier_id_birth) {
                 return Ok(());
             }
         }
         self.flight_deck_purge_dead(carrier_id);
         self.flight_deck_tick_healing(carrier_id, effects)?;
-        if self.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|object| object.visual_object_generation == carrier_id_birth) { return Ok(()); }
+        if self.view.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|object| object.display.visual_object_generation == carrier_id_birth) { return Ok(()); }
         self.flight_deck_update_parking_assignments(carrier_id);
         self.flight_deck_update_replacements_with_effects(carrier_id, effects);
-        if self.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|object| object.visual_object_generation == carrier_id_birth) {
+        if self.view.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|object| object.display.visual_object_generation == carrier_id_birth) {
             return Ok(());
         }
         self.flight_deck_update_launch_waves(carrier_id, effects);
-        if self.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|object| object.visual_object_generation == carrier_id_birth) {
+        if self.view.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|object| object.display.visual_object_generation == carrier_id_birth) {
             return Ok(());
         }
         self.flight_deck_update_no_attack(carrier_id);
@@ -216,16 +216,16 @@ impl GameLogic {
         let Some(carrier_id_birth) = self
             .objects
             .get(&carrier_id)
-            .map(|object| object.visual_object_generation)
+            .map(|object| object.display.visual_object_generation)
         else {
             return;
         };
-        let epoch = self.visual_world_epoch;
+        let epoch = self.view.visual_world_epoch;
         if carrier_id_birth == 0 { return; }
 
-        let pose_frame = self.frame;
+        let pose_frame = self.timing.frame;
         if self
-            .airfields.flight_decks
+            .logistics.airfields.flight_decks
             .get(&carrier_id)
             .is_some_and(|state| state.got_info)
         {
@@ -233,8 +233,8 @@ impl GameLogic {
         }
         let Some((metadata, authored, team, owner)) =
             self.objects.get(&carrier_id).and_then(|carrier| {
-                let metadata = carrier.thing().template.flight_deck.clone()?;
-                let module = carrier.get_template().receiving_client_template.as_ref()?
+                let metadata = carrier.thing().template.docking.flight_deck.clone()?;
+                let module = carrier.get_template().draw.receiving_client_template.as_ref()?
                     .behavior_modules().iter()
                     .find(|entry| entry.name.as_str().eq_ignore_ascii_case("FlightDeckBehavior"))?;
                 let authored = module.data.clone();
@@ -323,7 +323,7 @@ impl GameLogic {
         }
         drop(authored_guard);
 
-        let mut state = self.airfields.flight_decks.remove(&carrier_id).unwrap_or_default();
+        let mut state = self.logistics.airfields.flight_decks.remove(&carrier_id).unwrap_or_default();
         state.owner_generation = carrier_id_birth;
         for (new, old) in spaces.iter_mut().zip(&state.spaces) {
             new.object_id = old.object_id;
@@ -338,7 +338,7 @@ impl GameLogic {
         state.got_info = true;
 
         for (index, pos, orient) in spawn_jobs {
-            if self.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|object| object.visual_object_generation == carrier_id_birth) {
+            if self.view.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|object| object.display.visual_object_generation == carrier_id_birth) {
                 return;
             }
             let Some(jet_id) = self.create_object_for_owner_or_team_with_effects(
@@ -351,22 +351,22 @@ impl GameLogic {
             ) else {
                 continue;
             };
-            if self.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|object| object.visual_object_generation == carrier_id_birth) {
+            if self.view.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|object| object.display.visual_object_generation == carrier_id_birth) {
                 return;
             }
-            let Some(jet_birth) = self.objects.get(&jet_id).map(|jet| jet.visual_object_generation).filter(|birth| *birth != 0) else { continue };
+            let Some(jet_birth) = self.objects.get(&jet_id).map(|jet| jet.display.visual_object_generation).filter(|birth| *birth != 0) else { continue };
             if let Some(jet) = self.objects.get_mut(&jet_id) {
-                jet.producer_id = Some(carrier_id);
+                jet.work.producer_id = Some(carrier_id);
                 let _ = jet.apply_status_bits_upgrade_masks(&["DECK_HEIGHT_OFFSET"], &[]);
             }
             // FlightDeckBehavior.cpp201-202 installs position before orientation.
             if !self.set_owned_object_position_with_effects(jet_id, pos, pose_frame, effects) {
                 continue;
             }
-            if self.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|object| object.visual_object_generation == carrier_id_birth) {
+            if self.view.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|object| object.display.visual_object_generation == carrier_id_birth) {
                 return;
             }
-            if !self.objects.get(&jet_id).is_some_and(|jet| jet.visual_object_generation == jet_birth) {
+            if !self.objects.get(&jet_id).is_some_and(|jet| jet.display.visual_object_generation == jet_birth) {
                 continue;
             }
             if let Some(jet) = self.objects.get_mut(&jet_id) {
@@ -376,7 +376,7 @@ impl GameLogic {
                 );
                 jet.set_ai_state(
                     AIState::Idle,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
                 jet.status.airborne_target = false;
@@ -387,20 +387,20 @@ impl GameLogic {
             }
         }
 
-        if self.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|object| object.visual_object_generation == carrier_id_birth) {
+        if self.view.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|object| object.display.visual_object_generation == carrier_id_birth) {
             return;
         }
-        self.airfields.flight_decks.insert(carrier_id, state);
+        self.logistics.airfields.flight_decks.insert(carrier_id, state);
     }
 
     fn flight_deck_purge_dead(&mut self, carrier_id: ObjectId) {
-        let Some(state) = self.airfields.flight_decks.get_mut(&carrier_id) else {
+        let Some(state) = self.logistics.airfields.flight_decks.get_mut(&carrier_id) else {
             return;
         };
         for space in &mut state.spaces {
             let keep = space.object_id.is_some_and(|jet_id| {
                 self.objects.get(&jet_id).is_some_and(|jet| {
-                    jet.visual_object_generation == space.object_generation && space.object_generation != 0
+                    jet.display.visual_object_generation == space.object_generation && space.object_generation != 0
                         && jet.is_alive() && !jet.status.destroyed && !jet.status.effectively_dead
                 })
             });
@@ -427,31 +427,31 @@ impl GameLogic {
 
     /// FlightDeckBehavior::setHealee, called by the Jet/Chinook AI owner.
     pub(crate) fn set_flight_deck_healee(&mut self, carrier_id: ObjectId, jet_id: ObjectId, add: bool) {
-        let Some(state) = self.airfields.flight_decks.get_mut(&carrier_id) else { return };
+        let Some(state) = self.logistics.airfields.flight_decks.get_mut(&carrier_id) else { return };
         if add {
             if state.healing.iter().any(|(id, _)| *id == jet_id) { return; }
-            state.healing.push((jet_id, self.frame));
+            state.healing.push((jet_id, self.timing.frame));
         } else {
             let before = state.healing.len();
             state.healing.retain(|(id, _)| *id != jet_id);
             if before == state.healing.len() { return; }
         }
-        state.next_heal_frame = if state.healing.is_empty() { FOREVER } else { self.frame.saturating_add(6) };
+        state.next_heal_frame = if state.healing.is_empty() { FOREVER } else { self.timing.frame.saturating_add(6) };
     }
 
     fn flight_deck_tick_healing(&mut self, carrier_id: ObjectId, effects: &mut crate::game_logic::ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
-        let Some(amount) = self.objects.get(&carrier_id).and_then(|c| c.thing().template.flight_deck.as_ref())
+        let Some(amount) = self.objects.get(&carrier_id).and_then(|c| c.thing().template.docking.flight_deck.as_ref())
             .map(|data| data.heal_amount_per_second * (6.0 / 30.0)) else { return Ok(()) };
-        let Some(state) = self.airfields.flight_decks.get_mut(&carrier_id) else { return Ok(()) };
-        if self.frame < state.next_heal_frame { return Ok(()); }
-        state.next_heal_frame = self.frame.saturating_add(6);
+        let Some(state) = self.logistics.airfields.flight_decks.get_mut(&carrier_id) else { return Ok(()) };
+        if self.timing.frame < state.next_heal_frame { return Ok(()); }
+        state.next_heal_frame = self.timing.frame.saturating_add(6);
         state.healing.retain(|(id, _)| self.objects.get(id).is_some_and(|o| o.is_alive() && !o.status.effectively_dead));
         let healees: Vec<_> = state.healing.iter().map(|(id, _)| *id).collect();
-        let epoch = self.visual_world_epoch;
-        let Some(owner_birth) = self.objects.get(&carrier_id).map(|o| o.visual_object_generation) else { return Ok(()) };
+        let epoch = self.view.visual_world_epoch;
+        let Some(owner_birth) = self.objects.get(&carrier_id).map(|o| o.display.visual_object_generation) else { return Ok(()) };
         for id in healees {
             self.apply_owned_healing_with_effects(id, amount, Some(carrier_id), effects)?;
-            if self.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|o| o.visual_object_generation == owner_birth) { return Ok(()); }
+            if self.view.visual_world_epoch != epoch || !self.objects.get(&carrier_id).is_some_and(|o| o.display.visual_object_generation == owner_birth) { return Ok(()); }
         }
         Ok(())
     }
@@ -464,17 +464,17 @@ impl GameLogic {
         jet_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        let epoch = self.visual_world_epoch;
-        let Some(carrier_birth) = self.host_object(carrier_id).map(|o| o.visual_object_generation) else { return false };
-        let Some(jet_birth) = self.host_object(jet_id).map(|o| o.visual_object_generation) else { return false };
+        let epoch = self.view.visual_world_epoch;
+        let Some(carrier_birth) = self.host_object(carrier_id).map(|o| o.display.visual_object_generation) else { return false };
+        let Some(jet_birth) = self.host_object(jet_id).map(|o| o.display.visual_object_generation) else { return false };
         if carrier_birth == 0 || jet_birth == 0 { return false; }
-        if self.airfields.flight_decks.get(&carrier_id).is_some_and(|s| s.owner_generation != carrier_birth) {
-            self.airfields.flight_decks.remove(&carrier_id);
+        if self.logistics.airfields.flight_decks.get(&carrier_id).is_some_and(|s| s.owner_generation != carrier_birth) {
+            self.logistics.airfields.flight_decks.remove(&carrier_id);
         }
-        if !self.airfields.flight_decks.get(&carrier_id).is_some_and(|s| s.got_info) {
+        if !self.logistics.airfields.flight_decks.get(&carrier_id).is_some_and(|s| s.got_info) {
             self.flight_deck_build_info_with_effects(carrier_id, false, effects);
         }
-        let Some(state) = self.airfields.flight_decks.get_mut(&carrier_id) else { return false };
+        let Some(state) = self.logistics.airfields.flight_decks.get_mut(&carrier_id) else { return false };
         if !state.got_info { return false; }
         let Some(index) = state.spaces.iter().position(|space| space.object_id.is_none()) else { return false };
         let stall = state.spaces[index];
@@ -484,11 +484,11 @@ impl GameLogic {
         state.spaces[index].object_id = Some(jet_id);
         state.spaces[index].object_generation = jet_birth;
         state.pending_replacement = false;
-        let frame = self.frame;
+        let frame = self.timing.frame;
         if !self.set_owned_object_position_with_effects(jet_id, creation, frame, effects)
-            || self.visual_world_epoch != epoch
-            || !self.host_object(carrier_id).is_some_and(|o| o.visual_object_generation == carrier_birth)
-            || !self.host_object(jet_id).is_some_and(|o| o.visual_object_generation == jet_birth)
+            || self.view.visual_world_epoch != epoch
+            || !self.host_object(carrier_id).is_some_and(|o| o.display.visual_object_generation == carrier_birth)
+            || !self.host_object(jet_id).is_some_and(|o| o.display.visual_object_generation == jet_birth)
         { return false; }
         if let Some((jet, partition)) = self.host_object_and_partition_mut(jet_id) {
             jet.set_orientation_with_partition_owner(start_orient, partition);
@@ -497,9 +497,9 @@ impl GameLogic {
         if self.host_object(jet_id).is_some_and(|jet| jet.has_ai_update_interface()) {
             self.follow_exit_production_path(jet_id, &[stall.position], Some(carrier_id));
         }
-        self.visual_world_epoch == epoch
-            && self.host_object(carrier_id).is_some_and(|o| o.visual_object_generation == carrier_birth)
-            && self.host_object(jet_id).is_some_and(|o| o.visual_object_generation == jet_birth)
+        self.view.visual_world_epoch == epoch
+            && self.host_object(carrier_id).is_some_and(|o| o.display.visual_object_generation == carrier_birth)
+            && self.host_object(jet_id).is_some_and(|o| o.display.visual_object_generation == jet_birth)
     }
 
     fn flight_deck_exit_object_via_door(
@@ -513,18 +513,18 @@ impl GameLogic {
 
     /// C++ `update` parking cleanup — promote idle/reloading rear jets.
     fn flight_deck_update_parking_assignments(&mut self, carrier_id: ObjectId) {
-        let now = self.frame;
+        let now = self.timing.frame;
         let Some(metadata) = self
             .objects
             .get(&carrier_id)
-            .and_then(|c| c.thing().template.flight_deck.clone())
+            .and_then(|c| c.thing().template.docking.flight_deck.clone())
         else {
             return;
         };
         if metadata.cleanup_frames == 0 {
             return;
         }
-        let Some(state) = self.airfields.flight_decks.get(&carrier_id) else {
+        let Some(state) = self.logistics.airfields.flight_decks.get(&carrier_id) else {
             return;
         };
         if now < state.next_cleanup_frame {
@@ -540,7 +540,7 @@ impl GameLogic {
         let mut promotions: Vec<(usize, usize, ObjectId, Option<ObjectId>, Vec3)> = Vec::new();
 
         for index in 0..space_count {
-            let Some(state) = self.airfields.flight_decks.get(&carrier_id) else {
+            let Some(state) = self.logistics.airfields.flight_decks.get(&carrier_id) else {
                 break;
             };
             let Some(space) = state.spaces.get(index) else {
@@ -556,7 +556,7 @@ impl GameLogic {
             }
             let mut temp = index + num_cols;
             while temp < space_count {
-                let Some(state) = self.airfields.flight_decks.get(&carrier_id) else {
+                let Some(state) = self.logistics.airfields.flight_decks.get(&carrier_id) else {
                     break;
                 };
                 let Some(rear) = state.spaces.get(temp) else {
@@ -575,7 +575,7 @@ impl GameLogic {
             }
         }
 
-        if let Some(state) = self.airfields.flight_decks.get_mut(&carrier_id) {
+        if let Some(state) = self.logistics.airfields.flight_decks.get_mut(&carrier_id) {
             state.next_cleanup_frame = next_cleanup;
             for (front, rear, parked_id, old_front, _) in &promotions {
                 let front_birth = state.spaces[*front].object_generation;
@@ -590,7 +590,7 @@ impl GameLogic {
                 }
             }
         }
-        let operation_frame = self.frame;
+        let operation_frame = self.timing.frame;
         for (_, _, parked_id, _, dest) in promotions {
             if let Some((jet, mut movement_events, audio_events, partition)) =
                 self.host_object_movement_audio_partition_mut(parked_id)
@@ -621,18 +621,18 @@ impl GameLogic {
         carrier_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let now = self.frame;
+        let now = self.timing.frame;
         let Some(metadata) = self
             .objects
             .get(&carrier_id)
-            .and_then(|c| c.thing().template.flight_deck.clone())
+            .and_then(|c| c.thing().template.docking.flight_deck.clone())
         else {
             return;
         };
         if metadata.payload_template.is_empty() {
             return;
         }
-        let Some(state) = self.airfields.flight_decks.get_mut(&carrier_id) else {
+        let Some(state) = self.logistics.airfields.flight_decks.get_mut(&carrier_id) else {
             return;
         };
         if state.next_allowed_production_frame <= now {
@@ -653,7 +653,7 @@ impl GameLogic {
         let queued = self
             .objects
             .get(&carrier_id)
-            .and_then(|c| c.building_data.as_ref())
+            .and_then(|c| c.work.building_data.as_ref())
             .is_some_and(|b| !b.production_queue.is_empty());
         if queued {
             return;
@@ -667,9 +667,9 @@ impl GameLogic {
         if let Some(building) = self
             .objects
             .get_mut(&carrier_id)
-            .and_then(|c| c.building_data.as_mut())
+            .and_then(|c| c.work.building_data.as_mut())
         {
-            if let Some(template) = self.templates.get(&metadata.payload_template).cloned() {
+            if let Some(template) = self.definitions.templates.get(&metadata.payload_template).cloned() {
                 let _ = building.add_to_queue_with_quantity_terms_and_limit(
                     metadata.payload_template.clone(),
                     &template,
@@ -681,7 +681,7 @@ impl GameLogic {
             }
         }
 
-        let Some(state) = self.airfields.flight_decks.get_mut(&carrier_id) else {
+        let Some(state) = self.logistics.airfields.flight_decks.get_mut(&carrier_id) else {
             return;
         };
         state.started_production_frame = now;
@@ -693,7 +693,7 @@ impl GameLogic {
         let has_queue = self
             .objects
             .get(&carrier_id)
-            .and_then(|c| c.building_data.as_ref())
+            .and_then(|c| c.work.building_data.as_ref())
             .is_some_and(|b| !b.production_queue.is_empty());
         if has_queue {
             return;
@@ -702,7 +702,7 @@ impl GameLogic {
             let Some(carrier) = self.objects.get(&carrier_id) else {
                 return;
             };
-            let Some(state) = self.airfields.flight_decks.get(&carrier_id) else {
+            let Some(state) = self.logistics.airfields.flight_decks.get(&carrier_id) else {
                 return;
             };
             let empty_index = state.spaces.iter().position(|s| s.object_id.is_none());
@@ -730,13 +730,13 @@ impl GameLogic {
             None,
             effects,
         ) else {
-            if let Some(state) = self.airfields.flight_decks.get_mut(&carrier_id) {
+            if let Some(state) = self.logistics.airfields.flight_decks.get_mut(&carrier_id) {
                 state.pending_replacement = false;
             }
             return;
         };
         if let Some(jet) = self.objects.get_mut(&jet_id) {
-            jet.producer_id = Some(carrier_id);
+            jet.work.producer_id = Some(carrier_id);
             jet.set_orientation_with_effects(
                 orient,
                 &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -751,11 +751,11 @@ impl GameLogic {
         carrier_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let now = self.frame;
+        let now = self.timing.frame;
         let Some(metadata) = self
             .objects
             .get(&carrier_id)
-            .and_then(|c| c.thing().template.flight_deck.clone())
+            .and_then(|c| c.thing().template.docking.flight_deck.clone())
         else {
             return;
         };
@@ -767,7 +767,7 @@ impl GameLogic {
         }
         let has_orders = self.flight_deck_has_takeoff_orders(carrier_id);
         for i in 0..num_cols {
-            let Some(state) = self.airfields.flight_decks.get(&carrier_id) else {
+            let Some(state) = self.logistics.airfields.flight_decks.get(&carrier_id) else {
                 return;
             };
             let Some(front) = state.spaces.get(i) else {
@@ -780,7 +780,7 @@ impl GameLogic {
             let in_position = self.flight_deck_jet_in_position_to_takeoff(carrier_id, jet_id, i);
             let can_give_up = self.flight_deck_jet_can_give_up(carrier_id, jet_id);
             if !can_give_up && in_position && has_orders {
-                let Some(state) = self.airfields.flight_decks.get_mut(&carrier_id) else {
+                let Some(state) = self.logistics.airfields.flight_decks.get_mut(&carrier_id) else {
                     return;
                 };
                 if state.next_launch_wave_frame[i] <= now {
@@ -790,12 +790,12 @@ impl GameLogic {
                         state.lower_ramp_frame[i] = FOREVER;
                         self.flight_deck_set_ramp(carrier_id, i, true);
                     }
-                    let Some(state) = self.airfields.flight_decks.get_mut(&carrier_id) else {
+                    let Some(state) = self.logistics.airfields.flight_decks.get_mut(&carrier_id) else {
                         return;
                     };
                     if state.ramp_up[i] && state.ramp_up_frame[i] <= now {
                         self.flight_deck_propagate_order_to_plane(carrier_id, jet_id);
-                        if let Some(state) = self.airfields.flight_decks.get_mut(&carrier_id) {
+                        if let Some(state) = self.logistics.airfields.flight_decks.get_mut(&carrier_id) {
                             state.next_launch_wave_frame[i] =
                                 now.saturating_add(metadata.launch_wave_frames);
                             state.catapult_system_frame[i] =
@@ -821,7 +821,7 @@ impl GameLogic {
         metadata: &crate::game_logic::FlightDeckMetadata,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let Some(state) = self.airfields.flight_decks.get_mut(&carrier_id) else {
+        let Some(state) = self.logistics.airfields.flight_decks.get_mut(&carrier_id) else {
             return;
         };
         if runway >= FLIGHT_DECK_MAX_RUNWAYS {
@@ -867,7 +867,7 @@ impl GameLogic {
 
     fn flight_deck_update_no_attack(&mut self, carrier_id: ObjectId) {
         let has_aircraft = self
-            .airfields.flight_decks
+            .logistics.airfields.flight_decks
             .get(&carrier_id)
             .is_some_and(|state| state.spaces.iter().any(|space| space.object_id.is_some()));
         if let Some(carrier) = self.objects.get_mut(&carrier_id) {
@@ -881,7 +881,7 @@ impl GameLogic {
 
     fn kill_flight_deck_parked_units(&mut self, carrier_id: ObjectId) {
         let Some(spaces) = self
-            .airfields.flight_decks
+            .logistics.airfields.flight_decks
             .get(&carrier_id)
             .map(|state| state.spaces.clone())
         else {
@@ -897,8 +897,8 @@ impl GameLogic {
                 .is_some_and(|jet| jet.status.airborne_target);
             if airborne {
                 if let Some(jet) = self.objects.get_mut(&jet_id) {
-                    if jet.producer_id == Some(carrier_id) {
-                        jet.producer_id = None;
+                    if jet.work.producer_id == Some(carrier_id) {
+                        jet.work.producer_id = None;
                     }
                 }
                 continue;
@@ -907,7 +907,7 @@ impl GameLogic {
                 if !jet.is_alive() {
                     continue;
                 }
-                jet.internal_change_health(-jet.health.current);
+                jet.internal_change_health(-jet.active_body_ledger.health.current);
                 jet.status.destroyed = true;
                 jet.status.effectively_dead = true;
             }
@@ -941,7 +941,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         if !self.objects.get(&carrier_id).is_some_and(|obj| {
-            obj.thing().template.flight_deck.is_some()
+            obj.thing().template.docking.flight_deck.is_some()
                 && obj.is_alive()
                 && !obj.status.under_construction
                 && !obj.status.sold
@@ -949,20 +949,20 @@ impl GameLogic {
             return false;
         }
         if !self
-            .airfields.flight_decks
+            .logistics.airfields.flight_decks
             .get(&carrier_id)
             .is_some_and(|state| state.got_info)
         {
-            let create_units = !self.airfields.flight_decks.contains_key(&carrier_id);
+            let create_units = !self.logistics.airfields.flight_decks.contains_key(&carrier_id);
             self.flight_deck_build_info_with_effects(carrier_id, create_units, effects);
-            if !self.airfields.flight_decks.get(&carrier_id).is_some_and(|state| state.got_info) {
+            if !self.logistics.airfields.flight_decks.get(&carrier_id).is_some_and(|state| state.got_info) {
                 return false;
             }
         }
-        let Some(state) = self.airfields.flight_decks.get_mut(&carrier_id) else {
+        let Some(state) = self.logistics.airfields.flight_decks.get_mut(&carrier_id) else {
             return true;
         };
-        let mut movement_events = self.feedback.movement_events.writer(self.frame);
+        let mut movement_events = self.feedback.movement_events.writer(self.timing.frame);
         let attack_events = &mut self.events.attack_events;
         match command {
             HostFlightDeckCommand::GuardPosition
@@ -993,7 +993,7 @@ impl GameLogic {
 
     fn flight_deck_propagate_orders_to_planes(&mut self, carrier_id: ObjectId) {
         let jets: Vec<ObjectId> = self
-            .airfields.flight_decks
+            .logistics.airfields.flight_decks
             .get(&carrier_id)
             .map(|state| {
                 state
@@ -1011,7 +1011,7 @@ impl GameLogic {
     }
 
     fn flight_deck_propagate_order_to_plane(&mut self, carrier_id: ObjectId, jet_id: ObjectId) {
-        let Some(state) = self.airfields.flight_decks.get(&carrier_id) else {
+        let Some(state) = self.logistics.airfields.flight_decks.get(&carrier_id) else {
             return;
         };
         let command = state.designated_command;
@@ -1025,28 +1025,28 @@ impl GameLogic {
         let Some(jet) = self.objects.get_mut(&jet_id) else {
             return;
         };
-        let mut movement_events = self.feedback.movement_events.writer(self.frame);
+        let mut movement_events = self.feedback.movement_events.writer(self.timing.frame);
         let attack_events = &mut self.events.attack_events;
         match command {
             HostFlightDeckCommand::GuardPosition => {
                 jet.status.airborne_target = true;
                 jet.set_guard_position(
                     Some(position),
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
                 jet.set_ai_state(
                     AIState::GuardingArea,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
             HostFlightDeckCommand::AttackPosition => {
                 jet.status.airborne_target = true;
-                jet.target_location = Some(position);
+                jet.targeting.target_location = Some(position);
                 jet.set_ai_state(
                     AIState::AttackingGround,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
@@ -1058,7 +1058,7 @@ impl GameLogic {
                         target_id,
                         attack_events,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                        self.frame,
+                        self.timing.frame,
                         &mut crate::game_logic::ScriptPresentationEffects::default()
                             .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                     );
@@ -1070,13 +1070,13 @@ impl GameLogic {
                     position,
                     &mut movement_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ScriptPresentationEffects::default()
                         .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
                 jet.set_ai_state(
                     AIState::AttackMoving,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
                 jet.unit_ai_runtime.set_attack_move_goal(position);
@@ -1086,26 +1086,26 @@ impl GameLogic {
                     stall_pos.unwrap_or(position),
                     &mut movement_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ScriptPresentationEffects::default()
                         .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
                 jet.set_ai_state(
                     AIState::Entering,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
                 jet.status.airborne_target = false;
                 // Entering must pass the carrier. Do not keep the building
                 // the jet was attacking, and do not blank the ignore.
-                jet.blocking.ignored_obstacle_id = Some(carrier_id);
+                jet.motion.blocking.ignored_obstacle_id = Some(carrier_id);
             }
             HostFlightDeckCommand::NoCommand => {}
         }
     }
 
     fn flight_deck_has_takeoff_orders(&mut self, carrier_id: ObjectId) -> bool {
-        let Some(state) = self.airfields.flight_decks.get(&carrier_id) else {
+        let Some(state) = self.logistics.airfields.flight_decks.get(&carrier_id) else {
             return false;
         };
         match state.designated_command {
@@ -1118,7 +1118,7 @@ impl GameLogic {
                     .is_some_and(|id| self.objects.get(&id).is_some_and(|o| o.is_alive()));
                 if alive {
                     true
-                } else if let Some(state) = self.airfields.flight_decks.get_mut(&carrier_id) {
+                } else if let Some(state) = self.logistics.airfields.flight_decks.get_mut(&carrier_id) {
                     state.designated_command = HostFlightDeckCommand::NoCommand;
                     state.designated_target = None;
                     false
@@ -1152,13 +1152,13 @@ impl GameLogic {
             jet.ai_state() == AIState::Moving && jet.has_object_status_bit("REASSIGN_PARKING");
         if jet.ai_state() != AIState::Idle && !taxiing {
             let designated_idle = self
-                .airfields.flight_decks
+                .logistics.airfields.flight_decks
                 .get(&carrier_id)
                 .is_some_and(|s| s.designated_command == HostFlightDeckCommand::Idle);
             if jet.ai_state() == AIState::Entering || designated_idle {
                 return false;
             }
-            if self.airfields.flight_decks.get(&carrier_id).is_some_and(|state| {
+            if self.logistics.airfields.flight_decks.get(&carrier_id).is_some_and(|state| {
                 state
                     .runways
                     .iter()
@@ -1188,7 +1188,7 @@ impl GameLogic {
         jet_id: ObjectId,
         front_index: usize,
     ) -> bool {
-        let Some(state) = self.airfields.flight_decks.get(&carrier_id) else {
+        let Some(state) = self.logistics.airfields.flight_decks.get(&carrier_id) else {
             return false;
         };
         let Some(space) = state.spaces.get(front_index) else {
@@ -1207,7 +1207,7 @@ impl GameLogic {
 
     pub fn snapshot_flight_deck_occupancy(&self) -> Vec<crate::save_load::FlightDeckPersistSnapshot> {
         use crate::save_load::{FlightDeckPersistSnapshot, FlightDeckRunwaySnapshot, FlightDeckSpaceSnapshot};
-        let mut rows: Vec<_> = self.airfields.flight_decks.iter().map(|(&carrier_id, state)| FlightDeckPersistSnapshot {
+        let mut rows: Vec<_> = self.logistics.airfields.flight_decks.iter().map(|(&carrier_id, state)| FlightDeckPersistSnapshot {
             carrier_id,
             got_info: state.got_info || !state.spaces.is_empty() || !state.runways.is_empty(),
             spaces: state.spaces.iter().map(|s| FlightDeckSpaceSnapshot { object_id: s.object_id, runway: s.runway as u32 }).collect(),
@@ -1232,13 +1232,13 @@ impl GameLogic {
     }
 
     pub fn restore_flight_deck_occupancy(&mut self, rows: &[crate::save_load::FlightDeckPersistSnapshot]) {
-        self.airfields.flight_decks.clear();
+        self.logistics.airfields.flight_decks.clear();
         for row in rows {
             let mut state = HostFlightDeckState::default();
-            state.owner_generation = self.objects.get(&row.carrier_id).map_or(0, |o| o.visual_object_generation);
+            state.owner_generation = self.objects.get(&row.carrier_id).map_or(0, |o| o.display.visual_object_generation);
             // The receiving world's pristine assets rebuild these poses before use.
             state.spaces = row.spaces.iter().map(|s| HostFlightDeckSpace {
-                object_id: s.object_id, object_generation: s.object_id.and_then(|id| self.objects.get(&id)).map_or(0, |o| o.visual_object_generation),
+                object_id: s.object_id, object_generation: s.object_id.and_then(|id| self.objects.get(&id)).map_or(0, |o| o.display.visual_object_generation),
                 runway: s.runway as usize, position: Vec3::ZERO, orientation: 0.0,
             }).collect();
             state.runways = row.runways.iter().map(|r| HostFlightDeckRunway {
@@ -1268,7 +1268,7 @@ impl GameLogic {
             state.catapult_system_frame = row.catapult_system_frame;
             state.lower_ramp_frame = row.lower_ramp_frame;
             state.ramp_up = row.ramp_up;
-            self.airfields.flight_decks.insert(row.carrier_id, state);
+            self.logistics.airfields.flight_decks.insert(row.carrier_id, state);
         }
     }
 }
@@ -1419,27 +1419,27 @@ End
         world.update_spawn_behavior_with_effects(&mut crate::game_logic::ScriptPresentationEffects {
             pristine_bones: Some(&assets), ..Default::default()
         }).unwrap();
-        let children = world.host_object(owner).unwrap().spawn_behavior.child_births();
+        let children = world.host_object(owner).unwrap().life.spawn_behavior.child_births();
         assert_eq!(children.len(), 1);
         let child = children[0].0;
         assert_eq!(world.aircraft_parking_stall(child), Some(0));
         assert_eq!(peer.aircraft_parking_stall(child), None);
         let position = world.host_object(child).unwrap().get_position();
         assert_ne!(position, Vec3::ZERO);
-        assert!(peer.host_object(peer_owner).unwrap().spawn_behavior.child_births().is_empty());
+        assert!(peer.host_object(peer_owner).unwrap().life.spawn_behavior.child_births().is_empty());
         let snapshot = crate::save_load::SnapshotBuilder::new().create_world_snapshot(&world).unwrap();
         let bytes = snapshot.to_bytes().unwrap();
         let snapshot = crate::save_load::snapshot::WorldSnapshot::from_bytes(&bytes).unwrap();
         let (mut restored, _) = authored_spawn_deck();
         crate::save_load::SnapshotBuilder::new().restore_from_snapshot(&snapshot, &mut restored).unwrap();
-        assert_eq!(restored.host_object(owner).unwrap().spawn_behavior.child_births()[0].0, child);
+        assert_eq!(restored.host_object(owner).unwrap().life.spawn_behavior.child_births()[0].0, child);
         assert_eq!(restored.host_object(child).unwrap().get_position(), position);
         assert_eq!(restored.aircraft_parking_stall(child), Some(0));
         peer.set_current_frame(1);
         peer.update_spawn_behavior_with_effects(&mut crate::game_logic::ScriptPresentationEffects {
             pristine_bones: Some(&peer_assets), ..Default::default()
         }).unwrap();
-        let peer_child = peer.host_object(peer_owner).unwrap().spawn_behavior.child_births()[0].0;
+        let peer_child = peer.host_object(peer_owner).unwrap().life.spawn_behavior.child_births()[0].0;
         assert_eq!(child, peer_child);
         assert_eq!(peer.aircraft_parking_stall(peer_child), Some(0));
         assert_ne!(peer.host_object(peer_child).unwrap().get_position(), position);
@@ -1485,7 +1485,7 @@ End
             ),
         ));
         let mut view = deck_particle_view();
-        let metadata = world.host_object(owner).unwrap().thing().template.flight_deck.clone().unwrap();
+        let metadata = world.host_object(owner).unwrap().thing().template.docking.flight_deck.clone().unwrap();
         let mut effects = crate::game_logic::ScriptPresentationEffects {
             pristine_bones: Some(&assets), view: Some(&mut view), ..Default::default()
         };
@@ -1510,7 +1510,7 @@ End
         let (mut restored, _) = authored_spawn_deck();
         builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
         let mut restored_view = deck_particle_view();
-        let metadata = restored.host_object(carrier).unwrap().thing().template.flight_deck.clone().unwrap();
+        let metadata = restored.host_object(carrier).unwrap().thing().template.docking.flight_deck.clone().unwrap();
         let mut effects = crate::game_logic::ScriptPresentationEffects {
             pristine_bones: Some(&assets), view: Some(&mut restored_view), ..Default::default()
         };
@@ -1531,9 +1531,9 @@ End
             .add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Selectable)
             .set_health(2000.0);
-        carrier.flight_deck = Some(deck_metadata());
+        carrier.docking.flight_deck = Some(deck_metadata());
         logic
-            .templates
+            .definitions.templates
             .insert("AmericaAircraftCarrier".into(), carrier);
 
         let mut jet = ThingTemplate::new("AircraftCarrierRaptor");
@@ -1541,7 +1541,7 @@ End
             .add_kind_of(KindOf::Attackable)
             .add_kind_of(KindOf::Selectable)
             .set_health(160.0);
-        logic.templates.insert("AircraftCarrierRaptor".into(), jet);
+        logic.definitions.templates.insert("AircraftCarrierRaptor".into(), jet);
 
         logic
             .create_object(
@@ -1557,7 +1557,7 @@ End
         let mut logic = GameLogic::new();
         let carrier = seed_carrier(&mut logic);
         logic.tick_flight_decks().unwrap();
-        assert!(!logic.airfields.flight_decks.get(&carrier).is_some_and(|state| state.got_info));
+        assert!(!logic.logistics.airfields.flight_decks.get(&carrier).is_some_and(|state| state.got_info));
     }
 
     #[test]
@@ -1565,7 +1565,7 @@ End
         let mut source = GameLogic::new();
         let carrier = seed_carrier(&mut source);
         let mut state = HostFlightDeckState::default();
-        state.owner_generation = source.host_object(carrier).unwrap().visual_object_generation;
+        state.owner_generation = source.host_object(carrier).unwrap().display.visual_object_generation;
         state.next_heal_frame = 17;
         state.next_cleanup_frame = 23;
         state.started_production_frame = 31;
@@ -1576,14 +1576,14 @@ End
         state.catapult_system_frame = [59, 61];
         state.lower_ramp_frame = [67, 71];
         state.ramp_up = [true, false];
-        source.airfields.flight_decks.insert(carrier, state);
+        source.logistics.airfields.flight_decks.insert(carrier, state);
         let snapshot = crate::save_load::SnapshotBuilder::new().create_world_snapshot(&source).unwrap();
         let mut receiver = GameLogic::new();
         let same_id = seed_carrier(&mut receiver);
         assert_eq!(carrier, same_id);
         crate::save_load::SnapshotBuilder::new().restore_from_snapshot(&snapshot, &mut receiver).unwrap();
-        let restored = receiver.airfields.flight_decks.get(&carrier).unwrap();
-        assert_eq!(restored.owner_generation, receiver.host_object(carrier).unwrap().visual_object_generation);
+        let restored = receiver.logistics.airfields.flight_decks.get(&carrier).unwrap();
+        assert_eq!(restored.owner_generation, receiver.host_object(carrier).unwrap().display.visual_object_generation);
         assert_eq!(restored.next_heal_frame, 17);
         assert_eq!(restored.next_cleanup_frame, 23);
         assert_eq!(restored.started_production_frame, 31);
@@ -1601,16 +1601,16 @@ End
         let mut source = GameLogic::new();
         let carrier = seed_carrier(&mut source);
         let mut state = HostFlightDeckState::default();
-        state.owner_generation = source.host_object(carrier).unwrap().visual_object_generation;
-        source.airfields.flight_decks.insert(carrier, state);
+        state.owner_generation = source.host_object(carrier).unwrap().display.visual_object_generation;
+        source.logistics.airfields.flight_decks.insert(carrier, state);
         let builder = crate::save_load::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
         let duplicate = snapshot.airfield_parking.flight_decks[0].clone();
         snapshot.airfield_parking.flight_decks.push(duplicate);
         let mut receiver = GameLogic::new();
         let receiver_id = seed_carrier(&mut receiver);
-        let birth = receiver.host_object(receiver_id).unwrap().visual_object_generation;
+        let birth = receiver.host_object(receiver_id).unwrap().display.visual_object_generation;
         assert!(builder.restore_from_snapshot(&snapshot, &mut receiver).is_err());
-        assert_eq!(receiver.host_object(receiver_id).unwrap().visual_object_generation, birth);
+        assert_eq!(receiver.host_object(receiver_id).unwrap().display.visual_object_generation, birth);
     }
 }

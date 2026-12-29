@@ -113,59 +113,59 @@ fn check_family(family: &str, expected_count: usize, bulk: Option<bool>) {
         } else {
             assert_eq!(row[3], "direct");
             // Explicit phase input, not an admitted World object or field repair.
-            object.locomotor.loco_appearance = appearance(row[2]);
-            object.locomotor.braking = scalar(row[15]);
-            object.locomotor.min_speed = scalar(row[14]);
+            object.motion.locomotor.loco_appearance = appearance(row[2]);
+            object.motion.locomotor.braking = scalar(row[15]);
+            object.motion.locomotor.min_speed = scalar(row[14]);
         }
         // Loaded scalars are inspected exactly and never rewritten after binding.
-        assert_eq!(object.locomotor.loco_appearance, appearance(row[2]));
+        assert_eq!(object.motion.locomotor.loco_appearance, appearance(row[2]));
         check_float(
-            object.locomotor.braking,
+            object.motion.locomotor.braking,
             row[15],
             "initial host braking",
             &mut differences,
         );
         check_float(
-            object.locomotor.min_speed,
+            object.motion.locomotor.min_speed,
             row[14],
             "initial host minimum",
             &mut differences,
         );
         // These are ordinary pre-call appearance state, inherited from prior phases.
-        object.locomotor.no_slow_down_as_approaching_dest = row[7] == "1";
-        object.locomotor.is_braking = row[8] == "1";
-        object.locomotor.braking_factor = scalar(row[9]);
-        object.locomotor.donut_timer = row[10].parse().unwrap();
+        object.motion.locomotor.no_slow_down_as_approaching_dest = row[7] == "1";
+        object.motion.locomotor.is_braking = row[8] == "1";
+        object.motion.locomotor.braking_factor = scalar(row[9]);
+        object.motion.locomotor.donut_timer = row[10].parse().unwrap();
         let result = object.apply_cpp_approach_brake(
             scalar(row[11]),
             scalar(row[12]),
             scalar(row[13]),
             row[6].parse().unwrap(),
         );
-        if object.locomotor.braking < 0. && matches!(object.locomotor.loco_appearance,
+        if object.motion.locomotor.braking < 0. && matches!(object.motion.locomotor.loco_appearance,
             LocomotorAppearance::Treads | LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle)
         {
             // These close-range cases have room for one full braking step.
             // Authored -225 at 90 units/s must leave 82.5 units/s after 1/30 s.
             let speed = scalar(row[12]);
-            let expected = (speed / 30. - object.locomotor.braking.abs() / 30. / 30.) * 30.;
+            let expected = (speed / 30. - object.motion.locomotor.braking.abs() / 30. / 30.) * 30.;
             assert!(result < speed, "{} must decelerate", row[1]);
             assert_eq!(result.to_bits(), expected.to_bits(), "{}", row[1]);
         } else {
             check_float(result, row[37], "host goal", &mut differences);
         }
-        if object.locomotor.loco_appearance == LocomotorAppearance::Treads
+        if object.motion.locomotor.loco_appearance == LocomotorAppearance::Treads
             && scalar(row[11]) == 0. && scalar(row[12]) == 0.
         {
-            assert_eq!(object.locomotor.braking_factor, 1., "{} at rest", row[1]);
+            assert_eq!(object.motion.locomotor.braking_factor, 1., "{} at rest", row[1]);
         } else {
-            check_float(object.locomotor.braking_factor, row[34], "factor", &mut differences);
+            check_float(object.motion.locomotor.braking_factor, row[34], "factor", &mut differences);
         }
-        if object.locomotor.is_braking != (row[33] == "1") {
-            differences.push(format!("flag: {} != {}", object.locomotor.is_braking, row[33]));
+        if object.motion.locomotor.is_braking != (row[33] == "1") {
+            differences.push(format!("flag: {} != {}", object.motion.locomotor.is_braking, row[33]));
         }
-        if object.locomotor.donut_timer != row[35].parse::<u32>().unwrap() {
-            differences.push(format!("deadline: {} != {}", object.locomotor.donut_timer, row[35]));
+        if object.motion.locomotor.donut_timer != row[35].parse::<u32>().unwrap() {
+            differences.push(format!("deadline: {} != {}", object.motion.locomotor.donut_timer, row[35]));
         }
         if !differences.is_empty() {
             failures.push(format!("{}: {}", row[1], differences.join(", ")));

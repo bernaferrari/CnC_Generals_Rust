@@ -30,21 +30,21 @@ fn native_particle_ground_hit_uses_receiving_camera_not_core_view() {
                 game_client::fx_list::FXList::from_definition(&definition),
             );
             let rules = game_engine::common::global_data::read().clone();
-            assert!(rules.max_shake_range > 0. && rules.shake_normal_intensity > 0.);
+            assert!(rules.shake.max_shake_range > 0. && rules.shake.shake_normal_intensity > 0.);
             let mut owner = world();
             let mut peer = world();
             owner.admit_fx_catalog(catalog.clone());
             peer.admit_fx_catalog(catalog);
             let position = Vec3::new(10., 0., 12.);
-            owner.session_view.target = position;
-            peer.session_view.target = position + Vec3::X * rules.max_shake_range * 2.;
+            owner.view.session_view.target = position;
+            peer.view.session_view.target = position + Vec3::X * rules.shake.max_shake_range * 2.;
             for world in [&mut owner, &mut peer] {
                 {
-                    let mut shroud = world.world_services.shroud().lock().unwrap();
+                    let mut shroud = world.services.world_services.shroud().lock().unwrap();
                     shroud.init_shroud_grid_at_origin([-2048., -2048.], 4096., 4096.);
                     shroud.reveal_map_for_player_permanently(1).unwrap();
                 }
-                world.special_power_strikes.spawn_beam_field(
+                world.special_ops.special_power_strikes.spawn_beam_field(
                     ObjectId(9991),
                     Team::USA,
                     position,
@@ -59,15 +59,15 @@ fn native_particle_ground_hit_uses_receiving_camera_not_core_view() {
                 view.reset_camera_shake();
             });
             let _ = peer.update_particle_beam_fields();
-            assert_eq!(peer.session_view.impulse.intensity, 0.);
+            assert_eq!(peer.view.session_view.impulse.intensity, 0.);
             let _ = owner.update_particle_beam_fields();
             assert!(
-                owner.session_view.impulse.intensity > 0.,
+                owner.view.session_view.impulse.intensity > 0.,
                 "OLD free scorch dispatch only shakes foreign Core View"
             );
-            assert_eq!(peer.session_view.impulse.intensity, 0.);
+            assert_eq!(peer.view.session_view.impulse.intensity, 0.);
             assert_eq!(
-                owner.special_power_strikes.beam_fields()[0].scorch_marks_made,
+                owner.special_ops.special_power_strikes.beam_fields()[0].scorch.scorch_marks_made,
                 1
             );
             game_client::display::view::with_tactical_view_ref(|view| {

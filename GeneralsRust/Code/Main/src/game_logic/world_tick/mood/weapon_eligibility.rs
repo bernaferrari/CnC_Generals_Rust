@@ -69,7 +69,7 @@ impl WeaponEligibilityHost for PhysicalHost<'_> {
 
     fn enclosing_garrison_goal(&mut self) -> Option<Option<WeaponEligibilityPosition>> {
         let source = self.logic.objects.get(&self.source_id)?;
-        let container = self.logic.objects.get(&source.contained_by?)?;
+        let container = self.logic.objects.get(&source.transit.contained_by?)?;
         if !container.is_garrison_contain() || !container.is_enclosing_garrison_container() {
             return None;
         }
@@ -84,7 +84,7 @@ impl WeaponEligibilityHost for PhysicalHost<'_> {
     ) -> Option<(WeaponEligibilityPosition, WeaponEligibilityPosition)> {
         let victim = self.logic.objects.get(&self.victim_id?)?;
         let pos = victim.get_position();
-        let half = victim.selection_radius.max(20.0);
+        let half = victim.display.selection_radius.max(20.0);
         Some((
             eligibility_pos(glam::Vec3::new(pos.x - half, pos.y, pos.z)),
             eligibility_pos(glam::Vec3::new(pos.x + half, pos.y, pos.z)),
@@ -109,7 +109,7 @@ impl WeaponEligibilityHost for PhysicalHost<'_> {
             return false;
         };
         source
-            .weapon_rule_for_targeting(slot as u8, self.logic.combat_rules.weapon_definitions.as_ref())
+            .weapon_rule_for_targeting(slot as u8, self.logic.rules.combat_rules.weapon_definitions.as_ref())
             .is_none_or(|rule| source.is_native_weapon_within_target_pitch(rule, victim))
     }
 
@@ -201,14 +201,14 @@ impl GameLogic {
         use crate::game_logic::weapon_bootstrap::damage_estimate_from_rule;
         use generals_sim::damage::DamageType;
 
-        let rule = source.weapon_rule_for_targeting(slot, self.combat_rules.weapon_definitions.as_ref());
+        let rule = source.weapon_rule_for_targeting(slot, self.rules.combat_rules.weapon_definitions.as_ref());
         let (damage_type, est) = if let Some(rule) = rule {
             (
                 rule.damage_type,
                 damage_estimate_from_rule(rule, rule.primary_damage),
             )
         } else {
-            let weapon = source.weapon_slot(slot)?;
+            let weapon = source.armament.slot(slot)?;
             if !source.weapon_allows_target_mask_for_rule(
                 weapon,
                 Some(slot),
@@ -225,14 +225,14 @@ impl GameLogic {
                 },
             )
         };
-        let contain_count = if victim.thing().template.contain_module.kind
+        let contain_count = if victim.thing().template.transport.contain_module.kind
             == crate::game_logic::ContainModuleKind::None
         {
             0
         } else {
             self.objects
                 .registered_values()
-                .filter(|o| o.contained_by == Some(victim.id))
+                .filter(|o| o.transit.contained_by == Some(victim.id))
                 .count() as u32
         };
         let dt = crate::game_logic::armor::map_store_damage_type(damage_type);
@@ -277,17 +277,17 @@ impl GameLogic {
             return CanAttackResult::NotPossible;
         };
 
-        let solo_set = &self.combat_rules.solo_weapon_bonus_set;
+        let solo_set = &self.rules.combat_rules.solo_weapon_bonus_set;
         let mut slot_facts = [None, None, None];
         let mut total_anti_mask = 0u32;
         let mut has_damage_weapon = false;
         let mut has_pitch_limit = false;
         for slot in 0u8..3 {
-            let Some(weapon) = source.weapon_slot(slot) else {
+            let Some(weapon) = source.armament.slot(slot) else {
                 continue;
             };
             has_damage_weapon = true;
-            let rule = source.weapon_rule_for_targeting(slot, self.combat_rules.weapon_definitions.as_ref());
+            let rule = source.weapon_rule_for_targeting(slot, self.rules.combat_rules.weapon_definitions.as_ref());
             total_anti_mask |= Self::physical_slot_anti_mask(source, slot, weapon, rule);
             has_pitch_limit |= rule.is_some_and(|rule| {
                 rule.min_target_pitch > -std::f32::consts::PI
@@ -315,9 +315,9 @@ impl GameLogic {
         }
 
         let current_slot = if source.is_weapon_locked() {
-            source.firing.weapon_lock_slot
+            source.armament.firing.weapon_lock_slot
         } else {
-            source.firing.active_weapon_slot
+            source.armament.firing.active_weapon_slot
         };
         let current_slot = match current_slot {
             0 => generals_sim::weapon::WeaponSlotType::Primary,
@@ -337,7 +337,7 @@ impl GameLogic {
                 bounding_circle_radius: (*source.geometry_info()).bounding_circle_radius(),
                 immobile: source.is_kind_of(KindOf::Immobile),
                 spawns_are_the_weapons: source.is_spawns_are_the_weapons(),
-                contained: source.contained_by.is_some() && !departing,
+                contained: source.transit.contained_by.is_some() && !departing,
                 hero: source.is_kind_of(KindOf::Hero),
             },
             weapon_set: WeaponSetEligibilityFacts {
@@ -361,22 +361,22 @@ impl GameLogic {
 
     fn eligible_passenger_fire_members(&self, owner_id: ObjectId) -> Option<Vec<ObjectId>> {
         let owner = self.objects.get(&owner_id)?;
-        if ((owner.is_overlord_style_container() || owner.passengers.is_helix_transport)
-            && owner.contained_by.is_some())
+        if ((owner.is_overlord_style_container() || owner.transit.passengers.is_helix_transport)
+            && owner.transit.contained_by.is_some())
             || owner
-                .contained_by
+                .transit.contained_by
                 .and_then(|id| self.objects.get(&id))
                 .is_some_and(|outer| {
-                    outer.is_overlord_style_container() && outer.contained_by.is_some()
+                    outer.is_overlord_style_container() && outer.transit.contained_by.is_some()
                 })
         {
             return None;
         }
-        let ordinary = owner.passengers.passengers_allowed_to_fire
+        let ordinary = owner.transit.passengers.passengers_allowed_to_fire
             || (owner.is_garrison_contain() && !owner.is_subdued());
         let helix_rider = owner
-            .passengers.is_helix_transport
-            .then_some(owner.passengers.overlord_portable_occupant)
+            .transit.passengers.is_helix_transport
+            .then_some(owner.transit.passengers.overlord_portable_occupant)
             .flatten();
         if !ordinary && helix_rider.is_none() {
             return None;
@@ -393,7 +393,7 @@ impl GameLogic {
     fn contained_member_can_attack(&self, owner_id: ObjectId, member: ObjectId) -> bool {
         self.objects.get(&member).is_some_and(|m| {
             m.can_attack()
-                || (m.contained_by == Some(owner_id)
+                || (m.transit.contained_by == Some(owner_id)
                     && m.is_alive()
                     && !m.status.under_construction
                     && !m.status.sold
@@ -401,7 +401,7 @@ impl GameLogic {
                     && !m.has_disabled_type_except_held()
                     && [0, 1, 2]
                         .into_iter()
-                        .any(|slot| m.weapon_slot(slot).is_some()))
+                        .any(|slot| m.armament.slot(slot).is_some()))
         })
     }
 
@@ -412,7 +412,7 @@ impl GameLogic {
         }
         Some(
             source
-                .spawn_behavior
+                .life.spawn_behavior
                 .child_births()
                 .into_iter()
                 .filter(|(sid, birth)| {

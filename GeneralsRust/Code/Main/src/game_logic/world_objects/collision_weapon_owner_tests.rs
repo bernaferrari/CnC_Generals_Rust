@@ -70,7 +70,7 @@ fn contact_weapon_reads_the_receiving_module_and_weapon_after_save() {
     let contact = |world: &mut GameLogic| {
         world.dispatch_host_collide_modules(source, victim).unwrap();
         let object = world.host_object(victim).unwrap();
-        (object.health.current, object.damage.last_damage_source)
+        (object.active_body_ledger.health.current, object.condition.damage.last_damage_source)
     };
     assert_eq!(contact(&mut peer), (69., Some(source)));
     assert_eq!(contact(&mut owner), (87., Some(source)));
@@ -95,7 +95,7 @@ fn contact_weapon_reads_the_receiving_module_and_weapon_after_save() {
         .set_status_stealthed(false);
     // FireWeaponCollide does not set m_everFired after dispatch.
     assert_eq!(contact(&mut owner), (74., Some(source)));
-    assert_eq!(peer.host_object(victim).unwrap().health.current, 69.);
+    assert_eq!(peer.host_object(victim).unwrap().active_body_ledger.health.current, 69.);
 
     let (mut missing_weapon, _, _) = world(None, true);
     let (mut missing_module, _, _) = world(Some(31), false);
@@ -119,14 +119,14 @@ fn detached_fire_field_cannot_dispatch_an_ambient_collision_weapon() {
         let mut world = GameLogic::new();
         let mut source = ThingTemplate::new(SHARED_SOURCE);
         source.set_primary_weapon_name(WEAPON);
-        world.templates.insert(SHARED_SOURCE.into(), source);
+        world.definitions.templates.insert(SHARED_SOURCE.into(), source);
         let mut target = ThingTemplate::new("DetachedContactVictim");
         target.set_health(100.0);
-        world.templates.insert("DetachedContactVictim".into(), target);
+        world.definitions.templates.insert("DetachedContactVictim".into(), target);
         let source = world.create_object(SHARED_SOURCE, Team::China, Vec3::ZERO).unwrap();
         let target = world.create_object("DetachedContactVictim", Team::USA, Vec3::ZERO).unwrap();
 
         world.dispatch_host_collide_modules(source, target).unwrap();
-        assert_eq!(world.host_object(target).unwrap().health.current, 100.0);
+        assert_eq!(world.host_object(target).unwrap().active_body_ledger.health.current, 100.0);
     });
 }

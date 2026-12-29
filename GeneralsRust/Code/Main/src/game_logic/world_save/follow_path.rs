@@ -15,7 +15,7 @@ impl GameLogic {
         if !self.objects.get(&id).is_some_and(|unit| {
             unit.is_kind_of(KindOf::Aircraft)
                 && !unit.is_kind_of(KindOf::Projectile)
-                && unit.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0
+                && unit.motion.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0
                 && !crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(unit)
                 && !unit.has_temporary_ai_move()
                 && !unit.unit_ai_runtime.machine_locked()
@@ -30,7 +30,7 @@ impl GameLogic {
             unit.orders.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
             unit.set_ai_state(
                 AIState::Moving,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
         }
@@ -40,7 +40,7 @@ impl GameLogic {
 
     fn install_linked_aircraft_leg(&mut self, id: ObjectId, waypoint: u32) -> bool {
         let (destination, lookahead, terminal) = {
-            let terrain_owner = self.world_services.terrain();
+            let terrain_owner = self.services.world_services.terrain();
             let terrain = terrain_owner.read().expect("receiving waypoint graph");
             let graph = terrain.waypoints();
             let Some(node) = graph.by_id(waypoint) else {
@@ -58,8 +58,8 @@ impl GameLogic {
         let unit = self.objects.get_mut(&id).expect("admitted aircraft waypoint receiver");
         unit.unit_ai_runtime.set_linked_waypoint(Some(waypoint));
         unit.set_adjust_destinations(terminal);
-        unit.navigation.is_final_goal = terminal;
-        unit.navigation.path_extra_distance = lookahead;
+        unit.motion.navigation.is_final_goal = terminal;
+        unit.motion.navigation.path_extra_distance = lookahead;
         true
     }
 
@@ -70,7 +70,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         let Some(unit) = self.objects.get(&id).filter(|unit| {
             unit.is_alive() && unit.can_move() && !unit.has_temporary_ai_move()
-                && !unit.navigation.waiting_for_path
+                && !unit.motion.navigation.waiting_for_path
                 && (unit.movement.path.is_empty() || Self::host_internal_move_reached_goal(unit))
         }) else {
             return Ok(());
@@ -79,13 +79,13 @@ impl GameLogic {
             return Ok(());
         };
         let (next, terminal) = {
-            let terrain_owner = self.world_services.terrain();
+            let terrain_owner = self.services.world_services.terrain();
             let terrain = terrain_owner.read().expect("receiving waypoint graph");
             match terrain.waypoints().by_id(current) {
                 Some(node) => {
                     // ALLOW_BACKTRACK uses the logic stream even on a single-link leg.
                     // For zero links, the C++ integer range 0..=-1 consumes no draw.
-                    let index = self.logic_random.next_int(0, node.get_num_links() as i32 - 1);
+                    let index = self.timing.logic_random.next_int(0, node.get_num_links() as i32 - 1);
                     let next = node.get_link(index as usize);
                     (next, next.is_none().then(|| node.identity()))
                 }
@@ -128,17 +128,17 @@ impl GameLogic {
 
     fn uses_selected_ground_follow_path(&self, id: ObjectId) -> bool {
         self.objects.get(&id).is_some_and(|unit| {
-            unit.thing().template.receiving_client_template.as_ref()
+            unit.thing().template.draw.receiving_client_template.as_ref()
                 .and_then(|template| template.receiving_ai_identity())
                 .is_some()
                 && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(unit)
-                && unit.locomotor.selected_locomotor_definition.is_some()
+                && unit.motion.locomotor.selected_locomotor_definition.is_some()
                 && unit.squad.deploy_style.is_none()
                 && unit.transport_movement().state.is_none()
                 && !unit.is_railed_transport()
                 && !unit.has_temporary_ai_move()
-                && !unit.navigation.is_exact_path
-                && unit.navigation.pending_waypoint_id.is_none()
+                && !unit.motion.navigation.is_exact_path
+                && unit.motion.navigation.pending_waypoint_id.is_none()
                 && matches!(unit.ai_state(), AIState::Idle | AIState::Moving)
         })
     }
@@ -157,13 +157,13 @@ impl GameLogic {
         {
             return Ok(false);
         }
-        let moving = unit.host_ai_is_moving() || unit.navigation.waiting_for_path;
+        let moving = unit.host_ai_is_moving() || unit.motion.navigation.waiting_for_path;
         if moving && unit.unit_ai_runtime.follow_path_index().is_some() {
             // C++ AIUpdate.cpp:3327-3335 only appends here. The command's
             // group destination adjustment already placed the reservation.
             let accepted = unit.unit_ai_runtime.append_follow_path_goal(goal);
             if accepted {
-                self.feedback.movement_events.record(self.frame, id, Some(goal.to_array()));
+                self.feedback.movement_events.record(self.timing.frame, id, Some(goal.to_array()));
             }
             return Ok(accepted);
         }
@@ -173,7 +173,7 @@ impl GameLogic {
             // Move adapter also records the request when it uses the
             // shared movement route.
             let previous = unit.unit_ai_runtime.machine().normal_move_goal
-                .or(unit.navigation.requested_destination)
+                .or(unit.motion.navigation.requested_destination)
                 .unwrap_or(unit.unit_ai_runtime.machine().goals.position);
             vec![previous, goal]
         } else {
@@ -185,10 +185,10 @@ impl GameLogic {
         let unit = self.objects.get_mut(&id).expect("cleared FollowPath receiver");
         unit.orders.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER;
         unit.set_movement_goal_object(None);
-        unit.blocking.ignored_obstacle_id = None;
+        unit.motion.blocking.ignored_obstacle_id = None;
         unit.set_ai_state(
             AIState::Moving,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         let leg = unit.unit_ai_runtime.start_follow_path(route);
@@ -208,7 +208,7 @@ impl GameLogic {
         let has_later_point = leg.extra_distance.is_some();
         // onEnter computes the first leg before suppressing intermediate
         // adjustment. Later legs only adjust their final destination.
-        let adjust_for_request = if entering { !unit.locomotor.ultra_accurate } else { !has_later_point };
+        let adjust_for_request = if entering { !unit.motion.locomotor.ultra_accurate } else { !has_later_point };
         let mut goal = leg.position;
         if adjust_for_request {
             if self.adjust_to_possible_destination(id, &mut goal) || entering {
@@ -225,18 +225,18 @@ impl GameLogic {
         unit.movement.clear_path();
         unit.movement.target_position = None;
         unit.set_locomotor_goal_none();
-        unit.blocking.ignored_obstacle_id = None;
-        unit.navigation.pending_quick_path_goal = false;
+        unit.motion.blocking.ignored_obstacle_id = None;
+        unit.motion.navigation.pending_quick_path_goal = false;
         unit.set_status_moving(true);
         if let Some(extra_distance) = leg.extra_distance {
-            unit.navigation.path_extra_distance = extra_distance;
+            unit.motion.navigation.path_extra_distance = extra_distance;
         } else if entering {
-            unit.navigation.path_extra_distance = 0.0;
+            unit.motion.navigation.path_extra_distance = 0.0;
         }
-        let ready = unit.begin_request_move_path(goal, self.frame);
-        unit.navigation.is_final_goal = adjust_for_request;
+        let ready = unit.begin_request_move_path(goal, self.timing.frame);
+        unit.motion.navigation.is_final_goal = adjust_for_request;
         if ready {
-            if self.map_load.map_loaded {
+            if self.scenario.map_load.map_loaded {
                 if !self.queue_initialized_path_request(id) {
                     self.on_waited_path_failed(id)?;
                 }
@@ -259,7 +259,7 @@ impl GameLogic {
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(unit) = self.objects.get_mut(&id).filter(|unit| {
-            unit.has_active_selected_follow_path() && unit.can_move() && !unit.navigation.waiting_for_path
+            unit.has_active_selected_follow_path() && unit.can_move() && !unit.motion.navigation.waiting_for_path
         }) else {
             return Ok(());
         };
@@ -270,7 +270,7 @@ impl GameLogic {
         if unit.adjust_destinations() {
             unit.set_locomotor_goal_none();
         }
-        unit.blocking.ignored_obstacle_id = None;
+        unit.motion.blocking.ignored_obstacle_id = None;
         let position = unit.get_position();
         match unit.unit_ai_runtime.consume_follow_path_move_result(position, failed) {
             Some(next) => self.request_selected_follow_path_leg(id, next, false),
@@ -333,8 +333,8 @@ impl GameLogic {
                 &mut self.queued_audio_events,
             ));
             unit.set_locomotor_goal_none();
-            unit.collision.can_path_through_units = false;
-            unit.blocking.ignored_obstacle_id = None;
+            unit.motion.collision.can_path_through_units = false;
+            unit.motion.blocking.ignored_obstacle_id = None;
         }
         Ok(true)
     }
@@ -350,7 +350,7 @@ fn clear_selected_route_respects_other_orders_using_the_same_movement_provider()
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Dozer);
     template.set_health(100.);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object("WaypointDozer", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -406,7 +406,7 @@ fn clear_selected_route_cancels_the_machine_and_any_pending_path_search() {
         world.add_player(Player::new(1, Team::USA, "Local", true));
         world.override_world_size(600., 600.);
         world.pathfinding_system.map_ready = true;
-        world.map_load.map_loaded = pending;
+        world.scenario.map_load.map_loaded = pending;
         let start = Vec3::new(75., 0., 75.);
         let id = world
             .create_object_for_player("WaypointRanger", 1, start)
@@ -420,7 +420,7 @@ fn clear_selected_route_cancels_the_machine_and_any_pending_path_search() {
         }
         let actor = world.host_object(id).unwrap();
         assert_eq!(actor.unit_ai_runtime.machine().goals.path().len(), 2);
-        assert_eq!(actor.navigation.waiting_for_path, pending);
+        assert_eq!(actor.motion.navigation.waiting_for_path, pending);
         let clear = |world: &mut GameLogic| {
             matches!(
                 world.apply_object_lifecycle_op_with_effects(
@@ -445,9 +445,9 @@ fn clear_selected_route_cancels_the_machine_and_any_pending_path_search() {
         let actor = world.host_object(id).unwrap();
         assert_eq!(actor.ai_state(), AIState::Idle);
         assert!(actor.unit_ai_runtime.machine().goals.path().is_empty());
-        assert!(actor.movement.path.is_empty() && !actor.navigation.waiting_for_path);
-        assert!(actor.navigation.requested_destination.is_none());
-        assert_eq!(actor.navigation.pathfind_goal_cell, (-1, -1));
+        assert!(actor.movement.path.is_empty() && !actor.motion.navigation.waiting_for_path);
+        assert!(actor.motion.navigation.requested_destination.is_none());
+        assert_eq!(actor.motion.navigation.pathfind_goal_cell, (-1, -1));
         assert_eq!(actor.get_position(), start);
     }
 }

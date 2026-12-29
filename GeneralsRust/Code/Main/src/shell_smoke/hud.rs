@@ -37,14 +37,14 @@ pub(super) fn evaluate_selection(host: &HostSession, logic: &GameLogic) -> (bool
                 ControlBarCallbackObservation, ControlBarPlayerObservation,
             };
 
-            let id = pres.local_player_id;
+            let id = pres.local.player_id;
             let local_player = logic.get_player(id).map(|player| ControlBarPlayerObservation {
                 id,
                 active: player.is_alive && !player.is_observer,
                 selection_count: pres.selected.len(),
             });
             let local_player_side = logic.player_template_identity(id).and_then(|identity| {
-                let template = identity.resolve_in(logic.player_setup.player_template_definitions.as_ref()?)?;
+                let template = identity.resolve_in(logic.definitions.player_setup.player_template_definitions.as_ref()?)?;
                 Some(template.get_side().to_owned())
             });
             let mut bar = game_client::gui::control_bar::ControlBar::new();
@@ -90,7 +90,7 @@ pub(super) fn evaluate_selection(host: &HostSession, logic: &GameLogic) -> (bool
         // No objects (absent-map synthetic host): still require resource apply path.
         let empty_ok = hud.selected_unit_ids().is_empty()
             && !hud.selection_panel().visible
-            && (pres.local_supplies > 0 || skirmish_config_ok);
+            && (pres.local.supplies > 0 || skirmish_config_ok);
         let consumers_empty = !ui_state.selection_panel.visible
             && rts.selected_ids().is_empty()
             && !command_panel.is_visible();

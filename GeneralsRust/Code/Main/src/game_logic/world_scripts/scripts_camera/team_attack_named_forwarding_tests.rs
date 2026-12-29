@@ -69,26 +69,26 @@ fn team_attack_named_forwards_owned_passengers_then_locked_hive_in_near_to_far_o
     let target = owner
         .create_object_for_player("ForwardJet", 2, Vec3::new(70.0, 0.0, 70.0))
         .unwrap();
-    owner.host_object_mut(target).unwrap().name = "ForwardTarget".into();
+    owner.host_object_mut(target).unwrap().identity.name = "ForwardTarget".into();
     owner.host_object_mut(target).unwrap().status.stealthed = false;
     let hive = owner
         .create_object_for_player("ForwardStingerSite", 1, Vec3::new(50.0, 0.0, 50.0))
         .unwrap();
-    owner.frame = 1;
+    owner.timing.frame = 1;
     owner
         .update_spawn_behavior_with_effects(&mut Default::default())
         .unwrap();
     let slaves: Vec<ObjectId> = owner
         .host_object(hive)
         .unwrap()
-        .spawn_behavior.child_births()
+        .life.spawn_behavior.child_births()
         .into_iter()
         .map(|(slave, _)| slave)
         .collect();
     assert_eq!(slaves.len(), 1, "the site spawned its slave");
     // aiForceAttackObject has no passenger/WeaponSet preflight: an unarmed
     // slave still accepts the target (SpawnBehavior.cpp:304-318).
-    owner.host_object_mut(slaves[0]).unwrap().weapon = None;
+    owner.host_object_mut(slaves[0]).unwrap().armament.weapon = None;
     // Sharing the hive's producer_id alone is not roster membership.
     let unrelated = owner
         .create_object_for_player(
@@ -97,7 +97,7 @@ fn team_attack_named_forwards_owned_passengers_then_locked_hive_in_near_to_far_o
             Vec3::new(52.0, 0.0, 50.0),
         )
         .unwrap();
-    owner.host_object_mut(unrelated).unwrap().producer_id = Some(hive);
+    owner.host_object_mut(unrelated).unwrap().work.producer_id = Some(hive);
     // Reverse insertion order calibrates the original near-to-far pass.
     roster(&owner, &[far, hive, near]);
     roster(&peer, &[peer_far, peer_near]);
@@ -113,14 +113,14 @@ fn team_attack_named_forwards_owned_passengers_then_locked_hive_in_near_to_far_o
         1
     );
     for passenger in near_passengers.iter().chain(&far_passengers) {
-        assert_eq!(owner.host_object(*passenger).unwrap().target, Some(target));
+        assert_eq!(owner.host_object(*passenger).unwrap().targeting.target, Some(target));
         assert_eq!(
             owner.host_object(*passenger).unwrap().orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
         );
-        assert_eq!(peer.host_object(*passenger).unwrap().target, None);
+        assert_eq!(peer.host_object(*passenger).unwrap().targeting.target, None);
     }
-    let targeters = &owner.host_object(target).unwrap().jet_ai.targeted_by;
+    let targeters = &owner.host_object(target).unwrap().aircraft.jet_ai.targeted_by;
     assert_eq!(
         targeters
             .iter()
@@ -137,15 +137,15 @@ fn team_attack_named_forwards_owned_passengers_then_locked_hive_in_near_to_far_o
     // slave (SpawnBehavior.cpp) with the script command source.
     for slave in &slaves {
         let object = owner.host_object(*slave).unwrap();
-        assert_eq!(object.target, Some(target));
-        assert!(object.force_attack);
+        assert_eq!(object.targeting.target, Some(target));
+        assert!(object.targeting.force_attack);
         assert_eq!(
             object.orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
         );
     }
     assert_eq!(
-        owner.host_object(unrelated).unwrap().target,
+        owner.host_object(unrelated).unwrap().targeting.target,
         None,
         "same producer attribution is not spawn roster membership"
     );
@@ -170,7 +170,7 @@ fn team_attack_named_forwards_owned_passengers_then_locked_hive_in_near_to_far_o
         )],
     );
     for passenger in near_passengers.iter().chain(&far_passengers) {
-        assert_eq!(owner.host_object(*passenger).unwrap().target, None);
+        assert_eq!(owner.host_object(*passenger).unwrap().targeting.target, None);
     }
 }
 
@@ -183,11 +183,11 @@ fn team_stop_idles_admitted_spawn_child_with_script_source() {
     // SpawnBehavior pass idles the exact spawned roster, not hive state.
     let (mut owner, _, _) = world();
     let hive = container(&mut owner, "ForwardStingerSite", Vec3::new(50.0, 0.0, 50.0));
-    owner.frame = 1;
+    owner.timing.frame = 1;
     owner
         .update_spawn_behavior_with_effects(&mut Default::default())
         .unwrap();
-    let children = owner.host_object(hive).unwrap().spawn_behavior.child_births();
+    let children = owner.host_object(hive).unwrap().life.spawn_behavior.child_births();
     assert_eq!(children.len(), 1, "the site spawned its slave");
     let child = children[0].0;
     let victim = owner
@@ -200,7 +200,7 @@ fn team_stop_idles_admitted_spawn_child_with_script_source() {
     owner
         .unit_command_force_attack_with_effects(child, victim, &mut Default::default())
         .unwrap();
-    assert_eq!(owner.host_object(child).unwrap().target, Some(victim));
+    assert_eq!(owner.host_object(child).unwrap().targeting.target, Some(victim));
     roster(&owner, &[hive]);
     let mut action = ScriptAction::new(ScriptActionType::TeamStop);
     action
@@ -221,7 +221,7 @@ fn team_stop_idles_admitted_spawn_child_with_script_source() {
         )
         .unwrap();
     let object = owner.host_object(child).unwrap();
-    assert_eq!(object.target, None);
+    assert_eq!(object.targeting.target, None);
     assert_eq!(
         object.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT

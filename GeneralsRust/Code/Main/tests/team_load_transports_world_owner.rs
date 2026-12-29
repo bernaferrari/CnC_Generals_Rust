@@ -74,7 +74,7 @@ fn world(map: &std::path::Path, is_transport: bool) -> (GameLogic, ObjectId, Obj
         .create_object_for_player("LoadVehicle", 1, Vec3::new(80.0, 0.0, 50.0))
         .unwrap();
     for id in [ranger, vehicle] {
-        world.host_object_mut(id).unwrap().team_instance_name = "LoadRoster".into();
+        world.host_object_mut(id).unwrap().identity.team_instance_name = "LoadRoster".into();
         world.activate_team_for_host_object(id);
     }
     (world, ranger, vehicle)
@@ -108,21 +108,21 @@ fn authored_load_orders_are_synchronous_and_belong_to_the_receiving_world() {
     let (mut owner, owner_unit, owner_transport) = world(&map, true);
     let (mut peer, peer_unit, peer_vehicle) = world(&map, false);
     assert_eq!((owner_unit, owner_transport), (peer_unit, peer_vehicle));
-    assert_eq!(owner.host_object(owner_transport).unwrap().passengers.max_transport, 2);
+    assert_eq!(owner.host_object(owner_transport).unwrap().transit.passengers.max_transport, 2);
 
     owner
         .update_local_script_engine_with_owner(&script_engine("LoadRoster"))
         .unwrap();
     let unit = owner.host_object(owner_unit).unwrap();
-    assert_eq!(unit.target, Some(owner_transport));
+    assert_eq!(unit.targeting.target, Some(owner_transport));
     assert_eq!(unit.ai_state(), AIState::Entering);
-    assert_eq!(peer.host_object(peer_unit).unwrap().target, None);
+    assert_eq!(peer.host_object(peer_unit).unwrap().targeting.target, None);
 
     peer.update_local_script_engine_with_owner(&script_engine("LoadRoster"))
         .unwrap();
-    assert_eq!(peer.host_object(peer_unit).unwrap().target, None);
+    assert_eq!(peer.host_object(peer_unit).unwrap().targeting.target, None);
     assert_eq!(
-        owner.host_object(owner_unit).unwrap().target,
+        owner.host_object(owner_unit).unwrap().targeting.target,
         Some(owner_transport)
     );
 
@@ -130,7 +130,7 @@ fn authored_load_orders_are_synchronous_and_belong_to_the_receiving_world() {
         .update_local_script_engine_with_owner(&script_engine("MissingRoster"))
         .unwrap();
     assert_eq!(
-        owner.host_object(owner_unit).unwrap().target,
+        owner.host_object(owner_unit).unwrap().targeting.target,
         Some(owner_transport)
     );
 }

@@ -208,14 +208,14 @@ fn hijacker_context_click_issues_hijack_before_attack() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("GLAInfantryHijacker".into(), hijacker_t);
     let mut tank_t = ThingTemplate::new("AmericaTankCrusader");
     tank_t
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable)
         .set_health(400.0);
-    logic.templates.insert("AmericaTankCrusader".into(), tank_t);
+    logic.definitions.templates.insert("AmericaTankCrusader".into(), tank_t);
 
     let hijacker = logic
         .create_object_for_player("GLAInfantryHijacker", 0, glam::Vec3::new(0.0, 0.0, 0.0))

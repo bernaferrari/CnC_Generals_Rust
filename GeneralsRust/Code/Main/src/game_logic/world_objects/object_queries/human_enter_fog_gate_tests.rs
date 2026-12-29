@@ -7,7 +7,7 @@ fn garrison_template(name: &str) -> ThingTemplate {
     t.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(1000.0);
-    t.contain_module = ContainModuleMetadata {
+    t.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Garrison,
         slots: Some(5),
         admission: ContainAdmission::InfantryOnly,
@@ -22,7 +22,7 @@ fn infantry_template(name: &str) -> ThingTemplate {
     t.add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(120.0);
-    t.transport_slot_count = Some(1);
+    t.transport.transport_slot_count = Some(1);
     t
 }
 
@@ -32,7 +32,7 @@ fn set_target_shroud(
     object_id: ObjectId,
     status: ObjectShroudStatus,
 ) {
-    let shroud_manager = logic.world_services.shroud();
+    let shroud_manager = logic.services.world_services.shroud();
     let mut mgr = shroud_manager.lock().expect("shroud");
     mgr.set_host_object_shroud_status(player_id, object_id.0, status);
 }
@@ -44,10 +44,10 @@ fn human_enter_rejects_fogged_or_shrouded_container() {
     logic.add_player(Player::new(1, Team::USA, "HqSb42vHuman", true));
     logic.add_player(Player::new(2, Team::China, "HqSb42vAi", false));
     logic
-        .templates
+        .definitions.templates
         .insert("HqSb42vBunker".into(), garrison_template("HqSb42vBunker"));
     logic
-        .templates
+        .definitions.templates
         .insert("HqSb42vRanger".into(), infantry_template("HqSb42vRanger"));
 
     let bunker = logic
@@ -97,7 +97,7 @@ fn human_enter_rejects_fogged_or_shrouded_container() {
     );
 
     if let Some(b) = logic.host_object_mut(bunker) {
-        b.template_mut().always_visible = true;
+        b.template_mut().vision.always_visible = true;
     }
     set_target_shroud(&logic, 1, bunker, ObjectShroudStatus::Fogged);
     assert!(
@@ -115,7 +115,7 @@ fn receiving_pick_view_distinguishes_local_fog_enemy_fog_black_and_containment()
     world.add_player(Player::new(1, Team::USA, "PickLocal", true));
     world.add_player(Player::new(2, Team::China, "PickEnemy", false));
     assert!(world.select_local_player(Some(1)));
-    world.templates.insert("PickRanger".into(), infantry_template("PickRanger"));
+    world.definitions.templates.insert("PickRanger".into(), infantry_template("PickRanger"));
     let local = world.create_object_for_player("PickRanger", 1, glam::Vec3::ZERO).unwrap();
     let enemy = world.create_object_for_player("PickRanger", 2, glam::Vec3::ZERO).unwrap();
 
@@ -131,6 +131,6 @@ fn receiving_pick_view_distinguishes_local_fog_enemy_fog_black_and_containment()
         assert_eq!(view.get(local.0).unwrap().hidden_for_local_player, local_hidden);
         assert_eq!(view.get(enemy.0).unwrap().hidden_for_local_player, enemy_hidden);
     }
-    world.host_object_mut(local).unwrap().contained_by = Some(enemy);
+    world.host_object_mut(local).unwrap().transit.contained_by = Some(enemy);
     assert!(!world.translator_pick_object_view().get(local.0).unwrap().selectable);
 }

@@ -33,7 +33,7 @@ impl Repeat {
         }) else {
             return RepeatState::Ended;
         };
-        let Some(building) = producer.building_data.as_ref() else {
+        let Some(building) = producer.work.building_data.as_ref() else {
             return RepeatState::Ended;
         };
         let mut copies = building.production_queue.iter()
@@ -160,16 +160,16 @@ impl ProductionLoops {
 
 impl CnCGameEngine {
     pub(super) fn issue_repeat_training(&mut self) {
-        if self.production_loops.sites.is_empty() {
+        if self.orders.production_loops.sites.is_empty() {
             return;
         }
         let player = self.local_player_id_for_ui();
-        if self.production_loops.session != Some((self.host_direct_visual_world_epoch, player))
+        if self.orders.production_loops.session != Some((self.render.host_direct_visual_world_epoch, player))
             || !self.modern_production_enabled()
             || self.presentation_or_boot_in_replay_game()
             || !self.game_logic.player_is_alive(player)
         {
-            self.production_loops = Default::default();
+            self.orders.production_loops = Default::default();
             return;
         }
         if !self.host_effective_input_enabled() {
@@ -177,7 +177,7 @@ impl CnCGameEngine {
         }
 
         let purchase = self
-            .production_loops
+            .orders.production_loops
             .next_purchase(&self.game_logic, player);
         if let Some((id, template)) = purchase {
             let selected = self.ui_selected_ids(player);
@@ -285,7 +285,7 @@ pub(super) mod tests {
         assert!(!saved.clone().restore(&world, (2, 0)).needs_tick());
         let producer = world.host_object_mut(id).unwrap();
         producer.owner_player_id = Some(0);
-        producer.building_data.as_mut().unwrap().production_queue.clear();
+        producer.work.building_data.as_mut().unwrap().production_queue.clear();
         assert!(loops.capture(&world, (1, 0)).is_none());
         assert!(!saved.restore(&world, (2, 0)).needs_tick());
     }

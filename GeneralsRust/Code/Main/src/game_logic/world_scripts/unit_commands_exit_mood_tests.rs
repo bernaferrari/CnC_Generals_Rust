@@ -32,18 +32,18 @@ End
 "#,
     );
     let mut output = audio::manager(&["KickExit", "KickFalling"]);
-    logic.frame = 55;
-    let mut bunker_t = logic.templates.remove("KICK_BUNKER").unwrap();
+    logic.timing.frame = 55;
+    let mut bunker_t = logic.definitions.templates.remove("KICK_BUNKER").unwrap();
     bunker_t.add_kind_of(KindOf::Structure).set_health(500.0);
-    bunker_t.contain_module = crate::game_logic::ContainModuleMetadata {
+    bunker_t.transport.contain_module = crate::game_logic::ContainModuleMetadata {
         kind: crate::game_logic::ContainModuleKind::Garrison,
         slots: Some(5),
         ..Default::default()
     };
-    logic.templates.insert("KICK_BUNKER".into(), bunker_t);
-    let mut ranger_t = logic.templates.remove("KICK_RANGER").unwrap();
+    logic.definitions.templates.insert("KICK_BUNKER".into(), bunker_t);
+    let mut ranger_t = logic.definitions.templates.remove("KICK_RANGER").unwrap();
     ranger_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("KICK_RANGER".into(), ranger_t);
+    logic.definitions.templates.insert("KICK_RANGER".into(), ranger_t);
     let bunker = logic
         .create_object("KICK_BUNKER", Team::USA, glam::Vec3::ZERO)
         .unwrap();
@@ -69,7 +69,7 @@ End
     let u = logic.host_object(ranger).unwrap();
     assert_eq!(u.orders.next_mood_check_time, 9999);
     assert!(!u.orders.randomly_offset_mood_check);
-    assert_eq!(u.contained_by, None);
+    assert_eq!(u.transit.contained_by, None);
     assert!(
         !logic
             .host_object(bunker)

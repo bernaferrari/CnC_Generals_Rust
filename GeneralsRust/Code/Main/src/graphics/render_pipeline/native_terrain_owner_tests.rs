@@ -312,7 +312,7 @@ fn track_lod_clears_the_live_ring_before_committing_its_receiving_level() {
 
     assert!(
         world
-            .combat_rules.lighting_definitions
+            .rules.combat_rules.lighting_definitions
             .apply_static_lod(High, preset, |owner| {
                 assert_eq!(owner.static_lod_level, Some(Low));
                 render.set_native_terrain_track_detail(&owner.effective.terrain_tracks);
@@ -337,7 +337,7 @@ fn track_lod_clears_the_live_ring_before_committing_its_receiving_level() {
     for unchanged in [High, Unknown] {
         assert!(
             !world
-                .combat_rules.lighting_definitions
+                .rules.combat_rules.lighting_definitions
                 .apply_static_lod(unchanged, base, |_| {
                     panic!("unapplied LOD must leave the receiving track ring intact");
                 })
@@ -349,7 +349,7 @@ fn track_lod_clears_the_live_ring_before_committing_its_receiving_level() {
     for previous in [High, Custom] {
         assert!(
             world
-                .combat_rules.lighting_definitions
+                .rules.combat_rules.lighting_definitions
                 .apply_static_lod(Custom, base, |owner| {
                     assert_eq!(owner.static_lod_level, Some(previous));
                     render.set_native_terrain_track_detail(&owner.effective.terrain_tracks);
@@ -365,7 +365,7 @@ fn track_lod_clears_the_live_ring_before_committing_its_receiving_level() {
     assert_eq!(count(&peer, peer_slot), 2);
 
     render.clear_native_terrain();
-    assert!(world.combat_rules.lighting_definitions.apply_static_lod(
+    assert!(world.rules.combat_rules.lighting_definitions.apply_static_lod(
         Low,
         TerrainTrackRules::default(),
         |owner| {
@@ -422,7 +422,7 @@ fn terrain_shroud_draw_uses_frozen_border_levels_and_tint() {
     let mut logic = crate::game_logic::GameLogic::new();
     let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     frame.fow_shell_bypass = false;
-    frame.fow_grid = PresentationFowGrid {
+    frame.visibility.fow_grid = PresentationFowGrid {
         // Each plateau has a flat interior beyond both the binomial
         // prefilter and the cubic reconstruction footprint.
         width: 20,
@@ -443,8 +443,8 @@ fn terrain_shroud_draw_uses_frozen_border_levels_and_tint() {
         shroud_alpha: 24,
         border_alpha: 80,
     };
-    frame.projected_shroud = ProjectedShroudSnapshot::from_grid(&frame.fow_grid, metadata);
-    let original_mask = std::sync::Arc::downgrade(&frame.projected_shroud.texels);
+    frame.visibility.projected_shroud = ProjectedShroudSnapshot::from_grid(&frame.visibility.fow_grid, metadata);
+    let original_mask = std::sync::Arc::downgrade(&frame.visibility.projected_shroud.texels);
     assert_eq!(original_mask.strong_count(), 1);
     let paint_shroud = paint(&mut render, Some(frame.clone()));
     assert_eq!(original_mask.strong_count(), 3);
@@ -489,10 +489,10 @@ fn terrain_shroud_draw_uses_frozen_border_levels_and_tint() {
     }
 
     metadata.border_alpha = 196;
-    frame.projected_shroud = ProjectedShroudSnapshot::from_grid(&frame.fow_grid, metadata);
+    frame.visibility.projected_shroud = ProjectedShroudSnapshot::from_grid(&frame.visibility.fow_grid, metadata);
     let changed_border = paint(&mut render, Some(frame.clone()));
     assert_eq!(original_mask.strong_count(), 0);
-    let changed_mask = std::sync::Arc::downgrade(&frame.projected_shroud.texels);
+    let changed_mask = std::sync::Arc::downgrade(&frame.visibility.projected_shroud.texels);
     assert_eq!(changed_mask.strong_count(), 3);
     // A live change eases toward the new border. Reinstalling the
     // mask after bypass below must start exactly at the new target.
@@ -813,14 +813,14 @@ End
             .unwrap(),
         )
         .unwrap();
-    let template = world.templates["AuthoredBoxDecal"].clone();
+    let template = world.definitions.templates["AuthoredBoxDecal"].clone();
     world.add_object(Object::new(template, ID, Team::USA));
     world.set_fixture_object_position(ID, Vec3::new(32.0, 0.0, 32.0));
 
     let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     for object in frame.objects.iter_mut().chain(
         frame
-            .direct_host_drawables
+            .poses.direct_host_drawables
             .iter_mut()
             .map(|direct| &mut direct.object),
     ) {
@@ -830,7 +830,7 @@ End
         }
     }
     let source = frame
-        .direct_host_drawables
+        .poses.direct_host_drawables
         .iter()
         .find(|direct| direct.object.id == ID)
         .unwrap();
@@ -863,7 +863,7 @@ End
         None,
     );
     let base = frame.frame.0;
-    let epoch = frame.host_physics_visuals.world_epoch;
+    let epoch = frame.poses.host_physics_visuals.world_epoch;
     render.set_presentation_frame(Some(Arc::new(frame)));
     render.set_render_interpolation_enabled(true);
     render.prepare_interpolation();

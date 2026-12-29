@@ -13,8 +13,8 @@ fn admitted_world() -> (GameLogic, ObjectId) {
         .set_health(100.0)
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable);
-    template.authored_instant_death = Some(vec![Default::default()]);
-    logic.templates.insert(template.name.clone(), template);
+    template.destruction.authored_instant_death = Some(vec![Default::default()]);
+    logic.definitions.templates.insert(template.name.clone(), template);
     let id = logic
         .create_object("HealthEventOwnerTarget", Team::USA, Vec3::ZERO)
         .expect("admitted target");
@@ -29,9 +29,9 @@ fn another_world_boundary_cannot_consume_completed_body_damage() {
     // ActiveBody changes HP and damage state before a later publication boundary.
     let (target, events) = owner.host_object_and_health_events_mut(id).unwrap();
     assert!(!target.take_damage(60.0, 0, events));
-    assert_eq!(target.health.current, 40.0);
-    assert_eq!(target.previous_health, 100.0);
-    assert_eq!(target.body_damage_state, BodyDamageType::Damaged);
+    assert_eq!(target.active_body_ledger.health.current, 40.0);
+    assert_eq!(target.active_body_ledger.previous_health, 100.0);
+    assert_eq!(target.active_body_ledger.body_damage_state, BodyDamageType::Damaged);
     let pending = owner.feedback.health_events.snapshot_damage();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].body_observation().current, 40.0);
@@ -55,7 +55,7 @@ fn another_world_boundary_cannot_consume_completed_body_damage() {
         frame.objects[0].damage.body_damage_state,
         BodyDamageType::Damaged as u8
     );
-    assert_eq!(owner.host_object(id).unwrap().previous_health, 100.0);
+    assert_eq!(owner.host_object(id).unwrap().active_body_ledger.previous_health, 100.0);
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn another_world_boundary_cannot_admit_the_owners_lethal_damage() {
         foreign.is_alive(),
         "a foreign boundary admitted the owner's death"
     );
-    assert_eq!(foreign.health.current, 100.0);
+    assert_eq!(foreign.active_body_ledger.health.current, 100.0);
     assert!(!foreign.status.on_die_started);
     assert!(!other.has_pending_destroy_work());
     owner.complete_presentation_observations();
@@ -104,7 +104,7 @@ fn another_world_boundary_cannot_admit_the_owners_lethal_damage() {
 fn interleaved_worlds_keep_mixed_health_events_totals_and_presentation_receipts() {
     let (mut owner, id) = admitted_world();
     let (mut other, other_id) = admitted_world();
-    let body_frame = owner.frame;
+    let body_frame = owner.timing.frame;
     let (object, events) = owner.host_object_and_health_events_mut(id).unwrap();
     object.take_damage(20.0, 0, events);
     object.heal(10.0, events, body_frame);
@@ -112,12 +112,12 @@ fn interleaved_worlds_keep_mixed_health_events_totals_and_presentation_receipts(
     let (object, events) = other.host_object_and_health_events_mut(other_id).unwrap();
     object.take_damage(30.0, 0, events);
     other.complete_presentation_observations();
-    assert_eq!(other.host_object(other_id).unwrap().health.current, 70.0);
+    assert_eq!(other.host_object(other_id).unwrap().active_body_ledger.health.current, 70.0);
     assert_eq!(owner.feedback.health_events.snapshot_ordered(), pending);
     assert_eq!(owner.feedback.health_events.cumulative_totals(), (20.0, 0));
     assert_eq!(other.feedback.health_events.cumulative_totals(), (30.0, 0));
     owner.complete_presentation_observations();
-    assert_eq!(owner.host_object(id).unwrap().health.current, 90.0);
+    assert_eq!(owner.host_object(id).unwrap().active_body_ledger.health.current, 90.0);
     let receipt = owner.feedback.health_events.snapshot_last_damage();
     assert_eq!(id, other_id);
     let foreign = PresentationFrame::try_build_from_logic(&mut other, 0).unwrap();
@@ -157,7 +157,7 @@ fn constructing_resetting_and_dropping_other_world_preserve_owner_health_transpo
     }
     assert_eq!(owner.feedback.health_events.snapshot_ordered(), pending);
     owner.complete_presentation_observations();
-    assert_eq!(owner.host_object(id).unwrap().health.current, 80.0);
+    assert_eq!(owner.host_object(id).unwrap().active_body_ledger.health.current, 80.0);
     owner.reset();
     assert!(owner.feedback.health_events.snapshot_ordered().is_empty());
     assert!(owner.feedback.health_events.snapshot_last_damage().is_empty());
@@ -192,7 +192,7 @@ fn snapshot_restore_invalidates_only_the_receivers_transient_health_transport() 
         .restore_from_snapshot(&snapshot, &mut receiver)
         .unwrap();
     assert_eq!(
-        receiver.host_object(receiver_id).unwrap().health.current,
+        receiver.host_object(receiver_id).unwrap().active_body_ledger.health.current,
         80.0
     );
     assert!(receiver.feedback.health_events.snapshot_ordered().is_empty());
@@ -200,7 +200,7 @@ fn snapshot_restore_invalidates_only_the_receivers_transient_health_transport() 
     assert_eq!(owner.feedback.health_events.snapshot_ordered(), pending);
     assert_eq!(owner.feedback.health_events.cumulative_totals(), (20.0, 0));
     owner.complete_presentation_observations();
-    assert_eq!(owner.host_object(id).unwrap().health.current, 80.0);
+    assert_eq!(owner.host_object(id).unwrap().active_body_ledger.health.current, 80.0);
 }
 
 #[test]
@@ -215,12 +215,12 @@ fn completed_batches_accumulate_receipts_for_one_publication() {
     owner.complete_presentation_observations();
     assert_eq!(owner.feedback.health_events.snapshot_last_damage(), first_hit);
 
-    let body_frame = owner.frame;
+    let body_frame = owner.timing.frame;
     let (object, events) = owner.host_object_and_health_events_mut(id).unwrap();
     object.heal(10.0, events, body_frame);
-    assert_eq!(object.health.current, 90.0);
+    assert_eq!(object.active_body_ledger.health.current, 90.0);
     assert!(!object.take_damage(20.0, 0, events));
-    assert_eq!(object.previous_health, 90.0);
+    assert_eq!(object.active_body_ledger.previous_health, 90.0);
     owner.complete_presentation_observations();
     let hits = owner.feedback.health_events.snapshot_last_damage();
     assert_eq!(hits.len(), 2);
@@ -272,8 +272,8 @@ fn body_receipts_cover_nonlethal_zero_and_lethal_damage_once() {
             .expect("ordinary");
         assert!(!object.status.destroyed);
         assert!(!object.take_damage(20.0, 0, health_events));
-        assert_eq!(object.health.current, 80.0);
-        assert_eq!(object.previous_health, 100.0);
+        assert_eq!(object.active_body_ledger.health.current, 80.0);
+        assert_eq!(object.active_body_ledger.previous_health, 100.0);
         assert!(!object.status.destroyed);
     }
     let ordinary_event = logic.feedback.health_events.snapshot_damage();
@@ -288,31 +288,31 @@ fn body_receipts_cover_nonlethal_zero_and_lethal_damage_once() {
         let object = logic
             .host_object(ordinary)
             .expect("ordinary after boundary");
-        assert_eq!(object.health.current, 80.0);
-        assert_eq!(object.previous_health, 100.0);
+        assert_eq!(object.active_body_ledger.health.current, 80.0);
+        assert_eq!(object.active_body_ledger.previous_health, 100.0);
         assert!(!object.status.destroyed);
     }
     assert!(logic.feedback.health_events.snapshot_damage().is_empty());
 
     // Another boundary preserves the completed prefix until publication.
     logic.complete_presentation_observations();
-    assert_eq!(logic.host_object(ordinary).unwrap().health.current, 80.0);
-    assert_eq!(logic.host_object(ordinary).unwrap().previous_health, 100.0);
+    assert_eq!(logic.host_object(ordinary).unwrap().active_body_ledger.health.current, 80.0);
+    assert_eq!(logic.host_object(ordinary).unwrap().active_body_ledger.previous_health, 100.0);
     assert!(!logic.host_object(ordinary).unwrap().status.destroyed);
 
     // Zero damage produces no damage event and must leave health/history alone.
-    let zero_previous = logic.host_object(zero).unwrap().previous_health;
+    let zero_previous = logic.host_object(zero).unwrap().active_body_ledger.previous_health;
     {
         let (object, health_events) = logic.host_object_and_health_events_mut(zero).expect("zero");
         assert!(!object.take_damage(0.0, 0, health_events));
-        assert_eq!(object.health.current, 100.0);
-        assert_eq!(object.previous_health, zero_previous);
+        assert_eq!(object.active_body_ledger.health.current, 100.0);
+        assert_eq!(object.active_body_ledger.previous_health, zero_previous);
     }
     assert!(logic.feedback.health_events.snapshot_damage().is_empty());
     logic.complete_presentation_observations();
-    assert_eq!(logic.host_object(zero).unwrap().health.current, 100.0);
+    assert_eq!(logic.host_object(zero).unwrap().active_body_ledger.health.current, 100.0);
     assert_eq!(
-        logic.host_object(zero).unwrap().previous_health,
+        logic.host_object(zero).unwrap().active_body_ledger.previous_health,
         zero_previous
     );
     assert!(!logic.host_object(zero).unwrap().status.destroyed);
@@ -321,8 +321,8 @@ fn body_receipts_cover_nonlethal_zero_and_lethal_damage_once() {
     // InstantDeath callback before physical removal at the frame boundary.
     apply_fixture_damage(&mut logic, lethal, 1000.0);
     let object = logic.host_object(lethal).unwrap();
-    assert_eq!(object.health.current, 0.0);
-    assert_eq!(object.previous_health, 100.0);
+    assert_eq!(object.active_body_ledger.health.current, 0.0);
+    assert_eq!(object.active_body_ledger.previous_health, 100.0);
     assert!(object.status.destroyed);
     let lethal_event = logic.feedback.health_events.snapshot_damage();
     assert_eq!(lethal_event.len(), 1);
@@ -330,7 +330,7 @@ fn body_receipts_cover_nonlethal_zero_and_lethal_damage_once() {
     assert!(lethal_event[0].destroyed);
     logic.complete_presentation_observations();
     assert!(logic.host_object(lethal).unwrap().status.destroyed);
-    assert_eq!(logic.host_object(lethal).unwrap().health.current, 0.0);
+    assert_eq!(logic.host_object(lethal).unwrap().active_body_ledger.health.current, 0.0);
     assert!(logic.objects.ordered_ids().contains(&lethal));
     assert!(logic.has_pending_destroy_work());
     let completed = logic.feedback.health_events.snapshot_last_damage();

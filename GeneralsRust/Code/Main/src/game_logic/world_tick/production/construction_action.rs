@@ -19,13 +19,13 @@ impl GameLogic {
         let Some(actor) = self.objects.get(&builder) else {
             return Ok(false);
         };
-        let builder_birth = std::sync::Arc::clone(&actor.visual_draw_identity_token);
+        let builder_birth = std::sync::Arc::clone(&actor.display.visual_draw_identity_token);
         let builder_owner = actor.owner_player_id;
         let Some(target) = self.objects.get(&site) else {
             return Ok(false);
         };
         if !target.status.under_construction
-            || !target.construction.accepts_builder(builder)
+            || !target.work.construction.accepts_builder(builder)
         {
             return Ok(false);
         }
@@ -33,16 +33,16 @@ impl GameLogic {
         if builder_owner != site_owner {
             return Ok(false);
         } // CPP478 controller equality, not alliance
-        let site_birth = std::sync::Arc::clone(&target.visual_draw_identity_token);
+        let site_birth = std::sync::Arc::clone(&target.display.visual_draw_identity_token);
         let handicap = builder_owner
-            .and_then(|owner| self.players.get(&owner))
+            .and_then(|owner| self.roster.players.get(&owner))
             .map(|owner| owner.handicap_build_time_multiplier(target.is_kind_of(KindOf::Structure)))
             .unwrap_or(1.);
         let template_factor = builder_owner
-            .map(|owner| self.player_template_production_time_factor(owner, &target.template_name))
+            .map(|owner| self.player_template_production_time_factor(owner, &target.identity.template_name))
             .unwrap_or(1.);
         let authored = generals_sim::production::build_cost::authored_build_frames(
-            target.thing().template.build_time,
+            target.thing().template.construction.build_time,
             handicap,
             template_factor,
         );
@@ -53,27 +53,27 @@ impl GameLogic {
         let target = self.objects.get_mut(&site).expect("borrowed site");
         target.set_under_construction_model_conditions(true);
         // CPP510-536: percent, raw health, then producer and builder, one logic frame.
-        target.construction.percent = (target.construction.percent + 1. / frames).min(1.);
-        target.internal_change_health(target.health.maximum / frames);
+        target.work.construction.percent = (target.work.construction.percent + 1. / frames).min(1.);
+        target.internal_change_health(target.active_body_ledger.health.maximum / frames);
         self.feedback.health_events
-            .record_applied_heal(site, target.health.current);
-        target.producer_id = Some(builder);
-        target.construction.builder_id = Some(builder);
-        if target.construction.percent < 1. {
+            .record_applied_heal(site, target.active_body_ledger.health.current);
+        target.work.producer_id = Some(builder);
+        target.work.construction.builder_id = Some(builder);
+        if target.work.construction.percent < 1. {
             return Ok(false);
         }
         self.feedback.construction_events
-            .record(site, target.template_name.clone());
+            .record(site, target.identity.template_name.clone());
         self.notify_structure_construction_complete_from_builder_with_effects(
             site, builder, effects,
         )?;
         let stable = |world: &GameLogic| {
             world.objects.get(&builder).is_some_and(|o| {
-                std::sync::Arc::ptr_eq(&builder_birth, &o.visual_draw_identity_token)
+                std::sync::Arc::ptr_eq(&builder_birth, &o.display.visual_draw_identity_token)
             }) && world
                 .objects
                 .get(&site)
-                .is_some_and(|o| std::sync::Arc::ptr_eq(&site_birth, &o.visual_draw_identity_token))
+                .is_some_and(|o| std::sync::Arc::ptr_eq(&site_birth, &o.display.visual_draw_identity_token))
         };
         if !stable(self) {
             return Err(generals_sim::GameLogicError::Configuration(
@@ -87,13 +87,13 @@ impl GameLogic {
                 "Dozer BUILD actor missing after completion".into(),
             ));
         };
-        let mut end = actor.dozer_tasks.docks[0][2]
+        let mut end = actor.work.dozer_tasks.docks[0][2]
             .point()
             .unwrap_or_else(|| actor.get_position());
         // Grid snapping and completion callbacks can change a previously
         // safe retreat. Check the final segment against the current walls.
         let mut start = actor.get_position();
-        if self.motion_rules.enhanced() && let Some(dock) = actor.dozer_tasks.docks[0][1].point() {
+        if self.rules.motion_rules.enhanced() && let Some(dock) = actor.work.dozer_tasks.docks[0][1].point() {
             // He may stand anywhere along the wall by now. Straight back from
             // there, and measured from where he has room to turn.
             let (shift, back) = ((start - dock).with_y(0.), (end - dock).with_y(0.).normalize_or_zero());
@@ -111,7 +111,7 @@ impl GameLogic {
         }
         self.dozer_internal_task_complete(builder, false);
         if let Some(actor) = self.objects.get_mut(&builder) {
-            actor.dozer_tasks.primary.actions[0].control.goal_object = 0; // CPP751, before success MineClearing
+            actor.work.dozer_tasks.primary.actions[0].control.goal_object = 0; // CPP751, before success MineClearing
         }
         self.dozer_primary_reset_owned(builder);
         Ok(true)
@@ -142,7 +142,7 @@ impl GameLogic {
                     .objects
                     .get(&site)
                     .filter(|o| o.status.under_construction)
-                    .and_then(|o| o.construction.builder_id);
+                    .and_then(|o| o.work.construction.builder_id);
                 if let Some(builder) = builder {
                     self.dozer_build_action_frame_owned(builder, site, effects)?;
                 }

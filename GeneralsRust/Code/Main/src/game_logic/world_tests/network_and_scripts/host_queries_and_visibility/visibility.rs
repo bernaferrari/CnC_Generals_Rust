@@ -100,7 +100,7 @@ fn minimap_visibility_filter_keeps_explored_structures() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestStructure".to_string(), structure_template);
     let object_id = game_logic
         .create_object("TestStructure", Team::GLA, Vec3::new(20.0, 0.0, 20.0))

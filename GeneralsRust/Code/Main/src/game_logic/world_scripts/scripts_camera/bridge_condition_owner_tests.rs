@@ -20,7 +20,7 @@ fn attach_bridge(world: &mut GameLogic, id: ObjectId, state: BodyDamageType) {
     info.to_left = Coord3D::new(70.0, 10.0, 5.0);
     info.to_right = Coord3D::new(70.0, 30.0, 5.0);
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -32,11 +32,11 @@ fn world() -> (GameLogic, ObjectId) {
     world.add_player(Player::new(1, Team::USA, "BridgeOwner", false));
     let mut template = ThingTemplate::new("ScriptOwnerBridge");
     template.add_kind_of(KindOf::Bridge).set_health(100.0);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object_for_player("ScriptOwnerBridge", 1, Vec3::new(40.0, 5.0, 20.0))
         .unwrap();
-    world.host_object_mut(id).unwrap().name = "Crossing".into();
+    world.host_object_mut(id).unwrap().identity.name = "Crossing".into();
     attach_bridge(&mut world, id, BodyDamageType::Pristine);
     world.initialize_receiving_named_cache_for_fixture();
     (world, id)
@@ -44,7 +44,7 @@ fn world() -> (GameLogic, ObjectId) {
 
 fn change(world: &mut GameLogic, id: ObjectId, state: BodyDamageType) {
     let object = world.host_object_mut(id).unwrap();
-    object.health.current = if state == BodyDamageType::Rubble {
+    object.active_body_ledger.health.current = if state == BodyDamageType::Rubble {
         0.0
     } else {
         100.0
@@ -133,7 +133,7 @@ fn one_bridge_damage_update_does_not_erase_another_bridge_break() {
             let second_id = world
                 .create_object_for_player("ScriptOwnerBridge", 1, Vec3::new(120.0, 5.0, 20.0))
                 .unwrap();
-            world.host_object_mut(second_id).unwrap().name = "OtherCrossing".into();
+            world.host_object_mut(second_id).unwrap().identity.name = "OtherCrossing".into();
             attach_bridge(&mut world, second_id, BodyDamageType::Pristine);
             world.initialize_receiving_named_cache_for_fixture();
             change(&mut world, first_id, BodyDamageType::Rubble);
@@ -162,7 +162,7 @@ fn bridge_query_history_does_not_leak_through_reset_or_detached_restore() {
             let mut candidate = GameLogic::new();
             // Match the map's player/default-team definitions before restore.
             candidate.add_player(Player::new(1, Team::USA, "BridgeOwner", false));
-            candidate.templates = running.templates.clone();
+            candidate.definitions.templates = running.definitions.templates.clone();
             builder
                 .restore_from_snapshot(&snapshot, &mut candidate)
                 .unwrap();
@@ -184,7 +184,7 @@ fn bridge_query_history_does_not_leak_through_reset_or_detached_restore() {
             assert_eq!(query(&mut running), (false, false));
             assert!(
                 !running
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -235,7 +235,7 @@ fn execute_bridge_condition(world: &mut GameLogic, name: &str, repaired: bool) -
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
     let mut context = generals_sim::scripting::context::ScriptContext::at_frame(0);
-    context.current_frame = world.frame;
+    context.current_frame = world.timing.frame;
     engine
         .update_with_driver(
             context,
@@ -279,7 +279,7 @@ fn real_engine_missing_bridge_is_authoritative_even_when_snapshot_has_same_id() 
             let (mut first, id) = world();
             let (mut second, other_id) = world();
             assert_eq!(id, other_id);
-            first.host_object_mut(id).unwrap().name = "LocalCrossing".into();
+            first.host_object_mut(id).unwrap().identity.name = "LocalCrossing".into();
             first.initialize_receiving_named_cache_for_fixture();
             change(&mut first, id, BodyDamageType::Rubble);
             change(&mut second, other_id, BodyDamageType::Rubble);
@@ -306,7 +306,7 @@ fn real_engine_bridge_conditions_apply_frame_gate_without_consuming_record_flags
             assert!(execute_bridge_condition(&mut world, "Crossing", false));
             world.update_owned_water().unwrap();
             {
-                let terrain = world.world_services.terrain().read().unwrap();
+                let terrain = world.services.world_services.terrain().read().unwrap();
                 assert!(!terrain.bridge_damage_states_changed());
                 assert!(
                     terrain.is_bridge_broken(id.0),
@@ -320,7 +320,7 @@ fn real_engine_bridge_conditions_apply_frame_gate_without_consuming_record_flags
             world.update_owned_water().unwrap();
             assert!(
                 world
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -343,7 +343,7 @@ fn named_damage_completes_bridge_callbacks_before_subroutine_condition() {
             };
             use gamelogic::scripting::engine::ScriptEngine;
             let (mut world, id) = world();
-            world.infrastructure.bridge_behavior.register_span(
+            world.economy.infrastructure.bridge_behavior.register_span(
                 id,
                 Vec3::new(10.0, 5.0, 10.0),
                 Vec3::new(10.0, 5.0, 30.0),
@@ -416,7 +416,7 @@ fn named_damage_completes_bridge_callbacks_before_subroutine_condition() {
             ));
             gamelogic::object::registry::OBJECT_REGISTRY.register_object(id.0, &foreign);
             let mut context = generals_sim::scripting::context::ScriptContext::at_frame(0);
-            context.current_frame = world.frame;
+            context.current_frame = world.timing.frame;
             engine
                 .update_with_driver(
                     context,
@@ -425,7 +425,7 @@ fn named_damage_completes_bridge_callbacks_before_subroutine_condition() {
                 .unwrap();
             gamelogic::object::registry::OBJECT_REGISTRY.unregister_object(id.0);
             assert_eq!(
-                world.objects[&id].health.current, 0.0,
+                world.objects[&id].active_body_ledger.health.current, 0.0,
                 "NAMED_DAMAGE really executes"
             );
             assert_eq!(

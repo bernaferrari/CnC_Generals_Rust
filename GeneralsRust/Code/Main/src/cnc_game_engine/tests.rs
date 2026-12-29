@@ -299,7 +299,7 @@ fn startup_new_game_dispatch_requires_pending_file_for_startup_map_preparation()
         {
             let mut global = game_engine::common::global_data::write();
             global.writable.map_name = "Maps\\Unexpected\\Unexpected.map".to_string();
-            global.pending_file.clear();
+            global.files.pending_file.clear();
         }
 
         let dispatch = StartupNewGameDispatch {
@@ -316,7 +316,7 @@ fn startup_new_game_dispatch_requires_pending_file_for_startup_map_preparation()
 
         let global = game_engine::common::global_data::read();
         assert_eq!(global.writable.map_name, "Maps\\Unexpected\\Unexpected.map");
-        assert!(global.pending_file.is_empty());
+        assert!(global.files.pending_file.is_empty());
     });
 }
 
@@ -331,7 +331,7 @@ fn owned_new_game_map_preserves_peer_pending_file_and_precedes_fallback() {
             )
         };
         let peer_pending = "Maps/Peer/StillPending.map";
-        game_engine::common::global_data::write().pending_file = peer_pending.into();
+        game_engine::common::global_data::write().files.pending_file = peer_pending.into();
         let dispatch = StartupNewGameDispatch {
             game_mode_code: 2,
             game_mode: GameMode::Skirmish,
@@ -348,7 +348,7 @@ fn owned_new_game_map_preserves_peer_pending_file_and_precedes_fallback() {
         );
         assert!(prepared.is_none());
         assert_eq!(
-            game_engine::common::global_data::read().pending_file,
+            game_engine::common::global_data::read().files.pending_file,
             peer_pending,
             "an owned request must not consume a peer pending map"
         );
@@ -372,7 +372,7 @@ fn owned_new_game_map_preserves_peer_pending_file_and_precedes_fallback() {
         );
         assert_eq!(selected, "Maps/Receiver/Owned.map");
         assert_eq!(
-            game_engine::common::global_data::read().pending_file,
+            game_engine::common::global_data::read().files.pending_file,
             peer_pending
         );
 
@@ -415,7 +415,7 @@ fn owned_new_game_map_preserves_peer_pending_file_and_precedes_fallback() {
             "Maps/Receiver/Owned.map"
         );
         assert_eq!(
-            game_engine::common::global_data::read().pending_file,
+            game_engine::common::global_data::read().files.pending_file,
             peer_pending,
             "an owned campaign map must not consume another request's pending map"
         );
@@ -497,7 +497,7 @@ fn deferred_runtime_new_game_keeps_its_map_after_shell_command_precedes_it_body(
     };
 
     let peer_pending = "Maps/Peer/Pending.map";
-    game_engine::common::global_data::write().pending_file = peer_pending.into();
+    game_engine::common::global_data::write().files.pending_file = peer_pending.into();
     let mut ordered = MessageStream::new();
     let shell = ordered.append_message(GameMessageType::NewGame);
     shell.append_integer_argument(4); // GAME_SHELL
@@ -541,7 +541,7 @@ fn deferred_runtime_new_game_keeps_its_map_after_shell_command_precedes_it_body(
     );
     assert_eq!(request_map, "Maps/Host/Owned.map");
     assert_eq!(
-        game_engine::common::global_data::read().pending_file,
+        game_engine::common::global_data::read().files.pending_file,
         peer_pending,
         "ordered NewGame map must not consume a peer pending map"
     );
@@ -559,7 +559,7 @@ fn deferred_runtime_new_game_keeps_its_map_after_shell_command_precedes_it_body(
         "an owned request map is not substituted for Recorder::GameInfo"
     );
     assert_eq!(
-        game_engine::common::global_data::read().pending_file,
+        game_engine::common::global_data::read().files.pending_file,
         peer_pending,
         "an owned Replay request must not consume a peer pending map"
     );
@@ -574,7 +574,7 @@ fn map_select_new_game_dispatch_consumes_the_exact_runtime_pending_map() {
         {
             let mut global = game_engine::common::global_data::write();
             global.writable.map_name = "Maps\\Stale\\Stale.map".to_string();
-            global.pending_file = expected_map.clone();
+            global.files.pending_file = expected_map.clone();
         }
 
         let mut message = GameMessage::new(GameMessageType::NewGame);
@@ -592,7 +592,7 @@ fn map_select_new_game_dispatch_consumes_the_exact_runtime_pending_map() {
 
         let global = game_engine::common::global_data::read();
         assert_eq!(global.writable.map_name, expected_map);
-        assert!(global.pending_file.is_empty());
+        assert!(global.files.pending_file.is_empty());
     });
 }
 
@@ -971,7 +971,7 @@ fn startup_initial_file_uses_candidate_map_without_consuming_peer_pending_file()
         let selected = CnCGameEngine::startup_initial_file_from_command_line(&args, true)
             .expect("initial file is enabled");
         let peer_pending = "Maps\\Peer\\StillPending.map";
-        game_engine::common::global_data::write().pending_file = peer_pending.to_string();
+        game_engine::common::global_data::write().files.pending_file = peer_pending.to_string();
 
         let dispatch = StartupNewGameDispatch {
             game_mode_code: 0,
@@ -994,7 +994,7 @@ fn startup_initial_file_uses_candidate_map_without_consuming_peer_pending_file()
         assert!(!start_in_menu);
         assert_eq!(map_to_load.as_deref(), Some(selected.as_str()));
         assert_eq!(
-            game_engine::common::global_data::read().pending_file,
+            game_engine::common::global_data::read().files.pending_file,
             peer_pending,
             "candidate startup must not consume another owner's pending map"
         );
@@ -1011,7 +1011,7 @@ fn startup_initial_file_uses_candidate_map_without_consuming_peer_pending_file()
         assert!(start_in_menu);
         assert!(map_to_load.is_none());
         assert_eq!(
-            game_engine::common::global_data::read().pending_file,
+            game_engine::common::global_data::read().files.pending_file,
             peer_pending,
             "failed candidate fallback must not clear another owner's pending map"
         );
@@ -1102,7 +1102,7 @@ fn apply_command_line_overrides_keeps_initial_map_side_effects_until_startup_han
 
         let global = game_engine::common::global_data::read();
         assert_eq!(global.writable.initial_file, "Maps\\Test\\Test.map");
-        assert!(global.pending_file.is_empty());
+        assert!(global.files.pending_file.is_empty());
         assert!(global.writable.shell_map_on);
         assert!(global.writable.play_intro);
         assert!(!global.writable.after_intro);
@@ -1505,11 +1505,11 @@ fn menu_client_survivors_use_actual_receiving_command_owner_without_core_queue()
             // This is the same production helper used by both Menu branches
             // and runtime-host start after NewGame interception. These ordinary
             // survivors must not depend on Core's absent player0 queue.
-            CnCGameEngine::pump_receiving_client_commands(&mut client, &mut owner.replay_pending)
+            CnCGameEngine::pump_receiving_client_commands(&mut client, &mut owner.timing.replay_pending)
                 .unwrap();
             assert_eq!(calls.load(Ordering::SeqCst), 0);
-            owner.replay_pending.flush_owned(7, &mut owner.command_queue, 0, 0, None);
-            peer.replay_pending.flush_owned(7, &mut peer.command_queue, 0, 0, None);
+            owner.timing.replay_pending.flush_owned(7, &mut owner.command_queue, 0, 0, None);
+            peer.timing.replay_pending.flush_owned(7, &mut peer.command_queue, 0, 0, None);
             assert_eq!(owner.command_queue.len(), 2);
             assert_eq!(owner.command_queue[0].player_id, 0);
             assert!(matches!(
@@ -1522,9 +1522,9 @@ fn menu_client_survivors_use_actual_receiving_command_owner_without_core_queue()
                 crate::command_system::CommandType::MoveTo { .. }
             ));
             assert!(peer.command_queue.is_empty());
-            CnCGameEngine::pump_receiving_client_commands(&mut client, &mut owner.replay_pending)
+            CnCGameEngine::pump_receiving_client_commands(&mut client, &mut owner.timing.replay_pending)
                 .unwrap();
-            owner.replay_pending.flush_owned(8, &mut owner.command_queue, 0, 0, None);
+            owner.timing.replay_pending.flush_owned(8, &mut owner.command_queue, 0, 0, None);
             assert_eq!(
                 owner.command_queue.len(),
                 2,

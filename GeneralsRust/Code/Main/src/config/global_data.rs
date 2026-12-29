@@ -234,13 +234,13 @@ impl GlobalData {
         runtime.writable.benchmark_timer = self.benchmark_timer;
         runtime.writable.should_update_tga_to_dds = self.should_update_tga_to_dds;
         runtime.writable.initial_file = self.initial_file.clone();
-        runtime.pending_file = self.pending_file.clone();
-        runtime.tivo_fast_mode = self.tivo_fast_mode;
-        runtime.camera_pitch = self.camera_pitch;
-        runtime.camera_yaw = self.camera_yaw;
-        runtime.camera_height = self.camera_height;
-        runtime.max_camera_height = self.max_camera_height;
-        runtime.ini_crc = self.ini_crc;
+        runtime.files.pending_file = self.pending_file.clone();
+        runtime.media.tivo_fast_mode = self.tivo_fast_mode;
+        runtime.camera.camera_pitch = self.camera_pitch;
+        runtime.camera.camera_yaw = self.camera_yaw;
+        runtime.camera.camera_height = self.camera_height;
+        runtime.camera.max_camera_height = self.max_camera_height;
+        runtime.files.ini_crc = self.ini_crc;
         runtime.set_user_data_dir(self.user_data_path.to_string_lossy().into_owned());
         runtime.set_override(
             "language",

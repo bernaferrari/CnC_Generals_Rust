@@ -25,7 +25,7 @@ impl GameLogic {
         let (tids, payloads) = self.collect_delivery_flight_objects(
             Self::BIT_ANTHRAX_BOMB,
             |object| matches!(object.cargo_payload(), Some(CargoPayload::Anthrax(_))),
-            |object| object.payload.anthrax_bomb_payload,
+            |object| object.effects.payload.anthrax_bomb_payload,
         );
         let mut drops: Vec<(
             Team,
@@ -42,13 +42,13 @@ impl GameLogic {
                 continue;
             };
             let pos = o.get_position();
-            let Some(delivery) = o.flights.cargo_delivery.as_mut() else {
+            let Some(delivery) = o.aircraft.flights.cargo_delivery.as_mut() else {
                 continue;
             };
             let CargoPayload::Anthrax(tier) = delivery.payload else {
                 continue;
             };
-            delivery.flight.fill_missing_bounds(self.bounds.world_min, self.bounds.world_max);
+            delivery.flight.fill_missing_bounds(self.battle.bounds.world_min, self.battle.bounds.world_max);
             let target = delivery.flight.target;
             let step = delivery.advance(pos);
             let new_pos = step.position;
@@ -60,7 +60,7 @@ impl GameLogic {
                 o.kill_delivery_radius_decal();
             }
             let _ = o;
-            if !self.set_owned_object_position_with_effects(id, new_pos, self.frame, presentation_effects) {
+            if !self.set_owned_object_position_with_effects(id, new_pos, self.timing.frame, presentation_effects) {
                 continue;
             }
             let Some(o) = self.objects.get_mut(&id) else { continue };
@@ -78,7 +78,7 @@ impl GameLogic {
                 // same owner as the transport; its exact controller is that
                 // owner residual.
                 let owner_player_id = o.owner_player_id;
-                let producer = o.producer_id.unwrap_or(id);
+                let producer = o.work.producer_id.unwrap_or(id);
                 drops.push((team, owner_player_id, target, producer, tier, new_pos, vel));
             }
             if at_exit {
@@ -103,10 +103,10 @@ impl GameLogic {
                 presentation_effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&bid) {
-                    o.producer_id = Some(producer);
+                    o.work.producer_id = Some(producer);
                     o.release_payload(SpawnedPayloadKind::AnthraxBomb, target, plane_vel);
                 }
-                self.deliveries.anthrax_bomb.record_drop();
+                self.special_ops.deliveries.anthrax_bomb.record_drop();
             }
         }
 
@@ -120,11 +120,11 @@ impl GameLogic {
                 let mut p = o.get_position();
                 p.y += o.velocity_per_tick().y;
                 let _ = o;
-                if !self.set_owned_object_position_with_effects(id, p, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(id, p, self.timing.frame, presentation_effects) {
                     continue;
                 }
                 let Some(o) = self.objects.get(&id) else { continue };
-                (p, o.producer_id, o.team)
+                (p, o.work.producer_id, o.team)
             };
             if let Some(impact) = self.struck_ground(pos) {
                 let _ = self.apply_fuel_air_radius_damage_with_effects(
@@ -143,7 +143,7 @@ impl GameLogic {
                     let bomb_name = self
                         .objects
                         .get(&id)
-                        .map(|o| o.template_name.clone())
+                        .map(|o| o.identity.template_name.clone())
                         .unwrap_or_default();
                     if bomb_name.to_ascii_lowercase().contains("gamma") {
                         crate::game_logic::special_power_strikes::ANTHRAX_TOXIN_OBJECT_NAME_GAMMA
@@ -151,11 +151,11 @@ impl GameLogic {
                         crate::game_logic::special_power_strikes::ANTHRAX_TOXIN_OBJECT_NAME
                     }
                 };
-                let _ = self.special_power_strikes.spawn_toxin_field_with_params(
+                let _ = self.special_ops.special_power_strikes.spawn_toxin_field_with_params(
                     src,
                     team,
                     impact,
-                    self.frame,
+                    self.timing.frame,
                     0,
                     crate::game_logic::special_power_strikes::ANTHRAX_TOXIN_DAMAGE_PER_TICK,
                     crate::game_logic::special_power_strikes::ANTHRAX_TOXIN_RADIUS,
@@ -184,17 +184,17 @@ impl GameLogic {
                     .with_position(impact)
                     .with_priority(150),
                 );
-                self.deliveries.anthrax_bomb.record_toxin_field();
-                let gamma = self.objects.get(&id).is_some_and(|o| o.template_name.to_ascii_lowercase().contains("gamma"));
+                self.special_ops.deliveries.anthrax_bomb.record_toxin_field();
+                let gamma = self.objects.get(&id).is_some_and(|o| o.identity.template_name.to_ascii_lowercase().contains("gamma"));
                 let _ = self.dispatch_fx_list_at_host_position_with_effects(if gamma { "FX_AnthraxGammaBomb" } else { "FX_AnthraxBomb" }, impact, presentation_effects);
-                let _ = self.combat_particles.spawn(
+                let _ = self.weapons.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,
                     pos,
-                    self.frame,
+                    self.timing.frame,
                     Some(id),
                     None,
                 );
-                self.deliveries.anthrax_bomb.record_detonation();
+                self.special_ops.deliveries.anthrax_bomb.record_detonation();
                 destroy.push(id);
             }
         }
@@ -217,7 +217,7 @@ impl GameLogic {
         use crate::game_logic::{KindOf, ThingTemplate};
 
         if !self
-            .templates
+            .definitions.templates
             .contains_key(SNEAK_ATTACK_TUNNEL_START_TEMPLATE)
         {
             let mut t = ThingTemplate::new(SNEAK_ATTACK_TUNNEL_START_TEMPLATE);
@@ -225,7 +225,7 @@ impl GameLogic {
                 .add_kind_of(KindOf::Immobile)
                 .set_health(1.0)
                 .set_cost(0, 0);
-            self.templates
+            self.definitions.templates
                 .insert(SNEAK_ATTACK_TUNNEL_START_TEMPLATE.to_string(), t);
         }
         let sid = self.create_object_for_owner_or_team_with_effects(
@@ -237,10 +237,10 @@ impl GameLogic {
             presentation_effects,
         )?;
         if let Some(o) = self.objects.get_mut(&sid) {
-            o.area_effect.sneak_tunnel_start = true;
+            o.effects.area_effect.sneak_tunnel_start = true;
             o.set_orientation_with_partition_owner(placement_angle, &mut self.partition_manager);
         }
-        self.deployments.host_sneak_attacks.record_tunnel_start(mission_id, sid);
+        self.special_ops.deployments.host_sneak_attacks.record_tunnel_start(mission_id, sid);
         Some(sid)
     }
 
@@ -294,7 +294,7 @@ impl GameLogic {
         edge.y = 150.0;
         let dx = target.x - edge.x;
         let dz = target.z - edge.z;
-        if self.object_content.receiving_module_content.is_some() {
+        if self.definitions.object_content.receiving_module_content.is_some() {
             // Materialize the receiving definitions before the factory's map skip
             // check; a bare fallback would discard authored gameplay modules.
             if !self.ensure_host_spawn_template(CLUSTER_MINES_OCL_TRANSPORT)
@@ -303,18 +303,18 @@ impl GameLogic {
                 return None;
             }
         } else {
-            if !self.templates.contains_key(CLUSTER_MINES_OCL_TRANSPORT) {
+            if !self.definitions.templates.contains_key(CLUSTER_MINES_OCL_TRANSPORT) {
                 let mut t = ThingTemplate::new(CLUSTER_MINES_OCL_TRANSPORT);
                 t.set_health(600.0)
                     .add_kind_of(KindOf::Aircraft)
                     .add_kind_of(KindOf::Vehicle);
-                self.templates
+                self.definitions.templates
                     .insert(CLUSTER_MINES_OCL_TRANSPORT.to_string(), t);
             }
-            if !self.templates.contains_key(CLUSTER_MINES_BOMB_TEMPLATE) {
+            if !self.definitions.templates.contains_key(CLUSTER_MINES_BOMB_TEMPLATE) {
                 let mut t = ThingTemplate::new(CLUSTER_MINES_BOMB_TEMPLATE);
                 t.set_health(50.0).add_kind_of(KindOf::Projectile);
-                self.templates
+                self.definitions.templates
                     .insert(CLUSTER_MINES_BOMB_TEMPLATE.to_string(), t);
             }
         }
@@ -331,12 +331,12 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
             o.status.airborne_target = true;
-            o.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
-                edge, target, self.bounds.world_min, self.bounds.world_max, CargoPayload::ClusterMines,
+            o.aircraft.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
+                edge, target, self.battle.bounds.world_min, self.battle.bounds.world_max, CargoPayload::ClusterMines,
             )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
-        self.deliveries.cluster_mines.record_transport();
+        self.special_ops.deliveries.cluster_mines.record_transport();
         // C++ OCLSpecialPower::doSpecialPowerAtLocation → base createViewObject.
         // Retail SuperweaponClusterMines ViewObjectRange 250 / Duration 30000ms.
         let _ = self.create_special_power_view_object_at_with_effects(
@@ -371,7 +371,7 @@ impl GameLogic {
         let (tids, payloads) = self.collect_delivery_flight_objects(
             Self::BIT_CLUSTER_MINES_FLIGHT,
             |object| object.cargo_payload() == Some(CargoPayload::ClusterMines),
-            |object| object.payload.cluster_mines_bomb,
+            |object| object.effects.payload.cluster_mines_bomb,
         );
         let mut drops: Vec<(Team, Option<u32>, Vec3, ObjectId, Vec3, Vec3)> = Vec::new();
         let mut leave = Vec::new();
@@ -380,13 +380,13 @@ impl GameLogic {
                 continue;
             };
             let pos = o.get_position();
-            let Some(delivery) = o.flights.cargo_delivery.as_mut() else {
+            let Some(delivery) = o.aircraft.flights.cargo_delivery.as_mut() else {
                 continue;
             };
             if delivery.payload != CargoPayload::ClusterMines {
                 continue;
             }
-            delivery.flight.fill_missing_bounds(self.bounds.world_min, self.bounds.world_max);
+            delivery.flight.fill_missing_bounds(self.battle.bounds.world_min, self.battle.bounds.world_max);
             let target = delivery.flight.target;
             let step = delivery.advance(pos);
             let _ = delivery;
@@ -394,7 +394,7 @@ impl GameLogic {
                 o.kill_delivery_radius_decal();
             }
             let _ = o;
-            if !self.set_owned_object_position_with_effects(id, step.position, self.frame, presentation_effects) {
+            if !self.set_owned_object_position_with_effects(id, step.position, self.timing.frame, presentation_effects) {
                 continue;
             }
             let Some(o) = self.objects.get_mut(&id) else { continue };
@@ -411,7 +411,7 @@ impl GameLogic {
                 // same owner as the transport; its exact controller is that
                 // owner residual.
                 let owner_player_id = o.owner_player_id;
-                let producer = o.producer_id.unwrap_or(id);
+                let producer = o.work.producer_id.unwrap_or(id);
                 drops.push((team, owner_player_id, target, producer, pos, step.velocity));
             }
             if step.off_map {
@@ -423,7 +423,7 @@ impl GameLogic {
         }
         for (team, owner_player_id, target, producer, plane_pos, plane_vel) in drops {
             use crate::game_logic::host_mines::apply_cluster_mines_drop_variance;
-            let target = apply_cluster_mines_drop_variance(target, &self.logic_random);
+            let target = apply_cluster_mines_drop_variance(target, &self.timing.logic_random);
             let drop_pos = cluster_mines_payload_drop_pos(plane_pos);
             // C++ ObjectCreationList.cpp:437: `newObject(payloadTmpl, owner)` —
             // the bomb joins the controlling player's default Team, not a
@@ -437,10 +437,10 @@ impl GameLogic {
                 presentation_effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&bid) {
-                    o.producer_id = Some(producer);
+                    o.work.producer_id = Some(producer);
                     o.release_payload(SpawnedPayloadKind::ClusterMinesBomb, target, plane_vel);
                 }
-                self.deliveries.cluster_mines.record_drop();
+                self.special_ops.deliveries.cluster_mines.record_drop();
             }
         }
 
@@ -454,7 +454,7 @@ impl GameLogic {
                 let mut p = o.get_position();
                 p.y += o.velocity_per_tick().y;
                 let _ = o;
-                if !self.set_owned_object_position_with_effects(id, p, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(id, p, self.timing.frame, presentation_effects) {
                     continue;
                 }
                 let Some(o) = self.objects.get(&id) else { continue };
@@ -474,13 +474,13 @@ impl GameLogic {
                     presentation_effects,
                 );
 
-                self.deliveries.cluster_mines
+                self.special_ops.deliveries.cluster_mines
                     .record_minefield(mines.len() as u32);
                 let _ = self.dispatch_fx_list_at_host_position_with_effects("WeaponFX_ClusterMineImpact", impact, presentation_effects);
-                let _ = self.combat_particles.spawn(
+                let _ = self.weapons.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,
                     pos,
-                    self.frame,
+                    self.timing.frame,
                     Some(id),
                     None,
                 );
@@ -524,12 +524,12 @@ impl GameLogic {
             };
             (source.team, owner_player_id)
         };
-        if !self.templates.contains_key(EMP_PULSE_EFFECT_SPHEROID) {
+        if !self.definitions.templates.contains_key(EMP_PULSE_EFFECT_SPHEROID) {
             let mut t = ThingTemplate::new(EMP_PULSE_EFFECT_SPHEROID);
             t.add_kind_of(KindOf::Immobile)
                 .set_health(1.0)
                 .set_cost(0, 0);
-            self.templates
+            self.definitions.templates
                 .insert(EMP_PULSE_EFFECT_SPHEROID.to_string(), t);
         }
         // C++ ObjectCreationList.cpp:1345: `newObject(tmpl, debrisOwner)` —
@@ -544,17 +544,17 @@ impl GameLogic {
         )?;
         let mut fallback_expiry = None;
         if let Some(o) = self.objects.get_mut(&sid) {
-            o.area_effect.emp_pulse_spheroid = true;
-            o.producer_id = Some(producer);
+            o.effects.area_effect.emp_pulse_spheroid = true;
+            o.work.producer_id = Some(producer);
             if !o.has_native_emp_update() {
-                fallback_expiry = Some(self.frame.saturating_add(EMP_SPHEROID_LIFETIME_FRAMES));
-                o.area_effect.emp_pulse_spheroid_expires_frame = fallback_expiry;
+                fallback_expiry = Some(self.timing.frame.saturating_add(EMP_SPHEROID_LIFETIME_FRAMES));
+                o.effects.area_effect.emp_pulse_spheroid_expires_frame = fallback_expiry;
             }
-            o.visuals.visual_draw_state_revision = o.visuals.visual_draw_state_revision.wrapping_add(1);
+            o.display.visuals.visual_draw_state_revision = o.display.visuals.visual_draw_state_revision.wrapping_add(1);
         }
         self.note_emp_spheroid_expiry(fallback_expiry);
-        self.tactical_powers.emp_pulses.record_spheroid_spawn();
-        self.deliveries.emp_pulse.record_spheroid();
+        self.special_ops.tactical_powers.emp_pulses.record_spheroid_spawn();
+        self.special_ops.deliveries.emp_pulse.record_spheroid();
         Some(sid)
     }
 
@@ -607,22 +607,22 @@ impl GameLogic {
         let count = game_engine::base_type::real_to_int_ceil(sparks_per_cubic_foot * volume)
             .max(15);
         let lifetime = emp_spark_lifetime(disabled_duration_frames);
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let is_shrouded = self.host_fx_object_is_shrouded(victim_id.0);
         for _ in 0..count {
             let mut offset =
                 crate::game_logic::host_hero_abilities::disable_fx_footprint_offset(
                     &geom,
-                    &self.logic_random,
+                    &self.timing.logic_random,
                 );
-            offset.y = emp_spark_z(height, &self.logic_random);
+            offset.y = emp_spark_z(height, &self.timing.logic_random);
             offset = emp_spark_dome_clamp(offset, height);
             // C++ EMPUpdate.cpp:294-312: draw initial delay from the logic RNG
             // unconditionally for every spark so headless/shrouded runs advance
             // the logic seed identically to full client builds.
-            let initial_delay = emp_spark_initial_delay(&self.logic_random);
+            let initial_delay = emp_spark_initial_delay(&self.timing.logic_random);
             let Some(pid) = self
-                .combat_particles
+                .weapons.combat_particles
                 .attach_named_to_object_local_with_visibility(
                     victim_id,
                     pos,
@@ -640,7 +640,7 @@ impl GameLogic {
             };
             #[cfg(feature = "game_client")]
             if let Some(client_id) = self
-                .combat_particles
+                .weapons.combat_particles
                 .get(pid)
                 .and_then(|e| e.client_system_id)
             {
@@ -652,7 +652,7 @@ impl GameLogic {
             }
             #[cfg(not(feature = "game_client"))]
             let _ = initial_delay;
-            self.unit_abilities.hero_abilities
+            self.special_ops.unit_abilities.hero_abilities
                 .record_disable_fx_until(pid, frame.saturating_add(lifetime));
             #[cfg(test)] {
             self.observations.combat.supw_patriot_emp_sparks_spawned =
@@ -663,7 +663,7 @@ impl GameLogic {
 
     pub(crate) fn note_emp_spheroid_expiry(&mut self, deadline: Option<u32>) {
         if let Some(deadline) = deadline {
-            self.tactical_powers.emp_pulses.note_fallback_expiry(deadline);
+            self.special_ops.tactical_powers.emp_pulses.note_fallback_expiry(deadline);
         }
     }
 
@@ -678,10 +678,10 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         self.apply_due_emp_pulse_disables_with_effects(presentation_effects);
 
-        if !self.tactical_powers.emp_pulses.take_due_fallback_expiry(frame) {
+        if !self.special_ops.tactical_powers.emp_pulses.take_due_fallback_expiry(frame) {
             return Ok(());
         }
         // Keep the roster order on expiry frames. Deleted or replaced
@@ -691,10 +691,10 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, object)| {
-                if !object.area_effect.emp_pulse_spheroid {
+                if !object.effects.area_effect.emp_pulse_spheroid {
                     return None;
                 }
-                let expiry = object.area_effect.emp_pulse_spheroid_expires_frame?;
+                let expiry = object.effects.area_effect.emp_pulse_spheroid_expires_frame?;
                 if expiry <= frame {
                     return Some(*id);
                 }
@@ -706,13 +706,13 @@ impl GameLogic {
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.area_effect.emp_pulse_spheroid = false;
+                o.effects.area_effect.emp_pulse_spheroid = false;
             }
-            self.tactical_powers.emp_pulses.remove_spheroid(id);
+            self.special_ops.tactical_powers.emp_pulses.remove_spheroid(id);
             if let Err(error) = self.mark_object_for_destruction_with_effects(id, None, presentation_effects) {
                 self.note_emp_spheroid_expiry(Some(frame));
                 return Err(error);
@@ -761,18 +761,18 @@ impl GameLogic {
         edge.y = 150.0;
         let dx = target.x - edge.x;
         let dz = target.z - edge.z;
-        if !self.templates.contains_key(EMP_PULSE_OCL_TRANSPORT) {
+        if !self.definitions.templates.contains_key(EMP_PULSE_OCL_TRANSPORT) {
             let mut t = ThingTemplate::new(EMP_PULSE_OCL_TRANSPORT);
             t.set_health(600.0)
                 .add_kind_of(KindOf::Aircraft)
                 .add_kind_of(KindOf::Vehicle);
-            self.templates
+            self.definitions.templates
                 .insert(EMP_PULSE_OCL_TRANSPORT.to_string(), t);
         }
-        if !self.templates.contains_key(EMP_PULSE_BOMB_TEMPLATE) {
+        if !self.definitions.templates.contains_key(EMP_PULSE_BOMB_TEMPLATE) {
             let mut t = ThingTemplate::new(EMP_PULSE_BOMB_TEMPLATE);
             t.set_health(50.0).add_kind_of(KindOf::Projectile);
-            self.templates
+            self.definitions.templates
                 .insert(EMP_PULSE_BOMB_TEMPLATE.to_string(), t);
         }
         // C++ ObjectCreationList.cpp:360: the transport is created on the
@@ -788,12 +788,12 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
             o.status.airborne_target = true;
-            o.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
-                edge, target, self.bounds.world_min, self.bounds.world_max, CargoPayload::EmpPulse { player_id, caster_id: source_id.0 },
+            o.aircraft.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
+                edge, target, self.battle.bounds.world_min, self.battle.bounds.world_max, CargoPayload::EmpPulse { player_id, caster_id: source_id.0 },
             )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
-        self.deliveries.emp_pulse.record_transport();
+        self.special_ops.deliveries.emp_pulse.record_transport();
         let _ = self.create_delivery_radius_decal_with_effects(
             tid,
             target,
@@ -819,18 +819,18 @@ impl GameLogic {
         let (tids, payloads) = self.collect_delivery_flight_objects(
             Self::BIT_EMP_FLIGHT,
             |object| matches!(object.cargo_payload(), Some(CargoPayload::EmpPulse { .. })),
-            |object| object.payload.emp_pulse_bomb,
+            |object| object.effects.payload.emp_pulse_bomb,
         );
         let mut drops: Vec<(Team, Option<u32>, Vec3, ObjectId, u32, u32)> = Vec::new();
         let mut leave = Vec::new();
-        let world_min = self.bounds.world_min;
-        let world_max = self.bounds.world_max;
+        let world_min = self.battle.bounds.world_min;
+        let world_max = self.battle.bounds.world_max;
         for id in tids {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
             let pos = o.get_position();
-            let Some(delivery) = o.flights.cargo_delivery.as_mut() else {
+            let Some(delivery) = o.aircraft.flights.cargo_delivery.as_mut() else {
                 continue;
             };
             let CargoPayload::EmpPulse { player_id, caster_id } = delivery.payload else {
@@ -848,7 +848,7 @@ impl GameLogic {
                 o.kill_delivery_radius_decal();
             }
             let _ = o;
-            if !self.set_owned_object_position_with_effects(id, new_pos, self.frame, presentation_effects) {
+            if !self.set_owned_object_position_with_effects(id, new_pos, self.timing.frame, presentation_effects) {
                 continue;
             }
             let Some(o) = self.objects.get_mut(&id) else { continue };
@@ -865,7 +865,7 @@ impl GameLogic {
                 // same owner as the transport; its exact controller is that
                 // owner residual.
                 let owner_player_id = o.owner_player_id;
-                let producer = o.producer_id.unwrap_or(id);
+                let producer = o.work.producer_id.unwrap_or(id);
                 drops.push((team, owner_player_id, target, producer, player_id, caster_id));
             }
             if at_exit {
@@ -889,11 +889,11 @@ impl GameLogic {
                 presentation_effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&bid) {
-                    o.producer_id = Some(producer);
+                    o.work.producer_id = Some(producer);
                     o.release_payload(SpawnedPayloadKind::EmpPulseBomb, target, Vec3::ZERO);
                     let _ = (player_id, caster);
                 }
-                self.deliveries.emp_pulse.record_drop();
+                self.special_ops.deliveries.emp_pulse.record_drop();
             }
         }
 
@@ -907,17 +907,17 @@ impl GameLogic {
                 let mut p = o.get_position();
                 p.y += o.velocity_per_tick().y;
                 let _ = o;
-                if !self.set_owned_object_position_with_effects(id, p, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(id, p, self.timing.frame, presentation_effects) {
                     continue;
                 }
                 let Some(o) = self.objects.get(&id) else { continue };
-                (p, o.producer_id, o.team)
+                (p, o.work.producer_id, o.team)
             };
             if let Some(impact) = self.struck_ground(pos) {
                 let player_id = producer
                     .and_then(|pid| self.objects.get(&pid))
                     .and_then(|o| {
-                        self.players
+                        self.roster.players
                             .iter()
                             .find(|(_, p)| p.team == o.team)
                             .map(|(id, _)| *id)
@@ -929,12 +929,12 @@ impl GameLogic {
                     producer,
                     presentation_effects,
                 );
-                self.deliveries.emp_pulse.record_detonation();
+                self.special_ops.deliveries.emp_pulse.record_detonation();
                 let _ = self.dispatch_fx_list_at_host_position_with_effects("WeaponFX_EMPPulseImpact", impact, presentation_effects);
-                let _ = self.combat_particles.spawn(
+                let _ = self.weapons.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,
                     pos,
-                    self.frame,
+                    self.timing.frame,
                     Some(id),
                     None,
                 );
@@ -982,9 +982,9 @@ impl GameLogic {
             presentation_effects,
         )?;
         if let Some(o) = self.objects.get_mut(&mid) {
-            o.area_effect.frenzy_invisible_marker = true;
+            o.effects.area_effect.frenzy_invisible_marker = true;
         }
-        self.tactical_powers.frenzies.record_marker_spawn(mid);
+        self.special_ops.tactical_powers.frenzies.record_marker_spawn(mid);
         Some(mid)
     }
 
@@ -1000,12 +1000,12 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         // Retail DeletionUpdate Min/MaxLifetime = 1ms → 1 frame residual.
-        let due = self.tactical_powers.frenzies.take_due_marker_deletes();
+        let due = self.special_ops.tactical_powers.frenzies.take_due_marker_deletes();
         for id in due {
             if self
                 .objects
                 .get(&id)
-                .map(|o| o.area_effect.frenzy_invisible_marker)
+                .map(|o| o.effects.area_effect.frenzy_invisible_marker)
                 .unwrap_or(false)
             {
                 // C++ DeletionUpdate: Destroy (NOT kill). Keep body HP and
@@ -1025,10 +1025,10 @@ mod emp_spark_rng_tests {
     fn emp_sparks_consume_identical_logic_rng_with_and_without_client_particles() {
         let make_world = || {
             let mut logic = GameLogic::new();
-            logic.logic_random.seed_random(0x5EED_1234);
+            logic.timing.logic_random.seed_random(0x5EED_1234);
             let mut template = ThingTemplate::new("EmpSparkVictim");
             template.set_health(200.0);
-            logic.templates.insert("EmpSparkVictim".into(), template);
+            logic.definitions.templates.insert("EmpSparkVictim".into(), template);
             let id = logic
                 .create_object("EmpSparkVictim", Team::China, Vec3::new(10.0, 0.0, 10.0))
                 .expect("victim");
@@ -1063,8 +1063,8 @@ mod emp_spark_rng_tests {
         }
 
         assert_eq!(
-            headless_logic.logic_random.seed_words(),
-            client_logic.logic_random.seed_words(),
+            headless_logic.timing.logic_random.seed_words(),
+            client_logic.timing.logic_random.seed_words(),
             "EMP spark initial-delay RNG draws must not diverge between headless and client particle runs"
         );
     }

@@ -40,7 +40,7 @@ fn combat_fire_without_kill_still_spawns_muzzle_particle() {
         );
     }
 
-    game_logic.frame = 30;
+    game_logic.timing.frame = 30;
     let _ = game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
 
     assert!(
@@ -71,7 +71,7 @@ fn combat_fire_queues_authored_fire_sound_audio_event() {
     // arm (no weapon name) must stay silent (AHSV_NoSound,
     // GameAudio.cpp:384-386).
     game_logic
-        .templates
+        .definitions.templates
         .get_mut("TestTank")
         .expect("TestTank template")
         .set_primary_weapon_name(crate::game_logic::weapon_bootstrap::TANK_HUNTER_PRIMARY_WEAPON);
@@ -95,7 +95,7 @@ fn combat_fire_queues_authored_fire_sound_audio_event() {
         );
     }
 
-    game_logic.frame = 30;
+    game_logic.timing.frame = 30;
     game_logic.queued_audio_events.clear();
     let _ = game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
 
@@ -177,7 +177,7 @@ fn combat_fire_without_authored_fire_sound_queues_no_audio_token() {
         );
     }
 
-    game_logic.frame = 30;
+    game_logic.timing.frame = 30;
     game_logic.queued_audio_events.clear();
     let _ = game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
 
@@ -225,11 +225,11 @@ fn weapon_discharge_world_tick_combat_preserves_preadvance_barrel_and_freezes_on
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         assert!(attacker.set_weapon_barrel_count_for_slot(0, 3));
-        attacker.firing.weapon_instances[0].current_barrel = 2;
-        attacker.firing.weapon_instances[0].shots_left_on_barrel = 1;
+        attacker.armament.firing.weapon_instances[0].current_barrel = 2;
+        attacker.armament.firing.weapon_instances[0].shots_left_on_barrel = 1;
     }
 
-    game_logic.frame = 30;
+    game_logic.timing.frame = 30;
     let _ = game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
 
     let attacker = game_logic
@@ -300,12 +300,12 @@ fn combat_kill_does_not_queue_invented_unit_die() {
         let target = game_logic
             .host_object_mut(target_id)
             .expect("target exists");
-        target.health.current = 10.0;
-        target.health.maximum = 10.0;
-        target.template_mut().armor = 0.0;
+        target.active_body_ledger.health.current = 10.0;
+        target.active_body_ledger.health.maximum = 10.0;
+        target.template_mut().body.armor = 0.0;
     }
 
-    game_logic.frame = 60;
+    game_logic.timing.frame = 60;
     game_logic.queued_audio_events.clear();
     let _ = game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
 

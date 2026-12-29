@@ -35,19 +35,19 @@ impl GameLogic {
                 Some(inf) => (
                     inf.team,
                     inf.owner_player_id,
-                    inf.experience.level,
+                    inf.veterancy.experience.level,
                     inf.is_alive()
                         && inf
                             .thing()
                             .template
-                            .veterancy_crate_collide
+                            .destruction.veterancy_crate_collide
                             .as_ref()
                             .is_some_and(|metadata| metadata.supports_pilot_recrew()),
                 ),
                 None => return Ok(false),
             };
         if is_pilot && self.can_execute_pilot_recrew(infantry_id, vehicle_id) {
-            let health_bonus = self.combat_rules.veterancy_health_bonus;
+            let health_bonus = self.rules.combat_rules.veterancy_health_bonus;
             self.with_object_recrew_inputs(
                 vehicle_id,
                 |vehicle, ownership, audio, feedback, partition, locomotors| {
@@ -89,11 +89,11 @@ impl GameLogic {
         let Some(infantry) = self.objects.get(&infantry_id) else {
             return Ok(false);
         };
-        let infantry_birth = std::sync::Arc::downgrade(&infantry.visual_draw_identity_token);
+        let infantry_birth = std::sync::Arc::downgrade(&infantry.display.visual_draw_identity_token);
         let Some(hull) = self.objects.get(&vehicle_id).filter(|object| object.is_unmanned()) else {
             return Ok(false);
         };
-        let hull_birth = std::sync::Arc::downgrade(&hull.visual_draw_identity_token);
+        let hull_birth = std::sync::Arc::downgrade(&hull.display.visual_draw_identity_token);
 
         self.clear_owned_disabled(vehicle_id, TimedDisable::Unmanned);
         if !self.object_birth_matches(vehicle_id, &hull_birth)
@@ -107,7 +107,7 @@ impl GameLogic {
         let faction = infantry.team;
         let owner = infantry.owner_player_id;
         let team = infantry
-            .team_instance_id
+            .identity.team_instance_id
             .or_else(|| owner.and_then(|id| self.host_default_team_id(id)));
         let hull = self.objects.get_mut(&vehicle_id).expect("receiving hull birth");
         hull.status.unmanned_owner_team = None;
@@ -156,7 +156,7 @@ impl GameLogic {
             return;
         }
 
-        let registered = self.infrastructure.tunnel_network.player_holding_tunnel(tunnel_id);
+        let registered = self.economy.infrastructure.tunnel_network.player_holding_tunnel(tunnel_id);
         let mut new_key = self
             .objects
             .get(&tunnel_id)
@@ -197,7 +197,7 @@ impl GameLogic {
             .collect();
 
         let outcome = self
-            .infrastructure.tunnel_network
+            .economy.infrastructure.tunnel_network
             .on_tunnel_destroyed(old_key, tunnel_id, &remaining_old);
         if outcome.cave_in {
             for uid in outcome.cave_in_units {
@@ -206,7 +206,7 @@ impl GameLogic {
                     Self::set_owned_containment_in_parts(
                         &mut self.objects,
                         &mut self.partition_manager,
-                        &mut self.ai_groups,
+                        &mut self.roster.ai_groups,
                         &mut self.pathfinding_system,
                         containment_actor_id,
                         None,
@@ -222,7 +222,7 @@ impl GameLogic {
                     unit.set_status_moving(false);
                     unit.set_status_attacking(false);
                     unit.status.destroyed = true;
-                    unit.internal_change_health(-unit.health.current);
+                    unit.internal_change_health(-unit.active_body_ledger.health.current);
                 }
                 // C++ dying-object combat engagement clear goes through the
                 // AI decision channel (Object::onDie → aiIdle family); the
@@ -232,13 +232,13 @@ impl GameLogic {
                 #[cfg(test)] { self.observations.construction.capture_tunnel_last_ejects = self.observations.construction.capture_tunnel_last_ejects.saturating_add(1); }
             }
         } else if let Some(valid) = outcome.remapped_to {
-            let pool = self.infrastructure.tunnel_network.contained_for_player(old_key);
+            let pool = self.economy.infrastructure.tunnel_network.contained_for_player(old_key);
             let remapped: Vec<ObjectId> = pool
                 .into_iter()
                 .filter(|&uid| {
                     self.objects
                         .get(&uid)
-                        .is_some_and(|u| u.contained_by == Some(tunnel_id))
+                        .is_some_and(|u| u.transit.contained_by == Some(tunnel_id))
                 })
                 .collect();
             for uid in remapped {
@@ -247,7 +247,7 @@ impl GameLogic {
                     Self::set_owned_containment_in_parts(
                         &mut self.objects,
                         &mut self.partition_manager,
-                        &mut self.ai_groups,
+                        &mut self.roster.ai_groups,
                         &mut self.pathfinding_system,
                         containment_actor_id,
                         Some(valid),
@@ -260,12 +260,12 @@ impl GameLogic {
                 }
                 self.admit_object_drawable_deselection(uid);
                 // C++ Object::onContainedBy restamps m_containedByFrame.
-                self.infrastructure.tunnel_network
-                    .stamp_contained_by_frame(uid, self.frame);
+                self.economy.infrastructure.tunnel_network
+                    .stamp_contained_by_frame(uid, self.timing.frame);
             }
         }
 
-        self.infrastructure.tunnel_network.on_tunnel_created(new_key, tunnel_id);
+        self.economy.infrastructure.tunnel_network.on_tunnel_created(new_key, tunnel_id);
         #[cfg(test)] { self.observations.construction.capture_tunnel_transfers = self.observations.construction.capture_tunnel_transfers.saturating_add(1); }
         // C++ Object::onCapture → getAIUpdateInterface()->aiIdle(CMD_FROM_AI)
         // (Object.cpp:4512-4514): the captured entrance's AI decision flips
@@ -319,7 +319,7 @@ impl GameLogic {
                 object.deselect();
             }
             self.admit_local_drawable_deselected(object_id);
-            for player in self.players.values_mut() {
+            for player in self.roster.players.values_mut() {
                 player.selected_objects.retain(|&id| id != object_id);
             }
         }
@@ -370,7 +370,7 @@ impl GameLogic {
                 object.set_status_attacking(false);
                 object.set_ai_state(
                     AIState::Idle,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
@@ -385,7 +385,7 @@ impl GameLogic {
         {
             let score_facts = self.objects.get(&object_id).map(|object| {
                 (
-                    object.template_name.clone(),
+                    object.identity.template_name.clone(),
                     super::super::super::score_kind_of(object.get_template()),
                 )
             });
@@ -415,7 +415,7 @@ impl GameLogic {
             .objects
             .get(&object_id)
             .map(|o| {
-                let n = o.template_name.to_ascii_lowercase();
+                let n = o.identity.template_name.to_ascii_lowercase();
                 n.starts_with("tech")
                     || o.plays(crate::game_logic::Role::OilDerrick)
                     || n.contains("oilrefinery")
@@ -443,8 +443,8 @@ impl GameLogic {
 
         // Skirmish AI sells captured faction structures (C++ isSkirmishAIPlayer).
         let new_owner_is_ai = captured_owner_player_id
-            .and_then(|player_id| self.players.get(&player_id))
-            .is_some_and(|player| self.ai_manager.ai_difficulty(player.id).is_some());
+            .and_then(|player_id| self.roster.players.get(&player_id))
+            .is_some_and(|player| self.behavior.ai_manager.ai_difficulty(player.id).is_some());
         let is_faction = self
             .objects
             .get(&object_id)
@@ -481,7 +481,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         if self.objects.get(&container_id).is_some_and(|container| {
-            container.passengers.is_helix_transport || container.is_overlord_style_container()
+            container.transit.passengers.is_helix_transport || container.is_overlord_style_container()
         }) {
             // Neither override calls TransportContain::onCapture for the hull.
             // The nested transfer may call it on the payload itself.
@@ -509,7 +509,7 @@ impl GameLogic {
         immediate: bool,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let tree_move_frame = self.frame;
+        let tree_move_frame = self.timing.frame;
         let Some(container) = self.objects.get(&container_id) else {
             return;
         };
@@ -531,10 +531,10 @@ impl GameLogic {
             return;
         }
 
-        let portable_id = container.passengers.overlord_portable_occupant;
+        let portable_id = container.transit.passengers.overlord_portable_occupant;
         // C++ OverlordContain::isKickOutOnCapture: FALSE unless redirected bunker.
         let overlord_no_redirect = container.is_overlord_style_container()
-            && !container.passengers.is_helix_transport
+            && !container.transit.passengers.is_helix_transport
             && self.redirected_containment_owner(container_id) == container_id;
         if overlord_no_redirect {
             return;
@@ -545,9 +545,9 @@ impl GameLogic {
         let is_garrison = container.is_garrison_contain();
         let uses_exit_busy = container.uses_transport_contain_exit_busy();
         let can_contain = container.can_contain();
-        let template_lc = container.template_name.to_ascii_lowercase();
+        let template_lc = container.identity.template_name.to_ascii_lowercase();
         let is_overlord_helix = container.is_overlord_style_container()
-            || container.passengers.is_helix_transport
+            || container.transit.passengers.is_helix_transport
             || portable_id.is_some();
         let walk_exit = !immediate
             && !is_overlord_helix
@@ -597,7 +597,7 @@ impl GameLogic {
         }
         for (i, uid) in occupants.into_iter().enumerate() {
             if self.objects.get(&container_id).is_some_and(|container| {
-                container.thing().template.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
+                container.thing().template.transport.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
             }) {
                 self.railed_remove_contained_with_effects(container_id, uid, effects)
                     .expect("rail capture removal requires its receiving services");

@@ -20,7 +20,7 @@ use std::collections::HashSet;
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<GpsScramblerRecordSnapshot>> {
-    let payload = game_logic.tactical_powers.gps_scramblers.snapshot();
+    let payload = game_logic.special_ops.tactical_powers.gps_scramblers.snapshot();
     if payload.activations.is_empty() && payload.activation_count == 0 {
         return Ok(None);
     }
@@ -33,11 +33,11 @@ pub(super) fn apply(
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     let Some(snapshot) = saved else {
-        game_logic.tactical_powers.gps_scramblers.clear();
+        game_logic.special_ops.tactical_powers.gps_scramblers.clear();
         return Ok(());
     };
     validate_typed_payload(snapshot)?;
-    game_logic.tactical_powers.gps_scramblers = HostGpsScramblerRegistry::from_snapshot(snapshot);
+    game_logic.special_ops.tactical_powers.gps_scramblers = HostGpsScramblerRegistry::from_snapshot(snapshot);
     Ok(())
 }
 
@@ -100,8 +100,8 @@ mod tests {
 
     fn seed_source() -> GameLogic {
         let mut source = GameLogic::new();
-        let id = source.tactical_powers.gps_scramblers.alloc_id();
-        source.tactical_powers.gps_scramblers.record_activation(HostGpsScrambler {
+        let id = source.special_ops.tactical_powers.gps_scramblers.alloc_id();
+        source.special_ops.tactical_powers.gps_scramblers.record_activation(HostGpsScrambler {
             id,
             player_id: 1,
             location: Vec3::new(80.0, 0.0, 20.0),
@@ -113,8 +113,8 @@ mod tests {
             growing: true,
             marker_id: Some(ObjectId(9)),
         });
-        source.tactical_powers.gps_scramblers.record_marker_spawn();
-        source.tactical_powers.gps_scramblers.record_grow_pulse();
+        source.special_ops.tactical_powers.gps_scramblers.record_marker_spawn();
+        source.special_ops.tactical_powers.gps_scramblers.record_grow_pulse();
         source
     }
 
@@ -150,8 +150,8 @@ mod tests {
     fn absent_record_clears_stale_gps_pulses() {
         let mut logic = seed_source();
         apply(None, &mut logic).expect("apply");
-        assert!(logic.tactical_powers.gps_scramblers.activations().is_empty());
-        assert_eq!(logic.tactical_powers.gps_scramblers.activation_count(), 0);
+        assert!(logic.special_ops.tactical_powers.gps_scramblers.activations().is_empty());
+        assert_eq!(logic.special_ops.tactical_powers.gps_scramblers.activation_count(), 0);
     }
 
     #[test]
@@ -172,7 +172,7 @@ mod tests {
         payload.activations[0].radius_bits = f32::NAN.to_bits();
 
         let mut receiving = seed_source();
-        receiving.tactical_powers.gps_scramblers.clear();
+        receiving.special_ops.tactical_powers.gps_scramblers.clear();
         let error = builder
             .restore_from_snapshot(&snapshot, &mut receiving)
             .unwrap_err();
@@ -182,7 +182,7 @@ mod tests {
                 .contains("invalid GPS-scrambler activation state"),
             "{error}"
         );
-        assert!(receiving.tactical_powers.gps_scramblers.activations().is_empty());
+        assert!(receiving.special_ops.tactical_powers.gps_scramblers.activations().is_empty());
     }
 
     #[test]

@@ -27,7 +27,7 @@ impl CnCGameEngine {
             let player = self.game_logic.get_players().get(&id)?;
             let side = match self.game_logic.player_template_identity(id) {
                 Some(identity) => identity
-                    .resolve_in(self.game_logic.player_setup.player_template_definitions.as_ref()?)?
+                    .resolve_in(self.game_logic.definitions.player_setup.player_template_definitions.as_ref()?)?
                     .get_side(),
                 None => match player.team {
                     crate::game_logic::Team::USA => "America",
@@ -43,13 +43,13 @@ impl CnCGameEngine {
             })
         });
         let mouse = self
-            .game_client
+            .control.game_client
             .input_mouse()
             .map(|mouse| ControlBarMouseObservation {
                 middle_held: mouse
                     .get_mouse_status()
                     .is_button_down(game_client::input::MouseButton::Middle),
-                alternate_mouse: self.use_alternate_mouse,
+                alternate_mouse: self.pointer.use_alternate_mouse,
             });
         ControlBarCallbackObservation {
             game_ending: self.game_logic.owned_script_game_ending(),
@@ -70,7 +70,7 @@ impl CnCGameEngine {
         game_client::gui::campaign_launch_host_bridge::MenuWorldFacts {
             script_engine_available: self.game_logic.script_interpreter().is_some(),
             chat: self.receiving_chat_world_facts(),
-            client_frame: self.game_client.get_frame(),
+            client_frame: self.control.game_client.get_frame(),
             logic_frame: self.game_logic.get_frame(),
             game_mode: match mode {
                 GameMode::SinglePlayer => gamelogic::system::game_logic::GAME_SINGLE_PLAYER,
@@ -92,17 +92,17 @@ impl CnCGameEngine {
         let facts = self.receiving_menu_world_facts();
         let control_bar_observation = self.receiving_control_bar_callback_observation();
         let diplomacy = self.receiving_diplomacy_world_facts().ok();
-        self.menu_audio.require_bound()?;
+        self.sound.menu_audio.require_bound()?;
         let locality = self.game_logic.receiving_audio_locality_for_player(-1);
         let audio_view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
         let logic = self.game_logic.host_mut();
-        let mut menu_audio = self.menu_audio.lend(
-            &mut logic.session_view.audio_random,
+        let mut menu_audio = self.sound.menu_audio.lend(
+            &mut logic.view.session_view.audio_random,
             logic.queued_audio_events.policy(),
             locality,
             audio_view,
         );
-        let result = self.game_client.with_window_event_effects_and_menu_audio(
+        let result = self.control.game_client.with_window_event_effects_and_menu_audio(
             Some(facts),
             &mut menu_audio,
             |effects| {
@@ -125,22 +125,22 @@ impl CnCGameEngine {
         let facts = self.receiving_menu_world_facts();
         let control_bar_observation = self.receiving_control_bar_callback_observation();
         let diplomacy = self.receiving_diplomacy_world_facts().ok();
-        let ui = &mut self.ui_manager;
-        self.menu_audio.require_bound()?;
+        let ui = &mut self.control.ui_manager;
+        self.sound.menu_audio.require_bound()?;
         let locality = self.game_logic.receiving_audio_locality_for_player(-1);
         let audio_view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
         let logic = self.game_logic.host_mut();
-        let mut menu_audio = self.menu_audio.lend(
-            &mut logic.session_view.audio_random,
+        let mut menu_audio = self.sound.menu_audio.lend(
+            &mut logic.view.session_view.audio_random,
             logic.queued_audio_events.policy(),
             locality,
             audio_view,
         );
         let mut terrain_lod = super::options_bridge::receiving_terrain_lod(
-            &mut logic.combat_rules.lighting_definitions,
-            &mut self.render_pipeline,
+            &mut logic.rules.combat_rules.lighting_definitions,
+            &mut self.render.render_pipeline,
         );
-        let result = self.game_client.with_window_event_effects_and_menu_audio(
+        let result = self.control.game_client.with_window_event_effects_and_menu_audio(
             Some(facts),
             &mut menu_audio,
             |effects| {
@@ -165,18 +165,18 @@ impl CnCGameEngine {
         let facts = self.receiving_menu_world_facts();
         let control_bar_observation = self.receiving_control_bar_callback_observation();
         let diplomacy = self.receiving_diplomacy_world_facts().ok();
-        self.menu_audio.require_bound()?;
+        self.sound.menu_audio.require_bound()?;
         let locality = self.game_logic.receiving_audio_locality_for_player(-1);
         let audio_view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
         let logic = self.game_logic.host_mut();
-        let mut menu_audio = self.menu_audio.lend(
-            &mut logic.session_view.audio_random,
+        let mut menu_audio = self.sound.menu_audio.lend(
+            &mut logic.view.session_view.audio_random,
             logic.queued_audio_events.policy(),
             locality,
             audio_view,
         );
         let result = self
-            .game_client
+            .control.game_client
             .with_receiving_shell_and_menu_audio(Some(facts), &mut menu_audio, |shell, effects| {
                 effects.admit_control_bar_callback_observation(control_bar_observation);
                 effects
@@ -192,7 +192,7 @@ impl CnCGameEngine {
         messages: Vec<game_engine::common::message_stream::GameMessage>,
     ) -> Result<(), String> {
         let facts = self.receiving_menu_world_facts();
-        self.game_client
+        self.control.game_client
             .complete_window_event_messages(messages, Some(facts));
         self.complete_receiving_menu_host_requests()?;
         Ok(())
@@ -201,7 +201,7 @@ impl CnCGameEngine {
         &mut self,
         layout: Option<std::rc::Weak<std::cell::RefCell<game_client::gui::WindowLayout>>>,
     ) -> Result<(), String> {
-        let owner = self.game_client.window_manager_owner_ref();
+        let owner = self.control.game_client.window_manager_owner_ref();
         let shell_finished = owner
             .with_manager_ref(|manager| {
                 owner.with_shell_ref(|shell| shell.is_anim_finished_with_manager(manager))
@@ -246,15 +246,15 @@ impl CnCGameEngine {
             }
         };
         // MainMenu.cpp337: the flag changes before hide can release focus.
-        self.game_client.finish_source_menu_campaign_shutdown();
+        self.control.game_client.finish_source_menu_campaign_shutdown();
         if let Some(layout) = layout {
-            self.game_client
+            self.control.game_client
                 .window_manager_owner_ref()
                 .try_with_manager(|manager| layout.borrow().hide_with_manager(manager, true))
                 .ok_or_else(|| "source Menu suffix requires released WindowManager".to_string())?;
         }
         let facts = self.receiving_menu_world_facts();
-        self.game_client
+        self.control.game_client
             .with_receiving_shell(Some(facts), |shell, effects| {
                 shell.shutdown_complete(None, false, effects)
             })
@@ -275,7 +275,7 @@ impl CnCGameEngine {
         };
         let mut reset = false;
         loop {
-            let requests = self.game_client.take_menu_host_requests();
+            let requests = self.control.game_client.take_menu_host_requests();
             if requests.is_empty() {
                 break;
             }
@@ -294,7 +294,7 @@ impl CnCGameEngine {
                         source,
                     } => {
                         if matches!(source, MenuLaunchSource::MainMenu) {
-                            if let Some(map) = self.runtime_host_campaign_map_override.take() {
+                            if let Some(map) = self.host.campaign_map_override.take() {
                                 descriptor.map_name = map;
                             }
                         }
@@ -314,16 +314,16 @@ impl CnCGameEngine {
                         }
                         // The immutable descriptor remains owned locally across reset.
                         // Its message is published only after the original clear phase.
-                        self.game_client
+                        self.control.game_client
                             .message_stream_mut()
                             .append_message_value(MenuHostMailbox::campaign_message(descriptor));
                         self.game_logic.seed_fx_random(0);
-                        self.game_client
+                        self.control.game_client
                             .particle_systems_mut()
                             .seed_presentation_random(0);
                         self.game_logic.set_logic_random_seed(0);
                         if let Some(WndMenuCompletion::CampaignLaunch { layout }) = wnd_completion {
-                            self.game_client.finish_source_menu_campaign_start();
+                            self.control.game_client.finish_source_menu_campaign_start();
                             self.complete_source_main_menu_update(layout)?;
                         }
                         if cleared_here {
@@ -336,7 +336,7 @@ impl CnCGameEngine {
                         let saved = self.host_save_campaign_checkpoint(checkpoint);
                         if let Some(WndMenuCompletion::CampaignCheckpoint { parent }) = wnd_completion {
                             let facts = self.receiving_menu_world_facts();
-                            self.game_client.with_window_event_effects(Some(facts), |effects| {
+                            self.control.game_client.with_window_event_effects(Some(facts), |effects| {
                                 game_client::gui::callbacks::score_screen::complete_mission_checkpoint(
                                     &parent, saved, effects,
                                 );
@@ -347,7 +347,7 @@ impl CnCGameEngine {
                         self.game_logic.set_logic_random_seed(seed);
                     }
                     MenuHostRequest::Quit => {
-                        self.pending_state = None;
+                        self.transition.pending_state = None;
                         self.transition_to_state(GameState::Exiting)?;
                         return Ok(reset);
                     }
@@ -364,27 +364,27 @@ impl CnCGameEngine {
                         self.game_logic.prepare_native_command_difficulty(code)
                     }
                     MenuHostRequest::SetCursorVisibility(visible) => {
-                        self.game_client
+                        self.control.game_client
                             .set_receiving_menu_cursor_visibility(visible);
-                        self.window.set_cursor_visible(visible);
+                        self.application.window.set_cursor_visible(visible);
                     }
                     MenuHostRequest::ResetPlacement => {
-                        let owner = self.game_client.window_manager_owner_ref();
+                        let owner = self.control.game_client.window_manager_owner_ref();
                         owner.with_manager(|manager| {
-                            self.control_bar.hide_purchase_science(manager)
+                            self.control.control_bar.hide_purchase_science(manager)
                         });
                         self.cancel_structure_placement_from_ui();
                         if matches!(
-                            self.pending_map_command,
+                            self.orders.pending_map_command,
                             Some(
                                 PendingMapCommand::SpecialPower(_)
                                     | PendingMapCommand::ShortcutSpecialPower { .. }
                             )
                         ) {
-                            self.pending_map_command = None;
+                            self.orders.pending_map_command = None;
                             self.clear_radius_cursor_overlays();
                         }
-                        self.game_client.reset_receiving_menu_placement();
+                        self.control.game_client.reset_receiving_menu_placement();
                     }
                 }
             }

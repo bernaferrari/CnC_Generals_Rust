@@ -64,7 +64,7 @@ impl Persist {
         owner: &Object,
     ) -> Result<(), ObjectLifecycleError> {
         validate(self)?;
-        if owner.turret_ai.turret_target_id.is_some() && self.runtime.target_pos.is_some() {
+        if owner.turrets.turret_ai.turret_target_id.is_some() && self.runtime.target_pos.is_some() {
             return Err(invalid());
         }
         Ok(())
@@ -74,7 +74,7 @@ impl Persist {
         let mut state = self.runtime;
         // Serde omits immutable data. Restore constructor defaults first,
         // then rebuild from the receiving definitions, without running an update.
-        let defaults = &owner.turret_runtime;
+        let defaults = &owner.turrets.turret_runtime;
         state.fire_angle_sweep = defaults.fire_angle_sweep;
         state.sweep_speed_mod = defaults.sweep_speed_mod;
         state.allows_pitch = defaults.allows_pitch;
@@ -96,17 +96,17 @@ impl Persist {
         if let Some(tuning) = self.tuning {
             tuning.apply(&mut state);
         }
-        owner.turret_runtime = state;
+        owner.turrets.turret_runtime = state;
         Ok(())
     }
 }
 pub(crate) fn capture(owner: &Object) -> Result<Persist, ObjectLifecycleError> {
     let payload = Persist {
-        runtime: owner.turret_runtime.snapshot(),
+        runtime: owner.turrets.turret_runtime.snapshot(),
         tuning: owner
-            .turret_runtime
+            .turrets.turret_runtime
             .definition_overridden
-            .then(|| Tuning::capture(&owner.turret_runtime)),
+            .then(|| Tuning::capture(&owner.turrets.turret_runtime)),
     };
     payload.validate_for_owner(owner)?;
     Ok(payload)
@@ -156,11 +156,11 @@ mod tests {
     #[test]
     fn malformed_turret_runtime_rejects_before_any_owner_field_changes() {
         let mut owner = Object::new(ThingTemplate::new("InvalidTurret"), ObjectId(1), Team::USA);
-        owner.turret_ai.turret_enabled = true;
-        owner.navigation.path_extra_distance = 7.0;
-        owner.turret_runtime.enable_sweep_until = 40;
+        owner.turrets.turret_ai.turret_enabled = true;
+        owner.motion.navigation.path_extra_distance = 7.0;
+        owner.turrets.turret_runtime.enable_sweep_until = 40;
         let mut bad = Persist {
-            runtime: owner.turret_runtime.clone(),
+            runtime: owner.turrets.turret_runtime.clone(),
             tuning: None,
         };
         bad.runtime.idle_scan_desired_rad = f32::NAN;
@@ -172,8 +172,8 @@ mod tests {
         });
         envelope.behaviors.turret_runtime = Some(bad);
         assert!(owner.apply_object_lifecycle(&envelope).is_err());
-        assert_eq!(owner.navigation.path_extra_distance, 7.0);
-        assert_eq!(owner.turret_runtime.enable_sweep_until, 40);
+        assert_eq!(owner.motion.navigation.path_extra_distance, 7.0);
+        assert_eq!(owner.turrets.turret_runtime.enable_sweep_until, 40);
 
     }
 }
@@ -186,24 +186,24 @@ mod mixed_goal_tests {
     #[test]
     fn component_mixed_goal_rejects_without_mutating_receiver() {
         let mut owner = Object::new(ThingTemplate::new("MixedTurret"), ObjectId(1), Team::USA);
-        owner.turret_ai.turret_target_id = Some(ObjectId(2));
-        owner.turret_runtime.enable_sweep_until = 40;
+        owner.turrets.turret_ai.turret_target_id = Some(ObjectId(2));
+        owner.turrets.turret_runtime.enable_sweep_until = 40;
         let mut payload = Persist {
-            runtime: owner.turret_runtime.clone(),
+            runtime: owner.turrets.turret_runtime.clone(),
             tuning: None,
         };
         payload.runtime.target_pos = Some(glam::Vec3::X);
         assert!(payload.apply(&mut owner).is_err());
-        assert_eq!(owner.turret_runtime.enable_sweep_until, 40);
-        assert!(owner.turret_runtime.target_pos.is_none());
-        assert_eq!(owner.turret_ai.turret_target_id, Some(ObjectId(2)));
+        assert_eq!(owner.turrets.turret_runtime.enable_sweep_until, 40);
+        assert!(owner.turrets.turret_runtime.target_pos.is_none());
+        assert_eq!(owner.turrets.turret_ai.turret_target_id, Some(ObjectId(2)));
     }
 
     #[test]
     fn normal_encoded_snapshot_rejects_component_position_combined_with_scalar_object_goal() {
         let mut world = GameLogic::new();
         world
-            .templates
+            .definitions.templates
             .insert("MixedTurret".into(), ThingTemplate::new("MixedTurret"));
         let owner = world
             .create_object("MixedTurret", Team::USA, glam::Vec3::ZERO)
@@ -211,7 +211,7 @@ mod mixed_goal_tests {
         let victim = world
             .create_object("MixedTurret", Team::China, glam::Vec3::X)
             .unwrap();
-        world.host_object_mut(owner).unwrap().turret_ai.turret_enabled = true;
+        world.host_object_mut(owner).unwrap().turrets.turret_ai.turret_enabled = true;
         world.set_turret_target_object(owner, Some(victim), false);
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&world).unwrap();
@@ -226,7 +226,7 @@ mod mixed_goal_tests {
         let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         let mut candidate = GameLogic::new();
-        candidate.templates = world.templates.clone();
+        candidate.definitions.templates = world.definitions.templates.clone();
         assert!(
             builder
                 .restore_from_snapshot(&decoded, &mut candidate)
@@ -234,14 +234,14 @@ mod mixed_goal_tests {
         );
         // The running world is an independent owner, not the failed candidate.
         assert_eq!(
-            world.host_object(owner).unwrap().turret_ai.turret_target_id,
+            world.host_object(owner).unwrap().turrets.turret_ai.turret_target_id,
             Some(victim)
         );
         assert!(
             world
                 .host_object(owner)
                 .unwrap()
-                .turret_runtime
+                .turrets.turret_runtime
                 .target_pos
                 .is_none()
         );

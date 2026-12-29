@@ -34,11 +34,11 @@ impl ProductionEnergyRules {
     /// Other GameData fields are validated but outside this narrow projection.
     pub fn overlay_ini_text(self, contents: &str) -> Result<Self, String> {
         let mut draft = GlobalData::new();
-        draft.low_energy_penalty_modifier = self.penalty;
-        draft.min_low_energy_production_speed = self.min_speed;
-        draft.max_low_energy_production_speed = self.max_speed;
-        draft.max_line_build_objects = self.max_line_build_objects;
-        draft.base_value_per_supply_box = self.value_per_supply_box;
+        draft.economy.low_energy_penalty_modifier = self.penalty;
+        draft.economy.min_low_energy_production_speed = self.min_speed;
+        draft.economy.max_low_energy_production_speed = self.max_speed;
+        draft.economy.max_line_build_objects = self.max_line_build_objects;
+        draft.economy.base_value_per_supply_box = self.value_per_supply_box;
         let mut ini = INI::new();
         ini.with_inline_source(contents, |ini| {
             loop {
@@ -57,11 +57,11 @@ impl ProductionEnergyRules {
         })
         .map_err(|err| err.to_string())?;
         Ok(Self {
-            penalty: draft.low_energy_penalty_modifier,
-            min_speed: draft.min_low_energy_production_speed,
-            max_speed: draft.max_low_energy_production_speed,
-            max_line_build_objects: draft.max_line_build_objects,
-            value_per_supply_box: draft.base_value_per_supply_box,
+            penalty: draft.economy.low_energy_penalty_modifier,
+            min_speed: draft.economy.min_low_energy_production_speed,
+            max_speed: draft.economy.max_low_energy_production_speed,
+            max_line_build_objects: draft.economy.max_line_build_objects,
+            value_per_supply_box: draft.economy.base_value_per_supply_box,
         })
     }
 }
@@ -76,7 +76,7 @@ pub struct HistoricDamageLimitRules {
 impl HistoricDamageLimitRules {
     pub fn overlay_ini_text(self, text: &str) -> Result<Self, String> {
         let mut draft = GlobalData::new();
-        draft.historic_damage_limit = self.frames;
+        draft.physics.historic_damage_limit = self.frames;
         let mut ini = INI::new();
         ini.with_inline_source(text, |ini| {
             loop {
@@ -95,7 +95,7 @@ impl HistoricDamageLimitRules {
         })
         .map_err(|error| error.to_string())?;
         Ok(Self {
-            frames: draft.historic_damage_limit,
+            frames: draft.physics.historic_damage_limit,
         })
     }
 }
@@ -115,7 +115,7 @@ impl Default for SellPercentageRules {
 impl SellPercentageRules {
     pub fn overlay_ini_text(self, text: &str) -> Result<Self, String> {
         let mut draft = GlobalData::new();
-        draft.sell_percentage = self.percentage;
+        draft.economy.sell_percentage = self.percentage;
         let mut ini = INI::new();
         ini.with_inline_source(text, |ini| {
             loop {
@@ -134,7 +134,7 @@ impl SellPercentageRules {
         })
         .map_err(|error| error.to_string())?;
         Ok(Self {
-            percentage: draft.sell_percentage,
+            percentage: draft.economy.sell_percentage,
         })
     }
 }
@@ -149,9 +149,9 @@ pub struct PromotionContentRules {
 impl PromotionContentRules {
     pub fn overlay_ini_text(self, text: &str) -> Result<Self, String> {
         let mut draft = GlobalData::new();
-        draft.level_gain_animation_name = self.animation_name;
-        draft.level_gain_animation_display_time_in_seconds = self.display_seconds;
-        draft.level_gain_animation_z_rise_per_second = self.rise_per_second;
+        draft.markers.level_gain_animation_name = self.animation_name;
+        draft.markers.level_gain_animation_display_time_in_seconds = self.display_seconds;
+        draft.markers.level_gain_animation_z_rise_per_second = self.rise_per_second;
         let mut ini = INI::new();
         ini.with_inline_source(text, |ini| {
             loop {
@@ -170,9 +170,9 @@ impl PromotionContentRules {
         })
         .map_err(|error| error.to_string())?;
         Ok(Self {
-            animation_name: draft.level_gain_animation_name,
-            display_seconds: draft.level_gain_animation_display_time_in_seconds,
-            rise_per_second: draft.level_gain_animation_z_rise_per_second,
+            animation_name: draft.markers.level_gain_animation_name,
+            display_seconds: draft.markers.level_gain_animation_display_time_in_seconds,
+            rise_per_second: draft.markers.level_gain_animation_z_rise_per_second,
         })
     }
 }

@@ -11,7 +11,7 @@ fn effective_max_lift_uses_damaged_locomotor() {
     tpl.add_kind_of(KindOf::Aircraft);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("LIFT_V".to_string(), tpl);
+    logic.definitions.templates.insert("LIFT_V".to_string(), tpl);
     let id = logic
         .create_object("LIFT_V", Team::USA, Vec3::new(0.0, 50.0, 0.0))
         .unwrap();
@@ -31,13 +31,13 @@ fn effective_max_lift_uses_damaged_locomotor() {
         )
         .unwrap();
         crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(o, &binding);
-        o.health.current = 100.0;
-        o.health.maximum = 100.0;
+        o.active_body_ledger.health.current = 100.0;
+        o.active_body_ledger.health.maximum = 100.0;
         o.refresh_model_condition_bits();
-        assert_eq!(o.body_damage_state, BodyDamageType::Pristine);
+        assert_eq!(o.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
         assert!((o.max_lift_per_tick_squared() - 8.0).abs() < 0.01);
-        o.internal_change_health(10.0 - o.health.current);
-        assert_eq!(o.body_damage_state, BodyDamageType::ReallyDamaged);
+        o.internal_change_health(10.0 - o.active_body_ledger.health.current);
+        assert_eq!(o.active_body_ledger.body_damage_state, BodyDamageType::ReallyDamaged);
         assert!(
             (o.max_lift_per_tick_squared() - 3.0).abs() < 0.01,
             "really damaged uses max_lift_damaged"
@@ -57,14 +57,14 @@ fn body_damage_sets_model_condition_bits() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(90), Team::USA);
     o.refresh_model_condition_bits();
-    assert_eq!(o.body_damage_state, BodyDamageType::Pristine);
+    assert_eq!(o.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
     assert!(!host_model_condition_has(
         o.model_condition_bits,
         MC_BIT_DAMAGED
     ));
 
-    o.internal_change_health(40.0 - o.health.current); // between 0.25 and 0.5
-    assert_eq!(o.body_damage_state, BodyDamageType::Damaged);
+    o.internal_change_health(40.0 - o.active_body_ledger.health.current); // between 0.25 and 0.5
+    assert_eq!(o.active_body_ledger.body_damage_state, BodyDamageType::Damaged);
     assert!(host_model_condition_has(
         o.model_condition_bits,
         MC_BIT_DAMAGED
@@ -74,8 +74,8 @@ fn body_damage_sets_model_condition_bits() {
         MC_BIT_REALLYDAMAGED
     ));
 
-    o.internal_change_health(10.0 - o.health.current);
-    assert_eq!(o.body_damage_state, BodyDamageType::ReallyDamaged);
+    o.internal_change_health(10.0 - o.active_body_ledger.health.current);
+    assert_eq!(o.active_body_ledger.body_damage_state, BodyDamageType::ReallyDamaged);
     assert!(host_model_condition_has(
         o.model_condition_bits,
         MC_BIT_REALLYDAMAGED
@@ -83,7 +83,7 @@ fn body_damage_sets_model_condition_bits() {
 
     o.take_damage(9999.0, 0, &mut health_events);
     assert!(o.status.destroyed);
-    assert_eq!(o.body_damage_state, BodyDamageType::Rubble);
+    assert_eq!(o.active_body_ledger.body_damage_state, BodyDamageType::Rubble);
     assert!(host_model_condition_has(
         o.model_condition_bits,
         MC_BIT_RUBBLE
@@ -127,7 +127,7 @@ fn leech_range_waives_max_range_after_activate() {
     tmpl.bind_native_weapon_row([Some(&rule), None, Some(&rule)]);
     let mut atk = Object::new(tmpl, ObjectId(1), Team::GLA);
     atk.set_position(glam::Vec3::ZERO);
-    atk.weapon = Some(Weapon {
+    atk.armament.weapon = Some(Weapon {
         damage: 100.0,
         range: 20.0,
         min_range: 0.0,
@@ -147,22 +147,22 @@ fn leech_range_waives_max_range_after_activate() {
     tgt.thing.template.add_kind_of(KindOf::Attackable);
 
     // Before leech: out of range.
-    assert!(!atk.can_target_with_slot(&tgt, atk.weapon.as_ref().unwrap(), Some(0)));
+    assert!(!atk.can_target_with_slot(&tgt, atk.armament.weapon.as_ref().unwrap(), Some(0)));
 
     // Activate leech (as if pre-fire / fire occurred in range).
     atk.activate_leech_range_for_slot(0);
-    assert!(atk.firing.leech_range_active_primary);
-    assert!(atk.can_target_with_slot(&tgt, atk.weapon.as_ref().unwrap(), Some(0)));
+    assert!(atk.armament.firing.leech_range_active_primary);
+    assert!(atk.can_target_with_slot(&tgt, atk.armament.weapon.as_ref().unwrap(), Some(0)));
 
     // stop_attack clears.
     atk.stop_attack(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
-    assert!(!atk.firing.leech_range_active_primary);
-    assert!(!atk.can_target_with_slot(&tgt, atk.weapon.as_ref().unwrap(), Some(0)));
+    assert!(!atk.armament.firing.leech_range_active_primary);
+    assert!(!atk.can_target_with_slot(&tgt, atk.armament.weapon.as_ref().unwrap(), Some(0)));
 
     // C++ allocates and serializes a separate Weapon instance for every
     // occupied WEAPONSLOT_COUNT slot (WeaponSet.cpp:237-253, 292-303), so the
     // tertiary latch is independent rather than an alias of primary.
-    atk.tertiary_weapon = Some(Weapon {
+    atk.armament.tertiary_weapon = Some(Box::new(Weapon {
         damage: 100.0,
         range: 20.0,
         min_range: 0.0,
@@ -170,18 +170,18 @@ fn leech_range_waives_max_range_after_activate() {
         can_target_ground: true,
         projectile_speed: 0.0,
         ..Weapon::default()
-    });
+    }));
     atk.activate_leech_range_for_slot(2);
-    assert!(atk.firing.leech_range_active_tertiary);
-    assert!(!atk.firing.leech_range_active_primary);
+    assert!(atk.armament.firing.leech_range_active_tertiary);
+    assert!(!atk.armament.firing.leech_range_active_primary);
     atk.stop_attack(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
-    assert!(!atk.firing.leech_range_active_tertiary);
+    assert!(!atk.armament.firing.leech_range_active_tertiary);
 }
 
 #[test]
 fn acceptable_aim_delta_blocks_then_allows_after_turn() {
     let mut tmpl = ThingTemplate::new("AmericaTankCrusader");
-    tmpl.primary_weapon_name = Some("AmericaTankCrusaderGun".into());
+    tmpl.weapons.primary_weapon_name = Some("AmericaTankCrusaderGun".into());
     let mut atk = Object::new(tmpl, ObjectId(1), Team::USA);
     atk.set_position(glam::Vec3::ZERO);
     atk.set_orientation(0.0); // face +X residual (movement convention)
@@ -222,7 +222,7 @@ fn acceptable_aim_delta_blocks_then_allows_after_turn() {
 #[test]
 fn omni_aim_delta_always_aimed() {
     let mut tmpl = ThingTemplate::new("AmericaSentryDrone");
-    tmpl.primary_weapon_name = Some("AmericaSentryDroneGun".into());
+    tmpl.weapons.primary_weapon_name = Some("AmericaSentryDroneGun".into());
     let mut atk = Object::new(tmpl, ObjectId(3), Team::USA);
     atk.set_position(glam::Vec3::ZERO);
     atk.set_orientation(0.0);
@@ -238,7 +238,7 @@ fn pre_attack_type_per_shot_delays_every_discharge() {
     use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon};
     use glam::Vec3;
     let mut tmpl = ThingTemplate::new("Gattling");
-    tmpl.primary_weapon_name = Some("AmericaGattlingTankGun".into());
+    tmpl.weapons.primary_weapon_name = Some("AmericaGattlingTankGun".into());
     tmpl.add_kind_of(KindOf::Vehicle);
     tmpl.add_kind_of(KindOf::Attackable);
     let mut atk = Object::new(tmpl, ObjectId(1), Team::USA);
@@ -265,7 +265,7 @@ fn pre_attack_type_per_shot_delays_every_discharge() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert!((atk.firing.pre_attack_ready_at - 10.5).abs() < 1e-4);
+    assert!((atk.armament.firing.pre_attack_ready_at - 10.5).abs() < 1e-4);
     // Still winding
     assert!(!atk.fire_at(
         tgt,
@@ -284,7 +284,7 @@ fn pre_attack_type_per_shot_delays_every_discharge() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.firing.consecutive_shots_at_target, 1);
+    assert_eq!(atk.armament.firing.consecutive_shots_at_target, 1);
     // PER_SHOT: next shot needs a new delay even vs same target
     assert!(!atk.fire_at(
         tgt,
@@ -294,7 +294,7 @@ fn pre_attack_type_per_shot_delays_every_discharge() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert!(atk.firing.pre_attack_ready_at > 10.5);
+    assert!(atk.armament.firing.pre_attack_ready_at > 10.5);
     assert!(!atk.fire_at(
         tgt,
         10.7,
@@ -311,7 +311,7 @@ fn pre_attack_type_per_shot_delays_every_discharge() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.firing.consecutive_shots_at_target, 2);
+    assert_eq!(atk.armament.firing.consecutive_shots_at_target, 2);
 }
 
 #[test]
@@ -322,7 +322,7 @@ fn pre_attack_type_per_attack_delays_once_per_target() {
     use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon};
     use glam::Vec3;
     let mut tmpl = ThingTemplate::new("Ranger");
-    tmpl.primary_weapon_name = Some("AmericaRangerMachineGun".into());
+    tmpl.weapons.primary_weapon_name = Some("AmericaRangerMachineGun".into());
     tmpl.add_kind_of(KindOf::Infantry);
     tmpl.add_kind_of(KindOf::Attackable);
     let mut atk = Object::new(tmpl, ObjectId(1), Team::USA);
@@ -367,7 +367,7 @@ fn pre_attack_type_per_attack_delays_once_per_target() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.firing.consecutive_shots_at_target, 2);
+    assert_eq!(atk.armament.firing.consecutive_shots_at_target, 2);
     // New target: delay again
     let tgt2 = ObjectId(10);
     assert!(!atk.fire_at(
@@ -397,7 +397,7 @@ fn pre_attack_type_per_clip_delays_on_full_clip_only() {
     use glam::Vec3;
     let mut tmpl = ThingTemplate::new("Scud");
     // Seed-only name (not in WeaponStore) so PreAttackType peels to PER_CLIP.
-    tmpl.primary_weapon_name = Some("HostTestScudStormClipWeapon".into());
+    tmpl.weapons.primary_weapon_name = Some("HostTestScudStormClipWeapon".into());
     tmpl.add_kind_of(KindOf::Structure);
     tmpl.add_kind_of(KindOf::Attackable);
     let mut atk = Object::new(tmpl, ObjectId(1), Team::GLA);
@@ -439,7 +439,7 @@ fn pre_attack_type_per_clip_delays_on_full_clip_only() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.weapon.as_ref().unwrap().ammo, Some(2));
+    assert_eq!(atk.armament.weapon.as_ref().unwrap().ammo, Some(2));
     // Mid-clip → no delay
     assert!(atk.fire_at(
         tgt,
@@ -449,7 +449,7 @@ fn pre_attack_type_per_clip_delays_on_full_clip_only() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.weapon.as_ref().unwrap().ammo, Some(1));
+    assert_eq!(atk.armament.weapon.as_ref().unwrap().ammo, Some(1));
     assert!(atk.fire_at(
         tgt,
         3.0,
@@ -460,7 +460,7 @@ fn pre_attack_type_per_clip_delays_on_full_clip_only() {
     ));
     // Weapon::reloadWithBonus refills the emptied AutoReloadsClip clip at once
     // and ClipReloadTime only gates the next shot (Weapon.cpp:1893).
-    let weapon = atk.weapon.as_ref().unwrap();
+    let weapon = atk.armament.weapon.as_ref().unwrap();
     assert_eq!(weapon.ammo, Some(3));
     assert!(weapon.reloading_clip, "the refilled clip is still reloading");
 }
@@ -475,27 +475,27 @@ fn successive_experience_awards_are_owned_before_promotion_callbacks() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         &mut crate::game_logic::VeterancyFeedback::standalone(),
     );
-    assert_eq!(first.experience.current, 60.0);
-    assert_eq!(first.experience.level, VeterancyLevel::Veteran);
-    let first_health = first.health.clone();
+    assert_eq!(first.veterancy.experience.current, 60.0);
+    assert_eq!(first.veterancy.experience.level, VeterancyLevel::Veteran);
+    let first_health = first.active_body_ledger.health.clone();
     peer.gain_experience(
         300.0,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         &mut crate::game_logic::VeterancyFeedback::standalone(),
     );
-    assert_eq!(peer.experience.current, 300.0);
-    assert_eq!(peer.experience.level, VeterancyLevel::Heroic);
-    assert_eq!(first.experience.current, 60.0);
-    assert_eq!(first.health.current, first_health.current);
+    assert_eq!(peer.veterancy.experience.current, 300.0);
+    assert_eq!(peer.veterancy.experience.level, VeterancyLevel::Heroic);
+    assert_eq!(first.veterancy.experience.current, 60.0);
+    assert_eq!(first.active_body_ledger.health.current, first_health.current);
     first.gain_experience(
         90.0,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         &mut crate::game_logic::VeterancyFeedback::standalone(),
     );
-    assert_eq!(first.experience.current, 150.0);
-    assert_eq!(first.experience.level, VeterancyLevel::Elite);
-    assert_eq!(peer.experience.current, 300.0);
-    assert_eq!(first.weapon.as_ref().unwrap().damage, 120.0);
+    assert_eq!(first.veterancy.experience.current, 150.0);
+    assert_eq!(first.veterancy.experience.level, VeterancyLevel::Elite);
+    assert_eq!(peer.veterancy.experience.current, 300.0);
+    assert_eq!(first.armament.weapon.as_ref().unwrap().damage, 120.0);
 }
 
 // Append to the proposed veterancy_and_combat_state.rs; uses promotion_world().
@@ -508,13 +508,13 @@ fn authored_body_promotion_precedes_bonus_updates_and_ignores_ui_hide() {
     owner
         .admit_combat_bonus_ini_sources(["GameData\n HealthBonus_Veteran = 120%\nEnd\n"])
         .unwrap();
-    let health_bonus = owner.combat_rules.veterancy_health_bonus;
+    let health_bonus = owner.rules.combat_rules.veterancy_health_bonus;
     let mut object = make_test_object();
     let id = object.id;
-    object.health.maximum = 250.0;
-    object.health.current = 125.0;
-    object.max_health = 250.0;
-    object.thing.template.sound_promoted[0] = Some("AuthoredVeteran".into());
+    object.active_body_ledger.health.maximum = 250.0;
+    object.active_body_ledger.health.current = 125.0;
+    object.active_body_ledger.max_health = 250.0;
+    object.thing.template.audio.sound_promoted[0] = Some("AuthoredVeteran".into());
     owner.objects.insert(id, object);
     let mut observed = Vec::new();
     owner
@@ -522,10 +522,10 @@ fn authored_body_promotion_precedes_bonus_updates_and_ignores_ui_hide() {
             let mut emit = |object: &mut Object, request: crate::game_logic::AudioEventRequest| {
                 observed.push((
                     request.event_type,
-                    object.health.maximum,
-                    object.health.current,
-                    object.upgrades.armor_set_veteran,
-                    object.experience.level,
+                    object.active_body_ledger.health.maximum,
+                    object.active_body_ledger.health.current,
+                    object.armament.upgrades.armor_set_veteran,
+                    object.veterancy.experience.level,
                 ));
             };
             object.gain_experience_with_health_bonus_table(
@@ -553,11 +553,11 @@ fn authored_body_promotion_precedes_bonus_updates_and_ignores_ui_hide() {
         VeterancyLevel::Veteran,
         "XP level changes before callback"
     );
-    assert!((owner.objects[&id].health.maximum - 300.0).abs() < 0.01);
-    assert!(owner.objects[&id].upgrades.armor_set_veteran);
+    assert!((owner.objects[&id].active_body_ledger.health.maximum - 300.0).abs() < 0.01);
+    assert!(owner.objects[&id].armament.upgrades.armor_set_veteran);
     assert!(
         owner
-            .session_view
+            .view.session_view
             .world_animations
             .births()
             .next()
@@ -593,12 +593,12 @@ fn local_player_two_stealth_visibility_does_not_assume_player_zero() {
     let before = owner.queued_audio_events.len();
     owner.award_experience(ObjectId(2), 60.0);
     assert_eq!(owner.queued_audio_events.len(), before);
-    assert_eq!(owner.session_view.world_animations.births().count(), 1);
+    assert_eq!(owner.view.session_view.world_animations.births().count(), 1);
 }
 #[test]
 fn missing_animation_does_not_suppress_receiving_misc_audio() {
     let mut owner = promotion_world();
-    owner.session_view.definitions.rules.animation_name = "NotAdmitted".into();
+    owner.view.session_view.definitions.rules.animation_name = "NotAdmitted".into();
     let object = make_test_object();
     let id = object.id;
     owner.objects.insert(id, object);
@@ -613,7 +613,7 @@ fn missing_animation_does_not_suppress_receiving_misc_audio() {
     );
     assert!(
         owner
-            .session_view
+            .view.session_view
             .world_animations
             .births()
             .next()
@@ -623,32 +623,32 @@ fn missing_animation_does_not_suppress_receiving_misc_audio() {
 #[test]
 fn zero_frame_animation_expires_only_in_unpaused_receiving_ui_phase() {
     let mut owner = promotion_world();
-    owner.session_view.definitions.rules.display_seconds = 0.01;
+    owner.view.session_view.definitions.rules.display_seconds = 0.01;
     let object = make_test_object();
     let id = object.id;
     owner.objects.insert(id, object);
     owner.award_experience(id, 60.0);
-    assert_eq!(owner.frame, 0);
+    assert_eq!(owner.timing.frame, 0);
     owner.set_paused(true);
     owner.advance_world_animations_for_presentation();
-    let first = owner.session_view.world_animations.births().next().unwrap();
+    let first = owner.view.session_view.world_animations.births().next().unwrap();
     assert_eq!(
         first.spawn_frame, 0,
         "birth zero is an actual captured frame"
     );
-    assert_eq!(owner.session_view.world_animations.births().count(), 1);
+    assert_eq!(owner.view.session_view.world_animations.births().count(), 1);
     let mut peer = promotion_world();
-    peer.frame = 500;
+    peer.timing.frame = 500;
     peer.advance_world_animations_for_presentation();
     peer.reset();
-    assert_eq!(owner.session_view.world_animations.births().count(), 1);
+    assert_eq!(owner.view.session_view.world_animations.births().count(), 1);
     owner.set_paused(false);
     owner.advance_world_animations_for_presentation();
-    assert_eq!(owner.session_view.world_animations.births().count(), 0);
+    assert_eq!(owner.view.session_view.world_animations.births().count(), 0);
     owner.award_experience(id, 90.0);
-    assert_eq!(owner.session_view.world_animations.births().count(), 1);
+    assert_eq!(owner.view.session_view.world_animations.births().count(), 1);
     owner.reset();
-    assert_eq!(owner.session_view.world_animations.births().count(), 0);
+    assert_eq!(owner.view.session_view.world_animations.births().count(), 0);
 }
 
 // Append to object/tests/veterancy_and_combat_state.rs; uses promotion_world().
@@ -660,30 +660,30 @@ fn repeated_real_presentation_freezes_preserve_zero_birth_identity_and_audio_onc
     let mut object = make_test_object();
     let id = object.id;
     object.owner_player_id = Some(0);
-    object.thing.template.sound_promoted[1] = Some("DetachedEliteBodyCue".into());
+    object.thing.template.audio.sound_promoted[1] = Some("DetachedEliteBodyCue".into());
     owner.objects.insert(id, object);
     peer.objects.insert(id, make_test_object());
     owner.award_experience(id, 60.0);
     assert_eq!(owner.queued_audio_events.len(), 1);
     assert_eq!(owner.queued_audio_events[0].event_type, "UnitPromoted");
     let first = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
-    assert_eq!(first.world_anims.len(), 1);
-    let identity = first.world_anims[0].identity;
-    let initial_frame = first.world_anims[0].initial_frame;
+    assert_eq!(first.effects.world_anims.len(), 1);
+    let identity = first.effects.world_anims[0].identity;
+    let initial_frame = first.effects.world_anims[0].initial_frame;
     assert_ne!(
         identity, 0,
         "actual owned animation admission assigns identity"
     );
-    assert_eq!(first.world_anims[0].spawn_frame, 0);
+    assert_eq!(first.effects.world_anims[0].spawn_frame, 0);
     // Snapshot reads cannot age an actual frame-zero birth to the query frame.
     // Deliberately do not invoke the separate UI expiration phase here.
-    owner.frame = 10;
+    owner.timing.frame = 10;
     for _ in 0..3 {
         let repeated = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
-        assert_eq!(repeated.world_anims.len(), 1);
-        assert_eq!(repeated.world_anims[0].spawn_frame, 0);
-        assert_eq!(repeated.world_anims[0].identity, identity);
-        assert_eq!(repeated.world_anims[0].initial_frame, initial_frame);
+        assert_eq!(repeated.effects.world_anims.len(), 1);
+        assert_eq!(repeated.effects.world_anims[0].spawn_frame, 0);
+        assert_eq!(repeated.effects.world_anims[0].identity, identity);
+        assert_eq!(repeated.effects.world_anims[0].initial_frame, initial_frame);
         assert_eq!(
             owner.queued_audio_events.len(),
             1,
@@ -711,14 +711,14 @@ fn repeated_real_presentation_freezes_preserve_zero_birth_identity_and_audio_onc
     peer.award_experience(id, 300.0);
     peer.reset();
     let after_peer = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
-    assert_eq!(after_peer.world_anims.len(), 1);
-    assert_eq!(after_peer.world_anims[0].spawn_frame, 0);
-    assert_eq!(after_peer.world_anims[0].identity, identity);
-    assert_eq!(after_peer.world_anims[0].initial_frame, initial_frame);
+    assert_eq!(after_peer.effects.world_anims.len(), 1);
+    assert_eq!(after_peer.effects.world_anims[0].spawn_frame, 0);
+    assert_eq!(after_peer.effects.world_anims[0].identity, identity);
+    assert_eq!(after_peer.effects.world_anims[0].initial_frame, initial_frame);
     assert_eq!(owner.queued_audio_events.len(), 1);
-    assert_eq!(owner.objects[&id].experience.level, VeterancyLevel::Veteran);
+    assert_eq!(owner.objects[&id].veterancy.experience.level, VeterancyLevel::Veteran);
     assert_eq!(
-        first.world_anims[0].spawn_frame, 0,
+        first.effects.world_anims[0].spawn_frame, 0,
         "old snapshot remains frozen"
     );
 }

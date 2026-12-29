@@ -185,8 +185,8 @@ impl PresentationFrame {
     #[inline]
     pub fn is_owned_by_local(&self, object: &RenderableObject) -> bool {
         match object.owner_player_id {
-            Some(owner_player_id) => owner_player_id == self.local_player_id,
-            None => self.uses_legacy_team_ownership_fallback() && object.team == self.local_team,
+            Some(owner_player_id) => owner_player_id == self.local.player_id,
+            None => self.uses_legacy_team_ownership_fallback() && object.team == self.local.team,
         }
     }
 
@@ -196,12 +196,12 @@ impl PresentationFrame {
     /// are enemies. Unknown owner provenance stays neutral/fail-closed.
     pub fn is_allied_with_local(&self, object: &RenderableObject) -> bool {
         let Some(owner_player_id) = object.owner_player_id else {
-            return self.uses_legacy_team_ownership_fallback() && object.team == self.local_team;
+            return self.uses_legacy_team_ownership_fallback() && object.team == self.local.team;
         };
-        if owner_player_id == self.local_player_id {
+        if owner_player_id == self.local.player_id {
             return true;
         }
-        let Some(local) = self.player_info(self.local_player_id) else {
+        let Some(local) = self.player_info(self.local.player_id) else {
             return false;
         };
         let Some(owner) = self.player_info(owner_player_id) else {
@@ -221,12 +221,12 @@ impl PresentationFrame {
     #[inline]
     fn local_stealth_viewer_sees_as_allied(&self, object: &RenderableObject) -> bool {
         let Some(owner_player_id) = object.owner_player_id else {
-            return self.uses_legacy_team_ownership_fallback() && object.team == self.local_team;
+            return self.uses_legacy_team_ownership_fallback() && object.team == self.local.team;
         };
-        if owner_player_id == self.local_player_id {
+        if owner_player_id == self.local.player_id {
             return true;
         }
-        let Some(local) = self.player_info(self.local_player_id) else {
+        let Some(local) = self.player_info(self.local.player_id) else {
             return false;
         };
         let Some(owner) = self.player_info(owner_player_id) else {
@@ -249,7 +249,7 @@ impl PresentationFrame {
         object.stealth.effectively_stealthed
             && !object.stealth.can_disguise_as_team
             && !object.drawable_shroud.effectively_dead
-            && self.local_is_alive
+            && self.local.is_alive
             && !self.local_stealth_viewer_sees_as_allied(object)
     }
 
@@ -273,7 +273,7 @@ impl PresentationFrame {
             && object.stealth.can_disguise_as_team
             && object.stealth.disguised
             && !object.drawable_shroud.effectively_dead
-            && self.local_is_alive
+            && self.local.is_alive
             && !self.local_stealth_viewer_sees_as_allied(object)
     }
 
@@ -284,12 +284,12 @@ impl PresentationFrame {
             return false;
         }
         let Some(owner_player_id) = object.owner_player_id else {
-            return self.uses_legacy_team_ownership_fallback() && object.team != self.local_team;
+            return self.uses_legacy_team_ownership_fallback() && object.team != self.local.team;
         };
-        if owner_player_id == self.local_player_id {
+        if owner_player_id == self.local.player_id {
             return false;
         }
-        let Some(local) = self.player_info(self.local_player_id) else {
+        let Some(local) = self.player_info(self.local.player_id) else {
             return false;
         };
         let Some(owner) = self.player_info(owner_player_id) else {
@@ -304,14 +304,14 @@ impl PresentationFrame {
     /// Local player team frozen on this frame (selection/hotkey consumers).
     #[inline]
     pub fn local_team(&self) -> Team {
-        self.local_team
+        self.local.team
     }
 
     /// Presentation-owned template name (train/UI contains).
     #[inline]
     pub fn has_template_name(&self, name: &str) -> bool {
         // Binary search on sorted freeze; fail-closed on miss (no live dual-read).
-        self.known_template_names
+        self.hud.known_template_names
             .binary_search_by(|n| n.as_str().cmp(name))
             .is_ok()
     }
@@ -914,7 +914,7 @@ impl PresentationFrame {
             // The box takes whoever it touches, not only those whose feet it
             // holds. Buildings still go by their middle.
             let (mut body, mut reach) = (screen_position, 0.);
-            if self.host_physics_visuals.enhanced && object.is_mobile {
+            if self.poses.host_physics_visuals.enhanced && object.is_mobile {
                 let look = |offset: Vec3| project_position_to_screen(
                     view_projection, object.position + offset, viewport_width, viewport_height,
                 );

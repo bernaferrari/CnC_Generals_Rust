@@ -12,9 +12,9 @@ impl Default for CombatBonusRules {
     fn default() -> Self {
         let defaults = GlobalData::new();
         Self {
-            weapon_entries: defaults.weapon_bonus_entries,
-            solo_health: defaults.solo_player_health_bonus_for_difficulty,
-            veterancy_health: defaults.health_bonus,
+            weapon_entries: defaults.balance.weapon_bonus_entries,
+            solo_health: defaults.balance.solo_player_health_bonus_for_difficulty,
+            veterancy_health: defaults.balance.health_bonus,
         }
     }
 }
@@ -24,9 +24,9 @@ impl CombatBonusRules {
     /// writing into a private draft that cannot publish another world's data.
     pub fn overlay_ini_text(self, text: &str) -> Result<Self, String> {
         let mut draft = GlobalData::new();
-        draft.weapon_bonus_entries = self.weapon_entries;
-        draft.solo_player_health_bonus_for_difficulty = self.solo_health;
-        draft.health_bonus = self.veterancy_health;
+        draft.balance.weapon_bonus_entries = self.weapon_entries;
+        draft.balance.solo_player_health_bonus_for_difficulty = self.solo_health;
+        draft.balance.health_bonus = self.veterancy_health;
         let mut ini = INI::new();
         ini.with_inline_source(text, |ini| {
             loop {
@@ -45,9 +45,9 @@ impl CombatBonusRules {
         })
         .map_err(|error| error.to_string())?;
         Ok(Self {
-            weapon_entries: draft.weapon_bonus_entries,
-            solo_health: draft.solo_player_health_bonus_for_difficulty,
-            veterancy_health: draft.health_bonus,
+            weapon_entries: draft.balance.weapon_bonus_entries,
+            solo_health: draft.balance.solo_player_health_bonus_for_difficulty,
+            veterancy_health: draft.balance.health_bonus,
         })
     }
 }

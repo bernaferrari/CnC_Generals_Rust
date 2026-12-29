@@ -115,7 +115,7 @@ impl ArmyCommitments {
     fn includes(&self, unit: &Object) -> bool {
         self.units.contains(&unit.id)
             || unit
-                .team_instance_id
+                .identity.team_instance_id
                 .is_some_and(|id| self.teams.contains(&id))
     }
 }
@@ -149,9 +149,9 @@ fn can_take_orders(o: &Object) -> bool {
 
 /// What he is worth in a fight: his price, by how much of him is left.
 fn power(o: &Object) -> f32 {
-    if !(o.can_attack() || o.weapon.is_some()) || !o.is_alive() { return 0.; }
-    let price = o.thing().template.build_cost.supplies.clamp(150, 3_000) as f32;
-    price * (0.25 + 0.75 * (o.health.current / o.health.maximum.max(1.)).clamp(0., 1.))
+    if !(o.can_attack() || o.armament.weapon.is_some()) || !o.is_alive() { return 0.; }
+    let price = o.thing().template.construction.build_cost.supplies.clamp(150, 3_000) as f32;
+    price * (0.25 + 0.75 * (o.active_body_ledger.health.current / o.active_body_ledger.health.maximum.max(1.)).clamp(0., 1.))
 }
 
 /// What supplies are worth as a target.
@@ -222,7 +222,7 @@ impl General {
     /// With the enemy at the gates and little money, whatever neither fights nor
     /// earns nor feeds those that do has to wait.
     pub(super) fn can_wait(&self, template: &crate::game_logic::ThingTemplate, cash: u32) -> bool {
-        self.outgunned && cash < template.build_cost.supplies + 2_500
+        self.outgunned && cash < template.construction.build_cost.supplies + 2_500
             && ![KindOf::CommandCenter, KindOf::SupplyCenter, KindOf::FSSupplyCenter, KindOf::PowerPlant, KindOf::FSPower,
                 KindOf::FSBarracks, KindOf::FSWarFactory, KindOf::FSBaseDefense].iter().any(|&kind| template.is_kind_of(kind))
     }
@@ -295,13 +295,13 @@ impl AIPlayer {
 
     pub(super) fn lead_free_army(&mut self, world: &mut GameLogic) {
         // Players take turns, so their reviews never land on the same frame.
-        if world.frame % REVIEW != self.player_id * 7 % REVIEW { return; }
+        if world.timing.frame % REVIEW != self.player_id * 7 % REVIEW { return; }
         let committed = self.army_commitments();
         self.take_command(world, &committed);
         let mut army = self.muster(world, &committed);
         let homes = self.look_around(world);
         let mut skill = skill(self.difficulty);
-        if world.motion_rules.enhanced() {
+        if world.rules.motion_rules.enhanced() {
             let mut arms = [0.; super::strategy::ARMS];
             for s in self.general.sightings.values().filter(|s| !s.stands) { arms[s.arm] += s.power; }
             self.general.strategy.remember(arms);
@@ -315,8 +315,8 @@ impl AIPlayer {
         let seen: f32 = self.general.sightings.values().filter(|s| !s.stands).map(|s| s.power).sum();
         self.general.feared = (self.general.feared * 0.996).max(seen);
         let ours: f32 = army.iter().map(|f| f.power).sum();
-        self.general.outgunned = world.motion_rules.enhanced() && self.general.feared > 1.2 * ours + 1_000.;
-        self.general.refresh_assignments(&army, world.frame);
+        self.general.outgunned = world.rules.motion_rules.enhanced() && self.general.feared > 1.2 * ours + 1_000.;
+        self.general.refresh_assignments(&army, world.timing.frame);
         // Enemy selection is a live query, not a saved pointer. A restored
         // army must be able to resume even on maps without supply scripts.
         if !self.enemy_player_id.is_some_and(|enemy| self.may_keep_enemy(world, enemy)) {
@@ -338,7 +338,7 @@ impl AIPlayer {
     fn take_command(&mut self, world: &mut GameLogic, committed: &ArmyCommitments) {
         let mut recruits: Vec<_> = world.host_objects().registered()
             .filter(|(_, o)| world.object_owned_by_player(o, self.player_id) && can_take_orders(o)
-                && !o.is_kind_of(KindOf::Projectile) && (o.can_attack() || o.weapon.is_some())
+                && !o.is_kind_of(KindOf::Projectile) && (o.can_attack() || o.armament.weapon.is_some())
                 && !Self::has_other_duties(|kind| o.is_kind_of(kind)) && !Self::source_is_default_team(world, o)
                 && !committed.includes(o))
             .map(|(&id, o)| (id, is_fighting(o))).collect();
@@ -356,11 +356,11 @@ impl AIPlayer {
     fn muster(&self, world: &GameLogic, committed: &ArmyCommitments) -> Vec<Fighter> {
         let mut army: Vec<_> = world.host_objects().registered()
             .filter(|(_, o)| world.object_owned_by_player(o, self.player_id) && o.is_alive() && o.is_mobile()
-                && !o.is_contained() && !o.is_kind_of(KindOf::Projectile) && (o.can_attack() || o.weapon.is_some())
+                && !o.is_contained() && !o.is_kind_of(KindOf::Projectile) && (o.can_attack() || o.armament.weapon.is_some())
                 && !Self::has_other_duties(|kind| o.is_kind_of(kind)))
             .map(|(&id, o)| Fighter {
                 id, at: o.get_position(), power: power(o), speed: o.effective_max_speed(),
-                cost: o.thing().template.build_cost.supplies,
+                cost: o.thing().template.construction.build_cost.supplies,
                 idle: o.ai_state() == AIState::Idle,
                 fighting: is_fighting(o),
                 free: !committed.includes(o) && Self::source_is_default_team(world, o) && can_take_orders(o),
@@ -373,7 +373,7 @@ impl AIPlayer {
 
     /// Bring the map up to date. Returns where our own buildings stand.
     fn look_around(&mut self, world: &GameLogic) -> Vec<Vec3> {
-        let now = world.frame;
+        let now = world.timing.frame;
         let view = AiWorldView::new(world);
         let mut homes = Vec::new();
         for (&id, o) in world.host_objects().registered() {
@@ -408,9 +408,9 @@ impl AIPlayer {
     fn choose_target(&self, world: &GameLogic, from: Vec3, strength: f32) -> (Vec3, Option<ObjectId>) {
         let mut best: Option<(f32, ObjectId, Vec3)> = None;
         for (&id, s) in self.general.sightings.iter().filter(|(_, s)| s.stands) {
-            let odds = (strength / (self.general.threat(s.at, FIGHT, world.frame) + 800.)).clamp(0.05, 2.);
+            let odds = (strength / (self.general.threat(s.at, FIGHT, world.timing.frame) + 800.)).clamp(0.05, 2.);
             // Not the same way twice.
-            let whim = world.logic_random.next_int(70, 140) as f32 / 100.
+            let whim = world.timing.logic_random.next_int(70, 140) as f32 / 100.
                 * if s.value == SUPPLIES { self.general.strategy.style.hunts_supplies() } else { 1. };
             let score = s.value * odds * whim / (1. + flat(s.at, from) / 1_200.);
             if best.is_none_or(|b| score > b.0) { best = Some((score, id, s.at)); }
@@ -447,7 +447,7 @@ impl AIPlayer {
     /// Send the nearest reserves. A lone raider should not pull the entire
     /// army back or draw another response every second while help is coming.
     fn defend(&mut self, world: &mut GameLogic, army: &mut [Fighter], homes: &[Vec3]) {
-        let now = world.frame;
+        let now = world.timing.frame;
         let Some(at) = self.general.sightings.values()
             .filter(|s| s.seen == now && s.power > 0. && !s.stands && homes.iter().any(|&home| flat(home, s.at) < 260.))
             .max_by(|a, b| a.power.total_cmp(&b.power))
@@ -467,7 +467,7 @@ impl AIPlayer {
             } else if (f.fighting && distance < FIGHT)
                 || world.host_object(f.id).is_some_and(|o| {
                     o.ai_state() == AIState::AttackMoving
-                        && o.navigation.requested_destination.is_some_and(|goal| flat(goal, at) < FIGHT)
+                        && o.motion.navigation.requested_destination.is_some_and(|goal| flat(goal, at) < FIGHT)
                 })
             {
                 ready += f.power;
@@ -501,7 +501,7 @@ impl AIPlayer {
     }
 
     fn advance(&mut self, world: &mut GameLogic, army: &[Fighter], skill: &Skill) {
-        let now = world.frame;
+        let now = world.timing.frame;
         let area = self.assembly_area(world);
         let force: Vec<_> = army.iter().filter(|f| self.general.force.contains(&f.id)).copied().collect();
         let strength: f32 = force.iter().map(|f| f.power).sum();
@@ -593,7 +593,7 @@ impl AIPlayer {
         for id in &ids { self.general.posted.remove(id); }
         self.general.halted.clear();
         self.order_attack_move(world, &ids, to);
-        self.general.plan = Plan::March { to, target, since: world.frame };
+        self.general.plan = Plan::March { to, target, since: world.timing.frame };
     }
 
     fn disband(&mut self) {
@@ -616,7 +616,7 @@ impl AIPlayer {
 
     /// A blank map is worth one cheap, fast unit.
     fn send_scout(&mut self, world: &mut GameLogic, army: &[Fighter]) {
-        let now = world.frame;
+        let now = world.timing.frame;
         if let Some((id, to)) = self.general.scout {
             match fighter(army, id).filter(|f| f.can_depart()) {
                 Some(f) if f.idle || flat(f.at, to) < 60. || now > self.general.scout_since + 100 * 30 => {
@@ -651,7 +651,7 @@ impl AIPlayer {
     /// the men who wait at home spread out in pairs and look everywhere.
     fn comb_the_map(&mut self, world: &mut GameLogic, army: &[Fighter]) {
         const EVERY: u32 = 10 * 30;
-        let now = world.frame;
+        let now = world.timing.frame;
         if now < 10 * 60 * 30 || now / EVERY == now.saturating_sub(REVIEW) / EVERY
             || self.general.sightings.values().any(|s| s.stands || s.power > 0.) { return; }
         // The muster predates this review's march and rally orders. A sweep
@@ -659,7 +659,7 @@ impl AIPlayer {
         let idle: Vec<_> = army.iter().filter(|f| f.idle && f.can_depart()
             && !self.general.scouts(f.id) && !self.general.marches_on(f.id)
             && (!self.general.posted.contains(&f.id) || world.host_object(f.id).is_some_and(|o| {
-                o.ai_state() == AIState::Idle && !o.navigation.waiting_for_path
+                o.ai_state() == AIState::Idle && !o.motion.navigation.waiting_for_path
             }))).collect();
         if idle.len() <= HOME_GUARD { return; }
         // Places not in sight already, as an even net over the whole map.
@@ -697,7 +697,7 @@ impl AIPlayer {
 
     /// Armed planes go out together, to whatever is worth it and poorly guarded.
     fn fly(&mut self, world: &mut GameLogic, army: &[Fighter], skill: &Skill) {
-        let now = world.frame;
+        let now = world.timing.frame;
         if now < self.general.next_strike { return; }
         let wing: Vec<_> = army.iter().filter(|f| f.flies && f.free && f.idle && f.armed).map(|f| f.id).collect();
         if wing.len() < skill.wing { return; }

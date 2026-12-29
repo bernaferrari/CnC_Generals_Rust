@@ -102,11 +102,11 @@ impl CnCGameEngine {
     /// match: a player may configure them before starting a game, and they
     /// remain process/UI preferences rather than savegame state.
     pub(crate) fn host_tick_options_bridge(&mut self) {
-        for request in self.game_client.take_host_options_requests() {
+        for request in self.control.game_client.take_host_options_requests() {
             match request {
                 HostOptionsRequest::AudioVolumes(volumes) => {
                     if let Some(device) = self
-                        .subsystem_manager
+                        .application.subsystem_manager
                         .get::<AudioManagerSubsystem>()
                         .and_then(AudioManagerSubsystem::receiving_audio_device)
                     {
@@ -117,13 +117,13 @@ impl CnCGameEngine {
                     }
                 }
                 HostOptionsRequest::AlternateMouse { enabled } => {
-                    self.use_alternate_mouse = enabled;
+                    self.pointer.use_alternate_mouse = enabled;
                 }
                 HostOptionsRequest::MoveRmbScrollAnchor { enabled } => {
-                    self.move_rmb_scroll_anchor = enabled;
+                    self.pointer.move_rmb_scroll_anchor = enabled;
                 }
                 HostOptionsRequest::DrawRmbScrollAnchor { enabled } => {
-                    self.draw_rmb_scroll_anchor = enabled;
+                    self.pointer.draw_rmb_scroll_anchor = enabled;
                 }
                 HostOptionsRequest::TerrainTrackRules {
                     selected_level,
@@ -131,8 +131,8 @@ impl CnCGameEngine {
                     use_trees,
                 } => {
                     apply_receiving_static_detail(
-                        &mut self.game_logic.combat_rules.lighting_definitions,
-                        &mut self.render_pipeline,
+                        &mut self.game_logic.rules.combat_rules.lighting_definitions,
+                        &mut self.render.render_pipeline,
                         SessionStaticLodResult::Apply {
                             level: selected_level,
                             rules,
@@ -142,8 +142,8 @@ impl CnCGameEngine {
                 }
                 HostOptionsRequest::StaticLodMarkerOnly { level, use_trees } => {
                     apply_receiving_static_detail(
-                        &mut self.game_logic.combat_rules.lighting_definitions,
-                        &mut self.render_pipeline,
+                        &mut self.game_logic.rules.combat_rules.lighting_definitions,
+                        &mut self.render.render_pipeline,
                         SessionStaticLodResult::MarkerOnly { level, use_trees },
                     );
                 }

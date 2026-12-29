@@ -135,14 +135,14 @@ impl PathfindingSystem {
         rules: generals_sim::world_rules::MotionRules,
     ) -> (Vec3, usize, Option<u8>) {
         let initial_layer = route.nodes().first().and_then(|node| node.layer)
-            .or_else(|| receiver.map(|r| r.mover.pathfind_layer));
+            .or_else(|| receiver.map(|r| r.mover.motion.pathfind_layer));
         let lead = generals_sim::object::path_progression::select_route_lead(
             pos,
             route,
             start_ordinal,
             grid.map_or(10.0, |g| g.grid_size()),
-            receiver.map(|r| r.mover.pathfind_layer),
-            receiver.map(|r| r.mover.pathfind_layer),
+            receiver.map(|r| r.mover.motion.pathfind_layer),
+            receiver.map(|r| r.mover.motion.pathfind_layer),
             rules,
             |to, layer| grid.is_none_or(|g| {
                 let Some(layer) = layer.or(initial_layer) else { return false };

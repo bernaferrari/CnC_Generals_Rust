@@ -31,7 +31,7 @@ impl MarchAim {
         let allow_2d_motive = goal.allow_2d_motive;
         // Infantry wander changes the forward axis. Sample before turning.
         let legs_forward_speed = (allow_2d_motive
-            && obj.locomotor.loco_appearance == LocomotorAppearance::LegsTwo)
+            && obj.motion.locomotor.loco_appearance == LocomotorAppearance::LegsTwo)
             .then(|| obj.forward_speed_2d());
         let (current_angle, mut desired_angle) =
             self.bearing(obj, goal, &approach, legs_forward_speed, rules);
@@ -49,7 +49,7 @@ impl MarchAim {
         }
         let speed = self.turn_speed(obj, goal, speed, delta, back_into_post, rules);
         let wheeled = matches!(
-            obj.locomotor.loco_appearance,
+            obj.motion.locomotor.loco_appearance,
             LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle
         );
         let mut plan = DrivePlan {
@@ -62,8 +62,8 @@ impl MarchAim {
             wheeled,
             reverse_aim: None,
             // Climber descent already set the reverse flag during approach.
-            move_backwards: obj.locomotor.loco_appearance == LocomotorAppearance::Climber
-                && obj.locomotor.moving_backwards,
+            move_backwards: obj.motion.locomotor.loco_appearance == LocomotorAppearance::Climber
+                && obj.motion.locomotor.moving_backwards,
             slide_goal_speed: speed,
         };
         if wheeled
@@ -110,7 +110,7 @@ impl MarchAim {
         // after the blocked, airborne and downhill gates. Preserve
         // phase on skipped frames, including its direction flag.
         if let Some(forward_speed) = legs_forward_speed
-            && obj.locomotor.wander_width_factor != 0.0
+            && obj.motion.locomotor.wander_width_factor != 0.0
         {
             // Wander advances with distance travelled this tick.
             let actual = forward_speed * dt;
@@ -122,7 +122,7 @@ impl MarchAim {
         // normal and can chase a neighbour's correction in a tight circle.
         if rules.enhanced()
             && was_braking
-            && obj.locomotor.loco_appearance == LocomotorAppearance::Treads
+            && obj.motion.locomotor.loco_appearance == LocomotorAppearance::Treads
             && goal.angle_position_goal.is_none()
             && !obj.movement.has_next_path_node()
             && obj.physical_velocity().length_squared() <= 1.
@@ -148,9 +148,9 @@ impl MarchAim {
         // Back up for short corrections behind the vehicle. Only the
         // local drive direction changes, never the route.
         (mode == GameMode::Shell || rules.enhanced())
-            && obj.locomotor.loco_appearance == LocomotorAppearance::Treads
-            && obj.locomotor.turn_pivot_offset == 0.0
-            && !obj.locomotor.ultra_accurate
+            && obj.motion.locomotor.loco_appearance == LocomotorAppearance::Treads
+            && obj.motion.locomotor.turn_pivot_offset == 0.0
+            && !obj.motion.locomotor.ultra_accurate
             && dist
                 <= 2.0
                     * obj.geometry_info().major_radius.max(
@@ -198,9 +198,9 @@ impl MarchAim {
         // Zero TurnPivotOffset (or braking) never moves the center
         // and measures from the center, so those units keep the
         // existing facts bit-for-bit.
-        let pivot_moves_center = matches!(obj.locomotor.loco_appearance, LocomotorAppearance::Treads)
-            && obj.locomotor.turn_pivot_offset != 0.0
-            && !obj.locomotor.is_braking;
+        let pivot_moves_center = matches!(obj.motion.locomotor.loco_appearance, LocomotorAppearance::Treads)
+            && obj.motion.locomotor.turn_pivot_offset != 0.0
+            && !obj.motion.locomotor.is_braking;
         let (scaled_delta, scaled_dist) = if pivot_moves_center {
             let max_turn = obj.march_turn_rate(rules) * dt;
             let (rel_angle, post_center) =
@@ -214,8 +214,8 @@ impl MarchAim {
         // C++ moveTowardsPositionTreads/Legs/Climb angleCoeff
         // (Locomotor.cpp:1170-1180, 1638-1646, 1760-1767).
         let curving = rules.enhanced()
-            && obj.locomotor.loco_appearance == LocomotorAppearance::Treads
-            && !obj.locomotor.ultra_accurate
+            && obj.motion.locomotor.loco_appearance == LocomotorAppearance::Treads
+            && !obj.motion.locomotor.ultra_accurate
             && goal.angle_position_goal.is_none();
         if curving && back_into_post {
             speed *= BACKING;
@@ -228,7 +228,7 @@ impl MarchAim {
             curve_speed(speed, scaled_delta, scaled_dist, turn)
         } else {
             motion::evaluate_turn_scaled_speed(
-                obj.locomotor.loco_appearance,
+                obj.motion.locomotor.loco_appearance,
                 speed,
                 scaled_delta,
                 scaled_dist,
@@ -270,7 +270,7 @@ impl DrivePlan {
         let major = if (*obj.geometry_info()).authored {
             (*obj.geometry_info()).major_radius
         } else {
-            obj.selection_radius.max(1.0)
+            obj.display.selection_radius.max(1.0)
         };
         let reverse = motion::evaluate_wheeled_reverse(motion::WheeledReverseFacts {
             current_angle,
@@ -280,11 +280,11 @@ impl DrivePlan {
             major_radius: major,
             can_move_backward: obj.can_move_backward(),
             actual_stopped,
-            moving_backwards: obj.locomotor.moving_backwards,
-            doing_three_point_turn: obj.locomotor.doing_three_point_turn,
+            moving_backwards: obj.motion.locomotor.moving_backwards,
+            doing_three_point_turn: obj.motion.locomotor.doing_three_point_turn,
         });
-        obj.locomotor.moving_backwards = reverse.moving_backwards;
-        obj.locomotor.doing_three_point_turn = reverse.doing_three_point_turn;
+        obj.motion.locomotor.moving_backwards = reverse.moving_backwards;
+        obj.motion.locomotor.doing_three_point_turn = reverse.doing_three_point_turn;
         self.move_backwards = reverse.move_backwards;
         self.desired_angle = reverse.desired_angle;
         delta = reverse.angle_delta;
@@ -301,8 +301,8 @@ impl DrivePlan {
         // Nose against a wall there is no room to roll through the turn, and
         // without rolling wheels do not turn: come round on the spot. Who
         // merely waits his turn in traffic would swing into his neighbor.
-        let jammed = if obj.on_supply_run { 60 } else { 300 };
-        if rules.enhanced() && allow_2d_motive && delta.abs() > 0.2 && obj.blocking.standstill.1 > jammed {
+        let jammed = if obj.work.on_supply_run { 60 } else { 300 };
+        if rules.enhanced() && allow_2d_motive && delta.abs() > 0.2 && obj.motion.blocking.standstill.1 > jammed {
             return true;
         }
         // C++ Locomotor.cpp:1316-1323 SMALL_TURN cap on
@@ -339,7 +339,7 @@ impl DrivePlan {
             obj.march_turn_rate(rules) / frames,
             |pos| {
                 let host = Vec3::new(pos.x, pos.z, -pos.y);
-                valid_movement_terrain_at(grid, surfaces, host, obj.pathfind_layer)
+                valid_movement_terrain_at(grid, surfaces, host, obj.motion.pathfind_layer)
             },
         )
     }

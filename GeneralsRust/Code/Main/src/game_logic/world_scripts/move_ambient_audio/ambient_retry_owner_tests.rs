@@ -127,14 +127,14 @@ End
         .get_definition(TEMPLATE)
         .expect("parsed actual Object");
     let template = GameLogic::build_template_from_object_definition(TEMPLATE, definition, None);
-    assert_eq!(template.sound_ambient.as_deref(), Some(EVENT));
+    assert_eq!(template.audio.sound_ambient.as_deref(), Some(EVENT));
     assert!(template.kind_of.contains(&KindOf::Structure));
-    assert_eq!(template.max_health, 100.0);
+    assert_eq!(template.body.max_health, 100.0);
     object_rules.to_owned()
 }
 
 fn create(world: &mut GameLogic, object_rules: &str, position: Vec3) -> ObjectId {
-    if world.object_content.receiving_module_content.is_none() {
+    if world.definitions.object_content.receiving_module_content.is_none() {
         // Authored Object admission requires the paired projections from the
         // same ordered source, not a manually inserted host-only template.
         let content = crate::assets::ReceivingObjectContent::from_sources([(
@@ -147,15 +147,15 @@ fn create(world: &mut GameLogic, object_rules: &str, position: Vec3) -> ObjectId
             .expect("admit ambient definition to its driving world");
     }
     assert!(
-        world.templates[TEMPLATE]
-            .receiving_client_template
+        world.definitions.templates[TEMPLATE]
+            .draw.receiving_client_template
             .is_some()
     );
     let id = world
         .create_object(TEMPLATE, Team::USA, position)
         .expect("actual authored ambient admission");
     assert!(
-        world.host_object(id).unwrap().sounds.ambient_audio.is_none(),
+        world.host_object(id).unwrap().display.sounds.ambient_audio.is_none(),
         "headless Object birth must not duplicate native Drawable ambient ownership"
     );
     // Exercise the existing receiving script-audio residual explicitly. These
@@ -163,12 +163,12 @@ fn create(world: &mut GameLogic, object_rules: &str, position: Vec3) -> ObjectId
     assert!(world.enable_owned_object_sound(id, true));
     let object = world.objects.get(&id).expect("actual admitted Object");
     assert_eq!(
-        object.health.current, 100.0,
+        object.active_body_ledger.health.current, 100.0,
         "authored live body is prerequisite for pristine ambient"
     );
     assert!(object.is_alive());
-    assert_eq!(object.sounds.ambient_audio.as_deref(), Some(EVENT));
-    assert!(object.sounds.ambient_sound_enabled_from_script);
+    assert_eq!(object.display.sounds.ambient_audio.as_deref(), Some(EVENT));
+    assert!(object.display.sounds.ambient_sound_enabled_from_script);
     assert_eq!(object.get_position(), position);
     assert_requests(
         world,

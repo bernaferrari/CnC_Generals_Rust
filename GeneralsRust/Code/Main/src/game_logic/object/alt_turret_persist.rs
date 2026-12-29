@@ -17,7 +17,7 @@ pub(crate) struct Persist {
 }
 
 pub(crate) fn present(owner: &Object) -> bool {
-    owner.alt_turret_ai.is_some() && owner.alt_turret_runtime.is_some()
+    owner.turrets.alt_turret_ai.is_some() && owner.turrets.alt_turret_runtime.is_some()
 }
 
 fn invalid() -> ObjectLifecycleError {
@@ -42,7 +42,7 @@ fn validate(p: &Persist) -> Result<(), ObjectLifecycleError> {
 }
 
 pub(crate) fn capture(owner: &Object) -> Result<Persist, ObjectLifecycleError> {
-    let (Some(ai), Some(rt)) = (&owner.alt_turret_ai, &owner.alt_turret_runtime) else {
+    let (Some(ai), Some(rt)) = (&owner.turrets.alt_turret_ai, &owner.turrets.alt_turret_runtime) else {
         return Err(invalid());
     };
     let payload = Persist {
@@ -69,7 +69,7 @@ impl Persist {
 
     pub(crate) fn apply(self, owner: &mut Object) -> Result<(), ObjectLifecycleError> {
         self.validate_for_owner(owner)?;
-        let defaults = owner.alt_turret_runtime.as_ref().ok_or_else(invalid)?;
+        let defaults = owner.turrets.alt_turret_runtime.as_ref().ok_or_else(invalid)?;
         let mut state = self.runtime;
         state.victim_team = defaults.victim_team;
         state.move_loop_playing = false;
@@ -89,8 +89,8 @@ impl Persist {
         state.has_authored_turret = defaults.has_authored_turret;
         state.controlled_weapon_slots = defaults.controlled_weapon_slots;
         state.definition_overridden = defaults.definition_overridden;
-        owner.alt_turret_ai = Some(Box::new(self.ai));
-        owner.alt_turret_runtime = Some(Box::new(state));
+        owner.turrets.alt_turret_ai = Some(Box::new(self.ai));
+        owner.turrets.alt_turret_runtime = Some(Box::new(state));
         Ok(())
     }
 }
@@ -104,26 +104,26 @@ mod tests {
 
     fn alt_owner() -> Object {
         let mut o = Object::new(ThingTemplate::new("AltTurretSave"), ObjectId(1), Team::USA);
-        o.turret_ai.turret_enabled = true;
-        let mut ai = o.turret_ai.clone();
+        o.turrets.turret_ai.turret_enabled = true;
+        let mut ai = o.turrets.turret_ai.clone();
         ai.turret_angle_deg = 0.0;
-        o.alt_turret_ai = Some(Box::new(ai));
+        o.turrets.alt_turret_ai = Some(Box::new(ai));
         let mut rt = HostTurretExtra::default();
         rt.has_authored_turret = true;
         rt.controlled_weapon_slots = 0b10;
-        o.alt_turret_runtime = Some(Box::new(rt));
+        o.turrets.alt_turret_runtime = Some(Box::new(rt));
         o
     }
 
     #[test]
     fn alt_turret_runtime_survives_lifecycle_round_trip_hq_2qedt_2_7() {
         let mut src = alt_owner();
-        let ai: &mut TurretAiState = src.alt_turret_ai.as_mut().unwrap();
+        let ai: &mut TurretAiState = src.turrets.alt_turret_ai.as_mut().unwrap();
         ai.turret_angle_deg = 73.0;
         ai.turret_pitch_deg = 12.0;
         ai.turret_holding = true;
         ai.turret_hold_until_frame = 900;
-        let rt = src.alt_turret_runtime.as_mut().unwrap();
+        let rt = src.turrets.alt_turret_runtime.as_mut().unwrap();
         rt.enable_sweep_until = 321;
         rt.target_pos = Some(glam::Vec3::new(10.0, 20.0, 0.0));
         rt.did_fire = true;
@@ -133,12 +133,12 @@ mod tests {
         let envelope = generals_save::codec::decode_exact(&bytes).unwrap();
         let mut dst = alt_owner();
         dst.apply_object_lifecycle(&envelope).unwrap();
-        let ai = dst.alt_turret_ai.as_ref().unwrap();
+        let ai = dst.turrets.alt_turret_ai.as_ref().unwrap();
         assert_eq!(ai.turret_angle_deg, 73.0);
         assert_eq!(ai.turret_pitch_deg, 12.0);
         assert!(ai.turret_holding);
         assert_eq!(ai.turret_hold_until_frame, 900);
-        let rt = dst.alt_turret_runtime.as_ref().unwrap();
+        let rt = dst.turrets.alt_turret_runtime.as_ref().unwrap();
         assert_eq!(rt.enable_sweep_until, 321);
         assert_eq!(rt.target_pos, Some(glam::Vec3::new(10.0, 20.0, 0.0)));
         assert!(rt.did_fire);
@@ -148,8 +148,8 @@ mod tests {
         assert_eq!(rt.controlled_weapon_slots, 0b10);
         // Primary untouched by ALT restore.
         assert_eq!(
-            dst.turret_ai.turret_angle_deg,
-            src.turret_ai.turret_angle_deg
+            dst.turrets.turret_ai.turret_angle_deg,
+            src.turrets.turret_ai.turret_angle_deg
         );
     }
 
@@ -159,6 +159,6 @@ mod tests {
         let saved = super::capture(&src).unwrap();
         let mut plain = Object::new(ThingTemplate::new("NoAlt"), ObjectId(2), Team::USA);
         assert!(saved.apply(&mut plain).is_err());
-        assert!(plain.alt_turret_ai.is_none());
+        assert!(plain.turrets.alt_turret_ai.is_none());
     }
 }

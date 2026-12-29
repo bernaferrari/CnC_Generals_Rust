@@ -5,18 +5,18 @@ use super::firepoints::*;
 impl GameLogic {
     pub(in crate::game_logic) fn set_owned_garrison_bonus(&mut self, id: ObjectId, enabled: bool) {
         let Some(object) = self.objects.get_mut(&id) else { return };
-        if object.bonuses.garrisoned == enabled {
+        if object.armament.bonuses.garrisoned == enabled {
             return;
         }
-        object.bonuses.garrisoned = enabled;
+        object.armament.bonuses.garrisoned = enabled;
         self.notify_owned_weapon_bonus_change(id);
     }
 
     pub(in crate::game_logic) fn uses_owned_transport_contain_callback(&self, id: ObjectId) -> bool {
         self.objects.get(&id).is_some_and(|object| {
-            object.passengers.is_helix_transport
+            object.transit.passengers.is_helix_transport
                 || matches!(
-                    object.get_template().contain_module.kind,
+                    object.get_template().transport.contain_module.kind,
                     ContainModuleKind::Transport | ContainModuleKind::InternetHack
                 )
         })
@@ -30,11 +30,11 @@ impl GameLogic {
     ) -> bool {
         let Some(hull) = self.objects.get(&container) else { return false };
         let Some(passenger) = self.objects.get(&rider) else { return false };
-        let (hull_birth, rider_birth) = (hull.visual_object_generation, passenger.visual_object_generation);
-        let epoch = self.visual_world_epoch;
-        let helix = hull.passengers.is_helix_transport;
+        let (hull_birth, rider_birth) = (hull.display.visual_object_generation, passenger.display.visual_object_generation);
+        let epoch = self.view.visual_world_epoch;
+        let helix = hull.transit.passengers.is_helix_transport;
         if !self.uses_owned_transport_contain_callback(container)
-            || (helix && hull.passengers.overlord_portable_occupant == Some(rider))
+            || (helix && hull.transit.passengers.overlord_portable_occupant == Some(rider))
         {
             return true;
         }
@@ -99,7 +99,7 @@ impl GameLogic {
     ) -> bool {
         let transport = self.uses_owned_transport_contain_callback(container_id);
         let Some(container) = self.objects.get_mut(&container_id) else { return false };
-        if container.passengers.is_helix_transport {
+        if container.transit.passengers.is_helix_transport {
             return self.remove_owned_helix_occupant(container_id, rider, killing_passenger, effects);
         }
         if transport || !container.is_garrison_contain() {
@@ -128,7 +128,7 @@ impl GameLogic {
             }
             self.play_container_removing_template_sounds(container_id, rider, effects);
         }
-        if let Some(building) = self.objects.get_mut(&container_id).and_then(|object| object.building_data.as_mut()) {
+        if let Some(building) = self.objects.get_mut(&container_id).and_then(|object| object.work.building_data.as_mut()) {
             building.free_garrison_point_for(rider);
         }
         if !enclosing {
@@ -139,11 +139,11 @@ impl GameLogic {
         }
         self.set_owned_garrison_bonus(rider, false);
         let Some(container_birth) = self.objects.get(&container_id)
-            .map(|object| object.visual_object_generation)
+            .map(|object| object.display.visual_object_generation)
         else {
             return true;
         };
-        let epoch = self.visual_world_epoch;
+        let epoch = self.view.visual_world_epoch;
         self.set_owned_passenger_held(rider, false, effects);
         if self.spawn_identity_matches(container_id, container_birth, epoch) {
             if let Some(container) = self.objects.get_mut(&container_id) {
@@ -163,14 +163,14 @@ impl GameLogic {
     ) -> bool {
         let Some(container) = self.objects.get(&container_id) else { return false };
         let Some(object) = self.objects.get(&rider) else { return false };
-        let birth = std::sync::Arc::downgrade(&object.visual_draw_identity_token);
-        let container_birth = std::sync::Arc::downgrade(&container.visual_draw_identity_token);
+        let birth = std::sync::Arc::downgrade(&object.display.visual_draw_identity_token);
+        let container_birth = std::sync::Arc::downgrade(&container.display.visual_draw_identity_token);
         let enclosing = container.is_enclosing_container_for(object);
         let position = container.get_position();
-        let layer = container.pathfind_layer;
+        let layer = container.motion.pathfind_layer;
         if enclosing {
             self.change_owned_containment_world_membership(rider, true);
-            if !self.set_owned_object_position_with_effects(rider, position, self.frame, effects) {
+            if !self.set_owned_object_position_with_effects(rider, position, self.timing.frame, effects) {
                 return false;
             }
         }
@@ -193,21 +193,21 @@ impl GameLogic {
     ) -> bool {
         use gamelogic::contain_module_overrides::ContainModuleDataKind;
         let Some(container) = self.objects.get(&container_id) else { return false };
-        if container.passengers.overlord_portable_occupant == Some(rider)
+        if container.transit.passengers.overlord_portable_occupant == Some(rider)
             || !container.contained_unit_ids().contains(&rider)
         {
             return false;
         }
         let Some(object) = self.objects.get(&rider) else { return false };
-        let birth = object.visual_object_generation;
-        let container_birth = container.visual_object_generation;
-        let epoch = self.visual_world_epoch;
+        let birth = object.display.visual_object_generation;
+        let container_birth = container.display.visual_object_generation;
+        let epoch = self.view.visual_world_epoch;
         let position = container.get_position();
         let yaw = container.get_orientation();
         let airborne = container.is_above_terrain_for_exit();
         let dead = container.status.effectively_dead;
         let radius = container.geometry_info().bounding_circle_radius();
-        let config = container.get_template().receiving_client_template.as_ref()
+        let config = container.get_template().draw.receiving_client_template.as_ref()
             .and_then(|template| template.behavior_modules().iter().find_map(|entry| {
                 let data_guard = entry.data.read();
                 match ContainModuleDataKind::from_module_data(&*data_guard)? {
@@ -249,11 +249,11 @@ impl GameLogic {
             return true;
         }
         if let Some(exit_position) = exit_position {
-            self.set_owned_object_position_with_effects(rider, exit_position, self.frame, effects);
+            self.set_owned_object_position_with_effects(rider, exit_position, self.timing.frame, effects);
         }
         let same_births = |world: &Self| {
-            world.objects.get(&rider).is_some_and(|object| object.visual_object_generation == birth)
-                && world.objects.get(&container_id).is_some_and(|object| object.visual_object_generation == container_birth)
+            world.objects.get(&rider).is_some_and(|object| object.display.visual_object_generation == birth)
+                && world.objects.get(&container_id).is_some_and(|object| object.display.visual_object_generation == container_birth)
         };
         if !same_births(self) { return true; }
         let Some(object) = self.objects.get_mut(&rider) else {
@@ -263,8 +263,8 @@ impl GameLogic {
             object.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
         }
         if let Some(velocity) = velocity {
-            object.apply_motive_force(velocity * object.physics_get_mass(), self.frame);
-            object.shock.pitch_rate = object.physics.center_of_mass_offset * pitch;
+            object.apply_motive_force(velocity * object.physics_get_mass(), self.timing.frame);
+            object.motion.shock.pitch_rate = object.motion.physics.center_of_mass_offset * pitch;
         }
         if let Some(container) = self.objects.get_mut(&container_id) {
             if container.contained_unit_ids().is_empty() {
@@ -275,14 +275,14 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&rider) else {
             return true;
         };
-        if airborne { object.physics_motion.allow_to_fall = true; }
+        if airborne { object.motion.physics_motion.allow_to_fall = true; }
         if aggressive && object.has_ai_update_interface() {
             object.set_ai_attitude(crate::game_logic::host_strategy_center::HostAiAttitude::Aggressive);
         }
         if dead {
             // OpenContain.cpp:679,686: angle, then distance, on this session.
-            let angle = self.logic_random.next_real(0.0, std::f32::consts::TAU);
-            let distance = self.logic_random.next_real(radius, radius + radius / 2.0);
+            let angle = self.timing.logic_random.next_real(0.0, std::f32::consts::TAU);
+            let distance = self.timing.logic_random.next_real(radius, radius + radius / 2.0);
             let mut destination = position + Vec3::new(distance * angle.p_cos(), 0.0, distance * angle.p_sin());
             if let Some(height) = self.terrain_height_at(destination) { destination.y = height; }
             let Some(object) = self.objects.get_mut(&rider) else {
@@ -291,21 +291,21 @@ impl GameLogic {
             let has_ai = object.has_ai_update_interface();
             object.set_orientation_with_effects(angle, &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory));
             self.set_owned_object_position_with_effects(
-                rider, if has_ai { position } else { destination }, self.frame, effects,
+                rider, if has_ai { position } else { destination }, self.timing.frame, effects,
             );
             if !same_births(self) { return true; }
             if has_ai {
                 let Some(object) = self.objects.get_mut(&rider) else {
                     return true;
                 };
-                object.blocking.ignored_obstacle_id = Some(container_id);
-                object.collision.collision_interaction.ignore_collisions_with = Some(container_id);
+                object.motion.blocking.ignored_obstacle_id = Some(container_id);
+                object.motion.collision.collision_interaction.ignore_collisions_with = Some(container_id);
                 self.path_approach_with_state_ignoring(rider, destination, AIState::Moving, Some(container_id));
             }
         }
         self.reset_rider_mood_check_on_exit(container_id, rider);
         if let Some(container) = self.objects.get_mut(&container_id) {
-            container.passengers.frame_exit_not_busy = self.frame.wrapping_add(delay);
+            container.transit.passengers.frame_exit_not_busy = self.timing.frame.wrapping_add(delay);
         }
         self.refresh_battle_bus_armed_riders_weapon_set(container_id);
         self.transfer_kell_snipe_reload_from_bike(container_id, rider);
@@ -330,7 +330,7 @@ impl GameLogic {
         garrisoned_id: ObjectId,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let current_time = self.frame as f32 * LOGIC_FRAME_TIMESTEP;
+        let current_time = self.timing.frame as f32 * LOGIC_FRAME_TIMESTEP;
 
         let Some(attacker) = self.objects.get(&garrisoned_id) else {
             return Ok(());
@@ -366,7 +366,7 @@ impl GameLogic {
         // victim at its own window without copying the roster for every gunner.
         let mut best = None;
         for (&id, target) in self.objects.registered() {
-            if container.target.is_some_and(|ordered| id != ordered) || !target.is_alive() {
+            if container.targeting.target.is_some_and(|ordered| id != ordered) || !target.is_alive() {
                 continue;
             }
             let at = target.get_position();
@@ -388,13 +388,13 @@ impl GameLogic {
         let Some((target_id, _, slot, fire_pos, point_index)) = best else {
             // C++ removeInvalidObjectsFromGarrisonPoints: not attacking / out of
             // range frees the window so another occupant can take it.
-            if enclosing && let Some(bd) = self.objects.get_mut(&cid).and_then(|o| o.building_data.as_mut()) {
+            if enclosing && let Some(bd) = self.objects.get_mut(&cid).and_then(|o| o.work.building_data.as_mut()) {
                 bd.free_garrison_point_for(garrisoned_id);
             }
             return Ok(());
         };
 
-        if let Some(bd) = self.objects.get_mut(&cid).and_then(|o| o.building_data.as_mut()) {
+        if let Some(bd) = self.objects.get_mut(&cid).and_then(|o| o.work.building_data.as_mut()) {
             // Release the old window before claiming the closer one.
             if enclosing {
                 bd.free_garrison_point_for(garrisoned_id);
@@ -408,7 +408,7 @@ impl GameLogic {
         if !enclosing && !self.set_owned_object_position_with_effects(
             garrisoned_id,
             fire_pos,
-            self.frame,
+            self.timing.frame,
             presentation_effects,
         ) {
             return Ok(());
@@ -426,7 +426,7 @@ impl GameLogic {
         let flash_muzzle = self
             .objects
             .get(&garrisoned_id)
-            .is_some_and(|a| !occupant_weapon_is_poison(a, slot, self.combat_rules.weapon_definitions.as_ref()));
+            .is_some_and(|a| !occupant_weapon_is_poison(a, slot, self.rules.combat_rules.weapon_definitions.as_ref()));
         let aim_at = self.objects.get(&target_id).map(|t| t.get_position());
         self.ensure_garrison_gun_effect_with_effects(
             Some(cid),
@@ -450,10 +450,10 @@ impl GameLogic {
         let Some(container) = self.objects.get(&container_id) else {
             return Ok(());
         };
-        if container.thing().template.contain_module.kind != ContainModuleKind::Garrison {
+        if container.thing().template.transport.contain_module.kind != ContainModuleKind::Garrison {
             return Ok(());
         }
-        let roster = &container.thing().template.contain_module.initial_roster;
+        let roster = &container.thing().template.transport.contain_module.initial_roster;
         if !roster.is_populated() {
             return Ok(());
         }
@@ -462,8 +462,8 @@ impl GameLogic {
         // it is absent; never consult another world's compatibility catalog.
         let payload_name = roster.template_name.clone();
         let count = roster.count;
-        if !self.templates.contains_key(&payload_name)
-            && !(self.object_content.receiving_module_content.is_some()
+        if !self.definitions.templates.contains_key(&payload_name)
+            && !(self.definitions.object_content.receiving_module_content.is_some()
                 && self.ensure_host_spawn_template(&payload_name))
         {
             return Ok(());
@@ -479,7 +479,7 @@ impl GameLogic {
                 // CPP GarrisonContain1748 uses the controlling Player's default
                 // Team even for a neutral map garrison. The player-command
                 // factory intentionally refuses Neutral and is not this path.
-                let player = self.players.get(&owner).ok_or_else(|| {
+                let player = self.roster.players.get(&owner).ok_or_else(|| {
                     generals_sim::GameLogicError::Configuration(
                         "Garrison controlling Player disappeared".into(),
                     )
@@ -536,14 +536,14 @@ impl GameLogic {
             if !added {
                 continue;
             }
-            self.infrastructure.tunnel_network
-                .stamp_contained_by_frame(occupant_id, self.frame);
+            self.economy.infrastructure.tunnel_network
+                .stamp_contained_by_frame(occupant_id, self.timing.frame);
             if let Some(occupant) = self.objects.get_mut(&occupant_id) {
                 let containment_actor_id = occupant.id;
                 Self::set_owned_containment_in_parts(
                     &mut self.objects,
                     &mut self.partition_manager,
-                    &mut self.ai_groups,
+                    &mut self.roster.ai_groups,
                     &mut self.pathfinding_system,
                     containment_actor_id,
                     Some(container_id),
@@ -552,7 +552,7 @@ impl GameLogic {
                 if !self.set_owned_object_position_with_effects(
                     containment_actor_id,
                     position,
-                    self.frame,
+                    self.timing.frame,
                     ui,
                 ) {
                     continue;
@@ -566,7 +566,7 @@ impl GameLogic {
                 occupant.set_status_moving(false);
                 occupant.set_ai_state(
                     AIState::Garrisoned,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
@@ -593,14 +593,14 @@ impl GameLogic {
             };
             occupant.owner_player_id
         };
-        let Some(player_id) = player_id.filter(|id| self.players.contains_key(id)) else {
+        let Some(player_id) = player_id.filter(|id| self.roster.players.contains_key(id)) else {
             return;
         };
         if let Some(container) = self.objects.get_mut(&container_id) {
             // OpenContain::m_playerEnteredMask is module-owned state. Raw
             // TransportSlotCount alone does not install an OpenContain module.
-            if container.thing().template.contain_module.kind != ContainModuleKind::None {
-                container.passengers.player_who_entered = Some(player_id);
+            if container.thing().template.transport.contain_module.kind != ContainModuleKind::None {
+                container.transit.passengers.player_who_entered = Some(player_id);
             }
         }
     }
@@ -609,21 +609,21 @@ impl GameLogic {
     pub(in crate::game_logic) fn update_open_contain_state(&mut self) {
         // GameLogic::registerObject schedules a newly registered module no
         // earlier than frame 1, even when the game is still on frame 0.
-        if self.frame == 0 {
+        if self.timing.frame == 0 {
             return;
         }
         self.objects.for_each_awake_mut(|_, obj| {
-            if obj.passengers.player_who_entered.is_none() && obj.passengers.containment_door.remaining() == 0 {
+            if obj.transit.passengers.player_who_entered.is_none() && obj.transit.passengers.containment_door.remaining() == 0 {
                 return;
             }
             // UpdateModule's default disabled mask is empty: GameLogic skips
             // OpenContain::update while any disabled flag is present.
             if obj.has_disabled_type()
-                || obj.thing().template.contain_module.kind == ContainModuleKind::Parachute
+                || obj.thing().template.transport.contain_module.kind == ContainModuleKind::Parachute
             {
                 return;
             }
-            obj.passengers.player_who_entered = None;
+            obj.transit.passengers.player_who_entered = None;
             obj.tick_containment_door();
         });
     }
@@ -665,10 +665,10 @@ impl GameLogic {
         if !container.is_garrison_contain() {
             return Ok(());
         }
-        let container_birth = container.visual_object_generation;
+        let container_birth = container.display.visual_object_generation;
         let Some(rider) = self.objects.get(&occupant_id) else { return Ok(()) };
-        let rider_birth = rider.visual_object_generation;
-        let epoch = self.visual_world_epoch;
+        let rider_birth = rider.display.visual_object_generation;
+        let epoch = self.view.visual_world_epoch;
         self.ensure_garrison_bones(container_id, presentation_effects.pristine_bones);
         self.set_owned_passenger_held(occupant_id, true, presentation_effects);
         if !self.spawn_identity_matches(container_id, container_birth, epoch)
@@ -682,7 +682,7 @@ impl GameLogic {
         self.set_owned_garrison_bonus(occupant_id, true);
         if let Some(center) = enclosing_center {
             if !self.set_owned_object_position_with_effects(
-                occupant_id, center, self.frame, presentation_effects,
+                occupant_id, center, self.timing.frame, presentation_effects,
             ) {
                 return Ok(());
             }
@@ -701,11 +701,11 @@ impl GameLogic {
             .and_then(|o| o.owner_player_id);
         let occupant_team = self.objects.get(&occupant_id).map(|o| o.team);
         if let Some(pid) = occupant_owner {
-            if let Some(player) = self.players.get_mut(&pid) {
+            if let Some(player) = self.roster.players.get_mut(&pid) {
                 player.record_building_garrisoned();
             }
         } else if let Some(team) = occupant_team {
-            if let Some(player) = self.players.values_mut().find(|p| p.team == team) {
+            if let Some(player) = self.roster.players.values_mut().find(|p| p.team == team) {
                 player.record_building_garrisoned();
             }
         }
@@ -729,7 +729,7 @@ impl GameLogic {
         }
         let enclosing = container.is_enclosing_garrison_container();
         let already = container
-            .building_data
+            .work.building_data
             .as_ref()
             .is_some_and(|b| b.garrison_points_initialized);
         if !already {
@@ -742,7 +742,7 @@ impl GameLogic {
                 let max = container
                     .thing()
                     .template
-                    .contain_module
+                    .transport.contain_module
                     .slots
                     .unwrap_or(MAX_GARRISON_FIRE_POINTS)
                     .min(MAX_GARRISON_FIRE_POINTS);
@@ -752,7 +752,7 @@ impl GameLogic {
                 (Default::default(), stations)
             };
             if let Some(container) = self.objects.get_mut(&container_id) {
-                if let Some(bd) = container.building_data.as_mut() {
+                if let Some(bd) = container.work.building_data.as_mut() {
                     if enclosing {
                         bd.garrison_fire_points = pristine;
                         bd.garrison_fire_points_damaged = damaged;
@@ -774,10 +774,10 @@ impl GameLogic {
             let idx = self
                 .objects
                 .get(&container_id)
-                .map(|c| garrison_condition_index(c.body_damage_state))
+                .map(|c| garrison_condition_index(c.active_body_ledger.body_damage_state))
                 .unwrap_or(0);
             if let Some(container) = self.objects.get_mut(&container_id) {
-                if let Some(bd) = container.building_data.as_mut() {
+                if let Some(bd) = container.work.building_data.as_mut() {
                     if bd.garrison_points_condition != idx {
                         bd.garrison_points_condition = idx;
                         for slot in &mut bd.garrison_point_occupant {
@@ -811,7 +811,7 @@ impl GameLogic {
             let Some(container) = self.objects.get_mut(&container_id) else {
                 return;
             };
-            let Some(bd) = container.building_data.as_mut() else {
+            let Some(bd) = container.work.building_data.as_mut() else {
                 return;
             };
             let mut chosen = None;
@@ -836,7 +836,7 @@ impl GameLogic {
             self.set_registered_object_position_with_effects(
                 occupant_id,
                 pos,
-                self.frame,
+                self.timing.frame,
                 presentation_effects,
             );
         }
@@ -865,7 +865,7 @@ impl GameLogic {
             .unwrap_or_default();
         if occupants.is_empty() {
             let original = self.objects.get(&container_id).and_then(|container| {
-                let building = container.building_data.as_ref()?;
+                let building = container.work.building_data.as_ref()?;
                 Some((
                     building.original_team_instance_id,
                     building.original_team,
@@ -876,7 +876,7 @@ impl GameLogic {
                 // C++ GarrisonContain::onRemoving clears these on the final
                 // rider before recalcApparentControllingPlayer runs.
                 container.set_garrison_can_attack(false);
-                if let Some(building) = container.building_data.as_mut() {
+                if let Some(building) = container.work.building_data.as_mut() {
                     building.garrison_guns.clear();
                     building.garrison_point_occupant.clear();
                 }
@@ -904,12 +904,12 @@ impl GameLogic {
                 // recalcApparentControllingPlayer; recalc immediately
                 // records the now-restored current Team again. Keep that
                 // exact identity as the empty-container postcondition too.
-                if let Some(building) = container.building_data.as_mut() {
-                    let has_team = container.team_instance_id.is_some();
+                if let Some(building) = container.work.building_data.as_mut() {
+                    let has_team = container.identity.team_instance_id.is_some();
                     building.original_team = has_team.then_some(container.team);
                     building.original_garrison_player_id =
-                        container.team_instance_id.and(container.owner_player_id);
-                    building.original_team_instance_id = container.team_instance_id;
+                        container.identity.team_instance_id.and(container.owner_player_id);
+                    building.original_team_instance_id = container.identity.team_instance_id;
                     building.hide_garrisoned_state = false;
                 }
             }
@@ -932,13 +932,13 @@ impl GameLogic {
             .count();
         let hide = !first_detected && stealth_kind_count == occupants.len();
         if let Some(container) = self.objects.get_mut(&container_id) {
-            if let Some(bd) = container.building_data.as_mut() {
+            if let Some(bd) = container.work.building_data.as_mut() {
                 if bd.original_team.is_none() {
-                    let has_team = container.team_instance_id.is_some();
+                    let has_team = container.identity.team_instance_id.is_some();
                     bd.original_team = has_team.then_some(container.team);
                     bd.original_garrison_player_id =
-                        container.team_instance_id.and(container.owner_player_id);
-                    bd.original_team_instance_id = container.team_instance_id;
+                        container.identity.team_instance_id.and(container.owner_player_id);
+                    bd.original_team_instance_id = container.identity.team_instance_id;
                 }
                 bd.hide_garrisoned_state = hide;
             }
@@ -948,7 +948,7 @@ impl GameLogic {
             // that Player exposes a default Team.
             return Ok(());
         };
-        let player = self.players.get(&owner).ok_or_else(|| {
+        let player = self.roster.players.get(&owner).ok_or_else(|| {
             generals_sim::GameLogicError::Configuration(
                 "Garrison rider controller is missing from the receiving world".into(),
             )
@@ -1042,7 +1042,7 @@ impl GameLogic {
                 self.mark_stealth_detected(pid, 0);
             }
             if self.objects.get(&container_id).is_some_and(|container| {
-                container.thing().template.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
+                container.thing().template.transport.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
             }) {
                 if self.objects.get(&pid).is_some_and(|rider| rider.has_ai_update_interface()) {
                     if let Some(config) = self.railed_dock_config(container_id) {
@@ -1101,7 +1101,7 @@ impl GameLogic {
         let Some(container_id_birth) = self
             .objects
             .get(&container_id)
-            .map(|object| std::sync::Arc::downgrade(&object.visual_draw_identity_token))
+            .map(|object| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
         else {
             return;
         };
@@ -1117,13 +1117,13 @@ impl GameLogic {
         let yaw = container.get_orientation();
         // OpenContain::exitObjectViaDoor reads its own rally state, even
         // when another behavior wins Object::getObjectExitInterface.
-        let rally = container.passengers.open_contain_rally_point;
+        let rally = container.transit.passengers.open_contain_rally_point;
         let is_garrison = container.is_garrison_contain();
         let is_cave = container.is_cave_style_container();
         let is_tunnel = container.is_tunnel_network_style_container();
-        let is_helix = container.passengers.is_helix_transport;
-        let container_layer = container.pathfind_layer;
-        let door_open_time = container.thing().template.contain_module.door_open_time;
+        let is_helix = container.transit.passengers.is_helix_transport;
+        let container_layer = container.motion.pathfind_layer;
+        let door_open_time = container.thing().template.transport.contain_module.door_open_time;
         let mut exit_count = 1i32;
         let snap_garrison_to_ground = is_garrison && container.is_enclosing_garrison_container();
         let (mut start, end, next) = if is_garrison {
@@ -1147,7 +1147,7 @@ impl GameLogic {
                     half_length,
                     half_width,
                     disposition == 1,
-                    |lo, hi| self.logic_random.next_real(lo, hi),
+                    |lo, hi| self.timing.logic_random.next_real(lo, hi),
                 );
                 let to_world = |local: glam::Vec2| {
                     glam::Vec3::new(
@@ -1156,20 +1156,20 @@ impl GameLogic {
                         origin.z + local.x * sin + local.y * cos,
                     )
                 };
-                (to_world(door), to_world(walk), container.passengers.exit_path_cursor)
+                (to_world(door), to_world(walk), container.transit.passengers.exit_path_cursor)
             } else {
                 let start = if enclosing {
                     origin
                 } else {
                     unit_pos.unwrap_or(origin)
                 };
-                (start, origin, container.passengers.exit_path_cursor)
+                (start, origin, container.transit.passengers.exit_path_cursor)
             }
         } else {
             let number_exits = container.transport_number_of_exit_paths();
             exit_count = number_exits;
             self.open_contain_exit_path(
-                container, container.passengers.exit_path_cursor, number_exits, presentation_effects.pristine_bones,
+                container, container.transit.passengers.exit_path_cursor, number_exits, presentation_effects.pristine_bones,
             )
         };
         if snap_garrison_to_ground {
@@ -1184,7 +1184,7 @@ impl GameLogic {
             }
         }
         if is_cave {
-            if self.infrastructure.cave_system.index_holding_unit(unit_id).is_some() {
+            if self.economy.infrastructure.cave_system.index_holding_unit(unit_id).is_some() {
                 match self.exit_cave_unit_with_effects(unit_id, container_id, presentation_effects) {
                     Ok(true) => {}
                     Ok(false) => return,
@@ -1195,7 +1195,7 @@ impl GameLogic {
                 }
             }
         } else if is_tunnel {
-            if self.infrastructure.tunnel_network.player_holding_unit(unit_id).is_some()
+            if self.economy.infrastructure.tunnel_network.player_holding_unit(unit_id).is_some()
                 && !self.exit_tunnel_network_unit_with_effects(unit_id, container_id, presentation_effects)
             {
                 return;
@@ -1212,7 +1212,7 @@ impl GameLogic {
         let mut door_end = end;
         if exit_count > 1 {
             if let Some(c) = self.objects.get_mut(&container_id) {
-                c.passengers.exit_path_cursor = next;
+                c.transit.passengers.exit_path_cursor = next;
             }
         }
         if is_garrison || exit_count > 0 {
@@ -1222,7 +1222,7 @@ impl GameLogic {
                     Self::set_owned_containment_in_parts(
                         &mut self.objects,
                         &mut self.partition_manager,
-                        &mut self.ai_groups,
+                        &mut self.roster.ai_groups,
                         &mut self.pathfinding_system,
                         containment_actor_id,
                         None,
@@ -1233,19 +1233,19 @@ impl GameLogic {
                     .objects
                     .get_mut(&containment_actor_id)
                     .expect("containment operation preserves this birth");
-                unit.target = None;
+                unit.targeting.target = None;
                 let _ = unit;
                 if !self.set_owned_object_position_with_effects(
                     containment_actor_id,
                     start,
-                    self.frame,
+                    self.timing.frame,
                     presentation_effects,
                 ) {
                     return;
                 }
                 if !self.objects.get(&container_id).is_some_and(|object| {
                     container_id_birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &object.visual_draw_identity_token,
+                        &object.display.visual_draw_identity_token,
                     ))
                 }) {
                     return;
@@ -1283,18 +1283,18 @@ impl GameLogic {
                     self.pathfinding_system.grid.clear_path_position_square(
                         container_id.0,
                         radius,
-                        container.navigation.pathfind_cur_cell,
-                        container.pathfind_layer,
+                        container.motion.navigation.pathfind_cur_cell,
+                        container.motion.pathfind_layer,
                     );
-                    container.navigation.pathfind_cur_cell = (-1, -1);
+                    container.motion.navigation.pathfind_cur_cell = (-1, -1);
                 }
                 self.pathfinding_system.grid.clear_path_goal_square(
                     container_id.0,
                     radius,
-                    container.navigation.pathfind_goal_cell,
-                    container.navigation.pathfind_goal_layer,
+                    container.motion.navigation.pathfind_goal_cell,
+                    container.motion.navigation.pathfind_goal_layer,
                 );
-                container.navigation.pathfind_goal_cell = (-1, -1);
+                container.motion.navigation.pathfind_goal_cell = (-1, -1);
             }
             self.update_owned_pathfinder_position(container_id);
             if let Some(position) = self
@@ -1307,9 +1307,9 @@ impl GameLogic {
         }
         if !is_garrison && !skip_follow {
             if let Some(unit) = self.objects.get_mut(&unit_id) {
-                unit.blocking.ignored_obstacle_id = None;
-                unit.collision.collision_interaction.ignore_collisions_with = None;
-                unit.collision.ignore_collisions_until_frame = self.frame.saturating_add(30);
+                unit.motion.blocking.ignored_obstacle_id = None;
+                unit.motion.collision.collision_interaction.ignore_collisions_with = None;
+                unit.motion.collision.ignore_collisions_until_frame = self.timing.frame.saturating_add(30);
             }
         }
         if is_garrison || !skip_follow {
@@ -1322,7 +1322,7 @@ impl GameLogic {
                 Self::set_owned_containment_in_parts(
                     &mut self.objects,
                     &mut self.partition_manager,
-                    &mut self.ai_groups,
+                    &mut self.roster.ai_groups,
                     &mut self.pathfinding_system,
                     containment_actor_id,
                     None,
@@ -1333,20 +1333,20 @@ impl GameLogic {
                 .objects
                 .get_mut(&containment_actor_id)
                 .expect("containment operation preserves this birth");
-            unit.target = None;
+            unit.targeting.target = None;
             if !skip_follow {
                 let _ = unit;
                 if !self.set_owned_object_position_with_effects(
                     containment_actor_id,
                     start,
-                    self.frame,
+                    self.timing.frame,
                     presentation_effects,
                 ) {
                     return;
                 }
                 if !self.objects.get(&container_id).is_some_and(|object| {
                     container_id_birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &object.visual_draw_identity_token,
+                        &object.display.visual_draw_identity_token,
                     ))
                 }) {
                     return;
@@ -1367,16 +1367,16 @@ impl GameLogic {
             }
             if !skip_follow {
                 if !is_garrison {
-                    let previous_allow_to_fall = unit.physics_motion.allow_to_fall;
-                    unit.physics_motion.allow_to_fall = false;
+                    let previous_allow_to_fall = unit.motion.physics_motion.allow_to_fall;
+                    unit.motion.physics_motion.allow_to_fall = false;
                     unit.set_destination_with_operation(
                         dest,
-                        &mut self.feedback.movement_events.writer(self.frame),
+                        &mut self.feedback.movement_events.writer(self.timing.frame),
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                        self.frame,
+                        self.timing.frame,
                         &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                     );
-                    unit.physics_motion.allow_to_fall = previous_allow_to_fall;
+                    unit.motion.physics_motion.allow_to_fall = previous_allow_to_fall;
                     let mut path = vec![start, door_end, door_end];
                     if let Some(rally_point) = rally {
                         path.push(rally_point);
@@ -1387,9 +1387,9 @@ impl GameLogic {
                 } else {
                     unit.set_destination_with_operation(
                         dest,
-                        &mut self.feedback.movement_events.writer(self.frame),
+                        &mut self.feedback.movement_events.writer(self.timing.frame),
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                        self.frame,
+                        self.timing.frame,
                         &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                     );
                     unit.movement.set_path_coords(vec![start, door_end]);
@@ -1398,7 +1398,7 @@ impl GameLogic {
                 }
                 unit.set_ai_state(
                     AIState::Moving,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
                 unit.orders.last_command_source =
@@ -1406,14 +1406,14 @@ impl GameLogic {
                 unit.status.moving = true;
             }
             if is_garrison {
-                unit.stamp_safe_occlusion_frame(self.frame);
+                unit.stamp_safe_occlusion_frame(self.timing.frame);
             }
             // OpenContain only. GarrisonContain::exitObjectViaDoor does not
             // call ignoreObstacle or setIgnoreCollisionTime.
             if !is_garrison && skip_follow {
-                unit.blocking.ignored_obstacle_id = None;
-                unit.collision.collision_interaction.ignore_collisions_with = None;
-                unit.collision.ignore_collisions_until_frame = self.frame.saturating_add(30);
+                unit.motion.blocking.ignored_obstacle_id = None;
+                unit.motion.collision.collision_interaction.ignore_collisions_with = None;
+                unit.motion.collision.ignore_collisions_until_frame = self.timing.frame.saturating_add(30);
             }
             if go_aggressive && !is_garrison && !is_helix {
                 unit.set_ai_attitude(
@@ -1424,11 +1424,11 @@ impl GameLogic {
                 if let Some(hull_vel) = hull_vel {
                     // TransportContain::onRemoving KeepContainerVelocityOnExit.
                     let mass = unit.physics_get_mass();
-                    unit.apply_motive_force(hull_vel * mass, self.frame);
+                    unit.apply_motive_force(hull_vel * mass, self.timing.frame);
                 }
                 if airborne {
                     // TransportContain::onRemoving isAboveTerrain → setAllowToFall.
-                    unit.physics_motion.allow_to_fall = true;
+                    unit.motion.physics_motion.allow_to_fall = true;
                 }
             }
         }
@@ -1441,7 +1441,7 @@ impl GameLogic {
         // template SoundExit / SoundFallingFromPlane.
         let transport_mood = self.objects.get(&container_id).is_some_and(|c| {
             matches!(
-                c.thing().template.contain_module.kind,
+                c.thing().template.transport.contain_module.kind,
                 crate::game_logic::ContainModuleKind::Transport
                     | crate::game_logic::ContainModuleKind::RiderChange
                     | crate::game_logic::ContainModuleKind::RailedTransport
@@ -1452,7 +1452,7 @@ impl GameLogic {
             if let Some(container) = self.objects.get_mut(&container_id) {
                 if container.uses_transport_contain_exit_busy() {
                     let delay = container.transport_exit_delay_frames();
-                    container.passengers.frame_exit_not_busy = self.frame.saturating_add(delay);
+                    container.transit.passengers.frame_exit_not_busy = self.timing.frame.saturating_add(delay);
                 }
                 if container.contained_units().is_empty() {
                     let bit = crate::game_logic::host_enum_table_residual::loaded_model_bit();
@@ -1503,11 +1503,11 @@ impl GameLogic {
         let existing = self
             .objects
             .get(&cid)
-            .and_then(|c| c.building_data.as_ref())
+            .and_then(|c| c.work.building_data.as_ref())
             .and_then(|b| b.garrison_guns.get(point_index))
             .and_then(|g| g.drawable_id);
         let gun_id = existing.or_else(|| {
-            if !self.templates.contains_key("GarrisonGun") {
+            if !self.definitions.templates.contains_key("GarrisonGun") {
                 return None;
             }
             let team = self
@@ -1527,7 +1527,7 @@ impl GameLogic {
             if !self.set_owned_object_position_with_effects(
                 gid,
                 pos,
-                self.frame,
+                self.timing.frame,
                 presentation_effects,
             ) {
                 return;
@@ -1547,7 +1547,7 @@ impl GameLogic {
             }
         }
         if let Some(container) = self.objects.get_mut(&cid) {
-            if let Some(bd) = container.building_data.as_mut() {
+            if let Some(bd) = container.work.building_data.as_mut() {
                 if bd.garrison_guns.len() <= point_index {
                     bd.garrison_guns.resize(
                         point_index + 1,
@@ -1556,17 +1556,17 @@ impl GameLogic {
                 }
                 let gun = &mut bd.garrison_guns[point_index];
                 gun.drawable_id = gun_id;
-                gun.last_effect_frame = self.frame;
+                gun.last_effect_frame = self.timing.frame;
                 gun.firing = flash_muzzle;
             }
         }
     }
 
     fn expire_garrison_gun_muzzle_flashes(&mut self, container_id: ObjectId, lifetime: u32) {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let mut expire_ids = Vec::new();
         if let Some(container) = self.objects.get_mut(&container_id) {
-            if let Some(bd) = container.building_data.as_mut() {
+            if let Some(bd) = container.work.building_data.as_mut() {
                 for gun in &mut bd.garrison_guns {
                     if gun.firing && frame.saturating_sub(gun.last_effect_frame) > lifetime {
                         gun.firing = false;

@@ -163,7 +163,7 @@ impl Squads {
                 continue;
             };
             let image = frame
-                .selected_portraits
+                .commands.selected_portraits
                 .get(&id)
                 .and_then(Option::as_deref)
                 .and_then(&mut *resolve);
@@ -293,7 +293,7 @@ impl CnCGameEngine {
         y: i32,
         pressed: bool,
     ) -> bool {
-        let Some(host) = self.gpui_menu.as_mut() else {
+        let Some(host) = self.application.gpui_menu.as_mut() else {
             return false;
         };
         if !pressed {
@@ -303,7 +303,7 @@ impl CnCGameEngine {
         if !host.hud_enabled
             || !host.modern_camera
             || host.classic_buttons
-            || self.current_state != GameState::InGame
+            || self.transition.current_state != GameState::InGame
         {
             return false;
         }
@@ -314,7 +314,7 @@ impl CnCGameEngine {
             return false;
         }
         let available = self
-            .game_client
+            .control.game_client
             .window_manager_owner_ref()
             .with_manager_ref(|manager| {
                 if !super::super::hud_input_available(manager) {
@@ -338,19 +338,19 @@ impl CnCGameEngine {
         if !available {
             return false;
         }
-        if let Some(host) = self.gpui_menu.as_mut() {
+        if let Some(host) = self.application.gpui_menu.as_mut() {
             host.squad_pressed = true;
         }
         match action {
             Action::Group(slot) => self.handle_control_group_hotkey(slot),
             Action::Next(page) => {
-                if let Some(host) = self.gpui_menu.as_mut() {
+                if let Some(host) = self.application.gpui_menu.as_mut() {
                     host.portrait_page = page;
                 }
             }
             Action::Portrait(id) => {
-                let by_type = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
-                let remove = self.keys_pressed.contains(&Key::Named(NamedKey::Shift));
+                let by_type = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Control));
+                let remove = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Shift));
                 self.select_hud_portrait(id, by_type, remove);
             }
         }

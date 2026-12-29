@@ -1,277 +1,63 @@
 use super::*;
 
+include!("scheme_parts.rs");
+
 /// Control bar scheme structure for UI layout configuration
 #[derive(Debug, Clone)]
 pub struct ControlBarScheme {
     pub name: String,
-    pub screen_width: u32,
-    pub screen_height: u32,
-    pub side_panel_width: u32,
-    pub side_panel_height: u32,
-    pub button_panel_width: u32,
-    pub button_panel_height: u32,
-    pub command_bar_width: u32,
-    pub command_bar_height: u32,
-    pub control_bar_x: i32,
-    pub control_bar_y: i32,
-    pub control_bar_width: u32,
-    pub control_bar_height: u32,
-    pub minimap_x: i32,
-    pub minimap_y: i32,
-    pub minimap_width: u32,
-    pub minimap_height: u32,
-    pub power_bar_x: i32,
-    pub power_bar_y: i32,
-    pub power_bar_width: u32,
-    pub power_bar_height: u32,
-    pub money_display_x: i32,
-    pub money_display_y: i32,
-    pub money_display_width: u32,
-    pub money_display_height: u32,
-    pub general_exp_bar_x: i32,
-    pub general_exp_bar_y: i32,
-    pub general_exp_bar_width: u32,
-    pub general_exp_bar_height: u32,
-    pub chat_panel_x: i32,
-    pub chat_panel_y: i32,
-    pub chat_panel_width: u32,
-    pub chat_panel_height: u32,
-    pub beacon_panel_x: i32,
-    pub beacon_panel_y: i32,
-    pub beacon_panel_width: u32,
-    pub beacon_panel_height: u32,
-    pub popup_message_x: i32,
-    pub popup_message_y: i32,
-    pub popup_message_width: u32,
-    pub popup_message_height: u32,
-    pub background_image: String,
-    pub button_layout: String,
-    pub font_name: String,
-    pub font_size: u32,
-    pub text_color_r: f32,
-    pub text_color_g: f32,
-    pub text_color_b: f32,
-    pub text_color_a: f32,
-    pub border_color_r: f32,
-    pub border_color_g: f32,
-    pub border_color_b: f32,
-    pub border_color_a: f32,
-    pub highlight_color_r: f32,
-    pub highlight_color_g: f32,
-    pub highlight_color_b: f32,
-    pub highlight_color_a: f32,
-    /// Image layers (6 layers total, 0-2 foreground, 3-5 background)
-    pub scheme_images: Vec<SchemeImage>,
-    /// Parsed `ImagePart` entries, preserved for parity and inspection.
-    pub image_parts: Vec<ControlBarSchemeImagePart>,
-    /// Parsed `AnimatingPart` entries, preserved for parity and inspection.
-    pub animation_parts: Vec<ControlBarSchemeAnimationPart>,
-    /// Parsed `VideoPart` entries, preserved for parity and inspection.
-    pub video_parts: Vec<ControlBarSchemeVideoPart>,
-    /// Screen creation resolution (matches C++ m_ScreenCreationRes)
-    pub screen_creation_res: ICoord2D,
-    /// Faction side this scheme targets (matches C++ `ControlBarScheme::m_side`,
-    /// `ControlBarScheme.h:121`, parsed via `"Side"` at `ControlBarScheme.cpp:60`).
-    pub side: String,
-    pub build_up_clock_color: u32,
-    pub command_bar_border_color: u32,
-    pub button_border_build_color: Option<u32>,
-    pub button_border_action_color: Option<u32>,
-    pub button_border_upgrade_color: Option<u32>,
-    pub button_border_system_color: Option<u32>,
-    // --- C++ ControlBarScheme fixed-HUD button art (ControlBarScheme.cpp field
-    // table, "…ButtonEnable/Hightlited/Pushed/Disabled" mapped-image names) ---
-    pub options_button_enable: String,
-    pub options_button_hightlited: String,
-    pub options_button_pushed: String,
-    pub options_button_disabled: String,
-    pub idle_worker_button_enable: String,
-    pub idle_worker_button_hightlited: String,
-    pub idle_worker_button_pushed: String,
-    pub idle_worker_button_disabled: String,
-    pub buddy_button_enable: String,
-    pub buddy_button_hightlited: String,
-    pub buddy_button_pushed: String,
-    pub buddy_button_disabled: String,
-    pub beacon_button_enable: String,
-    pub beacon_button_hightlited: String,
-    pub beacon_button_pushed: String,
-    pub beacon_button_disabled: String,
-    pub general_button_enable: String,
-    pub general_button_hightlited: String,
-    pub general_button_pushed: String,
-    pub general_button_disabled: String,
-    pub u_attack_button_enable: String,
-    pub u_attack_button_hightlited: String,
-    pub u_attack_button_pushed: String,
-    pub min_max_button_enable: String,
-    pub min_max_button_hightlited: String,
-    pub min_max_button_pushed: String,
-    pub toggle_button_up_in: String,
-    pub toggle_button_up_on: String,
-    pub toggle_button_up_pushed: String,
-    pub toggle_button_down_in: String,
-    pub toggle_button_down_on: String,
-    pub toggle_button_down_pushed: String,
-    pub gen_bar_button_in: String,
-    pub gen_bar_button_on: String,
-    pub queue_button_image: String,
-    pub right_hud_image: String,
-    pub exp_bar_foreground_image: String,
-    pub gen_arrow: String,
-    pub command_marker_image: String,
-    pub power_purchase_image: String,
-    // --- C++ ControlBarScheme slot rects (m_*UL / m_*LR) ---
-    pub min_max_ul: ICoord2D,
-    pub min_max_lr: ICoord2D,
-    pub general_ul: ICoord2D,
-    pub general_lr: ICoord2D,
-    pub u_attack_ul: ICoord2D,
-    pub u_attack_lr: ICoord2D,
-    pub options_ul: ICoord2D,
-    pub options_lr: ICoord2D,
-    pub worker_ul: ICoord2D,
-    pub worker_lr: ICoord2D,
-    pub chat_ul: ICoord2D,
-    pub chat_lr: ICoord2D,
-    pub beacon_ul: ICoord2D,
-    pub beacon_lr: ICoord2D,
-    pub power_bar_ul: ICoord2D,
-    pub power_bar_lr: ICoord2D,
-    pub money_ul: ICoord2D,
-    pub money_lr: ICoord2D,
+    pub layout: HudLayout,
+    pub control_bar: HudRect,
+    pub minimap: HudRect,
+    pub power_bar: HudRect,
+    pub money_display: HudRect,
+    pub general_exp_bar: HudRect,
+    pub chat_panel: HudRect,
+    pub beacon_panel: HudRect,
+    pub popup_message: HudRect,
+    pub skin: HudSkin,
+    pub text_color: HudColor,
+    pub border_color: HudColor,
+    pub highlight_color: HudColor,
+    pub options_button: HudButtonArt,
+    pub idle_worker_button: HudButtonArt,
+    pub buddy_button: HudButtonArt,
+    pub beacon_button: HudButtonArt,
+    pub general_button: HudButtonArt,
+    pub u_attack_button: HudActionArt,
+    pub min_max_button: HudActionArt,
+    pub toggles: HudToggleArt,
+    pub indicators: HudIndicatorArt,
+    pub anchors: HudAnchors,
 }
 
 impl Default for ControlBarScheme {
     fn default() -> Self {
         Self {
             name: String::new(),
-            screen_width: 1024,
-            screen_height: 768,
-            side_panel_width: 256,
-            side_panel_height: 768,
-            button_panel_width: 200,
-            button_panel_height: 150,
-            command_bar_width: 768,
-            command_bar_height: 200,
-            control_bar_x: 0,
-            control_bar_y: 568,
-            control_bar_width: 1024,
-            control_bar_height: 200,
-            minimap_x: 10,
-            minimap_y: 578,
-            minimap_width: 160,
-            minimap_height: 120,
-            power_bar_x: 180,
-            power_bar_y: 700,
-            power_bar_width: 64,
-            power_bar_height: 64,
-            money_display_x: 250,
-            money_display_y: 578,
-            money_display_width: 100,
-            money_display_height: 20,
-            general_exp_bar_x: 360,
-            general_exp_bar_y: 578,
-            general_exp_bar_width: 100,
-            general_exp_bar_height: 16,
-            chat_panel_x: 10,
-            chat_panel_y: 10,
-            chat_panel_width: 400,
-            chat_panel_height: 100,
-            beacon_panel_x: 500,
-            beacon_panel_y: 10,
-            beacon_panel_width: 200,
-            beacon_panel_height: 50,
-            popup_message_x: 200,
-            popup_message_y: 200,
-            popup_message_width: 400,
-            popup_message_height: 100,
-            background_image: String::new(),
-            button_layout: "Grid3x6".to_string(),
-            font_name: "Arial".to_string(),
-            font_size: 12,
-            text_color_r: 1.0,
-            text_color_g: 1.0,
-            text_color_b: 1.0,
-            text_color_a: 1.0,
-            border_color_r: 0.5,
-            border_color_g: 0.5,
-            border_color_b: 0.5,
-            border_color_a: 1.0,
-            highlight_color_r: 1.0,
-            highlight_color_g: 1.0,
-            highlight_color_b: 0.0,
-            highlight_color_a: 1.0,
-            scheme_images: Vec::new(),
-            image_parts: Vec::new(),
-            animation_parts: Vec::new(),
-            video_parts: Vec::new(),
-            screen_creation_res: ICoord2D { x: 800, y: 600 },
-            side: String::new(),
-            build_up_clock_color: DEFAULT_BUILD_UP_CLOCK_COLOR,
-            command_bar_border_color: 0,
-            button_border_build_color: None,
-            button_border_action_color: None,
-            button_border_upgrade_color: None,
-            button_border_system_color: None,
-            options_button_enable: String::new(),
-            options_button_hightlited: String::new(),
-            options_button_pushed: String::new(),
-            options_button_disabled: String::new(),
-            idle_worker_button_enable: String::new(),
-            idle_worker_button_hightlited: String::new(),
-            idle_worker_button_pushed: String::new(),
-            idle_worker_button_disabled: String::new(),
-            buddy_button_enable: String::new(),
-            buddy_button_hightlited: String::new(),
-            buddy_button_pushed: String::new(),
-            buddy_button_disabled: String::new(),
-            beacon_button_enable: String::new(),
-            beacon_button_hightlited: String::new(),
-            beacon_button_pushed: String::new(),
-            beacon_button_disabled: String::new(),
-            general_button_enable: String::new(),
-            general_button_hightlited: String::new(),
-            general_button_pushed: String::new(),
-            general_button_disabled: String::new(),
-            u_attack_button_enable: String::new(),
-            u_attack_button_hightlited: String::new(),
-            u_attack_button_pushed: String::new(),
-            min_max_button_enable: String::new(),
-            min_max_button_hightlited: String::new(),
-            min_max_button_pushed: String::new(),
-            toggle_button_up_in: String::new(),
-            toggle_button_up_on: String::new(),
-            toggle_button_up_pushed: String::new(),
-            toggle_button_down_in: String::new(),
-            toggle_button_down_on: String::new(),
-            toggle_button_down_pushed: String::new(),
-            gen_bar_button_in: String::new(),
-            gen_bar_button_on: String::new(),
-            queue_button_image: String::new(),
-            right_hud_image: String::new(),
-            exp_bar_foreground_image: String::new(),
-            gen_arrow: String::new(),
-            command_marker_image: String::new(),
-            power_purchase_image: String::new(),
-            min_max_ul: ICoord2D { x: 0, y: 0 },
-            min_max_lr: ICoord2D { x: 0, y: 0 },
-            general_ul: ICoord2D { x: 0, y: 0 },
-            general_lr: ICoord2D { x: 0, y: 0 },
-            u_attack_ul: ICoord2D { x: 0, y: 0 },
-            u_attack_lr: ICoord2D { x: 0, y: 0 },
-            options_ul: ICoord2D { x: 0, y: 0 },
-            options_lr: ICoord2D { x: 0, y: 0 },
-            worker_ul: ICoord2D { x: 0, y: 0 },
-            worker_lr: ICoord2D { x: 0, y: 0 },
-            chat_ul: ICoord2D { x: 0, y: 0 },
-            chat_lr: ICoord2D { x: 0, y: 0 },
-            beacon_ul: ICoord2D { x: 0, y: 0 },
-            beacon_lr: ICoord2D { x: 0, y: 0 },
-            power_bar_ul: ICoord2D { x: 0, y: 0 },
-            power_bar_lr: ICoord2D { x: 0, y: 0 },
-            money_ul: ICoord2D { x: 0, y: 0 },
-            money_lr: ICoord2D { x: 0, y: 0 },
+            layout: Default::default(),
+            control_bar: HudRect::new(0, 568, 1024, 200),
+            minimap: HudRect::new(10, 578, 160, 120),
+            power_bar: HudRect::new(180, 700, 64, 64),
+            money_display: HudRect::new(250, 578, 100, 20),
+            general_exp_bar: HudRect::new(360, 578, 100, 16),
+            chat_panel: HudRect::new(10, 10, 400, 100),
+            beacon_panel: HudRect::new(500, 10, 200, 50),
+            popup_message: HudRect::new(200, 200, 400, 100),
+            skin: Default::default(),
+            text_color: HudColor::new(1.0, 1.0, 1.0, 1.0),
+            border_color: HudColor::new(0.5, 0.5, 0.5, 1.0),
+            highlight_color: HudColor::new(1.0, 1.0, 0.0, 1.0),
+            options_button: Default::default(),
+            idle_worker_button: Default::default(),
+            buddy_button: Default::default(),
+            beacon_button: Default::default(),
+            general_button: Default::default(),
+            u_attack_button: Default::default(),
+            min_max_button: Default::default(),
+            toggles: Default::default(),
+            indicators: Default::default(),
+            anchors: Default::default(),
         }
     }
 }
@@ -318,14 +104,14 @@ impl ControlBarScheme {
             if key.eq_ignore_ascii_case("ImagePart") {
                 let mut image_part = Self::parse_image_part_block(ini)?;
                 self.add_parsed_image(&mut image_part.image);
-                self.image_parts.push(image_part);
+                self.skin.image_parts.push(image_part);
                 continue;
             }
 
             if key.eq_ignore_ascii_case("AnimatingPart") {
                 let mut animation_part = Self::parse_animating_part_block(ini)?;
                 self.add_parsed_image(&mut animation_part.image);
-                self.animation_parts.push(animation_part);
+                self.skin.animation_parts.push(animation_part);
                 continue;
             }
 
@@ -334,7 +120,7 @@ impl ControlBarScheme {
                 if !video_part.image.image_name.is_empty() {
                     self.add_parsed_image(&mut video_part.image);
                 }
-                self.video_parts.push(video_part);
+                self.skin.video_parts.push(video_part);
                 continue;
             }
 
@@ -365,7 +151,7 @@ impl ControlBarScheme {
             );
         }
         image.layer = cpp_add_image_layer(image.layer);
-        self.scheme_images.push(image.clone());
+        self.skin.scheme_images.push(image.clone());
     }
 
     fn parse_image_part_block(ini: &mut INI) -> INIResult<ControlBarSchemeImagePart> {
@@ -558,41 +344,41 @@ impl ControlBarScheme {
     /// Get text color as RGBA tuple
     pub fn get_text_color(&self) -> (f32, f32, f32, f32) {
         (
-            self.text_color_r,
-            self.text_color_g,
-            self.text_color_b,
-            self.text_color_a,
+            self.text_color.r,
+            self.text_color.g,
+            self.text_color.b,
+            self.text_color.a,
         )
     }
 
     /// Set text color from RGBA tuple
     pub fn set_text_color(&mut self, r: f32, g: f32, b: f32, a: f32) {
-        self.text_color_r = r;
-        self.text_color_g = g;
-        self.text_color_b = b;
-        self.text_color_a = a;
+        self.text_color.r = r;
+        self.text_color.g = g;
+        self.text_color.b = b;
+        self.text_color.a = a;
     }
 
     /// Set border color from RGBA tuple
     pub fn set_border_color(&mut self, r: f32, g: f32, b: f32, a: f32) {
-        self.border_color_r = r;
-        self.border_color_g = g;
-        self.border_color_b = b;
-        self.border_color_a = a;
+        self.border_color.r = r;
+        self.border_color.g = g;
+        self.border_color.b = b;
+        self.border_color.a = a;
     }
 
     /// Set highlight color from RGBA tuple
     pub fn set_highlight_color(&mut self, r: f32, g: f32, b: f32, a: f32) {
-        self.highlight_color_r = r;
-        self.highlight_color_g = g;
-        self.highlight_color_b = b;
-        self.highlight_color_a = a;
+        self.highlight_color.r = r;
+        self.highlight_color.g = g;
+        self.highlight_color.b = b;
+        self.highlight_color.a = a;
     }
 
     /// Validate the control bar scheme configuration
     pub fn validate(&self) -> INIResult<()> {
         // Check for reasonable screen dimensions
-        if self.screen_width == 0 || self.screen_height == 0 {
+        if self.layout.screen_width == 0 || self.layout.screen_height == 0 {
             eprintln!(
                 "ControlBarScheme {} has invalid screen dimensions",
                 self.name
@@ -601,7 +387,7 @@ impl ControlBarScheme {
         }
 
         // Check that UI elements fit within screen bounds
-        if (self.control_bar_x + self.control_bar_width as i32) > self.screen_width as i32 {
+        if (self.control_bar.x + self.control_bar.width as i32) > self.layout.screen_width as i32 {
             eprintln!(
                 "ControlBarScheme {} control bar extends beyond screen width",
                 self.name
@@ -609,7 +395,7 @@ impl ControlBarScheme {
             return Err(INIError::InvalidData);
         }
 
-        if (self.control_bar_y + self.control_bar_height as i32) > self.screen_height as i32 {
+        if (self.control_bar.y + self.control_bar.height as i32) > self.layout.screen_height as i32 {
             eprintln!(
                 "ControlBarScheme {} control bar extends beyond screen height",
                 self.name
@@ -619,18 +405,18 @@ impl ControlBarScheme {
 
         // Validate color values (should be 0.0 to 1.0)
         let colors = [
-            (self.text_color_r, "text_color_r"),
-            (self.text_color_g, "text_color_g"),
-            (self.text_color_b, "text_color_b"),
-            (self.text_color_a, "text_color_a"),
-            (self.border_color_r, "border_color_r"),
-            (self.border_color_g, "border_color_g"),
-            (self.border_color_b, "border_color_b"),
-            (self.border_color_a, "border_color_a"),
-            (self.highlight_color_r, "highlight_color_r"),
-            (self.highlight_color_g, "highlight_color_g"),
-            (self.highlight_color_b, "highlight_color_b"),
-            (self.highlight_color_a, "highlight_color_a"),
+            (self.text_color.r, "text_color_r"),
+            (self.text_color.g, "text_color_g"),
+            (self.text_color.b, "text_color_b"),
+            (self.text_color.a, "text_color_a"),
+            (self.border_color.r, "border_color_r"),
+            (self.border_color.g, "border_color_g"),
+            (self.border_color.b, "border_color_b"),
+            (self.border_color.a, "border_color_a"),
+            (self.highlight_color.r, "highlight_color_r"),
+            (self.highlight_color.g, "highlight_color_g"),
+            (self.highlight_color.b, "highlight_color_b"),
+            (self.highlight_color.a, "highlight_color_a"),
         ];
 
         for (value, name) in colors.iter() {
@@ -646,3 +432,5 @@ impl ControlBarScheme {
         Ok(())
     }
 }
+
+include!("scheme_defaults.rs");

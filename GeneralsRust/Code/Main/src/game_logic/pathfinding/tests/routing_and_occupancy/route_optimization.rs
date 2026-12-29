@@ -40,7 +40,7 @@ fn factory_rally_moves_a_vehicle_whose_edge_overlaps_a_neighboring_building() {
     let id = ObjectId(7);
     let mut vehicle = Object::new(template, id, Team::USA);
     vehicle.set_position(Vec3::new(35.0, 3.0, 35.0));
-    vehicle.locomotor.locomotor_surfaces = SURFACE_GROUND;
+    vehicle.motion.locomotor.locomotor_surfaces = SURFACE_GROUND;
     let objects = registered_path_fixture([(id, vehicle)]);
     let target = Vec3::new(80.0, 0.0, 80.0);
     let adjust = |grid: &PathfindingGrid| {
@@ -69,13 +69,13 @@ fn ground_route_rechecks_live_occupant_relationship_in_the_same_frame() {
         let mut mover_template = ThingTemplate::new("CorridorMover");
         mover_template.add_kind_of(KindOf::Infantry).set_health(100.0);
         sphere(&mut mover_template, 2.0);
-        world.templates.insert("CorridorMover".into(), mover_template);
+        world.definitions.templates.insert("CorridorMover".into(), mover_template);
         let mut blocker_template = ThingTemplate::new("CorridorBlocker");
         blocker_template.add_kind_of(KindOf::Vehicle).set_health(100.0);
         sphere(&mut blocker_template, 2.0);
-        world.templates.insert("CorridorBlocker".into(), blocker_template);
+        world.definitions.templates.insert("CorridorBlocker".into(), blocker_template);
         let mover = world.create_object_for_player("CorridorMover", 0, start).unwrap();
-        world.host_object_mut(mover).unwrap().locomotor.downhill_only = true;
+        world.host_object_mut(mover).unwrap().motion.locomotor.downhill_only = true;
         let blocker = world.create_object_for_player("CorridorBlocker", 1, occupied).unwrap();
         let mut finder = PathfindingSystem::new(120.0, 110.0);
         for y in (0..11).filter(|y| *y != 5) {
@@ -111,14 +111,14 @@ fn ground_route_rechecks_live_occupant_relationship_in_the_same_frame() {
     assert!(!reaches_goal(query(&mut finder, &world)));
     let mut defector = HostDefectionHelperData::default();
     defector.set_undetected_defector(true);
-    world.host_object_mut(blocker).unwrap().interactions.defection_helper = Some(defector);
+    world.host_object_mut(blocker).unwrap().abilities.interactions.defection_helper = Some(defector);
 
     let allied_route = query(&mut finder, &world).expect("the mover can plan past a fixed ally");
     assert!(allied_route.blocked_by_ally);
     assert!(reaches_goal(Some(allied_route)));
     assert!(!reaches_goal(query(&mut peer_finder, &peer_world)));
 
-    world.host_object_mut(blocker).unwrap().interactions.defection_helper = None;
+    world.host_object_mut(blocker).unwrap().abilities.interactions.defection_helper = None;
     assert!(!reaches_goal(query(&mut finder, &world)));
 }
 
@@ -338,10 +338,10 @@ fn fence_width_not_name_classifies_fence() {
     let mut objects = HostObjectStore::new();
     let mut named = ThingTemplate::new("DecorativeFenceProp");
     named.add_kind_of(KindOf::Structure);
-    named.fence_width = 0.0;
+    named.geometry.fence_width = 0.0;
     let mut prop = Object::new(named, ObjectId(1), Team::Neutral);
     prop.set_position(Vec3::new(40.0, 0.0, 40.0));
-    prop.selection_radius = 20.0;
+    prop.display.selection_radius = 20.0;
     objects.admit(prop.id, prop);
     sys.apply_structure_static_blocks(
         objects.read(),
@@ -355,8 +355,8 @@ fn fence_width_not_name_classifies_fence() {
     );
 
     let mut real = ThingTemplate::new("ChinaChainlink");
-    real.fence_width = 40.0;
-    real.fence_x_offset = 0.0;
+    real.geometry.fence_width = 40.0;
+    real.geometry.fence_x_offset = 0.0;
     let mut fence = Object::new(real, ObjectId(2), Team::China);
     fence.set_position(Vec3::new(120.0, 0.0, 40.0));
     fence.set_orientation(0.0);
@@ -384,7 +384,7 @@ fn under_construction_structure_blocks_path() {
     tmpl.add_kind_of(KindOf::Structure);
     let mut factory = Object::new_under_construction(tmpl, ObjectId(4), Team::USA);
     factory.set_position(Vec3::new(80.0, 0.0, 80.0));
-    factory.selection_radius = 20.0;
+    factory.display.selection_radius = 20.0;
     assert!(factory.status.under_construction);
     objects.admit(factory.id, factory);
     sys.apply_structure_static_blocks(
@@ -401,7 +401,7 @@ fn under_construction_structure_blocks_path() {
     let mut logic = GameLogic::new();
     let mut place = ThingTemplate::new("TestScaffoldBarracks");
     place.add_kind_of(KindOf::Structure);
-    logic.templates.insert("TestScaffoldBarracks".into(), place);
+    logic.definitions.templates.insert("TestScaffoldBarracks".into(), place);
     let id = logic
         .create_object_under_construction(
             "TestScaffoldBarracks",
@@ -426,7 +426,7 @@ fn queued_move_does_not_charge_before_path() {
     let mut logic = GameLogic::new();
     let mut tmpl = ThingTemplate::new("Ranger");
     tmpl.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("Ranger".into(), tmpl);
+    logic.definitions.templates.insert("Ranger".into(), tmpl);
     let id = logic
         .create_object("Ranger", Team::USA, Vec3::new(10.0, 0.0, 10.0))
         .expect("ranger");
@@ -436,7 +436,7 @@ fn queued_move_does_not_charge_before_path() {
     logic.force_map_loaded_for_path_test(true);
     assert!(logic.assign_unit_path(id, Vec3::new(80.0, 0.0, 10.0), &[]));
     let unit = logic.host_object(id).expect("unit");
-    assert!(unit.navigation.waiting_for_path);
+    assert!(unit.motion.navigation.waiting_for_path);
     assert!(
         unit.movement.velocity.length_squared() < 1.0e-6,
         "must not charge the raw click, vel={:?}",
@@ -512,7 +512,7 @@ fn internal_astar_routes_infantry_and_vehicle_through_single_cell_opening() {
         });
         let mut unit = Object::new(template, ObjectId(id), Team::USA);
         unit.set_position(start);
-        unit.selection_radius = if is_vehicle { 15.0 } else { 8.0 };
+        unit.display.selection_radius = if is_vehicle { 15.0 } else { 8.0 };
         let objects = registered_path_fixture([(unit.id, unit)]);
         let path = sys.find_path_ex_surfaces(
             start,

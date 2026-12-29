@@ -10,7 +10,7 @@ impl PresentationFrame {
     /// Physics-visual inputs frozen from this session's current Object state.
     #[cfg(feature = "game_client")]
     pub fn physics_visual_facts(&self, id: ObjectId) -> Option<HostPhysicsVisualFacts> {
-        self.host_physics_visuals
+        self.poses.host_physics_visuals
             .objects
             .get(&id)
             .map(|object| object.facts)
@@ -130,13 +130,13 @@ impl PresentationFrame {
         match target.owner_player_id {
             Some(owner_player_id) => {
                 self.normal_enter_valid_explicit_owner(target) == Some(owner_player_id)
-                    && owner_player_id == self.local_player_id
+                    && owner_player_id == self.local.player_id
             }
             None => {
                 self.uses_legacy_team_ownership_fallback()
-                    && target.team == self.local_team
+                    && target.team == self.local.team
                     && self.normal_enter_unique_live_player_for_team(target.team)
-                        == Some(self.local_player_id)
+                        == Some(self.local.player_id)
             }
         }
     }
@@ -152,11 +152,11 @@ impl PresentationFrame {
             Some(target_owner)
                 if self.normal_enter_valid_explicit_owner(target) == Some(target_owner) =>
             {
-                if target_owner == self.local_player_id {
+                if target_owner == self.local.player_id {
                     return Relationship::Allies;
                 }
                 let Some(local) = self
-                    .player_info(self.local_player_id)
+                    .player_info(self.local.player_id)
                     .filter(|player| player.is_alive)
                 else {
                     return Relationship::Neutral;
@@ -174,15 +174,15 @@ impl PresentationFrame {
                 }
             }
             None if self.uses_legacy_team_ownership_fallback()
-                && self.normal_enter_unique_live_player_for_team(self.local_team)
-                    == Some(self.local_player_id)
+                && self.normal_enter_unique_live_player_for_team(self.local.team)
+                    == Some(self.local.player_id)
                 && self
                     .normal_enter_unique_live_player_for_team(target.team)
                     .is_some() =>
             {
-                if target.team == self.local_team {
+                if target.team == self.local.team {
                     Relationship::Allies
-                } else if target.team == Team::Neutral || self.local_team == Team::Neutral {
+                } else if target.team == Team::Neutral || self.local.team == Team::Neutral {
                     Relationship::Neutral
                 } else {
                     Relationship::Enemies
@@ -247,7 +247,7 @@ impl PresentationFrame {
     /// bypasses bridge, containment, or stealth ownership gates.
     /// Includes local-player FOW alpha for skip/darkening without mid-render queries.
     pub fn unit_render_inputs(&self) -> Vec<UnitRenderInput> {
-        if self.render_memo.is_armed() {
+        if self.scene.render_memo.is_armed() {
             return self.unit_render_inputs_shared().as_ref().clone();
         }
         self.compute_unit_render_inputs()
@@ -256,27 +256,27 @@ impl PresentationFrame {
     /// Read-only view of `unit_render_inputs()`; inside an armed render the
     /// derivation runs once for every consumer of this frame.
     pub fn unit_render_inputs_shared(&self) -> std::sync::Arc<Vec<UnitRenderInput>> {
-        if !self.render_memo.is_armed() {
+        if !self.scene.render_memo.is_armed() {
             return std::sync::Arc::new(self.compute_unit_render_inputs());
         }
-        self.render_memo
+        self.scene.render_memo
             .unit_inputs(|| self.compute_unit_render_inputs())
     }
 
     /// Finish the immutable input reads and hand the collector its mutable rows.
     pub(crate) fn take_unit_render_inputs(&self) -> Vec<UnitRenderInput> {
-        self.render_memo
+        self.scene.render_memo
             .take_unit_inputs()
             .unwrap_or_else(|| self.compute_unit_render_inputs())
     }
 
     /// Start a render during which this frame is not mutated.
     pub fn arm_render_memo(&self) {
-        self.render_memo.arm();
+        self.scene.render_memo.arm();
     }
 
     pub fn disarm_render_memo(&self) {
-        self.render_memo.disarm();
+        self.scene.render_memo.disarm();
     }
 
     fn compute_unit_render_inputs(&self) -> Vec<UnitRenderInput> {
@@ -303,16 +303,16 @@ impl PresentationFrame {
         let make_input =
             |object: &RenderableObject| {
                 let mut input = UnitRenderInput::from_renderable_with_environment(
-                    self.asset_owner.0.as_deref(),
+                    self.scene.asset_owner.0.as_deref(),
                     object,
                     self.world_env.is_snow,
                     self.world_env.night_model_condition,
                     self.frame.0,
                 );
-                input.object_pose = self.object_poses.get(&object.id).copied();
+                input.object_pose = self.poses.object_poses.get(&object.id).copied();
                 // The spectator camera has no player to signal camouflage to.
                 // Keep explicit script fades and actual visibility filtering.
-                if self.game_mode != crate::game_logic::GameMode::Shell
+                if self.match_info.game_mode != crate::game_logic::GameMode::Shell
                     && self.local_viewer_uses_friendly_stealth_look(object)
                 {
                     // Leftover setEffectiveOpacity result lives on the host
@@ -332,7 +332,7 @@ impl PresentationFrame {
                         if !disguise_template.is_empty() {
                             let fallback_model_key =
                                 crate::assets::mesh_asset_resolve::model_key_from_presentation(
-                                    self.asset_owner.0.as_deref(),
+                                    self.scene.asset_owner.0.as_deref(),
                                     Some(disguise_template.as_str()),
                                     disguise_template,
                                 );
@@ -343,7 +343,7 @@ impl PresentationFrame {
                                     ..Default::default()
                                 });
                             input.resolve_draw_models_for_template(
-                                self.asset_owner.0.as_deref(),
+                                self.scene.asset_owner.0.as_deref(),
                                 disguise_template,
                                 fallback_draw_models.as_slice(),
                             );
@@ -369,12 +369,12 @@ impl PresentationFrame {
                         std::sync::Arc::ptr_eq(current, models)
                     }) {
                         input.receiving_draw_models = Some(models.clone());
-                        input.resolve_draw_models_for_frozen_conditions(self.asset_owner.0.as_deref());
+                        input.resolve_draw_models_for_frozen_conditions(self.scene.asset_owner.0.as_deref());
                     }
                 } else {
                     let fallback_model_key =
                         crate::assets::mesh_asset_resolve::model_key_from_presentation(
-                            self.asset_owner.0.as_deref(),
+                            self.scene.asset_owner.0.as_deref(),
                             Some(visual_template_name),
                             visual_template_name,
                         );
@@ -386,7 +386,7 @@ impl PresentationFrame {
                         }
                     });
                     input.resolve_draw_models_for_template(
-                        self.asset_owner.0.as_deref(),
+                        self.scene.asset_owner.0.as_deref(),
                         visual_template_name,
                         fallback_draw_models.as_slice(),
                     );
@@ -420,7 +420,7 @@ impl PresentationFrame {
         // Admission owns the visual override and fallback order. Only project
         // immutable rows in parallel, with a separate shadow catalog per job.
         // Indexed collection writes directly into the recycled output arena.
-        let capacity = self.objects.len().max(self.direct_host_drawables.len());
+        let capacity = self.objects.len().max(self.poses.direct_host_drawables.len());
         if capacity >= 512 && rayon::current_num_threads() > 1 {
             use rayon::prelude::*;
             let mut sources = Vec::with_capacity(capacity);
@@ -481,9 +481,9 @@ impl PresentationFrame {
         // Only resident IDs need a fallback check. Track ownership in
         // the same lookup as the visual override, including blank names.
         let mut residents = FxHashMap::with_capacity_and_hasher(
-            self.direct_host_drawables.len(), Default::default(),
+            self.poses.direct_host_drawables.len(), Default::default(),
         );
-        for direct in self.direct_host_drawables.iter().filter(|d| d.resident) {
+        for direct in self.poses.direct_host_drawables.iter().filter(|d| d.resident) {
             let (visual, _) = residents.entry(direct.object.id).or_insert((None, false));
             if !direct.visual_template_name.trim().is_empty() {
                 *visual = Some(direct);
@@ -511,7 +511,7 @@ impl PresentationFrame {
             visit(object, direct);
         }
 
-        for (index, direct) in self.direct_host_drawables.iter().enumerate() {
+        for (index, direct) in self.poses.direct_host_drawables.iter().enumerate() {
             if index % 64 == 0 && cancelled() {
                 return None;
             }
@@ -567,14 +567,14 @@ impl PresentationFrame {
                 marker.receiving_draw_models = None;
                 marker.drawable_shroud = Default::default();
                 let mut input = UnitRenderInput::from_renderable_with_environment(
-                    self.asset_owner.0.as_deref(),
+                    self.scene.asset_owner.0.as_deref(),
                     &marker,
                     self.world_env.is_snow,
                     self.world_env.night_model_condition,
                     self.frame.0,
                 );
                 input.draw_models = crate::assets::resolve_presentation_draw_models_for_conditions(
-                    self.asset_owner.0.as_deref(),
+                    self.scene.asset_owner.0.as_deref(),
                     "RallyPointMarker",
                     &[],
                     input.model_condition_bits_with_combat_flags(),
@@ -614,14 +614,14 @@ impl PresentationFrame {
             marker.receiving_draw_models = None;
             marker.drawable_shroud = Default::default();
             let mut input = UnitRenderInput::from_renderable_with_environment(
-                self.asset_owner.0.as_deref(),
+                self.scene.asset_owner.0.as_deref(),
                 &marker,
                 self.world_env.is_snow,
                 self.world_env.night_model_condition,
                 self.frame.0,
             );
             input.draw_models = crate::assets::resolve_presentation_draw_models_for_conditions(
-                self.asset_owner.0.as_deref(),
+                self.scene.asset_owner.0.as_deref(),
                 "RallyPointMarker",
                 &[],
                 input.model_condition_bits_with_combat_flags(),
@@ -647,7 +647,7 @@ impl PresentationFrame {
         let container = self
             .objects.by_id(container_id)
             .or_else(|| {
-                self.direct_host_drawables
+                self.poses.direct_host_drawables
                     .iter()
                     .find(|direct| direct.object.id == container_id)
                     .map(|direct| &direct.object)
@@ -656,7 +656,7 @@ impl PresentationFrame {
             return false;
         };
         let direct = self
-            .direct_host_drawables
+            .poses.direct_host_drawables
             .iter()
             .find(|direct| direct.resident && direct.object.id == container_id);
         let uses_overlord_draw = match direct {
@@ -685,7 +685,7 @@ impl PresentationFrame {
         let container = self
             .objects.by_id(container_id)
             .or_else(|| {
-                self.direct_host_drawables
+                self.poses.direct_host_drawables
                     .iter()
                     .find(|direct| direct.object.id == container_id)
                     .map(|direct| &direct.object)
@@ -699,7 +699,7 @@ impl PresentationFrame {
     /// Projectile mesh pass inputs from frozen in-flight projectiles (model_key residual).
     pub fn projectile_render_inputs(&self) -> Vec<ProjectileRenderInput> {
         let mut out = Vec::new();
-        for p in &self.projectiles {
+        for p in &self.effects.projectiles {
             if let Some(input) = ProjectileRenderInput::from_presentation(p) {
                 out.push(input);
             }
@@ -961,42 +961,42 @@ impl PresentationFrame {
 
     /// True when local player has any radar provider and radar is not disabled.
     pub fn local_radar_active(&self) -> bool {
-        self.local_radar_count > 0 && !self.local_radar_disabled
+        self.local.radar_count > 0 && !self.local.radar_disabled
     }
 
     /// Energy ratio (produced / max(consumed,1)) for power bar UI.
     pub fn local_energy_ratio(&self) -> f32 {
-        let demand = self.local_power_consumed.max(1) as f32;
-        self.local_power_produced as f32 / demand
+        let demand = self.local.power_consumed.max(1) as f32;
+        self.local.power_produced as f32 / demand
     }
 
     /// Whether a science name is unlocked for the local player residual.
     pub fn local_has_science(&self, name: &str) -> bool {
-        self.local_unlocked_sciences.iter().any(|s| s == name)
+        self.local.unlocked_sciences.iter().any(|s| s == name)
     }
 
     /// Generals rank residual frozen at snapshot.
     pub fn local_rank_level(&self) -> u32 {
-        self.local_rank_level
+        self.local.rank_level
     }
 
     /// GeneralsExperience skill points.
     pub fn local_skill_points(&self) -> i32 {
-        self.local_skill_points
+        self.local.skill_points
     }
 
     /// Remaining science purchase points.
     pub fn local_science_purchase_points(&self) -> i32 {
-        self.local_science_purchase_points
+        self.local.science_purchase_points
     }
 
     /// ControlBar rank bar progress (0..100).
     pub fn local_rank_progress_percent(&self) -> i32 {
-        self.local_rank_progress_percent
+        self.local.rank_progress_percent
     }
 
     pub fn superweapon_timers(&self) -> &[PresentationSuperweaponTimer] {
-        &self.superweapon_timers
+        &self.indicators.superweapon_timers
     }
 
     /// Objects with a ready special power (UI / command button feed).

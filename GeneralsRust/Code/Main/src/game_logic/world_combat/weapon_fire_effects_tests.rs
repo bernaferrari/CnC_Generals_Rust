@@ -61,17 +61,17 @@ fn world(play_hidden: bool, suspend: u32, local_player: u32) -> (GameLogic, Obje
         .create_object_for_player("ReceivingEffectVictim", 2, Vec3::new(15.0, 0.0, 7.0))
         .unwrap();
     let actor = world.host_object_mut(source).unwrap();
-    actor.target = Some(target);
+    actor.targeting.target = Some(target);
     actor.restore_ai_state(AIState::Attacking);
-    actor.weapon.as_mut().unwrap().suspend_fx_frame = suspend;
-    world.frame = 30;
+    actor.armament.weapon.as_mut().unwrap().suspend_fx_frame = suspend;
+    world.timing.frame = 30;
     (world, source, target)
 }
 fn child(world: &GameLogic, name: &str) -> ObjectId {
     let ids: Vec<_> = world
         .host_objects()
         .registered()
-        .filter(|(_, o)| o.template_name == name)
+        .filter(|(_, o)| o.identity.template_name == name)
         .map(|(id, _)| *id)
         .collect();
     assert_eq!(ids.len(), 1, "one actual creation callback for {name}");
@@ -81,7 +81,7 @@ fn child(world: &GameLogic, name: &str) -> ObjectId {
 #[test]
 fn accepted_fire_reports_ocl_factory_failure_before_delivery() {
     let (mut owner, source, target) = world(false, 0, 1);
-    owner.templates.get_mut(FIRE_CHILD).unwrap().body_definition_error =
+    owner.definitions.templates.get_mut(FIRE_CHILD).unwrap().body.body_definition_error =
         Some("injected fire OCL factory failure".into());
     let origin = owner.host_object(source).unwrap().get_position();
     let target_position = owner.host_object(target).unwrap().get_position();
@@ -95,8 +95,8 @@ fn accepted_fire_reports_ocl_factory_failure_before_delivery() {
         &mut crate::game_logic::ScriptPresentationEffects::default(),
     );
     assert!(result.is_err(), "the accepted fire must report its OCL failure");
-    assert_eq!(owner.host_object(target).unwrap().health.current, 100.0);
-    assert!(!owner.host_objects().registered_values().any(|object| object.template_name == FIRE_CHILD));
+    assert_eq!(owner.host_object(target).unwrap().active_body_ledger.health.current, 100.0);
+    assert!(!owner.host_objects().registered_values().any(|object| object.identity.template_name == FIRE_CHILD));
 }
 #[test]
 fn accepted_fire_ocl_uses_the_source_object_basis() {
@@ -122,7 +122,7 @@ fn accepted_fire_ocl_uses_the_source_object_basis() {
     let mut expected = pose;
     expected.w_axis = (origin + Vec3::new(2.0, 1.0, 3.0)).extend(1.0);
     assert_eq!(owner.objects[&child].get_transform_matrix(), expected);
-    assert_eq!(owner.objects[&child].producer_id, Some(source));
+    assert_eq!(owner.objects[&child].work.producer_id, Some(source));
     owner.finish_accepted_weapon_discharge(accepted);
 }
 
@@ -146,25 +146,25 @@ fn normal_fire_ocl_precedes_lethal_body_callback_and_save_never_replays_it() {
         owner
             .host_object(source)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .unwrap()
             .ammo,
         Some(2)
     );
-    assert_eq!(owner.gunnery.weapon_discharge_log.len(), 1);
-    let muzzle = owner.combat_particles.systems_of_kind(
+    assert_eq!(owner.weapons.gunnery.weapon_discharge_log.len(), 1);
+    let muzzle = owner.weapons.combat_particles.systems_of_kind(
         crate::game_logic::combat_particles::CombatParticleKind::WeaponMuzzleFlash,
     );
     assert_eq!(muzzle.len(), 1, "named FireFX has no second generic muzzle");
     assert_eq!(muzzle[0].fx_list_name, "ReceivingFireFX");
-    assert_eq!(peer.gunnery.weapon_discharge_log.len(), 0);
-    assert_eq!(peer.host_object(peer_target).unwrap().health.current, 100.0);
+    assert_eq!(peer.weapons.gunnery.weapon_discharge_log.len(), 0);
+    assert_eq!(peer.host_object(peer_target).unwrap().active_body_ledger.health.current, 100.0);
     assert!(
         !peer
             .host_objects()
             .registered_values()
-            .any(|o| o.template_name == FIRE_CHILD)
+            .any(|o| o.identity.template_name == FIRE_CHILD)
     );
     // Save only at the real settled cleanup boundary. Immediate lethal Body
     // callbacks intentionally reject snapshots while destruction is pending.
@@ -177,16 +177,16 @@ fn normal_fire_ocl_precedes_lethal_body_callback_and_save_never_replays_it() {
     let saved = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut loaded, _, _) = world(false, 0, 1);
     builder.restore_from_snapshot(&saved, &mut loaded).unwrap();
-    loaded.frame = 31;
+    loaded.timing.frame = 31;
     loaded.update_combat(&[source, target], 1.0 / 30.0).unwrap();
     assert_eq!(child(&loaded, FIRE_CHILD), fire);
     assert_eq!(child(&loaded, DEATH_CHILD), death);
     assert_eq!(
-        loaded.gunnery.weapon_discharge_log.len(),
+        loaded.weapons.gunnery.weapon_discharge_log.len(),
         0,
         "load emits no old acceptance"
     );
-    let events = owner.gunnery.weapon_discharge_log.take_for_presentation();
+    let events = owner.weapons.gunnery.weapon_discharge_log.take_for_presentation();
     assert_eq!(events.len(), 1);
     assert_eq!(
         events[0].visual_plan.as_ref().unwrap().fx_route,
@@ -216,11 +216,11 @@ fn passive_fire_keeps_muzzle_origin_and_effect_gates_do_not_suppress_ocl() {
             owner.host_object(source).unwrap().get_position(),
             "CPP FireOCL uses the source object, not its contained muzzle"
         );
-        let events = owner.gunnery.weapon_discharge_log.take_for_presentation();
+        let events = owner.weapons.gunnery.weapon_discharge_log.take_for_presentation();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].source, source);
         assert_eq!(events[0].visual_plan.as_ref().unwrap().fx_route, expected);
-        let flashes = owner.combat_particles.systems_of_kind(
+        let flashes = owner.weapons.combat_particles.systems_of_kind(
             crate::game_logic::combat_particles::CombatParticleKind::WeaponMuzzleFlash,
         );
         if expected == FrozenWeaponVisualFxRoute::BroadcastWithFireFx {
@@ -233,7 +233,7 @@ fn passive_fire_keeps_muzzle_origin_and_effect_gates_do_not_suppress_ocl() {
             owner
                 .host_object(source)
                 .unwrap()
-                .weapon
+                .armament.weapon
                 .as_ref()
                 .unwrap()
                 .ammo,
@@ -257,12 +257,12 @@ fn nested_attack_acceptance_delivers_fire_effects_before_body_and_never_requeues
     );
     let mut accepted_frame = None;
     for frame in 30..=45 {
-        owner.frame = frame;
+        owner.timing.frame = frame;
         // Normal combat must yield to this actual installed nested machine.
         owner.update_combat(&[source, target], 1.0 / 30.0).unwrap();
-        owner.frame = frame;
+        owner.timing.frame = frame;
     owner.update_combat(&[source], 0.0).unwrap();
-        if owner.gunnery.weapon_discharge_log.len() != 0 {
+        if owner.weapons.gunnery.weapon_discharge_log.len() != 0 {
             accepted_frame = Some(frame);
             break;
         }
@@ -276,7 +276,7 @@ fn nested_attack_acceptance_delivers_fire_effects_before_body_and_never_requeues
     );
     assert!(
         owner.host_object(target).map_or(true, |victim| {
-            victim.health.current == 0.0 && !victim.is_alive()
+            victim.active_body_ledger.health.current == 0.0 && !victim.is_alive()
         }),
         "real lethal Body phase completed"
     );
@@ -284,32 +284,32 @@ fn nested_attack_acceptance_delivers_fire_effects_before_body_and_never_requeues
         owner
             .host_object(source)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .unwrap()
             .ammo,
         Some(2)
     );
-    assert_eq!(owner.gunnery.weapon_discharge_log.len(), 1);
+    assert_eq!(owner.weapons.gunnery.weapon_discharge_log.len(), 1);
     assert_eq!(
-        crate::game_logic::combat::pending_projectile_queue_len_for_test(&owner.combat_system),
+        crate::game_logic::combat::pending_projectile_queue_len_for_test(&owner.weapons.combat_system),
         0
     );
     assert_eq!(
-        crate::game_logic::combat::live_projectileless_delayed_count_for_test(&owner.combat_system),
+        crate::game_logic::combat::live_projectileless_delayed_count_for_test(&owner.weapons.combat_system),
         0
     );
-    let flashes = owner.combat_particles.systems_of_kind(
+    let flashes = owner.weapons.combat_particles.systems_of_kind(
         crate::game_logic::combat_particles::CombatParticleKind::WeaponMuzzleFlash,
     );
     assert_eq!(flashes.len(), 1);
     assert_eq!(flashes[0].fx_list_name, "ReceivingFireFX");
     assert_eq!(flashes[0].position, Vec3::new(5.0, 0.0, 7.0));
-    owner.frame = frame + 1;
+    owner.timing.frame = frame + 1;
     crate::game_logic::combat::drain_pending_projectiles(
-        &mut owner.combat_system,
+        &mut owner.weapons.combat_system,
         owner.objects.read(),
-        owner.frame,
+        owner.timing.frame,
         &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
     );
     owner.apply_owned_projectileless_delayed_damage().unwrap();
@@ -317,7 +317,7 @@ fn nested_attack_acceptance_delivers_fire_effects_before_body_and_never_requeues
     assert_eq!(child(&owner, FIRE_CHILD), fire);
     assert_eq!(child(&owner, DEATH_CHILD), death);
     assert_eq!(
-        owner.gunnery.weapon_discharge_log.len(),
+        owner.weapons.gunnery.weapon_discharge_log.len(),
         1,
         "later combat phase cannot replay this acceptance"
     );
@@ -325,28 +325,28 @@ fn nested_attack_acceptance_delivers_fire_effects_before_body_and_never_requeues
         owner
             .host_object(source)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .unwrap()
             .ammo,
         Some(2)
     );
-    assert_eq!(peer.host_object(peer_target).unwrap().health.current, 100.0);
+    assert_eq!(peer.host_object(peer_target).unwrap().active_body_ledger.health.current, 100.0);
     assert_eq!(
         peer.host_object(peer_source)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .unwrap()
             .ammo,
         Some(3)
     );
-    assert_eq!(peer.gunnery.weapon_discharge_log.len(), 0);
+    assert_eq!(peer.weapons.gunnery.weapon_discharge_log.len(), 0);
     assert!(
         !peer
             .host_objects()
             .registered_values()
-            .any(|object| object.template_name == FIRE_CHILD)
+            .any(|object| object.identity.template_name == FIRE_CHILD)
     );
 }
 
@@ -355,7 +355,7 @@ fn no_drawable_skips_muzzle_fx_but_still_runs_fire_ocl() {
     // C++ Weapon.cpp:889 — muzzle/FireFX require sourceObj->getDrawable();
     // FireOCL at 943 is outside that gate and must still run.
     let (mut owner, source, target) = world(false, 0, 1);
-    owner.host_object_mut(source).unwrap().visuals.has_drawable = false;
+    owner.host_object_mut(source).unwrap().display.visuals.has_drawable = false;
     let origin = owner.host_object(source).unwrap().get_position();
     let accepted = owner.begin_owned_weapon_effects_with_effects(
         source,
@@ -374,14 +374,14 @@ fn no_drawable_skips_muzzle_fx_but_still_runs_fire_ocl() {
         Vec3::new(5.0, 0.0, 7.0),
         "FireOCL must still spawn without a Drawable"
     );
-    let flashes = owner.combat_particles.systems_of_kind(
+    let flashes = owner.weapons.combat_particles.systems_of_kind(
         crate::game_logic::combat_particles::CombatParticleKind::WeaponMuzzleFlash,
     );
     assert!(
         flashes.is_empty(),
         "no-Drawable source must not play muzzle/FireFX"
     );
-    let events = owner.gunnery.weapon_discharge_log.take_for_presentation();
+    let events = owner.weapons.gunnery.weapon_discharge_log.take_for_presentation();
     assert_eq!(events.len(), 1);
     assert!(
         events[0].visual_plan.is_none(),

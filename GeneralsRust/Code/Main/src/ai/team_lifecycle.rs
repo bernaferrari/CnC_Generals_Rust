@@ -26,7 +26,7 @@ impl<N> TeamDepartureHost for OwnedTeamDestructionHost<'_, '_, N> {
     fn team_departure_facts(&mut self, object_id: u32) -> Option<TeamDepartureFacts> {
         let object = self.world.host_object(ObjectId(object_id))?;
         Some(TeamDepartureFacts {
-            current_team: object.team_instance_id,
+            current_team: object.identity.team_instance_id,
         })
     }
 
@@ -51,8 +51,8 @@ impl<N> TeamDepartureHost for OwnedTeamDestructionHost<'_, '_, N> {
             .world
             .host_object_ownership_partition_mut(ObjectId(object_id))
         {
-            object.team_instance_id = None;
-            object.team_instance_name.clear();
+            object.identity.team_instance_id = None;
+            object.identity.team_instance_name.clear();
             object.set_team_and_owner_with_partition_owner(
                 Team::Neutral,
                 None,
@@ -143,7 +143,7 @@ impl GameLogic {
         interpreter: Option<&ScriptInterpreter>,
     ) -> bool {
         self.delete_ai_team_with_observer(id, interpreter, |world, name| {
-            for ai in world.ai_manager.ai_players.values_mut() {
+            for ai in world.behavior.ai_manager.ai_players.values_mut() {
                 ai.ai_pre_team_destroy(Some(id), name);
             }
         })

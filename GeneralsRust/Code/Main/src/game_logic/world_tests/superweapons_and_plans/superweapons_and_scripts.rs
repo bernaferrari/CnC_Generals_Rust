@@ -49,7 +49,7 @@ fn register_owned_fixture_team(world: &mut GameLogic, name: &str, members: &[Obj
         factory.create_team(name).unwrap()
     };
     for id in members {
-        world.host_object_mut(*id).unwrap().team_instance_name = name.into();
+        world.host_object_mut(*id).unwrap().identity.team_instance_name = name.into();
         team.write().unwrap().add_member(id.0);
     }
     team.write().unwrap().set_active();

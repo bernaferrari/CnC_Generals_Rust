@@ -245,7 +245,7 @@ fn feed_ini_path(
 /// Store the completed CRC on the runtime GlobalData view.
 pub fn publish_ini_crc(crc: u32) {
     let mut data = game_engine::common::global_data::write();
-    data.ini_crc = crc;
+    data.files.ini_crc = crc;
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

@@ -270,7 +270,7 @@ fn find_map_enemy_structure(logic: &GameLogic) -> Option<ObjectId> {
             s += 200;
         }
         // Prefer tougher buildings as primary kill target.
-        s += (o.health.current.min(5000.0) / 10.0) as i32;
+        s += (o.active_body_ledger.health.current.min(5000.0) / 10.0) as i32;
         s
     };
     enemies.into_iter().max_by_key(|o| score(o)).map(|o| o.id)
@@ -288,7 +288,7 @@ fn is_armed_defender(logic: &GameLogic, o: &crate::game_logic::object::Object) -
     }
     // Mine-clearing and air-only weapons cannot threaten this ground squad.
     // A garrison or SpawnBehavior can still delegate fire to another Object.
-    let mut weapons = (0..3).filter_map(|slot| o.weapon_slot(slot)).peekable();
+    let mut weapons = (0..3).filter_map(|slot| o.armament.slot(slot)).peekable();
     weapons.peek().is_none()
         || o.is_kind_of(KindOf::SpawnsAreTheWeapons)
         || weapons.any(|weapon| weapon.can_target_ground)
@@ -365,9 +365,9 @@ fn find_human_harvester(logic: &GameLogic) -> Option<ObjectId> {
 fn first_present_template(logic: &GameLogic, candidates: &[&str]) -> Option<String> {
     candidates
         .iter()
-        .find(|name| match &logic.object_content.receiving_module_content {
+        .find(|name| match &logic.definitions.object_content.receiving_module_content {
             Some(content) => content.admitted_template(name).is_some(),
-            None => logic.templates.contains_key(**name),
+            None => logic.definitions.templates.contains_key(**name),
         })
         .map(|s| (*s).to_string())
 }
@@ -398,7 +398,7 @@ fn is_produced_ranger(name: &str) -> bool {
 /// (CivilianBuilding.ini), never RESOURCE/HARVESTABLE.
 fn is_stocked_supply_warehouse(logic: &GameLogic, o: &crate::game_logic::object::Object) -> bool {
     o.is_alive()
-        && o.thing().template.dock_kind == crate::game_logic::DockKind::SupplyWarehouse
+        && o.thing().template.docking.dock_kind == crate::game_logic::DockKind::SupplyWarehouse
         && logic.unit_warehouse_has_stock(o.id)
 }
 
@@ -435,9 +435,9 @@ fn resolve_map_gather_target(logic: &mut GameLogic, base: Vec3) -> (Option<Objec
 /// plus one second of command/exit slack per item.
 fn authored_build_frames(logic: &GameLogic, template_name: &str, count: usize) -> usize {
     let seconds = logic
-        .templates
+        .definitions.templates
         .get(template_name)
-        .map(|t| t.build_time.max(0.0))
+        .map(|t| t.construction.build_time.max(0.0))
         .unwrap_or(0.0);
     let per_item = (seconds * crate::pick_ray::LOGIC_FRAMES_PER_SECOND).ceil() as usize;
     count * (per_item + crate::pick_ray::LOGIC_FRAMES_PER_SECOND as usize)
@@ -461,7 +461,7 @@ fn existing_or_dozer_built(
             .find(|o| {
                 o.owner_player_id == Some(0) && o.is_alive() && o.is_constructed() && is_kind(o)
             })
-            .map(|o| (o.template_name.clone(), o.id))
+            .map(|o| (o.identity.template_name.clone(), o.id))
     };
     if let Some(found) = finished_human(logic) {
         return Ok(Some(found));
@@ -512,7 +512,7 @@ fn existing_or_dozer_built(
             .filter(|o| {
                 o.owner_player_id == Some(0)
                     && o.is_alive()
-                    && o.template_name == name
+                    && o.identity.template_name == name
                     && o.status.under_construction
             })
             .min_by(|a, b| {
@@ -558,7 +558,7 @@ fn collect_live_assault_units(logic: &GameLogic) -> Vec<ObjectId> {
     logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.team == Team::USA && o.is_alive() && (is_produced_ranger(&o.template_name) || o.template_name == CRUSADER))
+        .filter(|o| o.team == Team::USA && o.is_alive() && (is_produced_ranger(&o.identity.template_name) || o.identity.template_name == CRUSADER))
         .map(|o| o.id)
         .collect()
 }
@@ -578,7 +578,7 @@ fn live_assault_units(logic: &GameLogic, units: &[ObjectId]) -> Vec<ObjectId> {
 fn primary_weapon_range(logic: &GameLogic, rid: ObjectId) -> f32 {
     logic
         .host_object(rid)
-        .and_then(|o| o.weapon.as_ref().map(|w| w.range))
+        .and_then(|o| o.armament.weapon.as_ref().map(|w| w.range))
         .unwrap_or(100.0)
 }
 
@@ -598,7 +598,7 @@ fn assault_speeds_are_authored(logic: &GameLogic, units: &[ObjectId]) -> bool {
         && units.iter().all(|id| {
             logic.host_object(*id).is_some_and(|object| {
                 let speed = object.movement.max_speed;
-                let maximum = if object.template_name == CRUSADER { 30.0 } else { 20.0 };
+                let maximum = if object.identity.template_name == CRUSADER { 30.0 } else { 20.0 };
                 speed > 0.0 && speed <= maximum + 0.01
             })
         })
@@ -703,7 +703,7 @@ impl AiProbe {
             }
             if o.is_kind_of(KindOf::Structure) {
                 probe.structures += 1;
-                *names.entry(o.template_name.clone()).or_default() += 1;
+                *names.entry(o.identity.template_name.clone()).or_default() += 1;
             } else {
                 probe.units += 1;
             }
@@ -808,7 +808,7 @@ fn fight_with_assault_force(
     let hits_on_ai_before = tally.hits_on_ai;
 
     let primary_hp_before = primary_target
-        .and_then(|id| logic.host_object(id).map(|o| o.health.current))
+        .and_then(|id| logic.host_object(id).map(|o| o.active_body_ledger.health.current))
         .unwrap_or(0.0);
     tally.observe_pending(logic);
     logic.feedback.health_events.clear_damage();
@@ -893,13 +893,13 @@ fn fight_with_assault_force(
 
         let (ep, target_hp) = logic
             .host_object(tid)
-            .map(|o| (o.get_position(), o.health.current))
+            .map(|o| (o.get_position(), o.active_body_ledger.health.current))
             .unwrap_or((Vec3::ZERO, 0.0));
 
         if log::log_enabled!(log::Level::Debug)
             && (focus_target != Some(tid) || round % 75 == 0)
         {
-            let target = logic.host_object(tid).map(|object| object.template_name.as_str());
+            let target = logic.host_object(tid).map(|object| object.identity.template_name.as_str());
             let positions: Vec<_> = live
                 .iter()
                 .filter_map(|id| {
@@ -974,7 +974,7 @@ fn fight_with_assault_force(
                 combat_destroyed = true;
                 any_damage = true;
             } else if let Some(o) = logic.host_object(pid) {
-                if o.health.current < primary_hp_before {
+                if o.active_body_ledger.health.current < primary_hp_before {
                     any_damage = true;
                 }
             }
@@ -1014,7 +1014,7 @@ fn fight_with_assault_force(
     }
     if let Some(pid) = primary_target {
         if let Some(o) = logic.host_object(pid) {
-            if o.health.current < primary_hp_before {
+            if o.active_body_ledger.health.current < primary_hp_before {
                 any_damage = true;
             }
         } else {
@@ -1075,7 +1075,7 @@ fn run_map_world_skirmish(
     };
     let dozer_is_retail = logic
         .host_object(dozer)
-        .map(|o| o.template_name == "USA_Dozer" || o.template_name.starts_with("America"))
+        .map(|o| o.identity.template_name == "USA_Dozer" || o.identity.template_name.starts_with("America"))
         .unwrap_or(false);
 
     // Move the dozer via the production Move command.
@@ -1127,7 +1127,7 @@ fn run_map_world_skirmish(
         base,
         &["AmericaSupplyCenter", "USA_SupplyCenter"],
         3,
-        |o| o.thing().template.dock_kind == crate::game_logic::DockKind::SupplyCenter,
+        |o| o.thing().template.docking.dock_kind == crate::game_logic::DockKind::SupplyCenter,
     )?;
 
     // Gather target: map SupplyDock/pile → seed an admitted retail dock.
@@ -1162,7 +1162,7 @@ fn run_map_world_skirmish(
         logic.process_commands();
         gathered = logic
             .host_object(gatherer)
-            .map(|o| o.ai_state() == AIState::Gathering && o.target == Some(sid))
+            .map(|o| o.ai_state() == AIState::Gathering && o.targeting.target == Some(sid))
             .unwrap_or(false);
     }
     let system = CommandSystem::new();
@@ -1198,7 +1198,7 @@ fn run_map_world_skirmish(
                 g.host_objects()
                     .registered_values()
                     .filter(|o| {
-                        o.team == Team::USA && o.is_alive() && is_produced_ranger(&o.template_name)
+                        o.team == Team::USA && o.is_alive() && is_produced_ranger(&o.identity.template_name)
                     })
                     .count()
                     >= 2
@@ -1258,7 +1258,7 @@ fn run_map_world_skirmish(
                         .filter(|o| {
                             o.team == Team::USA
                                 && o.is_alive()
-                                && is_produced_ranger(&o.template_name)
+                                && is_produced_ranger(&o.identity.template_name)
                         })
                         .count()
                         >= 4
@@ -1309,7 +1309,7 @@ fn run_map_world_skirmish(
         base,
         &["AmericaWarFactory"],
         11,
-        |object| object.template_name == "AmericaWarFactory",
+        |object| object.identity.template_name == "AmericaWarFactory",
     )?
     .map(|(_, id)| id);
     if let Some(factory) = factory {
@@ -1325,7 +1325,7 @@ fn run_map_world_skirmish(
         let result = system.execute_command(&order, logic);
         let _ = run_until(logic, authored_build_frames(logic, CRUSADER, 4), |world| {
             world.host_objects().registered_values().filter(|object| {
-                object.team == Team::USA && object.is_alive() && object.template_name == CRUSADER
+                object.team == Team::USA && object.is_alive() && object.identity.template_name == CRUSADER
             }).count() >= 4
         })?;
         log::debug!(
@@ -1350,7 +1350,7 @@ fn run_map_world_skirmish(
         production_units.iter().all(|id| {
             logic
                 .host_object(*id)
-                .map(|o| o.weapon.is_some())
+                .map(|o| o.armament.weapon.is_some())
                 .unwrap_or(false)
         }),
         "production rangers must receive template weapons at create"
@@ -1387,7 +1387,7 @@ fn run_map_world_skirmish(
                     .host_objects()
                     .registered_values()
                     .filter(|o| {
-                        o.team == Team::USA && o.is_alive() && is_produced_ranger(&o.template_name)
+                        o.team == Team::USA && o.is_alive() && is_produced_ranger(&o.identity.template_name)
                     })
                     .count();
                 // Top up only when the squad is thin — avoid 360 full-map ticks
@@ -1412,7 +1412,7 @@ fn run_map_world_skirmish(
                             .filter(|o| {
                                 o.team == Team::USA
                                     && o.is_alive()
-                                    && is_produced_ranger(&o.template_name)
+                                    && is_produced_ranger(&o.identity.template_name)
                             })
                             .count()
                             >= need
@@ -1423,7 +1423,7 @@ fn run_map_world_skirmish(
         if wave > 0 && let Some(factory) = factory {
             let tanks = |world: &GameLogic| {
                 world.host_objects().registered_values().filter(|object| {
-                    object.team == Team::USA && object.is_alive() && object.template_name == CRUSADER
+                    object.team == Team::USA && object.is_alive() && object.identity.template_name == CRUSADER
                 }).count()
             };
             let missing = (4 + 4 * wave as usize).saturating_sub(tanks(logic));
@@ -1664,7 +1664,7 @@ fn run_with_continuation(
     // Combat world: host AI on. Keep AI structure catalog (no mid-scenario
     // strip residual).
     debug_assert!(
-        logic.templates.contains_key("GLACommandCenter"),
+        logic.definitions.templates.contains_key("GLACommandCenter"),
         "retail GLA structure templates must remain installed (no catalog strip)"
     );
     let ai_disabled_for_slice = false;
@@ -1705,7 +1705,7 @@ fn run_with_continuation(
     // admits only INI templates), not the port's GLA_* aliases.
     let ai_structure_templates_retained = ["GLACommandCenter", "GLABarracks", "GLASupplyStash", "GLAArmsDealer"]
         .iter()
-        .all(|name| logic.templates.contains_key(*name));
+        .all(|name| logic.definitions.templates.contains_key(*name));
 
     // synthetic_combat=false when main combat ran on map objects (no mop-up wipe required).
     // Fail-closed: missing map combat keeps synthetic_combat=true so playable_claim stays false.

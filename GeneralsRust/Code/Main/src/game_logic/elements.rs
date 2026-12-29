@@ -24,26 +24,26 @@ fn harm(c: &Cell) -> f32 {
     (c.heat - 0.34).max(0.) + c.gas + c.concentration() + c.fallout
 }
 
-pub(crate) fn whirls(o: &Object) -> bool { is_whirl(&o.template_name) }
+pub(crate) fn whirls(o: &Object) -> bool { is_whirl(&o.identity.template_name) }
 
 pub(crate) fn is_whirl(name: &str) -> bool { name.contains("Firestorm") && !name.contains("Test") }
 
 impl GameLogic {
     /// Standing grass at a point, 0 bare to 1 waist high.
     pub(super) fn grass_at(&self, p: Vec2) -> f32 {
-        if self.environment.ground_surface.as_ref().and_then(|s| s.at(p.x, p.y)) != Some(Material::Turf) { return 0.; }
-        self.environment.landscape.ground.sample(p).grass()
+        if self.battle.environment.ground_surface.as_ref().and_then(|s| s.at(p.x, p.y)) != Some(Material::Turf) { return 0.; }
+        self.battle.environment.landscape.ground.sample(p).grass()
     }
 
     /// How well the grass hides this man. Lying down hides him far better.
     pub(super) fn hidden_by_grass(&self, o: &Object) -> f32 {
         if !o.is_kind_of(KindOf::Infantry) || o.movement.velocity.xz().length() > 6. { return 0.; }
-        self.grass_at(o.get_position().xz()) * if o.appearance.prone_timer > 0. { 0.8 } else { 0.4 }
+        self.grass_at(o.get_position().xz()) * if o.display.appearance.prone_timer > 0. { 0.8 } else { 0.4 }
     }
 
     /// Harm where a man stands, and flames about to reach him.
     pub(super) fn peril(&self, p: Vec2) -> f32 {
-        let ground = &self.environment.landscape.ground;
+        let ground = &self.battle.environment.landscape.ground;
         if ground.is_empty() { return 0.; }
         let near = [Vec2::X, Vec2::Y, -Vec2::X, -Vec2::Y].into_iter()
             .map(|d| ground.sample(p + d * SPAN)).map(|c| c.blaze.max(0.5 * harm(&c))).fold(0., f32::max);
@@ -56,10 +56,10 @@ impl GameLogic {
         let at = o.get_position();
         let me = at.xz();
         let here = self.peril(me);
-        if here < BEARS || o.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8 { return None; }
-        let wind = self.prevailing_wind(self.frame).clamp_length_max(8.);
+        if here < BEARS || o.motion.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8 { return None; }
+        let wind = self.prevailing_wind(self.timing.frame).clamp_length_max(8.);
         let grid = &self.pathfinding_system.grid;
-        let surfaces = if o.locomotor.locomotor_surfaces == 0 { generals_sim::pathfinding::SURFACE_GROUND } else { o.locomotor.locomotor_surfaces };
+        let surfaces = if o.motion.locomotor.locomotor_surfaces == 0 { generals_sim::pathfinding::SURFACE_GROUND } else { o.motion.locomotor.locomotor_surfaces };
         let turn = o.id.0 as f32 * 2.4;
         let mut best: Option<(f32, Vec2)> = None;
         for reach in [26., 48., 80., 120.] {
@@ -83,15 +83,15 @@ impl GameLogic {
 
     /// Fire whirls light the ground under them and pull everything loose in.
     pub(super) fn turn_whirls(&mut self) {
-        if !self.motion_rules.enhanced() || !self.frame.is_multiple_of(3) { return; }
+        if !self.rules.motion_rules.enhanced() || !self.timing.frame.is_multiple_of(3) { return; }
         let whirls: Vec<(ObjectId, Vec3)> = self.objects.registered_values()
             .filter(|o| whirls(o) && !o.status.destroyed).map(|o| (o.id, o.get_position())).collect();
         if whirls.is_empty() { return; }
         for &(_, at) in &whirls {
             let eye = at.xz();
             for k in 0..10 {
-                let arm = Vec2::from_angle(k as f32 * 2.4 + self.frame as f32 * 0.07);
-                self.environment.landscape.ground.deposit(eye + arm * (WHIRL * 0.17 * (k as f32).sqrt()), Deposit::Heat, 0.16);
+                let arm = Vec2::from_angle(k as f32 * 2.4 + self.timing.frame as f32 * 0.07);
+                self.battle.environment.landscape.ground.deposit(eye + arm * (WHIRL * 0.17 * (k as f32).sqrt()), Deposit::Heat, 0.16);
             }
             // Smoke and gas lying around it run inward along a spiral.
             let far = (2.4 * WHIRL / SPAN) as i32;
@@ -102,14 +102,14 @@ impl GameLogic {
                     if d < SPAN || d > 2.4 * WHIRL { continue; }
                     let pull = 20. * (1. - d / (2.6 * WHIRL));
                     let inward = -arm / d;
-                    self.environment.landscape.ground.gust(eye + arm, (inward + 0.7 * inward.perp()) * pull);
+                    self.battle.environment.landscape.ground.gust(eye + arm, (inward + 0.7 * inward.perp()) * pull);
                 }
             }
         }
         let mut pulled = Vec::new();
         for (_, o) in self.objects.awake() {
-            let Some(body) = o.loose.as_ref() else { continue };
-            if o.appearance.drawable_hidden { continue; }
+            let Some(body) = o.motion.loose.as_ref() else { continue };
+            if o.display.appearance.drawable_hidden { continue; }
             let p = o.get_position();
             for &(_, at) in &whirls {
                 let arm = p - at;
@@ -126,7 +126,7 @@ impl GameLogic {
             }
         }
         for (id, push, arm) in pulled {
-            if let Some(o) = self.objects.get_mut(&id) && let Some(body) = &mut o.loose {
+            if let Some(o) = self.objects.get_mut(&id) && let Some(body) = &mut o.motion.loose {
                 body.push(push, Vec3::Y * arm);
                 o.publish_loose_velocity();
             }
@@ -150,10 +150,10 @@ mod tests {
 
     fn field(material: Material) -> GameLogic {
         let mut world = GameLogic::new();
-        world.motion_rules = MotionRules::Enhanced;
+        world.rules.motion_rules = MotionRules::Enhanced;
         world.pathfinding_system.grid = crate::game_logic::PathfindingGrid::new(640., 640., 10.);
         world.override_world_size(1280., 1280.);
-        world.environment.ground_surface = Some(GroundSurface::new(64, 0, vec![material as u8; 64 * 64].into()));
+        world.battle.environment.ground_surface = Some(GroundSurface::new(64, 0, vec![material as u8; 64 * 64].into()));
         world
     }
 
@@ -171,13 +171,13 @@ mod tests {
         let mut world = field(Material::Turf);
         let id = man(&mut world);
         let standing = world.hidden_by_grass(&world.objects[&id]);
-        world.objects.get_mut(&id).unwrap().appearance.prone_timer = 1.;
+        world.objects.get_mut(&id).unwrap().display.appearance.prone_timer = 1.;
         let lying = world.hidden_by_grass(&world.objects[&id]);
         assert!(standing > 0.2 && lying > standing);
-        world.environment.landscape.ground.burn(HERE.xz(), 1.);
+        world.battle.environment.landscape.ground.burn(HERE.xz(), 1.);
         for tick in 1..200 { world.advance_landscape(3 * tick, 0.); }
         let burnt = world.hidden_by_grass(&world.objects[&id]);
-        assert!(burnt < 0.25 * lying, "{burnt} of {lying}: {:?}", world.environment.landscape.ground.sample(HERE.xz()));
+        assert!(burnt < 0.25 * lying, "{burnt} of {lying}: {:?}", world.battle.environment.landscape.ground.sample(HERE.xz()));
         let mut road = field(Material::Concrete);
         let id = man(&mut road);
         assert_eq!(road.hidden_by_grass(&road.objects[&id]), 0.);
@@ -190,7 +190,7 @@ mod tests {
             let id = man(&mut world);
             assert!(world.way_out(&world.objects[&id]).is_none());
             for x in -3..=3 {
-                for y in -3..=3 { world.environment.landscape.ground.deposit(HERE.xz() + Vec2::new(x as f32, y as f32) * SPAN, what, 1.); }
+                for y in -3..=3 { world.battle.environment.landscape.ground.deposit(HERE.xz() + Vec2::new(x as f32, y as f32) * SPAN, what, 1.); }
             }
             let to = world.way_out(&world.objects[&id]).expect("a way out");
             assert!(world.peril(to.xz()) < BEARS && to.distance(HERE) > 3. * SPAN, "{to}");
@@ -204,21 +204,21 @@ mod tests {
         let id = man(&mut world);
         let at = {
             let o = world.objects.get_mut(&id).unwrap();
-            o.pathfind_layer = 5;
-            o.health.maximum = 3.;
-            o.health.current = 3.;
+            o.motion.pathfind_layer = 5;
+            o.active_body_ledger.health.maximum = 3.;
+            o.active_body_ledger.health.current = 3.;
             o.get_position().xz()
         };
-        world.frame = 6;
+        world.timing.frame = 6;
         world.exchange_with_bodies(&mut Default::default()).unwrap();
-        assert_eq!(world.objects[&id].health.current, 3., "a clean deck is safe");
-        world.environment.landscape.decks.deposit(5, at, Deposit::Fallout, 2., claim(ObjectId(99), Team::China));
+        assert_eq!(world.objects[&id].active_body_ledger.health.current, 3., "a clean deck is safe");
+        world.battle.environment.landscape.decks.deposit(5, at, Deposit::Fallout, 2., claim(ObjectId(99), Team::China));
         for _ in 0..20 {
-            world.frame += 6;
+            world.timing.frame += 6;
             world.exchange_with_bodies(&mut Default::default()).unwrap();
         }
         let o = &world.objects[&id];
-        assert!(!o.is_alive(), "{:?}", o.health);
+        assert!(!o.is_alive(), "{:?}", o.active_body_ledger.health);
     }
 
     #[test]
@@ -229,13 +229,13 @@ mod tests {
         world.objects.insert(storm.id, storm);
         let mut scrap = Object::new(ThingTemplate::new("Scrap"), ObjectId(2), Team::USA);
         scrap.set_position(HERE + Vec3::X * 80.);
-        scrap.physics.physics_mass = 5.;
+        scrap.motion.physics.physics_mass = 5.;
         scrap.set_loose(Vec3::ONE);
         world.objects.insert(scrap.id, scrap);
-        world.frame = 3;
+        world.timing.frame = 3;
         world.turn_whirls();
-        assert!(world.environment.landscape.ground.sample(HERE.xz()).heat > 0.1);
-        assert!(world.objects[&ObjectId(2)].loose.as_ref().unwrap().velocity.x < -0.5);
+        assert!(world.battle.environment.landscape.ground.sample(HERE.xz()).heat > 0.1);
+        assert!(world.objects[&ObjectId(2)].motion.loose.as_ref().unwrap().velocity.x < -0.5);
     }
 
     #[test]
@@ -244,21 +244,21 @@ mod tests {
         let mut world = field(Material::Turf);
         // It runs out from the source. Far ground is clean until it arrives.
         for frame in 0..=135 {
-            world.frame = frame;
+            world.timing.frame = frame;
             if frame.is_multiple_of(23) { world.surface_impact(HERE, 200., Radiation, 25., false, Default::default()); }
             world.advance_landscape(frame, 0.);
             if frame == 30 {
-                let dose = |out: f32| world.environment.landscape.ground.sample(HERE.xz() + Vec2::X * out).fallout;
+                let dose = |out: f32| world.battle.environment.landscape.ground.sample(HERE.xz() + Vec2::X * out).fallout;
                 assert!(dose(32.) > 0.1 && dose(160.) == 0., "{} {}", dose(32.), dose(160.));
             }
         }
-        let dose = |out: f32| world.environment.landscape.ground.sample(HERE.xz() + Vec2::X * out).fallout;
+        let dose = |out: f32| world.battle.environment.landscape.ground.sample(HERE.xz() + Vec2::X * out).fallout;
         let harms = generals_sim::environment::landscape::FALLOUT_HARMS;
         assert!(dose(0.) > dose(100.) && dose(100.) > harms, "{} {}", dose(0.), dose(100.));
         assert!(dose(185.) > 0. && dose(225.) == 0.);
         assert!(world.harms_through_ground(Radiation, ObjectId(7)));
         assert!(!world.harms_through_ground(Explosive, ObjectId(7)));
-        world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+        world.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
         assert!(!world.harms_through_ground(Radiation, ObjectId(7)));
     }
 
@@ -268,7 +268,7 @@ mod tests {
         let mut world = field(Material::Turf);
         let mut template = ThingTemplate::new("Factory");
         template.add_kind_of(KindOf::Structure);
-        template.geometry_info = crate::game_logic::HostGeometryInfo {
+        template.geometry.geometry_info = crate::game_logic::HostGeometryInfo {
             geom_type: crate::game_logic::HostGeometryType::Box, is_small: false, height: 30.,
             major_radius: 40., minor_radius: 30., authored: true,
         };
@@ -276,11 +276,11 @@ mod tests {
         factory.set_position(HERE + Vec3::X * 150.);
         world.objects.insert(factory.id, factory);
         for frame in 0..=135 {
-            world.frame = frame;
+            world.timing.frame = frame;
             if frame.is_multiple_of(23) { world.surface_impact(HERE, 200., Radiation, 25., false, Default::default()); }
             world.advance_landscape(frame, 0.);
         }
-        let dose = |at: Vec2| world.environment.landscape.ground.sample(HERE.xz() + at).fallout;
+        let dose = |at: Vec2| world.battle.environment.landscape.ground.sample(HERE.xz() + at).fallout;
         assert!(dose(Vec2::X * 150.) < 0.01 && dose(Vec2::Y * 150.) > 0.05);
         assert!(dose(Vec2::X * 40.) > 0.1, "the open side still burns");
     }
@@ -292,12 +292,12 @@ mod tests {
         let near = spawn(&mut w, "Tank", Vec3::X * 40.);
         let far = spawn(&mut w, "Tank", Vec3::X * 220.);
         w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
-        w.environment.atmosphere.release_pressure(CENTER, 0, 210., 55., true);
-        w.frame = 1;
+        w.battle.environment.atmosphere.release_pressure(CENTER, 0, 210., 55., true);
+        w.timing.frame = 1;
         w.advance_atmosphere(1, 0.);
         w.resolve_tree_falls(vec![], &mut Default::default()).unwrap();
-        let (alive, hidden) = w.objects.get(&near).map_or((false, true), |o| (o.is_alive(), o.appearance.drawable_hidden));
+        let (alive, hidden) = w.objects.get(&near).map_or((false, true), |o| (o.is_alive(), o.display.appearance.drawable_hidden));
         assert!(!alive && hidden, "alive {alive} hidden {hidden}");
-        assert!(w.objects[&far].is_alive() && !w.objects[&far].appearance.drawable_hidden);
+        assert!(w.objects[&far].is_alive() && !w.objects[&far].display.appearance.drawable_hidden);
     }
 }

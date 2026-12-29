@@ -87,7 +87,7 @@ pub(super) fn turret_spawn_for_thing_template(
     template: &crate::game_logic::ThingTemplate,
 ) -> TurretSpawnSpec {
     if let Some(ai) = template
-        .receiving_client_template
+        .draw.receiving_client_template
         .as_ref()
         .and_then(|source| source.receiving_ai_base_data())
     {
@@ -98,10 +98,10 @@ pub(super) fn turret_spawn_for_thing_template(
             .unwrap_or_else(TurretSpawnSpec::absent);
     }
     template
-        .receiving_object_definition
+        .modules.receiving_object_definition
         .as_deref()
         .map(turret_spawn_for_receiving_definition)
-        .or_else(|| template.turret_spawn_definition.as_deref().cloned())
+        .or_else(|| template.modules.turret_spawn_definition.as_deref().cloned())
         // Unadmitted/hand-built templates must not invent turret slots from a
         // global name table.
         .unwrap_or_else(TurretSpawnSpec::absent)
@@ -114,7 +114,7 @@ pub(super) fn turret_spawn_alt_for_thing_template(
     template: &crate::game_logic::ThingTemplate,
 ) -> Option<TurretSpawnSpec> {
     let ai = template
-        .receiving_client_template
+        .draw.receiving_client_template
         .as_ref()
         .and_then(|source| source.receiving_ai_base_data())?;
     alt_turret_spawn_from_ai(&ai)

@@ -21,7 +21,7 @@ impl GameLogic {
             MC_BIT_BURNED, neutron_blast_can_topple, plan_neutron_frame,
         };
 
-        let n = self.special_power_strikes.neutron_slow_death_field_count();
+        let n = self.special_ops.special_power_strikes.neutron_slow_death_field_count();
         if n == 0 {
             return Ok(());
         }
@@ -30,8 +30,8 @@ impl GameLogic {
         // waves the cloud can keep rising without walking the entire roster.
         let mut objects = Vec::new();
         let mut xyz = Vec::new();
-        if self.special_power_strikes.neutron_slow_death_fields().iter()
-            .any(|state| state.needs_targets(self.frame))
+        if self.special_ops.special_power_strikes.neutron_slow_death_fields().iter()
+            .any(|state| state.needs_targets(self.timing.frame))
         {
             let roster = self.objects.registered();
             let capacity = roster.len();
@@ -46,14 +46,14 @@ impl GameLogic {
 
         // Access fields via temporary steal pattern.
         let fields = self
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .neutron_slow_death_fields_mut_for_tick();
         let metas = self
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .neutron_slow_death_meta()
             .to_vec();
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let mut destroy_ids = Vec::new();
         let mut impacts = Vec::new();
         // Lazily allocate on a lethal wave, never on the rising cloud ticks.
@@ -76,7 +76,7 @@ impl GameLogic {
             // One thermal footprint per detonation, even over empty ground.
             // The existing surface field combines pressure, char and soil
             // response. A separate impact per casualty would add false heat.
-            if self.motion_rules.enhanced() {
+            if self.rules.motion_rules.enhanced() {
                 use generals_sim::special_power_strikes::{NEUTRON_PEAK_DAMAGE, neutron_front};
                 let age = frame.saturating_sub(state.activation_frame);
                 if age > 0 {
@@ -85,7 +85,7 @@ impl GameLogic {
                     if inner < reach {
                         let outer = neutron_front(age as f32).0;
                         if age == 1 {
-                            self.environment.atmosphere.release_pressure(
+                            self.battle.environment.atmosphere.release_pressure(
                                 meta.position,
                                 meta.source_object.0,
                                 reach,
@@ -110,7 +110,7 @@ impl GameLogic {
 
             // C++ SlowDeath MIDPOINT OCL_NukeRadiationField.
             if state.take_radiation_ocl_request(frame) {
-                self.special_power_strikes.spawn_radiation_field(
+                self.special_ops.special_power_strikes.spawn_radiation_field(
                     meta.source_object,
                     meta.source_team,
                     meta.position,
@@ -130,7 +130,7 @@ impl GameLogic {
 
             if place_scorch {
                 // Presentation residual: combat particle at epicenter.
-                let _ = self.combat_particles.spawn(
+                let _ = self.weapons.combat_particles.spawn(
                     crate::game_logic::combat_particles::CombatParticleKind::DeathExplosion,
                     meta.position,
                     frame,
@@ -150,7 +150,7 @@ impl GameLogic {
                 }
                 #[cfg(feature = "game_client")]
                 let fx_operation_environment = (hit.topple_speed > 0.0
-                    && self.objects.get(&id).is_some_and(|o| o.collapse.topple_data.is_some()))
+                    && self.objects.get(&id).is_some_and(|o| o.display.collapse.topple_data.is_some()))
                     .then(|| self.observe_object_fx_environment_for(id));
                 let Some(obj) = self.objects.get_mut(&id) else {
                     continue;
@@ -160,24 +160,24 @@ impl GameLogic {
                 }
                 if hit.topple_speed > 0.0 {
                     // C++ Object::topple: any ToppleUpdate that isAbleToBeToppled.
-                    let has = obj.collapse.topple_data.is_some();
+                    let has = obj.display.collapse.topple_data.is_some();
                     let able = obj
-                        .collapse.topple_data
+                        .display.collapse.topple_data
                         .as_ref()
                         .map(|t| t.is_able_to_be_toppled())
                         .unwrap_or(false);
                     if neutron_blast_can_topple(has, able) {
                         #[cfg(feature = "game_client")]
                         Self::with_object_fx_services(
-                            &mut self.session_view,
+                            &mut self.view.session_view,
                             &mut self.queued_audio_events,
                             fx_player,
-                            self.world_services.shroud(),
+                            self.services.world_services.shroud(),
                             effects,
                             fx_operation_environment.as_ref().expect("topple owner"),
-                            self.world_services.terrain(),
+                            self.services.world_services.terrain(),
                             &self.pathfinding_system.grid,
-                            &self.logic_random,
+                            &self.timing.logic_random,
                             |view| {
                                 obj.apply_topple_with_fx(
                                     hit.topple_dx,
@@ -191,7 +191,7 @@ impl GameLogic {
                                             object,
                                             at_object,
                                             fx_player,
-                                            self.world_services.shroud(),
+                                            self.services.world_services.shroud(),
                                             view,
                                         )
                                     },
@@ -209,7 +209,7 @@ impl GameLogic {
                     }
                 }
                 if hit.damage > 0.0 {
-                    if self.motion_rules.enhanced() && obj.blast_response_threshold().is_some()
+                    if self.rules.motion_rules.enhanced() && obj.blast_response_threshold().is_some()
                         && obj.presentation_ash() == 0.
                     {
                         if loads.is_empty() {
@@ -255,7 +255,7 @@ impl GameLogic {
             }
         }
 
-        self.special_power_strikes
+        self.special_ops.special_power_strikes
             .restore_neutron_slow_death_fields(keep_fields, keep_metas);
 
         if !impacts.is_empty() {
@@ -288,7 +288,7 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let tree_move_frame = self.frame;
+        let tree_move_frame = self.timing.frame;
         use generals_sim::bridge_behavior::is_bridge_span_template;
         use crate::game_logic::host_topple::{
             TOPPLE_OPTIONS_NO_BOUNCE, TOPPLE_OPTIONS_NO_FX,
@@ -299,7 +299,7 @@ impl GameLogic {
             wave_damage_at_distance,
         };
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let is_wave_guide = |object: &Object| {
             object.is_kind_of(crate::game_logic::KindOf::WaveGuide)
                 || object.plays(crate::game_logic::Role::WaveGuide)
@@ -311,7 +311,7 @@ impl GameLogic {
             if !is_wave_guide(object) {
                 continue;
             }
-            let Some(guide) = &object.collapse.wave_guide_data else {
+            let Some(guide) = &object.display.collapse.wave_guide_data else {
                 uninitialized.push((id, object.get_orientation()));
                 continue;
             };
@@ -333,7 +333,7 @@ impl GameLogic {
                 facing,
                 ..Default::default()
             };
-            object.collapse.wave_guide_data = Some(Box::new(guide));
+            object.display.collapse.wave_guide_data = Some(Box::new(guide));
             object.status.disabled_default = true;
         }
 
@@ -341,7 +341,7 @@ impl GameLogic {
             // Preserve the waiting-clock update only when no guide is moving.
             for id in waiting {
                 if let Some(guide) = self.objects.get_mut(&id)
-                    .and_then(|object| object.collapse.wave_guide_data.as_mut())
+                    .and_then(|object| object.display.collapse.wave_guide_data.as_mut())
                 {
                     guide.ensure_active(frame.max(1));
                 }
@@ -355,7 +355,7 @@ impl GameLogic {
             let Some(obj) = self.objects.get_mut(gid) else {
                 continue;
             };
-            let (looping, splash) = obj.tick_wave_guide_audio(&self.logic_random, frame);
+            let (looping, splash) = obj.tick_wave_guide_audio(&self.timing.logic_random, frame);
             if let Some(name) = looping {
                 audio_jobs.push((*gid, name, true, *gpos));
             }
@@ -384,16 +384,16 @@ impl GameLogic {
             let binding = self
                 .objects
                 .get(&gid)
-                .and_then(|obj| obj.collapse.wave_guide_data.as_ref())
+                .and_then(|obj| obj.display.collapse.wave_guide_data.as_ref())
                 .filter(|wg| !wg.initialized)
                 .map(|_| {
-                    let owner = self.world_services.terrain();
+                    let owner = self.services.world_services.terrain();
                     let terrain = read_or_recover(owner);
                     terrain.waypoints().bind_wave_guide1()
                 });
             if let Some(obj) = self.objects.get_mut(&gid) {
                 let cur = obj.get_position();
-                if let Some(wg) = obj.collapse.wave_guide_data.as_mut() {
+                if let Some(wg) = obj.display.collapse.wave_guide_data.as_mut() {
                     if !wg.initialized {
                         match binding {
                             Some(generals_sim::terrain::WaveGuide1Bind::Follow {
@@ -445,7 +445,7 @@ impl GameLogic {
                 let Some(obj) = self.objects.get_mut(&gid) else { continue };
                 let p = obj.get_position();
                 let team = obj.team;
-                if let Some(wg) = obj.collapse.wave_guide_data.as_mut() {
+                if let Some(wg) = obj.display.collapse.wave_guide_data.as_mut() {
                     if wg.reached_destination(p.x, p.z) {
                         wg.mark_done();
                         destroy_ids.push((gid, team));
@@ -466,7 +466,7 @@ impl GameLogic {
             let preferred = self
                 .objects
                 .get(&gid)
-                .and_then(|o| o.collapse.wave_guide_data.as_ref())
+                .and_then(|o| o.display.collapse.wave_guide_data.as_ref())
                 .map(|w| w.preferred_height)
                 .unwrap_or(crate::game_logic::host_wave_guide::WAVE_PREFERRED_HEIGHT);
 
@@ -479,10 +479,10 @@ impl GameLogic {
                 if let Some(tv) = effects.terrain.as_mut() {
                     tv.add_water_velocity(wx, wy, vel, preferred);
                 }
-                if self.motion_rules.enhanced() && frame.is_multiple_of(3) {
+                if self.rules.motion_rules.enhanced() && frame.is_multiple_of(3) {
                     let p = glam::Vec2::new(wx, wy);
-                    self.environment.landscape.ground.wet(p, 0.35);
-                    self.environment.landscape.ground.wave(p, glam::Vec2::from_angle(facing) * 2.);
+                    self.battle.environment.landscape.ground.wet(p, 0.35);
+                    self.battle.environment.landscape.ground.wave(p, glam::Vec2::from_angle(facing) * 2.);
                 }
             }
 
@@ -497,7 +497,7 @@ impl GameLogic {
                         return None;
                     }
                     if o.is_kind_of(crate::game_logic::KindOf::BridgeTower)
-                        || o.template_name.to_ascii_lowercase().contains("bridgetower")
+                        || o.identity.template_name.to_ascii_lowercase().contains("bridgetower")
                     {
                         return None;
                     }
@@ -514,7 +514,7 @@ impl GameLogic {
                     }
                     let p = o.get_position();
                     let is_bridge = o.is_kind_of(crate::game_logic::KindOf::Bridge)
-                        || is_bridge_span_template(&o.template_name);
+                        || is_bridge_span_template(&o.identity.template_name);
                     if p.y > preferred && !is_bridge {
                         return None;
                     }
@@ -544,7 +544,7 @@ impl GameLogic {
                 let dmg = wave_damage_at_distance(dist);
                 obj.model_condition_bits |= 1u128 << MC_BIT_FLOODED;
                 let is_bridge = obj.is_kind_of(crate::game_logic::KindOf::Bridge)
-                    || is_bridge_span_template(&obj.template_name);
+                    || is_bridge_span_template(&obj.identity.template_name);
                 // WaveGuideUpdate.cpp:622-629 calls Object::topple before water damage.
                 self.topple_with_options(
                     vid,
@@ -557,7 +557,7 @@ impl GameLogic {
                     if let Some(wg) = self
                         .objects
                         .get_mut(&gid)
-                        .and_then(|o| o.collapse.wave_guide_data.as_mut())
+                        .and_then(|o| o.display.collapse.wave_guide_data.as_mut())
                     {
                         wg.damage_applications = wg.damage_applications.saturating_add(1);
                     }

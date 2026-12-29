@@ -10,19 +10,19 @@ static RANDOM_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[test]
 fn frozen_step_burns_time_advances_nothing_and_still_runs_scripts() {
     let mut logic = GameLogic::new();
-    logic.scripts_loaded = true;
+    logic.scenario.scripts_loaded = true;
     logic.set_script_time_frozen_for_test(true);
-    logic.scripting.mission_scripts.push_radar_forced(true);
+    logic.scenario.scripting.mission_scripts.push_radar_forced(true);
 
     logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, None);
 
-    assert_eq!(logic.frame, 0, "frozen step must not advance the frame");
+    assert_eq!(logic.timing.frame, 0, "frozen step must not advance the frame");
     assert_eq!(
         logic.get_total_play_time(), 0.0,
         "frozen step must not advance sim time"
     );
     assert_eq!(
-        logic.simulation_clock.carried_seconds(), 0.0,
+        logic.timing.simulation_clock.carried_seconds(), 0.0,
         "frozen step must still consume the accumulated timestep"
     );
     let diag = logic.fixed_step_diagnostics();
@@ -40,7 +40,7 @@ fn frozen_step_burns_time_advances_nothing_and_still_runs_scripts() {
 
 fn host_ai_last_update_time(logic: &GameLogic) -> f32 {
     logic
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get(&1)
         .expect("host AI player")
@@ -71,7 +71,7 @@ fn host_ai_runs_once_for_each_advanced_fixed_logic_frame() {
         // clock, so AI observes the time at the beginning of each tick.
         let tick_time = logic.get_total_play_time();
         logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, None);
-        assert_eq!(logic.frame, expected_frame);
+        assert_eq!(logic.timing.frame, expected_frame);
         assert_eq!(
             host_ai_last_update_time(&logic).to_bits(),
             tick_time.to_bits(),
@@ -87,13 +87,13 @@ fn host_ai_does_not_run_on_frozen_steps_and_resumes_after_unfreeze() {
     let initial_ai_time = host_ai_last_update_time(&logic);
     logic.set_script_time_frozen_for_test(true);
     logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, None);
-    assert_eq!(logic.frame, 0);
+    assert_eq!(logic.timing.frame, 0);
     assert_eq!(host_ai_last_update_time(&logic), initial_ai_time);
 
     logic.set_script_time_frozen_for_test(false);
     let resumed_tick_time = logic.get_total_play_time();
     logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, None);
-    assert_eq!(logic.frame, 1);
+    assert_eq!(logic.timing.frame, 1);
     assert_eq!(
         host_ai_last_update_time(&logic).to_bits(),
         resumed_tick_time.to_bits()
@@ -107,7 +107,7 @@ fn host_ai_catch_up_updates_every_internal_fixed_step() {
     let first_tick_time = logic.get_total_play_time();
     logic.step_simulation_with_budget(4.0 * LOGIC_FRAME_TIMESTEP, Some(4));
 
-    assert_eq!(logic.frame, 4);
+    assert_eq!(logic.timing.frame, 4);
     let final_ai_tick_time = first_tick_time + 3.0 * LOGIC_FRAME_TIMESTEP;
     assert_eq!(
         host_ai_last_update_time(&logic).to_bits(),
@@ -126,13 +126,13 @@ fn unfreeze_resumes_on_next_frame_without_skips() {
     logic.set_script_time_frozen_for_test(true);
     logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, None);
     logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, None);
-    assert_eq!(logic.frame, 0, "frozen frames must not advance the frame");
+    assert_eq!(logic.timing.frame, 0, "frozen frames must not advance the frame");
 
     logic.set_script_time_frozen_for_test(false);
     logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, None);
-    assert_eq!(logic.frame, 1, "unfreeze resumes on the very next frame");
+    assert_eq!(logic.timing.frame, 1, "unfreeze resumes on the very next frame");
     logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, None);
-    assert_eq!(logic.frame, 2, "no repeated frames after unfreeze");
+    assert_eq!(logic.timing.frame, 2, "no repeated frames after unfreeze");
     assert!((logic.get_total_play_time() - 2.0 * LOGIC_FRAME_TIMESTEP).abs() < 1e-6);
 }
 
@@ -153,19 +153,19 @@ fn frozen_with_pending_clear_game_data_falls_through() {
         .frame_mut()
         .freeze_by_debug = true;
     logic.set_script_time_frozen_for_test(true);
-    logic.session_view.scripted.script_camera_freeze_time = true;
-    logic.session_view.camera.camera_zoom_target = Some(2.0);
-    logic.session_view.camera.camera_zoom_duration = 1.0;
+    logic.view.session_view.scripted.script_camera_freeze_time = true;
+    logic.view.session_view.camera.camera_zoom_target = Some(2.0);
+    logic.view.session_view.camera.camera_zoom_duration = 1.0;
     assert!(logic.is_script_camera_time_frozen());
     logic
-        .replay_pending
+        .timing.replay_pending
         .receive_client_messages(vec![game_engine::common::message_stream::GameMessage::new(
             GameMessageType::ClearGameData,
         )]);
 
     logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, Some(1));
     assert_eq!(
-        logic.frame, 1,
+        logic.timing.frame, 1,
         "clear escape falls through to the full update"
     );
     assert!(!logic.script_debug_frozen(None).unwrap());
@@ -178,14 +178,14 @@ fn frozen_with_pending_clear_game_data_falls_through() {
     let diag = logic.fixed_step_diagnostics();
     assert_eq!(diag.steps_run, 1);
     assert_eq!(diag.frozen_steps, 0);
-    let lifecycle = logic.replay_pending.take_lifecycle_messages_owned();
+    let lifecycle = logic.timing.replay_pending.take_lifecycle_messages_owned();
     assert!(
         matches!(lifecycle.as_slice(), [message] if matches!(message.get_type(), GameMessageType::ClearGameData)),
         "peek retains the command until its normal Recorder/command phase"
     );
     logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, Some(1));
     assert_eq!(
-        logic.frame, 1,
+        logic.timing.frame, 1,
         "script/camera freeze still apply on the next frame"
     );
 }
@@ -199,21 +199,21 @@ fn receiving_tick_debug_freeze_and_foreign_clear_are_instance_isolated() {
         .unwrap()
         .frame_mut()
         .freeze_by_debug = true;
-    peer.replay_pending.receive_client_messages(vec![
+    peer.timing.replay_pending.receive_client_messages(vec![
         game_engine::common::message_stream::GameMessage::new(GameMessageType::ClearGameData),
     ]);
-    assert!(peer.replay_pending.receiving_clear_command_pending());
+    assert!(peer.timing.replay_pending.receiving_clear_command_pending());
     logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, Some(1));
-    assert_eq!(logic.frame, 0, "debug-only freeze stops the actual tick");
+    assert_eq!(logic.timing.frame, 0, "debug-only freeze stops the actual tick");
     assert!(logic.script_debug_frozen(None).unwrap());
-    assert!(peer.replay_pending.receiving_clear_command_pending());
+    assert!(peer.timing.replay_pending.receiving_clear_command_pending());
     logic
         .script_interpreter()
         .unwrap()
         .frame_mut()
         .freeze_by_debug = false;
     logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, Some(1));
-    assert_eq!(logic.frame, 1);
+    assert_eq!(logic.timing.frame, 1);
 }
 
 #[test]
@@ -232,7 +232,7 @@ fn foreign_message_stream_clear_cannot_escape_receiving_tick_freeze() {
             logic.set_script_time_frozen_for_test(true);
             logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, Some(1));
             assert_eq!(
-                logic.frame, 0,
+                logic.timing.frame, 0,
                 "foreign MessageStream is not receiving CommandList"
             );
             assert!(logic.is_script_time_frozen());
@@ -302,7 +302,7 @@ fn foreign_setup_reset_and_process_reseed_do_not_change_driving_rng() {
                 foreign.start_new_game(GameMode::Skirmish).unwrap();
                 foreign.tick_logic_frame(LOGIC_FRAME_TIMESTEP, None, Some(1));
                 foreign.reset();
-                assert_eq!(foreign.logic_base_seed, 0xB000_0000 + index);
+                assert_eq!(foreign.timing.logic_base_seed, 0xB000_0000 + index);
                 drop(foreign);
                 // Engine/menu fallback reseeding is independent too. This
                 // is outside A's scoped operation; it must not be adopted.
@@ -321,10 +321,10 @@ fn foreign_setup_reset_and_process_reseed_do_not_change_driving_rng() {
                 });
                 assert_eq!(got, expected, "first divergence at frame {}", index + 1);
                 assert_eq!(
-                    actual.logic_random.seed_words(),
-                    reference.logic_random.seed_words()
+                    actual.timing.logic_random.seed_words(),
+                    reference.timing.logic_random.seed_words()
                 );
-                assert_eq!(actual.logic_base_seed, SEED);
+                assert_eq!(actual.timing.logic_base_seed, SEED);
             }
         },
     );
@@ -342,21 +342,21 @@ fn same_selected_seed_restart_repeats_owned_rng_without_broadcast() {
             let mut logic = GameLogic::new();
             logic.set_logic_random_seed(0x5EED_0F3);
             let fallback = game_engine::common::random_value::get_game_logic_random_seed_state();
-            let first = with_session_random(&logic.logic_random, || {
+            let first = with_session_random(&logic.timing.logic_random, || {
                 (0..4)
                     .map(|_| get_game_logic_random_value(0, 999))
                     .collect::<Vec<_>>()
             });
-            let first_end = logic.logic_random.seed_words();
+            let first_end = logic.timing.logic_random.seed_words();
             logic.reset();
-            assert_eq!(logic.logic_base_seed, 0x5EED_0F3);
-            let second = with_session_random(&logic.logic_random, || {
+            assert_eq!(logic.timing.logic_base_seed, 0x5EED_0F3);
+            let second = with_session_random(&logic.timing.logic_random, || {
                 (0..4)
                     .map(|_| get_game_logic_random_value(0, 999))
                     .collect::<Vec<_>>()
             });
             assert_eq!(first, second);
-            assert_eq!(logic.logic_random.seed_words(), first_end);
+            assert_eq!(logic.timing.logic_random.seed_words(), first_end);
             assert_eq!(
                 game_engine::common::random_value::get_game_logic_random_seed_state(),
                 fallback
@@ -385,14 +385,14 @@ fn vision_feed_runs_on_canonical_owner_frames() {
         true,
     ));
     let mut tpl = crate::game_logic::ThingTemplate::new("VisionProbeC17");
-    tpl.sight_range = 100.0;
-    tpl.shroud_clearing_range = 240.0;
-    logic.templates.insert("VisionProbeC17".into(), tpl);
+    tpl.vision.sight_range = 100.0;
+    tpl.vision.shroud_clearing_range = 240.0;
+    logic.definitions.templates.insert("VisionProbeC17".into(), tpl);
     let _looker = logic
         .create_object_for_player("VisionProbeC17", 1, glam::Vec3::new(10.0, 0.0, 20.0))
         .expect("spawn looker");
     {
-        let shroud = logic.world_services.shroud();
+        let shroud = logic.services.world_services.shroud();
         let mut mgr = shroud.lock().expect("shroud");
         mgr.clear_all();
         mgr.init_shroud_grid(512.0, 512.0);
@@ -405,7 +405,7 @@ fn vision_feed_runs_on_canonical_owner_frames() {
     }
 
     {
-        let shroud = logic.world_services.shroud();
+        let shroud = logic.services.world_services.shroud();
         let mut mgr = shroud.lock().expect("shroud");
         assert!(
             !mgr.get_visible_objects(1).is_empty(),
@@ -421,7 +421,7 @@ fn vision_feed_runs_on_canonical_owner_frames() {
     }
     // Freeze the same world after releasing its mutable vision borrow.
     let grid = FOWRenderingBridge::snapshot_terrain_grid(
-        logic.world_services.shroud().lock().ok().as_deref(),
+        logic.services.world_services.shroud().lock().ok().as_deref(),
         1,
         false,
     );
@@ -432,7 +432,7 @@ fn vision_feed_runs_on_canonical_owner_frames() {
     );
     // Reset only this fixture's world.
     {
-        let shroud = logic.world_services.shroud();
+        let shroud = logic.services.world_services.shroud();
         let mut mgr = shroud.lock().expect("shroud");
         mgr.clear_all();
     }
@@ -449,7 +449,7 @@ fn live_catchup_runs_one_step_and_drops_excess_backlog() {
     // 20 steps' worth of stall backlog on the live path (budget = None).
     logic.step_simulation_with_budget(20.0 * LOGIC_FRAME_TIMESTEP, None);
 
-    assert_eq!(logic.frame, 1, "C++ live update advances one logic frame");
+    assert_eq!(logic.timing.frame, 1, "C++ live update advances one logic frame");
     let diag = logic.fixed_step_diagnostics();
     assert_eq!(diag.steps_run, 1);
     assert!(diag.budget_hit, "the clamp ceiling reports as budget_hit");
@@ -458,16 +458,16 @@ fn live_catchup_runs_one_step_and_drops_excess_backlog() {
         "live clamp must drop the excess accumulated backlog"
     );
     assert_eq!(
-        logic.simulation_clock.carried_seconds(), 0.0,
+        logic.timing.simulation_clock.carried_seconds(), 0.0,
         "dropped backlog must not carry into the next drive_frame"
     );
 
     // Headless path unchanged: an explicit budget keeps the carry-over.
     let mut headless = GameLogic::new();
     headless.step_simulation_with_budget(20.0 * LOGIC_FRAME_TIMESTEP, Some(3));
-    assert_eq!(headless.frame, 3);
+    assert_eq!(headless.timing.frame, 3);
     assert!(
-        headless.simulation_clock.carried_seconds() >= LOGIC_FRAME_TIMESTEP,
+        headless.timing.simulation_clock.carried_seconds() >= LOGIC_FRAME_TIMESTEP,
         "headless budget path carries the remaining backlog"
     );
     assert!(!headless.fixed_step_diagnostics().dropped_excess_time);
@@ -481,7 +481,7 @@ fn high_refresh_drive_keeps_thirty_logic_ticks_per_second() {
         let dt = LOGIC_FRAME_TIMESTEP / presentations_per_tick as f32;
         for present in 1..=rate {
             logic.step_simulation_with_budget(dt, None);
-            assert_eq!(logic.frame, present / presentations_per_tick);
+            assert_eq!(logic.timing.frame, present / presentations_per_tick);
             assert!(!logic.fixed_step_diagnostics().dropped_excess_time);
         }
     }
@@ -491,7 +491,7 @@ fn high_refresh_drive_keeps_thirty_logic_ticks_per_second() {
 fn empty_step_advances_without_spawning_objects() {
     let mut logic = GameLogic::new();
     logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, None);
-    assert_eq!(logic.frame, 1);
+    assert_eq!(logic.timing.frame, 1);
     assert!(logic.objects.registered_is_empty());
 }
 fn seed_boundary_test_owner(logic: &mut GameLogic, seed: u32) {
@@ -515,16 +515,16 @@ fn step_boundary_callback_draws_from_the_driving_instance_in_sequence() {
     });
 
     let _ = reference.update_with_dt_budget(DT, 1);
-    let expected_first = with_session_random(&reference.logic_random, || {
+    let expected_first = with_session_random(&reference.timing.logic_random, || {
         get_game_logic_random_value(0, 999)
     });
     let _ = reference.update_with_dt_budget(DT, 1);
-    let expected_second = with_session_random(&reference.logic_random, || {
+    let expected_second = with_session_random(&reference.timing.logic_random, || {
         get_game_logic_random_value(0, 999)
     });
     let actual_next =
-        with_session_random(&actual.logic_random, || get_game_logic_random_value(0, 999));
-    let expected_next = with_session_random(&reference.logic_random, || {
+        with_session_random(&actual.timing.logic_random, || get_game_logic_random_value(0, 999));
+    let expected_next = with_session_random(&reference.timing.logic_random, || {
         get_game_logic_random_value(0, 999)
     });
 
@@ -566,12 +566,12 @@ fn nested_foreign_fixed_step_restores_the_outer_instance_stream() {
 
     let _ = a_ref.update_with_dt_budget(DT, 1);
     let expected_a_first =
-        with_session_random(&a_ref.logic_random, || get_game_logic_random_value(0, 999));
+        with_session_random(&a_ref.timing.logic_random, || get_game_logic_random_value(0, 999));
     let _ = b_ref.update_with_dt_budget(DT, 1);
     let expected_b =
-        with_session_random(&b_ref.logic_random, || get_game_logic_random_value(0, 999));
+        with_session_random(&b_ref.timing.logic_random, || get_game_logic_random_value(0, 999));
     let expected_a_second =
-        with_session_random(&a_ref.logic_random, || get_game_logic_random_value(0, 999));
+        with_session_random(&a_ref.timing.logic_random, || get_game_logic_random_value(0, 999));
 
     assert_eq!(got_a, vec![expected_a_first, expected_a_second]);
     assert_eq!(got_b, vec![expected_b]);
@@ -643,10 +643,10 @@ fn immutable_frame_timing_advances_only_the_logic_clock() {
 #[test]
 fn host_logic_step_active_phase_restores_after_real_frozen_and_advanced_steps() {
     let mut logic = GameLogic::new();
-    logic.scripts_loaded = true;
+    logic.scenario.scripts_loaded = true;
     logic.set_script_time_frozen_for_test(true);
     logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, None);
-    assert_eq!(logic.frame, 0, "frozen update does not advance frame");
+    assert_eq!(logic.timing.frame, 0, "frozen update does not advance frame");
     assert_eq!(logic.fixed_step_diagnostics().frozen_steps, 1);
     assert!(
         logic.with_host_logic_step(|_| ()).is_some(),
@@ -655,7 +655,7 @@ fn host_logic_step_active_phase_restores_after_real_frozen_and_advanced_steps() 
 
     logic.set_script_time_frozen_for_test(false);
     logic.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, None);
-    assert_eq!(logic.frame, 1, "advanced update advances one frame");
+    assert_eq!(logic.timing.frame, 1, "advanced update advances one frame");
     assert_eq!(logic.fixed_step_diagnostics().steps_run, 1);
     assert!(
         logic.with_host_logic_step(|_| ()).is_some(),
@@ -670,16 +670,16 @@ fn another_world_step_does_not_replace_the_driving_object_phase() {
         .with_host_logic_step(|first| {
             // Construction is inert even while a different instance is driving.
             let mut second = GameLogic::new();
-            assert!(!second.host_logic_step_active);
-            assert!(first.host_logic_step_active);
+            assert!(!second.work.host_logic_step_active);
+            assert!(first.work.host_logic_step_active);
             second.step_simulation_with_budget(LOGIC_FRAME_TIMESTEP, Some(1));
-            assert_eq!(second.frame, 1);
-            assert!(!second.host_logic_step_active);
-            assert!(first.host_logic_step_active);
+            assert_eq!(second.timing.frame, 1);
+            assert!(!second.work.host_logic_step_active);
+            assert!(first.work.host_logic_step_active);
             assert!(first.with_host_logic_step(|_| ()).is_none());
         })
         .expect("first owner scope");
-    assert!(!first.host_logic_step_active);
+    assert!(!first.work.host_logic_step_active);
 }
 
 #[test]
@@ -689,10 +689,10 @@ fn empty_scheduler_clock_boundary_admits_maximum_then_wraps_logic_once() {
     // 30-bit wake domain; recurring updates cannot complete at u32::MAX.
     // This is not a claim that a full match supports that frame value.
     for kind in generals_sim::recurring::RecurringUpdate::ALL {
-        assert!(logic.recurring_updates.erase(kind));
+        assert!(logic.work.recurring_updates.erase(kind));
     }
-    assert!(logic.recurring_updates.is_empty());
-    logic.frame = u32::MAX;
+    assert!(logic.work.recurring_updates.is_empty());
+    logic.timing.frame = u32::MAX;
     let mut admitted = Vec::new();
     let mut completed = Vec::new();
     let snapshot = logic.tick_logic_frame_with_client_frame(
@@ -700,11 +700,11 @@ fn empty_scheduler_clock_boundary_admits_maximum_then_wraps_logic_once() {
         None,
         Some(1),
         |frame| admitted.push(frame),
-        |owner| completed.push(owner.frame),
+        |owner| completed.push(owner.timing.frame),
     );
     assert_eq!(admitted, vec![u32::MAX]);
     assert_eq!(completed, vec![0]);
     assert_eq!(snapshot.steps_run, 1);
     assert_eq!(snapshot.frame, 0);
-    assert_eq!(logic.frame, 0);
+    assert_eq!(logic.timing.frame, 0);
 }

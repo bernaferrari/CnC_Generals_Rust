@@ -3,7 +3,7 @@ use super::*;
 fn world(raw: u8, enabled: bool) -> GameLogic {
     let owner = GameLogic::new();
     {
-        let mut terrain = owner.world_services.terrain().write().unwrap();
+        let mut terrain = owner.services.world_services.terrain().write().unwrap();
         terrain
             .try_load_map_geometry({
                 let mut map = game_engine::map_data::MapData::new();
@@ -69,7 +69,7 @@ fn terrain_archives_use_receiving_capture_and_survive_interleaved_decode_and_dir
                 .unwrap();
             assert_eq!(
                 receiving_a
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -81,7 +81,7 @@ fn terrain_archives_use_receiving_capture_and_survive_interleaved_decode_and_dir
                 .unwrap();
             assert_eq!(
                 receiving_b
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -92,7 +92,7 @@ fn terrain_archives_use_receiving_capture_and_survive_interleaved_decode_and_dir
             admit_receiving_terrain_visual(&mut receiving_a, &prepared_a).unwrap();
             assert_eq!(
                 receiving_a
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -101,7 +101,7 @@ fn terrain_archives_use_receiving_capture_and_survive_interleaved_decode_and_dir
             );
             assert!(
                 receiving_a
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -110,7 +110,7 @@ fn terrain_archives_use_receiving_capture_and_survive_interleaved_decode_and_dir
             );
             assert_eq!(
                 receiving_b
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -119,7 +119,7 @@ fn terrain_archives_use_receiving_capture_and_survive_interleaved_decode_and_dir
             );
             assert!(
                 !receiving_b
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -189,7 +189,7 @@ fn prepared_terrain_candidate_changes_no_native_scorches_until_explicit_commit()
             assert_eq!(visual.scorch_marks(), before);
             assert_eq!(
                 receiving
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -285,12 +285,12 @@ fn archive_map_intent_is_owned_and_missing_authored_map_preserves_same_id_worlds
             assert!(manager.load_game("missing", &mut receiver).is_err());
             assert!(receiver.host_object(receiver_id).is_some());
             assert!(authored.host_object(authored_id).is_some());
-            assert_eq!(receiver.world_services.terrain().read().unwrap().logic_height_map_bytes(), &[90; 4]);
-            assert_eq!(authored.world_services.terrain().read().unwrap().logic_height_map_bytes(), &[40; 16]);
+            assert_eq!(receiver.services.world_services.terrain().read().unwrap().logic_height_map_bytes(), &[90; 4]);
+            assert_eq!(authored.services.world_services.terrain().read().unwrap().logic_height_map_bytes(), &[40; 16]);
             let mut mapless_receiver = GameLogic::new();
             mapless_receiver.admit_object_ini_sources(std::iter::empty()).unwrap();
             manager.load_game("mapless", &mut mapless_receiver).unwrap();
-            assert_eq!(mapless_receiver.world_services.terrain().read().unwrap().logic_height_map_bytes(), &[17; 4]);
+            assert_eq!(mapless_receiver.services.world_services.terrain().read().unwrap().logic_height_map_bytes(), &[17; 4]);
             assert!(receiver.host_object(receiver_id).is_some());
             assert!(authored.host_object(authored_id).is_some());
         },
@@ -369,7 +369,7 @@ fn direct_archive_load_stages_actual_saved_map_for_fresh_and_foreign_receivers()
             assert!(terrain.is_some());
             assert_eq!(
                 fresh
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -378,7 +378,7 @@ fn direct_archive_load_stages_actual_saved_map_for_fresh_and_foreign_receivers()
             );
             let mut foreign = file_backed_world(&directory.path().join("receiving_b.map"), 90);
             foreign
-                .world_services
+                .services.world_services
                 .terrain()
                 .write()
                 .unwrap()
@@ -387,7 +387,7 @@ fn direct_archive_load_stages_actual_saved_map_for_fresh_and_foreign_receivers()
             manager.load_game("actual_terrain", &mut foreign).unwrap();
             assert_eq!(
                 foreign
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -396,7 +396,7 @@ fn direct_archive_load_stages_actual_saved_map_for_fresh_and_foreign_receivers()
             );
             assert!(
                 !foreign
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -450,7 +450,7 @@ fn direct_archive_bad_terrain_companion_preserves_running_foreign_world() {
                 .unwrap();
             let mut running = file_backed_world(&directory.path().join("foreign.map"), 90);
             running
-                .world_services
+                .services.world_services
                 .terrain()
                 .write()
                 .unwrap()
@@ -458,7 +458,7 @@ fn direct_archive_bad_terrain_companion_preserves_running_foreign_world() {
                 .enabled = true;
             let map = running.get_current_map_name().to_owned();
             let revision = running
-                .world_services
+                .services.world_services
                 .terrain()
                 .read()
                 .unwrap()
@@ -479,7 +479,7 @@ fn direct_archive_bad_terrain_companion_preserves_running_foreign_world() {
                 "unexpected invalid-tail error: {error}"
             );
             assert_eq!(running.get_current_map_name(), map);
-            let terrain = running.world_services.terrain().read().unwrap();
+            let terrain = running.services.world_services.terrain().read().unwrap();
             assert_eq!(terrain.logic_height_map_bytes(), &[90; 16]);
             assert_eq!(terrain.height_revision(), revision);
             assert!(terrain.regions().water_grid_state().enabled);

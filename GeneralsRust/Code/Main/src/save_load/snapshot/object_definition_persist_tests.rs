@@ -11,7 +11,7 @@ fn actual_bincode_world_keeps_copied_mutable_shape_and_same_id_peer_reset_is_ine
             let mut peer = GameLogic::new();
             for world in [&mut owner, &mut peer] {
                 world
-                    .templates
+                    .definitions.templates
                     .insert("MutableShape".into(), ThingTemplate::new("MutableShape"));
             }
             let id = owner
@@ -21,7 +21,7 @@ fn actual_bincode_world_keeps_copied_mutable_shape_and_same_id_peer_reset_is_ine
                 .create_object("MutableShape", Team::USA, glam::Vec3::ZERO)
                 .unwrap();
             assert_eq!(id, other);
-            owner.host_object_mut(id).unwrap().pathfind_layer = 3;
+            owner.host_object_mut(id).unwrap().motion.pathfind_layer = 3;
             let shape = HostGeometryInfo {
                 geom_type: HostGeometryType::Box,
                 is_small: false,
@@ -42,15 +42,15 @@ fn actual_bincode_world_keeps_copied_mutable_shape_and_same_id_peer_reset_is_ine
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
             let mut restored = GameLogic::new();
             restored
-                .templates
+                .definitions.templates
                 .insert("MutableShape".into(), ThingTemplate::new("MutableShape"));
             builder
                 .restore_from_snapshot(&decoded, &mut restored)
                 .unwrap();
             let restored_shape = restored.host_object(id).unwrap().geometry_info();
             assert_eq!(*restored_shape, shape);
-            assert_eq!(restored.host_object(id).unwrap().pathfind_layer, 3);
-            assert_eq!(peer.host_object(other).unwrap().pathfind_layer, 1);
+            assert_eq!(restored.host_object(id).unwrap().motion.pathfind_layer, 3);
+            assert_eq!(peer.host_object(other).unwrap().motion.pathfind_layer, 1);
             assert_eq!(restored_shape.height.to_bits(), (-0.0f32).to_bits());
             assert_eq!(
                 restored.host_object(id).unwrap().get_position(),
@@ -67,7 +67,7 @@ fn actual_bincode_world_keeps_copied_mutable_shape_and_same_id_peer_reset_is_ine
 #[test]
 fn malformed_typed_geometry_rejects_before_receiver_mutation() {
     let mut source = GameLogic::new();
-    source.templates.insert(
+    source.definitions.templates.insert(
         "GeometryRecord".into(),
         ThingTemplate::new("GeometryRecord"),
     );
@@ -90,7 +90,7 @@ fn malformed_typed_geometry_rejects_before_receiver_mutation() {
     assert!(decode_error.to_string().contains("invalid shape extent"));
 
     let mut receiving = GameLogic::new();
-    receiving.frame = 913;
+    receiving.timing.frame = 913;
     let error = builder
         .restore_from_snapshot(&snapshot, &mut receiving)
         .unwrap_err();
@@ -98,7 +98,7 @@ fn malformed_typed_geometry_rejects_before_receiver_mutation() {
         error.to_string().contains("invalid shape extent"),
         "{error}"
     );
-    assert_eq!(receiving.frame, 913);
+    assert_eq!(receiving.timing.frame, 913);
     assert!(receiving.objects.registered_is_empty());
 }
 
@@ -106,12 +106,12 @@ fn malformed_typed_geometry_rejects_before_receiver_mutation() {
 fn invalid_current_layer_rejects_before_receiver_mutation() {
     let mut source = GameLogic::new();
     source
-        .templates
+        .definitions.templates
         .insert("LayerOwner".into(), ThingTemplate::new("LayerOwner"));
     let id = source
         .create_object("LayerOwner", Team::USA, glam::Vec3::ZERO)
         .unwrap();
-    source.host_object_mut(id).unwrap().pathfind_layer = 3;
+    source.host_object_mut(id).unwrap().motion.pathfind_layer = 3;
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     snapshot
@@ -125,7 +125,7 @@ fn invalid_current_layer_rejects_before_receiver_mutation() {
     assert!(decode_error.to_string().contains("Object current layer"));
 
     let mut receiving = GameLogic::new();
-    receiving.frame = 913;
+    receiving.timing.frame = 913;
     let error = builder
         .restore_from_snapshot(&snapshot, &mut receiving)
         .unwrap_err();
@@ -133,7 +133,7 @@ fn invalid_current_layer_rejects_before_receiver_mutation() {
         error.to_string().contains("Object current layer"),
         "{error}"
     );
-    assert_eq!(receiving.frame, 913);
+    assert_eq!(receiving.timing.frame, 913);
     assert!(receiving.objects.registered_is_empty());
 }
 
@@ -144,7 +144,7 @@ fn saved_transport_exit_deadline_replaces_the_receiving_clock() {
     let mut receiving = GameLogic::new();
     for world in [&mut source, &mut receiving] {
         world
-            .templates
+            .definitions.templates
             .insert(template.into(), ThingTemplate::new(template));
     }
     let id = source
@@ -156,8 +156,8 @@ fn saved_transport_exit_deadline_replaces_the_receiving_clock() {
     assert_eq!(id, peer);
     let builder = SnapshotBuilder::new();
     for deadline in [88, 0] {
-        receiving.host_object_mut(id).unwrap().passengers.frame_exit_not_busy = 117;
-        source.host_object_mut(id).unwrap().passengers.frame_exit_not_busy = deadline;
+        receiving.host_object_mut(id).unwrap().transit.passengers.frame_exit_not_busy = 117;
+        source.host_object_mut(id).unwrap().transit.passengers.frame_exit_not_busy = deadline;
         let snapshot = builder.create_world_snapshot(&source).unwrap();
         let bytes = snapshot.to_bytes().unwrap();
         let decoded = super::WorldSnapshot::from_bytes(&bytes).unwrap();
@@ -165,7 +165,7 @@ fn saved_transport_exit_deadline_replaces_the_receiving_clock() {
             .restore_from_snapshot(&decoded, &mut receiving)
             .unwrap();
         let object = receiving.host_object(id).unwrap();
-        assert_eq!(object.passengers.frame_exit_not_busy, deadline);
+        assert_eq!(object.transit.passengers.frame_exit_not_busy, deadline);
         assert_eq!(object.is_transport_exit_busy(87), deadline == 88);
         assert!(!object.is_transport_exit_busy(88));
     }

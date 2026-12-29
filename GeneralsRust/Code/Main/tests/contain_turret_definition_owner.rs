@@ -30,7 +30,7 @@ fn turret_containment_configuration_belongs_to_each_receiving_world() {
             .unwrap()
             .thing()
             .template
-            .contain_module
+            .transport.contain_module
             .passengers_in_turret
     };
     assert!(field(&enabled, enabled_id));

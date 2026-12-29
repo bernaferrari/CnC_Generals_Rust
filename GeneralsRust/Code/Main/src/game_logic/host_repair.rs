@@ -598,18 +598,18 @@ mod tests {
         heli.add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Aircraft)
             .set_health(240.0);
-        logic.templates.insert(air.name.clone(), air);
-        logic.templates.insert(heli.name.clone(), heli);
+        logic.definitions.templates.insert(air.name.clone(), air);
+        logic.definitions.templates.insert(heli.name.clone(), heli);
         let af = logic
             .create_object("TestAirfield", Team::USA, glam::Vec3::ZERO)
             .unwrap();
         let id = logic
             .create_object("TestComanche", Team::USA, glam::Vec3::new(5.0, 20.0, 0.0))
             .unwrap();
-        let frame = logic.frame;
+        let frame = logic.timing.frame;
         {
             let (o, attack_events) = logic.host_object_and_attack_events_mut(id).unwrap();
-            o.health.current = 40.0;
+            o.active_body_ledger.health.current = 40.0;
             o.status.airborne_target = true;
             o.set_target(
                 Some(af),
@@ -624,7 +624,7 @@ mod tests {
             );
         }
         logic.update_support_states_for_test(&[id], 1.0);
-        let hp = logic.host_object(id).unwrap().health.current;
+        let hp = logic.host_object(id).unwrap().active_body_ledger.health.current;
         assert!(
             (hp - 40.0).abs() < 0.01,
             "airborne aircraft must not TimeForFullHeal, hp={hp}"
@@ -637,7 +637,7 @@ mod tests {
         let mut logic = GameLogic::new();
         let mut pad = ThingTemplate::new("TestRepairPad");
         pad.add_kind_of(KindOf::RepairPad).set_health(2000.0);
-        pad.repair_dock_frames_for_full_heal = Some(150.0);
+        pad.docking.repair_dock_frames_for_full_heal = Some(150.0);
         let mut humvee = ThingTemplate::new("TestHumvee");
         humvee.add_kind_of(KindOf::Vehicle).set_health(240.0);
         let mut drone = ThingTemplate::new("TestBattleDrone");
@@ -645,9 +645,9 @@ mod tests {
             .add_kind_of(KindOf::Drone)
             .add_kind_of(KindOf::Vehicle)
             .set_health(80.0);
-        logic.templates.insert(pad.name.clone(), pad);
-        logic.templates.insert(humvee.name.clone(), humvee);
-        logic.templates.insert(drone.name.clone(), drone);
+        logic.definitions.templates.insert(pad.name.clone(), pad);
+        logic.definitions.templates.insert(humvee.name.clone(), humvee);
+        logic.definitions.templates.insert(drone.name.clone(), drone);
         let pad_id = logic
             .create_object("TestRepairPad", Team::USA, glam::Vec3::ZERO)
             .unwrap();
@@ -657,10 +657,10 @@ mod tests {
         let drone_id = logic
             .create_object("TestBattleDrone", Team::USA, glam::Vec3::new(3.0, 0.0, 0.0))
             .unwrap();
-        let frame = logic.frame;
+        let frame = logic.timing.frame;
         {
             let (o, attack_events) = logic.host_object_and_attack_events_mut(master).unwrap();
-            o.health.current = 40.0;
+            o.active_body_ledger.health.current = 40.0;
             o.set_target(
                 Some(pad_id),
                 frame,
@@ -675,11 +675,11 @@ mod tests {
         }
         {
             let d = logic.host_object_mut(drone_id).unwrap();
-            d.health.current = 10.0;
-            d.producer_id = Some(master);
+            d.active_body_ledger.health.current = 10.0;
+            d.work.producer_id = Some(master);
         }
         logic.update_support_states_for_test(&[master], 1.0 / 30.0);
-        let drone_hp = logic.host_object(drone_id).unwrap().health.current;
+        let drone_hp = logic.host_object(drone_id).unwrap().active_body_ledger.health.current;
         assert!(
             (drone_hp - 80.0).abs() < 0.01,
             "slave drone must snap to max while master docks, hp={drone_hp}"
@@ -697,22 +697,22 @@ mod tests {
         wh.add_kind_of(KindOf::SupplySource)
             .add_kind_of(KindOf::Structure)
             .set_health(500.0);
-        wh.dock_kind = crate::game_logic::DockKind::SupplyWarehouse;
+        wh.docking.dock_kind = crate::game_logic::DockKind::SupplyWarehouse;
         let mut worker = ThingTemplate::new("GLAInfantryWorker");
         worker
             .add_kind_of(KindOf::Dozer)
             .add_kind_of(KindOf::Harvester)
             .add_kind_of(KindOf::Infantry)
             .set_health(100.0);
-        logic.templates.insert(wh.name.clone(), wh);
-        logic.templates.insert(worker.name.clone(), worker);
+        logic.definitions.templates.insert(wh.name.clone(), wh);
+        logic.definitions.templates.insert(worker.name.clone(), worker);
         let dock = logic
             .create_object("TestWarehouse", Team::GLA, glam::Vec3::ZERO)
             .unwrap();
         let wid = logic
             .create_object("GLAInfantryWorker", Team::GLA, glam::Vec3::ZERO)
             .unwrap();
-        let frame = logic.frame;
+        let frame = logic.timing.frame;
         {
             let (o, attack_events) = logic.host_object_and_attack_events_mut(wid).unwrap();
             o.model_condition_bits |= 1u128 << moving_model_bit();

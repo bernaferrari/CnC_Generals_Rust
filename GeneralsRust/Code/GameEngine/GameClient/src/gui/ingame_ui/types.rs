@@ -1011,216 +1011,46 @@ pub struct PresentationUnitCatalogEntry {
     pub warehouse_cash_value: Option<i32>,
 }
 
+include!("types_parts.rs");
+
 pub struct InGameUI {
-    /// Selection box state
-    selection_box: SelectionBox,
-
-    /// Selection state
-    selection_state: SelectionState,
-
-    /// Wave 964: presentation selection residual (host empty dual-world path).
-    presentation_selected: Vec<PresentationSelectedUnitResidual>,
-
-    /// Wave 966: full presentation unit catalog residual (host select-similar).
-    presentation_unit_catalog: Vec<PresentationUnitCatalogEntry>,
-
-    /// Wave 968: local player team residual for host ownership queries.
-    presentation_local_team_name: String,
-
-    /// Current placement preview (if any)
-    placement_preview: Option<PlacementPreview>,
-    /// C++ m_placeIcon[] 3D placement ghosts.
-    place_icons: Vec<PlaceIconGhost>,
-    pending_place_icon_template: Option<String>,
-    pending_place_icon_source: u32,
-
+    pub selection: UiSelection,
+    placement: PlacementTools,
     /// Minimap
     minimap: Minimap,
-
     /// Resource display
     resource_display: ResourceDisplay,
-
     /// UI renderer
     renderer: Arc<RwLock<UIRenderer>>,
-
     /// Screen dimensions
     screen_size: Vec2,
-
     /// Whether UI is enabled
     enabled: bool,
-
     /// Current player id (local player)
     player_id: u32,
-
     /// Logic world this UI presents. Construction is inert; an owning client
     /// binds the world explicitly, mirroring the single C++ GameEngine instance.
     /// Ownerless compatibility harnesses leave this unset and use the documented
     /// process-active selection fallback below.
     logic_world: Option<std::sync::Weak<gamelogic::system::engine_stores::WorldServices>>,
-
-    /// Accumulated UI time (seconds)
-    ui_time: f32,
-
-    /// Last update time
-    last_update: Instant,
-
-    pub floating_texts: Vec<FloatingTextData>,
-    pub idle_workers: Vec<IdleWorkerData>,
-    pub current_frame: u32,
-
-    radius_cursor: RadiusCursorState,
-    radius_cursor_templates: Vec<crate::radius_decal::RadiusDecalTemplate>,
-    cur_radius_decal: crate::radius_decal::RadiusDecal,
-    guard_hint_stashed_position: Coord3D,
-    superweapon_timers: Vec<SuperweaponTimerData>,
-
-    /// C++: m_mouseMode (InGameUI.h:770)
-    mouse_mode: MouseMode,
-    /// C++: TheMouse->m_currentCursor, stored here for parity. C++: m_mouseModeCursor (InGameUI.h:771)
-    current_cursor: MouseCursor,
-    /// C++: m_mouseModeCursor (InGameUI.h:771) — cursor to restore after GUI command completes
-    mouse_mode_cursor: MouseCursor,
-    /// C++: m_isScrolling (InGameUI.h:768)
-    is_scrolling: bool,
-    /// C++: m_isSelecting (InGameUI.h:769)
-    is_selecting: bool,
-    /// C++: m_scrollAmt (InGameUI.h:773)
-    scroll_amount_x: f32,
-    scroll_amount_y: f32,
-    /// C++: m_mousedOverDrawableID (InGameUI.h:772)
-    moused_over_drawable_id: u32,
-    /// C++: m_moveHint[MAX_MOVE_HINTS] + m_nextMoveHint (InGameUI.h:694-695)
-    hints: Vec<HintData>,
-    next_hint_index: usize,
-
-    named_timers: Vec<NamedTimerData>,
-    named_timer_last_flash_frame: i32,
-    named_timer_used_flash_color: bool,
-    show_named_timers: bool,
-    named_timer_position: (f32, f32),
-    named_timer_flash_duration: f32,
-    named_timer_flash_color: u32,
-    named_timer_normal_font: String,
-    named_timer_normal_point_size: i32,
-    named_timer_normal_bold: bool,
-    named_timer_normal_color: u32,
-    named_timer_ready_font: String,
-    named_timer_ready_point_size: i32,
-    named_timer_ready_bold: bool,
-    named_timer_ready_color: u32,
-
-    gui_command: Option<String>,
-    quit_menu_visible: bool,
-
-    window_layouts: HashMap<String, bool>,
-
-    // ── Message display (C++: m_messageColor1/2, m_messagePosition, etc.) ──
-    message_color1: u32,
-    message_color2: u32,
-    message_position: (i32, i32),
-    message_font_name: String,
-    message_point_size: i32,
-    message_bold: bool,
-    message_delay_ms: i32,
-    messages_enabled: bool,
-    messages: Vec<MessageText>,
-
-    // ── Military subtitle (C++: m_militaryCaption*, m_militarySubtitle) ──
-    military_caption_color: (u8, u8, u8, u8),
-    military_caption_position: (i32, i32),
-    military_caption_title_font: String,
-    military_caption_title_point_size: i32,
-    military_caption_title_bold: bool,
-    military_caption_font: String,
-    military_caption_point_size: i32,
-    military_caption_bold: bool,
-    military_caption_randomize_typing: bool,
-    military_caption_speed: i32,
-    current_military_subtitle: Option<MilitarySubtitle>,
-    tooltips_disabled_until: u32,
-
-    // ── Floating text INI values (C++: m_floatingTextTimeOut, etc.) ──
-    floating_text_timeout_frames: u32,
-    floating_text_move_up_speed: f32,
-    floating_text_vanish_rate: f32,
-
-    // ── Superweapon countdown (C++: m_superweaponPosition, etc.) ──
-    superweapon_countdown_position: (f32, f32),
-    superweapon_flash_duration: f32,
-    superweapon_flash_color: u32,
-    superweapon_normal_font: String,
-    superweapon_normal_point_size: i32,
-    superweapon_normal_bold: bool,
-    superweapon_ready_font: String,
-    superweapon_ready_point_size: i32,
-    superweapon_ready_bold: bool,
-    superweapon_last_flash_frame: u32,
-    superweapon_used_flash_color: bool,
-
-    // ── Popup messages (C++: m_popupMessageColor) ──
-    popup_message_color: u32,
-
-    // ── Drawable caption (C++: m_drawableCaption*) ──
-    drawable_caption_font: String,
-    drawable_caption_point_size: i32,
-    drawable_caption_bold: bool,
-    drawable_caption_color: u32,
-
-    // ── Scroll anchors (C++: m_drawRMBScrollAnchor, m_moveRMBScrollAnchor) ──
-    draw_rmb_scroll_anchor: bool,
-    move_rmb_scroll_anchor: bool,
-
-    // ── Combat modes (C++ InGameUI.h:812-816) ──────────────────────────
-    /// C++: m_waypointMode (InGameUI.h:812) — are we in waypoint plotting mode?
-    waypoint_mode: bool,
-    /// C++: m_forceAttackMode (InGameUI.h:813) — are we in force attack mode? (CTRL key)
-    force_attack_mode: bool,
-    /// C++: m_forceMoveToMode (InGameUI.h:814) — are we in force move mode?
-    force_move_to_mode: bool,
-    /// C++: m_attackMoveToMode (InGameUI.h:815) — are we in attack move mode?
-    attack_move_to_mode: bool,
-    /// C++: m_preferSelection (InGameUI.h:816) — shift key has been depressed
-    prefer_selection_mode: bool,
-
-    // ── Camera control state (C++ InGameUI.h:818-822) ──────────────────
-    /// C++: m_cameraRotatingLeft (InGameUI.h:818) — KP4
-    camera_rotating_left: bool,
-    /// C++: m_cameraRotatingRight (InGameUI.h:819) — KP6
-    camera_rotating_right: bool,
-    /// C++: m_cameraZoomingIn (InGameUI.h:820) — KP8
-    camera_zooming_in: bool,
-    /// C++: m_cameraZoomingOut (InGameUI.h:822) — KP2
-    camera_zooming_out: bool,
-    /// C++: m_cameraTrackingDrawable (InGameUI.h:821)
-    camera_tracking_drawable: bool,
-
-    // ── Selection tracking (C++ InGameUI.h:707) ────────────────────────
-    /// C++: m_frameSelectionChanged (InGameUI.h:707) — Frame when the selection last changed
-    frame_selection_changed: u32,
-
-    /// C++: m_duringDoubleClickAttackMoveGuardHintTimer (InGameUI.h)
-    /// When > 0, command hints are suppressed. Decremented each logic frame.
-    double_click_attack_move_guard_timer: u32,
-
-    /// C++: m_displayedMaxWarning
-    displayed_max_warning: bool,
-    last_ui_logic_frame: u32,
-
+    pub clock: UiClock,
+    pub floating: FloatingTextDisplay,
+    superweapons: SuperweaponDisplay,
+    pointer: UiPointer,
+    timers: NamedTimerDisplay,
+    windows: UiWindows,
+    messages: UiMessages,
+    captions: MilitaryCaptionStyle,
+    labels: DrawableCaptionStyle,
+    modes: OrderModes,
+    camera: UiCameraControls,
     // ── World animations (C++: m_worldAnimationList, InGameUI.h:830) ──
     world_animations: Vec<WorldAnimationData>,
-
-    // ── Superweapon script visibility (C++: m_superweaponHiddenByScript, InGameUI.h:680) ──
-    /// C++: m_superweaponHiddenByScript — when true, superweapon timers are hidden globally
-    superweapon_hidden_by_script: bool,
-
     // ── Minimap ping animations ──
     /// Active minimap pings, each with a world position and expiration frame.
     minimap_pings: Vec<MinimapPing>,
-
     /// C++: TheRecorder->getMode() == RECORDERMODETYPE_PLAYBACK.
     recorder_playback_active: bool,
-    /// C++: TheLookAtTranslator->hasMouseMovedRecently().
-    look_at_mouse_moved_recently: bool,
 }
 
 impl Default for SelectionBox {

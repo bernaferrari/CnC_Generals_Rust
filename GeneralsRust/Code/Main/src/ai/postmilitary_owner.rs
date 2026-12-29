@@ -85,7 +85,7 @@ impl BridgeRepairEffect {
 impl GameLogic {
     pub(crate) fn build_owned_script_ai_upgrade(&mut self, player: u32, upgrade: &str) -> bool {
         let attempt = self
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get(&player)
             .and_then(|ai| ai.prepare_script_upgrade(self, upgrade));
@@ -95,7 +95,7 @@ impl GameLogic {
         if !attempt.execute(self) {
             return false;
         }
-        if let Some(ai) = self.ai_manager.ai_players.get_mut(&player) {
+        if let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) {
             ai.activity_count = ai.activity_count.saturating_add(1);
         }
         true
@@ -120,51 +120,51 @@ impl GameLogic {
     ) {
         // The frame gate covers skills. Research enters via AI_PLAYER_BUILD_UPGRADE.
         if self.get_frame() >= 2 {
-            let Some(mut ai) = self.ai_manager.ai_players.remove(&player) else {
+            let Some(mut ai) = self.behavior.ai_manager.ai_players.remove(&player) else {
                 return;
             };
             let sciences = ai.prepare_skillset_sciences(self, data);
-            self.ai_manager.ai_players.insert(player, ai);
+            self.behavior.ai_manager.ai_players.insert(player, ai);
             for science in sciences {
                 observe(self, "science");
                 AIPlayer::purchase_skillset_science(self, player, &science);
             }
         }
-        let Some(mut ai) = self.ai_manager.ai_players.remove(&player) else {
+        let Some(mut ai) = self.behavior.ai_manager.ai_players.remove(&player) else {
             return;
         };
         let bridge = ai.prepare_bridge_repair(self, now);
-        self.ai_manager.ai_players.insert(player, ai);
+        self.behavior.ai_manager.ai_players.insert(player, ai);
         if let Some(effect) = bridge {
             observe(self, "bridge");
             match effect {
                 BridgeRepairEffect::QueueDozer => {
                     self.admit_owned_ai_dozer(player, now);
-                    if let Some(ai) = self.ai_manager.ai_players.get_mut(&player) {
+                    if let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) {
                         ai.dozer_queued_for_repair = true;
                     }
                 }
                 effect => {
                     let repairing = effect.execute(self, player);
                     if repairing {
-                        if let Some(ai) = self.ai_manager.ai_players.get_mut(&player) {
+                        if let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) {
                             ai.dozer_is_repairing = true;
                         }
                     }
                 }
             }
         }
-        let Some(mut ai) = self.ai_manager.ai_players.remove(&player) else {
+        let Some(mut ai) = self.behavior.ai_manager.ai_players.remove(&player) else {
             return;
         };
         if ai.ordinary_timing.is_some() {
-            self.ai_manager.ai_players.insert(player, ai);
+            self.behavior.ai_manager.ai_players.insert(player, ai);
             return;
         }
         // These two functions read world state and mutate only this controller.
         ai.update_strategy_phase(self, now);
         ai.update_build_phase(self, now);
-        self.ai_manager.ai_players.insert(player, ai);
+        self.behavior.ai_manager.ai_players.insert(player, ai);
     }
 }
 
@@ -181,7 +181,7 @@ mod tests {
             world.add_player(player);
             world.add_ai_opponent(id, Team::USA, AIDifficulty::Medium);
             world
-                .ai_manager
+                .behavior.ai_manager
                 .ai_players
                 .get_mut(&id)
                 .unwrap()
@@ -192,7 +192,7 @@ mod tests {
             .add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::FSBarracks)
             .set_health(1000.0);
-        world.templates.insert(barracks.name.clone(), barracks);
+        world.definitions.templates.insert(barracks.name.clone(), barracks);
         let producer = world
             .create_object_for_player("AmericaBarracks", 1, Vec3::ZERO)
             .unwrap();
@@ -202,13 +202,13 @@ mod tests {
     #[test]
     fn science_effects_observe_canonical_controllers() {
         let (mut world, producer) = world();
-        world.frame = 2;
+        world.timing.frame = 2;
         let data = AiDataView::from_world(&world);
         let mut phases = Vec::new();
         world.update_owned_ai_postmilitary_observing(1, 0.0, &data, |world, phase| {
-            assert_eq!(world.ai_manager.ai_players.len(), 2);
-            assert_eq!(world.ai_manager.ai_players[&1].player_id, 1);
-            assert_eq!(world.ai_manager.ai_players[&2].player_id, 2);
+            assert_eq!(world.behavior.ai_manager.ai_players.len(), 2);
+            assert_eq!(world.behavior.ai_manager.ai_players[&1].player_id, 1);
+            assert_eq!(world.behavior.ai_manager.ai_players[&2].player_id, 2);
             phases.push(phase);
         });
         assert!(!phases.is_empty());
@@ -218,7 +218,7 @@ mod tests {
             world
                 .host_object(producer)
                 .unwrap()
-                .building_data
+                .work.building_data
                 .as_ref()
                 .unwrap()
                 .production_queue
@@ -233,12 +233,12 @@ mod tests {
         let (mut world, _) = world();
         let data = AiDataView::from_world(&world);
         for frame in [0, 1] {
-            world.frame = frame;
+            world.timing.frame = frame;
             world.update_owned_ai_postmilitary_observing(1, 0.0, &data, |_, _| {
                 panic!("first two frames cannot admit science effects");
             });
         }
-        assert_eq!(world.ai_manager.ai_players.len(), 2);
+        assert_eq!(world.behavior.ai_manager.ai_players.len(), 2);
         assert_eq!(world.get_player(1).unwrap().resources.supplies, 20000);
         assert_eq!(world.get_player(1).unwrap().science_purchase_points, 1);
     }
@@ -250,7 +250,7 @@ mod tests {
             .add_kind_of(KindOf::Structure)
             .set_health(2000.0);
         world
-            .templates
+            .definitions.templates
             .insert(bridge_template.name.clone(), bridge_template);
         let bridge = world
             .create_object(
@@ -264,15 +264,15 @@ mod tests {
             .add_kind_of(KindOf::Dozer)
             .add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Selectable);
-        dozer_template.locomotor_name = Some("BasicHumanLocomotor".into());
+        dozer_template.locomotion.locomotor_name = Some("BasicHumanLocomotor".into());
         world
-            .templates
+            .definitions.templates
             .insert(dozer_template.name.clone(), dozer_template);
         let dozer = world
             .create_object_for_player("OwnedRepairDozer", 1, Vec3::ZERO)
             .unwrap();
         let home = Vec3::new(120.0, 0.0, 120.0);
-        let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+        let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
         ai.structures_to_repair.push(bridge);
         ai.repair_dozer = Some(dozer);
         ai.dozer_is_repairing = true;
@@ -282,13 +282,13 @@ mod tests {
         let mut observed = 0;
         world.update_owned_ai_postmilitary_observing(1, 0.0, &data, |world, phase| {
             assert_eq!(phase, "bridge");
-            assert_eq!(world.ai_manager.ai_players.len(), 2);
+            assert_eq!(world.behavior.ai_manager.ai_players.len(), 2);
             assert!(
-                world.ai_manager.ai_players[&1]
+                world.behavior.ai_manager.ai_players[&1]
                     .structures_to_repair
                     .is_empty()
             );
-            assert!(!world.ai_manager.ai_players[&1].dozer_is_repairing);
+            assert!(!world.behavior.ai_manager.ai_players[&1].dozer_is_repairing);
             observed += 1;
         });
         assert_eq!(observed, 1);
@@ -307,6 +307,6 @@ mod tests {
                 .position,
             home
         );
-        assert!(world.ai_manager.ai_players[&2].repair_dozer.is_none());
+        assert!(world.behavior.ai_manager.ai_players[&2].repair_dozer.is_none());
     }
 }

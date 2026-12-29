@@ -33,7 +33,7 @@ fn named_attack_team_retargets_only_the_resolved_owner_roster() {
         ),
         1
     );
-    assert_eq!(first.host_object(unit).unwrap().target, Some(target));
+    assert_eq!(first.host_object(unit).unwrap().targeting.target, Some(target));
     assert_eq!(
         first
             .host_object(unit)
@@ -44,18 +44,18 @@ fn named_attack_team_retargets_only_the_resolved_owner_roster() {
     );
     // Even a nearer object of the same faction is never selected unless
     // the concrete team's current roster admits it.
-    first.host_object_mut(target).unwrap().health.current = 0.0;
+    first.host_object_mut(target).unwrap().active_body_ledger.health.current = 0.0;
     first.tick_attack_team_persist(&[unit]);
-    assert_ne!(first.host_object(unit).unwrap().target, Some(second));
+    assert_ne!(first.host_object(unit).unwrap().targeting.target, Some(second));
     assert_eq!(first.host_object(unit).unwrap().orders.attack_priority_set, None);
-    assert_eq!(foreign.host_object(foreign_unit).unwrap().navigation.formation_id, 19);
+    assert_eq!(foreign.host_object(foreign_unit).unwrap().motion.navigation.formation_id, 19);
 }
 
 #[test]
 fn empty_resolved_team_clears_previous_attack_without_faction_fallback() {
     let (mut owner, unit, target) = world();
     roster(&owner, "EmptySquad", &[]);
-    let frame = owner.frame;
+    let frame = owner.timing.frame;
     {
         let (object, attack_events) = owner.host_object_and_attack_events_mut(unit).unwrap();
         object.set_target(
@@ -77,9 +77,9 @@ fn empty_resolved_team_clears_previous_attack_without_faction_fallback() {
         ),
         1
     );
-    assert_eq!(owner.host_object(unit).unwrap().target, None);
+    assert_eq!(owner.host_object(unit).unwrap().targeting.target, None);
     owner.tick_attack_team_persist(&[unit]);
-    assert_eq!(owner.host_object(unit).unwrap().target, None);
+    assert_eq!(owner.host_object(unit).unwrap().targeting.target, None);
     assert_eq!(owner.host_object(unit).unwrap().orders.attack_priority_set, None);
 }
 
@@ -100,8 +100,8 @@ fn team_attack_named_runs_on_the_driving_roster_and_named_target() {
         ),
         1
     );
-    assert_eq!(owner.host_object(unit).unwrap().target, None);
-    let target_name = owner.host_object(target).unwrap().name.clone();
+    assert_eq!(owner.host_object(unit).unwrap().targeting.target, None);
+    let target_name = owner.host_object(target).unwrap().identity.name.clone();
     assert_eq!(
         execute(
             &mut owner,
@@ -113,12 +113,12 @@ fn team_attack_named_runs_on_the_driving_roster_and_named_target() {
         ),
         1
     );
-    assert_eq!(owner.host_object(unit).unwrap().target, Some(target));
+    assert_eq!(owner.host_object(unit).unwrap().targeting.target, Some(target));
     assert_eq!(
         owner.host_object(unit).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
-    assert_eq!(foreign.host_object(peer).unwrap().target, None);
+    assert_eq!(foreign.host_object(peer).unwrap().targeting.target, None);
 }
 
 #[test]
@@ -185,9 +185,9 @@ fn team_stop_disband_stops_then_recruits_and_merges_actual_owned_rosters() {
             .unwrap()
             .set_controlling_player_id(Some(1));
     }
-    let frame = owner.frame;
+    let frame = owner.timing.frame;
     let (object, attack_events) = owner.host_object_and_attack_events_mut(unit).unwrap();
-    object.team_instance_name = "StopDisbandSource".into();
+    object.identity.team_instance_name = "StopDisbandSource".into();
     object.orders.is_recruitable = false;
     object.set_target(
         Some(target),
@@ -203,7 +203,7 @@ fn team_stop_disband_stops_then_recruits_and_merges_actual_owned_rosters() {
     let peer_name = foreign
         .host_object(peer)
         .unwrap()
-        .team_instance_name
+        .identity.team_instance_name
         .clone();
     let mut action = ScriptAction::new(ScriptActionType::TeamStopAndDisband);
     action
@@ -221,13 +221,13 @@ fn team_stop_disband_stops_then_recruits_and_merges_actual_owned_rosters() {
             &mut super::script_execution_driver::HostScriptExecutionDriver::new(&mut owner),
         );
     let object = owner.host_object(unit).unwrap();
-    assert_eq!(object.target, None);
+    assert_eq!(object.targeting.target, None);
     assert!(object.orders.is_recruitable);
     assert_eq!(
         object.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
-    assert_eq!(object.team_instance_name, default_name);
+    assert_eq!(object.identity.team_instance_name, default_name);
     assert_eq!(object.owner_player_id, Some(1));
     let factory = owner.team_factory.lock().unwrap();
     assert!(
@@ -249,7 +249,7 @@ fn team_stop_disband_stops_then_recruits_and_merges_actual_owned_rosters() {
             .has_member(unit.0)
     );
     assert_eq!(
-        foreign.host_object(peer).unwrap().team_instance_name,
+        foreign.host_object(peer).unwrap().identity.team_instance_name,
         peer_name
     );
 }
@@ -311,7 +311,7 @@ fn create_object_uses_exact_team_controller_before_factory_admission() {
     let object = owner
         .objects
         .registered_values()
-        .find(|object| object.team_instance_name == "CreatedSquad")
+        .find(|object| object.identity.team_instance_name == "CreatedSquad")
         .unwrap();
     assert_eq!(object.owner_player_id, Some(2));
     assert_eq!(object.get_position(), Vec3::new(123.0, 7.0, 234.0));

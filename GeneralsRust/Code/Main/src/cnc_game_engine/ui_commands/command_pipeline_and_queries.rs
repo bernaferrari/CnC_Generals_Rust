@@ -139,7 +139,7 @@ impl CnCGameEngine {
                 || self.game_logic.script_input_enabled(),
                 |display| display.input_enabled,
             ) && self
-                    .game_client
+                    .control.game_client
                     .in_game_ui_subsystem()
                     .map(|ui| ui.get_input_enabled())
                     .unwrap_or(true)
@@ -154,26 +154,26 @@ impl CnCGameEngine {
     /// This is the host half of C++ InGameUI::setInputEnabled; unlike script
     /// cinematic DisableInput it must not deselect the player's units.
     fn host_clear_modes_for_input_disable(&mut self) {
-        self.meta_force_attack_held = false;
-        self.meta_force_move_held = false;
-        self.sticky_waypoint_mode = false;
-        self.camera_rotate_left_held = false;
-        self.camera_rotate_right_held = false;
-        self.camera_zoom_in_held = false;
-        self.camera_zoom_out_held = false;
+        self.keyboard.meta_force_attack_held = false;
+        self.keyboard.meta_force_move_held = false;
+        self.orders.sticky_waypoint_mode = false;
+        self.camera.rotate_left_held = false;
+        self.camera.rotate_right_held = false;
+        self.camera.zoom_in_held = false;
+        self.camera.zoom_out_held = false;
 
-        self.is_dragging = false;
-        self.selection_start = None;
-        self.selection_start_screen = None;
-        self.left_click_release_behavior = LeftMouseReleaseBehavior::Selection;
-        self.lmb_context_started_physically = false;
+        self.selection.is_dragging = false;
+        self.selection.selection_start = None;
+        self.selection.selection_start_screen = None;
+        self.pointer.left_click_release_behavior = LeftMouseReleaseBehavior::Selection;
+        self.pointer.lmb_context_started_physically = false;
 
         // Disabled input must not leave scroll/rotate gestures latched when
         // their button release is swallowed by the gameplay-input gate.
         self.stop_rmb_lookat_scroll();
-        self.rmb_scroll_started_physically = false;
-        self.is_mmb_rotating = false;
-        self.mmb_anchor = None;
+        self.pointer.rmb_scroll_started_physically = false;
+        self.pointer.is_mmb_rotating = false;
+        self.pointer.mmb_anchor = None;
     }
 
     /// Set both Rust mirrors of the single C++ InGameUI input bit.
@@ -181,7 +181,7 @@ impl CnCGameEngine {
         let was_enabled = self.host_effective_input_enabled();
         self.game_logic.set_script_input_enabled(enabled);
         #[cfg(feature = "game_client")]
-        if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+        if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             ui.set_input_enabled(enabled);
         }
         if was_enabled && !enabled {
@@ -194,30 +194,30 @@ impl CnCGameEngine {
     /// input that was disabled before the first pause.
     fn host_apply_pause_input_transition(&mut self, paused: bool) {
         if paused {
-            self.pause_input_enabled_memory = self.host_effective_input_enabled();
+            self.pause.pause_input_enabled_memory = self.host_effective_input_enabled();
             #[cfg(feature = "game_client")]
             {
-                self.pause_mouse_visible_memory = self
-                    .game_client
+                self.pause.pause_mouse_visible_memory = self
+                    .control.game_client
                     .input_mouse()
                     .map(|mouse| mouse.get_visibility())
                     .unwrap_or(true);
-                if let Some(mouse) = self.game_client.input_mouse_mut() {
+                if let Some(mouse) = self.control.game_client.input_mouse_mut() {
                     mouse.set_visibility(true);
                     mouse.set_cursor(game_client::input::MouseCursor::Arrow);
                 }
             }
-            if self.pause_input_enabled_memory {
+            if self.pause.pause_input_enabled_memory {
                 self.host_set_input_enabled(false);
             }
             return;
         }
 
         #[cfg(feature = "game_client")]
-        if let Some(mouse) = self.game_client.input_mouse_mut() {
-            mouse.set_visibility(self.pause_mouse_visible_memory);
+        if let Some(mouse) = self.control.game_client.input_mouse_mut() {
+            mouse.set_visibility(self.pause.pause_mouse_visible_memory);
         }
-        if self.pause_input_enabled_memory {
+        if self.pause.pause_input_enabled_memory {
             self.host_set_input_enabled(true);
         }
     }
@@ -232,9 +232,9 @@ impl CnCGameEngine {
         // GameEngine.cpp:749. The residual skip only avoids rewriting the host
         // latch; the session-control op must still land or a leftover quit/load
         // pause pins logic_frame at 0 while status reports paused=false.
-        let pause_edge = self.game_paused != paused;
+        let pause_edge = self.pause.game_paused != paused;
         if pause_edge {
-            self.game_paused = paused;
+            self.pause.game_paused = paused;
         }
         self.host_game_logic_mut()
             .apply_session_control_op(crate::game_logic::SessionControlOp::SetPaused {
@@ -249,17 +249,17 @@ impl CnCGameEngine {
         // Compose freeze residual without dual-read when presentation freeze owns
         // script time (InGame). Boot path still probes live is_time_frozen once.
         let script_frozen = if let Some(pres) = self.last_presentation_frame.as_ref() {
-            pres.time_frozen_for_simulation
+            pres.timing.time_frozen_for_simulation
         } else {
             // Fail-closed boot (no is_time_frozen dual-read).
             false
         };
-        self.host_match_time_frozen = Some(script_frozen || paused);
+        self.match_view.time_frozen = Some(script_frozen || paused);
     }
 
     pub(super) fn boot_local_player_id_from_host(&self) -> u32 {
         // Prefer stamped host_match_local_player_id before host.
-        if let Some(id) = self.host_match_local_player_id {
+        if let Some(id) = self.match_view.local_player_id {
             return id;
         }
         // Host current_player_id (no player_exists/min_player dual-read).
@@ -309,7 +309,7 @@ impl CnCGameEngine {
         player_id: u32,
     ) -> Option<crate::presentation_frame::PresentationPlayerInfo> {
         // Prefer stamped diplomacy residual / presentation freeze.
-        if let Some(players) = self.host_match_diplomacy_players.as_ref() {
+        if let Some(players) = self.match_view.diplomacy_players.as_ref() {
             return players.iter().find(|p| p.id == player_id).cloned();
         }
         if let Some(pres) = self.last_presentation_frame.as_ref() {
@@ -341,7 +341,7 @@ impl CnCGameEngine {
             // Presentation freeze owns player roster residual — even if miss.
             return frame.player_info(player_id).cloned();
         }
-        if let Some(players) = self.host_match_diplomacy_players.as_ref() {
+        if let Some(players) = self.match_view.diplomacy_players.as_ref() {
             return players.iter().find(|p| p.id == player_id).cloned();
         }
         // Boot residual via shared host probe helper.
@@ -414,11 +414,11 @@ impl CnCGameEngine {
             // Presentation freeze owns selection seed residual — even if empty.
             return None;
         }
-        if let Some(id) = self.selected_objects.first().copied() {
+        if let Some(id) = self.selection.selected_objects.first().copied() {
             return Some(id);
         }
         // Host-stamped selection residual before fail-closed boot.
-        if let Some(ids) = self.host_match_selected_ids.as_ref() {
+        if let Some(ids) = self.local.selected_ids.as_ref() {
             return ids.first().copied();
         }
         None
@@ -447,9 +447,9 @@ impl CnCGameEngine {
     ) {
         // Host UI/presentation residual helper.
         if let Some(frame) = self.last_presentation_frame.as_ref() {
-            let money = frame.local_supplies as i32;
-            let power = frame.local_power;
-            let max_power = frame.local_power_produced.max(0);
+            let money = frame.local.supplies as i32;
+            let power = frame.local.power;
+            let max_power = frame.local.power_produced.max(0);
             return (money, power, max_power);
         }
         // Fail-closed boot default (no player_economy dual-read).
@@ -529,8 +529,8 @@ impl CnCGameEngine {
         let _ = player_id;
         crate::game_logic::host_ui_selected_ids_from_state(
             self.last_presentation_frame.as_deref(),
-            &self.selected_objects,
-            self.host_match_selected_ids.as_deref(),
+            &self.selection.selected_objects,
+            self.local.selected_ids.as_deref(),
         )
     }
 }

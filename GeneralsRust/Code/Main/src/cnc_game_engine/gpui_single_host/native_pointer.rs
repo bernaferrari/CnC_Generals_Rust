@@ -52,7 +52,7 @@ impl GeneralsGpuiHostView {
     /// glance over any ground.
     pub(super) fn drag_box(&self) -> Option<gpui::AnyElement> {
         let engine = self.engine.as_ref()?;
-        let (from, to) = (engine.selection_start_screen.filter(|_| engine.host_is_selecting())?, engine.mouse_position);
+        let (from, to) = (engine.selection.selection_start_screen.filter(|_| engine.host_is_selecting())?, engine.pointer.mouse_position);
         Some(
             div()
                 .absolute()
@@ -70,7 +70,7 @@ impl GeneralsGpuiHostView {
     pub(super) fn native_pointer(&self, window: &Window) -> Option<gpui::AnyElement> {
         let engine = self.engine.as_ref()?;
         if !self.pointer_on_field || self.hand.active() { return None; }
-        let cursor = engine.last_context_cursor?;
+        let cursor = engine.pointer.last_context_cursor?;
         let frame = engine.last_presentation_frame.as_ref()?;
         // The match is away while a step is worked out. Keep the last answer.
         if !engine.game_logic.is_simulating() {
@@ -83,7 +83,7 @@ impl GeneralsGpuiHostView {
         let health = (target.health_current / target.health_max.max(1.)).clamp(0., 1.);
         let Deed { words, glyph, tone, share } = deed(cursor, target.construction.construction_percent, health, builders)?;
         let name = engine.hud_template_label(&target.template_name);
-        let at = engine.mouse_position;
+        let at = engine.pointer.mouse_position;
         let area = window.viewport_size();
         // Wide enough for the longest names; only decides which side it is on.
         let width = 60. + 7.5 * (words.len() + name.len()) as f32;

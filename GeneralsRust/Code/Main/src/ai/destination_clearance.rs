@@ -36,8 +36,8 @@ impl GameLogic {
         let mut nudged = Vec::new();
         for obj in self.objects.registered_values() {
             if obj.id == unit_id
-                || unit.blocking.ignored_obstacle_id == Some(obj.id)
-                || unit.pathfind_layer != obj.pathfind_layer
+                || unit.motion.blocking.ignored_obstacle_id == Some(obj.id)
+                || unit.motion.pathfind_layer != obj.motion.pathfind_layer
                 || !lane.contains(&grid.world_to_grid(obj.get_position()))
             {
                 continue;
@@ -81,14 +81,14 @@ fn factory_exit_respects_alliances_floors_and_active_destinations() {
     }
     let mut template = ThingTemplate::new("ExitInfantry");
     template.add_kind_of(KindOf::Infantry).set_health(100.);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let [mover, enemy, ally, deck, busy] =
         [(0, 5.), (1, 15.), (2, 25.), (0, 35.), (0, 45.)].map(|(id, x)| {
             world
                 .create_object_for_player("ExitInfantry", id, Vec3::new(x, 0., 5.))
                 .unwrap()
         });
-    world.host_object_mut(deck).unwrap().pathfind_layer =
+    world.host_object_mut(deck).unwrap().motion.pathfind_layer =
         generals_sim::pathfinding::PathfindLayerEnum::Top as u8;
     world
         .host_object_mut(busy)
@@ -96,7 +96,7 @@ fn factory_exit_respects_alliances_floors_and_active_destinations() {
         .movement
         .target_position = Some(Vec3::Z * 100.);
     world.move_allies_away_from_destination(mover, Vec3::new(55., 0., 5.));
-    let yielded = |id| world.host_object(id).unwrap().movement_yield.move_away_from;
+    let yielded = |id| world.host_object(id).unwrap().motion.movement_yield.move_away_from;
     assert_eq!(yielded(ally), Some(mover));
     for id in [enemy, deck, busy] {
         assert_eq!(yielded(id), None);

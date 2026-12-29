@@ -13,13 +13,13 @@ impl GameLogic {
     pub(in crate::game_logic) fn restore_projectile_definition_base(
         &mut self,
     ) -> Result<(), String> {
-        let candidate = if let Some(definitions) = self.object_content.receiving_object_definitions.as_ref() {
-            crate::game_logic::projectile_definitions::ProjectileDefinitions::from_effective_definitions(definitions.rows().map(|row|(row.name.as_str(),row.as_ref())),self.combat_rules.physics_definitions.base.gravity)?
+        let candidate = if let Some(definitions) = self.definitions.object_content.receiving_object_definitions.as_ref() {
+            crate::game_logic::projectile_definitions::ProjectileDefinitions::from_effective_definitions(definitions.rows().map(|row|(row.name.as_str(),row.as_ref())),self.rules.combat_rules.physics_definitions.base.gravity)?
         } else {
-            self.combat_rules.projectile_definitions
-                .with_physics_gravity(self.combat_rules.physics_definitions.base.gravity)?
-        }.with_locomotors(self.combat_rules.locomotor_definitions.receiving());
-        self.combat_rules.projectile_definitions = candidate;
+            self.rules.combat_rules.projectile_definitions
+                .with_physics_gravity(self.rules.combat_rules.physics_definitions.base.gravity)?
+        }.with_locomotors(self.rules.combat_rules.locomotor_definitions.receiving());
+        self.rules.combat_rules.projectile_definitions = candidate;
         Ok(())
     }
     /// Admit the actual companion stream once into a detached receiving owner.
@@ -28,22 +28,22 @@ impl GameLogic {
         &mut self,
         sources: &[String],
     ) -> Result<(), game_engine::common::thing::module_factory::ReceivingModuleError> {
-        if self.object_content.receiving_module_content.is_none() {
+        if self.definitions.object_content.receiving_module_content.is_none() {
             return Ok(());
         }
         let has_override_text = sources.iter().any(|source| !source.trim().is_empty());
-        if !has_override_text && !self.object_content.receiving_map_overrides_applied {
+        if !has_override_text && !self.definitions.object_content.receiving_map_overrides_applied {
             return Ok(());
         }
         // Materialize the immutable baseline snapshot lazily right before map
         // overrides can diverge `self.templates`.
-        let baseline_arc = match self.object_content.receiving_template_baseline.as_ref() {
+        let baseline_arc = match self.definitions.object_content.receiving_template_baseline.as_ref() {
             Some(crate::game_logic::game_logic::host::ReceivingTemplateBaseline::Snapshot(arc)) => {
                 std::sync::Arc::clone(arc)
             }
             Some(crate::game_logic::game_logic::host::ReceivingTemplateBaseline::MatchesLive) => {
-                let arc = std::sync::Arc::new(self.templates.clone());
-                self.object_content.receiving_template_baseline = Some(
+                let arc = std::sync::Arc::new(self.definitions.templates.clone());
+                self.definitions.object_content.receiving_template_baseline = Some(
                     crate::game_logic::game_logic::host::ReceivingTemplateBaseline::Snapshot(
                         std::sync::Arc::clone(&arc),
                     ),
@@ -52,16 +52,16 @@ impl GameLogic {
             }
             None => return Err("Receiving typed content has no accepted host template baseline".into()),
         };
-        let Some(live) = self.object_content.receiving_module_content.as_mut() else {
+        let Some(live) = self.definitions.object_content.receiving_module_content.as_mut() else {
             return Ok(());
         };
         let projections = self
-            .object_content.receiving_object_definitions
+            .definitions.object_content.receiving_object_definitions
             .as_ref()
             .ok_or("Receiving typed content has no matching host Object definitions")?;
         let baseline = baseline_arc.as_ref();
-        let locomotors = self.combat_rules.locomotor_definitions.receiving();
-        let gravity = self.combat_rules.physics_definitions.effective.gravity;
+        let locomotors = self.rules.combat_rules.locomotor_definitions.receiving();
+        let gravity = self.rules.combat_rules.physics_definitions.effective.gravity;
         let (projection_candidate, projectile_candidate) =
             live.apply_map_overrides(sources, |candidate| {
                 let projection_candidate = projections.map_override_draft(sources)?;
@@ -90,10 +90,10 @@ impl GameLogic {
             locomotors,
         )?;
         Self::bind_receiving_production_templates(&mut templates, live)?;
-        self.object_content.receiving_object_definitions = Some(projection_candidate);
-        self.combat_rules.projectile_definitions = projectile_candidate;
-        self.templates = templates;
-        self.object_content.receiving_map_overrides_applied = has_override_text;
+        self.definitions.object_content.receiving_object_definitions = Some(projection_candidate);
+        self.rules.combat_rules.projectile_definitions = projectile_candidate;
+        self.definitions.templates = templates;
+        self.definitions.object_content.receiving_map_overrides_applied = has_override_text;
         self.invalidate_build_facility_template_names_cache();
         self.refresh_receiving_client_templates();
         Ok(())
@@ -117,7 +117,7 @@ impl GameLogic {
                     Some(receiving),
                     locomotors,
                 )?;
-                template.receiving_object_definition = Some(std::sync::Arc::clone(definition));
+                template.modules.receiving_object_definition = Some(std::sync::Arc::clone(definition));
             } else {
                 let mut template = Self::build_template_from_object_definition_arc_with_receiving(
                     name,
@@ -126,7 +126,7 @@ impl GameLogic {
                     Some(receiving),
                     locomotors,
                 )?;
-                template.receiving_object_definition = Some(std::sync::Arc::clone(definition));
+                template.modules.receiving_object_definition = Some(std::sync::Arc::clone(definition));
                 templates.insert(name.to_owned(), template);
             }
         }
@@ -139,7 +139,7 @@ impl GameLogic {
         for (name, template) in templates {
             if let Some(plan) = content.admitted_template(name) {
                 template.bind_receiving_template_facts(&plan, content)?;
-            } else if template.receiving_object_definition.is_some() {
+            } else if template.modules.receiving_object_definition.is_some() {
                 return Err(format!(
                     "Authored host production template '{name}' has no originating definition"
                 ));
@@ -151,44 +151,44 @@ impl GameLogic {
     /// Observations are immutable capabilities from this catalog's exact version.
     /// No legacy ThingFactory lookup, raw source replay or fresh Arc allocation.
     pub(in crate::game_logic) fn refresh_receiving_client_templates(&mut self) {
-        let Some(content) = self.object_content.receiving_module_content.as_ref() else {
+        let Some(content) = self.definitions.object_content.receiving_module_content.as_ref() else {
             return;
         };
-        for (name, template) in &mut self.templates {
+        for (name, template) in &mut self.definitions.templates {
             let source_name = template
-                .receiving_object_definition
+                .modules.receiving_object_definition
                 .as_ref()
                 .map_or(name.as_str(), |definition| definition.name.as_str());
-            template.receiving_client_template = content
+            template.draw.receiving_client_template = content
                 .admitted_template(source_name)
                 .map(crate::game_logic::thing::ReceivingClientTemplate::new);
-            if template.receiving_object_definition.is_some() {
+            if template.modules.receiving_object_definition.is_some() {
                 let mut uncond = 0u64;
                 let mut live = 0u64;
                 if template
-                    .receiving_client_template
+                    .draw.receiving_client_template
                     .as_ref()
                     .is_some_and(|t| t.has_whole_player_auto_heal())
                 {
                     live |= 1 << 3;
                 }
-                if template.horde_update.is_some() {
+                if template.upgrades.horde_update.is_some() {
                     uncond |= 1 << 7;
                 }
-                if !template.railed_path_prefix_name.is_empty()
-                    && template.dock_kind == crate::game_logic::DockKind::RailedTransport
+                if !template.transport.railed_path_prefix_name.is_empty()
+                    && template.docking.dock_kind == crate::game_logic::DockKind::RailedTransport
                 {
                     uncond |= 1 << 20;
                 }
                 if template
-                    .receiving_client_template
+                    .draw.receiving_client_template
                     .as_ref()
                     .is_some_and(|t| t.railed_dock.is_some())
                 {
                     uncond |= 1 << 21;
                 }
                 if template
-                    .production_exit_metadata
+                    .construction.production_exit_metadata
                     .is_some_and(|m| m.is_queue())
                 {
                     uncond |= 1 << 22;
@@ -196,17 +196,17 @@ impl GameLogic {
                 if template.plays(crate::game_logic::Role::Ambulance) {
                     live |= 1 << 23;
                 }
-                if template.has_point_defense_laser != Some(false) {
+                if template.classification.has_point_defense_laser != Some(false) {
                     live |= 1 << 24;
                 }
                 if template
-                    .receiving_client_template
+                    .draw.receiving_client_template
                     .as_ref()
                     .is_some_and(|t| t.spawn_behavior().is_some())
                 {
                     live |= 1 << 25;
                 }
-                if template.has_propaganda_tower_behavior == Some(true) {
+                if template.classification.has_propaganda_tower_behavior == Some(true) {
                     uncond |= 1 << 31;
                 }
                 if template.is_kind_of(crate::game_logic::KindOf::WaveGuide)
@@ -218,17 +218,17 @@ impl GameLogic {
                     uncond |= 1 << 35;
                 }
                 if template
-                    .receiving_client_template
+                    .draw.receiving_client_template
                     .as_ref()
                     .is_some_and(|t| t.railroad.is_some())
-                    || (template.receiving_client_template.is_none()
+                    || (template.draw.receiving_client_template.is_none()
                         && crate::game_logic::host_railroad::is_railroad_template(&template.name))
                 {
                     uncond |= 1 << 45;
                 }
-                template.static_frame_mask = Some(uncond);
-                template.static_live_frame_mask = live;
-                template.is_bridge_span_name = Some(
+                template.classification.static_frame_mask = Some(uncond);
+                template.classification.static_live_frame_mask = live;
+                template.classification.is_bridge_span_name = Some(
                     generals_sim::bridge_behavior::is_bridge_span_template(&template.name),
                 );
                 let bytes = template.name.as_bytes();
@@ -238,7 +238,7 @@ impl GameLogic {
                             .windows(needle.len())
                             .any(|w| w.eq_ignore_ascii_case(needle))
                 };
-                template.is_mobile_name_fallback = Some(
+                template.classification.is_mobile_name_fallback = Some(
                     has_icase(b"dozer") || has_icase(b"worker") || has_icase(b"construction"),
                 );
             }
@@ -256,7 +256,7 @@ impl GameLogic {
             return Err("Receiving weapon content must be admitted before live Objects".into());
         }
         let definitions = self
-            .object_content.receiving_object_definitions
+            .definitions.object_content.receiving_object_definitions
             .as_ref()
             .map(|rows| {
                 rows.rows()
@@ -284,10 +284,10 @@ impl GameLogic {
         catalog: WeaponCatalog,
         definitions: &[(String, ObjectDefinition)],
     ) -> Result<(), String> {
-        let profiles=crate::game_logic::projectile_definitions::ProjectileDefinitions::from_effective_definitions(definitions.iter().map(|(name,row)|(name.as_str(),row)),self.combat_rules.physics_definitions.base.gravity)?.with_locomotors(self.combat_rules.locomotor_definitions.receiving());
-        self.combat_rules.weapon_definition_base = Some(catalog.clone());
-        self.combat_rules.weapon_definitions = Some(catalog);
-        self.combat_rules.projectile_definitions = profiles;
+        let profiles=crate::game_logic::projectile_definitions::ProjectileDefinitions::from_effective_definitions(definitions.iter().map(|(name,row)|(name.as_str(),row)),self.rules.combat_rules.physics_definitions.base.gravity)?.with_locomotors(self.rules.combat_rules.locomotor_definitions.receiving());
+        self.rules.combat_rules.weapon_definition_base = Some(catalog.clone());
+        self.rules.combat_rules.weapon_definitions = Some(catalog);
+        self.rules.combat_rules.projectile_definitions = profiles;
         Ok(())
     }
 
@@ -299,12 +299,12 @@ impl GameLogic {
         let profiles =
             crate::game_logic::projectile_definitions::ProjectileDefinitions::from_effective_definitions(
                 projections.rows().map(|row| (row.name.as_str(), row.as_ref())),
-                self.combat_rules.physics_definitions.base.gravity,
+                self.rules.combat_rules.physics_definitions.base.gravity,
             )?
-            .with_locomotors(self.combat_rules.locomotor_definitions.receiving());
-        self.combat_rules.weapon_definition_base = Some(catalog.clone());
-        self.combat_rules.weapon_definitions = Some(catalog);
-        self.combat_rules.projectile_definitions = profiles;
+            .with_locomotors(self.rules.combat_rules.locomotor_definitions.receiving());
+        self.rules.combat_rules.weapon_definition_base = Some(catalog.clone());
+        self.rules.combat_rules.weapon_definitions = Some(catalog);
+        self.rules.combat_rules.projectile_definitions = profiles;
         Ok(())
     }
 
@@ -315,11 +315,11 @@ impl GameLogic {
         &mut self,
         texts: &[String],
     ) -> Result<(), String> {
-        let Some(base) = self.combat_rules.weapon_definition_base.as_ref() else {
+        let Some(base) = self.rules.combat_rules.weapon_definition_base.as_ref() else {
             return Ok(());
         };
         let catalog = base.with_overrides(texts).map_err(|error| error.to_string())?;
-        self.combat_rules.weapon_definitions = Some(catalog);
+        self.rules.combat_rules.weapon_definitions = Some(catalog);
         Ok(())
     }
 
@@ -372,7 +372,7 @@ impl GameLogic {
                 continue;
             }
 
-            if self.templates.contains_key(name) {
+            if self.definitions.templates.contains_key(name) {
                 if let Some(content) = receiving {
                     let mut template =
                         Self::build_template_from_object_definition_arc_with_receiving(
@@ -380,10 +380,10 @@ impl GameLogic {
                             definition_arc,
                             definition.get_primary_texture(),
                             Some(content),
-                            self.combat_rules.locomotor_definitions.receiving(),
+                            self.rules.combat_rules.locomotor_definitions.receiving(),
                         )?;
-                    template.receiving_object_definition = Some(std::sync::Arc::clone(definition_arc));
-                    self.templates.insert(name.to_owned(), template);
+                    template.modules.receiving_object_definition = Some(std::sync::Arc::clone(definition_arc));
+                    self.definitions.templates.insert(name.to_owned(), template);
                     continue;
                 }
             }
@@ -421,13 +421,13 @@ impl GameLogic {
                 definition_arc,
                 texture_hint,
                 receiving,
-                self.combat_rules.locomotor_definitions.receiving(),
+                self.rules.combat_rules.locomotor_definitions.receiving(),
             )?;
-            self.templates.insert(name.to_owned(), template);
+            self.definitions.templates.insert(name.to_owned(), template);
             inserted = inserted.saturating_add(1);
         }
         if let Some(content) = receiving {
-            Self::bind_receiving_production_templates(&mut self.templates, content)?;
+            Self::bind_receiving_production_templates(&mut self.definitions.templates, content)?;
         }
         Ok(inserted)
     }
@@ -447,8 +447,8 @@ impl GameLogic {
         let definitions = definitions.into_iter().collect::<Vec<_>>();
         // Capture the complete resolved content before curated/model filters.
         // A later partial refresh must never replace the admitted base catalog.
-        if self.object_content.receiving_object_definitions.is_none() {
-            self.object_content.receiving_object_definitions = Some(
+        if self.definitions.object_content.receiving_object_definitions.is_none() {
+            self.definitions.object_content.receiving_object_definitions = Some(
                 crate::assets::ReceivingObjectDefinitions::new(definitions.iter().cloned()),
             );
         }
@@ -462,26 +462,26 @@ impl GameLogic {
             // A receiving Object replaces a curated starter in full. A
             // partially enriched starter must never carry the canonical
             // definition identity as if its other authored fields were bound.
-            if self.templates.contains_key(name) {
+            if self.definitions.templates.contains_key(name) {
                 if let Some(content) = receiving {
                     let mut template = Self::build_template_from_object_definition_with_receiving(
                         name,
                         &definition,
                         definition.get_primary_texture(),
                         Some(content),
-                        self.combat_rules.locomotor_definitions.receiving(),
+                        self.rules.combat_rules.locomotor_definitions.receiving(),
                     )?;
-                    template.receiving_object_definition = self
-                        .object_content.receiving_object_definitions
+                    template.modules.receiving_object_definition = self
+                        .definitions.object_content.receiving_object_definitions
                         .as_ref()
                         .and_then(|definitions| definitions.get(name))
                         .cloned();
-                    self.templates.insert(name.to_owned(), template);
+                    self.definitions.templates.insert(name.to_owned(), template);
                     continue;
                 }
             }
             // Compatibility-only curated templates retain their host behavior.
-            if let Some(template) = self.templates.get_mut(name) {
+            if let Some(template) = self.definitions.templates.get_mut(name) {
                 if let Some(kind_of) = Self::object_definition_attr(&definition, "kindof") {
                     Self::apply_authored_semantic_kind_bits(template, &kind_of);
                     Self::apply_authored_capture_metadata(template, &kind_of, &definition);
@@ -492,7 +492,7 @@ impl GameLogic {
                     template,
                     &definition,
                     rider_change_normal_locomotors.as_deref(),
-                    self.combat_rules.locomotor_definitions.receiving(),
+                    self.rules.combat_rules.locomotor_definitions.receiving(),
                 );
                 if definition_has_rider_change_contain(&definition) {
                     if let Some(locomotor) = rider_change_normal_locomotors
@@ -568,8 +568,8 @@ impl GameLogic {
                 // A mine-clear conditional primary is source authority only.
                 // Clear any stale value when a resolved
                 // ChildObject replaced its parent's WeaponSet collection.
-                template.mine_clearing_primary_weapon = None;
-                template.mine_clearing_primary_weapon_name = definition
+                template.weapons.mine_clearing_primary_weapon = None;
+                template.weapons.mine_clearing_primary_weapon_name = definition
                     .mine_clearing_primary_weapon_name()
                     .map(str::to_string);
                 if definition.scale_was_specified {
@@ -615,27 +615,27 @@ impl GameLogic {
                 &definition,
                 texture_hint.as_deref(),
                 receiving,
-                self.combat_rules.locomotor_definitions.receiving(),
+                self.rules.combat_rules.locomotor_definitions.receiving(),
             )?;
-            self.templates.insert(name.to_string(), template);
+            self.definitions.templates.insert(name.to_string(), template);
             inserted = inserted.saturating_add(1);
         }
         if let Some(content) = receiving {
             // Seeding consumes detached definition values, but the cache must
             // retain this session's canonical handle for ownership checks.
-            if let Some(definitions) = self.object_content.receiving_object_definitions.as_ref() {
-                for template in self.templates.values_mut() {
+            if let Some(definitions) = self.definitions.object_content.receiving_object_definitions.as_ref() {
+                for template in self.definitions.templates.values_mut() {
                     if let Some(definition) = template
-                        .receiving_object_definition
+                        .modules.receiving_object_definition
                         .as_ref()
                         .and_then(|current| definitions.get(&current.name))
                     {
-                        template.receiving_object_definition =
+                        template.modules.receiving_object_definition =
                             Some(std::sync::Arc::clone(definition));
                     }
                 }
             }
-            Self::bind_receiving_production_templates(&mut self.templates, content)?;
+            Self::bind_receiving_production_templates(&mut self.definitions.templates, content)?;
         }
         self.refresh_receiving_client_templates();
         Ok(inserted)
@@ -649,7 +649,7 @@ impl GameLogic {
 
     #[cfg(test)]
     pub(in super::super::super) fn apply_all_object_create_overrides(&mut self) -> usize {
-        if self.object_content.receiving_module_content.is_some() {
+        if self.definitions.object_content.receiving_module_content.is_some() {
             self.refresh_receiving_client_templates();
             return 0;
         }
@@ -669,7 +669,7 @@ impl GameLogic {
         &mut self,
         template_name: &str,
     ) {
-        if self.object_content.receiving_module_content.is_some() {
+        if self.definitions.object_content.receiving_module_content.is_some() {
             self.refresh_receiving_client_templates();
             return;
         }
@@ -690,16 +690,16 @@ impl GameLogic {
         reskin_from: &str,
         properties: &std::collections::HashMap<String, String>,
     ) {
-        if self.object_content.receiving_module_content.is_some() {
+        if self.definitions.object_content.receiving_module_content.is_some() {
             return;
         }
         // Common record_object_create_override already overlaid the live
         // catalog once (C++ parseObjectDefinition -> newOverride). Read it.
         let definition = object_definition_for_live(name, reskin_from, properties);
-        let existing_key = if self.templates.contains_key(name) {
+        let existing_key = if self.definitions.templates.contains_key(name) {
             Some(name.to_string())
         } else {
-            self.templates
+            self.definitions.templates
                 .keys()
                 .find(|existing| existing.eq_ignore_ascii_case(name))
                 .cloned()
@@ -707,7 +707,7 @@ impl GameLogic {
         let Some(existing_key) = existing_key else {
             return;
         };
-        let Some(template) = self.templates.get_mut(&existing_key) else {
+        let Some(template) = self.definitions.templates.get_mut(&existing_key) else {
             return;
         };
         Self::apply_object_definition_create_overrides(template, &definition);
@@ -733,42 +733,42 @@ impl GameLogic {
             Self::object_definition_attr(definition, key).and_then(|value| value.parse::<f32>().ok())
         };
         if let Some(size) = shadow_number("ShadowSizeX") {
-            template.shadow_size_x = size;
+            template.draw.shadow_size_x = size;
         }
         if let Some(size) = shadow_number("ShadowSizeY") {
-            template.shadow_size_y = size;
+            template.draw.shadow_size_y = size;
         }
         if let Some(offset) = shadow_number("ShadowOffsetX") {
-            template.shadow_offset_x = offset;
+            template.draw.shadow_offset_x = offset;
         }
         if let Some(offset) = shadow_number("ShadowOffsetY") {
-            template.shadow_offset_y = offset;
+            template.draw.shadow_offset_y = offset;
         }
         if let Some(shadow) = Self::object_definition_attr(definition, "Shadow") {
-            template.shadow_type =
+            template.draw.shadow_type =
                 crate::game_logic::host_enum_table_residual::parse_shadow_type_bits(&shadow);
         }
         if let Some(texture) = Self::object_definition_attr(definition, "ShadowTexture") {
             let texture = texture.trim();
-            template.shadow_texture = (!texture.is_empty() && !texture.eq_ignore_ascii_case("none"))
+            template.draw.shadow_texture = (!texture.is_empty() && !texture.eq_ignore_ascii_case("none"))
                 .then(|| texture.to_owned());
         }
-        template.turret_spawn_definition =
+        template.modules.turret_spawn_definition =
             Some(Box::new(crate::game_logic::object::turret_spawn_for_receiving_definition(definition)));
-        template.armor_definitions.get_or_insert_with(|| {
+        template.body.armor_definitions.get_or_insert_with(|| {
             std::sync::Arc::new(generals_sim::armor::ArmorDefinitions::new())
         });
-        template.receiving_object_definition = definition.source_declarations.as_ref().map(|_| {
+        template.modules.receiving_object_definition = definition.source_declarations.as_ref().map(|_| {
             definition_arc
                 .map(std::sync::Arc::clone)
                 .unwrap_or_else(|| std::sync::Arc::new(definition.clone()))
         });
-        template.transition_damage_definition = Some(std::sync::Arc::new(
+        template.body.transition_damage_definition = Some(std::sync::Arc::new(
             crate::game_logic::host_transition_damage_fx::transition_damage_fx_config_for_definition(
                 definition,
             ),
         ));
-        template.client_module_declarations =
+        template.draw.client_module_declarations =
             Some(definition.client_modules.clone().into_boxed_slice());
         if definition.source_declarations.is_some()
             || definition.model_name.is_some()
@@ -783,17 +783,17 @@ impl GameLogic {
                 );
             }
         }
-        template.default_draw_without_fog_memory = definition
+        template.draw.default_draw_without_fog_memory = definition
             .draw_modules
             .iter()
             .any(|module| module.declaration.split_whitespace().next() == Some("W3DDefaultDraw"));
-        template.has_particle_sys_bones = definition.draw_modules.iter().any(|module| {
+        template.draw.has_particle_sys_bones = definition.draw_modules.iter().any(|module| {
             module
                 .condition_states
                 .iter()
                 .any(|state| !state.particle_sys_bones.is_empty())
         });
-        template.has_default_particle_sys_bones = template.has_particle_sys_bones
+        template.draw.has_default_particle_sys_bones = template.draw.has_particle_sys_bones
             && definition.draw_modules.iter().any(|module| {
                 module
                     .selected_condition_state_for_conditions(0)
@@ -801,9 +801,9 @@ impl GameLogic {
                     .flatten()
                     .is_some_and(|(idx, _)| !module.condition_states[idx].particle_sys_bones.is_empty())
             });
-        template.particle_sys_bone_condition_mask = if !template.has_particle_sys_bones {
+        template.draw.particle_sys_bone_condition_mask = if !template.draw.has_particle_sys_bones {
             0
-        } else if template.has_default_particle_sys_bones {
+        } else if template.draw.has_default_particle_sys_bones {
             u128::MAX
         } else {
             let mut mask = 0u128;
@@ -841,7 +841,7 @@ impl GameLogic {
             }
             if mask == 0 { u128::MAX } else { mask }
         };
-        template.has_origin_particle_sys_bones = template.has_particle_sys_bones
+        template.draw.has_origin_particle_sys_bones = template.draw.has_particle_sys_bones
             && definition.draw_modules.iter().any(|module| {
                 module.condition_states.iter().any(|state| {
                     state.particle_sys_bones.iter().any(|(bone, _)| {
@@ -849,19 +849,19 @@ impl GameLogic {
                     })
                 })
             });
-        template.has_missile_launcher_behavior = Some(definition.behavior_modules.iter().any(
+        template.classification.has_missile_launcher_behavior = Some(definition.behavior_modules.iter().any(
             |module| {
                 module
                     .class_name
                     .eq_ignore_ascii_case("MissileLauncherBuildingUpdate")
             },
         ));
-        template.has_point_defense_laser = Some(definition.behavior_modules.iter().any(|module| {
+        template.classification.has_point_defense_laser = Some(definition.behavior_modules.iter().any(|module| {
             module
                 .class_name
                 .eq_ignore_ascii_case("PointDefenseLaserUpdate")
         }));
-        template.has_propaganda_tower_behavior =
+        template.classification.has_propaganda_tower_behavior =
             Some(definition.behavior_modules.iter().any(|module| {
                 module
                     .class_name
@@ -942,34 +942,34 @@ impl GameLogic {
             .and_then(|s| s.trim().parse::<f32>().ok())
             .filter(|v| v.is_finite())
         {
-            template.sight_range = sight;
+            template.vision.sight_range = sight;
         }
         if let Some(scr) = Self::object_definition_attr(definition, "shroudclearingrange")
             .and_then(|s| s.trim().parse::<f32>().ok())
             .filter(|v| v.is_finite())
         {
-            template.shroud_clearing_range = scr;
+            template.vision.shroud_clearing_range = scr;
         }
         if let Some(r) = Self::object_definition_attr(definition, "shroudrevealtoallrange")
             .and_then(|s| s.trim().parse::<f32>().ok())
             .filter(|v| v.is_finite())
         {
-            template.shroud_reveal_to_all_range = r;
+            template.vision.shroud_reveal_to_all_range = r;
         }
         if let Some(cost) = Self::object_definition_attr(definition, "buildcost")
             .and_then(|s| s.trim().parse::<u32>().ok())
         {
-            template.build_cost.supplies = cost;
+            template.construction.build_cost.supplies = cost;
         }
         if let Some(build_time) = Self::object_definition_attr(definition, "buildtime")
             .and_then(|s| s.trim().parse::<f32>().ok())
             .filter(|value| value.is_finite())
         {
-            template.build_time = build_time;
+            template.construction.build_time = build_time;
         }
         if let Some(refund_value) = Self::object_definition_attr(definition, "refundvalue") {
             if let Ok(value) = refund_value.trim().parse::<u16>() {
-                template.refund_value = value;
+                template.construction.refund_value = value;
             }
         }
         if let Some(wname) = definition.base_weapon_name(0) {
@@ -1188,7 +1188,7 @@ impl GameLogic {
             if let Ok(manager) = manager_arc.lock() {
                 if let Some(texture_name) = manager.get_texture_for_object(template_name) {
                     if !texture_name.is_empty() && !texture_name.eq_ignore_ascii_case("none") {
-                        template.texture_name = Some(texture_name);
+                        template.draw.texture_name = Some(texture_name);
                     }
                 }
             }
@@ -1237,7 +1237,7 @@ impl GameLogic {
     }
 
     pub fn player_id_for_team(&self, team: Team) -> Option<u32> {
-        self.players
+        self.roster.players
             .values()
             .find(|player| player.team == team)
             .map(|player| player.id)
@@ -1251,7 +1251,7 @@ impl GameLogic {
             return None;
         }
         let mut player_ids = self
-            .players
+            .roster.players
             .values()
             .filter(|player| player.is_alive && player.team == team)
             .map(|player| player.id);
@@ -1275,11 +1275,11 @@ fn worker_shadow_texture_survives_retail_object_admission_and_partial_refresh() 
         GameLogic::build_template_from_object_definition("GLAInfantryWorker", definition, None);
     let assert_shadow = |template: &ThingTemplate| {
         assert_eq!(
-            template.shadow_type,
+            template.draw.shadow_type,
             crate::game_logic::host_enum_table_residual::SHADOW_DECAL,
         );
-        assert_eq!((template.shadow_size_x, template.shadow_size_y), (14.0, 14.0));
-        assert_eq!(template.shadow_texture.as_deref(), Some("ShadowI"));
+        assert_eq!((template.draw.shadow_size_x, template.draw.shadow_size_y), (14.0, 14.0));
+        assert_eq!(template.draw.shadow_texture.as_deref(), Some("ShadowI"));
     };
     assert_shadow(&template);
     let mut partial = ObjectDefinition::new("GLAInfantryWorker".into());
@@ -1314,19 +1314,19 @@ fn particle_sys_bone_condition_mask_tracks_particle_state_conditions() {
     };
     let damaged = bit("DAMAGED");
     let moving = bit("MOVING");
-    assert!(template.has_particle_sys_bones);
+    assert!(template.draw.has_particle_sys_bones);
     assert!(
-        !template.has_default_particle_sys_bones,
+        !template.draw.has_default_particle_sys_bones,
         "the clean zero-mask default carries no bones"
     );
     assert_eq!(
-        template.particle_sys_bone_condition_mask, damaged,
+        template.draw.particle_sys_bone_condition_mask, damaged,
         "only the DAMAGED particle state contributes its condition mask"
     );
     // The fast skip: MOVING-only bits never select the DAMAGED bone state.
-    assert_eq!(moving & template.particle_sys_bone_condition_mask, 0);
+    assert_eq!(moving & template.draw.particle_sys_bone_condition_mask, 0);
     // DAMAGED bits must still scan (and therefore emit) the particle bones.
-    assert_ne!(damaged & template.particle_sys_bone_condition_mask, 0);
+    assert_ne!(damaged & template.draw.particle_sys_bone_condition_mask, 0);
 }
 
 #[test]
@@ -1341,9 +1341,9 @@ fn particle_sys_bone_condition_mask_conservative_without_clean_default() {
     let definition = parser.get_definition("BoneMaskNoDefault").unwrap();
     let mut template = ThingTemplate::new("BoneMaskNoDefault");
     GameLogic::apply_authored_template_metadata(&mut template, definition);
-    assert!(template.has_particle_sys_bones);
+    assert!(template.draw.has_particle_sys_bones);
     assert_eq!(
-        template.particle_sys_bone_condition_mask,
+        template.draw.particle_sys_bone_condition_mask,
         u128::MAX,
         "no zero-mask default means zero-overlap selection is possible"
     );

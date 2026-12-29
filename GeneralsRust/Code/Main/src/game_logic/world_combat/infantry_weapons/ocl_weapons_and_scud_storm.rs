@@ -42,11 +42,11 @@ impl GameLogic {
         } else {
             plan.model_or_template.clone()
         };
-        if !self.templates.contains_key(&name) {
+        if !self.definitions.templates.contains_key(&name) {
             let mut t = ThingTemplate::new(&name);
             t.set_health(plan.mass.max(1.0) * 10.0)
                 .add_kind_of(KindOf::Projectile);
-            self.templates.insert(name.clone(), t);
+            self.definitions.templates.insert(name.clone(), t);
         }
         for i in 0..plan.count.max(1) {
             let mut pos = origin + plan.offset;
@@ -124,14 +124,14 @@ impl GameLogic {
         use crate::game_logic::{KindOf, ThingTemplate};
 
         let plan = fire_weapon_plan_for_ocl(ocl_or_weapon)?;
-        self.warheads.ocl_fire_weapon_attack_reg
+        self.weapons.warheads.ocl_fire_weapon_attack_reg
             .record_fire_weapon(&plan.weapon_name);
         let team = self
             .objects
             .get(&source_id)
             .map(|o| o.team)
             .unwrap_or(Team::Neutral);
-        if !self.templates.contains_key(&plan.projectile_template) {
+        if !self.definitions.templates.contains_key(&plan.projectile_template) {
             let mut t = ThingTemplate::new(&plan.projectile_template);
             t.set_health(100.0)
                 .add_kind_of(KindOf::Projectile)
@@ -141,13 +141,13 @@ impl GameLogic {
             ) {
                 // Retail WeaponObjects.ini NeutronMissile geometry. This is the
                 // geometry whose bounding sphere the intermediate snap reads.
-                t.geometry_info.geom_type = crate::game_logic::HostGeometryType::Cylinder;
-                t.geometry_info.is_small = true;
-                t.geometry_info.major_radius = 7.0;
-                t.geometry_info.height = 60.0;
-                t.geometry_info.authored = true;
+                t.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Cylinder;
+                t.geometry.geometry_info.is_small = true;
+                t.geometry.geometry_info.major_radius = 7.0;
+                t.geometry.geometry_info.height = 60.0;
+                t.geometry.geometry_info.authored = true;
             }
-            self.templates.insert(plan.projectile_template.clone(), t);
+            self.definitions.templates.insert(plan.projectile_template.clone(), t);
         }
         // Spawn at primary (launcher) residual; smart-bomb course toward secondary.
         let id = self.create_object_with_script_effects(
@@ -169,11 +169,11 @@ impl GameLogic {
             .unwrap_or(Vec3::ZERO);
         let flight = self.objects.get(&id).and_then(|object| {
             generals_sim::combat::neutron_missile::NeutronMissileFlight::for_template(
-                &object.template_name,
+                &object.identity.template_name,
                 object.get_position(),
                 secondary,
                 Some(source_id.0),
-                self.frame,
+                self.timing.frame,
             )
         });
         let has_flight = flight.is_some();
@@ -187,11 +187,11 @@ impl GameLogic {
             let yaw = (secondary.z - primary.z).p_atan2(secondary.x - primary.x);
             o.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
             if has_flight {
-                self.warheads.neutron_missile_update_reg.record_launch();
+                self.weapons.warheads.neutron_missile_update_reg.record_launch();
                 // C++ NeutronMissileUpdate DeliveryDecal residual on the missile itself.
                 let created = o.create_delivery_radius_decal_with_player_view_and_effects(
                     secondary,
-                    self.frame,
+                    self.timing.frame,
                     0.0,
                     decal_players,
                     presentation_effects,
@@ -199,17 +199,17 @@ impl GameLogic {
                 if created {
                     // NeutronMissileUpdate owns its delivery decal directly; it is
                     // not RadiusDecalUpdate's killWhenNoLongerAttacking decal.
-                    if let Some(rd) = o.appearance.radius_decal_update.as_mut() {
+                    if let Some(rd) = o.display.appearance.radius_decal_update.as_mut() {
                         rd.set_kill_when_no_longer_attacking(false);
                     }
-                    self.behavior_modules.radius_decal_update_reg.record_create();
+                    self.behavior.behavior_modules.radius_decal_update_reg.record_create();
                 }
             } else {
                 // Non-neutron projectiles: smart-bomb course residual.
                 let mut p = o.get_position();
                 p.y = p.y.max(80.0);
                 let _ = o;
-                if !self.set_owned_object_position_with_effects(id, p, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(id, p, self.timing.frame, presentation_effects) {
                     return None;
                 }
                 let o = self.objects.get_mut(&id)?;
@@ -220,7 +220,7 @@ impl GameLogic {
                 o.set_velocity_per_tick(glam::Vec3::new(dx / dist * 25.0, 5.0, dz / dist * 25.0));
             }
         }
-        self.warheads.ocl_fire_weapon_attack_reg.record_projectile();
+        self.weapons.warheads.ocl_fire_weapon_attack_reg.record_projectile();
         Some(id)
     }
 
@@ -230,20 +230,20 @@ impl GameLogic {
         let ok = self
             .objects
             .get_mut(&source_id)
-            .is_some_and(|o| o.activate_fire_weapon_power(Some((location.x, location.z)), self.frame));
+            .is_some_and(|o| o.activate_fire_weapon_power(Some((location.x, location.z)), self.timing.frame));
         if !ok {
             return false;
         }
         // C++ aiAttackPosition(loc, maxShotsToFire, CMD_FROM_AI)
         if let Some(o) = self.objects.get_mut(&source_id) {
-            o.target_location = Some(location);
+            o.targeting.target_location = Some(location);
             o.set_ai_state(
                 crate::game_logic::AIState::Attacking,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             let shots = o
-                .powers.fire_weapon_power
+                .abilities.powers.fire_weapon_power
                 .as_ref()
                 .map(|r| r.shots_remaining as i32)
                 .unwrap_or(1);
@@ -267,7 +267,7 @@ impl GameLogic {
         let ok = self
             .objects
             .get_mut(&source_id)
-            .is_some_and(|o| o.activate_fire_weapon_power_at_object(target_id, self.frame));
+            .is_some_and(|o| o.activate_fire_weapon_power_at_object(target_id, self.timing.frame));
         if !ok {
             return false;
         }
@@ -276,12 +276,12 @@ impl GameLogic {
                 Some(target_id),
                 &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ScriptPresentationEffects::default()
                     .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
             let shots = o
-                .powers.fire_weapon_power
+                .abilities.powers.fire_weapon_power
                 .as_ref()
                 .map(|r| r.shots_remaining as i32)
                 .unwrap_or(1);
@@ -314,19 +314,19 @@ impl GameLogic {
             Some(p) => p,
             None => return false,
         };
-        self.warheads.ocl_fire_weapon_attack_reg
+        self.weapons.warheads.ocl_fire_weapon_attack_reg
             .record_attack(plan.number_of_shots);
         // FireWeaponPower-style multi-shot attack residual on source.
         if let Some(o) = self.objects.get_mut(&source_id) {
-            let _ = o.activate_fire_weapon_power(Some((target.x, target.z)), self.frame);
-            if let Some(req) = o.powers.fire_weapon_power.as_mut() {
+            let _ = o.activate_fire_weapon_power(Some((target.x, target.z)), self.timing.frame);
+            if let Some(req) = o.abilities.powers.fire_weapon_power.as_mut() {
                 req.shots_remaining = plan.number_of_shots.max(1);
                 req.target_x = target.x;
                 req.target_z = target.z;
                 req.has_location = true;
             }
             // Attack target location.
-            o.target_location = Some(target);
+            o.targeting.target_location = Some(target);
         }
         // C++ RadiusDecalUpdate delivery decal.
         if plan.delivery_decal_radius > 0.0 {
@@ -336,7 +336,7 @@ impl GameLogic {
                 0.0,
                 presentation_effects,
             );
-            self.warheads.ocl_fire_weapon_attack_reg.record_decal();
+            self.weapons.warheads.ocl_fire_weapon_attack_reg.record_decal();
         }
         // Retail ScudStorm ownership is the pad weapon attack created by
         // AttackNugget (ObjectCreationList.cpp:180-187), not a parallel spawn
@@ -367,17 +367,17 @@ impl GameLogic {
             .map(|o| o.get_position())
             .unwrap_or(target);
         let points = scud_storm_points(target);
-        let before = self.warheads.scud_storm_missile_flight_reg.scheduled;
+        let before = self.weapons.warheads.scud_storm_missile_flight_reg.scheduled;
         let _ = team;
-        self.warheads.scud_storm_missile_flight_reg.schedule_wave(
-            self.frame,
+        self.weapons.warheads.scud_storm_missile_flight_reg.schedule_wave(
+            self.timing.frame,
             source_id.0,
             0,
             launch,
             &points,
-            &self.logic_random,
+            &self.timing.logic_random,
         );
-        self.warheads.scud_storm_missile_flight_reg
+        self.weapons.warheads.scud_storm_missile_flight_reg
             .scheduled
             .saturating_sub(before)
     }
@@ -385,12 +385,12 @@ impl GameLogic {
     pub(in super::super::super) fn ensure_scud_storm_missile_template(&mut self) {
         use crate::game_logic::special_power_strikes::SCUD_STORM_MISSILE_OBJECT;
         use crate::game_logic::{KindOf, ThingTemplate};
-        if !self.templates.contains_key(SCUD_STORM_MISSILE_OBJECT) {
+        if !self.definitions.templates.contains_key(SCUD_STORM_MISSILE_OBJECT) {
             let mut t = ThingTemplate::new(SCUD_STORM_MISSILE_OBJECT);
             t.set_health(10000.0)
                 .add_kind_of(KindOf::Projectile)
                 .add_kind_of(KindOf::Aircraft);
-            self.templates
+            self.definitions.templates
                 .insert(SCUD_STORM_MISSILE_OBJECT.to_string(), t);
         }
     }
@@ -407,8 +407,8 @@ impl GameLogic {
         self.cancel_unlaunched_scud_storm_for_dead_pads();
 
         let due = self
-            .warheads.scud_storm_missile_flight_reg
-            .take_due_spawns(self.frame);
+            .weapons.warheads.scud_storm_missile_flight_reg
+            .take_due_spawns(self.timing.frame);
         if due.is_empty() {
             return;
         }
@@ -430,10 +430,10 @@ impl GameLogic {
                 continue;
             };
             if let Some(o) = self.objects.get_mut(&mid) {
-                o.producer_id = Some(ObjectId(p.source_id));
+                o.work.producer_id = Some(ObjectId(p.source_id));
                 // C++ Weapon.cpp:1109-1112 / ObjectCreationList.cpp:386-393 setCreator.
                 o.bind_special_power_completion_creator(p.source_id);
-                o.flights.scud_storm_missile_flight = Some(Box::new(HostScudStormMissileFlightData::start(
+                o.aircraft.flights.scud_storm_missile_flight = Some(Box::new(HostScudStormMissileFlightData::start(
                     p.launch,
                     p.target,
                     p.missile_index,
@@ -443,19 +443,19 @@ impl GameLogic {
 
             n = n.saturating_add(1);
         }
-        self.warheads.scud_storm_missile_flight_reg.record_launch(n);
+        self.weapons.warheads.scud_storm_missile_flight_reg.record_launch(n);
     }
 
     /// C++ AttackNugget fires via the pad weapon; dead pad stops the remaining salvo.
     fn cancel_unlaunched_scud_storm_for_dead_pads(&mut self) {
         let mut dead = Vec::new();
-        for p in &self.warheads.scud_storm_missile_flight_reg.pending {
+        for p in &self.weapons.warheads.scud_storm_missile_flight_reg.pending {
             if !dead.contains(&p.source_id) && !self.scud_storm_pad_can_fire(p.source_id) {
                 dead.push(p.source_id);
             }
         }
         for id in dead {
-            self.warheads.scud_storm_missile_flight_reg
+            self.weapons.warheads.scud_storm_missile_flight_reg
                 .cancel_unlaunched_for_source(id);
         }
     }

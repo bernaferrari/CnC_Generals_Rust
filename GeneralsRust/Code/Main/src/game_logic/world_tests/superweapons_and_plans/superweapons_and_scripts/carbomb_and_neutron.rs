@@ -55,7 +55,7 @@ End
     let initial_health = game_logic
         .host_object(target_id)
         .expect("target should exist")
-        .health
+        .active_body_ledger.health
         .current;
 
     game_logic.queue_command(crate::command_system::GameCommand {
@@ -72,7 +72,7 @@ End
         .host_object(target_id)
         .expect("target should exist");
     assert_eq!(
-        target_after_command.health.current, initial_health,
+        target_after_command.active_body_ledger.health.current, initial_health,
         "carbomb should not apply immediately on command issue"
     );
     assert!(!target_after_command.status.is_carbomb);
@@ -85,7 +85,7 @@ End
         .host_object(target_id)
         .expect("target should exist");
     assert_eq!(
-        target_after_far_update.health.current, initial_health,
+        target_after_far_update.active_body_ledger.health.current, initial_health,
         "carbomb should be pending while bomber is out of range"
     );
     assert!(!target_after_far_update.status.is_carbomb);
@@ -105,7 +105,7 @@ End
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        bomber.target = Some(target_id);
+        bomber.targeting.target = Some(target_id);
     }
     game_logic
         .update_ai(&[bomber_id, target_id], 1.0 / 60.0)
@@ -115,7 +115,7 @@ End
         .host_object(target_id)
         .expect("target should exist");
     assert_eq!(
-        target_after_contact.health.current, initial_health,
+        target_after_contact.active_body_ledger.health.current, initial_health,
         "ConvertToCarBomb must not damage vehicle HP on conversion"
     );
     assert!(
@@ -128,7 +128,7 @@ End
         "converted car bomb defects to converter team"
     );
     assert!(
-        target_after_contact.weapon.is_some(),
+        target_after_contact.armament.weapon.is_some(),
         "car bomb residual binds SuicideCarBomb weapon"
     );
     assert!(
@@ -219,7 +219,7 @@ End
     let initial_health = game_logic
         .host_object(target_id)
         .expect("target should exist")
-        .health
+        .active_body_ledger.health
         .current;
 
     game_logic.queue_command(crate::command_system::GameCommand {
@@ -237,7 +237,7 @@ End
             .host_object(bomber_id)
             .expect("bomber should exist");
         assert_eq!(bomber.ai_state(), AIState::SpecialAbility);
-        assert_eq!(bomber.target, Some(target_id));
+        assert_eq!(bomber.targeting.target, Some(target_id));
     }
 
     {
@@ -255,7 +255,7 @@ End
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        bomber.target = Some(target_id);
+        bomber.targeting.target = Some(target_id);
     }
     game_logic
         .update_ai(&[bomber_id, target_id], 1.0 / 60.0)
@@ -265,7 +265,7 @@ End
         .host_object(target_id)
         .expect("target should exist");
     assert_eq!(
-        target_after_contact.health.current, initial_health,
+        target_after_contact.active_body_ledger.health.current, initial_health,
         "neutral convert must not damage vehicle"
     );
     assert!(
@@ -358,7 +358,7 @@ End
             .get_mut(&car_id)
             .expect("car should exist");
         let attack_events = &mut game_logic.events.attack_events;
-        assert!(car.weapon.is_some(), "CARBOMB weapon set must bind its authored weapon");
+        assert!(car.armament.weapon.is_some(), "CARBOMB weapon set must bind its authored weapon");
         car.attack_target(
             structure_id,
             0,
@@ -370,17 +370,17 @@ End
     let structure_hp_before = game_logic
         .host_object(structure_id)
         .expect("structure should exist")
-        .health
+        .active_body_ledger.health
         .current;
     assert!(structure_hp_before > 0.0);
 
     // C++ Weapon.cpp:2190-2217 requires actual shape contact for a
     // contact weapon against a Structure, even inside numeric AttackRange5.
     // These default radius1 shapes at center distance3 do not touch.
-    game_logic.frame = 29;
+    game_logic.timing.frame = 29;
     let _ = game_logic.update_combat(&[car_id, structure_id], 1.0 / 30.0);
     assert_eq!(
-        game_logic.host_object(structure_id).unwrap().health.current,
+        game_logic.host_object(structure_id).unwrap().active_body_ledger.health.current,
         structure_hp_before,
         "numeric contact-weapon range must not bypass structure collision"
     );
@@ -391,7 +391,7 @@ End
     // Move inside, rather than onto, the collision boundary. Only the fixture
     // pose changes; the subsequent combat update performs the actual shot.
     game_logic.set_fixture_object_position(car_id, Vec3::new(1.5, 0.0, 0.0));
-    game_logic.frame = 30;
+    game_logic.timing.frame = 30;
     let _ = game_logic.update_combat(&[car_id, structure_id], 1.0 / 30.0);
     game_logic.apply_owned_projectileless_delayed_damage().unwrap();
 
@@ -399,13 +399,13 @@ End
         .host_object(structure_id)
         .expect("structure should exist");
     assert!(
-        structure_after.health.current < structure_hp_before
+        structure_after.active_body_ledger.health.current < structure_hp_before
             || structure_after.status.destroyed
             || !structure_after.is_alive(),
         "car bomb detonation must damage structure (before={structure_hp_before}, after={})",
-        structure_after.health.current
+        structure_after.active_body_ledger.health.current
     );
-    assert_eq!(peer.host_object(peer_structure_id).unwrap().health.current, structure_hp_before);
+    assert_eq!(peer.host_object(peer_structure_id).unwrap().active_body_ledger.health.current, structure_hp_before);
     assert!(peer.host_object(peer_car_id).unwrap().is_alive());
 
     let car = game_logic.host_object(car_id).expect("car should exist");
@@ -415,7 +415,7 @@ End
     );
 
     // Identical IDs in the peer world perform their own attack independently.
-    let owner_hp = game_logic.host_object(structure_id).unwrap().health.current;
+    let owner_hp = game_logic.host_object(structure_id).unwrap().active_body_ledger.health.current;
     {
         let (car, events) = peer.host_object_and_attack_events_mut(peer_car_id).unwrap();
         car.attack_target(
@@ -426,20 +426,20 @@ End
         );
     }
     peer.set_fixture_object_position(peer_car_id, Vec3::new(1.5, 0.0, 0.0));
-    peer.frame = 30;
+    peer.timing.frame = 30;
     let _ = peer.update_combat(&[peer_car_id, peer_structure_id], 1.0 / 30.0);
     peer.apply_owned_projectileless_delayed_damage().unwrap();
-    let peer_hp = peer.host_object(peer_structure_id).unwrap().health.current;
+    let peer_hp = peer.host_object(peer_structure_id).unwrap().active_body_ledger.health.current;
     assert!(peer_hp < structure_hp_before);
     assert!(peer_hp > owner_hp, "each world must use its own weapon damage");
     assert!(!peer.host_object(peer_car_id).unwrap().is_alive());
-    assert_eq!(game_logic.host_object(structure_id).unwrap().health.current, owner_hp);
+    assert_eq!(game_logic.host_object(structure_id).unwrap().active_body_ledger.health.current, owner_hp);
 
     // Neither DAMAGE_KILLPILOT nor NeutronBlastBehavior fires the selected
     // weapon: each enters DISABLED_UNMANNED, whose dead-man branch calls kill.
     // With no death weapon there must be no invented splash.
     let (mut sniped, sniped_car, nearby) = fixture(700);
-    let nearby_hp = sniped.host_object(nearby).unwrap().health.current;
+    let nearby_hp = sniped.host_object(nearby).unwrap().active_body_ledger.health.current;
     sniped.apply_owned_damage(
         sniped_car, 1.0, Some(nearby),
         crate::game_logic::combat::DamageType::KillPilot,
@@ -451,16 +451,16 @@ End
     assert!(!car.is_alive());
     assert!(car.status.disabled_unmanned);
     assert_eq!(car.team, Team::Neutral);
-    assert_eq!(sniped.host_object(nearby).unwrap().health.current, nearby_hp);
+    assert_eq!(sniped.host_object(nearby).unwrap().active_body_ledger.health.current, nearby_hp);
 
     let (mut neutron, neutron_car, neutron_nearby) = fixture(700);
-    let nearby_hp = neutron.host_object(neutron_nearby).unwrap().health.current;
+    let nearby_hp = neutron.host_object(neutron_nearby).unwrap().active_body_ledger.health.current;
     neutron.apply_neutron_blast_at(Vec3::ZERO, Team::USA, None, false).unwrap();
     let car = neutron.host_object(neutron_car).unwrap();
     assert!(!car.is_alive());
     assert!(car.status.disabled_unmanned);
     assert_eq!(car.team, Team::Neutral);
-    assert_eq!(neutron.host_object(neutron_nearby).unwrap().health.current, nearby_hp);
+    assert_eq!(neutron.host_object(neutron_nearby).unwrap().active_body_ledger.health.current, nearby_hp);
 
     // The dead-man check is a template WeaponSet query even before a car is
     // converted. Its non-drone disabled edge must not undo XP or AutoHeal.
@@ -469,10 +469,10 @@ End
     {
         let car = unconverted.host_object_mut(id).unwrap();
         assert!(!car.status.is_carbomb);
-        car.experience.level = crate::game_logic::VeterancyLevel::Elite;
-        car.experience.current = 200.0;
+        car.veterancy.experience.level = crate::game_logic::VeterancyLevel::Elite;
+        car.veterancy.experience.current = 200.0;
         // Elite rank implies the veterancy upgrade already activated the module.
-        car.healing.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
+        car.condition.healing.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
             upgrade_active: true,
             ..crate::game_logic::host_heal::HostDefaultAutoHealData::new()
         });
@@ -481,9 +481,9 @@ End
     let car = unconverted.host_object(id).unwrap();
     assert!(!car.is_alive());
     assert!(car.status.disabled_unmanned);
-    assert_eq!(car.experience.level, crate::game_logic::VeterancyLevel::Elite);
-    assert_eq!(car.experience.current, 200.0);
-    assert!(car.healing.default_auto_heal.as_ref().is_some_and(|heal| heal.upgrade_active));
+    assert_eq!(car.veterancy.experience.level, crate::game_logic::VeterancyLevel::Elite);
+    assert_eq!(car.veterancy.experience.current, 200.0);
+    assert!(car.condition.healing.default_auto_heal.as_ref().is_some_and(|heal| heal.upgrade_active));
 }
 
 #[test]
@@ -492,7 +492,7 @@ fn kill_pilot_and_neutron_preserve_other_disables_until_their_deadlines() {
         let mut world = GameLogic::new();
         ensure_test_tank_template(&mut world);
         let id = world.create_object("TestTank", Team::GLA, Vec3::ZERO).unwrap();
-        world.frame = 10;
+        world.timing.frame = 10;
         let vehicle = world.host_object_mut(id).unwrap();
         vehicle.set_status_disabled_hacked(true);
         vehicle.set_status_disabled_emp(true);
@@ -530,17 +530,17 @@ fn kill_pilot_and_neutron_preserve_other_disables_until_their_deadlines() {
         assert!(!untouched.status.disabled_unmanned);
         assert!(untouched.status.disabled_hacked && untouched.status.disabled_emp && untouched.status.disabled_paralyzed);
 
-        owner.frame = 50;
+        owner.timing.frame = 50;
         owner.expire_owned_disabled_statuses();
         let target = owner.host_object(id).unwrap();
         assert!(!target.status.disabled_hacked);
         assert!(target.status.disabled_emp && target.status.disabled_paralyzed && target.status.disabled_unmanned);
-        owner.frame = 60;
+        owner.timing.frame = 60;
         owner.expire_owned_disabled_statuses();
         let target = owner.host_object(id).unwrap();
         assert!(!target.status.disabled_emp);
         assert!(target.status.disabled_paralyzed && target.status.disabled_unmanned);
-        owner.frame = 70;
+        owner.timing.frame = 70;
         owner.expire_owned_disabled_statuses();
         let target = owner.host_object(id).unwrap();
         assert!(!target.status.disabled_paralyzed);
@@ -586,7 +586,7 @@ fn neutron_blast_debits_power_before_capturing_the_husk() {
     assert!(husk.is_alive() && husk.is_unmanned());
     assert_eq!(owner.get_player(1).unwrap().power_produced, 0);
     assert_eq!(husk.owner_player_id, Some(9));
-    assert_eq!(husk.team_instance_id, Some(neutral_team));
+    assert_eq!(husk.identity.team_instance_id, Some(neutral_team));
     assert_eq!(owner.get_player(9).unwrap().power_produced, 0);
     assert_eq!(peer.get_player(1).unwrap().power_produced, 20);
     assert!(!peer.host_object(peer_target).unwrap().is_unmanned());
@@ -629,7 +629,7 @@ fn neutron_blast_kills_transport_passengers_before_unmanning_the_hull() {
     let hull = world.create_object_for_player("NeutronCarrier", 1, Vec3::ZERO).unwrap();
     assert!(world.unit_command_order_enter(crew, hull));
     world.update_support_states(&[crew], 1.0 / 30.0).unwrap();
-    assert_eq!(world.host_object(crew).unwrap().contained_by, Some(hull));
+    assert_eq!(world.host_object(crew).unwrap().transit.contained_by, Some(hull));
     assert_eq!(world.get_player(1).unwrap().power_produced, 20);
     assert!(!world.partition_manager.is_registered(crew.0));
     world.events.economy_events.clear();
@@ -647,5 +647,5 @@ fn neutron_blast_kills_transport_passengers_before_unmanning_the_hull() {
     assert_eq!(power.first(), Some(&27), "crew HELD clears while the hull supplies power");
     assert!(power.contains(&7), "the hull's UNMANNED edge removes its 20 power");
     assert!(world.host_object(hull).unwrap().contained_unit_ids().is_empty());
-    assert!(world.host_object(crew).is_none_or(|object| !object.is_alive() && object.contained_by.is_none()));
+    assert!(world.host_object(crew).is_none_or(|object| !object.is_alive() && object.transit.contained_by.is_none()));
 }

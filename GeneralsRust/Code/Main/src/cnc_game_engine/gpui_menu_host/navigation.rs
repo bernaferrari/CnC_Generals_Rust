@@ -57,7 +57,7 @@ impl Navigation {
 
 impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn reset_native_navigation(&mut self) {
-        if let Some(host) = self.gpui_menu.as_mut() {
+        if let Some(host) = self.application.gpui_menu.as_mut() {
             host.navigation = Navigation::default();
             host.pause_prompt = None;
             host.replay_browser = None;
@@ -71,21 +71,21 @@ impl CnCGameEngine {
     }
 
     fn native_shell_active(&self) -> bool {
-        self.shell_menu_active
+        self.shell.shell_menu_active
             && self.get_state() == GameState::Menu
-            && self.game_client.host_presents_startup()
+            && self.control.game_client.host_presents_startup()
             && self
-                .gpui_menu
+                .application.gpui_menu
                 .as_ref()
                 .is_some_and(|host| host.in_process_mode)
-            && self.pending_match_start.is_none()
+            && self.transition.pending_match_start.is_none()
     }
 
     pub(super) fn native_page(&self) -> Option<MenuProjection> {
         if !self.native_shell_active() {
             return None;
         }
-        let owner = self.game_client.window_manager_owner_ref();
+        let owner = self.control.game_client.window_manager_owner_ref();
         if owner
             .with_shell_ref(|shell| shell.get_screen_count() != 0)
             .unwrap_or(false)
@@ -107,7 +107,7 @@ impl CnCGameEngine {
         if let Some(screen) = self.native_general_screen() {
             return Some(MenuProjection::Active(screen));
         }
-        let nav = &self.gpui_menu.as_ref()?.navigation;
+        let nav = &self.application.gpui_menu.as_ref()?.navigation;
         owner.with_manager_ref(|manager| {
             if manager.modal_window().is_some() {
                 return None;
@@ -121,18 +121,18 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn tick_native_credits(&mut self) -> Result<(), String> {
         self.tick_native_general()?;
         let Some(roll) = self
-            .gpui_menu
+            .application.gpui_menu
             .as_mut()
             .and_then(|host| host.navigation.roll.as_mut())
         else {
             return Ok(());
         };
         let size = self
-            .game_client
+            .control.game_client
             .window_manager_owner_ref()
             .with_manager_ref(|m| m.screen_size());
         roll.update(size);
-        if roll.is_finished() || self.current_state == GameState::InGame {
+        if roll.is_finished() || self.transition.current_state == GameState::InGame {
             self.dismiss_native_credits()?;
         }
         Ok(())
@@ -140,7 +140,7 @@ impl CnCGameEngine {
 
     fn dismiss_native_credits(&mut self) -> Result<(), String> {
         if self
-            .gpui_menu
+            .application.gpui_menu
             .as_mut()
             .and_then(|h| h.navigation.roll.take())
             .is_some()
@@ -159,7 +159,7 @@ impl CnCGameEngine {
             return Ok(false);
         }
         if self
-            .gpui_menu
+            .application.gpui_menu
             .as_ref()
             .is_some_and(|host| host.lan.screen.is_some())
         {
@@ -173,7 +173,7 @@ impl CnCGameEngine {
         if self.handle_native_general(layout, action)? {
             return Ok(true);
         }
-        let Some(host) = self.gpui_menu.as_mut() else {
+        let Some(host) = self.application.gpui_menu.as_mut() else {
             return Ok(false);
         };
         if host.navigation.roll.is_some() {
@@ -210,7 +210,7 @@ impl CnCGameEngine {
             ShellAction::Multiplayer => self.open_lan()?,
             ShellAction::Credits => {
                 let roll = self.with_receiving_menu_effects(owned_credits_menu::open_roll)?;
-                if let Some(host) = self.gpui_menu.as_mut() {
+                if let Some(host) = self.application.gpui_menu.as_mut() {
                     host.navigation.roll = Some(roll);
                 }
             }

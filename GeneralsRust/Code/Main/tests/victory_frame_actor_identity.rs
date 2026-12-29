@@ -9,7 +9,7 @@ fn world() -> (GameLogic, ObjectId) {
     template
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object("FrozenBirthProbe", Team::USA, Vec3::ZERO)
         .unwrap();

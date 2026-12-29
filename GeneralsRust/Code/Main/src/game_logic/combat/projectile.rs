@@ -99,12 +99,12 @@ impl ProjectileFlightWorld for ProjectileWorld<'_, '_> {
 
     fn shell_ground_hit(&mut self, start: Vec3, end: Vec3) -> Option<Vec3> {
         let actor = self.actor();
-        if !missile_motion::is_artillery_locomotor(actor.locomotor.cur_locomotor_name.as_deref()?) {
+        if !missile_motion::is_artillery_locomotor(actor.motion.locomotor.cur_locomotor_name.as_deref()?) {
             return None;
         }
         let (fraction, point) = missile_motion::first_shell_contact(start, end, |point| {
             self.terrain_height_at(point.x, point.z)
-                .unwrap_or(actor.surface.ground_height)
+                .unwrap_or(actor.motion.surface.ground_height)
         })?;
         self.ground_strike = Some(GroundStrike {
             start,

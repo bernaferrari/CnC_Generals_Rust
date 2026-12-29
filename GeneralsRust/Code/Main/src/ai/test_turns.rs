@@ -10,17 +10,17 @@ impl AIPlayer {
     ) {
         let (player, data) = (self.player_id, AiDataView::from_world(world));
         let stand_in = AIPlayer::new(player, self.team, AIDifficulty::Medium);
-        let held = world.ai_manager.ai_players.insert(player, std::mem::replace(self, stand_in));
+        let held = world.behavior.ai_manager.ai_players.insert(player, std::mem::replace(self, stand_in));
         turn(world, player, &data);
-        *self = world.ai_manager.ai_players.remove(&player).expect("the controller outlives its turn");
+        *self = world.behavior.ai_manager.ai_players.remove(&player).expect("the controller outlives its turn");
         if let Some(held) = held {
-            world.ai_manager.ai_players.insert(player, held);
+            world.behavior.ai_manager.ai_players.insert(player, held);
         }
     }
 
     /// Base building starts on frame 1, and waits for its own timer.
     pub(super) fn building_turn(&mut self, world: &mut GameLogic, now: f32) {
-        world.frame = world.frame.max(1);
+        world.timing.frame = world.timing.frame.max(1);
         self.next_building_time = 0.0;
         self.in_match(world, |world, player, data| {
             world.update_owned_ai_economy(player, now, data).expect("building turn");

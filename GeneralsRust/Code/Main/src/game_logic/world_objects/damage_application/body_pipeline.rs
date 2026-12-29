@@ -30,7 +30,7 @@ impl GameLogic {
         let Some(previous_source) = self
             .objects
             .get(&victim_id)
-            .map(|victim| victim.damage.last_damage_source)
+            .map(|victim| victim.condition.damage.last_damage_source)
         else {
             return Ok(None);
         };
@@ -48,7 +48,7 @@ impl GameLogic {
                 previous_source.and_then(|id| self.objects.get(&id)),
             )
             .with_neutral_player_id(
-                self.players
+                self.roster.players
                     .iter()
                     .filter_map(|(id, player)| player.is_reserved_neutral().then_some(*id))
                     .min(),
@@ -73,11 +73,11 @@ impl GameLogic {
         )? {
             return Ok(Some(result));
         }
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let Some(victim) = self.objects.get(&victim_id) else {
             return Ok(None);
         };
-        let before_hp = victim.health.current;
+        let before_hp = victim.active_body_ledger.health.current;
         let can_subdue_active_producer = damage_type.is_subdual()
             && victim.producer_energy_on_disabled_edge().is_some()
             && !victim.has_disabled_type();
@@ -89,7 +89,7 @@ impl GameLogic {
         #[cfg(feature = "game_client")]
         let begin_secondaries = [source_id, previous_source].map(|id| {
             id.and_then(|id| self.objects.get(&id)).map(|object| {
-                Self::observe_host_fx_object(object, callback_player, self.world_services.shroud())
+                Self::observe_host_fx_object(object, callback_player, self.services.world_services.shroud())
             })
         });
         let Some(mut application) = self.begin_body_damage_phase(
@@ -119,7 +119,7 @@ impl GameLogic {
         if self
             .objects
             .get(&victim_id)
-            .is_some_and(|victim| victim.health.current < before_hp)
+            .is_some_and(|victim| victim.active_body_ledger.health.current < before_hp)
             && let Some(actual_damage) = application
                 .actual_damage_dealt()
                 .filter(|actual_damage| *actual_damage > 0.0)
@@ -142,15 +142,15 @@ impl GameLogic {
             .objects
             .get(&victim_id)
             .expect("Body phase preserves receiving victim");
-        let hp_lost = (before_hp - victim.health.current).max(0.0);
-        let hp_gained = (victim.health.current - before_hp).max(0.0);
+        let hp_lost = (before_hp - victim.active_body_ledger.health.current).max(0.0);
+        let hp_gained = (victim.active_body_ledger.health.current - before_hp).max(0.0);
         let victim_identity = self.live_draw_playback_identity(victim);
         let victim_position = victim.get_position();
         let subdued_producer = can_subdue_active_producer && victim.status.disabled_subdued;
         // Record the actual loss before reactive weapons or onDie can
         // re-enter this body and before an instant collapse releases debris.
         if hp_lost > 0.
-            && self.motion_rules.enhanced()
+            && self.rules.motion_rules.enhanced()
             && !context.is_kill()
             && victim.is_kind_of(crate::game_logic::KindOf::Structure)
             && let Some(from) = context.blast.origin(victim_position, || {
@@ -173,7 +173,7 @@ impl GameLogic {
         let has_installed_reaction_weapons = self
             .objects
             .get(&victim_id)
-            .is_some_and(|object| !object.powers.temporary_weapon_runtime.damaged.is_empty());
+            .is_some_and(|object| !object.abilities.powers.temporary_weapon_runtime.damaged.is_empty());
         let healing = damage_type == crate::game_logic::combat::DamageType::Healing;
         // ActiveBody.cpp:824 admits onHealing only for a real health increase;
         // clamping an already over-maximum Body downward is not onDamage.
@@ -242,9 +242,9 @@ impl GameLogic {
                 // finishes that pad's death after its callback, as Object does.
                 before_hp > 0.0
                     && self.objects.get(&victim_id).is_some_and(|o| {
-                        o.health.current <= 0.0
+                        o.active_body_ledger.health.current <= 0.0
                             && !o
-                                .mine_data
+                                .effects.mine_data
                                 .as_ref()
                                 .is_some_and(|md| md.defers_lethal_body_destroy())
                     })
@@ -309,22 +309,22 @@ impl GameLogic {
             after_damage_fx,
             effects,
         );
-        if destroyed && hp_lost > 0. && self.motion_rules.enhanced() && !context.is_kill() {
-            self.environment.landscape.shed(
+        if destroyed && hp_lost > 0. && self.rules.motion_rules.enhanced() && !context.is_kill() {
+            self.battle.environment.landscape.shed(
                 victim_id.0,
                 glam::Vec2::new(victim_position.x, victim_position.z),
             );
         }
         if destroyed
             && hp_lost > 0.
-            && self.motion_rules.enhanced()
+            && self.rules.motion_rules.enhanced()
             && !context.is_kill()
         {
             use crate::game_logic::host_structure_collapse::HostStructureCollapseState;
             // An animated collapse owns its impact when the facade starts
             // moving. Instant deaths have no later contact callback.
             if !self.objects.get(&victim_id).is_some_and(|o| {
-                o.collapse.structure_collapse_data
+                o.display.collapse.structure_collapse_data
                     .as_ref()
                     .is_some_and(|d| d.state != HostStructureCollapseState::Standing)
             }) {
@@ -334,7 +334,7 @@ impl GameLogic {
         // Only the lethal transition owns a fling. Living shock recipients
         // still use the ordinary force accumulator. Scripted kills have no
         // physical impact and simultaneous fields resolve their own sum.
-        if destroyed && hp_lost > 0. && self.motion_rules.enhanced() && !context.is_kill()
+        if destroyed && hp_lost > 0. && self.rules.motion_rules.enhanced() && !context.is_kill()
             && let Some(load) = context.blast.load(damage_type, damage, context.shock_wave_force(), || {
                 source_id.and_then(|id| self.objects.get(&id))
                     .map_or(glam::Vec3::ZERO, |o| victim_position - o.get_position())

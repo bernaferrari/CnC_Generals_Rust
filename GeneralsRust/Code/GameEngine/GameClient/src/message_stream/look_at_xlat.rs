@@ -83,7 +83,7 @@ pub struct LookAtTranslator {
 }
 
 fn should_emit_replay_camera(game_mode: i32, ui: &crate::message_stream::ReceivingUi<'_>) -> bool {
-    if !global_data::read().save_camera_in_replay {
+    if !global_data::read().camera.save_camera_in_replay {
         return false;
     }
     if ui.recorder_playback_active() {
@@ -151,11 +151,11 @@ impl LookAtTranslator {
         if let Some(data) = get_global_data() {
             let guard = data.read();
             (
-                guard.horizontal_scroll_speed_factor,
-                guard.vertical_scroll_speed_factor,
-                guard.keyboard_scroll_factor,
-                guard.windowed,
-                guard.scroll_amount_cutoff,
+                guard.camera.horizontal_scroll_speed_factor,
+                guard.camera.vertical_scroll_speed_factor,
+                guard.camera.keyboard_scroll_factor,
+                guard.display.windowed,
+                guard.camera.scroll_amount_cutoff,
             )
         } else {
             (1.0, 1.0, 1.0, false, 0.0)
@@ -506,7 +506,7 @@ impl LookAtTranslator {
                 // C++ GameLogicDispatch.cpp:1801-1825 applies only during playback
                 // and only when TheControlBar->getObserverLookAtPlayer() == thisPlayer.
                 let playback = ui.recorder_playback_active();
-                let use_camera = global_data::read().use_camera_in_replay;
+                let use_camera = global_data::read().camera.use_camera_in_replay;
                 let observer_target = ui
                     .control_bar_observer_look_at
                     .or_else(crate::helpers::TheControlBar::get_observer_look_at_player_index);

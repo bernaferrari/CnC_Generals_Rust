@@ -44,7 +44,7 @@ fn world_with_cluster_bomb(
         .create_object_for_player("ClusterMinesBomb", player, position)
         .expect("admitted ClusterMinesBomb");
     let payload = world.host_object_mut(bomb).unwrap();
-    payload.payload.cluster_mines_bomb = true;
+    payload.effects.payload.cluster_mines_bomb = true;
     payload.movement.velocity = Vec3::ZERO;
     (world, bomb)
 }
@@ -57,8 +57,8 @@ fn mine_names(world: &GameLogic) -> Vec<String> {
     world
         .host_objects()
         .registered_values()
-        .filter(|object| object.is_alive() && object.template_name.ends_with("ReceivingMine"))
-        .map(|object| object.template_name.clone())
+        .filter(|object| object.is_alive() && object.identity.template_name.ends_with("ReceivingMine"))
+        .map(|object| object.identity.template_name.clone())
         .collect()
 }
 

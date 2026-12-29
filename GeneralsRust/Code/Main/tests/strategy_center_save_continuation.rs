@@ -149,7 +149,7 @@ fn catalog_world() -> GameLogic {
     let mut logic = GameLogic::new();
     logic.admit_armor_definitions(Arc::new(armor));
     logic.admit_locomotor_definitions(locomotors).unwrap();
-    assert!(logic.templates.is_empty());
+    assert!(logic.definitions.templates.is_empty());
     // BattlePlanUpdate::onObjectCreated disables the selected turret in C++.
     // This bounded fixture admits that initial state explicitly; it does not
     // claim to exercise the original BattlePlanUpdate creation callback.
@@ -168,7 +168,7 @@ fn catalog_world() -> GameLogic {
         0,
         "definitions must not manufacture controllers"
     );
-    let center = logic.templates.get_mut(CENTER).unwrap();
+    let center = logic.definitions.templates.get_mut(CENTER).unwrap();
     center
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSStrategyCenter)
@@ -176,7 +176,7 @@ fn catalog_world() -> GameLogic {
         .add_kind_of(KindOf::Immobile)
         .set_health(1500.0);
     for (name, kind) in [(GROUND, KindOf::Vehicle), (ANCHOR, KindOf::Structure)] {
-        let template = logic.templates.get_mut(name).unwrap();
+        let template = logic.definitions.templates.get_mut(name).unwrap();
         template
             .add_kind_of(kind)
             .add_kind_of(KindOf::Selectable)
@@ -195,20 +195,20 @@ fn assert_catalog(logic: &GameLogic) {
             .expect("fixture must not contend for the native template factory")
             .is_none()
     );
-    let mut names: Vec<_> = logic.templates.keys().map(String::as_str).collect();
+    let mut names: Vec<_> = logic.definitions.templates.keys().map(String::as_str).collect();
     names.sort_unstable();
     assert_eq!(names, EXPECTED_TEMPLATES);
     for name in [CENTER, GROUND, ANCHOR] {
-        let t = &logic.templates[name];
-        assert!(t.primary_weapon_name.is_none());
-        assert!(t.secondary_weapon_name.is_none());
-        assert!(t.tertiary_weapon_name.is_none());
-        assert!(t.locomotor_name.is_none() && t.locomotor_set_names.is_empty());
+        let t = &logic.definitions.templates[name];
+        assert!(t.weapons.primary_weapon_name.is_none());
+        assert!(t.weapons.secondary_weapon_name.is_none());
+        assert!(t.weapons.tertiary_weapon_name.is_none());
+        assert!(t.locomotion.locomotor_name.is_none() && t.locomotion.locomotor_set_names.is_empty());
         assert!(
-            t.authored_locomotor_sets
+            t.locomotion.authored_locomotor_sets
                 .as_ref()
                 .is_some_and(Vec::is_empty)
-                && t.armor_sets.is_empty()
+                && t.body.armor_sets.is_empty()
         );
     }
     assert_eq!(fs::read_to_string(LOCOMOTOR_PATH).unwrap(), LOCOMOTOR_INI);
@@ -226,11 +226,11 @@ fn template_value(template: &ThingTemplate) -> Value {
 }
 
 fn inputs(logic: &GameLogic, case: Case) -> Value {
-    let mut names: Vec<_> = logic.templates.keys().map(String::as_str).collect();
+    let mut names: Vec<_> = logic.definitions.templates.keys().map(String::as_str).collect();
     names.sort_unstable();
     let templates: Vec<_> = names
         .into_iter()
-        .map(|name| template_value(&logic.templates[name]))
+        .map(|name| template_value(&logic.definitions.templates[name]))
         .collect();
     let locomotors = {
         let store = logic.locomotor_catalog();
@@ -304,8 +304,8 @@ fn admit(logic: &mut GameLogic, case: Case, journal: &mut fs::File) -> Ids {
     let anchor = logic
         .create_object_for_player(ANCHOR, 1, Vec3::new(2000.0, 0.0, 0.0))
         .unwrap();
-    assert!(logic.host_object(center).unwrap().weapon.is_none());
-    assert!(!logic.host_object(center).unwrap().turret_ai.turret_enabled);
+    assert!(logic.host_object(center).unwrap().armament.weapon.is_none());
+    assert!(!logic.host_object(center).unwrap().turrets.turret_ai.turret_enabled);
     assert!(logic.activate_battle_plan(0, HostBattlePlan::Bombardment, Some(center)));
     for processed in 0..=210 {
         assert_eq!(logic.get_frame(), processed);
@@ -315,16 +315,16 @@ fn admit(logic: &mut GameLogic, case: Case, journal: &mut fs::File) -> Ids {
             journal,
             &json!({"phase":"activation","processed_frame":processed,
             "next_frame":logic.get_frame(),"center":center.0,"anchor":anchor.0,
-            "center_owner":object.owner_player_id,"weapon":object.weapon,
-            "turret_enabled":object.turret_ai.turret_enabled,"plan":logic.battle_plans(),
+            "center_owner":object.owner_player_id,"weapon":object.armament.weapon,
+            "turret_enabled":object.turrets.turret_ai.turret_enabled,"plan":logic.battle_plans(),
             "players_alive":[logic.player_is_alive(0),logic.player_is_alive(1)]}),
         );
         assert_eq!(logic.get_frame(), processed + 1);
         assert!(logic.player_is_alive(0) && logic.player_is_alive(1));
-        assert!(object.target.is_none() && object.turret_ai.turret_target_id.is_none());
+        assert!(object.targeting.target.is_none() && object.turrets.turret_ai.turret_target_id.is_none());
         assert_eq!(object.weapon_discharge_marker().sequence, 0);
         if processed < 210 {
-            assert!(object.weapon.is_none() && !object.turret_ai.turret_enabled);
+            assert!(object.armament.weapon.is_none() && !object.turrets.turret_ai.turret_enabled);
         }
     }
     let door = logic.battle_plans().door_state_for_center(center).unwrap();
@@ -342,9 +342,9 @@ fn admit(logic: &mut GameLogic, case: Case, journal: &mut fs::File) -> Ids {
     };
     assert_admission(logic, ids);
     let object = logic.host_object(center).unwrap();
-    assert!(object.target.is_none() && object.turret_ai.turret_target_id.is_none());
-    assert_eq!(object.turret_ai.turret_angle_deg.to_bits(), (-90.0_f32).to_bits());
-    assert_eq!(object.turret_ai.turret_pitch_deg.to_bits(), 45.0_f32.to_bits());
+    assert!(object.targeting.target.is_none() && object.turrets.turret_ai.turret_target_id.is_none());
+    assert_eq!(object.turrets.turret_ai.turret_angle_deg.to_bits(), (-90.0_f32).to_bits());
+    assert_eq!(object.turrets.turret_ai.turret_pitch_deg.to_bits(), 45.0_f32.to_bits());
     if case.explicit {
         logic.queue_command(GameCommand {
             command_type: CommandType::AttackObject { target_id: target },
@@ -358,11 +358,11 @@ fn admit(logic: &mut GameLogic, case: Case, journal: &mut fs::File) -> Ids {
         let object = logic.host_object(center).unwrap();
         assert_eq!(object.ai_state(), AIState::Attacking);
         assert_eq!(object.attack_substate(), AttackSubState::AimAtTarget);
-        assert_eq!(object.turret_ai.turret_substate, TurretSubState::Aim);
-        assert_eq!(object.target, Some(target));
-        assert_eq!(object.turret_ai.turret_target_id, Some(target));
+        assert_eq!(object.turrets.turret_ai.turret_substate, TurretSubState::Aim);
+        assert_eq!(object.targeting.target, Some(target));
+        assert_eq!(object.turrets.turret_ai.turret_target_id, Some(target));
         assert!(object.status.attacking && object.status.is_aiming_weapon);
-        assert!(!object.turret_ai.turret_mood_target);
+        assert!(!object.turrets.turret_ai.turret_mood_target);
     }
     ids
 }
@@ -392,12 +392,12 @@ fn assert_admission(logic: &GameLogic, ids: Ids) {
         assert!(object.is_alive() && object.is_constructed() && !object.is_disabled());
         assert_eq!(
             template_value(object.get_template()),
-            template_value(&logic.templates[name])
+            template_value(&logic.definitions.templates[name])
         );
     }
     let center = logic.host_object(ids.center).unwrap();
-    let weapon = center.weapon.as_ref().unwrap();
-    assert!(center.turret_ai.turret_enabled && center.can_attack());
+    let weapon = center.armament.weapon.as_ref().unwrap();
+    assert!(center.turrets.turret_ai.turret_enabled && center.can_attack());
     assert_eq!(center.weapon_name_for_slot(0), None);
     assert_eq!(
         (
@@ -416,13 +416,13 @@ fn assert_admission(logic: &GameLogic, ids: Ids) {
         ),
         (150.0, 0.0, None)
     );
-    assert_eq!(center.selected_weapon_slot(), Some(0));
-    assert!(center.secondary_weapon.is_none() && center.tertiary_weapon.is_none());
+    assert_eq!(center.armament.selected_slot(), Some(0));
+    assert!(center.armament.secondary_weapon.is_none() && center.armament.tertiary_weapon.is_none());
     assert!(!logic.skirmish_ai_auto_engage_paused(ids.center));
-    assert!(logic.host_object(ids.target).unwrap().weapon.is_none());
+    assert!(logic.host_object(ids.target).unwrap().armament.weapon.is_none());
     let anchor = logic.host_object(ids.anchor).unwrap();
-    assert!(anchor.weapon.is_none());
-    assert_eq!(anchor.health.current, 1000.0);
+    assert!(anchor.armament.weapon.is_none());
+    assert_eq!(anchor.active_body_ledger.health.current, 1000.0);
 }
 
 fn float(value: f32) -> Value {
@@ -447,7 +447,7 @@ fn observe(logic: &GameLogic, ids: Ids, processed: Option<u32>) -> Value {
         relations.sort();
         json!({"id":id,"alliance":p.alliance_team,"relations":relations,"alive":logic.player_is_alive(id)})
     }).collect();
-    let weapons: Vec<_> = (0..3).map(|slot| center.weapon_slot(slot).map(|w| {
+    let weapons: Vec<_> = (0..3).map(|slot| center.armament.slot(slot).map(|w| {
         json!({"slot":slot,"name":center.weapon_name_for_slot(slot),"fields":w,
             "float_bits":[w.damage.to_bits(),w.range.to_bits(),w.min_range.to_bits(),w.reload_time.to_bits(),
                 w.last_fire_time.to_bits(),w.clip_reload_time.to_bits(),w.projectile_speed.to_bits(),
@@ -475,46 +475,46 @@ fn observe(logic: &GameLogic, ids: Ids, processed: Option<u32>) -> Value {
                 logic.host_object(ids.anchor).unwrap().get_position().to_array()],
             "relationship":format!("{:?}",logic.object_relationship(center,target)),
             "templates":[center.get_template().name,target.get_template().name,ANCHOR],
-            "plan":logic.battle_plans(),"host_target":center.target.map(|id|id.0),
+            "plan":logic.battle_plans(),"host_target":center.targeting.target.map(|id|id.0),
             "ai_state":format!("{:?}",center.ai_state()),"attacking":center.status.attacking,
             "body_orientation":float(center.get_orientation()),
             "turret":{
-                "goal":center.turret_ai.turret_target_id.map(|id|id.0),"mood":center.turret_ai.turret_mood_target,
-                "force":center.turret_ai.turret_force_attacking,"state":format!("{:?}",center.turret_ai.turret_substate),
-                "enabled":center.turret_ai.turret_enabled,"rotating":center.turret_ai.turret_rotating,
-                "yaw":float(center.turret_ai.turret_angle_deg),"pitch":float(center.turret_ai.turret_pitch_deg),
-                "natural_yaw":float(center.turret_ai.turret_natural_angle_deg),"natural_pitch":float(center.turret_ai.turret_natural_pitch_deg),
-                "turn_rate":float(center.turret_ai.turret_turn_rate_rad),"recenter_frames":center.turret_ai.turret_recenter_frames,
-                "idle_next":center.turret_ai.turret_idle_scan_next_frame,"idle_scanning":center.turret_ai.turret_idle_scanning,
-                "idle_desired":float(center.turret_ai.turret_idle_scan_desired_angle_deg),"idle_index":center.turret_ai.turret_idle_scan_index,
-                "holding":center.turret_ai.turret_holding,"hold_until":center.turret_ai.turret_hold_until_frame,
-                "recentering":center.turret_ai.turret_idle_recentering
+                "goal":center.turrets.turret_ai.turret_target_id.map(|id|id.0),"mood":center.turrets.turret_ai.turret_mood_target,
+                "force":center.turrets.turret_ai.turret_force_attacking,"state":format!("{:?}",center.turrets.turret_ai.turret_substate),
+                "enabled":center.turrets.turret_ai.turret_enabled,"rotating":center.turrets.turret_ai.turret_rotating,
+                "yaw":float(center.turrets.turret_ai.turret_angle_deg),"pitch":float(center.turrets.turret_ai.turret_pitch_deg),
+                "natural_yaw":float(center.turrets.turret_ai.turret_natural_angle_deg),"natural_pitch":float(center.turrets.turret_ai.turret_natural_pitch_deg),
+                "turn_rate":float(center.turrets.turret_ai.turret_turn_rate_rad),"recenter_frames":center.turrets.turret_ai.turret_recenter_frames,
+                "idle_next":center.turrets.turret_ai.turret_idle_scan_next_frame,"idle_scanning":center.turrets.turret_ai.turret_idle_scanning,
+                "idle_desired":float(center.turrets.turret_ai.turret_idle_scan_desired_angle_deg),"idle_index":center.turrets.turret_ai.turret_idle_scan_index,
+                "holding":center.turrets.turret_ai.turret_holding,"hold_until":center.turrets.turret_ai.turret_hold_until_frame,
+                "recentering":center.turrets.turret_ai.turret_idle_recentering
             },
-            "weapons":weapons,"selected_slot":center.selected_weapon_slot(),
-            "weapon_fire_status":format!("{:?}",center.firing.weapon_fire_status),
-            "lock_type":format!("{:?}",center.firing.weapon_lock_type),"lock_slot":center.firing.weapon_lock_slot,
-            "barrel_configuration":center.firing.weapon_instances.iter().map(|b|json!({
+            "weapons":weapons,"selected_slot":center.armament.selected_slot(),
+            "weapon_fire_status":format!("{:?}",center.armament.firing.weapon_fire_status),
+            "lock_type":format!("{:?}",center.armament.firing.weapon_lock_type),"lock_slot":center.armament.firing.weapon_lock_slot,
+            "barrel_configuration":center.armament.firing.weapon_instances.iter().map(|b|json!({
                 "shots_per_barrel":b.shots_per_barrel,"barrel_count":b.barrel_count})).collect::<Vec<_>>(),
             "saved_barrel_cursors":(0..3).map(|slot|center.weapon_barrel_cursor_for_snapshot(slot)).collect::<Vec<_>>(),
-            "pre_attack_target":center.firing.pre_attack_target.map(|id|id.0),
-            "pre_attack_ready_at":float(center.firing.pre_attack_ready_at),
-            "consecutive_shot_target":center.firing.consecutive_shot_target.map(|id|id.0),
-            "max_shots":center.firing.max_shots_to_fire,
+            "pre_attack_target":center.armament.firing.pre_attack_target.map(|id|id.0),
+            "pre_attack_ready_at":float(center.armament.firing.pre_attack_ready_at),
+            "consecutive_shot_target":center.armament.firing.consecutive_shot_target.map(|id|id.0),
+            "max_shots":center.armament.firing.max_shots_to_fire,
             "scatter_unused":scatter_unused,"scatter_inited":scatter_inited
         },
         "body_observations":{
             "attack_substate":format!("{:?}",center.attack_substate()),
             "aiming":center.status.is_aiming_weapon,"firing":center.status.is_firing_weapon,
-            "consecutive_shots_at_target":center.firing.consecutive_shots_at_target,
-            "weapon_fire_status":format!("{:?}",center.firing.weapon_fire_status),
-            "fire_intent_count":center.firing.fire_intent_count,
-            "last_fire_sim_time":float(center.firing.last_fire_sim_time)
+            "consecutive_shots_at_target":center.armament.firing.consecutive_shots_at_target,
+            "weapon_fire_status":format!("{:?}",center.armament.firing.weapon_fire_status),
+            "fire_intent_count":center.armament.firing.fire_intent_count,
+            "last_fire_sim_time":float(center.armament.firing.last_fire_sim_time)
         },
         "runtime_observations":{
             // The restore stages raw cursor values until draw topology exists.
             // Keep the representation difference visible without mistaking it
             // for loss of the strict saved_barrel_cursors above.
-            "raw_barrel_cursors":center.firing.weapon_instances.iter().map(|b|json!({
+            "raw_barrel_cursors":center.armament.firing.weapon_instances.iter().map(|b|json!({
                 "current_barrel":b.current_barrel,"shots_left_on_barrel":b.shots_left_on_barrel})).collect::<Vec<_>>(),
             "host_ai_player_count":logic.host_ai_player_count(),
             "controllers":([0,1].map(|id|json!({"player_id":id,"active":logic.is_host_ai_active(id),
@@ -523,7 +523,7 @@ fn observe(logic: &GameLogic, ids: Ids, processed: Option<u32>) -> Value {
         "gameplay":{
             "sequence":marker.sequence,"slot":marker.weapon_slot,"barrel":marker.fired_barrel,
             "marker_frame":marker.logic_frame,"next_sequence":logic.weapon_discharge_next_sequence_for_snapshot(),
-            "center_hp":float(center.health.current),"target_hp":float(target.health.current),
+            "center_hp":float(center.active_body_ledger.health.current),"target_hp":float(target.active_body_ledger.health.current),
             "pending":pending,"projectiles":projectiles
         }
     })
@@ -533,33 +533,33 @@ fn assert_checkpoint(logic: &GameLogic, ids: Ids, case: Case, observation: &Valu
     assert_eq!(logic.get_frame(), case.checkpoint);
     let center = logic.host_object(ids.center).unwrap();
     let target = logic.host_object(ids.target).unwrap();
-    assert_eq!(center.target, Some(ids.target));
-    assert_eq!(center.turret_ai.turret_target_id, Some(ids.target));
-    assert_eq!(center.turret_ai.turret_mood_target, !case.explicit);
+    assert_eq!(center.targeting.target, Some(ids.target));
+    assert_eq!(center.turrets.turret_ai.turret_target_id, Some(ids.target));
+    assert_eq!(center.turrets.turret_ai.turret_mood_target, !case.explicit);
     let sequence = center.weapon_discharge_marker().sequence;
     match case.name {
         "automatic_acquired" => {
-            assert_eq!(center.turret_ai.turret_substate, TurretSubState::Aim);
-            assert_eq!(center.turret_ai.turret_angle_deg.to_bits(), (-90.0_f32).to_bits());
-            assert_eq!(center.turret_ai.turret_pitch_deg.to_bits(), 45.0_f32.to_bits());
-            assert_eq!((sequence, target.health.current), (0, 1000.0));
+            assert_eq!(center.turrets.turret_ai.turret_substate, TurretSubState::Aim);
+            assert_eq!(center.turrets.turret_ai.turret_angle_deg.to_bits(), (-90.0_f32).to_bits());
+            assert_eq!(center.turrets.turret_ai.turret_pitch_deg.to_bits(), 45.0_f32.to_bits());
+            assert_eq!((sequence, target.active_body_ledger.health.current), (0, 1000.0));
         }
         "automatic_mid_aim" | "explicit_mid_aim" => {
-            assert_eq!(center.turret_ai.turret_substate, TurretSubState::Aim);
-            assert!(center.turret_ai.turret_angle_deg > -90.0 && center.turret_ai.turret_angle_deg < 0.0);
-            assert_eq!((sequence, target.health.current), (0, 1000.0));
+            assert_eq!(center.turrets.turret_ai.turret_substate, TurretSubState::Aim);
+            assert!(center.turrets.turret_ai.turret_angle_deg > -90.0 && center.turrets.turret_ai.turret_angle_deg < 0.0);
+            assert_eq!((sequence, target.active_body_ledger.health.current), (0, 1000.0));
         }
         "automatic_cooldown" => {
             assert_eq!(sequence, 1);
-            assert!(target.health.current < 1000.0);
+            assert!(target.active_body_ledger.health.current < 1000.0);
             assert_eq!(center.weapon_discharge_marker().logic_frame, 256);
             assert!(!Object::weapon_ready(
-                center.weapon.as_ref().unwrap(),
+                center.armament.weapon.as_ref().unwrap(),
                 frame_time(case.checkpoint)
             ));
         }
         "explicit_pending" => {
-            assert_eq!((sequence, target.health.current), (1, 1000.0));
+            assert_eq!((sequence, target.active_body_ledger.health.current), (1, 1000.0));
             assert_eq!(center.weapon_discharge_marker().logic_frame, 255);
             let pending = &observation["gameplay"]["pending"];
             let accepted = pending["accepted"].as_array().unwrap().len();
@@ -652,7 +652,7 @@ fn roster(logic: &GameLogic) -> Value {
         .map(|(id, object)| {
             json!({"id":id.0,"template":object.get_template().name,
             "owner":object.owner_player_id,"position":object.get_position(),
-            "health":object.health,"target":object.target,"turret_target":object.turret_ai.turret_target_id})
+            "health":object.active_body_ledger.health,"target":object.targeting.target,"turret_target":object.turrets.turret_ai.turret_target_id})
         })
         .collect();
     objects.sort_by_key(|object| object["id"].as_u64().unwrap());

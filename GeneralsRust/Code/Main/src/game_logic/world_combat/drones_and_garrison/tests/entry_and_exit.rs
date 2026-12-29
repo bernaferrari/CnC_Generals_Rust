@@ -5,22 +5,22 @@ fn heal_contain_auto_exit_walks_exit_path() {
     use crate::game_logic::{ContainAdmission, ContainModuleKind, ContainModuleMetadata};
     let mut logic = GameLogic::new();
     logic
-        .players
+        .roster.players
         .insert(0, Player::new(0, Team::USA, "USA", true));
     let mut pad = ThingTemplate::new("AmericaBarracks");
     pad.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::HealPad)
         .set_health(800.0);
-    pad.contain_module = ContainModuleMetadata {
+    pad.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Heal,
         slots: Some(10),
         admission: ContainAdmission::InfantryOnly,
         frames_for_full_heal: Some(0),
         ..ContainModuleMetadata::default()
     };
-    logic.templates.insert("AmericaBarracks".into(), pad);
+    logic.definitions.templates.insert("AmericaBarracks".into(), pad);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaRanger".into(), infantry_template("AmericaRanger"));
     let barracks = logic
         .create_object("AmericaBarracks", Team::USA, Vec3::ZERO)
@@ -29,7 +29,7 @@ fn heal_contain_auto_exit_walks_exit_path() {
         .create_object("AmericaRanger", Team::USA, Vec3::new(2.0, 0.0, 0.0))
         .unwrap();
     if let Some(r) = logic.host_object_mut(ranger_id) {
-        r.health.current = 20.0;
+        r.active_body_ledger.health.current = 20.0;
         r.owner_player_id = Some(0);
     }
     assert!(
@@ -41,11 +41,11 @@ fn heal_contain_auto_exit_walks_exit_path() {
     if let Some((r, fixture_partition_r)) = logic.host_object_and_partition_mut(ranger_id) {
         r.set_contained_by_with_partition_owner(Some(barracks), true, fixture_partition_r);
     }
-    logic.infrastructure.tunnel_network.stamp_contained_by_frame(ranger_id, 0);
-    logic.frame = 1;
+    logic.economy.infrastructure.tunnel_network.stamp_contained_by_frame(ranger_id, 0);
+    logic.timing.frame = 1;
     let _ = logic.update_support_states(&[ranger_id], 1.0 / 30.0);
     let r = logic.host_object(ranger_id).unwrap();
-    assert!(r.contained_by.is_none());
+    assert!(r.transit.contained_by.is_none());
     assert!(
         matches!(r.ai_state(), AIState::Moving),
         "HealContain auto-exit must follow ExitStart/End, not Idle on an 8-unit circle"
@@ -90,16 +90,16 @@ fn walk_unit_via_open_contain_exit_cycles_humvee_paths() {
     let mut t = ThingTemplate::new("HV_CYCLE");
     t.add_kind_of(KindOf::Vehicle);
     t.set_health(200.0);
-    t.contain_module = crate::game_logic::ContainModuleMetadata {
+    t.transport.contain_module = crate::game_logic::ContainModuleMetadata {
         kind: crate::game_logic::ContainModuleKind::Transport,
         slots: Some(5),
         ..Default::default()
     };
-    logic.templates.insert("HV_CYCLE".into(), t);
+    logic.definitions.templates.insert("HV_CYCLE".into(), t);
     let mut p = ThingTemplate::new("HV_CYCLE_P");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
-    logic.templates.insert("HV_CYCLE_P".into(), p);
+    logic.definitions.templates.insert("HV_CYCLE_P".into(), p);
     let transport = logic
         .create_object("HV_CYCLE", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -117,13 +117,13 @@ fn walk_unit_via_open_contain_exit_cycles_humvee_paths() {
         .unwrap();
     logic.walk_unit_via_open_contain_exit(a, transport);
     assert_eq!(
-        logic.host_object(transport).unwrap().passengers.exit_path_cursor.saved(),
+        logic.host_object(transport).unwrap().transit.passengers.exit_path_cursor.saved(),
         2,
         "first rider consumes ExitStart01"
     );
     logic.walk_unit_via_open_contain_exit(b, transport);
     assert_eq!(
-        logic.host_object(transport).unwrap().passengers.exit_path_cursor.saved(),
+        logic.host_object(transport).unwrap().transit.passengers.exit_path_cursor.saved(),
         3,
         "second rider consumes ExitStart02"
     );
@@ -162,20 +162,20 @@ End
 "#,
     );
     let mut output = audio::manager(&["MoodExit", "MoodFalling"]);
-    logic.frame = 77;
-    let mut t = logic.templates.remove("MOOD_HV").unwrap();
+    logic.timing.frame = 77;
+    let mut t = logic.definitions.templates.remove("MOOD_HV").unwrap();
     t.add_kind_of(KindOf::Vehicle);
     t.set_health(200.0);
-    t.contain_module = crate::game_logic::ContainModuleMetadata {
+    t.transport.contain_module = crate::game_logic::ContainModuleMetadata {
         kind: crate::game_logic::ContainModuleKind::Transport,
         slots: Some(5),
         ..Default::default()
     };
-    logic.templates.insert("MOOD_HV".into(), t);
-    let mut p = logic.templates.remove("MOOD_HV_P").unwrap();
+    logic.definitions.templates.insert("MOOD_HV".into(), t);
+    let mut p = logic.definitions.templates.remove("MOOD_HV_P").unwrap();
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
-    logic.templates.insert("MOOD_HV_P".into(), p);
+    logic.definitions.templates.insert("MOOD_HV_P".into(), p);
     let transport = logic
         .create_object("MOOD_HV", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -208,16 +208,16 @@ fn walk_unit_via_open_contain_exit_airborne_falls_without_invented_hull_kick() {
     let mut t = ThingTemplate::new("AIR_DROP_T");
     t.add_kind_of(KindOf::Aircraft);
     t.set_health(200.0);
-    t.contain_module = crate::game_logic::ContainModuleMetadata {
+    t.transport.contain_module = crate::game_logic::ContainModuleMetadata {
         kind: crate::game_logic::ContainModuleKind::Transport,
         slots: Some(8),
         ..Default::default()
     };
-    logic.templates.insert("AIR_DROP_T".into(), t);
+    logic.definitions.templates.insert("AIR_DROP_T".into(), t);
     let mut p = ThingTemplate::new("AIR_DROP_P");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
-    logic.templates.insert("AIR_DROP_P".into(), p);
+    logic.definitions.templates.insert("AIR_DROP_P".into(), p);
     let transport = logic
         .create_object("AIR_DROP_T", Team::USA, Vec3::new(0.0, 20.0, 0.0))
         .unwrap();
@@ -234,9 +234,9 @@ fn walk_unit_via_open_contain_exit_airborne_falls_without_invented_hull_kick() {
     }
     logic.walk_unit_via_open_contain_exit(rider, transport);
     let u = logic.host_object(rider).unwrap();
-    assert!(u.physics_motion.allow_to_fall);
-    assert_eq!(u.physics.motive_force_expires, 0);
-    assert_eq!(u.physics.pending_velocity_change, Vec3::ZERO);
+    assert!(u.motion.physics_motion.allow_to_fall);
+    assert_eq!(u.motion.physics.motive_force_expires, 0);
+    assert_eq!(u.motion.physics.pending_velocity_change, Vec3::ZERO);
 }
 
 #[test]
@@ -246,17 +246,17 @@ fn walk_unit_via_open_contain_exit_keep_velocity_applies_authored_kick() {
     let mut t = ThingTemplate::new("KEEP_VEL_T");
     t.add_kind_of(KindOf::Vehicle);
     t.set_health(200.0);
-    t.contain_module = crate::game_logic::ContainModuleMetadata {
+    t.transport.contain_module = crate::game_logic::ContainModuleMetadata {
         kind: crate::game_logic::ContainModuleKind::Transport,
         slots: Some(5),
         keep_container_velocity_on_exit: true,
         ..Default::default()
     };
-    logic.templates.insert("KEEP_VEL_T".into(), t);
+    logic.definitions.templates.insert("KEEP_VEL_T".into(), t);
     let mut p = ThingTemplate::new("KEEP_VEL_P");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
-    logic.templates.insert("KEEP_VEL_P".into(), p);
+    logic.definitions.templates.insert("KEEP_VEL_P".into(), p);
     let transport = logic
         .create_object("KEEP_VEL_T", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -272,11 +272,11 @@ fn walk_unit_via_open_contain_exit_keep_velocity_applies_authored_kick() {
     logic.walk_unit_via_open_contain_exit(rider, transport);
     let u = logic.host_object(rider).unwrap();
     assert_eq!(
-        u.physics.motive_force_expires,
+        u.motion.physics.motive_force_expires,
         crate::game_logic::MOTIVE_FRAMES_RESIDUAL
     );
-    assert!((u.physics.pending_velocity_change.x - 9.0).abs() < 1e-4);
-    assert!(!u.physics_motion.allow_to_fall);
+    assert!((u.motion.physics.pending_velocity_change.x - 9.0).abs() < 1e-4);
+    assert!(!u.motion.physics_motion.allow_to_fall);
 }
 
 #[test]
@@ -289,16 +289,16 @@ fn walk_unit_via_open_contain_exit_opens_and_closes_door() {
     let mut t = ThingTemplate::new("DOOR_HV");
     t.add_kind_of(KindOf::Vehicle);
     t.set_health(200.0);
-    t.contain_module = crate::game_logic::ContainModuleMetadata {
+    t.transport.contain_module = crate::game_logic::ContainModuleMetadata {
         kind: crate::game_logic::ContainModuleKind::Transport,
         slots: Some(5),
         ..Default::default()
     };
-    logic.templates.insert("DOOR_HV".into(), t);
+    logic.definitions.templates.insert("DOOR_HV".into(), t);
     let mut p = ThingTemplate::new("DOOR_HV_P");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
-    logic.templates.insert("DOOR_HV_P".into(), p);
+    logic.definitions.templates.insert("DOOR_HV_P".into(), p);
     let transport = logic
         .create_object("DOOR_HV", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -319,13 +319,13 @@ fn walk_unit_via_open_contain_exit_opens_and_closes_door() {
     );
     assert_eq!(bits & (1u128 << close_b), 0);
     assert_eq!(
-        logic.host_object(transport).unwrap().passengers.containment_door.remaining(),
+        logic.host_object(transport).unwrap().transit.passengers.containment_door.remaining(),
         1,
         "C++ default DoorOpenTime is 1 frame"
     );
     // GameLogic::registerObject schedules a module's first update no earlier
     // than frame 1, so OpenContain::update runs from frame 1 on.
-    logic.frame = 1;
+    logic.timing.frame = 1;
     let _ = logic.update_support_states(&[transport, rider], 1.0 / 30.0);
     let bits = logic.host_object(transport).unwrap().model_condition_bits;
     assert_eq!(
@@ -335,7 +335,7 @@ fn walk_unit_via_open_contain_exit_opens_and_closes_door() {
     );
     assert_ne!(bits & (1u128 << close_b), 0);
     assert_eq!(
-        logic.host_object(transport).unwrap().passengers.containment_door.remaining(),
+        logic.host_object(transport).unwrap().transit.passengers.containment_door.remaining(),
         0
     );
 }
@@ -345,12 +345,12 @@ fn walk_unit_via_open_contain_exit_skips_garrison_door_bits() {
     // C++ GarrisonContain::exitObjectViaDoor never sets DoorOpenTime bits.
     use crate::game_logic::host_enum_table_residual::door_1_opening_model_bit;
     let mut logic = GameLogic::new();
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "DOOR_BUNKER".into(),
         garrison_template("DOOR_BUNKER", false, true),
     );
     logic
-        .templates
+        .definitions.templates
         .insert("DOOR_BUNKER_P".into(), infantry_template("DOOR_BUNKER_P"));
     let bunker = logic
         .create_object("DOOR_BUNKER", Team::Neutral, Vec3::ZERO)
@@ -371,17 +371,17 @@ fn walk_unit_via_open_contain_exit_door_open_time_zero_skips() {
     let mut t = ThingTemplate::new("DOOR_ZERO");
     t.add_kind_of(KindOf::Vehicle);
     t.set_health(200.0);
-    t.contain_module = crate::game_logic::ContainModuleMetadata {
+    t.transport.contain_module = crate::game_logic::ContainModuleMetadata {
         kind: crate::game_logic::ContainModuleKind::Transport,
         slots: Some(5),
         door_open_time: 0,
         ..Default::default()
     };
-    logic.templates.insert("DOOR_ZERO".into(), t);
+    logic.definitions.templates.insert("DOOR_ZERO".into(), t);
     let mut p = ThingTemplate::new("DOOR_ZERO_P");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
-    logic.templates.insert("DOOR_ZERO_P".into(), p);
+    logic.definitions.templates.insert("DOOR_ZERO_P".into(), p);
     let transport = logic
         .create_object("DOOR_ZERO", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -390,7 +390,7 @@ fn walk_unit_via_open_contain_exit_door_open_time_zero_skips() {
         .unwrap();
     logic.walk_unit_via_open_contain_exit(rider, transport);
     let c = logic.host_object(transport).unwrap();
-    assert_eq!(c.passengers.containment_door.remaining(), 0);
+    assert_eq!(c.transit.passengers.containment_door.remaining(), 0);
     assert_eq!(
         c.model_condition_bits & (1u128 << door_1_opening_model_bit()),
         0
@@ -404,37 +404,37 @@ fn walk_unit_via_open_contain_exit_copies_layer_and_gates_allow_to_fall() {
     let mut t = ThingTemplate::new("LAYER_HV");
     t.add_kind_of(KindOf::Vehicle);
     t.set_health(200.0);
-    t.contain_module = crate::game_logic::ContainModuleMetadata {
+    t.transport.contain_module = crate::game_logic::ContainModuleMetadata {
         kind: crate::game_logic::ContainModuleKind::Transport,
         slots: Some(5),
         door_open_time: 0,
         ..Default::default()
     };
-    logic.templates.insert("LAYER_HV".into(), t);
+    logic.definitions.templates.insert("LAYER_HV".into(), t);
     let mut p = ThingTemplate::new("LAYER_HV_P");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
-    logic.templates.insert("LAYER_HV_P".into(), p);
+    logic.definitions.templates.insert("LAYER_HV_P".into(), p);
     let transport = logic
         .create_object("LAYER_HV", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
     {
         let h = logic.host_object_mut(transport).unwrap();
-        h.pathfind_layer = 3;
+        h.motion.pathfind_layer = 3;
     }
     let rider = logic
         .create_object("LAYER_HV_P", Team::USA, Vec3::new(1.0, 0.0, 0.0))
         .unwrap();
     if let Some((u, fixture_partition_u)) = logic.host_object_and_partition_mut(rider) {
-        u.physics_motion.allow_to_fall = true;
-        u.pathfind_layer = 1;
+        u.motion.physics_motion.allow_to_fall = true;
+        u.motion.pathfind_layer = 1;
         u.set_contained_by_with_partition_owner(Some(transport), true, fixture_partition_u);
     }
     logic.walk_unit_via_open_contain_exit(rider, transport);
     let u = logic.host_object(rider).unwrap();
-    assert_eq!(u.pathfind_layer, 3, "rider must copy container layer");
+    assert_eq!(u.motion.pathfind_layer, 3, "rider must copy container layer");
     assert!(
-        u.physics_motion.allow_to_fall,
+        u.motion.physics_motion.allow_to_fall,
         "allowToFall restored after pathfind gate (hull not airborne)"
     );
     assert_eq!(u.ai_state(), AIState::Moving);
@@ -450,14 +450,14 @@ fn play_container_enter_sound_drains_template_sound_enter() {
         "Object ENTER_AUD\nKindOf = VEHICLE\nSoundEnter = EnterAuthored\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = TransportContain ContainTag\nSlots = 1\nEnd\nEnd\n",
     );
     let mut output = audio::manager(&["EnterAuthored"]);
-    let mut t = logic.templates.remove("ENTER_AUD").unwrap();
+    let mut t = logic.definitions.templates.remove("ENTER_AUD").unwrap();
     t.add_kind_of(KindOf::Vehicle);
-    t.contain_module = crate::game_logic::ContainModuleMetadata {
+    t.transport.contain_module = crate::game_logic::ContainModuleMetadata {
         kind: crate::game_logic::ContainModuleKind::Transport,
         slots: Some(1),
         ..Default::default()
     };
-    logic.templates.insert("ENTER_AUD".into(), t);
+    logic.definitions.templates.insert("ENTER_AUD".into(), t);
     let transport = logic
         .create_object("ENTER_AUD", Team::USA, Vec3::ZERO)
         .unwrap();

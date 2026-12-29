@@ -106,10 +106,10 @@ impl Body {
 
     fn from_object(world: &GameLogic, o: &Object) -> Option<Self> {
         // A prize on the ground is walked around like a wreck.
-        let prize = world.field_operations.air_drops.lies_there(o.id);
+        let prize = world.logistics.field_operations.air_drops.lies_there(o.id);
         let wreck = prize || o.is_kind_of(KindOf::Hulk);
         let role = GroundRole::of(o).or(wreck.then_some(GroundRole::Vehicle))?;
-        if !prize && !collidable(o, world.frame) || o.status.destroyed || (!wreck && !o.is_alive())
+        if !prize && !collidable(o, world.timing.frame) || o.status.destroyed || (!wreck && !o.is_alive())
         {
             return None;
         }
@@ -133,7 +133,7 @@ impl Body {
         let velocity = o.physical_velocity().xz();
         let sent = matches!(o.ai_state(), AIState::Moving | AIState::AttackMoving)
             || crate::game_logic::elbow_room::hauling(o)
-            || (o.movement_yield.is_moving_away() && o.movement.target_position.is_some());
+            || (o.motion.movement_yield.is_moving_away() && o.movement.target_position.is_some());
 
         let speed = velocity.length();
         let axis = o.unit_direction_vector_2d();
@@ -146,7 +146,7 @@ impl Body {
             radius,
             speed,
             course: if speed > 1. { velocity / speed } else { axis },
-            layer: o.pathfind_layer,
+            layer: o.motion.pathfind_layer,
             owner: o.owner_player_id,
             is_walker,
             moving: !wreck && (sent || velocity.length_squared() > 4.),
@@ -195,7 +195,7 @@ impl Crowd {
         let radius = walker_radius(unit);
         let reach = 0.5 * step.length() + self.widest + radius;
         self.occupants(at.lerp(post, 0.5), reach).all(|body| {
-            if body.id == unit.id || body.layer != unit.pathfind_layer {
+            if body.id == unit.id || body.layer != unit.motion.pathfind_layer {
                 return true;
             }
             let closest =
@@ -266,15 +266,15 @@ impl GameLogic {
     fn shortcut(&self, o: &Object) -> Option<Vec3> {
         if !o.movement.has_next_path_node()
             || GroundRole::active(o).is_none()
-            || o.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+            || o.motion.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
         {
             return None;
         }
         // A retry may have deliberately routed around parked armor.
         // Preserve its bends until the unit is moving freely again.
         if reserved_leg(o)
-            || self.field_operations.fieldcraft.room.awaiting_route(o)
-            || self.field_operations.fieldcraft.room.stalled(o.id, self.frame)
+            || self.logistics.field_operations.fieldcraft.room.awaiting_route(o)
+            || self.logistics.field_operations.fieldcraft.room.stalled(o.id, self.timing.frame)
         {
             return None;
         }
@@ -306,7 +306,7 @@ impl GameLogic {
         if m.path
             .nodes()
             .iter()
-            .any(|n| n.layer.is_some_and(|l| l != o.pathfind_layer))
+            .any(|n| n.layer.is_some_and(|l| l != o.motion.pathfind_layer))
         {
             return None;
         }
@@ -315,7 +315,7 @@ impl GameLogic {
         if grid.is_static_blocked(grid.world_to_grid(at)) {
             return None;
         }
-        if !grid.ground_leg_clear(at, next, o.ground_surfaces(), o.collision.crusher_level > 0) {
+        if !grid.ground_leg_clear(at, next, o.ground_surfaces(), o.motion.collision.crusher_level > 0) {
             return None;
         }
         // Never immediately undo a route around a burning road.
@@ -334,7 +334,7 @@ impl GameLogic {
             // keeping the nose clear of a wall.
             let heading = Vec3::new(way.x, 0., way.y);
             if grid
-                .steering_contact(at, next, way, radii, o.collision.crusher_level > 0)
+                .steering_contact(at, next, way, radii, o.motion.collision.crusher_level > 0)
                 .is_some()
                 || !grid.can_enter_heading(o, heading, next.xz().distance(at.xz()))
             {
@@ -350,7 +350,7 @@ fn occupied_post_after_a_full_steering_window_stays_blocked() {
     let mut template = ThingTemplate::new("ReturningWalker");
     template.add_kind_of(KindOf::Infantry).set_health(100.);
     let mut walker = Object::new(template, ObjectId(1), Team::USA);
-    walker.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
+    walker.motion.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
     walker.set_position(Vec3::new(8., 0., 12.));
     let post = Vec2::new(24., 12.);
     let mut peer = Body::from_object(&GameLogic::new(), &walker).unwrap();
@@ -393,7 +393,7 @@ fn waiting_rank_keeps_its_footprint_but_only_plans_after_rerouting() {
 fn check_waiting_formation(formation_size: usize) {
     use generals_sim::object::group_movement::MASS_ORDER;
     let mut world = GameLogic::new();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     world.pathfinding_system.grid = PathfindingGrid::new(800., 800., 10.);
     let mut template = ThingTemplate::new("ReroutedTank");
     template.add_kind_of(KindOf::Vehicle).set_health(100.);
@@ -404,7 +404,7 @@ fn check_waiting_formation(formation_size: usize) {
     for i in 0..MASS_ORDER as u32 {
         let id = ObjectId(i + 1);
         let mut actor = Object::new(template.clone(), id, Team::USA);
-        actor.locomotor.loco_appearance = LocomotorAppearance::Treads;
+        actor.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
         let at = Vec3::new(
             100. + (i % 12) as f32 * 32.,
             0.,
@@ -417,14 +417,14 @@ fn check_waiting_formation(formation_size: usize) {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         let post = at + Vec3::X * 180.;
-        actor.navigation.requested_destination = Some(post);
+        actor.motion.navigation.requested_destination = Some(post);
         actor.movement.target_position = Some(post);
-        actor.navigation.waiting_for_path = id == waiting;
+        actor.motion.navigation.waiting_for_path = id == waiting;
         posts.push((id, post.xz()));
         world.objects.insert(id, actor);
     }
     world
-        .field_operations.fieldcraft
+        .logistics.field_operations.fieldcraft
         .room
         .assign(posts.into_iter().take(formation_size));
     let mut crowd = Crowd::survey(&world);
@@ -437,7 +437,7 @@ fn check_waiting_formation(formation_size: usize) {
             .near(crowd.bodies[slot].at, 1.)
             .any(|b| b.id == waiting)
     );
-    world.objects.get_mut(&waiting).unwrap().navigation.waiting_for_path = false;
+    world.objects.get_mut(&waiting).unwrap().motion.navigation.waiting_for_path = false;
     world.look_ahead(&mut crowd);
     assert!(crowd.plans[slot].is_some());
 }
@@ -447,7 +447,7 @@ fn check_waiting_formation(formation_size: usize) {
 fn corner_cutting_keeps_special_routes_banks_and_fire_detours() {
     use generals_sim::pathfinding::PathfindCellType;
     let mut world = GameLogic::new();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     world.pathfinding_system.grid = crate::game_logic::PathfindingGrid::new(400., 400., 10.);
     let mut template = ThingTemplate::new("ShortcutWalker");
     template.add_kind_of(KindOf::Infantry).set_health(100.);
@@ -456,18 +456,18 @@ fn corner_cutting_keeps_special_routes_banks_and_fire_detours() {
     let start = Vec3::new(105., 0., 105.);
     let bend = start + Vec3::Z * 36.;
     let goal = start + Vec3::X * 70.;
-    unit.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
+    unit.motion.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
     unit.set_position(start);
     unit.movement.set_path_coords(vec![start, bend, goal]);
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
-    unit.navigation.is_exact_path = true;
+    unit.motion.navigation.is_exact_path = true;
     world.objects.insert(id, unit);
     let advance = |world: &mut GameLogic| {
         world.cut_corners(&[id]);
         world.objects[&id].movement.current_path_position()
     };
     assert_eq!(advance(&mut world), Some(bend));
-    world.objects.get_mut(&id).unwrap().navigation.is_exact_path = false;
+    world.objects.get_mut(&id).unwrap().motion.navigation.is_exact_path = false;
     assert_eq!(
         advance(&mut world),
         Some(bend),
@@ -486,11 +486,11 @@ fn corner_cutting_keeps_special_routes_banks_and_fire_detours() {
         1,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    unit.navigation.requested_destination = Some(start - Vec3::X * 50.);
-    unit.navigation.waiting_for_path = true;
+    unit.motion.navigation.requested_destination = Some(start - Vec3::X * 50.);
+    unit.motion.navigation.waiting_for_path = true;
     world.share_berths(&[id]);
     assert_eq!(advance(&mut world), Some(bend), "pending redirect");
-    world.objects.get_mut(&id).unwrap().navigation.waiting_for_path = false;
+    world.objects.get_mut(&id).unwrap().motion.navigation.waiting_for_path = false;
     let bank = start + Vec3::X * 30.;
     let cell = world.pathfinding_system.grid.world_to_grid(bank);
     world

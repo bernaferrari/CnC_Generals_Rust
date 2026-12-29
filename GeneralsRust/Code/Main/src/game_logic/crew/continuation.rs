@@ -25,22 +25,22 @@ pub(crate) struct CrewContinuation {
 impl CrewContinuation {
     pub(crate) fn capture(world: &GameLogic) -> Self {
         Self {
-            crews: world.field_operations.crews.clone(),
-            rounds: world.gunnery.rounds.clone(),
-            charges: world.gunnery.charges.clone(),
-            knocks: world.gunnery.knocks.clone(),
-            falls: world.gunnery.falls.clone(),
-            falling: world.gunnery.falling.clone(),
+            crews: world.logistics.field_operations.crews.clone(),
+            rounds: world.weapons.gunnery.rounds.clone(),
+            charges: world.weapons.gunnery.charges.clone(),
+            knocks: world.weapons.gunnery.knocks.clone(),
+            falls: world.weapons.gunnery.falls.clone(),
+            falling: world.weapons.gunnery.falling.clone(),
         }
     }
 
     pub(crate) fn restore(&self, world: &mut GameLogic) {
-        world.field_operations.crews.clone_from(&self.crews);
-        world.gunnery.rounds.clone_from(&self.rounds);
-        world.gunnery.charges.clone_from(&self.charges);
-        world.gunnery.knocks.clone_from(&self.knocks);
-        world.gunnery.falls.clone_from(&self.falls);
-        world.gunnery.falling.clone_from(&self.falling);
+        world.logistics.field_operations.crews.clone_from(&self.crews);
+        world.weapons.gunnery.rounds.clone_from(&self.rounds);
+        world.weapons.gunnery.charges.clone_from(&self.charges);
+        world.weapons.gunnery.knocks.clone_from(&self.knocks);
+        world.weapons.gunnery.falls.clone_from(&self.falls);
+        world.weapons.gunnery.falling.clone_from(&self.falling);
     }
 
     pub(crate) fn validate(
@@ -170,7 +170,7 @@ impl GameLogic {
     /// Hash gameplay fields in processing order, without allocating a snapshot
     /// or including tracer colours, muzzle FX sizes or other visual details.
     pub(in crate::game_logic) fn write_crew_crc(&self, crc: &mut WordCrc) {
-        let c = &self.field_operations.crews;
+        let c = &self.logistics.field_operations.crews;
         if c.homes.is_empty()
             && c.finds.is_empty()
             && c.stores.is_empty()
@@ -178,11 +178,11 @@ impl GameLogic {
             && c.out.is_empty()
             && c.spared.is_empty()
             && c.bystanders.idle()
-            && self.gunnery.rounds.is_empty()
-            && self.gunnery.charges.is_empty()
-            && self.gunnery.knocks.is_empty()
-            && self.gunnery.falls.is_empty()
-            && self.gunnery.falling.is_empty()
+            && self.weapons.gunnery.rounds.is_empty()
+            && self.weapons.gunnery.charges.is_empty()
+            && self.weapons.gunnery.knocks.is_empty()
+            && self.weapons.gunnery.falls.is_empty()
+            && self.weapons.gunnery.falling.is_empty()
         {
             return;
         }
@@ -239,15 +239,15 @@ impl GameLogic {
             crc.write_u32(*until);
         }
         c.bystanders.write_crc(crc);
-        crc.write_u32(self.gunnery.rounds.len() as u32);
-        for r in &self.gunnery.rounds {
+        crc.write_u32(self.weapons.gunnery.rounds.len() as u32);
+        for r in &self.weapons.gunnery.rounds {
             crc.write_u32(r.tick);
             for x in [r.from.x, r.from.z, r.to.x, r.to.z] {
                 crc.write_f32(x);
             }
         }
-        crc.write_u32(self.gunnery.charges.len() as u32);
-        for c in &self.gunnery.charges {
+        crc.write_u32(self.weapons.gunnery.charges.len() as u32);
+        for c in &self.weapons.gunnery.charges {
             crc.write_u32(c.tick);
             crc.write_bool(c.kind == ChargeKind::Blast);
             if c.kind == ChargeKind::Blast {
@@ -255,8 +255,8 @@ impl GameLogic {
                 crc.write_f32(c.at.z);
             }
         }
-        crc.write_u32(self.gunnery.knocks.len() as u32);
-        for k in &self.gunnery.knocks {
+        crc.write_u32(self.weapons.gunnery.knocks.len() as u32);
+        for k in &self.weapons.gunnery.knocks {
             crc.write_u32(k.id.0);
             crc.write_u32(k.tick);
             crc.write_u8(k.cause as u8);
@@ -264,14 +264,14 @@ impl GameLogic {
                 crc.write_f32(x);
             }
         }
-        crc.write_u32(self.gunnery.falls.len() as u32);
-        for f in &self.gunnery.falls {
+        crc.write_u32(self.weapons.gunnery.falls.len() as u32);
+        for f in &self.weapons.gunnery.falls {
             crc.write_u32(f.id.0);
             crc.write_u32(f.tick);
         }
-        if !self.gunnery.falling.is_empty() {
-            crc.write_u32(self.gunnery.falling.len() as u32);
-            for &(due, source, point) in &self.gunnery.falling {
+        if !self.weapons.gunnery.falling.is_empty() {
+            crc.write_u32(self.weapons.gunnery.falling.len() as u32);
+            for &(due, source, point) in &self.weapons.gunnery.falling {
                 crc.write_u32(due);
                 crc.write_u32(source.0);
                 for x in point.to_array() {
@@ -291,7 +291,7 @@ mod tests {
 
     fn world() -> GameLogic {
         let mut world = GameLogic::new();
-        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
         world.set_logic_random_seed(42);
         world.add_player(Player::new(0, Team::USA, "Local", true));
         let ini = r#"
@@ -321,7 +321,7 @@ End
             .admit_object_ini_sources([("crew.ini".into(), ini.into())])
             .unwrap();
         {
-            let mut shroud = world.world_services.shroud().lock().unwrap();
+            let mut shroud = world.services.world_services.shroud().lock().unwrap();
             let cell = crate::game_logic::partition_manager::PARTITION_CELL_SIZE_RESIDUAL;
             shroud
                 .init_shroud_grid_at_origin_with_cell_size([0., 0.], 512., 512., cell)
@@ -345,10 +345,10 @@ End
         world.destroy_object(house).unwrap();
         world.update();
         assert!(world.host_object(house).is_none());
-        assert_eq!(world.field_operations.crews.masonry.len(), 1);
+        assert_eq!(world.logistics.field_operations.crews.masonry.len(), 1);
         assert_eq!(
             world
-                .field_operations.crews
+                .logistics.field_operations.crews
                 .finds
                 .iter()
                 .filter(|f| f.fate == Fate::Serves)
@@ -363,33 +363,33 @@ End
         let mut live = world();
         let point = Vec3::new(100., 0., 100.);
         let target = live.create_object_for_player("Barracks", 0, point).unwrap();
-        let initial_hp = live.objects[&target].health.current;
+        let initial_hp = live.objects[&target].active_body_ledger.health.current;
         let empty_crc = live.logic_crc();
         // The gunship has already gone. The queued damage still belongs to it.
-        live.gunnery.falling.push((10, ObjectId(42), point));
+        live.weapons.gunnery.falling.push((10, ObjectId(42), point));
         assert_ne!(live.logic_crc(), empty_crc);
         let builder = SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&live).unwrap();
         let decoded = WorldSnapshot::from_bytes(&saved.to_bytes().unwrap()).unwrap();
         let mut resumed = world();
-        resumed.gunnery.falling.push((1, ObjectId(2), point));
+        resumed.weapons.gunnery.falling.push((1, ObjectId(2), point));
         builder.restore_from_snapshot(&decoded, &mut resumed).unwrap();
-        assert_eq!(resumed.gunnery.falling, live.gunnery.falling);
+        assert_eq!(resumed.weapons.gunnery.falling, live.weapons.gunnery.falling);
         let mut hit_hp = initial_hp;
         for tick in [9, 10, 11] {
             for w in [&mut live, &mut resumed] {
-                w.frame = tick;
+                w.timing.frame = tick;
                 w.land_howitzer_shells(&mut Default::default()).unwrap();
             }
-            let hp = resumed.objects[&target].health.current;
-            assert_eq!(hp, live.objects[&target].health.current);
+            let hp = resumed.objects[&target].active_body_ledger.health.current;
+            assert_eq!(hp, live.objects[&target].active_body_ledger.health.current);
             if tick == 10 {
                 assert!(hp < initial_hp);
                 hit_hp = hp;
             }
             assert_eq!(hp, hit_hp);
         }
-        assert!(resumed.gunnery.falling.is_empty());
+        assert!(resumed.weapons.gunnery.falling.is_empty());
     }
 
     #[test]
@@ -421,25 +421,25 @@ End
             CrewContinuation::capture(&live),
             CrewContinuation::capture(&resumed)
         );
-        let due = live.field_operations.crews.masonry[0].tick;
+        let due = live.logistics.field_operations.crews.masonry[0].tick;
         let expected = live
-            .field_operations.crews
+            .logistics.field_operations.crews
             .finds
             .iter()
             .filter(|f| f.fate == Fate::Serves)
             .map(|f| f.tick)
             .collect::<Vec<_>>();
-        for tick in live.frame..=120 {
+        for tick in live.timing.frame..=120 {
             for w in [&mut live, &mut resumed] {
-                w.frame = tick;
+                w.timing.frame = tick;
                 w.tick_crews(&mut Default::default()).unwrap();
-                let hp = w.host_object(near).unwrap().health.current;
+                let hp = w.host_object(near).unwrap().active_body_ledger.health.current;
                 assert_eq!(hp < 100., tick >= due, "crush at tick {tick}");
                 let returned = w
                     .objects
                     .registered_values()
-                    .filter(|o| o.id != near && o.template_name == "AmericaInfantryRanger")
-                    .map(|o| (o.owner_player_id, o.health.current))
+                    .filter(|o| o.id != near && o.identity.template_name == "AmericaInfantryRanger")
+                    .map(|o| (o.owner_player_id, o.active_body_ledger.health.current))
                     .collect::<Vec<_>>();
                 assert_eq!(
                     returned,
@@ -447,14 +447,14 @@ End
                 );
             }
             assert_eq!(
-                live.host_object(near).unwrap().health.current,
-                resumed.host_object(near).unwrap().health.current
+                live.host_object(near).unwrap().active_body_ledger.health.current,
+                resumed.host_object(near).unwrap().active_body_ledger.health.current
             );
             assert_eq!(
                 live.next_object_id_for_snapshot(),
                 resumed.next_object_id_for_snapshot()
             );
-            assert_eq!(live.field_operations.crews, resumed.field_operations.crews);
+            assert_eq!(live.logistics.field_operations.crews, resumed.logistics.field_operations.crews);
         }
     }
 
@@ -465,9 +465,9 @@ End
         let crc = live.logic_crc();
         let mut saved = CrewContinuation::capture(&live);
         saved.crews.masonry[0].high = f32::NAN;
-        assert!(saved.validate(live.frame, |_| true).is_err());
+        assert!(saved.validate(live.timing.frame, |_| true).is_err());
         let mut saved = CrewContinuation::capture(&live);
-        assert!(saved.validate(live.frame, |_| false).is_err());
+        assert!(saved.validate(live.timing.frame, |_| false).is_err());
         saved
             .crews
             .finds
@@ -475,10 +475,10 @@ End
             .find(|f| f.fate == Fate::Serves)
             .unwrap()
             .who = "Barracks".to_owned();
-        assert!(saved.validate(live.frame, |_| true).is_err());
-        live.field_operations.crews.masonry[0].tick -= 1;
+        assert!(saved.validate(live.timing.frame, |_| true).is_err());
+        live.logistics.field_operations.crews.masonry[0].tick -= 1;
         assert_ne!(crc, live.logic_crc());
-        live.field_operations.crews.masonry[0].high = f32::INFINITY;
+        live.logistics.field_operations.crews.masonry[0].high = f32::INFINITY;
         let bad = SnapshotBuilder::new().create_world_snapshot(&live).unwrap();
         assert!(bad.to_bytes().is_err());
         let mut other = world();
@@ -494,42 +494,42 @@ End
     #[test]
     fn wrapped_observations_and_delayed_damage_survive_frame_zero() {
         let mut live = world();
-        live.frame = u32::MAX - 3;
+        live.timing.frame = u32::MAX - 3;
         live.mind_bystanders(&mut Default::default());
-        live.frame += 1;
+        live.timing.frame += 1;
         live.note_charge(ChargeKind::Blast, Vec3::X * 10., 90., 10.);
         let house = live
             .create_object_for_player("Barracks", 0, Vec3::X * 100.)
             .unwrap();
         live.note_fall(house);
-        assert_eq!(live.field_operations.crews.masonry[0].tick, 10);
+        assert_eq!(live.logistics.field_operations.crews.masonry[0].tick, 10);
         live.tick_crews(&mut Default::default()).unwrap();
-        assert_eq!(live.field_operations.crews.masonry.len(), 1);
-        live.frame = 0;
+        assert_eq!(live.logistics.field_operations.crews.masonry.len(), 1);
+        live.timing.frame = 0;
         live.expire_combat_effects(0);
         live.tick_crews(&mut Default::default()).unwrap();
         assert!(!live.dangers_near(glam::Vec2::ZERO).is_empty());
-        assert_eq!(live.gunnery.falls.len(), 1);
+        assert_eq!(live.weapons.gunnery.falls.len(), 1);
         let saved = CrewContinuation::capture(&live);
         saved.validate(0, |_| true).unwrap();
         let mut resumed = world();
         saved.restore(&mut resumed);
         assert_eq!(CrewContinuation::capture(&resumed), saved);
-        resumed.frame = 9;
+        resumed.timing.frame = 9;
         resumed.tick_crews(&mut Default::default()).unwrap();
-        assert_eq!(resumed.field_operations.crews.masonry.len(), 1);
-        resumed.frame = 10;
+        assert_eq!(resumed.logistics.field_operations.crews.masonry.len(), 1);
+        resumed.timing.frame = 10;
         resumed.tick_crews(&mut Default::default()).unwrap();
-        assert!(resumed.field_operations.crews.masonry.is_empty());
+        assert!(resumed.logistics.field_operations.crews.masonry.is_empty());
     }
 
     #[test]
     fn unheard_bursts_and_pending_secondary_explosions_continue_after_a_named_save() {
         let mut live = world();
-        live.frame = 5;
+        live.timing.frame = 5;
         live.note_charge(ChargeKind::Blast, Vec3::X * 10., 90., 10.);
         live.rain_rounds(None, Vec3::X, Vec3::Z * 60., 1.);
-        live.field_operations.crews.stores.push(super::super::Store {
+        live.logistics.field_operations.crews.stores.push(super::super::Store {
             tick: 7,
             at: Vec3::X * 200.,
             power: 1.,
@@ -544,7 +544,7 @@ End
             .unwrap();
         for tick in 6..=8 {
             for w in [&mut live, &mut resumed] {
-                w.frame = tick;
+                w.timing.frame = tick;
                 w.tick_crews(&mut Default::default()).unwrap();
             }
             assert_eq!(
@@ -552,10 +552,10 @@ End
                 CrewContinuation::capture(&resumed)
             );
         }
-        assert!(resumed.field_operations.crews.stores.is_empty());
+        assert!(resumed.logistics.field_operations.crews.stores.is_empty());
         assert!(!resumed.dangers_near(glam::Vec2::ZERO).is_empty());
         let mut bad = CrewContinuation::capture(&resumed);
-        bad.charges[0].tick = resumed.frame + 1;
-        assert!(bad.validate(resumed.frame, |_| true).is_err());
+        bad.charges[0].tick = resumed.timing.frame + 1;
+        assert!(bad.validate(resumed.timing.frame, |_| true).is_err());
     }
 }

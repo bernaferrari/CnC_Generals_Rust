@@ -7,7 +7,7 @@ fn special_power_completion_die_notifies_script() {
     logic.add_player(Player::new(1, Team::USA, "USA", true));
     let mut t = ThingTemplate::new("ScudStormMissile");
     t.set_health(100.0);
-    logic.templates.insert("ScudStormMissile".into(), t);
+    logic.definitions.templates.insert("ScudStormMissile".into(), t);
     let id = logic
         .create_object("ScudStormMissile", Team::USA, glam::Vec3::ZERO)
         .unwrap();
@@ -21,7 +21,7 @@ fn special_power_completion_die_notifies_script() {
         crate::game_logic::host_usa_pilot::HostDeathType::Normal,
     );
     assert!(
-        logic.tactical_powers.special_power_completion_log.notifications >= 1,
+        logic.special_ops.tactical_powers.special_power_completion_log.notifications >= 1,
         "SpecialPowerCompletionDie must notify on body death"
     );
     assert!(
@@ -49,7 +49,7 @@ fn ocl_weapon_spawn_sets_special_power_completion_creator() {
     let mut t = ThingTemplate::new("ScudStormMissile");
     t.set_health(100.0);
     t.add_kind_of(KindOf::Projectile);
-    logic.templates.insert("ScudStormMissile".into(), t);
+    logic.definitions.templates.insert("ScudStormMissile".into(), t);
     let id = logic
         .create_object("ScudStormMissile", Team::USA, glam::Vec3::ZERO)
         .unwrap();
@@ -59,7 +59,7 @@ fn ocl_weapon_spawn_sets_special_power_completion_creator() {
     let data = logic
         .objects
         .get(&id)
-        .and_then(|o| o.death_effects.special_power_completion.clone())
+        .and_then(|o| o.life.death_effects.special_power_completion.clone())
         .expect("completion die residual");
     assert!(data.creator_set);
     assert_eq!(data.creator_id, 77);
@@ -75,7 +75,7 @@ fn power_plant_rods_extend_upgrading_then_upgraded() {
     t.set_health(1000.0);
     t.add_kind_of(KindOf::Structure);
     t.add_kind_of(KindOf::PowerPlant);
-    logic.templates.insert("AmericaPowerPlant".into(), t);
+    logic.definitions.templates.insert("AmericaPowerPlant".into(), t);
     let id = logic
         .create_object("AmericaPowerPlant", Team::USA, glam::Vec3::ZERO)
         .unwrap();
@@ -86,7 +86,7 @@ fn power_plant_rods_extend_upgrading_then_upgraded() {
     assert_ne!(o.model_condition_bits & (1u128 << upgrading), 0);
     assert_eq!(o.model_condition_bits & (1u128 << upgraded), 0);
     // Advance frames past extend time.
-    logic.frame = logic
+    logic.timing.frame = logic
         .objects
         .power_plant_rods(id)
         .expect("extending rods continuation")
@@ -95,7 +95,7 @@ fn power_plant_rods_extend_upgrading_then_upgraded() {
     let o = logic.objects.get(&id).unwrap();
     assert_eq!(o.model_condition_bits & (1u128 << upgrading), 0);
     assert_ne!(o.model_condition_bits & (1u128 << upgraded), 0);
-    assert!(logic.tactical_powers.special_power_completion_log.rods_extend_completes >= 1);
+    assert!(logic.special_ops.tactical_powers.special_power_completion_log.rods_extend_completes >= 1);
 }
 
 #[test]
@@ -105,11 +105,11 @@ fn supply_warehouse_create_seeds_starting_boxes() {
     let mut t = ThingTemplate::new("SupplyWarehouse");
     t.set_health(1000.0);
     t.add_kind_of(KindOf::Harvestable);
-    logic.templates.insert("SupplyWarehouse".into(), t);
+    logic.definitions.templates.insert("SupplyWarehouse".into(), t);
     let id = logic
         .create_object("SupplyWarehouse", Team::Neutral, glam::Vec3::ZERO)
         .unwrap();
-    let supplies = logic.objects.get(&id).unwrap().stored_resources.supplies;
+    let supplies = logic.objects.get(&id).unwrap().work.stored_resources.supplies;
     assert_eq!(supplies, 400 * 75, "StartingBoxes 400 × $75");
     assert!(logic.observations.construction.supply_create_warehouse_registers >= 1);
 }
@@ -124,7 +124,7 @@ fn china_mines_upgrade_places_structure_minefield() {
     t.set_health(1000.0);
     t.add_kind_of(KindOf::Structure);
     // Retail ChinaBarracks footprint (FactionUnit.ini): BOX 36 x 44.
-    t.geometry_info = HostGeometryInfo {
+    t.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Box,
         is_small: false,
         height: 30.0,
@@ -132,7 +132,7 @@ fn china_mines_upgrade_places_structure_minefield() {
         minor_radius: 44.0,
         authored: true,
     };
-    logic.templates.insert("ChinaBarracks".into(), t);
+    logic.definitions.templates.insert("ChinaBarracks".into(), t);
     let id = logic
         .create_object(
             "ChinaBarracks",
@@ -154,7 +154,7 @@ fn china_mines_upgrade_places_structure_minefield() {
     let mines = logic
         .objects
         .registered_values()
-        .filter(|o| o.template_name == "ChinaStandardMine")
+        .filter(|o| o.identity.template_name == "ChinaStandardMine")
         .count();
     assert!(mines >= 10, "mines={mines}");
 }
@@ -185,10 +185,10 @@ fn sub_objects_upgrade_bomb_truck_bio_load() {
     logic.apply_upgrade_to_object(id, "Upgrade_GLABombTruckBioBomb");
     let o = logic.objects.get(&id).unwrap();
     assert!(
-        o.appearance.sub_object_visibility.is_shown("Bombload02"),
+        o.display.appearance.sub_object_visibility.is_shown("Bombload02"),
         "bio bomb must show Bombload02"
     );
-    assert_eq!(logic.upgrade_effects.sub_objects_upgrades.applications, 1);
+    assert_eq!(logic.behavior.upgrade_effects.sub_objects_upgrades.applications, 1);
 }
 
 #[test]
@@ -217,7 +217,7 @@ fn sub_objects_upgrade_helix_bomb_wing() {
             .objects
             .get(&id)
             .unwrap()
-            .appearance.sub_object_visibility
+            .display.appearance.sub_object_visibility
             .is_shown("BombWing")
     );
 }
@@ -253,7 +253,7 @@ fn sub_objects_upgrade_bomb_truck_both_loads() {
             .objects
             .get(&id)
             .unwrap()
-            .appearance.sub_object_visibility
+            .display.appearance.sub_object_visibility
             .is_shown("Bombload04")
     );
 }
@@ -290,7 +290,7 @@ fn replace_object_upgrade_fake_gla_becomes_real() {
         .unwrap();
     logic.set_fixture_object_orientation(id, 0.75);
     let original_transform = logic.objects[&id].get_transform_matrix();
-    let original_team = logic.objects[&id].team_instance_id;
+    let original_team = logic.objects[&id].identity.team_instance_id;
     logic
         .apply_upgrade_to_object_with_effects_checked(
             id,
@@ -306,10 +306,10 @@ fn replace_object_upgrade_fake_gla_becomes_real() {
     let real = logic
         .objects
         .registered_values()
-        .find(|object| object.template_name == "GLABarracks")
+        .find(|object| object.identity.template_name == "GLABarracks")
         .unwrap();
     assert_eq!(real.get_transform_matrix(), original_transform);
-    assert_eq!(real.team_instance_id, original_team);
+    assert_eq!(real.identity.team_instance_id, original_team);
     logic.process_destroy_list();
     assert!(
         logic.objects.get(&id).is_none(),
@@ -319,10 +319,10 @@ fn replace_object_upgrade_fake_gla_becomes_real() {
         logic
             .objects
             .registered_values()
-            .any(|o| o.template_name == "GLABarracks" && o.is_alive()),
+            .any(|o| o.identity.template_name == "GLABarracks" && o.is_alive()),
         "real barracks must spawn"
     );
-    assert!(logic.upgrade_effects.replace_grant_command_upgrades.replace_count >= 1);
+    assert!(logic.behavior.upgrade_effects.replace_grant_command_upgrades.replace_count >= 1);
 }
 
 #[test]
@@ -347,7 +347,7 @@ fn grant_science_upgrade_moab() {
         .unwrap();
     logic.apply_upgrade_to_object(id, "Upgrade_AmericaMOAB");
     let p = logic
-        .players
+        .roster.players
         .values()
         .find(|p| p.team == Team::USA)
         .unwrap();
@@ -409,7 +409,7 @@ fn weapon_set_upgrade_sets_player_upgrade_flag() {
     assert!(!logic.objects.get(&id).unwrap().test_weapon_condition(3));
     logic.apply_upgrade_to_object(id, "Upgrade_AmericaRangerFlashBangGrenade");
     assert!(logic.objects.get(&id).unwrap().test_weapon_condition(3));
-    assert!(logic.upgrade_effects.upgrade_module_log.weapon_set_applications > 0);
+    assert!(logic.behavior.upgrade_effects.upgrade_module_log.weapon_set_applications > 0);
 }
 
 #[test]
@@ -434,7 +434,7 @@ fn armor_upgrade_sets_armor_set_and_chemsuit_decal() {
         .unwrap();
     logic.apply_upgrade_to_object(id, "Upgrade_AmericaChemicalSuits");
     let o = logic.objects.get(&id).unwrap();
-    assert!(o.upgrades.armor_set_player_upgrade);
+    assert!(o.armament.upgrades.armor_set_player_upgrade);
     assert_eq!(
         o.get_terrain_decal_type(),
         crate::game_logic::host_battlemaster::TERRAIN_DECAL_CHEMSUIT,
@@ -450,13 +450,13 @@ fn locomotor_set_upgrade_worker_shoes_speed() {
     let mut t = ThingTemplate::new("GLAInfantryWorker");
     t.set_health(100.0);
     t.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("GLAInfantryWorker".into(), t);
+    logic.definitions.templates.insert("GLAInfantryWorker".into(), t);
     let id = logic
         .create_object("GLAInfantryWorker", Team::GLA, glam::Vec3::ZERO)
         .unwrap();
     logic.apply_upgrade_to_object(id, "Upgrade_GLAWorkerShoes");
     let o = logic.objects.get(&id).unwrap();
-    assert!(o.upgrades.locomotor_upgrade);
+    assert!(o.armament.upgrades.locomotor_upgrade);
     assert!(
         o.movement.max_speed >= 30.0,
         "WorkerShoes speed residual, got {}",
@@ -473,12 +473,12 @@ fn cost_modifier_upgrade_name_alone_does_not_change_vehicle_cost() {
     let mut b = ThingTemplate::new("CostPad");
     b.set_health(500.0);
     b.add_kind_of(KindOf::Structure);
-    logic.templates.insert("CostPad".into(), b);
+    logic.definitions.templates.insert("CostPad".into(), b);
     let mut tank_t = ThingTemplate::new("TestTank");
     tank_t.set_health(200.0);
     tank_t.add_kind_of(KindOf::Vehicle);
-    tank_t.build_cost.supplies = 1000;
-    logic.templates.insert("TestTank".into(), tank_t);
+    tank_t.construction.build_cost.supplies = 1000;
+    logic.definitions.templates.insert("TestTank".into(), tank_t);
 
     let pad = logic
         .create_object("CostPad", Team::USA, glam::Vec3::ZERO)
@@ -514,9 +514,9 @@ fn weapon_bonus_upgrade_sets_player_upgrade_condition() {
     let id = logic
         .create_object_for_player("GLATankScorpion", 2, glam::Vec3::ZERO)
         .unwrap();
-    assert!(!logic.objects.get(&id).unwrap().upgrades.weapon_bonus_player_upgrade);
+    assert!(!logic.objects.get(&id).unwrap().armament.upgrades.weapon_bonus_player_upgrade);
     logic.apply_upgrade_to_object(id, "Upgrade_GLAAPRockets");
-    assert!(logic.objects.get(&id).unwrap().upgrades.weapon_bonus_player_upgrade);
+    assert!(logic.objects.get(&id).unwrap().armament.upgrades.weapon_bonus_player_upgrade);
 }
 
 #[test]
@@ -528,7 +528,7 @@ fn inactive_special_ability_update_preserves_other_module_packing_flag() {
     let mut template = ThingTemplate::new("OrdinaryPackingUnit");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("OrdinaryPackingUnit".into(), template);
     let id = logic
         .create_object("OrdinaryPackingUnit", Team::USA, Vec3::ZERO)
@@ -536,7 +536,7 @@ fn inactive_special_ability_update_preserves_other_module_packing_flag() {
     let packing = 1u128 << packing_model_bit();
     logic.objects.get_mut(&id).unwrap().model_condition_bits |= packing;
     assert!(logic.hero_abilities().ability_channel(id).is_none());
-    assert!(!logic.tactical_powers.pending_special_abilities.contains_key(&id));
+    assert!(!logic.special_ops.tactical_powers.pending_special_abilities.contains_key(&id));
 
     let _ = logic.update_support_states(&[id], 1.0 / 30.0);
 
@@ -559,14 +559,14 @@ fn active_special_ability_channel_still_cancels_on_replacement_order() {
     let mut template = ThingTemplate::new("ActiveSpecialAbilityUnit");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ActiveSpecialAbilityUnit".into(), template);
     let id = logic
         .create_object("ActiveSpecialAbilityUnit", Team::China, Vec3::ZERO)
         .expect("active unit");
     let unpacking = 1u128 << unpacking_model_bit();
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let object = logic.objects.get_mut(&id).unwrap();
         object.model_condition_bits |= unpacking;
         object.set_ai_state(
@@ -648,7 +648,7 @@ fn emp_mines_wait_for_a_generated_field_and_replace_its_recorded_mines_after_loa
     assert!(world.host_object(barracks).unwrap().has_object_upgrade_complete(EMP));
     assert!(world.objects.generated_minefield(barracks).is_none());
     assert!(
-        world.objects.registered_values().all(|object| object.mine_data.is_none()),
+        world.objects.registered_values().all(|object| object.effects.mine_data.is_none()),
         "EMP Mines can only replace a generated field",
     );
 
@@ -656,7 +656,7 @@ fn emp_mines_wait_for_a_generated_field_and_replace_its_recorded_mines_after_loa
     let initial = world.objects.generated_minefield(barracks).unwrap().clone();
     assert!(!initial.upgraded && !initial.mines.is_empty());
     assert!(initial.mines.iter().all(|id| {
-        world.host_object(*id).is_some_and(|object| object.template_name == "ChinaStandardMine")
+        world.host_object(*id).is_some_and(|object| object.identity.template_name == "ChinaStandardMine")
     }));
     let unrelated = world.place_land_mine_named(
         "ChinaStandardMine",
@@ -679,7 +679,7 @@ fn emp_mines_wait_for_a_generated_field_and_replace_its_recorded_mines_after_loa
     assert!(replacement.upgraded && !replacement.mines.is_empty());
     assert!(initial.mines.iter().all(|id| restored.host_object(*id).is_none_or(|object| !object.is_alive())));
     assert!(replacement.mines.iter().all(|id| {
-        restored.host_object(*id).is_some_and(|object| object.template_name == "ChinaEMPMine")
+        restored.host_object(*id).is_some_and(|object| object.identity.template_name == "ChinaEMPMine")
     }));
     assert!(restored.host_object(unrelated).unwrap().is_alive());
 
@@ -711,11 +711,11 @@ fn emp_mines_upgrade_destroys_old_mines_via_destroy_object_mid_update() {
     logic.add_player(owner);
     let mut marker = ThingTemplate::new(DIE_MARKER);
     marker.set_health(10.0);
-    logic.templates.insert(DIE_MARKER.into(), marker);
+    logic.definitions.templates.insert(DIE_MARKER.into(), marker);
     let mut t = ThingTemplate::new("ChinaBarracks");
     t.set_health(1000.0);
     t.add_kind_of(KindOf::Structure);
-    t.geometry_info = crate::game_logic::HostGeometryInfo {
+    t.geometry.geometry_info = crate::game_logic::HostGeometryInfo {
         geom_type: crate::game_logic::HostGeometryType::Box,
         is_small: false,
         height: 30.0,
@@ -723,7 +723,7 @@ fn emp_mines_upgrade_destroys_old_mines_via_destroy_object_mid_update() {
         minor_radius: 44.0,
         authored: true,
     };
-    logic.templates.insert("ChinaBarracks".into(), t);
+    logic.definitions.templates.insert("ChinaBarracks".into(), t);
     let producer = logic
         .create_object_for_player(
             "ChinaBarracks",
@@ -735,14 +735,14 @@ fn emp_mines_upgrade_destroys_old_mines_via_destroy_object_mid_update() {
     let old: Vec<ObjectId> = logic
         .objects
         .registered()
-        .filter(|(_, o)| o.template_name == "ChinaStandardMine")
+        .filter(|(_, o)| o.identity.template_name == "ChinaStandardMine")
         .map(|(id, _)| *id)
         .collect();
     assert!(!old.is_empty(), "standard mines placed first");
     // A Die module on each old mine: onDie (kill) would spawn the marker;
     // destroyObject must not run Die modules.
     for id in &old {
-        logic.objects.get_mut(id).unwrap().demise.create_object_die =
+        logic.objects.get_mut(id).unwrap().life.demise.create_object_die =
             Some(Box::new(HostCreateObjectDieData {
                 ocl_name: "OCL_OldMineDieMarker".into(),
                 spawn_templates: vec![DIE_MARKER.into()],
@@ -753,14 +753,14 @@ fn emp_mines_upgrade_destroys_old_mines_via_destroy_object_mid_update() {
 
     let mut building = BuildingData::new(BuildingType::Barracks);
     assert!(building.add_upgrade_to_queue(EMP.into(), 0.0, Resources::default()));
-    logic.host_object_mut(producer).unwrap().building_data = Some(Box::new(building));
+    logic.host_object_mut(producer).unwrap().work.building_data = Some(Box::new(building));
     logic.update();
 
     assert!(
         logic
             .host_object(producer)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue
@@ -770,7 +770,7 @@ fn emp_mines_upgrade_destroys_old_mines_via_destroy_object_mid_update() {
     let markers = logic
         .objects
         .registered_values()
-        .filter(|o| o.template_name == DIE_MARKER)
+        .filter(|o| o.identity.template_name == DIE_MARKER)
         .count();
     assert_eq!(
         markers, 0,
@@ -786,7 +786,7 @@ fn emp_mines_upgrade_destroys_old_mines_via_destroy_object_mid_update() {
         logic
             .objects
             .registered_values()
-            .any(|o| o.template_name == "ChinaEMPMine" && !o.status.destroyed),
+            .any(|o| o.identity.template_name == "ChinaEMPMine" && !o.status.destroyed),
         "replacement EMP mines placed"
     );
 }

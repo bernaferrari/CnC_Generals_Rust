@@ -82,7 +82,7 @@ End"
     let (mut owner, source) = fixture("INFANTRY", "Canopy");
     let (mut peer, peer_source) = fixture("VEHICLE", "Canopy");
     assert_eq!(source, peer_source);
-    let random = SessionRandom::from_state(owner.logic_random.snapshot());
+    let random = SessionRandom::from_state(owner.timing.logic_random.snapshot());
     let list = owner.object_creation_list_definition(OCL).unwrap();
     let ObjectCreationNugget::Generic(nugget) = &list.nuggets()[0] else {
         panic!("expected a generic OCL nugget");
@@ -103,18 +103,18 @@ End"
     let [(chute, _), (attached, _), (overflow, _)] = result.created.as_slice() else {
         panic!("C++ creates the container first, then both candidate riders");
     };
-    assert_eq!(owner.objects[chute].template_name, "Canopy");
-    assert_eq!(owner.objects[attached].contained_by, Some(*chute));
+    assert_eq!(owner.objects[chute].identity.template_name, "Canopy");
+    assert_eq!(owner.objects[attached].transit.contained_by, Some(*chute));
     assert!(owner.objects[attached].is_held_disabled());
     assert_eq!(owner.objects[chute].contained_units(), vec![*attached]);
-    assert_eq!(owner.objects[overflow].contained_by, None);
+    assert_eq!(owner.objects[overflow].transit.contained_by, None);
     assert!(!owner.objects[overflow].is_held_disabled());
     for id in [chute, attached, overflow] {
         let object = &owner.objects[id];
-        assert_eq!(object.producer_id, Some(source));
+        assert_eq!(object.work.producer_id, Some(source));
         assert_eq!(object.owner_player_id, Some(1));
         assert_eq!(object.get_position(), origin + Vec3::new(1.0, 3.0, 2.0));
-        assert_eq!(object.collision.collision_interaction.ignore_collisions_with, Some(source));
+        assert_eq!(object.motion.collision.collision_interaction.ignore_collisions_with, Some(source));
     }
     for id in [attached, overflow, chute] {
         if id != chute {
@@ -122,18 +122,18 @@ End"
         }
         let (force, _) = nugget.draw_flight(|min, max| random.next_real(min, max));
         let object = &owner.objects[id];
-        let actual = object.physics.pending_velocity_change * object.physics_get_mass()
+        let actual = object.motion.physics.pending_velocity_change * object.physics_get_mass()
             / generals_sim::time::LOGIC_FRAMES_PER_SECOND;
         assert!(actual.abs_diff_eq(Vec3::new(force.x, force.z, force.y), 1.0e-5));
     }
-    assert_eq!(owner.logic_random.snapshot(), random.snapshot());
+    assert_eq!(owner.timing.logic_random.snapshot(), random.snapshot());
 
     assert!(!peer.objects.contains_key(chute));
     let peer_result = execute(&mut peer, peer_source);
     assert!(peer_result.error.is_none(), "{:?}", peer_result.error);
     assert_eq!(peer_result.created.len(), 3);
     for (id, _) in peer_result.created {
-        assert_eq!(peer.objects[&id].contained_by, None);
+        assert_eq!(peer.objects[&id].transit.contained_by, None);
         assert!(peer.objects[&id].contained_units().is_empty());
     }
 
@@ -142,8 +142,8 @@ End"
     assert!(result.error.is_none(), "{:?}", result.error);
     assert_eq!(result.created.len(), 2);
     for (id, _) in result.created {
-        assert_eq!(missing.objects[&id].template_name, "Rider");
-        assert_eq!(missing.objects[&id].contained_by, None);
+        assert_eq!(missing.objects[&id].identity.template_name, "Rider");
+        assert_eq!(missing.objects[&id].transit.contained_by, None);
     }
 }
 
@@ -160,7 +160,7 @@ fn receiving_ocl_requires_an_active_controlling_player_before_drawing_randomness
         let mut world = GameLogic::new();
         for name in ["Source", "Gated", "Ungated"] {
             world
-                .templates
+                .definitions.templates
                 .insert(name.into(), ThingTemplate::new(name));
         }
         world
@@ -204,7 +204,7 @@ End"
         (world, source)
     };
     let verify = |world: &mut GameLogic, source, expected_names: &[&str], expected_owner| {
-        let expected_random = SessionRandom::from_state(world.logic_random.snapshot());
+        let expected_random = SessionRandom::from_state(world.timing.logic_random.snapshot());
         for _ in expected_names {
             expected_random.next_int(0, 0);
         }
@@ -221,13 +221,13 @@ End"
             .iter()
             .map(|(id, _)| {
                 let child = &world.objects[id];
-                assert_eq!(child.producer_id, Some(source));
+                assert_eq!(child.work.producer_id, Some(source));
                 assert_eq!(child.owner_player_id, expected_owner);
-                child.template_name.as_str()
+                child.identity.template_name.as_str()
             })
             .collect();
         assert_eq!(names, expected_names);
-        assert_eq!(world.logic_random.snapshot(), expected_random.snapshot());
+        assert_eq!(world.timing.logic_random.snapshot(), expected_random.snapshot());
     };
 
     let (mut active, source) = fixture(Some((true, false)));
@@ -264,7 +264,7 @@ fn fire_ocl_never_uses_a_foreign_list_or_foreign_object_template() {
     for world in [&mut first, &mut peer] {
         for name in ["SameSource", "OwnedChild", "ForeignChild"] {
             world
-                .templates
+                .definitions.templates
                 .insert(name.into(), ThingTemplate::new(name));
         }
     }
@@ -291,8 +291,8 @@ fn fire_ocl_never_uses_a_foreign_list_or_foreign_object_template() {
     assert!(execute(&mut first, first_id).is_empty());
     let children = execute(&mut peer, peer_id);
     assert_eq!(children.len(), 1);
-    assert_eq!(peer.objects[&children[0]].template_name, "OwnedChild");
-    peer.templates.remove("OwnedChild");
+    assert_eq!(peer.objects[&children[0]].identity.template_name, "OwnedChild");
+    peer.definitions.templates.remove("OwnedChild");
     assert!(execute(&mut peer, peer_id).is_empty());
 }
 #[test]
@@ -306,7 +306,7 @@ fn receiving_ocl_effects_follow_overlays_and_world_reset() {
     right.admit_ocl_application_sources(&[text("RightBase")]).unwrap();
     for world in [&mut left, &mut right] {
         for name in ["Source", "LeftBase", "LeftMap", "LeftSolo", "RightBase"] {
-            world.templates.insert(name.into(), ThingTemplate::new(name));
+            world.definitions.templates.insert(name.into(), ThingTemplate::new(name));
         }
     }
     let source = left.create_object("Source", Team::USA, Vec3::ZERO).unwrap();
@@ -319,7 +319,7 @@ fn receiving_ocl_effects_follow_overlays_and_world_reset() {
             0.0, Vec3::ZERO, Vec3::ZERO,
         ).unwrap();
         assert_eq!(ids.len(), 1);
-        world.objects[&ids[0]].template_name.clone()
+        world.objects[&ids[0]].identity.template_name.clone()
     };
     assert_eq!(execute(&mut left, source), "LeftSolo");
     assert_eq!(execute(&mut right, peer_source), "RightBase");
@@ -346,13 +346,13 @@ fn retail_fire_field_ocl_creates_the_authored_object_for_the_source_team() {
     logic
         .apply_receiving_ocl_overrides(&[text.to_owned()])
         .expect("retail ObjectCreationList.ini must parse");
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "__OclBridgeSource".into(),
         ThingTemplate::new("__OclBridgeSource"),
     );
     // The test supplies the exact existing Object identity; production
     // obtains it from the parsed asset definition before creating it.
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "FireFieldSmall".into(),
         ThingTemplate::new("FireFieldSmall"),
     );
@@ -372,9 +372,9 @@ fn retail_fire_field_ocl_creates_the_authored_object_for_the_source_team() {
 
     assert_eq!(created.len(), 1);
     let field = logic.objects.get(&created[0]).expect("created field");
-    assert_eq!(field.template_name, "FireFieldSmall");
+    assert_eq!(field.identity.template_name, "FireFieldSmall");
     assert_eq!(field.team, Team::China);
-    assert_eq!(field.producer_id, Some(source));
+    assert_eq!(field.work.producer_id, Some(source));
     assert_eq!(field.get_position(), Vec3::new(10.0, 3.0, 20.0));
 }
 
@@ -400,11 +400,11 @@ End
     logic
         .apply_receiving_ocl_overrides(&[ini.to_owned()])
         .expect("mixed OCL must parse");
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "__OclBridgeSource".into(),
         ThingTemplate::new("__OclBridgeSource"),
     );
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "FireFieldSmall".into(),
         ThingTemplate::new("FireFieldSmall"),
     );
@@ -424,7 +424,7 @@ End
 
     assert_eq!(created.len(), 1);
     let field = logic.objects.get(&created[0]).expect("created field");
-    assert_eq!(field.template_name, "FireFieldSmall");
+    assert_eq!(field.identity.template_name, "FireFieldSmall");
     assert_eq!(field.team, Team::China);
 }
 
@@ -448,11 +448,11 @@ End
     logic.add_player(Player::new(7, Team::China, "ChinaB", false));
     assert_eq!(logic.unique_player_id_for_team(Team::China), None);
 
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "__OclOwnerSource".into(),
         ThingTemplate::new("__OclOwnerSource"),
     );
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "FireFieldSmall".into(),
         ThingTemplate::new("FireFieldSmall"),
     );
@@ -476,10 +476,10 @@ End
 
     assert_eq!(created.len(), 1);
     let field = logic.objects.get(&created[0]).expect("created field");
-    assert_eq!(field.template_name, "FireFieldSmall");
+    assert_eq!(field.identity.template_name, "FireFieldSmall");
     assert_eq!(field.team, Team::China);
     assert_eq!(field.owner_player_id, Some(7));
-    assert_eq!(field.producer_id, Some(source));
+    assert_eq!(field.work.producer_id, Some(source));
 }
 
 /// C++ ObjectCreationList.cpp:996-1005 — inherit only if isTrainable
@@ -507,13 +507,13 @@ End
         .apply_receiving_ocl_overrides(&[ini.to_owned()])
         .expect("inherit OCL must parse");
     let mut source_tpl = ThingTemplate::new("__OclVetSource");
-    source_tpl.is_trainable = true;
-    logic.templates.insert("__OclVetSource".into(), source_tpl);
+    source_tpl.veterancy.is_trainable = true;
+    logic.definitions.templates.insert("__OclVetSource".into(), source_tpl);
 
     let mut pilot = ThingTemplate::new("OclEjectedPilot");
-    pilot.is_trainable = true;
-    logic.templates.insert("OclEjectedPilot".into(), pilot);
-    logic.templates.insert(
+    pilot.veterancy.is_trainable = true;
+    logic.definitions.templates.insert("OclEjectedPilot".into(), pilot);
+    logic.definitions.templates.insert(
         "FireFieldSmall".into(),
         ThingTemplate::new("FireFieldSmall"),
     );
@@ -523,7 +523,7 @@ End
         .expect("source");
     logic
         .with_object_veterancy_feedback(source, |src, audio, feedback| {
-            src.name = "PilotOne".into();
+            src.identity.name = "PilotOne".into();
             src.set_min_veterancy_level(VeterancyLevel::Elite, audio, feedback);
         })
         .expect("actual OCL source owner");
@@ -545,10 +545,10 @@ End
     assert_eq!(created.len(), 1);
     let pilot_id = created[0];
     let spawned = logic.objects.get(&pilot_id).expect("pilot");
-    assert_eq!(spawned.experience.level, VeterancyLevel::Elite);
-    assert_eq!(spawned.name, "PilotOne");
+    assert_eq!(spawned.veterancy.experience.level, VeterancyLevel::Elite);
+    assert_eq!(spawned.identity.name, "PilotOne");
     assert_eq!(
-        logic.objects.get(&source).map(|o| o.name.as_str()),
+        logic.objects.get(&source).map(|o| o.identity.name.as_str()),
         Some("PilotOne"),
         "CPP transferObjectName preserves the donor's field"
     );
@@ -562,7 +562,7 @@ End
         .expect("field source");
     logic
         .with_object_veterancy_feedback(field_src, |src, audio, feedback| {
-            src.name = "FieldSrc".into();
+            src.identity.name = "FieldSrc".into();
             src.set_min_veterancy_level(VeterancyLevel::Elite, audio, feedback);
         })
         .expect("actual OCL source owner");
@@ -578,10 +578,10 @@ End
     assert_eq!(created_field.len(), 1);
     let field = logic.objects.get(&created_field[0]).expect("field");
     assert!(!field.is_trainable());
-    assert_eq!(field.experience.level, VeterancyLevel::Rookie);
-    assert!(field.name.is_empty());
+    assert_eq!(field.veterancy.experience.level, VeterancyLevel::Rookie);
+    assert!(field.identity.name.is_empty());
     assert_eq!(
-        logic.objects.get(&field_src).map(|o| o.name.as_str()),
+        logic.objects.get(&field_src).map(|o| o.identity.name.as_str()),
         Some("FieldSrc")
     );
 }
@@ -607,15 +607,15 @@ End
         .apply_receiving_ocl_overrides(&[ini.to_owned()])
         .expect("inherit OCL must parse");
     let mut source_tpl = ThingTemplate::new("__Hq60Source");
-    source_tpl.is_trainable = true;
-    logic.templates.insert("__Hq60Source".into(), source_tpl);
+    source_tpl.veterancy.is_trainable = true;
+    logic.definitions.templates.insert("__Hq60Source".into(), source_tpl);
     let mut spawned_tpl = ThingTemplate::new("Hq60Spawned");
-    spawned_tpl.is_trainable = true;
-    spawned_tpl.veterancy_gain_creates = vec![crate::game_logic::VeterancyGainCreateMetadata {
+    spawned_tpl.veterancy.is_trainable = true;
+    spawned_tpl.upgrades.veterancy_gain_creates = vec![crate::game_logic::VeterancyGainCreateMetadata {
         starting_level: VeterancyLevel::Elite,
         science_required: None,
     }];
-    logic.templates.insert("Hq60Spawned".into(), spawned_tpl);
+    logic.definitions.templates.insert("Hq60Spawned".into(), spawned_tpl);
     let source = logic
         .create_object("__Hq60Source", Team::USA, Vec3::new(2.0, 0.0, 4.0))
         .expect("source");
@@ -626,7 +626,7 @@ End
         .create_object_for_player("Hq60Spawned", 0, Vec3::new(20.0, 0.0, 4.0))
         .expect("baseline");
     assert_eq!(
-        logic.objects.get(&baseline).unwrap().experience.level,
+        logic.objects.get(&baseline).unwrap().veterancy.experience.level,
         VeterancyLevel::Elite,
         "fixture: receiving create seeds Elite before OCL inherit"
     );
@@ -646,7 +646,7 @@ End
         ).unwrap();
         assert_eq!(created.len(), 1);
         assert_eq!(
-            logic.objects.get(&created[0]).unwrap().experience.level,
+            logic.objects.get(&created[0]).unwrap().veterancy.experience.level,
             source_rank,
             "C++ setVeterancyLevel is exact: source {source_rank:?} replaces created Elite"
         );
@@ -664,15 +664,15 @@ fn overlord_gattling_independent_acquire_not_stacked_primary() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(1100.0);
-    overlord.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
-    overlord.contain_module.is_overlord_contain = true;
-    overlord.contain_module.slots = Some(1);
-    overlord.contain_module.passengers_allowed_to_fire = true;
+    overlord.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
+    overlord.transport.contain_module.is_overlord_contain = true;
+    overlord.transport.contain_module.slots = Some(1);
+    overlord.transport.contain_module.passengers_allowed_to_fire = true;
     let mut turret = ThingTemplate::new("AuthoredPortableGun");
     turret.add_kind_of(KindOf::PortableStructure).set_health(100.0);
-    logic.templates.insert(turret.name.clone(), turret);
+    logic.definitions.templates.insert(turret.name.clone(), turret);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaTankOverlord".to_string(), overlord);
     let mut enemy = ThingTemplate::new("UsaRanger");
     enemy
@@ -680,7 +680,7 @@ fn overlord_gattling_independent_acquire_not_stacked_primary() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(200.0);
-    logic.templates.insert("UsaRanger".to_string(), enemy);
+    logic.definitions.templates.insert("UsaRanger".to_string(), enemy);
 
     let tank = logic
         .create_object("ChinaTankOverlord", Team::China, Vec3::new(0.0, 0.0, 0.0))
@@ -689,7 +689,7 @@ fn overlord_gattling_independent_acquire_not_stacked_primary() {
         .create_object("AuthoredPortableGun", Team::China, Vec3::ZERO)
         .expect("portable gun");
     logic.attach_overlord_portable_occupant(tank, turret);
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let o = logic.host_object_mut(turret).unwrap();
         o.set_ai_state(AIState::Idle, frame, &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
@@ -708,7 +708,7 @@ fn overlord_gattling_independent_acquire_not_stacked_primary() {
     let victim = logic
         .create_object("UsaRanger", Team::USA, Vec3::new(20.0, 0.0, 0.0))
         .expect("victim");
-    let hp_before = logic.host_object(victim).unwrap().health.current;
+    let hp_before = logic.host_object(victim).unwrap().active_body_ledger.health.current;
     logic.set_current_frame(30);
     logic
         .try_transport_passenger_fire_with_effects(
@@ -716,14 +716,14 @@ fn overlord_gattling_independent_acquire_not_stacked_primary() {
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
         .expect("transport passenger fire");
-    let hp_after = logic.host_object(victim).unwrap().health.current;
+    let hp_after = logic.host_object(victim).unwrap().active_body_ledger.health.current;
     let dealt = hp_before - hp_after;
     assert!(
         (dealt - crate::game_logic::host_overlord_addons::OVERLORD_GATTLING_GROUND_DAMAGE).abs()
             < 0.2,
         "independent gattling deals 10 not stacked primary+10, dealt={dealt}"
     );
-    assert!(logic.host_object(tank).unwrap().target.is_none());
+    assert!(logic.host_object(tank).unwrap().targeting.target.is_none());
 }
 
 #[test]
@@ -742,13 +742,13 @@ End
     logic
         .apply_receiving_ocl_overrides(&[ini.to_owned()])
         .expect("fade OCL must parse");
-    logic.frame = 40;
-    logic.templates.insert(
+    logic.timing.frame = 40;
+    logic.definitions.templates.insert(
         "__OclBridgeSource".into(),
         ThingTemplate::new("__OclBridgeSource"),
     );
     logic
-        .templates
+        .definitions.templates
         .insert("FadeDebris".into(), ThingTemplate::new("FadeDebris"));
     let source = logic
         .create_object("__OclBridgeSource", Team::USA, Vec3::new(1.0, 0.0, 1.0))
@@ -766,13 +766,13 @@ End
     assert_eq!(created.len(), 1);
     let debris = logic.objects.get(&created[0]).expect("faded debris");
     assert_eq!(
-        debris.appearance.drawable_fade_mode,
+        debris.display.appearance.drawable_fade_mode,
         crate::game_logic::DRAWABLE_FADE_IN
     );
-    assert_eq!(debris.appearance.drawable_fade_start_frame, 40);
-    assert!(debris.appearance.drawable_fade_frames > 0);
+    assert_eq!(debris.display.appearance.drawable_fade_start_frame, 40);
+    assert!(debris.display.appearance.drawable_fade_frames > 0);
     assert!((debris.drawable_fade_opacity(40) - 0.0).abs() < 1e-5);
-    assert!(debris.drawable_fade_opacity(40 + debris.appearance.drawable_fade_frames) > 0.99);
+    assert!(debris.drawable_fade_opacity(40 + debris.display.appearance.drawable_fade_frames) > 0.99);
 }
 
 /// C++ ObjectCreationUpgrade -> OCL CreateObject
@@ -812,11 +812,11 @@ fn overlord_contain_gattling_ocl_case(host_name: &str) {
         &format!("Upgrade {UPGRADE_OVERLORD_GATTLING}\nType = OBJECT\nEnd\n"),
         |ini| {
             ini.read_line()?;
-            logic.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
+            logic.definitions.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
         },
     )
     .expect("object upgrade definition should admit");
-    logic.players.insert(
+    logic.roster.players.insert(
         1,
         crate::game_logic::Player::new(1, Team::China, "Owner", true),
     );
@@ -828,8 +828,8 @@ fn overlord_contain_gattling_ocl_case(host_name: &str) {
     let all: Vec<_> = logic
         .host_objects()
         .registered_values()
-        .filter(|object| object.template_name == OVERLORD_PAYLOAD_GATTLING)
-        .map(|object| (object.id, object.status.destroyed, object.contained_by))
+        .filter(|object| object.identity.template_name == OVERLORD_PAYLOAD_GATTLING)
+        .map(|object| (object.id, object.status.destroyed, object.transit.contained_by))
         .collect();
     assert_eq!(
         all.len(),
@@ -843,7 +843,7 @@ fn overlord_contain_gattling_ocl_case(host_name: &str) {
         logic
             .host_object(overlord)
             .unwrap()
-            .passengers.overlord_portable_occupant,
+            .transit.passengers.overlord_portable_occupant,
         Some(payload)
     );
 }
@@ -873,20 +873,20 @@ fn authored_helix_creation_uses_payload_and_weapon_not_carrier_name() {
     let carrier = world.create_object_for_player("CustomAirCarrier", 1, Vec3::ZERO).unwrap();
     let decoy = world.create_object_for_player("ChinaVehicleHelix", 1, Vec3::ZERO).unwrap();
     let host = world.host_object(carrier).unwrap();
-    assert!(host.passengers.is_helix_transport);
+    assert!(host.transit.passengers.is_helix_transport);
     assert_eq!(host.authored_weapon_name_for_slot(0), Some("HelixMinigunWeapon"));
-    let payload = host.passengers.overlord_portable_occupant.expect("authored initial rider");
-    assert_eq!(world.host_object(payload).unwrap().contained_by, Some(carrier));
-    assert!(!world.host_object(carrier).unwrap().occupants.contains(&payload));
+    let payload = host.transit.passengers.overlord_portable_occupant.expect("authored initial rider");
+    assert_eq!(world.host_object(payload).unwrap().transit.contained_by, Some(carrier));
+    assert!(!world.host_object(carrier).unwrap().transit.occupants.contains(&payload));
     assert!(!world.host_object(payload).unwrap().is_held_disabled());
-    assert_eq!(world.host_object(carrier).unwrap().occupants.len(), 2);
-    let passenger = world.host_object(carrier).unwrap().occupants.iter().copied()
+    assert_eq!(world.host_object(carrier).unwrap().transit.occupants.len(), 2);
+    let passenger = world.host_object(carrier).unwrap().transit.occupants.iter().copied()
         .find(|&id| id != payload).expect("second authored payload");
-    assert_eq!(world.host_object(passenger).unwrap().contained_by, Some(carrier));
+    assert_eq!(world.host_object(passenger).unwrap().transit.contained_by, Some(carrier));
     assert!(world.host_object(passenger).unwrap().is_held_disabled());
     let named = world.host_object(decoy).unwrap();
-    assert!(!named.passengers.is_helix_transport);
-    assert!(named.passengers.overlord_portable_occupant.is_none());
+    assert!(!named.transit.passengers.is_helix_transport);
+    assert!(named.transit.passengers.overlord_portable_occupant.is_none());
     assert_eq!(named.authored_weapon_name_for_slot(0), None);
     let expected_passengers = host.contained_units();
     let mut receiver = session();
@@ -894,7 +894,7 @@ fn authored_helix_creation_uses_payload_and_weapon_not_carrier_name() {
         .create_object_for_player("CustomAirCarrier", 1, Vec3::X)
         .unwrap();
     assert_eq!(peer_carrier, carrier);
-    receiver.host_object_mut(carrier).unwrap().occupants.reverse();
+    receiver.host_object_mut(carrier).unwrap().transit.occupants.reverse();
 
     let builder = SnapshotBuilder::new();
     let archive = builder.create_world_snapshot(&world).unwrap().to_bytes().unwrap();
@@ -929,19 +929,19 @@ fn authored_helix_creation_uses_payload_and_weapon_not_carrier_name() {
 
     let restored = receiver.host_object(carrier).unwrap();
     assert_eq!(restored.contained_units(), expected_passengers);
-    assert_eq!(restored.passengers.overlord_portable_occupant, Some(payload));
-    assert_eq!(receiver.host_object(payload).unwrap().contained_by, Some(carrier));
+    assert_eq!(restored.transit.passengers.overlord_portable_occupant, Some(payload));
+    assert_eq!(receiver.host_object(payload).unwrap().transit.contained_by, Some(carrier));
     assert!(!receiver.host_object(payload).unwrap().is_held_disabled());
     for traveler in expected_passengers {
-        assert_eq!(receiver.host_object(traveler).unwrap().contained_by, Some(carrier));
+        assert_eq!(receiver.host_object(traveler).unwrap().transit.contained_by, Some(carrier));
     }
-    assert_eq!(world.host_object(passenger).unwrap().contained_by, Some(carrier));
+    assert_eq!(world.host_object(passenger).unwrap().transit.contained_by, Some(carrier));
     let saved = SnapshotBuilder::new().create_world_snapshot(&world).unwrap();
-    world.host_object_mut(carrier).unwrap().passengers.overlord_portable_occupant = None;
-    world.host_object_mut(payload).unwrap().contained_by = None;
+    world.host_object_mut(carrier).unwrap().transit.passengers.overlord_portable_occupant = None;
+    world.host_object_mut(payload).unwrap().transit.contained_by = None;
     apply_world_lifecycle(&saved, &mut world).unwrap();
-    assert_eq!(world.host_object(carrier).unwrap().passengers.overlord_portable_occupant, Some(payload));
-    assert_eq!(world.host_object(payload).unwrap().contained_by, Some(carrier));
+    assert_eq!(world.host_object(carrier).unwrap().transit.passengers.overlord_portable_occupant, Some(payload));
+    assert_eq!(world.host_object(payload).unwrap().transit.contained_by, Some(carrier));
 }
 
 #[test]
@@ -962,19 +962,19 @@ fn authored_overlord_initial_payload_redirects_after_bunker_is_installed() {
     world.add_player(crate::game_logic::Player::new(1, Team::China, "Owner", true));
     let host = world.create_object_for_player("CustomGroundCarrier", 1, Vec3::ZERO).unwrap();
     let named = world.create_object_for_player("ChinaTankOverlord", 1, Vec3::ZERO).unwrap();
-    let bunker = world.host_object(host).unwrap().passengers.overlord_portable_occupant.unwrap();
+    let bunker = world.host_object(host).unwrap().transit.passengers.overlord_portable_occupant.unwrap();
     let passenger = world.host_object(bunker).unwrap().contained_units()[0];
     assert_eq!(world.host_object(host).unwrap().contained_units(), vec![bunker]);
-    assert_eq!(world.host_object(passenger).unwrap().contained_by, Some(bunker));
+    assert_eq!(world.host_object(passenger).unwrap().transit.contained_by, Some(bunker));
     assert!(world.host_object(passenger).unwrap().is_held_disabled());
-    assert!(world.host_object(named).unwrap().occupants.is_empty());
+    assert!(world.host_object(named).unwrap().transit.occupants.is_empty());
     let builder = SnapshotBuilder::new();
     let bytes = builder.create_world_snapshot(&world).unwrap().to_bytes().unwrap();
-    world.host_object_mut(bunker).unwrap().occupants.clear();
-    world.host_object_mut(passenger).unwrap().contained_by = None;
+    world.host_object_mut(bunker).unwrap().transit.occupants.clear();
+    world.host_object_mut(passenger).unwrap().transit.contained_by = None;
     let saved = WorldSnapshot::from_bytes(&bytes).unwrap();
     builder.restore_from_snapshot(&saved, &mut world).unwrap();
-    assert_eq!(world.host_object(passenger).unwrap().contained_by, Some(bunker));
+    assert_eq!(world.host_object(passenger).unwrap().transit.contained_by, Some(bunker));
     assert_eq!(world.host_object(bunker).unwrap().contained_units(), vec![passenger]);
 }
 
@@ -1026,7 +1026,7 @@ End
         .map(|value| value.parse().unwrap())
         .collect();
     assert_eq!(observed, original);
-    assert_eq!(world.objects[child].producer_id, Some(id));
+    assert_eq!(world.objects[child].work.producer_id, Some(id));
     assert_eq!(peer.objects[&peer_id].get_position(), source_pos);
     assert!(!peer.objects.contains_key(child));
 }
@@ -1077,7 +1077,7 @@ Object RaisedWall\n KindOf = STRUCTURE WALK_ON_TOP_OF_WALL\n Geometry = BOX\n Ge
     };
     let obj = &world.objects[spawned];
     assert_eq!(
-        obj.pathfind_layer,
+        obj.motion.pathfind_layer,
         generals_sim::pathfinding::PathfindLayerEnum::Wall as u8
     );
     assert!(
@@ -1121,7 +1121,7 @@ Object SneakStructure\n KindOf = STRUCTURE IMMOBILE\n Geometry = BOX\n GeometryM
     let [(structure_id, _)] = outcome.created.as_slice() else {
         panic!("expected one LIKE_EXISTING structure");
     };
-    assert_eq!(world.objects[structure_id].template_name, "SneakStructure");
+    assert_eq!(world.objects[structure_id].identity.template_name, "SneakStructure");
     assert_ne!(
         world.pathfinding_system.grid.cell_type(cell),
         generals_sim::pathfinding::PathfindCellType::Clear,
@@ -1152,7 +1152,7 @@ Object InheritingChild\n KindOf = PROJECTILE\n Body = ActiveBody Body\n  MaxHeal
     let vel = Vec3::new(8.0, 2.0, -4.0);
     let actor = world.objects.get_mut(&source).unwrap();
     actor.movement.velocity = vel;
-    actor.locomotor.horizontal_stepped_frame = Some(0);
+    actor.motion.locomotor.horizontal_stepped_frame = Some(0);
 
     let outcome = world.execute_receiving_object_ocl_with_births(
         "OCL_InheritVel",
@@ -1168,13 +1168,13 @@ Object InheritingChild\n KindOf = PROJECTILE\n Body = ActiveBody Body\n  MaxHeal
         let obj = world.objects.get_mut(&child).unwrap();
         assert_eq!(obj.physics_get_mass(), mass);
         assert_eq!(obj.movement.velocity, Vec3::ZERO);
-        assert_eq!(obj.physics.pending_velocity_change, vel);
+        assert_eq!(obj.motion.physics.pending_velocity_change, vel);
         // Both children inherit the same speed, but the lighter one gets
         // a larger boost from the same separately authored impulse.
         obj.apply_physics_force(Vec3::Y * 20., 0);
         obj.apply_pending_velocity_change();
         assert_eq!(obj.movement.velocity, vel + Vec3::Y * (20. / mass));
-        assert_eq!(obj.physics.pending_velocity_change, Vec3::ZERO);
+        assert_eq!(obj.motion.physics.pending_velocity_change, Vec3::ZERO);
     }
 }
 
@@ -1223,22 +1223,22 @@ Object DropRider\n KindOf = INFANTRY\n Body = ActiveBody Body\n  MaxHealth = 100
     let chute = world
         .objects
         .registered_values()
-        .find(|o| o.template_name == "DropChute")
+        .find(|o| o.identity.template_name == "DropChute")
         .expect("container created");
     let rider = world
         .objects
         .registered_values()
-        .find(|o| o.template_name == "DropRider")
+        .find(|o| o.identity.template_name == "DropRider")
         .expect("rider created");
     assert!(
-        (chute.health.current - 60.0).abs() < 1e-4,
+        (chute.active_body_ledger.health.current - 60.0).abs() < 1e-4,
         "TransferPreviousHealth must apply to PutInContainer container (got {})",
-        chute.health.current
+        chute.active_body_ledger.health.current
     );
     assert!(
-        (rider.health.current - 100.0).abs() < 1e-4,
+        (rider.active_body_ledger.health.current - 100.0).abs() < 1e-4,
         "TransferPreviousHealth must not fall through to the child rider (got {})",
-        rider.health.current
+        rider.active_body_ledger.health.current
     );
 }
 
@@ -1273,10 +1273,10 @@ Object FloatPhysChild\n KindOf = VEHICLE\n Body = ActiveBody Body\n  MaxHealth =
         panic!("expected one spawned child");
     };
     let obj = &world.objects[child];
-    assert_eq!(obj.physics.pending_velocity_change.y, 0.0);
-    assert!(obj.physics.pending_velocity_change.x != 0.0 || obj.physics.pending_velocity_change.z != 0.0);
-    assert!(obj.shock.yaw_rate.abs() <= 2.0 && obj.shock.yaw_rate != 0.0);
-    assert!(obj.collapse.float_update.as_ref().is_some_and(|f| f.enabled));
+    assert_eq!(obj.motion.physics.pending_velocity_change.y, 0.0);
+    assert!(obj.motion.physics.pending_velocity_change.x != 0.0 || obj.motion.physics.pending_velocity_change.z != 0.0);
+    assert!(obj.motion.shock.yaw_rate.abs() <= 2.0 && obj.motion.shock.yaw_rate != 0.0);
+    assert!(obj.display.collapse.float_update.as_ref().is_some_and(|f| f.enabled));
 
     // Mark a cell impassable and spawn with DiesOnBadLand = Yes.
     let bad_pos = Vec3::new(80.0, 0.0, 80.0);
@@ -1334,7 +1334,7 @@ Object GenericDebris\n KindOf = PROJECTILE\n Body = ActiveBody Body\n  MaxHealth
         panic!("default ON_GROUND_ALIGNED CreateDebris must not be dropped");
     };
     let draw = world.objects[ground_debris]
-        .appearance.debris_draw
+        .display.appearance.debris_draw
         .as_ref()
         .expect("DebrisDrawState installed");
     assert_eq!(draw.model_name, "ChunkGround");
@@ -1354,9 +1354,9 @@ Object GenericDebris\n KindOf = PROJECTILE\n Body = ActiveBody Body\n  MaxHealth
         panic!("SEND_IT_OUT WHIRLING CreateDebris must spawn");
     };
     let obj = &world.objects[whirl_debris];
-    assert_eq!(obj.physics.physics_mass, 3.0);
-    assert!(obj.physics.pending_velocity_change.x != 0.0 || obj.physics.pending_velocity_change.z != 0.0);
-    assert!(obj.shock.yaw_rate != 0.0);
+    assert_eq!(obj.motion.physics.physics_mass, 3.0);
+    assert!(obj.motion.physics.pending_velocity_change.x != 0.0 || obj.motion.physics.pending_velocity_change.z != 0.0);
+    assert!(obj.motion.shock.yaw_rate != 0.0);
 }
 
 #[test]
@@ -1393,7 +1393,7 @@ Object ParaTrooper\n KindOf = INFANTRY\n Body = ActiveBody Body\n  MaxHealth = 1
     );
     assert!(attack_outcome.error.is_none());
     let decal = world.objects[&caster]
-        .appearance.radius_decal_update
+        .display.appearance.radius_decal_update
         .as_ref()
         .expect("Attack nugget stamped RadiusDecalUpdate");
     assert!(!decal.delivery_decal.is_empty());
@@ -1413,22 +1413,22 @@ Object ParaTrooper\n KindOf = INFANTRY\n Body = ActiveBody Body\n  MaxHealth = 1
     );
     let lead = deliver_outcome.created[0].0;
     let wingman = deliver_outcome.created[1].0;
-    assert_eq!(world.objects[&lead].template_name, "DeliveryPlane");
-    assert_eq!(world.objects[&wingman].template_name, "DeliveryPlane");
-    assert!(world.objects[&lead].flights.artillery_barrage_transport.is_some());
-    assert!(world.objects[&wingman].flights.artillery_barrage_transport.is_some());
+    assert_eq!(world.objects[&lead].identity.template_name, "DeliveryPlane");
+    assert_eq!(world.objects[&wingman].identity.template_name, "DeliveryPlane");
+    assert!(world.objects[&lead].aircraft.flights.artillery_barrage_transport.is_some());
+    assert!(world.objects[&wingman].aircraft.flights.artillery_barrage_transport.is_some());
     // Only formation 0 gets the delivery decal.
-    assert!(world.objects[&lead].appearance.radius_decal_update.is_some());
-    assert!(world.objects[&wingman].appearance.radius_decal_update.is_none());
+    assert!(world.objects[&lead].display.appearance.radius_decal_update.is_some());
+    assert!(world.objects[&wingman].display.appearance.radius_decal_update.is_none());
     // Each transport holds 2 DropCanopy containers, each containing 1 ParaTrooper.
     for plane in [lead, wingman] {
         let chutes = world.objects[&plane].contained_units();
         assert_eq!(chutes.len(), 2);
         for chute in chutes {
-            assert_eq!(world.objects[&chute].template_name, "DropCanopy");
+            assert_eq!(world.objects[&chute].identity.template_name, "DropCanopy");
             let riders = world.objects[&chute].contained_units();
             assert_eq!(riders.len(), 1);
-            assert_eq!(world.objects[&riders[0]].template_name, "ParaTrooper");
+            assert_eq!(world.objects[&riders[0]].identity.template_name, "ParaTrooper");
         }
     }
 }

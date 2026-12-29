@@ -21,16 +21,16 @@ fn actual_archive_preserves_immediate_shake_active_native_state_and_next_logic_a
                 })
                 .unwrap();
             source.admit_script_screen_shake(4);
-            assert_eq!(source.session_view.impulse.intensity, 8.);
-            source.session_view.advance_impulse();
+            assert_eq!(source.view.session_view.impulse.intensity, 8.);
+            source.view.session_view.advance_impulse();
             let mut state = super::super::tests::fixture();
             super::super::tests::fixture_on_owner(&mut state, &mut source);
-            let saved_view = source.session_view.capture();
+            let saved_view = source.view.session_view.capture();
             state.screen_shake_intensity = saved_view.intensity;
             state.screen_shake_angle_cos = saved_view.cosine;
             state.screen_shake_angle_sin = saved_view.sine;
             state.camera_shake_offset = saved_view.offset;
-            let native = record_for_camera(&state, &source.session_view.camera);
+            let native = record_for_camera(&state, &source.view.session_view.camera);
             let directory = tempfile::tempdir().unwrap();
             let mut saves = SaveFileManager::with_save_directory(directory.path());
             let info = SaveGameInfo {
@@ -75,7 +75,7 @@ fn actual_archive_preserves_immediate_shake_active_native_state_and_next_logic_a
             // Exact existing native receiving owner admission, no second serializer
             // or callback replay. The full Engine/window wrapper is not executed.
             restored
-                .session_view
+                .view.session_view
                 .admit(crate::presentation_frame::SessionViewState {
                     target: saved.camera_target,
                     intensity: saved.screen_shake_intensity,
@@ -84,10 +84,10 @@ fn actual_archive_preserves_immediate_shake_active_native_state_and_next_logic_a
                     offset: saved.camera_shake_offset,
                 })
                 .unwrap();
-            assert_eq!(restored.session_view.capture(), saved_view);
+            assert_eq!(restored.view.session_view.capture(), saved_view);
             assert_eq!(
-                restored.session_view.camera.shake_policy,
-                source.session_view.camera.shake_policy
+                restored.view.session_view.camera.shake_policy,
+                source.view.session_view.camera.shake_policy
             );
             assert!(
                 restored.peek_pending_screen_shakes().is_empty(),
@@ -95,14 +95,14 @@ fn actual_archive_preserves_immediate_shake_active_native_state_and_next_logic_a
             );
             for _ in 0..4 {
                 assert_eq!(
-                    source.session_view.advance_impulse(),
-                    restored.session_view.advance_impulse()
+                    source.view.session_view.advance_impulse(),
+                    restored.view.session_view.advance_impulse()
                 );
                 source.admit_script_screen_shake(4);
                 restored.admit_script_screen_shake(4);
                 assert_eq!(
-                    restored.session_view.capture(),
-                    source.session_view.capture()
+                    restored.view.session_view.capture(),
+                    source.view.session_view.capture()
                 );
             }
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);

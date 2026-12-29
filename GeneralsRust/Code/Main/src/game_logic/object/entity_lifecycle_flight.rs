@@ -15,23 +15,23 @@ pub(crate) struct LaterProjectileFlight {
 
 impl LaterProjectileFlight {
     pub(crate) fn present(object: &Object) -> bool {
-        object.payload.helix_napalm_bomb_projectile
-            || object.payload.aurora_bomb_projectile
+        object.effects.payload.helix_napalm_bomb_projectile
+            || object.effects.payload.aurora_bomb_projectile
     }
 
     pub(crate) fn from_object(object: &Object) -> Self {
         Self {
-            helix_napalm_bomb_projectile: object.payload.helix_napalm_bomb_projectile,
-            aurora_bomb_projectile: object.payload.aurora_bomb_projectile,
-            aurora_bomb_aim: object.payload.aurora_bomb_aim,
-            aurora_bomb_mission_id: object.payload.aurora_bomb_mission_id,
+            helix_napalm_bomb_projectile: object.effects.payload.helix_napalm_bomb_projectile,
+            aurora_bomb_projectile: object.effects.payload.aurora_bomb_projectile,
+            aurora_bomb_aim: object.effects.payload.aurora_bomb_aim,
+            aurora_bomb_mission_id: object.effects.payload.aurora_bomb_mission_id,
         }
     }
 
     pub(crate) fn apply(self, object: &mut Object) {
-        object.payload.helix_napalm_bomb_projectile = self.helix_napalm_bomb_projectile;
-        object.payload.aurora_bomb_projectile = self.aurora_bomb_projectile;
-        object.payload.aurora_bomb_aim = self.aurora_bomb_aim;
-        object.payload.aurora_bomb_mission_id = self.aurora_bomb_mission_id;
+        object.effects.payload.helix_napalm_bomb_projectile = self.helix_napalm_bomb_projectile;
+        object.effects.payload.aurora_bomb_projectile = self.aurora_bomb_projectile;
+        object.effects.payload.aurora_bomb_aim = self.aurora_bomb_aim;
+        object.effects.payload.aurora_bomb_mission_id = self.aurora_bomb_mission_id;
     }
 }

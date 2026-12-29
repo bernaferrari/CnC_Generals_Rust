@@ -18,7 +18,7 @@ pub(crate) struct NativeDieObjectSnapshot {
 
 impl NativeDieObjectSnapshot {
     pub(super) fn capture(object: &Object) -> SaveLoadResult<Self> {
-        if object.native_die_runtime.pending_create.is_some() {
+        if object.life.native_die_runtime.pending_create.is_some() {
             return Err(corrupted(format!(
                 "object {} has incomplete CreateObjectDie dispatch; finish its synchronous creation before saving",
                 object.id.0
@@ -27,11 +27,11 @@ impl NativeDieObjectSnapshot {
         let declarations = object
             .thing()
             .template
-            .native_die_declarations
+            .modules.native_die_declarations
             .as_deref()
             .unwrap_or(&[]);
         if !object
-            .native_die_runtime
+            .life.native_die_runtime
             .validate(declarations, object.has_ai_update_interface())
         {
             return Err(corrupted(format!(
@@ -40,25 +40,25 @@ impl NativeDieObjectSnapshot {
             )));
         }
         validate_temporal(
-            &object.native_die_runtime,
+            &object.life.native_die_runtime,
             declarations,
             object.status.on_die_started,
             object.status.destroyed
                 || (object.status.effectively_dead && !object.is_inactive_body()),
         )?;
-        if let Some(receipt) = object.native_die_runtime.slow_death {
+        if let Some(receipt) = object.life.native_die_runtime.slow_death {
             validate_slow_death_continuation(
                 Some(receipt),
                 object
-                    .slow_death
+                    .life.slow_death
                     .as_ref()
                     .map(|timer| (timer.begin_frame, timer.destroy_at_frame)),
-                object.demise.jet_slow_death.is_some(),
+                object.life.demise.jet_slow_death.is_some(),
                 declarations,
                 Some(object),
             )?;
         }
-        if object.demise.kill_score_phase == KillScorePhase::Complete
+        if object.life.demise.kill_score_phase == KillScorePhase::Complete
             && !object.active_body_ledger.kill_experience_awarded
         {
             return Err(corrupted(
@@ -67,8 +67,8 @@ impl NativeDieObjectSnapshot {
         }
         Ok(Self {
             declarations: identity(&object.thing().template),
-            runtime: object.native_die_runtime.clone(),
-            score_completed: object.demise.kill_score_phase == KillScorePhase::Complete,
+            runtime: object.life.native_die_runtime.clone(),
+            score_completed: object.life.demise.kill_score_phase == KillScorePhase::Complete,
         })
     }
 
@@ -92,8 +92,8 @@ impl NativeDieObjectSnapshot {
         if let Some(slow_death) = self.runtime.slow_death {
             slow_death.flight.apply_model(object);
         }
-        object.native_die_runtime = self.runtime.clone();
-        object.demise.kill_score_phase = if self.score_completed {
+        object.life.native_die_runtime = self.runtime.clone();
+        object.life.demise.kill_score_phase = if self.score_completed {
             KillScorePhase::Complete
         } else {
             KillScorePhase::Ready
@@ -103,7 +103,7 @@ impl NativeDieObjectSnapshot {
 
 fn identity(template: &crate::game_logic::ThingTemplate) -> Option<Vec<String>> {
     template
-        .native_die_declarations
+        .modules.native_die_declarations
         .as_ref()
         .map(|declarations| {
             declarations
@@ -213,7 +213,7 @@ pub(super) fn validate(snapshot: &WorldSnapshot, world: &GameLogic) -> SaveLoadR
             )));
         }
         let declarations = template
-            .and_then(|template| template.native_die_declarations.as_deref())
+            .and_then(|template| template.modules.native_die_declarations.as_deref())
             .unwrap_or(&[]);
         // Inert construction uses the same receiving interface admission as runtime.
         // Historical unbound tool objects need no fabricated template to admit empty receipts.
@@ -222,7 +222,7 @@ pub(super) fn validate(snapshot: &WorldSnapshot, world: &GameLogic) -> SaveLoadR
             // Match Object restoration: validated saved kind wins
             // when the receiving immutable catalog left that class unspecified.
             if let Some(kind) = saved.lifecycle.body_kind {
-                template.body_kind = Some(kind);
+                template.body.body_kind = Some(kind);
             }
             let runtime = world.temporary_weapon_runtime_for_template(&template, 0);
             Object::new_with_initial_status_and_temporary_weapons(

@@ -121,7 +121,7 @@ fn tomahawk_dual_radius_missile() {
         assert!((rule.primary_damage - TOMAHAWK_PRIMARY_DAMAGE).abs() < 0.01);
         assert!((rule.attack_range - TOMAHAWK_RANGE).abs() < 1.0);
         assert!((rule.minimum_attack_range - TOMAHAWK_MIN_RANGE).abs() < 1.0);
-        let prim = t.weapon.as_ref().expect("missile");
+        let prim = t.armament.weapon.as_ref().expect("missile");
         assert!((prim.reload_time - 1.0 / 30.0).abs() < 0.001);
         assert_eq!(prim.clip_size, 1);
         assert!((prim.clip_reload_time - 7.0).abs() < 0.001);
@@ -144,7 +144,7 @@ fn tomahawk_dual_radius_missile() {
         .expect("secondary ring");
     let hp_before: Vec<_> = [enemy, near_splash, mid_splash]
         .into_iter()
-        .map(|id| game_logic.objects[&id].health.current)
+        .map(|id| game_logic.objects[&id].active_body_ledger.health.current)
         .collect();
 
     game_logic
@@ -157,26 +157,26 @@ fn tomahawk_dual_radius_missile() {
         crate::game_logic::AttackFireResult::Continue,
         "retail PreAttackDelay = 250ms"
     );
-    game_logic.frame += 8;
+    game_logic.timing.frame += 8;
     assert_eq!(
         game_logic.attack_fire_weapon_update(tom_id, enemy, 10.3),
         crate::game_logic::AttackFireResult::Success
     );
     game_logic.drain_pending_projectiles_into_combat();
-    assert_eq!(game_logic.combat_system.projectile_count(), 1);
+    assert_eq!(game_logic.weapons.combat_system.projectile_count(), 1);
     assert_eq!(
-        game_logic.combat_system.projectiles_snapshot()[0].projectile_object_name,
+        game_logic.weapons.combat_system.projectiles_snapshot()[0].projectile_object_name,
         "TomahawkMissile"
     );
 
     for _ in 0..300 {
-        if game_logic.combat_system.projectile_count() == 0 {
+        if game_logic.weapons.combat_system.projectile_count() == 0 {
             break;
         }
         let _ = game_logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     }
     assert_eq!(
-        game_logic.combat_system.projectile_count(),
+        game_logic.weapons.combat_system.projectile_count(),
         0,
         "retail MissileAIUpdate flight must reach detonation"
     );
@@ -184,7 +184,7 @@ fn tomahawk_dual_radius_missile() {
 
     let hp_after: Vec<_> = [enemy, near_splash, mid_splash]
         .into_iter()
-        .map(|id| game_logic.objects[&id].health.current)
+        .map(|id| game_logic.objects[&id].active_body_ledger.health.current)
         .collect();
     assert!(
         hp_after[0] < hp_before[0] - 100.0,
@@ -231,7 +231,7 @@ fn fire_base_howitzer() {
         assert!((rule.primary_damage - FIRE_BASE_DAMAGE).abs() < 0.01);
         assert!((rule.attack_range - FIRE_BASE_RANGE).abs() < 1.0);
         assert!((rule.minimum_attack_range - FIRE_BASE_MIN_RANGE).abs() < 1.0);
-        let prim = fb.weapon.as_ref().expect("howitzer");
+        let prim = fb.armament.weapon.as_ref().expect("howitzer");
         assert!((prim.reload_time - 2.0).abs() < 0.05);
         assert!(!prim.can_target_air);
     }
@@ -244,8 +244,8 @@ fn fire_base_howitzer() {
             target_pos + Vec3::new(8.0, 0.0, 0.0),
         )
         .expect("primary ring");
-    let enemy_hp_before = game_logic.objects[&enemy].health.current;
-    let near_hp_before = game_logic.objects[&near_splash].health.current;
+    let enemy_hp_before = game_logic.objects[&enemy].active_body_ledger.health.current;
+    let near_hp_before = game_logic.objects[&near_splash].active_body_ledger.health.current;
 
     game_logic
         .objects
@@ -257,30 +257,30 @@ fn fire_base_howitzer() {
         crate::game_logic::AttackFireResult::Success
     );
     game_logic.drain_pending_projectiles_into_combat();
-    assert_eq!(game_logic.combat_system.projectile_count(), 1);
+    assert_eq!(game_logic.weapons.combat_system.projectile_count(), 1);
     assert_eq!(
-        game_logic.combat_system.projectiles_snapshot()[0].projectile_object_name,
+        game_logic.weapons.combat_system.projectiles_snapshot()[0].projectile_object_name,
         "GenericTankShell"
     );
     for _ in 0..180 {
-        if game_logic.combat_system.projectile_count() == 0 {
+        if game_logic.weapons.combat_system.projectile_count() == 0 {
             break;
         }
         let _ = game_logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     }
     assert_eq!(
-        game_logic.combat_system.projectile_count(),
+        game_logic.weapons.combat_system.projectile_count(),
         0,
         "authored GenericTankShell must reach detonation"
     );
     game_logic.process_destroy_list();
 
-    let enemy_hp_after = game_logic.objects[&enemy].health.current;
+    let enemy_hp_after = game_logic.objects[&enemy].active_body_ledger.health.current;
     assert!(
         enemy_hp_after < enemy_hp_before - 40.0,
         "fire base primary damage ~75 (before={enemy_hp_before} after={enemy_hp_after})"
     );
-    let near_hp_after = game_logic.objects[&near_splash].health.current;
+    let near_hp_after = game_logic.objects[&near_splash].active_body_ledger.health.current;
     assert!(
         near_hp_after < near_hp_before,
         "primary radius residual must hit unit at 8 (before={near_hp_before} after={near_hp_after})"

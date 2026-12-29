@@ -54,7 +54,7 @@ fn zero_path_uses_authored_door_without_moving_child_or_requiring_assets() {
     assert!(world.canonical_open_contain_exit_available(parent, &Default::default()));
     assert!(world.canonical_open_contain_spawn_exit(parent, child, &mut Default::default()).unwrap());
     assert_eq!(world.host_object(child).unwrap().get_position(), original);
-    assert_eq!(world.host_object(parent).unwrap().passengers.containment_door.remaining(), 3);
+    assert_eq!(world.host_object(parent).unwrap().transit.passengers.containment_door.remaining(), 3);
 }
 
 #[test]
@@ -67,10 +67,10 @@ fn real_bones_drive_world_start_and_per_parent_rotation() {
     assert!(world.canonical_open_contain_exit_available(parent, &effects));
     assert!(world.canonical_open_contain_spawn_exit(parent, child, &mut effects).unwrap());
     assert_eq!(world.host_object(child).unwrap().get_position(), Vec3::new(12.0, 7.0, 20.0));
-    assert_eq!(world.host_object(parent).unwrap().passengers.exit_path_cursor.saved(), 2);
-    assert_eq!(peer.host_object(peer_parent).unwrap().passengers.exit_path_cursor.saved(), 0);
+    assert_eq!(world.host_object(parent).unwrap().transit.passengers.exit_path_cursor.saved(), 2);
+    assert_eq!(peer.host_object(peer_parent).unwrap().transit.passengers.exit_path_cursor.saved(), 0);
     assert!(peer.canonical_open_contain_spawn_exit(peer_parent, peer_child, &mut effects).unwrap());
-    assert_eq!(peer.host_object(peer_parent).unwrap().passengers.exit_path_cursor.saved(), 2);
+    assert_eq!(peer.host_object(peer_parent).unwrap().transit.passengers.exit_path_cursor.saved(), 2);
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn unavailable_source_refuses_and_actual_missing_bone_uses_cpp_parent_position()
     assert!(!world.canonical_open_contain_exit_available(parent, &Default::default()));
     assert!(!world.canonical_open_contain_spawn_exit(parent, child, &mut Default::default()).unwrap());
     assert_eq!(world.host_object(child).unwrap().get_position(), old_position);
-    assert_eq!(world.host_object(parent).unwrap().passengers.containment_door.remaining(), 0);
+    assert_eq!(world.host_object(parent).unwrap().transit.passengers.containment_door.remaining(), 0);
     let bones = DoorBones { missing: true };
     let mut effects = ScriptPresentationEffects { pristine_bones: Some(&bones), ..Default::default() };
     assert!(world.canonical_open_contain_exit_available(parent, &effects));
@@ -97,14 +97,14 @@ fn authored_spawn_scheduler_uses_tunnel_exit_in_receiving_world() {
     let mut effects = ScriptPresentationEffects { pristine_bones: Some(&bones), ..Default::default() };
     world.set_current_frame(1);
     world.update_spawn_behavior_with_effects(&mut effects).unwrap();
-    let children: Vec<_> = world.host_object(parent).unwrap().spawn_behavior.child_births().into_iter().map(|(id, _)| id).collect();
+    let children: Vec<_> = world.host_object(parent).unwrap().life.spawn_behavior.child_births().into_iter().map(|(id, _)| id).collect();
     assert_eq!(children.len(), 1);
     assert_eq!(world.host_object(children[0]).unwrap().get_position(), Vec3::new(12.0, 7.0, 20.0));
-    assert_eq!(world.host_object(parent).unwrap().passengers.exit_path_cursor.saved(), 2);
-    assert!(peer.host_object(peer_parent).unwrap().spawn_behavior.child_births().is_empty());
+    assert_eq!(world.host_object(parent).unwrap().transit.passengers.exit_path_cursor.saved(), 2);
+    assert!(peer.host_object(peer_parent).unwrap().life.spawn_behavior.child_births().is_empty());
     peer.set_current_frame(1);
     peer.update_spawn_behavior_with_effects(&mut effects).unwrap();
-    let peer_children: Vec<_> = peer.host_object(peer_parent).unwrap().spawn_behavior.child_births().into_iter().map(|(id, _)| id).collect();
+    let peer_children: Vec<_> = peer.host_object(peer_parent).unwrap().life.spawn_behavior.child_births().into_iter().map(|(id, _)| id).collect();
     assert_eq!(peer_children, children);
 }
 
@@ -118,7 +118,7 @@ fn authored_spawn_accepts_the_cpp_exit_count_above_byte_range() {
     };
     world.set_current_frame(1);
     world.update_spawn_behavior_with_effects(&mut effects).unwrap();
-    let children = world.host_object(parent).unwrap().spawn_behavior.child_births();
+    let children = world.host_object(parent).unwrap().life.spawn_behavior.child_births();
     assert_eq!(children.len(), 1, "the authored exit count is a signed integer");
     let child = world.host_object(children[0].0).unwrap();
     assert_eq!(child.get_position(), Vec3::new(12.0, 7.0, 20.0));

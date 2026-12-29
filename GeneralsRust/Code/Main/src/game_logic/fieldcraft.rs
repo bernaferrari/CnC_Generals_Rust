@@ -203,35 +203,35 @@ struct Shield { at: Vec2, radius: f32, worth: f32 }
 impl GameLogic {
     /// A foot soldier who decides for himself.
     fn fends(o: &Object) -> bool {
-        o.is_kind_of(KindOf::Infantry) && o.is_alive() && !o.status.destroyed && o.contained_by.is_none()
+        o.is_kind_of(KindOf::Infantry) && o.is_alive() && !o.status.destroyed && o.transit.contained_by.is_none()
             && o.owner_player_id.is_some() && !o.is_kind_of(KindOf::IgnoredInGui) && !o.is_parachuting()
     }
 
     /// Something violent happened at `at`. Men of other sides within reach feel it.
     pub(super) fn frighten(&mut self, side: Option<u32>, at: Vec3, reach: f32, by: f32) {
-        if !self.motion_rules.enhanced() { return; }
-        let now = self.frame;
+        if !self.rules.motion_rules.enhanced() { return; }
+        let now = self.timing.frame;
         for id in self.partition_manager.ids_in_radius(at.x, at.z, reach).into_iter().map(ObjectId) {
             let Some(o) = self.objects.get(&id).filter(|o| Self::fends(o) && o.owner_player_id != side) else { continue };
             let near = 1. - o.get_position().distance(at) / reach.max(1.);
             if near <= 0. || o.is_kind_of(KindOf::Hero) { continue; }
-            let steady = 1. - 0.2 * o.experience.level as u32 as f32;
-            self.field_operations.fieldcraft.men.entry(id).or_default().scare(now, by * (0.4 + 0.6 * near) * steady * (0.7 + 0.6 * noise(id.0, 61)));
+            let steady = 1. - 0.2 * o.veterancy.experience.level as u32 as f32;
+            self.logistics.field_operations.fieldcraft.men.entry(id).or_default().scare(now, by * (0.4 + 0.6 * near) * steady * (0.7 + 0.6 * noise(id.0, 61)));
         }
     }
 
     /// A sun lights up. Everyone in sight of it throws himself down at once,
     /// waits for the wave to pass over him, then runs from what is coming.
     pub(super) fn dread(&mut self, at: Vec3, reach: f32) {
-        if !self.motion_rules.enhanced() { return; }
-        let now = self.frame;
+        if !self.rules.motion_rules.enhanced() { return; }
+        let now = self.timing.frame;
         for id in self.partition_manager.ids_in_radius(at.x, at.z, reach).into_iter().map(ObjectId) {
             let Some(o) = self.objects.get_mut(&id).filter(|o| Self::fends(o)) else { continue };
             let far = o.get_position().xz().distance(at.xz());
             // Long enough for the wave to get here, and then some courage.
             let wait = 34. + far / generals_sim::special_power_strikes::NEUTRON_COAST + 50. * noise(id.0, 67);
-            o.appearance.prone_timer = o.appearance.prone_timer.max(wait / 30.);
-            let man = self.field_operations.fieldcraft.men.entry(id).or_default();
+            o.display.appearance.prone_timer = o.display.appearance.prone_timer.max(wait / 30.);
+            let man = self.logistics.field_operations.fieldcraft.men.entry(id).or_default();
             man.scare(now, 1.2);
             if far < reach * 0.75 { man.dread = Some((at.xz(), now + wait as u32)); }
         }
@@ -239,15 +239,15 @@ impl GameLogic {
 
     /// Straight away from it, wherever a man can go.
     fn flight(&mut self, id: ObjectId) -> Option<Vec3> {
-        let (from, when) = self.field_operations.fieldcraft.men.get(&id)?.dread?;
-        if self.frame < when { return None; }
-        self.field_operations.fieldcraft.men.get_mut(&id)?.dread = None;
-        let o = self.objects.get(&id).filter(|o| o.target.is_none())?;
+        let (from, when) = self.logistics.field_operations.fieldcraft.men.get(&id)?.dread?;
+        if self.timing.frame < when { return None; }
+        self.logistics.field_operations.fieldcraft.men.get_mut(&id)?.dread = None;
+        let o = self.objects.get(&id).filter(|o| o.targeting.target.is_none())?;
         let at = o.get_position();
         let away = (at.xz() - from).normalize_or(Vec2::X);
         let run = 70. + 70. * noise(id.0, 68);
         let grid = &self.pathfinding_system.grid;
-        let surfaces = if o.locomotor.locomotor_surfaces == 0 { generals_sim::pathfinding::SURFACE_GROUND } else { o.locomotor.locomotor_surfaces };
+        let surfaces = if o.motion.locomotor.locomotor_surfaces == 0 { generals_sim::pathfinding::SURFACE_GROUND } else { o.motion.locomotor.locomotor_surfaces };
         [0., 0.6, -0.6, 1.2, -1.2].into_iter().find_map(|turn| {
             let to = at.xz() + Vec2::from_angle(turn + 0.5 * (noise(id.0, 69) - 0.5)).rotate(away) * run;
             let to = Vec3::new(to.x, at.y, to.y);
@@ -257,8 +257,8 @@ impl GameLogic {
     }
 
     pub(super) fn tick_fieldcraft(&mut self, effects: &mut ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
-        if !self.motion_rules.enhanced() { return Ok(()); }
-        let now = self.frame;
+        if !self.rules.motion_rules.enhanced() { return Ok(()); }
+        let now = self.timing.frame;
         self.pathfinding_system.grid.courtesy = true;
         if now.is_multiple_of(8) { self.survey(); }
         if now % 16 == 5 { self.make_room(); }
@@ -266,14 +266,14 @@ impl GameLogic {
         if now % 16 == 9 { self.dodge(); }
         if now % 8 == 2 { self.go_back(); }
         if now % 8 == 6 { self.trade_places(); }
-        let foul = !self.environment.landscape.ground.is_empty();
-        if !foul && self.field_operations.fieldcraft.halt.is_empty() && self.field_operations.fieldcraft.contacts.0.is_empty() && self.field_operations.fieldcraft.men.is_empty() { return Ok(()); }
+        let foul = !self.battle.environment.landscape.ground.is_empty();
+        if !foul && self.logistics.field_operations.fieldcraft.halt.is_empty() && self.logistics.field_operations.fieldcraft.contacts.0.is_empty() && self.logistics.field_operations.fieldcraft.men.is_empty() { return Ok(()); }
         self.keep_posts();
-        for id in std::mem::take(&mut self.field_operations.fieldcraft.halt) {
+        for id in std::mem::take(&mut self.logistics.field_operations.fieldcraft.halt) {
             let done = self.enter_base_ai_idle_owned(id, effects);
             self.carry_on("halt", done)?;
         }
-        let roster = std::mem::take(&mut self.field_operations.fieldcraft.roster);
+        let roster = std::mem::take(&mut self.logistics.field_operations.fieldcraft.roster);
         let ids = &roster[..];
         let mut routes = ROUTES;
         for &id in ids {
@@ -281,7 +281,7 @@ impl GameLogic {
             if !(id.0.wrapping_mul(7).wrapping_add(now)).is_multiple_of(THINKS) { continue; }
             if foul && self.step_out(id) || self.decide(id, effects)? { routes -= 1; }
         }
-        self.field_operations.fieldcraft.roster = roster;
+        self.logistics.field_operations.fieldcraft.roster = roster;
         Ok(())
     }
 
@@ -289,27 +289,27 @@ impl GameLogic {
         let mut ids: Vec<_> = self.objects.registered().filter(|(_, o)| Self::fends(o)).map(|(_, o)| o.id).collect();
         ids.sort_unstable_by_key(|id| id.0);
         let mut seen = BTreeSet::new();
-        let mut crowd = std::mem::take(&mut self.field_operations.fieldcraft.crowd);
+        let mut crowd = std::mem::take(&mut self.logistics.field_operations.fieldcraft.crowd);
         crowd.clear();
         for &id in &ids {
             let Some(o) = self.objects.get(&id) else { continue };
             let Some(owner) = o.owner_player_id else { continue };
             // What a worker digs at or an engineer mends is no enemy contact.
-            if let Some(target) = o.target && self.objects.get(&target)
+            if let Some(target) = o.targeting.target && self.objects.get(&target)
                 .is_some_and(|t| self.object_relationship(t, o) == game_engine::common::game_common::Relationship::Enemies)
             {
                 seen.insert((owner, target));
             }
-            let at = self.field_operations.fieldcraft.men.get(&id).and_then(|m| m.post).unwrap_or_else(|| o.get_position());
+            let at = self.logistics.field_operations.fieldcraft.men.get(&id).and_then(|m| m.post).unwrap_or_else(|| o.get_position());
             *crowd.entry(patch(owner, at.xz())).or_default() += 1;
         }
         for &id in &ids {
-            let runs = self.field_operations.fieldcraft.dashing(id);
-            if self.objects.get(&id).is_some_and(|o| o.physics.slipping != runs) && let Some(o) = self.objects.get_mut(&id) { o.physics.slipping = runs; }
+            let runs = self.logistics.field_operations.fieldcraft.dashing(id);
+            if self.objects.get(&id).is_some_and(|o| o.motion.physics.slipping != runs) && let Some(o) = self.objects.get_mut(&id) { o.motion.physics.slipping = runs; }
         }
-        self.field_operations.fieldcraft.crowd = crowd;
-        self.field_operations.fieldcraft.roster = ids;
-        self.field_operations.fieldcraft.contacts = seen.into_iter().filter_map(|(owner, id)| {
+        self.logistics.field_operations.fieldcraft.crowd = crowd;
+        self.logistics.field_operations.fieldcraft.roster = ids;
+        self.logistics.field_operations.fieldcraft.contacts = seen.into_iter().filter_map(|(owner, id)| {
             let o = self.objects.get(&id).filter(|o| o.is_alive() && !o.is_kind_of(KindOf::Aircraft))?;
             Some((owner, id, o.get_position()))
         }).collect::<Vec<_>>().into();
@@ -323,18 +323,18 @@ impl GameLogic {
         range: f32,
         stuck: bool,
     ) -> bool {
-        let Some((foe, to, _)) = self.field_operations.fieldcraft.contacts.nearest(owner, at, range * 0.9) else {
+        let Some((foe, to, _)) = self.logistics.field_operations.fieldcraft.contacts.nearest(owner, at, range * 0.9) else {
             return false;
         };
         let ahead = (to.xz() - at).normalize_or_zero() * ROOM;
-        let clear = self.field_operations.fieldcraft.at(owner, at) < 2. && self.field_operations.fieldcraft.at(owner, at + ahead) < 2.;
+        let clear = self.logistics.field_operations.fieldcraft.at(owner, at) < 2. && self.logistics.field_operations.fieldcraft.at(owner, at + ahead) < 2.;
         (stuck || clear) && self.unit_command_attack_soft(id, foe)
     }
 
     /// Arrivals settle down, the frightened hug the ground, the dead are forgotten.
     fn keep_posts(&mut self) {
-        let now = self.frame;
-        let mut men = std::mem::take(&mut self.field_operations.fieldcraft.men);
+        let now = self.timing.frame;
+        let mut men = std::mem::take(&mut self.logistics.field_operations.fieldcraft.men);
         men.retain(|&id, man| {
             let Some(o) = self.objects.get(&id).filter(|o| Self::fends(o)) else { return false };
             let ours = o.orders.last_command_source == super::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
@@ -351,7 +351,7 @@ impl GameLogic {
                 if moving && (id.0 + now).is_multiple_of(5) && (man.prey.is_none() || stuck) && now > man.set + 8 {
                     let at = o.get_position().xz();
                     let owner = o.owner_player_id.unwrap_or_default();
-                    let range = o.selected_weapon_slot().and_then(|s| o.weapon_slot(s)).map_or(0., |w| w.range);
+                    let range = o.armament.selected_slot().and_then(|s| o.armament.slot(s)).map_or(0., |w| w.range);
                     // Repositioning clears the active target. A lone unit then
                     // disappears from its own side's next contact survey. Try
                     // its saved target before looking for a replacement.
@@ -371,7 +371,7 @@ impl GameLogic {
                         // Shut in by his own side: think again.
                         man.post = None;
                         self.objects.schedule_mood_scan(id, now + 1);
-                        self.field_operations.fieldcraft.halt.push(id);
+                        self.logistics.field_operations.fieldcraft.halt.push(id);
                         return true;
                     }
                 }
@@ -388,9 +388,9 @@ impl GameLogic {
             let fear = man.fear(now);
             if moving { man.cover = 0.; }
             else if fear > 0.5 && (id.0 + now).is_multiple_of(6) {
-                let slot = self.objects.get(&id).and_then(Object::selected_weapon_slot);
+                let slot = self.objects.get(&id).and_then(|object| object.armament.selected_slot());
                 if let Some(o) = self.objects.get_mut(&id) {
-                    o.appearance.prone_timer = o.appearance.prone_timer.max(0.5 + 1.2 * fear);
+                    o.display.appearance.prone_timer = o.display.appearance.prone_timer.max(0.5 + 1.2 * fear);
                     if let Some(slot) = slot.filter(|_| fear > 0.85) {
                         o.hold_fire(slot, now + 14 + (20. * noise(id.0 ^ now, 63)) as u32);
                     }
@@ -398,7 +398,7 @@ impl GameLogic {
             }
             man.dread.is_some() || man.order.is_some() || man.cover > 0. || fear > 0.03 || now < man.next
         });
-        self.field_operations.fieldcraft.men = men;
+        self.logistics.field_operations.fieldcraft.men = men;
     }
 
     /// Out of the fire first, whatever else he was doing. True when he runs.
@@ -406,46 +406,46 @@ impl GameLogic {
         let Some(o) = self.objects.get(&id).filter(|o| Self::fends(o) && Self::minds_peril(o)) else { return false };
         let Some(to) = self.way_out(o).or_else(|| self.flight(id)) else { return false };
         let Some(o) = self.objects.get(&id) else { return false };
-        let target = o.target;
+        let target = o.targeting.target;
         let order = Order::interrupted(o.unit_ai_runtime.attack_move_goal(), target, o.get_position());
         if !self.unit_command_script_move_to(id, to) { return false; }
-        let now = self.frame;
+        let now = self.timing.frame;
         let owner = self.objects.get(&id).and_then(|o| o.owner_player_id).unwrap_or_default();
-        let man = self.field_operations.fieldcraft.men.entry(id).or_default();
+        let man = self.logistics.field_operations.fieldcraft.men.entry(id).or_default();
         man.order.get_or_insert(order);
         // A child victim may have moved away while we ran. Let the ordinary
         // contact scan pick up nearby enemies instead of chasing it across the fire.
         let prey = if matches!(man.order, Some(Order::March(_))) { None } else { target };
         (man.post, man.prey, man.set, man.contact, man.cover) = (Some(to), prey, now, now, 0.);
-        *self.field_operations.fieldcraft.crowd.entry(patch(owner, to.xz())).or_default() += 1;
+        *self.logistics.field_operations.fieldcraft.crowd.entry(patch(owner, to.xz())).or_default() += 1;
         true
     }
 
     /// True when it cost a route.
     fn decide(&mut self, id: ObjectId, effects: &mut ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<bool> {
-        let now = self.frame;
+        let now = self.timing.frame;
         let Some(o) = self.objects.get(&id).filter(|o| Self::fends(o) && o.can_move() && o.can_attack()) else { return Ok(false) };
         let owner = o.owner_player_id.unwrap_or_default();
-        let man = self.field_operations.fieldcraft.men.get(&id).copied().unwrap_or_default();
+        let man = self.logistics.field_operations.fieldcraft.men.get(&id).copied().unwrap_or_default();
         if man.post.is_some() { return Ok(false); }
         let at = o.get_position();
-        let Some(range) = o.selected_weapon_slot().and_then(|s| o.weapon_slot(s)).map(|w| w.range).filter(|r| *r > 40.) else { return Ok(false) };
+        let Some(range) = o.armament.selected_slot().and_then(|s| o.armament.slot(s)).map(|w| w.range).filter(|r| *r > 40.) else { return Ok(false) };
         let state = o.ai_state();
         let goal = o.unit_ai_runtime.attack_move_goal();
         let marching = goal.is_some();
         // A placed rank already has a defended post. It can engage
         // nearby targets without abandoning that post to flank them.
-        if !marching && self.field_operations.fieldcraft.room.in_rank(o) { return Ok(false); }
-        let busy = o.target.is_some();
+        if !marching && self.logistics.field_operations.fieldcraft.room.in_rank(o) { return Ok(false); }
+        let busy = o.targeting.target.is_some();
         // An attack whose victim is gone counts as standing about.
         if !(marching || busy || matches!(state, AIState::Idle | AIState::Attacking)) || o.status.using_ability { return Ok(false); }
-        let near = self.field_operations.fieldcraft.contacts.nearest(owner, at.xz(), range * 2.4 + 30.);
+        let near = self.logistics.field_operations.fieldcraft.contacts.nearest(owner, at.xz(), range * 2.4 + 30.);
         let Some((_, foe, far)) = near else {
             // Quiet again: back to the order he had.
             if busy || man.order.is_none() || now < man.contact + CALM + id.0 % 40 { return Ok(false); }
             // Not while the place he left still burns.
             if let Some(Order::Hold(to)) = man.order && self.peril(to.xz()) > 0.04 { return Ok(false); }
-            self.field_operations.fieldcraft.men.remove(&id);
+            self.logistics.field_operations.fieldcraft.men.remove(&id);
             return match man.order {
                 Some(Order::March(to)) => self.unit_command_script_attack_move_to_with_effects(id, to, effects),
                 Some(Order::Attack(target)) if self.objects.get(&target).is_some_and(Object::is_alive) => Ok(self.unit_command_attack_soft(id, target)),
@@ -453,14 +453,14 @@ impl GameLogic {
                 _ => Ok(false),
             };
         };
-        let told = o.target.filter(|t| self.objects.get(t).is_some_and(|t| t.is_kind_of(KindOf::Structure)
+        let told = o.targeting.target.filter(|t| self.objects.get(t).is_some_and(|t| t.is_kind_of(KindOf::Structure)
             || o.orders.last_command_source == super::host_command_button_hunt::HUNT_CMD_FROM_PLAYER));
         let fear = man.fear(now);
         let engaged = busy && far <= range;
-        let crowded = self.field_operations.fieldcraft.at(owner, at.xz()) > 1.;
+        let crowded = self.logistics.field_operations.fieldcraft.at(owner, at.xz()) > 1.;
         // Two in one place: one of them looks for his own.
         let yields = crowded && noise(id.0 ^ (now / THINKS), 65) < 0.4;
-        if let Some(m) = self.field_operations.fieldcraft.men.get_mut(&id) { m.contact = now; }
+        if let Some(m) = self.logistics.field_operations.fieldcraft.men.get_mut(&id) { m.contact = now; }
         // Shooting from a decent spot is reason enough to stay.
         if engaged && !yields && now < man.next && !(fear > 0.45 && man.cover < 0.2 && now + 60 > man.next) { return Ok(false); }
         if engaged && !crowded && man.cover > 0.25 && !marching { return Ok(false); }
@@ -468,8 +468,8 @@ impl GameLogic {
         if engaged && !crowded && noise(id.0 ^ (now / THINKS), 64) < 0.5 { return Ok(false); }
         let attacking = marching || matches!(man.order, Some(Order::March(_)));
         let found = self.find_post(id, owner, at, foe, far, range, fear, attacking, engaged);
-        let prey = self.objects.get(&id).and_then(|o| o.target);
-        let man = self.field_operations.fieldcraft.men.entry(id).or_default();
+        let prey = self.objects.get(&id).and_then(|o| o.targeting.target);
+        let man = self.logistics.field_operations.fieldcraft.men.entry(id).or_default();
         man.contact = now;
         let Some((post, cover)) = found else {
             man.next = now + 45;
@@ -481,9 +481,9 @@ impl GameLogic {
         if post.xz().distance(at.xz()) < 6. { return Ok(false); }
         let order = Some(man.order.unwrap_or_else(|| Order::interrupted(goal, told, at)));
         if !self.unit_command_script_move_to(id, post) { return Ok(false); }
-        let man = self.field_operations.fieldcraft.men.entry(id).or_default();
+        let man = self.logistics.field_operations.fieldcraft.men.entry(id).or_default();
         (man.post, man.order, man.prey, man.set) = (Some(post), order, prey.filter(|_| engaged), now);
-        *self.field_operations.fieldcraft.crowd.entry(patch(owner, post.xz())).or_default() += 1;
+        *self.logistics.field_operations.fieldcraft.crowd.entry(patch(owner, post.xz())).or_default() += 1;
         Ok(true)
     }
 
@@ -499,7 +499,7 @@ impl GameLogic {
             let worth = if o.is_kind_of(KindOf::Structure) { 0.85 }
                 else if o.is_kind_of(KindOf::Vehicle) && o.movement.velocity.length_squared() < 1. { 0.7 }
                 else if o.is_kind_of(KindOf::Shrubbery) { 0.4 } else { return None };
-            (o.contained_by.is_none() && radius < 60.).then(|| Shield { at: o.get_position().xz(), radius: radius.max(2.), worth })
+            (o.transit.contained_by.is_none() && radius < 60.).then(|| Shield { at: o.get_position().xz(), radius: radius.max(2.), worth })
         }).collect();
         let shielded = |p: Vec2| {
             let to = (e - p).normalize_or_zero();
@@ -539,11 +539,11 @@ impl GameLogic {
         let mut ranked: Vec<(f32, Vec2, f32)> = spots.into_iter().filter_map(|(p, cost)| {
             let walk = p.distance(me);
             if walk > most { return None; }
-            let mut crowd = self.field_operations.fieldcraft.at(owner, p);
+            let mut crowd = self.logistics.field_operations.fieldcraft.at(owner, p);
             if patch(owner, p) == patch(owner, me) { crowd -= 1.; }
             // Nobody shoots through the back of a friend.
             let to = (e - p).normalize_or_zero();
-            let blocked = self.field_operations.fieldcraft.at(owner, p + to * ROOM) + 0.6 * self.field_operations.fieldcraft.at(owner, p + to * ROOM * 2.);
+            let blocked = self.logistics.field_operations.fieldcraft.at(owner, p + to * ROOM) + 0.6 * self.logistics.field_operations.fieldcraft.at(owner, p + to * ROOM * 2.);
             let cover = shielded(p);
             let high = ((ground(p) - foe.y) * 0.05).clamp(-0.4, 0.8);
             Some((cost + walk * 0.8 + 60. * crowd.max(0.) + 13. * blocked.min(3.) - cover * (38. + 60. * fear) - 14. * high + 200. * self.peril(p).min(2.)
@@ -551,7 +551,7 @@ impl GameLogic {
         }).collect();
         ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
         let grid = &self.pathfinding_system.grid;
-        let surfaces = self.objects.get(&id).map(|o| o.locomotor.locomotor_surfaces).filter(|s| *s != 0).unwrap_or(generals_sim::pathfinding::SURFACE_GROUND);
+        let surfaces = self.objects.get(&id).map(|o| o.motion.locomotor.locomotor_surfaces).filter(|s| *s != 0).unwrap_or(generals_sim::pathfinding::SURFACE_GROUND);
         ranked.into_iter().take(10).find_map(|(_, p, cover)| {
             let to = Vec3::new(p.x, ground(p), p.y);
             let cell = grid.world_to_grid(to);
@@ -576,7 +576,7 @@ mod tests {
         use game_engine::common::game_common::Relationship;
 
         let mut world = GameLogic::new();
-        world.motion_rules = MotionRules::Enhanced;
+        world.rules.motion_rules = MotionRules::Enhanced;
         world.override_world_size(640., 640.);
         for (id, side, name) in [(0, Team::USA, "owner"), (1, Team::GLA, "enemy")] {
             let mut player = Player::new(id, side, name, id == 0);
@@ -614,22 +614,22 @@ End
         for (danger, engaged) in [(Deposit::Gas, false), (Deposit::Heat, true)] {
             let mut world = rifle_world();
             let id = world.create_object_for_player("FieldRifleman", 0, START).unwrap();
-            world.frame = 30;
+            world.timing.frame = 30;
             assert!(world.unit_command_attack_move_to(id, GOAL).unwrap());
             let victim_position = START + Vec3::X * 80.;
             if engaged {
                 let victim = world.create_object_for_player("FieldRifleman", 1, victim_position).unwrap();
                 assert_eq!(world.attack_state_enter(id, victim), crate::game_logic::AttackMachineResult::Continue);
-                assert_eq!(world.objects[&id].target, Some(victim));
+                assert_eq!(world.objects[&id].targeting.target, Some(victim));
             }
             // An idle child can have no current route. A firing child can have
             // an approach route of its own. Neither owns the strategic goal.
-            world.objects.get_mut(&id).unwrap().navigation.requested_destination = engaged.then_some(victim_position);
-            world.environment.landscape.ground.deposit(START.xz(), danger, 1.);
+            world.objects.get_mut(&id).unwrap().motion.navigation.requested_destination = engaged.then_some(victim_position);
+            world.battle.environment.landscape.ground.deposit(START.xz(), danger, 1.);
             assert_eq!(world.objects[&id].unit_ai_runtime.attack_move_goal(), Some(GOAL));
             assert!(world.step_out(id));
-            assert_eq!(world.field_operations.fieldcraft.men[&id].order, Some(Order::March(GOAL)));
-            let post = world.field_operations.fieldcraft.men[&id].post.unwrap();
+            assert_eq!(world.logistics.field_operations.fieldcraft.men[&id].order, Some(Order::March(GOAL)));
+            let post = world.logistics.field_operations.fieldcraft.men[&id].post.unwrap();
             assert!(world.peril(post.xz()) < 0.08);
             assert_eq!(world.objects[&id].ai_state(), AIState::Moving);
 
@@ -639,18 +639,18 @@ End
             let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
             let mut restored = rifle_world();
             builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
-            assert_eq!(restored.field_operations.fieldcraft.men[&id].order, Some(Order::March(GOAL)));
+            assert_eq!(restored.logistics.field_operations.fieldcraft.men[&id].order, Some(Order::March(GOAL)));
 
             // Complete the temporary move. Even a surviving child victim must
             // not force a chase when there is no longer a nearby contact.
             restored.set_fixture_object_position(id, post);
             assert!(restored.enter_base_ai_idle_owned(id, &mut Default::default()).unwrap());
             restored.keep_posts();
-            assert_eq!(restored.objects[&id].target, None);
-            restored.frame += CALM + 40;
+            assert_eq!(restored.objects[&id].targeting.target, None);
+            restored.timing.frame += CALM + 40;
             assert!(restored.decide(id, &mut Default::default()).unwrap());
             assert_eq!(restored.objects[&id].unit_ai_runtime.attack_move_goal(), Some(GOAL));
-            assert!(!restored.field_operations.fieldcraft.men.contains_key(&id));
+            assert!(!restored.logistics.field_operations.fieldcraft.men.contains_key(&id));
         }
     }
 
@@ -661,18 +661,18 @@ End
         let contact = START + Vec3::X * 200.;
         let enemy = world.create_object_for_player("FieldRifleman", 1, contact).unwrap();
         assert!(world.unit_command_attack_move_to(id, GOAL).unwrap());
-        world.objects.get_mut(&id).unwrap().navigation.requested_destination = Some(contact);
+        world.objects.get_mut(&id).unwrap().motion.navigation.requested_destination = Some(contact);
         assert_eq!(world.objects[&id].unit_ai_runtime.attack_move_goal(), Some(GOAL));
-        world.field_operations.fieldcraft.contacts = vec![(0, enemy, contact)].into();
+        world.logistics.field_operations.fieldcraft.contacts = vec![(0, enemy, contact)].into();
         assert!(world.decide(id, &mut Default::default()).unwrap());
-        assert_eq!(world.field_operations.fieldcraft.men[&id].order, Some(Order::March(GOAL)));
-        assert!(world.field_operations.fieldcraft.dashing(id));
+        assert_eq!(world.logistics.field_operations.fieldcraft.men[&id].order, Some(Order::March(GOAL)));
+        assert!(world.logistics.field_operations.fieldcraft.dashing(id));
     }
 
     /// Men arriving in a clump each find a place of their own within reach.
     fn spread(count: u32) -> Vec<Vec2> {
         let mut world = GameLogic::new();
-        world.motion_rules = MotionRules::Enhanced;
+        world.rules.motion_rules = MotionRules::Enhanced;
         world.pathfinding_system.grid = crate::game_logic::PathfindingGrid::new(640., 640., 10.);
         let (start, foe) = (Vec3::new(200., 0., 400.), Vec3::new(420., 0., 400.));
         (1..=count).map(|i| {
@@ -683,7 +683,7 @@ End
             man.set_position(start);
             world.objects.insert(id, man);
             let (post, _) = world.find_post(id, 1, start, foe, 220., 100., 0., true, false).expect("a post");
-            *world.field_operations.fieldcraft.crowd.entry(patch(1, post.xz())).or_default() += 1;
+            *world.logistics.field_operations.fieldcraft.crowd.entry(patch(1, post.xz())).or_default() += 1;
             assert!(post.distance(foe) < 100., "{post}");
             post.xz()
         }).collect()

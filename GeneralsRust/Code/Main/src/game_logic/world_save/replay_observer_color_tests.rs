@@ -23,7 +23,7 @@ fn synthetic_observer_projects_authored_zero_day_and_night_to_host_sides_and_cor
             assert_eq!(actual.color_night_rgb, (71, 83, 97));
             assert!(actual.is_replay_observer());
             world.install_replay_observer_side();
-            let sides = &world.player_setup.prepared_map_sides;
+            let sides = &world.definitions.player_setup.prepared_map_sides;
             let side = sides
                 .find_side_info(
                     "ReplayObserver",
@@ -47,7 +47,7 @@ fn synthetic_observer_projects_authored_zero_day_and_night_to_host_sides_and_cor
                 world.get_player(observer).unwrap().color_night_rgb,
                 (71, 83, 97)
             );
-            assert_eq!(world.player_setup.prepared_map_sides.get_num_sides(), 1);
+            assert_eq!(world.definitions.player_setup.prepared_map_sides.get_num_sides(), 1);
         },
     );
 }

@@ -47,9 +47,9 @@ impl GameLogic {
             return;
         };
         let Some(template) = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
-            .and_then(|content| content.admitted_template(&ping_object.template_name))
+            .and_then(|content| content.admitted_template(&ping_object.identity.template_name))
         else {
             return;
         };
@@ -92,14 +92,14 @@ impl GameLogic {
             change_interval: module.change_interval,
             grow_interval: module.grow_interval,
         };
-        self.recon.spy_grid_decals.0.push(SpyGrid {
+        self.special_ops.recon.spy_grid_decals.0.push(SpyGrid {
             ping,
-            identity: Arc::downgrade(&ping_object.visual_draw_identity_token),
-            start_frame: self.frame,
+            identity: Arc::downgrade(&ping_object.display.visual_draw_identity_token),
+            start_frame: self.timing.frame,
             config,
             runtime: DynamicShroudRuntime::new(
                 config,
-                self.frame,
+                self.timing.frame,
                 ping_object.get_shroud_clearing_range(),
             ),
             last_frame: None,
@@ -120,19 +120,19 @@ impl GameLogic {
 
     pub(crate) fn update_spy_grid_decals(&mut self, effects: &mut ScriptPresentationEffects<'_>) {
         let objects = &self.objects;
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let mut allocator = effects
             .view
             .as_deref_mut()
             .and_then(|view| view.projected_radius_allocator());
-        self.recon.spy_grid_decals.0.retain_mut(|grid| {
+        self.special_ops.recon.spy_grid_decals.0.retain_mut(|grid| {
             let Some(object) = objects.get(&grid.ping) else {
                 return false;
             };
             if !object.is_alive()
                 || !std::ptr::eq(
                     grid.identity.as_ptr(),
-                    Arc::as_ptr(&object.visual_draw_identity_token),
+                    Arc::as_ptr(&object.display.visual_draw_identity_token),
                 )
             {
                 return false;

@@ -12,9 +12,9 @@ impl Default for PowerBarRules {
     fn default() -> Self {
         let data = GlobalData::new();
         Self {
-            base: data.power_bar_base,
-            intervals: data.power_bar_intervals,
-            yellow_range: data.power_bar_yellow_range,
+            base: data.hud.power_bar_base,
+            intervals: data.hud.power_bar_intervals,
+            yellow_range: data.hud.power_bar_yellow_range,
         }
     }
 }
@@ -23,9 +23,9 @@ impl PowerBarRules {
     /// Standalone Core clients can still use their own GlobalData adapter.
     pub fn from_global_data(data: &GlobalData) -> Self {
         Self {
-            base: data.power_bar_base,
-            intervals: data.power_bar_intervals,
-            yellow_range: data.power_bar_yellow_range,
+            base: data.hud.power_bar_base,
+            intervals: data.hud.power_bar_intervals,
+            yellow_range: data.hud.power_bar_yellow_range,
         }
     }
 
@@ -33,9 +33,9 @@ impl PowerBarRules {
     /// the parser's temporary GlobalData to any other session.
     pub fn overlay_ini_text(self, contents: &str) -> Result<Self, String> {
         let mut draft = GlobalData::new();
-        draft.power_bar_base = self.base;
-        draft.power_bar_intervals = self.intervals;
-        draft.power_bar_yellow_range = self.yellow_range;
+        draft.hud.power_bar_base = self.base;
+        draft.hud.power_bar_intervals = self.intervals;
+        draft.hud.power_bar_yellow_range = self.yellow_range;
         let mut ini = INI::new();
         ini.with_inline_source(contents, |ini| {
             loop {
@@ -54,9 +54,9 @@ impl PowerBarRules {
         })
         .map_err(|error| error.to_string())?;
         Ok(Self {
-            base: draft.power_bar_base,
-            intervals: draft.power_bar_intervals,
-            yellow_range: draft.power_bar_yellow_range,
+            base: draft.hud.power_bar_base,
+            intervals: draft.hud.power_bar_intervals,
+            yellow_range: draft.hud.power_bar_yellow_range,
         })
     }
 }

@@ -64,7 +64,7 @@ fn execute(world: &mut GameLogic, name: &str) -> i32 {
         .unwrap();
     engine
         .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.frame),
+            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
             &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
         )
         .unwrap();
@@ -108,7 +108,7 @@ fn team_guard_at_an_off_grid_post_keeps_its_heading_without_requesting_a_path() 
     let unit = world.host_object(id).unwrap();
     assert_eq!(unit.unit_ai_runtime.guard_phase(), Some(generals_sim::object::ai::GuardPhase::Idle));
     assert!(unit.unit_ai_runtime.guard_scan_deadline().is_some());
-    assert!(unit.movement.path.is_empty() && !unit.navigation.waiting_for_path && !unit.status.moving);
+    assert!(unit.movement.path.is_empty() && !unit.motion.navigation.waiting_for_path && !unit.status.moving);
     assert_eq!(unit.get_position(), post);
     assert!((unit.get_orientation() - 0.7).abs() < 0.001);
 }
@@ -118,7 +118,7 @@ fn team_guard_members_keep_distinct_posts_formation_and_locomotor() {
     let (mut world, first, second) = world();
     team(&world, "GuardRoster", &[first, second], false, true);
     // The roster, not player/faction or writable name census, selects members.
-    world.host_object_mut(first).unwrap().team_instance_name = "Unrelated".into();
+    world.host_object_mut(first).unwrap().identity.team_instance_name = "Unrelated".into();
     world.host_object_mut(second).unwrap().owner_player_id = None;
     let first_post = world.host_object(first).unwrap().get_position();
     let second_post = world.host_object(second).unwrap().get_position();
@@ -126,13 +126,13 @@ fn team_guard_members_keep_distinct_posts_formation_and_locomotor() {
     assert_guard(&world, first, first_post);
     assert_guard(&world, second, second_post);
     let unit = world.host_object(first).unwrap();
-    assert_eq!(unit.navigation.formation_id, 19);
-    assert_eq!(unit.navigation.formation_offset, glam::Vec2::new(4.0, 6.0));
+    assert_eq!(unit.motion.navigation.formation_id, 19);
+    assert_eq!(unit.motion.navigation.formation_offset, glam::Vec2::new(4.0, 6.0));
     assert_eq!(
-        unit.locomotor.cur_locomotor_name.as_deref(),
+        unit.motion.locomotor.cur_locomotor_name.as_deref(),
         Some("RedguardLocomotor")
     );
-    assert_eq!(unit.locomotor.cur_locomotor_set.as_deref(), Some("SET_PANIC"));
+    assert_eq!(unit.motion.locomotor.cur_locomotor_set.as_deref(), Some("SET_PANIC"));
 }
 
 #[test]
@@ -187,7 +187,7 @@ fn team_guard_calling_team_precedes_condition_team() {
 #[test]
 fn team_guard_missing_exact_identity_never_creates_or_uses_faction_census() {
     let (mut world, id, _) = world();
-    world.host_object_mut(id).unwrap().team_instance_name = "MissingTeam".into();
+    world.host_object_mut(id).unwrap().identity.team_instance_name = "MissingTeam".into();
     team(&world, "GuardRoster", &[id], false, true);
     let before = world.team_factory.lock().unwrap().instances().snapshot().len();
     for name in ["MissingTeam", "guardroster", " GuardRoster ", THIS_TEAM] {
@@ -230,7 +230,7 @@ fn team_guard_skips_non_ai_and_rejected_members_without_named_preparation() {
                 .set_authored_ai_update_interface(Some(false));
         },
         |u| u.status.effectively_dead = true,
-        |u| u.health.current = 0.0,
+        |u| u.active_body_ledger.health.current = 0.0,
         |u| {
             u.template_mut().add_kind_of(KindOf::Immobile);
         },
@@ -250,8 +250,8 @@ fn team_guard_skips_non_ai_and_rejected_members_without_named_preparation() {
         assert_guard(&world, accepted, post);
         let unit = world.host_object(rejected).unwrap();
         assert_eq!(unit.active_guard_position(), None);
-        assert_eq!(unit.navigation.formation_id, 19);
-        assert_eq!(unit.locomotor.cur_locomotor_set.as_deref(), Some("SET_PANIC"));
+        assert_eq!(unit.motion.navigation.formation_id, 19);
+        assert_eq!(unit.motion.locomotor.cur_locomotor_set.as_deref(), Some("SET_PANIC"));
         assert_eq!(
             unit.orders.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
@@ -264,7 +264,7 @@ fn team_guard_reentry_exits_hunt_and_clears_previous_goal_immediately() {
     let (mut world, id, target) = world();
     team(&world, "GuardRoster", &[id], false, true);
     assert!(world.unit_command_patrol(id));
-    let frame = world.frame;
+    let frame = world.timing.frame;
     let (unit, attack_events) = world.host_object_and_attack_events_mut(id).unwrap();
     unit.set_target(
         Some(target),
@@ -272,7 +272,7 @@ fn team_guard_reentry_exits_hunt_and_clears_previous_goal_immediately() {
         attack_events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    unit.navigation.pending_move = Some(Vec3::splat(300.0));
+    unit.motion.navigation.pending_move = Some(Vec3::splat(300.0));
     unit.set_guard_target(
         Some(target),
         frame,
@@ -283,9 +283,9 @@ fn team_guard_reentry_exits_hunt_and_clears_previous_goal_immediately() {
     assert_eq!(execute(&mut world, "GuardRoster"), 1);
     assert_guard(&world, id, post);
     let unit = world.host_object(id).unwrap();
-    assert_eq!(unit.target, None);
+    assert_eq!(unit.targeting.target, None);
     assert_eq!(unit.active_guard_target(), None);
-    assert_eq!(unit.navigation.pending_move, None);
+    assert_eq!(unit.motion.navigation.pending_move, None);
     assert_eq!(unit.active_guard_area(), None);
     assert!(!unit.is_hunting());
     assert_eq!(unit.unit_ai_runtime.hunt_scan_deadline(), None);
@@ -317,8 +317,8 @@ fn team_guard_snapshot_continues_without_reissuing_the_team_command() {
     };
     // Transfer through production admission; one exact controller and roster.
     let object = source.host_object_mut(id).unwrap();
-    object.team_instance_name = "GuardRoster".into();
-    object.team_instance_id = Some(roster);
+    object.identity.team_instance_name = "GuardRoster".into();
+    object.identity.team_instance_id = Some(roster);
     source.activate_team_for_host_object(id);
     assert_eq!(execute(&mut source, "GuardRoster"), 1);
     let builder = crate::save_load::SnapshotBuilder::new();
@@ -335,11 +335,11 @@ fn team_guard_snapshot_continues_without_reissuing_the_team_command() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
     for _ in 0..12 {
-        let frame = source.frame;
+        let frame = source.timing.frame;
         source.update_with_dt_budget(1.0 / 30.0, 1);
         restored.update_with_dt_budget(1.0 / 30.0, 1);
-        assert_eq!(source.frame, frame + 1);
-        assert_eq!(restored.frame, source.frame);
+        assert_eq!(source.timing.frame, frame + 1);
+        assert_eq!(restored.timing.frame, source.timing.frame);
         let a = source.host_object(id).unwrap();
         let b = restored.host_object(id).unwrap();
         assert_eq!(a.ai_state(), b.ai_state());

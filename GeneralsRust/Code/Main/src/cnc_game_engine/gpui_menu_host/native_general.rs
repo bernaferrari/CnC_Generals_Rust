@@ -123,16 +123,16 @@ impl CnCGameEngine {
         self.with_receiving_menu_effects(|effects| {
             main_menu::launch_native_campaign("", difficulty, true, effects)
         })??;
-        if let Some(host) = self.gpui_menu.as_mut() {
+        if let Some(host) = self.application.gpui_menu.as_mut() {
             host.navigation.general = Some(GeneralPicker::default());
         }
         Ok(())
     }
 
     pub(super) fn native_general_screen(&self) -> Option<MenuScreen> {
-        let picker = self.gpui_menu.as_ref()?.navigation.general.as_ref()?;
-        let catalog = self.game_client.challenge_generals();
-        self.game_client
+        let picker = self.application.gpui_menu.as_ref()?.navigation.general.as_ref()?;
+        let catalog = self.control.game_client.challenge_generals();
+        self.control.game_client
             .window_manager_owner_ref()
             .with_manager_ref(|manager| {
                 manager
@@ -144,7 +144,7 @@ impl CnCGameEngine {
 
     pub(super) fn tick_native_general(&mut self) -> Result<(), String> {
         let Some(picker) = self
-            .gpui_menu
+            .application.gpui_menu
             .as_mut()
             .and_then(|h| h.navigation.general.as_mut())
         else {
@@ -171,13 +171,13 @@ impl CnCGameEngine {
             return Ok(false);
         }
         let Some(picker) = self
-            .gpui_menu
+            .application.gpui_menu
             .as_mut()
             .and_then(|h| h.navigation.general.as_mut())
         else {
             return Ok(false);
         };
-        let catalog = self.game_client.challenge_generals();
+        let catalog = self.control.game_client.challenge_generals();
         match action {
             MenuAction::ChallengeHover {
                 name,
@@ -201,7 +201,7 @@ impl CnCGameEngine {
                         manager.clear_challenge_game_info();
                     }
                 })?;
-                if let Some(host) = self.gpui_menu.as_mut() {
+                if let Some(host) = self.application.gpui_menu.as_mut() {
                     host.navigation.general = None;
                 }
             }
@@ -210,7 +210,7 @@ impl CnCGameEngine {
                     && self.with_receiving_menu_effects(|effects| {
                         launch_native_general(index, effects)
                     })?
-                    && let Some(host) = self.gpui_menu.as_mut()
+                    && let Some(host) = self.application.gpui_menu.as_mut()
                 {
                     host.navigation.general = None;
                 }
@@ -228,7 +228,7 @@ impl CnCGameEngine {
                         effects.play_menu_audio(&sound)
                     })?;
                     if let Some(picker) = self
-                        .gpui_menu
+                        .application.gpui_menu
                         .as_mut()
                         .and_then(|h| h.navigation.general.as_mut())
                     {

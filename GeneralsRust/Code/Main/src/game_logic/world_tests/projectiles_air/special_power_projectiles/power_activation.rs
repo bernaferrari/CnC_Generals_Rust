@@ -89,7 +89,7 @@ fn helix_nuke_unpause_hits_helix_nuke_bomb_not_nuclear_missile() {
         obj.is_special_power_countdown_paused(&SpecialPowerType::HelixNukeBomb),
         "ctor StartsPaused must pause HelixNukeBomb"
     );
-    let pauses: u32 = obj.special_powers.authored_special_power_timers.values().map(|state| state.1).sum();
+    let pauses: u32 = obj.abilities.special_powers.authored_special_power_timers.values().map(|state| state.1).sum();
     assert_eq!(pauses, 1, "ctor StartsPaused must pause the one authored power once");
     assert!(
         !obj.is_special_power_countdown_paused(&SpecialPowerType::NuclearMissile),
@@ -119,7 +119,7 @@ fn starts_paused_module_and_capture_flag_do_not_double_pause() {
         .create_object_for_player("AmericaInfantryRanger", 0, glam::Vec3::ZERO)
         .unwrap();
     let obj = logic.objects.get(&id).unwrap();
-    let pauses: u32 = obj.special_powers.authored_special_power_timers.values().map(|state| state.1).sum();
+    let pauses: u32 = obj.abilities.special_powers.authored_special_power_timers.values().map(|state| state.1).sum();
     assert_eq!(pauses, 1, "ctor + SpecialPowerCreate must not stack StartsPaused");
     logic.apply_upgrade_to_object(id, "Upgrade_InfantryCaptureBuilding");
     let obj = logic.objects.get(&id).unwrap();
@@ -140,12 +140,12 @@ fn defector_special_power_defects_enemy() {
     template.set_health(1000.0);
     template.add_kind_of(KindOf::Structure);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaCommandCenter".into(), template);
     let mut tank = ThingTemplate::new("TestTank");
     tank.set_health(200.0);
     tank.add_kind_of(KindOf::Vehicle);
-    logic.templates.insert("TestTank".into(), tank);
+    logic.definitions.templates.insert("TestTank".into(), tank);
 
     let caster = logic
         .create_object("AmericaCommandCenter", Team::USA, glam::Vec3::ZERO)
@@ -157,9 +157,9 @@ fn defector_special_power_defects_enemy() {
     let v = logic.objects.get(&victim).unwrap();
     assert_eq!(v.team, Team::USA);
     assert!(v.is_undetected_defector());
-    assert_eq!(logic.tactical_powers.defector_special.activations, 1);
-    assert_eq!(logic.tactical_powers.defector_special.victims_defected, 1);
-    assert_eq!(logic.tactical_powers.defector_special.last_victim_id, victim.0);
+    assert_eq!(logic.special_ops.tactical_powers.defector_special.activations, 1);
+    assert_eq!(logic.special_ops.tactical_powers.defector_special.victims_defected, 1);
+    assert_eq!(logic.special_ops.tactical_powers.defector_special.last_victim_id, victim.0);
 }
 
 #[test]
@@ -209,7 +209,7 @@ fn baikonur_launch_door_and_detonation() {
     let mut tower = ThingTemplate::new("BaikonurLaunchTower");
     tower.set_health(5000.0);
     tower.add_kind_of(KindOf::Structure);
-    logic.templates.insert("BaikonurLaunchTower".into(), tower);
+    logic.definitions.templates.insert("BaikonurLaunchTower".into(), tower);
 
     let tower_id = logic
         .create_object(
@@ -236,12 +236,12 @@ fn baikonur_launch_door_and_detonation() {
         logic
             .objects
             .registered_values()
-            .any(|o| o.template_name == BAIKONUR_DETONATION_OBJECT)
+            .any(|o| o.identity.template_name == BAIKONUR_DETONATION_OBJECT)
     );
     assert!(
-        logic.special_power_strikes.neutron_slow_death_field_count() >= 1
+        logic.special_ops.special_power_strikes.neutron_slow_death_field_count() >= 1
             || logic
-                .special_power_strikes
+                .special_ops.special_power_strikes
                 .neutron_slow_death_spawned_total()
                 >= 1
     );

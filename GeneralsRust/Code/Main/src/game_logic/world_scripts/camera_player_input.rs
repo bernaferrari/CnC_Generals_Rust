@@ -10,9 +10,9 @@ impl GameLogic {
         if !delta.is_finite() {
             return Err("nonfinite player camera rotation".into());
         }
-        self.session_view.camera.camera_yaw_radians += delta;
+        self.view.session_view.camera.camera_yaw_radians += delta;
         crate::presentation_frame::camera::motion::normalize_yaw(
-            &mut self.session_view.camera.camera_yaw_radians,
+            &mut self.view.session_view.camera.camera_yaw_radians,
         );
         // setAngle is still a setter when delta==0; no approximate equality gate.
         self.cancel_scripted_camera_from_player_set();
@@ -23,7 +23,7 @@ impl GameLogic {
         steps: f32,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> Result<(), String> {
-        let max = self.session_view.camera.settings.maximum();
+        let max = self.view.session_view.camera.settings.maximum();
         self.admit_player_camera_height_step_with_limit(steps, max, effects)
     }
 
@@ -38,15 +38,15 @@ impl GameLogic {
         if !steps.is_finite() || !max.is_finite() {
             return Err("nonfinite player camera height step".into());
         }
-        let (min, _) = self.session_view.camera.settings.bounds();
-        let goal = self.session_view.camera.native_camera.desired() + steps * 10.;
-        self.session_view
+        let (min, _) = self.view.session_view.camera.settings.bounds();
+        let goal = self.view.session_view.camera.native_camera.desired() + steps * 10.;
+        self.view.session_view
             .camera
             .native_camera
             .set_height(goal, min, max);
         self.cancel_scripted_camera_from_player_set();
-        self.session_view.camera.invalidate_constraints();
-        self.session_view.camera.scripted_camera_constraint_widen = None;
+        self.view.session_view.camera.invalidate_constraints();
+        self.view.session_view.camera.scripted_camera_constraint_widen = None;
         self.commit_native_camera_with_effects(effects)
     }
     pub(crate) fn admit_player_camera_wheel(

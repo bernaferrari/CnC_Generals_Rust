@@ -291,7 +291,7 @@ pub(crate) fn collect_presentation_world_anims(logic: &GameLogic) -> Vec<Present
     // Birth order is the original UI prepend order, including equal-frame
     // money and promotion admissions. Reading never drains or re-ages it.
     logic
-        .session_view
+        .view.session_view
         .world_animations
         .births()
         .cloned()

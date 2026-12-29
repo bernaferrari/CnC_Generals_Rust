@@ -65,7 +65,7 @@ fn enter(
 },
     );
     assert_eq!(
-        world.host_object(passenger).unwrap().contained_by,
+        world.host_object(passenger).unwrap().transit.contained_by,
         Some(container)
     );
     assert!(
@@ -91,7 +91,7 @@ fn remove(
             ..Default::default()
 }
     ).expect("result"), true);
-    assert_eq!(world.host_object(passenger).unwrap().contained_by, None);
+    assert_eq!(world.host_object(passenger).unwrap().transit.contained_by, None);
     assert!(
         !world
             .host_object(container)
@@ -123,8 +123,8 @@ fn native_containment_audio_is_immediate_ordered_and_instance_owned() {
         cue.get_player_index(),
         container.owner_player_id.unwrap() as i32
     );
-    a.frame = 7;
-    b.frame = 7;
+    a.timing.frame = 7;
+    b.timing.frame = 7;
     enter(&mut b, bc, bp, &mut bo);
     remove(&mut a, ac, ap, &mut ao);
     audio::assert_events(
@@ -164,8 +164,8 @@ fn native_containment_audio_is_immediate_ordered_and_instance_owned() {
             ("BFalling", bp),
         ],
     );
-    assert_eq!(a.host_object(ac).unwrap().sounds.last_load_sound_frame, 7);
-    assert_eq!(a.host_object(ac).unwrap().sounds.last_unload_sound_frame, 7);
+    assert_eq!(a.host_object(ac).unwrap().display.sounds.last_load_sound_frame, 7);
+    assert_eq!(a.host_object(ac).unwrap().display.sounds.last_unload_sound_frame, 7);
     // A never borrows/changes B's real recipient, even with identical Object IDs.
     a.reset();
     audio::assert_events(
@@ -220,7 +220,7 @@ End
         .create_object_for_player("AudioOwnerPassenger", 0, Vec3::ZERO)
         .unwrap();
     let mut output = audio::manager(&[]);
-    silent.frame = 12;
+    silent.timing.frame = 12;
     silent.play_container_enter_sound(
         c,
         &mut ScriptPresentationEffects {
@@ -236,15 +236,15 @@ End
             ..Default::default()
 },
     );
-    assert_eq!(silent.host_object(c).unwrap().sounds.last_load_sound_frame, 12);
-    assert_eq!(silent.host_object(c).unwrap().sounds.last_unload_sound_frame, 12);
+    assert_eq!(silent.host_object(c).unwrap().display.sounds.last_load_sound_frame, 12);
+    assert_eq!(silent.host_object(c).unwrap().display.sounds.last_unload_sound_frame, 12);
     audio::assert_events(&output, &[]);
 }
 
 #[test]
 fn native_containment_encoded_restore_rebinds_audio_to_receiving_template() {
     let (mut a, c, p) = world("Save");
-    a.frame = 7;
+    a.timing.frame = 7;
     let mut before = audio::manager(&["SaveEnter", "SaveLoad"]);
     enter(&mut a, c, p, &mut before);
     let builder = crate::save_load::SnapshotBuilder::new();
@@ -255,7 +255,7 @@ fn native_containment_encoded_restore_rebinds_audio_to_receiving_template() {
     builder
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
-    restored.frame = 8;
+    restored.timing.frame = 8;
     let mut after = audio::manager(&["SaveExit", "SaveUnload", "SaveFalling"]);
     remove(&mut restored, c, p, &mut after);
     audio::assert_events(
@@ -285,7 +285,7 @@ fn native_module_static_nosound_retains_current_cue_and_none_is_registered_name(
     let p = world
         .create_object_for_player("AudioOwnerPassenger", 0, Vec3::ZERO)
         .unwrap();
-    world.frame = 9;
+    world.timing.frame = 9;
     let mut output = audio::manager(&[
         "StaticEnter",
         "StaticLoad",

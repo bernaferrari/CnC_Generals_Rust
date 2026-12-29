@@ -118,7 +118,7 @@ fn occupied_observer_precedes_synthetic_replay_observer_and_takes_taken_player_s
                 !world.will_install_multiplayer_scripts(),
                 "observer must not create a second team"
             );
-            let admission = world.player_setup.initial_skirmish_admission.as_ref().unwrap();
+            let admission = world.definitions.player_setup.initial_skirmish_admission.as_ref().unwrap();
             assert_eq!(
                 admission
                     .config
@@ -380,16 +380,16 @@ fn occupied_observer_random_color_survives_save_and_actual_rep_header_admission(
             invalid.source_game_info.as_mut().unwrap().0.slots[3].color = -2;
             let mut rejected_world = GameLogic::new();
             lobby_definition_tests::admit_slot_world(&mut rejected_world, &definitions);
-            rejected_world.player_setup.multiplayer_definitions = Some(settings.clone());
+            rejected_world.definitions.player_setup.multiplayer_definitions = Some(settings.clone());
             assert!(
                 apply_skirmish_config(&mut rejected_world, &invalid).is_err(),
                 "new occupied observer input must reject the invented color -2 sentinel"
             );
             let mut world = GameLogic::new();
             lobby_definition_tests::admit_slot_world(&mut world, &definitions);
-            world.player_setup.multiplayer_definitions = Some(settings.clone());
+            world.definitions.player_setup.multiplayer_definitions = Some(settings.clone());
             apply_skirmish_config(&mut world, &config).unwrap();
-            let admission = world.player_setup.initial_skirmish_admission.as_ref().unwrap();
+            let admission = world.definitions.player_setup.initial_skirmish_admission.as_ref().unwrap();
             let source = admission.source.as_ref().unwrap();
             let selected = source.slots[3].color;
             assert!(
@@ -433,7 +433,7 @@ fn occupied_observer_random_color_survives_save_and_actual_rep_header_admission(
                     .unwrap();
             let mut restored = GameLogic::new();
             lobby_definition_tests::admit_slot_world(&mut restored, &definitions);
-            restored.player_setup.multiplayer_definitions = Some(settings.clone());
+            restored.definitions.player_setup.multiplayer_definitions = Some(settings.clone());
             saved.admit(&mut restored).unwrap();
             assert_eq!(
                 (
@@ -502,10 +502,10 @@ fn occupied_observer_random_color_survives_save_and_actual_rep_header_admission(
             assert_eq!(replay_slot.color_rgb, expected.0);
             let mut replay_world = GameLogic::new();
             lobby_definition_tests::admit_slot_world(&mut replay_world, &definitions);
-            replay_world.player_setup.multiplayer_definitions = Some(settings);
+            replay_world.definitions.player_setup.multiplayer_definitions = Some(settings);
             apply_skirmish_config(&mut replay_world, &replay_config).unwrap();
             assert_eq!(replay_world.get_player(3).unwrap().color_night_rgb, expected.1);
-            assert_eq!(replay_world.player_setup.initial_skirmish_admission.as_ref().unwrap().config.recorded_palette.unwrap()[3], selected);
+            assert_eq!(replay_world.definitions.player_setup.initial_skirmish_admission.as_ref().unwrap().config.recorded_palette.unwrap()[3], selected);
         },
     );
 }

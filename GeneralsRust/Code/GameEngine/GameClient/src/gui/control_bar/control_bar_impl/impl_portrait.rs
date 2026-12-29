@@ -300,9 +300,9 @@ impl ControlBar {
         };
         gamelogic::helpers::TheGameClient.set_drawable_position(self.rally_point_drawable_id, &pos);
         let data = game_engine::common::global_data::read();
-        let downwind = data.downwind_angle;
+        let downwind = data.sky.downwind_angle;
         let night = matches!(
-            data.time_of_day,
+            data.lighting.time_of_day,
             game_engine::common::global_data::TimeOfDay::Night
         );
         drop(data);

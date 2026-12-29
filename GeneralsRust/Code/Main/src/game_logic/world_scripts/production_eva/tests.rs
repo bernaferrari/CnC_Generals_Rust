@@ -87,7 +87,7 @@ fn same_faction_ally_beacon_detected() {
     logic.add_player(local);
     logic.add_player(ally);
     logic.try_eva_beacon_detected(1);
-    assert!(logic.alerts.eva_beacon_detected > 0);
+    assert!(logic.mission.alerts.eva_beacon_detected > 0);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::BeaconDetected),
@@ -104,13 +104,13 @@ fn campaign_ally_hero_detection_skipped() {
     logic.add_player(local);
     logic.add_player(china);
     let mut lotus = ThingTemplate::new("ChinaInfantryBlackLotus");
-    lotus.capture_power = crate::game_logic::CapturePowerKind::BlackLotus;
+    lotus.capture.power = crate::game_logic::CapturePowerKind::BlackLotus;
     lotus
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Hero)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryBlackLotus".into(), lotus);
     let id = logic
         .create_object_for_player("ChinaInfantryBlackLotus", 1, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -126,17 +126,17 @@ fn fire_stealth_discover_skips_hero_eva_when_detector_not_local() {
     logic.add_player(Player::new(1, Team::China, "China", false));
     logic.add_player(Player::new(2, Team::GLA, "GLA", false));
     let mut lotus = ThingTemplate::new("ChinaInfantryBlackLotus");
-    lotus.capture_power = crate::game_logic::CapturePowerKind::BlackLotus;
+    lotus.capture.power = crate::game_logic::CapturePowerKind::BlackLotus;
     lotus
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Hero)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryBlackLotus".into(), lotus);
     let mut det_t = ThingTemplate::new("GLAVehicleRadarVan");
     det_t.add_kind_of(KindOf::Vehicle).set_health(200.0);
-    logic.templates.insert("GLAVehicleRadarVan".into(), det_t);
+    logic.definitions.templates.insert("GLAVehicleRadarVan".into(), det_t);
     let hero = logic
         .create_object_for_player("ChinaInfantryBlackLotus", 1, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("lotus");
@@ -156,20 +156,20 @@ fn fire_stealth_discover_enemy_hero_eva_throttled_by_try_event() {
     logic.add_player(Player::new(0, Team::USA, "Local", true));
     logic.add_player(Player::new(1, Team::China, "China", false));
     let mut lotus = ThingTemplate::new("ChinaInfantryBlackLotus");
-    lotus.capture_power = crate::game_logic::CapturePowerKind::BlackLotus;
+    lotus.capture.power = crate::game_logic::CapturePowerKind::BlackLotus;
     // StealthUpdate EnemyDetectionEvaEvent: the EVA name comes from the
     // admitted module (StealthUpdate.cpp), never the template name.
-    lotus.stealth_enemy_detection_eva = Some("EnemyBlackLotusDetected".into());
+    lotus.stealth.stealth_enemy_detection_eva = Some("EnemyBlackLotusDetected".into());
     lotus
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Hero)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryBlackLotus".into(), lotus);
     let mut det_t = ThingTemplate::new("AmericaVehicleHumvee");
     det_t.add_kind_of(KindOf::Vehicle).set_health(200.0);
-    logic.templates.insert("AmericaVehicleHumvee".into(), det_t);
+    logic.definitions.templates.insert("AmericaVehicleHumvee".into(), det_t);
     let hero_a = logic
         .create_object_for_player("ChinaInfantryBlackLotus", 1, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("lotus a");
@@ -228,7 +228,7 @@ fn spawn_local_particle_cannon(
     logic: &mut GameLogic,
     required_science: Option<&str>,
 ) -> ObjectId {
-    if !logic.players.contains_key(&0) {
+    if !logic.roster.players.contains_key(&0) {
         logic.add_player(Player::new(0, Team::USA, "Local", true));
     }
     let mut template = ThingTemplate::new("AmericaParticleUplinkCannon");
@@ -237,18 +237,18 @@ fn spawn_local_particle_cannon(
         .add_kind_of(KindOf::FSSuperweapon)
         .set_health(4000.0);
     template
-        .special_power_modules
+        .powers.special_power_modules
         .push(particle_cannon_module(required_science));
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaParticleUplinkCannon".into(), template);
     let id = logic
         .create_object_for_player("AmericaParticleUplinkCannon", 0, glam::Vec3::ZERO)
         .expect("puc");
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.template_mut().special_power_modules.clear();
+        obj.template_mut().powers.special_power_modules.clear();
         obj.template_mut()
-            .special_power_modules
+            .powers.special_power_modules
             .push(particle_cannon_module(required_science));
     }
     logic.clear_eva_science_hidden_latch(id);
@@ -298,7 +298,7 @@ fn superweapon_ready_skips_hidden_by_science_and_never_clears() {
         "creation without RequiredScience must latch hiddenByScience"
     );
     assert!(logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .unlock_science("SCIENCE_ParticleCannonTest"));
@@ -315,7 +315,7 @@ fn superweapon_ready_announces_when_science_owned_at_creation() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "Local", true));
     assert!(logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .unlock_science("SCIENCE_ParticleCannonTest"));
@@ -364,11 +364,11 @@ fn superweapon_ready_suppressed_while_under_construction_then_announces_on_compl
     {
         let obj = logic.objects.get_mut(&id).unwrap();
         obj.status.under_construction = true;
-        obj.special_powers.authored_special_power_timers.clear();
-        obj.special_powers.authored_special_power_timers.insert(0, (0.05, 0));
-        obj.special_powers.cooldowns.clear();
+        obj.abilities.special_powers.authored_special_power_timers.clear();
+        obj.abilities.special_powers.authored_special_power_timers.insert(0, (0.05, 0));
+        obj.abilities.special_powers.cooldowns.clear();
         obj.refresh_special_power_aggregate_cooldown();
-        assert!(!obj.powers.special_power_ready);
+        assert!(!obj.abilities.powers.special_power_ready);
     }
     let _ = logic.take_eva_requests();
     // Cooldown expires while still under construction: must NOT announce.
@@ -377,7 +377,7 @@ fn superweapon_ready_suppressed_while_under_construction_then_announces_on_compl
         logic.observations.announcements.eva_superweapon_ready, 0,
         "C++ InGameUI.cpp:3535 suppresses ready EVA while UNDER_CONSTRUCTION"
     );
-    assert!(logic.objects.get(&id).unwrap().powers.special_power_ready);
+    assert!(logic.objects.get(&id).unwrap().abilities.powers.special_power_ready);
     // Construction completes: next tick must announce once, not lose the edge.
     logic.objects.get_mut(&id).unwrap().status.under_construction = false;
     logic.update_construction(&[id], 0.1).unwrap();
@@ -408,13 +408,13 @@ fn multi_superweapon_object_announces_each_module_independently_on_its_own_timer
         nuke_module.special_power_template = "SuperweaponNeutronMissile".into();
         nuke_module.command_power =
             Some(crate::command_system::SpecialPowerType::NuclearMissile);
-        obj.template_mut().special_power_modules.push(nuke_module);
-        obj.special_powers.authored_special_power_timers.clear();
+        obj.template_mut().powers.special_power_modules.push(nuke_module);
+        obj.abilities.special_powers.authored_special_power_timers.clear();
         // Module 0 (ParticleCannon) ready in 0.05s; Module 1 (NuclearMissile) ready in 0.25s.
-        obj.special_powers.authored_special_power_timers.insert(0, (0.05, 0));
-        obj.special_powers.authored_special_power_timers.insert(1, (0.25, 0));
+        obj.abilities.special_powers.authored_special_power_timers.insert(0, (0.05, 0));
+        obj.abilities.special_powers.authored_special_power_timers.insert(1, (0.25, 0));
         obj.refresh_special_power_aggregate_cooldown();
-        assert!(!obj.powers.special_power_ready);
+        assert!(!obj.abilities.powers.special_power_ready);
     }
     let _ = logic.take_eva_requests();
 
@@ -422,7 +422,7 @@ fn multi_superweapon_object_announces_each_module_independently_on_its_own_timer
     // C++ InGameUI.cpp:3503-3617 announces ParticleCannon immediately without waiting for module 1.
     logic.update_construction(&[id], 0.1).unwrap();
     assert!(
-        !logic.objects.get(&id).unwrap().powers.special_power_ready,
+        !logic.objects.get(&id).unwrap().abilities.powers.special_power_ready,
         "aggregate readiness is still false while module 1 is reloading"
     );
     assert_eq!(logic.observations.announcements.eva_superweapon_ready, 1);
@@ -449,7 +449,7 @@ fn multi_superweapon_object_announces_each_module_independently_on_its_own_timer
         .objects
         .get_mut(&id)
         .unwrap()
-        .special_powers.authored_special_power_timers
+        .abilities.special_powers.authored_special_power_timers
         .insert(0, (0.05, 0));
     logic.update_construction(&[id], 0.02).unwrap();
     assert!(logic.take_eva_requests().is_empty());

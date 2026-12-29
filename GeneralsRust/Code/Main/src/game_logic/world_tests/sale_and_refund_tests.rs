@@ -33,15 +33,15 @@ fn cancelling_production_publishes_the_owners_refund_once() {
         let mut t = ThingTemplate::new("EconFac");
         t.add_kind_of(KindOf::Structure);
         t.add_kind_of(KindOf::FSBarracks);
-        logic.templates.insert("EconFac".into(), t);
+        logic.definitions.templates.insert("EconFac".into(), t);
     }
     {
         let mut t = ThingTemplate::new("EconUnit");
         t.add_kind_of(KindOf::Infantry);
         // ProductionEntry does not serialize the charge in C++; cancellation
         // requotes ThingTemplate::calcCostToBuild for the current player.
-        t.build_cost.supplies = 250;
-        logic.templates.insert("EconUnit".into(), t);
+        t.construction.build_cost.supplies = 250;
+        logic.definitions.templates.insert("EconUnit".into(), t);
     }
     let fac = logic
         .create_object("EconFac", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -53,10 +53,10 @@ fn cancelling_production_publishes_the_owners_refund_once() {
             BuildingData, BuildingType, ProductionItem, ProductionKind,
         };
         let o = logic.host_object_mut(fac).expect("f");
-        if o.building_data.is_none() {
-            o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
+        if o.work.building_data.is_none() {
+            o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         }
-        if let Some(bd) = o.building_data.as_mut() {
+        if let Some(bd) = o.work.building_data.as_mut() {
             bd.production_queue.push(ProductionItem {
                 runtime_entry_identity: 0,
                 template_name: "EconUnit".into(),
@@ -84,7 +84,7 @@ fn cancelling_production_publishes_the_owners_refund_once() {
         logic
             .host_object(fac)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue
@@ -104,7 +104,7 @@ fn cancelling_production_publishes_the_owners_refund_once() {
     );
     assert_eq!(logic.get_player(pid).unwrap().resources.supplies, 1250);
     let frame = PresentationFrame::try_build_from_logic(&mut logic, pid).unwrap();
-    assert_eq!(frame.local_supplies, 1250);
+    assert_eq!(frame.local.supplies, 1250);
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn sale_start_sets_percent_and_status_immediately() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).unwrap();
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
         o.set_status_under_construction(false);
     }
     assert!(logic.start_sell_object(oid).unwrap());
@@ -136,7 +136,7 @@ fn sale_start_sets_percent_and_status_immediately() {
             .host_objects()
             .lookup(&oid)
             .unwrap()
-            .construction.percent
+            .work.construction.percent
             - 0.999)
             .abs()
             < 1e-4,
@@ -178,7 +178,7 @@ fn selling_retains_signed_owner_percent_until_retirement() {
         t.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::MpCountForVictory);
         t.set_health(500.0);
-        logic.templates.insert("SellPad".into(), t);
+        logic.definitions.templates.insert("SellPad".into(), t);
     }
     let oid = logic
         .create_object("SellPad", Team::USA, glam::Vec3::new(3.0, 0.0, 3.0))
@@ -186,7 +186,7 @@ fn selling_retains_signed_owner_percent_until_retirement() {
     {
         let o = logic.host_object_mut(oid).expect("o");
         o.set_status_under_construction(false);
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
     }
     assert!(logic.start_sell_object(oid).unwrap());
 
@@ -199,7 +199,7 @@ fn selling_retains_signed_owner_percent_until_retirement() {
         }
         let pct = logic
             .host_object(oid)
-            .map(|o| o.construction.percent)
+            .map(|o| o.work.construction.percent)
             .unwrap_or(-1.0);
         if pct < -0.1 {
             break;
@@ -207,7 +207,7 @@ fn selling_retains_signed_owner_percent_until_retirement() {
     }
     let host_pct = logic
         .host_object(oid)
-        .map(|o| o.construction.percent)
+        .map(|o| o.work.construction.percent)
         .expect("still selling");
     assert!(
         host_pct < 0.0,
@@ -221,7 +221,7 @@ fn selling_retains_signed_owner_percent_until_retirement() {
         assert!(sold.construction.sold && sold.selection.unselectable);
         assert_eq!(sold.construction.construction_percent, 0.0);
         assert_eq!(
-            logic.host_object(oid).unwrap().construction.percent,
+            logic.host_object(oid).unwrap().work.construction.percent,
             host_pct
         );
     }
@@ -265,9 +265,9 @@ fn sell_command_uses_authored_refund_value_through_world_completion() {
             .set_cost(1_000, -1);
         // C++ Object INI `RefundValue = 650`: this is an exact credit, not
         // 25% of the build cost.
-        structure.refund_value = 650;
+        structure.construction.refund_value = 650;
         logic
-            .templates
+            .definitions.templates
             .insert("RefundOverrideStructure".to_string(), structure);
 
         let structure_id = logic
@@ -276,7 +276,7 @@ fn sell_command_uses_authored_refund_value_through_world_completion() {
         {
             let object = logic.host_object_mut(structure_id).expect("structure");
             object.set_status_under_construction(false);
-            object.construction.percent = 1.0;
+            object.work.construction.percent = 1.0;
         }
 
         let sell = GameCommand {
@@ -323,7 +323,7 @@ fn sell_command_uses_authored_refund_value_through_world_completion() {
         // Default `refund_value = 0` must retain the ordinary percentage
         // path, rather than being mistaken for a literal zero-credit sale.
         logic
-            .templates
+            .definitions.templates
             .insert("DefaultRefundStructure".to_string(), fallback);
         let fallback_id = logic
             .create_object_for_player("DefaultRefundStructure", 0, glam::Vec3::X)
@@ -333,7 +333,7 @@ fn sell_command_uses_authored_refund_value_through_world_completion() {
                 .host_object_mut(fallback_id)
                 .expect("fallback structure");
             object.set_status_under_construction(false);
-            object.construction.percent = 1.0;
+            object.work.construction.percent = 1.0;
         }
         let fallback_sell = GameCommand {
             command_type: CommandType::Sell {
@@ -379,21 +379,21 @@ fn body_heal_commits_and_records_absolute_health() {
         let mut t = ThingTemplate::new("HealU");
         t.add_kind_of(KindOf::Infantry);
         t.set_health(100.0);
-        logic.templates.insert("HealU".into(), t);
+        logic.definitions.templates.insert("HealU".into(), t);
     }
     let oid = logic
         .create_object("HealU", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("id");
     {
         let o = logic.host_object_mut(oid).unwrap();
-        o.health.current = 40.0;
-        o.health.maximum = 100.0;
+        o.active_body_ledger.health.current = 40.0;
+        o.active_body_ledger.health.maximum = 100.0;
     }
     let frame = logic.get_frame();
     let (actor, health_events) = logic.host_object_and_health_events_mut(oid).unwrap();
     actor.heal(60.0, health_events, frame);
     assert!(
-        (logic.host_objects().lookup(&oid).unwrap().health.current - 100.0).abs() < 1e-3,
+        (logic.host_objects().lookup(&oid).unwrap().active_body_ledger.health.current - 100.0).abs() < 1e-3,
         "body healing commits synchronously"
     );
     let evs = logic.feedback.health_events.drain_heal();

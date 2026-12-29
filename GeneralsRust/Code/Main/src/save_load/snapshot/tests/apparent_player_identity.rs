@@ -8,16 +8,16 @@ fn wire_roundtrip(snapshot: WorldSnapshot) -> WorldSnapshot {
 fn identity_receiver() -> GameLogic {
     let mut world = GameLogic::new();
     let mut truck = ThingTemplate::new("IdentityTruck");
-    truck.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    truck.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         innate_stealth: false,
         disguises_as_team: true,
         disguise_transition_frames: 60,
         disguise_reveal_transition_frames: 30,
         ..Default::default()
     });
-    world.templates.insert("IdentityTruck".into(), truck);
+    world.definitions.templates.insert("IdentityTruck".into(), truck);
     world
-        .templates
+        .definitions.templates
         .insert("IdentityTank".into(), ThingTemplate::new("IdentityTank"));
     world.add_player(Player::new(1, Team::USA, "First USA", true));
     world.add_player(Player::new(7, Team::USA, "Second USA", false));
@@ -38,7 +38,7 @@ fn exact_disguise_player_survives_halfpoint_and_actual_world_roundtrip() {
         .unwrap()
         .apply_disguise("IdentityTank", Team::USA, Some(7));
     assert_eq!(
-        world.host_object(id).unwrap().disguise.pending_player_id,
+        world.host_object(id).unwrap().sensors.disguise.pending_player_id,
         Some(7)
     );
     let builder = SnapshotBuilder::new();
@@ -48,19 +48,19 @@ fn exact_disguise_player_survives_halfpoint_and_actual_world_roundtrip() {
     for _ in 0..crate::game_logic::host_bomb_truck_disguise::BOMB_TRUCK_DISGUISE_TRANSITION_FRAMES {
         peer.host_object_mut(id).unwrap().tick_disguise_transition();
     }
-    assert_eq!(peer.host_object(id).unwrap().disguise.shown_player_id, Some(7));
+    assert_eq!(peer.host_object(id).unwrap().sensors.disguise.shown_player_id, Some(7));
     assert_eq!(
-        peer.host_object(id).unwrap().disguise.pending_player_id,
+        peer.host_object(id).unwrap().sensors.disguise.pending_player_id,
         None
     );
     assert_eq!(
-        world.host_object(id).unwrap().disguise.pending_player_id,
+        world.host_object(id).unwrap().sensors.disguise.pending_player_id,
         Some(7)
     );
     peer.host_object_mut(id).unwrap().clear_disguise_instant();
-    assert_eq!(peer.host_object(id).unwrap().disguise.shown_player_id, None);
+    assert_eq!(peer.host_object(id).unwrap().sensors.disguise.shown_player_id, None);
     assert_eq!(
-        world.host_object(id).unwrap().disguise.pending_player_id,
+        world.host_object(id).unwrap().sensors.disguise.pending_player_id,
         Some(7)
     );
 }
@@ -88,11 +88,11 @@ fn malformed_apparent_player_fails_before_replacing_running_world() {
 fn exact_original_garrison_player_roundtrips_independent_of_faction() {
     let (mut world, id) = identity_world();
     let object = world.host_object_mut(id).unwrap();
-    object.object_type = crate::game_logic::ObjectType::Building;
-    object.building_data = Some(Box::new(crate::game_logic::buildings::BuildingData::new(
+    object.identity.object_type = crate::game_logic::ObjectType::Building;
+    object.work.building_data = Some(Box::new(crate::game_logic::buildings::BuildingData::new(
         crate::game_logic::buildings::BuildingType::Bunker,
     )));
-    let data = object.building_data.as_mut().unwrap();
+    let data = object.work.building_data.as_mut().unwrap();
     data.original_team = Some(Team::USA);
     data.original_garrison_player_id = Some(7);
     let builder = SnapshotBuilder::new();
@@ -102,7 +102,7 @@ fn exact_original_garrison_player_roundtrips_independent_of_faction() {
     let data = peer
         .host_object(id)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap();
     assert_eq!(data.original_team, Some(Team::USA));

@@ -29,7 +29,7 @@ fn docking_order_publishes_the_pad_without_starting_an_attack() {
         .create_object("DockPad207", Team::USA, Vec3::new(30.0, 0.0, 0.0))
         .unwrap();
 
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     let (unit, attack_events, audio_events) = logic.host_object_attack_audio_mut(u).unwrap();
     unit.set_ai_state(
         AIState::Idle,
@@ -46,7 +46,7 @@ fn docking_order_publishes_the_pad_without_starting_an_attack() {
         frame,
         &mut crate::game_logic::ObjectAudio::queue(audio_events),
     );
-    assert_eq!(unit.target, Some(pad));
+    assert_eq!(unit.targeting.target, Some(pad));
     assert_eq!(unit.ai_state(), AIState::Docking);
     assert!(!unit.status.attacking);
 

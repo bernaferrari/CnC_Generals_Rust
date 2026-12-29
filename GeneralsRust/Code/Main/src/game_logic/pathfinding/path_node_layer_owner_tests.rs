@@ -168,10 +168,10 @@ fn bridge_approach_worlds() -> Vec<(
         world.add_player(Player::new(0, Team::USA, "Owner", false));
         let mut template = ThingTemplate::new("BridgeApproach");
         template.add_kind_of(KindOf::Infantry).set_health(100.0);
-        template.geometry_info.geom_type = HostGeometryType::Sphere;
-        template.geometry_info.major_radius = 2.0;
-        template.geometry_info.authored = true;
-        world.templates.insert("BridgeApproach".into(), template);
+        template.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+        template.geometry.geometry_info.major_radius = 2.0;
+        template.geometry.geometry_info.authored = true;
+        world.definitions.templates.insert("BridgeApproach".into(), template);
         let mover = world.create_object_for_player("BridgeApproach", 0, start).unwrap();
 
         let mut finder = PathfindingSystem::new(200.0, 120.0);

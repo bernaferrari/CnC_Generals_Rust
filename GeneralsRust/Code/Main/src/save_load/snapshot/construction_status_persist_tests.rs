@@ -7,7 +7,7 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
     world.add_player(Player::new(0, Team::USA, "Builder", true));
     world
-        .templates
+        .definitions.templates
         .insert("StatusUnit".into(), ThingTemplate::new("StatusUnit"));
     let first = world
         .create_object_for_player("StatusUnit", 0, Vec3::ZERO)
@@ -24,7 +24,7 @@ fn state(world: &GameLogic) -> Vec<(u32, bool, bool, bool)> {
         .map(|o| {
             (
                 o.id.0,
-                o.construction.power_admitted,
+                o.work.construction.power_admitted,
                 o.status.sold,
                 o.status.reconstructing,
             )
@@ -50,7 +50,7 @@ fn world_save_restores_owned_status_without_sale_queue_or_peer_callbacks() {
     }
     {
         let object = source.host_object_mut(id).unwrap();
-        object.construction.power_admitted = true;
+        object.work.construction.power_admitted = true;
         object.status.sold = true;
         object.status.reconstructing = true;
     }
@@ -58,7 +58,7 @@ fn world_save_restores_owned_status_without_sale_queue_or_peer_callbacks() {
     // for Object's independently saved SOLD/reconstructing continuation.
     {
         let object = receiving.host_object_mut(control).unwrap();
-        object.construction.power_admitted = true;
+        object.work.construction.power_admitted = true;
         object.status.sold = true;
         object.status.reconstructing = true;
     }

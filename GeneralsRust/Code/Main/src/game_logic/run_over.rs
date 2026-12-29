@@ -66,31 +66,31 @@ impl Bumper {
 
 /// Chance that a man who sees a hull come at him gets out of its way.
 fn nimble(o: &Object) -> f32 {
-    if o.is_kind_of(KindOf::Hero) { 0.9 } else { 0.3 + 0.14 * o.experience.level as u32 as f32 }
+    if o.is_kind_of(KindOf::Hero) { 0.9 } else { 0.3 + 0.14 * o.veterancy.experience.level as u32 as f32 }
 }
 
 impl Object {
     /// On foot, on the ground, and in nobody's hands.
     fn walks_about(&self) -> bool {
-        self.is_kind_of(KindOf::Infantry) && self.is_alive() && !self.status.destroyed && self.contained_by.is_none()
+        self.is_kind_of(KindOf::Infantry) && self.is_alive() && !self.status.destroyed && self.transit.contained_by.is_none()
             && !self.is_parachuting() && !self.status.no_collisions && !self.is_kind_of(KindOf::NoCollide)
             && !self.is_significantly_above_terrain()
     }
 
     /// Drives over men who are not his.
     pub(super) fn rams(&self) -> bool {
-        self.collision.crusher_level > 0 && self.is_kind_of(KindOf::Vehicle) && !self.is_kind_of(KindOf::Aircraft)
-            && self.is_alive() && !self.status.disabled_unmanned && !self.is_disabled() && self.contained_by.is_none()
+        self.motion.collision.crusher_level > 0 && self.is_kind_of(KindOf::Vehicle) && !self.is_kind_of(KindOf::Aircraft)
+            && self.is_alive() && !self.status.disabled_unmanned && !self.is_disabled() && self.transit.contained_by.is_none()
             && !self.is_significantly_above_terrain()
     }
 
     /// A body leaves the bumper with the speed of the vehicle, in units per second.
     fn bowl_over(&mut self, speed: Vec3) {
-        if self.slow_death.is_none() || self.appearance.drawable_hidden { return; }
+        if self.life.slow_death.is_none() || self.display.appearance.drawable_hidden { return; }
         self.set_physical_velocity(speed);
-        self.physics_motion.allow_to_fall = true;
+        self.motion.physics_motion.allow_to_fall = true;
         self.set_extra_friction(0.);
-        self.shock.allow_bounce = false;
+        self.motion.shock.allow_bounce = false;
     }
 }
 
@@ -110,11 +110,11 @@ impl FootTraffic {
     }
 
     fn survey(world: &GameLogic) -> Self {
-        let mut field = Self { frame: world.frame, ..Self::default() };
+        let mut field = Self { frame: world.timing.frame, ..Self::default() };
         for (_, o) in world.objects.registered() {
             if !o.walks_about() { continue; }
             let (x, z) = Self::cell(o.get_position().xz());
-            let patch = field.patches.entry((x, z, o.pathfind_layer)).or_default();
+            let patch = field.patches.entry((x, z, o.motion.pathfind_layer)).or_default();
             let i = patch.iter().position(|(owner, _)| *owner == o.owner_player_id)
                 .unwrap_or_else(|| {
                     patch.push((o.owner_player_id, Vec::new()));
@@ -139,7 +139,7 @@ impl FootTraffic {
         let (x1, z1) = Self::cell(at + reach);
         for z in z0..=z1 {
             for x in x0..=x1 {
-                let Some(patch) = self.patches.get(&(x, z, driver.pathfind_layer)) else { continue };
+                let Some(patch) = self.patches.get(&(x, z, driver.motion.pathfind_layer)) else { continue };
                 for (owner, members) in patch {
                     if owner.is_none() || *owner != driver.owner_player_id {
                         if (left..=right).contains(&x) && (top..=bottom).contains(&z) {
@@ -164,24 +164,24 @@ struct Hit { driver: ObjectId, man: ObjectId, at: Vec2, blow: Vec2, speed: f32, 
 impl GameLogic {
     pub(super) fn may_ram(&self, driver: &Object, man: &Object) -> bool {
         use game_engine::common::game_common::Relationship;
-        self.motion_rules.enhanced() && driver.can_crush_or_squish(man, false)
+        self.rules.motion_rules.enhanced() && driver.can_crush_or_squish(man, false)
             && self.object_relationship(driver, man) != Relationship::Allies
             // Whoever is about to steal it, or to stick a charge to it, is on it already.
-            && !(man.target == Some(driver.id) && (super::host_squish_collide::template_has_hijacker_update(&man.thing().template)
+            && !(man.targeting.target == Some(driver.id) && (super::host_squish_collide::template_has_hijacker_update(&man.thing().template)
                 || man.plays(super::Role::TankHunter) && man.ai_state() == AIState::SpecialAbility))
     }
 
     /// A player sent this vehicle against a man on foot: it does not stop
     /// short of him to shoot. One or two of a group are enough for that.
     pub(crate) fn order_to_ram(&mut self, driver: ObjectId, man: ObjectId) {
-        let room = &mut self.field_operations.fieldcraft.room;
+        let room = &mut self.logistics.field_operations.fieldcraft.room;
         if let Some(old) = room.rams.remove(&driver) {
             room.ram_claims.remove(&(old, driver));
         }
         let fits = self.objects.get(&driver).zip(self.objects.get(&man)).is_some_and(|(o, m)| {
             o.rams() && m.walks_about() && self.may_ram(o, m) && o.get_position().distance(m.get_position()) < 260.
         });
-        let room = &mut self.field_operations.fieldcraft.room;
+        let room = &mut self.logistics.field_operations.fieldcraft.room;
         if fits && room.ram_claims.range((man, ObjectId(0))..=(man, ObjectId(u32::MAX)))
             .take(2).count() < 2 {
             room.rams.insert(driver, man);
@@ -191,18 +191,18 @@ impl GameLogic {
 
     /// Whether he is still after the man he was sent to run down.
     pub(super) fn out_to_ram(&self, driver: &Object, man: ObjectId) -> bool {
-        self.motion_rules.enhanced() && self.field_operations.fieldcraft.room.rams.get(&driver.id) == Some(&man)
+        self.rules.motion_rules.enhanced() && self.logistics.field_operations.fieldcraft.room.rams.get(&driver.id) == Some(&man)
             && self.objects.get(&man).is_some_and(|m| m.walks_about() && self.may_ram(driver, m))
     }
 
     /// After everybody has moved: who was hit, who is pushed, who jumps.
     pub(super) fn run_over(&mut self, dt: f32, effects: &mut ScriptPresentationEffects<'_>) -> GameLogicResult<()> {
-        if !self.motion_rules.enhanced() { return Ok(()); }
-        if !self.field_operations.fieldcraft.room.rams.is_empty() {
-            let mut rams = std::mem::take(&mut self.field_operations.fieldcraft.room.rams);
-            rams.retain(|id, man| self.objects.get(id).is_some_and(|o| o.is_alive() && o.target == Some(*man)));
-            self.field_operations.fieldcraft.room.ram_claims.retain(|(man, id)| rams.get(id) == Some(man));
-            self.field_operations.fieldcraft.room.rams = rams;
+        if !self.rules.motion_rules.enhanced() { return Ok(()); }
+        if !self.logistics.field_operations.fieldcraft.room.rams.is_empty() {
+            let mut rams = std::mem::take(&mut self.logistics.field_operations.fieldcraft.room.rams);
+            rams.retain(|id, man| self.objects.get(id).is_some_and(|o| o.is_alive() && o.targeting.target == Some(*man)));
+            self.logistics.field_operations.fieldcraft.room.ram_claims.retain(|(man, id)| rams.get(id) == Some(man));
+            self.logistics.field_operations.fieldcraft.room.rams = rams;
         }
         let mut pedestrians = None;
         let mut near = Vec::new();
@@ -223,7 +223,7 @@ impl GameLogic {
             }
             near.sort_unstable();
             for &raw in &near {
-                let Some(man) = self.objects.get(&ObjectId(raw)).filter(|m| m.walks_about() && m.pathfind_layer == o.pathfind_layer) else { continue };
+                let Some(man) = self.objects.get(&ObjectId(raw)).filter(|m| m.walks_about() && m.motion.pathfind_layer == o.motion.pathfind_layer) else { continue };
                 let p = man.get_position().xz();
                 let local = hull.local(p);
                 if local.length_squared() > reach * reach || !self.may_ram(o, man) { continue; }
@@ -243,8 +243,8 @@ impl GameLogic {
                 }
                 // Straight ahead of it, and just enough time left.
                 let gap = local.x * v.dot(hull.ahead).signum() - hull.half.x;
-                if warning <= 0. || gap <= 0. || local.y.abs() > hull.half.y + MAN || man.movement_yield.is_moving_away() || !man.can_move() { continue; }
-                let salt = o.id.0.wrapping_mul(31) ^ (self.frame / 120);
+                if warning <= 0. || gap <= 0. || local.y.abs() > hull.half.y + MAN || man.motion.movement_yield.is_moving_away() || !man.can_move() { continue; }
+                let salt = o.id.0.wrapping_mul(31) ^ (self.timing.frame / 120);
                 let wakes = 0.3 + 0.6 * noise(man.id.0, salt);
                 if gap / speed < wakes && noise(man.id.0, salt ^ 0x51) < nimble(man) {
                     let side = if local.y.abs() < 0.4 { if noise(man.id.0, salt ^ 0x77) < 0.5 { 1. } else { -1. } } else { local.y.signum() };
@@ -276,7 +276,7 @@ impl GameLogic {
                 let speed = self.objects.get(&driver).map_or(Vec2::ZERO, |o| o.physical_velocity().xz());
                 hits.push(Hit { driver, man, at: Vec2::ZERO, blow: speed, speed: closing, share: 0. });
             } else {
-                self.publish_travel_position(man, to, self.frame, effects);
+                self.publish_travel_position(man, to, self.timing.frame, effects);
             }
         }
         for hit in hits { self.knock_down(hit, effects)?; }
@@ -290,12 +290,12 @@ impl GameLogic {
         let context = super::object::DamageHitContext::new(Some(o), None, DamageType::Crush);
         let hull = Bumper::of(o);
         let size = (hull.half.x * hull.half.y / 130.).clamp(0.4, 2.);
-        let tracked = o.locomotor.loco_appearance == super::LocomotorAppearance::Treads;
+        let tracked = o.motion.locomotor.loco_appearance == super::LocomotorAppearance::Treads;
         // The ordinary death keeps the man and his weight. A body that is
         // swapped for a stain cannot be thrown.
         self.apply_owned_damage_with_effects(man, super::host_squish_collide::SQUISH_HUGE_DAMAGE, Some(driver), DamageType::Crush,
             HostDeathType::Normal, None, &context, effects)?;
-        let r = |lane| noise(man.0, lane ^ self.frame);
+        let r = |lane| noise(man.0, lane ^ self.timing.frame);
         let nose = at.x.abs() >= hull.half.x * 0.9;
         // Tracks pull some under. The rest go over the bow or off to the side.
         let under = nose && share.abs() > 0.35 && share.abs() < 1. && r(1) < if tracked { 0.6 } else { 0.35 };
@@ -341,7 +341,7 @@ mod tests {
     /// A tank heading along +X at `speed`, and men of `side` at these offsets.
     fn field(rules: MotionRules, speed: f32, side: u32, men: &[[f32; 2]]) -> (GameLogic, ObjectId, Vec<ObjectId>) {
         let mut world = GameLogic::new();
-        world.motion_rules = rules;
+        world.rules.motion_rules = rules;
         world.pathfinding_system.grid = crate::game_logic::PathfindingGrid::new(640., 640., 10.);
         for (id, team) in [(0, Team::USA), (1, Team::GLA)] {
             let mut player = Player::new(id, team, team.get_name(), true);
@@ -353,21 +353,21 @@ mod tests {
         };
         let mut tank = ThingTemplate::new("Tank");
         tank.add_kind_of(KindOf::Vehicle).set_health(400.);
-        tank.geometry_info = shape(crate::game_logic::HostGeometryType::Box, 15., 9.);
-        world.templates.insert("Tank".into(), tank);
+        tank.geometry.geometry_info = shape(crate::game_logic::HostGeometryType::Box, 15., 9.);
+        world.definitions.templates.insert("Tank".into(), tank);
         let mut man = ThingTemplate::new("Man");
         man.add_kind_of(KindOf::Infantry).set_health(100.);
-        man.geometry_info = shape(crate::game_logic::HostGeometryType::Cylinder, 3., 3.);
-        world.templates.insert("Man".into(), man);
+        man.geometry.geometry_info = shape(crate::game_logic::HostGeometryType::Cylinder, 3., 3.);
+        world.definitions.templates.insert("Man".into(), man);
         let start = Vec3::new(300., 0., 300.);
         let driver = world.create_object_for_player("Tank", 0, start).unwrap();
         let o = world.objects.get_mut(&driver).unwrap();
-        o.collision.crusher_level = 2;
+        o.motion.collision.crusher_level = 2;
         o.movement.max_speed = 30.;
         o.set_physical_velocity(Vec3::X * speed);
         let men = men.iter().map(|&[x, z]| {
             let id = world.create_object_for_player("Man", side, start + Vec3::new(x, 0., z)).unwrap();
-            world.objects.get_mut(&id).unwrap().collision.has_squish_collide = true;
+            world.objects.get_mut(&id).unwrap().motion.collision.has_squish_collide = true;
             id
         }).collect();
         world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
@@ -381,8 +381,8 @@ mod tests {
     #[test]
     fn convoy_queries_skip_own_infantry_and_keep_opponents_on_the_same_layer() {
         let (mut world, driver, ids) = field(MotionRules::Enhanced, 25., 1, &[[15., 0.], [15., 1.]]);
-        let other_layer = world.objects[&driver].pathfind_layer.wrapping_add(1);
-        world.objects.get_mut(&ids[1]).unwrap().pathfind_layer = other_layer;
+        let other_layer = world.objects[&driver].motion.pathfind_layer.wrapping_add(1);
+        world.objects.get_mut(&ids[1]).unwrap().motion.pathfind_layer = other_layer;
         for _ in 0..256 {
             world.create_object_for_player("Man", 0, Vec3::new(312., 0., 300.)).unwrap();
         }
@@ -443,7 +443,7 @@ mod tests {
         let jumped = || {
             let (mut world, _, ids) = field(MotionRules::Enhanced, 25., 1, &men);
             world.run_over(1. / 30., &mut Default::default()).unwrap();
-            ids.iter().map(|id| world.objects[id].movement_yield.is_moving_away()).collect::<Vec<_>>()
+            ids.iter().map(|id| world.objects[id].motion.movement_yield.is_moving_away()).collect::<Vec<_>>()
         };
         let first = jumped();
         let count = first.iter().filter(|j| **j).count();

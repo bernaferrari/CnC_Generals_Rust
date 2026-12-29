@@ -83,14 +83,14 @@ fn build(
     world
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == "CommandUiScaffold")
+        .find(|object| object.identity.template_name == "CommandUiScaffold")
         .expect("the actual queued Build must admit a scaffold")
         .id
 }
 
 fn attachment(world: &mut GameLogic, scaffold: ObjectId) {
     world
-        .ai_manager
+        .behavior.ai_manager
         .add_ai_player(0, Team::USA, crate::ai::AIDifficulty::Medium);
     let mut pad =
         crate::ai::AIBuildingInfo::new("CommandUiScaffold".into(), Vec3::new(120., 0., 140.), 1);
@@ -102,7 +102,7 @@ fn attachment(world: &mut GameLogic, scaffold: ObjectId) {
         unsellable: true,
     });
     world
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&0)
         .unwrap()
@@ -140,10 +140,10 @@ fn queued_build_preserves_scaffold_then_receiving_ui_completion() {
     assert_eq!(scaffold, peer_scaffold);
     let object = owner.host_object(scaffold).unwrap();
     assert!(object.status.under_construction);
-    assert_eq!(object.health.current, 1.);
-    assert_eq!(object.construction.percent, 0.);
-    assert_eq!(object.producer_id, Some(builder));
-    assert_eq!(object.construction.builder_id, Some(builder));
+    assert_eq!(object.active_body_ledger.health.current, 1.);
+    assert_eq!(object.work.construction.percent, 0.);
+    assert_eq!(object.work.producer_id, Some(builder));
+    assert_eq!(object.work.construction.builder_id, Some(builder));
     assert_eq!(object.get_position(), Vec3::new(120., 0., 140.));
     assert_eq!(owner.get_player(0).unwrap().resources.supplies, 900);
     assert!(ui.0.is_empty(), "ordinary scaffold birth is not completion");
@@ -155,25 +155,25 @@ fn queued_build_preserves_scaffold_then_receiving_ui_completion() {
         [true, false],
         "the real attachment completes synchronously"
     );
-    assert!(owner.session_view.pending_letterbox_visibility.is_empty());
+    assert!(owner.view.session_view.pending_letterbox_visibility.is_empty());
     assert!(
         owner
-            .session_view
+            .view.session_view
             .letterbox_visibility_delivered_since_present
     );
     assert_eq!(
-        owner.host_object(scaffold).unwrap().name,
+        owner.host_object(scaffold).unwrap().identity.name,
         "CompletedCommandUiScaffold"
     );
-    assert_eq!(owner.host_object(scaffold).unwrap().health.current, 675.);
+    assert_eq!(owner.host_object(scaffold).unwrap().active_body_ledger.health.current, 675.);
     assert!(
         owner
             .host_object(scaffold)
             .unwrap()
-            .construction.power_admitted
+            .work.construction.power_admitted
     );
     assert!(
-        owner.ai_manager.ai_players[&0]
+        owner.behavior.ai_manager.ai_players[&0]
             .building_queue
             .iter()
             .find(|pad| pad.object_id == Some(scaffold))
@@ -186,16 +186,16 @@ fn queued_build_preserves_scaffold_then_receiving_ui_completion() {
             .status
             .under_construction
     );
-    assert_eq!(peer.host_object(peer_scaffold).unwrap().health.current, 1.);
+    assert_eq!(peer.host_object(peer_scaffold).unwrap().active_body_ledger.health.current, 1.);
     assert!(
         !peer
             .host_object(peer_scaffold)
             .unwrap()
-            .construction.power_admitted
+            .work.construction.power_admitted
     );
     assert!(
         !peer
-            .session_view
+            .view.session_view
             .letterbox_visibility_delivered_since_present
     );
 }

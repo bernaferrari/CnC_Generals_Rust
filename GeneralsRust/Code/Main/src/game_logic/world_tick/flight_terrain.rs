@@ -132,11 +132,11 @@ impl FlightTerrainView<'_> {
 
     pub(crate) fn highest_surface(&self, obj: &Object) -> f32 {
         let pos = obj.get_position();
-        let ground = self.raw_ground(pos, obj.surface.ground_height);
-        if obj.pathfind_layer == 1 {
+        let ground = self.raw_ground(pos, obj.motion.surface.ground_height);
+        if obj.motion.pathfind_layer == 1 {
             return self.support_below(pos, ground, false).1;
         }
-        self.grid.layer_height_unclipped(pos, obj.pathfind_layer, ground)
+        self.grid.layer_height_unclipped(pos, obj.motion.pathfind_layer, ground)
     }
 }
 
@@ -152,15 +152,15 @@ impl crate::game_logic::GameLogic {
     /// height, never from the sky (a deck overhead is not a landing).
     pub(crate) fn fall_support(&self, body: &Object, end: Vec3, start_y: f32) -> (u8, f32) {
         let probe = end.with_y(start_y.max(end.y) + 0.05);
-        let (layer, height) = self.layer_below(probe, body.surface.ground_height, true);
+        let (layer, height) = self.layer_below(probe, body.motion.surface.ground_height, true);
         (layer, self.contact_floor(body, end, height))
     }
 
     pub(in crate::game_logic) fn layer_below(&self, pos: Vec3, fallback: f32, healthy: bool) -> (u8, f32) {
         let view = FlightTerrainView {
-            logical: Some(self.world_services.terrain().as_ref()),
+            logical: Some(self.services.world_services.terrain().as_ref()),
             grid: &self.pathfinding_system.grid,
-            terrain: self.terrain.as_ref(),
+            terrain: self.battle.terrain.as_ref(),
         };
         let ground = view.raw_ground(pos, fallback);
         view.support_below(pos, ground, healthy)

@@ -772,7 +772,7 @@ pub struct ChinookAIUpdateModuleData {
 impl Default for ChinookAIUpdateModuleData {
     fn default() -> Self {
         let gravity = global_data::read_safe()
-            .map(|data| data.gravity.abs())
+            .map(|data| data.physics.gravity.abs())
             .unwrap_or(9.81);
         let rappel_speed = gravity * LOGICFRAMES_PER_SECOND as f32 * 0.5;
         Self {

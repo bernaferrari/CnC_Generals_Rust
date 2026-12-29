@@ -58,13 +58,13 @@ fn world(name: &str, inactive: bool) -> (GameLogic, ObjectId) {
 fn assert_inactive(world: &GameLogic, id: ObjectId) {
     let object = world.host_object(id).unwrap();
     assert!(object.is_inactive_body());
-    assert_eq!(object.health.current, 0.0);
-    assert_eq!(object.health.maximum, 0.0);
-    assert_eq!(object.max_health, 0.0);
-    assert_eq!(object.previous_health, 0.0);
+    assert_eq!(object.active_body_ledger.health.current, 0.0);
+    assert_eq!(object.active_body_ledger.health.maximum, 0.0);
+    assert_eq!(object.active_body_ledger.max_health, 0.0);
+    assert_eq!(object.active_body_ledger.previous_health, 0.0);
     assert_eq!(object.body_initial_health(), 0.0);
     assert_eq!(object.get_health_percentage(), 0.0);
-    assert_eq!(object.body_damage_state, BodyDamageType::Pristine);
+    assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
     assert!(object.status.effectively_dead);
     assert!(!object.is_alive());
 }
@@ -94,7 +94,7 @@ fn authored_body_class_overrides_names_and_foreign_same_id_owners() {
     assert_eq!(id, peer_id);
     assert_inactive(&owner, id);
     assert!(!peer.host_object(peer_id).unwrap().is_inactive_body());
-    assert_eq!(peer.host_object(peer_id).unwrap().health.current, 100.0);
+    assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 100.0);
     let clone = owner.host_object(id).unwrap().clone();
     peer.reset();
     drop(peer);
@@ -116,7 +116,7 @@ fn authored_body_class_overrides_names_and_foreign_same_id_owners() {
         .unwrap();
     assert!(!owner.host_object(replacement).unwrap().is_inactive_body());
     assert_eq!(
-        owner.host_object(replacement).unwrap().health.current,
+        owner.host_object(replacement).unwrap().active_body_ledger.health.current,
         100.0
     );
 
@@ -153,8 +153,8 @@ fn inactive_health_operations_are_noops_and_unresistable_dispatches_die_once() {
     assert_inactive(&owner, id);
     assert!(owner.feedback.health_events.snapshot_damage().is_empty());
     assert!(owner.feedback.health_events.snapshot_heal().is_empty());
-    assert_eq!(owner.host_object(id).unwrap().last_damage_timestamp, None);
-    assert_eq!(owner.host_object(id).unwrap().last_healing_timestamp, None);
+    assert_eq!(owner.host_object(id).unwrap().active_body_ledger.last_damage_timestamp, None);
+    assert_eq!(owner.host_object(id).unwrap().active_body_ledger.last_healing_timestamp, None);
     assert!(hit(
         &mut owner,
         id,
@@ -166,7 +166,7 @@ fn inactive_health_operations_are_noops_and_unresistable_dispatches_die_once() {
         owner.host_object(id).unwrap().status.death_type,
         HostDeathType::Crushed
     );
-    assert!(owner.host_object(id).unwrap().damage.inactive_body_die_called);
+    assert!(owner.host_object(id).unwrap().condition.damage.inactive_body_die_called);
     assert!(!hit(
         &mut owner,
         id,
@@ -184,7 +184,7 @@ fn inactive_health_operations_are_noops_and_unresistable_dispatches_die_once() {
 fn encoded_body_kind_restores_with_and_without_receiving_definitions() {
     let name = "SavedOrdinaryInactive";
     let (mut source, id) = world(name, true);
-    source.frame = 40;
+    source.timing.frame = 40;
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let bytes = generals_save::codec::encode(&snapshot).unwrap();
@@ -192,7 +192,7 @@ fn encoded_body_kind_restores_with_and_without_receiving_definitions() {
     // The Body capsule can supply an unspecified receiving Body class; it
     // cannot replace the independently admitted Die module identity catalog.
     let mut missing_catalog = GameLogic::new();
-    missing_catalog.frame = 99;
+    missing_catalog.timing.frame = 99;
     let error = builder
         .restore_from_snapshot(&decoded, &mut missing_catalog)
         .unwrap_err();
@@ -203,19 +203,19 @@ fn encoded_body_kind_restores_with_and_without_receiving_definitions() {
         "{error}"
     );
     assert_eq!(
-        missing_catalog.frame, 99,
+        missing_catalog.timing.frame, 99,
         "missing declarations reject before mutation"
     );
     assert!(missing_catalog.host_objects().registered_is_empty());
     for loaded_definition in [false, true] {
         let mut receiving = GameLogic::new();
         admit_definition(&mut receiving, name, true);
-        let receiving_definition = receiving.templates.get_mut(name).unwrap();
-        assert!(receiving_definition.native_die_declarations.is_some());
+        let receiving_definition = receiving.definitions.templates.get_mut(name).unwrap();
+        assert!(receiving_definition.modules.native_die_declarations.is_some());
         if !loaded_definition {
-            receiving_definition.body_kind = None;
+            receiving_definition.body.body_kind = None;
         }
-        assert_eq!(receiving_definition.body_kind.is_some(), loaded_definition);
+        assert_eq!(receiving_definition.body.body_kind.is_some(), loaded_definition);
         builder
             .restore_from_snapshot(&decoded, &mut receiving)
             .unwrap();
@@ -264,22 +264,22 @@ fn inactive_die_does_not_run_active_body_score_the_kill() {
             )
             .unwrap();
         owner
-            .templates
+            .definitions.templates
             .get_mut("BodyScoreSource")
             .unwrap()
-            .is_trainable = true;
+            .veterancy.is_trainable = true;
         owner
-            .templates
+            .definitions.templates
             .get_mut("BodyScoreInactive")
             .unwrap()
-            .experience_value = 100.0;
+            .veterancy.experience_value = 100.0;
         let source = owner
             .create_object_for_player("BodyScoreSource", 0, glam::Vec3::ZERO)
             .unwrap();
         let victim = owner
             .create_object_for_player("BodyScoreInactive", 1, glam::Vec3::ONE)
             .unwrap();
-        let before = owner.host_object(source).unwrap().experience.current;
+        let before = owner.host_object(source).unwrap().veterancy.experience.current;
         assert!(
             owner
                 .apply_owned_damage(
@@ -297,18 +297,18 @@ fn inactive_die_does_not_run_active_body_score_the_kill() {
         );
         assert!(owner.host_object(victim).unwrap().status.on_die_started);
         assert_eq!(
-            owner.host_object(victim).unwrap().kill_experience_awarded,
+            owner.host_object(victim).unwrap().active_body_ledger.kill_experience_awarded,
             !inactive
         );
         // The ordinary ActiveBody control proves this source/side is eligible
         // for 100 XP; InactiveBody calls only onDie and skips that phase.
         assert_eq!(
-            owner.host_object(source).unwrap().experience.current,
+            owner.host_object(source).unwrap().veterancy.experience.current,
             before + if inactive { 0.0 } else { 100.0 }
         );
         if inactive {
             assert_eq!(
-                owner.host_object(source).unwrap().experience.level,
+                owner.host_object(source).unwrap().veterancy.experience.level,
                 VeterancyLevel::Rookie
             );
         }
@@ -319,7 +319,7 @@ fn inactive_die_does_not_run_active_body_score_the_kill() {
 fn bound_body_kind_does_not_change_positional_template_bytes() {
     let bound = template("BodyWire", true);
     let mut unbound = bound.clone();
-    unbound.body_kind = None;
+    unbound.body.body_kind = None;
     assert_eq!(
         generals_save::codec::encode(&bound).unwrap(),
         generals_save::codec::encode(&unbound).unwrap()
@@ -333,14 +333,14 @@ fn changed_receiving_body_class_rejects_before_mutating_current_world() {
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let (mut receiving, id) = world(name, false);
-    receiving.frame = 99;
+    receiving.timing.frame = 99;
     assert!(
         builder
             .restore_from_snapshot(&snapshot, &mut receiving)
             .is_err()
     );
-    assert_eq!(receiving.frame, 99);
-    assert_eq!(receiving.host_object(id).unwrap().health.current, 100.0);
+    assert_eq!(receiving.timing.frame, 99);
+    assert_eq!(receiving.host_object(id).unwrap().active_body_ledger.health.current, 100.0);
     assert!(!receiving.host_object(id).unwrap().is_inactive_body());
 }
 
@@ -356,7 +356,7 @@ fn exercise_native_field_body(spawner: usize) {
     ];
     for inactive in [true, false] {
         let mut owner = GameLogic::new();
-        owner.frame = 11;
+        owner.timing.frame = 11;
         let source = names
             .iter()
             .map(|name| definition_source(name, inactive))
@@ -374,26 +374,26 @@ fn exercise_native_field_body(spawner: usize) {
         let fire = owner
             .spawn_inferno_fire_field_object(3, glam::Vec3::ZERO, false, Team::USA)
             .unwrap();
-        owner.special_power_strikes.spawn_toxin_field(
+        owner.special_ops.special_power_strikes.spawn_toxin_field(
             fire,
             Team::USA,
             glam::Vec3::ZERO,
-            owner.frame,
+            owner.timing.frame,
             0,
         );
         owner.spawn_anthrax_toxin_field_objects_for_new_fields();
-        let toxin = owner.special_power_strikes.toxin_fields()[0]
+        let toxin = owner.special_ops.special_power_strikes.toxin_fields()[0]
             .object_id
             .unwrap();
-        owner.special_power_strikes.spawn_radiation_field(
+        owner.special_ops.special_power_strikes.spawn_radiation_field(
             fire,
             Team::USA,
             glam::Vec3::ZERO,
-            owner.frame,
+            owner.timing.frame,
             0,
         );
         owner.spawn_nuke_radiation_field_objects_for_new_fields();
-        let radiation = owner.special_power_strikes.radiation_fields()[0]
+        let radiation = owner.special_ops.special_power_strikes.radiation_fields()[0]
             .object_id
             .unwrap();
         let ids = [fire, toxin, radiation];
@@ -403,19 +403,19 @@ fn exercise_native_field_body(spawner: usize) {
                 assert_inactive(&owner, id);
             } else {
                 assert!(!object.is_inactive_body());
-                assert_eq!(object.health.current, 100.0);
-                assert_eq!(object.health.maximum, 100.0);
+                assert_eq!(object.active_body_ledger.health.current, 100.0);
+                assert_eq!(object.active_body_ledger.health.maximum, 100.0);
                 assert!(object.is_alive());
                 assert!(!object.status.effectively_dead);
             }
             assert!(!object.status.on_die_started);
         }
-        assert!(owner.host_object(fire).unwrap().area_effect.inferno_fire_field);
-        assert!(owner.host_object(toxin).unwrap().area_effect.anthrax_toxin_field);
-        assert!(owner.host_object(radiation).unwrap().area_effect.nuke_radiation_field);
-        assert_eq!(owner.host_object(toxin).unwrap().producer_id, Some(fire));
+        assert!(owner.host_object(fire).unwrap().effects.area_effect.inferno_fire_field);
+        assert!(owner.host_object(toxin).unwrap().effects.area_effect.anthrax_toxin_field);
+        assert!(owner.host_object(radiation).unwrap().effects.area_effect.nuke_radiation_field);
+        assert_eq!(owner.host_object(toxin).unwrap().work.producer_id, Some(fire));
         assert_eq!(
-            owner.host_object(radiation).unwrap().producer_id,
+            owner.host_object(radiation).unwrap().work.producer_id,
             Some(fire)
         );
         let builder = crate::save_load::SnapshotBuilder::new();
@@ -435,7 +435,7 @@ fn exercise_native_field_body(spawner: usize) {
             )
             .unwrap();
         for name in names {
-            assert!(restored.templates[name].native_die_declarations.is_some());
+            assert!(restored.definitions.templates[name].modules.native_die_declarations.is_some());
         }
         builder
             .restore_from_snapshot(&decoded, &mut restored)
@@ -451,7 +451,7 @@ fn exercise_native_field_body(spawner: usize) {
                 ));
             } else {
                 assert!(!restored.host_object(id).unwrap().is_inactive_body());
-                assert_eq!(restored.host_object(id).unwrap().health.current, 100.0);
+                assert_eq!(restored.host_object(id).unwrap().active_body_ledger.health.current, 100.0);
             }
         }
     }

@@ -3,17 +3,17 @@ use super::*;
 fn camera_record_restores_constraint_cache() {
     let mut world = GameLogic::new();
     world
-        .session_view
+        .view.session_view
         .camera
         .constraints
         .recalculate(Vec3::ZERO, Vec3::new(1000., 0., 900.), 37.)
         .unwrap();
-    world.session_view.camera.camera_follow_snap_immediate = true;
+    world.view.session_view.camera.camera_follow_snap_immediate = true;
     let bytes = world.capture_camera_continuation().unwrap();
     let saved = GameLogic::decode_camera_continuation(&bytes).unwrap();
     assert_eq!(
         saved.owned_constraints(),
-        world.session_view.camera.constraints
+        world.view.session_view.camera.constraints
     );
     let mut receiver = GameLogic::new();
     receiver.admit_camera_continuation(saved).unwrap();

@@ -55,7 +55,7 @@ impl GameLogic {
                 current.insert(id.0);
             }
         }
-        let mut occupancy = self.area_queries.host_guard_area_occupancy.borrow_mut();
+        let mut occupancy = self.battle.area_queries.host_guard_area_occupancy.borrow_mut();
         if occupancy.get(name) != Some(&current) {
             occupancy.insert(name.to_owned(), current);
             return true;
@@ -135,11 +135,11 @@ impl GameLogic {
         if let Some(trigger) = polygon {
             let noted = self.note_host_guard_area_occupancy(trigger);
             if noted {
-                self.area_queries.frame_objects_changed_trigger_areas.set(self.frame);
+                self.battle.area_queries.frame_objects_changed_trigger_areas.set(self.timing.frame);
             }
             if host_guard_area_stamp_expired(
-                self.frame,
-                self.area_queries.frame_objects_changed_trigger_areas.get(),
+                self.timing.frame,
+                self.battle.area_queries.frame_objects_changed_trigger_areas.get(),
                 self.host_guard_enemy_scan_rate(),
             ) {
                 return None;
@@ -171,11 +171,11 @@ impl GameLogic {
             // check whether the candidate's active locomotor is airborne rather
             // than raw altitude/rappel status.
             if flying_only {
-                let uses_air_loco = if cand.locomotor.selected_locomotor_definition.is_some() {
+                let uses_air_loco = if cand.motion.locomotor.selected_locomotor_definition.is_some() {
                     cand.selected_locomotor_is_airborne()
                 } else {
-                    let surfaces = if cand.locomotor.locomotor_surfaces != 0 {
-                        cand.locomotor.locomotor_surfaces
+                    let surfaces = if cand.motion.locomotor.locomotor_surfaces != 0 {
+                        cand.motion.locomotor.locomotor_surfaces
                     } else {
                         crate::game_logic::Object::default_locomotor_surfaces_for_template(
                             &cand.thing().template,
@@ -283,11 +283,11 @@ impl GameLogic {
                         (
                             AIState::GuardingArea | AIState::GuardingObject,
                             GuardChasePhase::Outer,
-                        ) if object.orders.guard_mode != GuardMode::WithoutPursuit => object.target,
+                        ) if object.orders.guard_mode != GuardMode::WithoutPursuit => object.targeting.target,
                         (
                             AIState::GuardingArea | AIState::GuardingObject,
                             GuardChasePhase::Aggressor,
-                        ) => object.damage.last_damage_source.or(object.target),
+                        ) => object.condition.damage.last_damage_source.or(object.targeting.target),
                         _ => None,
                     }?;
                     self.objects.contains_key(&nemesis).then_some((id, phase))
@@ -300,7 +300,7 @@ impl GameLogic {
 
     fn begin_guard_chase(&mut self, object_id: ObjectId, phase: GuardChasePhase) {
         let frames = self.host_guard_chase_unit_frames();
-        let now = self.frame;
+        let now = self.timing.frame;
         if let Some(o) = self.objects.get_mut(&object_id) {
             o.set_guard_chase_phase(phase);
             o.set_guard_chase_give_up_frame(if phase == GUARD_CHASE_PHASE_INNER {
@@ -462,9 +462,9 @@ impl GameLogic {
         // Guarding the spot under a parked chassis needs no path. Snapping
         // that spot to the grid can send it into a turn just to stand still.
         let can_move = o.can_move();
-        let at_post = can_move && self.motion_rules.enhanced() && o.road_chassis()
+        let at_post = can_move && self.rules.motion_rules.enhanced() && o.road_chassis()
             && o.active_guard_target().is_none() && o.active_guard_area().is_none()
-            && !o.navigation.waiting_for_path && o.movement.path.is_empty()
+            && !o.motion.navigation.waiting_for_path && o.movement.path.is_empty()
             && o.movement.target_position.is_none()
             && o.movement.velocity.with_y(0.).length_squared() < 0.0001
             && host_guard_xy_dist_sq(o.get_position(), goal) < 0.0001
@@ -473,7 +473,7 @@ impl GameLogic {
             if let Some(o) = self.objects.get_mut(&object_id) {
                 o.set_ai_state(
                     state,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
                 o.unit_ai_runtime.set_machine_goal_position(goal);
@@ -490,7 +490,7 @@ impl GameLogic {
             if let Some(o) = self.objects.get_mut(&object_id) {
                 o.set_ai_state(
                     state,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
@@ -515,7 +515,7 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&object_id) {
             o.set_ai_state(
                 state,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             o.unit_ai_runtime.set_machine_goal_position(goal);
@@ -523,7 +523,7 @@ impl GameLogic {
         }
         if installed {
             if let Some(o) = self.objects.get_mut(&object_id) {
-                o.blocking.ignored_obstacle_id = None;
+                o.motion.blocking.ignored_obstacle_id = None;
             }
         }
     }
@@ -534,7 +534,7 @@ impl GameLogic {
             Some(o) if o.guard_chase_phase() != GuardChasePhase::None => (
                 o.guard_chase_phase(),
                 o.guard_chase_give_up_frame(),
-                o.target,
+                o.targeting.target,
                 o.active_guard_position(),
                 o.active_guard_target(),
                 o.orders.guard_radius,
@@ -580,7 +580,7 @@ impl GameLogic {
         let (inner, outer) = self.host_guard_inner_outer_for(object_id, guard_radius);
         let dist_sq = host_guard_xy_dist_sq(anchor, tgt_pos);
         let without_pursuit = matches!(guard_mode, crate::game_logic::GuardMode::WithoutPursuit);
-        let now = self.frame;
+        let now = self.timing.frame;
         match phase {
             GUARD_CHASE_PHASE_INNER => {
                 if inner > 0.0 && dist_sq > inner * inner {
@@ -681,7 +681,7 @@ impl GameLogic {
             return false;
         }
         // Draw entry jitter only when the owning machine has no deadline.
-        let now = self.frame;
+        let now = self.timing.frame;
         let delay = if self
             .unit_ai_runtime(object_id)
             .and_then(|r| r.guard_scan_deadline())
@@ -702,24 +702,24 @@ impl GameLogic {
         } else {
             self.host_guard_enemy_scan_rate()
         };
-        let draw = self.logic_random.next_u32();
+        let draw = self.timing.logic_random.next_u32();
         let delay = if rate == u32::MAX {
             draw
         } else {
             draw % (rate + 1)
         };
-        self.frame.wrapping_add(delay)
+        self.timing.frame.wrapping_add(delay)
     }
 
     pub(super) fn guard_quick_exit_active(&self, id: ObjectId) -> bool {
         self.unit_ai_runtime(id)
             .and_then(|r| r.quick_exit_deadline())
             .is_some_and(|until| {
-                self.frame <= until
+                self.timing.frame <= until
                     && self.objects.get(&id).is_some_and(|u| {
-                        u.collision.can_path_through_units
+                        u.motion.collision.can_path_through_units
                             && !u.adjust_destinations()
-                            && u.blocking.ignored_obstacle_id.is_none()
+                            && u.motion.blocking.ignored_obstacle_id.is_none()
                             && u.movement.path.len() >= 2
                     })
             })
@@ -738,7 +738,7 @@ impl GameLogic {
         let repath = self.objects.get(&id).and_then(|unit| {
             if unit.can_move()
                 && unit.movement.path.is_empty()
-                && !unit.navigation.waiting_for_path
+                && !unit.motion.navigation.waiting_for_path
                 && matches!(
                     unit.ai_state(),
                     AIState::GuardingArea | AIState::GuardingObject
@@ -772,7 +772,7 @@ impl GameLogic {
         if !Self::host_internal_move_reached_goal(unit) {
             return;
         }
-        let ultra_snap = unit.locomotor.ultra_accurate
+        let ultra_snap = unit.motion.locomotor.ultra_accurate
             && PathfindingGrid::is_doing_ground_movement_full(unit)
             && host_guard_xy_dist_sq(unit.get_position(), goal)
                 < PATHFIND_CELL_SIZE_F_RESIDUAL * PATHFIND_CELL_SIZE_F_RESIDUAL;
@@ -780,7 +780,7 @@ impl GameLogic {
             .active_guard_target()
             .and_then(|gid| self.objects.get(&gid).map(|g| g.get_position()));
         if ultra_snap {
-            let frame = self.frame;
+            let frame = self.timing.frame;
             if !self.set_owned_object_position_with_effects(id, goal, frame, effects) {
                 return;
             }
@@ -798,7 +798,7 @@ impl GameLogic {
             &mut self.queued_audio_events,
         ));
         unit.set_locomotor_goal_none();
-        unit.blocking.ignored_obstacle_id = None;
+        unit.motion.blocking.ignored_obstacle_id = None;
         // The original idle anchor has no initialized constructor value.
         // Use an explicit entry observation and persist it for safe continuation.
         unit.unit_ai_runtime.enter_guard_idle(deadline, anchor);
@@ -842,10 +842,10 @@ impl GameLogic {
             }
             let pos = self.objects.get(&target_id).map(|t| t.get_position());
             if let Some(o) = self.objects.get_mut(&object_id) {
-                o.target = Some(target_id);
+                o.targeting.target = Some(target_id);
                 o.set_ai_state(
                     AIState::SpecialAbility,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
@@ -865,21 +865,21 @@ impl GameLogic {
             true
         } else if self.can_unit_enter_normal_target(object_id, target_id) {
             if let Some(o) = self.objects.get_mut(&object_id) {
-                o.target = Some(target_id);
+                o.targeting.target = Some(target_id);
                 o.set_order_target_with_operation(
                     Some(target_id),
                     &mut self.events.attack_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    self.frame,
+                    self.timing.frame,
                     &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
                 o.set_ai_state(
                     AIState::Entering,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
                 // C++ AIEnterState::onEnter ignoreObstacle(goalObject).
-                o.blocking.ignored_obstacle_id = Some(target_id);
+                o.motion.blocking.ignored_obstacle_id = Some(target_id);
             }
             if let Some(pos) = self.objects.get(&target_id).map(|t| t.get_position()) {
                 self.path_approach_with_state_ignoring(

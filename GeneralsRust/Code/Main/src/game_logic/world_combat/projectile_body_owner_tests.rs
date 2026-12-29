@@ -29,14 +29,14 @@ fn world_with_body(frame: u32, initial: f32, veteran: bool) -> (GameLogic, Objec
         .admit_combat_bonus_ini_sources(["GameData\nHealthBonus_Veteran = 120%\nEnd"])
         .unwrap();
     world.admit_receiving_module_content(content).unwrap();
-    world.frame = frame;
+    world.timing.frame = frame;
     for name in [
         "CleanupStreamProjectile",
         "GenericTankShell",
         "GLAAngryMobRockProjectileObject",
     ] {
         let definition = world
-            .object_content.receiving_object_definitions
+            .definitions.object_content.receiving_object_definitions
             .as_ref()
             .unwrap()
             .get(name)
@@ -54,7 +54,7 @@ fn world_with_body(frame: u32, initial: f32, veteran: bool) -> (GameLogic, Objec
         );
         assert!(
             world
-                .object_content.receiving_module_content
+                .definitions.object_content.receiving_module_content
                 .as_ref()
                 .unwrap()
                 .admitted_template(name)
@@ -91,22 +91,22 @@ fn assert_body(world: &GameLogic, ids: [ObjectId; 2]) {
         let object = world.host_object(id).unwrap();
         assert_eq!(
             (
-                object.health.current,
-                object.health.maximum,
-                object.max_health
+                object.active_body_ledger.health.current,
+                object.active_body_ledger.health.maximum,
+                object.active_body_ledger.max_health
             ),
             (60.0, 200.0, 200.0)
         );
-        assert_eq!(object.previous_health, 60.0);
-        assert_eq!(object.initial_health, 60.0);
+        assert_eq!(object.active_body_ledger.previous_health, 60.0);
+        assert_eq!(object.active_body_ledger.initial_health, 60.0);
         assert_eq!(
-            object.body_damage_state,
+            object.active_body_ledger.body_damage_state,
             generals_sim::object::BodyDamageType::ReallyDamaged
         );
         assert!(!object.status.effectively_dead);
         assert!(!object.status.on_die_started);
-        assert_eq!(object.last_damage_timestamp, None);
-        assert_eq!(object.last_healing_timestamp, None);
+        assert_eq!(object.active_body_ledger.last_damage_timestamp, None);
+        assert_eq!(object.active_body_ledger.last_healing_timestamp, None);
     }
 }
 #[test]
@@ -148,16 +148,16 @@ fn projectile_factory_veterancy_callback_observes_authored_initial_ratio() {
     for id in ids {
         let object = world.host_object(id).unwrap();
         assert_eq!(
-            object.experience.level,
+            object.veterancy.experience.level,
             crate::game_logic::VeterancyLevel::Veteran,
             "real authored onCreate ran"
         );
         // C++ onVeterancyLevelChanged -> ActiveBody PRESERVE_RATIO reads
         // the initial60/200, before any projectile-specific flight setup.
-        assert!((object.health.maximum - 240.0).abs() < 0.001);
-        assert!((object.health.current - 72.0).abs() < 0.001);
-        assert_eq!(object.previous_health, 60.0);
-        assert!((object.initial_health - 240.0).abs() < 0.001);
+        assert!((object.active_body_ledger.health.maximum - 240.0).abs() < 0.001);
+        assert!((object.active_body_ledger.health.current - 72.0).abs() < 0.001);
+        assert_eq!(object.active_body_ledger.previous_health, 60.0);
+        assert!((object.active_body_ledger.initial_health - 240.0).abs() < 0.001);
     }
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
@@ -170,19 +170,19 @@ fn projectile_factory_veterancy_callback_observes_authored_initial_ratio() {
     for id in ids {
         let object = loaded.host_object(id).unwrap();
         assert!(
-            (object.health.maximum - 240.0).abs() < 0.001,
+            (object.active_body_ledger.health.maximum - 240.0).abs() < 0.001,
             "restore does not replay rank scaling"
         );
-        assert!((object.health.current - 72.0).abs() < 0.001);
-        assert!((object.initial_health - 240.0).abs() < 0.001);
-        assert_eq!(object.previous_health, 60.0);
+        assert!((object.active_body_ledger.health.current - 72.0).abs() < 0.001);
+        assert!((object.active_body_ledger.initial_health - 240.0).abs() < 0.001);
+        assert_eq!(object.active_body_ledger.previous_health, 60.0);
     }
 }
 
 #[test]
 fn missing_content_projectiles_keep_retail_definition_fallback() {
     let mut world = GameLogic::new();
-    world.templates.insert(
+    world.definitions.templates.insert(
         "OwnedProjectileSource".into(),
         ThingTemplate::new("OwnedProjectileSource"),
     );
@@ -191,9 +191,9 @@ fn missing_content_projectiles_keep_retail_definition_fallback() {
         .unwrap();
     for id in spawn(&mut world, source) {
         let object = world.host_object(id).unwrap();
-        assert_eq!(object.health.maximum, 100.0);
-        assert_eq!(object.health.current, 100.0);
-        assert_eq!(object.previous_health, 100.0);
+        assert_eq!(object.active_body_ledger.health.maximum, 100.0);
+        assert_eq!(object.active_body_ledger.health.current, 100.0);
+        assert_eq!(object.active_body_ledger.previous_health, 100.0);
     }
 }
 
@@ -202,19 +202,19 @@ fn explicit_zero_initial_body_is_not_replaced_by_projectile_retail_health() {
     let (mut world, source) = world_with_body(102, 0.0, false);
     for id in spawn(&mut world, source) {
         let object = world.host_object(id).unwrap();
-        assert_eq!(object.health.maximum, 200.0);
-        assert_eq!(object.health.current, 0.0);
-        assert_eq!(object.initial_health, 0.0);
-        assert_eq!(object.previous_health, 0.0);
+        assert_eq!(object.active_body_ledger.health.maximum, 200.0);
+        assert_eq!(object.active_body_ledger.health.current, 0.0);
+        assert_eq!(object.active_body_ledger.initial_health, 0.0);
+        assert_eq!(object.active_body_ledger.previous_health, 0.0);
         assert_eq!(
-            object.body_damage_state,
+            object.active_body_ledger.body_damage_state,
             generals_sim::object::BodyDamageType::Rubble
         );
         // ActiveBody construction sets the damage state, not kill/death flags.
         assert!(!object.status.effectively_dead);
         assert!(!object.status.on_die_started);
-        assert_eq!(object.last_damage_timestamp, None);
-        assert_eq!(object.last_healing_timestamp, None);
+        assert_eq!(object.active_body_ledger.last_damage_timestamp, None);
+        assert_eq!(object.active_body_ledger.last_healing_timestamp, None);
     }
 }
 
@@ -231,17 +231,17 @@ fn receiving_projectile_lazy_admission_is_isolated_and_missing_never_bootstraps(
         "GenericTankShell",
         "GLAAngryMobRockProjectileObject",
     ] {
-        owner.templates.remove(name);
-        peer.templates.remove(name);
+        owner.definitions.templates.remove(name);
+        peer.definitions.templates.remove(name);
     }
     let peer_ids = spawn(&mut peer, peer_source);
     let ids = spawn(&mut owner, source);
     assert_eq!(ids, peer_ids);
     for (id, peer_id) in ids.into_iter().zip(peer_ids) {
-        assert_eq!(owner.host_object(id).unwrap().health.current, 73.0);
-        assert_eq!(owner.host_object(id).unwrap().initial_health, 73.0);
-        assert_eq!(peer.host_object(peer_id).unwrap().health.current, 139.0);
-        assert_eq!(peer.host_object(peer_id).unwrap().initial_health, 139.0);
+        assert_eq!(owner.host_object(id).unwrap().active_body_ledger.health.current, 73.0);
+        assert_eq!(owner.host_object(id).unwrap().active_body_ledger.initial_health, 73.0);
+        assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 139.0);
+        assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.initial_health, 139.0);
     }
 
     // The same names now exist in another actual world's lazy template cache.
@@ -277,16 +277,16 @@ fn receiving_projectile_lazy_admission_is_isolated_and_missing_never_bootstraps(
         None
     );
     assert_eq!(missing.objects.registered_len(), 1);
-    assert_eq!(missing.contamination.cleanup_stream_missiles_spawned, 0);
+    assert_eq!(missing.weapons.contamination.cleanup_stream_missiles_spawned, 0);
     assert_eq!(missing.observations.combat.angry_mob_projectiles_spawned, 0);
     for name in [
         "CleanupStreamProjectile",
         "GenericTankShell",
         "GLAAngryMobRockProjectileObject",
     ] {
-        assert!(!missing.templates.contains_key(name));
+        assert!(!missing.definitions.templates.contains_key(name));
     }
     for id in peer_ids {
-        assert_eq!(peer.host_object(id).unwrap().health.current, 139.0);
+        assert_eq!(peer.host_object(id).unwrap().active_body_ledger.health.current, 139.0);
     }
 }

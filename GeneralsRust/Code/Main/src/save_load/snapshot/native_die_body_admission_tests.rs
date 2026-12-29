@@ -3,10 +3,10 @@ use super::*;
 
 fn inactive() -> (GameLogic, ObjectId, ThingTemplate) {
     let (mut source, id) = owner("InactiveLocalFx");
-    let mut template = source.templates["NativeReceiptOwner"].clone();
-    template.body_kind = Some(crate::game_logic::thing::BodyKind::Inactive);
+    let mut template = source.definitions.templates["NativeReceiptOwner"].clone();
+    template.body.body_kind = Some(crate::game_logic::thing::BodyKind::Inactive);
     template.set_health(0.);
-    template.native_die_declarations = Some(
+    template.modules.native_die_declarations = Some(
         crate::game_logic::native_die_definition::bind(&[BehaviorModuleDefinition {
             class_name: "FXListDie".into(),
             module_tag: Some("LocalFx".into()),
@@ -15,13 +15,13 @@ fn inactive() -> (GameLogic, ObjectId, ThingTemplate) {
         .into_boxed_slice(),
     );
     source
-        .templates
+        .definitions.templates
         .insert(template.name.clone(), template.clone());
     recreate_receipt_owner(&mut source, template.clone(), id);
     assert!(source.host_object(id).unwrap().is_inactive_body());
     assert!(source.host_object(id).unwrap().status.effectively_dead);
     assert!(!source.host_object(id).unwrap().status.on_die_started);
-    template.body_kind = None; // Supported receiving legacy/fresh catalog admission.
+    template.body.body_kind = None; // Supported receiving legacy/fresh catalog admission.
     (source, id, template)
 }
 #[test]
@@ -30,7 +30,7 @@ fn native_die_saved_inactive_unset_receiving_body_restores_receipts() {
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let mut receiving = GameLogic::new();
-    receiving.templates.insert(template.name.clone(), template);
+    receiving.definitions.templates.insert(template.name.clone(), template);
     builder
         .restore_from_snapshot(&snapshot, &mut receiving)
         .unwrap();
@@ -38,7 +38,7 @@ fn native_die_saved_inactive_unset_receiving_body_restores_receipts() {
     assert!(restored.is_inactive_body());
     assert!(restored.status.effectively_dead);
     assert!(!restored.status.on_die_started);
-    assert!(restored.native_die_runtime.completed.is_empty());
+    assert!(restored.life.native_die_runtime.completed.is_empty());
 }
 #[test]
 fn native_die_saved_inactive_unset_receiving_body_rejects_forged_fx_before_mutation() {
@@ -47,7 +47,7 @@ fn native_die_saved_inactive_unset_receiving_body_rejects_forged_fx_before_mutat
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     snapshot.objects.get_mut(&id).unwrap().native_die.runtime.completed.insert(0);
     let mut receiving = GameLogic::new();
-    receiving.templates.insert(template.name.clone(), template);
+    receiving.definitions.templates.insert(template.name.clone(), template);
     receiving.set_current_frame(779);
     let error = builder
         .restore_from_snapshot(&snapshot, &mut receiving)
@@ -57,10 +57,10 @@ fn native_die_saved_inactive_unset_receiving_body_rejects_forged_fx_before_mutat
     assert!(receiving.host_objects().registered_is_empty());
     // Explicitly incompatible receiving Body metadata must reject the Object record.
     receiving
-        .templates
+        .definitions.templates
         .get_mut("NativeReceiptOwner")
         .unwrap()
-        .body_kind = Some(crate::game_logic::thing::BodyKind::Active);
+        .body.body_kind = Some(crate::game_logic::thing::BodyKind::Active);
     let valid = builder.create_world_snapshot(&source).unwrap();
     assert!(
         builder

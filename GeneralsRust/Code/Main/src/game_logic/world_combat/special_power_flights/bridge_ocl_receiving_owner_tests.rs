@@ -14,10 +14,10 @@ fn owner_with_bridge(child: &str) -> (GameLogic, ObjectId) {
         .add_kind_of(crate::game_logic::KindOf::Structure)
         .set_health(100.0);
     world
-        .templates
+        .definitions.templates
         .insert("BridgeOclOwnerFixture".into(), bridge_template);
     world
-        .templates
+        .definitions.templates
         .insert(child.into(), ThingTemplate::new(child));
     let bridge = world
         .create_object(
@@ -47,25 +47,25 @@ fn bridge_die_ocl_uses_the_receiving_world_for_same_id_bridges() {
     assert!(
         left.objects
             .registered_values()
-            .any(|object| object.template_name == "LeftBridgeDieWitness")
+            .any(|object| object.identity.template_name == "LeftBridgeDieWitness")
     );
     assert!(
         !left
             .objects
             .registered_values()
-            .any(|object| object.template_name == "RightBridgeDieWitness")
+            .any(|object| object.identity.template_name == "RightBridgeDieWitness")
     );
     assert!(
         right
             .objects
             .registered_values()
-            .any(|object| object.template_name == "RightBridgeDieWitness")
+            .any(|object| object.identity.template_name == "RightBridgeDieWitness")
     );
     assert!(
         !right
             .objects
             .registered_values()
-            .any(|object| object.template_name == "LeftBridgeDieWitness")
+            .any(|object| object.identity.template_name == "LeftBridgeDieWitness")
     );
     assert!(left.objects.get(&left_bridge).is_some());
     assert!(right.objects.get(&right_bridge).is_some());

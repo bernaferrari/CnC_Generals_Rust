@@ -15,23 +15,23 @@ impl GameLogic {
         let Some(collector) = self.objects.get(&object_id) else {
             return Ok(None);
         };
-        let uses_boxes = collector.thing().template.supply_truck_metadata.is_some();
-        let target = collector.target;
+        let uses_boxes = collector.thing().template.docking.supply_truck_metadata.is_some();
+        let target = collector.targeting.target;
         if uses_boxes
             && collector.ai_state() == AIState::ReturningResources
             && let Some(id) = target
-            && (self.transports.host_dock_approach_queues.owns_approach(id, object_id)
+            && (self.logistics.transports.host_dock_approach_queues.owns_approach(id, object_id)
                 || self
                     .objects
                     .get(&id)
-                    .is_some_and(|dock| dock.docking.active_docker == Some(object_id)))
+                    .is_some_and(|dock| dock.work.docking.active_docker == Some(object_id)))
         {
             if self.supply_center_accepts_deposit(id, team, owner_player_id) {
                 return Ok(Some(id));
             }
             self.release_dock_if_holder(id, object_id);
             if let Some(unit) = self.objects.get_mut(&object_id) {
-                unit.supply.truck_state = SupplyTruckState::Wanting;
+                unit.work.supply.truck_state = SupplyTruckState::Wanting;
             }
         }
         let Some(center_id) =
@@ -81,9 +81,9 @@ impl GameLogic {
             obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));
-            obj.blocking.ignored_obstacle_id = None;
-            obj.target = None;
-            obj.target_location = None;
+            obj.motion.blocking.ignored_obstacle_id = None;
+            obj.targeting.target = None;
+            obj.targeting.target_location = None;
 
             obj.set_status_force_attack(false);
             obj.set_status_attacking(false);
@@ -100,12 +100,12 @@ impl GameLogic {
         object_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        self.tactical_powers.pending_special_abilities.remove(&object_id);
+        self.special_ops.tactical_powers.pending_special_abilities.remove(&object_id);
         if let Some(obj) = self.objects.get_mut(&object_id) {
             obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));
-            obj.blocking.ignored_obstacle_id = None;
+            obj.motion.blocking.ignored_obstacle_id = None;
             obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));

@@ -117,7 +117,7 @@ fn admit_ranger(expected_damage: f32) {
     rules.add_kind_of(KindOf::Attackable);
     rules.set_health(100.0);
     rules.set_primary_weapon_name(RANGER_PRIMARY_WEAPON);
-    world.templates.insert(rules.name.clone(), rules);
+    world.definitions.templates.insert(rules.name.clone(), rules);
     let id = world
         .create_object("BootstrapOwnedRanger", Team::USA, Vec3::ZERO)
         .expect("actual Main admission");
@@ -125,7 +125,7 @@ fn admit_ranger(expected_damage: f32) {
         world
             .host_object(id)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .expect("actual bound weapon")
             .damage,
@@ -215,7 +215,7 @@ fn world_with_own_ranger_rule(weapon_ini: &str) -> (crate::game_logic::GameLogic
     template.add_kind_of(KindOf::Attackable);
     template.set_health(100.0);
     template.set_primary_weapon_name(RANGER_PRIMARY_WEAPON);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object("BootstrapOwnedRanger", Team::USA, Vec3::ZERO)
         .expect("actual Main admission");
@@ -228,8 +228,8 @@ fn world_with_own_ranger_rule(weapon_ini: &str) -> (crate::game_logic::GameLogic
 fn ordinary_admission_binds_each_worlds_own_weapon_snapshot() {
     let (first, first_id) = world_with_own_ranger_rule(&ranger_rule_ini(37.0, 123.0));
     let (second, second_id) = world_with_own_ranger_rule(&ranger_rule_ini(55.0, 77.0));
-    let first_weapon = first.host_object(first_id).unwrap().weapon.as_ref().unwrap();
-    let second_weapon = second.host_object(second_id).unwrap().weapon.as_ref().unwrap();
+    let first_weapon = first.host_object(first_id).unwrap().armament.weapon.as_ref().unwrap();
+    let second_weapon = second.host_object(second_id).unwrap().armament.weapon.as_ref().unwrap();
     assert_eq!((first_weapon.damage, first_weapon.range), (37.0, 123.0));
     assert_eq!((second_weapon.damage, second_weapon.range), (55.0, 77.0));
 }
@@ -239,14 +239,14 @@ fn ordinary_admission_binds_each_worlds_own_weapon_snapshot() {
 #[test]
 fn world_admission_retains_parsed_override_rule() {
     let (mut world, id) = world_with_own_ranger_rule(&ranger_rule_ini(37.0, 123.0));
-    let weapon = world.host_object(id).unwrap().weapon.as_ref().unwrap();
+    let weapon = world.host_object(id).unwrap().armament.weapon.as_ref().unwrap();
     assert_eq!(weapon.damage, 37.0);
     assert_eq!(weapon.range, 123.0);
     assert_eq!(weapon.ammo, Some(8));
     let again = world
         .create_object("BootstrapOwnedRanger", Team::USA, Vec3::ZERO)
         .expect("second Ranger from the same snapshot");
-    let weapon = world.host_object(again).unwrap().weapon.as_ref().unwrap();
+    let weapon = world.host_object(again).unwrap().armament.weapon.as_ref().unwrap();
     assert_eq!((weapon.damage, weapon.range, weapon.ammo), (37.0, 123.0, Some(8)));
 }
 

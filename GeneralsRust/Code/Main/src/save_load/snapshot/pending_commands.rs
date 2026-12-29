@@ -134,7 +134,7 @@ mod tests {
         live.add_player(Player::new(0, Team::USA, "Local", true));
         let mut template = ThingTemplate::new("SavedFighter");
         template.set_health(100.);
-        live.templates.insert(template.name.clone(), template);
+        live.definitions.templates.insert(template.name.clone(), template);
         let count = MAX_ITEMS / MAX_GROUP;
         let selected_units: Vec<_> = (0..count)
             .map(|_| {
@@ -167,7 +167,7 @@ mod tests {
         live.add_player(Player::new(0, Team::USA, "Local", true));
         let mut template = ThingTemplate::new("SavedFighter");
         template.set_health(100.);
-        live.templates.insert(template.name.clone(), template);
+        live.definitions.templates.insert(template.name.clone(), template);
         let id = live
             .create_object_for_player("SavedFighter", 0, Vec3::ZERO)
             .unwrap();
@@ -225,7 +225,7 @@ mod tests {
         world.add_player(Player::new(1, Team::USA, "Enemy", false));
         let mut template = ThingTemplate::new("Fighter");
         template.set_health(100.);
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let [mine, captured] = [0, 1].map(|player| {
             world
                 .create_object_for_player("Fighter", player, Vec3::ZERO)
@@ -298,7 +298,7 @@ mod tests {
         world.add_player(Player::new(0, Team::USA, "Local", true));
         let mut template = ThingTemplate::new("Unassigned");
         template.set_health(100.);
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let id = world
             .create_object_for_player("Unassigned", 0, Vec3::ZERO)
             .unwrap();

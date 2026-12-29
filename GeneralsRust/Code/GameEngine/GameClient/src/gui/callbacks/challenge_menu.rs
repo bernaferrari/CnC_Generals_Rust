@@ -497,7 +497,7 @@ fn launch_general<'a>(
     // publish the C++ TheChallengeGameInfo selection atomically with the
     // NewGame payload for Main authority.
     if effects.input_authority() == crate::core::game_client::ClientInputAuthority::StandaloneCore {
-        game_engine::common::global_data::write().pending_file = selection.map_name.clone();
+        game_engine::common::global_data::write().files.pending_file = selection.map_name.clone();
     }
     let logic_difficulty = challenge_to_logic_difficulty(difficulty);
     let descriptor = HostCampaignLaunchDescriptor {

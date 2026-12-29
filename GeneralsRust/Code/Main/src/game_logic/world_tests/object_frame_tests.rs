@@ -123,7 +123,7 @@ fn published_roster_grows_and_uses_fresh_births_after_reset() {
     let old_identity = world
         .host_object(ids[0])
         .unwrap()
-        .visual_draw_identity_token
+        .display.visual_draw_identity_token
         .clone();
 
     world.reset();
@@ -139,7 +139,7 @@ fn published_roster_grows_and_uses_fresh_births_after_reset() {
         &world
             .host_object(replacement)
             .unwrap()
-            .visual_draw_identity_token,
+            .display.visual_draw_identity_token,
     ));
     let current = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     assert_eq!(current.renderable_object_ids(), [replacement]);
@@ -188,7 +188,7 @@ fn frame_publishes_weapon_facts_and_the_current_path_cursor() {
     {
         use crate::game_logic::Weapon;
         let obj = logic.host_object_mut(id).expect("obj");
-        obj.weapon = Some(Weapon {
+        obj.armament.weapon = Some(Weapon {
             damage: 25.0,
             range: 150.0,
             min_range: 5.0,
@@ -211,7 +211,7 @@ fn frame_publishes_weapon_facts_and_the_current_path_cursor() {
             frame_clock_active: false,
             frame_clock_status: Default::default(),
         });
-        obj.secondary_weapon = Some(Weapon::default());
+        obj.armament.secondary_weapon = Some(Box::new(Weapon::default()));
         obj.movement.max_speed = 12.5;
         obj.movement.velocity = glam::Vec3::new(1.0, 0.0, 2.0);
         obj.movement.set_path_coords(vec![
@@ -250,7 +250,7 @@ fn published_body_damage_keeps_really_damaged_ordinal() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.body_damage_state = BodyDamageType::ReallyDamaged;
+        o.active_body_ledger.body_damage_state = BodyDamageType::ReallyDamaged;
     }
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -260,7 +260,7 @@ fn published_body_damage_keeps_really_damaged_ordinal() {
         BodyDamageType::ReallyDamaged.ordinal()
     );
     assert_eq!(
-        logic.host_object(oid).unwrap().body_damage_state,
+        logic.host_object(oid).unwrap().active_body_ledger.body_damage_state,
         BodyDamageType::ReallyDamaged
     );
 }
@@ -279,16 +279,16 @@ fn frame_publishes_receiving_shock_stun_and_terrain_marks() {
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.shock.stun_frames = 30;
-        o.shock.yaw_rate = 0.5;
-        o.shock.pitch_rate = -0.25;
-        o.shock.roll_rate = 0.1;
-        o.shock.up_z = 0.9;
-        o.shock.allow_bounce = true;
-        o.shock.grounded_once = true;
-        o.shock.was_airborne = true;
-        o.surface.cell_is_cliff = true;
-        o.surface.cell_is_underwater = false;
+        o.motion.shock.stun_frames = 30;
+        o.motion.shock.yaw_rate = 0.5;
+        o.motion.shock.pitch_rate = -0.25;
+        o.motion.shock.roll_rate = 0.1;
+        o.motion.shock.up_z = 0.9;
+        o.motion.shock.allow_bounce = true;
+        o.motion.shock.grounded_once = true;
+        o.motion.shock.was_airborne = true;
+        o.motion.surface.cell_is_cliff = true;
+        o.motion.surface.cell_is_underwater = false;
     }
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -301,12 +301,12 @@ fn frame_publishes_receiving_shock_stun_and_terrain_marks() {
     let owner = logic.host_object(oid).unwrap();
     assert_eq!(
         (
-            owner.shock.yaw_rate,
-            owner.shock.pitch_rate,
-            owner.shock.roll_rate
+            owner.motion.shock.yaw_rate,
+            owner.motion.shock.pitch_rate,
+            owner.motion.shock.roll_rate
         ),
         (0.5, -0.25, 0.1)
     );
-    assert_eq!(owner.shock.up_z, 0.9);
-    assert_eq!(owner.shock.stun_frames, 30);
+    assert_eq!(owner.motion.shock.up_z, 0.9);
+    assert_eq!(owner.motion.shock.stun_frames, 30);
 }

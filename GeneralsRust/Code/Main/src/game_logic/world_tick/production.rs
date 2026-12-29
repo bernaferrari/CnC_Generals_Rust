@@ -40,7 +40,7 @@ impl GameLogic {
         use crate::game_logic::host_enum_table_residual::actively_constructing_model_bit;
         use generals_sim::dozer::{DozerBuildSubTask, DozerTask};
         let ac_mask = 1u128 << actively_constructing_model_bit();
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let mut ready_superweapons: Vec<ObjectId> = Vec::new();
         let mut ready_superweapon_modules: Vec<(ObjectId, u32)> = Vec::new();
         let events = &mut self.queued_audio_events;
@@ -56,7 +56,7 @@ impl GameLogic {
                 let has_authored_public_superweapons = obj
                     .thing()
                     .template
-                    .special_power_modules
+                    .powers.special_power_modules
                     .iter()
                     .any(|module| module.public_timer && !module.shared_n_sync);
                 if has_authored_public_superweapons {
@@ -73,14 +73,14 @@ impl GameLogic {
             let _ = obj.tick_construction_complete_clear(frame);
             if obj.is_alive() {
                 let is_producing = obj
-                    .building_data
+                    .work.building_data
                     .as_ref()
                     .is_some_and(|b| !b.production_queue.is_empty());
                 if is_producing || obj.can_construct() || (obj.model_condition_bits & ac_mask) != 0
                 {
-                    let is_dozer_building = (obj.dozer_tasks.action_is_running(DozerTask::Build)
-                        && obj.dozer_tasks.build_sub_task == DozerBuildSubTask::DoBuildAtDock)
-                        || obj.dozer_tasks.action_is_running(DozerTask::Repair);
+                    let is_dozer_building = (obj.work.dozer_tasks.action_is_running(DozerTask::Build)
+                        && obj.work.dozer_tasks.build_sub_task == DozerBuildSubTask::DoBuildAtDock)
+                        || obj.work.dozer_tasks.action_is_running(DozerTask::Repair);
                     let want = is_dozer_building || is_producing;
                     obj.set_actively_constructing(want);
                 }
@@ -176,15 +176,15 @@ impl GameLogic {
     pub(crate) fn production_template_is_dozer(&self, name: &str) -> bool {
         use game_engine::common::system::kind_of::KindOfMask;
 
-        if let Some(content) = &self.object_content.receiving_module_content {
+        if let Some(content) = &self.definitions.object_content.receiving_module_content {
             if let Some(master) = content.master_template(name) {
                 return master.template().is_kind_of_mask(KindOfMask::DOZER.bits());
             }
-            if self.map_load.map_definition_source.is_some() {
+            if self.scenario.map_load.map_definition_source.is_some() {
                 return false;
             }
         }
-        self.templates
+        self.definitions.templates
             .get(name)
             .is_some_and(|template| template.is_kind_of(KindOf::Dozer))
     }
@@ -203,11 +203,11 @@ impl GameLogic {
             return false;
         }
         let is_structure = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.master_template(name))
             .map_or_else(
-                || self.templates.get(name).is_some_and(|t| t.is_kind_of(KindOf::Structure)),
+                || self.definitions.templates.get(name).is_some_and(|t| t.is_kind_of(KindOf::Structure)),
                 |master| master.template().is_kind_of_mask(KindOfMask::STRUCTURE.bits()),
             );
         !player.allowed_to_build(is_structure) && !self.production_template_is_dozer(name)
@@ -246,7 +246,7 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(&id, obj)| {
-                obj.building_data
+                obj.work.building_data
                     .as_ref()
                     .is_some_and(|building| !building.production_queue.is_empty())
                     .then_some(id)
@@ -259,7 +259,7 @@ impl GameLogic {
             // Door and construction-complete timers tick separately. Queue
             // admission is read here because an earlier completion can change it.
             let Some(head) = obj
-                .building_data
+                .work.building_data
                 .as_ref()
                 .and_then(|building| building.production_queue.first())
             else {
@@ -294,7 +294,7 @@ impl GameLogic {
             // the completion gate can grant the head access to its own
             // reservation instead of deadlocking on a fully reserved airfield.
             let (reserving_queue_entries, head_holds_exit_reservation) = obj
-                .building_data
+                .work.building_data
                 .as_ref()
                 .map(|building| {
                     let mut count = 0usize;
@@ -304,7 +304,7 @@ impl GameLogic {
                             continue;
                         }
                         let reserving = self
-                            .templates
+                            .definitions.templates
                             .get(&item.template_name)
                             .is_some_and(|template| {
                                 self.should_reserve_airfield_door_when_queued(id, template)
@@ -326,14 +326,14 @@ impl GameLogic {
             let mut start_door_cycle = false;
             let mut pop_closing_door = false;
             let door_spawn_phase = obj.production_door_spawn_phase();
-            let exit_metadata = obj.thing().template.production_exit_metadata;
-            let producer_template = obj.template_name.clone();
-            let parking_place = obj.thing().template.parking_place.clone();
+            let exit_metadata = obj.thing().template.construction.production_exit_metadata;
+            let producer_template = obj.identity.template_name.clone();
+            let parking_place = obj.thing().template.docking.parking_place.clone();
             let is_airfield = obj.is_kind_of(KindOf::FSAirfield);
             let (head_exit_available, exit_release_limit) = match exit_metadata.as_ref() {
                 Some(metadata) if metadata.is_queue() => {
                     let available = obj.queue_exit_available(metadata);
-                    let state = obj.production.production_exit_state;
+                    let state = obj.work.production.production_exit_state;
                     let limit = if metadata.exit_delay_frames == 0 {
                         u32::MAX
                     } else if state.burst_remaining > 0 {
@@ -345,7 +345,7 @@ impl GameLogic {
                 }
                 _ => (true, u32::MAX),
             };
-            if let Some(building) = obj.building_data.as_mut() {
+            if let Some(building) = obj.work.building_data.as_mut() {
                 let pf = power_factor;
                 // C++ ProductionUpdate checks an exit door only for completed
                 // unit entries; upgrades complete independently of the door.
@@ -358,12 +358,12 @@ impl GameLogic {
                     && parking_place.is_some()
                     && building.production_queue.first().is_some_and(|head| {
                         !head.is_upgrade()
-                            && !self.templates.get(&head.template_name).is_some_and(|t| t.plays(crate::game_logic::Role::HelicopterSlowDeath))
+                            && !self.definitions.templates.get(&head.template_name).is_some_and(|t| t.plays(crate::game_logic::Role::HelicopterSlowDeath))
                     });
                 let parking_free = if airfield_holds_parking {
                     let cap = parking_place.and_then(|m| m.capacity()).unwrap_or(0);
                     Self::count_free_airfield_parking_slots(
-                        self.airfields.parking.stalls(id),
+                        self.logistics.airfields.parking.stalls(id),
                         cap,
                     )
                 } else {
@@ -381,7 +381,7 @@ impl GameLogic {
                 // for genuinely free parking.
                 let head_exit_slots = if airfield_holds_parking {
                     let exit_reserved = self
-                        .airfields.parking
+                        .logistics.airfields.parking
                         .stalls(id)
                         .map(|spaces| {
                             spaces
@@ -421,7 +421,7 @@ impl GameLogic {
                         if let Some((name, entry_identity)) = building.ready_upgrade_entry(pf) {
                             ready_research = Some((obj.team, name, RetainedUpgradeEntry {
                                 entry_identity,
-                                producer_identity: std::sync::Arc::clone(&obj.visual_draw_identity_token),
+                                producer_identity: std::sync::Arc::clone(&obj.display.visual_draw_identity_token),
                             }));
                         }
                         None
@@ -496,7 +496,7 @@ impl GameLogic {
                                     // Legacy templates without an exit module.
                                     let forward = obj.thing().get_direction_vector();
                                     let base =
-                                        obj.get_position() + forward * obj.selection_radius.max(10.0);
+                                        obj.get_position() + forward * obj.display.selection_radius.max(10.0);
                                     // Deterministic jitter based on template bytes (simple FNV-1a).
                                     let mut hash: u32 = 0x811c9dc5;
                                     for &b in completed_template.as_bytes() {
@@ -521,10 +521,10 @@ impl GameLogic {
                 }
             }
             if pop_closing_door {
-                obj.pop_closing_production_door_to_waiting_open(self.frame);
+                obj.pop_closing_production_door_to_waiting_open(self.timing.frame);
             }
             if start_door_cycle {
-                obj.start_production_door_cycle(self.frame);
+                obj.start_production_door_cycle(self.timing.frame);
             }
             // End the producer loan before any player/module/native callback.
             if !unit_completions.is_empty() {
@@ -657,7 +657,7 @@ impl GameLogic {
             .get(&producer_id)
             .and_then(|producer| self.player_owner_for_host_object(producer))
             .filter(|player_id| {
-                self.players
+                self.roster.players
                     .get(player_id)
                     .is_some_and(|player| player.team == team)
             });
@@ -672,7 +672,7 @@ impl GameLogic {
             let definition = self.upgrade_template(&upgrade_name);
             // CPP ProductionUpdate.cpp878: score before script notification.
             if let (Some(player), Some(definition)) =
-                (self.players.get_mut(&pid), definition.as_deref())
+                (self.roster.players.get_mut(&pid), definition.as_deref())
             {
                 player.record_upgrade_production_spending(definition);
             }
@@ -695,7 +695,7 @@ impl GameLogic {
             {
                 self.present_host_upgrade_completion(team, pid, &upgrade_name, Some(producer_id));
             }
-            if let Some(player) = self.players.get_mut(&pid) {
+            if let Some(player) = self.roster.players.get_mut(&pid) {
                 player.complete_researched_upgrade(&upgrade_name, upgrade_type);
             }
             let affected = self
@@ -724,21 +724,21 @@ impl GameLogic {
                 affected,
             );
             if let (Some(player), Some(definition)) =
-                (self.players.get_mut(&pid), definition.as_deref())
+                (self.roster.players.get_mut(&pid), definition.as_deref())
             {
-                player.record_upgrade_production_academy(definition, self.frame);
+                player.record_upgrade_production_academy(definition, self.timing.frame);
             }
         }
         let selected_has_cameo = self
             .local_player_id()
-            .and_then(|id| self.players.get(&id))
+            .and_then(|id| self.roster.players.get(&id))
             .and_then(|player| player.selected_objects.first())
             .and_then(|id| self.objects.get(id))
             .is_some_and(|object| {
                 object
                     .thing()
                     .template
-                    .upgrade_cameo_names
+                    .construction.upgrade_cameo_names
                     .iter()
                     .any(|name| name.eq_ignore_ascii_case(&upgrade_name))
             });
@@ -751,11 +751,11 @@ impl GameLogic {
         if let Some(retained) = retained {
             if let Some(producer) = self.objects.get_mut(&producer_id).filter(|producer| {
                 std::sync::Arc::ptr_eq(
-                    &producer.visual_draw_identity_token,
+                    &producer.display.visual_draw_identity_token,
                     &retained.producer_identity,
                 )
             }) {
-                if let Some(building) = producer.building_data.as_mut() {
+                if let Some(building) = producer.work.building_data.as_mut() {
                     building.retire_upgrade_entry(retained.entry_identity);
                 }
             }
@@ -824,7 +824,7 @@ impl GameLogic {
                 );
                 continue;
             };
-            let producer_birth = std::sync::Arc::downgrade(&producer.visual_draw_identity_token);
+            let producer_birth = std::sync::Arc::downgrade(&producer.display.visual_draw_identity_token);
             let producer_orientation = producer.get_orientation();
             // Preserve a concrete player owner, and only use the compatibility
             // unique-team owner for genuinely ownerless legacy producers.
@@ -853,7 +853,7 @@ impl GameLogic {
                 if !self.objects.get(&producer_id).is_some_and(|producer| {
                     std::sync::Weak::ptr_eq(
                         &producer_birth,
-                        &std::sync::Arc::downgrade(&producer.visual_draw_identity_token),
+                        &std::sync::Arc::downgrade(&producer.display.visual_draw_identity_token),
                     )
                 }) {
                     continue;
@@ -861,12 +861,12 @@ impl GameLogic {
                 let Some(new_birth) = self
                     .objects
                     .get(&new_id)
-                    .map(|unit| std::sync::Arc::downgrade(&unit.visual_draw_identity_token))
+                    .map(|unit| std::sync::Arc::downgrade(&unit.display.visual_draw_identity_token))
                 else {
                     continue;
                 };
                 if let Some((unit, partition)) = self.host_object_and_partition_mut(new_id) {
-                    unit.producer_id = Some(producer_id);
+                    unit.work.producer_id = Some(producer_id);
                     unit.set_orientation_with_partition_owner(producer_orientation, partition);
                 }
 
@@ -881,7 +881,7 @@ impl GameLogic {
                     .is_some_and(|producer| producer.is_kind_of(KindOf::FSAirfield))
                     && self.host_object(new_id).is_some_and(|unit| {
                         unit.is_kind_of(KindOf::Aircraft)
-                            || unit.object_type == ObjectType::Aircraft
+                            || unit.identity.object_type == ObjectType::Aircraft
                     });
                 if airfield_output {
                     if self.reserve_produced_aircraft_parking_space(producer_id, new_id) {
@@ -907,7 +907,7 @@ impl GameLogic {
                     self.objects.get(&id).is_some_and(|object| {
                         std::sync::Weak::ptr_eq(
                             birth,
-                            &std::sync::Arc::downgrade(&object.visual_draw_identity_token),
+                            &std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
                         )
                     })
                 };
@@ -949,7 +949,7 @@ impl GameLogic {
             || unit.is_kind_of(KindOf::Infantry)
             || unit.is_kind_of(KindOf::Worker)
             || unit.is_kind_of(KindOf::Aircraft)
-            || unit.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0
+            || unit.motion.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0
         {
             return point;
         }
@@ -1042,20 +1042,20 @@ impl GameLogic {
         dest: Vec3,
     ) -> Option<Vec3> {
         let mover = self.objects.get(&unit)?;
-        let owner = self.world_services.terrain();
+        let owner = self.services.world_services.terrain();
         let terrain = crate::read_or_recover(owner);
         let grid = &self.pathfinding_system.grid;
         let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             terrain.geometry(),
-            self.map_load.map_loaded,
-            self.terrain.as_ref(),
+            self.scenario.map_load.map_loaded,
+            self.battle.terrain.as_ref(),
             grid,
         );
         grid.adjust_destination_for_object(
             mover,
             self.objects
                 .read()
-                .with_players(&self.players)
+                .with_players(&self.roster.players)
                 .with_team_factory(&self.team_factory),
             dest,
             &ground,
@@ -1093,20 +1093,20 @@ impl GameLogic {
         let ground_exit = ignore_producer.is_some()
             && unit.can_move()
             && !unit.is_kind_of(crate::game_logic::KindOf::Aircraft)
-            && unit.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR == 0;
+            && unit.motion.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR == 0;
         if ground_exit {
             let start = unit.get_position();
             let nodes = crate::game_logic::PathfindingSystem::leftover_compute_quick_path_nodes(
                 start, path[0],
             );
             let mut route = crate::game_logic::pathfinding::PathRoute::from_coords(nodes);
-            route.set_node_layer(0, Some(unit.pathfind_layer));
+            route.set_node_layer(0, Some(unit.motion.pathfind_layer));
             route.set_node_layer(1, Some(1)); // LAYER_GROUND
             // The step out of the door is no destination: whoever thinks
             // so gathers there with his friends instead of at the flag.
-            unit.navigation.requested_destination = if self.motion_rules.enhanced() { path.last() } else { path.first() }.copied();
-            unit.navigation.is_final_goal = path.len() == 1;
-            unit.blocking.ignored_obstacle_id = ignore_producer;
+            unit.motion.navigation.requested_destination = if self.rules.motion_rules.enhanced() { path.last() } else { path.first() }.copied();
+            unit.motion.navigation.is_final_goal = path.len() == 1;
+            unit.motion.blocking.ignored_obstacle_id = ignore_producer;
             // Consume the exit-only permission before searching the rally leg.
             unit.set_can_path_through_units(false);
             self.apply_computed_unit_path(unit_id, start, path[0], route, false);
@@ -1175,8 +1175,8 @@ impl GameLogic {
             }
         }
         // Both must name the flag, or he plans anew from inside the walls.
-        if let Some(unit) = self.objects.get_mut(&unit_id).filter(|_| ground_exit && self.motion_rules.enhanced()) {
-            unit.navigation.path_goal_position = unit.navigation.requested_destination;
+        if let Some(unit) = self.objects.get_mut(&unit_id).filter(|_| ground_exit && self.rules.motion_rules.enhanced()) {
+            unit.motion.navigation.path_goal_position = unit.motion.navigation.requested_destination;
         }
         self.resolve_installed_path_layers(unit_id);
         // After the path is installed — move_object_with_pathfinding
@@ -1191,8 +1191,8 @@ impl GameLogic {
             if !ground_exit {
                 unit.set_can_path_through_units(true);
             }
-            unit.blocking.ignored_obstacle_id = ignore_producer;
-            unit.navigation.is_attack_path = false;
+            unit.motion.blocking.ignored_obstacle_id = ignore_producer;
+            unit.motion.navigation.is_attack_path = false;
             unit.orders.last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
             // C++ AIFollowPathState::onEnter writes m_adjustFinal after
@@ -1275,7 +1275,7 @@ impl GameLogic {
         ),
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<usize> {
-        let pose_frame = self.frame;
+        let pose_frame = self.timing.frame;
         let mut n = 0usize;
         let mut voice_create_played: std::collections::HashSet<ObjectId> =
             std::collections::HashSet::new();
@@ -1286,7 +1286,7 @@ impl GameLogic {
             let producer_exit_metadata = self
                 .objects
                 .get(&producer_id)
-                .and_then(|producer| producer.thing().template.production_exit_metadata);
+                .and_then(|producer| producer.thing().template.construction.production_exit_metadata);
             let mut spawn_pos = Vec3::new(ev.spawn_pos[0], ev.spawn_pos[1], ev.spawn_pos[2]);
             let rally = ev.rally.map(|r| Vec3::new(r[0], r[1], r[2]));
 
@@ -1294,26 +1294,26 @@ impl GameLogic {
             // Completing a unit opens only the reserved ExitDoorType (DOOR_1..4).
             let reserved_door = self.aircraft_parking_stall(new_id).map(|slot| slot % 4);
             if let Some(prod) = self.objects.get_mut(&producer_id) {
-                let now = self.frame.max(1);
+                let now = self.timing.frame.max(1);
                 prod.set_construction_complete_condition_at(now);
                 let door_count = crate::game_logic::host_production_buildable_command_residual::producer_num_door_animations(
-                    &prod.template_name,
+                    &prod.identity.template_name,
                 );
                 let door = reserved_door
-                    .unwrap_or(prod.production.production_doors.active_index as usize)
+                    .unwrap_or(prod.work.production.production_doors.active_index as usize)
                     .min(3);
-                if door_count > 0 && prod.production.production_doors.phases[door] == 2 {
+                if door_count > 0 && prod.work.production.production_doors.phases[door] == 2 {
                     // C++ ProductionUpdate's `m_doorWaitOpenFrame = now` keeps
                     // an already-open reserved exit available for every member
                     // of the terminal QuantityModifier batch.  Do not restart
                     // the door-opening animation after a successful exit.
                     let wait = crate::game_logic::host_production_buildable_command_residual::producer_door_phase_duration(
-                        &prod.template_name,
+                        &prod.identity.template_name,
                         2,
                     );
-                    prod.production.production_doors.phase_end_frames[door] = now.saturating_add(wait);
-                } else if door_count > 0 && prod.production.production_doors.phases[door] == 0 {
-                    prod.start_production_door_cycle_at(self.frame, door);
+                    prod.work.production.production_doors.phase_end_frames[door] = now.saturating_add(wait);
+                } else if door_count > 0 && prod.work.production.production_doors.phases[door] == 0 {
+                    prod.start_production_door_cycle_at(self.timing.frame, door);
                     #[cfg(test)] { self.observations.construction.production_door_cycles = self.observations.construction.production_door_cycles.saturating_add(1); }
                 }
                 // C++ QueueProductionExitUpdate mutates its own per-Object
@@ -1326,7 +1326,7 @@ impl GameLogic {
             // SCIENCE_StealthFighter residual: record gated production spawn.
             if crate::game_logic::host_stealth_fighter::requires_stealth_fighter_science(&template)
             {
-                self.upgrade_effects.stealth_fighter_science.record_production_spawn();
+                self.behavior.upgrade_effects.stealth_fighter_science.record_production_spawn();
             }
             // Airfield outputs are placed by ParkingPlace exitObjectViaDoor:
             // ParkInHangars=Yes jets are already docked (is_parked_at_airfield);
@@ -1349,7 +1349,7 @@ impl GameLogic {
                 let exit_layer = producer_exit_metadata
                     .filter(|exit| exit.is_default())
                     .and_then(|_| self.objects.get(&producer_id))
-                    .map(|producer| producer.pathfind_layer);
+                    .map(|producer| producer.motion.pathfind_layer);
                 let ground_y = self.terrain_height_at(spawn_pos).map(|height| {
                     exit_layer.map_or(height, |layer| {
                         self.pathfinding_system
@@ -1381,9 +1381,9 @@ impl GameLogic {
                         .map(|producer| producer.movement.velocity);
                     if let (Some(vel), Some(unit)) = (producer_vel, self.objects.get_mut(&new_id)) {
                         let mass = unit.physics_get_mass();
-                        unit.apply_motive_force(vel * mass, self.frame);
+                        unit.apply_motive_force(vel * mass, self.timing.frame);
                         const STARTING_PITCH_COEFF: f32 = 0.04;
-                        unit.shock.pitch_rate = unit.physics.center_of_mass_offset * STARTING_PITCH_COEFF;
+                        unit.motion.shock.pitch_rate = unit.motion.physics.center_of_mass_offset * STARTING_PITCH_COEFF;
                     }
                 }
             }
@@ -1395,11 +1395,11 @@ impl GameLogic {
                 let unit_radius = self
                     .objects
                     .get(&new_id)
-                    .map(|unit| unit.selection_radius)
+                    .map(|unit| unit.display.selection_radius)
                     .unwrap_or(8.0);
                 let ground_move = self.objects.get(&new_id).is_some_and(|unit| {
-                    unit.locomotor.locomotor_surfaces == 0
-                        || unit.locomotor.locomotor_surfaces & crate::game_logic::LOCO_SURFACE_GROUND != 0
+                    unit.motion.locomotor.locomotor_surfaces == 0
+                        || unit.motion.locomotor.locomotor_surfaces & crate::game_logic::LOCO_SURFACE_GROUND != 0
                 });
                 let mut natural = if let Some(prod) = self.objects.get(&producer_id) {
                     if let Some(exit) = producer_exit_metadata {
@@ -1422,7 +1422,7 @@ impl GameLogic {
                         prod.thing().transform_point(Vec3::new(x, z, y))
                     } else {
                         prod.get_position()
-                            + prod.thing().get_direction_vector() * prod.selection_radius.max(10.0)
+                            + prod.thing().get_direction_vector() * prod.display.selection_radius.max(10.0)
                     }
                 } else {
                     spawn_pos
@@ -1521,11 +1521,11 @@ impl GameLogic {
             find_player_template_by_side, find_player_template_info,
         };
 
-        let mut player_ids: Vec<u32> = self.players.keys().copied().collect();
+        let mut player_ids: Vec<u32> = self.roster.players.keys().copied().collect();
         player_ids.sort_unstable();
 
         for pid in player_ids {
-            let Some(player) = self.players.get(&pid).cloned() else {
+            let Some(player) = self.roster.players.get(&pid).cloned() else {
                 continue;
             };
             if !player.is_alive || player.team == Team::Neutral {
@@ -1596,7 +1596,7 @@ impl GameLogic {
             // creation skips the player and the starting units with it. This
             // spawner can run twice within one map load, so the per-load
             // roster reproduces the single C++ startNewGame pass.
-            if !self.map_load.skirmish_starter_players.insert(pid) {
+            if !self.scenario.map_load.skirmish_starter_players.insert(pid) {
                 continue;
             }
 
@@ -1616,7 +1616,7 @@ impl GameLogic {
             let waypoint_pos = self
                 .cached_player_start_waypoints()
                 .or_else(|| {
-                    super::super::script_loader::parse_player_start_waypoints(&self.map_load.map_name).ok()
+                    super::super::script_loader::parse_player_start_waypoints(&self.scenario.map_load.map_name).ok()
                 })
                 .and_then(|starts| {
                     starts
@@ -1634,7 +1634,7 @@ impl GameLogic {
                 });
             let fallback_pos = seed_without_waypoint.then(|| {
                 let (bmin, bmax) = self.world_bounds();
-                let t = (pid as f32 + 1.0) / (self.players.len().max(1) as f32 + 1.0);
+                let t = (pid as f32 + 1.0) / (self.roster.players.len().max(1) as f32 + 1.0);
                 Vec3::new(
                     bmin.x + (bmax.x - bmin.x) * t,
                     0.0,
@@ -1760,10 +1760,10 @@ fn resolve_production_build_variation<'a>(
     // ThingFactory::newObject (ThingFactory.cpp:286-292) resolves the source
     // template before drawing. HashMap lookup preserves ThingFactory's exact,
     // case-sensitive name identity within this receiving session.
-    let Some(source) = logic.templates.get(template) else {
+    let Some(source) = logic.definitions.templates.get(template) else {
         return std::borrow::Cow::Borrowed(template);
     };
-    let variations = source.build_variations.as_slice();
+    let variations = source.construction.build_variations.as_slice();
     if variations.is_empty() {
         return std::borrow::Cow::Borrowed(template);
     }
@@ -1771,11 +1771,11 @@ fn resolve_production_build_variation<'a>(
     // Retail draws exactly once before resolving the selected name. A missing
     // selected template falls back to the source without retrying or redrawing.
     let max = variations.len().saturating_sub(1) as i32;
-    let index = logic.logic_random.next_int(0, max) as usize;
+    let index = logic.timing.logic_random.next_int(0, max) as usize;
     let Some(name) = variations.get(index) else {
         return std::borrow::Cow::Borrowed(template);
     };
-    if logic.templates.contains_key(name) {
+    if logic.definitions.templates.contains_key(name) {
         std::borrow::Cow::Owned(name.clone())
     } else {
         std::borrow::Cow::Borrowed(template)

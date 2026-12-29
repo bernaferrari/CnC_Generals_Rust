@@ -35,8 +35,8 @@ fn science_grant_registers_paused_shared_timer_only_once() {
         let mut module = sw_module("ScienceTimer", SpecialPowerType::ScudStorm, true);
         module.required_science = Some("SCIENCE_TestTimer".into());
         module.starts_paused = true;
-        template.special_power_modules.push(module);
-        world.templates.insert(template.name.clone(), template);
+        template.powers.special_power_modules.push(module);
+        world.definitions.templates.insert(template.name.clone(), template);
         let id = world
             .create_object_for_player("ScienceTimerStructure", 0, glam::Vec3::ZERO)
             .unwrap();
@@ -53,7 +53,7 @@ fn science_grant_registers_paused_shared_timer_only_once() {
     );
     assert!(first.unlock_team_science(Team::USA, "SCIENCE_TestTimer"));
     assert_eq!(
-        first.host_object(id).unwrap().special_powers.authored_special_power_timers[&0].1,
+        first.host_object(id).unwrap().abilities.special_powers.authored_special_power_timers[&0].1,
         2
     );
     let frame = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
@@ -77,7 +77,7 @@ fn science_grant_registers_paused_shared_timer_only_once() {
         310.0
     );
     assert_eq!(
-        first.host_object(id).unwrap().special_powers.authored_special_power_timers[&0].1,
+        first.host_object(id).unwrap().abilities.special_powers.authored_special_power_timers[&0].1,
         1
     );
     let frame = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
@@ -117,19 +117,19 @@ fn spawn_sw(
         generated_name = format!("Superweapon{name}");
         &generated_name
     };
-    tpl.special_power_modules
+    tpl.powers.special_power_modules
         .push(sw_module(template_name, power.clone(), shared));
-    logic.templates.insert(name.into(), tpl);
+    logic.definitions.templates.insert(name.into(), tpl);
     let id = logic
         .create_object_for_player(name, owner, glam::Vec3::ZERO)
         .expect("sw");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = false;
-        o.construction.percent = 1.0;
-        o.special_powers.authored_special_power_timers.entry(0).or_default().0 = object_remaining;
-        o.special_powers.authored_public_timer_registered.insert(0);
-        o.powers.special_power_cooldown_remaining = object_remaining;
-        o.powers.special_power_ready = object_remaining <= 0.0;
+        o.work.construction.percent = 1.0;
+        o.abilities.special_powers.authored_special_power_timers.entry(0).or_default().0 = object_remaining;
+        o.abilities.special_powers.authored_public_timer_registered.insert(0);
+        o.abilities.powers.special_power_cooldown_remaining = object_remaining;
+        o.abilities.powers.special_power_ready = object_remaining <= 0.0;
     }
     id
 }
@@ -169,7 +169,7 @@ fn superweapon_strip_iterates_all_players_with_enemy_color() {
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let local_row = frame
-        .superweapon_timers
+        .indicators.superweapon_timers
         .iter()
         .find(|t| t.template_name == "SuperweaponLocalPuc")
         .expect("local PUC row");
@@ -180,7 +180,7 @@ fn superweapon_strip_iterates_all_players_with_enemy_color() {
     );
     // Select the enemy nuke row by its player-specific power key.
     let enemy_row = frame
-        .superweapon_timers
+        .indicators.superweapon_timers
         .iter()
         .find(|t| t.power_key == "NuclearMissile#1")
         .expect("enemy nuke row");
@@ -241,7 +241,7 @@ fn shared_nsync_rows_use_each_owning_players_ready_frame() {
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let remaining = |key: &str| {
         frame
-            .superweapon_timers
+            .indicators.superweapon_timers
             .iter()
             .find(|t| t.power_key == key)
             .unwrap_or_else(|| panic!("{key} row"))
@@ -278,18 +278,18 @@ fn ownerless_public_timer_uses_only_the_unique_living_faction_player() {
     );
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert_eq!(frame.superweapon_timers.len(), 1);
+    assert_eq!(frame.indicators.superweapon_timers.len(), 1);
     assert_eq!(
-        frame.superweapon_timers[0].template_name,
+        frame.indicators.superweapon_timers[0].template_name,
         "SuperweaponOwnedTimer"
     );
-    assert_eq!(frame.superweapon_timers[0].remaining, 29.0);
+    assert_eq!(frame.indicators.superweapon_timers[0].remaining, 29.0);
 
     logic.get_player_mut(1).unwrap().is_alive = false;
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert_eq!(frame.superweapon_timers.len(), 2);
+    assert_eq!(frame.indicators.superweapon_timers.len(), 2);
     let legacy = frame
-        .superweapon_timers
+        .indicators.superweapon_timers
         .iter()
         .find(|timer| timer.template_name == "SuperweaponLegacyTimer")
         .unwrap();
@@ -328,7 +328,7 @@ fn shared_nsync_uses_player_shared_ready_frame_not_object_min() {
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let rows: Vec<_> = frame
-        .superweapon_timers
+        .indicators.superweapon_timers
         .iter()
         .filter(|t| t.template_name == "SuperweaponSharedParticle")
         .collect();
@@ -370,7 +370,7 @@ fn two_nonshared_pucs_emit_two_rows_not_min_merge() {
     );
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let mut rem: Vec<f32> = frame
-        .superweapon_timers
+        .indicators.superweapon_timers
         .iter()
         .filter(|t| t.template_name.starts_with("SuperweaponPuc"))
         .map(|t| t.remaining)
@@ -413,18 +413,18 @@ fn script_hide_and_uc_skip_sold_keeps_row() {
     );
     if let Some(o) = logic.host_object_mut(uc) {
         o.status.under_construction = true;
-        o.construction.percent = 0.4;
+        o.work.construction.percent = 0.4;
     }
     if let Some(o) = logic.host_object_mut(ready) {
         o.status.sold = true;
-        o.construction.percent = 0.999;
+        o.work.construction.percent = 0.999;
         o.status.under_construction = false;
     }
     logic.hide_script_superweapon_object_for_test(hidden);
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let rows: Vec<_> = frame
-        .superweapon_timers
+        .indicators.superweapon_timers
         .iter()
         .filter(|t| t.template_name.starts_with("SuperweaponPuc"))
         .collect();
@@ -446,7 +446,7 @@ fn script_hide_and_uc_skip_sold_keeps_row() {
     logic.set_script_superweapon_display_enabled_for_test(false);
     let hidden_frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
-        hidden_frame.superweapon_timers.is_empty(),
+        hidden_frame.indicators.superweapon_timers.is_empty(),
         "HideSuperweaponDisplay emits no strip"
     );
 }
@@ -470,7 +470,7 @@ fn disabled_ready_puc_is_not_bold() {
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let row = frame
-        .superweapon_timers
+        .indicators.superweapon_timers
         .iter()
         .find(|t| t.template_name == "SuperweaponPucBrownout")
         .expect("row");

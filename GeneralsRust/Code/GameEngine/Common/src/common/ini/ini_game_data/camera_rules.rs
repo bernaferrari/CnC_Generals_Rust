@@ -20,15 +20,15 @@ impl Default for CameraContentRules {
 impl CameraContentRules {
     pub fn from_global_data(data: &runtime_global_data::GlobalData) -> Self {
         Self {
-            camera_height: data.camera_height,
-            camera_pitch: data.camera_pitch,
-            camera_yaw: data.camera_yaw,
-            min_camera_height: data.min_camera_height,
-            max_camera_height: data.max_camera_height,
-            enforce_max_camera_height: data.enforce_max_camera_height,
-            camera_adjust_speed: data.camera_adjust_speed,
-            scroll_amount_cutoff: data.scroll_amount_cutoff,
-            use_camera_in_replay: data.use_camera_in_replay,
+            camera_height: data.camera.camera_height,
+            camera_pitch: data.camera.camera_pitch,
+            camera_yaw: data.camera.camera_yaw,
+            min_camera_height: data.camera.min_camera_height,
+            max_camera_height: data.camera.max_camera_height,
+            enforce_max_camera_height: data.camera.enforce_max_camera_height,
+            camera_adjust_speed: data.camera.camera_adjust_speed,
+            scroll_amount_cutoff: data.camera.scroll_amount_cutoff,
+            use_camera_in_replay: data.camera.use_camera_in_replay,
         }
     }
     pub fn validate(self) -> Result<Self, String> {
@@ -47,15 +47,15 @@ impl CameraContentRules {
     /// Original Common GameData parser; no global publication or lookup.
     pub fn overlay_ini_text(self, contents: &str) -> Result<Self, String> {
         let mut draft = GlobalData::new();
-        draft.camera_height = self.camera_height;
-        draft.camera_pitch = self.camera_pitch;
-        draft.camera_yaw = self.camera_yaw;
-        draft.min_camera_height = self.min_camera_height;
-        draft.max_camera_height = self.max_camera_height;
-        draft.enforce_max_camera_height = self.enforce_max_camera_height;
-        draft.camera_adjust_speed = self.camera_adjust_speed;
-        draft.scroll_amount_cutoff = self.scroll_amount_cutoff;
-        draft.use_camera_in_replay = self.use_camera_in_replay;
+        draft.camera.camera_height = self.camera_height;
+        draft.camera.camera_pitch = self.camera_pitch;
+        draft.camera.camera_yaw = self.camera_yaw;
+        draft.camera.min_camera_height = self.min_camera_height;
+        draft.camera.max_camera_height = self.max_camera_height;
+        draft.camera.enforce_max_camera_height = self.enforce_max_camera_height;
+        draft.camera.camera_adjust_speed = self.camera_adjust_speed;
+        draft.camera.scroll_amount_cutoff = self.scroll_amount_cutoff;
+        draft.camera.use_camera_in_replay = self.use_camera_in_replay;
         let mut ini = INI::new();
         ini.with_inline_source(contents, |ini| {
             loop {
@@ -74,15 +74,15 @@ impl CameraContentRules {
         })
         .map_err(|e| e.to_string())?;
         Self {
-            camera_height: draft.camera_height,
-            camera_pitch: draft.camera_pitch,
-            camera_yaw: draft.camera_yaw,
-            min_camera_height: draft.min_camera_height,
-            max_camera_height: draft.max_camera_height,
-            enforce_max_camera_height: draft.enforce_max_camera_height,
-            camera_adjust_speed: draft.camera_adjust_speed,
-            scroll_amount_cutoff: draft.scroll_amount_cutoff,
-            use_camera_in_replay: draft.use_camera_in_replay,
+            camera_height: draft.camera.camera_height,
+            camera_pitch: draft.camera.camera_pitch,
+            camera_yaw: draft.camera.camera_yaw,
+            min_camera_height: draft.camera.min_camera_height,
+            max_camera_height: draft.camera.max_camera_height,
+            enforce_max_camera_height: draft.camera.enforce_max_camera_height,
+            camera_adjust_speed: draft.camera.camera_adjust_speed,
+            scroll_amount_cutoff: draft.camera.scroll_amount_cutoff,
+            use_camera_in_replay: draft.camera.use_camera_in_replay,
         }
         .validate()
     }

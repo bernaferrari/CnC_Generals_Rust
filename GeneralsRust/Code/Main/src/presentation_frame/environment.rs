@@ -56,10 +56,10 @@ impl SurfaceDrawInputs {
         frame: &PresentationFrame,
         world: &crate::game_logic::GameLogic,
     ) {
-        self.observe_clouds(frame.frame.0, &frame.nuclear_bursts);
+        self.observe_clouds(frame.frame.0, &frame.effects.nuclear_bursts);
         self.shelters = world.collect_visible_shelter_hulls(frame.visible_shelters());
         self.decks.clear();
-        if let Ok(terrain) = world.world_services.terrain().read() {
+        if let Ok(terrain) = world.services.world_services.terrain().read() {
             self.decks
                 .extend(terrain.geometry().bridges.iter().filter_map(|bridge| {
                     let b = bridge.get_bridge_info();
@@ -68,7 +68,7 @@ impl SurfaceDrawInputs {
                 }));
         }
         self.rain = world
-            .motion_rules
+            .rules.motion_rules
             .enhanced()
             .then(|| world.sky().rain);
     }
@@ -89,37 +89,37 @@ impl SurfaceEffects {
         mut remember: impl FnMut(Vec2, &generals_sim::environment::landscape::Cell)) {
         self.patches.clear();
         self.patches
-            .extend_from_slice(world.environment.landscape.transport.patches());
+            .extend_from_slice(world.battle.environment.landscape.transport.patches());
         self.attached_fires.clear();
         self.attached_fires.extend(world.burning_crowns());
         use generals_sim::environment::landscape::AttachedFire;
-        for (&id, skin) in &world.environment.landscape.carried {
+        for (&id, skin) in &world.battle.environment.landscape.carried {
             if !skin.burning() {
                 continue;
             }
             let Some(o) = world.objects.get(&crate::game_logic::ObjectId(id)) else {
                 continue;
             };
-            if o.contained_by.is_some()
+            if o.transit.contained_by.is_some()
                 || o.drawable_is_effectively_hidden()
                 || o.is_effectively_stealthed()
             {
                 continue;
             }
             // A hull burns along its length, whichever way up it lies.
-            let (lift, axis) = o.loose.as_deref().map_or((glam::Vec3::Y * 1.5, glam::Vec3::ZERO), |body| {
+            let (lift, axis) = o.motion.loose.as_deref().map_or((glam::Vec3::Y * 1.5, glam::Vec3::ZERO), |body| {
                 let turn = glam::Quat::from_mat4(&o.get_transform_matrix());
                 (turn * glam::Vec3::Y * body.half.y + glam::Vec3::Y, turn * glam::Vec3::X * (0.45 * body.half.x))
             });
             self.attached_fires.push(AttachedFire {
                 at: o.get_position() + lift,
                 axis,
-                radius: o.loose.as_deref().map_or(o.selection_radius.clamp(2., 6.), |b| (1.35 * b.half.z).clamp(4., 13.)),
+                radius: o.motion.loose.as_deref().map_or(o.display.selection_radius.clamp(2., 6.), |b| (1.35 * b.half.z).clamp(4., 13.)),
                 intensity: skin.fuel.max(0.06),
             });
         }
         self.ground_effects.clear();
-        self.ground_effects.extend(world.environment.landscape.ground.iter().filter(|(p, c)| {
+        self.ground_effects.extend(world.battle.environment.landscape.ground.iter().filter(|(p, c)| {
             remember(*p, c);
             c.water > 0.12 || c.smoke > 0.10 || c.gas > 0.08 || c.charge > 0.08
                 || c.fallout > 0.10 || c.dissolved > 0.08 || c.rubble > 1.
@@ -133,8 +133,8 @@ impl SurfaceEffects {
 pub(super) fn visible_air(
     logic: &crate::game_logic::GameLogic, fow_grid: &crate::fow_rendering::PresentationFowGrid,
 ) -> Option<generals_sim::environment::atmosphere::Atmosphere> {
-    logic.motion_rules.enhanced().then(|| {
-        logic.environment.atmosphere.visible_air(|p| {
+    logic.rules.motion_rules.enhanced().then(|| {
+        logic.battle.environment.atmosphere.visible_air(|p| {
             fow_grid.state_at_world_xy(p.x, p.z)
                 == crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE
         })
@@ -145,8 +145,8 @@ pub(super) fn visible_air(
 pub(super) fn visible_bursts(
     logic: &crate::game_logic::GameLogic, fow_grid: &crate::fow_rendering::PresentationFowGrid,
 ) -> Vec<game_client::effects::particle_renderer::NuclearBurst> {
-    logic.special_power_strikes.neutron_slow_death_fields().iter()
-        .zip(logic.special_power_strikes.neutron_slow_death_meta())
+    logic.special_ops.special_power_strikes.neutron_slow_death_fields().iter()
+        .zip(logic.special_ops.special_power_strikes.neutron_slow_death_meta())
         .filter_map(|(state, meta)| {
             let p = meta.position;
             let age = logic.get_frame().checked_sub(state.activation_frame)?;
@@ -179,14 +179,14 @@ pub(crate) struct StepEffects {
 impl StepEffects {
     pub(super) fn capture(world: &crate::game_logic::GameLogic, base: &PresentationFrame) -> Self {
         let mut surface = SurfaceEffects::default();
-        if world.motion_rules.enhanced() {
+        if world.rules.motion_rules.enhanced() {
             surface.capture(world, |_, _| {});
         }
         Self {
             surface,
             hidden: Default::default(),
-            airborne: visible_air(world, &base.fow_grid),
-            bursts: visible_bursts(world, &base.fow_grid),
+            airborne: visible_air(world, &base.visibility.fow_grid),
+            bursts: visible_bursts(world, &base.visibility.fow_grid),
             motion: super::PresentationTerrainMotion::from_logic(world),
         }
     }
@@ -291,7 +291,7 @@ impl WorldEnvironment {
         if !self.field.has_floor_memory() {
             return;
         }
-        let owner = world.world_services.terrain();
+        let owner = world.services.world_services.terrain();
         let terrain = crate::read_or_recover(owner);
         let map = terrain.geometry();
         let live = map.height_map.has_height_map().then_some(map);
@@ -301,7 +301,7 @@ impl WorldEnvironment {
     /// Runs after each completed native step, including steps without a draw.
     #[cfg(feature = "game_client")]
     pub(crate) fn observe_travel_tick(&mut self, world: &crate::game_logic::GameLogic, player: u32) {
-        if !world.motion_rules.enhanced() || self.last_frame == Some(world.frame) || self.travel.tick == Some(world.frame) {
+        if !world.rules.motion_rules.enhanced() || self.last_frame == Some(world.timing.frame) || self.travel.tick == Some(world.timing.frame) {
             return;
         }
         if self.field.is_empty() {
@@ -309,18 +309,18 @@ impl WorldEnvironment {
             return;
         }
         self.reconcile_floors(world);
-        let rain = world.environment.ground_surface.as_ref().map(|s| s.moisture).unwrap_or_default();
+        let rain = world.battle.environment.ground_surface.as_ref().map(|s| s.moisture).unwrap_or_default();
         // A worker can hand control back at the command boundary after
         // finishing earlier ticks. Drain those before advancing this tick.
         if !self.impacts.is_empty() {
-            let previous = world.frame.saturating_sub(1);
+            let previous = world.timing.frame.saturating_sub(1);
             let steps = previous.saturating_sub(self.last_frame.unwrap_or(previous));
             self.advance_impacts(previous, steps, &rain);
         }
         Self::collect_impacts(world, player, &mut self.impacts);
         self.travel.advance(world, player, &mut self.field, &rain);
         self.feed_tick_sources(world);
-        self.advance_impacts(world.frame, 0, &rain);
+        self.advance_impacts(world.timing.frame, 0, &rain);
         self.exchange(world, player);
         // Bind newly occupied floors before a skipped draw can hide replacement.
         self.reconcile_floors(world);
@@ -344,7 +344,7 @@ impl WorldEnvironment {
             }
         });
         if refresh {
-            for (layer, p, film) in world.environment.landscape.decks.iter() {
+            for (layer, p, film) in world.battle.environment.landscape.decks.iter() {
                 if world.isInShellGame() || world.receiving_audio_cell_shroud_clear(
                     player as i32, glam::Vec3::new(p.x, 0., p.y))
                 {
@@ -361,11 +361,11 @@ impl WorldEnvironment {
     fn exchange(&mut self, world: &crate::game_logic::GameLogic, player: u32) {
         use generals_sim::environment::transport::Bed;
         use glam::Vec3Swizzles;
-        self.project_landscape(world, player, world.frame.is_multiple_of(3));
-        if world.environment.atmosphere.parcels().is_empty() {
+        self.project_landscape(world, player, world.timing.frame.is_multiple_of(3));
+        if world.battle.environment.atmosphere.parcels().is_empty() {
             return;
         }
-        let terrain = crate::read_or_recover(world.world_services.terrain());
+        let terrain = crate::read_or_recover(world.services.world_services.terrain());
         let bed = |p: Vec2| {
             let ground = terrain.get_ground_height(p.x, p.y, None);
             let level = terrain
@@ -383,10 +383,10 @@ impl WorldEnvironment {
             world.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.5
                 && world.airflow_clear(from, to, |id| self.travel.shelters.contains(&id))
         };
-        let air = world.environment.atmosphere.parcels();
+        let air = world.battle.environment.atmosphere.parcels();
         // Water carried onto shore cools the ground even after the mist has
         // moved on. Sample at 10 Hz and only admit droplets near their floor.
-        if world.frame.is_multiple_of(3) {
+        if world.timing.frame.is_multiple_of(3) {
             for p in air.iter().filter(|p| p.vapor >= 0.04 && p.heat < p.vapor * 0.1) {
                 if (p.center.y - bed(p.center.xz()).height).abs() > p.radius || !visible(p.center) {
                     continue;
@@ -503,9 +503,9 @@ impl WorldEnvironment {
             self.field = EnvironmentField::new(origin, size.x, size.y);
             self.field.set_materials(&mut material_at);
             if self.impacts.is_empty() {
-                self.field.restore_relief(world.environment.landscape.ground.iter().filter_map(|(at, cell)| {
+                self.field.restore_relief(world.battle.environment.landscape.ground.iter().filter_map(|(at, cell)| {
                     (cell.relief != 0. && (world.isInShellGame() || world.receiving_audio_cell_shroud_clear(
-                        frame.local_player_id as i32, glam::Vec3::new(at.x, cell.height, at.y)
+                        frame.local.player_id as i32, glam::Vec3::new(at.x, cell.height, at.y)
                     ))).then_some((at, cell.relief))
                 }));
             }
@@ -523,8 +523,8 @@ impl WorldEnvironment {
         let wind = env.terrain_motion.wind() * BREEZE_SPEED * self.field.climate().breeze();
         self.field.set_weather(wind, 0.);
         // Rain has already advanced on the world clock, including unseen ticks.
-        let moisture = world.environment.ground_surface.as_ref()
-            .filter(|_| world.motion_rules.enhanced())
+        let moisture = world.battle.environment.ground_surface.as_ref()
+            .filter(|_| world.rules.motion_rules.enhanced())
             .map(|surface| surface.moisture)
             .unwrap_or_default();
         // All four interactions, heat and collapse were already deposited.
@@ -534,7 +534,7 @@ impl WorldEnvironment {
         }
         self.reconcile_floors(world);
         // The first publication after a restore has no preceding observed tick.
-        self.project_landscape(world, frame.local_player_id, true);
+        self.project_landscape(world, frame.local.player_id, true);
         self.advance_impacts(now, frames, &moisture);
         let shelters = std::cell::OnceCell::<std::collections::HashSet<_>>::new();
         let visible = || shelters.get_or_init(|| frame.visible_shelters().collect());
@@ -578,10 +578,10 @@ impl WorldEnvironment {
         player: u32,
         out: &mut Vec<blast::SurfaceImpact>,
     ) {
-        for contact in &world.frame_scratch.surface_impacts {
+        for contact in &world.work.frame_scratch.surface_impacts {
             if world.isInShellGame() || world.receiving_audio_cell_shroud_clear(player as i32, contact.position) {
                 let mut hit = contact.clone();
-                hit.tick = world.frame;
+                hit.tick = world.timing.frame;
                 out.push(hit);
             }
         }
@@ -688,13 +688,13 @@ mod tests {
         use super::super::*;
         use crate::game_logic::ground_surface::GroundSurface;
         let mut world = GameLogic::new();
-        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
         let mut map = GroundSurface::new(16, 0, vec![Material::Sand as u8; 256].into());
         for _ in 0..300 {
             map.moisture.advance_tick(1.);
         }
         let wetness = map.moisture.get(Material::Sand);
-        world.environment.ground_surface = Some(map);
+        world.battle.environment.ground_surface = Some(map);
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
         frame.world_env.world_min = [0.; 3];
         frame.world_env.world_max = [128.; 3];
@@ -745,7 +745,7 @@ mod tests {
         use crate::game_logic::{GameLogic, Team};
         use glam::Vec3;
         let mut world = GameLogic::new();
-        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
         world.admit_object_ini_sources([("wall.ini".into(), r#"
 Object Barrier
   KindOf = STRUCTURE IMMOBILE
@@ -786,7 +786,7 @@ End
         use crate::game_logic::{LocomotorAppearance, Object, ThingTemplate};
         let run = |fps: u32| {
             let mut world = GameLogic::new();
-            world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+            world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
             world.prepare_native_command_mode(crate::game_logic::GameMode::Shell);
             // A flat map so travel and rotor wash find their supporting ground.
             let mut map = game_engine::map_data::MapData::new();
@@ -794,7 +794,7 @@ End
             map.height = 32;
             map.heightmap = vec![0; 1024];
             map.boundaries = vec![glam::IVec2::new(32, 32)];
-            world.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+            world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
             world.initialize_receiving_partition_grid().unwrap();
             let mut add = |id: u32, kind: KindOf, at: glam::Vec3| {
                 let mut template = ThingTemplate::new("ClockProbe");
@@ -811,7 +811,7 @@ End
                 let truck = world.objects.get_mut(&ObjectId(2)).unwrap();
                 truck.model_condition_bits |= 1u128 << aflame_model_bit();
                 let copter = world.objects.get_mut(&ObjectId(3)).unwrap();
-                copter.locomotor.loco_appearance = LocomotorAppearance::Hover;
+                copter.motion.locomotor.loco_appearance = LocomotorAppearance::Hover;
             }
             let mut env = WorldEnvironment::default();
             let present = |env: &mut WorldEnvironment, world: &mut GameLogic| {
@@ -823,10 +823,10 @@ End
             present(&mut env, &mut world);
             let mut shown = 0u32;
             for tick in 1..=90u32 {
-                world.frame = tick;
-                world.frame_scratch.surface_impacts.clear();
+                world.timing.frame = tick;
+                world.work.frame_scratch.surface_impacts.clear();
                 if (30..=32).contains(&tick) {
-                    world.frame_scratch.surface_impacts.resize(5, blast::SurfaceImpact::new(
+                    world.work.frame_scratch.surface_impacts.resize(5, blast::SurfaceImpact::new(
                         glam::Vec3::new(120., 0., 24.), Receiver::Terrain, 14., 0.7,
                     ));
                 }
@@ -835,7 +835,7 @@ End
                 // The structure sinks a little further every tick.
                 let mut collapse = crate::game_logic::host_structure_collapse::HostStructureCollapseData::default();
                 collapse.current_height = -0.05 * tick as f32;
-                world.objects.get_mut(&ObjectId(4)).unwrap().collapse.structure_collapse_data = Some(Box::new(collapse));
+                world.objects.get_mut(&ObjectId(4)).unwrap().display.collapse.structure_collapse_data = Some(Box::new(collapse));
                 let (walker, partition) = world.host_object_and_partition_mut(ObjectId(1)).unwrap();
                 walker.set_position_with_partition_owner(to, tick, &mut Default::default(), partition);
                 env.observe_travel_tick(&world, 0);
@@ -870,20 +870,20 @@ End
         use crate::game_logic::crash_skid::CrashSkid;
         use crate::game_logic::{LocomotorAppearance, Object, ThingTemplate};
         let mut world = GameLogic::new();
-        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
         let mut map = game_engine::map_data::MapData::new();
         map.width = 32;
         map.height = 32;
         map.heightmap = vec![0; 1024];
         map.boundaries = vec![glam::IVec2::new(32, 32)];
-        world.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+        world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
         world.initialize_receiving_partition_grid().unwrap();
         let mut template = ThingTemplate::new("Wreck");
         template.add_kind_of(KindOf::Aircraft).set_health(100.);
         let mut o = Object::new(template, ObjectId(9), Team::USA);
         o.set_position(glam::Vec3::new(20., 0., 64.));
-        o.locomotor.loco_appearance = LocomotorAppearance::Hover;
-        o.physics.crash_skid = Some(Box::new(CrashSkid { velocity: [90., 0.], impact_speed: 90., spin: 1., ..Default::default() }));
+        o.motion.locomotor.loco_appearance = LocomotorAppearance::Hover;
+        o.motion.physics.crash_skid = Some(Box::new(CrashSkid { velocity: [90., 0.], impact_speed: 90., spin: 1., ..Default::default() }));
         world.add_object(o);
         let mut env = WorldEnvironment::default();
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
@@ -891,7 +891,7 @@ End
         frame.world_env.world_max = [128.; 3];
         env.observe(&frame, &world, |_| Material::Turf);
         for tick in 1..=20u32 {
-            world.frame = tick;
+            world.timing.frame = tick;
             let to = glam::Vec3::new(20. + 3. * tick as f32, 0., 64.);
             let (wreck, partition) = world.host_object_and_partition_mut(ObjectId(9)).unwrap();
             wreck.set_position_with_partition_owner(to, tick, &mut Default::default(), partition);
@@ -1027,15 +1027,15 @@ End
         use super::super::*;
         let mut world = GameLogic::new();
         world.prepare_native_command_mode(crate::game_logic::GameMode::Shell);
-        world.frame = 1;
+        world.timing.frame = 1;
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
         frame.world_env.world_min = [0.; 3];
         frame.world_env.world_max = [128.; 3];
         let mut env = WorldEnvironment::default();
-        world.frame_scratch.surface_impacts.push(hit(64., 20., 0.25));
+        world.work.frame_scratch.surface_impacts.push(hit(64., 20., 0.25));
         let mut batch = Vec::new();
         WorldEnvironment::collect_impacts(&world, 0, &mut batch);
-        assert_eq!(batch[0].tick, world.frame);
+        assert_eq!(batch[0].tick, world.timing.frame);
         env.enqueue_impacts(batch);
         env.observe(&frame, &world, |_| Material::Soil);
         let at = Vec2::splat(64.);

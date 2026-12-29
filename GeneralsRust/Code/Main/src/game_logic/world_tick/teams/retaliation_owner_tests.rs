@@ -12,12 +12,12 @@ fn retaliation_reads_the_victims_controller_not_faction_or_local_view() {
     assert!(world.select_local_player(Some(5)));
     world.add_player(Player::new(6, Team::GLA, "Enemy", false));
     world
-        .players
+        .roster.players
         .get_mut(&4)
         .unwrap()
         .set_map_relationship(6, game_engine::common::game_common::Relationship::Enemies);
     world
-        .players
+        .roster.players
         .get_mut(&6)
         .unwrap()
         .set_map_relationship(4, game_engine::common::game_common::Relationship::Enemies);
@@ -33,7 +33,7 @@ fn retaliation_reads_the_victims_controller_not_faction_or_local_view() {
         world.should_retaliate_against_aggressor(victim_id, damager_id),
         "remote human is a real human controller"
     );
-    world.players.get_mut(&4).unwrap().is_human = false;
+    world.roster.players.get_mut(&4).unwrap().is_human = false;
     assert!(
         !world.should_retaliate_against_aggressor(victim_id, damager_id),
         "a same-faction local human cannot replace the victim's AI controller"

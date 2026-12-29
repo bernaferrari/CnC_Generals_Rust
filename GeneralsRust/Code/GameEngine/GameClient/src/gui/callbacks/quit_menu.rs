@@ -226,7 +226,7 @@ fn restart_mission_menu(effects: &mut WindowEventEffects<'_>) {
 
     let game_mode = TheGameLogic::get_game_mode();
     let map_name = get_global_data()
-        .map(|data| data.read().map_name.clone())
+        .map(|data| data.read().files.map_name.clone())
         .unwrap_or_default();
     let map_name = restart_map_name_for_pending_file(&map_name);
 

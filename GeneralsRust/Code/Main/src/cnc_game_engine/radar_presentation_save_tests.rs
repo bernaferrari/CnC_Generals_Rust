@@ -35,6 +35,6 @@ fn radar_draw_receipt_is_admitted_before_save_capture_without_next_tick() {
     assert_eq!(other_receipts.len(), 1, "A admission must not drain B's UI");
     admit_radar_presentations(&mut second, other_receipts);
     assert!(capture_world_runtime(&second).radar_events[0].sound_played);
-    assert_eq!(first.frame, 0, "save admission does not advance simulation");
+    assert_eq!(first.timing.frame, 0, "save admission does not advance simulation");
     assert_eq!(handle.admit_radar_draw(&frozen), 0, "repeat draw is silent");
 }

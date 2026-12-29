@@ -93,7 +93,7 @@ mod tests {
             rider_attach_offset: Vec3::new(4., 5., 6.),
             ..Default::default()
         };
-        object.flights.parachute_attachments = Some(Box::new(state.clone()));
+        object.aircraft.flights.parachute_attachments = Some(Box::new(state.clone()));
         let envelope = object.capture_object_lifecycle().unwrap();
         let bytes = generals_save::codec::encode(&envelope).unwrap();
         let envelope = generals_save::codec::decode_exact(&bytes).unwrap();
@@ -103,6 +103,6 @@ mod tests {
             Team::USA,
         );
         loaded.apply_object_lifecycle(&envelope).unwrap();
-        assert_eq!(loaded.flights.parachute_attachments, Some(state).map(Box::new));
+        assert_eq!(loaded.aircraft.flights.parachute_attachments, Some(state).map(Box::new));
     }
 }

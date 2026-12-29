@@ -35,13 +35,13 @@ fn live_host_polygon_inside_and_enter_without_object_registry() {
                 .set_trigger_areas(&[trigger]);
             let mut t = ThingTemplate::new("NamedScout");
             t.set_health(100.0);
-            logic.templates.insert("NamedScout".into(), t);
+            logic.definitions.templates.insert("NamedScout".into(), t);
             let id = logic
                 .create_object("NamedScout", Team::USA, Vec3::new(10.0, 0.0, 10.0))
                 .expect("unit");
             if let Some(o) = logic.host_object_mut(id) {
-                o.name = "MapNamedScout".into();
-                o.team_instance_name = "teamUSA".into();
+                o.identity.name = "MapNamedScout".into();
+                o.identity.team_instance_name = "teamUSA".into();
             }
             let area_condition = |kind| {
                 let mut condition = Condition::new(kind);
@@ -75,13 +75,13 @@ fn live_host_polygon_inside_and_enter_without_object_registry() {
                     ],
                 )]);
             foreign
-                .templates
+                .definitions.templates
                 .insert("NamedScout".into(), ThingTemplate::new("NamedScout"));
             let foreign_id = foreign
                 .create_object("NamedScout", Team::USA, Vec3::new(10.0, 0.0, 10.0))
                 .unwrap();
             assert_eq!(id, foreign_id);
-            foreign.host_object_mut(foreign_id).unwrap().name = "MapNamedScout".into();
+            foreign.host_object_mut(foreign_id).unwrap().identity.name = "MapNamedScout".into();
             assert!(
                 !foreign.owned_script_condition_for_test(area_condition(
                     ConditionType::NamedInsideArea
@@ -109,7 +109,7 @@ fn live_host_polygon_inside_and_enter_without_object_registry() {
                     ConditionType::NamedEnteredArea
                 ))
             );
-            logic.frame += 2;
+            logic.timing.frame += 2;
             assert!(
                 !logic.owned_script_condition_for_test(area_condition(
                     ConditionType::NamedEnteredArea

@@ -12,9 +12,9 @@ fn open_grid(width: i32, height: i32) -> super::PathfindingGrid {
 }
 
 fn sphere(template: &mut crate::game_logic::ThingTemplate, radius: f32) {
-    template.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
-    template.geometry_info.major_radius = radius;
-    template.geometry_info.authored = true;
+    template.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
+    template.geometry.geometry_info.major_radius = radius;
+    template.geometry.geometry_info.authored = true;
 }
 
 fn adjust_fixture(
@@ -31,14 +31,14 @@ fn adjust_fixture(
     world.add_player(Player::new(0, Team::USA, "Owner", true));
     let mut template = ThingTemplate::new("DestinationFixture");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
-    template.geometry_info.geom_type = HostGeometryType::Sphere;
-    template.geometry_info.major_radius = radius;
-    template.geometry_info.authored = true;
-    world.templates.insert("DestinationFixture".into(), template);
+    template.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+    template.geometry.geometry_info.major_radius = radius;
+    template.geometry.geometry_info.authored = true;
+    world.definitions.templates.insert("DestinationFixture".into(), template);
     let id = world.create_object_for_player("DestinationFixture", 0, start).unwrap();
     let actor = world.host_object_mut(id).unwrap();
-    actor.pathfind_layer = grid.layer_for_destination(start, ground) as u8;
-    actor.collision.crusher_level = u8::from(crusher);
+    actor.motion.pathfind_layer = grid.layer_for_destination(start, ground) as u8;
+    actor.motion.collision.crusher_level = u8::from(crusher);
     grid.adjust_to_possible_destination_for_object(
         world.host_object(id).unwrap(), world.host_objects(), start, dest, surfaces, ground,
     )

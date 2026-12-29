@@ -515,11 +515,11 @@ impl OptionsMenu {
             return true;
         }
         if control_id == self.check_save_camera_id {
-            runtime_global_data::write().save_camera_in_replay = checked;
+            runtime_global_data::write().camera.save_camera_in_replay = checked;
             return true;
         }
         if control_id == self.check_use_camera_id {
-            runtime_global_data::write().use_camera_in_replay = checked;
+            runtime_global_data::write().camera.use_camera_in_replay = checked;
             return true;
         }
         false
@@ -589,12 +589,12 @@ impl OptionsMenu {
         let global = runtime_global_data::read();
 
         let alternate_mouse = observation.and_then(|view| view.right_click_orders)
-            .unwrap_or_else(|| pref.get_bool_or("UseAlternateMouse", global.use_alternate_mouse));
-        let retaliation = pref.get_bool_or("Retaliation", global.client_retaliation_mode_enabled);
+            .unwrap_or_else(|| pref.get_bool_or("UseAlternateMouse", global.controls.use_alternate_mouse));
+        let retaliation = pref.get_bool_or("Retaliation", global.controls.client_retaliation_mode_enabled);
         let double_click_attack_move =
-            pref.get_bool_or("UseDoubleClickAttackMove", global.double_click_attack_move);
-        let language_filter = pref.get_bool_or("LanguageFilter", global.language_filter_pref);
-        let send_delay = pref.get_bool_or("SendDelay", global.firewall_send_delay);
+            pref.get_bool_or("UseDoubleClickAttackMove", global.controls.double_click_attack_move);
+        let language_filter = pref.get_bool_or("LanguageFilter", global.developer.language_filter_pref);
+        let send_delay = pref.get_bool_or("SendDelay", global.connections.firewall_send_delay);
         let save_camera = observation
             .map(|view| view.save_camera)
             .unwrap_or_else(|| pref.save_camera_in_replays());
@@ -614,22 +614,22 @@ impl OptionsMenu {
 
         let music_volume = pref
             .get_int("MusicVolume")
-            .unwrap_or((global.music_volume_factor * 100.0) as i32);
+            .unwrap_or((global.audio.music_volume_factor * 100.0) as i32);
         let sfx_2d_volume = pref
             .get_int("SFXVolume")
-            .unwrap_or((global.sfx_volume_factor * 100.0) as i32);
+            .unwrap_or((global.audio.sfx_volume_factor * 100.0) as i32);
         let sfx_3d_volume = pref.get_int_or("SFX3DVolume", sfx_2d_volume);
         let sfx_volume = sfx_2d_volume.max(sfx_3d_volume);
         let voice_volume = pref
             .get_int("VoiceVolume")
-            .unwrap_or((global.voice_volume_factor * 100.0) as i32);
+            .unwrap_or((global.audio.voice_volume_factor * 100.0) as i32);
         let gamma = pref.get_int_or("Gamma", 50);
         let scroll_speed = observation.map_or_else(
-            || pref.get_int_or("ScrollFactor", (global.keyboard_default_scroll_factor * 100.0) as i32),
+            || pref.get_int_or("ScrollFactor", (global.camera.keyboard_default_scroll_factor * 100.0) as i32),
             |view| (view.scroll_factor * 100.) as i32,
         );
         let anti_aliasing = pref
-            .get_int_or("AntiAliasing", global.anti_alias_box_value)
+            .get_int_or("AntiAliasing", global.display.anti_alias_box_value)
             .clamp(0, 2) as usize;
         // First-open LOD applies settings through the same runtime owner.
         // End the observation before that mutation, then observe its results.
@@ -651,35 +651,35 @@ impl OptionsMenu {
         let global = runtime_global_data::read();
         let texture_reduction = pref
             .get_int("TextureReduction")
-            .unwrap_or(global.texture_reduction_factor)
+            .unwrap_or(global.display.texture_reduction_factor)
             .clamp(0, 2);
         let texture_resolution = 2 - texture_reduction;
         let particle_cap = pref
             .get_int("MaxParticleCount")
-            .unwrap_or(global.max_particle_count)
+            .unwrap_or(global.particles.max_particle_count)
             .max(100);
 
         let use_shadow_volumes =
             pref.get_bool_or("UseShadowVolumes", global.writable.use_shadow_volumes);
         let use_shadow_decals =
             pref.get_bool_or("UseShadowDecals", global.writable.use_shadow_decals);
-        let use_cloud_map = pref.get_bool_or("UseCloudMap", global.use_cloud_map);
-        let use_light_map = pref.get_bool_or("UseLightMap", global.use_light_map);
+        let use_cloud_map = pref.get_bool_or("UseCloudMap", global.terrain.use_cloud_map);
+        let use_light_map = pref.get_bool_or("UseLightMap", global.terrain.use_light_map);
         let show_soft_water_edge =
-            pref.get_bool_or("ShowSoftWaterEdge", global.show_soft_water_edge);
+            pref.get_bool_or("ShowSoftWaterEdge", global.water.show_soft_water_edge);
         let extra_animations = pref
             .get_bool("ExtraAnimations")
-            .unwrap_or(!global.use_draw_module_lod);
+            .unwrap_or(!global.terrain.use_draw_module_lod);
         let no_dynamic_lod = !pref
             .get_bool("DynamicLOD")
             .unwrap_or(global.writable.enable_dynamic_lod);
         let unlock_fps = !pref
             .get_bool("FPSLimit")
             .unwrap_or(global.writable.use_fps_limit);
-        let heat_effects = pref.get_bool_or("HeatEffects", global.use_heat_effects);
+        let heat_effects = pref.get_bool_or("HeatEffects", global.terrain.use_heat_effects);
         let building_occlusion =
-            pref.get_bool_or("BuildingOcclusion", global.enable_behind_building_markers);
-        let show_props = pref.get_bool_or("ShowTrees", global.use_trees);
+            pref.get_bool_or("BuildingOcclusion", global.display.enable_behind_building_markers);
+        let show_props = pref.get_bool_or("ShowTrees", global.terrain.use_trees);
 
         drop(global);
 
@@ -1082,7 +1082,7 @@ impl OptionsMenu {
             }
         } else {
             let default_scroll =
-                (runtime_global_data::read().keyboard_default_scroll_factor * 100.0).round() as i32;
+                (runtime_global_data::read().camera.keyboard_default_scroll_factor * 100.0).round() as i32;
             Self::set_slider_value(
                 self.slider_scroll_speed_id,
                 default_scroll,
@@ -1450,7 +1450,7 @@ impl MenuCallbacks for OptionsMenu {
                     self.firewall_behavior_override = Some(0);
                     {
                         let mut global = runtime_global_data::write();
-                        global.firewall_behavior = 0;
+                        global.connections.firewall_behavior = 0;
                     }
                 } else if control_id == self.button_advanced_accept_id
                     || control_id == self.button_advanced_back_id

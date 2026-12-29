@@ -64,14 +64,14 @@ fn cave_world(capacity: i32) -> (GameLogic, ObjectId, ObjectId, ObjectId, Object
 
 fn enter_cave(logic: &mut GameLogic, rider: ObjectId, cave: ObjectId) {
     let object = logic.host_object_mut(rider).unwrap();
-    object.target = Some(cave);
+    object.targeting.target = Some(cave);
     object.set_ai_state(
         AIState::Entering,
         0,
         &mut ObjectAudio::record(&mut Vec::new()),
     );
     logic.try_physics_collide(rider, cave, 1.0).unwrap();
-    assert_eq!(logic.host_object(rider).unwrap().contained_by, Some(cave));
+    assert_eq!(logic.host_object(rider).unwrap().transit.contained_by, Some(cave));
 }
 
 fn occupied_cave_source() -> (GameLogic, ObjectId, ObjectId, ObjectId, ObjectId) {
@@ -152,8 +152,8 @@ fn cave_saved_world_continues_in_receiving_capacity_without_touching_same_id_pee
             );
             assert_eq!(peer.cave_networks().contained_for_index(5), vec![a]);
             assert!(!peer.cave_networks().has_capacity(5));
-            assert_eq!(peer.host_object(a).unwrap().contained_by, Some(first));
-            assert_eq!(peer.host_object(b).unwrap().contained_by, None);
+            assert_eq!(peer.host_object(a).unwrap().transit.contained_by, Some(first));
+            assert_eq!(peer.host_object(b).unwrap().transit.contained_by, None);
             assert_eq!(
                 source.cave_networks().contained_for_index(5),
                 vec![b, a]

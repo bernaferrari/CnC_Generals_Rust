@@ -15,8 +15,8 @@ fn group_min_max_skips_buildings_without_ai() {
     bld.add_kind_of(KindOf::Immobile);
     bld.add_kind_of(KindOf::Selectable);
     bld.set_health(1000.0);
-    logic.templates.insert("MMC_V".to_string(), veh);
-    logic.templates.insert("MMC_B".to_string(), bld);
+    logic.definitions.templates.insert("MMC_V".to_string(), veh);
+    logic.definitions.templates.insert("MMC_B".to_string(), bld);
     let a = logic
         .create_object("MMC_V", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -51,7 +51,7 @@ fn attack_move_gives_each_tank_its_own_ground_by_the_click() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("AM2_V".to_string(), tpl);
+    logic.definitions.templates.insert("AM2_V".to_string(), tpl);
     let a = logic
         .create_object("AM2_V", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -82,8 +82,8 @@ fn attack_move_gives_each_tank_its_own_ground_by_the_click() {
             Ok(CommandResult::Success)
         ));
     }
-    let ga = logic.host_object(a).unwrap().navigation.requested_destination;
-    let gb = logic.host_object(b).unwrap().navigation.requested_destination;
+    let ga = logic.host_object(a).unwrap().motion.navigation.requested_destination;
+    let gb = logic.host_object(b).unwrap().motion.navigation.requested_destination;
     let (ga, gb) = (ga.unwrap(), gb.unwrap());
     assert!(ga.distance(gb) > 10., "{ga} {gb}");
     assert!(ga.distance(dest) < 80. && gb.distance(dest) < 80., "{ga} {gb}");
@@ -102,7 +102,7 @@ fn scatter_uses_bounding_circle_not_selection_radius() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("SC_V".to_string(), tpl);
+    logic.definitions.templates.insert("SC_V".to_string(), tpl);
     let a = logic
         .create_object("SC_V", Team::USA, Vec3::new(-10.0, 0.0, 0.0))
         .unwrap();
@@ -111,7 +111,7 @@ fn scatter_uses_bounding_circle_not_selection_radius() {
         .unwrap();
     for id in [a, b] {
         let o = logic.host_object_mut(id).unwrap();
-        o.selection_radius = 50.0;
+        o.display.selection_radius = 50.0;
         o.set_geometry_radius(5.0);
         o.set_geometry_bounds_min(Vec3::new(-5.0, 0.0, -5.0));
         o.set_geometry_bounds_max(Vec3::new(5.0, 0.0, 5.0));
@@ -123,7 +123,7 @@ fn scatter_uses_bounding_circle_not_selection_radius() {
     }
     let unit = logic.host_object(a).unwrap();
     let dest = unit
-        .navigation.requested_destination
+        .motion.navigation.requested_destination
         .expect("scatter command destination");
     assert!(
         !unit.movement.path.is_empty(),
@@ -208,7 +208,7 @@ fn group_move_clamps_waypoint_to_map_extent() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("CL_V".to_string(), tpl);
+    logic.definitions.templates.insert("CL_V".to_string(), tpl);
     let id = logic.create_object("CL_V", Team::USA, Vec3::ZERO).unwrap();
     let (min, max) = logic.world_bounds();
     let outside = Vec3::new(max.x + 500.0, 0.0, max.z + 500.0);
@@ -218,7 +218,7 @@ fn group_move_clamps_waypoint_to_map_extent() {
     }
     let unit = logic.host_object(id).unwrap();
     let dest = unit
-        .navigation.requested_destination
+        .motion.navigation.requested_destination
         .expect("clamped command destination");
     let path_goal = unit.movement.path.last().copied().expect("clamped path");
     // AIPathfind::adjustCoordToCell quantizes the route, not the command.
@@ -250,7 +250,7 @@ fn compute_ground_path_infantry_line_passable_fallback() {
     ] {
         let mut template = ThingTemplate::new(name);
         template.add_kind_of(kind).set_health(100.0);
-        logic.templates.insert(name.into(), template);
+        logic.definitions.templates.insert(name.into(), template);
     }
     let vehicle = logic
         .create_object("LineVehicle", Team::USA, Vec3::ZERO)
@@ -345,7 +345,7 @@ fn script_formation_move_keeps_shared_obstacle_spine_and_group_speed() {
             !unit.movement.path.is_empty(),
             "{id:?} must receive the shared route"
         );
-        assert_eq!(unit.navigation.formation_id, 91,
+        assert_eq!(unit.motion.navigation.formation_id, 91,
             "script movement keeps formation membership"
         );
         assert_eq!(
@@ -363,12 +363,12 @@ fn script_formation_move_keeps_shared_obstacle_spine_and_group_speed() {
     let first_goal = logic
         .host_object(members[0])
         .unwrap()
-        .navigation.requested_destination
+        .motion.navigation.requested_destination
         .unwrap();
     let second_goal = logic
         .host_object(members[1])
         .unwrap()
-        .navigation.requested_destination
+        .motion.navigation.requested_destination
         .unwrap();
     assert!(
         ((first_goal.x + 40.0) - second_goal.x).abs() < 20.0
@@ -376,8 +376,8 @@ fn script_formation_move_keeps_shared_obstacle_spine_and_group_speed() {
         "final FollowPath goals preserve member offsets: {first_goal:?} {second_goal:?}"
     );
     assert!(
-        (logic.host_object(members[0]).unwrap().locomotor.group_speed_factor - 1.0).abs() < 1e-5
-            && (logic.host_object(members[1]).unwrap().locomotor.group_speed_factor - 0.5).abs() < 1e-5,
+        (logic.host_object(members[0]).unwrap().motion.locomotor.group_speed_factor - 1.0).abs() < 1e-5
+            && (logic.host_object(members[1]).unwrap().motion.locomotor.group_speed_factor - 0.5).abs() < 1e-5,
         "formed march uses the slowest member's shared speed"
     );
 }
@@ -396,7 +396,7 @@ fn stamped_formation_move_does_not_tighten() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
-    logic.templates.insert("FM_V".to_string(), tpl);
+    logic.definitions.templates.insert("FM_V".to_string(), tpl);
     let a = logic
         .create_object("FM_V", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -412,8 +412,8 @@ fn stamped_formation_move_does_not_tighten() {
     }
     let fa = logic.host_object(a).unwrap();
     let fb = logic.host_object(b).unwrap();
-    assert_ne!(fa.navigation.formation_id, 0, "tighten must not dissolve formation");
-    assert_eq!(fa.navigation.formation_id, fb.navigation.formation_id);
+    assert_ne!(fa.motion.navigation.formation_id, 0, "tighten must not dissolve formation");
+    assert_eq!(fa.motion.navigation.formation_id, fb.motion.navigation.formation_id);
     let ga = fa
         .movement
         .path
@@ -447,13 +447,13 @@ fn ground_path_distance_ignores_aircraft() {
     tank.add_kind_of(KindOf::Vehicle);
     tank.add_kind_of(KindOf::Selectable);
     tank.set_health(200.0);
-    logic.templates.insert("GP_T".to_string(), tank);
+    logic.definitions.templates.insert("GP_T".to_string(), tank);
     let mut jet = ThingTemplate::new("GP_J");
     jet.add_kind_of(KindOf::Vehicle);
     jet.add_kind_of(KindOf::Aircraft);
     jet.add_kind_of(KindOf::Selectable);
     jet.set_health(100.0);
-    logic.templates.insert("GP_J".to_string(), jet);
+    logic.definitions.templates.insert("GP_J".to_string(), jet);
     let t0 = logic
         .create_object("GP_T", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -483,12 +483,12 @@ fn mixed_infantry_vehicle_column_packs_both_kinds() {
     inf.add_kind_of(KindOf::Infantry);
     inf.add_kind_of(KindOf::Selectable);
     inf.set_health(100.0);
-    logic.templates.insert("MX_I".to_string(), inf);
+    logic.definitions.templates.insert("MX_I".to_string(), inf);
     let mut veh = ThingTemplate::new("MX_V");
     veh.add_kind_of(KindOf::Vehicle);
     veh.add_kind_of(KindOf::Selectable);
     veh.set_health(200.0);
-    logic.templates.insert("MX_V".to_string(), veh);
+    logic.definitions.templates.insert("MX_V".to_string(), veh);
     let mut ids = Vec::new();
     for i in 0..3 {
         ids.push(
@@ -540,7 +540,7 @@ fn group_special_power_fires_every_capable_caster() {
     map.heightmap = vec![0; 34 * 34];
     map.boundaries = vec![glam::IVec2::new(32, 32)];
     {
-        let terrain = logic.world_services.terrain();
+        let terrain = logic.services.world_services.terrain();
         let mut terrain = terrain.write().unwrap();
         terrain.load_map_geometry(map);
         assert_eq!(terrain.get_extent().hi.x, 320.0);
@@ -550,7 +550,7 @@ fn group_special_power_fires_every_capable_caster() {
     tpl.add_kind_of(KindOf::Infantry);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("SP_ALL".to_string(), tpl);
+    logic.definitions.templates.insert("SP_ALL".to_string(), tpl);
     let a = logic
         .create_object("SP_ALL", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -559,9 +559,9 @@ fn group_special_power_fires_every_capable_caster() {
         .unwrap();
     for id in [a, b] {
         let o = logic.host_object_mut(id).unwrap();
-        o.special_powers.cooldowns
+        o.abilities.special_powers.cooldowns
             .insert(SpecialPowerType::SpySatellite, 0.0);
-        o.powers.special_power_ready = true;
+        o.abilities.powers.special_power_ready = true;
     }
     {
         let mut exec = CommandExecutor::new(&mut logic, 0);
@@ -596,23 +596,23 @@ fn combat_drop_sets_pending_evacuate() {
     t.add_kind_of(KindOf::Aircraft);
     t.add_kind_of(KindOf::Selectable);
     t.set_health(200.0);
-    logic.templates.insert("CD_T".to_string(), t);
+    logic.definitions.templates.insert("CD_T".to_string(), t);
     let mut p = ThingTemplate::new("CD_P");
     p.add_kind_of(KindOf::Infantry);
     p.add_kind_of(KindOf::Selectable);
     p.set_health(100.0);
-    logic.templates.insert("CD_P".to_string(), p);
+    logic.definitions.templates.insert("CD_P".to_string(), p);
     let transport = logic.create_object("CD_T", Team::USA, Vec3::ZERO).unwrap();
     let pax = logic
         .create_object("CD_P", Team::USA, Vec3::new(1.0, 0.0, 0.0))
         .unwrap();
     {
         let t = logic.host_object_mut(transport).unwrap();
-        t.passengers.is_combat_chinook_transport = true;
-        t.passengers.max_transport = 8;
+        t.transit.passengers.is_combat_chinook_transport = true;
+        t.transit.passengers.max_transport = 8;
         let _ = t.add_occupant(pax);
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (p, fixture_partition_p) = logic.host_object_and_partition_mut(pax).unwrap();
         p.set_contained_by_with_partition_owner(Some(transport), true, fixture_partition_p);
@@ -635,7 +635,7 @@ fn combat_drop_sets_pending_evacuate() {
         "combat drop must pending-evacuate so passengers rappel on arrival"
     );
     assert!(
-        logic.host_object(pax).unwrap().contained_by.is_some(),
+        logic.host_object(pax).unwrap().transit.contained_by.is_some(),
         "passengers stay aboard until the transport arrives"
     );
 }
@@ -729,19 +729,19 @@ End
     {
         let unit = world.host_object_mut(transport).unwrap();
         assert!(
-            unit.chinook_ai.is_some(),
+            unit.aircraft.chinook_ai.is_some(),
             "real Chinook spawn binds its controller"
         );
         // ActiveBody.cpp:111,154 defaults InitialHealth to zero; these
         // independently authored fixtures must initialize live bodies.
-        assert_eq!(unit.health.current, 200.0);
+        assert_eq!(unit.active_body_ledger.health.current, 200.0);
         assert_eq!(unit.transport_capacity(), 8);
         unit.status.airborne_target = true;
-        unit.surface.ground_height = raw;
-        unit.surface.ground_height_from_terrain = true;
+        unit.motion.surface.ground_height = raw;
+        unit.motion.surface.ground_height_from_terrain = true;
         assert!(unit.add_occupant(passenger));
     }
-    assert_eq!(world.host_object(passenger).unwrap().health.current, 100.0);
+    assert_eq!(world.host_object(passenger).unwrap().active_body_ledger.health.current, 100.0);
     world.set_fixture_object_contained_by(passenger, Some(transport));
     (world, transport, passenger)
 }
@@ -758,20 +758,20 @@ fn assert_airborne_evacuation(
             .expect("airborne evacuation command") == crate::command_system::CommandResult::Success);
     let unit = world.host_object(id).unwrap();
     assert!(unit.transport_movement().pending_evacuate, "unload waits for arrival");
-    let ai = unit.chinook_ai.as_ref().unwrap();
+    let ai = unit.aircraft.chinook_ai.as_ref().unwrap();
     assert_eq!(ai.dest,
         [10.0, 10.0, expected_height],
         "CPP layer-height evacuation command"
     );
     assert_eq!(
-        unit.navigation.requested_destination,
+        unit.motion.navigation.requested_destination,
         Some(glam::Vec3::new(10.0, expected_height, 10.0))
     );
     assert!(
         !unit.movement.path.is_empty(),
         "aircraft receives a real descent route"
     );
-    assert_eq!(world.host_object(passenger).unwrap().contained_by, Some(id));
+    assert_eq!(world.host_object(passenger).unwrap().transit.contained_by, Some(id));
 }
 
 #[test]
@@ -795,7 +795,7 @@ fn airborne_evacuation_uses_driving_highest_layer_and_valid_zero_ground() {
             let (mut first, id, passenger) = evacuation_world(3.0, Some(21.0));
             let (mut other, other_id, other_passenger) = evacuation_world(7.0, Some(55.0));
             let (mut zero, zero_id, zero_passenger) = evacuation_world(0.0, None);
-            zero.host_object_mut(zero_id).unwrap().surface.ground_height = 99.0;
+            zero.host_object_mut(zero_id).unwrap().motion.surface.ground_height = 99.0;
             assert_eq!(id, other_id);
             let foreign = gamelogic::system::engine_stores::new_for_world();
             let held = foreign.ai().write().unwrap();
@@ -829,20 +829,20 @@ fn flying_quick_path_retargets_and_reuses_requested_destination() {
             ] {
                 assert!(world.assign_unit_path(transport, destination, &[]));
                 let aircraft = world.host_object(transport).unwrap();
-                assert_eq!(aircraft.navigation.requested_destination, Some(destination));
-                assert_eq!(aircraft.navigation.path_goal_position, Some(destination));
+                assert_eq!(aircraft.motion.navigation.requested_destination, Some(destination));
+                assert_eq!(aircraft.motion.navigation.path_goal_position, Some(destination));
                 assert!(!aircraft.movement.path.is_empty());
             }
             // Non-aircraft AIR objects also take the final quick-path arm.
             let (mut world, _, passenger) = evacuation_world(15.0, None);
             world.set_fixture_object_contained_by(passenger, None);
-            world.host_object_mut(passenger).unwrap().locomotor.locomotor_surfaces =
+            world.host_object_mut(passenger).unwrap().motion.locomotor.locomotor_surfaces =
                 crate::game_logic::object::LOCO_SURFACE_AIR;
             let destination = glam::Vec3::new(20.0, 40.0, 25.0);
             assert!(world.assign_unit_path(passenger, destination, &[]));
             let unit = world.host_object(passenger).unwrap();
-            assert_eq!(unit.navigation.requested_destination, Some(destination));
-            assert_eq!(unit.navigation.path_goal_position, Some(destination));
+            assert_eq!(unit.motion.navigation.requested_destination, Some(destination));
+            assert_eq!(unit.motion.navigation.path_goal_position, Some(destination));
             assert_eq!(unit.movement.path.last(), Some(&destination));
         },
     );
@@ -861,17 +861,17 @@ fn object_attack_orders_passenger_fire() {
     hum.add_kind_of(KindOf::Vehicle);
     hum.add_kind_of(KindOf::Selectable);
     hum.set_health(200.0);
-    logic.templates.insert("AT_H".to_string(), hum);
+    logic.definitions.templates.insert("AT_H".to_string(), hum);
     let mut inf = ThingTemplate::new("AT_I");
     inf.add_kind_of(KindOf::Infantry);
     inf.add_kind_of(KindOf::Selectable);
     inf.set_health(100.0);
-    logic.templates.insert("AT_I".to_string(), inf);
+    logic.definitions.templates.insert("AT_I".to_string(), inf);
     let mut tgt = ThingTemplate::new("AT_E");
     tgt.add_kind_of(KindOf::Vehicle);
     tgt.add_kind_of(KindOf::Selectable);
     tgt.set_health(100.0);
-    logic.templates.insert("AT_E".to_string(), tgt);
+    logic.definitions.templates.insert("AT_E".to_string(), tgt);
     let humvee = logic.create_object("AT_H", Team::USA, Vec3::ZERO).unwrap();
     let rider = logic.create_object("AT_I", Team::USA, Vec3::ZERO).unwrap();
     let enemy = logic
@@ -879,9 +879,9 @@ fn object_attack_orders_passenger_fire() {
         .unwrap();
     {
         let h = logic.host_object_mut(humvee).unwrap();
-        h.passengers.passengers_allowed_to_fire = true;
-        h.passengers.is_humvee_transport = true;
-        h.passengers.max_transport = 5;
+        h.transit.passengers.passengers_allowed_to_fire = true;
+        h.transit.passengers.is_humvee_transport = true;
+        h.transit.passengers.max_transport = 5;
         let _ = h.add_occupant(rider);
         crate::fixture_content::arm_slot_with_stats(
             h,
@@ -893,7 +893,7 @@ fn object_attack_orders_passenger_fire() {
             },
         );
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (r, fixture_partition_r) = logic.host_object_and_partition_mut(rider).unwrap();
         r.set_contained_by_with_partition_owner(Some(humvee), true, fixture_partition_r);
@@ -919,7 +919,7 @@ fn object_attack_orders_passenger_fire() {
                 .expect("valid group attack fixture") == CommandResult::Success);
     }
     let rider = logic.host_object(rider).unwrap();
-    assert_eq!(rider.target,
+    assert_eq!(rider.targeting.target,
         Some(enemy),
         "passenger allowed to fire must receive the object-attack order"
     );
@@ -953,14 +953,14 @@ fn object_attack_orders_passenger_fire() {
                 == CommandResult::Success);
     }
     let rider = logic.host_object(rider_id).unwrap();
-    assert_eq!(rider.target, Some(enemy));
+    assert_eq!(rider.targeting.target, Some(enemy));
     assert_eq!(
-        rider.firing.max_shots_to_fire, 2,
+        rider.armament.firing.max_shots_to_fire, 2,
         "forwarded passenger order must carry the finite DoWeapon shot count"
     );
     let owner = logic.host_object(humvee).unwrap();
-    assert_eq!(owner.firing.max_shots_to_fire, 2);
-    assert_eq!(owner.firing.active_weapon_slot, 1);
+    assert_eq!(owner.armament.firing.max_shots_to_fire, 2);
+    assert_eq!(owner.armament.firing.active_weapon_slot, 1);
 }
 
 #[test]
@@ -1007,7 +1007,7 @@ fn object_attack_skips_vehicle_transport_riders() {
             },
         );
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (r, fixture_partition_r) = logic.host_object_and_partition_mut(rider).unwrap();
         r.set_contained_by_with_partition_owner(Some(chinook), true, fixture_partition_r);
@@ -1034,7 +1034,7 @@ fn object_attack_skips_vehicle_transport_riders() {
     }
     let rider = logic.host_object(rider).unwrap();
     assert_ne!(
-        rider.target,
+        rider.targeting.target,
         Some(enemy),
         "vehicle Combat Chinook rider must not receive the attack order"
     );
@@ -1055,22 +1055,22 @@ fn stop_idles_garrison_occupants() {
     bunker.add_kind_of(KindOf::Immobile);
     bunker.add_kind_of(KindOf::Selectable);
     bunker.set_health(500.0);
-    logic.templates.insert("ST_B".to_string(), bunker);
+    logic.definitions.templates.insert("ST_B".to_string(), bunker);
     let mut inf = ThingTemplate::new("ST_I");
     inf.add_kind_of(KindOf::Infantry);
     inf.add_kind_of(KindOf::Selectable);
     inf.set_health(100.0);
-    logic.templates.insert("ST_I".to_string(), inf);
+    logic.definitions.templates.insert("ST_I".to_string(), inf);
     let site = logic.create_object("ST_B", Team::USA, Vec3::ZERO).unwrap();
     let occ = logic.create_object("ST_I", Team::USA, Vec3::ZERO).unwrap();
     {
         let s = logic.host_object_mut(site).unwrap();
-        if let Some(b) = s.building_data.as_mut() {
+        if let Some(b) = s.work.building_data.as_mut() {
             b.max_garrison = 5;
         }
         let _ = s.add_occupant(occ);
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (o, fixture_partition_o) = logic.host_object_and_partition_mut(occ).unwrap();
         o.set_contained_by_with_partition_owner(Some(site), true, fixture_partition_o);
@@ -1105,22 +1105,22 @@ fn stop_idles_ai_transport_occupants() {
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable)
         .set_health(200.0);
-    logic.templates.insert("ST_HV".into(), humvee);
+    logic.definitions.templates.insert("ST_HV".into(), humvee);
     let mut inf = ThingTemplate::new("ST_RI");
     inf.add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    logic.templates.insert("ST_RI".into(), inf);
+    logic.definitions.templates.insert("ST_RI".into(), inf);
     let truck = logic.create_object("ST_HV", Team::USA, Vec3::ZERO).unwrap();
     let rider = logic.create_object("ST_RI", Team::USA, Vec3::ZERO).unwrap();
     {
         let t = logic.host_object_mut(truck).unwrap();
-        t.passengers.is_humvee_transport = true;
-        t.passengers.max_transport = 5;
-        t.passengers.passengers_allowed_to_fire = true;
+        t.transit.passengers.is_humvee_transport = true;
+        t.transit.passengers.max_transport = 5;
+        t.transit.passengers.passengers_allowed_to_fire = true;
         assert!(t.add_occupant(rider), "load rider");
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (r, attack_events, _, partition) =
             logic.host_object_attack_audio_partition_mut(rider).unwrap();
@@ -1144,7 +1144,7 @@ fn stop_idles_ai_transport_occupants() {
     let r = logic.host_object(rider).unwrap();
     assert_eq!(r.ai_state(), crate::game_logic::AIState::Idle);
     assert!(
-        r.target.is_none(),
+        r.targeting.target.is_none(),
         "Stop on transport must idle firing riders"
     );
 }
@@ -1160,17 +1160,17 @@ fn stealth_mood_delay_skips_while_stealthed_auto_acquire() {
     tpl.add_kind_of(KindOf::Infantry);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    tpl.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    tpl.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         stealth_delay_frames: 30,
         ..Default::default()
     });
-    tpl.auto_acquire_enemies_when_idle =
+    tpl.ai.auto_acquire_enemies_when_idle =
         game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE_STEALTHED;
-    logic.templates.insert("ST_P".to_string(), tpl);
+    logic.definitions.templates.insert("ST_P".to_string(), tpl);
     let id = logic.create_object("ST_P", Team::USA, Vec3::ZERO).unwrap();
     {
         let u = logic.host_object_mut(id).unwrap();
-        u.concealment.innate_stealth = true;
+        u.sensors.concealment.innate_stealth = true;
         u.set_auto_acquire_when_idle(true);
         u.status.stealthed = false;
         u.status.detected = false;
@@ -1201,32 +1201,32 @@ fn stealth_mood_delay_uses_authored_grant_and_live_acquire_mask() {
     let mut logic = GameLogic::new();
     let mut ordinary = ThingTemplate::new("ST_ORDINARY");
     ordinary.add_kind_of(KindOf::Infantry);
-    ordinary.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    ordinary.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         stealth_delay_frames: 30,
         ..Default::default()
     });
-    ordinary.auto_acquire_enemies_when_idle = AUTO_ACQUIRE_IDLE;
+    ordinary.ai.auto_acquire_enemies_when_idle = AUTO_ACQUIRE_IDLE;
     let mut granted = ordinary.clone();
-    granted.stealth_update.as_mut().unwrap().granted_by_special_power = true;
-    logic.templates.insert("ST_ORDINARY".into(), ordinary);
-    logic.templates.insert("ST_GRANTED".into(), granted);
+    granted.stealth.stealth_update.as_mut().unwrap().granted_by_special_power = true;
+    logic.definitions.templates.insert("ST_ORDINARY".into(), ordinary);
+    logic.definitions.templates.insert("ST_GRANTED".into(), granted);
     let ordinary_id = logic.create_object("ST_ORDINARY", Team::USA, Vec3::ZERO).unwrap();
     let granted_id = logic.create_object("ST_GRANTED", Team::USA, Vec3::ZERO).unwrap();
     for id in [ordinary_id, granted_id] {
         let unit = logic.host_object_mut(id).unwrap();
-        unit.concealment.innate_stealth = true;
+        unit.sensors.concealment.innate_stealth = true;
         unit.orders.auto_acquire_idle_bits = AUTO_ACQUIRE_IDLE_NO;
         unit.orders.next_mood_check_time = 0;
     }
     // C++ AIGroup.cpp:1711-1714: one shared logic-stream draw
     // GameLogicRandomValue(0, 30) per eligible unit — script it to 5.
-    logic.logic_random.script_int(0, 30, 5);
+    logic.timing.logic_random.script_int(0, 30, 5);
     assert!(logic.unit_command_apply_stealth_mood_delay(ordinary_id, 100));
     assert_eq!(logic.host_object(ordinary_id).unwrap().orders.next_mood_check_time, 135);
     assert!(!logic.unit_command_apply_stealth_mood_delay(granted_id, 100));
     assert_eq!(logic.host_object(granted_id).unwrap().orders.next_mood_check_time, 0);
     // The ineligible granted unit must not consume a stream draw.
-    assert_eq!(logic.logic_random.script_remaining(), 0);
+    assert_eq!(logic.timing.logic_random.script_remaining(), 0);
 }
 
 #[test]
@@ -1247,7 +1247,7 @@ fn movement_extent_uses_controlling_human_not_local_presentation() {
             let mut template = ThingTemplate::new("ControllerExtentVehicle");
             template.add_kind_of(KindOf::Vehicle).set_health(100.0);
             world
-                .templates
+                .definitions.templates
                 .insert("ControllerExtentVehicle".into(), template);
             let from = ({
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::Flat(0.0);
@@ -1281,7 +1281,7 @@ fn movement_extent_uses_controlling_human_not_local_presentation() {
                 )
                 .unwrap();
             for id in [human_id, computer_id] {
-                world.host_object_mut(id).unwrap().selection_radius = 1.0;
+                world.host_object_mut(id).unwrap().display.selection_radius = 1.0;
             }
             world.refresh_pathfind_ally_masks();
             world

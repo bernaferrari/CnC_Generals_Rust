@@ -102,7 +102,7 @@ fn world(map: &std::path::Path) -> (GameLogic, ObjectId, ObjectId) {
         .create_object_for_player("RelationUnit", 2, Vec3::new(30.0, 0.0, 30.0))
         .unwrap();
     for (id, team) in [(source, "SourceRoster"), (target, "TargetRoster")] {
-        world.host_object_mut(id).unwrap().team_instance_name = team.into();
+        world.host_object_mut(id).unwrap().identity.team_instance_name = team.into();
         world.activate_team_for_host_object(id);
     }
     (world, source, target)
@@ -398,7 +398,7 @@ fn named_transfer_refreshes_only_the_receiving_worlds_upgrade_modules() {
     let (mut peer, peer_source, _) = world(&map);
     assert_eq!(source, peer_source);
     for (game, object) in [(&mut owner, source), (&mut peer, peer_source)] {
-        game.host_object_mut(object).unwrap().name = "TransferMember".into();
+        game.host_object_mut(object).unwrap().identity.name = "TransferMember".into();
         game.get_player_mut(2)
             .unwrap()
             .add_completed_upgrade("Upgrade_Veterancy_VETERAN");
@@ -559,9 +559,9 @@ fn guard_acquires_by_exact_team_identity_in_each_world() {
     ) -> ObjectId {
         {
             let object = world.host_object_mut(guard).unwrap();
-            object.team_instance_name = "SourceRoster".into();
-            object.vision.vision_range = 120.0;
-            object.weapon = Some(Weapon {
+            object.identity.team_instance_name = "SourceRoster".into();
+            object.sensors.vision.vision_range = 120.0;
+            object.armament.weapon = Some(Weapon {
                 range: 120.0,
                 damage: 1.0,
                 ..Default::default()
@@ -615,10 +615,10 @@ fn guard_acquires_by_exact_team_identity_in_each_world() {
         owner.update();
         owner_found |= owner
             .host_object(guard)
-            .is_some_and(|object| object.target == Some(sibling));
+            .is_some_and(|object| object.targeting.target == Some(sibling));
         peer_found |= peer
             .host_object(peer_guard)
-            .is_some_and(|object| object.target == Some(peer_target));
+            .is_some_and(|object| object.targeting.target == Some(peer_target));
         if owner_found && peer_found {
             break;
         }
@@ -763,7 +763,7 @@ fn player_team_overrides_keep_exact_team_identity_across_worlds_and_saves() {
     } else {
         target
     };
-    owner.host_object_mut(selected).unwrap().name = "MergeCostSource".into();
+    owner.host_object_mut(selected).unwrap().identity.name = "MergeCostSource".into();
     let mut upgrade = ScriptAction::new(ScriptActionType::NamedReceiveUpgrade);
     upgrade
         .add_parameter(Parameter::with_string(
@@ -884,7 +884,7 @@ fn player_team_overrides_keep_exact_team_identity_across_worlds_and_saves() {
     assert!(destination.active);
     assert!(destination.members.contains(&selected.0));
     assert_eq!(
-        owner.host_object(selected).unwrap().team_instance_name,
+        owner.host_object(selected).unwrap().identity.team_instance_name,
         "SourceRoster"
     );
     assert_eq!(
@@ -1189,7 +1189,7 @@ fn contextual_relationship_actions_use_live_team_ids_and_reset_per_world() {
         (reset_source, "SourceRoster"),
         (reset_target, "TargetRoster"),
     ] {
-        owner.host_object_mut(id).unwrap().team_instance_name = team.into();
+        owner.host_object_mut(id).unwrap().identity.team_instance_name = team.into();
         owner.activate_team_for_host_object(id);
     }
     assert_eq!(
@@ -1284,7 +1284,7 @@ fn capture_nearest_uses_each_candidate_exact_team_identity() {
         let capturer = world
             .create_object_for_player("RelationCapturer", 1, Vec3::new(10.0, 0.0, 30.0))
             .unwrap();
-        world.host_object_mut(capturer).unwrap().team_instance_name = "SourceRoster".into();
+        world.host_object_mut(capturer).unwrap().identity.team_instance_name = "SourceRoster".into();
         world.activate_team_for_host_object(capturer);
         let player = world.get_player_mut(1).unwrap();
         player.set_team_relationship_override(
@@ -1329,9 +1329,9 @@ fn capture_nearest_uses_each_candidate_exact_team_identity() {
         None,
         None,
     );
-    assert_eq!(owner.host_object(capturer).unwrap().target, Some(sibling));
+    assert_eq!(owner.host_object(capturer).unwrap().targeting.target, Some(sibling));
     assert_eq!(
-        peer.host_object(peer_capturer).unwrap().target,
+        peer.host_object(peer_capturer).unwrap().targeting.target,
         Some(peer_original)
     );
 }

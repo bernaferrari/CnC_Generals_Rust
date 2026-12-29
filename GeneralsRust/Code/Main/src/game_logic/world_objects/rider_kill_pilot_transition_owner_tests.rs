@@ -13,11 +13,11 @@ fn rider_world(child: &str) -> (GameLogic, ObjectId) {
     rider
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Attackable);
-    rider.contain_module.kind = crate::game_logic::thing::ContainModuleKind::RiderChange;
+    rider.transport.contain_module.kind = crate::game_logic::thing::ContainModuleKind::RiderChange;
     rider.set_health(100.0);
-    world.templates.insert(rider.name.clone(), rider);
+    world.definitions.templates.insert(rider.name.clone(), rider);
     world
-        .templates
+        .definitions.templates
         .insert(child.into(), ThingTemplate::new(child));
     let id = world
         .create_object(
@@ -26,7 +26,7 @@ fn rider_world(child: &str) -> (GameLogic, ObjectId) {
             glam::Vec3::new(40.0, 0.0, 50.0),
         )
         .expect("RiderChange vehicle");
-    let frame = world.frame;
+    let frame = world.timing.frame;
     let vehicle = world.objects.get_mut(&id).unwrap();
     vehicle.set_ai_state(
         AIState::Moving,
@@ -34,12 +34,12 @@ fn rider_world(child: &str) -> (GameLogic, ObjectId) {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     vehicle.set_status_moving(true);
-    vehicle.target = Some(ObjectId(u32::MAX));
+    vehicle.targeting.target = Some(ObjectId(u32::MAX));
     let mut transition =
         crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxData::default();
     transition.enabled = true;
     transition.ocl_for_state[3].push("OCL_RiderTransitionOwner".into());
-    vehicle.damage.transition_damage_fx = Some(Box::new(transition));
+    vehicle.condition.damage.transition_damage_fx = Some(Box::new(transition));
     (world, id)
 }
 
@@ -73,7 +73,7 @@ fn moving_rider_kill_pilot_yields_to_the_receiving_world_before_its_tail() {
                 world
                     .objects
                     .registered_values()
-                    .any(|object| object.template_name == name)
+                    .any(|object| object.identity.template_name == name)
             };
             assert!(has(&first, "FirstRiderTransitionWitness"));
             assert!(!has(&first, "SecondRiderTransitionWitness"));
@@ -84,9 +84,9 @@ fn moving_rider_kill_pilot_yields_to_the_receiving_world_before_its_tail() {
                     .objects
                     .get(&id)
                     .expect("callback kept vehicle installed");
-                assert_eq!(vehicle.health.current, 0.0);
+                assert_eq!(vehicle.active_body_ledger.health.current, 0.0);
                 assert!(!vehicle.status.moving);
-                assert!(vehicle.target.is_none());
+                assert!(vehicle.targeting.target.is_none());
             }
         },
     );

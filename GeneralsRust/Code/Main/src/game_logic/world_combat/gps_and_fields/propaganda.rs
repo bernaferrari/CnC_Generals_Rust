@@ -62,11 +62,11 @@ impl GameLogic {
         let mut towers: Vec<TowerSnap> = Vec::new();
         for (id, obj) in self.objects.registered() {
             let tmpl = obj.get_template();
-            let is_source = match tmpl.has_propaganda_tower_behavior {
+            let is_source = match tmpl.classification.has_propaganda_tower_behavior {
                 Some(has) => has,
                 None => {
                     obj.authors_behavior_module("PropagandaTowerBehavior")
-                        || (tmpl.receiving_object_definition.is_none()
+                        || (tmpl.modules.receiving_object_definition.is_none()
                             && obj.plays(crate::game_logic::Role::PropagandaTower))
                 }
             };
@@ -74,14 +74,14 @@ impl GameLogic {
                 continue;
             }
             let container_nested = obj
-                .contained_by
+                .transit.contained_by
                 .and_then(|cid| self.objects.get(&cid))
-                .and_then(|c| c.contained_by)
+                .and_then(|c| c.transit.contained_by)
                 .is_some();
             let double_contained =
-                propaganda_double_contained(obj.contained_by.is_some(), container_nested);
+                propaganda_double_contained(obj.transit.contained_by.is_some(), container_nested);
             let scan_suppressed = propaganda_scan_suppressed_in_container(
-                obj.contained_by.is_some(),
+                obj.transit.contained_by.is_some(),
                 obj.is_kind_of(KindOf::Vehicle),
                 obj.is_kind_of(KindOf::PortableStructure),
             );
@@ -95,7 +95,7 @@ impl GameLogic {
             let rules = obj
                 .thing()
                 .template
-                .receiving_object_definition
+                .modules.receiving_object_definition
                 .as_deref()
                 .and_then(|definition| {
                     definition.behavior_modules.iter().find(|module| {
@@ -106,10 +106,10 @@ impl GameLogic {
                 })
                 .map(PropagandaTowerRules::from_module)
                 .unwrap_or_else(|| {
-                    PropagandaTowerRules::fixture_residual(&obj.template_name, overlord_style)
+                    PropagandaTowerRules::fixture_residual(&obj.identity.template_name, overlord_style)
                 });
             let controlling = obj.owner_player_id.and_then(|pid| {
-                self.players
+                self.roster.players
                     .get(&pid)
                     .filter(|p| p.is_alive && p.team == obj.team)
             });
@@ -135,7 +135,7 @@ impl GameLogic {
                 owner: obj.owner_player_id,
                 stealthed: obj.status.stealthed,
                 detected: obj.status.detected,
-                contained_by: obj.contained_by,
+                contained_by: obj.transit.contained_by,
                 off_map: obj.status.off_map,
                 inactive,
                 scan_suppressed,
@@ -145,7 +145,7 @@ impl GameLogic {
             });
         }
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let local_pid = self.local_player_id();
         let mut heal_ticks: u32 = 0;
         let mut buff_ticks: u32 = 0;
@@ -160,7 +160,7 @@ impl GameLogic {
                 continue;
             }
             if self
-                .healing.propaganda_scan
+                .logistics.healing.propaganda_scan
                 .should_scan(tower.id, frame, tower.rules.scan_delay_frames)
             {
                 // doScan plays its FX before membership removals.
@@ -176,7 +176,7 @@ impl GameLogic {
                 if tower.scan_suppressed {
                     // doScan returns before FX/membership, but update still
                     // records the scan frame and existing influence persists.
-                    self.healing.propaganda_scan.mark_scanned(tower.id, frame);
+                    self.logistics.healing.propaganda_scan.mark_scanned(tower.id, frame);
                 } else {
                     if do_fx {
                         let fx = if tower.upgraded {
@@ -207,7 +207,7 @@ impl GameLogic {
                             continue;
                         };
                         // Enclosed riders are not eligible partition scan members.
-                        if target.contained_by.is_some() {
+                        if target.transit.contained_by.is_some() {
                             continue;
                         }
                         // PartitionFilterSameMapStatus: an off-map emitter cannot
@@ -240,21 +240,21 @@ impl GameLogic {
                     }
                     // C++ prepends each partition result to newInsideList.
                     new_inside.reverse();
-                    for index in 0..self.healing.propaganda_scan.inside(tower.id).len() {
-                        let target_id = self.healing.propaganda_scan.inside(tower.id)[index];
+                    for index in 0..self.logistics.healing.propaganda_scan.inside(tower.id).len() {
+                        let target_id = self.logistics.healing.propaganda_scan.inside(tower.id)[index];
                         if !new_inside.contains(&target_id) {
                             self.set_propaganda_weapon_conditions(target_id, false, false);
                         }
                     }
-                    self.healing.propaganda_scan.set_inside(tower.id, new_inside);
-                    self.healing.propaganda_scan.mark_scanned(tower.id, frame);
+                    self.logistics.healing.propaganda_scan.set_inside(tower.id, new_inside);
+                    self.logistics.healing.propaganda_scan.mark_scanned(tower.id, frame);
                 }
             }
 
             // effectLogic grants ENTHUSIASTIC, then (only when upgraded)
             // SUBLIMINAL, then heals. A base tower never clears SUBLIMINAL.
-            for index in 0..self.healing.propaganda_scan.inside(tower.id).len() {
-                let target_id = self.healing.propaganda_scan.inside(tower.id)[index];
+            for index in 0..self.logistics.healing.propaganda_scan.inside(tower.id).len() {
+                let target_id = self.logistics.healing.propaganda_scan.inside(tower.id)[index];
                 let Some(target) = self.objects.get(&target_id) else {
                     continue;
                 };
@@ -271,12 +271,12 @@ impl GameLogic {
                 let unarmed_worker = target.is_kind_of(KindOf::Dozer)
                     || target.is_kind_of(KindOf::Worker)
                     || target.is_kind_of(KindOf::Harvester);
-                let authored = target.thing().template.primary_weapon_name.is_some()
-                    || target.thing().template.secondary_weapon_name.is_some()
-                    || target.thing().template.tertiary_weapon_name.is_some();
+                let authored = target.thing().template.weapons.primary_weapon_name.is_some()
+                    || target.thing().template.weapons.secondary_weapon_name.is_some()
+                    || target.thing().template.weapons.tertiary_weapon_name.is_some();
                 let bound_damage = [0u8, 1, 2]
                     .into_iter()
-                    .any(|slot| target.weapon_slot(slot).is_some_and(|w| w.damage > 0.0));
+                    .any(|slot| target.armament.slot(slot).is_some_and(|w| w.damage > 0.0));
                 if propaganda_applies_weapon_bonus(host_has_any_damage_weapon(
                     bound_damage,
                     unarmed_worker,
@@ -291,7 +291,7 @@ impl GameLogic {
                     let Some(target) = self.objects.get_mut(&target_id) else {
                         continue;
                     };
-                    let max_hp = target.health.maximum.max(target.max_health);
+                    let max_hp = target.active_body_ledger.health.maximum.max(target.active_body_ledger.max_health);
                     let percent = if tower.upgraded {
                         tower.rules.upgraded_heal_percent_per_second
                     } else {
@@ -305,8 +305,8 @@ impl GameLogic {
                     ) {
                         continue;
                     }
-                    (heal_amt > 0.0 && target.health.current + 0.01 < target.health.maximum)
-                        .then_some((heal_amt, target.health.current))
+                    (heal_amt > 0.0 && target.active_body_ledger.health.current + 0.01 < target.active_body_ledger.health.maximum)
+                        .then_some((heal_amt, target.active_body_ledger.health.current))
                 };
                 if let Some((heal_amt, before)) = heal {
                     let healed = self
@@ -320,7 +320,7 @@ impl GameLogic {
                         && self
                             .objects
                             .get(&target_id)
-                            .is_some_and(|target| target.health.current > before + 0.0001);
+                            .is_some_and(|target| target.active_body_ledger.health.current > before + 0.0001);
                     if healed {
                         heal_ticks = heal_ticks.saturating_add(1);
                     }
@@ -339,7 +339,7 @@ impl GameLogic {
 
     /// PropagandaTowerBehavior::onDie/onDelete/removeAllInfluence.
     pub(in crate::game_logic) fn remove_propaganda_tower_influence(&mut self, tower: ObjectId) {
-        for target in self.healing.propaganda_scan.take_tower(tower) {
+        for target in self.logistics.healing.propaganda_scan.take_tower(tower) {
             self.set_propaganda_weapon_conditions(target, false, false);
         }
     }
@@ -361,9 +361,9 @@ impl GameLogic {
                 break;
             };
             let bit = if subliminal {
-                &mut target.bonuses.subliminal
+                &mut target.armament.bonuses.subliminal
             } else {
-                &mut target.bonuses.enthusiastic
+                &mut target.armament.bonuses.enthusiastic
             };
             if *bit == giving {
                 continue;

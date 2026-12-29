@@ -32,9 +32,9 @@ impl GameLogic {
             DockCrippleVictimAction, dock_cripple_victim_action,
         };
         let owns_crippled_dock = self.objects.get(&warehouse_id).is_some_and(|warehouse| {
-            warehouse.docking.active_docker == Some(collector_id)
+            warehouse.work.docking.active_docker == Some(collector_id)
                 && matches!(
-                    warehouse.body_damage_state,
+                    warehouse.active_body_ledger.body_damage_state,
                     generals_sim::object::BodyDamageType::ReallyDamaged
                         | generals_sim::object::BodyDamageType::Rubble
                 )
@@ -47,7 +47,7 @@ impl GameLogic {
         if self
             .objects
             .get(&warehouse_id)
-            .and_then(|dock| dock.docking.active_docker)
+            .and_then(|dock| dock.work.docking.active_docker)
             != Some(collector_id)
         {
             return Ok(false);
@@ -56,7 +56,7 @@ impl GameLogic {
         let Some(collector) = self.objects.get(&collector_id) else {
             return Ok(false);
         };
-        let inside = collector.supply.truck_state == SupplyTruckState::DockingWarehouse;
+        let inside = collector.work.supply.truck_state == SupplyTruckState::DockingWarehouse;
         let airborne = collector.is_kind_of(KindOf::Aircraft) || collector.status.airborne_target;
         match dock_cripple_victim_action(true, inside, airborne) {
             DockCrippleVictimAction::KillGround => {
@@ -77,8 +77,8 @@ impl GameLogic {
                     effects,
                 )?;
                 if let Some(object) = self.objects.get_mut(&collector_id) {
-                    object.supply.force_pending = true;
-                    object.supply.truck_state = SupplyTruckState::Wanting;
+                    object.work.supply.force_pending = true;
+                    object.work.supply.truck_state = SupplyTruckState::Wanting;
                 }
             }
             DockCrippleVictimAction::None => return Ok(true),
@@ -117,7 +117,7 @@ impl GameLogic {
             // Physical removal clears every order aimed at the warehouse.
             // Keep the collector on its route, including any partial load.
             if self.objects.get(&object_id).is_some_and(|unit| {
-                unit.thing().template.supply_truck_metadata.is_some()
+                unit.thing().template.docking.supply_truck_metadata.is_some()
             }) {
                 return self.route_supply_wanting(
                     object_id, team, owner_player_id, position, can_move, effects,
@@ -135,11 +135,11 @@ impl GameLogic {
                     (
                         s.is_alive(),
                         s.get_position(),
-                        s.stored_resources.supplies,
+                        s.work.stored_resources.supplies,
                         s.warehouse_boxes(),
-                        s.thing().template.dock_kind
+                        s.thing().template.docking.dock_kind
                             == crate::game_logic::DockKind::SupplyWarehouse,
-                        s.thing().template.dock_delete_when_empty,
+                        s.thing().template.docking.dock_delete_when_empty,
                     )
                 })
                 .unwrap_or((false, position, 0, 0, false, false));
@@ -153,7 +153,7 @@ impl GameLogic {
         let collector_metadata = self
             .objects
             .get(&object_id)
-            .and_then(|object| object.thing().template.supply_truck_metadata);
+            .and_then(|object| object.thing().template.docking.supply_truck_metadata);
         if (!source_is_warehouse || collector_metadata.is_none())
             && can_move
             && position.distance(source_pos) > INTERACT_RANGE
@@ -180,19 +180,19 @@ impl GameLogic {
                 .get(&object_id)
                 .map(|object| {
                     (
-                        object.supply.truck_state,
-                        object.supply.next_dock_action_frame,
+                        object.work.supply.truck_state,
+                        object.work.supply.next_dock_action_frame,
                     )
                 })
                 .unwrap_or((SupplyTruckState::Idle, 0));
             if state != SupplyTruckState::DockingWarehouse {
-                let ready = self.frame.saturating_add(self.box_loading_frames(&metadata));
+                let ready = self.timing.frame.saturating_add(self.box_loading_frames(&metadata));
                 if let Some(object) = self.objects.get_mut(&object_id) {
-                    object.supply.begin_loading(ready);
+                    object.work.supply.begin_loading(ready);
                 }
                 return Ok(());
             }
-            if self.frame < next_frame {
+            if self.timing.frame < next_frame {
                 return Ok(());
             }
         }
@@ -219,8 +219,8 @@ impl GameLogic {
             if warehouse_boxes != 0 && warehouse_too_far {
                 let range = crate::game_logic::host_supply_gather::WAREHOUSE_TWITCH_RANGE as i32;
                 let mut new_pos = position;
-                new_pos.x += self.logic_random.next_int(-range, range) as f32;
-                new_pos.z += self.logic_random.next_int(-range, range) as f32;
+                new_pos.x += self.timing.logic_random.next_int(-range, range) as f32;
+                new_pos.z += self.timing.logic_random.next_int(-range, range) as f32;
                 self.set_owned_object_position_with_effects(
                     object_id,
                     new_pos,
@@ -243,12 +243,12 @@ impl GameLogic {
             // The warehouse was already debited when gainOneBox ran.
             let warehouse_maximum = self.objects.get_mut(&source_id).map(|warehouse| {
                 warehouse.set_warehouse_boxes(remaining);
-                warehouse.get_template().dock_starting_boxes.unwrap_or(0)
+                warehouse.get_template().docking.dock_starting_boxes.unwrap_or(0)
             });
-            let ready = self.frame.saturating_add(self.box_loading_frames(&metadata));
+            let ready = self.timing.frame.saturating_add(self.box_loading_frames(&metadata));
             if let Some(collector) = self.objects.get_mut(&object_id) {
                 collector.set_carried_supply_boxes(next_carried);
-                collector.supply.next_dock_action_frame  = ready;
+                collector.work.supply.next_dock_action_frame  = ready;
             }
             self.update_receiving_drawable_supply_status(
                 object_id, metadata.max_boxes, next_carried, effects,
@@ -267,7 +267,7 @@ impl GameLogic {
             let taken = (100.0 * dt) as u32;
             let mut is_full = false;
             if let Some(collector) = self.objects.get_mut(&object_id) {
-                let carried = collector.stored_resources.supplies.saturating_add(taken).min(1000);
+                let carried = collector.work.stored_resources.supplies.saturating_add(taken).min(1000);
                 collector.set_stored_supplies(carried);
                 is_full = carried >= 1000;
             }
@@ -296,7 +296,7 @@ impl GameLogic {
             let voice = self
                 .objects
                 .get(&object_id)
-                .map(|o| o.thing().template.supplies_depleted_voice.clone())
+                .map(|o| o.thing().template.audio.supplies_depleted_voice.clone())
                 .unwrap_or_default();
             if crate::game_logic::host_supply_gather::should_play_supplies_depleted_voice(
                 next_dist, scan, &voice,
@@ -354,7 +354,7 @@ impl GameLogic {
     /// nobody may empty a warehouse faster than the quickest aircraft.
     fn box_loading_frames(&self, metadata: &crate::game_logic::SupplyTruckMetadata) -> u32 {
         const FRAMES_PER_BOX: u32 = 36;
-        if !self.motion_rules.enhanced() || metadata.warehouse_delay_frames == 0 {
+        if !self.rules.motion_rules.enhanced() || metadata.warehouse_delay_frames == 0 {
             return metadata.warehouse_delay_frames;
         }
         // A visit lasts one step longer than there are boxes to load.
@@ -391,26 +391,26 @@ impl GameLogic {
             let collector_metadata = self
                 .objects
                 .get(&object_id)
-                .and_then(|object| object.thing().template.supply_truck_metadata);
+                .and_then(|object| object.thing().template.docking.supply_truck_metadata);
             if let Some(metadata) = collector_metadata {
                 let (state, next_frame) = self
                     .objects
                     .get(&object_id)
                     .map(|object| {
                         (
-                            object.supply.truck_state,
-                            object.supply.next_dock_action_frame,
+                            object.work.supply.truck_state,
+                            object.work.supply.next_dock_action_frame,
                         )
                     })
                     .unwrap_or((SupplyTruckState::Idle, 0));
                 if state != SupplyTruckState::DockingCenter {
                     if let Some(object) = self.objects.get_mut(&object_id) {
-                        let ready = self.frame.saturating_add(metadata.center_delay_frames);
-                        object.supply.begin_unloading(ready);
+                        let ready = self.timing.frame.saturating_add(metadata.center_delay_frames);
+                        object.work.supply.begin_unloading(ready);
                     }
                     return Ok(());
                 }
-                if self.frame < next_frame {
+                if self.timing.frame < next_frame {
                     return Ok(());
                 }
             }
@@ -423,7 +423,7 @@ impl GameLogic {
                 value_per_box.wrapping_mul(removed)
             } else {
                 self.objects.get_mut(&object_id).map_or(0, |object| {
-                    let amount = object.stored_resources.supplies;
+                    let amount = object.work.stored_resources.supplies;
                     object.set_stored_supplies(0);
                     amount
                 })
@@ -447,7 +447,7 @@ impl GameLogic {
                     // and any same Team enum leak 2v2 allies.
                                     let worker_shoes = self
                         .player_owner_for_host_object(o)
-                        .and_then(|pid| self.players.get(&pid))
+                        .and_then(|pid| self.roster.players.get(&pid))
                         .is_some_and(|p| {
                             p.has_unlocked_upgrade(
                                 crate::game_logic::host_gla_worker::UPGRADE_GLA_WORKER_SHOES,
@@ -465,19 +465,19 @@ impl GameLogic {
                     // for this carrier.
                     let supply_lines = self
                         .player_owner_for_host_object(o)
-                        .and_then(|pid| self.players.get(&pid))
+                        .and_then(|pid| self.roster.players.get(&pid))
                         .is_some_and(|p| {
                             p.has_unlocked_upgrade(
                                 crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES,
                             )
                         });
                     let is_chinook =
-                        o.plays(crate::game_logic::Role::ChinookCollector) || o.chinook_ai.is_some()
+                        o.plays(crate::game_logic::Role::ChinookCollector) || o.aircraft.chinook_ai.is_some()
                             || o.is_combat_chinook_style_container();
                     let authored = o
                         .thing()
                         .template
-                        .supply_truck_metadata
+                        .docking.supply_truck_metadata
                         .map(|m| m.upgraded_supply_boost)
                         .unwrap_or(0);
                                     (worker_boost, is_chinook, authored, supply_lines)
@@ -540,7 +540,7 @@ impl GameLogic {
                             .get(&refinery_id.expect("checked above"))
                             .map(|c| (c.status.stealthed, c.status.detected));
                         let local = self
-                            .players
+                            .roster.players
                             .get(&player_id)
                             .map(|_| self.is_local_player(player_id))
                             .unwrap_or(false);
@@ -553,11 +553,11 @@ impl GameLogic {
                         if !hide && credited > 0 && self.get_draw_icon_ui() {
                             let ground_y = self.terrain_height_at(position).unwrap_or(position.y);
                             let color = self
-                                .players
+                                .roster.players
                                 .get(&player_id)
                                 .map(|p| p.color_rgb)
                                 .unwrap_or((0, 255, 0));
-                            self.income.oil_derricks.record_floating_text(
+                            self.economy.income.oil_derricks.record_floating_text(
                                             crate::game_logic::host_oil_derrick::HostAutoDepositFloatingText {
                                                 text: crate::game_logic::host_supply_gather::format_gui_add_cash(credited),
                                                 text_key: crate::game_logic::host_supply_gather::SUPPLY_CENTER_ADD_CASH_KEY
@@ -570,7 +570,7 @@ impl GameLogic {
                                                     crate::game_logic::host_supply_gather::SUPPLY_CENTER_FLOATING_TEXT_ALPHA,
                                                 ),
                                                 amount: credited,
-                                                spawn_frame: self.frame,
+                                                spawn_frame: self.timing.frame,
                                                 source_id: object_id,
                                                 is_capture_bonus: false,
                                             },
@@ -594,22 +594,22 @@ impl GameLogic {
                 }
             }
                         if carrier_worker_boost > 0 {
-                self.unit_abilities.gla_worker
+                self.special_ops.unit_abilities.gla_worker
                                 .record_shoes_drop_off_boost(carrier_worker_boost);
             }
             if deposit_amount > 0 {
                 let has_supply_truck = self
                     .objects
                     .get(&object_id)
-                    .is_some_and(|o| o.thing().template.supply_truck_metadata.is_some());
+                    .is_some_and(|o| o.thing().template.docking.supply_truck_metadata.is_some());
                 let source_id = (!has_supply_truck)
                     .then_some(target_id)
                     .flatten()
                     .filter(|sid| self.objects.get(sid).is_some_and(|s| s.is_alive()));
                 if let Some(sid) = source_id {
                     if let Some(object) = self.objects.get_mut(&object_id) {
-                        object.supply.truck_state = SupplyTruckState::Wanting;
-                        object.supply.next_dock_action_frame = 0;
+                        object.work.supply.truck_state = SupplyTruckState::Wanting;
+                        object.work.supply.next_dock_action_frame = 0;
                     }
                     self.set_ai_state_decision_aware_with_effects(
                         object_id,
@@ -617,9 +617,9 @@ impl GameLogic {
                         effects,
                     )?;
                     let warehouse = self.objects.get(&sid).is_some_and(|s| {
-                        s.thing().template.dock_kind == crate::game_logic::DockKind::SupplyWarehouse
-                            || s.thing().template.dock_delete_when_empty
-                            || s.template_name.to_ascii_lowercase().contains("supplypile")
+                        s.thing().template.docking.dock_kind == crate::game_logic::DockKind::SupplyWarehouse
+                            || s.thing().template.docking.dock_delete_when_empty
+                            || s.identity.template_name.to_ascii_lowercase().contains("supplypile")
                     });
                     // A warehouse PathTo already aims at the approach.
                     // A plain supply pile has no dock slots.
@@ -635,9 +635,9 @@ impl GameLogic {
                     object_id,
                 ) {
                     let warehouse = self.objects.get(&next).is_some_and(|s| {
-                        s.thing().template.dock_kind == crate::game_logic::DockKind::SupplyWarehouse
-                            || s.thing().template.dock_delete_when_empty
-                            || s.template_name.to_ascii_lowercase().contains("supplypile")
+                        s.thing().template.docking.dock_kind == crate::game_logic::DockKind::SupplyWarehouse
+                            || s.thing().template.docking.dock_delete_when_empty
+                            || s.identity.template_name.to_ascii_lowercase().contains("supplypile")
                     });
                     if let Some(obj) = self.objects.get_mut(&object_id) {
                         obj.set_order_target_with_operation(
@@ -646,11 +646,11 @@ impl GameLogic {
                             &mut crate::game_logic::ObjectAudio::queue(
                                 &mut self.queued_audio_events,
                             ),
-                            self.frame,
+                            self.timing.frame,
                             &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                         );
-                        obj.supply.truck_state = SupplyTruckState::Wanting;
-                        obj.supply.next_dock_action_frame = 0;
+                        obj.work.supply.truck_state = SupplyTruckState::Wanting;
+                        obj.work.supply.next_dock_action_frame = 0;
                     }
                     self.set_ai_state_decision_aware_with_effects(
                         object_id,
@@ -690,10 +690,10 @@ impl GameLogic {
             .objects
             .get(&object_id)
             .map(|o| {
-                (o.is_kind_of(KindOf::Aircraft) || o.object_type == ObjectType::Aircraft)
+                (o.is_kind_of(KindOf::Aircraft) || o.identity.object_type == ObjectType::Aircraft)
                     && (o.movement.target_position.is_some()
-                        || o.target.is_some()
-                        || o.target_location.is_some())
+                        || o.targeting.target.is_some()
+                        || o.targeting.target_location.is_some())
             })
             .unwrap_or(false);
         if wants_sortie {
@@ -712,7 +712,7 @@ impl GameLogic {
                 Self::set_owned_containment_in_parts(
                     &mut self.objects,
                     &mut self.partition_manager,
-                    &mut self.ai_groups,
+                    &mut self.roster.ai_groups,
                     &mut self.pathfinding_system,
                     containment_actor_id,
                     None,
@@ -735,7 +735,7 @@ impl GameLogic {
                 // non-enclosing Fire Base stays on STATION, not building center.
                 let enclosing = container.is_enclosing_garrison_container();
                 let station_pin = if matches!(ai_state, AIState::Garrisoned) && !enclosing {
-                    container.building_data.as_ref().and_then(|bd| {
+                    container.work.building_data.as_ref().and_then(|bd| {
                         bd.garrison_point_occupant
                             .iter()
                             .enumerate()
@@ -747,7 +747,7 @@ impl GameLogic {
                 };
                 (
                     container
-                        .contained_by
+                        .transit.contained_by
                         .and_then(|outer| {
                             (self.redirected_containment_owner(outer) == container_id)
                                 .then(|| self.host_object(outer).map(|host| host.get_position()))
@@ -766,7 +766,7 @@ impl GameLogic {
                 Self::set_owned_containment_in_parts(
                     &mut self.objects,
                     &mut self.partition_manager,
-                    &mut self.ai_groups,
+                    &mut self.roster.ai_groups,
                     &mut self.pathfinding_system,
                     containment_actor_id,
                     None,
@@ -789,7 +789,7 @@ impl GameLogic {
                 Self::set_owned_containment_in_parts(
                     &mut self.objects,
                     &mut self.partition_manager,
-                    &mut self.ai_groups,
+                    &mut self.roster.ai_groups,
                     &mut self.pathfinding_system,
                     containment_actor_id,
                     None,
@@ -812,7 +812,7 @@ impl GameLogic {
             Self::set_owned_containment_in_parts(
                 &mut self.objects,
                 &mut self.partition_manager,
-                &mut self.ai_groups,
+                &mut self.roster.ai_groups,
                 &mut self.pathfinding_system,
                 containment_actor_id,
                 Some(container_id),

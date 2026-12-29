@@ -34,11 +34,11 @@ fn collapse_owner_world(delay: u32, initial_fx: &str) -> (GameLogic, ObjectId) {
     let definition = parser.get_definition("SameNameCollapseProbe").unwrap();
     let template =
         GameLogic::build_template_from_object_definition("SameNameCollapseProbe", definition, None);
-    assert!(template.receiving_object_definition.is_some());
+    assert!(template.modules.receiving_object_definition.is_some());
     let mut world = GameLogic::new();
     ensure_test_player_for_team(&mut world, Team::USA);
     world
-        .templates
+        .definitions.templates
         .insert("SameNameCollapseProbe".into(), template);
     // Authored templates spawn only through this world's admitted receiving
     // module content (C++ ThingFactory owns the parsed Object definition).
@@ -72,13 +72,13 @@ fn same_id_worlds_begin_collapse_from_their_admitted_definitions() {
     let first_data = first
         .host_object(first_id)
         .unwrap()
-        .collapse.structure_collapse_data
+        .display.collapse.structure_collapse_data
         .as_ref()
         .unwrap();
     let second_data = second
         .host_object(second_id)
         .unwrap()
-        .collapse.structure_collapse_data
+        .display.collapse.structure_collapse_data
         .as_ref()
         .unwrap();
     // C++ INI::parseDurationUnsignedInt: ceil(msec * 30 / 1000) frames.
@@ -88,8 +88,8 @@ fn same_id_worlds_begin_collapse_from_their_admitted_definitions() {
     assert_eq!(second_data.fx.initial, ["FX_SecondInitial"]);
 
     // Interleaving the independent owners leaves both runtime residuals stable.
-    let first_rng = first.logic_random.clone();
-    let second_rng = second.logic_random.clone();
+    let first_rng = first.timing.logic_random.clone();
+    let second_rng = second.timing.logic_random.clone();
     first
         .host_object_mut(first_id)
         .unwrap()
@@ -102,7 +102,7 @@ fn same_id_worlds_begin_collapse_from_their_admitted_definitions() {
         first
             .host_object(first_id)
             .unwrap()
-            .collapse.structure_collapse_data
+            .display.collapse.structure_collapse_data
             .as_ref()
             .unwrap()
             .min_burst_delay,
@@ -112,7 +112,7 @@ fn same_id_worlds_begin_collapse_from_their_admitted_definitions() {
         second
             .host_object(second_id)
             .unwrap()
-            .collapse.structure_collapse_data
+            .display.collapse.structure_collapse_data
             .as_ref()
             .unwrap()
             .min_burst_delay,
@@ -245,10 +245,10 @@ fn debris_model_names(world: &GameLogic) -> Vec<String> {
     let mut names = world
         .objects
         .registered_values()
-        .filter(|object| object.template_name == "GenericDebris")
+        .filter(|object| object.identity.template_name == "GenericDebris")
         .filter_map(|object| {
             object
-                .appearance.debris_draw
+                .display.appearance.debris_draw
                 .as_ref()
                 .map(|draw| draw.model_name.clone())
         })
@@ -266,10 +266,10 @@ fn collapse_phase_ocls_emit_staged_building_debris() {
     assert!(world.try_begin_structure_topple_instead_of_destroy(id));
     {
         let building = world.host_object(id).unwrap();
-        assert_eq!(building.thing().template.geometry_info.height, 12.0);
+        assert_eq!(building.thing().template.geometry.geometry_info.height, 12.0);
         assert_eq!(
             building
-                .collapse.structure_collapse_data
+                .display.collapse.structure_collapse_data
                 .as_ref()
                 .unwrap()
                 .building_height,
@@ -285,7 +285,7 @@ fn collapse_phase_ocls_emit_staged_building_debris() {
     let initial_positions = world
         .objects
         .registered_values()
-        .filter(|object| object.template_name == "GenericDebris")
+        .filter(|object| object.identity.template_name == "GenericDebris")
         .map(|object| object.get_position())
         .collect::<Vec<_>>();
     assert_eq!(initial_positions.len(), 2);
@@ -299,11 +299,11 @@ fn collapse_phase_ocls_emit_staged_building_debris() {
         world
             .objects
             .registered_values()
-            .filter(|object| object.template_name == "GenericDebris")
+            .filter(|object| object.identity.template_name == "GenericDebris")
             .all(|object| {
                 (object.get_orientation() - 0.7).abs() < 0.01
                     && object.team == crate::game_logic::Team::USA
-                    && object.producer_id == Some(id)
+                    && object.work.producer_id == Some(id)
             }),
         "each debris child keeps the building orientation, team and producer"
     );
@@ -311,7 +311,7 @@ fn collapse_phase_ocls_emit_staged_building_debris() {
     // Force the mid-collapse frequency roll to DELAY while preserving the
     // draw itself. Burst delay is min=max=2 frames, so the same fixed raw
     // draw leaves timing unchanged.
-    world.logic_random.fix_int(1, 4, 2);
+    world.timing.logic_random.fix_int(1, 4, 2);
     let mut saw_burst = false;
     let mut saw_delay = false;
     let mut saw_final = false;
@@ -324,7 +324,7 @@ fn collapse_phase_ocls_emit_staged_building_debris() {
         saw_final |= models.iter().any(|name| name == "FinalChunk");
         completed = world
             .host_object(id)
-            .and_then(|object| object.collapse.structure_collapse_data.as_ref())
+            .and_then(|object| object.display.collapse.structure_collapse_data.as_ref())
             .is_some_and(|data| {
                 data.state
                     == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
@@ -375,7 +375,7 @@ fn collapse_phase_ocls_emit_staged_building_debris() {
         "the coupled tick/poll owner must not double-execute FINAL"
     );
     let object = world.host_object(id).unwrap();
-    let data = object.collapse.structure_collapse_data.as_ref().unwrap();
+    let data = object.display.collapse.structure_collapse_data.as_ref().unwrap();
     assert!(data.initial_played && data.start_burst_played && data.final_played);
     assert!(data.pending_phase_ocl.is_empty());
     assert!(
@@ -397,7 +397,7 @@ fn retail_structure_damage_states_transition_models_gradually() {
     bind_test_world();
     let mut world = GameLogic::new();
     // The meshes of the original. Enhanced wears its walls down instead.
-    world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     ensure_test_player_for_team(&mut world, Team::USA);
     world
         .admit_receiving_module_content(crate::fixture_content::retail_receiving_content())
@@ -426,7 +426,7 @@ fn retail_structure_damage_states_transition_models_gradually() {
         "full health selects the pristine mesh"
     );
 
-    let maximum = world.host_object(id).unwrap().health.maximum;
+    let maximum = world.host_object(id).unwrap().active_body_ledger.health.maximum;
     world
         .host_object_mut(id)
         .unwrap()
@@ -438,7 +438,7 @@ fn retail_structure_damage_states_transition_models_gradually() {
         "crossing the damaged threshold selects the authored DAMAGED mesh"
     );
 
-    let current = world.host_object(id).unwrap().health.current;
+    let current = world.host_object(id).unwrap().active_body_ledger.health.current;
     world
         .host_object_mut(id)
         .unwrap()
@@ -453,7 +453,7 @@ fn retail_structure_damage_states_transition_models_gradually() {
     // The transition is gradual in both directions: repair returns the
     // building to its less-damaged authored meshes instead of sticking at
     // the worst state ever reached.
-    let current = world.host_object(id).unwrap().health.current;
+    let current = world.host_object(id).unwrap().active_body_ledger.health.current;
     world
         .host_object_mut(id)
         .unwrap()
@@ -466,9 +466,9 @@ fn retail_structure_damage_states_transition_models_gradually() {
     );
 
     // Enhanced never changes the whole model of a living building at once.
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     for share in [0.7, 0.4, 0.05, 0.6, 1.] {
-        let current = world.host_object(id).unwrap().health.current;
+        let current = world.host_object(id).unwrap().active_body_ledger.health.current;
         world.host_object_mut(id).unwrap().internal_change_health(maximum * share - current);
         world.update();
         assert_eq!(presented_model(&mut world, id), "CBHigh01", "at {share}");
@@ -506,7 +506,7 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
     // frames by the production parser (500/1000ms collapse, 250/800ms burst).
     {
         let object = world.host_object(id).unwrap();
-        let data = object.collapse.structure_collapse_data.as_ref().unwrap();
+        let data = object.display.collapse.structure_collapse_data.as_ref().unwrap();
         assert_eq!(data.min_collapse_delay, 15);
         assert_eq!(data.max_collapse_delay, 30);
         assert_eq!(data.min_burst_delay, 8);
@@ -558,7 +558,7 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
     let debris = world
         .objects
         .registered_values()
-        .filter(|object| object.template_name == "GenericDebris")
+        .filter(|object| object.identity.template_name == "GenericDebris")
         .collect::<Vec<_>>();
     assert_eq!(
         debris.len(),
@@ -567,7 +567,7 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
     );
     let mut models = debris
         .iter()
-        .filter_map(|object| object.appearance.debris_draw.as_ref())
+        .filter_map(|object| object.display.appearance.debris_draw.as_ref())
         .map(|draw| draw.model_name.clone())
         .collect::<Vec<_>>();
     models.sort();
@@ -592,7 +592,7 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
     assert!(
         debris
             .iter()
-            .all(|object| object.producer_id == Some(id) && object.team == Team::Neutral),
+            .all(|object| object.work.producer_id == Some(id) && object.team == Team::Neutral),
         "every retail chunk inherits the collapsing building as producer and team"
     );
 
@@ -608,7 +608,7 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
         if mid_collapse_model.is_none()
             && world
                 .host_object(id)
-                .and_then(|object| object.collapse.structure_collapse_data.as_ref())
+                .and_then(|object| object.display.collapse.structure_collapse_data.as_ref())
                 .is_some_and(|data| {
                     data.state
                         == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Collapsing
@@ -627,8 +627,8 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
         let debris_count = world
             .objects
             .registered_values()
-            .filter(|object| object.template_name == "GenericDebris")
-            .filter_map(|object| object.appearance.debris_draw.as_ref())
+            .filter(|object| object.identity.template_name == "GenericDebris")
+            .filter_map(|object| object.display.appearance.debris_draw.as_ref())
             .count();
         if debris_count > last_debris_count {
             emission_waves += 1;
@@ -636,7 +636,7 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
         last_debris_count = debris_count;
         completed = world
             .host_object(id)
-            .and_then(|object| object.collapse.structure_collapse_data.as_ref())
+            .and_then(|object| object.display.collapse.structure_collapse_data.as_ref())
             .is_some_and(|data| {
                 data.state
                     == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
@@ -652,7 +652,7 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
     );
     let data = world
         .host_object(id)
-        .and_then(|object| object.collapse.structure_collapse_data.as_ref())
+        .and_then(|object| object.display.collapse.structure_collapse_data.as_ref())
         .unwrap();
     assert!(data.initial_played && data.start_burst_played && data.final_played);
     assert!(data.pending_phase_ocl.is_empty());
@@ -710,7 +710,7 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
 fn retail_collapse_vents_dust_through_openings_as_storeys_crush() {
     bind_test_world();
     let mut world = GameLogic::new();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     ensure_test_player_for_team(&mut world, Team::USA);
     world
         .admit_receiving_module_content(crate::fixture_content::retail_receiving_content())
@@ -745,7 +745,7 @@ fn retail_collapse_vents_dust_through_openings_as_storeys_crush() {
         }
         completed = world
             .host_object(id)
-            .and_then(|object| object.collapse.structure_collapse_data.as_ref())
+            .and_then(|object| object.display.collapse.structure_collapse_data.as_ref())
             .is_some_and(|data| {
                 data.state
                     == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
@@ -817,7 +817,7 @@ fn retail_barracks_world(
 ) -> (GameLogic, ObjectId) {
     bind_test_world();
     let mut world = GameLogic::new();
-    world.motion_rules = rules;
+    world.rules.motion_rules = rules;
     ensure_test_player_for_team(&mut world, Team::USA);
     world
         .admit_receiving_module_content(crate::fixture_content::retail_receiving_content())
@@ -848,9 +848,9 @@ fn live_debris(world: &GameLogic) -> Vec<(Vec3, f32)> {
     world
         .objects
         .registered_values()
-        .filter(|object| object.template_name == "GenericDebris")
+        .filter(|object| object.identity.template_name == "GenericDebris")
         .filter(|object| !object.status.destroyed)
-        .map(|object| (object.get_position(), object.physics.physics_mass))
+        .map(|object| (object.get_position(), object.motion.physics.physics_mass))
         .collect()
 }
 
@@ -863,7 +863,7 @@ fn a_killed_barracks_leaves_its_own_ruin_and_its_walls_come_down_on_people() {
     let centre = world.host_object(id).unwrap().get_position();
     let reach = world.host_object(id).unwrap().geometry_info().bounding_circle_radius();
     {
-        let mut shroud = world.world_services.shroud().lock().unwrap();
+        let mut shroud = world.services.world_services.shroud().lock().unwrap();
         let cell = crate::game_logic::partition_manager::PARTITION_CELL_SIZE_RESIDUAL;
         shroud.init_shroud_grid_at_origin_with_cell_size([0.0, 0.0], 512.0, 512.0, cell).unwrap();
         world.partition_manager.configure_grid_from_shroud(&shroud);
@@ -872,14 +872,14 @@ fn a_killed_barracks_leaves_its_own_ruin_and_its_walls_come_down_on_people() {
         world.create_object("AmericaInfantryRanger", Team::USA, centre + Vec3::X * x).unwrap()
     };
     let (beside, far) = (man(reach * 0.8), man(reach + 150.0));
-    let health = |world: &GameLogic, id| world.host_object(id).map_or(0.0, |o| o.health.current);
+    let health = |world: &GameLogic, id| world.host_object(id).map_or(0.0, |o| o.active_body_ledger.health.current);
     let whole = health(&world, far);
 
     world.apply_host_damage(id, 99999.0).unwrap();
     for _ in 0..12 {
         world.update();
     }
-    assert!(world.gunnery.falls.iter().any(|fall| fall.id == id), "the ruin is announced");
+    assert!(world.weapons.gunnery.falls.iter().any(|fall| fall.id == id), "the ruin is announced");
     assert_eq!(live_debris(&world).len(), 0, "no stock pieces");
     for _ in 0..12 {
         world.update();
@@ -889,7 +889,7 @@ fn a_killed_barracks_leaves_its_own_ruin_and_its_walls_come_down_on_people() {
     for _ in 0..crate::game_logic::gunnery::SMOULDER {
         world.update();
     }
-    assert!(world.gunnery.falls.is_empty(), "cleared rubble no longer attracts infantry to cover");
+    assert!(world.weapons.gunnery.falls.is_empty(), "cleared rubble no longer attracts infantry to cover");
 
     // Classic throws the authored pieces and clears them away again.
     let (mut classic, id) = retail_barracks_world(generals_sim::world_rules::MotionRules::Classic);
@@ -908,7 +908,7 @@ fn a_killed_barracks_leaves_its_own_ruin_and_its_walls_come_down_on_people() {
 fn enhanced_fine_collapse_material_still_disperses() {
     bind_test_world();
     let mut world = GameLogic::new();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     ensure_test_player_for_team(&mut world, Team::USA);
     world
         .admit_receiving_module_content(crate::fixture_content::retail_receiving_content())
@@ -930,8 +930,8 @@ fn enhanced_fine_collapse_material_still_disperses() {
             world
                 .objects
                 .registered_values()
-                .filter(|object| object.template_name == "GenericDebris")
-                .map(|object| object.physics.physics_mass)
+                .filter(|object| object.identity.template_name == "GenericDebris")
+                .map(|object| object.motion.physics.physics_mass)
                 .fold(0.0, f32::max),
         );
     }
@@ -951,7 +951,7 @@ fn enhanced_fine_collapse_material_still_disperses() {
 fn retail_collapsed_highrise_shapes_drift_by_surviving_geometry() {
     bind_test_world();
     let mut world = GameLogic::new();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     ensure_test_player_for_team(&mut world, Team::USA);
     world
         .admit_receiving_module_content(crate::fixture_content::retail_receiving_content())
@@ -999,7 +999,7 @@ fn retail_collapsed_highrise_shapes_drift_by_surviving_geometry() {
 #[test]
 fn surviving_rubble_still_shapes_low_smoke_drift() {
     let (mut world, id) = collapse_debris_owner_world();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     let center = Vec3::new(20.0, 0.0, 30.0);
     let west = center - Vec3::X * 30.0;
     let east = center + Vec3::X * 30.0;
@@ -1069,7 +1069,7 @@ fn surviving_rubble_still_shapes_low_smoke_drift() {
     // solid, so its full-height authored hull keeps blocking drift at every
     // height — the phantom-tower behavior Enhanced replaces is the baseline.
     let (mut classic, cid) = collapse_debris_owner_world();
-    classic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    classic.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     assert!(classic.try_begin_structure_topple_instead_of_destroy(cid));
     for _ in 0..400 {
         classic.update();
@@ -1090,7 +1090,7 @@ fn retail_structure_death_flings_authored_debris_across_the_building_volume() {
     let mut world = GameLogic::new();
     // Only Classic rules throw the stock debris pieces. In the live game a
     // building breaks up its own model instead; see the killed barracks test.
-    world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     ensure_test_player_for_team(&mut world, Team::USA);
     world
         .admit_receiving_module_content(crate::fixture_content::retail_receiving_content())
@@ -1114,7 +1114,7 @@ fn retail_structure_death_flings_authored_debris_across_the_building_volume() {
     let debris: Vec<_> = world
         .objects
         .registered_values()
-        .filter(|object| object.template_name == "GenericDebris")
+        .filter(|object| object.identity.template_name == "GenericDebris")
         .collect();
     // Retail OCL_LargeStructureDebris authors eight corner nuggets at Count=3,
     // one mid-tier nugget at Count=10 and one top nugget at Count=5: 39
@@ -1136,7 +1136,7 @@ fn retail_structure_death_flings_authored_debris_across_the_building_volume() {
     assert!(
         debris
             .iter()
-            .all(|object| object.producer_id == Some(id)),
+            .all(|object| object.work.producer_id == Some(id)),
         "every fragment inherits the dying barracks as its producer"
     );
 
@@ -1170,7 +1170,7 @@ fn retail_structure_death_flings_authored_debris_across_the_building_volume() {
         let remaining: Vec<_> = world
             .objects
             .registered_values()
-            .filter(|object| object.template_name == "GenericDebris")
+            .filter(|object| object.identity.template_name == "GenericDebris")
             .collect();
         if remaining
             .iter()
@@ -1228,7 +1228,7 @@ fn save_restore_mid_collapse_continues_phase_ocl_debris() {
     assert_eq!(debris_model_names(&restored), debris_model_names(&world));
     let saved_collapse = restored
         .host_object(id)
-        .and_then(|object| object.collapse.structure_collapse_data.as_ref())
+        .and_then(|object| object.display.collapse.structure_collapse_data.as_ref())
         .expect("restored collapse runtime");
     assert_eq!(
         saved_collapse.ocl.final_phase,
@@ -1253,7 +1253,7 @@ fn save_restore_mid_collapse_continues_phase_ocl_debris() {
         assert!(
             owner
                 .host_object(id)
-                .and_then(|object| object.collapse.structure_collapse_data.as_ref())
+                .and_then(|object| object.display.collapse.structure_collapse_data.as_ref())
                 .is_some_and(|data| {
                     data.state
                         == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
@@ -1310,21 +1310,21 @@ End
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Immobile)
         .set_health(100.0);
-    template.authored_structure_topple = !collapse;
+    template.destruction.authored_structure_topple = !collapse;
     if !collapse {
         let mut definition =
             crate::game_logic::host_structure_topple::definition::StructureToppleDefinition::default();
         definition.fx.weapon = "ToppledStructureWeapon".into();
         definition.fx.fx = "FX_DefaultStructureCrushing".into();
-        template.structure_topple_definition = Some(Ok(std::sync::Arc::new(definition)));
+        template.destruction.structure_topple_definition = Some(Ok(std::sync::Arc::new(definition)));
     }
-    template.authored_structure_collapse = collapse;
-    template.energy_production = Some(10);
-    template.geometry_info.authored = true;
-    template.geometry_info.height = 50.0;
-    template.geometry_info.major_radius = 20.0;
-    template.geometry_info.minor_radius = 20.0;
-    world.templates.insert(template.name.clone(), template);
+    template.destruction.authored_structure_collapse = collapse;
+    template.power_plant.energy_production = Some(10);
+    template.geometry.geometry_info.authored = true;
+    template.geometry.geometry_info.height = 50.0;
+    template.geometry.geometry_info.major_radius = 20.0;
+    template.geometry.geometry_info.minor_radius = 20.0;
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object("AuthoredLethalStructure", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -1339,7 +1339,7 @@ End
             .add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Attackable)
             .set_health(50.0);
-        world.templates.insert(infantry.name.clone(), infantry);
+        world.definitions.templates.insert(infantry.name.clone(), infantry);
         Some(
             world
                 .create_object(
@@ -1353,7 +1353,7 @@ End
     // apply_host_damage executes the canonical body damage path and returns its
     // lethal transition; the normal caller then dispatches the one onDie boundary.
     assert_eq!(world.apply_host_damage(id, 200.0).unwrap(), (true, false));
-    assert_eq!(world.host_object(id).unwrap().health.current, 0.0);
+    assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 0.0);
     assert!(world.host_object(id).unwrap().status.destroyed);
     let _ = world.mark_object_for_destruction(id, None);
     assert_corpse(&world, id);
@@ -1369,7 +1369,7 @@ fn assert_corpse(world: &GameLogic, id: ObjectId) {
         .host_object(id)
         .expect("dead body remains in its owner store");
     assert_eq!(
-        object.health.current, 0.0,
+        object.active_body_ledger.health.current, 0.0,
         "structure admission must not heal the body"
     );
     assert!(
@@ -1384,10 +1384,10 @@ fn assert_corpse(world: &GameLogic, id: ObjectId) {
 fn finished(world: &GameLogic, id: ObjectId, collapse: bool) -> bool {
     let object = world.host_object(id).unwrap();
     if collapse {
-        object.collapse.structure_collapse_data.as_ref().unwrap().state
+        object.display.collapse.structure_collapse_data.as_ref().unwrap().state
             == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
     } else {
-        object.collapse.structure_topple_data.as_ref().unwrap().state
+        object.display.collapse.structure_topple_data.as_ref().unwrap().state
             == crate::game_logic::host_structure_topple::HostStructureToppleState::Done
     }
 }
@@ -1417,7 +1417,7 @@ fn exercise_retained_body(publish_frames: bool) {
         );
         let object = world.host_object(id).unwrap();
         if collapse {
-            let data = object.collapse.structure_collapse_data.as_ref().unwrap();
+            let data = object.display.collapse.structure_collapse_data.as_ref().unwrap();
             assert!(data.initial_played && data.start_burst_played && data.final_played);
             assert!(
                 data.pending_phase_fx.is_empty(),
@@ -1443,7 +1443,7 @@ fn exercise_retained_body(publish_frames: bool) {
                 "the lethal collapse path raises POST_COLLAPSE at completion"
             );
         } else {
-            let data = object.collapse.structure_topple_data.as_ref().unwrap();
+            let data = object.display.collapse.structure_topple_data.as_ref().unwrap();
             assert!(data.start_fx_played && data.done_fx_played);
             assert!(
                 data.pending_fx.is_empty(),
@@ -1519,14 +1519,14 @@ fn enhanced_collapse_opens_the_footprint_as_rubble_while_classic_waits_for_remov
     bind_test_world();
     for rules in [MotionRules::Classic, MotionRules::Enhanced] {
         let (mut world, id) = collapse_owner_world(0, "FX_Probe");
-        world.motion_rules = rules;
+        world.rules.motion_rules = rules;
         assert!(world.try_begin_structure_topple_instead_of_destroy(id));
         let mut released = None;
         for _ in 0..120 {
             world.update();
             let Some(data) = world
                 .host_object(id)
-                .and_then(|o| o.collapse.structure_collapse_data.as_ref())
+                .and_then(|o| o.display.collapse.structure_collapse_data.as_ref())
             else {
                 break;
             };
@@ -1558,11 +1558,11 @@ fn enhanced_buildings_slump_away_from_the_blow_and_classic_sinks_straight_down()
     bind_test_world();
     for rules in [MotionRules::Classic, MotionRules::Enhanced] {
         let (mut world, id) = collapse_owner_world(0, "FX_Probe");
-        world.motion_rules = rules;
+        world.rules.motion_rules = rules;
         let attacker = world
             .create_object("SameNameCollapseProbe", Team::USA, Vec3::new(-60.0, 0.0, 0.0))
             .unwrap();
-        world.host_object_mut(id).unwrap().damage.last_damage_source = Some(attacker);
+        world.host_object_mut(id).unwrap().condition.damage.last_damage_source = Some(attacker);
         if !rules.enhanced() {
             let origin = world.host_object(id).unwrap().get_position();
             world.note_section_damage(id, origin + Vec3::Z * 10., 100., crate::game_logic::hit_cause::Cause::Shell);
@@ -1571,7 +1571,7 @@ fn enhanced_buildings_slump_away_from_the_blow_and_classic_sinks_straight_down()
         let mut fall = None;
         for _ in 0..120 {
             world.update();
-            let data = world.host_object(id).unwrap().collapse.structure_collapse_data.as_ref().unwrap();
+            let data = world.host_object(id).unwrap().display.collapse.structure_collapse_data.as_ref().unwrap();
             if data.state == HostStructureCollapseState::Collapsing {
                 fall = Some(data.fall_dir);
                 break;
@@ -1584,14 +1584,14 @@ fn enhanced_buildings_slump_away_from_the_blow_and_classic_sinks_straight_down()
         } else {
             assert_eq!(fall, None, "the footprint stays fixed");
             let obj = world.host_object_mut(id).unwrap();
-            let data = obj.collapse.structure_collapse_data.as_mut().unwrap();
+            let data = obj.display.collapse.structure_collapse_data.as_mut().unwrap();
             data.building_height = 40.;
             data.current_height = -20.;
             let [x, z] = obj.presentation_collapse_lean();
             assert_eq!(x, 0.);
             assert_eq!(z, 0.);
             assert_eq!(
-                obj.collapse.structure_collapse_data.as_ref().unwrap().slump_offset(),
+                obj.display.collapse.structure_collapse_data.as_ref().unwrap().slump_offset(),
                 (0., 0.)
             );
         }

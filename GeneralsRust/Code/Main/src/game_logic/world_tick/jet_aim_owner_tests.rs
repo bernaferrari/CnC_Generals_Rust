@@ -4,7 +4,7 @@ use crate::game_logic::{KindOf, ThingTemplate, Weapon};
 
 fn world(frame: u32) -> (GameLogic, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
-    world.frame = frame;
+    world.timing.frame = frame;
     let mut attacker = ThingTemplate::new("AIMReceivingSource");
     attacker.add_kind_of(KindOf::Vehicle).set_health(100.0);
     attacker.set_primary_weapon(Weapon {
@@ -19,8 +19,8 @@ fn world(frame: u32) -> (GameLogic, ObjectId, ObjectId) {
         .add_kind_of(KindOf::Aircraft)
         .set_health(100.0)
         .set_primary_weapon_name("StealthJetMissileWeapon");
-    world.templates.insert(attacker.name.clone(), attacker);
-    world.templates.insert(victim.name.clone(), victim);
+    world.definitions.templates.insert(attacker.name.clone(), attacker);
+    world.definitions.templates.insert(victim.name.clone(), victim);
     let source = world
         .create_object("AIMReceivingSource", Team::USA, glam::Vec3::ZERO)
         .unwrap();
@@ -31,7 +31,7 @@ fn world(frame: u32) -> (GameLogic, ObjectId, ObjectId) {
             glam::Vec3::new(10.0, 0.0, 0.0),
         )
         .unwrap();
-    world.objects.get_mut(&source).unwrap().target = Some(target);
+    world.objects.get_mut(&source).unwrap().targeting.target = Some(target);
     (world, source, target)
 }
 
@@ -45,13 +45,13 @@ fn aim_enter_admits_receiving_jet_before_turret_target_and_peer_is_independent()
             .unwrap()
     );
     assert_eq!(
-        a.host_object(target).unwrap().jet_ai.targeted_by,
+        a.host_object(target).unwrap().aircraft.jet_ai.targeted_by,
         vec![source]
     );
     assert_eq!(
         a.host_object(target)
             .unwrap()
-            .jet_ai
+            .aircraft.jet_ai
             .untargetable_expire_frame,
         55
     );
@@ -62,7 +62,7 @@ fn aim_enter_admits_receiving_jet_before_turret_target_and_peer_is_independent()
     assert_eq!(
         b.host_object(peer_target)
             .unwrap()
-            .jet_ai
+            .aircraft.jet_ai
             .untargetable_expire_frame,
         145
     );
@@ -70,7 +70,7 @@ fn aim_enter_admits_receiving_jet_before_turret_target_and_peer_is_independent()
     assert_eq!(
         a.host_object(target)
             .unwrap()
-            .jet_ai
+            .aircraft.jet_ai
             .untargetable_expire_frame,
         55
     );
@@ -85,14 +85,14 @@ fn aim_enter_admits_receiving_jet_before_turret_target_and_peer_is_independent()
 fn turret_aim_re_admits_targeter_before_observing_prevention() {
     let (mut world, source, target) = world(30);
     let actor = world.objects.get_mut(&source).unwrap();
-    actor.turret_ai.turret_enabled = true;
-    actor.turret_ai.turret_turn_rate_rad = 0.2;
+    actor.turrets.turret_ai.turret_enabled = true;
+    actor.turrets.turret_ai.turret_turn_rate_rad = 0.2;
     world.set_turret_target_object(source, Some(target), false);
     assert!(
         world
             .host_object(target)
             .unwrap()
-            .jet_ai
+            .aircraft.jet_ai
             .targeted_by
             .is_empty()
     );
@@ -103,14 +103,14 @@ fn turret_aim_re_admits_targeter_before_observing_prevention() {
         AttackAimResult::Continue
     );
     assert_eq!(
-        world.host_object(target).unwrap().jet_ai.targeted_by,
+        world.host_object(target).unwrap().aircraft.jet_ai.targeted_by,
         vec![source]
     );
     assert_eq!(
         world
             .host_object(target)
             .unwrap()
-            .jet_ai
+            .aircraft.jet_ai
             .untargetable_expire_frame,
         75
     );

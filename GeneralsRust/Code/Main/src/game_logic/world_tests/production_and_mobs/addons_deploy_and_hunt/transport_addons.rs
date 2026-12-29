@@ -17,23 +17,23 @@ fn overlord_propaganda_addon_heals_allies() {
     game_logic.attach_overlord_portable_occupant(overlord_id, portable);
     assert!(game_logic.host_object(portable).unwrap()
         .authors_behavior_module("PropagandaTowerBehavior"));
-    assert_eq!(game_logic.host_object(overlord_id).unwrap().passengers.overlord_portable_occupant, Some(portable));
+    assert_eq!(game_logic.host_object(overlord_id).unwrap().transit.passengers.overlord_portable_occupant, Some(portable));
 
     let ally_id = game_logic
         .create_object("TestTank", Team::China, Vec3::new(20.0, 0.0, 0.0))
         .expect("ally");
     {
         let a = game_logic.host_object_mut(ally_id).unwrap();
-        a.health.current = a.health.maximum * 0.5;
+        a.active_body_ledger.health.current = a.active_body_ledger.health.maximum * 0.5;
     }
-    let hp_before = game_logic.host_object(ally_id).unwrap().health.current;
+    let hp_before = game_logic.host_object(ally_id).unwrap().active_body_ledger.health.current;
     // Pulse residual for 1 second (30 frames @ 1/30); frame 60 is first scan.
-    game_logic.frame = 60;
+    game_logic.timing.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..30 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     }
-    let hp_after = game_logic.host_object(ally_id).unwrap().health.current;
+    let hp_after = game_logic.host_object(ally_id).unwrap().active_body_ledger.health.current;
     assert!(
         hp_after > hp_before + 0.01,
         "propaganda addon must heal ally (before={hp_before} after={hp_after})"
@@ -51,33 +51,33 @@ fn overlord_portable_addon_mirrors_host_body_damage() {
     let overlord_id = create_test_overlord(&mut game_logic, Vec3::ZERO, None);
     let mut turret = ThingTemplate::new("TestPortableGattling");
     turret.add_kind_of(KindOf::PortableStructure).set_health(1100.0);
-    game_logic.templates.insert(turret.name.clone(), turret);
+    game_logic.definitions.templates.insert(turret.name.clone(), turret);
     let occupant = game_logic.create_object("TestPortableGattling", Team::China, Vec3::ZERO)
         .expect("portable gun");
     game_logic.attach_overlord_portable_occupant(overlord_id, occupant);
 
     let occupant_id = {
         let o = game_logic.host_object(overlord_id).unwrap();
-        o.passengers.overlord_portable_occupant
+        o.transit.passengers.overlord_portable_occupant
             .expect("portable occupant spawned")
     };
     {
         let addon = game_logic.host_object(occupant_id).unwrap();
         assert!(addon.is_kind_of(KindOf::PortableStructure));
-        assert_eq!(addon.body_damage_state, BodyDamageType::Pristine);
-        assert_eq!(addon.contained_by, Some(overlord_id));
+        assert_eq!(addon.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
+        assert_eq!(addon.transit.contained_by, Some(overlord_id));
     }
 
     {
         let o = game_logic.host_object_mut(overlord_id).unwrap();
-        o.internal_change_health(o.health.maximum * 0.5 - o.health.current);
-        assert_eq!(o.body_damage_state, BodyDamageType::Damaged);
+        o.internal_change_health(o.active_body_ledger.health.maximum * 0.5 - o.active_body_ledger.health.current);
+        assert_eq!(o.active_body_ledger.body_damage_state, BodyDamageType::Damaged);
     }
     game_logic.mirror_overlord_addon_damage_to_occupant(overlord_id);
     {
         let addon = game_logic.host_object(occupant_id).unwrap();
         assert_eq!(
-            addon.body_damage_state,
+            addon.active_body_ledger.body_damage_state,
             BodyDamageType::Damaged,
             "gattling addon must go yellow with the hull"
         );
@@ -85,14 +85,14 @@ fn overlord_portable_addon_mirrors_host_body_damage() {
 
     {
         let o = game_logic.host_object_mut(overlord_id).unwrap();
-        o.internal_change_health(o.health.maximum * 0.2 - o.health.current);
-        assert_eq!(o.body_damage_state, BodyDamageType::ReallyDamaged);
+        o.internal_change_health(o.active_body_ledger.health.maximum * 0.2 - o.active_body_ledger.health.current);
+        assert_eq!(o.active_body_ledger.body_damage_state, BodyDamageType::ReallyDamaged);
     }
     game_logic.mirror_overlord_addon_damage_to_occupant(overlord_id);
     {
         let addon = game_logic.host_object(occupant_id).unwrap();
         assert_eq!(
-            addon.body_damage_state,
+            addon.active_body_ledger.body_damage_state,
             BodyDamageType::ReallyDamaged,
             "gattling addon must go red with the hull"
         );
@@ -100,16 +100,16 @@ fn overlord_portable_addon_mirrors_host_body_damage() {
 
     {
         let o = game_logic.host_object_mut(overlord_id).unwrap();
-        o.internal_change_health(-o.health.current);
+        o.internal_change_health(-o.active_body_ledger.health.current);
         o.status.destroyed = true;
         o.refresh_model_condition_bits();
-        assert_eq!(o.body_damage_state, BodyDamageType::Rubble);
+        assert_eq!(o.active_body_ledger.body_damage_state, BodyDamageType::Rubble);
     }
     game_logic.mirror_overlord_addon_damage_to_occupant(overlord_id);
     {
         let addon = game_logic.host_object(occupant_id).unwrap();
         assert_eq!(
-            addon.body_damage_state,
+            addon.active_body_ledger.body_damage_state,
             BodyDamageType::ReallyDamaged,
             "portable addon must not be set to rubble by the host state change"
         );
@@ -156,16 +156,16 @@ fn emperor_innate_propaganda_and_helix_transport() {
     let ally_id = spawn(&mut game_logic, "TestAllyTank", Vec3::new(10.0, 0.0, 0.0));
     {
         let a = game_logic.host_object_mut(ally_id).unwrap();
-        a.health.current = a.health.maximum * 0.5;
+        a.active_body_ledger.health.current = a.active_body_ledger.health.maximum * 0.5;
     }
-    let hp_before = game_logic.host_object(ally_id).unwrap().health.current;
+    let hp_before = game_logic.host_object(ally_id).unwrap().active_body_ledger.health.current;
     // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim.
-    game_logic.frame = 60;
+    game_logic.timing.frame = 60;
     game_logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..30 {
         game_logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     }
-    let hp_after = game_logic.host_object(ally_id).unwrap().health.current;
+    let hp_after = game_logic.host_object(ally_id).unwrap().active_body_ledger.health.current;
     assert!(
         hp_after > hp_before + 0.01,
         "emperor innate propaganda must heal (before={hp_before} after={hp_after})"
@@ -180,21 +180,21 @@ fn emperor_innate_propaganda_and_helix_transport() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(300.0);
-    helix_tpl.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
-    helix_tpl.contain_module.is_helix_contain = true;
-    helix_tpl.contain_module.slots = Some(HELIX_TRANSPORT_SLOTS);
+    helix_tpl.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
+    helix_tpl.transport.contain_module.is_helix_contain = true;
+    helix_tpl.transport.contain_module.slots = Some(HELIX_TRANSPORT_SLOTS);
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaVehicleHelix".to_string(), helix_tpl);
     let helix_id = game_logic
         .create_object("ChinaVehicleHelix", Team::China, Vec3::new(100.0, 0.0, 0.0))
         .expect("helix");
     {
         let h = game_logic.host_object(helix_id).unwrap();
-        assert!(h.passengers.is_helix_transport);
+        assert!(h.transit.passengers.is_helix_transport);
         assert_eq!(h.transport_capacity(), HELIX_TRANSPORT_SLOTS);
         assert!(
-            !h.passengers.passengers_allowed_to_fire,
+            !h.transit.passengers.passengers_allowed_to_fire,
             "stock Helix fire is gated on Battle Bunker"
         );
     }
@@ -211,8 +211,8 @@ fn battle_bus_capacity_and_flags_installed() {
         bus.transport_capacity(),
         crate::game_logic::host_battle_bus::BATTLE_BUS_TRANSPORT_SLOTS
     );
-    assert!(bus.passengers.passengers_allowed_to_fire);
-    assert!(bus.passengers.armed_riders_upgrade_weapon_set);
+    assert!(bus.transit.passengers.passengers_allowed_to_fire);
+    assert!(bus.transit.passengers.armed_riders_upgrade_weapon_set);
     assert!(!bus.test_weapon_condition(3));
 }
 
@@ -244,7 +244,7 @@ fn battle_bus_enter_sets_docked_and_upgrades_weapon_set() {
                 ..Default::default()
             },
         );
-        unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        unit.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
     game_logic.queue_command(GameCommand {
@@ -268,13 +268,13 @@ fn battle_bus_enter_sets_docked_and_upgrades_weapon_set() {
         "armed riders must upgrade weapon set"
     );
     assert!(
-        bus.weapon.is_some(),
+        bus.armament.weapon.is_some(),
         "PLAYER_UPGRADE residual binds passenger dummy weapon"
     );
 
     let infantry = game_logic.host_object(infantry_id).expect("infantry after");
     assert_eq!(infantry.ai_state(), AIState::Docked);
-    assert_eq!(infantry.contained_by, Some(bus_id));
+    assert_eq!(infantry.transit.contained_by, Some(bus_id));
     assert_eq!(game_logic.battle_bus_loads(), 1);
     assert_eq!(
         game_logic.transport_loads(),
@@ -300,7 +300,7 @@ fn battle_bus_load_two_unload_both_free() {
 
     for unit_id in [unit_a, unit_b] {
         {
-            let ai_entry_frame = game_logic.frame;
+            let ai_entry_frame = game_logic.timing.frame;
             let unit = game_logic.host_object_mut(unit_id).expect("unit mut");
             crate::fixture_content::arm_with_stats(
                 unit,
@@ -311,8 +311,8 @@ fn battle_bus_load_two_unload_both_free() {
                     ..Default::default()
                 },
             );
-            unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
-            unit.target = Some(bus_id);
+            unit.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
+            unit.targeting.target = Some(bus_id);
             unit.set_ai_state(
                 AIState::Entering,
                 ai_entry_frame,
@@ -336,7 +336,7 @@ fn battle_bus_load_two_unload_both_free() {
     for unit_id in [unit_a, unit_b] {
         let unit = game_logic.host_object(unit_id).expect("loaded unit");
         assert_eq!(unit.ai_state(), AIState::Docked);
-        assert_eq!(unit.contained_by, Some(bus_id));
+        assert_eq!(unit.transit.contained_by, Some(bus_id));
         assert!(!unit.can_move());
     }
 
@@ -360,14 +360,14 @@ fn battle_bus_load_two_unload_both_free() {
     // Locomotor the short walk then completes and the rider returns to Idle.
     let mut walked: Vec<ObjectId> = Vec::new();
     for _ in 0..60 {
-        game_logic.frame += 1;
+        game_logic.timing.frame += 1;
         game_logic.update_movement_for_test(&[bus_id, unit_a, unit_b], 1.0 / 30.0);
         game_logic
             .update_ai(&[bus_id, unit_a, unit_b], 1.0 / 30.0)
             .expect("receiving AI operation succeeds");
         for rider in [unit_a, unit_b] {
             let unit = game_logic.host_object(rider).expect("rider");
-            if unit.contained_by.is_none()
+            if unit.transit.contained_by.is_none()
                 && unit.ai_state() == AIState::Moving
                 && !walked.contains(&rider)
             {
@@ -426,7 +426,7 @@ fn battle_bus_passenger_fire_damages_nearby_enemy() {
         .expect("enemy");
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (unit, fixture_partition_unit) = game_logic
             .host_object_and_partition_mut(infantry_id)
             .unwrap();
@@ -441,8 +441,8 @@ fn battle_bus_passenger_fire_damages_nearby_enemy() {
                 ..Default::default()
             },
         );
-        unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
-        unit.target = Some(bus_id);
+        unit.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        unit.targeting.target = Some(bus_id);
         unit.set_contained_by_with_partition_owner(Some(bus_id), true, fixture_partition_unit);
         unit.set_ai_state(
             AIState::Docked,
@@ -465,14 +465,14 @@ fn battle_bus_passenger_fire_damages_nearby_enemy() {
     game_logic
         .host_object_mut(infantry_id)
         .unwrap()
-        .weapon
+        .armament.weapon
         .as_mut()
         .unwrap()
         .next_fire_frame = 0;
 
     let enemy_hp_before = game_logic
         .host_object(enemy_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
 
     let _ = game_logic.update_combat(&[infantry_id, bus_id, enemy_id], 1.0 / 30.0);
@@ -480,7 +480,7 @@ fn battle_bus_passenger_fire_damages_nearby_enemy() {
 
     let enemy_hp_after = game_logic
         .host_object(enemy_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         enemy_hp_after < enemy_hp_before,
@@ -488,12 +488,12 @@ fn battle_bus_passenger_fire_damages_nearby_enemy() {
     );
     let rider = game_logic.host_object(infantry_id).unwrap();
     assert_eq!(
-        rider.contained_by,
+        rider.transit.contained_by,
         Some(bus_id),
         "firing must not eject Battle Bus passenger"
     );
     assert_eq!(
-        game_logic.host_object(infantry_id).unwrap().contained_by,
+        game_logic.host_object(infantry_id).unwrap().transit.contained_by,
         Some(bus_id)
     );
 }
@@ -517,9 +517,9 @@ fn battle_bus_capacity_full_rejects_enter() {
             )
             .expect("infantry");
         {
-            let ai_entry_frame = game_logic.frame;
+            let ai_entry_frame = game_logic.timing.frame;
             let unit = game_logic.host_object_mut(id).unwrap();
-            unit.target = Some(bus_id);
+            unit.targeting.target = Some(bus_id);
             unit.set_ai_state(
                 AIState::Entering,
                 ai_entry_frame,
@@ -604,14 +604,14 @@ fn battle_bus_undead_body_first_life_converts_to_second_life() {
     let mut game_logic = GameLogic::new();
     game_logic.add_player(Player::new(1, Team::GLA, "Bus owner", true));
     ensure_test_battle_bus_template(&mut game_logic);
-    game_logic.templates.get_mut("GLAVehicleBattleBus").unwrap().energy_production = Some(20);
+    game_logic.definitions.templates.get_mut("GLAVehicleBattleBus").unwrap().power_plant.energy_production = Some(20);
     let bus_id = create_test_battle_bus(&mut game_logic, Vec3::new(0.0, 0.0, 0.0));
     assert_eq!(game_logic.get_player(1).unwrap().power_produced, 20);
     {
         let bus = game_logic.host_object_mut(bus_id).unwrap();
-        bus.health.maximum = 400.0;
-        bus.health.current = 50.0;
-        bus.template_mut().armor = 0.0;
+        bus.active_body_ledger.health.maximum = 400.0;
+        bus.active_body_ledger.health.current = 50.0;
+        bus.template_mut().body.armor = 0.0;
     }
     // Lethal explosion should intercept → second life 650 HP full.
     // BattleBusSlowDeathBehavior.cpp:119 arms the driving match frame + 10.
@@ -633,22 +633,22 @@ fn battle_bus_undead_body_first_life_converts_to_second_life() {
     let bus = game_logic.host_object(bus_id).unwrap();
     assert!(bus.is_alive());
     assert!(
-        (bus.health.maximum - 650.0).abs() < 0.1,
+        (bus.active_body_ledger.health.maximum - 650.0).abs() < 0.1,
         "second life max {}",
-        bus.health.maximum
+        bus.active_body_ledger.health.maximum
     );
-    assert!((bus.health.current - 650.0).abs() < 0.1);
-    assert!(bus.upgrades.armor_set_second_life);
-    let body = bus.damage.battle_bus_body.as_ref().expect("body");
+    assert!((bus.active_body_ledger.health.current - 650.0).abs() < 0.1);
+    assert!(bus.armament.upgrades.armor_set_second_life);
+    let body = bus.condition.damage.battle_bus_body.as_ref().expect("body");
     assert!(body.is_second_life);
     // Tick drains pending passenger damage + progresses air time / land.
     for f in 1..40 {
-        game_logic.frame = f;
+        game_logic.timing.frame = f;
         game_logic.tick_battle_bus_slow_deaths_with_effects(&mut Default::default())
             .expect("battle bus slow death tick");
     }
     let bus = game_logic.host_object(bus_id).unwrap();
-    let body = bus.damage.battle_bus_body.as_ref().unwrap();
+    let body = bus.condition.damage.battle_bus_body.as_ref().unwrap();
     assert!(
         body.landed_hulk,
         "first death should land after ground check"
@@ -672,23 +672,23 @@ fn battle_bus_undead_damages_passengers_and_empty_hulk_destroys() {
         .expect("rider");
     {
         let bus = game_logic.host_object_mut(bus_id).unwrap();
-        bus.health.maximum = 400.0;
-        bus.health.current = 40.0;
-        bus.template_mut().armor = 0.0;
+        bus.active_body_ledger.health.maximum = 400.0;
+        bus.active_body_ledger.health.current = 40.0;
+        bus.template_mut().body.armor = 0.0;
     }
     {
         let r = game_logic.host_object_mut(rider_id).unwrap();
-        r.health.maximum = 100.0;
-        r.health.current = 100.0;
+        r.active_body_ledger.health.maximum = 100.0;
+        r.active_body_ledger.health.current = 100.0;
     }
     // Force dock.
     if let Some(bus) = game_logic.host_object_mut(bus_id) {
-        if !bus.occupants.contains(&rider_id) {
-            bus.occupants.push(rider_id);
+        if !bus.transit.occupants.contains(&rider_id) {
+            bus.transit.occupants.push(rider_id);
         }
     }
     if let Some(r) = game_logic.host_object_mut(rider_id) {
-        r.contained_by = Some(bus_id);
+        r.transit.contained_by = Some(bus_id);
     }
     // BattleBusSlowDeathBehavior.cpp:119 arms the driving match frame + 10.
     let damage_type = crate::game_logic::combat::DamageType::Explosive;
@@ -706,12 +706,12 @@ fn battle_bus_undead_damages_passengers_and_empty_hulk_destroys() {
         .expect("receiving BattleBus damage result")
         .destroyed();
     // First tick applies 50% passenger damage.
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     game_logic.tick_battle_bus_slow_deaths_with_effects(&mut Default::default())
         .expect("battle bus slow death tick");
     let rider_hp = game_logic
         .host_object(rider_id)
-        .map(|r| r.health.current)
+        .map(|r| r.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         (rider_hp - 50.0).abs() < 0.5,
@@ -719,21 +719,21 @@ fn battle_bus_undead_damages_passengers_and_empty_hulk_destroys() {
     );
     // Unload rider so empty hulk can fire.
     if let Some(bus) = game_logic.host_object_mut(bus_id) {
-        bus.occupants.clear();
+        bus.transit.occupants.clear();
     }
     if let Some((r, fixture_partition_r)) = game_logic.host_object_and_partition_mut(rider_id) {
         r.set_contained_by_with_partition_owner(None, true, fixture_partition_r);
     }
     // Advance past ground check + land + empty delay.
     for f in 2..90 {
-        game_logic.frame = f;
+        game_logic.timing.frame = f;
         game_logic.tick_battle_bus_slow_deaths_with_effects(&mut Default::default())
             .expect("battle bus slow death tick");
     }
     let bus = game_logic
         .host_object(bus_id)
         .expect("body death precedes physical removal");
-    assert_eq!(bus.health.current, 0.0);
+    assert_eq!(bus.active_body_ledger.health.current, 0.0);
     assert!(
         bus.status.on_die_started,
         "empty-hulk penalty must enter onDie"
@@ -743,7 +743,7 @@ fn battle_bus_undead_damages_passengers_and_empty_hulk_destroys() {
         15,
         "CPP DEATH_EXTRA_4 selects the real death module"
     );
-    assert!(bus.damage.battle_bus_body.as_ref().unwrap().is_real_death);
+    assert!(bus.condition.damage.battle_bus_body.as_ref().unwrap().is_real_death);
 }
 
 #[test]
@@ -752,9 +752,9 @@ fn battle_bus_unresistable_bypasses_undead_body() {
     let bus_id = create_test_battle_bus(&mut game_logic, Vec3::ZERO);
     {
         let bus = game_logic.host_object_mut(bus_id).unwrap();
-        bus.health.maximum = 400.0;
-        bus.health.current = 50.0;
-        bus.template_mut().armor = 0.0;
+        bus.active_body_ledger.health.maximum = 400.0;
+        bus.active_body_ledger.health.current = 50.0;
+        bus.template_mut().body.armor = 0.0;
     }
     let killed = {
         let (bus, health_events) = game_logic

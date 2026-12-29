@@ -2,11 +2,11 @@
 use super::*;
 impl GameLogic {
     pub(crate) fn admit_camera_reset_motion(&mut self, last: CameraResetRequest) {
-        self.script_view.pending_camera_rotate = None;
-        self.script_view.pending_camera_zoom_reset = true;
-        self.script_view.pending_camera_zoom_reset_duration = last.duration_seconds.max(0.0);
-        self.script_view.pending_camera_zoom_reset_ease_in = last.ease_in_seconds.max(0.0);
-        self.script_view.pending_camera_zoom_reset_ease_out = last.ease_out_seconds.max(0.0);
+        self.mission.script_view.pending_camera_rotate = None;
+        self.mission.script_view.pending_camera_zoom_reset = true;
+        self.mission.script_view.pending_camera_zoom_reset_duration = last.duration_seconds.max(0.0);
+        self.mission.script_view.pending_camera_zoom_reset_ease_in = last.ease_in_seconds.max(0.0);
+        self.mission.script_view.pending_camera_zoom_reset_ease_out = last.ease_out_seconds.max(0.0);
         self.start_camera_move_to_oriented(
             CameraMoveToRequest {
                 position: last.position,
@@ -17,17 +17,17 @@ impl GameLogic {
             },
             false,
         );
-        self.session_view.scripted.motion.angles[2] = 0.;
-        self.session_view.camera.camera_yaw_radians = self.session_view.scripted.motion.angles[0];
+        self.view.session_view.scripted.motion.angles[2] = 0.;
+        self.view.session_view.camera.camera_yaw_radians = self.view.session_view.scripted.motion.angles[0];
         if let Some(zoom) = self.owned_script_camera_max_zoom_at(last.position) {
-            self.session_view.camera.install_zoom(
+            self.view.session_view.camera.install_zoom(
                 zoom,
                 last.duration_seconds,
                 last.ease_in_seconds,
                 last.ease_out_seconds,
             );
         }
-        self.session_view.camera.install_pitch(
+        self.view.session_view.camera.install_pitch(
             1.,
             last.duration_seconds,
             last.ease_in_seconds,
@@ -38,7 +38,7 @@ impl GameLogic {
         &self,
         target: Vec3,
     ) -> Option<f32> {
-        let owner = self.world_services.terrain();
+        let owner = self.services.world_services.terrain();
         let terrain = match owner.read() {
             Ok(terrain) => terrain,
             Err(_) => {
@@ -51,7 +51,7 @@ impl GameLogic {
         })?;
         let max_height = self.receiving_camera_max_hag();
         Some(
-            self.session_view
+            self.view.session_view
                 .camera
                 .native_camera
                 .default_zoom(height, max_height),

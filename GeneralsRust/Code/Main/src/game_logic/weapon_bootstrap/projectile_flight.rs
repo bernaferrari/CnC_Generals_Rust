@@ -122,7 +122,7 @@ pub fn apply_garrison_hit_kill(
         if !plan.admits(occupant) {
             continue;
         }
-        occupant.internal_change_health(-occupant.health.current);
+        occupant.internal_change_health(-occupant.active_body_ledger.health.current);
         occupant.status.destroyed = true;
         occupant.status.effectively_dead = true;
         killed.push(occupant_id);

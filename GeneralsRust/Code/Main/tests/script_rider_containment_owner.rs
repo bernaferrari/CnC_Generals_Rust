@@ -103,7 +103,7 @@ fn make_world(path: &std::path::Path, contain_kind: &str) -> (GameLogic, ObjectI
                 .unwrap()
                 .thing()
                 .template
-                .grant_upgrade_creates
+                .upgrades.grant_upgrade_creates
                 .is_empty(),
             "authored GrantUpgradeCreate was admitted"
         );
@@ -113,7 +113,7 @@ fn make_world(path: &std::path::Path, contain_kind: &str) -> (GameLogic, ObjectI
                 .unwrap()
                 .thing()
                 .template
-                .grant_upgrade_creates[0]
+                .upgrades.grant_upgrade_creates[0]
                 .exempt_under_construction,
             "onCreate grant is eligible"
         );
@@ -127,9 +127,9 @@ fn make_world(path: &std::path::Path, contain_kind: &str) -> (GameLogic, ObjectI
         let rider = world
             .host_object(bike)
             .unwrap()
-            .passengers.overlord_portable_occupant
+            .transit.passengers.overlord_portable_occupant
             .expect("GrantUpgradeCreate admitted the real portable add-on");
-        assert_eq!(world.host_object(rider).unwrap().contained_by, Some(bike));
+        assert_eq!(world.host_object(rider).unwrap().transit.contained_by, Some(bike));
         return (world, bike, rider);
     }
     let rider = if contain_kind == "helix" {
@@ -155,21 +155,21 @@ fn make_world(path: &std::path::Path, contain_kind: &str) -> (GameLogic, ObjectI
     };
     if contain_kind == "helix" {
         assert_eq!(
-            world.host_object(bike).unwrap().passengers.overlord_portable_occupant,
+            world.host_object(bike).unwrap().transit.passengers.overlord_portable_occupant,
             Some(rider)
         );
-        assert_eq!(world.host_object(rider).unwrap().contained_by, Some(bike));
+        assert_eq!(world.host_object(rider).unwrap().transit.contained_by, Some(bike));
         return (world, bike, rider);
     }
     assert!(world.can_unit_enter_normal_target(rider, bike));
     assert!(world.unit_command_order_enter(rider, bike));
     for _ in 0..20 {
         world.update_with_dt(1.0 / 30.0);
-        if world.host_object(rider).unwrap().contained_by == Some(bike) {
+        if world.host_object(rider).unwrap().transit.contained_by == Some(bike) {
             break;
         }
     }
-    assert_eq!(world.host_object(rider).unwrap().contained_by, Some(bike));
+    assert_eq!(world.host_object(rider).unwrap().transit.contained_by, Some(bike));
     (world, bike, rider)
 }
 
@@ -208,9 +208,9 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
     helix
         .host_object_mut(helix_id)
         .unwrap()
-        .occupants
+        .transit.occupants
         .insert(0, helix_passenger);
-    helix.host_object_mut(helix_passenger).unwrap().contained_by = Some(helix_id);
+    helix.host_object_mut(helix_passenger).unwrap().transit.contained_by = Some(helix_id);
     run_toggle(&mut helix, ScriptActionType::PlayerDisableFactories);
     assert!(
         helix
@@ -245,7 +245,7 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
         restored_helix
             .host_object(helix_id)
             .unwrap()
-            .passengers.overlord_portable_occupant,
+            .transit.passengers.overlord_portable_occupant,
         Some(helix_rider)
     );
     run_toggle(
@@ -270,7 +270,7 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
     helix
         .host_object_mut(helix_id)
         .unwrap()
-        .passengers.overlord_portable_occupant = None;
+        .transit.passengers.overlord_portable_occupant = None;
     run_toggle(&mut helix, ScriptActionType::PlayerDisableFactories);
     assert!(
         !helix
@@ -310,7 +310,7 @@ fn script_toggle_affects_rider_change_rider_not_transport_passenger() {
         restored_overlord
             .host_object(overlord_id)
             .unwrap()
-            .passengers.overlord_portable_occupant,
+            .transit.passengers.overlord_portable_occupant,
         Some(overlord_rider)
     );
     assert!(

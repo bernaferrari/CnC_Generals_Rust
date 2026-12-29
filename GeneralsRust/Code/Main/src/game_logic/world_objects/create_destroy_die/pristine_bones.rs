@@ -15,13 +15,13 @@ fn query_pristine_local_bones(
     condition_clear: u128,
     condition_set: u128,
 ) -> Result<Vec<glam::Mat4>, String> {
-    if !parent.visuals.has_drawable {
+    if !parent.display.visuals.has_drawable {
         return Ok(Vec::new());
     }
     let assets = assets.ok_or("receiving pristine asset service unavailable")?;
     let name = crate::presentation_frame::current_object_visual_template(parent);
     let drawings = world
-        .templates
+        .definitions.templates
         .get(&name)
         .and_then(|template| template.receiving_draw_models_ref())
         .or_else(|| {
@@ -42,7 +42,7 @@ fn query_pristine_local_bones(
         .and_then(|id| world.host_object(*id))
         .is_some_and(|object| object.status.detected);
     let hide = parent
-        .building_data
+        .work.building_data
         .as_ref()
         .is_some_and(|building| building.hide_garrisoned_state)
         && !first_detected
@@ -51,9 +51,9 @@ fn query_pristine_local_bones(
         .host_authoritative_occupant_count(parent.id)
         .unwrap_or_else(|| {
             parent
-                .building_data
+                .work.building_data
                 .as_ref()
-                .map_or(parent.occupants.len(), |building| {
+                .map_or(parent.transit.occupants.len(), |building| {
                     building.garrisoned_units.len()
                 })
                 .min(u16::MAX as usize) as u16
@@ -67,7 +67,7 @@ fn query_pristine_local_bones(
     );
     let facts = crate::presentation_frame::object_native_draw_observation(
         parent,
-        world.frame,
+        world.timing.frame,
         weather,
         hide,
         occupancy,
@@ -75,7 +75,7 @@ fn query_pristine_local_bones(
     let source = crate::assets::pristine_bones::PristineBoneSource {
         drawings,
         condition_bits: (facts.condition_bits & !condition_clear) | condition_set,
-        mesh_scale: parent.appearance.drawable_instance_scale,
+        mesh_scale: parent.display.appearance.drawable_instance_scale,
     };
     assets.pristine_bones_for_draws(&source, prefix, start, limit)
 }
@@ -167,7 +167,7 @@ impl GameLogic {
         ) {
             Ok(poses) => Some(poses.into_iter().map(|(position, _)| position).collect()),
             Err(error) => {
-                log::debug!("{}: pristine bone {prefix}: {error}", parent.template_name);
+                log::debug!("{}: pristine bone {prefix}: {error}", parent.identity.template_name);
                 None
             }
         }

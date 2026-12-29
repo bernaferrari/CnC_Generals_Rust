@@ -137,9 +137,9 @@ impl PlayerInterface for Player {
             if let Some(data) = game_engine::common::ini::get_global_data() {
                 let guard = data.read();
                 (
-                    guard.low_energy_penalty_modifier,
-                    guard.min_low_energy_production_speed,
-                    guard.max_low_energy_production_speed,
+                    guard.economy.low_energy_penalty_modifier,
+                    guard.economy.min_low_energy_production_speed,
+                    guard.economy.max_low_energy_production_speed,
                 )
             } else {
                 (0.5_f32, 0.5_f32, 1.0_f32)

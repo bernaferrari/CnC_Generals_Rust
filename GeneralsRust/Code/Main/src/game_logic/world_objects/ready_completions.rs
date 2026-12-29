@@ -10,9 +10,9 @@ pub(in crate::game_logic) fn allocate_live_object_id(
 impl GameLogic {
     pub(in super::super) fn allocate_object_id(&mut self) -> ObjectId {
         allocate_live_object_id(
-            &mut self.object_ids,
+            &mut self.roster.object_ids,
             self.objects.read(),
-            &self.combat_system,
+            &self.weapons.combat_system,
         )
     }
 }

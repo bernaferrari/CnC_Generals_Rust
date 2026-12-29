@@ -615,14 +615,14 @@ impl TerrainVisualImpl {
         mut read: impl FnMut(&str) -> Option<Vec<u8>>,
     ) -> &[ProjectedUnitShadow] {
         let (Some(device), Some(queue), Some(camera_layout)) = (
-            self.device.as_ref(),
-            self.queue.as_ref(),
-            self.terrain_camera_bind_group_layout.as_ref(),
+            self.gpu.device.as_ref(),
+            self.gpu.queue.as_ref(),
+            self.gpu.terrain_camera_bind_group_layout.as_ref(),
         ) else {
             return &[];
         };
         if inputs.is_empty() {
-            if let Some(gpu) = self.projected_shadow_gpu.as_mut() {
+            if let Some(gpu) = self.overlays.projected_shadow_gpu.as_mut() {
                 gpu.footprints.walkers.clear();
                 gpu.pending_inputs = None;
                 if !gpu.inputs.is_empty() {
@@ -635,9 +635,9 @@ impl TerrainVisualImpl {
             return &[];
         }
         let gpu = self
-            .projected_shadow_gpu
+            .overlays.projected_shadow_gpu
             .get_or_insert_with(|| ProjectedShadowGpu::new(device, camera_layout,
-                self.ground_memory_gpu.layout.as_deref().expect("terrain pipeline initializes ground layout")));
+                self.overlays.ground_memory_gpu.layout.as_deref().expect("terrain pipeline initializes ground layout")));
         inputs.retain_mut(|shadow| {
             if shadow.texture_name.is_empty() {
                 return false;
@@ -659,8 +659,8 @@ impl TerrainVisualImpl {
     }
 
     fn request_projected_tree_decal_texture(&mut self) {
-        self.tree_decal_texture_requested = self
-            .projected_shadow_gpu
+        self.vegetation.tree_decal_texture_requested = self
+            .overlays.projected_shadow_gpu
             .as_ref()
             .is_none_or(|gpu| !gpu.tree_decals.ready);
     }
@@ -671,20 +671,20 @@ impl TerrainVisualImpl {
         &mut self,
         mut read: impl FnMut(&str) -> Option<Vec<u8>>,
     ) {
-        if !std::mem::take(&mut self.tree_decal_texture_requested) {
+        if !std::mem::take(&mut self.vegetation.tree_decal_texture_requested) {
             return;
         }
         let (Some(device), Some(queue), Some(camera_layout)) = (
-            self.device.as_ref(),
-            self.queue.as_ref(),
-            self.terrain_camera_bind_group_layout.as_ref(),
+            self.gpu.device.as_ref(),
+            self.gpu.queue.as_ref(),
+            self.gpu.terrain_camera_bind_group_layout.as_ref(),
         ) else {
             return;
         };
         let gpu = self
-            .projected_shadow_gpu
+            .overlays.projected_shadow_gpu
             .get_or_insert_with(|| ProjectedShadowGpu::new(device, camera_layout,
-                self.ground_memory_gpu.layout.as_deref().expect("terrain pipeline initializes ground layout")));
+                self.overlays.ground_memory_gpu.layout.as_deref().expect("terrain pipeline initializes ground layout")));
         gpu.admit_texture(device, queue, TREE_DECAL_TEXTURE, &mut read);
         gpu.tree_decals.ready = true;
     }
@@ -693,15 +693,15 @@ impl TerrainVisualImpl {
     /// cull, then queues the decal before any push, topple or sink changes.
     /// The receiver is already shrouded; queueDecal has no extra shroud test.
     pub fn observe_projected_tree_decals(&mut self, enabled: bool) {
-        let Some(decals) = self.projected_shadow_gpu.as_mut().map(|gpu| &mut gpu.tree_decals)
+        let Some(decals) = self.overlays.projected_shadow_gpu.as_mut().map(|gpu| &mut gpu.tree_decals)
         else {
             return;
         };
         // Interpolated displays reuse the last complete shadow geometry.
-        if enabled && !self.tree_buffer.stand.available() { return; }
+        if enabled && !self.vegetation.tree_buffer.stand.available() { return; }
         let active = enabled && decals.ready;
         if active {
-            let (source, revision) = self.tree_buffer.caster_stamp();
+            let (source, revision) = self.vegetation.tree_buffer.caster_stamp();
             if let Some((previous, pose)) = &decals.observed
                 && std::sync::Arc::ptr_eq(previous, source)
                 && *pose == revision
@@ -716,7 +716,7 @@ impl TerrainVisualImpl {
         // Map makers stack trees on one spot. Their shadow falls there once.
         let mut shaded = HashSet::new();
         if active {
-            for caster in self.tree_buffer.posed_decal_casters() {
+            for caster in self.vegetation.tree_buffer.posed_decal_casters() {
                 let spot = (caster.0.position.truncate() / 6.).round().as_ivec2();
                 if !shaded.insert(spot) { continue; }
                 match decals.casters.get_mut(count) {
@@ -740,7 +740,7 @@ impl TerrainVisualImpl {
     }
 
     pub fn has_projected_unit_shadow_inputs(&self) -> bool {
-        self.projected_shadow_gpu
+        self.overlays.projected_shadow_gpu
             .as_ref()
             .is_some_and(|gpu| !gpu.pending_inputs.as_ref().unwrap_or(&gpu.inputs).is_empty())
     }
@@ -749,7 +749,7 @@ impl TerrainVisualImpl {
         &mut self,
         mut resolve: impl FnMut(&mut ProjectedUnitShadow, bool) -> Option<(Mat4, Vec2, Option<[Vec3; 4]>)>,
     ) {
-        if let Some(gpu) = self.projected_shadow_gpu.as_mut() {
+        if let Some(gpu) = self.overlays.projected_shadow_gpu.as_mut() {
             let pending = gpu.pending_inputs.is_some();
             let inputs = gpu.pending_inputs.as_mut().unwrap_or(&mut gpu.inputs);
             let mut changed = false;
@@ -785,7 +785,7 @@ impl TerrainVisualImpl {
     }
 
     fn invalidate_projected_unit_shadow_meshes(&mut self) {
-        if let Some(gpu) = self.projected_shadow_gpu.as_mut() {
+        if let Some(gpu) = self.overlays.projected_shadow_gpu.as_mut() {
             gpu.geometry_draw_window = None;
             gpu.mesh_cache.invalidate();
             gpu.tree_decals.geometry_draw_window = None;
@@ -797,10 +797,10 @@ impl TerrainVisualImpl {
     /// Return the total bytes queued for geometry and poses.
     fn update_projected_unit_shadow_meshes(&mut self) -> usize {
         let (Some(gpu), Some(map), Some(device), Some(queue)) = (
-            self.projected_shadow_gpu.as_mut(),
-            self.height_map.as_ref(),
-            self.device.as_ref(),
-            self.queue.as_ref(),
+            self.overlays.projected_shadow_gpu.as_mut(),
+            self.sources.height_map.as_ref(),
+            self.gpu.device.as_ref(),
+            self.gpu.queue.as_ref(),
         ) else {
             return 0;
         };
@@ -810,11 +810,11 @@ impl TerrainVisualImpl {
             gpu.inputs = inputs;
             gpu.geometry_draw_window = None;
         }
-        if gpu.footprints.advance(self.time) {
+        if gpu.footprints.advance(self.clock.time) {
             gpu.geometry_draw_window = None;
         }
         let draw_window = shadow_receiver_bounds(map);
-        let slope = Some(shadow_slope(self.sun_direction));
+        let slope = Some(shadow_slope(self.lighting.sun_direction));
         if gpu.geometry_draw_window == Some(draw_window) && gpu.sun_slope == slope {
             return 0;
         }
@@ -825,8 +825,8 @@ impl TerrainVisualImpl {
         gpu.batches.clear();
         let ground = TerrainReceiverHeight {
             map,
-            classes: &self.source_tile_classes,
-            surfaces: &self.source_surfaces,
+            classes: &self.sources.source_tile_classes,
+            surfaces: &self.sources.source_surfaces,
         };
         for shadow in &gpu.inputs {
             // Retained snapshots may hide a caster before the next full
@@ -868,7 +868,7 @@ impl TerrainVisualImpl {
                 let center = shadow.transform.w_axis;
                 let trail = gpu.footprints.walkers.entry(key).or_default();
                 trail.seen = true;
-                if let Some(mark) = trail.observe(Vec2::new(center.x, center.z), [joints[0], joints[1]], self.time)
+                if let Some(mark) = trail.observe(Vec2::new(center.x, center.z), [joints[0], joints[1]], self.clock.time)
                     && (mark.foot.y - map.get_height_at(mark.foot.x, mark.foot.z)).abs() < 2.24
                 {
                     gpu.footprints.deposit(mark);
@@ -950,16 +950,16 @@ impl TerrainVisualImpl {
 
     fn update_projected_tree_decal_mesh(&mut self) -> usize {
         let (Some(gpu), Some(map), Some(device), Some(queue)) = (
-            self.projected_shadow_gpu.as_mut(),
-            self.height_map.as_ref(),
-            self.device.as_ref(),
-            self.queue.as_ref(),
+            self.overlays.projected_shadow_gpu.as_mut(),
+            self.sources.height_map.as_ref(),
+            self.gpu.device.as_ref(),
+            self.gpu.queue.as_ref(),
         ) else {
             return 0;
         };
         let tree = &mut gpu.tree_decals;
         let window = shadow_receiver_bounds(map);
-        let slope = Some(shadow_slope(self.sun_direction));
+        let slope = Some(shadow_slope(self.lighting.sun_direction));
         if tree.geometry_draw_window == Some(window) && tree.sun_slope == slope {
             return 0;
         }
@@ -972,7 +972,7 @@ impl TerrainVisualImpl {
             tree.poses.rows.clear();
             return 0;
         }
-        let ground = TerrainReceiverHeight { map, classes: &self.source_tile_classes, surfaces: &self.source_surfaces };
+        let ground = TerrainReceiverHeight { map, classes: &self.sources.source_tile_classes, surfaces: &self.sources.source_surfaces };
         for &(caster, up) in &tree.casters {
             let mut projection = caster.projection();
             let mut profile = [0.; 4];
@@ -1035,15 +1035,15 @@ impl TerrainVisualImpl {
     }
 
     fn has_projected_tree_decals(&self) -> bool {
-        self.projected_shadow_gpu
+        self.overlays.projected_shadow_gpu
             .as_ref()
             .is_some_and(|gpu| !gpu.tree_decals.indices.is_empty())
     }
 
     fn record_projected_tree_decals(&self, pass: &mut RenderPass<'_>) {
         let (Some(gpu), Some(camera)) = (
-            self.projected_shadow_gpu.as_ref(),
-            self.terrain_camera_bind_group.as_ref(),
+            self.overlays.projected_shadow_gpu.as_ref(),
+            self.gpu.terrain_camera_bind_group.as_ref(),
         ) else {
             return;
         };
@@ -1071,8 +1071,8 @@ impl TerrainVisualImpl {
     /// C++ `DoShadows(false)`, after terrain and before opaque scene models.
     pub fn record_projected_unit_shadows(&self, pass: &mut RenderPass<'_>) {
         let (Some(gpu), Some(camera)) = (
-            self.projected_shadow_gpu.as_ref(),
-            self.terrain_camera_bind_group.as_ref(),
+            self.overlays.projected_shadow_gpu.as_ref(),
+            self.gpu.terrain_camera_bind_group.as_ref(),
         ) else {
             return;
         };

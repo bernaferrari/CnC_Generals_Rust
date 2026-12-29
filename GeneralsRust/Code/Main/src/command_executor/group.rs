@@ -25,7 +25,7 @@ impl<'a> CommandExecutor<'a> {
         use generals_sim::pathfinding::group::{
             DEFAULT_GROUP_PATH_REQUIRED_DISTANCE, DEFAULT_MIN_GROUP_PATH_DISTANCE,
         };
-        let data = self.game_logic.map_definitions.ai_definitions.data();
+        let data = self.game_logic.definitions.map_definitions.ai_definitions.data();
         let (min_d, req) = (data.min_distance_for_group, data.distance_requires_group);
         // C++ ctor default for DistanceRequiresGroup is 0.0; retail INI is 500.
         // Treat non-positive as unset so short-span groups still use closest-to-dest.
@@ -171,7 +171,7 @@ impl<'a> CommandExecutor<'a> {
                 .as_deref()
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned)
-                .or_else(|| self.game_logic.command_set_for_template(&object.template_name));
+                .or_else(|| self.game_logic.command_set_for_template(&object.identity.template_name));
             let Some(set_name) = set_name else {
                 continue;
             };
@@ -256,7 +256,7 @@ impl<'a> CommandExecutor<'a> {
                     .host_object_mut(id)
                     .filter(|o| !o.refuses_ai_orders())
                 {
-                    o.locomotor.group_speed_factor =
+                    o.motion.locomotor.group_speed_factor =
                         generals_sim::object::group_movement::evaluate_group_speed_factor(
                             false, 0.0, 0.0,
                         );
@@ -271,7 +271,7 @@ impl<'a> CommandExecutor<'a> {
                 .host_object_mut(id)
                 .filter(|o| !o.refuses_ai_orders())
             {
-                o.locomotor.group_speed_factor =
+                o.motion.locomotor.group_speed_factor =
                     generals_sim::object::group_movement::evaluate_group_speed_factor(
                         true,
                         gs,
@@ -300,7 +300,7 @@ impl<'a> CommandExecutor<'a> {
             {
                 continue;
             }
-            if o.contained_by.is_some() {
+            if o.transit.contained_by.is_some() {
                 continue;
             }
             let p = o.get_position();
@@ -351,13 +351,13 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             };
             if !o.is_alive()
-                || o.contained_by.is_some()
+                || o.transit.contained_by.is_some()
                 || o.status.disabled_held
                 || !Self::member_has_ai_update(o)
             {
                 continue;
             }
-            if o.is_kind_of(KindOf::Infantry) || o.object_type == ObjectType::Infantry {
+            if o.is_kind_of(KindOf::Infantry) || o.identity.object_type == ObjectType::Infantry {
                 num_infantry += 1;
             } else if o.is_kind_of(KindOf::Vehicle) && !o.is_kind_of(KindOf::Aircraft) {
                 num_vehicles += 1;
@@ -375,14 +375,14 @@ impl<'a> CommandExecutor<'a> {
             let Some(o) = self.game_logic.host_object(id) else {
                 continue;
             };
-            if !o.is_alive() || o.contained_by.is_some() || o.status.disabled_held {
+            if !o.is_alive() || o.transit.contained_by.is_some() || o.status.disabled_held {
                 continue;
             }
             if !Self::member_has_ai_update(o) {
                 continue;
             }
             let is_infantry =
-                o.is_kind_of(KindOf::Infantry) || o.object_type == ObjectType::Infantry;
+                o.is_kind_of(KindOf::Infantry) || o.identity.object_type == ObjectType::Infantry;
             let is_vehicle = o.is_kind_of(KindOf::Vehicle) && !o.is_kind_of(KindOf::Aircraft);
             if !is_infantry && !is_vehicle {
                 continue;
@@ -413,13 +413,13 @@ impl<'a> CommandExecutor<'a> {
         let fid0 = units
             .first()
             .and_then(|id| self.game_logic.host_object(*id))
-            .map(|o| o.navigation.formation_id)
+            .map(|o| o.motion.navigation.formation_id)
             .unwrap_or(0);
         if fid0 != 0
             && units.iter().all(|&id| {
                 self.game_logic
                     .host_object(id)
-                    .map(|o| o.navigation.formation_id == fid0)
+                    .map(|o| o.motion.navigation.formation_id == fid0)
                     .unwrap_or(false)
             })
         {
@@ -435,7 +435,7 @@ impl<'a> CommandExecutor<'a> {
                     continue;
                 };
                 if !o.is_alive()
-                    || o.contained_by.is_some()
+                    || o.transit.contained_by.is_some()
                     || o.status.disabled_held
                     || !Self::member_has_ai_update(o)
                     || o.is_kind_of(KindOf::Aircraft)
@@ -454,14 +454,14 @@ impl<'a> CommandExecutor<'a> {
                 let Some(o) = self.game_logic.host_object(id) else {
                     continue;
                 };
-                if !o.is_kind_of(KindOf::Infantry) && o.object_type != ObjectType::Infantry {
+                if !o.is_kind_of(KindOf::Infantry) && o.identity.object_type != ObjectType::Infantry {
                     continue;
                 }
-                if !o.is_alive() || o.contained_by.is_some() || !Self::member_has_ai_update(o) {
+                if !o.is_alive() || o.transit.contained_by.is_some() || !Self::member_has_ai_update(o) {
                     continue;
                 }
-                let surfaces = if o.locomotor.locomotor_surfaces != 0 {
-                    o.locomotor.locomotor_surfaces
+                let surfaces = if o.motion.locomotor.locomotor_surfaces != 0 {
+                    o.motion.locomotor.locomotor_surfaces
                 } else {
                     crate::game_logic::object::Object::default_locomotor_surfaces_for_template(
                         &o.thing().template,
@@ -501,7 +501,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
             // C++ sums AI members first. Held riders are skipped here and below.
-            if o.contained_by.is_some() || o.status.disabled_held || !Self::member_has_ai_update(o)
+            if o.transit.contained_by.is_some() || o.status.disabled_held || !Self::member_has_ai_update(o)
             {
                 continue;
             }
@@ -525,7 +525,7 @@ impl<'a> CommandExecutor<'a> {
                 let Some(o) = self.game_logic.host_object(id) else {
                     continue;
                 };
-                if !o.is_alive() || o.status.disabled_held || o.contained_by.is_some() {
+                if !o.is_alive() || o.status.disabled_held || o.transit.contained_by.is_some() {
                     continue;
                 }
                 let p = o.get_position();
@@ -665,7 +665,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             };
             total_count += 1;
-            last_formation_id = unit.navigation.formation_id;
+            last_formation_id = unit.motion.navigation.formation_id;
             if !unit.has_ai_update_interface() {
                 continue;
             }
@@ -675,7 +675,7 @@ impl<'a> CommandExecutor<'a> {
                 continue; // riders don't count toward the center or the id test
             }
             if counted == 0 {
-                first_counted_formation_id = unit.navigation.formation_id;
+                first_counted_formation_id = unit.motion.navigation.formation_id;
             }
             center += pos;
             counted += 1;

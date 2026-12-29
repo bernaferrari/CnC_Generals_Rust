@@ -63,7 +63,7 @@ fn gate_corner_distinguishes_a_rotated_near_miss_from_real_penetration() {
 fn street(layout: Street, appearance: &str) -> GameLogic {
     let mut world = GameLogic::new();
     world.override_world_size(800., 800.);
-    world.motion_rules = MotionRules::Enhanced;
+    world.rules.motion_rules = MotionRules::Enhanced;
     world.add_player(Player::new(0, Team::USA, "Drivers", true));
     let mut locomotors = game_engine::common::ini::ini_locomotor::LocomotorStore::new_owned();
     locomotors
@@ -239,7 +239,7 @@ fn drive<const N: usize>(
     let ids = start.map(|p| world.create_object("StreetVehicle", Team::USA, p).unwrap());
     if appearance == "FOUR_WHEELS" {
         let (driver, _) = world.host_object_and_partition_mut(ids[0]).unwrap();
-        let default = driver.locomotor.min_turn_speed;
+        let default = driver.motion.locomotor.min_turn_speed;
         assert_eq!(
             driver.wheeled_turn_speed_floor_for(MotionRules::Classic),
             99999.
@@ -248,11 +248,11 @@ fn drive<const N: usize>(
             driver.wheeled_turn_speed_floor_for(MotionRules::Enhanced),
             7.5
         );
-        driver.locomotor.min_turn_speed = 12.;
+        driver.motion.locomotor.min_turn_speed = 12.;
         for rules in [MotionRules::Classic, MotionRules::Enhanced] {
             assert_eq!(driver.wheeled_turn_speed_floor_for(rules), 12.);
         }
-        driver.locomotor.min_turn_speed = default;
+        driver.motion.locomotor.min_turn_speed = default;
     }
     for i in 0..N {
         if targets[i].x < start[i].x {
@@ -289,8 +289,8 @@ fn drive<const N: usize>(
             // which the next progress and steering decisions are measured.
             for id in ids {
                 assert_eq!(
-                    loaded.host_object(id).unwrap().blocking.standstill,
-                    world.host_object(id).unwrap().blocking.standstill,
+                    loaded.host_object(id).unwrap().motion.blocking.standstill,
+                    world.host_object(id).unwrap().motion.blocking.standstill,
                     "lost progress reference for {id:?} at frame {tick}"
                 );
             }
@@ -391,7 +391,7 @@ fn world_stress_synthetic_opposing_street_parked() {
                     .end
             };
             assert!((60.4..=60.5).contains(&step(&world).x));
-            world.motion_rules = MotionRules::Classic;
+            world.rules.motion_rules = MotionRules::Classic;
             assert_eq!(step(&world), end);
             let grid = &mut world.pathfinding_system.grid;
             grid.set_cell_type(grid.world_to_grid(start), PathfindCellType::Obstacle);
@@ -425,9 +425,9 @@ fn world_stress_synthetic_surface_braking() {
 fn brake_run(appearance: &str, material: generals_sim::material::Material, after_rain: bool) -> f32 {
     use crate::game_logic::ground_surface::GroundSurface;
     let mut world = street(Street::Open, appearance);
-    world.world_services.terrain().write().unwrap().height_map_mut()
+    world.services.world_services.terrain().write().unwrap().height_map_mut()
         .admit(81, 81, 0, vec![0; 81 * 81]).unwrap();
-    world.environment.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
+    world.battle.environment.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
     if after_rain {
         world.set_weather_visible(false);
         world.set_weather_state("rain", 1., 0., 0.);
@@ -435,7 +435,7 @@ fn brake_run(appearance: &str, material: generals_sim::material::Material, after
             world.update_with_dt(1. / 30.);
         }
         world.set_weather_state("normal", 0., 0., 0.);
-        assert!(world.environment.ground_surface.as_ref().unwrap().moisture.get(material) > 0.6);
+        assert!(world.battle.environment.ground_surface.as_ref().unwrap().moisture.get(material) > 0.6);
     }
     // Even-width vehicles plan on grid intersections, not cell centres.
     let start = Vec3::new(60., 0., 210.);
@@ -456,13 +456,13 @@ fn brake_run(appearance: &str, material: generals_sim::material::Material, after
         last = p;
         if let Some(loaded) = &mut replay {
             loaded.update_with_dt(1. / 30.);
-            assert_eq!(loaded.environment.ground_surface.as_ref().unwrap().moisture,
-                       world.environment.ground_surface.as_ref().unwrap().moisture);
+            assert_eq!(loaded.battle.environment.ground_surface.as_ref().unwrap().moisture,
+                       world.battle.environment.ground_surface.as_ref().unwrap().moisture);
             let peer = loaded.host_object(id).unwrap();
             assert!(peer.get_position().distance(p) < 0.01, "{appearance} {material:?} tick {tick} {:?} vs {p:?}", peer.get_position());
             assert!(peer.movement.velocity.distance(driver.movement.velocity) < 0.01,
                 "{appearance} {material:?} tick {tick} velocity {:?} vs {:?}", peer.movement.velocity, driver.movement.velocity);
-        } else if driver.locomotor.is_braking && driver.movement.velocity.x > 1. {
+        } else if driver.motion.locomotor.is_braking && driver.movement.velocity.x > 1. {
             braking_at = Some(goal.x - p.x);
             let dir = tempfile::TempDir::new().unwrap();
             let mut saves = crate::save_load::SaveFileManager::with_save_directory(dir.path());
@@ -558,7 +558,7 @@ fn shared_crossing_replays_after_save() {
                         let driver = world.host_object(ids[i]).unwrap();
                         let distance = (center - driver.get_position()).dot(legs[i]);
                         assert!(driver.movement.velocity.is_finite() && distance.is_finite());
-                        let cruise = driver.march_speed(world.motion_rules);
+                        let cruise = driver.march_speed(world.rules.motion_rules);
                         if (13.0..32.0).contains(&distance)
                             && driver.movement.velocity.length() < 0.9 * cruise
                         {
@@ -586,7 +586,7 @@ fn shared_crossing_replays_after_save() {
                     let p = world.host_object(ids[i]).unwrap().get_position();
                     assert!(
                         p.distance(center + legs[i] * 80.) < 12.,
-                        "{appearance} turned {turn_around} driver {i} stuck at {p:?} {:?}", world.host_object(ids[i]).map(|o| (o.ai_state(), o.movement.velocity, o.get_orientation(), o.movement.target_position, o.movement.path.last().copied(), o.movement_yield, o.locomotor.is_braking))
+                        "{appearance} turned {turn_around} driver {i} stuck at {p:?} {:?}", world.host_object(ids[i]).map(|o| (o.ai_state(), o.movement.velocity, o.get_orientation(), o.movement.target_position, o.movement.path.last().copied(), o.motion.movement_yield, o.motion.locomotor.is_braking))
                     );
                 }
             }
@@ -648,11 +648,11 @@ fn accepted_order_replaces_temporary_yield_only() {
         .create_object("StreetVehicle", Team::USA, p - Vec3::X * 50.)
         .unwrap();
     let (o, _) = world.host_object_and_partition_mut(id).unwrap();
-    o.movement_yield
+    o.motion.movement_yield
         .arm_move_away(peer, Some(p - Vec3::Z * 50.), 300);
-    o.movement_yield.request_other_move_away = Some(peer);
+    o.motion.movement_yield.request_other_move_away = Some(peer);
     world.move_object_with_pathfinding_for_test(id, p + Vec3::X * 100., None);
-    let y = world.host_object(id).unwrap().movement_yield;
+    let y = world.host_object(id).unwrap().motion.movement_yield;
     assert!(!y.is_moving_away() && y.move_away_destination.is_none());
     assert_eq!(y.request_other_move_away, Some(peer));
 }

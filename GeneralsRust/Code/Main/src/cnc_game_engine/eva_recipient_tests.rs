@@ -242,9 +242,9 @@ EvaEvent GeneralLevelUp\nPriority = 1\nTimeBetweenChecksMS = 1000\nExpirationTim
     world.add_player(crate::game_logic::Player::new(1, crate::game_logic::Team::China, "Enemy", false));
     let mut template = crate::game_logic::ThingTemplate::new("NamedStealthAgent");
     template.set_health(100.0);
-    template.stealth_update = Some(crate::game_logic::object::StealthUpdateData::default());
-    template.stealth_enemy_detection_eva = Some("superweaponready_ally_nuke".into());
-    world.templates.insert("NamedStealthAgent".into(), template);
+    template.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData::default());
+    template.stealth.stealth_enemy_detection_eva = Some("superweaponready_ally_nuke".into());
+    world.definitions.templates.insert("NamedStealthAgent".into(), template);
     let target = world.create_object("NamedStealthAgent", crate::game_logic::Team::China, glam::Vec3::ZERO).unwrap();
     world.feedback.eva_announcements.request(EvaEvent::GeneralLevelUp);
     world.try_eva_hero_detected(target);

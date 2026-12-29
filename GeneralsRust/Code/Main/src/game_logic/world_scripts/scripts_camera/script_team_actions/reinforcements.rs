@@ -140,7 +140,7 @@ impl GameLogic {
                 pos = row_origin;
                 pos.x = row_origin.x + 2.25 * index as f32 * radius;
                 pos.y = self.raw_terrain_ground_height_at(pos);
-                let frame = self.frame;
+                let frame = self.timing.frame;
                 if let Some(object) = self.objects.get_mut(&id) {
                     object.set_position_with_partition_owner(
                         pos,
@@ -177,7 +177,7 @@ impl GameLogic {
                     continue;
                 };
                 if object.is_kind_of(crate::game_logic::KindOf::Transport) {
-                    let capacity = object.passengers.max_transport;
+                    let capacity = object.transit.passengers.max_transport;
                     if object.can_contain() && capacity > 0 {
                         transport_spaces.push((member, capacity.min(u32::MAX as usize) as u32));
                     }
@@ -219,7 +219,7 @@ impl GameLogic {
                 };
                 if transport_template.as_ref().is_some_and(|template| {
                     object.get_template().is_equivalent_to(template)
-                }) || object.contained_by.is_some()
+                }) || object.transit.contained_by.is_some()
                 {
                     continue;
                 }
@@ -371,7 +371,7 @@ impl GameLogic {
         ) else {
             return false;
         };
-        let validation_rider_id = if rider.thing().template.contain_module.kind
+        let validation_rider_id = if rider.thing().template.transport.contain_module.kind
             == crate::game_logic::ContainModuleKind::Parachute
         {
             rider.contained_unit_ids().first().copied().unwrap_or(rider_id)
@@ -385,7 +385,7 @@ impl GameLogic {
             || !container
                 .thing()
                 .template
-                .contain_module
+                .transport.contain_module
                 .kind_masks_admit(validation_rider.kind_of_cpp_mask())
         {
             return false;
@@ -408,7 +408,7 @@ impl GameLogic {
         if !check_capacity {
             return true;
         }
-        let capacity = container.passengers.max_transport;
+        let capacity = container.transit.passengers.max_transport;
         if capacity == 0 {
             return false;
         }
@@ -437,7 +437,7 @@ impl GameLogic {
         ) else {
             return false;
         };
-        if rider.contained_by.is_some() {
+        if rider.transit.contained_by.is_some() {
             return false;
         }
         let enclosing = container.is_enclosing_container_for(rider);
@@ -455,7 +455,7 @@ impl GameLogic {
             enclosing,
             effects,
         );
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let _ = self.set_owned_object_position_with_effects(
             rider_id,
             container_pos,
@@ -492,8 +492,8 @@ impl GameLogic {
             return;
         };
         let launch = object.get_position();
-        let wing_physics = object.locomotor.loco_appearance == crate::game_logic::LocomotorAppearance::Wings
-            && object.locomotor.selected_locomotor_definition.is_some()
+        let wing_physics = object.motion.locomotor.loco_appearance == crate::game_logic::LocomotorAppearance::Wings
+            && object.motion.locomotor.selected_locomotor_definition.is_some()
             && object.authors_behavior_module("PhysicsBehavior")
             && object.authors_behavior_module("DeliverPayloadAIUpdate");
         let speed_per_frame = object.effective_max_speed() * SECONDS_PER_LOGICFRAME_REAL;
@@ -507,8 +507,8 @@ impl GameLogic {
         flight.delivery_distance = data.map_or(0.0, |data| data.max_distance_to_target);
         flight.pre_open_distance = 0.0;
         flight.speed_per_frame = speed_per_frame;
-        flight.map_min = self.bounds.world_min;
-        flight.map_max = self.bounds.world_max;
+        flight.map_min = self.battle.bounds.world_min;
+        flight.map_max = self.battle.bounds.world_max;
         if let Some(data) = data {
             // INI DropOffset/DropVariance are source X/Y/Z vectors; the host
             // uses X/height/Z.
@@ -532,7 +532,7 @@ impl GameLogic {
             flight.enable_wing_physics();
         }
         if let Some(object) = self.objects.get_mut(&id) {
-            object.flights.artillery_barrage_transport = Some(Box::new(flight));
+            object.aircraft.flights.artillery_barrage_transport = Some(Box::new(flight));
         }
         if wing_physics {
             self.issue_artillery_aircraft_move(id, destination);

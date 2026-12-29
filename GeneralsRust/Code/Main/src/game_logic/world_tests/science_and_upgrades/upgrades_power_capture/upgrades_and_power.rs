@@ -9,7 +9,7 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
 
     let mut logic = GameLogic::new();
     // A live session runs past frame 0 (the Dozer machine picks its request next update).
-    logic.frame = 10;
+    logic.timing.frame = 10;
     logic.admit_production_energy_base(game_engine::common::ini::ini_game_data::ProductionEnergyRules::default().overlay_ini_text("GameData\nLowEnergyPenaltyModifier=1\nMinLowEnergyProductionSpeed=.5\nMaxLowEnergyProductionSpeed=.8\nEnd").unwrap());
     logic.add_player(Player::new(0, Team::USA, "USA one", true));
     logic.add_player(Player::new(1, Team::USA, "USA two", false));
@@ -63,23 +63,23 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
     for id in [p0_plant, p1_drain] {
         let object = logic.host_object_mut(id).expect("power object");
         object.set_status_under_construction(false);
-        object.construction.percent = 1.0;
+        object.work.construction.percent = 1.0;
     }
     // The host recognises power-plant-like fixture names and may seed a
     // production value.  Pin both sides of the deliberately asymmetric grid
     // so the regression measures ownership rather than that name heuristic.
     {
         let plant = logic.host_object_mut(p0_plant).unwrap();
-        plant.production.power_provided = 10;
-        plant.production.power_consumed = 0;
+        plant.work.production.power_provided = 10;
+        plant.work.production.power_consumed = 0;
     }
     {
         // produced 15 / consumed 25 → availability −10 (asserted below) at
         // ratio 0.6: the partial-brownout factor the 0.6/0.06 assertions
         // intend (retail GameData.ini clamp 0.5..0.8, Energy.cpp:51-65).
         let drain = logic.host_object_mut(p1_drain).unwrap();
-        drain.production.power_provided = 15;
-        drain.production.power_consumed = 25;
+        drain.work.production.power_provided = 15;
+        drain.work.production.power_consumed = 25;
     }
 
     let p0_building = logic
@@ -95,7 +95,7 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
     for id in [p0_building, p1_building] {
         let object = logic.host_object_mut(id).expect("construction object");
         object.set_status_under_construction(true);
-        object.construction.percent = 0.0;
+        object.work.construction.percent = 0.0;
     }
     let p0_dozer = logic
         .create_object_for_player("OwnerScopedDozer", 0, Vec3::new(5.0, 0.0, 0.0))
@@ -124,7 +124,7 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
     for id in [p0_ready_supply, p1_ready_supply] {
         let object = logic.host_object_mut(id).expect("ready supply center");
         object.set_status_under_construction(false);
-        object.construction.percent = 1.0;
+        object.work.construction.percent = 1.0;
     }
 
     let p0_supply = logic
@@ -142,15 +142,15 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
         logic
             .host_object_mut(id)
             .expect("fixture supply center")
-            .production.power_consumed = 0;
+            .work.production.power_consumed = 0;
     }
 
     let p1_drain_object = logic.host_object(p1_drain).expect("player 1 drain object");
     assert_eq!(p1_drain_object.owner_player_id, Some(1));
     assert!(p1_drain_object.is_alive());
     assert!(p1_drain_object.is_constructed());
-    assert_eq!(p1_drain_object.production.power_provided, 15);
-    assert_eq!(p1_drain_object.production.power_consumed, 25);
+    assert_eq!(p1_drain_object.work.production.power_provided, 15);
+    assert_eq!(p1_drain_object.work.production.power_consumed, 25);
     logic.update_player_resources(0.0);
     assert_eq!(logic.get_player(0).unwrap().power_available, 10);
     assert_eq!(logic.get_player(1).unwrap().power_available, -10);
@@ -163,17 +163,17 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
     for _ in 0..300 {
         if [p0_building, p1_building]
             .iter()
-            .all(|id| logic.host_object(*id).unwrap().construction.percent > 0.0)
+            .all(|id| logic.host_object(*id).unwrap().work.construction.percent > 0.0)
         {
             break;
         }
         advance_logic_frames(&mut logic, 1);
     }
     let before = [p0_building, p1_building]
-        .map(|id| logic.host_object(id).unwrap().construction.percent);
+        .map(|id| logic.host_object(id).unwrap().work.construction.percent);
     advance_logic_frames(&mut logic, 20);
-    let p0_gain = logic.host_object(p0_building).unwrap().construction.percent - before[0];
-    let p1_gain = logic.host_object(p1_building).unwrap().construction.percent - before[1];
+    let p0_gain = logic.host_object(p0_building).unwrap().work.construction.percent - before[0];
+    let p1_gain = logic.host_object(p1_building).unwrap().work.construction.percent - before[1];
     assert!(
         p0_gain > 0.0,
         "p0 must build, gain={p0_gain}: {}",
@@ -230,7 +230,7 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
         .expect("player-owned paradrop");
     assert_eq!(
         logic
-            .deployments.host_paradrops
+            .special_ops.deployments.host_paradrops
             .get(paradrop_id)
             .and_then(|mission| mission.source_owner_player_id),
         Some(0)
@@ -239,18 +239,18 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
     // this world has already run its dozer/construction frames by now, so the
     // due frame comes from the mission, not from frame 0.
     let due_frame = logic
-        .deployments.host_paradrops
+        .special_ops.deployments.host_paradrops
         .get(paradrop_id)
         .map(|mission| mission.drop_frame)
         .expect("queued paradrop");
     assert_eq!(
         due_frame,
-        logic.frame + HostParadropKind::AmericaParadrop.drop_delay_frames()
+        logic.timing.frame + HostParadropKind::AmericaParadrop.drop_delay_frames()
     );
-    logic.frame = due_frame;
+    logic.timing.frame = due_frame;
     logic.update_paradrops();
     let mission = logic
-        .deployments.host_paradrops
+        .special_ops.deployments.host_paradrops
         .get(paradrop_id)
         .expect("completed paradrop");
     assert!(
@@ -259,12 +259,12 @@ fn same_faction_players_keep_upgrade_and_construction_power_separate() {
         logic
             .objects
             .registered()
-            .filter(|(_, o)| o.template_name == crate::game_logic::host_paradrop::AMERICA_RANGER_TEMPLATE)
+            .filter(|(_, o)| o.identity.template_name == crate::game_logic::host_paradrop::AMERICA_RANGER_TEMPLATE)
             .map(|(id, o)| (*id, o.owner_player_id, o.get_position(), o.is_alive()))
             .collect::<Vec<_>>(),
-        logic.deployments.host_paradrops.get(paradrop_id),
-        logic.templates.contains_key(crate::game_logic::host_paradrop::AMERICA_RANGER_TEMPLATE),
-        logic.frame
+        logic.special_ops.deployments.host_paradrops.get(paradrop_id),
+        logic.definitions.templates.contains_key(crate::game_logic::host_paradrop::AMERICA_RANGER_TEMPLATE),
+        logic.timing.frame
     );
     assert!(mission.spawned_unit_ids.iter().all(|id| {
         logic
@@ -281,24 +281,24 @@ fn horde_morale_reads_the_players_completed_nationalism_and_fanaticism() {
     logic.add_player(Player::new(0, Team::China, "China", true));
     let mut rg = ThingTemplate::new("ChinaInfantryRedguard");
     rg.add_kind_of(KindOf::Infantry).set_health(120.0);
-    logic.templates.insert("ChinaInfantryRedguard".into(), rg);
+    logic.definitions.templates.insert("ChinaInfantryRedguard".into(), rg);
     let before = logic
         .create_object_for_player("ChinaInfantryRedguard", 0, glam::Vec3::ZERO)
         .expect("rg");
     let flags = |logic: &GameLogic, id| {
         let o = logic.host_object(id).unwrap();
-        (o.bonuses.nationalism, o.bonuses.fanaticism)
+        (o.armament.bonuses.nationalism, o.armament.bonuses.fanaticism)
     };
 
     logic.evaluate_horde_morale_bonus(before);
     assert_eq!(flags(&logic, before), (false, false));
 
     // Fanaticism nests inside Nationalism (AIUpdate.cpp evaluateMoraleBonus).
-    logic.players.get_mut(&0).unwrap().add_completed_upgrade(UPGRADE_FANATICISM);
+    logic.roster.players.get_mut(&0).unwrap().add_completed_upgrade(UPGRADE_FANATICISM);
     logic.evaluate_horde_morale_bonus(before);
     assert_eq!(flags(&logic, before), (false, false));
 
-    logic.players.get_mut(&0).unwrap().add_completed_upgrade(UPGRADE_NATIONALISM);
+    logic.roster.players.get_mut(&0).unwrap().add_completed_upgrade(UPGRADE_NATIONALISM);
     logic.evaluate_horde_morale_bonus(before);
     assert_eq!(flags(&logic, before), (true, true));
 
@@ -341,16 +341,16 @@ fn authored_power_plant_upgrade_adds_energy_bonus_once_by_module_not_name() {
         .unwrap();
     for id in [authored, named] {
         let plant = logic.host_object_mut(id).unwrap();
-        plant.production.power_provided = 5;
-        plant.construction.percent = 1.0;
+        plant.work.production.power_provided = 5;
+        plant.work.construction.percent = 1.0;
         plant.set_status_under_construction(false);
     }
     assert!(logic.apply_authored_power_plant_upgrades(authored, |n| n == "Upgrade_TestRods"));
     assert!(!logic.apply_authored_power_plant_upgrades(named, |n| n == "Upgrade_TestRods"));
     // UpgradeMux runs a module once.
     assert!(!logic.apply_authored_power_plant_upgrades(authored, |n| n == "Upgrade_TestRods"));
-    assert_eq!(logic.host_object(authored).unwrap().production.power_provided, 10);
-    assert_eq!(logic.host_object(named).unwrap().production.power_provided, 5);
+    assert_eq!(logic.host_object(authored).unwrap().work.production.power_provided, 10);
+    assert_eq!(logic.host_object(named).unwrap().work.production.power_provided, 5);
 }
 
 fn plant_bonus_world(multiple_rod_modules: bool) -> (GameLogic, ObjectId, ObjectId) {
@@ -422,21 +422,21 @@ fn authored_plant_bonuses_reach_the_receiving_grid_at_each_callback() {
     let (mut world, plant, consumer) = plant_bonus_world(false);
     let (mut restored, restored_plant, _) = plant_bonus_world(false);
     assert_eq!(plant, restored_plant);
-    assert_eq!(world.players[&0].power_produced, 20);
-    assert!(!world.players[&0].has_radar());
+    assert_eq!(world.roster.players[&0].power_produced, 20);
+    assert!(!world.roster.players[&0].has_radar());
     assert!(
         world.apply_authored_power_plant_upgrades(plant, |name| name == "Upgrade_CallbackRods")
     );
     assert_eq!(
-        world.players[&0].power_produced, 25,
+        world.roster.players[&0].power_produced, 25,
         "Control Rods is a synchronous Energy callback"
     );
-    assert!(world.players[&0].has_radar());
+    assert!(world.roster.players[&0].has_radar());
     assert!(!world.objects[&consumer].status.disabled_underpowered);
     assert!(world.toggle_overcharge_object(plant));
-    assert_eq!(world.players[&0].power_produced, 30);
+    assert_eq!(world.roster.players[&0].power_produced, 30);
     assert!(world.toggle_overcharge_object(plant));
-    assert_eq!(world.players[&0].power_produced, 25);
+    assert_eq!(world.roster.players[&0].power_produced, 25);
     assert!(world.toggle_overcharge_object(plant));
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -446,17 +446,17 @@ fn authored_plant_bonuses_reach_the_receiving_grid_at_each_callback() {
     builder
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
-    assert_eq!(restored.players[&0].power_produced, 30);
+    assert_eq!(restored.roster.players[&0].power_produced, 30);
     restored.events.economy_events.complete_boundary();
     restored.events.economy_events.take_completed();
 
     assert!(restored.transfer_object_to_player(plant, 1).unwrap());
-    assert_eq!(restored.players[&0].power_produced, 0);
-    assert_eq!(restored.players[&1].power_produced, 30);
+    assert_eq!(restored.roster.players[&0].power_produced, 0);
+    assert_eq!(restored.roster.players[&1].power_produced, 30);
     assert!(restored.objects[&consumer].status.disabled_underpowered);
-    assert!(!restored.players[&0].has_radar());
-    assert_eq!(world.players[&0].power_produced, 30);
-    assert_eq!(world.players[&1].power_produced, 0);
+    assert!(!restored.roster.players[&0].has_radar());
+    assert_eq!(world.roster.players[&0].power_produced, 30);
+    assert_eq!(world.roster.players[&1].power_produced, 0);
     restored.events.economy_events.complete_boundary();
     let bonus_updates: Vec<_> = restored
         .events.economy_events
@@ -469,12 +469,12 @@ fn authored_plant_bonuses_reach_the_receiving_grid_at_each_callback() {
     restored.destroy_object(plant).unwrap();
     assert!(restored.objects.contains_key(&plant));
     assert_eq!(
-        restored.players[&1].power_produced, 20,
+        restored.roster.players[&1].power_produced, 20,
         "onDelete removes both bonuses before Team unlink"
     );
-    assert!(!restored.objects[&plant].production.overcharge_enabled);
+    assert!(!restored.objects[&plant].work.production.overcharge_enabled);
     restored.process_destroy_list();
-    assert_eq!(restored.players[&1].power_produced, 0);
+    assert_eq!(restored.roster.players[&1].power_produced, 0);
     assert!(!restored.objects.contains_key(&plant));
 }
 
@@ -485,23 +485,23 @@ fn both_control_rod_credits_survive_save_capture_and_deferred_removal() {
     assert!(
         multiple.apply_authored_power_plant_upgrades(plant, |name| name == "Upgrade_CallbackRods")
     );
-    assert_eq!(multiple.players[&0].power_produced, 30);
-    assert_eq!(multiple.objects[&plant].production.power_provided, 30);
+    assert_eq!(multiple.roster.players[&0].power_produced, 30);
+    assert_eq!(multiple.objects[&plant].work.production.power_provided, 30);
     assert!(!multiple.apply_authored_power_plant_upgrades(plant, |_| true));
     let snapshot = builder.create_world_snapshot(&multiple).unwrap();
     let (mut restored, _, _) = plant_bonus_world(true);
     builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
-    assert_eq!(restored.players[&0].power_produced, 30);
-    assert_eq!(restored.objects[&plant].production.power_provided, 30);
+    assert_eq!(restored.roster.players[&0].power_produced, 30);
+    assert_eq!(restored.objects[&plant].work.production.power_provided, 30);
     assert!(!restored.apply_authored_power_plant_upgrades(plant, |_| true));
     assert!(restored.transfer_object_to_player(plant, 1).unwrap());
-    assert_eq!(restored.players[&0].power_produced, 0);
-    assert_eq!(restored.players[&1].power_produced, 30);
+    assert_eq!(restored.roster.players[&0].power_produced, 0);
+    assert_eq!(restored.roster.players[&1].power_produced, 30);
     // A pending physical removal can still own both active power bonuses.
     restored.objects.get_mut(&plant).unwrap().status.destroyed = true;
     restored.restore_pending_object_removals([DestructionEvent::direct(plant)].into());
     restored.process_destroy_list();
-    assert_eq!(restored.players[&1].power_produced, 0);
+    assert_eq!(restored.roster.players[&1].power_produced, 0);
     assert!(!restored.objects.contains_key(&plant));
 }
 
@@ -516,29 +516,29 @@ fn disabled_plant_callbacks_keep_signed_credits_through_capture_and_recovery() {
     control.set_current_frame(4);
     assert!(world.apply_owned_emp_disabled(plant, 6));
     assert!(control.apply_owned_emp_disabled(plant, 6));
-    assert_eq!(world.players[&0].power_produced, 0);
+    assert_eq!(world.roster.players[&0].power_produced, 0);
     assert!(world.toggle_overcharge_object(plant));
     assert_eq!(
-        world.players[&0].power_produced, 5,
+        world.roster.players[&0].power_produced, 5,
         "the module still calls addPowerBonus during EMP"
     );
     world.update_player_resources(0.);
     assert_eq!(
-        world.players[&0].power_produced, 5,
+        world.roster.players[&0].power_produced, 5,
         "refresh cannot discard a booked callback"
     );
     assert!(
         world.apply_authored_power_plant_upgrades(plant, |name| name == "Upgrade_CallbackRods")
     );
-    assert_eq!(world.players[&0].power_produced, 10);
+    assert_eq!(world.roster.players[&0].power_produced, 10);
     assert!(world.transfer_object_to_player(plant, 1).unwrap());
     assert!(control.transfer_object_to_player(plant, 1).unwrap());
     assert_eq!(
-        world.players[&0].power_produced, 10,
+        world.roster.players[&0].power_produced, 10,
         "disabled onCapture leaves the existing credit with its original owner"
     );
-    assert_eq!(world.players[&1].power_produced, 0);
-    assert_eq!(control.players[&0].power_produced, 0);
+    assert_eq!(world.roster.players[&1].power_produced, 0);
+    assert_eq!(control.roster.players[&0].power_produced, 0);
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let (mut restored_control, _, _) = plant_bonus_world(false);
@@ -553,29 +553,29 @@ fn disabled_plant_callbacks_keep_signed_credits_through_capture_and_recovery() {
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
     assert_eq!(
-        restored.players[&0].power_produced, 0,
+        restored.roster.players[&0].power_produced, 0,
         "Energy::xfer discards historical attribution"
     );
-    let base_on_load = restored_control.players[&1].power_produced;
+    let base_on_load = restored_control.roster.players[&1].power_produced;
     assert_eq!(
-        restored.players[&1].power_produced,
+        restored.roster.players[&1].power_produced,
         base_on_load + 10,
         "module post-load credits go to the current owner"
     );
     restored.update_player_resources(0.);
-    assert_eq!(restored.players[&1].power_produced, base_on_load + 10);
+    assert_eq!(restored.roster.players[&1].power_produced, base_on_load + 10);
 
     assert!(world.toggle_overcharge_object(plant));
     assert_eq!(
-        world.players[&1].power_produced, -5,
+        world.roster.players[&1].power_produced, -5,
         "removePowerBonus is signed production"
     );
-    assert_eq!(world.players[&1].power_consumed, 0);
+    assert_eq!(world.roster.players[&1].power_consumed, 0);
     world.set_current_frame(6);
     world.expire_owned_disabled_statuses();
-    assert_eq!(world.players[&0].power_produced, 10);
+    assert_eq!(world.roster.players[&0].power_produced, 10);
     assert_eq!(
-        world.players[&1].power_produced, 20,
+        world.roster.players[&1].power_produced, 20,
         "recovery adds 25 to the settled -5"
     );
     assert!(!world.objects[&plant].status.disabled_emp);
@@ -584,10 +584,10 @@ fn disabled_plant_callbacks_keep_signed_credits_through_capture_and_recovery() {
     restored.process_destroy_list();
     restored.update_player_resources(0.);
     assert_eq!(
-        restored.players[&1].power_produced, base_on_load,
+        restored.roster.players[&1].power_produced, base_on_load,
         "onDelete withdraws each restored bonus while disabled"
     );
-    assert_eq!(control.players[&1].power_produced, 0);
+    assert_eq!(control.roster.players[&1].power_produced, 0);
     assert!(control.objects[&plant].status.disabled_emp);
 
     let auxiliary = control
@@ -597,7 +597,7 @@ fn disabled_plant_callbacks_keep_signed_credits_through_capture_and_recovery() {
     assert!(control.toggle_overcharge_object(auxiliary));
     control.update_player_resources(0.);
     assert_eq!(
-        control.players[&1].power_produced, 5,
+        control.roster.players[&1].power_produced, 5,
         "a zero-base plant has no positive-producer disable edge"
     );
 }
@@ -611,21 +611,21 @@ fn zero_base_bonus_emp_expiry_does_not_signal_energy() {
     world.set_current_frame(4);
     assert!(world.apply_owned_emp_disabled(auxiliary, 6));
     assert!(world.toggle_overcharge_object(auxiliary));
-    assert_eq!(world.players[&1].power_produced, 5);
+    assert_eq!(world.roster.players[&1].power_produced, 5);
     world.sabotage_player_power(1, 6);
-    assert!(!world.players[&1].has_radar());
+    assert!(!world.roster.players[&1].has_radar());
 
     world.set_current_frame(6);
     world.expire_owned_disabled_statuses();
     assert!(!world.objects[&auxiliary].status.disabled_emp);
-    assert!(world.players[&1].has_sufficient_energy_at(6));
+    assert!(world.roster.players[&1].has_sufficient_energy_at(6));
     assert!(
-        !world.players[&1].has_radar(),
+        !world.roster.players[&1].has_radar(),
         "bonus-only output does not make EMP expiry an Energy signal"
     );
     world.set_current_frame(7);
     world.expire_player_power_sabotage(1);
-    assert!(world.players[&1].has_radar());
+    assert!(world.roster.players[&1].has_radar());
 }
 
 #[test]
@@ -640,7 +640,7 @@ fn completed_player_upgrade_reaches_power_plant_built_afterwards() {
     );
     let mut player = Player::new(0, Team::USA, "USA", true);
     player.add_completed_upgrade("Upgrade_TestRods");
-    logic.players.insert(0, player);
+    logic.roster.players.insert(0, player);
     logic.add_player(Player::new(1, Team::USA, "Other", false));
     admit_power_plants(&mut logic);
     let upgraded = logic
@@ -649,7 +649,7 @@ fn completed_player_upgrade_reaches_power_plant_built_afterwards() {
     let plain = logic
         .create_object_for_player("ModularReactor", 1, glam::Vec3::X * 40.0)
         .unwrap();
-    let produced = |logic: &GameLogic, id| logic.host_object(id).unwrap().production.power_provided;
+    let produced = |logic: &GameLogic, id| logic.host_object(id).unwrap().work.production.power_provided;
     assert_eq!(produced(&logic, upgraded), produced(&logic, plain) + 5);
 }
 
@@ -661,14 +661,14 @@ fn zero_consumption_grid_applies_low_energy_penalty() {
     player.power_produced = 0;
     player.power_consumed = 0;
     player.power_available = 0;
-    logic.players.insert(0, player);
+    logic.roster.players.insert(0, player);
     let factor = logic.production_power_factor_for_player(0);
     assert!(
         (factor - 0.5).abs() < 1e-5,
         "0/0 grid must apply min low-energy speed, got {factor}"
     );
 
-    logic.players.get_mut(&0).unwrap().power_produced = 5;
+    logic.roster.players.get_mut(&0).unwrap().power_produced = 5;
     assert_eq!(
         logic.production_power_factor_for_player(0),
         1.0,
@@ -683,7 +683,7 @@ fn brownout_sets_radar_disabled_unless_disable_proof() {
     player.radar_count = 1;
     player.power_consumed = 5;
     player.power_available = -5;
-    logic.players.insert(0, player);
+    logic.roster.players.insert(0, player);
     logic.update_power_disabled_state();
     let p = logic.get_player(0).unwrap();
     assert!(p.radar_disabled);
@@ -694,7 +694,7 @@ fn brownout_sets_radar_disabled_unless_disable_proof() {
     van.disable_proof_radar_count = 1;
     van.power_consumed = 5;
     van.power_available = -5;
-    logic.players.insert(1, van);
+    logic.roster.players.insert(1, van);
     logic.update_power_disabled_state();
     let v = logic.get_player(1).unwrap();
     assert!(v.radar_disabled, "C++ still sets m_radarDisabled");
@@ -752,22 +752,22 @@ End
         None,
     );
     let behavior = retail_template
-        .overcharge_behavior
+        .power_plant.overcharge_behavior
         .expect("retail OverchargeBehavior metadata");
     assert!((behavior.health_percent_to_drain_per_second - 0.03).abs() < f32::EPSILON);
     assert!(behavior.not_allowed_when_health_below_percent.abs() < f32::EPSILON);
-    assert_eq!(retail_template.energy_bonus, Some(5));
+    assert_eq!(retail_template.power_plant.energy_bonus, Some(5));
     assert_eq!(
-        retail_template.max_health, 1_500.0,
+        retail_template.body.max_health, 1_500.0,
         "the parsed StructureBody MaxHealth must reach the live drain template"
     );
     assert_eq!(
-        retail_template.armor, 0.0,
+        retail_template.body.armor, 0.0,
         "ChinaPowerPlant has no scalar Armor override; StructureArmor remains the typed damage path"
     );
     assert_eq!(
         retail_template
-            .power_plant_update
+            .power_plant.power_plant_update
             .expect("retail PowerPlantUpdate")
             .rods_extend_time_frames,
         1
@@ -784,10 +784,10 @@ End
         zero_bonus_template.supports_overcharge(),
         "a module remains authoritative when EnergyBonus uses C++'s zero default"
     );
-    assert_eq!(zero_bonus_template.energy_bonus, None);
+    assert_eq!(zero_bonus_template.power_plant.energy_bonus, None);
     assert_eq!(
         zero_bonus_template
-            .overcharge_behavior
+            .power_plant.overcharge_behavior
             .expect("zero-bonus metadata")
             .not_allowed_when_health_below_percent,
         0.0
@@ -827,13 +827,13 @@ End
     // This keeps the old false positive shape (a China/power name plus
     // PowerPlant KindOf) but deliberately omits the parsed Behavior.
     logic
-        .templates
+        .definitions.templates
         .get_mut("ChinaPowerPlantNamedOnly")
         .unwrap()
         .add_kind_of(KindOf::PowerPlant);
     assert!(
-        logic.templates["ChinaPowerPlantNamedOnly"]
-            .overcharge_behavior
+        logic.definitions.templates["ChinaPowerPlantNamedOnly"]
+            .power_plant.overcharge_behavior
             .is_none()
     );
 
@@ -848,9 +848,9 @@ End
         .expect("zero-bonus behavior object");
     for id in [plant_id, name_only_id, zero_bonus_id] {
         let object = logic.host_object_mut(id).expect("created plant");
-        object.construction.percent = 1.0;
+        object.work.construction.percent = 1.0;
         object.set_status_under_construction(false);
-        object.production.power_provided = 10;
+        object.work.production.power_provided = 10;
     }
 
     // Frozen presentation shows the command only for the source-authored
@@ -921,22 +921,22 @@ End
     let zero_bonus_enabled = logic
         .host_object(zero_bonus_id)
         .expect("zero-bonus enabled object");
-    assert!(zero_bonus_enabled.production.overcharge_enabled);
-    assert_eq!(zero_bonus_enabled.production.power_provided, 10,
+    assert!(zero_bonus_enabled.work.production.overcharge_enabled);
+    assert_eq!(zero_bonus_enabled.work.production.power_provided, 10,
         "a missing EnergyBonus toggles but contributes C++'s zero default"
     );
 
     let upgrading = model_condition_bit_name_index("POWER_PLANT_UPGRADING").unwrap();
     let upgraded = model_condition_bit_name_index("POWER_PLANT_UPGRADED").unwrap();
     let enabled = logic.host_object(plant_id).expect("enabled plant");
-    assert!(enabled.production.overcharge_enabled);
-    assert_eq!(enabled.production.power_provided, 15, "parsed EnergyBonus is applied");
+    assert!(enabled.work.production.overcharge_enabled);
+    assert_eq!(enabled.work.production.power_provided, 15, "parsed EnergyBonus is applied");
     assert_ne!(enabled.model_condition_bits & (1u128 << upgrading), 0);
     assert_eq!(enabled.model_condition_bits & (1u128 << upgraded), 0);
 
     // ChinaPowerPlant's parsed RodsExtendTime is one frame.  The existing
     // PowerPlantUpdate route, rather than overcharge_enabled, flips its bit.
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.update_power_plant_rods();
     let extended = logic.host_object(plant_id).expect("extended rods");
     assert_eq!(extended.model_condition_bits & (1u128 << upgrading), 0);
@@ -947,19 +947,19 @@ End
     let health_before_drain = {
         let plant = logic.host_object_mut(plant_id).expect("plant");
         assert!(
-            !plant.damage.highlander_body,
+            !plant.condition.damage.highlander_body,
             "retail ChinaPowerPlant uses StructureBody, not HighlanderBody"
         );
-        plant.health.current = 270.0;
-        plant.health.current
+        plant.active_body_ledger.health.current = 270.0;
+        plant.active_body_ledger.health.current
     };
 
     logic.update_overcharge_drain(0.1).unwrap(); // 1500 × 3% × 0.1 = 4.5
     let after_drain = logic.host_object(plant_id).expect("drained plant");
-    assert!(after_drain.production.overcharge_enabled);
+    assert!(after_drain.work.production.overcharge_enabled);
     let raw_requested_drain =
-        after_drain.max_health * behavior.health_percent_to_drain_per_second * 0.1;
-    let actual_damage = health_before_drain - after_drain.health.current;
+        after_drain.active_body_ledger.max_health * behavior.health_percent_to_drain_per_second * 0.1;
+    let actual_damage = health_before_drain - after_drain.active_body_ledger.health.current;
     assert!(
         actual_damage > 0.0 && actual_damage <= raw_requested_drain,
         "DAMAGE_PENALTY goes through the parsed template's armor path (requested {raw_requested_drain}, actual {actual_damage})"
@@ -978,8 +978,8 @@ End
                 .expect("disable command result") == CommandResult::Success);
     }
     let disabled = logic.host_object(plant_id).expect("disabled plant");
-    assert!(!disabled.production.overcharge_enabled);
-    assert_eq!(disabled.production.power_provided, 10);
+    assert!(!disabled.work.production.overcharge_enabled);
+    assert_eq!(disabled.work.production.power_provided, 10);
     assert_eq!(disabled.model_condition_bits & (1u128 << upgrading), 0);
     assert_eq!(disabled.model_condition_bits & (1u128 << upgraded), 0);
 
@@ -1000,19 +1000,19 @@ End
     logic
         .host_object_mut(plant_id)
         .expect("re-enabled plant")
-        .health
+        .active_body_ledger.health
         .current = actual_damage * 0.5;
     logic.update_overcharge_drain(0.1).unwrap();
     let dead_plant = logic.host_object(plant_id).expect("death-start plant");
     // Retail ChinaPowerPlant authors DestroyDie, not either structure animation.
-    assert!(dead_plant.collapse.structure_topple_data.is_none());
-    assert!(dead_plant.collapse.structure_collapse_data.is_none());
+    assert!(dead_plant.display.collapse.structure_topple_data.is_none());
+    assert!(dead_plant.display.collapse.structure_collapse_data.is_none());
     assert!(
-        !dead_plant.production.overcharge_enabled,
+        !dead_plant.work.production.overcharge_enabled,
         "DestroyDie runs OverchargeBehavior::onDelete before physical retirement"
     );
     assert_eq!(
-        dead_plant.production.power_provided, 10,
+        dead_plant.work.production.power_provided, 10,
         "onDelete withdraws the boost while base Team power is still installed"
     );
     assert_eq!(logic.observations.construction.overcharge_exhaustions, 0);
@@ -1051,10 +1051,10 @@ fn typed_overcharge_capture_keeps_disabled_bonus_in_cxx_energy_pool() {
     plant_template
         .add_kind_of(KindOf::Structure)
         .set_health(1_000.0);
-    plant_template.energy_bonus = Some(5);
-    plant_template.overcharge_behavior = Some(OverchargeBehaviorMetadata::default());
+    plant_template.power_plant.energy_bonus = Some(5);
+    plant_template.power_plant.overcharge_behavior = Some(OverchargeBehaviorMetadata::default());
     logic
-        .templates
+        .definitions.templates
         .insert("TypedOverchargeCaptureFixture".to_string(), plant_template);
 
     let plant_id = logic
@@ -1064,8 +1064,8 @@ fn typed_overcharge_capture_keeps_disabled_bonus_in_cxx_energy_pool() {
         let plant = logic.host_object_mut(plant_id).expect("plant");
         // Pin the ordinary production apart from the EnergyBonus.  The test
         // exercises the onCapture ownership seam, not building-type naming.
-        plant.production.power_provided = 15;
-        plant.production.power_consumed = 0;
+        plant.work.production.power_provided = 15;
+        plant.work.production.power_consumed = 0;
         plant.set_overcharge_enabled(true);
     }
 
@@ -1095,16 +1095,16 @@ fn typed_overcharge_capture_keeps_disabled_bonus_in_cxx_energy_pool() {
         .expect("plant to disable")
         .set_status_disabled_hacked(true);
     assert!(logic.host_object(plant_id).unwrap().is_disabled());
-    assert!(logic.host_object(plant_id).unwrap().production.overcharge_enabled);
+    assert!(logic.host_object(plant_id).unwrap().work.production.overcharge_enabled);
     assert!(logic.transfer_object_to_player(plant_id, 1).unwrap());
     logic.update_player_resources(0.0);
     assert_eq!(logic.get_player(0).unwrap().power_produced, 0);
     assert_eq!(logic.get_player(1).unwrap().power_produced, 0);
-    assert!(logic.host_object(plant_id).unwrap().production.overcharge_enabled);
+    assert!(logic.host_object(plant_id).unwrap().work.production.overcharge_enabled);
 
     assert!(logic.toggle_overcharge_object(plant_id));
     logic.update_player_resources(0.0);
-    assert!(!logic.host_object(plant_id).unwrap().production.overcharge_enabled);
+    assert!(!logic.host_object(plant_id).unwrap().work.production.overcharge_enabled);
     assert_eq!(logic.get_player(0).unwrap().power_produced, 0);
     // C++ removes the signed bonus even while the base plant is disabled.
     assert_eq!(logic.get_player(1).unwrap().power_produced, -5);

@@ -13,7 +13,7 @@ enum MarchAction {
 
 fn vertical_motive(obj: &Object) -> bool {
     matches!(
-        obj.locomotor.loco_behavior_z,
+        obj.motion.locomotor.loco_behavior_z,
         LocomotorBehaviorZ::SurfaceRelativeHeight
             | LocomotorBehaviorZ::SmoothRelativeToHighestLayer
             | LocomotorBehaviorZ::AbsoluteHeight
@@ -21,7 +21,7 @@ fn vertical_motive(obj: &Object) -> bool {
             | LocomotorBehaviorZ::FixedAbsoluteHeight
             | LocomotorBehaviorZ::RelativeToGroundAndBuildings
     ) || matches!(
-        obj.locomotor.loco_appearance,
+        obj.motion.locomotor.loco_appearance,
         LocomotorAppearance::Hover | LocomotorAppearance::Wings
     )
 }
@@ -64,7 +64,7 @@ impl MarchRoute {
         // goal Z (host Y). Flattening that Y made dz==0 so CLIMBER
         // never slowed or reversed (Locomotor.cpp:1711-1739).
         let keep_goal_y = z_motive
-            || matches!(obj.locomotor.loco_appearance, LocomotorAppearance::Climber)
+            || matches!(obj.motion.locomotor.loco_appearance, LocomotorAppearance::Climber)
             || obj.host_uses_close_enough_dist_3d();
         let close_enough = obj.host_close_enough_dist();
         let mut advanced_index_this_frame = false;
@@ -180,13 +180,13 @@ impl GameLogic {
         };
         let current = obj.get_position();
         let on_ground =
-            !obj.is_above_terrain() && obj.pathfind_layer == PathfindLayerEnum::Ground as u8;
-        let ground_height = obj.surface.ground_height;
-        let settled = obj.navigation.final_position.advance(current, on_ground, |position| {
+            !obj.is_above_terrain() && obj.motion.pathfind_layer == PathfindLayerEnum::Ground as u8;
+        let ground_height = obj.motion.surface.ground_height;
+        let settled = obj.motion.navigation.final_position.advance(current, on_ground, |position| {
             movement_terrain(
-                &self.world_services,
+                &self.services.world_services,
                 &self.pathfinding_system.grid,
-                self.terrain.as_ref(),
+                self.battle.terrain.as_ref(),
             )
             .raw_ground(position, ground_height)
         });
@@ -213,7 +213,7 @@ impl GameLogic {
         let Some(obj) = self.objects.get(&id) else {
             return Ok(false);
         };
-        let z_goal = obj.locomotor.maintain_pos.map(|p| p.y);
+        let z_goal = obj.motion.locomotor.maintain_pos.map(|p| p.y);
         self.apply_owned_locomotor_z_with_effects(id, z_goal, pose_frame, effects)
     }
 

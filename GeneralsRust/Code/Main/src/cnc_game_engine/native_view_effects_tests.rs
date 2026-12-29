@@ -396,7 +396,7 @@ End
             "scaffold-gpu.ini".into(), authored_source,
         )]).unwrap(),
     ).unwrap();
-    let template = world.templates["StrictCameraOwner"].clone();
+    let template = world.definitions.templates["StrictCameraOwner"].clone();
     world.add_object(Object::new(template, ID, Team::USA));
     let mut client = GameClient::new().unwrap();
     client.borrow_native_drawable_owner().particle_systems_mut()
@@ -410,7 +410,7 @@ End
     let mut modes = super::mouse::LookAtHostModes::default();
     let active = 1u128 << crate::game_logic::host_enum_table_residual::partially_constructed_model_bit();
     let mut installed_emitter = None;
-    let visual_world = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&world.world_services));
+    let visual_world = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&world.services.world_services));
     for (clock, bits) in [
         (0, 0), (10, active), (1010, active), (2010, active), (3010, active),
         (3011, active), (3012, active), (4000, active), (5000, active),
@@ -422,7 +422,7 @@ End
         }
         let object = world.host_object_mut(ID).unwrap();
         object.set_status_under_construction(bits == active);
-        object.construction.percent = if bits == active { 0.25 } else { 1.0 };
+        object.work.construction.percent = if bits == active { 0.25 } else { 1.0 };
         if bits == active {
             object.set_under_construction_model_conditions(true);
         } else {
@@ -440,7 +440,7 @@ End
         assert_eq!(selected[1].model_key, expected_destination, "clock {clock}, mask {conditions:#x}");
         assert!(ordinary.fow_should_render());
         let policy = receiving_native_drawable_policy_for(&world);
-        let content = world.object_content.receiving_module_content.as_mut().unwrap();
+        let content = world.definitions.object_content.receiving_module_content.as_mut().unwrap();
         let mut drawable = entry(&source);
         drawable.under_construction = source.conditions.under_construction;
         drawable.construction_percent = source.conditions.construction_percent;
@@ -473,8 +473,8 @@ End
         pipeline.set_presentation_frame(Some(frame));
         let mut receiver = super::native_frame_receiver::NativeFrameReceiver {
             ground: &Default::default(),
-            view: super::native_frame_receiver::DrawView::take(&mut world.session_view),
-            terrain: super::native_frame_receiver::DrawTerrain::capture(world.world_services.terrain()),
+            view: super::native_frame_receiver::DrawView::take(&mut world.view.session_view),
+            terrain: super::native_frame_receiver::DrawTerrain::capture(world.services.world_services.terrain()),
             shroud: None,
             feedback: Default::default(),
             drawables: Some(drawables),
@@ -490,7 +490,7 @@ End
             &mut graphics, &mut bridge, &Mat4::IDENTITY, &Mat4::IDENTITY, Vec3::ZERO,
             0., false, 0, false, &mut receiver, vec![], None, &snow, Vec2::ZERO, clock, None,
         ).unwrap();
-        receiver.view.finish(&mut world.session_view);
+        receiver.view.finish(&mut world.view.session_view);
         let active_systems: Vec<_> = receiver.drawables.as_mut().unwrap().particle_systems().draw_particle_systems()
             .into_iter().filter(|system| !system.is_destroyed()).collect();
         let saved = pipeline.capture_client_drawable_snapshot(&visual_world);

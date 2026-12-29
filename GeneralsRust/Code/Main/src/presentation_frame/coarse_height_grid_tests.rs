@@ -60,7 +60,7 @@ fn assert_scalar_and_wire(logic: &GameLogic, env: &PresentationWorldEnv) {
 fn receiving_publication_shares_unchanged_grid_and_observes_bridge_order_resize_and_fallback() {
     let mut world = GameLogic::new();
     world.override_world_size(64.0, 64.0);
-    let terrain = Arc::clone(world.world_services.terrain());
+    let terrain = Arc::clone(world.services.world_services.terrain());
     {
         let mut terrain = terrain.write().unwrap();
         terrain

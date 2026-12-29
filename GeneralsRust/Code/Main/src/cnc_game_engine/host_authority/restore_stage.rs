@@ -43,14 +43,14 @@ impl RestoreReceiver<'_> {
 // orders. Keep their call sites at the corresponding startup boundaries.
 impl RestoreBaseline<'_> {
     fn admit_object_catalog(&self, candidate: &mut crate::game_logic::GameLogic) {
-        candidate.templates.extend(
+        candidate.definitions.templates.extend(
             self.templates
                 .iter()
                 .map(|(name, template)| (name.clone(), template.clone())),
         );
-        candidate.combat_rules.weapon_definition_base = self.source.combat_rules.weapon_definition_base.clone();
-        candidate.combat_rules.weapon_definitions = self.source.combat_rules.weapon_definition_base.clone();
-        candidate.combat_rules.projectile_definitions = self.source.combat_rules.projectile_definitions.clone();
+        candidate.rules.combat_rules.weapon_definition_base = self.source.rules.combat_rules.weapon_definition_base.clone();
+        candidate.rules.combat_rules.weapon_definitions = self.source.rules.combat_rules.weapon_definition_base.clone();
+        candidate.rules.combat_rules.projectile_definitions = self.source.rules.combat_rules.projectile_definitions.clone();
     }
 
     fn admit_gameplay_rules(
@@ -58,16 +58,16 @@ impl RestoreBaseline<'_> {
         candidate: &mut crate::game_logic::GameLogic,
     ) -> Result<(), String> {
         candidate.seed_ocl_application_definitions(Arc::clone(&self.ocl));
-        candidate.set_ai_definition_base(self.source.map_definitions.ai_definitions.baseline().clone());
+        candidate.set_ai_definition_base(self.source.definitions.map_definitions.ai_definitions.baseline().clone());
         candidate.admit_production_energy_base(self.source.production_energy_baseline());
         candidate.admit_power_bar_base(self.source.power_bar_baseline());
         candidate
             .admit_body_auto_particle_baseline(self.source.body_auto_particle_baseline().clone());
-        candidate.admit_historic_damage_limit(self.source.combat_system.historic_damage_limit());
+        candidate.admit_historic_damage_limit(self.source.weapons.combat_system.historic_damage_limit());
         candidate.admit_sell_percentage(self.session_sell_percentage);
         candidate.admit_max_beacons_per_player(self.max_beacons_per_player);
         candidate.admit_combat_bonus_baseline(self.source.combat_bonus_baseline().clone());
-        candidate.admit_tunnel_capacity_baseline(self.source.combat_rules.tunnel_capacity_base);
+        candidate.admit_tunnel_capacity_baseline(self.source.rules.combat_rules.tunnel_capacity_base);
         candidate.admit_physics_rules_base(self.source.physics_rules_baseline())?;
         candidate.admit_body_damage_baseline(self.source.body_damage_baseline());
         Ok(())
@@ -97,13 +97,13 @@ impl CnCGameEngine {
     fn host_admit_snow_for_world(&mut self) {
         #[cfg(feature = "game_client")]
         {
-            self.game_client.admit_base_snow_definition();
-            for definition in &self.game_logic.map_load.weather_definition_updates {
-                self.game_client.admit_snow_definition(
+            self.control.game_client.admit_base_snow_definition();
+            for definition in &self.game_logic.scenario.map_load.weather_definition_updates {
+                self.control.game_client.admit_snow_definition(
                     &game_client::snow::WeatherSetting::from_common(definition),
                 );
             }
-            self.game_client
+            self.control.game_client
                 .snow_mut()
                 .set_visible(self.game_logic.weather_state().visible);
         }
@@ -146,9 +146,9 @@ impl CnCGameEngine {
         mut native_map: super::super::map_native_admission::NativeMapCandidate,
     ) -> Result<(), String> {
         if let Err(reason) = self.acquire_host_world("install startup world")
-            .and_then(|()| self.rejected_native_worlds.validate_admission())
+            .and_then(|()| self.transition.rejected_native_worlds.validate_admission())
         {
-            self.rejected_native_worlds
+            self.transition.rejected_native_worlds
                 .retain(Some(Box::new(logic)), native_map, reason.clone());
             return Err(reason);
         }
@@ -186,7 +186,7 @@ impl CnCGameEngine {
         // Retire old Client while old GameLogic and visual handle still exist.
         #[cfg(feature = "game_client")]
         let pending_map_audio = match native_map
-            .install_owned_worlds(&mut self.game_client, &mut self.render_pipeline)
+            .install_owned_worlds(&mut self.control.game_client, &mut self.render.render_pipeline)
         {
             Ok(audio) => audio,
             Err((error, mut rejected)) => {
@@ -205,12 +205,12 @@ impl CnCGameEngine {
             native_map.install_visuals(&mut self.render_pipeline)
         };
         if logic
-            .session_view
+            .view.session_view
             .camera
             .input_policy
             .map_parsed_game_data()
         {
-            self.ui_manager.reload_options_preferences();
+            self.control.ui_manager.reload_options_preferences();
         }
         // Do this before replacing GameLogic so the old world's active token,
         // frozen residual, modal WND, and popup-owned pause all disappear as
@@ -219,37 +219,37 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         self.host_invalidate_active_popup_for_world_boundary();
 
-        self.pending_match_start = None;
+        self.transition.pending_match_start = None;
         self.destroy_source_new_game_background();
 
         // The receiving application keeps its persistent view until map admission
         // resets it. A detached candidate never publishes or replaces this state.
         Self::admit_startup_candidate_view(
-            &mut self.game_logic.session_view,
-            &mut logic.session_view,
+            &mut self.game_logic.view.session_view,
+            &mut logic.view.session_view,
         );
         #[cfg(feature = "game_client")]
-        self.control_bar.discard_pending_command_clicks();
+        self.control.control_bar.discard_pending_command_clicks();
         #[cfg(feature = "game_client")]
-        self.game_client.clear_pending_client_messages();
+        self.control.game_client.clear_pending_client_messages();
         *self.game_logic.host_mut() = logic;
         if let Some(local) = self.game_logic.local_player_id() {
             self.current_player_id = local;
-            self.host_match_local_player_id = Some(local);
+            self.match_view.local_player_id = Some(local);
         }
-        self.ui_manager
+        self.control.ui_manager
             .admit_camera_input_defaults(self.game_logic.camera_input_rules());
         self.host_admit_snow_for_world();
         self.commit_native_world_epoch(epoch);
         #[cfg(feature = "game_client")]
-        self.game_client
+        self.control.game_client
             .bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
-                &self.game_logic.world_services,
+                &self.game_logic.services.world_services,
             )));
 
         self.invalidate_presentation_terrain_cache();
-        self.draw_module_name_cache.borrow_mut().clear();
-        self.kind_name_cache.borrow_mut().clear();
+        self.render.draw_module_name_cache.borrow_mut().clear();
+        self.render.kind_name_cache.borrow_mut().clear();
         #[cfg(feature = "game_client")]
         if matches!(
             self.game_logic.game_mode(),
@@ -258,7 +258,7 @@ impl CnCGameEngine {
             self.set_owned_control_bar_scheme("Observer");
         }
         pending_map_audio.admit_to_live(
-            super::super::native_audio_effects::NativeAudioService::receiving(&mut self.subsystem_manager)
+            super::super::native_audio_effects::NativeAudioService::receiving(&mut self.application.subsystem_manager)
                 .as_mut(),
         )?;
         Ok(())
@@ -270,7 +270,7 @@ impl CnCGameEngine {
         logic: &mut crate::game_logic::GameLogic,
         seed_words: [u32; 6],
     ) {
-        logic.logic_random.set_seed_words(seed_words);
+        logic.timing.logic_random.set_seed_words(seed_words);
     }
 
     /// Install a fully staged save world and its GameClient companion.
@@ -286,9 +286,9 @@ impl CnCGameEngine {
         // Reject unexplained Core callbacks before invalidating the old UI,
         // replacing its world, or admitting the candidate camera continuation.
         if let Err(reason) = self.acquire_host_world("install restored world")
-            .and_then(|()| self.rejected_native_worlds.validate_admission())
+            .and_then(|()| self.transition.rejected_native_worlds.validate_admission())
         {
-            self.rejected_native_worlds.retain(
+            self.transition.rejected_native_worlds.retain(
                 Some(Box::new(staged.logic)),
                 staged.native_map,
                 reason.clone(),
@@ -312,7 +312,7 @@ impl CnCGameEngine {
             owns_session_camera,
             logic_rng_seed_words,
         } = staged;
-        let runtime_world = match runtime_world.preflight_native(&logic.world_services) {
+        let runtime_world = match runtime_world.preflight_native(&logic.services.world_services) {
             Ok(world) => world,
             Err(error) => {
                 let cleanup = self.reject_receiving_world_candidate(logic, native_map);
@@ -346,14 +346,14 @@ impl CnCGameEngine {
         // This prepares only the detached candidate and cannot reset the receiver.
         let mut recorder_inputs = self
             .game_logic
-            .replay_pending
+            .timing.replay_pending
             .recorder_owned()
             .owner_inputs()
             .expect("receiving native Recorder inputs")
             .clone();
         recorder_inputs.map = logic.get_current_map_name().to_owned();
-        recorder_inputs.seed = logic.logic_base_seed;
-        logic.replay_pending.reset_recorder_owned(recorder_inputs);
+        recorder_inputs.seed = logic.timing.logic_base_seed;
+        logic.timing.replay_pending.reset_recorder_owned(recorder_inputs);
         profile.mark("host_preflight");
         if let Err(error) = self.retire_world_for_restore(entry) {
             let cleanup = self.reject_receiving_world_candidate(logic, native_map);
@@ -367,7 +367,7 @@ impl CnCGameEngine {
         // Some DrawModule destructors consult TheGameClient during teardown.
         #[cfg(feature = "game_client")]
         let pending_map_audio = match native_map
-            .install_owned_worlds(&mut self.game_client, &mut self.render_pipeline)
+            .install_owned_worlds(&mut self.control.game_client, &mut self.render.render_pipeline)
         {
             Ok(audio) => audio,
             Err((error, mut rejected)) => {
@@ -383,54 +383,54 @@ impl CnCGameEngine {
 
         #[cfg(feature = "game_client")]
         {
-            let common = logic.world_services.common();
+            let common = logic.services.world_services.common();
             *common.ini.control_bar_scheme_handle().write() = control_bar_scheme;
-            if let Some(images) = self.control_bar.fresh_ui_image_collection() {
-                let mut slot = lock_or_recover(logic.world_services.client_image_collection());
+            if let Some(images) = self.control.control_bar.fresh_ui_image_collection() {
+                let mut slot = lock_or_recover(logic.services.world_services.client_image_collection());
                 *slot = Some(std::sync::Arc::new(parking_lot::RwLock::new(images)));
             }
             let language = *lock_or_recover(&receiving_ui.system.language_current);
             *lock_or_recover(&common.system.language_current) = language;
             // GameText::reset clears map strings, leaving the client CSF intact.
-            read_or_recover(self.game_client.game_text_store())
+            read_or_recover(self.control.game_client.game_text_store())
                 .publish_legacy_language_strings_in(common);
         }
         runtime_world.publish_services();
         // Only admitted replacement cancels a source prepared start. Failed
         // staging/preflight above retains its live pending owner and windows.
-        self.pending_match_start = None;
+        self.transition.pending_match_start = None;
         self.destroy_source_new_game_background();
         // The staged map starts at the receiving client RNG position.
         // Commit the accepted map's draws even for the pose-only camera path.
         #[cfg(feature = "game_client")]
-        let staged_client_random = logic.session_view.client_random.clone();
+        let staged_client_random = logic.view.session_view.client_random.clone();
         admit_staged_session_view(
-            &mut self.game_logic.session_view,
-            &mut logic.session_view,
+            &mut self.game_logic.view.session_view,
+            &mut logic.view.session_view,
             owns_session_camera,
         );
         #[cfg(feature = "game_client")]
         {
-            logic.session_view.client_random = staged_client_random;
+            logic.view.session_view.client_random = staged_client_random;
         }
         // Campaign maps reserve slot zero for neutral. The admitted map
         // has selected its human by now, just as on a fresh campaign start.
         let saved_local = logic
-            .player_setup.initial_skirmish_admission
+            .definitions.player_setup.initial_skirmish_admission
             .as_ref()
             .and_then(|initial| initial.local_slot)
             .or_else(|| logic.local_player_id());
         #[cfg(feature = "game_client")]
-        self.control_bar.discard_pending_command_clicks();
+        self.control.control_bar.discard_pending_command_clicks();
         #[cfg(feature = "game_client")]
-        self.game_client.clear_pending_client_messages();
+        self.control.game_client.clear_pending_client_messages();
         // Retire the old world's communicator before switching name-key
         // namespaces. A hidden campaign list can otherwise outlive its map
         // and reappear instead of the restored skirmish roster.
         #[cfg(feature = "game_client")]
-        if !self.runtime_host_headless && matches!(self.game_logic.game_mode(),
+        if !self.host.headless && matches!(self.game_logic.game_mode(),
             crate::game_logic::GameMode::SinglePlayer | crate::game_logic::GameMode::Skirmish) {
-            self.game_client.with_window_event_effects(None, |effects| {
+            self.control.game_client.with_window_event_effects(None, |effects| {
                 effects.with_manager(|manager, effects| {
                     game_client::gui::callbacks::diplomacy::reset_diplomacy(manager, effects)
                         .map_err(|error| error.to_string())
@@ -494,31 +494,31 @@ impl CnCGameEngine {
         // GameState::loadGame resets Miles before restored post-process
         // submissions. Detached staging keeps that reset behind acceptance.
         #[cfg(feature = "game_client")]
-        self.menu_audio.reset();
+        self.sound.menu_audio.reset();
         if let Some(audio) = self
-            .subsystem_manager
+            .application.subsystem_manager
             .get_mut::<crate::subsystem_manager::AudioManagerSubsystem>()
         {
             crate::subsystem_manager::SubsystemInterface::reset(audio)
                 .map_err(|err| format!("failed to reset receiving audio before restore: {err}")).map_err(HostLoadFailure::Committed)?;
         }
         #[cfg(feature = "game_client")]
-        self.game_client.retire_native_direct_audio();
+        self.control.game_client.retire_native_direct_audio();
         if let Some(local) = saved_local {
             self.current_player_id = local;
-            self.host_match_local_player_id = Some(local);
+            self.match_view.local_player_id = Some(local);
             #[cfg(feature = "game_client")]
-            self.game_client.set_local_player_id(local as i32);
+            self.control.game_client.set_local_player_id(local as i32);
         }
         #[cfg(feature = "game_client")]
-        if entry == SaveLoadEntry::UserInterface && !self.runtime_host_headless {
+        if entry == SaveLoadEntry::UserInterface && !self.host.headless {
             self.show_accepted_saved_load_screen().map_err(HostLoadFailure::Committed)?;
         }
         self.host_admit_snow_for_world();
         #[cfg(feature = "game_client")]
-        self.game_client
+        self.control.game_client
             .bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
-                &self.game_logic.world_services,
+                &self.game_logic.services.world_services,
             )));
         Ok(())
     }
@@ -539,7 +539,7 @@ impl CnCGameEngine {
             );
             let (content, mut color_for_object) = self.game_logic.drawable_restore_inputs(is_night);
             let restore_result = self
-                .game_client
+                .control.game_client
                 .restore_from_archive_with_receiving_content_and_indicator_colors(
                     archive,
                     content,
@@ -554,7 +554,7 @@ impl CnCGameEngine {
         crate::save_load::snapshot::world_runtime_persist::apply_drawable_xfer_to_client(
             &client_persist.drawable_xfer,
             &self.game_logic,
-            &mut self.game_client,
+            &mut self.control.game_client,
         );
         #[cfg(feature = "game_client")]
         let restore_drawable_postprocess = game_client_archive.is_some();
@@ -566,12 +566,12 @@ impl CnCGameEngine {
                 use super::super::native_view_effects::NativeRendererViewEffects;
                 let policy = super::super::native_view_effects::receiving_native_drawable_policy_for(&self.game_logic);
                 let mut retirement = game_client::core::game_client::NativeParticleRetirementService;
-                let (_, _, drawables) = self.game_client.split_frame_snow_and_drawable_owner();
+                let (_, _, drawables) = self.control.game_client.split_frame_snow_and_drawable_owner();
                 let mut view = NativeRendererViewEffects::new(
-                    self.render_pipeline.borrow_native_installed_poses(),
-                    &mut self.graphics_system,
+                    self.render.render_pipeline.borrow_native_installed_poses(),
+                    &mut self.render.graphics_system,
                     drawables,
-                    self.host_direct_visual_world_epoch,
+                    self.render.host_direct_visual_world_epoch,
                     self.current_player_id,
                     policy,
                     &mut retirement,
@@ -589,7 +589,7 @@ impl CnCGameEngine {
         // Drawables. The saved track is queued before permanent ambient cues.
         pending_map_audio.admit_after_restore(
             &mut self.game_logic,
-            super::super::native_audio_effects::NativeAudioService::receiving(&mut self.subsystem_manager)
+            super::super::native_audio_effects::NativeAudioService::receiving(&mut self.application.subsystem_manager)
                 .as_mut(),
         ).map_err(HostLoadFailure::Committed)?;
         #[cfg(feature = "game_client")]
@@ -609,7 +609,7 @@ impl CnCGameEngine {
                     .and_then(|id| logic.host_object(crate::game_logic::ObjectId(id)))
                     .map(|object| object.get_transform_matrix())
             };
-            self.game_client
+            self.control.game_client
                 .load_drawable_post_process_with_native_audio(
                     policy.time_of_day,
                     &mut locality_for_object,
@@ -634,40 +634,40 @@ impl CnCGameEngine {
         let owned_camera = (owns_session_camera && camera_continuation.is_some()).then(|| {
             (
                 crate::presentation_frame::camera::continuation::SessionCameraState::capture(
-                    &self.game_logic.session_view.camera,
+                    &self.game_logic.view.session_view.camera,
                 ),
-                self.game_logic.session_view.camera.rotation,
+                self.game_logic.view.session_view.camera.rotation,
                 self.game_logic
-                    .session_view
+                    .view.session_view
                     .camera
                     .rotation_registers
                     .capture(),
             )
         });
         // Queued local gestures must not target recycled IDs in the loaded world.
-        self.planned_orders = Default::default();
+        self.orders.planned_orders = Default::default();
         #[cfg(feature = "game_client")]
         {
-            self.production_loops = Default::default();
+            self.orders.production_loops = Default::default();
         }
         #[cfg(gpui_menu_native)]
         {
-            self.build_plans = Default::default();
+            self.orders.build_plans = Default::default();
         }
         if let Some(camera) = camera_continuation {
             self.admit_camera_continuation(camera);
             if let Some((owned, timing, registers)) = owned_camera {
-                owned.admit(&mut self.game_logic.session_view.camera);
-                self.game_logic.session_view.camera.rotation = timing;
-                self.game_logic.session_view.camera.rotation_registers =
+                owned.admit(&mut self.game_logic.view.session_view.camera);
+                self.game_logic.view.session_view.camera.rotation = timing;
+                self.game_logic.view.session_view.camera.rotation_registers =
                     crate::presentation_frame::camera::registers::RotationRegisters::restore(
                         registers,
                     );
             }
         } else if !owns_session_camera && let Some(camera) = client_persist.camera {
-            self.game_logic.session_view.target = glam::Vec3::from_array(camera.target);
+            self.game_logic.view.session_view.target = glam::Vec3::from_array(camera.target);
         } else if !owns_session_camera && let Some(camera) = client_persist.tactical_view_camera {
-            self.game_logic.session_view.target =
+            self.game_logic.view.session_view.target =
                 glam::Vec3::new(camera.position[0], camera.position[2], camera.position[1]);
         }
     }
@@ -684,12 +684,12 @@ impl CnCGameEngine {
         if terrain_visual.is_some() {
             self.admit_pending_native_terrain_trees();
         }
-        if let Some(visual) = self.render_pipeline.native_terrain_mut() {
+        if let Some(visual) = self.render.render_pipeline.native_terrain_mut() {
             if let Some(terrain_visual) = terrain_visual {
                 // C++ GameState restores TerrainVisual after GameClient.
                 // Map admission has already installed the authored tree types.
                 let mut random = super::super::native_frame_receiver::ReceivingTreeRandom(
-                    &mut self.game_logic.session_view.client_random,
+                    &mut self.game_logic.view.session_view.client_random,
                 );
                 visual.apply_saved_terrain_visual(&terrain_visual, &mut random);
             } else if let Some(configured) = map_water_configuration {
@@ -708,62 +708,62 @@ impl CnCGameEngine {
         // continuation already admitted its fixed basis, HAG goal, pending
         // movements and impulses; rebuilding them here would discard callback FX.
         self.last_presentation_frame = None;
-        self.last_tick_meta = None;
-        self.sim_feedback.clear();
-        self.render_pipeline.set_presentation_frame(None);
+        self.simulation.last_tick_meta = None;
+        self.simulation.sim_feedback.clear();
+        self.render.render_pipeline.set_presentation_frame(None);
         self.ensure_presentation_env_seeded().map_err(HostLoadFailure::Committed)?;
         if !has_camera_continuation {
-            self.game_logic.session_view.camera.invalidate_constraints();
+            self.game_logic.view.session_view.camera.invalidate_constraints();
             (
-                self.game_logic.session_view.target,
-                self.game_logic.session_view.camera.camera_position,
-                self.game_logic.session_view.camera.camera_zoom,
-                self.game_logic.session_view.camera.native_camera,
+                self.game_logic.view.session_view.target,
+                self.game_logic.view.session_view.camera.camera_position,
+                self.game_logic.view.session_view.camera.camera_zoom,
+                self.game_logic.view.session_view.camera.native_camera,
             ) = Self::bootstrap_native_camera_for_loaded_map(
                 self.game_logic.isInShellGame(),
                 self.current_player_id,
                 Self::startup_camera_defaults_for(&self.game_logic),
                 self.last_presentation_frame.as_deref(),
             );
-            self.game_logic.session_view.camera.camera_pitch_radians = 0.0;
-            self.game_logic.session_view.camera.camera_yaw_radians = 0.0;
+            self.game_logic.view.session_view.camera.camera_pitch_radians = 0.0;
+            self.game_logic.view.session_view.camera.camera_yaw_radians = 0.0;
             self.game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .cancel_scalar_movements();
             if let Some(camera) = client_persist.camera {
-                self.game_logic.session_view.camera.camera_position =
+                self.game_logic.view.session_view.camera.camera_position =
                     glam::Vec3::from_array(camera.position);
-                self.game_logic.session_view.target = glam::Vec3::from_array(camera.target);
-                self.game_logic.session_view.camera.camera_zoom = camera.zoom;
-                self.game_logic.session_view.camera.camera_yaw_radians = camera.angle;
+                self.game_logic.view.session_view.target = glam::Vec3::from_array(camera.target);
+                self.game_logic.view.session_view.camera.camera_zoom = camera.zoom;
+                self.game_logic.view.session_view.camera.camera_yaw_radians = camera.angle;
                 self.sync_orbit_from_camera_transform();
                 if let Some(terrain) =
-                    self.native_camera_terrain_height_around(self.game_logic.session_view.target)
+                    self.native_camera_terrain_height_around(self.game_logic.view.session_view.target)
                 {
-                    let camera = &mut self.game_logic.host_mut().session_view.camera;
+                    let camera = &mut self.game_logic.host_mut().view.session_view.camera;
                     camera.native_camera.admit_restored_pose_height(camera.camera_zoom, terrain);
                 }
             } else if let Some(camera) = client_persist.tactical_view_camera {
-                self.game_logic.session_view.target =
+                self.game_logic.view.session_view.target =
                     glam::Vec3::new(camera.position[0], camera.position[2], camera.position[1]);
-                self.game_logic.session_view.camera.camera_yaw_radians = camera.angle;
+                self.game_logic.view.session_view.camera.camera_yaw_radians = camera.angle;
                 self.apply_camera_orbit_transform();
             }
             let (_, render_look) = self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .native_camera
                 .basis()
                 .pose(
-                    self.game_logic.session_view.target,
-                    self.game_logic.session_view.camera.camera_zoom,
-                    self.game_logic.session_view.camera.camera_pitch_radians,
-                    self.game_logic.session_view.camera.camera_yaw_radians,
+                    self.game_logic.view.session_view.target,
+                    self.game_logic.view.session_view.camera.camera_zoom,
+                    self.game_logic.view.session_view.camera.camera_pitch_radians,
+                    self.game_logic.view.session_view.camera.camera_yaw_radians,
                 );
-            self.game_logic.session_view.camera.view_matrix = glam::Mat4::look_at_rh(
-                self.game_logic.session_view.camera.camera_position,
+            self.game_logic.view.session_view.camera.view_matrix = glam::Mat4::look_at_rh(
+                self.game_logic.view.session_view.camera.camera_position,
                 render_look,
                 glam::Vec3::Y,
             );
@@ -794,18 +794,18 @@ impl CnCGameEngine {
         // validates source identity against that receiving frame and removes
         // each candidate once, so a failed/missing W3D asset cannot replay a
         // stale timeline on a later frame.
-        self.render_pipeline
+        self.render.render_pipeline
             .queue_client_drawable_restore(client_drawables);
         if self
             .game_logic
-            .session_view
+            .view.session_view
             .camera
             .input_policy
             .map_parsed_game_data()
         {
-            self.ui_manager.reload_options_preferences();
+            self.control.ui_manager.reload_options_preferences();
         }
-        self.ui_manager
+        self.control.ui_manager
             .admit_camera_input_defaults(self.game_logic.camera_input_rules());
         // Transaction adaptation: only the successful receiving commit may
         // update controls, after its restored/default camera is installed.
@@ -821,9 +821,9 @@ impl CnCGameEngine {
         let challenge = campaign_state.as_ref().is_some_and(|state| state.is_challenge);
         #[cfg(feature = "game_client")]
         if let Some(state) = campaign_state {
-            self.game_client.campaign_manager_mut().apply_logic_chunk_state(state);
+            self.control.game_client.campaign_manager_mut().apply_logic_chunk_state(state);
         } else {
-            let manager = self.game_client.campaign_manager_mut();
+            let manager = self.control.game_client.campaign_manager_mut();
             manager.set_campaign("");
             manager.clear_challenge_game_info();
         }
@@ -1005,7 +1005,7 @@ impl CnCGameEngine {
                 manager, logic, reason,
             ));
         }
-        let checked = match runtime_world.preflight_native(&logic.world_services) {
+        let checked = match runtime_world.preflight_native(&logic.services.world_services) {
             Ok(checked) => checked,
             Err(reason) => {
                 return Err(Self::reject_logical_restore_candidate(
@@ -1026,8 +1026,8 @@ impl CnCGameEngine {
         }
         checked.publish_services();
         admit_staged_session_view(
-            &mut live.session_view,
-            &mut logic.session_view,
+            &mut live.view.session_view,
+            &mut logic.view.session_view,
             owns_session_camera,
         );
         let previous = std::mem::replace(live, logic);
@@ -1053,7 +1053,7 @@ impl CnCGameEngine {
         let candidate = crate::game_logic::GameLogic::in_application(
             &live_services.common().application,
         );
-        candidate.world_services.common().ini.gameplay_defs.write().rank = ranks;
+        candidate.services.world_services.common().ini.gameplay_defs.write().rank = ranks;
         candidate
     }
 
@@ -1085,14 +1085,14 @@ impl CnCGameEngine {
         let definitions = live
             .team_factory
             .detached_definition_catalog(definition_names.as_deref())?;
-        let mut candidate = Self::new_restore_world(&live.world_services);
+        let mut candidate = Self::new_restore_world(&live.services.world_services);
         let stage = HostRuntimeWorldStage::begin(
-            &candidate.world_services,
+            &candidate.services.world_services,
         );
         let preparation = (|| -> Result<_, String> {
-            candidate.object_content.receiving_module_content = live.object_content.receiving_module_content.clone();
-            candidate.object_content.receiving_object_definitions = live.object_content.receiving_object_definitions.clone();
-            candidate.object_content.receiving_template_baseline = live.receiving_template_baseline_snapshot();
+            candidate.definitions.object_content.receiving_module_content = live.definitions.object_content.receiving_module_content.clone();
+            candidate.definitions.object_content.receiving_object_definitions = live.definitions.object_content.receiving_object_definitions.clone();
+            candidate.definitions.object_content.receiving_template_baseline = live.definitions.receiving_template_baseline_snapshot();
             candidate.start_new_game_for_restore_in_campaign_session(
                 live.game_mode(),
                 decoded
@@ -1108,21 +1108,21 @@ impl CnCGameEngine {
             // The receiving loaded catalog owns name/mask allocation order; the
             // snapshot carries purchased/pending state, not UpgradeTemplate INI.
             // Clone the value-owned catalog before admitting that runtime state.
-            candidate.map_definitions.upgrade_definitions = live.map_definitions.upgrade_definitions.clone();
-            candidate.map_definitions.upgrade_definition_base = live.map_definitions.upgrade_definition_base.clone();
-            if let Some(definitions) = &live.player_setup.player_template_definitions {
+            candidate.definitions.map_definitions.upgrade_definitions = live.definitions.map_definitions.upgrade_definitions.clone();
+            candidate.definitions.map_definitions.upgrade_definition_base = live.definitions.map_definitions.upgrade_definition_base.clone();
+            if let Some(definitions) = &live.definitions.player_setup.player_template_definitions {
                 candidate.admit_player_template_definitions(definitions.clone())?;
             }
-            candidate.player_setup.multiplayer_definitions = live.player_setup.multiplayer_definitions.clone();
-            candidate.combat_rules.locomotor_definition_base = live.combat_rules.locomotor_definition_base.clone();
-            candidate.combat_rules.locomotor_definitions = live.combat_rules.locomotor_definitions.clone();
+            candidate.definitions.player_setup.multiplayer_definitions = live.definitions.player_setup.multiplayer_definitions.clone();
+            candidate.rules.combat_rules.locomotor_definition_base = live.rules.combat_rules.locomotor_definition_base.clone();
+            candidate.rules.combat_rules.locomotor_definitions = live.rules.combat_rules.locomotor_definitions.clone();
             let baseline = RestoreBaseline::from_world(live);
             baseline.admit_object_catalog(&mut candidate);
             baseline.admit_gameplay_rules(&mut candidate)?;
             baseline.admit_terrain_and_lighting(&mut candidate)?;
             baseline
                 .receiver
-                .seed_camera(&mut candidate.session_view.camera);
+                .seed_camera(&mut candidate.view.session_view.camera);
             // Definitions only: IDs/order/controllers retained, mutable script
             // caches and Team instances never shared with the running factory.
             drop(
@@ -1164,7 +1164,7 @@ impl CnCGameEngine {
             }
         };
         let staged = stage.finish();
-        let checked = match staged.preflight_native(&candidate.world_services) {
+        let checked = match staged.preflight_native(&candidate.services.world_services) {
             Ok(checked) => checked,
             Err(reason) => {
                 return Err(Self::reject_logical_restore_candidate(
@@ -1183,8 +1183,8 @@ impl CnCGameEngine {
         }
         checked.publish_services();
         admit_staged_session_view(
-            &mut live.session_view,
-            &mut candidate.session_view,
+            &mut live.view.session_view,
+            &mut candidate.view.session_view,
             owns_camera,
         );
         let previous = std::mem::replace(live, candidate);
@@ -1271,15 +1271,15 @@ impl CnCGameEngine {
         let initial_skirmish =
             crate::save_load::snapshot::initial_skirmish::read_for_restore_with_settings(
                 snapshot,
-                source.player_setup.player_template_definitions.as_ref(),
-                source.player_setup.multiplayer_definitions.as_deref(),
+                source.definitions.player_setup.player_template_definitions.as_ref(),
+                source.definitions.player_setup.multiplayer_definitions.as_deref(),
             )
             .map_err(|error| error.to_string())?;
         if mode == crate::game_logic::GameMode::Skirmish {
             let initial = initial_skirmish.as_ref().ok_or("Missing saved initial SkirmishGameInfo and native resolved admission; cannot reconstruct participant definitions")?;
             initial.validate_definitions_with_settings(
-                source.player_setup.player_template_definitions.as_ref(),
-                source.player_setup.multiplayer_definitions.as_deref(),
+                source.definitions.player_setup.player_template_definitions.as_ref(),
+                source.definitions.player_setup.multiplayer_definitions.as_deref(),
             )?;
         } else if initial_skirmish.is_some() {
             return Err("initial Skirmish admission supplied for another game mode".into());
@@ -1329,42 +1329,42 @@ impl CnCGameEngine {
             staged.lend_application_assets_for_restore(assets);
         }
         let runtime_stage =
-            HostRuntimeWorldStage::begin(&staged.world_services);
+            HostRuntimeWorldStage::begin(&staged.services.world_services);
         // TerrainLogic::enableWaterGrid reads the receiving application's
         // authored GameData. Keep the candidate's copy detached until commit.
         let receiving_game_data = lock_or_recover(&live_services.common().system.global_data)
             .as_ref()
             .map(|data| Arc::new(parking_lot::RwLock::new(data.read().clone())));
-        *lock_or_recover(&staged.world_services.common().system.global_data) = receiving_game_data;
+        *lock_or_recover(&staged.services.world_services.common().system.global_data) = receiving_game_data;
         // C++ client/audio random streams outlive a map reload. The detached
         // candidate starts at the receiving world's current position; only a
         // successful candidate commits the draws made while rebuilding it.
-        let source_view = &source.session_view;
-        staged.session_view.client_random = source_view.client_random.clone();
-        staged.session_view.audio_random = source_view.audio_random.clone();
+        let source_view = &source.view.session_view;
+        staged.view.session_view.client_random = source_view.client_random.clone();
+        staged.view.session_view.audio_random = source_view.audio_random.clone();
         // Match the receiving application's pristine Upgrade.ini catalog before
         // GameLogic startup/reset and saved-map INI parsing. Current is reset to
         // this base, then map-owned definitions are reapplied in original order.
-        staged.map_definitions.upgrade_definition_base = baseline.upgrade_definition_base.clone();
-        staged.map_definitions.upgrade_definitions = staged.map_definitions.upgrade_definition_base.clone();
-        if let Some(definitions) = &source.combat_rules.locomotor_definition_base {
+        staged.definitions.map_definitions.upgrade_definition_base = baseline.upgrade_definition_base.clone();
+        staged.definitions.map_definitions.upgrade_definitions = staged.definitions.map_definitions.upgrade_definition_base.clone();
+        if let Some(definitions) = &source.rules.combat_rules.locomotor_definition_base {
             staged.admit_locomotor_definitions(definitions.clone())?;
         }
-        if let Some(definitions) = &source.player_setup.player_template_definitions {
+        if let Some(definitions) = &source.definitions.player_setup.player_template_definitions {
             staged.admit_player_template_definitions(definitions.clone())?;
         }
-        staged.player_setup.multiplayer_definitions = source.player_setup.multiplayer_definitions.clone();
+        staged.definitions.player_setup.multiplayer_definitions = source.definitions.player_setup.multiplayer_definitions.clone();
         baseline.admit_gameplay_rules(&mut staged)?;
-        staged.combat_rules.damage_fx_base = source.combat_rules.damage_fx_base.clone();
-        staged.combat_rules.damage_fx_definitions = staged.combat_rules.damage_fx_base.clone();
+        staged.rules.combat_rules.damage_fx_base = source.rules.combat_rules.damage_fx_base.clone();
+        staged.rules.combat_rules.damage_fx_definitions = staged.rules.combat_rules.damage_fx_base.clone();
         #[cfg(feature = "game_client")]
         if let Some(catalog) = source.fx_baseline() {
             staged.admit_fx_baseline(catalog.clone());
         }
         baseline.admit_terrain_and_lighting(&mut staged)?;
-        staged.object_content.receiving_module_content = source.object_content.receiving_module_content.clone();
-        staged.object_content.receiving_object_definitions = source.object_content.receiving_object_definitions.clone();
-        staged.object_content.receiving_template_baseline = source.receiving_template_baseline_map().map(|baseline| {
+        staged.definitions.object_content.receiving_module_content = source.definitions.object_content.receiving_module_content.clone();
+        staged.definitions.object_content.receiving_object_definitions = source.definitions.object_content.receiving_object_definitions.clone();
+        staged.definitions.object_content.receiving_template_baseline = source.definitions.receiving_template_baseline_map().map(|baseline| {
             crate::game_logic::game_logic::ReceivingTemplateBaseline::Snapshot(
                 std::sync::Arc::new(baseline.clone()),
             )
@@ -1389,7 +1389,7 @@ impl CnCGameEngine {
         // Detached receiving seed; no live settings change on failed load.
         baseline
             .receiver
-            .seed_camera(&mut staged.session_view.camera);
+            .seed_camera(&mut staged.view.session_view.camera);
         // Map object restoration needs the live INI/template catalog.  Keep
         // custom/mod templates from the source match while retaining the fresh
         // world's standard startup catalog.

@@ -99,7 +99,7 @@ fn skirmish_difficulty_from_int(value: i32) -> Option<Difficulty> {
 /// Lobby/map cash is applied separately after Player::init when set.
 pub fn default_starting_cash() -> u32 {
     game_engine::common::ini::get_global_data()
-        .map(|data| data.read().default_starting_cash.max(0) as u32)
+        .map(|data| data.read().balance.default_starting_cash.max(0) as u32)
         .filter(|&cash| cash > 0)
         .unwrap_or(0)
 }
@@ -335,7 +335,7 @@ impl GameInitializer {
             let definitions = definitions.as_ref().map(|data| data.read().clone());
             let source = definitions
                 .as_ref()
-                .map(|data| data.map_name.as_str())
+                .map(|data| data.files.map_name.as_str())
                 .unwrap_or("");
             terrain.new_map_with_water_configuration(
                 false,

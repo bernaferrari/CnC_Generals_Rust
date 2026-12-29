@@ -39,7 +39,7 @@ fn seeded(text: &str) -> GameLogic {
         1
     );
     assert!(
-        world.templates[NAME].receiving_object_definition.is_some(),
+        world.definitions.templates[NAME].modules.receiving_object_definition.is_some(),
         "actual initial seed must retain captured authored identity before admission"
     );
     world
@@ -50,13 +50,13 @@ fn receiving(rate: Option<f32>) -> GameLogic {
     world
         .admit_receiving_module_content(producer(&text))
         .unwrap();
-    assert!(world.object_content.receiving_template_baseline.is_some());
+    assert!(world.definitions.object_content.receiving_template_baseline.is_some());
     world
 }
 fn frame(world: &mut GameLogic, id: ObjectId) -> PresentationFrame {
     let frame = PresentationFrame::try_build_from_logic(world, 0).unwrap();
     let direct = frame
-        .direct_host_drawables
+        .poses.direct_host_drawables
         .iter()
         .find(|row| row.object.id == id)
         .unwrap();
@@ -66,7 +66,7 @@ fn frame(world: &mut GameLogic, id: ObjectId) -> PresentationFrame {
 }
 fn rate(world: &GameLogic, name: &str) -> f32 {
     world
-        .object_content.receiving_module_content
+        .definitions.object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .admitted_template(name)
@@ -105,16 +105,16 @@ fn selected_portraits_freeze_from_the_owning_match_template() {
     let first_frame = frame(&mut first, a);
     let peer_frame = frame(&mut peer, b);
     assert_eq!(
-        first_frame.selected_portraits[&a].as_deref(),
+        first_frame.commands.selected_portraits[&a].as_deref(),
         Some("FirstPortrait"),
     );
     assert_eq!(
-        peer_frame.selected_portraits[&b].as_deref(),
+        peer_frame.commands.selected_portraits[&b].as_deref(),
         Some("PeerPortrait"),
     );
 
     first.host_object_mut(a).unwrap().status.selected = false;
-    assert!(!frame(&mut first, a).selected_portraits.contains_key(&a));
+    assert!(!frame(&mut first, a).commands.selected_portraits.contains_key(&a));
 }
 
 #[test]
@@ -124,9 +124,9 @@ fn receiving_factory_and_frozen_frame_keep_same_name_same_id_peer_data_after_for
     let a = first.create_object(NAME, Team::USA, Vec3::ZERO).unwrap();
     let b = peer.create_object(NAME, Team::USA, Vec3::ZERO).unwrap();
     assert_eq!(a, b);
-    assert_eq!(first.host_object(a).unwrap().health.current, 40.0);
+    assert_eq!(first.host_object(a).unwrap().active_body_ledger.health.current, 40.0);
     let plan = first
-        .object_content.receiving_module_content
+        .definitions.object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .admitted_template(NAME)
@@ -138,7 +138,7 @@ fn receiving_factory_and_frozen_frame_keep_same_name_same_id_peer_data_after_for
     assert!(Arc::ptr_eq(
         &plan,
         &first
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .unwrap()
             .admitted_template(NAME)
@@ -148,8 +148,8 @@ fn receiving_factory_and_frozen_frame_keep_same_name_same_id_peer_data_after_for
     assert_eq!(rate(&peer, NAME), PEER_RATE_PER_FRAME);
     let later = frame(&mut first, a);
     assert_eq!(
-        frozen.direct_host_drawables[0].receiving_client_template,
-        later.direct_host_drawables[0].receiving_client_template,
+        frozen.poses.direct_host_drawables[0].receiving_client_template,
+        later.poses.direct_host_drawables[0].receiving_client_template,
         "freezing and peer reset must not parse or replace the receiving capability"
     );
 }
@@ -164,7 +164,7 @@ fn captured_missing_admission_rejects_while_uncaptured_programmatic_template_is_
         error.contains("absent from its originating module content"),
         "{error}"
     );
-    assert!(captured.object_content.receiving_module_content.is_none());
+    assert!(captured.definitions.object_content.receiving_module_content.is_none());
     assert!(captured.objects.registered_is_empty());
     assert!(
         captured
@@ -173,7 +173,7 @@ fn captured_missing_admission_rejects_while_uncaptured_programmatic_template_is_
         "captured source is not a Compatibility fallback"
     );
     let mut programmatic = GameLogic::new();
-    programmatic.templates.insert(
+    programmatic.definitions.templates.insert(
         "UncapturedProgrammatic".into(),
         ThingTemplate::new("UncapturedProgrammatic"),
     );
@@ -182,7 +182,7 @@ fn captured_missing_admission_rejects_while_uncaptured_programmatic_template_is_
         .unwrap();
     let frame = PresentationFrame::try_build_from_logic(&mut programmatic, 0).unwrap();
     let direct = frame
-        .direct_host_drawables
+        .poses.direct_host_drawables
         .iter()
         .find(|row| row.object.id == id)
         .unwrap();
@@ -193,9 +193,9 @@ fn captured_missing_admission_rejects_while_uncaptured_programmatic_template_is_
 #[test]
 fn receiving_map_solo_order_and_reset_restore_absent_base_fields_and_remove_map_only_templates() {
     let mut world = receiving(Some(2.5));
-    let baseline = world.templates[NAME].asset_scale;
+    let baseline = world.definitions.templates[NAME].asset_scale;
     let peer = world
-        .object_content.receiving_module_content
+        .definitions.object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .admitted_template(NAME)
@@ -206,11 +206,11 @@ fn receiving_map_solo_order_and_reset_restore_absent_base_fields_and_remove_map_
             format!("Object {NAME}\nScale = 4\nEnd"),
         ])
         .unwrap();
-    assert_eq!(world.templates[NAME].asset_scale, 4.0);
-    assert_eq!(world.templates["ReceivingMapOnly"].asset_scale, 5.0);
+    assert_eq!(world.definitions.templates[NAME].asset_scale, 4.0);
+    assert_eq!(world.definitions.templates["ReceivingMapOnly"].asset_scale, 5.0);
     assert!(
         world
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .unwrap()
             .admitted_template("ReceivingMapOnly")
@@ -219,7 +219,7 @@ fn receiving_map_solo_order_and_reset_restore_absent_base_fields_and_remove_map_
     assert!(!Arc::ptr_eq(
         &peer,
         &world
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .unwrap()
             .admitted_template(NAME)
@@ -227,13 +227,13 @@ fn receiving_map_solo_order_and_reset_restore_absent_base_fields_and_remove_map_
     ));
     world.apply_receiving_module_overrides(&[]).unwrap();
     assert_eq!(
-        world.templates[NAME].asset_scale, baseline,
+        world.definitions.templates[NAME].asset_scale, baseline,
         "absent base Scale must erase previous map residue"
     );
-    assert!(!world.templates.contains_key("ReceivingMapOnly"));
+    assert!(!world.definitions.templates.contains_key("ReceivingMapOnly"));
     assert!(
         world
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .unwrap()
             .admitted_template("ReceivingMapOnly")
@@ -242,7 +242,7 @@ fn receiving_map_solo_order_and_reset_restore_absent_base_fields_and_remove_map_
     assert!(Arc::ptr_eq(
         &peer,
         &world
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .unwrap()
             .admitted_template(NAME)
@@ -257,14 +257,14 @@ fn rejected_receiving_map_tail_keeps_both_catalogs_and_host_templates_unchanged(
         .apply_receiving_module_overrides(&[format!("Object {NAME}\nScale = 3\nEnd")])
         .unwrap();
     let plan = world
-        .object_content.receiving_module_content
+        .definitions.object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .admitted_template(NAME)
         .unwrap();
     let definition = Arc::clone(
         world
-            .object_content.receiving_object_definitions
+            .definitions.object_content.receiving_object_definitions
             .as_ref()
             .unwrap()
             .get(NAME)
@@ -273,11 +273,11 @@ fn rejected_receiving_map_tail_keeps_both_catalogs_and_host_templates_unchanged(
     let error = world.apply_receiving_module_overrides(&[
         format!("Object {NAME}\nScale = 9\nEnd\nObject InvalidTail\nUnrecognizedReceivingField = Yes\nEnd")]).unwrap_err();
     assert!(error.to_string().contains("Unknown Object field"), "{error}");
-    assert_eq!(world.templates[NAME].asset_scale, 3.0);
+    assert_eq!(world.definitions.templates[NAME].asset_scale, 3.0);
     assert!(Arc::ptr_eq(
         &plan,
         &world
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .unwrap()
             .admitted_template(NAME)
@@ -286,13 +286,13 @@ fn rejected_receiving_map_tail_keeps_both_catalogs_and_host_templates_unchanged(
     assert!(Arc::ptr_eq(
         &definition,
         world
-            .object_content.receiving_object_definitions
+            .definitions.object_content.receiving_object_definitions
             .as_ref()
             .unwrap()
             .get(NAME)
             .unwrap()
     ));
-    assert!(!world.templates.contains_key("InvalidTail"));
+    assert!(!world.definitions.templates.contains_key("InvalidTail"));
 }
 
 #[test]
@@ -305,7 +305,7 @@ fn encoded_snapshot_rebinds_to_receiving_catalog_without_reparsing_or_peer_subst
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = receiving(Some(2.5));
     let expected = restored
-        .object_content.receiving_module_content
+        .definitions.object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .admitted_template(NAME)
@@ -318,13 +318,13 @@ fn encoded_snapshot_rebinds_to_receiving_catalog_without_reparsing_or_peer_subst
     assert!(Arc::ptr_eq(
         &expected,
         &restored
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .unwrap()
             .admitted_template(NAME)
             .unwrap()
     ));
-    assert_eq!(restored.host_object(id).unwrap().health.current, 40.0);
+    assert_eq!(restored.host_object(id).unwrap().active_body_ledger.health.current, 40.0);
     let _ = frame(&mut restored, id);
     assert_eq!(rate(&restored, NAME), FIRST_RATE_PER_FRAME);
     assert_eq!(rate(&foreign, NAME), PEER_RATE_PER_FRAME);
@@ -348,7 +348,7 @@ Behavior = StealthUpdate OwnModule\nStealthDelay = 1000\nInnateStealth = Yes\nEn
 ChildObject RemovedStealth InheritedStealth\nRemoveModule DefaultStealth\nEnd\n";
     let mut world = GameLogic::new();
     world.admit_receiving_module_content(producer(text)).unwrap();
-    let inherited = world.templates["InheritedStealth"].stealth_update.unwrap();
+    let inherited = world.definitions.templates["InheritedStealth"].stealth.stealth_update.unwrap();
     assert_eq!(inherited.stealth_delay_frames, 90);
     assert!(inherited.granted_by_special_power);
     assert!(!inherited.innate_stealth);
@@ -360,27 +360,27 @@ ChildObject RemovedStealth InheritedStealth\nRemoveModule DefaultStealth\nEnd\n"
     assert_eq!(inherited.forbidden_status, 1 << 24);
     assert_eq!(inherited.disguise_transition_frames, 120);
     assert_eq!(inherited.disguise_reveal_transition_frames, 30);
-    let inherited_template = &world.templates["InheritedStealth"];
-    assert_eq!(inherited_template.stealth_disguise_fx.as_deref(), Some("FX_CustomGain"));
-    assert_eq!(inherited_template.stealth_disguise_reveal_fx.as_deref(), Some("FX_CustomReveal"));
-    assert_eq!(inherited_template.stealth_enemy_detection_eva.as_deref(), Some("EnemyJarmenKellDetected"));
-    assert_eq!(inherited_template.stealth_own_detection_eva.as_deref(), Some("OwnJarmenKellDetected"));
-    let own = world.templates["OwnStealth"].stealth_update.unwrap();
+    let inherited_template = &world.definitions.templates["InheritedStealth"];
+    assert_eq!(inherited_template.stealth.stealth_disguise_fx.as_deref(), Some("FX_CustomGain"));
+    assert_eq!(inherited_template.stealth.stealth_disguise_reveal_fx.as_deref(), Some("FX_CustomReveal"));
+    assert_eq!(inherited_template.stealth.stealth_enemy_detection_eva.as_deref(), Some("EnemyJarmenKellDetected"));
+    assert_eq!(inherited_template.stealth.stealth_own_detection_eva.as_deref(), Some("OwnJarmenKellDetected"));
+    let own = world.definitions.templates["OwnStealth"].stealth.stealth_update.unwrap();
     assert_eq!(own.stealth_delay_frames, 30);
     assert!(own.innate_stealth);
     assert!(!own.granted_by_special_power);
-    assert!(world.templates["RemovedStealth"].stealth_update.is_none());
+    assert!(world.definitions.templates["RemovedStealth"].stealth.stealth_update.is_none());
 
     world.apply_receiving_module_overrides(&[
         "Object InheritedStealth\nReplaceModule DefaultStealth\n\
 Behavior = StealthUpdate MapStealth\nStealthDelay = 500\n\
 InnateStealth = No\nEnd\nEnd\nEnd".to_owned()
     ]).unwrap();
-    let replaced = world.templates["InheritedStealth"].stealth_update.unwrap();
+    let replaced = world.definitions.templates["InheritedStealth"].stealth.stealth_update.unwrap();
     assert_eq!(replaced.stealth_delay_frames, 15);
     assert!(!replaced.granted_by_special_power);
     world.apply_receiving_module_overrides(&[]).unwrap();
-    assert_eq!(world.templates["InheritedStealth"].stealth_update, Some(inherited));
+    assert_eq!(world.definitions.templates["InheritedStealth"].stealth.stealth_update, Some(inherited));
 }
 
 #[test]
@@ -397,13 +397,13 @@ fn client_entry(
     id: ObjectId,
 ) -> game_client::core::game_client::PresentationDrawableSync {
     let direct = frame
-        .direct_host_drawables
+        .poses.direct_host_drawables
         .iter()
         .find(|row| row.object.id == id)
         .unwrap();
     let object = &direct.object;
     game_client::core::game_client::PresentationDrawableSync {
-        receiving_science_player: frame.receiving_science_player.clone(),
+        receiving_science_player: frame.local.receiving_science_player.clone(),
         module_admission: direct
             .receiving_client_template
             .as_ref()
@@ -523,7 +523,7 @@ fn actual_receiving_factory_frame_installs_typed_client_data_and_authored_empty_
                 [entry],
                 0,
                 world
-                    .object_content.receiving_module_content
+                    .definitions.object_content.receiving_module_content
                     .as_mut()
                     .unwrap()
                     .module_factory_mut(),
@@ -553,7 +553,7 @@ fn receiving_snapshot_rejects_unknown_authored_name_before_clearing_live_roster(
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&world).unwrap();
     snapshot.objects.get_mut(&id).unwrap().template_name = "AbsentReceivingObject".into();
-    let before = world.host_object(id).unwrap().health.current;
+    let before = world.host_object(id).unwrap().active_body_ledger.health.current;
     let result = builder.restore_from_snapshot(&snapshot, &mut world);
     let error = result.unwrap_err().to_string();
     assert!(
@@ -561,8 +561,8 @@ fn receiving_snapshot_rejects_unknown_authored_name_before_clearing_live_roster(
         "intended receiving definition rejection: {error}"
     );
     assert_eq!(world.host_object(id).unwrap().get_template().name, NAME);
-    assert_eq!(world.host_object(id).unwrap().health.current, before);
-    assert!(!world.templates.contains_key("AbsentReceivingObject"));
+    assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, before);
+    assert!(!world.definitions.templates.contains_key("AbsentReceivingObject"));
 }
 
 #[test]
@@ -574,7 +574,7 @@ fn authoritative_empty_content_cannot_spawn_a_synthetic_bootstrap_template() {
         )
         .unwrap();
     assert!(
-        world.templates.contains_key("USA_CrusaderTank"),
+        world.definitions.templates.contains_key("USA_CrusaderTank"),
         "fixture observes actual curated bootstrap presence"
     );
     assert!(
@@ -633,22 +633,22 @@ fn native_science_frame_uses_uncapped_receiving_membership_and_current_local_vie
     let a = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
     let b = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
     let o = PresentationFrame::try_build_from_logic(&mut observer, 0).unwrap();
-    assert_eq!(a.local_unlocked_sciences.len(), 40);
+    assert_eq!(a.local.unlocked_sciences.len(), 40);
     assert!(a.local_has_science("SCIENCE_Receiving40"));
     assert!(!b.local_has_science("SCIENCE_Receiving40"));
-    assert_eq!(a.local_queued_upgrades.last().unwrap(), "Upgrade_Pending40");
-    assert_eq!(a.local_completed_upgrades.last().unwrap(), "Upgrade_Complete40");
+    assert_eq!(a.local.queued_upgrades.last().unwrap(), "Upgrade_Pending40");
+    assert_eq!(a.local.completed_upgrades.last().unwrap(), "Upgrade_Complete40");
     assert!(
-        !a.receiving_science_player.as_ref().unwrap().should_hide(40),
+        !a.local.receiving_science_player.as_ref().unwrap().should_hide(40),
         "native science uses the full receiving set"
     );
-    assert!(b.receiving_science_player.as_ref().unwrap().should_hide(40));
+    assert!(b.local.receiving_science_player.as_ref().unwrap().should_hide(40));
     assert!(
-        !o.receiving_science_player.as_ref().unwrap().should_hide(40),
+        !o.local.receiving_science_player.as_ref().unwrap().should_hide(40),
         "inactive observer draws without owning the science"
     );
     assert!(
-        o.receiving_science_player
+        o.local.receiving_science_player
             .as_ref()
             .unwrap()
             .should_hide(game_engine::common::rts::SCIENCE_INVALID)
@@ -657,7 +657,7 @@ fn native_science_frame_uses_uncapped_receiving_membership_and_current_local_vie
     let selected_viewer = PresentationFrame::try_build_from_logic(&mut first, 1).unwrap();
     assert!(
         selected_viewer
-            .receiving_science_player
+            .local.receiving_science_player
             .as_ref()
             .unwrap()
             .should_hide(40),
@@ -665,7 +665,7 @@ fn native_science_frame_uses_uncapped_receiving_membership_and_current_local_vie
     );
     assert!(
         !PresentationFrame::try_build_from_logic(&mut first, 0).unwrap()
-            .receiving_science_player
+            .local.receiving_science_player
             .as_ref()
             .unwrap()
             .should_hide(40),
@@ -684,12 +684,12 @@ fn native_science_frame_uses_uncapped_receiving_membership_and_current_local_vie
         "science-only changes affect the frozen hash"
     );
     assert!(
-        !a.receiving_science_player.as_ref().unwrap().should_hide(40),
+        !a.local.receiving_science_player.as_ref().unwrap().should_hide(40),
         "prior frame remains immutable"
     );
     assert!(
         PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap()
-            .receiving_science_player
+            .local.receiving_science_player
             .as_ref()
             .unwrap()
             .should_hide(40)

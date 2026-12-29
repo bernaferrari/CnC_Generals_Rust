@@ -23,7 +23,7 @@ fn guard_test_world() -> GameLogic {
 
 fn guard_test_object(mut template: ThingTemplate, id: ObjectId, team: Team) -> Object {
     template.set_authored_ai_update_interface(Some(true));
-    if template.hijack_guard {
+    if template.ai.hijack_guard {
         crate::fixture_content::attach_fixture_behavior_module(
             &mut template,
             "ConvertToHijackedVehicleCrateCollide",

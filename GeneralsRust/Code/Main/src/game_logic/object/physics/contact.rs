@@ -43,7 +43,7 @@ impl Object {
         if g.authored {
             g.bounding_sphere_radius()
         } else {
-            self.selection_radius.max(1.0)
+            self.display.selection_radius.max(1.0)
         }
     }
 
@@ -53,7 +53,7 @@ impl Object {
         if g.authored {
             g.bounding_circle_radius()
         } else {
-            self.selection_radius.max(1.0)
+            self.display.selection_radius.max(1.0)
         }
     }
 
@@ -74,7 +74,7 @@ impl Object {
         overlap: f32,
         frame: u32,
     ) {
-        if !self.collision.allow_collide_force {
+        if !self.motion.collision.allow_collide_force {
             return;
         }
         let glam::Vec3 {
@@ -109,10 +109,10 @@ mod tests {
             (HostGeometryType::Box, 5., 5.),
         ] {
             let mut t = ThingTemplate::new("ContactShape");
-            t.geometry_info.authored = true;
-            t.geometry_info.geom_type = kind;
-            t.geometry_info.major_radius = 3.;
-            t.geometry_info.height = 10.;
+            t.geometry.geometry_info.authored = true;
+            t.geometry.geometry_info.geom_type = kind;
+            t.geometry.geometry_info.major_radius = 3.;
+            t.geometry.geometry_info.height = 10.;
             let mut o = Object::new(t, ObjectId(1), Team::USA);
             let base = Vec3::new(10., 7., 20.);
             o.set_position(base);
@@ -120,9 +120,9 @@ mod tests {
             assert_eq!(o.contact_vertical_span(), (center, half));
             assert_eq!(o.contact_center(), center);
             let other = center + Vec3::new(2., 8., -3.);
-            o.surface.ground_height = base.y;
+            o.motion.surface.ground_height = base.y;
             assert_eq!(o.contact_delta(other), Vec3::new(2., 0., -3.));
-            o.surface.ground_height -= 1.;
+            o.motion.surface.ground_height -= 1.;
             assert_eq!(o.contact_delta(other), other - center);
         }
     }

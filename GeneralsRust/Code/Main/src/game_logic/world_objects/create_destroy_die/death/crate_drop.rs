@@ -22,10 +22,10 @@ impl GameLogic {
         {
             return Ok(());
         }
-        let victim_birth = Arc::downgrade(&victim.visual_draw_identity_token);
-        let killer_birth = killer.map(|object| Arc::downgrade(&object.visual_draw_identity_token));
+        let victim_birth = Arc::downgrade(&victim.display.visual_draw_identity_token);
+        let killer_birth = killer.map(|object| Arc::downgrade(&object.display.visual_draw_identity_token));
         let neutral_owner = self
-            .players
+            .roster.players
             .values()
             .filter(|player| player.is_reserved_neutral())
             .map(|player| player.id)
@@ -35,12 +35,12 @@ impl GameLogic {
         // its optional eligibility gates. The declaration can repeat CrateData.
         for name in crate_names {
             let Some(victim) = self.objects.get(&victim_id).filter(|object| {
-                Arc::as_ptr(&object.visual_draw_identity_token) == victim_birth.as_ptr()
+                Arc::as_ptr(&object.display.visual_draw_identity_token) == victim_birth.as_ptr()
             }) else {
                 break;
             };
             let data = {
-                let common = self.world_services.common();
+                let common = self.services.world_services.common();
                 let gameplay = common.ini.gameplay_defs.read();
                 gameplay.crate_system.get(name).map(|parsed| {
                     CrateTemplate::from_parsed_with_science(parsed, |science| {
@@ -57,21 +57,21 @@ impl GameLogic {
                 .zip(killer_birth.as_ref())
                 .and_then(|(id, birth)| {
                     self.objects.get(&id).filter(|object| {
-                        Arc::as_ptr(&object.visual_draw_identity_token) == birth.as_ptr()
+                        Arc::as_ptr(&object.display.visual_draw_identity_token) == birth.as_ptr()
                     })
                 });
-            let chance = self.logic_random.next_real(0., 1.);
+            let chance = self.timing.logic_random.next_real(0., 1.);
             let killer_player = killer
                 .and_then(|object| self.player_owner_for_host_object(object))
-                .and_then(|id| self.players.get(&id));
+                .and_then(|id| self.roster.players.get(&id));
             if !data.passes_on_die_gates(
                 chance,
-                victim.experience.level,
+                victim.veterancy.experience.level,
                 killer.map(|object| {
                     object
                         .thing()
                         .template
-                        .receiving_client_template
+                        .draw.receiving_client_template
                         .as_ref()
                         .map_or_else(
                         || object.kind_of_cpp_mask(),
@@ -83,11 +83,11 @@ impl GameLogic {
             ) {
                 continue;
             }
-            let Some(crate_name) = data.select_crate(self.logic_random.next_real(0., 1.)) else {
+            let Some(crate_name) = data.select_crate(self.timing.logic_random.next_real(0., 1.)) else {
                 continue;
             };
             let known = self
-                .object_content.receiving_module_content
+                .definitions.object_content.receiving_module_content
                 .as_ref()
                 .is_some_and(|content| content.admitted_template(&crate_name).is_some());
             if !known {
@@ -96,7 +96,7 @@ impl GameLogic {
             let Some(position) = self.find_owned_crate_drop_position(victim)? else {
                 continue;
             };
-            let layer = victim.pathfind_layer;
+            let layer = victim.motion.pathfind_layer;
 
             // CreateCrateDie.cpp:208–225. Constructor draws (e.g. the stock
             // SalvageCrate's DeletionUpdate) precede the orientation draw.
@@ -118,11 +118,11 @@ impl GameLogic {
             let Some((_, (generation, epoch))) = birth else {
                 continue;
             };
-            self.set_owned_object_position_with_effects(id, position, self.frame, effects);
+            self.set_owned_object_position_with_effects(id, position, self.timing.frame, effects);
             if !self.spawn_identity_matches(id, generation, epoch) {
                 continue;
             }
-            let angle = self.logic_random.next_real(0., std::f32::consts::TAU);
+            let angle = self.timing.logic_random.next_real(0., std::f32::consts::TAU);
             let Some(object) = self.objects.get_mut(&id) else {
                 continue;
             };
@@ -142,7 +142,7 @@ impl GameLogic {
                     .objects
                     .get(&victim_id)
                     .filter(|object| {
-                        Arc::as_ptr(&object.visual_draw_identity_token) == victim_birth.as_ptr()
+                        Arc::as_ptr(&object.display.visual_draw_identity_token) == victim_birth.as_ptr()
                     })
                     .and_then(|object| self.player_owner_for_host_object(object))
                     .and_then(|player| self.host_default_team_id(player))
@@ -155,11 +155,11 @@ impl GameLogic {
             }
             if let Some((killer_id, birth)) = killer_id.zip(killer_birth.as_ref()) {
                 let eligible = self.objects.get(&killer_id).is_some_and(|object| {
-                    Arc::as_ptr(&object.visual_draw_identity_token) == birth.as_ptr()
+                    Arc::as_ptr(&object.display.visual_draw_identity_token) == birth.as_ptr()
                         && object.has_ai_update_interface()
                         && self
                             .player_owner_for_host_object(object)
-                            .and_then(|id| self.players.get(&id))
+                            .and_then(|id| self.roster.players.get(&id))
                             .is_some_and(|player| player.is_computer())
                 });
                 if eligible {

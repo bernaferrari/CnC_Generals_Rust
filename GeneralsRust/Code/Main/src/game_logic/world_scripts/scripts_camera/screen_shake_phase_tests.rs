@@ -63,10 +63,10 @@ End
         let id = world
             .create_object_for_player("ImmediateShakeVictim", 1, Vec3::ZERO)
             .unwrap();
-        world.host_object_mut(id).unwrap().name = name.into();
+        world.host_object_mut(id).unwrap().identity.name = name.into();
         id
     });
-    let mut shroud = world.world_services.shroud().lock().unwrap();
+    let mut shroud = world.services.world_services.shroud().lock().unwrap();
     shroud.init_shroud_grid(128., 128.);
     shroud.reveal_map_for_player_permanently(1).unwrap();
     for id in ids {
@@ -133,7 +133,7 @@ fn actual_same_walk_screen_shake_precedes_native_death_fx_and_never_replays_froz
             let mut engine = ScriptEngine::new_in_published_world().unwrap();
             // A mistaken retained-handler fallback would mutate the actual peer.
             engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
-                peer.scripting.mission_scripts.clone(),
+                peer.scenario.scripting.mission_scripts.clone(),
             ))));
             let mut trace = Vec::new();
             for action in actions() {
@@ -144,7 +144,7 @@ fn actual_same_walk_screen_shake_precedes_native_death_fx_and_never_replays_froz
                     generals_sim::scripting::context::ScriptContext::at_frame(frame as u32),
                     &mut HostScriptExecutionDriver::with_interpreter(&mut source, &engine),
                 );
-                trace.push(source.session_view.impulse.intensity);
+                trace.push(source.view.session_view.impulse.intensity);
             }
             // W3DView3224-3280:8,8+4->fixed3,3+4=7. Deferring the first
             // authored action yields4,8,8+8->3, an observable different result.
@@ -159,11 +159,11 @@ fn actual_same_walk_screen_shake_precedes_native_death_fx_and_never_replays_froz
                     .all(|id| peer.host_object(id).unwrap().is_alive())
             );
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
-            let source_before = source.session_view.capture();
+            let source_before = source.view.session_view.capture();
             let frozen =
                 crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut source, 0).unwrap();
             assert!(
-                frozen.screen_shakes.is_empty(),
+                frozen.camera.screen_shakes.is_empty(),
                 "current script execution produces no delayed shake intent"
             );
             assert_eq!(
@@ -178,7 +178,7 @@ fn actual_same_walk_screen_shake_precedes_native_death_fx_and_never_replays_froz
                     .screen_shakes,
                 0
             );
-            assert_eq!(source.session_view.capture(), source_before);
+            assert_eq!(source.view.session_view.capture(), source_before);
 
             // The ordinary Main evaluator uses the same full authored chain.
             let (mut ordinary, _) = world_fx(Some(&catalog));
@@ -197,10 +197,10 @@ fn actual_same_walk_screen_shake_precedes_native_death_fx_and_never_replays_froz
                 .set_script_list_for_player(0, Some(Box::new(list)))
                 .unwrap();
             ordinary.install_owned_script_engine(engine);
-            ordinary.scripts_loaded = true;
+            ordinary.scenario.scripts_loaded = true;
             ordinary.evaluate_and_execute_scripts(0.);
-            assert_eq!(ordinary.session_view.impulse.intensity, 7.);
-            assert!(ordinary.script_view.pending_screen_shakes.is_empty());
+            assert_eq!(ordinary.view.session_view.impulse.intensity, 7.);
+            assert!(ordinary.mission.script_view.pending_screen_shakes.is_empty());
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
         },
     );
@@ -212,38 +212,38 @@ fn fallback_hooks_and_direct_driver_share_logic_frame_seed_without_double_admiss
     let (peer, _) = world();
     let peer_before = peer.capture_camera_continuation().unwrap();
     source
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_screen_shake(ScreenShakeRequest { intensity: 4 });
     HostScriptExecutionDriver::new(&mut source)
         .after_action()
         .unwrap();
-    let first = source.session_view.capture();
+    let first = source.view.session_view.capture();
     assert_eq!(first.intensity, 8.);
     HostScriptExecutionDriver::new(&mut source)
         .after_action()
         .unwrap();
-    assert_eq!(source.session_view.capture(), first);
+    assert_eq!(source.view.session_view.capture(), first);
     let mut direct = GameLogic::new();
     direct.set_current_frame(713);
     direct
-        .admit_camera_application_shake(source.session_view.camera.shake_policy.current())
+        .admit_camera_application_shake(source.view.session_view.camera.shake_policy.current())
         .unwrap();
     HostScriptExecutionDriver::new(&mut direct)
         .camera(ScriptCameraRequest::ScreenShake { intensity: 4 })
         .unwrap()
         .unwrap();
     assert_eq!(
-        direct.session_view.capture(),
+        direct.view.session_view.capture(),
         first,
         "same Logic frame and source operation, no presentation seed"
     );
     assert!(
         direct
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_screen_shake_requests()
             .is_empty()
     );
-    assert!(direct.script_view.pending_screen_shakes.is_empty());
+    assert!(direct.mission.script_view.pending_screen_shakes.is_empty());
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
 }
 
@@ -258,7 +258,7 @@ fn authored_shake_then_look_at_observes_active_impulse_and_rule_changes_only_nex
     map.boundaries = vec![glam::IVec2::new(64, 64)];
     map.heightmap = vec![0; 64 * 64];
     owner
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -274,16 +274,16 @@ fn authored_shake_then_look_at_observes_active_impulse_and_rule_changes_only_nex
         Some(Vec3::new(310., 0., 330.))
     );
     owner
-        .session_view
+        .view.session_view
         .camera
         .constraints
         .recalculate(Vec3::ZERO, Vec3::new(640., 0., 640.), 0.)
         .unwrap();
-    owner.session_view.camera.install_zoom(2., 3., 0., 0.);
-    let zoom_frame = owner.session_view.camera.camera_zoom_frame;
+    owner.view.session_view.camera.install_zoom(2., 3., 0., 0.);
+    let zoom_frame = owner.view.session_view.camera.camera_zoom_frame;
     let hag_before = serde_json::to_vec(
         &owner
-            .session_view
+            .view.session_view
             .camera
             .native_camera
             .capture_continuation(),
@@ -297,23 +297,23 @@ fn authored_shake_then_look_at_observes_active_impulse_and_rule_changes_only_nex
         context(),
         &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
     );
-    assert_eq!(owner.session_view.impulse.intensity, 8.);
+    assert_eq!(owner.view.session_view.impulse.intensity, 8.);
     // Source View::shake only installs strength/direction; LookAt does not
     // perform the later view-update impulse step. Existing offset is retained.
-    let active = owner.session_view.capture();
-    let before_view = owner.session_view.camera.view_matrix;
+    let active = owner.view.session_view.capture();
+    let before_view = owner.view.session_view.camera.view_matrix;
     owner.request_camera_focus(Vec3::new(310., 0., 330.));
-    assert_eq!(owner.session_view.target, Vec3::new(310., 0., 330.));
-    assert_ne!(owner.session_view.camera.view_matrix, before_view);
-    assert_eq!(owner.session_view.impulse.intensity, active.intensity);
-    assert_eq!(owner.session_view.impulse.cosine, active.cosine);
-    assert_eq!(owner.session_view.impulse.sine, active.sine);
-    assert_eq!(owner.session_view.impulse.offset, active.offset);
-    assert_eq!(owner.session_view.camera.camera_zoom_frame, zoom_frame);
+    assert_eq!(owner.view.session_view.target, Vec3::new(310., 0., 330.));
+    assert_ne!(owner.view.session_view.camera.view_matrix, before_view);
+    assert_eq!(owner.view.session_view.impulse.intensity, active.intensity);
+    assert_eq!(owner.view.session_view.impulse.cosine, active.cosine);
+    assert_eq!(owner.view.session_view.impulse.sine, active.sine);
+    assert_eq!(owner.view.session_view.impulse.offset, active.offset);
+    assert_eq!(owner.view.session_view.camera.camera_zoom_frame, zoom_frame);
     assert_eq!(
         serde_json::to_vec(
             &owner
-                .session_view
+                .view.session_view
                 .camera
                 .native_camera
                 .capture_continuation()
@@ -321,11 +321,11 @@ fn authored_shake_then_look_at_observes_active_impulse_and_rule_changes_only_nex
         .unwrap(),
         hag_before
     );
-    let before_rules = owner.session_view.capture();
-    let mut next = owner.session_view.camera.shake_policy.current();
+    let before_rules = owner.view.session_view.capture();
+    let mut next = owner.view.session_view.camera.shake_policy.current();
     next.shake_cine_extreme_intensity = 2.;
     owner.admit_camera_map_shake(next).unwrap();
-    assert_eq!(owner.session_view.capture(), before_rules);
+    assert_eq!(owner.view.session_view.capture(), before_rules);
     engine.friend_execute_action_with_driver(
         &actions().remove(0),
         None,
@@ -333,7 +333,7 @@ fn authored_shake_then_look_at_observes_active_impulse_and_rule_changes_only_nex
         &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
     );
     assert_eq!(
-        owner.session_view.impulse.intensity, 10.,
+        owner.view.session_view.impulse.intensity, 10.,
         "strict source > cap permits equality"
     );
     assert!(owner.peek_pending_screen_shakes().is_empty());

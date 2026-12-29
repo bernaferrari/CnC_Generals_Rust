@@ -103,7 +103,7 @@ End
     assert_eq!(riders(&first, bike), ["MemoRifle"]);
     assert_eq!(riders(&first, hidden_bike), ["MemoRifle"]);
     assert!(
-        first.direct_host_drawables.iter().all(|row| row.object.id != hidden_bike),
+        first.poses.direct_host_drawables.iter().all(|row| row.object.id != hidden_bike),
         "the hidden bike has a roster row without a resident Drawable"
     );
 
@@ -123,7 +123,7 @@ End
     assert_eq!(riders(&publish(&mut peer), peer_bike), ["MemoRifle"]);
     assert_eq!(
         current
-            .direct_host_drawables
+            .poses.direct_host_drawables
             .iter()
             .map(|row| row.object.id)
             .collect::<Vec<_>>(),
@@ -236,7 +236,7 @@ End
         .create_object("BlastActor", Team::GLA, glam::Vec3::ZERO)
         .unwrap();
     let object = logic.host_object_mut(id).unwrap();
-    object.health.current = 0.0;
+    object.active_body_ledger.health.current = 0.0;
     object.status.effectively_dead = true;
     object.restore_ai_state(AIState::Dead);
     object.model_condition_bits |= 1u128 << dying_model_bit();
@@ -387,7 +387,7 @@ fn renderable_fixture() -> RenderableObject {
     let mut template = ThingTemplate::new("DrawSubject");
     template.add_kind_of(KindOf::Vehicle);
     template.set_health(100.0);
-    logic.templates.insert(template.name.clone(), template);
+    logic.definitions.templates.insert(template.name.clone(), template);
     let id = logic
         .create_object("DrawSubject", Team::USA, glam::Vec3::ZERO)
         .unwrap();

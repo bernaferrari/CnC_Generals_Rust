@@ -93,12 +93,12 @@ impl GameLogic {
         trigger_name: &str,
     ) -> Option<ObjectId> {
         let terrain = self
-            .world_services
+            .services.world_services
             .terrain()
             .read()
             .expect("owned nearest-object terrain");
         let trigger = terrain.get_trigger_area_by_name(trigger_name)?;
-        let names = if self.templates.contains_key(object_type) {
+        let names = if self.definitions.templates.contains_key(object_type) {
             vec![object_type.to_owned()]
         } else {
             object_types.to_vec()
@@ -111,7 +111,7 @@ impl GameLogic {
         // Keep the current production visitation order and strict tie rule.
         for (&id, object) in self.objects.registered() {
             if object.status.off_map != source_off_map
-                || !names.iter().any(|name| object.template_name == *name)
+                || !names.iter().any(|name| object.identity.template_name == *name)
             {
                 continue;
             }
@@ -162,7 +162,7 @@ impl GameLogic {
         if let Some(object) = self.objects.get_mut(&id) {
             object.set_ai_state(
                 AIState::Moving,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             object.orders.last_command_source =
@@ -199,7 +199,7 @@ impl GameLogic {
         };
         for (id, position) in updates {
             if let Some(object) = self.objects.get_mut(&id) {
-                object.navigation.requested_destination = Some(position);
+                object.motion.navigation.requested_destination = Some(position);
             }
         }
         // The existing repath phase preserves the original >10-frame timing,

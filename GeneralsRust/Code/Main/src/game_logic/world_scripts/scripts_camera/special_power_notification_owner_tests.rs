@@ -11,8 +11,8 @@ const CREATOR: u32 = 42;
 const BLAST: &str = "ReceivingNotificationBlast";
 fn world(spawn: bool) -> (GameLogic, Option<ObjectId>, Option<ObjectId>) {
     let mut world = GameLogic::new();
-    world.bounds.world_min = Vec3::ZERO;
-    world.bounds.world_max = Vec3::splat(1000.0);
+    world.battle.bounds.world_min = Vec3::ZERO;
+    world.battle.bounds.world_max = Vec3::splat(1000.0);
     let source = format!(
         "Object NotificationCarrier\nKindOf = VEHICLE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = FireWeaponWhenDeadBehavior BlastTag\nStartsActive = Yes\nDeathWeapon = {BLAST}\nEnd\nBehavior = SpecialPowerCompletionDie CarrierCompletionTag\nSpecialPowerTemplate = {POWER}\nEnd\nBehavior = KeepObjectDie KeepTag\nEnd\nEnd\nObject NotificationVictim\nKindOf = VEHICLE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = SpecialPowerCompletionDie CompletionTag\nSpecialPowerTemplate = {POWER}\nEnd\nBehavior = KeepObjectDie KeepTag\nEnd\nEnd\n"
     );
@@ -60,12 +60,12 @@ fn world(spawn: bool) -> (GameLogic, Option<ObjectId>, Option<ObjectId>) {
     let victim = world
         .create_object_for_player("NotificationVictim", 2, Vec3::new(35., 0., 30.))
         .unwrap();
-    world.host_object_mut(carrier).unwrap().name = "NotificationCarrier".into();
+    world.host_object_mut(carrier).unwrap().identity.name = "NotificationCarrier".into();
     world
         .host_object_mut(carrier)
         .unwrap()
         .set_special_power_completion(POWER, CREATOR + 1);
-    world.host_object_mut(victim).unwrap().name = "NotificationVictim".into();
+    world.host_object_mut(victim).unwrap().identity.name = "NotificationVictim".into();
     world
         .host_object_mut(victim)
         .unwrap()
@@ -82,10 +82,10 @@ fn world(spawn: bool) -> (GameLogic, Option<ObjectId>, Option<ObjectId>) {
     // CPP ScriptEngine first UPDATE seeds the initial named request vector.
     // A direct friend_execute_action is not that phase; exercise the actual
     // receiving update/driver before any test asks NamedKill to resolve names.
-    world.scripts_loaded = true;
+    world.scenario.scripts_loaded = true;
     world
         .with_owned_script_engine(|engine, receiving| {
-            let context = generals_sim::scripting::context::ScriptContext::at_frame(receiving.frame);
+            let context = generals_sim::scripting::context::ScriptContext::at_frame(receiving.timing.frame);
             engine.update_with_driver(
                 context,
                 &mut HostScriptExecutionDriver::with_interpreter(receiving, engine),
@@ -101,7 +101,7 @@ fn world(spawn: bool) -> (GameLogic, Option<ObjectId>, Option<ObjectId>) {
         world.host_object_id_by_script_name("NotificationVictim"),
         Some(victim)
     );
-    assert_eq!(world.tactical_powers.special_power_completion_log.notifications, 0);
+    assert_eq!(world.special_ops.tactical_powers.special_power_completion_log.notifications, 0);
     (world, Some(carrier), Some(victim))
 }
 fn action(name: &str) -> ScriptAction {
@@ -222,7 +222,7 @@ fn borrowed_actual_driver_completion_die_notifies_before_next_action_and_stays_i
     foreign.notify_of_completed_special_power(2, POWER, 777);
     owner
         .with_owned_script_engine(|engine, world| {
-            assert!(world.scripting.session_scripts.is_none());
+            assert!(world.scenario.scripting.session_scripts.is_none());
             engine.friend_execute_action_with_driver(
                 &action("NotificationVictim"),
                 None,
@@ -242,7 +242,7 @@ fn borrowed_actual_driver_completion_die_notifies_before_next_action_and_stays_i
             ));
         })
         .unwrap();
-    assert_eq!(owner.tactical_powers.special_power_completion_log.notifications, 1);
+    assert_eq!(owner.special_ops.tactical_powers.special_power_completion_log.notifications, 1);
     assert!(!completed(peer.script_interpreter().unwrap(), CREATOR));
     assert!(peer.host_object(peer_victim.unwrap()).unwrap().is_alive());
     assert!(!completed(foreign.interpreter(), CREATOR));
@@ -277,7 +277,7 @@ fn borrowed_body_death_weapon_reborrows_same_notification_recipient_into_nested_
                     .status
                     .on_die_started
             );
-            assert_eq!(world.tactical_powers.special_power_completion_log.notifications, 2);
+            assert_eq!(world.special_ops.tactical_powers.special_power_completion_log.notifications, 2);
             assert_eq!(
                 engine.snapshot_xfer_tail().finished_special_powers[2],
                 vec![(POWER.to_owned(), CREATOR), (POWER.to_owned(), CREATOR + 1)],
@@ -327,18 +327,18 @@ fn special_power_event_encoded_continuation_preserves_receiving_history_and_flus
     );
     assert!(!completed(receiving.script_interpreter().unwrap(), CREATOR));
     assert!(completed(owner.script_interpreter().unwrap(), CREATOR));
-    assert_eq!(owner.tactical_powers.special_power_completion_log.notifications, 1);
+    assert_eq!(owner.special_ops.tactical_powers.special_power_completion_log.notifications, 1);
 }
 #[test]
 fn direct_delete_and_invalid_creator_do_not_manufacture_completion_events() {
     let (mut deleted, _, victim) = world(true);
     let _ = deleted.destroy_object(victim.unwrap());
     assert!(!completed(deleted.script_interpreter().unwrap(), CREATOR));
-    assert_eq!(deleted.tactical_powers.special_power_completion_log.notifications, 0);
+    assert_eq!(deleted.special_ops.tactical_powers.special_power_completion_log.notifications, 0);
     let (mut invalid, _, victim) = world(true);
     // Build a new actor's initial creator receipt as INVALID, not a second
     // setCreator call (the original assignment is one-shot).
-    invalid.host_object_mut(victim.unwrap()).unwrap().death_effects.special_power_completion = Some(
+    invalid.host_object_mut(victim.unwrap()).unwrap().life.death_effects.special_power_completion = Some(
         crate::game_logic::host_special_power_completion_die::HostSpecialPowerCompletionDieData::new(POWER,0));
     invalid.host_script_damage_with_interpreter_with_effects(
         victim.unwrap(),
@@ -348,5 +348,5 @@ fn direct_delete_and_invalid_creator_do_not_manufacture_completion_events() {
         &mut Default::default(),
     ).unwrap();
     assert!(!completed(invalid.script_interpreter().unwrap(), 0));
-    assert_eq!(invalid.tactical_powers.special_power_completion_log.notifications, 0);
+    assert_eq!(invalid.special_ops.tactical_powers.special_power_completion_log.notifications, 0);
 }

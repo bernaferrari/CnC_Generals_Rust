@@ -79,9 +79,9 @@ fn find_path_crusher_crosses_fence_line() {
     t.add_kind_of(KindOf::Vehicle);
     let mut tank = Object::new(t, ObjectId(1), Team::China);
     tank.set_position(Vec3::new(20.0, 0.0, 80.0));
-    tank.collision.crusher_level = 3;
-    tank.selection_radius = 8.0;
-    tank.locomotor.locomotor_surfaces = SURFACE_GROUND;
+    tank.motion.collision.crusher_level = 3;
+    tank.display.selection_radius = 8.0;
+    tank.motion.locomotor.locomotor_surfaces = SURFACE_GROUND;
     objects.admit(tank.id, tank);
     let path = sys.find_path_ex_surfaces(
         Vec3::new(20.0, 0.0, 80.0),
@@ -108,7 +108,7 @@ fn create_wall_from_object_stamps_mobile_vehicle() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut train = Object::new(tmpl, ObjectId(7), Team::USA);
     train.set_position(Vec3::new(80.0, 0.0, 80.0));
-    train.selection_radius = 15.0;
+    train.display.selection_radius = 15.0;
     assert!(
         sys.grid
             .classify_object_footprint(

@@ -34,7 +34,7 @@ impl super::super::GameLogic {
         if self_id == other_id {
             return Ok(());
         }
-        let other_is_money_crate = self.income.host_money_crates.contains(other_id);
+        let other_is_money_crate = self.economy.income.host_money_crates.contains(other_id);
         let (has_squish, entering_other, crate_other, pilot_targets_other, crate_collides) = {
             let Some(us) = self.objects.get(&self_id) else {
                 return Ok(());
@@ -42,19 +42,19 @@ impl super::super::GameLogic {
             let Some(other) = self.objects.get(&other_id) else {
                 return Ok(());
             };
-            let has_squish = us.collision.has_squish_collide && other.collision.crusher_level > 0;
+            let has_squish = us.motion.collision.has_squish_collide && other.motion.collision.crusher_level > 0;
             let entering = matches!(us.ai_state(), AIState::Entering)
-                && (us.target == Some(other_id) || us.container_id() == Some(other_id))
+                && (us.targeting.target == Some(other_id) || us.container_id() == Some(other_id))
                 && other.can_contain();
             let is_crate = other_is_money_crate
                 && other.authored_crate_collides().is_none()
                 && other
-                    .template_name
+                    .identity.template_name
                     .as_bytes()
                     .windows(b"crate".len())
                     .any(|part| part.eq_ignore_ascii_case(b"crate"));
-            let pilot_targets_other = us.target == Some(other_id)
-                && us.get_template().veterancy_crate_collide.is_some();
+            let pilot_targets_other = us.targeting.target == Some(other_id)
+                && us.get_template().destruction.veterancy_crate_collide.is_some();
             let crate_collides = us.authored_crate_collides().cloned();
             (has_squish, entering, is_crate, pilot_targets_other, crate_collides)
         };
@@ -71,7 +71,7 @@ impl super::super::GameLogic {
         {
             return Ok(());
         }
-        if self.income.host_money_crates.contains(self_id)
+        if self.economy.income.host_money_crates.contains(self_id)
             && self.try_crate_contact_with_effects(self_id, other_id, effects)
         {
             return Ok(());
@@ -89,7 +89,7 @@ impl super::super::GameLogic {
                 self.objects.get(&other_id).and_then(|container| {
                     container
                         .is_cave_style_container()
-                        .then_some(container.passengers.cave_index)
+                        .then_some(container.transit.passengers.cave_index)
                 })
             } else {
                 None
@@ -101,12 +101,12 @@ impl super::super::GameLogic {
                     .get(&other_id)
                     .is_some_and(|c| c.is_garrison_contain());
             let rail = self.objects.get(&other_id).is_some_and(|container| {
-                container.get_template().contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
+                container.get_template().transport.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
             });
             let is_transport = self.objects.get(&other_id).is_some_and(|container| {
                 container.normal_enter_uses_transport_slots()
                     && matches!(
-                        container.thing().template.contain_module.kind,
+                        container.thing().template.transport.contain_module.kind,
                         crate::game_logic::ContainModuleKind::Transport
                             | crate::game_logic::ContainModuleKind::RailedTransport
                     )
@@ -122,12 +122,12 @@ impl super::super::GameLogic {
                 self.objects
                     .get(&self_id)
                     .is_some_and(|rider| !rider.is_kind_of(crate::game_logic::KindOf::Aircraft))
-                    && self.infrastructure.tunnel_network.has_capacity(key)
+                    && self.economy.infrastructure.tunnel_network.has_capacity(key)
             } else if let Some(index) = cave_index {
                 self.objects
                     .get(&self_id)
                     .is_some_and(|rider| !rider.is_kind_of(crate::game_logic::KindOf::Aircraft))
-                    && self.infrastructure.cave_system.has_capacity(index)
+                    && self.economy.infrastructure.cave_system.has_capacity(index)
             } else if is_garrison {
                 self.objects
                     .get(&self_id)
@@ -139,7 +139,7 @@ impl super::super::GameLogic {
                             && container
                                 .thing()
                                 .template
-                                .contain_module
+                                .transport.contain_module
                                 .kind_masks_admit(rider.kind_of_cpp_mask())
                             && container.allows_normal_enter_for_relationship(relationship)
                             && container.has_capacity_for(1)
@@ -151,7 +151,7 @@ impl super::super::GameLogic {
                     .is_some_and(|(rider, container)| {
                         // TransportContain validates the first passenger inside
                         // a special zero-slot wrapper, but boards the wrapper.
-                        let checked_id = if rider.thing().template.contain_module.kind
+                        let checked_id = if rider.thing().template.transport.contain_module.kind
                             == crate::game_logic::ContainModuleKind::Parachute
                         {
                             rider.contained_units().first().copied().unwrap_or(self_id)
@@ -168,7 +168,7 @@ impl super::super::GameLogic {
                             && container
                                 .thing()
                                 .template
-                                .contain_module
+                                .transport.contain_module
                                 .kind_masks_admit(checked_rider.kind_of_cpp_mask())
                             && container.allows_normal_enter_for_relationship(
                                 self.normal_enter_relationship(checked_rider, container),
@@ -190,17 +190,17 @@ impl super::super::GameLogic {
             let uncontained = self
                 .objects
                 .get(&self_id)
-                .is_some_and(|rider| rider.contained_by.is_none());
+                .is_some_and(|rider| rider.transit.contained_by.is_none());
             if eligible && !cancelled && uncontained && is_garrison {
                 self.validate_garrison_owner_team_transfer(other_id, self_id)?;
             }
             let ready = eligible && !cancelled && uncontained;
-            let rider_birth = self.objects.get(&self_id).map(|rider| rider.visual_object_generation);
+            let rider_birth = self.objects.get(&self_id).map(|rider| rider.display.visual_object_generation);
             let mut boarded = if ready && rail {
                 self.railed_add_contained_with_effects(other_id, self_id, effects)
                     .map_err(generals_sim::GameLogicError::Configuration)?
                     && self.objects.get(&self_id).is_some_and(|rider| {
-                        Some(rider.visual_object_generation) == rider_birth && rider.contained_by == Some(other_id)
+                        Some(rider.display.visual_object_generation) == rider_birth && rider.transit.contained_by == Some(other_id)
                     })
             } else {
                 ready && self.objects.get_mut(&other_id).is_some_and(|c| {
@@ -212,8 +212,8 @@ impl super::super::GameLogic {
                 })
             };
             if boarded && let Some(key) = tunnel_key {
-                if self.infrastructure.tunnel_network.record_enter(key, self_id, other_id) {
-                    self.stamp_contained_by_frame(self_id, self.frame);
+                if self.economy.infrastructure.tunnel_network.record_enter(key, self_id, other_id) {
+                    self.stamp_contained_by_frame(self_id, self.timing.frame);
                 } else {
                     if let Some(container) = self.objects.get_mut(&other_id) {
                         container.remove_occupant_with_partition_owner(
@@ -229,12 +229,12 @@ impl super::super::GameLogic {
             if boarded && let Some(index) = cave_index {
                 let team = self.objects.get(&self_id).map(|rider| rider.team);
                 let result = team.map(|team| {
-                    self.infrastructure.cave_system
+                    self.economy.infrastructure.cave_system
                         .record_enter(index, self_id, other_id, team)
                 });
                 if let Some((true, event)) = result {
                     cave_capture = Some((index, event));
-                    self.stamp_contained_by_frame(self_id, self.frame);
+                    self.stamp_contained_by_frame(self_id, self.timing.frame);
                 } else {
                     if let Some(container) = self.objects.get_mut(&other_id) {
                         container.remove_occupant_with_partition_owner(
@@ -260,7 +260,7 @@ impl super::super::GameLogic {
                             && !container
                                 .thing()
                                 .template
-                                .contain_module
+                                .transport.contain_module
                                 .kind
                                 .is_heal_contain()
                             && !container.is_tunnel_network_style_container()
@@ -281,12 +281,12 @@ impl super::super::GameLogic {
                 let shared = tunnel_key.is_some() || cave_index.is_some();
                 if shared {
                     let entrance = &self.objects[&other_id];
-                    let entrance_birth = entrance.visual_object_generation;
+                    let entrance_birth = entrance.display.visual_object_generation;
                     let position = entrance.get_position();
-                    let epoch = self.visual_world_epoch;
+                    let epoch = self.view.visual_world_epoch;
                     if enclosing {
                         self.change_owned_containment_world_membership_with_track_effects(self_id, false, effects);
-                        if !self.set_owned_object_position_with_effects(self_id, position, self.frame, effects) {
+                        if !self.set_owned_object_position_with_effects(self_id, position, self.timing.frame, effects) {
                             return Ok(());
                         }
                     }
@@ -306,7 +306,7 @@ impl super::super::GameLogic {
                     Self::set_owned_containment_in_parts(
                         &mut self.objects,
                         &mut self.partition_manager,
-                        &mut self.ai_groups,
+                        &mut self.roster.ai_groups,
                         &mut self.pathfinding_system,
                         self_id,
                         Some(other_id),
@@ -316,7 +316,7 @@ impl super::super::GameLogic {
                 if let Some(us) = self.objects.get_mut(&self_id) {
                     us.set_ai_state(
                         state,
-                        self.frame,
+                        self.timing.frame,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
                     us.status.moving = false;
@@ -333,7 +333,7 @@ impl super::super::GameLogic {
                         .get(&self_id)
                         .and_then(|rider| rider.owner_player_id)
                     {
-                        if let Some(player) = self.players.get_mut(&owner) {
+                        if let Some(player) = self.roster.players.get_mut(&owner) {
                             player.selected_objects.retain(|id| *id != self_id);
                         }
                     }
@@ -342,7 +342,7 @@ impl super::super::GameLogic {
                 }
             }
         }
-        if crate_other && self.income.host_money_crates.contains(other_id) {
+        if crate_other && self.economy.income.host_money_crates.contains(other_id) {
             let _ = self.try_crate_contact_with_effects(other_id, self_id, effects);
         }
         if let Some(point) = contact_point {
@@ -371,7 +371,7 @@ impl super::super::GameLogic {
         };
         if !us
             .get_template()
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()
             .is_some_and(|template| template.has_fire_weapon_collide)
             || !us.is_alive()
@@ -388,7 +388,7 @@ impl super::super::GameLogic {
                 return None;
             }
             let name = data.weapon.weapon_name.as_deref()?;
-            let rule = self.combat_rules.weapon_definitions.as_ref()?.get_by_name(name)?;
+            let rule = self.rules.combat_rules.weapon_definitions.as_ref()?.get_by_name(name)?;
             Some((rule.primary_damage, rule.damage_type, rule.death_type))
         })();
         let Some((damage, damage_type, death_type)) = impact else {
@@ -422,7 +422,7 @@ impl super::super::GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         // See run_over.rs.
-        if self.motion_rules.enhanced() && self.objects.get(&crusher_id).is_some_and(|o| o.rams()) { return Ok(()); }
+        if self.rules.motion_rules.enhanced() && self.objects.get(&crusher_id).is_some_and(|o| o.rams()) { return Ok(()); }
         use crate::game_logic::host_squish_collide::{
             SQUISH_HUGE_DAMAGE, authored_crusher_geometry, should_skip_squish_for_goal_ability,
             squish_geom_collides_with, template_has_hijacker_update, velocity_toward_victim,
@@ -448,14 +448,14 @@ impl super::super::GameLogic {
             let Some(crusher) = self.objects.get(&crusher_id) else {
                 return Ok(());
             };
-            if !victim.collision.has_squish_collide || victim.is_kind_of(crate::game_logic::KindOf::Vehicle)
+            if !victim.motion.collision.has_squish_collide || victim.is_kind_of(crate::game_logic::KindOf::Vehicle)
                 || !super::contact_policy::can_run_over(self, crusher, victim)
             {
                 return Ok(());
             }
             let has_hijacker = template_has_hijacker_update(&victim.thing().template);
             let tnt_active = victim.plays(crate::game_logic::Role::TankHunter) && victim.ai_state() == crate::game_logic::AIState::SpecialAbility
-                && victim.target == Some(crusher_id);
+                && victim.targeting.target == Some(crusher_id);
             let victim_gi = *victim.geometry_info();
             let victim_h = if victim_gi.authored {
                 victim_gi.height.max(0.01)
@@ -472,7 +472,7 @@ impl super::super::GameLogic {
                 ((crusher_g.bounds_max.x - crusher_g.bounds_min.x).abs() * 0.5).max(0.0);
             let crusher_fallback_major = crusher_g
                 .radius
-                .max(crusher.selection_radius)
+                .max(crusher.display.selection_radius)
                 .max(crusher_half_x)
                 .max(1.0);
             let crusher_fallback_h = (crusher_g.bounds_max.y - crusher_g.bounds_min.y)
@@ -480,7 +480,7 @@ impl super::super::GameLogic {
                 .max(crusher_g.radius)
                 .max(1.0);
             (
-                victim.target,
+                victim.targeting.target,
                 victim.get_position(),
                 victim.get_orientation(),
                 victim_h,

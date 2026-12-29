@@ -112,17 +112,17 @@ impl GameLogic {
     /// Team::getTeamAsAIGroup in roster order. A non-AI object joins only if
     /// it is a structure or always selectable, just as AIGroup::add requires.
     pub(crate) fn create_team_ai_group(&mut self, members: &[u32]) -> u32 {
-        let group = self.ai_groups.create();
+        let group = self.roster.ai_groups.create();
         for &member in members {
             let id = ObjectId(member);
             let birth = self.objects.get(&id).and_then(|object| {
                 (object.has_ai_update_interface()
                     || object.is_kind_of(KindOf::Structure)
                     || object.is_kind_of(KindOf::AlwaysSelectable))
-                .then(|| Arc::downgrade(&object.visual_draw_identity_token))
+                .then(|| Arc::downgrade(&object.display.visual_draw_identity_token))
             });
             if let Some(birth) = birth {
-                self.ai_groups.add(group, id, birth);
+                self.roster.ai_groups.add(group, id, birth);
             }
         }
         group
@@ -132,7 +132,7 @@ impl GameLogic {
         let Some(birth) = self
             .objects
             .get(&object)
-            .map(|object| Arc::downgrade(&object.visual_draw_identity_token))
+            .map(|object| Arc::downgrade(&object.display.visual_draw_identity_token))
         else {
             return false;
         };
@@ -140,7 +140,7 @@ impl GameLogic {
     }
 
     pub(crate) fn leave_ai_group_with_birth(&mut self, object: ObjectId, birth: &Weak<()>) -> bool {
-        self.ai_groups.remove_if_birth(object, birth)
+        self.roster.ai_groups.remove_if_birth(object, birth)
     }
 
     /// Run the C++ ConvertToHijackedVehicleCrateCollide ride transition around
@@ -155,10 +155,10 @@ impl GameLogic {
             return false;
         };
         actor.prepare_hijacker_in_vehicle(vehicle);
-        let birth = Arc::downgrade(&actor.visual_draw_identity_token);
-        self.ai_groups.remove_if_birth(object, &birth);
+        let birth = Arc::downgrade(&actor.display.visual_draw_identity_token);
+        self.roster.ai_groups.remove_if_birth(object, &birth);
         actor.finish_hijacker_in_vehicle_after_group_leave_with_partition_owner(
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             &mut self.partition_manager,
         );
@@ -168,11 +168,11 @@ impl GameLogic {
     /// The group currently owning this object's birth, if any. IDs are scoped
     /// to this GameLogic and may be equal in a concurrent session.
     pub fn ai_group_id_of(&self, object: ObjectId) -> Option<u32> {
-        let membership = self.ai_groups.membership.get(&object)?;
+        let membership = self.roster.ai_groups.membership.get(&object)?;
         let current = self.objects.get(&object)?;
         membership
             .birth
-            .ptr_eq(&Arc::downgrade(&current.visual_draw_identity_token))
+            .ptr_eq(&Arc::downgrade(&current.display.visual_draw_identity_token))
             .then_some(membership.group)
     }
 
@@ -182,7 +182,7 @@ impl GameLogic {
     }
 
     pub(crate) fn ai_group_members(&self, group: u32) -> Vec<ObjectId> {
-        self.ai_groups
+        self.roster.ai_groups
             .members(group)
             .unwrap_or_default()
             .iter()

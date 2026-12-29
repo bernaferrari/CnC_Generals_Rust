@@ -189,7 +189,7 @@ mod tests {
     #[test]
     fn typed_weapon_leech_record_round_trips() {
         let mut source = crate::game_logic::GameLogic::new();
-        source.templates.insert(
+        source.definitions.templates.insert(
             "WeaponLeech".into(),
             crate::game_logic::ThingTemplate::new("WeaponLeech"),
         );
@@ -203,7 +203,7 @@ mod tests {
         source
             .host_object_mut(id)
             .unwrap()
-            .firing.leech_range_active_primary = true;
+            .armament.firing.leech_range_active_primary = true;
         let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap();
@@ -240,7 +240,7 @@ mod tests {
     #[test]
     fn typed_cleanup_hazard_record_round_trips() {
         let mut source = crate::game_logic::GameLogic::new();
-        source.tactical_powers.cleanup_areas.set_cleanup_area_parameters(
+        source.special_ops.tactical_powers.cleanup_areas.set_cleanup_area_parameters(
             crate::game_logic::host_cleanup_area::HostCleanupAreaOrder {
                 caster_id: crate::game_logic::ObjectId(7),
                 player_id: 1,
@@ -262,7 +262,7 @@ mod tests {
 
     fn typed_power_plant_rods_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
-        source.templates.insert(
+        source.definitions.templates.insert(
             "PowerPlantArchive".to_string(),
             crate::game_logic::ThingTemplate::new("PowerPlantArchive"),
         );
@@ -296,7 +296,7 @@ mod tests {
 
     fn typed_rebuild_hole_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
-        source.templates.insert(
+        source.definitions.templates.insert(
             "RebuildHoleArchive".to_string(),
             crate::game_logic::ThingTemplate::new("RebuildHoleArchive"),
         );
@@ -308,10 +308,10 @@ mod tests {
             )
             .unwrap();
         let object = source.host_object_mut(hole).unwrap();
-        object.rebuild_hole.present = true;
-        object.rebuild_hole.template_name = Some("GLABarracks".to_string());
-        object.rebuild_hole.ready_frame = 780;
-        object.rebuild_hole.spawner_id = Some(crate::game_logic::ObjectId(11));
+        object.life.rebuild_hole.present = true;
+        object.life.rebuild_hole.template_name = Some("GLABarracks".to_string());
+        object.life.rebuild_hole.ready_frame = 780;
+        object.life.rebuild_hole.spawner_id = Some(crate::game_logic::ObjectId(11));
         crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap()
@@ -328,7 +328,7 @@ mod tests {
 
     fn typed_stealth_grant_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
-        source.templates.insert(
+        source.definitions.templates.insert(
             "GrantArchive".to_string(),
             crate::game_logic::ThingTemplate::new("GrantArchive"),
         );
@@ -342,7 +342,7 @@ mod tests {
         source
             .host_object_mut(grant)
             .unwrap()
-            .stealth_update.frames_granted = 42;
+            .sensors.stealth_update.frames_granted = 42;
         crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap()
@@ -360,7 +360,7 @@ mod tests {
 
     fn typed_helix_napalm_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
-        source.bombs.helix_napalm.record_drop_and_spawn_firestorm(
+        source.weapons.bombs.helix_napalm.record_drop_and_spawn_firestorm(
             crate::game_logic::ObjectId(7),
             crate::game_logic::Team::China,
             glam::Vec3::new(120.0, 0.0, 40.0),
@@ -392,7 +392,7 @@ mod tests {
 
     fn typed_firewall_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
-        source.bombs.fire_walls.activate(
+        source.weapons.bombs.fire_walls.activate(
             crate::game_logic::ObjectId(1),
             crate::game_logic::Team::China,
             glam::Vec3::ZERO,
@@ -423,7 +423,7 @@ mod tests {
 
     fn typed_angry_mob_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
-        source.unit_abilities.angry_mobs.sync_mobs(
+        source.special_ops.unit_abilities.angry_mobs.sync_mobs(
             &[(
                 crate::game_logic::ObjectId(7),
                 crate::game_logic::Team::GLA,
@@ -432,7 +432,7 @@ mod tests {
             )],
             30,
         );
-        source.unit_abilities.angry_mobs.active_mobs_mut()[0].next_tick_frame = 42;
+        source.special_ops.unit_abilities.angry_mobs.active_mobs_mut()[0].next_tick_frame = 42;
         crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap()
@@ -456,7 +456,7 @@ mod tests {
 
     fn typed_inferno_fire_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
-        source.bombs.inferno_fire_zones.spawn_zone(
+        source.weapons.bombs.inferno_fire_zones.spawn_zone(
             crate::game_logic::ObjectId(7),
             crate::game_logic::Team::China,
             glam::Vec3::new(40.0, 0.0, 12.0),
@@ -486,8 +486,8 @@ mod tests {
 
     fn typed_gps_scrambler_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
-        let id = source.tactical_powers.gps_scramblers.alloc_id();
-        source.tactical_powers.gps_scramblers.record_activation(
+        let id = source.special_ops.tactical_powers.gps_scramblers.alloc_id();
+        source.special_ops.tactical_powers.gps_scramblers.record_activation(
             crate::game_logic::host_gps_scrambler::HostGpsScrambler {
                 id,
                 player_id: 1,
@@ -524,7 +524,7 @@ mod tests {
 
     fn carpet_bomb_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
-        source.deliveries.carpet_bomb.deliveries.push(
+        source.special_ops.deliveries.carpet_bomb.deliveries.push(
             crate::game_logic::host_carpet_bomb_flight::CarpetBombTransportDelivery::new(
                 11,
                 7,
@@ -587,7 +587,7 @@ mod tests {
 
     fn subdual_snapshot() -> WorldSnapshot {
         let mut source = crate::game_logic::GameLogic::new();
-        source.templates.insert(
+        source.definitions.templates.insert(
             "SubdualOwner".into(),
             crate::game_logic::ThingTemplate::new("SubdualOwner"),
         );
@@ -604,8 +604,8 @@ mod tests {
                 glam::Vec3::ZERO,
             )
             .unwrap();
-        source.host_object_mut(id).unwrap().subdual_damage = 20.0;
-        source.host_object_mut(id).unwrap().subdual_heal_countdown = 8;
+        source.host_object_mut(id).unwrap().active_body_ledger.subdual_damage = 20.0;
+        source.host_object_mut(id).unwrap().active_body_ledger.subdual_heal_countdown = 8;
         crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
             .unwrap()
@@ -624,7 +624,7 @@ mod tests {
     fn schema84_typed_oclt_round_trips() {
         let mut source = crate::game_logic::GameLogic::new();
         source
-            .income.supply_drop_zones
+            .economy.income.supply_drop_zones
             .set_next_drop(crate::game_logic::ObjectId(7), 3630);
         let snapshot = crate::save_load::snapshot::SnapshotBuilder::new()
             .create_world_snapshot(&source)
@@ -686,7 +686,7 @@ mod tests {
     fn schema88_typed_dscr_round_trips() {
         let mut source = crate::game_logic::GameLogic::new();
         source
-            .recon.radar_scans
+            .special_ops.recon.radar_scans
             .record_activation(crate::game_logic::host_radar_scan::HostRadarScan {
                 id: 1,
                 player_id: 1,

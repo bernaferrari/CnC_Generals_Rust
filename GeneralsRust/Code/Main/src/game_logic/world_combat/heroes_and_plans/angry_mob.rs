@@ -37,20 +37,20 @@ impl GameLogic {
         use crate::game_logic::{KindOf, ThingTemplate};
 
         let name = kind.projectile_name();
-        if self.object_content.receiving_module_content.is_some() {
+        if self.definitions.object_content.receiving_module_content.is_some() {
             if !self.ensure_host_spawn_template(name) {
                 return None;
             }
-        } else if !self.templates.contains_key(name) {
+        } else if !self.definitions.templates.contains_key(name) {
             if let Some(authored) = Self::build_template_from_asset_definition(name) {
-                self.templates.insert(name.to_string(), authored);
+                self.definitions.templates.insert(name.to_string(), authored);
             } else {
                 let mut t = ThingTemplate::new(name);
                 t.add_kind_of(KindOf::Projectile)
                     .set_health(ANGRY_MOB_PROJ_MAX_HEALTH)
                     .set_cost(0, 0);
-                t.body_initial_health = Some(ANGRY_MOB_PROJ_MAX_HEALTH);
-                self.templates.insert(name.to_string(), t);
+                t.body.body_initial_health = Some(ANGRY_MOB_PROJ_MAX_HEALTH);
+                self.definitions.templates.insert(name.to_string(), t);
             }
         }
         let team = self
@@ -74,7 +74,7 @@ impl GameLogic {
                     kind,
                     from: start,
                     aim,
-                    launch_frame: self.frame,
+                    launch_frame: self.timing.frame,
                     flight_frames,
                     intended_target: intended,
                 }),
@@ -101,7 +101,7 @@ impl GameLogic {
         if !self.objects.has_angry_mob_flights() {
             return Ok(());
         }
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let flying: Vec<ObjectId> = self
             .objects
             .registered()
@@ -122,7 +122,7 @@ impl GameLogic {
             else {
                 continue;
             };
-            let source = object.producer_id;
+            let source = object.work.producer_id;
             let elapsed = frame.saturating_sub(flight.launch_frame);
             let duration = flight.flight_frames.get();
             let t = (elapsed as f32 / duration as f32).clamp(0.0, 1.0);
@@ -138,12 +138,12 @@ impl GameLogic {
             let team = self.objects.get(&id).map(|o| o.team);
             if let Some(o) = self.objects.get_mut(&id) {
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
                 self.objects.replace_angry_mob_flight(id, None);
-                if !self.set_owned_object_position_with_effects(id, pos, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(id, pos, self.timing.frame, presentation_effects) {
                     continue;
                 }
             }
@@ -191,7 +191,7 @@ impl GameLogic {
                     return None;
                 }
                 if !angry_mob_possible_to_attack(
-                    obj.is_kind_of(KindOf::Aircraft) || obj.object_type == ObjectType::Aircraft,
+                    obj.is_kind_of(KindOf::Aircraft) || obj.identity.object_type == ObjectType::Aircraft,
                     obj.status.airborne_target,
                     obj.weapon_target_anti_mask(),
                 ) {

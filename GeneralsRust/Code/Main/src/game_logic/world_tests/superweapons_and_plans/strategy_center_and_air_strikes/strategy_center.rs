@@ -6,8 +6,8 @@ fn admit_strategy_center_gun_weapon_catalog(logic: &mut GameLogic) {
         generals_sim::weapon::WeaponDefinitionLoadType::Normal,
     )])
     .expect("StrategyCenterGun catalog");
-    logic.combat_rules.weapon_definition_base = Some(catalog.clone());
-    logic.combat_rules.weapon_definitions = Some(catalog);
+    logic.rules.combat_rules.weapon_definition_base = Some(catalog.clone());
+    logic.rules.combat_rules.weapon_definitions = Some(catalog);
 }
 
 #[test]
@@ -28,9 +28,9 @@ fn strategy_center_turret_mood_matrix_sleep_passive() {
         .add_kind_of(KindOf::Selectable)
         .set_health(1500.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaStrategyCenter".to_string(), sc_template);
-    if !game_logic.players.contains_key(&0) {
+    if !game_logic.roster.players.contains_key(&0) {
         game_logic.add_player(Player::new(0, Team::USA, "USA", true));
     }
 
@@ -49,26 +49,26 @@ fn strategy_center_turret_mood_matrix_sleep_passive() {
         .expect("enemy");
 
     // --- Sleep: IgnoreAll → no mood-target acquire ---
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         let sc = game_logic.host_object_mut(sc_id).expect("sc");
-        sc.target = None;
+        sc.targeting.target = None;
         sc.set_ai_state(
             AIState::Idle,
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         sc.set_status_attacking(false);
-        sc.turret_ai.turret_mood_target = false;
+        sc.turrets.turret_ai.turret_mood_target = false;
         sc.set_ai_attitude(HostAiAttitude::Sleep);
-        sc.damage.last_damage_source = None;
-        sc.turret_ai.turret_angle_deg = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
-        sc.turret_ai.turret_pitch_deg = STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG;
-        sc.turret_ai.turret_idle_scanning = false;
-        sc.turret_ai.turret_holding = false;
-        sc.turret_ai.turret_idle_recentering = false;
+        sc.condition.damage.last_damage_source = None;
+        sc.turrets.turret_ai.turret_angle_deg = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
+        sc.turrets.turret_ai.turret_pitch_deg = STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG;
+        sc.turrets.turret_ai.turret_idle_scanning = false;
+        sc.turrets.turret_ai.turret_holding = false;
+        sc.turrets.turret_ai.turret_idle_recentering = false;
     }
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     let _ = game_logic.tick_turret_state_machine(sc_id, frame as f32 * LOGIC_FRAME_TIMESTEP, frame);
     game_logic
         .tick_battle_plan_door()
@@ -76,20 +76,20 @@ fn strategy_center_turret_mood_matrix_sleep_passive() {
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert!(
-            !sc.turret_ai.turret_mood_target,
+            !sc.turrets.turret_ai.turret_mood_target,
             "Sleep mood residual must not auto-acquire"
         );
-        assert!(sc.target.is_none());
+        assert!(sc.targeting.target.is_none());
     }
 
     // --- Passive without last damage: WaitForAttack blocks free acquire ---
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         let sc = game_logic.host_object_mut(sc_id).expect("sc");
         sc.set_ai_attitude(HostAiAttitude::Passive);
-        sc.damage.last_damage_source = None;
-        sc.turret_ai.turret_mood_target = false;
-        sc.target = None;
+        sc.condition.damage.last_damage_source = None;
+        sc.turrets.turret_ai.turret_mood_target = false;
+        sc.targeting.target = None;
         sc.set_ai_state(
             AIState::Idle,
             frame,
@@ -97,7 +97,7 @@ fn strategy_center_turret_mood_matrix_sleep_passive() {
         );
         sc.set_status_attacking(false);
     }
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     let _ = game_logic.tick_turret_state_machine(sc_id, frame as f32 * LOGIC_FRAME_TIMESTEP, frame);
     game_logic
         .tick_battle_plan_door()
@@ -105,19 +105,19 @@ fn strategy_center_turret_mood_matrix_sleep_passive() {
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert!(
-            !sc.turret_ai.turret_mood_target,
+            !sc.turrets.turret_ai.turret_mood_target,
             "Passive without last damage must not free-acquire"
         );
     }
 
     // --- Passive with last damage source = enemy → retaliate residual ---
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         let sc = game_logic.host_object_mut(sc_id).expect("sc");
         sc.set_ai_attitude(HostAiAttitude::Passive);
-        sc.damage.last_damage_source = Some(enemy_id);
-        sc.turret_ai.turret_mood_target = false;
-        sc.target = None;
+        sc.condition.damage.last_damage_source = Some(enemy_id);
+        sc.turrets.turret_ai.turret_mood_target = false;
+        sc.targeting.target = None;
         sc.set_ai_state(
             AIState::Idle,
             frame,
@@ -125,7 +125,7 @@ fn strategy_center_turret_mood_matrix_sleep_passive() {
         );
         sc.set_status_attacking(false);
     }
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     let _ = game_logic.tick_turret_state_machine(sc_id, frame as f32 * LOGIC_FRAME_TIMESTEP, frame);
     game_logic
         .tick_battle_plan_door()
@@ -133,27 +133,27 @@ fn strategy_center_turret_mood_matrix_sleep_passive() {
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert!(
-            sc.turret_ai.turret_mood_target,
+            sc.turrets.turret_ai.turret_mood_target,
             "Passive WaitForAttack residual must retaliate vs last damage source"
         );
         {
-            assert_eq!(sc.target, Some(enemy_id));
+            assert_eq!(sc.targeting.target, Some(enemy_id));
         }
         assert!(
-            (sc.turret_ai.turret_pitch_deg - STRATEGY_CENTER_FIRE_PITCH_DEG).abs() < 0.01,
+            (sc.turrets.turret_ai.turret_pitch_deg - STRATEGY_CENTER_FIRE_PITCH_DEG).abs() < 0.01,
             "passive retaliate aims FirePitch, got {}",
-            sc.turret_ai.turret_pitch_deg
+            sc.turrets.turret_ai.turret_pitch_deg
         );
         // Bone pitch drawable residual from TurretAI angles.
-        let bone = strategy_center_turret_bone_drawable(sc.turret_ai.turret_angle_deg, sc.turret_ai.turret_pitch_deg);
+        let bone = strategy_center_turret_bone_drawable(sc.turrets.turret_ai.turret_angle_deg, sc.turrets.turret_ai.turret_pitch_deg);
         assert!((bone.pitch_deg - STRATEGY_CENTER_FIRE_PITCH_DEG).abs() < 0.01);
         assert!(
             bone.is_natural,
             "mood acquisition leaves the initial natural pose unchanged"
         );
-        assert_eq!(sc.turret_ai.turret_target_id, Some(enemy_id));
+        assert_eq!(sc.turrets.turret_ai.turret_target_id, Some(enemy_id));
         assert_eq!(
-            sc.turret_ai.turret_substate,
+            sc.turrets.turret_ai.turret_substate,
             crate::game_logic::object::TurretSubState::Aim
         );
     }
@@ -177,7 +177,7 @@ fn strategy_center_bombardment_turret_fire() {
 
     // Authored ProjectileObject fire spawns the retail shell object
     // (WeaponObjects.ini:542192 — KindOf PROJECTILE + MissileAIUpdate).
-    game_logic.combat_rules.projectile_definitions =
+    game_logic.rules.combat_rules.projectile_definitions =
         crate::game_logic::projectile_definitions::fixture_projectile_definitions();
     game_logic.admit_default_locomotors_if_unadmitted();
     let mut shell_tpl = ThingTemplate::new("StrategyCenterArtilleryShell");
@@ -186,7 +186,7 @@ fn strategy_center_bombardment_turret_fire() {
         .add_kind_of(KindOf::Aircraft)
         .set_health(100.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("StrategyCenterArtilleryShell".to_string(), shell_tpl);
 
     let mut sc_template = ThingTemplate::new("AmericaStrategyCenter");
@@ -202,15 +202,15 @@ fn strategy_center_bombardment_turret_fire() {
             crate::game_logic::host_strategy_center::STRATEGY_CENTER_GUN_WEAPON,
         );
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaStrategyCenter".to_string(), sc_template);
 
     ensure_test_tank_template(&mut game_logic);
 
     // Ensure USA player exists for player_id_for_team residual gate.
-    if !game_logic.players.contains_key(&0) {
+    if !game_logic.roster.players.contains_key(&0) {
         game_logic.add_player(Player::new(0, Team::USA, "USA", true));
-    } else if let Some(p) = game_logic.players.get_mut(&0) {
+    } else if let Some(p) = game_logic.roster.players.get_mut(&0) {
         p.team = Team::USA;
     }
 
@@ -223,7 +223,7 @@ fn strategy_center_bombardment_turret_fire() {
     // Bombardment gates the turret residual, not weapon presence.
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
-        assert!(sc.weapon.is_some(), "authored PRIMARY bound at create");
+        assert!(sc.armament.weapon.is_some(), "authored PRIMARY bound at create");
         assert!(
             !game_logic.strategy_center_bombardment_turret_active(sc_id),
             "turret residual inactive without Bombardment"
@@ -240,16 +240,16 @@ fn strategy_center_bombardment_turret_fire() {
         .expect("enemy");
     {
         let e = game_logic.host_object_mut(enemy_id).expect("enemy");
-        e.health.current = e.health.maximum; // full
+        e.active_body_ledger.health.current = e.active_body_ledger.health.maximum; // full
     }
-    let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().health.current;
+    let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
 
     // Too-close enemy (inside min range) must not be preferred when
     // a legal in-band target exists; still create for range-band honesty.
     let close_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(20.0, 0.0, 0.0))
         .expect("close enemy");
-    let close_hp_before = game_logic.host_object(close_id).unwrap().health.current;
+    let close_hp_before = game_logic.host_object(close_id).unwrap().active_body_ledger.health.current;
 
     // PartitionManager::update fills the dirty cells so the shell's detonation
     // splash lookup can find both enemies (retail ticks it every frame).
@@ -269,7 +269,7 @@ fn strategy_center_bombardment_turret_fire() {
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
         let w = sc
-            .weapon
+            .armament.weapon
             .as_ref()
             .expect("Bombardment ACTIVE must equip StrategyCenterGun");
         assert!(
@@ -287,10 +287,10 @@ fn strategy_center_bombardment_turret_fire() {
     }
 
     // Fire residual (force readiness: last_fire_time far past).
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         let sc = game_logic.host_object_mut(sc_id).expect("sc");
-        if let Some(w) = sc.weapon.as_mut() {
+        if let Some(w) = sc.armament.weapon.as_mut() {
             w.last_fire_time = -100.0;
         }
         sc.set_ai_state(
@@ -307,15 +307,15 @@ fn strategy_center_bombardment_turret_fire() {
         };
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert!(
-            turret_angles_are_natural(sc.turret_ai.turret_angle_deg, sc.turret_ai.turret_pitch_deg),
+            turret_angles_are_natural(sc.turrets.turret_ai.turret_angle_deg, sc.turrets.turret_ai.turret_pitch_deg),
             "turret residual starts at NaturalTurretAngle/Pitch"
         );
-        assert!((sc.turret_ai.turret_angle_deg - STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG).abs() < 0.01);
-        assert!((sc.turret_ai.turret_pitch_deg - STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG).abs() < 0.01);
+        assert!((sc.turrets.turret_ai.turret_angle_deg - STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG).abs() < 0.01);
+        assert!((sc.turrets.turret_ai.turret_pitch_deg - STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG).abs() < 0.01);
     }
 
     for _ in 0..90 {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         let _ =
             game_logic.tick_turret_state_machine(sc_id, frame as f32 * LOGIC_FRAME_TIMESTEP, frame);
         game_logic
@@ -324,14 +324,14 @@ fn strategy_center_bombardment_turret_fire() {
         // Authored StrategyCenterArtilleryShell WeaponSpeed 150 — drain the
         // projectile flight so its impact damage lands like retail.
         step_authored_combat(&mut game_logic, &[sc_id, enemy_id, close_id]);
-        if game_logic.host_object(enemy_id).unwrap().health.current < enemy_hp_before {
+        if game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current < enemy_hp_before {
             break;
         }
-        game_logic.frame = game_logic.frame.saturating_add(1);
+        game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
     }
 
     assert!(
-        game_logic.host_object(enemy_id).unwrap().health.current < enemy_hp_before,
+        game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current < enemy_hp_before,
         "the authored StrategyCenterGun discharge must fire and damage its target"
     );
     // Pitch/yaw aim: after fire, angles leave natural toward target.
@@ -341,16 +341,16 @@ fn strategy_center_bombardment_turret_fire() {
         };
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert!(
-            !turret_angles_are_natural(sc.turret_ai.turret_angle_deg, sc.turret_ai.turret_pitch_deg),
+            !turret_angles_are_natural(sc.turrets.turret_ai.turret_angle_deg, sc.turrets.turret_ai.turret_pitch_deg),
             "fire residual must aim turret off NaturalTurretAngle"
         );
         assert!(
-            (sc.turret_ai.turret_pitch_deg - STRATEGY_CENTER_FIRE_PITCH_DEG).abs() < 0.01,
+            (sc.turrets.turret_ai.turret_pitch_deg - STRATEGY_CENTER_FIRE_PITCH_DEG).abs() < 0.01,
             "FirePitch residual 45"
         );
     }
 
-    let enemy_hp_after = game_logic.host_object(enemy_id).unwrap().health.current;
+    let enemy_hp_after = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
     {
         assert!(
             enemy_hp_after < enemy_hp_before - 50.0,
@@ -360,7 +360,7 @@ fn strategy_center_bombardment_turret_fire() {
 
     // Close enemy may take splash if within 25 of impact (impact is on far enemy at x=150).
     // At x=20 vs impact x=150 → no splash. Must remain undamaged by min-range gate.
-    let close_hp_after = game_logic.host_object(close_id).unwrap().health.current;
+    let close_hp_after = game_logic.host_object(close_id).unwrap().active_body_ledger.health.current;
     assert!(
         (close_hp_after - close_hp_before).abs() < 0.001,
         "min-range residual must not target close enemy as primary"
@@ -368,22 +368,22 @@ fn strategy_center_bombardment_turret_fire() {
 
     // Switch to HoldTheLine → PACKING clears turret residual immediately.
     // Ensure turret is natural (busy + pitch/yaw) so pack starts without recenter.
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         use crate::game_logic::host_strategy_center::{
             STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG, STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG,
         };
         let sc = game_logic.host_object_mut(sc_id).expect("sc");
-        sc.target = None;
+        sc.targeting.target = None;
         sc.set_ai_state(
             AIState::Idle,
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         sc.set_status_attacking(false);
-        sc.turret_ai.turret_angle_deg = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
-        sc.turret_ai.turret_pitch_deg = STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG;
-        if let Some(w) = sc.weapon.as_mut() {
+        sc.turrets.turret_ai.turret_angle_deg = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
+        sc.turrets.turret_ai.turret_pitch_deg = STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG;
+        if let Some(w) = sc.armament.weapon.as_mut() {
             w.last_fire_time = -100.0;
         }
     }
@@ -391,7 +391,7 @@ fn strategy_center_bombardment_turret_fire() {
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert!(
-            sc.weapon.is_none(),
+            sc.armament.weapon.is_none(),
             "PACKING residual must disable StrategyCenterGun"
         );
     }
@@ -410,7 +410,7 @@ fn strategy_center_gun_scatter_misses_infantry() {
     // (WeaponObjects.ini:542192 — KindOf PROJECTILE + MissileAIUpdate).
     // Install the profile and admit the locomotor catalog before Object
     // content so the shell's SET_NORMAL binding resolves.
-    logic.combat_rules.projectile_definitions =
+    logic.rules.combat_rules.projectile_definitions =
         crate::game_logic::projectile_definitions::fixture_projectile_definitions();
     logic.admit_default_locomotors_if_unadmitted();
     let mut shell_tpl = ThingTemplate::new("StrategyCenterArtilleryShell");
@@ -419,7 +419,7 @@ fn strategy_center_gun_scatter_misses_infantry() {
         .add_kind_of(KindOf::Aircraft)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("StrategyCenterArtilleryShell".to_string(), shell_tpl);
 
     ensure_test_infantry_template(&mut logic);
@@ -441,12 +441,12 @@ fn strategy_center_gun_scatter_misses_infantry() {
             crate::game_logic::host_strategy_center::STRATEGY_CENTER_GUN_WEAPON,
         );
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaStrategyCenter".to_string(), sc_template);
 
-    if !logic.players.contains_key(&0) {
+    if !logic.roster.players.contains_key(&0) {
         logic.add_player(Player::new(0, Team::USA, "USA", true));
-    } else if let Some(p) = logic.players.get_mut(&0) {
+    } else if let Some(p) = logic.roster.players.get_mut(&0) {
         p.team = Team::USA;
     }
 
@@ -477,17 +477,17 @@ fn strategy_center_gun_scatter_misses_infantry() {
 
     assert!(logic.activate_battle_plan(0, HostBattlePlan::Bombardment, Some(sc_id)));
     advance_battle_plan_door_to_active(&mut logic);
-    assert!(logic.host_object(sc_id).unwrap().weapon.is_some());
+    assert!(logic.host_object(sc_id).unwrap().armament.weapon.is_some());
 
     if let Some(o) = logic.objects.get_mut(&sc_id) {
-        if let Some(w) = o.weapon.as_mut() {
+        if let Some(w) = o.armament.weapon.as_mut() {
             w.last_fire_time = -100.0;
         }
     }
 
     let mut infantry_scatter_seen = false;
     for _ in 0..90 {
-        let frame = logic.frame;
+        let frame = logic.timing.frame;
         let _ = logic.tick_turret_state_machine(sc_id, frame as f32 * LOGIC_FRAME_TIMESTEP, frame);
         logic
             .tick_battle_plan_door()
@@ -495,7 +495,7 @@ fn strategy_center_gun_scatter_misses_infantry() {
         logic.update_combat(&[sc_id, inf], LOGIC_FRAME_TIMESTEP).expect("combat frame");
         let victim_pos = logic.objects[&inf].get_position();
         if let Some(shot) = logic
-            .combat_system
+            .weapons.combat_system
             .projectiles_snapshot()
             .iter()
             .find(|shot| shot.projectile_object_name == "StrategyCenterArtilleryShell")
@@ -516,7 +516,7 @@ fn strategy_center_gun_scatter_misses_infantry() {
         if infantry_scatter_seen {
             break;
         }
-        logic.frame = logic.frame.saturating_add(1);
+        logic.timing.frame = logic.timing.frame.saturating_add(1);
     }
 
     assert!(
@@ -524,7 +524,7 @@ fn strategy_center_gun_scatter_misses_infantry() {
         "authored StrategyCenterGun scatter must be visible on the projectile flight"
     );
     for _ in 0..120 {
-        if logic.combat_system.projectile_count() == 0 { break; }
+        if logic.weapons.combat_system.projectile_count() == 0 { break; }
         let _ = logic.update_owned_projectile_impacts(LOGIC_FRAME_TIMESTEP).unwrap();
     }
     assert!((STRATEGY_CENTER_GUN_SCATTER - 15.0).abs() < 0.01);
@@ -541,13 +541,13 @@ fn strategy_center_gun_scatter_misses_infantry() {
         )
         .expect("tank");
     if let Some(o) = logic.objects.get_mut(&sc_id) {
-        if let Some(w) = o.weapon.as_mut() {
+        if let Some(w) = o.armament.weapon.as_mut() {
             w.last_fire_time = -100.0;
         }
     }
     let mut vehicle_scatter_seen = false;
     for _ in 0..240 {
-        let frame = logic.frame;
+        let frame = logic.timing.frame;
         let _ = logic.tick_turret_state_machine(sc_id, frame as f32 * LOGIC_FRAME_TIMESTEP, frame);
         logic
             .tick_battle_plan_door()
@@ -555,7 +555,7 @@ fn strategy_center_gun_scatter_misses_infantry() {
         logic.update_combat(&[sc_id, tank], LOGIC_FRAME_TIMESTEP).expect("combat frame");
         let victim_pos = logic.objects[&tank].get_position();
         if let Some(shot) = logic
-            .combat_system
+            .weapons.combat_system
             .projectiles_snapshot()
             .iter()
             .find(|shot| shot.projectile_object_name == "StrategyCenterArtilleryShell")
@@ -573,7 +573,7 @@ fn strategy_center_gun_scatter_misses_infantry() {
         if vehicle_scatter_seen {
             break;
         }
-        logic.frame = logic.frame.saturating_add(1);
+        logic.timing.frame = logic.timing.frame.saturating_add(1);
     }
 
     assert!(
@@ -604,15 +604,15 @@ fn strategy_center_stealth_detector_enable() {
         .add_kind_of(KindOf::FSStrategyCenter)
         .add_kind_of(KindOf::Selectable)
         .set_health(1500.0);
-    sc_template.sight_range = 400.0;
-    game_logic.templates.get_mut("TestTank").unwrap().stealth_update =
+    sc_template.vision.sight_range = 400.0;
+    game_logic.definitions.templates.get_mut("TestTank").unwrap().stealth.stealth_update =
         Some(crate::game_logic::object::StealthUpdateData {
             innate_stealth: false,
             granted_by_special_power: true,
             ..Default::default()
         });
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaStrategyCenter".to_string(), sc_template);
 
     let sc_id = game_logic
@@ -621,9 +621,9 @@ fn strategy_center_stealth_detector_enable() {
     {
         // InitiallyDisabled residual: Strategy Center is not a detector until S&D.
         let sc = game_logic.host_object_mut(sc_id).expect("sc");
-        sc.detector.enabled = false;
-        sc.detector.range = 0.0;
-        sc.object_type = ObjectType::Building;
+        sc.sensors.detector.enabled = false;
+        sc.sensors.detector.range = 0.0;
+        sc.identity.object_type = ObjectType::Building;
     }
 
     // Stealthed enemy inside DetectionRange 500.
@@ -631,7 +631,7 @@ fn strategy_center_stealth_detector_enable() {
         .create_object("TestTank", Team::China, Vec3::new(400.0, 0.0, 0.0))
         .expect("near stealthed");
     {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         let e = game_logic.host_object_mut(near_id).expect("near");
         e.apply_grant_stealth(frame);
         assert!(e.is_effectively_stealthed());
@@ -641,7 +641,7 @@ fn strategy_center_stealth_detector_enable() {
         .create_object("TestTank", Team::China, Vec3::new(600.0, 0.0, 0.0))
         .expect("far stealthed");
     {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         let e = game_logic.host_object_mut(far_id).expect("far");
         e.apply_grant_stealth(frame);
     }
@@ -650,7 +650,7 @@ fn strategy_center_stealth_detector_enable() {
     assert!(!game_logic.host_object(far_id).unwrap().status.off_map);
 
     // Without S&D: detector off → no residual detect.
-    assert!(!game_logic.host_object(sc_id).unwrap().detector.enabled);
+    assert!(!game_logic.host_object(sc_id).unwrap().sensors.detector.enabled);
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         game_logic
@@ -664,7 +664,7 @@ fn strategy_center_stealth_detector_enable() {
     assert_eq!(game_logic.battle_plans().stealth_detector_enable_count(), 0);
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::SearchAndDestroy, Some(sc_id),));
     assert!(
-        !game_logic.host_object(sc_id).unwrap().detector.enabled,
+        !game_logic.host_object(sc_id).unwrap().sensors.detector.enabled,
         "StealthDetector must wait for unpack ACTIVE residual"
     );
     advance_battle_plan_door_to_active(&mut game_logic);
@@ -675,18 +675,18 @@ fn strategy_center_stealth_detector_enable() {
     );
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
-        assert!(sc.detector.enabled, "S&D must enable StealthDetector residual");
+        assert!(sc.sensors.detector.enabled, "S&D must enable StealthDetector residual");
         assert!(
-            (sc.detector.range - STRATEGY_CENTER_STEALTH_DETECTION_RANGE).abs() < 0.1,
+            (sc.sensors.detector.range - STRATEGY_CENTER_STEALTH_DETECTION_RANGE).abs() < 0.1,
             "DetectionRange residual must be 500, got {}",
-            sc.detector.range
+            sc.sensors.detector.range
         );
         assert_eq!(
-            sc.detector.rate_frames, STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES,
+            sc.sensors.detector.rate_frames, STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES,
             "DetectionRate residual must be 15 frames"
         );
         assert_eq!(
-            sc.detector.next_scan_frame, 0,
+            sc.sensors.detector.next_scan_frame, 0,
             "setSDEnabled residual first scan must be immediate"
         );
     }
@@ -716,8 +716,8 @@ fn strategy_center_stealth_detector_enable() {
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert_eq!(
-            sc.detector.next_scan_frame,
-            game_logic.frame + STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES,
+            sc.sensors.detector.next_scan_frame,
+            game_logic.timing.frame + STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES,
             "DetectionRate residual must sleep 15 frames after scan"
         );
     }
@@ -727,15 +727,15 @@ fn strategy_center_stealth_detector_enable() {
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert!(
-            !sc.detector.enabled,
+            !sc.sensors.detector.enabled,
             "PACKING residual must disable StealthDetector"
         );
         assert!(
-            sc.detector.range.abs() < 0.1,
+            sc.sensors.detector.range.abs() < 0.1,
             "PACKING residual must clear DetectionRange residual"
         );
         assert_eq!(
-            sc.detector.rate_frames, 0,
+            sc.sensors.detector.rate_frames, 0,
             "PACKING residual must clear DetectionRate residual"
         );
     }
@@ -746,11 +746,11 @@ fn strategy_center_stealth_detector_enable() {
 
     // A new grant does not clear detection; wait for the existing timer.
     {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         let e = game_logic.host_object_mut(near_id).expect("near");
         e.apply_grant_stealth(frame);
     }
-    game_logic.frame = game_logic.host_object(near_id).unwrap().stealth_update.detection_expires_frame;
+    game_logic.timing.frame = game_logic.host_object(near_id).unwrap().sensors.stealth_update.detection_expires_frame;
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         game_logic
@@ -770,7 +770,7 @@ fn strategy_center_stealth_detector_detection_rate() {
 
     let mut game_logic = GameLogic::new();
     ensure_test_tank_template(&mut game_logic);
-    game_logic.templates.get_mut("TestTank").unwrap().stealth_update =
+    game_logic.definitions.templates.get_mut("TestTank").unwrap().stealth.stealth_update =
         Some(crate::game_logic::object::StealthUpdateData {
             innate_stealth: false,
             granted_by_special_power: true,
@@ -785,9 +785,9 @@ fn strategy_center_stealth_detector_detection_rate() {
         .add_kind_of(KindOf::FSStrategyCenter)
         .add_kind_of(KindOf::Selectable)
         .set_health(1500.0);
-    sc_template.sight_range = 400.0;
+    sc_template.vision.sight_range = 400.0;
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaStrategyCenter".to_string(), sc_template);
 
     let sc_id = game_logic
@@ -795,16 +795,16 @@ fn strategy_center_stealth_detector_detection_rate() {
         .expect("strategy center");
     {
         let sc = game_logic.host_object_mut(sc_id).expect("sc");
-        sc.detector.enabled = false;
-        sc.detector.range = 0.0;
-        sc.object_type = ObjectType::Building;
+        sc.sensors.detector.enabled = false;
+        sc.sensors.detector.range = 0.0;
+        sc.identity.object_type = ObjectType::Building;
     }
 
     let enemy_id = game_logic
         .create_object("TestTank", Team::China, Vec3::new(200.0, 0.0, 0.0))
         .expect("stealthed enemy");
     {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         let e = game_logic.host_object_mut(enemy_id).expect("enemy");
         e.apply_grant_stealth(frame);
     }
@@ -813,7 +813,7 @@ fn strategy_center_stealth_detector_detection_rate() {
     advance_battle_plan_door_to_active(&mut game_logic);
 
     // Frame 0: immediate first DetectionRate residual scan.
-    game_logic.frame = 0;
+    game_logic.timing.frame = 0;
     let scans_before = game_logic.stealth_detector_rate_scans();
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
@@ -824,24 +824,24 @@ fn strategy_center_stealth_detector_detection_rate() {
         let e = game_logic.host_object(enemy_id).expect("enemy");
         assert!(!e.status.detected, "the scan only marks the detection timer");
         assert_eq!(
-            e.stealth_update.detection_expires_frame, STRATEGY_CENTER_STEALTH_DETECTION_HOLD_FRAMES,
+            e.sensors.stealth_update.detection_expires_frame, STRATEGY_CENTER_STEALTH_DETECTION_HOLD_FRAMES,
             "markAsDetected(rate+1) residual hold must be 16 frames"
         );
     }
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     game_logic.update_stealth_and_detection().unwrap();
     assert!(game_logic.host_object(enemy_id).unwrap().status.detected);
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert_eq!(
-            sc.detector.next_scan_frame, STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES,
+            sc.sensors.detector.next_scan_frame, STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES,
             "next scan residual at frame 15"
         );
     }
 
     // Mid-rate frames: detector sleeps — no new rate scan.
     let scans_after_first = game_logic.stealth_detector_rate_scans();
-    game_logic.frame = 7;
+    game_logic.timing.frame = 7;
     game_logic.update_stealth_and_detection().unwrap();
     assert_eq!(
         game_logic.stealth_detector_rate_scans(),
@@ -850,7 +850,7 @@ fn strategy_center_stealth_detector_detection_rate() {
     );
 
     // Next DetectionRate wake at frame 15.
-    game_logic.frame = STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES;
+    game_logic.timing.frame = STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES;
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         game_logic.stealth_detector_rate_scans() > scans_after_first,
@@ -863,7 +863,7 @@ fn strategy_center_stealth_detector_detection_rate() {
             "rate re-scan must refresh detected residual"
         );
         assert_eq!(
-            e.stealth_update.detection_expires_frame,
+            e.sensors.stealth_update.detection_expires_frame,
             STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES
                 + STRATEGY_CENTER_STEALTH_DETECTION_HOLD_FRAMES,
             "refresh hold residual = scan_frame + rate + 1"
@@ -888,7 +888,7 @@ fn strategy_center_battle_plan_door_animation() {
         .add_kind_of(KindOf::Selectable)
         .set_health(1500.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaStrategyCenter".to_string(), sc_template);
 
     let sc_id = game_logic
@@ -909,7 +909,7 @@ fn strategy_center_battle_plan_door_animation() {
                 ..Default::default()
             },
         );
-        u.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        u.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
     assert_eq!(game_logic.battle_plans().door_transition_count(), 0);
@@ -930,21 +930,21 @@ fn strategy_center_battle_plan_door_animation() {
         assert_eq!(state.door, HostBattlePlanDoor::Door1Opening);
         assert_eq!(
             state.next_ready_frame,
-            game_logic.frame + BATTLE_PLAN_ANIMATION_FRAMES
+            game_logic.timing.frame + BATTLE_PLAN_ANIMATION_FRAMES
         );
     }
     assert!(
         !game_logic
             .host_object(ally_id)
             .unwrap()
-            .bonuses.battle_plan_bombardment,
+            .armament.bonuses.battle_plan_bombardment,
         "army buff residual must wait for unpack ACTIVE"
     );
     assert_eq!(game_logic.battle_plans().door_active_count(), 0);
 
     // Advance AnimationTime frames → WAITING_TO_CLOSE + setBattlePlan.
-    game_logic.frame = game_logic
-        .frame
+    game_logic.timing.frame = game_logic
+        .timing.frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
     game_logic
         .tick_battle_plan_door()
@@ -958,7 +958,7 @@ fn strategy_center_battle_plan_door_animation() {
         game_logic
             .host_object(ally_id)
             .unwrap()
-            .bonuses.battle_plan_bombardment,
+            .armament.bonuses.battle_plan_bombardment,
         "ACTIVE residual must apply Bombardment army buffs"
     );
     {
@@ -971,7 +971,7 @@ fn strategy_center_battle_plan_door_animation() {
     }
 
     // Plan switch → PACKING door1 CLOSING residual; clears buffs immediately.
-    let pack_frame = game_logic.frame;
+    let pack_frame = game_logic.timing.frame;
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::HoldTheLine, Some(sc_id),));
     {
         let state = game_logic
@@ -995,7 +995,7 @@ fn strategy_center_battle_plan_door_animation() {
 
     // Pack complete enters IDLE for that update; with TransitionIdleTime 0
     // the next update begins unpacking HoldTheLine DOOR_2 OPENING.
-    game_logic.frame = pack_frame.saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
+    game_logic.timing.frame = pack_frame.saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
     game_logic
         .tick_battle_plan_door()
         .expect("valid battle-plan test state");
@@ -1007,7 +1007,7 @@ fn strategy_center_battle_plan_door_animation() {
         assert_eq!(state.status, HostBattlePlanTransition::Idle);
         assert_eq!(state.door, HostBattlePlanDoor::None);
     }
-    game_logic.frame = game_logic.frame.saturating_add(1);
+    game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
     game_logic
         .tick_battle_plan_door()
         .expect("valid battle-plan test state");
@@ -1021,8 +1021,8 @@ fn strategy_center_battle_plan_door_animation() {
     }
 
     // SearchAndDestroy door residual DOOR_3 after Active.
-    game_logic.frame = game_logic
-        .frame
+    game_logic.timing.frame = game_logic
+        .timing.frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
     game_logic
         .tick_battle_plan_door()
@@ -1032,7 +1032,7 @@ fn strategy_center_battle_plan_door_animation() {
         game_logic
             .host_object(ally_id)
             .unwrap()
-            .bonuses.battle_plan_hold_the_line
+            .armament.bonuses.battle_plan_hold_the_line
     );
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::SearchAndDestroy, Some(sc_id),));
     // Pack HoldTheLine door2 closing first.
@@ -1043,8 +1043,8 @@ fn strategy_center_battle_plan_door_animation() {
             .expect("door state");
         assert_eq!(state.door, HostBattlePlanDoor::Door2Closing);
     }
-    game_logic.frame = game_logic
-        .frame
+    game_logic.timing.frame = game_logic
+        .timing.frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
     game_logic
         .tick_battle_plan_door()
@@ -1057,7 +1057,7 @@ fn strategy_center_battle_plan_door_animation() {
         assert_eq!(state.status, HostBattlePlanTransition::Idle);
         assert_eq!(state.door, HostBattlePlanDoor::None);
     }
-    game_logic.frame = game_logic.frame.saturating_add(1);
+    game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
     game_logic
         .tick_battle_plan_door()
         .expect("valid battle-plan test state");
@@ -1089,7 +1089,7 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter() {
         .add_kind_of(KindOf::Selectable)
         .set_health(1500.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaStrategyCenter".to_string(), sc_template);
 
     let sc_id = game_logic
@@ -1109,7 +1109,7 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter() {
                 ..Default::default()
             },
         );
-        u.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        u.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
     assert_eq!(game_logic.battle_plans().delayed_active_apply_count(), 0);
@@ -1129,14 +1129,14 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter() {
         game_logic
             .host_object(ally_id)
             .unwrap()
-            .bonuses.battle_plan_bombardment
+            .armament.bonuses.battle_plan_bombardment
     );
-    assert!(game_logic.host_object(sc_id).unwrap().weapon.is_some());
+    assert!(game_logic.host_object(sc_id).unwrap().armament.weapon.is_some());
 
     // Make turret non-natural via pitch/yaw (off NaturalTurretAngle)
     // plus busy gate, then switch plan.
-    let fire_time = game_logic.frame as f32 * LOGIC_FRAME_TIMESTEP;
-    let frame = game_logic.frame;
+    let fire_time = game_logic.timing.frame as f32 * LOGIC_FRAME_TIMESTEP;
+    let frame = game_logic.timing.frame;
     {
         use crate::game_logic::host_strategy_center::STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
         let sc = game_logic.host_object_mut(sc_id).expect("sc");
@@ -1146,15 +1146,15 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         sc.set_status_attacking(true);
-        sc.target = Some(ally_id);
+        sc.targeting.target = Some(ally_id);
         // 60° off natural → 30 frames at 2 deg/frame residual.
-        sc.turret_ai.turret_angle_deg = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG + 60.0;
-        sc.turret_ai.turret_pitch_deg = 45.0;
-        if let Some(w) = sc.weapon.as_mut() {
+        sc.turrets.turret_ai.turret_angle_deg = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG + 60.0;
+        sc.turrets.turret_ai.turret_pitch_deg = 45.0;
+        if let Some(w) = sc.armament.weapon.as_mut() {
             w.last_fire_time = fire_time;
         }
     }
-    let switch_frame = game_logic.frame;
+    let switch_frame = game_logic.timing.frame;
     assert!(game_logic.activate_battle_plan(0, HostBattlePlan::HoldTheLine, Some(sc_id),));
     assert_eq!(
         game_logic.battle_plans().turret_recenter_count(),
@@ -1179,18 +1179,18 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter() {
         game_logic
             .host_object(ally_id)
             .unwrap()
-            .bonuses.battle_plan_bombardment,
+            .armament.bonuses.battle_plan_bombardment,
         "recenter residual must not clear army buffs until pack"
     );
-    assert!(game_logic.host_object(sc_id).unwrap().weapon.is_some());
+    assert!(game_logic.host_object(sc_id).unwrap().armament.weapon.is_some());
 
     // Step recenter frames: turret angles advance toward natural each tick.
     // 60° at 2 deg/frame → exactly 30 steps to NaturalTurretAngle.
     {
         use crate::game_logic::host_strategy_center::turret_angles_are_natural;
-        let mut last_angle = game_logic.host_object(sc_id).unwrap().turret_ai.turret_angle_deg;
+        let mut last_angle = game_logic.host_object(sc_id).unwrap().turrets.turret_ai.turret_angle_deg;
         for step in 1..=BATTLE_PLAN_TURRET_RECENTER_FRAMES {
-            game_logic.frame = switch_frame.saturating_add(step);
+            game_logic.timing.frame = switch_frame.saturating_add(step);
             let centering = game_logic
                 .battle_plans()
                 .door_state_for_center(sc_id)
@@ -1199,13 +1199,13 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter() {
             assert!(centering, "must still be recentering at step {step}");
             if let Some(sc) = game_logic.host_object_mut(sc_id) {
                 let (a, p) = crate::game_logic::host_strategy_center::step_turret_toward_natural(
-                    sc.turret_ai.turret_angle_deg,
-                    sc.turret_ai.turret_pitch_deg,
+                    sc.turrets.turret_ai.turret_angle_deg,
+                    sc.turrets.turret_ai.turret_pitch_deg,
                 );
-                sc.turret_ai.turret_angle_deg = a;
-                sc.turret_ai.turret_pitch_deg = p;
+                sc.turrets.turret_ai.turret_angle_deg = a;
+                sc.turrets.turret_ai.turret_pitch_deg = p;
             }
-            let a_now = game_logic.host_object(sc_id).unwrap().turret_ai.turret_angle_deg;
+            let a_now = game_logic.host_object(sc_id).unwrap().turrets.turret_ai.turret_angle_deg;
             // Angle should move toward natural (-90 from -30) or already natural.
             assert!(
                 a_now <= last_angle + 0.01,
@@ -1216,18 +1216,18 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter() {
         // After full recenter frames, angles natural residual.
         assert!(
             turret_angles_are_natural(
-                game_logic.host_object(sc_id).unwrap().turret_ai.turret_angle_deg,
-                game_logic.host_object(sc_id).unwrap().turret_ai.turret_pitch_deg,
+                game_logic.host_object(sc_id).unwrap().turrets.turret_ai.turret_angle_deg,
+                game_logic.host_object(sc_id).unwrap().turrets.turret_ai.turret_pitch_deg,
             ),
             "recenter residual must restore NaturalTurretAngle/Pitch, angle={} pitch={}",
-            game_logic.host_object(sc_id).unwrap().turret_ai.turret_angle_deg,
-            game_logic.host_object(sc_id).unwrap().turret_ai.turret_pitch_deg,
+            game_logic.host_object(sc_id).unwrap().turrets.turret_ai.turret_angle_deg,
+            game_logic.host_object(sc_id).unwrap().turrets.turret_ai.turret_pitch_deg,
         );
     }
 
     // Recenter complete → PACKING clears buffs + paralyzes.
     // tick_battle_plan_door also steps angles once more (harmless at natural).
-    game_logic.frame = switch_frame.saturating_add(BATTLE_PLAN_TURRET_RECENTER_FRAMES);
+    game_logic.timing.frame = switch_frame.saturating_add(BATTLE_PLAN_TURRET_RECENTER_FRAMES);
     game_logic
         .tick_battle_plan_door()
         .expect("valid battle-plan test state");
@@ -1247,7 +1247,7 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter() {
             .has_battle_plan_bonus(),
         "PACKING after recenter must clear army buffs"
     );
-    assert!(game_logic.host_object(sc_id).unwrap().weapon.is_none());
+    assert!(game_logic.host_object(sc_id).unwrap().armament.weapon.is_none());
     assert!(
         game_logic
             .host_object(ally_id)
@@ -1258,18 +1258,18 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter() {
 
     // Pack completes to IDLE; the next update starts unpack, then unpack
     // completes to HoldTheLine ACTIVE.
-    game_logic.frame = game_logic
-        .frame
+    game_logic.timing.frame = game_logic
+        .timing.frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
     game_logic
         .tick_battle_plan_door()
         .expect("valid battle-plan test state");
-    game_logic.frame = game_logic.frame.saturating_add(1);
+    game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
     game_logic
         .tick_battle_plan_door()
         .expect("valid battle-plan test state");
-    game_logic.frame = game_logic
-        .frame
+    game_logic.timing.frame = game_logic
+        .timing.frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
     game_logic
         .tick_battle_plan_door()
@@ -1278,7 +1278,7 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter() {
         game_logic
             .host_object(ally_id)
             .unwrap()
-            .bonuses.battle_plan_hold_the_line,
+            .armament.bonuses.battle_plan_hold_the_line,
         "HoldTheLine buffs after full pack+unpack ACTIVE residual"
     );
     assert_eq!(

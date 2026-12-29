@@ -25,7 +25,7 @@ impl GameLogic {
                 obj.can_repair()
                     && obj.is_alive()
                     && !obj.status.effectively_dead
-                    && obj.contained_by.is_none()
+                    && obj.transit.contained_by.is_none()
                     && !obj.status.under_construction
             })
             .unwrap_or(false);
@@ -43,7 +43,7 @@ impl GameLogic {
         )) = self.objects.get(&repair_target_id).map(|target| {
             (
                 target.get_position(),
-                target.selection_radius,
+                target.display.selection_radius,
                 target.is_alive() && !target.status.effectively_dead,
                 target.is_kind_of(KindOf::Structure),
                 target.status.under_construction,
@@ -57,7 +57,7 @@ impl GameLogic {
         let bridge_or_hole = self.objects.get(&repair_target_id).is_some_and(|target| {
             target.is_kind_of(KindOf::Bridge)
                 || target.is_kind_of(KindOf::BridgeTower)
-                || target.rebuild_hole.present
+                || target.life.rebuild_hole.present
         });
         if bridge_or_hole
             || !repair_target_alive
@@ -74,7 +74,7 @@ impl GameLogic {
             .get(&object_id)
             .map(|obj| {
                 (
-                    obj.selection_radius,
+                    obj.display.selection_radius,
                     obj.is_kind_of(KindOf::Aircraft) || obj.status.airborne_target,
                 )
             })
@@ -121,13 +121,13 @@ impl GameLogic {
         if let Some(dozer) = self.objects.get_mut(&object_id) {
             dozer.movement.clear_path();
             dozer.movement.target_position = None;
-            dozer.navigation.waiting_for_path = false;
+            dozer.motion.navigation.waiting_for_path = false;
             dozer.set_status_moving(false);
             dozer.set_locomotor_goal_none();
         }
 
         if self.objects.get(&repair_target_id).is_some_and(|target| {
-            target.health.maximum > 0.0 && target.health.current >= target.health.maximum
+            target.active_body_ledger.health.maximum > 0.0 && target.active_body_ledger.health.current >= target.active_body_ledger.health.maximum
         }) {
             let msg = "DOZER:RepairComplete";
             self.queue_radar_message_at(
@@ -150,12 +150,12 @@ impl GameLogic {
         let max_hp = self
             .objects
             .get(&repair_target_id)
-            .map(|t| t.health.maximum)
+            .map(|t| t.active_body_ledger.health.maximum)
             .unwrap_or(0.0);
         let heal_per_sec = crate::game_logic::host_repair::dozer_repair_hp_per_sec(max_hp);
         let heal_amount = heal_per_sec * dt;
         // C++ attemptHealingFromSoleBenefactor(health, dozer, 2) residual.
-        let now = self.frame;
+        let now = self.timing.frame;
         let healed = self.attempt_owned_healing_from_sole_benefactor_with_effects(
             repair_target_id,
             heal_amount,
@@ -166,7 +166,7 @@ impl GameLogic {
         )?;
         let sole = self.objects.get(&repair_target_id).map(|target| {
             (
-                target.health.current >= target.health.maximum,
+                target.active_body_ledger.health.current >= target.active_body_ledger.health.maximum,
                 healed,
                 target.get_position(),
             )
@@ -210,7 +210,7 @@ impl GameLogic {
                 obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
-                obj.blocking.ignored_obstacle_id = None;
+                obj.motion.blocking.ignored_obstacle_id = None;
                 obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
@@ -231,16 +231,16 @@ impl GameLogic {
         )) = self.objects.get(&support_target_id).map(|target| {
             (
                 target.get_position(),
-                target.selection_radius,
+                target.display.selection_radius,
                 target.is_alive(),
                 target.status.under_construction,
                 target.status.sold,
-                target.contained_by.is_some(),
+                target.transit.contained_by.is_some(),
                 target.is_kind_of(KindOf::RepairPad)
                     && target
                         .thing()
                         .template
-                        .repair_dock_frames_for_full_heal
+                        .docking.repair_dock_frames_for_full_heal
                         .is_some(),
                 target.is_kind_of(KindOf::FSAirfield),
             )
@@ -250,7 +250,7 @@ impl GameLogic {
                 obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
-                obj.blocking.ignored_obstacle_id = None;
+                obj.motion.blocking.ignored_obstacle_id = None;
                 obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
@@ -273,7 +273,7 @@ impl GameLogic {
                 obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
-                obj.blocking.ignored_obstacle_id = None;
+                obj.motion.blocking.ignored_obstacle_id = None;
                 obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
@@ -286,7 +286,7 @@ impl GameLogic {
             .objects
             .get(&object_id)
             .map(|obj| {
-                if obj.contained_by.is_some() {
+                if obj.transit.contained_by.is_some() {
                     return false;
                 }
                 let is_aircraft = obj.is_kind_of(KindOf::Aircraft);
@@ -296,8 +296,8 @@ impl GameLogic {
                 // revalidation identical to command acceptance so landing
                 // cannot turn a ground repair-pad order into airfield service.
                 let is_above_terrain = obj.status.airborne_target
-                    || (obj.surface.ground_height_from_terrain
-                        && obj.get_position().y > obj.surface.ground_height + 0.01);
+                    || (obj.motion.surface.ground_height_from_terrain
+                        && obj.get_position().y > obj.motion.surface.ground_height + 0.01);
                 is_vehicle
                     && if is_aircraft {
                         support_target_is_airfield && is_above_terrain
@@ -311,7 +311,7 @@ impl GameLogic {
                 obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
-                obj.blocking.ignored_obstacle_id = None;
+                obj.motion.blocking.ignored_obstacle_id = None;
                 obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
@@ -367,7 +367,7 @@ impl GameLogic {
             self.repair_dock_action_owned_with_effects(support_target_id, object_id, effects);
         let mut vehicle_healed = false;
         if let Some(obj) = self.objects.get_mut(&object_id) {
-            vehicle_healed = obj.health.current > health_current + 0.0001;
+            vehicle_healed = obj.active_body_ledger.health.current > health_current + 0.0001;
             // RepairDockUpdate::action returns TRUE on the pulse that reaches
             // max health. Only the next action completes docking.
             if !repair_continues {
@@ -379,12 +379,12 @@ impl GameLogic {
         if !repair_continues {
             let passthrough = self.objects.get(&support_target_id).is_some_and(|dock| {
                 crate::game_logic::host_dock_contain_exit_heal::dock_allows_passthrough(
-                    &dock.template_name,
+                    &dock.identity.template_name,
                 )
             });
             if passthrough {
                 if let Some(docker) = self.objects.get_mut(&object_id) {
-                    docker.blocking.ignored_obstacle_id = Some(support_target_id);
+                    docker.motion.blocking.ignored_obstacle_id = Some(support_target_id);
                 }
             }
             // AIDockMoveToExitState::onExit reports exit before the rally move
@@ -399,7 +399,7 @@ impl GameLogic {
                     obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                         &mut self.queued_audio_events,
                     ));
-                    obj.blocking.ignored_obstacle_id = None;
+                    obj.motion.blocking.ignored_obstacle_id = None;
                 }
                 self.set_ai_state_decision_aware_with_effects(object_id, AIState::Idle, effects)?;
             }

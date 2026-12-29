@@ -12,11 +12,11 @@ pub struct TerrainTrackRules {
 impl TerrainTrackRules {
     pub fn from_global_data(data: &GlobalData) -> Self {
         Self {
-            max_terrain_tracks: data.max_terrain_tracks,
+            max_terrain_tracks: data.tracks.max_terrain_tracks,
             max_tank_track_edges: data.max_tank_track_edges,
             max_tank_track_opaque_edges: data.max_tank_track_opaque_edges,
             max_tank_track_fade_delay: data.max_tank_track_fade_delay,
-            make_track_marks: data.make_track_marks,
+            make_track_marks: data.tracks.make_track_marks,
         }
     }
 }
@@ -99,37 +99,37 @@ impl Default for LightingContentRules {
 impl LightingContentRules {
     pub fn from_global_data(data: &GlobalData) -> Self {
         Self {
-            time_of_day: data.time_of_day,
-            terrain: data.terrain_lighting.clone(),
-            objects: data.terrain_objects_lighting.clone(),
-            num_global_lights: data.num_global_lights,
-            infantry_light_scale: data.infantry_light_scale,
-            infantry_override: data.script_override_infantry_light_scale,
-            force_models_to_follow_time_of_day: data.force_models_to_follow_time_of_day,
-            force_models_to_follow_weather: data.force_models_to_follow_weather,
+            time_of_day: data.lighting.time_of_day,
+            terrain: data.lighting.terrain_lighting.clone(),
+            objects: data.lighting.terrain_objects_lighting.clone(),
+            num_global_lights: data.lighting.num_global_lights,
+            infantry_light_scale: data.lighting.infantry_light_scale,
+            infantry_override: data.lighting.script_override_infantry_light_scale,
+            force_models_to_follow_time_of_day: data.lighting.force_models_to_follow_time_of_day,
+            force_models_to_follow_weather: data.lighting.force_models_to_follow_weather,
             use_draw_module_lod: data.use_draw_module_lod,
             use_tree_sway: data.use_tree_sway,
             show_client_physics: data.show_client_physics,
-            adjust_cliff_textures: data.adjust_cliff_textures,
-            use_3way_terrain_blends: data.use_3way_terrain_blends,
-            clear_alpha: data.clear_alpha,
-            fog_alpha: data.fog_alpha,
+            adjust_cliff_textures: data.terrain.adjust_cliff_textures,
+            use_3way_terrain_blends: data.terrain.use_3way_terrain_blends,
+            clear_alpha: data.hud.clear_alpha,
+            fog_alpha: data.hud.fog_alpha,
             shroud_color: [
-                data.shroud_color.r,
-                data.shroud_color.g,
-                data.shroud_color.b,
+                data.hud.shroud_color.r,
+                data.hud.shroud_color.g,
+                data.hud.shroud_color.b,
             ],
-            shroud_alpha: data.shroud_alpha,
-            water_extent_x: data.water_extent_x,
-            water_extent_y: data.water_extent_y,
+            shroud_alpha: data.hud.shroud_alpha,
+            water_extent_x: data.water.water_extent_x,
+            water_extent_y: data.water.water_extent_y,
             water_position: [
-                data.water_position_x,
-                data.water_position_y,
-                data.water_position_z,
+                data.water.water_position_x,
+                data.water.water_position_y,
+                data.water.water_position_z,
             ],
-            water_type: data.water_type,
+            water_type: data.water.water_type,
             show_soft_water_edge: data.show_soft_water_edge,
-            feather_water: data.feather_water,
+            feather_water: data.water.feather_water,
             terrain_tracks: TerrainTrackRules::from_global_data(data),
             water_definitions: Default::default(),
         }
@@ -147,40 +147,40 @@ impl LightingContentRules {
     /// Same GameData field table and original source order; no singleton writes.
     pub fn overlay_ini_text(&self, text: &str) -> Result<Self, String> {
         let mut draft = GlobalData::new();
-        draft.time_of_day = self.time_of_day;
-        draft.terrain_lighting = self.terrain.clone();
-        draft.terrain_objects_lighting = self.objects.clone();
-        draft.num_global_lights = self.num_global_lights;
-        draft.infantry_light_scale = self.infantry_light_scale;
-        draft.script_override_infantry_light_scale = self.infantry_override;
-        draft.force_models_to_follow_time_of_day = self.force_models_to_follow_time_of_day;
-        draft.force_models_to_follow_weather = self.force_models_to_follow_weather;
+        draft.lighting.time_of_day = self.time_of_day;
+        draft.lighting.terrain_lighting = self.terrain.clone();
+        draft.lighting.terrain_objects_lighting = self.objects.clone();
+        draft.lighting.num_global_lights = self.num_global_lights;
+        draft.lighting.infantry_light_scale = self.infantry_light_scale;
+        draft.lighting.script_override_infantry_light_scale = self.infantry_override;
+        draft.lighting.force_models_to_follow_time_of_day = self.force_models_to_follow_time_of_day;
+        draft.lighting.force_models_to_follow_weather = self.force_models_to_follow_weather;
         draft.use_draw_module_lod = self.use_draw_module_lod;
         draft.use_tree_sway = self.use_tree_sway;
         draft.show_client_physics = self.show_client_physics;
-        draft.adjust_cliff_textures = self.adjust_cliff_textures;
-        draft.use_3way_terrain_blends = self.use_3way_terrain_blends;
-        draft.clear_alpha = self.clear_alpha;
-        draft.fog_alpha = self.fog_alpha;
-        draft.shroud_color = super::RGBColor::new(
+        draft.terrain.adjust_cliff_textures = self.adjust_cliff_textures;
+        draft.terrain.use_3way_terrain_blends = self.use_3way_terrain_blends;
+        draft.hud.clear_alpha = self.clear_alpha;
+        draft.hud.fog_alpha = self.fog_alpha;
+        draft.hud.shroud_color = super::RGBColor::new(
             self.shroud_color[0],
             self.shroud_color[1],
             self.shroud_color[2],
         );
-        draft.shroud_alpha = self.shroud_alpha;
-        draft.water_extent_x = self.water_extent_x;
-        draft.water_extent_y = self.water_extent_y;
-        draft.water_position_x = self.water_position[0];
-        draft.water_position_y = self.water_position[1];
-        draft.water_position_z = self.water_position[2];
-        draft.water_type = self.water_type;
+        draft.hud.shroud_alpha = self.shroud_alpha;
+        draft.water.water_extent_x = self.water_extent_x;
+        draft.water.water_extent_y = self.water_extent_y;
+        draft.water.water_position_x = self.water_position[0];
+        draft.water.water_position_y = self.water_position[1];
+        draft.water.water_position_z = self.water_position[2];
+        draft.water.water_type = self.water_type;
         draft.show_soft_water_edge = self.show_soft_water_edge;
-        draft.feather_water = self.feather_water;
-        draft.max_terrain_tracks = self.terrain_tracks.max_terrain_tracks;
+        draft.water.feather_water = self.feather_water;
+        draft.tracks.max_terrain_tracks = self.terrain_tracks.max_terrain_tracks;
         draft.max_tank_track_edges = self.terrain_tracks.max_tank_track_edges;
         draft.max_tank_track_opaque_edges = self.terrain_tracks.max_tank_track_opaque_edges;
         draft.max_tank_track_fade_delay = self.terrain_tracks.max_tank_track_fade_delay;
-        draft.make_track_marks = self.terrain_tracks.make_track_marks;
+        draft.tracks.make_track_marks = self.terrain_tracks.make_track_marks;
         let mut ini = INI::new();
         ini.with_inline_source(text, |ini| {
             loop {

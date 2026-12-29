@@ -47,36 +47,36 @@ pub(crate) struct ProjectileFlightResiduals {
 
 impl ProjectileFlightResiduals {
     pub(crate) fn present(object: &Object) -> bool {
-        object.payload.carpet_bomb_payload
-            || object.payload.artillery_barrage_shell
-            || object.payload.a10_strike_missile
-            || object.payload.leaflet_transport_target.is_some()
-            || object.payload.leaflet_container
-            || object.payload.paradrop_transport_target.is_some()
-            || object.payload.paradrop_parachute
-            || object.payload.daisy_cutter_bomb
-            || object.payload.anthrax_bomb_payload
-            || object.area_effect.sneak_tunnel_start
-            || object.payload.cluster_mines_bomb
-            || object.payload.emp_pulse_bomb
-            || object.area_effect.emp_pulse_spheroid
-            || object.area_effect.emp_pulse_spheroid_expires_frame.is_some()
-            || object.area_effect.particle_trail_remnant
-            || object.area_effect.particle_trail_remnant_expires_frame.is_some()
-            || object.area_effect.nuke_radiation_field
-            || object.area_effect.nuke_radiation_field_expires_frame.is_some()
-            || object.area_effect.anthrax_toxin_field
-            || object.area_effect.anthrax_toxin_field_expires_frame.is_some()
-            || object.payload.spectre_howitzer_shell
-            || object.payload.spectre_howitzer_shell_expires_frame.is_some()
-            || object.area_effect.particle_orbital_laser
-            || object.area_effect.particle_orbital_laser_expires_frame.is_some()
-            || object.area_effect.particle_connector_laser
-            || object.area_effect.particle_connector_laser_expires_frame.is_some()
-            || object.payload.booby_trap_special
-            || object.payload.booby_trap_attached_to.is_some()
-            || object.payload.countermeasure_flare
-            || object.payload.countermeasure_flare_expires_frame.is_some()
+        object.effects.payload.carpet_bomb_payload
+            || object.effects.payload.artillery_barrage_shell
+            || object.effects.payload.a10_strike_missile
+            || object.effects.payload.leaflet_transport_target.is_some()
+            || object.effects.payload.leaflet_container
+            || object.effects.payload.paradrop_transport_target.is_some()
+            || object.effects.payload.paradrop_parachute
+            || object.effects.payload.daisy_cutter_bomb
+            || object.effects.payload.anthrax_bomb_payload
+            || object.effects.area_effect.sneak_tunnel_start
+            || object.effects.payload.cluster_mines_bomb
+            || object.effects.payload.emp_pulse_bomb
+            || object.effects.area_effect.emp_pulse_spheroid
+            || object.effects.area_effect.emp_pulse_spheroid_expires_frame.is_some()
+            || object.effects.area_effect.particle_trail_remnant
+            || object.effects.area_effect.particle_trail_remnant_expires_frame.is_some()
+            || object.effects.area_effect.nuke_radiation_field
+            || object.effects.area_effect.nuke_radiation_field_expires_frame.is_some()
+            || object.effects.area_effect.anthrax_toxin_field
+            || object.effects.area_effect.anthrax_toxin_field_expires_frame.is_some()
+            || object.effects.payload.spectre_howitzer_shell
+            || object.effects.payload.spectre_howitzer_shell_expires_frame.is_some()
+            || object.effects.area_effect.particle_orbital_laser
+            || object.effects.area_effect.particle_orbital_laser_expires_frame.is_some()
+            || object.effects.area_effect.particle_connector_laser
+            || object.effects.area_effect.particle_connector_laser_expires_frame.is_some()
+            || object.effects.payload.booby_trap_special
+            || object.effects.payload.booby_trap_attached_to.is_some()
+            || object.effects.payload.countermeasure_flare
+            || object.effects.payload.countermeasure_flare_expires_frame.is_some()
             || object.squad.angry_mob_member
             || object.squad.angry_mob_nexus_id.is_some()
             || LaterProjectileFlight::present(object)
@@ -84,36 +84,36 @@ impl ProjectileFlightResiduals {
 
     pub(crate) fn from_object(object: &Object) -> Self {
         Self {
-            carpet_bomb_payload: object.payload.carpet_bomb_payload,
-            artillery_barrage_shell: object.payload.artillery_barrage_shell,
-            a10_strike_missile: object.payload.a10_strike_missile,
-            leaflet_transport_target: object.payload.leaflet_transport_target,
-            leaflet_container: object.payload.leaflet_container,
-            paradrop_transport_target: object.payload.paradrop_transport_target,
-            paradrop_parachute: object.payload.paradrop_parachute,
-            daisy_cutter_bomb: object.payload.daisy_cutter_bomb,
-            anthrax_bomb_payload: object.payload.anthrax_bomb_payload,
-            sneak_tunnel_start: object.area_effect.sneak_tunnel_start,
-            cluster_mines_bomb: object.payload.cluster_mines_bomb,
-            emp_pulse_bomb: object.payload.emp_pulse_bomb,
-            emp_pulse_spheroid: object.area_effect.emp_pulse_spheroid,
-            emp_pulse_spheroid_expires_frame: object.area_effect.emp_pulse_spheroid_expires_frame,
-            particle_trail_remnant: object.area_effect.particle_trail_remnant,
-            particle_trail_remnant_expires_frame: object.area_effect.particle_trail_remnant_expires_frame,
-            nuke_radiation_field: object.area_effect.nuke_radiation_field,
-            nuke_radiation_field_expires_frame: object.area_effect.nuke_radiation_field_expires_frame,
-            anthrax_toxin_field: object.area_effect.anthrax_toxin_field,
-            anthrax_toxin_field_expires_frame: object.area_effect.anthrax_toxin_field_expires_frame,
-            spectre_howitzer_shell: object.payload.spectre_howitzer_shell,
-            spectre_howitzer_shell_expires_frame: object.payload.spectre_howitzer_shell_expires_frame,
-            particle_orbital_laser: object.area_effect.particle_orbital_laser,
-            particle_orbital_laser_expires_frame: object.area_effect.particle_orbital_laser_expires_frame,
-            particle_connector_laser: object.area_effect.particle_connector_laser,
-            particle_connector_laser_expires_frame: object.area_effect.particle_connector_laser_expires_frame,
-            booby_trap_special: object.payload.booby_trap_special,
-            booby_trap_attached_to: object.payload.booby_trap_attached_to,
-            countermeasure_flare: object.payload.countermeasure_flare,
-            countermeasure_flare_expires_frame: object.payload.countermeasure_flare_expires_frame,
+            carpet_bomb_payload: object.effects.payload.carpet_bomb_payload,
+            artillery_barrage_shell: object.effects.payload.artillery_barrage_shell,
+            a10_strike_missile: object.effects.payload.a10_strike_missile,
+            leaflet_transport_target: object.effects.payload.leaflet_transport_target,
+            leaflet_container: object.effects.payload.leaflet_container,
+            paradrop_transport_target: object.effects.payload.paradrop_transport_target,
+            paradrop_parachute: object.effects.payload.paradrop_parachute,
+            daisy_cutter_bomb: object.effects.payload.daisy_cutter_bomb,
+            anthrax_bomb_payload: object.effects.payload.anthrax_bomb_payload,
+            sneak_tunnel_start: object.effects.area_effect.sneak_tunnel_start,
+            cluster_mines_bomb: object.effects.payload.cluster_mines_bomb,
+            emp_pulse_bomb: object.effects.payload.emp_pulse_bomb,
+            emp_pulse_spheroid: object.effects.area_effect.emp_pulse_spheroid,
+            emp_pulse_spheroid_expires_frame: object.effects.area_effect.emp_pulse_spheroid_expires_frame,
+            particle_trail_remnant: object.effects.area_effect.particle_trail_remnant,
+            particle_trail_remnant_expires_frame: object.effects.area_effect.particle_trail_remnant_expires_frame,
+            nuke_radiation_field: object.effects.area_effect.nuke_radiation_field,
+            nuke_radiation_field_expires_frame: object.effects.area_effect.nuke_radiation_field_expires_frame,
+            anthrax_toxin_field: object.effects.area_effect.anthrax_toxin_field,
+            anthrax_toxin_field_expires_frame: object.effects.area_effect.anthrax_toxin_field_expires_frame,
+            spectre_howitzer_shell: object.effects.payload.spectre_howitzer_shell,
+            spectre_howitzer_shell_expires_frame: object.effects.payload.spectre_howitzer_shell_expires_frame,
+            particle_orbital_laser: object.effects.area_effect.particle_orbital_laser,
+            particle_orbital_laser_expires_frame: object.effects.area_effect.particle_orbital_laser_expires_frame,
+            particle_connector_laser: object.effects.area_effect.particle_connector_laser,
+            particle_connector_laser_expires_frame: object.effects.area_effect.particle_connector_laser_expires_frame,
+            booby_trap_special: object.effects.payload.booby_trap_special,
+            booby_trap_attached_to: object.effects.payload.booby_trap_attached_to,
+            countermeasure_flare: object.effects.payload.countermeasure_flare,
+            countermeasure_flare_expires_frame: object.effects.payload.countermeasure_flare_expires_frame,
             angry_mob_member: object.squad.angry_mob_member,
             angry_mob_nexus_id: object.squad.angry_mob_nexus_id,
             later: LaterProjectileFlight::from_object(object),
@@ -121,36 +121,36 @@ impl ProjectileFlightResiduals {
     }
 
     pub(crate) fn apply(self, object: &mut Object) {
-        object.payload.carpet_bomb_payload = self.carpet_bomb_payload;
-        object.payload.artillery_barrage_shell = self.artillery_barrage_shell;
-        object.payload.a10_strike_missile = self.a10_strike_missile;
-        object.payload.leaflet_transport_target = self.leaflet_transport_target;
-        object.payload.leaflet_container = self.leaflet_container;
-        object.payload.paradrop_transport_target = self.paradrop_transport_target;
-        object.payload.paradrop_parachute = self.paradrop_parachute;
-        object.payload.daisy_cutter_bomb = self.daisy_cutter_bomb;
-        object.payload.anthrax_bomb_payload = self.anthrax_bomb_payload;
-        object.area_effect.sneak_tunnel_start = self.sneak_tunnel_start;
-        object.payload.cluster_mines_bomb = self.cluster_mines_bomb;
-        object.payload.emp_pulse_bomb = self.emp_pulse_bomb;
-        object.area_effect.emp_pulse_spheroid = self.emp_pulse_spheroid;
-        object.area_effect.emp_pulse_spheroid_expires_frame = self.emp_pulse_spheroid_expires_frame;
-        object.area_effect.particle_trail_remnant = self.particle_trail_remnant;
-        object.area_effect.particle_trail_remnant_expires_frame = self.particle_trail_remnant_expires_frame;
-        object.area_effect.nuke_radiation_field = self.nuke_radiation_field;
-        object.area_effect.nuke_radiation_field_expires_frame = self.nuke_radiation_field_expires_frame;
-        object.area_effect.anthrax_toxin_field = self.anthrax_toxin_field;
-        object.area_effect.anthrax_toxin_field_expires_frame = self.anthrax_toxin_field_expires_frame;
-        object.payload.spectre_howitzer_shell = self.spectre_howitzer_shell;
-        object.payload.spectre_howitzer_shell_expires_frame = self.spectre_howitzer_shell_expires_frame;
-        object.area_effect.particle_orbital_laser = self.particle_orbital_laser;
-        object.area_effect.particle_orbital_laser_expires_frame = self.particle_orbital_laser_expires_frame;
-        object.area_effect.particle_connector_laser = self.particle_connector_laser;
-        object.area_effect.particle_connector_laser_expires_frame = self.particle_connector_laser_expires_frame;
-        object.payload.booby_trap_special = self.booby_trap_special;
-        object.payload.booby_trap_attached_to = self.booby_trap_attached_to;
-        object.payload.countermeasure_flare = self.countermeasure_flare;
-        object.payload.countermeasure_flare_expires_frame = self.countermeasure_flare_expires_frame;
+        object.effects.payload.carpet_bomb_payload = self.carpet_bomb_payload;
+        object.effects.payload.artillery_barrage_shell = self.artillery_barrage_shell;
+        object.effects.payload.a10_strike_missile = self.a10_strike_missile;
+        object.effects.payload.leaflet_transport_target = self.leaflet_transport_target;
+        object.effects.payload.leaflet_container = self.leaflet_container;
+        object.effects.payload.paradrop_transport_target = self.paradrop_transport_target;
+        object.effects.payload.paradrop_parachute = self.paradrop_parachute;
+        object.effects.payload.daisy_cutter_bomb = self.daisy_cutter_bomb;
+        object.effects.payload.anthrax_bomb_payload = self.anthrax_bomb_payload;
+        object.effects.area_effect.sneak_tunnel_start = self.sneak_tunnel_start;
+        object.effects.payload.cluster_mines_bomb = self.cluster_mines_bomb;
+        object.effects.payload.emp_pulse_bomb = self.emp_pulse_bomb;
+        object.effects.area_effect.emp_pulse_spheroid = self.emp_pulse_spheroid;
+        object.effects.area_effect.emp_pulse_spheroid_expires_frame = self.emp_pulse_spheroid_expires_frame;
+        object.effects.area_effect.particle_trail_remnant = self.particle_trail_remnant;
+        object.effects.area_effect.particle_trail_remnant_expires_frame = self.particle_trail_remnant_expires_frame;
+        object.effects.area_effect.nuke_radiation_field = self.nuke_radiation_field;
+        object.effects.area_effect.nuke_radiation_field_expires_frame = self.nuke_radiation_field_expires_frame;
+        object.effects.area_effect.anthrax_toxin_field = self.anthrax_toxin_field;
+        object.effects.area_effect.anthrax_toxin_field_expires_frame = self.anthrax_toxin_field_expires_frame;
+        object.effects.payload.spectre_howitzer_shell = self.spectre_howitzer_shell;
+        object.effects.payload.spectre_howitzer_shell_expires_frame = self.spectre_howitzer_shell_expires_frame;
+        object.effects.area_effect.particle_orbital_laser = self.particle_orbital_laser;
+        object.effects.area_effect.particle_orbital_laser_expires_frame = self.particle_orbital_laser_expires_frame;
+        object.effects.area_effect.particle_connector_laser = self.particle_connector_laser;
+        object.effects.area_effect.particle_connector_laser_expires_frame = self.particle_connector_laser_expires_frame;
+        object.effects.payload.booby_trap_special = self.booby_trap_special;
+        object.effects.payload.booby_trap_attached_to = self.booby_trap_attached_to;
+        object.effects.payload.countermeasure_flare = self.countermeasure_flare;
+        object.effects.payload.countermeasure_flare_expires_frame = self.countermeasure_flare_expires_frame;
         object.squad.angry_mob_member = self.angry_mob_member;
         object.squad.angry_mob_nexus_id = self.angry_mob_nexus_id;
         self.later.apply(object);

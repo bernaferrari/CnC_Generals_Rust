@@ -122,10 +122,10 @@ impl PresentationFrame {
         let hud = self.hud_read_model();
         self.apply_can_make_cameos_to_ui_state(ui);
 
-        ui.rank_level = self.local_rank_level;
-        ui.skill_points = self.local_skill_points;
-        ui.science_purchase_points = self.local_science_purchase_points;
-        ui.rank_progress_percent = self.local_rank_progress_percent;
+        ui.rank_level = self.local.rank_level;
+        ui.skill_points = self.local.skill_points;
+        ui.science_purchase_points = self.local.science_purchase_points;
+        ui.rank_progress_percent = self.local.rank_progress_percent;
         ui.superweapon_timers = hud
             .superweapon_timers
             .iter()
@@ -150,7 +150,7 @@ impl PresentationFrame {
         ui.max_power = ui.power_generated.max(1);
         ui.player_id = hud.local_player_id;
         ui.selected_units = hud.selected.to_vec();
-        ui.match_over = self.match_over;
+        ui.match_over = self.match_info.match_over;
         ui.selected_unit_infos = infos;
         // Radar residual from snapshot events (no live update_ui_state re-read).
         {
@@ -207,58 +207,58 @@ impl PresentationFrame {
         }
         // These are the active contents of this frame, including expiry.
         // One-shot notifications are delivered separately via new_script_messages.
-        ui.script_messages.clone_from(&self.script_messages);
-        ui.cinematic_letterbox = self.cinematic_letterbox;
-        ui.cinematic_text.clone_from(&self.cinematic_text);
-        ui.military_caption.clone_from(&self.military_caption);
+        ui.script_messages.clone_from(&self.messages.script_messages);
+        ui.cinematic_letterbox = self.captions.cinematic_letterbox;
+        ui.cinematic_text.clone_from(&self.captions.cinematic_text);
+        ui.military_caption.clone_from(&self.captions.military_caption);
         ui.radar_enabled = hud.radar_ui_enabled;
         ui.radar_forced = hud.radar_forced;
         // Script named-timer / cameo / superweapon residual from snapshot.
-        ui.named_timers = self.named_timers.clone();
-        ui.named_timer_display_shown = self.named_timer_display_shown;
-        ui.cameo_flash = self.cameo_flash.clone();
-        ui.superweapon_display_enabled = self.superweapon_display_enabled;
-        ui.superweapon_hidden_objects = self.superweapon_hidden_objects.clone();
+        ui.named_timers = self.indicators.named_timers.clone();
+        ui.named_timer_display_shown = self.indicators.named_timer_display_shown;
+        ui.cameo_flash = self.indicators.cameo_flash.clone();
+        ui.superweapon_display_enabled = self.indicators.superweapon_display_enabled;
+        ui.superweapon_hidden_objects = self.indicators.superweapon_hidden_objects.clone();
         ui.objectives = hud.objectives.to_vec();
-        ui.pending_movie = self.pending_movie.clone();
-        ui.pending_radar_movie = self.pending_radar_movie.clone();
-        ui.pending_music_stop = self.pending_music_stop;
+        ui.pending_movie = self.messages.pending_movie.clone();
+        ui.pending_radar_movie = self.messages.pending_radar_movie.clone();
+        ui.pending_music_stop = self.messages.pending_music_stop;
         ui.pending_popup_messages = hud
             .pending_popup_messages
             .iter()
             .map(|p| p.message.clone())
             .collect();
-        ui.script_time_frozen = self.script_time_frozen;
-        ui.script_camera_time_frozen = self.script_camera_time_frozen;
-        ui.time_frozen_for_simulation = self.time_frozen_for_simulation;
-        ui.script_fps_limit = self.script_fps_limit;
-        ui.view_guardband = self.view_guardband;
-        ui.camera_focus = self.camera_focus;
-        ui.camera_bw_mode = self.camera_bw_mode;
-        ui.camera_fade = if self.camera_fade.fade == 0 {
+        ui.script_time_frozen = self.timing.script_time_frozen;
+        ui.script_camera_time_frozen = self.timing.script_camera_time_frozen;
+        ui.time_frozen_for_simulation = self.timing.time_frozen_for_simulation;
+        ui.script_fps_limit = self.timing.script_fps_limit;
+        ui.view_guardband = self.camera.view_guardband;
+        ui.camera_focus = self.camera.focus;
+        ui.camera_bw_mode = self.camera.bw_mode;
+        ui.camera_fade = if self.camera.fade.fade == 0 {
             None
         } else {
             Some((
-                self.camera_fade.fade,
-                self.camera_fade.intensity,
-                self.camera_fade.diffuse,
+                self.camera.fade.fade,
+                self.camera.fade.intensity,
+                self.camera.fade.diffuse,
             ))
         };
-        ui.camera_shakers = self.camera_shakers.clone();
-        ui.camera_motion_blur_count = self.camera_motion_blur_count;
-        ui.camera_zoom = self.camera_zoom;
-        ui.camera_zoom_reset = self.camera_zoom_reset;
-        ui.camera_pitch = self.camera_pitch;
-        ui.camera_rotate = self.camera_rotate;
-        ui.camera_look_toward = self.camera_look_toward;
-        ui.camera_slave_enable = self.camera_slave_enable.clone();
-        ui.camera_slave_disable = self.camera_slave_disable;
-        ui.screen_shakes = self.screen_shakes.clone();
-        ui.script_skybox_enabled = self.script_skybox_enabled;
+        ui.camera_shakers = self.camera.shakers.clone();
+        ui.camera_motion_blur_count = self.camera.motion_blur_count;
+        ui.camera_zoom = self.camera.zoom;
+        ui.camera_zoom_reset = self.camera.zoom_reset;
+        ui.camera_pitch = self.camera.pitch;
+        ui.camera_rotate = self.camera.rotate;
+        ui.camera_look_toward = self.look_toward.position;
+        ui.camera_slave_enable = self.camera.slave_enable.clone();
+        ui.camera_slave_disable = self.camera.slave_disable;
+        ui.screen_shakes = self.camera.screen_shakes.clone();
+        ui.script_skybox_enabled = self.effects.script_skybox_enabled;
         // Beacon residual from snapshot (no live GameLogic update_ui_state re-read).
         // Always assign so a hide-empty freeze clears leftover enemy dots.
-        ui.new_beacons = self.new_beacons.clone();
-        if self.beacons.is_empty() {
+        ui.new_beacons = self.messages.new_beacons.clone();
+        if self.messages.beacons.is_empty() {
             ui.minimap_beacons.clear();
         } else {
             use crate::ui::{MinimapDot, color_for_player};
@@ -288,7 +288,7 @@ impl PresentationFrame {
             let span_x = (max_x - min_x).max(1.0);
             let span_z = (max_z - min_z).max(1.0);
             ui.minimap_beacons = self
-                .beacons
+                .messages.beacons
                 .iter()
                 .map(|p| {
                     let nx = ((p.x - min_x) / span_x).clamp(0.0, 1.0);
@@ -298,7 +298,7 @@ impl PresentationFrame {
                         .iter()
                         .find(|o| o.is_beacon && (o.position - *p).length() <= 3.0)
                         .and_then(|o| o.owner_player_id)
-                        .unwrap_or(self.local_player_id);
+                        .unwrap_or(self.local.player_id);
                     MinimapDot::normalized(nx, ny, color_for_player(owner.min(255) as u8), 4.0)
                 })
                 .collect();
@@ -308,23 +308,23 @@ impl PresentationFrame {
             crate::ui::ControlBarSelectionPanelState::from_unit_infos(&ui.selected_unit_infos);
 
         // Victory residual from snapshot events (no live evaluate_victory re-read).
-        if self.match_over {
+        if self.match_info.match_over {
             let winner = self.events.iter().find_map(|e| match e {
                 PresentationEvent::Victory { winner_player } => *winner_player,
                 _ => None,
             });
             ui.player_outcome = Some(match winner {
-                Some(id) if id == self.local_player_id => PlayerOutcome::Won,
+                Some(id) if id == self.local.player_id => PlayerOutcome::Won,
                 Some(_) => PlayerOutcome::Lost,
                 None => {
                     if self
-                        .victory_label
+                        .match_info.victory_label
                         .as_deref()
                         .is_some_and(|s| s.to_ascii_lowercase().contains("draw"))
                     {
                         PlayerOutcome::Draw
                     } else if self
-                        .victory_label
+                        .match_info.victory_label
                         .as_deref()
                         .is_some_and(|s| s.to_ascii_lowercase().contains("winner"))
                     {
@@ -422,7 +422,7 @@ impl PresentationFrame {
     ///
     /// Fail-closed: does not rebuild full VictorySummary statistics tables.
     pub fn apply_to_victory_screen(&self, screen: &mut crate::ui::VictoryScreen) {
-        if !self.match_over {
+        if !self.match_info.match_over {
             return;
         }
         let winner = self.events.iter().find_map(|e| match e {
@@ -430,11 +430,11 @@ impl PresentationFrame {
             _ => None,
         });
         match winner {
-            Some(id) if id == self.local_player_id => screen.set_victory(id),
+            Some(id) if id == self.local.player_id => screen.set_victory(id),
             Some(_) => screen.set_defeat(),
             None => {
                 let label = self
-                    .victory_label
+                    .match_info.victory_label
                     .as_deref()
                     .unwrap_or("")
                     .to_ascii_lowercase();
@@ -453,9 +453,9 @@ impl PresentationFrame {
     /// C++ `W3DControlBar::drawPower`: bar ratio = produced-consumed over produced
     /// (credits, power, max_power for GameHud::update_resources).
     pub fn hud_resource_triple(&self) -> (i32, i32, i32) {
-        let credits = self.local_supplies as i32;
-        let produced = self.local_power_produced.max(0);
-        let power = produced - self.local_power_consumed.max(0);
+        let credits = self.local.supplies as i32;
+        let produced = self.local.power_produced.max(0);
+        let power = produced - self.local.power_consumed.max(0);
         (credits, power, produced.max(1))
     }
 
@@ -505,7 +505,7 @@ impl PresentationFrame {
         panel: &mut crate::ui::construction_panel::ConstructionPanel,
     ) {
         use crate::ui::construction_panel::SuperweaponTimer;
-        for t in &self.superweapon_timers {
+        for t in &self.indicators.superweapon_timers {
             if !t.unlocked {
                 continue;
             }
@@ -533,7 +533,7 @@ impl PresentationFrame {
     ) {
         // InGameUI PublicTimer residual freeze onto HUD strip.
         let sw: Vec<crate::ui::hud_state::UiSuperweaponTimer> = self
-            .superweapon_timers
+            .indicators.superweapon_timers
             .iter()
             .map(|t| crate::ui::hud_state::UiSuperweaponTimer {
                 name: t.name.clone(),
@@ -550,7 +550,7 @@ impl PresentationFrame {
         // ControlBar construction button enable residual from CanMake freeze.
         hud.apply_can_make_cameos(
             &self
-                .can_make_cameos
+                .commands.can_make_cameos
                 .iter()
                 .map(|c| {
                     (
@@ -606,7 +606,7 @@ impl PresentationFrame {
         hud.sync_selection_from_presentation(ids, infos);
         // ControlBar unit command: keep holes, portraits, clocks.
         let cmds = self.unit_command_buttons();
-        hud.apply_presentation_unit_commands_with(self.command_definitions.as_ref(), &cmds);
+        hud.apply_presentation_unit_commands_with(self.hud.command_definitions.as_ref(), &cmds);
         self.apply_events_to_game_hud(hud);
     }
 
@@ -766,8 +766,8 @@ impl PresentationFrame {
         }
 
         // C++ Money.cpp withdraw/deposit — MiscAudio tokens, not invented MoneyTick.
-        for ev in &self.money_audio_receipts {
-            let name = &self.money_audio_event_names[match ev.kind {
+        for ev in &self.audio.money_audio_receipts {
+            let name = &self.audio.money_audio_event_names[match ev.kind {
                 crate::game_logic::host_economy_log::HostMoneyAudio::Withdraw => 0,
                 crate::game_logic::host_economy_log::HostMoneyAudio::Deposit => 1,
             }];
@@ -777,7 +777,7 @@ impl PresentationFrame {
         }
 
         // C++ Object::setDisabledUntil / clearDisabled MiscAudio.
-        for ev in &self.disable_audio_receipts {
+        for ev in &self.audio.disable_audio_receipts {
             let name = &ev.event_name;
             let pos = glam::Vec3::new(ev.position[0], ev.position[1], ev.position[2]);
             out.push(
@@ -839,7 +839,7 @@ impl PresentationFrame {
                     if t.is_empty() {
                         vec!["Explosion".to_string()]
                     } else if t.starts_with("FX_") || t.starts_with("WeaponFX_") {
-                        let sounds = self.fx_sound_names.get(t).cloned().unwrap_or_default();
+                        let sounds = self.audio.fx_sound_names.get(t).cloned().unwrap_or_default();
                         if sounds.is_empty() {
                             vec!["Explosion".to_string()]
                         } else {
@@ -978,9 +978,9 @@ impl PresentationFrame {
         // The displayed player can differ from the host player during a
         // replay. Use the same directed diplomacy as simulation audio.
         use game_engine::common::game_common::Relationship;
-        let active = self.player_info(self.local_player_id).is_none_or(|p| p.is_alive);
+        let active = self.player_info(self.local.player_id).is_none_or(|p| p.is_alive);
         let mut snap = LiveAudioLocality {
-            local_player_index: self.local_player_id as i32,
+            local_player_index: self.local.player_id as i32,
             local_player_active: active,
             observer_look_at,
             ..Default::default()
@@ -991,7 +991,7 @@ impl PresentationFrame {
         let listener = observer_look_at
             .filter(|_| !active)
             .and_then(|id| u32::try_from(id).ok())
-            .unwrap_or(self.local_player_id);
+            .unwrap_or(self.local.player_id);
         for p in &self.players {
             let relationship_to_local = if p.id == listener {
                 AudioLocalityRelationship::Allies
@@ -1102,7 +1102,7 @@ impl PresentationFrame {
     ) {
         panel.apply_can_make_cameos(
             &self
-                .can_make_cameos
+                .commands.can_make_cameos
                 .iter()
                 .map(|c| crate::ui::hud_state::CanMakeCameoUi {
                     template_name: c.template_name.clone(),
@@ -1116,7 +1116,7 @@ impl PresentationFrame {
 
     pub fn apply_can_make_cameos_to_ui_state(&self, ui: &mut crate::ui::hud_state::GameUIState) {
         ui.can_make_cameos = self
-            .can_make_cameos
+            .commands.can_make_cameos
             .iter()
             .map(|c| crate::ui::hud_state::CanMakeCameoUi {
                 template_name: c.template_name.clone(),
@@ -1125,7 +1125,7 @@ impl PresentationFrame {
                 help_status: c.help_status.clone(),
             })
             .collect();
-        ui.can_make_producer_id = self.can_make_producer_id;
+        ui.can_make_producer_id = self.commands.can_make_producer_id;
     }
 
     #[cfg(feature = "game_client")]
@@ -1137,7 +1137,7 @@ impl PresentationFrame {
             .map(|object| object.applied_upgrades.as_ref())
             .unwrap_or_default();
         let mut completed_upgrades = applied.to_vec();
-        for name in &self.local_unlocked_sciences {
+        for name in &self.local.unlocked_sciences {
             if !completed_upgrades
                 .iter()
                 .any(|owned| owned.eq_ignore_ascii_case(name))
@@ -1148,7 +1148,7 @@ impl PresentationFrame {
         let mut residual = game_client::gui::control_bar::PresentationAvailabilityResidual {
             completed_upgrades,
             object_applied_upgrades: applied.to_vec(),
-            player_completed_upgrades: self.local_completed_upgrades.clone(),
+            player_completed_upgrades: self.local.completed_upgrades.clone(),
             object_unaffected_upgrades:
                 crate::game_logic::host_slave_drones::slave_drone_unaffected_upgrade_names(
                     applied.iter().map(String::as_str),
@@ -1180,7 +1180,7 @@ impl PresentationFrame {
             residual.script_disabled = ro.disables.script_disabled;
             residual.script_unpowered = ro.disables.script_underpowered;
             residual.unmanned = ro.disables.unmanned;
-            residual.is_dozer_task_pending = ro.construction.is_dozer_task_pending && !self.builders_queue;
+            residual.is_dozer_task_pending = ro.construction.is_dozer_task_pending && !self.commands.builders_queue;
             residual.script_unsellable = ro.construction.script_unsellable;
             residual.disabled_subdued = ro.disables.subdued;
             residual.single_use_used = ro.commands.single_use_command_used;
@@ -1221,10 +1221,10 @@ impl PresentationFrame {
         ) -> R,
     ) -> R {
         // The frame's receiving world owns the catalog this bar resolves.
-        if self.command_definitions.is_some() {
+        if self.hud.command_definitions.is_some() {
             control_bar.bind_logic_owner(
-                self.command_definitions.clone(),
-                self.control_bar_bridge.0.clone(),
+                self.hud.command_definitions.clone(),
+                self.hud.control_bar_bridge.0.clone(),
             );
         }
         let panel = self.control_bar_selection_primary(infos);
@@ -1233,17 +1233,17 @@ impl PresentationFrame {
         } else {
             infos.iter().map(|u| u.object_id.0).collect()
         };
-        control_bar.apply_presentation_money(self.local_supplies as i32);
-        control_bar.apply_presentation_beacon_limit(self.local_beacon_button_enabled);
-        control_bar.apply_presentation_command_overrides(&self.control_bar_overrides);
-        control_bar.apply_presentation_cameo_flashes(&self.cameo_flash);
-        control_bar.apply_receiving_shortcuts(self.receiving_shortcuts.clone(), manager, effects);
-        control_bar.apply_presentation_power(self.local_power_produced, self.local_power_consumed);
+        control_bar.apply_presentation_money(self.local.supplies as i32);
+        control_bar.apply_presentation_beacon_limit(self.local.beacon_button_enabled);
+        control_bar.apply_presentation_command_overrides(&self.hud.control_bar_overrides);
+        control_bar.apply_presentation_cameo_flashes(&self.indicators.cameo_flash);
+        control_bar.apply_receiving_shortcuts(self.commands.receiving_shortcuts.clone(), manager, effects);
+        control_bar.apply_presentation_power(self.local.power_produced, self.local.power_consumed);
         control_bar.apply_production_quotes(
-            self.can_make_cameos.iter().map(|c| (c.template_name.as_str(), c.can_make, c.build_cost)),
+            self.commands.can_make_cameos.iter().map(|c| (c.template_name.as_str(), c.can_make, c.build_cost)),
         );
         control_bar.apply_presentation_buildable_hidden(
-            self.can_make_cameos
+            self.commands.can_make_cameos
                 .iter()
                 .filter(|cameo| cameo.buildable_hidden)
                 .map(|cameo| cameo.template_name.clone())
@@ -1259,13 +1259,13 @@ impl PresentationFrame {
         });
         let controllable = primary.is_some_and(|o| self.is_owned_by_local(o));
         control_bar.sync_selection_controllable_from_presentation(controllable);
-        control_bar.apply_presentation_production_images(&self.selected_production_images);
+        control_bar.apply_presentation_production_images(&self.commands.selected_production_images);
         let selected_player = primary.map(|object| {
             let id = object.owner_player_id.or_else(|| {
                 self.is_owned_by_local(object)
-                    .then_some(self.local_player_id)
+                    .then_some(self.local.player_id)
             });
-            id.and_then(|id| self.selected_players.get(&id))
+            id.and_then(|id| self.commands.selected_players.get(&id))
                 .cloned()
                 .unwrap_or_default()
         });
@@ -1317,7 +1317,7 @@ impl PresentationFrame {
                 ocl_timer_kind,
                 disabled: primary.is_some_and(|object| object.disables.disabled),
                 disabled_only_underpowered: primary
-                    .is_some_and(|object| self.disabled_only_underpowered.contains(&object.id.0)),
+                    .is_some_and(|object| self.commands.disabled_only_underpowered.contains(&object.id.0)),
             },
         );
         let beacon_caption = primary
@@ -1359,7 +1359,7 @@ impl PresentationFrame {
             manager,
         );
         let mut completed_upgrades = panel.applied_upgrades.clone();
-        for name in &self.local_unlocked_sciences {
+        for name in &self.local.unlocked_sciences {
             if !completed_upgrades
                 .iter()
                 .any(|owned| owned.eq_ignore_ascii_case(name))
@@ -1379,7 +1379,7 @@ impl PresentationFrame {
                     context: game_client::gui::control_bar::SelectedContextFacts {
                         controllable: self.is_owned_by_local(object),
                         disabled: object.disables.disabled,
-                        disabled_only_underpowered: self.disabled_only_underpowered.contains(id),
+                        disabled_only_underpowered: self.commands.disabled_only_underpowered.contains(id),
                         ..Default::default()
                     },
                     availability: self.control_bar_object_availability(Some(object)),
@@ -1410,10 +1410,10 @@ impl PresentationFrame {
         } else {
             self.objects.iter().filter(usable_selected).count()
         };
-        control_bar.apply_receiving_purchase_sciences(self.purchase_science.clone());
-        control_bar.apply_presentation_science_hide_names(&self.local_unlocked_sciences);
+        control_bar.apply_receiving_purchase_sciences(self.commands.purchase_science.clone());
+        control_bar.apply_presentation_science_hide_names(&self.local.unlocked_sciences);
         control_bar.apply_presentation_science_ids(Some(
-            self.receiving_science_player
+            self.local.receiving_science_player
                 .as_deref()
                 .map(|player| player.science_ids())
                 .unwrap_or_default(),
@@ -1429,7 +1429,7 @@ impl PresentationFrame {
                     .or_else(|| self.command_set_name_including_disabled()),
             );
         }
-        control_bar.admit_presentation_selection(self.local_player_id, ids);
+        control_bar.admit_presentation_selection(self.local.player_id, ids);
         let update_result = update(control_bar, manager, effects);
         // Re-project the frozen selection identity after context evaluation:
         // C++ updateContextCommand's queue branch swaps the portrait for the
@@ -1459,21 +1459,21 @@ impl PresentationFrame {
             },
             controllable && panel.production_paused,
         );
-        control_bar.sync_sciences_from_presentation(&self.local_unlocked_sciences, manager);
+        control_bar.sync_sciences_from_presentation(&self.local.unlocked_sciences, manager);
         control_bar.sync_rank_progress_from_presentation(
-            self.local_rank_progress_percent,
-            self.local_skill_points,
-            self.local_rank_level as i32,
-            self.local_science_purchase_points,
+            self.local.rank_progress_percent,
+            self.local.skill_points,
+            self.local.rank_level as i32,
+            self.local.science_purchase_points,
             manager,
         );
         // Special-power shortcut buttons come from the PlayerTemplate's
         // SpecialPowerShortcutCommandSet (ControlBar.cpp:3256 populateSpecialPowerShortcut),
         // admitted through the receiving shortcut snapshot, never from selection.
         control_bar.sync_radar_and_queues_from_presentation(
-            self.local_radar_count,
-            self.local_radar_disabled,
-            &self.local_queued_upgrades,
+            self.local.radar_count,
+            self.local.radar_disabled,
+            &self.local.queued_upgrades,
         );
         control_bar.sync_upgrade_cameos_from_presentation(
             &panel.upgrade_cameo_names,
@@ -1496,7 +1496,7 @@ impl PresentationFrame {
             },
         );
         let portrait = primary
-            .and_then(|object| self.selected_portraits.get(&object.id))
+            .and_then(|object| self.commands.selected_portraits.get(&object.id))
             .map(|image| game_client::gui::control_bar::SelectedUnitPortrait {
                 image: image.as_deref(),
                 veterancy: panel.veterancy_overlay.as_deref(),
@@ -1598,7 +1598,7 @@ impl PresentationFrame {
             return true;
         };
         let req = required.to_ascii_lowercase().replace('-', "_");
-        self.local_unlocked_sciences.iter().any(|owned| {
+        self.local.unlocked_sciences.iter().any(|owned| {
             owned.to_ascii_lowercase().replace('-', "_") == req
                 || owned.eq_ignore_ascii_case(required)
         })

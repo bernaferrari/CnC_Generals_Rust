@@ -52,7 +52,7 @@ mod sides_host_apply_tests {
                 // C++ GameLogic.cpp:1332-1368: team -1 or a different team => enemy.
                 use game_engine::common::game_common::Relationship;
                 let mut logic = GameLogic::new();
-                logic.match_rules.game_mode = GameMode::Skirmish;
+                logic.rules.match_rules.game_mode = GameMode::Skirmish;
                 for (id, team, alliance) in [
                     (0, Team::USA, -1),
                     (1, Team::China, -1),
@@ -160,7 +160,7 @@ mod sides_host_apply_tests {
                 };
                 let before = slots(&world);
                 assert!(world.load_map(map), "actual CKMP admission must execute");
-                assert!(world.terrain.is_some(), "raw terrain must be admitted");
+                assert!(world.battle.terrain.is_some(), "raw terrain must be admitted");
                 assert!(
                     world
                         .objects
@@ -176,14 +176,14 @@ mod sides_host_apply_tests {
                 for name in ["UnrelatedMapSide", "PlyrCivilian"] {
                     assert!(
                         world
-                            .players
+                            .roster.players
                             .values()
                             .any(|p| p.map_side.map_player_name == name),
                         "actual map admits retained Civilian {name}"
                     );
                 }
                 assert!(
-                    world.players.values().any(Player::is_reserved_neutral),
+                    world.roster.players.values().any(Player::is_reserved_neutral),
                     "actual map admits canonical neutral independently of slots"
                 );
             },
@@ -196,7 +196,7 @@ mod sides_host_apply_tests {
         logic.add_player(Player::new(1, Team::USA, "PlyrAmerica", false));
         logic.add_ai_opponent(1, Team::USA, crate::ai::AIDifficulty::Medium);
         let before = logic
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get(&1)
             .map(|ai| ai.building_queue.len())
@@ -222,7 +222,7 @@ mod sides_host_apply_tests {
             repairable: None,
         }];
         logic.stash_side_builds_on_host(&builds);
-        let ai = logic.ai_manager.ai_players.get(&1).expect("ai");
+        let ai = logic.behavior.ai_manager.ai_players.get(&1).expect("ai");
         assert_eq!(ai.building_queue.len(), 1);
         assert_eq!(ai.building_queue[0].template_name, "AmericaCommandCenter");
         assert_eq!(ai.building_queue[0].max_rebuilds, 3);
@@ -254,13 +254,13 @@ mod sides_host_apply_tests {
         // C++ GameLogic.cpp:2222-2230 GAME_REPLAY switches local identity.
         let mut logic = GameLogic::new();
         logic.add_player(Player::new(0, Team::USA, "USA Commander", true));
-        logic.match_rules.game_mode = GameMode::Replay;
+        logic.rules.match_rules.game_mode = GameMode::Replay;
         let observer_id = logic.ensure_replay_observer_player();
         logic.install_replay_observer_side();
         logic.apply_replay_observer_as_local_player();
 
         let observer = logic
-            .players
+            .roster.players
             .get(&observer_id)
             .expect("ReplayObserver host player");
         assert!(
@@ -273,7 +273,7 @@ mod sides_host_apply_tests {
             1,
             "only ReplayObserver is local"
         );
-        assert!(logic.cinematics.radar_forced);
+        assert!(logic.mission.cinematics.radar_forced);
         assert_eq!(
             logic
                 .get_player(logic.local_player_id().unwrap())
@@ -367,7 +367,7 @@ mod landmark_bridge_and_new_map_tests {
     }
 
     fn terrain_lifecycle_state(world: &GameLogic) -> (String, f32, bool) {
-        let terrain = world.world_services.terrain().read().unwrap();
+        let terrain = world.services.world_services.terrain().read().unwrap();
         let waypoint = terrain
             .waypoints()
             .by_id(7)
@@ -471,9 +471,9 @@ mod landmark_bridge_and_new_map_tests {
                 let actor = world
                     .host_objects()
                     .registered_values()
-                    .find(|object| object.template_name == WALKER)
+                    .find(|object| object.identity.template_name == WALKER)
                     .expect("the selected CkMp map admitted the authored walker");
-                assert_eq!(world.frame, 0);
+                assert_eq!(world.timing.frame, 0);
                 assert_eq!(actor.get_position(), Vec3::new(110.0, 0.0, 110.0));
                 assert!(actor.has_ai_update_interface());
                 assert!(PathfindingGrid::is_doing_ground_movement(actor));
@@ -483,7 +483,7 @@ mod landmark_bridge_and_new_map_tests {
                     Some(actor.id),
                     "GameLogic.cpp:1698 initializes the pathfinder before the map's Object::setPosition"
                 );
-                assert_eq!(actor.navigation.pathfind_cur_cell, (11, 11));
+                assert_eq!(actor.motion.navigation.pathfind_cur_cell, (11, 11));
             },
         );
     }
@@ -563,10 +563,10 @@ mod landmark_bridge_and_new_map_tests {
                 let actor = world
                     .host_objects()
                     .registered_values()
-                    .find(|unit| unit.template_name == WALKER)
+                    .find(|unit| unit.identity.template_name == WALKER)
                     .expect("the deck placement was admitted");
                 let pose = Vec3::new(55.0, 20.25, 50.0);
-                assert_eq!(world.frame, 0);
+                assert_eq!(world.timing.frame, 0);
                 assert_eq!(actor.get_position(), pose);
                 assert!(actor.has_ai_update_interface());
 
@@ -577,8 +577,8 @@ mod landmark_bridge_and_new_map_tests {
                 assert!(grid.layer_cell_type(layer as u8, cell).is_some());
                 assert!(!grid.object_interacts_with_bridge_end(pose, 3.0, layer));
 
-                assert_eq!(actor.pathfind_layer, layer as u8);
-                assert_eq!(actor.navigation.pathfind_cur_cell, (cell.x, cell.y));
+                assert_eq!(actor.motion.pathfind_layer, layer as u8);
+                assert_eq!(actor.motion.navigation.pathfind_cur_cell, (cell.x, cell.y));
                 assert_eq!(grid.position_unit_on_layer(cell, layer), actor.id.0);
                 assert_eq!(world.pathfinding_ground_position(cell), None);
             },
@@ -595,11 +595,11 @@ mod landmark_bridge_and_new_map_tests {
             .add_kind_of(KindOf::Bridge)
             .set_health(400.0);
         // Bridge::Bridge reads the live geometry regardless of how it was seeded.
-        tmpl.geometry_info.authored = false;
-        tmpl.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
-        tmpl.geometry_info.major_radius = 6.0;
-        tmpl.geometry_info.minor_radius = 2.0;
-        logic.templates.insert("TsingMaLandmarkBridge".into(), tmpl);
+        tmpl.geometry.geometry_info.authored = false;
+        tmpl.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+        tmpl.geometry.geometry_info.major_radius = 6.0;
+        tmpl.geometry.geometry_info.minor_radius = 2.0;
+        logic.definitions.templates.insert("TsingMaLandmarkBridge".into(), tmpl);
         let id = logic
             .create_object(
                 "TsingMaLandmarkBridge",
@@ -609,7 +609,7 @@ mod landmark_bridge_and_new_map_tests {
             .expect("spawn landmark");
         logic.register_landmark_bridges_from_spawned_objects();
 
-        let owner = logic.world_services.terrain().clone();
+        let owner = logic.services.world_services.terrain().clone();
         let info = owner
             .read()
             .expect("owner terrain")
@@ -619,7 +619,7 @@ mod landmark_bridge_and_new_map_tests {
             .clone();
         assert_eq!(info.bridge_object_id, id.0);
         assert!((info.bridge_width - 4.0).abs() < 0.01);
-        assert!(logic.infrastructure.bridge_behavior.span(id).is_some());
+        assert!(logic.economy.infrastructure.bridge_behavior.span(id).is_some());
         let deck = owner
             .read()
             .ok()

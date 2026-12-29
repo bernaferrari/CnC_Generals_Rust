@@ -35,7 +35,7 @@ pub(crate) fn apply_world_lifecycle(
     validate_overlord_containment_candidates(game_logic, &candidates)?;
     let restored: Vec<_> = candidates.iter().map(|(id, _)| *id).collect();
     commit_lifecycle_candidates(game_logic, candidates)?;
-    game_logic.infrastructure.railroad = railroad;
+    game_logic.economy.infrastructure.railroad = railroad;
     rebind_helix_portable_structures(game_logic);
     for id in restored {
         game_logic.railed_dock_rebind_after_load(id);
@@ -58,10 +58,10 @@ fn commit_lifecycle_candidates(
         })?;
         if candidate.id != *id
             || existing.id != *id
-            || candidate.visual_object_generation != existing.visual_object_generation
+            || candidate.display.visual_object_generation != existing.display.visual_object_generation
             || !std::sync::Arc::ptr_eq(
-                &candidate.visual_draw_identity_token,
-                &existing.visual_draw_identity_token,
+                &candidate.display.visual_draw_identity_token,
+                &existing.display.visual_draw_identity_token,
             )
         {
             return Err(SaveLoadError::Corrupted(format!(
@@ -78,8 +78,8 @@ fn commit_lifecycle_candidates(
         candidate
             .take_restored_runtime_attachments_from(existing)
             .map_err(|error| SaveLoadError::Corrupted(error.to_owned()))?;
-        let expiry = candidate.area_effect.emp_pulse_spheroid
-            .then_some(candidate.area_effect.emp_pulse_spheroid_expires_frame)
+        let expiry = candidate.effects.area_effect.emp_pulse_spheroid
+            .then_some(candidate.effects.area_effect.emp_pulse_spheroid_expires_frame)
             .flatten();
         *existing = candidate;
         game_logic.note_emp_spheroid_expiry(expiry);
@@ -101,13 +101,13 @@ fn validate_overlord_containment_candidates(
     let ordinary_passengers: std::collections::HashSet<_> = game_logic
         .host_objects()
         .registered_values()
-        .flat_map(|owner| owner.occupants.iter().copied())
+        .flat_map(|owner| owner.transit.occupants.iter().copied())
         .collect();
     let mut helix_portables = std::collections::HashSet::new();
     for id in game_logic.host_objects().registered_keys().copied() {
         let owner = object(id).expect("existing candidate owner");
-        if owner.passengers.is_helix_transport {
-            if let Some(child_id) = owner.passengers.overlord_portable_occupant {
+        if owner.transit.passengers.is_helix_transport {
+            if let Some(child_id) = owner.transit.passengers.overlord_portable_occupant {
                 let valid = child_id != id && helix_portables.insert(child_id)
                     && object(child_id).is_some_and(|child| {
                         child.is_kind_of(crate::game_logic::KindOf::PortableStructure)
@@ -121,16 +121,16 @@ fn validate_overlord_containment_candidates(
             }
             continue;
         }
-        if !owner.passengers.overlord_redirection_active {
+        if !owner.transit.passengers.overlord_redirection_active {
             // Inactive-but-installed payload is an original onDie phase.
             continue;
         }
         let valid = owner
-            .passengers.overlord_portable_occupant
+            .transit.passengers.overlord_portable_occupant
             .filter(|child_id| *child_id != id)
             .and_then(|child_id| object(child_id).map(|child| (child_id, child)))
             .is_some_and(|(child_id, child)| {
-                child.contained_by == Some(id) && owner.occupants.contains(&child_id)
+                child.transit.contained_by == Some(id) && owner.transit.occupants.contains(&child_id)
             });
         if !valid {
             return Err(SaveLoadError::Corrupted(format!(
@@ -147,12 +147,12 @@ fn rebind_helix_portable_structures(game_logic: &mut GameLogic) {
     // TransportContain list. Restore only friend_setContainedBy; this is not
     // an OpenContain insertion and must not affect the passenger roster.
     let portable_links: Vec<_> = game_logic.host_objects().registered_values()
-        .filter(|host| host.passengers.is_helix_transport)
-        .filter_map(|host| host.passengers.overlord_portable_occupant.map(|child| (host.id, child)))
+        .filter(|host| host.transit.passengers.is_helix_transport)
+        .filter_map(|host| host.transit.passengers.overlord_portable_occupant.map(|child| (host.id, child)))
         .collect();
     for (host, child) in portable_links {
         if let Some(object) = game_logic.host_object_mut(child) {
-            object.contained_by = Some(host);
+            object.transit.contained_by = Some(host);
         }
     }
 }
@@ -188,19 +188,19 @@ mod tests {
         let mut source = world();
         let parent = source.create_object("GLAStingerSite", Team::GLA, glam::Vec3::ZERO).unwrap();
         // SpawnBehavior creates its first child on update (SpawnBehavior.cpp:186-247).
-        source.frame = 1;
+        source.timing.frame = 1;
         source
             .update_spawn_behavior_with_effects(&mut Default::default())
             .unwrap();
         {
             let object = source.host_object_mut(parent).unwrap();
-            assert_eq!(object.spawn_behavior.schedule.spawn_count, 1);
-            assert_eq!(object.spawn_behavior.schedule.template_index, 1);
-            object.spawn_behavior.schedule.initial_burst_remaining = 0;
-            object.spawn_behavior.schedule.first_batch_count = -7;
-            object.spawn_behavior.schedule.self_tasking_spawn_count = 3;
-            object.spawn_behavior.schedule.aggregate_health = true;
-            object.spawn_behavior.schedule.active = false;
+            assert_eq!(object.life.spawn_behavior.schedule.spawn_count, 1);
+            assert_eq!(object.life.spawn_behavior.schedule.template_index, 1);
+            object.life.spawn_behavior.schedule.initial_burst_remaining = 0;
+            object.life.spawn_behavior.schedule.first_batch_count = -7;
+            object.life.spawn_behavior.schedule.self_tasking_spawn_count = 3;
+            object.life.spawn_behavior.schedule.aggregate_health = true;
+            object.life.spawn_behavior.schedule.active = false;
         }
         let builder = SnapshotBuilder::new();
         let captured = builder.create_world_snapshot(&source).unwrap();
@@ -219,19 +219,19 @@ mod tests {
         let mut valid_receiver = world();
         builder.restore_from_snapshot(&valid_snapshot, &mut valid_receiver).unwrap();
         let restored = valid_receiver.host_object(parent).unwrap();
-        assert_eq!(restored.spawn_behavior.template_name, "GLAInfantryStingerSoldier");
-        assert_eq!(restored.spawn_behavior.schedule.oneshot_remaining, -1);
-        assert_eq!(restored.spawn_behavior.schedule.first_batch_count, -7);
-        assert!(!restored.spawn_behavior.schedule.active);
-        assert!(restored.spawn_behavior.schedule.aggregate_health);
-        assert_eq!(restored.spawn_behavior.schedule.spawn_count, 1);
-        assert_eq!(restored.spawn_behavior.schedule.self_tasking_spawn_count, 3);
+        assert_eq!(restored.life.spawn_behavior.template_name, "GLAInfantryStingerSoldier");
+        assert_eq!(restored.life.spawn_behavior.schedule.oneshot_remaining, -1);
+        assert_eq!(restored.life.spawn_behavior.schedule.first_batch_count, -7);
+        assert!(!restored.life.spawn_behavior.schedule.active);
+        assert!(restored.life.spawn_behavior.schedule.aggregate_health);
+        assert_eq!(restored.life.spawn_behavior.schedule.spawn_count, 1);
+        assert_eq!(restored.life.spawn_behavior.schedule.self_tasking_spawn_count, 3);
         // SpawnBehavior.cpp:1071-1125 never transfers the template iterator
         // or m_initialBurstCountdown. Both return to constructor state even
         // though the source had advanced/consumed them.
-        assert_eq!(restored.spawn_behavior.schedule.template_index, 0);
-        assert_eq!(restored.spawn_behavior.schedule.initial_burst_remaining, 1);
-        assert_eq!(restored.spawn_behavior.child_births().len(), 1);
+        assert_eq!(restored.life.spawn_behavior.schedule.template_index, 0);
+        assert_eq!(restored.life.spawn_behavior.schedule.initial_burst_remaining, 1);
+        assert_eq!(restored.life.spawn_behavior.child_births().len(), 1);
 
         let mut missing_snapshot = builder.create_world_snapshot(&source).unwrap();
         missing_snapshot.objects.get_mut(&parent).unwrap().spawn_behavior.as_deref_mut().unwrap()
@@ -257,25 +257,25 @@ mod tests {
         use crate::game_logic::{Team, ThingTemplate};
         let make_world = || {
             let mut world = GameLogic::new();
-            world.templates.insert("FallbackSpheroid".into(), ThingTemplate::new("FallbackSpheroid"));
+            world.definitions.templates.insert("FallbackSpheroid".into(), ThingTemplate::new("FallbackSpheroid"));
             let id = world.create_object("FallbackSpheroid", Team::Neutral, glam::Vec3::ZERO).unwrap();
             (world, id)
         };
         let (mut original, id) = make_world();
         let object = original.host_object_mut(id).unwrap();
-        object.area_effect.emp_pulse_spheroid = true;
-        object.area_effect.emp_pulse_spheroid_expires_frame = Some(42);
+        object.effects.area_effect.emp_pulse_spheroid = true;
+        object.effects.area_effect.emp_pulse_spheroid_expires_frame = Some(42);
         let snapshot = crate::save_load::SnapshotBuilder::new().create_world_snapshot(&original).unwrap();
 
         let (mut restored, restored_id) = make_world();
         assert_eq!(id, restored_id);
         apply_world_lifecycle(&snapshot, &mut restored).unwrap();
-        restored.frame = 41;
+        restored.timing.frame = 41;
         restored.update_emp_pulse_spheroids().unwrap();
-        assert!(restored.host_object(id).unwrap().area_effect.emp_pulse_spheroid);
-        restored.frame = 42;
+        assert!(restored.host_object(id).unwrap().effects.area_effect.emp_pulse_spheroid);
+        restored.timing.frame = 42;
         restored.update_emp_pulse_spheroids().unwrap();
-        assert!(restored.host_object(id).is_none_or(|object| !object.area_effect.emp_pulse_spheroid));
+        assert!(restored.host_object(id).is_none_or(|object| !object.effects.area_effect.emp_pulse_spheroid));
     }
 
     #[test]
@@ -303,7 +303,7 @@ mod tests {
         owner.objects.insert(ObjectId(7), object);
         owner.restore_railroad_car(car);
         let saved = WorldSnapshot {
-            railroad_cars: owner.infrastructure.railroad.capture_continuations_in_order(
+            railroad_cars: owner.economy.infrastructure.railroad.capture_continuations_in_order(
                 owner.host_objects().registered_values().map(|object| object.id),
             ),
             ..WorldSnapshot::default()
@@ -324,7 +324,7 @@ mod tests {
 
         let make_world = || {
             let mut world = GameLogic::new();
-            world.templates.insert(
+            world.definitions.templates.insert(
                 "CivilianTrainEngine".into(),
                 ThingTemplate::new("CivilianTrainEngine"),
             );
@@ -378,7 +378,7 @@ mod tests {
         let session = || {
             let mut world = GameLogic::new();
             world
-                .templates
+                .definitions.templates
                 .insert(TEMPLATE.into(), ThingTemplate::new(TEMPLATE));
             let ids = std::array::from_fn(|_| {
                 world
@@ -388,19 +388,19 @@ mod tests {
             (world, ids)
         };
         let (mut source, [live, retired, first, second]) = session();
-        source.host_object_mut(first).unwrap().producer_id = Some(live);
-        source.host_object_mut(second).unwrap().producer_id = Some(retired);
+        source.host_object_mut(first).unwrap().work.producer_id = Some(live);
+        source.host_object_mut(second).unwrap().work.producer_id = Some(retired);
         source.destroy_object(retired).unwrap();
         source.process_destroy_list();
         assert!(source.host_object(retired).is_none());
         assert_eq!(
-            source.host_object(second).unwrap().producer_id,
+            source.host_object(second).unwrap().work.producer_id,
             Some(retired)
         );
 
         let (mut receiver, peer_ids) = session();
         assert_eq!(peer_ids, [live, retired, first, second]);
-        receiver.host_object_mut(second).unwrap().producer_id = Some(live);
+        receiver.host_object_mut(second).unwrap().work.producer_id = Some(live);
         let builder = SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&source).unwrap();
         let decoded = WorldSnapshot::from_bytes(&saved.to_bytes().unwrap()).unwrap();
@@ -410,9 +410,9 @@ mod tests {
             .unwrap();
 
         assert!(receiver.host_object(retired).is_none());
-        assert_eq!(receiver.host_object(first).unwrap().producer_id, Some(live));
+        assert_eq!(receiver.host_object(first).unwrap().work.producer_id, Some(live));
         assert_eq!(
-            receiver.host_object(second).unwrap().producer_id,
+            receiver.host_object(second).unwrap().work.producer_id,
             Some(retired)
         );
     }
@@ -437,14 +437,14 @@ mod tests {
         let order = owner.objects.ordered_ids().to_vec();
         {
             let installed = owner.objects.get_mut(&ObjectId(7)).unwrap();
-            installed.kill_experience_awarded = true;
-            installed.demise.kill_score_phase = crate::game_logic::kill_credit::KillScorePhase::Complete;
-            installed.experience.current = 173.25;
-            installed.experience_sink = Some(ObjectId(8));
-            installed.experience_scalar = 1.75;
-            installed.native_die_runtime.completed.extend([2, 9]);
-            installed.native_die_runtime.ai_dead = true;
-            installed.native_die_runtime.pending_create = Some(13);
+            installed.active_body_ledger.kill_experience_awarded = true;
+            installed.life.demise.kill_score_phase = crate::game_logic::kill_credit::KillScorePhase::Complete;
+            installed.veterancy.experience.current = 173.25;
+            installed.veterancy.experience_sink = Some(ObjectId(8));
+            installed.veterancy.experience_scalar = 1.75;
+            installed.life.native_die_runtime.completed.extend([2, 9]);
+            installed.life.native_die_runtime.ai_dead = true;
+            installed.life.native_die_runtime.pending_create = Some(13);
             installed
                 .unit_ai_runtime
                 .enter_guard_return(glam::Vec3::new(1.0, 2.0, 3.0), 87);
@@ -457,32 +457,32 @@ mod tests {
         }
         let original = owner.objects[&ObjectId(7)].clone();
         let mut first = original.clone();
-        first.producer_id = Some(ObjectId(81));
+        first.work.producer_id = Some(ObjectId(81));
         let mut last = original.clone();
-        last.producer_id = Some(ObjectId(82));
+        last.work.producer_id = Some(ObjectId(82));
         commit_lifecycle_candidates(&mut owner, vec![(ObjectId(7), first), (ObjectId(7), last)])
             .unwrap();
         let restored = &owner.objects[&ObjectId(7)];
-        assert_eq!(restored.producer_id, Some(ObjectId(82)));
-        assert!(restored.kill_experience_awarded);
+        assert_eq!(restored.work.producer_id, Some(ObjectId(82)));
+        assert!(restored.active_body_ledger.kill_experience_awarded);
         assert_eq!(
-            restored.demise.kill_score_phase,
+            restored.life.demise.kill_score_phase,
             crate::game_logic::kill_credit::KillScorePhase::Complete
         );
-        assert_eq!(restored.experience.current, 173.25);
-        assert_eq!(restored.experience_sink, Some(ObjectId(8)));
-        assert_eq!(restored.experience_scalar, 1.75);
+        assert_eq!(restored.veterancy.experience.current, 173.25);
+        assert_eq!(restored.veterancy.experience_sink, Some(ObjectId(8)));
+        assert_eq!(restored.veterancy.experience_scalar, 1.75);
         assert_eq!(
             restored
-                .native_die_runtime
+                .life.native_die_runtime
                 .completed
                 .iter()
                 .copied()
                 .collect::<Vec<_>>(),
             vec![2, 9]
         );
-        assert!(restored.native_die_runtime.ai_dead);
-        assert_eq!(restored.native_die_runtime.pending_create, Some(13));
+        assert!(restored.life.native_die_runtime.ai_dead);
+        assert_eq!(restored.life.native_die_runtime.pending_create, Some(13));
         assert_eq!(
             restored.unit_ai_runtime.guard_phase(),
             Some(
@@ -500,18 +500,18 @@ mod tests {
         assert_eq!(restored.unit_ai_runtime.hunt_scan_deadline(), Some(91));
         assert_eq!(restored.unit_ai_runtime.quick_exit_deadline(), Some(93));
         assert_eq!(
-            restored.visual_object_generation,
-            original.visual_object_generation
+            restored.display.visual_object_generation,
+            original.display.visual_object_generation
         );
         assert!(std::sync::Arc::ptr_eq(
-            &restored.visual_draw_identity_token,
-            &original.visual_draw_identity_token
+            &restored.display.visual_draw_identity_token,
+            &original.display.visual_draw_identity_token
         ));
         assert_eq!(owner.objects.ordered_ids(), order);
-        assert_eq!(peer.objects[&ObjectId(7)].producer_id, None);
+        assert_eq!(peer.objects[&ObjectId(7)].work.producer_id, None);
         assert!(!std::sync::Arc::ptr_eq(
-            &restored.visual_draw_identity_token,
-            &peer.objects[&ObjectId(7)].visual_draw_identity_token
+            &restored.display.visual_draw_identity_token,
+            &peer.objects[&ObjectId(7)].display.visual_draw_identity_token
         ));
     }
 
@@ -522,7 +522,7 @@ mod tests {
             let peer = continuation_owner();
             let order = owner.objects.ordered_ids().to_vec();
             let mut first = owner.objects[&ObjectId(7)].clone();
-            first.producer_id = Some(ObjectId(81));
+            first.work.producer_id = Some(ObjectId(81));
             let mut invalid = owner.objects[&ObjectId(8)].clone();
             let key = if defect == 0 {
                 ObjectId(99)
@@ -532,12 +532,12 @@ mod tests {
             match defect {
                 1 => invalid.id = ObjectId(99),
                 2 => {
-                    invalid.visual_object_generation =
-                        invalid.visual_object_generation.wrapping_add(1)
+                    invalid.display.visual_object_generation =
+                        invalid.display.visual_object_generation.wrapping_add(1)
                 }
                 3 => {
-                    invalid.visual_draw_identity_token = peer.objects[&ObjectId(8)]
-                        .visual_draw_identity_token
+                    invalid.display.visual_draw_identity_token = peer.objects[&ObjectId(8)]
+                        .display.visual_draw_identity_token
                         .clone()
                 }
                 _ => {}
@@ -546,11 +546,11 @@ mod tests {
                 commit_lifecycle_candidates(&mut owner, vec![(ObjectId(7), first), (key, invalid)]),
                 Err(SaveLoadError::Corrupted(_))
             ));
-            assert_eq!(owner.objects[&ObjectId(7)].producer_id, None);
-            assert_eq!(owner.objects[&ObjectId(8)].producer_id, None);
+            assert_eq!(owner.objects[&ObjectId(7)].work.producer_id, None);
+            assert_eq!(owner.objects[&ObjectId(8)].work.producer_id, None);
             assert_eq!(owner.objects.ordered_ids(), order);
             assert!(!owner.objects.contains_key(&ObjectId(99)));
-            assert_eq!(peer.objects[&ObjectId(8)].producer_id, None);
+            assert_eq!(peer.objects[&ObjectId(8)].work.producer_id, None);
         }
     }
 }

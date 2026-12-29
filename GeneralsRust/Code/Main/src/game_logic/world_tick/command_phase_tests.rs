@@ -8,7 +8,7 @@ fn fixture() -> (tempfile::TempDir, GameLogic) {
     let directory = tempfile::tempdir().unwrap();
     let mut world = GameLogic::new();
     world
-        .replay_pending
+        .timing.replay_pending
         .reset_recorder_owned(RecorderOwnerInputs {
             map: "Maps/SourceCommandPhase".into(),
             seed: 37,
@@ -18,8 +18,8 @@ fn fixture() -> (tempfile::TempDir, GameLogic) {
             save_stats: false,
             stats_directory: directory.path().join("Stats"),
         });
-    world.frame = 37;
-    world.restore_session_clock(37. * LOGIC_FRAME_TIMESTEP, world.simulation_clock.carried_seconds());
+    world.timing.frame = 37;
+    world.restore_session_clock(37. * LOGIC_FRAME_TIMESTEP, world.timing.simulation_clock.carried_seconds());
     (directory, world)
 }
 fn boundary(progress: NativeTickProgress) -> NativeTickContinuation {
@@ -31,7 +31,7 @@ fn boundary(progress: NativeTickProgress) -> NativeTickContinuation {
 }
 fn begin(world: &mut GameLogic, messages: Vec<GameMessage>) -> NativeTickContinuation {
     world
-        .replay_pending
+        .timing.replay_pending
         .receive_client_messages(messages);
     boundary(world.begin_native_logic_tick(
         LOGIC_FRAME_TIMESTEP,
@@ -54,9 +54,9 @@ fn actual_source_clear_suspends_before_callbacks_and_advances_reset_frame_once()
                 &mut world,
                 vec![GameMessage::new(GameMessageType::ClearGameData)],
             );
-            assert_eq!(world.frame, 37, "score must observe outgoing frame37");
+            assert_eq!(world.timing.frame, 37, "score must observe outgoing frame37");
             assert!(
-                !world.host_logic_step_active,
+                !world.work.host_logic_step_active,
                 "Engine reset has no active world loan"
             );
             assert!(matches!(
@@ -74,14 +74,14 @@ fn actual_source_clear_suspends_before_callbacks_and_advances_reset_frame_once()
                 |_| None,
                 |receiving| {
                     callbacks += 1;
-                    assert_eq!(receiving.frame, 1, "source tail runs against cleared world");
+                    assert_eq!(receiving.timing.frame, 1, "source tail runs against cleared world");
                     assert!(receiving.objects.registered_is_empty());
                 },
             );
             assert!(matches!(result, NativeTickProgress::Complete(_)));
             assert_eq!(callbacks, 1);
-            assert_eq!(world.frame, 1, "never increment stale outgoing frame37");
-            assert_eq!(world.simulation_clock.carried_seconds(), 0.);
+            assert_eq!(world.timing.frame, 1, "never increment stale outgoing frame37");
+            assert_eq!(world.timing.simulation_clock.carried_seconds(), 0.);
             assert_eq!(world.get_total_play_time(), LOGIC_FRAME_TIMESTEP);
         },
     );
@@ -116,7 +116,7 @@ fn actual_source_tail_retains_newgame_payload_and_prevents_reset_frame_increment
                 |_| None,
                 |_| panic!("NEW_GAME must still be dispatched before object callbacks"),
             ));
-            assert_eq!(world.frame, 0);
+            assert_eq!(world.timing.frame, 0);
             let NativeCommandAction::PrepareNewGame(message) = pending.take_action() else {
                 panic!("ordered NewGame tail lost during reset")
             };
@@ -137,11 +137,11 @@ fn actual_source_tail_retains_newgame_payload_and_prevents_reset_frame_increment
                 NativeTickProgress::Complete(_)
             ));
             assert_eq!(callbacks, 1);
-            assert_eq!(world.frame, 0, "C++ !m_startNewGame guards final increment");
+            assert_eq!(world.timing.frame, 0, "C++ !m_startNewGame guards final increment");
             assert_eq!(world.get_total_play_time(), 0.);
             assert!(
                 world
-                    .replay_pending
+                    .timing.replay_pending
                     .take_lifecycle_messages_owned()
                     .is_empty()
             );
@@ -174,7 +174,7 @@ fn later_source_clear_cancels_prepared_start_guard_without_dropping_tail() {
                 |_| None,
                 |_| panic!("remaining clear not yet dispatched"),
             ));
-            assert_eq!(world.frame, 37);
+            assert_eq!(world.timing.frame, 37);
             assert!(matches!(
                 pending.take_action(),
                 NativeCommandAction::ClearGameData
@@ -193,7 +193,7 @@ fn later_source_clear_cancels_prepared_start_guard_without_dropping_tail() {
                 NativeTickProgress::Complete(_)
             ));
             assert_eq!(
-                world.frame, 1,
+                world.timing.frame, 1,
                 "later actual reset cancels earlier prepared-start guard"
             );
         },
@@ -220,12 +220,12 @@ fn source_prepare_updates_receiving_interpreter_and_rank_grants_only_humans() {
                 foreign.script_interpreter().unwrap().frame().difficulty,
                 generals_game_domain::AIDifficulty::Easy
             );
-            receiving.players.clear();
-            receiving.players.insert(
+            receiving.roster.players.clear();
+            receiving.roster.players.insert(
                 0,
                 crate::game_logic::Player::new(0, crate::game_logic::Team::USA, "Human", true),
             );
-            receiving.players.insert(
+            receiving.roster.players.insert(
                 1,
                 crate::game_logic::Player::new(
                     1,
@@ -237,12 +237,12 @@ fn source_prepare_updates_receiving_interpreter_and_rank_grants_only_humans() {
             receiving.admit_native_initial_rank_points(37);
             // Player.cpp:2439 addSkillPoints REAL_TO_INT_CEIL(modifier * 37):
             // the retail fast_float_ceil lands one above an integral product.
-            assert_eq!(receiving.players[&0].skill_points, 38);
-            assert_eq!(receiving.players[&1].skill_points, 0);
+            assert_eq!(receiving.roster.players[&0].skill_points, 38);
+            assert_eq!(receiving.roster.players[&1].skill_points, 0);
             receiving.prepare_native_command_mode(GameMode::Shell);
             receiving.admit_native_initial_rank_points(71);
             assert_eq!(
-                receiving.players[&0].skill_points, 38,
+                receiving.roster.players[&0].skill_points, 38,
                 "Shell has no SP starting-rank grant"
             );
         },
@@ -257,7 +257,7 @@ fn source_cursor_rejects_a_foreign_receiving_world_before_mutating_it() {
         || {
             let (_directory, mut source) = fixture();
             let mut foreign = GameLogic::new();
-            foreign.frame = 19;
+            foreign.timing.frame = 19;
             let mut pending = begin(
                 &mut source,
                 vec![GameMessage::new(GameMessageType::ClearGameData)],
@@ -278,8 +278,8 @@ fn source_cursor_rejects_a_foreign_receiving_world_before_mutating_it() {
                 );
             }));
             assert!(rejected.is_err());
-            assert_eq!(foreign.frame, 19);
-            assert_eq!(source.frame, 37);
+            assert_eq!(foreign.timing.frame, 19);
+            assert_eq!(source.timing.frame, 37);
         },
     );
 }
@@ -308,7 +308,7 @@ fn budget_receipt(
     if !late {
         if let Some(message) = message.take() {
             world
-                .replay_pending
+                .timing.replay_pending
                 .receive_client_messages(vec![message]);
         }
     }
@@ -329,13 +329,13 @@ fn budget_receipt(
             None
         };
         let mut after = |receiving: &mut GameLogic| {
-            after_frames.push((receiving.frame, receiving.get_total_play_time().to_bits()));
+            after_frames.push((receiving.timing.frame, receiving.get_total_play_time().to_bits()));
             if freeze_after_first {
                 receiving.set_script_time_frozen_for_test(true);
             }
             if let Some(message) = message.take() {
                 receiving
-                    .replay_pending
+                    .timing.replay_pending
                     .receive_client_messages(vec![message]);
             }
         };
@@ -370,9 +370,9 @@ fn budget_receipt(
     }
     let diagnostics = world.fixed_step_diagnostics();
     BudgetReceipt {
-        frame: world.frame,
+        frame: world.timing.frame,
         sim_time_bits: world.get_total_play_time().to_bits(),
-        carry_bits: world.simulation_clock.carried_seconds().to_bits(),
+        carry_bits: world.timing.simulation_clock.carried_seconds().to_bits(),
         advanced: diagnostics.steps_run,
         frozen: diagnostics.frozen_steps,
         budget_hit: diagnostics.budget_hit,
@@ -453,7 +453,7 @@ fn repeated_source_newgame_replaces_preparation_and_retains_first_stage_frame_gu
         "repeated_source_newgame_replaces_preparation_and_retains_first_stage_frame_guard",
         || {
             let (_directory, mut world) = fixture();
-            let source_frame = world.frame;
+            let source_frame = world.timing.frame;
             let mut first = begin(
                 &mut world,
                 vec![
@@ -489,14 +489,14 @@ fn repeated_source_newgame_replaces_preparation_and_retains_first_stage_frame_gu
                     NativeCommandCompletion::NewGamePrepared { prepared: true },
                     |receiving| {
                         callbacks += 1;
-                        assert_eq!(receiving.frame, source_frame);
+                        assert_eq!(receiving.timing.frame, source_frame);
                     }
                 ),
                 NativeTickProgress::Complete(_)
             ));
             assert_eq!(callbacks, 1);
             assert_eq!(
-                world.frame, source_frame,
+                world.timing.frame, source_frame,
                 "prepareNewGame resets start flag before EACH startNewGame first stage; do not synchronously load on second message"
             );
             assert_eq!(
@@ -557,7 +557,7 @@ fn repeated_source_newgame_then_clear_cancels_guard_only_after_actual_reset() {
                 NativeTickProgress::Complete(_)
             ));
             assert_eq!(
-                world.frame, 1,
+                world.timing.frame, 1,
                 "actual later reset cancels both prepared guards"
             );
             assert_eq!(world.game_mode(), GameMode::None);
@@ -592,7 +592,7 @@ fn queued_selection_and_control_group_messages_execute_in_admission_order() {
                     .set_health(100.0)
                     .add_kind_of(KindOf::Infantry)
                     .add_kind_of(KindOf::Selectable);
-                world.templates.insert(template.name.clone(), template);
+                world.definitions.templates.insert(template.name.clone(), template);
                 world.add_player(Player::new(0, Team::USA, "OrderedSelection", true));
                 let clicked = world
                     .create_object_for_player("OrderedSelectionProbe", 0, glam::Vec3::new(0.0, 0.0, 0.0))

@@ -20,13 +20,13 @@ fn world(sheds: usize, men: usize) -> GameLogic {
     for i in 0..sheds { world.create_object_for_player("Shed", BEATEN, Vec3::new(60. * i as f32, 0., 900.)).unwrap(); }
     for i in 0..men { world.create_object_for_player("Rifle", BEATEN, Vec3::new(20. * i as f32, 0., 800.)).unwrap(); }
     world.set_match_extras(MatchExtras { reveal_last_bases: true, air_drops: false });
-    world.frame = GRACE;
+    world.timing.frame = GRACE;
     world
 }
 
 fn open(world: &mut GameLogic) -> Vec<u32> {
     world.update_last_bases();
-    world.field_operations.last_bases.cornered().map(|(id, _)| id).collect()
+    world.logistics.field_operations.last_bases.cornered().map(|(id, _)| id).collect()
 }
 
 #[test]
@@ -35,12 +35,12 @@ fn four_sheds_and_no_army_are_laid_open() {
     assert_eq!(open(&mut w), [BEATEN]);
     let range = |w: &GameLogic, owner| {
         w.host_objects().registered_values().filter(|o| o.owner_player_id == Some(owner))
-            .map(|o| w.field_operations.last_bases.reveals(o)).fold(0f32, f32::max)
+            .map(|o| w.logistics.field_operations.last_bases.reveals(o)).fold(0f32, f32::max)
     };
     assert!(range(&w, BEATEN) > 50.);
     assert_eq!(range(&w, VIEWER), 0.);
-    let rifle = w.host_objects().registered_values().find(|o| o.template_name == "Rifle").unwrap();
-    assert_eq!(w.field_operations.last_bases.reveals(rifle), 0., "his men still have their fog");
+    let rifle = w.host_objects().registered_values().find(|o| o.identity.template_name == "Rifle").unwrap();
+    assert_eq!(w.logistics.field_operations.last_bases.reveals(rifle), 0., "his men still have their fog");
 }
 
 #[test]
@@ -48,7 +48,7 @@ fn a_small_base_with_an_army_or_an_early_one_keeps_its_fog() {
     assert!(open(&mut world(4, 6)).is_empty(), "he can still win");
     assert!(open(&mut world(5, 0)).is_empty());
     let mut early = world(1, 0);
-    early.frame = GRACE - REVIEW;
+    early.timing.frame = GRACE - REVIEW;
     assert!(open(&mut early).is_empty(), "everybody starts small");
 }
 
@@ -74,6 +74,6 @@ fn one_more_shed_is_not_enough_but_a_real_base_is() {
 fn without_any_building_the_stragglers_show() {
     let mut w = world(0, 3);
     assert_eq!(open(&mut w), [BEATEN]);
-    let rifle = w.host_objects().registered_values().find(|o| o.template_name == "Rifle").unwrap();
-    assert!(w.field_operations.last_bases.reveals(rifle) > 0.);
+    let rifle = w.host_objects().registered_values().find(|o| o.identity.template_name == "Rifle").unwrap();
+    assert!(w.logistics.field_operations.last_bases.reveals(rifle) > 0.);
 }

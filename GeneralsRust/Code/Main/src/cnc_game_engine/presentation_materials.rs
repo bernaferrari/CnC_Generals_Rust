@@ -34,7 +34,7 @@ pub(super) fn capture_from_logic(
     // map steps logic between renders); an entry whose owner has since been
     // destroyed has no Drawable to receive materials and is skipped.
     frame
-        .direct_host_drawables
+        .poses.direct_host_drawables
         .iter()
         .filter(|direct| direct.resident)
         .filter_map(|direct| {
@@ -52,7 +52,7 @@ pub(super) fn capture_from_logic(
                         frozen.id.0
                     )
                 })?;
-            let look = match object.appearance.camo_stealth_look {
+            let look = match object.display.appearance.camo_stealth_look {
                 1 => StealthLook::VisibleFriendly,
                 2 => StealthLook::DisguisedEnemy,
                 3 => StealthLook::VisibleDetected,
@@ -63,13 +63,13 @@ pub(super) fn capture_from_logic(
             Ok(PreResolvedMaterialObservation {
                 object_id: frozen.id.0,
                 effectively_dead,
-                frenzy: object.appearance.drawable_tint_status & 0x10 != 0,
+                frenzy: object.display.appearance.drawable_tint_status & 0x10 != 0,
                 look,
                 is_disguised: object.status.disguised
-                    || object.disguise.shown_template.is_some()
-                    || object.disguise.pending_template.is_some(),
+                    || object.sensors.disguise.shown_template.is_some()
+                    || object.sensors.disguise.pending_template.is_some(),
                 is_mine: object.is_kind_of(crate::game_logic::KindOf::Mine),
-                friendly_opacity: object.appearance.camo_friendly_opacity,
+                friendly_opacity: object.display.appearance.camo_friendly_opacity,
                 pending_opacity: object.pending_second_material_pass(),
             })
         })

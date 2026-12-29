@@ -37,17 +37,17 @@ impl GameLogic {
         }
         end_hunt_on_player_parent_order(unit);
         unit.set_force_attack(true);
-        unit.target = None;
+        unit.targeting.target = None;
 
         unit.leftover_choose_best_reset_primary_for_ground();
         unit.set_target_location(
             Some(location),
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         unit.set_ai_state(
             AIState::AttackingGround,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         let _ = unit;
@@ -83,13 +83,13 @@ impl GameLogic {
                 unit.clear_persistent_attack_order();
                 unit.unit_ai_runtime.cancel_tighten_path_check();
                 end_hunt_on_player_parent_order(unit);
-                unit.blocking.ignored_obstacle_id = None;
-                unit.navigation.pending_move = Some(clipped);
+                unit.motion.blocking.ignored_obstacle_id = None;
+                unit.motion.navigation.pending_move = Some(clipped);
                 unit.movement.target_position = None;
                 unit.movement.clear_path();
                 unit.set_ai_state(
                     AIState::Moving,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
@@ -105,10 +105,10 @@ impl GameLogic {
             unit.clear_persistent_attack_order();
             unit.unit_ai_runtime.cancel_tighten_path_check();
             end_hunt_on_player_parent_order(unit);
-            unit.blocking.ignored_obstacle_id = None;
+            unit.motion.blocking.ignored_obstacle_id = None;
             unit.set_ai_state(
                 AIState::Moving,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             self.clear_unit_hunt_scan(id);
@@ -135,7 +135,7 @@ impl GameLogic {
         ) {
             return Ok(true);
         }
-        let ignore = self.objects.get(&id).and_then(|dozer| dozer.target).filter(|tid| {
+        let ignore = self.objects.get(&id).and_then(|dozer| dozer.targeting.target).filter(|tid| {
             self.objects.get(tid).is_some_and(|site| site.status.under_construction)
         });
         let dock = if let Some(tid) = ignore {
@@ -153,7 +153,7 @@ impl GameLogic {
         if !assigned {
             if let Some(unit) = self.objects.get_mut(&id) {
                 if unit.is_alive() && !unit.can_move() {
-                    unit.navigation.pending_move = Some(dock);
+                    unit.motion.navigation.pending_move = Some(dock);
                     unit.movement.target_position = None;
                     unit.movement.clear_path();
                 }
@@ -224,12 +224,12 @@ impl GameLogic {
         if cannot_path_yet {
             if let Some(unit) = self.objects.get_mut(&id) {
                 unit.set_adjust_destinations(false);
-                unit.navigation.is_approach_path = true;
-                unit.navigation.is_final_goal = true;
+                unit.motion.navigation.is_approach_path = true;
+                unit.motion.navigation.is_final_goal = true;
                 Self::accept_tighten_order(
                     unit,
                     destination,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
                 unit.unit_ai_runtime.begin_tighten_path_check();
@@ -250,7 +250,7 @@ impl GameLogic {
             Self::accept_tighten_order(
                 unit,
                 destination,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             unit.unit_ai_runtime.begin_tighten_path_check();
@@ -271,7 +271,7 @@ impl GameLogic {
         unit.set_guard_target(None, frame, audio);
         unit.end_guard_retaliate(audio);
         if !unit.can_move() {
-            unit.navigation.pending_move = Some(destination);
+            unit.motion.navigation.pending_move = Some(destination);
             unit.movement.target_position = None;
             unit.movement.clear_path();
         }
@@ -349,24 +349,24 @@ impl GameLogic {
                 unit.set_guard_position_data(None);
                 unit.set_guard_target(
                     Some(tid),
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             } else if let Some(pos) = position {
                 unit.set_guard_target(
                     None,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
                 unit.set_guard_position(
                     Some(pos),
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
             unit.set_ai_state(
                 ai_state.clone(),
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
         } else {
@@ -377,7 +377,7 @@ impl GameLogic {
             if let Some(pos) = position {
                 if self.path_approach_with_state(id, pos, AIState::GuardingArea) {
                     if let Some(unit) = self.objects.get_mut(&id) {
-                        unit.blocking.ignored_obstacle_id = None;
+                        unit.motion.blocking.ignored_obstacle_id = None;
                     }
                 }
             } else if let Some(tid) = target {
@@ -391,7 +391,7 @@ impl GameLogic {
                     self.adjust_guard_goal(id, &mut tpos);
                     if self.path_approach_with_state(id, tpos, AIState::GuardingObject) {
                         if let Some(unit) = self.objects.get_mut(&id) {
-                            unit.blocking.ignored_obstacle_id = None;
+                            unit.motion.blocking.ignored_obstacle_id = None;
                         }
                     }
                 }
@@ -424,7 +424,7 @@ impl GameLogic {
         self.stamp_player_command_source(id);
         let Some((range, contact, source_off_map)) =
             self.host_object(id).map(|source| {
-                let range = source.selected_weapon_slot().map_or(0.0, |slot| {
+                let range = source.armament.selected_slot().map_or(0.0, |slot| {
                     source.selected_native_weapon_rule(slot).map_or_else(
                         || {
                             source
@@ -434,10 +434,10 @@ impl GameLogic {
                         |weapon| weapon.continue_attack_range.max(0.0),
                     )
                 });
-                let contact = source.selected_weapon_slot().is_some_and(|slot| {
+                let contact = source.armament.selected_slot().is_some_and(|slot| {
                     source.selected_native_weapon_rule(slot).map_or_else(
                         || {
-                            source.weapon_slot(slot).is_some_and(|weapon| {
+                            source.armament.slot(slot).is_some_and(|weapon| {
                                 crate::game_logic::weapon_bootstrap::is_contact_weapon_range(
                                     weapon.range,
                                 )
@@ -541,18 +541,18 @@ impl GameLogic {
             return false;
         }
         end_hunt_on_player_parent_order(unit);
-        unit.target = None;
+        unit.targeting.target = None;
 
         unit.set_force_attack(forced);
         unit.leftover_choose_best_reset_primary_for_ground();
         unit.set_target_location(
             Some(location),
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         unit.set_ai_state(
             AIState::AttackingGround,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         if unit.ai_state() == AIState::AttackingGround {
@@ -624,12 +624,12 @@ impl GameLogic {
             unit.set_force_attack(false);
             unit.set_guard_position(
                 None,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             unit.set_guard_target(
                 None,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             unit.end_guard_retaliate(&mut crate::game_logic::ObjectAudio::queue(
@@ -640,7 +640,7 @@ impl GameLogic {
             unit.set_hunting(true);
             unit.set_ai_state(
                 AIState::Patrolling,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             unit.mark_jet_command_for_reload_interrupt(true);
@@ -672,7 +672,7 @@ impl GameLogic {
         unit.begin_cheer(
             cheer_secs,
             cheer_bit,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         true
@@ -702,14 +702,14 @@ impl GameLogic {
         id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let mut deployed_direction = false;
         let mut aligning = false;
         let changed = {
             let Some(unit) = self.objects.get_mut(&id) else {
                 return Ok(false);
             };
-            if !unit.is_alive() || unit.get_template().deploy_style_metadata.is_none() {
+            if !unit.is_alive() || unit.get_template().ai.deploy_style_metadata.is_none() {
                 return Ok(false);
             }
             if unit.squad.deploy_style.is_none() {
@@ -727,14 +727,14 @@ impl GameLogic {
                 )
             );
             let has_turret =
-                unit.turret_ai.turret_enabled || unit.turret_ai.turret_turn_rate_rad > 0.0;
+                unit.turrets.turret_ai.turret_enabled || unit.turrets.turret_ai.turret_turn_rate_rad > 0.0;
             let turret_natural =
                 crate::game_logic::host_deploy_style::host_turret_is_in_natural_position(
                     unit.status.under_construction,
-                    unit.turret_ai.turret_angle_deg,
-                    unit.turret_ai.turret_pitch_deg,
-                    unit.turret_ai.turret_natural_angle_deg,
-                    unit.turret_ai.turret_natural_pitch_deg,
+                    unit.turrets.turret_ai.turret_angle_deg,
+                    unit.turrets.turret_ai.turret_pitch_deg,
+                    unit.turrets.turret_ai.turret_natural_angle_deg,
+                    unit.turrets.turret_ai.turret_natural_pitch_deg,
                 );
             let transitioned = {
                 let Some(style) = unit.squad.deploy_style.as_mut() else {
@@ -777,13 +777,13 @@ impl GameLogic {
                     .as_ref()
                     .is_some_and(|ds| ds.is_aligning_turrets());
                 if aligning {
-                    unit.turret_ai.turret_substate =
+                    unit.turrets.turret_ai.turret_substate =
                         crate::game_logic::object::TurretSubState::Recenter;
-                    unit.turret_ai.turret_idle_recentering = true;
-                    unit.turret_ai.turret_target_id = None;
-                    unit.turret_runtime.target_pos = None;
-                    unit.turret_runtime.victim_team = None;
-                    unit.turret_ai.turret_holding = false;
+                    unit.turrets.turret_ai.turret_idle_recentering = true;
+                    unit.turrets.turret_ai.turret_target_id = None;
+                    unit.turrets.turret_runtime.target_pos = None;
+                    unit.turrets.turret_runtime.victim_team = None;
+                    unit.turrets.turret_ai.turret_holding = false;
                 } else {
                     // C++ setMyState(UNDEPLOY) clears OBJECT_STATUS_DEPLOYED
                     // before the pack timer elapses.
@@ -801,7 +801,7 @@ impl GameLogic {
             }
         }
         if deployed_direction {
-            self.behavior_modules.deploy_style_reg.record_deploy();
+            self.behavior.behavior_modules.deploy_style_reg.record_deploy();
             self.queue_resolved_per_unit_sound(
                 id,
                 crate::game_logic::host_deploy_style::DEPLOY_STYLE_DEPLOY_AUDIO,
@@ -813,7 +813,7 @@ impl GameLogic {
         } else if aligning {
             // Recenter first; Undeploy audio plays when packing actually starts.
         } else {
-            self.behavior_modules.deploy_style_reg.record_undeploy();
+            self.behavior.behavior_modules.deploy_style_reg.record_undeploy();
             self.queue_resolved_per_unit_sound(
                 id,
                 crate::game_logic::host_deploy_style::DEPLOY_STYLE_UNDEPLOY_AUDIO,
@@ -855,7 +855,7 @@ impl GameLogic {
             Some(target_id),
             &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ScriptPresentationEffects::default()
                 .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
         );
@@ -877,21 +877,21 @@ impl GameLogic {
             return dest;
         }
         let from = obj.get_position();
-        let surfaces = if obj.locomotor.locomotor_surfaces != 0 {
-            obj.locomotor.locomotor_surfaces
+        let surfaces = if obj.motion.locomotor.locomotor_surfaces != 0 {
+            obj.motion.locomotor.locomotor_surfaces
         } else {
             generals_sim::pathfinding::SURFACE_GROUND
         };
-        let is_crusher = obj.collision.crusher_level > 0;
+        let is_crusher = obj.motion.collision.crusher_level > 0;
         let seeker = obj.owner_player_id.or(Some(obj.team as u32));
-        let crusher_level = obj.collision.crusher_level;
+        let crusher_level = obj.motion.collision.crusher_level;
         let (adjusted, layer) = {
-            let ground_owner = self.world_services.terrain();
+            let ground_owner = self.services.world_services.terrain();
             let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                self.map_load.map_loaded,
-                self.terrain.as_ref(),
+                self.scenario.map_load.map_loaded,
+                self.battle.terrain.as_ref(),
                 &self.pathfinding_system.grid,
             );
             self.pathfinding_system.adjust_group_destination(
@@ -905,10 +905,10 @@ impl GameLogic {
                 id.0,
                 self.objects
                     .read()
-                    .with_players(&self.players)
+                    .with_players(&self.roster.players)
                     .with_team_factory(&self.team_factory),
                 &ground_source,
-                self.motion_rules,
+                self.rules.motion_rules,
             )
         };
         self.register_path_goal_on_layer(id, adjusted, layer as u8);
@@ -943,11 +943,11 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&id) {
             unit.clear_persistent_attack_order();
             unit.unit_ai_runtime.cancel_tighten_path_check();
-            unit.blocking.ignored_obstacle_id = None;
+            unit.motion.blocking.ignored_obstacle_id = None;
             // C++ setFormationID(NO_FORMATION) on free individual move when goal is not
             // the stamped formation offset destination.
-            if unit.navigation.formation_id != 0 {
-                let off = unit.navigation.formation_offset;
+            if unit.motion.navigation.formation_id != 0 {
+                let off = unit.motion.navigation.formation_offset;
                 let expected = glam::Vec3::new(
                     click_destination.x + off.x,
                     click_destination.y,
@@ -959,7 +959,7 @@ impl GameLogic {
             }
             unit.set_ai_state(
                 AIState::Moving,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
         }

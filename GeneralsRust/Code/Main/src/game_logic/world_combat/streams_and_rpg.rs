@@ -18,18 +18,18 @@ impl GameLogic {
             minigunner_coast_until_after_shot, minigunner_ground_weapon, minigunner_on_shot_fired,
         };
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let Some(obj) = self.objects.get_mut(&attacker_id) else {
             return;
         };
-        let prev_level = GattlingFireLevel::from_u8(obj.discharge.continuous_fire_level);
-        let prev_consec = obj.firing.consecutive_shots_at_target;
-        let prev_victim = obj.firing.consecutive_shot_target.map(|id| id.0);
+        let prev_level = GattlingFireLevel::from_u8(obj.armament.discharge.continuous_fire_level);
+        let prev_consec = obj.armament.firing.consecutive_shots_at_target;
+        let prev_victim = obj.armament.firing.consecutive_shot_target.map(|id| id.0);
         let new_victim = target_id.map(|id| id.0);
-        let coast_until = obj.discharge.continuous_fire_coast_until_frame;
-        let in_horde = obj.bonuses.horde;
-        let nationalism = obj.bonuses.nationalism;
-        let chain = has_chain_guns_upgrade(&obj.upgrades.applied_upgrades);
+        let coast_until = obj.armament.discharge.continuous_fire_coast_until_frame;
+        let in_horde = obj.armament.bonuses.horde;
+        let nationalism = obj.armament.bonuses.nationalism;
+        let chain = has_chain_guns_upgrade(&obj.armament.upgrades.applied_upgrades);
 
         let (new_level, consecutive, entered_fast) = minigunner_on_shot_fired(
             prev_level,
@@ -40,21 +40,21 @@ impl GameLogic {
             coast_until,
         );
 
-        obj.discharge.continuous_fire_level = new_level.as_u8();
-        obj.firing.consecutive_shots_at_target = consecutive;
+        obj.armament.discharge.continuous_fire_level = new_level.as_u8();
+        obj.armament.firing.consecutive_shots_at_target = consecutive;
         // C++ coolDown resets the victim together with the count
         // (FiringTracker.cpp:319-321); consecutive == 0 marks that reset.
-        obj.firing.consecutive_shot_target = if consecutive == 0 { None } else { target_id };
+        obj.armament.firing.consecutive_shot_target = if consecutive == 0 { None } else { target_id };
         // C++ m_frameToStartCooldown = getPossibleNextShotFrame() + coast
         // (FiringTracker.cpp:106-110): the next-shot frame was stamped with
         // the FIRED shot's (pre-promotion) delay (Weapon.cpp:2645-2647;
         // speedUp runs after firing), so the deadline uses prev_level.
-        obj.discharge.continuous_fire_coast_until_frame =
+        obj.armament.discharge.continuous_fire_coast_until_frame =
             minigunner_coast_until_after_shot(frame, prev_level, in_horde, nationalism);
 
         // Morale bonuses are applied by the receiving weapon bonus set.
         if obj.selected_native_weapon_rule(0).is_none() {
-            if let Some(w) = obj.weapon.as_mut() {
+            if let Some(w) = obj.armament.weapon.as_mut() {
                 let refreshed = minigunner_ground_weapon(new_level, chain, false, false);
                 w.damage = refreshed.damage;
                 w.range = refreshed.range;
@@ -64,7 +64,7 @@ impl GameLogic {
             }
         }
         if obj.selected_native_weapon_rule(1).is_none() {
-            if let Some(w) = obj.secondary_weapon.as_mut() {
+            if let Some(w) = obj.armament.secondary_weapon.as_deref_mut() {
                 let refreshed = minigunner_air_weapon(new_level, chain, false, false);
                 w.damage = refreshed.damage;
                 w.range = refreshed.range;
@@ -104,13 +104,13 @@ impl GameLogic {
         {
             return;
         }
-        let ap = has_ap_rockets_upgrade(&obj.upgrades.applied_upgrades);
-        let last_fire = obj.weapon.as_ref().map(|w| w.last_fire_time).unwrap_or(0.0);
+        let ap = has_ap_rockets_upgrade(&obj.armament.upgrades.applied_upgrades);
+        let last_fire = obj.armament.weapon.as_ref().map(|w| w.last_fire_time).unwrap_or(0.0);
         let mut w = rpg_trooper_weapon(ap);
         w.last_fire_time = last_fire;
         // C++ AP Rockets changes this weapon through WeaponBonusUpgrade, which
         // retains the concrete Weapon and its barrel cursor.
-        obj.weapon = Some(w);
+        obj.armament.weapon = Some(w);
     }
 
     /// Apply AP Rockets residual tag to an RPG Trooper (damage × 1.25).
@@ -127,7 +127,7 @@ impl GameLogic {
         {
             return false;
         }
-        obj.upgrades.applied_upgrades
+        obj.armament.upgrades.applied_upgrades
             .insert(UPGRADE_GLA_AP_ROCKETS.to_string());
         self.refresh_rpg_trooper_weapon(object_id);
         true

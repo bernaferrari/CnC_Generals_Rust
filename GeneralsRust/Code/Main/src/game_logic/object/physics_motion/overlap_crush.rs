@@ -94,7 +94,7 @@ impl Object {
             OverlapCrushResume::AfterInitialContact => {}
         }
         // Every value below is read AFTER the zero-amount callback completes.
-        if other.front_crushed && other.back_crushed {
+        if other.active_body_ledger.front_crushed && other.active_body_ledger.back_crushed {
             return OverlapCrushStep::Complete(true);
         }
         let us = self.get_position();
@@ -106,15 +106,15 @@ impl Object {
         let major = if geom.authored {
             geom.major_radius
         } else {
-            other.selection_radius.max(1.0)
+            other.display.selection_radius.max(1.0)
         };
         let offset = major / 2.0;
         let crushee_facing = other.unit_direction_xz();
         let target = {
             use crate::game_logic::host_partition_collision_physics_residual::select_crush_target_by_perp;
             select_crush_target_by_perp(
-                other.front_crushed,
-                other.back_crushed,
+                other.active_body_ledger.front_crushed,
+                other.active_body_ledger.back_crushed,
                 (us.x, us.z),
                 (them.x, them.z),
                 (dx_f, dz_f),
@@ -168,7 +168,7 @@ impl Object {
             return;
         }
         self.fire_crush_die_from_crusher(Some(crusher_xz));
-        if let Some(declarations) = self.thing().template.native_die_declarations.as_ref() {
+        if let Some(declarations) = self.thing().template.modules.native_die_declarations.as_ref() {
             let slots: Vec<_> = declarations
                 .iter()
                 .filter(|declaration| {
@@ -179,7 +179,7 @@ impl Object {
                 })
                 .map(|declaration| declaration.source_index)
                 .collect();
-            self.native_die_runtime.completed.extend(slots);
+            self.life.native_die_runtime.completed.extend(slots);
         }
     }
 }
@@ -195,12 +195,12 @@ mod tests {
             ObjectId(98101),
             Team::USA,
         );
-        crusher.collision.crusher_level = 2;
+        crusher.motion.collision.crusher_level = 2;
         crusher.movement.velocity = glam::Vec3::new(5.0, 0.0, 0.0);
         crusher.set_position(glam::Vec3::new(15.0, 0.0, 0.2));
         let mut template = ThingTemplate::new("ReceiptVictim");
         template.add_kind_of(KindOf::Vehicle);
-        template.geometry_info = crate::game_logic::HostGeometryInfo {
+        template.geometry.geometry_info = crate::game_logic::HostGeometryInfo {
             geom_type: crate::game_logic::HostGeometryType::Box,
             is_small: true,
             height: 8.0,
@@ -208,7 +208,7 @@ mod tests {
             minor_radius: 4.0,
             authored: true,
         };
-        template.native_die_declarations = Some(
+        template.modules.native_die_declarations = Some(
             crate::game_logic::native_die_definition::bind(&[
                 crate::assets::ini_parser::BehaviorModuleDefinition {
                     class_name: "CrushDie".into(),
@@ -219,15 +219,15 @@ mod tests {
             .into_boxed_slice(),
         );
         let mut victim = Object::new(template, ObjectId(98102), Team::Neutral);
-        victim.collision.crushable_level = 1;
-        victim.selection_radius = 10.0;
+        victim.motion.collision.crushable_level = 1;
+        victim.display.selection_radius = 10.0;
         victim.set_position(glam::Vec3::new(10.0, 0.0, 0.0));
         victim.set_indestructible(true);
         victim.status.death_type = crate::game_logic::host_usa_pilot::HostDeathType::Crushed;
         let mut events = crate::game_logic::HostHealthEvents::default();
         assert!(crusher.check_for_overlap_collision(0, &mut victim, false, &mut events));
-        assert!(victim.health.current > 0.0);
-        assert!(!victim.front_crushed && !victim.back_crushed);
-        assert!(victim.native_die_runtime.completed.is_empty());
+        assert!(victim.active_body_ledger.health.current > 0.0);
+        assert!(!victim.active_body_ledger.front_crushed && !victim.active_body_ledger.back_crushed);
+        assert!(victim.life.native_die_runtime.completed.is_empty());
     }
 }

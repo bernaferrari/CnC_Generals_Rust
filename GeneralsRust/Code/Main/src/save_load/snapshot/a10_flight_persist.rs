@@ -25,7 +25,7 @@ pub(super) struct Decoded {
 }
 
 pub(super) fn capture(world: &GameLogic) -> SaveLoadResult<A10FlightSnapshot> {
-    let registry = &world.deliveries.a10_strike;
+    let registry = &world.special_ops.deliveries.a10_strike;
     if registry.deliveries.values().any(|row| !row.launch_complete) {
         return Err(corrupted(
             "cannot snapshot during A10 delivery launch callbacks",
@@ -36,7 +36,7 @@ pub(super) fn capture(world: &GameLogic) -> SaveLoadResult<A10FlightSnapshot> {
             world
                 .objects
                 .get(&actor)
-                .map(|object| &object.visual_draw_identity_token)
+                .map(|object| &object.display.visual_draw_identity_token)
         }),
         lighting: world.capture_lighting_continuation().to_exact_bits(),
     };
@@ -90,7 +90,7 @@ pub(super) fn decode_and_validate(
         .filter(|strike| {
             strike.kind == HostSuperweaponKind::A10Strike
                 && strike.phase == HostStrikePhase::Queued
-                && strike.live_a10_delivery
+                && strike.delivery.is_a10()
         })
         .collect();
     let Some(payload) = snapshot.a10_flight.as_ref() else {
@@ -383,15 +383,15 @@ mod tests {
     fn completed_delivery_and_lighting_round_trip_through_typed_snapshot() {
         let mut source = GameLogic::new();
         let id = source
-            .deliveries.a10_strike
+            .special_ops.deliveries.a10_strike
             .begin_delivery(
                 ObjectId(999),
                 crate::game_logic::special_power_strikes::A10StrikeScienceTier::Level2,
                 None,
             )
             .unwrap();
-        source.deliveries.a10_strike.finish_delivery_launch(id);
-        source.deliveries.a10_strike.complete_delivery_if_final(id);
+        source.special_ops.deliveries.a10_strike.finish_delivery_launch(id);
+        source.special_ops.deliveries.a10_strike.complete_delivery_if_final(id);
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.a10_flight = Some(capture(&source).unwrap());
         let bytes = generals_save::codec::encode(&snapshot).unwrap();
@@ -416,7 +416,7 @@ mod tests {
             payload.delivery.live_transport_bindings.insert(ObjectId(44));
         });
         assert!(builder.restore_from_snapshot(&snapshot, &mut receiver).is_err());
-        assert!(receiver.deliveries.a10_strike.transport_bindings.is_empty());
+        assert!(receiver.special_ops.deliveries.a10_strike.transport_bindings.is_empty());
         assert!(receiver.objects.registered_is_empty());
     }
 
@@ -459,13 +459,13 @@ mod tests {
             )
             .expect("queued A10 strike");
         let delivery_id = source
-            .deliveries.a10_strike
+            .special_ops.deliveries.a10_strike
             .deliveries
             .iter()
             .find_map(|(id, row)| (row.strike_id == Some(strike_id)).then_some(*id))
             .expect("queued strike has actual delivery");
         let transport_ids = source
-            .deliveries.a10_strike
+            .special_ops.deliveries.a10_strike
             .delivery_transport_ids(delivery_id);
         assert!(!transport_ids.is_empty(), "queue must birth its transport");
 
@@ -488,33 +488,33 @@ mod tests {
 
         assert_eq!(
             restored
-                .deliveries.a10_strike
+                .special_ops.deliveries.a10_strike
                 .delivery_strike_id(delivery_id),
             Some(strike_id)
         );
         assert_eq!(
             restored
-                .deliveries.a10_strike
+                .special_ops.deliveries.a10_strike
                 .delivery_transport_ids(delivery_id),
             transport_ids
         );
         assert!(
             restored
-                .special_power_strikes
+                .special_ops.special_power_strikes
                 .get(strike_id)
                 .expect("restored queued strike")
-                .live_a10_delivery
+                .delivery.is_a10()
         );
         for transport_id in transport_ids {
             assert_eq!(
                 restored
-                    .deliveries.a10_strike
+                    .special_ops.deliveries.a10_strike
                     .delivery_for_transport(transport_id),
                 Some(delivery_id)
             );
             assert!(
                 restored.objects[&transport_id]
-                    .flights.a10_strike_transport
+                    .aircraft.flights.a10_strike_transport
                     .is_some()
             );
         }
@@ -534,7 +534,7 @@ mod tests {
             )
             .unwrap();
         let before_ids: Vec<_> = receiver.objects.registered_keys().copied().collect();
-        let before_delivery_count = receiver.deliveries.a10_strike.deliveries.len();
+        let before_delivery_count = receiver.special_ops.deliveries.a10_strike.deliveries.len();
         let builder = SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&receiver).unwrap();
 
@@ -554,15 +554,15 @@ mod tests {
             before_ids
         );
         assert_eq!(
-            receiver.deliveries.a10_strike.deliveries.len(),
+            receiver.special_ops.deliveries.a10_strike.deliveries.len(),
             before_delivery_count
         );
         assert!(
             receiver
-                .special_power_strikes
+                .special_ops.special_power_strikes
                 .get(strike_id)
                 .expect("original strike remains")
-                .live_a10_delivery
+                .delivery.is_a10()
         );
     }
 
@@ -598,8 +598,8 @@ mod tests {
                     .is_err()
             );
             assert!(receiver.objects.registered_is_empty());
-            assert!(receiver.deliveries.a10_strike.deliveries.is_empty());
-            assert_eq!(receiver.special_power_strikes.strike_count(), 0);
+            assert!(receiver.special_ops.deliveries.a10_strike.deliveries.is_empty());
+            assert_eq!(receiver.special_ops.special_power_strikes.strike_count(), 0);
         }
     }
 }

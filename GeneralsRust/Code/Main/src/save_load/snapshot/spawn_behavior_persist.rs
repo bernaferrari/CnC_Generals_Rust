@@ -30,7 +30,7 @@ pub(super) fn capture(
     game_logic: &GameLogic,
     object: &Object,
 ) -> Option<Box<SpawnBehaviorSnapshot>> {
-    let child_entries = object.spawn_behavior.children();
+    let child_entries = object.life.spawn_behavior.children();
     if child_entries.is_empty() && !GameLogic::supports_spawn_behavior_child_roster(object) {
         return None;
     }
@@ -51,9 +51,9 @@ pub(super) fn capture(
         })
         .collect();
     Some(Box::new(SpawnBehaviorSnapshot {
-        runtime: object.spawn_behavior.capture_continuation(),
+        runtime: object.life.spawn_behavior.capture_continuation(),
         door_state: object
-            .spawn_behavior
+            .life.spawn_behavior
             .spawn_point_exit
             .occupants()
             .iter()
@@ -62,7 +62,7 @@ pub(super) fn capture(
                     game_logic
                         .host_object(*id)
                         .filter(|child| {
-                            *generation != 0 && child.visual_object_generation == *generation
+                            *generation != 0 && child.display.visual_object_generation == *generation
                         })
                         .map(|_| *id)
                 })
@@ -107,7 +107,7 @@ pub(super) fn preflight(
         let runtime = &roster.runtime;
         if !runtime.spawn_template_name.is_empty()
             && !receiving
-                .templates
+                .definitions.templates
                 .contains_key(&runtime.spawn_template_name)
         {
             return Err(SaveLoadError::Corrupted(format!(
@@ -242,7 +242,7 @@ pub(super) fn restore(
         // case-sensitive name (SpawnBehavior.cpp:1075-1096).
         if !runtime.spawn_template_name.is_empty()
             && !game_logic
-                .templates
+                .definitions.templates
                 .contains_key(&runtime.spawn_template_name)
         {
             return Err(SaveLoadError::Corrupted(format!(
@@ -266,13 +266,13 @@ pub(super) fn restore(
             let child = owner(id).ok_or_else(|| {
                 SaveLoadError::Corrupted(format!("SpawnPoint occupant {} is missing", id.0))
             })?;
-            if child.visual_object_generation == 0 {
+            if child.display.visual_object_generation == 0 {
                 return Err(SaveLoadError::Corrupted(format!(
                     "SpawnPoint occupant {} has no receiving admission generation",
                     id.0
                 )));
             }
-            occupants.push(Some((id, child.visual_object_generation)));
+            occupants.push(Some((id, child.display.visual_object_generation)));
         }
         let mut children = Vec::with_capacity(roster.children.len());
         let mut local_live_ids = HashSet::new();
@@ -300,7 +300,7 @@ pub(super) fn restore(
                     child_id.0
                 )));
             }
-            if child.visual_object_generation == 0 {
+            if child.display.visual_object_generation == 0 {
                 return Err(SaveLoadError::Corrupted(format!(
                     "SpawnBehavior roster child {} has no receiving admission generation",
                     child_id.0
@@ -308,7 +308,7 @@ pub(super) fn restore(
             }
             children.push((
                 child_id,
-                Some(child.visual_object_generation),
+                Some(child.display.visual_object_generation),
                 child_entry.slot,
             ));
         }
@@ -318,10 +318,10 @@ pub(super) fn restore(
     }
     for (index, children, occupants, state) in resolved {
         let candidate = &mut candidates[index].1;
-        candidate.spawn_behavior = state.into();
-        candidate.spawn_behavior.restore_children(children);
+        candidate.life.spawn_behavior = state.into();
+        candidate.life.spawn_behavior.restore_children(children);
         candidate
-            .spawn_behavior
+            .life.spawn_behavior
             .spawn_point_exit
             .restore(occupants);
     }

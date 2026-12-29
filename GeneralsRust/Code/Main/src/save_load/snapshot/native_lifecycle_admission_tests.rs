@@ -31,9 +31,9 @@ fn template(name: &str, delay: u32) -> ThingTemplate {
 fn encoded_native_modules_restore_fresh_and_in_place_without_constructor_draws() {
     let name = "SavedLifecycleOrdinary";
     let mut source = GameLogic::new();
-    source.frame = 11;
-    source.draw_effects.native_hulk_max_lifetime_override = 77;
-    source.templates.insert(name.into(), template(name, 5000));
+    source.timing.frame = 11;
+    source.view.draw_effects.native_hulk_max_lifetime_override = 77;
+    source.definitions.templates.insert(name.into(), template(name, 5000));
     admit_source(
         &mut source,
         lifecycle_source(name, 5000),
@@ -46,7 +46,7 @@ fn encoded_native_modules_restore_fresh_and_in_place_without_constructor_draws()
         .objects
         .get_mut(&id)
         .unwrap()
-        .native_lifecycle
+        .life.native_lifecycle
         .as_mut()
         .unwrap();
     runtime.states[2] = NativeLifecycleState::HeightDie {
@@ -56,7 +56,7 @@ fn encoded_native_modules_restore_fresh_and_in_place_without_constructor_draws()
         particles_destroyed: true,
     };
     let expected = runtime.clone();
-    source.frame = 40;
+    source.timing.frame = 40;
     let builder = super::super::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
     let bytes = generals_save::codec::encode(&saved).unwrap();
@@ -87,10 +87,10 @@ fn encoded_native_modules_restore_fresh_and_in_place_without_constructor_draws()
 
     for definitions_loaded in [false, true] {
         let mut receiving = GameLogic::new();
-        receiving.draw_effects.native_hulk_max_lifetime_override = 999;
+        receiving.view.draw_effects.native_hulk_max_lifetime_override = 999;
         if definitions_loaded {
             receiving
-                .templates
+                .definitions.templates
                 .insert(name.into(), template(name, 5000));
             admit_source(
                 &mut receiving,
@@ -101,35 +101,35 @@ fn encoded_native_modules_restore_fresh_and_in_place_without_constructor_draws()
             // The object record supplies the definitions for this standalone receiver.
             // Die execution requires an independently admitted immutable roster.
             let mut receiving_definition = ThingTemplate::new(name);
-            receiving_definition.native_die_declarations =
-                template(name, 5000).native_die_declarations;
+            receiving_definition.modules.native_die_declarations =
+                template(name, 5000).modules.native_die_declarations;
             receiving
-                .templates
+                .definitions.templates
                 .insert(name.into(), receiving_definition);
         }
         builder
             .restore_from_snapshot(&decoded, &mut receiving)
             .unwrap();
         assert_eq!(
-            receiving.objects[&id].native_lifecycle.as_ref(),
+            receiving.objects[&id].life.native_lifecycle.as_ref(),
             Some(&expected)
         );
         assert_eq!(
             receiving.objects[&id]
                 .thing()
                 .template
-                .native_lifecycle_definitions
+                .modules.native_lifecycle_definitions
                 .as_deref(),
             Some(expected.definitions.as_ref())
         );
-        assert_eq!(receiving.draw_effects.native_hulk_max_lifetime_override, 77);
+        assert_eq!(receiving.view.draw_effects.native_hulk_max_lifetime_override, 77);
     }
-    source.draw_effects.native_hulk_max_lifetime_override = 888;
+    source.view.draw_effects.native_hulk_max_lifetime_override = 888;
     source
         .objects
         .get_mut(&id)
         .unwrap()
-        .native_lifecycle
+        .life.native_lifecycle
         .as_mut()
         .unwrap()
         .states[0] = NativeLifecycleState::Lifetime {
@@ -140,49 +140,49 @@ fn encoded_native_modules_restore_fresh_and_in_place_without_constructor_draws()
         .restore_from_snapshot(&decoded, &mut source)
         .unwrap();
     assert_eq!(
-        source.objects[&id].native_lifecycle.as_ref(),
+        source.objects[&id].life.native_lifecycle.as_ref(),
         Some(&expected)
     );
-    assert_eq!(source.draw_effects.native_hulk_max_lifetime_override, 77);
+    assert_eq!(source.view.draw_effects.native_hulk_max_lifetime_override, 77);
 }
 
 #[test]
 fn receiving_definition_mismatch_keeps_world_and_override_unchanged() {
     let name = "SavedLifecycleMismatch";
     let mut source = GameLogic::new();
-    source.templates.insert(name.into(), template(name, 5000));
+    source.definitions.templates.insert(name.into(), template(name, 5000));
     admit_source(
         &mut source,
         lifecycle_source(name, 5000),
         "native-lifecycle-save.ini",
     );
     source.create_object(name, Team::USA, Vec3::ZERO).unwrap();
-    source.draw_effects.native_hulk_max_lifetime_override = 77;
+    source.view.draw_effects.native_hulk_max_lifetime_override = 77;
     let builder = super::super::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
     let mut receiving = GameLogic::new();
     receiving
-        .templates
+        .definitions.templates
         .insert(name.into(), template(name, 6000));
     admit_source(
         &mut receiving,
         lifecycle_source(name, 6000),
         "native-lifecycle-save.ini",
     );
-    receiving.frame = 99;
-    receiving.draw_effects.native_hulk_max_lifetime_override = 123;
+    receiving.timing.frame = 99;
+    receiving.view.draw_effects.native_hulk_max_lifetime_override = 123;
     let id = receiving
         .create_object(name, Team::China, Vec3::new(9.0, 8.0, 7.0))
         .unwrap();
-    let expected = receiving.objects[&id].native_lifecycle.clone();
+    let expected = receiving.objects[&id].life.native_lifecycle.clone();
     assert!(
         builder
             .restore_from_snapshot(&saved, &mut receiving)
             .is_err()
     );
-    assert_eq!(receiving.frame, 99);
-    assert_eq!(receiving.draw_effects.native_hulk_max_lifetime_override, 123);
-    assert_eq!(receiving.objects[&id].native_lifecycle, expected);
+    assert_eq!(receiving.timing.frame, 99);
+    assert_eq!(receiving.view.draw_effects.native_hulk_max_lifetime_override, 123);
+    assert_eq!(receiving.objects[&id].life.native_lifecycle, expected);
     assert_eq!(
         receiving.objects[&id].get_position(),
         Vec3::new(9.0, 8.0, 7.0)
@@ -200,7 +200,7 @@ fn bound_empty_deceptive_name_stays_empty_after_fresh_encoded_restore() {
         .parse_ini_content(&source_text, "native-empty-save.ini")
         .unwrap();
     let mut source = GameLogic::new();
-    source.templates.insert(
+    source.definitions.templates.insert(
         name.into(),
         GameLogic::build_template_from_object_definition(
             name,
@@ -216,18 +216,18 @@ fn bound_empty_deceptive_name_stays_empty_after_fresh_encoded_restore() {
     let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut receiving = GameLogic::new();
     receiving
-        .templates
-        .insert(name.into(), source.templates[name].clone());
+        .definitions.templates
+        .insert(name.into(), source.definitions.templates[name].clone());
     admit_source(&mut receiving, source_text, "native-empty-save.ini");
     builder
         .restore_from_snapshot(&decoded, &mut receiving)
         .unwrap();
     let object = &receiving.objects[&id];
-    let runtime = object.native_lifecycle.as_ref().unwrap();
+    let runtime = object.life.native_lifecycle.as_ref().unwrap();
     assert!(runtime.definitions.is_empty());
     assert!(runtime.states.is_empty());
-    assert!(object.demise.lifetime_update.is_none());
-    assert!(object.demise.height_die.is_none());
+    assert!(object.life.demise.lifetime_update.is_none());
+    assert!(object.life.demise.height_die.is_none());
 }
 
 fn single_lifetime_source(name: &str) -> String {
@@ -241,8 +241,8 @@ fn explicit_empty_roster_round_trips_and_missing_or_conflicting_state_is_rejecte
     let name = "AuthoredEmptyPoisonFieldSmall";
     let mut source = GameLogic::new();
     let mut definition = ThingTemplate::new(name);
-    definition.native_lifecycle_definitions = Some(Box::new([]));
-    source.templates.insert(name.into(), definition.clone());
+    definition.modules.native_lifecycle_definitions = Some(Box::new([]));
+    source.definitions.templates.insert(name.into(), definition.clone());
     let id = source.create_object(name, Team::USA, Vec3::ZERO).unwrap();
     let builder = super::super::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
@@ -250,17 +250,17 @@ fn explicit_empty_roster_round_trips_and_missing_or_conflicting_state_is_rejecte
     let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
 
     let mut receiving = GameLogic::new();
-    receiving.templates.insert(name.into(), definition);
+    receiving.definitions.templates.insert(name.into(), definition);
     builder
         .restore_from_snapshot(&decoded, &mut receiving)
         .unwrap();
-    let runtime = receiving.objects[&id].native_lifecycle.as_ref().unwrap();
+    let runtime = receiving.objects[&id].life.native_lifecycle.as_ref().unwrap();
     assert!(runtime.definitions.is_empty());
     assert!(runtime.states.is_empty());
-    assert!(receiving.objects[&id].demise.lifetime_update.is_none());
-    assert!(receiving.objects[&id].demise.height_die.is_none());
+    assert!(receiving.objects[&id].life.demise.lifetime_update.is_none());
+    assert!(receiving.objects[&id].life.demise.height_die.is_none());
 
-    receiving.frame = 77;
+    receiving.timing.frame = 77;
     let mut missing = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
     missing
         .objects
@@ -290,10 +290,10 @@ fn explicit_empty_roster_round_trips_and_missing_or_conflicting_state_is_rejecte
             .restore_from_snapshot(&conflicting, &mut receiving)
             .is_err()
     );
-    assert_eq!(receiving.frame, 77);
+    assert_eq!(receiving.timing.frame, 77);
     assert!(
         receiving.objects[&id]
-            .native_lifecycle
+            .life.native_lifecycle
             .as_ref()
             .unwrap()
             .states
@@ -312,7 +312,7 @@ fn pending_and_completed_empty_transport_restore_continue_once_through_real_snap
                 definition
                     .add_kind_of(crate::game_logic::KindOf::Vehicle)
                     .set_health(240.0);
-                world.templates.insert(name.into(), definition);
+                world.definitions.templates.insert(name.into(), definition);
             }
             for (name, payload_count) in [
                 ("ChinaVehicleTroopCrawler", 8),
@@ -324,17 +324,17 @@ fn pending_and_completed_empty_transport_restore_continue_once_through_real_snap
                 let id = source
                     .create_object(name, Team::China, Vec3::new(31.0, 47.0, 0.0))
                     .unwrap();
-                assert!(source.objects[&id].occupants.is_empty());
-                assert!(!source.objects[&id].passengers.initial_transport_payload_created);
+                assert!(source.objects[&id].transit.occupants.is_empty());
+                assert!(!source.objects[&id].transit.passengers.initial_transport_payload_created);
                 for completed in [false, true] {
                     if completed {
-                        source.frame = 1;
+                        source.timing.frame = 1;
                         source
                             .update_initial_transport_payloads_with_effects(&mut Default::default())
                             .unwrap();
-                        assert_eq!(source.objects[&id].occupants.len(), payload_count);
-                        let children = source.objects[&id].occupants.clone();
-                        source.objects.get_mut(&id).unwrap().occupants.clear();
+                        assert_eq!(source.objects[&id].transit.occupants.len(), payload_count);
+                        let children = source.objects[&id].transit.occupants.clone();
+                        source.objects.get_mut(&id).unwrap().transit.occupants.clear();
                         for child in children {
                             source.objects.remove(&child);
                         }
@@ -348,32 +348,32 @@ fn pending_and_completed_empty_transport_restore_continue_once_through_real_snap
                         .restore_from_snapshot(&decoded, &mut receiving)
                         .unwrap();
                     assert!(
-                        receiving.objects[&id].occupants.is_empty(),
+                        receiving.objects[&id].transit.occupants.is_empty(),
                         "restore cannot run creation"
                     );
                     assert_eq!(
-                        receiving.objects[&id].passengers.initial_transport_payload_created,
+                        receiving.objects[&id].transit.passengers.initial_transport_payload_created,
                         completed
                     );
                     assert_eq!(
                         receiving.objects[&id].get_position(),
                         Vec3::new(31.0, 47.0, 0.0)
                     );
-                    receiving.frame = 1;
+                    receiving.timing.frame = 1;
                     receiving
                         .update_initial_transport_payloads_with_effects(&mut Default::default())
                         .unwrap();
                     assert_eq!(
-                        receiving.objects[&id].occupants.len(),
+                        receiving.objects[&id].transit.occupants.len(),
                         if completed { 0 } else { payload_count }
                     );
-                    assert!(receiving.objects[&id].passengers.initial_transport_payload_created);
-                    receiving.frame = 2;
+                    assert!(receiving.objects[&id].transit.passengers.initial_transport_payload_created);
+                    receiving.timing.frame = 2;
                     receiving
                         .update_initial_transport_payloads_with_effects(&mut Default::default())
                         .unwrap();
                     assert_eq!(
-                        receiving.objects[&id].occupants.len(),
+                        receiving.objects[&id].transit.occupants.len(),
                         if completed { 0 } else { payload_count }
                     );
                 }
@@ -386,22 +386,22 @@ fn pending_and_completed_empty_transport_restore_continue_once_through_real_snap
 fn encoded_hulk_lifetime_restores_only_to_the_receiving_owner() {
     let foreign = gamelogic::helpers::TheGameLogic::get_hulk_max_lifetime_override();
     let mut source = GameLogic::new();
-    source.draw_effects.native_hulk_max_lifetime_override = 77;
+    source.view.draw_effects.native_hulk_max_lifetime_override = 77;
     let builder = super::super::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
     assert_eq!(saved.native_hulk_max_lifetime_override, 77);
     let mut peer = GameLogic::new();
-    peer.draw_effects.native_hulk_max_lifetime_override = 123;
+    peer.view.draw_effects.native_hulk_max_lifetime_override = 123;
     let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = super::super::decode_bincode_world_snapshot(&bytes).unwrap();
     let mut receiving = GameLogic::new();
-    receiving.draw_effects.native_hulk_max_lifetime_override = 999;
+    receiving.view.draw_effects.native_hulk_max_lifetime_override = 999;
     builder
         .restore_from_snapshot(&decoded, &mut receiving)
         .unwrap();
-    assert_eq!(receiving.draw_effects.native_hulk_max_lifetime_override, 77);
-    assert_eq!(source.draw_effects.native_hulk_max_lifetime_override, 77);
-    assert_eq!(peer.draw_effects.native_hulk_max_lifetime_override, 123);
+    assert_eq!(receiving.view.draw_effects.native_hulk_max_lifetime_override, 77);
+    assert_eq!(source.view.draw_effects.native_hulk_max_lifetime_override, 77);
+    assert_eq!(peer.view.draw_effects.native_hulk_max_lifetime_override, 123);
     assert_eq!(
         gamelogic::helpers::TheGameLogic::get_hulk_max_lifetime_override(),
         foreign

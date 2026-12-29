@@ -81,8 +81,8 @@ fn version_zero_camera_restore_preserves_captured_map_bounds_and_receiving_input
             // detached candidate will load; an un-loaded Skirmish is not a
             // valid complete roster for this map.
             assert!(source.load_map(path.to_str().unwrap()));
-            source.session_view.camera.settings.capture_default(0.75).unwrap();
-            assert_eq!(source.session_view.camera.settings.bounds(), (100., 450.));
+            source.view.session_view.camera.settings.capture_default(0.75).unwrap();
+            assert_eq!(source.view.session_view.camera.settings.bounds(), (100., 450.));
             let builder = crate::save_load::snapshot::SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
             let info = SaveGameInfo {
@@ -137,7 +137,7 @@ fn version_zero_camera_restore_preserves_captured_map_bounds_and_receiving_input
                             "saved map overrides or preserves receiving application policy in source order");
                         assert_eq!(
                             candidate
-                                .session_view
+                                .view.session_view
                                 .camera
                                 .settings
                                 .current()
@@ -145,7 +145,7 @@ fn version_zero_camera_restore_preserves_captured_map_bounds_and_receiving_input
                             600.
                         );
                         assert_eq!(
-                            candidate.session_view.camera.settings.bounds(),
+                            candidate.view.session_view.camera.settings.bounds(),
                             (100., 900.)
                         );
                         builder
@@ -155,7 +155,7 @@ fn version_zero_camera_restore_preserves_captured_map_bounds_and_receiving_input
                         assert_eq!(candidate.camera_movement_disabled(),expected_disable,
                             "camera pose admission must not overwrite receiving map configuration");
                         assert_eq!(
-                            candidate.session_view.camera.settings.bounds(),
+                            candidate.view.session_view.camera.settings.bounds(),
                             (100., 450.)
                         );
                         Ok(())
@@ -163,7 +163,7 @@ fn version_zero_camera_restore_preserves_captured_map_bounds_and_receiving_input
                 )
                 .unwrap();
                 assert_eq!(
-                    staged.logic.session_view.camera.settings.bounds(),
+                    staged.logic.view.session_view.camera.settings.bounds(),
                     (100., 450.)
                 );
                 assert_eq!(

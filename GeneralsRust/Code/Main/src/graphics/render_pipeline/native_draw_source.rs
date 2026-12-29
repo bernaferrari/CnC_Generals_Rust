@@ -35,11 +35,11 @@ mod tests {
             crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0)
                 .unwrap();
         let index = frame
-            .direct_host_drawables
+            .poses.direct_host_drawables
             .iter()
             .position(|entry| entry.object.id == id)
             .unwrap();
-        let models = frame.direct_host_drawables[index]
+        let models = frame.poses.direct_host_drawables[index]
             .object
             .receiving_draw_models
             .clone()
@@ -50,7 +50,7 @@ mod tests {
             ("VisualOverride", f32::NAN, 1.25),
             ("", 0.75, f32::NAN),
         ] {
-            let entry = &mut frame.direct_host_drawables[index];
+            let entry = &mut frame.poses.direct_host_drawables[index];
             entry.visual_template_name = template.to_owned();
             entry.receiving_visual_draw_models = Some(models.clone());
             entry.visual_mesh_scale = visual_scale;
@@ -67,7 +67,7 @@ mod tests {
                 .find(|unit| unit.id == id)
                 .unwrap();
             let old = NativeDrawSource::display(&old);
-            let new = NativeDrawSource::display_resident(&frame.direct_host_drawables[index]);
+            let new = NativeDrawSource::display_resident(&frame.poses.direct_host_drawables[index]);
             assert_eq!(new.identity, old.identity);
             assert!(std::ptr::eq(new.receiving.unwrap(), old.receiving.unwrap()));
             assert_eq!(new.template, old.template);

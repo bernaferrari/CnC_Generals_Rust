@@ -29,11 +29,11 @@ fn stop_attack_clears_force_attack_and_targets() {
     object.stop_attack(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
 
     assert_eq!(object.ai_state(), AIState::Attacking);
-    assert!(object.target.is_none());
-    assert!(object.target_location.is_none());
-    assert!(!object.force_attack);
+    assert!(object.targeting.target.is_none());
+    assert!(object.targeting.target_location.is_none());
+    assert!(!object.targeting.force_attack);
     assert!(!object.status.attacking);
-    assert_eq!(object.firing.weapon_lock_type, WeaponLockType::NotLocked);
+    assert_eq!(object.armament.firing.weapon_lock_type, WeaponLockType::NotLocked);
 }
 
 #[test]
@@ -67,18 +67,18 @@ fn temporary_tertiary_lock_releases_after_its_auto_clip_reloads() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
 
-    assert_eq!(object.firing.last_fire_slot, 2);
+    assert_eq!(object.armament.firing.last_fire_slot, 2);
     assert_eq!(
         object
-            .tertiary_weapon
+            .armament.tertiary_weapon
             .as_ref()
             .and_then(|weapon| weapon.ammo),
         Some(1),
         "Weapon::reloadWithBonus refills the auto-reloading clip at once; ClipReloadTime holds the next shot"
     );
-    assert_eq!(object.firing.weapon_lock_type, WeaponLockType::NotLocked);
+    assert_eq!(object.armament.firing.weapon_lock_type, WeaponLockType::NotLocked);
     assert_eq!(
-        object.firing.active_weapon_slot, 0,
+        object.armament.firing.active_weapon_slot, 0,
         "expired temporary tertiary selection must not turn into an automatic tertiary choice"
     );
 }
@@ -100,8 +100,8 @@ fn setting_target_location_clears_object_target() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
 
-    assert!(object.target.is_none());
-    assert!(object.target_location.is_some());
+    assert!(object.targeting.target.is_none());
+    assert!(object.targeting.target_location.is_some());
     assert!(object.status.attacking);
 }
 
@@ -148,7 +148,7 @@ fn fire_at_reveals_on_the_stealth_update_when_attacking_is_forbidden() {
     let mut combat = crate::game_logic::combat::CombatSystem::new();
     let mut object = make_test_object();
     object.apply_grant_stealth(0);
-    assert!(object.status.stealthed && object.concealment.innate_stealth);
+    assert!(object.status.stealthed && object.sensors.concealment.innate_stealth);
     crate::fixture_content::arm_slot_with_stats(
         &mut object,
         0,
@@ -170,9 +170,9 @@ fn fire_at_reveals_on_the_stealth_update_when_attacking_is_forbidden() {
     let allowed = object.allowed_to_stealth(&data, facts, 1);
     object.apply_stealth_allowed(1, allowed, 30);
     assert!(!object.status.stealthed);
-    assert!(object.concealment.innate_stealth);
+    assert!(object.sensors.concealment.innate_stealth);
     assert!(!object.status.detected);
-    assert_eq!(object.stealth_update.allowed_frame, 31);
+    assert_eq!(object.sensors.stealth_update.allowed_frame, 31);
     object.set_status_firing_weapon(false);
     let allowed = object.allowed_to_stealth(&data, facts, 30);
     object.apply_stealth_allowed(30, allowed, 30);
@@ -306,9 +306,9 @@ fn pre_attack_delay_blocks_first_shot() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.firing.pre_attack_target, Some(tgt_id));
-    assert!((atk.firing.pre_attack_ready_at - 11.0).abs() < 1e-4);
-    assert_eq!(atk.weapon.as_ref().unwrap().ammo, Some(5));
+    assert_eq!(atk.armament.firing.pre_attack_target, Some(tgt_id));
+    assert!((atk.armament.firing.pre_attack_ready_at - 11.0).abs() < 1e-4);
+    assert_eq!(atk.armament.weapon.as_ref().unwrap().ammo, Some(5));
 
     // Still winding up.
     assert!(!atk.fire_at(
@@ -319,7 +319,7 @@ fn pre_attack_delay_blocks_first_shot() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.weapon.as_ref().unwrap().ammo, Some(5));
+    assert_eq!(atk.armament.weapon.as_ref().unwrap().ammo, Some(5));
 
     // After delay, fires and consumes ammo.
     assert!(atk.fire_at(
@@ -330,7 +330,7 @@ fn pre_attack_delay_blocks_first_shot() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.weapon.as_ref().unwrap().ammo, Some(4));
+    assert_eq!(atk.armament.weapon.as_ref().unwrap().ammo, Some(4));
 }
 
 #[test]
@@ -363,7 +363,7 @@ fn pre_attack_resets_on_new_target() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert!((atk.firing.pre_attack_ready_at - 7.0).abs() < 1e-4);
+    assert!((atk.armament.firing.pre_attack_ready_at - 7.0).abs() < 1e-4);
     // Switch target restarts delay.
     assert!(!atk.fire_at(
         ObjectId(11),
@@ -373,8 +373,8 @@ fn pre_attack_resets_on_new_target() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.firing.pre_attack_target, Some(ObjectId(11)));
-    assert!((atk.firing.pre_attack_ready_at - 8.0).abs() < 1e-4);
+    assert_eq!(atk.armament.firing.pre_attack_target, Some(ObjectId(11)));
+    assert!((atk.armament.firing.pre_attack_ready_at - 8.0).abs() < 1e-4);
 }
 
 #[test]
@@ -388,10 +388,10 @@ fn small_arms_reduced_on_tank_armor() {
     tmpl.add_kind_of(KindOf::Vehicle);
     tmpl.add_kind_of(KindOf::Attackable);
     let mut tank = Object::new(tmpl, ObjectId(70), Team::USA);
-    let hp0 = tank.health.current;
+    let hp0 = tank.active_body_ledger.health.current;
     // TankArmor SmallArms residual is 0.25 → 100 * 0.25 = 25
     tank.take_damage_from_typed(100.0, None, DamageType::Bullet, 0, &mut health_events);
-    let dealt = hp0 - tank.health.current;
+    let dealt = hp0 - tank.active_body_ledger.health.current;
     assert!(
         (dealt - 25.0).abs() < 1.0,
         "expected ~25 small-arms on tank, got {dealt}"
@@ -409,10 +409,10 @@ fn laser_half_on_human_armor() {
     tmpl.add_kind_of(KindOf::Infantry);
     tmpl.add_kind_of(KindOf::Attackable);
     let mut inf = Object::new(tmpl, ObjectId(71), Team::GLA);
-    let hp0 = inf.health.current;
+    let hp0 = inf.active_body_ledger.health.current;
     // HumanArmor Laser residual 0.5 → 100 * 0.5 = 50
     inf.take_damage_from_typed(100.0, None, DamageType::Laser, 0, &mut health_events);
-    let dealt = hp0 - inf.health.current;
+    let dealt = hp0 - inf.active_body_ledger.health.current;
     assert!(
         (dealt - 50.0).abs() < 1.0,
         "expected ~50 laser on infantry, got {dealt}"
@@ -487,7 +487,7 @@ fn garrison_range_bonus_extends_is_within_attack_range() {
         },
     );
     assert!(!atk.is_within_attack_range(&vic));
-    atk.contained_by = Some(ObjectId(99));
+    atk.transit.contained_by = Some(ObjectId(99));
     atk.set_ai_state(
         AIState::Docked,
         0,
@@ -505,7 +505,7 @@ fn garrison_range_bonus_extends_is_within_attack_range() {
     // GarrisonContain::onContaining sets WEAPONBONUSCONDITION_GARRISONED
     // separately from the AI state (GarrisonContain.cpp:1605); the session
     // GameData set supplies RANGE 133% (Weapon.cpp:1797-1816).
-    atk.bonuses.garrisoned = true;
+    atk.armament.bonuses.garrisoned = true;
     let mut garrison_bonus = generals_sim::weapon::WeaponBonus::new();
     garrison_bonus.set_field(generals_sim::weapon::WeaponBonusField::Range, 1.33);
     let mut bonus_set = generals_sim::weapon::WeaponBonusSet::new();
@@ -545,8 +545,8 @@ fn fire_at_scales_secondary_damage_with_damage_bonus() {
     template.set_primary_weapon_name(&native.name);
     template.bind_native_weapon_row([Some(&native), None, None]);
     let mut attacker = Object::new_with_logic_frame(template, ObjectId(1), Team::GLA, 0);
-    attacker.weapon = ThingTemplate::weapon_from_template_at(&native, 0);
-    attacker.upgrades.weapon_bonus_veteran = true;
+    attacker.armament.weapon = ThingTemplate::weapon_from_template_at(&native, 0);
+    attacker.armament.upgrades.weapon_bonus_veteran = true;
     let mut shot_combat = crate::game_logic::combat::CombatSystem::new();
     let mut attack_output = crate::game_logic::host_attack_log::AttackEvents::default();
     // Wait through the actual authored one-second reload window, instead of
@@ -578,8 +578,8 @@ fn fire_at_scales_secondary_damage_with_damage_bonus() {
 fn barrel_advances_after_shots_per_barrel() {
     let vt = ThingTemplate::new("QuadCannon");
     let mut o = Object::new(vt, ObjectId(1), Team::USA);
-    o.weapon = Some(Weapon::default());
-    o.firing.weapon_instances[0] = WeaponInstanceState::new(2, 4, None);
+    o.armament.weapon = Some(Weapon::default());
+    o.armament.firing.weapon_instances[0] = WeaponInstanceState::new(2, 4, None);
     o.advance_weapon_barrel_after_shot(0);
     let primary = o
         .weapon_barrel_state_for_slot(0)
@@ -615,9 +615,9 @@ fn barrel_advances_after_shots_per_barrel() {
 fn barrel_cursor_resets_on_next_fire_after_current_draw_topology_shrinks() {
     let template = ThingTemplate::new("TopologyShrinkTank");
     let mut object = Object::new(template, ObjectId(1), Team::USA);
-    object.weapon = Some(Weapon::default());
-    object.firing.weapon_instances[0] = WeaponInstanceState::new(1, 5, None);
-    object.firing.weapon_instances[0].current_barrel = 4;
+    object.armament.weapon = Some(Weapon::default());
+    object.armament.firing.weapon_instances[0] = WeaponInstanceState::new(1, 5, None);
+    object.armament.firing.weapon_instances[0].current_barrel = 4;
 
     // A new ModelCondition state has fewer valid WeaponBarrelInfo entries.
     // C++ does not modulo the old cursor when that state is selected.
@@ -636,10 +636,10 @@ fn barrel_cursor_resets_on_next_fire_after_current_draw_topology_shrinks() {
 fn barrel_cursors_are_independent_per_weapon_set_slot() {
     let vt = ThingTemplate::new("IndependentBarrels");
     let mut o = Object::new(vt, ObjectId(1), Team::USA);
-    o.weapon = Some(Weapon::default());
-    o.secondary_weapon = Some(Weapon::default());
-    o.firing.weapon_instances[0] = WeaponInstanceState::new(2, 3, None);
-    o.firing.weapon_instances[1] = WeaponInstanceState::new(3, 2, None);
+    o.armament.weapon = Some(Weapon::default());
+    o.armament.secondary_weapon = Some(Box::new(Weapon::default()));
+    o.armament.firing.weapon_instances[0] = WeaponInstanceState::new(2, 3, None);
+    o.armament.firing.weapon_instances[1] = WeaponInstanceState::new(3, 2, None);
 
     o.advance_weapon_barrel_after_shot(0);
     o.advance_weapon_barrel_after_shot(0);
@@ -690,17 +690,17 @@ fn direct_weapon_set_replacement_resets_only_its_own_barrel_cursor() {
         2,
         Weapon::default(),
     );
-    o.firing.weapon_instances[0] = WeaponInstanceState::new(2, 4, None);
-    o.firing.weapon_instances[1] = WeaponInstanceState::new(3, 3, None);
-    o.firing.weapon_instances[2] = WeaponInstanceState::new(4, 2, None);
-    o.firing.weapon_instances[0].current_barrel = 3;
-    o.firing.weapon_instances[1].current_barrel = 2;
-    o.firing.weapon_instances[2].current_barrel = 1;
+    o.armament.firing.weapon_instances[0] = WeaponInstanceState::new(2, 4, None);
+    o.armament.firing.weapon_instances[1] = WeaponInstanceState::new(3, 3, None);
+    o.armament.firing.weapon_instances[2] = WeaponInstanceState::new(4, 2, None);
+    o.armament.firing.weapon_instances[0].current_barrel = 3;
+    o.armament.firing.weapon_instances[1].current_barrel = 2;
+    o.armament.firing.weapon_instances[2].current_barrel = 1;
 
     assert!(o.replace_weapon_set_slot(1, Some(Weapon::default())));
-    assert_eq!(o.firing.weapon_instances[0].current_barrel, 3);
-    assert_eq!(o.firing.weapon_instances[1].current_barrel, 0);
-    assert_eq!(o.firing.weapon_instances[2].current_barrel, 1);
+    assert_eq!(o.armament.firing.weapon_instances[0].current_barrel, 3);
+    assert_eq!(o.armament.firing.weapon_instances[1].current_barrel, 0);
+    assert_eq!(o.armament.firing.weapon_instances[2].current_barrel, 1);
     assert!(!o.replace_weapon_set_slot(3, Some(Weapon::default())));
 }
 
@@ -730,7 +730,7 @@ fn authored_shots_per_barrel_configures_the_exact_active_slot() {
 fn restored_multi_barrel_cursor_waits_for_validated_topology() {
     let vt = ThingTemplate::new("DeferredBarrelTopology");
     let mut o = Object::new(vt, ObjectId(1), Team::USA);
-    o.firing.weapon_instances[0] = WeaponInstanceState::new(3, 1, None);
+    o.armament.firing.weapon_instances[0] = WeaponInstanceState::new(3, 1, None);
 
     assert!(o.restore_weapon_barrel_runtime_for_slot(0, 2, 2));
     let before_topology = o.weapon_barrel_state_for_slot(0).expect("barrel state");
@@ -759,8 +759,8 @@ fn restored_multi_barrel_cursor_waits_for_validated_topology() {
 fn live_fire_before_topology_never_replays_a_stale_restored_cursor() {
     let vt = ThingTemplate::new("DeferredBarrelTopologyLiveFire");
     let mut o = Object::new(vt, ObjectId(1), Team::USA);
-    o.weapon = Some(Weapon::default());
-    o.firing.weapon_instances[0] = WeaponInstanceState::new(3, 1, None);
+    o.armament.weapon = Some(Weapon::default());
+    o.armament.firing.weapon_instances[0] = WeaponInstanceState::new(3, 1, None);
 
     assert!(o.restore_weapon_barrel_runtime_for_slot(0, 2, 2));
     o.advance_weapon_barrel_after_shot(0);
@@ -853,10 +853,10 @@ fn mine_clearing_weapon_set_swap_resets_primary_barrel_cursor() {
 
     // Model a partially consumed old PRIMARY cursor.  The next conditional
     // WeaponSet bind must replace it even before the first detail shot.
-    o.firing.weapon_instances[0] =
+    o.armament.firing.weapon_instances[0] =
         WeaponInstanceState::new(2, 4, Some("OrdinaryMineDetailTestWeapon".to_string()));
-    o.firing.weapon_instances[0].current_barrel = 1;
-    o.firing.weapon_instances[0].shots_left_on_barrel = 1;
+    o.armament.firing.weapon_instances[0].current_barrel = 1;
+    o.armament.firing.weapon_instances[0].shots_left_on_barrel = 1;
     assert_eq!(
         o.weapon_barrel_state_for_slot(0)
             .expect("primary state")

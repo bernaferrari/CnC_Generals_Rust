@@ -9,10 +9,10 @@ impl InGameUI {
         input: &InGameUiInputContext<'_>,
         ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) {
-        self.placement_preview = Some(PlacementPreview::new(template_name, footprint));
+        self.placement.placement_preview = Some(PlacementPreview::new(template_name, footprint));
         let builder_id = self.find_selected_builder();
         let name = self
-            .placement_preview
+            .placement.placement_preview
             .as_ref()
             .map(|preview| preview.template_name.clone());
         ui.place_build_available(name.clone(), builder_id);
@@ -21,7 +21,7 @@ impl InGameUI {
 
     /// Cancel building placement
     pub fn cancel_building_placement(&mut self, ui: &mut crate::message_stream::ReceivingUi<'_>) {
-        self.placement_preview = None;
+        self.placement.placement_preview = None;
         self.destroy_placement_icons_with_ui(ui);
         ui.place_build_available(None, None);
         ui.set_placement_start(None);
@@ -70,17 +70,17 @@ impl InGameUI {
             }
         }
 
-        if self.hints.len() >= MAX_MOVE_HINTS {
+        if self.pointer.hints.len() >= MAX_MOVE_HINTS {
             self.expire_oldest_hint(HintType::Move);
         }
 
         let start_msg = MsgCoord3D::new(start.x, start.y, start.z);
         let end_msg = MsgCoord3D::new(end.x, end.y, end.z);
-        self.hints.push(HintData {
+        self.pointer.hints.push(HintData {
             hint_type: HintType::Move,
             start,
             end,
-            creation_frame: self.current_frame,
+            creation_frame: self.clock.current_frame,
             source_id,
             lifetime_frames: MOVE_HINT_LIFETIME_FRAMES,
         });
@@ -89,12 +89,12 @@ impl InGameUI {
     }
 
     pub fn expire_hints(&mut self) {
-        let current_frame = self.current_frame;
-        self.hints.retain(|h| Self::hint_is_alive(h, current_frame));
+        let current_frame = self.clock.current_frame;
+        self.pointer.hints.retain(|h| Self::hint_is_alive(h, current_frame));
     }
 
     pub fn get_hints(&self) -> &[HintData] {
-        &self.hints
+        &self.pointer.hints
     }
 
     fn hint_is_alive(hint: &HintData, current_frame: u32) -> bool {
@@ -111,51 +111,51 @@ impl InGameUI {
     // C++: InGameUI::showNamedTimerDisplay() (InGameUI.cpp:745-748)
     // C++: InGameUI::postDraw named-timer block (InGameUI.cpp:3699-3784)
     pub fn add_named_timer(&mut self, name: &str, text: String, is_countdown: bool) {
-        self.named_timers.retain(|t| t.name != name);
+        self.timers.named_timers.retain(|t| t.name != name);
         let remaining = Self::script_counter_value(name).unwrap_or(0);
-        self.named_timers.push(NamedTimerData {
+        self.timers.named_timers.push(NamedTimerData {
             name: name.to_string(),
             text,
             is_countdown,
             timestamp: -1,
-            color: self.named_timer_normal_color,
+            color: self.timers.normal_color,
             display_text: String::new(),
             use_ready_font: false,
             remaining_frames: remaining,
             last_tick_frame: 0,
             draw_x: 0.0,
             draw_y: 0.0,
-            draw_color: self.named_timer_normal_color,
+            draw_color: self.timers.normal_color,
         });
     }
 
     pub fn remove_named_timer(&mut self, name: &str) {
-        self.named_timers.retain(|t| t.name != name);
+        self.timers.named_timers.retain(|t| t.name != name);
     }
 
     pub fn show_named_timer_display(&mut self, show: bool) {
-        self.show_named_timers = show;
+        self.timers.show_named_timers = show;
     }
 
     pub fn named_timer_display_shown(&self) -> bool {
-        self.show_named_timers
+        self.timers.show_named_timers
     }
 
     /// C++ postDraw named-timer block (InGameUI.cpp:3699-3784).
     pub fn update_named_timers(&mut self) {
-        if !self.show_named_timers || self.current_frame == 0 {
+        if !self.timers.show_named_timers || self.clock.current_frame == 0 {
             return;
         }
-        let flash_duration = self.named_timer_flash_duration as i32;
-        let mut used_flash = self.named_timer_used_flash_color;
-        let mut last_flash = self.named_timer_last_flash_frame;
-        let current_frame = self.current_frame;
+        let flash_duration = self.timers.flash_duration as i32;
+        let mut used_flash = self.timers.used_flash_color;
+        let mut last_flash = self.timers.last_flash_frame;
+        let current_frame = self.clock.current_frame;
         let current_frame_i = current_frame as i32;
-        let reverse_x = self.named_timer_position.0 >= 0.5;
-        let start_x = self.named_timer_position.0 * self.screen_size.x;
-        let mut start_y = self.named_timer_position.1 * self.screen_size.y;
+        let reverse_x = self.timers.position.0 >= 0.5;
+        let start_x = self.timers.position.0 * self.screen_size.x;
+        let mut start_y = self.timers.position.1 * self.screen_size.y;
 
-        for timer in &mut self.named_timers {
+        for timer in &mut self.timers.named_timers {
             let script_frames = Self::script_counter_value(&timer.name);
             let (frames_left, last_tick) = Self::resolve_named_timer_frames(
                 timer.remaining_frames,
@@ -192,16 +192,16 @@ impl InGameUI {
                 if used_flash {
                     timer.color
                 } else {
-                    self.named_timer_flash_color
+                    self.timers.flash_color
                 }
             } else {
                 timer.color
             };
 
             let font_size = if timer.use_ready_font {
-                self.named_timer_ready_point_size
+                self.timers.ready_point_size
             } else {
-                self.named_timer_normal_point_size
+                self.timers.normal_point_size
             };
             let entry = Self::named_timer_draw_layout(
                 &timer.display_text,
@@ -218,8 +218,8 @@ impl InGameUI {
             start_y -= font_size.max(1) as f32;
         }
 
-        self.named_timer_used_flash_color = used_flash;
-        self.named_timer_last_flash_frame = last_flash;
+        self.timers.used_flash_color = used_flash;
+        self.timers.last_flash_frame = last_flash;
 
         if let Ok(mut renderer) = self.renderer.try_write() {
             self.draw_named_timers(&mut renderer);
@@ -228,7 +228,7 @@ impl InGameUI {
 
     /// C++ `info->displayString->draw` (InGameUI.cpp:3768-3777).
     pub fn draw_named_timers(&self, renderer: &mut UIRenderer) {
-        if !self.show_named_timers {
+        if !self.timers.show_named_timers {
             return;
         }
         for entry in self.named_timer_draw_entries() {
@@ -248,10 +248,10 @@ impl InGameUI {
     }
 
     pub fn named_timer_draw_entries(&self) -> Vec<NamedTimerDrawEntry> {
-        if !self.show_named_timers {
+        if !self.timers.show_named_timers {
             return Vec::new();
         }
-        self.named_timers
+        self.timers.named_timers
             .iter()
             .filter(|timer| !timer.display_text.is_empty())
             .map(|timer| NamedTimerDrawEntry {
@@ -260,9 +260,9 @@ impl InGameUI {
                 y: timer.draw_y,
                 color: timer.draw_color,
                 font_point_size: if timer.use_ready_font {
-                    self.named_timer_ready_point_size
+                    self.timers.ready_point_size
                 } else {
-                    self.named_timer_normal_point_size
+                    self.timers.normal_point_size
                 },
                 use_ready_font: timer.use_ready_font,
             })
@@ -359,7 +359,7 @@ impl InGameUI {
     }
 
     pub fn get_gui_command(&self) -> Option<&String> {
-        self.gui_command.as_ref()
+        self.windows.gui_command.as_ref()
     }
 
     // ── Quit menu ──────────────────────────────────────────────────────
@@ -367,11 +367,11 @@ impl InGameUI {
     // C++: InGameUI::isQuitMenuVisible() (InGameUI.h:461)
 
     pub fn set_quit_menu_visible(&mut self, visible: bool) {
-        self.quit_menu_visible = visible;
+        self.windows.quit_menu_visible = visible;
     }
 
     pub fn is_quit_menu_visible(&self) -> bool {
-        self.quit_menu_visible
+        self.windows.quit_menu_visible
     }
 
     // ── Window layout registration ─────────────────────────────────────
@@ -391,13 +391,13 @@ impl InGameUI {
         if source_id == 0 {
             return;
         }
-        self.hints
+        self.pointer.hints
             .retain(|h| !(h.hint_type == hint_type && h.source_id == source_id));
     }
 
     fn expire_oldest_hint(&mut self, hint_type: HintType) {
-        if let Some(pos) = self.hints.iter().position(|h| h.hint_type == hint_type) {
-            self.hints.remove(pos);
+        if let Some(pos) = self.pointer.hints.iter().position(|h| h.hint_type == hint_type) {
+            self.pointer.hints.remove(pos);
         }
     }
 
@@ -409,14 +409,14 @@ impl InGameUI {
     /// C++: BuildAssistant::isLocationLegalToBuild() with quick checks.
     /// Validates terrain passability, object overlap, and proximity.
     pub fn can_place_at(&self, pos: &Coord3D) -> bool {
-        let Some(ref preview) = self.placement_preview else {
+        let Some(ref preview) = self.placement.placement_preview else {
             return false;
         };
 
         // C++ InGameUI.cpp:1450-1466 passes the pending place source object as
         // builderObject so CLEAR_PATH tests the quick path from that builder.
-        let placement_builder_id = if self.pending_place_icon_source != 0 {
-            Some(self.pending_place_icon_source)
+        let placement_builder_id = if self.placement.pending_place_icon_source != 0 {
+            Some(self.placement.pending_place_icon_source)
         } else {
             None
         };
@@ -443,11 +443,11 @@ impl InGameUI {
     }
 
     pub fn set_superweapon_display_enabled_by_script(&mut self, enabled: bool) {
-        self.superweapon_hidden_by_script = !enabled;
+        self.superweapons.hidden_by_script = !enabled;
     }
 
     pub fn hide_object_superweapon_display_by_script(&mut self, object_id: ObjectID) {
-        for timer in &mut self.superweapon_timers {
+        for timer in &mut self.superweapons.timers {
             if timer.object_id == object_id {
                 timer.hidden_by_script = true;
             }
@@ -455,7 +455,7 @@ impl InGameUI {
     }
 
     pub fn show_object_superweapon_display_by_script(&mut self, object_id: ObjectID) {
-        for timer in &mut self.superweapon_timers {
+        for timer in &mut self.superweapons.timers {
             if timer.object_id == object_id {
                 timer.hidden_by_script = false;
             }
@@ -464,70 +464,70 @@ impl InGameUI {
 
     /// Render the in-game UI
     pub fn set_force_attack_mode(&mut self, enabled: bool) {
-        self.force_attack_mode = enabled;
+        self.modes.force_attack_mode = enabled;
     }
 
     pub fn is_in_force_attack_mode(&self) -> bool {
-        self.force_attack_mode
+        self.modes.force_attack_mode
     }
 
     pub fn set_force_move_to_mode(&mut self, enabled: bool) {
-        self.force_move_to_mode = enabled;
+        self.modes.force_move_to_mode = enabled;
     }
 
     pub fn is_in_force_move_to_mode(&self) -> bool {
-        self.force_move_to_mode
+        self.modes.force_move_to_mode
     }
 
     pub fn is_in_attack_move_to_mode(&self) -> bool {
-        self.attack_move_to_mode
+        self.modes.attack_move_to_mode
     }
 
     pub fn clear_attack_move_to_mode(&mut self) {
-        self.attack_move_to_mode = false;
+        self.modes.attack_move_to_mode = false;
     }
 
     pub fn set_waypoint_mode(&mut self, enabled: bool) {
-        self.waypoint_mode = enabled;
+        self.modes.waypoint_mode = enabled;
     }
 
     pub fn is_in_waypoint_mode(&self) -> bool {
-        self.waypoint_mode
+        self.modes.waypoint_mode
     }
 
     pub fn set_prefer_selection_mode(&mut self, enabled: bool) {
-        self.prefer_selection_mode = enabled;
+        self.modes.prefer_selection_mode = enabled;
     }
 
     pub fn is_in_prefer_selection_mode(&self) -> bool {
-        self.prefer_selection_mode
+        self.modes.prefer_selection_mode
     }
 
     // ── Camera control methods ─────────────────────────────────────────
     // C++: InGameUI.h:521-531
 
     pub fn set_camera_rotate_left(&mut self, set: bool) {
-        self.camera_rotating_left = set;
+        self.camera.rotating_left = set;
     }
 
     pub fn set_camera_rotate_right(&mut self, set: bool) {
-        self.camera_rotating_right = set;
+        self.camera.rotating_right = set;
     }
 
     pub fn set_camera_zoom_in(&mut self, set: bool) {
-        self.camera_zooming_in = set;
+        self.camera.zooming_in = set;
     }
 
     pub fn set_camera_zoom_out(&mut self, set: bool) {
-        self.camera_zooming_out = set;
+        self.camera.zooming_out = set;
     }
 
     pub fn set_camera_tracking_drawable(&mut self, set: bool) {
-        self.camera_tracking_drawable = set;
+        self.camera.tracking_drawable = set;
     }
 
     pub fn is_camera_tracking_drawable(&self) -> bool {
-        self.camera_tracking_drawable
+        self.camera.tracking_drawable
     }
 
     // ── Selection query methods ────────────────────────────────────────

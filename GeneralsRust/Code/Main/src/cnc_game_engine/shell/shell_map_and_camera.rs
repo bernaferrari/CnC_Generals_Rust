@@ -106,14 +106,14 @@ impl CnCGameEngine {
     pub(super) fn current_startup_logic_frame(&self) -> u64 {
         // Use engine frame cadence for startup budgeting. Game-logic frame counters can jump
         // during long blocking startup operations, which over-ages menu startup budgets.
-        self.frame_counter as u64
+        self.clock.frame_counter as u64
     }
 
     pub(super) fn shell_start_frame(&self) -> Option<u64> {
         // Anchor startup age to the frame where menu state became active when available.
         // Shell enqueue can happen earlier during loading and should not age out menu
         // startup budgets before first visible menu frames.
-        self.menu_enter_frame.or(self.shell_ui_enqueued_frame)
+        self.shell.menu_enter_frame.or(self.shell.shell_ui_enqueued_frame)
     }
 
     pub(super) fn startup_deferred_model_load_budget(
@@ -145,7 +145,7 @@ impl CnCGameEngine {
         // Skipping the world after a few Menu frames left a frozen/empty terrain
         // backdrop while MainMenu buttons were still first-run hidden.
         // Loading: no 3D world. Menu and InGame: always draw.
-        matches!(self.current_state, GameState::Loading)
+        matches!(self.transition.current_state, GameState::Loading)
     }
 
     #[cfg(not(feature = "game_client"))]
@@ -154,12 +154,12 @@ impl CnCGameEngine {
     }
 
     pub(super) fn startup_camera_defaults_for(world: &GameLogic) -> StartupCameraDefaults {
-        let rules = world.session_view.camera.settings.current();
+        let rules = world.view.session_view.camera.settings.current();
         StartupCameraDefaults {
             pitch_degrees: rules.camera_pitch,
             yaw_degrees: rules.camera_yaw,
             camera_height: rules.camera_height,
-            max_camera_height: world.session_view.camera.settings.maximum(),
+            max_camera_height: world.view.session_view.camera.settings.maximum(),
         }
     }
 
@@ -258,7 +258,7 @@ impl CnCGameEngine {
             .map(Self::cpp_initial_camera_ground_focus)
             .or_else(|| {
                 presentation
-                    .and_then(|pres| pres.camera_focus)
+                    .and_then(|pres| pres.camera.focus)
                     .map(|focus| Vec2::new(focus[0], focus[2]))
             });
 
@@ -270,7 +270,7 @@ impl CnCGameEngine {
         };
         let team_target = if let Some(pres) = presentation {
             // Frozen local team base; no live get_player/team_base dual-read.
-            pres.local_team_base_position
+            pres.local.team_base_position
                 .map(|pos| Vec2::new(pos.x, pos.z))
         } else {
             None
@@ -307,7 +307,7 @@ impl CnCGameEngine {
             native_camera.set_zoom_to_default(terrain_height_max, defaults.max_camera_height);
         native_camera.set_adjustment_enabled(true);
         native_camera
-            .set_zoom_limited(!presentation.is_some_and(|frame| frame.cinematic_letterbox));
+            .set_zoom_limited(!presentation.is_some_and(|frame| frame.captions.cinematic_letterbox));
         let (camera_position, _) = native_camera.basis().pose(terrain_target, zoom, 0.0, 0.0);
         // View::m_pos is logical ground position (lookAt forces source Z=0).
         // The ground-level render look point belongs only to basis.pose.

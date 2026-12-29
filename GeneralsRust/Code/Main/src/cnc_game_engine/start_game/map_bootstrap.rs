@@ -202,7 +202,7 @@ impl CnCGameEngine {
         }
         #[cfg(feature = "game_client")]
         {
-            let setup_handle = self.game_client.skirmish_setup();
+            let setup_handle = self.control.game_client.skirmish_setup();
             let setup = lock_or_recover(&setup_handle);
             let selected = setup.selected_map().trim().to_string();
             if !Self::map_name_is_shell(&selected) {
@@ -234,8 +234,8 @@ impl CnCGameEngine {
             error!("Match start presentation environment unavailable: {error}");
             return None;
         }
-        Self::apply_heightmap_hint(&mut self.render_pipeline);
-        Self::apply_skybox_hint(&mut self.render_pipeline);
+        Self::apply_heightmap_hint(&mut self.render.render_pipeline);
+        Self::apply_skybox_hint(&mut self.render.render_pipeline);
         // C++ WorldHeightMap.cpp:822-827: apply map-authored shadow tint to the
         // stencil shadow renderer when present in the GlobalLighting chunk.
         if let Some(shadow_color) = self
@@ -243,7 +243,7 @@ impl CnCGameEngine {
             .last_parsed_map_settings_ref()
             .and_then(|meta| meta.shadow_color)
         {
-            self.render_pipeline.set_shadow_color_argb(shadow_color);
+            self.render.render_pipeline.set_shadow_color_argb(shadow_color);
         }
         if let Err(error) = self.ensure_presentation_env_seeded() {
             error!("Match start presentation environment unavailable: {error}");
@@ -252,9 +252,9 @@ impl CnCGameEngine {
         let terrain_sync_started = Instant::now();
         Self::sync_render_terrain_visual(
             &mut self.game_logic,
-            &mut self.render_pipeline,
-            &self.graphics_system,
-            &self.application_assets,
+            &mut self.render.render_pipeline,
+            &self.render.graphics_system,
+            &self.application.application_assets,
             loaded_map_name,
         );
         let terrain_sync_elapsed = terrain_sync_started.elapsed();
@@ -269,7 +269,7 @@ impl CnCGameEngine {
             error!("Match start presentation environment unavailable: {error}");
             return None;
         }
-        Self::apply_map_lighting(&mut self.graphics_system, &mut self.render_pipeline);
+        Self::apply_map_lighting(&mut self.render.graphics_system, &mut self.render.render_pipeline);
         Some((terrain_sync_elapsed, minimap_elapsed))
     }
 
@@ -319,7 +319,7 @@ impl CnCGameEngine {
     ) -> Result<(), String> {
         self.host_ensure_presentation_env_for_hints()?;
         if self.last_presentation_frame.is_none() {
-            self.last_presentation_frame = self.render_pipeline.presentation_frame_handle();
+            self.last_presentation_frame = self.render.render_pipeline.presentation_frame_handle();
         }
         Ok(())
     }
@@ -443,17 +443,17 @@ impl CnCGameEngine {
         self.ensure_presentation_env_seeded()
             .map_err(anyhow::Error::msg)?;
         let mut world_bounds = self.presentation_world_bounds();
-        self.render_pipeline.initialize_minimap_renderer(
-            self.graphics_system.device_arc(),
-            self.graphics_system.queue_arc(),
+        self.render.render_pipeline.initialize_minimap_renderer(
+            self.render.graphics_system.device_arc(),
+            self.render.graphics_system.queue_arc(),
             world_bounds,
         )?;
 
         world_bounds = self.repair_minimap_presentation_bounds(world_bounds);
 
-        self.render_pipeline
+        self.render.render_pipeline
             .sync_heightmap_world_bounds(world_bounds);
-        self.render_pipeline
+        self.render.render_pipeline
             .update_minimap_world_bounds(world_bounds);
         Ok(())
     }
@@ -467,7 +467,7 @@ impl CnCGameEngine {
         if world_width > 1.0 && world_height > 1.0 {
             return world_bounds;
         }
-        let Some((w, h)) = self.render_pipeline.heightmap_world_size() else {
+        let Some((w, h)) = self.render.render_pipeline.heightmap_world_size() else {
             return world_bounds;
         };
         let half_w = w * 0.5;
@@ -476,13 +476,13 @@ impl CnCGameEngine {
             Vec3::new(-half_w, 0.0, -half_h),
             Vec3::new(half_w, 0.0, half_h),
         );
-        if let Some(pres) = self.render_pipeline.presentation_frame_mut() {
+        if let Some(pres) = self.render.render_pipeline.presentation_frame_mut() {
             pres.world_env.world_min = repaired.0.to_array();
             pres.world_env.world_max = repaired.1.to_array();
         }
         self.host_override_world_size(w, h);
         // Never replace a newer logic freeze with the match-start seed (frame 0).
-        if let Some(pres) = self.render_pipeline.presentation_frame() {
+        if let Some(pres) = self.render.render_pipeline.presentation_frame() {
             let pipeline_frame = pres.frame.0;
             let last_frame = self
                 .last_presentation_frame
@@ -490,7 +490,7 @@ impl CnCGameEngine {
                 .map(|p| p.frame.0)
                 .unwrap_or(0);
             if self.last_presentation_frame.is_none() || pipeline_frame >= last_frame {
-                self.last_presentation_frame = self.render_pipeline.presentation_frame_handle();
+                self.last_presentation_frame = self.render.render_pipeline.presentation_frame_handle();
             }
         }
         repaired
@@ -500,7 +500,7 @@ impl CnCGameEngine {
     /// Prefers pipeline freeze, then `last_presentation_frame`, then host GameLogic.
     pub(in crate::cnc_game_engine) fn presentation_world_bounds(&self) -> (Vec3, Vec3) {
         if let Some(frame) = self
-            .render_pipeline
+            .render.render_pipeline
             .presentation_frame()
             .or(self.last_presentation_frame.as_deref())
         {

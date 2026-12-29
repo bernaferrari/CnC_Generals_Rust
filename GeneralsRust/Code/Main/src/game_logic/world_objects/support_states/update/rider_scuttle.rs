@@ -17,12 +17,12 @@ impl GameLogic {
                 let delay = object
                     .thing()
                     .template
-                    .contain_module
+                    .transport.contain_module
                     .rider_change_scuttle_delay_frames?;
-                (object.thing().template.contain_module.kind
+                (object.thing().template.transport.contain_module.kind
                     == crate::game_logic::ContainModuleKind::RiderChange
                     && !object.status.destroyed
-                    && object.rider_change.is_scuttle_due(self.frame, delay))
+                    && object.rider_change.is_scuttle_due(self.timing.frame, delay))
                 .then_some(id)
             })
             .collect();

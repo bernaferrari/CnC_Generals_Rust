@@ -40,7 +40,7 @@ fn cancellation_refunds_once_and_preserves_the_other_building_site() {
         .unwrap();
     let site = logic.host_object(bid).unwrap();
     assert!(site.status.under_construction);
-    assert_eq!(site.construction.percent, 0.0);
+    assert_eq!(site.work.construction.percent, 0.0);
     let player = logic
         .get_players()
         .values()
@@ -61,7 +61,7 @@ fn cancellation_refunds_once_and_preserves_the_other_building_site() {
         };
         let object = logic.host_object_mut(factory).expect("created factory");
         let building = object
-            .building_data
+            .work.building_data
             .get_or_insert_with(|| Box::new(BuildingData::new(BuildingType::Barracks)));
         building.production_queue.push(ProductionItem {
             runtime_entry_identity: 0,
@@ -87,7 +87,7 @@ fn cancellation_refunds_once_and_preserves_the_other_building_site() {
     let building = logic
         .host_object(factory)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap();
     assert!(building.production_queue.is_empty());

@@ -124,16 +124,16 @@ impl PathfindingSystem {
         {
             self.seeker_player = o.owner_player_id.or(Some(o.team as u32));
             self.seeker_is_infantry = o.is_kind_of(KindOf::Infantry);
-            self.seeker_wings = matches!(o.locomotor.loco_appearance, LocomotorAppearance::Wings);
+            self.seeker_wings = matches!(o.motion.locomotor.loco_appearance, LocomotorAppearance::Wings);
             self.seeker_id = Some(o.id);
             self.seeker_team = Some(o.team);
-            self.seeker_crusher_level = o.collision.crusher_level;
+            self.seeker_crusher_level = o.motion.collision.crusher_level;
             self.seeker_is_dozer = o.is_kind_of(KindOf::Dozer);
-            self.seeker_downhill_only = o.locomotor.downhill_only;
-            self.seeker_can_path_through_units = o.collision.can_path_through_units;
+            self.seeker_downhill_only = o.motion.locomotor.downhill_only;
+            self.seeker_can_path_through_units = o.motion.collision.can_path_through_units;
             // C++ checkForMovement reads this from the receiving AI, while
             // Pathfinder::m_ignoreObstacleID independently controls terrain.
-            self.grid.query_ignore_unit_id = o.blocking.ignored_obstacle_id.map_or(0, |id| id.0);
+            self.grid.query_ignore_unit_id = o.motion.blocking.ignored_obstacle_id.map_or(0, |id| id.0);
             let radius = o.geometry_info().bounding_circle_radius();
             self.seeker_path_diameter = PathfindingGrid::path_diameter_for_unit(
                 radius,
@@ -1028,7 +1028,7 @@ impl PathfindingSystem {
             && !self.seeker_is_dozer
             // Someone stuck needs their own way round whatever is in it.
             && let Some(id) = seeker_id
-            && let Some(mover) = objects.lookup(&id).filter(|unit| !unit.blocking.is_blocked_and_stuck)
+            && let Some(mover) = objects.lookup(&id).filter(|unit| !unit.motion.blocking.is_blocked_and_stuck)
         {
             let by = crowd_routes::Traveller {
                 surfaces,

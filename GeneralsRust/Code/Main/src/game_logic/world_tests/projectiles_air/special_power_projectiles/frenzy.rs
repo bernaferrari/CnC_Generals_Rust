@@ -59,7 +59,7 @@ fn frenzy_buffs_allies_and_boosts_damage() {
                 ..Default::default()
             },
         );
-        unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        unit.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
     assert_eq!(game_logic.frenzies().activation_count(), 0);
@@ -104,11 +104,11 @@ fn frenzy_buffs_allies_and_boosts_damage() {
         ally.is_frenzy_buffed(),
         "in-radius ally must receive FRENZY residual buff"
     );
-    assert_eq!(ally.bonuses.frenzy_level, 1);
+    assert_eq!(ally.armament.bonuses.frenzy_level, 1);
     assert!((ally.frenzy_damage_multiplier() - 1.10).abs() < 0.001);
     assert_eq!(
-        ally.bonuses.frenzy_until_frame,
-        game_logic.frame + HostFrenzyLevel::One.duration_frames()
+        ally.armament.bonuses.frenzy_until_frame,
+        game_logic.timing.frame + HostFrenzyLevel::One.duration_frames()
     );
 
     // Out-of-radius ally: unaffected.
@@ -136,14 +136,14 @@ fn frenzy_buffs_allies_and_boosts_damage() {
     let enemy_hp_before = game_logic
         .host_object(enemy_id)
         .expect("enemy")
-        .health
+        .active_body_ledger.health
         .current;
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (ally, fixture_partition_ally) = game_logic
             .host_object_and_partition_mut(ally_id)
             .expect("ally");
-        ally.target = Some(enemy_id);
+        ally.targeting.target = Some(enemy_id);
         ally.set_ai_state(
             AIState::Attacking,
             ai_entry_frame,
@@ -173,7 +173,7 @@ fn frenzy_buffs_allies_and_boosts_damage() {
     let enemy_hp_after = game_logic
         .host_object(enemy_id)
         .expect("enemy")
-        .health
+        .active_body_ledger.health
         .current;
     let dealt = enemy_hp_before - enemy_hp_after;
     assert!(
@@ -185,9 +185,9 @@ fn frenzy_buffs_allies_and_boosts_damage() {
     let until = game_logic
         .host_object(ally_id)
         .expect("ally")
-        .bonuses.frenzy_until_frame;
-    assert!(until > game_logic.frame);
-    game_logic.frame = until;
+        .armament.bonuses.frenzy_until_frame;
+    assert!(until > game_logic.timing.frame);
+    game_logic.timing.frame = until;
     game_logic
         .update_ai(&[ally_id], 1.0 / 60.0)
         .expect("receiving AI operation succeeds");
@@ -209,8 +209,8 @@ fn frenzy_replacement_restarts_a_fired_weapon_in_each_receiving_world() {
         ensure_test_tank_template(&mut logic);
         ensure_test_player_for_team(&mut logic, Team::China);
         ensure_test_player_for_team(&mut logic, Team::USA);
-        logic.players.get_mut(&1).unwrap().alliance_team = 1;
-        logic.players.get_mut(&0).unwrap().alliance_team = 0;
+        logic.roster.players.get_mut(&1).unwrap().alliance_team = 1;
+        logic.roster.players.get_mut(&0).unwrap().alliance_team = 0;
         let mut definitions = std::collections::HashMap::new();
         assert_eq!(
             crate::assets::ini_template_loader::parse_weapon_definitions_ini_into(
@@ -224,7 +224,7 @@ fn frenzy_replacement_restarts_a_fired_weapon_in_each_receiving_world() {
             definitions.into_values().map(|rule| (rule.name.clone(), rule)).collect(),
             &[],
         ).unwrap();
-        logic.templates.get_mut("TestTank").unwrap().set_primary_weapon_name("FrenzyTestGun");
+        logic.definitions.templates.get_mut("TestTank").unwrap().set_primary_weapon_name("FrenzyTestGun");
         logic.admit_weapon_bonus_entries(&["FRENZY_ONE", "FRENZY_TWO"].map(|condition| {
             WeaponBonusEntry {
                 condition: condition.into(),
@@ -235,7 +235,7 @@ fn frenzy_replacement_restarts_a_fired_weapon_in_each_receiving_world() {
         let shooter = logic.create_object_for_player("TestTank", 1, Vec3::ZERO).unwrap();
         let target = logic.create_object_for_player("TestTank", 0, Vec3::new(10.0, 0.0, 0.0)).unwrap();
         let unit = logic.host_object_mut(shooter).unwrap();
-        unit.target = Some(target);
+        unit.targeting.target = Some(target);
         unit.set_ai_state(
             AIState::Attacking,
             30,
@@ -251,20 +251,20 @@ fn frenzy_replacement_restarts_a_fired_weapon_in_each_receiving_world() {
         (&mut first, first_shooter, first_target, 2.0),
         (&mut second, second_shooter, second_target, 3.0),
     ] {
-        logic.frame = 30;
+        logic.timing.frame = 30;
         let actor = logic.host_object(shooter).unwrap();
         let victim = logic.host_object(target).unwrap();
-        assert!(actor.weapon_ready_vs_target_with_owned_rof(0, logic.frame, 1.0), "fixture weapon must be ready");
+        assert!(actor.weapon_ready_vs_target_with_owned_rof(0, logic.timing.frame, 1.0), "fixture weapon must be ready");
         assert_eq!(actor.select_combat_weapon_slot(victim, 1.0), Some(0), "fixture must select primary");
-        let health = victim.health.current;
+        let health = victim.active_body_ledger.health.current;
         logic.update_combat(&[shooter, target], 1.0 / 30.0).unwrap();
-        let fired = logic.host_object(shooter).unwrap().weapon.as_ref().unwrap();
+        let fired = logic.host_object(shooter).unwrap().armament.weapon.as_ref().unwrap();
         assert_eq!(fired.last_fire_frame, 30, "combat must discharge the fixture weapon");
-        assert!(logic.host_object(target).unwrap().health.current < health, "discharge must damage target");
+        assert!(logic.host_object(target).unwrap().active_body_ledger.health.current < health, "discharge must damage target");
 
-        logic.frame = 36;
+        logic.timing.frame = 36;
         assert!(logic.activate_frenzy(1, Vec3::ZERO, Some(shooter), HostFrenzyLevel::One));
-        let weapon = logic.host_object(shooter).unwrap().weapon.as_ref().unwrap();
+        let weapon = logic.host_object(shooter).unwrap().armament.weapon.as_ref().unwrap();
         // C++ Weapon::onWeaponBonusChange restarts the reload clock and does
         // not change the actual shot time.
         assert_eq!(weapon.reload_started_frame, 36);
@@ -275,26 +275,26 @@ fn frenzy_replacement_restarts_a_fired_weapon_in_each_receiving_world() {
 
         // Both tiers have the same final ROF. Only the synchronous clear of
         // tier one and then set of tier two can restart this wait at frame 39.
-        logic.frame = 39;
+        logic.timing.frame = 39;
         assert!(logic.activate_frenzy(1, Vec3::ZERO, Some(shooter), HostFrenzyLevel::Two));
         let unit = logic.host_object(shooter).unwrap();
-        let weapon = unit.weapon.as_ref().unwrap();
-        assert_eq!(unit.bonuses.frenzy_level, 2);
+        let weapon = unit.armament.weapon.as_ref().unwrap();
+        assert_eq!(unit.armament.bonuses.frenzy_level, 2);
         assert_eq!(weapon.reload_started_frame, 39);
         assert_eq!(weapon.last_fire_frame, 30);
         assert!((weapon.last_bonus_rof - rate).abs() < 0.001);
         assert_eq!(weapon.next_fire_frame, 39 + (60.0 / rate) as u32);
 
-        let expiry = unit.bonuses.frenzy_until_frame;
-        logic.frame = expiry - 3;
-        let health = logic.host_object(target).unwrap().health.current;
+        let expiry = unit.armament.bonuses.frenzy_until_frame;
+        logic.timing.frame = expiry - 3;
+        let health = logic.host_object(target).unwrap().active_body_ledger.health.current;
         logic.update_combat(&[shooter, target], 1.0 / 30.0).unwrap();
-        assert!(logic.host_object(target).unwrap().health.current < health);
-        logic.frame = expiry;
+        assert!(logic.host_object(target).unwrap().active_body_ledger.health.current < health);
+        logic.timing.frame = expiry;
         logic.update_ai(&[shooter], 1.0 / 30.0).unwrap();
         let unit = logic.host_object(shooter).unwrap();
-        assert!(!unit.bonuses.frenzy);
-        let weapon = unit.weapon.as_ref().unwrap();
+        assert!(!unit.armament.bonuses.frenzy);
+        let weapon = unit.armament.weapon.as_ref().unwrap();
         assert_eq!(weapon.reload_started_frame, expiry);
         assert_eq!(weapon.last_fire_frame, expiry - 3);
         assert!((weapon.last_bonus_rof - 1.0).abs() < 0.001);
@@ -339,7 +339,7 @@ fn frenzy_buffs_allied_faction_units_not_just_same_team() {
                 ..Default::default()
             },
         );
-        unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        unit.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
     assert!(logic.activate_frenzy(
@@ -385,18 +385,18 @@ fn frenzy_walks_garrison_occupants_of_in_range_structure() {
                 ..Default::default()
             },
         );
-        unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        unit.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
     {
         let bunker_obj = logic.host_object_mut(bunker).unwrap();
         if !bunker_obj.add_occupant(rider) {
-            if let Some(bd) = bunker_obj.building_data.as_mut() {
+            if let Some(bd) = bunker_obj.work.building_data.as_mut() {
                 bd.max_garrison = bd.max_garrison.max(5);
                 if !bd.garrisoned_units.contains(&rider) {
                     bd.garrisoned_units.push(rider);
                 }
-            } else if !bunker_obj.occupants.contains(&rider) {
-                bunker_obj.occupants.push(rider);
+            } else if !bunker_obj.transit.occupants.contains(&rider) {
+                bunker_obj.transit.occupants.push(rider);
             }
         }
     }
@@ -455,7 +455,7 @@ fn frenzy_does_not_queue_superweapon_strike() {
                 ..Default::default()
             },
         );
-        caster.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        caster.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
     game_logic.queue_command(GameCommand {
@@ -479,7 +479,7 @@ fn frenzy_does_not_queue_superweapon_strike() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .powers.special_power_ready
+            .abilities.powers.special_power_ready
     );
     assert!(
         game_logic.frenzies().activation_count() > 0,

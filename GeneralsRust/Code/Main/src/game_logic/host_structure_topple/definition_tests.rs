@@ -72,12 +72,12 @@ fn invalid_authored_definition_is_rejected_before_actual_object_allocation() {
             None,
         );
         assert!(
-            matches!(&template.structure_topple_definition, Some(Err(_))),
+            matches!(&template.destruction.structure_topple_definition, Some(Err(_))),
             "{invalid}"
         );
         let mut owner = GameLogic::new();
         let mut peer = GameLogic::new();
-        owner.templates.insert(template.name.clone(), template);
+        owner.definitions.templates.insert(template.name.clone(), template);
         assert!(
             owner
                 .create_object("FilteredTopple", Team::USA, glam::Vec3::ZERO)
@@ -86,8 +86,8 @@ fn invalid_authored_definition_is_rejected_before_actual_object_allocation() {
         );
         assert_eq!(owner.host_objects().registered_len(), 0);
         let valid = ThingTemplate::new("ValidAfterRejection");
-        owner.templates.insert(valid.name.clone(), valid.clone());
-        peer.templates.insert(valid.name.clone(), valid);
+        owner.definitions.templates.insert(valid.name.clone(), valid.clone());
+        peer.definitions.templates.insert(valid.name.clone(), valid);
         assert_eq!(
             owner.create_object("ValidAfterRejection", Team::USA, glam::Vec3::ZERO),
             peer.create_object("ValidAfterRejection", Team::USA, glam::Vec3::ZERO),

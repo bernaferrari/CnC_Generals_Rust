@@ -115,7 +115,7 @@ End
     let id = world
         .create_object_for_player("LandingPhaseVictim", 1, Vec3::ZERO)
         .unwrap();
-    let mut shroud = world.world_services.shroud().lock().unwrap();
+    let mut shroud = world.services.world_services.shroud().lock().unwrap();
     shroud.init_shroud_grid(128., 128.);
     shroud.reveal_map_for_player_permanently(1).unwrap();
     shroud.set_host_object_shroud_status(1, id.0, ObjectShroudStatus::Clear);
@@ -124,12 +124,12 @@ End
 }
 fn resting(world: &mut GameLogic, id: ObjectId) {
     let object = world.objects.get_mut(&id).unwrap();
-    object.health.current = 40.;
+    object.active_body_ledger.health.current = 40.;
     assert!(
-        object.collision.kill_when_resting_on_ground,
+        object.motion.collision.kill_when_resting_on_ground,
         "receiving authored PhysicsBehavior, not snapshot-only fixture mutation"
     );
-    object.physics_motion.is_in_freefall = true;
+    object.motion.physics_motion.is_in_freefall = true;
     object.set_status_disabled_freefall(true);
     object.movement.velocity = Vec3::ZERO;
     object.model_condition_bits |=
@@ -137,7 +137,7 @@ fn resting(world: &mut GameLogic, id: ObjectId) {
 }
 fn assert_dead_owner(world: &GameLogic, id: ObjectId) {
     let object = &world.objects[&id];
-    assert_eq!(object.health.current, 0.);
+    assert_eq!(object.active_body_ledger.health.current, 0.);
     assert!(
         object.status.on_die_started,
         "actual installed onDie, not standalone peel"
@@ -146,7 +146,7 @@ fn assert_dead_owner(world: &GameLogic, id: ObjectId) {
         let declaration = object
             .thing()
             .template
-            .native_die_declarations
+            .modules.native_die_declarations
             .as_ref()
             .unwrap()
             .iter()
@@ -154,7 +154,7 @@ fn assert_dead_owner(world: &GameLogic, id: ObjectId) {
             .expect("authored Die slot");
         assert!(
             object
-                .native_die_runtime
+                .life.native_die_runtime
                 .completed
                 .contains(&declaration.source_index),
             "authored {tag} slot must complete"
@@ -193,7 +193,7 @@ fn bulk_stamp_kill_bit_runs_installed_die_before_armor_and_survives_encoded_cont
             for candidate in [&mut owner, &mut restored] {
                 candidate.stamp_airborne_targets_from_locomotor(&[id]);
                 assert_dead_owner(candidate, id);
-                assert!(candidate.session_view.impulse.intensity > 0.);
+                assert!(candidate.view.session_view.impulse.intensity > 0.);
                 assert_eq!(
                     events.try_iter().collect::<Vec<_>>(),
                     vec![(DIE, None), (ARMOR, None)]
@@ -201,9 +201,9 @@ fn bulk_stamp_kill_bit_runs_installed_die_before_armor_and_survives_encoded_cont
             }
             // Armor coefficient zero proves Object::kill's m_kill path; merely
             // sending current HP as ordinary UNRESISTABLE damage leaves 40 HP.
-            assert_eq!(peer.objects[&id].health.current, 100.);
+            assert_eq!(peer.objects[&id].active_body_ledger.health.current, 100.);
             assert!(!peer.objects[&id].status.on_die_started);
-            assert_eq!(peer.session_view.impulse.intensity, 0.);
+            assert_eq!(peer.view.session_view.impulse.intensity, 0.);
             let post = builder.create_world_snapshot(&owner).unwrap();
             let post_bytes = generals_save::codec::encode(&post).unwrap();
             let post =
@@ -237,17 +237,17 @@ fn actual_shock_stun_fall_completes_installed_die_before_self_source_armor() {
                 &mut Default::default(),
                 fixture_partition_object,
             );
-            object.shock.stun_frames = 20;
-            object.shock.allow_bounce = false;
-            object.shock.was_airborne = true;
-            object.physics_motion.was_airborne_last_frame = true;
+            object.motion.shock.stun_frames = 20;
+            object.motion.shock.allow_bounce = false;
+            object.motion.shock.was_airborne = true;
+            object.motion.physics_motion.was_airborne_last_frame = true;
             object.set_velocity_per_tick(Vec3::new(0., -10., 0.));
-            object.physics.physics_mass = 1.;
-            object.collision.min_fall_speed_for_damage = 0.;
-            object.collision.fall_height_damage_factor = 100.;
+            object.motion.physics.physics_mass = 1.;
+            object.motion.collision.min_fall_speed_for_damage = 0.;
+            object.motion.collision.fall_height_damage_factor = 100.;
             owner.tick_shock_stun_all();
             assert_dead_owner(&owner, id);
-            assert!(owner.session_view.impulse.intensity > 0.);
+            assert!(owner.view.session_view.impulse.intensity > 0.);
             assert_eq!(
                 events.try_iter().collect::<Vec<_>>(),
                 vec![(DIE, Some(id.0)), (ARMOR, Some(id.0))]
@@ -257,9 +257,9 @@ fn actual_shock_stun_fall_completes_installed_die_before_self_source_armor() {
                     & (1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_SPLATTED),
                 0
             );
-            assert_eq!(peer.objects[&id].health.current, 100.);
+            assert_eq!(peer.objects[&id].active_body_ledger.health.current, 100.);
             assert!(!peer.objects[&id].status.on_die_started);
-            assert_eq!(peer.session_view.impulse.intensity, 0.);
+            assert_eq!(peer.view.session_view.impulse.intensity, 0.);
         },
     );
 }
@@ -288,7 +288,7 @@ fn stamp_clears_freefall_before_resting_request_and_rereads_effective_death_for_
         crate::game_logic::combat::DamageType::Unresistable
     );
     assert!(!object.status.disabled_freefall, "CPP875 precedes kill891");
-    assert!(!object.physics_motion.is_in_freefall);
+    assert!(!object.motion.physics_motion.is_in_freefall);
     assert_eq!(
         object.model_condition_bits
             & (1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_FREEFALL),
@@ -297,14 +297,14 @@ fn stamp_clears_freefall_before_resting_request_and_rereads_effective_death_for_
 
     // A rejected/dead falling attempt can return nonlethal while current Body
     // is still effectively dead. CPP865 observes the Body after that return.
-    object.collision.kill_when_resting_on_ground = false;
-    object.health.current = 0.;
+    object.motion.collision.kill_when_resting_on_ground = false;
+    object.active_body_ledger.health.current = 0.;
     object.status.effectively_dead = true;
     object.status.destroyed = false;
-    object.physics_motion.was_airborne_last_frame = true;
+    object.motion.physics_motion.was_airborne_last_frame = true;
     object.set_velocity_per_tick(Vec3::new(0., -10., 0.));
-    object.collision.min_fall_speed_for_damage = 0.;
-    object.collision.fall_height_damage_factor = 100.;
+    object.motion.collision.min_fall_speed_for_damage = 0.;
+    object.motion.collision.fall_height_damage_factor = 100.;
     object.set_status_disabled_freefall(true);
     owner.stamp_airborne_targets_from_locomotor(&[id]);
     assert_ne!(

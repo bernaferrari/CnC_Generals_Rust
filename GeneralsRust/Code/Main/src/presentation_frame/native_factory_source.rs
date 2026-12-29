@@ -7,7 +7,7 @@ impl GameLogic {
         local_player_id: u32,
     ) -> Option<std::sync::Arc<generals_presentation::draw::ReceivingSciencePlayer>> {
         let player = self.get_player(local_player_id)?;
-        let content = self.object_content.receiving_module_content.as_ref()?;
+        let content = self.definitions.object_content.receiving_module_content.as_ref()?;
         let sciences = player
             .unlocked_sciences
             .iter()
@@ -37,7 +37,7 @@ impl GameLogic {
         let template = object.get_template();
         // GameLogic.cpp4115 always supplies this Object's own template. Disguise
         // substitution belongs to its later update, not the fresh constructor.
-        let receiving = template.receiving_client_template.as_ref().ok_or_else(|| {
+        let receiving = template.draw.receiving_client_template.as_ref().ok_or_else(|| {
             format!(
                 "factory Object {} '{}' has no admitted receiving Drawable template",
                 id.0, template.name
@@ -66,7 +66,7 @@ impl GameLogic {
             ));
         }
         let (_, night) = super::world_env::current_model_environment(self);
-        let indicator = if let Some(raw) = object.appearance.custom_indicator_color {
+        let indicator = if let Some(raw) = object.display.appearance.custom_indicator_color {
             [(raw >> 16) as u8, (raw >> 8) as u8, raw as u8]
         } else if let Some(player) = object
             .owner_player_id
@@ -84,7 +84,7 @@ impl GameLogic {
         let science = self.freeze_receiving_science_player(local_player_id);
         let health = self
             .host_authoritative_health(id)
-            .unwrap_or(object.health.current);
+            .unwrap_or(object.active_body_ledger.health.current);
         let velocity = object.physical_velocity();
         let speed_squared = super::build::draw_speed_squared(velocity);
         let frame = self.get_current_frame() as u32;
@@ -92,9 +92,9 @@ impl GameLogic {
         let (ammo_total, ammo_full) = object.get_ammo_pip_showing_info().unwrap_or((0, 0));
         let mut kinds = template.kind_of.iter().copied().collect::<Vec<_>>();
         kinds.sort_by_key(|kind| *kind as u32);
-        let float_yaw = object.collapse.float_update.as_ref().map_or(0.0, |state| state.yaw);
+        let float_yaw = object.display.collapse.float_update.as_ref().map_or(0.0, |state| state.yaw);
         let float_pitch = object
-            .collapse.float_update
+            .display.collapse.float_update
             .as_ref()
             .map_or(0.0, |state| state.pitch);
         let render = crate::game_logic::NativeSlaveSource {
@@ -107,8 +107,8 @@ impl GameLogic {
             float_pitch,
             under_construction: facts.under_construction,
             construction_percent: facts.construction_percent,
-            max_height_above_position: if template.geometry_info.authored {
-                template.geometry_info.max_height_above_position()
+            max_height_above_position: if template.geometry.geometry_info.authored {
+                template.geometry.geometry_info.max_height_above_position()
             } else {
                 0.0
             },
@@ -140,15 +140,15 @@ impl GameLogic {
             ),
             team_color: self
                 .player_house_color_rgba(object.owner_player_id)
-                .unwrap_or(object.appearance.team_color),
+                .unwrap_or(object.display.appearance.team_color),
             effectively_stealthed: object.is_effectively_stealthed(),
             // Drawable's constructor starts visible. Viewer-relative stealth
             // admission is performed by the ordinary later client update.
             scene_hidden_by_stealth: false,
             health_current: health,
-            health_max: object.health.maximum,
+            health_max: object.active_body_ledger.health.maximum,
             selected: object.status.selected,
-            veterancy_level: match object.experience.level {
+            veterancy_level: match object.veterancy.experience.level {
                 VeterancyLevel::Rookie => 0,
                 VeterancyLevel::Veteran => 1,
                 VeterancyLevel::Elite => 2,
@@ -161,7 +161,7 @@ impl GameLogic {
             ammo_pip_full: ammo_full.min(255) as u8,
             occupant_count: facts.occupant_count.min(255) as u8,
             max_garrison: object
-                .building_data
+                .work.building_data
                 .as_ref()
                 .map_or(0, |building| building.max_garrison)
                 .min(255) as u8,
@@ -170,7 +170,7 @@ impl GameLogic {
                 && object.owner_player_id == Some(local_player_id),
             bomb_type,
             bomb_timer_seconds: bomb_seconds,
-            weapon_bonus_enthusiastic: object.bonuses.enthusiastic,
+            weapon_bonus_enthusiastic: object.armament.bonuses.enthusiastic,
             show_healing: object.should_show_healing_icon(frame),
             healing_icon_type: if object.is_kind_of(KindOf::Structure) {
                 1
@@ -180,9 +180,9 @@ impl GameLogic {
                 0
             },
             garrisoned_ids: object.contained_units().iter().map(|id| id.0).collect(),
-            emoticon_name: object.appearance.emoticon.name.clone(),
-            emoticon_frames_left: object.appearance.emoticon.frames_left,
-            formation_id: object.navigation.formation_id,
+            emoticon_name: object.display.appearance.emoticon.name.clone(),
+            emoticon_frames_left: object.display.appearance.emoticon.frames_left,
+            formation_id: object.motion.navigation.formation_id,
             caption: crate::command_executor::host_beacon_caption(self, id).unwrap_or_default(),
             draw_module_names: models.module_class_names(),
             health_box_width: object.get_health_box_dimensions().1,
@@ -217,7 +217,7 @@ impl GameLogic {
                 )
                 .map_err(generals_sim::GameLogicError::Configuration)?;
             let birth = self.native_drawable_birth_context();
-            let content = self.object_content.receiving_module_content.as_mut().ok_or_else(|| {
+            let content = self.definitions.object_content.receiving_module_content.as_mut().ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration(format!(
                     "Object {} birth requires its receiving content owner",
                     id.0

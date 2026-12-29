@@ -238,6 +238,46 @@ mod tests {
     use glam::Vec3;
 
     #[test]
+    fn strike_delivery_round_trips_through_flat_archives() {
+        use HostSuperweaponKind as Kind;
+        use StrikeDelivery as Delivery;
+        for (kind, delivery) in [
+            (Kind::DaisyCutter, Delivery::Registry),
+            (Kind::CarpetBomb, Delivery::Carpet),
+            (Kind::A10Strike, Delivery::A10),
+            (Kind::NuclearMissile, Delivery::Neutron),
+            (Kind::ScudStorm, Delivery::Scud),
+            (Kind::AnthraxBomb, Delivery::Anthrax),
+            (Kind::ArtilleryBarrage, Delivery::Artillery(Vec::new())),
+            (Kind::ArtilleryBarrage, Delivery::Artillery(vec![ObjectId(8)])),
+        ] {
+            let mut queue = HostSpecialPowerStrikeRegistry::new();
+            let id = queue.queue(kind, ObjectId(7), Team::USA, Vec3::X, 90);
+            let strike = queue.get_mut(id).unwrap();
+            strike.delivery = delivery;
+            assert_eq!(strike.scud.is_some(), kind == Kind::ScudStorm);
+            let bytes = named::encode(strike).unwrap();
+            let restored: HostSpecialPowerStrike = named::decode_exact(&bytes).unwrap();
+            assert_eq!(restored, *strike);
+            assert_eq!(restored.scud.is_some(), kind == Kind::ScudStorm);
+            let json = serde_json::to_value(strike).unwrap();
+            assert!(json.get("delivery").is_none());
+            assert_eq!(json["live_a10_delivery"], kind == Kind::A10Strike);
+        }
+    }
+
+    #[test]
+    fn a_conflicting_legacy_flight_cannot_claim_an_unrelated_payload() {
+        let mut queue = HostSpecialPowerStrikeRegistry::new();
+        let id = queue.queue(HostSuperweaponKind::CarpetBomb, ObjectId(7), Team::USA, Vec3::X, 90);
+        let mut json = serde_json::to_value(queue.get(id).unwrap()).unwrap();
+        json["live_a10_delivery"] = true.into();
+        json["live_carpet_delivery"] = true.into();
+        let strike: HostSpecialPowerStrike = serde_json::from_value(json).unwrap();
+        assert_eq!(strike.delivery, StrikeDelivery::Carpet);
+    }
+
+    #[test]
     fn restore_continues_damage_fields_without_replaying_spawn_events() {
         let mut source = HostSpecialPowerStrikeRegistry::new();
         source.spawn_radiation_field(ObjectId(7), Team::China, Vec3::X, 90, 4);

@@ -6,13 +6,13 @@ fn defector_rejects_structure_contained_and_unfinished() {
     let mut logic = GameLogic::new();
     let mut cc = ThingTemplate::new("AmericaCommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let mut tank = ThingTemplate::new("TestTank");
     tank.add_kind_of(KindOf::Vehicle).set_health(200.0);
-    logic.templates.insert("TestTank".into(), tank);
+    logic.definitions.templates.insert("TestTank".into(), tank);
     let mut barracks = ThingTemplate::new("GLABarracks");
     barracks.add_kind_of(KindOf::Structure).set_health(800.0);
-    logic.templates.insert("GLABarracks".into(), barracks);
+    logic.definitions.templates.insert("GLABarracks".into(), barracks);
 
     let caster = logic
         .create_object("AmericaCommandCenter", Team::USA, Vec3::ZERO)
@@ -25,7 +25,7 @@ fn defector_rejects_structure_contained_and_unfinished() {
         .unwrap();
     if let Some(o) = logic.host_object_mut(unfinished) {
         o.set_status_under_construction(true);
-        o.construction.percent = 0.2;
+        o.work.construction.percent = 0.2;
     }
     let contained = logic
         .create_object("TestTank", Team::GLA, Vec3::new(60.0, 0.0, 0.0))
@@ -62,16 +62,16 @@ fn defector_idles_and_kicks_cargo() {
         .set_map_relationship(2, game_engine::common::game_common::Relationship::Enemies);
     let mut cc = ThingTemplate::new("AmericaCommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let mut humvee = ThingTemplate::new("AmericaVehicleHumvee");
     humvee.add_kind_of(KindOf::Vehicle).set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".into(), humvee);
     let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
 
     let caster = logic
@@ -100,7 +100,7 @@ fn defector_idles_and_kicks_cargo() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         v.set_status_attacking(true);
-        v.occupants.push(cargo);
+        v.transit.occupants.push(cargo);
     }
     if let Some((c, fixture_partition_c)) = logic.host_object_and_partition_mut(cargo) {
         c.set_contained_by_with_partition_owner(Some(victim), true, fixture_partition_c);
@@ -111,7 +111,7 @@ fn defector_idles_and_kicks_cargo() {
     assert_eq!(v.team, Team::USA);
     assert!(matches!(v.ai_state(), AIState::Idle));
     assert!(!v.status.attacking);
-    assert!(v.target.is_none());
+    assert!(v.targeting.target.is_none());
     assert!(v.is_undetected_defector());
     // C++ TransportContain::onCapture kicks via orderAllPassengersToExit —
     // an async walk-out over subsequent frames, not an instant clear.
@@ -119,7 +119,7 @@ fn defector_idles_and_kicks_cargo() {
         logic.update();
     }
     let rider = logic.host_object(cargo).unwrap();
-    assert!(rider.contained_by.is_none());
+    assert!(rider.transit.contained_by.is_none());
     assert_eq!(rider.team, Team::GLA);
 }
 
@@ -134,11 +134,11 @@ fn defector_uses_authored_special_power_detection_time() {
         .set_map_relationship(2, game_engine::common::game_common::Relationship::Enemies);
     let mut caster_tpl = ThingTemplate::new("DefectorCaster");
     caster_tpl.add_kind_of(KindOf::Structure).set_health(1000.0);
-    caster_tpl.defector_detection_frames = Some(123);
-    logic.templates.insert("DefectorCaster".into(), caster_tpl);
+    caster_tpl.powers.defector_detection_frames = Some(123);
+    logic.definitions.templates.insert("DefectorCaster".into(), caster_tpl);
     let mut victim_tpl = ThingTemplate::new("GLATechnical");
     victim_tpl.add_kind_of(KindOf::Vehicle).set_health(200.0);
-    logic.templates.insert("GLATechnical".into(), victim_tpl);
+    logic.definitions.templates.insert("GLATechnical".into(), victim_tpl);
     let caster = logic
         .create_object("DefectorCaster", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -146,5 +146,5 @@ fn defector_uses_authored_special_power_detection_time() {
         .create_object("GLATechnical", Team::GLA, Vec3::new(30.0, 0.0, 0.0))
         .unwrap();
     assert!(logic.activate_defector(caster, victim));
-    assert_eq!(logic.tactical_powers.defector_special.last_detection_frames, 123);
+    assert_eq!(logic.special_ops.tactical_powers.defector_special.last_detection_frames, 123);
 }

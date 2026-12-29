@@ -712,7 +712,7 @@ impl AcademyStats {
             AcademyAdviceContext {
                 frame: time::frame(),
                 use_alternate_mouse: crate::common::global_data::read_safe()
-                    .map(|data| data.use_alternate_mouse)
+                    .map(|data| data.controls.use_alternate_mouse)
                     .unwrap_or(false),
                 local_player_mines: crate::common::common_services::common_services()
                     .system

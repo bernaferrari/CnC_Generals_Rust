@@ -488,13 +488,13 @@ fn run_campaign_mission(
             == victory_rules_for_map(&host_map_identity, Some(&campaign_context));
     // Decoding a map is independent of installing its lists in this world.
     let mission_scripts_installed_count = logic.installed_mission_script_count();
-    let scripts_installed = logic.scripts_loaded && mission_scripts_installed_count > 0;
+    let scripts_installed = logic.scenario.scripts_loaded && mission_scripts_installed_count > 0;
 
     let named_units_visible = !logic.host_named_unit_id_map().is_empty()
         || logic
             .host_objects()
             .registered_values()
-            .any(|o| !o.name.is_empty());
+            .any(|o| !o.identity.name.is_empty());
 
     #[cfg(feature = "game_client")]
     let mut headless_particles = if pristine_assets.is_some() {
@@ -513,8 +513,8 @@ fn run_campaign_mission(
     let mut local_victory_observed = false;
     let mut first_caption_frame = None;
     let mut first_caption_label = None;
-    let failures_before = logic.scripting.mission_script_failures;
-    let script_counter_before = logic.mission_script_counter;
+    let failures_before = logic.scenario.scripting.mission_script_failures;
+    let script_counter_before = logic.scenario.mission_script_counter;
     let frame_before = logic.get_frame();
     for _ in 0..frames {
         if let Some(assets) = pristine_assets.as_deref() {
@@ -527,7 +527,7 @@ fn run_campaign_mission(
         } else {
             logic.update_with_script_effects(Default::default())?;
         }
-        if logic.scripting.mission_script_failures != failures_before {
+        if logic.scenario.scripting.mission_script_failures != failures_before {
             return Err(generals_sim::GameLogicError::Configuration(format!(
                 "Campaign {host_map_identity} script execution failed at frame {}",
                 logic.get_frame()
@@ -562,7 +562,7 @@ fn run_campaign_mission(
     }
     let frame_after = logic.get_frame();
     let frames_advanced = frame_after.saturating_sub(frame_before);
-    let mission_script_counter = logic.mission_script_counter;
+    let mission_script_counter = logic.scenario.mission_script_counter;
     let scripts_tick_ok =
         scripts_installed && mission_script_counter > script_counter_before && frames_advanced > 0;
 

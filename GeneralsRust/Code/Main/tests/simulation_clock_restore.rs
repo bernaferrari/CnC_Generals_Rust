@@ -90,7 +90,7 @@ fn malformed_terrain_is_rejected_before_replacing_a_live_session() {
         let mut receiving = GameLogic::new();
         receiving.add_player(Player::new(7, Team::USA, "Receiving player", true));
         receiving
-            .templates
+            .definitions.templates
             .insert("RestoreProbe".into(), ThingTemplate::new("RestoreProbe"));
         let object = receiving
             .create_object_for_player("RestoreProbe", 7, Vec3::ZERO)

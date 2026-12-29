@@ -34,12 +34,12 @@ fn authored_garrison_spawn_uses_door_in_independent_worlds() {
     assert!(world.reserve_garrison_spawn_exit(owner, &mut Default::default()));
     world.set_current_frame(1);
     world.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
-    let children = world.host_object(owner).unwrap().spawn_behavior.child_births();
+    let children = world.host_object(owner).unwrap().life.spawn_behavior.child_births();
     assert_eq!(children.len(), 1);
-    assert!(peer.host_object(peer_owner).unwrap().spawn_behavior.child_births().is_empty());
+    assert!(peer.host_object(peer_owner).unwrap().life.spawn_behavior.child_births().is_empty());
     peer.set_current_frame(1);
     peer.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
-    let peer_children = peer.host_object(peer_owner).unwrap().spawn_behavior.child_births();
+    let peer_children = peer.host_object(peer_owner).unwrap().life.spawn_behavior.child_births();
     assert_eq!(peer_children.len(), 1);
     assert_eq!(children[0].0, peer_children[0].0);
     assert_eq!(world.host_object(children[0].0).unwrap().get_position(),
@@ -80,7 +80,7 @@ End
     assert!(!world.reserve_garrison_spawn_exit(owner, &mut Default::default()));
     world.set_current_frame(1);
     world.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
-    assert!(world.host_object(owner).unwrap().spawn_behavior.child_births().is_empty());
+    assert!(world.host_object(owner).unwrap().life.spawn_behavior.child_births().is_empty());
 }
 
 #[test]
@@ -90,7 +90,7 @@ fn pending_authored_spawn_survives_snapshot_and_stays_session_owned() {
     assert_eq!(owner, peer_owner);
     source.set_current_frame(0);
     source.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
-    assert!(source.host_object(owner).unwrap().spawn_behavior.child_births().is_empty());
+    assert!(source.host_object(owner).unwrap().life.spawn_behavior.child_births().is_empty());
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let bytes = generals_save::codec::encode(&snapshot).unwrap();
@@ -104,14 +104,14 @@ fn pending_authored_spawn_survives_snapshot_and_stays_session_owned() {
         source.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
         restored.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
     }
-    let source_children = source.host_object(owner).unwrap().spawn_behavior.child_births();
-    let restored_children = restored.host_object(owner).unwrap().spawn_behavior.child_births();
+    let source_children = source.host_object(owner).unwrap().life.spawn_behavior.child_births();
+    let restored_children = restored.host_object(owner).unwrap().life.spawn_behavior.child_births();
     assert_eq!(source_children.len(), 1);
     assert_eq!(restored_children.len(), 1);
     assert_eq!(source_children[0].0, restored_children[0].0);
     assert_eq!(source.host_object(source_children[0].0).unwrap().get_position(),
         restored.host_object(restored_children[0].0).unwrap().get_position());
-    assert!(peer.host_object(peer_owner).unwrap().spawn_behavior.child_births().is_empty());
+    assert!(peer.host_object(peer_owner).unwrap().life.spawn_behavior.child_births().is_empty());
 }
 
 mod hive_roster {
@@ -213,12 +213,12 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
     let first_health = first
         .host_object(ObjectId(first_roster[0]))
         .unwrap()
-        .health
+        .active_body_ledger.health
         .current;
     let second_health = first
         .host_object(ObjectId(first_roster[1]))
         .unwrap()
-        .health
+        .active_body_ledger.health
         .current;
     first.apply_host_hive_damage_from(
         site,
@@ -231,7 +231,7 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
         first
             .host_object(ObjectId(first_roster[0]))
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current,
         first_health - 12.0
     );
@@ -239,14 +239,14 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
         first
             .host_object(ObjectId(first_roster[1]))
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current,
         second_health
     );
     assert_eq!(
         peer.host_object(ObjectId(first_roster[0]))
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current,
         100.0,
         "the same-ID peer roster is isolated"
@@ -255,7 +255,7 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
     // C++ HiveStructureBody does not run its source/propagate/swallow branch
     // if the source Object no longer resolves; the hit falls through to the
     // structure body even when the roster has live children.
-    let site_health = first.host_object(site).unwrap().health.current;
+    let site_health = first.host_object(site).unwrap().active_body_ledger.health.current;
     first.apply_host_hive_damage_from(
         site,
         7.0,
@@ -264,7 +264,7 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
         None,
     ).unwrap();
     assert_eq!(
-        first.host_object(site).unwrap().health.current,
+        first.host_object(site).unwrap().active_body_ledger.health.current,
         site_health - 7.0
     );
 
@@ -308,9 +308,9 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
     let active_child_health = active_body
         .host_object(ObjectId(active_children[0]))
         .unwrap()
-        .health
+        .active_body_ledger.health
         .current;
-    let active_site_health = active_body.host_object(active_site).unwrap().health.current;
+    let active_site_health = active_body.host_object(active_site).unwrap().active_body_ledger.health.current;
     active_body.apply_host_hive_damage_from(
         active_site,
         5.0,
@@ -322,13 +322,13 @@ fn stinger_hive_damage_uses_receiving_roster_order_and_death_deadlines() {
         active_body
             .host_object(ObjectId(active_children[0]))
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current,
         active_child_health,
         "ActiveBody must not enter the HiveStructureBody redirection path"
     );
     assert_eq!(
-        active_body.host_object(active_site).unwrap().health.current,
+        active_body.host_object(active_site).unwrap().active_body_ledger.health.current,
         active_site_health - 5.0
     );
 
@@ -400,9 +400,9 @@ fn hive_damage_masks_follow_receiving_body_and_source() {
         Some(peer_shooter),
     ).unwrap();
     assert!(roster(&first, site).is_empty());
-    assert_eq!(peer.host_object(peer_child).unwrap().health.current, 100.0);
-    assert_eq!(first.host_object(site).unwrap().health.current, 1000.0);
-    assert_eq!(peer.host_object(peer_site).unwrap().health.current, 990.0);
+    assert_eq!(peer.host_object(peer_child).unwrap().active_body_ledger.health.current, 100.0);
+    assert_eq!(first.host_object(site).unwrap().active_body_ledger.health.current, 1000.0);
+    assert_eq!(peer.host_object(peer_site).unwrap().active_body_ledger.health.current, 990.0);
     // With no child, a resolved source is swallowed; a missing source falls
     // through to the body even though both authored flags are set.
     first.apply_host_hive_damage_from(
@@ -412,7 +412,7 @@ fn hive_damage_masks_follow_receiving_body_and_source() {
         None,
         Some(shooter),
     ).unwrap();
-    assert_eq!(first.host_object(site).unwrap().health.current, 1000.0);
+    assert_eq!(first.host_object(site).unwrap().active_body_ledger.health.current, 1000.0);
     first.apply_host_hive_damage_from(
         site,
         10.0,
@@ -420,6 +420,6 @@ fn hive_damage_masks_follow_receiving_body_and_source() {
         None,
         None,
     ).unwrap();
-    assert_eq!(first.host_object(site).unwrap().health.current, 990.0);
+    assert_eq!(first.host_object(site).unwrap().active_body_ledger.health.current, 990.0);
 }
 }

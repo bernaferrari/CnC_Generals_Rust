@@ -135,8 +135,8 @@ impl TerrainVisualImpl {
     /// The next draw validates both independently. Geometry, samplers and
     /// bind groups stay local to each visual.
     pub fn inherit_ground_resources(&mut self, previous: &mut Self) {
-        if self.ground_resources.is_none() {
-            self.ground_resources = previous.ground_resources.take();
+        if self.ground.ground_resources.is_none() {
+            self.ground.ground_resources = previous.ground.ground_resources.take();
         }
     }
 }

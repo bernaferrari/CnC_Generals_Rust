@@ -63,7 +63,7 @@ impl CnCGameEngine {
         &mut self,
         dispatch: StartupNewGameDispatch,
     ) -> Option<HostStartRequest> {
-        let recorder = self.game_logic.replay_pending.recorder_owned();
+        let recorder = self.game_logic.timing.replay_pending.recorder_owned();
         if !recorder.is_playback() {
             warn!("Rejecting native Replay start without its receiving admitted header/reader");
             return None;
@@ -72,8 +72,8 @@ impl CnCGameEngine {
         let original_mode = recorder.get_game_mode();
         let mut config = match crate::skirmish_config::replay_admission::config_from_recorded_info(
             &info,
-            self.game_logic.player_setup.player_template_definitions.as_ref(),
-            self.game_logic.player_setup.multiplayer_definitions.as_deref(),
+            self.game_logic.definitions.player_setup.player_template_definitions.as_ref(),
+            self.game_logic.definitions.player_setup.multiplayer_definitions.as_deref(),
         ) {
             Ok(config) => config,
             Err(error) => {
@@ -123,21 +123,21 @@ impl CnCGameEngine {
         shell: bool,
         operation: NativeLogicOperation,
     ) -> crate::game_logic::NativeTickProgress {
-        if self.game_paused {
+        if self.pause.game_paused {
             assert!(matches!(operation, NativeLogicOperation::Begin));
             return crate::game_logic::NativeTickProgress::Complete(Default::default());
         }
         if self.game_logic.is_paused() {
             self.game_logic.set_paused(false);
         }
-        let paced_match = !shell && self.render_limit.paced();
+        let paced_match = !shell && self.clock.render_limit.paced();
         // The command phase normally prefers the host timestamp over dt.
         // For a paced match that would discard updates above 30 Hz.
         let dt = if paced_match { generals_sim::time::LOGIC_FRAME_TIMESTEP } else { dt };
         let timing = if shell || paced_match {
             None
         } else {
-            self.last_frame_timing
+            self.clock.last_frame_timing
         };
         self.with_command_receivers(!shell, |logic, effects, before, after| {
             match operation {
@@ -179,11 +179,11 @@ impl CnCGameEngine {
         let gather = observe_match.then(|| {
             (self.host_physical_gather_evidence_eligible(), self.local_player_id_for_ui())
         });
-        let pending_gather_attempts = &mut self.pending_physical_gather_attempts;
-        let tracked_carriers = &mut self.physical_gather_carrier_ids;
-        let playability = &mut self.interactive_playability;
+        let pending_gather_attempts = &mut self.orders.pending_physical_gather_attempts;
+        let tracked_carriers = &mut self.orders.physical_gather_carrier_ids;
+        let playability = &mut self.host.interactive_playability;
         #[cfg(feature = "game_client")]
-        let window_manager_owner = self.game_client.window_manager_owner();
+        let window_manager_owner = self.control.game_client.window_manager_owner();
         #[cfg(feature = "game_client")]
         let mut script_window_messages = Vec::new();
         #[cfg(feature = "game_client")]
@@ -196,39 +196,39 @@ impl CnCGameEngine {
             script_window_stream,
             script_game_text,
         ) = self
-            .game_client
+            .control.game_client
             .split_frame_snow_drawable_script_ui_and_hints(&mut script_window_messages);
         #[cfg(feature = "game_client")]
-        let cinematic_window = &self.window;
+        let cinematic_window = &self.application.window;
         #[cfg(feature = "game_client")]
         let mut cinematic_cursor = |visible| cinematic_window.set_cursor_visible(visible);
         #[cfg(feature = "game_client")]
         let cinematic_input = super::mouse::CinematicInputLoan {
             local_player: self.current_player_id,
-            modes: &mut self.look_at_modes,
-            selected: &mut self.selected_objects,
-            selected_receipt: &mut self.host_match_selected_ids,
+            modes: &mut self.camera.look_at_modes,
+            selected: &mut self.selection.selected_objects,
+            selected_receipt: &mut self.local.selected_ids,
             presentation: &mut self.last_presentation_frame,
-            rotating: &mut self.is_mmb_rotating,
-            rotate_anchor: &mut self.mmb_anchor,
-            scrolling: &mut self.is_rmb_scrolling,
-            scroll_anchor: &mut self.rmb_scroll_anchor,
+            rotating: &mut self.pointer.is_mmb_rotating,
+            rotate_anchor: &mut self.pointer.mmb_anchor,
+            scrolling: &mut self.pointer.is_rmb_scrolling,
+            scroll_anchor: &mut self.pointer.rmb_scroll_anchor,
             held: [
-                &mut self.camera_rotate_left_held,
-                &mut self.camera_rotate_right_held,
-                &mut self.camera_zoom_in_held,
-                &mut self.camera_zoom_out_held,
+                &mut self.camera.rotate_left_held,
+                &mut self.camera.rotate_right_held,
+                &mut self.camera.zoom_in_held,
+                &mut self.camera.zoom_out_held,
             ],
-            waypoint: &mut self.sticky_waypoint_mode,
-            dragging: &mut self.is_dragging,
-            selection_start: &mut self.selection_start,
-            selection_screen: &mut self.selection_start_screen,
+            waypoint: &mut self.orders.sticky_waypoint_mode,
+            dragging: &mut self.selection.is_dragging,
+            selection_start: &mut self.selection.selection_start,
+            selection_screen: &mut self.selection.selection_start_screen,
             cursor_visible: &mut cinematic_cursor,
         };
         #[cfg(feature = "game_client")]
         let mut ui = super::control_bar_viewport::NativeScriptUi::new(
             snow,
-            &mut self.control_bar,
+            &mut self.control.control_bar,
             window_manager_owner,
         )
         .with_cinematic_input(cinematic_input)
@@ -242,12 +242,12 @@ impl CnCGameEngine {
             script_window_stream,
         )
         .with_command_hints(command_hints, client_frame.frame())
-        .with_menu_audio_receipts(&self.menu_audio);
+        .with_menu_audio_receipts(&self.sound.menu_audio);
         let mut audio =
-            super::native_audio_effects::NativeAudioService::receiving(&mut self.subsystem_manager);
+            super::native_audio_effects::NativeAudioService::receiving(&mut self.application.subsystem_manager);
         #[cfg(feature = "game_client")]
         let (poses, terrain) = self
-            .render_pipeline
+            .render.render_pipeline
             .borrow_native_installed_poses_and_terrain();
         #[cfg(feature = "game_client")]
         let policy =
@@ -257,16 +257,16 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         let mut view = super::native_view_effects::NativeRendererViewEffects::new(
             poses,
-            &mut self.graphics_system,
+            &mut self.render.graphics_system,
             presence,
-            self.host_direct_visual_world_epoch,
+            self.render.host_direct_visual_world_epoch,
             self.current_player_id,
             policy,
             &mut retirement,
         );
         #[cfg(feature = "game_client")]
         let effects = crate::game_logic::ScriptPresentationEffects {
-            pristine_bones: Some(self.application_assets.as_ref()),
+            pristine_bones: Some(self.application.application_assets.as_ref()),
             script_events: None,
             partition: None,
             pose_triggers: None,
@@ -285,7 +285,7 @@ impl CnCGameEngine {
             ..Default::default()
         };
         #[cfg(feature = "game_client")]
-        let travel = (&mut self.world_environment, self.current_player_id);
+        let travel = (&mut self.effects.world_environment, self.current_player_id);
         let mut observe = |logic: &mut crate::game_logic::GameLogic| {
             #[cfg(feature = "game_client")]
             travel.0.observe_travel_tick(logic, travel.1);
@@ -315,24 +315,24 @@ impl CnCGameEngine {
         let global = game_engine::common::global_data::read();
         SourcePreparationBefore {
             mode: self.game_logic.game_mode(),
-            logic_base_seed: self.game_logic.logic_base_seed,
-            logic_rng_seed_words: self.game_logic.logic_random.seed_words(),
-            application_map_fallback: self.application_map_fallback.clone(),
-            session_difficulty: self.game_logic.scripting.session_difficulty,
+            logic_base_seed: self.game_logic.timing.logic_base_seed,
+            logic_rng_seed_words: self.game_logic.timing.logic_random.seed_words(),
+            application_map_fallback: self.transition.application_map_fallback.clone(),
+            session_difficulty: self.game_logic.scenario.scripting.session_difficulty,
             script_difficulty: self
                 .game_logic
                 .script_interpreter()
                 .expect("receiving interpreter")
                 .frame()
                 .difficulty,
-            fps_limiter: self.fps_limiter,
-            fps_limiter_last_tick: self.fps_limiter_last_tick,
-            pending_file: global.pending_file.clone(),
+            fps_limiter: self.clock.fps_limiter,
+            fps_limiter_last_tick: self.clock.fps_limiter_last_tick,
+            pending_file: global.files.pending_file.clone(),
             map_name: global.writable.map_name.clone(),
             identity: self.last_new_game_identity(),
             #[cfg(feature = "game_client")]
             background_image: self
-                .source_new_game_background
+                .transition.source_new_game_background
                 .as_ref()
                 .and_then(|layout| layout.borrow().get_first_window())
                 .map(|window| {
@@ -345,19 +345,19 @@ impl CnCGameEngine {
     }
 
     fn reject_source_preparation(&mut self, before: SourcePreparationBefore) {
-        self.last_new_game_identity = before.identity;
+        self.transition.last_new_game_identity = before.identity;
         self.game_logic.prepare_native_command_mode(before.mode);
-        self.game_logic.scripting.session_difficulty = before.session_difficulty;
+        self.game_logic.scenario.scripting.session_difficulty = before.session_difficulty;
         self.game_logic
             .script_interpreter()
             .expect("receiving interpreter")
             .frame_mut()
             .difficulty = before.script_difficulty;
         {
-            self.fps_limiter = before.fps_limiter;
-            self.fps_limiter_last_tick = before.fps_limiter_last_tick;
+            self.clock.fps_limiter = before.fps_limiter;
+            self.clock.fps_limiter_last_tick = before.fps_limiter_last_tick;
             let mut global = game_engine::common::global_data::write();
-            global.pending_file = before.pending_file;
+            global.files.pending_file = before.pending_file;
             global.writable.map_name = before.map_name;
         }
         #[cfg(feature = "game_client")]
@@ -365,7 +365,7 @@ impl CnCGameEngine {
             None => self.destroy_source_new_game_background(),
             Some(image) => {
                 if let Some(window) = self
-                    .source_new_game_background
+                    .transition.source_new_game_background
                     .as_ref()
                     .and_then(|layout| layout.borrow().get_first_window())
                 {
@@ -385,11 +385,11 @@ impl CnCGameEngine {
         // SessionRandom handle would share its atomic state; replacing the
         // handle would break any operation-local borrower retained by this
         // engine. Restore only after rejection cleanup callbacks have run.
-        self.game_logic.logic_base_seed = before.logic_base_seed;
+        self.game_logic.timing.logic_base_seed = before.logic_base_seed;
         self.game_logic
-            .logic_random
+            .timing.logic_random
             .set_seed_words(before.logic_rng_seed_words);
-        self.application_map_fallback = before.application_map_fallback;
+        self.transition.application_map_fallback = before.application_map_fallback;
         warn!(
             "Rejected native NewGame admission; prior receiving mode/difficulty/RNG/map state retained"
         );
@@ -424,20 +424,20 @@ impl CnCGameEngine {
         }
         // Dispatch.cpp407–419 applies optional FPS before prepareNewGame.
         if let Some(max_fps) = dispatch.max_fps {
-            self.fps_limiter.apply_new_game(max_fps);
+            self.clock.fps_limiter.apply_new_game(max_fps);
         }
         // prepareNewGame: interpreter difficulty, background, mode, pending map,
         // rank, hideShell. startNewGame(FALSE) then parks actual map loading.
         self.game_logic
             .prepare_native_command_difficulty(dispatch.difficulty_code);
         #[cfg(feature = "game_client")]
-        if !self.game_client.host_presents_startup() {
-            if self.source_new_game_background.is_none() {
+        if !self.control.game_client.host_presents_startup() {
+            if self.transition.source_new_game_background.is_none() {
                 let mut created = None;
                 let facts = self.receiving_menu_world_facts();
                 let receiving_callback_observation =
                     self.receiving_control_bar_callback_observation();
-                self.game_client
+                self.control.game_client
                     .with_window_event_effects(Some(facts), |effects| {
                         effects
                             .admit_control_bar_callback_observation(receiving_callback_observation);
@@ -450,7 +450,7 @@ impl CnCGameEngine {
                         }));
                     });
                 match created {
-                    Some(Ok(layout)) => self.source_new_game_background = Some(layout),
+                    Some(Ok(layout)) => self.transition.source_new_game_background = Some(layout),
                     Some(Err(error)) => {
                         warn!("Cannot prepare native NewGame: Menus/BlankWindow.wnd: {error}");
                         self.reject_source_preparation(before);
@@ -466,7 +466,7 @@ impl CnCGameEngine {
                 }
             }
             let root = self
-                .source_new_game_background
+                .transition.source_new_game_background
                 .as_ref()
                 .and_then(|layout| layout.borrow().get_first_window());
             let Some(root) = root else {
@@ -534,10 +534,10 @@ impl CnCGameEngine {
 
     pub(super) fn destroy_source_new_game_background(&mut self) {
         #[cfg(feature = "game_client")]
-        if let Some(layout) = self.source_new_game_background.take() {
+        if let Some(layout) = self.transition.source_new_game_background.take() {
             let facts = self.receiving_menu_world_facts();
             let receiving_callback_observation = self.receiving_control_bar_callback_observation();
-            self.game_client
+            self.control.game_client
                 .with_window_event_effects(Some(facts), |effects| {
                     effects.admit_control_bar_callback_observation(receiving_callback_observation);
                     effects
@@ -597,11 +597,11 @@ impl CnCGameEngine {
             match progress {
                 NativeTickProgress::Failed(error) => return Err(error.to_string()),
                 NativeTickProgress::Complete(snapshot) => {
-                    if !self.game_paused {
+                    if !self.pause.game_paused {
                         self.host_stamp_sim_timing_from_snapshot(snapshot);
                     }
                     if interrupted
-                        && self.pending_match_start.is_none()
+                        && self.transition.pending_match_start.is_none()
                         && self.game_logic.game_mode() == GameMode::None
                     {
                         self.transition_to_state(GameState::Menu)?;

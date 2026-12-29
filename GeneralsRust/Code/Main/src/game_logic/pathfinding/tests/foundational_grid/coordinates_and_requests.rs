@@ -39,7 +39,7 @@ fn tall_building_aircraft_detour_inserts_waypoints() {
     tmpl.add_kind_of(KindOf::Attackable);
     let mut bldg = Object::new(tmpl, ObjectId(1), Team::USA);
     bldg.set_position(Vec3::new(50.0, 0.0, 0.0));
-    bldg.selection_radius = 25.0;
+    bldg.display.selection_radius = 25.0;
     objects.admit(bldg.id, bldg);
 
     let from = Vec3::new(0.0, 40.0, 0.0);
@@ -72,7 +72,7 @@ fn hover_aircraft_detour_around_tall_building() {
     tmpl.add_kind_of(KindOf::AircraftPathAround);
     let mut bldg = Object::new(tmpl, ObjectId(1), Team::USA);
     bldg.set_position(Vec3::new(50.0, 0.0, 0.0));
-    bldg.selection_radius = 25.0;
+    bldg.display.selection_radius = 25.0;
     objects.admit(bldg.id, bldg);
 
     let from = Vec3::new(0.0, 40.0, 0.0);
@@ -80,7 +80,7 @@ fn hover_aircraft_detour_around_tall_building() {
     let mut hover_t = ThingTemplate::new("AmericaChinook");
     hover_t.add_kind_of(KindOf::Aircraft);
     let mut hover = Object::new(hover_t, ObjectId(2), Team::USA);
-    hover.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    hover.motion.locomotor.loco_appearance = LocomotorAppearance::Hover;
     hover.set_position(from);
     objects.admit(hover.id, hover);
     let path = sys
@@ -104,12 +104,12 @@ fn hover_aircraft_detour_around_tall_building() {
     let mut drop_t = ThingTemplate::new("CombatChinook");
     drop_t.add_kind_of(KindOf::Aircraft);
     let mut drop = Object::new(drop_t, ObjectId(3), Team::USA);
-    drop.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    drop.motion.locomotor.loco_appearance = LocomotorAppearance::Hover;
     drop.set_position(from);
     let mut ai = ChinookAi::new_combat([0.0, 40.0, 0.0]);
     ai.state = ChinookAiState::MoveToCombatDrop;
     ai.combat_drop_target = Some(1);
-    drop.chinook_ai = Some(Box::new(ai));
+    drop.aircraft.chinook_ai = Some(Box::new(ai));
     objects.admit(drop.id, drop);
     let ignored = sys
         .find_path_ex_surfaces(
@@ -139,7 +139,7 @@ fn circle_clips_tall_building_nudges_goal() {
     tmpl.add_kind_of(KindOf::AircraftPathAround);
     let mut bldg = Object::new(tmpl, ObjectId(9), Team::USA);
     bldg.set_position(Vec3::new(0.0, 0.0, 0.0));
-    bldg.selection_radius = 30.0;
+    bldg.display.selection_radius = 30.0;
     objects.admit(bldg.id, bldg);
 
     let from = Vec3::new(-100.0, 50.0, 0.0);
@@ -262,7 +262,7 @@ fn assign_unit_path_queues_until_next_update() {
     let mut tmpl = ThingTemplate::new("Ranger");
     tmpl.add_kind_of(KindOf::Infantry);
     tmpl.add_kind_of(KindOf::Attackable);
-    logic.templates.insert("Ranger".into(), tmpl);
+    logic.definitions.templates.insert("Ranger".into(), tmpl);
     let id = logic
         .create_object("Ranger", Team::USA, Vec3::new(10.0, 0.0, 10.0))
         .expect("ranger");
@@ -273,7 +273,7 @@ fn assign_unit_path_queues_until_next_update() {
     assert!(logic.assign_unit_path(id, Vec3::new(80.0, 0.0, 10.0), &[]));
     let unit = logic.host_object(id).expect("unit");
     assert!(
-        unit.navigation.waiting_for_path,
+        unit.motion.navigation.waiting_for_path,
         "C++ m_waitingForPath until next frame"
     );
     assert!(
@@ -282,7 +282,7 @@ fn assign_unit_path_queues_until_next_update() {
     );
     logic.update();
     let unit = logic.host_object(id).expect("unit after queue");
-    assert!(!unit.navigation.waiting_for_path);
+    assert!(!unit.motion.navigation.waiting_for_path);
     assert!(
         !unit.movement.path.is_empty(),
         "processPathfindQueue must install crate A* path"
@@ -300,7 +300,7 @@ fn open_ground_move_changes_position() {
     let mut logic = GameLogic::new();
     let mut tmpl = ThingTemplate::new("Ranger");
     tmpl.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("Ranger".into(), tmpl);
+    logic.definitions.templates.insert("Ranger".into(), tmpl);
     let origin = Vec3::new(10.0, 0.0, 10.0);
     let id = logic
         .create_object("Ranger", Team::USA, origin)
@@ -313,7 +313,7 @@ fn open_ground_move_changes_position() {
         let unit = logic.host_object(id).expect("after one update");
         format!(
             "wait={} path={:?} target={:?} ai={:?} vel={:?}",
-            unit.navigation.waiting_for_path,
+            unit.motion.navigation.waiting_for_path,
             unit.movement.path,
             unit.movement.target_position,
             unit.ai_state(),
@@ -339,7 +339,7 @@ fn attack_order_closes_on_open_ground() {
     // Weapon.ini weapon before an attack order can begin.
     tmpl.add_kind_of(KindOf::Infantry).set_health(100.0);
     tmpl.set_primary_weapon_name(crate::game_logic::weapon_bootstrap::RANGER_PRIMARY_WEAPON);
-    logic.templates.insert("Ranger".into(), tmpl);
+    logic.definitions.templates.insert("Ranger".into(), tmpl);
     let origin = Vec3::new(10.0, 0.0, 10.0);
     let id = logic
         .create_object("Ranger", Team::USA, origin)
@@ -349,7 +349,7 @@ fn attack_order_closes_on_open_ground() {
         .expect("victim");
     bind_authored_locomotor(logic.host_object_mut(id).unwrap(), "BasicHumanLocomotor");
     if let Some(unit) = logic.host_object_mut(id) {
-        unit.weapon = Some(Weapon {
+        unit.armament.weapon = Some(Weapon {
             range: 15.0,
             damage: 10.0,
             can_target_ground: true,
@@ -380,18 +380,18 @@ fn stop_drops_a_move_held_through_stun() {
     let mut logic = GameLogic::new();
     let mut tmpl = ThingTemplate::new("Ranger");
     tmpl.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("Ranger".into(), tmpl);
+    logic.definitions.templates.insert("Ranger".into(), tmpl);
     let id = logic
         .create_object("Ranger", Team::USA, Vec3::new(10.0, 0.0, 10.0))
         .expect("ranger");
     if let Some(unit) = logic.host_object_mut(id) {
-        unit.shock.stun_frames = 20;
+        unit.motion.shock.stun_frames = 20;
     }
     assert!(logic.unit_command_move_to_moving(id, Vec3::new(80.0, 0.0, 10.0)));
-    assert!(logic.host_object(id).unwrap().navigation.pending_move.is_some());
+    assert!(logic.host_object(id).unwrap().motion.navigation.pending_move.is_some());
     assert_eq!(logic.unit_command_stop(id).expect("result"), true);
     let unit = logic.host_object(id).expect("stopped");
-    assert!(unit.navigation.pending_move.is_none());
+    assert!(unit.motion.navigation.pending_move.is_none());
     assert!(unit.movement.path.is_empty());
     assert!(unit.movement.target_position.is_none());
 }
@@ -403,7 +403,7 @@ fn attack_in_range_damages_the_target() {
     let mut tmpl = ThingTemplate::new("Ranger");
     tmpl.add_kind_of(KindOf::Infantry).set_health(100.0);
     tmpl.set_primary_weapon_name(crate::game_logic::weapon_bootstrap::RANGER_PRIMARY_WEAPON);
-    logic.templates.insert("Ranger".into(), tmpl);
+    logic.definitions.templates.insert("Ranger".into(), tmpl);
     let id = logic
         .create_object("Ranger", Team::USA, Vec3::new(10.0, 0.0, 10.0))
         .expect("ranger");
@@ -411,7 +411,7 @@ fn attack_in_range_damages_the_target() {
         .create_object("Ranger", Team::GLA, Vec3::new(25.0, 0.0, 10.0))
         .expect("victim");
     if let Some(unit) = logic.host_object_mut(id) {
-        unit.weapon = Some(Weapon {
+        unit.armament.weapon = Some(Weapon {
             range: 40.0,
             damage: 40.0,
             reload_time: 0.1,
@@ -421,7 +421,7 @@ fn attack_in_range_damages_the_target() {
             ..Weapon::default()
         });
     }
-    let before = logic.host_object(victim).expect("victim").health.current;
+    let before = logic.host_object(victim).expect("victim").active_body_ledger.health.current;
     assert!(
         logic
             .unit_command_attack(id, victim)
@@ -433,7 +433,7 @@ fn attack_in_range_damages_the_target() {
     for _ in 0..8 {
         logic.update();
     }
-    let after = logic.host_object(victim).expect("victim").health.current;
+    let after = logic.host_object(victim).expect("victim").active_body_ledger.health.current;
     assert!(
         after < before,
         "in-range attack must deal damage, before={before} after={after}"
@@ -447,7 +447,7 @@ fn stop_prevents_further_attack_damage() {
     let mut tmpl = ThingTemplate::new("Ranger");
     tmpl.add_kind_of(KindOf::Infantry).set_health(100.0);
     tmpl.set_primary_weapon_name(crate::game_logic::weapon_bootstrap::RANGER_PRIMARY_WEAPON);
-    logic.templates.insert("Ranger".into(), tmpl);
+    logic.definitions.templates.insert("Ranger".into(), tmpl);
     let id = logic
         .create_object("Ranger", Team::USA, Vec3::new(10.0, 0.0, 10.0))
         .expect("ranger");
@@ -455,7 +455,7 @@ fn stop_prevents_further_attack_damage() {
         .create_object("Ranger", Team::GLA, Vec3::new(25.0, 0.0, 10.0))
         .expect("victim");
     if let Some(unit) = logic.host_object_mut(id) {
-        unit.weapon = Some(Weapon {
+        unit.armament.weapon = Some(Weapon {
             range: 40.0,
             damage: 40.0,
             reload_time: 0.1,
@@ -473,13 +473,13 @@ fn stop_prevents_further_attack_damage() {
     for _ in 0..8 {
         logic.update();
     }
-    let mid = logic.host_object(victim).expect("victim").health.current;
+    let mid = logic.host_object(victim).expect("victim").active_body_ledger.health.current;
     assert!(mid < 100.0, "attack must land before stop, health={mid}");
     assert_eq!(logic.unit_command_stop(id).expect("result"), true);
     for _ in 0..40 {
         logic.update();
     }
-    let after = logic.host_object(victim).expect("victim").health.current;
+    let after = logic.host_object(victim).expect("victim").active_body_ledger.health.current;
     assert_eq!(after, mid, "stop must halt further damage");
 }
 
@@ -491,7 +491,7 @@ fn assign_shared_group_paths_uses_one_spine() {
     logic.force_map_loaded_for_path_test(true);
     let mut tmpl = ThingTemplate::new("Ranger");
     tmpl.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("Ranger".into(), tmpl);
+    logic.definitions.templates.insert("Ranger".into(), tmpl);
     let a = logic
         .create_object("Ranger", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("a");
@@ -503,8 +503,8 @@ fn assign_shared_group_paths_uses_one_spine() {
     for id in [a, b] {
         if let Some(u) = logic.host_object_mut(id) {
             u.movement.max_speed = 20.0;
-            u.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-            u.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+            u.motion.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+            u.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
         }
     }
     let dest = Vec3::new(80.0, 0.0, 0.0);
@@ -524,9 +524,9 @@ fn assign_shared_group_paths_uses_one_spine() {
         "follower last waypoint is slot"
     );
     let leader = logic.host_object(a).unwrap();
-    assert!(leader.navigation.is_final_goal);
+    assert!(leader.motion.navigation.is_final_goal);
     assert_ne!(
-        leader.navigation.pathfind_goal_cell,
+        leader.motion.navigation.pathfind_goal_cell,
         (-1, -1),
         "a group install has no requestPath, so it must set the flag itself"
     );
@@ -539,7 +539,7 @@ fn group_march_request_path_clears_safe_and_skips_parachute() {
     logic.force_map_loaded_for_path_test(true);
     let mut tmpl = ThingTemplate::new("Ranger");
     tmpl.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("Ranger".into(), tmpl);
+    logic.definitions.templates.insert("Ranger".into(), tmpl);
     let safe = logic
         .create_object("Ranger", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("safe");
@@ -549,20 +549,20 @@ fn group_march_request_path_clears_safe_and_skips_parachute() {
     // CPP's AIGroup updateGoal guard requires the active ground locomotor;
     // the second member remains a parachute order after the group request.
     if let Some(u) = logic.host_object_mut(safe) {
-        u.navigation.is_safe_path = true;
-        u.navigation.is_attack_path = true;
-        u.navigation.is_approach_path = true;
-        u.navigation.is_final_goal = false;
+        u.motion.navigation.is_safe_path = true;
+        u.motion.navigation.is_attack_path = true;
+        u.motion.navigation.is_approach_path = true;
+        u.motion.navigation.is_final_goal = false;
         u.movement.max_speed = 20.0;
-        u.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-        u.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        u.motion.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+        u.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     }
     if let Some(u) = logic.host_object_mut(chute) {
         u.set_status_parachuting(true);
-        u.navigation.is_final_goal = true;
+        u.motion.navigation.is_final_goal = true;
         u.movement.max_speed = 20.0;
-        u.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-        u.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        u.motion.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+        u.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     }
     let dest = Vec3::new(80.0, 0.0, 0.0);
     assert!(logic.assign_shared_group_paths(
@@ -570,12 +570,12 @@ fn group_march_request_path_clears_safe_and_skips_parachute() {
         dest,
     ));
     let safe_u = logic.host_object(safe).unwrap();
-    assert!(!safe_u.navigation.is_safe_path);
-    assert!(!safe_u.navigation.is_attack_path);
-    assert!(!safe_u.navigation.is_approach_path);
-    assert!(safe_u.navigation.is_final_goal);
-    assert_ne!(safe_u.navigation.pathfind_goal_cell, (-1, -1));
+    assert!(!safe_u.motion.navigation.is_safe_path);
+    assert!(!safe_u.motion.navigation.is_attack_path);
+    assert!(!safe_u.motion.navigation.is_approach_path);
+    assert!(safe_u.motion.navigation.is_final_goal);
+    assert_ne!(safe_u.motion.navigation.pathfind_goal_cell, (-1, -1));
     let chute_u = logic.host_object(chute).unwrap();
-    assert!(!chute_u.navigation.is_final_goal);
-    assert_eq!(chute_u.navigation.pathfind_goal_cell, (-1, -1));
+    assert!(!chute_u.motion.navigation.is_final_goal);
+    assert_eq!(chute_u.motion.navigation.pathfind_goal_cell, (-1, -1));
 }

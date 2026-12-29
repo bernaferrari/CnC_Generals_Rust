@@ -5,12 +5,12 @@ fn receiving() -> GameLogic {
     world.add_player(Player::new(1, Team::USA, "Script owner", true));
     let mut template = ThingTemplate::new("ArchivedScriptActor");
     template.set_health(100.0);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     world
 }
 
 fn stage_scripts(world: &mut GameLogic) {
-    world.scripts_loaded = true;
+    world.scenario.scripts_loaded = true;
     crate::game_logic::evaluate_and_execute_scripts_for_test(world, 1.0 / 30.0);
 }
 
@@ -74,7 +74,7 @@ fn script_archive_rejects_corruption_and_preserves_ordered_named_continuation() 
             }
         }
         for world in [&mut control, &mut restored] {
-            world.scripts_loaded = true;
+            world.scenario.scripts_loaded = true;
             let previous_frame = world.getFrame();
             world.update();
             assert_eq!(world.getFrame(), previous_frame + 1);
@@ -83,7 +83,7 @@ fn script_archive_rejects_corruption_and_preserves_ordered_named_continuation() 
                 (step == 0).then_some(recipient)
             );
             assert_eq!(world.host_object_id_by_script_name("Recipient"), None);
-            assert_eq!(world.host_object(donor).unwrap().name, "Donor");
+            assert_eq!(world.host_object(donor).unwrap().identity.name, "Donor");
         }
         assert_eq!(restored.getFrame(), control.getFrame());
         assert_eq!(peer.host_object_id_by_script_name("Peer"), Some(donor));

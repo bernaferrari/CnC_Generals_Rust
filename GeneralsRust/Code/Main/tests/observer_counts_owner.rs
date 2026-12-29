@@ -11,7 +11,7 @@ fn populate(world: &mut GameLogic, player: u32, name: &str, kinds: &[KindOf]) {
     for kind in kinds {
         template.add_kind_of(*kind);
     }
-    world.templates.insert(name.to_string(), template);
+    world.definitions.templates.insert(name.to_string(), template);
     world
         .create_object_for_player(name, player, Vec3::ZERO)
         .unwrap();
@@ -112,7 +112,7 @@ fn benchmark_observer_count_scans() {
     }
     let mut template = ThingTemplate::new("ScoredBenchmarkUnit");
     template.add_kind_of(KindOf::Score);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     for index in 0..500 {
         world
             .create_object_for_player("ScoredBenchmarkUnit", index % 5, Vec3::ZERO)

@@ -147,8 +147,8 @@ fn sighting_script_uses_receiving_off_map_status() {
             .unwrap()
             .set_map_relationship(2, game_engine::common::game_common::Relationship::Enemies);
         world.add_player(opponent);
-        world.host_object_mut(observer).unwrap().name = "SightingObserver".into();
-        world.host_object_mut(observer).unwrap().vision.vision_range = 100.0;
+        world.host_object_mut(observer).unwrap().identity.name = "SightingObserver".into();
+        world.host_object_mut(observer).unwrap().sensors.vision.vision_range = 100.0;
         world
             .create_object_for_player("OwnedTeamStateUnit", 2, glam::Vec3::new(80.0, 0.0, 80.0))
             .unwrap();
@@ -237,7 +237,7 @@ End
         let mover = world
             .create_object_for_player("OwnedNearestMover", 1, Vec3::new(100.0, 0.0, 100.0))
             .unwrap();
-        world.host_object_mut(mover).unwrap().name = "NearestMover".into();
+        world.host_object_mut(mover).unwrap().identity.name = "NearestMover".into();
         world
             .create_object_for_player("OwnedNearestTarget", 1, Vec3::new(80.0, 0.0, 80.0))
             .unwrap();
@@ -282,18 +282,18 @@ End
     execute(&mut small);
     execute(&mut large);
     assert_eq!(
-        small.host_object(mover).unwrap().navigation.requested_destination,
+        small.host_object(mover).unwrap().motion.navigation.requested_destination,
         None
     );
     assert_eq!(
-        large.host_object(mover).unwrap().navigation.requested_destination,
+        large.host_object(mover).unwrap().motion.navigation.requested_destination,
         Some(Vec3::new(80.0, 0.0, 80.0))
     );
 
     // Both actors are off-map at the strict 80-unit edge, so they match.
     execute(&mut both_off);
     assert_eq!(
-        both_off.host_object(mover).unwrap().navigation.requested_destination,
+        both_off.host_object(mover).unwrap().motion.navigation.requested_destination,
         Some(Vec3::new(80.0, 0.0, 80.0))
     );
 }
@@ -378,11 +378,11 @@ fn team_state_scripts_are_owned_by_the_receiving_world_and_missing_team_is_false
     ))
     .unwrap();
     assert_eq!(
-        owner.host_object(owner_unit).unwrap().navigation.requested_destination,
+        owner.host_object(owner_unit).unwrap().motion.navigation.requested_destination,
         Some(glam::Vec3::new(180.0, 0.0, 210.0))
     );
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().navigation.requested_destination,
+        peer.host_object(peer_unit).unwrap().motion.navigation.requested_destination,
         None
     );
 
@@ -394,7 +394,7 @@ fn team_state_scripts_are_owned_by_the_receiving_world_and_missing_team_is_false
         ))
         .unwrap();
     assert_eq!(
-        owner.host_object(owner_unit).unwrap().navigation.requested_destination,
+        owner.host_object(owner_unit).unwrap().motion.navigation.requested_destination,
         Some(glam::Vec3::new(180.0, 0.0, 210.0)),
         "C++ TeamStateIsNot also returns false when the named team is missing"
     );
@@ -406,7 +406,7 @@ fn team_state_scripts_are_owned_by_the_receiving_world_and_missing_team_is_false
         ))
         .unwrap();
     assert_eq!(
-        owner.host_object(owner_unit).unwrap().navigation.requested_destination,
+        owner.host_object(owner_unit).unwrap().motion.navigation.requested_destination,
         Some(glam::Vec3::new(180.0, 0.0, 210.0)),
         "C++ TeamStateIs returns false when the named team is missing"
     );
@@ -422,7 +422,7 @@ fn team_area_conditions_observe_receiving_tracked_slots() {
     let (mut peer, peer_unit) = world(&peer_map);
     assert_eq!(owner_unit, peer_unit);
     for (logic, id) in [(&mut owner, owner_unit), (&mut peer, peer_unit)] {
-        logic.host_object_mut(id).unwrap().locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_GROUND;
+        logic.host_object_mut(id).unwrap().motion.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_GROUND;
         // The production script phase projects the receiving trigger slots.
         logic.update();
     }
@@ -460,11 +460,11 @@ fn team_area_conditions_observe_receiving_tracked_slots() {
     peer.update_local_script_engine_with_owner(&inside())
         .unwrap();
     assert_eq!(
-        owner.host_object(owner_unit).unwrap().navigation.requested_destination,
+        owner.host_object(owner_unit).unwrap().motion.navigation.requested_destination,
         Some(glam::Vec3::new(180.0, 0.0, 210.0))
     );
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().navigation.requested_destination,
+        peer.host_object(peer_unit).unwrap().motion.navigation.requested_destination,
         None
     );
 
@@ -480,14 +480,14 @@ fn team_area_conditions_observe_receiving_tracked_slots() {
     peer.update_local_script_engine_with_owner(&outside)
         .unwrap();
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().navigation.requested_destination,
+        peer.host_object(peer_unit).unwrap().motion.navigation.requested_destination,
         Some(glam::Vec3::new(300.0, 0.0, 320.0))
     );
 
     owner
         .host_object_mut(owner_unit)
         .unwrap()
-        .locomotor.locomotor_surfaces = 0;
+        .motion.locomotor.locomotor_surfaces = 0;
     let zero_surface = script_engine(
         "ZeroSurfaceInside",
         area_condition(
@@ -501,7 +501,7 @@ fn team_area_conditions_observe_receiving_tracked_slots() {
         .update_local_script_engine_with_owner(&zero_surface)
         .unwrap();
     assert_eq!(
-        owner.host_object(owner_unit).unwrap().navigation.requested_destination,
+        owner.host_object(owner_unit).unwrap().motion.navigation.requested_destination,
         Some(glam::Vec3::new(180.0, 0.0, 210.0))
     );
 }

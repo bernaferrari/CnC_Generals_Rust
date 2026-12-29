@@ -232,7 +232,7 @@ impl ControlBar {
                 .and_then(|manager| {
                     let manager = manager.read();
                     let scheme = manager.get_active_scheme()?;
-                    Some((scheme.power_purchase_image.clone(), manager.get_multiplier()))
+                    Some((scheme.indicators.power_purchase_image.clone(), manager.get_multiplier()))
                 })
             {
                 apply_purchase_science_art(&name, scale, receiving_manager, effects);

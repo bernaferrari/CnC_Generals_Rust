@@ -75,14 +75,14 @@ fn load(world: &mut GameLogic, path: &Path) -> u32 {
         world.load_map(path.to_str().unwrap()),
         "real no-object CKMP admission"
     );
-    assert!(world.terrain.is_some(), "actual HeightMapData loaded");
+    assert!(world.battle.terrain.is_some(), "actual HeightMapData loaded");
     let civilian = world
-        .players
+        .roster.players
         .values()
         .find(|p| p.map_side.map_player_name == "CashCivilian")
         .expect("named map civilian admitted without ObjectsList");
     let neutral = world
-        .players
+        .roster.players
         .values()
         .find(|p| p.is_reserved_neutral())
         .expect("reserved neutral admitted");
@@ -114,9 +114,9 @@ fn absent_game_info_uses_base_then_map_then_solo_before_authored_deposit() {
             ] {
                 let path = map(&dir.path().join(name), 700, map_ini, solo_ini);
                 let id = load(&mut world, &path);
-                assert_eq!(world.players[&id].resources.supplies, expected, "{name}");
-                assert_eq!(world.match_rules.skirmish_rules.starting_cash_default, Some(17_321));
-                assert_eq!(world.match_rules.skirmish_rules.starting_cash, expected - 700);
+                assert_eq!(world.roster.players[&id].resources.supplies, expected, "{name}");
+                assert_eq!(world.rules.match_rules.skirmish_rules.starting_cash_default, Some(17_321));
+                assert_eq!(world.rules.match_rules.skirmish_rules.starting_cash, expected - 700);
             }
         },
     );
@@ -137,9 +137,9 @@ fn present_zero_and_unsigned_game_info_ignore_map_definition_cash() {
             for cash in [0, u32::MAX] {
                 let mut world = world(Some(cash), 17_321);
                 let id = load(&mut world, &path);
-                assert_eq!(world.players[&id].resources.supplies, cash.wrapping_add(2));
-                assert_eq!(world.match_rules.skirmish_rules.starting_cash, cash);
-                assert_eq!(world.match_rules.skirmish_rules.starting_cash_default, None);
+                assert_eq!(world.roster.players[&id].resources.supplies, cash.wrapping_add(2));
+                assert_eq!(world.rules.match_rules.skirmish_rules.starting_cash, cash);
+                assert_eq!(world.rules.match_rules.skirmish_rules.starting_cash_default, None);
             }
         },
     );
@@ -160,7 +160,7 @@ fn nonzero_template_cash_wins_before_authored_deposit_for_both_sources() {
             for game_info in [None, Some(0)] {
                 let mut world = world_with_template_cash(game_info, 17_321, 4_500);
                 let id = load(&mut world, &path);
-                assert_eq!(world.players[&id].resources.supplies, 7_000);
+                assert_eq!(world.roster.players[&id].resources.supplies, 7_000);
             }
         },
     );
@@ -175,7 +175,7 @@ fn failed_companion_parse_preserves_admission_input_and_current_wallet() {
             let mut world = world(None, 17_321);
             let admitted = map(&dir.path().join("admitted"), 700, None, None);
             let id = load(&mut world, &admitted);
-            world.players.get_mut(&id).unwrap().resources.supplies = 9;
+            world.roster.players.get_mut(&id).unwrap().resources.supplies = 9;
             let failed = map(
                 &dir.path().join("failed"),
                 2_500,
@@ -183,9 +183,9 @@ fn failed_companion_parse_preserves_admission_input_and_current_wallet() {
                 Some("GameData\n DefaultStartingCash = invalid\nEnd\n"),
             );
             assert!(!world.load_map(failed.to_str().unwrap()));
-            assert_eq!(world.players[&id].resources.supplies, 9);
-            assert_eq!(world.match_rules.skirmish_rules.starting_cash, 17_321);
-            assert_eq!(world.match_rules.skirmish_rules.starting_cash_default, Some(17_321));
+            assert_eq!(world.roster.players[&id].resources.supplies, 9);
+            assert_eq!(world.rules.match_rules.skirmish_rules.starting_cash, 17_321);
+            assert_eq!(world.rules.match_rules.skirmish_rules.starting_cash_default, Some(17_321));
         },
     );
 }
@@ -204,8 +204,8 @@ fn retry_without_override_uses_definition_base_not_previous_map_cash() {
                 None,
             );
             let id = load(&mut world, &first);
-            assert_eq!(world.players[&id].resources.supplies, 23_700);
-            world.players.get_mut(&id).unwrap().resources.supplies = 4;
+            assert_eq!(world.roster.players[&id].resources.supplies, 23_700);
+            world.roster.players.get_mut(&id).unwrap().resources.supplies = 4;
             let failed = map(
                 &dir.path().join("failed"),
                 0,
@@ -213,12 +213,12 @@ fn retry_without_override_uses_definition_base_not_previous_map_cash() {
                 None,
             );
             assert!(!world.load_map(failed.to_str().unwrap()));
-            assert_eq!(world.players[&id].resources.supplies, 4);
-            assert_eq!(world.match_rules.skirmish_rules.starting_cash, 23_000);
+            assert_eq!(world.roster.players[&id].resources.supplies, 4);
+            assert_eq!(world.rules.match_rules.skirmish_rules.starting_cash, 23_000);
             let fallback = map(&dir.path().join("fallback"), 700, None, None);
             assert_eq!(load(&mut world, &fallback), id, "retained named identity");
-            assert_eq!(world.players[&id].resources.supplies, 18_021);
-            assert_eq!(world.match_rules.skirmish_rules.starting_cash, 17_321);
+            assert_eq!(world.roster.players[&id].resources.supplies, 18_021);
+            assert_eq!(world.rules.match_rules.skirmish_rules.starting_cash, 17_321);
         },
     );
 }
@@ -235,20 +235,20 @@ fn same_id_worlds_keep_cash_isolated_across_foreign_reset_and_drop() {
             let mut second = world(Some(0), 93_000);
             let b = load(&mut second, &path);
             assert_eq!(a, b, "same host identity in distinct sessions");
-            assert_eq!(second.players[&b].resources.supplies, 700);
+            assert_eq!(second.roster.players[&b].resources.supplies, 700);
             let missing = dir.path().join("missing.map");
             assert!(!second.load_map(missing.to_str().unwrap()));
-            assert_eq!(first.match_rules.skirmish_rules.starting_cash_default, Some(17_321));
+            assert_eq!(first.rules.match_rules.skirmish_rules.starting_cash_default, Some(17_321));
             second.reset();
             drop(second);
-            first.players.get_mut(&a).unwrap().resources.supplies = 5;
-            assert_eq!(first.match_rules.skirmish_rules.starting_cash_default, Some(17_321));
+            first.roster.players.get_mut(&a).unwrap().resources.supplies = 5;
+            assert_eq!(first.rules.match_rules.skirmish_rules.starting_cash_default, Some(17_321));
             assert_eq!(load(&mut first, &path), a);
-            assert_eq!(first.players[&a].resources.supplies, 18_021);
+            assert_eq!(first.roster.players[&a].resources.supplies, 18_021);
             first.start_new_game(GameMode::SinglePlayer).unwrap();
             first.admit_new_game_starting_cash(None, 21_000);
             let next = load(&mut first, &path);
-            assert_eq!(first.players[&next].resources.supplies, 21_700);
+            assert_eq!(first.roster.players[&next].resources.supplies, 21_700);
         },
     );
 }
@@ -267,7 +267,7 @@ fn encoded_restore_retains_base_resolved_cash_and_spent_wallet_separately() {
             );
             let mut source = world(None, 17_321);
             let id = load(&mut source, &initial);
-            source.players.get_mut(&id).unwrap().resources.supplies = 3;
+            source.roster.players.get_mut(&id).unwrap().resources.supplies = 3;
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
             let bytes = generals_save::codec::encode(&snapshot).unwrap();
@@ -279,13 +279,13 @@ fn encoded_restore_retains_base_resolved_cash_and_spent_wallet_separately() {
             builder
                 .restore_from_snapshot(&decoded, &mut restored)
                 .unwrap();
-            assert_eq!(restored.players[&id].resources.supplies, 3);
-            assert_eq!(restored.match_rules.skirmish_rules.starting_cash, 23_000);
-            assert_eq!(restored.match_rules.skirmish_rules.starting_cash_default, Some(17_321));
+            assert_eq!(restored.roster.players[&id].resources.supplies, 3);
+            assert_eq!(restored.rules.match_rules.skirmish_rules.starting_cash, 23_000);
+            assert_eq!(restored.rules.match_rules.skirmish_rules.starting_cash_default, Some(17_321));
             let next = map(&dir.path().join("next"), 700, None, None);
             let next_id = load(&mut restored, &next);
-            assert_eq!(restored.players[&next_id].resources.supplies, 18_021);
-            assert_eq!(restored.match_rules.skirmish_rules.starting_cash, 17_321);
+            assert_eq!(restored.roster.players[&next_id].resources.supplies, 18_021);
+            assert_eq!(restored.rules.match_rules.skirmish_rules.starting_cash, 17_321);
         },
     );
 }
@@ -315,7 +315,7 @@ fn no_object_map_cash_matches_executed_original_cpp_component() {
         let path = map(&dir.path().join(index.to_string()), deposit, None, None);
         let id = load(&mut world, &path);
         assert_eq!(
-            world.players[&id].resources.supplies, expected,
+            world.roster.players[&id].resources.supplies, expected,
             "C++ {line}"
         );
         count += 1;
@@ -340,17 +340,17 @@ fn reset_and_direct_restart_clear_the_previous_cash_source() {
                 let mut current = world(info, 17_321);
                 current.reset();
                 assert_eq!(
-                    current.match_rules.skirmish_rules.starting_cash,
+                    current.rules.match_rules.skirmish_rules.starting_cash,
                     Player::DEFAULT_STARTING_MONEY
                 );
                 assert_eq!(
-                    current.match_rules.skirmish_rules.starting_cash_default,
+                    current.rules.match_rules.skirmish_rules.starting_cash_default,
                     Some(Player::DEFAULT_STARTING_MONEY)
                 );
                 current.start_new_game(GameMode::SinglePlayer).unwrap();
                 let id = load(&mut current, &path);
                 assert_eq!(
-                    current.players[&id].resources.supplies, 14_700,
+                    current.roster.players[&id].resources.supplies, 14_700,
                     "direct new game uses this map, not prior source"
                 );
             }
@@ -391,16 +391,16 @@ fn failed_selected_map_preserves_actual_difficulty_into_real_fallback_and_saved_
             assert_eq!(owner.get_current_map_name(), fallback.to_str().unwrap());
             assert!(owner.isInGame());
             assert!(
-                owner.terrain.is_some(),
+                owner.battle.terrain.is_some(),
                 "real fallback HeightMapData admitted"
             );
             assert!(
-                owner.scripts_loaded,
+                owner.scenario.scripts_loaded,
                 "actual map script foundation completed"
             );
             assert!(
                 owner
-                    .players
+                    .roster.players
                     .values()
                     .any(|player| player.map_side.map_player_name == "CashCivilian")
             );
@@ -420,7 +420,7 @@ fn failed_selected_map_preserves_actual_difficulty_into_real_fallback_and_saved_
                 definition_source.to_str().unwrap(),
             ));
             assert!(owner.isInGame());
-            assert!(owner.scripts_loaded);
+            assert!(owner.scenario.scripts_loaded);
             assert_eq!(
                 owner.script_interpreter().unwrap().frame().difficulty,
                 generals_game_domain::AIDifficulty::Hard

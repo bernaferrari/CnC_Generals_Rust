@@ -8,7 +8,7 @@ fn world() -> (GameLogic, ObjectId) {
     world.add_player(Player::new(1, Team::China, "Owner", true));
     let mut template = ThingTemplate::new("BarrageSource");
     template.add_kind_of(KindOf::Structure).set_health(1000.0);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let source = world
         .create_object_for_player("BarrageSource", 1, glam::Vec3::ZERO)
         .unwrap();
@@ -28,7 +28,7 @@ fn launch(world: &mut GameLogic, source: ObjectId) -> Vec<u32> {
         .registered_values()
         .filter_map(|object| {
             object
-                .flights.artillery_barrage_transport
+                .aircraft.flights.artillery_barrage_transport
                 .as_ref()
                 .map(|transport| transport.delay_until_frame)
         })

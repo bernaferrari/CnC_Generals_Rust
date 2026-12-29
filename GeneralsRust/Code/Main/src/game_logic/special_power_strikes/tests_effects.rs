@@ -23,9 +23,9 @@ fn particle_uplink_orbital_kindof_segments() {
     let field_id = reg.spawn_beam_field(ObjectId(1), Team::USA, Vec3::ZERO, 10, strike_id);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
-        assert_eq!(f.orbital_kindof_immobile_armed, 1);
-        assert_eq!(f.orbital_segments_armed, 1);
-        assert_eq!(f.orbital_arc_height_armed, 1);
+        assert_eq!(f.optics.orbital_kindof_immobile_armed, 1);
+        assert_eq!(f.optics.orbital_segments_armed, 1);
+        assert_eq!(f.optics.orbital_arc_height_armed, 1);
     }
 }
 
@@ -49,7 +49,7 @@ fn scud_missile_ai() {
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.scud_missile_ai_applications, 1);
+        assert_eq!(s.scud().missile_ai_applications, 1);
     }
 }
 
@@ -116,7 +116,7 @@ fn scud_fire_weapon_when_dead() {
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.scud_fire_weapon_when_dead_applications, 1);
+        assert_eq!(s.scud().fire_weapon_when_dead_applications, 1);
     }
 }
 
@@ -142,8 +142,8 @@ fn scud_body_draw_and_locomotor_appearance() {
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(50.0, 0.0, 50.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.scud_body_draw_params_applications, 1);
-        assert_eq!(s.scud_locomotor_appearance_applications, 1);
+        assert_eq!(s.scud().body_draw_params_applications, 1);
+        assert_eq!(s.scud().locomotor_appearance_applications, 1);
     }
 }
 
@@ -207,7 +207,7 @@ fn scud_destroy_die_locomotor_name() {
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(50.0, 0.0, 50.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.scud_destroy_die_locomotor_name_applications, 1);
+        assert_eq!(s.scud().destroy_die_locomotor_name_applications, 1);
     }
 }
 
@@ -269,10 +269,10 @@ fn particle_uplink_connector_kindof_defaults() {
     let field_id = reg.spawn_beam_field(ObjectId(1), Team::USA, Vec3::ZERO, 10, strike_id);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
-        assert_eq!(f.connector_kindof_immobile_armed, 1);
-        assert_eq!(f.connector_segments_armed, 1);
-        assert_eq!(f.connector_max_intensity_fade_armed, 1);
-        assert_eq!(f.connector_tile_no_armed, 1);
+        assert_eq!(f.optics.connector_kindof_immobile_armed, 1);
+        assert_eq!(f.optics.connector_segments_armed, 1);
+        assert_eq!(f.optics.connector_max_intensity_fade_armed, 1);
+        assert_eq!(f.optics.connector_tile_no_armed, 1);
     }
 }
 
@@ -318,8 +318,8 @@ fn scud_death_fire_ocl_and_speed_table() {
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(80.0, 0.0, 80.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.scud_death_fire_ocl_applications, 1);
-        assert_eq!(s.scud_locomotor_speed_table_applications, 1);
+        assert_eq!(s.scud().death_fire_ocl_applications, 1);
+        assert_eq!(s.scud().locomotor_speed_table_applications, 1);
     }
 }
 
@@ -381,7 +381,7 @@ fn scud_death_damage_table() {
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(80.0, 0.0, 80.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.scud_death_damage_table_applications, 1);
+        assert_eq!(s.scud().death_damage_table_applications, 1);
     }
 }
 
@@ -479,7 +479,7 @@ fn scud_weapon_launch() {
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(80.0, 0.0, 80.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.scud_weapon_launch_applications, 1);
+        assert_eq!(s.scud().weapon_launch_applications, 1);
     }
 }
 
@@ -547,7 +547,7 @@ fn scud_weapon_special() {
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(80.0, 0.0, 80.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.scud_weapon_special_applications, 1);
+        assert_eq!(s.scud().weapon_special_applications, 1);
     }
 }
 
@@ -619,7 +619,7 @@ fn scud_missile_ai_defaults() {
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.scud_missile_ai_defaults_applications, 1);
+        assert_eq!(s.scud().missile_ai_defaults_applications, 1);
     }
 }
 
@@ -674,8 +674,8 @@ fn particle_uplink_sound() {
     // PREPARING residual seeds UnpackToIdle sound on queue.
     {
         let s = reg.get(id).unwrap();
-        assert!(s.particle_unpack_audio_applications >= 1);
-        assert_eq!(s.particle_status, ParticleUplinkStatus::Preparing);
+        assert!(s.particle.unpack_audio_applications >= 1);
+        assert_eq!(s.particle.status, ParticleUplinkStatus::Preparing);
     }
     {
         let loops = reg.take_puc_loop_audio_this_frame();
@@ -692,15 +692,15 @@ fn particle_uplink_sound() {
     // Default ready-frame placeholder (BeamTravelTime 75f) only covers
     // PREPARING at activate.
     if let Some(s) = reg.strikes.get_mut(&id) {
-        s.particle_ready_frame = 350;
-        s.particle_status = ParticleUplinkStatus::Idle;
-        s.particle_status_peak = ParticleUplinkStatus::Idle;
+        s.particle.ready_frame = 350;
+        s.particle.status = ParticleUplinkStatus::Idle;
+        s.particle.status_peak = ParticleUplinkStatus::Idle;
     }
     reg.advance_particle_intensity_schedule(0);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.particle_status, ParticleUplinkStatus::Charging);
-        assert!(s.particle_powerup_audio_applications >= 1);
+        assert_eq!(s.particle.status, ParticleUplinkStatus::Charging);
+        assert!(s.particle.powerup_audio_applications >= 1);
     }
     {
         let loops = reg.take_puc_loop_audio_this_frame();
@@ -715,10 +715,10 @@ fn particle_uplink_sound() {
     reg.record_impact_complete(id, 0.0, 0, 0);
     {
         let f = &reg.beam_fields()[0];
-        assert_eq!(f.ground_annihilation_audio_applications, 1);
-        assert_eq!(f.firing_to_pack_audio_applications, 1);
-        assert_eq!(f.sound_residual_pack_armed, 1);
-        assert!(f.beam_launch_fx_applications >= 1);
+        assert_eq!(f.cues.ground_annihilation_audio_applications, 1);
+        assert_eq!(f.cues.firing_to_pack_audio_applications, 1);
+        assert_eq!(f.cues.sound_residual_pack_armed, 1);
+        assert!(f.cycle.beam_launch_fx_applications >= 1);
     }
     {
         let loops = reg.take_puc_loop_audio_this_frame();
@@ -752,7 +752,7 @@ fn particle_uplink_scorch_pack() {
     reg.record_impact_complete(id, 0.0, 0, 0);
     {
         let f = &reg.beam_fields()[0];
-        assert_eq!(f.scorch_scalar_pack_armed, 1);
+        assert_eq!(f.cues.scorch_scalar_pack_armed, 1);
     }
     let spawn = reg.beam_fields()[0].spawn_frame;
     let events = fixture_beam_scorches(&mut reg, spawn);
@@ -841,14 +841,14 @@ fn particle_uplink_outer_node_flare_pack() {
     reg.record_impact_complete(id, 0.0, 0, 0);
     {
         let f = &reg.beam_fields()[0];
-        assert_eq!(f.outer_node_flare_pack_armed, 1);
+        assert_eq!(f.cues.outer_node_flare_pack_armed, 1);
         assert_eq!(
-            f.outer_node_systems_created,
+            f.emitters.outer_node_systems_created,
             PARTICLE_OUTER_EFFECT_NUM_BONES
         );
-        assert_eq!(f.outer_intensity, ParticleIntensity::Intense);
-        assert_eq!(f.laser_base_flare_created, 1);
-        assert_eq!(f.connector_lasers_created, PARTICLE_OUTER_EFFECT_NUM_BONES);
+        assert_eq!(f.cycle.outer_intensity, ParticleIntensity::Intense);
+        assert_eq!(f.emitters.laser_base_flare_created, 1);
+        assert_eq!(f.emitters.connector_lasers_created, PARTICLE_OUTER_EFFECT_NUM_BONES);
     }
 }
 
@@ -911,7 +911,7 @@ fn particle_uplink_slow_death_instant_death() {
     reg.record_impact_complete(id, 0.0, 0, 0);
     {
         let f = &reg.beam_fields()[0];
-        assert_eq!(f.death_pack_armed, 1);
+        assert_eq!(f.cues.death_pack_armed, 1);
     }
 }
 
@@ -989,20 +989,20 @@ fn carpet_bomb() {
     );
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.carpet_residual_pack_armed, 1);
-        assert_eq!(s.carpet_preferred_height_applications, 1);
-        assert_eq!(s.carpet_drop_delay_applications, 1);
-        assert_eq!(s.carpet_drop_variance_applications, 1);
-        assert_eq!(s.carpet_bomb_count_applications, 1);
-        assert_eq!(s.carpet_delivery_distance_applications, 1);
-        assert_eq!(s.ocl_points.len() as u32, CARPET_BOMB_COUNT);
+        assert_eq!(s.carpet.residual_pack_armed, 1);
+        assert_eq!(s.carpet.preferred_height_applications, 1);
+        assert_eq!(s.carpet.drop_delay_applications, 1);
+        assert_eq!(s.carpet.drop_variance_applications, 1);
+        assert_eq!(s.carpet.bomb_count_applications, 1);
+        assert_eq!(s.carpet.delivery_distance_applications, 1);
+        assert_eq!(s.targets.points.len() as u32, CARPET_BOMB_COUNT);
     }
     // First bomb wave arms FireFX.
     let _ = reg.plan_due_impacts(CARPET_BOMB_IMPACT_DELAY_FRAMES, &[]);
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[]);
     {
         let s = reg.get(id).unwrap();
-        assert!(s.carpet_fire_fx_applications >= 1);
+        assert!(s.carpet.fire_fx_applications >= 1);
     }
 }
 
@@ -1031,18 +1031,18 @@ fn cruise_missile() {
     );
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.cruise_residual_pack_armed, 1);
-        assert_eq!(s.cruise_loft_applications, 1);
-        assert_eq!(s.cruise_height_die_applications, 1);
-        assert_eq!(s.cruise_projectile_applications, 1);
-        assert_eq!(s.cruise_moab_weapon_applications, 1);
+        assert_eq!(s.cruise.residual_pack_armed, 1);
+        assert_eq!(s.cruise.loft_applications, 1);
+        assert_eq!(s.cruise.height_die_applications, 1);
+        assert_eq!(s.cruise.projectile_applications, 1);
+        assert_eq!(s.cruise.moab_weapon_applications, 1);
     }
     reg.record_impact_complete(id, 2000.0, 1, 0);
     {
         let s = reg.get(id).unwrap();
-        assert!(s.cruise_moab_flame_applications >= 1);
-        assert!(s.cruise_moab_fire_fx_applications >= 1);
-        assert!(s.cruise_loft_applications >= 2);
+        assert!(s.cruise.moab_flame_applications >= 1);
+        assert!(s.cruise.moab_fire_fx_applications >= 1);
+        assert!(s.cruise.loft_applications >= 2);
     }
 }
 
@@ -1074,19 +1074,19 @@ fn artillery_barrage() {
     );
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.artillery_residual_pack_armed, 1);
-        assert_eq!(s.artillery_cannon_transport_applications, 1);
-        assert_eq!(s.artillery_formation_size_applications, 1);
-        assert_eq!(s.artillery_delay_delivery_applications, 1);
-        assert_eq!(s.artillery_weapon_error_radius_applications, 1);
-        assert_eq!(s.artillery_preferred_height_applications, 1);
+        assert_eq!(s.artillery.residual_pack_armed, 1);
+        assert_eq!(s.artillery.cannon_transport_applications, 1);
+        assert_eq!(s.artillery.formation_size_applications, 1);
+        assert_eq!(s.artillery.delay_delivery_applications, 1);
+        assert_eq!(s.artillery.weapon_error_radius_applications, 1);
+        assert_eq!(s.artillery.preferred_height_applications, 1);
         assert_eq!(s.artillery_tier, ArtilleryBarrageScienceTier::Level2);
-        assert_eq!(s.ocl_points.len() as u32, ARTILLERY_BARRAGE_SHELL_COUNT_L2);
+        assert_eq!(s.targets.points.len() as u32, ARTILLERY_BARRAGE_SHELL_COUNT_L2);
     }
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[]);
     {
         let s = reg.get(id).unwrap();
-        assert!(s.artillery_fire_fx_applications >= 1);
+        assert!(s.artillery.fire_fx_applications >= 1);
     }
 }
 
@@ -1118,7 +1118,7 @@ fn nuclear_impact_arms_radiation_field_effects() {
     }
     {
         let s = reg.get(id).unwrap();
-        assert!(s.nuke_radiation_residual_pack_applications >= 1);
+        assert!(s.result.nuke_radiation_residual_pack_applications >= 1);
     }
 }
 
@@ -1155,7 +1155,7 @@ fn anthrax_toxin() {
     }
     {
         let s = reg.get(id).unwrap();
-        assert!(s.anthrax_toxin_residual_pack_applications >= 1);
+        assert!(s.result.anthrax_toxin_residual_pack_applications >= 1);
     }
 }
 
@@ -1185,10 +1185,10 @@ fn scud_storm_missile_thing_factory_pack() {
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(50.0, 0.0, 50.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert!(s.scud_object_params_applications >= 1);
-        assert!(s.scud_geometry_applications >= 1);
-        assert!(s.scud_special_power_completion_applications >= 1);
-        assert!(s.scud_body_draw_params_applications >= 1);
+        assert!(s.scud().object_params_applications >= 1);
+        assert!(s.scud().geometry_applications >= 1);
+        assert!(s.scud().special_power_completion_applications >= 1);
+        assert!(s.scud().body_draw_params_applications >= 1);
     }
 }
 

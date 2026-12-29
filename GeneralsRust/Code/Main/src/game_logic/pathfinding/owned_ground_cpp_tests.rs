@@ -192,7 +192,7 @@ fn original_water_classification_observes_four_corners_and_real_structure_overri
         if row[7] == "1" {
             let mut template = ThingTemplate::new("OriginalWaterObstacle");
             template.add_kind_of(KindOf::Structure).set_health(100.);
-            template.geometry_info = crate::game_logic::HostGeometryInfo {
+            template.geometry.geometry_info = crate::game_logic::HostGeometryInfo {
                 geom_type: crate::game_logic::HostGeometryType::Box,
                 authored: true,
                 major_radius: 1.,

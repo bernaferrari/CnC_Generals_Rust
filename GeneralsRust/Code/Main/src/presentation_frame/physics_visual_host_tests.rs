@@ -80,7 +80,7 @@ fn frozen_test_frame(
 #[test]
 fn wings_draw_preserves_per_frame_climb_for_pitch() {
     let mut jet = test_object(1, "CirclingAircraft");
-    jet.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::Wings;
+    jet.motion.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::Wings;
     jet.movement.velocity = Vec3::new(90.0, 30.0, 15.0);
     let objects = registered_physics_objects([(jet.id, jet.clone())]);
     let body = body_for_object(&jet, objects.read(), 1, |_| None, |_| ObjectVisualIni::default());
@@ -96,12 +96,12 @@ fn hover_draw_uses_the_integrated_lift_and_horizontal_step() {
     };
 
     let mut helicopter = test_object(1, "AmericaVehicleChinook");
-    helicopter.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::Hover;
+    helicopter.motion.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::Hover;
     // The drawable reads one tick of motion on all three axes.
     helicopter.movement.velocity = Vec3::new(90.0, 30.0, 15.0);
     assert_eq!(helicopter.physical_velocity(), Vec3::new(90., 30., 15.));
     helicopter.movement.max_speed = 120.0;
-    helicopter.physics.last_velocity_change = Vec3::new(9.0, 3.0, 6.0);
+    helicopter.motion.physics.last_velocity_change = Vec3::new(9.0, 3.0, 6.0);
     let objects = registered_physics_objects([(helicopter.id, helicopter.clone())]);
     let mut body = body_for_object(&helicopter, objects.read(), 1, |_| None, |_| {
         ObjectVisualIni::default()
@@ -248,20 +248,20 @@ fn assert_one_aircraft_pose_per_tick(appearance: crate::game_logic::LocomotorApp
         .create_object("AmericaVehicleChinook", Team::USA, Vec3::ZERO)
         .unwrap();
     let aircraft = world.host_object_mut(id).unwrap();
-    aircraft.locomotor.loco_appearance = appearance;
-    let generation = aircraft.visual_object_generation;
+    aircraft.motion.locomotor.loco_appearance = appearance;
+    let generation = aircraft.display.visual_object_generation;
     let mut drawable_loco = None;
     let mut random = Default::default();
 
     let mut draw = |world: &mut GameLogic| {
         let mut frame = PresentationFrame::try_build_from_logic(world, 1).unwrap();
-        let facts = &mut frame.host_physics_visuals.objects.get_mut(&id).unwrap().facts;
+        let facts = &mut frame.poses.host_physics_visuals.objects.get_mut(&id).unwrap().facts;
         *facts = HostPhysicsVisualFacts {
             appearance: facts.appearance,
             ..hover_facts(4.0, false)
         };
         let pose = world
-            .draw_effects.host_physics_visuals
+            .view.draw_effects.host_physics_visuals
             .advance_native_draw(&frame, id, generation, &mut drawable_loco, &mut random, 1.0)
             .unwrap();
         (pose, drawable_loco.clone())
@@ -271,7 +271,7 @@ fn assert_one_aircraft_pose_per_tick(appearance: crate::game_logic::LocomotorApp
     for _ in 0..4 {
         assert_eq!(draw(&mut world), first);
     }
-    world.frame += 1;
+    world.timing.frame += 1;
     let next = draw(&mut world);
     assert_ne!(next.0, first.0);
     assert_ne!(next.1, first.1);
@@ -282,7 +282,7 @@ fn assert_one_aircraft_pose_per_tick(appearance: crate::game_logic::LocomotorApp
 fn physics_option_is_read_lazily_and_once_per_frozen_frame() {
     let mut cached = None;
     let mut object = test_object(1, "NonPhysics");
-    object.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::Other;
+    object.motion.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::Other;
     let objects = registered_physics_objects([(object.id, object.clone())]);
     assert!(
         collect_facts(
@@ -299,7 +299,7 @@ fn physics_option_is_read_lazily_and_once_per_frozen_frame() {
     );
     assert_eq!(cached, None, "no eligible drawable means no option read");
 
-    object.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::Hover;
+    object.motion.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::Hover;
     let objects = registered_physics_objects([(object.id, object.clone())]);
     let first = collect_facts(
         &object,
@@ -358,8 +358,8 @@ fn physics_option_is_read_lazily_and_once_per_frozen_frame() {
 #[test]
 fn visual_motive_observation_expires_at_world_frame() {
     let mut object = test_object(1, "Motive");
-    object.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::Hover;
-    object.physics.motive_force_expires = 12;
+    object.motion.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::Hover;
+    object.motion.physics.motive_force_expires = 12;
     let objects = registered_physics_objects([(object.id, object.clone())]);
     let sample = |frame| {
         collect_facts(
@@ -489,12 +489,12 @@ fn retail_shell_battleship_keeps_hull_orientation_while_bombarding() {
                 assert!(
                     p.distance(init_pos) < 1e-3,
                     "Battleship '{}' {id:?} jumped position at tick {tick}: {init_pos:?} -> {p:?}",
-                    obj.name
+                    obj.identity.name
                 );
                 assert!(
                     (yaw - init_yaw).abs() < 1e-4,
                     "Battleship '{}' {id:?} snapped hull yaw at tick {tick}: {init_yaw:.4} -> {yaw:.4} (ai={:?}, held={})",
-                    obj.name,
+                    obj.identity.name,
                     obj.ai_state(),
                     obj.status.disabled_held,
                 );
@@ -533,7 +533,7 @@ fn retail_shell_flung_infantry_keep_shadow_until_sinking() {
         // intersecting skins even if both actors keep playing a run cycle.
         if tick % 6 == 0 {
             let walkers: Vec<_> = world.host_objects().registered()
-                .filter(|(_, o)| o.is_alive() && o.contained_by.is_none()
+                .filter(|(_, o)| o.is_alive() && o.transit.contained_by.is_none()
                     && o.is_kind_of(KindOf::Infantry) && !o.is_kind_of(KindOf::Vehicle)
                     && !o.is_parachuting() && !o.status.no_collisions)
                 .map(|(id, o)| (id.0, o.get_position())).collect();
@@ -553,10 +553,10 @@ fn retail_shell_flung_infantry_keep_shadow_until_sinking() {
             if !obj.is_kind_of(KindOf::Infantry) || obj.is_alive() {
                 continue;
             }
-            let Some(death) = obj.slow_death.as_ref() else {
+            let Some(death) = obj.life.slow_death.as_ref() else {
                 continue;
             };
-            let is_flung = obj.native_die_runtime.slow_death.is_some_and(|sd| {
+            let is_flung = obj.life.native_die_runtime.slow_death.is_some_and(|sd| {
                 matches!(
                     sd.flight,
                     crate::game_logic::native_die_definition::SlowDeathFlight::Flailing
@@ -566,9 +566,9 @@ fn retail_shell_flung_infantry_keep_shadow_until_sinking() {
             if !is_flung || death.sink_offset < 0.0 {
                 continue;
             }
-            if obj.native_die_runtime.slow_death.is_some_and(|sd| sd.flight.is_airborne()) {
+            if obj.life.native_die_runtime.slow_death.is_some_and(|sd| sd.flight.is_airborne()) {
                 let first = *airborne_since.entry(obj.id).or_insert(tick);
-                assert!(tick - first < 120, "infantry {:?} stuck airborne at {:?}, velocity {:?}, support {}, terrain {:?}, held {}", obj.id, obj.get_position(), obj.movement.velocity, obj.surface.ground_height, world.terrain_height_at(obj.get_position()), obj.is_physics_held());
+                assert!(tick - first < 120, "infantry {:?} stuck airborne at {:?}, velocity {:?}, support {}, terrain {:?}, held {}", obj.id, obj.get_position(), obj.movement.velocity, obj.motion.surface.ground_height, world.terrain_height_at(obj.get_position()), obj.is_physics_held());
             } else if airborne_since.remove(&obj.id).is_some() {
                 landed += 1;
             }
@@ -583,7 +583,7 @@ fn retail_shell_flung_infantry_keep_shadow_until_sinking() {
                     "flung infantry {:?} must keep shadow while flying/landing before sinking",
                     obj.id
                 );
-                if obj.get_position().y > obj.surface.ground_height + 1.0 {
+                if obj.get_position().y > obj.motion.surface.ground_height + 1.0 {
                     saw_airborne_flung_with_shadow += 1;
                 } else {
                     saw_landed_flung_with_shadow += 1;
@@ -642,7 +642,7 @@ fn treads_overlap_uses_ini_geometry_and_kindof_tokens() {
     );
 
     let mut tank = test_object(1, "SlopeTank");
-    tank.collision.collision_interaction.current_overlap = Some(ObjectId(2));
+    tank.motion.collision.collision_interaction.current_overlap = Some(ObjectId(2));
     let bush = test_object(2, "Bush");
     let mut objects = crate::game_logic::HostObjectStore::new();
     objects.admit(bush.id, bush);
@@ -653,7 +653,7 @@ fn treads_overlap_uses_ini_geometry_and_kindof_tokens() {
         |_| Some(0.0),
         |object| {
             definitions
-                .get(object.template_name.as_str())
+                .get(object.identity.template_name.as_str())
                 .cloned()
                 .unwrap_or_default()
         },
@@ -664,7 +664,7 @@ fn treads_overlap_uses_ini_geometry_and_kindof_tokens() {
     assert!(overlap.is_shrubbery);
     assert!(!overlap.is_low_overlappable);
 
-    tank.collision.collision_interaction.current_overlap = Some(ObjectId(3));
+    tank.motion.collision.collision_interaction.current_overlap = Some(ObjectId(3));
     let curb = test_object(3, "Curb");
     objects.insert(curb.id, curb);
     let body = body_for_object(
@@ -674,7 +674,7 @@ fn treads_overlap_uses_ini_geometry_and_kindof_tokens() {
         |_| Some(0.0),
         |object| {
             definitions
-                .get(object.template_name.as_str())
+                .get(object.identity.template_name.as_str())
                 .cloned()
                 .unwrap_or_default()
         },
@@ -692,7 +692,7 @@ fn treads_overlap_uses_ini_geometry_and_kindof_tokens() {
         |_| None,
         |object| {
             definitions
-                .get(object.template_name.as_str())
+                .get(object.identity.template_name.as_str())
                 .cloned()
                 .unwrap_or_default()
         },
@@ -700,13 +700,13 @@ fn treads_overlap_uses_ini_geometry_and_kindof_tokens() {
     assert_eq!(body.terrain_normal_x, 0.0);
     assert_eq!(body.terrain_normal_y, 0.0);
     assert_eq!(body.terrain_normal_z, 1.0);
-    assert!((body.major_radius - missing.selection_radius.max(1.0)).abs() < f32::EPSILON);
+    assert!((body.major_radius - missing.display.selection_radius.max(1.0)).abs() < f32::EPSILON);
 }
 
 #[test]
 fn same_name_local_definitions_remain_independent_in_shared_body_sampling() {
     let mut object = test_object(1, "SharedVisual");
-    object.collision.collision_interaction.current_overlap = Some(ObjectId(2));
+    object.motion.collision.collision_interaction.current_overlap = Some(ObjectId(2));
     let other = test_object(2, "SharedOverlap");
     let objects = registered_physics_objects([(other.id, other)]);
     let a = HashMap::from([
@@ -757,7 +757,7 @@ fn same_name_local_definitions_remain_independent_in_shared_body_sampling() {
             |_| Some(0.0),
             |object| {
                 definitions
-                    .get(object.template_name.as_str())
+                    .get(object.identity.template_name.as_str())
                     .cloned()
                     .unwrap_or_default()
             },
@@ -819,12 +819,12 @@ fn completed_inputs_are_inert_and_actual_admission_restore_reset_reject_stale_fr
     let mut world = GameLogic::new();
     let id = ObjectId(77);
     let mut object = test_object(77, "OwnerHover");
-    object.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    object.motion.locomotor.loco_appearance = LocomotorAppearance::Hover;
     world.add_object(object);
-    let original_generation = world.host_object(id).unwrap().visual_object_generation;
+    let original_generation = world.host_object(id).unwrap().display.visual_object_generation;
     let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
     frame
-        .host_physics_visuals
+        .poses.host_physics_visuals
         .objects
         .get_mut(&id)
         .unwrap()
@@ -833,17 +833,17 @@ fn completed_inputs_are_inert_and_actual_admission_restore_reset_reject_stale_fr
         frame.objects.iter().find(|object| object.id == id).unwrap(),
     );
     world
-        .draw_effects.host_physics_visuals
+        .view.draw_effects.host_physics_visuals
         .complete_input(&mut input, &frame, &mut Default::default());
     let matrix = input.world_matrix();
-    let first = world.draw_effects.host_physics_visuals.loco_state(id);
+    let first = world.view.draw_effects.host_physics_visuals.loco_state(id);
     let _candidate = GameLogic::new();
-    world.host_object_mut(id).unwrap().physics.last_velocity_change = Vec3::splat(999.0);
+    world.host_object_mut(id).unwrap().motion.physics.last_velocity_change = Vec3::splat(999.0);
     world
-        .draw_effects.host_physics_visuals
+        .view.draw_effects.host_physics_visuals
         .complete_input(&mut input, &frame, &mut Default::default());
     assert_eq!(input.world_matrix(), matrix);
-    assert_eq!(world.draw_effects.host_physics_visuals.loco_state(id), first);
+    assert_eq!(world.view.draw_effects.host_physics_visuals.loco_state(id), first);
     let mut moved = input.clone();
     moved.position.x += 50.0;
     assert_ne!(
@@ -851,21 +851,21 @@ fn completed_inputs_are_inert_and_actual_admission_restore_reset_reject_stale_fr
         matrix,
         "cache retains local transform, not old world position"
     );
-    assert_eq!(world.draw_effects.host_physics_visuals.loco_state(id), first);
+    assert_eq!(world.view.draw_effects.host_physics_visuals.loco_state(id), first);
     let cloned = world.host_object(id).unwrap().clone();
     assert!(world.try_add_object(cloned.clone()).is_err());
     assert_eq!(
-        world.host_object(id).unwrap().visual_object_generation,
+        world.host_object(id).unwrap().display.visual_object_generation,
         original_generation
     );
     world.destroy_object(id).unwrap();
     world.process_destroy_list();
     world.add_object(cloned);
-    let replacement_generation = world.host_object(id).unwrap().visual_object_generation;
+    let replacement_generation = world.host_object(id).unwrap().display.visual_object_generation;
     assert_ne!(replacement_generation, original_generation);
     let mut replacement = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
     replacement
-        .host_physics_visuals
+        .poses.host_physics_visuals
         .objects
         .get_mut(&id)
         .unwrap()
@@ -878,10 +878,10 @@ fn completed_inputs_are_inert_and_actual_admission_restore_reset_reject_stale_fr
             .unwrap(),
     );
     world
-        .draw_effects.host_physics_visuals
+        .view.draw_effects.host_physics_visuals
         .complete_input(&mut new_input, &replacement, &mut Default::default());
     assert_eq!(
-        world.draw_effects.host_physics_visuals.loco_state(id),
+        world.view.draw_effects.host_physics_visuals.loco_state(id),
         first,
         "replacement starts a fresh loco"
     );
@@ -891,20 +891,20 @@ fn completed_inputs_are_inert_and_actual_admission_restore_reset_reject_stale_fr
     builder
         .restore_from_snapshot(&snapshot, &mut world)
         .unwrap();
-    let restored_generation = world.host_object(id).unwrap().visual_object_generation;
+    let restored_generation = world.host_object(id).unwrap().display.visual_object_generation;
     assert_ne!(restored_generation, replacement_generation);
     let mut stale = new_input.clone();
     world
-        .draw_effects.host_physics_visuals
+        .view.draw_effects.host_physics_visuals
         .complete_input(&mut stale, &replacement, &mut Default::default());
     assert_eq!(stale.physics_visual_local, None);
     assert_eq!(
-        world.draw_effects.host_physics_visuals.loco_state(id),
+        world.view.draw_effects.host_physics_visuals.loco_state(id),
         PhysicsVisualLocoState::default()
     );
     world.reset();
     world
-        .draw_effects.host_physics_visuals
+        .view.draw_effects.host_physics_visuals
         .complete_input(&mut stale, &frame, &mut Default::default());
     assert_eq!(stale.physics_visual_local, None);
     assert_eq!(input.world_matrix(), matrix);
@@ -970,7 +970,7 @@ fn completion_order_repeat_freeze_and_generation_prune_preserve_rng() {
 fn both_creation_paths_admit_fresh_visual_identity_and_live_reinsertion_retains_it() {
     let mut world = crate::game_logic::GameLogic::new();
     world
-        .templates
+        .definitions.templates
         .insert("AdmissionUnit".into(), ThingTemplate::new("AdmissionUnit"));
     let first = world
         .create_object("AdmissionUnit", Team::USA, Vec3::ZERO)
@@ -978,8 +978,8 @@ fn both_creation_paths_admit_fresh_visual_identity_and_live_reinsertion_retains_
     let second = world
         .create_object_under_construction("AdmissionUnit", Team::USA, Vec3::ZERO)
         .unwrap().expect("ObjectId");
-    let first_generation = world.host_object(first).unwrap().visual_object_generation;
-    let second_generation = world.host_object(second).unwrap().visual_object_generation;
+    let first_generation = world.host_object(first).unwrap().display.visual_object_generation;
+    let second_generation = world.host_object(second).unwrap().display.visual_object_generation;
     assert_ne!(first_generation, 0);
     assert_ne!(second_generation, 0);
     assert_ne!(first_generation, second_generation);
@@ -988,7 +988,7 @@ fn both_creation_paths_admit_fresh_visual_identity_and_live_reinsertion_retains_
     let live_object = world.objects.remove(&first).unwrap();
     world.objects.insert(first, live_object);
     assert_eq!(
-        world.host_object(first).unwrap().visual_object_generation,
+        world.host_object(first).unwrap().display.visual_object_generation,
         first_generation
     );
 }
@@ -1027,14 +1027,14 @@ fn retail_shell_beach_motion() {
     let mut flight_samples = 0;
     let mut shell_peak = 0.0_f32;
     let mut shell_approached_goal = false;
-    world.frame_scratch.observed_flight_steps = Some(HashMap::new());
+    world.work.frame_scratch.observed_flight_steps = Some(HashMap::new());
     for tick in 0..1800 {
-        world.frame_scratch.observed_flight_steps.as_mut().unwrap().clear();
+        world.work.frame_scratch.observed_flight_steps.as_mut().unwrap().clear();
         world.with_own_services_mut(GameLogic::update);
         for (id, obj) in world.host_objects().registered() {
             let name = obj.get_template().name.as_str();
             if name == "StrategyCenterArtilleryShell" && obj.is_alive()
-                && let Some(shot) = world.combat_system.get_projectiles().get(id)
+                && let Some(shot) = world.weapons.combat_system.get_projectiles().get(id)
             {
                 let pos = obj.get_position();
                 let clearance = pos.y - world.terrain_height_at(pos).unwrap();
@@ -1062,7 +1062,7 @@ fn retail_shell_beach_motion() {
                     let horizontal = delta.x.hypot(delta.z);
                     // Drag and contact may change velocity after XZ integration.
                     // Check the speed used to move and count actual flight legs.
-                    let steps = world.frame_scratch.observed_flight_steps.as_ref().unwrap().get(id)
+                    let steps = world.work.frame_scratch.observed_flight_steps.as_ref().unwrap().get(id)
                         .map(Vec::as_slice).unwrap_or_default();
                     assert!(steps.len() <= 1, "multiple flight steps at {tick}: {steps:?}");
                     let speed = steps.first().copied().unwrap_or_else(||
@@ -1155,7 +1155,7 @@ fn host_converts_authored_degrees_and_bounce_rate_once() {
     source.wheel_turn_angle = 30.0;
     source.bounce_kick = 60.0;
     let mut vehicle = test_object(1, "Vehicle");
-    vehicle.locomotor.selected_locomotor_definition = admit_locomotor_definition(&source);
+    vehicle.motion.locomotor.selected_locomotor_definition = admit_locomotor_definition(&source);
     let params = super::physics_visual_host::params_for_object(&vehicle);
     assert_eq!(params.accel_pitch_limit, 5.0_f32.to_radians());
     assert_eq!(params.decel_pitch_limit, 10.0_f32.to_radians());
@@ -1172,7 +1172,7 @@ fn wheeled_jump_pitch_follows_velocity_and_levels_before_touchdown() {
         (LocomotorAppearance::WheelsFour, PhysicsVisualAppearance::WheelsFour),
     ] {
         let mut bike = test_object(1, "RidgeVehicle");
-        bike.locomotor.loco_appearance = motion;
+        bike.motion.locomotor.loco_appearance = motion;
         bike.movement.velocity = Vec3::new(120., -60., 0.);
         bike.set_position(Vec3::Y * 30.);
         let objects = registered_physics_objects([(bike.id, bike.clone())]);
@@ -1203,7 +1203,7 @@ fn tracked_hull_poses(rules: generals_sim::world_rules::MotionRules) -> Vec<(Mat
     };
 
     let mut world = GameLogic::new();
-    world.motion_rules = rules;
+    world.rules.motion_rules = rules;
     crate::fixture_content::admit_fixture_objects(
         &mut world,
         &[crate::fixture_content::FixtureObject::new("LoadTransferTank")
@@ -1212,9 +1212,9 @@ fn tracked_hull_poses(rules: generals_sim::world_rules::MotionRules) -> Vec<(Mat
     );
     world.start_new_game(GameMode::Shell).unwrap();
     let id = world.create_object("LoadTransferTank", Team::USA, Vec3::ZERO).unwrap();
-    world.host_object_mut(id).unwrap().locomotor.loco_appearance =
+    world.host_object_mut(id).unwrap().motion.locomotor.loco_appearance =
         crate::game_logic::LocomotorAppearance::Treads;
-    let generation = world.host_object(id).unwrap().visual_object_generation;
+    let generation = world.host_object(id).unwrap().display.visual_object_generation;
     let mut drawable_loco = None;
     let mut random = game_engine::common::random_value::RandomState::default();
     let mut expected_random = random.clone();
@@ -1223,14 +1223,14 @@ fn tracked_hull_poses(rules: generals_sim::world_rules::MotionRules) -> Vec<(Mat
     let speeds = [0.0, 6.0, 12.0, 18.0, 24.0, 24.0, 24.0, 18.0, 12.0, 6.0, 0.0, 0.0];
     let mut poses = Vec::new();
     for speed in speeds {
-        world.frame += 1;
+        world.timing.frame += 1;
         world.host_object_mut(id).unwrap().movement.velocity = Vec3::new(speed, 0.0, 0.0);
         let frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
-        let frozen = &frame.host_physics_visuals;
+        let frozen = &frame.poses.host_physics_visuals;
         let mut sampled = frozen.objects[&id];
         assert_eq!(sampled.facts.enhanced.is_some(), rules.enhanced());
         let pose = world
-            .draw_effects.host_physics_visuals
+            .view.draw_effects.host_physics_visuals
             .advance_native_draw(&frame, id, generation, &mut drawable_loco, &mut random, 1.0)
             .unwrap();
         expected_motion.sample_motion(id, frozen.world_epoch, frame.frame.0, &mut sampled);
@@ -1271,7 +1271,7 @@ fn enhanced_tracked_hull_squats_on_acceleration_and_dips_on_braking() {
 #[test]
 fn both_modes_share_the_contact_plane_and_only_enhanced_adds_load_sway() {
     let mut tank = test_object(1, "RoughTank");
-    tank.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::Treads;
+    tank.motion.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::Treads;
     let objects = registered_physics_objects([(tank.id, tank.clone())]);
     // A rock under the front-left of the hull, flat under its center.
     let rock = |p: Vec3| Some(if p.x > 0.1 && p.z > 0.1 { 1.0 } else { 0.0 });
@@ -1289,9 +1289,9 @@ fn both_modes_share_the_contact_plane_and_only_enhanced_adds_load_sway() {
 fn ground_vehicle_uses_axle_support_but_a_deck_ignores_the_terrain_below() {
     use generals_sim::pathfinding::PathfindLayerEnum;
     let mut truck = test_object(1, "RoughTruck");
-    truck.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::WheelsFour;
-    truck.selection_radius = 8.;
-    assert_eq!(truck.pathfind_layer, PathfindLayerEnum::Ground as u8);
+    truck.motion.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::WheelsFour;
+    truck.display.selection_radius = 8.;
+    assert_eq!(truck.motion.pathfind_layer, PathfindLayerEnum::Ground as u8);
     let objects = registered_physics_objects([(truck.id, truck.clone())]);
     let lift = |vehicle: &Object| {
         super::physics_visual_host::collect_facts_with_rules(
@@ -1300,6 +1300,6 @@ fn ground_vehicle_uses_axle_support_but_a_deck_ignores_the_terrain_below() {
         ).unwrap().support_lift
     };
     assert_eq!(lift(&truck), 0.5);
-    truck.pathfind_layer = PathfindLayerEnum::Top as u8;
+    truck.motion.pathfind_layer = PathfindLayerEnum::Top as u8;
     assert_eq!(lift(&truck), 0.);
 }

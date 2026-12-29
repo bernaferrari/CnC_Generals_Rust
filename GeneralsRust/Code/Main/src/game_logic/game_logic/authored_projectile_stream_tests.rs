@@ -89,7 +89,7 @@ End
             player.alliance_team = alliance;
             world.add_player(player);
         }
-        world.frame = 100;
+        world.timing.frame = 100;
         let shooter = world.create_object_for_player(
             "DragonCollisionShooter", 1, Vec3::new(20.0, 20.0, 20.0),
         ).unwrap();
@@ -103,22 +103,22 @@ End
     river.unit_command_attack_position(dragon, aim, 1).unwrap();
     river.update_combat(&[dragon], 1./30.).unwrap();
     river.drain_pending_projectiles_into_combat();
-    assert_eq!(river.combat_system.projectile_count(), 1);
-    assert!(river.environment.atmosphere.parcels().is_empty());
+    assert_eq!(river.weapons.combat_system.projectile_count(), 1);
+    assert!(river.battle.environment.atmosphere.parcels().is_empty());
     for _ in 0..18 {
-        river.frame += 1;
+        river.timing.frame += 1;
         river.update_owned_projectile_impacts(1./30.).unwrap();
         river.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     }
-    assert!(river.environment.atmosphere.parcels().iter().any(|p| p.vapor > 0.), "{:?}", river.environment.atmosphere);
+    assert!(river.battle.environment.atmosphere.parcels().iter().any(|p| p.vapor > 0.), "{:?}", river.battle.environment.atmosphere);
 
     // The actual impact, with no synthetic clouds added, cuts a firing
     // lane across the river. An observer above the bank still has a view.
-    let mist = river.environment.atmosphere.parcels().iter().find(|p| p.vapor > 0.).unwrap();
+    let mist = river.battle.environment.atmosphere.parcels().iter().find(|p| p.vapor > 0.).unwrap();
     let across = Vec3::Z * 40.;
-    assert!(river.environment.atmosphere.screens(mist.center - across, mist.center + across));
+    assert!(river.battle.environment.atmosphere.screens(mist.center - across, mist.center + across));
     let high = mist.center + Vec3::Y * 50.;
-    assert!(!river.environment.atmosphere.screens(high - across, high + across));
+    assert!(!river.battle.environment.atmosphere.screens(high - across, high + across));
 
     let make_world = || {
         let (mut world, shooter, goal) = setup();
@@ -133,14 +133,14 @@ End
         let source = &world.objects[&shooter];
         let victim = &world.objects[&target];
         assert!(victim.is_alive());
-        assert!(source.is_within_attack_range_for_slot(0, victim), "{:?}", source.weapon_slot(0));
-        assert!(source.can_fire_with_solo_set(10.0, &world.combat_rules.solo_weapon_bonus_set));
+        assert!(source.is_within_attack_range_for_slot(0, victim), "{:?}", source.armament.slot(0));
+        assert!(source.can_fire_with_solo_set(10.0, &world.rules.combat_rules.solo_weapon_bonus_set));
         assert_eq!(
             world.attack_fire_weapon_update(shooter, target, 10.0),
             AttackFireResult::Success
         );
         world.drain_pending_projectiles_into_combat();
-        let shots = world.combat_system.projectiles_snapshot();
+        let shots = world.weapons.combat_system.projectiles_snapshot();
         assert_eq!(shots.len(), 1);
         let id = shots[0].id;
         assert_eq!(shots[0].projectile_object_name, "DragonTankFlameProjectile");
@@ -152,7 +152,7 @@ End
     let dt = 1.0 / 30.0;
     let (mut clear, target, id) = make_world();
     assert!(clear.update_owned_projectile_impacts(dt).unwrap().is_empty());
-    let clear_shot = &clear.combat_system.get_projectiles()[&id];
+    let clear_shot = &clear.weapons.combat_system.get_projectiles()[&id];
     assert!(clear_shot.is_warhead_armed());
     let contact = clear_shot.position;
     assert!(contact.distance(clear.objects[&target].get_position()) > 10.0);
@@ -182,13 +182,13 @@ End
         world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
         let detonated = world.objects[&shot].status.no_collisions;
         assert_eq!(detonated, collision, "controller {controller} crossing the flame");
-        assert_eq!(world.objects[&blocker].health.current, if collision { 90.0 } else { 100.0 });
-        assert_eq!(world.objects[&target].health.current, 100.0);
+        assert_eq!(world.objects[&blocker].active_body_ledger.health.current, if collision { 90.0 } else { 100.0 });
+        assert_eq!(world.objects[&target].active_body_ledger.health.current, 100.0);
         if collision {
-            world.frame += 1;
+            world.timing.frame += 1;
             world.update_owned_projectile_impacts(dt).unwrap();
             world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
-            assert_eq!(world.objects[&blocker].health.current, 90.0);
+            assert_eq!(world.objects[&blocker].active_body_ledger.health.current, 90.0);
         }
     }
 }
@@ -224,7 +224,7 @@ fn mounted_projectile_draw_preserves_the_shell_model_and_invisible_flame() {
         let shell = draws.iter().find(|draw| draw.projectile_object_name == name).unwrap();
         assert!(shell.model_key.eq_ignore_ascii_case("AVTankShel"), "{shell:?}");
     }
-    assert!(frame.projectiles.iter().any(|projectile| {
+    assert!(frame.effects.projectiles.iter().any(|projectile| {
         projectile.projectile_object_name == "DragonTankFlameProjectile"
             && projectile.model_key.eq_ignore_ascii_case("NULL")
             && projectile.model_hidden
@@ -344,7 +344,7 @@ fn prepare_world(
         )
         .unwrap();
     assert!(
-        world.objects[&target].weapon.is_none(),
+        world.objects[&target].armament.weapon.is_none(),
         "actual target admission honors explicit unarmed rules"
     );
     world.set_current_frame(100);
@@ -356,13 +356,13 @@ fn prepare_world(
                 shooter.authored_weapon_name_for_slot(slot),
                 Some(slots[usize::from(slot)])
             );
-            assert_eq!(shooter.weapon_slot(slot).unwrap().ammo, Some(8));
+            assert_eq!(shooter.armament.slot(slot).unwrap().ammo, Some(8));
         }
         // A real player-selected slot, not a fabricated queue or registry entry.
         shooter.set_active_weapon_slot(selected);
         assert!(shooter.set_weapon_lock(selected, WeaponLockType::LockedPermanently));
         shooter.set_prev_victim_pos(Some(target_position));
-        assert_eq!(shooter.selected_weapon_slot(), Some(selected));
+        assert_eq!(shooter.armament.selected_slot(), Some(selected));
     }
     (world, source, target)
 }
@@ -380,18 +380,18 @@ fn fire_and_tick(slots: [&str; 3], selected: u8) -> (GameLogic, ObjectId, Object
         world.objects[&source].weapon_discharge_marker().weapon_slot,
         selected
     );
-    assert_eq!(world.objects[&source].firing.last_fire_slot, selected);
+    assert_eq!(world.objects[&source].armament.firing.last_fire_slot, selected);
     for slot in 0..3u8 {
         assert_eq!(
-            world.objects[&source].weapon_slot(slot).unwrap().ammo,
+            world.objects[&source].armament.slot(slot).unwrap().ammo,
             Some(if slot == selected { 7 } else { 8 })
         );
     }
     world.drain_pending_projectiles_into_combat();
-    assert_eq!(world.combat_system.projectile_count(), 1);
+    assert_eq!(world.weapons.combat_system.projectile_count(), 1);
     assert!(world.projectile_stream_snapshot().is_empty());
     {
-        let projectiles = world.combat_system.projectiles_snapshot();
+        let projectiles = world.weapons.combat_system.projectiles_snapshot();
         let shot = projectiles[0];
         assert_eq!(shot.historic_weapon_key, slots[usize::from(selected)]);
         assert_eq!(shot.projectile_object_name, "AuthoredStreamLiveProjectile");
@@ -400,17 +400,17 @@ fn fire_and_tick(slots: [&str; 3], selected: u8) -> (GameLogic, ObjectId, Object
         assert_eq!(shot.damage, 7.0);
     }
     let _ = world.update_with_dt(1.0 / 30.0);
-    assert_eq!(world.frame, 101, "actual ordinary simulation advanced once");
+    assert_eq!(world.timing.frame, 101, "actual ordinary simulation advanced once");
     assert_eq!(
-        world.combat_system.projectile_count(),
+        world.weapons.combat_system.projectile_count(),
         1,
         "slow accepted projectile still flies"
     );
     assert_eq!(
-        world.objects[&target].health.current, 100.0,
+        world.objects[&target].active_body_ledger.health.current, 100.0,
         "stream observation precedes real impact"
     );
-    assert_eq!(world.objects[&source].firing.active_weapon_slot, selected);
+    assert_eq!(world.objects[&source].armament.firing.active_weapon_slot, selected);
     (world, source, target)
 }
 
@@ -477,7 +477,7 @@ fn unresolved_authored_projectile_commits_delayed_damage_without_stream() {
     );
     for slot in 0..3u8 {
         assert_eq!(
-            world.objects[&source].weapon_slot(slot).unwrap().ammo,
+            world.objects[&source].armament.slot(slot).unwrap().ammo,
             Some(if slot == 0 { 7 } else { 8 })
         );
     }
@@ -486,15 +486,15 @@ fn unresolved_authored_projectile_commits_delayed_damage_without_stream() {
         marker + 1
     );
     world.drain_pending_projectiles_into_combat();
-    assert_eq!(world.combat_system.projectile_count(), 0);
-    assert_eq!(live_projectileless_delayed_count_for_test(&world.combat_system), 1);
+    assert_eq!(world.weapons.combat_system.projectile_count(), 0);
+    assert_eq!(live_projectileless_delayed_count_for_test(&world.weapons.combat_system), 1);
     world.set_current_frame(101);
     world.apply_owned_projectileless_delayed_damage().unwrap();
-    assert_eq!(world.objects[&target].health.current, 100.0);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, 100.0);
     world.set_current_frame(200);
     world.apply_owned_projectileless_delayed_damage().unwrap();
-    assert!(world.objects[&target].health.current < 100.0);
-    assert_eq!(live_projectileless_delayed_count_for_test(&world.combat_system), 0);
+    assert!(world.objects[&target].active_body_ledger.health.current < 100.0);
+    assert_eq!(live_projectileless_delayed_count_for_test(&world.weapons.combat_system), 0);
     assert!(world.projectile_stream_snapshot().is_empty());
 }
 
@@ -504,7 +504,7 @@ fn receiving_stream_launch_binding_survives_override_and_encoded_save_load() {
     // WorldSnapshot capture now requires admitted ReceivingBaseAI; PJST + live
     // combat projectiles prove the same residual without that gate.
     let (mut world, source, target) = fire_and_tick([PRIMARY, SECONDARY, TERTIARY], 1);
-    let binding = world.combat_system.projectiles_snapshot()[0]
+    let binding = world.weapons.combat_system.projectiles_snapshot()[0]
         .stream_binding
         .clone()
         .unwrap();
@@ -516,7 +516,7 @@ fn receiving_stream_launch_binding_survives_override_and_encoded_save_load() {
         )])
         .unwrap();
     assert_eq!(
-        world.combat_system.projectiles_snapshot()[0]
+        world.weapons.combat_system.projectiles_snapshot()[0]
             .stream_binding
             .as_ref(),
         Some(&binding),
@@ -526,27 +526,27 @@ fn receiving_stream_launch_binding_survives_override_and_encoded_save_load() {
         .unwrap();
     // Clear and restore streams from PJST while the in-flight projectile keeps
     // its launch binding (C++ Weapon::m_projectileStreamID / stream name).
-    world.weapon_fire.projectile_streams.clear();
+    world.weapons.weapon_fire.projectile_streams.clear();
     assert!(world.projectile_stream_snapshot().is_empty());
     crate::save_load::snapshot::projectile_stream_persist::apply_record(record, &mut world)
         .unwrap();
     // Re-seed from live projectiles through the ordinary tick.
     let _ = world.update_with_dt(1.0 / 30.0);
-    assert_eq!(world.combat_system.projectile_count(), 1, "the launch must still be in flight");
+    assert_eq!(world.weapons.combat_system.projectile_count(), 1, "the launch must still be in flight");
     let streams = world.projectile_stream_snapshot();
     assert_eq!(streams.len(), 1);
     assert_eq!(streams[0].0, source);
     assert_eq!(streams[0].1, SECONDARY_STREAM);
     assert_eq!(streams[0].3, Some(target));
     assert_eq!(
-        world.combat_system.projectiles_snapshot()[0]
+        world.weapons.combat_system.projectiles_snapshot()[0]
             .stream_binding
             .as_ref(),
         Some(&binding)
     );
-    assert_eq!(world.objects[&target].health.current, 100.0);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, 100.0);
     assert_eq!(
-        world.objects[&source].weapon_slot(1).unwrap().ammo,
+        world.objects[&source].armament.slot(1).unwrap().ammo,
         Some(7)
     );
 }
@@ -570,21 +570,21 @@ fn accepted_queued_stream_survives_restore_and_weapon_selection_in_same_id_world
                 target,
                 10.0,
                 true,
-                world.frame,
+                world.timing.frame,
                 shooter.get_position(),
-                &mut world.combat_system.fire_sound_loop_events,
+                &mut world.weapons.combat_system.fire_sound_loop_events,
                 &mut world.events.attack_events,
-                Some(&world.combat_rules.projectile_definitions),
+                Some(&world.rules.combat_rules.projectile_definitions),
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             )
             .expect("accept an authored projectile");
-        crate::game_logic::combat::queue_projectile(&mut world.combat_system, accepted);
-        assert_eq!(world.combat_system.projectile_count(), 0);
+        crate::game_logic::combat::queue_projectile(&mut world.weapons.combat_system, accepted);
+        assert_eq!(world.weapons.combat_system.projectile_count(), 0);
 
-        let pending = world.combat_system.pending_combat_snapshot();
+        let pending = world.weapons.combat_system.pending_combat_snapshot();
         let bytes = generals_save::codec::encode(&pending).unwrap();
-        assert_eq!(world.combat_system.take_pending_projectiles().len(), 1);
-        world.combat_system.restore_pending_combat(&generals_save::codec::decode_exact(&bytes).unwrap());
+        assert_eq!(world.weapons.combat_system.take_pending_projectiles().len(), 1);
+        world.weapons.combat_system.restore_pending_combat(&generals_save::codec::decode_exact(&bytes).unwrap());
         let shooter = world.objects.get_mut(&source).unwrap();
         assert!(shooter.set_weapon_lock(0, WeaponLockType::LockedPermanently));
         shooter.set_active_weapon_slot(0);
@@ -596,7 +596,7 @@ fn accepted_queued_stream_survives_restore_and_weapon_selection_in_same_id_world
         assert_eq!(streams.len(), 1);
         assert_eq!(streams[0].0, source);
         assert_eq!(streams[0].1, stream_name);
-        let projectiles = world.combat_system.projectiles_snapshot();
+        let projectiles = world.weapons.combat_system.projectiles_snapshot();
         assert_eq!(projectiles.len(), 1);
         assert_eq!(projectiles[0].stream_binding.as_ref().unwrap().slot, fired_slot);
     }
@@ -612,7 +612,7 @@ fn concurrent_primary_and_secondary_streams_stay_distinct() {
             let shooter = world.objects.get_mut(&source).unwrap();
             assert!(shooter.set_weapon_lock(slot, WeaponLockType::LockedPermanently));
             shooter.set_active_weapon_slot(slot);
-            assert_eq!(shooter.selected_weapon_slot(), Some(slot));
+            assert_eq!(shooter.armament.selected_slot(), Some(slot));
         }
         assert_eq!(
             world.attack_fire_weapon_update(source, target, 10.0),
@@ -621,9 +621,9 @@ fn concurrent_primary_and_secondary_streams_stay_distinct() {
         );
     }
     world.drain_pending_projectiles_into_combat();
-    assert_eq!(world.combat_system.projectile_count(), 2);
+    assert_eq!(world.weapons.combat_system.projectile_count(), 2);
     let bindings: Vec<_> = world
-        .combat_system
+        .weapons.combat_system
         .projectiles_snapshot()
         .into_iter()
         .map(|p| {
@@ -701,7 +701,7 @@ fn uranium_projectile_world() -> (GameLogic, ObjectId, ObjectId) {
     map.height = 32;
     map.heightmap = vec![0; 1024];
     map.boundaries = vec![glam::IVec2::new(32, 32)];
-    world.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
     world.initialize_receiving_partition_grid().unwrap();
     for (id, team) in [(0, Team::China), (1, Team::China), (2, Team::GLA)] {
         let mut player = Player::new(id, team, "uranium test", id == 0);
@@ -722,7 +722,7 @@ fn uranium_projectile_world() -> (GameLogic, ObjectId, ObjectId) {
     ).unwrap();
     let source = world.create_object_for_player("CustomOverlordGunCarrier", 0, Vec3::ZERO).unwrap();
     let target = world.create_object_for_player("UraniumProjectileTarget", 2, Vec3::new(30.0, 0.0, 0.0)).unwrap();
-    world.frame = 100;
+    world.timing.frame = 100;
     let target_pos = world.objects[&target].get_position();
     world.objects.get_mut(&source).unwrap().set_prev_victim_pos(Some(target_pos));
     (world, source, target)
@@ -734,28 +734,28 @@ fn uranium_launch(world: &mut GameLogic, source: ObjectId, target: ObjectId) {
     world.objects.get_mut(&source).unwrap().set_max_shots_to_fire(1);
     assert_eq!(world.attack_fire_weapon_update(source, target, 10.0), AttackFireResult::Success);
     world.drain_pending_projectiles_into_combat();
-    assert_eq!(world.combat_system.projectile_count(), 1);
+    assert_eq!(world.weapons.combat_system.projectile_count(), 1);
     assert!(!world.objects[&source].has_max_shots_remaining());
-    assert_eq!(world.objects[&target].health.current, 1000.0);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, 1000.0);
 }
 
 fn uranium_impact(world: &mut GameLogic, target: ObjectId) -> f32 {
-    let shell_id = world.combat_system.projectiles_snapshot()[0].id;
+    let shell_id = world.weapons.combat_system.projectiles_snapshot()[0].id;
     for _ in 0..300 {
         let _ = world.update_with_dt(1.0 / 30.0);
-        let shots = world.combat_system.get_projectiles();
+        let shots = world.weapons.combat_system.get_projectiles();
         if shots.is_empty() {
-            let health = world.objects[&target].health.current;
+            let health = world.objects[&target].active_body_ledger.health.current;
             for _ in 0..30 {
                 let _ = world.update_with_dt(1.0 / 30.0);
-                assert_eq!(world.combat_system.projectile_count(), 0);
-                assert_eq!(world.objects[&target].health.current, health);
+                assert_eq!(world.weapons.combat_system.projectile_count(), 0);
+                assert_eq!(world.objects[&target].active_body_ledger.health.current, health);
             }
             return 1000.0 - health;
         }
         assert_eq!(shots.len(), 1);
         assert!(shots.contains_key(&shell_id), "the original shell must still be in flight");
-        assert_eq!(world.objects[&target].health.current, 1000.0, "damage must retire the shell");
+        assert_eq!(world.objects[&target].active_body_ledger.health.current, 1000.0, "damage must retire the shell");
     }
     panic!("shell {shell_id:?} must actually arrive");
 }
@@ -765,20 +765,20 @@ fn uranium_carrier_repeat_fire_uses_two_distinct_shells() {
     let (mut world, source, target) = uranium_projectile_world();
     assert_eq!(world.attack_fire_weapon_update(source, target, 10.0), AttackFireResult::Success);
     world.drain_pending_projectiles_into_combat();
-    let shots = world.combat_system.projectiles_snapshot();
+    let shots = world.weapons.combat_system.projectiles_snapshot();
     assert_eq!(shots.len(), 1, "expected one shell from the accepted shot");
     let first_id = shots[0].id;
     let mut first_hit_frame = None;
     let mut second_id = None;
     for _ in 0..60 {
         let _ = world.update_with_dt(1.0 / 30.0);
-        let shots = world.combat_system.get_projectiles();
-        match world.objects[&target].health.current {
+        let shots = world.weapons.combat_system.get_projectiles();
+        match world.objects[&target].active_body_ledger.health.current {
             1000.0 => {}
             920.0 if first_hit_frame.is_none() => {
                 assert!(!shots.contains_key(&first_id));
                 assert_eq!(shots.len(), 1, "the carrier's next shell is still in flight");
-                first_hit_frame = Some(world.frame);
+                first_hit_frame = Some(world.timing.frame);
                 second_id = shots.keys().next().copied();
             }
             920.0 => {
@@ -787,7 +787,7 @@ fn uranium_carrier_repeat_fire_uses_two_distinct_shells() {
             }
             840.0 => {
                 assert!(shots.is_empty());
-                assert_eq!(world.frame - first_hit_frame.unwrap(), 9);
+                assert_eq!(world.timing.frame - first_hit_frame.unwrap(), 9);
                 return;
             }
             health => panic!("unexpected health after firing two 80 HP shells: {health}"),
@@ -809,20 +809,20 @@ fn uranium_shell_upgrade_is_owner_scoped_at_launch_in_flight_and_after_load() {
     unupgraded.add_completed_player_upgrade(1, UPGRADE);
     uranium_launch(&mut unupgraded, source, target);
     assert_eq!(uranium_impact(&mut unupgraded, target), 80.0);
-    assert_eq!(unupgraded.objects[&unupgraded_splash].health.current, 980.0);
+    assert_eq!(unupgraded.objects[&unupgraded_splash].active_body_ledger.health.current, 980.0);
 
     let (mut before, source, target) = uranium_projectile_world();
     let upgraded_splash = before.create_object_for_player(
         "UraniumProjectileTarget", 2, Vec3::new(30.0, 0.0, 7.0),
     ).unwrap();
     before.add_completed_player_upgrade(0, UPGRADE);
-    assert!(!before.objects[&source].upgrades.weapon_bonus_player_upgrade, "retail carrier has no upgrade module");
+    assert!(!before.objects[&source].armament.upgrades.weapon_bonus_player_upgrade, "retail carrier has no upgrade module");
     uranium_launch(&mut before, source, target);
     let (mut independent, independent_source, independent_target) = uranium_projectile_world();
     uranium_launch(&mut independent, independent_source, independent_target);
     assert_eq!(uranium_impact(&mut independent, independent_target), 80.0);
     assert_eq!(uranium_impact(&mut before, target), 100.0);
-    assert_eq!(before.objects[&upgraded_splash].health.current, 975.0);
+    assert_eq!(before.objects[&upgraded_splash].active_body_ledger.health.current, 975.0);
 
     // The retail chassis name must not select the retail gun's 125% rule.
     // This carrier is born after research and authors a different 150% gun.
@@ -879,18 +879,18 @@ fn pending_shell_bonus_after_load_waits_for_receiving_materialization_phase() {
         target,
         10.0,
         false,
-        source_world.frame,
+        source_world.timing.frame,
         muzzle,
-        &mut source_world.combat_system.fire_sound_loop_events,
+        &mut source_world.weapons.combat_system.fire_sound_loop_events,
         &mut source_world.events.attack_events,
-        Some(&source_world.combat_rules.projectile_definitions),
+        Some(&source_world.rules.combat_rules.projectile_definitions),
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     ).expect("authored shell accepted");
-    crate::game_logic::combat::queue_projectile(&mut source_world.combat_system, accepted);
+    crate::game_logic::combat::queue_projectile(&mut source_world.weapons.combat_system, accepted);
     source_world
         .materialize_owned_queued_projectiles_with_effects(&mut Default::default())
         .unwrap();
-    let shot = source_world.combat_system.projectiles_snapshot()[0];
+    let shot = source_world.weapons.combat_system.projectiles_snapshot()[0];
     let id = shot.id;
     assert!(!shot.projectile_upgrades_initialized);
     assert_eq!(shot.projectile_bonus_mask, 0);
@@ -901,18 +901,18 @@ fn pending_shell_bonus_after_load_waits_for_receiving_materialization_phase() {
     let saved = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut receiving, _, _) = uranium_projectile_world();
     builder.restore_from_snapshot(&saved, &mut receiving).unwrap();
-    let shot = &receiving.combat_system.get_projectiles()[&id];
+    let shot = &receiving.weapons.combat_system.get_projectiles()[&id];
     assert!(!shot.projectile_upgrades_initialized);
     assert_eq!(shot.projectile_bonus_mask, 0);
 
     receiving.drain_pending_projectiles_into_combat();
-    let shot = &receiving.combat_system.get_projectiles()[&id];
+    let shot = &receiving.weapons.combat_system.get_projectiles()[&id];
     assert!(shot.projectile_upgrades_initialized);
     assert_eq!(
         shot.projectile_bonus_mask,
         1u64 << WeaponBonusConditionType::PlayerUpgrade as u8,
     );
-    assert!(!source_world.combat_system.get_projectiles()[&id].projectile_upgrades_initialized);
+    assert!(!source_world.weapons.combat_system.get_projectiles()[&id].projectile_upgrades_initialized);
     assert_eq!(uranium_impact(&mut receiving, target), 100.0);
 }
 
@@ -927,7 +927,7 @@ fn authored_neutron_shell_world(calls_kill: bool) -> (GameLogic, ObjectId, Objec
     map.height = 32;
     map.heightmap = vec![0; 1024];
     map.boundaries = vec![glam::IVec2::new(32, 32)];
-    world.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
     world.initialize_receiving_partition_grid().unwrap();
 
     admit_fixture_content(
@@ -988,7 +988,7 @@ fn authored_neutron_shell_world(calls_kill: bool) -> (GameLogic, ObjectId, Objec
             "AuthoredNeutronTestVehicle", 2, target_position + Vec3::new(9.0, 0.0, 0.0),
         )
         .unwrap();
-    world.frame = 100;
+    world.timing.frame = 100;
     world.objects.get_mut(&source).unwrap().set_prev_victim_pos(Some(target_position));
     (world, source, target, nearby)
 }
@@ -997,8 +997,8 @@ fn launch_authored_neutron_shell(world: &mut GameLogic, source: ObjectId, target
     world.objects.get_mut(&source).unwrap().set_max_shots_to_fire(1);
     assert_eq!(world.attack_fire_weapon_update(source, target, 10.0), AttackFireResult::Success);
     world.drain_pending_projectiles_into_combat();
-    assert_eq!(world.combat_system.projectile_count(), 1);
-    world.combat_system.projectiles_snapshot()[0].id
+    assert_eq!(world.weapons.combat_system.projectile_count(), 1);
+    world.weapons.combat_system.projectiles_snapshot()[0].id
 }
 
 #[test]
@@ -1009,24 +1009,24 @@ fn authored_shell_calls_neutron_die_once_after_impact_damage() {
         assert!(world.host_object(shell).is_some(), "both shell variants own their collision Object");
         let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
         assert_eq!(frame.projectile_render_inputs().iter().filter(|item| item.id == shell).count(), 1);
-        assert!(frame.direct_host_drawables.iter().all(|item| item.object.id != shell));
-        assert_eq!(world.objects[&nearby].health.current, 100.0);
+        assert!(frame.poses.direct_host_drawables.iter().all(|item| item.object.id != shell));
+        assert_eq!(world.objects[&nearby].active_body_ledger.health.current, 100.0);
         assert!(!world.objects[&nearby].is_unmanned());
         for _ in 0..300 {
             let _ = world.update_with_dt(1.0 / 30.0);
-            if world.combat_system.projectile_count() == 0 {
+            if world.weapons.combat_system.projectile_count() == 0 {
                 break;
             }
         }
-        assert_eq!(world.combat_system.projectile_count(), 0);
-        assert_eq!(world.objects[&target].health.current, 90.0);
-        assert_eq!(world.objects[&nearby].health.current, 100.0);
+        assert_eq!(world.weapons.combat_system.projectile_count(), 0);
+        assert_eq!(world.objects[&target].active_body_ledger.health.current, 90.0);
+        assert_eq!(world.objects[&nearby].active_body_ledger.health.current, 100.0);
         assert_eq!(world.objects[&target].is_unmanned(), calls_die);
         assert_eq!(world.objects[&nearby].is_unmanned(), calls_die);
         for _ in 0..30 {
             let _ = world.update_with_dt(1.0 / 30.0);
-            assert_eq!(world.combat_system.projectile_count(), 0);
-            assert_eq!(world.objects[&target].health.current, 90.0);
+            assert_eq!(world.weapons.combat_system.projectile_count(), 0);
+            assert_eq!(world.objects[&target].active_body_ledger.health.current, 90.0);
         }
     }
 }
@@ -1036,7 +1036,7 @@ fn authored_neutron_shell_reaches_the_same_impact_after_load() {
     let (mut world, source, target, nearby) = authored_neutron_shell_world(true);
     let shell = launch_authored_neutron_shell(&mut world, source, target);
     let _ = world.update_with_dt(1.0 / 30.0);
-    let live = world.combat_system.projectiles_snapshot();
+    let live = world.weapons.combat_system.projectiles_snapshot();
     assert_eq!(live.len(), 1);
     let saved_pos = live[0].position;
     assert_eq!(world.objects[&shell].get_position(), saved_pos);
@@ -1065,12 +1065,12 @@ fn authored_neutron_shell_reaches_the_same_impact_after_load() {
     for tick in 1..=300 {
         let _ = world.update_with_dt(1.0 / 30.0);
         let _ = restored.update_with_dt(1.0 / 30.0);
-        let remaining = world.combat_system.projectile_count();
-        assert_eq!(restored.combat_system.projectile_count(), remaining, "tick {tick}");
+        let remaining = world.weapons.combat_system.projectile_count();
+        assert_eq!(restored.weapons.combat_system.projectile_count(), remaining, "tick {tick}");
         for id in [target, nearby, early_witness] {
             let live = &world.objects[&id];
             let loaded = &restored.objects[&id];
-            assert_eq!(live.health.current, loaded.health.current, "tick {tick}, {id:?}");
+            assert_eq!(live.active_body_ledger.health.current, loaded.active_body_ledger.health.current, "tick {tick}, {id:?}");
             assert_eq!(live.is_unmanned(), loaded.is_unmanned(), "tick {tick}, {id:?}");
         }
         if remaining == 0 {
@@ -1078,13 +1078,13 @@ fn authored_neutron_shell_reaches_the_same_impact_after_load() {
             break;
         }
         assert_eq!(world.objects[&shell].get_position(), restored.objects[&shell].get_position());
-        assert_eq!(world.objects[&target].health.current, 100.0);
+        assert_eq!(world.objects[&target].active_body_ledger.health.current, 100.0);
         assert!(!world.objects[&target].is_unmanned());
     }
-    assert_eq!(world.combat_system.projectile_count(), 0);
-    assert_eq!(world.objects[&target].health.current, 90.0);
+    assert_eq!(world.weapons.combat_system.projectile_count(), 0);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, 90.0);
     assert!(world.objects[&target].is_unmanned());
     assert!(world.objects[&nearby].is_unmanned());
-    assert_eq!(world.objects[&early_witness].health.current, 100.0);
+    assert_eq!(world.objects[&early_witness].active_body_ledger.health.current, 100.0);
     assert!(!world.objects[&early_witness].is_unmanned());
 }

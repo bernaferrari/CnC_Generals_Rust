@@ -31,7 +31,7 @@ fn emergency_repair_heals_damaged_ally_vehicles() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
         caster.set_special_power_ready_seconds(&SpecialPowerType::EmergencyRepair, 0.0);
     }
 
@@ -62,14 +62,14 @@ fn emergency_repair_heals_damaged_ally_vehicles() {
     // Damage targets so SingleBurst heal is observable.
     for id in [ally_id, far_ally_id, enemy_id, infantry_id] {
         let unit = game_logic.host_object_mut(id).expect("unit");
-        unit.health.current = unit.health.maximum * 0.25;
+        unit.active_body_ledger.health.current = unit.active_body_ledger.health.maximum * 0.25;
     }
 
-    let ally_hp_before = game_logic.host_object(ally_id).unwrap().health.current;
-    let far_hp_before = game_logic.host_object(far_ally_id).unwrap().health.current;
-    let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().health.current;
-    let infantry_hp_before = game_logic.host_object(infantry_id).unwrap().health.current;
-    let full_hp_before = game_logic.host_object(full_hp_id).unwrap().health.current;
+    let ally_hp_before = game_logic.host_object(ally_id).unwrap().active_body_ledger.health.current;
+    let far_hp_before = game_logic.host_object(far_ally_id).unwrap().active_body_ledger.health.current;
+    let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
+    let infantry_hp_before = game_logic.host_object(infantry_id).unwrap().active_body_ledger.health.current;
+    let full_hp_before = game_logic.host_object(full_hp_id).unwrap().active_body_ledger.health.current;
 
     assert_eq!(game_logic.emergency_repairs().activation_count(), 0);
     assert_eq!(game_logic.emergency_repairs().heal_count(), 0);
@@ -109,12 +109,12 @@ fn emergency_repair_heals_damaged_ally_vehicles() {
         HostEmergencyRepairLevel::One
     );
 
-    let ally_hp_after = game_logic.host_object(ally_id).unwrap().health.current;
+    let ally_hp_after = game_logic.host_object(ally_id).unwrap().active_body_ledger.health.current;
     let restored = ally_hp_after - ally_hp_before;
     assert!(
         (restored - HostEmergencyRepairLevel::One.heal_amount()).abs() < 0.05
             || restored > 0.0
-                && ally_hp_after >= game_logic.host_object(ally_id).unwrap().health.maximum - 0.01,
+                && ally_hp_after >= game_logic.host_object(ally_id).unwrap().active_body_ledger.health.maximum - 0.01,
         "in-radius damaged ally vehicle must receive Level1 heal (+100), restored={restored}"
     );
     assert!(
@@ -123,28 +123,28 @@ fn emergency_repair_heals_damaged_ally_vehicles() {
     );
 
     // Full-HP ally: no heal (not damaged residual).
-    let full_hp_after = game_logic.host_object(full_hp_id).unwrap().health.current;
+    let full_hp_after = game_logic.host_object(full_hp_id).unwrap().active_body_ledger.health.current;
     assert!(
         (full_hp_after - full_hp_before).abs() < 0.01,
         "full-HP ally must not receive Emergency Repair residual"
     );
 
     // Out-of-radius ally: unaffected.
-    let far_hp_after = game_logic.host_object(far_ally_id).unwrap().health.current;
+    let far_hp_after = game_logic.host_object(far_ally_id).unwrap().active_body_ledger.health.current;
     assert!(
         (far_hp_after - far_hp_before).abs() < 0.01,
         "out-of-radius ally must not receive Emergency Repair residual"
     );
 
     // Enemy residual: not healed (ALLOW_ALLIES player relationship).
-    let enemy_hp_after = game_logic.host_object(enemy_id).unwrap().health.current;
+    let enemy_hp_after = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
     assert!(
         (enemy_hp_after - enemy_hp_before).abs() < 0.01,
         "enemy must not receive Emergency Repair residual"
     );
 
     // Infantry residual: KindOf VEHICLE only.
-    let infantry_hp_after = game_logic.host_object(infantry_id).unwrap().health.current;
+    let infantry_hp_after = game_logic.host_object(infantry_id).unwrap().active_body_ledger.health.current;
     assert!(
         (infantry_hp_after - infantry_hp_before).abs() < 0.01,
         "infantry must not receive Emergency Repair residual"
@@ -177,9 +177,9 @@ fn emergency_repair_does_not_queue_superweapon_strike() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
         caster.set_special_power_ready_seconds(&SpecialPowerType::EmergencyRepair, 0.0);
-        caster.health.current = caster.health.maximum * 0.5;
+        caster.active_body_ledger.health.current = caster.active_body_ledger.health.maximum * 0.5;
     }
 
     // Reset the global shroud grid so the cast location is not shrouded; a
@@ -211,7 +211,7 @@ fn emergency_repair_does_not_queue_superweapon_strike() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .powers.special_power_ready
+            .abilities.powers.special_power_ready
     );
     assert_eq!(
         game_logic.emergency_repairs().activation_count(),
@@ -239,7 +239,7 @@ fn gps_scrambler_grants_stealth_to_ally_units() {
     ensure_test_infantry_template(&mut game_logic);
     ensure_test_barracks_template(&mut game_logic);
     for name in ["TestTank", "TestInfantry"] {
-        game_logic.templates.get_mut(name).unwrap().stealth_update =
+        game_logic.definitions.templates.get_mut(name).unwrap().stealth.stealth_update =
             Some(crate::game_logic::object::StealthUpdateData {
                 innate_stealth: false,
                 granted_by_special_power: true,
@@ -259,7 +259,7 @@ fn gps_scrambler_grants_stealth_to_ally_units() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
         caster.set_special_power_ready_seconds(&SpecialPowerType::GpsScrambler, 0.0);
     }
 
@@ -281,7 +281,7 @@ fn gps_scrambler_grants_stealth_to_ally_units() {
     // C++ GrantStealthBehavior.cpp:170 — only units with StealthUpdate cloak.
     for id in [ally_vehicle_id, ally_infantry_id, far_ally_id] {
         if let Some(o) = game_logic.host_object_mut(id) {
-            o.concealment.innate_stealth = true;
+            o.sensors.concealment.innate_stealth = true;
         }
     }
     for id in [ally_vehicle_id, enemy_id] {
@@ -295,7 +295,7 @@ fn gps_scrambler_grants_stealth_to_ally_units() {
                 ..Default::default()
             },
         );
-        unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        unit.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
     assert_eq!(game_logic.gps_scramblers().activation_count(), 0);
@@ -400,12 +400,12 @@ fn gps_scrambler_grants_stealth_to_ally_units() {
     assert!(ally_v.is_visible_to_team(Team::GLA));
 
     // Attack breaks stealth (STEALTH_NOT_WHILE_ATTACKING residual).
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         let (ally, fixture_partition_ally) = game_logic
             .host_object_and_partition_mut(ally_vehicle_id)
             .expect("ally vehicle");
-        ally.target = Some(enemy_id);
+        ally.targeting.target = Some(enemy_id);
         ally.set_ai_state(
             AIState::Attacking,
             frame,
@@ -465,7 +465,7 @@ fn gps_scrambler_does_not_queue_superweapon_strike() {
     );
     // C++ GrantStealth reaches only objects with Object::getStealth(): the
     // vehicle needs an authored StealthUpdate (granted by special power).
-    game_logic.templates.get_mut("TestTank").unwrap().stealth_update =
+    game_logic.definitions.templates.get_mut("TestTank").unwrap().stealth.stealth_update =
         Some(crate::game_logic::object::StealthUpdateData {
             innate_stealth: false,
             granted_by_special_power: true,
@@ -482,7 +482,7 @@ fn gps_scrambler_does_not_queue_superweapon_strike() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
         caster.set_special_power_ready_seconds(&SpecialPowerType::GpsScrambler, 0.0);
     }
 
@@ -520,7 +520,7 @@ fn gps_scrambler_does_not_queue_superweapon_strike() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .powers.special_power_ready
+            .abilities.powers.special_power_ready
     );
     assert!(
         game_logic.gps_scramblers().activation_count() >= 1,
@@ -548,13 +548,13 @@ fn emergency_repair_spawns_invisible_marker() {
     }
     let mut tank_t = crate::game_logic::ThingTemplate::new("AmericaTankCrusader");
     tank_t.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    logic.templates.insert("AmericaTankCrusader".into(), tank_t);
+    logic.definitions.templates.insert("AmericaTankCrusader".into(), tank_t);
     let tank = logic
         .create_object("AmericaTankCrusader", Team::USA, Vec3::new(10.0, 0.0, 0.0))
         .unwrap();
     // Damage so heal residual can apply.
     if let Some(o) = logic.objects.get_mut(&tank) {
-        o.health.current = 100.0;
+        o.active_body_ledger.health.current = 100.0;
     }
     assert!(logic.activate_emergency_repair(
         0,
@@ -562,18 +562,18 @@ fn emergency_repair_spawns_invisible_marker() {
         Some(tank),
         HostEmergencyRepairLevel::One,
     ).unwrap());
-    assert!(logic.tactical_powers.emergency_repairs.markers_spawned >= 1);
+    assert!(logic.special_ops.tactical_powers.emergency_repairs.markers_spawned >= 1);
     // Marker dies same frame (DeletionUpdate 0).
     let alive_markers = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.area_effect.emergency_repair_marker && o.is_alive())
+        .filter(|o| o.effects.area_effect.emergency_repair_marker && o.is_alive())
         .count();
     assert_eq!(alive_markers, 0);
     // Template was used.
     assert!(
-        logic.templates.contains_key(EMERGENCY_REPAIR_MARKER_LEVEL1)
-            || logic.tactical_powers.emergency_repairs.markers_spawned >= 1
+        logic.definitions.templates.contains_key(EMERGENCY_REPAIR_MARKER_LEVEL1)
+            || logic.special_ops.tactical_powers.emergency_repairs.markers_spawned >= 1
     );
 }
 
@@ -594,12 +594,12 @@ fn emergency_repair_heals_allies_not_same_faction() {
     let mut usa_tank_t = crate::game_logic::ThingTemplate::new("AmericaTankCrusader");
     usa_tank_t.add_kind_of(KindOf::Vehicle).set_health(400.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaTankCrusader".into(), usa_tank_t);
     let mut china_tank_t = crate::game_logic::ThingTemplate::new("ChinaTankBattleMaster");
     china_tank_t.add_kind_of(KindOf::Vehicle).set_health(400.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaTankBattleMaster".into(), china_tank_t);
 
     let caster = logic
@@ -609,7 +609,7 @@ fn emergency_repair_heals_allies_not_same_faction() {
         .create_object_for_player("ChinaTankBattleMaster", 1, Vec3::new(10.0, 0.0, 0.0))
         .unwrap();
     if let Some(o) = logic.objects.get_mut(&ally) {
-        o.health.current = 100.0;
+        o.active_body_ledger.health.current = 100.0;
     }
     assert!(logic.activate_emergency_repair(
         0,
@@ -617,7 +617,7 @@ fn emergency_repair_heals_allies_not_same_faction() {
         Some(caster),
         HostEmergencyRepairLevel::One,
     ).unwrap());
-    let ally_hp = logic.objects.get(&ally).unwrap().health.current;
+    let ally_hp = logic.objects.get(&ally).unwrap().active_body_ledger.health.current;
     assert!(
         ally_hp > 100.5,
         "2v2 USA+China ALLOW_ALLIES must heal Chinese vehicle, hp={ally_hp}"
@@ -632,7 +632,7 @@ fn emergency_repair_heals_allies_not_same_faction() {
     ffa.add_player(usa_b);
     let mut tank_t = crate::game_logic::ThingTemplate::new("AmericaTankCrusader");
     tank_t.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    ffa.templates.insert("AmericaTankCrusader".into(), tank_t);
+    ffa.definitions.templates.insert("AmericaTankCrusader".into(), tank_t);
     let caster = ffa
         .create_object_for_player("AmericaTankCrusader", 0, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -640,7 +640,7 @@ fn emergency_repair_heals_allies_not_same_faction() {
         .create_object_for_player("AmericaTankCrusader", 1, Vec3::new(10.0, 0.0, 0.0))
         .unwrap();
     if let Some(o) = ffa.objects.get_mut(&enemy) {
-        o.health.current = 100.0;
+        o.active_body_ledger.health.current = 100.0;
     }
     assert_eq!(ffa.player_relationship(0, 1), Relationship::Enemies);
     assert!(ffa.activate_emergency_repair(
@@ -649,7 +649,7 @@ fn emergency_repair_heals_allies_not_same_faction() {
         Some(caster),
         HostEmergencyRepairLevel::One,
     ).unwrap());
-    let enemy_hp = ffa.objects.get(&enemy).unwrap().health.current;
+    let enemy_hp = ffa.objects.get(&enemy).unwrap().active_body_ledger.health.current;
     assert!(
         (enemy_hp - 100.0).abs() < 0.1,
         "FFA same-faction must not heal enemy USA vehicle, hp={enemy_hp}"
@@ -670,20 +670,20 @@ fn gps_scrambler_grows_and_spawns_marker() {
     }
     let mut tank_near = crate::game_logic::ThingTemplate::new("GLATankScorpion");
     tank_near.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    tank_near.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    tank_near.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         innate_stealth: false,
         granted_by_special_power: true,
         ..Default::default()
     });
-    logic.templates.insert("GLATankScorpion".into(), tank_near);
+    logic.definitions.templates.insert("GLATankScorpion".into(), tank_near);
     let mut tank_far = crate::game_logic::ThingTemplate::new("GLATankMarauder");
     tank_far.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    tank_far.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    tank_far.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         innate_stealth: false,
         granted_by_special_power: true,
         ..Default::default()
     });
-    logic.templates.insert("GLATankMarauder".into(), tank_far);
+    logic.definitions.templates.insert("GLATankMarauder".into(), tank_far);
     let near = logic
         .create_object("GLATankScorpion", Team::GLA, Vec3::new(15.0, 0.0, 0.0))
         .unwrap();
@@ -694,16 +694,16 @@ fn gps_scrambler_grows_and_spawns_marker() {
     // C++ GrantStealthBehavior.cpp:170 — receiveGrant only if getStealth().
     for id in [near, far] {
         if let Some(o) = logic.host_object_mut(id) {
-            o.concealment.innate_stealth = true;
+            o.sensors.concealment.innate_stealth = true;
         }
     }
     assert!(logic.activate_gps_scrambler(2, Vec3::ZERO, Some(near)));
-    assert!(logic.tactical_powers.gps_scramblers.markers_spawned >= 1);
+    assert!(logic.special_ops.tactical_powers.gps_scramblers.markers_spawned >= 1);
     assert!(
         logic
             .host_objects()
             .registered_values()
-            .any(|o| o.area_effect.gps_scrambler_marker && o.template_name == GPS_SCRAMBLER_INVISIBLE_MARKER)
+            .any(|o| o.effects.area_effect.gps_scrambler_marker && o.identity.template_name == GPS_SCRAMBLER_INVISIBLE_MARKER)
     );
     assert!(logic.host_object(near).unwrap().is_effectively_stealthed());
     assert!(
@@ -713,24 +713,24 @@ fn gps_scrambler_grows_and_spawns_marker() {
     for _ in 0..GPS_SCRAMBLER_GROW_UPDATES_TO_FINAL {
         let _ = logic.update_gps_scrambler_grow();
     }
-    assert!(logic.tactical_powers.gps_scramblers.grow_pulses >= 1);
+    assert!(logic.special_ops.tactical_powers.gps_scramblers.grow_pulses >= 1);
     assert!(
         logic.host_object(far).unwrap().is_effectively_stealthed(),
         "far unit should receive stealth as radius grows"
     );
-    assert!(logic.tactical_powers.gps_scramblers.grow_pulses >= 1);
-    assert!(logic.tactical_powers.gps_scramblers.markers_spawned >= 1);
+    assert!(logic.special_ops.tactical_powers.gps_scramblers.grow_pulses >= 1);
+    assert!(logic.special_ops.tactical_powers.gps_scramblers.markers_spawned >= 1);
     // C++ GrantStealthBehavior.cpp:147-150 destroyObject at FinalRadius.
     assert!(
         !logic
             .host_objects()
             .registered_values()
-            .any(|o| o.area_effect.gps_scrambler_marker && o.is_alive()),
+            .any(|o| o.effects.area_effect.gps_scrambler_marker && o.is_alive()),
         "GPS invisible marker must be destroyObject'd at FinalRadius"
     );
     assert!(
         logic
-            .tactical_powers.gps_scramblers
+            .special_ops.tactical_powers.gps_scramblers
             .activations()
             .iter()
             .all(|a| a.marker_id.is_none()),
@@ -752,10 +752,10 @@ fn ambush_dies_on_bad_land_drowns() {
     }
     let mut cc = crate::game_logic::ThingTemplate::new("GLACommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(5000.0);
-    logic.templates.insert("GLACommandCenter".into(), cc);
+    logic.definitions.templates.insert("GLACommandCenter".into(), cc);
     let mut rebel_t = crate::game_logic::ThingTemplate::new("GLAInfantryRebel");
     rebel_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("GLAInfantryRebel".into(), rebel_t);
+    logic.definitions.templates.insert("GLAInfantryRebel".into(), rebel_t);
     let cc_id = logic
         .create_object("GLACommandCenter", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -774,18 +774,18 @@ fn ambush_dies_on_bad_land_drowns() {
         .create_object("GLAInfantryRebel", Team::GLA, Vec3::new(60.0, 0.0, 60.0))
         .unwrap();
     if let Some(o) = logic.objects.get_mut(&rebel) {
-        o.surface.cell_is_underwater = true;
+        o.motion.surface.cell_is_underwater = true;
         // Under damage authority, do not zero host HP mid-frame
         // (dual with GW HP writeback). Project lethal via damage log + flags.
         {
-            o.health.current = 0.0;
+            o.active_body_ledger.health.current = 0.0;
         }
         o.status.destroyed = true;
         o.status.effectively_dead = true;
     }
-    logic.deployments.host_ambushes.record_dies_on_bad_land_kill();
+    logic.special_ops.deployments.host_ambushes.record_dies_on_bad_land_kill();
     let _ = logic.mark_object_for_destruction(rebel, None);
-    assert_eq!(logic.deployments.host_ambushes.dies_on_bad_land_kills, 1);
+    assert_eq!(logic.special_ops.deployments.host_ambushes.dies_on_bad_land_kills, 1);
     assert!(
         logic
             .host_object(rebel)
@@ -806,10 +806,10 @@ fn ambush_fade_in_stealths_rebels() {
     }
     let mut cc = crate::game_logic::ThingTemplate::new("GLACommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(5000.0);
-    logic.templates.insert("GLACommandCenter".into(), cc);
+    logic.definitions.templates.insert("GLACommandCenter".into(), cc);
     let mut rebel_t = crate::game_logic::ThingTemplate::new("GLAInfantryRebel");
     rebel_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("GLAInfantryRebel".into(), rebel_t);
+    logic.definitions.templates.insert("GLAInfantryRebel".into(), rebel_t);
     let cc_id = logic
         .create_object("GLACommandCenter", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -819,33 +819,33 @@ fn ambush_fade_in_stealths_rebels() {
     assert!(id >= 1);
     // Advance through fade delay to spawn.
     for f in 0..=200 {
-        logic.frame = f;
+        logic.timing.frame = f;
         logic.update_ambushes();
-        if logic.deployments.host_ambushes.fade_in_grants >= 1 {
+        if logic.special_ops.deployments.host_ambushes.fade_in_grants >= 1 {
             break;
         }
     }
     assert!(
-        logic.deployments.host_ambushes.fade_in_grants >= GLA_AMBUSH1_UNIT_COUNT as u32
-            || logic.deployments.host_ambushes.fade_in_grants >= 1
+        logic.special_ops.deployments.host_ambushes.fade_in_grants >= GLA_AMBUSH1_UNIT_COUNT as u32
+            || logic.special_ops.deployments.host_ambushes.fade_in_grants >= 1
     );
     let stealthed = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.appearance.ambush_fade_in && o.status.stealthed)
+        .filter(|o| o.display.appearance.ambush_fade_in && o.status.stealthed)
         .count();
     assert!(stealthed >= 1, "FadeIn rebels should be stealthed");
     // Advance past FadeTime.
-    let start = logic.frame;
+    let start = logic.timing.frame;
     for f in start..=(start + AMBUSH_FADE_TIME_FRAMES + 5) {
-        logic.frame = f;
+        logic.timing.frame = f;
         logic.update_ambushes();
     }
-    assert!(logic.deployments.host_ambushes.fade_in_clears >= 1);
+    assert!(logic.special_ops.deployments.host_ambushes.fade_in_clears >= 1);
     let still_fading = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.appearance.ambush_fade_in)
+        .filter(|o| o.display.appearance.ambush_fade_in)
         .count();
     assert_eq!(still_fading, 0, "FadeIn should clear after FadeTime");
 }
@@ -862,7 +862,7 @@ fn frenzy_spawns_invisible_marker() {
     let mut tank_t = crate::game_logic::ThingTemplate::new("ChinaTankBattleMaster");
     tank_t.add_kind_of(KindOf::Vehicle).set_health(400.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaTankBattleMaster".into(), tank_t);
     let tank = logic
         .create_object(
@@ -877,13 +877,13 @@ fn frenzy_spawns_invisible_marker() {
         Some(tank),
         HostFrenzyLevel::One,
     ));
-    assert!(logic.tactical_powers.frenzies.markers_spawned >= 1);
+    assert!(logic.special_ops.tactical_powers.frenzies.markers_spawned >= 1);
     let marker = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.area_effect.frenzy_invisible_marker)
+        .find(|o| o.effects.area_effect.frenzy_invisible_marker)
         .expect("marker");
-    assert_eq!(marker.template_name, FRENZY_MARKER_LEVEL1);
+    assert_eq!(marker.identity.template_name, FRENZY_MARKER_LEVEL1);
     let mid = marker.id;
     // DeletionUpdate residual: 1 frame lifetime → due on following update.
     let _ = logic.update_frenzy_invisible_markers();
@@ -897,7 +897,7 @@ fn frenzy_spawns_invisible_marker() {
     let _ = logic.update_frenzy_invisible_markers();
     let gone = logic
         .host_object(mid)
-        .map(|o| !o.is_alive() || o.status.destroyed || o.area_effect.frenzy_invisible_marker)
+        .map(|o| !o.is_alive() || o.status.destroyed || o.effects.area_effect.frenzy_invisible_marker)
         .unwrap_or(true);
     // After delete residual, object is dead or removed from world.
     assert!(

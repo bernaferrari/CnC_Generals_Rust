@@ -34,7 +34,7 @@ impl CnCGameEngine {
     /// Order is UL, UR, LR, LL so the radar box rotates with camera yaw.
     fn tactical_view_box_world_corners(&self) -> Option<[glam::Vec3; 4]> {
         crate::graphics::radar_view::RadarCamera::capture(
-            &self.game_logic.session_view,
+            &self.game_logic.view.session_view,
             self.game_logic.radar().terrain_average_z(),
         )
         .corners()
@@ -43,7 +43,7 @@ impl CnCGameEngine {
     /// Process UI events emitted by UIManager and apply to engine/game state.
     pub(super) fn process_ui_events(&mut self) -> Result<(), String> {
         while !self.is_quitting()
-            && let Some(event) = self.ui_manager.pop_event()
+            && let Some(event) = self.control.ui_manager.pop_event()
         {
             if ui_event_requires_gameplay_input(&event) && !self.lookat_input_enabled() {
                 debug!("discarded gameplay UI event while input is disabled");
@@ -102,21 +102,21 @@ impl CnCGameEngine {
                 }
                 UIEvent::ChangeScreen(screen) => {
                     if screen == Screen::Loading
-                        && matches!(self.current_state, GameState::Menu | GameState::Loading)
+                        && matches!(self.transition.current_state, GameState::Menu | GameState::Loading)
                     {
                         self.ensure_shell_loading_overlay()?;
                         self.update_shell_loading_progress(0.0, Some("Loading assets..."))?;
-                        self.ui_manager.suspend_for_shell_overlay();
+                        self.control.ui_manager.suspend_for_shell_overlay();
                         self.set_runtime_ui_state_projection(Screen::Loading);
                         continue;
                     }
 
-                    if self.current_state == GameState::Menu && screen.is_shell_owned_pregame() {
+                    if self.transition.current_state == GameState::Menu && screen.is_shell_owned_pregame() {
                         self.route_shell_owned_screen_change(screen)?;
                         continue;
                     }
 
-                    self.ui_manager.transition_to_screen(screen);
+                    self.control.ui_manager.transition_to_screen(screen);
                     match screen {
                         Screen::MainMenu => self.set_runtime_ui_state_projection(Screen::MainMenu),
                         Screen::Loading => self.set_runtime_ui_state_projection(Screen::Loading),
@@ -138,8 +138,8 @@ impl CnCGameEngine {
                 } => {
                     // C++ ControlBar: Shift queues five; Ctrl queues to factory max residual.
                     let mut qty = quantity.max(1);
-                    let shift = self.keys_pressed.contains(&Key::Named(NamedKey::Shift));
-                    let ctrl = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
+                    let shift = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Shift));
+                    let ctrl = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Control));
                     if ctrl {
                         qty = 9; // DEFAULT_PRODUCTION_QUEUE_LIMIT residual fill
                     } else if shift {
@@ -182,21 +182,21 @@ impl CnCGameEngine {
                 }
                 UIEvent::ShowOptions => {
                     // Retail OPTIONS residual from pause menu / shell.
-                    if matches!(self.current_state, GameState::InGame) {
+                    if matches!(self.transition.current_state, GameState::InGame) {
                         self.request_state_change(GameState::Paused);
                     }
-                    self.ui_manager
+                    self.control.ui_manager
                         .transition_to_screen(crate::ui::Screen::Options);
                     info!("UI requested options menu residual");
                 }
                 UIEvent::SettingsChanged => {
-                    if let Some(v) = self.ui_manager.options_bool("game.show_health_bars") {
-                        self.show_health_bars = v;
+                    if let Some(v) = self.control.ui_manager.options_bool("game.show_health_bars") {
+                        self.overlays.show_health_bars = v;
                         self.game_hud_mut().set_show_selection_health(v);
                         info!("Settings: show_health_bars={v}");
                     }
-                    if let Some(v) = self.ui_manager.options_bool("game.show_fps") {
-                        self.show_fps = v;
+                    if let Some(v) = self.control.ui_manager.options_bool("game.show_fps") {
+                        self.overlays.show_fps = v;
                         info!("Settings: show_fps={v}");
                     }
                 }
@@ -213,10 +213,10 @@ impl CnCGameEngine {
         // only fills gaps when no matching alert advanced last_* this frame (no double chat).
         self.apply_presentation_eva_alerts(pres);
         self.sync_eva_messages_from_host_counts(
-            pres.eva_low_power_count,
-            pres.eva_insufficient_funds_count,
-            pres.eva_base_under_attack_count,
-            pres.eva_ally_under_attack_count,
+            pres.eva.low_power_count,
+            pres.eva.insufficient_funds_count,
+            pres.eva.base_under_attack_count,
+            pres.eva.ally_under_attack_count,
         );
     }
 
@@ -277,7 +277,7 @@ impl CnCGameEngine {
         // One HUD receives each snapshot apply; events are applied once per LogicFrame.
         // Resources/minimap/selection re-sync every render; events apply once
         // per LogicFrame inside apply_events_to_game_hud (same freeze is reused).
-        let world_epoch = self.host_direct_visual_world_epoch;
+        let world_epoch = self.render.host_direct_visual_world_epoch;
         self.game_hud_mut().prepare_presentation_world(world_epoch);
         pres.apply_to_game_hud_with_selection(self.game_hud_mut(), selection);
     }

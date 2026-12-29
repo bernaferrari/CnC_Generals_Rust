@@ -16,7 +16,7 @@ fn world() -> (GameLogic, [ObjectId; 3]) {
     ] {
         let mut template = ThingTemplate::new(name);
         template.set_health(1000.0).add_kind_of(kind);
-        world.templates.insert(name.into(), template);
+        world.definitions.templates.insert(name.into(), template);
         ids.push(
             world
                 .create_object_for_player(name, player, glam::Vec3::ZERO)
@@ -27,7 +27,7 @@ fn world() -> (GameLogic, [ObjectId; 3]) {
 }
 
 fn hit(world: &mut GameLogic, victim: ObjectId, source: ObjectId, frame: u32, kind: DamageType) {
-    world.frame = frame;
+    world.timing.frame = frame;
     let context = DamageHitContext::new(world.host_object(source), None, kind);
     world
         .apply_owned_damage(
@@ -57,7 +57,7 @@ fn normal_world_codec_preserves_selected_attacker_and_next_frame_future() {
     let encoded = generals_save::codec::encode(&snapshot).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&encoded).unwrap();
     let mut loaded = GameLogic::new();
-    loaded.templates = original.templates.clone();
+    loaded.definitions.templates = original.definitions.templates.clone();
     for (id, team) in [(1, Team::USA), (2, Team::GLA), (3, Team::China)] {
         loaded.add_player(Player::new(id, team, "SavedHistory", id == 1));
     }
@@ -65,38 +65,38 @@ fn normal_world_codec_preserves_selected_attacker_and_next_frame_future() {
         .restore_from_snapshot(&decoded, &mut loaded)
         .unwrap();
     assert_eq!(
-        loaded.host_object(victim).unwrap().damage.last_damage_source,
+        loaded.host_object(victim).unwrap().condition.damage.last_damage_source,
         Some(unit)
     );
     assert_eq!(
-        loaded.host_object(victim).unwrap().last_damage_timestamp,
+        loaded.host_object(victim).unwrap().active_body_ledger.last_damage_timestamp,
         Some(u32::MAX)
     );
     assert_eq!(
-        loaded.host_object(victim).unwrap().previous_health,
-        original.host_object(victim).unwrap().previous_health
+        loaded.host_object(victim).unwrap().active_body_ledger.previous_health,
+        original.host_object(victim).unwrap().active_body_ledger.previous_health
     );
-    assert_eq!(loaded.host_object(victim).unwrap().previous_health, 1000.0);
+    assert_eq!(loaded.host_object(victim).unwrap().active_body_ledger.previous_health, 1000.0);
     for owner in [&mut original, &mut loaded] {
         hit(owner, victim, projectile, 0, DamageType::Falling);
         assert_eq!(
-            owner.host_object(victim).unwrap().damage.last_damage_source,
+            owner.host_object(victim).unwrap().condition.damage.last_damage_source,
             Some(unit)
         );
         assert_eq!(
-            owner.host_object(victim).unwrap().last_damage_timestamp,
+            owner.host_object(victim).unwrap().active_body_ledger.last_damage_timestamp,
             Some(u32::MAX)
         );
         assert_eq!(
-            owner.host_object(victim).unwrap().last_damage_info_type,
+            owner.host_object(victim).unwrap().active_body_ledger.last_damage_info_type,
             Some(DamageType::Unresistable)
         );
         assert!(owner.get_player(1).unwrap().get_attacked_by(2));
         assert!(!owner.get_player(1).unwrap().get_attacked_by(3));
     }
     assert_eq!(
-        original.host_object(victim).unwrap().health.current,
-        loaded.host_object(victim).unwrap().health.current
+        original.host_object(victim).unwrap().active_body_ledger.health.current,
+        loaded.host_object(victim).unwrap().active_body_ledger.health.current
     );
     // Current source disappearance is resolved afresh after restoration.
     original.host_objects_mut().remove(&unit);
@@ -104,7 +104,7 @@ fn normal_world_codec_preserves_selected_attacker_and_next_frame_future() {
     for owner in [&mut original, &mut loaded] {
         hit(owner, victim, projectile, 0, DamageType::Falling);
         assert_eq!(
-            owner.host_object(victim).unwrap().damage.last_damage_source,
+            owner.host_object(victim).unwrap().condition.damage.last_damage_source,
             Some(projectile)
         );
         assert!(owner.get_player(1).unwrap().get_attacked_by(3));
@@ -118,10 +118,10 @@ fn enhanced_section_damage_continues_after_encoded_world_restore() {
     use glam::Vec3;
 
     let (mut original, _) = world();
-    original.motion_rules = MotionRules::Enhanced;
+    original.rules.motion_rules = MotionRules::Enhanced;
     let mut building = ThingTemplate::new("SavedHistoryWall");
     building.set_health(1000.0).add_kind_of(KindOf::Structure);
-    original.templates.insert(building.name.clone(), building);
+    original.definitions.templates.insert(building.name.clone(), building);
     let id = original
         .create_object_for_player("SavedHistoryWall", 1, Vec3::ZERO)
         .unwrap();
@@ -134,19 +134,19 @@ fn enhanced_section_damage_continues_after_encoded_world_restore() {
     let bytes = generals_save::codec::encode(&saved).unwrap();
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _) = world();
-    restored.templates = original.templates.clone();
+    restored.definitions.templates = original.definitions.templates.clone();
     builder
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
 
     for owner in [&mut original, &mut restored] {
         let wall = owner.host_object(id).unwrap();
-        assert_eq!(wall.damage.section_damage, [82., 2., 2., 2.]);
+        assert_eq!(wall.condition.damage.section_damage, [82., 2., 2., 2.]);
         assert_eq!(wall.broken_side(), Some([1., 0.]));
         // Opposing damage cancels the lean only if the first hit survived loading.
         owner.note_section_damage(id, center - Vec3::X * 10., 80., Cause::Shell);
         let wall = owner.host_object(id).unwrap();
-        assert_eq!(wall.damage.section_damage, [82., 82., 2., 2.]);
+        assert_eq!(wall.condition.damage.section_damage, [82., 82., 2., 2.]);
         assert_eq!(wall.broken_side(), None);
     }
 }
@@ -188,8 +188,8 @@ fn malformed_saved_history_is_rejected_before_receiving_state_mutation() {
                 .is_err()
         );
         let object = receiving.host_object(victim).unwrap();
-        assert_eq!(object.damage.last_damage_source, Some(unit));
-        assert_eq!(object.last_damage_timestamp, Some(83));
+        assert_eq!(object.condition.damage.last_damage_source, Some(unit));
+        assert_eq!(object.active_body_ledger.last_damage_timestamp, Some(83));
         assert_eq!(object.get_transform_matrix(), pose);
         assert!(receiving.get_player(1).unwrap().get_attacked_by(2));
     }
@@ -201,7 +201,7 @@ fn normal_encoded_world_preserves_same_current_health_body_enum_and_ai_dead_flag
     let (mut original, [victim, _, _]) = world();
     {
         let object = original.host_object_mut(victim).unwrap();
-        assert_eq!(object.body_damage_state, BodyDamageType::Pristine);
+        assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
         // CPP SAME_CURRENTHEALTH deliberately does not recalculate state when
         // increasing maximum. Its saved enum can differ from a fresh HP ratio.
         object.set_body_max_health(4000.0);
@@ -217,10 +217,10 @@ fn normal_encoded_world_preserves_same_current_health_body_enum_and_ai_dead_flag
         .unwrap();
     let object = restored.host_object(victim).unwrap();
     assert_eq!(
-        (object.health.current, object.health.maximum),
+        (object.active_body_ledger.health.current, object.active_body_ledger.health.maximum),
         (1000.0, 4000.0)
     );
-    assert_eq!(object.body_damage_state, BodyDamageType::Pristine);
+    assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
     assert!(
         object.status.effectively_dead,
         "saved AI-dead with positive HP must not be cleared"
@@ -230,15 +230,15 @@ fn normal_encoded_world_preserves_same_current_health_body_enum_and_ai_dead_flag
 #[test]
 fn normal_save_preserves_distinct_initial_health_and_both_kill_receipt_values() {
     let (mut original, [victim, unit, _]) = world();
-    original.host_object_mut(victim).unwrap().initial_health = 333.0;
+    original.host_object_mut(victim).unwrap().active_body_ledger.initial_health = 333.0;
     original
         .host_object_mut(victim)
         .unwrap()
-        .kill_experience_awarded = true;
+        .active_body_ledger.kill_experience_awarded = true;
     original
         .host_object_mut(unit)
         .unwrap()
-        .kill_experience_awarded = false;
+        .active_body_ledger.kill_experience_awarded = false;
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&original).unwrap();
     let bytes = generals_save::codec::encode(&saved).unwrap();
@@ -248,28 +248,28 @@ fn normal_save_preserves_distinct_initial_health_and_both_kill_receipt_values() 
     restored
         .host_object_mut(unit)
         .unwrap()
-        .kill_experience_awarded = true;
+        .active_body_ledger.kill_experience_awarded = true;
     builder
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
-    assert_eq!(restored.host_object(victim).unwrap().initial_health, 333.0);
-    assert_eq!(restored.host_object(victim).unwrap().health.maximum, 1000.0);
+    assert_eq!(restored.host_object(victim).unwrap().active_body_ledger.initial_health, 333.0);
+    assert_eq!(restored.host_object(victim).unwrap().active_body_ledger.health.maximum, 1000.0);
     assert!(
         restored
             .host_object(victim)
             .unwrap()
-            .kill_experience_awarded
+            .active_body_ledger.kill_experience_awarded
     );
-    assert!(!restored.host_object(unit).unwrap().kill_experience_awarded);
+    assert!(!restored.host_object(unit).unwrap().active_body_ledger.kill_experience_awarded);
     for world in [&mut original, &mut restored] {
         world
             .host_object_mut(victim)
             .unwrap()
             .set_initial_health_percent(50);
         let object = world.host_object(victim).unwrap();
-        assert_eq!(object.health.current, 166.5);
-        assert_eq!(object.previous_health, 1000.0);
-        assert!(object.kill_experience_awarded);
+        assert_eq!(object.active_body_ledger.health.current, 166.5);
+        assert_eq!(object.active_body_ledger.previous_health, 1000.0);
+        assert!(object.active_body_ledger.kill_experience_awarded);
         assert!(!object.status.on_die_started);
     }
 }

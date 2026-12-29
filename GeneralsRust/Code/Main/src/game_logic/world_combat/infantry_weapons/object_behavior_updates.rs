@@ -10,13 +10,13 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return;
         };
-        let Some(prone) = object.collapse.prone_update.as_mut() else {
+        let Some(prone) = object.display.collapse.prone_update.as_mut() else {
             return;
         };
         let before = prone.prone_frames;
         let started = prone.go_prone_damage(damage);
         if prone.prone_frames > before {
-            self.behavior_modules.prone_update_reg
+            self.behavior.behavior_modules.prone_update_reg
                 .record_go_prone(prone.prone_frames.saturating_sub(before) as u32);
         }
         if started {
@@ -46,15 +46,15 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let ids: Vec<_> = self
             .objects
             .registered()
-            .filter(|(_, object)| object.is_alive() && object.collapse.float_update.is_some())
+            .filter(|(_, object)| object.is_alive() && object.display.collapse.float_update.is_some())
             .map(|(id, object)| {
                 (
                     *id,
-                    std::sync::Arc::downgrade(&object.visual_draw_identity_token),
+                    std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
                 )
             })
             .collect();
@@ -62,7 +62,7 @@ impl GameLogic {
             let original = |world: &Self| {
                 world.objects.get(&id).is_some_and(|object| {
                     birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &object.visual_draw_identity_token,
+                        &object.display.visual_draw_identity_token,
                     ))
                 })
             };
@@ -70,7 +70,7 @@ impl GameLogic {
                 continue;
             };
             let position = object.get_position();
-            let Some(enabled) = object.collapse.float_update.as_ref().map(|float| float.enabled) else {
+            let Some(enabled) = object.display.collapse.float_update.as_ref().map(|float| float.enabled) else {
                 continue;
             };
             if enabled {
@@ -82,18 +82,18 @@ impl GameLogic {
                     {
                         continue;
                     }
-                    self.behavior_modules.float_update_reg.record_snap();
+                    self.behavior.behavior_modules.float_update_reg.record_snap();
                 }
             }
             let Some(object) = self.objects.get_mut(&id) else {
                 continue;
             };
-            let Some(data) = object.collapse.float_update.as_mut() else {
+            let Some(data) = object.display.collapse.float_update.as_mut() else {
                 continue;
             };
             data.tick_sway(frame);
             let (yaw, pitch) = (data.yaw, data.pitch);
-            self.behavior_modules.float_update_reg.record_sway();
+            self.behavior.behavior_modules.float_update_reg.record_sway();
             let Some(local_player_id) = effects.view.as_ref().map(|view| view.local_player_id()) else {
                 continue;
             }; // Explicit headless: there is no Drawable to mutate.
@@ -148,7 +148,7 @@ impl GameLogic {
                 (
                     obj.team,
                     obj.get_position(),
-                    cp.vision_range.max(obj.vision.vision_range),
+                    cp.vision_range.max(obj.sensors.vision.vision_range),
                     cp.needs_scan(),
                 )
             };
@@ -192,12 +192,12 @@ impl GameLogic {
     }
 
     pub(in super::super::super) fn update_radius_decal_update(&mut self) {
-        let frame = self.frame as u32;
+        let frame = self.timing.frame as u32;
         let draw_icon_ui = self.get_draw_icon_ui();
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.is_alive() && o.appearance.radius_decal_update.is_some())
+            .filter(|(_, o)| o.is_alive() && o.display.appearance.radius_decal_update.is_some())
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
@@ -207,15 +207,15 @@ impl GameLogic {
             // RadiusDecalUpdate::update reads OBJECT_STATUS_IS_ATTACKING.
             // Stop may clear it while the AI machine retains its attack state.
             let attacking = obj.status.attacking;
-            let Some(rd) = obj.appearance.radius_decal_update.as_mut() else {
+            let Some(rd) = obj.display.appearance.radius_decal_update.as_mut() else {
                 continue;
             };
             if !rd.awake {
                 continue;
             }
-            self.behavior_modules.radius_decal_update_reg.record_update();
+            self.behavior.behavior_modules.radius_decal_update_reg.record_update();
             if rd.tick(frame, attacking, draw_icon_ui) {
-                self.behavior_modules.radius_decal_update_reg.record_kill(true);
+                self.behavior.behavior_modules.radius_decal_update_reg.record_kill(true);
             }
         }
     }
@@ -224,14 +224,14 @@ impl GameLogic {
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.is_alive() && o.collapse.prone_update.is_some())
+            .filter(|(_, o)| o.is_alive() && o.display.collapse.prone_update.is_some())
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
             let Some(obj) = self.objects.get_mut(&id) else {
                 continue;
             };
-            let Some(pu) = obj.collapse.prone_update.as_mut() else {
+            let Some(pu) = obj.display.collapse.prone_update.as_mut() else {
                 continue;
             };
             let was_prone = pu.is_prone();
@@ -240,7 +240,7 @@ impl GameLogic {
             let no_attack = pu.no_attack;
             let model_prone = pu.model_prone;
             if recovered {
-                self.behavior_modules.prone_update_reg.record_recovery();
+                self.behavior.behavior_modules.prone_update_reg.record_recovery();
             }
             // Mirror NO_ATTACK status bit.
             if no_attack {
@@ -269,14 +269,14 @@ impl GameLogic {
     }
 
     pub(in super::super::super) fn update_animation_steering(&mut self) {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
             .filter(|(_, object)| {
-                object.collapse.animation_steering.is_some()
+                object.display.collapse.animation_steering.is_some()
                     && object.is_alive()
-                    && object.visuals.has_drawable
+                    && object.display.visuals.has_drawable
                     && object.get_template().authors_behavior_module("PhysicsBehavior")
             })
             .map(|(id, _)| *id)
@@ -285,12 +285,12 @@ impl GameLogic {
             let Some(obj) = self.objects.get_mut(&id) else {
                 continue;
             };
-            let turning = obj.physics.physics_turning;
-            let Some(anim) = obj.collapse.animation_steering.as_mut() else {
+            let turning = obj.motion.physics.physics_turning;
+            let Some(anim) = obj.display.collapse.animation_steering.as_mut() else {
                 continue;
             };
             if let Some(transition) = anim.tick(frame, turning) {
-                self.behavior_modules.animation_steering_reg.record_transition(transition);
+                self.behavior.behavior_modules.animation_steering_reg.record_transition(transition);
             }
         }
     }
@@ -316,7 +316,7 @@ impl GameLogic {
                 (
                     obj.team,
                     obj.get_position(),
-                    en.vision_range.max(obj.vision.vision_range),
+                    en.vision_range.max(obj.sensors.vision.vision_range),
                     en.scan_delay == 0,
                 )
             };
@@ -363,11 +363,11 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let frame = self.frame as u32;
+        let frame = self.timing.frame as u32;
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.is_alive() && o.healing.base_regenerate.is_some())
+            .filter(|(_, o)| o.is_alive() && o.condition.healing.base_regenerate.is_some())
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
@@ -378,11 +378,11 @@ impl GameLogic {
                 let Some(obj) = self.objects.get_mut(&id) else {
                     continue;
                 };
-                let max_h = obj.health.maximum.max(obj.max_health).max(1.0);
-                let cur = obj.health.current;
+                let max_h = obj.active_body_ledger.health.maximum.max(obj.active_body_ledger.max_health).max(1.0);
+                let cur = obj.active_body_ledger.health.current;
                 let under = obj.status.under_construction;
                 let sold = obj.status.sold;
-                let Some(br) = obj.healing.base_regenerate.as_mut() else {
+                let Some(br) = obj.condition.healing.base_regenerate.as_mut() else {
                     continue;
                 };
                 let had_pending = br.pending_damage;
@@ -390,7 +390,7 @@ impl GameLogic {
                 (amount, had_pending && !br.pending_damage)
             };
             if consumed_damage_delay {
-                self.behavior_modules.base_regenerate_reg.record_damage_delay();
+                self.behavior.behavior_modules.base_regenerate_reg.record_damage_delay();
             }
             if amount > 0.0 {
                 // CPP BaseRenerateUpdate118 uses Object::attemptHealing.
@@ -400,7 +400,7 @@ impl GameLogic {
                     Some(id),
                     presentation_effects,
                 )?;
-                self.behavior_modules.base_regenerate_reg.record_heal(amount);
+                self.behavior.behavior_modules.base_regenerate_reg.record_heal(amount);
             }
         }
         Ok(())
@@ -408,12 +408,12 @@ impl GameLogic {
 
     /// Notify BaseRegenerateUpdate residual after non-heal damage.
     pub fn notify_base_regenerate_damage(&mut self, id: ObjectId, is_healing: bool) {
-        let frame = self.frame as u32;
+        let frame = self.timing.frame as u32;
         if let Some(obj) = self.objects.get_mut(&id) {
-            if obj.healing.base_regenerate.is_some() {
+            if obj.condition.healing.base_regenerate.is_some() {
                 obj.notify_base_regenerate_damage(frame, is_healing);
                 if !is_healing {
-                    self.behavior_modules.base_regenerate_reg.record_damage_delay();
+                    self.behavior.behavior_modules.base_regenerate_reg.record_damage_delay();
                 }
             }
         }
@@ -433,7 +433,7 @@ impl GameLogic {
             TENSILE_BODY_DAMAGED_HEALTH_FRAC, TENSILE_CRACK_SOUND, TENSILE_PROPAGATE_RADIUS,
         };
 
-        let frame = self.frame as u32;
+        let frame = self.timing.frame as u32;
         let members: Vec<(ObjectId, Vec3)> = self
             .objects
             .registered()
@@ -531,7 +531,7 @@ impl GameLogic {
             };
             let result = data.tick(frame, pos, health_frac, normal, &ground_height_at, &members);
             if result.became_enabled {
-                self.behavior_modules.tensile_formation_reg.record_enable();
+                self.behavior.behavior_modules.tensile_formation_reg.record_enable();
             }
             if result.play_crack {
                 crack_events.push(pos);
@@ -543,7 +543,7 @@ impl GameLogic {
                 rubble_ids.push(id);
             }
             if result.slid {
-                self.behavior_modules.tensile_formation_reg.record_slide();
+                self.behavior.behavior_modules.tensile_formation_reg.record_slide();
             }
             if let Some(np) = result.new_pos {
                 position_updates.push((id, np));
@@ -551,11 +551,11 @@ impl GameLogic {
         }
 
         for (id, np) in position_updates {
-            self.set_owned_object_position_with_effects(id, np, self.frame, presentation_effects);
+            self.set_owned_object_position_with_effects(id, np, self.timing.frame, presentation_effects);
         }
 
         for pos in crack_events {
-            self.behavior_modules.tensile_formation_reg.record_crack();
+            self.behavior.behavior_modules.tensile_formation_reg.record_crack();
             self.queue_audio_event(
                 AudioEventRequest::new(TENSILE_CRACK_SOUND)
                     .with_position(pos)
@@ -564,7 +564,7 @@ impl GameLogic {
         }
 
         for center in propagate_centers {
-            self.behavior_modules.tensile_formation_reg.record_propagate();
+            self.behavior.behavior_modules.tensile_formation_reg.record_propagate();
             let hurt: Vec<ObjectId> = self
                 .objects
                 .registered()
@@ -579,10 +579,10 @@ impl GameLogic {
                 .collect();
             for hid in hurt {
                 if let Some(o) = self.objects.get_mut(&hid) {
-                    let max_h = o.health.maximum.max(o.max_health).max(1.0);
+                    let max_h = o.active_body_ledger.health.maximum.max(o.active_body_ledger.max_health).max(1.0);
                     let cap = max_h * TENSILE_BODY_DAMAGED_HEALTH_FRAC;
-                    if o.health.current > cap {
-                        o.internal_change_health(cap - o.health.current);
+                    if o.active_body_ledger.health.current > cap {
+                        o.internal_change_health(cap - o.active_body_ledger.health.current);
                     }
                     if let Some(tf) = o.squad.tensile_formation.as_mut() {
                         tf.set_enabled(true);
@@ -592,11 +592,11 @@ impl GameLogic {
         }
 
         for id in rubble_ids {
-            self.behavior_modules.tensile_formation_reg.record_rubble();
+            self.behavior.behavior_modules.tensile_formation_reg.record_rubble();
             if let Some(o) = self.objects.get_mut(&id) {
                 // Tensile rubble flags remain host.
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 if let Some(tf) = o.squad.tensile_formation.as_mut() {
                     tf.rubble = true;

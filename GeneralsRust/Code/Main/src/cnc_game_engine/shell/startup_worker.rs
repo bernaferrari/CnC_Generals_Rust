@@ -522,7 +522,7 @@ impl CnCGameEngine {
                     // match; that match must not consult the worker's active TLS.
                     let startup_ranks = prepare_world.common().ini.gameplay_defs.read().rank.clone();
                     let mut game_logic = GameLogic::in_application(&prepare_world.common().application);
-                    game_logic.world_services.common().ini.gameplay_defs.write().rank = startup_ranks;
+                    game_logic.services.world_services.common().ini.gameplay_defs.write().rank = startup_ranks;
                     game_logic.bind_application_assets(Arc::clone(&application_assets));
                     simulation_rules.admit_locomotors_before_objects(&mut game_logic)?;
                     game_logic.admit_startup_content(
@@ -535,8 +535,8 @@ impl CnCGameEngine {
                         Some(compatibility_view);
                     game_logic.admit_terrain_definitions(terrain_definition_seed)?;
                     game_logic.admit_armor_definitions(armor_definition_seed);
-                    recorder_inputs.seed = game_logic.logic_base_seed;
-                    game_logic.replay_pending.reset_recorder_owned(recorder_inputs);
+                    recorder_inputs.seed = game_logic.timing.logic_base_seed;
+                    game_logic.timing.replay_pending.reset_recorder_owned(recorder_inputs);
                     game_logic.seed_ocl_application_definitions(ocl_application_base);
                     game_logic.admit_camera_application_clip(camera_clip_base);
                     game_logic.admit_camera_application_movement(camera_movement_base);
@@ -570,7 +570,7 @@ impl CnCGameEngine {
                         let replay_to_play = replay_to_load.to_ascii_lowercase();
                         match game_logic.playback_replay_owned(replay_to_play) {
                             Ok((true, _)) => {
-                                map_to_load = Some(game_logic.replay_pending.recorder_owned().get_game_info().map.clone());
+                                map_to_load = Some(game_logic.timing.replay_pending.recorder_owned().get_game_info().map.clone());
                             }
                             Ok((false, _)) => warn!("Receiving Recorder rejected startup replay '{}'", replay_to_load),
                             Err(error) => warn!("Receiving replay bootstrap failed for '{}': {}", replay_to_load, error),
@@ -578,7 +578,7 @@ impl CnCGameEngine {
                     }
 
                     worker_stop_if_abandoned()?;
-                    startup_messages.extend(game_logic.replay_pending.take_lifecycle_messages_owned());
+                    startup_messages.extend(game_logic.timing.replay_pending.take_lifecycle_messages_owned());
                     let mut startup_new_game =
                         Self::startup_new_game_dispatch_from_messages(&startup_messages);
                     if let Some(dispatch) = startup_new_game.as_mut() {
@@ -1084,12 +1084,12 @@ impl CnCGameEngine {
         use_replay_cash: bool,
     ) -> std::result::Result<u32, String> {
         let default_starting_cash =
-            game_engine::common::global_data::read().default_starting_cash as u32;
+            game_engine::common::global_data::read().balance.default_starting_cash as u32;
         // playbackFile already admitted the seed. Only the recorded cash
         // is needed here, without restarting either random stream.
         let game_info_starting_cash = use_replay_cash.then(|| {
             game_logic
-                .replay_pending
+                .timing.replay_pending
                 .recorder_owned()
                 .get_game_info()
                 .starting_cash
@@ -1106,13 +1106,13 @@ impl CnCGameEngine {
         if startup_mode == GameMode::Replay {
             // GameLogic.cpp selects this actual Recorder's GameInfo
             // before constructing sides; the reader stays in this candidate.
-            let recorder = game_logic.replay_pending.recorder_owned();
+            let recorder = game_logic.timing.replay_pending.recorder_owned();
             let recorded = recorder.get_game_info();
             let original_mode = recorder.get_game_mode();
             match crate::skirmish_config::replay_admission::config_from_recorded_info(
                 recorded,
-                game_logic.player_setup.player_template_definitions.as_ref(),
-                game_logic.player_setup.multiplayer_definitions.as_deref(),
+                game_logic.definitions.player_setup.player_template_definitions.as_ref(),
+                game_logic.definitions.player_setup.multiplayer_definitions.as_deref(),
             )? {
                 Some(config) => {
                     crate::skirmish_config::apply_skirmish_config_for_mode(

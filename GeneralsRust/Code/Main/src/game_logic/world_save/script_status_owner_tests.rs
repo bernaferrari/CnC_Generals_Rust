@@ -14,14 +14,14 @@ fn transport_world() -> (GameLogic, ObjectId) {
     let mut template = ThingTemplate::new("ScriptStatusOwner");
     template.add_kind_of(KindOf::Vehicle);
     template.add_kind_of(KindOf::Selectable);
-    template.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
-    template.contain_module.slots = Some(2);
+    template.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
+    template.transport.contain_module.slots = Some(2);
     world_from_template(template)
 }
 
 fn world_from_template(template: ThingTemplate) -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object("ScriptStatusOwner", Team::USA, glam::Vec3::ZERO)
         .unwrap();
@@ -120,14 +120,14 @@ fn contained_hero_query_uses_driving_main_roster_and_survives_save() {
             let mut hero = ThingTemplate::new("OwnedPassengerHero");
             hero.add_kind_of(KindOf::Infantry);
             hero.add_kind_of(KindOf::Hero);
-            main.templates.insert(hero.name.clone(), hero);
+            main.definitions.templates.insert(hero.name.clone(), hero);
             let hero_id = main
                 .create_object("OwnedPassengerHero", Team::USA, glam::Vec3::ZERO)
                 .unwrap();
             // The same public Main roster used by normal containment owns
             // these identities. Hero classification does not replay entry.
             let carrier = main.host_object_mut(carrier_id).unwrap();
-            assert_eq!(carrier.passengers.max_transport, 2);
+            assert_eq!(carrier.transit.passengers.max_transport, 2);
             assert!(carrier.add_occupant(hero_id));
             main.set_fixture_object_contained_by(hero_id, Some(carrier_id));
             assert!(main.host_object(hero_id).unwrap().is_hero());
@@ -137,7 +137,7 @@ fn contained_hero_query_uses_driving_main_roster_and_survives_save() {
             let snapshotter = SnapshotBuilder::new();
             let saved = snapshotter.create_world_snapshot(&main).unwrap();
             let mut receiving = GameLogic::new();
-            receiving.templates = main.templates.clone();
+            receiving.definitions.templates = main.definitions.templates.clone();
             snapshotter
                 .restore_from_snapshot(&saved, &mut receiving)
                 .unwrap();

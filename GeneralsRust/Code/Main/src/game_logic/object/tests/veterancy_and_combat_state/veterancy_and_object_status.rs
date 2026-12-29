@@ -8,7 +8,7 @@ fn veterancy_increases_weapon_damage() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         &mut crate::game_logic::VeterancyFeedback::standalone(),
     ); // Veteran → +10% dmg
-    let veteran_damage = object.weapon.as_ref().map(|w| w.damage).unwrap_or_default();
+    let veteran_damage = object.armament.weapon.as_ref().map(|w| w.damage).unwrap_or_default();
     assert!((veteran_damage - 110.0).abs() < 0.01);
 
     object.gain_experience(
@@ -16,32 +16,32 @@ fn veterancy_increases_weapon_damage() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         &mut crate::game_logic::VeterancyFeedback::standalone(),
     ); // Elite → +20% dmg (total)
-    let elite_damage = object.weapon.as_ref().map(|w| w.damage).unwrap_or_default();
+    let elite_damage = object.armament.weapon.as_ref().map(|w| w.damage).unwrap_or_default();
     assert!((elite_damage - 120.0).abs() < 0.01);
 }
 #[test]
 fn level_up_sets_weaponset_and_weaponbonus_flags() {
     let mut object = make_test_object();
-    assert!(!object.test_weapon_condition(0) && !object.upgrades.weapon_bonus_veteran);
+    assert!(!object.test_weapon_condition(0) && !object.armament.upgrades.weapon_bonus_veteran);
     object.gain_experience(
         60.0,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         &mut crate::game_logic::VeterancyFeedback::standalone(),
     );
     assert!(object.test_weapon_condition(0));
-    assert!(object.upgrades.weapon_bonus_veteran);
+    assert!(object.armament.upgrades.weapon_bonus_veteran);
     assert!(!object.test_weapon_condition(1) && !object.test_weapon_condition(2));
-    assert!(!object.upgrades.weapon_bonus_elite && !object.upgrades.weapon_bonus_hero);
+    assert!(!object.armament.upgrades.weapon_bonus_elite && !object.armament.upgrades.weapon_bonus_hero);
 
     object.gain_experience(
         90.0,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         &mut crate::game_logic::VeterancyFeedback::standalone(),
     ); // 150 total → Elite
-    assert!(!object.test_weapon_condition(0) && !object.upgrades.weapon_bonus_veteran);
+    assert!(!object.test_weapon_condition(0) && !object.armament.upgrades.weapon_bonus_veteran);
     assert!(object.test_weapon_condition(1));
-    assert!(object.upgrades.weapon_bonus_elite);
-    assert!(!object.test_weapon_condition(2) && !object.upgrades.weapon_bonus_hero);
+    assert!(object.armament.upgrades.weapon_bonus_elite);
+    assert!(!object.test_weapon_condition(2) && !object.armament.upgrades.weapon_bonus_hero);
 
     object.gain_experience(
         150.0,
@@ -50,8 +50,8 @@ fn level_up_sets_weaponset_and_weaponbonus_flags() {
     ); // 300 total → Heroic
     assert!(!object.test_weapon_condition(0) && !object.test_weapon_condition(1));
     assert!(object.test_weapon_condition(2));
-    assert!(object.upgrades.weapon_bonus_hero);
-    assert!(!object.upgrades.weapon_bonus_veteran && !object.upgrades.weapon_bonus_elite);
+    assert!(object.armament.upgrades.weapon_bonus_hero);
+    assert!(!object.armament.upgrades.weapon_bonus_veteran && !object.armament.upgrades.weapon_bonus_elite);
 }
 
 #[test]
@@ -62,33 +62,33 @@ fn weaponset_flag_and_salvage_unlock_unless_shared_across_sets() {
     // here: a template with authored rows swaps through updateWeaponSet's rows
     // instead, so this object is deliberately not armed through a WeaponSet.
     let mut template = ThingTemplate::new("TestUnit");
-    template.is_trainable = true;
+    template.veterancy.is_trainable = true;
     let mut object = Object::new(template, ObjectId(1), Team::USA);
-    object.weapon = Some(Weapon {
+    object.armament.weapon = Some(Weapon {
         damage: 100.0,
         ..Weapon::default()
     });
-    object.secondary_weapon = Some(Weapon {
+    object.armament.secondary_weapon = Some(Box::new(Weapon {
         damage: 30.0,
         ..Weapon::default()
-    });
+    }));
     assert!(object.set_weapon_lock(1, WeaponLockType::LockedPermanently));
     object.set_weapon_condition_at_frame(3, true, 0);
     assert!(!object.is_weapon_locked());
-    assert_eq!(object.firing.active_weapon_slot, 0);
+    assert_eq!(object.armament.firing.active_weapon_slot, 0);
 
-    object.thing.template.weapon_lock_shared_across_sets = true;
+    object.thing.template.weapons.weapon_lock_shared_across_sets = true;
     assert!(object.set_weapon_lock(1, WeaponLockType::LockedPermanently));
     object.set_weapon_condition_at_frame(8, true, 0);
     assert!(object.test_weapon_condition(8));
     assert!(object.is_weapon_locked());
-    assert_eq!(object.firing.weapon_lock_slot, 1);
+    assert_eq!(object.armament.firing.weapon_lock_slot, 1);
 
-    object.thing.template.weapon_lock_shared_across_sets = false;
+    object.thing.template.weapons.weapon_lock_shared_across_sets = false;
     assert!(object.set_weapon_lock(1, WeaponLockType::LockedPermanently));
     object.apply_salvage_weapon_upgrade(0);
     assert!(!object.is_weapon_locked());
-    assert_eq!(object.firing.active_weapon_slot, 0);
+    assert_eq!(object.armament.firing.active_weapon_slot, 0);
 }
 
 /// Retail GameData.ini HealthBonus_Regular/Veteran/Elite/Heroic. A detached
@@ -99,8 +99,8 @@ const RETAIL_HEALTH_BONUS: [f32; game_engine::common::global_data::LEVEL_COUNT] 
 #[test]
 fn veterancy_preserves_health_ratio_when_max_health_changes() {
     let mut object = make_test_object();
-    object.health.current = 50.0;
-    object.health.maximum = 100.0;
+    object.active_body_ledger.health.current = 50.0;
+    object.active_body_ledger.health.maximum = 100.0;
 
     object.gain_experience_with_health_bonus_table(
         60.0,
@@ -109,18 +109,18 @@ fn veterancy_preserves_health_ratio_when_max_health_changes() {
         &mut crate::game_logic::VeterancyFeedback::standalone(),
         None,
     ); // Veteran → +20% HP
-    assert!((object.health.maximum - 120.0).abs() < 0.01);
-    assert!((object.health.current - 60.0).abs() < 0.01);
+    assert!((object.active_body_ledger.health.maximum - 120.0).abs() < 0.01);
+    assert!((object.active_body_ledger.health.current - 60.0).abs() < 0.01);
 }
 
 #[test]
 fn level_up_scales_current_max_health_not_template() {
     // C++ ActiveBody PRESERVE_RATIO: Composite Armor / difficulty max must survive.
     let mut object = make_test_object();
-    object.thing.template.max_health = 100.0;
-    object.health.maximum = 250.0;
-    object.health.current = 250.0;
-    object.max_health = 250.0;
+    object.thing.template.body.max_health = 100.0;
+    object.active_body_ledger.health.maximum = 250.0;
+    object.active_body_ledger.health.current = 250.0;
+    object.active_body_ledger.max_health = 250.0;
     object.gain_experience_with_health_bonus_table(
         60.0,
         &RETAIL_HEALTH_BONUS,
@@ -129,14 +129,14 @@ fn level_up_scales_current_max_health_not_template() {
         None,
     );
     assert!(
-        (object.health.maximum - 300.0).abs() < 0.01,
+        (object.active_body_ledger.health.maximum - 300.0).abs() < 0.01,
         "expected 250 * 1.2, got {}",
-        object.health.maximum
+        object.active_body_ledger.health.maximum
     );
     assert!(
-        (object.health.current - 300.0).abs() < 0.01,
+        (object.active_body_ledger.health.current - 300.0).abs() < 0.01,
         "PRESERVE_RATIO current, got {}",
-        object.health.current
+        object.active_body_ledger.health.current
     );
 }
 
@@ -171,7 +171,7 @@ pub(super) fn assert_promotion_present(world: &crate::game_logic::GameLogic) {
     );
     assert!(
         world
-            .session_view
+            .view.session_view
             .world_animations
             .births()
             .next()
@@ -220,7 +220,7 @@ fn queue_veterancy_promote_fx_hides_undetected_stealthed_enemy() {
     );
     assert!(
         owner
-            .session_view
+            .view.session_view
             .world_animations
             .births()
             .next()
@@ -233,22 +233,22 @@ fn queue_veterancy_promote_fx_skips_rider_swap_and_hijack_without_feedback() {
     let mut owner = promotion_world();
     let mut bike = make_test_object();
     bike.set_rider_change_veterancy_level(VeterancyLevel::Veteran);
-    assert_eq!(bike.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(bike.veterancy.experience.level, VeterancyLevel::Veteran);
     let mut vehicle = make_test_object();
     let mut hijacker = make_test_object();
-    hijacker.experience.level = VeterancyLevel::Elite;
-    let frame = owner.frame;
+    hijacker.veterancy.experience.level = VeterancyLevel::Elite;
+    let frame = owner.timing.frame;
     owner.with_veterancy_feedback(&mut vehicle, |object, audio, _feedback| {
         object.apply_hijacked_from(Some(&hijacker), frame, audio);
     });
-    assert_eq!(vehicle.experience.level, VeterancyLevel::Elite);
+    assert_eq!(vehicle.veterancy.experience.level, VeterancyLevel::Elite);
     assert!(
         owner.queued_audio_events.is_empty(),
         "quiet transfer queues no audio"
     );
     assert!(
         owner
-            .session_view
+            .view.session_view
             .world_animations
             .births()
             .next()
@@ -264,7 +264,7 @@ fn receiving_promotion_output_survives_peer_reset_with_same_object_id() {
     let id = object.id;
     owner.objects.insert(id, object);
     peer.objects.insert(id, make_test_object());
-    owner.frame = 17;
+    owner.timing.frame = 17;
     owner.award_experience(id, 60.0);
     let before = owner.queued_audio_events.len();
     assert_promotion_present(&owner);
@@ -272,20 +272,20 @@ fn receiving_promotion_output_survives_peer_reset_with_same_object_id() {
     peer.reset();
     assert_eq!(owner.queued_audio_events.len(), before);
     let births = owner
-        .session_view
+        .view.session_view
         .world_animations
         .births()
         .collect::<Vec<_>>();
     assert_eq!(births.len(), 1);
     assert_eq!(births[0].spawn_frame, 17);
-    assert_eq!(owner.objects[&id].experience.level, VeterancyLevel::Veteran);
+    assert_eq!(owner.objects[&id].veterancy.experience.level, VeterancyLevel::Veteran);
 }
 
 #[test]
 fn ally_or_own_kill_awards_zero_experience() {
     let mut object = make_test_object();
-    object.thing.template.experience_value = 40.0;
-    object.thing.template.experience_values = [40.0, 40.0, 80.0, 120.0];
+    object.thing.template.veterancy.experience_value = 40.0;
+    object.thing.template.veterancy.experience_values = [40.0, 40.0, 80.0, 120.0];
     assert!((object.kill_experience_value() - 40.0).abs() < 0.01);
     assert_eq!(object.kill_experience_value_from_killer(true), 0.0);
     object.status.under_construction = true;
@@ -295,10 +295,10 @@ fn ally_or_own_kill_awards_zero_experience() {
 #[test]
 fn kill_skill_point_value_uses_experience_value() {
     let mut object = make_test_object();
-    object.thing.template.experience_value = 20.0;
-    object.thing.template.experience_values = [20.0, 20.0, 40.0, 60.0];
+    object.thing.template.veterancy.experience_value = 20.0;
+    object.thing.template.veterancy.experience_values = [20.0, 20.0, 40.0, 60.0];
     assert_eq!(object.kill_skill_point_value(), 20);
-    object.experience.level = VeterancyLevel::Elite;
+    object.veterancy.experience.level = VeterancyLevel::Elite;
     assert_eq!(object.kill_skill_point_value(), 40);
     object.status.under_construction = true;
     assert_eq!(object.kill_skill_point_value(), 0);
@@ -310,7 +310,7 @@ fn pilot_recrew_adds_pilot_levels_not_max() {
 
     let mut vehicle = make_test_object();
     vehicle.status.disabled_unmanned = true;
-    vehicle.experience.level = VeterancyLevel::Elite;
+    vehicle.veterancy.experience.level = VeterancyLevel::Elite;
     assert!(vehicle.apply_pilot_recrew(
         Team::USA,
         Some(0),
@@ -319,7 +319,7 @@ fn pilot_recrew_adds_pilot_levels_not_max() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         &mut crate::game_logic::VeterancyFeedback::standalone(),
     ));
-    assert_eq!(vehicle.experience.level, VeterancyLevel::Heroic);
+    assert_eq!(vehicle.veterancy.experience.level, VeterancyLevel::Heroic);
 }
 
 #[test]
@@ -400,7 +400,7 @@ fn prone_and_cheer_timers_do_not_rewrite_ai_machine() {
         0,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    obj.appearance.cheer_timer = 0.1;
+    obj.display.appearance.cheer_timer = 0.1;
     obj.tick_timers(
         0.2,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
@@ -427,7 +427,7 @@ fn sold_and_under_construction_cannot_attack_or_fire() {
     let mut shot_combat = crate::game_logic::combat::CombatSystem::new();
     // C++ Object::isAbleToAttack (Object.cpp:3171-3176).
     let mut obj = make_test_object();
-    obj.weapon.as_mut().unwrap().last_fire_time = -10.0;
+    obj.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     assert!(obj.can_attack());
     assert!(obj.can_fire(0.0));
     assert!(obj.fire_at(
@@ -479,17 +479,17 @@ fn unmanned_enter_wipes_veterancy_and_auto_heal() {
     let mut _ownership_output = crate::game_logic::host_owner_log::OwnershipEvents::default();
 
     let mut vehicle = make_test_object();
-    vehicle.experience.level = VeterancyLevel::Elite;
-    vehicle.experience.current = 200.0;
+    vehicle.veterancy.experience.level = VeterancyLevel::Elite;
+    vehicle.veterancy.experience.current = 200.0;
     // Elite rank implies the TriggeredBy veterancy upgrade already activated
     // the module (retail AutoHealBehavior is inactive until promoted).
-    vehicle.healing.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
+    vehicle.condition.healing.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
         upgrade_active: true,
         ..crate::game_logic::host_heal::HostDefaultAutoHealData::new()
     });
     assert!(
         vehicle
-            .healing.default_auto_heal
+            .condition.healing.default_auto_heal
             .as_ref()
             .is_some_and(|h| h.upgrade_active)
     );
@@ -497,11 +497,11 @@ fn unmanned_enter_wipes_veterancy_and_auto_heal() {
         &mut _body_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    assert_eq!(vehicle.experience.level, VeterancyLevel::Rookie);
-    assert_eq!(vehicle.experience.current, 0.0);
+    assert_eq!(vehicle.veterancy.experience.level, VeterancyLevel::Rookie);
+    assert_eq!(vehicle.veterancy.experience.current, 0.0);
     assert!(
         vehicle
-            .healing.default_auto_heal
+            .condition.healing.default_auto_heal
             .as_ref()
             .is_some_and(|h| !h.upgrade_active)
     );
@@ -513,7 +513,7 @@ fn unmanned_enter_wipes_veterancy_and_auto_heal() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         &mut crate::game_logic::VeterancyFeedback::standalone(),
     ));
-    assert_eq!(vehicle.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(vehicle.veterancy.experience.level, VeterancyLevel::Veteran);
 }
 
 #[test]
@@ -550,9 +550,9 @@ fn same_object_id_in_two_worlds_scales_promotion_health_from_receiving_table_onl
 
     let build = || {
         let mut object = make_test_object();
-        object.health.maximum = 250.0;
-        object.health.current = 250.0;
-        object.max_health = 250.0;
+        object.active_body_ledger.health.maximum = 250.0;
+        object.active_body_ledger.health.current = 250.0;
+        object.active_body_ledger.max_health = 250.0;
         object
     };
     let probe = build();
@@ -564,28 +564,28 @@ fn same_object_id_in_two_worlds_scales_promotion_health_from_receiving_table_onl
     // Interleave: a partial award in A, then a full Veteran promotion in B.
     world_a.award_experience(id, 25.0);
     world_b.award_experience(id, 60.0);
-    assert_eq!(world_a.objects[&id].experience.level, VeterancyLevel::Rookie);
-    assert_eq!(world_b.objects[&id].experience.level, VeterancyLevel::Veteran);
+    assert_eq!(world_a.objects[&id].veterancy.experience.level, VeterancyLevel::Rookie);
+    assert_eq!(world_b.objects[&id].veterancy.experience.level, VeterancyLevel::Veteran);
     assert!(
-        (world_b.objects[&id].health.maximum - 500.0).abs() < 0.5,
+        (world_b.objects[&id].active_body_ledger.health.maximum - 500.0).abs() < 0.5,
         "B scales 250 by its own 200% row, got {}",
-        world_b.objects[&id].health.maximum
+        world_b.objects[&id].active_body_ledger.health.maximum
     );
     assert!(
-        (world_a.objects[&id].health.maximum - 250.0).abs() < 0.01,
+        (world_a.objects[&id].active_body_ledger.health.maximum - 250.0).abs() < 0.01,
         "unpromoted A must not observe B's promotion"
     );
 
     // A catches up; B must not observe A's promotion.
     world_a.award_experience(id, 35.0);
-    assert_eq!(world_a.objects[&id].experience.level, VeterancyLevel::Veteran);
+    assert_eq!(world_a.objects[&id].veterancy.experience.level, VeterancyLevel::Veteran);
     assert!(
-        (world_a.objects[&id].health.maximum - 300.0).abs() < 0.5,
+        (world_a.objects[&id].active_body_ledger.health.maximum - 300.0).abs() < 0.5,
         "A scales 250 by its own 120% row, got {}",
-        world_a.objects[&id].health.maximum
+        world_a.objects[&id].active_body_ledger.health.maximum
     );
     assert!(
-        (world_b.objects[&id].health.maximum - 500.0).abs() < 0.5,
+        (world_b.objects[&id].active_body_ledger.health.maximum - 500.0).abs() < 0.5,
         "B ledger is independent of A"
     );
 
@@ -593,16 +593,16 @@ fn same_object_id_in_two_worlds_scales_promotion_health_from_receiving_table_onl
     // uses its own Elite/Veteran rows against its own current maximum.
     world_a.award_experience(id, 90.0);
     world_b.award_experience(id, 90.0);
-    assert_eq!(world_a.objects[&id].experience.level, VeterancyLevel::Elite);
-    assert_eq!(world_b.objects[&id].experience.level, VeterancyLevel::Elite);
+    assert_eq!(world_a.objects[&id].veterancy.experience.level, VeterancyLevel::Elite);
+    assert_eq!(world_b.objects[&id].veterancy.experience.level, VeterancyLevel::Elite);
     assert!(
-        (world_a.objects[&id].health.maximum - 325.0).abs() < 0.75,
+        (world_a.objects[&id].active_body_ledger.health.maximum - 325.0).abs() < 0.75,
         "A scales 300 by 130/120, got {}",
-        world_a.objects[&id].health.maximum
+        world_a.objects[&id].active_body_ledger.health.maximum
     );
     assert!(
-        (world_b.objects[&id].health.maximum - 625.0).abs() < 0.75,
+        (world_b.objects[&id].active_body_ledger.health.maximum - 625.0).abs() < 0.75,
         "B scales 500 by 250/200, got {}",
-        world_b.objects[&id].health.maximum
+        world_b.objects[&id].active_body_ledger.health.maximum
     );
 }

@@ -15,7 +15,7 @@ fn install_roster(world: &mut GameLogic, name: &str, member: ObjectId) -> u32 {
             .unwrap();
         factory.create_team(name).unwrap()
     };
-    world.host_object_mut(member).unwrap().team_instance_name = name.into();
+    world.host_object_mut(member).unwrap().identity.team_instance_name = name.into();
     team.write().unwrap().add_member(member.0);
     team.read().unwrap().get_id()
 }
@@ -34,7 +34,7 @@ fn add_non_ai_roster_member(world: &mut GameLogic, team_id: u32) -> ObjectId {
     let id = world
         .create_object_for_player("CaptureNonAI", 1, Vec3::new(300.0, 0.0, 300.0))
         .unwrap();
-    world.host_object_mut(id).unwrap().team_instance_name = "CaptureRoster".into();
+    world.host_object_mut(id).unwrap().identity.team_instance_name = "CaptureRoster".into();
     let mut factory = world.team_factory.lock().unwrap();
     factory
         .instances()
@@ -78,13 +78,13 @@ fn capture_nearest(
             observations.push(
                 owner
                     .host_object(observed_member)
-                    .and_then(|object| object.target),
+                    .and_then(|object| object.targeting.target),
             );
         };
         engine.friend_execute_action_with_driver(
             &action,
             None,
-            generals_sim::scripting::context::ScriptContext::at_frame(world.frame),
+            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
             &mut HostScriptExecutionDriver::new(world).with_after_action_observer(&mut observer),
         );
     }
@@ -116,7 +116,7 @@ fn capture_nearest_is_synchronous_and_world_owned_with_same_ids() {
     assert_eq!(first_off_map, second_off_map);
     for world in [&mut first, &mut second] {
         world
-            .players
+            .roster.players
             .get_mut(&1)
             .unwrap()
             .set_map_relationship(2, game_engine::common::game_common::Relationship::Enemies);
@@ -125,7 +125,7 @@ fn capture_nearest_is_synchronous_and_world_owned_with_same_ids() {
         ally.set_map_relationship(1, game_engine::common::game_common::Relationship::Allies);
         world.add_player(ally);
         world
-            .players
+            .roster.players
             .get_mut(&1)
             .unwrap()
             .set_map_relationship(3, game_engine::common::game_common::Relationship::Allies);
@@ -180,12 +180,12 @@ fn capture_nearest_is_synchronous_and_world_owned_with_same_ids() {
     );
 
     assert_eq!(
-        first.host_object(first_unit).unwrap().target,
+        first.host_object(first_unit).unwrap().targeting.target,
         Some(first_candidate),
         "an allied unmanned unit is excluded; the nearest enemy is entered"
     );
     assert_eq!(
-        first.host_object(first_non_ai).unwrap().target,
+        first.host_object(first_non_ai).unwrap().targeting.target,
         None,
         "AIGroup::groupEnter skips members without an AIUpdateInterface"
     );
@@ -194,7 +194,7 @@ fn capture_nearest_is_synchronous_and_world_owned_with_same_ids() {
         crate::game_logic::AIState::Entering
     );
     assert_eq!(
-        second.host_object(second_unit).unwrap().target,
+        second.host_object(second_unit).unwrap().targeting.target,
         None,
         "a same-ID peer in another world must not receive the action"
     );
@@ -221,7 +221,7 @@ fn capture_nearest_is_synchronous_and_world_owned_with_same_ids() {
         "the following action callback observes that the allied target was rejected"
     );
     assert_eq!(
-        first.host_object(first_unit).unwrap().target,
+        first.host_object(first_unit).unwrap().targeting.target,
         Some(first_candidate),
         "an allied unmanned Object is not eligible after enemy candidates are removed"
     );
@@ -232,7 +232,7 @@ fn capture_nearest_is_synchronous_and_world_owned_with_same_ids() {
     assert_eq!(counter, 1);
     assert_eq!(observations.first(), Some(&None));
     assert_eq!(
-        second.host_object(second_unit).unwrap().target,
+        second.host_object(second_unit).unwrap().targeting.target,
         None,
         "no eligible unmanned unit leaves the receiving roster unchanged"
     );

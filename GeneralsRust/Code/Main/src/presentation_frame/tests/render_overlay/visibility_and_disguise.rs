@@ -18,7 +18,7 @@ fn viewer_relative_stealth_matches_cxx_allies_and_inactive_local_rules() {
     let mut template = ThingTemplate::new("ViewerRelativeStealthUnit");
     template.set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ViewerRelativeStealthUnit".into(), template);
     let allied_id = logic
         .create_object(
@@ -71,7 +71,7 @@ fn viewer_relative_stealth_matches_cxx_allies_and_inactive_local_rules() {
         .expect("allied translucent input");
     let expected_allied = logic
         .host_object(allied_id)
-        .map(|o| o.appearance.camo_friendly_opacity)
+        .map(|o| o.display.appearance.camo_friendly_opacity)
         .unwrap_or(1.0);
     assert!(
         (allied_input.fow_visibility.visibility_alpha - 1.0).abs() < f32::EPSILON
@@ -92,7 +92,7 @@ fn viewer_relative_stealth_matches_cxx_allies_and_inactive_local_rules() {
         .expect("detected friendly stealth remains renderable");
     let expected_detected = logic
         .host_object(allied_id)
-        .map(|o| o.appearance.camo_friendly_opacity)
+        .map(|o| o.display.appearance.camo_friendly_opacity)
         .unwrap_or(1.0);
     assert!(
         (detected_input.fow_visibility.visibility_alpha - 1.0).abs() < f32::EPSILON
@@ -123,7 +123,7 @@ fn viewer_relative_stealth_matches_cxx_allies_and_inactive_local_rules() {
     // visual relationship. Do not reuse generic selection/ownership logic.
     logic.get_player_mut(0).expect("local player").is_alive = false;
     let inactive = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert!(!inactive.local_is_alive);
+    assert!(!inactive.local.is_alive);
     for id in [allied_id, enemy_id] {
         let object = inactive
             .objects
@@ -152,11 +152,11 @@ fn friendly_stealth_opacity_pulses_across_logic_frames() {
     logic.add_player(Player::new(0, Team::USA, "Local", true));
     let mut template = ThingTemplate::new("PulseStealthUnit");
     template.set_health(100.0);
-    template.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    template.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         stealth_delay_frames: 0,
         ..Default::default()
     });
-    logic.templates.insert("PulseStealthUnit".into(), template);
+    logic.definitions.templates.insert("PulseStealthUnit".into(), template);
     let id = logic
         .create_object(
             "PulseStealthUnit",
@@ -172,10 +172,10 @@ fn friendly_stealth_opacity_pulses_across_logic_frames() {
     }
     // C++ StealthUpdate advances its owned phase during update; freezing a
     // presentation alone must never synthesize another pulse from frame time.
-    logic.frame = 0;
+    logic.timing.frame = 0;
     logic.update_stealth_and_detection().unwrap();
-    let opacity_a = logic.host_object(id).unwrap().appearance.camo_friendly_opacity;
-    let phase_a = logic.host_object(id).unwrap().stealth_update.pulse_phase;
+    let opacity_a = logic.host_object(id).unwrap().display.appearance.camo_friendly_opacity;
+    let phase_a = logic.host_object(id).unwrap().sensors.stealth_update.pulse_phase;
     let a = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap()
         .unit_render_inputs()
         .into_iter()
@@ -189,15 +189,15 @@ fn friendly_stealth_opacity_pulses_across_logic_frames() {
         .expect("repeated frame 0");
     assert_eq!(repeated.presentation_opacity, a.presentation_opacity);
     assert_eq!(
-        logic.host_object(id).unwrap().stealth_update.pulse_phase,
+        logic.host_object(id).unwrap().sensors.stealth_update.pulse_phase,
         phase_a
     );
     for frame in 1..=8 {
-        logic.frame = frame;
+        logic.timing.frame = frame;
         logic.update_stealth_and_detection().unwrap();
     }
-    let opacity_b = logic.host_object(id).unwrap().appearance.camo_friendly_opacity;
-    assert!(logic.host_object(id).unwrap().stealth_update.pulse_phase > phase_a);
+    let opacity_b = logic.host_object(id).unwrap().display.appearance.camo_friendly_opacity;
+    assert!(logic.host_object(id).unwrap().sensors.stealth_update.pulse_phase > phase_a);
     let b = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap()
         .unit_render_inputs()
         .into_iter()
@@ -218,10 +218,10 @@ fn ocl_fade_in_multiplies_presentation_opacity() {
 
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "Local", true));
-    logic.frame = 10;
+    logic.timing.frame = 10;
     let mut template = ThingTemplate::new("FadeSpawn");
     template.set_health(10.0);
-    logic.templates.insert("FadeSpawn".into(), template);
+    logic.definitions.templates.insert("FadeSpawn".into(), template);
     let id = logic
         .create_object("FadeSpawn", Team::USA, glam::Vec3::new(1.0, 0.0, 1.0))
         .expect("spawn");
@@ -251,7 +251,7 @@ fn bomb_truck_prehalfpoint_disguise_stays_visible_and_opaque() {
     let mut template = ThingTemplate::new("GLAVehicleBombTruck");
     template.set_health(100.0);
     // Authored StealthUpdate `DisguisesAsTeam = Yes` (canDisguise).
-    template.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    template.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         disguises_as_team: true,
         innate_stealth: false,
         disguise_transition_frames: 60,
@@ -259,7 +259,7 @@ fn bomb_truck_prehalfpoint_disguise_stays_visible_and_opaque() {
         ..Default::default()
     });
     logic
-        .templates
+        .definitions.templates
         .insert("GLAVehicleBombTruck".into(), template);
     let id = logic
         .create_object(
@@ -274,7 +274,7 @@ fn bomb_truck_prehalfpoint_disguise_stays_visible_and_opaque() {
         // Presentation's mutable Object template bookkeeping must not affect
         // this source capability; C++ reads the immutable ThingTemplate's
         // StealthUpdate data instead.
-        object.template_name = "PoisonedRuntimeName".into();
+        object.identity.template_name = "PoisonedRuntimeName".into();
         object.apply_disguise("TestTank", Team::USA, Some(1));
     }
 
@@ -316,7 +316,7 @@ fn completed_allied_disguise_uses_the_direct_visual_template() {
 
     let mut truck_template = ThingTemplate::new("GLAVehicleBombTruck");
     truck_template.set_health(100.0);
-    truck_template.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    truck_template.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         innate_stealth: false,
         disguises_as_team: true,
         disguise_transition_frames: 60,
@@ -324,12 +324,12 @@ fn completed_allied_disguise_uses_the_direct_visual_template() {
         ..Default::default()
     });
     logic
-        .templates
+        .definitions.templates
         .insert("GLAVehicleBombTruck".into(), truck_template);
     let mut disguise_template = ThingTemplate::new("FriendlyDisguiseAppearance");
     disguise_template.set_asset_scale(0.7);
     logic
-        .templates
+        .definitions.templates
         .insert("FriendlyDisguiseAppearance".into(), disguise_template);
     // Real logic ticks derive player life from surviving objects. Keep the
     // allied viewer active while the truck reaches its visual halfpoint.
@@ -365,7 +365,7 @@ fn completed_allied_disguise_uses_the_direct_visual_template() {
         .expect("receiving Bomb Truck");
     assert!(frame.is_allied_with_local(object));
     let direct = frame
-        .direct_host_drawables
+        .poses.direct_host_drawables
         .iter()
         .find(|direct| direct.object.id == id)
         .expect("resident direct drawable");
@@ -405,7 +405,7 @@ fn drawable_shroud_facts_stay_frozen_until_next_receiving_frame() {
     let mut template = ThingTemplate::new("DrawableShroudFreezeUnit");
     template.set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("DrawableShroudFreezeUnit".into(), template);
     let id = logic
         .create_object(
@@ -483,7 +483,7 @@ fn drawable_shroud_facts_stay_frozen_until_next_receiving_frame() {
     );
 
     let direct = fresh
-        .direct_host_drawables
+        .poses.direct_host_drawables
         .iter()
         .find(|row| row.object.id == id)
         .unwrap();
@@ -510,7 +510,7 @@ fn direct_host_shroud_facts_use_raw_membership_not_visibility_alpha() {
     let mut template = ThingTemplate::new("DirectShroudMembershipUnit");
     template.set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("DirectShroudMembershipUnit".into(), template);
     let id = logic
         .create_object(
@@ -525,7 +525,7 @@ fn direct_host_shroud_facts_use_raw_membership_not_visibility_alpha() {
         .owner_player_id = Some(1);
 
     {
-        let shroud_manager = logic.world_services.shroud();
+        let shroud_manager = logic.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         shroud.clear_all();
         shroud.init_shroud_grid(500.0, 500.0);
@@ -544,7 +544,7 @@ fn direct_host_shroud_facts_use_raw_membership_not_visibility_alpha() {
     );
 
     {
-        let shroud_manager = logic.world_services.shroud();
+        let shroud_manager = logic.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         shroud.clear_all();
         shroud.init_shroud_grid(500.0, 500.0);
@@ -566,7 +566,7 @@ fn direct_host_shroud_facts_use_raw_membership_not_visibility_alpha() {
     );
 
     {
-        let shroud_manager = logic.world_services.shroud();
+        let shroud_manager = logic.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         shroud.clear_all();
         shroud.init_shroud_grid(500.0, 500.0);

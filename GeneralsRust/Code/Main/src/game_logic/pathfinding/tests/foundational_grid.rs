@@ -8,8 +8,8 @@ fn bind_authored_locomotor(unit: &mut crate::game_logic::Object, name: &str) {
         apply_host_locomotor_binding, fixture_locomotor_binding,
     };
     let binding = fixture_locomotor_binding(name).expect("authored fixture locomotor");
-    unit.locomotor.locomotor_set_names = vec![name.to_owned()];
-    unit.locomotor.cur_locomotor_name = Some(name.to_owned());
+    unit.motion.locomotor.locomotor_set_names = vec![name.to_owned()];
+    unit.motion.locomotor.cur_locomotor_name = Some(name.to_owned());
     apply_host_locomotor_binding(unit, &binding);
 }
 

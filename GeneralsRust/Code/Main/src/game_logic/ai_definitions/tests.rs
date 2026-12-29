@@ -69,7 +69,7 @@ fn world(contents: &str) -> (GameLogic, crate::game_logic::ObjectId) {
     template
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::AttackNeedsLineOfSight);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object("OwnedDefinitionInfantry", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -130,18 +130,18 @@ fn same_id_world_rules_ignore_foreign_common_and_held_core_ai() {
         assert_eq!(b.host_guard_chase_unit_frames(), 120);
         assert!(blocked(&a));
         assert!(!blocked(&b));
-        assert_eq!(a.map_definitions.ai_definitions.data().wall_height, 21.0);
-        assert_eq!(b.map_definitions.ai_definitions.data().repulsed_distance, 90.0);
-        let before = Arc::clone(&a.map_definitions.ai_definitions.snapshot());
+        assert_eq!(a.definitions.map_definitions.ai_definitions.data().wall_height, 21.0);
+        assert_eq!(b.definitions.map_definitions.ai_definitions.data().repulsed_distance, 90.0);
+        let before = Arc::clone(&a.definitions.map_definitions.ai_definitions.snapshot());
         b.reset();
         b.override_world_size(600.0, 600.0);
         barrier(&mut b);
-        assert!(Arc::ptr_eq(&before, &a.map_definitions.ai_definitions.snapshot()));
+        assert!(Arc::ptr_eq(&before, &a.definitions.map_definitions.ai_definitions.snapshot()));
         assert_eq!(a.host_guard_enemy_scan_rate(), 15);
         assert!(!blocked(&b));
         let candidate = GameLogic::new();
         assert_eq!(
-            format!("{:?}", candidate.map_definitions.ai_definitions.baseline()),
+            format!("{:?}", candidate.definitions.map_definitions.ai_definitions.baseline()),
             format!("{:?}", default_base.baseline()),
             "constructor starts with its own defaults, never an ambient catalog"
         );
@@ -179,7 +179,7 @@ impl MapFixture {
         let document = crate::game_logic::script_loader::load_chunky_map(path.to_str().unwrap())
             .unwrap()
             .unwrap();
-        let mut draft = world.map_definitions.ai_definitions.map_override_draft();
+        let mut draft = world.definitions.map_definitions.ai_definitions.map_override_draft();
         crate::game_logic::script_loader::parse_map_settings_from_chunky_with_ai_data(
             &document,
             &mut draft,
@@ -221,12 +221,12 @@ fn authored_map_then_solo_override_only_their_world_and_reset_to_base() {
         a_map.admit(&mut a);
         b_map.admit(&mut b);
         assert_eq!(a.host_guard_enemy_scan_rate(), 105);
-        assert_eq!(a.map_definitions.ai_definitions.data().wall_height, 31.0);
-        assert_eq!(a.map_definitions.ai_definitions.data().repulsed_distance, 40.0);
-        assert_eq!(b.map_definitions.ai_definitions.data().wall_height, 65.0);
+        assert_eq!(a.definitions.map_definitions.ai_definitions.data().wall_height, 31.0);
+        assert_eq!(a.definitions.map_definitions.ai_definitions.data().repulsed_distance, 40.0);
+        assert_eq!(b.definitions.map_definitions.ai_definitions.data().wall_height, 65.0);
         assert_eq!(b.host_guard_enemy_scan_rate(), 45);
-        assert_eq!(a.map_definitions.ai_definitions.layers.len(), 3);
-        assert_eq!(b.map_definitions.ai_definitions.layers.len(), 3);
+        assert_eq!(a.definitions.map_definitions.ai_definitions.layers.len(), 3);
+        assert_eq!(b.definitions.map_definitions.ai_definitions.layers.len(), 3);
         assert_eq!(
             foreign
                 .ai_data()
@@ -242,8 +242,8 @@ fn authored_map_then_solo_override_only_their_world_and_reset_to_base() {
         assert!(!blocked(&a));
         assert!(blocked(&b));
         b.reset();
-        assert_eq!(b.map_definitions.ai_definitions.layers.len(), 1);
-        assert_eq!(b.map_definitions.ai_definitions.data().wall_height, 55.0);
+        assert_eq!(b.definitions.map_definitions.ai_definitions.layers.len(), 1);
+        assert_eq!(b.definitions.map_definitions.ai_definitions.data().wall_height, 55.0);
         assert_eq!(a.host_guard_enemy_scan_rate(), 105);
         a.reset();
         barrier(&mut a);
@@ -264,15 +264,15 @@ fn failed_definition_draft_and_candidate_drop_preserve_live_snapshot() {
         "AIData\n GuardEnemyScanRate = 3500\n End\n",
     );
     map.admit(&mut live);
-    let retained = live.map_definitions.ai_definitions.snapshot();
+    let retained = live.definitions.map_definitions.ai_definitions.snapshot();
     let mut candidate = GameLogic::new();
-    candidate.set_ai_definition_base(live.map_definitions.ai_definitions.baseline().clone());
+    candidate.set_ai_definition_base(live.definitions.map_definitions.ai_definitions.baseline().clone());
     assert_eq!(
-        candidate.map_definitions.ai_definitions.data().wall_height,
+        candidate.definitions.map_definitions.ai_definitions.data().wall_height,
         21.0,
         "restore starts from engine baseline, then rebuilds map overrides"
     );
-    let draft = candidate.map_definitions.ai_definitions.map_override_draft();
+    let draft = candidate.definitions.map_definitions.ai_definitions.map_override_draft();
     let mut ini = game_engine::common::ini::INI::new();
     ini.set_owned_ai_data_store_target(draft);
     assert!(
@@ -285,18 +285,18 @@ fn failed_definition_draft_and_candidate_drop_preserve_live_snapshot() {
     );
     drop(ini);
     drop(candidate);
-    assert!(Arc::ptr_eq(&retained, &live.map_definitions.ai_definitions.snapshot()));
-    assert_eq!(live.map_definitions.ai_definitions.data().wall_height, 31.0);
+    assert!(Arc::ptr_eq(&retained, &live.definitions.map_definitions.ai_definitions.snapshot()));
+    assert_eq!(live.definitions.map_definitions.ai_definitions.data().wall_height, 31.0);
     assert_eq!(live.host_guard_enemy_scan_rate(), 105);
     let mut restored = GameLogic::new();
-    restored.set_ai_definition_base(live.map_definitions.ai_definitions.baseline().clone());
+    restored.set_ai_definition_base(live.definitions.map_definitions.ai_definitions.baseline().clone());
     map.admit(&mut restored);
     assert_eq!(
-        format!("{:?}", restored.map_definitions.ai_definitions.data()),
-        format!("{:?}", live.map_definitions.ai_definitions.data())
+        format!("{:?}", restored.definitions.map_definitions.ai_definitions.data()),
+        format!("{:?}", live.definitions.map_definitions.ai_definitions.data())
     );
     assert!(
-        Arc::ptr_eq(&retained, &live.map_definitions.ai_definitions.snapshot()),
+        Arc::ptr_eq(&retained, &live.definitions.map_definitions.ai_definitions.snapshot()),
         "successful candidate reconstruction does not replace live definitions"
     );
 }

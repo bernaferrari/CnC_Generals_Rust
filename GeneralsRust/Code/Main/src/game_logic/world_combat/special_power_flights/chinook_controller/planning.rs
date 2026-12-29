@@ -86,10 +86,10 @@ impl GameLogic {
         let mut ids: Vec<_> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.chinook_ai.is_some())
+            .filter(|(_, o)| o.aircraft.chinook_ai.is_some())
             .map(|(id, _)| *id)
             .collect();
-        if self.motion_rules.enhanced() {
+        if self.rules.motion_rules.enhanced() {
             ids.sort_unstable_by_key(|id| std::cmp::Reverse(id.0));
         }
         ids
@@ -99,7 +99,7 @@ impl GameLogic {
     /// exiting this owner, or an evacuation the owner itself requested.
     pub(super) fn chinook_wants_enter_or_exit(&self, id: ObjectId) -> bool {
         self.objects.registered_values().any(|o| {
-            o.target == Some(id)
+            o.targeting.target == Some(id)
                 && matches!(
                     o.ai_state(),
                     AIState::Entering | AIState::Docking | AIState::Exiting
@@ -126,7 +126,7 @@ impl GameLogic {
             wanting_enter_or_exit: wanting,
             contained: obj.contained_units().len() as u32,
         };
-        let ai = obj.chinook_ai.as_mut()?;
+        let ai = obj.aircraft.chinook_ai.as_mut()?;
         Some(prepare(ai, observed, replayed_command))
     }
 
@@ -136,11 +136,11 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
     ) -> Option<(ChinookFlightEntry, Option<ChinookEvacuation>)> {
-        let enhanced = self.motion_rules.enhanced();
+        let enhanced = self.rules.motion_rules.enhanced();
         let ai = self
             .objects
             .get_mut(&id)
-            .and_then(|obj| obj.chinook_ai.as_mut())?;
+            .and_then(|obj| obj.aircraft.chinook_ai.as_mut())?;
         let holding = contact::holding_for_pad(enhanced, ai);
         Some(advance(ai, holding))
     }

@@ -142,7 +142,7 @@ pub(super) fn leftover_set_button_text(
 
 fn leftover_animate_windows_enabled() -> bool {
     game_engine::common::ini::ini_game_data::get_global_data()
-        .map(|data| data.read().animate_windows)
+        .map(|data| data.read().display.animate_windows)
         .unwrap_or(true)
 }
 

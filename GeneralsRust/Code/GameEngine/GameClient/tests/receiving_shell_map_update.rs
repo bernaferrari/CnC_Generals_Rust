@@ -72,8 +72,8 @@ fn shell_update_destroys_only_the_enabled_receiving_clients_background() {
     let global = game_engine::common::ini::ini_game_data::ensure_global_data();
     {
         let mut definitions = global.write();
-        definitions.initial_file.clear();
-        definitions.shell_map_on = true;
+        definitions.files.initial_file.clear();
+        definitions.media.shell_map_on = true;
     }
 
     let mut enabled = prepare_client();

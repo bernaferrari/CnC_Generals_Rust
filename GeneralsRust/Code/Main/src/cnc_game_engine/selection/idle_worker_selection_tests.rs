@@ -56,7 +56,7 @@ fn selection_edits_and_idle_cycle_recheck_live_ownership_after_capture() {
     unit.set_health(100.)
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Dozer);
-    world.templates.insert(unit.name.clone(), unit);
+    world.definitions.templates.insert(unit.name.clone(), unit);
     let [a, b] = [0, 1].map(|owner| {
         world
             .create_object_for_player("Scout", owner, Vec3::ZERO)
@@ -96,7 +96,7 @@ fn worker_shortcuts_use_actual_tasks_instead_of_paths_and_template_names() {
         unit.set_health(100.)
             .add_kind_of(KindOf::Selectable)
             .add_kind_of(kind);
-        world.templates.insert(unit.name.clone(), unit);
+        world.definitions.templates.insert(unit.name.clone(), unit);
     }
     let id = world
         .create_object_for_player("Courier", 0, Vec3::ZERO)
@@ -155,7 +155,7 @@ fn control_group_cycle_skips_unselectable_slots_and_sees_pending_assignments() {
     world.add_player(Player::new(1, Team::USA, "Other", false));
     let mut unit = ThingTemplate::new("Scout");
     unit.set_health(100.).add_kind_of(KindOf::Selectable);
-    world.templates.insert(unit.name.clone(), unit);
+    world.definitions.templates.insert(unit.name.clone(), unit);
     let [first, masked, enemy, last] = [0, 0, 1, 0].map(|owner| {
         world
             .create_object_for_player("Scout", owner, Vec3::ZERO)
@@ -213,7 +213,7 @@ fn shift_selection_keeps_the_lead_and_never_mixes_inspection_with_orders() {
             .set_health(100.)
             .add_kind_of(kind)
             .add_kind_of(KindOf::Selectable);
-        logic.templates.insert(name.into(), template);
+        logic.definitions.templates.insert(name.into(), template);
     }
     let mut spawn = |name, owner| {
         logic
@@ -242,7 +242,7 @@ fn modern_selection_prefers_nearest_visible_local_unit_only_on_a_structure_hit()
     template.add_kind_of(KindOf::Selectable);
     template.add_kind_of(KindOf::Vehicle);
     template.set_health(80.);
-    logic.templates.insert("Dozer".into(), template);
+    logic.definitions.templates.insert("Dozer".into(), template);
     let id = logic
         .create_object("Dozer", Team::USA, glam::Vec3::ZERO)
         .unwrap();
@@ -287,7 +287,7 @@ fn modern_combat_shortcuts_agree_on_roles_and_leave_busy_units_out_of_idle_selec
         .set_health(100.)
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object_for_player("SupplyEscort", 0, Vec3::ZERO)
         .unwrap();
@@ -349,7 +349,7 @@ fn idle_worker_badge_and_cycle_agree_during_a_planning_pause() {
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.);
-    world.templates.insert(worker.name.clone(), worker);
+    world.definitions.templates.insert(worker.name.clone(), worker);
     let [a, b] = [0., 50.].map(|x| {
         world
             .create_object_for_player("Dozer", 0, Vec3::X * x)
@@ -394,7 +394,7 @@ fn modern_production_idle_cycle_skips_other_owners_busy_dozer_and_supply_vehicle
     template.add_kind_of(KindOf::Selectable);
     template.add_kind_of(KindOf::Vehicle);
     template.set_health(80.);
-    logic.templates.insert("Dozer".into(), template);
+    logic.definitions.templates.insert("Dozer".into(), template);
     let id = logic
         .create_object("Dozer", Team::USA, glam::Vec3::ZERO)
         .unwrap();
@@ -502,7 +502,7 @@ fn key_e_adds_equivalent_squads_once_in_selection_order() {
         unit.set_health(100.)
             .add_kind_of(KindOf::Selectable)
             .add_kind_of(KindOf::Infantry);
-        world.templates.insert(unit.name.clone(), unit);
+        world.definitions.templates.insert(unit.name.clone(), unit);
     }
     let mut spawn = |name, owner| {
         world
@@ -626,13 +626,13 @@ fn flame_weapon_selection_freezes_the_receiving_definition() {
         definition.damage_type = damage_type;
         definition.attack_range = 100.0;
         definition.primary_damage = 2.0;
-        world.combat_rules.weapon_definitions = Some(
+        world.rules.combat_rules.weapon_definitions = Some(
             WeaponCatalog::from_named_definitions([(definition.name.clone(), definition)]).unwrap(),
         );
         let mut template = ThingTemplate::new("TestFlameSelectionUnit");
         template.add_kind_of(KindOf::Vehicle);
         template.set_secondary_weapon_name("TestFlameSelectionRule");
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let id = world
             .create_object("TestFlameSelectionUnit", Team::USA, glam::Vec3::ZERO)
             .unwrap();
@@ -668,7 +668,7 @@ fn force_attack_pick_hits_forceattackable_only_fence() {
     let mut fence = ThingTemplate::new("CivWoodenFence");
     fence.set_health(50.0);
     fence.add_kind_of(KindOf::ForceAttackable);
-    logic.templates.insert("CivWoodenFence".into(), fence);
+    logic.definitions.templates.insert("CivWoodenFence".into(), fence);
     let id = logic
         .create_object("CivWoodenFence", Team::USA, glam::Vec3::ZERO)
         .expect("fence");

@@ -58,7 +58,7 @@ impl GameLogic {
         let position = object.get_position();
         event.set_receiving_object_spatial_owner(
             object_id.0,
-            &object.visual_draw_identity_token,
+            &object.display.visual_draw_identity_token,
             host_yup_to_cpp_zup(position.x, position.y, position.z),
         );
         let source = object.owner_player_id.map(|id| id as i32).unwrap_or(-1);
@@ -80,14 +80,14 @@ impl GameLogic {
         let local = self.local_player_id();
         let players = ContainAudioPlayers {
             source,
-            source_exists: source >= 0 && self.players.contains_key(&(source as u32)),
+            source_exists: source >= 0 && self.roster.players.contains_key(&(source as u32)),
             source_active: self
-                .players
+                .roster.players
                 .get(&(source as u32))
                 .is_some_and(|p| p.is_alive),
             local: local.map(|id| id as i32),
             local_active: local
-                .and_then(|id| self.players.get(&id))
+                .and_then(|id| self.roster.players.get(&id))
                 .is_some_and(|p| p.is_alive),
             relationship: local
                 .map(
@@ -115,7 +115,7 @@ impl GameLogic {
             .get(&object_id)?
             .thing()
             .template
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()?
             .audio_event(slot)
             .cloned()
@@ -157,18 +157,18 @@ impl GameLogic {
                 container
                     .thing()
                     .template
-                    .receiving_client_template
+                    .draw.receiving_client_template
                     .as_ref()
             })
             .and_then(|template| template.containment_module_audio(true));
         let Some(container) = self.objects.get_mut(&container_id) else {
             return;
         };
-        if container.sounds.last_load_sound_frame == self.frame {
+        if container.display.sounds.last_load_sound_frame == self.timing.frame {
             return;
         }
         // CPP stamps every eligible frame, including absent/NoSound module cues.
-        container.sounds.last_load_sound_frame = self.frame;
+        container.display.sounds.last_load_sound_frame = self.timing.frame;
         if let Some(event) = event {
             self.admit_containment_audio(container_id, event, effects);
         }
@@ -187,17 +187,17 @@ impl GameLogic {
                 container
                     .thing()
                     .template
-                    .receiving_client_template
+                    .draw.receiving_client_template
                     .as_ref()
             })
             .and_then(|template| template.containment_module_audio(false));
         let Some(container) = self.objects.get_mut(&container_id) else {
             return;
         };
-        if container.sounds.last_unload_sound_frame == self.frame {
+        if container.display.sounds.last_unload_sound_frame == self.timing.frame {
             return;
         }
-        container.sounds.last_unload_sound_frame = self.frame;
+        container.display.sounds.last_unload_sound_frame = self.timing.frame;
         if let Some(event) = event {
             self.admit_containment_audio(container_id, event, effects);
         }
@@ -242,7 +242,7 @@ impl GameLogic {
         rider_id: ObjectId,
     ) {
         let reset = self.objects.get(&container_id).is_some_and(|container| {
-            let data = &container.thing().template.contain_module;
+            let data = &container.thing().template.transport.contain_module;
             data.reset_mood_check_time_on_exit
                 && matches!(
                     data.kind,
@@ -255,7 +255,7 @@ impl GameLogic {
         if !reset {
             return;
         }
-        let now = self.frame;
+        let now = self.timing.frame;
         if let Some(unit) = self.objects.get_mut(&rider_id) {
             // AIUpdate.cpp:4428–4438: active passengers keep both fields.
             if unit.ai_state() == AIState::Idle {

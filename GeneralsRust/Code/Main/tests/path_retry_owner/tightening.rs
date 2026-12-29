@@ -33,19 +33,19 @@ fn tighten_continuation_is_actor_owned_and_survives_pending_save() {
         .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     assert_eq!(id, peer_id);
-    original.host_object_mut(id).unwrap().navigation.pathfind_goal_cell = (3, 3);
+    original.host_object_mut(id).unwrap().motion.navigation.pathfind_goal_cell = (3, 3);
     assert!(original.unit_command_tighten_to(id, Vec3::new(100.0, 0.0, 150.0)));
-    assert!(original.host_object(id).unwrap().navigation.waiting_for_path);
+    assert!(original.host_object(id).unwrap().motion.navigation.waiting_for_path);
     assert!(
-        original.host_object(id).unwrap().navigation.is_approach_path,
+        original.host_object(id).unwrap().motion.navigation.is_approach_path,
         "C++ tighten starts with requestApproachPath"
     );
     assert_eq!(
-        original.host_object(id).unwrap().navigation.pathfind_goal_cell,
+        original.host_object(id).unwrap().motion.navigation.pathfind_goal_cell,
         (-1, -1)
     );
     assert!(!original.host_object(id).unwrap().adjust_destinations());
-    assert!(original.host_object(id).unwrap().navigation.is_final_goal);
+    assert!(original.host_object(id).unwrap().motion.navigation.is_final_goal);
     assert!(peer.host_object(peer_id).unwrap().adjust_destinations());
 
     // Reject duplicate final-goal receivers before mutating the peer.
@@ -72,7 +72,7 @@ fn tighten_continuation_is_actor_owned_and_survives_pending_save() {
     for world in [&mut original, &mut restored] {
         world.update_with_dt(1.0 / 30.0);
         let actor = world.host_object(id).unwrap();
-        assert!(!actor.navigation.waiting_for_path);
+        assert!(!actor.motion.navigation.waiting_for_path);
         assert!(!actor.movement.path.is_empty());
         assert!(
             !actor.adjust_destinations(),
@@ -119,12 +119,12 @@ fn tighten_path_throttle_survives_save() {
     throttled
         .host_object_mut(throttled_id)
         .unwrap()
-        .navigation.path_timestamp = 10;
+        .motion.navigation.path_timestamp = 10;
     assert!(throttled.unit_command_tighten_to(throttled_id, Vec3::new(100.0, 0.0, 150.0)));
     let actor = throttled.host_object(throttled_id).unwrap();
-    assert!(actor.navigation.is_approach_path);
+    assert!(actor.motion.navigation.is_approach_path);
     assert_eq!(
-        actor.navigation.queue_for_path_frame, 70,
+        actor.motion.navigation.queue_for_path_frame, 70,
         "C++ approach retries wait two seconds"
     );
     assert!(throttled.snapshot_pending_host_paths().is_empty());
@@ -134,14 +134,14 @@ fn tighten_path_throttle_survives_save() {
         .restore_from_snapshot(&delayed_save, &mut delayed_restore)
         .unwrap();
     let actor = delayed_restore.host_object(throttled_id).unwrap();
-    assert!(actor.navigation.is_approach_path);
-    assert_eq!(actor.navigation.queue_for_path_frame, 70);
+    assert!(actor.motion.navigation.is_approach_path);
+    assert_eq!(actor.motion.navigation.queue_for_path_frame, 70);
     for world in [&mut throttled, &mut delayed_restore] {
         world.set_current_frame(70);
         world.update_with_dt(1.0 / 30.0);
         let actor = world.host_object(throttled_id).unwrap();
-        assert!(!actor.navigation.waiting_for_path);
-        assert!(actor.navigation.is_approach_path);
+        assert!(!actor.motion.navigation.waiting_for_path);
+        assert!(actor.motion.navigation.is_approach_path);
         assert!(!actor.movement.path.is_empty());
     }
     assert_eq!(
@@ -166,16 +166,16 @@ fn aircraft_tighten_queues_approach_and_retries_on_quick_path() {
         .create_object_for_player("RetryWalker", MOVEMENT_OWNER, start)
         .unwrap();
     let aircraft = flying.host_object_mut(flying_id).unwrap();
-    aircraft.object_type = generals_main::game_logic::ObjectType::Aircraft;
-    aircraft.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_AIR;
+    aircraft.identity.object_type = generals_main::game_logic::ObjectType::Aircraft;
+    aircraft.motion.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_AIR;
     assert!(flying.unit_command_tighten_to(flying_id, Vec3::new(100.0, 0.0, 150.0)));
     let aircraft = flying.host_object(flying_id).unwrap();
-    assert!(aircraft.navigation.waiting_for_path && aircraft.navigation.is_approach_path);
+    assert!(aircraft.motion.navigation.waiting_for_path && aircraft.motion.navigation.is_approach_path);
     assert_eq!(flying.snapshot_pending_host_paths().len(), 1);
     flying.update_with_dt(1.0 / 30.0);
     let aircraft = flying.host_object(flying_id).unwrap();
-    assert!(!aircraft.navigation.waiting_for_path);
-    assert!(!aircraft.navigation.is_approach_path);
+    assert!(!aircraft.motion.navigation.waiting_for_path);
+    assert!(!aircraft.motion.navigation.is_approach_path);
     assert!(!aircraft.movement.path.is_empty());
 
     // The aircraft's ordinary request uses the immediate quick-path route.
@@ -183,7 +183,7 @@ fn aircraft_tighten_queues_approach_and_retries_on_quick_path() {
     flying
         .host_object_mut(flying_id)
         .unwrap()
-        .blocking.is_blocked_and_stuck = true;
+        .motion.blocking.is_blocked_and_stuck = true;
     flying.update_with_dt(1.0 / 30.0);
     assert_eq!(
         flying.host_object(flying_id).unwrap().ai_state(),
@@ -192,7 +192,7 @@ fn aircraft_tighten_queues_approach_and_retries_on_quick_path() {
     flying
         .host_object_mut(flying_id)
         .unwrap()
-        .blocking.is_blocked_and_stuck = true;
+        .motion.blocking.is_blocked_and_stuck = true;
     flying.update_with_dt(1.0 / 30.0);
     assert_ne!(
         flying.host_object(flying_id).unwrap().ai_state(),
@@ -222,10 +222,10 @@ fn disabled_tighten_retains_its_request_kind_across_save() {
     disabled
         .host_object_mut(disabled_id)
         .unwrap()
-        .blocking.ignored_obstacle_id = Some(ignored_obstacle);
+        .motion.blocking.ignored_obstacle_id = Some(ignored_obstacle);
     assert!(disabled.unit_command_tighten_to(disabled_id, Vec3::new(100.0, 0.0, 150.0)));
     let actor = disabled.host_object(disabled_id).unwrap();
-    assert!(actor.navigation.pending_move.is_some() && actor.navigation.is_approach_path);
+    assert!(actor.motion.navigation.pending_move.is_some() && actor.motion.navigation.is_approach_path);
     let disabled_save = builder.create_world_snapshot(&disabled).unwrap();
     let mut disabled_restore = world(&map);
     builder
@@ -238,9 +238,9 @@ fn disabled_tighten_retains_its_request_kind_across_save() {
             .set_status_disabled_emp(false);
         world.update_with_dt(1.0 / 30.0);
         let actor = world.host_object(disabled_id).unwrap();
-        assert!(actor.navigation.is_approach_path);
-        assert_eq!(actor.blocking.ignored_obstacle_id, Some(ignored_obstacle));
-        assert!(!actor.navigation.waiting_for_path && !actor.movement.path.is_empty());
+        assert!(actor.motion.navigation.is_approach_path);
+        assert_eq!(actor.motion.blocking.ignored_obstacle_id, Some(ignored_obstacle));
+        assert!(!actor.motion.navigation.waiting_for_path && !actor.movement.path.is_empty());
     }
     assert_eq!(
         disabled.host_object(disabled_id).unwrap().movement.path,
@@ -269,7 +269,7 @@ fn ordinary_move_replaces_pending_tighten_state() {
     interrupted
         .host_object_mut(interrupted_id)
         .unwrap()
-        .locomotor.ultra_accurate = true;
+        .motion.locomotor.ultra_accurate = true;
     assert!(interrupted.unit_command_move_to(interrupted_id, Vec3::new(150.0, 0.0, 100.0)));
     let adjustment_after_order = interrupted
         .host_object(interrupted_id)
@@ -308,22 +308,22 @@ fn tighten_blocked_retry_and_lock_are_owned_and_survive_restore() {
     assert_eq!(stuck_id, peer_id);
     assert!(stuck.unit_command_tighten_to(stuck_id, Vec3::new(100.0, 0.0, 300.0)));
     stuck.update_with_dt(1.0 / 30.0);
-    assert!(!stuck.host_object(stuck_id).unwrap().navigation.waiting_for_path);
-    assert!(stuck.host_object(stuck_id).unwrap().navigation.is_approach_path);
+    assert!(!stuck.host_object(stuck_id).unwrap().motion.navigation.waiting_for_path);
+    assert!(stuck.host_object(stuck_id).unwrap().motion.navigation.is_approach_path);
     stuck.set_current_frame(100);
-    stuck.host_object_mut(stuck_id).unwrap().blocking.num_frames_blocked = 61;
+    stuck.host_object_mut(stuck_id).unwrap().motion.blocking.num_frames_blocked = 61;
     stuck.update_with_dt(1.0 / 30.0);
     assert!(
-        stuck.host_object(stuck_id).unwrap().navigation.is_approach_path,
+        stuck.host_object(stuck_id).unwrap().motion.navigation.is_approach_path,
         "blocked frames without isBlockedAndStuck do not consume the retry"
     );
     stuck
         .host_object_mut(stuck_id)
         .unwrap()
-        .blocking.is_blocked_and_stuck = true;
+        .motion.blocking.is_blocked_and_stuck = true;
     stuck.update_with_dt(1.0 / 30.0);
     assert!(
-        !stuck.host_object(stuck_id).unwrap().navigation.is_approach_path,
+        !stuck.host_object(stuck_id).unwrap().motion.navigation.is_approach_path,
         "the first stuck retry uses requestPath, not requestApproachPath"
     );
     let saved = builder.create_world_snapshot(&stuck).unwrap();
@@ -364,16 +364,16 @@ fn tighten_blocked_retry_and_lock_are_owned_and_survive_restore() {
         );
     }
     for _ in 0..35 {
-        if !locked.host_object(stuck_id).unwrap().navigation.waiting_for_path {
+        if !locked.host_object(stuck_id).unwrap().motion.navigation.waiting_for_path {
             break;
         }
         locked.update_with_dt(1.0 / 30.0);
     }
-    assert!(!locked.host_object(stuck_id).unwrap().navigation.waiting_for_path);
+    assert!(!locked.host_object(stuck_id).unwrap().motion.navigation.waiting_for_path);
     locked
         .host_object_mut(stuck_id)
         .unwrap()
-        .blocking.is_blocked_and_stuck = true;
+        .motion.blocking.is_blocked_and_stuck = true;
     locked.update_with_dt(1.0 / 30.0);
     assert_eq!(
         locked.host_object(stuck_id).unwrap().ai_state(),
@@ -407,8 +407,8 @@ fn tighten_blocked_retry_and_lock_are_owned_and_survive_restore() {
         .unwrap();
     for receiver in [&mut stuck, &mut stuck_restored] {
         let actor = receiver.host_object_mut(stuck_id).unwrap();
-        actor.navigation.waiting_for_path = false;
-        actor.blocking.is_blocked_and_stuck = true;
+        actor.motion.navigation.waiting_for_path = false;
+        actor.motion.blocking.is_blocked_and_stuck = true;
         receiver.update_with_dt(1.0 / 30.0);
         assert_ne!(
             receiver.host_object(stuck_id).unwrap().ai_state(),

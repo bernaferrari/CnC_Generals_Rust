@@ -61,7 +61,7 @@ mod tests {
         let mut world = GameLogic::new();
         let name = "TransportSnapshotOwner";
         world
-            .templates
+            .definitions.templates
             .insert(name.into(), ThingTemplate::new(name));
         let id = world
             .create_object(name, Team::USA, glam::Vec3::ZERO)

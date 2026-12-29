@@ -20,7 +20,7 @@ fn get_next_mood_target_finds_nearby_enemy() {
         "MoodAI",
         false,
     ));
-    logic.frame = 100;
+    logic.timing.frame = 100;
     let mut at = ThingTemplate::new("MoodT1");
     // C++ AI.cpp:780-790: adjusted vision requires an authored AI interface.
     at.set_authored_ai_update_interface(Some(true));
@@ -37,7 +37,7 @@ fn get_next_mood_target_finds_nearby_enemy() {
         o.orders.auto_acquire_idle_bits =
             game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
         o.orders.ai_attitude = 0; // Normal
-        o.vision.vision_range = 200.0;
+        o.sensors.vision.vision_range = 200.0;
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {
@@ -98,7 +98,7 @@ fn get_next_mood_target_sleep_returns_none() {
         o.set_ai_attitude_i8(-2);
         o.orders.auto_acquire_idle_bits =
             game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
-        o.vision.vision_range = 200.0;
+        o.sensors.vision.vision_range = 200.0;
         crate::fixture_content::arm_with_stats(
             &mut o,
             crate::game_logic::Weapon {
@@ -143,7 +143,7 @@ fn get_next_mood_target_passive_uses_last_damage_source() {
         "MoodAI",
         false,
     ));
-    logic.frame = 50;
+    logic.timing.frame = 50;
     let mut at = ThingTemplate::new("MoodP");
     // C++ AI.cpp:780-790: adjusted vision requires an authored AI interface.
     at.set_authored_ai_update_interface(Some(true));
@@ -156,8 +156,8 @@ fn get_next_mood_target_passive_uses_last_damage_source() {
         o.owner_player_id = Some(1);
         o.set_position(Vec3::ZERO);
         o.orders.ai_attitude = -1; // Passive
-        o.damage.last_damage_source = Some(enemy);
-        o.vision.vision_range = 200.0;
+        o.condition.damage.last_damage_source = Some(enemy);
+        o.sensors.vision.vision_range = 200.0;
         // C++ AIUpdate.cpp:4484-4490 — calledDuringIdle requires AAS_Idle
         // (module default 0, AIUpdate.cpp:64); passive mood still passes
         // through this gate before the last-damage-source branch.
@@ -206,7 +206,7 @@ fn try_mood_auto_acquire_enters_attack() {
         "MoodAI",
         false,
     ));
-    logic.frame = 10;
+    logic.timing.frame = 10;
     let mut at = ThingTemplate::new("MoodAc");
     // C++ AI.cpp:780-790: adjusted vision requires an authored AI interface.
     at.set_authored_ai_update_interface(Some(true));
@@ -224,7 +224,7 @@ fn try_mood_auto_acquire_enters_attack() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         o.orders.ai_attitude = 2; // Aggressive
-        o.vision.vision_range = 200.0;
+        o.sensors.vision.vision_range = 200.0;
         o.orders.next_mood_check_time = 0;
         // C++ AIIdleState::update → getNextMoodTarget(TRUE, TRUE) is gated on
         // AAS_Idle (AIUpdate.cpp:4484-4490; module default 0, AIUpdate.cpp:64).
@@ -240,7 +240,7 @@ fn try_mood_auto_acquire_enters_attack() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
         o
     });
     let mut vt = ThingTemplate::new("MoodAcE");
@@ -255,7 +255,7 @@ fn try_mood_auto_acquire_enters_attack() {
     assert!(logic.adjusted_vision_range_for_mood(aid) > 0.0);
     let got = logic.try_mood_auto_acquire(aid);
     assert_eq!(got, Some(vid));
-    assert_eq!(logic.objects[&aid].target, Some(vid));
+    assert_eq!(logic.objects[&aid].targeting.target, Some(vid));
     assert!(logic.objects[&aid].status.attacking);
 }
 
@@ -285,21 +285,21 @@ fn transfer_attack_retargets_attackers() {
     logic.objects.insert(to, mk(2402, Team::GLA));
     logic.objects.insert(atk, {
         let mut o = mk(2403, Team::USA);
-        o.target = Some(from);
+        o.targeting.target = Some(from);
         o.set_ai_state(
             AIState::Attacking,
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        o.turret_ai.turret_enabled = true;
-        o.turret_ai.turret_target_id = Some(from);
-        o.turret_ai.turret_substate = TurretSubState::Aim;
+        o.turrets.turret_ai.turret_enabled = true;
+        o.turrets.turret_ai.turret_target_id = Some(from);
+        o.turrets.turret_ai.turret_substate = TurretSubState::Aim;
         o
     });
     let n = logic.transfer_attack(from, to);
     assert!(n >= 1);
-    assert_eq!(logic.objects[&atk].target, Some(to));
-    assert_eq!(logic.objects[&atk].turret_ai.turret_target_id, Some(to));
+    assert_eq!(logic.objects[&atk].targeting.target, Some(to));
+    assert_eq!(logic.objects[&atk].turrets.turret_ai.turret_target_id, Some(to));
 }
 
 #[test]

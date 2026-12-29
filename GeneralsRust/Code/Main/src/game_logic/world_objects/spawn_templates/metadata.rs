@@ -125,17 +125,17 @@ impl GameLogic {
         }
         if has_kind("immune_to_capture") {
             template.add_kind_of(KindOf::ImmuneToCapture);
-            template.immune_to_capture = true;
+            template.capture.immune_to_capture = true;
         }
         if has_kind("landmark_bridge") {
             template.add_kind_of(KindOf::LandmarkBridge);
             template.add_kind_of(KindOf::Bridge);
         }
         if has_kind("reveal_to_all") {
-            template.reveal_to_all = true;
+            template.vision.reveal_to_all = true;
         }
         if has_kind("always_visible") {
-            template.always_visible = true;
+            template.vision.always_visible = true;
         }
         // C++ KINDOF_CAN_BE_REPULSED: civilians that flee repulsors.
         if has_kind("can_be_repulsed") {
@@ -204,7 +204,7 @@ impl GameLogic {
         template: &mut ThingTemplate,
         definition: &ObjectDefinition,
     ) {
-        template.stealth_upgrades = definition
+        template.stealth.stealth_upgrades = definition
             .behavior_modules
             .iter()
             .filter(|module| module.class_name.eq_ignore_ascii_case("StealthUpgrade"))
@@ -325,16 +325,16 @@ impl GameLogic {
             .iter()
             .rev()
             .find(|module| module.class_name.eq_ignore_ascii_case("StealthUpdate"));
-        template.stealth_update = module.map(crate::game_logic::object::stealth_update_from_module);
+        template.stealth.stealth_update = module.map(crate::game_logic::object::stealth_update_from_module);
         let name = |key| {
             module
                 .and_then(|module| module.attribute(key))
                 .and_then(parsing::trimmed_non_none)
         };
-        template.stealth_disguise_fx = name("DisguiseFX");
-        template.stealth_disguise_reveal_fx = name("DisguiseRevealFX");
-        template.stealth_enemy_detection_eva = name("EnemyDetectionEvaEvent");
-        template.stealth_own_detection_eva = name("OwnDetectionEvaEvent");
+        template.stealth.stealth_disguise_fx = name("DisguiseFX");
+        template.stealth.stealth_disguise_reveal_fx = name("DisguiseRevealFX");
+        template.stealth.stealth_enemy_detection_eva = name("EnemyDetectionEvaEvent");
+        template.stealth.stealth_own_detection_eva = name("OwnDetectionEvaEvent");
     }
 
     /// The receiving ThingTemplate already resolved ordered copied-module policy.
@@ -356,18 +356,18 @@ impl GameLogic {
                 .as_any()
                 .downcast_ref::<game_engine::common::thing::stealth_update_data::StealthUpdateModuleData>()
                 .ok_or_else(|| format!("Invalid receiving StealthUpdate data on '{name}'"))?;
-            template.stealth_update = Some(data.tuning);
+            template.stealth.stealth_update = Some(data.tuning);
             let (gain, reveal, enemy, own) = data.authored_presentation_names();
-            template.stealth_disguise_fx = gain.map(str::to_owned);
-            template.stealth_disguise_reveal_fx = reveal.map(str::to_owned);
-            template.stealth_enemy_detection_eva = enemy.map(str::to_owned);
-            template.stealth_own_detection_eva = own.map(str::to_owned);
+            template.stealth.stealth_disguise_fx = gain.map(str::to_owned);
+            template.stealth.stealth_disguise_reveal_fx = reveal.map(str::to_owned);
+            template.stealth.stealth_enemy_detection_eva = enemy.map(str::to_owned);
+            template.stealth.stealth_own_detection_eva = own.map(str::to_owned);
         } else {
-            template.stealth_update = None;
-            template.stealth_disguise_fx = None;
-            template.stealth_disguise_reveal_fx = None;
-            template.stealth_enemy_detection_eva = None;
-            template.stealth_own_detection_eva = None;
+            template.stealth.stealth_update = None;
+            template.stealth.stealth_disguise_fx = None;
+            template.stealth.stealth_disguise_reveal_fx = None;
+            template.stealth.stealth_enemy_detection_eva = None;
+            template.stealth.stealth_own_detection_eva = None;
         }
         Ok(())
     }
@@ -414,90 +414,90 @@ impl GameLogic {
             return;
         };
         if let Some(mass) = module.attribute("Mass").and_then(parse_positive_f_suffix) {
-            template.physics_mass = mass;
+            template.physics.physics_mass = mass;
         }
         if let Some(res) = module
             .attribute("ShockResistance")
             .and_then(parse_positive_f_suffix)
         {
-            template.shock_resistance = res;
+            template.physics.shock_resistance = res;
         }
         // C++ PhysicsUpdate.cpp:149-151: INI::parsePositiveNonZeroReal each.
         if let Some(v) = module
             .attribute("ShockMaxYaw")
             .and_then(parse_positive_f_suffix)
         {
-            template.shock_max_yaw = v;
+            template.physics.shock_max_yaw = v;
         }
         if let Some(v) = module
             .attribute("ShockMaxPitch")
             .and_then(parse_positive_f_suffix)
         {
-            template.shock_max_pitch = v;
+            template.physics.shock_max_pitch = v;
         }
         if let Some(v) = module
             .attribute("ShockMaxRoll")
             .and_then(parse_positive_f_suffix)
         {
-            template.shock_max_roll = v;
+            template.physics.shock_max_roll = v;
         }
         if let Some(factor) = module
             .attribute("PitchRollYawFactor")
             .and_then(parse_real_f_suffix)
         {
-            template.pitch_roll_yaw_factor = factor;
+            template.physics.pitch_roll_yaw_factor = factor;
         }
         if let Some(f) = module.attribute("ForwardFriction").and_then(parse_friction) {
-            template.forward_friction = f;
+            template.physics.forward_friction = f;
         }
         if let Some(f) = module.attribute("LateralFriction").and_then(parse_friction) {
-            template.lateral_friction = f;
+            template.physics.lateral_friction = f;
         }
         if let Some(f) = module.attribute("ZFriction").and_then(parse_friction) {
-            template.z_friction = f;
+            template.physics.z_friction = f;
         }
         if let Some(f) = module
             .attribute("AerodynamicFriction")
             .and_then(parse_friction)
         {
-            template.aerodynamic_friction = f;
+            template.physics.aerodynamic_friction = f;
         }
         if let Some(off) = module
             .attribute("CenterOfMassOffset")
             .and_then(parse_real_f_suffix)
         {
-            template.center_of_mass_offset = off;
+            template.physics.center_of_mass_offset = off;
         }
         if let Some(v) = module
             .attribute("AllowBouncing")
             .and_then(parse_stripped_bool)
         {
-            template.allow_bouncing = v;
+            template.physics.allow_bouncing = v;
         }
         if let Some(v) = module
             .attribute("AllowCollideForce")
             .and_then(parse_stripped_bool)
         {
-            template.allow_collide_force = v;
+            template.physics.allow_collide_force = v;
         }
         if let Some(v) = module
             .attribute("KillWhenRestingOnGround")
             .and_then(parse_stripped_bool)
         {
-            template.kill_when_resting_on_ground = v;
+            template.physics.kill_when_resting_on_ground = v;
         }
         // Retain authored height so the receiving factory applies its own parsed gravity.
         let height = module
             .attribute("MinFallHeightForDamage")
             .and_then(parse_real_f_suffix)
             .unwrap_or(40.0);
-        template.min_fall_height_for_damage = Some(height);
-        template.min_fall_speed_for_damage = Object::fall_speed_per_tick_from_height(height);
+        template.physics.min_fall_height_for_damage = Some(height);
+        template.physics.min_fall_speed_for_damage = Object::fall_speed_per_tick_from_height(height);
         if let Some(f) = module
             .attribute("FallHeightDamageFactor")
             .and_then(parse_real_f_suffix)
         {
-            template.fall_height_damage_factor = f;
+            template.physics.fall_height_damage_factor = f;
         }
     }
 
@@ -509,7 +509,7 @@ impl GameLogic {
     ) {
         use parsing::{parse_real_f_suffix, parse_stripped_bool};
 
-        let mut geom = template.geometry_info;
+        let mut geom = template.geometry.geometry_info;
         if let Some(raw) = Self::object_definition_attr(definition, "geometry") {
             if let Some(ty) = crate::game_logic::HostGeometryType::from_ini(&raw) {
                 geom.geom_type = ty;
@@ -544,24 +544,24 @@ impl GameLogic {
             geom.is_small = v;
             geom.authored = true;
         }
-        template.geometry_info = geom;
+        template.geometry.geometry_info = geom;
         if let Some(v) = Self::object_definition_attr(definition, "structurerubbleheight")
             .as_deref()
             .and_then(parsing::parse_trimmed::<u8>)
         {
-            template.structure_rubble_height = v;
+            template.destruction.structure_rubble_height = v;
         }
         if let Some(v) = Self::object_definition_attr(definition, "fencewidth")
             .as_deref()
             .and_then(parse_real_f_suffix)
         {
-            template.fence_width = v;
+            template.geometry.fence_width = v;
         }
         if let Some(v) = Self::object_definition_attr(definition, "fencexoffset")
             .as_deref()
             .and_then(parse_real_f_suffix)
         {
-            template.fence_x_offset = v;
+            template.geometry.fence_x_offset = v;
         }
     }
 
@@ -576,7 +576,7 @@ impl GameLogic {
             .iter()
             .find(|set| set.is_unconditional())
         {
-            template.primary_auto_choose_none = set.auto_choose_primary_none();
+            template.weapons.primary_auto_choose_none = set.auto_choose_primary_none();
             template.apply_weapon_set_definition(set);
         }
         template.apply_retail_button_only_auto_choose();

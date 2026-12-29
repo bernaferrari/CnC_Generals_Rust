@@ -80,17 +80,17 @@ impl CameraGateRequest {
 fn logic_camera(logic: &crate::game_logic::GameLogic) -> Result<Value, String> {
     // This existing value is a detached observation, never a mutable camera.
     let camera = crate::presentation_frame::camera::continuation::SessionCameraState::capture(
-        &logic.session_view.camera,
+        &logic.view.session_view.camera,
     );
     Ok(
         json!({"camera":serde_json::to_value(camera).map_err(|error|error.to_string())?,
-        "target":logic.session_view.target.to_array().map(f32::to_bits),
-        "impulse":{"intensity":logic.session_view.impulse.intensity.to_bits(),
-            "cosine":logic.session_view.impulse.cosine.to_bits(),
-            "sine":logic.session_view.impulse.sine.to_bits(),
-            "offset":logic.session_view.impulse.offset.to_array().map(f32::to_bits)},
-        "view_matrix":logic.session_view.camera.view_matrix.to_cols_array().map(f32::to_bits),
-        "projection_matrix":logic.session_view.camera.projection_matrix.to_cols_array().map(f32::to_bits)}),
+        "target":logic.view.session_view.target.to_array().map(f32::to_bits),
+        "impulse":{"intensity":logic.view.session_view.impulse.intensity.to_bits(),
+            "cosine":logic.view.session_view.impulse.cosine.to_bits(),
+            "sine":logic.view.session_view.impulse.sine.to_bits(),
+            "offset":logic.view.session_view.impulse.offset.to_array().map(f32::to_bits)},
+        "view_matrix":logic.view.session_view.camera.view_matrix.to_cols_array().map(f32::to_bits),
+        "projection_matrix":logic.view.session_view.camera.projection_matrix.to_cols_array().map(f32::to_bits)}),
     )
 }
 fn retained_view(value: &Value) -> Value {
@@ -107,13 +107,13 @@ fn require(condition: bool, reason: &str) -> Result<(), String> {
 impl CnCGameEngine {
     fn camera_gate_stage_peer(&mut self, slot: &str) -> Result<StagedRestoreWorld, String> {
         let mode = self.game_logic.game_mode();
-        let catalog = self.game_logic.templates.clone();
+        let catalog = self.game_logic.definitions.templates.clone();
         Self::stage_saved_world_for_restore(
-            &mut self.save_file_manager,
+            &mut self.saves.save_file_manager,
             slot,
             mode,
             crate::save_load::CampaignMapContext::default()
-                .with_base_victory_rules(Arc::clone(&self.map_victory_rules)),
+                .with_base_victory_rules(Arc::clone(&self.transition.map_victory_rules)),
             RestoreBaseline {
                 templates: &catalog,
                 ..RestoreBaseline::from_world(&self.game_logic)
@@ -122,14 +122,14 @@ impl CnCGameEngine {
         )
         .map_err(|failure| {
             if let Some(world) = failure.retained_logic {
-                self.save_file_manager.retain_rejected_logical_world(world);
+                self.saves.save_file_manager.retain_rejected_logical_world(world);
             }
             failure.reason
         })
     }
     fn camera_gate_seed_hag(&mut self) -> Result<Value, String> {
         require(
-            !self.look_at_modes.look_at_host_is_scrolling(),
+            !self.camera.look_at_modes.look_at_host_is_scrolling(),
             "gate requires stationary receiving LookAt mode",
         )?;
         require(
@@ -140,7 +140,7 @@ impl CnCGameEngine {
             self.game_logic.camera_follow_object_id().is_none()
                 && self
                     .game_logic
-                    .session_view
+                    .view.session_view
                     .camera
                     .camera_slave_mode
                     .is_none(),
@@ -163,9 +163,9 @@ impl CnCGameEngine {
             });
             result?;
             let terrain = self
-                .native_camera_terrain_height_around(self.game_logic.session_view.target)
+                .native_camera_terrain_height_around(self.game_logic.view.session_view.target)
                 .ok_or("real receiving terrain unavailable for active HAG")?;
-            let camera = &self.game_logic.session_view.camera;
+            let camera = &self.game_logic.view.session_view.camera;
             let desired = camera
                 .native_camera
                 .default_zoom(terrain, camera.native_camera.desired());
@@ -174,7 +174,7 @@ impl CnCGameEngine {
             if adjustment.is_finite() && adjustment.abs() >= 0.0001 {
                 let seeded = logic_camera(&self.game_logic)?;
                 require(
-                    !self.game_logic.session_view.scripted.motion.active
+                    !self.game_logic.view.session_view.scripted.motion.active
                         && seeded["camera"]["camera_yaw_target"].is_null()
                         && seeded["camera"]["camera_pitch_target"].is_null()
                         && seeded["camera"]["camera_zoom_target"].is_null(),
@@ -190,23 +190,23 @@ impl CnCGameEngine {
     fn camera_gate_offer(&mut self, frame: u32, multiplier: i32) -> Result<Value, String> {
         // Actual source input owners, not a handwritten DisplayAdmission.
         self.game_logic.set_current_frame(u64::from(frame));
-        self.game_client.set_frame(frame);
+        self.control.game_client.set_frame(frame);
         self.game_logic.apply_visual_speed_multiplier(
             &crate::game_logic::mission_scripts::VisualSpeedMultiplierRequest { multiplier },
         );
         self.host_finalize_presentation_after_logic()?;
-        let before_intake = self.game_logic.session_view.impulse.intensity.to_bits();
+        let before_intake = self.game_logic.view.session_view.impulse.intensity.to_bits();
         self.apply_pending_script_camera_requests();
         require(
-            self.game_logic.session_view.impulse.intensity.to_bits() == before_intake,
+            self.game_logic.view.session_view.impulse.intensity.to_bits() == before_intake,
             "canonical shake was replayed by actual frozen-request intake",
         )?;
         let before = logic_camera(&self.game_logic)?;
-        let prior_intensity = self.game_logic.session_view.impulse.intensity;
+        let prior_intensity = self.game_logic.view.session_view.impulse.intensity;
         let terrain = self
-            .native_camera_terrain_height_around(self.game_logic.session_view.target)
+            .native_camera_terrain_height_around(self.game_logic.view.session_view.target)
             .ok_or("actual receiving terrain unavailable before Display")?;
-        let camera = &self.game_logic.session_view.camera;
+        let camera = &self.game_logic.view.session_view.camera;
         let prior_zoom = camera.camera_zoom;
         let desired_zoom = camera
             .native_camera
@@ -220,7 +220,7 @@ impl CnCGameEngine {
 
         self.complete_native_display_step()?;
         let after = logic_camera(&self.game_logic)?;
-        let display = serde_json::to_value(self.native_display.capture_continuation(frame)?)
+        let display = serde_json::to_value(self.application.native_display.capture_continuation(frame)?)
             .map_err(|error| error.to_string())?;
         let decision = &display["completed"];
         require(
@@ -235,7 +235,7 @@ impl CnCGameEngine {
             .ok_or("missing actual fast_camera_only")?;
         if full {
             require(
-                self.game_logic.session_view.camera.camera_zoom.to_bits()
+                self.game_logic.view.session_view.camera.camera_zoom.to_bits()
                     == expected_zoom.to_bits(),
                 "full Display did not apply source HAG easing at the receiving terrain/goal",
             )?;
@@ -245,7 +245,7 @@ impl CnCGameEngine {
                 0.
             };
             require(
-                self.game_logic.session_view.impulse.intensity.to_bits() == expected.to_bits(),
+                self.game_logic.view.session_view.impulse.intensity.to_bits() == expected.to_bits(),
                 "full display did not apply exactly one source impulse spring step",
             )?;
         } else {
@@ -256,7 +256,7 @@ impl CnCGameEngine {
         }
         Ok(
             json!({"frame":frame,"multiplier":multiplier,"display":display,"owner":after,
-            "full":full,"fast":fast,"hag_evolved":prior_zoom.to_bits()!=self.game_logic.session_view.camera.camera_zoom.to_bits()}),
+            "full":full,"fast":fast,"hag_evolved":prior_zoom.to_bits()!=self.game_logic.view.session_view.camera.camera_zoom.to_bits()}),
         )
     }
     fn camera_gate_trace(&mut self, base: u32) -> Result<Vec<Value>, String> {
@@ -342,36 +342,36 @@ impl CnCGameEngine {
             .update_local_script_engine_with_owner(&interpreter)
             .map_err(|error| error.to_string())?;
         require(
-            self.game_logic.session_view.scripted.motion.active,
+            self.game_logic.view.session_view.scripted.motion.active,
             "authored MoveCameraTo did not install receiving origin motion",
         )?;
-        let frame = self.game_logic.frame.wrapping_add(1);
+        let frame = self.game_logic.timing.frame.wrapping_add(1);
         self.game_logic.set_current_frame(u64::from(frame));
-        self.game_client.set_frame(frame);
+        self.control.game_client.set_frame(frame);
         self.game_logic.apply_visual_speed_multiplier(
             &crate::game_logic::mission_scripts::VisualSpeedMultiplierRequest { multiplier: 1 },
         );
         self.host_finalize_presentation_after_logic()?;
         self.apply_pending_script_camera_requests();
         self.complete_native_display_step()?;
-        let display = serde_json::to_value(self.native_display.capture_continuation(frame)?)
+        let display = serde_json::to_value(self.application.native_display.capture_continuation(frame)?)
             .map_err(|error| error.to_string())?;
         require(
             display["completed"]["update_views"] == true,
             "origin regression requires an actual full native Display",
         )?;
-        let target = self.game_logic.session_view.target;
+        let target = self.game_logic.view.session_view.target;
         require(
             target.x == 0. && target.z == 0.,
             "actual full Display replaced authored near-origin camera with base focus",
         )?;
         require(
-            !self.game_logic.session_view.scripted.motion.active,
+            !self.game_logic.view.session_view.scripted.motion.active,
             "actual full Display did not finish zero-duration authored movement",
         )?;
         let slot = "camera_owner_scripted_origin";
         require(
-            !self.save_file_manager.get_save_path(slot).exists(),
+            !self.saves.save_file_manager.get_save_path(slot).exists(),
             "origin continuation archive must be fresh",
         )?;
         let info = self.build_save_info(
@@ -381,7 +381,7 @@ impl CnCGameEngine {
             SaveFileType::Normal,
         );
         self.host_save_game_authority(slot, &info)?;
-        let saved = file_observation(&self.save_file_manager.get_save_path(slot))?;
+        let saved = file_observation(&self.saves.save_file_manager.get_save_path(slot))?;
         let owner = logic_camera(&self.game_logic)?;
         self.host_load_game_authority(slot)
             .map_err(HostLoadFailure::into_message)?;
@@ -394,7 +394,7 @@ impl CnCGameEngine {
             resumed["full"] == true,
             "origin continuation requires an actual resumed full Display",
         )?;
-        let target = self.game_logic.session_view.target;
+        let target = self.game_logic.view.session_view.target;
         require(
             target.x == 0. && target.z == 0.,
             "actual full Display replaced restored near-origin camera with base focus",
@@ -407,11 +407,11 @@ impl CnCGameEngine {
         &mut self,
     ) -> Result<PathBuf, String> {
         require(
-            self.runtime_host_active,
+            self.host.active,
             "camera gate requires explicit RuntimeHostBridge opt-in",
         )?;
         require(
-            self.current_state == GameState::InGame && !self.native_view_is_paused(),
+            self.transition.current_state == GameState::InGame && !self.native_view_is_paused(),
             "camera gate requires an actual unpaused loaded match",
         )?;
         require(
@@ -450,17 +450,17 @@ impl CnCGameEngine {
         std::fs::create_dir(&directory).map_err(|e| format!("fresh runtime directory: {e}"))?;
         let mut temporary = SaveFileManager::with_save_directory(directory.join("Save"));
         temporary.init().map_err(|error| error.to_string())?;
-        let mut previous_manager = std::mem::replace(&mut self.save_file_manager, temporary);
+        let mut previous_manager = std::mem::replace(&mut self.saves.save_file_manager, temporary);
         // Keep completed evidence even when a later archive/restore phase fails.
         // These are observations from the existing trace, never a second run.
         let mut partial_evidence = json!({});
         let mut phase = "seed_hag";
-        let previous_fast_forward = self.replay_fast_forward;
-        let previous_foreign_tivo = game_engine::common::global_data::read().tivo_fast_mode;
+        let previous_fast_forward = self.replay.fast_forward;
+        let previous_foreign_tivo = game_engine::common::global_data::read().media.tivo_fast_mode;
         // Deliberately disagree with standalone Core. This gate is non-replay:
         // it proves full/fast/rejected HAG admission, not TiVO's replay GPU gate.
-        self.replay_fast_forward = true;
-        game_engine::common::global_data::write().tivo_fast_mode = false;
+        self.replay.fast_forward = true;
+        game_engine::common::global_data::write().media.tivo_fast_mode = false;
         let result = (|| -> Result<Value, String> {
             let metadata = self.receiving_replay_menu_inputs().metadata;
             require(
@@ -476,7 +476,7 @@ impl CnCGameEngine {
             });
             partial_evidence["replay_metadata_admission"] = metadata_evidence.clone();
             let slot = "camera_owner_new";
-            let save_path = self.save_file_manager.get_save_path(slot);
+            let save_path = self.saves.save_file_manager.get_save_path(slot);
             require(!save_path.exists(), "acceptance archive must not preexist")?;
             let mut terrain_owner = request
                 .terrain_owner
@@ -493,12 +493,12 @@ impl CnCGameEngine {
                 .transpose()?;
             let hag_seed = self.camera_gate_seed_hag()?;
             partial_evidence["hag_seed"] = hag_seed.clone();
-            let frame = self.game_logic.frame;
+            let frame = self.game_logic.timing.frame;
             // Same canonical source algorithm as the synchronous ScriptAction;
             // dispatcher same-walk ordering is separately covered by CPU tests.
             self.enqueue_script_screen_shake(4);
             require(
-                self.game_logic.session_view.impulse.intensity > 0.01,
+                self.game_logic.view.session_view.impulse.intensity > 0.01,
                 "authored receiving rules did not create an active impulse",
             )?;
             self.game_logic.apply_visual_speed_multiplier(
@@ -528,8 +528,8 @@ impl CnCGameEngine {
                 "trace":reference.clone(),
                 "saved_owner":saved_owner.clone(),
                 "map":file_observation(&map)?,
-                "engine_replay_fast_forward":self.replay_fast_forward,
-                "foreign_core_tivo_fast_mode":game_engine::common::global_data::read().tivo_fast_mode,
+                "engine_replay_fast_forward":self.replay.fast_forward,
+                "foreign_core_tivo_fast_mode":game_engine::common::global_data::read().media.tivo_fast_mode,
                 "in_replay_game":self.presentation_or_boot_in_replay_game(),
                 "limitations":["Non-replay match: opposite TiVO flags do not exercise replay-specific GPU gating", "No archive restore, peer isolation, live-playthrough or120Hz success follows from this partial observation"]
             });
@@ -553,7 +553,7 @@ impl CnCGameEngine {
                 .any(|id| peer.logic.objects.contains_key(id));
             require(shared, "real staged peer lacks shared saved Object IDs")?;
             peer.logic.admit_script_screen_shake(1);
-            peer.logic.session_view.advance_impulse();
+            peer.logic.view.session_view.advance_impulse();
             require(
                 peer.logic.combat_particles().can_clear(),
                 "staged peer reset lacks its required particle owner",
@@ -602,17 +602,17 @@ impl CnCGameEngine {
                 "scripted_origin_finalizer":scripted_origin,"terrain_owner":terrain_evidence,
                 "replay_metadata_admission":metadata_evidence,
                 "saved_archive":saved_file,"saved_owner":saved_owner,"hag_seed":hag_seed,"map":file_observation(&map)?,
-                "effective_rules":{"settings":self.game_logic.session_view.camera.settings,
-                    "clip":self.game_logic.session_view.camera.clip_policy,"shake":self.game_logic.session_view.camera.shake_policy},
+                "effective_rules":{"settings":self.game_logic.view.session_view.camera.settings,
+                    "clip":self.game_logic.view.session_view.camera.clip_policy,"shake":self.game_logic.view.session_view.camera.shake_policy},
                 "actual_executable":file_observation(&std::env::current_exe().map_err(|error|error.to_string())?)?,
-                "window":format!("{:?}",self.window.id()),"window_size":[self.window.inner_size().width,self.window.inner_size().height]}),
+                "window":format!("{:?}",self.application.window.id()),"window_size":[self.application.window.inner_size().width,self.application.window.inner_size().height]}),
             )
         })();
-        self.save_file_manager
+        self.saves.save_file_manager
             .transfer_rejected_logical_worlds_to(&mut previous_manager);
-        self.save_file_manager = previous_manager;
-        self.replay_fast_forward = previous_fast_forward;
-        game_engine::common::global_data::write().tivo_fast_mode = previous_foreign_tivo;
+        self.saves.save_file_manager = previous_manager;
+        self.replay.fast_forward = previous_fast_forward;
+        game_engine::common::global_data::write().media.tivo_fast_mode = previous_foreign_tivo;
         let report = match &result {
             Ok(evidence) => {
                 json!({"status":"pass","scope":"real Engine/window; bounded source-frame/multiplier injection; staged peer is world isolation, not second Engine","evidence":evidence,

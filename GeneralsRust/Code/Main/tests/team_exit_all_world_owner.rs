@@ -68,12 +68,12 @@ fn world(
     assert!(world.unit_command_order_enter(passenger, carrier));
     for _ in 0..120 {
         world.update_with_dt(1.0 / 30.0);
-        if world.host_object(passenger).unwrap().contained_by == Some(carrier) {
+        if world.host_object(passenger).unwrap().transit.contained_by == Some(carrier) {
             break;
         }
     }
     assert_eq!(
-        world.host_object(passenger).unwrap().contained_by,
+        world.host_object(passenger).unwrap().transit.contained_by,
         Some(carrier),
         "passenger enters through the public receiving-world command/update path"
     );
@@ -122,8 +122,8 @@ fn live_team_exit_all_only_changes_the_receiving_world_with_colliding_ids() {
         (first_carrier, first_passenger),
         (second_carrier, second_passenger)
     );
-    assert_eq!(first.host_object(first_carrier).unwrap().navigation.formation_id, 73);
-    assert_eq!(second.host_object(second_carrier).unwrap().navigation.formation_id, 73);
+    assert_eq!(first.host_object(first_carrier).unwrap().motion.navigation.formation_id, 73);
+    assert_eq!(second.host_object(second_carrier).unwrap().motion.navigation.formation_id, 73);
     assert_eq!(
         first.host_object(first_carrier).unwrap().contained_units(),
         vec![first_passenger]
@@ -158,9 +158,9 @@ fn live_team_exit_all_only_changes_the_receiving_world_with_colliding_ids() {
     );
     assert_eq!(second.ai_group_id_of(second_carrier), None);
     assert_eq!(second.ai_group_id_of(second_passenger), None);
-    assert_eq!(first.host_object(first_carrier).unwrap().navigation.formation_id, 73);
+    assert_eq!(first.host_object(first_carrier).unwrap().motion.navigation.formation_id, 73);
     assert_eq!(
-        first.host_object(first_carrier).unwrap().navigation.formation_offset,
+        first.host_object(first_carrier).unwrap().motion.navigation.formation_offset,
         glam::Vec2::new(9.0, -4.0)
     );
     assert_eq!(
@@ -168,16 +168,16 @@ fn live_team_exit_all_only_changes_the_receiving_world_with_colliding_ids() {
         vec![first_passenger]
     );
     assert_eq!(
-        first.host_object(first_passenger).unwrap().contained_by,
+        first.host_object(first_passenger).unwrap().transit.contained_by,
         Some(first_carrier)
     );
     assert_eq!(
         first.host_object(first_passenger).unwrap().ai_state(),
         generals_main::game_logic::AIState::Exiting
     );
-    assert_eq!(second.host_object(second_carrier).unwrap().navigation.formation_id, 73);
+    assert_eq!(second.host_object(second_carrier).unwrap().motion.navigation.formation_id, 73);
     assert_eq!(
-        second.host_object(second_carrier).unwrap().navigation.formation_offset,
+        second.host_object(second_carrier).unwrap().motion.navigation.formation_offset,
         glam::Vec2::new(9.0, -4.0)
     );
     assert_eq!(
@@ -188,7 +188,7 @@ fn live_team_exit_all_only_changes_the_receiving_world_with_colliding_ids() {
         vec![second_passenger]
     );
     assert_eq!(
-        second.host_object(second_passenger).unwrap().contained_by,
+        second.host_object(second_passenger).unwrap().transit.contained_by,
         Some(second_carrier)
     );
     assert_ne!(
@@ -285,7 +285,7 @@ fn garrison_world() -> (
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     world
-        .templates
+        .definitions.templates
         .insert(infantry_template.name.clone(), infantry_template);
     let mut bunker_template = ThingTemplate::new("GarrisonScriptBunker");
     bunker_template
@@ -293,7 +293,7 @@ fn garrison_world() -> (
         .add_kind_of(KindOf::Selectable)
         .set_health(800.0);
     world
-        .templates
+        .definitions.templates
         .insert(bunker_template.name.clone(), bunker_template);
     let infantry = world
         .create_object_for_player(
@@ -307,10 +307,10 @@ fn garrison_world() -> (
         .unwrap();
     {
         let object = world.host_object_mut(bunker).unwrap();
-        object.name = "NamedGarrisonBunker".into();
+        object.identity.name = "NamedGarrisonBunker".into();
         let mut building = BuildingData::new(BuildingType::Bunker);
         building.max_garrison = 3;
-        object.building_data = Some(Box::new(building));
+        object.work.building_data = Some(Box::new(building));
     }
     (world, infantry, bunker)
 }
@@ -347,7 +347,7 @@ fn live_player_garrison_all_is_synchronous_and_isolated_for_colliding_ids() {
         .update_local_script_engine_with_owner(&player_garrison_all_script("Owner"))
         .unwrap();
     assert_eq!(
-        first.host_object(first_infantry).unwrap().target,
+        first.host_object(first_infantry).unwrap().targeting.target,
         Some(first_bunker)
     );
     assert_eq!(
@@ -358,7 +358,7 @@ fn live_player_garrison_all_is_synchronous_and_isolated_for_colliding_ids() {
         second
             .host_object(second_infantry)
             .unwrap()
-            .target
+            .targeting.target
             .is_none()
     );
 
@@ -366,7 +366,7 @@ fn live_player_garrison_all_is_synchronous_and_isolated_for_colliding_ids() {
         .update_local_script_engine_with_owner(&player_garrison_all_script("Owner"))
         .unwrap();
     assert_eq!(
-        second.host_object(second_infantry).unwrap().target,
+        second.host_object(second_infantry).unwrap().targeting.target,
         Some(second_bunker)
     );
     assert_eq!(
@@ -374,7 +374,7 @@ fn live_player_garrison_all_is_synchronous_and_isolated_for_colliding_ids() {
         generals_main::game_logic::AIState::Entering
     );
     assert_eq!(
-        first.host_object(first_infantry).unwrap().target,
+        first.host_object(first_infantry).unwrap().targeting.target,
         Some(first_bunker)
     );
 }

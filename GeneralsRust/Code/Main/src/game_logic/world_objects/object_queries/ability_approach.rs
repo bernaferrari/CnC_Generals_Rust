@@ -13,7 +13,7 @@ impl Object {
                         rule.damage_type == generals_sim::damage::DamageType::KillPilot
                     })
             })
-            .filter_map(|slot| self.weapon_slot(slot).map(|weapon| weapon.range))
+            .filter_map(|slot| self.armament.slot(slot).map(|weapon| weapon.range))
             .filter(|range| range.is_finite() && *range > 0.0)
             .max_by(f32::total_cmp)
     }
@@ -52,7 +52,7 @@ impl GameLogic {
                 target.is_kind_of(KindOf::Structure)
                     && !target.status.under_construction
                     && hero::is_cash_hack_target(
-                        &target.template_name,
+                        &target.identity.template_name,
                         target.is_kind_of(KindOf::SupplyCenter),
                         target.is_kind_of(KindOf::FSSupplyCenter),
                         target.is_kind_of(KindOf::FSBlackMarket),

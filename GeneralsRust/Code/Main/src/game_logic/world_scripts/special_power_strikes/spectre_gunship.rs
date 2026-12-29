@@ -8,11 +8,11 @@ impl GameLogic {
     /// bound / produced gunship and treat missing or `!is_alive` as shot down.
     fn spectre_orbit_source_gunship_is_dead(&self, source: ObjectId) -> bool {
         if let Some(obj) = self.objects.get(&source) {
-            if obj.powers.spectre_gunship_update.is_some() {
+            if obj.abilities.powers.spectre_gunship_update.is_some() {
                 return !obj.is_alive();
             }
             if let Some(gid) = obj
-                .powers.spectre_gunship_deployment
+                .abilities.powers.spectre_gunship_deployment
                 .as_ref()
                 .and_then(|d| d.gunship_id)
             {
@@ -21,7 +21,7 @@ impl GameLogic {
         }
         let mut saw_gunship = false;
         for obj in self.objects.registered_values() {
-            if obj.producer_id == Some(source) && obj.powers.spectre_gunship_update.is_some() {
+            if obj.work.producer_id == Some(source) && obj.abilities.powers.spectre_gunship_update.is_some() {
                 saw_gunship = true;
                 if obj.is_alive() {
                     return false;
@@ -34,11 +34,11 @@ impl GameLogic {
     /// Live gunship world position for leftover `is_fair_distance_from_ship`.
     fn spectre_orbit_gunship_position(&self, source: ObjectId) -> Option<Vec3> {
         if let Some(obj) = self.objects.get(&source) {
-            if obj.powers.spectre_gunship_update.is_some() {
+            if obj.abilities.powers.spectre_gunship_update.is_some() {
                 return Some(obj.get_position());
             }
             if let Some(gid) = obj
-                .powers.spectre_gunship_deployment
+                .abilities.powers.spectre_gunship_deployment
                 .as_ref()
                 .and_then(|d| d.gunship_id)
             {
@@ -50,8 +50,8 @@ impl GameLogic {
             }
         }
         self.objects.registered_values().find_map(|obj| {
-            (obj.producer_id == Some(source)
-                && obj.powers.spectre_gunship_update.is_some()
+            (obj.work.producer_id == Some(source)
+                && obj.abilities.powers.spectre_gunship_update.is_some()
                 && obj.is_alive())
             .then(|| obj.get_position())
         })
@@ -62,11 +62,11 @@ impl GameLogic {
     /// C++ plays HowitzerFire / FireFX on the firing ship's object id.
     fn spectre_orbit_bound_gunship_id(&self, source: ObjectId) -> Option<ObjectId> {
         if let Some(obj) = self.objects.get(&source) {
-            if obj.powers.spectre_gunship_update.is_some() {
+            if obj.abilities.powers.spectre_gunship_update.is_some() {
                 return Some(source);
             }
             if let Some(gid) = obj
-                .powers.spectre_gunship_deployment
+                .abilities.powers.spectre_gunship_deployment
                 .as_ref()
                 .and_then(|d| d.gunship_id)
             {
@@ -79,8 +79,8 @@ impl GameLogic {
         self.objects
             .registered_values()
             .find(|obj| {
-                obj.producer_id == Some(source)
-                    && obj.powers.spectre_gunship_update.is_some()
+                obj.work.producer_id == Some(source)
+                    && obj.abilities.powers.spectre_gunship_update.is_some()
                     && obj.is_alive()
             })
             .map(|obj| obj.id)
@@ -101,12 +101,12 @@ impl GameLogic {
         let (src_owner, src_inst) = self
             .objects
             .get(&source_id)
-            .map(|o| (o.owner_player_id, o.team_instance_name.clone()))
+            .map(|o| (o.owner_player_id, o.identity.team_instance_name.clone()))
             .unwrap_or((None, String::new()));
         let (tgt_owner, tgt_inst) = self
             .objects
             .get(&target_id)
-            .map(|o| (o.owner_player_id, o.team_instance_name.clone()))
+            .map(|o| (o.owner_player_id, o.identity.team_instance_name.clone()))
             .unwrap_or((None, String::new()));
         self.spectre_orbit_owners_are_enemies(
             src_owner,
@@ -130,7 +130,7 @@ impl GameLogic {
         if src_owner.is_some() && tgt_owner.is_some() {
             return Self::object_relationship_from_owners(
                 &self.team_factory,
-                &self.players,
+                &self.roster.players,
                 src_owner,
                 src_inst,
                 tgt_owner,
@@ -142,7 +142,7 @@ impl GameLogic {
 
     /// Source copied player identity, independent of faction and HashMap iteration.
     fn spectre_orbit_disguised_player_id(&self, target_id: ObjectId) -> Option<u32> {
-        self.objects.get(&target_id)?.disguise.shown_player_id
+        self.objects.get(&target_id)?.sensors.disguise.shown_player_id
     }
 
     /// Leftover `SpectreGunshipUpdate::is_disguised_as_enemy`.
@@ -160,13 +160,13 @@ impl GameLogic {
         if !target.is_kind_of(KindOf::Disguiser) || !target.status.disguised {
             return false;
         }
-        let Some(disguise_team) = target.disguise.shown_team else {
+        let Some(disguise_team) = target.sensors.disguise.shown_team else {
             return false;
         };
         let (src_owner, src_inst) = self
             .objects
             .get(&source_id)
-            .map(|o| (o.owner_player_id, o.team_instance_name.clone()))
+            .map(|o| (o.owner_player_id, o.identity.team_instance_name.clone()))
             .unwrap_or((None, String::new()));
         crate::game_logic::special_power_strikes::spectre_orbit_is_disguised_as_enemy(
             true,
@@ -185,13 +185,13 @@ impl GameLogic {
     /// C++ `PartitionFilterFreeOfFog`: `getShroudedStatus == OBJECTSHROUD_CLEAR`.
     /// No FOW / no grid / no PartitionData → CLEAR (Object.cpp:1786-1788).
     fn spectre_orbit_fog_clear(&self, viewer_player_id: Option<u32>, target_id: ObjectId) -> bool {
-        if !self.match_rules.skirmish_rules.fog_of_war {
+        if !self.rules.match_rules.skirmish_rules.fog_of_war {
             return true;
         }
         let Some(pid) = viewer_player_id else {
             return true;
         };
-        let shroud_manager = std::sync::Arc::clone(self.world_services.shroud());
+        let shroud_manager = std::sync::Arc::clone(self.services.world_services.shroud());
         let Ok(mgr) = shroud_manager.lock() else {
             return true;
         };
@@ -282,7 +282,7 @@ impl GameLogic {
     /// Snapshot for `plan_due_orbit_ticks`: drop stealth / fog / neutral / air.
     fn spectre_orbit_filtered_positions(&self) -> Vec<(ObjectId, Vec3, Team, bool)> {
         let sources: Vec<(ObjectId, Team, Option<u32>)> = self
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .orbit_fields()
             .iter()
             .map(|f| {
@@ -348,14 +348,14 @@ impl GameLogic {
             spectre_voice_rapid_fire_crossings,
         };
         self.apply_pending_special_power_overrides();
-        if self.special_power_strikes.orbit_fields().is_empty() {
+        if self.special_ops.special_power_strikes.orbit_fields().is_empty() {
             return Ok(());
         }
         // C++ cease fire on isEffectivelyDead / cleanUp when the gunship is gone.
         // Do this before planning ticks so a dead gunship never lands another volley.
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let dead_sources: Vec<ObjectId> = self
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .orbit_fields()
             .iter()
             .map(|f| f.source_object)
@@ -363,7 +363,7 @@ impl GameLogic {
             .collect();
         if !dead_sources.is_empty() {
             crate::game_logic::host_spectre_gunship_update::expire_orbit_fields_on_gunship_dead(
-                self.special_power_strikes.orbit_fields_mut(),
+                self.special_ops.special_power_strikes.orbit_fields_mut(),
                 frame,
                 |src| dead_sources.contains(&src),
             );
@@ -373,7 +373,7 @@ impl GameLogic {
         // acquire always has getObject(); None here would fail-close gattling
         // on every caster-only orbit field.
         let gunship_pos: Vec<(u32, Option<Vec3>)> = self
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .orbit_fields()
             .iter()
             .map(|f| (f.id, self.spectre_orbit_gunship_position(f.source_object)))
@@ -381,7 +381,7 @@ impl GameLogic {
         for (id, pos) in gunship_pos {
             if let Some(pos) = pos {
                 if let Some(field) = self
-                    .special_power_strikes
+                    .special_ops.special_power_strikes
                     .orbit_fields_mut()
                     .iter_mut()
                     .find(|f| f.id == id)
@@ -390,18 +390,18 @@ impl GameLogic {
                 }
             }
         }
-        self.special_power_strikes
-            .advance_orbit_shoot_at(self.frame);
+        self.special_ops.special_power_strikes
+            .advance_orbit_shoot_at(self.timing.frame);
 
         let object_positions = self.spectre_orbit_filtered_positions();
         let blast_positions = self.spectre_orbit_blast_positions();
 
-        let plans = self.special_power_strikes.plan_due_orbit_ticks(
-            self.frame,
+        let plans = self.special_ops.special_power_strikes.plan_due_orbit_ticks(
+            self.timing.frame,
             &object_positions,
             &blast_positions,
         );
-        let frame = self.frame;
+        let frame = self.timing.frame;
 
         for plan in plans {
             let mut total_damage = 0.0_f32;
@@ -411,7 +411,7 @@ impl GameLogic {
 
             for hit in &plan.hits {
                 // A shell hurts when it lands, not when it is fired.
-                if self.motion_rules.enhanced() && hit.stream == HostSpectreOrbitDamageStream::Howitzer { continue; }
+                if self.rules.motion_rules.enhanced() && hit.stream == HostSpectreOrbitDamageStream::Howitzer { continue; }
                 // Gattling acquire keeps the full C++ filter chain at apply
                 // time; the howitzer blast damages everything it planned —
                 // friendlies / neutrals / stealthed / fogged included
@@ -475,7 +475,7 @@ impl GameLogic {
             // both track it. Applied before this tick's advance_orbit_strafe.
             if let Some(acquired) = plan.wide_acquire_position {
                 if let Some(field) = self
-                    .special_power_strikes
+                    .special_ops.special_power_strikes
                     .orbit_fields_mut()
                     .iter_mut()
                     .find(|f| f.id == plan.field_id)
@@ -485,13 +485,13 @@ impl GameLogic {
             }
 
             let prev_rapid_cues = self
-                .special_power_strikes
+                .special_ops.special_power_strikes
                 .orbit_fields()
                 .iter()
                 .find(|f| f.id == plan.field_id)
                 .map(|f| f.rapid_fire_voice_cues)
                 .unwrap_or(0);
-            self.special_power_strikes.record_orbit_tick_complete(
+            self.special_ops.special_power_strikes.record_orbit_tick_complete(
                 plan.field_id,
                 total_damage,
                 applications,
@@ -502,7 +502,7 @@ impl GameLogic {
             // getPerUnitSound("VoiceRapidFire") per FAST entry, on the firing
             // unit (object + position) — same dispatch the gattling lanes do.
             let rapid_crossings = self
-                .special_power_strikes
+                .special_ops.special_power_strikes
                 .orbit_fields()
                 .iter()
                 .find(|f| f.id == plan.field_id)
@@ -521,11 +521,11 @@ impl GameLogic {
                 );
             }
         }
-        self.special_power_strikes.advance_orbit_strafe(frame);
+        self.special_ops.special_power_strikes.advance_orbit_strafe(frame);
         #[cfg(feature = "game_client")]
         self.spawn_spectre_gattling_strafe_smoke(effects);
 
-        self.special_power_strikes.prune_expired_orbit(frame);
+        self.special_ops.special_power_strikes.prune_expired_orbit(frame);
         Ok(())
     }
 
@@ -543,9 +543,9 @@ impl GameLogic {
         };
         use crate::game_logic::special_power_strikes::SPECTRE_GATTLING_STRAFE_FX;
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let shots: Vec<(ObjectId, Vec3)> = self
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .orbit_fields()
             .iter()
             .filter(|field| !field.is_expired(frame) && spectre_orbit_gattling_is_firing(field))
@@ -554,7 +554,7 @@ impl GameLogic {
 
         for (source, aim) in shots {
             let shroud = self.local_player_id().and_then(|pid| {
-                std::sync::Arc::clone(self.world_services.shroud())
+                std::sync::Arc::clone(self.services.world_services.shroud())
                     .lock()
                     .ok()
                     .and_then(|mgr| mgr.get_host_object_shroud_status(pid, source.0))
@@ -562,8 +562,8 @@ impl GameLogic {
             if !spectre_gunship_visible_for_strafe_fx(shroud) {
                 continue;
             }
-            let terrain = self.world_services.terrain();
-            let random = &mut self.session_view.client_random;
+            let terrain = self.services.world_services.terrain();
+            let random = &mut self.view.session_view.client_random;
             let impact = spectre_gattling_strafe_smoke_impact(
                 aim,
                 |x, z| {
@@ -572,14 +572,14 @@ impl GameLogic {
                 },
                 |lo, hi| random.next_real(lo, hi),
             );
-            if self.motion_rules.enhanced()
+            if self.rules.motion_rules.enhanced()
                 && let Some(ship) = self.spectre_orbit_bound_gunship_id(source).and_then(|id| self.objects.get(&id))
             {
                 let (from, side) = (ship.get_position() - Vec3::Y * 4., ship.owner_player_id);
                 self.rain_rounds(side, from, impact, 2.6);
                 continue;
             }
-            let _ = self.combat_particles.spawn_named(
+            let _ = self.weapons.combat_particles.spawn_named(
                 CombatParticleKind::WeaponImpact,
                 SPECTRE_GATTLING_STRAFE_FX,
                 impact,
@@ -612,19 +612,19 @@ impl GameLogic {
         use crate::game_logic::{KindOf, ThingTemplate};
 
         let pending = self
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .take_howitzer_shell_spawns_this_frame();
         if pending.is_empty() {
             return;
         }
-        if !self.templates.contains_key(SPECTRE_HOWITZER_SHELL_OBJECT) {
+        if !self.definitions.templates.contains_key(SPECTRE_HOWITZER_SHELL_OBJECT) {
             let mut t = ThingTemplate::new(SPECTRE_HOWITZER_SHELL_OBJECT);
             t.add_kind_of(KindOf::Projectile)
                 .set_health(SPECTRE_HOWITZER_SHELL_MAX_HEALTH)
                 .set_cost(0, 0);
             // Retail WeaponObjects.ini Scale = 0.6 on the shell drawable.
             t.asset_scale = SPECTRE_HOWITZER_SHELL_SCALE;
-            self.templates
+            self.definitions.templates
                 .insert(SPECTRE_HOWITZER_SHELL_OBJECT.to_string(), t);
         }
         // C++ DumbProjectileBehavior DEFAULT_MAX_LIFESPAN (10 s → 300f): the
@@ -632,9 +632,9 @@ impl GameLogic {
         // (DumbProjectileBehavior.cpp:39-44, 561-565). HeightDie InitialDelay
         // (30f) only arms the pad-safe ground kill.
         let expires = self
-            .frame
+            .timing.frame
             .saturating_add(SPECTRE_HOWITZER_SHELL_MAX_LIFESPAN_FRAMES);
-        let frame = self.frame;
+        let frame = self.timing.frame;
         for (source, team, pos) in pending {
             let gunship_id = self
                 .spectre_orbit_bound_gunship_id(source)
@@ -650,7 +650,7 @@ impl GameLogic {
             self.queue_resolved_per_unit_sound(gunship_id, "HowitzerFire", true, true, None, 150);
             // C++ Weapon.cpp:897-941 — FireFX WeaponFX_GenericTankGunNoTracer
             // plays at the gunship on every shot.
-            let _ = self.combat_particles.spawn_named(
+            let _ = self.weapons.combat_particles.spawn_named(
                 CombatParticleKind::WeaponMuzzleFlash,
                 SPECTRE_HOWITZER_FIRE_FX,
                 gunship_pos,
@@ -659,12 +659,12 @@ impl GameLogic {
                 None,
                 effects,
             );
-            if self.motion_rules.enhanced() {
+            if self.rules.motion_rules.enhanced() {
                 // Rounds are drawn at 1000 units a second. The shell keeps their pace.
                 let side = self.objects.get(&gunship_id).and_then(|o| o.owner_player_id);
                 self.rain_rounds(side, gunship_pos - Vec3::Y * 5., pos, 4.6);
                 let ticks = (gunship_pos.distance(pos) * 0.03).ceil() as u32;
-                self.gunnery.falling.push((frame + ticks, source, pos));
+                self.weapons.gunnery.falling.push((frame + ticks, source, pos));
                 continue;
             }
             if let Some(oid) = self.create_object_with_script_effects(
@@ -675,10 +675,10 @@ impl GameLogic {
                 effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&oid) {
-                    o.payload.spectre_howitzer_shell = true;
+                    o.effects.payload.spectre_howitzer_shell = true;
                     o.note_producer(source);
-                    o.payload.spectre_howitzer_shell_expires_frame = Some(expires);
-                    o.health.maximum = SPECTRE_HOWITZER_SHELL_MAX_HEALTH;
+                    o.effects.payload.spectre_howitzer_shell_expires_frame = Some(expires);
+                    o.active_body_ledger.health.maximum = SPECTRE_HOWITZER_SHELL_MAX_HEALTH;
                     Self::write_object_health_authority_aware(
                         o,
                         SPECTRE_HOWITZER_SHELL_MAX_HEALTH,
@@ -687,7 +687,7 @@ impl GameLogic {
                     // Fall residual toward ground.
                     o.set_velocity_per_tick(Vec3::new(0.0, -14.0, 0.0));
                 }
-                self.special_power_strikes
+                self.special_ops.special_power_strikes
                     .record_howitzer_shell_object_spawn();
             }
         }
@@ -701,9 +701,9 @@ impl GameLogic {
         use crate::game_logic::special_power_strikes::{
             SPECTRE_HOWITZER_DETONATION_FX, SPECTRE_HOWITZER_RADIUS, SPECTRE_ORBIT_DAMAGE_PER_TICK,
         };
-        let now = self.frame;
+        let now = self.timing.frame;
         let mut landed = Vec::new();
-        self.gunnery.falling.retain(|&(tick, source, at)| { if tick <= now { landed.push((source, at)); } tick > now });
+        self.weapons.gunnery.falling.retain(|&(tick, source, at)| { if tick <= now { landed.push((source, at)); } tick > now });
         for (source, at) in landed {
             let _ = self.dispatch_fx_list_at_host_position_with_effects(SPECTRE_HOWITZER_DETONATION_FX, at, effects);
             let team = self.objects.get(&source).map(|o| o.team);
@@ -738,16 +738,16 @@ impl GameLogic {
             SPECTRE_HOWITZER_DETONATION_FX, SPECTRE_HOWITZER_HEIGHT_DIE_INITIAL_DELAY_FRAMES,
             SPECTRE_HOWITZER_HEIGHT_DIE_TARGET_HEIGHT, SPECTRE_HOWITZER_SHELL_MAX_LIFESPAN_FRAMES,
         };
-        let frame = self.frame;
+        let frame = self.timing.frame;
         // (id, detonation position) for shells that naturally end this frame.
         let due: Vec<ObjectId> = self
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if !o.payload.spectre_howitzer_shell {
+                if !o.effects.payload.spectre_howitzer_shell {
                     return None;
                 }
-                let Some(exp) = o.payload.spectre_howitzer_shell_expires_frame else {
+                let Some(exp) = o.effects.payload.spectre_howitzer_shell_expires_frame else {
                     return None;
                 };
                 // C++ DumbProjectileBehavior::update (:561-565): lifetime end
@@ -786,7 +786,7 @@ impl GameLogic {
                 );
                 // C++ Weapon.cpp:897-941 handleProjectileDetonation — the FX
                 // also registers in the host particle registry (visual parity).
-                let _ = self.combat_particles.spawn_named(
+                let _ = self.weapons.combat_particles.spawn_named(
                     crate::game_logic::combat_particles::CombatParticleKind::DeathExplosion,
                     SPECTRE_HOWITZER_DETONATION_FX,
                     pos,
@@ -799,11 +799,11 @@ impl GameLogic {
             if let Some(o) = self.objects.get_mut(&id) {
                 o.status.death_type = crate::game_logic::host_usa_pilot::HostDeathType::Detonated;
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.payload.spectre_howitzer_shell = false;
+                o.effects.payload.spectre_howitzer_shell = false;
             }
             self.mark_object_for_destruction_with_effects(id, None, effects)?;
         }

@@ -64,9 +64,9 @@ fn hacker_cash_tick_awards_xp_and_veterancy_in_the_receiving_world() {
         assert_eq!(tick.steps_run, 1);
     }
     let receiving_hacker = receiver.host_object(receiver_id).expect("receiver hacker");
-    assert_eq!(receiving_hacker.experience.current, 10.0);
-    assert_eq!(receiving_hacker.experience.level, VeterancyLevel::Veteran);
-    assert_eq!(receiving_hacker.health.maximum, 130.0);
+    assert_eq!(receiving_hacker.veterancy.experience.current, 10.0);
+    assert_eq!(receiving_hacker.veterancy.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(receiving_hacker.active_body_ledger.health.maximum, 130.0);
     assert!(receiving_hacker.has_object_status_bit("BOOBY_TRAPPED"));
     assert_eq!(
         receiver.get_player(PLAYER).unwrap().resources.supplies,
@@ -74,8 +74,8 @@ fn hacker_cash_tick_awards_xp_and_veterancy_in_the_receiving_world() {
         "C++ HackInternetAIUpdate deposits its authored cash before XP"
     );
     let untouched_peer = peer.host_object(peer_id).expect("peer hacker");
-    assert_eq!(untouched_peer.experience.current, 0.0);
-    assert_eq!(untouched_peer.health.maximum, 100.0);
+    assert_eq!(untouched_peer.veterancy.experience.current, 0.0);
+    assert_eq!(untouched_peer.active_body_ledger.health.maximum, 100.0);
     assert!(!untouched_peer.has_object_status_bit("BOOBY_TRAPPED"));
     assert_eq!(
         peer.get_player(PLAYER).unwrap().resources.supplies,
@@ -87,9 +87,9 @@ fn hacker_cash_tick_awards_xp_and_veterancy_in_the_receiving_world() {
         assert_eq!(tick.steps_run, 1);
     }
     let peer_hacker = peer.host_object(peer_id).expect("peer hacker");
-    assert_eq!(peer_hacker.experience.current, 10.0);
-    assert_eq!(peer_hacker.experience.level, VeterancyLevel::Veteran);
-    assert_eq!(peer_hacker.health.maximum, 180.0);
+    assert_eq!(peer_hacker.veterancy.experience.current, 10.0);
+    assert_eq!(peer_hacker.veterancy.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(peer_hacker.active_body_ledger.health.maximum, 180.0);
     assert!(peer_hacker.has_object_status_bit("CAN_STEALTH"));
     assert_eq!(
         peer.get_player(PLAYER).unwrap().resources.supplies,

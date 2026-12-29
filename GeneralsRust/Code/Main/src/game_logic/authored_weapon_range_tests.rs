@@ -97,10 +97,10 @@ fn admit(name: &str) -> (GameLogic, crate::game_logic::ObjectId) {
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Attackable);
     assert!(
-        template.primary_weapon.is_none(),
+        template.weapons.primary_weapon.is_none(),
         "normal admission must resolve the actual named rules"
     );
-    logic.templates.insert(template.name.clone(), template);
+    logic.definitions.templates.insert(template.name.clone(), template);
     let id = logic
         .create_object("AuthoredRangeShooter", Team::USA, Vec3::ZERO)
         .expect("actual GameLogic roster admission");
@@ -108,7 +108,7 @@ fn admit(name: &str) -> (GameLogic, crate::game_logic::ObjectId) {
         logic.objects[&id]
             .thing()
             .template
-            .primary_weapon_name
+            .weapons.primary_weapon_name
             .as_deref(),
         Some(name)
     );
@@ -127,12 +127,12 @@ fn authored_short_range_survives_one_runtime_deduction() {
     assert_eq!(expected, 2.5, "unchanged native C++ yardstick");
     let (logic, id) = admit("AuthoredRangeShort");
     let object = &logic.objects[&id];
-    assert_eq!(object.weapon_slot(0).unwrap().damage, 11.0);
+    assert_eq!(object.armament.slot(0).unwrap().damage, 11.0);
     assert_eq!(
         object
             .thing()
             .template
-            .geometry_info
+            .geometry.geometry_info
             .bounding_circle_radius(),
         1.0
     );
@@ -144,7 +144,7 @@ fn authored_short_range_survives_one_runtime_deduction() {
     );
     assert!(object.is_within_attack_range_at_distance(0, expected));
     assert!(!object.is_within_attack_range_at_distance(0, expected + 0.01));
-    assert_eq!(object.weapon_slot(0).unwrap().range, 5.0);
+    assert_eq!(object.armament.slot(0).unwrap().range, 5.0);
 }
 
 #[test]
@@ -164,7 +164,7 @@ fn authored_minimum_range_is_rationalized_once_at_runtime() {
     );
     let (logic, id) = admit("AuthoredRangeMinimum");
     let object = &logic.objects[&id];
-    assert_eq!(object.weapon_slot(0).unwrap().damage, 12.0);
+    assert_eq!(object.armament.slot(0).unwrap().damage, 12.0);
     assert!(
         !object.is_within_attack_range_at_distance(0, minimum - 0.01),
         "the native minimum boundary cannot be deducted a second time"
@@ -174,8 +174,8 @@ fn authored_minimum_range_is_rationalized_once_at_runtime() {
     assert!(!object.is_within_attack_range_at_distance(0, maximum + 0.01));
     assert_eq!(
         (
-            object.weapon_slot(0).unwrap().range,
-            object.weapon_slot(0).unwrap().min_range
+            object.armament.slot(0).unwrap().range,
+            object.armament.slot(0).unwrap().min_range
         ),
         (100.0, 10.0)
     );
@@ -188,9 +188,9 @@ fn authored_range_bonus_precedes_one_runtime_deduction() {
         .objects
         .get_mut(&id)
         .unwrap()
-        .upgrades.weapon_bonus_player_upgrade = true;
+        .armament.upgrades.weapon_bonus_player_upgrade = true;
     let object = &logic.objects[&id];
-    assert_eq!(object.weapon_slot(0).unwrap().damage, 13.0);
+    assert_eq!(object.armament.slot(0).unwrap().damage, 13.0);
     assert_eq!(
         logic.receiving_weapon_bonus_fields_for_slot(object, 0).1,
         2.0,
@@ -215,13 +215,13 @@ fn authored_range_bonus_precedes_one_runtime_deduction() {
     // The runtime range is the weapon's authored range times the receiving world's
     // RANGE bonus, minus one quarter-cell (never (range - cell) * bonus).
     let bonus = logic.receiving_weapon_bonus_fields_for_slot(object, 0).1;
-    let runtime = object.weapon_slot(0).unwrap().range * bonus
+    let runtime = object.armament.slot(0).unwrap().range * bonus
         - crate::game_logic::weapon_bootstrap::PATHFIND_CELL_SIZE * 0.25;
     assert_eq!(
         runtime, expected,
         "the quarter-cell deduction must not be multiplied by RANGE bonus"
     );
-    assert_eq!(object.weapon_slot(0).unwrap().range, 100.0);
+    assert_eq!(object.armament.slot(0).unwrap().range, 100.0);
 }
 
 #[test]
@@ -238,16 +238,16 @@ fn explicit_raw_weapon_admission_keeps_existing_runtime_boundaries() {
     template
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Attackable);
-    logic.templates.insert(template.name.clone(), template);
+    logic.definitions.templates.insert(template.name.clone(), template);
     let id = logic
         .create_object("ExplicitRawRangeShooter", Team::USA, Vec3::ZERO)
         .unwrap();
     let object = &logic.objects[&id];
-    assert_eq!(object.weapon_slot(0).unwrap().damage, 14.0);
+    assert_eq!(object.armament.slot(0).unwrap().damage, 14.0);
     assert_eq!(
         (
-            object.weapon_slot(0).unwrap().range,
-            object.weapon_slot(0).unwrap().min_range
+            object.armament.slot(0).unwrap().range,
+            object.armament.slot(0).unwrap().min_range
         ),
         (100.0, 10.0)
     );
@@ -273,12 +273,12 @@ fn range_bonus_uses_receiving_world_facts_for_same_id_instances() {
             source_id,
             Team::USA,
         );
-        source.weapon = Some(Weapon {
+        source.armament.weapon = Some(Weapon {
             range: 100.0,
             min_range: 0.0,
             ..Weapon::default()
         });
-        source.upgrades.weapon_bonus_player_upgrade = true;
+        source.armament.upgrades.weapon_bonus_player_upgrade = true;
         source.set_position(Vec3::ZERO);
         logic.add_object(source);
         let mut target = Object::new(
@@ -309,13 +309,13 @@ fn range_bonus_uses_receiving_world_facts_for_same_id_instances() {
                 .1,
             source_object.attack_range_for_slot_with_solo_set(
                 0,
-                source_object.weapon_slot(0).unwrap().range,
-                &world.combat_rules.solo_weapon_bonus_set,
+                source_object.armament.slot(0).unwrap().range,
+                &world.rules.combat_rules.solo_weapon_bonus_set,
             ),
             source_object.is_within_attack_range_for_slot_with_solo_set(
                 0,
                 target_object,
-                &world.combat_rules.solo_weapon_bonus_set,
+                &world.rules.combat_rules.solo_weapon_bonus_set,
             ),
         )
     }
@@ -343,8 +343,8 @@ fn range_bonus_uses_receiving_world_facts_for_same_id_instances() {
         let source_object = &world.objects[&source];
         let range = source_object.attack_range_for_slot_with_solo_set(
             0,
-            source_object.weapon_slot(0).unwrap().range,
-            &world.combat_rules.solo_weapon_bonus_set,
+            source_object.armament.slot(0).unwrap().range,
+            &world.rules.combat_rules.solo_weapon_bonus_set,
         );
         let target_pos = world.objects[&target].get_position();
         (
@@ -377,7 +377,7 @@ fn named_weapon_pursuit_keeps_native_minimum_boundary() {
     template
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Attackable);
-    logic.templates.insert(template.name.clone(), template);
+    logic.definitions.templates.insert(template.name.clone(), template);
     let target = logic
         .create_object(
             "AuthoredRangeMovingVictim",

@@ -38,8 +38,8 @@ pub(super) fn apply(
             .collect();
         for id in object_ids {
             if let Some(object) = game_logic.host_object_mut(id) {
-                object.chinook_ai = None;
-                object.passengers.is_combat_chinook_transport = false;
+                object.aircraft.chinook_ai = None;
+                object.transit.passengers.is_combat_chinook_transport = false;
             }
         }
         return Ok(());
@@ -123,7 +123,7 @@ fn capture(game_logic: &GameLogic) -> ChinookAiRecordSnapshot {
         let Some(object) = game_logic.host_object(id) else {
             continue;
         };
-        let Some(ai) = object.chinook_ai.as_ref() else {
+        let Some(ai) = object.aircraft.chinook_ai.as_ref() else {
             continue;
         };
         objects.push(ChinookAiObjectSnapshot {
@@ -141,16 +141,16 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &ChinookAiRecordSnapshot) 
         let Some(object) = game_logic.host_object_mut(ObjectId(entry.object_id)) else {
             continue;
         };
-        if object.chinook_ai.is_none() {
+        if object.aircraft.chinook_ai.is_none() {
             if entry.combat {
                 object.install_combat_chinook_transport(frame);
             } else {
                 object.install_chinook_transport();
             }
         }
-        object.chinook_ai = Some(Box::new(entry.ai.clone()));
+        object.aircraft.chinook_ai = Some(Box::new(entry.ai.clone()));
         if entry.combat {
-            object.passengers.is_combat_chinook_transport = true;
+            object.transit.passengers.is_combat_chinook_transport = true;
         }
     }
 }
@@ -168,7 +168,7 @@ mod tests {
         let mut combat = ThingTemplate::new("AirF_AmericaVehicleChinook");
         crate::game_logic::host_combat_chinook::author_combat_chinook_contain(&mut combat);
         source
-            .templates
+            .definitions.templates
             .insert("AirF_AmericaVehicleChinook".to_string(), combat);
         source.add_player(Player::new(0, Team::USA, "USA", true));
         let bird = source
@@ -182,7 +182,7 @@ mod tests {
             let frame = source.get_current_frame() as u32;
             let obj = source.host_object_mut(bird).expect("chinook");
             obj.install_combat_chinook_transport(frame);
-            let ai = obj.chinook_ai.as_mut().expect("ai");
+            let ai = obj.aircraft.chinook_ai.as_mut().expect("ai");
             ai.flight_status = ChinookFlightStatus::DoingCombatDrop;
             ai.state = ChinookAiState::DoCombatDrop;
             ai.original_pos = [40.0, 80.0, 24.0];
@@ -210,17 +210,17 @@ mod tests {
 
         let mut restored = GameLogic::new();
         restored.add_player(Player::new(0, Team::USA, "USA", true));
-        restored.templates = source.templates.clone();
+        restored.definitions.templates = source.definitions.templates.clone();
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
 
         let loaded = restored.host_object(bird).expect("restored chinook");
         assert!(
-            loaded.chinook_ai.is_some(),
+            loaded.aircraft.chinook_ai.is_some(),
             "chinook_ai must be reinstalled"
         );
-        let ai = loaded.chinook_ai.as_ref().expect("ai");
+        let ai = loaded.aircraft.chinook_ai.as_ref().expect("ai");
         assert_eq!(ai.flight_status, ChinookFlightStatus::DoingCombatDrop);
         assert_eq!(ai.state, ChinookAiState::DoCombatDrop);
         assert_eq!(ai.original_pos, [40.0, 80.0, 24.0]);
@@ -255,32 +255,32 @@ mod derived_ai_idle_native_tests {
         let mut source = GameLogic::new();
         source.add_player(Player::new(1, Team::USA, "Owner", true));
         source
-            .templates
+            .definitions.templates
             .insert("IdleNative".into(), ThingTemplate::new("IdleNative"));
         let id = source
             .create_object_for_player("IdleNative", 1, glam::Vec3::ZERO)
             .expect("object");
         let object = source.host_object_mut(id).unwrap();
         object.install_chinook_transport();
-        object.chinook_ai.as_mut().unwrap().pending_command = Some(ChinookPendingCommand::Idle);
+        object.aircraft.chinook_ai.as_mut().unwrap().pending_command = Some(ChinookPendingCommand::Idle);
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.chinook_ai = capture_record(&source).unwrap();
         let mut restored = GameLogic::new();
         restored.add_player(Player::new(1, Team::USA, "Owner", true));
         restored
-            .templates
+            .definitions.templates
             .insert("IdleNative".into(), ThingTemplate::new("IdleNative"));
         let restored_id = restored
             .create_object_for_player("IdleNative", 1, glam::Vec3::ZERO)
             .expect("object");
         assert_eq!(id, restored_id);
-        restored.host_object_mut(id).unwrap().chinook_ai = None;
+        restored.host_object_mut(id).unwrap().aircraft.chinook_ai = None;
         apply(snapshot.lifecycle_records.chinook_ai.as_ref(), &mut restored).unwrap();
         assert_eq!(
             restored
                 .host_object(id)
                 .unwrap()
-                .chinook_ai
+                .aircraft.chinook_ai
                 .as_ref()
                 .unwrap()
                 .pending_command,

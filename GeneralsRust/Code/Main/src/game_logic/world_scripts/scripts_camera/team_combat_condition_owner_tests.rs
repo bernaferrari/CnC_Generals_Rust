@@ -147,7 +147,7 @@ fn team_discovery_and_status_use_live_ordered_membership() {
             (&mut peer, peer_member, ObjectShroudStatus::Fogged),
         ] {
             world
-                .world_services
+                .services.world_services
                 .shroud()
                 .lock()
                 .unwrap()
@@ -270,9 +270,9 @@ fn team_and_player_combat_conditions_write_side_caches_in_cpp_order() {
         assert!(first.evaluate_owned_script_conditions(first.script_execution_for(&engine), &mut owned, None));
         assert!(!peer.evaluate_owned_script_conditions(peer.script_execution_for(&engine), &mut owned, None));
 
-        let frame = first.frame;
+        let frame = first.timing.frame;
         first
-            .players
+            .roster.players
             .get_mut(&2)
             .unwrap()
             .set_attacked_by_at(1, frame);

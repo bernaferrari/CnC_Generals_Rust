@@ -72,10 +72,10 @@ struct MarchOutcome {
 
 impl MarchOutcome {
     fn finish_move(&mut self, obj: &mut Object, audio: &mut crate::game_logic::SessionAudio) {
-        obj.collision.can_path_through_units = false;
+        obj.motion.collision.can_path_through_units = false;
         obj.set_precise_z_pos(false);
-        obj.blocking.ignored_obstacle_id = None;
-        obj.navigation.queue_for_path_frame = 0;
+        obj.motion.blocking.ignored_obstacle_id = None;
+        obj.motion.navigation.queue_for_path_frame = 0;
         self.enter_idle |= generals_sim::object::move_completion_enters_idle(
             matches!(obj.ai_state(), AIState::Moving | AIState::AttackMoving),
             obj.has_temporary_ai_move(),
@@ -130,7 +130,7 @@ impl GameLogic {
     fn uses_march_controller(&self, id: ObjectId, obj: &Object) -> bool {
         !obj.is_kind_of(KindOf::Immobile)
             && !obj
-                .flights.artillery_barrage_transport
+                .aircraft.flights.artillery_barrage_transport
                 .as_ref()
                 .is_some_and(|flight| flight.uses_wing_physics())
             && !self.authored_paradrop_owns_motion(id, obj)
@@ -156,10 +156,10 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let mut travel_pass = super::motion_sweep::TravelPass::for_movers(object_ids.len());
-        let enhanced = self.motion_rules.enhanced();
+        let enhanced = self.rules.motion_rules.enhanced();
         let tick = MarchTick {
             dt,
-            pose_frame: self.frame,
+            pose_frame: self.timing.frame,
             enhanced,
         };
         self.refresh_movement_routes(object_ids);
@@ -234,11 +234,11 @@ impl GameLogic {
     }
 
     fn finish_blocked_speed(obj: &mut Object, blocked: bool) {
-        if !blocked && obj.blocking.num_frames_blocked > 1 {
-            obj.blocking.num_frames_blocked = 1;
+        if !blocked && obj.motion.blocking.num_frames_blocked > 1 {
+            obj.motion.blocking.num_frames_blocked = 1;
         }
         // A collision caps speed for the current tick only.
-        obj.blocking.cur_max_blocked_speed = 999_999.0;
+        obj.motion.blocking.cur_max_blocked_speed = 999_999.0;
     }
 
     /// Contact callbacks may remove the actor. Observe radar edges before
@@ -255,7 +255,7 @@ impl GameLogic {
             // Sample after travel. The mover may have changed carrier or layer.
             let terrain = self
                 .terrain_height_at(obj.get_position())
-                .unwrap_or(obj.surface.ground_height);
+                .unwrap_or(obj.motion.surface.ground_height);
             let ground = self.physics_ground_y_with_deck(obj, terrain);
             self.stamp_march_contact(id, ground, effects)?;
         }
@@ -304,7 +304,7 @@ impl GameLogic {
         for &id in object_ids {
             let Some((pos, fallback)) = self.objects.get(&id).and_then(|obj| {
                 (!(obj.is_disabled() && !obj.status.disabled_freefall))
-                    .then_some((obj.get_position(), obj.surface.ground_height))
+                    .then_some((obj.get_position(), obj.motion.surface.ground_height))
             }) else {
                 continue;
             };
@@ -350,7 +350,7 @@ impl GameLogic {
             // A takeoff transition may be idle for one callback before replay;
             // generic exit polling must not auto-land it at the old origin.
             if obj
-                .chinook_ai
+                .aircraft.chinook_ai
                 .as_ref()
                 .is_some_and(|ai| ai.pending_command.is_some())
             {
@@ -420,7 +420,7 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Vec<ObjectId>> {
-        self.combat_system.refresh_homing_aims(self.objects.read());
+        self.weapons.combat_system.refresh_homing_aims(self.objects.read());
         // Use the same installed receiving-owner completion as the ordinary
         // projectile step; zero dt preserves this hit-only admission boundary.
         let hits = self.update_owned_projectile_impacts_with_effects(0.0, effects)?;
@@ -434,11 +434,11 @@ pub(super) fn adjusts_destination_now(obj: &crate::game_logic::Object) -> bool {
         return false;
     }
     let landed_chinook = obj
-        .chinook_ai
+        .aircraft.chinook_ai
         .as_ref()
         .is_some_and(|ai| ai.flight_status == generals_sim::chinook::ChinookFlightStatus::Landed);
     !landed_chinook
-        && !(obj.chinook_ai.is_some() && obj.navigation.allow_invalid_position)
+        && !(obj.aircraft.chinook_ai.is_some() && obj.motion.navigation.allow_invalid_position)
         && obj.adjust_destinations()
 }
 
@@ -479,7 +479,7 @@ fn try_fix_invalid_position_3x3(
     surfaces: u32,
     frame: u32,
 ) -> bool {
-    let layer = obj.pathfind_layer;
+    let layer = obj.motion.pathfind_layer;
     obj.fix_invalid_position_with(frame, |check| {
         valid_movement_terrain_at(grid, surfaces, check, layer)
     })
@@ -521,12 +521,12 @@ fn hover_departure(
     frame: u32,
 ) -> Option<HoverDeparture> {
     use generals_sim::chinook::{ChinookAiState, ChinookFlightStatus, ChinookPendingCommand};
-    if obj.locomotor.loco_appearance != LocomotorAppearance::Hover
-        || obj.locomotor.locomotor_goal_type != LocoGoalType::PositionExplicit
+    if obj.motion.locomotor.loco_appearance != LocomotorAppearance::Hover
+        || obj.motion.locomotor.locomotor_goal_type != LocoGoalType::PositionExplicit
     {
         return None;
     }
-    let ai = obj.chinook_ai.as_ref()?;
+    let ai = obj.aircraft.chinook_ai.as_ref()?;
     if ai.flight_status != ChinookFlightStatus::TakingOff || ai.preferred_height <= 0. {
         return None;
     }
@@ -541,15 +541,15 @@ fn hover_departure(
         // zone, without issuing a return order or moving an idle hover.
         None if ai.contained_count == 0
             && ai.pad_search_applied
-            && obj.passengers.frame_exit_not_busy != 0
-            && frame.saturating_sub(obj.passengers.frame_exit_not_busy) < 3 * generals_sim::time::LOGIC_HZ =>
+            && obj.transit.passengers.frame_exit_not_busy != 0
+            && frame.saturating_sub(obj.transit.passengers.frame_exit_not_busy) < 3 * generals_sim::time::LOGIC_HZ =>
         {
             (ai.original_pos, 0.16)
         }
         _ => return None,
     };
     let goal = Vec3::new(x, pos.y, z);
-    let pad = (ceiling - ai.preferred_height).max(obj.surface.ground_height);
+    let pad = (ceiling - ai.preferred_height).max(obj.motion.surface.ground_height);
     let progress = (pos.y - pad) / ai.preferred_height;
     if progress <= 0.15
         || goal.distance_squared(pos) <= generals_sim::chinook::ARRIVAL_DISTANCE_SQUARED

@@ -13,10 +13,10 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.ensure_default_textures();
 
         // Initialize subsystems
-        self.texture_system.init()?;
-        self.water_system.init()?;
-        self.road_system.init()?;
-        self.chunk_manager.init()?;
+        self.sources.texture_system.init()?;
+        self.water.water_system.init()?;
+        self.roads.road_system.init()?;
+        self.sources.chunk_manager.init()?;
         self.set_terrain_tracks_detail();
 
         Ok(())
@@ -25,101 +25,101 @@ impl SubsystemInterface for TerrainVisualImpl {
     fn reset(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         log::info!("Resetting TerrainVisual subsystem");
 
-        self.time = 0.;
-        self.display_tick = None;
-        self.animation_clock = None;
-        self.last_water_frame = None;
-        self.filename.clear();
-        self.skybox_enabled = false;
-        self.missing_skybox_textures.clear();
-        self.skybox_view_faces = (0, 0);
+        self.clock.time = 0.;
+        self.clock.display_tick = None;
+        self.clock.animation_clock = None;
+        self.water.last_water_frame = None;
+        self.sources.filename.clear();
+        self.skybox.skybox_enabled = false;
+        self.skybox.missing_skybox_textures.clear();
+        self.skybox.skybox_view_faces = (0, 0);
         self.clear_surface_inputs();
-        self.loaded_terrain_sources.clear();
-        self.height_map = None;
+        self.sources.loaded_terrain_sources.clear();
+        self.sources.height_map = None;
         self.rebuild_extra_blend_gpu_state();
-        self.source_tile_classes.clear();
-        self.source_surfaces.clear();
-        self.impact_road_segments.clear();
-        self.road_impact_surfaces = RoadImpactSurfaces::default();
-        self.source_class_texture_revision = None;
-        self.stable_texture_ids_cache = None;
-        self.ranked_source_tile_classes = None;
+        self.sources.source_tile_classes.clear();
+        self.sources.source_surfaces.clear();
+        self.roads.impact_road_segments.clear();
+        self.roads.road_impact_surfaces = RoadImpactSurfaces::default();
+        self.sources.source_class_texture_revision = None;
+        self.ground.stable_texture_ids_cache = None;
+        self.sources.ranked_source_tile_classes = None;
 
         self.reset_draw_area_state();
-        self.seismic_simulations.clear();
+        self.objects.seismic_simulations.clear();
 
         // Reset subsystems
-        self.texture_system.reset()?;
-        self.water_system.reset()?;
-        self.road_system.reset()?;
-        self.chunk_manager.reset()?;
-        self.terrain_tracks.reset();
+        self.sources.texture_system.reset()?;
+        self.water.water_system.reset()?;
+        self.roads.road_system.reset()?;
+        self.sources.chunk_manager.reset()?;
+        self.tracks.terrain_tracks.reset();
         self.chunk_meshes.clear();
-        self.texture_rules.clear();
-        self.ground_resources = None;
-        if let Some(quilt) = &mut self.quilt {
+        self.sources.texture_rules.clear();
+        self.ground.ground_resources = None;
+        if let Some(quilt) = &mut self.ground.quilt {
             quilt.bind_group = None;
         }
-        self.quilt_stale = true;
-        self.terrain_sampler = None;
-        self.terrain_sampler_mode = None;
-        self.water_plane = None;
-        self.water_track_meshes.clear();
-        self.water_track_index_buffer = None;
-        self.last_water_tracks_flush = crate::terrain::WaterTracksFlush::default();
-        self.water_tracks = crate::terrain::WaterTracksRenderSystem::new(
+        self.ground.quilt_stale = true;
+        self.gpu.terrain_sampler = None;
+        self.gpu.terrain_sampler_mode = None;
+        self.water.water_plane = None;
+        self.water_fx.water_track_meshes.clear();
+        self.water_fx.water_track_index_buffer = None;
+        self.water_fx.last_water_tracks_flush = crate::terrain::WaterTracksFlush::default();
+        self.water_fx.water_tracks = crate::terrain::WaterTracksRenderSystem::new(
             crate::terrain::DEFAULT_WATER_TRACK_MODULES,
         );
-        self.water_named_bind_groups.clear();
-        self.road_named_bind_groups.clear();
-        self.water_texture = None;
-        self.water_texture_bind_group = None;
-        self.water_texture_search_exhausted = false;
-        self.river_gpu.river_tex = None;
-        self.river_gpu.bind_group = None;
-        self.river_gpu.trapezoid_bind_group = None;
-        self.river_gpu.detail_views = None;
-        self.shroud_gpu.bind_group = None;
-        self.shroud_gpu.dest_texture = None;
-        self.shroud_gpu.dest_view = None;
-        self.shroud_gpu.fade_texture = None;
-        self.shroud_gpu.fade_view = None;
-        self.shroud_gpu.field = Default::default();
+        self.water_gpu.water_named_bind_groups.clear();
+        self.roads.road_named_bind_groups.clear();
+        self.water_gpu.water_texture = None;
+        self.water_gpu.water_texture_bind_group = None;
+        self.water_gpu.water_texture_search_exhausted = false;
+        self.water_gpu.river_gpu.river_tex = None;
+        self.water_gpu.river_gpu.bind_group = None;
+        self.water_gpu.river_gpu.trapezoid_bind_group = None;
+        self.water_gpu.river_gpu.detail_views = None;
+        self.overlays.shroud_gpu.bind_group = None;
+        self.overlays.shroud_gpu.dest_texture = None;
+        self.overlays.shroud_gpu.dest_view = None;
+        self.overlays.shroud_gpu.fade_texture = None;
+        self.overlays.shroud_gpu.fade_view = None;
+        self.overlays.shroud_gpu.field = Default::default();
 
-        self.terrain_props.clear();
-        self.construction_removals.clear();
-        self.road_meshes.clear();
-        self.pending_road_textures.clear();
-        self.projected_shadow_gpu = None;
-        self.tree_decal_texture_requested = false;
-        self.bridge_meshes.clear();
-        self.bridge_decks = bridge_model::BridgeDecks::default();
-        self.scorch_meshes.clear();
+        self.objects.terrain_props.clear();
+        self.placement.construction_removals.clear();
+        self.roads.road_meshes.clear();
+        self.roads.pending_road_textures.clear();
+        self.overlays.projected_shadow_gpu = None;
+        self.vegetation.tree_decal_texture_requested = false;
+        self.bridges.bridge_meshes.clear();
+        self.bridges.bridge_decks = bridge_model::BridgeDecks::default();
+        self.scorch.meshes.clear();
         // C++ BaseHeightMap.cpp:618 reset → clearAllScorches.
-        self.scorches.clear();
-        self.overlay_gpu_meshes_dirty = true;
+        self.scorch.scorches.clear();
+        self.overlays.overlay_gpu_meshes_dirty = true;
 
-        self.overlay = OverlayGpuState::default();
-        self.shoreline_meshes.clear();
-        self.water_grid_mesh = None;
-        self.polygon_water_meshes.clear();
-        self.bib_meshes.clear();
-        self.tank_track_draws = TankTrackDraws::default();
-        self.snow_mesh = SnowMesh::default();
-        self.smudge_mesh = None;
-        self.flat_lod_meshes.clear();
-        self.tree_meshes.clear();
-        self.last_tree_gpu_vertices.clear();
-        self.tree_atlas_texture = None;
-        self.tree_atlas_bind_group = None;
-        self.tree_buffer.clear_all_trees();
-        self.skybox_background_view = None;
-        self.skybox_background_bind_group = None;
-        self.skybox_face_bind_groups = [None, None, None, None, None];
+        self.overlays.overlay = OverlayGpuState::default();
+        self.water.shoreline_meshes.clear();
+        self.water.water_grid_mesh = None;
+        self.water.polygon_water_meshes.clear();
+        self.placement.bib_meshes.clear();
+        self.tracks.tank_track_draws = TankTrackDraws::default();
+        self.snow.mesh = SnowMesh::default();
+        self.tracks.smudge_mesh = None;
+        self.viewport.flat_lod_meshes.clear();
+        self.vegetation.tree_meshes.clear();
+        self.vegetation.last_tree_gpu_vertices.clear();
+        self.vegetation.tree_atlas_texture = None;
+        self.vegetation.tree_atlas_bind_group = None;
+        self.vegetation.tree_buffer.clear_all_trees();
+        self.skybox.skybox_background_view = None;
+        self.skybox.skybox_background_bind_group = None;
+        self.skybox.skybox_face_bind_groups = [None, None, None, None, None];
         self.restore_initial_skybox_textures()?;
         self.ensure_default_textures();
 
-        self.stats = TerrainStats::default();
+        self.metrics.stats = TerrainStats::default();
 
         Ok(())
     }
@@ -131,7 +131,7 @@ impl SubsystemInterface for TerrainVisualImpl {
 
 impl TerrainTrackHeightProvider for TerrainVisualImpl {
     fn ground_height_and_normal(&self, x: f32, y: f32) -> (f32, Vec3) {
-        if let Some(heightmap) = self.height_map.as_ref() {
+        if let Some(heightmap) = self.sources.height_map.as_ref() {
             (heightmap.get_height_at(x, y), heightmap.get_normal_at(x, y))
         } else {
             (0.0, Vec3::Z)
@@ -204,18 +204,18 @@ impl TerrainVisualImpl {
         if !self.enabled {
             return Ok(());
         }
-        self.tree_buffer.validate_cpu_draw_receipt(
+        self.vegetation.tree_buffer.validate_cpu_draw_receipt(
             receipt.ok_or("enabled native tree draw requires its completion receipt")?,
         )
     }
     /// Observes the effective native Y-up camera before its terrain draw.
     pub fn observe_native_tree_view(&mut self, view: &Mat4, projection: &Mat4) {
-        self.tree_buffer.observe_native_view(*view, *projection);
+        self.vegetation.tree_buffer.observe_native_view(*view, *projection);
     }
 
     pub fn uses_explored_relief(&self) -> bool {
-        self.overlay.chart_unexplored_ground
-            && self.overlay.shroud_tint.unwrap_or([255; 3]) == [255; 3]
+        self.overlays.overlay.chart_unexplored_ground
+            && self.overlays.overlay.shroud_tint.unwrap_or([255; 3]) == [255; 3]
     }
 
     pub fn begin_owned_tree_cpu_draw(
@@ -228,13 +228,13 @@ impl TerrainVisualImpl {
         }
         self.rebind_skybox_background_for_camera();
         // Original drawTrees updates breeze before any toppling/bounce callback.
-        if !motion.paused && self.tree_buffer.cur_sway_version() != motion.breeze.breeze_version {
-            self.tree_buffer.update_sway(motion.breeze, rng);
-            self.overlay.last_sway_version = motion.breeze.breeze_version;
+        if !motion.paused && self.vegetation.tree_buffer.cur_sway_version() != motion.breeze.breeze_version {
+            self.vegetation.tree_buffer.update_sway(motion.breeze, rng);
+            self.overlays.overlay.last_sway_version = motion.breeze.breeze_version;
         }
         self.advance_tree_sway_uniform_for_draw(motion);
-        self.tree_buffer.cull_pending_native_view();
-        Some(self.tree_buffer.begin_timed_cpu_draw(motion.frame, motion.paused))
+        self.vegetation.tree_buffer.cull_pending_native_view();
+        Some(self.vegetation.tree_buffer.begin_timed_cpu_draw(motion.frame, motion.paused))
     }
 
     /// Receiving standalone Client keeps its historical source-axis inference.
@@ -251,7 +251,7 @@ impl TerrainVisualImpl {
     }
 
     fn snow_min_height(&self) -> f32 {
-        self.height_map
+        self.sources.height_map
             .as_ref()
             .map(|map| map.lowest_ground)
             .unwrap_or(0.)
@@ -271,7 +271,7 @@ impl TerrainVisualImpl {
             return Ok(());
         }
 
-        if let Some(device) = self.device.as_ref().cloned() {
+        if let Some(device) = self.gpu.device.as_ref().cloned() {
             self.sync_water_plane(device.as_ref())?;
             self.ensure_water_materials(device.as_ref());
         }
@@ -291,23 +291,23 @@ impl TerrainVisualImpl {
     /// Use the same interpolation sample as object roots, including draws
     /// between worker publications. Standalone callers use the logic frame.
     pub fn set_display_tick(&mut self, tick: f64) {
-        self.display_tick = tick.is_finite().then_some(tick);
+        self.clock.display_tick = tick.is_finite().then_some(tick);
     }
 
     fn advance_terrain_clock(&mut self, motion: Option<TerrainVisualMotion>) {
-        let sample = self.display_tick.take();
+        let sample = self.clock.display_tick.take();
         let Some(motion) = motion else {
-            self.time += 1. / 30.;
-            self.animation_clock = None;
+            self.clock.time += 1. / 30.;
+            self.clock.animation_clock = None;
             return;
         };
         let tick = sample.unwrap_or(f64::from(motion.frame));
-        let (last, elapsed) = self.animation_clock.get_or_insert((tick, f64::from(self.time) * 30.));
+        let (last, elapsed) = self.clock.animation_clock.get_or_insert((tick, f64::from(self.clock.time) * 30.));
         if !motion.paused {
             *elapsed += (tick - *last).max(0.);
         }
         *last = tick;
-        self.time = (*elapsed / 30.) as f32;
+        self.clock.time = (*elapsed / 30.) as f32;
     }
 
     /// Present an already admitted draw with a new camera. The worker may
@@ -330,7 +330,7 @@ impl TerrainVisualImpl {
         // the trees. Upload only the changed receiver geometry and joints.
         self.update_projected_unit_shadow_meshes();
         let camera = || snow_camera::SnowCamera::native_y_up(*view, *projection, min_height);
-        if self.refresh_terrain_view(view, projection, camera, Some(snow), Some(motion))? || self.quilt_stale {
+        if self.refresh_terrain_view(view, projection, camera, Some(snow), Some(motion))? || self.ground.quilt_stale {
             // Moving the camera can reveal chunks before the next full draw.
             self.update_chunk_meshes()?;
         }
@@ -351,7 +351,7 @@ impl TerrainVisualImpl {
         let view_proj = *projection_matrix * *view_matrix;
         let camera_inverse = view_matrix.inverse();
         let camera_position = camera_inverse.transform_point3(Vec3::ZERO);
-        if let Some(device) = self.device.clone() {
+        if let Some(device) = self.gpu.device.clone() {
             if let Some(snow) = snow {
                 self.ensure_snow_texture_bind_group_owned(
                     device.as_ref(),
@@ -360,34 +360,34 @@ impl TerrainVisualImpl {
             }
         }
         self.upload_snow_mesh(snow_camera, snow);
-        if self.overlay.overlays_dirty {
+        if self.overlays.overlay.overlays_dirty {
             self.rebuild_all_overlays();
         }
         self.recenter_draw_area_for_view(*view_matrix, *projection_matrix, camera_position);
-        self.chunk_manager.set_camera(camera_position);
-        self.chunk_manager.set_view_frustum(ViewFrustum {
+        self.sources.chunk_manager.set_camera(camera_position);
+        self.sources.chunk_manager.set_view_frustum(ViewFrustum {
             planes: [Vec3::ZERO; 6],
             view_matrix: *view_matrix,
             projection_matrix: *projection_matrix,
         });
         // Visibility must see this frame's view/proj. Subsystem update() ran
         // earlier with a stale/identity frustum and left visible_chunks=0.
-        let changed = self.chunk_manager.refresh_with_dynamic_lights(&self.dynamic_lights)?;
+        let changed = self.sources.chunk_manager.refresh_with_dynamic_lights(&self.lighting.dynamic_lights)?;
 
         // Update uniforms
-        if let (Some(queue), Some(uniform_buffer)) = (self.queue.as_ref(), &self.uniform_buffer) {
+        if let (Some(queue), Some(uniform_buffer)) = (self.gpu.queue.as_ref(), &self.gpu.uniform_buffer) {
             let (fog_color, mut fog_range) = self.terrain_fog_uniforms();
-            fog_range[2] = self.build_grid[3];
-            fog_range[3] = self.build_grid[8];
+            fog_range[2] = self.placement.build_grid[3];
+            fog_range[3] = self.placement.build_grid[8];
             let uniforms = TerrainUniforms {
                 view_proj: matrix4_to_array(&view_proj),
                 view_matrix: matrix4_to_array(view_matrix),
                 projection_matrix: matrix4_to_array(projection_matrix),
                 camera_position: {
                     let global = game_engine::common::global_data::read();
-                    let do_cloud = global.use_cloud_map
-                        && global.time_of_day != game_engine::common::global_data::TimeOfDay::Night;
-                    let do_noise = global.use_light_map;
+                    let do_cloud = global.terrain.use_cloud_map
+                        && global.lighting.time_of_day != game_engine::common::global_data::TimeOfDay::Night;
+                    let do_noise = global.terrain.use_light_map;
                     let mode =
                         (if do_cloud { 1.0 } else { 0.0 }) + (if do_noise { 2.0 } else { 0.0 })
                         + self.terrain_detail_mode()
@@ -401,33 +401,33 @@ impl TerrainVisualImpl {
                         mode,
                     ]
                 },
-                time: self.time,
-                grid_center_step: [self.build_grid[0], self.build_grid[1], self.build_grid[2]],
+                time: self.clock.time,
+                grid_center_step: [self.placement.build_grid[0], self.placement.build_grid[1], self.placement.build_grid[2]],
                 fog_color,
                 fog_range,
-                grid_tiles: self.grid_tiles,
-                grid_row: self.grid_row,
+                grid_tiles: self.placement.grid_tiles,
+                grid_row: self.placement.grid_row,
                 pulses: self.surface_pulses(camera_position),
-                wakes: self.surface_wakes,
+                wakes: self.water_fx.surface_wakes,
                 coastal_rocks: self.reef_waterlines(),
-                wash: self.surface_history.samples,
+                wash: self.water_fx.surface_history.samples,
                 sink_rings: self.sink_ring_uniforms(),
-                water_bursts: self.water_bursts,
+                water_bursts: self.water_fx.water_bursts,
                 sun_meadow: self.sun_meadow(),
                 foliage_wind: motion.map_or([0.; 4], TerrainVisualMotion::foliage_wind),
-                grid_footprint: [self.build_grid[4], self.build_grid[5], self.build_grid[6], self.build_grid[7]],
+                grid_footprint: [self.placement.build_grid[4], self.placement.build_grid[5], self.placement.build_grid[6], self.placement.build_grid[7]],
             };
 
-            if self.terrain_uniforms_uploaded.as_ref().is_none_or(|previous| {
+            if self.gpu.terrain_uniforms_uploaded.as_ref().is_none_or(|previous| {
                 bytemuck::bytes_of(previous) != bytemuck::bytes_of(&uniforms)
             }) {
                 queue.write_buffer(uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
-                self.terrain_uniforms_uploaded = Some(uniforms);
+                self.gpu.terrain_uniforms_uploaded = Some(uniforms);
             }
         }
 
         // Render water
-        self.water_system.render(view_matrix, projection_matrix)?;
+        self.water.water_system.render(view_matrix, projection_matrix)?;
 
         Ok(changed)
     }
@@ -451,7 +451,7 @@ impl TerrainVisual for TerrainVisualImpl {
     }
 
     fn get_height_at(&self, x: f32, y: f32) -> Result<f32, TerrainError> {
-        if let Some(ref heightmap) = self.height_map {
+        if let Some(ref heightmap) = self.sources.height_map {
             Ok(heightmap.get_height_at(x, y))
         } else {
             Ok(0.0)
@@ -459,7 +459,7 @@ impl TerrainVisual for TerrainVisualImpl {
     }
 
     fn get_normal_at(&self, x: f32, y: f32) -> Result<Vec3, TerrainError> {
-        if let Some(ref heightmap) = self.height_map {
+        if let Some(ref heightmap) = self.sources.height_map {
             Ok(heightmap.get_normal_at(x, y))
         } else {
             Ok(Vec3::new(0.0, 0.0, 1.0))
@@ -471,7 +471,7 @@ impl TerrainVisual for TerrainVisualImpl {
     }
 
     fn chunk_manager(&self) -> &ChunkManager {
-        &self.chunk_manager
+        &self.sources.chunk_manager
     }
 
     fn chunk_draw_count(&self) -> usize {
@@ -516,17 +516,17 @@ impl TerrainVisualImpl {
     /// XZ center, spacing and visual state (guide, legal snap, blocked snap).
     /// The remaining lanes carry half-extents, facing basis and signed row length.
     pub fn set_build_grid(&mut self, grid: Option<[f32; 9]>, tiles: [u32; 16], row: [f32; 4]) {
-        self.grid_tiles = tiles;
-        self.grid_row = row;
-        self.build_grid = grid.unwrap_or_default();
+        self.placement.grid_tiles = tiles;
+        self.placement.grid_row = row;
+        self.placement.build_grid = grid.unwrap_or_default();
     }
 
     /// Immutable receiving inputs for the actual GPU Camera block.
     /// Other lighting is already baked into terrain vertex diffuse.
     fn terrain_fog_uniforms(&self) -> ([f32; 4], [f32; 4]) {
         (
-            [self.fog_color[0], self.fog_color[1], self.fog_color[2], 1.0],
-            [self.fog_start, self.fog_end, 0.0, 0.0],
+            [self.lighting.fog_color[0], self.lighting.fog_color[1], self.lighting.fog_color[2], 1.0],
+            [self.lighting.fog_start, self.lighting.fog_end, 0.0, 0.0],
         )
     }
 }
@@ -670,8 +670,8 @@ impl TerrainVisualImpl {
 
         let update_started = crate::ClientInstant::now();
         if let Some(motion) = motion {
-            self.sky = motion.sky;
-            self.bolt = motion.bolt;
+            self.skybox.sky = motion.sky;
+            self.skybox.bolt = motion.bolt;
         }
 
         // Update seismic simulations
@@ -679,11 +679,11 @@ impl TerrainVisualImpl {
 
         // Update subsystems
         let texture_started = crate::ClientInstant::now();
-        self.texture_system.update()?;
+        self.sources.texture_system.update()?;
         let texture_elapsed = texture_started.elapsed();
 
         let water_started = crate::ClientInstant::now();
-        self.water_system.update()?;
+        self.water.water_system.update()?;
         // C++ runs W3DTerrainVisual::update once per GameClient::update (one
         // client frame, which keeps running while the game is paused), and
         // WaterRenderObjClass::update advances the river scroll and bump frame
@@ -692,8 +692,8 @@ impl TerrainVisualImpl {
         // logic frame changed (W3DWater.cpp lastLogicFrame check).
         let new_logic_frame = match motion {
             Some(motion) => {
-                let new_frame = self.last_water_frame != Some(motion.frame);
-                self.last_water_frame = Some(motion.frame);
+                let new_frame = self.water.last_water_frame != Some(motion.frame);
+                self.water.last_water_frame = Some(motion.frame);
                 new_frame
             }
             None => true,
@@ -708,17 +708,17 @@ impl TerrainVisualImpl {
         // m_riverVOrigin without wrapping; the wave phases (sin(25v + x),
         // cos(11v)) would visibly pop on every wrap. Per client frame, not
         // per logic frame.
-        self.overlay.river_v_origin += 0.002;
+        self.overlays.overlay.river_v_origin += 0.002;
         // C++ W3DWater.cpp:1208-1211: m_iBumpFrame cycles 0..NUM_BUMP_FRAMES
         // every update, outside the logic-frame gate.
-        self.overlay.bump_frame = (self.overlay.bump_frame + 1) % NUM_BUMP_FRAMES;
+        self.overlays.overlay.bump_frame = (self.overlays.overlay.bump_frame + 1) % NUM_BUMP_FRAMES;
         // C++ rebuilds the trapezoid/river vertex buffers every draw with
         // the current phase; rebake so polygon water scrolls/wobbles.
-        if let Some(device) = self.device.clone() {
-            let queue = self.queue.clone();
+        if let Some(device) = self.gpu.device.clone() {
+            let queue = self.gpu.queue.clone();
             let _ = self.sync_polygon_water_meshes_with_queue(device.as_ref(), queue.as_deref());
         }
-        self.overlay.cloud_map.update(1000.0 / 30.0);
+        self.overlays.overlay.cloud_map.update(1000.0 / 30.0);
         // C++ GameClient.cpp:560 is the only SnowManager::UPDATE; TerrainVisual
         // does not tick snow (GameClient.cpp:719-722).
         if let Some(flush) = flush_water_tracks {
@@ -726,11 +726,11 @@ impl TerrainVisualImpl {
         } else {
             self.flush_water_tracks();
         }
-        if self.overlay.overlays_dirty || self.overlay.water_grid_dirty {
+        if self.overlays.overlay.overlays_dirty || self.overlays.overlay.water_grid_dirty {
             self.rebuild_all_overlays();
         }
-        if let Some(device) = self.device.clone() {
-            if self.water_grid_enabled && self.overlay.water_grid_dirty {
+        if let Some(device) = self.gpu.device.clone() {
+            if self.water.water_grid_enabled && self.overlays.overlay.water_grid_dirty {
                 self.upload_water_grid_mesh(device.as_ref());
             }
             self.ensure_water_materials(device.as_ref());
@@ -741,9 +741,9 @@ impl TerrainVisualImpl {
         let water_elapsed = water_started.elapsed();
 
         let road_started = crate::ClientInstant::now();
-        self.road_system.update()?;
-        self.overlay_gpu_meshes_dirty |=
-            self.height_map.is_some() && self.road_system.take_terrain_lighting_invalidation();
+        self.roads.road_system.update()?;
+        self.overlays.overlay_gpu_meshes_dirty |=
+            self.sources.height_map.is_some() && self.roads.road_system.take_terrain_lighting_invalidation();
         let road_elapsed = road_started.elapsed();
 
         let road_meshes_started = crate::ClientInstant::now();
@@ -755,7 +755,7 @@ impl TerrainVisualImpl {
         // zeros m_scorchesInBuffer. Do not wait for overlay_gpu_meshes_dirty
         // (that rebuilds all roads).
         if self.scorches_need_gpu_rebuild() {
-            if let Some(device) = self.device.clone() {
+            if let Some(device) = self.gpu.device.clone() {
                 self.update_scorch_meshes(&device);
             }
         }
@@ -770,8 +770,8 @@ impl TerrainVisualImpl {
         let road_meshes_elapsed = road_meshes_started.elapsed();
 
         let chunk_manager_started = crate::ClientInstant::now();
-        self.chunk_manager
-            .update_with_dynamic_lights(&self.dynamic_lights)?;
+        self.sources.chunk_manager
+            .update_with_dynamic_lights(&self.lighting.dynamic_lights)?;
         let chunk_manager_elapsed = chunk_manager_started.elapsed();
 
         let chunk_meshes_started = crate::ClientInstant::now();
@@ -779,8 +779,8 @@ impl TerrainVisualImpl {
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
         let chunk_meshes_elapsed = chunk_meshes_started.elapsed();
 
-        self.stats.update_time_ms =
-            self.chunk_manager.get_stats().update_time.as_secs_f64() * 1000.0;
+        self.metrics.stats.update_time_ms =
+            self.sources.chunk_manager.get_stats().update_time.as_secs_f64() * 1000.0;
 
         let update_elapsed = update_started.elapsed();
         if update_elapsed >= std::time::Duration::from_millis(200) {
@@ -793,9 +793,9 @@ impl TerrainVisualImpl {
                 road_meshes_elapsed,
                 chunk_manager_elapsed,
                 chunk_meshes_elapsed,
-                self.chunk_manager.get_visible_chunks().len(),
-                self.chunk_manager.pending_visible_chunk_count(),
-                self.chunk_manager.total_chunk_count()
+                self.sources.chunk_manager.get_visible_chunks().len(),
+                self.sources.chunk_manager.pending_visible_chunk_count(),
+                self.sources.chunk_manager.total_chunk_count()
             );
         }
 

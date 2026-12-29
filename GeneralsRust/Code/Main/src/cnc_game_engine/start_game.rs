@@ -63,8 +63,8 @@ impl CnCGameEngine {
     /// startup/restore candidates cannot write the receiving Engine; their
     /// reset is admitted at commit, before any saved Native continuation.
     pub(super) fn reset_replay_pacing_for_new_game(&mut self) {
-        self.replay_seek_target = None;
-        self.replay_fast_forward = false;
+        self.replay.seek_target = None;
+        self.replay.fast_forward = false;
     }
 
     /// Restart the simulation with UI-selected parameters and refresh view/minimap.
@@ -153,16 +153,16 @@ impl CnCGameEngine {
             // the load attempt. Keep that continuation on the receiving Main
             // for every accepted start request, including direct save/restart
             // paths that do not use the generic NewGame builder.
-            self.application_map_fallback = Some(map.clone());
+            self.transition.application_map_fallback = Some(map.clone());
         }
 
         // Capture provenance before moving Menu -> Loading. Only a Loading
         // NewGame drain may reuse latched menu evidence; restarts and host
         // start_game calls must not.
-        let interactive_start_from_menu = self.current_state == GameState::Menu
-            || (self.current_state == GameState::Loading
-                && self.interactive_playability.menu_wnd_click
-                && self.interactive_playability.skirmish_path);
+        let interactive_start_from_menu = self.transition.current_state == GameState::Menu
+            || (self.transition.current_state == GameState::Loading
+                && self.host.interactive_playability.menu_wnd_click
+                && self.host.interactive_playability.skirmish_path);
 
         // A still-running boot worker must not overwrite this match start (or
         // keep finalize_startup_map_load pointed at Menu) after we leave Loading.
@@ -170,7 +170,7 @@ impl CnCGameEngine {
         if let Some(max_fps) = recorder_dispatch.and_then(|dispatch| dispatch.max_fps) {
             // Abandoning a competing boot worker restores its pending mutation,
             // then this accepted NewGame re-applies its own.
-            self.fps_limiter.apply_new_game(max_fps);
+            self.clock.fps_limiter.apply_new_game(max_fps);
         }
         info!("host_start_game_from_ui: abandoned boot worker");
 
@@ -197,7 +197,7 @@ impl CnCGameEngine {
         if mode == GameMode::Shell {
             // Source shell preparation retains MainMenu and does not hideShell.
             // Only the application loading pump is selected for the parked map.
-            self.current_state = GameState::Loading;
+            self.transition.current_state = GameState::Loading;
         } else if matches!(
             mode,
             GameMode::Skirmish | GameMode::Lan | GameMode::Multiplayer
@@ -213,7 +213,7 @@ impl CnCGameEngine {
         // Prelude playback is advanced by subsequent Loading ticks so winit can
         // deliver focus/close events between decoder steps.
         #[cfg(feature = "game_client")]
-        if let Some(kind) = self.active_load_screen {
+        if let Some(kind) = self.startup.active_load_screen {
             self.with_receiving_load_screen_audio(|runtime| {
                 game_client::gui::load_screen::begin_nonblocking_load_screen_prelude(kind, runtime);
             });
@@ -221,7 +221,7 @@ impl CnCGameEngine {
 
         // Park the blocking map load for the next Loading tick so runtime-host
         // observers see `state=Loading` before `host_load_map_or_default` runs.
-        self.pending_match_start = Some(PendingMatchStart {
+        self.transition.pending_match_start = Some(PendingMatchStart {
             replay_seek_target: None,
             request: HostStartRequest {
                 mode,
@@ -303,7 +303,7 @@ impl CnCGameEngine {
         };
         reset.map_err(|error| error.to_string())?;
         self.reset_replay_pacing_for_new_game();
-        self.replay_seek_target = pending.replay_seek_target;
+        self.replay.seek_target = pending.replay_seek_target;
         self.host_clear_match();
         let reset_elapsed = reset_started.elapsed();
         let roster_setup_started = Instant::now();
@@ -340,7 +340,7 @@ impl CnCGameEngine {
         let mut map_preload = if preload_after_skirmish_shape {
             None
         } else {
-            spawn_owned_chunky_map_preload(&self.application_assets, &map_name)
+            spawn_owned_chunky_map_preload(&self.application.application_assets, &map_name)
         };
 
         info!(
@@ -383,7 +383,7 @@ impl CnCGameEngine {
             if is_challenge_session {
                 self.admit_challenge_game_info(&map_name, game_info_starting_cash)?;
             }
-            let campaign_manager = self.game_client.campaign_manager_mut();
+            let campaign_manager = self.control.game_client.campaign_manager_mut();
             if !is_campaign_session {
                 campaign_manager.set_campaign("");
                 campaign_manager.clear_challenge_game_info();
@@ -403,7 +403,7 @@ impl CnCGameEngine {
         let admitted_lobby = mode == GameMode::Skirmish
             || (matches!(mode, GameMode::Lan | GameMode::Multiplayer) && skirmish.is_some());
         if !admitted_lobby {
-            let default_starting_cash = self.default_starting_cash;
+            let default_starting_cash = self.transition.default_starting_cash;
             self.host_game_logic_mut().admit_new_game_starting_cash(
                 replay_inputs
                     .map(|(_, cash)| cash)
@@ -432,8 +432,8 @@ impl CnCGameEngine {
         };
         #[cfg(gpui_menu_native)]
         if admitted_lobby
-            && self.loading_overlay_active
-            && let Some(host) = self.gpui_menu.as_mut().filter(|host| host.in_process_mode)
+            && self.startup.loading_overlay_active
+            && let Some(host) = self.application.gpui_menu.as_mut().filter(|host| host.in_process_mode)
         {
             host.prepared_map = Some(prepared);
             return Ok(());
@@ -462,7 +462,7 @@ impl CnCGameEngine {
         // Only continue when either the requested map or the explicit default
         // reached GameLogic's successful load tail.
         let map_load_started = Instant::now();
-        let preloaded_chunky = join_map_preload(&self.application_assets, map_preload);
+        let preloaded_chunky = join_map_preload(&self.application.application_assets, map_preload);
         let Some(loaded_map_name) = self.host_load_map_or_default(&map_name, preloaded_chunky)
         else {
             #[cfg(all(feature = "network", feature = "game_client"))]
@@ -491,7 +491,7 @@ impl CnCGameEngine {
         {
             self.current_player_id = local;
             #[cfg(feature = "game_client")]
-            self.game_client.set_local_player_id(local as i32);
+            self.control.game_client.set_local_player_id(local as i32);
         }
 
         // C++ GameLogic.cpp:2009-2010 initializes replay controls after map
@@ -510,20 +510,20 @@ impl CnCGameEngine {
         );
 
         // Selected mode and residuals become authoritative only after load succeeds.
-        self.host_match_game_mode = Some(mode);
-        self.render_pipeline.set_presentation_frame(None);
+        self.match_view.game_mode = Some(mode);
+        self.render.render_pipeline.set_presentation_frame(None);
         self.last_presentation_frame = None;
-        self.last_tick_meta = None;
-        self.sim_feedback.clear();
-        self.host_match_map_name = Some(loaded_map_name.clone());
-        self.host_match_local_player_id = Some(self.current_player_id);
+        self.simulation.last_tick_meta = None;
+        self.simulation.sim_feedback.clear();
+        self.match_view.map_name = Some(loaded_map_name.clone());
+        self.match_view.local_player_id = Some(self.current_player_id);
         self.host_refresh_match_sim_from_logic();
 
         // Reset transient state.
         self.host_set_paused(false);
-        self.match_over = false;
-        self.victory_summary = None;
-        self.selected_objects.clear();
+        self.outcome.match_over = false;
+        self.outcome.victory_summary = None;
+        self.selection.selected_objects.clear();
 
         // Leave Loading BEFORE heightmap/minimap GPU hydration so windowed
         // sit-through cannot stall in Loading.
@@ -561,14 +561,14 @@ impl CnCGameEngine {
 
         info!(
             "host_start_game_from_ui: pre-note menu_click={} was_menu={} offline={}",
-            self.interactive_playability.menu_wnd_click, interactive_start_from_menu, offline_mode
+            self.host.interactive_playability.menu_wnd_click, interactive_start_from_menu, offline_mode
         );
-        self.interactive_playability
+        self.host.interactive_playability
             .note_offline_match_started(interactive_start_from_menu, offline_mode);
         info!(
             "host_start_game_from_ui: InGame menu_match={} menu_click={}",
-            self.interactive_playability.match_started_from_menu_wnd,
-            self.interactive_playability.menu_wnd_click
+            self.host.interactive_playability.match_started_from_menu_wnd,
+            self.host.interactive_playability.menu_wnd_click
         );
 
         let post_ingame_started = Instant::now();
@@ -581,7 +581,7 @@ impl CnCGameEngine {
 
         if log::log_enabled!(log::Level::Info) {
             let misses = self
-                .application_assets
+                .application.application_assets
                 .lock()
                 .ok()
                 .map(|assets| assets.startup_asset_miss_summary());

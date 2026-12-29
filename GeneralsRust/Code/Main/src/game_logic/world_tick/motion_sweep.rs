@@ -284,7 +284,7 @@ fn trace_band(x: f32) -> i32 { (x / 40.).floor() as i32 }
 
 impl<'a> SweepBody<'a> {
     fn new(world: &GameLogic, actor: &'a Object) -> Self {
-        let role = if world.motion_rules.enhanced() { GroundRole::of(actor) } else { None };
+        let role = if world.rules.motion_rules.enhanced() { GroundRole::of(actor) } else { None };
         let hull = Hull::for_traffic(actor, role);
         let traffic = (role == Some(GroundRole::Vehicle)).then(|| TrafficShape::new(hull, actor));
         let span = traffic.map_or_else(
@@ -302,7 +302,7 @@ impl<'a> SweepBody<'a> {
            own_bounds: &ContactBounds) -> Option<(f32, Vec3, Response)> {
         let o = self.actor;
         let wreck = self.role.and_then(|_| super::contact_policy::wreck_response(o, other));
-        if wreck.is_none() && (!rules.candidate(other) || !solid_pair(o, other, world.frame)) {
+        if wreck.is_none() && (!rules.candidate(other) || !solid_pair(o, other, world.timing.frame)) {
             return None;
         }
         let peer_role = self.role.and_then(|_| GroundRole::of(other));
@@ -435,13 +435,13 @@ impl TravelPass {
         let mut traffic = Vec::new();
         // A fresh world's registration order is usually already descending.
         // In that case avoid all object lookups, allocation and sorting.
-        if world.motion_rules.enhanced()
+        if world.rules.motion_rules.enhanced()
             && !entries.windows(2).all(|pair| id(&pair[0]).0 >= id(&pair[1]).0)
         {
             for (slot, entry) in entries.iter().enumerate() {
                 let key = id(entry);
                 if world.objects.get(&key).is_some_and(|actor| {
-                    actor.chinook_ai.is_some() || world.can_divert(actor)
+                    actor.aircraft.chinook_ai.is_some() || world.can_divert(actor)
                         || super::street_traffic::steering_role(actor).is_some()
                 }) {
                     slots.push(slot);
@@ -462,7 +462,7 @@ impl TravelPass {
         if !world.sweeps_actor(o) { return TravelStep::free(to, velocity); }
         let body = SweepBody::new(world, o);
         let mut step = self.probe(world, &body, to, velocity);
-        if step.blocked && world.motion_rules.enhanced() && GroundRole::active(o).is_some() {
+        if step.blocked && world.rules.motion_rules.enhanced() && GroundRole::active(o).is_some() {
             let start = o.get_position();
             let (wish, along) = ((to - start).with_y(0.), step.velocity.with_y(0.));
             let pace = velocity.with_y(0.).length();
@@ -473,7 +473,7 @@ impl TravelPass {
                 // can point through a different cell beside the obstacle.
                 // Keep the first contact if the alternative would leave the lane.
                 if (other.end - start).dot(wish) > (step.end - start).dot(wish)
-                    && (!o.checks_ground_path(world.frame)
+                    && (!o.checks_ground_path(world.timing.frame)
                         || world.pathfinding_system.grid
                             .ground_step_clear(o, start, other.end))
                 {
@@ -483,9 +483,9 @@ impl TravelPass {
             // A head-on foot contact can erase the entire forward step.
             // Once progress stalls, feel for an open shoulder. Hold the
             // same hand through the turn and sweep the alternative too.
-            if o.blocking.standstill.1 >= 9 && o.ai_state() == AIState::Moving
+            if o.motion.blocking.standstill.1 >= 9 && o.ai_state() == AIState::Moving
                 && GroundRole::of(o) == Some(GroundRole::Walker)
-                && o.pathfind_layer == PathfindLayerEnum::Ground as u8
+                && o.motion.pathfind_layer == PathfindLayerEnum::Ground as u8
                 && (step.end - start).with_y(0.).length_squared() < 0.09 * wish.length_squared()
                 && let Some(forward) = wish.try_normalize()
             {
@@ -514,7 +514,7 @@ impl TravelPass {
     }
 
     fn trace(&self, world: &GameLogic, body: &SweepBody<'_>, end: Vec3) -> Option<TraceBounds> {
-        if !world.motion_rules.enhanced() || !body.actor.is_alive() || !mobile(body.actor) {
+        if !world.rules.motion_rules.enhanced() || !body.actor.is_alive() || !mobile(body.actor) {
             return None;
         }
         body.trace(end)
@@ -549,9 +549,9 @@ impl TravelPass {
                 };
                 if !std::ptr::eq(
                     prev.birth.as_ptr(),
-                    std::sync::Arc::as_ptr(&other.visual_draw_identity_token),
+                    std::sync::Arc::as_ptr(&other.display.visual_draw_identity_token),
                 ) || other.get_position() != prev.end
-                    || !solid_pair(o, other, world.frame)
+                    || !solid_pair(o, other, world.timing.frame)
                     || !separate_traffic(world, o, other)
                     || (!fast && !prev.fast && super::contact_policy::shoulders_aside(o, other))
                 {
@@ -615,7 +615,7 @@ impl TravelPass {
             fast,
             pedestrian,
             id: o.id,
-            birth: std::sync::Arc::downgrade(&o.visual_draw_identity_token),
+            birth: std::sync::Arc::downgrade(&o.display.visual_draw_identity_token),
             hull: body.hull,
             vehicle,
             delta,
@@ -626,15 +626,15 @@ impl TravelPass {
 
 impl GameLogic {
     fn flight_owner(&self, o: &Object) -> Option<ObjectId> {
-        self.airfields.helipad_motion
+        self.logistics.airfields.helipad_motion
             .motion(o.id)
             .map(|m| m.airfield_id)
             .or_else(|| {
-                (o.jet_ai.takeoff_in_progress
-                    || o.jet_ai.landing_in_progress
-                    || o.jet_ai.taxi_to_takeoff
-                    || o.jet_ai.rtb_landing_phase != 0)
-                    .then_some(o.producer_id)
+                (o.aircraft.jet_ai.takeoff_in_progress
+                    || o.aircraft.jet_ai.landing_in_progress
+                    || o.aircraft.jet_ai.taxi_to_takeoff
+                    || o.aircraft.jet_ai.rtb_landing_phase != 0)
+                    .then_some(o.work.producer_id)
                     .flatten()
             })
     }
@@ -644,20 +644,20 @@ impl GameLogic {
     pub(super) fn can_divert(&self, o: &Object) -> bool {
         super::contact_policy::free_flight(o)
             && self.flight_owner(o).is_none()
-            && o.shock.stun_frames == 0
+            && o.motion.shock.stun_frames == 0
             && !self.authored_paradrop_owns_motion(o.id, o)
     }
 
     fn sweeps_actor(&self, o: &Object) -> bool {
-        collidable(o, self.frame)
+        collidable(o, self.timing.frame)
             && !o.is_kind_of(KindOf::Projectile)
             && !o.is_physics_held()
             // Off-grid navigation (e.g. ChinookAIUpdate.cpp:141) does
             // not make a flying cabin intangible. Explicit collision
             // exemptions and controlled pads still have their own rules.
-            && (!o.navigation.allow_invalid_position
+            && (!o.motion.navigation.allow_invalid_position
                 || super::contact_policy::free_flight(o)
-                || (self.motion_rules.enhanced() && o.chinook_ai.is_some() && o.locomotor.precise_z_pos)
+                || (self.rules.motion_rules.enhanced() && o.aircraft.chinook_ai.is_some() && o.motion.locomotor.precise_z_pos)
                 || self.flight_owner(o).is_some())
             && !self.authored_paradrop_owns_motion(o.id, o)
     }
@@ -665,13 +665,13 @@ impl GameLogic {
     fn flight_displacement(&self, peer: &Object) -> Vec3 {
         // The locomotor may have already consumed this tick's horizontal
         // step. Forecast a complete step while keeping the predicted height.
-        let mut motion = peer.motion_destination(self.frame) - peer.get_position();
+        let mut motion = peer.motion_destination(self.timing.frame) - peer.get_position();
         // Braking still advances along the route, even at zero forward
         // speed. Predict the same minimum step as advance_chassis.
-        if peer.locomotor.is_braking && let Some(target) = peer.movement.target_position {
+        if peer.motion.locomotor.is_braking && let Some(target) = peer.movement.target_position {
             let from = peer.get_position();
             motion = (peer.braking_cheat_step(from, target, LOGIC_FRAME_TIMESTEP) - from).with_y(motion.y);
-        } else if peer.locomotor.horizontal_stepped_frame.is_some() {
+        } else if peer.motion.locomotor.horizontal_stepped_frame.is_some() {
             motion = peer.velocity_per_tick().with_y(motion.y);
         }
         motion
@@ -692,7 +692,7 @@ impl GameLogic {
         high.center += rise;
         self.objects.registered().all(|(_, peer)| {
             let aircraft = peer.is_kind_of(KindOf::Aircraft);
-            if !(aircraft || peer.is_kind_of(KindOf::Structure)) || !solid_pair(o, peer, self.frame)
+            if !(aircraft || peer.is_kind_of(KindOf::Structure)) || !solid_pair(o, peer, self.timing.frame)
             {
                 return true;
             }
@@ -716,7 +716,7 @@ impl GameLogic {
     // Predict one encounter at a time. A formation flying together has
     // no closing velocity. On a head-on course each pilot keeps right.
     fn divert_flight(&self, o: &Object, to: Vec3, velocity: Vec3) -> Option<TravelStep> {
-        if !self.motion_rules.enhanced()
+        if !self.rules.motion_rules.enhanced()
             || !self.can_divert(o)
             || !self.sweeps_actor(o)
         {
@@ -742,7 +742,7 @@ impl GameLogic {
                 };
                 if !peer.is_kind_of(KindOf::Aircraft)
                     || !peer.is_above_terrain()
-                    || !solid_pair(o, peer, self.frame)
+                    || !solid_pair(o, peer, self.timing.frame)
                 {
                     return;
                 }
@@ -789,8 +789,8 @@ impl GameLogic {
         // or feed a persistent upward impulse into the altitude controller.
         if o.id.0 > id && delta.y >= 0. {
             let mut lift = (speed * 0.35).min(hull.half.y * 0.25);
-            if o.locomotor.speed_limit_z > 0. {
-                lift = lift.min(o.locomotor.speed_limit_z);
+            if o.motion.locomotor.speed_limit_z > 0. {
+                lift = lift.min(o.motion.locomotor.speed_limit_z);
             }
             let height = other.center.y + other.half.y - (hull.center.y - hull.half.y) + 0.1;
             let distance = (other.center - hull.center).dot(forward)
@@ -820,7 +820,7 @@ impl GameLogic {
     // landing animation. Only an actual roof contact counts, never an
     // arbitrary building somewhere above the actor or a passing aircraft.
     pub(in crate::game_logic) fn contact_floor(&self, o: &Object, pos: Vec3, terrain: f32) -> f32 {
-        if pos.y <= terrain + 0.05 || !collidable(o, self.frame) {
+        if pos.y <= terrain + 0.05 || !collidable(o, self.timing.frame) {
             return terrain;
         }
         let mut body = Hull::of(o);
@@ -835,7 +835,7 @@ impl GameLogic {
                 };
                 if Some(other.id) == owner
                     || !other.is_kind_of(KindOf::Structure)
-                    || !solid_pair(o, other, self.frame)
+                    || !solid_pair(o, other, self.timing.frame)
                 {
                     return;
                 }
@@ -888,12 +888,12 @@ impl GameLogic {
         if !travel.is_finite() || travel == Vec3::ZERO {
             return TravelStep::free(to, velocity);
         }
-        let airborne = from.y > o.surface.ground_height + 0.05;
+        let airborne = from.y > o.motion.surface.ground_height + 0.05;
         let ground = body.role;
         if ground.is_none()
             && owner.is_none()
             && !airborne
-            && o.pathfind_layer != PathfindLayerEnum::Ground as u8
+            && o.motion.pathfind_layer != PathfindLayerEnum::Ground as u8
         {
             return TravelStep::free(to, velocity);
         }
@@ -904,7 +904,7 @@ impl GameLogic {
         // Reserve stationary footprints when a full body could be skipped.
         let fast = mobile(o) && travel.length_squared() > body.stride_squared;
         let margin = if ground.is_some()
-            || (self.motion_rules.enhanced() && o.is_kind_of(KindOf::Aircraft))
+            || (self.rules.motion_rules.enhanced() && o.is_kind_of(KindOf::Aircraft))
         {
             self.partition_manager.sweep_cell_margin()
         } else {
@@ -914,7 +914,7 @@ impl GameLogic {
             body.span.with_y(0.).length()
         } else { size };
         let size = if body.traffic.is_some() {
-            own + self.frame_scratch.max_gun_reach.max(TrafficShape::EXTRA_REACH)
+            own + self.work.frame_scratch.max_gun_reach.max(TrafficShape::EXTRA_REACH)
         } else { own };
         let mid = from + travel * 0.5;
         let half_step = travel.with_y(0.).length() * 0.5;
@@ -947,7 +947,7 @@ impl GameLogic {
                 return;
             }
             let id = ObjectId(id);
-            if Some(id) == owner || id == o.id || o.blocking.ignored_obstacle_id == Some(id) {
+            if Some(id) == owner || id == o.id || o.motion.blocking.ignored_obstacle_id == Some(id) {
                 return;
             }
             let Some(other) = self.objects.get(&id) else {
@@ -988,12 +988,12 @@ impl GameLogic {
             partition.visit_reachable::<false>(rows, bounds.position, bounds.radius, &mut accept);
         });
         if (airborne || owner.is_some()) && travel.with_y(0.).length_squared() > 0.0001 {
-            let owner = self.world_services.terrain();
+            let owner = self.services.world_services.terrain();
             let read = crate::read_or_recover(owner);
             let map = read.height_map();
             // The previous deck height is not terrain on the far bank.
-            let fallback = if o.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8 {
-                o.surface.ground_height
+            let fallback = if o.motion.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8 {
+                o.motion.surface.ground_height
             } else {
                 0.
             };
@@ -1051,7 +1051,7 @@ impl GameLogic {
         let mut velocity = incoming;
         if check_grid
             && self.flight_owner(o).is_none()
-            && o.pathfind_layer == PathfindLayerEnum::Ground as u8
+            && o.motion.pathfind_layer == PathfindLayerEnum::Ground as u8
             && self.sweeps_actor(o)
             && !o.is_above_terrain()
             && let Some((stop, along)) =
@@ -1063,7 +1063,7 @@ impl GameLogic {
             velocity = along.with_y(velocity.y);
         }
         #[cfg(test)]
-        if let Some(steps) = &mut self.frame_scratch.observed_flight_steps
+        if let Some(steps) = &mut self.work.frame_scratch.observed_flight_steps
             && o.is_kind_of(KindOf::Aircraft)
             && (to - o.get_position()).with_y(0.).length_squared() > 0.0001
         {
@@ -1074,7 +1074,7 @@ impl GameLogic {
             if let Some(o) = self.objects.get_mut(&id) {
                 o.set_physical_velocity(step.velocity);
                 if step.blocked || to != requested {
-                    o.blocking.is_blocked = true;
+                    o.motion.blocking.is_blocked = true;
                 }
             }
         }
@@ -1085,35 +1085,35 @@ impl GameLogic {
     /// bridge onto a river bank must not rebound from the takeoff tile.
     pub(super) fn stamp_ground_rebound(&mut self, id: ObjectId, at: Vec3) {
         let Some(o) = self.objects.get(&id) else { return };
-        if !self.motion_rules.enhanced() || !o.shock.allow_bounce {
+        if !self.rules.motion_rules.enhanced() || !o.motion.shock.allow_bounce {
             return;
         }
-        let deck = o.pathfind_layer != PathfindLayerEnum::Ground as u8;
+        let deck = o.motion.pathfind_layer != PathfindLayerEnum::Ground as u8;
         let mut rebound = if !deck && self.is_underwater_at(at) {
             0.25
         } else {
             crate::game_logic::ground_surface::ContactSurface::at(
-                self.environment.ground_surface.as_ref(), &self.environment.landscape.ground, at, deck,
+                self.battle.environment.ground_surface.as_ref(), &self.battle.environment.landscape.ground, at, deck,
             ).rebound()
         };
-        if let Some(material) = o.appearance.debris_draw.as_ref().and_then(|chunk| chunk.material) {
+        if let Some(material) = o.display.appearance.debris_draw.as_ref().and_then(|chunk| chunk.material) {
             rebound *= material.body_rebound();
         }
         let bias = rebound - 1.;
-        if o.collision.ground_rebound_bias.to_bits() != bias.to_bits()
+        if o.motion.collision.ground_rebound_bias.to_bits() != bias.to_bits()
             && let Some(o) = self.objects.get_mut(&id)
         {
-            o.collision.ground_rebound_bias = bias;
+            o.motion.collision.ground_rebound_bias = bias;
         }
     }
 
     /// Every other landing path (scripts, payload drops) keeps the authored
     /// stiffness, and a restored world never inherits a stamped value.
     pub(super) fn clear_ground_rebound(&mut self, id: ObjectId) {
-        if self.objects.get(&id).is_some_and(|o| o.collision.ground_rebound_bias.to_bits() != 0)
+        if self.objects.get(&id).is_some_and(|o| o.motion.collision.ground_rebound_bias.to_bits() != 0)
             && let Some(o) = self.objects.get_mut(&id)
         {
-            o.collision.ground_rebound_bias = 0.;
+            o.motion.collision.ground_rebound_bias = 0.;
         }
     }
 
@@ -1126,7 +1126,7 @@ impl GameLogic {
         use crate::game_logic::object::MotionContact;
         let o = &self.objects[&id];
         let from = o.get_position();
-        let mut to = o.motion_destination(self.frame);
+        let mut to = o.motion_destination(self.timing.frame);
         if !to.is_finite() || to == from || !self.sweeps_actor(o) || o.is_kind_of(KindOf::Immobile) {
             if to.is_finite() && to.y <= ground && from.y > ground {
                 self.stamp_ground_rebound(id, to);
@@ -1138,9 +1138,9 @@ impl GameLogic {
         // for the landing response, but never reserve an underground path or
         // rescan the surrounding crowd for a zero-length physical step.
         if from.y == ground && to.y < ground && from.x == to.x && from.z == to.z
-            && self.motion_rules.enhanced() && o.checks_ground_path(self.frame)
-            && o.surface.ground_height == ground && o.shock.stun_frames == 0
-            && !o.physics_motion.allow_to_fall && GroundRole::active(o).is_some()
+            && self.rules.motion_rules.enhanced() && o.checks_ground_path(self.timing.frame)
+            && o.motion.surface.ground_height == ground && o.motion.shock.stun_frames == 0
+            && !o.motion.physics_motion.allow_to_fall && GroundRole::active(o).is_some()
         {
             return MotionContact::Swept(ground, to);
         }
@@ -1149,7 +1149,7 @@ impl GameLogic {
         let mut v = incoming;
         if self.flight_owner(o).is_none()
             && from.y <= ground + 0.05
-            && o.pathfind_layer == PathfindLayerEnum::Ground as u8
+            && o.motion.pathfind_layer == PathfindLayerEnum::Ground as u8
             && let Some((stop, along)) = grid.ground_contact(o, from, to.with_y(from.y))
         {
             to = stop.with_y(to.y);
@@ -1165,7 +1165,7 @@ impl GameLogic {
             self.terrain_ground_height_at(pos).map_or(ground, |h| {
                 self.physics_ground_y_with_deck(
                     o,
-                    grid.layer_height_clipped(pos, o.pathfind_layer, h),
+                    grid.layer_height_clipped(pos, o.motion.pathfind_layer, h),
                 )
             })
         } else {

@@ -32,39 +32,39 @@ fn baikonur_neutron_spawn_fx_shakes_only_receiving_view() {
                 let mut template = ThingTemplate::new("ReceivingBaikonurTower");
                 template.set_health(5000.);
                 world
-                    .templates
+                    .definitions.templates
                     .insert("ReceivingBaikonurTower".into(), template);
                 let source = world
                     .create_object("ReceivingBaikonurTower", Team::USA, Vec3::ZERO)
                     .unwrap();
                 {
-                    let mut shroud = world.world_services.shroud().lock().unwrap();
+                    let mut shroud = world.services.world_services.shroud().lock().unwrap();
                     shroud.init_shroud_grid_at_origin([-2048., -2048.], 4096., 4096.);
                     shroud.reveal_map_for_player_permanently(1).unwrap();
                 }
-                world.session_view.target = Vec3::ZERO;
+                world.view.session_view.target = Vec3::ZERO;
                 (world, source)
             }
             let (mut owner, source) = world();
             let (peer, peer_source) = world();
             assert_eq!(source, peer_source);
             assert!(owner.activate_baikonur_detonation(source, Vec3::ZERO));
-            assert!(owner.session_view.impulse.intensity > 0.);
-            assert_eq!(peer.session_view.impulse.intensity, 0.);
+            assert!(owner.view.session_view.impulse.intensity > 0.);
+            assert_eq!(peer.view.session_view.impulse.intensity, 0.);
             assert_eq!(core(), before);
             assert_eq!(
-                owner.special_power_strikes.neutron_slow_death_field_count(),
+                owner.special_ops.special_power_strikes.neutron_slow_death_field_count(),
                 1
             );
             assert_eq!(
-                peer.special_power_strikes.neutron_slow_death_field_count(),
+                peer.special_ops.special_power_strikes.neutron_slow_death_field_count(),
                 0
             );
             assert!(
                 owner
                     .objects
                     .registered_values()
-                    .any(|object| object.death_effects.pending_death_fx.as_deref()
+                    .any(|object| object.life.death_effects.pending_death_fx.as_deref()
                         == Some(crate::game_logic::host_baikonur_launch::BAIKONUR_NUKE_FX))
             );
         },

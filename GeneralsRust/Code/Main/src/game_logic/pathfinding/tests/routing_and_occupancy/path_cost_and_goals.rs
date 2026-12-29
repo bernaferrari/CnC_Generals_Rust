@@ -215,7 +215,7 @@ fn seed_line_checks_fixed_occupants_against_the_receiving_mover() {
     mover_template.add_kind_of(KindOf::Vehicle);
     let mut mover = Object::new(mover_template, ObjectId(1), Team::USA);
     mover.owner_player_id = Some(0);
-    mover.collision.crusher_level = 2;
+    mover.motion.collision.crusher_level = 2;
     objects.admit(mover.id, mover);
     for (id, player, team, cell) in [
         (2, 1, Team::China, GridPos::new(8, 8)),
@@ -227,7 +227,7 @@ fn seed_line_checks_fixed_occupants_against_the_receiving_mover() {
         let position = g.grid_to_world(cell, &PathfindingGround::Flat(0.0));
         occupant.set_position(position);
         occupant.owner_player_id = Some(player);
-        occupant.collision.crushable_level = 1;
+        occupant.motion.collision.crushable_level = 1;
         objects.admit(occupant.id, occupant);
         let footprint = g.path_position_footprint(objects.lookup(&ObjectId(id)).unwrap());
         g.update_path_position_cell(&footprint, (-1, -1), position);
@@ -286,10 +286,10 @@ fn final_position_stamps_only_after_the_path_is_cleared() {
     );
     inf.set_position(stand);
     inf.owner_player_id = Some(0);
-    inf.selection_radius = 5.0;
+    inf.display.selection_radius = 5.0;
     inf.movement.path = PathRoute::from_coords(vec![stand, path_end]);
     inf.movement.path_cursor = inf.movement.path.cursor_at_ordinal(1);
-    inf.navigation.final_position = FinalPosition::new(planted, true);
+    inf.motion.navigation.final_position = FinalPosition::new(planted, true);
     let old_goal = g.update_ground_goal_cell(inf.id.0, inf.geometry_info().bounding_circle_radius(), false, (-1, -1), path_end);
     objects.admit(inf.id, inf);
     g.update_dynamic_obstacles(
@@ -316,7 +316,7 @@ fn final_position_stamps_only_after_the_path_is_cleared() {
         actor.geometry_info().bounding_circle_radius(),
         false,
         old_goal,
-        actor.navigation.final_position.target(),
+        actor.motion.navigation.final_position.target(),
     );
     g.update_dynamic_obstacles(
         objects.read(),
@@ -357,12 +357,12 @@ fn aircraft_final_cell_stamps_only_after_the_path_is_cleared() {
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     );
     jet.set_position(stand);
-    jet.locomotor.loco_appearance = LocomotorAppearance::Wings;
-    jet.locomotor.cur_locomotor_name = Some("TestWingLocomotor".into());
-    jet.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
-    jet.selection_radius = 5.0;
+    jet.motion.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    jet.motion.locomotor.cur_locomotor_name = Some("TestWingLocomotor".into());
+    jet.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    jet.display.selection_radius = 5.0;
     jet.movement.path = PathRoute::from_coords(vec![stand, path_end]);
-    jet.navigation.final_position = FinalPosition::new(planted, true);
+    jet.motion.navigation.final_position = FinalPosition::new(planted, true);
     let old_goal = g.update_aircraft_goal_cell(jet.id.0, jet.geometry_info().bounding_circle_radius(), (-1, -1), 0, path_end, true);
     objects.admit(jet.id, jet);
     g.update_dynamic_obstacles(
@@ -380,7 +380,7 @@ fn aircraft_final_cell_stamps_only_after_the_path_is_cleared() {
         actor.geometry_info().bounding_circle_radius(),
         old_goal,
         0,
-        actor.navigation.final_position.target(),
+        actor.motion.navigation.final_position.target(),
         true,
     );
     g.update_dynamic_obstacles(

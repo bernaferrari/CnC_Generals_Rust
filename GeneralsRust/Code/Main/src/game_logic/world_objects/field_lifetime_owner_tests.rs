@@ -68,9 +68,9 @@ impl Field {
     }
     fn deadline(self, object: &Object) -> Option<u32> {
         match self {
-            Self::Fire => object.area_effect.inferno_fire_field_expires_frame,
-            Self::Toxin => object.area_effect.anthrax_toxin_field_expires_frame,
-            Self::Radiation => object.area_effect.nuke_radiation_field_expires_frame,
+            Self::Fire => object.effects.area_effect.inferno_fire_field_expires_frame,
+            Self::Toxin => object.effects.area_effect.anthrax_toxin_field_expires_frame,
+            Self::Radiation => object.effects.area_effect.nuke_radiation_field_expires_frame,
         }
     }
 }
@@ -112,35 +112,35 @@ fn admit_field_definition(world: &mut GameLogic, field: Field, inactive: bool) {
 
 fn spawned_at(field: Field, inactive: bool, frame: u32) -> (GameLogic, ObjectId, u32) {
     let mut world = GameLogic::new();
-    world.frame = frame;
+    world.timing.frame = frame;
     admit_field_definition(&mut world, field, inactive);
     let id = match field {
         Field::Fire => world
             .spawn_inferno_fire_field_object(1, Vec3::ZERO, false, Team::USA)
             .unwrap(),
         Field::Toxin => {
-            world.special_power_strikes.spawn_toxin_field(
+            world.special_ops.special_power_strikes.spawn_toxin_field(
                 ObjectId(900),
                 Team::USA,
                 Vec3::ZERO,
-                world.frame,
+                world.timing.frame,
                 0,
             );
             world.spawn_anthrax_toxin_field_objects_for_new_fields();
-            world.special_power_strikes.toxin_fields()[0]
+            world.special_ops.special_power_strikes.toxin_fields()[0]
                 .object_id
                 .unwrap()
         }
         Field::Radiation => {
-            world.special_power_strikes.spawn_radiation_field(
+            world.special_ops.special_power_strikes.spawn_radiation_field(
                 ObjectId(900),
                 Team::USA,
                 Vec3::ZERO,
-                world.frame,
+                world.timing.frame,
                 0,
             );
             world.spawn_nuke_radiation_field_objects_for_new_fields();
-            world.special_power_strikes.radiation_fields()[0]
+            world.special_ops.special_power_strikes.radiation_fields()[0]
                 .object_id
                 .unwrap()
         }
@@ -154,18 +154,18 @@ fn fire_deletion_skips_body_and_die_for_both_body_classes() {
     for inactive in [true, false] {
         let (mut world, id, due) = spawned(Field::Fire, inactive);
         world.host_object_mut(id).unwrap().set_indestructible(true);
-        let before_hp = world.host_object(id).unwrap().health.current;
-        world.frame = due - 1;
+        let before_hp = world.host_object(id).unwrap().active_body_ledger.health.current;
+        world.timing.frame = due - 1;
         Field::Fire.update(&mut world);
         assert!(!world.has_pending_object_removals());
-        world.frame = due;
+        world.timing.frame = due;
         Field::Fire.update(&mut world);
         let object = world.host_object(id).unwrap();
         assert!(object.status.destroyed);
         assert!(!object.status.on_die_started);
-        assert_eq!(object.health.current, before_hp);
-        assert!(object.death_effects.pending_death_fx.is_none());
-        assert!(!object.damage.inactive_body_die_called);
+        assert_eq!(object.active_body_ledger.health.current, before_hp);
+        assert!(object.life.death_effects.pending_death_fx.is_none());
+        assert!(!object.condition.damage.inactive_body_die_called);
         Field::Fire.update(&mut world);
         world.process_destroy_list();
         assert!(world.host_object(id).is_none());
@@ -174,11 +174,11 @@ fn fire_deletion_skips_body_and_die_for_both_body_classes() {
 
 fn canonical_lifetime(object: &Object) -> (u32, bool) {
     assert!(
-        object.demise.lifetime_update.is_none(),
+        object.life.demise.lifetime_update.is_none(),
         "native owner has no competing legacy timer"
     );
     object
-        .native_lifecycle
+        .life.native_lifecycle
         .as_ref()
         .unwrap()
         .states
@@ -198,7 +198,7 @@ fn normal_lifetime_die(field: Field) {
             let events = install_expiry_witness(&mut world);
             world.add_player(Player::new(1, Team::USA, "FieldObserver", true));
             world
-                .world_services
+                .services.world_services
                 .shroud()
                 .lock()
                 .unwrap()
@@ -210,7 +210,7 @@ fn normal_lifetime_die(field: Field) {
             events
         };
         world.host_object_mut(id).unwrap().status.death_type = HostDeathType::Lasered;
-        world.frame = due - 1;
+        world.timing.frame = due - 1;
         field.update(&mut world);
         assert!(!world.has_pending_object_removals());
         #[cfg(feature = "game_client")]
@@ -218,19 +218,19 @@ fn normal_lifetime_die(field: Field) {
             events.try_iter().next().is_none(),
             "expiry FX must wait for its deadline"
         );
-        world.frame = due;
+        world.timing.frame = due;
         field.update(&mut world);
         let object = world.host_object(id).unwrap();
         assert!(object.status.on_die_started);
         assert_eq!(object.status.death_type, HostDeathType::Normal);
         assert!(
-            object.death_effects.pending_death_fx.is_none(),
+            object.life.death_effects.pending_death_fx.is_none(),
             "authored expiry FX is delivered synchronously, not replayed later"
         );
         let witness_slot = object
             .thing()
             .template
-            .native_die_declarations
+            .modules.native_die_declarations
             .as_ref()
             .unwrap()
             .iter()
@@ -238,7 +238,7 @@ fn normal_lifetime_die(field: Field) {
             .unwrap()
             .source_index;
         assert!(
-            object.native_die_runtime.completed.contains(&witness_slot),
+            object.life.native_die_runtime.completed.contains(&witness_slot),
             "the authored InstantDeath slot completed"
         );
         #[cfg(feature = "game_client")]
@@ -255,7 +255,7 @@ fn normal_lifetime_die(field: Field) {
         world
             .update_ai(&[id], 1.0 / 30.0)
             .expect("receiving AI operation succeeds");
-        assert!(world.host_object(id).unwrap().death_effects.pending_death_fx.is_none());
+        assert!(world.host_object(id).unwrap().life.death_effects.pending_death_fx.is_none());
         #[cfg(feature = "game_client")]
         assert!(
             events.try_iter().next().is_none(),
@@ -286,13 +286,13 @@ fn radiation_lifetime_uses_normal_body_kill_once() {
 fn rejected_kill_stays_asleep(field: Field) {
     let (mut world, id, due) = spawned(field, false);
     world.host_object_mut(id).unwrap().set_indestructible(true);
-    world.frame = due;
+    world.timing.frame = due;
     field.update(&mut world);
     let object = world.host_object(id).unwrap();
     assert!(object.is_alive());
-    assert_eq!(object.health.current, 100.0);
+    assert_eq!(object.active_body_ledger.health.current, 100.0);
     assert!(!object.status.on_die_started);
-    assert!(object.death_effects.pending_death_fx.is_none());
+    assert!(object.life.death_effects.pending_death_fx.is_none());
     assert!(!world.has_pending_object_removals());
     let (deadline, active) = canonical_lifetime(object);
     assert_eq!(deadline, due);
@@ -311,20 +311,20 @@ fn rejected_kill_stays_asleep(field: Field) {
     builder.restore_from_snapshot(&decoded, &mut world).unwrap();
     for receiving in [&mut fresh, &mut world] {
         let object = receiving.host_object(id).unwrap();
-        assert!(object.indestructible);
+        assert!(object.active_body_ledger.indestructible);
         assert_eq!(canonical_lifetime(object).0, due);
         assert!(!canonical_lifetime(object).1);
         receiving
             .host_object_mut(id)
             .unwrap()
             .set_indestructible(false);
-        receiving.frame = due + 100;
+        receiving.timing.frame = due + 100;
         field.update(receiving);
         receiving
             .update_ai(&[id], 1.0 / 30.0)
             .expect("receiving AI operation succeeds");
         assert!(receiving.host_object(id).unwrap().is_alive());
-        assert_eq!(receiving.host_object(id).unwrap().health.current, 100.0);
+        assert_eq!(receiving.host_object(id).unwrap().active_body_ledger.health.current, 100.0);
         assert!(!receiving.has_pending_object_removals());
     }
 }
@@ -357,26 +357,26 @@ fn contamination_expiry_uses_only_the_installed_timer() {
             )
             .unwrap();
         let object = world.host_object_mut(id).unwrap();
-        assert!(object.native_lifecycle.is_none());
+        assert!(object.life.native_lifecycle.is_none());
         assert_eq!(field.deadline(object), Some(20));
-        let mut timer = object.demise.lifetime_update.take().unwrap();
+        let mut timer = object.life.demise.lifetime_update.take().unwrap();
         assert_eq!(timer.expire_at_frame, 20);
 
         // An old timestamp cannot arm a missing timer.
-        world.frame = 20;
+        world.timing.frame = 20;
         field.update(&mut world);
         let object = world.host_object_mut(id).unwrap();
-        assert!(object.is_alive() && object.demise.lifetime_update.is_none());
+        assert!(object.is_alive() && object.life.demise.lifetime_update.is_none());
 
         // The installed timer also works without a timestamp.
-        object.area_effect.anthrax_toxin_field_expires_frame = None;
-        object.area_effect.nuke_radiation_field_expires_frame = None;
+        object.effects.area_effect.anthrax_toxin_field_expires_frame = None;
+        object.effects.area_effect.nuke_radiation_field_expires_frame = None;
         timer.expire_at_frame = 23;
-        object.demise.lifetime_update = Some(timer);
-        world.frame = 22;
+        object.life.demise.lifetime_update = Some(timer);
+        world.timing.frame = 22;
         field.update(&mut world);
         assert!(world.host_object(id).unwrap().is_alive());
-        world.frame = 23;
+        world.timing.frame = 23;
         field.update(&mut world);
         assert!(!world.host_object(id).is_some_and(Object::is_alive));
     }
@@ -399,14 +399,14 @@ fn field_creation_binds_one_receiving_lifetime_and_preserves_deadline_on_load() 
         // An early timestamp must not override the authored timer.
         let object = receiving.host_object_mut(id).unwrap();
         match field {
-            Field::Toxin => object.area_effect.anthrax_toxin_field_expires_frame = Some(due - 5),
-            Field::Radiation => object.area_effect.nuke_radiation_field_expires_frame = Some(due - 5),
+            Field::Toxin => object.effects.area_effect.anthrax_toxin_field_expires_frame = Some(due - 5),
+            Field::Radiation => object.effects.area_effect.nuke_radiation_field_expires_frame = Some(due - 5),
             Field::Fire => unreachable!(),
         }
-        receiving.frame = due - 1;
+        receiving.timing.frame = due - 1;
         field.update(&mut receiving);
         assert!(receiving.host_object(id).unwrap().is_alive());
-        receiving.frame = due;
+        receiving.timing.frame = due;
         field.update(&mut receiving);
         assert!(receiving.host_object(id).unwrap().status.on_die_started);
     }
@@ -424,16 +424,16 @@ fn same_id_field_deadlines_survive_peer_reset_clone_and_replacement() {
         drop(peer);
         let (mut replacement, replacement_id, replacement_due) = spawned_at(field, false, 21);
         assert_eq!(id, replacement_id);
-        replacement.frame = replacement_due;
+        replacement.timing.frame = replacement_due;
         field.update(&mut replacement);
         assert!(replacement.host_object(id).unwrap().status.on_die_started);
         assert_eq!(canonical_lifetime(&clone).0, due);
         assert!(canonical_lifetime(&clone).1);
-        owner.frame = due - 1;
+        owner.timing.frame = due - 1;
         field.update(&mut owner);
         assert!(owner.host_object(id).unwrap().is_alive());
         assert_eq!(canonical_lifetime(owner.host_object(id).unwrap()).0, due);
-        owner.frame = due;
+        owner.timing.frame = due;
         field.update(&mut owner);
         assert!(owner.host_object(id).unwrap().status.on_die_started);
     }

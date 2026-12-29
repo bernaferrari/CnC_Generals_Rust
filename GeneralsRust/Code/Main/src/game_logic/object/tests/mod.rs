@@ -2,7 +2,7 @@ use super::*;
 
 fn make_test_object() -> Object {
     let mut template = ThingTemplate::new("TestUnit");
-    template.is_trainable = true;
+    template.veterancy.is_trainable = true;
     let mut object = Object::new(template, ObjectId(1), Team::USA);
     // A WeaponSet names Weapon.ini templates (WeaponSet.cpp); a nameless host
     // Weapon has no definition to fire, so the unit's primary is authored.

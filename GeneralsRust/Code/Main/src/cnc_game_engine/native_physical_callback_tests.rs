@@ -74,9 +74,9 @@ impl NativeViewEffects for DestructionProbe<'_, '_> {
                 .ordered_ids()
                 .contains(&self.expected_id)
         );
-        assert_eq!(source.object.team_instance_id, Some(self.expected_team));
-        assert_eq!(source.object.team_instance_name, "RetiringSibling");
-        assert_eq!(source.object.health.current, 40.);
+        assert_eq!(source.object.identity.team_instance_id, Some(self.expected_team));
+        assert_eq!(source.object.identity.team_instance_name, "RetiringSibling");
+        assert_eq!(source.object.active_body_ledger.health.current, 40.);
         assert!(source.object.status.destroyed);
         self.runtime.retire_physical_object_drawable(source)
     }
@@ -167,8 +167,8 @@ fn actual_native_destructor_observes_unregistered_object_and_terminal_service_fa
         resident.write().unwrap().add_member(id.0);
         sibling.write().unwrap().add_member(id.0);
         let team = resident.read().unwrap().get_id();
-        world.objects.get_mut(&id).unwrap().team_instance_name = "RetiringSibling".into();
-        world.objects.get_mut(&id).unwrap().team_instance_id = Some(team);
+        world.objects.get_mut(&id).unwrap().identity.team_instance_name = "RetiringSibling".into();
+        world.objects.get_mut(&id).unwrap().identity.team_instance_id = Some(team);
         let old = world.current_native_slave_source(id, 0).unwrap();
         let peer_source = peer.current_native_slave_source(peer_id, 0).unwrap();
         with_physical_retirement_view(
@@ -231,7 +231,7 @@ fn actual_native_destructor_observes_unregistered_object_and_terminal_service_fa
                 );
                 let diagnostic = world.objects.failed_retirement_object().unwrap();
                 assert_eq!(diagnostic.id, id);
-                assert_eq!(diagnostic.team_instance_id, Some(team));
+                assert_eq!(diagnostic.identity.team_instance_id, Some(team));
                 assert!(
                     world
                         .objects
@@ -264,7 +264,7 @@ fn actual_native_destructor_observes_unregistered_object_and_terminal_service_fa
         }
         assert_eq!(service.calls, 1);
         if fail {
-            let frame = world.frame;
+            let frame = world.timing.frame;
             assert!(
                 crate::save_load::SnapshotBuilder::new()
                     .create_world_snapshot(&world)
@@ -276,11 +276,11 @@ fn actual_native_destructor_observes_unregistered_object_and_terminal_service_fa
                 }))
                 .is_err()
             );
-            assert_eq!(world.frame, frame);
+            assert_eq!(world.timing.frame, frame);
             assert!(
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| world.reset())).is_err()
             );
-            assert_eq!(world.frame, frame);
+            assert_eq!(world.timing.frame, frame);
             assert_eq!(world.objects.failed_retirement_object().unwrap().id, id);
             // Recovery is a separate native service discard, never world.reset
             // or another destructor retry. Release real CPU/Draw before drop.
@@ -520,7 +520,7 @@ fn actual_team_creation_panic_retains_exact_team_partial_native_life_and_peer() 
             Team::USA,
         );
         actor.owner_player_id = Some(1);
-        actor.team_instance_name = "NativePanicTeam".into();
+        actor.identity.team_instance_name = "NativePanicTeam".into();
         actor
     };
     let born = with_physical_retirement_view(

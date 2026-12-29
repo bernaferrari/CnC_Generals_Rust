@@ -182,7 +182,7 @@ fn sell_refunds_queued_production() {
             .set_health(1_000.0)
             .set_cost(1_000, -1);
         game_logic
-            .templates
+            .definitions.templates
             .insert("TestBarracks".to_string(), barracks);
 
         let mut infantry = ThingTemplate::new("TestInfantry");
@@ -192,7 +192,7 @@ fn sell_refunds_queued_production() {
             .set_health(100.0)
             .set_cost(100, 0);
         game_logic
-            .templates
+            .definitions.templates
             .insert("TestInfantry".to_string(), infantry);
 
         let barracks_id = game_logic
@@ -247,7 +247,7 @@ fn sell_refunds_queued_production() {
         assert!(
             game_logic
                 .host_object(barracks_id)
-                .and_then(|object| object.building_data.as_ref())
+                .and_then(|object| object.work.building_data.as_ref())
                 .map(|building| building.production_queue.is_empty())
                 .unwrap_or(true),
             "sell should drain queued production at sell start"
@@ -294,7 +294,7 @@ fn sell_refund_uses_global_sell_percentage() {
             .set_health(1_000.0)
             .set_cost(1_000, -1);
         game_logic
-            .templates
+            .definitions.templates
             .insert("TestBarracks".to_string(), barracks);
 
         let barracks_id = game_logic
@@ -351,7 +351,7 @@ fn cancel_construction_refunds_full_build_cost() {
         .set_health(1_000.0)
         .set_cost(1_000, -1);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestBarracks".to_string(), barracks);
 
     let barracks_id = game_logic
@@ -403,7 +403,7 @@ fn cancel_construction_rejects_enemy_structure() {
         .set_health(1_000.0)
         .set_cost(1_000, -1);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestBarracks".to_string(), barracks);
 
     let barracks_id = game_logic
@@ -451,7 +451,7 @@ fn queue_upgrade_refuses_when_production_queue_full() {
     bar.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    logic.templates.insert("TestBarracks".into(), bar);
+    logic.definitions.templates.insert("TestBarracks".into(), bar);
     let bid = logic
         .create_object("TestBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("barracks");
@@ -473,7 +473,7 @@ fn queue_upgrade_refuses_when_production_queue_full() {
                 kind: ProductionKind::Unit,
             });
         }
-        o.building_data = Some(Box::new(bd));
+        o.work.building_data = Some(Box::new(bd));
     }
     let money_before = logic
         .get_player(0)
@@ -524,12 +524,12 @@ fn cancel_upgrade_empty_name_cancels_production_head() {
     bar.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    logic.templates.insert("TestBarracks".into(), bar);
+    logic.definitions.templates.insert("TestBarracks".into(), bar);
     let bid = logic
         .create_object("TestBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
+        o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     }
 
     // Queue via command path so player + building both hold residual.
@@ -577,7 +577,7 @@ fn cancel_upgrade_empty_name_cancels_production_head() {
     );
     let q_empty = logic
         .host_object(bid)
-        .and_then(|o| o.building_data.as_ref())
+        .and_then(|o| o.work.building_data.as_ref())
         .map(|b| b.production_queue.is_empty())
         .unwrap_or(false);
     assert!(q_empty, "building PRODUCTION_UPGRADE head removed");

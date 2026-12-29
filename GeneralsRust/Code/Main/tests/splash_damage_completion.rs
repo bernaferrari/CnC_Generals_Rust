@@ -80,24 +80,24 @@ End
             .add_kind_of(KindOf::Selectable)
             .add_kind_of(KindOf::Attackable)
             .set_primary_weapon_none();
-        t.is_trainable = true;
-        t.veterancy_xp_thresholds = [10.0, 20.0, 1000.0];
-        t.experience_values = [xp; 4];
-        t.geometry_info.authored = true;
+        t.veterancy.is_trainable = true;
+        t.veterancy.veterancy_xp_thresholds = [10.0, 20.0, 1000.0];
+        t.veterancy.experience_values = [xp; 4];
+        t.geometry.geometry_info.authored = true;
         t
     };
     let mut shooter = make("LibrarySplashShooter", 500.0, 0.0);
     shooter.set_primary_weapon_name(&rule);
     let mut target = make("LibrarySplashVictim", health, 10.0);
     target
-        .armor_sets
+        .body.armor_sets
         .push(generals_main::game_logic::HostArmorSet {
             conditions: 0,
             armor: None,
             damage_fx: Some(rows.clone()),
         });
     for t in [shooter, target, make("LibrarySplashAnchor", 500.0, 0.0)] {
-        world.templates.insert(t.name.clone(), t);
+        world.definitions.templates.insert(t.name.clone(), t);
     }
     let shooter = world
         .create_object_for_player("LibrarySplashShooter", 0, Vec3::ZERO)
@@ -134,13 +134,13 @@ End
         assert_eq!(world.host_objects()[target].kill_experience_value(), 10.0);
         assert_eq!(world.host_objects()[target].owner_player_id, Some(1));
     }
-    assert_eq!(world.host_objects()[&shooter].experience.current, 0.0);
+    assert_eq!(world.host_objects()[&shooter].veterancy.experience.current, 0.0);
     assert_eq!(
-        world.host_objects()[&shooter].experience.level,
+        world.host_objects()[&shooter].veterancy.experience.level,
         VeterancyLevel::Rookie
     );
     assert_eq!(
-        world.host_objects()[&shooter].weapon.as_ref().unwrap().ammo,
+        world.host_objects()[&shooter].armament.weapon.as_ref().unwrap().ammo,
         Some(8)
     );
     assert!(fx.try_recv().is_err());
@@ -161,7 +161,7 @@ End
     world.update();
     assert_eq!(world.get_current_frame(), 101);
     let source = &world.host_objects()[&shooter];
-    assert_eq!(source.weapon.as_ref().unwrap().ammo, Some(7));
+    assert_eq!(source.armament.weapon.as_ref().unwrap().ammo, Some(7));
     assert_eq!(source.weapon_discharge_marker().logic_frame, 100);
     let awarded = if health > 100.0 {
         0.0
@@ -169,9 +169,9 @@ End
         count as f32 * 10.0
     };
     let expected_xp = if route_to_sink { 0.0 } else { awarded };
-    assert_eq!(source.experience.current, expected_xp);
+    assert_eq!(source.veterancy.experience.current, expected_xp);
     assert_eq!(
-        source.experience.level,
+        source.veterancy.experience.level,
         match expected_xp as u32 {
             0 => VeterancyLevel::Rookie,
             10 => VeterancyLevel::Veteran,
@@ -180,14 +180,14 @@ End
         }
     );
     if let Some(sink) = sink {
-        assert_eq!(world.host_objects()[&sink].experience.current, awarded);
+        assert_eq!(world.host_objects()[&sink].veterancy.experience.current, awarded);
     }
     for target in &targets {
         if health > 100.0 {
-            assert_eq!(world.host_objects()[target].health.current, health - 100.0);
-            assert_eq!(world.host_objects()[target].next_damage_fx_time, 103);
+            assert_eq!(world.host_objects()[target].active_body_ledger.health.current, health - 100.0);
+            assert_eq!(world.host_objects()[target].active_body_ledger.next_damage_fx_time, 103);
             assert_eq!(
-                world.host_objects()[target].last_damage_timestamp,
+                world.host_objects()[target].active_body_ledger.last_damage_timestamp,
                 Some(100)
             );
         } else {
@@ -195,7 +195,7 @@ End
         }
     }
     assert_eq!(
-        world.host_objects()[&anchor].health.current,
+        world.host_objects()[&anchor].active_body_ledger.health.current,
         if scatter { 500.0 } else { 400.0 }
     );
     let calls: Vec<_> = fx.try_iter().collect();
@@ -226,12 +226,12 @@ End
     }
     world.update();
     assert_eq!(
-        world.host_objects()[&shooter].experience.current,
+        world.host_objects()[&shooter].veterancy.experience.current,
         expected_xp,
         "no duplicate kill credit"
     );
     if let Some(sink) = sink {
-        assert_eq!(world.host_objects()[&sink].experience.current, awarded);
+        assert_eq!(world.host_objects()[&sink].veterancy.experience.current, awarded);
     }
     assert!(fx.try_recv().is_err());
 }
@@ -364,22 +364,22 @@ fn instant_splash_uses_source_to_victim_similarity_and_receiving_world_relations
 
     fire_shock_relationship_weapon(&mut ally_source, ally_id, ally_anchor);
     assert_eq!(
-        ally_source.host_objects()[&ally_neighbor].health.current,
+        ally_source.host_objects()[&ally_neighbor].active_body_ledger.health.current,
         500.0,
         "the source considers the equivalent victim an ally despite the reverse being enemy"
     );
     assert_eq!(
-        enemy_source.host_objects()[&enemy_neighbor].health.current,
+        enemy_source.host_objects()[&enemy_neighbor].active_body_ledger.health.current,
         500.0
     );
 
     fire_shock_relationship_weapon(&mut enemy_source, enemy_id, enemy_anchor);
     assert_eq!(
-        ally_source.host_objects()[&ally_neighbor].health.current,
+        ally_source.host_objects()[&ally_neighbor].active_body_ledger.health.current,
         500.0
     );
     assert_eq!(
-        enemy_source.host_objects()[&enemy_neighbor].health.current,
+        enemy_source.host_objects()[&enemy_neighbor].active_body_ledger.health.current,
         400.0,
         "an enemy relationship in both directions admits the receiving world's splash"
     );
@@ -408,21 +408,21 @@ fn scatter_splash_uses_source_to_victim_similarity_and_receiving_world_relations
 
     fire_shock_relationship_weapon(&mut ally_source, ally_id, ally_anchor);
     assert_eq!(
-        ally_source.host_objects()[&ally_neighbor].health.current,
+        ally_source.host_objects()[&ally_neighbor].active_body_ledger.health.current,
         500.0
     );
     assert_eq!(
-        enemy_source.host_objects()[&enemy_neighbor].health.current,
+        enemy_source.host_objects()[&enemy_neighbor].active_body_ledger.health.current,
         500.0
     );
 
     fire_shock_relationship_weapon(&mut enemy_source, enemy_id, enemy_anchor);
     assert_eq!(
-        ally_source.host_objects()[&ally_neighbor].health.current,
+        ally_source.host_objects()[&ally_neighbor].active_body_ledger.health.current,
         500.0
     );
     assert_eq!(
-        enemy_source.host_objects()[&enemy_neighbor].health.current,
+        enemy_source.host_objects()[&enemy_neighbor].active_body_ledger.health.current,
         400.0,
         "the scatter miss follows source-to-victim similarity before victim-to-source mask"
     );

@@ -24,7 +24,7 @@ impl PartitionManager {
     /// PartitionData::attachToObject creates its ghost before the first update.
     pub(super) fn attach_object_ghost(&mut self, object: &Object) {
         if object.is_kind_of(KindOf::Immobile)
-            && !object.get_template().default_draw_without_fog_memory
+            && !object.get_template().draw.default_draw_without_fog_memory
         {
             let id = object.id.0;
             let ghost = self.ghost_scene.add_linked_ghost_object(Some(id), true);

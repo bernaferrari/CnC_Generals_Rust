@@ -12,7 +12,7 @@ fn apply_to_ui_state_overwrites_live_identity_after_mutation() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Infantry);
     t.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("HudIdUnit".into(), t);
+    logic.definitions.templates.insert("HudIdUnit".into(), t);
     let id = logic
         .create_object("HudIdUnit", Team::USA, glam::Vec3::new(10.0, 0.0, 20.0))
         .expect("unit");
@@ -32,7 +32,7 @@ fn apply_to_ui_state_overwrites_live_identity_after_mutation() {
             &mut Default::default(),
             fixture_partition,
         );
-        o.health.current = 3.0;
+        o.active_body_ledger.health.current = 3.0;
     }
 
     // Simulate production: live walk first, then presentation overlay.
@@ -87,7 +87,7 @@ fn apply_to_ui_state_overwrites_live_identity_after_mutation() {
 fn apply_to_ui_state_copies_scripted_camera_fade() {
     let mut logic = GameLogic::new();
     let mut snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    snap.camera_fade = crate::presentation_frame::PresentationCameraFade {
+    snap.camera.fade = crate::presentation_frame::PresentationCameraFade {
         fade: 4,
         intensity: 0.5,
         diffuse: 0xff80_8080,
@@ -105,7 +105,7 @@ fn path_and_beacon_presentation() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Infantry);
     t.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("PathUnit".into(), t);
+    logic.definitions.templates.insert("PathUnit".into(), t);
     let idle = logic
         .create_object("PathUnit", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("idle");
@@ -127,8 +127,8 @@ fn path_and_beacon_presentation() {
 
     logic.note_beacon_placed(glam::Vec3::new(12.0, 0.0, 34.0));
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert_eq!(frame.new_beacons.len(), 1);
-    assert!((frame.new_beacons[0].x - 12.0).abs() < 0.01);
+    assert_eq!(frame.messages.new_beacons.len(), 1);
+    assert!((frame.messages.new_beacons[0].x - 12.0).abs() < 0.01);
 
     let mut ui = crate::ui::GameUIState::default();
     frame.apply_to_ui_state(&mut ui);
@@ -149,12 +149,12 @@ fn unit_command_cancel_upgrade_when_researching() {
     bar.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    logic.templates.insert("AmericaBarracks".into(), bar);
+    logic.definitions.templates.insert("AmericaBarracks".into(), bar);
     let bid = logic
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
+        o.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
             crate::game_logic::buildings::BuildingType::Barracks,
         )));
         o.status.selected = true;
@@ -218,12 +218,12 @@ fn structure_exposes_command_sell() {
     author_retail_command_set(&logic, &mut tb);
     tb.add_kind_of(KindOf::Structure);
     tb.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("AmericaBarracks".into(), tb);
+    logic.definitions.templates.insert("AmericaBarracks".into(), tb);
     let id = logic
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
-        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
+        o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -240,7 +240,7 @@ fn structure_exposes_command_sell() {
     // Under construction: CancelConstruction, not Sell.
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = true;
-        o.construction.percent = 0.4;
+        o.work.construction.percent = 0.4;
     }
     let frame2 = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let cmds2 = frame2.unit_command_buttons();
@@ -274,12 +274,12 @@ fn disabled_structure_keeps_sell_stop_rally() {
     tb.set_health(1000.0);
     tb.add_kind_of(KindOf::Structure);
     tb.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("AmericaBarracks".into(), tb);
+    logic.definitions.templates.insert("AmericaBarracks".into(), tb);
     let id = logic
         .create_object_for_player("AmericaBarracks", 0, glam::Vec3::ZERO)
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
-        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
+        o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         o.status.selected = true;
         o.status.disabled_emp = true;
     }
@@ -334,12 +334,12 @@ fn emp_plus_underpowered_does_not_reenable_specials() {
     tb.set_health(1000.0);
     tb.add_kind_of(KindOf::Structure);
     tb.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("AmericaPowerPlant".into(), tb);
+    logic.definitions.templates.insert("AmericaPowerPlant".into(), tb);
     let id = logic
         .create_object("AmericaPowerPlant", Team::USA, glam::Vec3::ZERO)
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
-        o.building_data = Some(Box::new(BuildingData::new(BuildingType::PowerPlant)));
+        o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::PowerPlant)));
         o.status.selected = true;
         o.status.disabled_emp = true;
         o.status.disabled_underpowered = true;
@@ -385,7 +385,7 @@ fn empty_chinook_combat_drop_restricted() {
     t.add_kind_of(KindOf::Aircraft)
         .add_kind_of(KindOf::Selectable)
         .set_health(200.0);
-    logic.templates.insert("AmericaVehicleChinook".into(), t);
+    logic.definitions.templates.insert("AmericaVehicleChinook".into(), t);
     let id = logic
         .create_object("AmericaVehicleChinook", Team::USA, glam::Vec3::ZERO)
         .expect("c");
@@ -418,12 +418,12 @@ fn generals_power_hidden_without_required_science() {
     tb.set_health(2000.0);
     tb.add_kind_of(KindOf::Structure);
     tb.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("AmericaCommandCenter".into(), tb);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), tb);
     let id = logic
         .create_object("AmericaCommandCenter", Team::USA, glam::Vec3::ZERO)
         .expect("cc");
     if let Some(o) = logic.host_object_mut(id) {
-        o.building_data = Some(Box::new(BuildingData::new(BuildingType::CommandCenter)));
+        o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::CommandCenter)));
         o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -460,16 +460,16 @@ fn human_hides_ai_only_construct_cameo() {
     tb.set_health(2000.0);
     tb.add_kind_of(KindOf::Structure);
     tb.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("AmericaWarFactory".into(), tb);
+    logic.definitions.templates.insert("AmericaWarFactory".into(), tb);
     let mut hidden = ThingTemplate::new("AmericaTankCrusader");
-    hidden.buildable_status = BSTATUS_ONLY_BY_AI;
+    hidden.construction.buildable_status = BSTATUS_ONLY_BY_AI;
     hidden.add_kind_of(KindOf::Vehicle);
-    logic.templates.insert("AmericaTankCrusader".into(), hidden);
+    logic.definitions.templates.insert("AmericaTankCrusader".into(), hidden);
     let id = logic
         .create_object("AmericaWarFactory", Team::USA, glam::Vec3::ZERO)
         .expect("wf");
     if let Some(o) = logic.host_object_mut(id) {
-        o.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
+        o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
         o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -499,13 +499,13 @@ fn presentation_feeds_unit_command_panel_buttons() {
     tu.set_health(120.0);
     tu.add_kind_of(KindOf::Infantry);
     tu.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("AmericaInfantryRanger".into(), tu);
+    logic.definitions.templates.insert("AmericaInfantryRanger".into(), tu);
     let mut tb = ThingTemplate::new("AmericaBarracks");
     author_retail_command_set(&logic, &mut tb);
     tb.set_health(1000.0);
     tb.add_kind_of(KindOf::Structure);
     tb.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("AmericaBarracks".into(), tb);
+    logic.definitions.templates.insert("AmericaBarracks".into(), tb);
     let ranger = logic
         .create_object_for_player(
             "AmericaInfantryRanger",
@@ -522,7 +522,7 @@ fn presentation_feeds_unit_command_panel_buttons() {
         .expect("b");
     if let Some(o) = logic.host_object_mut(ranger) {
         // Minimal weapon residual so has_weapon freezes true.
-        o.weapon = Some(crate::game_logic::Weapon {
+        o.armament.weapon = Some(crate::game_logic::Weapon {
             damage: 10.0,
             range: 100.0,
             ..crate::game_logic::Weapon::default()
@@ -552,8 +552,8 @@ fn presentation_feeds_unit_command_panel_buttons() {
 
     if let Some(o) = logic.host_object_mut(barracks) {
         o.status.under_construction = false;
-        o.construction.percent = 1.0;
-        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
+        o.work.construction.percent = 1.0;
+        o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     }
     logic.select_objects(0, vec![barracks]);
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -584,7 +584,7 @@ fn unit_command_exposes_deploy_for_sentry() {
         .add_kind_of(KindOf::Selectable)
         .set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleSentryDrone".into(), t);
     let id = logic
         .create_object("AmericaVehicleSentryDrone", Team::USA, glam::Vec3::ZERO)
@@ -620,7 +620,7 @@ fn presentation_applies_unit_commands_to_game_hud() {
     t.add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    logic.templates.insert("AmericaInfantryRanger".into(), t);
+    logic.definitions.templates.insert("AmericaInfantryRanger".into(), t);
     let id = logic
         .create_object("AmericaInfantryRanger", Team::USA, glam::Vec3::ZERO)
         .expect("ranger");

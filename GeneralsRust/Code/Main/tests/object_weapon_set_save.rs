@@ -5,7 +5,7 @@ use glam::Vec3;
 
 fn world() -> (GameLogic, ObjectId) {
     let mut logic = GameLogic::new();
-    logic.templates.insert(
+    logic.definitions.templates.insert(
         "GLATechnical".to_string(),
         ThingTemplate::new("GLATechnical"),
     );
@@ -25,7 +25,7 @@ fn weapon_set_flags_round_trip_in_a_real_snapshot() {
     let expected_flags = technical.weapon_condition_flags();
     // The same four bytes that used to be a positional WSFL tag remain valid
     // object residual data in OXOB; typed lifecycle state must keep them inert.
-    technical.appearance.safe_occlusion_frame = u32::from_le_bytes(*b"WSFL");
+    technical.display.appearance.safe_occlusion_frame = u32::from_le_bytes(*b"WSFL");
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
     let snapshot = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
@@ -36,7 +36,7 @@ fn weapon_set_flags_round_trip_in_a_real_snapshot() {
         .expect("restore snapshot");
     let loaded = restored.host_object(source_id).expect("restored technical");
     assert_eq!(loaded.weapon_crate_upgrade(), 1);
-    assert_eq!(loaded.appearance.safe_occlusion_frame, u32::from_le_bytes(*b"WSFL"));
+    assert_eq!(loaded.display.appearance.safe_occlusion_frame, u32::from_le_bytes(*b"WSFL"));
     assert_eq!(loaded.weapon_condition_flags(), expected_flags);
 }
 

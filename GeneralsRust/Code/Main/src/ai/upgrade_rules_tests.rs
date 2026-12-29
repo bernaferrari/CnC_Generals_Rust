@@ -72,14 +72,14 @@ End
         .map(|id| {
             let object = world.host_object(id).unwrap();
             let mut pad =
-                AIBuildingInfo::new(object.template_name.clone(), object.get_position(), 0);
+                AIBuildingInfo::new(object.identity.template_name.clone(), object.get_position(), 0);
             pad.object_id = Some(id);
             pad.is_built = true;
             pad
         })
         .collect();
     world
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&1)
         .unwrap()
@@ -96,7 +96,7 @@ fn owned_script_research_checks_authored_command_sets_in_build_list_order() {
     assert_eq!(first, peer_first);
     let cash = owner.get_player(1).unwrap().effective_supplies();
     let peer_cash = peer.get_player(1).unwrap().effective_supplies();
-    let foreign_services = std::sync::Arc::clone(&peer.world_services);
+    let foreign_services = std::sync::Arc::clone(&peer.services.world_services);
     with_world_services(&foreign_services, || {
         assert!(owner.build_owned_script_ai_upgrade(1, FLASHBANGS));
         assert!(!owner.build_owned_script_ai_upgrade(1, FLASHBANGS));
@@ -115,7 +115,7 @@ fn owned_script_research_checks_authored_command_sets_in_build_list_order() {
         world
             .host_object(id)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .map_or(0, |building| building.production_queue.len())
     };
@@ -137,7 +137,7 @@ fn upgrade_world(kind: &str, cost: u32, seconds: u32) -> (GameLogic, AIPlayer, O
     // CommandSet/residual checks remain enabled. Do not bypass canProduceUpgrade.
     let mut template = ThingTemplate::new("AmericaSupplyCenter");
     template.add_kind_of(KindOf::Structure);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let producer = world
         .create_object_for_player("AmericaSupplyCenter", 1, Vec3::ZERO)
         .expect("ready supply center");
@@ -146,7 +146,7 @@ fn upgrade_world(kind: &str, cost: u32, seconds: u32) -> (GameLogic, AIPlayer, O
         world
             .host_object(producer)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue
@@ -163,7 +163,7 @@ fn assert_queued(world: &GameLogic, producer: ObjectId, cost: u32, seconds: u32)
     let queue = &world
         .host_object(producer)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap()
         .production_queue;
@@ -193,13 +193,13 @@ fn named_ai_upgrade_queues_from_driving_rules_when_active_world_has_object_type(
     let (mut object_world, mut object_ai, object_producer) = upgrade_world("OBJECT", 654, 19);
     assert_eq!(player_producer, object_producer);
 
-    let other_stores = std::sync::Arc::clone(&object_world.world_services);
+    let other_stores = std::sync::Arc::clone(&object_world.services.world_services);
     with_world_services(&other_stores, || {
         assert!(player_ai.build_upgrade(&mut player_world, UPGRADE_AMERICA_SUPPLY_LINES));
     });
     assert_queued(&player_world, player_producer, 321, 7);
 
-    let other_stores = std::sync::Arc::clone(&player_world.world_services);
+    let other_stores = std::sync::Arc::clone(&player_world.services.world_services);
     with_world_services(&other_stores, || {
         assert!(!object_ai.build_upgrade(&mut object_world, UPGRADE_AMERICA_SUPPLY_LINES));
     });
@@ -218,7 +218,7 @@ fn named_ai_upgrade_queues_from_driving_rules_when_active_world_has_object_type(
         object_world
             .host_object(object_producer)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue
@@ -231,12 +231,12 @@ fn named_ai_upgrade_queues_authored_cost_and_time_in_each_driving_world() {
     let (mut first, mut first_ai, first_producer) = upgrade_world("PLAYER", 321, 7);
     let (mut second, mut second_ai, second_producer) = upgrade_world("PLAYER", 654, 19);
     assert_eq!(first_producer, second_producer);
-    let other_stores = std::sync::Arc::clone(&second.world_services);
+    let other_stores = std::sync::Arc::clone(&second.services.world_services);
     with_world_services(&other_stores, || {
         assert!(first_ai.build_upgrade(&mut first, UPGRADE_AMERICA_SUPPLY_LINES));
     });
     assert_queued(&first, first_producer, 321, 7);
-    let other_stores = std::sync::Arc::clone(&first.world_services);
+    let other_stores = std::sync::Arc::clone(&first.services.world_services);
     with_world_services(&other_stores, || {
         assert!(second_ai.build_upgrade(&mut second, UPGRADE_AMERICA_SUPPLY_LINES));
     });

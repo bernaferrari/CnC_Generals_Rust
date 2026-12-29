@@ -88,19 +88,19 @@ fn quick_exit_completion_restores_guard_before_same_tick_dispatch() {
             &mut world,
             &[crate::fixture_content::FixtureObject::new("UnitAiLifetime").walker()],
         );
-        world.frame = frame;
+        world.timing.frame = frame;
         let unit_id = ObjectId(934204);
         let guard_id = ObjectId(934205);
-        let template = world.templates["UnitAiLifetime"].clone();
+        let template = world.definitions.templates["UnitAiLifetime"].clone();
         let mut unit = Object::new(template, unit_id, Team::USA);
-        unit.navigation.close_enough_dist = Some(1.0);
+        unit.motion.navigation.close_enough_dist = Some(1.0);
         unit.movement.set_path_coords(vec![endpoint; points]);
         unit.movement.target_position = Some(endpoint);
-        unit.collision.can_path_through_units = true;
+        unit.motion.collision.can_path_through_units = true;
         world.add_object(unit);
         // A newly admitted AI starts Idle (AIUpdateInterface ctor); the
         // temporary exit's Moving state is entered on the admitted Object.
-        let frame = world.frame;
+        let frame = world.timing.frame;
         world.host_object_mut(unit_id).unwrap().set_ai_state(
             crate::game_logic::AIState::Moving,
             frame,
@@ -111,7 +111,7 @@ fn quick_exit_completion_restores_guard_before_same_tick_dispatch() {
         let admitted = world.host_object_mut(unit_id).unwrap();
         admitted.set_guard_target_data(Some(guard_id));
         admitted.set_adjust_destinations(false);
-        let guard_template = world.templates["UnitAiLifetime"].clone();
+        let guard_template = world.definitions.templates["UnitAiLifetime"].clone();
         world.add_object(Object::new(guard_template, guard_id, Team::USA));
         world
             .unit_ai_runtime_mut(unit_id)
@@ -135,7 +135,7 @@ fn quick_exit_completion_restores_guard_before_same_tick_dispatch() {
             );
             assert!(unit.movement.path.is_empty(), "{label}");
             assert_eq!(unit.movement.target_position, None, "{label}");
-            assert!(!unit.collision.can_path_through_units, "{label}");
+            assert!(!unit.motion.collision.can_path_through_units, "{label}");
             assert!(unit.adjust_destinations(), "{label}");
             assert_eq!(
                 world
@@ -185,11 +185,11 @@ fn quick_exit_deadline_preserves_path_at_end_frame_and_expires_next_frame() {
     let mut unit = object(unit_id);
     unit.movement.set_path_coords(vec![endpoint, endpoint]);
     unit.movement.target_position = Some(endpoint);
-    unit.collision.can_path_through_units = true;
+    unit.motion.collision.can_path_through_units = true;
     world.add_object(unit);
     // A newly admitted AI starts Idle (AIUpdateInterface ctor); the
     // temporary exit's Moving state is entered on the admitted Object.
-    let frame = world.frame;
+    let frame = world.timing.frame;
     world.host_object_mut(unit_id).unwrap().set_ai_state(
         crate::game_logic::AIState::Moving,
         frame,
@@ -211,7 +211,7 @@ fn quick_exit_deadline_preserves_path_at_end_frame_and_expires_next_frame() {
     ));
     runtime.set_guard_scan_deadline(Some(10));
 
-    world.frame = 10;
+    world.timing.frame = 10;
     let _ = world.update_support_states(&[unit_id], 1.0 / 30.0);
     let unit = world.host_object(unit_id).unwrap();
     assert_eq!(
@@ -220,7 +220,7 @@ fn quick_exit_deadline_preserves_path_at_end_frame_and_expires_next_frame() {
         "C++ continuing temporary exit state is still active at its end frame"
     );
     assert_eq!(unit.movement.path.coords(), vec![endpoint, endpoint]);
-    assert!(unit.collision.can_path_through_units);
+    assert!(unit.motion.collision.can_path_through_units);
     assert!(!unit.adjust_destinations());
     assert_eq!(
         world
@@ -230,12 +230,12 @@ fn quick_exit_deadline_preserves_path_at_end_frame_and_expires_next_frame() {
         Some(10)
     );
 
-    world.frame = 11;
+    world.timing.frame = 11;
     let _ = world.update_support_states(&[unit_id], 1.0 / 30.0);
     let unit = world.host_object(unit_id).unwrap();
     assert_eq!(unit.ai_state(), crate::game_logic::AIState::GuardingObject);
     assert!(unit.movement.path.is_empty());
-    assert!(!unit.collision.can_path_through_units);
+    assert!(!unit.motion.collision.can_path_through_units);
     assert!(unit.adjust_destinations());
     assert_eq!(
         world
@@ -280,7 +280,7 @@ fn unit_ai_runtime_query_clone_and_live_crush_reinsert_preserve_existing_state()
     world.add_object(object(crusher_id));
     seed_runtime(&mut world, id);
     let expected = runtime(&world, id);
-    let generation = world.host_object(id).unwrap().visual_object_generation;
+    let generation = world.host_object(id).unwrap().display.visual_object_generation;
     let query_snapshot = world.host_object(id).unwrap().clone();
     assert_eq!(
         (
@@ -298,7 +298,7 @@ fn unit_ai_runtime_query_clone_and_live_crush_reinsert_preserve_existing_state()
     assert!(!world.apply_overlap_crush_check(crusher_id, id, false).unwrap());
     assert_eq!(runtime(&world, id), expected);
     assert_eq!(
-        world.host_object(id).unwrap().visual_object_generation,
+        world.host_object(id).unwrap().display.visual_object_generation,
         generation
     );
 }
@@ -309,11 +309,11 @@ fn suspended_quick_exit_does_not_bypass_invalid_sally_cleanup() {
         let mut world = GameLogic::new();
         let id = ObjectId(934207);
         let mut unit = object(id);
-        unit.collision.can_path_through_units = true;
+        unit.motion.collision.can_path_through_units = true;
         world.add_object(unit);
         // A newly admitted AI starts Idle (AIUpdateInterface ctor); the
         // temporary exit's Moving state is entered on the admitted Object.
-        let frame = world.frame;
+        let frame = world.timing.frame;
         world.host_object_mut(id).unwrap().set_ai_state(
             crate::game_logic::AIState::Moving,
             frame,
@@ -328,18 +328,18 @@ fn suspended_quick_exit_does_not_bypass_invalid_sally_cleanup() {
         unit.set_adjust_destinations(false);
         assert!(unit.has_guard_quick_exit_overlay());
         match invalid {
-            "dead" => unit.health.current = 0.0,
+            "dead" => unit.active_body_ledger.health.current = 0.0,
             "effectively dead" => unit.status.effectively_dead = true,
             "contained" => {
                 unit.set_contained_by_with_partition_owner(Some(ObjectId(934208)), true, partition)
             }
             _ => unreachable!(),
         }
-        world.infrastructure.tunnel_network.mark_sally(id);
-        assert!(world.infrastructure.tunnel_network.sally_unit_ids().contains(&id));
+        world.economy.infrastructure.tunnel_network.mark_sally(id);
+        assert!(world.economy.infrastructure.tunnel_network.sally_unit_ids().contains(&id));
         let _ = world.update_support_states(&[id], 1.0 / 30.0);
         assert!(
-            !world.infrastructure.tunnel_network.sally_unit_ids().contains(&id),
+            !world.economy.infrastructure.tunnel_network.sally_unit_ids().contains(&id),
             "{invalid} sally must be cleaned even with retained overlay fields"
         );
     }

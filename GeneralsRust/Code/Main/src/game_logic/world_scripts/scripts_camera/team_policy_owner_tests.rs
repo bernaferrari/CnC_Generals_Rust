@@ -19,11 +19,11 @@ fn fixture() -> (GameLogic, [u32; 2], [ObjectId; 2], ObjectId) {
     let mut unit = ThingTemplate::new(UNIT);
     unit.add_kind_of(KindOf::Infantry).set_health(100.0);
     unit.set_authored_ai_update_interface(Some(true));
-    world.templates.insert(unit.name.clone(), unit);
+    world.definitions.templates.insert(unit.name.clone(), unit);
     let mut non_ai = ThingTemplate::new("PolicyBuilding");
     non_ai.add_kind_of(KindOf::Structure).set_health(100.0);
     non_ai.set_authored_ai_update_interface(Some(false));
-    world.templates.insert(non_ai.name.clone(), non_ai);
+    world.definitions.templates.insert(non_ai.name.clone(), non_ai);
 
     let teams = {
         let mut factory = world.team_factory.lock().unwrap();
@@ -241,15 +241,15 @@ fn authored_recruitability_is_consumed_by_the_exact_team_instance() {
 
     assert!(owner.recruit_owned_specific_ai_team_with_ui(1, DESTINATION, 500.0, None, &mut None));
     assert_eq!(
-        owner.host_object(units[0]).unwrap().team_instance_name,
+        owner.host_object(units[0]).unwrap().identity.team_instance_name,
         DESTINATION
     );
     assert_eq!(
-        owner.host_object(units[1]).unwrap().team_instance_id,
+        owner.host_object(units[1]).unwrap().identity.team_instance_id,
         Some(teams[1])
     );
     assert_eq!(
-        peer.host_object(peer_units[0]).unwrap().team_instance_id,
+        peer.host_object(peer_units[0]).unwrap().identity.team_instance_id,
         Some(peer_teams[0])
     );
 }

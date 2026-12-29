@@ -255,10 +255,10 @@ fn snapshot_restore_rebuilds_garrisoned_units_from_occupants() {
     let mut source = GameLogic::new();
     let mut bunker = ThingTemplate::new("TestBunker");
     bunker.add_kind_of(KindOf::Structure);
-    source.templates.insert("TestBunker".to_string(), bunker);
+    source.definitions.templates.insert("TestBunker".to_string(), bunker);
     let mut ranger = ThingTemplate::new("TestRanger");
     ranger.add_kind_of(KindOf::Infantry);
-    source.templates.insert("TestRanger".to_string(), ranger);
+    source.definitions.templates.insert("TestRanger".to_string(), ranger);
 
     let bunker_id = source
         .create_object("TestBunker", Team::USA, Vec3::ZERO)
@@ -268,27 +268,27 @@ fn snapshot_restore_rebuilds_garrisoned_units_from_occupants() {
         .expect("ranger");
     {
         let bunker = source.host_object_mut(bunker_id).expect("bunker obj");
-        bunker.occupants.push(ranger_id);
-        if let Some(data) = bunker.building_data.as_mut() {
+        bunker.transit.occupants.push(ranger_id);
+        if let Some(data) = bunker.work.building_data.as_mut() {
             data.garrisoned_units.push(ranger_id);
         }
     }
     if let Some(ranger) = source.host_object_mut(ranger_id) {
-        ranger.contained_by = Some(bunker_id);
+        ranger.transit.contained_by = Some(bunker_id);
     }
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
     let mut restored = GameLogic::new();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore");
 
     let bunker = restored.host_object(bunker_id).expect("restored bunker");
-    assert_eq!(bunker.occupants, vec![ranger_id]);
+    assert_eq!(bunker.transit.occupants, vec![ranger_id]);
     let garrisoned = bunker
-        .building_data
+        .work.building_data
         .as_ref()
         .map(|data| data.garrisoned_units.clone())
         .unwrap_or_default();
@@ -303,14 +303,14 @@ fn snapshot_restore_rebuilds_garrisoned_units_from_occupants() {
 fn snapshot_round_trips_object_instance_name() {
     let mut source = GameLogic::new();
     source
-        .templates
+        .definitions.templates
         .insert("USA_Ranger".to_string(), ThingTemplate::new("USA_Ranger"));
     let id = source
         .create_object("USA_Ranger", Team::USA, Vec3::ZERO)
         .expect("create");
     {
         let object = source.host_object_mut(id).expect("object");
-        object.name = "ScriptNamedRanger".to_string();
+        object.identity.name = "ScriptNamedRanger".to_string();
     }
 
     let builder = SnapshotBuilder::new();
@@ -318,13 +318,13 @@ fn snapshot_round_trips_object_instance_name() {
     assert_eq!(snapshot.objects[&id].instance_name, "ScriptNamedRanger");
 
     let mut restored = GameLogic::new();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore");
     let loaded = restored.host_object(id).expect("restored");
-    assert_eq!(loaded.template_name, "USA_Ranger");
-    assert_eq!(loaded.name, "ScriptNamedRanger");
+    assert_eq!(loaded.identity.template_name, "USA_Ranger");
+    assert_eq!(loaded.identity.name, "ScriptNamedRanger");
 }
 
 #[test]
@@ -376,7 +376,7 @@ fn snapshot_round_trips_guard_anchors() {
 fn typed_world_round_trips_instance_name_and_guard_tail() {
     let mut source = GameLogic::new();
     source
-        .templates
+        .definitions.templates
         .insert("NamedGuard".to_string(), ThingTemplate::new("NamedGuard"));
     let id = source
         .create_object("NamedGuard", Team::USA, Vec3::ZERO)
@@ -413,7 +413,7 @@ fn snapshot_round_trips_cia_vision_spied_and_registry() {
     let mut source = GameLogic::new();
     source.add_player(Player::new(0, Team::USA, "USA", true));
     source
-        .templates
+        .definitions.templates
         .insert("TestTank".to_string(), ThingTemplate::new("TestTank"));
     let caster = source
         .create_object("TestTank", Team::USA, Vec3::new(10.0, 0.0, 10.0))
@@ -442,7 +442,7 @@ fn snapshot_round_trips_cia_vision_spied_and_registry() {
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(0, Team::USA, "USA", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore");
@@ -464,14 +464,14 @@ fn snapshot_round_trips_cia_vision_spied_and_registry() {
 #[test]
 fn snapshot_round_trips_builder_id_and_dozer_build_task() {
     let (mut source, dozer, scaffold) = admitted_builder_native_world();
-    source.frame = 77;
+    source.timing.frame = 77;
     source.dozer_new_task_build(dozer, scaffold).unwrap();
     assert_eq!(
-        source.host_object(scaffold).unwrap().construction.builder_id,
+        source.host_object(scaffold).unwrap().work.construction.builder_id,
         Some(dozer)
     );
     assert_eq!(
-        source.host_object(dozer).unwrap().dozer_tasks.current,
+        source.host_object(dozer).unwrap().work.dozer_tasks.current,
         generals_sim::dozer::DozerTask::Invalid
     );
     let builder = SnapshotBuilder::new();
@@ -485,10 +485,10 @@ fn snapshot_round_trips_builder_id_and_dozer_build_task() {
         .restore_from_snapshot(&decoded, &mut restored)
         .expect("restore admitted receiving source");
     assert_eq!(
-        restored.host_object(scaffold).unwrap().construction.builder_id,
+        restored.host_object(scaffold).unwrap().work.construction.builder_id,
         Some(dozer)
     );
-    let loaded = &restored.host_object(dozer).unwrap().dozer_tasks;
+    let loaded = &restored.host_object(dozer).unwrap().work.dozer_tasks;
     assert_eq!(loaded.requests[0].target, Some(scaffold));
     assert_eq!(loaded.requests[0].order_frame, 77);
     assert_eq!(
@@ -504,15 +504,15 @@ fn snapshot_round_trips_sell_list_mid_sell() {
     source.add_player(Player::new(0, Team::USA, "USA", true));
     let mut plant = ThingTemplate::new("AmericaPowerPlant");
     plant.add_kind_of(KindOf::Structure).set_health(500.0);
-    plant.build_cost.supplies = 800;
+    plant.construction.build_cost.supplies = 800;
     source
-        .templates
+        .definitions.templates
         .insert("AmericaPowerPlant".to_string(), plant);
     let id = source
         .create_object("AmericaPowerPlant", Team::USA, Vec3::ZERO)
         .expect("plant");
     if let Some(obj) = source.host_object_mut(id) {
-        obj.construction.percent = 1.0;
+        obj.work.construction.percent = 1.0;
         obj.set_status_under_construction(false);
         obj.set_status_reconstructing(false);
     }
@@ -527,7 +527,7 @@ fn snapshot_round_trips_sell_list_mid_sell() {
     let entries = [(other, sell_frame + 10), (id, sell_frame)];
 
     let mut peer = GameLogic::new();
-    peer.templates = source.templates.clone();
+    peer.definitions.templates = source.definitions.templates.clone();
     let peer_id = peer
         .create_object("AmericaPowerPlant", Team::USA, Vec3::ZERO)
         .expect("peer plant");
@@ -549,7 +549,7 @@ fn snapshot_round_trips_sell_list_mid_sell() {
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(0, Team::USA, "USA", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     restored.restore_sell_list_from_snapshot(&[(id, sell_frame + 300)]);
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
@@ -559,10 +559,10 @@ fn snapshot_round_trips_sell_list_mid_sell() {
         restored.is_object_being_sold(id),
         "load must keep the building on BuildAssistant sell_list"
     );
-    let before = restored.host_object(id).unwrap().construction.percent;
+    let before = restored.host_object(id).unwrap().work.construction.percent;
     restored.set_current_frame(u64::from(sell_frame.saturating_add(50)));
     restored.update_sell_list();
-    let after = restored.host_object(id).unwrap().construction.percent;
+    let after = restored.host_object(id).unwrap().work.construction.percent;
     assert!(
         after < before,
         "restored sell_list must keep deconstructing (before={before}, after={after})"
@@ -575,7 +575,7 @@ fn snapshot_round_trips_sell_list_mid_sell() {
 fn typed_world_round_trips_cia_builder_sell_tail() {
 
     let (mut source, dozer, scaffold) = admitted_builder_native_world();
-    source.frame = 12;
+    source.timing.frame = 12;
     source.dozer_new_task_build(dozer, scaffold).unwrap();
     let mut world = SnapshotBuilder::new()
         .create_world_snapshot(&source)
@@ -623,10 +623,10 @@ fn typed_world_round_trips_cia_builder_sell_tail() {
 fn snapshot_round_trips_sole_heal_contain_original_team_formation() {
     let mut source = GameLogic::new();
     source
-        .templates
+        .definitions.templates
         .insert("HealUnit".to_string(), ThingTemplate::new("HealUnit"));
     source
-        .templates
+        .definitions.templates
         .insert("GarrBldg".to_string(), ThingTemplate::new("GarrBldg"));
     source.add_player(Player::new(1, Team::USA, "USA", true));
     source.set_current_frame(400);
@@ -642,19 +642,19 @@ fn snapshot_round_trips_sole_heal_contain_original_team_formation() {
         .expect("building");
     {
         let object = source.host_object_mut(patient).expect("patient");
-        object.healing.sole_healing_benefactor = Some(healer);
-        object.healing.sole_healing_benefactor_expiration_frame = 480;
+        object.condition.healing.sole_healing_benefactor = Some(healer);
+        object.condition.healing.sole_healing_benefactor_expiration_frame = 480;
         object.set_formation(7, glam::Vec2::new(-12.0, 4.0));
     }
     source.stamp_contained_by_frame(patient, 350);
     {
         let object = source.host_object_mut(building).expect("building");
-        object.object_type = crate::game_logic::ObjectType::Building;
+        object.identity.object_type = crate::game_logic::ObjectType::Building;
         let mut building_data = crate::game_logic::buildings::BuildingData::new(
             crate::game_logic::buildings::BuildingType::Bunker,
         );
         building_data.original_team = Some(Team::China);
-        object.building_data = Some(Box::new(building_data));
+        object.work.building_data = Some(Box::new(building_data));
     }
 
     let builder = SnapshotBuilder::new();
@@ -678,20 +678,20 @@ fn snapshot_round_trips_sole_heal_contain_original_team_formation() {
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(1, Team::USA, "USA", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore persist");
     let patient_obj = restored.host_object(patient).expect("patient restored");
-    assert_eq!(patient_obj.healing.sole_healing_benefactor, Some(healer));
-    assert_eq!(patient_obj.healing.sole_healing_benefactor_expiration_frame, 480);
-    assert_eq!(patient_obj.navigation.formation_id, 7);
-    assert!((patient_obj.navigation.formation_offset.x + 12.0).abs() < 0.01);
+    assert_eq!(patient_obj.condition.healing.sole_healing_benefactor, Some(healer));
+    assert_eq!(patient_obj.condition.healing.sole_healing_benefactor_expiration_frame, 480);
+    assert_eq!(patient_obj.motion.navigation.formation_id, 7);
+    assert!((patient_obj.motion.navigation.formation_offset.x + 12.0).abs() < 0.01);
     assert_eq!(restored.contained_by_frame_for_snapshot(patient), Some(350));
     let building_obj = restored.host_object(building).expect("building restored");
     assert_eq!(
         building_obj
-            .building_data
+            .work.building_data
             .as_ref()
             .and_then(|data| data.original_team),
         Some(Team::China)
@@ -702,7 +702,7 @@ fn snapshot_round_trips_sole_heal_contain_original_team_formation() {
 fn snapshot_round_trips_experience_sink_and_scalar() {
     let mut source = GameLogic::new();
     source
-        .templates
+        .definitions.templates
         .insert("XpUnit".to_string(), ThingTemplate::new("XpUnit"));
     source.add_player(Player::new(1, Team::USA, "USA", true));
     let tank = source
@@ -724,13 +724,13 @@ fn snapshot_round_trips_experience_sink_and_scalar() {
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(1, Team::USA, "USA", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore xp");
     let rider_obj = restored.host_object(rider).expect("rider restored");
-    assert_eq!(rider_obj.experience_sink, Some(tank));
-    assert!((rider_obj.experience_scalar - 2.0).abs() < f32::EPSILON);
+    assert_eq!(rider_obj.veterancy.experience_sink, Some(tank));
+    assert!((rider_obj.veterancy.experience_scalar - 2.0).abs() < f32::EPSILON);
 }
 
 #[test]
@@ -740,7 +740,7 @@ fn snapshot_round_trips_scoring_restriction_cave_tunnel_airfield() {
         "snapshot_round_trips_scoring_restriction_cave_tunnel_airfield",
         || {
             let mut source = GameLogic::new();
-            source.templates.insert("SavedCaveRider".into(), ThingTemplate::new("SavedCaveRider"));
+            source.definitions.templates.insert("SavedCaveRider".into(), ThingTemplate::new("SavedCaveRider"));
             source.add_player(Player::new(1, Team::USA, "USA", true));
             let rider = source.create_object("SavedCaveRider", Team::USA, Vec3::ZERO).unwrap();
             let tunnel_rider = source
@@ -811,7 +811,7 @@ fn snapshot_round_trips_scoring_restriction_cave_tunnel_airfield() {
             // C++ loads the map's sides (and their team prototypes) before
             // TeamFactory::xfer, so the loading game owns the same player.
             let mut restored = GameLogic::new();
-            restored.templates = source.templates.clone();
+            restored.definitions.templates = source.definitions.templates.clone();
             restored.add_player(Player::new(1, Team::USA, "USA", true));
             builder
                 .restore_from_snapshot(&snapshot, &mut restored)
@@ -844,7 +844,7 @@ fn snapshot_round_trips_ui_script_radar_water_drawable() {
         "snapshot_round_trips_ui_script_radar_water_drawable",
         || {
             let mut source = GameLogic::new();
-            source.draw_effects.native_hulk_max_lifetime_override = 42;
+            source.view.draw_effects.native_hulk_max_lifetime_override = 42;
             source.set_rank_points_to_add_at_game_start(15);
             source.set_draw_icon_ui(false);
             source.set_show_behind_building_markers(false);
@@ -928,7 +928,7 @@ fn snapshot_round_trips_ui_script_radar_water_drawable() {
                 gamelogic::helpers::TheGameLogic::get_draw_icon_ui(),
                 "receiving restore must leave standalone Core drawIconUI unchanged"
             );
-            assert_eq!(restored.draw_effects.native_hulk_max_lifetime_override, 42);
+            assert_eq!(restored.view.draw_effects.native_hulk_max_lifetime_override, 42);
             assert_eq!(
                 gamelogic::helpers::TheGameLogic::get_hulk_max_lifetime_override(),
                 -1,
@@ -981,7 +981,7 @@ fn snapshot_round_trips_ui_script_radar_water_drawable() {
 fn spy_vision_update_timers_survive_snapshot_and_keep_sabotage_dark() {
     let mut source = GameLogic::new();
     source.set_current_frame(200);
-    source.templates.insert(
+    source.definitions.templates.insert(
         "ChinaInternetCenter".into(),
         ThingTemplate::new("ChinaInternetCenter"),
     );
@@ -1005,7 +1005,7 @@ fn spy_vision_update_timers_survive_snapshot_and_keep_sabotage_dark() {
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(1, Team::China, "China", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snap, &mut restored)
         .expect("restore");
@@ -1020,7 +1020,7 @@ fn spy_vision_update_timers_survive_snapshot_and_keep_sabotage_dark() {
         );
     }
 
-    restored.frame = 349;
+    restored.timing.frame = 349;
     {
         let obj = restored.host_object_mut(id).expect("pre-expiry");
         obj.tick_spy_vision_disabled(349);
@@ -1028,7 +1028,7 @@ fn spy_vision_update_timers_survive_snapshot_and_keep_sabotage_dark() {
         assert_eq!(obj.status.spy_vision_disabled_until_frame, 350);
     }
 
-    restored.frame = 350;
+    restored.timing.frame = 350;
     let obj = restored.host_object_mut(id).expect("post-expiry");
     obj.tick_spy_vision_disabled(350);
     assert!(
@@ -1047,7 +1047,7 @@ fn disabled_paralyzed_freeze_survives_snapshot_until_saved_frame() {
     let mut source = GameLogic::new();
     source.set_current_frame(80);
     source
-        .templates
+        .definitions.templates
         .insert("USARanger".into(), ThingTemplate::new("USARanger"));
     source.add_player(Player::new(1, Team::USA, "USA", true));
     let id = source
@@ -1069,7 +1069,7 @@ fn disabled_paralyzed_freeze_survives_snapshot_until_saved_frame() {
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(1, Team::USA, "USA", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snap, &mut restored)
         .expect("restore");
@@ -1080,7 +1080,7 @@ fn disabled_paralyzed_freeze_survives_snapshot_until_saved_frame() {
         assert!(obj.is_disabled(), "plan-change freeze must hold after load");
     }
 
-    restored.frame = 139;
+    restored.timing.frame = 139;
     {
         let obj = restored.host_object_mut(id).expect("pre-expiry");
         obj.tick_disabled_paralyzed(139);
@@ -1088,7 +1088,7 @@ fn disabled_paralyzed_freeze_survives_snapshot_until_saved_frame() {
         assert_eq!(obj.status.disabled_paralyzed_until_frame, 140);
     }
 
-    restored.frame = 140;
+    restored.timing.frame = 140;
     let obj = restored.host_object_mut(id).expect("post-expiry");
     obj.tick_disabled_paralyzed(140);
     assert!(
@@ -1102,7 +1102,7 @@ fn disabled_paralyzed_freeze_survives_snapshot_until_saved_frame() {
 fn parachute_contain_mid_fall_survives_snapshot() {
     let mut source = GameLogic::new();
     source.set_current_frame(30);
-    source.templates.insert(
+    source.definitions.templates.insert(
         "AmericaInfantryPilot".into(),
         ThingTemplate::new("AmericaInfantryPilot"),
     );
@@ -1141,7 +1141,7 @@ fn parachute_contain_mid_fall_survives_snapshot() {
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(1, Team::USA, "USA", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snap, &mut restored)
         .expect("restore");
@@ -1162,7 +1162,7 @@ fn faerie_fire_timer_survives_snapshot_and_expires_on_saved_frame() {
     let mut source = GameLogic::new();
     source.set_current_frame(60);
     source
-        .templates
+        .definitions.templates
         .insert("GLARebel".into(), ThingTemplate::new("GLARebel"));
     source.add_player(Player::new(1, Team::GLA, "GLA", true));
     let id = source
@@ -1181,32 +1181,32 @@ fn faerie_fire_timer_survives_snapshot_and_expires_on_saved_frame() {
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(1, Team::GLA, "GLA", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snap, &mut restored)
         .expect("restore");
     {
         let obj = restored.host_object(id).expect("restored");
         assert!(obj.is_faerie_fire());
-        assert_eq!(obj.damage.faerie_fire_until_frame, 90);
+        assert_eq!(obj.condition.damage.faerie_fire_until_frame, 90);
     }
 
-    restored.frame = 89;
+    restored.timing.frame = 89;
     {
         let obj = restored.host_object_mut(id).expect("pre-expiry");
         obj.tick_faerie_fire(89);
         assert!(obj.is_faerie_fire());
-        assert_eq!(obj.damage.faerie_fire_until_frame, 90);
+        assert_eq!(obj.condition.damage.faerie_fire_until_frame, 90);
     }
 
-    restored.frame = 90;
+    restored.timing.frame = 90;
     let obj = restored.host_object_mut(id).expect("post-expiry");
     obj.tick_faerie_fire(90);
     assert!(
         !obj.is_faerie_fire(),
         "FAERIE_FIRE must expire on the saved frame after load"
     );
-    assert_eq!(obj.damage.faerie_fire_until_frame, 0);
+    assert_eq!(obj.condition.damage.faerie_fire_until_frame, 0);
 }
 
 fn admitted_builder_native_world() -> (GameLogic, ObjectId, ObjectId) {
@@ -1235,7 +1235,7 @@ fn snapshot_round_trips_vision_spied_refcounts() {
     let mut source = GameLogic::new();
     source.add_player(Player::new(0, Team::USA, "USA", true));
     source
-        .templates
+        .definitions.templates
         .insert("TestTank".to_string(), ThingTemplate::new("TestTank"));
     let enemy = source
         .create_object("TestTank", Team::China, Vec3::new(400.0, 0.0, 400.0))
@@ -1250,13 +1250,13 @@ fn snapshot_round_trips_vision_spied_refcounts() {
     let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(0, Team::USA, "USA", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore");
     let obj = restored.host_object(enemy).unwrap();
-    assert_eq!(obj.concealment.vision_spies.counts()[0], 2, "load must keep refcount");
-    assert_eq!(obj.concealment.vision_spies.mask(), 1);
+    assert_eq!(obj.sensors.concealment.vision_spies.counts()[0], 2, "load must keep refcount");
+    assert_eq!(obj.sensors.concealment.vision_spies.mask(), 1);
     assert!(obj.is_vision_spied_by_player(0));
 }
 
@@ -1264,7 +1264,7 @@ fn snapshot_round_trips_vision_spied_refcounts() {
 fn snapshot_keeps_negative_only_vision_spy_counts() {
     let mut source = GameLogic::new();
     source
-        .templates
+        .definitions.templates
         .insert("SpyTarget".into(), ThingTemplate::new("SpyTarget"));
     let id = source
         .create_object("SpyTarget", Team::China, Vec3::ZERO)
@@ -1276,7 +1276,7 @@ fn snapshot_keeps_negative_only_vision_spy_counts() {
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let snapshot = WorldSnapshot::from_bytes(&snapshot.to_bytes().unwrap()).unwrap();
     let mut restored = GameLogic::new();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();

@@ -38,7 +38,7 @@ impl<'a> CommandExecutor<'a> {
         // the scatter/clamp circle from the pick `selection_radius` like
         // Object::construct does for other unauthored-size consumers.
         if !(*unit.geometry_info()).authored && g.radius <= 1.0 + f32::EPSILON {
-            unit.selection_radius.max(radius).max(1.0)
+            unit.display.selection_radius.max(radius).max(1.0)
         } else {
             radius.max(1.0)
         }
@@ -56,10 +56,10 @@ impl<'a> CommandExecutor<'a> {
             id: obj.id,
             position: obj.get_position(),
             bounding_radius: Self::bounding_circle_radius(obj),
-            formation_id: obj.navigation.formation_id,
-            formation_offset: obj.navigation.formation_offset,
+            formation_id: obj.motion.navigation.formation_id,
+            formation_offset: obj.motion.navigation.formation_offset,
             alive: obj.is_alive(),
-            held_or_contained: obj.status.disabled_held || obj.contained_by.is_some(),
+            held_or_contained: obj.status.disabled_held || obj.transit.contained_by.is_some(),
             disabled_held: obj.status.disabled_held,
             immobile: obj.is_kind_of(crate::game_logic::KindOf::Immobile),
             structure: obj.is_kind_of(crate::game_logic::KindOf::Structure),
@@ -78,11 +78,11 @@ impl<'a> CommandExecutor<'a> {
             max_speed: obj.movement.max_speed.max(0.0),
             effective_max_speed: obj.effective_max_speed().max(0.0),
             movement_penalty_or_worse: matches!(
-                obj.body_damage_state,
+                obj.active_body_ledger.body_damage_state,
                 generals_sim::object::BodyDamageType::ReallyDamaged
                     | generals_sim::object::BodyDamageType::Rubble
             ),
-            move_priority: obj.locomotor.selected_locomotor_definition.map(|loco| loco.move_priority),
+            move_priority: obj.motion.locomotor.selected_locomotor_definition.map(|loco| loco.move_priority),
         }
     }
 
@@ -101,7 +101,7 @@ impl<'a> CommandExecutor<'a> {
         if !unit.is_alive() {
             return false;
         }
-        if unit.status.disabled_held || unit.contained_by.is_some() {
+        if unit.status.disabled_held || unit.transit.contained_by.is_some() {
             return false;
         }
         if unit.is_kind_of(crate::game_logic::KindOf::Immobile)
@@ -148,7 +148,7 @@ impl<'a> CommandExecutor<'a> {
     /// Ground of his own for every member the player sends somewhere, under
     /// enhanced rules. Aircraft keep their places in the air.
     fn own_ground(&self, units: &[ObjectId], destination: Vec3) -> Option<Vec<(ObjectId, Vec3)>> {
-        if units.is_empty() || !self.game_logic.motion_rules.enhanced() {
+        if units.is_empty() || !self.game_logic.rules.motion_rules.enhanced() {
             return None;
         }
         let (ground, air): (Vec<_>, Vec<_>) = self
@@ -175,7 +175,7 @@ impl<'a> CommandExecutor<'a> {
                 let hulk = o.is_kind_of(crate::game_logic::KindOf::Hulk);
                 let body = hulk || (fact.alive && (fact.infantry || fact.vehicle) && !fact.held_or_contained);
                 // Where he will be, if he is on his way.
-                let at = o.navigation.requested_destination.filter(|_| {
+                let at = o.motion.navigation.requested_destination.filter(|_| {
                     o.owner_player_id == Some(self.current_player_id) && o.ai_state() == AIState::Moving
                 }).unwrap_or(o.get_position());
                 // A reserved destination or a stationary infantry screen can
@@ -194,7 +194,7 @@ impl<'a> CommandExecutor<'a> {
             })
             .collect();
         let grid = &self.game_logic.pathfinding_system.grid;
-        let ways = |id: ObjectId| self.game_logic.host_object(id).map(|unit| unit.locomotor.locomotor_surfaces)
+        let ways = |id: ObjectId| self.game_logic.host_object(id).map(|unit| unit.motion.locomotor.locomotor_surfaces)
             .filter(|&surfaces| surfaces != 0).unwrap_or(generals_sim::pathfinding::SURFACE_GROUND);
         // What all of them can stand on, or else what any of them can.
         let common = ground.iter().fold(u32::MAX, |all, m| all & ways(m.id));
@@ -259,7 +259,7 @@ impl<'a> CommandExecutor<'a> {
         from_player: bool,
     ) -> generals_sim::GameLogicResult<CommandResult> {
         // Everybody in the group leaves at once: none of them is in the way.
-        self.game_logic.pathfinding_system.grid.courtesy = self.game_logic.motion_rules.enhanced();
+        self.game_logic.pathfinding_system.grid.courtesy = self.game_logic.rules.motion_rules.enhanced();
         self.game_logic.pathfinding_system.grid.departing = units.iter().map(|id| id.0).collect();
         let result = self.send_group_to_position(units, destination, from_player);
         self.game_logic.pathfinding_system.grid.departing.clear();
@@ -298,7 +298,7 @@ impl<'a> CommandExecutor<'a> {
         // C++ free-move loop: setFormationID(NO_FORMATION_ID) (AIGroup.cpp:1681).
         let free_ids: Vec<ObjectId> = goals.iter().map(|(id, _)| *id).collect();
         self.dissolve_free_move_formation_stamps(&free_ids);
-        if !self.game_logic.motion_rules.enhanced() && units.len() > 1 && self.compute_ground_path_should_group(units, destination) {
+        if !self.game_logic.rules.motion_rules.enhanced() && units.len() > 1 && self.compute_ground_path_should_group(units, destination) {
             let assigned_shared_path = if from_player {
                 self.game_logic
                     .assign_shared_group_paths(&goals, destination)
@@ -351,7 +351,7 @@ impl<'a> CommandExecutor<'a> {
                                 && !o.is_kind_of(crate::game_logic::KindOf::CliffJumper))
                             || {
                                 let aircraft = o.is_kind_of(crate::game_logic::KindOf::Aircraft)
-                                    || o.object_type == crate::game_logic::ObjectType::Aircraft;
+                                    || o.identity.object_type == crate::game_logic::ObjectType::Aircraft;
                                 o.is_kind_of(crate::game_logic::KindOf::Vehicle)
                                     && aircraft
                                     && !crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(o)
@@ -407,7 +407,7 @@ impl<'a> CommandExecutor<'a> {
         }
         if from_player {
             self.apply_player_stealth_mood_delay(&moved);
-            if self.game_logic.motion_rules.enhanced() {
+            if self.game_logic.rules.motion_rules.enhanced() {
                 self.game_logic.share_berths(&moved);
                 self.game_logic.ripple_start(&moved);
             }
@@ -575,7 +575,7 @@ impl<'a> CommandExecutor<'a> {
     /// Host adapter for sim gather-target admission (`AIGroup.cpp:1559-1608`).
     pub(crate) fn should_tighten_group_move(&self, units: &[ObjectId], destination: Vec3) -> bool {
         // Enhanced groups never pile up on one point: see `own_ground`.
-        if units.len() < 2 || self.game_logic.motion_rules.enhanced() {
+        if units.len() < 2 || self.game_logic.rules.motion_rules.enhanced() {
             return false;
         }
         let facts = self.group_movement_facts(units);
@@ -740,7 +740,7 @@ impl<'a> CommandExecutor<'a> {
             let Some(unit) = self.game_logic.host_object(unit_id) else {
                 continue;
             };
-            let can_attack = unit.can_attack() || unit.weapon.is_some();
+            let can_attack = unit.can_attack() || unit.armament.weapon.is_some();
             if !(unit.is_mobile() || unit.can_attack() || can_attack) {
                 continue;
             }
@@ -888,13 +888,13 @@ impl<'a> CommandExecutor<'a> {
             let fid0 = units
                 .first()
                 .and_then(|id| self.game_logic.host_object(*id))
-                .map(|o| o.navigation.formation_id)
+                .map(|o| o.motion.navigation.formation_id)
                 .unwrap_or(0);
             fid0 == 0
                 || !units.iter().all(|&id| {
                     self.game_logic
                         .host_object(id)
-                        .map(|o| o.navigation.formation_id == fid0 && fid0 != 0)
+                        .map(|o| o.motion.navigation.formation_id == fid0 && fid0 != 0)
                         .unwrap_or(false)
                 })
         };
@@ -930,7 +930,7 @@ impl<'a> CommandExecutor<'a> {
                     unit.movement.target_position = Some(goal);
                     unit.set_ai_state(
                         AIState::Moving,
-                        self.game_logic.frame,
+                        self.game_logic.timing.frame,
                         &mut crate::game_logic::ObjectAudio::queue(
                             &mut self.game_logic.queued_audio_events,
                         ),

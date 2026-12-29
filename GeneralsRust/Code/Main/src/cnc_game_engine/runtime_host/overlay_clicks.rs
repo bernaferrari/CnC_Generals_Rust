@@ -51,7 +51,7 @@ impl CnCGameEngine {
                 }
             })?;
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_replay_control_ok_wnd_{action}")
         } else {
             "click_replay_control_miss".into()
@@ -65,10 +65,10 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         {
             wnd_ok = game_client::gui::simulate_shell_map_toggle(
-                &self.game_client.window_manager_owner(),
+                &self.control.game_client.window_manager_owner(),
             );
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "toggle_shell_map_ok_wnd".into()
         } else {
             "toggle_shell_map_miss".into()
@@ -88,15 +88,15 @@ impl CnCGameEngine {
                 simulate_shell_map_toggle,
             };
             wnd_ok = match action.as_str() {
-                "hide" => simulate_shell_map_hide(&self.game_client.window_manager_owner()),
-                "toggle" => simulate_shell_map_toggle(&self.game_client.window_manager_owner()),
+                "hide" => simulate_shell_map_hide(&self.control.game_client.window_manager_owner()),
+                "toggle" => simulate_shell_map_toggle(&self.control.game_client.window_manager_owner()),
                 "prepare_cycle" | "cycle" => {
-                    simulate_shell_map_prepare_cycle(&self.game_client.window_manager_owner())
+                    simulate_shell_map_prepare_cycle(&self.control.game_client.window_manager_owner())
                 }
-                _ => simulate_shell_map_show(&self.game_client.window_manager_owner()),
+                _ => simulate_shell_map_show(&self.control.game_client.window_manager_owner()),
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_shell_map_ok_wnd_{action}")
         } else {
             "click_shell_map_miss".into()
@@ -136,7 +136,7 @@ impl CnCGameEngine {
                 simulate_beacon_prepare_place_with_text, simulate_beacon_remove,
                 simulate_beacon_set_text,
             };
-            let beacons = self.game_client.beacons_mut();
+            let beacons = self.control.game_client.beacons_mut();
             wnd_ok = match action.as_str() {
                 "remove" => simulate_beacon_remove(beacons, player, x, y, z),
                 "text" => simulate_beacon_set_text(beacons, player, x, y, z, &text),
@@ -150,7 +150,7 @@ impl CnCGameEngine {
                 _ => simulate_beacon_place(beacons, player, x, y, z, Some(text.as_str())),
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_beacon_ok_wnd_{action}")
         } else {
             "click_beacon_miss".into()
@@ -172,12 +172,12 @@ impl CnCGameEngine {
             let context = self
                 .last_presentation_frame
                 .as_ref()
-                .map(|pres| pres.eva_context.clone())
+                .map(|pres| pres.eva.context.clone())
                 .unwrap_or_default();
             let (infos, pending, last, enabled, host_lp, frame) =
-                self.eva_recipient.speaker.check_snapshot(&context);
-            let played = self.eva_recipient.speaker.played_count();
-            self.runtime_host_last_gameplay_cmd = format!(
+                self.voice.eva_recipient.speaker.check_snapshot(&context);
+            let played = self.voice.eva_recipient.speaker.played_count();
+            self.host.last_gameplay_cmd = format!(
                 "click_eva_verify_infos={infos}_pending={pending}_last={last:?}_played={played}_en={enabled}_hlp={host_lp}_fr={frame}"
             );
             return;
@@ -224,14 +224,14 @@ impl CnCGameEngine {
             ) {
                 Ok(frame) => frame,
                 Err(error) => {
-                    self.runtime_host_last_gameplay_cmd = format!("click_eva_frame_error:{error}");
+                    self.host.last_gameplay_cmd = format!("click_eva_frame_error:{error}");
                     return;
                 }
             };
             self.apply_presentation_eva_alerts(&pres);
             self.last_presentation_frame = Some(std::sync::Arc::new(pres));
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_eva_ok_wnd_{action}")
         } else {
             "click_eva_miss".into()
@@ -283,7 +283,7 @@ impl CnCGameEngine {
                 }
             })?;
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_ime_ok_wnd_{action}")
         } else {
             "click_ime_miss".into()
@@ -320,7 +320,7 @@ impl CnCGameEngine {
                 _ => simulate_smudge_prepare_set_with_smudge(size),
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_smudge_ok_wnd_{action}")
         } else {
             "click_smudge_miss".into()
@@ -361,7 +361,7 @@ impl CnCGameEngine {
                 _ => simulate_ocl_timer_prepare_display(&mut latch, remaining, total).is_some(),
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_ocl_timer_ok_wnd_{action}")
         } else {
             "click_ocl_timer_miss".into()
@@ -410,7 +410,7 @@ impl CnCGameEngine {
                 _ => simulate_control_bar_resizer_prepare_default(&mut latch),
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_control_bar_resizer_ok_wnd_{action}")
         } else {
             "click_control_bar_resizer_miss".into()
@@ -461,7 +461,7 @@ impl CnCGameEngine {
                 _ => simulate_under_construction_prepare_cycle(&mut latch, &name, percent, next),
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_under_construction_ok_wnd_{action}")
         } else {
             "click_under_construction_miss".into()
@@ -513,7 +513,7 @@ impl CnCGameEngine {
                 _ => simulate_structure_inventory_prepare_occupied(&mut latch, max_g, count),
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_structure_inventory_ok_wnd_{action}")
         } else {
             "click_structure_inventory_miss".into()
@@ -539,7 +539,7 @@ impl CnCGameEngine {
                 _ => simulate_multi_select_prepare_same_commands(&mut latch),
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_multi_select_ok_wnd_{action}")
         } else {
             "click_multi_select_miss".into()
@@ -561,7 +561,7 @@ impl CnCGameEngine {
         let mut wnd_ok = false;
         #[cfg(feature = "game_client")]
         {
-            let credits_owner = self.game_client.window_manager_owner();
+            let credits_owner = self.control.game_client.window_manager_owner();
             use game_client::credits::{
                 drive_os_wnd_credits_roll_finished_like_cpp,
                 drive_os_wnd_credits_roll_prepare_like_cpp,
@@ -592,7 +592,7 @@ impl CnCGameEngine {
                 }
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_credits_roll_ok_wnd_{action}")
         } else {
             "click_credits_roll_miss".into()
@@ -627,8 +627,8 @@ impl CnCGameEngine {
                 simulate_challenge_generals_set_starts_enabled,
                 simulate_challenge_generals_set_template_num,
             };
-            let mut catalog = self.game_client.challenge_generals().clone();
-            let campaign = self.game_client.campaign_manager_mut();
+            let mut catalog = self.control.game_client.challenge_generals().clone();
+            let campaign = self.control.game_client.campaign_manager_mut();
             wnd_ok = match action.as_str() {
                 "init" => simulate_challenge_generals_init(&mut catalog),
                 "starts" => simulate_challenge_generals_set_starts_enabled(&mut catalog, 0, true),
@@ -637,9 +637,9 @@ impl CnCGameEngine {
                 "template" => simulate_challenge_generals_set_template_num(campaign, 0),
                 _ => simulate_challenge_generals_prepare_default(&mut catalog, campaign),
             };
-            self.game_client.admit_challenge_generals(catalog);
+            self.control.game_client.admit_challenge_generals(catalog);
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_challenge_generals_ok_wnd_{action}")
         } else {
             "click_challenge_generals_miss".into()
@@ -661,26 +661,26 @@ impl CnCGameEngine {
                 simulate_window_video_update,
             };
             wnd_ok = match action.as_str() {
-                "init" => simulate_window_video_init(self.game_client.window_video_manager_mut()),
-                "reset" => simulate_window_video_reset(self.game_client.window_video_manager_mut()),
+                "init" => simulate_window_video_init(self.control.game_client.window_video_manager_mut()),
+                "reset" => simulate_window_video_reset(self.control.game_client.window_video_manager_mut()),
                 "pause" => {
-                    simulate_window_video_pause_all(self.game_client.window_video_manager_mut())
+                    simulate_window_video_pause_all(self.control.game_client.window_video_manager_mut())
                 }
                 "resume" => {
-                    simulate_window_video_resume_all(self.game_client.window_video_manager_mut())
+                    simulate_window_video_resume_all(self.control.game_client.window_video_manager_mut())
                 }
                 "stop" => {
-                    simulate_window_video_stop_all(self.game_client.window_video_manager_mut())
+                    simulate_window_video_stop_all(self.control.game_client.window_video_manager_mut())
                 }
                 "update" => {
-                    simulate_window_video_update(self.game_client.window_video_manager_mut())
+                    simulate_window_video_update(self.control.game_client.window_video_manager_mut())
                 }
                 _ => simulate_window_video_prepare_control_cycle(
-                    self.game_client.window_video_manager_mut(),
+                    self.control.game_client.window_video_manager_mut(),
                 ),
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_window_video_ok_wnd_{action}")
         } else {
             "click_window_video_miss".into()
@@ -701,7 +701,7 @@ impl CnCGameEngine {
             "hit" => crate::ui::simulate_main_menu_layout_hit_test_single_player(),
             _ => crate::ui::simulate_main_menu_layout_prepare_default(),
         };
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_main_menu_layout_ok_wnd_{action}")
         } else {
             "click_main_menu_layout_miss".into()
@@ -748,7 +748,7 @@ impl CnCGameEngine {
                     .is_ok(),
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_control_bar_scheme_ok_wnd_{action}")
         } else {
             "click_control_bar_scheme_miss".into()
@@ -772,7 +772,7 @@ impl CnCGameEngine {
                 simulate_control_bar_print_positions_prepare_sample,
                 simulate_control_bar_print_positions_script_names,
             };
-            let owner = self.game_client.window_manager_owner();
+            let owner = self.control.game_client.window_manager_owner();
             wnd_ok = match action.as_str() {
                 "parent" => simulate_control_bar_print_positions_parent_name(&owner),
                 "script" => simulate_control_bar_print_positions_script_names(&owner),
@@ -790,7 +790,7 @@ impl CnCGameEngine {
                 _ => simulate_control_bar_print_positions_prepare_sample(&owner),
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_control_bar_print_positions_ok_wnd_{action}")
         } else {
             "click_control_bar_print_positions_miss".into()
@@ -815,7 +815,7 @@ impl CnCGameEngine {
             "materialise" => false,
             _ => crate::gameplay_layout::simulate_main_menu_wnd_prepare_report(),
         };
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_main_menu_wnd_ok_wnd_{action}")
         } else {
             "click_main_menu_wnd_miss".into()
@@ -834,7 +834,7 @@ impl CnCGameEngine {
             "windows" => {
                 #[cfg(feature = "game_client")]
                 {
-                    self.game_client
+                    self.control.game_client
                         .window_manager_owner()
                         .with_manager_ref(|wm| wm.window_count() > 0)
                 }
@@ -846,7 +846,7 @@ impl CnCGameEngine {
             "push" | "prepare" | "skirmish" => false,
             _ => self.host_unknown_action_fail_closed(false),
         };
-        self.runtime_host_last_gameplay_cmd = if ok {
+        self.host.last_gameplay_cmd = if ok {
             format!("click_shell_skirmish_nav_ok_wnd_{action}")
         } else {
             format!("click_shell_skirmish_nav_miss_{action}")

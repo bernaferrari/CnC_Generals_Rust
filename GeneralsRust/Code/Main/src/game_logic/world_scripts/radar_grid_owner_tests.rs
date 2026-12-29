@@ -127,10 +127,10 @@ fn mounted_radar_scan_reveals_and_detects_without_a_projected_grid() {
     };
 
     let mut world = GameLogic::new();
-    let services = world.world_services.clone();
+    let services = world.services.world_services.clone();
     gamelogic::system::engine_stores::with_world_services(&services, || {
         world
-            .world_services
+            .services.world_services
             .terrain()
             .write()
             .unwrap()
@@ -176,7 +176,7 @@ fn mounted_radar_scan_reveals_and_detects_without_a_projected_grid() {
             .borrow_native()
             .allocate_projected_radius("EXHorde", 20.0, [50.0, 50.0, 0.0], 0xff00_88ee, 0.6)
             .unwrap();
-        world.frame = 100;
+        world.timing.frame = 100;
         {
             let mut view = RadiusOwner(receiver.borrow_native());
             let mut effects = ScriptPresentationEffects {
@@ -194,8 +194,8 @@ fn mounted_radar_scan_reveals_and_detects_without_a_projected_grid() {
                 .update_radar_van_pings_with_effects(&mut effects)
                 .unwrap();
             world.update_radar_scans_with_effects(&mut effects);
-            assert!(world.host_object(target).unwrap().stealth_update.detection_expires_frame > world.frame);
-            world.frame += 1;
+            assert!(world.host_object(target).unwrap().sensors.stealth_update.detection_expires_frame > world.timing.frame);
+            world.timing.frame += 1;
             world
                 .update_stealth_and_detection_with_effects(&mut effects)
                 .unwrap();
@@ -204,7 +204,7 @@ fn mounted_radar_scan_reveals_and_detects_without_a_projected_grid() {
             world
                 .objects
                 .registered()
-                .any(|(_, object)| object.area_effect.radar_van_ping && object.template_name == "RadarVanPing")
+                .any(|(_, object)| object.effects.area_effect.radar_van_ping && object.identity.template_name == "RadarVanPing")
         );
         assert!(
             services
@@ -269,10 +269,10 @@ fn mounted_spy_satellite_emits_the_original_30_grid_marks_and_retires_them() {
     };
 
     let mut world = GameLogic::new();
-    let services = world.world_services.clone();
+    let services = world.services.world_services.clone();
     gamelogic::system::engine_stores::with_world_services(&services, || {
         world
-            .world_services
+            .services.world_services
             .terrain()
             .write()
             .unwrap()
@@ -296,7 +296,7 @@ fn mounted_spy_satellite_emits_the_original_30_grid_marks_and_retires_them() {
             .allocate_projected_radius("EXHorde", 20.0, [50.0, 50.0, 0.0], 0xff00_88ee, 0.6)
             .unwrap();
         let center = Vec3::new(307.25, 0.0, 208.5);
-        world.frame = 100;
+        world.timing.frame = 100;
         {
             let mut view = RadiusOwner(receiver.borrow_native());
             let mut effects = ScriptPresentationEffects {
@@ -359,7 +359,7 @@ fn mounted_spy_satellite_emits_the_original_30_grid_marks_and_retires_them() {
                 expected,
                 "original C++ grow frame {elapsed}"
             );
-            world.frame += 1;
+            world.timing.frame += 1;
         }
         {
             let mut view = RadiusOwner(receiver.borrow_native());

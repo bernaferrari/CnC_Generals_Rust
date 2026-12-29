@@ -319,7 +319,7 @@ impl ThingTemplate {
                 Some(models) => models.into_iter().next().map(|model| model.model_key),
                 None => independent_model,
             };
-        self.authored_draw_modules = Some(std::sync::Arc::new(ReceivingDrawModels {
+        self.draw.authored_draw_modules = Some(std::sync::Arc::new(ReceivingDrawModels {
             base_model: self.model_name.clone(),
             select_cache: SelectCache::default(),
             object_draw_cache: SelectCache::default(),
@@ -350,11 +350,11 @@ impl ThingTemplate {
     }
 
     pub(crate) fn has_authored_draw_modules(&self) -> bool {
-        self.authored_draw_modules.is_some()
+        self.draw.authored_draw_modules.is_some()
     }
 
     pub(crate) fn has_authored_no_model(&self) -> bool {
-        self.authored_draw_modules.is_some() && self.model_name.is_none()
+        self.draw.authored_draw_modules.is_some() && self.model_name.is_none()
     }
 
     /// `None` retains the historical curated fallback. `Some(empty)` is a
@@ -363,23 +363,23 @@ impl ThingTemplate {
         &self,
         bits: u128,
     ) -> Option<Arc<[AuthoredDrawModel]>> {
-        self.authored_draw_modules
+        self.draw.authored_draw_modules
             .as_deref()
             .map(|models| models.select(bits))
     }
 
     pub(crate) fn receiving_draw_models(&self) -> Option<std::sync::Arc<ReceivingDrawModels>> {
-        self.authored_draw_modules.clone()
+        self.draw.authored_draw_modules.clone()
     }
 
     pub(crate) fn receiving_draw_models_ref(&self) -> Option<&ReceivingDrawModels> {
-        self.authored_draw_modules.as_deref()
+        self.draw.authored_draw_modules.as_deref()
     }
 
     /// First actual model in original Draw-module order for this Object's
     /// current condition bank. An authored empty selection never guesses.
     pub(crate) fn model_name_for_conditions(&self, bits: u128) -> String {
-        match self.authored_draw_modules.as_deref() {
+        match self.draw.authored_draw_modules.as_deref() {
             Some(models) => models.first_model_key(bits),
             None => self.get_model_name().to_owned(),
         }
@@ -517,7 +517,7 @@ mod authored_model_identity_tests {
         );
         // Immutable receiving metadata adds no bytes to positional template saves.
         let mut wire_peer = first.clone();
-        wire_peer.authored_draw_modules = None;
+        wire_peer.draw.authored_draw_modules = None;
         assert_eq!(
             generals_save::codec::encode(&first).unwrap(),
             generals_save::codec::encode(&wire_peer).unwrap()

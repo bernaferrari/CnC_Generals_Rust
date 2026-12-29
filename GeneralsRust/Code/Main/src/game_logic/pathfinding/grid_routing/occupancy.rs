@@ -104,11 +104,11 @@ impl PathfindingGrid {
 
     /// Read the current actor geometry and bridge intersection for a position event.
     pub fn path_position_footprint(&self, object: &Object) -> PathPositionFootprint {
-        let layer = PathfindLayerEnum::from_u32(object.pathfind_layer as u32);
+        let layer = PathfindLayerEnum::from_u32(object.motion.pathfind_layer as u32);
         PathPositionFootprint {
             unit_id: object.id.0,
             radius: object.geometry_info().bounding_circle_radius(),
-            layer: object.pathfind_layer,
+            layer: object.motion.pathfind_layer,
             on_ground: layer == PathfindLayerEnum::Ground
                 || self.object_interacts_with_bridge_end(
                     object.get_position(),
@@ -173,7 +173,7 @@ impl PathfindingGrid {
                     object.id.0,
                     radius,
                     (-1, -1),
-                    object.navigation.pathfind_goal_layer,
+                    object.motion.navigation.pathfind_goal_layer,
                     goal,
                     true,
                 );
@@ -182,8 +182,8 @@ impl PathfindingGrid {
                     unit_id: object.id.0,
                     radius,
                     old_cell: (-1, -1),
-                    old_layer: object.pathfind_layer,
-                    new_layer: object.pathfind_layer,
+                    old_layer: object.motion.pathfind_layer,
+                    new_layer: object.motion.pathfind_layer,
                     new_on_ground: footprint.on_ground,
                     goal,
                 });
@@ -259,14 +259,14 @@ impl PathfindingGrid {
     /// C++ `AIUpdateInterface::isAircraftThatAdjustsDestination` (HOVER/WINGS).
     pub fn is_aircraft_that_adjusts_destination(obj: &Object) -> bool {
         let has_cur = obj
-            .locomotor.cur_locomotor_name
+            .motion.locomotor.cur_locomotor_name
             .as_ref()
             .is_some_and(|name| !name.is_empty());
         if !has_cur {
             return false;
         }
         matches!(
-            obj.locomotor.loco_appearance,
+            obj.motion.locomotor.loco_appearance,
             LocomotorAppearance::Hover | LocomotorAppearance::Wings
         )
     }
@@ -286,24 +286,24 @@ impl PathfindingGrid {
         {
             return true;
         }
-        if obj.locomotor.locomotor_surfaces == LOCO_SURFACE_AIR {
+        if obj.motion.locomotor.locomotor_surfaces == LOCO_SURFACE_AIR {
             return false;
         }
         let has_cur = obj
-            .locomotor.cur_locomotor_name
+            .motion.locomotor.cur_locomotor_name
             .as_ref()
             .is_some_and(|name| !name.is_empty());
         // C++ m_curLocomotor == NULL returns false even with no set.
         if !has_cur {
             return false;
         }
-        if (obj.locomotor.locomotor_surfaces & LOCO_SURFACE_AIR) != 0 {
+        if (obj.motion.locomotor.locomotor_surfaces & LOCO_SURFACE_AIR) != 0 {
             return false;
         }
         if obj.status.disabled_held {
             return false;
         }
-        if obj.is_above_terrain() && obj.physics_motion.allow_to_fall {
+        if obj.is_above_terrain() && obj.motion.physics_motion.allow_to_fall {
             return false;
         }
         true
@@ -486,7 +486,7 @@ impl PathfindingGrid {
         {
             return None;
         }
-        let (x, y) = obj.navigation.pathfind_goal_cell;
+        let (x, y) = obj.motion.navigation.pathfind_goal_cell;
         if x == -1 && y == -1 {
             return None;
         }
@@ -550,10 +550,10 @@ impl PathfindingGrid {
             if moving && map_ready && !object.is_kind_of(KindOf::Immobile)
                 && Self::is_doing_ground_movement_full(object)
                 && object.ai_state() != crate::game_logic::AIState::Garrisoned
-                && object.contained_by.is_none()
+                && object.transit.contained_by.is_none()
                 && object.is_alive()
             {
-                let (x, y) = object.navigation.pathfind_cur_cell;
+                let (x, y) = object.motion.navigation.pathfind_cur_cell;
                 let cell = GridPos::new(x, y);
                 // Object::xfer may already have claimed this cell before
                 // restoring the saved layer. Replaying that pose on the
@@ -564,7 +564,7 @@ impl PathfindingGrid {
                 }
             }
             let position = if moving {
-                let (x, y) = object.navigation.pathfind_goal_cell;
+                let (x, y) = object.motion.navigation.pathfind_goal_cell;
                 if (x, y) == (-1, -1) {
                     continue;
                 }
@@ -576,12 +576,12 @@ impl PathfindingGrid {
             let (cell, ground_layer) = if object.is_kind_of(KindOf::Immobile) {
                 ((-1, -1), None)
             } else if Self::is_doing_ground_movement_full(object) {
-                let layer = object.pathfind_layer;
+                let layer = object.motion.pathfind_layer;
                 let target_layer = PathfindLayerEnum::from_u32(layer as u32);
                 let (_, center) = Self::radius_and_center(radius, self.grid_size);
                 let target_cell = self.cell_for_unit_position(position, center);
                 let unchanged = (target_cell.x, target_cell.y) == (-1, -1)
-                    && object.navigation.pathfind_goal_layer == layer;
+                    && object.motion.navigation.pathfind_goal_layer == layer;
                 let on_ground = target_layer == PathfindLayerEnum::Ground
                     || self.object_interacts_with_bridge_end(
                         object.get_position(),
@@ -592,7 +592,7 @@ impl PathfindingGrid {
                     unit_id: object.id.0,
                     radius,
                     old_cell: (-1, -1),
-                    old_layer: object.navigation.pathfind_goal_layer,
+                    old_layer: object.motion.navigation.pathfind_goal_layer,
                     new_layer: layer,
                     new_on_ground: on_ground,
                     goal: position,
@@ -604,7 +604,7 @@ impl PathfindingGrid {
                     object.id.0,
                     radius,
                     (-1, -1),
-                    object.navigation.pathfind_goal_layer,
+                    object.motion.navigation.pathfind_goal_layer,
                     position,
                     Self::is_aircraft_that_adjusts_destination(object),
                 );
@@ -616,7 +616,7 @@ impl PathfindingGrid {
                 && !object.is_kind_of(KindOf::Immobile)
                 && Self::is_doing_ground_movement_full(object)
             {
-                let layer = object.pathfind_layer;
+                let layer = object.motion.pathfind_layer;
                 let layer_enum = PathfindLayerEnum::from_u32(layer as u32);
                 let on_ground = layer_enum == PathfindLayerEnum::Ground
                     || self.object_interacts_with_bridge_end(

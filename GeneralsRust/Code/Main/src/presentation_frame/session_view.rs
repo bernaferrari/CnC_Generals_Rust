@@ -182,9 +182,9 @@ mod tests {
     #[test]
     fn target_is_canonical_and_impulse_continuation_is_instance_owned() {
         let mut rules = GlobalData::default();
-        rules.shake_normal_intensity = 2.0;
-        rules.max_shake_range = 100.0;
-        rules.max_shake_intensity = 10.0;
+        rules.shake.shake_normal_intensity = 2.0;
+        rules.shake.max_shake_range = 100.0;
+        rules.shake.max_shake_intensity = 10.0;
         let mut owner = SessionView::default();
         owner.target = Vec3::new(10.0, 900.0, 20.0);
         owner.enqueue(

@@ -33,7 +33,7 @@ pub(crate) struct SavedSkirmishAdmission {
 pub(crate) fn sync_fork_controllers(world: &mut GameLogic) {
     use gamelogic::player::{GameDifficulty, PlayerType};
 
-    let Some(branch) = world.player_setup.initial_skirmish_admission.as_deref() else {
+    let Some(branch) = world.definitions.player_setup.initial_skirmish_admission.as_deref() else {
         return;
     };
     let slots: Vec<_> = branch
@@ -62,7 +62,7 @@ pub(crate) fn sync_fork_controllers(world: &mut GameLogic) {
         }
         player.is_human = human;
         player.map_side.is_skirmish_ai = !human;
-        if let Ok(list) = world.world_services.players().read()
+        if let Ok(list) = world.services.world_services.players().read()
             && let Some(core) = list.get_player(id as i32)
             && let Ok(mut player) = core.write()
         {
@@ -574,14 +574,14 @@ impl SavedSkirmishAdmission {
 
     /// Install the same player admission kernel without reroll/reset/recorder.
     pub(crate) fn admit(&self, world: &mut GameLogic) -> Result<(), String> {
-        let multiplayer = world.player_setup.multiplayer_definitions.clone();
+        let multiplayer = world.definitions.player_setup.multiplayer_definitions.clone();
         self.validate_definitions_with_settings(
-            world.player_setup.player_template_definitions.as_ref(),
+            world.definitions.player_setup.player_template_definitions.as_ref(),
             multiplayer.as_deref(),
         )?;
         let mut resolved = resolve_skirmish_slots_for_owner_with_settings(
             &self.config,
-            world.player_setup.player_template_definitions.as_ref(),
+            world.definitions.player_setup.player_template_definitions.as_ref(),
             &mut game_engine::common::random_value::RandomState::default(),
             multiplayer.as_deref(),
         )?;
@@ -619,7 +619,7 @@ impl SavedSkirmishAdmission {
             multiplayer.as_deref(),
         )?;
         self.admit_local_selection(world);
-        world.player_setup.initial_skirmish_admission = Some(Box::new(self.clone()));
+        world.definitions.player_setup.initial_skirmish_admission = Some(Box::new(self.clone()));
         Ok(())
     }
 }
@@ -685,7 +685,7 @@ mod tests {
                 config.source_game_info = Some((source, -1));
                 let mut world = GameLogic::new();
                 // The receiving world owns its authored Multiplayer.ini palette.
-                world.player_setup.multiplayer_definitions = Some(std::sync::Arc::new(
+                world.definitions.player_setup.multiplayer_definitions = Some(std::sync::Arc::new(
                     crate::skirmish_config::lobby_definition_tests::slot_palette(8),
                 ));
                 let mut peer = GameLogic::new();
@@ -700,15 +700,15 @@ mod tests {
                 peer.set_current_frame(29);
                 let before = (
                     world.game_mode(),
-                    world.frame,
-                    world.logic_base_seed,
-                    world.logic_random.seed_words(),
+                    world.timing.frame,
+                    world.timing.logic_base_seed,
+                    world.timing.logic_random.seed_words(),
                 );
                 let peer_before = (
                     peer.game_mode(),
-                    peer.frame,
-                    peer.logic_base_seed,
-                    peer.logic_random.seed_words(),
+                    peer.timing.frame,
+                    peer.timing.logic_base_seed,
+                    peer.timing.logic_random.seed_words(),
                 );
                 let prototypes = world
                     .team_factory
@@ -726,18 +726,18 @@ mod tests {
                 assert_eq!(
                     (
                         world.game_mode(),
-                        world.frame,
-                        world.logic_base_seed,
-                        world.logic_random.seed_words()
+                        world.timing.frame,
+                        world.timing.logic_base_seed,
+                        world.timing.logic_random.seed_words()
                     ),
                     before
                 );
                 assert_eq!(
                     (
                         peer.game_mode(),
-                        peer.frame,
-                        peer.logic_base_seed,
-                        peer.logic_random.seed_words()
+                        peer.timing.frame,
+                        peer.timing.logic_base_seed,
+                        peer.timing.logic_random.seed_words()
                     ),
                     peer_before
                 );
@@ -757,8 +757,8 @@ mod tests {
                         .collect::<Vec<_>>(),
                     prototypes
                 );
-                assert!(world.player_setup.initial_skirmish_admission.is_none());
-                assert!(peer.player_setup.initial_skirmish_admission.is_none());
+                assert!(world.definitions.player_setup.initial_skirmish_admission.is_none());
+                assert!(peer.definitions.player_setup.initial_skirmish_admission.is_none());
             },
         );
     }

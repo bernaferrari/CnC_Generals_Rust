@@ -38,10 +38,10 @@ fn reserve(difficulty: AIDifficulty) -> u32 {
 
 impl AIPlayer {
     pub(super) fn spend_surplus(&mut self, world: &mut GameLogic) {
-        if world.frame % REVIEW_FRAMES != self.player_id * 7 % REVIEW_FRAMES {
+        if world.timing.frame % REVIEW_FRAMES != self.player_id * 7 % REVIEW_FRAMES {
             return;
         }
-        if world.motion_rules.enhanced() {
+        if world.rules.motion_rules.enhanced() {
             self.expand(world);
             self.put_to_work(world);
             self.invest(world);
@@ -62,7 +62,7 @@ impl AIPlayer {
         const BUILDERS: usize = 3;
         let mut idle: Vec<_> = world.host_objects().registered_values()
             .filter(|o| world.object_owned_by_player(o, self.player_id) && o.is_alive() && o.ai_state() == AIState::Idle
-                && !o.is_contained() && o.is_kind_of(KindOf::Harvester) && o.thing().template.supply_truck_metadata.is_some())
+                && !o.is_contained() && o.is_kind_of(KindOf::Harvester) && o.thing().template.docking.supply_truck_metadata.is_some())
             .map(|o| (o.id, o.get_position(), o.is_kind_of(KindOf::Dozer))).collect();
         idle.sort_unstable_by_key(|(id, ..)| *id);
         let builders = idle.iter().filter(|(.., builds)| *builds).count().min(BUILDERS);
@@ -81,7 +81,7 @@ impl AIPlayer {
     /// Look for new supplies while there is still money to get at them.
     fn expand(&mut self, world: &mut GameLogic) {
         let centers: Vec<_> = self.live_supply_centers(world).into_iter()
-            .filter_map(|id| world.host_object(id)).map(|o| (o.get_position(), o.template_name.clone())).collect();
+            .filter_map(|id| world.host_object(id)).map(|o| (o.get_position(), o.identity.template_name.clone())).collect();
         let Some(name) = centers.first().map(|c| c.1.clone())
             .or_else(|| self.building_queue.iter().find(|pad| pad.supply_building).map(|pad| pad.template_name.clone()))
         else { return };
@@ -93,7 +93,7 @@ impl AIPlayer {
         let near: i32 = piles.iter().sum();
         let worked = piles.iter().filter(|&&cash| cash >= WELL_FILLED).count();
         self.general.saves = false;
-        self.general.wants_supplies = near < RUNNING_OUT || worked < piles_wanted(self.difficulty, world.frame);
+        self.general.wants_supplies = near < RUNNING_OUT || worked < piles_wanted(self.difficulty, world.timing.frame);
         if !self.general.wants_supplies { return; }
         self.give_up_contested_piles(world, &name);
         let planned = self.building_queue.iter().any(|pad| pad.template_name == name && pad.is_priority
@@ -111,7 +111,7 @@ impl AIPlayer {
         if let Some(index) = self.building_queue.iter().position(|pad| pad.template_name == name && pad.is_priority && pad.object_id.is_none()) {
             self.vet_supply_site(world, index);
         }
-        let price = world.templates.get(&name).map_or(0, |t| t.build_cost.supplies);
+        let price = world.definitions.templates.get(&name).map_or(0, |t| t.construction.build_cost.supplies);
         let cash = world.get_player(self.player_id).map_or(0, |p| p.resources.supplies);
         let broke = cash < price;
         let unpaid = self.building_queue.iter().any(|pad| pad.template_name == name && pad.is_priority && pad.object_id.is_none());
@@ -121,14 +121,14 @@ impl AIPlayer {
         const TURN: u32 = 40 * 30;
         const LAST_BOXES: i32 = 6_000;
         self.general.saves = unpaid && cash < price + 200
-            && (near < LAST_BOXES || world.frame / TURN % 2 == 0 || !self.general.under_attack(world.frame, &centers));
-        if near > 0 || !broke || world.frame % 600 >= REVIEW_FRAMES { return; }
+            && (near < LAST_BOXES || world.timing.frame / TURN % 2 == 0 || !self.general.under_attack(world.timing.frame, &centers));
+        if near > 0 || !broke || world.timing.frame % 600 >= REVIEW_FRAMES { return; }
         let spare = world.host_objects().registered_values()
             .filter(|o| world.object_owned_by_player(o, self.player_id) && o.is_alive() && o.is_constructed() && !o.status.sold
-                && o.is_kind_of(KindOf::Structure) && o.thing().template.build_cost.supplies >= 500
+                && o.is_kind_of(KindOf::Structure) && o.thing().template.construction.build_cost.supplies >= 500
                 && ![KindOf::CommandCenter, KindOf::SupplyCenter, KindOf::FSSupplyCenter, KindOf::PowerPlant, KindOf::FSPower, KindOf::FSBarracks,
                     KindOf::FSWarFactory, KindOf::FSBlackMarket, KindOf::FSInternetCenter, KindOf::FSSupplyDropzone].iter().any(|&k| o.is_kind_of(k)))
-            .max_by_key(|o| (o.thing().template.build_cost.supplies, std::cmp::Reverse(o.id))).map(|o| o.id);
+            .max_by_key(|o| (o.thing().template.construction.build_cost.supplies, std::cmp::Reverse(o.id))).map(|o| o.id);
         if let Some(id) = spare && let Err(error) = world.start_sell_object_with_effects(id, &mut Default::default()) {
             log::warn!("computer player {} could not sell {id:?}: {error}", self.player_id);
         }
@@ -138,12 +138,12 @@ impl AIPlayer {
     /// has a second look at this one later.
     fn give_up_contested_piles(&mut self, world: &GameLogic, name: &str) {
         const LATER: u32 = 3 * 60 * 30;
-        self.general.left_alone.retain(|_, until| *until > world.frame);
-        let Some(template) = world.templates.get(name) else { return };
+        self.general.left_alone.retain(|_, until| *until > world.timing.frame);
+        let Some(template) = world.definitions.templates.get(name) else { return };
         let Some(index) = self.building_queue.iter().position(|pad| pad.template_name == name && pad.is_priority
             && pad.object_id.is_none() && !self.is_location_safe(world, pad.position, Some(template))) else { return };
         let at = self.building_queue[index].position;
-        self.leave_piles_alone(world, at, world.frame + LATER);
+        self.leave_piles_alone(world, at, world.timing.frame + LATER);
         self.building_queue.remove(index);
     }
 
@@ -155,9 +155,9 @@ impl AIPlayer {
             KindOf::PowerPlant, KindOf::FSPower].iter().any(|&kind| t.is_kind_of(kind));
         let Some((index, template)) = self.building_queue.iter().enumerate()
             .filter(|(_, pad)| pad.is_priority && pad.object_id.is_none())
-            .filter_map(|(i, pad)| Some((i, world.templates.get(&pad.template_name)?)))
+            .filter_map(|(i, pad)| Some((i, world.definitions.templates.get(&pad.template_name)?)))
             .find(|(i, t)| factory(t) && !safe(self, self.building_queue[*i].position, t)) else { return };
-        let threats: Vec<_> = self.general.threats(world.frame).collect();
+        let threats: Vec<_> = self.general.threats(world.timing.frame).collect();
         let room = |at: Vec3| threats.iter().map(|t| t.distance(at)).fold(1_000., f32::min);
         let homes: Vec<_> = world.host_objects().registered_values()
             .filter(|o| world.object_owned_by_player(o, self.player_id) && o.is_alive() && o.is_kind_of(KindOf::Structure))
@@ -181,7 +181,7 @@ impl AIPlayer {
             .filter(|(command, _)| command == "DOZER_CONSTRUCT").map(|(_, name)| name).collect();
         for (kind, most) in self.general.strategy.style.factories() {
             let has = world.host_objects().registered_values().filter(mine).filter(|o| o.is_kind_of(kind)).count();
-            let named = |name: &str| world.templates.get(name).is_some_and(|t| t.is_kind_of(kind));
+            let named = |name: &str| world.definitions.templates.get(name).is_some_and(|t| t.is_kind_of(kind));
             // One at a time, and only what this side can build by now.
             if self.building_queue.iter().any(|pad| pad.is_priority && pad.object_id.is_none() && named(&pad.template_name)) { return; }
             if has >= most { continue; }
@@ -193,7 +193,7 @@ impl AIPlayer {
 
     /// Whether this side has or can build an airfield.
     pub(super) fn can_fly(&self, world: &GameLogic) -> bool {
-        self.building_queue.iter().any(|pad| world.templates.get(&pad.template_name).is_some_and(|t| t.is_kind_of(KindOf::FSAirfield)))
+        self.building_queue.iter().any(|pad| world.definitions.templates.get(&pad.template_name).is_some_and(|t| t.is_kind_of(KindOf::FSAirfield)))
             || world.host_objects().registered_values().any(|o| world.object_owned_by_player(o, self.player_id) && o.is_kind_of(KindOf::FSAirfield))
     }
 
@@ -214,7 +214,7 @@ impl AIPlayer {
             .registered()
             .filter(|(_, building)| {
                 mine(world, building)
-                    && building.building_data.is_some()
+                    && building.work.building_data.is_some()
                     && building.is_constructed()
                     && Self::factory_is_idle(building)
             })
@@ -229,13 +229,13 @@ impl AIPlayer {
             // Dearer units come up more often: a hall of riflemen wins no war.
             // Beyond that he buys to his taste, and against what he has seen.
             let weight = |name: &str, cost: u32| {
-                let wanted = if world.motion_rules.enhanced() {
-                    world.templates.get(name).map_or(1., |t| self.general.strategy.wants(world, t))
+                let wanted = if world.rules.motion_rules.enhanced() {
+                    world.definitions.templates.get(name).map_or(1., |t| self.general.strategy.wants(world, t))
                 } else { 1. };
                 ((100 + cost) as f32 * wanted).max(1.) as u32
             };
             let weights: Vec<u32> = choices.iter().map(|(name, cost)| weight(name, *cost)).collect();
-            let mut draw = world.logic_random.next_int(0, weights.iter().sum::<u32>() as i32 - 1) as u32;
+            let mut draw = world.timing.logic_random.next_int(0, weights.iter().sum::<u32>() as i32 - 1) as u32;
             let Some((_, (name, cost))) = weights.iter().zip(&choices).find(|(weight, _)| {
                 let here = draw < **weight;
                 draw = draw.saturating_sub(**weight);
@@ -259,14 +259,14 @@ impl AIPlayer {
             .into_iter()
             .filter(|(command, _)| command == "UNIT_BUILD")
             .filter_map(|(_, name)| {
-                let template = world.templates.get(&name)?;
-                let armed = template.primary_weapon.is_some() || template.primary_weapon_name.is_some();
+                let template = world.definitions.templates.get(&name)?;
+                let armed = template.weapons.primary_weapon.is_some() || template.weapons.primary_weapon_name.is_some();
                 if !armed || Self::has_other_duties(|kind| template.is_kind_of(kind))
                     || (!planes && template.is_kind_of(KindOf::Aircraft)) {
                     return None;
                 }
                 let cost = world.modified_build_cost_supplies(
-                    self.player_id, &name, template.build_cost.supplies,
+                    self.player_id, &name, template.construction.build_cost.supplies,
                 );
                 world.can_make_unit_ok(factory, &name).then_some((name, cost))
             })

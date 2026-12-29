@@ -36,13 +36,13 @@ impl GameLogic {
         // calcCostToBuild is the raw authored cost with no player modifiers
         // (Upgrade.cpp:150-156), so upgrades keep the charged cost.
         let refund_cost = if !item.is_upgrade() {
-            self.templates
+            self.definitions.templates
                 .get(&item.template_name)
                 .map(|template| Resources {
                     supplies: self.modified_build_cost_supplies(
                         player_id,
                         &item.template_name,
-                        template.build_cost.supplies,
+                        template.construction.build_cost.supplies,
                     ),
                     power: item.cost.power,
                 })
@@ -92,7 +92,7 @@ impl GameLogic {
         }
 
         let cancel_pos = self.objects.get(&producer_id).and_then(|producer| {
-            producer.building_data.as_ref().and_then(|building| {
+            producer.work.building_data.as_ref().and_then(|building| {
                 building
                     .production_queue
                     .iter()
@@ -104,7 +104,7 @@ impl GameLogic {
         }
         let mut cancelled: Option<ProductionItem> = None;
         if let Some(producer) = self.objects.get_mut(&producer_id) {
-            if let Some(building) = producer.building_data.as_mut() {
+            if let Some(building) = producer.work.building_data.as_mut() {
                 if let Some(pos) = cancel_pos {
                     cancelled = building.cancel_production(pos);
                 }
@@ -145,7 +145,7 @@ impl GameLogic {
 
         if let Some(name) = self.objects.get(&producer_id).and_then(|producer| {
             producer
-                .building_data
+                .work.building_data
                 .as_ref()
                 .and_then(|building| building.production_queue.get(queue_index))
                 .map(|item| item.template_name.clone())
@@ -154,7 +154,7 @@ impl GameLogic {
         }
         let mut cancelled = None;
         if let Some(producer) = self.objects.get_mut(&producer_id) {
-            if let Some(building) = producer.building_data.as_mut() {
+            if let Some(building) = producer.work.building_data.as_mut() {
                 cancelled = building.cancel_production(queue_index);
             }
         }
@@ -173,7 +173,7 @@ impl GameLogic {
         let Some(producer) = self.objects.get_mut(&producer_id) else {
             return false;
         };
-        let Some(building) = producer.building_data.as_mut() else {
+        let Some(building) = producer.work.building_data.as_mut() else {
             return false;
         };
         building.set_production_paused(paused);
@@ -196,7 +196,7 @@ impl GameLogic {
         let mut cancelled_items: Vec<ProductionItem> = Vec::new();
         let mut cancelled_any = false;
         if let Some(producer) = self.objects.get_mut(&producer_id) {
-            if let Some(building) = producer.building_data.as_mut() {
+            if let Some(building) = producer.work.building_data.as_mut() {
                 for item in building.production_queue.drain(..) {
                     cancelled_items.push(item);
                     cancelled_any = true;

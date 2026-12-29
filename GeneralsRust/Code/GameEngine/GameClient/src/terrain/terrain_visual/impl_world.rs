@@ -3,7 +3,7 @@
 impl TerrainVisualImpl {
     /// Admit the receiving world's GameData before installing its map.
     pub fn set_use_3way_terrain_blends(&mut self, value: i32) {
-        self.use_3way_terrain_blends = value;
+        self.ground.use_3way_terrain_blends = value;
     }
 
     /// Load terrain heightmap from file
@@ -51,18 +51,18 @@ impl TerrainVisualImpl {
                 "Runtime heightmap sample count does not match dimensions".to_string(),
             ));
         }
-        if self.use_3way_terrain_blends == 0 {
+        if self.ground.use_3way_terrain_blends == 0 {
             heightmap.extra_blend_tile_ndxes.fill(0);
             for tile in heightmap.blended_tiles.iter_mut().skip(1) {
                 tile.inverted &= !crate::terrain::textures::FLIPPED_MASK;
             }
         }
 
-        self.filename = source_hint
+        self.sources.filename = source_hint
             .map(|p| p.display().to_string())
             .unwrap_or_else(|| "<runtime_heightmap>".to_string());
         self.ensure_terrain_definitions(source_hint)?;
-        if self.texture_rules.is_empty() {
+        if self.sources.texture_rules.is_empty() {
             self.ensure_default_textures();
         }
 
@@ -82,7 +82,7 @@ impl TerrainVisualImpl {
     /// The next observation may have the same tick and entirely different actors.
     pub(super) fn clear_surface_inputs(&mut self) {
         self.clear_surface_motion();
-        if let Some(gpu) = &mut self.projected_shadow_gpu {
+        if let Some(gpu) = &mut self.overlays.projected_shadow_gpu {
             gpu.footprints = Footprints::default();
             gpu.geometry_draw_window = None;
         }
@@ -101,30 +101,30 @@ impl TerrainVisualImpl {
             heightmap.width as f32 * heightmap.scale,
             heightmap.height as f32 * heightmap.scale,
         ));
-        self.chunk_manager.set_config(self.config.clone());
-        self.chunk_manager
+        self.sources.chunk_manager.set_config(self.config.clone());
+        self.sources.chunk_manager
             .load_heightmap(&heightmap, &self.config)?;
         self.clear_surface_inputs();
         self.clear_shroud_overlay();
-        self.height_map = Some(heightmap);
+        self.sources.height_map = Some(heightmap);
         // A new chunk manager grid reuses IDs and geometry revisions. Its
         // geometry, meadow seeds and material corners belong to this map.
         self.chunk_meshes.clear();
-        self.quilt_stale = true;
+        self.ground.quilt_stale = true;
         self.refresh_road_impact_surfaces();
         self.invalidate_water_bed();
         self.rebuild_extra_blend_gpu_state();
-        self.scorches.scorches_in_buffer = 0;
-        self.overlay_gpu_meshes_dirty = true;
-        self.ranked_source_tile_classes = None;
+        self.scorch.scorches.scorches_in_buffer = 0;
+        self.overlays.overlay_gpu_meshes_dirty = true;
+        self.sources.ranked_source_tile_classes = None;
         self.reset_draw_area_state();
         self.apply_tree_world_bounds();
         if load_loose_water_tracks {
             self.load_water_tracks_from_map();
         }
         self.rebuild_shoreline();
-        self.overlay.overlays_dirty = true;
-        self.overlay.water_grid_dirty = true;
+        self.overlays.overlay.overlays_dirty = true;
+        self.overlays.overlay.water_grid_dirty = true;
         Ok(())
     }
 
@@ -134,9 +134,9 @@ impl TerrainVisualImpl {
         world_size: Option<(f32, f32)>,
     ) -> TerrainResult<()> {
         log::info!("Loading terrain heightmap: {}", path);
-        self.filename = path.to_string();
+        self.sources.filename = path.to_string();
         self.ensure_terrain_definitions(Some(Path::new(path)))?;
-        if self.texture_rules.is_empty() {
+        if self.sources.texture_rules.is_empty() {
             self.ensure_default_textures();
         }
 
@@ -171,10 +171,10 @@ impl TerrainVisualImpl {
             .filter_map(|path| Self::normalize_terrain_texture_path(path))
             .collect();
         let normalized_refs: Vec<&str> = normalized_paths.iter().map(String::as_str).collect();
-        let ids = self.texture_system.load_textures(&normalized_refs)?;
+        let ids = self.sources.texture_system.load_textures(&normalized_refs)?;
 
         if ids.is_empty() {
-            if self.texture_rules.is_empty() {
+            if self.sources.texture_rules.is_empty() {
                 self.ensure_default_textures();
             }
             return Ok(());
@@ -187,7 +187,7 @@ impl TerrainVisualImpl {
     /// Update seismic simulations
     pub fn update_seismic_simulations(&mut self) {
         let mut active_simulations = Vec::new();
-        let simulations = std::mem::take(&mut self.seismic_simulations);
+        let simulations = std::mem::take(&mut self.objects.seismic_simulations);
         if !simulations.is_empty() {
             self.invalidate_water_bed();
         }
@@ -195,9 +195,9 @@ impl TerrainVisualImpl {
             simulation.life += 1;
 
             // Apply seismic effects to terrain
-            if let Some(heightmap) = self.height_map.as_mut() {
-                self.draw_area_minimum = None;
-                let chunk_manager = &mut self.chunk_manager;
+            if let Some(heightmap) = self.sources.height_map.as_mut() {
+                self.viewport.draw_area_minimum = None;
+                let chunk_manager = &mut self.sources.chunk_manager;
                 Self::apply_seismic_effect(chunk_manager, &simulation, heightmap);
             }
 
@@ -207,11 +207,11 @@ impl TerrainVisualImpl {
             }
         }
 
-        self.seismic_simulations = active_simulations;
-        if !self.seismic_simulations.is_empty() {
+        self.objects.seismic_simulations = active_simulations;
+        if !self.objects.seismic_simulations.is_empty() {
             self.invalidate_projected_unit_shadow_meshes();
-            self.scorches.scorches_in_buffer = 0;
-            self.overlay_gpu_meshes_dirty = true;
+            self.scorch.scorches.scorches_in_buffer = 0;
+            self.overlays.overlay_gpu_meshes_dirty = true;
         }
     }
 
@@ -276,17 +276,17 @@ impl TerrainVisualImpl {
     /// tiles report `None` so the radar software path shades its fallback
     /// base color instead of sampling the hash placeholder as terrain.
     pub fn radar_terrain_color_at(&self, x: f32, y: f32) -> Option<[f32; 3]> {
-        let height_map = self.height_map.as_ref()?;
+        let height_map = self.sources.height_map.as_ref()?;
         let tile_ndx = height_map.tile_ndx_at_world(x, y)?;
         if self
-            .stand_in_source_tiles
+            .sources.stand_in_source_tiles
             .get(tile_ndx)
             .copied()
             .unwrap_or(true)
         {
             return None;
         }
-        let tile = self.source_tiles.get(tile_ndx)?.as_ref()?;
+        let tile = self.sources.source_tiles.get(tile_ndx)?.as_ref()?;
         let pixel = tile.get_rgb_data_for_width(1);
         if pixel.len() < 3 {
             return None;
@@ -300,7 +300,7 @@ impl TerrainVisualImpl {
 
     /// Ray-terrain intersection
     pub fn intersect_terrain(&self, ray_start: Vec3, ray_end: Vec3) -> Option<Vec3> {
-        if let Some(ref heightmap) = self.height_map {
+        if let Some(ref heightmap) = self.sources.height_map {
             heightmap.intersect_ray(ray_start, ray_end)
         } else {
             None
@@ -309,47 +309,47 @@ impl TerrainVisualImpl {
 
     /// Enable/disable water grid
     pub fn enable_water_grid(&mut self, enable: bool) {
-        self.water_grid_enabled = enable;
-        self.water_system.set_enabled(enable);
-        self.overlay.water_grid_dirty = true;
-        self.overlay.overlays_dirty = true;
+        self.water.water_grid_enabled = enable;
+        self.water.water_system.set_enabled(enable);
+        self.overlays.overlay.water_grid_dirty = true;
+        self.overlays.overlay.overlays_dirty = true;
     }
 
     /// Current C++ water-grid enabled flag.
     pub fn water_grid_enabled(&self) -> bool {
-        self.water_grid_enabled
+        self.water.water_grid_enabled
     }
 
     /// CPU water-grid state.
     pub fn water_grid_state(&self) -> &WaterGridCpuState {
-        &self.water_grid
+        &self.water.water_grid
     }
 
     /// C++ `setWaterGridHeightClamps`.
     pub fn set_water_grid_height_clamps(&mut self, low: f32, high: f32) {
-        self.water_grid.height_clamps = (low, high);
+        self.water.water_grid.height_clamps = (low, high);
     }
 
     /// C++ `setWaterAttenuationFactors`.
     pub fn set_water_attenuation_factors(&mut self, a: f32, b: f32, c: f32, range: f32) {
-        self.water_grid.attenuation = (a, b, c, range);
+        self.water.water_grid.attenuation = (a, b, c, range);
     }
 
     /// C++ `setWaterTransform(angle, x, y, z)`.
     pub fn set_water_transform(&mut self, angle: f32, x: f32, y: f32, z: f32) {
         let transform = Mat4::from_translation(Vec3::new(x, y, z)) * Mat4::from_rotation_z(angle);
-        self.water_grid.transform = transform;
-        self.water_grid.lookup_basis = Some(WaterGridLookupBasis::from_configured_transform(transform));
+        self.water.water_grid.transform = transform;
+        self.water.water_grid.lookup_basis = Some(WaterGridLookupBasis::from_configured_transform(transform));
     }
 
     /// C++ `setWaterTransform(Matrix3D*)` changes the render transform alone.
     pub fn set_water_transform_matrix(&mut self, transform: Mat4) {
-        self.water_grid.transform = transform;
+        self.water.water_grid.transform = transform;
     }
 
     /// C++ `getWaterTransform`.
     pub fn water_transform(&self) -> Mat4 {
-        self.water_grid.transform
+        self.water.water_grid.transform
     }
 
     /// C++ `setWaterGridResolution`.
@@ -359,17 +359,17 @@ impl TerrainVisualImpl {
         grid_cells_y: f32,
         cell_size: f32,
     ) {
-        let old_resolution = self.water_grid.resolution;
+        let old_resolution = self.water.water_grid.resolution;
         let cell_size = cell_size.max(f32::EPSILON);
-        self.water_grid.resolution.2 = cell_size;
+        self.water.water_grid.resolution.2 = cell_size;
         // C++ W3DWater.cpp compares `m_gridCellsY != m_gridCellsY`, so y-only
         // resolution changes do not reallocate or update the stored y count.
         if old_resolution.0 != grid_cells_x {
-            self.water_grid.resolution.0 = grid_cells_x;
-            self.water_grid.resolution.1 = grid_cells_y;
-            self.water_grid.height_deltas.clear();
-            self.water_grid.point_motions.clear();
-            self.water_grid.velocity_events.clear();
+            self.water.water_grid.resolution.0 = grid_cells_x;
+            self.water.water_grid.resolution.1 = grid_cells_y;
+            self.water.water_grid.height_deltas.clear();
+            self.water.water_grid.point_motions.clear();
+            self.water.water_grid.velocity_events.clear();
         }
     }
 
@@ -381,14 +381,14 @@ impl TerrainVisualImpl {
         velocity: f32,
         preferred_height: f32,
     ) {
-        if !self.water_grid_enabled {
+        if !self.water.water_grid_enabled {
             return;
         }
         let Some((grid_x, grid_y)) = self.water_grid_space(world_x, world_y) else {
             return;
         };
-        let (grid_cells_x, grid_cells_y, cell_size) = self.water_grid.resolution;
-        let range = self.water_grid.attenuation.3 / cell_size;
+        let (grid_cells_x, grid_cells_y, cell_size) = self.water.water_grid.resolution;
+        let range = self.water.water_grid.attenuation.3 / cell_size;
         let min_x = (grid_x - range).floor().max(0.0) as i32;
         let max_x = (grid_x + range).ceil().min(grid_cells_x) as i32;
         let min_y = (grid_y - range).floor().max(0.0) as i32;
@@ -400,7 +400,7 @@ impl TerrainVisualImpl {
         for y in min_y..=max_y {
             for x in min_x..=max_x {
                 let motion =
-                    self.water_grid
+                    self.water.water_grid
                         .point_motions
                         .entry((x, y))
                         .or_insert(WaterGridPointMotion {
@@ -414,7 +414,7 @@ impl TerrainVisualImpl {
             }
         }
 
-        self.water_grid
+        self.water.water_grid
             .velocity_events
             .push(WaterGridVelocityEvent {
                 world_x,
@@ -425,12 +425,12 @@ impl TerrainVisualImpl {
     }
 
     fn water_grid_space(&self, world_x: f32, world_y: f32) -> Option<(f32, f32)> {
-        let (grid_cells_x, grid_cells_y, cell_size) = self.water_grid.resolution;
+        let (grid_cells_x, grid_cells_y, cell_size) = self.water.water_grid.resolution;
         if grid_cells_x < 1.0 || grid_cells_y < 1.0 || cell_size <= 0.0 {
             return None;
         }
         let local = self
-            .water_grid
+            .water.water_grid
             .transform
             .inverse()
             .transform_point3(Vec3::new(world_x, world_y, 0.0));
@@ -448,53 +448,53 @@ impl TerrainVisualImpl {
 
     /// Current C++ terrain bib records.
     pub fn terrain_bibs(&self) -> &[TerrainBibRecord] {
-        &self.terrain_bibs
+        &self.placement.terrain_bibs
     }
 
     /// Current C++ terrain prop records.
     pub fn terrain_props(&self) -> &[TerrainPropRecord] {
-        &self.terrain_props
+        &self.objects.terrain_props
     }
 
     /// Current C++ construction tree/prop removal requests.
     pub fn construction_removals(&self) -> &[TerrainConstructionRemoval] {
-        &self.construction_removals
+        &self.placement.construction_removals
     }
 
     /// C++ terrain-track render object system owned by `W3DTerrainVisual`.
     pub fn terrain_tracks(&self) -> &TerrainTracksRenderObjClassSystem {
-        &self.terrain_tracks
+        &self.tracks.terrain_tracks
     }
 
     /// Mutable access for callers that bind and append track marks.
     pub fn terrain_tracks_mut(&mut self) -> &mut TerrainTracksRenderObjClassSystem {
-        &mut self.terrain_tracks
+        &mut self.tracks.terrain_tracks
     }
 
     pub fn receives_terrain_track(
         &self,
         binding: &generals_presentation::draw::NativeTerrainTrackBinding,
     ) -> bool {
-        self.terrain_tracks.receives_track(binding)
+        self.tracks.terrain_tracks.receives_track(binding)
     }
 
     pub fn has_receiving_tracks(&self) -> bool {
-        self.terrain_tracks.has_receiving_tracks()
+        self.tracks.terrain_tracks.has_receiving_tracks()
     }
 
     pub fn track_mark_admission_enabled(&self) -> bool {
-        self.height_map.is_some() && self.terrain_tracks.config().make_track_marks
+        self.sources.height_map.is_some() && self.tracks.terrain_tracks.config().make_track_marks
     }
 
     pub fn retire_terrain_track(
         &mut self,
         binding: &generals_presentation::draw::NativeTerrainTrackBinding,
     ) -> bool {
-        self.terrain_tracks.retire_receiving_track(binding)
+        self.tracks.terrain_tracks.retire_receiving_track(binding)
     }
 
     pub fn retire_terrain_tracks_after_drawable_reset(&mut self) {
-        self.terrain_tracks.retire_receiving_tracks_after_drawable_reset();
+        self.tracks.terrain_tracks.retire_receiving_tracks_after_drawable_reset();
     }
 
     pub(crate) fn apply_receiving_track_motion(
@@ -509,12 +509,12 @@ impl TerrainVisualImpl {
         weight: f32,
     ) {
         use crate::terrain::terrain_tracks::TerrainTrackLayer;
-        if !self.terrain_tracks.receives_track(binding) {
+        if !self.tracks.terrain_tracks.receives_track(binding) {
             return;
         }
         let x = position.x;
         let y = position.y;
-        let Some(start) = self.terrain_tracks.track_mut(binding.slot()) else {
+        let Some(start) = self.tracks.terrain_tracks.track_mut(binding.slot()) else {
             return;
         };
         start.set_weight(weight);
@@ -525,13 +525,13 @@ impl TerrainVisualImpl {
         });
         let ground = LogicalTrackGround { logic, layer };
         if cap {
-            self.terrain_tracks.add_cap_edge_to_track(binding.slot(), &ground, x, y, stamp);
+            self.tracks.terrain_tracks.add_cap_edge_to_track(binding.slot(), &ground, x, y, stamp);
         } else {
             // Thing::isSignificantlyAboveTerrain samples ground even on a bridge.
             if position.z - logic.get_ground_height(x, y, None) > -9.0 * gravity {
                 start.set_airborne();
             }
-            self.terrain_tracks.add_edge_to_track(binding.slot(), &ground, x, y, stamp);
+            self.tracks.terrain_tracks.add_edge_to_track(binding.slot(), &ground, x, y, stamp);
         }
     }
 
@@ -539,26 +539,26 @@ impl TerrainVisualImpl {
     /// C++ W3DTerrainTracks::addEdgeToTrack samples TerrainLogic directly; the
     /// adapter must not reacquire the terrain owner while mutating its tracks.
     pub(crate) fn add_track_edge(&mut self, handle: usize, x: f32, y: f32, sync_time: i32) {
-        let ground = TrackGround(self.height_map.as_ref());
-        self.terrain_tracks
+        let ground = TrackGround(self.sources.height_map.as_ref());
+        self.tracks.terrain_tracks
             .add_edge_to_track(handle, &ground, x, y, sync_time);
     }
 
     /// Feather the last tread edge, using the same borrowed ground provider.
     pub(crate) fn add_track_cap(&mut self, handle: usize, x: f32, y: f32, sync_time: i32) {
-        let ground = TrackGround(self.height_map.as_ref());
-        self.terrain_tracks
+        let ground = TrackGround(self.sources.height_map.as_ref());
+        self.tracks.terrain_tracks
             .add_cap_edge_to_track(handle, &ground, x, y, sync_time);
     }
 
     /// C++ `setTerrainTracksDetail`.
     pub fn set_terrain_tracks_detail(&mut self) {
-        self.set_terrain_tracks_detail_with_config(self.terrain_tracks.config());
+        self.set_terrain_tracks_detail_with_config(self.tracks.terrain_tracks.config());
     }
 
     /// Forward a concrete config into the terrain-track system.
     pub fn set_terrain_tracks_detail_with_config(&mut self, config: TerrainTracksConfig) {
-        self.terrain_tracks.set_detail(config);
+        self.tracks.terrain_tracks.set_detail(config);
     }
 
     /// C++ `addFactionBib`/`addFactionBibDrawable` geometry wrapper.
@@ -575,7 +575,7 @@ impl TerrainVisualImpl {
         highlight: bool,
         extra: f32,
     ) -> bool {
-        if self.height_map.is_none() {
+        if self.sources.height_map.is_none() {
             return false;
         }
 
@@ -603,35 +603,35 @@ impl TerrainVisualImpl {
         .map(|corner| transform.transform_point3(corner).to_array());
 
         if let Some(existing) = self
-            .terrain_bibs
+            .placement.terrain_bibs
             .iter_mut()
             .find(|bib| bib.owner_id == owner_id && bib.owner_kind == owner_kind)
         {
             existing.corners = corners;
             existing.highlight = highlight;
         } else {
-            self.terrain_bibs.push(TerrainBibRecord {
+            self.placement.terrain_bibs.push(TerrainBibRecord {
                 owner_id,
                 owner_kind,
                 corners,
                 highlight,
             });
         }
-        self.overlay.overlays_dirty = true;
+        self.overlays.overlay.overlays_dirty = true;
         true
     }
 
     /// C++ `removeFactionBib`/`removeFactionBibDrawable`.
     pub fn remove_faction_bib(&mut self, owner_id: u32, owner_kind: TerrainBibOwnerKind) {
-        self.terrain_bibs
+        self.placement.terrain_bibs
             .retain(|bib| bib.owner_id != owner_id || bib.owner_kind != owner_kind);
-        self.overlay.overlays_dirty = true;
+        self.overlays.overlay.overlays_dirty = true;
     }
 
     /// C++ `removeAllBibs`.
     pub fn remove_all_bibs(&mut self) {
-        self.terrain_bibs.clear();
-        self.overlay.overlays_dirty = true;
+        self.placement.terrain_bibs.clear();
+        self.overlays.overlay.overlays_dirty = true;
     }
 
     /// C++ `W3DBibBuffer::addBib` dedupe plus a bounded placement-preview
@@ -640,12 +640,12 @@ impl TerrainVisualImpl {
     /// block are pruned, so re-adding per drag frame cannot grow the set
     /// unboundedly (audit: accumulated stale bibs).
     pub fn retain_placement_highlight_bibs(&mut self, owner_ids: &[u32]) {
-        let before = self.terrain_bibs.len();
-        self.terrain_bibs.retain(|bib| {
+        let before = self.placement.terrain_bibs.len();
+        self.placement.terrain_bibs.retain(|bib| {
             bib.owner_kind != TerrainBibOwnerKind::Object || owner_ids.contains(&bib.owner_id)
         });
-        if self.terrain_bibs.len() != before {
-            self.overlay.overlays_dirty = true;
+        if self.placement.terrain_bibs.len() != before {
+            self.overlays.overlay.overlays_dirty = true;
         }
     }
 
@@ -656,14 +656,14 @@ impl TerrainVisualImpl {
     /// clears the host-side Object-kind preview bibs and un-highlights the
     /// rest — the live placement-end hook for commit/cancel.
     pub fn clear_placement_highlight_bibs(&mut self) {
-        let before = self.terrain_bibs.len();
-        self.terrain_bibs
+        let before = self.placement.terrain_bibs.len();
+        self.placement.terrain_bibs
             .retain(|bib| bib.owner_kind != TerrainBibOwnerKind::Object);
-        for bib in &mut self.terrain_bibs {
+        for bib in &mut self.placement.terrain_bibs {
             bib.highlight = false;
         }
-        if self.terrain_bibs.len() != before {
-            self.overlay.overlays_dirty = true;
+        if self.placement.terrain_bibs.len() != before {
+            self.overlays.overlay.overlays_dirty = true;
         }
     }
 
@@ -676,7 +676,7 @@ impl TerrainVisualImpl {
         geometry_is_box: bool,
         angle: f32,
     ) {
-        Self::clear_construction_trees(&mut self.tree_buffer.stand, position, major_radius, minor_radius, geometry_is_box, angle);
+        Self::clear_construction_trees(&mut self.vegetation.tree_buffer.stand, position, major_radius, minor_radius, geometry_is_box, angle);
         self.clear_construction_props(position, major_radius, minor_radius, geometry_is_box, angle);
     }
 
@@ -710,15 +710,15 @@ impl TerrainVisualImpl {
         geometry_is_box: bool,
         angle: f32,
     ) {
-        self.construction_removals.push(TerrainConstructionRemoval {
+        self.placement.construction_removals.push(TerrainConstructionRemoval {
             position,
             major_radius,
             minor_radius,
             geometry_is_box,
             angle,
         });
-        let old_prop_count = self.terrain_props.len();
-        self.terrain_props.retain(|prop| {
+        let old_prop_count = self.objects.terrain_props.len();
+        self.objects.terrain_props.retain(|prop| {
             !Self::point_inside_construction_footprint(
                 prop.position,
                 position,
@@ -728,8 +728,8 @@ impl TerrainVisualImpl {
                 angle,
             )
         });
-        if self.terrain_props.len() != old_prop_count {
-            self.overlay.overlays_dirty = true;
+        if self.objects.terrain_props.len() != old_prop_count {
+            self.overlays.overlay.overlays_dirty = true;
         }
     }
 
@@ -745,14 +745,14 @@ impl TerrainVisualImpl {
         if model_name.is_empty() {
             return false;
         }
-        self.terrain_props.push(TerrainPropRecord {
+        self.objects.terrain_props.push(TerrainPropRecord {
             drawable_id,
             position,
             angle,
             scale,
             model_name: model_name.to_string(),
         });
-        self.overlay.overlays_dirty = true;
+        self.overlays.overlay.overlays_dirty = true;
         true
     }
 
@@ -785,16 +785,16 @@ impl TerrainVisualImpl {
         new_names: &[&str; 5],
     ) -> TerrainResult<()> {
         for (i, old_name) in old_names.iter().enumerate() {
-            if self.initial_skybox_texture_names[i].is_none() {
+            if self.skybox.initial_skybox_texture_names[i].is_none() {
                 let old_name = (*old_name).to_string();
-                self.initial_skybox_texture_names[i] = Some(old_name.clone());
-                self.current_skybox_texture_names[i] = Some(old_name);
+                self.skybox.initial_skybox_texture_names[i] = Some(old_name.clone());
+                self.skybox.current_skybox_texture_names[i] = Some(old_name);
             }
         }
 
         let mut replacements = Vec::new();
         for (i, new_name) in new_names.iter().enumerate() {
-            let should_replace = self.current_skybox_texture_names[i].as_deref() != Some(*new_name);
+            let should_replace = self.skybox.current_skybox_texture_names[i].as_deref() != Some(*new_name);
             if should_replace {
                 replacements.push((i, (*new_name).to_string()));
             }
@@ -809,7 +809,7 @@ impl TerrainVisualImpl {
         let loaded_textures = self.load_skybox_replacement_textures(&replacements);
 
         for (i, new_name) in replacements {
-            self.current_skybox_texture_names[i] = Some(new_name);
+            self.skybox.current_skybox_texture_names[i] = Some(new_name);
         }
         self.install_loaded_skybox_faces(loaded_textures);
 
@@ -819,16 +819,16 @@ impl TerrainVisualImpl {
 
     /// Initial/default skybox names captured by C++ `replaceSkyboxTextures`.
     pub fn initial_skybox_texture_names(&self) -> &[Option<String>; 5] {
-        &self.initial_skybox_texture_names
+        &self.skybox.initial_skybox_texture_names
     }
 
     pub fn current_skybox_texture_names(&self) -> &[Option<String>; 5] {
-        &self.current_skybox_texture_names
+        &self.skybox.current_skybox_texture_names
     }
 
     /// Last face name that produced a GPU bind, or the horizon-gradient tag.
     pub fn last_skybox_face_bind(&self) -> Option<&str> {
-        self.last_skybox_face_bind.as_deref()
+        self.skybox.last_skybox_face_bind.as_deref()
     }
 
     /// C++ `new_skybox` has five faces (N/E/S/W/T). The live wgpu path is a
@@ -885,14 +885,14 @@ impl TerrainVisualImpl {
 
     /// Admit the view that will actually draw this visual.
     pub fn set_skybox_view(&mut self, view: &Mat4) {
-        self.skybox_view_faces = Self::skybox_faces_from_view_matrix(view, Vec3::Y);
+        self.skybox.skybox_view_faces = Self::skybox_faces_from_view_matrix(view, Vec3::Y);
     }
 
     fn set_client_skybox_view(&mut self, view: &Mat4) {
         let y_as_up = view.transform_vector3(Vec3::Y).y.abs();
         let z_as_up = view.transform_vector3(Vec3::Z).y.abs();
         let up = if z_as_up > y_as_up { Vec3::Z } else { Vec3::Y };
-        self.skybox_view_faces = Self::skybox_faces_from_view_matrix(view, up);
+        self.skybox.skybox_view_faces = Self::skybox_faces_from_view_matrix(view, up);
     }
 
     /// Rebind the visible skybox face from the live camera. Called every
@@ -903,7 +903,7 @@ impl TerrainVisualImpl {
 
     fn is_loaded_skybox_face(&self, index: usize) -> bool {
         let Some(name) = self
-            .current_skybox_texture_names
+            .skybox.current_skybox_texture_names
             .get(index)
             .and_then(|name| name.as_deref())
         else {
@@ -912,12 +912,12 @@ impl TerrainVisualImpl {
         if is_synthetic_skybox_bind(name) {
             return false;
         }
-        if self.skybox_textures.get(index).is_none_or(Option::is_none) {
+        if self.skybox.skybox_textures.get(index).is_none_or(Option::is_none) {
             return false;
         }
         // Synthetic 1×N gradient lives in slot 0 only when no real face loaded.
         if index == 0
-            && is_synthetic_skybox_bind(self.last_skybox_face_bind.as_deref().unwrap_or(""))
+            && is_synthetic_skybox_bind(self.skybox.last_skybox_face_bind.as_deref().unwrap_or(""))
         {
             return false;
         }
@@ -929,7 +929,7 @@ impl TerrainVisualImpl {
             return Some(preferred);
         }
         if preferred == 4 {
-            let side = self.skybox_view_faces.1;
+            let side = self.skybox.skybox_view_faces.1;
             if self.is_loaded_skybox_face(side) {
                 return Some(side);
             }
@@ -943,7 +943,7 @@ impl TerrainVisualImpl {
         &mut self,
         replacements: &[(usize, String)],
     ) -> Vec<(usize, Texture)> {
-        let Some(device) = self.device.as_ref().cloned() else {
+        let Some(device) = self.gpu.device.as_ref().cloned() else {
             return Vec::new();
         };
 
@@ -951,7 +951,7 @@ impl TerrainVisualImpl {
         for (i, texture_path) in replacements {
             // Failed lookups are scoped to this visual's asset context.
             let cache_key = texture_path.to_ascii_lowercase();
-            if texture_path.is_empty() || self.missing_skybox_textures.contains(&cache_key) {
+            if texture_path.is_empty() || self.skybox.missing_skybox_textures.contains(&cache_key) {
                 continue;
             }
             match self.load_texture_from_path(device.as_ref(), texture_path) {
@@ -960,7 +960,7 @@ impl TerrainVisualImpl {
                     loaded.push((*i, texture));
                 }
                 Err(err) => {
-                    self.missing_skybox_textures.insert(cache_key);
+                    self.skybox.missing_skybox_textures.insert(cache_key);
                     info!(
                         "Skybox face {} '{}' not in mounted assets; C++ MissingTexture parity keeps gradient fallback (dx8wrapper.cpp:2870): {}",
                         i, texture_path, err
@@ -972,7 +972,7 @@ impl TerrainVisualImpl {
     }
 
     fn refresh_skybox_background_binding_if_ready(&mut self) -> TerrainResult<()> {
-        if let Some(device) = self.device.as_ref().cloned() {
+        if let Some(device) = self.gpu.device.as_ref().cloned() {
             self.refresh_skybox_background_binding(device.as_ref())?;
         }
         Ok(())
@@ -981,10 +981,10 @@ impl TerrainVisualImpl {
     fn restore_initial_skybox_textures(&mut self) -> TerrainResult<()> {
         let mut replacements = Vec::new();
         for i in 0..5 {
-            let Some(initial_name) = self.initial_skybox_texture_names[i].clone() else {
+            let Some(initial_name) = self.skybox.initial_skybox_texture_names[i].clone() else {
                 continue;
             };
-            if self.current_skybox_texture_names[i].as_deref() != Some(initial_name.as_str()) {
+            if self.skybox.current_skybox_texture_names[i].as_deref() != Some(initial_name.as_str()) {
                 replacements.push((i, initial_name));
             }
         }
@@ -996,7 +996,7 @@ impl TerrainVisualImpl {
         let loaded_textures = self.load_skybox_replacement_textures(&replacements);
 
         for (i, initial_name) in replacements {
-            self.current_skybox_texture_names[i] = Some(initial_name);
+            self.skybox.current_skybox_texture_names[i] = Some(initial_name);
         }
         self.install_loaded_skybox_faces(loaded_textures);
 
@@ -1004,12 +1004,12 @@ impl TerrainVisualImpl {
     }
 
     fn refresh_skybox_background_binding(&mut self, device: &wgpu::Device) -> TerrainResult<()> {
-        let Some(layout) = self.skybox_background_bind_group_layout.clone() else {
+        let Some(layout) = self.skybox.skybox_background_bind_group_layout.clone() else {
             return Ok(());
         };
 
-        if self.skybox_sampler.is_none() {
-            self.skybox_sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
+        if self.skybox.skybox_sampler.is_none() {
+            self.skybox.skybox_sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("Terrain Skybox Sampler"),
                 address_mode_u: wgpu::AddressMode::ClampToEdge,
                 address_mode_v: wgpu::AddressMode::ClampToEdge,
@@ -1023,7 +1023,7 @@ impl TerrainVisualImpl {
 
         self.ensure_water_ini_skybox_faces_loaded();
 
-        let preferred = self.skybox_view_faces.0;
+        let preferred = self.skybox.skybox_view_faces.0;
         let mut used_gradient = false;
         let selected_index = match self.resolve_skybox_face_index(preferred) {
             Some(index) => index,
@@ -1031,9 +1031,9 @@ impl TerrainVisualImpl {
                 // Live path is a fullscreen triangle (no `new_skybox` W3D mesh).
                 // Horizon gradient when no N/E/S/W/T face loaded — never a fog card.
                 if !self.ensure_skybox_horizon_gradient_texture(device) {
-                    self.skybox_background_view = None;
-                    self.skybox_background_bind_group = None;
-                    self.last_skybox_face_bind = None;
+                    self.skybox.skybox_background_view = None;
+                    self.skybox.skybox_background_bind_group = None;
+                    self.skybox.last_skybox_face_bind = None;
                     return Ok(());
                 }
                 used_gradient = true;
@@ -1041,41 +1041,41 @@ impl TerrainVisualImpl {
             }
         };
 
-        if is_synthetic_skybox_bind(self.last_skybox_face_bind.as_deref().unwrap_or(""))
+        if is_synthetic_skybox_bind(self.skybox.last_skybox_face_bind.as_deref().unwrap_or(""))
             && selected_index != 0
         {
-            self.skybox_textures[0] = None;
-            self.skybox_face_bind_groups[0] = None;
+            self.skybox.skybox_textures[0] = None;
+            self.skybox.skybox_face_bind_groups[0] = None;
         }
 
         let face_name = if used_gradient {
             HORIZON_GRADIENT_BIND.to_string()
         } else {
-            self.current_skybox_texture_names[selected_index]
+            self.skybox.current_skybox_texture_names[selected_index]
                 .clone()
                 .unwrap_or_else(|| format!("face-{selected_index}"))
         };
-        if self.skybox_background_bind_group.is_some()
-            && self.last_skybox_face_bind.as_deref() == Some(face_name.as_str())
+        if self.skybox.skybox_background_bind_group.is_some()
+            && self.skybox.last_skybox_face_bind.as_deref() == Some(face_name.as_str())
         {
             return Ok(());
         }
 
         // Reuse the cached bind group for this face if already built.
-        if let Some((cached_name, cached_bg)) = &self.skybox_face_bind_groups[selected_index] {
+        if let Some((cached_name, cached_bg)) = &self.skybox.skybox_face_bind_groups[selected_index] {
             if cached_name == &face_name {
-                self.last_skybox_face_bind = Some(face_name);
-                self.skybox_background_bind_group = Some(Arc::clone(cached_bg));
+                self.skybox.last_skybox_face_bind = Some(face_name);
+                self.skybox.skybox_background_bind_group = Some(Arc::clone(cached_bg));
                 return Ok(());
             }
         }
 
-        let view = self.skybox_textures[selected_index]
+        let view = self.skybox.skybox_textures[selected_index]
             .as_ref()
             .expect("selected skybox texture must exist")
             .create_view(&wgpu::TextureViewDescriptor::default());
         let sampler = self
-            .skybox_sampler
+            .skybox.skybox_sampler
             .as_ref()
             .expect("skybox sampler should be initialised");
 
@@ -1095,11 +1095,11 @@ impl TerrainVisualImpl {
         }));
 
         info!("Skybox background bind group ready using {}", face_name);
-        self.skybox_face_bind_groups[selected_index] =
+        self.skybox.skybox_face_bind_groups[selected_index] =
             Some((face_name.clone(), Arc::clone(&bind_group)));
-        self.last_skybox_face_bind = Some(face_name);
-        self.skybox_background_view = Some(view);
-        self.skybox_background_bind_group = Some(bind_group);
+        self.skybox.last_skybox_face_bind = Some(face_name);
+        self.skybox.skybox_background_view = Some(view);
+        self.skybox.skybox_background_bind_group = Some(bind_group);
         Ok(())
     }
 
@@ -1107,15 +1107,15 @@ impl TerrainVisualImpl {
         if loaded_textures.is_empty() {
             return;
         }
-        if is_synthetic_skybox_bind(self.last_skybox_face_bind.as_deref().unwrap_or("")) {
-            self.last_skybox_face_bind = None;
-            self.skybox_background_bind_group = None;
-            self.skybox_background_view = None;
-            self.skybox_face_bind_groups[0] = None;
+        if is_synthetic_skybox_bind(self.skybox.last_skybox_face_bind.as_deref().unwrap_or("")) {
+            self.skybox.last_skybox_face_bind = None;
+            self.skybox.skybox_background_bind_group = None;
+            self.skybox.skybox_background_view = None;
+            self.skybox.skybox_face_bind_groups[0] = None;
         }
         for (i, texture) in loaded_textures {
-            self.skybox_textures[i] = Some(texture);
-            self.skybox_face_bind_groups[i] = None;
+            self.skybox.skybox_textures[i] = Some(texture);
+            self.skybox.skybox_face_bind_groups[i] = None;
         }
     }
 
@@ -1123,15 +1123,15 @@ impl TerrainVisualImpl {
         if (0..5).any(|i| self.is_loaded_skybox_face(i)) {
             return;
         }
-        if is_synthetic_skybox_bind(self.last_skybox_face_bind.as_deref().unwrap_or("")) {
+        if is_synthetic_skybox_bind(self.skybox.last_skybox_face_bind.as_deref().unwrap_or("")) {
             return;
         }
 
-        let water_names = self.water_presentation.skybox_textures.clone();
+        let water_names = self.water.water_presentation.skybox_textures.clone();
         let mut replacements = Vec::new();
         for i in 0..5 {
             let name = self
-                .current_skybox_texture_names
+                .skybox.current_skybox_texture_names
                 .get(i)
                 .and_then(|name| name.as_deref())
                 .filter(|name| !name.is_empty() && !is_synthetic_skybox_bind(name))
@@ -1140,10 +1140,10 @@ impl TerrainVisualImpl {
             if name.is_empty() {
                 continue;
             }
-            if self.initial_skybox_texture_names[i].is_none() {
-                self.initial_skybox_texture_names[i] = Some(name.clone());
+            if self.skybox.initial_skybox_texture_names[i].is_none() {
+                self.skybox.initial_skybox_texture_names[i] = Some(name.clone());
             }
-            self.current_skybox_texture_names[i] = Some(name.clone());
+            self.skybox.current_skybox_texture_names[i] = Some(name.clone());
             replacements.push((i, name));
         }
         if replacements.is_empty() {
@@ -1162,7 +1162,7 @@ impl TerrainVisualImpl {
             if water_name.is_empty() {
                 continue;
             }
-            if self.current_skybox_texture_names[i].as_deref() == Some(water_name.as_str()) {
+            if self.skybox.current_skybox_texture_names[i].as_deref() == Some(water_name.as_str()) {
                 continue;
             }
             extra.push((i, water_name.clone()));
@@ -1173,7 +1173,7 @@ impl TerrainVisualImpl {
         let loaded = self.load_skybox_replacement_textures(&extra);
         for (i, name) in &extra {
             if loaded.iter().any(|(li, _)| li == i) {
-                self.current_skybox_texture_names[*i] = Some(name.clone());
+                self.skybox.current_skybox_texture_names[*i] = Some(name.clone());
             }
         }
         self.install_loaded_skybox_faces(loaded);
@@ -1185,12 +1185,12 @@ impl TerrainVisualImpl {
         // Already uploaded this session. `rebind_skybox_background_for_camera`
         // refreshes every frame, so rebuilding the 64x128 texture here would
         // re-create and re-upload it each frame for the same pixels.
-        if self.skybox_textures[0].is_some()
-            && self.last_skybox_face_bind.as_deref() == Some(HORIZON_GRADIENT_BIND)
+        if self.skybox.skybox_textures[0].is_some()
+            && self.skybox.last_skybox_face_bind.as_deref() == Some(HORIZON_GRADIENT_BIND)
         {
             return true;
         }
-        let Some(queue) = self.queue.as_ref() else {
+        let Some(queue) = self.gpu.queue.as_ref() else {
             return false;
         };
         const WIDTH: u32 = 64;
@@ -1244,8 +1244,8 @@ impl TerrainVisualImpl {
                 depth_or_array_layers: 1,
             },
         );
-        self.skybox_textures[0] = Some(texture);
-        self.last_skybox_face_bind = Some(HORIZON_GRADIENT_BIND.to_string());
+        self.skybox.skybox_textures[0] = Some(texture);
+        self.skybox.last_skybox_face_bind = Some(HORIZON_GRADIENT_BIND.to_string());
         true
     }
 
@@ -1264,7 +1264,7 @@ impl TerrainVisualImpl {
         path: &str,
         requested_levels: u32,
     ) -> TerrainResult<wgpu::Texture> {
-        let queue = self.queue.as_ref().ok_or_else(|| {
+        let queue = self.gpu.queue.as_ref().ok_or_else(|| {
             TerrainError::GPUError("TerrainVisual queue not initialised for texture upload".into())
         })?;
 
@@ -1474,7 +1474,7 @@ impl TerrainVisualImpl {
         }
 
         // Custom-map directory next to the loaded .map (C++ AssetManager local lookup).
-        if let Some(map_dir) = Path::new(&self.filename).parent() {
+        if let Some(map_dir) = Path::new(&self.sources.filename).parent() {
             if !map_dir.as_os_str().is_empty() {
                 for name in &names {
                     push_unique(map_dir.join(name));
@@ -1832,14 +1832,14 @@ impl FrozenRadarTerrainColors {
 }
 impl TerrainVisualImpl {
     pub fn freeze_radar_terrain_colors(&self) -> Option<FrozenRadarTerrainColors> {
-        let heightmap = self.height_map.as_ref()?.clone();
+        let heightmap = self.sources.height_map.as_ref()?.clone();
         let tile_colors = self
-            .source_tiles
+            .sources.source_tiles
             .iter()
             .enumerate()
             .map(|(index, tile)| {
                 if self
-                    .stand_in_source_tiles
+                    .sources.stand_in_source_tiles
                     .get(index)
                     .copied()
                     .unwrap_or(true)

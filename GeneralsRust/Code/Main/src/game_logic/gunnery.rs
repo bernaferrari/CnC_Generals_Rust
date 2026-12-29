@@ -166,7 +166,7 @@ impl Object {
     fn muzzle(&self, to: Vec3, heavy: bool) -> Vec3 {
         let at = self.get_position();
         let ahead = (to - at).xz().try_normalize().unwrap_or(Vec2::X);
-        let [out, up, right] = stance(self.id.0, heavy, self.appearance.prone_timer > 0.);
+        let [out, up, right] = stance(self.id.0, heavy, self.display.appearance.prone_timer > 0.);
         let ground = ahead * out - ahead.perp() * right;
         at + Vec3::new(ground.x, up, ground.y)
     }
@@ -181,7 +181,7 @@ impl Object {
 
     /// Not before `frame`. Never brings a shot forward.
     pub(super) fn hold_fire(&mut self, slot: u8, frame: u32) {
-        if let Some(weapon) = self.weapon_slot_mut(slot)
+        if let Some(weapon) = self.armament.slot_mut(slot)
             && weapon.next_fire_frame < frame
         {
             weapon.next_fire_frame = frame;
@@ -193,9 +193,9 @@ impl Object {
     /// Fired or was hit within the last few seconds.
     pub(crate) fn roused(&self, frame: u32) -> bool {
         const MEMORY: u32 = 240;
-        self.target.is_some()
-            || self.last_damage_timestamp.is_some_and(|t| frame.saturating_sub(t) < MEMORY)
-            || self.selected_weapon_slot().and_then(|slot| self.weapon_slot(slot))
+        self.targeting.target.is_some()
+            || self.active_body_ledger.last_damage_timestamp.is_some_and(|t| frame.saturating_sub(t) < MEMORY)
+            || self.armament.selected_slot().and_then(|slot| self.armament.slot(slot))
                 .is_some_and(|w| w.last_fire_frame > 0 && frame.saturating_sub(w.last_fire_frame) < MEMORY)
     }
 }
@@ -231,19 +231,19 @@ impl GameLogic {
     /// Expire short-lived records once per tick. A burst can add hundreds
     /// of rounds in a tick, and the last shot may be followed by silence.
     pub(in crate::game_logic) fn expire_combat_effects(&mut self, frame: u32) {
-        self.gunnery.rounds.retain(|r| r.pending_or_visible(frame));
-        self.gunnery.charges.retain(|c| frame.wrapping_sub(c.tick) < CHARGE_TICKS);
-        self.gunnery.falls.retain(|fall| frame.wrapping_sub(fall.tick) < SMOULDER);
+        self.weapons.gunnery.rounds.retain(|r| r.pending_or_visible(frame));
+        self.weapons.gunnery.charges.retain(|c| frame.wrapping_sub(c.tick) < CHARGE_TICKS);
+        self.weapons.gunnery.falls.retain(|fall| frame.wrapping_sub(fall.tick) < SMOULDER);
     }
 
     pub(in crate::game_logic) fn note_charge(&mut self, kind: ChargeKind, at: Vec3, damage: f32, reach: f32) {
-        if !self.motion_rules.enhanced() || !at.is_finite() || damage <= 0. { return; }
-        let now = self.frame;
-        if self.gunnery.charges.len() >= 240 {
-            self.gunnery.charges.retain(|c| now.wrapping_sub(c.tick) < CHARGE_TICKS / 2);
+        if !self.rules.motion_rules.enhanced() || !at.is_finite() || damage <= 0. { return; }
+        let now = self.timing.frame;
+        if self.weapons.gunnery.charges.len() >= 240 {
+            self.weapons.gunnery.charges.retain(|c| now.wrapping_sub(c.tick) < CHARGE_TICKS / 2);
         }
-        if self.gunnery.charges.len() >= 480 { self.gunnery.charges.drain(..120); }
-        self.gunnery.charges.push(Charge { at, tick: now, damage, reach, kind });
+        if self.weapons.gunnery.charges.len() >= 480 { self.weapons.gunnery.charges.drain(..120); }
+        self.weapons.gunnery.charges.push(Charge { at, tick: now, damage, reach, kind });
         if matches!(kind, ChargeKind::Blast | ChargeKind::Vapour) && reach > 4. {
             self.frighten(None, at, (reach * 1.8).min(260.), (0.25 + damage * 0.004).min(1.1));
         }
@@ -251,42 +251,42 @@ impl GameLogic {
 
     /// A building that was killed leaves its own pieces behind.
     pub(in crate::game_logic) fn note_fall(&mut self, id: ObjectId) {
-        if !self.motion_rules.enhanced() { return; }
-        let now = self.frame;
+        if !self.rules.motion_rules.enhanced() { return; }
+        let now = self.timing.frame;
         let Some(o) = self.objects.get(&id) else { return };
         // Bridges, towers that topple in one piece, mines and holes have their own end.
         if !o.is_kind_of(KindOf::Structure) || o.is_kind_of(KindOf::Bridge) || o.is_kind_of(KindOf::LandmarkBridge)
-            || o.is_kind_of(KindOf::BridgeTower) || o.thing().template.authored_structure_topple
-            || o.status.sold || o.rebuild_hole.present || o.mine_data.is_some()
-            || o.status.under_construction && o.construction.percent < 0.3 { return; }
-        let last = self.gunnery.knocks.iter().rfind(|k| k.id == id);
+            || o.is_kind_of(KindOf::BridgeTower) || o.thing().template.destruction.authored_structure_topple
+            || o.status.sold || o.life.rebuild_hole.present || o.effects.mine_data.is_some()
+            || o.status.under_construction && o.work.construction.percent < 0.3 { return; }
+        let last = self.weapons.gunnery.knocks.iter().rfind(|k| k.id == id);
         let fall = Fall {
             id, at: o.get_position(), radius: o.geometry_info().bounding_circle_radius(), tick: now,
             cause: last.map_or(Cause::Bullet, |k| k.cause), from: last.map_or(o.get_position(), |k| k.at),
         };
         let fall_cause = fall.cause;
-        self.gunnery.falls.push(fall);
+        self.weapons.gunnery.falls.push(fall);
         self.bury_crew(id, fall_cause);
         self.drop_masonry(id);
     }
 
     /// Note where every burning motor is, once per tick.
     pub(in crate::game_logic) fn trace_motors(&mut self) {
-        if !self.motion_rules.enhanced() { return; }
-        let now = self.frame;
-        for wake in &mut self.gunnery.wakes { wake.points.retain(|(_, tick)| now.wrapping_sub(*tick) < WAKE_TICKS); }
-        self.gunnery.wakes.retain(|wake| !wake.points.is_empty());
-        for p in self.combat_system.projectiles_snapshot() {
+        if !self.rules.motion_rules.enhanced() { return; }
+        let now = self.timing.frame;
+        for wake in &mut self.weapons.gunnery.wakes { wake.points.retain(|(_, tick)| now.wrapping_sub(*tick) < WAKE_TICKS); }
+        self.weapons.gunnery.wakes.retain(|wake| !wake.points.is_empty());
+        for p in self.weapons.combat_system.projectiles_snapshot() {
             let Some(size) = motor_size(&p.exhaust_name, p.damage) else { continue };
             if !p.position.is_finite() { continue; }
             let at_nozzle = nozzle(&p.exhaust_name, p.position, p.velocity);
             let id = p.id.0 as u32;
-            if let Some(wake) = self.gunnery.wakes.iter_mut().find(|w| w.id == id) {
+            if let Some(wake) = self.weapons.gunnery.wakes.iter_mut().find(|w| w.id == id) {
                 if wake.points.last().is_none_or(|(at, _)| at.distance_squared(at_nozzle) > 0.25) {
                     wake.points.push((at_nozzle, now));
                 }
-            } else if self.gunnery.wakes.len() < MOST_WAKES {
-                self.gunnery.wakes.push(Flown { id, size, kind: super::rocket::Rocket::of(&p.projectile_object_name), points: vec![(at_nozzle, now)] });
+            } else if self.weapons.gunnery.wakes.len() < MOST_WAKES {
+                self.weapons.gunnery.wakes.push(Flown { id, size, kind: super::rocket::Rocket::of(&p.projectile_object_name), points: vec![(at_nozzle, now)] });
             }
         }
     }
@@ -311,18 +311,18 @@ impl GameLogic {
         let side = way.cross(Vec3::Y).normalize_or(Vec3::Z);
         let up = side.cross(way);
         let pose = glam::Mat4::from_cols(way.extend(0.), up.extend(0.), side.extend(0.), at.extend(1.));
-        o.set_transform_matrix_with_partition_owner(pose, self.frame, effects, &mut self.partition_manager);
+        o.set_transform_matrix_with_partition_owner(pose, self.timing.frame, effects, &mut self.partition_manager);
     }
 
     /// The same for a missile that flies outside the projectile system.
     pub(in crate::game_logic) fn trace_rocket(&mut self, id: u32, at: Vec3, damage: f32) {
-        if !self.motion_rules.enhanced() { return; }
+        if !self.rules.motion_rules.enhanced() { return; }
         let Some(size) = motor_size("MissileExhaust", damage) else { return };
-        let now = self.frame;
-        if let Some(wake) = self.gunnery.wakes.iter_mut().find(|w| w.id == id) {
+        let now = self.timing.frame;
+        if let Some(wake) = self.weapons.gunnery.wakes.iter_mut().find(|w| w.id == id) {
             wake.points.push((at, now));
-        } else if self.gunnery.wakes.len() < MOST_WAKES {
-            self.gunnery.wakes.push(Flown { id, size, kind: Some(super::rocket::Rocket::Maverick), points: vec![(at, now)] });
+        } else if self.weapons.gunnery.wakes.len() < MOST_WAKES {
+            self.weapons.gunnery.wakes.push(Flown { id, size, kind: Some(super::rocket::Rocket::Maverick), points: vec![(at, now)] });
         }
     }
 
@@ -340,7 +340,7 @@ impl GameLogic {
     pub(in crate::game_logic) fn spread_round(
         &self, rule: Option<&WeaponDefinition>, shot: &mut PendingProjectile, capture: Option<&mut Capture>,
     ) {
-        if !self.motion_rules.enhanced() { return; }
+        if !self.rules.motion_rules.enhanced() { return; }
         let Some(rule) = rule.filter(|rule| fires_bullets(rule)) else { return };
         let (Some(source), Some(victim)) = (
             self.objects.get(&shot.shooter_id),
@@ -348,7 +348,7 @@ impl GameLogic {
         ) else { return };
         // A marksman takes his time.
         if rule.damage_type == DamageType::Sniper { return; }
-        let random = |lo, hi| self.logic_random.next_real(lo, hi);
+        let random = |lo, hi| self.timing.logic_random.next_real(lo, hi);
         let at = victim.get_position();
         let away = (at - shot.shooter_pos).xz();
         let far = (away.length() / rule.attack_range.max(1.)).clamp(0., 1.);
@@ -356,12 +356,12 @@ impl GameLogic {
             else if victim.is_kind_of(KindOf::Infantry) { 0.10 + 0.26 * far }
             else { 0.04 + 0.10 * far };
         if victim.movement.velocity.xz().length() > 8. { miss += 0.10; }
-        miss *= 1. - 0.22 * source.experience.level as u32 as f32;
+        miss *= 1. - 0.22 * source.veterancy.experience.level as u32 as f32;
         // What a hit gives back makes up for distance only. Hugging the
         // ground, cover and a frightened marksman really do save lives.
-        let low = if victim.appearance.prone_timer > 0. { 0.25 } else { 0. };
-        let cover = 0.6 * self.field_operations.fieldcraft.cover_from(victim.id, -away.normalize_or_zero()).max(self.hidden_by_grass(victim));
-        let shaky = 0.3 * self.field_operations.fieldcraft.fear(source.id, self.frame).min(1.);
+        let low = if victim.display.appearance.prone_timer > 0. { 0.25 } else { 0. };
+        let cover = 0.6 * self.logistics.field_operations.fieldcraft.cover_from(victim.id, -away.normalize_or_zero()).max(self.hidden_by_grass(victim));
+        let shaky = 0.3 * self.logistics.field_operations.fieldcraft.fear(source.id, self.timing.frame).min(1.);
         if random(0., 1.) < (1. - miss) * (1. - low) * (1. - cover) * (1. - shaky) {
             // No two wounds are alike.
             shot.damage *= random(0.72, 1.28) / (1. - miss);
@@ -375,7 +375,7 @@ impl GameLogic {
         to.y = self.terrain_ground_height_at(to).unwrap_or(at.y);
         let struck = self.partition_manager.ids_in_radius(flat.x, flat.y, 12.).into_iter().map(ObjectId)
             .find(|id| *id != victim.id && self.objects.get(id).is_some_and(|o| {
-                o.is_alive() && o.is_kind_of(KindOf::Infantry) && o.contained_by.is_none()
+                o.is_alive() && o.is_kind_of(KindOf::Infantry) && o.transit.contained_by.is_none()
                     && o.owner_player_id == victim.owner_player_id
                     && o.get_position().xz().distance_squared(flat) < 16.
             }));
@@ -390,16 +390,16 @@ impl GameLogic {
     /// Remember the round for the renderer. True when it draws the whole shot
     /// and the authored flash, shells and tracer must not.
     pub(in crate::game_logic) fn show_round(&mut self, source: ObjectId, capture: &Capture, bone: Option<Vec3>, to: Option<Vec3>) -> bool {
-        if !self.motion_rules.enhanced() { return false; }
+        if !self.rules.motion_rules.enhanced() { return false; }
         let (Some(o), Some(to)) = (self.objects.get(&source), to) else { return false };
         let Some(rule) = o.selected_native_weapon_rule(capture.weapon_slot as u8).filter(|rule| fires_bullets(rule)) else { return false };
         let infantry = o.is_kind_of(KindOf::Infantry);
         let heavy = rule.damage_type == DamageType::Gattling;
-        let from = if infantry && o.contained_by.is_none() { o.muzzle(to, heavy) } else {
+        let from = if infantry && o.transit.contained_by.is_none() { o.muzzle(to, heavy) } else {
             bone.unwrap_or_else(|| o.get_position() + Vec3::Y * 9.)
         };
         let victim = capture.target_id.and_then(|id| self.objects.get(&id));
-        let seed = source.0.wrapping_mul(0x9E37_79B9) ^ self.frame.wrapping_mul(0x85EB_CA6B) ^ u32::from(capture.fired_barrel);
+        let seed = source.0.wrapping_mul(0x9E37_79B9) ^ self.timing.frame.wrapping_mul(0x85EB_CA6B) ^ u32::from(capture.fired_barrel);
         let lane = |salt: u32| ((seed ^ salt.wrapping_mul(0x2C1B_3C6D)).wrapping_mul(0x297A_2D39) >> 16) as f32 / 65535. - 0.5;
         // Rounds land all over a target, not in its exact middle.
         let round: f32 = victim.map_or(0., |v| 0.35 * v.geometry_info().bounding_circle_radius().min(24.));
@@ -410,22 +410,22 @@ impl GameLogic {
             end -= (to - from).normalize_or_zero() * f32::min(0.7 * v.geometry_info().bounding_circle_radius(), 0.8 * from.distance(to));
         }
         let round = Round {
-            from, to: end, tick: self.frame, seed,
+            from, to: end, tick: self.timing.frame, seed,
             calibre: match (infantry, rule.damage_type) { (true, DamageType::Sniper) => 1.5, (true, _) if !heavy => 1., (true, _) => 1.25, _ => 2.3 },
             struck: victim.map(Object::body_material),
         };
-        let now = self.frame;
+        let now = self.timing.frame;
         let (side, hit) = (o.owner_player_id, victim.is_some());
         self.frighten(side, end, if heavy { 16. } else { 11. }, if hit { 0.13 } else { 0.09 } * if heavy { 1.8 } else { 1. });
-        if self.gunnery.rounds.len() >= MOST { self.gunnery.rounds.drain(..MOST / 4); }
-        self.gunnery.rounds.push(round);
+        if self.weapons.gunnery.rounds.len() >= MOST { self.weapons.gunnery.rounds.drain(..MOST / 4); }
+        self.weapons.gunnery.rounds.push(round);
         // One authored shot of a rotary gun stands for a burst.
         if heavy || !infantry {
             let gap = (rule.min_delay_between_shots as u32).clamp(1, 14);
             for i in 1..(gap / 2).min(6) {
                 let seed = seed ^ i.wrapping_mul(0x9E37_79B1);
                 let wide = |salt| (noise(seed, salt) - 0.5) * (3. + 0.05 * from.distance(end));
-                self.gunnery.rounds.push(Round { to: end + Vec3::new(wide(1), 0., wide(2)), tick: now.wrapping_add(2 * i), seed, ..round });
+                self.weapons.gunnery.rounds.push(Round { to: end + Vec3::new(wide(1), 0., wide(2)), tick: now.wrapping_add(2 * i), seed, ..round });
             }
         }
         true
@@ -433,25 +433,25 @@ impl GameLogic {
 
     /// Shells of an aircraft that circles overhead, straight down its line of fire.
     pub(in crate::game_logic) fn rain_rounds(&mut self, side: Option<u32>, from: Vec3, to: Vec3, calibre: f32) {
-        let now = self.frame;
+        let now = self.timing.frame;
         self.frighten(side, to, 18., 0.24);
-        if self.gunnery.rounds.len() >= MOST { self.gunnery.rounds.drain(..MOST / 4); }
+        if self.weapons.gunnery.rounds.len() >= MOST { self.weapons.gunnery.rounds.drain(..MOST / 4); }
         let seed = side.unwrap_or(0) ^ now.wrapping_mul(0x85EB_CA6B);
-        self.gunnery.rounds.push(Round { from, to, tick: now, seed, calibre, struck: None });
+        self.weapons.gunnery.rounds.push(Round { from, to, tick: now, seed, calibre, struck: None });
     }
 
     /// Men do not reload in step. Longer or shorter by up to a third, evenly.
     pub(in crate::game_logic) fn vary_cadence(&mut self, id: ObjectId, slot: u8) {
-        if !self.motion_rules.enhanced() { return; }
-        let frame = self.frame;
+        if !self.rules.motion_rules.enhanced() { return; }
+        let frame = self.timing.frame;
         let Some(object) = self.objects.get(&id).filter(|o| o.is_kind_of(KindOf::Infantry)) else { return };
-        let Some(wait) = object.weapon_slot(slot).map(|w| w.next_fire_frame.saturating_sub(frame)).filter(|w| (6..600).contains(w)) else { return };
-        let change = (wait as f32 * self.logic_random.next_real(-0.34, 0.34)).round() as i32;
+        let Some(wait) = object.armament.slot(slot).map(|w| w.next_fire_frame.saturating_sub(frame)).filter(|w| (6..600).contains(w)) else { return };
+        let change = (wait as f32 * self.timing.logic_random.next_real(-0.34, 0.34)).round() as i32;
         let Some(object) = self.objects.get_mut(&id) else { return };
         // Weapons that reload together stay together.
-        let shared = object.thing().template.share_weapon_reload_time;
+        let shared = object.thing().template.weapons.share_weapon_reload_time;
         for other in 0..3 {
-            if (other == slot || shared) && let Some(weapon) = object.weapon_slot_mut(other) {
+            if (other == slot || shared) && let Some(weapon) = object.armament.slot_mut(other) {
                 weapon.next_fire_frame = weapon.next_fire_frame.saturating_add_signed(change);
             }
         }
@@ -460,9 +460,9 @@ impl GameLogic {
     /// See him, raise the rifle, find him in the sights: a fresh target costs
     /// each man a different fraction of a second.
     pub(in crate::game_logic) fn take_aim(&mut self, id: ObjectId) {
-        if !self.motion_rules.enhanced() { return; }
-        let Some(slot) = self.objects.get(&id).filter(|o| o.is_kind_of(KindOf::Infantry)).and_then(Object::selected_weapon_slot) else { return };
-        let ready = self.frame + self.logic_random.next_int(4, 17) as u32;
+        if !self.rules.motion_rules.enhanced() { return; }
+        let Some(slot) = self.objects.get(&id).filter(|o| o.is_kind_of(KindOf::Infantry)).and_then(|object| object.armament.selected_slot()) else { return };
+        let ready = self.timing.frame + self.timing.logic_random.next_int(4, 17) as u32;
         if let Some(object) = self.objects.get_mut(&id) {
             object.hold_fire(slot, ready);
         }
@@ -470,10 +470,10 @@ impl GameLogic {
 
     /// A man in a fight looks for his next target now, not in two seconds.
     pub(in crate::game_logic) fn stay_alert(&mut self, id: ObjectId) {
-        let frame = self.frame;
-        if self.motion_rules.enhanced()
+        let frame = self.timing.frame;
+        if self.rules.motion_rules.enhanced()
             && self.objects.get(&id).is_some_and(|o| {
-                o.orders.next_mood_check_time > frame + 14 && o.target.is_none() && o.is_kind_of(KindOf::Infantry) && o.roused(frame)
+                o.orders.next_mood_check_time > frame + 14 && o.targeting.target.is_none() && o.is_kind_of(KindOf::Infantry) && o.roused(frame)
             })
         {
             self.objects.schedule_mood_scan(id, frame + 3 + (id.0.wrapping_mul(7) + frame) % 9);
@@ -482,11 +482,11 @@ impl GameLogic {
 
     /// Someone within a few paces is fighting, so an idle man joins him.
     pub(in crate::game_logic) fn called_to_fight(&self, me: &Object) -> bool {
-        if !self.motion_rules.enhanced() || !me.is_kind_of(KindOf::Infantry) || me.contained_by.is_some() || !me.can_move() {
+        if !self.rules.motion_rules.enhanced() || !me.is_kind_of(KindOf::Infantry) || me.transit.contained_by.is_some() || !me.can_move() {
             return false;
         }
         let at = me.get_position();
-        me.roused(self.frame) || self.partition_manager.any_in_radius_buckets(at.x, at.z, 45., |id| {
+        me.roused(self.timing.frame) || self.partition_manager.any_in_radius_buckets(at.x, at.z, 45., |id| {
             self.objects.get(&ObjectId(id)).is_some_and(|o| {
                 o.owner_player_id == me.owner_player_id && o.is_kind_of(KindOf::Infantry) && o.status.is_firing_weapon
             })
@@ -503,22 +503,22 @@ mod tests {
     #[test]
     fn a_burst_crossing_frame_wrap_keeps_only_pending_and_visible_rounds() {
         let mut world = GameLogic::new();
-        world.motion_rules = MotionRules::Enhanced;
-        world.frame = u32::MAX - 2;
+        world.rules.motion_rules = MotionRules::Enhanced;
+        world.timing.frame = u32::MAX - 2;
         world.note_charge(ChargeKind::Gun, Vec3::ZERO, 10., 1.);
-        let round = Round { from: Vec3::ZERO, to: Vec3::X, tick: world.frame,
+        let round = Round { from: Vec3::ZERO, to: Vec3::X, tick: world.timing.frame,
             seed: 7, calibre: 1., struck: None };
-        let later = Round { tick: world.frame.wrapping_add(4), ..round };
-        world.gunnery.rounds.extend([round, later]);
+        let later = Round { tick: world.timing.frame.wrapping_add(4), ..round };
+        world.weapons.gunnery.rounds.extend([round, later]);
         world.expire_combat_effects(0);
-        assert_eq!(world.gunnery.rounds.len(), 2);
-        assert_eq!(world.gunnery.rounds[0].age_ticks(0), 3);
-        assert_eq!(world.gunnery.rounds[1].age_ticks(0), -1);
+        assert_eq!(world.weapons.gunnery.rounds.len(), 2);
+        assert_eq!(world.weapons.gunnery.rounds[0].age_ticks(0), 3);
+        assert_eq!(world.weapons.gunnery.rounds[1].age_ticks(0), -1);
         world.expire_combat_effects(round.tick.wrapping_add(ROUND_TICKS));
-        assert_eq!(world.gunnery.rounds, [later]);
-        assert_eq!(world.gunnery.charges.len(), 1);
+        assert_eq!(world.weapons.gunnery.rounds, [later]);
+        assert_eq!(world.weapons.gunnery.charges.len(), 1);
         world.expire_combat_effects(round.tick.wrapping_add(CHARGE_TICKS));
-        assert!(world.gunnery.rounds.is_empty() && world.gunnery.charges.is_empty());
+        assert!(world.weapons.gunnery.rounds.is_empty() && world.weapons.gunnery.charges.is_empty());
     }
 
     #[test]
@@ -539,7 +539,7 @@ mod tests {
 
     fn range(rules: MotionRules, far: f32) -> (f32, usize) {
         let mut world = GameLogic::new();
-        world.motion_rules = rules;
+        world.rules.motion_rules = rules;
         for (id, team, x) in [(1, Team::USA, 0.), (2, Team::China, far)] {
             let mut template = ThingTemplate::new("Rifleman");
             template.add_kind_of(KindOf::Infantry);

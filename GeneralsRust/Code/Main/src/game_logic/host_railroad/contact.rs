@@ -16,7 +16,7 @@ impl GameLogic {
         contact_point: Vec3,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
-        let Some(car) = self.infrastructure.railroad.get(train_id) else {
+        let Some(car) = self.economy.infrastructure.railroad.get(train_id) else {
             return Ok(());
         };
         if car.track.is_none() || car.waiting_in_wings || car.end_of_line {
@@ -28,10 +28,10 @@ impl GameLogic {
         let Some(other) = self.objects.get(&other_id) else {
             return Ok(());
         };
-        let birth = std::sync::Arc::downgrade(&other.visual_draw_identity_token);
+        let birth = std::sync::Arc::downgrade(&other.display.visual_draw_identity_token);
         let whistle = resolve_railroad_sound(&RailroadSound::Whistle, train.get_template());
         if self
-            .infrastructure.railroad
+            .economy.infrastructure.railroad
             .get(other_id)
             .is_some_and(HostRailroadCar::is_railroad_contact_end)
         {
@@ -50,7 +50,7 @@ impl GameLogic {
         let demo_trap = structure && other.authors_behavior_module("DemoTrapUpdate");
         let kinds = other
             .get_template()
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()
             .map_or_else(
                 || other.kind_of_cpp_mask(),
@@ -84,9 +84,9 @@ impl GameLogic {
         let station = car.conductor_state == HostConductorState::WaitAtStation;
         let boarding = other.has_ai_update_interface()
             && matches!(other.ai_state(), AIState::Entering | AIState::SeekingRepair)
-            && other.target == Some(train_id);
+            && other.targeting.target == Some(train_id);
         if !owns_contact_physics(other)
-            || other.contained_by == Some(train_id)
+            || other.transit.contained_by == Some(train_id)
             || (station && speed < garrison_speed && boarding)
         {
             return Ok(());
@@ -104,7 +104,7 @@ impl GameLogic {
         let overlap = train.geometry_info().major_radius + other.geometry_info().major_radius
             - delta.length()
             + 1.0;
-        let frame = self.frame;
+        let frame = self.timing.frame;
         if let Some(whistle) = whistle {
             self.queue_railroad_contact_whistle(train_id, train_pos, &whistle, effects);
         }
@@ -125,13 +125,13 @@ impl GameLogic {
             delta *= (speed * 0.66).min(1.4);
             if speed >= kill_speed {
                 self.kill_railroad_contact_object(other_id, effects)?;
-                let pitch = self.logic_random.next_real(-0.03, 0.03);
-                let roll = self.logic_random.next_real(-0.03, 0.03);
+                let pitch = self.timing.logic_random.next_real(-0.03, 0.03);
+                let roll = self.timing.logic_random.next_real(-0.03, 0.03);
                 if self.object_birth_matches(other_id, &birth)
                     && let Some(other) = self.objects.get_mut(&other_id)
                 {
-                    other.shock.pitch_rate = pitch;
-                    other.shock.roll_rate = roll;
+                    other.motion.shock.pitch_rate = pitch;
+                    other.motion.shock.roll_rate = roll;
                 }
             } else {
                 self.queue_railroad_impact(train_id, other_id, contact_point);
@@ -153,7 +153,7 @@ impl GameLogic {
         let pos = self.objects[&other_id].get_position();
         let lift = pos.with_y(pos.y.max(self.raw_terrain_ground_height_at(pos) + 2.0));
         self.set_owned_object_position_with_effects(other_id, lift, frame, effects);
-        delta.y = self.logic_random.next_real(0.05, speed / 10.0);
+        delta.y = self.timing.logic_random.next_real(0.05, speed / 10.0);
         delta *= along;
         if self.object_birth_matches(other_id, &birth)
             && let Some(other) = self.objects.get_mut(&other_id)
@@ -164,14 +164,14 @@ impl GameLogic {
             if !infantry || other.velocity_magnitude() <= 5.0 * hz {
                 other.add_velocity(delta * hz);
             }
-            other.physics_motion.allow_to_fall = true;
+            other.motion.physics_motion.allow_to_fall = true;
             other.set_allow_bouncing(true);
-            other.physics_motion.apply_friction_2d_when_airborne = true;
+            other.motion.physics_motion.apply_friction_2d_when_airborne = true;
 
             if along > 0.0 {
                 let cross = Vec3::new(direction.z, 0.0, -direction.x);
                 let deviation = cross.dot(delta.normalize_or_zero());
-                other.shock.yaw_rate = deviation * -0.06 * speed;
+                other.motion.shock.yaw_rate = deviation * -0.06 * speed;
             }
         }
         Ok(())
@@ -224,7 +224,7 @@ impl GameLogic {
         };
         let physics = owns_contact_physics(victim);
         let bounce = if physics {
-            &victim.collision.landing_bounce.sound_name
+            &victim.motion.collision.landing_bounce.sound_name
         } else {
             ""
         };
@@ -259,7 +259,7 @@ impl GameLogic {
 }
 
 fn owns_contact_physics(object: &Object) -> bool {
-    if object.get_template().receiving_client_template.is_some() {
+    if object.get_template().draw.receiving_client_template.is_some() {
         object.authors_behavior_module("PhysicsBehavior")
     } else {
         !object.is_kind_of(KindOf::Structure)
@@ -310,7 +310,7 @@ mod tests {
         state.waiting_in_wings = false;
         state.speed = 0.5;
         world.restore_railroad_car(state);
-        world.logic_random.set_seed_words(SEED);
+        world.timing.logic_random.set_seed_words(SEED);
         (world, train, victim)
     }
 
@@ -329,19 +329,19 @@ mod tests {
             .update_owned_partition_with_effects(&mut Default::default())
             .unwrap();
         let struck = owner.host_object(victim).unwrap();
-        assert_eq!(struck.health.current, 95.0);
-        assert!(struck.physics_motion.allow_to_fall);
-        assert!(struck.physics_motion.apply_friction_2d_when_airborne);
-        assert!(struck.shock.allow_bounce);
+        assert_eq!(struck.active_body_ledger.health.current, 95.0);
+        assert!(struck.motion.physics_motion.allow_to_fall);
+        assert!(struck.motion.physics_motion.apply_friction_2d_when_airborne);
+        assert!(struck.motion.shock.allow_bounce);
         assert!(struck.get_position().y >= 2.0);
         assert!(struck.physical_velocity().y > 1., "the car should lift the victim");
 
         let mut expected = RandomState::default();
         expected.set_seed_words(SEED);
         expected.next_real(0.05, 0.05);
-        assert_eq!(owner.logic_random.seed_words(), expected.seed_words());
-        assert_eq!(peer.logic_random.seed_words(), SEED);
-        assert_eq!(peer.host_object(victim).unwrap().health.current, 100.0);
+        assert_eq!(owner.timing.logic_random.seed_words(), expected.seed_words());
+        assert_eq!(peer.timing.logic_random.seed_words(), SEED);
+        assert_eq!(peer.host_object(victim).unwrap().active_body_ledger.health.current, 100.0);
     }
 
     #[test]
@@ -349,16 +349,16 @@ mod tests {
         let physics = "Behavior = PhysicsBehavior Phys\n Mass = 10\nEnd";
         let (mut world, train, victim) = world("VEHICLE", physics);
         let origin = world.host_object(victim).unwrap().get_position();
-        world.infrastructure.railroad.get_mut(train).unwrap().conductor_state = HostConductorState::WaitAtStation;
+        world.economy.infrastructure.railroad.get_mut(train).unwrap().conductor_state = HostConductorState::WaitAtStation;
         world
             .dispatch_railroad_contact(train, victim, origin, &mut Default::default())
             .unwrap();
         let struck = world.host_object(victim).unwrap();
-        assert_eq!(struck.health.current, 100.0);
+        assert_eq!(struck.active_body_ledger.health.current, 100.0);
         assert!(struck.get_position().x > origin.x);
         assert_eq!(struck.get_position().y, origin.y);
-        assert!(!struck.physics_motion.allow_to_fall);
-        assert_eq!(world.logic_random.seed_words(), SEED);
+        assert!(!struck.motion.physics_motion.allow_to_fall);
+        assert_eq!(world.timing.logic_random.seed_words(), SEED);
         assert_eq!(
             world
                 .queued_audio_events
@@ -368,7 +368,7 @@ mod tests {
             1
         );
 
-        let loco = world.infrastructure.railroad.get_mut(train).unwrap();
+        let loco = world.economy.infrastructure.railroad.get_mut(train).unwrap();
         loco.conductor_state = HostConductorState::Accelerate;
         loco.speed = 2.0;
         world
@@ -380,10 +380,10 @@ mod tests {
         let expected_pitch = expected.next_real(-0.03, 0.03);
         let expected_roll = expected.next_real(-0.03, 0.03);
         expected.next_real(0.05, 0.2);
-        assert_eq!(world.logic_random.seed_words(), expected.seed_words());
+        assert_eq!(world.timing.logic_random.seed_words(), expected.seed_words());
         if let Some(wreck) = world.host_object(victim) {
-            assert_eq!(wreck.shock.pitch_rate, expected_pitch);
-            assert_eq!(wreck.shock.roll_rate, expected_roll);
+            assert_eq!(wreck.motion.shock.pitch_rate, expected_pitch);
+            assert_eq!(wreck.motion.shock.roll_rate, expected_roll);
         }
         assert_eq!(
             world

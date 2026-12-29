@@ -65,10 +65,10 @@ fn parsed_slow_death_owner() -> (GameLogic, ObjectId, u32) {
     assert_eq!(ini.destruction_delay_ms, 300);
     assert_eq!(ini.destruction_delay_variance_ms, 0);
     world.admit_receiving_module_content(module).unwrap();
-    assert!(world.templates[NAME].is_kind_of(KindOf::Infantry));
+    assert!(world.definitions.templates[NAME].is_kind_of(KindOf::Infantry));
     let id = world.create_object_for_player(NAME, 0, Vec3::ZERO).unwrap();
     assert_eq!(world.host_object(id).unwrap().owner_player_id, Some(0));
-    assert!(world.host_object(id).unwrap().team_instance_id.is_some());
+    assert!(world.host_object(id).unwrap().identity.team_instance_id.is_some());
     // This explicitly invokes the real domain entry with parsed immutable
     // rules. The current Main AssetManager-only lookup cannot install this
     // unique definition without renderer startup: this is not authored
@@ -85,7 +85,7 @@ fn parsed_slow_death_owner() -> (GameLogic, ObjectId, u32) {
         frame,
         health_events,
     ));
-    assert_eq!(world.host_object(id).unwrap().health.current, 0.0);
+    assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 0.0);
     assert!(
         world
             .host_object_mut(id)
@@ -101,12 +101,12 @@ fn parsed_slow_death_owner() -> (GameLogic, ObjectId, u32) {
     assert!(owner.status.on_die_started);
     assert!(!owner.status.destroyed);
     assert_eq!(
-        owner.health.current, 0.0,
+        owner.active_body_ledger.health.current, 0.0,
         "SlowDeath must not heal a dead Body"
     );
-    assert_eq!(owner.previous_health, 100.0);
+    assert_eq!(owner.active_body_ledger.previous_health, 100.0);
     assert!(owner.status.effectively_dead);
-    let death = owner.slow_death.as_ref().unwrap();
+    let death = owner.life.slow_death.as_ref().unwrap();
     assert!(death.is_active());
     assert_eq!(death.begin_frame, frame);
     assert_eq!(death.destroy_at_frame, frame + 9);
@@ -120,7 +120,7 @@ fn explicit_destroy_during_active_slow_death_enqueues_once_without_reentering_di
     let begin = world
         .host_object(id)
         .unwrap()
-        .slow_death
+        .life.slow_death
         .as_ref()
         .unwrap()
         .begin_frame;
@@ -137,7 +137,7 @@ fn explicit_destroy_during_active_slow_death_enqueues_once_without_reentering_di
     assert_eq!(world.objects_to_destroy.front().unwrap().killer, None);
     let owner = world.host_object(id).unwrap();
     assert!(owner.status.destroyed && owner.status.on_die_started);
-    let death = owner.slow_death.as_ref().unwrap();
+    let death = owner.life.slow_death.as_ref().unwrap();
     assert_eq!(death.begin_frame, begin);
     assert_eq!(death.destroy_at_frame, due);
     assert!(
@@ -164,7 +164,7 @@ fn ordinary_slow_death_final_frame_requests_final_deletion_without_restart() {
     let (mut world, id, due) = parsed_slow_death_owner();
     while world.getFrame() < due {
         let before = world.getFrame();
-        assert_eq!(world.host_object(id).unwrap().health.current, 0.0);
+        assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 0.0);
         // A repeated death-start notification is not final destruction.
         let _ = world.mark_object_for_destruction(id, Some(Team::GLA));
         assert!(world.objects_to_destroy.iter().all(|event| event.id != id));
@@ -172,7 +172,7 @@ fn ordinary_slow_death_final_frame_requests_final_deletion_without_restart() {
             world
                 .host_object(id)
                 .unwrap()
-                .slow_death
+                .life.slow_death
                 .as_ref()
                 .unwrap()
                 .destroy_at_frame,
@@ -200,7 +200,7 @@ fn ordinary_slow_death_final_frame_requests_final_deletion_without_restart() {
         world.host_object(id).map(|owner| (
             owner.status.on_die_started,
             owner.status.destroyed,
-            owner.slow_death.as_ref().map(|death| death.is_done())
+            owner.life.slow_death.as_ref().map(|death| death.is_done())
         )),
         world
             .objects_to_destroy
@@ -217,10 +217,10 @@ fn explicit_destroy_after_producer_death_preserves_one_refund_and_queue_identity
     ensure_test_player_for_team(&mut world, Team::GLA);
     ensure_test_barracks_template(&mut world);
     world
-        .templates
+        .definitions.templates
         .get_mut("TestBarracks")
         .unwrap()
-        .authored_structure_topple = true;
+        .destruction.authored_structure_topple = true;
     ensure_test_infantry_template(&mut world);
     let id = world
         .create_object("TestBarracks", Team::USA, Vec3::ZERO)
@@ -232,7 +232,7 @@ fn explicit_destroy_after_producer_death_preserves_one_refund_and_queue_identity
     assert_eq!(world.get_player(2).unwrap().effective_supplies(), 100_000);
     let owner = world.host_object(id).unwrap();
     assert!(owner.status.on_die_started);
-    assert!(owner.collapse.structure_topple_data.as_ref().unwrap().is_active());
+    assert!(owner.display.collapse.structure_topple_data.as_ref().unwrap().is_active());
     // An authored animation may remain active, but explicit destroyObject
     // independently requests deletion without repeating the death callback.
     world.destroy_object(id).unwrap();
@@ -323,8 +323,8 @@ fn ordinary_update_keeps_slow_death_until_the_original_deadline() {
                         .expect("host survives before its original execution deadline");
                     assert!(owner.status.on_die_started);
                     assert!(!owner.status.destroyed);
-                    assert_eq!(owner.slow_death.as_ref().unwrap().destroy_at_frame, due);
-                    assert_eq!(owner.health.current, 0.0);
+                    assert_eq!(owner.life.slow_death.as_ref().unwrap().destroy_at_frame, due);
+                    assert_eq!(owner.active_body_ledger.health.current, 0.0);
                     assert!(owner.status.effectively_dead);
                     assert!(world.objects_to_destroy.iter().all(|event| event.id != id));
                 }
@@ -344,7 +344,7 @@ fn final_slow_death_timer_queues_deletion_once_during_ai_update() {
         "final_slow_death_timer_queues_deletion_once_during_ai_update",
         || {
             let (mut world, id, due) = parsed_slow_death_owner();
-            let body_before_final_timer = world.host_object(id).unwrap().health.current;
+            let body_before_final_timer = world.host_object(id).unwrap().active_body_ledger.health.current;
 
             while world.getFrame() < due {
                 let before = world.getFrame();
@@ -355,7 +355,7 @@ fn final_slow_death_timer_queues_deletion_once_during_ai_update() {
                     world
                         .host_object(id)
                         .unwrap()
-                        .slow_death
+                        .life.slow_death
                         .as_ref()
                         .unwrap()
                         .is_active(),
@@ -375,10 +375,10 @@ fn final_slow_death_timer_queues_deletion_once_during_ai_update() {
             let owner = world.host_object(id).unwrap();
             assert!(owner.status.on_die_started);
             assert_eq!(
-                owner.health.current, body_before_final_timer,
+                owner.active_body_ledger.health.current, body_before_final_timer,
                 "CPP final destroyObject preserves earlier body state"
             );
-            assert_eq!(owner.slow_death.as_ref().unwrap().destroy_at_frame, due);
+            assert_eq!(owner.life.slow_death.as_ref().unwrap().destroy_at_frame, due);
             assert_eq!(
                 world
                     .objects_to_destroy
@@ -423,8 +423,8 @@ fn parsed_active_slow_death_snapshot_preserves_latch_and_original_deadline_conti
                 assert!(before.status.on_die_started);
                 assert!(!before.status.destroyed);
                 let captured_death =
-                    serde_json::to_value(before.slow_death.as_ref().unwrap()).unwrap();
-                assert_eq!(before.slow_death.as_ref().unwrap().destroy_at_frame, due);
+                    serde_json::to_value(before.life.slow_death.as_ref().unwrap()).unwrap();
+                assert_eq!(before.life.slow_death.as_ref().unwrap().destroy_at_frame, due);
                 let builder = SnapshotBuilder::new();
                 let snapshot = builder
                     .create_world_snapshot(&source)
@@ -445,7 +445,7 @@ fn parsed_active_slow_death_snapshot_preserves_latch_and_original_deadline_conti
                 assert_eq!(loaded.getFrame(), source.getFrame());
                 let restored = loaded.host_object(id).unwrap();
                 assert_eq!(
-                    serde_json::to_value(restored.slow_death.as_ref().unwrap()).unwrap(),
+                    serde_json::to_value(restored.life.slow_death.as_ref().unwrap()).unwrap(),
                     captured_death,
                     "actual runtime phase/rules/absolute deadlines survive the native snapshot"
                 );
@@ -466,7 +466,7 @@ fn parsed_active_slow_death_snapshot_preserves_latch_and_original_deadline_conti
                                 .host_object(id)
                                 .expect("no early deletion after snapshot");
                             assert!(owner.status.on_die_started);
-                            assert_eq!(owner.slow_death.as_ref().unwrap().destroy_at_frame, due);
+                            assert_eq!(owner.life.slow_death.as_ref().unwrap().destroy_at_frame, due);
                             assert!(world.objects_to_destroy.iter().all(|event| event.id != id));
                         }
                     } else {
@@ -505,9 +505,9 @@ fn explicit_container_delete_detaches_a_dying_slow_death_passenger_immediately()
             .is_empty()
     );
     let passenger = world.host_object(child).unwrap();
-    assert_eq!(passenger.contained_by, None);
+    assert_eq!(passenger.transit.contained_by, None);
     assert!(passenger.status.destroyed && passenger.status.on_die_started);
-    assert_eq!(passenger.slow_death.as_ref().unwrap().destroy_at_frame, due);
+    assert_eq!(passenger.life.slow_death.as_ref().unwrap().destroy_at_frame, due);
     assert_eq!(
         world
             .objects_to_destroy
@@ -559,14 +559,14 @@ End
             parser.get_definition(name).unwrap(),
             None,
         );
-        assert_eq!(template.authored_structure_topple, topple);
-        assert_eq!(template.authored_structure_collapse, collapse);
+        assert_eq!(template.destruction.authored_structure_topple, topple);
+        assert_eq!(template.destruction.authored_structure_collapse, collapse);
         // Existing serde snapshots default absent authoring to false and retain
         // admitted definition data rather than consulting another world.
         let encoded = serde_json::to_vec(&template).unwrap();
         let restored: ThingTemplate = serde_json::from_slice(&encoded).unwrap();
-        assert_eq!(restored.authored_structure_topple, topple);
-        assert_eq!(restored.authored_structure_collapse, collapse);
+        assert_eq!(restored.destruction.authored_structure_topple, topple);
+        assert_eq!(restored.destruction.authored_structure_collapse, collapse);
         let mut object = Object::new(restored, ObjectId(7001), Team::Neutral);
         assert_eq!(
             object.begin_structure_topple(
@@ -599,25 +599,25 @@ fn structure_completion_retains_objects_until_explicit_delete() {
                 let mut world = GameLogic::new();
                 let mut template = ThingTemplate::new("AuthoredCompletedStructure");
                 template.add_kind_of(KindOf::Structure).set_health(100.0);
-                template.authored_structure_topple = !collapse;
-                template.authored_structure_collapse = collapse;
-                world.templates.insert(template.name.clone(), template);
+                template.destruction.authored_structure_topple = !collapse;
+                template.destruction.authored_structure_collapse = collapse;
+                world.definitions.templates.insert(template.name.clone(), template);
                 let id = world
                     .create_object("AuthoredCompletedStructure", Team::Neutral, Vec3::ZERO)
                     .unwrap();
                 let _ = world.mark_object_for_destruction(id, None);
                 let mut completed = false;
                 for frame in 1..=800 {
-                    world.frame = frame;
+                    world.timing.frame = frame;
                     world.update_ai(&[id], 1.0 / 30.0).unwrap();
                     world.complete_presentation_observations();
                     let object = world.host_object(id).expect("structure survives animation");
                     assert!(!object.status.destroyed);
                     assert!(world.objects_to_destroy.iter().all(|event| event.id != id));
                     completed = if collapse {
-                        object.collapse.structure_collapse_data.as_ref().unwrap().state == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
+                        object.display.collapse.structure_collapse_data.as_ref().unwrap().state == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
                     } else {
-                        object.collapse.structure_topple_data.as_ref().unwrap().state == crate::game_logic::host_structure_topple::HostStructureToppleState::Done
+                        object.display.collapse.structure_topple_data.as_ref().unwrap().state == crate::game_logic::host_structure_topple::HostStructureToppleState::Done
                     };
                     if completed {
                         break;
@@ -648,8 +648,8 @@ fn zero_hp_dying_body_keeps_owned_physics_motion_without_peer_revival() {
     let (mut owner, id, due) = parsed_slow_death_owner();
     let (mut peer, peer_id, _) = parsed_slow_death_owner();
     assert_eq!(id, peer_id);
-    owner.frame = 1;
-    peer.frame = 700;
+    owner.timing.frame = 1;
+    peer.timing.frame = 700;
     for world in [&mut owner, &mut peer] {
         let (body, fixture_partition_body) = world.host_object_and_partition_mut(id).unwrap();
         body.set_position_with_partition_owner(
@@ -658,10 +658,10 @@ fn zero_hp_dying_body_keeps_owned_physics_motion_without_peer_revival() {
             &mut Default::default(),
             fixture_partition_body,
         );
-        body.surface.ground_height = 0.0;
+        body.motion.surface.ground_height = 0.0;
         body.movement.velocity = Vec3::new(1.0, 0.0, 0.0);
-        body.physics_motion.allow_to_fall = true;
-        assert_eq!(body.health.current, 0.0);
+        body.motion.physics_motion.allow_to_fall = true;
+        assert_eq!(body.active_body_ledger.health.current, 0.0);
         assert!(!body.is_alive() && !body.can_move());
     }
     let peer_pose = peer.host_object(peer_id).unwrap().get_position();
@@ -675,16 +675,16 @@ fn zero_hp_dying_body_keeps_owned_physics_motion_without_peer_revival() {
         body.get_position().y < 100.0,
         "dead Physics still admits gravity"
     );
-    assert_eq!((body.health.current, body.previous_health), (0.0, 100.0));
-    assert_eq!(body.slow_death.as_ref().unwrap().destroy_at_frame, due);
+    assert_eq!((body.active_body_ledger.health.current, body.active_body_ledger.previous_health), (0.0, 100.0));
+    assert_eq!(body.life.slow_death.as_ref().unwrap().destroy_at_frame, due);
     assert_eq!(peer.host_object(peer_id).unwrap().get_position(), peer_pose);
-    assert_eq!(peer.host_object(peer_id).unwrap().health.current, 0.0);
+    assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 0.0);
 }
 
 #[test]
 fn saved_zero_hp_dying_body_preserves_motion_and_final_deadline() {
     let (mut owner, id, due) = parsed_slow_death_owner();
-    owner.frame = 1;
+    owner.timing.frame = 1;
     {
         let (body, fixture_partition_body) = owner.host_object_and_partition_mut(id).unwrap();
         body.set_position_with_partition_owner(
@@ -694,30 +694,30 @@ fn saved_zero_hp_dying_body_preserves_motion_and_final_deadline() {
             fixture_partition_body,
         );
         body.movement.velocity = Vec3::new(1.0, 0.0, 0.0);
-        body.physics_motion.allow_to_fall = true;
+        body.motion.physics_motion.allow_to_fall = true;
     }
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&owner).unwrap();
     let (mut restored, peer_id, _) = parsed_slow_death_owner();
     assert_eq!(id, peer_id);
-    restored.frame = 900;
+    restored.timing.frame = 900;
     builder
         .restore_from_snapshot(&saved, &mut restored)
         .unwrap();
-    assert_eq!(restored.host_object(id).unwrap().health.current, 0.0);
-    assert_eq!(restored.host_object(id).unwrap().previous_health, 100.0);
+    assert_eq!(restored.host_object(id).unwrap().active_body_ledger.health.current, 0.0);
+    assert_eq!(restored.host_object(id).unwrap().active_body_ledger.previous_health, 100.0);
     assert_eq!(
         restored
             .host_object(id)
             .unwrap()
-            .slow_death
+            .life.slow_death
             .as_ref()
             .unwrap()
             .destroy_at_frame,
         due
     );
     for world in [&mut owner, &mut restored] {
-        world.frame = 2;
+        world.timing.frame = 2;
         world.tick_physics_collisions_all();
     }
     assert_eq!(
@@ -725,7 +725,7 @@ fn saved_zero_hp_dying_body_preserves_motion_and_final_deadline() {
         owner.host_object(id).unwrap().get_position()
     );
     for world in [&mut owner, &mut restored] {
-        world.frame = due;
+        world.timing.frame = due;
         world
             .update_ai(&[id], 1.0 / 30.0)
             .expect("receiving AI operation succeeds");

@@ -44,7 +44,7 @@ impl InGameUI {
             let selected_objects = port
                 .selected_objects(self.player_id as i32)
                 .unwrap_or_default();
-            self.selection_state.selected = selected_objects.into_iter().map(DrawableID).collect();
+            self.selection.selection_state.selected = selected_objects.into_iter().map(DrawableID).collect();
         } else {
             self.sync_selection_state();
         }
@@ -216,7 +216,7 @@ impl InGameUI {
         if dual_world_registry_unavailable() {
             let seed = template_object_id;
             let Some(reference) = self
-                .presentation_unit_catalog
+                .selection.presentation_unit_catalog
                 .iter()
                 .find(|u| u.object_id == seed)
                 .cloned()
@@ -237,7 +237,7 @@ impl InGameUI {
                 return Ok(());
             }
             let mut matching: Vec<ObjectID> = self
-                .presentation_unit_catalog
+                .selection.presentation_unit_catalog
                 .iter()
                 .filter(|u| {
                     // Wave 1089: candidate residual fail-closed on unusable / non-local
@@ -448,7 +448,7 @@ impl InGameUI {
                 Vec::new()
             }
         };
-        self.selection_state.selected = selected_objects.into_iter().map(DrawableID).collect();
+        self.selection.selection_state.selected = selected_objects.into_iter().map(DrawableID).collect();
     }
 
     fn find_selected_builder(&self) -> Option<ObjectID> {
@@ -552,7 +552,7 @@ impl InGameUI {
                 return selection.get_selected_objects().into_iter().collect();
             }
         }
-        self.selection_state
+        self.selection.selection_state
             .get_selected()
             .iter()
             .map(|id| id.0)
@@ -564,31 +564,31 @@ impl InGameUI {
         &mut self,
         units: Vec<PresentationSelectedUnitResidual>,
     ) {
-        self.presentation_selected = units;
+        self.selection.presentation_selected = units;
     }
 
     /// Wave 964: read-only presentation selection residual.
     pub fn presentation_selection_residual(&self) -> &[PresentationSelectedUnitResidual] {
-        &self.presentation_selected
+        &self.selection.presentation_selected
     }
 
     /// Wave 966/968: stamp presentation unit catalog + local team residual.
     pub fn set_presentation_unit_catalog(&mut self, units: Vec<PresentationUnitCatalogEntry>) {
-        self.presentation_unit_catalog = units;
+        self.selection.presentation_unit_catalog = units;
     }
 
     /// Wave 968: stamp local player team residual (Debug name).
     pub fn set_presentation_local_team_name(&mut self, team_name: impl Into<String>) {
-        self.presentation_local_team_name = team_name.into();
+        self.selection.presentation_local_team_name = team_name.into();
     }
 
     pub fn presentation_local_team_name(&self) -> &str {
-        &self.presentation_local_team_name
+        &self.selection.presentation_local_team_name
     }
 
     /// Wave 966: read-only presentation unit catalog residual.
     pub fn presentation_unit_catalog(&self) -> &[PresentationUnitCatalogEntry] {
-        &self.presentation_unit_catalog
+        &self.selection.presentation_unit_catalog
     }
 
     /// Set selection group
@@ -627,8 +627,8 @@ impl InGameUI {
 
     /// Set local player id for selection routing.
     pub fn add_idle_worker(&mut self, object_id: ObjectID, player_index: u8) {
-        if !self.idle_workers.iter().any(|w| w.object_id == object_id) {
-            self.idle_workers.push(IdleWorkerData {
+        if !self.selection.idle_workers.iter().any(|w| w.object_id == object_id) {
+            self.selection.idle_workers.push(IdleWorkerData {
                 object_id,
                 player_index,
             });
@@ -636,12 +636,12 @@ impl InGameUI {
     }
 
     pub fn remove_idle_worker(&mut self, object_id: ObjectID, _player_index: u8) {
-        self.idle_workers.retain(|w| w.object_id != object_id);
+        self.selection.idle_workers.retain(|w| w.object_id != object_id);
     }
 
     pub fn select_next_idle_worker(&self, player_index: u8) -> Option<ObjectID> {
         let idle_worker_ids: Vec<ObjectID> = self
-            .idle_workers
+            .selection.idle_workers
             .iter()
             .filter(|worker| worker.player_index == player_index)
             .map(|worker| worker.object_id)
@@ -722,7 +722,7 @@ impl InGameUI {
                 }
             }
         }
-        self.frame_selection_changed = self.current_frame;
+        self.selection.frame_selection_changed = self.clock.current_frame;
         self.sync_selection_state();
     }
 
@@ -734,7 +734,7 @@ impl InGameUI {
     // C++: InGameUI.cpp:4850 (selectMatchingAcrossMap)
 
     fn first_selected_is_structure(&self) -> bool {
-        self.presentation_selected.first().is_some_and(|unit| {
+        self.selection.presentation_selected.first().is_some_and(|unit| {
             unit.kind_names.iter().any(|kind| {
                 kind.eq_ignore_ascii_case("STRUCTURE") || kind.eq_ignore_ascii_case("BUILDING")
             })
@@ -783,8 +783,8 @@ impl InGameUI {
     }
 
     pub fn disregard_drawable(&mut self, drawable_id: u32) {
-        Self::disregard_from_selection_state(&mut self.selection_state, drawable_id);
-        self.presentation_selected
+        Self::disregard_from_selection_state(&mut self.selection.selection_state, drawable_id);
+        self.selection.presentation_selected
             .retain(|unit| unit.object_id != drawable_id);
         self.deselect_object(drawable_id);
         Self::disregard_live_drawable(drawable_id);

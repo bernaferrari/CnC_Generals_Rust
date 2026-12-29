@@ -362,7 +362,7 @@ impl Recorder {
             .or_else(|| {
                 get_global_data().map(|data| {
                     let g = data.read();
-                    (g.exe_crc, g.ini_crc)
+                    (g.files.exe_crc, g.files.ini_crc)
                 })
             })
             .unwrap_or((0, 0));

@@ -6,7 +6,7 @@ impl GameClient {
         time_of_day: TimeOfDay,
     ) -> GameClientResult<()> {
         let preload_everything = get_global_data()
-            .map(|global| global.read().preload_everything)
+            .map(|global| global.read().files.preload_everything)
             .unwrap_or(false);
 
         let Ok(thing_factory_guard) = get_thing_factory() else {
@@ -117,7 +117,7 @@ impl GameClient {
         get_global_data()
             .map(|data| {
                 let data = data.read();
-                data.play_intro || data.after_intro
+                data.media.play_intro || data.media.after_intro
             })
             .unwrap_or(false)
     }
@@ -148,10 +148,10 @@ impl GameClient {
 
         {
             let mut global = global_data.write();
-            global.break_the_movie = true;
-            global.allow_exit_out_of_movies = true;
-            global.after_intro = false;
-            global.play_intro = false;
+            global.media.break_the_movie = true;
+            global.media.allow_exit_out_of_movies = true;
+            global.media.after_intro = false;
+            global.media.play_intro = false;
             self.startup_sizzle_pending = false;
         }
 
@@ -175,9 +175,9 @@ impl GameClient {
 
         let mut global = global_data.write();
         let Some(action) = startup_movie_action(
-            global.play_intro,
-            global.after_intro,
-            global.play_sizzle,
+            global.media.play_intro,
+            global.media.after_intro,
+            global.media.play_sizzle,
             self.startup_sizzle_pending,
         ) else {
             return Ok(());
@@ -191,27 +191,27 @@ impl GameClient {
                     5000,
                     3000,
                 );
-                global.play_intro = false;
-                global.after_intro = true;
+                global.media.play_intro = false;
+                global.media.after_intro = true;
                 self.startup_sizzle_pending = true;
             }
             StartupMovieAction::PlaySizzle(movie_name) => {
-                global.allow_exit_out_of_movies = true;
+                global.media.allow_exit_out_of_movies = true;
                 if display.play_movie(self.script_display.fx_mut(), movie_name.to_string()) {
                     self.startup_sizzle_pending = false;
                     return Ok(());
                 }
                 self.startup_sizzle_pending = false;
-                global.break_the_movie = true;
-                global.after_intro = false;
+                global.media.break_the_movie = true;
+                global.media.after_intro = false;
                 drop(global);
                 drop(display);
                 self.activate_shell_after_startup()?;
             }
             StartupMovieAction::FinalizeStartup => {
-                global.break_the_movie = true;
-                global.allow_exit_out_of_movies = true;
-                global.after_intro = false;
+                global.media.break_the_movie = true;
+                global.media.allow_exit_out_of_movies = true;
+                global.media.after_intro = false;
                 drop(global);
                 drop(display);
                 self.activate_shell_after_startup()?;
@@ -238,9 +238,9 @@ impl GameClient {
                 let definitions = global.read();
                 self.menu_host.configure_shell_map(
                     crate::gui::campaign_launch_host_bridge::ShellMapSettings {
-                        initial_file: definitions.initial_file.clone(),
-                        enabled: definitions.shell_map_on,
-                        map: definitions.shell_map_name.clone(),
+                        initial_file: definitions.files.initial_file.clone(),
+                        enabled: definitions.media.shell_map_on,
+                        map: definitions.media.shell_map_name.clone(),
                     },
                 );
             }

@@ -25,7 +25,7 @@ fn lazr_patriot_assist_equivalent_family() {
         .set_primary_weapon_name(LAZR_PATRIOT_PRIMARY_WEAPON)
         .set_secondary_weapon_name(LAZR_PATRIOT_SECONDARY_WEAPON);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestLazrPatriot".to_string(), lazr_tpl);
 
     let mut stock_tpl = crate::game_logic::ThingTemplate::new("USA_Patriot");
@@ -38,7 +38,7 @@ fn lazr_patriot_assist_equivalent_family() {
         .set_primary_weapon_name(PATRIOT_PRIMARY_WEAPON)
         .set_secondary_weapon_name(PATRIOT_SECONDARY_WEAPON);
     game_logic
-        .templates
+        .definitions.templates
         .insert("USA_Patriot".to_string(), stock_tpl);
 
     let lazr_a = game_logic
@@ -56,11 +56,11 @@ fn lazr_patriot_assist_equivalent_family() {
         let s = game_logic.host_object(stock).unwrap();
         assert_eq!(a.authored_weapon_name_for_slot(0), Some(LAZR_PATRIOT_PRIMARY_WEAPON));
         assert!(patriots_are_assist_equivalent(
-            &a.template_name, a.authored_weapon_name_for_slot(0),
-            &b.template_name, b.authored_weapon_name_for_slot(0)));
+            &a.identity.template_name, a.authored_weapon_name_for_slot(0),
+            &b.identity.template_name, b.authored_weapon_name_for_slot(0)));
         assert!(!patriots_are_assist_equivalent(
-            &a.template_name, a.authored_weapon_name_for_slot(0),
-            &s.template_name, s.authored_weapon_name_for_slot(0)));
+            &a.identity.template_name, a.authored_weapon_name_for_slot(0),
+            &s.identity.template_name, s.authored_weapon_name_for_slot(0)));
     }
 
     let enemy_id = game_logic
@@ -68,35 +68,35 @@ fn lazr_patriot_assist_equivalent_family() {
         .expect("enemy");
     {
         let e = game_logic.host_object_mut(enemy_id).unwrap();
-        e.health.current = 400.0;
-        e.health.maximum = 400.0;
-        e.max_health = 400.0;
+        e.active_body_ledger.health.current = 400.0;
+        e.active_body_ledger.health.maximum = 400.0;
+        e.active_body_ledger.max_health = 400.0;
     }
     for id in [lazr_a, lazr_b, stock] {
         if let Some(p) = game_logic.host_object_mut(id) {
-            p.firing.fixture_assisted_targeting =
+            p.armament.firing.fixture_assisted_targeting =
                 Some(crate::game_logic::host_base_defense::RETAIL_PATRIOT_ASSIST);
-            if let Some(w) = p.weapon.as_mut() {
+            if let Some(w) = p.armament.weapon.as_mut() {
                 w.last_fire_time = -10.0;
             }
         }
     }
 
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     let _ = game_logic.update_combat(&[lazr_a, lazr_b, stock, enemy_id], LOGIC_FRAME_TIMESTEP);
 
     assert!(game_logic.patriot_assist_accepts() >= 1);
     // Stock must not accept Lazr assist request.
     assert!(
         !game_logic
-            .weapon_fire.pending_patriot_assists
+            .weapons.weapon_fire.pending_patriot_assists
             .iter()
             .any(|p| p.assistant_id == stock),
         "stock Patriot must not assist Lazr family residual"
     );
     // Lazr assist damage residual honesty via pending clip or fires.
     if let Some(clip) = game_logic
-        .weapon_fire.pending_patriot_assists
+        .weapons.weapon_fire.pending_patriot_assists
         .iter()
         .find(|p| p.assistant_id == lazr_b)
     {
@@ -106,7 +106,7 @@ fn lazr_patriot_assist_equivalent_family() {
         // Fires count at fire commit; accepted assistant
         // holds the AssistedTargetingUpdate TEMP lock this frame.
         assert_eq!(
-            game_logic.host_object(lazr_b).map(|o| o.firing.weapon_lock_type),
+            game_logic.host_object(lazr_b).map(|o| o.armament.firing.weapon_lock_type),
             Some(crate::game_logic::WeaponLockType::LockedTemporarily)
         );
     }
@@ -124,7 +124,7 @@ fn demo_trap_weapon_slot_mode() {
         .expect("trap");
     {
         let trap = game_logic.host_object(trap_id).unwrap();
-        let md = trap.mine_data.as_ref().unwrap();
+        let md = trap.effects.mine_data.as_ref().unwrap();
         assert_eq!(md.kind, HostMineKind::DemoTrap);
         assert_eq!(md.demo_trap_mode, DemoTrapMode::Proximity);
         assert!(md.proximity_enabled);
@@ -136,7 +136,7 @@ fn demo_trap_weapon_slot_mode() {
         let md = game_logic
             .host_object(trap_id)
             .unwrap()
-            .mine_data
+            .effects.mine_data
             .as_ref()
             .unwrap();
         assert_eq!(md.demo_trap_mode, DemoTrapMode::Manual);
@@ -148,11 +148,11 @@ fn demo_trap_weapon_slot_mode() {
         .expect("enemy");
     let enemy_hp_before = game_logic
         .host_object(enemy_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
 
     // Manual mode: enemy in trigger range must NOT proximity-detonate.
-    game_logic.frame = 5;
+    game_logic.timing.frame = 5;
     game_logic.update_mines_and_demo_traps().unwrap();
     assert!(
         game_logic.host_object(trap_id).is_some(),
@@ -160,7 +160,7 @@ fn demo_trap_weapon_slot_mode() {
     );
     let enemy_hp_manual = game_logic
         .host_object(enemy_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         (enemy_hp_manual - enemy_hp_before).abs() < 0.01,
@@ -169,16 +169,16 @@ fn demo_trap_weapon_slot_mode() {
 
     // ProximityModeWeaponSlot residual: re-enable scan → detonate.
     assert!(game_logic.set_demo_trap_mode(trap_id, DemoTrapMode::Proximity).unwrap());
-    game_logic.frame = 6;
+    game_logic.timing.frame = 6;
     game_logic.update_mines_and_demo_traps().unwrap();
-    game_logic.frame = 6 + crate::game_logic::host_mines::DEMO_TRAP_DESTRUCTION_DELAY_FRAMES;
+    game_logic.timing.frame = 6 + crate::game_logic::host_mines::DEMO_TRAP_DESTRUCTION_DELAY_FRAMES;
     game_logic.update_mines_and_demo_traps().unwrap();
     assert!(
         game_logic.mine_proximity_detonations() > 0
             || game_logic.host_object(trap_id).is_none()
             || game_logic
                 .host_object(trap_id)
-                .and_then(|o| o.mine_data.as_ref())
+                .and_then(|o| o.effects.mine_data.as_ref())
                 .map(|d| d.detonated)
                 .unwrap_or(true),
         "proximity mode residual must detonate with enemy in range"
@@ -193,7 +193,7 @@ fn demo_trap_weapon_slot_mode() {
         game_logic.mine_manual_detonations() > 0
             || game_logic
                 .host_object(trap2)
-                .and_then(|o| o.mine_data.as_ref())
+                .and_then(|o| o.effects.mine_data.as_ref())
                 .map(|d| d.detonated)
                 .unwrap_or(true),
         "detonation slot residual must manual-detonate"
@@ -216,7 +216,7 @@ fn base_defense_gattling_auto_fires_without_attack_object() {
         .set_primary_weapon_name(super::weapon_bootstrap::GATTLING_BUILDING_PRIMARY_WEAPON)
         .set_secondary_weapon_name(super::weapon_bootstrap::GATTLING_BUILDING_SECONDARY_WEAPON);
     game_logic
-        .templates
+        .definitions.templates
         .insert("China_GattlingCannon".to_string(), gattling_tpl);
 
     let gattling_id = game_logic
@@ -232,31 +232,31 @@ fn base_defense_gattling_auto_fires_without_attack_object() {
 
     {
         let g = game_logic.host_object_mut(gattling_id).unwrap();
-        assert!(g.weapon.is_some(), "Gattling must bind residual weapon");
+        assert!(g.armament.weapon.is_some(), "Gattling must bind residual weapon");
         assert!(
-            g.secondary_weapon.is_some(),
+            g.armament.secondary_weapon.is_some(),
             "Gattling structure must bind AA secondary residual"
         );
-        if let Some(w) = g.weapon.as_mut() {
+        if let Some(w) = g.armament.weapon.as_mut() {
             w.last_fire_time = -10.0;
         }
         assert_eq!(g.ai_state(), AIState::Idle);
-        assert!(g.target.is_none());
+        assert!(g.targeting.target.is_none());
     }
 
     let enemy_hp_before = game_logic
         .host_object(enemy_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
 
     for f in 0..40 {
-        game_logic.frame = f;
+        game_logic.timing.frame = f;
         let _ = game_logic.update_combat(&[gattling_id, enemy_id], LOGIC_FRAME_TIMESTEP);
     }
 
     let enemy_hp_after = game_logic
         .host_object(enemy_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         enemy_hp_after < enemy_hp_before,
@@ -293,7 +293,7 @@ fn gattling_building_ramp_fire_rate_and_aa() {
         .set_primary_weapon_name(GATTLING_BUILDING_PRIMARY_WEAPON)
         .set_secondary_weapon_name(GATTLING_BUILDING_SECONDARY_WEAPON);
     game_logic
-        .templates
+        .definitions.templates
         .insert("China_GattlingCannon".to_string(), gattling_tpl);
 
     let mut aircraft_tpl = crate::game_logic::ThingTemplate::new("TestAircraft");
@@ -303,7 +303,7 @@ fn gattling_building_ramp_fire_rate_and_aa() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestAircraft".to_string(), aircraft_tpl);
 
     let gattling_id = game_logic
@@ -315,17 +315,17 @@ fn gattling_building_ramp_fire_rate_and_aa() {
         .expect("gattling cannon");
     let base_reload = {
         let g = game_logic.host_object(gattling_id).expect("gattling");
-        assert!(is_gattling_cannon_structure(&g.template_name));
-        let prim = g.weapon.as_ref().expect("ground gun");
+        assert!(is_gattling_cannon_structure(&g.identity.template_name));
+        let prim = g.armament.weapon.as_ref().expect("ground gun");
         assert!((prim.damage - GATTLING_BUILDING_GROUND_DAMAGE).abs() < 0.01);
         assert!((prim.range - GATTLING_BUILDING_GROUND_RANGE).abs() < 1.0);
         assert!(prim.can_target_ground);
         assert!(!prim.can_target_air);
-        let sec = g.secondary_weapon.as_ref().expect("aa gun");
+        let sec = g.armament.secondary_weapon.as_deref().expect("aa gun");
         assert!(sec.can_target_air);
         assert!(!sec.can_target_ground);
         assert!((sec.damage - GATTLING_BUILDING_AIR_DAMAGE).abs() < 0.01);
-        assert_eq!(g.discharge.continuous_fire_level, 0);
+        assert_eq!(g.armament.discharge.continuous_fire_level, 0);
         prim.reload_time
     };
 
@@ -333,7 +333,7 @@ fn gattling_building_ramp_fire_rate_and_aa() {
     assert!(game_logic.apply_gattling_chain_guns_upgrade(gattling_id));
     {
         let g = game_logic.host_object(gattling_id).expect("gattling");
-        let prim = g.weapon.as_ref().expect("chained ground");
+        let prim = g.armament.weapon.as_ref().expect("chained ground");
         assert!(
             (prim.damage - GATTLING_BUILDING_GROUND_DAMAGE * 1.25).abs() < 0.01,
             "chain guns residual 125% damage, got {}",
@@ -348,18 +348,18 @@ fn gattling_building_ramp_fire_rate_and_aa() {
         .expect("enemy");
     let enemy_hp_before = game_logic
         .host_object(enemy)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
 
     for i in 0..8u32 {
         {
             let g = game_logic.host_object_mut(gattling_id).unwrap();
             // Keep residual auto-fire path Idle/Attacking without manual AttackObject.
-            if let Some(w) = g.weapon.as_mut() {
+            if let Some(w) = g.armament.weapon.as_mut() {
                 w.last_fire_time = -10.0;
                 w.reload_time = 0.05;
             }
-            if let Some(w) = g.secondary_weapon.as_mut() {
+            if let Some(w) = g.armament.secondary_weapon.as_deref_mut() {
                 w.last_fire_time = 0.0;
                 w.reload_time = 1000.0;
             }
@@ -382,11 +382,11 @@ fn gattling_building_ramp_fire_rate_and_aa() {
     {
         let g = game_logic.host_object(gattling_id).expect("gattling");
         assert!(
-            g.discharge.continuous_fire_level >= GattlingFireLevel::Mean.as_u8(),
+            g.armament.discharge.continuous_fire_level >= GattlingFireLevel::Mean.as_u8(),
             "after multi-shot residual must be MEAN or FAST, level={}",
-            g.discharge.continuous_fire_level
+            g.armament.discharge.continuous_fire_level
         );
-        let prim = g.weapon.as_ref().expect("ramped gun");
+        let prim = g.armament.weapon.as_ref().expect("ramped gun");
         // MEAN reload 4/30≈0.133, FAST 2/30≈0.067 — both < base 8/30≈0.267
         assert!(
             prim.reload_time < base_reload - 0.05,
@@ -396,7 +396,7 @@ fn gattling_building_ramp_fire_rate_and_aa() {
     }
     let enemy_hp_after = game_logic
         .host_object(enemy)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         enemy_hp_after < enemy_hp_before,
@@ -409,7 +409,7 @@ fn gattling_building_ramp_fire_rate_and_aa() {
         .expect("aircraft");
     let air_hp_before = game_logic
         .host_object(air)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     // Remove ground enemy so auto-acquire prefers air.
     let _ = game_logic.mark_object_for_destruction(enemy, None);
@@ -417,11 +417,11 @@ fn gattling_building_ramp_fire_rate_and_aa() {
     for i in 0..6u32 {
         {
             let g = game_logic.host_object_mut(gattling_id).unwrap();
-            if let Some(w) = g.secondary_weapon.as_mut() {
+            if let Some(w) = g.armament.secondary_weapon.as_deref_mut() {
                 w.last_fire_time = -10.0;
                 w.reload_time = 0.05;
             }
-            if let Some(w) = g.weapon.as_mut() {
+            if let Some(w) = g.armament.weapon.as_mut() {
                 w.last_fire_time = 0.0;
                 w.reload_time = 1000.0;
             }
@@ -431,7 +431,7 @@ fn gattling_building_ramp_fire_rate_and_aa() {
     }
     let air_hp_after = game_logic
         .host_object(air)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         air_hp_after < air_hp_before,
@@ -464,7 +464,7 @@ fn base_defense_barracks_does_not_auto_fire() {
                 ..Default::default()
             },
         );
-        b.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        b.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
     let enemy_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(30.0, 0.0, 0.0))
@@ -472,17 +472,17 @@ fn base_defense_barracks_does_not_auto_fire() {
 
     let enemy_hp_before = game_logic
         .host_object(enemy_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
 
     for f in 0..30 {
-        game_logic.frame = f;
+        game_logic.timing.frame = f;
         let _ = game_logic.update_combat(&[barracks_id, enemy_id], LOGIC_FRAME_TIMESTEP);
     }
 
     let enemy_hp_after = game_logic
         .host_object(enemy_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert_eq!(
         enemy_hp_after, enemy_hp_before,
@@ -510,7 +510,7 @@ fn point_defense_laser_intercepts_missile() {
         .set_health(600.0)
         .set_primary_weapon_name(super::weapon_bootstrap::RANGER_PRIMARY_WEAPON);
     game_logic
-        .templates
+        .definitions.templates
         .insert("USA_Paladin".to_string(), paladin_tpl);
 
     let mut missile_tpl = crate::game_logic::ThingTemplate::new("TestMissile");
@@ -519,7 +519,7 @@ fn point_defense_laser_intercepts_missile() {
         .add_kind_of(KindOf::Attackable)
         .set_health(50.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestMissile".to_string(), missile_tpl);
 
     let paladin_id = game_logic
@@ -538,7 +538,7 @@ fn point_defense_laser_intercepts_missile() {
     {
         let p = game_logic.host_object(paladin_id).expect("paladin");
         assert!(
-            is_point_defense_carrier(&p.template_name),
+            is_point_defense_carrier(&p.identity.template_name),
             "USA_Paladin must classify as PDL carrier"
         );
         assert!(p.can_attack(), "Paladin must be able to attack residual");
@@ -552,7 +552,7 @@ fn point_defense_laser_intercepts_missile() {
     );
     assert_eq!(game_logic.point_defense_intercepts(), 0);
 
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     step_test_point_defense(&mut game_logic);
 
     assert!(
@@ -566,14 +566,14 @@ fn point_defense_laser_intercepts_missile() {
         .unwrap_or(true)
         || game_logic
             .host_object(missile_id)
-            .map(|m| m.health.current <= 0.0)
+            .map(|m| m.active_body_ledger.health.current <= 0.0)
             .unwrap_or(true);
     // mark_object_for_destruction may leave object until cleanup; health must be zeroed.
     if let Some(m) = game_logic.host_object(missile_id) {
         assert!(
-            !m.is_alive() || m.health.current <= 0.0,
+            !m.is_alive() || m.active_body_ledger.health.current <= 0.0,
             "missile must be dead after PDL intercept (hp={})",
-            m.health.current
+            m.active_body_ledger.health.current
         );
     } else {
         assert!(missile_gone, "missile removed after intercept");
@@ -583,7 +583,7 @@ fn point_defense_laser_intercepts_missile() {
 
     // Reload residual: second shot not instant on same frame window.
     let intercepts_after_first = game_logic.point_defense_intercepts();
-    game_logic.frame = 2;
+    game_logic.timing.frame = 2;
     // Spawn another missile in range.
     let missile2 = game_logic
         .create_object("TestMissile", Team::China, Vec3::new(20.0, 0.0, 0.0))
@@ -604,7 +604,7 @@ fn point_defense_laser_intercepts_missile() {
 
     // After Paladin delay frames, intercept again.
     for frame in 3..=1 + crate::game_logic::host_point_defense::PALADIN_PDL_DELAY_FRAMES + 4 {
-        game_logic.frame = frame;
+        game_logic.timing.frame = frame;
         step_test_point_defense(&mut game_logic);
     }
     assert!(
@@ -627,7 +627,7 @@ fn paladin_pdl_skips_stealthed_undetected_infantry() {
         .set_health(600.0)
         .set_primary_weapon_name(super::weapon_bootstrap::RANGER_PRIMARY_WEAPON);
     game_logic
-        .templates
+        .definitions.templates
         .insert("USA_Paladin".to_string(), paladin_tpl);
 
     let paladin_id = game_logic
@@ -648,14 +648,14 @@ fn paladin_pdl_skips_stealthed_undetected_infantry() {
         inf.status.disguised = false;
     }
     assert!(is_point_defense_carrier(
-        &game_logic.host_object(paladin_id).unwrap().template_name
+        &game_logic.host_object(paladin_id).unwrap().identity.template_name
     ));
     let hp_before = game_logic
         .host_object(infantry_id)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
 
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     step_test_point_defense(&mut game_logic);
     assert_eq!(
         game_logic.point_defense_intercepts(),
@@ -664,7 +664,7 @@ fn paladin_pdl_skips_stealthed_undetected_infantry() {
     );
     let hp_cloaked = game_logic
         .host_object(infantry_id)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert_eq!(
         hp_cloaked, hp_before,
@@ -683,7 +683,7 @@ fn paladin_pdl_skips_stealthed_undetected_infantry() {
     );
     let hp_detected = game_logic
         .host_object(infantry_id)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         hp_detected + 0.01 < hp_cloaked,
@@ -707,7 +707,7 @@ fn avenger_pdl_two_independent_lasers() {
         .set_health(240.0)
         .set_primary_weapon_name(super::weapon_bootstrap::RANGER_PRIMARY_WEAPON);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleAvenger".to_string(), avenger_tpl);
 
     let mut missile_tpl = crate::game_logic::ThingTemplate::new("TestMissile");
@@ -716,7 +716,7 @@ fn avenger_pdl_two_independent_lasers() {
         .add_kind_of(KindOf::Attackable)
         .set_health(150.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestMissile".to_string(), missile_tpl);
 
     let avenger_id = game_logic
@@ -724,7 +724,7 @@ fn avenger_pdl_two_independent_lasers() {
         .expect("avenger");
     author_test_point_defense(&mut game_logic, avenger_id, 2, 100, 500, false, "AvengerPointDefenseLaserBeam");
     assert!(is_avenger_carrier(
-        &game_logic.host_object(avenger_id).unwrap().template_name
+        &game_logic.host_object(avenger_id).unwrap().identity.template_name
     ));
     assert_eq!(pdl_module_count("AmericaVehicleAvenger"), 2);
 
@@ -743,7 +743,7 @@ fn avenger_pdl_two_independent_lasers() {
         )
         .expect("missile b");
 
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     step_test_point_defense(&mut game_logic);
     assert_eq!(
         game_logic.point_defense_intercepts(),
@@ -758,7 +758,7 @@ fn avenger_pdl_two_independent_lasers() {
 
     // Both clocks spent: a third missile in the same delay window survives.
     let intercepts_after_dual = game_logic.point_defense_intercepts();
-    game_logic.frame = 2;
+    game_logic.timing.frame = 2;
     let missile_c = game_logic
         .create_object("TestMissile", Team::GLA, Vec3::new(20.0, 0.0, 0.0))
         .expect("missile c");
@@ -777,7 +777,7 @@ fn avenger_pdl_two_independent_lasers() {
     );
 
     for frame in 3..=1 + AVENGER_PDL_DELAY_FRAMES + 4 {
-        game_logic.frame = frame;
+        game_logic.timing.frame = frame;
         step_test_point_defense(&mut game_logic);
     }
     assert!(
@@ -794,7 +794,7 @@ fn point_defense_laser_skips_non_carrier() {
     let mut missile_tpl = crate::game_logic::ThingTemplate::new("TestMissile");
     missile_tpl.add_kind_of(KindOf::Projectile).set_health(50.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestMissile".to_string(), missile_tpl);
 
     let tank_id = game_logic
@@ -813,10 +813,10 @@ fn point_defense_laser_skips_non_carrier() {
                 ..Default::default()
             },
         );
-        t.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        t.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     game_logic.update_point_defense_intercept().unwrap();
     assert_eq!(
         game_logic.point_defense_intercepts(),
@@ -843,7 +843,7 @@ fn neutron_shell_primary_does_not_blast() {
         .set_primary_weapon_name(super::weapon_bootstrap::NUKE_CANNON_PRIMARY_WEAPON)
         .set_secondary_weapon_name(super::weapon_bootstrap::NUKE_CANNON_NEUTRON_WEAPON);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestNukeCannon".to_string(), cannon_tpl);
 
     let cannon_id = game_logic
@@ -852,8 +852,8 @@ fn neutron_shell_primary_does_not_blast() {
     {
         let c = game_logic.host_object_mut(cannon_id).unwrap();
         c.apply_upgrade_tag(UPGRADE_CHINA_NEUTRON_SHELLS);
-        c.firing.active_weapon_slot = 0; // primary
-        if let Some(w) = c.weapon.as_mut() {
+        c.armament.firing.active_weapon_slot = 0; // primary
+        if let Some(w) = c.armament.weapon.as_mut() {
             w.last_fire_time = -10.0;
             w.reload_time = 0.1;
             w.min_range = 0.0;
@@ -863,7 +863,7 @@ fn neutron_shell_primary_does_not_blast() {
         .create_object("TestInfantry", Team::USA, Vec3::new(50.0, 0.0, 0.0))
         .expect("infantry");
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (c, attack_events) = game_logic
             .host_object_and_attack_events_mut(cannon_id)
             .unwrap();
@@ -905,7 +905,7 @@ fn bunker_buster_without_upgrade_does_not_bust() {
         .set_health(160.0)
         .set_primary_weapon_name(STEALTH_JET_MISSILE_WEAPON);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestStealthFighter".to_string(), fighter_tpl);
 
     let fighter_id = game_logic
@@ -921,7 +921,7 @@ fn bunker_buster_without_upgrade_does_not_bust() {
         let bunker = game_logic.host_object_mut(bunker_id).unwrap();
         assert!(bunker.add_occupant(inf_id));
     }
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         let (u, fixture_partition_u) = game_logic.host_object_and_partition_mut(inf_id).unwrap();
         u.set_contained_by_with_partition_owner(Some(bunker_id), true, fixture_partition_u);
@@ -932,7 +932,7 @@ fn bunker_buster_without_upgrade_does_not_bust() {
         );
     }
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (f, attack_events) = game_logic
             .host_object_and_attack_events_mut(fighter_id)
             .unwrap();
@@ -942,7 +942,7 @@ fn bunker_buster_without_upgrade_does_not_bust() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        if let Some(w) = f.weapon.as_mut() {
+        if let Some(w) = f.armament.weapon.as_mut() {
             w.last_fire_time = -10.0;
             w.reload_time = 0.1;
             w.min_range = 0.0;
@@ -989,7 +989,7 @@ fn kill_garrisoned_microwave_clears_occupants() {
         .set_health(300.0)
         .set_primary_weapon_name(MICROWAVE_BUILDING_CLEARER_WEAPON);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestMicrowave".to_string(), micro_tpl);
 
     let micro_id = game_logic
@@ -1009,7 +1009,7 @@ fn kill_garrisoned_microwave_clears_occupants() {
         assert!(bunker.add_occupant(inf_a));
         assert!(bunker.add_occupant(inf_b));
     }
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     for id in [inf_a, inf_b] {
         let (u, fixture_partition_u) = game_logic.host_object_and_partition_mut(id).unwrap();
         u.set_contained_by_with_partition_owner(Some(bunker_id), true, fixture_partition_u);
@@ -1022,11 +1022,11 @@ fn kill_garrisoned_microwave_clears_occupants() {
 
     let bunker_hp_before = game_logic
         .host_object(bunker_id)
-        .map(|b| b.health.current)
+        .map(|b| b.active_body_ledger.health.current)
         .unwrap_or(0.0);
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (m, attack_events) = game_logic
             .host_object_and_attack_events_mut(micro_id)
             .unwrap();
@@ -1036,7 +1036,7 @@ fn kill_garrisoned_microwave_clears_occupants() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        if let Some(w) = m.weapon.as_mut() {
+        if let Some(w) = m.armament.weapon.as_mut() {
             w.last_fire_time = -10.0;
             w.reload_time = 0.1;
             w.min_range = 0.0;
@@ -1060,7 +1060,7 @@ fn kill_garrisoned_microwave_clears_occupants() {
     // Structure HP preserved (C++ KillGarrisoned does not apply body HP).
     let bunker_hp_after = game_logic
         .host_object(bunker_id)
-        .map(|b| b.health.current)
+        .map(|b| b.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         (bunker_hp_after - bunker_hp_before).abs() < 0.01,
@@ -1092,7 +1092,7 @@ fn clear_estimate_host_facts_respect_container_kind_and_immunity() {
     let victim_for = |kind: crate::game_logic::ContainModuleKind, immune: bool| {
         let mut template = ThingTemplate::new("EstimateClearVictim");
         template.add_kind_of(KindOf::Structure).set_health(500.0);
-        template.contain_module = ContainModuleMetadata {
+        template.transport.contain_module = ContainModuleMetadata {
             kind,
             slots: Some(1),
             immune_to_clear_building_attacks: immune,
@@ -1136,9 +1136,9 @@ fn kill_garrisoned_prescores_but_death_has_no_damage_source() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(400.0);
-    clearer_tpl.is_trainable = true;
+    clearer_tpl.veterancy.is_trainable = true;
     logic
-        .templates
+        .definitions.templates
         .insert("ClearAttributionTank".to_string(), clearer_tpl);
 
     let mut occupant_tpl = ThingTemplate::new("ClearAttributionInfantry");
@@ -1148,9 +1148,9 @@ fn kill_garrisoned_prescores_but_death_has_no_damage_source() {
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0)
         .set_cost(100, 25);
-    occupant_tpl.experience_value = 25.0;
+    occupant_tpl.veterancy.experience_value = 25.0;
     logic
-        .templates
+        .definitions.templates
         .insert("ClearAttributionInfantry".to_string(), occupant_tpl);
 
     let mut bunker_tpl = ThingTemplate::new("ClearAttributionBunker");
@@ -1159,14 +1159,14 @@ fn kill_garrisoned_prescores_but_death_has_no_damage_source() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(1000.0);
-    bunker_tpl.contain_module = ContainModuleMetadata {
+    bunker_tpl.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Garrison,
         slots: Some(2),
         admission: ContainAdmission::InfantryOnly,
         ..ContainModuleMetadata::default()
     };
     logic
-        .templates
+        .definitions.templates
         .insert("ClearAttributionBunker".to_string(), bunker_tpl);
 
     for (id, team, alliance) in [(0, Team::USA, 1), (1, Team::GLA, 2)] {
@@ -1200,12 +1200,12 @@ fn kill_garrisoned_prescores_but_death_has_no_damage_source() {
     // ActiveBody.cpp:449-454 scores through the clearer, then victim->kill()
     // passes no damager; the death pipeline must not reattribute the corpse.
     assert_eq!(
-        logic.host_object(clearer).unwrap().experience.current,
+        logic.host_object(clearer).unwrap().veterancy.experience.current,
         25.0,
         "explicit pre-kill scoreTheKill still awards the victim's XP"
     );
     assert_eq!(
-        logic.host_object(occupant).unwrap().damage.last_damage_source,
+        logic.host_object(occupant).unwrap().condition.damage.last_damage_source,
         None,
         "victim->kill(nullptr) has no damage source in C++"
     );
@@ -1229,7 +1229,7 @@ fn ordinary_weapon_damages_garrisoned_structure() {
         .set_health(180.0)
         .set_primary_weapon_name(RANGER_PRIMARY_WEAPON);
     game_logic
-        .templates
+        .definitions.templates
         .insert("Hq0y4ejRifleUnit".to_string(), rifle_tpl);
 
     let rifle_id = game_logic
@@ -1245,7 +1245,7 @@ fn ordinary_weapon_damages_garrisoned_structure() {
         let bunker = game_logic.host_object_mut(bunker_id).unwrap();
         assert!(bunker.add_occupant(inf_a));
     }
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         let (u, fixture_partition_u) = game_logic.host_object_and_partition_mut(inf_a).unwrap();
         u.set_contained_by_with_partition_owner(Some(bunker_id), true, fixture_partition_u);
@@ -1258,11 +1258,11 @@ fn ordinary_weapon_damages_garrisoned_structure() {
 
     let bunker_hp_before = game_logic
         .host_object(bunker_id)
-        .map(|b| b.health.current)
+        .map(|b| b.active_body_ledger.health.current)
         .unwrap_or(0.0);
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (r, attack_events) = game_logic
             .host_object_and_attack_events_mut(rifle_id)
             .unwrap();
@@ -1272,7 +1272,7 @@ fn ordinary_weapon_damages_garrisoned_structure() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        if let Some(w) = r.weapon.as_mut() {
+        if let Some(w) = r.armament.weapon.as_mut() {
             w.last_fire_time = -10.0;
             w.reload_time = 0.1;
             w.min_range = 0.0;
@@ -1298,7 +1298,7 @@ fn ordinary_weapon_damages_garrisoned_structure() {
     );
     let bunker_hp_after = game_logic
         .host_object(bunker_id)
-        .map(|b| b.health.current)
+        .map(|b| b.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         bunker_hp_after < bunker_hp_before - 0.01,
@@ -1318,7 +1318,7 @@ fn microwave_disable_spawns_laser_stream() {
         .add_kind_of(KindOf::Attackable)
         .set_health(300.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaTankMicrowave".to_string(), mw_tpl);
     let mut b_tpl = ThingTemplate::new("ChinaBarracks");
     b_tpl
@@ -1326,7 +1326,7 @@ fn microwave_disable_spawns_laser_stream() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(1000.0);
-    logic.templates.insert("ChinaBarracks".to_string(), b_tpl);
+    logic.definitions.templates.insert("ChinaBarracks".to_string(), b_tpl);
 
     let mw = logic
         .create_object(
@@ -1345,9 +1345,9 @@ fn microwave_disable_spawns_laser_stream() {
     {
         let o = logic.host_object_mut(mw).unwrap();
         o.status.attacking = true;
-        o.target = Some(bldg);
+        o.targeting.target = Some(bldg);
     }
-    logic.frame = 0;
+    logic.timing.frame = 0;
     logic.update_microwave_disable().unwrap();
     // Laser attaches while cooking; disable waits for subdual >= maxHealth.
     assert!(logic.microwave_registry().laser_beams_spawned >= 1);
@@ -1356,13 +1356,13 @@ fn microwave_disable_spawns_laser_stream() {
         .laser_beams()
         .filter(|(_, o, lifetime)| {
             lifetime.kind == generals_sim::combat::laser_beam::LaserBeamKind::Weapon
-                && o.template_name == HOST_MICROWAVE_LASER_NAME
+                && o.identity.template_name == HOST_MICROWAVE_LASER_NAME
         })
         .count();
     assert!(beams >= 1, "MicrowaveDisableStream beam object expected");
     assert!(
         logic
-            .weapon_fire.weapon_lasers
+            .weapons.weapon_fire.weapon_lasers
             .iter()
             .any(|l| l.laser_name == HOST_MICROWAVE_LASER_NAME),
         "presentation residual laser expected"
@@ -1382,12 +1382,12 @@ fn microwave_emitter_damages_nearby_enemy_infantry() {
     logic.add_player(Player::new(0, Team::USA, "USA", true));
     logic.add_player(Player::new(1, Team::China, "China", false));
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .set_map_relationship(1, game_engine::common::game_common::Relationship::Enemies);
     logic
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .set_map_relationship(0, game_engine::common::game_common::Relationship::Enemies);
@@ -1398,7 +1398,7 @@ fn microwave_emitter_damages_nearby_enemy_infantry() {
         .add_kind_of(KindOf::Attackable)
         .set_health(300.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaTankMicrowave".to_string(), mw_tpl);
     let mut r_tpl = ThingTemplate::new("ChinaInfantryRedguard");
     r_tpl
@@ -1407,7 +1407,7 @@ fn microwave_emitter_damages_nearby_enemy_infantry() {
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryRedguard".to_string(), r_tpl);
 
     let mw = logic
@@ -1418,12 +1418,12 @@ fn microwave_emitter_damages_nearby_enemy_infantry() {
         .expect("inf");
     let _ = mw;
     // Align frame to emitter cadence.
-    logic.frame = HOST_MICROWAVE_EMITTER_DELAY_FRAMES;
-    let hp_before = logic.host_object(inf).unwrap().health.current;
+    logic.timing.frame = HOST_MICROWAVE_EMITTER_DELAY_FRAMES;
+    let hp_before = logic.host_object(inf).unwrap().active_body_ledger.health.current;
     logic.update_microwave_emitter_field().unwrap();
     let hp_after = logic
         .host_object(inf)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         (hp_before - hp_after - HOST_MICROWAVE_EMITTER_DAMAGE).abs() < 0.1
@@ -1453,7 +1453,7 @@ fn quad_cannon_barrel_tier_follows_authored_weapon_not_template_name() {
             .add_kind_of(KindOf::Attackable)
             .set_health(100.0)
             .set_primary_weapon_name(weapon);
-        game_logic.templates.insert(name.to_string(), tpl);
+        game_logic.definitions.templates.insert(name.to_string(), tpl);
         ids.push(
             game_logic
                 .create_object(name, Team::GLA, Vec3::new(0.0, 0.0, 0.0))
@@ -1487,7 +1487,7 @@ fn quad_salvage_uses_the_receiving_worlds_weapon_definitions() {
 
         let mut template = ThingTemplate::new("TestFlakChassis");
         template.add_kind_of(KindOf::Vehicle).set_primary_weapon_name("QuadCannonGun");
-        world.templates.insert("TestFlakChassis".into(), template);
+        world.definitions.templates.insert("TestFlakChassis".into(), template);
         let id = world.create_object("TestFlakChassis", Team::GLA, Vec3::ZERO).unwrap();
         (world, id)
     }
@@ -1503,8 +1503,8 @@ fn quad_salvage_uses_the_receiving_worlds_weapon_definitions() {
     }));
     for (world, id, expected) in [(&first, first_id, 37.0), (&second, second_id, 73.0)] {
         let object = world.host_object(id).unwrap();
-        assert_eq!(object.weapon.as_ref().unwrap().damage, expected);
-        assert_eq!(object.secondary_weapon.as_ref().unwrap().damage, expected + 2.0);
+        assert_eq!(object.armament.weapon.as_ref().unwrap().damage, expected);
+        assert_eq!(object.armament.secondary_weapon.as_deref().unwrap().damage, expected + 2.0);
     }
 }
 
@@ -1528,7 +1528,7 @@ fn minigunner_chain_guns_follow_authored_weapon_not_template_name() {
             .add_kind_of(KindOf::Attackable)
             .set_health(100.0)
             .set_primary_weapon_name(weapon);
-        game_logic.templates.insert(name.to_string(), tpl);
+        game_logic.definitions.templates.insert(name.to_string(), tpl);
         ids.push(
             game_logic
                 .create_object(name, Team::China, Vec3::new(0.0, 0.0, 0.0))

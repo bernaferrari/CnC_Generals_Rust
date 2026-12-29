@@ -31,10 +31,10 @@ fn frame_keeps_receiving_actor_max_health_and_motion() {
     actor.movement.velocity = Vec3::new(1.5, 0.0, 2.5);
     actor.movement.max_speed = 22.0;
     actor.status.selected = true;
-    actor.body_damage_state = BodyDamageType::Damaged;
-    actor.health.current = 99.0;
-    actor.health.maximum = 180.0;
-    actor.max_health = 180.0;
+    actor.active_body_ledger.body_damage_state = BodyDamageType::Damaged;
+    actor.active_body_ledger.health.current = 99.0;
+    actor.active_body_ledger.health.maximum = 180.0;
+    actor.active_body_ledger.max_health = 180.0;
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let row = frame.objects.iter().find(|row| row.id == id).unwrap();

@@ -16,7 +16,7 @@ impl GameLogic {
         engine.friend_execute_action_with_driver(
             &action,
             None,
-            generals_sim::scripting::context::ScriptContext::at_frame(self.frame),
+            generals_sim::scripting::context::ScriptContext::at_frame(self.timing.frame),
             &mut HostScriptExecutionDriver::new(self),
         );
         assert_eq!(self.is_scoring_enabled(), enabled);
@@ -37,10 +37,10 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Score)
         .set_health(10.0);
-    template.build_cost.supplies = 500;
-    template.experience_values = [25.0; 4];
-    template.skill_point_values = [25; 4];
-    world.templates.insert("OwnedScoringTank".into(), template);
+    template.construction.build_cost.supplies = 500;
+    template.veterancy.experience_values = [25.0; 4];
+    template.veterancy.skill_point_values = [25; 4];
+    world.definitions.templates.insert("OwnedScoringTank".into(), template);
     let killer = world
         .create_object("OwnedScoringTank", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -110,7 +110,7 @@ fn scoring_owner_encoded_save_and_failed_candidate_preserve_actual_kill_gates() 
     let saved = decode_bincode_world_snapshot(&bytes).unwrap();
     // Map/player admission creates the canonical default-team prototypes.
     let (mut restored, _, _) = world();
-    restored.templates = live.templates.clone();
+    restored.definitions.templates = live.definitions.templates.clone();
     builder
         .restore_from_snapshot(&saved, &mut restored)
         .unwrap();
@@ -159,8 +159,8 @@ fn scoring_owner_encoded_save_and_failed_candidate_preserve_actual_kill_gates() 
 fn receiving_score_history_keeps_real_templates_victim_slots_and_encoded_peer_isolation() {
     let (mut actual, killer, victim) = world();
     let (mut peer, peer_killer, _) = world();
-    actual.frame = 1;
-    peer.frame = 1;
+    actual.timing.frame = 1;
+    peer.timing.frame = 1;
     actual.record_unit_production(killer);
     peer.record_unit_production(peer_killer);
     let mut third = Player::new(3, Team::China, "Third", false);
@@ -172,7 +172,7 @@ fn receiving_score_history_keeps_real_templates_victim_slots_and_encoded_peer_is
         .add_kind_of(KindOf::Score)
         .set_health(10.0);
     actual
-        .templates
+        .definitions.templates
         .insert("OwnedScoringTruck".into(), template);
     let third = actual
         .create_object("OwnedScoringTruck", Team::China, Vec3::new(30.0, 0.0, 0.0))
@@ -220,7 +220,7 @@ fn receiving_score_history_keeps_real_templates_victim_slots_and_encoded_peer_is
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&actual).unwrap();
     let mut loaded = GameLogic::new();
-    loaded.templates = actual.templates.clone();
+    loaded.definitions.templates = actual.definitions.templates.clone();
     // The receiving load target admits its actual participant/team prototypes
     // before applying the saved roster; never replay saved score events.
     for id in [0, 2, 3] {

@@ -92,7 +92,7 @@ fn actual_tank_track_retires_with_its_own_drawable_and_keeps_the_peer() {
             |key| {
                 assert_eq!(key.object_id, actor.0);
                 logic_queries += 1;
-                Some(world.world_services.terrain().read().unwrap())
+                Some(world.services.world_services.terrain().read().unwrap())
             },
             Vec3::new(20.0, 20.0, 10.0),
             generals_sim::pathfinding::PathfindLayerEnum::Ground,
@@ -223,7 +223,7 @@ fn actual_physical_delete_retires_semantic_receiver_only_after_queue_and_rejects
             );
             assert!(world.objects[&id].status.destroyed);
             assert_eq!(
-                world.objects[&id].health.current, 40.,
+                world.objects[&id].active_body_ledger.health.current, 40.,
                 "direct deletion must not manufacture body damage"
             );
             assert_eq!(runtime.drawables.binding_key(EPOCH, id.0), Some(key));
@@ -329,7 +329,7 @@ fn actual_physical_delete_retires_semantic_receiver_only_after_queue_and_rejects
                 .expect("receiving Body accepts damage");
             assert!(damage.destroyed());
             assert!(world.objects.contains_key(&reborn));
-            assert!(world.objects[&reborn].health.current <= 0.);
+            assert!(world.objects[&reborn].active_body_ledger.health.current <= 0.);
             assert!(world.has_pending_object_removals());
             assert_eq!(runtime.drawables.binding_key(EPOCH, reborn.0), Some(key));
             world
@@ -599,7 +599,7 @@ fn actual_client_reset_retires_renderer_receipts_before_logic_reset_and_preserve
         .retire_native_drawables_after_client_reset(&client_drawables)
         .unwrap();
     gamelogic::helpers::ClientVisualHandle::new(std::sync::Arc::clone(
-        &world.world_services,
+        &world.services.world_services,
     ))
     .clear_visual_state_for_reset();
     assert!(!pipeline

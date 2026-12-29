@@ -47,7 +47,7 @@ impl GameLogic {
                 .expect("validated receiving Object");
             let before = object.under_construction_status();
             let before_status = object.object_status_mask_for_queries();
-            let shroud_reveal_to_all_range = object.thing().template.shroud_reveal_to_all_range;
+            let shroud_reveal_to_all_range = object.thing().template.vision.shroud_reveal_to_all_range;
             let (set_count, clear_count) = object.apply_status_bits_upgrade_masks(set, clear);
             let changed = before != object.under_construction_status();
             let after_status = object.object_status_mask_for_queries();
@@ -159,7 +159,7 @@ impl GameLogic {
             if self.live_draw_playback_identity(building) == building_identity {
                 self.partition_manager.mark_receiving_object_dirty(
                     building_id.0,
-                    &building.visual_draw_identity_token,
+                    &building.display.visual_draw_identity_token,
                     true,
                 );
             }

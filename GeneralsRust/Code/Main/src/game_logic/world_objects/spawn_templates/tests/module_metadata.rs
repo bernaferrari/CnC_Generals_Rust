@@ -102,10 +102,10 @@ fn retail_hack_internet_metadata_drives_field_and_contained_income() {
         None,
     );
     let hacker_data = hacker_template
-        .hack_internet_ai_update
+        .powers.hack_internet_ai_update
         .expect("retail HackInternetAIUpdate metadata");
     assert!(hacker_template.is_kind_of(KindOf::MoneyHacker));
-    assert_eq!(hacker_template.transport_slot_count, Some(1));
+    assert_eq!(hacker_template.transport.transport_slot_count, Some(1));
     assert_eq!(hacker_data.unpack_time_frames, 219);
     assert_eq!(hacker_data.pack_time_frames, 154);
     assert_eq!(hacker_data.cash_update_delay_frames, 60);
@@ -125,12 +125,12 @@ fn retail_hack_internet_metadata_drives_field_and_contained_income() {
         None,
     );
     assert_eq!(
-        center_template.contain_module.kind,
+        center_template.transport.contain_module.kind,
         ContainModuleKind::InternetHack
     );
-    assert_eq!(center_template.contain_module.slots, Some(8));
+    assert_eq!(center_template.transport.contain_module.slots, Some(8));
     assert_eq!(
-        center_template.contain_module.admission,
+        center_template.transport.contain_module.admission,
         ContainAdmission::MoneyHackerOnly
     );
 
@@ -166,7 +166,7 @@ fn retail_hack_internet_metadata_drives_field_and_contained_income() {
     );
     logic.set_fixture_object_contained_by(contained_hacker, Some(center));
 
-    logic.frame = 0;
+    logic.timing.frame = 0;
     assert!(
         logic
             .start_hacker_internet_hack(field_hacker)
@@ -190,7 +190,7 @@ fn retail_hack_internet_metadata_drives_field_and_contained_income() {
     let contained = first(contained_hacker, 54);
     let field = first(field_hacker, 60);
     for frame in 1..=contained.max(field) + 61 {
-        logic.frame = frame;
+        logic.timing.frame = frame;
         logic.update_hacker_income().expect("income update");
         let payments = |start: u32, interval: u32| {
             if frame < start { 0 } else { 1 + (frame - start) / interval }
@@ -285,7 +285,7 @@ End
         None,
     );
     let hdb = hacker
-        .hacker_disable_building
+        .powers.hacker_disable_building
         .expect("retail HDB pair must survive parser");
     assert_eq!(
         hdb.special_power_template,
@@ -308,7 +308,7 @@ End
         None,
     );
     let microwave_hdb = microwave
-        .hacker_disable_building
+        .powers.hacker_disable_building
         .expect("Microwave SPECIAL_HACKER_DISABLE_BUILDING pair must expose the disable channel");
     assert_eq!(
         microwave_hdb.special_power_template,
@@ -364,7 +364,7 @@ End
     // including its immutable SpecialPower catalog and typed module roster.
     let parsed = |name: &str| {
         logic
-            .templates
+            .definitions.templates
             .get(name)
             .cloned()
             .unwrap_or_else(|| panic!("missing admitted retail Object {name}"))
@@ -376,7 +376,7 @@ End
 
     fn first_power_name(template: &ThingTemplate) -> Option<&str> {
         template
-            .special_power_modules
+            .powers.special_power_modules
             .first()
             .map(|module| module.special_power_template.as_str())
     }
@@ -386,16 +386,16 @@ End
     );
     assert_eq!(first_power_name(&scud), Some("SuperweaponScudStorm"));
     assert_eq!(first_power_name(&nuke), Some("SuperweaponNeutronMissile"));
-    assert!(particle.special_power_modules[0].module_tag.is_some());
-    assert_eq!(particle.energy_production, Some(-10));
-    assert_eq!(scud.energy_production, Some(0));
-    assert_eq!(nuke.energy_production, Some(-10));
+    assert!(particle.powers.special_power_modules[0].module_tag.is_some());
+    assert_eq!(particle.power_plant.energy_production, Some(-10));
+    assert_eq!(scud.power_plant.energy_production, Some(0));
+    assert_eq!(nuke.power_plant.energy_production, Some(-10));
     assert_eq!(
-        particle.max_simultaneous_link_key.as_deref(),
+        particle.construction.max_simultaneous_link_key.as_deref(),
         Some("Superweapon")
     );
-    assert!(particle.max_simultaneous_determined_by_superweapon_restriction);
-    assert!(spoof.special_power_modules.is_empty());
+    assert!(particle.construction.max_simultaneous_determined_by_superweapon_restriction);
+    assert!(spoof.powers.special_power_modules.is_empty());
     // Without Default/Object.ini, this exact source authors no power field;
     // a superweapon-shaped name must not invent one. The actual receiving
     // namespace also includes DefaultThingTemplate EnergyProduction = 0
@@ -407,11 +407,11 @@ End
             .unwrap(),
         None,
     );
-    assert_eq!(standalone_spoof.energy_production, None);
-    assert_eq!(spoof.energy_production, Some(0));
+    assert_eq!(standalone_spoof.power_plant.energy_production, None);
+    assert_eq!(spoof.power_plant.energy_production, Some(0));
     assert!(!spoof.has_superweapon_restriction_link_key());
 
-    logic.match_rules.skirmish_rules.limit_superweapons = true;
+    logic.rules.match_rules.skirmish_rules.limit_superweapons = true;
 
     // The retail POWERED cannon consumes ten Energy. Supply real owned
     // generation rather than relying on a presentation-only zero fallback.
@@ -423,7 +423,7 @@ End
             .host_object(plant_id)
             .unwrap()
             .get_template()
-            .energy_production
+            .power_plant.energy_production
             .unwrap()
             > 0
     );
@@ -446,7 +446,7 @@ End
             .host_object(spoof_id)
             .unwrap()
             .get_template()
-            .energy_production,
+            .power_plant.energy_production,
         Some(0),
         "the live paired spoof retains its original inherited zero"
     );
@@ -457,7 +457,7 @@ End
         logic
             .host_object(spoof_id)
             .expect("spoof object")
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .is_empty()
     );
     assert!(!logic.can_start_superweapon_building_for_player(1, "AmericaParticleCannonUplink"));
@@ -546,7 +546,7 @@ End
             .expect("parking definition"),
         None,
     );
-    let metadata = parsed.parking_place.expect("authored parking metadata");
+    let metadata = parsed.docking.parking_place.expect("authored parking metadata");
     assert_eq!(metadata.num_rows, 3);
     assert_eq!(metadata.num_cols, 2);
     assert_eq!(metadata.capacity(), Some(6));
@@ -566,7 +566,7 @@ End
     );
     assert!(no_behavior.is_kind_of(KindOf::FSAirfield));
     assert!(
-        no_behavior.parking_place.is_none(),
+        no_behavior.docking.parking_place.is_none(),
         "FSAirfield/name alone must not fabricate ParkingPlaceBehavior"
     );
 }
@@ -600,7 +600,7 @@ End
         None,
     );
     let expose = scud
-        .rebuild_hole_expose
+        .destruction.rebuild_hole_expose
         .expect("authored RebuildHoleExposeDie");
     assert_eq!(expose.hole_name, "GLAScudStormRebuildHole");
     assert!((expose.hole_max_health - 500.0).abs() < f32::EPSILON);
@@ -614,7 +614,7 @@ End
         None,
     );
     assert!(
-        usa.rebuild_hole_expose.is_none(),
+        usa.destruction.rebuild_hole_expose.is_none(),
         "USA CC name/command KindOf must not fabricate a hole module"
     );
 }
@@ -650,8 +650,8 @@ End
         parser.get_definition("AmericaWarFactory").expect("factory"),
         None,
     );
-    assert_eq!(factory.max_simultaneous_of_type, 1);
-    assert!(!factory.max_simultaneous_determined_by_superweapon_restriction);
+    assert_eq!(factory.construction.max_simultaneous_of_type, 1);
+    assert!(!factory.construction.max_simultaneous_determined_by_superweapon_restriction);
 
     let burton = GameLogic::build_template_from_object_definition(
         "AmericaInfantryColonelBurton",
@@ -660,7 +660,7 @@ End
             .expect("burton"),
         None,
     );
-    assert_eq!(burton.max_simultaneous_of_type, 1);
+    assert_eq!(burton.construction.max_simultaneous_of_type, 1);
 
     let particle = GameLogic::build_template_from_object_definition(
         "AmericaParticleCannonUplink",
@@ -669,10 +669,10 @@ End
             .expect("puc"),
         None,
     );
-    assert_eq!(particle.max_simultaneous_of_type, 0);
-    assert!(particle.max_simultaneous_determined_by_superweapon_restriction);
+    assert_eq!(particle.construction.max_simultaneous_of_type, 0);
+    assert!(particle.construction.max_simultaneous_determined_by_superweapon_restriction);
     assert_eq!(
-        particle.max_simultaneous_link_key.as_deref(),
+        particle.construction.max_simultaneous_link_key.as_deref(),
         Some("Superweapon")
     );
 
@@ -683,8 +683,8 @@ End
             .expect("ranger"),
         None,
     );
-    assert_eq!(ranger.max_simultaneous_of_type, 0);
-    assert!(!ranger.max_simultaneous_determined_by_superweapon_restriction);
+    assert_eq!(ranger.construction.max_simultaneous_of_type, 0);
+    assert!(!ranger.construction.max_simultaneous_determined_by_superweapon_restriction);
 }
 
 #[test]
@@ -719,8 +719,8 @@ End
             .expect("market definition"),
         None,
     );
-    assert_eq!(market.production_prerequisites.len(), 1);
-    let units = market.production_prerequisites[0].get_unit_prereqs();
+    assert_eq!(market.construction.production_prerequisites.len(), 1);
+    let units = market.construction.production_prerequisites[0].get_unit_prereqs();
     assert_eq!(units.len(), 1);
     if !units[0].name.is_empty() {
         assert_eq!(units[0].name, "GLAPalace");
@@ -734,7 +734,7 @@ End
             .expect("drop definition"),
         None,
     );
-    let drop_units = drop.production_prerequisites[0].get_unit_prereqs();
+    let drop_units = drop.construction.production_prerequisites[0].get_unit_prereqs();
     assert_eq!(drop_units.len(), 1);
     if !drop_units[0].name.is_empty() {
         assert_eq!(drop_units[0].name, "AmericaStrategyCenter");
@@ -743,9 +743,9 @@ End
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::GLA, "GLA", true));
     logic
-        .templates
+        .definitions.templates
         .insert("GLAPalace".into(), ThingTemplate::new("GLAPalace"));
-    logic.templates.insert("GLABlackMarket".into(), market);
+    logic.definitions.templates.insert("GLABlackMarket".into(), market);
     assert!(
         !logic.player_satisfies_build_prerequisites(0, "GLABlackMarket"),
         "Black Market must not fail-open without Palace"
@@ -809,7 +809,7 @@ End
             .expect("carrier definition"),
         None,
     );
-    let metadata = parsed.flight_deck.expect("authored flight deck metadata");
+    let metadata = parsed.docking.flight_deck.expect("authored flight deck metadata");
     assert_eq!(metadata.num_rows, 4);
     assert_eq!(metadata.num_cols, 2);
     assert_eq!(metadata.capacity(), Some(8));
@@ -837,7 +837,7 @@ End
         None,
     );
     assert!(
-        no_behavior.flight_deck.is_none(),
+        no_behavior.docking.flight_deck.is_none(),
         "carrier KindOf/name alone must not fabricate FlightDeckBehavior"
     );
 }
@@ -897,7 +897,7 @@ End
         None,
     );
     let sentry_data = sentry
-        .deploy_style_metadata
+        .ai.deploy_style_metadata
         .as_ref()
         .expect("sentry authored DeployStyle");
     assert_eq!(sentry_data.pack_time_frames, 30);
@@ -915,7 +915,7 @@ End
         None,
     );
     let nuke_data = nuke
-        .deploy_style_metadata
+        .ai.deploy_style_metadata
         .as_ref()
         .expect("nuke authored DeployStyle");
     assert_eq!(nuke_data.pack_time_frames, 100);
@@ -934,7 +934,7 @@ End
     );
     assert!(ordinary.is_kind_of(KindOf::Vehicle));
     assert!(
-        ordinary.deploy_style_metadata.is_none(),
+        ordinary.ai.deploy_style_metadata.is_none(),
         "VEHICLE KindOf/name must not synthesize DeployStyle authority"
     );
 }

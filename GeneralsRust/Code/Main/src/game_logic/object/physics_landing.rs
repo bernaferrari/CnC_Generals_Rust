@@ -15,7 +15,7 @@ mod supplied_fixture_clock_tests {
             let mut template = ThingTemplate::new("SuppliedRestingBody");
             template.set_health(100.0).add_kind_of(KindOf::Vehicle);
             let mut object = Object::new(template, ObjectId(7), Team::USA);
-            object.collision.kill_when_resting_on_ground = true;
+            object.motion.collision.kill_when_resting_on_ground = true;
             object
         }
         let mut owner = body();
@@ -23,12 +23,12 @@ mod supplied_fixture_clock_tests {
         let mut owner_events = crate::game_logic::HostHealthEvents::default();
         let mut peer_events = crate::game_logic::HostHealthEvents::default();
         assert!(peer.maybe_kill_when_resting_on_ground(900, &mut peer_events));
-        assert_eq!(owner.health.current, 100.0);
-        assert_eq!(owner.last_damage_timestamp, None);
+        assert_eq!(owner.active_body_ledger.health.current, 100.0);
+        assert_eq!(owner.active_body_ledger.last_damage_timestamp, None);
         assert!(owner.maybe_kill_when_resting_on_ground(501, &mut owner_events));
-        assert_eq!(owner.health.current, 0.0);
-        assert_eq!(owner.last_damage_timestamp, Some(501));
-        assert_eq!(peer.last_damage_timestamp, Some(900));
+        assert_eq!(owner.active_body_ledger.health.current, 0.0);
+        assert_eq!(owner.active_body_ledger.last_damage_timestamp, Some(501));
+        assert_eq!(peer.active_body_ledger.last_damage_timestamp, Some(900));
     }
 }
 
@@ -76,7 +76,7 @@ impl Object {
         // indestructible and effectively-dead returns. It does not skip them.
         // onDie requires m_prevHealth > 0 after internalChangeHealth stores
         // the pre-subtract value, so a kill at 0 HP does not die again.
-        let amount = self.health.current.max(0.0);
+        let amount = self.active_body_ledger.health.current.max(0.0);
         self.take_damage_from_typed_death(
             amount,
             None,

@@ -152,15 +152,15 @@ impl ControlBar {
         };
         let (on, inside, pushed) = if self.control_bar_stage == ControlBarStage::Low {
             (
-                &scheme.toggle_button_up_on,
-                &scheme.toggle_button_up_in,
-                &scheme.toggle_button_up_pushed,
+                &scheme.toggles.toggle_button_up_on,
+                &scheme.toggles.toggle_button_up_in,
+                &scheme.toggles.toggle_button_up_pushed,
             )
         } else {
             (
-                &scheme.toggle_button_down_on,
-                &scheme.toggle_button_down_in,
-                &scheme.toggle_button_down_pushed,
+                &scheme.toggles.toggle_button_down_on,
+                &scheme.toggles.toggle_button_down_in,
+                &scheme.toggles.toggle_button_down_pushed,
             )
         };
         let data = button.instance_data_mut();
@@ -418,7 +418,7 @@ impl ControlBar {
             // display_size / scheme ScreenCreationRes, set at scheme select.
             let (creation_w, creation_h) = scheme_manager
                 .get_active_scheme()
-                .map(|scheme| (scheme.screen_creation_res.x, scheme.screen_creation_res.y))
+                .map(|scheme| (scheme.layout.screen_creation_res.x, scheme.layout.screen_creation_res.y))
                 .unwrap_or((800, 600));
             if creation_w > 0 && creation_h > 0 {
                 let (screen_w, screen_h) = leftover_display_size(receiving_manager);
@@ -452,19 +452,19 @@ impl ControlBar {
         self.build_up_clock_color = leftover_color_from_packed(
             scheme
                 .as_ref()
-                .map_or(DEFAULT_BUILD_UP_CLOCK_COLOR, |scheme| scheme.build_up_clock_color),
+                .map_or(DEFAULT_BUILD_UP_CLOCK_COLOR, |scheme| scheme.skin.build_up_clock_color),
         );
         // ControlBarScheme.cpp:410 supplies WinUnitSelected's grid and border.
         if let Some(grid) = receiving_manager.find_window_by_name("ControlBar.wnd:WinUnitSelected") {
             grid.borrow_mut().instance_data_mut().enabled_draw_data[0].border_color = scheme
                 .as_ref()
-                .map_or(0x6400_0000, |scheme| scheme.command_bar_border_color);
+                .map_or(0x6400_0000, |scheme| scheme.skin.command_bar_border_color);
         }
         // ControlBarScheme.cpp:412 updates the four inventory commands. Keep
         // this bar's resolved image separate from the shared command catalog.
         self.slot_exit_image = scheme.as_ref()
-            .filter(|scheme| !scheme.command_marker_image.is_empty())
-            .and_then(|scheme| leftover_mapped_image(&scheme.command_marker_image));
+            .filter(|scheme| !scheme.indicators.command_marker_image.is_empty())
+            .and_then(|scheme| leftover_mapped_image(&scheme.indicators.command_marker_image));
         self.general_button_images = None;
         let Some(scheme) = scheme else {
             self.set_command_bar_border_colors(None, None, None, None);
@@ -473,17 +473,17 @@ impl ControlBar {
 
         // ControlBarScheme.cpp:409 applies the four colors to the receiving bar.
         self.set_command_bar_border_colors(
-            scheme.button_border_build_color,
-            scheme.button_border_action_color,
-            scheme.button_border_upgrade_color,
-            scheme.button_border_system_color,
+            scheme.skin.button_border_build_color,
+            scheme.skin.button_border_action_color,
+            scheme.skin.button_border_upgrade_color,
+            scheme.skin.button_border_system_color,
         );
 
         // C++ resMultiplier = display / m_ScreenCreationRes
         // (ControlBarScheme.cpp:417-419).
         let (screen_w, screen_h) = leftover_display_size(receiving_manager);
-        let creation_w = scheme.screen_creation_res.x.max(1) as f32;
-        let creation_h = scheme.screen_creation_res.y.max(1) as f32;
+        let creation_w = scheme.layout.screen_creation_res.x.max(1) as f32;
+        let creation_h = scheme.layout.screen_creation_res.y.max(1) as f32;
         let mult_x = screen_w as f32 / creation_w;
         let mult_y = screen_h as f32 / creation_h;
         let position = |v: i32, mult: f32, parent: i32| (v as f32 * mult - parent as f32) as i32;
@@ -502,43 +502,43 @@ impl ControlBar {
         let art_slots = [
             (
                 "ControlBar.wnd:ButtonOptions",
-                scheme.options_button_enable.as_str(),
-                scheme.options_button_hightlited.as_str(),
-                scheme.options_button_pushed.as_str(),
-                scheme.options_button_disabled.as_str(),
-                (scheme.options_ul, scheme.options_lr),
+                scheme.options_button.normal.as_str(),
+                scheme.options_button.highlighted.as_str(),
+                scheme.options_button.pushed.as_str(),
+                scheme.options_button.disabled.as_str(),
+                (scheme.anchors.options_ul, scheme.anchors.options_lr),
             ),
             (
                 "ControlBar.wnd:ButtonIdleWorker",
-                scheme.idle_worker_button_enable.as_str(),
-                scheme.idle_worker_button_hightlited.as_str(),
-                scheme.idle_worker_button_pushed.as_str(),
-                scheme.idle_worker_button_disabled.as_str(),
-                (scheme.worker_ul, scheme.worker_lr),
+                scheme.idle_worker_button.normal.as_str(),
+                scheme.idle_worker_button.highlighted.as_str(),
+                scheme.idle_worker_button.pushed.as_str(),
+                scheme.idle_worker_button.disabled.as_str(),
+                (scheme.anchors.worker_ul, scheme.anchors.worker_lr),
             ),
             (
                 "ControlBar.wnd:ButtonPlaceBeacon",
-                scheme.beacon_button_enable.as_str(),
-                scheme.beacon_button_hightlited.as_str(),
-                scheme.beacon_button_pushed.as_str(),
-                scheme.beacon_button_disabled.as_str(),
-                (scheme.beacon_ul, scheme.beacon_lr),
+                scheme.beacon_button.normal.as_str(),
+                scheme.beacon_button.highlighted.as_str(),
+                scheme.beacon_button.pushed.as_str(),
+                scheme.beacon_button.disabled.as_str(),
+                (scheme.anchors.beacon_ul, scheme.anchors.beacon_lr),
             ),
             (
                 "ControlBar.wnd:PopupCommunicator",
-                scheme.buddy_button_enable.as_str(),
-                scheme.buddy_button_hightlited.as_str(),
-                scheme.buddy_button_pushed.as_str(),
-                scheme.buddy_button_disabled.as_str(),
-                (scheme.chat_ul, scheme.chat_lr),
+                scheme.buddy_button.normal.as_str(),
+                scheme.buddy_button.highlighted.as_str(),
+                scheme.buddy_button.pushed.as_str(),
+                scheme.buddy_button.disabled.as_str(),
+                (scheme.anchors.chat_ul, scheme.anchors.chat_lr),
             ),
             (
                 BUTTON_GENERAL,
-                scheme.general_button_enable.as_str(),
-                scheme.general_button_hightlited.as_str(),
-                scheme.general_button_pushed.as_str(),
-                scheme.general_button_disabled.as_str(),
-                (scheme.general_ul, scheme.general_lr),
+                scheme.general_button.normal.as_str(),
+                scheme.general_button.highlighted.as_str(),
+                scheme.general_button.pushed.as_str(),
+                scheme.general_button.disabled.as_str(),
+                (scheme.anchors.general_ul, scheme.anchors.general_lr),
             ),
             (
                 "ControlBar.wnd:MoneyDisplay",
@@ -546,7 +546,7 @@ impl ControlBar {
                 "",
                 "",
                 "",
-                (scheme.money_ul, scheme.money_lr),
+                (scheme.anchors.money_ul, scheme.anchors.money_lr),
             ),
             (
                 "ControlBar.wnd:PowerWindow",
@@ -554,7 +554,7 @@ impl ControlBar {
                 "",
                 "",
                 "",
-                (scheme.power_bar_ul, scheme.power_bar_lr),
+                (scheme.anchors.power_bar_ul, scheme.anchors.power_bar_lr),
             ),
         ];
         for (window_name, enable, hilite, pushed, disabled, (ul, lr)) in art_slots {
@@ -605,7 +605,7 @@ impl ControlBar {
         if let Some(win) =
             leftover_find_window("ControlBar.wnd:ExpBarForeground", receiving_manager)
         {
-            if let Some(image) = leftover_mapped_image(&scheme.exp_bar_foreground_image) {
+            if let Some(image) = leftover_mapped_image(&scheme.indicators.exp_bar_foreground_image) {
                 let _ = win.borrow_mut().set_enabled_image(0, image);
             }
         }
@@ -615,16 +615,16 @@ impl ControlBar {
         // w3d_right_hud_draw only paints when WIN_STATUS_IMAGE is set
         // (W3DControlBar.cpp:74-81), so mirror C++ winSetEnabledImage's
         // status side effect explicitly.
-        apply_scheme_right_hud_image(&scheme.right_hud_image, receiving_manager);
+        apply_scheme_right_hud_image(&scheme.indicators.right_hud_image, receiving_manager);
 
         // WinUAttack: enabled + disabled(=highlight) images and slot reposition
         // (ControlBarScheme.cpp:629-651).
         if let Some(win) = leftover_find_window(WIN_U_ATTACK, receiving_manager) {
             let mut guard = win.borrow_mut();
-            if let Some(image) = leftover_mapped_image(&scheme.u_attack_button_enable) {
+            if let Some(image) = leftover_mapped_image(&scheme.u_attack_button.normal) {
                 let _ = guard.set_enabled_image(0, image);
             }
-            if let Some(image) = leftover_mapped_image(&scheme.u_attack_button_hightlited) {
+            if let Some(image) = leftover_mapped_image(&scheme.u_attack_button.highlighted) {
                 let data = guard.instance_data_mut();
                 data.disabled_draw_data[0].image = Some(image);
             }
@@ -632,14 +632,14 @@ impl ControlBar {
             let (rel_x, rel_y) = guard.get_position();
             let (parent_x, parent_y) = (screen_x - rel_x, screen_y - rel_y);
             let _ = guard.set_position(
-                position(scheme.u_attack_ul.x, mult_x, parent_x),
-                position(scheme.u_attack_ul.y, mult_y, parent_y),
+                position(scheme.anchors.u_attack_ul.x, mult_x, parent_x),
+                position(scheme.anchors.u_attack_ul.y, mult_y, parent_y),
             );
             let (width, height) = scheme_slot_size(
-                scheme.u_attack_ul.x,
-                scheme.u_attack_ul.y,
-                scheme.u_attack_lr.x,
-                scheme.u_attack_lr.y,
+                scheme.anchors.u_attack_ul.x,
+                scheme.anchors.u_attack_ul.y,
+                scheme.anchors.u_attack_lr.x,
+                scheme.anchors.u_attack_lr.y,
                 mult_x,
                 mult_y,
             );
@@ -650,8 +650,8 @@ impl ControlBar {
 
         // Build queue slots: disabled image = scheme queue art
         // (C++ updateBuildQueueDisabledImages, ControlBar.cpp:2832-2870).
-        if !scheme.queue_button_image.is_empty() {
-            if let Some(image) = leftover_mapped_image(&scheme.queue_button_image) {
+        if !scheme.indicators.queue_button_image.is_empty() {
+            if let Some(image) = leftover_mapped_image(&scheme.indicators.queue_button_image) {
                 for index in 1..=9 {
                     if let Some(win) = leftover_find_window(
                         &format!("ControlBar.wnd:ButtonQueue{index:02}"),
@@ -674,14 +674,14 @@ impl ControlBar {
             let (rel_x, rel_y) = guard.get_position();
             let (parent_x, parent_y) = (screen_x - rel_x, screen_y - rel_y);
             let _ = guard.set_position(
-                position(scheme.min_max_ul.x, mult_x, parent_x),
-                position(scheme.min_max_ul.y, mult_y, parent_y),
+                position(scheme.anchors.min_max_ul.x, mult_x, parent_x),
+                position(scheme.anchors.min_max_ul.y, mult_y, parent_y),
             );
             let (width, height) = scheme_slot_size(
-                scheme.min_max_ul.x,
-                scheme.min_max_ul.y,
-                scheme.min_max_lr.x,
-                scheme.min_max_lr.y,
+                scheme.anchors.min_max_ul.x,
+                scheme.anchors.min_max_ul.y,
+                scheme.anchors.min_max_lr.x,
+                scheme.anchors.min_max_lr.y,
                 mult_x,
                 mult_y,
             );
@@ -690,7 +690,7 @@ impl ControlBar {
             });
         }
         apply_purchase_science_art(
-            &scheme.power_purchase_image,
+            &scheme.indicators.power_purchase_image,
             (mult_x, mult_y),
             receiving_manager,
             effects,

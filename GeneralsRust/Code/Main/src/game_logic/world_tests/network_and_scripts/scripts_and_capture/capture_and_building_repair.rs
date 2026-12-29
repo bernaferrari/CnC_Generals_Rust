@@ -19,11 +19,11 @@ fn capturing_state_does_not_transfer_under_construction_building() {
         building.set_status_under_construction(true);
     }
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let captor = game_logic
             .host_object_mut(captor_id)
             .expect("captor should exist");
-        captor.target = Some(building_id);
+        captor.targeting.target = Some(building_id);
         captor.set_ai_state(
             AIState::Capturing,
             ai_entry_frame,
@@ -44,7 +44,7 @@ fn capturing_state_does_not_transfer_under_construction_building() {
         .host_object(captor_id)
         .expect("captor should exist");
     assert_eq!(captor.ai_state(), AIState::Idle);
-    assert!(captor.target.is_none());
+    assert!(captor.targeting.target.is_none());
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn capture_command_rejects_non_infantry_units() {
 
     let tank = game_logic.host_object(tank_id).expect("tank should exist");
     assert_ne!(tank.ai_state(), AIState::Capturing);
-    assert_ne!(tank.target, Some(building_id));
+    assert_ne!(tank.targeting.target, Some(building_id));
 
     let building = game_logic
         .host_object(building_id)
@@ -119,19 +119,19 @@ fn repair_command_sets_all_selected_repairers_to_repairing() {
     // resets, so no task is current until its next update picks one.
     for id in [repairer_a, repairer_b] {
         let dozer = game_logic.host_object(id).expect("repairer should exist");
-        assert_eq!(dozer.dozer_tasks.requests[1].target, Some(target_id));
-        assert_eq!(dozer.dozer_tasks.current, DozerTask::Invalid);
+        assert_eq!(dozer.work.dozer_tasks.requests[1].target, Some(target_id));
+        assert_eq!(dozer.work.dozer_tasks.current, DozerTask::Invalid);
     }
     drive_dozer_frame(&mut game_logic, &[repairer_a, repairer_b, target_id]);
     for id in [repairer_a, repairer_b] {
         let dozer = game_logic.host_object(id).expect("repairer should exist");
-        assert_eq!(dozer.dozer_tasks.current, DozerTask::Repair);
+        assert_eq!(dozer.work.dozer_tasks.current, DozerTask::Repair);
     }
     // DozerActionPickActionPosState -> move state aims each dozer at the target.
     drive_dozer_frame(&mut game_logic, &[repairer_a, repairer_b, target_id]);
     for id in [repairer_a, repairer_b] {
         let dozer = game_logic.host_object(id).expect("repairer should exist");
-        assert_eq!(dozer.target, Some(target_id));
+        assert_eq!(dozer.targeting.target, Some(target_id));
     }
 }
 
@@ -195,7 +195,7 @@ fn repair_command_allows_repairing_neutral_structures() {
     let before = game_logic
         .host_object(target_id)
         .expect("target should exist")
-        .health
+        .active_body_ledger.health
         .current;
 
     game_logic.queue_command(crate::command_system::GameCommand {
@@ -212,7 +212,7 @@ fn repair_command_allows_repairing_neutral_structures() {
         game_logic
             .host_object(repairer_id)
             .expect("repairer should exist")
-            .dozer_tasks
+            .work.dozer_tasks
             .requests[1]
             .target,
         Some(target_id),
@@ -225,13 +225,13 @@ fn repair_command_allows_repairing_neutral_structures() {
     let repairer = game_logic
         .host_object(repairer_id)
         .expect("repairer should exist");
-    assert_eq!(repairer.dozer_tasks.current, DozerTask::Repair);
-    assert_eq!(repairer.target, Some(target_id));
+    assert_eq!(repairer.work.dozer_tasks.current, DozerTask::Repair);
+    assert_eq!(repairer.targeting.target, Some(target_id));
 
     let after = game_logic
         .host_object(target_id)
         .expect("target should exist")
-        .health
+        .active_body_ledger.health
         .current;
     assert!(after > before, "before={before} after={after}");
 }
@@ -255,14 +255,14 @@ fn dozer_structure_repair_recovers_hp_over_time() {
             .expect("structure");
         let _ = structure.take_damage(400.0, 0, health_events);
         assert!(
-            structure.health.current + 0.01 < structure.health.maximum,
+            structure.active_body_ledger.health.current + 0.01 < structure.active_body_ledger.health.maximum,
             "structure must be damaged before repair"
         );
     }
     let before = game_logic
         .host_object(structure_id)
         .expect("structure")
-        .health
+        .active_body_ledger.health
         .current;
 
     assert_eq!(game_logic.repair_structure_commands(), 0);
@@ -285,7 +285,7 @@ fn dozer_structure_repair_recovers_hp_over_time() {
         "successful Repair command must record honesty"
     );
     assert_eq!(
-        game_logic.host_object(dozer_id).expect("dozer").dozer_tasks.requests[1].target,
+        game_logic.host_object(dozer_id).expect("dozer").work.dozer_tasks.requests[1].target,
         Some(structure_id)
     );
 
@@ -297,7 +297,7 @@ fn dozer_structure_repair_recovers_hp_over_time() {
     let after = game_logic
         .host_object(structure_id)
         .expect("structure")
-        .health
+        .active_body_ledger.health
         .current;
     assert!(
         after > before,
@@ -340,7 +340,7 @@ fn dozer_structure_repair_walk_into_range_recovers_hp() {
     let before = game_logic
         .host_object(structure_id)
         .expect("structure")
-        .health
+        .active_body_ledger.health
         .current;
 
     game_logic.queue_command(crate::command_system::GameCommand {
@@ -356,7 +356,7 @@ fn dozer_structure_repair_walk_into_range_recovers_hp() {
     game_logic.process_commands();
 
     assert_eq!(
-        game_logic.host_object(dozer_id).expect("dozer").dozer_tasks.requests[1].target,
+        game_logic.host_object(dozer_id).expect("dozer").work.dozer_tasks.requests[1].target,
         Some(structure_id)
     );
     // Must not heal while still out of range on first short step.
@@ -364,7 +364,7 @@ fn dozer_structure_repair_walk_into_range_recovers_hp() {
     let mid = game_logic
         .host_object(structure_id)
         .expect("structure")
-        .health
+        .active_body_ledger.health
         .current;
     assert_eq!(
         mid, before,
@@ -376,7 +376,7 @@ fn dozer_structure_repair_walk_into_range_recovers_hp() {
         game_logic.update();
         if game_logic
             .host_object(structure_id)
-            .map(|s| s.health.current > before + 0.5)
+            .map(|s| s.active_body_ledger.health.current > before + 0.5)
             .unwrap_or(false)
         {
             recovered = true;
@@ -389,7 +389,7 @@ fn dozer_structure_repair_walk_into_range_recovers_hp() {
         "dozer must walk into repair range and restore structure HP; pos={:?}, state={:?}, target={:?}, moving={}, path_index={}, path_len={}, movement_target={:?}",
         dozer_after_walk.get_position(),
         dozer_after_walk.ai_state(),
-        dozer_after_walk.target,
+        dozer_after_walk.targeting.target,
         dozer_after_walk.status.moving,
         dozer_after_walk.movement.path.cursor_ordinal(&dozer_after_walk.movement.path_cursor),
         dozer_after_walk.movement.path.len(),
@@ -407,7 +407,7 @@ fn dozer_structure_repair_walk_into_range_recovers_hp() {
     // keeps m_currentTask until internalTaskComplete).
     let dozer = game_logic.host_object(dozer_id).expect("dozer");
     assert_eq!(
-        dozer.dozer_tasks.current,
+        dozer.work.dozer_tasks.current,
         generals_sim::dozer::DozerTask::Repair
     );
 }
@@ -418,7 +418,7 @@ fn war_factory_vehicle_repair_recovers_hp() {
     ensure_test_tank_template(&mut game_logic);
 
     let mut war_factory_tpl = crate::game_logic::ThingTemplate::new("China_WarFactory");
-    war_factory_tpl.repair_dock_frames_for_full_heal = Some(150.0);
+    war_factory_tpl.docking.repair_dock_frames_for_full_heal = Some(150.0);
     war_factory_tpl
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSWarFactory)
@@ -431,7 +431,7 @@ fn war_factory_vehicle_repair_recovers_hp() {
         .set_health(2000.0)
         .set_cost(2000, -2);
     game_logic
-        .templates
+        .definitions.templates
         .insert("China_WarFactory".to_string(), war_factory_tpl);
 
     let war_factory_id = game_logic
@@ -440,7 +440,7 @@ fn war_factory_vehicle_repair_recovers_hp() {
     {
         let wf = game_logic.host_object(war_factory_id).expect("wf");
         assert_eq!(
-            wf.building_data.as_ref().map(|b| b.building_type),
+            wf.work.building_data.as_ref().map(|b| b.building_type),
             Some(BuildingType::WarFactory)
         );
     }
@@ -457,7 +457,7 @@ fn war_factory_vehicle_repair_recovers_hp() {
     let before = game_logic
         .host_object(vehicle_id)
         .expect("vehicle")
-        .health
+        .active_body_ledger.health
         .current;
 
     assert!(game_logic.repair_vehicle_heals() == 0);
@@ -481,11 +481,11 @@ fn war_factory_vehicle_repair_recovers_hp() {
             AIState::SeekingRepair,
             "WarFactory must accept GetRepaired for vehicles"
         );
-        assert_eq!(vehicle.target, Some(war_factory_id));
+        assert_eq!(vehicle.targeting.target, Some(war_factory_id));
     }
     // Live-clock stamp for the dock heal window (C++ sole-benefactor
     // expiration semantics refuse frame-0 healers).
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
 
     for _ in 0..30 {
         game_logic
@@ -496,7 +496,7 @@ fn war_factory_vehicle_repair_recovers_hp() {
     let after = game_logic
         .host_object(vehicle_id)
         .expect("vehicle")
-        .health
+        .active_body_ledger.health
         .current;
     assert!(
         after > before,

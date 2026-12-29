@@ -43,7 +43,7 @@ fn replace_object_mux_requires_both_authored_triggers_even_for_become_real_names
         world
             .host_objects()
             .registered_values()
-            .any(|actor| actor.template_name == REPLACEMENT && actor.is_alive())
+            .any(|actor| actor.identity.template_name == REPLACEMENT && actor.is_alive())
     );
 }
 
@@ -103,7 +103,7 @@ fn saved_replace_object_latch_does_not_replay_a_previously_missing_target() {
         receiving
             .host_objects()
             .registered_values()
-            .any(|actor| actor.template_name == REPLACEMENT && actor.is_alive())
+            .any(|actor| actor.identity.template_name == REPLACEMENT && actor.is_alive())
     );
 }
 
@@ -181,7 +181,7 @@ fn replacement_transfers_rotated_static_footprint_before_build_complete_and_play
     let child = world
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == CHILD)
+        .find(|object| object.identity.template_name == CHILD)
         .expect("BuildComplete OCL witness");
     let expected = transform.transform_point3(Vec3::X * 40.0);
     assert!(child.get_position().abs_diff_eq(expected, 0.001));
@@ -235,8 +235,8 @@ fn authored_replacement_takes_the_exact_target_pose_and_team_before_retirement()
     ));
     let original = world.host_object(source).unwrap();
     let transform = original.get_transform_matrix();
-    let team = original.team_instance_id;
-    let (x, y) = original.navigation.pathfind_cur_cell;
+    let team = original.identity.team_instance_id;
+    let (x, y) = original.motion.navigation.pathfind_cur_cell;
     let cell = GridPos::new(x, y);
     assert_eq!(world.pathfinding_ground_position(cell), Some(source));
     world.register_path_goal(source, position);
@@ -248,20 +248,20 @@ fn authored_replacement_takes_the_exact_target_pose_and_team_before_retirement()
     let replacement = world
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == REPLACEMENT)
+        .find(|object| object.identity.template_name == REPLACEMENT)
         .unwrap()
         .id;
     assert!(world.host_object(source).unwrap().status.destroyed);
     let replacement_actor = world.host_object(replacement).unwrap();
     assert_eq!(replacement_actor.get_transform_matrix(), transform);
     assert_eq!(replacement_actor.owner_player_id, Some(1));
-    assert_eq!(replacement_actor.team_instance_id, team);
-    assert_eq!(replacement_actor.health.maximum, 175.0);
+    assert_eq!(replacement_actor.identity.team_instance_id, team);
+    assert_eq!(replacement_actor.active_body_ledger.health.maximum, 175.0);
     // ReplaceObjectUpgrade.cpp:83 invokes Player's completion callback
     // after the constructor's transform has already registered a pose.
     // Its remove footprint step calls removePos/removeGoal; adding the
     // footprint back only classifies structures (AIPathfind.cpp:4125–4172).
-    assert_eq!(replacement_actor.navigation.pathfind_cur_cell, (-1, -1));
+    assert_eq!(replacement_actor.motion.navigation.pathfind_cur_cell, (-1, -1));
     assert_eq!(world.pathfinding_ground_position(cell), None);
     assert_ne!(world.pathfinding_ground_goal(cell), Some(source));
 
@@ -273,7 +273,7 @@ fn authored_replacement_takes_the_exact_target_pose_and_team_before_retirement()
         replacement,
         Mat4::from_rotation_translation(Quat::from_rotation_y(0.6), new_position),
     ));
-    let (x, y) = world.host_object(replacement).unwrap().navigation.pathfind_cur_cell;
+    let (x, y) = world.host_object(replacement).unwrap().motion.navigation.pathfind_cur_cell;
     let new_cell = GridPos::new(x, y);
     assert_ne!(new_cell, cell);
     assert_eq!(
@@ -324,8 +324,8 @@ fn authored_replace_removes_live_wall_footprint_before_source_retirement() {
     let ground = world
         .create_object_for_player("ReplacementWallOccupant", 0, position + Vec3::Y * 8.0)
         .unwrap();
-    world.host_object_mut(victim).unwrap().pathfind_layer = PathfindLayerEnum::Wall as u8;
-    world.host_object_mut(ground).unwrap().pathfind_layer = PathfindLayerEnum::Ground as u8;
+    world.host_object_mut(victim).unwrap().motion.pathfind_layer = PathfindLayerEnum::Wall as u8;
+    world.host_object_mut(ground).unwrap().motion.pathfind_layer = PathfindLayerEnum::Ground as u8;
     world
         .pathfinding_system
         .sync_wall_pieces_from_objects(world.objects.read(), 8.0);
@@ -336,10 +336,10 @@ fn authored_replace_removes_live_wall_footprint_before_source_retirement() {
         .unwrap();
 
     let splatted = world.host_object(victim).unwrap();
-    assert_eq!(splatted.health.current, 0.0);
+    assert_eq!(splatted.active_body_ledger.health.current, 0.0);
     assert_eq!(splatted.status.death_type, HostDeathType::Splatted);
-    assert_eq!(splatted.damage.last_damage_source, Some(victim));
-    assert_eq!(world.host_object(ground).unwrap().health.current, 100.0);
+    assert_eq!(splatted.condition.damage.last_damage_source, Some(victim));
+    assert_eq!(world.host_object(ground).unwrap().active_body_ledger.health.current, 100.0);
     assert!(world.host_object(source).unwrap().status.destroyed);
     assert_eq!(
         world
@@ -353,6 +353,6 @@ fn authored_replace_removes_live_wall_footprint_before_source_retirement() {
         world
             .host_objects()
             .registered_values()
-            .any(|object| object.template_name == TARGET && object.is_alive())
+            .any(|object| object.identity.template_name == TARGET && object.is_alive())
     );
 }

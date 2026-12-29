@@ -43,7 +43,7 @@ fn booby_trap_plant_spawns_special_object() {
         .unwrap();
     {
         let o = logic.host_object_mut(planter).unwrap();
-        o.upgrades.applied_upgrades
+        o.armament.upgrades.applied_upgrades
             .insert(UPGRADE_GLA_REBEL_BOOBY_TRAP.to_string());
     }
     let structure = logic
@@ -52,21 +52,21 @@ fn booby_trap_plant_spawns_special_object() {
 
     // Direct plant (special ability completion path).
     let geom = 10.0;
-    assert!(logic.bombs.booby_trap.can_place_special_object(planter));
+    assert!(logic.weapons.bombs.booby_trap.can_place_special_object(planter));
     logic
-        .bombs.booby_trap
-        .install(structure, planter, Team::GLA, logic.frame, geom, None);
+        .weapons.bombs.booby_trap
+        .install(structure, planter, Team::GLA, logic.timing.frame, geom, None);
     let cid = logic
         .spawn_booby_trap_special_object(planter, Team::GLA, structure)
         .expect("BoobyTrap object");
-    logic.bombs.booby_trap.set_charge_object(structure, cid);
+    logic.weapons.bombs.booby_trap.set_charge_object(structure, cid);
 
     assert_eq!(logic.booby_trap_objects_spawned(), 1);
     let charge = logic.host_object(cid).unwrap();
-    assert_eq!(charge.template_name, BOOBY_TRAP_OBJECT);
-    assert!(charge.payload.booby_trap_special);
-    assert_eq!(charge.payload.booby_trap_attached_to, Some(structure));
-    assert_eq!(charge.producer_id, Some(structure));
+    assert_eq!(charge.identity.template_name, BOOBY_TRAP_OBJECT);
+    assert!(charge.effects.payload.booby_trap_special);
+    assert_eq!(charge.effects.payload.booby_trap_attached_to, Some(structure));
+    assert_eq!(charge.work.producer_id, Some(structure));
     assert!(logic.host_object(structure).unwrap().status.booby_trapped);
     let bomber_position = logic.host_object(planter).unwrap().get_position();
     let expected_ground = logic
@@ -112,7 +112,7 @@ fn booby_trap_plant_spawns_special_object() {
             .map(|o| !o.is_alive() || o.status.destroyed)
             .unwrap_or(true)
     );
-    assert!(!logic.bombs.booby_trap.is_booby_trapped(structure));
+    assert!(!logic.weapons.bombs.booby_trap.is_booby_trapped(structure));
     let _ = BOOBY_MAX_SPECIAL_OBJECTS;
 }
 
@@ -322,29 +322,29 @@ fn booby_trap_registry_does_not_override_cpp_status_gate() {
         .create_object_for_player("TrapTarget", 1, Vec3::new(2.0, 0.0, 0.0))
         .expect("target");
     logic
-        .bombs.booby_trap
-        .install(target, planter, Team::GLA, logic.frame, 8.0, None);
+        .weapons.bombs.booby_trap
+        .install(target, planter, Team::GLA, logic.timing.frame, 8.0, None);
     let charge = logic
         .spawn_booby_trap_special_object(planter, Team::GLA, target)
         .expect("actual booby-trap producer");
-    logic.bombs.booby_trap.set_charge_object(target, charge);
+    logic.weapons.bombs.booby_trap.set_charge_object(target, charge);
 
     // Deliberately create inconsistent state: metadata and real producer exist,
     // but the canonical C++ Object status gate is clear.
     let object = logic.host_object_mut(target).expect("target object");
     object.set_status_booby_trapped(false);
-    let health_before = object.health.current;
+    let health_before = object.active_body_ledger.health.current;
     let hits = logic
         .detonate_booby_trap_at(target, Vec3::ZERO, None, false, true)
         .expect("booby trap detonation");
 
     assert_eq!(hits, 0, "registry metadata alone cannot trigger the plant");
     assert_eq!(
-        logic.host_object(target).unwrap().health.current,
+        logic.host_object(target).unwrap().active_body_ledger.health.current,
         health_before,
         "a rejected trigger must not apply trap damage"
     );
-    assert!(logic.bombs.booby_trap.is_booby_trapped(target));
+    assert!(logic.weapons.bombs.booby_trap.is_booby_trapped(target));
     assert!(logic.host_object(charge).unwrap().is_alive());
 
     // Once the actual object status is set, the retained registry metadata
@@ -359,7 +359,7 @@ fn booby_trap_registry_does_not_override_cpp_status_gate() {
     logic
         .detonate_booby_trap_at(target, Vec3::ZERO, None, false, true)
         .expect("booby trap detonation");
-    assert!(!logic.bombs.booby_trap.is_booby_trapped(target));
+    assert!(!logic.weapons.bombs.booby_trap.is_booby_trapped(target));
     assert!(
         logic
             .host_object(charge)
@@ -388,8 +388,8 @@ fn booby_trap_detonation_rejects_missing_wrong_and_reused_charge_ids() {
             .spawn_booby_trap_special_object(planter, Team::GLA, target)
             .expect("actual StickyBombUpdate charge");
         logic
-            .bombs.booby_trap
-            .install(target, planter, Team::GLA, logic.frame, 8.0, Some(charge));
+            .weapons.bombs.booby_trap
+            .install(target, planter, Team::GLA, logic.timing.frame, 8.0, Some(charge));
         logic
             .host_object_mut(target)
             .unwrap()
@@ -397,16 +397,16 @@ fn booby_trap_detonation_rejects_missing_wrong_and_reused_charge_ids() {
 
         match case {
             "missing" => {
-                logic.bombs.booby_trap.plant_mut(target).unwrap().charge_object_id =
+                logic.weapons.bombs.booby_trap.plant_mut(target).unwrap().charge_object_id =
                     Some(ObjectId(u32::MAX));
             }
             "wrong-producer" => {
-                logic.host_object_mut(charge).unwrap().producer_id = Some(planter);
+                logic.host_object_mut(charge).unwrap().work.producer_id = Some(planter);
             }
             "reused-id" => {
                 assert!(logic.objects.remove(&charge).is_some());
                 let replacement = crate::game_logic::Object::new(
-                    logic.templates["ReusedChargeIdDecoy"].clone(),
+                    logic.definitions.templates["ReusedChargeIdDecoy"].clone(),
                     charge,
                     Team::USA,
                 );
@@ -419,7 +419,7 @@ fn booby_trap_detonation_rejects_missing_wrong_and_reused_charge_ids() {
             .detonate_booby_trap_at(target, Vec3::ZERO, None, false, true)
             .expect("booby trap detonation");
         assert_eq!(hits, 0, "{case} charge metadata cannot trigger damage");
-        assert!(logic.bombs.booby_trap.is_booby_trapped(target), "{case}");
+        assert!(logic.weapons.bombs.booby_trap.is_booby_trapped(target), "{case}");
         assert!(
             logic
                 .host_object(target)
@@ -437,7 +437,7 @@ fn sticky_bomb_follows_moving_vehicle() {
     let mut tank = ThingTemplate::new("TestTank");
     tank.set_health(500.0);
     tank.add_kind_of(KindOf::Vehicle);
-    logic.templates.insert("TestTank".into(), tank);
+    logic.definitions.templates.insert("TestTank".into(), tank);
     let tid = logic
         .create_object("TestTank", Team::GLA, glam::Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -478,19 +478,19 @@ fn burton_charges_use_retail_c4_special_objects() {
 
     let mut logic = GameLogic::new();
     admit_retail_remote_c4(&mut logic);
-    let mut burton = logic.templates["AmericaInfantryColonelBurton"].clone();
+    let mut burton = logic.definitions.templates["AmericaInfantryColonelBurton"].clone();
     burton.add_kind_of(KindOf::Infantry).set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryColonelBurton".into(), burton);
-    let mut th = logic.templates["ChinaInfantryTankHunter"].clone();
+    let mut th = logic.definitions.templates["ChinaInfantryTankHunter"].clone();
     th.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("ChinaInfantryTankHunter".into(), th);
-    let mut bld = logic.templates["GLATunnelNetwork"].clone();
+    logic.definitions.templates.insert("ChinaInfantryTankHunter".into(), th);
+    let mut bld = logic.definitions.templates["GLATunnelNetwork"].clone();
     // Retail GLATunnelNetwork authors Body/Contain = TunnelContain.
-    bld.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
+    bld.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
     bld.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("GLATunnelNetwork".into(), bld);
+    logic.definitions.templates.insert("GLATunnelNetwork".into(), bld);
 
     let hero = logic
         .create_object(
@@ -529,17 +529,17 @@ fn burton_charges_use_retail_c4_special_objects() {
         .expect("TimedC4");
     {
         let c = logic.host_object(timed).unwrap();
-        assert_eq!(c.template_name, BURTON_TIMED_CHARGE_OBJECT);
-        let md = c.mine_data.as_ref().unwrap();
+        assert_eq!(c.identity.template_name, BURTON_TIMED_CHARGE_OBJECT);
+        let md = c.effects.mine_data.as_ref().unwrap();
         assert_eq!(md.attached_to, Some(targets[0]));
         // LifetimeUpdate.cpp:69-74 owns the timed die frame; the mine
         // scheduler keeps no duplicate residual timer.
         assert_eq!(md.detonate_at_frame, None);
         let deadline = c
-            .native_lifecycle
+            .life.native_lifecycle
             .as_ref()
             .and_then(|lifecycle| lifecycle.first_lifetime_deadline());
-        assert_eq!(deadline, Some(logic.frame + TIMED_C4_LIFETIME_FRAMES));
+        assert_eq!(deadline, Some(logic.timing.frame + TIMED_C4_LIFETIME_FRAMES));
     }
 
     let remote = logic
@@ -551,7 +551,7 @@ fn burton_charges_use_retail_c4_special_objects() {
         )
         .expect("RemoteC4");
     assert_eq!(
-        logic.host_object(remote).unwrap().template_name,
+        logic.host_object(remote).unwrap().identity.template_name,
         BURTON_REMOTE_CHARGE_OBJECT
     );
 
@@ -578,16 +578,16 @@ fn burton_charges_use_retail_c4_special_objects() {
         .expect("TNT");
     {
         let c = logic.host_object(tnt).unwrap();
-        assert_eq!(c.template_name, TANK_HUNTER_TNT_OBJECT);
-        let md = c.mine_data.as_ref().unwrap();
+        assert_eq!(c.identity.template_name, TANK_HUNTER_TNT_OBJECT);
+        let md = c.effects.mine_data.as_ref().unwrap();
         assert_eq!(md.detonate_at_frame, None);
         let deadline = c
-            .native_lifecycle
+            .life.native_lifecycle
             .as_ref()
             .and_then(|lifecycle| lifecycle.first_lifetime_deadline());
         assert_eq!(
             deadline,
-            Some(logic.frame + TNT_STICKY_LIFETIME_FRAMES)
+            Some(logic.timing.frame + TNT_STICKY_LIFETIME_FRAMES)
         );
     }
 
@@ -620,7 +620,7 @@ fn burton_charges_use_retail_c4_special_objects() {
         // Under damage authority, do not zero host HP mid-frame
         // (dual with GW HP writeback). Project lethal via damage log + flags.
         {
-            o.health.current = 0.0;
+            o.active_body_ledger.health.current = 0.0;
         }
         o.status.destroyed = true;
         o.status.effectively_dead = true;
@@ -652,7 +652,7 @@ fn authored_remote_charge_anchors_at_planter_for_immobile_target() {
     // The retail roster fixture authors GLATunnelNetwork as STRUCTURE only;
     // the remote-charge branch keys on exact KINDOF_IMMOBILE.
     world
-        .templates
+        .definitions.templates
         .get_mut("GLATunnelNetwork")
         .expect("fixture tunnel template")
         .add_kind_of(KindOf::Immobile);
@@ -691,7 +691,7 @@ fn authored_remote_charge_anchors_at_planter_for_immobile_target() {
         assert_eq!(placed.get_orientation(), 0.75, "same yaw as the bomber");
         // StickyBombUpdate.cpp:76-135 stores the TARGET in generic
         // ProducerID; the planter bond lives in mine_data.
-        assert_eq!(placed.producer_id, Some(target));
+        assert_eq!(placed.work.producer_id, Some(target));
         assert_eq!(placed.remote_charge_planter(), Some(planter));
         // Authored charges are not synthetic mine pads: no weapon strip,
         // no invented stealth grant, no NO_ATTACK_FROM_AI flag.
@@ -717,10 +717,10 @@ fn sticky_bomb_destroyed_when_target_dies() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();
     admit_retail_remote_c4(&mut logic);
-    let mut tank = logic.templates["TestTank"].clone();
+    let mut tank = logic.definitions.templates["TestTank"].clone();
     tank.set_health(100.0);
     tank.add_kind_of(KindOf::Vehicle);
-    logic.templates.insert("TestTank".into(), tank);
+    logic.definitions.templates.insert("TestTank".into(), tank);
     let tid = logic
         .create_object("TestTank", Team::GLA, glam::Vec3::ZERO)
         .unwrap();
@@ -731,7 +731,7 @@ fn sticky_bomb_destroyed_when_target_dies() {
     // Ensure target is gone/dead for sticky check.
     if let Some(t) = logic.objects.get_mut(&tid) {
         t.status.effectively_dead = true;
-        t.health.current = 0.0;
+        t.active_body_ledger.health.current = 0.0;
     }
     logic.update_sticky_bomb_attachments();
     let charge_alive = logic
@@ -753,13 +753,13 @@ fn plant_timed_demo_charge_command_plants_after_reach() {
     ensure_test_structure_template(&mut game_logic);
     // SpecialAbilityUpdate needs both its authored timing and the matching
     // SpecialAbility power module. A bare TestTank is not Colonel Burton.
-    let mut burton = game_logic.templates["AmericaInfantryColonelBurton"].clone();
+    let mut burton = game_logic.definitions.templates["AmericaInfantryColonelBurton"].clone();
     burton.add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .add_kind_of(KindOf::Hero)
         .set_health(200.0);
-    burton.charge_plant_abilities.push(crate::game_logic::ChargePlantAbilityMetadata {
+    burton.powers.charge_plant_abilities.push(crate::game_logic::ChargePlantAbilityMetadata {
         special_power_template: "SpecialAbilityColonelBurtonTimedCharges".into(),
         unpack_time_ms: 5_500,
         pack_time_ms: 0,
@@ -769,7 +769,7 @@ fn plant_timed_demo_charge_command_plants_after_reach() {
         flip_object_after_packing: false,
         ..Default::default()
     });
-    burton.special_power_modules.push(crate::game_logic::SpecialPowerModuleMetadata {
+    burton.powers.special_power_modules.push(crate::game_logic::SpecialPowerModuleMetadata {
         source_index: 0,
         module_tag: Some("TimedCharges".into()),
         module_kind: crate::game_logic::SpecialPowerModuleKind::SpecialAbility,
@@ -787,7 +787,7 @@ fn plant_timed_demo_charge_command_plants_after_reach() {
         cash_bounty: None,
         reference_object: None,
 });
-    game_logic.templates.insert("AmericaInfantryColonelBurton".into(), burton);
+    game_logic.definitions.templates.insert("AmericaInfantryColonelBurton".into(), burton);
 
     let burton_id = game_logic
         .create_object("AmericaInfantryColonelBurton", Team::USA, Vec3::new(180.0, 0.0, 0.0))
@@ -817,7 +817,7 @@ fn plant_timed_demo_charge_command_plants_after_reach() {
     assert_eq!(game_logic.hero_abilities().timed_charges_planted, 0);
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (burton, fixture_partition_burton) = game_logic
             .host_object_and_partition_mut(burton_id)
             .expect("burton should exist");
@@ -832,12 +832,12 @@ fn plant_timed_demo_charge_command_plants_after_reach() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        burton.target = Some(target_id);
+        burton.targeting.target = Some(target_id);
     }
     // C++ NeedToFace precedes Unpack; facing consumes a variable number of
     // ticks at the unit's turn rate — drive to the plant with bounded ticks.
     for _ in 0..1200 {
-        game_logic.frame = game_logic.frame.saturating_add(1);
+        game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
         game_logic
             .update_ai(&[burton_id, target_id], LOGIC_FRAME_TIMESTEP)
             .expect("receiving AI operation succeeds");
@@ -860,7 +860,7 @@ fn plant_timed_demo_charge_command_plants_after_reach() {
         .host_objects()
         .registered_values()
         .filter(|o| {
-            o.mine_data
+            o.effects.mine_data
                 .as_ref()
                 .map(|d| {
                     d.kind == crate::game_logic::host_mines::HostMineKind::TimedDemoCharge
@@ -881,7 +881,7 @@ fn remote_charge_requires_receiving_sticky_object() {
     let mut world = GameLogic::new();
     assert!(world.place_remote_demo_charge(Team::USA, Vec3::ZERO, None, None).is_none());
     assert_eq!(world.mine_places(), 0);
-    assert!(!world.templates.contains_key("RemoteC4Charge"));
+    assert!(!world.definitions.templates.contains_key("RemoteC4Charge"));
 }
 
 #[cfg(feature = "game_client")]
@@ -918,7 +918,7 @@ fn slow_death_final_fx_precedes_final_weapon_fx_and_damage() {
     let source = world.create_object_for_player("SlowFinalSource", 0, Vec3::new(80.0, 0.0, 80.0)).unwrap();
     let victim = world.create_object_for_player("SlowFinalVictim", 0, Vec3::new(85.0, 0.0, 80.0)).unwrap();
     {
-        let shroud = world.world_services.shroud();
+        let shroud = world.services.world_services.shroud();
         let mut shroud = shroud.lock().unwrap();
         shroud.init_shroud_grid(400.0, 400.0);
         // FINAL uses doFXObj while Weapon::privateFireWeapon uses doFXPos;
@@ -930,9 +930,9 @@ fn slow_death_final_fx_precedes_final_weapon_fx_and_damage() {
     }
     world.apply_owned_kill(source, crate::game_logic::combat::DamageType::Unresistable,
         crate::game_logic::host_usa_pilot::HostDeathType::Normal).unwrap();
-    assert_eq!(world.host_object(victim).unwrap().health.current, 100.0);
+    assert_eq!(world.host_object(victim).unwrap().active_body_ledger.health.current, 100.0);
     let mut audio = crate::game_logic::containment_audio_test_support::manager(&["SlowFinalCue", "SlowWeaponCue"]);
-    world.frame += 1;
+    world.timing.frame += 1;
     world.update_ai_with_effects(&[source], LOGIC_FRAME_TIMESTEP,
         &mut crate::game_logic::ScriptPresentationEffects {
             audio: Some(&mut audio),
@@ -953,13 +953,13 @@ fn plant_and_detonate_remote_demo_charge() {
     ensure_test_infantry_template(&mut game_logic);
     // SpecialAbilityUpdate needs both its authored timing and the matching
     // SpecialAbility power module. A bare TestTank is not Colonel Burton.
-    let mut burton = game_logic.templates["AmericaInfantryColonelBurton"].clone();
+    let mut burton = game_logic.definitions.templates["AmericaInfantryColonelBurton"].clone();
     burton.add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .add_kind_of(KindOf::Hero)
         .set_health(200.0);
-    burton.charge_plant_abilities.push(crate::game_logic::ChargePlantAbilityMetadata {
+    burton.powers.charge_plant_abilities.push(crate::game_logic::ChargePlantAbilityMetadata {
         special_power_template: "SpecialAbilityColonelBurtonRemoteCharges".into(),
         unpack_time_ms: 5_500,
         pack_time_ms: 0,
@@ -969,7 +969,7 @@ fn plant_and_detonate_remote_demo_charge() {
         flip_object_after_packing: false,
         ..Default::default()
     });
-    burton.special_power_modules.push(crate::game_logic::SpecialPowerModuleMetadata {
+    burton.powers.special_power_modules.push(crate::game_logic::SpecialPowerModuleMetadata {
         source_index: 0,
         module_tag: Some("RemoteCharges".into()),
         module_kind: crate::game_logic::SpecialPowerModuleKind::SpecialAbility,
@@ -987,7 +987,7 @@ fn plant_and_detonate_remote_demo_charge() {
         cash_bounty: None,
         reference_object: None,
 });
-    game_logic.templates.insert("AmericaInfantryColonelBurton".into(), burton);
+    game_logic.definitions.templates.insert("AmericaInfantryColonelBurton".into(), burton);
 
     let burton_id = game_logic
         .create_object("AmericaInfantryColonelBurton", Team::USA, Vec3::new(180.0, 0.0, 0.0))
@@ -1007,7 +1007,7 @@ fn plant_and_detonate_remote_demo_charge() {
 
     let enemy_hp_before = game_logic
         .host_object(enemy_id)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
 
     game_logic.queue_command(crate::command_system::GameCommand {
@@ -1024,7 +1024,7 @@ fn plant_and_detonate_remote_demo_charge() {
     assert_eq!(game_logic.hero_abilities().remote_charges_planted, 0);
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (burton, fixture_partition_burton) = game_logic
             .host_object_and_partition_mut(burton_id)
             .expect("burton should exist");
@@ -1039,12 +1039,12 @@ fn plant_and_detonate_remote_demo_charge() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        burton.target = Some(target_id);
+        burton.targeting.target = Some(target_id);
     }
     // C++ NeedToFace precedes Unpack; facing consumes a variable number of
     // ticks at the unit's turn rate — drive to the plant with bounded ticks.
     for _ in 0..1200 {
-        game_logic.frame = game_logic.frame.saturating_add(1);
+        game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
         game_logic
             .update_ai(&[burton_id, target_id, enemy_id], LOGIC_FRAME_TIMESTEP)
             .expect("receiving AI operation succeeds");
@@ -1067,7 +1067,7 @@ fn plant_and_detonate_remote_demo_charge() {
         .host_objects()
         .registered()
         .find_map(|(id, o)| {
-            o.mine_data.as_ref().and_then(|d| {
+            o.effects.mine_data.as_ref().and_then(|d| {
                 if d.kind == crate::game_logic::host_mines::HostMineKind::RemoteDemoCharge
                     && d.is_active()
                     && d.attached_to == Some(target_id)
@@ -1087,10 +1087,10 @@ fn plant_and_detonate_remote_demo_charge() {
     let mut other = GameLogic::new();
     admit_retail_remote_c4(&mut other);
     ensure_ability_opponents(&mut other, Team::USA, Team::GLA);
-    let source = &game_logic.templates["AmericaInfantryColonelBurton"];
-    let receiver = other.templates.get_mut("AmericaInfantryColonelBurton").unwrap();
-    receiver.charge_plant_abilities = source.charge_plant_abilities.clone();
-    receiver.special_power_modules = source.special_power_modules.clone();
+    let source = &game_logic.definitions.templates["AmericaInfantryColonelBurton"];
+    let receiver = other.definitions.templates.get_mut("AmericaInfantryColonelBurton").unwrap();
+    receiver.powers.charge_plant_abilities = source.powers.charge_plant_abilities.clone();
+    receiver.powers.special_power_modules = source.powers.special_power_modules.clone();
     ensure_test_structure_template(&mut other);
     ensure_test_infantry_template(&mut other);
     let other_burton = other.create_object("AmericaInfantryColonelBurton", Team::USA, Vec3::new(180.0, 0.0, 0.0)).unwrap();
@@ -1110,14 +1110,14 @@ fn plant_and_detonate_remote_demo_charge() {
     });
     other.process_commands();
     {
-        let frame = other.frame;
+        let frame = other.timing.frame;
         let (unit, partition) = other.host_object_and_partition_mut(other_burton).unwrap();
         unit.set_position_with_partition_owner(Vec3::new(2.0, 0.0, 0.0), 0, &mut Default::default(), partition);
         unit.set_ai_state(AIState::SpecialAbility, frame, &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
-        unit.target = Some(other_target);
+        unit.targeting.target = Some(other_target);
     }
     for _ in 0..1200 {
-        other.frame = other.frame.saturating_add(1);
+        other.timing.frame = other.timing.frame.saturating_add(1);
         other.update_ai(&[other_burton, other_target, other_enemy], LOGIC_FRAME_TIMESTEP).expect("receiving AI operation succeeds");
         other.update_movement_for_test(&[other_burton, other_target, other_enemy], LOGIC_FRAME_TIMESTEP);
         if other.mine_places() != 0 {
@@ -1125,7 +1125,7 @@ fn plant_and_detonate_remote_demo_charge() {
         }
     }
     let other_charge = other.host_objects().registered().find_map(|(id, object)| {
-        object.mine_data.as_ref().filter(|mine| {
+        object.effects.mine_data.as_ref().filter(|mine| {
             mine.kind == crate::game_logic::host_mines::HostMineKind::RemoteDemoCharge
                 && mine.is_active()
                 && mine.producer_id == Some(other_burton)
@@ -1133,17 +1133,17 @@ fn plant_and_detonate_remote_demo_charge() {
         }).map(|_| *id)
     }).expect("second world plants its own remote charge");
     assert_eq!((other_burton, other_target, other_enemy, other_charge), (burton_id, target_id, enemy_id, charge_id));
-    let other_enemy_hp = other.host_object(other_enemy).unwrap().health.current;
+    let other_enemy_hp = other.host_object(other_enemy).unwrap().active_body_ledger.health.current;
 
     // Advance many frames — remote charge must NOT auto-detonate.
     for _ in 0..400 {
         game_logic.update_mines_and_demo_traps().unwrap();
-        game_logic.frame = game_logic.frame.saturating_add(1);
+        game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
     }
     assert!(
         game_logic
             .host_object(charge_id)
-            .and_then(|o| o.mine_data.as_ref())
+            .and_then(|o| o.effects.mine_data.as_ref())
             .map(|d| d.is_active())
             .unwrap_or(false),
         "remote charge must remain live without DetonateRemoteDemoCharges"
@@ -1175,16 +1175,16 @@ fn plant_and_detonate_remote_demo_charge() {
         "remote detonate uses manual detonation residual counter"
     );
 
-    assert_eq!(game_logic.host_object(enemy_id).unwrap().health.current, enemy_hp_before,
+    assert_eq!(game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current, enemy_hp_before,
         "the authored one-frame SlowDeath must not fire on the detonation command");
-    game_logic.frame += 1;
+    game_logic.timing.frame += 1;
     game_logic.update_ai(&[charge_id], LOGIC_FRAME_TIMESTEP).expect("charge death update");
     assert!(game_logic.host_object(enemy_id).is_none_or(|enemy| !enemy.is_alive()),
         "BurtonC4ChargeWeapon primary blast must kill the 80-health infantry");
     assert!(game_logic.host_object(target_id).is_none_or(|target| !target.is_alive()),
         "the 2000-damage primary blast must kill the 1200-health target");
-    assert!(other.host_object(other_charge).unwrap().mine_data.as_ref().unwrap().is_active());
-    assert_eq!(other.host_object(other_enemy).unwrap().health.current, other_enemy_hp);
+    assert!(other.host_object(other_charge).unwrap().effects.mine_data.as_ref().unwrap().is_active());
+    assert_eq!(other.host_object(other_enemy).unwrap().active_body_ledger.health.current, other_enemy_hp);
     assert_eq!(other.mine_manual_detonations(), 0);
     other.queue_command(crate::command_system::GameCommand {
         command_type: crate::command_system::CommandType::DetonateRemoteDemoCharges,
@@ -1196,7 +1196,7 @@ fn plant_and_detonate_remote_demo_charge() {
     });
     other.process_commands();
     assert_eq!(other.mine_manual_detonations(), 1);
-    other.frame += 1;
+    other.timing.frame += 1;
     other.update_ai(&[other_charge], LOGIC_FRAME_TIMESTEP).expect("other charge death update");
     assert!(other.host_object(other_enemy).is_none_or(|enemy| !enemy.is_alive()));
     assert!(other.host_object(other_target).is_none_or(|target| !target.is_alive()));
@@ -1228,8 +1228,8 @@ fn modded_charges(world: &GameLogic) -> Vec<(ObjectId, String)> {
     world
         .host_objects()
         .registered()
-        .filter(|(_, object)| object.template_name == "ModdedCharge")
-        .map(|(id, object)| (*id, object.template_name.clone()))
+        .filter(|(_, object)| object.identity.template_name == "ModdedCharge")
+        .map(|(id, object)| (*id, object.identity.template_name.clone()))
         .collect()
 }
 
@@ -1260,19 +1260,19 @@ fn authored_charge_uses_its_special_object_and_per_planter_limit() {
         .expect("authored SpecialObject placement succeeds");
     let charge = world.host_object(first).unwrap();
     assert_eq!(
-        charge.template_name, "ModdedCharge",
+        charge.identity.template_name, "ModdedCharge",
         "the authored SpecialObject is selected, not a stock charge name",
     );
     assert_eq!(
         charge
-            .native_lifecycle
+            .life.native_lifecycle
             .as_ref()
             .and_then(|lifecycle| lifecycle.first_lifetime_deadline()),
         Some(10 + 450),
         "ModdedCharge keeps its own authored 15000 ms lifetime",
     );
     assert_eq!(
-        charge.mine_data.as_ref().unwrap().producer_id,
+        charge.effects.mine_data.as_ref().unwrap().producer_id,
         Some(planter_a),
         "charge roster is keyed by the planter",
     );

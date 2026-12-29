@@ -21,7 +21,7 @@ mod tests {
         let mut world = GameLogic::new();
         let mut unit = ThingTemplate::new("SelectionUnit");
         unit.add_kind_of(KindOf::Selectable).add_kind_of(KindOf::Infantry).set_health(100.);
-        world.templates.insert(unit.name.clone(), unit);
+        world.definitions.templates.insert(unit.name.clone(), unit);
         let ids: Vec<_> = (0..64)
             .map(|i| world.create_object("SelectionUnit", Team::USA, Vec3::X * i as f32).unwrap())
             .collect();
@@ -66,20 +66,20 @@ mod tests {
             map.height = 128;
             map.heightmap = vec![0; 128 * 128];
             map.boundaries = vec![glam::IVec2::new(128, 128)];
-            world.world_services.terrain().write().unwrap().load_map_data(map);
+            world.services.world_services.terrain().write().unwrap().load_map_data(map);
             world.get_players_mut().insert(0, Player::new(0, Team::USA, "local", true));
             world.get_players_mut().insert(1, Player::new(1, Team::USA, "other", false));
             assert!(world.select_local_player(Some(0)));
             let mut center = ThingTemplate::new("TestCameraCenter");
             center.add_kind_of(KindOf::CommandCenter).add_kind_of(KindOf::Structure).set_health(1000.0);
-            world.templates.insert("TestCameraCenter".into(), center);
+            world.definitions.templates.insert("TestCameraCenter".into(), center);
             let own = world.create_object_for_player("TestCameraCenter", 0, position).unwrap();
             let foreign = world.create_object_for_player("TestCameraCenter", 1, Vec3::new(200., 0., 200.)).unwrap();
             assert_ne!(own, foreign);
             world.get_player_mut(0).unwrap().selected_objects = vec![foreign];
-            world.session_view.target = Vec3::new(640., 0., 640.);
-            world.session_view.camera.native_camera.initialize_map(0., 300., 37.5, 0.);
-            world.session_view.camera.native_camera.set_height(200., 100., 300.);
+            world.view.session_view.target = Vec3::new(640., 0., 640.);
+            world.view.session_view.camera.native_camera.initialize_map(0., 300., 37.5, 0.);
+            world.view.session_view.camera.native_camera.set_height(200., 100., 300.);
             world.commit_native_camera_with_effects(&mut Default::default()).unwrap();
             world
         }
@@ -87,17 +87,17 @@ mod tests {
         let mut owner = world(Vec3::new(850., 0., 850.));
         let peer = world(Vec3::new(350., 0., 350.));
         assert_eq!(owner.get_player(0).unwrap().selected_objects, peer.get_player(0).unwrap().selected_objects);
-        let peer_target = peer.session_view.target;
-        let peer_view = peer.session_view.camera.view_matrix;
-        let old_view = owner.session_view.camera.view_matrix;
+        let peer_target = peer.view.session_view.target;
+        let peer_view = peer.view.session_view.camera.view_matrix;
+        let old_view = owner.view.session_view.camera.view_matrix;
         assert!(execute_named_view_command_center(&mut owner, &mut Default::default()));
-        assert!((owner.session_view.target.x - 850.).abs() < 0.1);
-        assert!((owner.session_view.target.z - 850.).abs() < 0.1);
-        assert_ne!(owner.session_view.camera.view_matrix, old_view);
-        assert_eq!(peer.session_view.target, peer_target);
-        assert_eq!(peer.session_view.camera.view_matrix, peer_view);
+        assert!((owner.view.session_view.target.x - 850.).abs() < 0.1);
+        assert!((owner.view.session_view.target.z - 850.).abs() < 0.1);
+        assert_ne!(owner.view.session_view.camera.view_matrix, old_view);
+        assert_eq!(peer.view.session_view.target, peer_target);
+        assert_eq!(peer.view.session_view.camera.view_matrix, peer_view);
         let foreign = owner.get_player(0).unwrap().selected_objects[0];
-        owner.session_view.target = Vec3::new(640., 0., 640.);
+        owner.view.session_view.target = Vec3::new(640., 0., 640.);
         let command = crate::command_system::GameCommand {
             command_type: crate::command_system::command_type_from_button_name("Command_ViewCommandCenter").unwrap(),
             player_id: 0,
@@ -110,15 +110,15 @@ mod tests {
             crate::command_executor::CommandExecutor::new(&mut owner, 0).execute_command(command),
             Ok(crate::command_system::CommandResult::Success)
         ));
-        assert!((owner.session_view.target.x - 850.).abs() < 0.1);
-        assert_eq!(peer.session_view.target, peer_target);
+        assert!((owner.view.session_view.target.x - 850.).abs() < 0.1);
+        assert_eq!(peer.view.session_view.target, peer_target);
 
         let mut no_owned = world(Vec3::new(850., 0., 850.));
         no_owned.get_players_mut().insert(2, Player::new(2, Team::USA, "empty", true));
         assert!(no_owned.select_local_player(Some(2)));
-        let before = no_owned.session_view.target;
+        let before = no_owned.view.session_view.target;
         assert!(!execute_named_view_command_center(&mut no_owned, &mut Default::default()));
-        assert_eq!(no_owned.session_view.target, before);
+        assert_eq!(no_owned.view.session_view.target, before);
     }
 
     #[test]

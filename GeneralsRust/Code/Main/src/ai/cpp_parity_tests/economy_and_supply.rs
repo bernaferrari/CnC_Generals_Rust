@@ -21,14 +21,14 @@ fn collector_returns_to_assigned_supply_center_over_nearer_center() {
         .add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::SupplyCenter);
     logic
-        .templates
+        .definitions.templates
         .insert("TestSupplyCenter".into(), supply_center);
 
     let mut collector = crate::game_logic::ThingTemplate::new("TestCollector");
     collector
         .add_kind_of(crate::game_logic::KindOf::Vehicle)
         .add_kind_of(crate::game_logic::KindOf::Harvester);
-    logic.templates.insert("TestCollector".into(), collector);
+    logic.definitions.templates.insert("TestCollector".into(), collector);
 
     let assigned_center = logic
         .create_object("TestSupplyCenter", Team::USA, Vec3::ZERO)
@@ -43,10 +43,10 @@ fn collector_returns_to_assigned_supply_center_over_nearer_center() {
         .host_object(assigned_center)
         .expect("assigned center live")
         .get_position();
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let collector = logic.host_object_mut(collector_id).expect("collector live");
-        collector.supply.preferred_dock_id = Some(assigned_center);
+        collector.work.supply.preferred_dock_id = Some(assigned_center);
         collector.set_carried_supply_boxes(1);
         collector.set_ai_state(
             crate::game_logic::AIState::ReturningResources,
@@ -105,7 +105,7 @@ fn active_loose_collector_rejoins_one_supply_center_before_paid_replacement() {
         .create_object("AmericaSupplyCenter", Team::USA, Vec3::new(100.0, 0.0, 0.0))
         .expect("replacement center");
     for _ in 0..32 {
-        logic.frame += 1;
+        logic.timing.frame += 1;
         logic.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
     }
     // Remove its authored starter so this test isolates the survivor from
@@ -115,9 +115,9 @@ fn active_loose_collector_rejoins_one_supply_center_before_paid_replacement() {
         .host_objects()
         .registered()
         .filter_map(|(&id, object)| {
-            (object.producer_id == Some(replacement_center)
+            (object.work.producer_id == Some(replacement_center)
                 && object
-                    .template_name
+                    .identity.template_name
                     .eq_ignore_ascii_case("AmericaVehicleChinook"))
             .then_some(id)
         })
@@ -130,9 +130,9 @@ fn active_loose_collector_rejoins_one_supply_center_before_paid_replacement() {
     assert!(
         logic
             .host_object(replacement_center)
-            .is_some_and(|center| center.spawn_behavior.schedule.initial_times_inited
-                && !center.spawn_behavior.schedule.active
-                && center.spawn_behavior.schedule.oneshot_remaining == 0)
+            .is_some_and(|center| center.life.spawn_behavior.schedule.initial_times_inited
+                && !center.life.spawn_behavior.schedule.active
+                && center.life.spawn_behavior.schedule.oneshot_remaining == 0)
     );
 
     let source_id = logic
@@ -154,12 +154,12 @@ fn active_loose_collector_rejoins_one_supply_center_before_paid_replacement() {
             Vec3::new(140.0, 0.0, 0.0),
         )
         .expect("surviving collector");
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (collector, attack_events) = logic
             .host_object_and_attack_events_mut(loose_collector)
             .expect("surviving collector live");
-        collector.supply.preferred_dock_id = Some(missing_former_dock);
+        collector.work.supply.preferred_dock_id = Some(missing_former_dock);
         collector.set_order_target(
             Some(source_id),
             attack_events,
@@ -179,9 +179,9 @@ fn active_loose_collector_rejoins_one_supply_center_before_paid_replacement() {
     let collector = logic
         .host_object(loose_collector)
         .expect("reassigned collector live");
-    assert_eq!(collector.supply.preferred_dock_id, Some(replacement_center));
+    assert_eq!(collector.work.supply.preferred_dock_id, Some(replacement_center));
     assert_eq!(collector.ai_state(), crate::game_logic::AIState::Gathering);
-    assert_eq!(collector.target, Some(source_id));
+    assert_eq!(collector.targeting.target, Some(source_id));
     assert!(
         ai.team_queue.is_empty(),
         "C++ returns after one active-collector reassignment before creating a paid work order"
@@ -189,7 +189,7 @@ fn active_loose_collector_rejoins_one_supply_center_before_paid_replacement() {
     assert_eq!(
         logic
             .host_object(replacement_center)
-            .and_then(|center| center.building_data.as_ref())
+            .and_then(|center| center.work.building_data.as_ref())
             .map(|building| building.production_queue.len()),
         Some(0),
         "the factory does not receive a paid replacement in the reassignment pass"
@@ -215,11 +215,11 @@ fn economic_update_does_not_invent_random_supply_or_power_pads() {
     ai.add_building("AmericaBarracks", Vec3::ZERO, 1);
     let before = ai.building_queue.len();
     ai.next_building_time = 0.0;
-    logic.ai_manager.ai_players.insert(1, ai);
-    logic.frame = 1;
+    logic.behavior.ai_manager.ai_players.insert(1, ai);
+    logic.timing.frame = 1;
     let data = AiDataView::from_world(&logic);
     logic.update_owned_ai_economy(1, 0.0, &data).unwrap();
-    let ai = &logic.ai_manager.ai_players[&1];
+    let ai = &logic.behavior.ai_manager.ai_players[&1];
     assert_eq!(
         ai.building_queue.len(),
         before,
@@ -238,8 +238,8 @@ fn insert_warehouse_template(logic: &mut crate::game_logic::GameLogic, name: &st
     let mut pile = crate::game_logic::ThingTemplate::new(name);
     pile.add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::SupplySource);
-    pile.dock_kind = crate::game_logic::DockKind::SupplyWarehouse;
-    logic.templates.insert(name.into(), pile);
+    pile.docking.dock_kind = crate::game_logic::DockKind::SupplyWarehouse;
+    logic.definitions.templates.insert(name.into(), pile);
 }
 
 #[test]
@@ -251,7 +251,7 @@ fn find_supply_center_without_acquired_enemy_does_not_use_human_as_enemy() {
     insert_warehouse_template(&mut logic, "SupplyWarehouse");
     let mut building = crate::game_logic::ThingTemplate::new("HumanBuilding");
     building.add_kind_of(crate::game_logic::KindOf::Structure);
-    logic.templates.insert("HumanBuilding".into(), building);
+    logic.definitions.templates.insert("HumanBuilding".into(), building);
     logic.create_object_for_player("HumanBuilding", 2, Vec3::new(100.0, 0.0, 0.0)).unwrap();
     let warehouse = logic
         .create_object("SupplyWarehouse", Team::Neutral, Vec3::new(90.0, 0.0, 0.0))
@@ -265,7 +265,7 @@ fn find_supply_center_without_acquired_enemy_does_not_use_human_as_enemy() {
 #[test]
 fn find_supply_center_uses_origin_for_enemy_without_structures() {
     let mut logic = crate::game_logic::GameLogic::new();
-    logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    logic.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     logic.add_player(crate::game_logic::Player::new(1, Team::USA, "AI", false));
     logic.add_player(crate::game_logic::Player::new(2, Team::China, "Enemy", true));
     insert_warehouse_template(&mut logic, "SupplyWarehouse");
@@ -283,7 +283,7 @@ fn find_supply_center_uses_origin_for_enemy_without_structures() {
 #[test]
 fn find_supply_center_uses_warehouse_dock_and_cash_gen_and_sixty_forty() {
     let mut logic = crate::game_logic::GameLogic::new();
-    logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    logic.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     logic.add_player(crate::game_logic::Player::new(
         1,
         Team::USA,
@@ -300,7 +300,7 @@ fn find_supply_center_uses_warehouse_dock_and_cash_gen_and_sixty_forty() {
     let mut sc = crate::game_logic::ThingTemplate::new("AmericaSupplyCenter");
     sc.add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::SupplyCenter);
-    logic.templates.insert("AmericaSupplyCenter".into(), sc);
+    logic.definitions.templates.insert("AmericaSupplyCenter".into(), sc);
 
     let bare = {
         let mut t = crate::game_logic::ThingTemplate::new("BarePile");
@@ -308,12 +308,12 @@ fn find_supply_center_uses_warehouse_dock_and_cash_gen_and_sixty_forty() {
             .add_kind_of(crate::game_logic::KindOf::Harvestable);
         t
     };
-    logic.templates.insert("BarePile".into(), bare);
+    logic.definitions.templates.insert("BarePile".into(), bare);
     let bare_id = logic
         .create_object("BarePile", Team::Neutral, Vec3::new(10.0, 0.0, 0.0))
         .expect("bare");
     if let Some(obj) = logic.host_object_mut(bare_id) {
-        obj.stored_resources.supplies = 9_000;
+        obj.work.stored_resources.supplies = 9_000;
     }
 
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
@@ -362,7 +362,7 @@ fn find_supply_center_uses_warehouse_dock_and_cash_gen_and_sixty_forty() {
         t
     };
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaCommandCenter".into(), enemy_cc);
     let _ = logic
         .create_object("ChinaCommandCenter", Team::China, Vec3::ZERO)

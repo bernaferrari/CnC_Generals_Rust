@@ -31,7 +31,7 @@ fn world() -> GameLogic {
             .add_kind_of(kind)
             .add_kind_of(KindOf::Selectable)
             .add_kind_of(KindOf::Attackable);
-        template.build_time = 30.0;
+        template.construction.build_time = 30.0;
         if name == UNIT {
             template.set_primary_weapon(weapon());
         } else {
@@ -42,7 +42,7 @@ fn world() -> GameLogic {
                 .add_kind_of(KindOf::Dozer)
                 .add_kind_of(KindOf::Vehicle);
         }
-        logic.templates.insert(name.into(), template);
+        logic.definitions.templates.insert(name.into(), template);
     }
     logic
 }
@@ -102,9 +102,9 @@ fn paused_for(logic: &GameLogic, id: ObjectId) -> bool {
 
 fn combat(logic: &GameLogic, id: ObjectId) -> Value {
     let o = logic.host_object(id).unwrap();
-    json!({"target":o.target.map(|id| id.0),"location":o.target_location.map(|p| p.to_array()),
-        "force":o.force_attack,"ai":format!("{:?}",o.ai_state()),
-        "movement":format!("{:?}",o.movement),"queue":o.building_data.as_ref().map(|b| &b.production_queue)})
+    json!({"target":o.targeting.target.map(|id| id.0),"location":o.targeting.target_location.map(|p| p.to_array()),
+        "force":o.targeting.force_attack,"ai":format!("{:?}",o.ai_state()),
+        "movement":format!("{:?}",o.movement),"queue":o.work.building_data.as_ref().map(|b| &b.production_queue)})
 }
 
 #[test]
@@ -117,15 +117,15 @@ fn human_orders_survive_same_faction_unregistered_active_and_paused_ai() {
         let attacker = create(&mut logic, UNIT, 0, 0.0);
         let target = create(&mut logic, TARGET, 3, 10.0);
         attack(&mut logic, 0, attacker, target);
-        assert_eq!(logic.host_object(attacker).unwrap().target, Some(target));
+        assert_eq!(logic.host_object(attacker).unwrap().targeting.target, Some(target));
         for _ in 0..2 {
             logic.update();
         }
         let a = logic.host_object(attacker).unwrap();
-        assert_eq!(a.target, Some(target), "foreign AI state={state:?}");
+        assert_eq!(a.targeting.target, Some(target), "foreign AI state={state:?}");
         assert_eq!(a.ai_state(), AIState::Attacking);
         assert_eq!(a.weapon_discharge_marker().sequence, 1);
-        assert_eq!(logic.host_object(target).unwrap().health.current, 975.0);
+        assert_eq!(logic.host_object(target).unwrap().active_body_ledger.health.current, 975.0);
     }
 }
 
@@ -140,19 +140,19 @@ fn exact_nonlocal_owner_preserves_active_inactive_and_missing_registration_polic
         let attacker = create(&mut logic, UNIT, 1, 0.0);
         let target = create(&mut logic, TARGET, 3, 10.0);
         attack(&mut logic, 1, attacker, target);
-        assert_eq!(logic.host_object(attacker).unwrap().target, Some(target));
+        assert_eq!(logic.host_object(attacker).unwrap().targeting.target, Some(target));
         for _ in 0..2 {
             logic.update();
         }
         let a = logic.host_object(attacker).unwrap();
         let active = state == Some(true);
-        assert_eq!(a.target, active.then_some(target), "own AI state={state:?}");
+        assert_eq!(a.targeting.target, active.then_some(target), "own AI state={state:?}");
         assert_eq!(
             a.weapon_discharge_marker().sequence,
             u32::from(active) as u64
         );
         assert_eq!(
-            logic.host_object(target).unwrap().health.current,
+            logic.host_object(target).unwrap().active_body_ledger.health.current,
             if active { 975.0 } else { 1000.0 }
         );
     }
@@ -170,8 +170,8 @@ fn two_same_faction_ai_players_pause_independently_in_both_orders() {
         attack(&mut logic, paused, first, target);
         attack(&mut logic, active, second, target);
         logic.pause_skirmish_ai_and_clear_combat(paused);
-        assert_eq!(logic.host_object(first).unwrap().target, None);
-        assert_eq!(logic.host_object(second).unwrap().target, Some(target));
+        assert_eq!(logic.host_object(first).unwrap().targeting.target, None);
+        assert_eq!(logic.host_object(second).unwrap().targeting.target, Some(target));
         for _ in 0..2 {
             logic.update();
         }
@@ -191,9 +191,9 @@ fn two_same_faction_ai_players_pause_independently_in_both_orders() {
                 .sequence,
             0
         );
-        assert_eq!(logic.host_object(target).unwrap().health.current, 975.0);
+        assert_eq!(logic.host_object(target).unwrap().active_body_ledger.health.current, 975.0);
         logic.pause_skirmish_ai_and_clear_combat(active);
-        assert_eq!(logic.host_object(second).unwrap().target, None);
+        assert_eq!(logic.host_object(second).unwrap().targeting.target, None);
     }
 }
 
@@ -280,8 +280,8 @@ fn attack_mood_uses_each_worlds_exact_controller_type() {
 fn seed_combat(logic: &mut GameLogic, id: ObjectId, target: ObjectId, worker: bool) {
     {
         let o = logic.host_object_mut(id).unwrap();
-        o.target = Some(target);
-        o.target_location = Some(Vec3::new(20.0, 0.0, 0.0));
+        o.targeting.target = Some(target);
+        o.targeting.target_location = Some(Vec3::new(20.0, 0.0, 0.0));
         o.set_status_force_attack(true);
     }
     if worker {
@@ -328,7 +328,7 @@ fn immediate_pause_only_clears_living_exact_owner_and_refunds_once() {
     let dead = create(&mut logic, PRODUCER, 1, 0.0);
     assert!(logic.enqueue_production(dead, UNIT.into()));
     seed_combat(&mut logic, dead, target, false);
-    logic.host_object_mut(dead).unwrap().health.current = 0.0;
+    logic.host_object_mut(dead).unwrap().active_body_ledger.health.current = 0.0;
     foreign.push(dead); // The living-object filter must preserve the dead queue.
     for owner in [None, Some(99)] {
         let id = create(&mut logic, UNIT, 1, 0.0);
@@ -353,11 +353,11 @@ fn immediate_pause_only_clears_living_exact_owner_and_refunds_once() {
     assert!(logic.is_host_ai_active(2));
     for id in owned {
         let o = logic.host_object(id).unwrap();
-        assert_eq!(o.target, None);
-        assert_eq!(o.target_location, None);
-        assert!(!o.force_attack);
+        assert_eq!(o.targeting.target, None);
+        assert_eq!(o.targeting.target_location, None);
+        assert!(!o.targeting.force_attack);
         assert_eq!(o.ai_state(), AIState::Idle);
-        if let Some(b) = &o.building_data {
+        if let Some(b) = &o.work.building_data {
             assert!(b.production_queue.is_empty());
         }
         if o.is_kind_of(KindOf::Worker) {
@@ -406,10 +406,10 @@ fn clear_refunds_exact_controller_even_if_dead_or_faction_label_differs() {
         let peer_balance = logic.get_player(2).unwrap().resources.supplies;
         logic.pause_skirmish_ai_and_clear_combat(1);
         let o = logic.host_object(producer).unwrap();
-        assert_eq!(o.target, None);
+        assert_eq!(o.targeting.target, None);
         assert_eq!(o.ai_state(), AIState::Idle);
         assert!(
-            o.building_data
+            o.work.building_data
                 .as_ref()
                 .unwrap()
                 .production_queue
@@ -466,7 +466,7 @@ fn specialty(name: &str, paused_owner: Option<u32>) -> (u64, f32) {
         }
         "AmericaVehicleSentryDrone" => {
             template.add_kind_of(KindOf::Vehicle);
-            template.deploy_style_metadata = Some(DeployStyleMetadata {
+            template.ai.deploy_style_metadata = Some(DeployStyleMetadata {
                 turrets_function_only_when_deployed: true,
                 ..DeployStyleMetadata::default()
             });
@@ -475,7 +475,7 @@ fn specialty(name: &str, paused_owner: Option<u32>) -> (u64, f32) {
             template.add_kind_of(KindOf::Vehicle);
         }
     }
-    logic.templates.insert(name.into(), template);
+    logic.definitions.templates.insert(name.into(), template);
     let attacker = create(&mut logic, name, 1, 0.0);
     let target = create(&mut logic, TARGET, 3, 150.0);
     if name == "PauseStrategy" {
@@ -490,8 +490,8 @@ fn specialty(name: &str, paused_owner: Option<u32>) -> (u64, f32) {
         // Bombardment is active. Seed that matching active-plan combat state;
         // the fixture exercises admission, not the independent door animation.
         let center = logic.host_object_mut(attacker).unwrap();
-        center.weapon = Some(weapon());
-        center.turret_ai.turret_enabled = true;
+        center.armament.weapon = Some(weapon());
+        center.turrets.turret_ai.turret_enabled = true;
     }
     if let Some(owner) = paused_owner {
         logic.set_ai_active(owner, false);
@@ -505,7 +505,7 @@ fn specialty(name: &str, paused_owner: Option<u32>) -> (u64, f32) {
             .unwrap()
             .weapon_discharge_marker()
             .sequence,
-        logic.host_object(target).unwrap().health.current,
+        logic.host_object(target).unwrap().active_body_ledger.health.current,
     )
 }
 
@@ -584,7 +584,7 @@ fn slaved_drone_attack_obeys_its_controllers_pause() {
         let drone = logic
             .attach_slave_drone(master, SlaveDroneKind::Hellfire)
             .expect("authored slave attaches to its master");
-        logic.host_object_mut(drone).unwrap().weapon = Some(weapon());
+        logic.host_object_mut(drone).unwrap().armament.weapon = Some(weapon());
         let target = create(&mut logic, TARGET, 3, 20.0);
         // Supply an explicit attack to exercise the common combat path. The
         // slaved update follows its master; it does not directly fire a gun.
@@ -601,7 +601,7 @@ fn slaved_drone_attack_obeys_its_controllers_pause() {
                 .unwrap()
                 .weapon_discharge_marker()
                 .sequence,
-            logic.host_object(target).unwrap().health.current,
+            logic.host_object(target).unwrap().active_body_ledger.health.current,
         )
     }
 
@@ -652,7 +652,7 @@ fn mood_drone_world() -> (GameLogic, ObjectId, ObjectId) {
     let drone = logic
         .attach_slave_drone(master, SlaveDroneKind::Hellfire)
         .expect("authored slave attaches to its master");
-    logic.host_object_mut(drone).unwrap().weapon = Some(weapon());
+    logic.host_object_mut(drone).unwrap().armament.weapon = Some(weapon());
     let target = logic
         .create_object_for_player(TARGET, 3, Vec3::new(100.0, 0.0, 80.0))
         .unwrap();
@@ -673,12 +673,12 @@ fn slaved_drone_idle_acquisition_obeys_its_controllers_pause() {
         let mut saw_target = false;
         for _ in 0..90 {
             logic.update();
-            saw_target |= logic.host_object(drone).unwrap().target.is_some();
+            saw_target |= logic.host_object(drone).unwrap().targeting.target.is_some();
         }
         let object = logic.host_object(drone).unwrap();
         (
             object.weapon_discharge_marker().sequence,
-            logic.host_object(target).unwrap().health.current,
+            logic.host_object(target).unwrap().active_body_ledger.health.current,
             saw_target,
         )
     }
@@ -708,7 +708,7 @@ fn passive_target_selection_uses_the_receiving_controlling_player() {
     for (world, drone) in [(&mut ai_world, ai_drone), (&mut human_world, human_drone)] {
         let object = world.host_object_mut(drone).unwrap();
         object.orders.ai_attitude = -1;
-        object.damage.last_damage_source = None;
+        object.condition.damage.last_damage_source = None;
     }
     human_world.get_player_mut(1).unwrap().is_human = true;
     assert_eq!(ai_world.get_next_mood_target(ai_drone, false, true), None);

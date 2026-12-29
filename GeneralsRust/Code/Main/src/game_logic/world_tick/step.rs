@@ -37,7 +37,7 @@ impl std::ops::DerefMut for HostLogicStep<'_> {
 }
 impl Drop for HostLogicStep<'_> {
     fn drop(&mut self) {
-        self.logic.host_logic_step_active = false;
+        self.logic.work.host_logic_step_active = false;
     }
 }
 
@@ -98,11 +98,11 @@ impl FixedStepWorld for GameLogic {
     type Error = generals_sim::GameLogicError;
 
     fn simulation_time(&mut self) -> (&mut SimulationClock, &mut u32) {
-        (&mut self.simulation_clock, &mut self.frame)
+        (&mut self.timing.simulation_clock, &mut self.timing.frame)
     }
 
     fn frame_advanced(&mut self, frame: u32) {
-        if self.motion_rules.enhanced() {
+        if self.rules.motion_rules.enhanced() {
             self.expire_combat_effects(frame);
             self.trace_motors();
             let sky = self.sky_at(frame);
@@ -112,8 +112,8 @@ impl FixedStepWorld for GameLogic {
             self.exchange_atmosphere(frame, rain, scene);
             self.pathfinding_system
                 .grid
-                .refresh_landscape(&mut self.environment.landscape.ground);
-            if let Some(surface) = &mut self.environment.ground_surface {
+                .refresh_landscape(&mut self.battle.environment.landscape.ground);
+            if let Some(surface) = &mut self.battle.environment.ground_surface {
                 surface.moisture.advance_tick(rain);
             }
         }
@@ -128,15 +128,15 @@ impl FixedStepWorld for GameLogic {
 
 impl GameLogic {
     pub(crate) fn snapshot_session_clock(&self) -> SimulationClockSnapshot {
-        self.simulation_clock.snapshot()
+        self.timing.simulation_clock.snapshot()
     }
 
     pub(crate) fn restore_session_clock(&mut self, time: f32, accumulated: f32) {
-        self.simulation_clock = SimulationClock::from_snapshot(time, accumulated);
+        self.timing.simulation_clock = SimulationClock::from_snapshot(time, accumulated);
     }
 
     pub(crate) fn reset_recurring_updates(&mut self) {
-        self.recurring_updates = generals_sim::recurring::RecurringUpdates::new();
+        self.work.recurring_updates = generals_sim::recurring::RecurringUpdates::new();
     }
 
     /// Main update loop with delta time
@@ -229,7 +229,7 @@ impl GameLogic {
         let pending = self.step_simulation_with_callbacks(
             FixedStepBatch::new(delta_time, budget.map(|budget| budget.max(1))),
             |logic, fixed_dt| {
-                before_step(logic.frame);
+                before_step(logic.timing.frame);
                 logic.update_simulation_with_script_effects(fixed_dt, ui.reborrow())
             },
             after_step,
@@ -310,25 +310,25 @@ impl GameLogic {
 
     /// Admit a seed at this match/replay setup boundary, without broadcasting.
     pub(crate) fn set_logic_random_seed(&mut self, seed: u32) {
-        self.logic_base_seed = seed;
-        self.logic_random.seed_random(seed);
+        self.timing.logic_base_seed = seed;
+        self.timing.logic_random.seed_random(seed);
     }
 
     /// Recorder.cpp initializes the receiving streams when playback is admitted,
     /// not when the subsequently queued NewGame message is dispatched.
     pub(crate) fn admit_replay_random_seed(&mut self) -> Option<u32> {
         let seed = self
-            .replay_pending
+            .timing.replay_pending
             .take_recorder_effects_owned()
             .admitted_seed?;
         use generals_sim::world_rules::MotionRules;
-        let info = self.replay_pending.recorder_owned().get_game_info();
-        self.motion_rules = if info.enhanced_rules() { MotionRules::Enhanced } else { MotionRules::Classic };
-        self.pathfinding_system.grid.courtesy = self.motion_rules.enhanced();
+        let info = self.timing.replay_pending.recorder_owned().get_game_info();
+        self.rules.motion_rules = if info.enhanced_rules() { MotionRules::Enhanced } else { MotionRules::Classic };
+        self.pathfinding_system.grid.courtesy = self.rules.motion_rules.enhanced();
         #[cfg(feature = "game_client")]
         {
-            self.session_view.audio_random.seed_random(seed);
-            self.session_view.client_random.seed_random(seed);
+            self.view.session_view.audio_random.seed_random(seed);
+            self.view.session_view.client_random.seed_random(seed);
         }
         self.set_logic_random_seed(seed);
         Some(seed)
@@ -363,23 +363,23 @@ impl GameLogic {
         if let Some(error) = self.team_creation_error() {
             return Err(error);
         }
-        if self.is_paused && !batch.is_resuming() {
+        if self.timing.is_paused && !batch.is_resuming() {
             return Ok(None);
         }
 
         // Keep the receiving RNG installed through world and completed-frame
         // callbacks. Nested world steps restore the preceding scoped owner.
-        let logic_rng = self.logic_random.clone();
+        let logic_rng = self.timing.logic_random.clone();
         let result = game_engine::common::random_value::with_session_random(&logic_rng, || {
             batch.run(self, run_step, after_step)
         })?;
         match result {
             FixedStepBatchOutcome::Complete(diagnostics) => {
-                self.last_fixed_step_diagnostics = diagnostics;
+                self.work.last_fixed_step_diagnostics = diagnostics;
                 Ok(None)
             }
             FixedStepBatchOutcome::Suspended(phase, step) => Ok(Some(NativeTickContinuation {
-                receiving_services: std::sync::Arc::downgrade(&self.world_services),
+                receiving_services: std::sync::Arc::downgrade(&self.services.world_services),
                 phase,
                 step,
                 lifecycle: CommandLifecycle::default(),
@@ -416,7 +416,7 @@ impl GameLogic {
             return SimulationStepOutcome::Failed(error);
         }
         assert!(
-            !self.host_logic_step_active,
+            !self.work.host_logic_step_active,
             "nested update on the same GameLogic"
         );
         // Explicit owned services for this step. with_world_services remains only
@@ -427,10 +427,10 @@ impl GameLogic {
             // Presentation spawn/destruction events are logic-frame scoped.
             // Keep active particle systems themselves, but never replay old
             // spawn events forever on later presentation frames.
-            this.combat_particles.clear_frame_events();
+            this.weapons.combat_particles.clear_frame_events();
             // A resumed command continues the current step without re-entering here.
             #[cfg(feature = "game_client")]
-            this.frame_scratch.surface_impacts.clear();
+            this.work.frame_scratch.surface_impacts.clear();
             // The driving world already owns its live Object values.
             // A comparison session never supplies begin-step state.
             this.with_host_logic_step(|logic| {
@@ -447,10 +447,10 @@ impl GameLogic {
         &mut self,
         run: impl FnOnce(&mut Self) -> R,
     ) -> Option<R> {
-        if self.host_logic_step_active {
+        if self.work.host_logic_step_active {
             return None;
         }
-        self.host_logic_step_active = true;
+        self.work.host_logic_step_active = true;
         let mut owner = HostLogicStep { logic: self };
         Some(run(&mut owner))
     }
@@ -464,12 +464,12 @@ impl GameLogic {
         debug_assert!(
             std::sync::Arc::ptr_eq(
                 &gamelogic::system::engine_stores::active_services(),
-                &self.world_services
+                &self.services.world_services
             ),
             "logic step must publish its own world_services (explicit owner)"
         );
         let frame = LogicFrame {
-            number: self.frame,
+            number: self.timing.frame,
             step_seconds: dt,
         };
         frame.run(
@@ -497,10 +497,10 @@ mod failed_step_owner_tests {
             "failed_step_retains_frame_time_and_never_delivers_completed_callback",
             || {
                 let mut world = GameLogic::new();
-                world.frame = 19;
+                world.timing.frame = 19;
                 world.restore_session_clock(
                     19.0 * LOGIC_FRAME_TIMESTEP,
-                    world.simulation_clock.carried_seconds(),
+                    world.timing.simulation_clock.carried_seconds(),
                 );
                 let old_time = world.get_total_play_time();
                 let mut after_calls = 0;
@@ -516,7 +516,7 @@ mod failed_step_owner_tests {
                 assert!(
                     matches!(result, Err(generals_sim::GameLogicError::Configuration(message)) if message == "birth rejected")
                 );
-                assert_eq!(world.frame, 19);
+                assert_eq!(world.timing.frame, 19);
                 assert_eq!(world.get_total_play_time(), old_time);
                 assert_eq!(after_calls, 0);
             },

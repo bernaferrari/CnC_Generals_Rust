@@ -116,7 +116,7 @@ fn enemy_science_world(cost: i32) -> (GameLogic, ScienceType) {
     use game_engine::common::game_common::Relationship;
 
     let (mut world, science) = world_with_science(cost);
-    world.match_rules.game_mode = GameMode::Skirmish;
+    world.rules.match_rules.game_mode = GameMode::Skirmish;
     let owner = world.get_player_mut(0).unwrap();
     owner.is_human = false;
     owner.map_side.is_skirmish_ai = true;
@@ -125,18 +125,18 @@ fn enemy_science_world(cost: i32) -> (GameLogic, ScienceType) {
     enemy.science_purchase_points = 3;
     world.add_player(enemy);
     world
-        .ai_manager
+        .behavior.ai_manager
         .add_ai_player(0, Team::USA, crate::ai::AIDifficulty::Medium);
     world
-        .ai_manager
+        .behavior.ai_manager
         .add_ai_player(1, Team::GLA, crate::ai::AIDifficulty::Medium);
 
     world
         .create_object_for_player("EnemyScienceStructure", 1, Vec3::new(100.0, 0.0, 100.0))
         .unwrap();
-    world.frame = 149;
+    world.timing.frame = 149;
     world
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&0)
         .unwrap()
@@ -159,7 +159,7 @@ fn install_scripts(world: &mut GameLogic, scripts: ScriptList) {
         engine
     });
     world.install_owned_script_engine(engine);
-    world.scripts_loaded = true;
+    world.scenario.scripts_loaded = true;
 }
 
 fn engine_flag(world: &GameLogic, name: &str) -> bool {
@@ -204,11 +204,11 @@ fn one_acquisition_edge_triggers_only_one_of_two_one_shot_observers() {
             install_scripts(&mut world, scripts);
 
             world.evaluate_and_execute_scripts(0.0);
-            assert!(world.players[&0].has_unlocked_science(SCIENCE));
+            assert!(world.roster.players[&0].has_unlocked_science(SCIENCE));
             assert!(engine_flag(&world, OBSERVER_A));
             assert!(!engine_flag(&world, OBSERVER_B));
 
-            world.frame += 1;
+            world.timing.frame += 1;
             world.evaluate_and_execute_scripts(0.0);
             assert!(!engine_flag(&world, OBSERVER_B));
         },
@@ -248,17 +248,17 @@ fn script_purchase_uses_receiving_cost_and_delivers_one_edge() {
 
             peer.evaluate_and_execute_scripts(0.0);
             world.evaluate_and_execute_scripts(0.0);
-            assert!(world.players[&0].has_unlocked_science(SCIENCE));
-            assert_eq!(world.players[&0].science_purchase_points, 1);
+            assert!(world.roster.players[&0].has_unlocked_science(SCIENCE));
+            assert_eq!(world.roster.players[&0].science_purchase_points, 1);
             assert!(engine_flag(&world, OBSERVER_A));
             assert!(!engine_flag(&world, OBSERVER_B));
-            assert!(!peer.players[&0].has_unlocked_science(SCIENCE));
-            assert_eq!(peer.players[&0].science_purchase_points, 3);
+            assert!(!peer.roster.players[&0].has_unlocked_science(SCIENCE));
+            assert_eq!(peer.roster.players[&0].science_purchase_points, 3);
             assert!(!engine_flag(&peer, OBSERVER_A));
 
-            world.frame += 1;
+            world.timing.frame += 1;
             world.evaluate_and_execute_scripts(0.0);
-            assert_eq!(world.players[&0].science_purchase_points, 1);
+            assert_eq!(world.roster.players[&0].science_purchase_points, 1);
             assert!(!engine_flag(&world, OBSERVER_B));
         },
     );
@@ -329,20 +329,20 @@ fn this_player_enemy_science_condition_and_action_query_the_receiving_ai_once() 
                 ),
             ));
             install_scripts(&mut peer, peer_scripts);
-            assert_eq!(owner.ai_manager.ai_players[&0].enemy_player_id, None);
-            assert_eq!(peer.ai_manager.ai_players[&0].enemy_player_id, None);
+            assert_eq!(owner.behavior.ai_manager.ai_players[&0].enemy_player_id, None);
+            assert_eq!(peer.behavior.ai_manager.ai_players[&0].enemy_player_id, None);
 
             owner.evaluate_and_execute_scripts(0.0);
-            assert_eq!(owner.ai_manager.ai_players[&0].enemy_player_id, None);
-            assert_eq!(owner.ai_manager.ai_players[&0].frame_to_check_enemy, 150);
-            assert!(!owner.players[&1].has_unlocked_science(SCIENCE));
+            assert_eq!(owner.behavior.ai_manager.ai_players[&0].enemy_player_id, None);
+            assert_eq!(owner.behavior.ai_manager.ai_players[&0].frame_to_check_enemy, 150);
+            assert!(!owner.roster.players[&1].has_unlocked_science(SCIENCE));
 
             // C++ playerFromParam latches a failed lookup even for an enemy token.
-            owner.frame = 150;
+            owner.timing.frame = 150;
             owner.evaluate_and_execute_scripts(0.0);
-            assert_eq!(owner.ai_manager.ai_players[&0].enemy_player_id, None);
-            assert_eq!(owner.ai_manager.ai_players[&0].frame_to_check_enemy, 150);
-            assert!(!owner.players[&1].has_unlocked_science(SCIENCE));
+            assert_eq!(owner.behavior.ai_manager.ai_players[&0].enemy_player_id, None);
+            assert_eq!(owner.behavior.ai_manager.ai_players[&0].frame_to_check_enemy, 150);
+            assert!(!owner.roster.players[&1].has_unlocked_science(SCIENCE));
 
             // A fresh operand asks the receiving AI, then its action reuses
             // that AI's selection in the same frame.
@@ -352,12 +352,12 @@ fn this_player_enemy_science_condition_and_action_query_the_receiving_ai_once() 
             interpreter
                 .presentation()
                 .notify_script_activation(name, true);
-            owner.frame = 151;
+            owner.timing.frame = 151;
             owner.evaluate_and_execute_scripts(0.0);
-            assert_eq!(owner.ai_manager.ai_players[&0].enemy_player_id, Some(1));
-            assert_eq!(owner.ai_manager.ai_players[&0].frame_to_check_enemy, 301);
-            assert!(owner.players[&1].has_unlocked_science(SCIENCE));
-            assert!(!owner.players[&0].has_unlocked_science(SCIENCE));
+            assert_eq!(owner.behavior.ai_manager.ai_players[&0].enemy_player_id, Some(1));
+            assert_eq!(owner.behavior.ai_manager.ai_players[&0].frame_to_check_enemy, 301);
+            assert!(owner.roster.players[&1].has_unlocked_science(SCIENCE));
+            assert!(!owner.roster.players[&0].has_unlocked_science(SCIENCE));
             assert!(!engine_flag(&owner, OBSERVER_A));
             let engine = owner.script_interpreter().unwrap();
             assert!(engine.events().has_science(1, science, false));
@@ -381,7 +381,7 @@ fn this_player_enemy_science_condition_and_action_query_the_receiving_ai_once() 
                 })
                 .unwrap()
                 .unwrap();
-            owner.frame = 152;
+            owner.timing.frame = 152;
             owner.evaluate_and_execute_scripts(0.0);
             assert!(engine_flag(&owner, OBSERVER_A));
             assert!(
@@ -391,20 +391,20 @@ fn this_player_enemy_science_condition_and_action_query_the_receiving_ai_once() 
                     .events()
                     .has_science(1, science, false)
             );
-            assert_eq!(peer.ai_manager.ai_players[&0].enemy_player_id, None);
-            assert_eq!(peer.ai_manager.ai_players[&0].frame_to_check_enemy, 150);
-            assert!(!peer.players[&1].has_unlocked_science(SCIENCE));
+            assert_eq!(peer.behavior.ai_manager.ai_players[&0].enemy_player_id, None);
+            assert_eq!(peer.behavior.ai_manager.ai_players[&0].frame_to_check_enemy, 150);
+            assert!(!peer.roster.players[&1].has_unlocked_science(SCIENCE));
 
             // A separate same-ID world reaches the action without a science
             // condition having refreshed its dynamic enemy first.
-            peer.frame = 150;
+            peer.timing.frame = 150;
             peer.evaluate_and_execute_scripts(0.0);
-            assert_eq!(peer.ai_manager.ai_players[&0].enemy_player_id, Some(1));
-            assert_eq!(peer.ai_manager.ai_players[&0].frame_to_check_enemy, 300);
-            assert!(peer.players[&1].has_unlocked_science(SCIENCE));
-            assert!(!owner.players[&0].has_unlocked_science(SCIENCE));
-            assert!(owner.players[&1].has_unlocked_science(SCIENCE));
-            assert_eq!(owner.ai_manager.ai_players[&0].frame_to_check_enemy, 301);
+            assert_eq!(peer.behavior.ai_manager.ai_players[&0].enemy_player_id, Some(1));
+            assert_eq!(peer.behavior.ai_manager.ai_players[&0].frame_to_check_enemy, 300);
+            assert!(peer.roster.players[&1].has_unlocked_science(SCIENCE));
+            assert!(!owner.roster.players[&0].has_unlocked_science(SCIENCE));
+            assert!(owner.roster.players[&1].has_unlocked_science(SCIENCE));
+            assert_eq!(owner.behavior.ai_manager.ai_players[&0].frame_to_check_enemy, 301);
         },
     );
 }
@@ -439,11 +439,11 @@ fn script_science_availability_gates_the_next_purchase_in_the_receiving_world() 
             ));
             install_scripts(&mut world, hidden);
             world.evaluate_and_execute_scripts(0.0);
-            assert!(world.players[&0].is_science_hidden(SCIENCE));
-            assert!(!world.players[&0].is_science_disabled(SCIENCE));
-            assert!(!world.players[&0].has_unlocked_science(SCIENCE));
-            assert_eq!(world.players[&0].science_purchase_points, 3);
-            assert!(!peer.players[&0].is_science_hidden(SCIENCE));
+            assert!(world.roster.players[&0].is_science_hidden(SCIENCE));
+            assert!(!world.roster.players[&0].is_science_disabled(SCIENCE));
+            assert!(!world.roster.players[&0].has_unlocked_science(SCIENCE));
+            assert_eq!(world.roster.players[&0].science_purchase_points, 3);
+            assert!(!peer.roster.players[&0].is_science_hidden(SCIENCE));
 
             let mut disabled = ScriptList::new();
             disabled.append_script(availability("disable", SIDE, "Disabled"));
@@ -453,12 +453,12 @@ fn script_science_availability_gates_the_next_purchase_in_the_receiving_world() 
                 science_action(ScriptActionType::PlayerPurchaseScience, SIDE, SCIENCE),
             ));
             install_scripts(&mut world, disabled);
-            world.frame += 1;
+            world.timing.frame += 1;
             world.evaluate_and_execute_scripts(0.0);
-            assert!(world.players[&0].is_science_disabled(SCIENCE));
-            assert!(!world.players[&0].is_science_hidden(SCIENCE));
-            assert_eq!(world.players[&0].science_purchase_points, 3);
-            assert!(!peer.players[&0].is_science_disabled(SCIENCE));
+            assert!(world.roster.players[&0].is_science_disabled(SCIENCE));
+            assert!(!world.roster.players[&0].is_science_hidden(SCIENCE));
+            assert_eq!(world.roster.players[&0].science_purchase_points, 3);
+            assert!(!peer.roster.players[&0].is_science_disabled(SCIENCE));
 
             let mut available = ScriptList::new();
             available.append_script(availability("show", SIDE, "Available"));
@@ -468,13 +468,13 @@ fn script_science_availability_gates_the_next_purchase_in_the_receiving_world() 
                 science_action(ScriptActionType::PlayerPurchaseScience, SIDE, SCIENCE),
             ));
             install_scripts(&mut world, available);
-            world.frame += 1;
+            world.timing.frame += 1;
             world.evaluate_and_execute_scripts(0.0);
-            assert!(!world.players[&0].is_science_disabled(SCIENCE));
-            assert!(!world.players[&0].is_science_hidden(SCIENCE));
-            assert!(world.players[&0].has_unlocked_science(SCIENCE));
-            assert_eq!(world.players[&0].science_purchase_points, 1);
-            assert_eq!(peer.players[&0].science_purchase_points, 3);
+            assert!(!world.roster.players[&0].is_science_disabled(SCIENCE));
+            assert!(!world.roster.players[&0].is_science_hidden(SCIENCE));
+            assert!(world.roster.players[&0].has_unlocked_science(SCIENCE));
+            assert_eq!(world.roster.players[&0].science_purchase_points, 1);
+            assert_eq!(peer.roster.players[&0].science_purchase_points, 3);
         },
     );
 }
@@ -537,7 +537,7 @@ fn player_command_receipt_survives_unknown_sources_until_valid_mask_consumes_it(
             }
             assert!(engine_flag(&world, OBSERVER_A));
             assert!(!engine_flag(&world, OBSERVER_B));
-            assert_eq!(world.players[&0].science_purchase_points, 1);
+            assert_eq!(world.roster.players[&0].science_purchase_points, 1);
         },
     );
 }
@@ -561,7 +561,7 @@ fn owned_science_before_fresh_engine_has_no_acquisition_event() {
             install_scripts(&mut world, scripts);
             world.evaluate_and_execute_scripts(0.0);
 
-            assert!(world.players[&0].has_unlocked_science(SCIENCE));
+            assert!(world.roster.players[&0].has_unlocked_science(SCIENCE));
             assert!(!engine_flag(&world, OBSERVER_A));
         },
     );

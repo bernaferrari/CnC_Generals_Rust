@@ -20,7 +20,7 @@ fn admit(world: &mut GameLogic, modules: &str) {
     let mut template = ThingTemplate::new("ReceivingDrawNames");
     template.set_authored_draw_models(definition.model_name.as_deref(), &definition.draw_modules);
     world
-        .templates
+        .definitions.templates
         .insert("ReceivingDrawNames".into(), template);
 }
 fn names(
@@ -28,7 +28,7 @@ fn names(
     cache: &RefCell<HashMap<String, Arc<Vec<String>>>>,
 ) -> Arc<Vec<String>> {
     let direct = frame
-        .direct_host_drawables
+        .poses.direct_host_drawables
         .iter()
         .find(|direct| direct.visual_template_name == "ReceivingDrawNames")
         .expect("actual frozen direct Drawable receiver");
@@ -83,7 +83,7 @@ fn frozen_draw_classes_use_receiving_definition_without_application_lookup() {
                 "Draw = W3DModelDraw ReplacementTag\nDefaultConditionState\nModel = None\nEnd\nEnd",
             );
             assert_eq!(
-                &*first.templates["ReceivingDrawNames"]
+                &*first.definitions.templates["ReceivingDrawNames"]
                     .receiving_draw_models()
                     .unwrap()
                     .module_class_names(),

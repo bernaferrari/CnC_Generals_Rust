@@ -30,10 +30,10 @@ impl CameraInputRules {
     ) -> Result<(Self, bool), String> {
         let mut parsed_game_data = false;
         let mut draft = GlobalData::new();
-        draft.horizontal_scroll_speed_factor = self.horizontal_scroll_speed_factor;
-        draft.vertical_scroll_speed_factor = self.vertical_scroll_speed_factor;
-        draft.keyboard_default_scroll_factor = self.keyboard_default_scroll_factor;
-        draft.keyboard_camera_rotate_speed = self.keyboard_camera_rotate_speed;
+        draft.camera.horizontal_scroll_speed_factor = self.horizontal_scroll_speed_factor;
+        draft.camera.vertical_scroll_speed_factor = self.vertical_scroll_speed_factor;
+        draft.camera.keyboard_default_scroll_factor = self.keyboard_default_scroll_factor;
+        draft.camera.keyboard_camera_rotate_speed = self.keyboard_camera_rotate_speed;
         let mut ini = INI::new();
         ini.with_inline_source(text, |ini| {
             loop {
@@ -54,10 +54,10 @@ impl CameraInputRules {
         .map_err(|e| e.to_string())?;
         Ok((
             Self {
-                horizontal_scroll_speed_factor: draft.horizontal_scroll_speed_factor,
-                vertical_scroll_speed_factor: draft.vertical_scroll_speed_factor,
-                keyboard_default_scroll_factor: draft.keyboard_default_scroll_factor,
-                keyboard_camera_rotate_speed: draft.keyboard_camera_rotate_speed,
+                horizontal_scroll_speed_factor: draft.camera.horizontal_scroll_speed_factor,
+                vertical_scroll_speed_factor: draft.camera.vertical_scroll_speed_factor,
+                keyboard_default_scroll_factor: draft.camera.keyboard_default_scroll_factor,
+                keyboard_camera_rotate_speed: draft.camera.keyboard_camera_rotate_speed,
             },
             parsed_game_data,
         ))

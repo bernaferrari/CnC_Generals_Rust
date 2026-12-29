@@ -93,14 +93,14 @@ fn self_destruct_transfers_dead_and_live_assets_before_source_death() {
         !world
             .host_object(live)
             .unwrap()
-            .team_instance_name
+            .identity.team_instance_name
             .is_empty()
     );
     assert!(
         !world
             .host_object(dead)
             .unwrap()
-            .team_instance_name
+            .identity.team_instance_name
             .is_empty()
     );
     world.host_object_mut(dead).unwrap().status.effectively_dead = true;

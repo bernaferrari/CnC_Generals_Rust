@@ -44,12 +44,12 @@ fn projectile_damage_fx_throttle_belongs_to_the_driving_session() {
     left.accept();
     right.accept();
     for _ in 0..50 {
-        if left.world.host_object(left.victim).unwrap().health.current < 150.0
+        if left.world.host_object(left.victim).unwrap().active_body_ledger.health.current < 150.0
             && right
                 .world
                 .host_object(right.victim)
                 .unwrap()
-                .health
+                .active_body_ledger.health
                 .current
                 < 150.0
         {
@@ -60,11 +60,11 @@ fn projectile_damage_fx_throttle_belongs_to_the_driving_session() {
     }
     let left_victim = left.world.host_object(left.victim).unwrap();
     let right_victim = right.world.host_object(right.victim).unwrap();
-    assert_eq!(left_victim.health.current, 50.0);
-    assert_eq!(right_victim.health.current, 50.0);
+    assert_eq!(left_victim.active_body_ledger.health.current, 50.0);
+    assert_eq!(right_victim.active_body_ledger.health.current, 50.0);
     assert_eq!(
-        right_victim.next_damage_fx_time,
-        left_victim.next_damage_fx_time + 30
+        right_victim.active_body_ledger.next_damage_fx_time,
+        left_victim.active_body_ledger.next_damage_fx_time + 30
     );
 }
 
@@ -105,10 +105,10 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
         ))
         .unwrap();
     let original = running.world.host_object(running.victim).unwrap();
-    assert_eq!(original.health.current, 1900.0);
-    assert_ne!(original.next_damage_fx_time, 0);
-    let deadline = original.next_damage_fx_time;
-    let damage_type = original.last_damage_fx_done;
+    assert_eq!(original.active_body_ledger.health.current, 1900.0);
+    assert_ne!(original.active_body_ledger.next_damage_fx_time, 0);
+    let deadline = original.active_body_ledger.next_damage_fx_time;
+    let damage_type = original.active_body_ledger.last_damage_fx_done;
     let after_impact = builder.create_world_snapshot(&running.world).unwrap();
     let encoded = generals_save::codec::encode(&after_impact).unwrap();
     let decoded = generals_save::codec::decode_exact(&encoded).unwrap();
@@ -117,8 +117,8 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
         .restore_from_snapshot(&decoded, &mut after_load.world)
         .unwrap();
     let loaded = after_load.world.host_object(after_load.victim).unwrap();
-    assert_eq!(loaded.next_damage_fx_time, deadline);
-    assert_eq!(loaded.last_damage_fx_done, damage_type);
+    assert_eq!(loaded.active_body_ledger.next_damage_fx_time, deadline);
+    assert_eq!(loaded.active_body_ledger.last_damage_fx_done, damage_type);
     let mut invalid = builder.create_world_snapshot(&running.world).unwrap();
     invalid.audio_policy.policy.volumes.sound = f32::NAN;
     let before = after_load.world.get_current_frame();
@@ -149,13 +149,13 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
         .world
         .host_object(different_type.victim)
         .unwrap();
-    assert_eq!(victim.health.current, 1860.0);
+    assert_eq!(victim.active_body_ledger.health.current, 1860.0);
     assert_eq!(
-        victim.last_damage_fx_done,
+        victim.active_body_ledger.last_damage_fx_done,
         Some(generals_main::game_logic::combat::DamageType::Explosive)
     );
     assert!(
-        victim.next_damage_fx_time < deadline,
+        victim.active_body_ledger.next_damage_fx_time < deadline,
         "a different damage type is not throttled"
     );
     {
@@ -171,22 +171,22 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
             .world
             .host_object(xfer_receiver.victim)
             .unwrap();
-        assert_eq!(loaded.next_damage_fx_time, deadline);
-        assert_eq!(loaded.last_damage_fx_done, damage_type);
+        assert_eq!(loaded.active_body_ledger.next_damage_fx_time, deadline);
+        assert_eq!(loaded.active_body_ledger.last_damage_fx_done, damage_type);
     }
     for _ in 0..80 {
         if running
             .world
             .host_object(running.victim)
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current
             < 1900.0
             && after_load
                 .world
                 .host_object(after_load.victim)
                 .unwrap()
-                .health
+                .active_body_ledger.health
                 .current
                 < 1900.0
         {
@@ -198,13 +198,13 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
     let original = running.world.host_object(running.victim).unwrap();
     let loaded = after_load.world.host_object(after_load.victim).unwrap();
     assert!(
-        original.health.current < 1900.0,
+        original.active_body_ledger.health.current < 1900.0,
         "a second hit must occur inside the FX throttle"
     );
-    assert_eq!(loaded.health.current, original.health.current);
-    assert_eq!(original.next_damage_fx_time, deadline);
-    assert_eq!(loaded.next_damage_fx_time, deadline);
-    let second_hit_health = original.health.current;
+    assert_eq!(loaded.active_body_ledger.health.current, original.active_body_ledger.health.current);
+    assert_eq!(original.active_body_ledger.next_damage_fx_time, deadline);
+    assert_eq!(loaded.active_body_ledger.next_damage_fx_time, deadline);
+    let second_hit_health = original.active_body_ledger.health.current;
     // No second attack order. Even when this lone shooter flanks and its
     // contact disappears from the survey, it must resume the original attack.
     assert!(running.world.get_current_frame() < u64::from(deadline));
@@ -214,21 +214,21 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
     }
     for session in [&mut running, &mut after_load] {
         let victim = session.world.host_object(session.victim).unwrap();
-        assert_eq!(victim.next_damage_fx_time, deadline);
-        assert_eq!(victim.health.current, second_hit_health);
+        assert_eq!(victim.active_body_ledger.next_damage_fx_time, deadline);
+        assert_eq!(victim.active_body_ledger.health.current, second_hit_health);
     }
     for _ in 0..100 {
         if running
             .world
             .host_object(running.victim)
             .unwrap()
-            .next_damage_fx_time
+            .active_body_ledger.next_damage_fx_time
             != deadline
             && after_load
                 .world
                 .host_object(after_load.victim)
                 .unwrap()
-                .next_damage_fx_time
+                .active_body_ledger.next_damage_fx_time
                 != deadline
         {
             break;
@@ -238,14 +238,14 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
     }
     let original = running.world.host_object(running.victim).unwrap();
     let loaded = after_load.world.host_object(after_load.victim).unwrap();
-    assert!(original.health.current < second_hit_health);
+    assert!(original.active_body_ledger.health.current < second_hit_health);
     assert!(
-        original.next_damage_fx_time > deadline,
+        original.active_body_ledger.next_damage_fx_time > deadline,
         "the next hit after expiry must admit FX again"
     );
-    assert_eq!(loaded.health.current, original.health.current);
-    assert_eq!(loaded.next_damage_fx_time, original.next_damage_fx_time);
-    let deadline = original.next_damage_fx_time;
+    assert_eq!(loaded.active_body_ledger.health.current, original.active_body_ledger.health.current);
+    assert_eq!(loaded.active_body_ledger.next_damage_fx_time, original.active_body_ledger.next_damage_fx_time);
+    let deadline = original.active_body_ledger.next_damage_fx_time;
 
     // The current snapshot must cover the owners of saved Body FX throttles.
     let mut bad = builder.create_world_snapshot(&running.world).unwrap();
@@ -260,7 +260,7 @@ fn projectile_damage_fx_continues_after_restore_and_peer_reset() {
             .world
             .host_object(after_load.victim)
             .unwrap()
-            .next_damage_fx_time,
+            .active_body_ledger.next_damage_fx_time,
         deadline
     );
 }
@@ -536,14 +536,14 @@ End
         }
         assert!(world.host_objects()[source].is_trainable());
         assert_eq!(world.host_objects()[source].owner_player_id, Some(0));
-        assert_eq!(world.host_objects()[source].experience.current, 0.0);
+        assert_eq!(world.host_objects()[source].veterancy.experience.current, 0.0);
         assert_eq!(
-            world.host_objects()[source].experience.level,
+            world.host_objects()[source].veterancy.experience.level,
             VeterancyLevel::Rookie
         );
         assert_eq!(
             world.host_objects()[source]
-                .weapon
+                .armament.weapon
                 .as_ref()
                 .unwrap()
                 .splash_radius,
@@ -627,7 +627,7 @@ impl Fixture {
         for source in &self.shooters {
             assert_eq!(
                 self.world.host_objects()[source]
-                    .weapon
+                    .armament.weapon
                     .as_ref()
                     .unwrap()
                     .ammo,
@@ -644,7 +644,7 @@ impl Fixture {
         assert_eq!(self.world.get_current_frame(), 101);
         for source in &self.shooters {
             let o = &self.world.host_objects()[source];
-            assert_eq!(o.weapon.as_ref().unwrap().ammo, Some(7));
+            assert_eq!(o.armament.weapon.as_ref().unwrap().ammo, Some(7));
             assert!(o.weapon_discharge_marker().sequence > 0);
             assert_eq!(o.weapon_discharge_marker().logic_frame, 100);
         }
@@ -669,7 +669,7 @@ impl Fixture {
         self.shooters
             .iter()
             .filter_map(|id| self.world.host_object(*id))
-            .map(|o| o.experience.current)
+            .map(|o| o.veterancy.experience.current)
             .sum()
     }
 
@@ -698,7 +698,7 @@ impl Fixture {
             )]
         );
         if let Some(victim) = self.world.host_object(self.victim) {
-            assert_eq!(victim.damage.last_damage_source, source);
+            assert_eq!(victim.condition.damage.last_damage_source, source);
         }
     }
 
@@ -721,23 +721,23 @@ impl Fixture {
         let health = self
             .world
             .host_object(self.victim)
-            .map(|victim| victim.health.current);
+            .map(|victim| victim.active_body_ledger.health.current);
         let sink_xp = self
             .sink
-            .map(|id| self.world.host_objects()[&id].experience.current);
+            .map(|id| self.world.host_objects()[&id].veterancy.experience.current);
         for _ in 0..10 {
             self.world.update();
             assert_eq!(self.xp(), xp);
             assert_eq!(
                 self.world
                     .host_object(self.victim)
-                    .map(|victim| victim.health.current),
+                    .map(|victim| victim.active_body_ledger.health.current),
                 health
             );
             assert!(self.world.combat_system().projectiles_snapshot().is_empty());
             assert_eq!(
                 self.sink
-                    .map(|id| self.world.host_objects()[&id].experience.current),
+                    .map(|id| self.world.host_objects()[&id].veterancy.experience.current),
                 sink_xp
             );
             assert_eq!(self.damage_sounds(), sounds);
@@ -759,11 +759,11 @@ fn advance_to_impact(f: &mut Fixture, health: f32) {
         // Distinct firing poses give simultaneous shells different arrival
         // times. The first hit may already have retired the victim.
         if shots.len() == launched {
-            assert_eq!(f.world.host_objects()[&f.victim].health.current, health);
+            assert_eq!(f.world.host_objects()[&f.victim].active_body_ledger.health.current, health);
             assert!(f.damage_sounds().is_empty());
             assert_eq!(f.xp(), 0.0, "no early kill credit");
             if let Some(sink) = f.sink {
-                assert_eq!(f.world.host_objects()[&sink].experience.current, 0.0);
+                assert_eq!(f.world.host_objects()[&sink].veterancy.experience.current, 0.0);
             }
         } else {
             assert!(shots.len() < launched);
@@ -824,7 +824,7 @@ fn authored_shell_contact_requires_geometry_overlap() {
         }
         f.world.update();
         assert!(f.world.combat_system().projectiles_snapshot().is_empty());
-        assert_eq!(f.world.host_object(f.victim).unwrap().health.current, 150.0);
+        assert_eq!(f.world.host_object(f.victim).unwrap().active_body_ledger.health.current, 150.0);
     }
 }
 
@@ -897,7 +897,7 @@ fn authored_shell_contact_uses_position_and_the_splash_mask() {
         f.accept();
         advance_to_impact(&mut f, 150.0);
         assert_eq!(
-            f.world.host_objects()[&f.victim].health.current,
+            f.world.host_objects()[&f.victim].active_body_ledger.health.current,
             expected_health,
             "DumbProjectileBehavior::detonate fires at a position with radius {radius} and mask {affects}"
         );
@@ -937,7 +937,7 @@ fn advance_restored_shell_to_impact(live: &mut Fixture, loaded: &mut Fixture) {
             assert_eq!(shot.flight_runtime.step, step);
             assert_eq!(shot.position, path[step - 1]);
             assert_eq!(session.world.host_objects()[&id].get_position(), shot.position);
-            assert_eq!(session.world.host_objects()[&session.victim].health.current, 150.0);
+            assert_eq!(session.world.host_objects()[&session.victim].active_body_ledger.health.current, 150.0);
             assert!(session.shell_death_sounds().is_empty());
             assert!(session.damage_sounds().is_empty());
         }
@@ -977,7 +977,7 @@ fn projectile_suicide_applies_to_the_shell_inside_its_blast() {
         });
         f.accept();
         let shell = f.world.combat_system().projectiles_snapshot()[0].id;
-        assert_eq!(f.world.host_object(shell).unwrap().health.current, 100.0);
+        assert_eq!(f.world.host_object(shell).unwrap().active_body_ledger.health.current, 100.0);
         assert!(f.shell_death_sounds().is_empty());
         let launch_position = f.world.host_object(shell).unwrap().get_position();
         for _ in 0..4 {
@@ -993,12 +993,12 @@ fn projectile_suicide_applies_to_the_shell_inside_its_blast() {
         let shell_object = f.world.host_object(shell).unwrap();
         assert_ne!(flight_position, launch_position);
         assert_eq!(shell_object.get_position(), flight_position);
-        assert_eq!(shell_object.producer_id, Some(f.shooters[0]));
+        assert_eq!(shell_object.work.producer_id, Some(f.shooters[0]));
         let frame =
             generals_main::presentation_frame::PresentationFrame::try_build_from_logic(&mut f.world, 0).unwrap();
         assert_eq!(
             frame
-                .projectiles
+                .effects.projectiles
                 .iter()
                 .filter(|shot| shot.id == shell)
                 .count(),
@@ -1006,7 +1006,7 @@ fn projectile_suicide_applies_to_the_shell_inside_its_blast() {
         );
         assert!(
             frame
-                .direct_host_drawables
+                .poses.direct_host_drawables
                 .iter()
                 .all(|item| item.object.id != shell)
         );
@@ -1020,19 +1020,19 @@ fn projectile_suicide_applies_to_the_shell_inside_its_blast() {
             .restore_from_snapshot(&decoded, &mut restored.world)
             .unwrap();
         let restored_shell = restored.world.host_object(shell).unwrap();
-        assert_eq!(restored_shell.health.current, 100.0);
+        assert_eq!(restored_shell.active_body_ledger.health.current, 100.0);
         assert_eq!(restored_shell.get_position(), flight_position);
-        assert_eq!(restored_shell.producer_id, Some(restored.shooters[0]));
+        assert_eq!(restored_shell.work.producer_id, Some(restored.shooters[0]));
 
         advance_restored_shell_to_impact(&mut f, &mut restored);
         assert_ne!(restored.shell_death_sounds(), [flight_position]);
         for session in [&mut f, &mut restored] {
             if let Some(witness) = saved_pose_witness {
-                assert_eq!(session.world.host_objects()[&witness].health.current, 500.0);
+                assert_eq!(session.world.host_objects()[&witness].active_body_ledger.health.current, 500.0);
             }
             let launcher = session.world.host_object(session.shooters[0]).unwrap();
             assert_eq!(
-                launcher.health.current, launcher_hp,
+                launcher.active_body_ledger.health.current, launcher_hp,
                 "SUICIDE belongs to the shell"
             );
             assert_eq!(
@@ -1040,7 +1040,7 @@ fn projectile_suicide_applies_to_the_shell_inside_its_blast() {
                     .world
                     .host_object(session.victim)
                     .unwrap()
-                    .health
+                    .active_body_ledger.health
                     .current,
                 victim_hp
             );
@@ -1121,11 +1121,11 @@ fn moving_case(
         assert!(f.world.host_object(f.victim).is_none());
     } else {
         let victim = &f.world.host_objects()[&f.victim];
-        assert_eq!(victim.health.current, health - 100.0);
+        assert_eq!(victim.active_body_ledger.health.current, health - 100.0);
         let frame = (f.world.get_current_frame() - 1) as u32;
         assert!(frame > 100);
-        assert_eq!(victim.last_damage_timestamp, Some(frame));
-        assert_eq!(victim.next_damage_fx_time, frame + 3);
+        assert_eq!(victim.active_body_ledger.last_damage_timestamp, Some(frame));
+        assert_eq!(victim.active_body_ledger.next_damage_fx_time, frame + 3);
     }
     let xp = if lethal && !sink && !missing {
         10.0
@@ -1134,7 +1134,7 @@ fn moving_case(
     };
     assert_eq!(f.xp(), xp);
     if let Some(sink) = f.sink {
-        assert_eq!(f.world.host_objects()[&sink].experience.current, 10.0);
+        assert_eq!(f.world.host_objects()[&sink].veterancy.experience.current, 10.0);
     }
     let killer = if missing {
         None
@@ -1144,7 +1144,7 @@ fn moving_case(
         f.shooters
             .iter()
             .copied()
-            .find(|id| f.world.host_objects()[id].experience.current == 10.0)
+            .find(|id| f.world.host_objects()[id].veterancy.experience.current == 10.0)
     };
     f.expect_fx(if xp > 0.0 { "Veteran" } else { "Regular" }, killer);
     f.no_repeat();
@@ -1257,7 +1257,7 @@ fn moving_area_two_kills_complete_in_encounter_order() {
     assert!(f.world.host_object(other).is_none());
     assert_eq!(f.xp(), 20.0);
     assert_eq!(
-        f.world.host_objects()[&f.shooters[0]].experience.level,
+        f.world.host_objects()[&f.shooters[0]].veterancy.experience.level,
         VeterancyLevel::Elite
     );
     let hits = f.damage_sounds();
@@ -1298,21 +1298,21 @@ fn worlds(radius: f32) {
     );
     assert_eq!(a.shooters, b.shooters);
     assert_eq!(a.victim, b.victim);
-    assert_eq!(a.world.host_objects()[&a.victim].health.current, 100.0);
+    assert_eq!(a.world.host_objects()[&a.victim].active_body_ledger.health.current, 100.0);
     b.accept();
     for _ in 0..50 {
         a.world.update();
         if a.world.combat_system().projectiles_snapshot().is_empty() {
             assert_eq!(a.xp(), 10.0);
             assert_eq!(b.xp(), 0.0);
-            assert_eq!(b.world.host_objects()[&b.victim].health.current, 100.0);
+            assert_eq!(b.world.host_objects()[&b.victim].active_body_ledger.health.current, 100.0);
             assert_eq!(b.world.combat_system().projectiles_snapshot().len(), 1);
             a.expect_fx("Veteran", Some(a.shooters[0]));
             b.world.update();
             assert!(b.world.combat_system().projectiles_snapshot().is_empty());
             assert_eq!(b.xp(), 10.0);
             assert_eq!(
-                b.world.host_objects()[&b.shooters[0]].experience.level,
+                b.world.host_objects()[&b.shooters[0]].veterancy.experience.level,
                 VeterancyLevel::Rookie
             );
             b.expect_fx("Regular", Some(b.shooters[0]));
@@ -1380,11 +1380,11 @@ fn moving_area_uses_projectile_default_team_identity_not_launcher_custom_team() 
     f.world
         .host_object_mut(f.shooters[0])
         .unwrap()
-        .team_instance_name = "LauncherTeam".into();
+        .identity.team_instance_name = "LauncherTeam".into();
     f.world
         .host_object_mut(collateral)
         .unwrap()
-        .team_instance_name = "CollateralTeam".into();
+        .identity.team_instance_name = "CollateralTeam".into();
     assert_eq!(
         f.world.player_relationship(0, 1),
         game_engine::common::game_common::Relationship::Enemies
@@ -1394,8 +1394,8 @@ fn moving_area_uses_projectile_default_team_identity_not_launcher_custom_team() 
     // The projectile belongs to the shooter's default Team, while the launcher
     // has a custom Team name. The exact default-Team override still admits the
     // collateral hit because C++ uses the projectile as detonation source.
-    assert_eq!(f.world.host_objects()[&collateral].health.current, 50.0);
-    assert_eq!(f.world.host_objects()[&f.victim].health.current, 50.0);
+    assert_eq!(f.world.host_objects()[&collateral].active_body_ledger.health.current, 50.0);
+    assert_eq!(f.world.host_objects()[&f.victim].active_body_ledger.health.current, 50.0);
     assert_eq!(f.damage_sounds().len(), 2);
     assert_eq!(f.xp(), 0.0);
 }
@@ -1426,7 +1426,7 @@ fn moving_area_projectile_default_team_identity_controls_collateral_filter() {
     f.world
         .host_object_mut(f.shooters[0])
         .unwrap()
-        .team_instance_name = "LauncherCustomTeam".into();
+        .identity.team_instance_name = "LauncherCustomTeam".into();
     set_team_override_for_members(
         &mut f.world,
         f.shooters[0],
@@ -1443,7 +1443,7 @@ fn moving_area_projectile_default_team_identity_controls_collateral_filter() {
     let save_pose = f.world.host_objects()[&shell].get_position();
     let collateral_position = f.world.host_objects()[&collateral].get_position();
     assert!(save_pose.distance(collateral_position) > 10.0);
-    assert_eq!(f.world.host_objects()[&collateral].health.current, 150.0);
+    assert_eq!(f.world.host_objects()[&collateral].active_body_ledger.health.current, 150.0);
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&f.world).unwrap();
     let mut receiver = make();
@@ -1453,8 +1453,8 @@ fn moving_area_projectile_default_team_identity_controls_collateral_filter() {
     assert_eq!(receiver.world.host_objects()[&shell].get_position(), save_pose);
     advance_restored_shell_to_impact(&mut f, &mut receiver);
     for world in [&f.world, &receiver.world] {
-        assert_eq!(world.host_objects()[&collateral].health.current, 50.0);
-        assert_eq!(world.host_objects()[&f.victim].health.current, 50.0);
+        assert_eq!(world.host_objects()[&collateral].active_body_ledger.health.current, 50.0);
+        assert_eq!(world.host_objects()[&f.victim].active_body_ledger.health.current, 50.0);
     }
 }
 
@@ -1509,12 +1509,12 @@ fn moving_directional_splash_uses_projectile_pose_and_receiving_weapon_angle() {
         assert!(f.world.combat_system().projectiles_snapshot().is_empty());
     }
     assert_eq!(
-        narrow.world.host_objects()[&narrow_victim].health.current,
+        narrow.world.host_objects()[&narrow_victim].active_body_ledger.health.current,
         150.0,
         "the victim is behind the moving projectile even though it is ahead of the launcher"
     );
     assert_eq!(
-        full.world.host_objects()[&full_victim].health.current,
+        full.world.host_objects()[&full_victim].active_body_ledger.health.current,
         50.0,
         "the same-named weapon in the peer session has a full-circle angle"
     );
@@ -1536,17 +1536,17 @@ fn moving_area_shock_final_state() {
     f.accept();
     advance_to_impact(&mut f, 200.0);
     let victim = &f.world.host_objects()[&f.victim];
-    assert_eq!(victim.health.current, 100.0);
-    assert_eq!(victim.damage.last_damage_source, Some(f.shooters[0]));
+    assert_eq!(victim.active_body_ledger.health.current, 100.0);
+    assert_eq!(victim.condition.damage.last_damage_source, Some(f.shooters[0]));
     assert_eq!(
-        victim.last_damage_timestamp,
+        victim.active_body_ledger.last_damage_timestamp,
         Some((f.world.get_current_frame() - 1) as u32)
     );
     // PhysicsBehavior::applyShock queues force when the projectile hits.
     // PhysicsUpdate consumes that acceleration on the next Object update.
     assert_eq!(victim.movement.velocity, Vec3::ZERO);
-    assert!(victim.physics.pending_velocity_change.x > 0.0);
-    assert!(victim.physics.pending_velocity_change.y > 0.0);
+    assert!(victim.motion.physics.pending_velocity_change.x > 0.0);
+    assert!(victim.motion.physics.pending_velocity_change.y > 0.0);
     assert!(victim.is_shock_stunned());
     f.expect_fx("Regular", Some(f.shooters[0]));
 
@@ -1554,5 +1554,5 @@ fn moving_area_shock_final_state() {
     let victim = f.world.host_object(f.victim).unwrap();
     assert!(victim.movement.velocity.x > 0.0);
     assert!(victim.movement.velocity.y > 0.0);
-    assert_eq!(victim.physics.pending_velocity_change, Vec3::ZERO);
+    assert_eq!(victim.motion.physics.pending_velocity_change, Vec3::ZERO);
 }

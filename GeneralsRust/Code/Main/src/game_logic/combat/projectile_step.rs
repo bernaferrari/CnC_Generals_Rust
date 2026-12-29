@@ -51,7 +51,7 @@ fn accepts_contact(
         && objects.lookup(&target).is_some_and(|o| {
             o.is_kind_of(KindOf::Aircraft)
                 && o.is_above_terrain()
-                && o.contained_by.is_none()
+                && o.transit.contained_by.is_none()
                 && o.is_alive()
         })
     {
@@ -185,11 +185,11 @@ impl ProjectileContactObject for Object {
     }
 
     fn contained_by(&self) -> Option<ObjectId> {
-        self.contained_by
+        self.transit.contained_by
     }
 
     fn producer(&self) -> Option<ObjectId> {
-        self.producer_id
+        self.work.producer_id
     }
 
     fn is_kind_of(&self, kind: KindOf) -> bool {
@@ -197,11 +197,11 @@ impl ProjectileContactObject for Object {
     }
 
     fn is_fence(&self) -> bool {
-        self.get_template().fence_width > 0.0
+        self.get_template().geometry.fence_width > 0.0
     }
 
     fn has_parking_place(&self) -> bool {
-        self.thing().template.parking_place.is_some()
+        self.thing().template.docking.parking_place.is_some()
     }
 
     fn is_burned(&self) -> bool {
@@ -221,7 +221,7 @@ impl ProjectileContactObject for Object {
     }
 
     fn selection_radius(&self) -> f32 {
-        self.selection_radius
+        self.display.selection_radius
     }
 
     fn vertical_extents(&self) -> VerticalExtents {
@@ -247,7 +247,7 @@ fn mark_missile_detonated(
 ) {
     if let Some(actor) = objects.get_mut(&projectile.id) {
         if projectile.projectile_actor_birth.map(|birth| birth.0)
-            == Some(actor.visual_object_generation)
+            == Some(actor.display.visual_object_generation)
         {
             actor.set_status_missile_killing_self(true);
             if collision {
@@ -317,7 +317,7 @@ impl CombatSystem {
             if projectile.missile_motion.is_some()
                 && !objects.get(&proj_id).is_some_and(|actor| {
                     projectile.projectile_actor_birth.map(|birth| birth.0)
-                        == Some(actor.visual_object_generation)
+                        == Some(actor.display.visual_object_generation)
                 })
             {
                 result.retired.push(proj_id);
@@ -412,7 +412,7 @@ impl CombatSystem {
                         let actor = if projectile.missile_motion.is_some() {
                             let expected = projectile.projectile_actor_birth.map(|birth| birth.0);
                             match objects.get_mut(&proj_id) {
-                                Some(actor) if Some(actor.visual_object_generation) == expected => {
+                                Some(actor) if Some(actor.display.visual_object_generation) == expected => {
                                     Some(actor)
                                 }
                                 _ => {

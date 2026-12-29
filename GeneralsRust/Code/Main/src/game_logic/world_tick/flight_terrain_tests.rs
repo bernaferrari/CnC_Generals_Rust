@@ -111,10 +111,10 @@ End
         )
         .unwrap();
     assert_eq!(world.objects[&id].body_initial_health(), 220.0);
-    assert_eq!(world.objects[&id].health.current, 220.0);
+    assert_eq!(world.objects[&id].active_body_ledger.health.current, 220.0);
     assert!(world.objects[&id].is_alive());
     assert_eq!(
-        world.objects[&id].locomotor.loco_behavior_z,
+        world.objects[&id].motion.locomotor.loco_behavior_z,
         LocomotorBehaviorZ::SmoothRelativeToHighestLayer
     );
     (world, id)
@@ -213,14 +213,14 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
                 Vec3::new(70.0, 60.0, 20.0),
             ];
             ({
-                let ground_owner = world.world_services.terrain();
+                let ground_owner = world.services.world_services.terrain();
                 let ground_loan = ground_owner
                     .read()
                     .unwrap_or_else(|error| error.into_inner());
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
-                    world.map_load.map_loaded,
-                    world.terrain.as_ref(),
+                    world.scenario.map_load.map_loaded,
+                    world.battle.terrain.as_ref(),
                     &world.pathfinding_system.grid,
                 );
                 world.pathfinding_system.grid.stamp_bridge_deck(
@@ -237,7 +237,7 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
                 let view = FlightTerrainView {
                     logical: None,
                     grid: &world.pathfinding_system.grid,
-                    terrain: world.terrain.as_ref(),
+                    terrain: world.battle.terrain.as_ref(),
                 };
                 view.highest_surface(object)
             };
@@ -252,9 +252,9 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
             ));
             {
                 let object = world.objects.get_mut(&id).unwrap();
-                object.pathfind_layer = 2;
+                object.motion.pathfind_layer = 2;
                 object.movement.velocity = Vec3::ZERO;
-                object.physics.pending_velocity_change = Vec3::ZERO;
+                object.motion.physics.pending_velocity_change = Vec3::ZERO;
             }
             assert!(
                 world
@@ -268,7 +268,7 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
                 "source handleBehaviorZ admits force, never Euler"
             );
             assert_eq!(object.movement.velocity, Vec3::ZERO);
-            let pending = object.physics.pending_velocity_change.y;
+            let pending = object.motion.physics.pending_velocity_change.y;
             assert!(
                 pending > 150.,
                 "source current bridge plane52.5 + preferred10 requires upward lift"
@@ -283,21 +283,21 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
             );
             assert!((object.movement.velocity.y - 150.).abs() < 0.0001);
             assert_eq!(
-                object.physics.last_velocity_change.y, pending,
+                object.motion.physics.last_velocity_change.y, pending,
                 "source prevAccel precedes gravity/friction"
             );
-            assert_eq!(object.physics.pending_velocity_change, Vec3::ZERO);
+            assert_eq!(object.motion.physics.pending_velocity_change, Vec3::ZERO);
             let grid = &world.pathfinding_system.grid;
             let view = FlightTerrainView {
                 logical: None,
                 grid,
-                terrain: world.terrain.as_ref(),
+                terrain: world.battle.terrain.as_ref(),
             };
             let (object, fixture_partition_object) = (
                 world.objects.get_mut(&id).unwrap(),
                 &mut world.partition_manager,
             );
-            object.pathfind_layer = 2;
+            object.motion.pathfind_layer = 2;
             object.set_position_with_partition_owner(
                 Vec3::new(90.0, 100.0, 40.0),
                 0,
@@ -309,7 +309,7 @@ fn live_z_resolves_post_motion_position_and_retains_current_layer_unclipped() {
                 70.0,
                 "current bridge plane survives outside bounds"
             );
-            object.pathfind_layer = 15;
+            object.motion.pathfind_layer = 15;
             assert_eq!(
                 view.highest_surface(object),
                 21.0,
@@ -340,8 +340,8 @@ fn native_save_restores_authored_smooth_flight_and_continues_owned_wall_lift() {
                 .restore_game_snapshot(&decoded, &mut restored)
                 .unwrap();
             assert_eq!(
-                restored.objects[&id].locomotor.loco_behavior_z,
-                source.objects[&id].locomotor.loco_behavior_z
+                restored.objects[&id].motion.locomotor.loco_behavior_z,
+                source.objects[&id].motion.locomotor.loco_behavior_z
             );
             assert_eq!(restored.pathfinding_system.wall_height(), 55.0);
             for _ in 0..4 {
@@ -397,14 +397,14 @@ fn authored_map_raw_height_uses_cpp_triangles_and_edges_in_each_world() {
                 let (mut world, _) = world(21.0, 3.0);
                 assert!(world.load_map(path.to_str().unwrap()));
                 assert!(
-                    world.world_services.terrain().read().unwrap().has_height_map(),
+                    world.services.world_services.terrain().read().unwrap().has_height_map(),
                     "actual map admission retains owned raw heights"
                 );
                 let pos = Vec3::new(2.5, 60.0, 7.5);
                 let view = FlightTerrainView {
-                    logical: Some(world.world_services.terrain().as_ref()),
+                    logical: Some(world.services.world_services.terrain().as_ref()),
                     grid: &world.pathfinding_system.grid,
-                    terrain: world.terrain.as_ref(),
+                    terrain: world.battle.terrain.as_ref(),
                 };
                 assert!(
                     (view.raw_ground(pos, 999.0) - 20.0 * (index as f32 + 1.0)).abs() < 2.0e-5,
@@ -429,9 +429,9 @@ fn authored_map_raw_height_uses_cpp_triangles_and_edges_in_each_world() {
             worlds[1].0.reset();
             let (first, pos) = &worlds[0];
             let view = FlightTerrainView {
-                logical: Some(first.world_services.terrain().as_ref()),
+                logical: Some(first.services.world_services.terrain().as_ref()),
                 grid: &first.pathfinding_system.grid,
-                terrain: first.terrain.as_ref(),
+                terrain: first.battle.terrain.as_ref(),
             };
             assert!((view.raw_ground(*pos, 999.0) - 20.0).abs() < 2.0e-5);
         },
@@ -444,7 +444,7 @@ fn wind_uses_live_map_spans_even_when_the_grid_has_no_bridge_stamp() {
     isolated("wind_uses_live_map_spans_even_when_the_grid_has_no_bridge_stamp", || {
         use generals_sim::{object::BodyDamageType, pathfinding::PathfindLayerEnum, terrain::BridgeInfo};
         let (world, _) = world(0., 3.);
-        let owner = world.world_services.terrain();
+        let owner = world.services.world_services.terrain();
         let mut terrain = owner.write().unwrap();
         terrain.height_map_mut().admit(16, 16, 0, vec![0; 256]).unwrap();
         let mut deck = BridgeInfo::new();
@@ -490,12 +490,12 @@ fn wind_uses_live_map_spans_even_when_the_grid_has_no_bridge_stamp() {
 fn wind_crosses_only_clear_space_around_a_sloping_deck() {
     isolated("wind_crosses_only_clear_space_around_a_sloping_deck", || {
         let (mut world, _) = world(0., 3.);
-        let owner = world.world_services.terrain();
+        let owner = world.services.world_services.terrain();
         let terrain = owner.read().unwrap();
         let grid = &mut world.pathfinding_system.grid;
         for destroyed in [false, true, false] {
             let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                terrain.geometry(), world.map_load.map_loaded, world.terrain.as_ref(), grid,
+                terrain.geometry(), world.scenario.map_load.map_loaded, world.battle.terrain.as_ref(), grid,
             );
             grid.stamp_bridge_deck(
                 Vec3::new(-20., 10., -20.), Vec3::new(20., 10., -20.),
@@ -529,15 +529,15 @@ fn real_same_id_bridge_lift_is_isolated_from_other_worlds_and_held_core_ai() {
         || {
             fn bridge(world: &mut GameLogic, height: f32) {
                 ({
-                    let ground_owner = world.world_services.terrain();
+                    let ground_owner = world.services.world_services.terrain();
                     let ground_loan = ground_owner
                         .read()
                         .unwrap_or_else(|error| error.into_inner());
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                             ground_loan.geometry(),
-                            world.map_load.map_loaded,
-                            world.terrain.as_ref(),
+                            world.scenario.map_load.map_loaded,
+                            world.battle.terrain.as_ref(),
                             &world.pathfinding_system.grid,
                         );
                     world.pathfinding_system.grid.stamp_bridge_deck(
@@ -567,7 +567,7 @@ fn real_same_id_bridge_lift_is_isolated_from_other_worlds_and_held_core_ai() {
             assert_eq!(first.fall_support(body, under.with_y(21.), 21.).1, 21.);
             #[cfg(feature = "game_client")]
             for (world, deck) in [(&first, 21.), (&second, 55.)] {
-                let terrain = world.world_services.terrain().read().unwrap();
+                let terrain = world.services.world_services.terrain().read().unwrap();
                 let sample = |z| world.pathfinding_system.grid.particle_surface(
                     &terrain, Vec3::new(5., 5., z),
                 );
@@ -590,7 +590,7 @@ fn real_same_id_bridge_lift_is_isolated_from_other_worlds_and_held_core_ai() {
                 assert_eq!(contact(35.).dust_height().is_some(), deck > 35.);
             }
             for world in [&first, &second, &reference] {
-                assert_eq!(world.objects[&id].pathfind_layer, 1);
+                assert_eq!(world.objects[&id].motion.pathfind_layer, 1);
                 assert_eq!(world.pathfinding_system.wall_height(), 0.0);
             }
             step(&mut reference, id);
@@ -652,7 +652,7 @@ fn real_wall_factory_preserves_zero_authored_height_and_nonzero_rules() {
                     world.objects[&wall].is_kind_of(crate::game_logic::KindOf::WalkOnTopOfWall)
                 );
                 assert_eq!(
-                    world.objects[&wall].thing().template.geometry_info.height,
+                    world.objects[&wall].thing().template.geometry.geometry_info.height,
                     80.0
                 );
                 assert_eq!(
@@ -675,7 +675,7 @@ fn flight_and_evacuation_ground_follow_receiving_raw_bytes_after_lowering() {
     map.height = 4;
     map.heightmap = vec![30; 16];
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -683,15 +683,15 @@ fn flight_and_evacuation_ground_follow_receiving_raw_bytes_after_lowering() {
     let point = Vec3::new(10., 100., 10.);
     assert_eq!(world.evacuation_surface_height(point, -1.), 18.75);
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
         .set_raw_map_height_with_effects(1, 1, 8, &mut |_| {});
     let view = FlightTerrainView {
         grid: &world.pathfinding_system.grid,
-        logical: Some(world.world_services.terrain().as_ref()),
-        terrain: world.terrain.as_ref(),
+        logical: Some(world.services.world_services.terrain().as_ref()),
+        terrain: world.battle.terrain.as_ref(),
     };
     assert_eq!(view.raw_ground(point, -1.), 5.);
     assert_eq!(world.evacuation_surface_height(point, -1.), 5.);

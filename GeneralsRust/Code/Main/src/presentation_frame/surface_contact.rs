@@ -22,7 +22,7 @@ impl SurfaceContact {
     }
 
     pub fn at(world: &GameLogic, position: Vec3, ride_height: f32) -> Option<Self> {
-        let owner = world.world_services.terrain();
+        let owner = world.services.world_services.terrain();
         let terrain = crate::read_or_recover(owner);
         let map = terrain.geometry();
         let ground = world.terrain_ground_with_height_map(position, &map.height_map)?;
@@ -103,14 +103,14 @@ pub(crate) const WRECK_COOLING_FRAMES: u32 = 900;
 /// cools linearly over [`WRECK_COOLING_FRAMES`].
 fn wreck_warmth(obj: &crate::game_logic::Object, now: u32) -> f32 {
     use crate::game_logic::host_structure_collapse::HostStructureCollapseState as S;
-    if let Some(skid) = &obj.physics.crash_skid {
+    if let Some(skid) = &obj.motion.physics.crash_skid {
         // Sliding contact leaves a shorter thermal trace than a building fire.
         // Use the saved impact, never the time at which it came into view.
         let elapsed = now.saturating_sub(skid.impact_frame) as f32 * LOGIC_FRAME_TIMESTEP;
         let heat = (skid.impact_speed / 120.).clamp(0., 1.);
         return heat * (1. - elapsed / 6.).max(0.).powi(2);
     }
-    let Some(data) = obj.collapse.structure_collapse_data.as_ref() else { return 0. };
+    let Some(data) = obj.display.collapse.structure_collapse_data.as_ref() else { return 0. };
     if !matches!(data.state, S::Collapsing | S::Done) {
         return 0.;
     }
@@ -132,7 +132,7 @@ impl TravelHistory {
             self.previous.clear();
             self.observer = Some(player);
         }
-        if self.tick == Some(world.frame) {
+        if self.tick == Some(world.timing.frame) {
             return;
         }
         self.movers.clear();
@@ -141,8 +141,8 @@ impl TravelHistory {
         {
             use crate::game_logic::host_enum_table_residual::aflame_model_bit;
             let team = super::live_draw_source::receiving_local_team(world, player);
-            let shroud = world.world_services.shroud().lock().ok();
-            let visibility = ObjectShroudFrame::new(shroud.as_deref(), player).keeping_fallen(world.motion_rules.enhanced());
+            let shroud = world.services.world_services.shroud().lock().ok();
+            let visibility = ObjectShroudFrame::new(shroud.as_deref(), player).keeping_fallen(world.rules.motion_rules.enhanced());
             let shell = world.isInShellGame();
             let seen = |obj: &crate::game_logic::Object| {
                 let (visible, status) =
@@ -156,8 +156,8 @@ impl TravelHistory {
             };
             for (_, obj) in world.host_objects().awake() {
                 if obj.status.destroyed
-                    || obj.appearance.drawable_hidden
-                    || obj.contained_by.is_some()
+                    || obj.display.appearance.drawable_hidden
+                    || obj.transit.contained_by.is_some()
                     || obj.is_effectively_stealthed()
                 {
                     continue;
@@ -181,7 +181,7 @@ impl TravelHistory {
                         contact,
                         from,
                         to,
-                        radius: (obj.selection_radius * 0.6).clamp(3., 14.),
+                        radius: (obj.display.selection_radius * 0.6).clamp(3., 14.),
                     }));
                 }
                 if structure {
@@ -196,7 +196,7 @@ impl TravelHistory {
                             motion: Motion {
                                 position: position + Vec3::Y * sink,
                                 velocity: Vec3::ZERO,
-                                radius: obj.selection_radius.max(5.),
+                                radius: obj.display.selection_radius.max(5.),
                                 clearance: 0.,
                                 in_water: false,
                             },
@@ -209,7 +209,7 @@ impl TravelHistory {
                     self.sources.push((obj.id.0, TickSource::Heat {
                         contact,
                         at: position.xz(),
-                        radius: obj.selection_radius.max(5.),
+                        radius: obj.display.selection_radius.max(5.),
                         burning,
                         warmth,
                     }));
@@ -222,7 +222,7 @@ impl TravelHistory {
                         motion: Motion {
                             position,
                             velocity: obj.physical_velocity(),
-                            radius: obj.selection_radius.max(5.),
+                            radius: obj.display.selection_radius.max(5.),
                             clearance: 0.,
                             in_water: false,
                         },
@@ -238,7 +238,7 @@ impl TravelHistory {
                     Motion {
                         position: obj.get_position(),
                         velocity,
-                        radius: obj.selection_radius.max(5.),
+                        radius: obj.display.selection_radius.max(5.),
                         clearance: 0.,
                         in_water: false,
                     },
@@ -246,7 +246,7 @@ impl TravelHistory {
                 ));
             }
         }
-        self.record(world.frame, field, rain, |p, ride| {
+        self.record(world.timing.frame, field, rain, |p, ride| {
             SurfaceContact::at(world, p, ride)
         }, |history, from, point| {
             super::environment::reaches_cell(
@@ -471,13 +471,13 @@ mod tests {
         let mut obj = Object::new(ThingTemplate::new("Barracks"), ObjectId(9), Team::USA);
         assert_eq!(super::wreck_warmth(&obj, 100), 0.);
         let mut data = HostStructureCollapseData { collapse_start_frame: 100, ..Default::default() };
-        obj.collapse.structure_collapse_data = Some(Box::new(data.clone()));
+        obj.display.collapse.structure_collapse_data = Some(Box::new(data.clone()));
         assert_eq!(super::wreck_warmth(&obj, 100), 0., "a standing building is cold");
         data.state = S::Collapsing;
-        obj.collapse.structure_collapse_data = Some(Box::new(data.clone()));
+        obj.display.collapse.structure_collapse_data = Some(Box::new(data.clone()));
         assert_eq!(super::wreck_warmth(&obj, 100), 1.);
         data.state = S::Done;
-        obj.collapse.structure_collapse_data = Some(Box::new(data));
+        obj.display.collapse.structure_collapse_data = Some(Box::new(data));
         let half = super::wreck_warmth(&obj, 100 + super::WRECK_COOLING_FRAMES / 2);
         assert!((half - 0.5).abs() < 1e-4);
         assert_eq!(super::wreck_warmth(&obj, 100 + super::WRECK_COOLING_FRAMES), 0.);

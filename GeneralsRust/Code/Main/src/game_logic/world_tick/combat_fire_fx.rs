@@ -44,24 +44,24 @@ impl GameLogic {
         &mut self,
         particle_owner: &mut dyn crate::game_logic::combat_particles::ReceivingParticlePoseAccess,
     ) {
-        let frame = self.frame;
-        let receiving_active = self.object_content.receiving_module_content.is_some();
+        let frame = self.timing.frame;
+        let receiving_active = self.definitions.object_content.receiving_module_content.is_some();
         let has_bone_poses = particle_owner.has_bone_pose_capability();
         let has_client_view = particle_owner.has_client_view();
         let can_cache_bones = !has_client_view && receiving_active;
         let local_player_hint = particle_owner
             .receiving_local_player_id()
             .or_else(|| self.local_player_id());
-        let mut bone_systems = std::mem::take(&mut self.frame_scratch.particle_bone_owners_scratch);
-        self.combat_particles
+        let mut bone_systems = std::mem::take(&mut self.work.frame_scratch.particle_bone_owners_scratch);
+        self.weapons.combat_particles
             .fill_active_bone_systems_by_owner(&mut bone_systems);
-        if !can_cache_bones && !self.frame_scratch.particle_bone_sync_cache.is_empty() {
-            self.frame_scratch.particle_bone_sync_cache.clear();
+        if !can_cache_bones && !self.work.frame_scratch.particle_bone_sync_cache.is_empty() {
+            self.work.frame_scratch.particle_bone_sync_cache.clear();
         }
         let fx_local_player = self.local_player_id();
-        let shroud_owner = self.world_services.shroud();
+        let shroud_owner = self.services.world_services.shroud();
         let mut shroud_guard = None;
-        let definitions = self.object_content.receiving_object_definitions.as_ref();
+        let definitions = self.definitions.object_content.receiving_object_definitions.as_ref();
         let mut selections = crate::assets::ParticleSelections::default();
         // Existing emitters must receive their final stop even after losing
         // the last eligible state. Unknown or freshly changed rows always run.
@@ -72,14 +72,14 @@ impl GameLogic {
         };
         for (&id, obj) in self.objects.candidates(wanted) {
             if receiving_active
-                && obj.thing().template.receiving_object_definition.is_some()
-                && (!obj.thing().template.has_particle_sys_bones
-                    || (!has_bone_poses && !obj.thing().template.has_origin_particle_sys_bones)
+                && obj.thing().template.modules.receiving_object_definition.is_some()
+                && (!obj.thing().template.draw.has_particle_sys_bones
+                    || (!has_bone_poses && !obj.thing().template.draw.has_origin_particle_sys_bones)
                     || (obj.model_condition_bits == 0
-                        && !obj.thing().template.has_default_particle_sys_bones)
-                    || (!obj.thing().template.has_default_particle_sys_bones
+                        && !obj.thing().template.draw.has_default_particle_sys_bones)
+                    || (!obj.thing().template.draw.has_default_particle_sys_bones
                         && (obj.model_condition_bits
-                            & obj.thing().template.particle_sys_bone_condition_mask)
+                            & obj.thing().template.draw.particle_sys_bone_condition_mask)
                             == 0))
                 && (bone_systems.is_empty() || !bone_systems.contains_key(&id))
             {
@@ -89,7 +89,7 @@ impl GameLogic {
                 if !receiving_active {
                     return std::borrow::Cow::Owned(
                         crate::game_logic::combat_particles::particle_sys_bones_for_template(
-                            &obj.template_name, obj.model_condition_bits,
+                            &obj.identity.template_name, obj.model_condition_bits,
                         ),
                     );
                 }
@@ -97,12 +97,12 @@ impl GameLogic {
                 Self::receiving_particle_sys_bones(
                     definitions,
                     &mut selections,
-                    &obj.template_name,
+                    &obj.identity.template_name,
                     obj.model_condition_bits,
                     |module_tag, transition| {
                         let key = identity.get_or_insert_with(|| {
                             Self::live_draw_playback_identity_in_world(
-                                &self.live_draw_playback_world, self.visual_world_epoch, obj,
+                                &self.view.live_draw_playback_world, self.view.visual_world_epoch, obj,
                             )
                         });
                         receiver.skips_host_state_particles(key, module_tag, transition)
@@ -139,7 +139,7 @@ impl GameLogic {
             };
             let owned_count = bone_systems.get(&id).map_or(0, Vec::len);
             let sync_key = (
-                obj.visual_object_generation,
+                obj.display.visual_object_generation,
                 obj.model_condition_bits,
                 [pos.x.to_bits(), pos.y.to_bits(), pos.z.to_bits()],
                 yaw.to_bits(),
@@ -148,7 +148,7 @@ impl GameLogic {
                 owned_count,
             );
             if can_cache_bones
-                && self.frame_scratch.particle_bone_sync_cache.get(&id) == Some(&sync_key)
+                && self.work.frame_scratch.particle_bone_sync_cache.get(&id) == Some(&sync_key)
             {
                 continue;
             }
@@ -164,7 +164,7 @@ impl GameLogic {
             };
             if bones.is_empty() && owned.is_empty() {
                 if can_cache_bones {
-                    self.frame_scratch.particle_bone_sync_cache.insert(id, sync_key);
+                    self.work.frame_scratch.particle_bone_sync_cache.insert(id, sync_key);
                 }
                 // Nothing authored and nothing live to retire.
                 continue;
@@ -193,8 +193,8 @@ impl GameLogic {
                     }
                 },
             );
-            let before_sync = self.combat_particles.active_system_count();
-            self.combat_particles.sync_particle_sys_bones_with_owned(
+            let before_sync = self.weapons.combat_particles.active_system_count();
+            self.weapons.combat_particles.sync_particle_sys_bones_with_owned(
                 frame,
                 id,
                 pos,
@@ -208,17 +208,17 @@ impl GameLogic {
                 // A freshly spawned bone must match the next frame's
                 // `owned_count`. The sync touches this owner's bones only, so
                 // what the registry gained or lost was his.
-                let post_count = (owned_count + self.combat_particles.active_system_count())
+                let post_count = (owned_count + self.weapons.combat_particles.active_system_count())
                     .saturating_sub(before_sync);
                 let mut stored_key = sync_key;
                 stored_key.6 = post_count;
-                self.frame_scratch.particle_bone_sync_cache.insert(id, stored_key);
+                self.work.frame_scratch.particle_bone_sync_cache.insert(id, stored_key);
             }
         }
-        self.frame_scratch.particle_bone_owners_scratch = bone_systems;
+        self.work.frame_scratch.particle_bone_owners_scratch = bone_systems;
         // ActiveBody replaces its auto particles at its own visual and
         // AFLAME callbacks, not by reconciling Body state each frame.
-        self.combat_particles
+        self.weapons.combat_particles
             .follow_attached_body_particles_for(&self.objects);
     }
 }
@@ -238,8 +238,8 @@ mod particle_sys_bone_owner_tests {
         .unwrap();
         let (modules, definitions) = content.into_parts();
         let mut world = GameLogic::new();
-        world.object_content.receiving_module_content = Some(modules);
-        world.object_content.receiving_object_definitions = Some(definitions);
+        world.definitions.object_content.receiving_module_content = Some(modules);
+        world.definitions.object_content.receiving_object_definitions = Some(definitions);
         world
     }
 
@@ -251,8 +251,8 @@ mod particle_sys_bone_owner_tests {
         .unwrap();
         let (modules, definitions) = content.into_parts();
         let mut world = GameLogic::new();
-        world.object_content.receiving_module_content = Some(modules);
-        world.object_content.receiving_object_definitions = Some(definitions);
+        world.definitions.object_content.receiving_module_content = Some(modules);
+        world.definitions.object_content.receiving_object_definitions = Some(definitions);
         world
     }
 
@@ -262,22 +262,22 @@ mod particle_sys_bone_owner_tests {
         let a = world_with_receiving_template("WorldAFire");
         let b = world_with_receiving_template("WorldBFire");
         assert!(matches!(
-            GameLogic::receiving_particle_sys_bones(a.object_content.receiving_object_definitions.as_ref(), &mut selections, "SharedFxOwner", 0, |_, _| false),
+            GameLogic::receiving_particle_sys_bones(a.definitions.object_content.receiving_object_definitions.as_ref(), &mut selections, "SharedFxOwner", 0, |_, _| false),
             std::borrow::Cow::Borrowed(_)
         ));
         assert_eq!(
-            GameLogic::receiving_particle_sys_bones(a.object_content.receiving_object_definitions.as_ref(), &mut selections, "SharedFxOwner", 0, |_, _| false),
+            GameLogic::receiving_particle_sys_bones(a.definitions.object_content.receiving_object_definitions.as_ref(), &mut selections, "SharedFxOwner", 0, |_, _| false),
             vec![("fire".to_owned(), "WorldAFire".to_owned())]
         );
         assert_eq!(
-            GameLogic::receiving_particle_sys_bones(b.object_content.receiving_object_definitions.as_ref(), &mut selections, "SharedFxOwner", 0, |_, _| false),
+            GameLogic::receiving_particle_sys_bones(b.definitions.object_content.receiving_object_definitions.as_ref(), &mut selections, "SharedFxOwner", 0, |_, _| false),
             vec![("fire".to_owned(), "WorldBFire".to_owned())]
         );
-        assert!(GameLogic::receiving_particle_sys_bones(a.object_content.receiving_object_definitions.as_ref(), &mut selections, "MissingInReceivingCatalog", 0, |_, _| false)
+        assert!(GameLogic::receiving_particle_sys_bones(a.definitions.object_content.receiving_object_definitions.as_ref(), &mut selections, "MissingInReceivingCatalog", 0, |_, _| false)
             .is_empty());
         let empty = world_with_empty_receiving_template("RepairVehiclesInAreaMarker");
         assert!(
-            GameLogic::receiving_particle_sys_bones(empty.object_content.receiving_object_definitions.as_ref(), &mut selections, "RepairVehiclesInAreaMarker", 0, |_, _| false)
+            GameLogic::receiving_particle_sys_bones(empty.definitions.object_content.receiving_object_definitions.as_ref(), &mut selections, "RepairVehiclesInAreaMarker", 0, |_, _| false)
                 .is_empty(),
             "admitted empty definitions do not select legacy global or name fallback"
         );
@@ -295,7 +295,7 @@ mod particle_sys_bone_owner_tests {
         actor.set_position(position);
         let receipt = world.objects.admit_constructor_lookup(actor).unwrap();
         let particle = world
-            .combat_particles
+            .weapons.combat_particles
             .attach_named_to_object_local(
                 owner,
                 glam::Vec3::ZERO,
@@ -311,7 +311,7 @@ mod particle_sys_bone_owner_tests {
 
         world.sync_live_state_particles(&mut ());
         assert_eq!(
-            world.combat_particles.get(particle).unwrap().position,
+            world.weapons.combat_particles.get(particle).unwrap().position,
             offset,
         );
 
@@ -320,7 +320,7 @@ mod particle_sys_bone_owner_tests {
         assert!(world.objects.lookup(&owner).is_none());
         world.sync_live_state_particles(&mut ());
         assert_eq!(
-            world.combat_particles.get(particle).unwrap().position,
+            world.weapons.combat_particles.get(particle).unwrap().position,
             position + offset,
         );
     }

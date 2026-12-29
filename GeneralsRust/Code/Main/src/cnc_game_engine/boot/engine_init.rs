@@ -226,7 +226,7 @@ impl CnCGameEngine {
         // Main owns AuthorityOnly physical-world input.  Snapshot the live
         // C++ GlobalData preference at creation, then accept later Options
         // changes only through its typed host bridge.
-        let use_alternate_mouse = game_engine::common::global_data::read().use_alternate_mouse;
+        let use_alternate_mouse = game_engine::common::global_data::read().controls.use_alternate_mouse;
         let (draw_rmb_scroll_anchor, move_rmb_scroll_anchor) =
             game_engine::common::user_preferences::load_rmb_scroll_anchor_preferences();
 
@@ -254,277 +254,214 @@ impl CnCGameEngine {
 
         let engine_assembly_timer = BootStageTimer::start("boot.engine_struct_assembly");
         let mut engine = Self {
-            application_assets,
-            mod_stamp,
-            subsystem_manager,
-            #[cfg(feature = "game_client")]
-            menu_audio: audio.menu,
-            command_line,
-
-            // C++ SAGE equivalent rendering subsystems
-            ww3d,
-            graphics_system,
-            render_pipeline,
-            render_interpolation,
-
-            message_processor,
-            subsystem_app_active: false,
-            subsystem_audio_has_focus: true,
-            audio_output,
-            background_music: None,
-            sound_effects: Vec::new(),
-            draw_module_name_cache: std::cell::RefCell::new(HashMap::new()),
-            kind_name_cache: std::cell::RefCell::new(HashMap::new()),
-
-            // Default boot flow should land in the menu unless explicitly quick-starting.
-            current_state: GameState::Loading,
-            pending_state: None,
-            startup_load_state: launch.load,
-            startup_target_state: Some(if launch.start_in_menu {
-                GameState::Menu
-            } else {
-                GameState::InGame
+            application: crate::cnc_game_engine::types::ApplicationHost {
+                application_assets,
+                mod_stamp,
+                subsystem_manager,
+                command_line,
+                subsystem_app_active: false,
+                #[cfg(gpui_menu_native)]
+                gpui_menu: None,
+                is_windowed: window.fullscreen().is_none(),
+                window,
+                native_display: super::super::native_display::NativeDisplayState::new(),
+            },
+            sound: crate::cnc_game_engine::types::HostAudio {
+                #[cfg(feature = "game_client")]
+                menu_audio: audio.menu,
+                subsystem_audio_has_focus: true,
+                audio_output,
+                background_music: None,
+                sound_effects: Vec::new(),
+            },
+            render: Box::new(crate::cnc_game_engine::types::RenderHost {
+                // C++ SAGE equivalent rendering subsystems
+                ww3d,
+                graphics_system,
+                render_pipeline,
+                render_interpolation,
+                draw_module_name_cache: std::cell::RefCell::new(HashMap::new()),
+                kind_name_cache: std::cell::RefCell::new(HashMap::new()),
+                presentation_terrain_cache: PresentationTerrainCache::default(),
+                needs_scene_recollect: false,
+                #[cfg(feature = "game_client")]
+                last_prepared_particles: None,
+                presentation_defer: PresentationDefer::default(),
+                host_direct_visual_world_epoch: 1,
+                #[cfg(feature = "game_client")]
+                settled_drawables: Default::default(),
             }),
-            startup_start_in_menu: launch.start_in_menu,
-            last_loading_title_update: None,
-            startup_last_reported_progress: 0.0,
-            startup_loading_phase: DEFAULT_LOADING_PHASE.to_string(),
-            startup_last_progress_change_at: Instant::now(),
-            startup_last_stall_warning_at: None,
-            startup_stall_events: 0,
-            startup_max_stall_duration: Duration::ZERO,
-            startup_health_summary_logged: false,
-            loading_overlay_active: false,
-            #[cfg(feature = "game_client")]
-            active_load_screen: None,
-            #[cfg(gpui_menu_native)]
-            gpui_menu: None,
-            shell_menu_active: false,
-            #[cfg(not(feature = "game_client"))]
-            host_message_stream: game_engine::common::message_stream::MessageStream::new(),
-
-            #[cfg(feature = "game_client")]
-            game_client,
-            #[cfg(feature = "game_client")]
-            control_bar: game_client::gui::control_bar::ControlBar::new(),
-
+            control: crate::cnc_game_engine::types::ClientControl {
+                message_processor,
+                #[cfg(not(feature = "game_client"))]
+                host_message_stream: game_engine::common::message_stream::MessageStream::new(),
+                #[cfg(feature = "game_client")]
+                game_client,
+                #[cfg(feature = "game_client")]
+                control_bar: game_client::gui::control_bar::ControlBar::new(),
+                last_ui_state: None,
+                diplomacy_panel: crate::ui::DiplomacyPanel::new(),
+                chat_panel: crate::ui::ChatPanel::new(),
+                ui_manager,
+            },
+            transition: crate::cnc_game_engine::types::MatchTransition {
+                // Default boot flow should land in the menu unless explicitly quick-starting.
+                current_state: GameState::Loading,
+                pending_state: None,
+                campaign_manager,
+                map_victory_rules,
+                default_starting_cash: crate::game_logic::Player::DEFAULT_STARTING_MONEY,
+                rejected_native_worlds: Default::default(),
+                application_map_fallback,
+                last_new_game_identity: None,
+                pending_match_start: None,
+                #[cfg(feature = "game_client")]
+                source_new_game_background: None,
+            },
+            startup: crate::cnc_game_engine::types::EngineStartup {
+                load_state: launch.load,
+                target_state: Some(if launch.start_in_menu {
+                    GameState::Menu
+                } else {
+                    GameState::InGame
+                }),
+                start_in_menu: launch.start_in_menu,
+                last_loading_title_update: None,
+                last_reported_progress: 0.0,
+                loading_phase: DEFAULT_LOADING_PHASE.to_string(),
+                last_progress_change_at: Instant::now(),
+                last_stall_warning_at: None,
+                stall_events: 0,
+                max_stall_duration: Duration::ZERO,
+                health_summary_logged: false,
+                loading_overlay_active: false,
+                #[cfg(feature = "game_client")]
+                active_load_screen: None,
+                fps_rollback: None,
+            },
+            shell: crate::cnc_game_engine::types::ShellSession {
+                shell_menu_active: false,
+                #[cfg(feature = "game_client")]
+                replay_menu_metadata:
+                    game_client::gui::shell::replay_menu::ReplayMenuMetadataPolicy::capture_application(
+                    ),
+                menu_loading_tick_accumulator: Duration::ZERO,
+                menu_loading_last_tick: Instant::now(),
+                active_menu_shell_hook: None,
+                pending_shell_model_prewarm: VecDeque::new(),
+                menu_enter_frame: None,
+                shell_ui_enqueued_frame: None,
+                last_shell_prewarm_log: None,
+                shell_prewarm_completion_logged: false,
+                menu_world_frames_rendered: 0,
+                last_slow_menu_tick_log: None,
+            },
             game_logic: super::super::match_owner::MatchOwner::new(game_logic),
             live_multiplayer: None,
-            campaign_manager,
-            map_victory_rules,
-            default_starting_cash: crate::game_logic::Player::DEFAULT_STARTING_MONEY,
-            presentation_terrain_cache: PresentationTerrainCache::default(),
             last_presentation_frame: None,
-            last_tick_meta: None,
-            sim_feedback: std::collections::VecDeque::new(),
-            sim_worker: None,
-            #[cfg(feature = "game_client")]
-            pending_material_observations: None,
-            pending_published_tick: None,
-            pending_recorded_effects: None,
-            needs_scene_recollect: false,
-            next_sim_tick_at: None,
-            observe_sim_frame: None,
-            #[cfg(feature = "game_client")]
-            last_prepared_particles: None,
-            world_environment: Default::default(),
-            #[cfg(feature = "game_client")]
-            collapse_dust: Default::default(),
-            #[cfg(feature = "game_client")]
-            crash_breakup: Default::default(),
-            #[cfg(feature = "game_client")]
-            gunfire: Default::default(),
-            presentation_defer: PresentationDefer::default(),
-            host_direct_visual_world_epoch: 1,
-            #[cfg(feature = "game_client")]
-            settled_drawables: Default::default(),
-            #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
-            save_capture: Default::default(),
-            rejected_native_worlds: Default::default(),
-            host_match_game_mode: None,
-            host_match_map_name: None,
-            application_map_fallback,
-            host_match_local_player_id: None,
-            host_match_ai_difficulty: None,
-            host_match_visual_speed: None,
-            host_match_time_frozen: None,
-            host_match_total_play_time: None,
-            host_match_logic_frame: None,
-            host_match_logic_steps: None,
-            host_visual_logic_frame_applied: None,
-            host_snow_logic_frame_applied: None,
-            host_snow_client_only_last_tick: None,
-            host_match_in_replay: None,
-            host_match_in_shell: None,
-            host_match_local_team: None,
-            host_match_diplomacy_players: None,
-            host_match_known_template_names: None,
-            host_match_unlocked_sciences: None,
-            host_match_local_barracks_ids: None,
-            host_match_local_producer_ids: None,
-            host_match_local_unfinished_producer_ids: None,
-            host_match_local_team_sample_pos: None,
-            host_match_over: None,
-            host_match_victory_label: None,
-            host_match_victory_winner: None,
-            host_match_victory_summary: None,
-            host_match_selected_ids: None,
-            host_match_purchasable_sciences: None,
-            host_match_local_science_purchase_points: None,
-            host_match_local_supplies: None,
-            host_match_boot_victory_condition: None,
-            host_legal_build_cache_frame: None,
-            host_legal_build_cache: std::collections::HashMap::new(),
-            host_match_in_multiplayer: None,
-            host_match_world_bounds: None,
-            host_match_first_opponent_id: None,
-            last_ui_state: None,
-            resource_manager,
-            save_file_manager,
-            autosave_clock: Default::default(),
-            look_at_modes: super::super::mouse::LookAtHostModes::default(),
-            render_limit: super::super::render_limit::RenderLimit::load(application_paths.root()),
-            fps_limiter,
-            fps_limiter_last_tick: None,
-            startup_fps_rollback: None,
-            keys_pressed: HashSet::new(),
-            physical_keys: Default::default(),
-            #[cfg(feature = "game_client")]
-            pending_bar_inputs: Vec::new(),
-            mouse_position: (0.0, 0.0),
-            mouse_cursor_seen: false,
-
-            mouse_world_position: Vec3::ZERO,
-            last_context_cursor: None,
-            last_eva_low_power_count: 0,
-            last_eva_insufficient_funds_count: 0,
-            last_eva_base_under_attack_count: 0,
-            last_eva_ally_under_attack_count: 0,
-            eva_recipient: {
-                #[cfg(feature = "game_client")]
-                {
-                    super::super::eva_delivery::EvaRecipient::new(audio.speaker)
-                }
-                #[cfg(not(feature = "game_client"))]
-                {
-                    super::super::eva_delivery::EvaRecipient::new()
-                }
+            simulation: Default::default(),
+            effects: Default::default(),
+            saves: crate::cnc_game_engine::types::SaveSession {
+                #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+                save_capture: Default::default(),
+                save_file_manager,
+                autosave_clock: Default::default(),
+                pending_popup_save_slot: None,
+                pending_popup_save_display_name: None,
             },
-            sticky_waypoint_mode: false,
-            #[cfg(gpui_menu_native)]
-            build_plans: Default::default(),
-            planned_orders: Default::default(),
-            production_loops: Default::default(),
-            sticky_auto_attack: false,
-            use_alternate_mouse,
-            is_dragging: false,
-            selection_start: None,
-            selection_start_screen: None,
-            host_input_at: None,
-            host_input_view: None,
-            last_click_time: None,
-            last_click_position: None,
-            last_right_click_time: None,
-            last_right_click_screen: None,
-            left_click_release_behavior: LeftMouseReleaseBehavior::Selection,
-            displayed_max_selection_warning: false,
-            lmb_context_started_physically: false,
-            is_windowed: window.fullscreen().is_none(),
-            window,
-            rmb_scroll_anchor: None,
-            is_rmb_scrolling: false,
-            move_rmb_scroll_anchor,
-            draw_rmb_scroll_anchor,
-            rmb_scroll_started_physically: false,
-            rmb_deselect_down_at: None,
-            rmb_deselect_down_screen: None,
-            rmb_deselect_down_camera: None,
-
-            is_mmb_rotating: false,
-            mmb_anchor: None,
-            selected_objects: Vec::new(),
-            last_control_group_select: None,
-            camera_view_bookmarks: [None; 8],
-            camera_rotate_left_held: false,
-            camera_rotate_right_held: false,
-            camera_zoom_in_held: false,
-            camera_zoom_out_held: false,
-            meta_force_attack_held: false,
-            meta_force_move_held: false,
-            camera_tracking_selection: false,
-            replay_fast_forward: camera_settings.replay_fast_forward,
-            replay_seek_target: None,
-            diplomacy_panel: crate::ui::DiplomacyPanel::new(),
-            chat_panel: crate::ui::ChatPanel::new(),
+            match_view: Default::default(),
+            local: Default::default(),
+            resource_manager,
+            camera: Default::default(),
+            clock: crate::cnc_game_engine::types::HostFrameClock {
+                render_limit: super::super::render_limit::RenderLimit::load(application_paths.root()),
+                fps_limiter,
+                fps_limiter_last_tick: None,
+                frame_counter: 0,
+                render_call_count: 0,
+                fps: 0.0,
+                average_fps_tracker: super::super::run_loop::AverageFpsTracker::new(),
+                last_frame_timing: None,
+                fixed_logic_step: None,
+                frame_clock: FrameClock::new(),
+            },
+            keyboard: Default::default(),
+            orders: Default::default(),
+            pointer: crate::cnc_game_engine::types::PointerInput {
+                mouse_position: (0.0, 0.0),
+                mouse_cursor_seen: false,
+                mouse_world_position: Vec3::ZERO,
+                last_context_cursor: None,
+                use_alternate_mouse,
+                host_input_at: None,
+                host_input_view: None,
+                last_click_time: None,
+                last_click_position: None,
+                last_right_click_time: None,
+                last_right_click_screen: None,
+                left_click_release_behavior: LeftMouseReleaseBehavior::Selection,
+                lmb_context_started_physically: false,
+                rmb_scroll_anchor: None,
+                is_rmb_scrolling: false,
+                move_rmb_scroll_anchor,
+                draw_rmb_scroll_anchor,
+                rmb_scroll_started_physically: false,
+                rmb_deselect_down_at: None,
+                rmb_deselect_down_screen: None,
+                rmb_deselect_down_camera: None,
+                is_mmb_rotating: false,
+                mmb_anchor: None,
+                prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click: false,
+            },
+            voice: crate::cnc_game_engine::types::EvaPlayback {
+                last_eva_low_power_count: 0,
+                last_eva_insufficient_funds_count: 0,
+                last_eva_base_under_attack_count: 0,
+                last_eva_ally_under_attack_count: 0,
+                eva_recipient: {
+                    #[cfg(feature = "game_client")]
+                    {
+                        super::super::eva_delivery::EvaRecipient::new(audio.speaker)
+                    }
+                    #[cfg(not(feature = "game_client"))]
+                    {
+                        super::super::eva_delivery::EvaRecipient::new()
+                    }
+                },
+            },
+            selection: Default::default(),
+            replay: crate::cnc_game_engine::types::ReplayControls {
+                fast_forward: camera_settings.replay_fast_forward,
+                seek_target: None,
+            },
             current_player_id: 0,
-            game_paused: false,
-            pause_input_enabled_memory: true,
-            pause_mouse_visible_memory: true,
-            quit_menu_host_active: false,
-            popup_host_pause_owned: false,
-            popup_host_pause_music: false,
-            show_debug_info: debug_overlay,
-            show_health_bars: true,
-            show_fps: false,
-            // Ctrl+F3 is the all-unit diagnostic. Normal movement uses
-            // the selected unit's remaining route in modern_order_paths.
-            show_move_lines: false,
-            show_attack_lines: false,
-            frame_counter: 0,
-            render_call_count: 0,
-            fps: 0.0,
-            average_fps_tracker: super::super::run_loop::AverageFpsTracker::new(),
-            native_display: super::super::native_display::NativeDisplayState::new(),
-            last_new_game_identity: None,
-            #[cfg(feature = "game_client")]
-            replay_menu_metadata:
-                game_client::gui::shell::replay_menu::ReplayMenuMetadataPolicy::capture_application(
-                ),
-            last_frame_timing: None,
-            fixed_logic_step: None,
-            frame_clock: FrameClock::new(),
-            menu_loading_tick_accumulator: Duration::ZERO,
-            menu_loading_last_tick: Instant::now(),
-            diagnostics_overlay: None,
-            ui_manager,
-            pending_structure_placement: None,
-            pending_map_command: None,
-            prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click: false,
-
-            active_menu_shell_hook: None,
-            runtime_host_headless,
-            golden_capture: super::super::golden_capture::GoldenCapture::from_env(),
-            runtime_host_active,
-            runtime_host_update_timings: None,
-            runtime_host_base_ui_screen: None,
-            runtime_host_ui_screen_override: None,
-            runtime_host_saw_skirmish_menu: false,
-            runtime_host_last_gameplay_cmd: String::new(),
-            runtime_host_construction: None,
-            #[cfg(feature = "game_client")]
-            runtime_host_campaign_map_override: None,
-
-            pending_popup_save_slot: None,
-            pending_popup_save_display_name: None,
-            interactive_playability: InteractivePlayabilityEvidence::default(),
-            pending_match_start: None,
-            #[cfg(feature = "game_client")]
-            source_new_game_background: None,
-            physical_gather_carrier_ids: HashSet::new(),
-            pending_physical_gather_attempts: Vec::new(),
-            match_damage_applied: 0.0,
-            match_kills: 0,
-            runtime_host_pending_capture: false,
-            pending_shell_model_prewarm: VecDeque::new(),
-            menu_enter_frame: None,
-            shell_ui_enqueued_frame: None,
-            last_shell_prewarm_log: None,
-            shell_prewarm_completion_logged: false,
-            menu_world_frames_rendered: 0,
-            last_slow_menu_tick_log: None,
-            ingame_entered_at: None,
-            match_over: false,
-            victory_summary: None,
+            pause: Default::default(),
+            overlays: crate::cnc_game_engine::types::OverlayOptions {
+                show_debug_info: debug_overlay,
+                show_health_bars: true,
+                show_fps: false,
+                // Ctrl+F3 is the all-unit diagnostic. Normal movement uses
+                // the selected unit's remaining route in modern_order_paths.
+                show_move_lines: false,
+                show_attack_lines: false,
+                diagnostics_overlay: None,
+            },
+            host: crate::cnc_game_engine::types::InteractiveHost {
+                headless: runtime_host_headless,
+                golden_capture: super::super::golden_capture::GoldenCapture::from_env(),
+                active: runtime_host_active,
+                update_timings: None,
+                base_ui_screen: None,
+                ui_screen_override: None,
+                saw_skirmish_menu: false,
+                last_gameplay_cmd: String::new(),
+                construction: None,
+                #[cfg(feature = "game_client")]
+                campaign_map_override: None,
+                interactive_playability: InteractivePlayabilityEvidence::default(),
+                pending_capture: false,
+            },
+            outcome: Default::default(),
         };
         engine_assembly_timer.finish();
 
@@ -532,9 +469,9 @@ impl CnCGameEngine {
             warn!(
                 "Audio startup parity: music was not ready during init, marking engine as exiting"
             );
-            engine.current_state = GameState::Exiting;
-            engine.startup_target_state = None;
-            engine.startup_load_state = StartupLoadState::Complete;
+            engine.transition.current_state = GameState::Exiting;
+            engine.startup.target_state = None;
+            engine.startup.load_state = StartupLoadState::Complete;
         }
 
         Self::initialize_cpp_startup_masks();
@@ -547,9 +484,9 @@ impl CnCGameEngine {
         engine.hide_control_bar();
 
         if build_map_cache {
-            engine.current_state = GameState::Exiting;
-            engine.startup_load_state = StartupLoadState::Complete;
-            engine.startup_target_state = None;
+            engine.transition.current_state = GameState::Exiting;
+            engine.startup.load_state = StartupLoadState::Complete;
+            engine.startup.target_state = None;
             return Ok(engine);
         }
 
@@ -557,7 +494,7 @@ impl CnCGameEngine {
             return Ok(engine);
         }
 
-        let stats = engine.subsystem_manager.get_stats();
+        let stats = engine.application.subsystem_manager.get_stats();
         let total_duration = total_timer.finish();
         info!(
             "Initialized {} subsystems in {:.2}s (assets {:.2}s)",
@@ -697,7 +634,7 @@ impl CnCGameEngine {
             defaults.pitch_degrees,
             defaults.yaw_degrees,
         );
-        let camera = &game_logic.session_view.camera;
+        let camera = &game_logic.view.session_view.camera;
         let (camera_position, camera_look) = native_camera.basis().pose(
             Vec3::ZERO,
             camera.camera_zoom,
@@ -717,7 +654,7 @@ impl CnCGameEngine {
 
         // GameLogic created the default camera, then admitted the five application
         // policies above. Only the host viewport, native pose and matrices remain.
-        let camera = &mut game_logic.session_view.camera;
+        let camera = &mut game_logic.view.session_view.camera;
         camera.viewport = crate::presentation_frame::camera::viewport::TacticalViewport::for_display(
             size.width, size.height,
         )
@@ -823,7 +760,7 @@ impl CnCGameEngine {
             (
                 global.writable.frames_per_second_limit,
                 global.writable.use_fps_limit,
-                global.use_trees,
+                global.terrain.use_trees,
             )
         };
         let startup_terrain_lod = StartupTerrainLod::capture(
@@ -1132,11 +1069,11 @@ impl CnCGameEngine {
         let persistence_timer = BootStageTimer::start("boot.recorder_resource_savefile_init");
         let recorder_inputs = Self::capture_recorder_application_inputs(
             game_logic.get_current_map_name().to_owned(),
-            game_logic.logic_base_seed,
+            game_logic.timing.logic_base_seed,
             application_paths.root(),
         );
         game_logic
-            .replay_pending
+            .timing.replay_pending
             .reset_recorder_owned(recorder_inputs.clone());
         let resource_manager = ResourceManager::new();
         let mut save_file_manager =
@@ -1166,7 +1103,7 @@ impl CnCGameEngine {
         // CommonServices, so hand the authored palette to the world
         // explicitly instead of relying on whichever services were active
         // during startup parsing.
-        game_logic.player_setup.multiplayer_definitions = Some(std::sync::Arc::new(
+        game_logic.definitions.player_setup.multiplayer_definitions = Some(std::sync::Arc::new(
             game_engine::common::ini::ini_multiplayer::with_multiplayer_settings(Clone::clone),
         ));
         Ok(())
@@ -1235,8 +1172,8 @@ impl CnCGameEngine {
         let subsystem_reset_timer = BootStageTimer::start("boot.subsystem_reset_after_init");
         #[cfg(feature = "game_client")]
         let reset_result = self
-            .subsystem_manager
-            .reset_all_receiving_client(&mut self.game_client);
+            .application.subsystem_manager
+            .reset_all_receiving_client(&mut self.control.game_client);
         #[cfg(not(feature = "game_client"))]
         let reset_result = self.subsystem_manager.reset_all();
         if let Err(err) = reset_result {
@@ -1420,30 +1357,30 @@ impl CnCGameEngine {
     #[cfg(feature = "game_client")]
     fn initialize_client_content(&mut self, initial_file: String) -> anyhow::Result<()> {
         let game_text_timer = BootStageTimer::start("boot.game_text_store_load");
-        let text = self.game_client.ensure_game_text_store();
-        self.ui_manager.admit_game_text(text);
+        let text = self.control.game_client.ensure_game_text_store();
+        self.control.ui_manager.admit_game_text(text);
         game_text_timer.finish();
 
         // The host owns the window and GPU. Starting another event loop for
         // the Client here would deadlock on macOS.
         let game_client_early_timer =
             BootStageTimer::start("boot.game_client_core_asset_input_init");
-        if let Err(e) = self.game_client.init_core_subsystems() {
+        if let Err(e) = self.control.game_client.init_core_subsystems() {
             warn!("GameClient core subsystems init failed: {}", e);
         }
-        if let Err(e) = self.game_client.init_asset_systems() {
+        if let Err(e) = self.control.game_client.init_asset_systems() {
             warn!("GameClient asset systems init failed: {}", e);
         }
-        if let Err(e) = self.game_client.init_message_translators() {
+        if let Err(e) = self.control.game_client.init_message_translators() {
             warn!("GameClient message translators init failed: {}", e);
         }
-        if let Err(e) = self.game_client.init_input_subsystems() {
+        if let Err(e) = self.control.game_client.init_input_subsystems() {
             warn!("GameClient input subsystems init failed: {}", e);
         }
         game_client_early_timer.finish();
         {
             let settings = game_engine::common::global_data::read();
-            self.game_client.configure_shell_map(
+            self.control.game_client.configure_shell_map(
                 game_client::gui::campaign_launch_host_bridge::ShellMapSettings {
                     initial_file,
                     enabled: settings.writable.shell_map_on,
@@ -1452,9 +1389,9 @@ impl CnCGameEngine {
             );
         }
         let replay_menu_inputs = self.receiving_replay_menu_inputs();
-        let wnd_assets = Arc::clone(&self.application_assets);
+        let wnd_assets = Arc::clone(&self.application.application_assets);
         self
-            .game_client
+            .control.game_client
             .window_manager_owner()
             .with_manager(|manager| {
                 manager.bind_layout_source(move |path| {
@@ -1468,7 +1405,7 @@ impl CnCGameEngine {
         let movie_root = if std::env::var_os("GENERALS_ASSETS_DIR").is_none()
             && std::env::var_os("GENERALS_RETAIL_DIR").is_none()
         {
-            self.application_assets.lock().ok().and_then(|mut assets| {
+            self.application.application_assets.lock().ok().and_then(|mut assets| {
                 let files = assets.archive_file_system_mut();
                 files.get_archive_filename_for_file("Data/INI/Video.ini")
                     .and_then(|owner| movie_install_root(&owner))
@@ -1479,7 +1416,7 @@ impl CnCGameEngine {
         };
         let video_catalog = game_client::video_player::VideoIniCatalogSources::read_from(|path| {
             match super::super::startup_definition_source::read_optional_bytes(
-                self.application_assets.as_ref(),
+                self.application.application_assets.as_ref(),
                 path,
             ) {
                 Ok(source) => source,
@@ -1490,7 +1427,7 @@ impl CnCGameEngine {
             }
         });
         if let Err(e) = self
-            .game_client
+            .control.game_client
             .init_display_subsystems_with_startup_content(
                 Some(replay_menu_inputs),
                 &video_catalog,
@@ -1507,9 +1444,9 @@ impl CnCGameEngine {
         let map_cache_timer = BootStageTimer::start("boot.map_cache_update");
         lock_or_recover(&self.ensure_receiving_map_cache()).update_cache();
         map_cache_timer.finish();
-        self.game_client.set_drawable_texture_provider(Some(
+        self.control.game_client.set_drawable_texture_provider(Some(
             crate::graphics::render_pipeline::drawable_pipeline_texture_provider(Arc::clone(
-                &self.application_assets,
+                &self.application.application_assets,
             )),
         ));
 
@@ -1521,13 +1458,13 @@ impl CnCGameEngine {
             use game_client::gui::ui_renderer::UIRenderer;
 
             let ui_renderer_timer = BootStageTimer::start("boot.ui_renderer_create");
-            let device = self.graphics_system.device_arc();
-            let queue = self.graphics_system.queue_arc();
-            let format = self.graphics_system.color_format();
+            let device = self.render.graphics_system.device_arc();
+            let queue = self.render.graphics_system.queue_arc();
+            let format = self.render.graphics_system.color_format();
 
             match UIRenderer::new(device, queue, format) {
                 Ok(renderer) => {
-                    self.game_client.set_ui_renderer(renderer);
+                    self.control.game_client.set_ui_renderer(renderer);
                     info!(
                         "UIRenderer created from GraphicsSystem (format: {:?})",
                         format
@@ -1544,17 +1481,17 @@ impl CnCGameEngine {
 
         let game_client_tail_timer =
             BootStageTimer::start("boot.game_client_game_audio_init");
-        if let Err(e) = self.game_client.init_game_subsystems() {
+        if let Err(e) = self.control.game_client.init_game_subsystems() {
             warn!("GameClient game subsystems init failed: {}", e);
         }
-        if let Err(e) = self.game_client.post_process_display_strings() {
+        if let Err(e) = self.control.game_client.post_process_display_strings() {
             warn!("GameClient post-process display strings failed: {}", e);
         }
         // init_display_subsystems loaded GameText; publish its completed
         // immutable labels before any native event can open ReplayMenu.
         self.admit_replay_menu_application_metadata();
 
-        if let Err(e) = self.game_client.init_audio_subsystems() {
+        if let Err(e) = self.control.game_client.init_audio_subsystems() {
             warn!("GameClient audio subsystems init failed: {}", e);
         }
         game_client_tail_timer.finish();
@@ -1563,9 +1500,9 @@ impl CnCGameEngine {
         // Core owns its separate explicit bridge; do not install it here.
 
         self
-            .game_client
+            .control.game_client
             .bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
-                &self.game_logic.world_services,
+                &self.game_logic.services.world_services,
             )));
 
         // CampaignManager.cpp:226 resolves one file through the application's
@@ -1574,7 +1511,7 @@ impl CnCGameEngine {
             BootStageTimer::start("boot.campaign_definitions_admission");
         use game_engine::common::ini::ini_campaign::CampaignStore;
         let campaign_definitions = super::super::startup_definition_source::read_optional_text(
-            self.application_assets.as_ref(),
+            self.application.application_assets.as_ref(),
             "Data/INI/Campaign.ini",
         )
         .and_then(|source| {
@@ -1585,12 +1522,12 @@ impl CnCGameEngine {
                 .map_err(|error| error.to_string())
         });
         match campaign_definitions {
-            Ok(Some(campaigns)) => self.game_client
+            Ok(Some(campaigns)) => self.control.game_client
                 .mark_initialized_with_campaign_definitions(&campaigns),
-            Ok(None) => self.game_client.mark_initialized(),
+            Ok(None) => self.control.game_client.mark_initialized(),
             Err(error) => {
                 warn!("Receiving Campaign.ini admission failed: {error}");
-                self.game_client.mark_initialized();
+                self.control.game_client.mark_initialized();
             }
         }
         campaign_definitions_timer.finish();
@@ -1613,25 +1550,25 @@ impl CnCGameEngine {
         let presentation_definitions = Self::load_presentation_definitions(
             startup_sources,
             &|name| promotion_images.find(name).is_some(),
-            &self.application_assets,
+            &self.application.application_assets,
         )
         .map_err(anyhow::Error::msg)?;
         presentation_definitions_timer.finish();
         #[cfg(gpui_menu_native)]
-        self.control_bar.set_native_hud(
-            self.game_client.host_presents_startup()
-                && self.command_line.get_option_value("hud_backend").is_none_or(|mode| mode == "gpui"),
+        self.control.control_bar.set_native_hud(
+            self.control.game_client.host_presents_startup()
+                && self.application.command_line.get_option_value("hud_backend").is_none_or(|mode| mode == "gpui"),
         );
         #[cfg(feature = "game_client")]
         self
-            .control_bar
+            .control.control_bar
             .set_receiving_cameo_images(&promotion_images);
         #[cfg(feature = "game_client")]
         self
-            .game_client
+            .control.game_client
             .admit_receiving_ui_images(&promotion_images);
         #[cfg(feature = "game_client")]
-        self.game_client.admit_owned_world_animations(
+        self.control.game_client.admit_owned_world_animations(
             presentation_definitions.animation_templates(),
             &promotion_images,
         );
@@ -1644,22 +1581,22 @@ impl CnCGameEngine {
 
     async fn begin_shell_loading(&mut self) -> anyhow::Result<()> {
         self
-            .window
+            .application.window
             .set_title("Command & Conquer Generals Zero Hour - Loading...");
         #[cfg(gpui_menu_native)]
-        if self.game_client.host_presents_startup() {
+        if self.control.game_client.host_presents_startup() {
             // During construction the GPUI view has no engine yet. Preserve
             // logical sizing and progress without constructing a hidden WND.
-            let (width, height) = super::super::types::logical_window_extent_for_mode(&self.window, false);
-            self.game_client.window_manager_owner_ref().with_manager(|manager| {
+            let (width, height) = super::super::types::logical_window_extent_for_mode(&self.application.window, false);
+            self.control.game_client.window_manager_owner_ref().with_manager(|manager| {
                 manager.set_screen_size(width as i32, height as i32);
             });
             let play_intro = {
                 let global = game_engine::common::global_data::read();
                 global.writable.play_intro && global.writable.play_sizzle
             };
-            self.game_client.begin_host_startup_notice(play_intro);
-            self.loading_overlay_active = true;
+            self.control.game_client.begin_host_startup_notice(play_intro);
+            self.startup.loading_overlay_active = true;
         }
         self
             .ensure_shell_loading_overlay()
@@ -1695,3 +1632,5 @@ mod startup_overlay_tests {
         assert!(overlay_startup_rules(&invalid, fold).unwrap_err().to_string().starts_with("mod:"));
     }
 }
+
+include!("engine_init_defaults.rs");

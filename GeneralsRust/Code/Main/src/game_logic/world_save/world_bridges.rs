@@ -33,7 +33,7 @@ impl GameLogic {
     ) -> Vec<BridgeData> {
         let definitions = self.effective_terrain_roads();
         let assets = self.application_assets();
-        let files = &self.world_services.common().application.file_system;
+        let files = &self.services.world_services.common().application.file_system;
         let mut models = BridgeModels::default();
         spans
             .into_iter()
@@ -106,7 +106,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         use generals_sim::GameLogicError;
 
-        let owner = self.world_services.terrain().clone();
+        let owner = self.services.world_services.terrain().clone();
         let mut missing_template = false;
         for (mut info, template) in spans {
             let [from_left, from_right, to_left, to_right] = bridge_deck_corners(&info);
@@ -123,7 +123,7 @@ impl GameLogic {
                     let actor = self
                         .host_object(id)
                         .ok_or(GameLogicError::InvalidObject(id.0))?;
-                    let birth = std::sync::Arc::downgrade(&actor.visual_draw_identity_token);
+                    let birth = std::sync::Arc::downgrade(&actor.display.visual_draw_identity_token);
                     self.apply_update_obj_values_from_map_properties_with_effects(
                         id,
                         &properties,
@@ -140,7 +140,7 @@ impl GameLogic {
                         .ok_or(GameLogicError::InvalidObject(id.0))?
                         .set_orientation_with_partition_owner(angle, &mut self.partition_manager);
                     info.bridge_object_id = id.0;
-                    self.infrastructure.bridge_behavior
+                    self.economy.infrastructure.bridge_behavior
                         .register_span(id, from_left, from_right, to_left, to_right);
                 } else {
                     // The original retains the geometric bridge even without
@@ -168,7 +168,7 @@ impl GameLogic {
         &mut self,
         map_bridges: &std::collections::BTreeMap<MapBridgeSource, ObjectId>,
     ) {
-        let owner = self.world_services.terrain().clone();
+        let owner = self.services.world_services.terrain().clone();
         let mut removed = Vec::new();
         crate::write_or_recover(&owner)
             .for_each_bridge_mut(|bridge| {
@@ -186,7 +186,7 @@ impl GameLogic {
                     }
                 };
                 let Some((id, span)) =
-                    saved.and_then(|id| self.infrastructure.bridge_behavior.span(id).map(|span| (id, span)))
+                    saved.and_then(|id| self.economy.infrastructure.bridge_behavior.span(id).map(|span| (id, span)))
                 else {
                     removed.push((layer, source, info.bridge_object_id));
                     return;
@@ -194,7 +194,7 @@ impl GameLogic {
                 let towers = span.tower_ids;
                 if source.is_none() {
                     let [from_left, from_right, to_left, to_right] = bridge_deck_corners(info);
-                    self.infrastructure.bridge_behavior
+                    self.economy.infrastructure.bridge_behavior
                         .register_span(id, from_left, from_right, to_left, to_right);
                 }
                 self.pathfinding_system
@@ -213,8 +213,8 @@ impl GameLogic {
                 let terrain = crate::read_or_recover(&owner);
                 let ground_source = PathfindingGround::for_terrain(
                     terrain.geometry(),
-                    self.map_load.map_loaded,
-                    self.terrain.as_ref(),
+                    self.scenario.map_load.map_loaded,
+                    self.battle.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 self.pathfinding_system.grid.stamp_reserved_bridge_layer(
@@ -235,7 +235,7 @@ impl GameLogic {
         }
         // GameLogic::xfer calls Pathfinder::newMap after restoring the map
         // water and Objects. Classify both terrain and restored footprints.
-        if self.map_load.map_loaded && self.terrain.is_some() {
+        if self.scenario.map_load.map_loaded && self.battle.terrain.is_some() {
             self.sync_structure_path_blocks();
         } else {
             self.refresh_owned_bridge_pathfinder_states();
@@ -248,12 +248,12 @@ impl GameLogic {
         if updates.is_empty() {
             return;
         }
-        let owner = self.world_services.terrain();
+        let owner = self.services.world_services.terrain();
         let loan = crate::read_or_recover(owner);
         let ground = PathfindingGround::for_terrain(
             loan.geometry(),
-            self.map_load.map_loaded,
-            self.terrain.as_ref(),
+            self.scenario.map_load.map_loaded,
+            self.battle.terrain.as_ref(),
             &self.pathfinding_system.grid,
         );
         for (layer, destroyed) in updates {
@@ -280,7 +280,7 @@ impl GameLogic {
         let objects = self
             .objects
             .read()
-            .with_players(&self.players)
+            .with_players(&self.roster.players)
             .with_team_factory(&self.team_factory);
         self.pathfinding_system
             .grid
@@ -290,10 +290,10 @@ impl GameLogic {
                     old_destroyed
                 } else {
                     objects.lookup(&ObjectId(id)).is_none_or(|object| {
-                        object.health.current <= 0.0
-                            || object.health.maximum <= 0.0
-                            || object.body_damage_state == generals_sim::object::BodyDamageType::Rubble
-                            || self.infrastructure.bridge_behavior.is_scaffold_present(ObjectId(id))
+                        object.active_body_ledger.health.current <= 0.0
+                            || object.active_body_ledger.health.maximum <= 0.0
+                            || object.active_body_ledger.body_damage_state == generals_sim::object::BodyDamageType::Rubble
+                            || self.economy.infrastructure.bridge_behavior.is_scaffold_present(ObjectId(id))
                     })
                 };
                 (unclassified || destroyed != old_destroyed).then_some((layer, destroyed))
@@ -306,7 +306,7 @@ impl GameLogic {
         id: ObjectId,
         state: generals_sim::object::BodyDamageType,
     ) {
-        let owner = self.world_services.terrain().clone();
+        let owner = self.services.world_services.terrain().clone();
         let mut terrain = crate::write_or_recover(&owner);
         terrain.set_bridge_damage_state_for_object(id.0, state);
     }
@@ -323,7 +323,7 @@ impl GameLogic {
         pos: Vec3,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        let owner = self.world_services.terrain().clone();
+        let owner = self.services.world_services.terrain().clone();
         let removed = crate::write_or_recover(&owner)
             .detach_bridge_at(&glam::Vec3::new(pos.x, pos.z, pos.y));
         let Some(bridge) = removed else {
@@ -331,12 +331,12 @@ impl GameLogic {
         };
         let id = ObjectId(bridge.get_bridge_info().bridge_object_id);
         ({
-            let ground_owner = self.world_services.terrain();
+            let ground_owner = self.services.world_services.terrain();
             let ground_loan = crate::read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                self.map_load.map_loaded,
-                self.terrain.as_ref(),
+                self.scenario.map_load.map_loaded,
+                self.battle.terrain.as_ref(),
                 &self.pathfinding_system.grid,
             );
             self.pathfinding_system.grid.stamp_reserved_bridge_layer(
@@ -349,7 +349,7 @@ impl GameLogic {
             .grid
             .deactivate_bridge_layer(bridge.get_layer() as u8);
         let _ = self.destroy_object_with_effects(id, effects);
-        self.infrastructure.bridge_behavior.unregister_span(id);
+        self.economy.infrastructure.bridge_behavior.unregister_span(id);
         drop(bridge);
         true
     }

@@ -142,15 +142,15 @@ fn create_object_usa_ranger_binds_store_weapon_stats() {
         .set_primary_weapon_name(RANGER_PRIMARY_WEAPON)
         .set_secondary_weapon_name(RANGER_SECONDARY_WEAPON);
     // Explicit host stats must NOT be set — prove store path.
-    assert!(ranger.primary_weapon.is_none());
-    assert!(ranger.secondary_weapon.is_none());
-    logic.templates.insert("USA_Ranger".to_string(), ranger);
+    assert!(ranger.weapons.primary_weapon.is_none());
+    assert!(ranger.weapons.secondary_weapon.is_none());
+    logic.definitions.templates.insert("USA_Ranger".to_string(), ranger);
 
     let id = logic
         .create_object("USA_Ranger", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("create USA_Ranger");
     let obj = logic.objects.get(&id).expect("object");
-    let weapon = obj.weapon.as_ref().expect("weapon bound at create_object");
+    let weapon = obj.armament.weapon.as_ref().expect("weapon bound at create_object");
     assert!(
         (weapon.damage - Weapon::default().damage).abs() > 0.01,
         "expected store damage, got default-like {}",
@@ -164,7 +164,7 @@ fn create_object_usa_ranger_binds_store_weapon_stats() {
     assert!((weapon.range - 100.0).abs() < 0.01);
 
     let secondary = obj
-        .secondary_weapon
+        .armament.secondary_weapon
         .as_ref()
         .expect("secondary weapon bound at create_object");
     assert!(
@@ -277,7 +277,7 @@ fn create_object_technical_and_battlemaster_bind_authored_weapon_set() {
         .objects
         .get(&tid)
         .expect("technical obj")
-        .weapon
+        .armament.weapon
         .as_ref()
         .expect("technical weapon");
     assert!(
@@ -298,7 +298,7 @@ fn create_object_technical_and_battlemaster_bind_authored_weapon_set() {
         .objects
         .get(&bid)
         .expect("battle obj")
-        .weapon
+        .armament.weapon
         .as_ref()
         .expect("battle weapon");
     assert!(
@@ -343,31 +343,31 @@ fn fire_until_flashbang_lands(
         {
             let atk = logic.objects.get_mut(&attacker_id).expect("attacker");
             if reset_primary {
-                if let Some(w) = atk.weapon.as_mut() {
+                if let Some(w) = atk.armament.weapon.as_mut() {
                     w.last_fire_time = 0.0;
                     w.reload_time = 0.1;
                 }
             }
-            if let Some(w) = atk.secondary_weapon.as_mut() {
+            if let Some(w) = atk.armament.secondary_weapon.as_deref_mut() {
                 w.last_fire_time = 0.0;
                 w.reload_time = 0.1;
             }
         }
         logic.set_current_frame(frame);
-        logic.logic_random.script_unit_real(0.0);
-        logic.logic_random.script_unit_real(0.0);
+        logic.timing.logic_random.script_unit_real(0.0);
+        logic.timing.logic_random.script_unit_real(0.0);
         let before = logic
             .objects
             .get(&target_id)
             .expect("target")
-            .health
+            .active_body_ledger.health
             .current;
         let _ = logic.update_combat(&[attacker_id, target_id], 1.0 / 60.0);
         if first_shot.is_none() {
             let a = logic.objects.get(&attacker_id).expect("attacker");
-            let pri = a.weapon.as_ref().is_some_and(|w| w.last_fire_frame != 0);
+            let pri = a.armament.weapon.as_ref().is_some_and(|w| w.last_fire_frame != 0);
             let sec = a
-                .secondary_weapon
+                .armament.secondary_weapon
                 .as_ref()
                 .is_some_and(|w| w.last_fire_frame != 0);
             if pri || sec {
@@ -379,7 +379,7 @@ fn fire_until_flashbang_lands(
             .objects
             .get(&target_id)
             .expect("target")
-            .health
+            .active_body_ledger.health
             .current;
         dealt = before - after;
         if stop_on_damage && dealt > 0.0 {
@@ -399,9 +399,9 @@ fn chooser_diag(
     let a = logic.objects.get(&attacker_id).expect("attacker");
     format!(
         "chose={chose} active_slot={} auto_choose_secondary={} secondary={:?} lock={:?}",
-        a.firing.active_weapon_slot,
+        a.armament.firing.active_weapon_slot,
         a.thing().template.slot_allows_auto_choose(1),
-        a.secondary_weapon.as_ref().map(|w| (
+        a.armament.secondary_weapon.as_deref().map(|w| (
             w.damage,
             w.range,
             w.min_range,
@@ -409,7 +409,7 @@ fn chooser_diag(
             w.can_target_ground,
             w.can_target_air
         )),
-        a.firing.weapon_lock_type,
+        a.armament.firing.weapon_lock_type,
     )
 }
 
@@ -431,7 +431,7 @@ fn update_combat_secondary_considered_vs_structure() {
         .set_health(120.0)
         .set_primary_weapon_name(RANGER_PRIMARY_WEAPON)
         .set_secondary_weapon_name(RANGER_SECONDARY_WEAPON);
-    logic.templates.insert("USA_Ranger".to_string(), ranger);
+    logic.definitions.templates.insert("USA_Ranger".to_string(), ranger);
 
     let mut bunker = ThingTemplate::new("GLA_Tunnel");
     bunker
@@ -439,7 +439,7 @@ fn update_combat_secondary_considered_vs_structure() {
         .add_kind_of(KindOf::Attackable)
         .add_kind_of(KindOf::Selectable)
         .set_health(500.0);
-    logic.templates.insert("GLA_Tunnel".to_string(), bunker);
+    logic.definitions.templates.insert("GLA_Tunnel".to_string(), bunker);
 
     let attacker_id = logic
         .create_object("USA_Ranger", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -450,8 +450,8 @@ fn update_combat_secondary_considered_vs_structure() {
     // Sanity: both slots bound; secondary raw damage exceeds primary.
     {
         let atk = logic.objects.get(&attacker_id).expect("attacker");
-        let p = atk.weapon.as_ref().expect("primary").damage;
-        let s = atk.secondary_weapon.as_ref().expect("secondary").damage;
+        let p = atk.armament.weapon.as_ref().expect("primary").damage;
+        let s = atk.armament.secondary_weapon.as_deref().expect("secondary").damage;
         assert!(s > p, "secondary should out-damage primary (s={s} p={p})");
     }
 
@@ -459,16 +459,16 @@ fn update_combat_secondary_considered_vs_structure() {
         let atk = logic.objects.get_mut(&attacker_id).expect("attacker");
         atk.attack_target(
             target_id,
-            logic.frame,
+            logic.timing.frame,
             &mut logic.events.attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         // Ensure both ready.
-        if let Some(w) = atk.weapon.as_mut() {
+        if let Some(w) = atk.armament.weapon.as_mut() {
             w.last_fire_time = 0.0;
             w.reload_time = 0.1;
         }
-        if let Some(w) = atk.secondary_weapon.as_mut() {
+        if let Some(w) = atk.armament.secondary_weapon.as_deref_mut() {
             w.last_fire_time = 0.0;
             w.reload_time = 0.1;
         }
@@ -480,11 +480,11 @@ fn update_combat_secondary_considered_vs_structure() {
     // have been re-evaluated (not skipped), and the loop must have converged.
     let atk = logic.objects.get(&attacker_id).expect("attacker");
     let sec_last = atk
-        .secondary_weapon
+        .armament.secondary_weapon
         .as_ref()
         .map(|w| w.last_fire_time)
         .unwrap_or(0.0);
-    let pri_last = atk.weapon.as_ref().map(|w| w.last_fire_time).unwrap_or(0.0);
+    let pri_last = atk.armament.weapon.as_ref().map(|w| w.last_fire_time).unwrap_or(0.0);
     assert!(
         sec_last > 0.0 || pri_last > 0.0,
         "chooser must fire the armor-adjusted best slot vs structures"
@@ -509,8 +509,8 @@ fn update_combat_prefers_secondary_damage_vs_infantry() {
         .set_secondary_weapon_name(RANGER_SECONDARY_WEAPON);
     // WeaponSet PreferredAgainst = SECONDARY INFANTRY (C++ WeaponSet.cpp:869-877
     // keeps such a weapon chosen while it merely reloads).
-    ranger.preferred_against[1].push(KindOf::Infantry);
-    logic.templates.insert("USA_Ranger".to_string(), ranger);
+    ranger.weapons.preferred_against[1].push(KindOf::Infantry);
+    logic.definitions.templates.insert("USA_Ranger".to_string(), ranger);
 
     let mut rebel = ThingTemplate::new("GLA_Soldier");
     rebel
@@ -518,7 +518,7 @@ fn update_combat_prefers_secondary_damage_vs_infantry() {
         .add_kind_of(KindOf::Attackable)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    logic.templates.insert("GLA_Soldier".to_string(), rebel);
+    logic.definitions.templates.insert("GLA_Soldier".to_string(), rebel);
 
     let attacker_id = logic
         .create_object("USA_Ranger", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -529,8 +529,8 @@ fn update_combat_prefers_secondary_damage_vs_infantry() {
 
     let (primary_dmg, secondary_dmg) = {
         let atk = logic.objects.get(&attacker_id).expect("attacker");
-        let p = atk.weapon.as_ref().expect("primary").damage;
-        let s = atk.secondary_weapon.as_ref().expect("secondary").damage;
+        let p = atk.armament.weapon.as_ref().expect("primary").damage;
+        let s = atk.armament.secondary_weapon.as_deref().expect("secondary").damage;
         assert!(s > p, "FlashBang secondary must out-damage primary");
         (p, s)
     };
@@ -539,15 +539,15 @@ fn update_combat_prefers_secondary_damage_vs_infantry() {
         let atk = logic.objects.get_mut(&attacker_id).expect("attacker");
         atk.attack_target(
             target_id,
-            logic.frame,
+            logic.timing.frame,
             &mut logic.events.attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        if let Some(w) = atk.weapon.as_mut() {
+        if let Some(w) = atk.armament.weapon.as_mut() {
             w.last_fire_time = 0.0;
             w.reload_time = 0.1;
         }
-        if let Some(w) = atk.secondary_weapon.as_mut() {
+        if let Some(w) = atk.armament.secondary_weapon.as_deref_mut() {
             w.last_fire_time = 0.0;
             w.reload_time = 0.1;
         }
@@ -570,7 +570,7 @@ fn update_combat_prefers_secondary_damage_vs_infantry() {
     // While the preferred secondary reloads, the primary must stay idle.
     let atk = logic.objects.get(&attacker_id).expect("attacker");
     assert_eq!(
-        atk.weapon.as_ref().map(|w| w.last_fire_frame),
+        atk.armament.weapon.as_ref().map(|w| w.last_fire_frame),
         Some(0),
         "primary must stay idle while the preferred secondary reloads"
     );
@@ -591,7 +591,7 @@ fn update_combat_uses_secondary_when_primary_reloading() {
         .set_health(120.0)
         .set_primary_weapon_name(RANGER_PRIMARY_WEAPON)
         .set_secondary_weapon_name(RANGER_SECONDARY_WEAPON);
-    logic.templates.insert("USA_Ranger".to_string(), ranger);
+    logic.definitions.templates.insert("USA_Ranger".to_string(), ranger);
 
     let mut rebel = ThingTemplate::new("GLA_Soldier");
     rebel
@@ -599,7 +599,7 @@ fn update_combat_uses_secondary_when_primary_reloading() {
         .add_kind_of(KindOf::Attackable)
         .add_kind_of(KindOf::Selectable)
         .set_health(200.0);
-    logic.templates.insert("GLA_Soldier".to_string(), rebel);
+    logic.definitions.templates.insert("GLA_Soldier".to_string(), rebel);
 
     let attacker_id = logic
         .create_object("USA_Ranger", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -611,7 +611,7 @@ fn update_combat_uses_secondary_when_primary_reloading() {
     let secondary_dmg = logic
         .objects
         .get(&attacker_id)
-        .and_then(|a| a.secondary_weapon.as_ref())
+        .and_then(|a| a.armament.secondary_weapon.as_deref())
         .map(|w| w.damage)
         .unwrap_or(0.0);
 
@@ -619,16 +619,16 @@ fn update_combat_uses_secondary_when_primary_reloading() {
         let atk = logic.objects.get_mut(&attacker_id).expect("attacker");
         atk.attack_target(
             target_id,
-            logic.frame,
+            logic.timing.frame,
             &mut logic.events.attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         // Primary still on cooldown; secondary ready.
-        if let Some(w) = atk.weapon.as_mut() {
+        if let Some(w) = atk.armament.weapon.as_mut() {
             w.last_fire_time = 100.0;
             w.reload_time = 10.0;
         }
-        if let Some(w) = atk.secondary_weapon.as_mut() {
+        if let Some(w) = atk.armament.secondary_weapon.as_deref_mut() {
             w.last_fire_time = 0.0;
             w.reload_time = 0.1;
         }
@@ -1446,12 +1446,12 @@ fn estimate_sniper_refuses_empty_and_uc_structures() {
     ] {
         let mut template = ThingTemplate::new("EstimateStructure");
         template.add_kind_of(KindOf::Structure).set_health(100.0);
-        template.contain_module.kind = kind;
+        template.transport.contain_module.kind = kind;
         let mut object =
             crate::game_logic::Object::new(template, crate::game_logic::ObjectId(10), Team::GLA);
         if occupants != 0 {
             object
-                .building_data
+                .work.building_data
                 .as_mut()
                 .unwrap()
                 .garrisoned_units
@@ -1568,7 +1568,7 @@ fn nearer_bridge_end_is_not_span_center() {
     let mut bridge =
         crate::game_logic::Object::new(tmpl, crate::game_logic::ObjectId(1), Team::Neutral);
     bridge.set_position(center);
-    bridge.selection_radius = 40.0;
+    bridge.display.selection_radius = 40.0;
     let aim = crate::game_logic::combat::nearer_live_bridge_attack_point(from, &bridge);
     assert!(aim.x < center.x, "nearer end {aim:?} vs center {center:?}");
     assert!((aim.x - 60.0).abs() < 1.0);

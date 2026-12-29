@@ -30,7 +30,7 @@ struct Observation {
 fn observe(owner: &GameLogic, id: ObjectId) -> Observation {
     let unit = owner.host_object(id).unwrap();
     Observation {
-        frame: owner.frame,
+        frame: owner.timing.frame,
         state: unit.ai_state().clone(),
         phase: unit.unit_ai_runtime.guard_phase(),
         deadline: unit.unit_ai_runtime.guard_scan_deadline(),
@@ -41,26 +41,26 @@ fn observe(owner: &GameLogic, id: ObjectId) -> Observation {
         velocity: unit.movement.velocity,
         path: unit.movement.path.coords(),
         index: unit.movement.path.cursor_ordinal(&unit.movement.path_cursor),
-        destination: unit.navigation.requested_destination,
-        path_goal: unit.navigation.path_goal_position,
+        destination: unit.motion.navigation.requested_destination,
+        path_goal: unit.motion.navigation.path_goal_position,
         moving: unit.status.moving,
-        waiting: unit.navigation.waiting_for_path,
-        through_units: unit.collision.can_path_through_units,
+        waiting: unit.motion.navigation.waiting_for_path,
+        through_units: unit.motion.collision.can_path_through_units,
         adjust: unit.adjust_destinations(),
     }
 }
 
 fn step(owner: &mut GameLogic) -> u32 {
-    let processed = owner.frame;
+    let processed = owner.timing.frame;
     owner.update_with_dt_budget(1.0 / 30.0, 1);
-    assert_eq!(owner.frame, processed + 1, "one real fixed step must run");
+    assert_eq!(owner.timing.frame, processed + 1, "one real fixed step must run");
     processed
 }
 
 fn idle_world() -> (GameLogic, ObjectId) {
     let (mut owner, id, _) = world();
     authored_rates(&mut owner, 60, 7);
-    owner.host_object_mut(id).unwrap().vision.vision_range = 100.0;
+    owner.host_object_mut(id).unwrap().sensors.vision.vision_range = 100.0;
     step(&mut owner); // Wake Movement before admitting the order/overlay.
     assert_eq!(
         execute(
@@ -80,7 +80,7 @@ fn idle_world() -> (GameLogic, ObjectId) {
 }
 
 fn overlay(owner: &mut GameLogic, id: ObjectId, until: u32, distance: f32) -> Vec3 {
-    let frame = owner.frame;
+    let frame = owner.timing.frame;
     let unit = owner.host_object_mut(id).unwrap();
     let end = unit.get_position() + Vec3::new(distance, 0.0, 0.0);
     // Same explicit path/deadline admission as the real tunnel producer.
@@ -88,11 +88,11 @@ fn overlay(owner: &mut GameLogic, id: ObjectId, until: u32, distance: f32) -> Ve
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(0);
     unit.movement.target_position = Some(end);
     unit.movement.velocity = Vec3::ZERO;
-    unit.navigation.requested_destination = Some(end);
-    unit.navigation.path_goal_position = Some(end);
-    unit.navigation.waiting_for_path = false;
-    unit.navigation.close_enough_dist = Some(1.0);
-    unit.collision.can_path_through_units = true;
+    unit.motion.navigation.requested_destination = Some(end);
+    unit.motion.navigation.path_goal_position = Some(end);
+    unit.motion.navigation.waiting_for_path = false;
+    unit.motion.navigation.close_enough_dist = Some(1.0);
+    unit.motion.collision.can_path_through_units = true;
     unit.set_adjust_destinations(false);
     unit.unit_ai_runtime.set_quick_exit_deadline(Some(until));
     unit.set_ai_state(
@@ -111,7 +111,7 @@ fn overlay(owner: &mut GameLogic, id: ObjectId, until: u32, distance: f32) -> Ve
 fn deadline_equality_control_integrates_unfinished_temporary_route() {
     let (mut owner, id) = idle_world();
     let end = overlay(&mut owner, id, 10, 200.0);
-    owner.frame = 9;
+    owner.timing.frame = 9;
     step(&mut owner);
     let before = observe(&owner, id);
     assert_eq!(step(&mut owner), 10);
@@ -131,7 +131,7 @@ fn deadline_equality_moves_but_expired_idle_overlay_stops_before_locomotion() {
         .unit_ai_runtime
         .set_guard_scan_deadline(Some(11));
     let end = overlay(&mut owner, id, 10, 200.0);
-    owner.frame = 9;
+    owner.timing.frame = 9;
     step(&mut owner);
     let before = observe(&owner, id);
     assert_eq!(step(&mut owner), 10);
@@ -286,7 +286,7 @@ fn authored_close_enough_completes_before_the_hardcoded_one_unit_band() {
         .unit_ai_runtime
         .set_guard_scan_deadline(Some(500));
     let end = overlay(&mut owner, id, 500, 20.0);
-    owner.host_object_mut(id).unwrap().navigation.close_enough_dist = Some(6.0);
+    owner.host_object_mut(id).unwrap().motion.navigation.close_enough_dist = Some(6.0);
     let initial = owner.host_object(id).unwrap().get_position();
     let mut near = None;
     for _ in 0..150 {
@@ -378,7 +378,7 @@ fn suspended_overlay_snapshot_preserves_future_full_step_continuation() {
         .unit_ai_runtime
         .set_guard_scan_deadline(Some(11));
     overlay(&mut source, id, 10, 200.0);
-    source.frame = 9;
+    source.timing.frame = 9;
     step(&mut source);
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
@@ -427,8 +427,8 @@ fn same_id_world_temporary_and_base_state_updates_are_independent() {
         .set_guard_scan_deadline(Some(41));
     overlay(&mut first, id, 10, 200.0);
     overlay(&mut second, id, 40, 300.0);
-    first.frame = 11;
-    second.frame = 41;
+    first.timing.frame = 11;
+    second.timing.frame = 41;
     let initial_second = observe(&second, id);
     step(&mut first);
     assert_eq!(observe(&second, id), initial_second);
@@ -463,7 +463,7 @@ fn actual_tunnel_sally_installs_and_suspends_owned_guard_overlay() {
         .host_object_mut(tunnel)
         .unwrap()
         .install_tunnel_network(10);
-    owner.host_object_mut(id).unwrap().navigation.close_enough_dist = Some(1.0);
+    owner.host_object_mut(id).unwrap().motion.navigation.close_enough_dist = Some(1.0);
     assert!(owner.unit_command_guard_object(id, tunnel));
     let unit = owner.host_object_mut(id).unwrap();
     unit.stop_moving(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
@@ -473,30 +473,30 @@ fn actual_tunnel_sally_installs_and_suspends_owned_guard_overlay() {
         .set_guard_anchor(Some(Vec3::new(200.0, 0.0, 200.0)));
     owner.set_fixture_object_contained_by(id, Some(tunnel));
     let key = owner.host_object(tunnel).unwrap().tunnel_system_key();
-    owner.infrastructure.tunnel_network.on_tunnel_created(key, tunnel);
-    assert!(owner.infrastructure.tunnel_network.record_enter(key, id, tunnel));
+    owner.economy.infrastructure.tunnel_network.on_tunnel_created(key, tunnel);
+    assert!(owner.economy.infrastructure.tunnel_network.record_enter(key, id, tunnel));
     owner
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .set_map_relationship(2, game_engine::common::game_common::Relationship::Enemies);
-    owner.host_object_mut(tunnel).unwrap().target = Some(enemy);
+    owner.host_object_mut(tunnel).unwrap().targeting.target = Some(enemy);
     // Admission uses actual TunnelContain/AITNGuard producer; acceptance below
     // drives the whole fixed-step boundary, not another support-only update.
     let _ = owner.update_support_states(&[tunnel, id, enemy], 1.0 / 30.0);
     let admitted = observe(&owner, id);
-    assert_eq!(owner.host_object(id).unwrap().contained_by, None);
+    assert_eq!(owner.host_object(id).unwrap().transit.contained_by, None);
     assert_eq!(admitted.state, AIState::Moving);
     assert_eq!(admitted.phase, Some(GuardPhase::Idle));
     assert_eq!(admitted.deadline, Some(500));
-    assert_eq!(admitted.quick, Some(owner.frame + 300));
+    assert_eq!(admitted.quick, Some(owner.timing.frame + 300));
     assert!(admitted.through_units && !admitted.adjust);
     assert_eq!(admitted.path.len(), 2);
     assert!((admitted.position - *admitted.path.last().unwrap()).length() > 1.0);
-    let deadline = owner.frame + 300;
+    let deadline = owner.timing.frame + 300;
     // Isolate the original end-frame inclusion on this admitted route without
     // manufacturing any exit flags or replacing its actual door path.
-    owner.frame = deadline - 1;
+    owner.timing.frame = deadline - 1;
     step(&mut owner);
     let before_deadline = observe(&owner, id);
     assert_eq!(
@@ -551,7 +551,7 @@ fn expired_object_overlay_fresh_return_cancellation(delayed: bool) {
         .unit_ai_runtime
         .set_guard_scan_deadline(Some(11));
     let temporary_goal = overlay(&mut owner, id, 10, 200.0);
-    owner.frame = 10;
+    owner.timing.frame = 10;
     step(&mut owner);
     let suspended = observe(&owner, id);
     assert_eq!(suspended.quick, Some(10));
@@ -563,9 +563,9 @@ fn expired_object_overlay_fresh_return_cancellation(delayed: bool) {
     if delayed {
         // Real requestPath's recent-path throttle, not a fake waiting flag.
         // A fresh frame11 request must remain pending instead of being erased.
-        owner.host_object_mut(id).unwrap().navigation.path_timestamp = 10;
+        owner.host_object_mut(id).unwrap().motion.navigation.path_timestamp = 10;
     } else {
-        owner.host_object_mut(id).unwrap().navigation.path_timestamp = 0;
+        owner.host_object_mut(id).unwrap().motion.navigation.path_timestamp = 0;
     }
     let mut adjusted_goal = moved_anchor;
     owner.adjust_guard_goal(id, &mut adjusted_goal);
@@ -598,7 +598,7 @@ fn expired_object_overlay_fresh_return_cancellation(delayed: bool) {
             resumed.waiting,
             "recent-path admission must preserve the actual pending request"
         );
-        assert!(owner.host_object(id).unwrap().navigation.queue_for_path_frame > 0);
+        assert!(owner.host_object(id).unwrap().motion.navigation.queue_for_path_frame > 0);
         assert_eq!(
             resumed.path.last().copied(),
             Some(temporary_goal),

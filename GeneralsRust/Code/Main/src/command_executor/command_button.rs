@@ -204,7 +204,7 @@ impl<'a> CommandExecutor<'a> {
                         object
                             .thing()
                             .template
-                            .special_power_modules
+                            .powers.special_power_modules
                             .iter()
                             .find(|module| module.special_power_template == template)
                             .and_then(|module| module.command_power.clone())

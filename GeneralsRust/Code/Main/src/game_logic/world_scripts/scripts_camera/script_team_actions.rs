@@ -15,7 +15,7 @@ impl GameLogic {
         power_name: &str,
     ) -> Option<crate::command_system::SpecialPowerType> {
         let obj = self.host_object(id)?;
-        for module in &obj.thing().template.special_power_modules {
+        for module in &obj.thing().template.powers.special_power_modules {
             if module
                 .special_power_template
                 .eq_ignore_ascii_case(power_name)
@@ -32,7 +32,7 @@ impl GameLogic {
             .template
             .special_power_module_for_command(&power)
             .is_some()
-            || obj.special_powers.cooldowns.contains_key(&power)
+            || obj.abilities.special_powers.cooldowns.contains_key(&power)
         {
             Some(power)
         } else {
@@ -85,7 +85,7 @@ impl GameLogic {
             }
         }
         // C++ doSpecialPower* COMMAND_FIRED_BY_SCRIPT — location-only stays swath.
-        self.special_power_strikes
+        self.special_ops.special_power_strikes
             .note_script_fired_special_power(id);
         if let Some(wid) = waypoint_id {
             if crate::game_logic::special_power_strikes::HostSuperweaponKind::from_command_power(
@@ -93,7 +93,7 @@ impl GameLogic {
             ) == Some(
                 crate::game_logic::special_power_strikes::HostSuperweaponKind::ParticleCannon,
             ) {
-                self.special_power_strikes
+                self.special_ops.special_power_strikes
                     .note_scripted_waypoint_special_power(id, wid);
             }
         }
@@ -166,9 +166,9 @@ impl GameLogic {
                 .get_controlling_player_id()
         };
         if let Some(player_id) = player_id {
-            let mut ai = std::mem::take(&mut self.ai_manager);
+            let mut ai = std::mem::take(&mut self.behavior.ai_manager);
             ai.guard_supply_center_for_team(self, player_id, &members, supplies);
-            self.ai_manager = ai;
+            self.behavior.ai_manager = ai;
         }
         Ok(())
     }
@@ -312,7 +312,7 @@ impl GameLogic {
             if !relationship_ok {
                 continue;
             }
-            let cost = obj.thing().template.build_cost.supplies as i32;
+            let cost = obj.thing().template.construction.build_cost.supplies as i32;
             if best.map(|(c, _)| cost > c).unwrap_or(true) {
                 best = Some((cost, obj.id));
             }
@@ -339,7 +339,7 @@ impl GameLogic {
             return false;
         }
         if let Some(actions) = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .map(|content| content.action_definitions())
         {
@@ -369,7 +369,7 @@ impl GameLogic {
         ability: &str,
     ) -> SpecialPowerCommandOption {
         if let Some(actions) = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .map(|content| content.action_definitions())
         {
@@ -401,7 +401,7 @@ impl GameLogic {
         use game_engine::common::game_common::Relationship;
         let Some(oid) = candidate.owner_player_id else {
             let vt = self
-                .players
+                .roster.players
                 .get(&viewer)
                 .map(|p| p.team)
                 .unwrap_or(Team::Neutral);
@@ -413,17 +413,17 @@ impl GameLogic {
             }
             return Relationship::Enemies;
         };
-        self.players
+        self.roster.players
             .get(&viewer)
             .and_then(|p| p.map_relationship(oid))
             .unwrap_or_else(|| {
                 let vt = self
-                    .players
+                    .roster.players
                     .get(&viewer)
                     .map(|p| p.team)
                     .unwrap_or(candidate.team);
                 let ot = self
-                    .players
+                    .roster.players
                     .get(&oid)
                     .map(|p| p.team)
                     .unwrap_or(candidate.team);
@@ -442,22 +442,22 @@ impl GameLogic {
         use crate::game_logic::Team;
         use game_engine::common::game_common::Relationship;
         let mut mask = 0u32;
-        for &oid in self.players.keys() {
+        for &oid in self.roster.players.keys() {
             if oid == attacker_pid {
                 continue;
             }
             let rel = self
-                .players
+                .roster.players
                 .get(&attacker_pid)
                 .and_then(|p| p.map_relationship(oid))
                 .unwrap_or_else(|| {
                     let vt = self
-                        .players
+                        .roster.players
                         .get(&attacker_pid)
                         .map(|p| p.team)
                         .unwrap_or(Team::Neutral);
                     let ot = self
-                        .players
+                        .roster.players
                         .get(&oid)
                         .map(|p| p.team)
                         .unwrap_or(Team::Neutral);
@@ -483,7 +483,7 @@ impl GameLogic {
                     continue;
                 }
                 let rel = self
-                    .players
+                    .roster.players
                     .get(&attacker_pid)
                     .and_then(|p| p.map_relationship(pid))
                     .unwrap_or(Relationship::Enemies);
@@ -516,7 +516,7 @@ impl GameLogic {
     ) -> Option<glam::Vec3> {
         let enemy_mask = self.host_script_enemy_player_mask(attacker_pid);
         let source = glam::Vec3::new(origin.x, origin.z, 0.0);
-        let location = lock_or_recover(self.world_services.shroud())
+        let location = lock_or_recover(self.services.world_services.shroud())
             .nearest_host_scalar_group(
                 &source,
                 enemy_mask,
@@ -708,11 +708,11 @@ impl GameLogic {
             // controller may have redirected it to neutral. Never overwrite
             // that canonical name from the original requested script string.
             if let Some(unit_name) = name {
-                obj.name = unit_name.to_string();
+                obj.identity.name = unit_name.to_string();
             }
         }
         if let Some(unit_name) = name {
-            if old_named_object.is_some() || self.scripting.named_script_cache.did_exist(unit_name) {
+            if old_named_object.is_some() || self.scenario.scripting.named_script_cache.did_exist(unit_name) {
                 self.transfer_receiving_script_name(unit_name, id);
             } else {
                 self.add_receiving_named_script_object(id);
@@ -774,7 +774,7 @@ impl GameLogic {
                 // evacuation callbacks.
                 let Some((position, ground_height)) = self
                     .host_object(id)
-                    .map(|object| (object.get_position(), object.surface.ground_height))
+                    .map(|object| (object.get_position(), object.motion.surface.ground_height))
                 else {
                     continue;
                 };
@@ -899,12 +899,12 @@ impl GameLogic {
     pub(super) fn host_script_contain_slots_available(
         obj: &crate::game_logic::object::Object,
     ) -> i32 {
-        if let Some(bd) = obj.building_data.as_ref() {
+        if let Some(bd) = obj.work.building_data.as_ref() {
             return bd.max_garrison as i32 - bd.garrisoned_units.len() as i32;
         }
-        let max = obj.passengers.max_transport as i32;
+        let max = obj.transit.passengers.max_transport as i32;
         if max > 0 {
-            return max - obj.occupants.len() as i32;
+            return max - obj.transit.occupants.len() as i32;
         }
         0
     }
@@ -927,8 +927,8 @@ impl GameLogic {
         if Self::host_script_contain_slots_available(building) <= 0 {
             return false;
         }
-        building.passengers.player_who_entered.is_none()
-            || (player_id.is_some() && building.passengers.player_who_entered == player_id)
+        building.transit.passengers.player_who_entered.is_none()
+            || (player_id.is_some() && building.transit.passengers.player_who_entered == player_id)
     }
 
     pub(super) fn host_script_ai_enter(
@@ -950,9 +950,9 @@ impl GameLogic {
         let _ = self.apply_unit_locomotor_set(unit, "normal");
         self.unit_command_stop_moving_order_target(unit, Some(dest))?;
         if !self.unit_command_path_with_state_ignoring(unit, pos, AIState::Entering, Some(dest))? {
-            let frame = self.frame;
+            let frame = self.timing.frame;
             if let Some((obj, audio_events)) = self.host_object_and_audio_events_mut(unit) {
-                obj.blocking.ignored_obstacle_id = Some(dest);
+                obj.motion.blocking.ignored_obstacle_id = Some(dest);
                 obj.set_ai_state(
                     AIState::Entering,
                     frame,
@@ -981,7 +981,7 @@ impl GameLogic {
     ) {
         self.host_object_leave_group(id);
         let _ = self.apply_unit_locomotor_set(id, "normal");
-        let Some(cid) = self.host_object(id).and_then(|obj| obj.contained_by) else {
+        let Some(cid) = self.host_object(id).and_then(|obj| obj.transit.contained_by) else {
             return;
         };
         let pos = self
@@ -1009,7 +1009,7 @@ impl GameLogic {
             // actual container capacity is checked during the later visit.
             return is_internet;
         }
-        let Some(player_id) = player_id.filter(|id| self.players.contains_key(id)) else {
+        let Some(player_id) = player_id.filter(|id| self.roster.players.contains_key(id)) else {
             return false;
         };
         if building.status.effectively_dead
@@ -1023,11 +1023,11 @@ impl GameLogic {
         }
         let relationship = Self::object_relationship_from_owner_to_team_identity(
             &self.team_factory,
-            &self.players,
+            &self.roster.players,
             Some(player_id),
             building.owner_player_id,
-            building.team_instance_id,
-            &building.team_instance_name,
+            building.identity.team_instance_id,
+            &building.identity.team_instance_name,
         );
         relationship == Relationship::Neutral && building.garrison_count() == 0
     }
@@ -1151,13 +1151,13 @@ impl GameLogic {
             if !obj.is_kind_of(KindOf::Structure)
                 || obj.status.off_map != unit_off_map
                 || obj.is_kind_of(KindOf::FSInternetCenter) != unit_is_hacker
-                || obj.get_template().contain_module.kind
+                || obj.get_template().transport.contain_module.kind
                     == crate::game_logic::ContainModuleKind::None
             {
                 continue;
             }
-            if obj.passengers.player_who_entered.is_some()
-                && (player_id.is_none() || obj.passengers.player_who_entered != player_id)
+            if obj.transit.passengers.player_who_entered.is_some()
+                && (player_id.is_none() || obj.transit.passengers.player_who_entered != player_id)
             {
                 continue;
             }
@@ -1259,7 +1259,7 @@ impl GameLogic {
             return false;
         }
         if let Some(actions) = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .map(|content| content.action_definitions())
         {
@@ -1325,7 +1325,7 @@ impl GameLogic {
 
     #[cfg(test)]
     pub(super) fn host_script_point_in_trigger(&self, pos: glam::Vec3, trigger_name: &str) -> bool {
-        self.world_services
+        self.services.world_services
             .terrain()
             .read()
             .ok()
@@ -1358,7 +1358,7 @@ impl GameLogic {
         &self,
         waypoint_name: &str,
     ) -> Option<(u32, glam::Vec3)> {
-        let terrain_owner_handle = self.world_services.terrain();
+        let terrain_owner_handle = self.services.world_services.terrain();
         let (wid, loc) = terrain_owner_handle.read().ok().and_then(|terrain| {
             terrain
                 .waypoints()
@@ -1380,7 +1380,7 @@ impl GameLogic {
         from: glam::Vec3,
     ) -> Option<u32> {
         let legacy_pos = glam::Vec3::new(from.x, from.z, from.y);
-        let terrain_owner_handle = self.world_services.terrain();
+        let terrain_owner_handle = self.services.world_services.terrain();
         let terrain = terrain_owner_handle.read().ok()?;
         let start = terrain.waypoints().closest_on_path(&legacy_pos, path_label)?;
         Some(start.get_id())
@@ -1494,7 +1494,7 @@ impl GameLogic {
     ) {
         let form_off = self
             .host_object(unit)
-            .map(|o| o.navigation.formation_offset)
+            .map(|o| o.motion.navigation.formation_offset)
             .unwrap_or(glam::Vec2::ZERO);
         let shifted: Vec<glam::Vec3> = if form_off == glam::Vec2::ZERO {
             path.to_vec()
@@ -1509,7 +1509,7 @@ impl GameLogic {
     #[cfg(test)]
     pub(super) fn host_script_area_center(&self, area_name: &str) -> Option<glam::Vec3> {
         let center = {
-            let terrain = self.world_services.terrain().read().ok()?;
+            let terrain = self.services.world_services.terrain().read().ok()?;
             let trigger = terrain.get_trigger_area_by_name(area_name)?;
             // PolygonTrigger::getCenterPoint uses the bounds midpoint. Its
             // standalone convenience method reads ambient terrain for Z.
@@ -1570,7 +1570,7 @@ impl GameLogic {
         }
         self.drop_jet_targeters_on_attack_exit(id);
         self.clear_unit_movement_path(id);
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let Some((object, audio_events)) = self.host_object_and_audio_events_mut(id) else {
             return Ok(());
         };
@@ -1794,11 +1794,11 @@ End
             assert!(logic.apply_unit_locomotor_set(foot, "normal"));
             assert!(logic.unit_can_move(air));
             assert!(logic.unit_can_move(foot));
-            assert!(logic.host_object(air).unwrap().locomotor.cur_locomotor_name.is_some());
+            assert!(logic.host_object(air).unwrap().motion.locomotor.cur_locomotor_name.is_some());
             assert!(logic
                 .host_object(foot)
                 .unwrap()
-                .locomotor.cur_locomotor_name
+                .motion.locomotor.cur_locomotor_name
                 .is_some());
             assert!(
                 !crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(
@@ -1824,7 +1824,7 @@ End
                 "infantry on the ground keeps the move-request flag"
             );
             assert_eq!(
-                logic.host_object(foot).unwrap().navigation.path_goal_position,
+                logic.host_object(foot).unwrap().motion.navigation.path_goal_position,
                 Some(wps[0]),
                 "actual waypoint command admitted"
             );

@@ -254,7 +254,7 @@ impl HostScriptExecutionDriver<'_> {
                 .any(|object| {
                     object.has_ai_update_interface()
                         && object
-                            .navigation.completed_waypoint_labels
+                            .motion.navigation.completed_waypoint_labels
                             .iter()
                             .any(|label| label == path)
                 }),
@@ -448,7 +448,7 @@ impl HostScriptExecutionDriver<'_> {
         let owner = read_or_recover(&team).get_controlling_player_id();
         ScriptOwnerQuery::Present(
             owner
-                .and_then(|id| self.world.players.get(&id))
+                .and_then(|id| self.world.roster.players.get(&id))
                 .map(|player| Self::player_script_name(player).to_string()),
         )
     }
@@ -471,7 +471,7 @@ impl HostScriptExecutionDriver<'_> {
             members.into_iter().map(|id| {
                 self.world
                     .host_object(ObjectId(id))
-                    .map(|object| object.contained_by.is_some())
+                    .map(|object| object.transit.contained_by.is_some())
             }),
             all,
         ))

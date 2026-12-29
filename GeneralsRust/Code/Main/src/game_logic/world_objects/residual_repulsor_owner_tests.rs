@@ -23,14 +23,14 @@ fn assert_policy_and_damage(world: &GameLogic, id: ObjectId, enabled: bool) {
         .host_object(id)
         .expect("residual victim remains installed");
     assert!(
-        victim.health.current < victim.health.maximum,
+        victim.active_body_ledger.health.current < victim.active_body_ledger.health.maximum,
         "the real residual applied HP damage"
     );
     assert_eq!(
         victim.status.repulsor, enabled,
         "only the driving world admits repulsor status after DamageFX"
     );
-    assert_eq!(victim.blocking.repulsor_until_frame, if enabled { 60 } else { 0 });
+    assert_eq!(victim.motion.blocking.repulsor_until_frame, if enabled { 60 } else { 0 });
     assert!(
         victim.is_alive(),
         "this fixture exercises the ordinary nonlethal ActiveBody tail"

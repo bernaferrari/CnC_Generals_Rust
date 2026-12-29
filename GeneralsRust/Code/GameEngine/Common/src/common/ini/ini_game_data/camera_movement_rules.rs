@@ -9,8 +9,8 @@ pub struct CameraMovementRules {
 impl CameraMovementRules {
     pub fn overlay_ini_text(self, contents: &str) -> Result<Self, String> {
         let mut draft = GlobalData::new();
-        draft.disable_camera_movement = self.disable_camera_movement;
-        draft.partition_cell_size = self.partition_cell_size;
+        draft.media.disable_camera_movement = self.disable_camera_movement;
+        draft.physics.partition_cell_size = self.partition_cell_size;
         let mut ini = INI::new();
         ini.with_inline_source(contents, |ini| {
             loop {
@@ -29,8 +29,8 @@ impl CameraMovementRules {
         })
         .map_err(|e| e.to_string())?;
         Ok(Self {
-            disable_camera_movement: draft.disable_camera_movement,
-            partition_cell_size: draft.partition_cell_size,
+            disable_camera_movement: draft.media.disable_camera_movement,
+            partition_cell_size: draft.physics.partition_cell_size,
         })
     }
 }

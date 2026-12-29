@@ -13,7 +13,7 @@ fn pilot_recrew_rejects_manned_vehicle() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestPilot".to_string(), pilot_tpl);
 
     let pilot_id = game_logic
@@ -59,8 +59,8 @@ fn worker_shoes_completion_pays_authored_worker_supply_boost() {
         .add_kind_of(KindOf::Worker)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    worker_tpl.worker_ai_update = true;
-    worker_tpl.supply_truck_metadata = Some(crate::game_logic::SupplyTruckMetadata {
+    worker_tpl.ai.worker_ai_update = true;
+    worker_tpl.docking.supply_truck_metadata = Some(crate::game_logic::SupplyTruckMetadata {
         max_boxes: 3,
         warehouse_scan_distance: 100.0,
         warehouse_delay_frames: 0,
@@ -68,7 +68,7 @@ fn worker_shoes_completion_pays_authored_worker_supply_boost() {
         upgraded_supply_boost: AUTHORED_BOOST,
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLAInfantryWorker".to_string(), worker_tpl);
 
     let mut supply_tpl = ThingTemplate::new("GLASupplyStash");
@@ -80,9 +80,9 @@ fn worker_shoes_completion_pays_authored_worker_supply_boost() {
     // Retail GLASupplyStash authors DockKind SUPPLY_CENTER; the dock
     // approach-queue fails closed (0 approach positions → claim refused)
     // without it, so drop-offs can never dock.
-    supply_tpl.dock_kind = crate::game_logic::DockKind::SupplyCenter;
+    supply_tpl.docking.dock_kind = crate::game_logic::DockKind::SupplyCenter;
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLASupplyStash".to_string(), supply_tpl);
 
     let barracks_id = game_logic
@@ -137,7 +137,7 @@ fn worker_shoes_completion_pays_authored_worker_supply_boost() {
 
     // Drop-off residual: worker with cargo deposits +8 shoes boost.
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (w, fixture_partition_w) = game_logic
             .host_object_and_partition_mut(worker_id)
             .expect("worker mut");
@@ -148,7 +148,7 @@ fn worker_shoes_completion_pays_authored_worker_supply_boost() {
             &mut Default::default(),
             fixture_partition_w,
         );
-        w.target = Some(supply_id);
+        w.targeting.target = Some(supply_id);
         w.set_ai_state(
             AIState::ReturningResources,
             ai_entry_frame,
@@ -200,7 +200,7 @@ fn late_trained_worker_inherits_player_shoes_speed() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLAInfantryWorker".to_string(), worker_tpl);
 
     let late_id = game_logic

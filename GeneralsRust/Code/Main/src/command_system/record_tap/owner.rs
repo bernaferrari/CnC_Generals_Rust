@@ -5,9 +5,9 @@ use game_engine::common::recorder::{RecorderOwnerEffects, RecorderOwnerInputs, R
 impl GameLogic {
     pub(crate) fn record_input_command(&mut self, command: &GameCommand) {
         if let Some(message) =
-            game_command_to_message_in(command, self.object_content.receiving_module_content.as_ref())
+            game_command_to_message_in(command, self.definitions.object_content.receiving_module_content.as_ref())
         {
-            self.replay_pending.recorded_messages.push(message);
+            self.timing.replay_pending.recorded_messages.push(message);
         }
     }
 
@@ -24,11 +24,11 @@ impl GameLogic {
             "lifecycle requires the driving Engine command boundary"
         );
         apply_replay_messages_in(
-            &mut self.replay_pending,
+            &mut self.timing.replay_pending,
             std::slice::from_ref(message),
-            self.object_content.receiving_module_content.as_ref(),
+            self.definitions.object_content.receiving_module_content.as_ref(),
         );
-        let mut commands = std::mem::take(&mut self.replay_pending.commands);
+        let mut commands = std::mem::take(&mut self.timing.replay_pending.commands);
         // GameLogicDispatch.cpp resolves the issuing player's selected AI group
         // at this cursor. A selection earlier in this very frame may have changed
         // it. Keep explicit sources and player-wide operations independent.
@@ -59,7 +59,7 @@ impl GameLogic {
         &mut self,
         filename: String,
     ) -> std::io::Result<(bool, Option<u32>)> {
-        let admitted = self.replay_pending.playback_file_owned(filename, false)?;
+        let admitted = self.timing.replay_pending.playback_file_owned(filename, false)?;
         let seed = if admitted { self.admit_replay_random_seed() } else { None };
         Ok((admitted, seed))
     }
@@ -69,7 +69,7 @@ impl GameLogic {
         &mut self,
         admission: game_engine::common::recorder::RecorderPlaybackAdmission,
     ) -> std::io::Result<(bool, Option<u32>)> {
-        let admitted = self.replay_pending.admit_prepared_playback_owned(admission)?;
+        let admitted = self.timing.replay_pending.admit_prepared_playback_owned(admission)?;
         let seed = if admitted { self.admit_replay_random_seed() } else { None };
         Ok((admitted, seed))
     }

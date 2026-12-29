@@ -28,10 +28,10 @@ fn thrust_actor(id: ObjectId) -> Object {
             .unwrap();
     crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(&mut object, &binding);
     object.movement.velocity = glam::Vec3::ZERO;
-    object.physics.aerodynamic_friction = 0.0;
-    object.physics_motion.extra_friction = 0.0;
-    object.physics_motion.apply_friction_2d_when_airborne = false;
-    object.physics.physics_rules.gravity = 0.0;
+    object.motion.physics.aerodynamic_friction = 0.0;
+    object.motion.physics_motion.extra_friction = 0.0;
+    object.motion.physics_motion.apply_friction_2d_when_airborne = false;
+    object.motion.physics.physics_rules.gravity = 0.0;
     object
 }
 #[test]
@@ -55,7 +55,7 @@ fn thrust_cpp_force_only_leaves_velocity_and_translation_until_physics() {
     );
     // Source: speed1/frame, accel1/frame², zero velocity => force/mass1.
     // Host accumulator delta-v converts1/frame to30/second exactly once.
-    assert!((object.physics.pending_velocity_change - glam::Vec3::X * 30.0).length() < 0.0001);
+    assert!((object.motion.physics.pending_velocity_change - glam::Vec3::X * 30.0).length() < 0.0001);
     world.objects.insert(id, object);
     let _ = world.integrate_owned_physics_motion_with_effects(&mut Default::default());
     let actual = world.objects.get(&id).unwrap();
@@ -64,13 +64,13 @@ fn thrust_cpp_force_only_leaves_velocity_and_translation_until_physics() {
         (actual.get_position() - (start + glam::Vec3::X)).length() < 0.0001,
         "one source-frame Physics Euler despite persistent move goal"
     );
-    assert_eq!(actual.physics.pending_velocity_change, glam::Vec3::ZERO);
+    assert_eq!(actual.motion.physics.pending_velocity_change, glam::Vec3::ZERO);
 }
 #[test]
 fn thrust_cpp_orients_in_3d_without_pivot_translation() {
     let mut object = thrust_actor(ObjectId(732));
     object.movement.velocity = glam::Vec3::new(0.0, 30.0, 30.0);
-    object.locomotor.turn_pivot_offset = 100.0;
+    object.motion.locomotor.turn_pivot_offset = 100.0;
     let start = object.get_position();
     let goal = start + glam::Vec3::X * 1000.0;
     object.move_towards_thrust(goal, 99999.0, 30.0, 1.0 / 30.0, 0);
@@ -93,7 +93,7 @@ fn sideways_velocity_does_not_count_as_forward_speed_for_thrust() {
     let goal = object.get_position() + glam::Vec3::X * 1000.0;
     object.move_towards_thrust(goal, 99999.0, 30.0, 1.0 / 30.0, 0);
     // The motor must cancel the slide and supply the requested forward speed.
-    assert!((object.physics.pending_velocity_change - glam::Vec3::new(30.0, 0.0, -30.0)).length() < 0.0001);
+    assert!((object.motion.physics.pending_velocity_change - glam::Vec3::new(30.0, 0.0, -30.0)).length() < 0.0001);
 }
 
 #[test]
@@ -105,10 +105,10 @@ fn diagonal_thrust_accelerates_despite_crosswind() {
     object.movement.velocity = across * 30. + forward * 1.;
     object.movement.turn_rate = 0.;
     object.movement.turn_rate_damaged = 0.;
-    object.locomotor.braking = 900.;
+    object.motion.locomotor.braking = 900.;
     let goal = object.get_position() + forward * 1000.;
     object.move_towards_thrust(goal, 1000., 10., 1. / 30., 0);
-    assert!(object.physics.pending_velocity_change.dot(forward) > 0.);
+    assert!(object.motion.physics.pending_velocity_change.dot(forward) > 0.);
 }
 
 #[cfg(feature = "game_client")]
@@ -128,13 +128,13 @@ fn thrust_tree_sound_is_at_receiving_physics_euler_not_locomotor_force() {
     let mut world = crate::game_logic::GameLogic::new();
     world.add_player(crate::game_logic::Player::new(1, Team::USA, "Local", true));
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
         .init_shroud_grid(100.0, 100.0);
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -151,9 +151,9 @@ fn thrust_tree_sound_is_at_receiving_physics_euler_not_locomotor_force() {
     );
     world.admit_fx_catalog(catalog);
     let mut object = thrust_actor(id);
-    object.collision.crusher_level = 2;
+    object.motion.collision.crusher_level = 2;
     object.owner_player_id = Some(1);
-    object.selection_radius = 4.0;
+    object.display.selection_radius = 4.0;
     let start = object.get_position();
     let goal = start + glam::Vec3::X * 1000.0;
     object.movement.target_position = Some(goal);
@@ -235,7 +235,7 @@ fn source_thrust_continuation_rereads_current_physics_velocity_after_orientation
     let damping = (acceleration / max_speed).clamp(0., 1.);
     let expected = (direction * acceleration - actor.movement.velocity / 30. * damping) * 30.;
     actor.finish_owned_thrust_step(step, 0);
-    assert!((actor.physics.pending_velocity_change - expected).length() < 0.0001);
+    assert!((actor.motion.physics.pending_velocity_change - expected).length() < 0.0001);
 }
 #[test]
 fn actual_owned_thrust_orientation_and_force_ignore_same_id_peer_lifecycle() {
@@ -272,8 +272,8 @@ fn actual_owned_thrust_orientation_and_force_ignore_same_id_peer_lifecycle() {
         alone.objects[&id].get_transform_matrix()
     );
     assert_eq!(
-        world.objects[&id].physics.pending_velocity_change,
-        alone.objects[&id].physics.pending_velocity_change
+        world.objects[&id].motion.physics.pending_velocity_change,
+        alone.objects[&id].motion.physics.pending_velocity_change
     );
-    assert_ne!(world.objects[&id].physics.pending_velocity_change, glam::Vec3::ZERO);
+    assert_ne!(world.objects[&id].motion.physics.pending_velocity_change, glam::Vec3::ZERO);
 }

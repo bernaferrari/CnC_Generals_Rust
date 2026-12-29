@@ -91,7 +91,7 @@ impl FormationDrag {
         let mut movers = Vec::new();
         for &id in &selected {
             if let Some(actor) = Self::eligible(world, id) {
-                spacing = spacing.max(actor.selection_radius * 2. + 2.);
+                spacing = spacing.max(actor.display.selection_radius * 2. + 2.);
                 movers.push((id, actor.get_position()));
             }
         }
@@ -387,47 +387,47 @@ impl PlannedOrders {
 impl CnCGameEngine {
     fn can_draw_formation(&self) -> bool {
         self.modern_production_enabled()
-            && self.use_alternate_mouse
+            && self.pointer.use_alternate_mouse
             && !self.presentation_or_boot_in_replay_game()
             && self.lookat_input_enabled()
             && !self.game_logic.cinematic_letterbox()
-            && !self.chat_panel.is_open()
-            && !self.is_mmb_rotating
+            && !self.control.chat_panel.is_open()
+            && !self.pointer.is_mmb_rotating
             && !self.host_is_selecting()
             && !self.host_quit_menu_blocks_world_selection()
-            && !self.sticky_waypoint_mode
-            && !self.meta_force_move_held
-            && !self.meta_force_attack_held
-            && self.pending_map_command.is_none()
-            && self.pending_structure_placement.is_none()
-            && !self.keys_pressed.contains(&Key::Named(NamedKey::Control))
-            && !self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
+            && !self.orders.sticky_waypoint_mode
+            && !self.keyboard.meta_force_move_held
+            && !self.keyboard.meta_force_attack_held
+            && self.orders.pending_map_command.is_none()
+            && self.orders.pending_structure_placement.is_none()
+            && !self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Control))
+            && !self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Shift))
     }
 
     pub(super) fn begin_formation_drag(&self) -> Option<FormationDrag> {
-        if !self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
+        if !self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Alt))
             || !self.can_draw_formation()
             || self.host_pick_hover_object_at_cursor().is_some()
         {
             return None;
         }
         #[cfg(feature = "game_client")]
-        if self.game_client.in_game_ui_subsystem().is_some_and(|ui| ui.is_in_attack_move_to_mode()) {
+        if self.control.game_client.in_game_ui_subsystem().is_some_and(|ui| ui.is_in_attack_move_to_mode()) {
             return None;
         }
         FormationDrag::capture(
             &self.game_logic,
             self.ui_selected_ids(self.current_player_id),
-            self.mouse_world_position_at_screen(self.mouse_position)?,
+            self.mouse_world_position_at_screen(self.pointer.mouse_position)?,
         )
     }
 
     fn live_formation_slots(&self) -> Option<Vec<(ObjectId, Vec3)>> {
-        let drag = self.look_at_modes.formation_drag.as_ref()?;
-        let (x, y) = self.mouse_position;
-        let (sx, sy) = self.rmb_scroll_anchor?;
+        let drag = self.camera.look_at_modes.formation_drag.as_ref()?;
+        let (x, y) = self.pointer.mouse_position;
+        let (sx, sy) = self.pointer.rmb_scroll_anchor?;
         if !self.can_draw_formation()
-            || !self.mouse_cursor_seen
+            || !self.pointer.mouse_cursor_seen
             || !self.inside_tactical_view((x, y))
             || (x - sx).abs().max((y - sy).abs()) <= self.modern_setting("ModernDrag", 0) as f32
             || self.host_pixel_blocked_by_opaque_window((x, y))
@@ -475,7 +475,7 @@ impl CnCGameEngine {
             if index == 0 {
                 self.host_admit_user_command(command);
             } else {
-                self.planned_orders.clear_for(&[id]);
+                self.orders.planned_orders.clear_for(&[id]);
                 self.queue_ground_order(command);
             }
         }
@@ -486,7 +486,7 @@ impl CnCGameEngine {
 
     pub(super) fn modern_shift_order(&self) -> bool {
         self.modern_camera_enabled()
-            && self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
+            && self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Shift))
             && self.live_multiplayer.is_none()
             && matches!(
                 self.game_logic.game_mode(),
@@ -498,7 +498,7 @@ impl CnCGameEngine {
     pub(super) fn builder_has_a_site(&self, builder: ObjectId) -> bool {
         self.modern_production_enabled()
             && (self.game_logic.host_object(builder).is_some_and(|o| o.dozer_task_build_target().is_some())
-                || self.planned_orders.points(builder).next().is_some()
+                || self.orders.planned_orders.points(builder).next().is_some()
                 || self.game_logic.command_queue.iter().any(|order| {
                     order.selected_units.contains(&builder)
                         && matches!(order.command_type, CommandType::DozerConstruct { .. } | CommandType::DozerConstructLineFacing { .. })
@@ -508,7 +508,7 @@ impl CnCGameEngine {
     pub(super) fn mark_move_destination(&mut self, mut point: Vec3) {
         if self.modern_camera_enabled() && point.is_finite() {
             point.y = point.y.max(self.game_logic.raw_terrain_ground_height_at(point));
-            self.planned_orders.move_feedback = Some((point, crate::platform::MonotonicInstant::now()));
+            self.orders.planned_orders.move_feedback = Some((point, crate::platform::MonotonicInstant::now()));
         }
     }
 
@@ -523,16 +523,16 @@ impl CnCGameEngine {
         {
             self.mark_move_destination(destination);
         }
-        self.planned_orders.admit(
+        self.orders.planned_orders.admit(
             &self.game_logic,
             command,
             append,
-            self.mouse_world_position,
+            self.pointer.mouse_world_position,
         )
     }
 
     pub(super) fn issue_ready_orders(&mut self) {
-        if self.planned_orders.entries.is_empty() {
+        if self.orders.planned_orders.entries.is_empty() {
             return;
         }
         if !self.modern_camera_enabled()
@@ -542,7 +542,7 @@ impl CnCGameEngine {
                 GameMode::SinglePlayer | GameMode::Skirmish
             )
         {
-            self.planned_orders = Default::default();
+            self.orders.planned_orders = Default::default();
             return;
         }
         if !self.host_effective_input_enabled() || !self.game_logic.command_queue.is_empty() {
@@ -553,14 +553,14 @@ impl CnCGameEngine {
             let (lo, hi) = self.presentation_world_bounds();
             let world = &self.game_logic;
             let frame = self.last_presentation_frame.as_deref();
-            self.planned_orders.recover_builders(
+            self.orders.planned_orders.recover_builders(
                 world,
                 |orders, template, site| {
                     super::quick_build::choose_builder(world, frame?, orders, template, site, hi - lo, true)
                 },
             )
         };
-        let ready = self.planned_orders.ready(&self.game_logic);
+        let ready = self.orders.planned_orders.ready(&self.game_logic);
         #[cfg(gpui_menu_native)]
         {
             for (template, facing, site) in deferred {
@@ -658,7 +658,7 @@ fn factory_rally_preview(
         goals: Vec::with_capacity(4),
         style: WaypointPathStyle::Rally,
     };
-    if let Some(exit) = actor.get_template().production_exit_metadata {
+    if let Some(exit) = actor.get_template().construction.production_exit_metadata {
         let thing = actor.thing();
         let [x, y, z] = exit.unit_create_point;
         path.origin = thing.transform_point(Vec3::new(x, z, y)) + Vec3::Y;
@@ -668,7 +668,7 @@ fn factory_rally_preview(
         } else {
             exit.natural_rally_point_with_path_offset(cell)
         };
-        let (major, minor, _) = world.structure_place_footprint(&actor.template_name);
+        let (major, minor, _) = world.structure_place_footprint(&actor.identity.template_name);
         let half = Vec2::new(major, minor) + Vec2::splat(cell * 0.5);
         let local = |p: Vec2| thing.transform_point(Vec3::new(p.x, 0., p.y)) + Vec3::Y;
         let door = Vec2::new(u, v);
@@ -736,30 +736,30 @@ fn construction_outline(
 impl CnCGameEngine {
     fn modern_route_cursor(&self, hovered: Option<ObjectId>) -> Option<Vec3> {
         if !self.modern_shift_order()
-            || !self.use_alternate_mouse
-            || self.game_logic.selected_objects.is_empty()
-            || self.pending_map_command.is_some()
-            || self.pending_structure_placement.is_some()
-            || self.meta_force_move_held
-            || self.keys_pressed.contains(&Key::Named(NamedKey::Control))
-            || self.is_dragging
-            || self.is_rmb_scrolling
-            || self.is_mmb_rotating
-            || !self.mouse_cursor_seen
+            || !self.pointer.use_alternate_mouse
+            || self.game_logic.selection.selected_objects.is_empty()
+            || self.orders.pending_map_command.is_some()
+            || self.orders.pending_structure_placement.is_some()
+            || self.keyboard.meta_force_move_held
+            || self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Control))
+            || self.selection.is_dragging
+            || self.pointer.is_rmb_scrolling
+            || self.pointer.is_mmb_rotating
+            || !self.pointer.mouse_cursor_seen
             || hovered.is_some()
             || !self.host_effective_input_enabled()
             || self.game_logic.cinematic_letterbox()
             || self.host_quit_menu_blocks_world_selection()
-            || self.chat_panel.is_open()
+            || self.control.chat_panel.is_open()
         {
             return None;
         }
-        if !self.inside_tactical_view(self.mouse_position)
-            || self.host_pixel_blocked_by_opaque_window(self.mouse_position)
+        if !self.inside_tactical_view(self.pointer.mouse_position)
+            || self.host_pixel_blocked_by_opaque_window(self.pointer.mouse_position)
         {
             return None;
         }
-        self.mouse_world_position_at_screen(self.mouse_position)
+        self.mouse_world_position_at_screen(self.pointer.mouse_position)
     }
 
     pub(super) fn modern_order_paths(
@@ -767,7 +767,7 @@ impl CnCGameEngine {
         hovered: Option<ObjectId>,
     ) -> Vec<crate::presentation_frame::waypoint_overlay::WaypointOverlayPath> {
         use crate::presentation_frame::waypoint_overlay::{WaypointOverlayPath, WaypointPathStyle};
-        let mut paths = self.planned_orders.paths(
+        let mut paths = self.orders.planned_orders.paths(
             &self.game_logic, hovered, self.modern_route_cursor(hovered),
         );
         // Lie on the ground instead of cutting through hills.
@@ -785,17 +785,17 @@ impl CnCGameEngine {
             }
             path.goals = draped;
         }
-        if let Some((origin, start)) = self.planned_orders.move_feedback
+        if let Some((origin, start)) = self.orders.planned_orders.move_feedback
             && let Some(marker) = WaypointOverlayPath::move_marker(origin, start.elapsed())
         {
             paths.push(marker);
         }
-        if let Some(preview) = self.pending_structure_placement.as_ref()
+        if let Some(preview) = self.orders.pending_structure_placement.as_ref()
             && let Some(exit) = self
                 .game_logic
                 .get_templates()
                 .get(&preview.template)
-                .and_then(|template| template.production_exit_metadata)
+                .and_then(|template| template.construction.production_exit_metadata)
             && let Some([start, tip, left, right]) = factory_exit_arrow(
                 self.placement_origin(preview.anchor),
                 preview.facing,
@@ -852,10 +852,10 @@ impl PlannedOrders {
         // soldier would bury the terrain when ordering a large formation.
         let mut preview_sum = Vec3::ZERO;
         let mut preview_count = 0usize;
-        let group_size = world.selected_objects.len();
+        let group_size = world.selection.selected_objects.len();
         let mut rallies = self.rallies.borrow_mut();
-        rallies.retain(|id, _| world.selected_objects.contains(id));
-        for (index, &id) in world.selected_objects.iter().enumerate() {
+        rallies.retain(|id, _| world.selection.selected_objects.contains(id));
+        for (index, &id) in world.selection.selected_objects.iter().enumerate() {
             let Some(actor) = world.host_object(id) else {
                 continue;
             };
@@ -878,7 +878,7 @@ impl PlannedOrders {
             if goals.is_empty() && show_move_route(index, group_size)
                 && matches!(actor.ai_state(), AIState::Moving | AIState::AttackMoving)
                 && actor.movement.target_position.is_some()
-                && !actor.navigation.waiting_for_path
+                && !actor.motion.navigation.waiting_for_path
             {
                 let movement = &actor.movement;
                 // The lead moves each tick and can switch back to the bend
@@ -896,10 +896,10 @@ impl PlannedOrders {
                     .filter(|&target| world.is_object_locally_controlled(target))
                     .and_then(|target| world.host_object(target))
                     .map(|building| building.get_position());
-                let moving = actor.navigation.waiting_for_path
+                let moving = actor.motion.navigation.waiting_for_path
                     || matches!(actor.ai_state(), AIState::Moving | AIState::AttackMoving);
                 if pending.peek().is_some() || moving {
-                    goals.extend(construction.or(actor.navigation.requested_destination));
+                    goals.extend(construction.or(actor.motion.navigation.requested_destination));
                 } else {
                     goals.extend(construction);
                 }
@@ -940,7 +940,7 @@ impl PlannedOrders {
                 orientation,
             } = &order.command.command_type
                 && order.command.selected_units.iter().any(|id| {
-                    world.selected_objects.contains(id)
+                    world.selection.selected_objects.contains(id)
                         && world.is_object_locally_controlled(*id)
                         && world.host_object(*id).is_some_and(|actor| actor.is_alive())
                 })
@@ -1164,10 +1164,10 @@ mod tests {
         unit.movement.path.push(end);
         unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
         unit.movement.target_position = Some(bend);
-        world.selected_objects = vec![id];
+        world.selection.selected_objects = vec![id];
         let plan = PlannedOrders::default();
         assert_eq!(plan.paths(&world, None, None)[0].goals, [bend, end]);
-        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
         let aim = bend + Vec3::Z * 4.;
         world.host_object_mut(id).unwrap().movement.target_position = Some(aim);
         assert_eq!(plan.paths(&world, None, None)[0].goals, [bend, end]);
@@ -1176,7 +1176,7 @@ mod tests {
         let unit = world.host_object_mut(id).unwrap();
         unit.movement.path_cursor.advance(&unit.movement.path);
         assert_eq!(plan.paths(&world, None, None)[0].goals, [end]);
-        world.selected_objects.push(ObjectId(8));
+        world.selection.selected_objects.push(ObjectId(8));
         assert_eq!(plan.paths(&world, None, None)[0].goals, [end]);
         let other = world.host_object_mut(ObjectId(8)).unwrap();
         other.set_ai_state(
@@ -1210,7 +1210,7 @@ mod tests {
             .unwrap()
             .unit_ai_runtime
             .start_follow_path(vec![first]);
-        world.selected_objects = vec![actor];
+        world.selection.selected_objects = vec![actor];
         let mut plan = PlannedOrders::default();
         let mut command = click(
             7,
@@ -1231,10 +1231,10 @@ mod tests {
         assert_eq!(paths[1].origin, next + Vec3::Y);
         assert_eq!(paths[1].goals, [pointer + Vec3::Y]);
         assert_eq!(plan.points(actor).collect::<Vec<_>>(), [next]);
-        world.selected_objects.clear();
+        world.selection.selected_objects.clear();
         assert!(plan.paths(&world, None, Some(pointer)).is_empty());
         plan.clear_for(&[actor]);
-        world.selected_objects.push(actor);
+        world.selection.selected_objects.push(actor);
         assert_eq!(plan.paths(&world, None, None)[0].goals, [first]);
         assert_eq!(plan.ready(&world)[0].selected_units, [ObjectId(8)]);
     }
@@ -1332,9 +1332,9 @@ mod tests {
             ),
             point: location,
         });
-        world.selected_objects = vec![ObjectId(8)];
+        world.selection.selected_objects = vec![ObjectId(8)];
         assert!(plan.paths(&world, None, None).is_empty());
-        world.selected_objects = vec![ObjectId(7)];
+        world.selection.selected_objects = vec![ObjectId(7)];
         let paths = plan.paths(&world, None, None);
         assert_eq!(paths[0].style, WaypointPathStyle::ModernRoute);
         assert_eq!(paths[0].goals, [location]);
@@ -1349,7 +1349,7 @@ mod tests {
                 location, facing, world.structure_place_footprint("Factory"),
             ));
         }
-        plan.clear_for(&world.selected_objects);
+        plan.clear_for(&world.selection.selected_objects);
         assert!(plan.paths(&world, None, None).is_empty());
         assert!(plan.sites().next().is_none());
     }
@@ -1365,17 +1365,17 @@ impl CnCGameEngine {
     pub(super) fn planning_gesture_enabled(&self) -> bool {
         self.modern_production_enabled()
             && !self.presentation_or_boot_in_replay_game()
-            && self.pending_map_command.is_none()
-            && self.pending_structure_placement.is_none()
-            && !self.chat_panel.is_open()
+            && self.orders.pending_map_command.is_none()
+            && self.orders.pending_structure_placement.is_none()
+            && !self.control.chat_panel.is_open()
             && !self.game_logic.cinematic_letterbox()
             && !self.host_quit_menu_blocks_world_selection()
-            && self.keys_pressed.contains(&Key::Named(NamedKey::Control))
-            && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
+            && self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Control))
+            && self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Alt))
     }
 
     fn plan_pixel(&self, position: Vec3) -> Option<glam::Vec2> {
-        let cam = &self.game_logic.session_view.camera;
+        let cam = &self.game_logic.view.session_view.camera;
         let q = cam.projection_matrix * cam.view_matrix * position.extend(1.);
         let (x, y, w, h) = cam.viewport.pixel_rect();
         (q.w > 0. && q.z >= 0. && q.z <= q.w).then(|| {
@@ -1389,13 +1389,13 @@ impl CnCGameEngine {
     pub(super) fn finish_planning_gesture(&mut self, anchor: (f32, f32)) {
         if !self.modern_production_enabled()
             || self.presentation_or_boot_in_replay_game()
-            || !self.inside_tactical_view(self.mouse_position)
-            || self.host_pixel_blocked_by_opaque_window(self.mouse_position)
+            || !self.inside_tactical_view(self.pointer.mouse_position)
+            || self.host_pixel_blocked_by_opaque_window(self.pointer.mouse_position)
         {
             return;
         }
         let start = glam::Vec2::from(anchor);
-        let end = glam::Vec2::from(self.mouse_position);
+        let end = glam::Vec2::from(self.pointer.mouse_position);
         let player = self.current_player_id;
         let selected = self.ui_selected_ids(player);
         let make = |id, command_type| GameCommand {
@@ -1411,7 +1411,7 @@ impl CnCGameEngine {
             && let Some(route) = crate::presentation_frame::waypoint_overlay::active_goals(unit)
         {
             let Some(point) = self
-                .mouse_world_position_at_screen(self.mouse_position)
+                .mouse_world_position_at_screen(self.pointer.mouse_position)
                 .filter(|p| p.is_finite())
             else {
                 return;
@@ -1467,7 +1467,7 @@ impl CnCGameEngine {
             }
             if super::selection::modern_idle_builder(frame, o)
                 && unit.can_repair()
-                && self.planned_orders.points(o.id).next().is_none()
+                && self.orders.planned_orders.points(o.id).next().is_none()
                 && !self
                     .game_logic
                     .command_queue
@@ -1480,8 +1480,8 @@ impl CnCGameEngine {
                 && !o.destroyed
                 && !o.construction.sold
                 && !o.construction.under_construction
-                && unit.health.current < unit.health.maximum
-                && !unit.rebuild_hole.present
+                && unit.active_body_ledger.health.current < unit.active_body_ledger.health.maximum
+                && !unit.life.rebuild_hole.present
                 && let Some(p) = self.plan_pixel(o.position)
                 && p.cmpge(start.min(end) - glam::Vec2::splat(3.)).all()
                 && p.cmple(start.max(end) + glam::Vec2::splat(3.)).all()
@@ -1489,7 +1489,7 @@ impl CnCGameEngine {
                 targets.push((o.id, o.position));
             }
         }
-        for entry in &self.planned_orders.entries {
+        for entry in &self.orders.planned_orders.entries {
             if let CommandType::Repair { target_id } = entry.command.command_type {
                 reserved.insert(target_id);
             }
@@ -1512,7 +1512,7 @@ impl CnCGameEngine {
                         point,
                         hi - lo,
                         worker.0,
-                        unit.locomotor.locomotor_surfaces,
+                        unit.motion.locomotor.locomotor_surfaces,
                         unit.effective_max_speed(),
                     )?;
                     Some((cost, worker))
@@ -1522,7 +1522,7 @@ impl CnCGameEngine {
                 outside += 1;
                 continue;
             };
-            self.planned_orders.entries.push(PlannedOrder {
+            self.orders.planned_orders.entries.push(PlannedOrder {
                 command: make(*id, CommandType::Repair { target_id }),
                 point,
             });
@@ -1639,7 +1639,7 @@ impl CnCGameEngine {
             if velocity.length_squared() < 1. {
                 continue;
             }
-            let clearance = (unit.selection_radius + other.selection_radius + 3.).clamp(8., 32.);
+            let clearance = (unit.display.selection_radius + other.display.selection_radius + 3.).clamp(8., 32.);
             traffic.push((offset.with_y(0.), velocity, clearance));
             if let Some(t) = crossing_time(
                 offset.with_y(0.),
@@ -1661,7 +1661,7 @@ impl CnCGameEngine {
         let clear = |a, b| {
             self.game_logic
                 .pathfinding_system
-                .line_passable_for_surfaces(a, b, unit.locomotor.locomotor_surfaces)
+                .line_passable_for_surfaces(a, b, unit.motion.locomotor.locomotor_surfaces)
         };
         // Prefer passing behind crossing traffic. If that shoulder is blocked
         // or another mover is converging there, try the opposite side before

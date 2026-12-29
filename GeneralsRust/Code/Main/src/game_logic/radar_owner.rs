@@ -4,16 +4,16 @@ use game_engine::common::system::radar::{RadarEventType, RadarSystem};
 
 impl crate::game_logic::GameLogic {
     pub fn radar(&self) -> &RadarSystem {
-        &self.radar
+        &self.view.radar
     }
     pub fn radar_mut(&mut self) -> &mut RadarSystem {
-        self.radar.observe_frame(self.frame);
-        &mut self.radar
+        self.view.radar.observe_frame(self.timing.frame);
+        &mut self.view.radar
     }
 
     /// C++ getLastEventLoc: beacon pulses do not replace this match's last event.
     pub fn last_the_radar_event_host_position(&self) -> Option<glam::Vec3> {
-        self.radar
+        self.view.radar
             .get_last_event_loc()
             .map(radar_coord_to_host_world)
     }
@@ -54,9 +54,9 @@ impl crate::game_logic::GameLogic {
 
     pub fn host_radar_refresh_terrain(&mut self) {
         self.host_radar_rescan_terrain();
-        self.radar.resample_terrain_with_source(&self.radar_map);
-        self.radar
-            .refresh_owned_terrain_with_source(&self.radar_map, self.radar_map.water_color);
+        self.view.radar.resample_terrain_with_source(&self.view.radar_map);
+        self.view.radar
+            .refresh_owned_terrain_with_source(&self.view.radar_map, self.view.radar_map.water_color);
     }
 }
 

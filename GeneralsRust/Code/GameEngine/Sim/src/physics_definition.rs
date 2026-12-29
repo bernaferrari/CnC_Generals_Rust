@@ -9,7 +9,7 @@ use game_engine::common::thing::module::{ModuleData, NameKeyType};
 /// Reads the active global gravity value used as the default for PhysicsBehavior INI parsing.
 pub fn physics_ini_gravity() -> f32 {
     global_data::read_safe()
-        .map(|data| data.gravity)
+        .map(|data| data.physics.gravity)
         .unwrap_or(-1.0)
 }
 

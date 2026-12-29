@@ -11,17 +11,17 @@ fn world_with_enemy_objects(rows: &[(u32, Team, Vec3, bool)]) -> GameLogic {
         for kind in kinds {
             template.add_kind_of(kind);
         }
-        world.templates.insert(name.into(), template);
+        world.definitions.templates.insert(name.into(), template);
     }
     // C++ ThingTemplate::isBuildFacility: the barracks is a build facility
     // because the infantry lists it as a prerequisite.
     let mut needs_barracks = game_engine::common::rts::ProductionPrerequisite::new();
     needs_barracks.add_unit_prereq("PeerBarracks".into(), false);
     world
-        .templates
+        .definitions.templates
         .get_mut("PeerInfantry")
         .unwrap()
-        .production_prerequisites
+        .construction.production_prerequisites
         .push(needs_barracks);
     for &(id, team, center, units) in rows {
         // Distinct lobby teams: every slot is an enemy of the others.
@@ -50,7 +50,7 @@ fn add_assessing_ai(world: &mut GameLogic, id: u32, center: Vec3) {
     ai.next_building_time = f32::MAX;
     ai.next_team_time = f32::MAX;
     ai.next_team_queue_time = f32::MAX;
-    world.ai_manager.ai_players.insert(id, ai);
+    world.behavior.ai_manager.ai_players.insert(id, ai);
 }
 
 fn live_peer_world() -> GameLogic {
@@ -71,19 +71,19 @@ fn owned_enemy_query_recurses_at_deadline_without_crossing_worlds() {
     let mut first = live_peer_world();
     let mut second = live_peer_world();
     assert_eq!(first.query_owned_ai_enemy(1), Some(2));
-    assert_eq!(first.ai_manager.ai_players[&2].enemy_player_id, Some(3));
-    assert_eq!(first.ai_manager.ai_players[&1].frame_to_check_enemy, 150);
-    assert_eq!(first.ai_manager.ai_players[&2].frame_to_check_enemy, 150);
-    assert_eq!(second.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
-    second.frame = 149;
+    assert_eq!(first.behavior.ai_manager.ai_players[&2].enemy_player_id, Some(3));
+    assert_eq!(first.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 150);
+    assert_eq!(first.behavior.ai_manager.ai_players[&2].frame_to_check_enemy, 150);
+    assert_eq!(second.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
+    second.timing.frame = 149;
     assert_eq!(second.query_owned_ai_enemy(1), Some(2));
-    assert_eq!(second.ai_manager.ai_players[&1].frame_to_check_enemy, 299);
-    first.frame = 149;
+    assert_eq!(second.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 299);
+    first.timing.frame = 149;
     first.query_owned_ai_enemy(1);
-    assert_eq!(first.ai_manager.ai_players[&1].frame_to_check_enemy, 150);
-    first.frame = 150;
+    assert_eq!(first.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 150);
+    first.timing.frame = 150;
     first.query_owned_ai_enemy(1);
-    assert_eq!(first.ai_manager.ai_players[&1].frame_to_check_enemy, 300);
+    assert_eq!(first.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 300);
 }
 
 /// AISkirmishPlayer.cpp:530-536 — getAiEnemy is query-triggered; the
@@ -92,14 +92,14 @@ fn owned_enemy_query_recurses_at_deadline_without_crossing_worlds() {
 fn ai_update_pass_leaves_enemy_stale_until_a_query_site() {
     let mut world = live_peer_world();
     let data = AiDataView::from_world(&world);
-    world.frame = 1;
+    world.timing.frame = 1;
     world.update_owned_ai_economy(1, 1.0, &data).unwrap();
     // No eager assessment: the deadline and cached enemy are untouched.
-    assert_eq!(world.ai_manager.ai_players[&1].enemy_player_id, None);
-    assert_eq!(world.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
+    assert_eq!(world.behavior.ai_manager.ai_players[&1].enemy_player_id, None);
+    assert_eq!(world.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
     // The first query still checks immediately.
     assert_eq!(world.query_owned_ai_enemy(1), Some(2));
-    assert_eq!(world.ai_manager.ai_players[&1].frame_to_check_enemy, 151);
+    assert_eq!(world.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 151);
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn existing_self_target_participates_when_both_enemies_are_crippled() {
     ]);
     add_assessing_ai(&mut world, 1, Vec3::ZERO);
     world
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&1)
         .unwrap()
@@ -119,7 +119,7 @@ fn existing_self_target_participates_when_both_enemies_are_crippled() {
     world.query_owned_ai_enemy(1);
     // C++ skips peer k==candidate i, not the assessing AI itself. Both enemies
     // get HUGE_DIST^2/2, then our existing slot2 target receives the penalty.
-    assert_eq!(world.ai_manager.ai_players[&1].enemy_player_id, Some(3));
+    assert_eq!(world.behavior.ai_manager.ai_players[&1].enemy_player_id, Some(3));
 }
 
 #[test]
@@ -141,19 +141,19 @@ fn peer_subtraction_clamps_before_later_slot_penalty() {
     add_assessing_ai(&mut world, 3, center);
     add_assessing_ai(&mut world, 2, center);
     add_assessing_ai(&mut world, 1, distant);
-    let low = world.ai_manager.ai_players.get_mut(&1).unwrap();
+    let low = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
     low.enemy_player_id = Some(2);
     low.is_active = false;
-    let high = world.ai_manager.ai_players.get_mut(&3).unwrap();
+    let high = world.behavior.ai_manager.ai_players.get_mut(&3).unwrap();
     high.enemy_player_id = Some(4);
     high.is_active = false;
     world.query_owned_ai_enemy(2);
     // Candidate4: max(0 - 625, 0) + 250000 = 250000.
     // Candidate5: 400^2 + 301^2 - 625 = 249976.
     // Reversing the peer slots would score candidate 4 at 249375 and select it.
-    assert_eq!(world.ai_manager.ai_players[&2].enemy_player_id, Some(5));
-    assert_eq!(world.ai_manager.ai_players[&1].enemy_player_id, Some(2));
-    assert_eq!(world.ai_manager.ai_players[&3].enemy_player_id, Some(4));
+    assert_eq!(world.behavior.ai_manager.ai_players[&2].enemy_player_id, Some(5));
+    assert_eq!(world.behavior.ai_manager.ai_players[&1].enemy_player_id, Some(2));
+    assert_eq!(world.behavior.ai_manager.ai_players[&3].enemy_player_id, Some(4));
 }
 
 #[test]
@@ -185,12 +185,12 @@ fn campaign_ai_peer_does_not_affect_skirmish_target_scoring() {
         add_assessing_ai(&mut world, 1, Vec3::ZERO);
         add_assessing_ai(&mut world, 2, Vec3::ZERO);
         world.get_player_mut(2).unwrap().map_side.is_skirmish_ai = peer_is_skirmish;
-        let peer = world.ai_manager.ai_players.get_mut(&2).unwrap();
+        let peer = world.behavior.ai_manager.ai_players.get_mut(&2).unwrap();
         peer.is_active = false;
         peer.enemy_player_id = Some(3);
         world.query_owned_ai_enemy(1);
         assert_eq!(
-            world.ai_manager.ai_players[&1].enemy_player_id,
+            world.behavior.ai_manager.ai_players[&1].enemy_player_id,
             Some(expected)
         );
     }
@@ -209,19 +209,19 @@ fn restoring_ai_controllers_does_not_copy_runtime_enemy_state_between_worlds() {
 
     // C++ AISkirmishPlayer::xfer omits both runtime fields. Loading creates
     // a fresh controller, while the source world's controller is untouched.
-    let ai = source.ai_manager.ai_players.get_mut(&1).unwrap();
+    let ai = source.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
     ai.enemy_player_id = Some(2);
     ai.frame_to_check_enemy = 301;
     let snapshot = source.snapshot_host_ai_players_for_save();
-    let ai = receiving.ai_manager.ai_players.get_mut(&1).unwrap();
+    let ai = receiving.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
     ai.enemy_player_id = Some(2);
     ai.frame_to_check_enemy = 999;
     receiving.restore_host_ai_players_from_save(&snapshot);
 
-    assert_eq!(receiving.ai_manager.ai_players[&1].enemy_player_id, None);
-    assert_eq!(receiving.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
+    assert_eq!(receiving.behavior.ai_manager.ai_players[&1].enemy_player_id, None);
+    assert_eq!(receiving.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
     assert_eq!(receiving.query_owned_ai_enemy(1), Some(2));
-    assert_eq!(receiving.ai_manager.ai_players[&1].frame_to_check_enemy, 150);
-    assert_eq!(source.ai_manager.ai_players[&1].enemy_player_id, Some(2));
-    assert_eq!(source.ai_manager.ai_players[&1].frame_to_check_enemy, 301);
+    assert_eq!(receiving.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 150);
+    assert_eq!(source.behavior.ai_manager.ai_players[&1].enemy_player_id, Some(2));
+    assert_eq!(source.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 301);
 }

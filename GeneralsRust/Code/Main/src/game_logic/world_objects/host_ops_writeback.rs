@@ -14,7 +14,7 @@ impl GameLogic {
     /// filter — `playerMask` is the only player predicate. Host `player_id`
     /// maps to that mask bit (`1 << player_id`).
     pub fn select_objects(&mut self, player_id: u32, object_ids: Vec<ObjectId>) {
-        if self.players.get(&player_id).is_none() {
+        if self.roster.players.get(&player_id).is_none() {
             return;
         }
         // C++ pickAndPlay VoiceSelect — queue_audio_event in select_object_list.
@@ -24,7 +24,7 @@ impl GameLogic {
     /// C++ `MSG_CREATE_SELECTED_GROUP_NO_SOUND` / `MSG_ADD_TEAM` /
     /// `MSG_REMOVE_FROM_SELECTED_GROUP` — same select writeback, no VoiceSelect.
     pub fn select_objects_no_sound(&mut self, player_id: u32, object_ids: Vec<ObjectId>) {
-        if self.players.get(&player_id).is_none() {
+        if self.roster.players.get(&player_id).is_none() {
             return;
         }
         self.select_object_list_ex(1u32 << player_id.min(31), object_ids, true, false);
@@ -55,7 +55,7 @@ impl GameLogic {
             return;
         }
         let mut player_ids: Vec<u32> = self
-            .players
+            .roster.players
             .keys()
             .copied()
             .filter(|&id| (player_mask & (1u32 << id.min(31))) != 0)
@@ -89,7 +89,7 @@ impl GameLogic {
         if create_new_selection {
             let mut previous: Vec<ObjectId> = Vec::new();
             for &pid in &player_ids {
-                if let Some(player) = self.players.get(&pid) {
+                if let Some(player) = self.roster.players.get(&pid) {
                     for &old_id in &player.selected_objects {
                         if !previous.contains(&old_id) {
                             previous.push(old_id);
@@ -124,7 +124,7 @@ impl GameLogic {
         }
 
         for &pid in &player_ids {
-            if let Some(player) = self.players.get_mut(&pid) {
+            if let Some(player) = self.roster.players.get_mut(&pid) {
                 if create_new_selection {
                     player.selected_objects = accepted.clone();
                 } else {
@@ -159,7 +159,7 @@ impl GameLogic {
             obj.deselect();
         }
         self.admit_local_drawable_deselected(id);
-        for player in self.players.values_mut() {
+        for player in self.roster.players.values_mut() {
             player.selected_objects.retain(|&x| x != id);
         }
     }
@@ -182,7 +182,7 @@ impl GameLogic {
         // Object-local mask changes already clear the drawable bit. Admit
         // only this session's actual selection, never another world's TLS log.
         let removed: Vec<_> = self
-            .selected_objects
+            .selection.selected_objects
             .iter()
             .copied()
             .filter(|id| self.objects.get(id).is_none_or(|object| !object.status.selected))
@@ -199,13 +199,13 @@ impl GameLogic {
         let Some(host) = self.objects.get(&host_id) else {
             return;
         };
-        if !host.is_overlord_style_container() && !host.passengers.is_helix_transport {
+        if !host.is_overlord_style_container() && !host.transit.passengers.is_helix_transport {
             return;
         }
-        let flash: Vec<ObjectId> = if host.passengers.is_helix_transport {
-            host.passengers.overlord_portable_occupant.into_iter().collect()
+        let flash: Vec<ObjectId> = if host.transit.passengers.is_helix_transport {
+            host.transit.passengers.overlord_portable_occupant.into_iter().collect()
         } else {
-            host.occupants.iter().copied().filter(|&id| {
+            host.transit.occupants.iter().copied().filter(|&id| {
                 self.objects.get(&id)
                     .is_some_and(|occ| occ.is_kind_of(KindOf::PortableStructure))
             }).collect()
@@ -236,7 +236,7 @@ impl GameLogic {
 
     /// Issue move command to selected objects (with pathfinding)
     pub fn command_move(&mut self, player_id: u32, target_position: Vec3) {
-        if let Some(player) = self.players.get(&player_id) {
+        if let Some(player) = self.roster.players.get(&player_id) {
             let selected: Vec<ObjectId> = player
                 .selected_objects
                 .iter()
@@ -262,7 +262,7 @@ impl GameLogic {
             }
             // C++ VoiceMove from ThingTemplate INI (not `{template}VoiceMove` / UnitVoiceMove).
             let local = self
-                .players
+                .roster.players
                 .get(&player_id)
                 .map(|p| self.is_local_player(player_id))
                 .unwrap_or(false);
@@ -424,11 +424,11 @@ impl GameLogic {
                 if let Some(identity) = player_template {
                     if !self.bind_player_template_identity(player_id, identity) {
                         let removed_local = self.local_player_id() == Some(player_id);
-                        self.players.remove(&player_id);
+                        self.roster.players.remove(&player_id);
                         if removed_local {
                             self.select_local_player(None);
                         }
-                        self.player_setup.player_template_bindings.remove(&player_id);
+                        self.definitions.player_setup.player_template_bindings.remove(&player_id);
                         success = false;
                     }
                 } else {
@@ -465,7 +465,7 @@ impl GameLogic {
                 HostSupportResult::Snapshot(self.update_shell_with_budget(dt, budget))
             }
             HostSupportOp::InsertThingTemplate { name, template } => {
-                self.templates.insert(name, template);
+                self.definitions.templates.insert(name, template);
                 HostSupportResult::Unit
             }
         }
@@ -492,7 +492,7 @@ impl GameLogic {
                 spawn_pos,
             } => {
                 let team = match owner_player_id {
-                    Some(owner) => match self.players.get(&owner) {
+                    Some(owner) => match self.roster.players.get(&owner) {
                         Some(player) => player.team,
                         None => return Ok(ProductionAuthorityResult::Spawned(None)),
                     },
@@ -550,11 +550,11 @@ impl GameLogic {
         op: HostStateChange,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         match op {
             HostStateChange::DestroyBomb { id, mark_destroy } => {
                 if let Some(obj) = self.host_objects_mut().get_mut(&id) {
-                    obj.internal_change_health(-obj.health.current);
+                    obj.internal_change_health(-obj.active_body_ledger.health.current);
                     obj.status.destroyed = true;
                 }
                 if mark_destroy {
@@ -589,7 +589,7 @@ impl GameLogic {
                         }),
                     );
                 }
-                self.tactical_powers.special_power_completion_log.record_rods_complete();
+                self.special_ops.tactical_powers.special_power_completion_log.record_rods_complete();
             }
             HostStateChange::SetWeaponBonusHorde {
                 id,
@@ -599,7 +599,7 @@ impl GameLogic {
             } => {
                 let draw_icon_ui = self.get_draw_icon_ui();
                 if let Some(obj) = self.host_objects_mut().get_mut(&id) {
-                    let was = obj.bonuses.horde;
+                    let was = obj.armament.bonuses.horde;
                     obj.apply_horde_terrain_decal(was, now_horde, draw_icon_ui);
                 }
 
@@ -627,7 +627,7 @@ impl GameLogic {
                 kind,
             } => {
                 if let Some(obj) = self.host_objects_mut().get_mut(&id) {
-                    obj.producer_id = Some(producer);
+                    obj.work.producer_id = Some(producer);
                     obj.release_payload(kind, target, glam::Vec3::ZERO);
                 }
             }
@@ -649,7 +649,7 @@ impl GameLogic {
     /// Current ammo on the receiving world's canonical primary weapon.
     pub fn host_authoritative_weapon_ammo(&self, id: ObjectId) -> Option<u32> {
         self.host_object(id)
-            .and_then(|o| o.weapon.as_ref())
+            .and_then(|o| o.armament.weapon.as_ref())
             .and_then(|w| w.ammo)
     }
 
@@ -672,7 +672,7 @@ impl GameLogic {
         id: ObjectId,
         sub: crate::game_logic::AttackSubState,
     ) -> Option<u32> {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let obj = self.objects.get_mut(&id)?;
         obj.set_attack_substate(sub);
         obj.set_approach_timestamp(frame);
@@ -694,9 +694,9 @@ impl GameLogic {
 
     pub(crate) fn occupant_count_at(&self, container: &Object) -> u16 {
         let count = if container.is_tunnel_network_style_container() {
-            self.infrastructure.tunnel_network.contain_count(container.tunnel_system_key())
+            self.economy.infrastructure.tunnel_network.contain_count(container.tunnel_system_key())
         } else if container.is_cave_style_container() {
-            self.infrastructure.cave_system.contain_count(container.passengers.cave_index)
+            self.economy.infrastructure.cave_system.contain_count(container.transit.passengers.cave_index)
         } else {
             container.contained_unit_ids().len()
         };
@@ -715,11 +715,11 @@ impl GameLogic {
     pub(crate) fn contained_units_at(&self, container: &Object) -> Vec<ObjectId> {
         if container.is_tunnel_network_style_container() {
             return self
-                .infrastructure.tunnel_network
+                .economy.infrastructure.tunnel_network
                 .contained_for_player(container.tunnel_system_key());
         }
         if container.is_cave_style_container() {
-            return self.infrastructure.cave_system.contained_for_index(container.passengers.cave_index);
+            return self.economy.infrastructure.cave_system.contained_for_index(container.transit.passengers.cave_index);
         }
         container.contained_units()
     }
@@ -733,14 +733,14 @@ impl GameLogic {
 
     /// Current health of the receiving world's canonical body at every phase.
     pub fn host_authoritative_health(&self, id: ObjectId) -> Option<f32> {
-        self.host_object(id).map(|o| o.health.current)
+        self.host_object(id).map(|o| o.active_body_ledger.health.current)
     }
 
     /// Authoritative construction: `(percent, under_construction)`.
     /// Fraction is 0–1; use `host_authoritative_construction_cpp` for 0–100.
     pub fn host_authoritative_construction(&self, id: ObjectId) -> Option<(f32, bool)> {
         self.host_object(id)
-            .map(|o| (o.construction.percent, o.status.under_construction))
+            .map(|o| (o.work.construction.percent, o.status.under_construction))
     }
 
     /// C++ construction percent (0–100, −1 complete, −50 sell). Converts at the GW 0–1 boundary.
@@ -768,7 +768,7 @@ impl GameLogic {
 
     /// Target of the receiving object; None is an actual cleared target.
     pub fn host_authoritative_target(&self, id: ObjectId) -> Option<ObjectId> {
-        self.host_object(id).and_then(|o| o.target)
+        self.host_object(id).and_then(|o| o.targeting.target)
     }
 
     /// The world owns these live values. A comparison session is an observer.
@@ -787,7 +787,7 @@ impl GameLogic {
     /// ```
     #[inline]
     pub fn host_objects(&self) -> crate::game_logic::HostObjectRead<'_> {
-        self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory)
+        self.objects.read().with_players(&self.roster.players).with_team_factory(&self.team_factory)
     }
 
     /// Borrow one live object and this session's audio queue for one operation.
@@ -837,7 +837,7 @@ impl GameLogic {
 
     #[cfg(test)]
     pub(crate) fn set_fixture_object_position(&mut self, id: ObjectId, position: Vec3) {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let (object, partition, triggers) = self
             .host_object_partition_and_trigger_mut(id)
             .expect("fixture Object");
@@ -905,10 +905,10 @@ impl GameLogic {
             Some(target),
             &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            self.frame,
+            self.timing.frame,
             &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
         );
-        if object.selected_weapon_slot().is_some() {
+        if object.armament.selected_slot().is_some() {
             object.set_max_shots_to_fire(max_shots);
         }
         true
@@ -945,7 +945,7 @@ impl GameLogic {
         let _ = self.host_object_mut(id)?;
         Some((
             self.objects.get_mut(&id)?,
-            self.feedback.movement_events.writer(self.frame),
+            self.feedback.movement_events.writer(self.timing.frame),
             &mut self.queued_audio_events,
             &mut self.partition_manager,
         ))
@@ -1042,7 +1042,7 @@ impl GameLogic {
         let _ = self.host_object_mut(id)?;
         Some((
             self.objects.get_mut(&id)?,
-            self.feedback.movement_events.writer(self.frame),
+            self.feedback.movement_events.writer(self.timing.frame),
             &mut self.queued_audio_events,
         ))
     }
@@ -1096,7 +1096,7 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return false;
         };
-        object.name = name.to_owned();
+        object.identity.name = name.to_owned();
 
         true
     }
@@ -1104,7 +1104,7 @@ impl GameLogic {
     /// Set an admitted object's immediate movement goal and record the change
     /// in this world's output. Existing velocity and path state are retained.
     pub fn move_object_to(&mut self, id: ObjectId, position: glam::Vec3) -> bool {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let Some((object, mut movement_events, audio_events)) =
             self.host_object_movement_audio_mut(id)
         else {
@@ -1149,7 +1149,7 @@ impl GameLogic {
     )> {
         self.objects
             .get_mut(&id)
-            .map(|object| (object, self.feedback.movement_events.writer(self.frame)))
+            .map(|object| (object, self.feedback.movement_events.writer(self.timing.frame)))
     }
 
     /// Issue attack command to selected objects
@@ -1163,8 +1163,8 @@ impl GameLogic {
         target_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let frame = self.frame;
-        if let Some(player) = self.players.get(&player_id) {
+        let frame = self.timing.frame;
+        if let Some(player) = self.roster.players.get(&player_id) {
             if self.objects.get(&target_id).is_none() {
                 return;
             }
@@ -1219,7 +1219,7 @@ impl GameLogic {
                         target_id,
                         &mut self.events.attack_events,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                        self.frame,
+                        self.timing.frame,
                         &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                     );
                 }
@@ -1234,7 +1234,7 @@ impl GameLogic {
             }
             // C++ VoiceAttack / VoiceAttackAir from ThingTemplate INI (not UnitVoiceAttack).
             let local = self
-                .players
+                .roster.players
                 .get(&player_id)
                 .map(|p| self.is_local_player(player_id))
                 .unwrap_or(false);

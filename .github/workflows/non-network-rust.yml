@@ -45,6 +45,25 @@ jobs:
       - name: Enforce shrinking Rust LOC ratchet
         run: python3 Code/Main/scripts/check_rust_loc.py
 
+      - name: Reject new mutable process globals
+        run: bash scripts/count_globals.sh --compare scripts/globals_baseline.json
+
+      - name: Install Rust for structural review
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Review growth of Rust structs, functions and files
+        env:
+          REVIEW_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          manifest=Code/Main/scripts/rust-review/Cargo.toml
+          cargo test --locked --manifest-path "$manifest"
+          if [[ -n "$REVIEW_BASE" && "$REVIEW_BASE" != 0000000000000000000000000000000000000000 ]]; then
+            baseline=$(mktemp -d)
+            git archive "$REVIEW_BASE:GeneralsRust" Code | tar -x -C "$baseline"
+            git diff --relative --name-only -z --diff-filter=ACMR "$REVIEW_BASE" HEAD -- 'Code/*.rs' |
+              cargo run --locked --release --manifest-path "$manifest" -- "$baseline"
+          fi
+
       - name: Check gameplay velocity writes
         run: python3 Code/Main/scripts/check_motion_writes.py
 

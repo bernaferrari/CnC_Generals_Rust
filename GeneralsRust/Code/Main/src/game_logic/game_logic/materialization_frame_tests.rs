@@ -41,7 +41,7 @@ fn admit(world: &mut GameLogic, name: &str, team: Team, pos: Vec3, kind: KindOf)
     template.set_health(100.0);
     template.add_kind_of(kind);
     template.add_kind_of(KindOf::Attackable);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     world
         .create_object(name, team, pos)
         .expect("admit into driving game")
@@ -49,7 +49,7 @@ fn admit(world: &mut GameLogic, name: &str, team: Team, pos: Vec3, kind: KindOf)
 
 fn aurora_world(frame: u32) -> (GameLogic, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
-    world.frame = frame;
+    world.timing.frame = frame;
     // Weapon.cpp:804-817 reads the victim's authored JetAIUpdate sneaky data
     // (SneakyOffsetWhenAttacking, AttackersMissPersistTime); author the module.
     world
@@ -124,13 +124,13 @@ fn queue_shot(
     pending.damage = 40.0;
     pending.damage_type = DamageType::Bullet;
     pending.detonation_fx_name.clear();
-    queue_projectile(&mut world.combat_system, pending);
+    queue_projectile(&mut world.weapons.combat_system, pending);
 }
 
 /// Exercise the actual materialization boundary without publishing the clock.
 fn materialize(world: &mut GameLogic, frame: u32) {
     drain_pending_projectiles(
-        &mut world.combat_system,
+        &mut world.weapons.combat_system,
         world.objects.read(),
         frame,
         &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
@@ -147,15 +147,15 @@ fn active_aurora_materializes_using_driving_frame_not_other_world_clock() {
     assert_eq!(target, other_target);
     let aurora = &first.objects[&target];
     let offset = aurora
-        .get_sneaky_targeting_offset(first.frame)
+        .get_sneaky_targeting_offset(first.timing.frame)
         .expect("active Aurora");
     assert!((offset.length() - 20.0).abs() < 0.001);
     let expected = aurora.get_position() + offset;
 
     queue_shot(&mut first, source, target, "PatriotMissile", 10.0);
-    let frame = first.frame;
+    let frame = first.timing.frame;
     materialize(&mut first, frame);
-    let shots = first.combat_system.projectiles_snapshot();
+    let shots = first.weapons.combat_system.projectiles_snapshot();
     assert_eq!(shots.len(), 1);
     assert_eq!(
         shots[0].target_position, expected,
@@ -165,7 +165,7 @@ fn active_aurora_materializes_using_driving_frame_not_other_world_clock() {
         shots[0].target_id, None,
         "C++ converts sneaky victim into coordinate target"
     );
-    assert_eq!(second.combat_system.projectile_count(), 0);
+    assert_eq!(second.weapons.combat_system.projectile_count(), 0);
 }
 
 #[test]
@@ -178,15 +178,15 @@ fn expired_aurora_materializes_using_driving_frame_not_other_world_clock() {
     assert_eq!(target, other_target);
     // Query at the exact expiry before another AI update. C++ uses strict <,
     // so the old expiry value must not revive immunity under a foreign clock.
-    first.frame = 160;
+    first.timing.frame = 160;
     assert!(
         first.objects[&target]
-            .get_sneaky_targeting_offset(first.frame)
+            .get_sneaky_targeting_offset(first.timing.frame)
             .is_none()
     );
     assert!(
         first.objects[&target]
-            .get_sneaky_targeting_offset(second.frame)
+            .get_sneaky_targeting_offset(second.timing.frame)
             .is_some()
     );
     let raw_expected = first.objects[&target].get_position();
@@ -201,9 +201,9 @@ fn expired_aurora_materializes_using_driving_frame_not_other_world_clock() {
     );
 
     queue_shot(&mut first, source, target, "PatriotMissile", 10.0);
-    let frame = first.frame;
+    let frame = first.timing.frame;
     materialize(&mut first, frame);
-    let shots = first.combat_system.projectiles_snapshot();
+    let shots = first.weapons.combat_system.projectiles_snapshot();
     assert_eq!(shots.len(), 1);
     assert_eq!(
         shots[0].flight_runtime.original_target_pos, raw_expected,
@@ -214,12 +214,12 @@ fn expired_aurora_materializes_using_driving_frame_not_other_world_clock() {
         "projectile machine goal follows the C++ MoveTo height lift"
     );
     assert_eq!(shots[0].target_id, Some(target));
-    assert_eq!(second.combat_system.projectile_count(), 0);
+    assert_eq!(second.weapons.combat_system.projectile_count(), 0);
 }
 
 fn projectileless_world(frame: u32) -> (GameLogic, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
-    world.frame = frame;
+    world.timing.frame = frame;
     let source = admit(
         &mut world,
         "HqVcv4eShooter",
@@ -239,10 +239,10 @@ fn projectileless_world(frame: u32) -> (GameLogic, ObjectId, ObjectId) {
 
 fn apply(world: &mut GameLogic, frame: u32) {
     apply_ready_projectileless_delayed_damage(
-        &mut world.combat_system,
+        &mut world.weapons.combat_system,
         &mut world.objects,
         frame,
-        Some(&world.players),
+        Some(&world.roster.players),
         &mut world.feedback.health_events,
         &mut world.events.ownership_events,
     );
@@ -256,32 +256,32 @@ fn delayed_projectileless_due_frame_belongs_to_materializing_world() {
     let (second, other_source, other_target) = projectileless_world(300);
     assert_eq!(source, other_source);
     assert_eq!(target, other_target);
-    let hp = first.objects[&target].health.current;
-    let other_hp = second.objects[&other_target].health.current;
+    let hp = first.objects[&target].active_body_ledger.health.current;
+    let other_hp = second.objects[&other_target].active_body_ledger.health.current;
 
     queue_shot(&mut first, source, target, "", 10.0);
-    let frame = first.frame;
+    let frame = first.timing.frame;
     materialize(&mut first, frame);
-    assert_eq!(first.combat_system.projectile_count(), 0);
+    assert_eq!(first.weapons.combat_system.projectile_count(), 0);
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&first.combat_system),
+        live_projectileless_delayed_count_for_test(&first.weapons.combat_system),
         1
     );
     apply(&mut first, 103);
     assert_eq!(
-        first.objects[&target].health.current, hp,
+        first.objects[&target].active_body_ledger.health.current, hp,
         "REAL_TO_INT_CEIL keeps exact three-frame travel pending at owner frame 103"
     );
     apply(&mut first, 104);
     assert!(
-        first.objects[&target].health.current < hp,
+        first.objects[&target].active_body_ledger.health.current < hp,
         "damage is due at receiving frame 100 plus the four-frame converted delay"
     );
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&first.combat_system),
+        live_projectileless_delayed_count_for_test(&first.weapons.combat_system),
         0
     );
-    assert_eq!(second.objects[&other_target].health.current, other_hp);
+    assert_eq!(second.objects[&other_target].active_body_ledger.health.current, other_hp);
 }
 
 #[test]
@@ -292,28 +292,28 @@ fn immediate_projectileless_damage_belongs_to_materializing_world_frame() {
     let (second, other_source, other_target) = projectileless_world(300);
     assert_eq!(source, other_source);
     assert_eq!(target, other_target);
-    let hp = first.objects[&target].health.current;
-    let other_hp = second.objects[&other_target].health.current;
+    let hp = first.objects[&target].active_body_ledger.health.current;
+    let other_hp = second.objects[&other_target].active_body_ledger.health.current;
 
     // Thirty units / one hundred units per frame is sub-frame travel.
     queue_shot(&mut first, source, target, "", 100.0);
-    let frame = first.frame;
+    let frame = first.timing.frame;
     materialize(&mut first, frame);
-    assert_eq!(first.combat_system.projectile_count(), 0);
+    assert_eq!(first.weapons.combat_system.projectile_count(), 0);
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&first.combat_system),
+        live_projectileless_delayed_count_for_test(&first.weapons.combat_system),
         1
     );
     apply(&mut first, frame);
     assert!(
-        first.objects[&target].health.current < hp,
+        first.objects[&target].active_body_ledger.health.current < hp,
         "sub-frame shot applies this logic frame"
     );
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&first.combat_system),
+        live_projectileless_delayed_count_for_test(&first.weapons.combat_system),
         0
     );
-    assert_eq!(second.objects[&other_target].health.current, other_hp);
+    assert_eq!(second.objects[&other_target].active_body_ledger.health.current, other_hp);
 }
 
 #[path = "delayed_queue_owner_tests.rs"]

@@ -60,7 +60,7 @@ fn force_select_uses_exact_calling_team_and_selects_the_drawable() {
         .friend_execute_action_with_driver_checked(
             &force_select(THIS_TEAM, "OwnedNamedInfantry", false, ""),
             Some(older),
-            generals_sim::scripting::context::ScriptContext::at_frame(owner.frame),
+            generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame),
             &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
         )
         .unwrap();
@@ -81,7 +81,7 @@ fn force_select_checks_the_lowest_matching_drawable_before_side_effects() {
         .create_object_for_player("OwnedNamedInfantry", 1, Vec3::splat(90.0))
         .unwrap();
     assert!(first < later);
-    let team = owner.host_object(first).unwrap().team_instance_name.clone();
+    let team = owner.host_object(first).unwrap().identity.team_instance_name.clone();
     let execute = |world: &mut GameLogic, template, center, audio| {
         world.with_own_services_mut(|world| {
             world.execute_owned_script_action_for_test(&force_select(&team, template, center, audio))
@@ -99,7 +99,7 @@ fn force_select_checks_the_lowest_matching_drawable_before_side_effects() {
         [previous],
         "force selection compares the authored template name exactly"
     );
-    owner.host_object_mut(first).unwrap().visuals.has_drawable = false;
+    owner.host_object_mut(first).unwrap().display.visuals.has_drawable = false;
     execute(&mut owner, "OwnedNamedInfantry", true, "MissingDrawable");
     assert_eq!(owner.get_player(1).unwrap().selected_objects, [previous]);
     assert!(!owner.host_object(later).unwrap().status.selected);
@@ -138,16 +138,16 @@ fn force_select_delivers_selection_audio_and_camera_during_the_action() {
     }
 
     let (mut owner, first, _) = world();
-    let team = owner.host_object(first).unwrap().team_instance_name.clone();
+    let team = owner.host_object(first).unwrap().identity.team_instance_name.clone();
     let position = owner.host_object(first).unwrap().get_position();
     let events = RefCell::new(Vec::new());
     let mut ui = Ui(&events);
     let mut audio = Audio(&events);
     let engine = ScriptEngine::new_in_published_world().unwrap();
-    let context = generals_sim::scripting::context::ScriptContext::at_frame(owner.frame);
+    let context = generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame);
     let mut observe = |world: &GameLogic| {
         assert_eq!(world.get_player(1).unwrap().selected_objects, [first]);
-        assert_eq!(world.session_view.scripted.motion.points[2].world(), position);
+        assert_eq!(world.view.session_view.scripted.motion.points[2].world(), position);
         assert_eq!(*events.borrow(), ["selection", "audio"]);
         events.borrow_mut().push("after action");
     };
@@ -205,11 +205,11 @@ fn team_stopping_distance_stops_in_roster_order() {
     let newest = owner
         .create_object_for_player("OwnedNamedInfantry", 1, Vec3::splat(95.0))
         .unwrap();
-    let team = owner.host_object(first).unwrap().team_instance_name.clone();
+    let team = owner.host_object(first).unwrap().identity.team_instance_name.clone();
     let (_, members) = owner.resolve_owned_script_team(&team, None, None).unwrap().unwrap();
     assert_eq!(members, [newest.0, blocker.0, first.0]);
-    owner.host_object_mut(first).unwrap().navigation.close_enough_dist = Some(6.0);
-    owner.host_object_mut(newest).unwrap().navigation.close_enough_dist = Some(8.0);
+    owner.host_object_mut(first).unwrap().motion.navigation.close_enough_dist = Some(6.0);
+    owner.host_object_mut(newest).unwrap().motion.navigation.close_enough_dist = Some(8.0);
 
     let mut action = ScriptAction::new(ScriptActionType::SetStoppingDistance);
     action.add_parameter(Parameter::with_string(ParameterType::Team, team)).unwrap();
@@ -217,11 +217,11 @@ fn team_stopping_distance_stops_in_roster_order() {
     owner.execute_owned_script_action_for_test(&action);
 
     assert_eq!(
-        owner.host_object(newest).unwrap().navigation.close_enough_dist,
+        owner.host_object(newest).unwrap().motion.navigation.close_enough_dist,
         Some(25.0),
         "the newest member precedes the structure in the Team roster"
     );
-    assert_eq!(owner.host_object(first).unwrap().navigation.close_enough_dist, Some(6.0));
+    assert_eq!(owner.host_object(first).unwrap().motion.navigation.close_enough_dist, Some(6.0));
 }
 
 #[test]
@@ -229,7 +229,7 @@ fn team_flash_zero_clears_a_prior_named_flash() {
     let (mut owner, id, _) = world();
     let (peer, peer_id, _) = world();
     assert_eq!(id, peer_id);
-    let team = owner.host_object(id).unwrap().team_instance_name.clone();
+    let team = owner.host_object(id).unwrap().identity.team_instance_name.clone();
 
     for (opcode, kind, name, seconds) in [
         (ScriptActionType::NamedFlash, ParameterType::Unit, "NamedUnit", 2),
@@ -241,13 +241,13 @@ fn team_flash_zero_clears_a_prior_named_flash() {
         action.add_parameter(Parameter::with_int(ParameterType::Int, seconds)).unwrap();
         owner.execute_owned_script_action_for_test(&action);
         if opcode == ScriptActionType::NamedFlash {
-            assert_eq!(owner.host_object(id).unwrap().appearance.script_flash.count, 4);
+            assert_eq!(owner.host_object(id).unwrap().display.appearance.script_flash.count, 4);
         }
     }
     let object = owner.host_object(id).unwrap();
-    assert_eq!(object.appearance.script_flash.count, 0, "zero duration Team flash clears the count");
-    assert_eq!(object.appearance.script_flash.color, 0x00FF_FFFF);
-    assert_eq!(peer.host_object(peer_id).unwrap().appearance.script_flash.count, 0);
+    assert_eq!(object.display.appearance.script_flash.count, 0, "zero duration Team flash clears the count");
+    assert_eq!(object.display.appearance.script_flash.color, 0x00FF_FFFF);
+    assert_eq!(peer.host_object(peer_id).unwrap().display.appearance.script_flash.count, 0);
 }
 
 #[test]
@@ -270,7 +270,7 @@ fn team_emoticon_moves_eligible_members_into_a_new_group() {
     assert!(!object.is_kind_of(KindOf::AlwaysSelectable));
     let old_group = owner.create_team_ai_group(&[id.0]);
     assert_eq!(owner.ai_group_id_of(id), Some(old_group));
-    let team = owner.host_object(id).unwrap().team_instance_name.clone();
+    let team = owner.host_object(id).unwrap().identity.team_instance_name.clone();
     let mut action = ScriptAction::new(ScriptActionType::TeamSetEmoticon);
     action.add_parameter(Parameter::with_string(ParameterType::Team, team)).unwrap();
     action.add_parameter(Parameter::with_string(ParameterType::Emoticon, "EmoticonAlert".into())).unwrap();
@@ -280,8 +280,8 @@ fn team_emoticon_moves_eligible_members_into_a_new_group() {
     let new_group = owner.ai_group_id_of(id).expect("admitted into the Team emoticon group");
     assert_ne!(new_group, old_group, "Team emoticon uses a new AIGroup");
     assert_eq!(owner.ai_group_members(new_group), [id]);
-    assert_eq!(owner.host_object(id).unwrap().appearance.emoticon.frames_left, 45);
-    assert!(owner.host_object(ineligible).unwrap().appearance.emoticon.name.is_empty());
+    assert_eq!(owner.host_object(id).unwrap().display.appearance.emoticon.frames_left, 45);
+    assert!(owner.host_object(ineligible).unwrap().display.appearance.emoticon.name.is_empty());
 }
 
 #[test]
@@ -319,7 +319,7 @@ fn scripted_boobytrap_uses_the_calling_team_before_the_next_action() {
             .friend_execute_action_with_driver_checked(
                 &action,
                 Some(team),
-                generals_sim::scripting::context::ScriptContext::at_frame(owner.frame),
+                generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame),
                 &mut HostScriptExecutionDriver::new(&mut owner),
             )
             .unwrap();
@@ -348,11 +348,11 @@ fn scripted_boobytrap_uses_the_calling_team_before_the_next_action() {
     let charges: Vec<_> = owner
         .host_objects()
         .registered_values()
-        .filter(|object| object.template_name == "ContextStickyCharge")
+        .filter(|object| object.identity.template_name == "ContextStickyCharge")
         .collect();
     assert_eq!(charges.len(), 2);
     for charge in charges {
-        assert_eq!(charge.payload.booby_trap_attached_to, Some(first));
+        assert_eq!(charge.effects.payload.booby_trap_attached_to, Some(first));
         assert_eq!(charge.owner_player_id, Some(1));
     }
 }
@@ -371,7 +371,7 @@ fn increment(name: &str) -> ScriptAction {
 fn update(engine: &ScriptEngine, world: &mut GameLogic) {
     engine
         .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.frame),
+            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
             &mut HostScriptExecutionDriver::with_interpreter(world, engine),
         )
         .unwrap();
@@ -414,7 +414,7 @@ fn start(engine: &ScriptEngine, world: &mut GameLogic, id: u32) {
     engine.friend_execute_action_with_driver(
         &action,
         Some(id),
-        generals_sim::scripting::context::ScriptContext::at_frame(world.frame),
+        generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
         &mut HostScriptExecutionDriver::new(world),
     );
 }
@@ -470,7 +470,7 @@ fn sequential_start_keeps_same_name_chains_distinct_and_stops_only_selected_cont
     let (mut world, first, second) = world();
     let first_id = admit(&world, "SiblingRoster", first, 1);
     let second_id = admit(&world, "SiblingRoster", second, 2);
-    let frame = world.frame;
+    let frame = world.timing.frame;
     world.host_object_mut(first).unwrap().set_ai_state(
         AIState::Moving,
         frame,
@@ -492,12 +492,12 @@ fn sequential_start_keeps_same_name_chains_distinct_and_stops_only_selected_cont
         world.host_object(first).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
-    assert_eq!(world.host_object(first).unwrap().navigation.formation_id, 19);
+    assert_eq!(world.host_object(first).unwrap().motion.navigation.formation_id, 19);
     assert_eq!(
         world
             .host_object(first)
             .unwrap()
-            .locomotor.cur_locomotor_name
+            .motion.locomotor.cur_locomotor_name
             .as_deref(),
         Some("RedguardLocomotor")
     );
@@ -631,7 +631,7 @@ fn native_save_resumes_a_waiting_sequence_on_the_same_frame() {
     }
 
     fn tick(world: &mut GameLogic, frame: u32) -> i32 {
-        world.frame = frame;
+        world.timing.frame = frame;
         world
             .with_owned_script_engine(|engine, world| {
                 world.update_local_script_engine_with_owner(engine).unwrap();
@@ -709,9 +709,9 @@ fn sequence_idle_contains_cycle_is_bounded_and_still_visits_each_live_member() {
         .create_object_for_player("OwnedCycleCarrier", 2, Vec3::ZERO)
         .unwrap();
     let id = admit(&world, "CycleRoster", first, 1);
-    world.host_object_mut(first).unwrap().occupants = vec![second];
-    world.host_object_mut(second).unwrap().occupants = vec![first, ObjectId(u32::MAX)];
-    let frame = world.frame;
+    world.host_object_mut(first).unwrap().transit.occupants = vec![second];
+    world.host_object_mut(second).unwrap().transit.occupants = vec![first, ObjectId(u32::MAX)];
+    let frame = world.timing.frame;
     world.host_object_mut(first).unwrap().set_ai_state(
         AIState::Moving,
         frame,
@@ -746,7 +746,7 @@ fn attitude(engine: &ScriptEngine, world: &mut GameLogic, id: Option<u32>, raw: 
     engine.friend_execute_action_with_driver(
         &action,
         id,
-        generals_sim::scripting::context::ScriptContext::at_frame(world.frame),
+        generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
         &mut HostScriptExecutionDriver::new(world),
     );
 }
@@ -761,7 +761,7 @@ fn team_attitude_same_ids_in_two_worlds_select_only_exact_older_context() {
     assert_eq!(older, foreign_id);
     assert_ne!(older, newer);
     for id in [older_member, newer_member] {
-        first_world.host_object_mut(id).unwrap().team_instance_name = "ForeignRoster".into();
+        first_world.host_object_mut(id).unwrap().identity.team_instance_name = "ForeignRoster".into();
     }
     let engine = ScriptEngine::new_in_published_world().unwrap();
     attitude(&engine, &mut first_world, Some(older), THIS_TEAM, -2);
@@ -833,7 +833,7 @@ fn team_attitude_modifies_dead_immobile_ai_but_skips_non_ai_and_missing_context(
 fn sequence_script_idle_admits_immobile_ai_without_locomotor_preparation() {
     let (mut world, first, _) = world();
     let id = admit(&world, "IdleRoster", first, 1);
-    let frame = world.frame;
+    let frame = world.timing.frame;
     let unit = world.host_object_mut(first).unwrap();
     unit.template_mut().add_kind_of(KindOf::Immobile);
     unit.set_ai_state(
@@ -850,10 +850,10 @@ fn sequence_script_idle_admits_immobile_ai_without_locomotor_preparation() {
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(
-        unit.locomotor.cur_locomotor_name.as_deref(),
+        unit.motion.locomotor.cur_locomotor_name.as_deref(),
         Some("RedguardLocomotor")
     );
-    assert_eq!(unit.navigation.formation_id, 19);
+    assert_eq!(unit.motion.navigation.formation_id, 19);
 }
 
 #[test]
@@ -886,7 +886,7 @@ fn sequence_script_idle_rejects_dead_sleep_surrender_and_projectile_members() {
             .write()
             .unwrap()
             .add_member(accepted.0);
-        let frame = world.frame;
+        let frame = world.timing.frame;
         for id in [rejected, accepted] {
             world.host_object_mut(id).unwrap().set_ai_state(
                 AIState::Moving,

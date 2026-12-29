@@ -36,10 +36,10 @@ fn dual_ring_secondary_damage() {
         .unwrap()
         .set_position(Vec3::new(18.0, 0.0, 0.0));
     // Pin pick-radius so this case tests ring amounts, not hull slack.
-    objects.get_mut(&near).unwrap().selection_radius = 0.0;
-    objects.get_mut(&far).unwrap().selection_radius = 0.0;
-    let near0 = objects.get(&near).unwrap().health.current;
-    let far0 = objects.get(&far).unwrap().health.current;
+    objects.get_mut(&near).unwrap().display.selection_radius = 0.0;
+    objects.get_mut(&far).unwrap().display.selection_radius = 0.0;
+    let near0 = objects.get(&near).unwrap().active_body_ledger.health.current;
+    let far0 = objects.get(&far).unwrap().active_body_ledger.health.current;
 
     let mut combat = CombatSystem::new();
     let w = Weapon {
@@ -69,8 +69,8 @@ fn dual_ring_secondary_damage() {
         &mut health_events,
         &mut _ownership_output,
     );
-    let near1 = objects.get(&near).unwrap().health.current;
-    let far1 = objects.get(&far).unwrap().health.current;
+    let near1 = objects.get(&near).unwrap().active_body_ledger.health.current;
+    let far1 = objects.get(&far).unwrap().active_body_ledger.health.current;
     assert!(
         near1 <= near0 - 99.0,
             "inner ring must take primary damage ({near0}->{near1})"
@@ -98,8 +98,8 @@ fn projectile_with_only_secondary_radius_hits_outer_ring() {
             &[KindOf::Infantry, KindOf::Attackable],
             0.0,
         );
-        victim.physics.physics_mass = 1.0;
-        victim.shock.resistance = 0.0;
+        victim.motion.physics.physics_mass = 1.0;
+        victim.motion.shock.resistance = 0.0;
         objects.insert(id, victim);
     }
     let mut combat = CombatSystem::new();
@@ -126,12 +126,12 @@ fn projectile_with_only_secondary_radius_hits_outer_ring() {
         &mut health_events,
         &mut ownership_events,
     );
-    assert_eq!(objects[&target].health.current, 175.0);
-    assert_eq!(objects[&outer].health.current, 195.0);
+    assert_eq!(objects[&target].active_body_ledger.health.current, 175.0);
+    assert_eq!(objects[&outer].active_body_ledger.health.current, 195.0);
     let impulse = Vec3::new(40., 40., 0.) * generals_sim::time::LOGIC_FRAMES_PER_SECOND;
-    assert!((objects[&outer].physics.pending_velocity_change - impulse).length() < 0.001);
-    assert_eq!(objects[&outside].health.current, 200.0);
-    assert_eq!(objects[&outside].physics.pending_velocity_change, Vec3::ZERO);
+    assert!((objects[&outer].motion.physics.pending_velocity_change - impulse).length() < 0.001);
+    assert_eq!(objects[&outside].active_body_ledger.health.current, 200.0);
+    assert_eq!(objects[&outside].motion.physics.pending_velocity_change, Vec3::ZERO);
 }
 
 #[test]
@@ -189,7 +189,7 @@ fn shock_wave_pushes_mobile_units_outward() {
             "C++ attemptDamage must stun / STUNNED_FLAILING"
     );
     assert!(
-        victim.physics.pending_velocity_change.length() > 0.0,
+        victim.motion.physics.pending_velocity_change.length() > 0.0,
             "shockwave must enter applyForce's acceleration accumulator"
     );
     assert_eq!(
@@ -248,8 +248,8 @@ fn radius_damage_affects_skips_allies_by_default() {
             5.0,
         ),
     );
-    let ally0 = objects.get(&ally).unwrap().health.current;
-    let enemy0 = objects.get(&enemy).unwrap().health.current;
+    let ally0 = objects.get(&ally).unwrap().active_body_ledger.health.current;
+    let enemy0 = objects.get(&enemy).unwrap().active_body_ledger.health.current;
 
     let mut combat = CombatSystem::new();
     let w = Weapon {
@@ -282,8 +282,8 @@ fn radius_damage_affects_skips_allies_by_default() {
         &mut health_events,
         &mut _ownership_output,
     );
-    let ally1 = objects.get(&ally).unwrap().health.current;
-    let enemy1 = objects.get(&enemy).unwrap().health.current;
+    let ally1 = objects.get(&ally).unwrap().active_body_ledger.health.current;
+    let enemy1 = objects.get(&enemy).unwrap().active_body_ledger.health.current;
     assert_eq!(ally1, ally0, "ENEMIES|NEUTRALS INI must skip allies");
     assert!(enemy1 < enemy0 - 1.0, "enemies must take splash");
 }
@@ -320,7 +320,7 @@ fn radius_damage_affects_cpp_default_hits_allies() {
             5.0,
         ),
     );
-    let ally0 = objects.get(&ally).unwrap().health.current;
+    let ally0 = objects.get(&ally).unwrap().active_body_ledger.health.current;
     let mut combat = CombatSystem::new();
     let w = Weapon {
         damage: 40.0,
@@ -348,7 +348,7 @@ fn radius_damage_affects_cpp_default_hits_allies() {
         &mut health_events,
         &mut _ownership_output,
     );
-    let ally1 = objects.get(&ally).unwrap().health.current;
+    let ally1 = objects.get(&ally).unwrap().active_body_ledger.health.current;
     assert!(
         ally1 < ally0 - 1.0,
             "C++ default ALLIES|ENEMIES|NEUTRALS must friendly-fire"
@@ -396,15 +396,15 @@ fn radius_damage_affects_not_airborne_skips_significantly_above() {
         &[KindOf::Vehicle, KindOf::Attackable],
         5.0,
     );
-    flyer.surface.ground_height = 0.0;
-    flyer.selection_radius = 0.0;
-    flyer.template_mut().geometry_info.authored = true;
-    flyer.template_mut().geometry_info.major_radius = 0.0;
-    flyer.template_mut().geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
-    flyer.template_mut().geometry_info.height = 0.0;
+    flyer.motion.surface.ground_height = 0.0;
+    flyer.display.selection_radius = 0.0;
+    flyer.template_mut().geometry.geometry_info.authored = true;
+    flyer.template_mut().geometry.geometry_info.major_radius = 0.0;
+    flyer.template_mut().geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
+    flyer.template_mut().geometry.geometry_info.height = 0.0;
     objects.insert(high, flyer);
-    let ground0 = objects.get(&ground).unwrap().health.current;
-    let high0 = objects.get(&high).unwrap().health.current;
+    let ground0 = objects.get(&ground).unwrap().active_body_ledger.health.current;
+    let high0 = objects.get(&high).unwrap().active_body_ledger.health.current;
 
     let mut combat = CombatSystem::new();
     let w = Weapon {
@@ -436,8 +436,8 @@ fn radius_damage_affects_not_airborne_skips_significantly_above() {
         &mut health_events,
         &mut _ownership_output,
     );
-    let ground1 = objects.get(&ground).unwrap().health.current;
-    let high1 = objects.get(&high).unwrap().health.current;
+    let ground1 = objects.get(&ground).unwrap().active_body_ledger.health.current;
+    let high1 = objects.get(&high).unwrap().active_body_ledger.health.current;
     assert!(
         ground1 < ground0 - 1.0,
             "grounded enemy must take splash ({ground0}->{ground1})"
@@ -466,9 +466,9 @@ fn splash_uses_from_bounding_sphere_3d() {
         &[KindOf::Structure, KindOf::Attackable],
         1.0,
     );
-    bldg.template_mut().geometry_info.authored = true;
-    bldg.template_mut().geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
-    bldg.template_mut().geometry_info.major_radius = 8.0;
+    bldg.template_mut().geometry.geometry_info.authored = true;
+    bldg.template_mut().geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
+    bldg.template_mut().geometry.geometry_info.major_radius = 8.0;
     objects.insert(building, bldg);
 
     let mut combat = CombatSystem::new();
@@ -490,14 +490,14 @@ fn splash_uses_from_bounding_sphere_3d() {
     if let Some(p) = combat.projectile_mut(pid) {
         p.explosion_radius = 10.0;
     }
-    let hp0 = objects.get(&building).unwrap().health.current;
+    let hp0 = objects.get(&building).unwrap().active_body_ledger.health.current;
     let _ = combat.update_projectiles(
         1.0 / 30.0,
         &mut objects,
         &mut health_events,
         &mut _ownership_output,
     );
-    let hp1 = objects.get(&building).unwrap().health.current;
+    let hp1 = objects.get(&building).unwrap().active_body_ledger.health.current;
     assert!(
         hp1 <= hp0 - 49.0,
             "hull inside ring must take splash ({hp0}->{hp1})"
@@ -548,8 +548,8 @@ fn splash_primary_victim_skips_radius_damage_affects() {
             5.0,
         ),
     );
-    let ally0 = objects.get(&ally).unwrap().health.current;
-    let by0 = objects.get(&bystander).unwrap().health.current;
+    let ally0 = objects.get(&ally).unwrap().active_body_ledger.health.current;
+    let by0 = objects.get(&bystander).unwrap().active_body_ledger.health.current;
 
     let mut combat = CombatSystem::new();
     let w = Weapon {
@@ -582,8 +582,8 @@ fn splash_primary_victim_skips_radius_damage_affects() {
         &mut health_events,
         &mut _ownership_output,
     );
-    let ally1 = objects.get(&ally).unwrap().health.current;
-    let by1 = objects.get(&bystander).unwrap().health.current;
+    let ally1 = objects.get(&ally).unwrap().active_body_ledger.health.current;
+    let by1 = objects.get(&bystander).unwrap().active_body_ledger.health.current;
     assert!(
         ally1 < ally0 - 1.0,
             "intended ally must take splash ({ally0}->{ally1})"
@@ -672,7 +672,7 @@ fn moving_splash_applies_kills_self_to_projectile_and_spares_launcher() {
         "DetonatingShell", pid, Team::GLA, Vec3::new(3.0, 0.0, 0.0),
         &[KindOf::Projectile], 5.0,
     ));
-    let launcher_health = objects[&atk].health.current;
+    let launcher_health = objects[&atk].active_body_ledger.health.current;
     let projectile = combat.projectile_mut(pid).unwrap();
     projectile.damage_type = DamageType::Unresistable;
     projectile.explosion_radius = 20.0;
@@ -688,7 +688,7 @@ fn moving_splash_applies_kills_self_to_projectile_and_spares_launcher() {
         &mut _ownership_output,
     );
     assert!(!objects[&pid].is_alive());
-    assert_eq!(objects[&atk].health.current, launcher_health);
+    assert_eq!(objects[&atk].active_body_ledger.health.current, launcher_health);
 }
 
 #[test]
@@ -738,7 +738,7 @@ fn splash_template_equivalence_is_case_insensitive_and_rejects_empty() {
 #[test]
 fn dense_battle_splash_refreshes_movers_and_preserves_registration_order() {
     let mut world = GameLogic::new();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     let origin = Vec3::new(100., 0., 100.);
     let far = origin + Vec3::X * 1200.;
     for raw in 1..=512 {
@@ -747,7 +747,7 @@ fn dense_battle_splash_refreshes_movers_and_preserves_registration_order() {
     }
     // A large hull enters the circle even though its center is well outside.
     let hull = ObjectId(92);
-    world.objects[&hull].selection_radius = 105.;
+    world.objects[&hull].display.selection_radius = 105.;
     world.objects[&hull].set_position(origin + Vec3::X * 100.);
     let mover = ObjectId(499);
     let mut shot = Projectile::new(ObjectId(520), origin, origin, 50., DamageType::Explosive, ObjectId(521), None);
@@ -773,7 +773,7 @@ fn dense_battle_splash_refreshes_movers_and_preserves_registration_order() {
 #[test]
 fn dense_battle_swept_blast_keeps_movers_displaced_again_after_the_tick() {
     let mut world = GameLogic::new();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     let origin = Vec3::X * 400.;
     let mut travel = crate::game_logic::game_logic::FrameTravel::default();
     for raw in 1..=256 {

@@ -149,7 +149,7 @@ impl NativeLifecycleRuntime {
 }
 impl Object {
     pub(crate) fn has_native_emp_update(&self) -> bool {
-        self.native_lifecycle
+        self.life.native_lifecycle
             .as_ref()
             .is_some_and(NativeLifecycleRuntime::has_emp_update)
     }
@@ -161,7 +161,7 @@ impl Object {
         hulk_override: i32,
         weapon_definitions: Option<&generals_sim::weapon::WeaponCatalog>,
     ) {
-        let Some(definitions) = self.thing().template.native_lifecycle_definitions.as_ref() else {
+        let Some(definitions) = self.thing().template.modules.native_lifecycle_definitions.as_ref() else {
             return;
         };
         let is_hulk = self.is_kind_of(KindOf::Hulk);
@@ -248,12 +248,12 @@ impl Object {
                 }
             })
             .collect();
-        self.native_lifecycle = Some(NativeLifecycleRuntime {
+        self.life.native_lifecycle = Some(NativeLifecycleRuntime {
             definitions: definitions.clone(),
             states,
         });
         if let Some((scale, yaw)) = emp_initial_pose {
-            self.appearance.drawable_instance_scale = scale;
+            self.display.appearance.drawable_instance_scale = scale;
             self.set_orientation(yaw);
         }
     }
@@ -264,7 +264,7 @@ impl Object {
         range: LifetimeFrameRange,
         random: &game_engine::common::random_value::SessionRandom,
     ) -> bool {
-        let Some(runtime) = self.native_lifecycle.as_mut() else {
+        let Some(runtime) = self.life.native_lifecycle.as_mut() else {
             return false;
         };
         let Some(state) = runtime
@@ -318,7 +318,7 @@ impl GameLogic {
         timers_only: bool,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         // Fast path: check disabled / empty / non-due Lifetime & Deletion
         // modules in-place without cloning `Arc<()>` identity or
         // `NativeLifecycleKind` definitions on every object every frame.
@@ -330,7 +330,7 @@ impl GameLogic {
             if object.has_disabled_type() {
                 return Ok(());
             }
-            let Some(runtime) = object.native_lifecycle.as_mut() else {
+            let Some(runtime) = object.life.native_lifecycle.as_mut() else {
                 return Ok(());
             };
             let total = runtime.states.len();
@@ -367,7 +367,7 @@ impl GameLogic {
         let Some(identity) = self
             .objects
             .get(&id)
-            .map(|object| object.visual_draw_identity_token.clone())
+            .map(|object| object.display.visual_draw_identity_token.clone())
         else {
             return Ok(());
         };
@@ -375,7 +375,7 @@ impl GameLogic {
             let Some(object) = self.objects.get(&id) else {
                 break;
             };
-            if !std::sync::Arc::ptr_eq(&identity, &object.visual_draw_identity_token) {
+            if !std::sync::Arc::ptr_eq(&identity, &object.display.visual_draw_identity_token) {
                 break;
             }
             // The original lifecycle modules inherit DISABLEDMASK_NONE. The
@@ -385,7 +385,7 @@ impl GameLogic {
             }
             let is_timer = matches!(
                 object
-                    .native_lifecycle
+                    .life.native_lifecycle
                     .as_ref()
                     .and_then(|runtime| runtime.definitions.get(index))
                     .map(|definition| &definition.kind),
@@ -395,7 +395,7 @@ impl GameLogic {
                 let action = self
                     .objects
                     .get_mut(&id)
-                    .and_then(|object| object.native_lifecycle.as_mut())
+                    .and_then(|object| object.life.native_lifecycle.as_mut())
                     .and_then(|runtime| runtime.take_due_timer(index, frame));
                 let Some(action) = action else {
                     continue;
@@ -413,7 +413,7 @@ impl GameLogic {
                 continue;
             }
             let Some(kind) = object
-                .native_lifecycle
+                .life.native_lifecycle
                 .as_ref()
                 .and_then(|runtime| runtime.definitions.get(index))
                 .map(|definition| definition.kind.clone())
@@ -461,7 +461,7 @@ impl GameLogic {
         def: &FireOclAfterCooldownDefinition,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let (
             last_shot,
             next_shot,
@@ -477,8 +477,8 @@ impl GameLogic {
             let Some(object) = self.objects.get(&id) else {
                 return Ok(());
             };
-            let weapon = object.weapon_slot(def.slot);
-            let selected = object.selected_weapon_slot() == Some(def.slot);
+            let weapon = object.armament.slot(def.slot);
+            let selected = object.armament.selected_slot() == Some(def.slot);
             // C++ maskToCheck = controlling player's completed upgrades plus
             // the object's completed upgrades; name-keyed masks are
             // case-insensitive.
@@ -487,7 +487,7 @@ impl GameLogic {
                 .and_then(|pid| self.get_player(pid));
             let has = |name: &str| {
                 object
-                    .upgrades.applied_upgrades
+                    .armament.upgrades.applied_upgrades
                     .iter()
                     .any(|owned| owned.eq_ignore_ascii_case(name))
                     || player.is_some_and(|player| {
@@ -507,7 +507,7 @@ impl GameLogic {
                 selected,
                 can_fire,
                 object.team,
-                object.experience.level,
+                object.veterancy.experience.level,
                 object.get_orientation(),
                 object.movement.velocity,
                 object.get_position(),
@@ -519,7 +519,7 @@ impl GameLogic {
             let Some(object) = self.objects.get_mut(&id) else {
                 return Ok(());
             };
-            let Some(runtime) = object.native_lifecycle.as_mut() else {
+            let Some(runtime) = object.life.native_lifecycle.as_mut() else {
                 return Ok(());
             };
             let Some(NativeLifecycleState::FireOclAfterCooldown {
@@ -589,8 +589,8 @@ impl GameLogic {
         let position = object.get_position();
         let ground = self
             .terrain_ground_height_at(position)
-            .unwrap_or(object.surface.ground_height);
-        let terrain = if self.motion_rules.enhanced() && self.objects.neutron_missile_flight(id).is_some() {
+            .unwrap_or(object.motion.surface.ground_height);
+        let terrain = if self.rules.motion_rules.enhanced() && self.objects.neutron_missile_flight(id).is_some() {
             self.strike_surface_height(position).unwrap_or(ground).max(ground)
         } else if definition.target_height_includes_structures {
             self.terrain_height_at(position)
@@ -655,28 +655,28 @@ impl GameLogic {
         definition: HeightDieDefinition,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let pose_frame = self.frame;
+        let pose_frame = self.timing.frame;
         let Some(object) = self.objects.get_mut(&id) else {
             return Ok(());
         };
         let position = object.get_position();
-        let contained = object.contained_by.is_some();
+        let contained = object.transit.contained_by.is_some();
         let Some(NativeLifecycleState::HeightDie {
             earliest_frame,
             last_position,
             has_died,
             ..
         }) = object
-            .native_lifecycle
+            .life.native_lifecycle
             .as_mut()
             .and_then(|runtime| runtime.states.get_mut(index))
         else {
             return Ok(());
         };
         if *earliest_frame == u32::MAX {
-            *earliest_frame = self.frame.wrapping_add(definition.initial_delay);
+            *earliest_frame = self.timing.frame.wrapping_add(definition.initial_delay);
         }
-        if self.frame < *earliest_frame {
+        if self.timing.frame < *earliest_frame {
             return Ok(());
         }
         if contained {
@@ -713,11 +713,11 @@ impl GameLogic {
             let Some(object) = self.objects.get_mut(&id) else {
                 return Ok(());
             };
-            if !std::sync::Arc::ptr_eq(identity, &object.visual_draw_identity_token) {
+            if !std::sync::Arc::ptr_eq(identity, &object.display.visual_draw_identity_token) {
                 return Ok(());
             }
             if let Some(NativeLifecycleState::HeightDie { has_died, .. }) = object
-                .native_lifecycle
+                .life.native_lifecycle
                 .as_mut()
                 .and_then(|runtime| runtime.states.get_mut(index))
             {
@@ -727,7 +727,7 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return Ok(());
         };
-        if !std::sync::Arc::ptr_eq(identity, &object.visual_draw_identity_token) {
+        if !std::sync::Arc::ptr_eq(identity, &object.display.visual_draw_identity_token) {
             return Ok(());
         }
         let current = object.get_position();
@@ -737,7 +737,7 @@ impl GameLogic {
             particles_destroyed,
             ..
         }) = object
-            .native_lifecycle
+            .life.native_lifecycle
             .as_mut()
             .and_then(|runtime| runtime.states.get_mut(index))
         else {

@@ -393,12 +393,12 @@ mod tests {
         t.set_health(100.0);
         t.add_kind_of(KindOf::Infantry);
         t.add_kind_of(KindOf::Selectable);
-        t.geometry_info.authored = true;
-        t.geometry_info.geom_type = HostGeometryType::Cylinder;
-        t.geometry_info.major_radius = 2.0;
-        t.geometry_info.minor_radius = 2.0;
-        t.geometry_info.height = 15.0;
-        logic.templates.insert("CapsuleRanger".into(), t);
+        t.geometry.geometry_info.authored = true;
+        t.geometry.geometry_info.geom_type = HostGeometryType::Cylinder;
+        t.geometry.geometry_info.major_radius = 2.0;
+        t.geometry.geometry_info.minor_radius = 2.0;
+        t.geometry.geometry_info.height = 15.0;
+        logic.definitions.templates.insert("CapsuleRanger".into(), t);
         let id = logic
             .create_object("CapsuleRanger", Team::USA, Vec3::ZERO)
             .expect("unit");
@@ -452,12 +452,12 @@ mod tests {
         t.set_health(1000.0);
         t.add_kind_of(KindOf::Structure);
         t.add_kind_of(KindOf::Selectable);
-        t.geometry_info.authored = true;
-        t.geometry_info.geom_type = HostGeometryType::Box;
-        t.geometry_info.major_radius = 50.0;
-        t.geometry_info.minor_radius = 10.0;
-        t.geometry_info.height = 30.0;
-        logic.templates.insert("LongStruct".into(), t);
+        t.geometry.geometry_info.authored = true;
+        t.geometry.geometry_info.geom_type = HostGeometryType::Box;
+        t.geometry.geometry_info.major_radius = 50.0;
+        t.geometry.geometry_info.minor_radius = 10.0;
+        t.geometry.geometry_info.height = 30.0;
+        logic.definitions.templates.insert("LongStruct".into(), t);
         let _id = logic
             .create_object("LongStruct", Team::USA, Vec3::ZERO)
             .expect("structure");
@@ -494,12 +494,12 @@ mod tests {
             t.set_health(1000.);
             t.add_kind_of(kind);
             t.add_kind_of(KindOf::Selectable);
-            t.geometry_info.authored = true;
-            t.geometry_info.geom_type = HostGeometryType::Box;
-            t.geometry_info.major_radius = major;
-            t.geometry_info.minor_radius = minor;
-            t.geometry_info.height = height;
-            logic.templates.insert(name.into(), t);
+            t.geometry.geometry_info.authored = true;
+            t.geometry.geometry_info.geom_type = HostGeometryType::Box;
+            t.geometry.geometry_info.major_radius = major;
+            t.geometry.geometry_info.minor_radius = minor;
+            t.geometry.geometry_info.height = height;
+            logic.definitions.templates.insert(name.into(), t);
             logic.create_object(name, Team::USA, position).unwrap()
         };
         let center = spawn("HQ", KindOf::Structure, Vec3::ZERO, 60., 70., 49.);
@@ -537,11 +537,11 @@ mod tests {
         t.set_health(100.0);
         t.add_kind_of(KindOf::Vehicle);
         t.add_kind_of(KindOf::Selectable);
-        t.geometry_info.authored = true;
-        t.geometry_info.geom_type = HostGeometryType::Cylinder;
-        t.geometry_info.major_radius = 4.0;
-        t.geometry_info.height = 10.0;
-        logic.templates.insert("FastPlane".into(), t);
+        t.geometry.geometry_info.authored = true;
+        t.geometry.geometry_info.geom_type = HostGeometryType::Cylinder;
+        t.geometry.geometry_info.major_radius = 4.0;
+        t.geometry.geometry_info.height = 10.0;
+        logic.definitions.templates.insert("FastPlane".into(), t);
         logic.set_current_frame(100);
         let id = logic
             .create_object("FastPlane", Team::USA, Vec3::ZERO)

@@ -227,15 +227,15 @@ fn scripts_wander_only_the_receiving_team_using_its_current_locomotor() {
         .update_local_script_engine_with_owner(&first_script)
         .unwrap();
     let object = first.host_object(first_id).unwrap();
-    assert_eq!(object.locomotor.cur_locomotor_name.as_deref(), Some("OwnedWander"));
+    assert_eq!(object.motion.locomotor.cur_locomotor_name.as_deref(), Some("OwnedWander"));
     assert!(
-        object.navigation.requested_destination.is_none(),
+        object.motion.navigation.requested_destination.is_none(),
         "zero radius stays at the origin"
     );
     assert_eq!(
         peer.host_object(peer_id)
             .unwrap()
-            .locomotor.cur_locomotor_name
+            .motion.locomotor.cur_locomotor_name
             .as_deref(),
         Some("OwnedNormal"),
         "the first interpreter cannot command the other session"
@@ -245,11 +245,11 @@ fn scripts_wander_only_the_receiving_team_using_its_current_locomotor() {
         .unwrap();
     let peer_object = peer.host_object(peer_id).unwrap();
     assert_eq!(
-        peer_object.locomotor.cur_locomotor_name.as_deref(),
+        peer_object.motion.locomotor.cur_locomotor_name.as_deref(),
         Some("OwnedWander")
     );
     let destination = peer_object
-        .navigation.requested_destination
+        .motion.navigation.requested_destination
         .expect("peer received a wander hop");
     for offset in [destination.x - 100.0, destination.z - 100.0] {
         assert!(offset.abs() <= 60.0, "hop must use the peer's own radius");
@@ -258,7 +258,7 @@ fn scripts_wander_only_the_receiving_team_using_its_current_locomotor() {
         first
             .host_object(first_id)
             .unwrap()
-            .navigation.requested_destination
+            .motion.navigation.requested_destination
             .is_none()
     );
 
@@ -273,8 +273,8 @@ fn scripts_wander_only_the_receiving_team_using_its_current_locomotor() {
         .update_local_script_engine_with_owner(&wander_script())
         .unwrap();
     let object = restored.host_object(first_id).unwrap();
-    assert_eq!(object.locomotor.cur_locomotor_name.as_deref(), Some("OwnedWander"));
-    assert!(object.navigation.requested_destination.is_none());
+    assert_eq!(object.motion.locomotor.cur_locomotor_name.as_deref(), Some("OwnedWander"));
+    assert!(object.motion.navigation.requested_destination.is_none());
 
     for (world, expected_speed) in [(&mut first, 4.0), (&mut peer, 8.0)] {
         assert!(world.activate_spy_drone(1, Team::USA, glam::Vec3::new(150.0, 0.0, 150.0), None));

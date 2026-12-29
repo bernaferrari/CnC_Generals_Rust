@@ -24,12 +24,12 @@ impl ObjectBodySnapshot {
     pub(super) fn capture(object: &Object) -> Self {
         let ledger = &object.active_body_ledger;
         Self {
-            source_id: object.damage.last_damage_source,
+            source_id: object.condition.damage.last_damage_source,
             timestamp: ledger.last_damage_timestamp,
             previous_health: ledger.previous_health,
             damage_state: ledger.body_damage_state.ordinal(),
             initial_health: ledger.initial_health,
-            section_damage: object.damage.section_damage,
+            section_damage: object.condition.damage.section_damage,
             kill_experience_awarded: ledger.kill_experience_awarded,
             next_fx_time: ledger.next_damage_fx_time,
             last_fx: ledger.last_damage_fx_done,
@@ -58,13 +58,13 @@ impl ObjectBodySnapshot {
     }
 
     pub(super) fn apply(&self, object: &mut Object) {
-        object.damage.last_damage_source = self.source_id;
+        object.condition.damage.last_damage_source = self.source_id;
         object.active_body_ledger.last_damage_cleared = self.last_damage_cleared;
         object.active_body_ledger.last_damage_timestamp = self.timestamp;
         object.active_body_ledger.last_damage_info_type = self.last_damage_type;
         object.active_body_ledger.previous_health = self.previous_health;
         object.active_body_ledger.initial_health = self.initial_health;
-        object.damage.section_damage = self.section_damage;
+        object.condition.damage.section_damage = self.section_damage;
         object.active_body_ledger.kill_experience_awarded = self.kill_experience_awarded;
         object.restore_body_observation(Some(generals_sim::object::BodyDamageType::from_ordinal(
             self.damage_state,

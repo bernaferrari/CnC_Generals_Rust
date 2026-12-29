@@ -12,7 +12,7 @@ fn mission_restart_request(
     challenge_cash: Option<u32>,
 ) -> Result<HostStartRequest, String> {
     let map = world
-        .map_load.map_definition_source
+        .scenario.map_load.map_definition_source
         .as_deref()
         .filter(|source| !source.trim().is_empty())
         .unwrap_or_else(|| world.get_current_map_name());
@@ -55,7 +55,7 @@ pub(super) fn skirmish_restart_request(
     fps: i32,
 ) -> Result<HostStartRequest, String> {
     let initial = world
-        .player_setup.initial_skirmish_admission
+        .definitions.player_setup.initial_skirmish_admission
         .as_deref()
         .ok_or("Restart requires the original skirmish setup")?;
     initial.validate()?;
@@ -113,7 +113,7 @@ impl CnCGameEngine {
         &mut self,
     ) -> game_client::gui::shell::replay_menu::ReplayMenuInputs {
         let (inputs, replay_extension, last_replay_filename) = {
-            let recorder = self.game_logic.replay_pending.recorder_owned();
+            let recorder = self.game_logic.timing.replay_pending.recorder_owned();
             (
                 recorder
                     .owner_inputs()
@@ -133,7 +133,7 @@ impl CnCGameEngine {
             current_version_number: version.get_version_number(),
             current_exe_crc: inputs.exe_crc,
             current_ini_crc: inputs.ini_crc,
-            metadata: self.replay_menu_metadata.clone(),
+            metadata: self.shell.replay_menu_metadata.clone(),
             map_cache,
         }
     }
@@ -142,14 +142,14 @@ impl CnCGameEngine {
     /// reset/save replacement retains this snapshot because definitions/text
     /// have not changed. Any future runtime reload must use this same boundary.
     pub(super) fn admit_replay_menu_application_metadata(&mut self) {
-        self.replay_menu_metadata =
+        self.shell.replay_menu_metadata =
             game_client::gui::shell::replay_menu::ReplayMenuMetadataPolicy::capture_application();
         self.configure_receiving_replay_menu();
     }
 
     pub(super) fn configure_receiving_replay_menu(&mut self) {
         let inputs = self.receiving_replay_menu_inputs();
-        self.game_client
+        self.control.game_client
             .window_manager_owner()
             .with_manager(|manager| manager.configure_replay_menu_owned(inputs));
     }
@@ -157,16 +157,16 @@ impl CnCGameEngine {
     pub(super) fn initialize_receiving_replay_controls(&mut self) {
         let hidden = self
             .game_logic
-            .replay_pending
+            .timing.replay_pending
             .initialize_replay_controls_owned();
-        self.game_client.admit_replay_control_visibility(hidden);
+        self.control.game_client.admit_replay_control_visibility(hidden);
     }
 
     /// Same source message-stream phase used by EOF/stop, not an end-frame effect queue.
     pub(super) fn dispatch_receiving_recorder_lifecycle(&mut self) -> Result<bool, String> {
         let messages = self
             .game_logic
-            .replay_pending
+            .timing.replay_pending
             .take_lifecycle_messages_owned();
         let handled = !messages.is_empty();
         for message in messages {
@@ -244,7 +244,7 @@ impl ReplayMenuReceiver for CnCGameEngine {
 
     fn version_differs(&mut self, filename: &str) -> bool {
         self.game_logic
-            .replay_pending
+            .timing.replay_pending
             .replay_version_differs_owned(filename.to_owned())
             .unwrap_or(false)
     }
@@ -256,7 +256,7 @@ impl ReplayMenuReceiver for CnCGameEngine {
         let in_game = self.game_logic.game_mode() != GameMode::None;
         let admission = self
             .game_logic
-            .replay_pending
+            .timing.replay_pending
             .prepare_playback_owned(filename, in_game);
         if admission.requires_clear() {
             if !self.clear_receiving_game_data(true)? {
@@ -266,8 +266,8 @@ impl ReplayMenuReceiver for CnCGameEngine {
         match self.game_logic.admit_prepared_replay_owned(admission) {
             Ok((true, seed)) => {
                 if let Some(seed) = seed {
-                    self.game_client.seed_presentation_random(seed);
-                    self.game_client
+                    self.control.game_client.seed_presentation_random(seed);
+                    self.control.game_client
                         .particle_systems_mut()
                         .seed_presentation_random(seed);
                 }
@@ -277,10 +277,10 @@ impl ReplayMenuReceiver for CnCGameEngine {
             }
             // The native library remains open on failure. The authored WND
             // continuation still hides its source parent in either case.
-            Ok((false, _)) if self.game_client.host_presents_startup() && self.current_state == GameState::Menu => {
+            Ok((false, _)) if self.control.game_client.host_presents_startup() && self.transition.current_state == GameState::Menu => {
                 return Err("This replay could not be opened. The recording may be incomplete.".into());
             }
-            Err(error) if self.game_client.host_presents_startup() && self.current_state == GameState::Menu => {
+            Err(error) if self.control.game_client.host_presents_startup() && self.transition.current_state == GameState::Menu => {
                 return Err(format!("Could not open replay: {error}"));
             }
             Ok((false, _)) => warn!("Replay header rejected after receiving clear"),
@@ -298,19 +298,19 @@ impl ReplayMenuReceiver for CnCGameEngine {
         })?;
         let filename = self
             .game_logic
-            .replay_pending
+            .timing.replay_pending
             .recorder_owned()
             .get_current_replay_filename()
             .to_owned();
         let restart = match (filename.is_empty(), self.game_logic.game_mode()) {
             (true, GameMode::Skirmish) => Some(skirmish_restart_request(
                 &self.game_logic,
-                self.fps_limiter.rate(),
+                self.clock.fps_limiter.rate(),
             )?),
             (true, GameMode::SinglePlayer) => Some(mission_restart_request(
                 &self.game_logic,
-                self.fps_limiter.rate(),
-                self.game_client
+                self.clock.fps_limiter.rate(),
+                self.control.game_client
                     .campaign_manager()
                     .challenge_game_info()
                     .map(|info| info.starting_cash),
@@ -320,11 +320,11 @@ impl ReplayMenuReceiver for CnCGameEngine {
         let identity = self.last_new_game_identity();
         if self
             .game_logic
-            .replay_pending
+            .timing.replay_pending
             .recorder_owned()
             .is_recording()
         {
-            self.game_logic.replay_pending.stop_recording_owned();
+            self.game_logic.timing.replay_pending.stop_recording_owned();
         }
         // QuitMenu.cpp203 clears without a score screen even for replay.
         // playback_file now observes GAME_NONE and must not clear a second time.
@@ -335,8 +335,8 @@ impl ReplayMenuReceiver for CnCGameEngine {
         if self.is_quitting() {
             return Ok(());
         }
-        if self.pending_state == Some(GameState::Exiting) {
-            self.pending_state = None;
+        if self.transition.pending_state == Some(GameState::Exiting) {
+            self.transition.pending_state = None;
         }
         if !filename.is_empty() {
             self.playback_file(filename)?;
@@ -358,7 +358,7 @@ impl ReplayMenuReceiver for CnCGameEngine {
         }
         // The receiving client's quiet flag and its world radar agree at the
         // same replay-restart boundary; another client's UI is never selected.
-        self.game_client
+        self.control.game_client
             .in_game_ui_subsystem_mut()
             .expect("receiving InGameUI initialized")
             .set_client_quiet(true);
@@ -375,7 +375,7 @@ mod tests {
     #[test]
     fn mission_restart_captures_the_restored_world_before_clear() {
         let mut world = GameLogic::new();
-        world.map_load.map_definition_source = Some("Maps/MD_CHI02/MD_CHI02.map".into());
+        world.scenario.map_load.map_definition_source = Some("Maps/MD_CHI02/MD_CHI02.map".into());
         world.add_player(Player::new(7, Team::China, "Commander", true));
         assert!(world.select_local_player(Some(7)));
         world.admit_campaign_session(true, false);
@@ -404,7 +404,7 @@ mod tests {
     #[test]
     fn mission_restart_keeps_the_selected_general_and_challenge_cash() {
         let mut world = GameLogic::new();
-        world.map_load.map_definition_source = Some("Maps/Challenge/Exact.map".into());
+        world.scenario.map_load.map_definition_source = Some("Maps/Challenge/Exact.map".into());
         world.admit_campaign_session(true, true);
         world.add_player(Player::new(2, Team::China, "General", true));
         assert!(world.select_local_player(Some(2)));

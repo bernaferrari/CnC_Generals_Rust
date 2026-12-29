@@ -7,15 +7,15 @@ fn receiving_world(coefficient: f32) -> GameLogic {
     row.set_default(coefficient);
     catalog.register_template("SharedArmor", row);
     let mut world = GameLogic::new();
-    world.combat_rules.armor_definitions = Some(std::sync::Arc::new(catalog));
+    world.rules.combat_rules.armor_definitions = Some(std::sync::Arc::new(catalog));
     let mut template = ThingTemplate::new("ReceivingArmor");
     template.set_health(100.0);
-    template.armor_sets.push(HostArmorSet {
+    template.body.armor_sets.push(HostArmorSet {
         conditions: 0,
         armor: Some("SharedArmor".into()),
         damage_fx: None,
     });
-    world.templates.insert("ReceivingArmor".into(), template);
+    world.definitions.templates.insert("ReceivingArmor".into(), template);
     world
 }
 
@@ -53,8 +53,8 @@ fn encoded_save_armor_continuation_uses_receiving_catalog_and_preserves_peer() {
     peer.host_object_mut(peer_id)
         .unwrap()
         .take_damage_from_typed(20.0, None, damage, 0, &mut events);
-    assert_eq!(source.host_object(id).unwrap().health.current, 95.0);
-    assert_eq!(restored.host_object(id).unwrap().health.current, 95.0);
-    assert_eq!(peer.host_object(peer_id).unwrap().health.current, 90.0);
+    assert_eq!(source.host_object(id).unwrap().active_body_ledger.health.current, 95.0);
+    assert_eq!(restored.host_object(id).unwrap().active_body_ledger.health.current, 95.0);
+    assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 90.0);
 
 }

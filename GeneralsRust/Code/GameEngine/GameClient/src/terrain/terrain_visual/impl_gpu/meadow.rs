@@ -163,21 +163,21 @@ impl TerrainVisualImpl {
             2 => TerrainQuality::High,
             _ => TerrainQuality::Balanced,
         };
-        if next == self.scene_quality { return; }
-        self.quilt_stale |= self.scene_quality.quilt_texels() != next.quilt_texels();
+        if next == self.viewport.scene_quality { return; }
+        self.ground.quilt_stale |= self.viewport.scene_quality.quilt_texels() != next.quilt_texels();
         self.release_blades();
-        self.scene_quality = next;
+        self.viewport.scene_quality = next;
     }
 
     fn sun_meadow(&self) -> [f32; 4] {
-        let [x, y, z, _] = toward_sun(self.sun_direction);
-        [x, y, z, self.scene_quality.meadow_min_scale()]
+        let [x, y, z, _] = toward_sun(self.lighting.sun_direction);
+        [x, y, z, self.viewport.scene_quality.meadow_min_scale()]
     }
 
     /// Each chunk binding holds another reference to the shared storage.
     /// Keep the patch corners so re-enabling grass requires no mesh rebuild.
     fn release_blades(&mut self) {
-        if self.meadow.as_mut().and_then(|m| m.blades.take()).is_none() { return; }
+        if self.vegetation.meadow.as_mut().and_then(|m| m.blades.take()).is_none() { return; }
         for mesh in self.chunk_meshes.values_mut() {
             if let Some(patches) = &mut mesh.meadow {
                 patches.group.take();
@@ -186,13 +186,13 @@ impl TerrainVisualImpl {
     }
 
     pub fn set_grass_enabled(&mut self, enabled: bool) {
-        if self.grass_enabled && !enabled { self.release_blades(); }
-        self.grass_enabled = enabled;
+        if self.vegetation.grass_enabled && !enabled { self.release_blades(); }
+        self.vegetation.grass_enabled = enabled;
     }
 
     fn visible_ground(&self) -> PreparedGround {
         let mut visible = self.chunk_ids_for_gpu_draw();
-        let camera = self.terrain_uniforms_uploaded.as_ref().map(|u| Mat4::from_cols_array_2d(&u.view_proj));
+        let camera = self.gpu.terrain_uniforms_uploaded.as_ref().map(|u| Mat4::from_cols_array_2d(&u.view_proj));
         let mut meadow = Vec::new();
         visible.retain(|id| {
             let Some(mesh) = self.chunk_meshes.get(id) else { return false };
@@ -203,7 +203,7 @@ impl TerrainVisualImpl {
                 }
                 _ => f32::INFINITY,
             };
-            if self.grass_enabled && mesh.meadow.is_some() && scale >= self.scene_quality.meadow_min_scale() {
+            if self.vegetation.grass_enabled && mesh.meadow.is_some() && scale >= self.viewport.scene_quality.meadow_min_scale() {
                 meadow.push(*id);
             }
             true
@@ -217,14 +217,14 @@ impl TerrainVisualImpl {
         let mut frame = self.visible_ground();
         if !self.enabled || frame.meadow.is_empty() { return frame; }
         let (Some(device), Some(meadow), Some(camera), Some(memory), Some(quilt)) = (
-            &self.device, &self.meadow, &self.terrain_camera_bind_group, self.ground_memory_binding(),
-            self.quilt.as_ref().and_then(|q| q.bind_group.as_ref()),
+            &self.gpu.device, &self.vegetation.meadow, &self.gpu.terrain_camera_bind_group, self.ground_memory_binding(),
+            self.ground.quilt.as_ref().and_then(|q| q.bind_group.as_ref()),
         ) else {
             return frame;
         };
         let blades = meadow.blades.get_or_init(|| device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Meadow blades"),
-            size: self.scene_quality.blade_limit() * BLADE_BYTES,
+            size: self.viewport.scene_quality.blade_limit() * BLADE_BYTES,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX,
             mapped_at_creation: false,
         }));
@@ -249,9 +249,9 @@ impl TerrainVisualImpl {
     /// anything that stands in the grass.
     fn record_meadow(&self, pass: &mut RenderPass<'_>) {
         let (Some(meadow), Some(camera), Some(sight)) = (
-            &self.meadow, &self.terrain_camera_bind_group,
-            self.shroud_gpu.bind_group.as_ref().filter(|_| !self.overlay.shroud_cells.is_empty())
-                .or(self.shroud_gpu.neutral_bind_group.as_ref()),
+            &self.vegetation.meadow, &self.gpu.terrain_camera_bind_group,
+            self.overlays.shroud_gpu.bind_group.as_ref().filter(|_| !self.overlays.overlay.shroud_cells.is_empty())
+                .or(self.overlays.shroud_gpu.neutral_bind_group.as_ref()),
         ) else {
             return;
         };

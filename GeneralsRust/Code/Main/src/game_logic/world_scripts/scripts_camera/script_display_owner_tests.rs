@@ -58,7 +58,7 @@ fn authored_engine(text: &str, retained_hooks: Arc<MissionScriptHooks>) -> Scrip
 
 fn walk(world: &mut GameLogic, engine: ScriptEngine) -> ScriptEngine {
     world.install_owned_script_engine(engine);
-    world.scripts_loaded = true;
+    world.scenario.scripts_loaded = true;
     world.evaluate_and_execute_scripts(0.0);
     world.take_legacy_script_engine_for_test().unwrap()
 }
@@ -72,47 +72,47 @@ fn actual_main_display_actions_ignore_another_world_retained_handler() {
         || {
             let mut first = GameLogic::new();
             let mut second = GameLogic::new();
-            first.restore_session_clock(10.0, first.simulation_clock.carried_seconds());
-            second.restore_session_clock(20.0, second.simulation_clock.carried_seconds());
+            first.restore_session_clock(10.0, first.timing.simulation_clock.carried_seconds());
+            second.restore_session_clock(20.0, second.timing.simulation_clock.carried_seconds());
             // Deliberately retain the other world's callbacks, as an engine
             // created before world replacement can. Execution's owner wins.
-            let first_engine = authored_engine("first", second.scripting.mission_scripts.clone());
-            let second_engine = authored_engine("second", first.scripting.mission_scripts.clone());
-            assert!(first.scripting.new_script_messages.is_empty());
-            assert!(second.scripting.new_script_messages.is_empty());
+            let first_engine = authored_engine("first", second.scenario.scripting.mission_scripts.clone());
+            let second_engine = authored_engine("second", first.scenario.scripting.mission_scripts.clone());
+            assert!(first.scenario.scripting.new_script_messages.is_empty());
+            assert!(second.scenario.scripting.new_script_messages.is_empty());
 
             let first_engine = walk(&mut first, first_engine);
-            assert_eq!(first.scripting.new_script_messages, ["first"]);
-            assert_eq!(first.cinematics.cinematic_text, Some(("first".into(), 10.0)));
-            assert_eq!(first.cinematics.cinematic_font.as_deref(), Some("Default"));
-            assert_eq!(first.cinematics.military_caption, Some(("first".into(), 14.0)));
-            assert!(second.scripting.new_script_messages.is_empty());
-            assert!(second.cinematics.cinematic_text.is_none());
-            assert!(second.cinematics.military_caption.is_none());
-            assert!(second.scripting.mission_scripts.drain_messages().is_empty());
-            assert!(second.scripting.mission_scripts.drain_cinematic_text().is_empty());
-            assert!(second.scripting.mission_scripts.drain_military_captions().is_empty());
+            assert_eq!(first.scenario.scripting.new_script_messages, ["first"]);
+            assert_eq!(first.mission.cinematics.cinematic_text, Some(("first".into(), 10.0)));
+            assert_eq!(first.mission.cinematics.cinematic_font.as_deref(), Some("Default"));
+            assert_eq!(first.mission.cinematics.military_caption, Some(("first".into(), 14.0)));
+            assert!(second.scenario.scripting.new_script_messages.is_empty());
+            assert!(second.mission.cinematics.cinematic_text.is_none());
+            assert!(second.mission.cinematics.military_caption.is_none());
+            assert!(second.scenario.scripting.mission_scripts.drain_messages().is_empty());
+            assert!(second.scenario.scripting.mission_scripts.drain_cinematic_text().is_empty());
+            assert!(second.scenario.scripting.mission_scripts.drain_military_captions().is_empty());
 
             let second_engine = walk(&mut second, second_engine);
-            assert_eq!(second.scripting.new_script_messages, ["second"]);
-            assert_eq!(second.cinematics.cinematic_text, Some(("second".into(), 20.0)));
-            assert_eq!(second.cinematics.military_caption, Some(("second".into(), 24.0)));
-            assert!(first.scripting.mission_scripts.drain_messages().is_empty());
-            assert!(first.scripting.mission_scripts.drain_cinematic_text().is_empty());
-            assert!(first.scripting.mission_scripts.drain_military_captions().is_empty());
+            assert_eq!(second.scenario.scripting.new_script_messages, ["second"]);
+            assert_eq!(second.mission.cinematics.cinematic_text, Some(("second".into(), 20.0)));
+            assert_eq!(second.mission.cinematics.military_caption, Some(("second".into(), 24.0)));
+            assert!(first.scenario.scripting.mission_scripts.drain_messages().is_empty());
+            assert!(first.scenario.scripting.mission_scripts.drain_cinematic_text().is_empty());
+            assert!(first.scenario.scripting.mission_scripts.drain_military_captions().is_empty());
 
             let _first_engine = walk(&mut first, first_engine);
             let _second_engine = walk(&mut second, second_engine);
             assert_eq!(
-                first.scripting.new_script_messages,
+                first.scenario.scripting.new_script_messages,
                 ["first", "first"]
             );
             assert_eq!(
-                second.scripting.new_script_messages,
+                second.scenario.scripting.new_script_messages,
                 ["second", "second"]
             );
-            assert_eq!(first.mission_script_counter, 2);
-            assert_eq!(second.mission_script_counter, 2);
+            assert_eq!(first.scenario.mission_script_counter, 2);
+            assert_eq!(second.scenario.mission_script_counter, 2);
         },
     );
 }
@@ -160,7 +160,7 @@ fn actual_main_nested_display_flushes_before_the_next_instruction_without_a_hand
             let mut world = GameLogic::new();
             let context = world.script_context();
             let mut flushed = Vec::new();
-            let mut observer = |world: &GameLogic| flushed.push(world.scripting.new_script_messages.clone());
+            let mut observer = |world: &GameLogic| flushed.push(world.scenario.scripting.new_script_messages.clone());
             let mut driver = HostScriptExecutionDriver::with_interpreter(&mut world, &engine)
                 .with_after_action_observer(&mut observer);
             engine.update_with_driver(context, &mut driver).unwrap();
@@ -190,7 +190,7 @@ fn actual_main_nested_display_flushes_before_the_next_instruction_without_a_hand
                     ],
                 ]
             );
-            assert!(world.scripting.mission_scripts.drain_messages().is_empty());
+            assert!(world.scenario.scripting.mission_scripts.drain_messages().is_empty());
         },
     );
 }
@@ -203,12 +203,12 @@ fn named_presentation_actions_mutate_only_the_borrowed_same_id_world() {
         let mut template = ThingTemplate::new("OwnedPresentationUnit");
         template.set_health(100.0);
         world
-            .templates
+            .definitions.templates
             .insert("OwnedPresentationUnit".into(), template);
         let id = world
             .create_object("OwnedPresentationUnit", Team::USA, glam::Vec3::ZERO)
             .unwrap();
-        world.host_object_mut(id).unwrap().name = "SameNamedUnit".into();
+        world.host_object_mut(id).unwrap().identity.name = "SameNamedUnit".into();
         world.initialize_receiving_named_cache_for_fixture();
         (world, id)
     }
@@ -232,8 +232,8 @@ fn named_presentation_actions_mutate_only_the_borrowed_same_id_world() {
         ScriptContext::at_frame(0),
         &mut HostScriptExecutionDriver::new(&mut first),
     );
-    assert_eq!(first.host_object(id).unwrap().appearance.script_flash.count, 4);
-    assert_eq!(second.host_object(peer).unwrap().appearance.script_flash.count, 0);
+    assert_eq!(first.host_object(id).unwrap().display.appearance.script_flash.count, 4);
+    assert_eq!(second.host_object(peer).unwrap().display.appearance.script_flash.count, 0);
     let mut color = ScriptAction::new(ScriptActionType::NamedCustomColor);
     color
         .add_parameter(Parameter::with_string(
@@ -251,11 +251,11 @@ fn named_presentation_actions_mutate_only_the_borrowed_same_id_world() {
         &mut HostScriptExecutionDriver::new(&mut first),
     );
     assert_eq!(
-        first.host_object(id).unwrap().appearance.custom_indicator_color,
+        first.host_object(id).unwrap().display.appearance.custom_indicator_color,
         Some(0xffff0000)
     );
     assert_eq!(
-        second.host_object(peer).unwrap().appearance.custom_indicator_color,
+        second.host_object(peer).unwrap().display.appearance.custom_indicator_color,
         None
     );
     color.parameters[1] = Some(Parameter::with_int(ParameterType::Color, 0));
@@ -265,5 +265,5 @@ fn named_presentation_actions_mutate_only_the_borrowed_same_id_world() {
         ScriptContext::at_frame(0),
         &mut HostScriptExecutionDriver::new(&mut first),
     );
-    assert_eq!(first.host_object(id).unwrap().appearance.custom_indicator_color, None);
+    assert_eq!(first.host_object(id).unwrap().display.appearance.custom_indicator_color, None);
 }

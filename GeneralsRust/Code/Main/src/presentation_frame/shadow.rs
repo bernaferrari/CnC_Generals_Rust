@@ -25,11 +25,11 @@ pub(crate) struct ShadowDecal {
 impl ShadowDecal {
     pub fn from_template(template: &crate::game_logic::ThingTemplate) -> Option<Arc<Self>> {
         let name = template
-            .shadow_texture
+            .draw.shadow_texture
             .as_deref()
             .filter(|s| !s.is_empty())?;
-        let size = Vec2::new(template.shadow_size_x, template.shadow_size_y);
-        let offset = Vec2::new(template.shadow_offset_x, template.shadow_offset_y);
+        let size = Vec2::new(template.draw.shadow_size_x, template.draw.shadow_size_y);
+        let offset = Vec2::new(template.draw.shadow_offset_x, template.draw.shadow_offset_y);
         (size.is_finite() && size.min_element() > 0. && offset.is_finite()).then(|| {
             Arc::new(Self {
                 modules: Box::default(),
@@ -188,15 +188,15 @@ mod tests {
         let mut template = ThingTemplate::new("Watchman");
         template.set_health(50.);
         template.add_kind_of(KindOf::Infantry);
-        template.shadow_type = SHADOW_DECAL;
-        template.shadow_texture = Some(texture.into());
-        template.shadow_size_x = 8.;
-        template.shadow_size_y = 6.;
-        world.templates.insert(template.name.clone(), template);
+        template.draw.shadow_type = SHADOW_DECAL;
+        template.draw.shadow_texture = Some(texture.into());
+        template.draw.shadow_size_x = 8.;
+        template.draw.shadow_size_y = 6.;
+        world.definitions.templates.insert(template.name.clone(), template);
         let id = world
             .create_object("Watchman", Team::USA, Vec3::new(50., height, 50.))
             .unwrap();
-        world.host_object_mut(id).unwrap().pathfind_layer = PathfindLayerEnum::Wall as u8;
+        world.host_object_mut(id).unwrap().motion.pathfind_layer = PathfindLayerEnum::Wall as u8;
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
         let actor = frame.objects.iter_mut().find(|o| o.id == id).unwrap();
         actor.fow_visibility = crate::fow_rendering::ObjectVisibility::FULLY_VISIBLE;
@@ -210,7 +210,7 @@ mod tests {
         let (_, second, peer_id) = wall_frame(35., "second");
         assert_eq!(id, peer_id);
         first.pathfinding_system.grid.set_wall_height(99.);
-        first.host_object_mut(id).unwrap().pathfind_layer = PathfindLayerEnum::Ground as u8;
+        first.host_object_mut(id).unwrap().motion.pathfind_layer = PathfindLayerEnum::Ground as u8;
         drop(first);
         for (frozen, height, texture) in [
             (&frame, 21., "first"),

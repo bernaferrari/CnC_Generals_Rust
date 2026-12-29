@@ -26,91 +26,91 @@ impl GameLogic {
         frame: &crate::presentation_frame::PresentationFrame,
     ) -> CameraRequestAdmission {
         let mut admitted = CameraRequestAdmission::default();
-        if frame.camera_bw_mode.is_some()
+        if frame.camera.bw_mode.is_some()
             && self
-                .script_view.pending_camera_bw_mode
+                .mission.script_view.pending_camera_bw_mode
                 .as_ref()
                 .map(|r| (r.enabled, r.frames))
-                == frame.camera_bw_mode
+                == frame.camera.bw_mode
         {
             admitted.bw = true;
-            self.script_view.pending_camera_bw_mode = None;
+            self.mission.script_view.pending_camera_bw_mode = None;
         }
         admitted.motion_blur = self
-            .script_view.pending_camera_motion_blur
+            .mission.script_view.pending_camera_motion_blur
             .iter()
-            .zip(&frame.camera_motion_blur)
+            .zip(&frame.camera.motion_blur)
             .take_while(|(a, b)| a == b)
             .count();
-        self.script_view.pending_camera_motion_blur
+        self.mission.script_view.pending_camera_motion_blur
             .drain(..admitted.motion_blur);
-        if frame.camera_focus.is_some()
-            && self.script_view.pending_camera_focus.map(|p| p.to_array()) == frame.camera_focus
+        if frame.camera.focus.is_some()
+            && self.mission.script_view.pending_camera_focus.map(|p| p.to_array()) == frame.camera.focus
             && self
-                .session_view
+                .view.session_view
                 .pending_focus_previous_target
                 .map(|p| p.to_array())
-                == frame.camera_focus_previous_target
+                == frame.camera.focus_previous_target
         {
             admitted.focus = true;
-            self.script_view.pending_camera_focus = None;
-            self.session_view.pending_focus_previous_target = None;
+            self.mission.script_view.pending_camera_focus = None;
+            self.view.session_view.pending_focus_previous_target = None;
         }
         if frame
-            .camera_zoom
-            .map(|r| (r, frame.camera_zoom_ease))
+            .camera.zoom
+            .map(|r| (r, frame.camera.zoom_ease))
             .is_some()
-            && self.script_view.pending_camera_zoom.as_ref().map(|r| {
+            && self.mission.script_view.pending_camera_zoom.as_ref().map(|r| {
                 (
                     (r.zoom, r.duration_seconds),
                     (r.ease_in_seconds, r.ease_out_seconds),
                 )
-            }) == frame.camera_zoom.map(|r| (r, frame.camera_zoom_ease))
+            }) == frame.camera.zoom.map(|r| (r, frame.camera.zoom_ease))
         {
             admitted.zoom = true;
-            self.script_view.pending_camera_zoom = None;
+            self.mission.script_view.pending_camera_zoom = None;
         }
         if frame
-            .camera_pitch
-            .map(|r| (r, frame.camera_pitch_ease))
+            .camera.pitch
+            .map(|r| (r, frame.camera.pitch_ease))
             .is_some()
-            && self.script_view.pending_camera_pitch.as_ref().map(|r| {
+            && self.mission.script_view.pending_camera_pitch.as_ref().map(|r| {
                 (
                     (r.pitch, r.duration_seconds),
                     (r.ease_in_seconds, r.ease_out_seconds),
                 )
-            }) == frame.camera_pitch.map(|r| (r, frame.camera_pitch_ease))
+            }) == frame.camera.pitch.map(|r| (r, frame.camera.pitch_ease))
         {
             admitted.pitch = true;
-            self.script_view.pending_camera_pitch = None;
+            self.mission.script_view.pending_camera_pitch = None;
         }
         if frame
-            .camera_rotate
-            .map(|r| (r, frame.camera_rotate_ease))
+            .camera.rotate
+            .map(|r| (r, frame.camera.rotate_ease))
             .is_some()
-            && self.script_view.pending_camera_rotate.as_ref().map(|r| {
+            && self.mission.script_view.pending_camera_rotate.as_ref().map(|r| {
                 (
                     (r.rotations, r.duration_seconds),
                     (r.ease_in_seconds, r.ease_out_seconds),
                 )
-            }) == frame.camera_rotate.map(|r| (r, frame.camera_rotate_ease))
+            }) == frame.camera.rotate.map(|r| (r, frame.camera.rotate_ease))
         {
             admitted.rotate = true;
-            self.script_view.pending_camera_rotate = None;
+            self.mission.script_view.pending_camera_rotate = None;
         }
         if frame
-            .camera_look_toward
+            .look_toward.position
             .map(|p| {
                 (
                     p,
-                    frame.camera_look_toward_duration,
-                    frame.camera_look_toward_ease.0,
-                    frame.camera_look_toward_ease.1,
-                    frame.camera_look_toward_reverse_rotation,
+                    frame.look_toward.duration,
+                    frame.look_toward.ease.0,
+                    frame.look_toward.ease.1,
+                    frame.look_toward.reverse_rotation,
                 )
             })
             .is_some()
-            && self.script_view.pending_camera_look_toward.as_ref().map(|r| {
+            && self.mission.script_view.pending_camera_look_toward.as_ref().map(|r| {
                 (
                     r.position.to_array(),
                     r.duration_seconds,
@@ -118,59 +118,59 @@ impl GameLogic {
                     r.ease_out_seconds,
                     r.reverse_rotation,
                 )
-            }) == frame.camera_look_toward.map(|p| {
+            }) == frame.look_toward.position.map(|p| {
                 (
                     p,
-                    frame.camera_look_toward_duration,
-                    frame.camera_look_toward_ease.0,
-                    frame.camera_look_toward_ease.1,
-                    frame.camera_look_toward_reverse_rotation,
+                    frame.look_toward.duration,
+                    frame.look_toward.ease.0,
+                    frame.look_toward.ease.1,
+                    frame.look_toward.reverse_rotation,
                 )
             })
         {
             admitted.look = true;
-            self.script_view.pending_camera_look_toward = None;
+            self.mission.script_view.pending_camera_look_toward = None;
         }
         if frame
-            .camera_slave_enable
+            .camera.slave_enable
             .as_ref()
             .map(|(a, b)| (a, b))
             .is_some()
             && self
-                .script_view.pending_camera_slave_mode_enable
+                .mission.script_view.pending_camera_slave_mode_enable
                 .as_ref()
                 .map(|r| (&r.thing_template_name, &r.bone_name))
-                == frame.camera_slave_enable.as_ref().map(|(a, b)| (a, b))
+                == frame.camera.slave_enable.as_ref().map(|(a, b)| (a, b))
         {
             admitted.slave_enable = true;
-            self.script_view.pending_camera_slave_mode_enable = None;
+            self.mission.script_view.pending_camera_slave_mode_enable = None;
         }
-        if frame.camera_zoom_reset
-            && self.script_view.pending_camera_zoom_reset
-            && self.script_view.pending_camera_zoom_reset_duration == frame.camera_zoom_reset_duration
+        if frame.camera.zoom_reset
+            && self.mission.script_view.pending_camera_zoom_reset
+            && self.mission.script_view.pending_camera_zoom_reset_duration == frame.camera.zoom_reset_duration
             && (
-                self.script_view.pending_camera_zoom_reset_ease_in,
-                self.script_view.pending_camera_zoom_reset_ease_out,
-            ) == frame.camera_zoom_reset_ease
+                self.mission.script_view.pending_camera_zoom_reset_ease_in,
+                self.mission.script_view.pending_camera_zoom_reset_ease_out,
+            ) == frame.camera.zoom_reset_ease
         {
             admitted.reset = true;
             self.take_camera_zoom_reset();
         }
-        if frame.camera_slave_disable && self.script_view.pending_camera_slave_mode_disable {
+        if frame.camera.slave_disable && self.mission.script_view.pending_camera_slave_mode_disable {
             admitted.slave_disable = true;
-            self.script_view.pending_camera_slave_mode_disable = false;
+            self.mission.script_view.pending_camera_slave_mode_disable = false;
         }
         admitted.screen_shakes = self
-            .script_view.pending_screen_shakes
+            .mission.script_view.pending_screen_shakes
             .iter()
-            .zip(&frame.screen_shakes)
+            .zip(&frame.camera.screen_shakes)
             .take_while(|(a, b)| a.intensity == **b)
             .count();
-        self.script_view.pending_screen_shakes.drain(..admitted.screen_shakes);
+        self.mission.script_view.pending_screen_shakes.drain(..admitted.screen_shakes);
         admitted.shakers = self
-            .script_view.pending_camera_add_shakers
+            .mission.script_view.pending_camera_add_shakers
             .iter()
-            .zip(&frame.camera_shakers)
+            .zip(&frame.camera.shakers)
             .take_while(|(a, b)| {
                 (
                     a.position.to_array(),
@@ -180,7 +180,7 @@ impl GameLogic {
                 ) == **b
             })
             .count();
-        self.script_view.pending_camera_add_shakers.drain(..admitted.shakers);
+        self.mission.script_view.pending_camera_add_shakers.drain(..admitted.shakers);
         admitted
     }
 }
@@ -232,14 +232,14 @@ mod camera_request_admission_tests {
         let mut peer = GameLogic::new();
         world.queue_pending_camera_bw_mode(true, 9);
         world
-            .script_view.pending_camera_motion_blur
+            .mission.script_view.pending_camera_motion_blur
             .push(CameraMotionBlurRequest::Follow { amount: 17 });
-        peer.script_view.pending_camera_motion_blur
+        peer.mission.script_view.pending_camera_motion_blur
             .push(CameraMotionBlurRequest::EndFollow);
         let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
         world.queue_pending_camera_bw_mode(false, 4);
         world
-            .script_view.pending_camera_motion_blur
+            .mission.script_view.pending_camera_motion_blur
             .push(CameraMotionBlurRequest::EndFollow);
         let admitted = world.acknowledge_frozen_camera_requests(&frame);
         assert!(!admitted.bw);
@@ -283,28 +283,28 @@ mod camera_request_admission_tests {
         map.boundaries = vec![glam::IVec2::new(256, 256)];
         assert!(
             world
-                .world_services
+                .services.world_services
                 .terrain()
                 .write()
                 .unwrap()
                 .load_map_geometry(map)
                 .is_empty()
         );
-        world.session_view.target = Vec3::new(2., 0., 3.);
+        world.view.session_view.target = Vec3::new(2., 0., 3.);
         let destination = Vec3::new(1000., 0., 1000.);
         world.request_path_camera_focus(destination);
         let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-        assert_eq!(frame.camera_focus_previous_target, Some([2., 0., 3.]));
+        assert_eq!(frame.camera.focus_previous_target, Some([2., 0., 3.]));
         // A direct LookAt at the same position must not replay an old path delta.
         world.request_camera_focus(destination);
         assert!(!world.acknowledge_frozen_camera_requests(&frame).focus);
         assert_eq!(world.peek_pending_camera_focus(), Some(destination));
         let direct = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-        assert!(direct.camera_focus_previous_target.is_none());
+        assert!(direct.camera.focus_previous_target.is_none());
         assert!(world.acknowledge_frozen_camera_requests(&direct).focus);
         world.request_path_camera_focus(destination);
         let path = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
         assert!(world.acknowledge_frozen_camera_requests(&path).focus);
-        assert!(world.session_view.pending_focus_previous_target.is_none());
+        assert!(world.view.session_view.pending_focus_previous_target.is_none());
     }
 }

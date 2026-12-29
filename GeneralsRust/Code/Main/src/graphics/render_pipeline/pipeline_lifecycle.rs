@@ -523,17 +523,17 @@ mod presentation_handle_tests {
             crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0)
                 .unwrap()
                 .into();
-        let original_supplies = host.local_supplies;
+        let original_supplies = host.local.supplies;
         let renderer = host.clone();
         let ui = renderer.clone();
         assert!(Arc::ptr_eq(&host, &renderer));
         assert!(Arc::ptr_eq(&renderer, &ui));
-        Arc::make_mut(&mut host).local_supplies = original_supplies.wrapping_add(1);
+        Arc::make_mut(&mut host).local.supplies = original_supplies.wrapping_add(1);
         assert!(!Arc::ptr_eq(&host, &renderer));
         assert!(Arc::ptr_eq(&renderer, &ui));
-        assert_eq!(renderer.local_supplies, original_supplies);
-        assert_eq!(ui.local_supplies, original_supplies);
-        assert_eq!(host.local_supplies, original_supplies.wrapping_add(1));
+        assert_eq!(renderer.local.supplies, original_supplies);
+        assert_eq!(ui.local.supplies, original_supplies);
+        assert_eq!(host.local.supplies, original_supplies.wrapping_add(1));
     }
 }
 

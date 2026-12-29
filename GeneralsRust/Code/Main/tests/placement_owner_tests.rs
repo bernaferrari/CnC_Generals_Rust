@@ -25,13 +25,13 @@ fn world_with_place_builder(script_disabled: bool) -> (GameLogic, ObjectId) {
     builder.add_kind_of(KindOf::FSBarracks);
     builder.add_kind_of(KindOf::Selectable);
     builder.set_health(1000.0);
-    world.templates.insert(builder.name.clone(), builder);
+    world.definitions.templates.insert(builder.name.clone(), builder);
 
     let mut target = ThingTemplate::new("AmericaInfantryRanger");
     target.add_kind_of(KindOf::Infantry);
     target.set_health(100.0);
     target.set_cost(150, 0);
-    world.templates.insert(target.name.clone(), target);
+    world.definitions.templates.insert(target.name.clone(), target);
 
     let builder_id = world
         .create_object("AmericaBarracks", Team::USA, Vec3::ZERO)

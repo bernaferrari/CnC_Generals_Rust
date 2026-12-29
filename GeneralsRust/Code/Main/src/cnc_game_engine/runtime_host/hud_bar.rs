@@ -8,7 +8,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         {
             let parent = self
-                .game_client
+                .control.game_client
                 .window_manager_owner()
                 .with_manager_ref(|manager| {
                     manager.find_window_by_name(crate::gameplay_layout::CONTROL_BAR_PARENT_NAME)
@@ -18,7 +18,7 @@ impl CnCGameEngine {
                 wnd_ok = true;
             }
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "toggle_control_bar_ok_wnd".into()
         } else {
             "toggle_control_bar_miss".into()
@@ -115,7 +115,7 @@ impl CnCGameEngine {
                 })?,
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_control_bar_ok_wnd_{action}")
         } else {
             "click_control_bar_miss".into()
@@ -135,7 +135,7 @@ impl CnCGameEngine {
                     || game_client::gui::callbacks::simulate_in_game_chat_toggle(effects)
             })?;
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "toggle_in_game_chat_ok_wnd".into()
         } else {
             "toggle_in_game_chat_miss".into()
@@ -197,7 +197,7 @@ impl CnCGameEngine {
                 }
             })?;
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_in_game_chat_ok_wnd_{action}")
         } else {
             "click_in_game_chat_miss".into()
@@ -237,7 +237,7 @@ impl CnCGameEngine {
                 })
                 .unwrap_or(false);
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_idle_worker_ok_wnd_{action}")
         } else {
             "click_idle_worker_miss".into()
@@ -248,10 +248,10 @@ impl CnCGameEngine {
         let mut wnd_ok = false;
         #[cfg(feature = "game_client")]
         {
-            let owner = self.game_client.window_manager_owner();
+            let owner = self.control.game_client.window_manager_owner();
             wnd_ok = game_client::gui::callbacks::simulate_generals_exp_show(&owner);
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "open_generals_exp_ok_wnd".into()
         } else {
             "open_generals_exp_miss".into()
@@ -271,7 +271,7 @@ impl CnCGameEngine {
                 simulate_generals_exp_prepare_exit,
                 simulate_generals_exp_science_button_gadget_selected, simulate_generals_exp_show,
             };
-            let owner = self.game_client.window_manager_owner();
+            let owner = self.control.game_client.window_manager_owner();
             wnd_ok = match action.as_str() {
                 "show" => simulate_generals_exp_show(&owner),
                 "esc" => simulate_generals_exp_esc(&owner),
@@ -280,7 +280,7 @@ impl CnCGameEngine {
                 _ => simulate_generals_exp_exit_button_gadget_selected(&owner),
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_generals_exp_ok_wnd_{action}")
         } else {
             "click_generals_exp_miss".into()
@@ -294,10 +294,10 @@ impl CnCGameEngine {
         let mut wnd_ok = false;
         #[cfg(feature = "game_client")]
         {
-            let owner = self.game_client.window_manager_owner();
+            let owner = self.control.game_client.window_manager_owner();
             wnd_ok = game_client::gui::callbacks::simulate_popup_communicator_show(&owner);
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "open_popup_communicator_ok_wnd".into()
         } else {
             "open_popup_communicator_miss".into()
@@ -320,7 +320,7 @@ impl CnCGameEngine {
                 simulate_popup_communicator_ok_button_gadget_selected,
                 simulate_popup_communicator_prepare_ok, simulate_popup_communicator_show,
             };
-            let owner = self.game_client.window_manager_owner();
+            let owner = self.control.game_client.window_manager_owner();
             wnd_ok = match action.as_str() {
                 "show" => simulate_popup_communicator_show(&owner),
                 "esc" => simulate_popup_communicator_esc(&owner),
@@ -328,7 +328,7 @@ impl CnCGameEngine {
                 _ => simulate_popup_communicator_ok_button_gadget_selected(&owner),
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_popup_communicator_ok_wnd_{action}")
         } else {
             "click_popup_communicator_miss".into()

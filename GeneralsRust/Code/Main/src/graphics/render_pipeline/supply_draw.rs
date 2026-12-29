@@ -49,7 +49,7 @@ impl NativeInstalledPoseLoan<'_> {
                     self.count_public_supply_bones(
                         draw_plan,
                         condition_bits,
-                        &global_data.standard_public_bones,
+                        &global_data.balance.standard_public_bones,
                         prefix,
                     )?
                 };

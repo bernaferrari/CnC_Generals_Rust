@@ -17,8 +17,8 @@ fn radar_extend_sets_extending_then_upgraded_bits() {
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    st.radar_extend_frames = Some(EXTEND_FRAMES);
-    st.radar_upgrade_rules = Some(vec![crate::game_logic::host_radar::RadarUpgradeRules {
+    st.vision.radar_extend_frames = Some(EXTEND_FRAMES);
+    st.vision.radar_upgrade_rules = Some(vec![crate::game_logic::host_radar::RadarUpgradeRules {
         triggered_by: vec!["Upgrade_TestRadar".into()],
         conflicts_with: vec![],
         removes_upgrades: vec![],
@@ -27,11 +27,11 @@ fn radar_extend_sets_extending_then_upgraded_bits() {
         disable_proof: false,
         valid: true,
     }]);
-    st.grant_upgrade_creates = vec![crate::game_logic::GrantUpgradeCreateMetadata {
+    st.upgrades.grant_upgrade_creates = vec![crate::game_logic::GrantUpgradeCreateMetadata {
         upgrade_name: "Upgrade_TestRadar".into(),
         exempt_under_construction: true,
     }];
-    logic.templates.insert("AmericaCommandCenter".into(), st);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), st);
     let id = logic
         .create_object_for_player(
             "AmericaCommandCenter",
@@ -44,16 +44,16 @@ fn radar_extend_sets_extending_then_upgraded_bits() {
         obj.model_condition_bits,
         radar_extending_model_bit()
     ));
-    assert!(!obj.vision.radar_extension.is_complete());
-    assert!(obj.vision.radar_extension.is_active());
+    assert!(!obj.sensors.vision.radar_extension.is_complete());
+    assert!(obj.sensors.vision.radar_extension.is_active());
     // Advance past extend window.
-    logic.frame = EXTEND_FRAMES.saturating_add(1);
-    let frame = logic.frame;
+    logic.timing.frame = EXTEND_FRAMES.saturating_add(1);
+    let frame = logic.timing.frame;
     if let Some(o) = logic.host_object_mut(id) {
         assert!(o.tick_radar_extend(frame));
     }
     let obj = logic.host_object(id).expect("o2");
-    assert!(obj.vision.radar_extension.is_complete());
+    assert!(obj.sensors.vision.radar_extension.is_complete());
     assert!(host_model_condition_has(
         obj.model_condition_bits,
         radar_upgraded_model_bit()
@@ -67,7 +67,7 @@ fn radar_extend_sets_extending_then_upgraded_bits() {
     // deadline, but the completion latch prevents a second completion.
     let obj = logic.host_object_mut(id).unwrap();
     obj.extend_radar(2 * EXTEND_FRAMES);
-    assert!(obj.vision.radar_extension.is_complete());
+    assert!(obj.sensors.vision.radar_extension.is_complete());
     assert!(host_model_condition_has(
         obj.model_condition_bits,
         radar_extending_model_bit()
@@ -77,7 +77,7 @@ fn radar_extend_sets_extending_then_upgraded_bits() {
         radar_upgraded_model_bit()
     ));
     assert!(!obj.tick_radar_extend(2 * EXTEND_FRAMES + 1));
-    assert_eq!(obj.vision.radar_extension.deadline(), 2 * EXTEND_FRAMES);
+    assert_eq!(obj.sensors.vision.radar_extension.deadline(), 2 * EXTEND_FRAMES);
 }
 
 #[test]
@@ -92,7 +92,7 @@ fn structure_and_unit_complete_notify_local_feedback() {
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSPower)
         .set_health(500.0);
-    logic.templates.insert("AmericaPowerPlant".into(), st);
+    logic.definitions.templates.insert("AmericaPowerPlant".into(), st);
     let sid = logic
         .create_object(
             "AmericaPowerPlant",
@@ -108,7 +108,7 @@ fn structure_and_unit_complete_notify_local_feedback() {
 
     let mut unit = ThingTemplate::new("AmericaInfantryRanger");
     unit.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("AmericaInfantryRanger".into(), unit);
+    logic.definitions.templates.insert("AmericaInfantryRanger".into(), unit);
     let uid = logic
         .create_object(
             "AmericaInfantryRanger",
@@ -131,7 +131,7 @@ fn radar_upgrade_complete_queues_local_event() {
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSWarFactory)
         .set_health(1000.0);
-    logic.templates.insert("AmericaWarFactory".into(), st);
+    logic.definitions.templates.insert("AmericaWarFactory".into(), st);
     let id = logic
         .create_object(
             "AmericaWarFactory",
@@ -203,20 +203,20 @@ fn eva_beacon_detected_for_ally_placer_only() {
 
     // Ally place → EVA
     logic.try_eva_beacon_detected(1);
-    assert!(logic.alerts.eva_beacon_detected > 0);
+    assert!(logic.mission.alerts.eva_beacon_detected > 0);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::BeaconDetected),
         "{events:?}"
     );
     // Self place → EVA (C++ PlayerList self-relationship is ALLIES)
-    let before = logic.alerts.eva_beacon_detected;
+    let before = logic.mission.alerts.eva_beacon_detected;
     logic.try_eva_beacon_detected(0);
-    assert!(logic.alerts.eva_beacon_detected > before);
+    assert!(logic.mission.alerts.eva_beacon_detected > before);
     // Enemy place → no EVA (re-capture: the self place already incremented)
-    let after_self = logic.alerts.eva_beacon_detected;
+    let after_self = logic.mission.alerts.eva_beacon_detected;
     logic.try_eva_beacon_detected(2);
-    assert_eq!(logic.alerts.eva_beacon_detected, after_self);
+    assert_eq!(logic.mission.alerts.eva_beacon_detected, after_self);
 }
 
 #[test]
@@ -231,10 +231,10 @@ fn eva_hero_detected_own_and_enemy_lotus() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Hero)
         .set_health(100.0);
-    lotus.stealth_update = Some(crate::game_logic::object::StealthUpdateData::default());
-    lotus.stealth_enemy_detection_eva = Some("EnemyBlackLotusDetected".into());
+    lotus.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData::default());
+    lotus.stealth.stealth_enemy_detection_eva = Some("EnemyBlackLotusDetected".into());
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryBlackLotus".into(), lotus);
     let enemy = logic
         .create_object(
@@ -253,10 +253,10 @@ fn eva_hero_detected_own_and_enemy_lotus() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Hero)
         .set_health(100.0);
-    own_t.stealth_update = Some(crate::game_logic::object::StealthUpdateData::default());
-    own_t.stealth_own_detection_eva = Some("OwnColonelBurtonDetected".into());
+    own_t.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData::default());
+    own_t.stealth.stealth_own_detection_eva = Some("OwnColonelBurtonDetected".into());
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryColonelBurton".into(), own_t);
     let own = logic
         .create_object(
@@ -271,9 +271,9 @@ fn eva_hero_detected_own_and_enemy_lotus() {
     assert_eq!(events, vec![EvaOperation::RequestNamed("OwnColonelBurtonDetected".into())]);
     let mut custom = ThingTemplate::new("UnrelatedAgent");
     custom.set_health(100.0);
-    custom.stealth_update = Some(crate::game_logic::object::StealthUpdateData::default());
-    custom.stealth_enemy_detection_eva = Some("SuperweaponReady_Ally_Nuke".into());
-    logic.templates.insert("UnrelatedAgent".into(), custom);
+    custom.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData::default());
+    custom.stealth.stealth_enemy_detection_eva = Some("SuperweaponReady_Ally_Nuke".into());
+    logic.definitions.templates.insert("UnrelatedAgent".into(), custom);
     let custom_id = logic.create_object(
         "UnrelatedAgent", Team::China, glam::Vec3::ZERO
     ).unwrap();
@@ -394,7 +394,7 @@ fn eva_upgrade_complete_and_general_level_up() {
     // Rank 1 → 2 at 800 skill points.
     assert!(logic.add_player_skill_points(0, RANK2_SKILL_POINTS_NEEDED));
     assert!(logic.observations.announcements.eva_general_level_up > 0);
-    let p = logic.players.get(&0).expect("p");
+    let p = logic.roster.players.get(&0).expect("p");
     assert_eq!(p.rank_level, 2);
     assert!(p.skill_points >= RANK2_SKILL_POINTS_NEEDED);
     assert!(p.unlocked_sciences.contains("SCIENCE_Rank2"));
@@ -473,7 +473,7 @@ fn player_grant_science_script_honors_is_grantable() {
         generals_sim::scripting::program::ScriptActionType::PlayerGrantScience,
         &["SCIENCE_PaladinTank", "SCIENCE_Rank2"],
     );
-    let p = logic.players.get(&0).expect("p");
+    let p = logic.roster.players.get(&0).expect("p");
     assert!(
         p.has_unlocked_science("SCIENCE_PaladinTank"),
         "grantable science must apply on live host"
@@ -507,7 +507,7 @@ fn player_purchase_science_script_readies_shared_special_power() {
         generals_sim::scripting::program::ScriptActionType::PlayerPurchaseScience,
         &["SCIENCE_A10ThunderboltMissileStrike1"],
     );
-    let p = logic.players.get(&0).expect("p");
+    let p = logic.roster.players.get(&0).expect("p");
     assert!(
         p.has_unlocked_science("SCIENCE_A10ThunderboltMissileStrike1"),
         "PLAYER_PURCHASE_SCIENCE must insert on live host"
@@ -532,7 +532,7 @@ fn gattling_building_chain_guns_keys_on_authored_weapon_not_template_name() {
         tpl.add_kind_of(KindOf::Structure)
             .set_health(1000.0)
             .set_primary_weapon_name(weapon);
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let foreign = logic
         .create_object("TestGattlingCannon268", Team::China, glam::Vec3::ZERO)
@@ -577,7 +577,7 @@ fn infantry_recrew_preserves_hacked_until_its_own_deadline() {
         world.add_player(neutral);
         world.add_player(Player::new(1, Team::USA, "Original owner", true));
         world.add_player(Player::new(2, Team::GLA, "Claimant", true));
-        world.frame = 10;
+        world.timing.frame = 10;
         let hull = world
             .create_object_for_player("RecrewPowerHull", 1, Vec3::ZERO)
             .unwrap();
@@ -606,7 +606,7 @@ fn infantry_recrew_preserves_hacked_until_its_own_deadline() {
         assert_eq!(world.get_player(2).unwrap().power_produced, 0);
         assert!(world.host_object(infantry).is_none_or(|object| object.status.destroyed));
 
-        world.frame = 50;
+        world.timing.frame = 50;
         world.expire_owned_disabled_statuses();
         assert!(!world.host_object(hull).unwrap().status.disabled_hacked);
         assert_eq!(world.get_player(2).unwrap().power_produced, 20);

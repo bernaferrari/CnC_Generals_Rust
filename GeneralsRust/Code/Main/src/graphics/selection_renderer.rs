@@ -1039,7 +1039,7 @@ fn pack_health_bar_quads(
     // block the retail default (`ShowObjectHealth = Yes`, GameData.ini:25 /
     // INIZH GameData.ini:31835) applies.
     let parsed_show_object_health =
-        game_engine::common::ini::get_global_data().map(|data| data.read().show_object_health);
+        game_engine::common::ini::get_global_data().map(|data| data.read().diagnostics.show_object_health);
     let show_object_health =
         resolve_show_object_health(parsed_show_object_health, retail_game_data_source_present());
     log_show_object_health_gate_once(show_object_health);
@@ -1067,7 +1067,7 @@ fn pack_health_bar_quads(
             && !o.fow_visibility.fully_obscures_drawable()
             && !frame.local_viewer_hides_stealthed(o)
     };
-    let candidates = if frame.health_bars == HealthBars::Hover {
+    let candidates = if frame.scene.health_bars == HealthBars::Hover {
         // Hover has at most one bar. Reuse the frame's index, skipping the
         // entire roster (and index construction) when the pointer is clear.
         let Some(row) = hovered_id.and_then(|id| {
@@ -1080,13 +1080,13 @@ fn pack_health_bar_quads(
         frame.objects.as_slice()
     };
     for object in candidates {
-        if frame.health_bars != HealthBars::Hover {
+        if frame.scene.health_bars != HealthBars::Hover {
             let requested = hovered_id == Some(object.id.0)
                 || object.selected
-                || (frame.health_bars != HealthBars::Selected
+                || (frame.scene.health_bars != HealthBars::Selected
                     && (object.is_unit || object.is_structure)
                     && !object.stealth.disguised
-                    && (frame.health_bars == HealthBars::Always
+                    && (frame.scene.health_bars == HealthBars::Always
                         || object.health_current < object.health_max));
             if !requested || !visible(object) {
                 continue;
@@ -1121,7 +1121,7 @@ fn pack_health_bar_quads(
             damaged,
         );
 
-        let (fill, outline) = if frame.high_contrast && !object.construction.under_construction && !disabled_not_held {
+        let (fill, outline) = if frame.scene.high_contrast && !object.construction.under_construction && !disabled_not_held {
             let fill = if ratio > 0.5 { [0.2, 0.76, 1., 1.] } else { [1., 0.57, 0.05, 1.] };
             (fill, [0.025, 0.05, 0.1, 1.])
         } else {

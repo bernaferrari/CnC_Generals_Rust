@@ -264,16 +264,16 @@ impl GeneralsGpuiHostView {
             && engine.modern_camera_enabled()
             && engine.lookat_input_enabled()
             && engine.communicator_accepts_key()
-            && !engine.game_client.diplomacy().is_active()
-            && !engine.game_client.quit_menu_visible()
-            && !engine.control_bar.get_science_state().is_visible
-            && !engine.is_rmb_scrolling
-            && !engine.is_mmb_rotating
-            && !engine.is_dragging
-            && engine.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
+            && !engine.control.game_client.diplomacy().is_active()
+            && !engine.control.game_client.quit_menu_visible()
+            && !engine.control.control_bar.get_science_state().is_visible
+            && !engine.pointer.is_rmb_scrolling
+            && !engine.pointer.is_mmb_rotating
+            && !engine.selection.is_dragging
+            && engine.control.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
                 manager.get_capture().is_none() && manager.get_grab_window().is_none()
             })
-            && (!check_pointer || !engine.host_pixel_blocked_by_opaque_window(engine.mouse_position))
+            && (!check_pointer || !engine.host_pixel_blocked_by_opaque_window(engine.pointer.mouse_position))
     }
 
     pub(super) fn navigate(&mut self, navigation: Navigation) {
@@ -308,8 +308,8 @@ impl GeneralsGpuiHostView {
                 // The hand owns this motion. Pick once against the moved view,
                 // without sending a second gameplay move against the old view.
                 if let Some(engine) = self.engine.as_mut() {
-                    engine.mouse_position = (position.x.into(), position.y.into());
-                    engine.mouse_cursor_seen = true;
+                    engine.pointer.mouse_position = (position.x.into(), position.y.into());
+                    engine.pointer.mouse_cursor_seen = true;
                 }
                 self.navigate(Navigation::Pan(x, y));
             } else {
@@ -349,15 +349,15 @@ impl GeneralsGpuiHostView {
             let scrolling = !captured
                 && event.pressed_button.is_none()
                 && self.engine.as_ref().is_some_and(|engine| {
-                    !engine.is_windowed && engine.native_bar_visible() && engine.side_hud()
+                    !engine.application.is_windowed && engine.native_bar_visible() && engine.side_hud()
                         && side_scroll_edge(position, engine.displayed_camera().viewport.display_size(), engine.left_hud())
                         && engine.modern_setting("ModernEdges", 0) > 0
                 })
                 && self.can_navigate(false);
             if let Some(engine) = self.engine.as_mut() {
-                engine.mouse_cursor_seen = scrolling;
+                engine.pointer.mouse_cursor_seen = scrolling;
                 if scrolling {
-                    engine.mouse_position = position;
+                    engine.pointer.mouse_position = position;
                 }
             }
         }
@@ -365,8 +365,8 @@ impl GeneralsGpuiHostView {
 
     pub(super) fn release_over_hud(&mut self, position: gpui::Point<gpui::Pixels>, button: NativeButton) {
         if self.engine.as_ref().is_some_and(|engine| {
-            engine.game_client.diplomacy().is_active() || engine.game_client.quit_menu_visible()
-                || engine.control_bar.get_science_state().is_visible || !engine.lookat_input_enabled()
+            engine.control.game_client.diplomacy().is_active() || engine.control.game_client.quit_menu_visible()
+                || engine.control.control_bar.get_science_state().is_visible || !engine.lookat_input_enabled()
         }) {
             self.cancel_mouse_capture();
             return;
@@ -374,7 +374,7 @@ impl GeneralsGpuiHostView {
         // WindowXlat.cpp keeps an anchored building's release even over UI.
         // A marquee or secondary order, in contrast, must never fire there.
         let anchored = button == NativeButton::Left && self.engine.as_ref().is_some_and(|engine| {
-            engine.pending_structure_placement.as_ref().is_some_and(|p| p.anchor.is_some())
+            engine.orders.pending_structure_placement.as_ref().is_some_and(|p| p.anchor.is_some())
         });
         if self.hand.owns(button) || anchored {
             self.forward_mouse_button(position, button, false);
@@ -383,7 +383,7 @@ impl GeneralsGpuiHostView {
             self.cancel_captured_button(button);
         }
         if let Some(engine) = self.engine.as_mut() {
-            engine.mouse_cursor_seen = false;
+            engine.pointer.mouse_cursor_seen = false;
         }
     }
 
@@ -397,7 +397,7 @@ impl GeneralsGpuiHostView {
         match button {
             NativeButton::Left => {
                 // A grabbed legacy widget still needs an outside release.
-                if engine.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
+                if engine.control.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
                     manager.get_grab_window().is_some() && manager.get_capture().is_none()
                 }) {
                     let _ = engine.dispatch_os_mouse_to_window_manager(
@@ -458,7 +458,7 @@ impl GeneralsGpuiHostView {
                 self.hand.plane = self
                     .engine
                     .as_ref()
-                    .map_or(0., |engine| engine.mouse_world_position.y);
+                    .map_or(0., |engine| engine.pointer.mouse_world_position.y);
                 self.hand.begin_drag(button, position);
                 return;
             }
@@ -483,7 +483,7 @@ impl GeneralsGpuiHostView {
             let _ = engine.handle_mouse_button_input(button, pressed, MouseInputOrigin::Physical);
             // A widget under the release can consume MiddleUp after the
             // battlefield accepted MiddleDown. Don't leave rotation latched.
-            if modern && !pressed && button == NativeButton::Middle && engine.is_mmb_rotating {
+            if modern && !pressed && button == NativeButton::Middle && engine.pointer.is_mmb_rotating {
                 engine.end_mmb_lookat_rotate();
             }
         }
@@ -493,7 +493,7 @@ impl GeneralsGpuiHostView {
         if self.hand.anchor.is_none() && self.can_navigate(false) {
             self.forward_cursor(event.position);
             if self.can_navigate(true) {
-                let factor = self.engine.as_ref().and_then(|e| e.gpui_menu.as_ref())
+                let factor = self.engine.as_ref().and_then(|e| e.application.gpui_menu.as_ref())
                     .map_or(1., |host| host.play_value("ModernTouch") as f32 / 100.);
                 self.navigate(Navigation::Zoom(-event.delta * 10. * factor));
             }
@@ -503,7 +503,7 @@ impl GeneralsGpuiHostView {
     pub(super) fn forward_scroll(&mut self, event: &gpui::ScrollEvent) {
         if self.menu_visible || self.hand.anchor.is_some() || self.radar.pan_button.is_some()
             || self.engine.as_ref().is_some_and(|engine| {
-                engine.modern_camera_enabled() && (engine.is_mmb_rotating || !self.held_buttons.is_empty())
+                engine.modern_camera_enabled() && (engine.pointer.is_mmb_rotating || !self.held_buttons.is_empty())
             })
         {
             return;
@@ -521,21 +521,21 @@ impl GeneralsGpuiHostView {
             // Give a captured list its wheel event without zooming the terrain
             // underneath it. This applies equally to detents and trackpads.
             if let Some(engine) = self.engine.as_mut() {
-                let (x, y) = engine.mouse_position;
+                let (x, y) = engine.pointer.mouse_position;
                 let _ = engine.dispatch_os_mouse_wheel(&delta, x as i32, y as i32);
             }
             return;
         }
         if modern && let Some(gesture) = modern_scroll(event.delta, event.modifiers) {
             let Some(engine) = self.engine.as_mut() else { return };
-            let (x, y) = engine.mouse_position;
+            let (x, y) = engine.pointer.mouse_position;
             if matches!(engine.dispatch_os_mouse_wheel(&delta, x as i32, y as i32), Ok(false))
                 && self.can_navigate(true)
             {
                 let factor = self
                     .engine
                     .as_ref()
-                    .and_then(|e| e.gpui_menu.as_ref())
+                    .and_then(|e| e.application.gpui_menu.as_ref())
                     .map_or(1., |host| host.play_value("ModernTouch") as f32 / 100.);
                 self.navigate(match gesture {
                     Navigation::Pan(x, y) => Navigation::Pan(x * factor, y * factor),
@@ -627,14 +627,14 @@ impl GeneralsGpuiHostView {
             && mods.shift
             && !mods.alt
             && keystroke.key.eq_ignore_ascii_case("h")
-            && engine.current_state == super::super::GameState::InGame
-            && let Some(host) = engine.gpui_menu.as_mut()
+            && engine.transition.current_state == super::super::GameState::InGame
+            && let Some(host) = engine.application.gpui_menu.as_mut()
         {
             if !repeat {
                 host.hud_enabled = !host.hud_enabled;
                 host.freeze = false;
                 host.fork_prompt = false;
-                let native = host.hud_enabled && engine.game_client.host_presents_startup();
+                let native = host.hud_enabled && engine.control.game_client.host_presents_startup();
                 engine.switch_native_hud(native);
             }
             return;
@@ -653,17 +653,17 @@ impl GeneralsGpuiHostView {
             && engine.modern_camera_enabled()
             && engine.communicator_accepts_key()
             && engine.lookat_input_enabled()
-            && !engine.chat_panel.is_open()
-            && !engine.game_client.diplomacy().is_active()
-            && !engine.control_bar.get_science_state().is_visible
-            && engine.current_state == super::super::GameState::InGame
+            && !engine.control.chat_panel.is_open()
+            && !engine.control.game_client.diplomacy().is_active()
+            && !engine.control.control_bar.get_science_state().is_visible
+            && engine.transition.current_state == super::super::GameState::InGame
         {
             let layout = engine.modern_setting("ModernKeys", 0);
             let key = keystroke.key.as_str();
             let mut translated = keystroke.clone();
             let plain = !mods.control && !mods.alt && !mods.shift;
             let replacement = match layout {
-                0 => engine.gpui_menu.as_ref().and_then(|h| h.mapped_letter(key)),
+                0 => engine.application.gpui_menu.as_ref().and_then(|h| h.mapped_letter(key)),
                 2 if plain => wasd_swap(key),
                 _ => None,
             };
@@ -691,7 +691,7 @@ impl GeneralsGpuiHostView {
                 && !engine.presentation_or_boot_in_replay_game()
                 && engine.live_multiplayer.is_none()
                 && !engine.game_logic.host().cinematic_letterbox()
-                && let Some(host) = engine.gpui_menu.as_mut().filter(|h| h.hud_enabled)
+                && let Some(host) = engine.application.gpui_menu.as_mut().filter(|h| h.hud_enabled)
             {
                 host.freeze = !host.freeze;
                 self.translated.insert(keystroke.key.clone(), None);
@@ -708,7 +708,7 @@ impl GeneralsGpuiHostView {
                 && !mods.control
                 && !mods.alt
                 && self.held_buttons.is_empty()
-                && let Some(pending) = engine.pending_structure_placement.as_ref()
+                && let Some(pending) = engine.orders.pending_structure_placement.as_ref()
             {
                 let quarter = std::f32::consts::FRAC_PI_2;
                 let angle = pending.facing + if mods.shift { quarter } else { -quarter };
@@ -723,14 +723,14 @@ impl GeneralsGpuiHostView {
                 && (mods.alt || layout != 1)
                 && self.held_buttons.is_empty()
                 && self.hand.anchor.is_none()
-                && !engine.host_pixel_blocked_by_opaque_window(engine.mouse_position)
+                && !engine.host_pixel_blocked_by_opaque_window(engine.pointer.mouse_position)
                 && engine.pick_construction();
             let grid = !pick
                 && layout == 1
                 && !mods.control
                 && !mods.alt
                 && self.held_buttons.is_empty()
-                && !engine.selected_objects.is_empty()
+                && !engine.selection.selected_objects.is_empty()
                 && grid_slot(key).is_some_and(|slot| engine.activate_grid_command(slot));
             let mapped = if pick || grid {
                 None
@@ -749,18 +749,18 @@ impl GeneralsGpuiHostView {
             // Enter/Escape can dismiss a menu before the physical key
             // comes up. Only gameplay presses own repeats and releases.
             // The keypad and number row can share a logical digit.
-            if (repeat || !pressed) && !engine.physical_keys.contains_key(&physical) {
+            if (repeat || !pressed) && !engine.keyboard.physical_keys.contains_key(&physical) {
                 return;
             }
             // GeneralsExpPoints.cpp consumes Escape. This overlay deliberately
             // declines keyboard focus, so give it first refusal before OPTIONS.
             if pressed && logical == Key::Named(NamedKey::Escape)
-                && engine.current_state == super::super::GameState::InGame
-                && !engine.chat_panel.is_open()
-                && engine.control_bar.get_science_state().is_visible
+                && engine.transition.current_state == super::super::GameState::InGame
+                && !engine.control.chat_panel.is_open()
+                && engine.control.control_bar.get_science_state().is_visible
             {
-                let owner = engine.game_client.window_manager_owner_ref();
-                owner.with_manager(|manager| engine.control_bar.hide_purchase_science(manager));
+                let owner = engine.control.game_client.window_manager_owner_ref();
+                owner.with_manager(|manager| engine.control.control_bar.hide_purchase_science(manager));
                 return;
             }
             let _ = engine.handle_keyboard_input(&logical, &physical, pressed, repeat);

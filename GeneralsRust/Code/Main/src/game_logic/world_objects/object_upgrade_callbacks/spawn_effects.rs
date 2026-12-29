@@ -14,11 +14,11 @@ impl GameLogic {
         let Some((source, team, owner, team_name, team_id, transform, position)) =
             self.host_object(object_id).map(|object| {
                 (
-                    object.template_name.clone(),
+                    object.identity.template_name.clone(),
                     object.team,
                     object.owner_player_id,
-                    object.team_instance_name.clone(),
-                    object.team_instance_id,
+                    object.identity.team_instance_name.clone(),
+                    object.identity.team_instance_id,
                     object.get_transform_matrix(),
                     object.get_position(),
                 )
@@ -92,12 +92,12 @@ impl GameLogic {
             return Ok(());
         };
         if legacy_fallback {
-            self.set_owned_object_transform_with_effects(new_id, transform, self.frame, effects);
+            self.set_owned_object_transform_with_effects(new_id, transform, self.timing.frame, effects);
         } else {
             let replacement_birth = self
                 .host_object(new_id)
                 .map(|replacement| {
-                    std::sync::Arc::downgrade(&replacement.visual_draw_identity_token)
+                    std::sync::Arc::downgrade(&replacement.display.visual_draw_identity_token)
                 })
                 .ok_or(generals_sim::GameLogicError::InvalidObject(new_id.0))?;
             self.classify_object_path(new_id);
@@ -125,7 +125,7 @@ impl GameLogic {
                 Ok(())
             })?;
         }
-        self.upgrade_effects.replace_grant_command_upgrades
+        self.behavior.upgrade_effects.replace_grant_command_upgrades
             .record_replace(&source, target);
         Ok(())
     }
@@ -139,7 +139,7 @@ impl GameLogic {
             || object.is_kind_of(KindOf::Projectile)
             || object.is_kind_of(KindOf::BridgeTower)
             || object.is_kind_of(KindOf::BlastCrater)
-            || (object.get_template().fence_width > 0.0
+            || (object.get_template().geometry.fence_width > 0.0
                 && !object.is_kind_of(KindOf::DefensiveWall))
             || object.is_kind_of(KindOf::Immobile)
             || !object.has_ai_update_interface()
@@ -150,10 +150,10 @@ impl GameLogic {
             self.pathfinding_system.grid.clear_path_position_square(
                 id.0,
                 object.geometry_info().bounding_circle_radius(),
-                object.navigation.pathfind_cur_cell,
-                object.pathfind_layer,
+                object.motion.navigation.pathfind_cur_cell,
+                object.motion.pathfind_layer,
             );
-            object.navigation.pathfind_cur_cell = (-1, -1);
+            object.motion.navigation.pathfind_cur_cell = (-1, -1);
         }
         self.remove_registered_path_goal(id);
     }
@@ -171,14 +171,14 @@ impl GameLogic {
             .objects
             .get(&object_id)
             .filter(|obj| {
-                master_birth.ptr_eq(&std::sync::Arc::downgrade(&obj.visual_draw_identity_token))
+                master_birth.ptr_eq(&std::sync::Arc::downgrade(&obj.display.visual_draw_identity_token))
             })
             .map(|obj| {
                 (
                     obj.team,
                     obj.get_position(),
                     obj.get_orientation(),
-                    obj.experience.level,
+                    obj.veterancy.experience.level,
                     obj.movement.velocity,
                 )
             });
@@ -238,7 +238,7 @@ impl GameLogic {
                 continue;
             }
             if let Some(drone) = self.objects.get_mut(&drone_id) {
-                drone.producer_id = Some(object_id);
+                drone.work.producer_id = Some(object_id);
                 drone.set_status_unselectable(true);
             }
         }

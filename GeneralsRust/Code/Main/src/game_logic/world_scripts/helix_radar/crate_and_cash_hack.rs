@@ -9,14 +9,14 @@ impl GameLogic {
         if amount == 0 || from_player_id == to_player_id {
             return 0;
         }
-        let available = match self.players.get(&from_player_id) {
+        let available = match self.roster.players.get(&from_player_id) {
             Some(player) if player.is_alive && player.team != Team::Neutral => {
                 player.resources.supplies
             }
             _ => return 0,
         };
         if !self
-            .players
+            .roster.players
             .get(&to_player_id)
             .is_some_and(|player| player.is_alive && player.team != Team::Neutral)
         {
@@ -115,7 +115,7 @@ impl GameLogic {
                     };
                     Some(owner_player_id)
                 } else {
-                    self.players
+                    self.roster.players
                         .get(&player_id)
                         .filter(|player| player.is_alive && player.team == caster.team)
                         .map(|player| player.id)
@@ -123,7 +123,7 @@ impl GameLogic {
                 (caster.team, owner_player_id)
             }
             None => self
-                .players
+                .roster.players
                 .get(&player_id)
                 .filter(|player| player.is_alive)
                 .map(|player| (player.team, Some(player.id)))
@@ -131,13 +131,13 @@ impl GameLogic {
         };
 
         let tpl_name = HostDeliverPayloadKind::SuperweaponCrateDrop.payload_template();
-        if !self.templates.contains_key(tpl_name) {
+        if !self.definitions.templates.contains_key(tpl_name) {
             let mut t = ThingTemplate::new(tpl_name);
             t.add_kind_of(KindOf::Resource)
                 .add_kind_of(KindOf::Selectable)
                 .set_health(1.0)
                 .set_cost(0, 0);
-            self.templates.insert(tpl_name.to_string(), t);
+            self.definitions.templates.insert(tpl_name.to_string(), t);
         }
 
         // Use the same airframe for a special crate mission and a supply zone.
@@ -166,20 +166,20 @@ impl GameLogic {
 
         let Some(tid) = transport_id else { return 0 };
         let source_id = caster_id.unwrap_or(ObjectId(0));
-        let mission_id = self.income.host_deliver_payloads.queue_for_owner(
+        let mission_id = self.economy.income.host_deliver_payloads.queue_for_owner(
             HostDeliverPayloadKind::SuperweaponCrateDrop,
             source_id,
             team,
             owner_player_id,
             location,
-            self.frame,
+            self.timing.frame,
             tpl_name,
         );
 
         if let Some(caster) = caster_id
             && let Some(t) = self.objects.get_mut(&tid)
         {
-            t.producer_id = Some(caster);
+            t.work.producer_id = Some(caster);
             t.bind_special_power_completion_creator(caster.0);
         }
         self.bind_crate_transport(mission_id, tid);
@@ -206,7 +206,7 @@ impl GameLogic {
         };
 
         let requested_owner_player_id = self
-            .players
+            .roster.players
             .get(&player_id)
             .filter(|player| player.is_alive && player.team != Team::Neutral)
             .map(|player| player.id);
@@ -220,7 +220,7 @@ impl GameLogic {
             }
             Some(caster) => requested_owner_player_id
                 .filter(|requested| {
-                    self.players
+                    self.roster.players
                         .get(requested)
                         .is_some_and(|player| player.team == caster.team)
                 })
@@ -229,22 +229,22 @@ impl GameLogic {
         };
 
         let sciences: Vec<String> = caster_owner_player_id
-            .and_then(|owner_player_id| self.players.get(&owner_player_id))
+            .and_then(|owner_player_id| self.roster.players.get(&owner_player_id))
             .map(|p| p.unlocked_sciences.iter().cloned().collect())
             .unwrap_or_default();
         let amount = caster_id
             .and_then(|id| self.objects.get(&id))
             .and_then(|caster| {
-                self.templates
-                    .get(&caster.template_name)
+                self.definitions.templates
+                    .get(&caster.identity.template_name)
                     .or_else(|| {
-                        self.templates
+                        self.definitions.templates
                             .iter()
-                            .find(|(k, _)| k.eq_ignore_ascii_case(&caster.template_name))
+                            .find(|(k, _)| k.eq_ignore_ascii_case(&caster.identity.template_name))
                             .map(|(_, v)| v)
                     })
             })
-            .and_then(|template| template.cash_hack_module.as_ref())
+            .and_then(|template| template.powers.cash_hack_module.as_ref())
             .map(|module| {
                 cash_hack_money_from_authored_table(
                     module.default_amount_to_steal,
@@ -264,7 +264,7 @@ impl GameLogic {
         let caster_team = caster_id
             .and_then(|id| self.objects.get(&id).map(|o| o.team))
             .or_else(|| {
-                caster_owner_player_id.and_then(|id| self.players.get(&id).map(|p| p.team))
+                caster_owner_player_id.and_then(|id| self.roster.players.get(&id).map(|p| p.team))
             });
         let Some(victim) = self.objects.get(&victim_id) else {
             return None;
@@ -286,7 +286,7 @@ impl GameLogic {
             if let Some(p) = caster_owner_player_id.and_then(|id| self.get_player_mut(id)) {
                 p.add_money_earned(stolen);
             }
-            self.unit_abilities.hero_abilities.record_cash_steal(stolen);
+            self.special_ops.unit_abilities.hero_abilities.record_cash_steal(stolen);
         }
         if let Some(cid) = caster_id {
             let pos = self

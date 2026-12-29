@@ -24,7 +24,7 @@ fn authored_named(owner: &mut GameLogic, peer: &GameLogic, kind: ScriptActionTyp
         vec![named_camera_action(kind, name)],
         true,
     ));
-    let _ = run(owner, engine(peer.scripting.mission_scripts.clone(), list));
+    let _ = run(owner, engine(peer.scenario.scripting.mission_scripts.clone(), list));
 }
 
 #[test]
@@ -40,20 +40,20 @@ fn named_camera_actions_use_receiving_id_and_exact_name() {
             ] {
                 let (mut owner, original, _) = world(110.);
                 let (peer, peer_id, _) = world(210.);
-                owner.host_object_mut(original).unwrap().name = "OtherScout".into();
+                owner.host_object_mut(original).unwrap().identity.name = "OtherScout".into();
                 let position = Vec3::new(350., 0., 470.);
                 let id = owner
                     .create_object_for_player("CameraOwnerUnit", 0, position)
                     .unwrap();
-                owner.host_object_mut(id).unwrap().name = "FocusScout".into();
+                owner.host_object_mut(id).unwrap().identity.name = "FocusScout".into();
                 assert_ne!(id, peer_id);
                 authored_named(&mut owner, &peer, kind, "FocusScout");
                 if kind == ScriptActionType::CameraLookTowardObject {
                     assert_eq!(
-                        owner.session_view.camera.rotation_registers.legacy_id(),
+                        owner.view.session_view.camera.rotation_registers.legacy_id(),
                         Some(id.0)
                     );
-                    let tracking = &owner.session_view.camera.rotation_registers;
+                    let tracking = &owner.view.session_view.camera.rotation_registers;
                     assert_eq!(
                         tracking.cached_target(),
                         None,
@@ -63,16 +63,16 @@ fn named_camera_actions_use_receiving_id_and_exact_name() {
                 } else {
                     assert_eq!(owner.camera_follow_object_id(), Some(id));
                     assert_eq!(
-                        owner.session_view.scripted.camera_tether_play,
+                        owner.view.session_view.scripted.camera_tether_play,
                         (kind == ScriptActionType::CameraTetherNamed).then_some(1.75)
                     );
                 }
                 assert_eq!(peer.camera_follow_object_id(), None);
                 assert_eq!(
-                    peer.session_view.camera.rotation_registers.legacy_id(),
+                    peer.view.session_view.camera.rotation_registers.legacy_id(),
                     None
                 );
-                assert_camera_queues_empty(&peer.scripting.mission_scripts);
+                assert_camera_queues_empty(&peer.scenario.scripting.mission_scripts);
             }
         },
     );
@@ -92,26 +92,26 @@ fn named_camera_missing_and_case_mismatch_preserve_receiving_camera() {
                 for name in ["PeerOnly", "focusscout"] {
                     let (mut owner, id, _) = world(110.);
                     let (mut peer, peer_id, _) = world(210.);
-                    peer.host_object_mut(peer_id).unwrap().name = "PeerOnly".into();
-                    owner.session_view.scripted.camera_follow_target = Some(id);
-                    owner.session_view.scripted.camera_tether_play = Some(7.);
-                    owner.session_view.camera.install_zoom(2., 3., 0., 0.);
+                    peer.host_object_mut(peer_id).unwrap().identity.name = "PeerOnly".into();
+                    owner.view.session_view.scripted.camera_follow_target = Some(id);
+                    owner.view.session_view.scripted.camera_tether_play = Some(7.);
+                    owner.view.session_view.camera.install_zoom(2., 3., 0., 0.);
                     let count = owner.host_objects().registered_len();
                     authored_named(&mut owner, &peer, kind, name);
                     assert_eq!(owner.camera_follow_object_id(), Some(id));
-                    assert_eq!(owner.session_view.scripted.camera_tether_play, Some(7.));
+                    assert_eq!(owner.view.session_view.scripted.camera_tether_play, Some(7.));
                     assert_eq!(
-                        owner.session_view.camera.rotation_registers.legacy_id(),
+                        owner.view.session_view.camera.rotation_registers.legacy_id(),
                         None
                     );
-                    assert!(!owner.session_view.camera.rotation_registers.is_tracking());
-                    assert_eq!(owner.session_view.camera.camera_zoom_target, Some(2.));
+                    assert!(!owner.view.session_view.camera.rotation_registers.is_tracking());
+                    assert_eq!(owner.view.session_view.camera.camera_zoom_target, Some(2.));
                     assert_eq!(
                         owner.host_objects().registered_len(),
                         count,
                         "missing camera target must not be created"
                     );
-                    assert_camera_queues_empty(&peer.scripting.mission_scripts);
+                    assert_camera_queues_empty(&peer.scenario.scripting.mission_scripts);
                 }
             }
         },
@@ -144,8 +144,8 @@ fn named_camera_this_object_uses_driving_interpreter_and_restores_cursor() {
                 );
                 sub.is_subroutine = true;
                 list.append_script(sub);
-                let interpreter = engine(peer.scripting.mission_scripts.clone(), list);
-                let frame = owner.frame;
+                let interpreter = engine(peer.scenario.scripting.mission_scripts.clone(), list);
+                let frame = owner.timing.frame;
                 assert!(
                     interpreter
                         .run_object_script_with_driver(
@@ -161,7 +161,7 @@ fn named_camera_this_object_uses_driving_interpreter_and_restores_cursor() {
                 );
                 if kind == ScriptActionType::CameraLookTowardObject {
                     assert_eq!(
-                        owner.session_view.camera.rotation_registers.legacy_id(),
+                        owner.view.session_view.camera.rotation_registers.legacy_id(),
                         Some(id.0)
                     );
                 } else {
@@ -169,8 +169,8 @@ fn named_camera_this_object_uses_driving_interpreter_and_restores_cursor() {
                 }
                 // The cursor must restore after the subroutine; a plain action
                 // using THIS_OBJECT outside an object call is an owned miss.
-                owner.session_view.scripted.camera_follow_target = None;
-                owner.session_view.camera.rotation_registers.finish();
+                owner.view.session_view.scripted.camera_follow_target = None;
+                owner.view.session_view.camera.rotation_registers.finish();
                 let before_miss = owner.capture_camera_continuation().unwrap();
                 interpreter.friend_execute_action_with_driver(
                     &named_camera_action(kind, generals_sim::scripting::program::THIS_OBJECT),
@@ -184,8 +184,8 @@ fn named_camera_this_object_uses_driving_interpreter_and_restores_cursor() {
                     before_miss,
                     "a rejected THIS_OBJECT lookup does not rewrite inactive source payload"
                 );
-                assert!(!owner.session_view.camera.rotation_registers.active());
-                assert_camera_queues_empty(&peer.scripting.mission_scripts);
+                assert!(!owner.view.session_view.camera.rotation_registers.active());
+                assert_camera_queues_empty(&peer.scenario.scripting.mission_scripts);
             }
         },
     );
@@ -208,26 +208,26 @@ fn authored_named_tracking_encoded_continuation_keeps_receiving_identity() {
                 "FocusScout",
             );
             let encoded = owner.capture_camera_continuation().unwrap();
-            peer.session_view.camera.rotation_registers.finish();
-            peer.session_view.target = Vec3::new(-500., 0., -600.);
+            peer.view.session_view.camera.rotation_registers.finish();
+            peer.view.session_view.target = Vec3::new(-500., 0., -600.);
             restored
                 .admit_camera_continuation(GameLogic::decode_camera_continuation(&encoded).unwrap())
                 .unwrap();
             assert_eq!(restored.capture_camera_continuation().unwrap(), encoded);
             assert_eq!(
-                restored.session_view.camera.rotation_registers.legacy_id(),
+                restored.view.session_view.camera.rotation_registers.legacy_id(),
                 Some(id.0)
             );
             assert_eq!(
                 restored
-                    .session_view
+                    .view.session_view
                     .camera
                     .rotation_registers
                     .cached_target(),
                 None,
                 "V8 preserves unavailable pre-offer cache rather than admission position"
             );
-            assert_eq!(peer.session_view.target, Vec3::new(-500., 0., -600.));
+            assert_eq!(peer.view.session_view.target, Vec3::new(-500., 0., -600.));
         },
     );
 }

@@ -47,7 +47,7 @@ fn admit_supply_spawn_fixture_full(
 
 fn advance_supply_spawns(logic: &mut GameLogic) {
     for _ in 0..32 {
-        logic.frame += 1;
+        logic.timing.frame += 1;
         logic.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
     }
 }
@@ -100,18 +100,18 @@ fn arm_test_tank_special_power(
 ) {
     use crate::game_logic::{SpecialPowerModuleKind, SpecialPowerModuleMetadata};
     ensure_test_tank_template(game_logic);
-    let Some(tpl) = game_logic.templates.get_mut("TestTank") else {
+    let Some(tpl) = game_logic.definitions.templates.get_mut("TestTank") else {
         return;
     };
     if tpl
-        .special_power_modules
+        .powers.special_power_modules
         .iter()
         .any(|module| module.command_power.as_ref() == Some(&power))
     {
         return;
     }
-    tpl.special_power_modules.push(SpecialPowerModuleMetadata {
-        source_index: tpl.special_power_modules.len() as u32,
+    tpl.powers.special_power_modules.push(SpecialPowerModuleMetadata {
+        source_index: tpl.powers.special_power_modules.len() as u32,
         module_tag: Some(format!("ModuleTag_Test{:?}", power)),
         module_kind: SpecialPowerModuleKind::OclSpecialPower,
         special_power_template: template.to_string(),

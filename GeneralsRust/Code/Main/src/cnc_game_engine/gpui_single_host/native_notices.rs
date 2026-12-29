@@ -73,7 +73,7 @@ impl CnCGameEngine {
         let (width, height) = (f32::from(window.viewport_size().width), f32::from(window.viewport_size().height));
         let cx = (x + w * 0.5 * (1. + q.x / q.w)) * width / dw as f32;
         let cy = (y + h * 0.5 * (1. - q.y / q.w)) * height / dh as f32;
-        let floor = if left + right > 0. { height } else { height - self.control_bar.native_panel_height(width) };
+        let floor = if left + right > 0. { height } else { height - self.control.control_bar.native_panel_height(width) };
         (cx > left + 130. && cx < width - right - 130. && cy > 70. && cy < floor - 20.).then_some((cx, cy))
     }
 }
@@ -82,8 +82,8 @@ impl GeneralsGpuiHostView {
     pub(super) fn native_notices(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let engine = self.engine.as_mut()?;
         let frame = engine.last_presentation_frame.as_ref()?;
-        let notices = &frame.notices;
-        if notices.drop.is_none() && notices.bases.is_empty() || frame.cinematic_letterbox || frame.match_over { return None; }
+        let notices = &frame.messages.notices;
+        if notices.drop.is_none() && notices.bases.is_empty() || frame.captions.cinematic_letterbox || frame.match_info.match_over { return None; }
         let mut cards = Vec::new();
         for base in &notices.bases {
             let left = match base.buildings {
@@ -107,7 +107,7 @@ impl GeneralsGpuiHostView {
                 None => cards.push(card),
             }
         }
-        let epoch = engine.host_direct_visual_world_epoch;
+        let epoch = engine.render.host_direct_visual_world_epoch;
         // Orders go through the one on the ground as if it were not there.
         let on_site = on_site.map(|((x, y), card)| {
             div().absolute().left(px(x.round() - 200.)).top(px(y.round() - 28.)).w(px(400.)).flex().justify_center().child(card.draw())
@@ -119,7 +119,7 @@ impl GeneralsGpuiHostView {
                     card.draw().id(("match-notice", i)).occlude().cursor_pointer()
                         .hover(|s| s.border_color(rgba(0xd6e6f0ff)))
                         .on_click(cx.listener(move |view, _, _, cx| {
-                            if let Some(e) = view.engine.as_mut() && e.host_direct_visual_world_epoch == epoch && e.native_bar_visible() {
+                            if let Some(e) = view.engine.as_mut() && e.render.host_direct_visual_world_epoch == epoch && e.native_bar_visible() {
                                 e.modern_focus_group(at);
                                 cx.notify();
                             }

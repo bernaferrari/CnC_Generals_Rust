@@ -96,7 +96,7 @@ impl ControlBarSchemeManager {
             ..MAX_CONTROL_BAR_SCHEME_IMAGE_LAYERS as i32)
             .rev()
         {
-            for image in &scheme.scheme_images {
+            for image in &scheme.skin.scheme_images {
                 if image.layer != layer_idx {
                     continue;
                 }
@@ -124,7 +124,7 @@ impl ControlBarSchemeManager {
         };
         // Foreground layers: iterate layers 2 down to 0 (matches C++ loop)
         for layer_idx in (0..CONTROL_BAR_SCHEME_FOREGROUND_IMAGE_LAYERS as i32).rev() {
-            for image in &scheme.scheme_images {
+            for image in &scheme.skin.scheme_images {
                 if image.layer != layer_idx {
                     continue;
                 }
@@ -145,7 +145,7 @@ impl ControlBarSchemeManager {
     /// Add a scheme image to the active scheme
     pub fn add_scheme_image(&mut self, image: SchemeImage) {
         if let Some(scheme) = self.get_active_scheme_mut() {
-            scheme.scheme_images.push(image);
+            scheme.skin.scheme_images.push(image);
         }
     }
 
@@ -154,7 +154,7 @@ impl ControlBarSchemeManager {
     pub fn resize_display(&mut self, width: i32, height: i32) {
         self.marker_base_captured = false;
         if let Some(scheme) = self.get_active_scheme() {
-            let res = scheme.screen_creation_res;
+            let res = scheme.layout.screen_creation_res;
             if res.x > 0 && res.y > 0 {
                 self.set_multiplier(width as f32 / res.x as f32, height as f32 / res.y as f32);
             }
@@ -234,7 +234,7 @@ impl ControlBarSchemeManager {
         if self
             .schemes
             .get(&preferred)
-            .is_some_and(|scheme| scheme.side.is_empty())
+            .is_some_and(|scheme| scheme.skin.side.is_empty())
         {
             return self.set_active_scheme(preferred);
         }
@@ -246,7 +246,7 @@ impl ControlBarSchemeManager {
                     && self
                         .schemes
                         .get(*name)
-                        .is_some_and(|scheme| scheme.side.is_empty())
+                        .is_some_and(|scheme| scheme.skin.side.is_empty())
             })
             .cloned();
         match candidate {
@@ -261,13 +261,13 @@ impl ControlBarSchemeManager {
             let Some(scheme) = self.schemes.get(name) else {
                 continue;
             };
-            if scheme.side.eq_ignore_ascii_case(effective_side) {
+            if scheme.skin.side.eq_ignore_ascii_case(effective_side) {
                 let is_better = match best {
                     None => true,
-                    Some((_, best_x)) => best_x < scheme.screen_creation_res.x,
+                    Some((_, best_x)) => best_x < scheme.layout.screen_creation_res.x,
                 };
                 if is_better {
-                    best = Some((name.as_str(), scheme.screen_creation_res.x));
+                    best = Some((name.as_str(), scheme.layout.screen_creation_res.x));
                 }
             }
         }

@@ -49,10 +49,10 @@ fn world_with_upgrade_bonus(
     let id = game
         .create_object_for_player("CursorUnit", 1, glam::Vec3::ZERO)
         .unwrap();
-    game.host_object_mut(id).unwrap().bonuses.solo = 16;
+    game.host_object_mut(id).unwrap().armament.bonuses.solo = 16;
     game.host_object_mut(id)
         .unwrap()
-        .upgrades.weapon_bonus_player_upgrade = upgrade_radius.is_some();
+        .armament.upgrades.weapon_bonus_player_upgrade = upgrade_radius.is_some();
     (game, id)
 }
 
@@ -222,10 +222,10 @@ fn contained_weapon_world_with_extra_rof(
         "Object Passenger\n KindOf = INFANTRY SELECTABLE\n TransportSlotCount = 1\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = AIUpdateInterface Brain\n End\n WeaponSet\n Conditions = NONE\n Weapon = PRIMARY ContainedWeapon\n End\nEnd\nObject Carrier\n KindOf = VEHICLE SELECTABLE\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\n Behavior = TransportContain Transport\n ContainMax = 2\n Slots = 2\n AllowInsideKindOf = INFANTRY\n WeaponBonusPassedToPassengers = {pass}\n{fire} End\n Behavior = AIUpdateInterface Brain\n End\nEnd\nObject Enemy\n KindOf = INFANTRY SELECTABLE\n Body = ActiveBody Body\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n"
     )), ("CursorHelix.ini".into(), HELIX_CONTENT.into())]).unwrap();
     if force_metadata {
-        game.templates
+        game.definitions.templates
             .get_mut("Carrier")
             .unwrap()
-            .contain_module
+            .transport.contain_module
             .weapon_bonus_passed_to_passengers = true;
     }
     let mut weapon = WeaponTemplate::new("ContainedWeapon".into());
@@ -259,9 +259,9 @@ fn contained_weapon_world_with_extra_rof(
     let carrier = game
         .create_object_for_player("Carrier", 1, glam::Vec3::ZERO)
         .unwrap();
-    game.host_object_mut(passenger).unwrap().bonuses.solo = 16;
-    game.host_object_mut(passenger).unwrap().contained_by = Some(carrier);
-    game.host_object_mut(carrier).unwrap().bonuses.solo = 19;
+    game.host_object_mut(passenger).unwrap().armament.bonuses.solo = 16;
+    game.host_object_mut(passenger).unwrap().transit.contained_by = Some(carrier);
+    game.host_object_mut(carrier).unwrap().armament.bonuses.solo = 19;
     (game, passenger, carrier)
 }
 
@@ -276,7 +276,7 @@ fn ground_attack_uses_firing_sessions_weapon_rof() {
         contained_weapon_world_with_extra_rof(false, false, None, 0, 0, 30, 100, Some(1.0));
     assert_eq!(attacker, peer);
     for game in [&mut boosted, &mut plain] {
-        game.host_object_mut(attacker).unwrap().contained_by = None;
+        game.host_object_mut(attacker).unwrap().transit.contained_by = None;
         CommandExecutor::new(game, 1)
             .execute_command(GameCommand {
                 command_type: CommandType::AttackPosition {
@@ -290,7 +290,7 @@ fn ground_attack_uses_firing_sessions_weapon_rof() {
                 modifier_keys: ModifierKeys::default(),
             })
             .unwrap();
-        assert_eq!(game.host_object(attacker).unwrap().target, None);
+        assert_eq!(game.host_object(attacker).unwrap().targeting.target, None);
     }
     for _ in 0..80 {
         boosted.tick_logic_frame(1.0 / 30.0, None, Some(1));
@@ -298,7 +298,7 @@ fn ground_attack_uses_firing_sessions_weapon_rof() {
         if boosted
             .host_object(attacker)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .unwrap()
             .last_fire_time
@@ -306,7 +306,7 @@ fn ground_attack_uses_firing_sessions_weapon_rof() {
             && plain
                 .host_object(attacker)
                 .unwrap()
-                .weapon
+                .armament.weapon
                 .as_ref()
                 .unwrap()
                 .last_fire_time
@@ -318,14 +318,14 @@ fn ground_attack_uses_firing_sessions_weapon_rof() {
     let boost_first = boosted
         .host_object(attacker)
         .unwrap()
-        .weapon
+        .armament.weapon
         .as_ref()
         .unwrap()
         .last_fire_time;
     let plain_first = plain
         .host_object(attacker)
         .unwrap()
-        .weapon
+        .armament.weapon
         .as_ref()
         .unwrap()
         .last_fire_time;
@@ -343,8 +343,8 @@ fn ground_attack_uses_firing_sessions_weapon_rof() {
             contained_weapon_world_with_extra_rof(false, false, None, 0, 0, 30, 100, Some(2.0));
         builder.restore_from_snapshot(saved, &mut world).unwrap();
         assert_eq!(
-            boosted.host_object(attacker).unwrap().target_location,
-            world.host_object(attacker).unwrap().target_location
+            boosted.host_object(attacker).unwrap().targeting.target_location,
+            world.host_object(attacker).unwrap().targeting.target_location
         );
         restored.push(world);
     }
@@ -357,14 +357,14 @@ fn ground_attack_uses_firing_sessions_weapon_rof() {
                 boosted
                     .host_object(attacker)
                     .unwrap()
-                    .weapon
+                    .armament.weapon
                     .as_ref()
                     .unwrap()
                     .last_fire_time,
                 world
                     .host_object(attacker)
                     .unwrap()
-                    .weapon
+                    .armament.weapon
                     .as_ref()
                     .unwrap()
                     .last_fire_time,
@@ -375,7 +375,7 @@ fn ground_attack_uses_firing_sessions_weapon_rof() {
         boosted
             .host_object(attacker)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .unwrap()
             .last_fire_time
@@ -385,7 +385,7 @@ fn ground_attack_uses_firing_sessions_weapon_rof() {
         plain
             .host_object(attacker)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .unwrap()
             .last_fire_time,
@@ -402,9 +402,9 @@ fn autonomous_shots_use_owning_session_rof() {
     assert_eq!(attacker, peer_attacker);
     let mut targets = Vec::new();
     for world in [&mut boosted, &mut plain] {
-        world.host_object_mut(attacker).unwrap().contained_by = None;
+        world.host_object_mut(attacker).unwrap().transit.contained_by = None;
         world
-            .templates
+            .definitions.templates
             .get_mut("Enemy")
             .unwrap()
             .add_kind_of(generals_main::game_logic::KindOf::Attackable);
@@ -421,22 +421,22 @@ fn autonomous_shots_use_owning_session_rof() {
     for _ in 0..80 {
         boosted.tick_logic_frame(1.0 / 30.0, None, Some(1));
         plain.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        if boosted.host_object(targets[0]).unwrap().health.current < 100.0
-            && plain.host_object(targets[1]).unwrap().health.current < 100.0
+        if boosted.host_object(targets[0]).unwrap().active_body_ledger.health.current < 100.0
+            && plain.host_object(targets[1]).unwrap().active_body_ledger.health.current < 100.0
         {
             break;
         }
     }
-    let first_boosted = boosted.host_object(targets[0]).unwrap().health.current;
-    let first_plain = plain.host_object(targets[1]).unwrap().health.current;
+    let first_boosted = boosted.host_object(targets[0]).unwrap().active_body_ledger.health.current;
+    let first_plain = plain.host_object(targets[1]).unwrap().active_body_ledger.health.current;
     assert!(first_boosted < 100.0 && first_plain < 100.0);
     for _ in 0..18 {
         boosted.tick_logic_frame(1.0 / 30.0, None, Some(1));
         plain.tick_logic_frame(1.0 / 30.0, None, Some(1));
     }
-    assert!(boosted.host_object(targets[0]).unwrap().health.current < first_boosted);
+    assert!(boosted.host_object(targets[0]).unwrap().active_body_ledger.health.current < first_boosted);
     assert_eq!(
-        plain.host_object(targets[1]).unwrap().health.current,
+        plain.host_object(targets[1]).unwrap().active_body_ledger.health.current,
         first_plain
     );
 }
@@ -445,9 +445,9 @@ fn autonomous_shots_use_owning_session_rof() {
 fn autonomous_aiming_status_survives_save_and_continuation() {
     let (mut source, attacker, _) =
         contained_weapon_world_with_human_rof(false, false, None, 0, 0, 30, 200);
-    source.host_object_mut(attacker).unwrap().contained_by = None;
+    source.host_object_mut(attacker).unwrap().transit.contained_by = None;
     source
-        .templates
+        .definitions.templates
         .get_mut("Enemy")
         .unwrap()
         .add_kind_of(generals_main::game_logic::KindOf::Attackable);
@@ -460,7 +460,7 @@ fn autonomous_aiming_status_survives_save_and_continuation() {
     assert!(source.unit_command_attack(attacker, enemy).unwrap());
     for _ in 0..80 {
         source.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        if source.host_object(enemy).unwrap().health.current < 100.0
+        if source.host_object(enemy).unwrap().active_body_ledger.health.current < 100.0
             && source
                 .host_object(attacker)
                 .unwrap()
@@ -470,7 +470,7 @@ fn autonomous_aiming_status_survives_save_and_continuation() {
             break;
         }
     }
-    assert!(source.host_object(enemy).unwrap().health.current < 100.0);
+    assert!(source.host_object(enemy).unwrap().active_body_ledger.health.current < 100.0);
     assert!(
         source
             .host_object(attacker)
@@ -484,7 +484,7 @@ fn autonomous_aiming_status_survives_save_and_continuation() {
     let (mut restored, _, _) =
         contained_weapon_world_with_human_rof(false, false, None, 0, 0, 30, 200);
     restored
-        .templates
+        .definitions.templates
         .get_mut("Enemy")
         .unwrap()
         .add_kind_of(generals_main::game_logic::KindOf::Attackable);
@@ -505,8 +505,8 @@ fn autonomous_aiming_status_survives_save_and_continuation() {
         source.tick_logic_frame(1.0 / 30.0, None, Some(1));
         restored.tick_logic_frame(1.0 / 30.0, None, Some(1));
         assert_eq!(
-            source.host_object(enemy).unwrap().health.current,
-            restored.host_object(enemy).unwrap().health.current
+            source.host_object(enemy).unwrap().active_body_ledger.health.current,
+            restored.host_object(enemy).unwrap().active_body_ledger.health.current
         );
     }
 }
@@ -557,7 +557,7 @@ fn obsolete_world_versions_leave_the_receiving_world_untouched() {
     source
         .host_object_mut(carrier)
         .unwrap()
-        .passengers.passengers_allowed_to_fire = true;
+        .transit.passengers.passengers_allowed_to_fire = true;
     source
         .host_object_mut(attacker)
         .unwrap()
@@ -570,7 +570,7 @@ fn obsolete_world_versions_leave_the_receiving_world_untouched() {
         let (mut receiving, receiver, receiver_carrier) =
             contained_weapon_world_with_fire(true, false, Some(false));
         let target = glam::Vec3::new(70.0, 0.0, 30.0);
-        receiving.host_object_mut(receiver).unwrap().target_location = Some(target);
+        receiving.host_object_mut(receiver).unwrap().targeting.target_location = Some(target);
 
         let _error = builder
             .restore_from_snapshot(&rejected, &mut receiving)
@@ -579,10 +579,10 @@ fn obsolete_world_versions_leave_the_receiving_world_untouched() {
             !receiving
                 .host_object(receiver_carrier)
                 .unwrap()
-                .passengers.passengers_allowed_to_fire
+                .transit.passengers.passengers_allowed_to_fire
         );
         let receiver = receiving.host_object(receiver).unwrap();
-        assert_eq!(receiver.target_location, Some(target));
+        assert_eq!(receiver.targeting.target_location, Some(target));
         assert!(!receiver.status.is_aiming_weapon);
     }
 }
@@ -602,7 +602,7 @@ fn object_snapshot_requires_its_runtime_record() {
 fn rejected_nonfinite_target_position_leaves_session_unchanged() {
     let (mut source, actor, _) = contained_weapon_world_with_fire(true, false, Some(false));
     let position = glam::Vec3::new(31.125, 45.25, 73.5);
-    source.host_object_mut(actor).unwrap().target_location = Some(position);
+    source.host_object_mut(actor).unwrap().targeting.target_location = Some(position);
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     let record = &mut snapshot.objects.get_mut(&actor).unwrap().lifecycle.runtime;
@@ -614,14 +614,14 @@ fn rejected_nonfinite_target_position_leaves_session_unchanged() {
     {
         let (mut running, attacker, _) = contained_weapon_world_with_fire(true, false, Some(false));
         let before = glam::Vec3::new(3.0, 0.0, 9.0);
-        running.host_object_mut(attacker).unwrap().target_location = Some(before);
+        running.host_object_mut(attacker).unwrap().targeting.target_location = Some(before);
         assert!(
             builder
                 .restore_from_snapshot(&snapshot, &mut running)
                 .is_err()
         );
         assert_eq!(
-            running.host_object(attacker).unwrap().target_location,
+            running.host_object(attacker).unwrap().targeting.target_location,
             Some(before)
         );
     }
@@ -664,9 +664,9 @@ fn boarded_passenger_shots_use_owning_carrier_rof() {
     assert_eq!((passenger, carrier), (peer_passenger, peer_carrier));
     let mut enemies = Vec::new();
     for world in [&mut boosted, &mut plain] {
-        world.host_object_mut(passenger).unwrap().contained_by = None;
+        world.host_object_mut(passenger).unwrap().transit.contained_by = None;
         world
-            .templates
+            .definitions.templates
             .get_mut("Enemy")
             .unwrap()
             .add_kind_of(generals_main::game_logic::KindOf::Attackable);
@@ -679,7 +679,7 @@ fn boarded_passenger_shots_use_owning_carrier_rof() {
         assert!(world.unit_command_order_enter(passenger, carrier));
         world.try_physics_collide(passenger, carrier, 1.0).unwrap();
         assert_eq!(
-            world.host_object(passenger).unwrap().contained_by,
+            world.host_object(passenger).unwrap().transit.contained_by,
             Some(carrier)
         );
     }
@@ -687,22 +687,22 @@ fn boarded_passenger_shots_use_owning_carrier_rof() {
     for _ in 0..45 {
         boosted.tick_logic_frame(1.0 / 30.0, None, Some(1));
         plain.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        if boosted.host_object(enemies[0]).unwrap().health.current < 100.0
-            && plain.host_object(enemies[1]).unwrap().health.current < 100.0
+        if boosted.host_object(enemies[0]).unwrap().active_body_ledger.health.current < 100.0
+            && plain.host_object(enemies[1]).unwrap().active_body_ledger.health.current < 100.0
         {
             break;
         }
     }
-    let first_boosted = boosted.host_object(enemies[0]).unwrap().health.current;
-    let first_plain = plain.host_object(enemies[1]).unwrap().health.current;
+    let first_boosted = boosted.host_object(enemies[0]).unwrap().active_body_ledger.health.current;
+    let first_plain = plain.host_object(enemies[1]).unwrap().active_body_ledger.health.current;
     assert!(first_boosted < 100.0 && first_plain < 100.0);
     for _ in 0..18 {
         boosted.tick_logic_frame(1.0 / 30.0, None, Some(1));
         plain.tick_logic_frame(1.0 / 30.0, None, Some(1));
     }
-    assert!(boosted.host_object(enemies[0]).unwrap().health.current < first_boosted);
+    assert!(boosted.host_object(enemies[0]).unwrap().active_body_ledger.health.current < first_boosted);
     assert_eq!(
-        plain.host_object(enemies[1]).unwrap().health.current,
+        plain.host_object(enemies[1]).unwrap().active_body_ledger.health.current,
         first_plain
     );
 }
@@ -713,7 +713,7 @@ fn tick_until_authored_clip_reload(world: &mut GameLogic, attacker: ObjectId) ->
         let weapon = world
             .host_object(attacker)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .unwrap();
         if weapon.reloading_clip {
@@ -737,7 +737,7 @@ fn boarded_passenger_reload_uses_owning_carrier_rof() {
     assert_eq!((passenger, carrier), (peer_passenger, peer_carrier));
     for world in [&mut boosted, &mut plain, &mut restored] {
         world
-            .templates
+            .definitions.templates
             .get_mut("Enemy")
             .unwrap()
             .add_kind_of(generals_main::game_logic::KindOf::Attackable);
@@ -745,7 +745,7 @@ fn boarded_passenger_reload_uses_owning_carrier_rof() {
     }
     let mut enemies = Vec::new();
     for world in [&mut boosted, &mut plain] {
-        world.host_object_mut(passenger).unwrap().contained_by = None;
+        world.host_object_mut(passenger).unwrap().transit.contained_by = None;
         enemies.push(
             world
                 .create_object_for_player("Enemy", 2, glam::Vec3::new(20.0, 0.0, 0.0))
@@ -754,7 +754,7 @@ fn boarded_passenger_reload_uses_owning_carrier_rof() {
         assert!(world.unit_command_order_enter(passenger, carrier));
         world.try_physics_collide(passenger, carrier, 1.0).unwrap();
         assert_eq!(
-            world.host_object(passenger).unwrap().contained_by,
+            world.host_object(passenger).unwrap().transit.contained_by,
             Some(carrier)
         );
     }
@@ -774,12 +774,12 @@ fn boarded_passenger_reload_uses_owning_carrier_rof() {
         let weapon = world
             .host_object(passenger)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .unwrap();
         (weapon.ammo, weapon.next_fire_frame, weapon.reloading_clip)
     };
-    let health = |world: &GameLogic| world.host_object(enemy).unwrap().health.current;
+    let health = |world: &GameLogic| world.host_object(enemy).unwrap().active_body_ledger.health.current;
     let boosted_health_at_save = health(&boosted);
     let peer_health_at_save = health(&plain);
     assert_eq!(state(&restored), (Some(3), ready, true));
@@ -804,7 +804,7 @@ fn bonused_clip_reload_uses_original_integer_frame_floor() {
 
     let (mut world, passenger, _) =
         contained_weapon_world_with_human_rof(false, false, None, 0, 7, 0, 150);
-    world.host_object_mut(passenger).unwrap().contained_by = None;
+    world.host_object_mut(passenger).unwrap().transit.contained_by = None;
     CommandExecutor::new(&mut world, 1)
         .execute_command(GameCommand {
             command_type: CommandType::AttackPosition {
@@ -834,25 +834,25 @@ fn authored_passenger_fire_permission_controls_actual_firing() {
         !default
             .host_object(default_carrier)
             .unwrap()
-            .passengers.passengers_allowed_to_fire
+            .transit.passengers.passengers_allowed_to_fire
     );
     assert!(
         enabled
             .host_object(carrier)
             .unwrap()
-            .passengers.passengers_allowed_to_fire
+            .transit.passengers.passengers_allowed_to_fire
     );
     assert!(
         !disabled
             .host_object(peer_carrier)
             .unwrap()
-            .passengers.passengers_allowed_to_fire
+            .transit.passengers.passengers_allowed_to_fire
     );
     let mut enemy_ids = Vec::new();
     for world in [&mut enabled, &mut disabled] {
-        world.host_object_mut(passenger).unwrap().contained_by = None;
+        world.host_object_mut(passenger).unwrap().transit.contained_by = None;
         world
-            .templates
+            .definitions.templates
             .get_mut("Enemy")
             .unwrap()
             .add_kind_of(generals_main::game_logic::KindOf::Attackable);
@@ -865,7 +865,7 @@ fn authored_passenger_fire_permission_controls_actual_firing() {
         assert!(world.unit_command_order_enter(passenger, carrier));
         world.try_physics_collide(passenger, carrier, 1.0).unwrap();
         assert_eq!(
-            world.host_object(passenger).unwrap().contained_by,
+            world.host_object(passenger).unwrap().transit.contained_by,
             Some(carrier)
         );
     }
@@ -882,13 +882,13 @@ fn authored_passenger_fire_permission_controls_actual_firing() {
         restored
             .host_object(carrier)
             .unwrap()
-            .passengers.passengers_allowed_to_fire
+            .transit.passengers.passengers_allowed_to_fire
     );
     assert_eq!(
-        restored.host_object(passenger).unwrap().contained_by,
+        restored.host_object(passenger).unwrap().transit.contained_by,
         Some(carrier)
     );
-    enabled.host_object_mut(carrier).unwrap().subdual_damage = 100.0;
+    enabled.host_object_mut(carrier).unwrap().active_body_ledger.subdual_damage = 100.0;
     enabled
         .host_object_mut(carrier)
         .unwrap()
@@ -898,10 +898,10 @@ fn authored_passenger_fire_permission_controls_actual_firing() {
         enabled.tick_logic_frame(1.0 / 30.0, None, Some(1));
     }
     assert_eq!(
-        enabled.host_object(enemy_ids[0]).unwrap().health.current,
+        enabled.host_object(enemy_ids[0]).unwrap().active_body_ledger.health.current,
         100.0
     );
-    enabled.host_object_mut(carrier).unwrap().subdual_damage = 0.0;
+    enabled.host_object_mut(carrier).unwrap().active_body_ledger.subdual_damage = 0.0;
     enabled
         .host_object_mut(carrier)
         .unwrap()
@@ -911,9 +911,9 @@ fn authored_passenger_fire_permission_controls_actual_firing() {
         enabled.tick_logic_frame(1.0 / 30.0, None, Some(1));
         disabled.tick_logic_frame(1.0 / 30.0, None, Some(1));
     }
-    assert!(enabled.host_object(enemy_ids[0]).unwrap().health.current < 100.0);
+    assert!(enabled.host_object(enemy_ids[0]).unwrap().active_body_ledger.health.current < 100.0);
     assert_eq!(
-        disabled.host_object(enemy_ids[1]).unwrap().health.current,
+        disabled.host_object(enemy_ids[1]).unwrap().active_body_ledger.health.current,
         100.0
     );
 }
@@ -925,13 +925,13 @@ fn helix_passenger_receives_authored_garrisoned_bonus() {
     use std::time::UNIX_EPOCH;
 
     let (mut world, passenger, _) = contained_weapon_world(true, false);
-    world.host_object_mut(passenger).unwrap().contained_by = None;
+    world.host_object_mut(passenger).unwrap().transit.contained_by = None;
     let helix = world
         .create_object_for_player("CursorHelix", 1, glam::Vec3::ZERO)
         .unwrap();
     let carrier = world.host_object_mut(helix).unwrap();
-    assert!(carrier.passengers.is_helix_transport);
-    carrier.bonuses.solo = generals_sim::weapon::WeaponBonusConditionType::SoloAiEasy as u8;
+    assert!(carrier.transit.passengers.is_helix_transport);
+    carrier.armament.bonuses.solo = generals_sim::weapon::WeaponBonusConditionType::SoloAiEasy as u8;
     assert_eq!(
         world
             .weapon_cursor_radii(passenger, Primary)
@@ -943,14 +943,14 @@ fn helix_passenger_receives_authored_garrisoned_bonus() {
     assert!(world.unit_command_order_enter(passenger, helix));
     world.try_physics_collide(passenger, helix, 1.0).unwrap();
     assert_eq!(
-        world.host_object(passenger).unwrap().contained_by,
+        world.host_object(passenger).unwrap().transit.contained_by,
         Some(helix)
     );
     assert!(
         world
             .host_object(passenger)
             .unwrap()
-            .bonuses.garrisoned
+            .armament.bonuses.garrisoned
     );
     // Weapon.cpp:1797–1817 appends additive deltas for all admitted flags.
     // 20 * (1 + 0.5 rider + 1.0 carrier + 0.25 garrisoned) = 55.
@@ -973,14 +973,14 @@ fn helix_passenger_receives_authored_garrisoned_bonus() {
         })
         .unwrap();
     for _ in 0..8 {
-        if world.host_object(passenger).unwrap().contained_by.is_none() {
+        if world.host_object(passenger).unwrap().transit.contained_by.is_none() {
             break;
         }
         world.tick_logic_frame(1.0 / 30.0, None, Some(1));
     }
     let rider = world.host_object(passenger).unwrap();
-    assert_eq!(rider.contained_by, None);
-    assert!(!rider.bonuses.garrisoned);
+    assert_eq!(rider.transit.contained_by, None);
+    assert!(!rider.armament.bonuses.garrisoned);
     assert_eq!(
         world
             .weapon_cursor_radii(passenger, Primary)
@@ -999,9 +999,9 @@ fn passenger_pre_attack_uses_receiving_carrier_bonus() {
     assert_eq!((passenger, carrier), (peer_passenger, peer_carrier));
     let mut enemies = Vec::new();
     for world in [&mut delayed, &mut normal] {
-        world.host_object_mut(passenger).unwrap().contained_by = None;
+        world.host_object_mut(passenger).unwrap().transit.contained_by = None;
         world
-            .templates
+            .definitions.templates
             .get_mut("Enemy")
             .unwrap()
             .add_kind_of(generals_main::game_logic::KindOf::Attackable);
@@ -1014,7 +1014,7 @@ fn passenger_pre_attack_uses_receiving_carrier_bonus() {
         assert!(world.unit_command_order_enter(passenger, carrier));
         world.try_physics_collide(passenger, carrier, 1.0).unwrap();
         assert_eq!(
-            world.host_object(passenger).unwrap().contained_by,
+            world.host_object(passenger).unwrap().transit.contained_by,
             Some(carrier)
         );
     }
@@ -1022,13 +1022,13 @@ fn passenger_pre_attack_uses_receiving_carrier_bonus() {
     for _ in 0..45 {
         delayed.tick_logic_frame(1.0 / 30.0, None, Some(1));
         normal.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        if normal.host_object(enemies[1]).unwrap().health.current < 100.0 {
+        if normal.host_object(enemies[1]).unwrap().active_body_ledger.health.current < 100.0 {
             break;
         }
     }
-    assert!(normal.host_object(enemies[1]).unwrap().health.current < 100.0);
+    assert!(normal.host_object(enemies[1]).unwrap().active_body_ledger.health.current < 100.0);
     assert_eq!(
-        delayed.host_object(enemies[0]).unwrap().health.current,
+        delayed.host_object(enemies[0]).unwrap().active_body_ledger.health.current,
         100.0
     );
     let snapshot = generals_main::save_load::SnapshotBuilder::new()
@@ -1036,7 +1036,7 @@ fn passenger_pre_attack_uses_receiving_carrier_bonus() {
         .unwrap();
     let (mut restored, _, _) = contained_weapon_world_with_pre_attack(true, false, Some(true), 30);
     restored
-        .templates
+        .definitions.templates
         .get_mut("Enemy")
         .unwrap()
         .add_kind_of(generals_main::game_logic::KindOf::Attackable);
@@ -1048,14 +1048,14 @@ fn passenger_pre_attack_uses_receiving_carrier_bonus() {
         delayed.tick_logic_frame(1.0 / 30.0, None, Some(1));
         restored.tick_logic_frame(1.0 / 30.0, None, Some(1));
         assert_eq!(
-            delayed.host_object(enemies[0]).unwrap().health.current,
-            restored.host_object(enemies[0]).unwrap().health.current
+            delayed.host_object(enemies[0]).unwrap().active_body_ledger.health.current,
+            restored.host_object(enemies[0]).unwrap().active_body_ledger.health.current
         );
-        if delayed.host_object(enemies[0]).unwrap().health.current < 100.0 {
+        if delayed.host_object(enemies[0]).unwrap().active_body_ledger.health.current < 100.0 {
             break;
         }
     }
-    assert!(delayed.host_object(enemies[0]).unwrap().health.current < 100.0);
+    assert!(delayed.host_object(enemies[0]).unwrap().active_body_ledger.health.current < 100.0);
 }
 
 #[test]
@@ -1067,9 +1067,9 @@ fn passenger_acquisition_uses_carriers_receiving_range_bonus() {
     assert_eq!((passenger, carrier), (peer_passenger, peer_carrier));
     let mut targets = Vec::new();
     for world in [&mut boosted, &mut plain] {
-        world.host_object_mut(passenger).unwrap().contained_by = None;
+        world.host_object_mut(passenger).unwrap().transit.contained_by = None;
         world
-            .templates
+            .definitions.templates
             .get_mut("Enemy")
             .unwrap()
             .add_kind_of(generals_main::game_logic::KindOf::Attackable);
@@ -1082,7 +1082,7 @@ fn passenger_acquisition_uses_carriers_receiving_range_bonus() {
         assert!(world.unit_command_order_enter(passenger, carrier));
         world.try_physics_collide(passenger, carrier, 1.0).unwrap();
         assert_eq!(
-            world.host_object(passenger).unwrap().contained_by,
+            world.host_object(passenger).unwrap().transit.contained_by,
             Some(carrier)
         );
     }
@@ -1090,12 +1090,12 @@ fn passenger_acquisition_uses_carriers_receiving_range_bonus() {
     for _ in 0..100 {
         boosted.tick_logic_frame(1.0 / 30.0, None, Some(1));
         plain.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        if boosted.host_object(targets[0]).unwrap().health.current < 100.0 {
+        if boosted.host_object(targets[0]).unwrap().active_body_ledger.health.current < 100.0 {
             break;
         }
     }
-    assert!(boosted.host_object(targets[0]).unwrap().health.current < 100.0);
-    assert_eq!(plain.host_object(targets[1]).unwrap().health.current, 100.0);
+    assert!(boosted.host_object(targets[0]).unwrap().active_body_ledger.health.current < 100.0);
+    assert_eq!(plain.host_object(targets[1]).unwrap().active_body_ledger.health.current, 100.0);
 }
 
 #[test]
@@ -1106,15 +1106,15 @@ fn passenger_firing_inherits_the_receiving_carriers_damage_bonus() {
     assert_eq!((passenger, carrier), (peer_passenger, peer_carrier));
     let mut enemy_ids = Vec::new();
     for world in [&mut owner, &mut peer] {
-        world.host_object_mut(passenger).unwrap().contained_by = None;
+        world.host_object_mut(passenger).unwrap().transit.contained_by = None;
         assert!(
             world
                 .host_object(carrier)
                 .unwrap()
-                .passengers.passengers_allowed_to_fire
+                .transit.passengers.passengers_allowed_to_fire
         );
         world
-            .templates
+            .definitions.templates
             .get_mut("Enemy")
             .unwrap()
             .add_kind_of(generals_main::game_logic::KindOf::Attackable);
@@ -1128,7 +1128,7 @@ fn passenger_firing_inherits_the_receiving_carriers_damage_bonus() {
         assert!(world.unit_command_order_enter(passenger, carrier));
         world.try_physics_collide(passenger, carrier, 1.0).unwrap();
         assert_eq!(
-            world.host_object(passenger).unwrap().contained_by,
+            world.host_object(passenger).unwrap().transit.contained_by,
             Some(carrier)
         );
         assert_eq!(
@@ -1141,25 +1141,25 @@ fn passenger_firing_inherits_the_receiving_carriers_damage_bonus() {
     for _ in 0..100 {
         owner.tick_logic_frame(1.0 / 30.0, None, Some(1));
         peer.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        if owner.host_object(enemy).unwrap().health.current < 100.0
-            && peer.host_object(enemy).unwrap().health.current < 100.0
+        if owner.host_object(enemy).unwrap().active_body_ledger.health.current < 100.0
+            && peer.host_object(enemy).unwrap().active_body_ledger.health.current < 100.0
         {
             break;
         }
     }
     assert_eq!(
-        owner.host_object(enemy).unwrap().health.current,
+        owner.host_object(enemy).unwrap().active_body_ledger.health.current,
         85.0,
         "source={:?} weapon={:?} carrier={:?} target={:?}",
         owner.host_object(passenger).unwrap().ai_state(),
-        owner.host_object(passenger).unwrap().weapon,
+        owner.host_object(passenger).unwrap().armament.weapon,
         owner
             .host_object(carrier)
             .unwrap()
-            .passengers.passengers_allowed_to_fire,
-        owner.host_object(enemy).unwrap().health.current
+            .transit.passengers.passengers_allowed_to_fire,
+        owner.host_object(enemy).unwrap().active_body_ledger.health.current
     );
-    assert_eq!(peer.host_object(enemy).unwrap().health.current, 90.0);
+    assert_eq!(peer.host_object(enemy).unwrap().active_body_ledger.health.current, 90.0);
 }
 
 #[test]
@@ -1193,21 +1193,21 @@ fn contained_weapon_combines_distinct_source_and_carrier_conditions() {
             .passes_weapon_bonus_to_passengers()
     );
     assert_eq!(game.weapon_cursor_radii(passenger, Primary).unwrap().damage, 50.0);
-    game.host_object_mut(passenger).unwrap().bonuses.frenzy = true;
+    game.host_object_mut(passenger).unwrap().armament.bonuses.frenzy = true;
     game.host_object_mut(passenger)
         .unwrap()
-        .bonuses.frenzy_level = 1;
-    game.host_object_mut(carrier).unwrap().bonuses.frenzy = true;
+        .armament.bonuses.frenzy_level = 1;
+    game.host_object_mut(carrier).unwrap().armament.bonuses.frenzy = true;
     game.host_object_mut(carrier)
         .unwrap()
-        .bonuses.frenzy_level = 3;
+        .armament.bonuses.frenzy_level = 3;
     assert_eq!(game.weapon_cursor_radii(passenger, Primary).unwrap().damage, 70.0);
-    game.host_object_mut(carrier).unwrap().bonuses.solo = 16;
+    game.host_object_mut(carrier).unwrap().armament.bonuses.solo = 16;
     assert_eq!(game.weapon_cursor_radii(passenger, Primary).unwrap().damage, 50.0);
     game.host_object_mut(passenger)
         .unwrap()
-        .upgrades.weapon_bonus_veteran = true;
-    game.host_object_mut(carrier).unwrap().upgrades.weapon_bonus_hero = true;
+        .armament.upgrades.weapon_bonus_veteran = true;
+    game.host_object_mut(carrier).unwrap().armament.upgrades.weapon_bonus_hero = true;
     assert_eq!(game.weapon_cursor_radii(passenger, Primary).unwrap().damage, 65.0);
 }
 
@@ -1217,12 +1217,12 @@ fn boarding_save_and_evacuation_preserve_session_bonus_ownership() {
     let (mut peer, peer_passenger, peer_carrier) = contained_weapon_world(false, false);
     assert_eq!((passenger, carrier), (peer_passenger, peer_carrier));
     for world in [&mut owner, &mut peer] {
-        world.host_object_mut(passenger).unwrap().contained_by = None;
+        world.host_object_mut(passenger).unwrap().transit.contained_by = None;
         assert!(world.can_unit_enter_normal_target(passenger, carrier));
         assert!(world.unit_command_order_enter(passenger, carrier));
         world.try_physics_collide(passenger, carrier, 1.0).unwrap();
         assert_eq!(
-            world.host_object(passenger).unwrap().contained_by,
+            world.host_object(passenger).unwrap().transit.contained_by,
             Some(carrier)
         );
     }
@@ -1242,7 +1242,7 @@ fn boarding_save_and_evacuation_preserve_session_bonus_ownership() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
     assert_eq!(
-        restored.host_object(passenger).unwrap().contained_by,
+        restored.host_object(passenger).unwrap().transit.contained_by,
         Some(carrier)
     );
     assert_eq!(
@@ -1250,13 +1250,13 @@ fn boarding_save_and_evacuation_preserve_session_bonus_ownership() {
         50.0
     );
     assert!(owner.evacuate_container_now(carrier, false).unwrap());
-    assert_eq!(owner.host_object(passenger).unwrap().contained_by, None);
+    assert_eq!(owner.host_object(passenger).unwrap().transit.contained_by, None);
     assert_eq!(
         owner.weapon_cursor_radii(passenger, Primary).unwrap().damage,
         30.0
     );
     assert_eq!(
-        peer.host_object(peer_passenger).unwrap().contained_by,
+        peer.host_object(peer_passenger).unwrap().transit.contained_by,
         Some(peer_carrier)
     );
     assert_eq!(
@@ -1278,19 +1278,19 @@ fn passenger_fire_runtime_override_survives_save_formats_and_peer_interleaving()
         let (peer, peer_passenger, peer_carrier) =
             contained_weapon_world_with_fire(true, false, Some(!authored));
         assert_eq!((passenger, carrier), (peer_passenger, peer_carrier));
-        source.host_object_mut(passenger).unwrap().contained_by = None;
+        source.host_object_mut(passenger).unwrap().transit.contained_by = None;
         assert!(source.unit_command_order_enter(passenger, carrier));
         source.try_physics_collide(passenger, carrier, 1.0).unwrap();
         assert_eq!(
-            source.host_object(passenger).unwrap().contained_by,
+            source.host_object(passenger).unwrap().transit.contained_by,
             Some(carrier)
         );
         source
             .host_object_mut(carrier)
             .unwrap()
-            .passengers.passengers_allowed_to_fire = changed;
+            .transit.passengers.passengers_allowed_to_fire = changed;
         source
-            .templates
+            .definitions.templates
             .get_mut("Enemy")
             .unwrap()
             .add_kind_of(generals_main::game_logic::KindOf::Attackable);
@@ -1308,7 +1308,7 @@ fn passenger_fire_runtime_override_survives_save_formats_and_peer_interleaving()
             let (mut restored, _, _) =
                 contained_weapon_world_with_fire(true, false, Some(authored));
             restored
-                .templates
+                .definitions.templates
                 .get_mut("Enemy")
                 .unwrap()
                 .add_kind_of(generals_main::game_logic::KindOf::Attackable);
@@ -1320,23 +1320,23 @@ fn passenger_fire_runtime_override_survives_save_formats_and_peer_interleaving()
                 restored
                     .host_object(carrier)
                     .unwrap()
-                    .passengers.passengers_allowed_to_fire,
+                    .transit.passengers.passengers_allowed_to_fire,
                 changed
             );
             assert_eq!(
-                restored.host_object(passenger).unwrap().contained_by,
+                restored.host_object(passenger).unwrap().transit.contained_by,
                 Some(carrier)
             );
             assert_eq!(
                 peer.host_object(peer_carrier)
                     .unwrap()
-                    .passengers.passengers_allowed_to_fire,
+                    .transit.passengers.passengers_allowed_to_fire,
                 !authored
             );
             for _ in 0..30 {
                 restored.tick_logic_frame(1.0 / 30.0, None, Some(1));
             }
-            let health = restored.host_object(enemy).unwrap().health.current;
+            let health = restored.host_object(enemy).unwrap().active_body_ledger.health.current;
             if changed {
                 assert!(health < 100.0);
             } else {
@@ -1353,7 +1353,7 @@ fn rejected_passenger_fire_continuation_preserves_running_session() {
     source
         .host_object_mut(carrier)
         .unwrap()
-        .passengers.passengers_allowed_to_fire = true;
+        .transit.passengers.passengers_allowed_to_fire = true;
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     snapshot.objects.get_mut(&carrier).unwrap().id.0 = 0;
@@ -1368,7 +1368,7 @@ fn rejected_passenger_fire_continuation_preserves_running_session() {
         !running
             .host_object(carrier)
             .unwrap()
-            .passengers.passengers_allowed_to_fire
+            .transit.passengers.passengers_allowed_to_fire
     );
     assert_eq!(running.weapon_cursor_radii(passenger, Primary).unwrap(), before);
 }

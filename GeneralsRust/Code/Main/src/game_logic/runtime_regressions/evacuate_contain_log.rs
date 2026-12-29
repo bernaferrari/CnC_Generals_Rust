@@ -35,7 +35,7 @@ fn evacuation_clears_occupancy_and_publishes_the_released_passenger() {
     let building = logic
         .host_object_mut(bunker)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_mut()
         .unwrap();
     building.garrisoned_units.push(inf);
@@ -48,13 +48,13 @@ fn evacuation_clears_occupancy_and_publishes_the_released_passenger() {
     assert_eq!(inside.occupants.garrisoned_units, [inf]);
 
     assert!(logic.evacuate_container_now(bunker, false).unwrap());
-    assert_eq!(logic.host_object(inf).unwrap().contained_by, Some(bunker));
+    assert_eq!(logic.host_object(inf).unwrap().transit.contained_by, Some(bunker));
     logic.update_ai(&[inf], 1.0 / 30.0).unwrap();
-    assert_eq!(logic.host_object(inf).unwrap().contained_by, None);
+    assert_eq!(logic.host_object(inf).unwrap().transit.contained_by, None);
     let building = logic
         .host_object(bunker)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap();
     assert!(building.garrisoned_units.is_empty());

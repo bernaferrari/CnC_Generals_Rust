@@ -55,7 +55,7 @@ End
         None,
     );
     let queue = china
-        .production_exit_metadata
+        .construction.production_exit_metadata
         .expect("authored QueueProductionExitUpdate");
     assert_eq!(queue.style, ProductionExitStyle::Queue);
     assert_eq!(queue.unit_create_point, [0.0, -25.0, 0.0]);
@@ -72,7 +72,7 @@ End
         None,
     );
     let default_exit = america
-        .production_exit_metadata
+        .construction.production_exit_metadata
         .expect("authored DefaultProductionExitUpdate");
     assert_eq!(default_exit.style, ProductionExitStyle::Default);
     assert_eq!(default_exit.unit_create_point, [-10.0, -30.0, 0.0]);
@@ -88,7 +88,7 @@ End
         None,
     );
     let supply_exit = supply_center
-        .production_exit_metadata
+        .construction.production_exit_metadata
         .expect("authored SupplyCenterProductionExitUpdate");
     assert_eq!(supply_exit.style, ProductionExitStyle::SupplyCenter);
     assert!(supply_exit.is_supply_center());
@@ -102,7 +102,7 @@ End
         None,
     );
     assert!(
-        absent.production_exit_metadata.is_none(),
+        absent.construction.production_exit_metadata.is_none(),
         "a producer-shaped basename must not synthesize an exit interface"
     );
 
@@ -111,7 +111,7 @@ End
     // when the producer already exists; it is not only a newly-created
     // template concern.
     let mut seeded = GameLogic::new();
-    seeded.templates.insert(
+    seeded.definitions.templates.insert(
         "RetailChinaProducer".to_string(),
         crate::game_logic::ThingTemplate::new("RetailChinaProducer"),
     );
@@ -127,9 +127,9 @@ End
     );
     assert_eq!(
         seeded
-            .templates
+            .definitions.templates
             .get("RetailChinaProducer")
-            .and_then(|template| template.production_exit_metadata),
+            .and_then(|template| template.construction.production_exit_metadata),
         Some(queue),
         "existing starter producers must receive parsed exit metadata"
     );
@@ -152,7 +152,7 @@ End
         None,
     );
     let retail_queue = retail_china
-        .production_exit_metadata
+        .construction.production_exit_metadata
         .expect("retail China QueueProductionExitUpdate");
     assert_eq!(retail_queue.style, ProductionExitStyle::Queue);
     assert_eq!(retail_queue.exit_delay_frames, 9);
@@ -168,7 +168,7 @@ End
         None,
     );
     let retail_default = retail_factory
-        .production_exit_metadata
+        .construction.production_exit_metadata
         .expect("retail DefaultProductionExitUpdate");
     assert_eq!(retail_default.style, ProductionExitStyle::Default);
     assert_eq!(retail_default.unit_create_point, [-10.0, -30.0, 0.0]);
@@ -208,7 +208,7 @@ End
         None,
     );
     assert_eq!(
-        fallback.refund_value, 0,
+        fallback.construction.refund_value, 0,
         "zero retains SellPercentage fallback"
     );
 
@@ -221,8 +221,8 @@ End
             .expect("GLA Supply Stash definition"),
         None,
     );
-    assert_eq!(stash.build_cost.supplies, 1_500);
-    assert_eq!(stash.refund_value, 650);
+    assert_eq!(stash.construction.build_cost.supplies, 1_500);
+    assert_eq!(stash.construction.refund_value, 650);
 }
 
 #[test]
@@ -262,8 +262,8 @@ End
             .expect("warehouse definition"),
         None,
     );
-    assert_eq!(warehouse.dock_kind, DockKind::SupplyWarehouse);
-    assert_eq!(warehouse.dock_starting_boxes, Some(400));
+    assert_eq!(warehouse.docking.dock_kind, DockKind::SupplyWarehouse);
+    assert_eq!(warehouse.docking.dock_starting_boxes, Some(400));
 
     let ferry = GameLogic::build_template_from_object_definition(
         "ArbitraryFerryIdentity",
@@ -272,8 +272,8 @@ End
             .expect("ferry definition"),
         None,
     );
-    assert_eq!(ferry.dock_kind, DockKind::RailedTransport);
-    assert_eq!(ferry.railed_transport_slots, Some(10));
+    assert_eq!(ferry.docking.dock_kind, DockKind::RailedTransport);
+    assert_eq!(ferry.transport.railed_transport_slots, Some(10));
     assert!(
         !ferry.is_kind_of(KindOf::Vehicle),
         "the test proves RailedTransportContain is not inferred from VEHICLE"
@@ -369,7 +369,7 @@ End
     // carry this exact build rule too; otherwise headless games would
     // regress to a name-based exception even though parsed data is live.
     let mut seeded = GameLogic::new();
-    seeded.templates.insert(
+    seeded.definitions.templates.insert(
         "AmericaSupplyCenter".to_string(),
         ThingTemplate::new("AmericaSupplyCenter"),
     );
@@ -386,7 +386,7 @@ End
     );
     assert!(
         seeded
-            .templates
+            .definitions.templates
             .get("AmericaSupplyCenter")
             .is_some_and(|template| template.is_kind_of(KindOf::CannotBuildNearSupplies))
     );
@@ -443,16 +443,16 @@ End
             .expect("capture source definition"),
         None,
     );
-    assert_eq!(source.capture_power, CapturePowerKind::Rebel);
-    assert!(source.capture_starts_paused);
+    assert_eq!(source.capture.power, CapturePowerKind::Rebel);
+    assert!(source.capture.starts_paused);
     assert_eq!(
-        source.capture_upgrade_trigger.as_deref(),
+        source.capture.upgrade_trigger.as_deref(),
         Some("Upgrade_InfantryCaptureBuilding")
     );
-    assert_eq!(source.capture_start_ability_range, Some(5.0));
-    assert_eq!(source.capture_unpack_time_ms, Some(3_000));
-    assert_eq!(source.capture_preparation_time_ms, Some(20_000));
-    assert_eq!(source.capture_pack_time_ms, Some(2_000));
+    assert_eq!(source.capture.start_ability_range, Some(5.0));
+    assert_eq!(source.capture.unpack_time_ms, Some(3_000));
+    assert_eq!(source.capture.preparation_time_ms, Some(20_000));
+    assert_eq!(source.capture.pack_time_ms, Some(2_000));
 
     let target = GameLogic::build_template_from_object_definition(
         "ArbitraryCaptureTargetIdentity",
@@ -461,9 +461,9 @@ End
             .expect("capture target definition"),
         None,
     );
-    assert!(target.capturable);
-    assert!(!target.immune_to_capture);
-    assert_eq!(target.garrison_contain_max, Some(5));
+    assert!(target.capture.capturable);
+    assert!(!target.capture.immune_to_capture);
+    assert_eq!(target.transport.garrison_contain_max, Some(5));
 
     let immune = GameLogic::build_template_from_object_definition(
         "ArbitraryImmuneTargetIdentity",
@@ -472,8 +472,8 @@ End
             .expect("immune target definition"),
         None,
     );
-    assert!(!immune.capturable);
-    assert!(immune.immune_to_capture);
+    assert!(!immune.capture.capturable);
+    assert!(immune.capture.immune_to_capture);
 }
 
 #[test]
@@ -585,7 +585,7 @@ End
     );
     assert_eq!(burton_tpl.authored_ai_update_interface(), Some(true));
     assert_eq!(
-        burton_tpl.locomotor_name.as_deref(),
+        burton_tpl.locomotion.locomotor_name.as_deref(),
         Some("ColonelBurtonGroundLocomotor")
     );
     // The effect creates a real TimedC4Charge through the receiving
@@ -618,7 +618,7 @@ End
         burton_id,
         PendingSpecialAbility::PlantTimedDemoCharge { target_id },
     );
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (burton, attack_events) = logic
             .host_object_and_attack_events_mut(burton_id)
@@ -626,7 +626,7 @@ End
         // The probe must turn through PI before its 200ms unpack begins.
         // Keep a bounded turn capability, rather than snapping its yaw.
         assert_eq!(
-            burton.locomotor.cur_locomotor_name.as_deref(),
+            burton.motion.locomotor.cur_locomotor_name.as_deref(),
             Some("ColonelBurtonGroundLocomotor")
         );
         assert!(burton.movement.max_speed > 0.0);
@@ -647,7 +647,7 @@ End
     }
 
     const FRAME_DT: f32 = 1.0 / 30.0;
-    logic.frame += 1;
+    logic.timing.frame += 1;
     logic
         .update_ai(&[burton_id, target_id], FRAME_DT)
         .expect("receiving AI operation succeeds");
@@ -667,7 +667,7 @@ End
     // Observe the real facing boundary, so turn time cannot consume the
     // unpack allowance. A PI/sec turn needs about 30 logic frames.
     for _ in 0..60 {
-        logic.frame += 1;
+        logic.timing.frame += 1;
         // C++ turns inside AIUpdate::update (doLocomotor ->
         // locoUpdate_moveTowardsAngle); Main's locomotor is its movement
         // phase, which runs before the support-state phase (step.rs).
@@ -694,7 +694,7 @@ End
     // Five frames are still short of 200ms. The sixth ends unpack and
     // permits the effect; C++ finishAbility then orders the flee path.
     for _ in 0..5 {
-        logic.frame += 1;
+        logic.timing.frame += 1;
         logic
             .update_ai(&[burton_id, target_id], FRAME_DT)
             .expect("receiving AI operation succeeds");
@@ -711,7 +711,7 @@ End
             Some(SpecialAbilityPhase::Unpacking)
         );
     }
-    logic.frame += 1;
+    logic.timing.frame += 1;
     logic
         .update_ai(&[burton_id, target_id], FRAME_DT)
         .expect("receiving AI operation succeeds");
@@ -721,8 +721,8 @@ End
     );
     let fleeing = logic.host_object(burton_id).expect("flee order");
     assert_eq!(fleeing.ai_state(), AIState::Moving);
-    assert!(fleeing.navigation.requested_destination.is_some());
-    assert_eq!(fleeing.blocking.ignored_obstacle_id, Some(target_id));
+    assert!(fleeing.motion.navigation.requested_destination.is_some());
+    assert_eq!(fleeing.motion.blocking.ignored_obstacle_id, Some(target_id));
     for _ in 0..120 {
         let pos = logic
             .host_object(burton_id)
@@ -731,7 +731,7 @@ End
         if pos.distance(Vec3::new(2.0, 0.0, 0.0)) > 1.0 {
             break;
         }
-        logic.frame += 1;
+        logic.timing.frame += 1;
         // finishAbility orders movement; AI state updates do not
         // integrate its locomotor. Main's movement phase runs before
         // the support-state phase on the next frame (step.rs:555,1371).

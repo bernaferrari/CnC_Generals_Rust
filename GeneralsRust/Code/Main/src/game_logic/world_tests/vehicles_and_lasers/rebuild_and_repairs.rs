@@ -13,26 +13,26 @@ fn production_door_cycle_skips_waiting_to_close() {
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    logic.templates.insert("AmericaBarracks".into(), st);
+    logic.definitions.templates.insert("AmericaBarracks".into(), st);
     let id = logic
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
         o.start_production_door_cycle(0);
-        assert_eq!(o.production.production_doors.phases[0], 1);
+        assert_eq!(o.work.production.production_doors.phases[0], 1);
         assert!(host_model_condition_has(
             o.model_condition_bits,
             door_1_opening_model_bit()
         ));
         assert!(!o.tick_production_door(15));
-        assert_eq!(o.production.production_doors.phases[0], 2);
+        assert_eq!(o.work.production.production_doors.phases[0], 2);
         assert!(host_model_condition_has(
             o.model_condition_bits,
             door_1_waiting_open_model_bit()
         ));
         // WAITING_OPEN → CLOSING (C++ never sets theWaitingToCloseFlags).
         assert!(!o.tick_production_door(45));
-        assert_eq!(o.production.production_doors.phases[0], 4);
+        assert_eq!(o.work.production.production_doors.phases[0], 4);
         assert!(host_model_condition_has(
             o.model_condition_bits,
             door_1_closing_model_bit()
@@ -42,7 +42,7 @@ fn production_door_cycle_skips_waiting_to_close() {
             door_1_waiting_to_close_model_bit()
         ));
         assert!(o.tick_production_door(46));
-        assert_eq!(o.production.production_doors.phases[0], 0);
+        assert_eq!(o.work.production.production_doors.phases[0], 0);
     }
 }
 
@@ -60,13 +60,13 @@ fn dozer_bored_mine_clear_assigns_enemy_mine() {
         .set_health(200.0);
     // Retail FactionUnit.ini WeaponSet authors MINE_CLEARING_DETAIL
     // (DozerMineDisarmingWeapon); mine-clear authority is authored-only.
-    dozer_t.mine_clearing_primary_weapon_name = Some("DozerMineDisarmingWeapon".into());
+    dozer_t.weapons.mine_clearing_primary_weapon_name = Some("DozerMineDisarmingWeapon".into());
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleDozer".into(), dozer_t);
     let mut mine_t = ThingTemplate::new("GLAStandardMine");
     mine_t.add_kind_of(KindOf::Mine).set_health(50.0);
-    logic.templates.insert("GLAStandardMine".into(), mine_t);
+    logic.definitions.templates.insert("GLAStandardMine".into(), mine_t);
     let mid = logic
         .create_object(
             "GLAStandardMine",
@@ -75,7 +75,7 @@ fn dozer_bored_mine_clear_assigns_enemy_mine() {
         )
         .expect("mine");
     if let Some(o) = logic.host_object_mut(mid) {
-        o.mine_data = Some(Box::new(HostMineData::new(HostMineKind::LandMine)));
+        o.effects.mine_data = Some(Box::new(HostMineData::new(HostMineKind::LandMine)));
     }
     let did = logic
         .create_object(
@@ -84,7 +84,7 @@ fn dozer_bored_mine_clear_assigns_enemy_mine() {
             glam::Vec3::new(0.0, 0.0, 0.0),
         )
         .expect("dozer");
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(o) = logic.host_object_mut(did) {
         o.set_ai_state(
             AIState::Idle,
@@ -94,14 +94,14 @@ fn dozer_bored_mine_clear_assigns_enemy_mine() {
         o.orders.idle_since_frame = 1;
     }
 
-    logic.frame = 1 + crate::game_logic::host_repair::DOZER_BORED_TIME_FRAMES;
+    logic.timing.frame = 1 + crate::game_logic::host_repair::DOZER_BORED_TIME_FRAMES;
     let _ = logic.update_dozer_bored_repair();
     let d = logic.host_object(did).expect("d");
     assert!(logic.observations.construction.dozer_bored_mine_clear_events > 0);
     // Mine-clear engagement is decision-authority last-write (default on):
     // AttackTarget + SetAIState(Attacking) logged; host target/ai_state not mutated.
     {
-        assert_eq!(d.target, Some(mid));
+        assert_eq!(d.targeting.target, Some(mid));
         assert_eq!(d.ai_state(), AIState::Attacking);
     }
 }
@@ -110,7 +110,7 @@ fn dozer_bored_mine_clear_assigns_enemy_mine() {
 fn dozer_bored_auto_repair_assigns_damaged_structure() {
     // The Dozer machine (authored DozerAIUpdate) owns the bored-repair task.
     let mut logic = GameLogic::new();
-    logic.frame = 10;
+    logic.timing.frame = 10;
     super::super::helpers::ensure_admitted_dozer_content(&mut logic)
         .expect("authored dozer content admits");
     let sid = logic
@@ -118,13 +118,13 @@ fn dozer_bored_auto_repair_assigns_damaged_structure() {
         .expect("damaged structure");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(false);
-        o.construction.percent = 1.0;
-        o.health.current = 400.0;
+        o.work.construction.percent = 1.0;
+        o.active_body_ledger.health.current = 400.0;
     }
     let did = logic
         .create_object_for_player("TestDozer", 0, glam::Vec3::new(5.0, 0.0, 0.0))
         .expect("dozer");
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(o) = logic.host_object_mut(did) {
         o.set_ai_state(
             AIState::Idle,
@@ -134,12 +134,12 @@ fn dozer_bored_auto_repair_assigns_damaged_structure() {
         o.orders.idle_since_frame = 1;
     }
     // Before bored time: no assign.
-    logic.frame = 50;
+    logic.timing.frame = 50;
     logic.update_dozer_bored_repair().expect("bored repair update");
     assert_eq!(logic.host_object(did).unwrap().ai_state(), AIState::Idle);
     assert_eq!(logic.host_object(did).unwrap().dozer_task_repair_target(), None);
     // After bored time (150f) the dozer is handed the REPAIR task.
-    logic.frame = 1 + crate::game_logic::host_repair::DOZER_BORED_TIME_FRAMES;
+    logic.timing.frame = 1 + crate::game_logic::host_repair::DOZER_BORED_TIME_FRAMES;
     logic.update_dozer_bored_repair().expect("bored repair update");
     let d = logic.host_object(did).expect("d");
     assert_eq!(d.dozer_task_repair_target(), Some(sid));
@@ -155,14 +155,14 @@ fn dozer_repair_sole_benefactor_rejects_second_dozer() {
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSPower)
         .set_health(1000.0);
-    logic.templates.insert("AmericaPowerPlant".into(), st);
+    logic.definitions.templates.insert("AmericaPowerPlant".into(), st);
     let mut dozer_t = ThingTemplate::new("AmericaVehicleDozer");
     dozer_t
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Worker)
         .set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleDozer".into(), dozer_t);
     let sid = logic
         .create_object(
@@ -173,8 +173,8 @@ fn dozer_repair_sole_benefactor_rejects_second_dozer() {
         .expect("pp");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(false);
-        o.construction.percent = 1.0;
-        o.health.current = 200.0;
+        o.work.construction.percent = 1.0;
+        o.active_body_ledger.health.current = 200.0;
     }
     let d1 = logic
         .create_object(
@@ -190,7 +190,7 @@ fn dozer_repair_sole_benefactor_rejects_second_dozer() {
             glam::Vec3::new(2.0, 0.0, 0.0),
         )
         .expect("d2");
-    logic.frame = 10;
+    logic.timing.frame = 10;
     // First dozer claims sole heal.
     let ok1 = {
         let (o, health_events) = logic.host_object_and_health_events_mut(sid).unwrap();
@@ -216,7 +216,7 @@ fn dozer_repair_sole_benefactor_rejects_second_dozer() {
     };
     assert!(ok2b);
     assert_eq!(
-        logic.host_object(sid).unwrap().healing.sole_healing_benefactor,
+        logic.host_object(sid).unwrap().condition.healing.sole_healing_benefactor,
         Some(d2)
     );
 }

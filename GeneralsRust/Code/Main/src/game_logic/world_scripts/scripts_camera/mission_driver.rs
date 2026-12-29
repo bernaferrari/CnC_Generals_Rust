@@ -38,7 +38,7 @@ impl HostScriptExecutionDriver<'_> {
 impl ScriptMissionWorld for HostScriptExecutionDriver<'_> {
     fn apply_script_ui(&mut self, request: ScriptUiRequest<'_>) -> GameLogicResult<()> {
         use ScriptUiRequest as Request;
-        let hooks = &self.world.scripting.mission_scripts;
+        let hooks = &self.world.scenario.scripting.mission_scripts;
         match request {
             Request::Input(enabled) => return self.set_cinematic_input(enabled),
             Request::Freeze(frozen) => hooks.push_script_freeze_time(frozen),

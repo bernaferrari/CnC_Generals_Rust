@@ -30,7 +30,7 @@ fn script_observes_trap(game: &mut GameLogic, id: ObjectId) -> bool {
     };
     use gamelogic::scripting::engine::ScriptEngine;
 
-    game.host_object_mut(id).unwrap().name = "TrapTarget".into();
+    game.host_object_mut(id).unwrap().identity.name = "TrapTarget".into();
     let mut condition = Condition::new(ConditionType::UnitHasObjectStatus);
     condition
         .add_parameter(Parameter::with_string(

@@ -124,11 +124,11 @@ fn actual_damage_and_healing_deliver_native_state_once_to_exact_receiving_world(
         (BodyDamageType::Damaged, false, Native::Night)
     );
     assert_eq!(owner_view.0[0].0.object_id(), id.0);
-    assert_eq!(peer.host_object(peer_id).unwrap().health.current, 100.0);
+    assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 100.0);
     damage(&mut owner, id, 1.0, &mut owner_view);
     assert_eq!(owner_view.0.len(), 1, "same state has no native transition");
     damage(&mut owner, id, -41.0, &mut owner_view);
-    assert_eq!(owner.host_object(id).unwrap().health.current, 100.0);
+    assert_eq!(owner.host_object(id).unwrap().active_body_ledger.health.current, 100.0);
     assert_eq!(owner_view.0.len(), 2);
     assert_eq!(owner_view.0[1].1, BodyDamageType::Pristine);
     damage(&mut peer, peer_id, 70.0, &mut peer_view);
@@ -148,7 +148,7 @@ fn actual_construction_suppresses_native_transition_and_map_gate_is_receiving() 
         .set_status_under_construction(true);
     damage(&mut owner, id, 40.0, &mut view);
     assert!(view.0.is_empty());
-    assert_eq!(owner.host_object(id).unwrap().health.current, 60.0);
+    assert_eq!(owner.host_object(id).unwrap().active_body_ledger.health.current, 60.0);
     owner
         .host_object_mut(id)
         .unwrap()
@@ -179,9 +179,9 @@ fn max_health_modes_keep_cached_state_and_deliver_add_current_synchronously() {
             &mut effects,
         )
         .unwrap();
-    assert_eq!(owner.host_object(id).unwrap().health.current, 60.0);
+    assert_eq!(owner.host_object(id).unwrap().active_body_ledger.health.current, 60.0);
     assert!(matches!(
-        owner.host_object(id).unwrap().body_damage_state,
+        owner.host_object(id).unwrap().active_body_ledger.body_damage_state,
         generals_sim::object::BodyDamageType::Damaged
     ));
     owner
@@ -192,7 +192,7 @@ fn max_health_modes_keep_cached_state_and_deliver_add_current_synchronously() {
             &mut effects,
         )
         .unwrap();
-    assert_eq!(owner.host_object(id).unwrap().health.current, 260.0);
+    assert_eq!(owner.host_object(id).unwrap().active_body_ledger.health.current, 260.0);
     // 260/400 remains Damaged: no callback from either operation.
     owner
         .set_owned_body_max_health_with_effects(
@@ -202,12 +202,12 @@ fn max_health_modes_keep_cached_state_and_deliver_add_current_synchronously() {
             &mut effects,
         )
         .unwrap();
-    assert_eq!(owner.host_object(id).unwrap().health.current, 660.0);
+    assert_eq!(owner.host_object(id).unwrap().active_body_ledger.health.current, 660.0);
     drop(effects);
     assert_eq!(view.0.len(), 2);
     assert_eq!(view.0[1].1, BodyDamageType::Pristine);
-    assert_eq!(peer.host_object(peer_id).unwrap().health.maximum, 100.0);
-    assert_eq!(peer.host_object(peer_id).unwrap().health.current, 100.0);
+    assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.maximum, 100.0);
+    assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 100.0);
 }
 
 #[test]
@@ -225,12 +225,12 @@ fn actual_script_difficulty_reclassifies_kept_cache_once_on_receiving_nonlocal_h
     );
     let (peer, peer_id) = world(game_engine::common::ini::TimeOfDay::Morning);
     assert_eq!(id, peer_id);
-    assert!(owner.players[&0].is_human);
+    assert!(owner.roster.players[&0].is_human);
     assert_eq!(owner.local_player_id(), None);
     let object = owner.host_object(id).unwrap();
-    assert!(object.bonuses.is_receiving_difficulty_bonus);
+    assert!(object.armament.bonuses.is_receiving_difficulty_bonus);
     assert_eq!(
-        (object.health.current, object.health.maximum),
+        (object.active_body_ledger.health.current, object.active_body_ledger.health.maximum),
         (150.0, 150.0),
         "real factory must have applied the existing human Easy1.5 factor"
     );
@@ -256,9 +256,9 @@ fn actual_script_difficulty_reclassifies_kept_cache_once_on_receiving_nonlocal_h
         })
         .unwrap();
     let object = owner.host_object(id).unwrap();
-    assert!(!object.bonuses.is_receiving_difficulty_bonus);
+    assert!(!object.armament.bonuses.is_receiving_difficulty_bonus);
     assert_eq!(
-        (object.health.current, object.health.maximum),
+        (object.active_body_ledger.health.current, object.active_body_ledger.health.maximum),
         (100.0, 100.0)
     );
     assert!(
@@ -266,7 +266,7 @@ fn actual_script_difficulty_reclassifies_kept_cache_once_on_receiving_nonlocal_h
         "ratio-preserving pristine strip has no native restart"
     );
     damage(&mut owner, id, 40.0, &mut view);
-    assert_eq!(owner.host_object(id).unwrap().health.current, 60.0);
+    assert_eq!(owner.host_object(id).unwrap().active_body_ledger.health.current, 60.0);
     owner
         .host_object_mut(id)
         .unwrap()
@@ -294,10 +294,10 @@ fn actual_script_difficulty_reclassifies_kept_cache_once_on_receiving_nonlocal_h
         .unwrap();
     let object = owner.host_object(id).unwrap();
     assert_eq!(
-        (object.health.current, object.health.maximum),
+        (object.active_body_ledger.health.current, object.active_body_ledger.health.maximum),
         (90.0, 300.0)
     );
-    assert!(object.bonuses.is_receiving_difficulty_bonus);
+    assert!(object.armament.bonuses.is_receiving_difficulty_bonus);
     assert_eq!(
         owner.feedback.health_events.snapshot_ordered().len(),
         health_events,
@@ -322,7 +322,7 @@ fn actual_script_difficulty_reclassifies_kept_cache_once_on_receiving_nonlocal_h
         "actual script callback is synchronous and repeat is idempotent"
     );
     assert_eq!(view.0[1].1, BodyDamageType::ReallyDamaged);
-    assert_eq!(peer.host_object(peer_id).unwrap().health.current, 100.0);
+    assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 100.0);
 }
 
 #[test]
@@ -337,8 +337,8 @@ fn max_health_receiver_observes_committed_hp_before_effectively_dead() {
         &mut |object, effect, _| {
             if let BodyStateFx::NativeVisualState(_) = effect {
                 observed.push((
-                    object.health.current,
-                    object.health.maximum,
+                    object.active_body_ledger.health.current,
+                    object.active_body_ledger.health.maximum,
                     object.status.effectively_dead,
                 ));
             }
@@ -372,7 +372,7 @@ fn native_bridge_death_world() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
         glam::Vec3::new(80., 5., 60.),
     ];
     world
-        .infrastructure.bridge_behavior
+        .economy.infrastructure.bridge_behavior
         .register_span(span, corners[0], corners[1], corners[2], corners[3]);
     let coord = |p: glam::Vec3| glam::Vec3::new(p.x, p.z, p.y);
     let mut info = generals_sim::terrain::BridgeInfo::new();
@@ -383,7 +383,7 @@ fn native_bridge_death_world() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     info.to_right = coord(corners[3]);
     let layer = world.reserve_owned_bridge(&info);
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -394,8 +394,8 @@ fn native_bridge_death_world() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
         );
     for id in [physics, no_physics] {
         let object = world.host_object_mut(id).unwrap();
-        object.pathfind_layer = layer;
-        object.surface.ground_height = 5.;
+        object.motion.pathfind_layer = layer;
+        object.motion.surface.ground_height = 5.;
     }
     world
         .host_object_mut(physics)
@@ -405,7 +405,7 @@ fn native_bridge_death_world() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     for id in [physics, no_physics] {
         let position = world.host_object(id).unwrap().get_position();
         world.set_fixture_object_position(id, glam::Vec3::new(position.x, 5., position.z));
-        world.host_object_mut(id).unwrap().surface.ground_height = 5.;
+        world.host_object_mut(id).unwrap().motion.surface.ground_height = 5.;
     }
     world
         .update_owned_partition_with_effects(&mut Default::default())
@@ -430,8 +430,8 @@ fn actual_authored_bridge_death_retains_physics_survivor_and_native_receiving_id
         (
             id,
             object.get_position(),
-            object.surface.ground_height,
-            object.pathfind_layer,
+            object.motion.surface.ground_height,
+            object.motion.pathfind_layer,
             object.is_above_terrain(),
             object.is_mobile(),
         )
@@ -443,24 +443,24 @@ fn actual_authored_bridge_death_retains_physics_survivor_and_native_receiving_id
         observe(physics),
         observe(no_physics),
     );
-    assert_eq!(owner.host_object(span).unwrap().health.current, 200.);
-    assert_eq!(owner.host_object(physics).unwrap().health.current, 100.);
-    assert_eq!(owner.host_object(no_physics).unwrap().health.current, 100.);
+    assert_eq!(owner.host_object(span).unwrap().active_body_ledger.health.current, 200.);
+    assert_eq!(owner.host_object(physics).unwrap().active_body_ledger.health.current, 100.);
+    assert_eq!(owner.host_object(no_physics).unwrap().active_body_ledger.health.current, 100.);
     let mut view = View::default();
     damage(&mut owner, span, 201., &mut view);
     assert!(owner.host_object(span).unwrap().status.on_die_started);
     assert_eq!(
-        owner.host_object(physics).unwrap().pathfind_layer,
+        owner.host_object(physics).unwrap().motion.pathfind_layer,
         generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
     );
     assert!(
         owner
             .host_object(physics)
             .unwrap()
-            .physics_motion
+            .motion.physics_motion
             .allow_to_fall
     );
-    assert_eq!(owner.host_object(physics).unwrap().health.current, 100.);
+    assert_eq!(owner.host_object(physics).unwrap().active_body_ledger.health.current, 100.);
     assert!(owner.host_object(no_physics).unwrap().status.on_die_started);
     assert!(
         view.0
@@ -474,18 +474,18 @@ fn actual_authored_bridge_death_retains_physics_survivor_and_native_receiving_id
     );
     assert!(!view.0.iter().any(|entry| entry.0.object_id() == physics.0));
     assert_ne!(
-        peer.host_object(peer_physics).unwrap().pathfind_layer,
+        peer.host_object(peer_physics).unwrap().motion.pathfind_layer,
         generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
     );
     assert!(
         !peer
             .host_object(peer_physics)
             .unwrap()
-            .physics_motion
+            .motion.physics_motion
             .allow_to_fall
     );
     assert_eq!(
-        peer.host_object(peer_no_physics).unwrap().health.current,
+        peer.host_object(peer_no_physics).unwrap().active_body_ledger.health.current,
         100.
     );
     peer.reset();
@@ -494,8 +494,8 @@ fn actual_authored_bridge_death_retains_physics_survivor_and_native_receiving_id
         owner
             .host_object(physics)
             .unwrap()
-            .physics_motion
+            .motion.physics_motion
             .allow_to_fall
     );
-    assert_eq!(owner.host_object(physics).unwrap().health.current, 100.);
+    assert_eq!(owner.host_object(physics).unwrap().active_body_ledger.health.current, 100.);
 }

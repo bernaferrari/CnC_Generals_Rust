@@ -101,24 +101,24 @@ End
             .add_kind_of(KindOf::Selectable)
             .add_kind_of(KindOf::Attackable)
             .set_primary_weapon_none();
-        t.is_trainable = true;
-        t.veterancy_xp_thresholds = [threshold, 100.0, 1000.0];
-        t.experience_values = [xp; 4];
-        t.geometry_info.authored = true;
+        t.veterancy.is_trainable = true;
+        t.veterancy.veterancy_xp_thresholds = [threshold, 100.0, 1000.0];
+        t.veterancy.experience_values = [xp; 4];
+        t.geometry.geometry_info.authored = true;
         t
     };
     let mut shooter = make("QueuedSource", 500.0, 0.0);
     shooter.set_primary_weapon_name(&rule);
     let mut target = make("QueuedVictim", health, 10.0);
     target
-        .armor_sets
+        .body.armor_sets
         .push(generals_main::game_logic::HostArmorSet {
             conditions: 0,
             armor: None,
             damage_fx: Some(rows.clone()),
         });
     for t in [shooter, target, make("QueuedSink", 500.0, 0.0)] {
-        world.templates.insert(t.name.clone(), t);
+        world.definitions.templates.insert(t.name.clone(), t);
     }
     let shooters: Vec<_> = (0..count)
         .map(|_| {
@@ -144,14 +144,14 @@ End
         }
         assert!(world.host_objects()[source].is_trainable());
         assert_eq!(world.host_objects()[source].owner_player_id, Some(0));
-        assert_eq!(world.host_objects()[source].experience.current, 0.0);
+        assert_eq!(world.host_objects()[source].veterancy.experience.current, 0.0);
         assert_eq!(
-            world.host_objects()[source].experience.level,
+            world.host_objects()[source].veterancy.experience.level,
             VeterancyLevel::Rookie
         );
         assert_eq!(
             world.host_objects()[source]
-                .weapon
+                .armament.weapon
                 .as_ref()
                 .unwrap()
                 .splash_radius,
@@ -197,7 +197,7 @@ impl Fixture {
         for source in &self.shooters {
             assert_eq!(
                 self.world.host_objects()[source]
-                    .weapon
+                    .armament.weapon
                     .as_ref()
                     .unwrap()
                     .ammo,
@@ -214,7 +214,7 @@ impl Fixture {
         assert_eq!(self.world.get_current_frame(), 101);
         for source in &self.shooters {
             let o = &self.world.host_objects()[source];
-            assert_eq!(o.weapon.as_ref().unwrap().ammo, Some(7));
+            assert_eq!(o.armament.weapon.as_ref().unwrap().ammo, Some(7));
             assert!(o.weapon_discharge_marker().sequence > 0);
             assert_eq!(o.weapon_discharge_marker().logic_frame, 100);
         }
@@ -239,7 +239,7 @@ impl Fixture {
         self.shooters
             .iter()
             .filter_map(|id| self.world.host_objects().lookup(id))
-            .map(|o| o.experience.current)
+            .map(|o| o.veterancy.experience.current)
             .sum()
     }
     fn take_fx(&self) -> Vec<Observation> {
@@ -273,12 +273,12 @@ impl Fixture {
         let xp = self.xp();
         let sink_xp = self
             .sink
-            .map(|id| self.world.host_objects()[&id].experience.current);
+            .map(|id| self.world.host_objects()[&id].veterancy.experience.current);
         self.world.update();
         assert_eq!(self.xp(), xp);
         assert_eq!(
             self.sink
-                .map(|id| self.world.host_objects()[&id].experience.current),
+                .map(|id| self.world.host_objects()[&id].veterancy.experience.current),
             sink_xp
         );
         assert!(self.take_fx().is_empty());
@@ -292,14 +292,14 @@ fn instant(label: &str, health: f32, sink: bool) {
         assert!(!f.world.host_objects().lookup(&f.victim).is_some());
     } else {
         let v = &f.world.host_objects()[&f.victim];
-        assert_eq!(v.health.current, health - 100.0);
-        assert_eq!(v.last_damage_timestamp, Some(100));
-        assert_eq!(v.next_damage_fx_time, 103);
+        assert_eq!(v.active_body_ledger.health.current, health - 100.0);
+        assert_eq!(v.active_body_ledger.last_damage_timestamp, Some(100));
+        assert_eq!(v.active_body_ledger.next_damage_fx_time, 103);
     }
     let xp = if lethal && !sink { 10.0 } else { 0.0 };
     assert_eq!(f.xp(), xp);
     assert_eq!(
-        f.world.host_objects()[&f.shooters[0]].experience.level,
+        f.world.host_objects()[&f.shooters[0]].veterancy.experience.level,
         if xp > 0.0 {
             VeterancyLevel::Veteran
         } else {
@@ -308,7 +308,7 @@ fn instant(label: &str, health: f32, sink: bool) {
     );
     if let Some(sink) = f.sink {
         assert_eq!(
-            f.world.host_objects()[&sink].experience.current,
+            f.world.host_objects()[&sink].veterancy.experience.current,
             if lethal { 10.0 } else { 0.0 }
         );
     }
@@ -342,7 +342,7 @@ fn delayed(label: &str, remove_source: bool) {
             &mut generals_main::game_logic::VeterancyFeedback::standalone(),
         );
         assert_eq!(
-            f.world.host_objects()[&source].experience.level,
+            f.world.host_objects()[&source].veterancy.experience.level,
             VeterancyLevel::Veteran
         );
     }
@@ -355,7 +355,7 @@ fn delayed(label: &str, remove_source: bool) {
     while f.world.get_current_frame() <= FINITE_SHOT_DUE_FRAME {
         let frame = f.world.get_current_frame();
         assert_eq!(
-            f.world.host_objects()[&f.victim].health.current,
+            f.world.host_objects()[&f.victim].active_body_ledger.health.current,
             100.0,
             "health before updating due frame {FINITE_SHOT_DUE_FRAME}"
         );
@@ -390,7 +390,7 @@ fn ordinary_library_queued_direct_two_accepted_hits_credit_once() {
     f.accept();
     while f.world.get_current_frame() <= FINITE_SHOT_DUE_FRAME {
         let frame = f.world.get_current_frame();
-        assert_eq!(f.world.host_objects()[&f.victim].health.current, 100.0);
+        assert_eq!(f.world.host_objects()[&f.victim].active_body_ledger.health.current, 100.0);
         assert_eq!(f.xp(), 0.0);
         assert!(f.take_fx().is_empty());
         f.world.update();
@@ -403,7 +403,7 @@ fn ordinary_library_queued_direct_two_accepted_hits_credit_once() {
     let killer = *f
         .shooters
         .iter()
-        .find(|id| f.world.host_objects()[id].experience.current == 10.0)
+        .find(|id| f.world.host_objects()[id].veterancy.experience.current == 10.0)
         .unwrap();
     f.expect_fx("Veteran", Some(killer));
     f.no_repeat();
@@ -416,7 +416,7 @@ fn ordinary_library_queued_direct_interleaved_worlds() {
     assert_eq!(a.shooters, b.shooters);
     assert_eq!(a.victim, b.victim);
     assert_eq!(
-        a.world.host_objects()[&a.victim].health.current,
+        a.world.host_objects()[&a.victim].active_body_ledger.health.current,
         100.0,
         "constructing B must not change A"
     );
@@ -432,17 +432,17 @@ fn ordinary_library_queued_direct_interleaved_worlds() {
     a.world.update();
     assert_eq!(a.xp(), 10.0);
     assert_eq!(b.xp(), 0.0);
-    assert_eq!(b.world.host_objects()[&b.victim].health.current, 100.0);
+    assert_eq!(b.world.host_objects()[&b.victim].active_body_ledger.health.current, 100.0);
     a.expect_fx("Veteran", Some(a.shooters[0]));
     assert!(b.take_fx().is_empty());
     b.world.update();
     assert_eq!(b.xp(), 10.0);
     assert_eq!(
-        a.world.host_objects()[&a.shooters[0]].experience.level,
+        a.world.host_objects()[&a.shooters[0]].veterancy.experience.level,
         VeterancyLevel::Veteran
     );
     assert_eq!(
-        b.world.host_objects()[&b.shooters[0]].experience.level,
+        b.world.host_objects()[&b.shooters[0]].veterancy.experience.level,
         VeterancyLevel::Rookie
     );
     b.expect_fx("Regular", Some(b.shooters[0]));

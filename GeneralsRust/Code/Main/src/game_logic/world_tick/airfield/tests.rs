@@ -11,11 +11,11 @@ fn blocked_airfield_lift_preserves_the_parked_aircraft() {
     for (id, kind, y) in [(jet_id, KindOf::Aircraft, 0.), (pad, KindOf::Structure, 20.)] {
         let mut template = ThingTemplate::new("LiftProbe");
         template.add_kind_of(kind);
-        template.geometry_info.authored = true;
-        template.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
-        template.geometry_info.height = 5.;
-        template.geometry_info.major_radius = 4.;
-        template.geometry_info.minor_radius = 4.;
+        template.geometry.geometry_info.authored = true;
+        template.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+        template.geometry.geometry_info.height = 5.;
+        template.geometry.geometry_info.major_radius = 4.;
+        template.geometry.geometry_info.minor_radius = 4.;
         let mut o = Object::new(template, id, Team::USA);
         o.set_position(pos.with_y(y));
         world.partition_manager.register_object_geometry(
@@ -26,12 +26,12 @@ fn blocked_airfield_lift_preserves_the_parked_aircraft() {
     let target = pos.with_y(50.);
     assert!(world.airfield_transfer_clear(jet_id, Some(pad), target));
     let other_pad = ObjectId(3);
-    world.objects.get_mut(&jet_id).unwrap().contained_by = Some(other_pad);
+    world.objects.get_mut(&jet_id).unwrap().transit.contained_by = Some(other_pad);
     assert!(!world.launch_jet_from_airfield_parking(jet_id));
     let jet = &world.objects[&jet_id];
-    assert_eq!(jet.contained_by, Some(other_pad));
+    assert_eq!(jet.transit.contained_by, Some(other_pad));
     assert_eq!(jet.get_position(), pos);
-    assert!(!jet.locomotor.precise_z_pos);
+    assert!(!jet.motion.locomotor.precise_z_pos);
 }
 
 mod owned_out_of_ammo_tests {
@@ -150,22 +150,22 @@ End
             owner.set_current_frame(frame);
             owner.tick_out_of_ammo_jet_damage().unwrap();
             assert_eq!(
-                owner.host_object(jet).unwrap().producer_id,
+                owner.host_object(jet).unwrap().work.producer_id,
                 None,
                 "frame {frame}"
             );
         }
-        let before_search = owner.host_object(jet).unwrap().health.current;
+        let before_search = owner.host_object(jet).unwrap().active_body_ledger.health.current;
         owner.set_current_frame(69);
         owner.tick_out_of_ammo_jet_damage().unwrap();
         let aircraft = owner.host_object(jet).unwrap();
-        assert_eq!(aircraft.producer_id, Some(field));
+        assert_eq!(aircraft.work.producer_id, Some(field));
         assert!(
-            aircraft.health.current < before_search,
+            aircraft.active_body_ledger.health.current < before_search,
             "fuel damage precedes the search"
         );
         assert!(!aircraft.jet_circling_dead_airfield());
-        assert_eq!(peer.host_object(jet).unwrap().producer_id, None);
+        assert_eq!(peer.host_object(jet).unwrap().work.producer_id, None);
     }
 
     #[test]
@@ -177,11 +177,11 @@ End
                 use crate::save_load::{SnapshotBuilder, snapshot::WorldSnapshot};
 
                 let (mut source, pad, aircraft) = super::super::heli_motion_tests::authored_match();
-                source.airfields.helipad_motion.remove(aircraft);
+                source.logistics.airfields.helipad_motion.remove(aircraft);
                 {
                     let jet = source.host_object_mut(aircraft).unwrap();
-                    jet.flights.return_to_base_requested = false;
-                    jet.jet_ai.landing_in_progress = false;
+                    jet.aircraft.flights.return_to_base_requested = false;
+                    jet.aircraft.jet_ai.landing_in_progress = false;
                     assert!(jet.enter_circling_dead_airfield(
                         0,
                         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
@@ -203,7 +203,7 @@ End
                 assert!(source.host_object(aircraft).unwrap().jet_circling_dead_airfield());
                 restored.tick_return_or_circle_dead_airfield(aircraft).unwrap();
                 let jet = restored.host_object(aircraft).unwrap();
-                assert_eq!(jet.producer_id, Some(pad));
+                assert_eq!(jet.work.producer_id, Some(pad));
                 assert!(!jet.jet_circling_dead_airfield());
             },
         );
@@ -216,15 +216,15 @@ End
 
         let aircraft = world.host_object_mut(jet).unwrap();
         assert!(aircraft.jet_circling_dead_airfield());
-        aircraft.weapon.as_mut().unwrap().ammo = Some(2);
+        aircraft.armament.weapon.as_mut().unwrap().ammo = Some(2);
         assert!(!aircraft.needs_return_to_base_rearm());
-        let before = aircraft.health.current;
+        let before = aircraft.active_body_ledger.health.current;
 
         world.set_current_frame(41);
         world.tick_out_of_ammo_jet_damage().unwrap();
         let aircraft = world.host_object(jet).unwrap();
         assert!(aircraft.jet_circling_dead_airfield());
-        assert!((before - aircraft.health.current - 1.0).abs() < 0.0001);
+        assert!((before - aircraft.active_body_ledger.health.current - 1.0).abs() < 0.0001);
     }
 
     #[test]
@@ -245,15 +245,15 @@ End
             .unwrap();
         assert_eq!(owner.get_player(0).unwrap().get_attacked_frame(), 40);
         assert!(owner.get_player(0).unwrap().get_attacked_by(1));
-        let before = owner.host_object(jet).unwrap().health.current;
+        let before = owner.host_object(jet).unwrap().active_body_ledger.health.current;
         owner.set_current_frame(41);
         owner.tick_return_or_circle_dead_airfield(jet).unwrap();
         let aircraft = owner.host_object(jet).unwrap();
         assert!(aircraft.jet_circling_dead_airfield());
         let expected = 0.30 * (1.0 / 30.0) * 100.0;
-        let loss = before - aircraft.health.current;
+        let loss = before - aircraft.active_body_ledger.health.current;
         assert!((loss - expected).abs() < 0.0001, "authored 30% loses {loss} HP");
-        assert_eq!(aircraft.damage.last_damage_source, Some(source));
+        assert_eq!(aircraft.condition.damage.last_damage_source, Some(source));
         assert_eq!(
             owner.get_player(0).unwrap().get_attacked_frame(),
             41,
@@ -263,7 +263,7 @@ End
         assert!(!peer.get_player(0).unwrap().get_attacked_by(1));
         peer.tick_return_or_circle_dead_airfield(peer_jet).unwrap();
         assert_eq!(
-            peer.host_object(peer_jet).unwrap().health.current,
+            peer.host_object(peer_jet).unwrap().active_body_ledger.health.current,
             100.0,
             "the original module defaults to zero damage"
         );
@@ -286,7 +286,7 @@ mod produced_helipad_exit_tests {
             .add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::FSAirfield)
             .set_health(1000.0);
-        pad_template.parking_place = Some(ParkingPlaceMetadata {
+        pad_template.docking.parking_place = Some(ParkingPlaceMetadata {
             num_rows: 1,
             num_cols: 1,
             approach_height: 37.0,
@@ -296,7 +296,7 @@ mod produced_helipad_exit_tests {
             heal_amount_per_second: 10.0,
         });
         world
-            .templates
+            .definitions.templates
             .insert("ProducedExitHelipad".into(), pad_template);
 
         let mut heli_template = ThingTemplate::new("ProducedExitHelicopter");
@@ -306,7 +306,7 @@ mod produced_helipad_exit_tests {
             .add_kind_of(KindOf::ProducedAtHelipad)
             .set_health(220.0);
         world
-            .templates
+            .definitions.templates
             .insert("ProducedExitHelicopter".into(), heli_template);
 
         let pad = world
@@ -394,8 +394,8 @@ End
         let carrier = world.create_object("HealingDeck", Team::USA, glam::Vec3::ZERO).unwrap();
         let jet = world.create_object("HealingDeckJet", Team::USA, glam::Vec3::ZERO).unwrap();
         let object = world.host_object_mut(jet).unwrap();
-        object.producer_id = Some(carrier);
-        object.health.current = 50.0;
+        object.work.producer_id = Some(carrier);
+        object.active_body_ledger.health.current = 50.0;
         (world, carrier, jet)
     }
 
@@ -404,26 +404,26 @@ End
         let (mut owner, carrier, jet) = world();
         let (mut peer, peer_carrier, peer_jet) = world();
         assert_eq!((carrier, jet), (peer_carrier, peer_jet));
-        owner.frame = 1;
+        owner.timing.frame = 1;
         owner.tick_airfield_parking_heal().unwrap();
-        owner.frame = 6;
+        owner.timing.frame = 6;
         owner.tick_airfield_parking_heal().unwrap();
-        assert_eq!(owner.host_object(jet).unwrap().health.current, 50.0);
-        owner.frame = 7;
+        assert_eq!(owner.host_object(jet).unwrap().active_body_ledger.health.current, 50.0);
+        owner.timing.frame = 7;
         owner.tick_airfield_parking_heal().unwrap();
-        assert_eq!(owner.host_object(jet).unwrap().health.current, 52.0);
-        owner.host_object_mut(jet).unwrap().jet_ai.allow_air_loco = true;
-        owner.frame = 8;
+        assert_eq!(owner.host_object(jet).unwrap().active_body_ledger.health.current, 52.0);
+        owner.host_object_mut(jet).unwrap().aircraft.jet_ai.allow_air_loco = true;
+        owner.timing.frame = 8;
         owner.tick_airfield_parking_heal().unwrap();
-        owner.frame = 14;
+        owner.timing.frame = 14;
         owner.tick_airfield_parking_heal().unwrap();
-        assert_eq!(owner.host_object(jet).unwrap().health.current, 52.0);
-        assert_eq!(peer.host_object(peer_jet).unwrap().health.current, 50.0);
-        peer.frame = 1;
+        assert_eq!(owner.host_object(jet).unwrap().active_body_ledger.health.current, 52.0);
+        assert_eq!(peer.host_object(peer_jet).unwrap().active_body_ledger.health.current, 50.0);
+        peer.timing.frame = 1;
         peer.tick_airfield_parking_heal().unwrap();
-        peer.frame = 7;
+        peer.timing.frame = 7;
         peer.tick_airfield_parking_heal().unwrap();
-        assert_eq!(peer.host_object(peer_jet).unwrap().health.current, 52.0);
+        assert_eq!(peer.host_object(peer_jet).unwrap().active_body_ledger.health.current, 52.0);
     }
 
     #[test]
@@ -435,19 +435,19 @@ End
         ai.airfield_id = Some(carrier.0);
         ai.flight_status = ChinookFlightStatus::Landed;
         let object = world.host_object_mut(chinook).unwrap();
-        object.chinook_ai = Some(Box::new(ai));
-        object.health.current = 50.0;
-        world.frame = 1;
+        object.aircraft.chinook_ai = Some(Box::new(ai));
+        object.active_body_ledger.health.current = 50.0;
+        world.timing.frame = 1;
         world.tick_airfield_parking_heal().unwrap();
-        world.frame = 7;
+        world.timing.frame = 7;
         world.tick_airfield_parking_heal().unwrap();
-        assert_eq!(world.host_object(chinook).unwrap().health.current, 52.0);
-        world.host_object_mut(chinook).unwrap().chinook_ai.as_mut().unwrap().airfield_id = Some(carrier.0);
-        world.host_object_mut(chinook).unwrap().chinook_ai.as_mut().unwrap().flight_status = ChinookFlightStatus::TakingOff;
-        world.frame = 8;
+        assert_eq!(world.host_object(chinook).unwrap().active_body_ledger.health.current, 52.0);
+        world.host_object_mut(chinook).unwrap().aircraft.chinook_ai.as_mut().unwrap().airfield_id = Some(carrier.0);
+        world.host_object_mut(chinook).unwrap().aircraft.chinook_ai.as_mut().unwrap().flight_status = ChinookFlightStatus::TakingOff;
+        world.timing.frame = 8;
         world.tick_airfield_parking_heal().unwrap();
-        world.frame = 14;
+        world.timing.frame = 14;
         world.tick_airfield_parking_heal().unwrap();
-        assert_eq!(world.host_object(chinook).unwrap().health.current, 52.0);
+        assert_eq!(world.host_object(chinook).unwrap().active_body_ledger.health.current, 52.0);
     }
 }

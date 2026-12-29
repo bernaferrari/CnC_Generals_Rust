@@ -49,16 +49,16 @@ impl Default for TerrainStaticLighting {
         // Construct defaults locally: creating a terrain must not select or
         // publish another world's GameData.
         let data = game_engine::common::ini::ini_game_data::GlobalData::new();
-        let count = data.num_global_lights.clamp(0, 3) as usize;
+        let count = data.lighting.num_global_lights.clamp(0, 3) as usize;
         let lights = (0..count)
             .map(|i| {
-                let pos = data.terrain_light_pos[i];
-                let color = data.terrain_diffuse[i];
+                let pos = data.lighting.terrain_light_pos[i];
+                let color = data.lighting.terrain_diffuse[i];
                 (Vec3::new(pos.x, pos.z, pos.y), [color.r, color.g, color.b])
             })
             .collect();
-        let ambient = data.terrain_ambient[0];
-        let scorch_diffuse = data.terrain_diffuse[0];
+        let ambient = data.lighting.terrain_ambient[0];
+        let scorch_diffuse = data.lighting.terrain_diffuse[0];
         Self {
             lights,
             ambient: [ambient.r, ambient.g, ambient.b],

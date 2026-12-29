@@ -10,15 +10,15 @@ impl GameLogic {
         &mut self,
         source: &str,
     ) -> Result<(), String> {
-        if let Some(content) = self.object_content.receiving_module_content.as_mut() {
+        if let Some(content) = self.definitions.object_content.receiving_module_content.as_mut() {
             return content.admit_action_overrides(&[source.to_string()]);
         }
-        let mut definitions = self.object_content.command_action_definitions.clone().unwrap_or_default();
+        let mut definitions = self.definitions.object_content.command_action_definitions.clone().unwrap_or_default();
         definitions.apply_source(
             source,
             &game_engine::common::rts::science::ScienceNameFacts::default(),
         )?;
-        self.object_content.command_action_definitions = Some(definitions);
+        self.definitions.object_content.command_action_definitions = Some(definitions);
         Ok(())
     }
 
@@ -26,60 +26,60 @@ impl GameLogic {
         &self,
     ) -> Option<&game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions>
     {
-        self.object_content.receiving_module_content
+        self.definitions.object_content.receiving_module_content
             .as_ref()
             .map(|content| content.action_definitions())
-            .or(self.object_content.command_action_definitions.as_ref())
+            .or(self.definitions.object_content.command_action_definitions.as_ref())
     }
 
     pub fn set_buildable_status_override(&mut self, template: &str, status: i32) {
-        self.player_setup.command_overrides.set_buildability(template, status);
+        self.definitions.player_setup.command_overrides.set_buildability(template, status);
     }
     pub fn find_buildable_status_override(&self, template: &str) -> Option<i32> {
-        self.player_setup.command_overrides.buildability(template)
+        self.definitions.player_setup.command_overrides.buildability(template)
     }
     pub(crate) fn effective_buildable_status(&self, template: &str, initial: u32) -> u32 {
         self.find_buildable_status_override(template)
             .map_or(initial, |value| value.max(0) as u32)
     }
     pub(crate) fn human_control_bar_buildable_hidden(&self, template: &str) -> bool {
-        self.templates.get(template).is_some_and(|definition| {
+        self.definitions.templates.get(template).is_some_and(|definition| {
             !crate::game_logic::host_production_buildable_command_residual::buildable_status_allows_human(
-                self.effective_buildable_status(template, definition.buildable_status))
+                self.effective_buildable_status(template, definition.construction.buildable_status))
         })
     }
     pub fn set_control_bar_override(&mut self, set: &str, slot: i32, button: Option<&str>) {
-        self.player_setup.command_overrides.set_button(set, slot, button);
+        self.definitions.player_setup.command_overrides.set_button(set, slot, button);
     }
     pub fn find_control_bar_override(&self, set: &str, slot: i32) -> Option<Option<&str>> {
-        self.player_setup.command_overrides.button(set, slot)
+        self.definitions.player_setup.command_overrides.button(set, slot)
     }
     pub(crate) fn control_bar_overrides(&self) -> &ControlBarOverrides {
-        self.player_setup.command_overrides.buttons()
+        self.definitions.player_setup.command_overrides.buttons()
     }
     pub(crate) fn snapshot_buildable_status_overrides(&self) -> Vec<(String, i32)> {
-        self.player_setup.command_overrides.snapshot_buildability()
+        self.definitions.player_setup.command_overrides.snapshot_buildability()
     }
     pub(crate) fn restore_buildable_status_overrides(&mut self, entries: Vec<(String, i32)>) {
-        self.player_setup.command_overrides.restore_buildability(entries);
+        self.definitions.player_setup.command_overrides.restore_buildability(entries);
     }
     pub(crate) fn restore_control_bar_overrides(&mut self, overrides: ControlBarOverrides) {
-        self.player_setup.command_overrides.restore_buttons(overrides);
+        self.definitions.player_setup.command_overrides.restore_buttons(overrides);
     }
     /// Effective immutable Object definition from the receiving content owner.
     pub(crate) fn command_set_for_template(&self, name: &str) -> Option<String> {
-        if let Some(content) = &self.object_content.receiving_module_content {
+        if let Some(content) = &self.definitions.object_content.receiving_module_content {
             return content
                 .admitted_template(name)
                 .map(|plan| plan.command_set_name().to_string());
         }
-        self.templates
+        self.definitions.templates
             .get(name)
-            .map(|template| template.command_set_name.clone())
+            .map(|template| template.construction.command_set_name.clone())
     }
     pub(crate) fn script_set_buildable_override(&mut self, template: &str, status: i32) {
-        let exists = self.object_content.receiving_module_content.as_ref().map_or_else(
-            || self.templates.contains_key(template),
+        let exists = self.definitions.object_content.receiving_module_content.as_ref().map_or_else(
+            || self.definitions.templates.contains_key(template),
             |content| content.admitted_template(template).is_some(),
         );
         if exists {
@@ -94,16 +94,16 @@ impl GameLogic {
         &self,
     ) -> game_engine::common::ini::command_definitions::CommandDefinitions {
         use game_engine::common::ini::command_definitions::CommandDefinitions;
-        match self.object_content.receiving_module_content.as_ref() {
+        match self.definitions.object_content.receiving_module_content.as_ref() {
             Some(content) => CommandDefinitions::Admitted(content.action_definitions_shared()),
-            None => CommandDefinitions::from_common(self.world_services.common()),
+            None => CommandDefinitions::from_common(self.services.world_services.common()),
         }
     }
     /// This world's own resolved ControlBar catalog (its bridge slot).
     pub(crate) fn control_bar_bridge(
         &self,
     ) -> Option<std::sync::Arc<gamelogic::control_bar::ControlBarBridge>> {
-        gamelogic::control_bar::control_bar_bridge_for_world(&self.world_services)
+        gamelogic::control_bar::control_bar_bridge_for_world(&self.services.world_services)
     }
     /// Test fixture: parse CommandButton/CommandSet INI into this world's own
     /// catalog (C++ INI::load into the owning engine's TheControlBar), then
@@ -113,7 +113,7 @@ impl GameLogic {
         // C++ CommandButton parsing resolves Science names through this
         // engine's TheScienceStore; the shell hands INI the receiving facts.
         let sciences = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .map(|content| content.science_facts());
         self.with_own_services(|| {
@@ -125,8 +125,8 @@ impl GameLogic {
                 .expect("parse fixture command INI");
         });
         gamelogic::control_bar::refresh_control_bar_bridge_for_world(
-            &self.world_services,
-            Some(&self.map_definitions.upgrade_definitions),
+            &self.services.world_services,
+            Some(&self.definitions.map_definitions.upgrade_definitions),
         )
         .expect("rebuild this world's ControlBar bridge");
     }
@@ -140,15 +140,15 @@ impl GameLogic {
             &mut game_engine::common::ini::ini_command_set::CommandSetManager,
         ) -> R,
     ) -> R {
-        let common = self.world_services.common();
+        let common = self.services.world_services.common();
         let result = {
             let mut ui = common.ini.ui_defs.write();
             let ui = &mut *ui;
             edit(&mut ui.control_bar, &mut ui.command_set)
         };
         gamelogic::control_bar::refresh_control_bar_bridge_for_world(
-            &self.world_services,
-            Some(&self.map_definitions.upgrade_definitions),
+            &self.services.world_services,
+            Some(&self.definitions.map_definitions.upgrade_definitions),
         )
         .expect("rebuild this world's ControlBar bridge");
         result
@@ -159,7 +159,7 @@ impl GameLogic {
     ) -> Option<impl std::ops::Deref<Target = game_engine::common::ini::ini_command_button::ControlBar> + '_>
     {
         Some(parking_lot::RwLockReadGuard::map(
-            self.world_services.common().ini.ui_defs.read(),
+            self.services.world_services.common().ini.ui_defs.read(),
             |g| &g.control_bar,
         ))
     }
@@ -169,7 +169,7 @@ impl GameLogic {
     ) -> Option<impl std::ops::Deref<Target = game_engine::common::ini::ini_command_set::CommandSetManager> + '_>
     {
         Some(parking_lot::RwLockReadGuard::map(
-            self.world_services.common().ini.ui_defs.read(),
+            self.services.world_services.common().ini.ui_defs.read(),
             |g| &g.command_set,
         ))
     }
@@ -202,7 +202,7 @@ impl GameLogic {
             .orders.command_set_override
             .clone()
             .filter(|name| !name.is_empty())
-            .or_else(|| self.command_set_for_template(&producer.template_name))?;
+            .or_else(|| self.command_set_for_template(&producer.identity.template_name))?;
         if set.is_empty() {
             return None;
         }
@@ -272,14 +272,14 @@ impl GameLogic {
                 .orders.command_set_override
                 .clone()
                 .filter(|name| !name.is_empty())
-                .or_else(|| self.command_set_for_template(&producer.template_name))?;
+                .or_else(|| self.command_set_for_template(&producer.identity.template_name))?;
             let slots = self.effective_command_slots(&set_name)?;
             if !slots.iter().flatten().any(|name| name == button_name) {
                 return None;
             }
         }
-        let authored_target = self.templates.get(&button.object)?;
-        let requested_target = self.templates.get(requested_template_name)?;
+        let authored_target = self.definitions.templates.get(&button.object)?;
+        let requested_target = self.definitions.templates.get(requested_template_name)?;
         // BuildAssistant.cpp:1291-1295 compares ThingTemplate pointers, not
         // `isEquivalentTo`: reskins/build variants cannot inherit this
         // transient placement authorization.

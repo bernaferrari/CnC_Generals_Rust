@@ -16,7 +16,7 @@ impl GameLogic {
         target_pos: Vec3,
         radius: f32,
     ) -> bool {
-        let frame = self.frame as u32;
+        let frame = self.timing.frame as u32;
         let owner = self
             .objects
             .get(&host_id)
@@ -28,7 +28,7 @@ impl GameLogic {
         let ok =
             obj.create_delivery_radius_decal_with_player_view(target_pos, frame, radius, players);
         if ok {
-            self.behavior_modules.radius_decal_update_reg.record_create();
+            self.behavior.behavior_modules.radius_decal_update_reg.record_create();
             obj.status.attacking = true;
             true
         } else {
@@ -45,7 +45,7 @@ impl GameLogic {
         radius: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let owner = self
             .objects
             .get(&host_id)
@@ -58,7 +58,7 @@ impl GameLogic {
             target_pos, frame, radius, players, effects,
         );
         if ok {
-            self.behavior_modules.radius_decal_update_reg.record_create();
+            self.behavior.behavior_modules.radius_decal_update_reg.record_create();
             obj.status.attacking = true;
         }
         ok
@@ -81,7 +81,7 @@ impl GameLogic {
         let players = self.radius_decal_player_view(owner);
         if let Some(object) = self.objects.get_mut(&transport) {
             let name = decal.texture_name.as_str();
-            let state = object.appearance.radius_decal_update.get_or_insert_with(Default::default);
+            let state = object.display.appearance.radius_decal_update.get_or_insert_with(Default::default);
             state.create_radius_decal_with_player_view_and_effects(
                 HostRadiusDecalTemplate {
                     name: name.into(),
@@ -92,12 +92,12 @@ impl GameLogic {
                     only_visible_to_owner: decal.only_visible_to_owning_player,
                     color: decal.color,
                 },
-                data.delivery_decal_radius, target, self.frame,
+                data.delivery_decal_radius, target, self.timing.frame,
                 owner.map(|id| id as i32), players, effects,
             );
             state.set_kill_when_no_longer_attacking(false);
             if !state.delivery_decal.is_empty() {
-                self.behavior_modules.radius_decal_update_reg.record_create();
+                self.behavior.behavior_modules.radius_decal_update_reg.record_create();
                 object.status.attacking = true;
             }
         }
@@ -177,18 +177,18 @@ impl GameLogic {
             // spawn plan reads it. AirF hosts gate on the science tier; the
             // vanilla CC has a single ungated module.
             let template = {
-                let n = obj.template_name.to_ascii_lowercase();
+                let n = obj.identity.template_name.to_ascii_lowercase();
                 if n.contains("airf") || n.contains("airforce") {
                     airf_gunship_template_for_tier(tier)
                 } else {
                     SPECTRE_GUNSHIP_TEMPLATE
                 }
             };
-            let dep = obj.powers.spectre_gunship_deployment.as_mut()?;
+            let dep = obj.abilities.powers.spectre_gunship_deployment.as_mut()?;
             dep.gunship_template_name = template.to_string();
             let (minx, minz, maxx, maxz) = default_map_extents();
             // Prefer live terrain extents when present.
-            let (minx, minz, maxx, maxz) = if let Some(t) = self.terrain.as_ref() {
+            let (minx, minz, maxx, maxz) = if let Some(t) = self.battle.terrain.as_ref() {
                 // Best-effort residual: keep default if no extent API.
                 let _ = t;
                 (minx, minz, maxx, maxz)
@@ -196,7 +196,7 @@ impl GameLogic {
                 (minx, minz, maxx, maxz)
             };
             let plan = dep.plan_initiate(source_pos, target_pos, minx, minz, maxx, maxz);
-            self.warheads.spectre_gunship_deployment_reg.record_initiate();
+            self.weapons.warheads.spectre_gunship_deployment_reg.record_initiate();
             (source_pos, team, plan)
         };
         let _ = source_pos;
@@ -209,21 +209,21 @@ impl GameLogic {
             if let Some(dep) = self
                 .objects
                 .get_mut(&caster_id)
-                .and_then(|o| o.powers.spectre_gunship_deployment.as_mut())
+                .and_then(|o| o.abilities.powers.spectre_gunship_deployment.as_mut())
             {
                 dep.clear_gunship();
             }
-            self.warheads.spectre_gunship_deployment_reg.record_prior_clear();
+            self.weapons.warheads.spectre_gunship_deployment_reg.record_prior_clear();
         }
 
         // Ensure gunship template exists.
-        if !self.templates.contains_key(&plan.gunship_template) {
+        if !self.definitions.templates.contains_key(&plan.gunship_template) {
             let mut tpl = ThingTemplate::new(&plan.gunship_template);
             tpl.add_kind_of(KindOf::Aircraft)
                 .add_kind_of(KindOf::Vehicle)
                 .add_kind_of(KindOf::Selectable)
                 .set_health(500.0);
-            self.templates.insert(plan.gunship_template.clone(), tpl);
+            self.definitions.templates.insert(plan.gunship_template.clone(), tpl);
         }
 
         let caster_owner = self.objects.get(&caster_id).and_then(|o| o.owner_player_id);
@@ -235,7 +235,7 @@ impl GameLogic {
             presentation_effects,
         )?;
         if let Some(g) = self.objects.get_mut(&gunship_id) {
-            g.producer_id = Some(caster_id);
+            g.work.producer_id = Some(caster_id);
             if let Some(owner) = caster_owner {
                 g.owner_player_id = Some(owner);
             }
@@ -245,7 +245,7 @@ impl GameLogic {
             let mut p = g.get_position();
             p.y = plan.spawn_pos.y;
             let _ = g;
-            if !self.set_owned_object_position_with_effects(gunship_id, p, self.frame, presentation_effects) {
+            if !self.set_owned_object_position_with_effects(gunship_id, p, self.timing.frame, presentation_effects) {
                 return None;
             }
             let g = self.objects.get_mut(&gunship_id)?;
@@ -265,7 +265,7 @@ impl GameLogic {
             g.install_spectre_gunship_update_if_needed();
             let mut flight =
                 crate::game_logic::host_spectre_gunship_update::HostSpectreGunshipUpdateData::default();
-            if let Some(existing) = g.powers.spectre_gunship_update.as_ref() {
+            if let Some(existing) = g.abilities.powers.spectre_gunship_update.as_ref() {
                 flight.orbit_radius = existing.orbit_radius;
                 flight.orbit_frames = existing.orbit_frames;
                 flight.orbit_insertion_slope = existing.orbit_insertion_slope;
@@ -275,7 +275,7 @@ impl GameLogic {
             }
             flight.initiate_with_player_view_and_effects(
                 target_pos,
-                self.frame,
+                self.timing.frame,
                 gunship_owner.map(|id| id as i32),
                 gunship_players,
                 presentation_effects,
@@ -294,18 +294,18 @@ impl GameLogic {
                 g,
                 crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Panic,
                 false,
-                self.combat_rules.locomotor_definitions.receiving(),
+                self.rules.combat_rules.locomotor_definitions.receiving(),
             );
-            g.powers.spectre_gunship_update = Some(Box::new(flight));
+            g.abilities.powers.spectre_gunship_update = Some(Box::new(flight));
         }
         if let Some(dep) = self
             .objects
             .get_mut(&caster_id)
-            .and_then(|o| o.powers.spectre_gunship_deployment.as_mut())
+            .and_then(|o| o.abilities.powers.spectre_gunship_deployment.as_mut())
         {
             dep.bind_gunship(gunship_id);
         }
-        self.warheads.spectre_gunship_deployment_reg.record_spawn();
+        self.weapons.warheads.spectre_gunship_deployment_reg.record_spawn();
         // C++ SpectreGunshipDeploymentUpdate::initiateIntent
         // TheGameLogic->selectObject(newGunship, TRUE, playerMask, TRUE).
         if let Some(pid) = self
@@ -318,11 +318,11 @@ impl GameLogic {
         // C++ friend_enableAfterburners(TRUE) starts Afterburner per-unit sound.
         if let Some(g) = self.objects.get(&gunship_id) {
             let pos = g.get_position();
-            let template_name = g.template_name.clone();
+            let template_name = g.identity.template_name.clone();
             self.queue_afterburner_per_unit_sound(gunship_id, &template_name, pos, true);
         }
         if let Some(g) = self.objects.get_mut(&gunship_id) {
-            g.jet_ai.afterburner_sound_playing = true;
+            g.aircraft.jet_ai.afterburner_sound_playing = true;
         }
         Some(gunship_id)
     }
@@ -333,12 +333,12 @@ impl GameLogic {
     ) {
         use crate::game_logic::host_spectre_gunship_update::apply_spectre_door_and_afterburner;
         use crate::game_logic::host_upgrade_module::HostLocomotorSetKind;
-        let frame = self.frame as u32;
+        let frame = self.timing.frame as u32;
         let draw_icon_ui = self.get_draw_icon_ui();
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.is_alive() && o.powers.spectre_gunship_update.is_some())
+            .filter(|(_, o)| o.is_alive() && o.abilities.powers.spectre_gunship_update.is_some())
             .map(|(id, _)| *id)
             .collect();
         let mut destroy = Vec::new();
@@ -356,7 +356,7 @@ impl GameLogic {
             if o.status.destroyed || !o.is_alive() {
                 continue;
             }
-            if o.powers.spectre_gunship_update.as_ref().is_none_or(|data| {
+            if o.abilities.powers.spectre_gunship_update.as_ref().is_none_or(|data| {
                 data.status
                     == crate::game_logic::host_spectre_gunship_update::HostGunshipStatus::Idle
             }) {
@@ -364,7 +364,7 @@ impl GameLogic {
             }
             let pos = o.get_position();
             let facing = o.get_orientation();
-            let Some(data) = o.powers.spectre_gunship_update.as_mut() else {
+            let Some(data) = o.abilities.powers.spectre_gunship_update.as_mut() else {
                 continue;
             };
             let was_ab = data.afterburners_on;
@@ -378,7 +378,7 @@ impl GameLogic {
                 presentation_effects,
             );
             let _ = o;
-            if !self.set_owned_object_position_with_effects(id, tick.pos, self.frame, presentation_effects) {
+            if !self.set_owned_object_position_with_effects(id, tick.pos, self.timing.frame, presentation_effects) {
                 continue;
             }
             let Some(o) = self.objects.get_mut(&id) else { continue };
@@ -398,14 +398,14 @@ impl GameLogic {
                     HostLocomotorSetKind::Normal
                 },
                 false,
-                self.combat_rules.locomotor_definitions.receiving(),
+                self.rules.combat_rules.locomotor_definitions.receiving(),
             );
             // C++ sets these once after chooseLocomotorSet(PANIC). The host
             // re-chooses every tick, which clears ultra-accurate, including orbit.
             o.set_allow_invalid_position(true);
             o.set_ultra_accurate(true);
             if was_ab != tick.afterburners_on {
-                audio.push((id, o.template_name.clone(), tick.pos, tick.afterburners_on));
+                audio.push((id, o.identity.template_name.clone(), tick.pos, tick.afterburners_on));
             }
             if tick.destroy {
                 destroy.push(id);
@@ -413,14 +413,14 @@ impl GameLogic {
         }
         for (id, template_name, pos, on) in audio {
             if let Some(o) = self.objects.get_mut(&id) {
-                o.jet_ai.afterburner_sound_playing = on;
+                o.aircraft.jet_ai.afterburner_sound_playing = on;
             }
             self.queue_afterburner_per_unit_sound(id, &template_name, pos, on);
         }
         for id in destroy {
             let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
             if let Some(o) = self.objects.get_mut(&id) {
-                o.powers.spectre_gunship_update = None;
+                o.abilities.powers.spectre_gunship_update = None;
             }
         }
     }

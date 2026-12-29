@@ -8,7 +8,7 @@ impl GameLogic {
         boundary: i32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Result<(), String> {
-        let terrain_owner = self.world_services.terrain().clone();
+        let terrain_owner = self.services.world_services.terrain().clone();
         let target_extent = {
             let terrain = terrain_owner
                 .read()
@@ -29,7 +29,7 @@ impl GameLogic {
                 return Err("boundary has invalid radar extent".into());
             }
             let cell_size = self
-                .session_view
+                .view.session_view
                 .camera
                 .movement_policy
                 .current()
@@ -45,7 +45,7 @@ impl GameLogic {
         } else {
             None
         };
-        let shroud_owner = self.world_services.shroud().clone();
+        let shroud_owner = self.services.world_services.shroud().clone();
         let prepared = if let Some(grid) = prepared_grid {
             let store = shroud_owner
                 .lock()
@@ -56,7 +56,7 @@ impl GameLogic {
             None
         };
         let observer = self
-            .players
+            .roster.players
             .values()
             .find(|player| player.script_identity() == Some("ReplayObserver"))
             .map(|player| player.id);
@@ -82,10 +82,10 @@ impl GameLogic {
             // the boundary, so every consumer of world bounds (camera clamping,
             // off-map checks, flight edges) follows the new active rectangle.
             if let Some(extent) = target_extent {
-                self.bounds.world_min = Vec3::new(extent.lo.x, extent.lo.z, extent.lo.y);
-                self.bounds.world_max = Vec3::new(extent.hi.x, extent.hi.z, extent.hi.y);
-                self.bounds.world_width = (extent.hi.x - extent.lo.x).max(1.0);
-                self.bounds.world_height = (extent.hi.y - extent.lo.y).max(1.0);
+                self.battle.bounds.world_min = Vec3::new(extent.lo.x, extent.lo.z, extent.lo.y);
+                self.battle.bounds.world_max = Vec3::new(extent.hi.x, extent.hi.z, extent.hi.y);
+                self.battle.bounds.world_width = (extent.hi.x - extent.lo.x).max(1.0);
+                self.battle.bounds.world_height = (extent.hi.y - extent.lo.y).max(1.0);
             }
             self.partition_manager.release_ghost_partition_links();
             let ids = self.objects.ordered_ids().to_vec();
@@ -147,7 +147,7 @@ impl GameLogic {
             notification_result?;
             fog_result?;
             ghost_result?;
-            self.session_view.camera.constraints.invalidate();
+            self.view.session_view.camera.constraints.invalidate();
         }
         if let Some(observer) = observer {
             shroud_owner
@@ -159,7 +159,7 @@ impl GameLogic {
             let mut shroud = shroud_owner
                 .lock()
                 .map_err(|_| "receiving shroud owner is poisoned")?;
-            shroud.refresh_radar_shroud_for_player_into(player, self.frame, &mut self.radar);
+            shroud.refresh_radar_shroud_for_player_into(player, self.timing.frame, &mut self.view.radar);
         }
         Ok(())
     }
@@ -170,14 +170,14 @@ impl GameLogic {
             return Err("boundary pathfinder object disappeared".into());
         };
         let terrain = self
-            .world_services
+            .services.world_services
             .terrain()
             .read()
             .map_err(|_| "receiving terrain owner is poisoned")?;
         let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             terrain.geometry(),
-            self.map_load.map_loaded,
-            self.terrain.as_ref(),
+            self.scenario.map_load.map_loaded,
+            self.battle.terrain.as_ref(),
             &self.pathfinding_system.grid,
         );
         self.pathfinding_system
@@ -191,11 +191,11 @@ impl GameLogic {
         snapshot: &generals_sim::shroud::ShroudSnapshot,
         boundary: i32,
     ) -> Result<(), String> {
-        let terrain = self.world_services.terrain();
+        let terrain = self.services.world_services.terrain();
         let terrain = terrain
             .read()
             .map_err(|_| "receiving terrain owner is poisoned")?;
-        let shroud = self.world_services.shroud();
+        let shroud = self.services.world_services.shroud();
         let shroud = shroud
             .lock()
             .map_err(|_| "receiving shroud owner is poisoned")?;
@@ -206,7 +206,7 @@ impl GameLogic {
             .extent_for_saved_boundary(boundary)
             .ok_or("saved terrain boundary does not exist")?;
         let cell_size = shroud.grid_dimensions().map(|(_, _, size)| size).unwrap_or(
-            self.session_view
+            self.view.session_view
                 .camera
                 .movement_policy
                 .current()
@@ -223,7 +223,7 @@ impl GameLogic {
 
     /// Prepare the saved boundary's grid after preflight and before shroud xfer.
     pub(crate) fn prepare_saved_partition_boundary(&mut self, boundary: i32) -> Result<(), String> {
-        let terrain = self.world_services.terrain().clone();
+        let terrain = self.services.world_services.terrain().clone();
         let extent = {
             let mut terrain = terrain
                 .write()
@@ -239,20 +239,20 @@ impl GameLogic {
         };
         // TerrainLogic::xfer re-selects the saved boundary through
         // setActiveBoundary, so world bounds follow the restored rectangle.
-        self.bounds.world_min = Vec3::new(extent.lo.x, extent.lo.z, extent.lo.y);
-        self.bounds.world_max = Vec3::new(extent.hi.x, extent.hi.z, extent.hi.y);
-        self.bounds.world_width = (extent.hi.x - extent.lo.x).max(1.0);
-        self.bounds.world_height = (extent.hi.y - extent.lo.y).max(1.0);
+        self.battle.bounds.world_min = Vec3::new(extent.lo.x, extent.lo.z, extent.lo.y);
+        self.battle.bounds.world_max = Vec3::new(extent.hi.x, extent.hi.z, extent.hi.y);
+        self.battle.bounds.world_width = (extent.hi.x - extent.lo.x).max(1.0);
+        self.battle.bounds.world_height = (extent.hi.y - extent.lo.y).max(1.0);
         self.initialize_receiving_partition_grid()
     }
     /// The active terrain boundary is distinct from the full map or path grid.
     fn receiving_partition_extent(&self) -> (Vec3, Vec3) {
         let extent = {
-            let terrain = self.world_services.terrain();
+            let terrain = self.services.world_services.terrain();
             let terrain = crate::read_or_recover(terrain);
             terrain.has_height_map().then(|| terrain.get_extent())
         };
-        extent.map_or((self.bounds.world_min, self.bounds.world_max), |extent| {
+        extent.map_or((self.battle.bounds.world_min, self.battle.bounds.world_max), |extent| {
             (
                 Vec3::new(extent.lo.x, extent.lo.z, extent.lo.y),
                 Vec3::new(extent.hi.x, extent.hi.z, extent.hi.y),
@@ -266,7 +266,7 @@ impl GameLogic {
     }
 
     pub(crate) fn rebuild_receiving_partition_terrain(&mut self) {
-        let terrain = crate::read_or_recover(self.world_services.terrain());
+        let terrain = crate::read_or_recover(self.services.world_services.terrain());
         self.partition_manager.rebuild_terrain_high(terrain.height_map());
     }
 
@@ -281,7 +281,7 @@ impl GameLogic {
     /// overrides. PM alone clamps it; the camera retains the raw source rule.
     pub(crate) fn initialize_receiving_partition_grid(&mut self) -> Result<(), String> {
         let cell_size = self
-            .session_view
+            .view.session_view
             .camera
             .movement_policy
             .current()
@@ -306,7 +306,7 @@ impl GameLogic {
                 GameMode::Skirmish | GameMode::SinglePlayer | GameMode::Replay
             )
         {
-        let terrain = crate::read_or_recover(self.world_services.terrain());
+        let terrain = crate::read_or_recover(self.services.world_services.terrain());
         let map = terrain.height_map();
             if map.has_height_map() {
                 shroud.sample_sight_terrain(|x, z| {
@@ -324,7 +324,7 @@ impl GameLogic {
         self.objects
             .retire_owned_scalar_stamps(&mut self.partition_manager);
         let mut shroud = self
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .map_err(|_| "receiving shroud owner is poisoned".to_string())?;
@@ -333,13 +333,13 @@ impl GameLogic {
         self.partition_manager.configure_grid_from_shroud(&shroud);
         drop(shroud);
         {
-            let terrain = crate::read_or_recover(self.world_services.terrain());
+            let terrain = crate::read_or_recover(self.services.world_services.terrain());
             self.partition_manager.rebuild_terrain_high(terrain.height_map());
         }
         // These receipts describe counters in the retired grid, not object
         // state. Reusing them would suppress the first look on the new grid
         // for stationary objects with unchanged owner, position and range.
-        self.vision.sightings.clear();
+        self.battle.vision.sightings.clear();
         if refresh_objects {
             self.refresh_receiving_object_map_status();
         } else {
@@ -349,7 +349,7 @@ impl GameLogic {
     }
 
     pub(crate) fn snapshot_object_sightings(&self) -> generals_sim::shroud::ObjectSightingsSnapshot {
-        self.vision.sightings.snapshot()
+        self.battle.vision.sightings.snapshot()
     }
 
     pub(crate) fn restore_receiving_partition_grid(
@@ -361,7 +361,7 @@ impl GameLogic {
         self.objects
             .retire_owned_scalar_stamps(&mut self.partition_manager);
         let mut shroud = self
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .map_err(|_| "receiving shroud owner is poisoned".to_string())?;
@@ -369,7 +369,7 @@ impl GameLogic {
         self.ensure_sight_terrain(&mut shroud);
         // The saved grid already includes these writes. Install their receipts
         // without applying them again, so later movement can undo them exactly.
-        self.vision.sightings = object_sightings.restore();
+        self.battle.vision.sightings = object_sightings.restore();
         self.partition_manager.configure_grid_from_shroud(&shroud);
         // C++ PartitionManager::xfer version 2 restores the SightingInfo
         // queue with the cells (PartitionManager.cpp:4629-4645): the
@@ -389,11 +389,11 @@ impl GameLogic {
                     }
                 })
                 .collect();
-        self.world_services
+        self.services.world_services
             .restore_partition_pending_undo_reveals(&mirror_entries)?;
         drop(shroud);
         {
-            let terrain = crate::read_or_recover(self.world_services.terrain());
+            let terrain = crate::read_or_recover(self.services.world_services.terrain());
             self.partition_manager.rebuild_terrain_high(terrain.height_map());
         }
         self.sync_receiving_map_extent();

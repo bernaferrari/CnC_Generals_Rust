@@ -39,8 +39,8 @@ pub(super) fn world_with(
     actions: &str,
 ) -> (GameLogic, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
-    world.bounds.world_min = Vec3::ZERO;
-    world.bounds.world_max = Vec3::splat(1000.0);
+    world.battle.bounds.world_min = Vec3::ZERO;
+    world.battle.bounds.world_max = Vec3::splat(1000.0);
     world
         .admit_locomotor_definitions(
             crate::game_logic::locomotor_bootstrap::default_host_locomotor_store(),
@@ -70,22 +70,22 @@ pub(super) fn world_with(
     world
         .host_object_mut(unit)
         .expect("named unit object must exist in world")
-        .name = "NamedUnit".into();
+        .identity.name = "NamedUnit".into();
     world
         .host_object_mut(target)
         .expect("named target object must exist in world")
-        .name = "NamedTarget".into();
+        .identity.name = "NamedTarget".into();
     let object = world
         .host_object_mut(unit)
         .expect("named unit object must exist for setup");
     object.set_formation(19, glam::Vec2::new(4.0, 6.0));
-    object.firing.max_shots_to_fire = 3;
+    object.armament.firing.max_shots_to_fire = 3;
     assert!(world.apply_unit_locomotor_set(unit, "panic"));
     assert_eq!(
         world
             .host_object(unit)
             .expect("named unit object must exist to check locomotor name")
-            .locomotor.cur_locomotor_name
+            .motion.locomotor.cur_locomotor_name
             .as_deref(),
         Some("RedguardLocomotor")
     );
@@ -93,7 +93,7 @@ pub(super) fn world_with(
         world
             .host_object(unit)
             .expect("named unit object must exist to check locomotor set")
-            .locomotor.cur_locomotor_set
+            .motion.locomotor.cur_locomotor_set
             .as_deref(),
         Some("SET_PANIC")
     );
@@ -150,11 +150,11 @@ pub(super) fn execute(world: &mut GameLogic, actions: &[(ScriptActionType, &str,
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .expect("install script list for player 0");
-    let services = world.world_services.clone();
+    let services = world.services.world_services.clone();
     gamelogic::system::engine_stores::with_world_services(&services, || {
         engine
             .update_with_driver(
-                generals_sim::scripting::context::ScriptContext::at_frame(world.frame),
+                generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
                 &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
             )
             .expect("execute named command script list");

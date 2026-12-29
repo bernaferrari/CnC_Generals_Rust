@@ -14,18 +14,18 @@ fn rebound(rules: MotionRules, material: Material) -> f32 {
 
 fn chunk_rebound(rules: MotionRules, material: Material, model: Option<&str>) -> f32 {
     let mut world = GameLogic::new();
-    world.motion_rules = rules;
-    world.world_services.terrain().write().unwrap().height_map_mut()
+    world.rules.motion_rules = rules;
+    world.services.world_services.terrain().write().unwrap().height_map_mut()
         .admit(81, 81, 0, vec![0; 81 * 81]).unwrap();
-    world.environment.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
+    world.battle.environment.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
     let mut body = Object::new(ThingTemplate::new("Crate"), BODY, Team::Neutral);
     body.set_position(Vec3::new(200., 1., 200.));
     body.set_velocity_per_tick(Vec3::new(0., -4., 0.));
-    body.shock.stun_frames = 20;
-    body.shock.allow_bounce = true;
-    body.shock.grounded_once = false;
-    body.collision.immune_to_falling_damage = true;
-    body.appearance.debris_draw = model.map(|model_name| crate::game_logic::object::visual::DebrisDrawState {
+    body.motion.shock.stun_frames = 20;
+    body.motion.shock.allow_bounce = true;
+    body.motion.shock.grounded_once = false;
+    body.motion.collision.immune_to_falling_damage = true;
+    body.display.appearance.debris_draw = model.map(|model_name| crate::game_logic::object::visual::DebrisDrawState {
         model_name: model_name.into(),
         anim_initial: String::new(),
         anim_flying: String::new(),
@@ -37,9 +37,9 @@ fn chunk_rebound(rules: MotionRules, material: Material, model: Option<&str>) ->
     world.add_object(body);
     world.tick_shock_stun_all();
     let body = &world.objects[&BODY];
-    assert_eq!(body.collision.ground_rebound_bias, 0., "no stamped response outlives its contact");
+    assert_eq!(body.motion.collision.ground_rebound_bias, 0., "no stamped response outlives its contact");
     assert_eq!(body.movement.velocity.y, 0., "the floor absorbs the incoming speed");
-    body.physics.pending_velocity_change.y
+    body.motion.physics.pending_velocity_change.y
 }
 
 #[test]
@@ -72,14 +72,14 @@ fn enhanced_metal_debris_clangs_higher_than_masonry_and_classic_ignores_the_chun
 
 fn sliding_chunk(rules: MotionRules, material: Material, model: &str, velocity: Vec3) -> GameLogic {
     let mut world = GameLogic::new();
-    world.motion_rules = rules;
-    world.world_services.terrain().write().unwrap().height_map_mut()
+    world.rules.motion_rules = rules;
+    world.services.world_services.terrain().write().unwrap().height_map_mut()
         .admit(81, 81, 0, vec![0; 81 * 81]).unwrap();
-    world.environment.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
+    world.battle.environment.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
     let mut body = Object::new(ThingTemplate::new("GenericDebris"), BODY, Team::Neutral);
     body.set_position(Vec3::new(200., 0., 200.));
     body.set_physical_velocity(velocity);
-    body.appearance.debris_draw = Some(crate::game_logic::object::visual::DebrisDrawState {
+    body.display.appearance.debris_draw = Some(crate::game_logic::object::visual::DebrisDrawState {
         model_name: model.into(),
         anim_initial: String::new(),
         anim_flying: String::new(),
@@ -97,8 +97,8 @@ fn sticking_to_ground_removes_only_normal_motion_and_allows_later_release() {
     let mut world = GameLogic::new();
     let launch = Vec3::new(12., 30., -9.);
     let mut body = Object::new(ThingTemplate::new("GroundedProbe"), BODY, Team::USA);
-    body.physics_motion.stick_to_ground = true;
-    body.physics_motion.allow_to_fall = false;
+    body.motion.physics_motion.stick_to_ground = true;
+    body.motion.physics_motion.allow_to_fall = false;
     body.set_position(Vec3::new(200., 5., 200.));
     body.set_physical_velocity(launch);
     world.add_object(body);
@@ -116,7 +116,7 @@ fn sticking_to_ground_removes_only_normal_motion_and_allows_later_release() {
     assert_eq!(slide.y, 0.);
     assert!(slide.x > 0. && slide.z < 0.);
 
-    body.physics_motion.allow_to_fall = true;
+    body.motion.physics_motion.allow_to_fall = true;
     body.set_physical_velocity(launch);
     world.tick_physics_collisions_all();
     assert!(world.objects[&BODY].get_position().y > 0.);
@@ -128,7 +128,7 @@ fn high_drag_cannot_reverse_or_accelerate_a_sliding_chunk() {
     let start = Vec3::new(12., 0., -9.);
     let mut world = sliding_chunk(MotionRules::Enhanced, Material::Mud, "ABBarracks_D1", start);
     let body = world.objects.get_mut(&BODY).unwrap();
-    body.physics.physics_mass = 5.;
+    body.motion.physics.physics_mass = 5.;
     body.set_extra_friction(1.);
     let mut previous = start;
     for _ in 0..3 {
@@ -167,18 +167,18 @@ fn enhanced_chunks_plough_into_sand_and_skate_on_snow_and_classic_keeps_authored
 /// Whether a chunk landing on this ground queues its authored bounce sound.
 fn clangs(rules: MotionRules, material: Material) -> bool {
     let mut world = GameLogic::new();
-    world.motion_rules = rules;
-    world.world_services.terrain().write().unwrap().height_map_mut()
+    world.rules.motion_rules = rules;
+    world.services.world_services.terrain().write().unwrap().height_map_mut()
         .admit(81, 81, 0, vec![0; 81 * 81]).unwrap();
-    world.environment.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
+    world.battle.environment.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
     let mut body = Object::new(ThingTemplate::new("Crate"), BODY, Team::Neutral);
     body.set_position(Vec3::new(200., 1., 200.));
     body.set_velocity_per_tick(Vec3::new(0., -4., 0.));
-    body.shock.stun_frames = 20;
-    body.shock.allow_bounce = true;
-    body.shock.grounded_once = false;
-    body.collision.immune_to_falling_damage = true;
-    body.collision.landing_bounce.sound_name = "DebrisBounce".into();
+    body.motion.shock.stun_frames = 20;
+    body.motion.shock.allow_bounce = true;
+    body.motion.shock.grounded_once = false;
+    body.motion.collision.immune_to_falling_damage = true;
+    body.motion.collision.landing_bounce.sound_name = "DebrisBounce".into();
     world.add_object(body);
     world.queued_audio_events.clear();
     world.tick_shock_stun_all();

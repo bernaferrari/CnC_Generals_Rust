@@ -8,16 +8,16 @@ impl TerrainVisualImpl {
         &mut self,
         presentation: game_engine::common::ini::ini_road::TerrainRoadPresentation,
     ) {
-        if self.road_presentation != presentation {
-            self.road_presentation = presentation;
-            self.bridge_decks = bridge_model::BridgeDecks::default();
-            self.overlay_gpu_meshes_dirty = true;
+        if self.roads.road_presentation != presentation {
+            self.roads.road_presentation = presentation;
+            self.bridges.bridge_decks = bridge_model::BridgeDecks::default();
+            self.overlays.overlay_gpu_meshes_dirty = true;
         }
     }
 
     /// Export minimap-ready road samples for static map overlays.
     pub fn minimap_road_samples(&self, samples_per_segment: u32) -> Vec<RoadMinimapSample> {
-        self.road_system
+        self.roads.road_system
             .snapshot_minimap_samples(samples_per_segment)
     }
 
@@ -767,12 +767,12 @@ impl TerrainVisualImpl {
     }
 
     fn refresh_road_impact_surfaces(&mut self) {
-        let surfaces = self.height_map.as_ref().map_or_else(RoadImpactSurfaces::default, |map| {
-            RoadImpactSurfaces::rasterize(map, &self.impact_road_segments)
+        let surfaces = self.sources.height_map.as_ref().map_or_else(RoadImpactSurfaces::default, |map| {
+            RoadImpactSurfaces::rasterize(map, &self.roads.impact_road_segments)
         });
-        self.road_impact_surfaces = surfaces;
-        self.scorches.scorches_in_buffer = 0;
-        self.scorch_meshes.clear();
+        self.roads.road_impact_surfaces = surfaces;
+        self.scorch.scorches.scorches_in_buffer = 0;
+        self.scorch.meshes.clear();
     }
 
     /// Replace runtime road mesh sources with map roads and bridges parsed from map objects.
@@ -781,16 +781,16 @@ impl TerrainVisualImpl {
         road_segments: &[RuntimeRoadVisualSegment],
         bridge_segments: &[([f32; 3], [f32; 3], f32, String)],
     ) -> TerrainResult<()> {
-        self.impact_road_segments = road_segments.to_vec();
+        self.roads.impact_road_segments = road_segments.to_vec();
         self.refresh_road_impact_surfaces();
         // Grass leaves room for the roads.
         self.chunk_meshes.clear();
-        self.road_system.clear();
-        self.road_meshes.clear();
-        self.bridge_meshes.clear();
-        self.bridge_decks.clear_spans();
-        self.scorch_meshes.clear();
-        self.overlay_gpu_meshes_dirty = true;
+        self.roads.road_system.clear();
+        self.roads.road_meshes.clear();
+        self.bridges.bridge_meshes.clear();
+        self.bridges.bridge_decks.clear_spans();
+        self.scorch.meshes.clear();
+        self.overlays.overlay_gpu_meshes_dirty = true;
 
         let mut ordered_road_segments = Self::order_runtime_road_segments(road_segments);
         let endpoint_topology = Self::compute_runtime_road_topology(&ordered_road_segments);
@@ -819,7 +819,7 @@ impl TerrainVisualImpl {
             } else {
                 8.0
             };
-            let road_id = self.road_system.create_road(
+            let road_id = self.roads.road_system.create_road(
                 format!("TerrainRoad_{index}"),
                 RoadType::AsphaltRoad {
                     condition: RoadCondition::Good,
@@ -827,9 +827,9 @@ impl TerrainVisualImpl {
                 },
             );
             let segment_id =
-                self.road_system
+                self.roads.road_system
                     .create_segment(road_id, start, end, Some(resolved_width))?;
-            if let Some(road) = self.road_system.get_road_mut(road_id) {
+            if let Some(road) = self.roads.road_system.get_road_mut(road_id) {
                 if !road_segment.template_name.is_empty() {
                     road.name = road_segment.template_name.clone();
                 }
@@ -839,7 +839,7 @@ impl TerrainVisualImpl {
                     20,
                 );
             }
-            if let Some(segment) = self.road_system.get_segment_mut(segment_id) {
+            if let Some(segment) = self.roads.road_system.get_segment_mut(segment_id) {
                 let topology = endpoint_topology.get(index).copied().unwrap_or_default();
                 segment.properties.w3d_miters = miters.get(index).copied().unwrap_or([None; 2]);
                 segment.properties.texture_override = Some(format!(
@@ -883,7 +883,7 @@ impl TerrainVisualImpl {
             } else {
                 8.0
             };
-            let road_id = self.road_system.create_road(
+            let road_id = self.roads.road_system.create_road(
                 format!("SyntheticRoad_{index}"),
                 RoadType::AsphaltRoad {
                     condition: RoadCondition::Good,
@@ -891,9 +891,9 @@ impl TerrainVisualImpl {
                 },
             );
             let segment_id =
-                self.road_system
+                self.roads.road_system
                     .create_segment(road_id, start, end, Some(resolved_width))?;
-            if let Some(road) = self.road_system.get_road_mut(road_id) {
+            if let Some(road) = self.roads.road_system.get_road_mut(road_id) {
                 if !road_segment.template_name.is_empty() {
                     road.name = road_segment.template_name.clone();
                 }
@@ -903,7 +903,7 @@ impl TerrainVisualImpl {
                     20,
                 );
             }
-            if let Some(segment) = self.road_system.get_segment_mut(segment_id) {
+            if let Some(segment) = self.roads.road_system.get_segment_mut(segment_id) {
                 let synthetic_kind = match road_segment.template_name.as_str() {
                     "__SYNTH_FOUR_WAY__" => RoadSyntheticIntersectionKind::FourWay,
                     "__SYNTH_H__" => RoadSyntheticIntersectionKind::ThreeWayH,
@@ -933,7 +933,7 @@ impl TerrainVisualImpl {
             } else {
                 8.0
             };
-            let road_id = self.road_system.create_road(
+            let road_id = self.roads.road_system.create_road(
                 format!("AlphaJoinRoad_{index}"),
                 RoadType::AsphaltRoad {
                     condition: RoadCondition::Good,
@@ -941,9 +941,9 @@ impl TerrainVisualImpl {
                 },
             );
             let segment_id =
-                self.road_system
+                self.roads.road_system
                     .create_segment(road_id, start, end, Some(resolved_width))?;
-            if let Some(road) = self.road_system.get_road_mut(road_id) {
+            if let Some(road) = self.roads.road_system.get_road_mut(road_id) {
                 road.name = "__SYNTH_ALPHA_JOIN__".to_string();
                 road.priority = Self::runtime_road_priority_for_type(
                     &road_stackings,
@@ -951,7 +951,7 @@ impl TerrainVisualImpl {
                     20,
                 );
             }
-            if let Some(segment) = self.road_system.get_segment_mut(segment_id) {
+            if let Some(segment) = self.roads.road_system.get_segment_mut(segment_id) {
                 segment.properties.texture_override = Some(format!(
                     "RoadTypeId={} WidthInTexture={:.3} Kind=ALPHA_JOIN",
                     road_segment.road_type_id,
@@ -972,7 +972,7 @@ impl TerrainVisualImpl {
             // when TheTerrainRoads->findBridge misses or the W3D model is empty.
             // Do not invent RoadType::StoneBridge granite ribbons.
             let Some(authored) =
-                resolve_runtime_bridge_authoring(template_name, &self.road_presentation)
+                resolve_runtime_bridge_authoring(template_name, &self.roads.road_presentation)
             else {
                 continue;
             };
@@ -982,7 +982,7 @@ impl TerrainVisualImpl {
             } else {
                 6.0
             };
-            let road_id = self.road_system.create_road(
+            let road_id = self.roads.road_system.create_road(
                 authored.template_name.clone(),
                 // Overlay marker only. Identity is BridgeModelName + scale + towers.
                 RoadType::WoodenBridge {
@@ -991,12 +991,12 @@ impl TerrainVisualImpl {
                 },
             );
             let segment_id =
-                self.road_system
+                self.roads.road_system
                     .create_segment(road_id, start, end, Some(resolved_width))?;
-            if let Some(road) = self.road_system.get_road_mut(road_id) {
+            if let Some(road) = self.roads.road_system.get_road_mut(road_id) {
                 road.priority = 40;
             }
-            if let Some(segment) = self.road_system.get_segment_mut(segment_id) {
+            if let Some(segment) = self.roads.road_system.get_segment_mut(segment_id) {
                 segment.properties.texture_override = Some(format!(
                     "Kind=AUTHORED_BRIDGE CURVE BridgeModelName={} BridgeScale={:.6} TowerObjectNameFromLeft={} TowerObjectNameFromRight={} TowerObjectNameToLeft={} TowerObjectNameToRight={}",
                     authored.model_name,
@@ -1006,7 +1006,7 @@ impl TerrainVisualImpl {
                     authored.towers[2],
                     authored.towers[3],
                 ));
-                self.bridge_decks.admit(index, authored, segment, &self.road_presentation);
+                self.bridges.bridge_decks.admit(index, authored, segment, &self.roads.road_presentation);
             }
         }
 

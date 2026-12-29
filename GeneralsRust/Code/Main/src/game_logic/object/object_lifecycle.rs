@@ -11,18 +11,18 @@ impl Object {
     ) -> Result<ObjectLifecycleSnapshot, ObjectLifecycleError> {
         use generals_sim::pathfinding::{LAYER_LAST, PathfindLayerEnum};
 
-        if self.pathfind_layer > LAYER_LAST {
+        if self.motion.pathfind_layer > LAYER_LAST {
             return Err(ObjectLifecycleError::InvalidOwnerComponent {
                 component: "Object current layer",
             });
         }
-        let repair_dock = self.thing().template.repair_dock_frames_for_full_heal;
+        let repair_dock = self.thing().template.docking.repair_dock_frames_for_full_heal;
         if repair_dock.is_some_and(|frames| !frames.is_finite()) {
             return Err(ObjectLifecycleError::InvalidOwnerComponent {
                 component: "RepairDock authored duration",
             });
         }
-        if self.native_lifecycle.as_ref().is_some_and(|runtime| !runtime.validate()) {
+        if self.life.native_lifecycle.as_ref().is_some_and(|runtime| !runtime.validate()) {
             return Err(ObjectLifecycleError::InvalidOwnerComponent {
                 component: "native lifecycle runtime",
             });
@@ -36,22 +36,22 @@ impl Object {
                 effectively_dead: self.status.effectively_dead,
                 keep_as_rubble: self.status.keep_as_rubble,
             },
-            armor_set_second_life: self.upgrades.armor_set_second_life,
+            armor_set_second_life: self.armament.upgrades.armor_set_second_life,
             special_ability: None,
-            hijacker: self.interactions.hijacker.has_persisted_state().then_some(*self.interactions.hijacker),
+            hijacker: self.abilities.interactions.hijacker.has_persisted_state().then_some(*self.abilities.interactions.hijacker),
             weapon_set: crate::save_load::snapshot::object_weapon_sets::ObjectWeaponSetSnapshot::capture(self),
             upgrades: crate::save_load::snapshot::object_upgrades::ObjectUpgradeSnapshot::capture(self),
-            body_kind: self.thing().template.body_kind,
+            body_kind: self.thing().template.body.body_kind,
             geometry_shape: Some(*self.geometry_info()),
-            current_layer: (self.pathfind_layer != PathfindLayerEnum::Ground as u8)
-                .then_some(self.pathfind_layer),
-            frame_exit_not_busy: self.passengers.frame_exit_not_busy,
-            initial_transport_payload_created: self.passengers.initial_transport_payload_created,
-            native_lifecycle: self.native_lifecycle.clone(),
+            current_layer: (self.motion.pathfind_layer != PathfindLayerEnum::Ground as u8)
+                .then_some(self.motion.pathfind_layer),
+            frame_exit_not_busy: self.transit.passengers.frame_exit_not_busy,
+            initial_transport_payload_created: self.transit.passengers.initial_transport_payload_created,
+            native_lifecycle: self.life.native_lifecycle.clone(),
             repair_dock: repair_dock.map(|frames| RepairDockSnapshot {
                 frames_bits: frames.to_bits(),
-                last_repair: self.docking.repair.last_repair,
-                health_per_frame_bits: self.docking.repair.health_per_frame.to_bits(),
+                last_repair: self.work.docking.repair.last_repair,
+                health_per_frame_bits: self.work.docking.repair.health_per_frame.to_bits(),
             }),
             proximity_updates: None,
             behaviors: Box::new(ObjectBehaviorRecords::capture(self)?),
@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn roundtrip_is_lossless_for_owned_groups() {
         let mut src = test_object();
-        src.slow_death = Some(Box::new(HostSlowDeathData {
+        src.life.slow_death = Some(Box::new(HostSlowDeathData {
             phase: HostSlowDeathPhase::Sinking,
             begin_frame: 4,
             sink_at_frame: 8,
@@ -115,11 +115,11 @@ mod tests {
             fling_applied: true,
             ..HostSlowDeathData::default()
         }));
-        src.demise.lifetime_update = Some(LifetimeTimer {
+        src.life.demise.lifetime_update = Some(LifetimeTimer {
             expire_at_frame: 90,
             active: true,
         });
-        src.damage.poisoned_behavior = Some(HostPoisonedBehaviorData {
+        src.condition.damage.poisoned_behavior = Some(HostPoisonedBehaviorData {
             poison_damage_frame: 11,
             poison_overall_stop_frame: 40,
             poison_damage_amount: 3.5,
@@ -129,7 +129,7 @@ mod tests {
             needs_frame_sync: false,
             ..HostPoisonedBehaviorData::default()
         });
-        src.collapse.topple_data = Some(Box::new(HostToppleData {
+        src.display.collapse.topple_data = Some(Box::new(HostToppleData {
             state: HostToppleState::Falling,
             dir_x: 1.0,
             dir_y: 0.0,
@@ -142,11 +142,11 @@ mod tests {
             lean_radians: 0.3,
             ..Default::default()
         }));
-        src.interactions.capture_channel = Some(CaptureChannelState::new(
+        src.abilities.interactions.capture_channel = Some(CaptureChannelState::new(
             CaptureChannelPhase::Preparing,
             1500,
         ));
-        src.interactions.hacker_disable_channel = Some(HackerDisableChannelState::new(
+        src.abilities.interactions.hacker_disable_channel = Some(HackerDisableChannelState::new(
             ObjectId(99),
             HackerDisableChannelPhase::Approaching,
             800,
@@ -165,11 +165,11 @@ mod tests {
             .expect("valid lifecycle capture");
         assert_eq!(generals_save::codec::encode(&again).unwrap(), bytes);
         assert_eq!(
-            dst.slow_death.as_ref().map(|s| s.destroy_at_frame),
+            dst.life.slow_death.as_ref().map(|s| s.destroy_at_frame),
             Some(20)
         );
         assert_eq!(
-            dst.demise.lifetime_update.as_ref().map(|l| l.expire_at_frame),
+            dst.life.demise.lifetime_update.as_ref().map(|l| l.expire_at_frame),
             Some(90)
         );
     }
@@ -181,23 +181,23 @@ mod tests {
         use glam::Vec3;
 
         let mut src = test_object();
-        src.death_effects.fire_weapon_when_dead_fired = true;
-        src.death_effects.create_object_die_transfer_damage = 17.5;
-        src.powers.special_power_ready = false;
-        src.powers.special_power_cooldown = 30.0;
-        src.powers.special_power_cooldown_remaining = 12.0;
-        src.special_powers.cooldowns
+        src.life.death_effects.fire_weapon_when_dead_fired = true;
+        src.life.death_effects.create_object_die_transfer_damage = 17.5;
+        src.abilities.powers.special_power_ready = false;
+        src.abilities.powers.special_power_cooldown = 30.0;
+        src.abilities.powers.special_power_cooldown_remaining = 12.0;
+        src.abilities.special_powers.cooldowns
             .insert(SpecialPowerType::DaisyCutter, 8.0);
-        src.special_powers.authored_special_power_timers.insert(17, (8.0, 2));
-        src.special_powers.override_destination = Some(Vec3::new(1.0, 2.0, 3.0));
-        src.firing.weapon_lock_type = WeaponLockType::LockedPermanently;
-        src.firing.weapon_lock_slot = 1;
-        src.appearance.emoticon.name = "Cheer".to_string();
-        src.appearance.emoticon.frames_left = 45;
+        src.abilities.special_powers.authored_special_power_timers.insert(17, (8.0, 2));
+        src.abilities.special_powers.override_destination = Some(Vec3::new(1.0, 2.0, 3.0));
+        src.armament.firing.weapon_lock_type = WeaponLockType::LockedPermanently;
+        src.armament.firing.weapon_lock_slot = 1;
+        src.display.appearance.emoticon.name = "Cheer".to_string();
+        src.display.appearance.emoticon.frames_left = 45;
         src.orders.is_surrendered = true;
-        src.payload.carpet_bomb_payload = true;
-        src.payload.booby_trap_attached_to = Some(ObjectId(22));
-        src.payload.helix_napalm_bomb_projectile = true;
+        src.effects.payload.carpet_bomb_payload = true;
+        src.effects.payload.booby_trap_attached_to = Some(ObjectId(22));
+        src.effects.payload.helix_napalm_bomb_projectile = true;
 
         let envelope = src
             .capture_object_lifecycle()
@@ -207,21 +207,21 @@ mod tests {
 
         let mut dst = test_object();
         dst.apply_object_lifecycle(&envelope).expect("apply");
-        assert!(dst.death_effects.fire_weapon_when_dead_fired);
-        assert_eq!(dst.death_effects.create_object_die_transfer_damage, 17.5);
-        assert!(!dst.powers.special_power_ready);
+        assert!(dst.life.death_effects.fire_weapon_when_dead_fired);
+        assert_eq!(dst.life.death_effects.create_object_die_transfer_damage, 17.5);
+        assert!(!dst.abilities.powers.special_power_ready);
         assert_eq!(
-            dst.special_powers.cooldowns
+            dst.abilities.special_powers.cooldowns
                 .get(&SpecialPowerType::DaisyCutter)
                 .copied(),
             Some(8.0)
         );
-        assert_eq!(dst.special_powers.authored_special_power_timers.get(&17), Some(&(8.0, 2)));
-        assert_eq!(dst.firing.weapon_lock_type, WeaponLockType::LockedPermanently);
-        assert_eq!(dst.appearance.emoticon.frames_left, 45);
+        assert_eq!(dst.abilities.special_powers.authored_special_power_timers.get(&17), Some(&(8.0, 2)));
+        assert_eq!(dst.armament.firing.weapon_lock_type, WeaponLockType::LockedPermanently);
+        assert_eq!(dst.display.appearance.emoticon.frames_left, 45);
         assert!(dst.orders.is_surrendered);
-        assert!(dst.payload.carpet_bomb_payload);
-        assert_eq!(dst.payload.booby_trap_attached_to, Some(ObjectId(22)));
-        assert!(dst.payload.helix_napalm_bomb_projectile);
+        assert!(dst.effects.payload.carpet_bomb_payload);
+        assert_eq!(dst.effects.payload.booby_trap_attached_to, Some(ObjectId(22)));
+        assert!(dst.effects.payload.helix_napalm_bomb_projectile);
     }
 }

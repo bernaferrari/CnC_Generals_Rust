@@ -147,7 +147,7 @@ fn world(root: &std::path::Path, label: &str) -> (GameLogic, ObjectId, String) {
     let master_id = game
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == master)
+        .find(|object| object.identity.template_name == master)
         .expect("map admits the authored master")
         .id;
     assert_eq!(
@@ -161,8 +161,8 @@ fn world(root: &std::path::Path, label: &str) -> (GameLogic, ObjectId, String) {
 fn child_templates(game: &GameLogic, master: &str) -> Vec<String> {
     game.host_objects()
         .registered_values()
-        .filter(|object| object.template_name != master)
-        .map(|object| object.template_name.clone())
+        .filter(|object| object.identity.template_name != master)
+        .map(|object| object.identity.template_name.clone())
         .collect()
 }
 
@@ -300,7 +300,7 @@ fn ordered_mux_world(
     let master_id = game
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == master)
+        .find(|object| object.identity.template_name == master)
         .expect("map admits the authored master")
         .id;
     (game, master_id)

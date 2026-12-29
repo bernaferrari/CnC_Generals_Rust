@@ -41,7 +41,7 @@ impl GameLogic {
     ) -> Option<(Vec3, f32)> {
         let team = self.get_player(player)?.team;
         let angle = self
-            .templates
+            .definitions.templates
             .get(building)?
             .placement_preview_facts()
             .map_or(0.0, |(angle, _)| angle);
@@ -125,16 +125,16 @@ impl GameLogic {
             return Ok(None);
         };
         let start = actor.get_position();
-        let surfaces = if actor.locomotor.locomotor_surfaces == 0 {
+        let surfaces = if actor.motion.locomotor.locomotor_surfaces == 0 {
             generals_sim::pathfinding::SURFACE_GROUND
         } else {
-            actor.locomotor.locomotor_surfaces
+            actor.motion.locomotor.locomotor_surfaces
         };
         if !self.quick_path_exists_in_world(start, position, surfaces)
             && !self.set_owned_object_position_with_effects(
                 constructor,
                 position,
-                self.frame,
+                self.timing.frame,
                 effects,
             )
         {
@@ -159,8 +159,8 @@ impl GameLogic {
         angle: f32,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let epoch = self.visual_world_epoch;
-        let geometry = self.templates[template].geometry_info;
+        let epoch = self.view.visual_world_epoch;
+        let geometry = self.definitions.templates[template].geometry.geometry_info;
         for raw_id in self.campaign_build_collisions(position, &geometry, angle) {
             let id = ObjectId(raw_id);
             if !self.host_object(id).is_some_and(|object| {
@@ -173,7 +173,7 @@ impl GameLogic {
             if let Some(error) = self.object_retirement_error() {
                 return Err(error);
             }
-            if self.visual_world_epoch != epoch {
+            if self.view.visual_world_epoch != epoch {
                 return Err(generals_sim::GameLogicError::Configuration(
                     "campaign BuildAssistant clearing replaced the receiving world".into(),
                 ));
@@ -216,18 +216,18 @@ impl GameLogic {
                     && !campaign_removable_for_construction(object)
                     && Self::object_relationship_from_owner_to_team_identity(
                         &self.team_factory,
-                        &self.players,
+                        &self.roster.players,
                         Some(player),
                         object.owner_player_id,
-                        object.team_instance_id,
-                        &object.team_instance_name,
+                        object.identity.team_instance_id,
+                        &object.identity.team_instance_name,
                     ) != game_engine::common::game_common::Relationship::Enemies
             }) {
                 continue;
             }
-            let distance = self.logic_random.next_real(0.5, 1.5) * radius;
+            let distance = self.timing.logic_random.next_real(0.5, 1.5) * radius;
             let direction = self
-                .logic_random
+                .timing.logic_random
                 .next_real(-std::f32::consts::PI, std::f32::consts::PI);
             let target =
                 position + Vec3::new(distance * direction.p_cos(), 0.0, distance * direction.p_sin());
@@ -457,7 +457,7 @@ mod partition_tests {
             .create_object_for_player(MOVER, 1, site + Vec3::X * 3.0)
             .unwrap();
         for id in [first, second] {
-            world.host_object_mut(id).unwrap().locomotor.ultra_accurate = true;
+            world.host_object_mut(id).unwrap().motion.locomotor.ultra_accurate = true;
         }
         let ground = world.create_object_for_player(CLEARABLE, 1, site).unwrap();
         let elevated = world
@@ -466,12 +466,12 @@ mod partition_tests {
 
         world.set_logic_random_seed(0xB25E);
         let expected_rng = game_engine::common::random_value::SessionRandom::from_state(
-            world.logic_random.snapshot(),
+            world.timing.logic_random.snapshot(),
         );
         world
             .prepare_campaign_build_object_now(1, PAD, site, 0.0, &mut Default::default())
             .unwrap();
-        assert_eq!(world.logic_random.seed_words(), expected_rng.seed_words());
+        assert_eq!(world.timing.logic_random.seed_words(), expected_rng.seed_words());
         assert!(!world.host_object(ground).unwrap().status.destroyed);
 
         world
@@ -494,7 +494,7 @@ mod partition_tests {
 
         assert!(world.host_object(ground).unwrap().status.destroyed);
         assert!(!world.host_object(elevated).unwrap().status.destroyed);
-        assert_eq!(world.logic_random.seed_words(), expected_rng.seed_words());
+        assert_eq!(world.timing.logic_random.seed_words(), expected_rng.seed_words());
         for (id, position) in expected {
             assert_eq!(
                 world

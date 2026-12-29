@@ -124,13 +124,13 @@ fn pause_screen(
 
 impl CnCGameEngine {
     pub(super) fn native_mission_notice(&self) -> Option<MenuScreen> {
-        if !self.game_client.host_presents_startup()
-            || self.game_client.quit_menu_visible()
+        if !self.control.game_client.host_presents_startup()
+            || self.control.game_client.quit_menu_visible()
             || !matches!(self.get_state(), GameState::InGame | GameState::Paused)
         {
             return None;
         }
-        let (generation, text) = self.game_client.native_popup_message()?;
+        let (generation, text) = self.control.game_client.native_popup_message()?;
         if self.game_logic.active_popup_message_generation() != Some(generation) {
             return None;
         }
@@ -146,7 +146,7 @@ impl CnCGameEngine {
 
     fn native_can_surrender(&self) -> bool {
         let world = &self.game_logic;
-        !self.match_over
+        !self.outcome.match_over
             && world
                 .local_player_id()
                 .and_then(|id| world.get_player(id))
@@ -157,8 +157,8 @@ impl CnCGameEngine {
     }
 
     pub(super) fn native_pause_screen(&self) -> Option<MenuScreen> {
-        if !self.game_client.host_presents_startup()
-            || !self.game_client.quit_menu_visible()
+        if !self.control.game_client.host_presents_startup()
+            || !self.control.game_client.quit_menu_visible()
             || !matches!(self.get_state(), GameState::InGame | GameState::Paused)
         {
             return None;
@@ -166,8 +166,8 @@ impl CnCGameEngine {
         if let Some(screen) = self.native_saves_screen() {
             return Some(screen);
         }
-        let prompt = self.gpui_menu.as_ref()?.pause_prompt;
-        self.game_client
+        let prompt = self.application.gpui_menu.as_ref()?.pause_prompt;
+        self.control.game_client
             .window_manager_owner_ref()
             .with_manager_ref(|manager| {
                 if manager.modal_window().is_some() {
@@ -199,7 +199,7 @@ impl CnCGameEngine {
         action: &MenuAction,
     ) -> Result<bool, String> {
         if layout == "ingamepopupmessage.wnd"
-            && self.game_client.host_presents_startup()
+            && self.control.game_client.host_presents_startup()
             && let MenuAction::Press(id) = action
             && let Some(token) = id.strip_prefix("mission-notice/")
         {
@@ -208,8 +208,8 @@ impl CnCGameEngine {
             }
             return Ok(true);
         }
-        if !self.game_client.host_presents_startup()
-            || !self.game_client.quit_menu_visible()
+        if !self.control.game_client.host_presents_startup()
+            || !self.control.game_client.quit_menu_visible()
             || !matches!(
                 layout,
                 "quitmenu.wnd" | "quitnosave.wnd" | "quitmessagebox.wnd"
@@ -217,7 +217,7 @@ impl CnCGameEngine {
         {
             return Ok(false);
         }
-        let Some(host) = self.gpui_menu.as_mut() else {
+        let Some(host) = self.application.gpui_menu.as_mut() else {
             return Ok(false);
         };
         let MenuAction::Press(name) = action else {

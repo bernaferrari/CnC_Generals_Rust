@@ -14,11 +14,11 @@ fn presentation_feeds_victory_and_construction() {
     tb.set_health(1000.0);
     tb.add_kind_of(KindOf::Structure);
     tb.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("VBarracks".into(), tb);
+    logic.definitions.templates.insert("VBarracks".into(), tb);
     let mut tc = ThingTemplate::new("VConstruct");
     tc.set_health(500.0);
     tc.add_kind_of(KindOf::Structure);
-    logic.templates.insert("VConstruct".into(), tc);
+    logic.definitions.templates.insert("VConstruct".into(), tc);
     let barracks = logic
         .create_object("VBarracks", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("b");
@@ -27,7 +27,7 @@ fn presentation_feeds_victory_and_construction() {
         .expect("c");
     if let Some(o) = logic.host_object_mut(barracks) {
         o.status.under_construction = false;
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
         let mut bd = BuildingData::new(BuildingType::Barracks);
         bd.production_queue.push(ProductionItem {
             runtime_entry_identity: 0,
@@ -43,12 +43,12 @@ fn presentation_feeds_victory_and_construction() {
             quantity_produced: 0,
             kind: crate::game_logic::buildings::ProductionKind::Unit,
         });
-        o.building_data = Some(Box::new(bd));
+        o.work.building_data = Some(Box::new(bd));
     }
     if let Some(o) = logic.host_object_mut(constructing) {
         o.status.under_construction = true;
-        o.construction.percent = 0.4;
-        o.building_data = Some(Box::new(BuildingData::new(BuildingType::PowerPlant)));
+        o.work.construction.percent = 0.4;
+        o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::PowerPlant)));
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.power_produced = 80;
@@ -56,8 +56,8 @@ fn presentation_feeds_victory_and_construction() {
     }
     // Apply the published victory event to the UI.
     let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    frame.match_over = true;
-    frame.victory_label = Some("Winner(0)".into());
+    frame.match_info.match_over = true;
+    frame.match_info.victory_label = Some("Winner(0)".into());
     frame.events.push(PresentationEvent::Victory {
         winner_player: Some(0),
     });
@@ -98,7 +98,7 @@ fn presentation_feeds_control_bar_radar_and_queues() {
     t.set_health(200.0);
     t.add_kind_of(KindOf::Vehicle);
     t.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("RadarVan".into(), t);
+    logic.definitions.templates.insert("RadarVan".into(), t);
     let id = logic
         .create_object("RadarVan", Team::USA, glam::Vec3::new(2.0, 0.0, 2.0))
         .expect("unit");
@@ -112,14 +112,14 @@ fn presentation_feeds_control_bar_radar_and_queues() {
     }
     if let Some(o) = logic.host_object_mut(id) {
         o.status.selected = true;
-        o.powers.special_power_ready = true;
-        o.powers.special_power_cooldown_remaining = 0.0;
+        o.abilities.powers.special_power_ready = true;
+        o.abilities.powers.special_power_cooldown_remaining = 0.0;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert_eq!(frame.local_radar_count, 3);
+    assert_eq!(frame.local.radar_count, 3);
     assert!(
         frame
-            .local_queued_upgrades
+            .local.queued_upgrades
             .iter()
             .any(|u| u.contains("AdvancedTraining"))
     );
@@ -156,7 +156,7 @@ fn presentation_feeds_control_bar_sciences() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Infantry);
     t.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("SciUnit".into(), t);
+    logic.definitions.templates.insert("SciUnit".into(), t);
     let id = logic
         .create_object("SciUnit", Team::USA, glam::Vec3::new(1.0, 0.0, 1.0))
         .expect("unit");
@@ -172,7 +172,7 @@ fn presentation_feeds_control_bar_sciences() {
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
         frame
-            .local_unlocked_sciences
+            .local.unlocked_sciences
             .iter()
             .any(|s| s == "SCIENCE_RedGuards")
     );
@@ -214,7 +214,7 @@ fn presentation_feeds_control_bar_upgrade_cameos() {
     // template (ControlBar.cpp:2615-2647) — cameo slots are template-authored.
     logic.add_player(Player::new(0, Team::USA, "USA", true));
     let mut t = ThingTemplate::new("UpgUnit");
-    t.upgrade_cameo_names = [
+    t.construction.upgrade_cameo_names = [
         "UpgradeAdvancedTraining".into(),
         "UpgradeCaptureBuilding".into(),
         String::new(),
@@ -224,16 +224,16 @@ fn presentation_feeds_control_bar_upgrade_cameos() {
     t.set_health(150.0);
     t.add_kind_of(KindOf::Infantry);
     t.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("UpgUnit".into(), t);
+    logic.definitions.templates.insert("UpgUnit".into(), t);
     let id = logic
         .create_object("UpgUnit", Team::USA, glam::Vec3::new(3.0, 0.0, 4.0))
         .expect("unit");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.selected = true;
-        o.upgrades.applied_upgrades.insert("UpgradeAdvancedTraining".into());
-        o.upgrades.applied_upgrades.insert("UpgradeCaptureBuilding".into());
-        o.powers.special_power_ready = true;
-        o.powers.special_power_cooldown_remaining = 0.0;
+        o.armament.upgrades.applied_upgrades.insert("UpgradeAdvancedTraining".into());
+        o.armament.upgrades.applied_upgrades.insert("UpgradeCaptureBuilding".into());
+        o.abilities.powers.special_power_ready = true;
+        o.abilities.powers.special_power_cooldown_remaining = 0.0;
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![id];
@@ -309,14 +309,14 @@ fn presentation_feeds_control_bar_garrison_inventory() {
         .expect("ranger");
     if let Some(o) = logic.host_object_mut(bunker) {
         o.status.under_construction = false;
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
         o.status.selected = true;
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.max_garrison = 5;
         bd.garrisoned_units.push(ranger);
-        o.building_data = Some(Box::new(bd));
+        o.work.building_data = Some(Box::new(bd));
     }
-    logic.host_object_mut(ranger).unwrap().appearance.drawable_hidden = true;
+    logic.host_object_mut(ranger).unwrap().display.appearance.drawable_hidden = true;
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![bunker];
     }
@@ -328,8 +328,8 @@ fn presentation_feeds_control_bar_garrison_inventory() {
 
     #[cfg(feature = "game_client")]
     {
-        assert_eq!(frame.inventory_occupants.len(), 1);
-        assert!(frame.inventory_occupants.contains_key(&ranger.0));
+        assert_eq!(frame.commands.inventory_occupants.len(), 1);
+        assert!(frame.commands.inventory_occupants.contains_key(&ranger.0));
         let owner = game_client::gui::window_manager::WindowManagerOwner::new();
         game_client::gui::game_window::WindowEventEffects::with_standalone(|effects| {
             owner.with_manager(|manager| {
@@ -337,9 +337,9 @@ fn presentation_feeds_control_bar_garrison_inventory() {
                 // As the engine does each frame (control_bar_viewport.rs): the bar
                 // resolves CommandButtons from the driving world's admitted catalog.
                 bar.set_receiving_upgrade_definitions(
-                    &logic.map_definitions.upgrade_definitions,
+                    &logic.definitions.map_definitions.upgrade_definitions,
                     logic
-                        .object_content.receiving_module_content
+                        .definitions.object_content.receiving_module_content
                         .as_ref()
                         .map(|content| content.action_definitions_shared()),
                 );
@@ -384,15 +384,15 @@ fn presentation_feeds_control_bar_veterancy_and_production() {
     tb.set_health(1200.0);
     tb.add_kind_of(KindOf::Structure);
     tb.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("VetBarracks".into(), tb);
+    logic.definitions.templates.insert("VetBarracks".into(), tb);
     let id = logic
         .create_object("VetBarracks", Team::USA, glam::Vec3::new(1.0, 0.0, 2.0))
         .expect("building");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = false;
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
         o.status.selected = true;
-        o.experience = Experience {
+        o.veterancy.experience = Experience {
             current: 500.0,
             level: VeterancyLevel::Elite,
         };
@@ -411,7 +411,7 @@ fn presentation_feeds_control_bar_veterancy_and_production() {
             quantity_produced: 0,
             kind: crate::game_logic::buildings::ProductionKind::Unit,
         });
-        o.building_data = Some(Box::new(bd));
+        o.work.building_data = Some(Box::new(bd));
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![id];
@@ -480,7 +480,7 @@ fn queued_toxin_tractor_uses_the_produced_objects_button_image() {
         .unwrap();
     let dealer = logic.host_object_mut(id).unwrap();
     dealer.status.under_construction = false;
-    dealer.construction.percent = 1.0;
+    dealer.work.construction.percent = 1.0;
     dealer.status.selected = true;
     let mut building = BuildingData::new(BuildingType::WarFactory);
     building.production_queue.push(ProductionItem {
@@ -494,7 +494,7 @@ fn queued_toxin_tractor_uses_the_produced_objects_button_image() {
         quantity_produced: 0,
         kind: ProductionKind::Unit,
     });
-    dealer.building_data = Some(Box::new(building));
+    dealer.work.building_data = Some(Box::new(building));
     logic.get_player_mut(0).unwrap().selected_objects = vec![id];
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(
@@ -603,7 +603,7 @@ fn presentation_feeds_control_bar_selection_panel_health() {
                 let mut bar = game_client::gui::control_bar::ControlBar::new();
                 // Poison live world after snapshot so a re-read would be wrong.
                 if let Some(o) = logic.host_object_mut(id) {
-                    o.health.current = 1.0;
+                    o.active_body_ledger.health.current = 1.0;
                 }
                 snap.apply_to_control_bar(&mut bar, manager, effects);
                 let (hp, max) = bar
@@ -676,17 +676,17 @@ fn presentation_frame_observes_combat_kill_particle_systems() {
     }
     {
         let v = logic.host_object_mut(victim).expect("victim");
-        v.health.current = 5.0;
-        v.health.maximum = 5.0;
+        v.active_body_ledger.health.current = 5.0;
+        v.active_body_ledger.health.maximum = 5.0;
     }
 
     // Weapon before attack_target; instant-hit; vehicle SlowDeath
     // defers remove (~1s / 30 frames). Advance until destroy list purges.
     {
         let a = logic.host_object(attacker).expect("attacker pre");
-        assert!(a.weapon.is_some(), "weapon bound before attack_target");
+        assert!(a.armament.weapon.is_some(), "weapon bound before attack_target");
         assert!(a.can_attack(), "can_attack requires weapon");
-        assert_eq!(a.target, Some(victim), "attack_target must set target");
+        assert_eq!(a.targeting.target, Some(victim), "attack_target must set target");
     }
     for _ in 0..48 {
         logic.update();
@@ -696,7 +696,7 @@ fn presentation_frame_observes_combat_kill_particle_systems() {
     }
     // SlowDeath residual may leave 0.01 HP until destroy frame; force purge once done.
     if let Some(v) = logic.host_object(victim) {
-        if v.health.current <= 0.01 {
+        if v.active_body_ledger.health.current <= 0.01 {
             logic.process_destroy_list();
         }
     }
@@ -712,7 +712,7 @@ fn presentation_frame_observes_combat_kill_particle_systems() {
         logic.host_object(victim).is_none()
             || logic
                 .host_object(victim)
-                .is_some_and(|v| v.status.destroyed || v.health.current <= 0.01),
+                .is_some_and(|v| v.status.destroyed || v.active_body_ledger.health.current <= 0.01),
         "victim should be lethal after combat (destroyed or SlowDeath residual)"
     );
 
@@ -731,7 +731,7 @@ fn presentation_frame_observes_combat_kill_particle_systems() {
             .any(|p| p.kind == CombatParticleKind::DeathExplosion
                 && p.template_name == "MediumExplosion"),
         "death explosion particle must be on presentation frame: {:?}",
-        snap.particle_systems
+        snap.effects.particle_systems
             .iter()
             .map(|p| (&p.template_name, p.kind))
             .collect::<Vec<_>>()
@@ -822,16 +822,16 @@ fn presentation_frame_freezes_floating_text_and_world_anim() {
         snap.has_world_anims(),
         "presentation must freeze MoneyPickUp world anim"
     );
-    assert_eq!(snap.floating_texts.len(), 2);
-    assert_eq!(snap.world_anims.len(), 1);
-    assert_eq!(snap.world_anims[0].template, MONEY_PICKUP_ANIM_TEMPLATE);
+    assert_eq!(snap.effects.floating_texts.len(), 2);
+    assert_eq!(snap.effects.world_anims.len(), 1);
+    assert_eq!(snap.effects.world_anims[0].template, MONEY_PICKUP_ANIM_TEMPLATE);
     assert!(
-        snap.floating_texts
+        snap.effects.floating_texts
             .iter()
             .any(|t| t.kind == PresentationFloatingTextKind::AutoDeposit && t.amount == 100)
     );
     assert!(
-        snap.floating_texts
+        snap.effects.floating_texts
             .iter()
             .any(|t| t.kind == PresentationFloatingTextKind::MoneyCrate
                 && t.amount == 125
@@ -851,11 +851,11 @@ fn presentation_frame_freezes_floating_text_and_world_anim() {
     );
 
     // Snapshot stays frozen after host clears residual registries.
-    let frozen_count = snap.floating_texts.len();
-    let frozen_anims = snap.world_anims.len();
+    let frozen_count = snap.effects.floating_texts.len();
+    let frozen_anims = snap.effects.world_anims.len();
     logic.clear_floating_text_for_presentation();
-    assert_eq!(snap.floating_texts.len(), frozen_count);
-    assert_eq!(snap.world_anims.len(), frozen_anims);
+    assert_eq!(snap.effects.floating_texts.len(), frozen_count);
+    assert_eq!(snap.effects.world_anims.len(), frozen_anims);
     let after = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(!after.has_floating_texts());
     assert!(!after.has_world_anims());

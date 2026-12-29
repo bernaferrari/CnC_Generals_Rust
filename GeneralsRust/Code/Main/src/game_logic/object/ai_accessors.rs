@@ -4,7 +4,7 @@ use super::dozer_tasks;
 pub(crate) fn initial_spawn_behavior(
     template: &ThingTemplate,
 ) -> Rare<generals_sim::object::spawn_behavior::SpawnBehaviorState> {
-    template.receiving_client_template.as_ref()
+    template.draw.receiving_client_template.as_ref()
         .and_then(|receiving| receiving.spawn_behavior())
         .map_or_else(Default::default, |definition| definition.initial_state().into())
 }
@@ -12,25 +12,25 @@ pub(crate) fn initial_spawn_behavior(
 impl Object {
     pub fn queue_exit_available(&mut self, metadata: &ProductionExitMetadata) -> bool {
         debug_assert!(metadata.is_queue());
-        if !self.production.production_exit_state.initialized {
-            self.production.production_exit_state.initialized = true;
-            self.production.production_exit_state.burst_remaining = metadata.initial_burst;
+        if !self.work.production.production_exit_state.initialized {
+            self.work.production.production_exit_state.initialized = true;
+            self.work.production.production_exit_state.burst_remaining = metadata.initial_burst;
         }
-        self.production.production_exit_state.burst_remaining > 0 || self.production.production_exit_state.delay_frames == 0
+        self.work.production.production_exit_state.burst_remaining > 0 || self.work.production.production_exit_state.delay_frames == 0
     }
 
     pub fn queue_exit_record(&mut self, metadata: &ProductionExitMetadata) {
         self.queue_exit_available(metadata);
-        self.production.production_exit_state.delay_frames = metadata.exit_delay_frames;
-        self.production.production_exit_state.burst_remaining =
-            self.production.production_exit_state.burst_remaining.saturating_sub(1);
+        self.work.production.production_exit_state.delay_frames = metadata.exit_delay_frames;
+        self.work.production.production_exit_state.burst_remaining =
+            self.work.production.production_exit_state.burst_remaining.saturating_sub(1);
     }
 
     pub fn tick_queue_exit(&mut self, metadata: &ProductionExitMetadata) {
         if self.queue_exit_available(metadata) {
-            self.production.production_exit_state.delay_frames = 0;
+            self.work.production.production_exit_state.delay_frames = 0;
         } else {
-            self.production.production_exit_state.delay_frames -= 1;
+            self.work.production.production_exit_state.delay_frames -= 1;
         }
     }
 }
@@ -43,23 +43,23 @@ impl Object {
         child: &Object,
     ) -> bool {
         child.id == child_id
-            && *birth != 0 && *birth == child.visual_object_generation
+            && *birth != 0 && *birth == child.display.visual_object_generation
     }
 }
 
 impl Object {
     /// ActiveBody's clearable attacker is separate from its retained damage source.
     pub fn clearable_last_attacker(&self) -> Option<ObjectId> {
-        if self.last_damage_cleared {
+        if self.active_body_ledger.last_damage_cleared {
             None
         } else {
-            self.damage.last_damage_source
+            self.condition.damage.last_damage_source
         }
     }
 
     pub(crate) fn consume_clearable_last_attacker(&mut self) -> Option<ObjectId> {
         let attacker = self.clearable_last_attacker()?;
-        self.last_damage_cleared = true;
+        self.active_body_ledger.last_damage_cleared = true;
         Some(attacker)
     }
 
@@ -95,7 +95,7 @@ impl Object {
         let has_ai_update = self
             .thing()
             .template
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()
             .and_then(|template| template.receiving_ai_identity())
             .is_some();
@@ -206,26 +206,26 @@ impl Object {
 impl Object {
 
     pub fn dozer_task_build_target(&self) -> Option<ObjectId> {
-        self.dozer_tasks.requests[dozer_tasks::DozerTask::Build as usize].target
+        self.work.dozer_tasks.requests[dozer_tasks::DozerTask::Build as usize].target
     }
 
     pub fn set_dozer_task_build_target(&mut self, target: Option<ObjectId>) {
-        self.dozer_tasks.requests[dozer_tasks::DozerTask::Build as usize].target = target;
+        self.work.dozer_tasks.requests[dozer_tasks::DozerTask::Build as usize].target = target;
     }
 
     pub fn dozer_task_repair_target(&self) -> Option<ObjectId> {
-        self.dozer_tasks.requests[dozer_tasks::DozerTask::Repair as usize].target
+        self.work.dozer_tasks.requests[dozer_tasks::DozerTask::Repair as usize].target
     }
 
     pub fn set_dozer_task_repair_target(&mut self, target: Option<ObjectId>) {
-        self.dozer_tasks.requests[dozer_tasks::DozerTask::Repair as usize].target = target;
+        self.work.dozer_tasks.requests[dozer_tasks::DozerTask::Repair as usize].target = target;
     }
 
     /// Action dock location for the current/build task (legacy `dozer_dock_action`).
     pub fn dozer_dock_action(&self) -> Option<glam::Vec3> {
         use generals_sim::dozer::DozerDockPoint;
 
-        let dock = &self.dozer_tasks.docks[dozer_tasks::DozerTask::Build as usize]
+        let dock = &self.work.dozer_tasks.docks[dozer_tasks::DozerTask::Build as usize]
             [DozerDockPoint::Action as usize];
         dock.point().map(|c| glam::Vec3::new(c.x, c.y, c.z))
     }
@@ -233,7 +233,7 @@ impl Object {
     pub fn set_dozer_dock_action(&mut self, pos: Option<glam::Vec3>) {
         use generals_sim::dozer::{DozerDockPoint, DozerDockPointInfo};
 
-        self.dozer_tasks.docks[dozer_tasks::DozerTask::Build as usize]
+        self.work.dozer_tasks.docks[dozer_tasks::DozerTask::Build as usize]
             [DozerDockPoint::Action as usize] = match pos {
             Some(p) => DozerDockPointInfo::from_position(p),
             None => DozerDockPointInfo::default(),

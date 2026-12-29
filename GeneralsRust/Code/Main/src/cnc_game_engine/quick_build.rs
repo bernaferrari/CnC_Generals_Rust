@@ -11,11 +11,11 @@ use glam::Vec3;
 #[cfg(gpui_menu_native)]
 impl CnCGameEngine {
     pub(super) fn offer_context_tip(&mut self) {
-        if self.current_state != super::GameState::InGame
+        if self.transition.current_state != super::GameState::InGame
             || self.modern_setting("ModernTips", 0) == 0
             || self.presentation_or_boot_in_replay_game()
             || self.game_logic.cinematic_letterbox()
-            || self.game_paused
+            || self.pause.game_paused
             || self.live_multiplayer.is_some()
             || !self.lookat_input_enabled()
         {
@@ -24,7 +24,7 @@ impl CnCGameEngine {
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
         };
-        let Some(id) = self.selected_objects.first() else {
+        let Some(id) = self.selection.selected_objects.first() else {
             return;
         };
         let Some(unit) = frame
@@ -41,9 +41,9 @@ impl CnCGameEngine {
         const TRAIN: u8 = 4;
         const COPY: u8 = 8;
         const ROUTE: u8 = 16;
-        let bit = if self.pending_structure_placement.is_some() {
+        let bit = if self.orders.pending_structure_placement.is_some() {
             PLACEMENT
-        } else if self.selected_objects.len() > 1 {
+        } else if self.selection.selected_objects.len() > 1 {
             GROUP
         } else if unit.is_structure && unit.production.can_produce {
             TRAIN
@@ -55,7 +55,7 @@ impl CnCGameEngine {
             return;
         };
         let Some(host) = self
-            .gpui_menu
+            .application.gpui_menu
             .as_mut()
             .filter(|h| h.hud_enabled && h.tips_seen & bit == 0)
         else {
@@ -70,9 +70,9 @@ impl CnCGameEngine {
                 )
             }
             GROUP
-                if self.use_alternate_mouse
+                if self.pointer.use_alternate_mouse
                     && self
-                        .selected_objects
+                        .selection.selected_objects
                         .iter()
                         .filter(|&&id| {
                             super::modern_orders::FormationDrag::eligible(&self.game_logic, id)
@@ -109,13 +109,13 @@ impl CnCGameEngine {
         {
             return false;
         }
-        if self.pending_structure_placement.is_some() {
+        if self.orders.pending_structure_placement.is_some() {
             self.cancel_structure_placement_from_ui();
             return true;
         }
-        if self.pending_map_command.is_some()
+        if self.orders.pending_map_command.is_some()
             || self
-                .game_client
+                .control.game_client
                 .in_game_ui_subsystem()
                 .is_some_and(|ui| ui.is_in_attack_move_to_mode())
         {
@@ -138,7 +138,7 @@ impl CnCGameEngine {
         };
         let template = building.template_name.clone();
         let facing = building.orientation;
-        self.arm_planned_build(template, facing, self.mouse_world_position);
+        self.arm_planned_build(template, facing, self.pointer.mouse_world_position);
         true
     }
 
@@ -179,7 +179,7 @@ impl CnCGameEngine {
         let Some(builder) = choose_builder(
             &self.game_logic,
             frame,
-            &self.planned_orders,
+            &self.orders.planned_orders,
             &template,
             position,
             max - min,
@@ -192,7 +192,7 @@ impl CnCGameEngine {
             });
             return false;
         };
-        let player = frame.local_player_id;
+        let player = frame.local.player_id;
         let can_make = self.game_logic.can_make_unit_for_place(builder, &template);
         if self.report_placement_can_make_failure(can_make) {
             return false;
@@ -201,7 +201,7 @@ impl CnCGameEngine {
         self.begin_structure_placement_from_ui_for_source(&template, builder);
         self.apply_structure_placement_angle(facing);
         self.sync_pending_structure_placement_cursor();
-        self.pending_structure_placement.is_some()
+        self.orders.pending_structure_placement.is_some()
     }
 }
 
@@ -215,7 +215,7 @@ pub(super) fn choose_builder(
     span: Vec3,
     scheduled: bool,
 ) -> Option<crate::game_logic::ObjectId> {
-    let pending = super::selection::pending_worker_jobs(Some(world), orders, frame.local_player_id);
+    let pending = super::selection::pending_worker_jobs(Some(world), orders, frame.local.player_id);
     let mut best = None;
     for worker in frame
         .objects
@@ -244,7 +244,7 @@ pub(super) fn choose_builder(
                 position,
                 span,
                 jobs,
-                unit.locomotor.locomotor_surfaces,
+                unit.motion.locomotor.locomotor_surfaces,
                 unit.effective_max_speed(),
             ) else {
                 continue;

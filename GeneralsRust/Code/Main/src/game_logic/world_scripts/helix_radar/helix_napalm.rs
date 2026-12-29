@@ -7,14 +7,14 @@ impl GameLogic {
     /// Host Helix Napalm residual registry.
     /// C++ HistoricBonus → FirestormSmallCreationWeapon residual drain.
     pub(in super::super) fn drain_historic_bonus_firestorms(&mut self) {
-        let pending = self.combat_system.take_historic_bonus_firestorms();
+        let pending = self.weapons.combat_system.take_historic_bonus_firestorms();
         for p in pending {
             // Reuse Helix firestorm DoT residual zones (same OCL FirestormSmall numbers).
-            let _ = self.bombs.helix_napalm.record_drop_and_spawn_firestorm(
+            let _ = self.weapons.bombs.helix_napalm.record_drop_and_spawn_firestorm(
                 p.source_id,
                 p.source_team,
                 p.position,
-                self.frame,
+                self.timing.frame,
                 p.black_napalm,
                 0,
                 0.0,
@@ -23,7 +23,7 @@ impl GameLogic {
     }
 
     pub fn helix_napalm(&self) -> &crate::game_logic::host_helix_napalm::HostHelixNapalmRegistry {
-        &self.bombs.helix_napalm
+        &self.weapons.bombs.helix_napalm
     }
 
     pub(crate) fn spawn_helix_napalm_bomb_projectile_with_effects(
@@ -46,20 +46,20 @@ impl GameLogic {
         } else {
             NAPALM_BOMB_PROJECTILE
         };
-        if !self.templates.contains_key(tpl_name) {
+        if !self.definitions.templates.contains_key(tpl_name) {
             let mut t = ThingTemplate::new(tpl_name);
             t.add_kind_of(KindOf::Projectile)
                 .set_health(NAPALM_BOMB_MAX_HEALTH)
                 .set_cost(0, 0);
-            self.templates.insert(tpl_name.to_string(), t);
+            self.definitions.templates.insert(tpl_name.to_string(), t);
         }
         // Also seed NapalmBomb name for height_die peel when black uses alias.
-        if black_napalm && !self.templates.contains_key(NAPALM_BOMB_PROJECTILE) {
+        if black_napalm && !self.definitions.templates.contains_key(NAPALM_BOMB_PROJECTILE) {
             let mut t = ThingTemplate::new(NAPALM_BOMB_PROJECTILE);
             t.add_kind_of(KindOf::Projectile)
                 .set_health(NAPALM_BOMB_MAX_HEALTH)
                 .set_cost(0, 0);
-            self.templates.insert(NAPALM_BOMB_PROJECTILE.to_string(), t);
+            self.definitions.templates.insert(NAPALM_BOMB_PROJECTILE.to_string(), t);
         }
         let team = self
             .objects
@@ -94,9 +94,9 @@ impl GameLogic {
             effects,
         )?;
         if let Some(o) = self.objects.get_mut(&pid) {
-            o.payload.helix_napalm_bomb_projectile = true;
+            o.effects.payload.helix_napalm_bomb_projectile = true;
             o.note_producer(source_id);
-            o.health.maximum = NAPALM_BOMB_MAX_HEALTH;
+            o.active_body_ledger.health.maximum = NAPALM_BOMB_MAX_HEALTH;
             Self::write_object_health_authority_aware(
                 o,
                 NAPALM_BOMB_MAX_HEALTH,
@@ -109,16 +109,16 @@ impl GameLogic {
             let vx = (aim.x - start.x) / fall_frames;
             let vz = (aim.z - start.z) / fall_frames;
             o.set_velocity_per_tick(glam::Vec3::new(vx, -NAPALM_BOMB_FALL_SPEED_PER_FRAME, vz));
-            if o.native_lifecycle.is_none() {
-                o.demise.height_die = Some(HostHeightDieData::with_target(
+            if o.life.native_lifecycle.is_none() {
+                o.life.demise.height_die = Some(HostHeightDieData::with_target(
                     NAPALM_BOMB_HEIGHT_DIE_TARGET,
                     true,
-                    self.frame,
+                    self.timing.frame,
                 ));
             }
-            o.ensure_height_die(self.frame);
+            o.ensure_height_die(self.timing.frame);
         }
-        self.bombs.helix_napalm.record_projectile_spawn();
+        self.weapons.bombs.helix_napalm.record_projectile_spawn();
         Some(pid)
     }
 
@@ -130,12 +130,12 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let tree_move_frame = self.frame;
+        let tree_move_frame = self.timing.frame;
         let flying: Vec<ObjectId> = self
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.payload.helix_napalm_bomb_projectile && o.is_alive() {
+                if o.effects.payload.helix_napalm_bomb_projectile && o.is_alive() {
                     Some(*id)
                 } else {
                     None
@@ -183,7 +183,7 @@ impl GameLogic {
             if !obj.is_alive() {
                 return Ok(None);
             }
-            if !is_helix_napalm_caster(&obj.template_name) {
+            if !is_helix_napalm_caster(&obj.identity.template_name) {
                 return Ok(None);
             }
             let has_upgrade = obj.has_upgrade_tag(UPGRADE_HELIX_NAPALM_BOMB)
@@ -192,13 +192,13 @@ impl GameLogic {
                     .has_upgrade_tag(crate::game_logic::host_helix_napalm::UPGRADE_HELIX_NUKE_BOMB)
                 || obj.has_upgrade_tag("Nuke_Upgrade_HelixNukeBomb")
                 || obj.has_upgrade_tag("Upgrade_HelixNukeBomb");
-            let unlocked = helix_napalm_unlocked(&obj.template_name, has_upgrade);
+            let unlocked = helix_napalm_unlocked(&obj.identity.template_name, has_upgrade);
             if !unlocked {
                 return Ok(None);
             }
             let black = obj.has_upgrade_tag(UPGRADE_CHINA_BLACK_NAPALM)
                 || obj.has_upgrade_tag("Upgrade_ChinaBlackNapalm");
-            (obj.team, obj.template_name.clone(), black, unlocked)
+            (obj.team, obj.identity.template_name.clone(), black, unlocked)
         };
         let _ = (template_name, unlocked);
 
@@ -249,7 +249,7 @@ impl GameLogic {
                     continue;
                 }
                 if let Some(victim) = self.objects.get_mut(&vid) {
-                    blast_damage += dmg.min(victim.health.current.max(0.0));
+                    blast_damage += dmg.min(victim.active_body_ledger.health.current.max(0.0));
                     blast_hits = blast_hits.saturating_add(1);
                     if {
                         let owned_victim_id = victim.id;
@@ -268,11 +268,11 @@ impl GameLogic {
             (0, 0.0)
         };
 
-        let zone_id = self.bombs.helix_napalm.record_drop_and_spawn_firestorm(
+        let zone_id = self.weapons.bombs.helix_napalm.record_drop_and_spawn_firestorm(
             source_object,
             source_team,
             target_position,
-            self.frame,
+            self.timing.frame,
             black_napalm,
             blast_hits,
             blast_damage,
@@ -297,10 +297,10 @@ impl GameLogic {
             400., source_object, std::iter::empty(), effects,
         );
         let _ = self.dispatch_fx_list_at_host_position_with_effects("WeaponFX_BlackNapalmExplosion", target_position, effects);
-        let _ = self.combat_particles.spawn(
+        let _ = self.weapons.combat_particles.spawn(
             CombatParticleKind::WeaponImpact,
             target_position,
-            self.frame,
+            self.timing.frame,
             Some(source_object),
             None,
         );
@@ -318,7 +318,7 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         self.update_helix_firestorm_visuals(effects);
         let object_positions: Vec<(ObjectId, Vec3, Team, bool)> = self
             .objects
@@ -326,7 +326,7 @@ impl GameLogic {
             .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
             .collect();
 
-        let plans = self.bombs.helix_napalm.plan_due_ticks(frame, &object_positions);
+        let plans = self.weapons.bombs.helix_napalm.plan_due_ticks(frame, &object_positions);
 
         for plan in plans {
             let mut total_damage = 0.0_f32;
@@ -369,13 +369,13 @@ impl GameLogic {
 
             if plan.place_scorch {
                 if let Some(zone) = self
-                    .bombs.helix_napalm
+                    .weapons.bombs.helix_napalm
                     .active_zones()
                     .iter()
                     .find(|z| z.id == plan.zone_id)
                 {
                     let pos = zone.position;
-                    let _ = self.combat_particles.spawn(
+                    let _ = self.weapons.combat_particles.spawn(
                         CombatParticleKind::DeathExplosion,
                         pos,
                         frame,
@@ -385,7 +385,7 @@ impl GameLogic {
                 }
             }
 
-            self.bombs.helix_napalm.record_tick_complete(
+            self.weapons.bombs.helix_napalm.record_tick_complete(
                 plan.zone_id,
                 total_damage,
                 applications,
@@ -394,7 +394,7 @@ impl GameLogic {
             );
         }
 
-        self.bombs.helix_napalm.prune_expired(frame);
+        self.weapons.bombs.helix_napalm.prune_expired(frame);
         Ok(())
     }
 }

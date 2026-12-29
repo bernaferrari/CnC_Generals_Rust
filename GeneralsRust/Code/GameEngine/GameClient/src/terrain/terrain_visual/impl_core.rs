@@ -86,9 +86,9 @@ fn execute_tile_class_read_plan(plan: &TileClassReadPlan) -> TileClassReadOutcom
 impl TerrainVisualImpl {
     /// Select the renderer-owned W3D model path instead of compatibility cards.
     pub fn set_native_prop_models(&mut self, enabled: bool) {
-        if self.native_prop_models != enabled {
-            self.native_prop_models = enabled;
-            self.overlay_gpu_meshes_dirty = true;
+        if self.objects.native_prop_models != enabled {
+            self.objects.native_prop_models = enabled;
+            self.overlays.overlay_gpu_meshes_dirty = true;
         }
     }
     /// Admit water GameData from the world that owns this presentation.
@@ -96,26 +96,26 @@ impl TerrainVisualImpl {
         &mut self,
         rules: game_engine::common::ini::ini_game_data::TerrainWaterRules,
     ) {
-        if self.water_rules == rules {
+        if self.water.water_rules == rules {
             return;
         }
-        let time_changed = self.water_rules.time_of_day != rules.time_of_day;
-        self.water_rules = rules;
-        self.water_plane = None;
-        self.overlay.water_grid_dirty = true;
-        self.overlay.overlays_dirty = true;
+        let time_changed = self.water.water_rules.time_of_day != rules.time_of_day;
+        self.water.water_rules = rules;
+        self.water.water_plane = None;
+        self.overlays.overlay.water_grid_dirty = true;
+        self.overlays.overlay.overlays_dirty = true;
         if time_changed {
-            self.water_texture_bind_group = None;
-            self.water_texture_is_fallback = true;
-            self.water_texture_search_exhausted = false;
+            self.water_gpu.water_texture_bind_group = None;
+            self.water_gpu.water_texture_is_fallback = true;
+            self.water_gpu.water_texture_search_exhausted = false;
         }
-        if self.height_map.is_some() {
+        if self.sources.height_map.is_some() {
             self.rebuild_shoreline();
         }
     }
 
     pub fn water_rules(&self) -> game_engine::common::ini::ini_game_data::TerrainWaterRules {
-        self.water_rules
+        self.water.water_rules
     }
 
     /// Apply this world's effective Water.ini without selecting a global owner.
@@ -123,11 +123,11 @@ impl TerrainVisualImpl {
         &mut self,
         water: &game_engine::common::ini::ini_water::WaterPresentation,
     ) -> TerrainResult<()> {
-        if &self.water_presentation == water {
+        if &self.water.water_presentation == water {
             return Ok(());
         }
-        if self.water_presentation.skybox_textures != water.skybox_textures
-            || self.water_presentation.original_skybox_textures != water.original_skybox_textures
+        if self.water.water_presentation.skybox_textures != water.skybox_textures
+            || self.water.water_presentation.original_skybox_textures != water.original_skybox_textures
         {
             let original = water
                 .original_skybox_textures
@@ -136,21 +136,21 @@ impl TerrainVisualImpl {
             let effective = water.skybox_textures.each_ref().map(String::as_str);
             self.replace_skybox_textures(&original, &effective)?;
         }
-        self.water_presentation = water.clone();
-        self.water_plane = None;
-        self.overlay.water_grid_dirty = true;
-        self.overlay.overlays_dirty = true;
-        self.water_texture_bind_group = None;
-        self.water_texture_is_fallback = true;
-        self.water_texture_search_exhausted = false;
-        if self.height_map.is_some() {
+        self.water.water_presentation = water.clone();
+        self.water.water_plane = None;
+        self.overlays.overlay.water_grid_dirty = true;
+        self.overlays.overlay.overlays_dirty = true;
+        self.water_gpu.water_texture_bind_group = None;
+        self.water_gpu.water_texture_is_fallback = true;
+        self.water_gpu.water_texture_search_exhausted = false;
+        if self.sources.height_map.is_some() {
             self.rebuild_shoreline();
         }
         Ok(())
     }
 
     pub fn water_presentation(&self) -> &game_engine::common::ini::ini_water::WaterPresentation {
-        &self.water_presentation
+        &self.water.water_presentation
     }
 
     pub fn new() -> Self {
@@ -165,219 +165,56 @@ impl TerrainVisualImpl {
     ) -> Self {
         Self {
             config: TerrainConfig::default(),
-            stats: TerrainStats::default(),
+            metrics: TerrainMetrics {
+                stats: TerrainStats::default(),
+                terrain_metrics_enabled: std::env::var_os("GENERALS_TERRAIN_METRICS").is_some(),
+                terrain_metrics_frame: 0,
+            },
             enabled: true,
-            skybox_enabled: false,
-            missing_skybox_textures: HashSet::new(),
-            skybox_view_faces: (0, 0),
-            lod_setting: TerrainVisualLOD::default(),
-            filename: String::new(),
-            loaded_terrain_sources: Vec::new(),
-            terrain_definitions: TerrainDefinitionOwner::Standalone(Arc::new(
-                ini_terrain::TerrainTypes::new(),
-            )),
-            height_map: None,
-            chunk_manager: ChunkManager::new(),
-            texture_system: TerrainTextures::new(),
-            source_tiles: vec![None; NUM_SOURCE_TILES],
-            stand_in_source_tiles: vec![false; NUM_SOURCE_TILES],
-            source_tile_classes: Vec::new(),
-            source_surfaces: Vec::new(),
-            impact_road_segments: Vec::new(),
-            road_impact_surfaces: RoadImpactSurfaces::default(),
-            ranked_source_tile_classes: None,
-            #[cfg(test)]
-            texture_class_rank_builds: 0,
-
-            water_system: WaterSystem::new(),
-            water_rules: Default::default(),
-            water_presentation: Default::default(),
-            road_system: RoadSystem::new(),
-            road_presentation: Default::default(),
-            terrain_tracks: TerrainTracksRenderObjClassSystem::new(
-                TerrainTracksConfig::from_rules(rules),
-            ),
-            water_tracks: crate::terrain::WaterTracksRenderSystem::new(
-                crate::terrain::DEFAULT_WATER_TRACK_MODULES,
-            ),
-            last_water_tracks_flush: crate::terrain::WaterTracksFlush::default(),
-
-            device: None,
-            queue: None,
-            uniform_buffer: None,
-            terrain_uniforms_uploaded: None,
-            meadow: None,
-            grass_enabled: true,
-            scene_quality: TerrainQuality::High,
-            terrain_pipeline: None,
-            single_top_pipelines: None,
-            terrain_depth_pipeline: None,
-            water_pipeline: None,
-            wake_pipeline: None,
-            water_additive_pipeline: None,
-            shoreline_alpha_pipeline: None,
-            water_texture_bind_group_layout: None,
-            water_texture: None,
-            water_sampler: None,
-            water_texture_bind_group: None,
-            water_texture_is_fallback: false,
-            bound_standing_water_texture: String::new(),
-            water_texture_search_exhausted: false,
-            water_additive_blend: false,
-            river_gpu: RiverGpuState::default(),
-            shroud_gpu: ShroudGpuState::default(),
-            ground_memory_gpu: GroundMemoryGpuState::default(),
-            water_named_bind_groups: HashMap::new(),
-            road_pipeline: None,
-            bridge_pipeline: None,
-            placement_road_pipelines: None,
-            terrain_alpha_pipeline: None,
-            scorch_pipeline: None,
-            imprint_pipelines: None,
-            imprints: Vec::new(),
-            still: false,
-            snow_pipeline: None,
-            road_texture_bind_group_layout: None,
-            road_texture: None,
-            road_sampler: None,
-            road_texture_bind_group: None,
-            road_named_bind_groups: HashMap::new(),
-            road_texture_is_fallback: false,
-            road_texture_search_exhausted: false,
-            snow_texture_search_exhausted: false,
-            scorch_texture_search_exhausted: false,
-            tree_pipeline: None,
-            heightmap_texture: None,
-            blend_texture: None,
-            detail_textures: Vec::new(),
-            skybox_textures: [None, None, None, None, None],
-            skybox_face_bind_groups: [None, None, None, None, None],
-            initial_skybox_texture_names: [None, None, None, None, None],
-            current_skybox_texture_names: [None, None, None, None, None],
-            skybox_background_view: None,
-            skybox_background_bind_group: None,
-            skybox_background_pipeline: None,
-            skybox_background_bind_group_layout: None,
-            skybox_sampler: None,
-            last_skybox_face_bind: None,
-            seismic_simulations: Vec::new(),
-            water_grid_enabled: false,
-            grid_water_handle: WaterHandle(0),
-            water_grid: WaterGridCpuState::default(),
-            terrain_bibs: Vec::new(),
-            prop_meshes: Vec::new(),
-            native_prop_models: false,
-            terrain_props: Vec::new(),
-            construction_removals: Vec::new(),
+            skybox: Default::default(),
+            viewport: Default::default(),
+            sources: Default::default(),
+            roads: Default::default(),
+            water: Default::default(),
+            tracks: TerrainTracks {
+                terrain_tracks: TerrainTracksRenderObjClassSystem::new(
+                    TerrainTracksConfig::from_rules(rules),
+                ),
+                imprint_pipelines: None,
+                imprints: Vec::new(),
+                still: false,
+                tank_track_pipeline: None,
+                tank_track_draws: TankTrackDraws::default(),
+                smudge_mesh: None,
+            },
+            water_fx: Default::default(),
+            gpu: Default::default(),
+            vegetation: Default::default(),
+            water_gpu: Default::default(),
+            overlays: Default::default(),
+            bridges: Default::default(),
+            scorch: Default::default(),
+            snow: Default::default(),
+            ground: Default::default(),
+            objects: Default::default(),
+            placement: Default::default(),
             chunk_meshes: HashMap::new(),
-            texture_rules: Vec::new(),
-            water_plane: None,
-            water_plane_inputs: None,
-            water_track_meshes: Vec::new(),
-            water_track_index_buffer: None,
-            road_meshes: Vec::new(),
-            road_light_revision: 0,
-            pending_road_textures: Vec::new(),
-            projected_shadow_gpu: None,
-            tree_decal_texture_requested: false,
-            bridge_meshes: Vec::new(),
-            bridge_decks: bridge_model::BridgeDecks::default(),
-            scorch_meshes: Vec::new(),
-            scorches: TerrainScorchBuffer::new(),
-            scorch_texture: None,
-            scorch_sampler: None,
-            scorch_texture_bind_group: None,
-            scorch_texture_name: String::new(),
-            scorch_texture_is_fallback: false,
-            had_dynamic_lights: false,
-            overlay_gpu_meshes_dirty: true,
-
-            tree_buffer: W3DTreeBuffer::new(),
-            grove: Default::default(),
-            last_tree_gpu_vertices: Vec::new(),
-            tree_meshes: Vec::new(),
-            tree_atlas_texture: None,
-            tree_atlas_bind_group_layout: None,
-            tree_atlas_sampler: None,
-            tree_atlas_bind_group: None,
-            tree_sway_uniform_buffer: None,
-            tree_sway_bind_group: None,
-            terrain_camera_bind_group_layout: None,
-            terrain_camera_bind_group: None,
-            terrain_sampler: None,
-            terrain_sampler_mode: None,
-            sky: Default::default(),
-            bolt: [0.; 4],
-            quilt: None,
-            ground_resources: None,
-            quilt_stale: true,
-            terrain_metrics_enabled: std::env::var_os("GENERALS_TERRAIN_METRICS").is_some(),
-            terrain_metrics_frame: 0,
-            sun_direction: Vec3::new(0.0, -1.0, 0.0),
-            sun_color: [1.0, 0.9, 0.8],
-            ambient_color: [0.2, 0.2, 0.2],
-            has_admitted_static_lighting: false,
-            surface_wakes: Default::default(),
-            surface_history: Default::default(),
-            coastal_rocks: [[0.; 4]; 8],
-            sink_rings: [[0.; 4]; 16],
-            water_bursts: Default::default(),
-            dynamic_lights: Arc::default(),
-            dynamic_light_revision: 0,
-            build_grid: [0.; 9],
-            grid_tiles: [0; 16],
-            grid_row: [0.; 4],
-            fog_color: [0.5, 0.6, 0.7],
-            // C++ SceneClass: FogEnabled(false), FogStart(0), FogEnd(1000).
-            // A degenerate span (end <= start) keeps the shader from
-            // distance-fogging every fragment when live lighting has
-            // fog_range=None.
-            fog_start: 0.0,
-            fog_end: 0.0,
-            time: 0.0,
-            display_tick: None,
-            animation_clock: None,
-            last_water_frame: None,
-            oversize_amount: 0,
-            draw_width: NORMAL_DRAW_WIDTH,
-            draw_area_minimum: None,
-            draw_height: NORMAL_DRAW_HEIGHT,
-            draw_origin_x: 0,
-            draw_origin_y: 0,
-            use_3way_terrain_blends: 1,
-            extra_blend_tile_positions: Vec::new(),
-            source_class_texture_ids: Vec::new(),
-            source_class_texture_revision: None,
-            stable_texture_ids_cache: None,
-            overlay: OverlayGpuState::default(),
-            shoreline_meshes: Vec::new(),
-            water_grid_mesh: None,
-            polygon_water_meshes: Vec::new(),
-            bib_meshes: Vec::new(),
-            tank_track_pipeline: None,
-            tank_track_draws: TankTrackDraws::default(),
-            snow_mesh: SnowMesh::default(),
-            snow_texture: None,
-            snow_sampler: None,
-            snow_texture_bind_group: None,
-            snow_texture_name: String::new(),
-            snow_texture_is_fallback: false,
-            smudge_mesh: None,
-            flat_lod_meshes: Vec::new(),
+            lighting: Default::default(),
+            clock: Default::default(),
         }
     }
 
     /// Expose chunk manager for renderer passes.
     pub fn chunk_manager(&self) -> &ChunkManager {
-        &self.chunk_manager
+        &self.sources.chunk_manager
     }
 
     pub fn set_skybox_enabled(&mut self, enabled: bool) {
-        self.skybox_enabled = enabled;
+        self.skybox.skybox_enabled = enabled;
     }
 
     pub fn skybox_enabled(&self) -> bool {
-        self.skybox_enabled
+        self.skybox.skybox_enabled
     }
 
     /// Number of visible chunks; used to accumulate draw-call stats.
@@ -390,20 +227,20 @@ impl TerrainVisualImpl {
     /// Matches the intent of C++ `TheTerrainRenderObject->setTextureLOD(...)` called from
     /// `W3DGameClient::adjustLOD`.
     pub fn apply_texture_lod_reduction(&mut self, _reduction: i32) {
-        self.terrain_sampler = None;
-        self.terrain_sampler_mode = None;
-        self.quilt_stale = true;
+        self.gpu.terrain_sampler = None;
+        self.gpu.terrain_sampler_mode = None;
+        self.ground.quilt_stale = true;
         self.chunk_meshes.clear();
     }
 
     fn map_sample_dimensions(&self) -> Option<(i32, i32)> {
-        self.height_map
+        self.sources.height_map
             .as_ref()
             .map(|height_map| (height_map.width as i32, height_map.height as i32))
     }
 
     fn map_scale(&self) -> f32 {
-        self.height_map
+        self.sources.height_map
             .as_ref()
             .map(|height_map| height_map.scale)
             .filter(|scale| scale.is_finite() && *scale > f32::EPSILON)
@@ -411,28 +248,28 @@ impl TerrainVisualImpl {
     }
 
     fn reset_draw_area_state(&mut self) {
-        self.draw_area_minimum = None;
+        self.viewport.draw_area_minimum = None;
         self.invalidate_projected_unit_shadow_meshes();
-        self.tree_buffer.do_full_update();
-        self.oversize_amount = 0;
+        self.vegetation.tree_buffer.do_full_update();
+        self.viewport.oversize_amount = 0;
 
         if let Some((map_width, map_height)) = self.map_sample_dimensions() {
-            self.draw_width = NORMAL_DRAW_WIDTH.min(map_width).max(1);
-            self.draw_height = NORMAL_DRAW_HEIGHT.min(map_height).max(1);
-            self.draw_origin_x = ((map_width - self.draw_width) / 2).max(0);
-            self.draw_origin_y = ((map_height - self.draw_height) / 2).max(0);
+            self.viewport.draw_width = NORMAL_DRAW_WIDTH.min(map_width).max(1);
+            self.viewport.draw_height = NORMAL_DRAW_HEIGHT.min(map_height).max(1);
+            self.viewport.draw_origin_x = ((map_width - self.viewport.draw_width) / 2).max(0);
+            self.viewport.draw_origin_y = ((map_height - self.viewport.draw_height) / 2).max(0);
         } else {
-            self.draw_width = NORMAL_DRAW_WIDTH;
-            self.draw_height = NORMAL_DRAW_HEIGHT;
-            self.draw_origin_x = 0;
-            self.draw_origin_y = 0;
+            self.viewport.draw_width = NORMAL_DRAW_WIDTH;
+            self.viewport.draw_height = NORMAL_DRAW_HEIGHT;
+            self.viewport.draw_origin_x = 0;
+            self.viewport.draw_origin_y = 0;
         }
 
         self.clamp_draw_area_to_map();
     }
 
     fn recenter_draw_area_on_world_position(&mut self, world_x: f32, world_z: f32) {
-        let Some(height_map) = self.height_map.as_ref() else {
+        let Some(height_map) = self.sources.height_map.as_ref() else {
             return;
         };
 
@@ -440,22 +277,22 @@ impl TerrainVisualImpl {
         // C++ updateCenter keeps the projected coordinate fractional through
         // border addition and half-width subtraction, then assigns to Int.
         // Casting earlier shifts the window by one cell for many camera pans.
-        self.draw_origin_x =
-            (world_x / scale + height_map.border_size as f32 - self.draw_width as f32 / 2.0) as i32;
-        self.draw_origin_y = (world_z / scale + height_map.border_size as f32
-            - self.draw_height as f32 / 2.0) as i32;
+        self.viewport.draw_origin_x =
+            (world_x / scale + height_map.border_size as f32 - self.viewport.draw_width as f32 / 2.0) as i32;
+        self.viewport.draw_origin_y = (world_z / scale + height_map.border_size as f32
+            - self.viewport.draw_height as f32 / 2.0) as i32;
         self.clamp_draw_area_to_map();
     }
 
     fn draw_area_ground_height(&mut self) -> Option<f32> {
-        let map = self.height_map.as_ref()?;
+        let map = self.sources.height_map.as_ref()?;
         let bounds = [
-            self.draw_origin_x.max(0),
-            self.draw_origin_y.max(0),
-            (self.draw_origin_x + self.draw_width).min(map.width as i32),
-            (self.draw_origin_y + self.draw_height).min(map.height as i32),
+            self.viewport.draw_origin_x.max(0),
+            self.viewport.draw_origin_y.max(0),
+            (self.viewport.draw_origin_x + self.viewport.draw_width).min(map.width as i32),
+            (self.viewport.draw_origin_y + self.viewport.draw_height).min(map.height as i32),
         ];
-        if let Some(cached) = &self.draw_area_minimum
+        if let Some(cached) = &self.viewport.draw_area_minimum
             && cached.bounds == bounds
         {
             return Some(cached.height);
@@ -481,7 +318,7 @@ impl TerrainVisualImpl {
             }
         }
         let height = if minimum.is_finite() { minimum } else { map.min_height };
-        self.draw_area_minimum = Some(DrawAreaMinimum { bounds, height });
+        self.viewport.draw_area_minimum = Some(DrawAreaMinimum { bounds, height });
         Some(height)
     }
 
@@ -496,30 +333,30 @@ impl TerrainVisualImpl {
     fn clamp_draw_area_to_map(&mut self) {
         if let Some((map_width, map_height)) = self.map_sample_dimensions() {
             if map_width > 0 && map_height > 0 {
-                self.draw_width = self
-                    .draw_width
+                self.viewport.draw_width = self
+                    .viewport.draw_width
                     .clamp(0, map_width)
                     .max(1)
                     .min(map_width.max(1));
-                self.draw_height = self
-                    .draw_height
+                self.viewport.draw_height = self
+                    .viewport.draw_height
                     .clamp(0, map_height)
                     .max(1)
                     .min(map_height.max(1));
 
-                let max_origin_x = (map_width - self.draw_width).max(0);
-                let max_origin_y = (map_height - self.draw_height).max(0);
-                if self.draw_origin_x < 0 {
-                    self.draw_origin_x = 0;
+                let max_origin_x = (map_width - self.viewport.draw_width).max(0);
+                let max_origin_y = (map_height - self.viewport.draw_height).max(0);
+                if self.viewport.draw_origin_x < 0 {
+                    self.viewport.draw_origin_x = 0;
                 }
-                if self.draw_origin_y < 0 {
-                    self.draw_origin_y = 0;
+                if self.viewport.draw_origin_y < 0 {
+                    self.viewport.draw_origin_y = 0;
                 }
-                if self.draw_origin_x > max_origin_x {
-                    self.draw_origin_x = max_origin_x;
+                if self.viewport.draw_origin_x > max_origin_x {
+                    self.viewport.draw_origin_x = max_origin_x;
                 }
-                if self.draw_origin_y > max_origin_y {
-                    self.draw_origin_y = max_origin_y;
+                if self.viewport.draw_origin_y > max_origin_y {
+                    self.viewport.draw_origin_y = max_origin_y;
                 }
             }
         }
@@ -531,13 +368,13 @@ impl TerrainVisualImpl {
         };
 
         let scale = self.map_scale();
-        let border = self.height_map.as_ref().map_or(0, |map| map.border_size);
-        let origin_x = (self.draw_origin_x.clamp(0, map_width - 1) - border) as f32 * scale;
-        let origin_y = (self.draw_origin_y.clamp(0, map_height - 1) - border) as f32 * scale;
+        let border = self.sources.height_map.as_ref().map_or(0, |map| map.border_size);
+        let origin_x = (self.viewport.draw_origin_x.clamp(0, map_width - 1) - border) as f32 * scale;
+        let origin_y = (self.viewport.draw_origin_y.clamp(0, map_height - 1) - border) as f32 * scale;
         // C++ updateBlock(0, 0, m_x - 1, m_y - 1) draws `m_x` samples,
         // hence only `m_x - 1` terrain cells from the origin.
-        let max_sample_x = (self.draw_origin_x + self.draw_width - 1).clamp(0, map_width - 1);
-        let max_sample_y = (self.draw_origin_y + self.draw_height - 1).clamp(0, map_height - 1);
+        let max_sample_x = (self.viewport.draw_origin_x + self.viewport.draw_width - 1).clamp(0, map_width - 1);
+        let max_sample_y = (self.viewport.draw_origin_y + self.viewport.draw_height - 1).clamp(0, map_height - 1);
         let max_x = (max_sample_x - border) as f32 * scale;
         let max_y = (max_sample_y - border) as f32 * scale;
         (origin_x, origin_y, max_x, max_y)
@@ -560,20 +397,20 @@ impl TerrainVisualImpl {
 
     pub fn set_world_size(&mut self, width: f32, height: f32) {
         self.config.world_size = (width.max(1.0), height.max(1.0));
-        self.chunk_manager.set_config(self.config.clone());
+        self.sources.chunk_manager.set_config(self.config.clone());
         self.reset_draw_area_state();
     }
 
     pub fn debug_gpu_resources_ready(&self) -> bool {
-        self.device.is_some()
-            && self.queue.is_some()
-            && self.terrain_pipeline.is_some()
-            && self.terrain_camera_bind_group.is_some()
+        self.gpu.device.is_some()
+            && self.gpu.queue.is_some()
+            && self.gpu.terrain_pipeline.is_some()
+            && self.gpu.terrain_camera_bind_group.is_some()
     }
 
     /// C++ `W3DTerrainVisual::getRawMapHeight`.
     pub fn get_raw_map_height(&self, grid_x: i32, grid_y: i32) -> i32 {
-        let Some(height_map) = self.height_map.as_ref() else {
+        let Some(height_map) = self.sources.height_map.as_ref() else {
             return 0;
         };
         let x = grid_x + height_map.border_size;
@@ -583,7 +420,7 @@ impl TerrainVisualImpl {
 
     /// C++ `W3DTerrainVisual::setRawMapHeight`.
     pub fn set_raw_map_height(&mut self, grid_x: i32, grid_y: i32, height: i32) {
-        let Some(height_map) = self.height_map.as_mut() else {
+        let Some(height_map) = self.sources.height_map.as_mut() else {
             return;
         };
         let x = grid_x + height_map.border_size;
@@ -598,7 +435,7 @@ impl TerrainVisualImpl {
     /// Admit the byte already accepted by the receiving canonical terrain.
     /// Sample coordinates include the canonical flattened-index alias resolution.
     pub fn apply_accepted_height(&mut self, sample_x: i32, sample_y: i32, raw_height: u8) {
-        let Some(height_map) = self.height_map.as_mut() else {
+        let Some(height_map) = self.sources.height_map.as_mut() else {
             return;
         };
         height_map.set_raw_height(sample_x, sample_y, raw_height);
@@ -610,7 +447,7 @@ impl TerrainVisualImpl {
     /// A crater is one terrain edit, regardless of its number of vertices.
     pub fn apply_height_patch(&mut self, changes: &[generals_sim::terrain::TerrainHeightChange]) {
         if changes.is_empty() { return; }
-        let Some(map) = self.height_map.as_mut() else { return };
+        let Some(map) = self.sources.height_map.as_mut() else { return };
         let mut lo = glam::Vec2::splat(f32::INFINITY);
         let mut hi = -lo;
         for c in changes {
@@ -622,16 +459,16 @@ impl TerrainVisualImpl {
         let pad = glam::Vec2::splat(2. * map.scale);
         lo -= pad;
         hi += pad;
-        self.chunk_manager.mark_region_dirty(lo.x, lo.y, hi.x, hi.y);
-        self.chunk_manager.refresh_dirty_chunks(map);
-        self.chunk_meshes.retain(|id, _| self.chunk_manager.get_chunk(*id)
+        self.sources.chunk_manager.mark_region_dirty(lo.x, lo.y, hi.x, hi.y);
+        self.sources.chunk_manager.refresh_dirty_chunks(map);
+        self.chunk_meshes.retain(|id, _| self.sources.chunk_manager.get_chunk(*id)
             .is_some_and(|chunk| !Self::chunk_intersects_xz(chunk, (lo.x, lo.y, hi.x, hi.y))));
-        self.draw_area_minimum = None;
+        self.viewport.draw_area_minimum = None;
         self.invalidate_water_bed();
         self.invalidate_projected_unit_shadow_meshes();
-        self.scorches.scorches_in_buffer = 0;
-        self.scorch_meshes.clear();
-        self.road_system.invalidate_terrain_lighting();
+        self.scorch.scorches.scorches_in_buffer = 0;
+        self.scorch.meshes.clear();
+        self.roads.road_system.invalidate_terrain_lighting();
     }
 
     /// Finish a detached saved-world admission using the canonical restored
@@ -642,7 +479,7 @@ impl TerrainVisualImpl {
     ) -> Result<(), String> {
         canonical.validate()?;
         let map = self
-            .height_map
+            .sources.height_map
             .as_mut()
             .ok_or("receiving native terrain is absent")?;
         let (width, height) = canonical.extents();
@@ -668,19 +505,19 @@ impl TerrainVisualImpl {
     /// admitted by native WaveGuide callbacks after logical map configuration.
     pub fn capture_water_state(&self) -> generals_sim::terrain::WaterGridState {
         generals_sim::terrain::WaterGridState {
-            enabled: self.water_grid_enabled,
-            transform: self.water_grid.transform,
-            resolution: self.water_grid.resolution,
-            height_clamps: self.water_grid.height_clamps,
-            attenuation: self.water_grid.attenuation,
+            enabled: self.water.water_grid_enabled,
+            transform: self.water.water_grid.transform,
+            resolution: self.water.water_grid.resolution,
+            height_clamps: self.water.water_grid.height_clamps,
+            attenuation: self.water.water_grid.attenuation,
             height_deltas: self
-                .water_grid
+                .water.water_grid
                 .height_deltas
                 .iter()
                 .map(|(k, v)| (*k, *v))
                 .collect(),
             mesh_motion: self
-                .water_grid
+                .water.water_grid
                 .point_motions
                 .iter()
                 .map(|(k, v)| {
@@ -720,7 +557,7 @@ impl TerrainVisualImpl {
     ) {
         if state.enabled {
             // Original TerrainLogic::enableWaterGrid admits the authored angle and origin.
-            self.water_grid.lookup_basis = Some(WaterGridLookupBasis::from_configured_transform(
+            self.water.water_grid.lookup_basis = Some(WaterGridLookupBasis::from_configured_transform(
                 state.transform,
             ));
             self.admit_water_state(state);
@@ -732,12 +569,12 @@ impl TerrainVisualImpl {
     fn admit_water_mesh(&mut self, state: &generals_sim::terrain::WaterGridState) {
         // Presentation receives owned copies of the completed
         // logical mesh. It cannot write the terrain owner back.
-        self.water_grid.height_deltas = state
+        self.water.water_grid.height_deltas = state
             .height_deltas
             .iter()
             .map(|(key, height)| (*key, *height))
             .collect();
-        self.water_grid.point_motions = state
+        self.water.water_grid.point_motions = state
             .mesh_motion
             .iter()
             .map(|(key, motion)| {
@@ -751,48 +588,48 @@ impl TerrainVisualImpl {
                 )
             })
             .collect();
-        self.overlay.water_grid_dirty = true;
+        self.overlays.overlay.water_grid_dirty = true;
     }
 
     pub fn scorch_marks(&self) -> &[ScorchMark] {
-        self.scorches.marks()
+        self.scorch.scorches.marks()
     }
 
     pub fn scorches_mut(&mut self) -> &mut crate::terrain::scorch_mesh::TerrainScorchBuffer {
-        &mut self.scorches
+        &mut self.scorch.scorches
     }
 
     pub fn add_scorch(&mut self, location: [f32; 3], radius: f32, scorch_type: i32) -> bool {
-        self.scorches.add_scorch(location, radius, scorch_type)
+        self.scorch.scorches.add_scorch(location, radius, scorch_type)
     }
 
     pub fn clear_scorches(&mut self) {
-        self.scorches.clear();
-        self.imprints.clear();
-        self.scorch_meshes.clear();
+        self.scorch.scorches.clear();
+        self.tracks.imprints.clear();
+        self.scorch.meshes.clear();
     }
 
     /// C++ `HeightMapRenderObjClass::staticLightingChanged`.
     pub fn static_lighting_changed(&mut self) {
-        self.draw_area_minimum = None;
+        self.viewport.draw_area_minimum = None;
         self.invalidate_projected_unit_shadow_meshes();
         // BaseHeightMap invalidates GPU scorch geometry, retaining logical marks.
-        self.scorches.scorches_in_buffer = 0;
-        self.scorch_meshes.clear();
-        let Some(height_map) = self.height_map.as_ref() else {
+        self.scorch.scorches.scorches_in_buffer = 0;
+        self.scorch.meshes.clear();
+        let Some(height_map) = self.sources.height_map.as_ref() else {
             return;
         };
         // W3DView::update forwards a pending full heightmap update to trees.
-        self.tree_buffer.do_full_update();
-        self.chunk_manager.mark_region_dirty(
+        self.vegetation.tree_buffer.do_full_update();
+        self.sources.chunk_manager.mark_region_dirty(
             0.0,
             0.0,
             self.config.world_size.0,
             self.config.world_size.1,
         );
-        self.chunk_manager.refresh_dirty_chunks(height_map);
+        self.sources.chunk_manager.refresh_dirty_chunks(height_map);
         self.chunk_meshes.clear();
-        self.road_system.invalidate_terrain_lighting();
+        self.roads.road_system.invalidate_terrain_lighting();
     }
 
     /// C++ `WaterTracksRenderSystem::flush` from the live water record.
@@ -805,9 +642,9 @@ impl TerrainVisualImpl {
     }
 
     pub fn has_water_tracks_to_draw(&self) -> bool {
-        self.water_rules.show_soft_water_edge
-            && self.water_presentation.transparent_water_depth != 0.0
-            && !self.water_tracks.used_handles().is_empty()
+        self.water.water_rules.show_soft_water_edge
+            && self.water.water_presentation.transparent_water_depth != 0.0
+            && !self.water_fx.water_tracks.used_handles().is_empty()
     }
 
     fn flush_water_tracks_inner(&mut self, regions: Option<&generals_sim::terrain::WaterPolygons>) {
@@ -854,48 +691,48 @@ impl TerrainVisualImpl {
                 height.unwrap_or(self.water_y)
             }
         }
-        let show_soft = self.water_rules.show_soft_water_edge;
-        let transparent_depth = self.water_presentation.transparent_water_depth;
-        self.water_tracks
+        let show_soft = self.water.water_rules.show_soft_water_edge;
+        let transparent_depth = self.water.water_presentation.transparent_water_depth;
+        self.water_fx.water_tracks
             .set_render_enabled(show_soft, transparent_depth);
-        let (cells_x, cells_y, cell_size) = self.water_grid.resolution;
+        let (cells_x, cells_y, cell_size) = self.water.water_grid.resolution;
         let use_grid =
-            self.water_grid_enabled && cells_x >= 1.0 && cells_y >= 1.0 && cell_size > 0.0;
-        let flush = self.water_tracks.flush(&SampledWaterHeight {
+            self.water.water_grid_enabled && cells_x >= 1.0 && cells_y >= 1.0 && cell_size > 0.0;
+        let flush = self.water_fx.water_tracks.flush(&SampledWaterHeight {
             regions,
-            water_y: self.water_rules.position[2],
-            grid: use_grid.then_some(&self.water_grid),
+            water_y: self.water.water_rules.position[2],
+            grid: use_grid.then_some(&self.water.water_grid),
             world_to_grid: std::cell::OnceCell::new(),
         });
         self.receive_water_track_flush(flush);
     }
 
     fn receive_water_track_flush(&mut self, flush: crate::terrain::WaterTracksFlush) {
-        let previous = &self.last_water_tracks_flush;
-        if !self.water_track_meshes.is_empty()
+        let previous = &self.water_fx.last_water_tracks_flush;
+        if !self.water_fx.water_track_meshes.is_empty()
             && bytemuck::cast_slice::<_, u8>(&previous.vertices)
                 == bytemuck::cast_slice::<_, u8>(&flush.vertices)
             && previous.indices == flush.indices
             && previous.ranges == flush.ranges
-            && self.water_track_meshes.iter().all(|mesh| {
-                self.water_named_bind_groups.contains_key(&mesh.texture_name)
+            && self.water_fx.water_track_meshes.iter().all(|mesh| {
+                self.water_gpu.water_named_bind_groups.contains_key(&mesh.texture_name)
             })
         {
             return;
         }
         self.upload_water_track_meshes(&flush);
-        self.last_water_tracks_flush = flush;
+        self.water_fx.last_water_tracks_flush = flush;
     }
 
     fn upload_water_track_meshes(&mut self, flush: &crate::terrain::WaterTracksFlush) {
-        let Some(device) = self.device.as_ref().cloned() else {
-            self.water_track_meshes.clear();
-            self.water_track_index_buffer = None;
+        let Some(device) = self.gpu.device.as_ref().cloned() else {
+            self.water_fx.water_track_meshes.clear();
+            self.water_fx.water_track_index_buffer = None;
             return;
         };
         if flush.vertices.is_empty() || flush.indices.is_empty() {
-            self.water_track_meshes.clear();
-            self.water_track_index_buffer = None;
+            self.water_fx.water_track_meshes.clear();
+            self.water_fx.water_track_index_buffer = None;
             return;
         }
         use crate::terrain::water_tracks::resolved_water_track_texture_name;
@@ -973,7 +810,7 @@ impl TerrainVisualImpl {
                 }
             }
         }
-        self.water_track_meshes = meshes;
+        self.water_fx.water_track_meshes = meshes;
     }
 
     fn upload_water_track_run(
@@ -989,7 +826,7 @@ impl TerrainVisualImpl {
         // exact prefix can share this allocation while vertices animate.
         // Never write an existing index buffer: earlier draws may retain it.
         let index_buffer = if let Some(cached) = self
-            .water_track_index_buffer
+            .water_fx.water_track_index_buffer
             .as_ref()
             .filter(|cached| cached.indices.starts_with(indices))
         {
@@ -1000,7 +837,7 @@ impl TerrainVisualImpl {
                 contents: bytemuck::cast_slice(indices),
                 usage: wgpu::BufferUsages::INDEX,
             });
-            self.water_track_index_buffer = Some(WaterTrackIndexBuffer {
+            self.water_fx.water_track_index_buffer = Some(WaterTrackIndexBuffer {
                 indices: indices.into(),
                 buffer: buffer.clone(),
             });
@@ -1022,23 +859,23 @@ impl TerrainVisualImpl {
     }
 
     pub fn water_tracks_mut(&mut self) -> &mut crate::terrain::WaterTracksRenderSystem {
-        &mut self.water_tracks
+        &mut self.water_fx.water_tracks
     }
 
     pub fn last_water_tracks_flush(&self) -> &crate::terrain::WaterTracksFlush {
-        &self.last_water_tracks_flush
+        &self.water_fx.last_water_tracks_flush
     }
 
     pub fn debug_total_chunk_count(&self) -> usize {
-        self.chunk_manager.total_chunk_count()
+        self.sources.chunk_manager.total_chunk_count()
     }
 
     pub fn debug_pending_visible_chunk_count(&self) -> usize {
-        self.chunk_manager.pending_visible_chunk_count()
+        self.sources.chunk_manager.pending_visible_chunk_count()
     }
 
     pub fn debug_visible_chunk_count(&self) -> usize {
-        self.chunk_manager.get_visible_chunks().len()
+        self.sources.chunk_manager.get_visible_chunks().len()
     }
 
     /// Any source tile pixel data hydrated? C++ `WorldHeightMap` always has
@@ -1047,15 +884,15 @@ impl TerrainVisualImpl {
     /// asynchronously, so the radar paint source must distinguish
     /// not-yet-hydrated (None → radar fallback color) from sampled pixels.
     pub fn has_terrain_source_tiles(&self) -> bool {
-        self.source_tiles.iter().any(Option::is_some)
+        self.sources.source_tiles.iter().any(Option::is_some)
     }
 
     /// True when at least one source tile is a real Art/Terrain sample (not a stand-in).
     pub fn has_real_source_tiles(&self) -> bool {
-        self.source_tiles.iter().enumerate().any(|(index, tile)| {
+        self.sources.source_tiles.iter().enumerate().any(|(index, tile)| {
             tile.is_some()
                 && !self
-                    .stand_in_source_tiles
+                    .sources.stand_in_source_tiles
                     .get(index)
                     .copied()
                     .unwrap_or(true)
@@ -1141,7 +978,7 @@ impl TerrainVisualImpl {
         for (class_index, class) in classes.iter().enumerate() {
             if let Some((path, image, rgba)) = resolved[class_index].take() {
                 loaded += self.load_source_tiles_for_class_with_image(class, Some(rgba))?;
-                ids.push(self.texture_system.register_decoded_texture(&class.name, &path, image));
+                ids.push(self.sources.texture_system.register_decoded_texture(&class.name, &path, image));
             } else {
                 loaded += self.load_source_tiles_for_class_with_image(class, None)?;
             }
@@ -1153,33 +990,33 @@ impl TerrainVisualImpl {
     }
 
     fn admit_source_tile_classes(&mut self, classes: &[TerrainSourceTileClass]) {
-        self.ranked_source_tile_classes = None;
-        if self.source_tile_classes == classes {
+        self.sources.ranked_source_tile_classes = None;
+        if self.sources.source_tile_classes == classes {
             return;
         }
-        self.source_tile_classes = classes.to_vec();
+        self.sources.source_tile_classes = classes.to_vec();
         // Each signed tile index reserves two low orientation bits. Build the
         // bounded material table once, preserving C++ first matching class.
         use crate::terrain::scorch_mesh::ImpactSurface;
         const TILES: usize = (i16::MAX as usize >> 2) + 1;
-        self.source_surfaces.clear();
+        self.sources.source_surfaces.clear();
         for class in classes.iter().rev() {
             let Ok(first) = usize::try_from(class.first_tile) else { continue };
             if first >= TILES || class.num_tiles <= 0 { continue; }
             let end = (first + class.num_tiles as usize).min(TILES);
-            if self.source_surfaces.len() < end {
-                self.source_surfaces.resize(end, ImpactSurface::Soil);
+            if self.sources.source_surfaces.len() < end {
+                self.sources.source_surfaces.resize(end, ImpactSurface::Soil);
             }
-            self.source_surfaces[first..end].fill(ImpactSurface::from_tile(&class.name));
+            self.sources.source_surfaces[first..end].fill(ImpactSurface::from_tile(&class.name));
         }
-        self.source_class_texture_revision = None;
-        self.stable_texture_ids_cache = None;
+        self.sources.source_class_texture_revision = None;
+        self.ground.stable_texture_ids_cache = None;
         // A new class mapping can change which cliff controls a cell's
         // diagonal even when all height samples and caster poses are unchanged.
         self.chunk_meshes.clear();
-        self.quilt_stale = true;
-        self.scorches.scorches_in_buffer = 0;
-        self.scorch_meshes.clear();
+        self.ground.quilt_stale = true;
+        self.scorch.scorches.scorches_in_buffer = 0;
+        self.scorch.meshes.clear();
         self.invalidate_projected_unit_shadow_meshes();
     }
 
@@ -1210,7 +1047,7 @@ impl TerrainVisualImpl {
                 let mut candidates = Vec::new();
                 for candidate in self.source_tile_texture_candidates(&class.name) {
                     let key = candidate.replace('\\', "/");
-                    if self.texture_system.peek_decoded_image(&key).is_some() {
+                    if self.sources.texture_system.peek_decoded_image(&key).is_some() {
                         decoded.insert(key.clone());
                     }
                     candidates.push((candidate, key));
@@ -1222,7 +1059,7 @@ impl TerrainVisualImpl {
                     .resolve_source_tile_texture_path(&class.name)
                     .map(|path| {
                         let path_key = path.to_string_lossy().replace('\\', "/");
-                        if self.texture_system.peek_decoded_image(&path_key).is_some() {
+                        if self.sources.texture_system.peek_decoded_image(&path_key).is_some() {
                             decoded.insert(path_key.clone());
                         }
                         (path, path_key)
@@ -1268,7 +1105,7 @@ impl TerrainVisualImpl {
                 .collect();
             for (key, image) in decoded {
                 if let Some(image) = image {
-                    self.texture_system.insert_decoded_image(&key, image);
+                    self.sources.texture_system.insert_decoded_image(&key, image);
                 }
             }
         }
@@ -1283,7 +1120,7 @@ impl TerrainVisualImpl {
     }
 
     fn bind_source_tile_classes_as_slots(&mut self) {
-        let classes = self.source_tile_classes.clone();
+        let classes = self.sources.source_tile_classes.clone();
         let mut ids = Vec::new();
         for class in &classes {
             let Some(path) = self.resolve_source_tile_texture_path(&class.name) else {
@@ -1292,7 +1129,7 @@ impl TerrainVisualImpl {
             let Some(path_str) = path.to_str() else {
                 continue;
             };
-            if let Ok(new_ids) = self.texture_system.load_textures(&[path_str]) {
+            if let Ok(new_ids) = self.sources.texture_system.load_textures(&[path_str]) {
                 ids.extend(new_ids);
             }
         }
@@ -1330,13 +1167,13 @@ impl TerrainVisualImpl {
         if needed_len > (i16::MAX as usize >> 2) + 1 {
             return Ok(0);
         }
-        if needed_len > self.source_tiles.len() {
-            self.source_tiles.resize_with(needed_len, || None);
+        if needed_len > self.sources.source_tiles.len() {
+            self.sources.source_tiles.resize_with(needed_len, || None);
         }
 
-        if self.stand_in_source_tiles.len() < self.source_tiles.len() {
-            self.stand_in_source_tiles
-                .resize(self.source_tiles.len(), false);
+        if self.sources.stand_in_source_tiles.len() < self.sources.source_tiles.len() {
+            self.sources.stand_in_source_tiles
+                .resize(self.sources.source_tiles.len(), false);
         }
 
         // Tile extraction and mip generation are independent per 64x64 tile.
@@ -1390,8 +1227,8 @@ impl TerrainVisualImpl {
         let count = tiles.len();
         let has_real_image = resolved_image.is_some();
         for (ordinal, tile) in tiles.into_iter().enumerate() {
-            self.stand_in_source_tiles[first_tile + ordinal] = !has_real_image;
-            self.source_tiles[first_tile + ordinal] = Some(tile);
+            self.sources.stand_in_source_tiles[first_tile + ordinal] = !has_real_image;
+            self.sources.source_tiles[first_tile + ordinal] = Some(tile);
         }
 
         Ok(count)
@@ -1418,7 +1255,7 @@ impl TerrainVisualImpl {
 
         let mut candidates = Vec::new();
         {
-            let guard = self.terrain_definitions.catalog();
+            let guard = self.sources.terrain_definitions.catalog();
             let key = AsciiString::from(class_name);
             if let Some(terrain) = guard.find_terrain(&key) {
                 let texture = terrain.texture_name.as_str().trim();
@@ -1461,12 +1298,14 @@ impl TerrainVisualImpl {
         if path.is_file() {
             let bytes = std::fs::read(path).ok()?;
             return self
-                .texture_system
+                .sources.texture_system
                 .get_or_decode_image_bytes(key.as_ref(), &bytes)
                 .map(|image| (*image).clone());
         }
-        self.texture_system
+        self.sources.texture_system
             .get_or_decode_image(key.as_ref())
             .map(|image| (*image).clone())
     }
 }
+
+include!("impl_core_defaults.rs");

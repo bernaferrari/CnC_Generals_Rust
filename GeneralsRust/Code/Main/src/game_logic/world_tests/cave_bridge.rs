@@ -6,20 +6,20 @@ use crate::game_logic::host_usa_pilot::HostDeathType;
 use crate::game_logic::{ContainModuleKind, KindOf, Team, ThingTemplate};
 
 fn ensure_cave_template(logic: &mut GameLogic, name: &str) {
-    if logic.templates.contains_key(name) {
+    if logic.definitions.templates.contains_key(name) {
         return;
     }
     let mut t = ThingTemplate::new(name);
     t.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(500.0);
-    t.contain_module.kind = ContainModuleKind::Cave;
-    logic.templates.insert(name.to_string(), t);
+    t.transport.contain_module.kind = ContainModuleKind::Cave;
+    logic.definitions.templates.insert(name.to_string(), t);
 }
 
 fn create_cave(logic: &mut GameLogic, name: &str, pos: Vec3, index: i32) -> ObjectId {
     ensure_cave_template(logic, name);
-    logic.templates.get_mut(name).unwrap().contain_module.cave_index = index;
+    logic.definitions.templates.get_mut(name).unwrap().transport.contain_module.cave_index = index;
     let cave = logic.create_object(name, Team::Neutral, pos).expect("cave");
     if logic.get_player(3).is_some() {
         // The generic production factory rejects neutral players. Map-owned
@@ -31,7 +31,7 @@ fn create_cave(logic: &mut GameLogic, name: &str, pos: Vec3, index: i32) -> Obje
 }
 
 fn ensure_infantry(logic: &mut GameLogic) {
-    if logic.templates.contains_key("AmericaInfantryRanger") {
+    if logic.definitions.templates.contains_key("AmericaInfantryRanger") {
         return;
     }
     let mut t = ThingTemplate::new("AmericaInfantryRanger");
@@ -39,7 +39,7 @@ fn ensure_infantry(logic: &mut GameLogic) {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".to_string(), t);
 }
 
@@ -53,12 +53,12 @@ fn cave_index_shares_inventory_and_set_cave_index() {
     let unit = logic
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::new(5.0, 0.0, 0.0))
         .expect("ranger");
-    assert!(logic.infrastructure.cave_system.record_enter(0, unit, a, Team::USA).0);
-    assert!(logic.infrastructure.cave_system.is_in_network(0, unit));
+    assert!(logic.economy.infrastructure.cave_system.record_enter(0, unit, a, Team::USA).0);
+    assert!(logic.economy.infrastructure.cave_system.is_in_network(0, unit));
     assert!(!logic.try_set_cave_index(b, 2));
     let _ = logic.exit_cave_unit(unit, b);
     assert!(logic.try_set_cave_index(b, 2));
-    assert_eq!(logic.host_object(b).unwrap().passengers.cave_index, 2);
+    assert_eq!(logic.host_object(b).unwrap().transit.passengers.cave_index, 2);
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn first_occupant_captures_network_ranger_capture_does_not_kick() {
     let unit = logic
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::new(1.0, 0.0, 0.0))
         .expect("ranger");
-    let (ok, ev) = logic.infrastructure.cave_system.record_enter(4, unit, a, Team::USA);
+    let (ok, ev) = logic.economy.infrastructure.cave_system.record_enter(4, unit, a, Team::USA);
     assert!(ok);
     logic
         .apply_cave_capture_event_with_effects(4, ev, a, &mut Default::default())
@@ -81,7 +81,7 @@ fn first_occupant_captures_network_ranger_capture_does_not_kick() {
     assert_eq!(logic.host_object(a).unwrap().team, Team::USA);
     assert_eq!(logic.host_object(b).unwrap().team, Team::USA);
     logic.on_capture_kick_passengers(a, Team::USA, Team::China);
-    assert!(logic.infrastructure.cave_system.is_in_network(4, unit));
+    assert!(logic.economy.infrastructure.cave_system.is_in_network(4, unit));
 }
 
 #[test]
@@ -97,7 +97,7 @@ fn controllerless_collision_entry_remembers_original_team_in_receiving_world() {
             .unwrap();
         let unit = logic.host_object_mut(rider).unwrap();
         unit.owner_player_id = None;
-        unit.target = Some(cave);
+        unit.targeting.target = Some(cave);
         unit.set_ai_state(
             crate::game_logic::AIState::Entering,
             0,
@@ -110,8 +110,8 @@ fn controllerless_collision_entry_remembers_original_team_in_receiving_world() {
     let (peer, peer_cave, peer_rider) = setup();
     assert_eq!((cave, rider), (peer_cave, peer_rider));
     owner.dispatch_host_collide_modules(rider, cave).unwrap();
-    assert_eq!(owner.host_object(rider).unwrap().contained_by, Some(cave));
-    assert_eq!(peer.host_object(rider).unwrap().contained_by, None);
+    assert_eq!(owner.host_object(rider).unwrap().transit.contained_by, Some(cave));
+    assert_eq!(peer.host_object(rider).unwrap().transit.contained_by, None);
 
     let china = owner.host_default_team_id(1).unwrap();
     assert!(owner.defect_host_object(cave, china, 0));
@@ -135,7 +135,7 @@ fn collision_capture_and_cross_exit_are_isolated_between_worlds() {
             .create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO)
             .unwrap();
         let unit = logic.host_object_mut(rider).unwrap();
-        unit.target = Some(first);
+        unit.targeting.target = Some(first);
         unit.set_ai_state(
             crate::game_logic::AIState::Entering,
             0,
@@ -155,24 +155,24 @@ fn collision_capture_and_cross_exit_are_isolated_between_worlds() {
     assert_eq!(peer.cave_networks().contain_count(5), 0);
     assert!(owner.exit_cave_unit(rider, second));
     assert_eq!(owner.host_object(rider).unwrap().get_position(), Vec3::new(40.0, 0.0, 0.0));
-    assert_eq!(owner.host_object(rider).unwrap().contained_by, None);
+    assert_eq!(owner.host_object(rider).unwrap().transit.contained_by, None);
     assert_eq!(owner.host_object(first).unwrap().team, Team::Neutral);
     assert_eq!(owner.host_object(second).unwrap().team, Team::Neutral);
-    assert_eq!(peer.host_object(rider).unwrap().contained_by, None);
+    assert_eq!(peer.host_object(rider).unwrap().transit.contained_by, None);
 }
 
 #[test]
 fn collision_into_new_entrance_of_occupied_network_restores_its_team() {
     fn enter(logic: &mut GameLogic, rider: ObjectId, cave: ObjectId) {
         let unit = logic.host_object_mut(rider).unwrap();
-        unit.target = Some(cave);
+        unit.targeting.target = Some(cave);
         unit.set_ai_state(
             crate::game_logic::AIState::Entering,
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         logic.dispatch_host_collide_modules(rider, cave).unwrap();
-        assert_eq!(logic.host_object(rider).unwrap().contained_by, Some(cave));
+        assert_eq!(logic.host_object(rider).unwrap().transit.contained_by, Some(cave));
     }
 
     fn setup() -> (GameLogic, ObjectId, ObjectId, ObjectId, ObjectId) {
@@ -206,7 +206,7 @@ fn collision_into_new_entrance_of_occupied_network_restores_its_team() {
     assert_eq!(peer.host_object(first).unwrap().team, Team::USA);
     assert_eq!(peer.host_object(second).unwrap().team, Team::Neutral);
     assert_eq!(peer.cave_networks().contained_for_index(6), vec![first_rider]);
-    assert_eq!(peer.host_object(second_rider).unwrap().contained_by, None);
+    assert_eq!(peer.host_object(second_rider).unwrap().transit.contained_by, None);
 }
 
 #[test]
@@ -218,21 +218,21 @@ fn last_cave_destroy_caves_in_instead_of_eject() {
     let unit = logic
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::new(2.0, 0.0, 0.0))
         .expect("ranger");
-    assert!(logic.infrastructure.cave_system.record_enter(1, unit, a, Team::USA).0);
+    assert!(logic.economy.infrastructure.cave_system.record_enter(1, unit, a, Team::USA).0);
     if let Some((u, fixture_partition_u)) = logic.host_object_and_partition_mut(unit) {
         u.set_contained_by_with_partition_owner(Some(a), true, fixture_partition_u);
     }
     if let Some(c) = logic.host_object_mut(a) {
         let _ = c.add_occupant(unit);
-        c.health.current = 0.0;
+        c.active_body_ledger.health.current = 0.0;
         c.status.destroyed = true;
     }
     let _ = logic.mark_object_for_destruction(a, None);
     logic.process_destroy_list();
-    assert_eq!(logic.infrastructure.cave_system.cave_ins, 1);
-    assert_eq!(logic.infrastructure.cave_system.cave_in_kills, 1);
+    assert_eq!(logic.economy.infrastructure.cave_system.cave_ins, 1);
+    assert_eq!(logic.economy.infrastructure.cave_system.cave_in_kills, 1);
     let u = logic.host_object(unit);
-    assert!(u.is_none() || u.is_some_and(|o| o.status.destroyed || o.health.current <= 0.0));
+    assert!(u.is_none() || u.is_some_and(|o| o.status.destroyed || o.active_body_ledger.health.current <= 0.0));
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn occupant_death_leaves_cave_system_pool_and_reverts_team() {
     let unit = logic
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::new(2.0, 0.0, 0.0))
         .expect("ranger");
-    let (ok, ev) = logic.infrastructure.cave_system.record_enter(7, unit, a, Team::USA);
+    let (ok, ev) = logic.economy.infrastructure.cave_system.record_enter(7, unit, a, Team::USA);
     assert!(ok);
     logic
         .apply_cave_capture_event_with_effects(7, ev, a, &mut Default::default())
@@ -257,7 +257,7 @@ fn occupant_death_leaves_cave_system_pool_and_reverts_team() {
     assert_eq!(logic.host_object(b).unwrap().team, Team::USA);
     if let Some((u, fixture_partition_u)) = logic.host_object_and_partition_mut(unit) {
         u.set_contained_by_with_partition_owner(Some(a), true, fixture_partition_u);
-        u.health.current = 0.0;
+        u.active_body_ledger.health.current = 0.0;
         u.status.destroyed = true;
     }
     if let Some(c) = logic.host_object_mut(a) {
@@ -266,10 +266,10 @@ fn occupant_death_leaves_cave_system_pool_and_reverts_team() {
     let _ = logic.mark_object_for_destruction(unit, None);
     logic.process_destroy_list();
     assert!(
-        !logic.infrastructure.cave_system.is_in_network(7, unit),
+        !logic.economy.infrastructure.cave_system.is_in_network(7, unit),
         "dying occupant must leave CaveSystem pool"
     );
-    assert_eq!(logic.infrastructure.cave_system.contain_count(7), 0);
+    assert_eq!(logic.economy.infrastructure.cave_system.contain_count(7), 0);
     assert_eq!(logic.host_object(a).unwrap().team, Team::Neutral);
     assert_eq!(logic.host_object(b).unwrap().team, Team::Neutral);
 }
@@ -287,14 +287,14 @@ fn collision_entered_rider_death_restores_only_receiving_world_caves() {
             .create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO)
             .unwrap();
         let unit = logic.host_object_mut(rider).unwrap();
-        unit.target = Some(first);
+        unit.targeting.target = Some(first);
         unit.set_ai_state(
             crate::game_logic::AIState::Entering,
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         logic.dispatch_host_collide_modules(rider, first).unwrap();
-        assert_eq!(logic.host_object(rider).unwrap().contained_by, Some(first));
+        assert_eq!(logic.host_object(rider).unwrap().transit.contained_by, Some(first));
         assert_eq!(logic.host_object(first).unwrap().team, Team::USA);
         (logic, first, second, rider)
     }
@@ -302,14 +302,14 @@ fn collision_entered_rider_death_restores_only_receiving_world_caves() {
     let (mut owner, first, second, rider) = setup();
     let (peer, peer_first, peer_second, peer_rider) = setup();
     assert_eq!((first, second, rider), (peer_first, peer_second, peer_rider));
-    owner.host_object_mut(rider).unwrap().health.current = 0.0;
+    owner.host_object_mut(rider).unwrap().active_body_ledger.health.current = 0.0;
     owner.mark_object_for_destruction(rider, None).unwrap();
     owner.process_destroy_list();
     assert!(!owner.cave_networks().is_in_network(8, rider));
     assert_eq!(owner.host_object(first).unwrap().team, Team::Neutral);
     assert_eq!(owner.host_object(second).unwrap().team, Team::Neutral);
     assert!(peer.cave_networks().is_in_network(8, rider));
-    assert_eq!(peer.host_object(rider).unwrap().contained_by, Some(first));
+    assert_eq!(peer.host_object(rider).unwrap().transit.contained_by, Some(first));
     assert_eq!(peer.host_object(first).unwrap().team, Team::USA);
     assert_eq!(peer.host_object(second).unwrap().team, Team::USA);
 }
@@ -322,14 +322,14 @@ fn ini_cave_index_registers_on_create() {
     t.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(500.0);
-    t.contain_module.kind = ContainModuleKind::Cave;
-    t.contain_module.cave_index = 5;
-    logic.templates.insert("IniCave".to_string(), t);
+    t.transport.contain_module.kind = ContainModuleKind::Cave;
+    t.transport.contain_module.cave_index = 5;
+    logic.definitions.templates.insert("IniCave".to_string(), t);
     let id = logic
         .create_object("IniCave", Team::Neutral, Vec3::ZERO)
         .expect("ini cave");
-    assert_eq!(logic.host_object(id).unwrap().passengers.cave_index, 5);
-    assert_eq!(logic.infrastructure.cave_system.index_of(id), Some(5));
+    assert_eq!(logic.host_object(id).unwrap().transit.passengers.cave_index, 5);
+    assert_eq!(logic.economy.infrastructure.cave_system.index_of(id), Some(5));
 }
 
 #[test]
@@ -341,8 +341,8 @@ fn set_cave_index_runs_on_the_receiving_host() {
     let a = create_cave(&mut logic, "CaveScriptA", Vec3::ZERO, 0);
     let b = create_cave(&mut logic, "CaveScriptB", Vec3::new(40.0, 0.0, 0.0), 0);
     assert!(logic.set_host_object_name(b, "NamedCave"));
-    assert_eq!(logic.infrastructure.cave_system.index_of(a), Some(0));
-    assert_eq!(logic.infrastructure.cave_system.index_of(b), Some(0));
+    assert_eq!(logic.economy.infrastructure.cave_system.index_of(a), Some(0));
+    assert_eq!(logic.economy.infrastructure.cave_system.index_of(b), Some(0));
 
     use generals_sim::scripting::program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
@@ -368,9 +368,9 @@ fn set_cave_index_runs_on_the_receiving_host() {
     list.append_script(Box::new(script));
     dispatch_engine.set_script_list_for_player(0, Some(Box::new(list))).unwrap();
     logic.update_local_script_engine_with_owner(&dispatch_engine).unwrap();
-    assert_eq!(logic.host_object(b).unwrap().passengers.cave_index, 2);
-    assert_eq!(logic.infrastructure.cave_system.index_of(b), Some(2));
-    assert_eq!(logic.infrastructure.cave_system.index_of(a), Some(0));
+    assert_eq!(logic.host_object(b).unwrap().transit.passengers.cave_index, 2);
+    assert_eq!(logic.economy.infrastructure.cave_system.index_of(b), Some(2));
+    assert_eq!(logic.economy.infrastructure.cave_system.index_of(a), Some(0));
 }
 
 #[test]
@@ -380,27 +380,27 @@ fn dozer_bridge_repair_spawns_scaffold() {
     let mut logic = GameLogic::new();
     let mut bridge = ThingTemplate::new("TestBridgeSpan");
     bridge.add_kind_of(KindOf::Structure).set_health(200.0);
-    logic.templates.insert("TestBridgeSpan".into(), bridge);
+    logic.definitions.templates.insert("TestBridgeSpan".into(), bridge);
     let mut scaf = ThingTemplate::new(BRIDGE_SCAFFOLD_TEMPLATE);
     scaf.add_kind_of(KindOf::Structure).set_health(1.0);
     logic
-        .templates
+        .definitions.templates
         .insert(BRIDGE_SCAFFOLD_TEMPLATE.to_string(), scaf);
     let id = logic
         .create_object("TestBridgeSpan", Team::USA, Vec3::ZERO)
         .expect("bridge");
     if let Some(o) = logic.host_object_mut(id) {
-        o.health.current = 1.0;
+        o.active_body_ledger.health.current = 1.0;
     }
-    logic.infrastructure.bridge_behavior.register_span(
+    logic.economy.infrastructure.bridge_behavior.register_span(
         id,
         Vec3::new(-20.0, 0.0, -20.0),
         Vec3::new(20.0, 0.0, -20.0),
         Vec3::new(-20.0, 0.0, 20.0),
         Vec3::new(20.0, 0.0, 20.0),
     );
-    assert!(logic.infrastructure.bridge_behavior.create_scaffolding(id));
-    assert!(logic.infrastructure.bridge_behavior.is_scaffold_in_motion(id));
+    assert!(logic.economy.infrastructure.bridge_behavior.create_scaffolding(id));
+    assert!(logic.economy.infrastructure.bridge_behavior.is_scaffold_in_motion(id));
 }
 
 #[test]
@@ -410,7 +410,7 @@ fn bridge_rubble_restamps_and_splat_kills() {
     ensure_infantry(&mut logic);
     let mut bridge = ThingTemplate::new("RubbleBridge");
     bridge.add_kind_of(KindOf::Structure).set_health(100.0);
-    logic.templates.insert("RubbleBridge".into(), bridge);
+    logic.definitions.templates.insert("RubbleBridge".into(), bridge);
     let bid = logic
         .create_object("RubbleBridge", Team::USA, Vec3::new(50.0, 0.0, 50.0))
         .expect("bridge");
@@ -422,13 +422,13 @@ fn bridge_rubble_restamps_and_splat_kills() {
         )
         .expect("deck unit");
     if let Some(b) = logic.host_object_mut(bid) {
-        b.health.current = 0.0;
+        b.active_body_ledger.health.current = 0.0;
     }
     let _ = logic.sync_host_bridge_rubble_and_scaffolds();
     let unit = logic.host_object(uid).expect("unit");
-    assert!(unit.health.current <= 0.0 || unit.status.destroyed);
+    assert!(unit.active_body_ledger.health.current <= 0.0 || unit.status.destroyed);
     assert_eq!(unit.status.death_type, HostDeathType::Splatted);
-    assert!(logic.infrastructure.bridge_behavior.rubble_restamps > 0 && logic.infrastructure.bridge_behavior.splat_kills > 0);
+    assert!(logic.economy.infrastructure.bridge_behavior.rubble_restamps > 0 && logic.economy.infrastructure.bridge_behavior.splat_kills > 0);
 }
 
 #[test]
@@ -468,7 +468,7 @@ fn bridge_scaffold_pose_uses_receiving_world_after_same_id_attachment_mismatch()
     receiving.spawn_bridge_scaffolding(receiving_span);
     foreign.spawn_bridge_scaffolding(foreign_span);
     let scaffold_id = receiving
-        .infrastructure.bridge_behavior
+        .economy.infrastructure.bridge_behavior
         .span(receiving_span)
         .and_then(|span| {
             span.scaffold_anims
@@ -512,29 +512,29 @@ fn bridge_scaffold_pose_uses_receiving_world_after_same_id_attachment_mismatch()
 }
 
 fn ensure_bridge_span_and_tower(logic: &mut GameLogic) {
-    if !logic.templates.contains_key("TestBridgeSpan") {
+    if !logic.definitions.templates.contains_key("TestBridgeSpan") {
         let mut span = ThingTemplate::new("TestBridgeSpan");
         span.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::Bridge)
             .set_health(200.0);
-        logic.templates.insert("TestBridgeSpan".into(), span);
+        logic.definitions.templates.insert("TestBridgeSpan".into(), span);
     }
-    if !logic.templates.contains_key("TestBridgeTower") {
+    if !logic.definitions.templates.contains_key("TestBridgeTower") {
         let mut tower = ThingTemplate::new("TestBridgeTower");
         tower
             .add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::BridgeTower)
             .set_health(100.0);
-        logic.templates.insert("TestBridgeTower".into(), tower);
+        logic.definitions.templates.insert("TestBridgeTower".into(), tower);
     }
-    if !logic.templates.contains_key(BRIDGE_SCAFFOLD_TEMPLATE) {
+    if !logic.definitions.templates.contains_key(BRIDGE_SCAFFOLD_TEMPLATE) {
         let mut scaf = ThingTemplate::new(BRIDGE_SCAFFOLD_TEMPLATE);
         scaf.add_kind_of(KindOf::Structure).set_health(1.0);
         logic
-            .templates
+            .definitions.templates
             .insert(BRIDGE_SCAFFOLD_TEMPLATE.to_string(), scaf);
     }
-    if !logic.templates.contains_key("TestDozer") {
+    if !logic.definitions.templates.contains_key("TestDozer") {
         let mut dozer = ThingTemplate::new("TestDozer");
         dozer
             .add_kind_of(KindOf::Vehicle)
@@ -542,7 +542,7 @@ fn ensure_bridge_span_and_tower(logic: &mut GameLogic) {
             .add_kind_of(KindOf::Dozer)
             .add_kind_of(KindOf::Worker)
             .set_health(300.0);
-        logic.templates.insert("TestDozer".into(), dozer);
+        logic.definitions.templates.insert("TestDozer".into(), dozer);
     }
 }
 
@@ -557,7 +557,7 @@ fn spawn_linked_bridge(logic: &mut GameLogic) -> (ObjectId, ObjectId, ObjectId) 
     let t1 = logic
         .create_object("TestBridgeTower", Team::USA, Vec3::new(20.0, 0.0, 0.0))
         .expect("t1");
-    logic.infrastructure.bridge_behavior.register_span(
+    logic.economy.infrastructure.bridge_behavior.register_span(
         span,
         Vec3::new(-20.0, 0.0, -8.0),
         Vec3::new(-20.0, 0.0, 8.0),
@@ -565,7 +565,7 @@ fn spawn_linked_bridge(logic: &mut GameLogic) -> (ObjectId, ObjectId, ObjectId) 
         Vec3::new(20.0, 0.0, 8.0),
     );
     logic
-        .infrastructure.bridge_behavior
+        .economy.infrastructure.bridge_behavior
         .bind_towers(span, [t0, t1, ObjectId(0), ObjectId(0)]);
     (span, t0, t1)
 }
@@ -577,9 +577,9 @@ fn repair_complete_removes_scaffolding() {
     let mut logic = GameLogic::new();
     let (span, tower, _) = spawn_linked_bridge(&mut logic);
     logic.spawn_bridge_scaffolding(span);
-    assert!(logic.infrastructure.bridge_behavior.is_scaffold_present(span));
+    assert!(logic.economy.infrastructure.bridge_behavior.is_scaffold_present(span));
     let scaffold_ids = logic
-        .infrastructure.bridge_behavior
+        .economy.infrastructure.bridge_behavior
         .span(span)
         .map(|s| s.scaffold_ids.clone())
         .unwrap_or_default();
@@ -600,7 +600,7 @@ fn repair_complete_removes_scaffolding() {
     }
     logic.dozer_internal_task_complete(dozer, true);
     assert!(
-        logic.infrastructure.bridge_behavior.is_scaffold_present(span),
+        logic.economy.infrastructure.bridge_behavior.is_scaffold_present(span),
         "DozerAIUpdate's scaffold cleanup is commented out in C++"
     );
     if let Some(d) = logic.host_object_mut(dozer) {
@@ -609,7 +609,7 @@ fn repair_complete_removes_scaffolding() {
     }
     logic.dozer_internal_task_complete(dozer, true);
     assert!(
-        !logic.infrastructure.bridge_behavior.is_scaffold_present(span),
+        !logic.economy.infrastructure.bridge_behavior.is_scaffold_present(span),
         "repair-complete must clear scaffold_present"
     );
     // CPP BridgeBehavior1262 reverses each scaffold's motion. Removal is
@@ -619,7 +619,7 @@ fn repair_complete_removes_scaffolding() {
             .host_object(sid)
             .expect("teardown keeps its live object");
         assert!(!object.status.destroyed && !object.status.on_die_started);
-        assert!(object.health.current > 0.0);
+        assert!(object.active_body_ledger.health.current > 0.0);
     }
     for _ in 0..2048 {
         let _ = logic.sync_host_bridge_rubble_and_scaffolds();
@@ -645,7 +645,7 @@ fn rubble_span_is_repairable() {
     // Exercise body revival directly, not the rejected ordinary repair command.
     let mut logic = GameLogic::new();
     let (span, _, _) = spawn_linked_bridge(&mut logic);
-    let body_frame = logic.frame;
+    let body_frame = logic.timing.frame;
     if let Some(s) = logic.host_object_mut(span) {
         s.convert_bridge_to_rubble_husk(body_frame);
     }
@@ -662,30 +662,30 @@ fn rubble_span_is_repairable() {
         );
     }
     let after = logic.host_object(span).expect("span after heal");
-    assert!(after.health.current > 0.0);
+    assert!(after.active_body_ledger.health.current > 0.0);
     assert!(!after.status.keep_as_rubble);
     assert!(after.is_alive());
 
     // Heal on the clicked tower mirrors percent onto the rubble span.
     let mut logic = GameLogic::new();
     let (span, t0, _) = spawn_linked_bridge(&mut logic);
-    let body_frame = logic.frame;
+    let body_frame = logic.timing.frame;
     if let Some(s) = logic.host_object_mut(span) {
         s.convert_bridge_to_rubble_husk(body_frame);
     }
-    let t0_max = logic.host_object(t0).expect("t0").health.maximum;
+    let t0_max = logic.host_object(t0).expect("t0").active_body_ledger.health.maximum;
     // A real healing operation must change the clicked tower's health before
     // its receiving owner's synchronous bridge callbacks mirror the fraction.
-    logic.host_object_mut(t0).expect("t0").health.current = t0_max * 0.75;
+    logic.host_object_mut(t0).expect("t0").active_body_ledger.health.current = t0_max * 0.75;
     logic
         .apply_owned_healing(t0, t0_max * 0.25, None)
         .expect("receiving tower heal");
     let _ = logic.sync_host_bridge_rubble_and_scaffolds();
     let span_obj = logic.host_object(span).expect("mirrored span");
     assert!(
-        span_obj.health.current > 0.0,
+        span_obj.active_body_ledger.health.current > 0.0,
         "clicked-tower heal must revive rubble span, hp={}",
-        span_obj.health.current
+        span_obj.active_body_ledger.health.current
     );
     assert!(span_obj.is_alive());
 }
@@ -695,9 +695,9 @@ fn tower_damage_and_heal_mirror_to_span_and_siblings() {
     // C++ BridgeTowerBehavior.cpp:68-215 percent mirror.
     let mut logic = GameLogic::new();
     let (span, t0, t1) = spawn_linked_bridge(&mut logic);
-    let before_span = logic.host_object(span).expect("span").health.current;
-    let before_t1 = logic.host_object(t1).expect("t1").health.current;
-    let t0_max = logic.host_object(t0).expect("t0").health.maximum;
+    let before_span = logic.host_object(span).expect("span").active_body_ledger.health.current;
+    let before_t1 = logic.host_object(t1).expect("t1").active_body_ledger.health.current;
+    let t0_max = logic.host_object(t0).expect("t0").active_body_ledger.health.maximum;
     logic
         .apply_owned_damage(
             t0,
@@ -710,8 +710,8 @@ fn tower_damage_and_heal_mirror_to_span_and_siblings() {
         )
         .expect("receiving tower damage");
     let _ = logic.sync_host_bridge_rubble_and_scaffolds();
-    let span_hp = logic.host_object(span).expect("span").health.current;
-    let t1_hp = logic.host_object(t1).expect("t1").health.current;
+    let span_hp = logic.host_object(span).expect("span").active_body_ledger.health.current;
+    let t1_hp = logic.host_object(t1).expect("t1").active_body_ledger.health.current;
     assert!(
         span_hp < before_span - 1.0,
         "span must take mirrored % damage {before_span} -> {span_hp}"
@@ -725,8 +725,8 @@ fn tower_damage_and_heal_mirror_to_span_and_siblings() {
         .apply_owned_healing(t0, t0_max * 0.25, None)
         .expect("receiving tower healing");
     let _ = logic.sync_host_bridge_rubble_and_scaffolds();
-    let span_healed = logic.host_object(span).expect("span").health.current;
-    let t1_healed = logic.host_object(t1).expect("t1").health.current;
+    let span_healed = logic.host_object(span).expect("span").active_body_ledger.health.current;
+    let t1_healed = logic.host_object(t1).expect("t1").active_body_ledger.health.current;
     assert!(
         span_healed > span_hp + 1.0,
         "span must take mirrored % heal {span_hp} -> {span_healed}"
@@ -742,7 +742,7 @@ fn killing_tower_collapses_span_and_span_death_kills_towers() {
     // C++ tower onDie kills bridge; bridge onDie kills towers.
     let mut logic = GameLogic::new();
     let (span, t0, t1) = spawn_linked_bridge(&mut logic);
-    let max = logic.host_object(t0).expect("tower").health.maximum;
+    let max = logic.host_object(t0).expect("tower").active_body_ledger.health.maximum;
     logic
         .apply_owned_damage(
             t0,
@@ -758,11 +758,11 @@ fn killing_tower_collapses_span_and_span_death_kills_towers() {
     let span_obj = logic.host_object(span).expect("span");
     let t1_obj = logic.host_object(t1).expect("t1");
     assert!(
-        span_obj.status.keep_as_rubble || span_obj.health.current <= 0.0,
+        span_obj.status.keep_as_rubble || span_obj.active_body_ledger.health.current <= 0.0,
         "killing a tower must collapse the span"
     );
     assert!(
-        t1_obj.status.keep_as_rubble || t1_obj.health.current <= 0.0,
+        t1_obj.status.keep_as_rubble || t1_obj.active_body_ledger.health.current <= 0.0,
         "span death must kill sibling towers"
     );
 
@@ -778,11 +778,11 @@ fn killing_tower_collapses_span_and_span_death_kills_towers() {
     let t0_obj = logic.host_object(t0).expect("t0");
     let t1_obj = logic.host_object(t1).expect("t1");
     assert!(
-        t0_obj.status.keep_as_rubble || t0_obj.health.current <= 0.0,
+        t0_obj.status.keep_as_rubble || t0_obj.active_body_ledger.health.current <= 0.0,
         "span body death must kill towers"
     );
     assert!(
-        t1_obj.status.keep_as_rubble || t1_obj.health.current <= 0.0,
+        t1_obj.status.keep_as_rubble || t1_obj.active_body_ledger.health.current <= 0.0,
         "span body death must kill both towers"
     );
 }
@@ -800,7 +800,7 @@ fn ordinary_repair_command_rejects_bridge_and_tower() {
         .create_object("TestDozer", Team::USA, Vec3::ZERO)
         .expect("dozer");
     for target in [span, tower] {
-        logic.host_object_mut(target).unwrap().health.current = 1.0;
+        logic.host_object_mut(target).unwrap().active_body_ledger.health.current = 1.0;
         let command = GameCommand {
             command_type: CommandType::Repair { target_id: target },
             player_id: 0,
@@ -820,6 +820,6 @@ fn ordinary_repair_command_rejects_bridge_and_tower() {
                 .dozer_task_repair_target()
                 .is_none()
         );
-        assert!(!logic.infrastructure.bridge_behavior.is_scaffold_present(span));
+        assert!(!logic.economy.infrastructure.bridge_behavior.is_scaffold_present(span));
     }
 }

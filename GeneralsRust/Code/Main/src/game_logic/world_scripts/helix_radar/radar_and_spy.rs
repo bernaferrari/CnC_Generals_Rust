@@ -6,7 +6,7 @@ impl GameLogic {
 
     /// Host RadarScan registry.
     pub fn radar_scans(&self) -> &crate::game_logic::host_radar_scan::HostRadarScanRegistry {
-        &self.recon.radar_scans
+        &self.special_ops.recon.radar_scans
     }
 
     /// Activate RadarScan: temporary FOW reveal at `location`.
@@ -46,7 +46,7 @@ impl GameLogic {
         use glam::Vec3 as Coord3D;
 
         // C++ Object::look: Allies via Player relationship, not faction Team.
-        let player_mask = looker_mask_for_controller(&self.players, player_id);
+        let player_mask = looker_mask_for_controller(&self.roster.players, player_id);
 
         // ShroudManager grid axes are (x, y). Host residual gameplay uses glam
         // (x, z) as the ground plane (y = height). Feed horizontal plane into
@@ -54,10 +54,10 @@ impl GameLogic {
         let center = Coord3D::new(location.x, location.z, location.y);
         let radius = RADAR_SCAN_RADIUS;
         let duration = RADAR_SCAN_DURATION_FRAMES;
-        let frame = self.frame;
+        let frame = self.timing.frame;
 
         let fow_reveal_ok = {
-            let mut shroud_mgr = match self.world_services.shroud().lock() {
+            let mut shroud_mgr = match self.services.world_services.shroud().lock() {
                 Ok(mgr) => mgr,
                 Err(_) => return false,
             };
@@ -72,8 +72,8 @@ impl GameLogic {
             )
         };
 
-        let scan_id = self.recon.radar_scans.alloc_id();
-        self.recon.radar_scans.record_activation(HostRadarScan {
+        let scan_id = self.special_ops.recon.radar_scans.alloc_id();
+        self.special_ops.recon.radar_scans.record_activation(HostRadarScan {
             id: scan_id,
             player_id,
             player_mask,
@@ -98,11 +98,11 @@ impl GameLogic {
         let _ = self.spawn_radar_van_ping_with_effects(team, location, caster_id, effects);
 
         // Also enable radar UI if scripts had disabled it — scan is a radar power.
-        if !self.cinematics.radar_enabled && !self.cinematics.radar_forced {
-            self.cinematics.radar_enabled = true;
+        if !self.mission.cinematics.radar_enabled && !self.mission.cinematics.radar_forced {
+            self.mission.cinematics.radar_enabled = true;
         }
 
-        fow_reveal_ok || self.recon.radar_scans.activations() > 0
+        fow_reveal_ok || self.special_ops.recon.radar_scans.activations() > 0
     }
 
     /// Advance RadarScan: shrink FOW + expire + undo.
@@ -115,16 +115,16 @@ impl GameLogic {
         &mut self,
         _effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let mut shroud = crate::lock_or_recover(self.world_services.shroud());
-        if !self.recon.radar_scans.active_scans().is_empty() {
-            self.recon.radar_scans.apply_radii(
+        let mut shroud = crate::lock_or_recover(self.services.world_services.shroud());
+        if !self.special_ops.recon.radar_scans.active_scans().is_empty() {
+            self.special_ops.recon.radar_scans.apply_radii(
                 &mut shroud,
-                self.frame,
+                self.timing.frame,
                 generals_sim::shroud::radar_scan::radar_scan_dynamic_shroud_radius_at_elapsed,
             );
-            self.recon.radar_scans.expire(&mut shroud, self.frame);
+            self.special_ops.recon.radar_scans.expire(&mut shroud, self.timing.frame);
         }
-        shroud.process_pending_undo_shroud_reveals(self.frame);
+        shroud.process_pending_undo_shroud_reveals(self.timing.frame);
     }
 
     // -----------------------------------------------------------------------
@@ -136,7 +136,7 @@ impl GameLogic {
     pub fn spy_satellites(
         &self,
     ) -> &crate::game_logic::host_spy_satellite::HostSpySatelliteRegistry {
-        &self.recon.spy_satellites
+        &self.special_ops.recon.spy_satellites
     }
 
     #[cfg(test)]
@@ -169,18 +169,18 @@ impl GameLogic {
         };
 
         // C++ Object::look: Allies via Player relationship, not faction Team.
-        let player_mask = looker_mask_for_controller(&self.players, player_id);
+        let player_mask = looker_mask_for_controller(&self.roster.players, player_id);
 
         // ShroudManager grid axes are (x, y). Host residual gameplay uses glam
         // (x, z) as the ground plane (y = height). Feed horizontal plane into
         // shroud so temporary reveals land on FOW / PresentationFowGrid cells.
         let duration = SPY_SATELLITE_DURATION_FRAMES;
-        let frame = self.frame;
+        let frame = self.timing.frame;
 
         // C++ DynamicShroudClearingRangeUpdate starts m_currentClearingRange = 0.
         // Grow/shrink is applied each tick in update_spy_satellites.
-        let scan_id = self.recon.spy_satellites.alloc_id();
-        self.recon.spy_satellites.record_activation(HostSpySatellite {
+        let scan_id = self.special_ops.recon.spy_satellites.alloc_id();
+        self.special_ops.recon.spy_satellites.record_activation(HostSpySatellite {
             id: scan_id,
             player_id,
             player_mask,
@@ -209,7 +209,7 @@ impl GameLogic {
         #[cfg(not(feature = "game_client"))]
         let _ = ping;
 
-        self.recon.spy_satellites.activations() > 0
+        self.special_ops.recon.spy_satellites.activations() > 0
     }
 
     /// Host SpyDrone: spawn a selectable stealthed AmericaVehicleSpyDrone scout.
@@ -253,23 +253,23 @@ impl GameLogic {
 
         {
             let tpl = self
-                .templates
+                .definitions.templates
                 .entry(SPY_DRONE_TEMPLATE.into())
                 .or_insert_with(|| {
                     let mut t = ThingTemplate::new(SPY_DRONE_TEMPLATE);
                     t.set_health(SPY_DRONE_MAX_HEALTH);
-                    t.sight_range = SPY_DRONE_VISION_RANGE;
-                    t.shroud_clearing_range = 0.0;
+                    t.vision.sight_range = SPY_DRONE_VISION_RANGE;
+                    t.vision.shroud_clearing_range = 0.0;
                     t.model_name = Some(SPY_DRONE_MODEL.to_string());
                     t
                 });
             tpl.add_kind_of(KindOf::Vehicle);
             tpl.add_kind_of(KindOf::Drone);
             tpl.add_kind_of(KindOf::Selectable);
-            if tpl.sight_range <= 0.0 {
-                tpl.sight_range = SPY_DRONE_VISION_RANGE;
+            if tpl.vision.sight_range <= 0.0 {
+                tpl.vision.sight_range = SPY_DRONE_VISION_RANGE;
             }
-            if tpl.locomotor_name.is_none() {
+            if tpl.locomotion.locomotor_name.is_none() {
                 tpl.set_locomotor_name(SPY_DRONE_LOCOMOTOR);
             }
         }
@@ -282,12 +282,12 @@ impl GameLogic {
                 Some(owner_player_id)
             }
             Some(caster) => self
-                .players
+                .roster.players
                 .get(&player_id)
                 .filter(|player| player.is_alive && player.team == caster.team)
                 .map(|player| player.id),
             None => self
-                .players
+                .roster.players
                 .get(&player_id)
                 .filter(|player| player.is_alive && player.team == team)
                 .map(|player| player.id),
@@ -326,30 +326,30 @@ impl GameLogic {
             effects,
         );
         let spawn_ok = spawned_id.is_some();
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let start_radius = spy_drone_scan_radius_after_updates(0);
         let spy_locomotor = spawned_id
             .and_then(|id| self.host_object(id))
             .filter(|object| object.movement.max_speed <= 10.01)
             .and_then(|_| self.resolve_receiving_locomotor(SPY_DRONE_LOCOMOTOR));
         if let Some(id) = spawned_id {
-            let random = self.logic_random.clone();
+            let random = self.timing.logic_random.clone();
             if let Some((obj, health_events, partition)) = self.host_object_health_partition_mut(id)
             {
-                obj.health.maximum = SPY_DRONE_MAX_HEALTH;
+                obj.active_body_ledger.health.maximum = SPY_DRONE_MAX_HEALTH;
                 Self::write_object_health_authority_aware(obj, SPY_DRONE_MAX_HEALTH, health_events);
                 obj.template_mut().add_kind_of(KindOf::Selectable);
                 obj.template_mut().add_kind_of(KindOf::Vehicle);
                 obj.template_mut().add_kind_of(KindOf::Drone);
                 obj.set_status_unselectable(false);
                 obj.set_status_stealthed(true);
-                obj.concealment.innate_stealth = true;
+                obj.sensors.concealment.innate_stealth = true;
 
-                obj.detector.enabled = true;
-                obj.detector.range = SPY_DRONE_VISION_RANGE;
+                obj.sensors.detector.enabled = true;
+                obj.sensors.detector.range = SPY_DRONE_VISION_RANGE;
 
                 obj.apply_stealth_detector_ctor_stagger(frame, &random);
-                obj.vision.vision_range = SPY_DRONE_VISION_RANGE;
+                obj.sensors.vision.vision_range = SPY_DRONE_VISION_RANGE;
                 obj.set_shroud_clearing_range_with_partition_owner(start_radius, partition);
                 if obj.movement.max_speed <= 10.01 {
                     if let Some(binding) = spy_locomotor {
@@ -362,18 +362,18 @@ impl GameLogic {
                         obj.movement.turn_rate = 180.0_f32.to_radians();
                     }
                 }
-                if obj.locomotor.loco_preferred_height <= 0.0 {
-                    obj.locomotor.loco_preferred_height = SPY_DRONE_PREFERRED_HEIGHT;
+                if obj.motion.locomotor.loco_preferred_height <= 0.0 {
+                    obj.motion.locomotor.loco_preferred_height = SPY_DRONE_PREFERRED_HEIGHT;
                 }
                 if let Some(cid) = caster_id {
-                    obj.producer_id = Some(cid);
+                    obj.work.producer_id = Some(cid);
                     obj.bind_special_power_completion_creator(cid.0);
                 }
             }
         }
 
         let mut player_mask = 0u32;
-        for (&pid, player) in &self.players {
+        for (&pid, player) in &self.roster.players {
             if player.team == team {
                 player_mask |= 1u32 << pid.min(31);
             }
@@ -382,8 +382,8 @@ impl GameLogic {
             player_mask = 1u32 << player_id.min(31);
         }
 
-        let act_id = self.recon.spy_drones.alloc_id();
-        self.recon.spy_drones.record_activation(HostSpyDrone {
+        let act_id = self.special_ops.recon.spy_drones.alloc_id();
+        self.special_ops.recon.spy_drones.record_activation(HostSpyDrone {
             id: act_id,
             player_id,
             player_mask,
@@ -412,7 +412,7 @@ impl GameLogic {
 
     /// Host SpyDrone registry.
     pub fn spy_drones(&self) -> &crate::game_logic::host_spy_drone::HostSpyDroneRegistry {
-        &self.recon.spy_drones
+        &self.special_ops.recon.spy_drones
     }
 
     #[cfg(test)]
@@ -427,19 +427,19 @@ impl GameLogic {
     ) {
         #[cfg(feature = "game_client")]
         self.update_spy_grid_decals(effects);
-        if self.recon.spy_satellites.active_scans().is_empty() {
-            self.recon.spy_drones.prune_expired(self.frame);
+        if self.special_ops.recon.spy_satellites.active_scans().is_empty() {
+            self.special_ops.recon.spy_drones.prune_expired(self.timing.frame);
             return;
         }
-        let mut shroud = crate::lock_or_recover(self.world_services.shroud());
-        self.recon.spy_satellites.apply_radii(
+        let mut shroud = crate::lock_or_recover(self.services.world_services.shroud());
+        self.special_ops.recon.spy_satellites.apply_radii(
             &mut shroud,
-            self.frame,
+            self.timing.frame,
             crate::game_logic::host_spy_satellite::spy_satellite_dynamic_shroud_radius_at_elapsed,
         );
-        self.recon.spy_satellites.confirm_reveals(&shroud);
-        self.recon.spy_satellites.expire(&mut shroud, self.frame);
-        self.recon.spy_drones.prune_expired(self.frame);
-        shroud.process_pending_undo_shroud_reveals(self.frame);
+        self.special_ops.recon.spy_satellites.confirm_reveals(&shroud);
+        self.special_ops.recon.spy_satellites.expire(&mut shroud, self.timing.frame);
+        self.special_ops.recon.spy_drones.prune_expired(self.timing.frame);
+        shroud.process_pending_undo_shroud_reveals(self.timing.frame);
     }
 }

@@ -12,7 +12,7 @@ fn laser_abort_resets_primary_weapon_lock() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryMissileDefender".into(), md);
     let md_id = game_logic
         .create_object(
@@ -26,12 +26,12 @@ fn laser_abort_resets_primary_weapon_lock() {
         .expect("tgt");
     {
         let md = game_logic.host_object_mut(md_id).expect("md");
-        md.weapon = Some(crate::game_logic::Weapon {
+        md.armament.weapon = Some(crate::game_logic::Weapon {
             damage: 10.0,
             range: 200.0,
             ..crate::game_logic::Weapon::default()
         });
-        md.secondary_weapon = md.weapon.clone();
+        md.armament.secondary_weapon = md.armament.weapon.clone().map(Box::new);
         let _ = md.set_weapon_lock(1, WeaponLockType::LockedTemporarily);
     }
     assert!(game_logic.activate_missile_defender_laser_guided(md_id, tgt_id));
@@ -43,8 +43,8 @@ fn laser_abort_resets_primary_weapon_lock() {
         .update_ai(&[md_id, tgt_id], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
     let md = game_logic.host_object(md_id).expect("md");
-    assert_eq!(md.firing.weapon_lock_slot, 0, "laser abort must lock PRIMARY");
-    assert_eq!(md.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(md.armament.firing.weapon_lock_slot, 0, "laser abort must lock PRIMARY");
+    assert_eq!(md.armament.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
 }
 
 #[test]
@@ -68,7 +68,7 @@ fn disable_vehicle_hack_command_disables_after_reach() {
     let initial_health = game_logic
         .host_object(target_id)
         .expect("target should exist")
-        .health
+        .active_body_ledger.health
         .current;
 
     game_logic.queue_command(crate::command_system::GameCommand {
@@ -91,7 +91,7 @@ fn disable_vehicle_hack_command_disables_after_reach() {
             AIState::SpecialAbility,
             "disable hack must enter SpecialAbility on issue"
         );
-        assert_eq!(lotus.target, Some(target_id));
+        assert_eq!(lotus.targeting.target, Some(target_id));
     }
     assert!(
         !game_logic
@@ -116,7 +116,7 @@ fn disable_vehicle_hack_command_disables_after_reach() {
 
     // Within StartAbilityRange 150 (not melee pad).
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (lotus, fixture_partition_lotus) = game_logic
             .host_object_and_partition_mut(lotus_id)
             .expect("lotus should exist");
@@ -131,7 +131,7 @@ fn disable_vehicle_hack_command_disables_after_reach() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        lotus.target = Some(target_id);
+        lotus.targeting.target = Some(target_id);
     }
     game_logic
         .update_ai(&[lotus_id, target_id], 1.0 / 60.0)
@@ -154,7 +154,7 @@ fn disable_vehicle_hack_command_disables_after_reach() {
         .host_object(target_id)
         .expect("target should exist");
     assert_eq!(
-        target_after.health.current, initial_health,
+        target_after.active_body_ledger.health.current, initial_health,
         "disable hack residual must not damage HP"
     );
     assert_eq!(
@@ -172,8 +172,8 @@ fn disable_vehicle_hack_command_disables_after_reach() {
     // GameLogic.cpp:3783-3792 checks disabled status at end of frame;
     // Object.cpp:2317-2328 clears it at the deadline, after the AI phase.
     let until = target_after.status.disabled_hacked_until_frame;
-    assert!(until > game_logic.frame);
-    game_logic.frame = until - 1;
+    assert!(until > game_logic.timing.frame);
+    game_logic.timing.frame = until - 1;
     game_logic.expire_owned_disabled_statuses();
     assert!(
         game_logic
@@ -181,7 +181,7 @@ fn disable_vehicle_hack_command_disables_after_reach() {
             .unwrap()
             .is_hacked_disabled()
     );
-    game_logic.frame = until;
+    game_logic.timing.frame = until;
     game_logic
         .update_ai(&[target_id], 1.0 / 60.0)
         .expect("receiving AI operation succeeds");
@@ -210,17 +210,17 @@ fn black_lotus_capture_building_without_upgrade() {
     // Retail BlackLotus authors the CaptureBuilding SpecialPower module on
     // the template; the shared bare fixture omits it and the capture command
     // fails closed without it (no any-unit fallback, SpecialPower.cpp:308).
-    if let Some(template) = game_logic.templates.get_mut("ChinaInfantryBlackLotus") {
-        template.capture_power = crate::game_logic::CapturePowerKind::BlackLotus;
+    if let Some(template) = game_logic.definitions.templates.get_mut("ChinaInfantryBlackLotus") {
+        template.capture.power = crate::game_logic::CapturePowerKind::BlackLotus;
         // Retail SpecialAbilityUpdate ModuleTag_09
         // (ChinaInfantry.ini:164817-164829): StartAbilityRange 150, UnpackTime
         // 6730, PreparationTime 6000, PackTime 2800. The capture machine
         // refuses to invent a zero-duration ability from a partial parse —
         // without these the Capturing state aborts on the first in-range tick.
-        template.capture_start_ability_range = Some(150.0);
-        template.capture_unpack_time_ms = Some(6_730);
-        template.capture_preparation_time_ms = Some(6_000);
-        template.capture_pack_time_ms = Some(2_800);
+        template.capture.start_ability_range = Some(150.0);
+        template.capture.unpack_time_ms = Some(6_730);
+        template.capture.preparation_time_ms = Some(6_000);
+        template.capture.pack_time_ms = Some(2_800);
     }
     ensure_test_structure_template(&mut game_logic);
     ensure_test_player_for_team(&mut game_logic, Team::China);
@@ -262,7 +262,7 @@ fn black_lotus_capture_building_without_upgrade() {
             AIState::Capturing,
             "Black Lotus CaptureBuilding must enter Capturing without upgrade"
         );
-        assert_eq!(lotus.target, Some(building_id));
+        assert_eq!(lotus.targeting.target, Some(building_id));
     }
     assert_eq!(game_logic.hero_abilities().building_captures, 0);
 
@@ -278,7 +278,7 @@ fn black_lotus_capture_building_without_upgrade() {
 
     // Within residual range 150.
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (lotus, fixture_partition_lotus) = game_logic
             .host_object_and_partition_mut(lotus_id)
             .expect("lotus");
@@ -297,7 +297,7 @@ fn black_lotus_capture_building_without_upgrade() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        lotus.target = Some(building_id);
+        lotus.targeting.target = Some(building_id);
     }
     // Retail ModuleTag_09 runs unpack 6730ms → preparation 6000ms → trigger →
     // pack 2800ms as one channel; drive to completion with bounded per-frame
@@ -305,7 +305,7 @@ fn black_lotus_capture_building_without_upgrade() {
     // left the Capturing state (startPacking keeps AIState::Capturing through
     // the pack timer, update.rs SpecialAbilityUpdate.cpp:1812-1836 parity).
     for _ in 0..2400 {
-        game_logic.frame = game_logic.frame.saturating_add(1);
+        game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
         game_logic
             .update_ai(&[lotus_id, building_id], LOGIC_FRAME_TIMESTEP)
             .expect("receiving AI operation succeeds");
@@ -394,7 +394,7 @@ fn ecm_missile_jam_scatters_in_flight_projectile() {
         crate::game_logic::AttackFireResult::Continue,
         "retail PreAttackDelay = 250ms"
     );
-    logic.frame += 8;
+    logic.timing.frame += 8;
     assert_eq!(
         logic.attack_fire_weapon_update(source, target, 10.3),
         crate::game_logic::AttackFireResult::Success
@@ -402,7 +402,7 @@ fn ecm_missile_jam_scatters_in_flight_projectile() {
     logic.drain_pending_projectiles_into_combat();
     let (missile, target_before, victim_before, launch_pos) = {
         let shot = logic
-            .combat_system
+            .weapons.combat_system
             .projectiles_snapshot()
             .into_iter()
             .find(|shot| shot.projectile_object_name == "TomahawkMissile")
@@ -422,41 +422,41 @@ fn ecm_missile_jam_scatters_in_flight_projectile() {
         glam::Vec2::new(launch_pos.x, launch_pos.z).length() <= HOST_ECM_JAM_RADIUS + 0.01,
         "fixture places the jammer on the missile"
     );
-    let hp_before = logic.objects[&missile].health.current;
-    logic.logic_random.script_raw([0x8000_0000; 8]);
+    let hp_before = logic.objects[&missile].active_body_ledger.health.current;
+    logic.timing.logic_random.script_raw([0x8000_0000; 8]);
 
     // Retail TomahawkMissile: MaxHealth 200, SubdualDamageCap 400. One 100-
     // point pulse is only accumulation; the second 650ms pulse crosses the
     // ActiveBody isSubdued threshold and owns the scatter edge.
-    let rng_before = logic.logic_random.seed_words();
+    let rng_before = logic.timing.logic_random.seed_words();
     logic.tick_native_lifecycle(ecm).unwrap();
     logic.apply_owned_projectileless_delayed_damage().unwrap();
-    assert_eq!(logic.objects[&missile].subdual_damage, 100.0);
+    assert_eq!(logic.objects[&missile].active_body_ledger.subdual_damage, 100.0);
     assert_eq!(logic.observations.combat.ecm_missiles_jammed, 0);
-    assert_eq!(logic.logic_random.seed_words(), rng_before);
+    assert_eq!(logic.timing.logic_random.seed_words(), rng_before);
     assert_eq!(
-        logic.combat_system.projectiles_snapshot().iter().find(|shot| shot.id == missile).unwrap().target_id,
+        logic.weapons.combat_system.projectiles_snapshot().iter().find(|shot| shot.id == missile).unwrap().target_id,
         Some(target),
         "sub-threshold accumulation must not clear the object lock"
     );
 
-    logic.frame += ECM_MISSILE_JAMMER_DELAY_FRAMES - 1;
+    logic.timing.frame += ECM_MISSILE_JAMMER_DELAY_FRAMES - 1;
     logic.tick_native_lifecycle(ecm).unwrap();
     logic.apply_owned_projectileless_delayed_damage().unwrap();
-    assert_eq!(logic.objects[&missile].subdual_damage, 100.0);
-    logic.frame += 1;
-    let mut expected_random = logic.logic_random.clone();
+    assert_eq!(logic.objects[&missile].active_body_ledger.subdual_damage, 100.0);
+    logic.timing.frame += 1;
+    let mut expected_random = logic.timing.logic_random.clone();
     let _ = expected_random.next_int(-75, 75);
     let _ = expected_random.next_int(-75, 75);
     logic.tick_native_lifecycle(ecm).unwrap();
     logic.apply_owned_projectileless_delayed_damage().unwrap();
     assert_eq!(
-        logic.logic_random.seed_words(),
+        logic.timing.logic_random.seed_words(),
         expected_random.seed_words(),
         "the subdued edge consumes exactly the two retail scatter draws"
     );
 
-    assert_eq!(logic.objects[&missile].subdual_damage, 200.0);
+    assert_eq!(logic.objects[&missile].active_body_ledger.subdual_damage, 200.0);
     assert!(logic.observations.combat.ecm_missiles_jammed > 0);
     let object = logic.objects.get(&missile).expect("missile still exists");
     assert!(object.is_alive(), "jam must not explode the missile");
@@ -467,12 +467,12 @@ fn ecm_missile_jam_scatters_in_flight_projectile() {
         "MissileAIUpdate.cpp:784 sets MODELCONDITION_JAMMED"
     );
     assert!(
-        (object.health.current - hp_before).abs() < 1e-3,
+        (object.active_body_ledger.health.current - hp_before).abs() < 1e-3,
         "SUBDUAL_MISSILE must not deal HP, before={hp_before} after={}",
-        object.health.current
+        object.active_body_ledger.health.current
     );
     let shot = logic
-        .combat_system
+        .weapons.combat_system
         .projectiles_snapshot()
         .into_iter()
         .find(|shot| shot.id == missile)
@@ -490,7 +490,7 @@ fn ecm_missile_jam_scatters_in_flight_projectile() {
     let first_scattered_goal = shot.target_position;
     logic.jam_combat_projectile_after_subdual_edge(missile);
     let after_second_edge = logic
-        .combat_system
+        .weapons.combat_system
         .projectiles_snapshot()
         .into_iter()
         .find(|shot| shot.id == missile)
@@ -530,7 +530,7 @@ fn authored_jam_scatter_radius_changes_observable_machine_goal() {
     );
     assert_eq!(
         logic
-            .combat_rules.projectile_definitions
+            .rules.combat_rules.projectile_definitions
             .missile_distance_scatter_when_jammed("TomahawkMissile"),
         100.0
     );
@@ -539,29 +539,29 @@ fn authored_jam_scatter_radius_changes_observable_machine_goal() {
         logic.attack_fire_weapon_update(source, target, 10.0),
         crate::game_logic::AttackFireResult::Continue
     );
-    logic.frame += 8;
+    logic.timing.frame += 8;
     assert_eq!(
         logic.attack_fire_weapon_update(source, target, 10.3),
         crate::game_logic::AttackFireResult::Success
     );
     logic.drain_pending_projectiles_into_combat();
     let missile = logic
-        .combat_system
+        .weapons.combat_system
         .projectiles_snapshot()
         .into_iter()
         .find(|shot| shot.projectile_object_name == "TomahawkMissile")
         .expect("authored tomahawk projectile")
         .id;
     let victim_pos = logic.objects[&target].get_position();
-    logic.logic_random.script_raw([0x8000_0000; 8]);
-    let mut expected_random = logic.logic_random.clone();
+    logic.timing.logic_random.script_raw([0x8000_0000; 8]);
+    let mut expected_random = logic.timing.logic_random.clone();
     let expected_x = expected_random.next_int(-100, 100) as f32;
     let expected_z = expected_random.next_int(-100, 100) as f32;
 
     logic.jam_combat_projectile_after_subdual_edge(missile);
 
     let shot = logic
-        .combat_system
+        .weapons.combat_system
         .projectiles_snapshot()
         .into_iter()
         .find(|shot| shot.id == missile)

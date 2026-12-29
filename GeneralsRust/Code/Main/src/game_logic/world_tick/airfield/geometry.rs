@@ -65,7 +65,7 @@ pub(super) fn horiz_dist_sq(a: glam::Vec3, b: glam::Vec3) -> f32 {
 impl GameLogic {
     #[inline]
     pub(super) fn is_aircraft(object: &Object) -> bool {
-        object.is_kind_of(KindOf::Aircraft) || object.object_type == ObjectType::Aircraft
+        object.is_kind_of(KindOf::Aircraft) || object.identity.object_type == ObjectType::Aircraft
     }
 
     /// C++ `KINDOF_PRODUCED_AT_HELIPAD` — authored KindOf bit only.
@@ -124,8 +124,8 @@ impl GameLogic {
             PARKING_PLACE_RUNWAY_APPROACH_DIST, PARKING_PLACE_RUNWAY_PREP_SPACING,
         };
         let airfield = self.objects.get(&airfield_id)?;
-        let metadata = airfield.thing().template.parking_place.as_ref()?;
-        let spaces = self.airfields.parking.stalls(airfield_id)?;
+        let metadata = airfield.thing().template.docking.parking_place.as_ref()?;
+        let spaces = self.logistics.airfields.parking.stalls(airfield_id)?;
         let index = spaces
             .iter()
             .position(|space| space.object_id == Some(jet_id))?;
@@ -139,7 +139,7 @@ impl GameLogic {
                     self.query_pristine_world_bone_poses(airfield, Some(assets), bone, 0, 1, 0, 0)
                         .map(|poses| poses.into_iter().next().unwrap_or(fallback))
                         .map_err(|error| {
-                            log::warn!("{} logical bone {bone}: {error}", airfield.template_name);
+                            log::warn!("{} logical bone {bone}: {error}", airfield.identity.template_name);
                         })
                         .ok()
                 };
@@ -237,7 +237,7 @@ impl GameLogic {
         };
         info.runway_approach.y =
             runway_end.y + metadata.approach_height + metadata.landing_deck_height_offset;
-        if self.airfields.runways.slots(airfield_id).get(col)
+        if self.logistics.airfields.runways.slots(airfield_id).get(col)
             .is_some_and(|slot| slot.was_in_line && slot.occupant == Some(jet_id))
         {
             info.runway_start = info.runway_prep;
@@ -250,7 +250,7 @@ impl GameLogic {
         let deck = airfield
             .thing()
             .template
-            .parking_place
+            .docking.parking_place
             .as_ref()
             .map(|metadata| metadata.landing_deck_height_offset)
             .unwrap_or(0.0);
@@ -265,7 +265,7 @@ impl GameLogic {
         self.objects.get(&id).is_some_and(|object| {
             std::sync::Weak::ptr_eq(
                 birth,
-                &std::sync::Arc::downgrade(&object.visual_draw_identity_token),
+                &std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
             )
         })
     }

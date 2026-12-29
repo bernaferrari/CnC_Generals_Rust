@@ -18,7 +18,7 @@ fn receiving_frame_reports_a_created_object_by_its_id() {
     template.set_health(120.0);
     template.add_kind_of(KindOf::Infantry);
     template.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("FrameRanger".into(), template);
+    logic.definitions.templates.insert("FrameRanger".into(), template);
     let position = Vec3::new(8.0, 0.0, 16.0);
     let id = logic
         .create_object("FrameRanger", Team::USA, position)

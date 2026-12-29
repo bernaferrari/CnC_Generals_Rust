@@ -43,13 +43,13 @@ impl GameLogic {
             .laser_beams()
             .filter_map(|(id, object, lifetime)| {
                 (lifetime.kind == LaserBeamKind::MissileDefender
-                    && object.producer_id == Some(shooter_id)).then_some(id)
+                    && object.work.producer_id == Some(shooter_id)).then_some(id)
             })
             .collect();
         for sid in stale {
             if let Some(o) = self.objects.get_mut(&sid) {
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
@@ -59,12 +59,12 @@ impl GameLogic {
         }
 
         let beam_name = LASER_GUIDED_SPECIAL_OBJECT;
-        if !self.templates.contains_key(beam_name) {
+        if !self.definitions.templates.contains_key(beam_name) {
             let mut t = ThingTemplate::new(beam_name);
             t.add_kind_of(KindOf::Immobile)
                 .set_health(LASER_GUIDED_BEAM_MAX_HEALTH)
                 .set_cost(0, 0);
-            self.templates.insert(beam_name.to_string(), t);
+            self.definitions.templates.insert(beam_name.to_string(), t);
         }
         let team = self
             .objects
@@ -81,24 +81,24 @@ impl GameLogic {
             presentation_effects,
         )?;
         let expires = self
-            .frame
+            .timing.frame
             .saturating_add(LASER_GUIDED_BEAM_LIFETIME_FRAMES.max(1));
         if let Some(o) = self.objects.get_mut(&bid) {
-            o.producer_id = Some(shooter_id);
+            o.work.producer_id = Some(shooter_id);
             o.set_body_max_health_with_mode(
                 LASER_GUIDED_BEAM_MAX_HEALTH,
                 crate::game_logic::object::MaxHealthChange::FullyHeal,
             );
             self.feedback.health_events
-                .record_applied_heal(o.id, o.health.current);
+                .record_applied_heal(o.id, o.active_body_ledger.health.current);
         }
         self.objects.replace_laser_beam(bid, Some(LaserBeamLifetime {
             kind: LaserBeamKind::MissileDefender,
             expires_at: expires,
         }));
-        self.weapon_fire.weapon_lasers
+        self.weapons.weapon_fire.weapon_lasers
             .retain(|laser| laser.from_id != shooter_id || laser.laser_name != beam_name);
-        self.weapon_fire.weapon_lasers
+        self.weapons.weapon_fire.weapon_lasers
             .push(WeaponLaserBeam::with_bone_lifetime(
                 beam_name,
                 LASER_GUIDED_ATTACH_BONE,
@@ -106,7 +106,7 @@ impl GameLogic {
                 Some(target_id),
                 (from.x, from.y, from.z),
                 (to.x, to.y, to.z),
-                self.frame,
+                self.timing.frame,
                 LASER_GUIDED_BEAM_LIFETIME_FRAMES,
             ));
         #[cfg(test)] {
@@ -126,7 +126,7 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let due: Vec<ObjectId> = self
             .objects
             .laser_beams()
@@ -134,7 +134,7 @@ impl GameLogic {
                 if lifetime.kind != LaserBeamKind::MissileDefender {
                     return None;
                 }
-                let producer_dead = object.producer_id.is_some_and(|producer| {
+                let producer_dead = object.work.producer_id.is_some_and(|producer| {
                     self.objects.get(&producer).is_none_or(|p| !p.is_alive() || p.status.destroyed)
                 });
                 (lifetime.expires_at <= frame || producer_dead).then_some(id)
@@ -143,7 +143,7 @@ impl GameLogic {
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
@@ -176,7 +176,7 @@ impl GameLogic {
         if !can_activate_laser_guided(
             obj.plays(crate::game_logic::Role::MissileDefender),
             obj.is_alive(),
-        ) || obj.secondary_weapon.is_none()
+        ) || obj.armament.secondary_weapon.is_none()
         {
             return None;
         }
@@ -211,7 +211,7 @@ impl GameLogic {
         };
         if !laser_guided_in_start_range(dist) {
             // C++ initiateIntent then update() approachTarget (aiMoveToObject).
-            self.unit_abilities.hero_abilities.set_ability_channel(
+            self.special_ops.unit_abilities.hero_abilities.set_ability_channel(
                 object_id,
                 SpecialAbilityChannel::new(
                     SpecialAbilityKind::LaserGuided,
@@ -225,12 +225,12 @@ impl GameLogic {
                     Some(target_id),
                     &mut self.events.attack_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    self.frame,
+                    self.timing.frame,
                     &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
                 obj.set_ai_state(
                     AIState::SpecialAbility,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
@@ -275,7 +275,7 @@ impl GameLogic {
             ));
             obj.set_ai_state(
                 AIState::SpecialAbility,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             obj.set_status_using_ability(true);
@@ -303,7 +303,7 @@ impl GameLogic {
             timings.prep_ms,
         );
         channel.special_object_id = special_object_id;
-        self.unit_abilities.hero_abilities.set_ability_channel(object_id, channel);
+        self.special_ops.unit_abilities.hero_abilities.set_ability_channel(object_id, channel);
 
         self.queue_audio_event(
             AudioEventRequest::new(LASER_GUIDED_INITIATE_AUDIO)
@@ -338,7 +338,7 @@ impl GameLogic {
         use crate::game_logic::host_missile_defender::laser_guided_in_start_range;
         const EPS: f32 = 0.000_1;
         let ids: Vec<ObjectId> = self
-            .unit_abilities.hero_abilities
+            .special_ops.unit_abilities.hero_abilities
             .leftover_channels
             .iter()
             .filter_map(|(id, ch)| {
@@ -350,7 +350,7 @@ impl GameLogic {
             })
             .collect();
         for object_id in ids {
-            let Some(channel) = self.unit_abilities.hero_abilities.ability_channel(object_id).copied() else {
+            let Some(channel) = self.special_ops.unit_abilities.hero_abilities.ability_channel(object_id).copied() else {
                 continue;
             };
             let timings = special_ability_timings(SpecialAbilityKind::LaserGuided);
@@ -369,7 +369,7 @@ impl GameLogic {
                 })
             else {
                 self.kill_special_objects_with_effects(object_id, presentation_effects);
-                self.unit_abilities.hero_abilities.take_ability_channel(object_id);
+                self.special_ops.unit_abilities.hero_abilities.take_ability_channel(object_id);
                 continue;
             };
             let dist = {
@@ -385,7 +385,7 @@ impl GameLogic {
                 || self.special_ability_target_is_ally(object_id, channel.target_id)
             {
                 self.kill_special_objects_with_effects(object_id, presentation_effects);
-                self.unit_abilities.hero_abilities.take_ability_channel(object_id);
+                self.special_ops.unit_abilities.hero_abilities.take_ability_channel(object_id);
                 continue;
             }
             if channel.phase != SpecialAbilityPhase::Preparing {
@@ -410,7 +410,7 @@ impl GameLogic {
             }
             if !within_abort_range(dist, timings.abort_range) {
                 self.kill_special_objects_with_effects(object_id, presentation_effects);
-                self.unit_abilities.hero_abilities.take_ability_channel(object_id);
+                self.special_ops.unit_abilities.hero_abilities.take_ability_channel(object_id);
                 continue;
             }
             // C++ continuePreparation re-initLaser each prep / persist-prep frame.
@@ -422,7 +422,7 @@ impl GameLogic {
             );
             let remaining = (channel.remaining_seconds - dt.max(0.0)).max(0.0);
             if remaining > EPS {
-                self.unit_abilities.hero_abilities.set_ability_channel(
+                self.special_ops.unit_abilities.hero_abilities.set_ability_channel(
                     object_id,
                     crate::game_logic::host_hero_abilities::SpecialAbilityChannel {
                         remaining_seconds: remaining,
@@ -440,7 +440,7 @@ impl GameLogic {
             if self
                 .objects
                 .get(&object_id)
-                .is_some_and(|obj| obj.weapon_slot(1).is_some())
+                .is_some_and(|obj| obj.armament.slot(1).is_some())
             {
                 if let Some(obj) = self.objects.get_mut(&object_id) {
                     obj.set_weapon_lock(1, crate::game_logic::WeaponLockType::LockedTemporarily);
@@ -460,7 +460,7 @@ impl GameLogic {
                 timings.persist_prep_ms,
             );
             persist.special_object_id = channel.special_object_id;
-            self.unit_abilities.hero_abilities.set_ability_channel(object_id, persist);
+            self.special_ops.unit_abilities.hero_abilities.set_ability_channel(object_id, persist);
         }
     }
 
@@ -495,29 +495,29 @@ impl GameLogic {
                         || is_kell_snipe_transfer_rider(
                             o.is_kind_of(KindOf::Hero),
                             o.is_kind_of(KindOf::Salvager),
-                            &o.template_name,
+                            &o.identity.template_name,
                         );
                     if !kell {
                         return None;
                     }
-                    o.secondary_weapon
-                        .as_ref()
-                        .or(o.weapon.as_ref())
+                    o.armament.secondary_weapon
+                        .as_deref()
+                        .or(o.armament.weapon.as_ref())
                         .map(|w| w.last_fire_time)
                 })
             })
         };
 
-        let catalog = self.combat_rules.weapon_definitions.as_ref();
+        let catalog = self.rules.combat_rules.weapon_definitions.as_ref();
         let Some(obj) = self.objects.get_mut(&object_id) else {
             return false;
         };
-        let parsed_rider_change = obj.thing().template.contain_module.kind
+        let parsed_rider_change = obj.thing().template.transport.contain_module.kind
             == crate::game_logic::ContainModuleKind::RiderChange
             && obj
                 .thing()
                 .template
-                .contain_module
+                .transport.contain_module
                 .has_supported_rider_change_roster();
         // Gate on container state (installed residual transport
         // or authored RiderChangeContain), never the template basename.
@@ -525,7 +525,7 @@ impl GameLogic {
             return false;
         }
 
-        obj.passengers.combat_cycle_rider = rider.as_u8();
+        obj.transit.passengers.combat_cycle_rider = rider.as_u8();
         if parsed_rider_change || obj.thing().template.has_receiving_weapon_sets() {
             // Parsed RiderChange owns its selected weapon set, even when
             // there is no receiving weapon row to bind.
@@ -583,7 +583,7 @@ impl GameLogic {
 
             let _ = obj.replace_weapon_set_slot(0, weapon);
             if let Some(fire) = occupant_fire {
-                if let Some(sec) = obj.secondary_weapon.as_mut() {
+                if let Some(sec) = obj.armament.secondary_weapon.as_deref_mut() {
                     transfer_next_shot_last_fire_time(fire, sec);
                 }
             }
@@ -606,12 +606,12 @@ impl GameLogic {
         let Some(container) = self.objects.get(&container_id) else {
             return;
         };
-        let parsed_rider_change = container.thing().template.contain_module.kind
+        let parsed_rider_change = container.thing().template.transport.contain_module.kind
             == crate::game_logic::ContainModuleKind::RiderChange
             && container
                 .thing()
                 .template
-                .contain_module
+                .transport.contain_module
                 .has_supported_rider_change_roster();
         if parsed_rider_change {
             // RiderChange's containment transaction owns its condition and
@@ -625,25 +625,25 @@ impl GameLogic {
         let rider = if let Some(first) = occupants.first() {
             self.objects
                 .get(first)
-                .map(|o| rider_from_template_name(&o.template_name))
+                .map(|o| rider_from_template_name(&o.identity.template_name))
                 .unwrap_or(CombatCycleRider::None)
-        } else if container.passengers.combat_cycle_rider > 0 {
+        } else if container.transit.passengers.combat_cycle_rider > 0 {
             // Spawn InitialPayload residual without a live occupant object:
             // keep current rider class when no occupants tracked yet.
-            CombatCycleRider::from_u8(container.passengers.combat_cycle_rider)
+            CombatCycleRider::from_u8(container.transit.passengers.combat_cycle_rider)
         } else {
             CombatCycleRider::None
         };
 
         // When occupants present, force rider from them; when empty and no
         // spawn residual, clear weapon.
-        let rider = if occupants.is_empty() && container.passengers.combat_cycle_rider == 0 {
+        let rider = if occupants.is_empty() && container.transit.passengers.combat_cycle_rider == 0 {
             CombatCycleRider::None
         } else if !occupants.is_empty() {
             rider
         } else {
             // Occupants empty but spawn rider still set: keep spawn residual.
-            CombatCycleRider::from_u8(container.passengers.combat_cycle_rider)
+            CombatCycleRider::from_u8(container.transit.passengers.combat_cycle_rider)
         };
 
         let _ = combat_cycle_weapon_for_rider(rider);
@@ -697,7 +697,7 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        if self.contamination.toxin_tractor.active_zones().is_empty() {
+        if self.weapons.contamination.toxin_tractor.active_zones().is_empty() {
             return Ok(());
         }
         {
@@ -709,7 +709,7 @@ impl GameLogic {
             use crate::game_logic::world_objects::contamination_field_objects::ContaminationFieldObjectKind;
 
             let pending: Vec<(u32, ObjectId, Team, Vec3, u32, AnthraxFieldTier)> = self
-                .contamination.toxin_tractor
+                .weapons.contamination.toxin_tractor
                 .active_zones()
                 .iter()
                 .filter(|zone| zone.object_id.is_none())
@@ -749,7 +749,7 @@ impl GameLogic {
                     max_health,
                     presentation_effects,
                 ) {
-                    self.contamination.toxin_tractor.bind_toxin_object(zone_id, object_id);
+                    self.weapons.contamination.toxin_tractor.bind_toxin_object(zone_id, object_id);
                 }
             }
         }
@@ -769,14 +769,14 @@ impl GameLogic {
             })
             .collect();
         let plans = self
-            .contamination.toxin_tractor
-            .plan_due_ticks_with_geometry(self.frame, &object_positions);
-        let frame = self.frame;
+            .weapons.contamination.toxin_tractor
+            .plan_due_ticks_with_geometry(self.timing.frame, &object_positions);
+        let frame = self.timing.frame;
 
         for plan in plans {
             let (total_damage, applications, destroyed) =
                 self.apply_poison_zone_tick(&plan, presentation_effects)?;
-            self.contamination.toxin_tractor.record_tick_complete(
+            self.weapons.contamination.toxin_tractor.record_tick_complete(
                 plan.zone_id,
                 total_damage,
                 applications,
@@ -785,7 +785,7 @@ impl GameLogic {
             );
         }
 
-        self.contamination.toxin_tractor.prune_expired(frame);
+        self.weapons.contamination.toxin_tractor.prune_expired(frame);
         Ok(())
     }
 
@@ -913,22 +913,22 @@ impl GameLogic {
         // deploy-only auto-fire behavior by basename fallback.
         let deploy_only_turret = attacker
             .get_template()
-            .deploy_style_metadata
+            .ai.deploy_style_metadata
             .as_ref()
             .is_some_and(|metadata| metadata.turrets_function_only_when_deployed);
         if !deploy_only_turret
             || !attacker.is_alive()
-            || attacker.weapon.is_none()
+            || attacker.armament.weapon.is_none()
             || !attacker.can_attack()
         {
             return Ok(());
         }
-        let Some(weapon) = attacker.weapon.as_ref() else {
+        let Some(weapon) = attacker.armament.weapon.as_ref() else {
             return Ok(());
         };
 
         let team = attacker.team;
-        let range = attacker.attack_range_for_slot_with_solo_set(0, weapon.range, &self.combat_rules.solo_weapon_bonus_set);
+        let range = attacker.attack_range_for_slot_with_solo_set(0, weapon.range, &self.rules.combat_rules.solo_weapon_bonus_set);
         let fire_pos = attacker.get_position();
 
         let candidates: Vec<_> = self
@@ -988,7 +988,7 @@ impl GameLogic {
                 target_id,
                 &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
+                self.timing.frame,
                 &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
             let entered_attack = !matches!(
@@ -998,7 +998,7 @@ impl GameLogic {
             if entered_attack {
                 attacker.set_ai_state(
                     AIState::Attacking,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
@@ -1102,7 +1102,7 @@ impl GameLogic {
                 master.team,
                 master.get_position(),
                 master.owner_player_id,
-                (master.visual_object_generation, self.visual_world_epoch),
+                (master.display.visual_object_generation, self.view.visual_world_epoch),
             )
         };
 
@@ -1110,20 +1110,20 @@ impl GameLogic {
         // definition before examining SlavedUpdate; never consult a foreign
         // asset-manager projection for an absent or stale host template.
         let drone_tpl_name = kind.template_name();
-        if self.object_content.receiving_module_content.is_some() {
+        if self.definitions.object_content.receiving_module_content.is_some() {
             if !self.ensure_host_spawn_template(drone_tpl_name) {
                 return Ok(None);
             }
-        } else if !self.templates.contains_key(drone_tpl_name) {
+        } else if !self.definitions.templates.contains_key(drone_tpl_name) {
             let Some(template) = Self::build_template_from_asset_definition(drone_tpl_name) else {
                 return Ok(None);
             };
-            self.templates.insert(drone_tpl_name.to_string(), template);
+            self.definitions.templates.insert(drone_tpl_name.to_string(), template);
         }
         if !self
-            .templates
+            .definitions.templates
             .get(drone_tpl_name)
-            .is_some_and(|template| template.slaved_update_metadata.is_some())
+            .is_some_and(|template| template.ai.slaved_update_metadata.is_some())
         {
             return Ok(None);
         }
@@ -1166,7 +1166,7 @@ impl GameLogic {
         if let Some(drone) = self.objects.get_mut(&drone_id) {
             // C++ SpawnBehavior.cpp:637 sets producer before invoking the
             // first SlavedUpdateInterface::onEnslave callback.
-            drone.producer_id = Some(master_id);
+            drone.work.producer_id = Some(master_id);
         } else {
             return Err(generals_sim::GameLogicError::InvalidObject(drone_id.0));
         }
@@ -1195,12 +1195,12 @@ impl GameLogic {
         // SlavedUpdate itself does not resynchronize veterancy every frame.
         let (master_level, drone_level) =
             match (self.objects.get(&master_id), self.objects.get(&drone_id)) {
-                (Some(m), Some(d)) => (m.experience.level, d.experience.level),
+                (Some(m), Some(d)) => (m.veterancy.experience.level, d.veterancy.experience.level),
                 _ => return Err(generals_sim::GameLogicError::InvalidObject(drone_id.0)),
             };
         let (sync_master, sync_drone) =
             crate::game_logic::host_slave_drones::synced_spawn_veterancy(master_level, drone_level);
-        let health_bonus = self.combat_rules.veterancy_health_bonus;
+        let health_bonus = self.rules.combat_rules.veterancy_health_bonus;
         if sync_master != master_level {
             self.with_object_veterancy_feedback_and_locomotors(
                 master_id,
@@ -1270,7 +1270,7 @@ impl GameLogic {
     pub fn bunker_buster_registry(
         &self,
     ) -> &crate::game_logic::host_bunker_buster::HostBunkerBusterRegistry {
-        &self.tactical_powers.bunker_buster
+        &self.special_ops.tactical_powers.bunker_buster
     }
 
     /// Apply BunkerBuster to a structure target:
@@ -1318,13 +1318,13 @@ impl GameLogic {
             };
             let tunnel = target.is_tunnel_network_style_container();
             let occ = if tunnel {
-                self.infrastructure.tunnel_network.contained_for_player(target.tunnel_system_key())
+                self.economy.infrastructure.tunnel_network.contained_for_player(target.tunnel_system_key())
             } else {
                 target.contained_units()
             };
             let bunker = target.plays(crate::game_logic::Role::Bunker)
                 || target
-                    .building_data
+                    .work.building_data
                     .as_ref()
                     .map(|b| {
                         matches!(
@@ -1339,8 +1339,8 @@ impl GameLogic {
         let mut kills = 0u32;
         let mut destroy_ids: Vec<ObjectId> = Vec::new();
         let rail_birth = self.objects.get(&target_id).and_then(|target| {
-            (target.thing().template.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport)
-                .then_some(target.visual_object_generation)
+            (target.thing().template.transport.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport)
+                .then_some(target.display.visual_object_generation)
         });
         let rail = rail_birth.is_some();
 
@@ -1350,25 +1350,25 @@ impl GameLogic {
         loop {
             let occ_id = if rail {
                 let Some(id) = self.objects.get(&target_id)
-                    .filter(|target| Some(target.visual_object_generation) == rail_birth)
+                    .filter(|target| Some(target.display.visual_object_generation) == rail_birth)
                     .and_then(|target| target.contained_unit_ids().first().copied()) else { break };
-                let Some(rider_birth) = self.objects.get(&id).map(|rider| rider.visual_object_generation) else { break };
+                let Some(rider_birth) = self.objects.get(&id).map(|rider| rider.display.visual_object_generation) else { break };
                 if !self.railed_remove_contained_with_effects(target_id, id, presentation_effects)
                     .map_err(generals_sim::GameLogicError::Configuration)?
                 {
                     break;
                 }
-                if !self.objects.get(&id).is_some_and(|rider| rider.visual_object_generation == rider_birth) {
+                if !self.objects.get(&id).is_some_and(|rider| rider.display.visual_object_generation == rider_birth) {
                     continue;
                 }
                 id
             } else {
                 let Some(id) = occupants.next() else { break };
-                let Some(birth) = self.objects.get(&id).map(|rider| rider.visual_object_generation)
+                let Some(birth) = self.objects.get(&id).map(|rider| rider.display.visual_object_generation)
                 else {
                     continue;
                 };
-                let epoch = self.visual_world_epoch;
+                let epoch = self.view.visual_world_epoch;
                 if is_tunnel {
                     if !self.exit_tunnel_network_unit_with_effects(id, target_id, presentation_effects) {
                         continue;
@@ -1385,7 +1385,7 @@ impl GameLogic {
                     Self::set_owned_containment_in_parts(
                         &mut self.objects,
                         &mut self.partition_manager,
-                        &mut self.ai_groups,
+                        &mut self.roster.ai_groups,
                         &mut self.pathfinding_system,
                         id,
                         None,
@@ -1395,7 +1395,7 @@ impl GameLogic {
                 if let Some(occupant) = self.objects.get_mut(&id) {
                     occupant.set_ai_state(
                         AIState::Idle,
-                        self.frame,
+                        self.timing.frame,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
                 }
@@ -1405,7 +1405,7 @@ impl GameLogic {
             // OccupantDamageWeaponTemplate, harmAndForceExitAllContained deals
             // 100 of its damage/death type; without one, killAllContained
             // (Object::kill: DAMAGE_UNRESISTABLE, DEATH_NORMAL).
-            let occupant_weapon = self.combat_rules.weapon_definitions.as_ref()
+            let occupant_weapon = self.rules.combat_rules.weapon_definitions.as_ref()
                 .and_then(|catalog| catalog.get_by_name(BUNKER_BUSTER_OCCUPANT_WEAPON))
                 .map(generals_sim::weapon::WeaponDefinition::combat_damage_types);
             let Some(occ) = self.objects.get(&occ_id) else {
@@ -1450,7 +1450,7 @@ impl GameLogic {
                 .filter(|object| self.live_draw_playback_identity(object) == identity);
             if killed
                 || current.is_some_and(|occ| {
-                    !occ.is_alive() || occ.health.current <= 0.0 || occ.status.destroyed
+                    !occ.is_alive() || occ.active_body_ledger.health.current <= 0.0 || occ.status.destroyed
                 })
             {
                 kills = kills.saturating_add(1);
@@ -1517,7 +1517,7 @@ impl GameLogic {
             if self
                 .create_and_fire_temp_weapon_with_effects(target_id, &spec, presentation_effects)?
                 .is_none()
-                && self.combat_rules.weapon_definitions.is_none()
+                && self.rules.combat_rules.weapon_definitions.is_none()
             {
                 self.apply_instant_hit_splash_at_with_effects(
                     target_pos,
@@ -1534,7 +1534,7 @@ impl GameLogic {
             }
         }
 
-        self.tactical_powers.bunker_buster.record_bunker_buster_blast(
+        self.special_ops.tactical_powers.bunker_buster.record_bunker_buster_blast(
             kills,
             structure_dmg,
             is_bunker && structure_dmg > base_weapon_damage + 0.01,
@@ -1634,7 +1634,7 @@ impl GameLogic {
             if !occ.is_alive() {
                 continue;
             }
-            let occ_birth = std::sync::Arc::downgrade(&occ.visual_draw_identity_token);
+            let occ_birth = std::sync::Arc::downgrade(&occ.display.visual_draw_identity_token);
             // C++ ActiveBody.cpp:445-448 invokes scoreTheKill before victim->kill().
             // Object.cpp:1930-1940 carries an invalid source, UNRESISTABLE/NORMAL,
             // max-health amount, and the unconditional kill bit.
@@ -1653,7 +1653,7 @@ impl GameLogic {
                 presentation_effects,
             )?;
             if !self.objects.get(&occ_id).is_some_and(|occ| {
-                occ_birth.ptr_eq(&std::sync::Arc::downgrade(&occ.visual_draw_identity_token))
+                occ_birth.ptr_eq(&std::sync::Arc::downgrade(&occ.display.visual_draw_identity_token))
             }) {
                 continue;
             }
@@ -1663,7 +1663,7 @@ impl GameLogic {
                     .get(&occ_id)
                     .expect("bounded residual victim remains installed");
                 (
-                    !occ.is_alive() || occ.health.current <= 0.0 || occ.status.destroyed,
+                    !occ.is_alive() || occ.active_body_ledger.health.current <= 0.0 || occ.status.destroyed,
                     occ.owner_player_id,
                 )
             };
@@ -1671,7 +1671,7 @@ impl GameLogic {
                 continue;
             }
             if let Some(pid) = owner_pid {
-                if let Some(player) = self.players.get_mut(&pid) {
+                if let Some(player) = self.roster.players.get_mut(&pid) {
                     player.academy_stats.record_cleared_garrisoned_building();
                 }
             }
@@ -1680,7 +1680,7 @@ impl GameLogic {
             Self::set_owned_containment_in_parts(
                 &mut self.objects,
                 &mut self.partition_manager,
-                &mut self.ai_groups,
+                &mut self.roster.ai_groups,
                 &mut self.pathfinding_system,
                 containment_actor_id,
                 None,
@@ -1692,7 +1692,7 @@ impl GameLogic {
                 .expect("containment operation preserves this birth");
             occ.set_ai_state(
                 AIState::Idle,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             {}
@@ -1702,13 +1702,13 @@ impl GameLogic {
         for (id, victim_birth) in destroy_ids {
             if !self.objects.get(&id).is_some_and(|victim| {
                 victim_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &victim.visual_draw_identity_token,
+                    &victim.display.visual_draw_identity_token,
                 ))
             }) {
                 continue;
             }
-            if let Some(player_id) = self.infrastructure.tunnel_network.player_holding_unit(id) {
-                let _ = self.infrastructure.tunnel_network.record_exit(player_id, id, target_id);
+            if let Some(player_id) = self.economy.infrastructure.tunnel_network.player_holding_unit(id) {
+                let _ = self.economy.infrastructure.tunnel_network.record_exit(player_id, id, target_id);
             }
             let _ = self.mark_object_for_destruction_with_effects(
                 id,
@@ -1717,7 +1717,7 @@ impl GameLogic {
             );
         }
 
-        self.tactical_powers.bunker_buster.record_kill_garrisoned(kills);
+        self.special_ops.tactical_powers.bunker_buster.record_kill_garrisoned(kills);
         Ok(kills)
     }
 }

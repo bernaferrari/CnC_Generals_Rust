@@ -18,7 +18,7 @@ impl GameLogic {
         landing: bool,
     ) {
         let motion = HelipadMotion::new(airfield_id, parking, approach, landing);
-        self.airfields.helipad_motion.set_motion(jet_id, motion);
+        self.logistics.airfields.helipad_motion.set_motion(jet_id, motion);
         if let Some(jet) = self.objects.get_mut(&jet_id) {
             jet.status.airborne_target = true;
             // C++ HeliTakeoffOrLandingState::onEnter (JetAIUpdate.cpp:975-976).
@@ -26,7 +26,7 @@ impl GameLogic {
             if jet.ai_state() != AIState::Moving {
                 jet.set_ai_state(
                     AIState::Moving,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }

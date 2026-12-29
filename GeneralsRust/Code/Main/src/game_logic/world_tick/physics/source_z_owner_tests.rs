@@ -30,16 +30,16 @@ fn receiving_actor(id: ObjectId, mode: LocomotorBehaviorZ) -> Object {
     let mut object = Object::new(actor, id, Team::USA);
     crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(&mut object, &binding);
     object.set_position(Vec3::new(0., 0.2, 0.));
-    object.surface.ground_height = 0.;
-    object.physics.physics_rules.gravity = -0.1;
-    object.collision.crusher_level = 2;
-    object.selection_radius = 4.;
+    object.motion.surface.ground_height = 0.;
+    object.motion.physics.physics_rules.gravity = -0.1;
+    object.motion.collision.crusher_level = 2;
+    object.display.selection_radius = 4.;
     object.owner_player_id = Some(1);
-    object.physics_motion.stick_to_ground = false;
-    object.shock.allow_bounce = false;
-    object.physics_motion.apply_friction_2d_when_airborne = false;
-    object.physics.aerodynamic_friction = 0.;
-    object.physics_motion.extra_friction = 0.;
+    object.motion.physics_motion.stick_to_ground = false;
+    object.motion.shock.allow_bounce = false;
+    object.motion.physics_motion.apply_friction_2d_when_airborne = false;
+    object.motion.physics.aerodynamic_friction = 0.;
+    object.motion.physics_motion.extra_friction = 0.;
     object
 }
 #[test]
@@ -59,7 +59,7 @@ fn actual_world_z_force_preserves_pose_until_one_source_physics_euler() {
     assert_eq!(world.objects[&id].get_position(), start);
     assert_eq!(world.objects[&id].movement.velocity, Vec3::ZERO);
     assert_eq!(
-        world.objects[&id].physics.pending_velocity_change,
+        world.objects[&id].motion.physics.pending_velocity_change,
         Vec3::ZERO,
         "zero authored lift remains zero force"
     );
@@ -69,11 +69,11 @@ fn actual_world_z_force_preserves_pose_until_one_source_physics_euler() {
     assert!((world.objects[&id].get_position().y - 0.1).abs() < 1e-6);
     assert!((world.objects[&id].movement.velocity.y + 3.).abs() < 1e-6);
     assert_eq!(
-        world.objects[&id].physics.last_velocity_change,
+        world.objects[&id].motion.physics.last_velocity_change,
         Vec3::ZERO,
         "gravity is not part of source prevAccel"
     );
-    assert_eq!(world.objects[&id].physics.pending_velocity_change, Vec3::ZERO);
+    assert_eq!(world.objects[&id].motion.physics.pending_velocity_change, Vec3::ZERO);
 }
 #[test]
 fn actual_world_z_controller_isolated_from_same_id_peer_lifecycle() {
@@ -90,7 +90,7 @@ fn actual_world_z_controller_isolated_from_same_id_peer_lifecycle() {
     );
     let mut peer = GameLogic::new();
     let mut actor = receiving_actor(id, LocomotorBehaviorZ::FixedAbsoluteHeight);
-    actor.locomotor.loco_preferred_height = 40.;
+    actor.motion.locomotor.loco_preferred_height = 40.;
     peer.objects.insert(id, actor);
     peer.apply_owned_locomotor_z_with_effects(id, None, 0, &mut Default::default())
         .unwrap();
@@ -135,13 +135,13 @@ fn source_z_only_snap_has_no_tree_event_and_horizontal_physics_motion_does() {
         let mut world = GameLogic::new();
         world.add_player(Player::new(1, Team::USA, "Local", true));
         world
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .unwrap()
             .init_shroud_grid(100., 100.);
         world
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .unwrap()
@@ -242,10 +242,10 @@ fn hover_appearance_does_not_invent_a_source_z_motive_controller() {
         .apply_owned_locomotor_z_with_effects(id, None, 0, &mut Default::default())
         .unwrap();
     assert_eq!(
-        world.objects[&id].locomotor.loco_behavior_z,
+        world.objects[&id].motion.locomotor.loco_behavior_z,
         LocomotorBehaviorZ::NoZMotiveForce
     );
-    assert_eq!(world.objects[&id].physics.pending_velocity_change, Vec3::ZERO);
+    assert_eq!(world.objects[&id].motion.physics.pending_velocity_change, Vec3::ZERO);
     assert_eq!(world.objects[&id].get_position().y, 0.2);
 }
 #[test]
@@ -254,8 +254,8 @@ fn source_post_transform_reset_keeps_bounce_for_the_next_actual_physics_phase() 
     let mut object = receiving_actor(id, LocomotorBehaviorZ::SurfaceRelativeHeight);
     object.set_position(Vec3::ZERO);
     object.movement.velocity = Vec3::ZERO;
-    object.physics.pending_velocity_change = Vec3::Y * 21.;
-    object.shock.allow_bounce = true;
+    object.motion.physics.pending_velocity_change = Vec3::Y * 21.;
+    object.motion.shock.allow_bounce = true;
     // A 60 unit/s rebound covers two units on the next tick before gravity.
     let force = Vec3::Y * (object.physics_get_mass() * 60.);
     let mut events = crate::game_logic::SessionAudio::default();
@@ -280,7 +280,7 @@ fn source_post_transform_reset_keeps_bounce_for_the_next_actual_physics_phase() 
         "bounce is not another same-frame velocity integration"
     );
     assert!(
-        (object.physics.pending_velocity_change.y - 60.).abs() < 1e-6,
+        (object.motion.physics.pending_velocity_change.y - 60.).abs() < 1e-6,
         "source post-transform reset discards old/callback force before bounce admission"
     );
     let mut world = GameLogic::new();
@@ -290,7 +290,7 @@ fn source_post_transform_reset_keeps_bounce_for_the_next_actual_physics_phase() 
         .unwrap();
     assert!((world.objects[&id].movement.velocity.y - 57.).abs() < 1e-5);
     assert!((world.objects[&id].get_position().y - 1.9).abs() < 1e-5);
-    assert!((world.objects[&id].physics.last_velocity_change.y - 60.).abs() < 1e-5);
+    assert!((world.objects[&id].motion.physics.last_velocity_change.y - 60.).abs() < 1e-5);
 }
 
 #[test]
@@ -301,7 +301,7 @@ fn actual_native_marching_does_not_add_a_fractional_second_vertical_euler() {
     actor.set_position(Vec3::new(20., 10., 20.));
     actor.set_physical_velocity(Vec3::NEG_Y * 6.);
     actor.movement.target_position = Some(Vec3::new(120., 10., 20.));
-    actor.locomotor.locomotor_goal_type = LocoGoalType::PositionExplicit;
+    actor.motion.locomotor.locomotor_goal_type = LocoGoalType::PositionExplicit;
     world.objects.insert(id, actor);
     world
         .update_movement_locomotor_pass_with_effects(&[id], 1. / 30., &mut Default::default())

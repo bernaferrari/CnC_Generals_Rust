@@ -169,7 +169,7 @@ pub fn run_presentation_consumer_path() -> generals_sim::GameLogicResult<(bool, 
     frame.apply_to_ui_state(&mut ui);
     let mut hud = GameHUD::new();
     frame.apply_to_game_hud(&mut hud);
-    let supplies_ok = ui.credits == frame.local_supplies as i32;
+    let supplies_ok = ui.credits == frame.local.supplies as i32;
     let objects_ok = frame.alive_object_count() >= 1;
     let minimap_ok = !frame.hud_minimap_units().is_empty();
     let panel_ok = hud.selection_panel().has_positive_health()
@@ -242,7 +242,7 @@ mod tests {
         let enemy = logic
             .create_object("HostEnemy", Team::GLA, Vec3::new(20.0, 0.0, 0.0))
             .unwrap();
-        assert!(logic.host_object(ranger).unwrap().weapon.is_some());
+        assert!(logic.host_object(ranger).unwrap().armament.weapon.is_some());
         logic.queue_command(cmd(
             1,
             CommandType::AttackObject { target_id: enemy },

@@ -239,7 +239,7 @@ pub fn is_combat_chinook_template(template_name: &str) -> bool {
 /// Vanilla `AmericaVehicleChinook` TransportContain leaves it No. Keys on the
 /// parsed contain module, not the template name.
 pub fn is_authored_combat_chinook(template: &crate::game_logic::ThingTemplate) -> bool {
-    let contain = &template.contain_module;
+    let contain = &template.transport.contain_module;
     template.plays(crate::game_logic::Role::Chinook)
         && contain.kind == crate::game_logic::ContainModuleKind::Transport
         && contain.passengers_allowed_to_fire
@@ -254,12 +254,12 @@ pub fn is_chinook_hull_template(template_name: &str) -> bool {
 /// Test fixture: author retail Combat Chinook TransportContain on a template.
 #[cfg(test)]
 pub(crate) fn author_combat_chinook_contain(template: &mut crate::game_logic::ThingTemplate) {
-    template.contain_module.kind =
+    template.transport.contain_module.kind =
         crate::game_logic::ContainModuleKind::Transport;
-    template.contain_module.slots = Some(COMBAT_CHINOOK_TRANSPORT_SLOTS);
-    template.contain_module.passengers_allowed_to_fire = true;
+    template.transport.contain_module.slots = Some(COMBAT_CHINOOK_TRANSPORT_SLOTS);
+    template.transport.contain_module.passengers_allowed_to_fire = true;
     // Retail AllowInsideKindOf = INFANTRY VEHICLE, ForbidInsideKindOf = AIRCRAFT HUGE_VEHICLE.
-    template.contain_module.admission = crate::game_logic::ContainAdmission::InfantryOrVehicle;
+    template.transport.contain_module.admission = crate::game_logic::ContainAdmission::InfantryOrVehicle;
 }
 
 /// Vanilla / Superweapon Chinook: ChinookAIUpdate + TransportContain, not Combat.
@@ -635,7 +635,7 @@ mod tests {
         tpl.add_kind_of(KindOf::Attackable);
         tpl.set_health(350.0);
         logic
-            .templates
+            .definitions.templates
             .insert("AirF_AmericaVehicleChinook".into(), tpl);
         let id = logic
             .create_object(
@@ -650,7 +650,7 @@ mod tests {
             if !obj.is_combat_chinook_style_container() {
                 obj.install_combat_chinook_transport(frame);
             }
-            let ai = obj.chinook_ai.as_ref().expect("chinook_ai installed");
+            let ai = obj.aircraft.chinook_ai.as_ref().expect("chinook_ai installed");
             assert_eq!(ai.flight_status, ChinookFlightStatus::Flying);
             assert_eq!(ai.ai_free_to_exit(false), ChinookFreeToExit::WaitToExit);
             obj.unit_ai_runtime.update_transport_movement(|movement| {
@@ -663,10 +663,10 @@ mod tests {
             .tick_chinook_ai(1.0 / 30.0)
             .expect("receiving AI operation succeeds");
         let obj = logic.host_object(id).expect("obj");
-        let ai = obj.chinook_ai.as_ref().expect("chinook_ai");
+        let ai = obj.aircraft.chinook_ai.as_ref().expect("chinook_ai");
         assert_eq!(ai.flight_status, ChinookFlightStatus::Landing);
-        assert!(obj.locomotor.precise_z_pos, "Chinook landing PRECISE_Z_POS");
-        assert!(obj.locomotor.ultra_accurate, "Chinook landing ULTRA_ACCURATE");
+        assert!(obj.motion.locomotor.precise_z_pos, "Chinook landing PRECISE_Z_POS");
+        assert!(obj.motion.locomotor.ultra_accurate, "Chinook landing ULTRA_ACCURATE");
         assert_eq!(ai.ai_free_to_exit(false), ChinookFreeToExit::WaitToExit);
     }
 
@@ -735,7 +735,7 @@ mod tests {
         tpl.add_kind_of(KindOf::Vehicle);
         tpl.add_kind_of(KindOf::Aircraft);
         tpl.set_health(350.0);
-        tpl.supply_truck_metadata = Some(crate::game_logic::SupplyTruckMetadata {
+        tpl.docking.supply_truck_metadata = Some(crate::game_logic::SupplyTruckMetadata {
             max_boxes: 8,
             warehouse_scan_distance: 700.0,
             warehouse_delay_frames: 0,
@@ -743,7 +743,7 @@ mod tests {
             upgraded_supply_boost: 60,
         });
         logic
-            .templates
+            .definitions.templates
             .insert("AirF_AmericaVehicleChinook".into(), tpl);
         let id = logic
             .create_object(
@@ -767,13 +767,13 @@ mod tests {
             logic.host_object(id).unwrap().carried_supply_boxes(),
             8
         );
-        assert_eq!(logic.host_object(id).unwrap().supply.drawable_boxes, 8);
+        assert_eq!(logic.host_object(id).unwrap().work.supply.drawable_boxes, 8);
         logic
             .tick_chinook_ai(1.0 / 30.0)
             .expect("receiving AI operation succeeds");
         let obj = logic.host_object(id).expect("obj");
         assert_eq!(
-            obj.chinook_ai.as_ref().unwrap().flight_status,
+            obj.aircraft.chinook_ai.as_ref().unwrap().flight_status,
             ChinookFlightStatus::Landing
         );
         assert_eq!(
@@ -781,14 +781,14 @@ mod tests {
             "diverted landing must dump cash crates"
         );
         assert_eq!(
-            obj.supply.drawable_boxes, 0,
+            obj.work.supply.drawable_boxes, 0,
             "diverted landing must dump crate visuals"
         );
 
         {
             let obj = logic.host_object_mut(id).expect("obj");
             obj.set_carried_supply_boxes(4);
-            if let Some(ai) = obj.chinook_ai.as_mut() {
+            if let Some(ai) = obj.aircraft.chinook_ai.as_mut() {
                 ai.flight_status = ChinookFlightStatus::Flying;
                 ai.state = ChinookAiState::MoveToCombatDrop;
                 ai.dest = ai.pos;
@@ -800,7 +800,7 @@ mod tests {
             .expect("receiving AI operation succeeds");
         let obj = logic.host_object(id).expect("obj");
         assert_eq!(
-            obj.chinook_ai.as_ref().unwrap().flight_status,
+            obj.aircraft.chinook_ai.as_ref().unwrap().flight_status,
             ChinookFlightStatus::DoingCombatDrop
         );
         assert_eq!(
@@ -808,7 +808,7 @@ mod tests {
             "combat drop must dump cash crates"
         );
         assert_eq!(
-            obj.supply.drawable_boxes, 0,
+            obj.work.supply.drawable_boxes, 0,
             "combat drop must dump crate visuals"
         );
     }
@@ -825,7 +825,7 @@ mod tests {
             if authored {
                 author_combat_chinook_contain(&mut tpl);
             }
-            logic.templates.insert(name.to_string(), tpl);
+            logic.definitions.templates.insert(name.to_string(), tpl);
         }
         let name_only = logic
             .create_object("AirF_FixtureChinook269", Team::USA, glam::Vec3::ZERO)
@@ -835,11 +835,11 @@ mod tests {
             .expect("authored");
         let n = logic.host_object(name_only).unwrap();
         assert!(!n.is_combat_chinook_style_container());
-        assert!(!n.passengers.passengers_allowed_to_fire);
-        assert!(n.chinook_ai.is_some(), "still a vanilla Chinook hull");
+        assert!(!n.transit.passengers.passengers_allowed_to_fire);
+        assert!(n.aircraft.chinook_ai.is_some(), "still a vanilla Chinook hull");
         let a = logic.host_object(authored).unwrap();
         assert!(a.is_combat_chinook_style_container());
-        assert!(a.passengers.passengers_allowed_to_fire);
+        assert!(a.transit.passengers.passengers_allowed_to_fire);
     }
 }
 

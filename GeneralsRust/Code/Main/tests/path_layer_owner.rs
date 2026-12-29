@@ -17,14 +17,14 @@ fn ordinary_search_checks_occupants_on_the_current_bridge_layer() {
         world.add_player(Player::new(1, Team::GLA, "Enemy", false));
         let mut unit = ThingTemplate::new("Mover");
         unit.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        unit.geometry_info.geom_type = HostGeometryType::Sphere;
-        unit.geometry_info.major_radius = 2.0;
-        unit.geometry_info.authored = true;
-        world.templates.insert("Mover".into(), unit);
+        unit.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+        unit.geometry.geometry_info.major_radius = 2.0;
+        unit.geometry.geometry_info.authored = true;
+        world.definitions.templates.insert("Mover".into(), unit);
         let start = Vec3::new(15.0, 0.0, 55.0);
         let goal = Vec3::new(155.0, 0.0, 55.0);
         let mover = world.create_object_for_player("Mover", 0, start).unwrap();
-        world.host_object_mut(mover).unwrap().locomotor.downhill_only = true;
+        world.host_object_mut(mover).unwrap().motion.locomotor.downhill_only = true;
         let position = Vec3::new(85.0, 0.0, 55.0);
         let enemy = world
             .create_object_for_player("Mover", 1, position)
@@ -47,7 +47,7 @@ fn ordinary_search_checks_occupants_on_the_current_bridge_layer() {
         );
         finder.grid.rebuild_path_zones();
         if let Some(layer) = occupant_layer {
-            world.host_object_mut(enemy).unwrap().pathfind_layer = layer;
+            world.host_object_mut(enemy).unwrap().motion.pathfind_layer = layer;
             let footprint = finder
                 .grid
                 .path_position_footprint(world.host_object(enemy).unwrap());
@@ -117,17 +117,17 @@ fn move_away_uses_the_receiving_objects_layer_under_a_bridge() {
         world.add_player(Player::new(0, Team::USA, "Owner", true));
         let mut unit = ThingTemplate::new("Mover");
         unit.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        unit.geometry_info.geom_type = HostGeometryType::Sphere;
-        unit.geometry_info.major_radius = 2.0;
-        unit.geometry_info.authored = true;
-        world.templates.insert("Mover".into(), unit);
+        unit.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+        unit.geometry.geometry_info.major_radius = 2.0;
+        unit.geometry.geometry_info.authored = true;
+        world.definitions.templates.insert("Mover".into(), unit);
         let mover = world
             .create_object_for_player("Mover", 0, Vec3::new(80.0, 20.0, 50.0))
             .unwrap();
         let other = world
             .create_object_for_player("Mover", 0, Vec3::new(180.0, 0.0, 180.0))
             .unwrap();
-        world.host_object_mut(mover).unwrap().pathfind_layer = layer;
+        world.host_object_mut(mover).unwrap().motion.pathfind_layer = layer;
         let mut finder = PathfindingSystem::new(400.0, 400.0);
         finder.grid.stamp_bridge_deck(
             Vec3::new(30.0, 20.0, 40.0),
@@ -240,10 +240,10 @@ fn move_away_uses_ground_identity_after_leaving_the_bridge() {
     for (name, radius) in [("Wide", 10.0), ("Other", 2.0)] {
         let mut unit = ThingTemplate::new(name);
         unit.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        unit.geometry_info.geom_type = HostGeometryType::Sphere;
-        unit.geometry_info.major_radius = radius;
-        unit.geometry_info.authored = true;
-        world.templates.insert(name.into(), unit);
+        unit.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+        unit.geometry.geometry_info.major_radius = radius;
+        unit.geometry.geometry_info.authored = true;
+        world.definitions.templates.insert(name.into(), unit);
     }
     let mover = world
         .create_object_for_player("Wide", 0, Vec3::new(120.0, 20.0, 50.0))
@@ -251,7 +251,7 @@ fn move_away_uses_ground_identity_after_leaving_the_bridge() {
     let other = world
         .create_object_for_player("Other", 0, Vec3::new(180.0, 0.0, 180.0))
         .unwrap();
-    world.host_object_mut(mover).unwrap().pathfind_layer = 2;
+    world.host_object_mut(mover).unwrap().motion.pathfind_layer = 2;
     let mut finder = PathfindingSystem::new(400.0, 400.0);
     finder.grid.stamp_bridge_deck(
         Vec3::new(30.0, 20.0, 40.0),
@@ -291,13 +291,13 @@ fn safe_search_uses_the_receiving_objects_layer_under_a_bridge() {
         world.add_player(Player::new(0, Team::USA, "Owner", true));
         let mut unit = ThingTemplate::new("Mover");
         unit.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        unit.geometry_info.geom_type = HostGeometryType::Sphere;
-        unit.geometry_info.major_radius = 2.0;
-        unit.geometry_info.authored = true;
-        world.templates.insert("Mover".into(), unit);
+        unit.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+        unit.geometry.geometry_info.major_radius = 2.0;
+        unit.geometry.geometry_info.authored = true;
+        world.definitions.templates.insert("Mover".into(), unit);
         let from = Vec3::new(85.0, 20.0, 55.0);
         let mover = world.create_object_for_player("Mover", 0, from).unwrap();
-        world.host_object_mut(mover).unwrap().pathfind_layer = layer;
+        world.host_object_mut(mover).unwrap().motion.pathfind_layer = layer;
         let mut finder = PathfindingSystem::new(400.0, 400.0);
         finder.grid.stamp_bridge_deck(
             Vec3::new(30.0, 20.0, 40.0),

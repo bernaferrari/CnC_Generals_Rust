@@ -13,7 +13,7 @@ fn special_power_required_science_gates_shared_superweapons() {
     // Retail CC modules: DaisyCutter (RequiredScience), SpySatellite
     // (no RequiredScience), ParticleCannon (structure-bound, no science).
     // C++ dispatch is per-module (SpecialAbilityUpdate.cpp:284-288).
-    cc.special_power_modules.push(sw_module_fixture(
+    cc.powers.special_power_modules.push(sw_module_fixture(
         "ModuleTag_DaisyCutterSpecialPower",
         "SpecialDaisyCutter",
         SpecialPowerType::DaisyCutter,
@@ -21,7 +21,7 @@ fn special_power_required_science_gates_shared_superweapons() {
         Some("SCIENCE_DaisyCutter"),
         true,
     ));
-    cc.special_power_modules.push(sw_module_fixture(
+    cc.powers.special_power_modules.push(sw_module_fixture(
         "ModuleTag_SpySatelliteSpecialPower",
         "SpecialSpySatellite",
         SpecialPowerType::SpySatellite,
@@ -29,7 +29,7 @@ fn special_power_required_science_gates_shared_superweapons() {
         None,
         true,
     ));
-    cc.special_power_modules.push(sw_module_fixture(
+    cc.powers.special_power_modules.push(sw_module_fixture(
         "ModuleTag_ParticleUplinkCannonSpecialPower",
         "SpecialPowerParticleUplinkCannon",
         SpecialPowerType::ParticleCannon,
@@ -37,7 +37,7 @@ fn special_power_required_science_gates_shared_superweapons() {
         None,
         false,
     ));
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let cc1 = logic
         .create_object(
             "AmericaCommandCenter",
@@ -98,7 +98,7 @@ fn shared_synced_special_power_timer_is_player_wide() {
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
     // Retail A10 Thunderbolt module: SharedNSync, RequiredScience, 240s timer.
-    cc.special_power_modules.push(sw_module_fixture(
+    cc.powers.special_power_modules.push(sw_module_fixture(
         "ModuleTag_A10ThunderboltMissileStrike",
         "SpecialAbilityA10ThunderboltMissileStrike",
         SpecialPowerType::Airstrike,
@@ -106,7 +106,7 @@ fn shared_synced_special_power_timer_is_player_wide() {
         Some("SCIENCE_A10ThunderboltMissileStrike1"),
         true,
     ));
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let cc1 = logic
         .create_object(
             "AmericaCommandCenter",
@@ -177,11 +177,11 @@ fn special_power_ready_uses_controlling_owner_not_first_faction() {
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    cc.special_power_cooldown = 10.0;
+    cc.powers.special_power_cooldown = 10.0;
     // Retail A10 Thunderbolt module (SharedNSync + RequiredScience) so the two
     // owners gate independently — C++ SpecialPowerModule.cpp:278/386
     // getControllingPlayer, not first same-faction slot.
-    cc.special_power_modules.push(sw_module_fixture(
+    cc.powers.special_power_modules.push(sw_module_fixture(
         "ModuleTag_A10ThunderboltMissileStrike",
         "SpecialAbilityA10ThunderboltMissileStrike",
         SpecialPowerType::Airstrike,
@@ -189,7 +189,7 @@ fn special_power_ready_uses_controlling_owner_not_first_faction() {
         Some("SCIENCE_A10ThunderboltMissileStrike1"),
         true,
     ));
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let cc0 = logic
         .create_object_for_player("AmericaCommandCenter", 0, glam::Vec3::ZERO)
         .expect("cc0");
@@ -233,7 +233,7 @@ fn named_special_power_countdown_reaches_host_pause_and_set_ready() {
     ensure_test_player_for_team(&mut logic, Team::USA);
     let mut unit = ThingTemplate::new("AmericaInfantryTankHunter");
     unit.add_kind_of(KindOf::Infantry).set_health(100.0);
-    unit.special_power_modules
+    unit.powers.special_power_modules
         .push(crate::game_logic::SpecialPowerModuleMetadata {
             source_index: 0,
             module_tag: Some("ModuleTag_TNT".into()),
@@ -253,13 +253,13 @@ fn named_special_power_countdown_reaches_host_pause_and_set_ready() {
             reference_object: None,
 });
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryTankHunter".into(), unit);
     let id = logic
         .create_object("AmericaInfantryTankHunter", Team::USA, glam::Vec3::ZERO)
         .expect("hunter");
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.name = "HeroCC".into();
+        obj.identity.name = "HeroCC".into();
     }
     logic.initialize_receiving_named_cache_for_fixture();
     let power = SpecialPowerType::TankHunterTnt;
@@ -324,7 +324,7 @@ fn special_power_fire_notifies_script_engine_triggered() {
     tpl.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    logic.templates.insert("CC".into(), tpl);
+    logic.definitions.templates.insert("CC".into(), tpl);
     let caster = logic
         .create_object("CC", Team::USA, glam::Vec3::ZERO)
         .expect("caster");
@@ -382,7 +382,7 @@ fn superweapon_fire_creates_view_object_reveal() {
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let source = logic
         .create_object("AmericaCommandCenter", Team::USA, glam::Vec3::ZERO)
         .expect("source");
@@ -418,8 +418,8 @@ fn special_power_cooldowns_are_independent_per_power() {
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    cc.special_power_cooldown = 10.0;
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    cc.powers.special_power_cooldown = 10.0;
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let id = logic
         .create_object(
             "AmericaCommandCenter",
@@ -458,7 +458,7 @@ fn special_power_cooldowns_are_independent_per_power() {
         "a10 should still be on 240s residual"
     );
     let a10_rem = o
-        .special_powers.cooldowns
+        .abilities.special_powers.cooldowns
         .get(&SpecialPowerType::Airstrike)
         .copied()
         .unwrap_or(0.0);
@@ -490,20 +490,20 @@ fn exact_power_module_readiness_uses_own_timer_pause_and_inverse_progress() {
         false,
     );
     spy.source_index = 7;
-    cc.special_power_modules.push(a10.clone());
-    cc.special_power_modules.push(spy.clone());
-    logic.templates.insert("AmericaCommandCenterExactPower".into(), cc);
+    cc.powers.special_power_modules.push(a10.clone());
+    cc.powers.special_power_modules.push(spy.clone());
+    logic.definitions.templates.insert("AmericaCommandCenterExactPower".into(), cc);
     let id = logic
         .create_object("AmericaCommandCenterExactPower", Team::USA, glam::Vec3::ZERO)
         .expect("cc");
 
-    logic.host_object_mut(id).unwrap().special_powers.authored_special_power_timers.insert(3, (3.0, 0));
+    logic.host_object_mut(id).unwrap().abilities.special_powers.authored_special_power_timers.insert(3, (3.0, 0));
     assert_eq!(logic.exact_special_power_module_readiness(id, &a10), Some((false, 0.5)));
     assert_eq!(logic.exact_special_power_module_readiness(id, &spy), Some((true, 1.0)));
 
-    logic.host_object_mut(id).unwrap().special_powers.authored_special_power_timers.insert(3, (3.0, 1));
+    logic.host_object_mut(id).unwrap().abilities.special_powers.authored_special_power_timers.insert(3, (3.0, 1));
     assert_eq!(logic.exact_special_power_module_readiness(id, &a10), Some((false, 0.5)));
-    logic.host_object_mut(id).unwrap().special_powers.authored_special_power_timers.insert(3, (0.0, 1));
+    logic.host_object_mut(id).unwrap().abilities.special_powers.authored_special_power_timers.insert(3, (0.0, 1));
     assert_eq!(
         logic.exact_special_power_module_readiness(id, &a10),
         Some((false, 0.99999)),
@@ -542,8 +542,8 @@ fn special_power_reload_seconds_uses_retail_table() {
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
     // Template default cooldown is often 10s — residual must override for A10.
-    cc.special_power_cooldown = 10.0;
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    cc.powers.special_power_cooldown = 10.0;
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let id = logic
         .create_object(
             "AmericaCommandCenter",
@@ -558,11 +558,11 @@ fn special_power_reload_seconds_uses_retail_table() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        assert!(!o.powers.special_power_ready);
+        assert!(!o.abilities.powers.special_power_ready);
         assert!(
-            (o.powers.special_power_cooldown_remaining - 240.0).abs() < 0.01,
+            (o.abilities.powers.special_power_cooldown_remaining - 240.0).abs() < 0.01,
             "remaining={}",
-            o.powers.special_power_cooldown_remaining
+            o.abilities.powers.special_power_cooldown_remaining
         );
     }
 }
@@ -644,16 +644,16 @@ fn demo_and_burton_charge_special_power_enum() {
     crate::fixture_content::admit_retail_remote_c4(&mut logic);
     logic.add_player(Player::new(0, Team::USA, "USA", true));
     use crate::game_logic::{KindOf, ThingTemplate};
-    let mut unit = logic.templates["AmericaInfantryColonelBurton"].clone();
+    let mut unit = logic.definitions.templates["AmericaInfantryColonelBurton"].clone();
     unit.add_kind_of(KindOf::Infantry).set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryColonelBurton".into(), unit);
-    let mut structure = logic.templates["GLATunnelNetwork"].clone();
+    let mut structure = logic.definitions.templates["GLATunnelNetwork"].clone();
     // Retail GLATunnelNetwork authors Body/Contain = TunnelContain.
-    structure.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
+    structure.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
     structure.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("GLATunnelNetwork".into(), structure);
+    logic.definitions.templates.insert("GLATunnelNetwork".into(), structure);
     let src = logic
         .create_object(
             "AmericaInfantryColonelBurton",

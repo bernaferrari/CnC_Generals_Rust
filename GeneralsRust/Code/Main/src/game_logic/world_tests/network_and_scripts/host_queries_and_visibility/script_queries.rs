@@ -11,12 +11,12 @@ fn host_named_unit_found_with_empty_object_registry() {
     let mut template = ThingTemplate::new("NamedScout");
     template.set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("NamedScout".into(), template.clone());
     let id = logic
         .create_object("NamedScout", Team::USA, Vec3::new(10.0, 0.0, 20.0))
         .expect("unit");
-    logic.host_object_mut(id).unwrap().name = "MapNamedScout".into();
+    logic.host_object_mut(id).unwrap().identity.name = "MapNamedScout".into();
     logic.initialize_receiving_named_cache_for_fixture();
     assert_eq!(logic.host_named_unit_id("MapNamedScout"), Some(id));
     assert!(logic.host_team_unit_ids(Team::USA).contains(&id));
@@ -114,14 +114,14 @@ fn host_named_unit_found_with_empty_object_registry() {
         );
     }
     let mut foreign = GameLogic::new();
-    foreign.templates.insert("NamedScout".into(), template);
+    foreign.definitions.templates.insert("NamedScout".into(), template);
     let foreign_id = foreign
         .create_object("NamedScout", Team::GLA, Vec3::new(105.0, 7.0, 105.0))
         .expect("foreign unit");
     assert_eq!(foreign_id, id, "identity is local to each world");
     let decoy = foreign.host_object_mut(foreign_id).unwrap();
-    decoy.name = "MapNamedScout".into();
-    decoy.health.current = 0.0;
+    decoy.identity.name = "MapNamedScout".into();
+    decoy.active_body_ledger.health.current = 0.0;
     foreign.initialize_receiving_named_cache_for_fixture();
     foreign
         .host_trigger_world
@@ -173,16 +173,16 @@ fn live_executor_named_team_conditions_use_host_snapshot() {
     let mut logic = GameLogic::new();
     let mut t = ThingTemplate::new("NamedScout");
     t.set_health(100.0);
-    logic.templates.insert("NamedScout".into(), t);
+    logic.definitions.templates.insert("NamedScout".into(), t);
     let id = logic
         .create_object("NamedScout", Team::USA, Vec3::new(10.0, 0.0, 20.0))
         .expect("unit");
     if let Some(o) = logic.host_object_mut(id) {
-        o.name = "MapNamedScout".into();
-        o.team_instance_name = "USA_RangerSquad".into();
+        o.identity.name = "MapNamedScout".into();
+        o.identity.team_instance_name = "USA_RangerSquad".into();
         o.owner_player_id = Some(1);
     }
-    if let Some(p) = logic.players.get_mut(&1) {
+    if let Some(p) = logic.roster.players.get_mut(&1) {
         p.name = "PlyrAmerica".into();
     } else {
         // Host player 1 may already exist; keep whatever name inject reads.
@@ -245,20 +245,20 @@ fn unit_health_injects_initial_health_not_current_max() {
     let mut logic = GameLogic::new();
     let mut t = ThingTemplate::new("HurtHero");
     t.set_health(100.0);
-    logic.templates.insert("HurtHero".into(), t);
+    logic.definitions.templates.insert("HurtHero".into(), t);
     let id = logic
         .create_object("HurtHero", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("unit");
     if let Some(o) = logic.host_object_mut(id) {
-        o.name = "MapHurtHero".into();
-        o.initial_health = 80.0;
-        o.health.current = 80.0;
-        o.health.maximum = 100.0;
-        o.max_health = 100.0;
+        o.identity.name = "MapHurtHero".into();
+        o.active_body_ledger.initial_health = 80.0;
+        o.active_body_ledger.health.current = 80.0;
+        o.active_body_ledger.health.maximum = 100.0;
+        o.active_body_ledger.max_health = 100.0;
     }
     let host = logic.host_object(id).expect("owned body");
-    assert!((host.initial_health - 80.0).abs() < 1e-4);
-    assert!((host.health.current - 80.0).abs() < 1e-4);
+    assert!((host.active_body_ledger.initial_health - 80.0).abs() < 1e-4);
+    assert!((host.active_body_ledger.health.current - 80.0).abs() < 1e-4);
     let mut ge = Condition::new(ConditionType::UnitHealth);
     ge.add_parameter(Parameter::with_string(
         ParameterType::Unit,
@@ -299,7 +299,7 @@ fn host_player_census_injected_for_script_player_conditions() {
     cc.add_kind_of(KindOf::Structure);
     cc.add_kind_of(KindOf::CommandCenter);
     cc.add_kind_of(KindOf::MpCountForVictory);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
 
     let id = logic
         .create_object_for_player("AmericaCommandCenter", 1, Vec3::new(10.0, 0.0, 20.0))
@@ -307,7 +307,7 @@ fn host_player_census_injected_for_script_player_conditions() {
     assert!(logic.host_object(id).is_some());
 
     logic.inject_host_script_query_snapshot();
-    let census = gamelogic::scripting::HostScriptQuery::of(&logic.world_services).host_query_player_census("PlyrAmerica").expect("host census");
+    let census = gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_query_player_census("PlyrAmerica").expect("host census");
     assert_eq!(census.money, 4_000);
     assert!(census.has_sufficient_power());
     assert!(census.has_any_objects);
@@ -337,7 +337,7 @@ fn host_player_census_injected_for_script_player_conditions() {
     player.power_consumed = 8;
     logic.add_player(player);
     logic.inject_host_script_query_snapshot();
-    let china = gamelogic::scripting::HostScriptQuery::of(&logic.world_services).host_query_player_census("PlyrChina").expect("china census");
+    let china = gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_query_player_census("PlyrChina").expect("china census");
     assert_eq!(china.money, 0);
     assert!(!china.has_sufficient_power());
     assert!(!china.has_any_objects);
@@ -359,16 +359,16 @@ fn host_player_census_keeps_same_faction_players_distinct() {
     let mut barracks = ThingTemplate::new("ChinaBarracks");
     barracks.set_health(1000.0);
     barracks.add_kind_of(KindOf::Structure);
-    logic.templates.insert("ChinaBarracks".into(), barracks);
+    logic.definitions.templates.insert("ChinaBarracks".into(), barracks);
     // C++ isBuildFacility: the barracks is required by the infantry.
     let mut needs_barracks = game_engine::common::rts::ProductionPrerequisite::new();
     needs_barracks.add_unit_prereq("ChinaBarracks".into(), false);
     let mut infantry = ThingTemplate::new("ChinaInfantryRedguard");
     infantry.set_health(100.0);
     infantry.add_kind_of(KindOf::Infantry);
-    infantry.production_prerequisites.push(needs_barracks);
+    infantry.construction.production_prerequisites.push(needs_barracks);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryRedguard".into(), infantry);
 
     logic
@@ -379,14 +379,14 @@ fn host_player_census_keeps_same_faction_players_distinct() {
         .create_object("ChinaInfantryRedguard", Team::China, Vec3::ZERO)
         .expect("unowned infantry");
     for object in logic.objects.registered_values_mut() {
-        if object.template_name == "ChinaInfantryRedguard" {
+        if object.identity.template_name == "ChinaInfantryRedguard" {
             object.owner_player_id = None;
         }
     }
 
     logic.inject_host_script_query_snapshot();
-    let a = gamelogic::scripting::HostScriptQuery::of(&logic.world_services).host_query_player_census("PlyrChinaA").expect("census A");
-    let b = gamelogic::scripting::HostScriptQuery::of(&logic.world_services).host_query_player_census("PlyrChinaB").expect("census B");
+    let a = gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_query_player_census("PlyrChinaA").expect("census A");
+    let b = gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_query_player_census("PlyrChinaB").expect("census B");
     assert!(a.has_any_objects);
     assert!(
         a.has_any_build_facility,
@@ -423,7 +423,7 @@ fn host_player_census_excludes_kindof_inert_from_has_any_objects() {
     field.set_health(100.0);
     field.add_kind_of(KindOf::Inert);
     logic
-        .templates
+        .definitions.templates
         .insert("TestInertRadiationField".into(), field);
 
     logic
@@ -438,7 +438,7 @@ fn host_player_census_excludes_kindof_inert_from_has_any_objects() {
     ranger.set_health(100.0);
     ranger.add_kind_of(KindOf::Infantry);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let ranger_id = logic
         .create_object_for_player("AmericaInfantryRanger", 1, Vec3::new(12.0, 0.0, 22.0))
@@ -475,26 +475,26 @@ fn live_host_script_unmanned_radar_stealth_apply() {
     let mut logic = GameLogic::new();
     let mut tank = ThingTemplate::new("AmericaTankCrusader");
     tank.set_health(400.0);
-    logic.templates.insert("AmericaTankCrusader".into(), tank);
+    logic.definitions.templates.insert("AmericaTankCrusader".into(), tank);
     let mut burton = ThingTemplate::new("AmericaInfantryColonelBurton");
     burton.set_health(200.0);
-    burton.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    burton.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         stealth_delay_frames: 0,
         ..Default::default()
     });
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryColonelBurton".into(), burton);
 
     let tank_id = logic
         .create_object("AmericaTankCrusader", Team::USA, Vec3::new(30.0, 0.0, 40.0))
         .expect("tank");
     if let Some(o) = logic.host_object_mut(tank_id) {
-        o.name = "SnipedHumvee".into();
-        o.team_instance_name = "teamAmerica".into();
+        o.identity.name = "SnipedHumvee".into();
+        o.identity.team_instance_name = "teamAmerica".into();
         o.select();
     }
-    logic.selected_objects.push(tank_id);
+    logic.selection.selected_objects.push(tank_id);
 
     let hero_id = logic
         .create_object(
@@ -504,8 +504,8 @@ fn live_host_script_unmanned_radar_stealth_apply() {
         )
         .expect("burton");
     if let Some(o) = logic.host_object_mut(hero_id) {
-        o.name = "ColonelBurton".into();
-        o.team_instance_name = "teamAmerica".into();
+        o.identity.name = "ColonelBurton".into();
+        o.identity.team_instance_name = "teamAmerica".into();
         o.set_status_stealthed(true);
     }
 
@@ -524,7 +524,7 @@ fn live_host_script_unmanned_radar_stealth_apply() {
         assert_eq!(tank.team, Team::Neutral, "unmanned husk moves to Neutral");
         assert!(!tank.status.selected, "deselectObject PLAYERMASK_ALL");
     }
-    assert!(!logic.selected_objects.contains(&tank_id));
+    assert!(!logic.selection.selected_objects.contains(&tank_id));
 
     let radar = script_radar_event(
         ScriptActionType::ObjectCreateRadarEvent,
@@ -593,8 +593,8 @@ fn team_create_radar_event_uses_first_member_not_centroid() {
     unit.set_health(100.0).add_kind_of(KindOf::Vehicle);
     let mut structure = ThingTemplate::new("RadarStructure");
     structure.set_health(100.0).add_kind_of(KindOf::Structure);
-    logic.templates.insert("RadarUnit".into(), unit);
-    logic.templates.insert("RadarStructure".into(), structure);
+    logic.definitions.templates.insert("RadarUnit".into(), unit);
+    logic.definitions.templates.insert("RadarStructure".into(), structure);
 
     let unit = logic
         .create_object_for_player("RadarUnit", 1, Vec3::new(10.0, 2.0, 20.0))
@@ -603,7 +603,7 @@ fn team_create_radar_event_uses_first_member_not_centroid() {
     let structure = logic
         .create_object_for_player("RadarStructure", 1, structure_position)
         .unwrap();
-    let team = logic.host_object(structure).unwrap().team_instance_name.clone();
+    let team = logic.host_object(structure).unwrap().identity.team_instance_name.clone();
     let radar = script_radar_event(
         ScriptActionType::TeamCreateRadarEvent,
         Parameter::with_string(ParameterType::Team, team),
@@ -633,12 +633,12 @@ fn live_host_team_hooks_add_member_and_notify_death_once() {
     let mut logic = GameLogic::new();
     let mut t = ThingTemplate::new("HostHookRanger");
     t.set_health(100.0);
-    logic.templates.insert("HostHookRanger".into(), t);
+    logic.definitions.templates.insert("HostHookRanger".into(), t);
     let id = logic
         .create_object("HostHookRanger", Team::USA, Vec3::new(4.0, 0.0, 4.0))
         .expect("unit");
     if let Some(o) = logic.host_object_mut(id) {
-        o.team_instance_name = "HostHookSquad".into();
+        o.identity.team_instance_name = "HostHookSquad".into();
     }
 
     {
@@ -677,7 +677,7 @@ fn live_host_team_hooks_add_member_and_notify_death_once() {
         );
     }
 
-    let team_id = logic.host_object(id).unwrap().team_instance_id;
+    let team_id = logic.host_object(id).unwrap().identity.team_instance_id;
     let interpreter = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
     logic
         .notify_owned_team_of_object_death_with_effects(
@@ -750,7 +750,7 @@ fn host_trigger_snapshot_capture_is_isolated_between_live_worlds() {
         let mut template = ThingTemplate::new("TriggerOwnerProbeUnit");
         template.set_health(100.0);
         world
-            .templates
+            .definitions.templates
             .insert("TriggerOwnerProbeUnit".into(), template);
     }
     let id_a = world_a
@@ -849,10 +849,10 @@ fn host_trigger_snapshot_capture_is_isolated_between_live_worlds() {
         .capture();
     let mut restored_trigger_world = crate::game_logic::ScriptTriggerWorld::default();
     restored_trigger_world.set_trigger_areas(&[trigger_a.clone()]);
-    restored_trigger_world.set_current_frame(world_a.frame);
+    restored_trigger_world.set_current_frame(world_a.timing.frame);
     restored_trigger_world.restore(&saved_trigger_state);
-    restored_trigger_world.update_object_flags(id_a.0, 110.0, 110.0, world_a.frame, false, None);
-    assert!(restored_trigger_world.did_enter(id_a.0, &trigger_a, world_a.frame));
+    restored_trigger_world.update_object_flags(id_a.0, 110.0, 110.0, world_a.timing.frame, false, None);
+    assert!(restored_trigger_world.did_enter(id_a.0, &trigger_a, world_a.timing.frame));
 
     gamelogic::scripting::HostScriptQuery::from_world(gamelogic::system::engine_stores::try_active_services()).clear_host_script_query_snapshot();
 }

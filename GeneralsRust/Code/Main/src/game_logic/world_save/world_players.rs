@@ -44,11 +44,11 @@ impl GameLogic {
             return;
         }
         let mut installs = Vec::new();
-        for (&id, player) in &self.players {
+        for (&id, player) in &self.roster.players {
             if player.map_side.role != PlayerSideRole::Participant {
                 continue;
             }
-            let sides = &self.player_setup.prepared_map_sides;
+            let sides = &self.definitions.player_setup.prepared_map_sides;
             let Some(list) = sides
                 .find_side_info(
                     &host_slot_script_name(player),
@@ -66,21 +66,21 @@ impl GameLogic {
             if id >= game_engine::common::game_common::MAX_PLAYER_COUNT {
                 continue;
             }
-            if self.scripting.loaded_script_lists.len() <= id {
-                self.scripting.loaded_script_lists.resize_with(id + 1, ScriptList::new);
+            if self.scenario.scripting.loaded_script_lists.len() <= id {
+                self.scenario.scripting.loaded_script_lists.resize_with(id + 1, ScriptList::new);
             }
             if let Some(interpreter) = self.script_interpreter() {
                 if let Err(error) = interpreter.install_script_list(
                     id,
                     Some(Box::new(list.clone())),
-                    |lo, hi| self.logic_random.next_int(lo, hi),
+                    |lo, hi| self.timing.logic_random.next_int(lo, hi),
                     |name| self.team_factory.script_team_is_singleton(name),
                 ) {
                     log::error!("Failed to admit skirmish script list {}: {:?}", id, error);
                     continue;
                 }
             }
-            self.scripting.loaded_script_lists[id] = list;
+            self.scenario.scripting.loaded_script_lists[id] = list;
         }
     }
 
@@ -163,7 +163,7 @@ impl GameLogic {
         let sync_started = Instant::now();
         let mut stage_started = Instant::now();
         report_progress(
-            &mut self.session_view.audio_random,
+            &mut self.view.session_view.audio_random,
             self.queued_audio_events.policy(),
             0.41,
             "Fast sync heightmap",
@@ -189,7 +189,7 @@ impl GameLogic {
             }
         });
         if let Some(blend) = blend_tile_data.as_ref() {
-            self.terrain_visuals.runtime_terrain_texture_classes = blend.texture_classes.clone();
+            self.view.terrain_visuals.runtime_terrain_texture_classes = blend.texture_classes.clone();
         }
         log::info!(
             "Fast legacy runtime sync heightmap parsed for '{}' in {:.2}s (parse_only={:.3}s, stage={:.2}s, blend={})",
@@ -201,7 +201,7 @@ impl GameLogic {
         );
         stage_started = Instant::now();
         report_progress(
-            &mut self.session_view.audio_random,
+            &mut self.view.session_view.audio_random,
             self.queued_audio_events.policy(),
             0.415,
             "Fast sync waypoints",
@@ -238,7 +238,7 @@ impl GameLogic {
         );
         stage_started = Instant::now();
         report_progress(
-            &mut self.session_view.audio_random,
+            &mut self.view.session_view.audio_random,
             self.queued_audio_events.policy(),
             0.425,
             "Fast sync water",
@@ -269,7 +269,7 @@ impl GameLogic {
         self.apply_world_info_weather(map_weather);
 
         report_progress(
-            &mut self.session_view.audio_random,
+            &mut self.view.session_view.audio_random,
             self.queued_audio_events.policy(),
             0.43,
             "Fast sync polygons",
@@ -295,7 +295,7 @@ impl GameLogic {
         crate::lock_or_recover(&self.host_trigger_world)
             .set_trigger_areas(&polygon_triggers);
         {
-            let terrain_owner = self.world_services.terrain();
+            let terrain_owner = self.services.world_services.terrain();
             let mut terrain = crate::write_or_recover(terrain_owner);
             terrain.regions_mut().replace_triggers(polygon_triggers.iter().cloned());
         } // Release before progress can dispatch authored load-screen callbacks.
@@ -309,13 +309,13 @@ impl GameLogic {
         stage_started = Instant::now();
 
         report_progress(
-            &mut self.session_view.audio_random,
+            &mut self.view.session_view.audio_random,
             self.queued_audio_events.policy(),
             0.435,
             "Fast sync roads",
         )?;
         // Roads already decoded with bridges (single ObjectsList pass).
-        self.terrain_visuals.runtime_road_segments = parsed_roads
+        self.view.terrain_visuals.runtime_road_segments = parsed_roads
             .into_iter()
             .map(crate::presentation_frame::PresentationRoadSegment::from)
             .collect();
@@ -324,11 +324,11 @@ impl GameLogic {
             map_path.display(),
             sync_started.elapsed().as_secs_f32(),
             stage_started.elapsed().as_secs_f32(),
-            self.terrain_visuals.runtime_road_segments.len()
+            self.view.terrain_visuals.runtime_road_segments.len()
         );
         stage_started = Instant::now();
         report_progress(
-            &mut self.session_view.audio_random,
+            &mut self.view.session_view.audio_random,
             self.queued_audio_events.policy(),
             0.44,
             "Fast sync sides",
@@ -354,7 +354,7 @@ impl GameLogic {
         );
         stage_started = Instant::now();
         report_progress(
-            &mut self.session_view.audio_random,
+            &mut self.view.session_view.audio_random,
             self.queued_audio_events.policy(),
             0.445,
             "Fast sync terrain write",
@@ -417,7 +417,7 @@ impl GameLogic {
                     .collect();
             }
 
-            let terrain_owner = self.world_services.terrain().clone();
+            let terrain_owner = self.services.world_services.terrain().clone();
             {
                 let mut terrain = crate::write_or_recover(&terrain_owner);
                 bridge_spans = match self.stage_authored_map_bridge_geometry(terrain.map_state_mut(), map_data) {
@@ -436,7 +436,7 @@ impl GameLogic {
                 let definitions =
                     game_engine::common::ini::get_global_data().map(|global| global.read().clone());
                 let source = self
-                    .map_load.map_definition_source
+                    .scenario.map_load.map_definition_source
                     .as_deref()
                     .unwrap_or_else(|| map_path.to_str().unwrap_or(""));
                 if terrain.map_state_mut().finalize(source, definitions.as_ref())
@@ -463,7 +463,7 @@ impl GameLogic {
             }
         }
         report_progress(
-            &mut self.session_view.audio_random,
+            &mut self.view.session_view.audio_random,
             self.queued_audio_events.policy(),
             0.45,
             "Fast sync sides write",
@@ -485,14 +485,14 @@ impl GameLogic {
             "Fast legacy runtime sync scripts admitted for '{}' in {:.2}s (lists={})",
             map_path.display(),
             scripts_started.elapsed().as_secs_f32(),
-            self.scripting.loaded_script_lists.len()
+            self.scenario.scripting.loaded_script_lists.len()
         );
         let sides_write_started = Instant::now();
         let general_name = if self.is_loading_saved_snapshot() {
             None
         } else if let Some(native) = native.as_mut() {
             let fallback = map_path.to_string_lossy();
-            let source = self.map_load.map_definition_source.as_deref().unwrap_or(&fallback);
+            let source = self.scenario.map_load.map_definition_source.as_deref().unwrap_or(&fallback);
             let contents = self.read_receiving_map_text(source);
             native.admit_map_text(contents.as_deref())?
         } else {
@@ -500,13 +500,13 @@ impl GameLogic {
         };
         if self.uses_lobby_side_foundation() {
             if let Some(name) = general_name.as_deref() {
-                for player in self.players.values_mut() {
+                for player in self.roster.players.values_mut() {
                     player.general_name = name.to_owned();
                 }
             }
         }
         // Borrow via take — ScriptList deep-clone of Lone Eagle lists was multi-second.
-        let script_lists = std::mem::take(&mut self.scripting.loaded_script_lists);
+        let script_lists = std::mem::take(&mut self.scenario.scripting.loaded_script_lists);
         let prepared_team_definitions = self.sync_legacy_sides_list_from_dicts(
             &sides_data.side_dicts,
             &sides_data.team_dicts,
@@ -514,7 +514,7 @@ impl GameLogic {
             &script_lists,
             general_name.as_deref(),
         );
-        self.scripting.loaded_script_lists = script_lists;
+        self.scenario.scripting.loaded_script_lists = script_lists;
         self.install_skirmish_side_scripts();
         log::info!(
             "Fast legacy runtime sync sides write finished for '{}' in {:.2}s (stage={:.2}s, sides_dicts={:.2}s)",
@@ -546,9 +546,9 @@ impl GameLogic {
         if self.skirmish_or_ai_replay() {
             // PlayerList establishes relationships after TeamFactory has
             // admitted the sides, and before map objects are loaded.
-            let side_dicts: Vec<Dict> = (0..self.player_setup.prepared_map_sides.get_num_sides())
+            let side_dicts: Vec<Dict> = (0..self.definitions.player_setup.prepared_map_sides.get_num_sides())
                 .filter_map(|i| {
-                    self.player_setup.prepared_map_sides
+                    self.definitions.player_setup.prepared_map_sides
                         .get_side_info(i)
                         .map(|side| side.get_dict().clone())
                 })
@@ -556,7 +556,7 @@ impl GameLogic {
             self.apply_host_side_relationships(&side_dicts);
         }
         if !self.uses_lobby_side_foundation() {
-            let mut ids = self.players.keys().copied().collect::<Vec<_>>();
+            let mut ids = self.roster.players.keys().copied().collect::<Vec<_>>();
             ids.sort_unstable();
             for id in ids {
                 self.ensure_host_default_team(id);
@@ -572,7 +572,7 @@ impl GameLogic {
             .map_err(|error| error.to_string())?;
 
         let waypoint_count = self
-            .world_services
+            .services.world_services
             .terrain()
             .clone()
             .try_read()
@@ -611,7 +611,7 @@ impl GameLogic {
             let host_id = self
                 .host_player_id_for_side_index(index as u32)
                 .unwrap_or(index as u32);
-            let admitted = self.players.get(&host_id);
+            let admitted = self.roster.players.get(&host_id);
             let is_human = admitted.map_or_else(
                 || dict.get_bool(key_player_is_human()),
                 |player| player.is_human,
@@ -619,7 +619,7 @@ impl GameLogic {
 
             // The temporary Core adapter gets facts from the receiving world.
             // Retain the old nonblocking lookup only for unconverted callers.
-            let template_from_store = match &self.player_setup.player_template_definitions {
+            let template_from_store = match &self.definitions.player_setup.player_template_definitions {
                 Some(store) => store
                     .find_template(&faction)
                     .map(LogicPlayerTemplate::from_common),
@@ -641,7 +641,7 @@ impl GameLogic {
                 template
             });
 
-            let mut player = LogicPlayer::new_for_world(host_id as i32, &self.world_services);
+            let mut player = LogicPlayer::new_for_world(host_id as i32, &self.services.world_services);
             if !player_name.is_empty() {
                 player.set_player_name_key(NameKeyGenerator::name_to_key(&player_name));
             }
@@ -718,7 +718,7 @@ impl GameLogic {
 
         // The owning world's PlayerList (its WorldServices), not whichever
         // services happen to be published on this thread.
-        match self.world_services.players().try_write() {
+        match self.services.world_services.players().try_write() {
             Ok(mut guard) => *guard = logic_list,
             Err(_) => {
                 log::warn!(
@@ -729,7 +729,7 @@ impl GameLogic {
     }
 
     pub(in super::super) fn sync_legacy_player_list_from_sides(&self) {
-        let sides_guard = &self.player_setup.prepared_map_sides;
+        let sides_guard = &self.definitions.player_setup.prepared_map_sides;
 
         let side_dicts: Vec<Dict> = (0..sides_guard.get_num_sides())
             .filter_map(|index| {
@@ -745,19 +745,19 @@ impl GameLogic {
         &self,
         sides: &mut generals_sim::sides::SidesList,
     ) {
-        let mut pids: Vec<u32> = self.players.keys().copied().collect();
+        let mut pids: Vec<u32> = self.roster.players.keys().copied().collect();
         pids.sort_unstable();
         // Side names of the slots that become MP sides, with their lobby team.
         let slot_sides: Vec<(String, i32)> = pids
             .iter()
             .filter_map(|pid| {
-                let player = self.players.get(pid)?;
+                let player = self.roster.players.get(pid)?;
                 let skipped = player.map_side.role != PlayerSideRole::Participant;
                 (!skipped).then(|| (host_slot_script_name(player), player.alliance_team))
             })
             .collect();
         for pid in &pids {
-            let Some(player) = self.players.get(pid) else {
+            let Some(player) = self.roster.players.get(pid) else {
                 continue;
             };
             // C++ GameLogic1291–1425 appends occupied GameInfo slots only.
@@ -849,14 +849,14 @@ impl GameLogic {
     }
 
     pub(in super::super) fn transfer_side_build_lists_to_players(&mut self) {
-        let owners: Vec<_> = (0..self.player_setup.prepared_map_sides.get_num_sides())
+        let owners: Vec<_> = (0..self.definitions.player_setup.prepared_map_sides.get_num_sides())
             .map(|index| self.host_player_id_for_side_index(index as u32))
             .collect();
         for (index, owner) in owners.into_iter().enumerate() {
-            let ordinary = owner.and_then(|id| self.ai_manager.ai_players.get_mut(&id))
+            let ordinary = owner.and_then(|id| self.behavior.ai_manager.ai_players.get_mut(&id))
                 .filter(|ai| ai.ordinary_timing.is_some());
             let mut ordinary_rows = ordinary.map(|ai| &mut ai.building_queue);
-            let Some(side) = self.player_setup.prepared_map_sides.get_side_info_mut(index) else {
+            let Some(side) = self.definitions.player_setup.prepared_map_sides.get_side_info_mut(index) else {
                 continue;
             };
             let mut node = side.take_build_list();
@@ -881,7 +881,7 @@ impl GameLogic {
                 });
                 node = entry.take_next_build_list();
             }
-            if let Some(player) = owner.and_then(|id| self.players.get_mut(&id)) {
+            if let Some(player) = owner.and_then(|id| self.roster.players.get_mut(&id)) {
                 player.map_side.build_list = list;
             }
         }
@@ -889,17 +889,17 @@ impl GameLogic {
     }
 
     pub(in super::super) fn host_player_id_for_side_index(&self, side_index: u32) -> Option<u32> {
-        if self.player_setup.prepared_map_sides.get_num_sides() > 0 {
-            let side = self.player_setup.prepared_map_sides.get_side_info(side_index as usize)?;
+        if self.definitions.player_setup.prepared_map_sides.get_num_sides() > 0 {
+            let side = self.definitions.player_setup.prepared_map_sides.get_side_info(side_index as usize)?;
             let name = side.get_dict().get_ascii_string(key_player_name());
-            return self.players.iter().find_map(|(&id, player)| {
+            return self.roster.players.iter().find_map(|(&id, player)| {
                 (player.script_identity() == Some(name.as_str())).then_some(id)
             });
         }
-        if self.players.contains_key(&side_index) {
+        if self.roster.players.contains_key(&side_index) {
             return Some(side_index);
         }
-        let mut pids: Vec<u32> = self.players.keys().copied().collect();
+        let mut pids: Vec<u32> = self.roster.players.keys().copied().collect();
         pids.sort_unstable();
         pids.get(side_index as usize).copied()
     }
@@ -909,7 +909,7 @@ impl GameLogic {
         replace_default_money: bool,
         general_name: Option<&str>,
     ) {
-        let sides_guard = &self.player_setup.prepared_map_sides;
+        let sides_guard = &self.definitions.player_setup.prepared_map_sides;
         let side_dicts: Vec<Dict> = (0..sides_guard.get_num_sides())
             .filter_map(|index| {
                 sides_guard
@@ -937,7 +937,7 @@ impl GameLogic {
                 continue;
             }
             let pid = {
-                self.players
+                self.roster.players
                     .iter()
                     .find(|(_, player)| !name.is_empty() && player.map_side.map_player_name == name)
                     .map(|(id, _)| *id)
@@ -945,8 +945,8 @@ impl GameLogic {
             let Some(pid) = pid else {
                 continue;
             };
-            let controller = self.player_setup.prepared_player_controllers.for_side(&name);
-            if let Some(player) = self.players.get_mut(&pid) {
+            let controller = self.definitions.player_setup.prepared_player_controllers.for_side(&name);
+            if let Some(player) = self.roster.players.get_mut(&pid) {
                 // Retained Civilians were initialized and received the authored
                 // deposit above. The relationship pass must not deposit twice.
                 if player.map_side.role != PlayerSideRole::Authored
@@ -969,7 +969,7 @@ impl GameLogic {
 
     pub(in super::super) fn apply_host_side_relationships(&mut self, side_dicts: &[Dict]) {
         let mut by_name: HashMap<String, u32> = HashMap::new();
-        for (&id, player) in &self.players {
+        for (&id, player) in &self.roster.players {
             if !player.map_side.map_player_name.is_empty() {
                 by_name.insert(player.map_side.map_player_name.clone(), id);
             }
@@ -984,7 +984,7 @@ impl GameLogic {
             };
             let enemies = dict.get_ascii_string(key_player_enemies());
             let allies = dict.get_ascii_string(key_player_allies());
-            if let Some(player) = self.players.get_mut(&pid) {
+            if let Some(player) = self.roster.players.get_mut(&pid) {
                 player.set_map_relationship(pid, game_engine::common::game_common::Relationship::Allies);
                 for token in enemies.split_whitespace() {
                     if let Some(&eid) = by_name.get(token) {
@@ -1015,7 +1015,7 @@ impl GameLogic {
             return;
         };
         let the_player_id = self
-            .players
+            .roster.players
             .iter()
             .find(|(_, player)| {
                 player
@@ -1028,35 +1028,35 @@ impl GameLogic {
 
         if let Some(placeholder_id) = the_player_id {
             let enemy_ids: Vec<u32> = self
-                .players
+                .roster.players
                 .keys()
                 .copied()
                 .filter(|&id| {
                     id != placeholder_id
                         && self
-                            .players
+                            .roster.players
                             .get(&placeholder_id)
                             .and_then(|player| player.map_relationship(id))
                             == Some(Relationship::Enemies)
                 })
                 .collect();
             for eid in enemy_ids {
-                if let Some(enemy) = self.players.get_mut(&eid) {
+                if let Some(enemy) = self.roster.players.get_mut(&eid) {
                     enemy.set_map_relationship(local_id, Relationship::Enemies);
                 }
-                if let Some(local) = self.players.get_mut(&local_id) {
+                if let Some(local) = self.roster.players.get_mut(&local_id) {
                     local.set_map_relationship(eid, Relationship::Enemies);
                 }
             }
             return;
         }
 
-        let ids: Vec<u32> = self.players.keys().copied().collect();
+        let ids: Vec<u32> = self.roster.players.keys().copied().collect();
         for id in ids {
             let rel = if id == local_id {
                 Relationship::Allies
             } else {
-                let player = &self.players[&id];
+                let player = &self.roster.players[&id];
                 let name = player.map_side.map_player_name.as_str();
                 let civilian_or_neutral = player.team == Team::Neutral
                     || name.eq_ignore_ascii_case("PlyrCivilian")
@@ -1068,7 +1068,7 @@ impl GameLogic {
                     Relationship::Enemies
                 }
             };
-            if let Some(local) = self.players.get_mut(&local_id) {
+            if let Some(local) = self.roster.players.get_mut(&local_id) {
                 local.set_map_relationship(id, rel);
             }
         }
@@ -1101,7 +1101,7 @@ impl GameLogic {
             });
         }
         for (pid, list) in grouped {
-            if let Some(player) = self.players.get_mut(&pid) {
+            if let Some(player) = self.roster.players.get_mut(&pid) {
                 player.map_side.build_list = list;
             }
         }
@@ -1111,7 +1111,7 @@ impl GameLogic {
     /// C++ AIPlayer::newMap consumes Player build list + numRebuilds.
     pub(in super::super) fn feed_host_ai_from_authored_build_lists(&mut self) {
         let authored: Vec<(u32, Vec<HostAuthoredBuild>)> = self
-            .players
+            .roster.players
             .iter()
             .filter_map(|(&id, player)| {
                 if player.map_side.build_list.is_empty() {
@@ -1122,7 +1122,7 @@ impl GameLogic {
             })
             .collect();
         for (pid, list) in authored {
-            let Some(ai) = self.ai_manager.ai_players.get_mut(&pid) else {
+            let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&pid) else {
                 continue;
             };
             if ai.ordinary_timing.is_some() {
@@ -1156,7 +1156,7 @@ impl GameLogic {
         team_dicts: &[Dict],
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        if self.scripting.session_scripts.is_none() {
+        if self.scenario.scripting.session_scripts.is_none() {
             log::error!("Team admission requires this map's script interpreter");
             return false;
         }
@@ -1165,12 +1165,12 @@ impl GameLogic {
                 return false;
             };
             let mut catalog_host =
-                gamelogic::team::WorldTeamCatalogHost::new(&self.world_services);
+                gamelogic::team::WorldTeamCatalogHost::new(&self.services.world_services);
             factory.reset_with_host(&mut catalog_host);
         }
         // TeamFactory reset retires every Team identity. Clear only this
         // receiving world's Player bindings before definitions are rebuilt.
-        for player in self.players.values_mut() {
+        for player in self.roster.players.values_mut() {
             player.default_team_id = None;
         }
         for dict in team_dicts {
@@ -1183,23 +1183,23 @@ impl GameLogic {
             let singleton =
                 dict.get_bool(game_engine::common::well_known_keys::key_team_is_singleton());
             let controller = self
-                .players
+                .roster.players
                 .values()
                 .find(|player| !owner.is_empty() && player.map_side.map_player_name == owner)
                 .or_else(|| {
-                    self.players.values().find(|player| {
+                    self.roster.players.values().find(|player| {
                         player.map_side.map_player_name.is_empty()
                             && !owner.is_empty()
                             && player.name == owner
                     })
                 })
                 .or_else(|| {
-                    self.players
+                    self.roster.players
                         .values()
                         .find(|player| player.is_reserved_neutral())
                 })
                 .map(|player| player.id);
-            let default_player_id = self.players.values().find_map(|player| {
+            let default_player_id = self.roster.players.values().find_map(|player| {
                 (self.default_host_team_instance_name(Some(player.id), player.team) == name)
                     .then_some(player.id)
             });
@@ -1218,7 +1218,7 @@ impl GameLogic {
                     std::collections::HashSet::new()
                 };
                 let mut catalog_host =
-                    gamelogic::team::WorldTeamCatalogHost::new(&self.world_services);
+                    gamelogic::team::WorldTeamCatalogHost::new(&self.services.world_services);
                 let Some((_, effects)) = factory.init_team_owned_with_effects_and_host(
                     name.clone().into(),
                     owner.clone().into(),
@@ -1259,7 +1259,7 @@ impl GameLogic {
                 (effects, admitted_default_id)
             };
             if let (Some(player_id), Some(identity)) = (default_player_id, admitted_default_id) {
-                if let Some(player) = self.players.get_mut(&player_id) {
+                if let Some(player) = self.roster.players.get_mut(&player_id) {
                     player.default_team_id = Some(identity);
                 }
             }
@@ -1279,7 +1279,7 @@ impl GameLogic {
                 return false;
             }
         }
-        let mut player_ids = self.players.keys().copied().collect::<Vec<_>>();
+        let mut player_ids = self.roster.players.keys().copied().collect::<Vec<_>>();
         player_ids.sort_unstable();
         for player_id in player_ids {
             self.ensure_host_default_team(player_id);
@@ -1395,7 +1395,7 @@ mod map_singleton_owner_tests {
         );
         let mut template = ThingTemplate::new("MapCallbackInfantry");
         template.add_kind_of(KindOf::Infantry).set_health(100.0);
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         world.install_owned_script_engine(interpreter());
         world
     }
@@ -1505,7 +1505,7 @@ mod map_singleton_owner_tests {
             !definitions.is_empty(),
             "player admission creates its default team"
         );
-        owner.scripting.session_scripts = None;
+        owner.scenario.scripting.session_scripts = None;
         assert!(
             !owner.sync_legacy_team_factory_from_team_dicts(&[definition(
                 "FirstSingleton",

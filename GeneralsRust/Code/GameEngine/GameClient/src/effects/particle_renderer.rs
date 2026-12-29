@@ -242,7 +242,7 @@ pub fn feed_system_heat_smudges_on(
         return 0;
     }
     let use_heat = game_engine::common::global_data::read_safe()
-        .map(|data| data.use_heat_effects)
+        .map(|data| data.terrain.use_heat_effects)
         .unwrap_or(true);
     let Ok(mut manager) = smudge_manager.lock() else {
         return 0;

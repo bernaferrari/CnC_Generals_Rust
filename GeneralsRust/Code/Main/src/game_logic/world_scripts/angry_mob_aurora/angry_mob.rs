@@ -11,7 +11,7 @@ impl GameLogic {
 
     /// Host GLA Angry Mob residual registry (member expand + aggregate fire).
     pub fn angry_mobs(&self) -> &crate::game_logic::host_angry_mob::HostAngryMobRegistry {
-        &self.unit_abilities.angry_mobs
+        &self.special_ops.unit_abilities.angry_mobs
     }
 
     /// Bind an authored mob slave after canonical SpawnBehavior roster admission.
@@ -22,10 +22,10 @@ impl GameLogic {
     ) {
         let is_mob_slave = self.objects.lookup(&child_id).is_some_and(|child| {
             self.objects.lookup(&parent_id).is_some_and(|parent| {
-                parent.spawn_behavior.child_births().iter().any(|(id, birth)| {
+                parent.life.spawn_behavior.child_births().iter().any(|(id, birth)| {
                     *id == child_id && parent.spawn_behavior_child_birth_matches(*id, birth, child)
                 })
-            }) && child.get_template().receiving_client_template.as_ref().is_some_and(|template| {
+            }) && child.get_template().draw.receiving_client_template.as_ref().is_some_and(|template| {
                 template.behavior_modules().iter().any(|module| {
                     module.name.as_str().eq_ignore_ascii_case("MobMemberSlavedUpdate")
                 })
@@ -39,18 +39,18 @@ impl GameLogic {
             child.squad.angry_mob_nexus_id = Some(parent_id);
         }
         self.construct_mob_member_slaved_update_state(child_id);
-        self.unit_abilities.angry_mobs.record_member_spawned(1);
+        self.special_ops.unit_abilities.angry_mobs.record_member_spawned(1);
     }
     /// C++ SpawnBehavior::computeAggregateStates for an authored aggregate parent.
     pub(crate) fn compute_spawn_behavior_aggregate(&mut self, parent_id: ObjectId) {
-        let epoch = self.visual_world_epoch;
+        let epoch = self.view.visual_world_epoch;
         let Some((birth, children, parent_level, spawn_number)) = self.objects.lookup(&parent_id)
             .and_then(|parent| {
                 let spec = Self::resolve_host_spawn_behavior_spec(parent)?;
-                parent.spawn_behavior.schedule.aggregate_health.then(|| (
-                    parent.visual_object_generation,
-                    parent.spawn_behavior.child_births(),
-                    parent.experience.level,
+                parent.life.spawn_behavior.schedule.aggregate_health.then(|| (
+                    parent.display.visual_object_generation,
+                    parent.life.spawn_behavior.child_births(),
+                    parent.veterancy.experience.level,
                     spec.spawn_number,
                 ))
             }) else { return; };
@@ -63,9 +63,9 @@ impl GameLogic {
         let mut somebody_is_selected = false;
         let mut somebody_is_not_selected = false;
         for (child_id, child_birth) in children.iter().copied() {
-            if self.visual_world_epoch != epoch { return; }
+            if self.view.visual_world_epoch != epoch { return; }
             let Some(parent) = self.objects.lookup(&parent_id)
-                .filter(|parent| parent.visual_object_generation == birth)
+                .filter(|parent| parent.display.visual_object_generation == birth)
             else { return; };
             let Some(child) = self.objects.lookup(&child_id)
                 .filter(|child| parent.spawn_behavior_child_birth_matches(child_id, &child_birth, child))
@@ -76,7 +76,7 @@ impl GameLogic {
             if child.squad.mob_member_self_tasking {
                 self_tasking_count += 1;
             }
-            let child_level = child.experience.level;
+            let child_level = child.veterancy.experience.level;
             let target = if rank(child_level) > rank(parent_level) {
                 Some((parent_id, child_level))
             } else if rank(child_level) < rank(parent_level) {
@@ -91,16 +91,16 @@ impl GameLogic {
                     log::error!("{error}");
                 }
             }
-            if self.visual_world_epoch != epoch { return; }
+            if self.view.visual_world_epoch != epoch { return; }
             let Some(parent) = self.objects.lookup(&parent_id)
-                .filter(|parent| parent.visual_object_generation == birth)
+                .filter(|parent| parent.display.visual_object_generation == birth)
             else { return; };
             let Some(child) = self.objects.lookup(&child_id)
                 .filter(|child| parent.spawn_behavior_child_birth_matches(child_id, &child_birth, child))
             else { continue; };
             sum_position += child.get_position();
-            sum_health += child.health.current;
-            sum_max_health += child.health.maximum;
+            sum_health += child.active_body_ledger.health.current;
+            sum_max_health += child.active_body_ledger.health.maximum;
             if child.status.selected {
                 somebody_is_selected = true;
             } else {
@@ -108,11 +108,11 @@ impl GameLogic {
             }
             count += 1;
         }
-        if self.visual_world_epoch != epoch { return; }
+        if self.view.visual_world_epoch != epoch { return; }
         let Some(parent) = self.objects.get_mut(&parent_id)
-            .filter(|parent| parent.visual_object_generation == birth)
+            .filter(|parent| parent.display.visual_object_generation == birth)
         else { return; };
-        parent.spawn_behavior.schedule.self_tasking_spawn_count = self_tasking_count;
+        parent.life.spawn_behavior.schedule.self_tasking_spawn_count = self_tasking_count;
         let parent_selected = parent.status.selected;
         let _ = parent;
 
@@ -125,13 +125,13 @@ impl GameLogic {
             let mut propagated = false;
             if somebody_is_not_selected {
                 for (child_id, child_birth) in children.iter().copied() {
-                    if self.visual_world_epoch != epoch { return; }
+                    if self.view.visual_world_epoch != epoch { return; }
                     let valid_unselected = self
                         .objects
                         .lookup(&parent_id)
                         .zip(self.objects.lookup(&child_id))
                         .is_some_and(|(parent, child)| {
-                            parent.visual_object_generation == birth
+                            parent.display.visual_object_generation == birth
                                 && parent.spawn_behavior_child_birth_matches(child_id, &child_birth, child)
                                 && !child.status.selected
                         });
@@ -140,11 +140,11 @@ impl GameLogic {
                     }
                 }
             }
-            if self.visual_world_epoch != epoch { return; }
+            if self.view.visual_world_epoch != epoch { return; }
             let parent_needs_selection = self
                 .objects
                 .lookup(&parent_id)
-                .is_some_and(|parent| parent.visual_object_generation == birth && !parent.status.selected);
+                .is_some_and(|parent| parent.display.visual_object_generation == birth && !parent.status.selected);
             if parent_needs_selection && self.admit_spawn_aggregate_drawable_selection(parent_id) {
                 propagated = true;
             }
@@ -156,7 +156,7 @@ impl GameLogic {
                         .lookup(&parent_id)
                         .zip(self.objects.lookup(&child_id))
                         .is_some_and(|(parent, child)| {
-                            parent.visual_object_generation == birth
+                            parent.display.visual_object_generation == birth
                                 && parent.spawn_behavior_child_birth_matches(child_id, &child_birth, child)
                                 && child.status.selected
                         });
@@ -165,7 +165,7 @@ impl GameLogic {
                     }
                 }
                 if self.objects.lookup(&parent_id).is_some_and(|parent| {
-                    parent.visual_object_generation == birth && parent.status.selected
+                    parent.display.visual_object_generation == birth && parent.status.selected
                 }) {
                     voice_ids.push(parent_id);
                 }
@@ -173,12 +173,12 @@ impl GameLogic {
             }
         }
 
-        if self.visual_world_epoch != epoch { return; }
+        if self.view.visual_world_epoch != epoch { return; }
         let Some(parent) = self.objects.get_mut(&parent_id)
-            .filter(|parent| parent.visual_object_generation == birth)
+            .filter(|parent| parent.display.visual_object_generation == birth)
         else { return; };
         let offset = sum_position / count as f32 - parent.get_position();
-        parent.appearance.health_box_offset = [offset.x, offset.y, offset.z];
+        parent.display.appearance.health_box_offset = [offset.x, offset.y, offset.z];
         let percent = if count == 0 {
             0
         } else {
@@ -227,9 +227,9 @@ impl GameLogic {
                     team_factory,
                     players,
                     src.owner_player_id,
-                    &src.team_instance_name,
+                    &src.identity.team_instance_name,
                     tgt.owner_player_id,
-                    &tgt.team_instance_name,
+                    &tgt.identity.team_instance_name,
                 ) == game_engine::common::game_common::Relationship::Enemies
             }
             _ => is_angry_mob_hostile_team(
@@ -251,14 +251,14 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_angry_mob::{ANGRY_MOB_FIRE_AUDIO, UPGRADE_GLA_ARM_THE_MOB};
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
 
         // Living residual nexus sources.
         let living: Vec<(ObjectId, Team, Vec3, u64)> = self
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                if !obj.is_alive() || !obj.spawn_behavior.child_births().into_iter().any(|(child_id, birth)| {
+                if !obj.is_alive() || !obj.life.spawn_behavior.child_births().into_iter().any(|(child_id, birth)| {
                     self.objects.lookup(&child_id).is_some_and(|child| {
                         obj.spawn_behavior_child_birth_matches(child_id, &birth, child)
                             && child.squad.angry_mob_member
@@ -278,15 +278,15 @@ impl GameLogic {
                 {
                     return None;
                 }
-                Some((*id, obj.team, obj.get_position(), obj.visual_object_generation))
+                Some((*id, obj.team, obj.get_position(), obj.display.visual_object_generation))
             })
             .collect();
 
-        self.unit_abilities.angry_mobs.sync_mobs(&living, frame);
+        self.special_ops.unit_abilities.angry_mobs.sync_mobs(&living, frame);
 
         self.update_angry_mob_member_follow_with_effects(effects);
 
-        if self.unit_abilities.angry_mobs.active_count() == 0 {
+        if self.special_ops.unit_abilities.angry_mobs.active_count() == 0 {
             return Ok(());
         }
 
@@ -301,7 +301,7 @@ impl GameLogic {
             .registered()
             .map(|(id, obj)| {
                 let air_ok = angry_mob_possible_to_attack(
-                    obj.is_kind_of(KindOf::Aircraft) || obj.object_type == ObjectType::Aircraft,
+                    obj.is_kind_of(KindOf::Aircraft) || obj.identity.object_type == ObjectType::Aircraft,
                     obj.status.airborne_target,
                     obj.weapon_target_anti_mask(),
                 );
@@ -310,9 +310,9 @@ impl GameLogic {
                         || obj.is_kind_of(KindOf::Structure)
                         || obj.is_kind_of(KindOf::Infantry)
                         || obj.is_kind_of(KindOf::Vehicle)
-                        || obj.object_type == ObjectType::Building
-                        || obj.object_type == ObjectType::Infantry
-                        || obj.object_type == ObjectType::Vehicle);
+                        || obj.identity.object_type == ObjectType::Building
+                        || obj.identity.object_type == ObjectType::Infantry
+                        || obj.identity.object_type == ObjectType::Vehicle);
                 (
                     *id,
                     obj.get_position(),
@@ -331,7 +331,7 @@ impl GameLogic {
 
         // ArmTheMob upgrade residual per team (any player on that team).
         let armed_teams: std::collections::HashSet<Team> = self
-            .players
+            .roster.players
             .values()
             .filter(|p| p.has_unlocked_upgrade(UPGRADE_GLA_ARM_THE_MOB))
             .map(|p| p.team)
@@ -340,8 +340,8 @@ impl GameLogic {
         // C++ getNextMoodTarget → findClosestEnemy: player ENEMIES, not
         // faction Team. 2v2 GLA+China Allies skipped; FFA same-faction hits.
         let objects = self.objects.read();
-        let players = &self.players;
-        let plans = self.unit_abilities.angry_mobs.plan_due_ticks_with_enemies(
+        let players = &self.roster.players;
+        let plans = self.special_ops.unit_abilities.angry_mobs.plan_due_ticks_with_enemies(
             frame,
             &candidates,
             |team| armed_teams.contains(&team),
@@ -358,7 +358,7 @@ impl GameLogic {
             },
             |mob_id| {
                 let Some(parent) = objects.lookup(&mob_id) else { return Vec::new(); };
-                parent.spawn_behavior.child_births().into_iter().filter_map(|(id, birth)| {
+                parent.life.spawn_behavior.child_births().into_iter().filter_map(|(id, birth)| {
                     let child = objects.lookup(&id)?;
                     (parent.spawn_behavior_child_birth_matches(id, &birth, child)
                         && child.squad.angry_mob_member && child.is_alive()
@@ -432,7 +432,7 @@ impl GameLogic {
             }
 
             let had_hits = applications > 0;
-            self.unit_abilities.angry_mobs.record_tick_complete(
+            self.special_ops.unit_abilities.angry_mobs.record_tick_complete(
                 plan.mob_id,
                 total_damage,
                 applications,
@@ -448,11 +448,11 @@ impl GameLogic {
                     mob.set_status_attacking(true);
                     {
                         if let Some(tid) = first_target {
-                            mob.target = Some(tid);
+                            mob.targeting.target = Some(tid);
                         }
                         mob.set_ai_state(
                             AIState::Attacking,
-                            self.frame,
+                            self.timing.frame,
                             &mut crate::game_logic::ObjectAudio::queue(
                                 &mut self.queued_audio_events,
                             ),
@@ -465,7 +465,7 @@ impl GameLogic {
                     .map(|m| m.get_position())
                     .unwrap_or(Vec3::ZERO);
                 let impact = audio_pos.or(Some(muzzle));
-                let _ = self.combat_particles.spawn_weapon_fire_fx(
+                let _ = self.weapons.combat_particles.spawn_weapon_fire_fx(
                     muzzle,
                     impact,
                     frame,

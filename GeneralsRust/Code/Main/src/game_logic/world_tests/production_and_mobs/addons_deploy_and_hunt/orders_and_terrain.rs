@@ -13,14 +13,14 @@ fn plant_approach_ignores_the_structure() {
     );
     let mut inf_t = ThingTemplate::new("PlanterApproach");
     inf_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("PlanterApproach".into(), inf_t);
+    logic.definitions.templates.insert("PlanterApproach".into(), inf_t);
     let mut bld_t = ThingTemplate::new("PlantApproachBuilding");
     bld_t
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Attackable)
         .set_health(500.0);
     logic
-        .templates
+        .definitions.templates
         .insert("PlantApproachBuilding".into(), bld_t);
     let building = logic
         .create_object_for_player("PlantApproachBuilding", 1, Vec3::new(120.0, 0.0, 0.0))
@@ -28,14 +28,14 @@ fn plant_approach_ignores_the_structure() {
     let planter = logic
         .create_object_for_player("PlanterApproach", 0, Vec3::ZERO)
         .expect("planter");
-    logic.tactical_powers.pending_special_abilities.insert(
+    logic.special_ops.tactical_powers.pending_special_abilities.insert(
         planter,
         PendingSpecialAbility::PlantTimedDemoCharge {
             target_id: building,
         },
     );
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (unit, attack_events) = logic
             .host_object_and_attack_events_mut(planter)
             .expect("planter");
@@ -49,7 +49,7 @@ fn plant_approach_ignores_the_structure() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.blocking.ignored_obstacle_id = None;
+        unit.motion.blocking.ignored_obstacle_id = None;
     }
     let wall_x = {
         let grid = &logic.pathfinding_system.grid;
@@ -73,7 +73,7 @@ fn plant_approach_ignores_the_structure() {
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(planter).expect("planter");
     assert_eq!(unit.ai_state(), AIState::SpecialAbility);
-    assert_eq!(unit.blocking.ignored_obstacle_id, Some(building));
+    assert_eq!(unit.motion.blocking.ignored_obstacle_id, Some(building));
     let xs: Vec<i32> = unit
         .movement
         .path
@@ -99,25 +99,25 @@ fn successful_disguise_drops_the_vehicle_ignore() {
     logic.add_player(Player::new(1, Team::GLA, "P1", false));
     let mut inf_t = ThingTemplate::new("DisguiseOkInf");
     inf_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("DisguiseOkInf".into(), inf_t);
+    logic.definitions.templates.insert("DisguiseOkInf".into(), inf_t);
     let mut veh_t = ThingTemplate::new("DisguiseOkTruck");
     veh_t
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Attackable)
         .set_health(200.0);
-    logic.templates.insert("DisguiseOkTruck".into(), veh_t);
+    logic.definitions.templates.insert("DisguiseOkTruck".into(), veh_t);
     let vehicle = logic
         .create_object_for_player("DisguiseOkTruck", 1, Vec3::ZERO)
         .expect("vehicle");
     let infantry = logic
         .create_object_for_player("DisguiseOkInf", 0, Vec3::ZERO)
         .expect("infantry");
-    logic.tactical_powers.pending_special_abilities.insert(
+    logic.special_ops.tactical_powers.pending_special_abilities.insert(
         infantry,
         PendingSpecialAbility::DisguiseAsVehicle { target_id: vehicle },
     );
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (unit, attack_events) = logic
             .host_object_and_attack_events_mut(infantry)
             .expect("infantry");
@@ -131,18 +131,18 @@ fn successful_disguise_drops_the_vehicle_ignore() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.blocking.ignored_obstacle_id = Some(vehicle);
+        unit.motion.blocking.ignored_obstacle_id = Some(vehicle);
         unit.movement.set_path_coords(vec![Vec3::ZERO]);
         unit.set_status_moving(true);
     }
     logic.update_support_states_for_test(&[infantry], 1.0 / 30.0);
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(
-        unit.disguise.pending_template.as_deref(),
+        unit.sensors.disguise.pending_template.as_deref(),
         Some("DisguiseOkTruck")
     );
     assert!(!unit.status.disguised);
-    assert!(unit.blocking.ignored_obstacle_id.is_none());
+    assert!(unit.motion.blocking.ignored_obstacle_id.is_none());
     assert_eq!(unit.ai_state(), AIState::Idle);
     assert!(unit.movement.path.is_empty());
 }
@@ -154,10 +154,10 @@ fn flee_after_plant_ignores_the_structure() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut inf_t = ThingTemplate::new("Planter");
     inf_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("Planter".into(), inf_t);
+    logic.definitions.templates.insert("Planter".into(), inf_t);
     let mut bld_t = ThingTemplate::new("TrappedBuilding");
     bld_t.add_kind_of(KindOf::Structure).set_health(500.0);
-    logic.templates.insert("TrappedBuilding".into(), bld_t);
+    logic.definitions.templates.insert("TrappedBuilding".into(), bld_t);
     let building = logic
         .create_object_for_player("TrappedBuilding", 0, Vec3::ZERO)
         .expect("building");
@@ -165,11 +165,11 @@ fn flee_after_plant_ignores_the_structure() {
         .create_object_for_player("Planter", 0, Vec3::ZERO)
         .expect("planter");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (unit, fixture_partition_unit) = logic
             .host_object_and_partition_mut(planter)
             .expect("planter");
-        unit.blocking.ignored_obstacle_id = None;
+        unit.motion.blocking.ignored_obstacle_id = None;
         unit.set_ai_state(
             AIState::SpecialAbility,
             ai_entry_frame,
@@ -200,7 +200,7 @@ fn flee_after_plant_ignores_the_structure() {
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(planter).expect("planter");
     assert_eq!(unit.ai_state(), AIState::Moving);
-    assert_eq!(unit.blocking.ignored_obstacle_id, Some(building));
+    assert_eq!(unit.motion.blocking.ignored_obstacle_id, Some(building));
     let xs: Vec<i32> = unit
         .movement
         .path
@@ -225,10 +225,10 @@ fn recrew_enter_ignores_the_empty_vehicle() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut inf_t = ThingTemplate::new("RecrewInf");
     inf_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("RecrewInf".into(), inf_t);
+    logic.definitions.templates.insert("RecrewInf".into(), inf_t);
     let mut veh_t = ThingTemplate::new("EmptyHusk");
     veh_t.add_kind_of(KindOf::Vehicle).set_health(200.0);
-    logic.templates.insert("EmptyHusk".into(), veh_t);
+    logic.definitions.templates.insert("EmptyHusk".into(), veh_t);
     let vehicle = logic
         .create_object_for_player("EmptyHusk", 0, Vec3::new(200.0, 0.0, 0.0))
         .expect("vehicle");
@@ -240,7 +240,7 @@ fn recrew_enter_ignores_the_empty_vehicle() {
         .expect("vehicle")
         .set_status_disabled_unmanned(true);
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (unit, attack_events) = logic
             .host_object_and_attack_events_mut(infantry)
             .expect("infantry");
@@ -278,7 +278,7 @@ fn recrew_enter_ignores_the_empty_vehicle() {
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(unit.ai_state(), AIState::Entering);
-    assert_eq!(unit.blocking.ignored_obstacle_id, Some(vehicle));
+    assert_eq!(unit.motion.blocking.ignored_obstacle_id, Some(vehicle));
     let xs: Vec<i32> = unit
         .movement
         .path
@@ -309,21 +309,21 @@ fn water_cell_set_change_falls_back_to_ground_not_the_previous_member() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut template = ThingTemplate::new("WaterBike");
     template.add_kind_of(KindOf::Vehicle);
-    template.authored_locomotor_sets = Some(vec![AuthoredLocomotorSet {
+    template.locomotion.authored_locomotor_sets = Some(vec![AuthoredLocomotorSet {
         kind: HostLocomotorSetKind::Normal,
         members: vec![
             "CombatBikeCliffLocomotor".into(),
             "CombatBikeGroundLocomotor".into(),
         ],
     }]);
-    logic.templates.insert("WaterBike".into(), template);
+    logic.definitions.templates.insert("WaterBike".into(), template);
     let id = logic
         .create_object_for_player("WaterBike", 0, Vec3::ZERO)
         .expect("bike");
     {
         let bike = logic.host_object_mut(id).expect("bike");
-        bike.locomotor.locomotor_surfaces = LOCO_SURFACE_CLIFF;
-        bike.locomotor.precise_z_pos = true;
+        bike.motion.locomotor.locomotor_surfaces = LOCO_SURFACE_CLIFF;
+        bike.motion.locomotor.precise_z_pos = true;
     }
     let cell = logic.pathfinding_system.grid.world_to_grid(Vec3::ZERO);
     logic
@@ -334,21 +334,21 @@ fn water_cell_set_change_falls_back_to_ground_not_the_previous_member() {
     {
         let bike = logic.host_object(id).expect("bike");
         assert_eq!(
-            bike.locomotor.cur_locomotor_name.as_deref(),
+            bike.motion.locomotor.cur_locomotor_name.as_deref(),
             Some("CombatBikeGroundLocomotor"),
             "a cell with no matching member must bind GROUND, not the previous cliff locomotor"
         );
-        assert!(!bike.locomotor.precise_z_pos, "changing the member clears precise-z");
+        assert!(!bike.motion.locomotor.precise_z_pos, "changing the member clears precise-z");
     }
     {
         let bike = logic.host_object_mut(id).expect("bike");
-        bike.locomotor.precise_z_pos = true;
+        bike.motion.locomotor.precise_z_pos = true;
     }
     assert!(logic.apply_unit_locomotor_set(id, "normal"));
     let bike = logic.host_object(id).expect("bike");
-    assert!(bike.locomotor.precise_z_pos, "the same set must not clear precise-z");
+    assert!(bike.motion.locomotor.precise_z_pos, "the same set must not clear precise-z");
     assert_eq!(
-        bike.locomotor.cur_locomotor_name.as_deref(),
+        bike.motion.locomotor.cur_locomotor_name.as_deref(),
         Some("CombatBikeGroundLocomotor")
     );
 }
@@ -365,21 +365,21 @@ fn missing_bridge_layer_uses_the_ground_cell_not_clear() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut template = ThingTemplate::new("BridgeBike");
     template.add_kind_of(KindOf::Vehicle);
-    template.authored_locomotor_sets = Some(vec![AuthoredLocomotorSet {
+    template.locomotion.authored_locomotor_sets = Some(vec![AuthoredLocomotorSet {
         kind: HostLocomotorSetKind::Normal,
         members: vec![
             "CombatBikeGroundLocomotor".into(),
             "RaptorJetLocomotor".into(),
         ],
     }]);
-    logic.templates.insert("BridgeBike".into(), template);
+    logic.definitions.templates.insert("BridgeBike".into(), template);
     let id = logic
         .create_object_for_player("BridgeBike", 0, Vec3::ZERO)
         .expect("bike");
     {
         let bike = logic.host_object_mut(id).expect("bike");
         // Above LAYER_GROUND, with no deck cell. getCell falls through to the map.
-        bike.pathfind_layer = 2;
+        bike.motion.pathfind_layer = 2;
     }
     let cell = logic.pathfinding_system.grid.world_to_grid(Vec3::ZERO);
     logic
@@ -389,7 +389,7 @@ fn missing_bridge_layer_uses_the_ground_cell_not_clear() {
     assert!(logic.apply_unit_locomotor_set(id, "normal"));
     let bike = logic.host_object(id).expect("bike");
     assert_eq!(
-        bike.locomotor.cur_locomotor_name.as_deref(),
+        bike.motion.locomotor.cur_locomotor_name.as_deref(),
         Some("RaptorJetLocomotor"),
         "a missing bridge cell must use the water underneath, which only the air member fits"
     );
@@ -407,14 +407,14 @@ fn bridge_deck_locomotor_ignores_the_water_underneath() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut template = ThingTemplate::new("DeckBike");
     template.add_kind_of(KindOf::Vehicle);
-    template.authored_locomotor_sets = Some(vec![AuthoredLocomotorSet {
+    template.locomotion.authored_locomotor_sets = Some(vec![AuthoredLocomotorSet {
         kind: HostLocomotorSetKind::Normal,
         members: vec![
             "CombatBikeGroundLocomotor".into(),
             "RaptorJetLocomotor".into(),
         ],
     }]);
-    logic.templates.insert("DeckBike".into(), template);
+    logic.definitions.templates.insert("DeckBike".into(), template);
     let id = logic
         .create_object_for_player("DeckBike", 0, Vec3::ZERO)
         .expect("bike");
@@ -424,12 +424,12 @@ fn bridge_deck_locomotor_ignores_the_water_underneath() {
         .grid
         .set_cell_type(cell, PathfindCellType::Water);
     ({
-        let ground_owner = logic.world_services.terrain();
+        let ground_owner = logic.services.world_services.terrain();
         let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_load.map_loaded,
-            logic.terrain.as_ref(),
+            logic.scenario.map_load.map_loaded,
+            logic.battle.terrain.as_ref(),
             &logic.pathfinding_system.grid,
         );
         logic.pathfinding_system.grid.stamp_bridge_deck(
@@ -453,17 +453,17 @@ fn bridge_deck_locomotor_ignores_the_water_underneath() {
     );
     {
         let bike = logic.host_object_mut(id).expect("bike");
-        bike.pathfind_layer = layer;
+        bike.motion.pathfind_layer = layer;
     }
     assert!(logic.apply_unit_locomotor_set(id, "normal"));
     assert_eq!(
-        logic.host_object(id).unwrap().locomotor.cur_locomotor_name.as_deref(),
+        logic.host_object(id).unwrap().motion.locomotor.cur_locomotor_name.as_deref(),
         Some("CombatBikeGroundLocomotor"),
         "the deck is Clear, so the ground member wins over the air member"
     );
     logic.update();
     assert_eq!(
-        logic.host_object(id).unwrap().locomotor.cur_locomotor_name.as_deref(),
+        logic.host_object(id).unwrap().motion.locomotor.cur_locomotor_name.as_deref(),
         Some("CombatBikeGroundLocomotor"),
         "the movement tick must keep the deck cell, not the water underneath"
     );
@@ -482,9 +482,9 @@ fn queued_infantry_spawns_during_simulation() {
     // through the real object-owned energy fold on every simulation frame.
     let mut power = ThingTemplate::new("InfantryQueueTestPower");
     power.add_kind_of(KindOf::Structure).set_health(1000.0);
-    power.energy_production = Some(100);
+    power.power_plant.energy_production = Some(100);
     logic
-        .templates
+        .definitions.templates
         .insert("InfantryQueueTestPower".into(), power);
     let power_id = logic
         .create_object_for_player("InfantryQueueTestPower", 0, Vec3::new(-200.0, 0.0, -200.0))
@@ -495,14 +495,14 @@ fn queued_infantry_spawns_during_simulation() {
 
     ensure_test_barracks_template(&mut logic);
     ensure_test_infantry_template(&mut logic);
-    if let Some(infantry) = logic.templates.get_mut("TestInfantry") {
-        infantry.build_time = 0.05;
+    if let Some(infantry) = logic.definitions.templates.get_mut("TestInfantry") {
+        infantry.construction.build_time = 0.05;
     }
     let barracks = logic
         .create_object_for_player("TestBarracks", 0, Vec3::ZERO)
         .expect("barracks");
     if let Some(building) = logic.host_object_mut(barracks) {
-        building.construction.percent = 1.0;
+        building.work.construction.percent = 1.0;
         building.set_status_under_construction(false);
     }
     assert!(logic.enqueue_production(barracks, "TestInfantry".to_string()));
@@ -512,7 +512,7 @@ fn queued_infantry_spawns_during_simulation() {
     let unit = logic
         .objects
         .registered_values()
-        .find(|object| object.template_name == "TestInfantry")
+        .find(|object| object.identity.template_name == "TestInfantry")
         .expect("spawned infantry");
     assert!(
         unit.get_position().distance(Vec3::ZERO) > 5.0,
@@ -522,7 +522,7 @@ fn queued_infantry_spawns_during_simulation() {
         unit.movement.velocity,
         unit.movement.target_position,
         unit.movement.path,
-        unit.navigation.waiting_for_path
+        unit.motion.navigation.waiting_for_path
     );
     assert_eq!(
         unit.owner_player_id,
@@ -539,13 +539,13 @@ fn reissued_build_stays_constructing() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut pad = ThingTemplate::new("ReissuePad");
     pad.add_kind_of(KindOf::Structure).set_health(1_000.0);
-    logic.templates.insert("ReissuePad".into(), pad);
+    logic.definitions.templates.insert("ReissuePad".into(), pad);
     let mut dozer_tpl = ThingTemplate::new("ReissueDozer");
     dozer_tpl
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Dozer)
         .set_health(200.0);
-    logic.templates.insert("ReissueDozer".into(), dozer_tpl);
+    logic.definitions.templates.insert("ReissueDozer".into(), dozer_tpl);
     let from = Vec3::new(10.0, 0.0, 10.0);
     let to = Vec3::new(160.0, 0.0, 10.0);
     let pad_id = logic
@@ -573,7 +573,7 @@ fn reissued_build_stays_constructing() {
         );
     }
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (obj, attack_events) = logic
             .host_object_and_attack_events_mut(dozer)
             .expect("dozer");
@@ -587,8 +587,8 @@ fn reissued_build_stays_constructing() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        obj.navigation.pending_move = Some(to);
-        obj.shock.stun_frames = 0;
+        obj.motion.navigation.pending_move = Some(to);
+        obj.motion.shock.stun_frames = 0;
     }
     logic.force_map_loaded_for_path_test(true);
     let _ = logic.reissue_pending_moves();
@@ -620,19 +620,19 @@ fn ignored_structure_keeps_its_stored_position() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut pad = ThingTemplate::new("StampPad");
     pad.add_kind_of(KindOf::Structure).set_health(1_000.0);
-    logic.templates.insert("StampPad".into(), pad);
+    logic.definitions.templates.insert("StampPad".into(), pad);
     let at = Vec3::new(80.0, 0.0, 40.0);
     let pad_id = logic
         .create_object_for_player("StampPad", 0, at)
         .expect("pad");
     let cell = logic.pathfinding_system.grid.world_to_grid(at);
     ({
-        let ground_owner = logic.world_services.terrain();
+        let ground_owner = logic.services.world_services.terrain();
         let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_load.map_loaded,
-            logic.terrain.as_ref(),
+            logic.scenario.map_load.map_loaded,
+            logic.battle.terrain.as_ref(),
             &logic.pathfinding_system.grid,
         );
         logic
@@ -648,12 +648,12 @@ fn ignored_structure_keeps_its_stored_position() {
         "a live structure stamps its cell"
     );
     ({
-        let ground_owner = logic.world_services.terrain();
+        let ground_owner = logic.services.world_services.terrain();
         let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_load.map_loaded,
-            logic.terrain.as_ref(),
+            logic.scenario.map_load.map_loaded,
+            logic.battle.terrain.as_ref(),
             &logic.pathfinding_system.grid,
         );
         logic
@@ -680,8 +680,8 @@ fn construction_complete_end_dock_uses_stored_action() {
     use crate::game_logic::host_repair::dozer_complete_end_dock;
     let mut logic = GameLogic::new();
     // Enhanced dozers move about while they build, see site_work.rs.
-    logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
-    logic.frame = 10;
+    logic.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    logic.timing.frame = 10;
     admit_retail_production_energy_rules(&mut logic);
     ensure_admitted_dozer_content(&mut logic).expect("authored dozer content admits");
     add_completed_power_plant(&mut logic, 0);
@@ -693,9 +693,9 @@ fn construction_complete_end_dock_uses_stored_action() {
         .expect("dozer");
     {
         let obj = logic.host_object_mut(pad_id).expect("pad");
-        obj.template_mut().build_time = 0.5; // 15 frames
+        obj.template_mut().construction.build_time = 0.5; // 15 frames
         obj.set_status_under_construction(true);
-        obj.construction.percent = 0.0;
+        obj.work.construction.percent = 0.0;
     }
     assert!(logic.resume_construction(&[dozer], pad_id).expect("resume"));
     let action = logic
@@ -708,11 +708,11 @@ fn construction_complete_end_dock_uses_stored_action() {
     for _ in 0..300 {
         advance_logic_frames(&mut logic, 1);
         let pad = logic.host_object(pad_id).expect("pad");
-        done = !pad.status.under_construction && pad.construction.percent >= 1.0;
+        done = !pad.status.under_construction && pad.work.construction.percent >= 1.0;
         if done {
             break;
         }
-        if !moved && pad.construction.percent > 0.0 {
+        if !moved && pad.work.construction.percent > 0.0 {
             // Mid-build the dozer stands off the stored ACTION line.
             let (obj, _attack_events, _audio, partition_obj) = logic
                 .host_object_attack_audio_partition_mut(dozer)
@@ -731,7 +731,7 @@ fn construction_complete_end_dock_uses_stored_action() {
     let mut dest = None;
     for _ in 0..40 {
         let unit = logic.host_object(dozer).expect("dozer");
-        dest = unit.movement.path.last().copied().or(unit.navigation.requested_destination);
+        dest = unit.movement.path.last().copied().or(unit.motion.navigation.requested_destination);
         if dest.is_some() {
             break;
         }

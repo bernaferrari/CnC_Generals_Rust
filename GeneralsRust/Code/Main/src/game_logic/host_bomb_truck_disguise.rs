@@ -260,7 +260,7 @@ mod tests {
         use crate::game_logic::{Object, ObjectId, Team, ThingTemplate};
         use crate::game_logic::object::StealthUpdateData;
         let mut template = ThingTemplate::new("CustomVehicle");
-        template.stealth_update = Some(StealthUpdateData {
+        template.stealth.stealth_update = Some(StealthUpdateData {
             disguises_as_team: true,
             ..Default::default()
         });

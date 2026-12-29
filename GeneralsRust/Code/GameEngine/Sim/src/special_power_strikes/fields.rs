@@ -530,9 +530,11 @@ pub struct HostSpectreOrbitTickPlan {
     pub wide_acquire_position: Option<Vec3>,
 }
 
+include!("fields_parts.rs");
+
 /// Residual Particle Uplink continuous beam field spawned when charge residual
 /// completes (`ParticleUplinkCannonUpdate` STATUS_FIRING / TotalDamagePulses).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct HostParticleBeamField {
     pub id: u32,
     pub source_object: ObjectId,
@@ -540,342 +542,35 @@ pub struct HostParticleBeamField {
     /// Host GameLogic ObjectId for ParticleUplinkCannon_OrbitalLaser residual.
     pub object_id: Option<ObjectId>,
     /// Host GameLogic ObjectIds for Medium/Intense connector lasers residual.
-    #[serde(default)]
     pub connector_object_ids: Vec<ObjectId>,
     /// Click / initial target epicenter residual (swath walks around this).
     pub position: Vec3,
     /// PUC building world position for SwathOfDeath axis (C++ `me->getPosition`).
-    #[serde(default)]
     pub source_position: Vec3,
     /// True when [`source_position`] is the live cannon (not an unset default).
-    #[serde(default)]
     pub source_axis_set: bool,
     pub spawn_frame: u32,
     pub expires_frame: u32,
-    /// Next absolute frame at which beam damage pulses apply.
-    pub next_tick_frame: u32,
-    /// Pulses applied so far (retail TotalDamagePulses cap residual).
-    pub pulses_made: u32,
-    /// Total residual beam damage applied across all pulses.
-    pub total_damage_applied: f32,
-    /// Number of distinct damage applications (object×pulse).
-    pub damage_applications: u32,
-    /// Objects destroyed by this residual beam field.
-    pub objects_destroyed: u32,
+    pub pulse: BeamPulses,
     /// Parent ParticleCannon strike id (0 if spawned without a strike).
     pub parent_strike_id: u32,
     /// Settings captured by the source ParticleUplinkCannonUpdate at queue
     /// time. The beam retains them after its source is destroyed.
     pub uplink_settings: ParticleUplinkSettings,
-    /// Last residual SwathOfDeath epicenter used for a damage pulse.
-    #[serde(default)]
-    pub last_swath_position: Vec3,
-    /// Max |swath offset| seen this beam (honesty for SwathOfDeath residual).
-    #[serde(default)]
-    pub max_swath_offset: f32,
-    /// Honesty: number of pulses that used a non-zero swath offset.
-    #[serde(default)]
-    pub swath_applications: u32,
-    /// Next absolute frame for TotalScorchMarks residual (GroundHitFX + reveal).
-    #[serde(default)]
-    pub next_scorch_frame: u32,
-    /// Scorch marks applied so far (retail TotalScorchMarks cap residual).
-    #[serde(default)]
-    pub scorch_marks_made: u32,
-    /// Honesty: doShroudReveal residual applications (RevealRange).
-    #[serde(default)]
-    pub reveal_applications: u32,
-    /// Honesty: GroundHitFX residual applications (matches scorch cadence).
-    #[serde(default)]
-    pub ground_hit_fx_applications: u32,
-    /// Honesty: peak width scalar reached this beam (WidthGrow residual).
-    #[serde(default)]
-    pub peak_width_scalar: f32,
-    /// Honesty: last residual damage radius used (WidthGrow × retail 44.2).
-    #[serde(default)]
-    pub last_damage_radius: f32,
-    /// Honesty: last sampled width scalar (grow/hold/decay residual).
-    #[serde(default)]
-    pub last_width_scalar: f32,
-    /// Honesty: lowest width scalar observed during decay phase (starts 1.0).
-    #[serde(default = "default_trough_width_scalar")]
-    pub trough_width_scalar: f32,
-    /// Honesty: frames sampled while in WidthGrow decay (after TotalFiringTime).
-    #[serde(default)]
-    pub decay_samples: u32,
-    /// Last residual scorch epicenter (swath position at scorch).
-    #[serde(default)]
-    pub last_scorch_position: Vec3,
-    /// Honesty: last residual scorch radius.
-    #[serde(default)]
-    pub last_scorch_radius: f32,
-    /// Manual beam driving residual (`setSpecialPowerOverridableDestination`).
-    ///
-    /// When true, epicenter follows [`current_target_position`] toward
-    /// [`override_destination`] instead of SwathOfDeath S-curve. Retail human
-    /// fire (`!COMMAND_FIRED_BY_SCRIPT`) starts in this mode so the beam holds
-    /// the click. Script/AI residual and direct `spawn_beam_field` stay swath
-    /// until an override is applied.
-    #[serde(default)]
-    pub manual_target_mode: bool,
-    /// Player-requested beam destination residual.
-    #[serde(default)]
-    pub override_destination: Vec3,
-    /// Canonical live beam target for swath, manual and scripted modes.
-    #[serde(default)]
-    pub current_target_position: Vec3,
-    /// Last override click frame (double-click fast-drive residual).
-    #[serde(default)]
-    pub last_driving_click_frame: u32,
-    /// Second-last override click frame.
-    #[serde(default)]
-    pub second_last_driving_click_frame: u32,
-    /// Last frame the common steering/grounding phase ran. Serialized so restore
-    /// cannot replay a completed frame or take a second scripted waypoint link.
-    #[serde(default)]
-    pub last_drive_update_frame: u32,
-    /// Honesty: sum of configured path steps before the terrain snap.
-    #[serde(default)]
-    pub manual_drive_distance_total: f32,
-    /// Honesty: number of advance steps that moved the beam.
-    #[serde(default)]
-    pub manual_drive_applications: u32,
-    /// Honesty: advance steps that used ManualFastDrivingSpeed.
-    #[serde(default)]
-    pub fast_drive_applications: u32,
-    /// C++ `m_scriptedWaypointMode` — leftover chain drive, not SwathOfDeath.
-    #[serde(default)]
-    pub scripted_waypoint_mode: bool,
-    /// C++ `m_nextDestWaypointID` (leftover terrain waypoint id).
-    #[serde(default)]
-    pub next_dest_waypoint_id: u32,
-    /// Honesty: outer-node particle systems created at STATUS_FIRING residual
-    /// (retail OuterEffectNumBones × Intense flare).
-    #[serde(default)]
-    pub outer_node_systems_created: u32,
-    /// Honesty: connector lasers created at STATUS_FIRING residual
-    /// (retail OuterEffectNumBones × Intense connector laser).
-    #[serde(default)]
-    pub connector_lasers_created: u32,
-    /// Honesty: laser-base flare systems created (STATUS_FIRING Intense).
-    #[serde(default)]
-    pub laser_base_flare_created: u32,
-    /// Honesty: ground-to-orbit orbital laser residual created at STATUS_FIRING.
-    #[serde(default)]
-    pub ground_to_orbit_laser_created: u32,
-    /// Live intensity-schedule status residual (FIRING → POSTFIRE → PACKING).
-    #[serde(default)]
-    pub status: ParticleUplinkStatus,
-    /// Outer-node intensity residual for current status (Light/Medium/Intense).
-    #[serde(default)]
-    pub outer_intensity: ParticleIntensity,
-    /// Connector laser intensity residual for current status.
-    #[serde(default)]
-    pub connector_intensity: ParticleIntensity,
-    /// Laser-base flare intensity residual for current status.
-    #[serde(default)]
-    pub laser_base_intensity: ParticleIntensity,
-    /// Honesty: BeamLaunchFX residual applications (STATUS_FIRING refresh).
-    #[serde(default)]
-    pub beam_launch_fx_applications: u32,
-    /// Next absolute frame for BeamLaunchFX residual refresh.
-    #[serde(default)]
-    pub next_launch_fx_frame: u32,
-    /// Honesty: times status transitioned into POSTFIRE residual.
-    #[serde(default)]
-    pub postfire_applications: u32,
-    /// Honesty: times status transitioned into PACKING residual.
-    #[serde(default)]
-    pub packing_applications: u32,
-    /// Honesty: intensity schedule status transitions observed this beam.
-    #[serde(default)]
-    pub intensity_transitions: u32,
-    /// Honesty: connector flare residual applications (ALMOST_READY+).
-    #[serde(default)]
-    pub connector_flare_created: u32,
-    /// Honesty: peak OuterBeamWidth × width_scalar draw width (visual residual).
-    #[serde(default)]
-    pub peak_outer_beam_draw_width: f32,
-    /// Honesty: last OuterBeamWidth × width_scalar draw width.
-    #[serde(default)]
-    pub last_outer_beam_draw_width: f32,
-    /// Honesty: peak retail getCurrentLaserRadius (OuterBeamWidth×0.5×scalar).
-    #[serde(default)]
-    pub peak_retail_laser_radius: f32,
-    /// Honesty: last retail getCurrentLaserRadius residual.
-    #[serde(default)]
-    pub last_retail_laser_radius: f32,
-    /// Honesty: peak retail damage radius formula (laser radius × DamageRadiusScalar).
-    #[serde(default)]
-    pub peak_retail_damage_radius: f32,
-    /// Honesty: last retail damage radius formula residual.
-    #[serde(default)]
-    pub last_retail_damage_radius: f32,
-    /// Honesty: orbital laser W3DLaserDraw param residual armed at STATUS_FIRING.
-    #[serde(default)]
-    pub orbital_laser_draw_params_armed: u32,
-    /// Honesty: intense connector OuterBeamWidth residual armed at STATUS_FIRING.
-    #[serde(default)]
-    pub connector_outer_beam_width_armed: u32,
-    /// Honesty: multi-beam NumBeams residual armed at STATUS_FIRING (retail 12).
-    #[serde(default)]
-    pub num_beams_armed: u32,
-    /// Honesty: TilingScalar residual armed at STATUS_FIRING.
-    #[serde(default)]
-    pub tiling_scalar_armed: u32,
-    /// Honesty: last ScrollRate UV offset residual (toward muzzle negative).
-    #[serde(default)]
-    pub last_scroll_uv: f32,
-    /// Honesty: peak |ScrollRate UV| residual observed this beam.
-    #[serde(default)]
-    pub peak_abs_scroll_uv: f32,
-    /// Honesty: multi-beam scroll samples taken (update_width_and_scroll residual).
-    #[serde(default)]
-    pub scroll_uv_samples: u32,
-    /// Honesty: multi-beam soft-edge residual samples (width/alpha lerp).
-    #[serde(default)]
-    pub soft_edge_samples: u32,
-    /// Honesty: peak soft-edge outer cylinder width residual.
-    #[serde(default)]
-    pub peak_soft_edge_outer_width: f32,
-    /// Honesty: last soft-edge outer cylinder width residual.
-    #[serde(default)]
-    pub last_soft_edge_outer_width: f32,
-    /// Honesty: last soft-edge outer alpha residual.
-    #[serde(default)]
-    pub last_soft_edge_outer_alpha: f32,
-    /// Honesty: last soft-edge tile-factor residual (unit-length outer cylinder).
-    #[serde(default)]
-    pub last_soft_edge_tile_factor: f32,
-    /// Honesty: soft-edge color residual armed (Inner/Outer color constants).
-    #[serde(default)]
-    pub soft_edge_color_armed: u32,
-    /// Honesty: soft-edge RGB innerAlpha premultiply residual samples.
-    #[serde(default)]
-    pub soft_edge_premul_samples: u32,
-    /// Honesty: last soft-edge premul outer red residual.
-    #[serde(default)]
-    pub last_soft_edge_premul_outer_r: f32,
-    /// Honesty: connector soft-edge RGB innerAlpha premul residual samples.
-    #[serde(default)]
-    pub connector_soft_edge_premul_samples: u32,
-    /// Honesty: last intense connector soft-edge premul outer red residual.
-    #[serde(default)]
-    pub last_connector_soft_edge_premul_outer_r: f32,
-    /// Honesty: OrbitalLaser KindOf IMMOBILE residual armed.
-    #[serde(default)]
-    pub orbital_kindof_immobile_armed: u32,
-    /// Honesty: W3DLaserDraw Segments residual armed (default 1).
-    #[serde(default)]
-    pub orbital_segments_armed: u32,
-    /// Honesty: W3DLaserDraw ArcHeight residual armed (default 0).
-    #[serde(default)]
-    pub orbital_arc_height_armed: u32,
-    /// Honesty: connector KindOf IMMOBILE residual armed.
-    #[serde(default)]
-    pub connector_kindof_immobile_armed: u32,
-    /// Honesty: connector W3DLaserDraw Segments residual armed (default 1).
-    #[serde(default)]
-    pub connector_segments_armed: u32,
-    /// Honesty: connector MaxIntensity/FadeLifetime residual defaults armed.
-    #[serde(default)]
-    pub connector_max_intensity_fade_armed: u32,
-    /// Honesty: connector Tile=No residual armed.
-    #[serde(default)]
-    pub connector_tile_no_armed: u32,
-    /// Honesty: outer-node bone layout residual positions computed.
-    #[serde(default)]
-    pub outer_node_bone_layout_applications: u32,
-    /// Honesty: last outer-node bone residual position (FX01).
-    #[serde(default)]
-    pub last_outer_node_bone_position: Vec3,
-    /// Honesty: connector bone residual position applications.
-    #[serde(default)]
-    pub connector_bone_layout_applications: u32,
-    /// Honesty: intense connector soft-edge residual armed at STATUS_FIRING.
-    #[serde(default)]
-    pub connector_soft_edge_armed: u32,
-    /// Honesty: peak intense connector soft-edge outer width residual.
-    #[serde(default)]
-    pub peak_connector_soft_edge_outer_width: f32,
-    /// Honesty: connector laser segments residual (outer-node → connector).
-    #[serde(default)]
-    pub connector_laser_segments_created: u32,
-    /// Honesty: last connector laser segment start residual (outer node 0).
-    #[serde(default)]
-    pub last_connector_segment_start: Vec3,
-    /// Honesty: last connector laser segment end residual (connector bone).
-    #[serde(default)]
-    pub last_connector_segment_end: Vec3,
-    /// Honesty: medium connector soft-edge residual armed (POSTFIRE Medium intensity).
-    #[serde(default)]
-    pub medium_connector_soft_edge_armed: u32,
-    /// Honesty: peak medium connector soft-edge outer width residual.
-    #[serde(default)]
-    pub peak_medium_connector_soft_edge_outer_width: f32,
-    /// Honesty: OrbitalLaser VisionRange / ShroudClearing residual armed.
-    #[serde(default)]
-    pub orbital_vision_shroud_armed: u32,
-    /// Honesty: last VisionRange residual sample.
-    #[serde(default)]
-    pub last_orbital_vision_range: f32,
-    /// Honesty: last ShroudClearingRange residual sample.
-    #[serde(default)]
-    pub last_orbital_shroud_clearing_range: f32,
-    /// Honesty: LaserUpdate initLaser residual applications (ground-to-orbit + orbit-to-target).
-    #[serde(default)]
-    pub laser_update_init_applications: u32,
-    /// Honesty: LaserUpdate m_dirty residual after init/update.
-    #[serde(default)]
-    pub laser_update_dirty: bool,
-    /// Honesty: LaserUpdate sizeDeltaFrames residual (WidthGrow frames at init).
-    #[serde(default)]
-    pub laser_update_growth_frames: u32,
-    /// Honesty: LaserUpdate m_currentWidthScalar residual sample.
-    #[serde(default)]
-    pub laser_update_current_width_scalar: f32,
-    /// Honesty: LaserUpdate widening residual active.
-    #[serde(default)]
-    pub laser_update_widening: bool,
-    /// Honesty: LaserUpdate decaying residual active (POSTFIRE setDecayFrames).
-    #[serde(default)]
-    pub laser_update_decaying: bool,
-    /// Honesty: last LaserUpdate start residual (orbit-to-target start = target+500).
-    #[serde(default)]
-    pub last_laser_update_start: Vec3,
-    /// Honesty: last LaserUpdate end residual (orbit-to-target end = target).
-    #[serde(default)]
-    pub last_laser_update_end: Vec3,
-    /// Honesty: last LaserUpdate drawable midpoint residual.
-    #[serde(default)]
-    pub last_laser_update_drawable_mid: Vec3,
-    /// Honesty: last LaserUpdate getCurrentLaserRadius residual.
-    #[serde(default)]
-    pub last_laser_update_radius: f32,
-    /// Honesty: GroundAnnihilationSoundLoop residual applications (STATUS_FIRING).
-    #[serde(default)]
-    pub ground_annihilation_audio_applications: u32,
-    /// Honesty: FiringToPackSoundLoop residual applications (STATUS_FIRING).
-    #[serde(default)]
-    pub firing_to_pack_audio_applications: u32,
-    /// Honesty: full PUC sound residual pack armed at beam spawn (names + FX).
-    #[serde(default)]
-    pub sound_residual_pack_armed: u32,
-    /// Honesty: ScorchMarkScalar residual pack armed (scorch radius formula).
-    #[serde(default)]
-    pub scorch_scalar_pack_armed: u32,
-    /// Honesty: OuterNodes Light/Medium/Intense + LaserBase + connector name pack
-    /// armed at STATUS_FIRING residual (FactionBuilding.ini particle systems).
-    #[serde(default)]
-    pub outer_node_flare_pack_armed: u32,
-    /// Honesty: PUC SlowDeath / InstantDeath residual pack armed (building death
-    /// design params; fail-closed vs live SlowDeathBehavior Object die).
-    #[serde(default)]
-    pub death_pack_armed: u32,
-    /// C++ `m_startDecayFrame`. 0 means spawn + TotalFiringTime (legacy snapshot).
-    #[serde(default)]
-    pub start_decay_frame: u32,
+    pub scorch: BeamScorch,
+    pub width: BeamWidth,
+    pub drive: BeamSteering,
+    pub emitters: BeamEmitters,
+    pub cycle: BeamCycle,
+    pub optics: BeamOptics,
+    pub edges: BeamEdges,
+    pub connectors: BeamConnectors,
+    pub sight: BeamSight,
+    pub laser: BeamGrowth,
+    pub cues: BeamCues,
 }
+
+include!("fields_archive.rs");
 
 fn default_trough_width_scalar() -> f32 {
     1.0
@@ -892,10 +587,10 @@ impl HostParticleBeamField {
 
     /// C++ `m_startDecayFrame` (0 on legacy snapshots → spawn + TotalFiringTime).
     pub fn live_decay_start_frame(&self) -> u32 {
-        if self.start_decay_frame == 0 {
+        if self.cycle.start_decay_frame == 0 {
             particle_decay_start_frame(self.spawn_frame)
         } else {
-            self.start_decay_frame
+            self.cycle.start_decay_frame
         }
     }
 
@@ -908,7 +603,7 @@ impl HostParticleBeamField {
     /// now` becomes `decay_start > now + beamTravelFrames`.
     pub fn begin_abort_decay(&mut self, now: u32) {
         if self.live_decay_start_frame() > now.saturating_add(PARTICLE_BEAM_TRAVEL_FRAMES) {
-            self.start_decay_frame = now.saturating_add(PARTICLE_BEAM_TRAVEL_FRAMES);
+            self.cycle.start_decay_frame = now.saturating_add(PARTICLE_BEAM_TRAVEL_FRAMES);
             self.expires_frame = now
                 .saturating_add(PARTICLE_BEAM_TRAVEL_FRAMES)
                 .saturating_add(PARTICLE_WIDTH_GROW_FRAMES);
@@ -940,8 +635,8 @@ impl HostParticleBeamField {
     /// `orbitalDeathFrame`.
     pub fn is_due_tick(&self, current_frame: u32) -> bool {
         !self.is_expired(current_frame)
-            && self.pulses_made < PARTICLE_BEAM_TOTAL_PULSES
-            && current_frame >= self.next_tick_frame
+            && self.pulse.pulses_made < PARTICLE_BEAM_TOTAL_PULSES
+            && current_frame >= self.pulse.next_tick_frame
     }
 
     /// True when a scorch mark residual is due (and marks remain).
@@ -952,41 +647,41 @@ impl HostParticleBeamField {
     /// decaying beam is destroyed before the scorch effect block (C++
     /// update:460–477).
     pub fn is_due_scorch(&self, current_frame: u32) -> bool {
-        self.scorch_marks_made < PARTICLE_TOTAL_SCORCH_MARKS
-            && current_frame >= self.next_scorch_frame
+        self.scorch.scorch_marks_made < PARTICLE_TOTAL_SCORCH_MARKS
+            && current_frame >= self.scorch.next_scorch_frame
             && current_frame < self.expires_frame
     }
 
     /// Update beam width and texture scroll at `current_frame`.
     pub fn update_width_and_scroll(&mut self, current_frame: u32) {
         let width_scalar = self.width_scalar_at(current_frame);
-        self.last_width_scalar = width_scalar;
-        if width_scalar > self.peak_width_scalar {
-            self.peak_width_scalar = width_scalar;
+        self.width.last_width_scalar = width_scalar;
+        if width_scalar > self.width.peak_width_scalar {
+            self.width.peak_width_scalar = width_scalar;
         }
         // OuterBeamWidth × scalar draw + retail laser/damage formula residual.
         let draw_w = PARTICLE_ORBITAL_LASER_OUTER_BEAM_WIDTH * width_scalar;
-        self.last_outer_beam_draw_width = draw_w;
-        if draw_w > self.peak_outer_beam_draw_width {
-            self.peak_outer_beam_draw_width = draw_w;
+        self.width.last_outer_beam_draw_width = draw_w;
+        if draw_w > self.width.peak_outer_beam_draw_width {
+            self.width.peak_outer_beam_draw_width = draw_w;
         }
         let laser_r = laser_update_current_radius(width_scalar);
-        self.last_retail_laser_radius = laser_r;
-        if laser_r > self.peak_retail_laser_radius {
-            self.peak_retail_laser_radius = laser_r;
+        self.width.last_retail_laser_radius = laser_r;
+        if laser_r > self.width.peak_retail_laser_radius {
+            self.width.peak_retail_laser_radius = laser_r;
         }
         let retail_dmg = laser_r * PARTICLE_DAMAGE_RADIUS_SCALAR;
-        self.last_retail_damage_radius = retail_dmg;
-        if retail_dmg > self.peak_retail_damage_radius {
-            self.peak_retail_damage_radius = retail_dmg;
+        self.width.last_retail_damage_radius = retail_dmg;
+        if retail_dmg > self.width.peak_retail_damage_radius {
+            self.width.peak_retail_damage_radius = retail_dmg;
         }
         // Multi-beam NumBeams + ScrollRate UV residual (W3DLaserDraw honesty).
         let scroll = particle_orbital_laser_scroll_uv(self.spawn_frame, current_frame);
-        self.last_scroll_uv = scroll;
-        self.scroll_uv_samples = self.scroll_uv_samples.saturating_add(1);
+        self.optics.last_scroll_uv = scroll;
+        self.optics.scroll_uv_samples = self.optics.scroll_uv_samples.saturating_add(1);
         let abs_scroll = scroll.abs();
-        if abs_scroll > self.peak_abs_scroll_uv {
-            self.peak_abs_scroll_uv = abs_scroll;
+        if abs_scroll > self.optics.peak_abs_scroll_uv {
+            self.optics.peak_abs_scroll_uv = abs_scroll;
         }
         // Multi-beam soft-edge width/alpha/tile residual (W3DLaserDraw cylinders).
         let outer_idx = PARTICLE_ORBITAL_LASER_NUM_BEAMS.saturating_sub(1);
@@ -996,26 +691,26 @@ impl HostParticleBeamField {
                 * (PARTICLE_ORBITAL_LASER_OUTER_BEAM_WIDTH
                     - PARTICLE_ORBITAL_LASER_INNER_BEAM_WIDTH);
         let soft_w = soft_base * width_scalar;
-        self.last_soft_edge_outer_width = soft_w;
-        if soft_w > self.peak_soft_edge_outer_width {
-            self.peak_soft_edge_outer_width = soft_w;
+        self.edges.last_soft_edge_outer_width = soft_w;
+        if soft_w > self.edges.peak_soft_edge_outer_width {
+            self.edges.peak_soft_edge_outer_width = soft_w;
         }
-        self.last_soft_edge_outer_alpha = particle_orbital_soft_edge_alpha(outer_idx);
+        self.edges.last_soft_edge_outer_alpha = particle_orbital_soft_edge_alpha(outer_idx);
         // Unit-length outer cylinder tile-factor residual (aspect × TilingScalar).
-        self.last_soft_edge_tile_factor =
+        self.edges.last_soft_edge_tile_factor =
             particle_orbital_soft_edge_tile_factor(1.0, soft_w.max(f32::EPSILON));
-        self.soft_edge_samples = self.soft_edge_samples.saturating_add(1);
+        self.edges.soft_edge_samples = self.edges.soft_edge_samples.saturating_add(1);
         // Soft-edge RGB innerAlpha premultiply residual (W3DLaserDraw channel delta).
         let (_pr, _pg, _pb, _) = particle_orbital_soft_edge_color_premul(0);
         let (or_p, _og_p, _ob_p, _) = particle_orbital_soft_edge_color_premul(outer_idx);
-        self.last_soft_edge_premul_outer_r = or_p;
-        self.soft_edge_premul_samples = self.soft_edge_premul_samples.saturating_add(1);
+        self.edges.last_soft_edge_premul_outer_r = or_p;
+        self.edges.soft_edge_premul_samples = self.edges.soft_edge_premul_samples.saturating_add(1);
         // Intense connector soft-edge RGB premul residual (W3DLaserDraw channel delta).
         let conn_idx = PARTICLE_CONNECTOR_INTENSE_NUM_BEAMS.saturating_sub(1);
         let (cr_p, _cg_p, _cb_p, _) = particle_connector_intense_soft_edge_color_premul(conn_idx);
-        self.last_connector_soft_edge_premul_outer_r = cr_p;
-        self.connector_soft_edge_premul_samples =
-            self.connector_soft_edge_premul_samples.saturating_add(1);
+        self.edges.last_connector_soft_edge_premul_outer_r = cr_p;
+        self.edges.connector_soft_edge_premul_samples =
+            self.edges.connector_soft_edge_premul_samples.saturating_add(1);
         // LaserUpdate client residual: currentWidthScalar widen/decay samples.
         // Retail createOrbitToTargetLaser(sizeDelta = WidthGrow) then setDecayFrames
         // at POSTFIRE. Host residual mirrors the same scalar schedule.
@@ -1023,23 +718,23 @@ impl HostParticleBeamField {
         let decay_start = self.live_decay_start_frame();
         if current_frame >= decay_start {
             let decay_elapsed = current_frame.saturating_sub(decay_start);
-            self.laser_update_current_width_scalar =
+            self.laser.current_width_scalar =
                 laser_update_width_scalar_decay(decay_elapsed, PARTICLE_WIDTH_GROW_FRAMES);
-            self.laser_update_widening = false;
-            self.laser_update_decaying = true;
+            self.laser.widening = false;
+            self.laser.decaying = true;
         } else {
-            self.laser_update_current_width_scalar =
+            self.laser.current_width_scalar =
                 laser_update_width_scalar_widen(elapsed, PARTICLE_WIDTH_GROW_FRAMES);
-            self.laser_update_widening = elapsed < PARTICLE_WIDTH_GROW_FRAMES;
-            self.laser_update_decaying = false;
+            self.laser.widening = elapsed < PARTICLE_WIDTH_GROW_FRAMES;
+            self.laser.decaying = false;
         }
-        self.laser_update_dirty = true;
-        self.last_laser_update_radius =
-            laser_update_current_radius(self.laser_update_current_width_scalar);
+        self.laser.dirty = true;
+        self.laser.last_laser_update_radius =
+            laser_update_current_radius(self.laser.current_width_scalar);
         if current_frame > decay_start && current_frame < self.expires_frame {
-            self.decay_samples = self.decay_samples.saturating_add(1);
-            if width_scalar < self.trough_width_scalar {
-                self.trough_width_scalar = width_scalar;
+            self.width.decay_samples = self.width.decay_samples.saturating_add(1);
+            if width_scalar < self.width.trough_width_scalar {
+                self.width.trough_width_scalar = width_scalar;
             }
         }
     }
@@ -1047,7 +742,7 @@ impl HostParticleBeamField {
     /// The positioned/grounded target owned by this beam for the current frame.
     /// C++ positions once before laser, scorch, reveal, damage and remnant work.
     pub fn residual_epicenter(&self) -> Vec3 {
-        self.current_target_position
+        self.drive.current_target_position
     }
 
     /// Stamp the live cannon position so SwathOfDeath rotates onto cannon→click.

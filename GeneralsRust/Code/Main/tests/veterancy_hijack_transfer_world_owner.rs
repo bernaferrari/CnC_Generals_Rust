@@ -200,7 +200,7 @@ fn registered_template_count(world: &GameLogic, template: &str) -> usize {
     world
         .host_objects()
         .registered_values()
-        .filter(|object| object.template_name == template)
+        .filter(|object| object.identity.template_name == template)
         .count()
 }
 
@@ -232,10 +232,10 @@ fn start_hijack_on_template(world: &mut GameLogic, template: &str) -> (ObjectId,
     let vehicle = world
         .create_object_for_player(template, PLAYER_USA, Vec3::new(102.0, 0.0, 100.0))
         .expect("admitted vehicle");
-    assert!(world.host_object(hijacker).unwrap().health.current > 0.0);
-    assert!(world.host_object(hijacker).unwrap().health.maximum > 0.0);
-    assert!(world.host_object(vehicle).unwrap().health.current > 0.0);
-    assert!(world.host_object(vehicle).unwrap().health.maximum > 0.0);
+    assert!(world.host_object(hijacker).unwrap().active_body_ledger.health.current > 0.0);
+    assert!(world.host_object(hijacker).unwrap().active_body_ledger.health.maximum > 0.0);
+    assert!(world.host_object(vehicle).unwrap().active_body_ledger.health.current > 0.0);
+    assert!(world.host_object(vehicle).unwrap().active_body_ledger.health.maximum > 0.0);
     assert_eq!(
         world.host_object(vehicle).unwrap().owner_player_id,
         Some(PLAYER_USA)
@@ -245,7 +245,7 @@ fn start_hijack_on_template(world: &mut GameLogic, template: &str) -> (ObjectId,
     assert!(!object.has_object_status_bit("BOOBY_TRAPPED"));
     assert!(!object.has_object_status_bit("CAN_STEALTH"));
     assert_eq!(
-        world.host_object(hijacker).unwrap().experience.level,
+        world.host_object(hijacker).unwrap().veterancy.experience.level,
         VeterancyLevel::Veteran
     );
     world.queue_command(GameCommand {
@@ -267,7 +267,7 @@ fn start_hijack_on_template(world: &mut GameLogic, template: &str) -> (ObjectId,
         generals_main::game_logic::AIState::SpecialAbility,
         "GameCommand::Hijack must pass unit/team/path gates and enqueue pending Hijack"
     );
-    assert_eq!(ordered.target, Some(vehicle));
+    assert_eq!(ordered.targeting.target, Some(vehicle));
     assert_eq!(
         world.host_object(vehicle).unwrap().owner_player_id,
         Some(PLAYER_USA)
@@ -289,7 +289,7 @@ fn start_car_bomb(world: &mut GameLogic) -> (ObjectId, ObjectId) {
     assert!(!object.has_object_status_bit("BOOBY_TRAPPED"));
     assert!(!object.has_object_status_bit("CAN_STEALTH"));
     assert_eq!(
-        world.host_object(terrorist).unwrap().experience.level,
+        world.host_object(terrorist).unwrap().veterancy.experience.level,
         VeterancyLevel::Veteran
     );
     world.queue_command(GameCommand {
@@ -313,7 +313,7 @@ fn start_car_bomb(world: &mut GameLogic) -> (ObjectId, ObjectId) {
         generals_main::game_logic::AIState::SpecialAbility,
         "GameCommand::ConvertToCarbomb must pass unit/path gates and enqueue pending CarBomb"
     );
-    assert_eq!(ordered.target, Some(vehicle));
+    assert_eq!(ordered.targeting.target, Some(vehicle));
     (terrorist, vehicle)
 }
 
@@ -324,8 +324,8 @@ fn update_until_veteran(scenario: &str, world: &mut GameLogic, actor: ObjectId, 
             |object| {
                 format!(
                     "{id:?}={{health:{:.1}/{:.1}, alive:{}, ai:{:?}, owner:{:?}, team:{:?}, pos:{:?}, destroyed:{}, effectively_dead:{}, carbomb:{}, booby:{}}}",
-                    object.health.current,
-                    object.health.maximum,
+                    object.active_body_ledger.health.current,
+                    object.active_body_ledger.health.maximum,
                     object.is_alive(),
                     object.ai_state(),
                     object.owner_player_id,
@@ -357,7 +357,7 @@ fn update_until_veteran(scenario: &str, world: &mut GameLogic, actor: ObjectId, 
         ));
         if world
             .host_object(vehicle)
-            .is_some_and(|object| object.experience.level == VeterancyLevel::Veteran)
+            .is_some_and(|object| object.veterancy.experience.level == VeterancyLevel::Veteran)
         {
             return;
         }
@@ -367,7 +367,7 @@ fn update_until_veteran(scenario: &str, world: &mut GameLogic, actor: ObjectId, 
                 world.world_bounds(),
                 world
                     .host_object(actor)
-                    .map(|object| { (object.ai_state(), object.target, object.get_position()) }),
+                    .map(|object| { (object.ai_state(), object.targeting.target, object.get_position()) }),
                 world
                     .host_objects()
                     .registered_keys()
@@ -381,14 +381,14 @@ fn update_until_veteran(scenario: &str, world: &mut GameLogic, actor: ObjectId, 
     panic!(
         "{scenario} command/update path did not transfer Veteran rank: actor {actor:?}=({:?}, {:?}, {:?}, {}, {}), target {vehicle:?}=({:?}, {:?}, {:?}, {}, {})",
         source.map(|object| object.ai_state()),
-        source.map(|object| object.target),
+        source.map(|object| object.targeting.target),
         source.map(|object| object.get_position()),
         source.is_some_and(|object| object.can_move()),
         source.map_or(0, |object| object.movement.path.len()),
-        target.map(|object| object.experience.level),
+        target.map(|object| object.veterancy.experience.level),
         target.map(|object| object.get_position()),
         target.map(|object| (object.is_hijacked(), object.is_car_bomb())),
-        target.map_or(0.0, |object| object.health.maximum),
+        target.map_or(0.0, |object| object.active_body_ledger.health.maximum),
         target.is_some(),
     );
 }
@@ -434,16 +434,16 @@ fn live_hijack_and_car_bomb_transfers_use_each_receiving_world() {
         let rider = owner
             .host_object(actor)
             .expect("EjectPilotDie retains hijacker");
-        assert!(rider.interactions.hijacker.in_vehicle);
-        assert_eq!(rider.experience.level, VeterancyLevel::Veteran);
+        assert!(rider.abilities.interactions.hijacker.in_vehicle);
+        assert_eq!(rider.veterancy.experience.level, VeterancyLevel::Veteran);
     }
     for (owner, vehicle, expected_health, expected_marker) in [
         (&first_hijack, first_vehicle, 1300.0, "BOOBY_TRAPPED"),
         (&peer_hijack, peer_vehicle, 1750.0, "CAN_STEALTH"),
     ] {
         let object = owner.host_object(vehicle).expect("hijacked vehicle");
-        assert_eq!(object.experience.level, VeterancyLevel::Veteran);
-        assert!((object.health.maximum - expected_health).abs() < 0.001);
+        assert_eq!(object.veterancy.experience.level, VeterancyLevel::Veteran);
+        assert!((object.active_body_ledger.health.maximum - expected_health).abs() < 0.001);
         assert!(
             object.has_object_status_bit(expected_marker),
             "receiving-world StatusBitsUpgrade must execute its distinct authored effect on Veteran rank"
@@ -487,10 +487,10 @@ fn live_hijack_and_car_bomb_transfers_use_each_receiving_world() {
             .host_object(vehicle)
             .expect("non-riding hijacked vehicle");
         assert!(
-            (object.health.current - expected_health).abs() < 0.001,
+            (object.active_body_ledger.health.current - expected_health).abs() < 0.001,
             "{scenario}: ConvertToHijackedVehicleCrateCollide.cpp:186-190 consumes through GameLogic::destroyObject, so the hijacker death weapon stays inert: current={}, maximum={}",
-            object.health.current,
-            object.health.maximum
+            object.active_body_ledger.health.current,
+            object.active_body_ledger.health.maximum
         );
         assert_eq!(
             registered_template_count(owner, PILOT),
@@ -521,8 +521,8 @@ fn live_hijack_and_car_bomb_transfers_use_each_receiving_world() {
         (&peer_car_bomb, peer_vehicle, 1750.0, "CAN_STEALTH"),
     ] {
         let object = owner.host_object(vehicle).expect("converted car bomb");
-        assert_eq!(object.experience.level, VeterancyLevel::Veteran);
-        assert!((object.health.maximum - expected_health).abs() < 0.001);
+        assert_eq!(object.veterancy.experience.level, VeterancyLevel::Veteran);
+        assert!((object.active_body_ledger.health.maximum - expected_health).abs() < 0.001);
         assert!(
             object.has_object_status_bit(expected_marker),
             "receiving-world StatusBitsUpgrade must execute its distinct authored effect on Veteran rank"
@@ -534,10 +534,10 @@ fn live_hijack_and_car_bomb_transfers_use_each_receiving_world() {
         };
         assert!(!object.has_object_status_bit(peer_marker));
         assert!(
-            (object.health.current - expected_health).abs() < 0.001,
+            (object.active_body_ledger.health.current - expected_health).abs() < 0.001,
             "C++ CrateCollide.cpp:106 consumes through GameLogic::destroyObject, so authored Die modules stay inert: current={}, maximum={}",
-            object.health.current,
-            object.health.maximum
+            object.active_body_ledger.health.current,
+            object.active_body_ledger.health.maximum
         );
         assert!(object.is_car_bomb());
     }
@@ -572,11 +572,11 @@ fn live_hijack_and_car_bomb_transfers_use_each_receiving_world() {
         .host_object(first_vehicle)
         .expect("restored converted vehicle");
     assert_eq!(
-        before_continuation.experience.level,
+        before_continuation.veterancy.experience.level,
         VeterancyLevel::Veteran
     );
-    assert!((before_continuation.health.maximum - 1300.0).abs() < 0.001);
-    assert!((before_continuation.health.current - 1300.0).abs() < 0.001);
+    assert!((before_continuation.active_body_ledger.health.maximum - 1300.0).abs() < 0.001);
+    assert!((before_continuation.active_body_ledger.health.current - 1300.0).abs() < 0.001);
     assert!(before_continuation.is_car_bomb());
 
     first_car_bomb.update_with_dt(1.0 / 30.0);
@@ -589,15 +589,15 @@ fn live_hijack_and_car_bomb_transfers_use_each_receiving_world() {
         .expect("restored converted vehicle continues");
     assert_eq!(
         (
-            source_continuation.experience.level,
-            source_continuation.health.current,
-            source_continuation.health.maximum,
+            source_continuation.veterancy.experience.level,
+            source_continuation.active_body_ledger.health.current,
+            source_continuation.active_body_ledger.health.maximum,
             source_continuation.is_car_bomb(),
         ),
         (
-            restored_continuation.experience.level,
-            restored_continuation.health.current,
-            restored_continuation.health.maximum,
+            restored_continuation.veterancy.experience.level,
+            restored_continuation.active_body_ledger.health.current,
+            restored_continuation.active_body_ledger.health.maximum,
             restored_continuation.is_car_bomb(),
         ),
         "encoded restore must preserve the converted vehicle's continuation"
@@ -606,7 +606,7 @@ fn live_hijack_and_car_bomb_transfers_use_each_receiving_world() {
         peer_car_bomb
             .host_object(peer_vehicle)
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current,
         1750.0,
         "restoring first world leaves peer's same-ID converted vehicle unchanged"

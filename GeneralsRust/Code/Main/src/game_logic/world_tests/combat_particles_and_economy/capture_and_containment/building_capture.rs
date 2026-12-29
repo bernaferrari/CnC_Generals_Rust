@@ -96,7 +96,7 @@ fn capture_building_upgrade_queue_complete_unlocks_capture_ability() {
     assert!(
         game_logic
             .host_object(barracks_id)
-            .map(|b| b.building_data.is_some() && b.is_constructed())
+            .map(|b| b.work.building_data.is_some() && b.is_constructed())
             .unwrap_or(false),
         "barracks must be a constructed producer for QueueUpgrade"
     );
@@ -116,7 +116,7 @@ fn capture_building_upgrade_queue_complete_unlocks_capture_ability() {
     // A C++ match initializes the shroud grid at map load; without it every
     // look computes Hidden and the FOW gate would refuse the capture.
     game_logic
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .expect("shroud")
@@ -135,7 +135,7 @@ fn capture_building_upgrade_queue_complete_unlocks_capture_ability() {
     game_logic.process_commands();
     let captor = game_logic.host_object(captor_id).expect("captor");
     assert_ne!(captor.ai_state(), AIState::Capturing);
-    assert_ne!(captor.target, Some(building_id));
+    assert_ne!(captor.targeting.target, Some(building_id));
 
     // Queue capture research from barracks.
     game_logic.queue_command(GameCommand {
@@ -228,7 +228,7 @@ fn capture_building_upgrade_queue_complete_unlocks_capture_ability() {
     // vision pass would (fixture style of scripts_and_capture.rs:2392).
     {
         // The capturing world's own ShroudManager (the one the FOW gate reads).
-        let mut shroud = game_logic.world_services.shroud().lock().expect("shroud");
+        let mut shroud = game_logic.services.world_services.shroud().lock().expect("shroud");
         shroud.set_host_object_shroud_status(
             0,
             building_id.0,
@@ -258,7 +258,7 @@ fn capture_building_upgrade_queue_complete_unlocks_capture_ability() {
         AIState::Capturing,
         "CaptureBuilding must work after research complete"
     );
-    assert_eq!(captor.target, Some(building_id));
+    assert_eq!(captor.targeting.target, Some(building_id));
 
     // C++ SpecialAbilityUpdate performs the authored unpack and preparation
     // phases before it defects the target; click acceptance is not a capture.
@@ -268,7 +268,7 @@ fn capture_building_upgrade_queue_complete_unlocks_capture_ability() {
             logic
                 .host_object(captor_id)
                 .unwrap()
-                .interactions.capture_channel
+                .abilities.interactions.capture_channel
                 .map(|c| c.phase),
             Some(phase),
         );
@@ -278,7 +278,7 @@ fn capture_building_upgrade_queue_complete_unlocks_capture_ability() {
     {
         let captor = game_logic.host_object(captor_id).unwrap();
         assert_eq!(
-            captor.interactions.capture_channel.unwrap().phase,
+            captor.abilities.interactions.capture_channel.unwrap().phase,
             CaptureChannelPhase::Unpacking
         );
         assert!(
@@ -321,7 +321,7 @@ fn capture_building_upgrade_queue_complete_unlocks_capture_ability() {
         .host_object(captor_id)
         .expect("captor after capture packing");
     assert_eq!(captor.ai_state(), AIState::Idle);
-    assert!(captor.target.is_none());
+    assert!(captor.targeting.target.is_none());
 }
 
 #[test]
@@ -336,15 +336,15 @@ fn zero_unpack_capture_clears_approach_goal_and_survives_preparation() {
     ensure_test_infantry_template(&mut logic);
     ensure_test_structure_template(&mut logic);
     logic
-        .templates
+        .definitions.templates
         .get_mut("TestInfantry")
         .unwrap()
-        .capture_unpack_time_ms = Some(0);
+        .capture.unpack_time_ms = Some(0);
     // Already in range: the target authors its footprint (C++ ThingTemplate
     // default geometry is a radius-1 sphere).  Edge distance 12 - 1 - 10 = 1
     // is within StartAbilityRange 5 and the LOS iterate range
     // 5 - PATHFIND_CELL_SIZE_F/4 = 2.5 (SpecialAbilityUpdate.cpp).
-    logic.templates.get_mut("TestBuilding").unwrap().geometry_info =
+    logic.definitions.templates.get_mut("TestBuilding").unwrap().geometry.geometry_info =
         crate::game_logic::HostGeometryInfo {
             geom_type: crate::game_logic::HostGeometryType::Cylinder,
             is_small: false,
@@ -379,7 +379,7 @@ fn zero_unpack_capture_clears_approach_goal_and_survives_preparation() {
     logic.update_with_dt(1.0 / 30.0);
     let captor = logic.host_object(captor_id).unwrap();
     assert_eq!(
-        captor.interactions.capture_channel.unwrap().phase,
+        captor.abilities.interactions.capture_channel.unwrap().phase,
         CaptureChannelPhase::Preparing
     );
     assert!(!captor.host_ai_is_moving());
@@ -392,7 +392,7 @@ fn zero_unpack_capture_clears_approach_goal_and_survives_preparation() {
         logic
             .host_object(captor_id)
             .unwrap()
-            .interactions.capture_channel
+            .abilities.interactions.capture_channel
             .unwrap()
             .phase,
         CaptureChannelPhase::Preparing
@@ -403,7 +403,7 @@ fn zero_unpack_capture_clears_approach_goal_and_survives_preparation() {
         logic
             .host_object(captor_id)
             .unwrap()
-            .interactions.capture_channel
+            .abilities.interactions.capture_channel
             .unwrap()
             .phase,
         CaptureChannelPhase::Packing
@@ -458,7 +458,7 @@ fn capture_building_walk_into_range_transfers_ownership_after_upgrade() {
     // C++ canCaptureBuilding FOW gate (ActionManager.cpp:76-102): register
     // the captor's look + refresh its map shroud before issuing capture.
     game_logic
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .expect("shroud")
@@ -480,7 +480,7 @@ fn capture_building_walk_into_range_transfers_ownership_after_upgrade() {
     {
         let captor = game_logic.host_object(captor_id).expect("captor after cmd");
         assert_eq!(captor.ai_state(), AIState::Capturing);
-        assert_eq!(captor.target, Some(building_id));
+        assert_eq!(captor.targeting.target, Some(building_id));
     }
     {
         let building = game_logic.host_object(building_id).expect("building");
@@ -520,5 +520,5 @@ fn capture_building_walk_into_range_transfers_ownership_after_upgrade() {
         .host_object(captor_id)
         .expect("captor after capture packing");
     assert_eq!(captor.ai_state(), AIState::Idle);
-    assert!(captor.target.is_none());
+    assert!(captor.targeting.target.is_none());
 }

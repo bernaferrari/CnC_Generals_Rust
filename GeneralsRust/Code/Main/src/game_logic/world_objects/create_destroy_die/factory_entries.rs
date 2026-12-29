@@ -35,13 +35,13 @@ impl GameLogic {
         position: Vec3,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
-        let Some(team) = self.players.get(&owner_player_id).map(|player| player.team) else {
+        let Some(team) = self.roster.players.get(&owner_player_id).map(|player| player.team) else {
             return Ok(None);
         };
         // This is a weapon spawn, not map-object ingestion. Materialize an
         // admitted projectile before the factory's map skip-list check so a
         // valid projectile name on that list remains spawnable.
-        if self.object_content.receiving_module_content.is_some()
+        if self.definitions.object_content.receiving_module_content.is_some()
             && !self.ensure_host_spawn_template(template_name)
         {
             return Ok(None);
@@ -74,7 +74,7 @@ impl GameLogic {
         team_identity: Option<u32>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Result<Option<(ObjectId, (u64, u64))>, CheckedFactoryError> {
-        if self.object_content.receiving_module_content.is_some()
+        if self.definitions.object_content.receiving_module_content.is_some()
             && !self.ensure_host_spawn_template(template_name)
         {
             return Ok(None);
@@ -144,7 +144,7 @@ impl GameLogic {
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         if self
-            .players
+            .roster.players
             .get(&owner_player_id)
             .is_none_or(Player::is_reserved_neutral)
         {
@@ -180,7 +180,7 @@ impl GameLogic {
         if !self.ensure_host_spawn_template(template) {
             return None;
         }
-        if !self.templates.get(template)?.is_kind_of(KindOf::Structure) {
+        if !self.definitions.templates.get(template)?.is_kind_of(KindOf::Structure) {
             return self.create_object_for_player_with_effects(template, owner, position, None, ui);
         }
         let id = self
@@ -189,7 +189,7 @@ impl GameLogic {
                 log::error!("{error}");
                 None
             })?;
-        let birth = std::sync::Arc::downgrade(&self.host_object(id)?.visual_draw_identity_token);
+        let birth = std::sync::Arc::downgrade(&self.host_object(id)?.display.visual_draw_identity_token);
         self.set_object_under_construction_with_effects(id, false, ui);
         if !self.object_birth_matches(id, &birth) {
             return None;
@@ -214,7 +214,7 @@ impl GameLogic {
         producer_id: Option<ObjectId>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
-        let Some(player) = self.players.get(&owner_player_id) else {
+        let Some(player) = self.roster.players.get(&owner_player_id) else {
             return Ok(None);
         };
         if player.is_reserved_neutral() {
@@ -225,7 +225,7 @@ impl GameLogic {
         // non-structure arm's Player::onUnitCreated / VoiceCreated policy.
         if !self.ensure_host_spawn_template(template_name)
             || !self
-                .templates
+                .definitions.templates
                 .get(template_name)
                 .is_some_and(|template| template.is_kind_of(KindOf::Structure))
         {
@@ -251,9 +251,9 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return Ok(None);
         };
-        let birth = std::sync::Arc::downgrade(&object.visual_draw_identity_token);
-        object.producer_id = producer_id;
-        if !self.set_owned_object_position_with_effects(id, ground_position, self.frame, ui)
+        let birth = std::sync::Arc::downgrade(&object.display.visual_draw_identity_token);
+        object.work.producer_id = producer_id;
+        if !self.set_owned_object_position_with_effects(id, ground_position, self.timing.frame, ui)
             || !self.object_birth_matches(id, &birth)
         {
             return Ok(None);
@@ -265,7 +265,7 @@ impl GameLogic {
             object.set_orientation_with_partition_owner(orientation, &mut self.partition_manager);
         }
         self.feedback.movement_events.record(
-            self.frame,
+            self.timing.frame,
             id,
             Some([ground_position.x, ground_position.y, ground_position.z]),
         );
@@ -308,12 +308,12 @@ impl GameLogic {
     pub(crate) fn ensure_host_spawn_template(&mut self, template_name: &str) -> bool {
         // The production receiving route resolves only its admitted content.
         // Global asset aliases/pending overrides are compatibility adapters.
-        if let Some(content) = &self.object_content.receiving_module_content {
+        if let Some(content) = &self.definitions.object_content.receiving_module_content {
             let Some(plan) = content.admitted_template(template_name) else {
                 return false;
             };
             let Some(definition) = self
-                .object_content.receiving_object_definitions
+                .definitions.object_content.receiving_object_definitions
                 .as_ref()
                 .and_then(|definitions| definitions.get(template_name))
                 .cloned()
@@ -321,9 +321,9 @@ impl GameLogic {
                 log::error!("Receiving Object '{template_name}' has no host definition projection");
                 return false;
             };
-            if let Some(template) = self.templates.get_mut(template_name).filter(|template| {
+            if let Some(template) = self.definitions.templates.get_mut(template_name).filter(|template| {
                 template
-                    .receiving_object_definition
+                    .modules.receiving_object_definition
                     .as_ref()
                     .is_some_and(|existing| std::sync::Arc::ptr_eq(existing, &definition))
             }) {
@@ -335,7 +335,7 @@ impl GameLogic {
                 &definition,
                 definition.get_primary_texture(),
                 Some(content),
-                self.combat_rules.locomotor_definitions.receiving(),
+                self.rules.combat_rules.locomotor_definitions.receiving(),
             ) {
                 Ok(template) => template,
                 Err(error) => {
@@ -343,29 +343,29 @@ impl GameLogic {
                     return false;
                 }
             };
-            template.receiving_object_definition = Some(definition);
-            template.receiving_client_template =
+            template.modules.receiving_object_definition = Some(definition);
+            template.draw.receiving_client_template =
                 Some(crate::game_logic::thing::ReceivingClientTemplate::new(plan));
-            self.templates.insert(template_name.to_owned(), template);
-            self.template_cache.unresolved_spawn_templates.remove(template_name);
+            self.definitions.templates.insert(template_name.to_owned(), template);
+            self.definitions.template_cache.unresolved_spawn_templates.remove(template_name);
             return true;
         }
-        if self.templates.contains_key(template_name) {
+        if self.definitions.templates.contains_key(template_name) {
             self.apply_pending_object_override(template_name);
             return true;
         }
         if let Some(canonical) = self
-            .templates
+            .definitions.templates
             .keys()
             .find(|name| name.eq_ignore_ascii_case(template_name))
             .cloned()
-            && let Some(template) = self.templates.get(&canonical).cloned()
+            && let Some(template) = self.definitions.templates.get(&canonical).cloned()
         {
-            self.templates.insert(template_name.to_string(), template);
+            self.definitions.templates.insert(template_name.to_string(), template);
             self.apply_pending_object_override(template_name);
             return true;
         }
-        if self.template_cache.unresolved_spawn_templates.contains(template_name) {
+        if self.definitions.template_cache.unresolved_spawn_templates.contains(template_name) {
             return false;
         }
 
@@ -385,7 +385,7 @@ impl GameLogic {
                 .map(|model| model.to_string());
 
             if missing_model.is_none() || should_spawn_fallback {
-                self.templates.insert(template_name.to_string(), template);
+                self.definitions.templates.insert(template_name.to_string(), template);
                 injected = true;
                 log::debug!(
                     "Synthesized template for '{}' from WW3D object definitions",
@@ -408,7 +408,7 @@ impl GameLogic {
                 .model_name
                 .clone()
                 .unwrap_or_else(|| template_name.to_string());
-            self.templates
+            self.definitions.templates
                 .insert(template_name.to_string(), fallback_template);
             if should_spawn_fallback {
                 log::warn!(
@@ -428,10 +428,10 @@ impl GameLogic {
 
         if injected {
             self.apply_pending_object_override(template_name);
-            self.template_cache.unresolved_spawn_templates.remove(template_name);
+            self.definitions.template_cache.unresolved_spawn_templates.remove(template_name);
             true
         } else {
-            self.template_cache.unresolved_spawn_templates
+            self.definitions.template_cache.unresolved_spawn_templates
                 .insert(template_name.to_string());
             false
         }
@@ -582,7 +582,7 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
-        let Some(player) = self.players.get(&controller) else {
+        let Some(player) = self.roster.players.get(&controller) else {
             return Ok(None);
         };
         let faction = player.team;

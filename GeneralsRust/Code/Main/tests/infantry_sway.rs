@@ -34,9 +34,9 @@ fn close(actual: f32, expected: f32, field: &str) {
 }
 fn phase(object: &Object) -> (u32, u32, bool) {
     (
-        object.locomotor.wander_angle_offset.to_bits(),
-        object.locomotor.wander_offset_increment.to_bits(),
-        object.locomotor.wander_offset_increasing,
+        object.motion.locomotor.wander_angle_offset.to_bits(),
+        object.motion.locomotor.wander_offset_increment.to_bits(),
+        object.motion.locomotor.wander_offset_increasing,
     )
 }
 fn projected_speed(row: &[&str]) -> f32 {
@@ -55,19 +55,19 @@ fn expected_phase(row: &[&str]) -> (u32, u32, bool) {
     (angle.to_bits(), increment.to_bits(), next)
 }
 fn active_guards(object: &Object, appearance: LocomotorAppearance) {
-    assert_eq!(object.locomotor.loco_appearance, appearance);
+    assert_eq!(object.motion.locomotor.loco_appearance, appearance);
     assert!(object.is_mobile() && object.can_move() && object.is_alive());
     assert!(!object.is_disabled() && !object.is_shock_stunned());
     assert!(
-        !object.shock.allow_bounce,
+        !object.motion.shock.allow_bounce,
         "no later bounce may replace friction acceleration"
     );
     assert!(!object.orders.worker_ai_update);
-    assert!(!object.navigation.waiting_for_path && !object.blocking.is_blocked_and_stuck);
-    assert!(!object.locomotor.moving_backwards && !object.locomotor.doing_three_point_turn);
-    assert!(!object.locomotor.ultra_accurate);
+    assert!(!object.motion.navigation.waiting_for_path && !object.motion.blocking.is_blocked_and_stuck);
+    assert!(!object.motion.locomotor.moving_backwards && !object.motion.locomotor.doing_three_point_turn);
+    assert!(!object.motion.locomotor.ultra_accurate);
     assert!(object.movement.path.is_empty());
-    assert_eq!(object.surface.ground_height, 0.0);
+    assert_eq!(object.motion.surface.ground_height, 0.0);
 }
 
 fn admit(
@@ -112,18 +112,18 @@ fn admit(
         .set_health(100.0)
         .add_kind_of(KindOf::Worker)
         .set_locomotor_name(&loco);
-    game.templates.insert(unit.clone(), template);
+    game.definitions.templates.insert(unit.clone(), template);
     let id = game.create_object(&unit, Team::USA, Vec3::ZERO).unwrap();
     let object = game.host_object(id).unwrap();
     assert_eq!(game.host_objects().registered_len(), 1);
-    assert_eq!(object.locomotor.loco_appearance, binding.appearance);
-    assert_eq!(object.locomotor.wander_width_factor, width);
+    assert_eq!(object.motion.locomotor.loco_appearance, binding.appearance);
+    assert_eq!(object.motion.locomotor.wander_width_factor, width);
     assert_eq!(object.allows_airborne_motive_force(), airborne);
-    assert_eq!(object.locomotor.downhill_only, downhill);
+    assert_eq!(object.motion.locomotor.downhill_only, downhill);
     assert_eq!(object.movement.max_speed, binding.movement.max_speed);
-    assert_eq!(object.locomotor.braking, binding.braking);
+    assert_eq!(object.motion.locomotor.braking, binding.braking);
     assert_eq!(object.movement.velocity, Vec3::ZERO);
-    assert_eq!(object.physics.pending_velocity_change, Vec3::ZERO);
+    assert_eq!(object.motion.physics.pending_velocity_change, Vec3::ZERO);
     active_guards(object, binding.appearance);
     (game, id)
 }
@@ -131,9 +131,9 @@ fn admit(
 fn install_phase(object: &mut Object, row: &[&str]) {
     // Controlled prior locomotor state, installed only after normal admission.
     // Do not repair authored binding fields or RNG initialization/ownership.
-    object.locomotor.wander_angle_offset = scalar(row[7]);
-    object.locomotor.wander_offset_increment = scalar(row[8]);
-    object.locomotor.wander_offset_increasing = row[10] == "1";
+    object.motion.locomotor.wander_angle_offset = scalar(row[7]);
+    object.motion.locomotor.wander_offset_increment = scalar(row[8]);
+    object.motion.locomotor.wander_offset_increasing = row[10] == "1";
 }
 fn prepare_motion(
     game: &mut GameLogic,
@@ -181,9 +181,9 @@ fn tick(game: &mut GameLogic, expected_frame: u32) -> u32 {
 fn assert_active_result(object: &Object, row: &[&str], before: Vec3, target: Vec3, frame: u32) {
     active_guards(object, LocomotorAppearance::LegsTwo);
     assert!(object.is_motive(frame) && object.status.moving);
-    assert!(!object.locomotor.is_braking);
+    assert!(!object.motion.locomotor.is_braking);
     assert_eq!(object.movement.target_position, Some(target));
-    assert_eq!(object.blocking.num_frames_blocked, 0);
+    assert_eq!(object.motion.blocking.num_frames_blocked, 0);
     assert_eq!(phase(object), expected_phase(row), "{} phase", row[1]);
     let desired = scalar(row[6]) + f32::from_bits(expected_phase(row).0);
     close(object.get_orientation(), desired, "wander consumer heading");
@@ -314,10 +314,10 @@ fn excluded_appearance(name: &str, appearance: &str, expected: LocomotorAppearan
     let frame = tick(&mut game, 2);
     let object = game.host_object(id).unwrap();
     assert_eq!(
-        object.locomotor.loco_appearance, expected,
+        object.motion.locomotor.loco_appearance, expected,
         "appearance survived dispatch"
     );
-    assert_eq!(object.locomotor.wander_width_factor, width);
+    assert_eq!(object.motion.locomotor.wander_width_factor, width);
     assert!(object.status.moving && object.is_motive(frame));
     assert_eq!(object.movement.target_position, Some(target));
     assert!(
@@ -397,9 +397,9 @@ fn skip_then_resume(gate: &str) {
     let object = game.host_object_mut(id).unwrap();
     if gate == "blocked" {
         // Public prior collision state, not a change to the template/binding.
-        object.blocking.is_blocked = true;
-        object.blocking.cur_max_blocked_speed = 0.0;
-        assert!(object.effective_max_speed() > object.blocking.cur_max_blocked_speed);
+        object.motion.blocking.is_blocked = true;
+        object.motion.blocking.cur_max_blocked_speed = 0.0;
+        assert!(object.effective_max_speed() > object.motion.blocking.cur_max_blocked_speed);
     } else if gate == "downhill" {
         assert!(object.downhill_only_blocks_goal(position.y, target.y));
     } else {
@@ -419,7 +419,7 @@ fn skip_then_resume(gate: &str) {
     );
     if gate == "blocked" {
         assert!(
-            object.blocking.num_frames_blocked > 0,
+            object.motion.blocking.num_frames_blocked > 0,
             "blocked survived unclamping tests"
         );
         close(
@@ -438,7 +438,7 @@ fn skip_then_resume(gate: &str) {
         "{gate} skip must preserve offset and direction"
     );
     let object = game.host_object_mut(id).unwrap();
-    object.blocking.is_blocked = false;
+    object.motion.blocking.is_blocked = false;
     let target = prepare_motion(&mut game, id, &input, Vec3::ZERO, 0.0);
     let object = game.host_object(id).unwrap();
     assert_eq!(phase(object), initial, "resume setup never rewrites phase");
@@ -458,7 +458,7 @@ fn skip_then_resume(gate: &str) {
     );
     assert!(object.get_position().x > 0.1 && object.is_motive(frame));
     assert_eq!(object.movement.target_position, Some(target));
-    assert_eq!(object.blocking.num_frames_blocked, 0);
+    assert_eq!(object.motion.blocking.num_frames_blocked, 0);
 }
 #[test]
 fn blocked_skip_then_resume_preserves_phase() {
@@ -528,10 +528,10 @@ fn scalar_phase_boundaries_match_extracted_original() {
             continue;
         }
         let mut object = Object::new(ThingTemplate::new("WanderScalar"), ObjectId(901), Team::USA);
-        object.locomotor.wander_width_factor = scalar(r[6]);
-        object.locomotor.wander_angle_offset = scalar(r[4]);
-        object.locomotor.wander_offset_increment = scalar(r[5]);
-        object.locomotor.wander_offset_increasing = r[7] == "1";
+        object.motion.locomotor.wander_width_factor = scalar(r[6]);
+        object.motion.locomotor.wander_angle_offset = scalar(r[4]);
+        object.motion.locomotor.wander_offset_increment = scalar(r[5]);
+        object.motion.locomotor.wander_offset_increasing = r[7] == "1";
         object.tick_wander_angle_offset(scalar(r[2]));
         assert_eq!(
             phase(&object),

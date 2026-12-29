@@ -7,18 +7,18 @@ fn black_lotus_cash_steal_records_score_and_floating_text() {
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Victim", true));
     logic.add_player(crate::game_logic::Player::new(1, Team::China, "Lotus", false));
-    if let Some(p) = logic.players.get_mut(&0) {
+    if let Some(p) = logic.roster.players.get_mut(&0) {
         p.resources.supplies = 2500;
     }
     let mut sc = ThingTemplate::new("AmericaSupplyCenter");
     sc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::SupplyCenter)
         .set_health(500.0);
-    logic.templates.insert("AmericaSupplyCenter".into(), sc);
+    logic.definitions.templates.insert("AmericaSupplyCenter".into(), sc);
     let mut lotus = ThingTemplate::new("ChinaInfantryBlackLotus");
     lotus.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryBlackLotus".into(), lotus);
     let victim = logic
         .create_object(
@@ -42,12 +42,12 @@ fn black_lotus_cash_steal_records_score_and_floating_text() {
     logic.try_eva_cash_stolen(victim);
     logic.spawn_sabotage_cash_floating_texts(hacker, victim, stolen);
     let china = logic
-        .players
+        .roster.players
         .values()
         .find(|p| p.team == Team::China)
         .expect("china");
     assert!(china.statistics.money_earned() >= 1000);
-    assert!(logic.unit_abilities.saboteur.cash_floating_texts >= 1);
+    assert!(logic.special_ops.unit_abilities.saboteur.cash_floating_texts >= 1);
     let events = logic.take_eva_requests();
     assert!(events.iter().any(|e| *e == EvaEvent::CashStolen));
 }
@@ -62,17 +62,17 @@ fn sabotage_cash_steal_spawns_add_and_lose_floating_text() {
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "LocalUSA", true));
     logic.add_player(crate::game_logic::Player::new(1, Team::GLA, "EnemyGLA", false));
-    if let Some(p) = logic.players.get_mut(&0) {
+    if let Some(p) = logic.roster.players.get_mut(&0) {
         p.resources.supplies = 5000;
     }
     let mut sc = ThingTemplate::new("AmericaSupplyCenter");
     sc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::SupplyCenter)
         .set_health(500.0);
-    logic.templates.insert("AmericaSupplyCenter".into(), sc);
+    logic.definitions.templates.insert("AmericaSupplyCenter".into(), sc);
     let mut sab = ThingTemplate::new("GLAInfantrySaboteur");
     sab.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("GLAInfantrySaboteur".into(), sab);
+    logic.definitions.templates.insert("GLAInfantrySaboteur".into(), sab);
     let victim = logic
         .create_object(
             "AmericaSupplyCenter",
@@ -88,7 +88,7 @@ fn sabotage_cash_steal_spawns_add_and_lose_floating_text() {
         )
         .expect("sab");
     logic.spawn_sabotage_cash_floating_texts(saboteur, victim, 1000);
-    assert!(logic.unit_abilities.saboteur.cash_floating_texts >= 1);
+    assert!(logic.special_ops.unit_abilities.saboteur.cash_floating_texts >= 1);
     let texts = &logic.host_money_crates().money_floating_texts;
     assert_eq!(texts.len(), 2, "add+lose pair");
     let add = texts
@@ -118,7 +118,7 @@ fn do_sabotage_feedback_fx_flash_and_audio_by_kind() {
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSWarFactory)
         .set_health(800.0);
-    logic.templates.insert("AmericaWarFactory".into(), st);
+    logic.definitions.templates.insert("AmericaWarFactory".into(), st);
     let id = logic
         .create_object(
             "AmericaWarFactory",
@@ -127,18 +127,18 @@ fn do_sabotage_feedback_fx_flash_and_audio_by_kind() {
         )
         .expect("wf");
     logic.do_sabotage_feedback_fx(id, SaboteurEffectKind::MilitaryFactory);
-    assert!(logic.unit_abilities.saboteur.feedback_fx >= 1);
-    assert!(logic.unit_abilities.saboteur.flash_as_selected >= 1);
+    assert!(logic.special_ops.unit_abilities.saboteur.feedback_fx >= 1);
+    assert!(logic.special_ops.unit_abilities.saboteur.flash_as_selected >= 1);
     let obj = logic.host_object(id).expect("obj");
-    assert_eq!(obj.appearance.selection_flash.remaining, SABOTEUR_FLASH_DECAY_FRAMES);
+    assert_eq!(obj.display.appearance.selection_flash.remaining, SABOTEUR_FLASH_DECAY_FRAMES);
     assert_eq!(
         SaboteurEffectKind::MilitaryFactory.feedback_audio(),
         Some(SABOTEUR_SHUTDOWN_AUDIO)
     );
     // Fake building: no flash/audio residual.
-    let before_flash = logic.unit_abilities.saboteur.flash_as_selected;
+    let before_flash = logic.special_ops.unit_abilities.saboteur.flash_as_selected;
     logic.do_sabotage_feedback_fx(id, SaboteurEffectKind::FakeBuilding);
-    assert_eq!(logic.unit_abilities.saboteur.flash_as_selected, before_flash);
+    assert_eq!(logic.special_ops.unit_abilities.saboteur.flash_as_selected, before_flash);
 }
 
 #[test]
@@ -152,12 +152,12 @@ fn sabotage_queues_eva_building_sabotaged_for_local_victim() {
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSWarFactory)
         .set_health(800.0);
-    logic.templates.insert("AmericaWarFactory".into(), st);
+    logic.definitions.templates.insert("AmericaWarFactory".into(), st);
     let mut sab = ThingTemplate::new("GLAInfantryRebel");
     sab.add_kind_of(KindOf::Infantry).set_health(100.0);
     // host saboteur path uses special ability / saboteur residual — call EVA helper directly
     // after a full military sabotage residual apply for honesty.
-    logic.templates.insert("GLAInfantryRebel".into(), sab);
+    logic.definitions.templates.insert("GLAInfantryRebel".into(), sab);
     let factory = logic
         .create_object(
             "AmericaWarFactory",
@@ -168,7 +168,7 @@ fn sabotage_queues_eva_building_sabotaged_for_local_victim() {
     assert!(logic.is_object_locally_controlled(factory));
     logic.try_eva_building_sabotaged(factory);
     assert!(
-        logic.unit_abilities.saboteur.eva_building_sabotaged >= 1,
+        logic.special_ops.unit_abilities.saboteur.eva_building_sabotaged >= 1,
         "EVA BuildingSabotaged counter"
     );
     let events = logic.take_eva_requests();
@@ -198,14 +198,14 @@ fn supply_center_cash_steal_queues_eva_cash_stolen() {
     use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "LocalUSA", true));
-    if let Some(p) = logic.players.get_mut(&0) {
+    if let Some(p) = logic.roster.players.get_mut(&0) {
         p.resources.supplies = 5000;
     }
     let mut st = ThingTemplate::new("AmericaSupplyCenter");
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::SupplyCenter)
         .set_health(500.0);
-    logic.templates.insert("AmericaSupplyCenter".into(), st);
+    logic.definitions.templates.insert("AmericaSupplyCenter".into(), st);
     let id = logic
         .create_object(
             "AmericaSupplyCenter",
@@ -214,7 +214,7 @@ fn supply_center_cash_steal_queues_eva_cash_stolen() {
         )
         .expect("sc");
     logic.try_eva_cash_stolen(id);
-    assert!(logic.unit_abilities.saboteur.eva_cash_stolen >= 1);
+    assert!(logic.special_ops.unit_abilities.saboteur.eva_cash_stolen >= 1);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::CashStolen),
@@ -232,7 +232,7 @@ fn try_infiltration_event_queues_victim_radar() {
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSPower)
         .set_health(500.0);
-    logic.templates.insert("AmericaPowerPlant".into(), st);
+    logic.definitions.templates.insert("AmericaPowerPlant".into(), st);
     let id = logic
         .create_object(
             "AmericaPowerPlant",
@@ -242,7 +242,7 @@ fn try_infiltration_event_queues_victim_radar() {
         .expect("pp");
     logic.try_infiltration_event(id);
     assert!(
-        logic.unit_abilities.saboteur.infiltration_events >= 1,
+        logic.special_ops.unit_abilities.saboteur.infiltration_events >= 1,
         "infiltration event counter"
     );
     assert!(
@@ -264,7 +264,7 @@ fn try_infiltration_event_ignores_ai_vs_ai() {
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSPower)
         .set_health(500.0);
-    logic.templates.insert("ChinaPowerPlant".into(), st);
+    logic.definitions.templates.insert("ChinaPowerPlant".into(), st);
     let id = logic
         .create_object(
             "ChinaPowerPlant",
@@ -274,7 +274,7 @@ fn try_infiltration_event_ignores_ai_vs_ai() {
         .expect("pp");
     logic.try_infiltration_event(id);
     assert_eq!(
-        logic.unit_abilities.saboteur.infiltration_events, 0,
+        logic.special_ops.unit_abilities.saboteur.infiltration_events, 0,
         "AI-vs-AI must not warn the local player"
     );
     assert!(logic.last_radar_message_text().is_none());
@@ -291,7 +291,7 @@ fn fake_building_sabotage_uses_unresistable_detonated() {
         .add_kind_of(KindOf::FSFake)
         .add_kind_of(KindOf::Attackable)
         .set_health(400.0);
-    logic.templates.insert("ChinaFakeBarracks".into(), ft);
+    logic.definitions.templates.insert("ChinaFakeBarracks".into(), ft);
     let fid = logic
         .create_object(
             "ChinaFakeBarracks",
@@ -302,8 +302,8 @@ fn fake_building_sabotage_uses_unresistable_detonated() {
     // Armor residual must not blunt UNRESISTABLE.
     {
         let f = logic.objects.get_mut(&fid).unwrap();
-        f.template_mut().armor = 500.0;
-        f.health.current = f.health.maximum;
+        f.template_mut().body.armor = 500.0;
+        f.active_body_ledger.health.current = f.active_body_ledger.health.maximum;
     }
     let saboteur = ObjectId(9301);
     {
@@ -314,7 +314,7 @@ fn fake_building_sabotage_uses_unresistable_detonated() {
             crate::game_logic::Object::new(st, saboteur, Team::GLA),
         );
     }
-    let max_hp = logic.objects[&fid].health.maximum;
+    let max_hp = logic.objects[&fid].active_body_ledger.health.maximum;
     let destroyed = {
         let (objects, health_events) = (&mut logic.objects, &mut logic.feedback.health_events);
         let t = objects.get_mut(&fid).unwrap();
@@ -342,7 +342,7 @@ fn superweapon_sabotage_recharges_special_power() {
         .add_kind_of(KindOf::FSSuperweapon)
         .set_health(1000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaParticleCannonUplink".into(), st);
     let id = logic
         .create_object(
@@ -354,15 +354,15 @@ fn superweapon_sabotage_recharges_special_power() {
     {
         let o = logic.objects.get_mut(&id).unwrap();
         o.set_special_power_ready(true);
-        o.powers.special_power_cooldown = 60.0;
-        o.powers.special_power_cooldown_remaining = 0.0;
+        o.abilities.powers.special_power_cooldown = 60.0;
+        o.abilities.powers.special_power_cooldown_remaining = 0.0;
     }
     assert!(logic.apply_superweapon_sabotage_recharge(id));
     let o = &logic.objects[&id];
-    assert!(!o.powers.special_power_ready);
-    assert!((o.powers.special_power_cooldown_remaining - 60.0).abs() < 0.01);
-    logic.unit_abilities.saboteur.record_superweapon_power_reset();
-    assert!(logic.unit_abilities.saboteur.superweapon_power_resets >= 1);
+    assert!(!o.abilities.powers.special_power_ready);
+    assert!((o.abilities.powers.special_power_cooldown_remaining - 60.0).abs() < 0.01);
+    logic.special_ops.unit_abilities.saboteur.record_superweapon_power_reset();
+    assert!(logic.special_ops.unit_abilities.saboteur.superweapon_power_resets >= 1);
 }
 
 #[test]
@@ -376,7 +376,7 @@ fn superweapon_sabotage_recharges_all_special_power_modules() {
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(1000.0);
-    st.special_power_modules.push(SpecialPowerModuleMetadata {
+    st.powers.special_power_modules.push(SpecialPowerModuleMetadata {
         source_index: 0,
         module_tag: Some("ModuleTag_Spy".into()),
         module_kind: SpecialPowerModuleKind::OclSpecialPower,
@@ -394,7 +394,7 @@ fn superweapon_sabotage_recharges_all_special_power_modules() {
         cash_bounty: None,
         reference_object: None,
 });
-    st.special_power_modules.push(SpecialPowerModuleMetadata {
+    st.powers.special_power_modules.push(SpecialPowerModuleMetadata {
         source_index: 1,
         module_tag: Some("ModuleTag_Repair".into()),
         module_kind: SpecialPowerModuleKind::OclSpecialPower,
@@ -412,7 +412,7 @@ fn superweapon_sabotage_recharges_all_special_power_modules() {
         cash_bounty: None,
         reference_object: None,
 });
-    st.special_power_modules.push(SpecialPowerModuleMetadata {
+    st.powers.special_power_modules.push(SpecialPowerModuleMetadata {
         source_index: 2,
         module_tag: Some("ModuleTag_CIA".into()),
         module_kind: SpecialPowerModuleKind::SpyVisionSpecialPower,
@@ -430,7 +430,7 @@ fn superweapon_sabotage_recharges_all_special_power_modules() {
         cash_bounty: None,
         reference_object: None,
 });
-    logic.templates.insert("AmericaCommandCenter".into(), st);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), st);
     let id = logic
         .create_object(
             "AmericaCommandCenter",
@@ -441,16 +441,16 @@ fn superweapon_sabotage_recharges_all_special_power_modules() {
     {
         let o = logic.objects.get_mut(&id).unwrap();
         o.set_special_power_ready(true);
-        o.powers.special_power_cooldown_remaining = 0.0;
-        o.special_powers.cooldowns.clear();
+        o.abilities.powers.special_power_cooldown_remaining = 0.0;
+        o.abilities.special_powers.cooldowns.clear();
     }
     assert!(logic.apply_superweapon_sabotage_recharge(id));
     let o = &logic.objects[&id];
-    assert!(!o.powers.special_power_ready);
+    assert!(!o.abilities.powers.special_power_ready);
     // C++ SpecialPowerModule::startPowerRecharge per module: each authored module
     // timer (keyed by its source index) restarts at its own ReloadTime.
     let timer = |index: u32| {
-        o.special_powers.authored_special_power_timers
+        o.abilities.special_powers.authored_special_power_timers
             .get(&index)
             .map(|(remaining, _)| *remaining)
             .unwrap_or(0.0)
@@ -478,7 +478,7 @@ fn superweapon_sabotage_resets_shared_n_sync_player_timer() {
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSSuperweapon)
         .set_health(1000.0);
-    st.special_power_modules.push(SpecialPowerModuleMetadata {
+    st.powers.special_power_modules.push(SpecialPowerModuleMetadata {
         source_index: 0,
         module_tag: Some("ModuleTag_PUC".into()),
         module_kind: SpecialPowerModuleKind::OclSpecialPower,
@@ -497,7 +497,7 @@ fn superweapon_sabotage_resets_shared_n_sync_player_timer() {
         reference_object: None,
 });
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaParticleCannonUplink".into(), st);
     let id = logic
         .create_object_for_player(
@@ -509,8 +509,8 @@ fn superweapon_sabotage_resets_shared_n_sync_player_timer() {
     {
         let o = logic.objects.get_mut(&id).unwrap();
         o.set_special_power_ready(true);
-        o.powers.special_power_cooldown_remaining = 0.0;
-        o.special_powers.cooldowns.clear();
+        o.abilities.powers.special_power_cooldown_remaining = 0.0;
+        o.abilities.special_powers.cooldowns.clear();
     }
     // The shared timer is the owning Player's, keyed by the SpecialPower template.
     let key = "superweaponparticleuplinkcannon".to_string();
@@ -522,7 +522,7 @@ fn superweapon_sabotage_resets_shared_n_sync_player_timer() {
     assert!(logic.apply_superweapon_sabotage_recharge(id));
     // C++ Player::resetOrStartSpecialPowerReadyFrame: ready frame = now + ReloadTime.
     let remaining = logic
-        .players
+        .roster.players
         .get(&0)
         .expect("player")
         .authored_special_power_timers
@@ -555,7 +555,7 @@ fn internet_center_sabotage_disables_spy_vision_and_hackers() {
         .add_kind_of(KindOf::Attackable)
         .set_health(500.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaInternetCenter".to_string(), ct.clone());
     let c1 = logic
         .create_object(
@@ -580,15 +580,15 @@ fn internet_center_sabotage_disables_spy_vision_and_hackers() {
     {
         let c = logic.objects.get_mut(&c1).unwrap();
         // Structure garrison: force occupant list.
-        if let Some(bd) = c.building_data.as_mut() {
+        if let Some(bd) = c.work.building_data.as_mut() {
             bd.max_garrison = bd.max_garrison.max(8);
             if !bd.garrisoned_units.contains(&hid) {
                 bd.garrisoned_units.push(hid);
             }
         } else {
-            c.passengers.max_transport = 8;
-            if !c.occupants.contains(&hid) {
-                c.occupants.push(hid);
+            c.transit.passengers.max_transport = 8;
+            if !c.transit.occupants.contains(&hid) {
+                c.transit.occupants.push(hid);
             }
         }
     }
@@ -602,19 +602,19 @@ fn internet_center_sabotage_disables_spy_vision_and_hackers() {
         );
     }
 
-    let until = logic.frame + SABOTEUR_INTERNET_DURATION_FRAMES;
+    let until = logic.timing.frame + SABOTEUR_INTERNET_DURATION_FRAMES;
     let (centers, hackers) = logic.apply_internet_center_sabotage(c1, Team::USA, until);
     assert!(centers >= 2, "both team internet centers spy-disabled");
     assert_eq!(hackers, 1, "contained hacker disabled");
-    assert!(logic.objects[&c1].is_spy_vision_disabled(logic.frame));
-    assert!(logic.objects[&c2].is_spy_vision_disabled(logic.frame));
+    assert!(logic.objects[&c1].is_spy_vision_disabled(logic.timing.frame));
+    assert!(logic.objects[&c2].is_spy_vision_disabled(logic.timing.frame));
     assert!(logic.objects[&c1].status.disabled_hacked);
     assert!(logic.objects[&hid].status.disabled_hacked);
     logic
-        .unit_abilities.saboteur
+        .special_ops.unit_abilities.saboteur
         .record_internet_spy_vision_disable(centers, hackers);
-    assert!(logic.unit_abilities.saboteur.internet_spy_vision_disables >= 1);
-    assert!(logic.unit_abilities.saboteur.internet_hackers_disabled >= 1);
+    assert!(logic.special_ops.unit_abilities.saboteur.internet_spy_vision_disables >= 1);
+    assert!(logic.special_ops.unit_abilities.saboteur.internet_hackers_disabled >= 1);
 }
 
 #[test]
@@ -634,20 +634,20 @@ fn sabotage_relationship_allows_same_faction_ffa_and_rejects_different_faction_a
 
     let mut sab = ThingTemplate::new("GLAInfantrySaboteur");
     sab.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("GLAInfantrySaboteur".into(), sab);
+    logic.definitions.templates.insert("GLAInfantrySaboteur".into(), sab);
 
     let mut sc = ThingTemplate::new("GLASupplyStash");
     sc.add_kind_of(KindOf::Structure);
     sc.add_kind_of(KindOf::FSSupplyCenter);
     sc.add_kind_of(KindOf::SupplyCenter);
-    logic.templates.insert("GLASupplyStash".into(), sc);
+    logic.definitions.templates.insert("GLASupplyStash".into(), sc);
 
     let mut usa_sc = ThingTemplate::new("AmericaSupplyCenter");
     usa_sc.add_kind_of(KindOf::Structure);
     usa_sc.add_kind_of(KindOf::FSSupplyCenter);
     usa_sc.add_kind_of(KindOf::SupplyCenter);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaSupplyCenter".into(), usa_sc);
 
     let sab_id = logic
@@ -676,9 +676,9 @@ fn sabotage_relationship_allows_same_faction_ffa_and_rejects_different_faction_a
     );
 
     // Execution recheck must also reject an allied target if queued.
-    logic.players.get_mut(&0).unwrap().resources.supplies = 0;
-    logic.players.get_mut(&2).unwrap().resources.supplies = 2000;
-    logic.tactical_powers.pending_special_abilities.insert(
+    logic.roster.players.get_mut(&0).unwrap().resources.supplies = 0;
+    logic.roster.players.get_mut(&2).unwrap().resources.supplies = 2000;
+    logic.special_ops.tactical_powers.pending_special_abilities.insert(
         sab_id,
         PendingSpecialAbility::Sabotage {
             target_id: allied_usa_sc,
@@ -690,17 +690,17 @@ fn sabotage_relationship_allows_same_faction_ffa_and_rejects_different_faction_a
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        sab_obj.target = Some(allied_usa_sc);
+        sab_obj.targeting.target = Some(allied_usa_sc);
     }
     logic
         .update_ai(&[sab_id, allied_usa_sc], 1.0 / 30.0)
         .unwrap();
-    assert_eq!(logic.players[&2].resources.supplies, 2000);
+    assert_eq!(logic.roster.players[&2].resources.supplies, 2000);
     assert!(logic.objects[&sab_id].is_alive());
 
     // Execution against enemy same-faction GLA supply stash succeeds.
-    logic.players.get_mut(&1).unwrap().resources.supplies = 2000;
-    logic.tactical_powers.pending_special_abilities.insert(
+    logic.roster.players.get_mut(&1).unwrap().resources.supplies = 2000;
+    logic.special_ops.tactical_powers.pending_special_abilities.insert(
         sab_id,
         PendingSpecialAbility::Sabotage {
             target_id: enemy_gla_sc,
@@ -712,13 +712,13 @@ fn sabotage_relationship_allows_same_faction_ffa_and_rejects_different_faction_a
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        sab_obj.target = Some(enemy_gla_sc);
+        sab_obj.targeting.target = Some(enemy_gla_sc);
     }
     logic
         .update_ai(&[sab_id, enemy_gla_sc], 1.0 / 30.0)
         .unwrap();
-    assert_eq!(logic.players[&1].resources.supplies, 1000);
-    assert_eq!(logic.players[&0].resources.supplies, 1000);
+    assert_eq!(logic.roster.players[&1].resources.supplies, 1000);
+    assert_eq!(logic.roster.players[&0].resources.supplies, 1000);
 }
 
 #[test]
@@ -788,15 +788,15 @@ End";
 
     let arm_sabotage = |world: &mut GameLogic, sab: ObjectId, target: ObjectId| {
         world
-            .tactical_powers.pending_special_abilities
+            .special_ops.tactical_powers.pending_special_abilities
             .insert(sab, PendingSpecialAbility::Sabotage { target_id: target });
         if let Some(sab_obj) = world.objects.get_mut(&sab) {
             sab_obj.set_ai_state(
                 crate::game_logic::AIState::SpecialAbility,
-                world.frame,
+                world.timing.frame,
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             );
-            sab_obj.target = Some(target);
+            sab_obj.targeting.target = Some(target);
         }
     };
 
@@ -813,8 +813,8 @@ End";
     );
     arm_sabotage(&mut world, sab1, supply);
     world.update_ai(&[sab1, supply], 1.0 / 30.0).unwrap();
-    assert_eq!(world.players[&0].resources.supplies, 375);
-    assert_eq!(world.players[&1].resources.supplies, 1625);
+    assert_eq!(world.roster.players[&0].resources.supplies, 375);
+    assert_eq!(world.roster.players[&1].resources.supplies, 1625);
 
     // 2) Military factory disables for authored 4000ms (120 frames) instead of 900.
     let sab2 = world
@@ -827,7 +827,7 @@ End";
         world.sabotage_military_factory_duration_frames(world.host_object(sab2).unwrap()),
         Some(120)
     );
-    world.frame = 50;
+    world.timing.frame = 50;
     arm_sabotage(&mut world, sab2, factory);
     world.update_ai(&[sab2, factory], 1.0 / 30.0).unwrap();
     let factory_until = world
@@ -852,7 +852,7 @@ End";
         world.sabotage_internet_center_duration_frames(world.host_object(sab3).unwrap()),
         Some(60)
     );
-    world.frame = 70;
+    world.timing.frame = 70;
     arm_sabotage(&mut world, sab3, internet);
     world.update_ai(&[sab3, internet], 1.0 / 30.0).unwrap();
     let internet_until = world

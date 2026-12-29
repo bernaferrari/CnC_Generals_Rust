@@ -34,7 +34,7 @@ impl CnCGameEngine {
                 })
                 .unwrap_or(false);
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("show_message_box_ok_wnd_{kind}")
         } else {
             "show_message_box_miss".into()
@@ -129,7 +129,7 @@ impl CnCGameEngine {
                 }
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_message_box_ok_wnd_{action}")
         } else {
             "click_message_box_miss".into()
@@ -151,7 +151,7 @@ impl CnCGameEngine {
                     || game_client::gui::callbacks::simulate_diplomacy_toggle_show(effects)
             })?;
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "toggle_diplomacy_ok_wnd".into()
         } else {
             "toggle_diplomacy_miss".into()
@@ -220,7 +220,7 @@ impl CnCGameEngine {
                 }
             })?;
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_diplomacy_ok_wnd_{action}")
         } else {
             "click_diplomacy_miss".into()
@@ -242,7 +242,7 @@ impl CnCGameEngine {
             })?;
         }
         self.enter_shell_menu_from_runtime_host(Some("PopupReplay"))?;
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "open_popup_replay_ok_wnd".into()
         } else {
             "open_popup_replay_ok".into()
@@ -304,13 +304,13 @@ impl CnCGameEngine {
             match result {
                 Ok(handled) => wnd_ok = handled,
                 Err(error) => {
-                    self.runtime_host_last_gameplay_cmd =
+                    self.host.last_gameplay_cmd =
                         format!("click_popup_replay_error_{error}");
                     return;
                 }
             }
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_popup_replay_ok_wnd_{action}")
         } else {
             "click_popup_replay_miss".into()

@@ -55,15 +55,15 @@ fn ai_factor_uses_receiving_owner_difficulty_across_same_id_worlds() {
     );
 
     assert_eq!(
-        easy_owner.host_object(easy_id).unwrap().health.maximum,
+        easy_owner.host_object(easy_id).unwrap().active_body_ledger.health.maximum,
         125.0
     );
     assert_eq!(
-        hard_owner.host_object(hard_id).unwrap().health.maximum,
+        hard_owner.host_object(hard_id).unwrap().active_body_ledger.health.maximum,
         150.0
     );
     assert_eq!(
-        easy_owner.host_object(easy_id).unwrap().health.maximum,
+        easy_owner.host_object(easy_id).unwrap().active_body_ledger.health.maximum,
         125.0
     );
 }

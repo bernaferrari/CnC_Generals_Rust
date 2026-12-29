@@ -6,7 +6,7 @@ use super::contact_geometry::Hull;
 use super::contact_policy::GroundRole;
 
 pub(super) fn steering_role(o: &Object) -> Option<GroundRole> {
-    if o.locomotor.moving_backwards {
+    if o.motion.locomotor.moving_backwards {
         None
     } else {
         GroundRole::active(o)
@@ -64,7 +64,7 @@ impl GameLogic {
     /// Recover locally after a swerve instead of rotating a whole straight
     /// around its far endpoint. The order ribbon uses this same intercept.
     pub(crate) fn route_intercept(&self, o: &Object) -> Option<Vec3> {
-        if !self.motion_rules.enhanced() || steering_role(o)? != GroundRole::Vehicle {
+        if !self.rules.motion_rules.enhanced() || steering_role(o)? != GroundRole::Vehicle {
             return None;
         }
         let m = &o.movement;
@@ -88,7 +88,7 @@ impl GameLogic {
         let target = a.position + segment * ((along + look) / length);
         let axis = glam::Vec2::new(target.x - pos.x, target.z - pos.z).try_normalize()?;
         let grid = &self.pathfinding_system.grid;
-        let crush = o.collision.crusher_level > 0;
+        let crush = o.motion.collision.crusher_level > 0;
         (grid.ground_leg_clear(pos, target, o.ground_surfaces(), crush)
             && grid.steering_contact(pos, target, axis, radii, crush).is_none()).then_some(target)
     }
@@ -96,8 +96,8 @@ impl GameLogic {
     /// Aircraft can require a precise 3D docking point. Ground traffic
     /// already checked the goal during routing, including any fallback.
     pub(in crate::game_logic) fn precise_endpoint_layer(&self, unit: &Object, goal: Vec3) -> Option<u8> {
-        if !unit.locomotor.ultra_accurate || !goal.is_finite()
-            || (self.motion_rules.enhanced() && GroundRole::of(unit).is_some())
+        if !unit.motion.locomotor.ultra_accurate || !goal.is_finite()
+            || (self.rules.motion_rules.enhanced() && GroundRole::of(unit).is_some())
         {
             return None;
         }
@@ -115,7 +115,7 @@ impl GameLogic {
         surfaces: u32,
     ) {
         use generals_sim::pathfinding::PathfindLayerEnum;
-        if !self.motion_rules.enhanced() || !goal.is_finite() || route.is_empty() {
+        if !self.rules.motion_rules.enhanced() || !goal.is_finite() || route.is_empty() {
             return;
         }
         let Some(unit) = self.objects.get(&id) else { return };
@@ -152,7 +152,7 @@ impl GameLogic {
         // full hull sweep, whose bounding box can span a whole map.
         let from = route[route.len() - 2];
         let target = goal.with_y(endpoint.position.y);
-        let crush = unit.collision.crusher_level > 0;
+        let crush = unit.motion.collision.crusher_level > 0;
         if !grid.ground_leg_clear(from, target, surfaces, crush) {
             return;
         }
@@ -176,20 +176,20 @@ impl GameLogic {
     ) {
         use crate::game_logic::pathfinding::LineReceiver;
         use generals_sim::pathfinding::PathfindLayerEnum;
-        if !self.motion_rules.enhanced() || route.len() < 3 { return; }
-        let objects = self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory);
+        if !self.rules.motion_rules.enhanced() || route.len() < 3 { return; }
+        let objects = self.objects.read().with_players(&self.roster.players).with_team_factory(&self.team_factory);
         let Some(mover) = objects.lookup(&id).filter(|o| steering_role(o) == Some(GroundRole::Vehicle)) else { return };
         let grid = &self.pathfinding_system.grid;
         let hull = Hull::of(mover);
         let radii = glam::Vec2::new(hull.half.x, hull.half.z);
-        let crush = mover.collision.crusher_level > 0;
+        let crush = mover.motion.collision.crusher_level > 0;
         let clear = |from: Vec3, to: Vec3| {
             let Some(forward) = glam::Vec2::new(to.x - from.x, to.z - from.z).try_normalize() else {
                 return false;
             };
             grid.line_passable_for_receiver_on_layer(
                 grid.world_to_grid(from), grid.world_to_grid(to), surfaces, crush,
-                mover.blocking.ignored_obstacle_id.map(|i| i.0), Some(LineReceiver { mover, objects }),
+                mover.motion.blocking.ignored_obstacle_id.map(|i| i.0), Some(LineReceiver { mover, objects }),
                 PathfindLayerEnum::Ground,
             ) && grid.steering_contact(from, to, forward, radii, crush).is_none()
         };

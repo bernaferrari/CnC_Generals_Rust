@@ -447,15 +447,15 @@ impl Draft {
 
 impl CnCGameEngine {
     pub(super) fn open_native_options(&mut self) -> Result<(), String> {
-        let Some(host) = self.gpui_menu.as_mut() else {
+        let Some(host) = self.application.gpui_menu.as_mut() else {
             return Ok(());
         };
-        self.render_limit.cancel();
+        self.clock.render_limit.cancel();
         host.pending_modern_camera = host.modern_camera;
         host.draft = host.play.clone();
         let window = host.projected_window;
         let mut input = CameraOptionsInputContext::new(
-            self.ui_manager.options_preferences_mut(),
+            self.control.ui_manager.options_preferences_mut(),
             self.game_logic.camera_input_rules(),
         );
         input.modern_camera = Some(host.modern_camera);
@@ -465,7 +465,7 @@ impl CnCGameEngine {
             OptionsMenu::open_native(&observation, ui.options_preferences_mut(), effects)
         })?;
         let in_match = self.get_state() != GameState::Menu;
-        if let Some(host) = self.gpui_menu.as_mut() {
+        if let Some(host) = self.application.gpui_menu.as_mut() {
             host.native_options = Some(Draft {
                 previous_detail: values.base.detail_index,
                 values,
@@ -482,9 +482,9 @@ impl CnCGameEngine {
     }
 
     pub(super) fn native_options_screen(&self) -> Option<MenuScreen> {
-        let draft = self.gpui_menu.as_ref()?.native_options.as_ref()?;
+        let draft = self.application.gpui_menu.as_ref()?.native_options.as_ref()?;
         Some(
-            self.game_client
+            self.control.game_client
                 .window_manager_owner_ref()
                 .with_manager_ref(|m| draft.screen(m)),
         )
@@ -496,7 +496,7 @@ impl CnCGameEngine {
         action: &MenuAction,
     ) -> Result<bool, String> {
         let Some(host) = self
-            .gpui_menu
+            .application.gpui_menu
             .as_mut()
             .filter(|h| h.in_process_mode && !h.classic_buttons)
         else {
@@ -521,10 +521,10 @@ impl CnCGameEngine {
             MenuAction::Select { name, index } if name.starts_with("GPUI:") => {
                 if draft.advanced.is_none() {
                     let previous = host.pending_modern_camera;
-                    host.select_option(name, *index, &mut self.render_limit.pending);
+                    host.select_option(name, *index, &mut self.clock.render_limit.pending);
                     if previous != host.pending_modern_camera {
                         let right = right_click_orders(
-                            self.ui_manager.options_preferences_mut(),
+                            self.control.ui_manager.options_preferences_mut(),
                             host.pending_modern_camera,
                         );
                         if let Some(draft) = host.native_options.as_mut() {
@@ -556,13 +556,13 @@ impl CnCGameEngine {
                         draft.reset();
                         host.pending_modern_camera = true;
                         host.draft = PlayOptions::default();
-                        self.render_limit.pending = super::super::render_limit::DEFAULT_RATE;
+                        self.clock.render_limit.pending = super::super::render_limit::DEFAULT_RATE;
                     }
                     (false, Some("ButtonBack")) => {
                         host.native_options = None;
                         host.pending_modern_camera = host.modern_camera;
                         host.draft = host.play.clone();
-                        self.render_limit.cancel();
+                        self.clock.render_limit.cancel();
                     }
                     (false, Some("ButtonAccept")) => {
                         if let Some(mods) = &draft.mods { mods.save()?; }
@@ -580,7 +580,7 @@ impl CnCGameEngine {
                             )
                         })?;
                         self.accept_gameplay_options()?;
-                        if let Some(host) = self.gpui_menu.as_mut() {
+                        if let Some(host) = self.application.gpui_menu.as_mut() {
                             host.native_options = None;
                         }
                     }
@@ -594,23 +594,23 @@ impl CnCGameEngine {
     }
 
     pub(super) fn accept_gameplay_options(&mut self) -> Result<(), String> {
-        if let Some(host) = self.gpui_menu.as_mut()
+        if let Some(host) = self.application.gpui_menu.as_mut()
             && let Some(display) = host.projected_window
             && let Some(size) = game_client::gui::callbacks::ProjectedWindowSize::saved(
-                self.ui_manager.options_preferences_mut(),
+                self.control.ui_manager.options_preferences_mut(),
             )
             && size != display.current
         {
             host.requested_window_size = Some(size);
         }
-        if let Some(host) = self.gpui_menu.as_mut() {
+        if let Some(host) = self.application.gpui_menu.as_mut() {
             let restore_limit = host.modern_camera && !host.pending_modern_camera;
             host.modern_camera = host.pending_modern_camera;
             if !host.modern_camera || host.draft.value("ModernPlanning") == 0 {
                 host.freeze = false;
                 host.fork_prompt = false;
             }
-            let prefs = self.ui_manager.options_preferences_mut();
+            let prefs = self.control.ui_manager.options_preferences_mut();
             host.draft.save(prefs);
             if !prefs.write() {
                 return Err("Cannot save gameplay settings".to_string());
@@ -620,7 +620,7 @@ impl CnCGameEngine {
                 self.restore_legacy_camera_height_limit();
             }
         }
-        self.render_limit
+        self.clock.render_limit
             .accept()
             .map_err(|err| format!("Cannot save frame rate limit: {err}"))?;
         Ok(())

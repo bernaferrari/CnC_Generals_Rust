@@ -23,20 +23,20 @@ impl GameLogic {
         _dt: f32,
         mut ui: crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        if !self.scripts_loaded {
+        if !self.scenario.scripts_loaded {
             return;
         }
 
         // The installed ScriptActionHandler has no ScriptContext parameter.
         // Refresh its per-session local-player view at the synchronous action-walk
         // boundary so audio actions observe the same current player as this world.
-        self.scripting.mission_scripts
+        self.scenario.scripting.mission_scripts
             .set_script_local_player_id(self.local_player_id());
 
         self.reconcile_script_trigger_edges();
 
         // Increment script frame counter
-        self.mission_script_counter += 1;
+        self.scenario.mission_script_counter += 1;
 
         // C++ GameLogic.cpp:3600 — one TheScriptEngine->UPDATE() per logic frame.
         // The interpreter remains owned and callback-visible throughout the walk.
@@ -58,27 +58,27 @@ impl GameLogic {
             log::error!("script presentation effects: {error}");
         }
         if failed {
-            self.scripting.mission_script_failures = self.scripting.mission_script_failures.saturating_add(1);
+            self.scenario.scripting.mission_script_failures = self.scenario.scripting.mission_script_failures.saturating_add(1);
         }
 
         let now = self.get_total_play_time();
-        self.scripting.script_broadcasts.retain(|msg| now <= msg.expires_at);
+        self.scenario.scripting.script_broadcasts.retain(|msg| now <= msg.expires_at);
 
         if self
-            .cinematics.cinematic_text
+            .mission.cinematics.cinematic_text
             .as_ref()
             .is_some_and(|(_, expires_at)| self.get_total_play_time() > *expires_at)
         {
-            self.cinematics.cinematic_text = None;
-            self.cinematics.cinematic_font = None;
+            self.mission.cinematics.cinematic_text = None;
+            self.mission.cinematics.cinematic_font = None;
         }
 
         if self
-            .cinematics.military_caption
+            .mission.cinematics.military_caption
             .as_ref()
             .is_some_and(|(_, expires_at)| self.get_total_play_time() > *expires_at)
         {
-            self.cinematics.military_caption = None;
+            self.mission.cinematics.military_caption = None;
         }
     }
 

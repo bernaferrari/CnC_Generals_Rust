@@ -13,19 +13,19 @@ fn authored_supply_spawn_requires_exit_and_is_isolated_between_same_id_worlds() 
     let (mut peer, peer_center) = world(true);
     assert_eq!(missing_center, peer_center);
     advance_supply_spawns(&mut missing);
-    assert!(!missing.host_objects().registered_values().any(|unit| unit.producer_id == Some(missing_center)));
-    assert!(!peer.host_objects().registered_values().any(|unit| unit.producer_id == Some(peer_center)));
+    assert!(!missing.host_objects().registered_values().any(|unit| unit.work.producer_id == Some(missing_center)));
+    assert!(!peer.host_objects().registered_values().any(|unit| unit.work.producer_id == Some(peer_center)));
     advance_supply_spawns(&mut peer);
-    assert_eq!(peer.host_objects().registered_values().filter(|unit| unit.producer_id == Some(peer_center)).count(), 1);
+    assert_eq!(peer.host_objects().registered_values().filter(|unit| unit.work.producer_id == Some(peer_center)).count(), 1);
     assert_eq!(peer.get_player(0).unwrap().statistics.units_built(), 1);
     assert_eq!(missing.get_player(0).unwrap().statistics.units_built(), 0);
     let collector = peer.host_objects().registered_values()
-        .find(|unit| unit.producer_id == Some(peer_center)).unwrap();
-    assert!(collector.supply.force_pending, "exit forces wanting even before a warehouse is available");
-    assert_eq!(collector.supply.truck_state, crate::game_logic::SupplyTruckState::Wanting);
+        .find(|unit| unit.work.producer_id == Some(peer_center)).unwrap();
+    assert!(collector.work.supply.force_pending, "exit forces wanting even before a warehouse is available");
+    assert_eq!(collector.work.supply.truck_state, crate::game_logic::SupplyTruckState::Wanting);
     advance_supply_spawns(&mut missing);
-    assert!(!missing.host_objects().registered_values().any(|unit| unit.producer_id == Some(missing_center)));
-    assert_eq!(peer.host_objects().registered_values().filter(|unit| unit.producer_id == Some(peer_center)).count(), 1);
+    assert!(!missing.host_objects().registered_values().any(|unit| unit.work.producer_id == Some(missing_center)));
+    assert_eq!(peer.host_objects().registered_values().filter(|unit| unit.work.producer_id == Some(peer_center)).count(), 1);
 }
 
 #[test]
@@ -40,7 +40,7 @@ fn authored_supply_spawn_save_continuation_does_not_create_a_second_collector() 
     let center = logic.create_object_for_player("SavedSupply", 0, Vec3::ZERO).unwrap();
     advance_supply_spawns(&mut logic);
     let child = logic.host_objects().registered_values()
-        .find(|object| object.producer_id == Some(center)).unwrap().id;
+        .find(|object| object.work.producer_id == Some(center)).unwrap().id;
     let directory = tempfile::TempDir::new().unwrap();
     let mut saves = crate::save_load::SaveFileManager::with_save_directory(directory.path());
     saves.init().unwrap();
@@ -63,7 +63,7 @@ fn authored_supply_spawn_save_continuation_does_not_create_a_second_collector() 
     saves.load_game("supply_spawn", &mut loaded).unwrap();
     advance_supply_spawns(&mut loaded);
     let children: Vec<_> = loaded.host_objects().registered_values()
-        .filter(|object| object.producer_id == Some(center)).map(|object| object.id).collect();
+        .filter(|object| object.work.producer_id == Some(center)).map(|object| object.id).collect();
     assert_eq!(children, vec![child]);
 }
 
@@ -94,12 +94,12 @@ fn supply_center_one_shot_collector_enters_authored_wanting_route_without_passiv
     let collector_id = logic
         .host_objects()
         .registered_values()
-        .find(|object| object.producer_id == Some(center_id))
+        .find(|object| object.work.producer_id == Some(center_id))
         .map(|object| object.id)
         .expect("one-shot collector");
     let collector = logic.host_object(collector_id).expect("collector");
-    assert_eq!(collector.target, Some(source));
-    assert_eq!(collector.supply.preferred_dock_id, Some(center_id));
+    assert_eq!(collector.targeting.target, Some(source));
+    assert_eq!(collector.work.supply.preferred_dock_id, Some(center_id));
     assert_eq!(collector.ai_state(), AIState::Gathering);
 
     // A frame with a still-empty collector is not an economy event.  The
@@ -143,7 +143,7 @@ fn supply_center_one_shot_collector_uses_exit_interface() {
     let first_id = logic
         .host_objects()
         .registered_values()
-        .find(|object| object.producer_id == Some(center_id))
+        .find(|object| object.work.producer_id == Some(center_id))
         .map(|object| object.id)
         .expect("one-shot collector");
 
@@ -168,7 +168,7 @@ fn supply_center_one_shot_collector_uses_exit_interface() {
         .expect("center meta")
         .thing()
         .template
-        .production_exit_metadata
+        .construction.production_exit_metadata
         .expect("supply exit");
     let offset_point = exit.natural_rally_point_with_path_offset(
         generals_sim::pathfinding::PATHFIND_CELL_SIZE_F,
@@ -215,13 +215,13 @@ fn supply_center_one_shot_collector_uses_exit_interface() {
     let custom_rally = Vec3::new(200.0, 0.0, 80.0);
     if let Some(center) = logic.host_object_mut(second_center) {
         center.status.stealthed = true;
-        if let Some(building) = center.building_data.as_mut() {
+        if let Some(building) = center.work.building_data.as_mut() {
             building.rally_point = Some(custom_rally);
         }
     }
     advance_supply_spawns(&mut logic);
     let second_id = logic.host_objects().registered_values()
-        .find(|object| object.producer_id == Some(second_center))
+        .find(|object| object.work.producer_id == Some(second_center))
         .map(|object| object.id).expect("stealthed one-shot");
     let second = logic.host_object(second_id).expect("second collector");
     assert!(
@@ -229,9 +229,9 @@ fn supply_center_one_shot_collector_uses_exit_interface() {
         "stealthed GLA stash must GrantTemporaryStealth on the starter worker"
     );
     assert!(
-        second.stealth_update.frames_granted > 0 && second.stealth_update.frames_granted <= 600,
+        second.sensors.stealth_update.frames_granted > 0 && second.sensors.stealth_update.frames_granted <= 600,
         "retail GrantTemporaryStealth 20000ms starts at 600 frames, got {}",
-        second.stealth_update.frames_granted
+        second.sensors.stealth_update.frames_granted
     );
     assert!(
         second
@@ -257,20 +257,20 @@ fn supply_dock_command_paths_to_the_chosen_warehouse() {
         .add_kind_of(KindOf::Harvester)
         .add_kind_of(KindOf::Vehicle)
         .set_health(100.0);
-    truck.supply_truck_metadata = Some(SupplyTruckMetadata {
+    truck.docking.supply_truck_metadata = Some(SupplyTruckMetadata {
         max_boxes: 4,
         warehouse_scan_distance: 700.0,
         warehouse_delay_frames: 0,
         center_delay_frames: 0,
         upgraded_supply_boost: 0,
     });
-    logic.templates.insert(truck.name.clone(), truck);
+    logic.definitions.templates.insert(truck.name.clone(), truck);
     let mut warehouse = ThingTemplate::new("FiniteWarehouse");
     warehouse
         .add_kind_of(KindOf::SupplySource)
         .set_health(100.0);
-    warehouse.dock_kind = DockKind::SupplyWarehouse;
-    logic.templates.insert(warehouse.name.clone(), warehouse);
+    warehouse.docking.dock_kind = DockKind::SupplyWarehouse;
+    logic.definitions.templates.insert(warehouse.name.clone(), warehouse);
     let source = logic
         .create_object("FiniteWarehouse", Team::Neutral, Vec3::new(80.0, 0.0, 0.0))
         .expect("warehouse");
@@ -279,12 +279,12 @@ fn supply_dock_command_paths_to_the_chosen_warehouse() {
         .expect("truck");
     assert!(logic.unit_command_dock_at_supply_warehouse(id, source));
     let truck = logic.host_object(id).expect("truck");
-    assert_eq!(truck.supply.truck_state, SupplyTruckState::Wanting);
-    assert!(truck.supply.force_pending);
-    assert_eq!(truck.supply.preferred_dock_id, Some(source));
+    assert_eq!(truck.work.supply.truck_state, SupplyTruckState::Wanting);
+    assert!(truck.work.supply.force_pending);
+    assert_eq!(truck.work.supply.preferred_dock_id, Some(source));
     assert_eq!(truck.ai_state(), AIState::Gathering);
     assert!(
-        truck.navigation.waiting_for_path || !truck.movement.path.is_empty(),
+        truck.motion.navigation.waiting_for_path || !truck.movement.path.is_empty(),
         "gather must request a path, path={:?}",
         truck.movement.path
     );
@@ -301,22 +301,22 @@ fn supply_truck_gather_credits_retail_value_per_box() {
 
     let mut truck = ThingTemplate::new("AmericaVehicleChinook");
     truck.add_kind_of(KindOf::Harvester).set_health(100.0);
-    truck.supply_truck_metadata = Some(SupplyTruckMetadata {
+    truck.docking.supply_truck_metadata = Some(SupplyTruckMetadata {
         max_boxes: 4,
         warehouse_scan_distance: 700.0,
         warehouse_delay_frames: 0,
         center_delay_frames: 0,
         upgraded_supply_boost: 0,
     });
-    logic.templates.insert(truck.name.clone(), truck);
+    logic.definitions.templates.insert(truck.name.clone(), truck);
 
     let mut warehouse = ThingTemplate::new("FiniteWarehouse");
     warehouse
         .add_kind_of(KindOf::SupplySource)
         .set_health(100.0);
-    warehouse.dock_kind = DockKind::SupplyWarehouse;
-    warehouse.dock_starting_boxes = Some(10);
-    logic.templates.insert(warehouse.name.clone(), warehouse);
+    warehouse.docking.dock_kind = DockKind::SupplyWarehouse;
+    warehouse.docking.dock_starting_boxes = Some(10);
+    logic.definitions.templates.insert(warehouse.name.clone(), warehouse);
 
     let source = logic
         .create_object("FiniteWarehouse", Team::Neutral, Vec3::new(2.0, 0.0, 0.0))
@@ -344,8 +344,8 @@ fn supply_truck_gather_credits_retail_value_per_box() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        collector.supply.truck_state = SupplyTruckState::DockingWarehouse;
-        collector.supply.next_dock_action_frame = 0;
+        collector.work.supply.truck_state = SupplyTruckState::DockingWarehouse;
+        collector.work.supply.next_dock_action_frame = 0;
         collector.set_carried_supply_boxes(0);
     }
 
@@ -360,20 +360,20 @@ fn supply_truck_gather_credits_retail_value_per_box() {
         "one warehouse action transfers one physical box"
     );
     let warehouse = logic.host_object(source).expect("warehouse after");
-    assert_eq!(warehouse.supply.drawable_max_boxes, 10);
+    assert_eq!(warehouse.work.supply.drawable_max_boxes, 10);
     assert_eq!(
-        warehouse.supply.drawable_boxes, 9,
+        warehouse.work.supply.drawable_boxes, 9,
         "C++ updateDrawableSupplyStatus must drop one crate visual"
     );
     let collector = logic.host_object(collector_id).expect("collector crates");
-    assert_eq!(collector.supply.drawable_max_boxes, 4);
+    assert_eq!(collector.work.supply.drawable_max_boxes, 4);
     assert_eq!(
-        collector.supply.drawable_boxes, 1,
+        collector.work.supply.drawable_boxes, 1,
         "C++ gainOneBox must update collector crate count"
     );
     assert!(
         crate::game_logic::host_supply_gather::collector_carrying_from_boxes(
-            collector.supply.drawable_boxes
+            collector.work.supply.drawable_boxes
         ),
         "loaded collector must be CARRYING"
     );
@@ -388,20 +388,20 @@ fn adjacent_supply_dock_takes_a_box() {
         .add_kind_of(KindOf::Harvester)
         .add_kind_of(KindOf::Vehicle)
         .set_health(100.0);
-    truck.supply_truck_metadata = Some(SupplyTruckMetadata {
+    truck.docking.supply_truck_metadata = Some(SupplyTruckMetadata {
         max_boxes: 4,
         warehouse_scan_distance: 700.0,
         warehouse_delay_frames: 0,
         center_delay_frames: 0,
         upgraded_supply_boost: 0,
     });
-    logic.templates.insert(truck.name.clone(), truck);
+    logic.definitions.templates.insert(truck.name.clone(), truck);
     let mut warehouse = ThingTemplate::new("FiniteWarehouse");
     warehouse
         .add_kind_of(KindOf::SupplySource)
         .set_health(100.0);
-    warehouse.dock_kind = DockKind::SupplyWarehouse;
-    logic.templates.insert(warehouse.name.clone(), warehouse);
+    warehouse.docking.dock_kind = DockKind::SupplyWarehouse;
+    logic.definitions.templates.insert(warehouse.name.clone(), warehouse);
     let at = Vec3::new(40.0, 0.0, 40.0);
     let source = logic
         .create_object("FiniteWarehouse", Team::Neutral, at)
@@ -421,7 +421,7 @@ fn adjacent_supply_dock_takes_a_box() {
         carried > 0,
         "a truck on the warehouse must take a box, carried={carried} ai={:?} state={:?}",
         truck.ai_state(),
-        truck.supply.truck_state
+        truck.work.supply.truck_state
     );
 }
 
@@ -435,27 +435,27 @@ fn full_truck_returns_to_its_supply_center() {
         .add_kind_of(KindOf::Harvester)
         .add_kind_of(KindOf::Vehicle)
         .set_health(100.0);
-    truck.supply_truck_metadata = Some(SupplyTruckMetadata {
+    truck.docking.supply_truck_metadata = Some(SupplyTruckMetadata {
         max_boxes: 1,
         warehouse_scan_distance: 700.0,
         warehouse_delay_frames: 0,
         center_delay_frames: 0,
         upgraded_supply_boost: 0,
     });
-    logic.templates.insert(truck.name.clone(), truck);
+    logic.definitions.templates.insert(truck.name.clone(), truck);
     let mut warehouse = ThingTemplate::new("FiniteWarehouse");
     warehouse
         .add_kind_of(KindOf::SupplySource)
         .set_health(100.0);
-    warehouse.dock_kind = DockKind::SupplyWarehouse;
-    logic.templates.insert(warehouse.name.clone(), warehouse);
+    warehouse.docking.dock_kind = DockKind::SupplyWarehouse;
+    logic.definitions.templates.insert(warehouse.name.clone(), warehouse);
     let mut center = ThingTemplate::new("AmericaSupplyCenter");
     center
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::SupplyCenter)
         .set_health(1000.0);
-    center.dock_kind = DockKind::SupplyCenter;
-    logic.templates.insert(center.name.clone(), center);
+    center.docking.dock_kind = DockKind::SupplyCenter;
+    logic.definitions.templates.insert(center.name.clone(), center);
     let pad = Vec3::new(20.0, 0.0, 20.0);
     let source = logic
         .create_object("FiniteWarehouse", Team::Neutral, pad)
@@ -467,7 +467,7 @@ fn full_truck_returns_to_its_supply_center() {
         .create_object_for_player("AmericaSupplyCenter", 0, Vec3::new(80.0, 0.0, 20.0))
         .expect("center");
     if let Some(center) = logic.host_object_mut(center_id) {
-        center.construction.percent = 1.0;
+        center.work.construction.percent = 1.0;
         center.set_status_under_construction(false);
     }
     let id = logic
@@ -484,18 +484,18 @@ fn full_truck_returns_to_its_supply_center() {
         truck.ai_state(),
         AIState::ReturningResources,
         "a full truck must head for its supply center, state={:?}",
-        truck.supply.truck_state
+        truck.work.supply.truck_state
     );
 
     if let Some(truck) = logic.host_object_mut(id) {
         truck.movement.clear_path();
-        truck.navigation.waiting_for_path = false;
+        truck.motion.navigation.waiting_for_path = false;
     }
     let _ = logic.update_support_states(&[id, source, center_id], 1.0 / 30.0);
     {
         let truck = logic.host_object(id).expect("repath");
         assert!(
-            truck.navigation.waiting_for_path || !truck.movement.path.is_empty(),
+            truck.motion.navigation.waiting_for_path || !truck.movement.path.is_empty(),
             "a lost return route must be requested again"
         );
     }
@@ -529,9 +529,9 @@ fn warehouse_set_value_updates_live_host_stock() {
     warehouse
         .add_kind_of(KindOf::SupplySource)
         .set_health(1000.0);
-    warehouse.dock_kind = DockKind::SupplyWarehouse;
-    warehouse.dock_starting_boxes = Some(400);
-    logic.templates.insert(warehouse.name.clone(), warehouse);
+    warehouse.docking.dock_kind = DockKind::SupplyWarehouse;
+    warehouse.docking.dock_starting_boxes = Some(400);
+    logic.definitions.templates.insert(warehouse.name.clone(), warehouse);
     let id = logic
         .create_object("SupplyWarehouse", Team::Neutral, Vec3::ZERO)
         .expect("warehouse");
@@ -541,16 +541,16 @@ fn warehouse_set_value_updates_live_host_stock() {
         .set_warehouse_boxes(400);
     {
         let obj = logic.host_object_mut(id).expect("name");
-        obj.name = "MapWarehouse".into();
+        obj.identity.name = "MapWarehouse".into();
     }
     logic.initialize_receiving_named_cache_for_fixture();
     logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .queue_warehouse_set_value("MapWarehouse", 1000);
     logic.update_supply_warehouse_crippling().unwrap();
     let obj = logic.host_object(id).expect("after set");
     assert_eq!(obj.warehouse_boxes(), 10);
-    assert_eq!(obj.supply.drawable_boxes, 10);
+    assert_eq!(obj.work.supply.drawable_boxes, 10);
 }
 
 #[test]
@@ -564,12 +564,12 @@ fn warehouses_keep_script_values_and_heal_clocks_per_world() {
         warehouse
             .add_kind_of(KindOf::SupplySource)
             .set_health(1000.0);
-        warehouse.dock_kind = DockKind::SupplyWarehouse;
-        logic.templates.insert(warehouse.name.clone(), warehouse);
+        warehouse.docking.dock_kind = DockKind::SupplyWarehouse;
+        logic.definitions.templates.insert(warehouse.name.clone(), warehouse);
         let id = logic
             .create_object("SupplyWarehouse", Team::Neutral, Vec3::ZERO)
             .expect("warehouse");
-        logic.host_object_mut(id).unwrap().name = "MapWarehouse".into();
+        logic.host_object_mut(id).unwrap().identity.name = "MapWarehouse".into();
         logic.initialize_receiving_named_cache_for_fixture();
         (logic, id)
     }
@@ -661,23 +661,23 @@ fn crippled_warehouse_releases_an_approaching_collector_and_kills_one_inside() {
             .unwrap();
         {
             let unit = world.host_object_mut(collector).unwrap();
-            unit.target = Some(warehouse);
+            unit.targeting.target = Some(warehouse);
             unit.set_ai_state(AIState::Gathering, 0, &mut ObjectAudio::record(&mut Vec::new()));
         }
         if inside {
             let _ = world.update_support_states(&[collector], 1.0 / 30.0);
             assert_eq!(
-                world.host_object(collector).unwrap().supply.truck_state,
+                world.host_object(collector).unwrap().work.supply.truck_state,
                 SupplyTruckState::DockingWarehouse,
             );
         } else {
             assert!(world.try_claim_dock_for_test(warehouse, collector).unwrap());
             assert_ne!(
-                world.host_object(collector).unwrap().supply.truck_state,
+                world.host_object(collector).unwrap().work.supply.truck_state,
                 SupplyTruckState::DockingWarehouse,
             );
         }
-        assert_eq!(world.host_object(warehouse).unwrap().docking.active_docker, Some(collector));
+        assert_eq!(world.host_object(warehouse).unwrap().work.docking.active_docker, Some(collector));
         (world, warehouse, collector)
     }
 
@@ -690,16 +690,16 @@ fn crippled_warehouse_releases_an_approaching_collector_and_kills_one_inside() {
             &DamageHitContext::default(),
         ).unwrap();
         assert_eq!(
-            world.host_object(warehouse).unwrap().body_damage_state,
+            world.host_object(warehouse).unwrap().active_body_ledger.body_damage_state,
             generals_sim::object::BodyDamageType::ReallyDamaged,
         );
         let _ = world.update_support_states(&[collector], 1.0 / 30.0);
-        assert_eq!(world.host_object(warehouse).unwrap().docking.active_docker, None);
+        assert_eq!(world.host_object(warehouse).unwrap().work.docking.active_docker, None);
     }
     assert!(inside.host_object(collector).is_none_or(|unit| !unit.is_alive()));
     let survivor = approaching.host_object(collector).unwrap();
     assert!(survivor.is_alive());
-    assert!(survivor.supply.force_pending);
+    assert!(survivor.work.supply.force_pending);
 }
 
 #[test]
@@ -711,8 +711,8 @@ fn warehouse_crippling_self_heals_after_suppression() {
     warehouse
         .add_kind_of(KindOf::SupplySource)
         .set_health(1000.0);
-    warehouse.dock_kind = DockKind::SupplyWarehouse;
-    logic.templates.insert(warehouse.name.clone(), warehouse);
+    warehouse.docking.dock_kind = DockKind::SupplyWarehouse;
+    logic.definitions.templates.insert(warehouse.name.clone(), warehouse);
     let id = logic
         .create_object("SupplyWarehouse", Team::Neutral, Vec3::ZERO)
         .expect("warehouse");
@@ -720,19 +720,19 @@ fn warehouse_crippling_self_heals_after_suppression() {
     logic.update_supply_warehouse_crippling().unwrap();
     {
         let obj = logic.host_object_mut(id).expect("wh");
-        obj.health.current = 200.0;
+        obj.active_body_ledger.health.current = 200.0;
         obj.refresh_model_condition_bits();
     }
     logic.set_current_frame(2);
     logic.update_supply_warehouse_crippling().unwrap();
-    let after_hit = logic.host_object(id).expect("hit").health.current;
+    let after_hit = logic.host_object(id).expect("hit").active_body_ledger.health.current;
     assert!(
         (after_hit - 200.0).abs() < 0.01,
         "suppressed immediately after damage"
     );
     logic.set_current_frame(92);
     logic.update_supply_warehouse_crippling().unwrap();
-    let after_heal = logic.host_object(id).expect("heal").health.current;
+    let after_heal = logic.host_object(id).expect("heal").active_body_ledger.health.current;
     assert!(
         after_heal > 200.0,
         "C++ SelfHealAmount=5 after 90f suppression, after={after_heal}"
@@ -750,23 +750,23 @@ fn warehouse_action_does_not_debit_when_collector_already_at_max_boxes() {
 
     let mut truck = ThingTemplate::new("AmericaVehicleChinook");
     truck.add_kind_of(KindOf::Harvester).set_health(100.0);
-    truck.supply_truck_metadata = Some(SupplyTruckMetadata {
+    truck.docking.supply_truck_metadata = Some(SupplyTruckMetadata {
         max_boxes: 4,
         warehouse_scan_distance: 700.0,
         warehouse_delay_frames: 0,
         center_delay_frames: 0,
         upgraded_supply_boost: 0,
     });
-    logic.templates.insert(truck.name.clone(), truck);
+    logic.definitions.templates.insert(truck.name.clone(), truck);
 
     let mut warehouse = ThingTemplate::new("LastBoxWarehouse");
     warehouse
         .add_kind_of(KindOf::SupplySource)
         .set_health(100.0);
-    warehouse.dock_kind = DockKind::SupplyWarehouse;
-    warehouse.dock_starting_boxes = Some(1);
-    warehouse.dock_delete_when_empty = true;
-    logic.templates.insert(warehouse.name.clone(), warehouse);
+    warehouse.docking.dock_kind = DockKind::SupplyWarehouse;
+    warehouse.docking.dock_starting_boxes = Some(1);
+    warehouse.docking.dock_delete_when_empty = true;
+    logic.definitions.templates.insert(warehouse.name.clone(), warehouse);
 
     let source = logic
         .create_object("LastBoxWarehouse", Team::Neutral, Vec3::new(2.0, 0.0, 0.0))
@@ -794,8 +794,8 @@ fn warehouse_action_does_not_debit_when_collector_already_at_max_boxes() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        collector.supply.truck_state = SupplyTruckState::DockingWarehouse;
-        collector.supply.next_dock_action_frame = 0;
+        collector.work.supply.truck_state = SupplyTruckState::DockingWarehouse;
+        collector.work.supply.next_dock_action_frame = 0;
         collector.set_carried_supply_boxes(4);
     }
 
@@ -821,7 +821,7 @@ fn warehouse_action_does_not_debit_when_collector_already_at_max_boxes() {
         "warehouse must keep the box when gainOneBox fails"
     );
     assert_eq!(
-        warehouse.supply.drawable_boxes, 1,
+        warehouse.work.supply.drawable_boxes, 1,
         "C++ updateDrawableSupplyStatus must not drop a crate that was taken back"
     );
 }

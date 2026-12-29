@@ -10,10 +10,10 @@ impl Object {
             // existing building-owned value until that behavior is migrated.
             crate::game_logic::RallyPointExitOwner::Production
             | crate::game_logic::RallyPointExitOwner::Parking => self
-                .building_data
+                .work.building_data
                 .as_ref()
                 .and_then(|building| building.rally_point),
-            crate::game_logic::RallyPointExitOwner::OpenContain => self.passengers.open_contain_rally_point,
+            crate::game_logic::RallyPointExitOwner::OpenContain => self.transit.passengers.open_contain_rally_point,
             crate::game_logic::RallyPointExitOwner::OtherBehavior
             | crate::game_logic::RallyPointExitOwner::None => None,
         }
@@ -25,12 +25,12 @@ impl Object {
         match self.thing().template.rally_point_exit_owner() {
             crate::game_logic::RallyPointExitOwner::Production
             | crate::game_logic::RallyPointExitOwner::Parking => {
-                if let Some(building) = self.building_data.as_mut() {
+                if let Some(building) = self.work.building_data.as_mut() {
                     building.rally_point = Some(point);
                 }
             }
             crate::game_logic::RallyPointExitOwner::OpenContain => {
-                self.passengers.open_contain_rally_point = Some(point);
+                self.transit.passengers.open_contain_rally_point = Some(point);
             }
             crate::game_logic::RallyPointExitOwner::OtherBehavior
             | crate::game_logic::RallyPointExitOwner::None => {}

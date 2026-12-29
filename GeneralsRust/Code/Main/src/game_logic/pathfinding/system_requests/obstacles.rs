@@ -139,7 +139,7 @@ impl PathfindingSystem {
         let major = if geom.authored && geom.major_radius > 0.0 {
             geom.major_radius
         } else {
-            obj.selection_radius.max(1.0)
+            obj.display.selection_radius.max(1.0)
         };
         let minor = if geom.authored {
             if matches!(geom.geom_type, crate::game_logic::HostGeometryType::Sphere) {
@@ -174,7 +174,7 @@ impl PathfindingSystem {
     }
 
     fn participates_in_wall_footprint_removal(object: &Object) -> bool {
-        let fence = object.thing().template.fence_width > 0.0
+        let fence = object.thing().template.geometry.fence_width > 0.0
             && !object.is_kind_of(KindOf::DefensiveWall);
         object.is_kind_of(KindOf::WalkOnTopOfWall)
             && !fence

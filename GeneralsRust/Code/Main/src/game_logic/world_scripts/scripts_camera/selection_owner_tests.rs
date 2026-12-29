@@ -34,7 +34,7 @@ fn selected_script(name: &str) -> Script {
     script
 }
 fn evaluate(world: &mut GameLogic, engine: &ScriptEngine, script: &mut Script) -> bool {
-    let frame = world.frame;
+    let frame = world.timing.frame;
     let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
     engine.evaluate_conditions_with_driver(
         script,
@@ -59,35 +59,35 @@ fn native_selection_stamp_changes_only_at_actual_local_mutations() {
     let (mut owner, id, _) = world();
     let (mut peer, peer_id, _) = world();
     assert_eq!(id, peer_id);
-    owner.frame = 7;
+    owner.timing.frame = 7;
     owner.select_objects_no_sound(1, vec![id]);
-    assert_eq!(owner.selection_changed_frame, 7);
+    assert_eq!(owner.selection.selection_changed_frame, 7);
     assert!(status(&mut owner, "NamedUnit").selected);
     assert!(
         !status(&mut owner, "namedunit").selected,
         "CPP uses literal case-sensitive names"
     );
     assert!(!status(&mut owner, "ThisObject").selected);
-    owner.frame = 8;
+    owner.timing.frame = 8;
     owner.select_objects_no_sound(1, vec![id]);
     assert_eq!(
-        owner.selection_changed_frame, 7,
+        owner.selection.selection_changed_frame, 7,
         "no-op selection does not stamp"
     );
-    peer.frame = 9;
+    peer.timing.frame = 9;
     peer.select_objects_no_sound(1, vec![peer_id]);
     peer.deselect_drawable(peer_id);
-    owner.frame = 80;
+    owner.timing.frame = 80;
     assert_eq!(
         status(&mut owner, "NamedUnit").changed_frame,
         7,
         "query never samples observation frame"
     );
     owner.deselect_drawable(id);
-    assert_eq!(owner.selection_changed_frame, 80);
-    owner.frame = 81;
+    assert_eq!(owner.selection.selection_changed_frame, 80);
+    owner.timing.frame = 81;
     owner.deselect_drawable(id);
-    assert_eq!(owner.selection_changed_frame, 80);
+    assert_eq!(owner.selection.selection_changed_frame, 80);
 }
 
 #[test]
@@ -107,7 +107,7 @@ fn actual_selection_condition_preserves_same_frame_cache_and_multiplayer_cache()
     let (mut owner, id, _) = world();
     let engine = ScriptEngine::new_in_published_world().unwrap();
     let mut script = selected_script("NamedUnit");
-    owner.frame = 7;
+    owner.timing.frame = 7;
     owner.select_objects_no_sound(1, vec![id]);
     assert!(evaluate(&mut owner, &engine, &mut script));
     owner.deselect_drawable(id);
@@ -115,16 +115,16 @@ fn actual_selection_condition_preserves_same_frame_cache_and_multiplayer_cache()
         evaluate(&mut owner, &engine, &mut script),
         "same mutation frame intentionally retains CPP cache"
     );
-    owner.frame = 8;
+    owner.timing.frame = 8;
     owner.select_objects_no_sound(1, vec![id]);
-    owner.frame = 9;
+    owner.timing.frame = 9;
     owner.deselect_drawable(id);
     assert!(!evaluate(&mut owner, &engine, &mut script));
-    owner.match_rules.game_mode = GameMode::Multiplayer;
-    owner.frame = 10;
+    owner.rules.match_rules.game_mode = GameMode::Multiplayer;
+    owner.timing.frame = 10;
     owner.select_objects_no_sound(1, vec![id]);
     assert!(!evaluate(&mut owner, &engine, &mut script));
-    owner.match_rules.game_mode = GameMode::SinglePlayer;
+    owner.rules.match_rules.game_mode = GameMode::SinglePlayer;
     assert!(
         evaluate(&mut owner, &engine, &mut script),
         "multiplayer must leave cached frame unchanged"
@@ -134,29 +134,29 @@ fn actual_selection_condition_preserves_same_frame_cache_and_multiplayer_cache()
 #[test]
 fn actual_area_click_unit_delete_and_remote_mask_use_local_selection_owner() {
     let (mut owner, id, target) = world();
-    owner.frame = 3;
+    owner.timing.frame = 3;
     assert_eq!(
         owner.select_objects_in_area(1, Vec3::ZERO, Vec3::splat(60.0), false),
         vec![id]
     );
     assert!(status(&mut owner, "NamedUnit").selected);
-    owner.frame = 4;
+    owner.timing.frame = 4;
     assert_eq!(
         owner.select_object_at_position(1, Vec3::splat(900.0), 1.0, false),
         None
     );
     assert!(!status(&mut owner, "NamedUnit").selected);
-    owner.frame = 5;
+    owner.timing.frame = 5;
     assert!(owner.unit_select_if_player(id, 1));
-    assert_eq!(owner.selection_changed_frame, 5);
-    owner.frame = 6;
+    assert_eq!(owner.selection.selection_changed_frame, 5);
+    owner.timing.frame = 6;
     owner.select_objects_no_sound(2, vec![target]);
     assert_eq!(
-        owner.selection_changed_frame, 5,
+        owner.selection.selection_changed_frame, 5,
         "remote replicated player selection does not change native UI selection"
     );
     assert!(!status(&mut owner, "NamedTarget").selected);
-    owner.frame = 7;
+    owner.timing.frame = 7;
     owner.destroy_object(id).unwrap();
     assert!(
         status(&mut owner, "NamedUnit").selected,
@@ -165,7 +165,7 @@ fn actual_area_click_unit_delete_and_remote_mask_use_local_selection_owner() {
     owner.process_destroy_list();
     assert!(!status(&mut owner, "NamedUnit").selected);
     assert_eq!(
-        owner.selection_changed_frame, 7,
+        owner.selection.selection_changed_frame, 7,
         "physical drawable removal stamps the actual removal phase"
     );
 }
@@ -174,16 +174,16 @@ fn actual_area_click_unit_delete_and_remote_mask_use_local_selection_owner() {
 fn actual_owned_mask_operation_deselects_only_its_session_before_queries() {
     let (mut owner, id, _) = world();
     let (mut peer, peer_id, _) = world();
-    owner.frame = 4;
-    peer.frame = 4;
+    owner.timing.frame = 4;
+    peer.timing.frame = 4;
     owner.select_objects_no_sound(1, vec![id]);
     peer.select_objects_no_sound(1, vec![peer_id]);
-    owner.frame = 5;
+    owner.timing.frame = 5;
     owner.with_host_object_mut(id, |object| object.set_status_masked(true));
-    assert_eq!(owner.selection_changed_frame, 5);
+    assert_eq!(owner.selection.selection_changed_frame, 5);
     assert!(!status(&mut owner, "NamedUnit").selected);
     assert!(owner.get_player(1).unwrap().selected_objects.is_empty());
     peer.drain_masked_object_selection();
     assert!(status(&mut peer, "NamedUnit").selected);
-    assert_eq!(peer.selection_changed_frame, 4);
+    assert_eq!(peer.selection.selection_changed_frame, 4);
 }

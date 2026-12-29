@@ -26,7 +26,7 @@ fn movement_goal_round_trip_retains_missing_target_and_future_goal() {
         .create_object("Ranger", Team::USA, Vec3::new(80.0, 0.0, 20.0))
         .unwrap();
     let goal = source.host_object(target).unwrap().get_position();
-    let frame = source.frame;
+    let frame = source.timing.frame;
     {
         let object = source.host_object_mut(id).unwrap();
         object.set_ai_state(
@@ -35,7 +35,7 @@ fn movement_goal_round_trip_retains_missing_target_and_future_goal() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         object.set_movement_goal_object(Some(target));
-        object.navigation.requested_destination = Some(goal);
+        object.motion.navigation.requested_destination = Some(goal);
     }
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -54,7 +54,7 @@ fn movement_goal_round_trip_retains_missing_target_and_future_goal() {
     restored.set_fixture_object_position(target, future);
     restored.refresh_movement_goal_objects(None);
     assert_eq!(
-        restored.host_object(id).unwrap().navigation.requested_destination,
+        restored.host_object(id).unwrap().motion.navigation.requested_destination,
         Some(future)
     );
     restored.objects.remove(&target);
@@ -66,7 +66,7 @@ fn movement_goal_round_trip_retains_missing_target_and_future_goal() {
         Some(target)
     );
     assert_eq!(
-        restored.host_object(id).unwrap().navigation.requested_destination,
+        restored.host_object(id).unwrap().motion.navigation.requested_destination,
         Some(future)
     );
 }
@@ -81,8 +81,8 @@ fn invalid_movement_runtime_rows_reject_before_mutation() {
         .host_object_mut(id)
         .unwrap()
         .set_movement_goal_object(Some(ObjectId(999)));
-    world.host_object_mut(id).unwrap().navigation.path_goal_position = Some(Vec3::new(10.0, 0.0, 20.0));
-    world.host_object_mut(id).unwrap().navigation.path_timestamp = 37;
+    world.host_object_mut(id).unwrap().motion.navigation.path_goal_position = Some(Vec3::new(10.0, 0.0, 20.0));
+    world.host_object_mut(id).unwrap().motion.navigation.path_timestamp = 37;
     let row = |receiver, goal_object| MovementRuntimePersist {
         receiver,
         goal_object,
@@ -126,7 +126,7 @@ fn typed_movement_runtime_round_trips_exact_prior_path_goal() {
     let id = world
         .create_object("Ranger", Team::USA, Vec3::ZERO)
         .unwrap();
-    let frame = world.frame;
+    let frame = world.timing.frame;
     {
         let mover = world.host_object_mut(id).unwrap();
         mover.set_ai_state(
@@ -134,20 +134,20 @@ fn typed_movement_runtime_round_trips_exact_prior_path_goal() {
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        mover.navigation.requested_destination = Some(Vec3::new(90.0, 0.0, 50.0));
-        mover.navigation.path_goal_position = Some(Vec3::new(70.0, 0.0, 40.0));
-        mover.navigation.path_timestamp = 123;
+        mover.motion.navigation.requested_destination = Some(Vec3::new(90.0, 0.0, 50.0));
+        mover.motion.navigation.path_goal_position = Some(Vec3::new(70.0, 0.0, 40.0));
+        mover.motion.navigation.path_timestamp = 123;
     }
     let record = capture_record(&world).unwrap().unwrap();
-    world.host_object_mut(id).unwrap().navigation.path_goal_position = None;
-    world.host_object_mut(id).unwrap().navigation.path_timestamp = 0;
+    world.host_object_mut(id).unwrap().motion.navigation.path_goal_position = None;
+    world.host_object_mut(id).unwrap().motion.navigation.path_timestamp = 0;
     restore_test_team_record(record, &mut world).unwrap();
     let mover = world.host_object(id).unwrap();
     assert_eq!(mover.movement_goal_object(), None);
     assert_eq!(
-        mover.navigation.requested_destination,
+        mover.motion.navigation.requested_destination,
         Some(Vec3::new(90.0, 0.0, 50.0))
     );
-    assert_eq!(mover.navigation.path_goal_position, Some(Vec3::new(70.0, 0.0, 40.0)));
-    assert_eq!(mover.navigation.path_timestamp, 123);
+    assert_eq!(mover.motion.navigation.path_goal_position, Some(Vec3::new(70.0, 0.0, 40.0)));
+    assert_eq!(mover.motion.navigation.path_timestamp, 123);
 }

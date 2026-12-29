@@ -177,9 +177,9 @@ fn field(definitions: &RetailWorldDefinitions) -> Result<GameLogic, String> {
         if !world.load_map(MAP) {
             return Err(format!("{MAP} did not load"));
         }
-        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
-        let defaults = world.field_operations.fieldcraft.experiment;
-        world.field_operations.fieldcraft.experiment = crate::game_logic::fieldcraft::TrafficExperiment {
+        world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        let defaults = world.logistics.field_operations.fieldcraft.experiment;
+        world.logistics.field_operations.fieldcraft.experiment = crate::game_logic::fieldcraft::TrafficExperiment {
             lane_strength: road_weight("ROAD_LAB", defaults.lane_strength)?,
             congestion_price: road_weight("ROAD_PRICE", defaults.congestion_price)?,
             rank_by_destination: match std::env::var("RIPPLE_LAB").as_deref() {
@@ -240,13 +240,13 @@ fn pileup(definitions: &RetailWorldDefinitions, count: usize, opposed: bool) -> 
             .ok_or("missing infantry")?
             .set_ground_height_residual(at.y, true);
     }
-    let before = world.tick_work.contacts;
+    let before = world.work.tick_work.contacts;
     let start = Instant::now();
     world
         .update_owned_partition_with_effects(&mut Default::default())
         .map_err(|e| format!("{e:?}"))?;
     let elapsed = start.elapsed().as_secs_f64() * 1000.;
-    let pairs = world.tick_work.contacts - before;
+    let pairs = world.work.tick_work.contacts - before;
     let moved = ids
         .iter()
         .filter(|&&id| {
@@ -370,7 +370,7 @@ fn issue_order(
         for actor in actors.iter_mut().filter(|a| squads.contains(&a.squad)) {
             actor.goal = world
                 .host_object(actor.id)
-                .and_then(|o| o.navigation.requested_destination)
+                .and_then(|o| o.motion.navigation.requested_destination)
                 .map(|p| p.xz());
         }
         diagnostics.order(world, &group);
@@ -399,7 +399,7 @@ impl Samples {
             let Some(unit) = world.host_object(actor.id) else {
                 continue;
             };
-            if unit.navigation.waiting_for_path {
+            if unit.motion.navigation.waiting_for_path {
                 self.waiting_ticks += 1;
                 self.last_wait = tick;
             }

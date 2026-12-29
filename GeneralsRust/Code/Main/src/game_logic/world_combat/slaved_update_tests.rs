@@ -17,12 +17,12 @@ fn world() -> (
     assert!(
         game.host_object(drone)
             .unwrap()
-            .locomotor.selected_locomotor_definition
+            .motion.locomotor.selected_locomotor_definition
             .is_some(),
         "factory must bind the actual selected locomotor definition"
     );
-    game.host_object_mut(drone).unwrap().producer_id = Some(master);
-    let master_birth = (game.host_object(master).unwrap().visual_object_generation, game.visual_world_epoch);
+    game.host_object_mut(drone).unwrap().work.producer_id = Some(master);
+    let master_birth = (game.host_object(master).unwrap().display.visual_object_generation, game.view.visual_world_epoch);
     assert!(game.enslave_owned_drone(drone, master, master_birth));
     (game, master, drone)
 }
@@ -30,9 +30,9 @@ fn world() -> (
 #[test]
 fn on_enslave_rejects_replaced_master_birth_but_accepts_queued_dead_original() {
     let (mut replaced, old_master, drone) = world();
-    let expected = (replaced.host_object(old_master).unwrap().visual_object_generation, replaced.visual_world_epoch);
+    let expected = (replaced.host_object(old_master).unwrap().display.visual_object_generation, replaced.view.visual_world_epoch);
     let mut replacement = replaced.objects.remove(&old_master).unwrap();
-    replacement.visual_object_generation += 1;
+    replacement.display.visual_object_generation += 1;
     replaced.objects.insert(old_master, replacement);
     assert!(
         !replaced.enslave_owned_drone(drone, old_master, expected),
@@ -40,7 +40,7 @@ fn on_enslave_rejects_replaced_master_birth_but_accepts_queued_dead_original() {
     );
 
     let (mut queued_dead, master, drone) = world();
-    let birth = (queued_dead.host_object(master).unwrap().visual_object_generation, queued_dead.visual_world_epoch);
+    let birth = (queued_dead.host_object(master).unwrap().display.visual_object_generation, queued_dead.view.visual_world_epoch);
     queued_dead
         .host_object_mut(master)
         .unwrap()
@@ -108,8 +108,8 @@ End
         .unwrap(),
     )
     .unwrap();
-    let data = game.templates["OwnedSlaveRepair"]
-        .slaved_update_metadata
+    let data = game.definitions.templates["OwnedSlaveRepair"]
+        .ai.slaved_update_metadata
         .as_ref()
         .unwrap();
     assert_eq!((data.min_ready_frames, data.min_weld_frames), (2, 3));
@@ -122,8 +122,8 @@ End
 fn receiving_repair_runs_unpack_extend_then_real_healing_once_without_peer_influence() {
     let (mut game, master, drone) = world();
     let (mut peer, peer_master, peer_drone) = world();
-    game.frame = 100;
-    peer.frame = 700;
+    game.timing.frame = 100;
+    peer.timing.frame = 700;
     game.host_object_mut(master)
         .unwrap()
         .internal_change_health(-60.0);
@@ -138,7 +138,7 @@ fn receiving_repair_runs_unpack_extend_then_real_healing_once_without_peer_influ
             .repair_state,
         Repair::Unpacking
     );
-    assert_eq!(game.host_object(master).unwrap().health.current, 40.0);
+    assert_eq!(game.host_object(master).unwrap().active_body_ledger.health.current, 40.0);
     for _ in 0..15 {
         game.update_owned_slaved_object(drone)
             .expect("valid slaved fixture");
@@ -178,12 +178,12 @@ fn receiving_repair_runs_unpack_extend_then_real_healing_once_without_peer_influ
             .repair_state,
         Repair::Welding
     );
-    assert_eq!(game.host_object(master).unwrap().health.current, 41.0);
+    assert_eq!(game.host_object(master).unwrap().active_body_ledger.health.current, 41.0);
     assert_eq!(game.observations.combat.battle_drone_repairs, 1);
     peer.update_owned_slaved_object(peer_drone)
         .expect("valid slaved fixture");
-    assert_eq!(peer.host_object(peer_master).unwrap().health.current, 100.0);
-    assert_eq!(game.host_object(master).unwrap().health.current, 41.0);
+    assert_eq!(peer.host_object(peer_master).unwrap().active_body_ledger.health.current, 100.0);
+    assert_eq!(game.host_object(master).unwrap().active_body_ledger.health.current, 41.0);
 }
 #[test]
 fn slaver_death_release_restores_owned_power_before_spawn_teardown() {
@@ -198,7 +198,7 @@ fn slaver_death_release_restores_owned_power_before_spawn_teardown() {
     assert!(!object.is_held_disabled());
     assert!(!object.status.unselectable);
     assert!(object.squad.slaved_update.as_ref().unwrap().master.is_none());
-    assert_eq!(object.producer_id, Some(master), "SpawnBehavior clears the producer after stopSlavedEffects");
+    assert_eq!(object.work.producer_id, Some(master), "SpawnBehavior clears the producer after stopSlavedEffects");
     assert_eq!(owner.get_player(0).unwrap().power_produced, 20, "release restores power now");
     assert_eq!(peer.get_player(0).unwrap().power_produced, 0);
     assert!(peer.host_object(peer_drone).unwrap().is_held_disabled());
@@ -242,10 +242,10 @@ fn missing_master_unmanned_debits_live_power_before_the_next_tick() {
     assert_eq!(owner.get_player(0).unwrap().power_produced, 20);
     owner.host_object_mut(master).unwrap().status.effectively_dead = true;
     let slave = owner.host_object_mut(drone).unwrap();
-    slave.experience.level = crate::game_logic::VeterancyLevel::Elite;
-    slave.experience.current = 200.0;
+    slave.veterancy.experience.level = crate::game_logic::VeterancyLevel::Elite;
+    slave.veterancy.experience.current = 200.0;
     // Elite rank implies the veterancy upgrade already activated the module.
-    slave.healing.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
+    slave.condition.healing.default_auto_heal = Some(crate::game_logic::host_heal::HostDefaultAutoHealData {
         upgrade_active: true,
         ..crate::game_logic::host_heal::HostDefaultAutoHealData::new()
     });
@@ -257,9 +257,9 @@ fn missing_master_unmanned_debits_live_power_before_the_next_tick() {
     assert!(slave.squad.slaved_update.as_ref().unwrap().master.is_none());
     assert_eq!(slave.ai_state(), crate::game_logic::AIState::Idle);
     assert_eq!(owner.get_player(0).unwrap().power_produced, 0);
-    assert_eq!(slave.experience.level, crate::game_logic::VeterancyLevel::Rookie);
-    assert_eq!(slave.experience.current, 0.0);
-    assert!(!slave.healing.default_auto_heal.as_ref().unwrap().upgrade_active);
+    assert_eq!(slave.veterancy.experience.level, crate::game_logic::VeterancyLevel::Rookie);
+    assert_eq!(slave.veterancy.experience.current, 0.0);
+    assert!(!slave.condition.healing.default_auto_heal.as_ref().unwrap().upgrade_active);
     let cues = owner.feedback.health_events.take_disable_audio();
     assert!(cues.iter().any(|cue| cue.object == drone && cue.token == "SplatterVehiclePilotsBrain"));
     assert_eq!(peer.get_player(0).unwrap().power_produced, 20);
@@ -329,10 +329,10 @@ fn normal_encoded_save_preserves_exact_repair_wait_and_resumed_body_healing() {
             .expect("valid slaved fixture");
     }
     assert_eq!(
-        restored.host_object(master).unwrap().health.current,
-        game.host_object(master).unwrap().health.current
+        restored.host_object(master).unwrap().active_body_ledger.health.current,
+        game.host_object(master).unwrap().active_body_ledger.health.current
     );
-    assert!(restored.host_object(master).unwrap().health.current > 40.0);
+    assert!(restored.host_object(master).unwrap().active_body_ledger.health.current > 40.0);
     // CPP xfer stores m_slaver verbatim; a removed master is resolved by the
     // next actual update, not rejected or repaired by loading.
     // Remove the physical member as well; keep the slave's saved secondary
@@ -396,7 +396,7 @@ fn missing_selected_locomotor_ages_countdown_without_slave_effects() {
         .internal_change_health(-60.0);
     game.host_object_mut(drone)
         .unwrap()
-        .locomotor.selected_locomotor_definition = None;
+        .motion.locomotor.selected_locomotor_definition = None;
     let before = game
         .host_object(drone)
         .unwrap()
@@ -404,7 +404,7 @@ fn missing_selected_locomotor_ages_countdown_without_slave_effects() {
         .clone()
         .unwrap();
     assert_eq!(before.frames_to_wait, 0);
-    let random_before = game.logic_random.seed_words();
+    let random_before = game.timing.logic_random.seed_words();
     // C++ SlavedUpdate.cpp:94–124 ages/restarts the low-priority countdown
     // before getCurLocomotor can return null; only the later effects are gated.
     for expected_wait in [7, 6, 5, 4, 3, 2, 1, 7] {
@@ -418,9 +418,9 @@ fn missing_selected_locomotor_ages_countdown_without_slave_effects() {
         assert_eq!(after.master, before.master);
         assert_eq!(after.guard_offset, before.guard_offset);
         assert!(owner.movement.path.is_empty());
-        assert_eq!(game.host_object(master).unwrap().health.current, 40.0);
+        assert_eq!(game.host_object(master).unwrap().active_body_ledger.health.current, 40.0);
         assert_eq!(game.observations.combat.battle_drone_repairs, 0);
-        assert_eq!(game.logic_random.seed_words(), random_before);
+        assert_eq!(game.timing.logic_random.seed_words(), random_before);
     }
 }
 
@@ -432,9 +432,9 @@ fn move_goal(game: &GameLogic, drone: crate::game_logic::ObjectId) -> [f32; 3] {
         .last()
         .copied()
         .expect("actual Slaved move must install a receiving path");
-    assert_eq!(owner.navigation.requested_destination, Some(goal));
-    assert_eq!(owner.navigation.path_goal_position, Some(goal));
-    assert!(!owner.navigation.waiting_for_path);
+    assert_eq!(owner.motion.navigation.requested_destination, Some(goal));
+    assert_eq!(owner.motion.navigation.path_goal_position, Some(goal));
+    assert!(!owner.motion.navigation.waiting_for_path);
     assert!(owner.status.moving);
     [goal.x, goal.y, goal.z]
 }
@@ -477,12 +477,12 @@ fn slaved_update_moves_toward_master_victim_not_nearest_enemy() {
     let _near = game
         .create_object_for_player("SlaveVictim", 1, Vec3::new(10.0, 0.0, 0.0))
         .unwrap();
-    game.host_object_mut(master).unwrap().target = Some(far);
+    game.host_object_mut(master).unwrap().targeting.target = Some(far);
     game.update_owned_slaved_object(drone)
         .expect("valid slaved fixture");
     assert_eq!(move_goal(&game, drone), [75.0, 0.0, 0.0]);
     assert_eq!(
-        game.host_object(drone).unwrap().target,
+        game.host_object(drone).unwrap().targeting.target,
         None,
         "Slaved attack logic issues movement, not forced weapon targeting"
     );
@@ -591,7 +591,7 @@ End
     // Weapon.ini: HumveeGun129375, Hellfire129470, BattleDrone133256.
     // These are explicit receiving inputs, never an ambient bootstrap snapshot.
     let mut weapons: std::collections::HashMap<String, generals_sim::weapon::WeaponDefinition> = game
-        .combat_rules.weapon_definition_base
+        .rules.combat_rules.weapon_definition_base
         .as_ref()
         .map(generals_sim::weapon::WeaponCatalog::override_draft)
         .unwrap_or_default();
@@ -686,8 +686,8 @@ End
         .into_values()
         .map(|rule| (rule.name.clone(), rule))
         .collect();
-    if game.object_content.receiving_module_content.is_none() {
-        if !game.combat_rules.locomotor_definitions.is_admitted() {
+    if game.definitions.object_content.receiving_module_content.is_none() {
+        if !game.rules.combat_rules.locomotor_definitions.is_admitted() {
             game.admit_locomotor_definitions(
                 crate::fixture_content::retail_locomotors_with_missile_flight(),
             )
@@ -769,13 +769,13 @@ End
     game.admit_weapon_content_snapshot(weapons, &definitions)
         .unwrap();
     for name in ["AmericaVehicleHumvee", "Humvee"] {
-        if let Some(master) = game.templates.get_mut(name) {
+        if let Some(master) = game.definitions.templates.get_mut(name) {
             master.set_primary_weapon_name("HumveeGun");
         }
     }
 
-    assert!(template.slaved_update_metadata.is_some());
-    game.templates.insert(name.into(), template);
+    assert!(template.ai.slaved_update_metadata.is_some());
+    game.definitions.templates.insert(name.into(), template);
 }
 
 fn named_master_team(game: &mut GameLogic, master: crate::game_logic::ObjectId) -> u32 {
@@ -802,7 +802,7 @@ fn named_master_team(game: &mut GameLogic, master: crate::game_logic::ObjectId) 
 fn same_player_hostile_team_slave_defects_to_exact_master_instance_before_repair() {
     let (mut game, master, drone) = world();
     let (peer, _, peer_drone) = world();
-    let old = game.host_object(drone).unwrap().team_instance_id.unwrap();
+    let old = game.host_object(drone).unwrap().identity.team_instance_id.unwrap();
     let destination = named_master_team(&mut game, master);
     // A newer same-name sibling cannot become the destination by name lookup.
     game.team_factory
@@ -823,8 +823,8 @@ fn same_player_hostile_team_slave_defects_to_exact_master_instance_before_repair
     game.update_owned_slaved_object(drone)
         .expect("valid slaved fixture");
     let slave = game.host_object(drone).unwrap();
-    assert_eq!(slave.team_instance_id, Some(destination));
-    assert_eq!(slave.team_instance_name, "SlaveMasterTeam");
+    assert_eq!(slave.identity.team_instance_id, Some(destination));
+    assert_eq!(slave.identity.team_instance_name, "SlaveMasterTeam");
     assert_eq!(slave.owner_player_id, Some(0));
     assert_eq!(slave.orders.ai_attitude, 0);
     assert!(
@@ -853,7 +853,7 @@ fn same_player_hostile_team_slave_defects_to_exact_master_instance_before_repair
         &[drone.0, master.0]
     );
     assert_eq!(
-        peer.host_object(peer_drone).unwrap().team_instance_id,
+        peer.host_object(peer_drone).unwrap().identity.team_instance_id,
         Some(old)
     );
 }
@@ -862,7 +862,7 @@ fn same_player_hostile_team_slave_defects_to_exact_master_instance_before_repair
 fn slave_defect_uses_original_contained_sold_and_construction_status_gates() {
     for gate in 0..3 {
         let (mut game, master, drone) = world();
-        let old = game.host_object(drone).unwrap().team_instance_id.unwrap();
+        let old = game.host_object(drone).unwrap().identity.team_instance_id.unwrap();
         let destination = named_master_team(&mut game, master);
         game.team_factory
             .lock()
@@ -881,12 +881,12 @@ fn slave_defect_uses_original_contained_sold_and_construction_status_gates() {
         }
         game.update_owned_slaved_object(drone)
             .expect("valid slaved fixture");
-        assert_eq!(game.host_object(drone).unwrap().team_instance_id, Some(old));
-        assert!(game.host_object(drone).unwrap().interactions.defection_helper.is_none());
+        assert_eq!(game.host_object(drone).unwrap().identity.team_instance_id, Some(old));
+        assert!(game.host_object(drone).unwrap().abilities.interactions.defection_helper.is_none());
     }
     let (mut game, master, drone) = world();
     let destination = named_master_team(&mut game, master);
-    game.host_object_mut(drone).unwrap().construction.percent = 0.2;
+    game.host_object_mut(drone).unwrap().work.construction.percent = 0.2;
     assert!(
         game.defect_host_object(drone, destination, 0),
         "CPP gates the status bit, not a progress epsilon"
@@ -946,31 +946,31 @@ End
     let master = game.create_object_for_player("SpottingClockMaster", 0, Vec3::ZERO).unwrap();
     let drone = game.create_object_for_player("SpottingClockDrone", 0, Vec3::ZERO).unwrap();
     let victim = game.create_object_for_player("SlaveVictim", 0, Vec3::new(20.0, 0.0, 0.0)).unwrap();
-    let birth = (game.objects[&master].visual_object_generation, game.visual_world_epoch);
+    let birth = (game.objects[&master].display.visual_object_generation, game.view.visual_world_epoch);
     assert!(game.enslave_owned_drone(drone, master, birth));
     let object = game.objects.get_mut(&master).unwrap();
-    object.target = Some(victim);
-    object.bonuses.drone_spotting = true;
-    let weapon = object.weapon.as_mut().unwrap();
+    object.targeting.target = Some(victim);
+    object.armament.bonuses.drone_spotting = true;
+    let weapon = object.armament.weapon.as_mut().unwrap();
     weapon.next_fire_frame = 100;
     weapon.frame_clock_active = true;
     // A future deadline alone does not change Weapon::getStatus from READY.
     weapon.frame_clock_status = crate::game_logic::object::WeaponFireStatus::BetweenFiringShots;
-    game.frame = 35;
-    let expected = game_engine::common::random_value::SessionRandom::from_state(game.logic_random.snapshot());
+    game.timing.frame = 35;
+    let expected = game_engine::common::random_value::SessionRandom::from_state(game.timing.logic_random.snapshot());
     expected.next_int(30, 90);
     let delay = expected.next_int(30, 90) as u32;
     game.update_owned_slaved_object(drone).unwrap();
-    assert!(game.objects[&master].bonuses.drone_spotting);
-    assert_eq!(game.objects[&master].weapon.as_ref().unwrap().next_fire_frame, 35 + delay);
-    assert_eq!(game.logic_random.seed_words(), expected.seed_words());
+    assert!(game.objects[&master].armament.bonuses.drone_spotting);
+    assert_eq!(game.objects[&master].armament.weapon.as_ref().unwrap().next_fire_frame, 35 + delay);
+    assert_eq!(game.timing.logic_random.seed_words(), expected.seed_words());
 }
 
 #[test]
 fn cpp_unsigned_duration_scanner_accepts_signed_numeric_prefix() {
     let (game, _, _) = world();
-    let data = game.templates["OwnedSlaveRepair"]
-        .slaved_update_metadata
+    let data = game.definitions.templates["OwnedSlaveRepair"]
+        .ai.slaved_update_metadata
         .as_ref()
         .expect("CPP sscanf(%u) accepts the leading plus sign");
     assert_eq!((data.min_ready_frames, data.min_weld_frames), (2, 3));
@@ -989,10 +989,10 @@ fn repair_ready_transition_consumes_logic_rng_when_min_equals_max() {
         state.frames_to_wait = 0;
         object.squad.slaved_update = Some(state);
     }
-    let expected = game_engine::common::random_value::SessionRandom::from_state(game.logic_random.snapshot());
+    let expected = game_engine::common::random_value::SessionRandom::from_state(game.timing.logic_random.snapshot());
     expected.next_int(2, 2);
     game.update_owned_slaved_object(drone).unwrap();
-    assert_eq!(game.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(game.timing.logic_random.seed_words(), expected.seed_words());
     let state = game.host_object(drone).unwrap().squad.slaved_update.as_ref().unwrap();
     assert_eq!(state.repair_state, Repair::Ready);
     assert_eq!(state.frames_to_wait, 2);
@@ -1007,9 +1007,9 @@ fn enslavement_angle_uses_cpp_integer_lattice_not_continuous_real() {
     let drone = game
         .create_object_for_player("OwnedSlaveRepair", 0, Vec3::ZERO)
         .unwrap();
-    game.host_object_mut(drone).unwrap().producer_id = Some(master);
-    game.logic_random.script_int(0, 6, 3);
-    let birth = (game.host_object(master).unwrap().visual_object_generation, game.visual_world_epoch);
+    game.host_object_mut(drone).unwrap().work.producer_id = Some(master);
+    game.timing.logic_random.script_int(0, 6, 3);
+    let birth = (game.host_object(master).unwrap().display.visual_object_generation, game.view.visual_world_epoch);
     assert!(game.enslave_owned_drone(drone, master, birth));
     let offset = game.host_object(drone).unwrap().squad.slaved_update.as_ref().unwrap().guard_offset;
     assert_eq!(offset.x, 40.0 * 3.0f32.cos());

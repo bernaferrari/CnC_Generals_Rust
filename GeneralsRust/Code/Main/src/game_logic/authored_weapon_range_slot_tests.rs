@@ -39,21 +39,21 @@ fn slot_range_world(
         .add_kind_of(KindOf::Attackable);
     defense.set_primary_weapon_name("AuthoredSlotRangeA");
     defense.set_secondary_weapon_name("AuthoredSlotRangeB");
-    defense.geometry_info.major_radius = 0.0;
-    defense.geometry_info.authored = true;
+    defense.geometry.geometry_info.major_radius = 0.0;
+    defense.geometry.geometry_info.authored = true;
     assert!(
-        defense.primary_weapon.is_none() && defense.secondary_weapon.is_none(),
+        defense.weapons.primary_weapon.is_none() && defense.weapons.secondary_weapon.is_none(),
         "actual named admission resolves both rules"
     );
-    logic.templates.insert(defense.name.clone(), defense);
+    logic.definitions.templates.insert(defense.name.clone(), defense);
     let mut victim = ThingTemplate::new("AuthoredSlotRangeVictim");
     victim.set_health(100.0);
     victim
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Attackable);
-    victim.geometry_info.major_radius = 0.0;
-    victim.geometry_info.authored = true;
-    logic.templates.insert(victim.name.clone(), victim);
+    victim.geometry.geometry_info.major_radius = 0.0;
+    victim.geometry.geometry_info.authored = true;
+    logic.definitions.templates.insert(victim.name.clone(), victim);
     let source = logic
         .create_object("AuthoredSlotRangeDefense", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -65,20 +65,20 @@ fn slot_range_world(
         )
         .unwrap();
     let object = logic.objects.get_mut(&source).unwrap();
-    object.upgrades.weapon_bonus_player_upgrade = true;
+    object.armament.upgrades.weapon_bonus_player_upgrade = true;
     object.set_active_weapon_slot(active_slot);
     assert_eq!(object.weapon_name_for_slot(0), Some("AuthoredSlotRangeA"));
     assert_eq!(object.weapon_name_for_slot(1), Some("AuthoredSlotRangeB"));
-    assert_eq!(object.weapon_slot(0).unwrap().damage, 13.0);
-    assert_eq!(object.weapon_slot(1).unwrap().damage, 17.0);
-    assert_eq!(object.weapon_slot(0).unwrap().range, 100.0);
-    assert_eq!(object.weapon_slot(1).unwrap().range, 100.0);
+    assert_eq!(object.armament.slot(0).unwrap().damage, 13.0);
+    assert_eq!(object.armament.slot(1).unwrap().damage, 17.0);
+    assert_eq!(object.armament.slot(0).unwrap().range, 100.0);
+    assert_eq!(object.armament.slot(1).unwrap().range, 100.0);
     assert!(
-        !crate::game_logic::host_base_defense::is_dual_slot_base_defense(&object.template_name),
+        !crate::game_logic::host_base_defense::is_dual_slot_base_defense(&object.identity.template_name),
         "generic FSBaseDefense actually fires primary0"
     );
-    assert!(!object.turret_ai.turret_enabled);
-    assert_eq!(object.firing.active_weapon_slot, active_slot);
+    assert!(!object.turrets.turret_ai.turret_enabled);
+    assert_eq!(object.armament.firing.active_weapon_slot, active_slot);
     assert_eq!(
         logic
             .receiving_weapon_bonus_fields_for_slot(&logic.objects[&source], active_slot)
@@ -89,9 +89,9 @@ fn slot_range_world(
         logic.objects[&source].distance_to_object(&logic.objects[&victim]),
         victim_distance
     );
-    logic.frame = 300;
+    logic.timing.frame = 300;
     assert!(crate::game_logic::Object::weapon_ready(
-        logic.objects[&source].weapon_slot(0).unwrap(),
+        logic.objects[&source].armament.slot(0).unwrap(),
         10.0
     ));
     (logic, source, victim)
@@ -111,10 +111,10 @@ fn custom_authored_primary_range_uses_its_parsed_bonus_at_exact_boundary() {
     }
     let _ = logic.update_combat(&[source], 1.0 / 30.0);
     assert_eq!(
-        logic.objects[&victim].health.current, 87.0,
+        logic.objects[&victim].active_body_ledger.health.current, 87.0,
         "actual primary0 damage at native A range47.5"
     );
-    assert_eq!(logic.objects[&source].firing.active_weapon_slot, 0);
+    assert_eq!(logic.objects[&source].armament.firing.active_weapon_slot, 0);
 }
 
 #[test]
@@ -131,11 +131,11 @@ fn custom_authored_primary_acquisition_does_not_use_selected_secondary_bonus() {
     }
     let _ = logic.update_combat(&[source], 1.0 / 30.0);
     assert_eq!(
-        logic.objects[&victim].health.current, 100.0,
+        logic.objects[&victim].active_body_ledger.health.current, 100.0,
         "60 is beyond A47.5 even though selected B permits297.5"
     );
     assert_eq!(
-        logic.objects[&source].firing.active_weapon_slot, 1,
+        logic.objects[&source].armament.firing.active_weapon_slot, 1,
         "query must not retask the selected slot"
     );
     assert_eq!(
@@ -164,9 +164,9 @@ fn unnamed_secondary_has_no_slot_and_no_primary_extra() {
         .create_object("AuthoredUnnamedSecondaryRange", Team::USA, Vec3::ZERO)
         .unwrap();
     let object = logic.objects.get_mut(&id).unwrap();
-    object.upgrades.weapon_bonus_player_upgrade = true;
-    assert!(object.weapon_slot(0).is_some());
-    assert!(object.weapon_slot(1).is_none(), "no SECONDARY in the WeaponSet");
+    object.armament.upgrades.weapon_bonus_player_upgrade = true;
+    assert!(object.armament.slot(0).is_some());
+    assert!(object.armament.slot(1).is_none(), "no SECONDARY in the WeaponSet");
     assert_eq!(object.authored_weapon_name_for_slot(1), None);
     let object = &logic.objects[&id];
     assert_eq!(logic.receiving_weapon_bonus_fields_for_slot(object, 0).1, 0.5);

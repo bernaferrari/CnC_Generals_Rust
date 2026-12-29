@@ -397,7 +397,7 @@ impl Shell {
         delay_ms: u64,
     ) {
         let animate_windows = get_global_data()
-            .map(|data| data.read().animate_windows)
+            .map(|data| data.read().display.animate_windows)
             .unwrap_or(true);
         if !animate_windows {
             return;
@@ -421,7 +421,7 @@ impl Shell {
         }
 
         let animate_windows = get_global_data()
-            .map(|data| data.read().animate_windows)
+            .map(|data| data.read().display.animate_windows)
             .unwrap_or(true);
         if animate_windows {
             self.animate_window_manager.is_finished()

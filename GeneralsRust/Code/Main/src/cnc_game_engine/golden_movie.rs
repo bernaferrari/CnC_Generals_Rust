@@ -71,7 +71,7 @@ impl GoldenMovie {
 impl super::CnCGameEngine {
     fn golden_movie(&mut self) -> Option<(&mut GoldenMovie, u32)> {
         let frame = self.golden_source_frame()?;
-        let golden = self.golden_capture.as_mut().filter(|g| !g.logic_frozen())?;
+        let golden = self.host.golden_capture.as_mut().filter(|g| !g.logic_frozen())?;
         let movie = golden.movie.as_mut().filter(|m| frame >= m.first)?;
         Some((movie, frame))
     }
@@ -83,7 +83,7 @@ impl super::CnCGameEngine {
         let (movie, frame) = self.golden_movie()?;
         let step = movie.last.is_none() || movie.between;
         movie.between = !step;
-        self.ww3d.lock().set_fixed_clock(Some(ww3d_engine::FixedClock { total_time: TICK * frame, delta_time: TICK }));
+        self.render.ww3d.lock().set_fixed_clock(Some(ww3d_engine::FixedClock { total_time: TICK * frame, delta_time: TICK }));
         Some(step)
     }
 
@@ -105,9 +105,9 @@ impl super::CnCGameEngine {
         let to = place(&movie.path, frame as f32 + if between { 0.5 } else { 0. });
         let usual = movie.usual;
         // Gives the picture the room of the control bar, which comes back by itself.
-        if self.tactical_viewport_size().1 < self.window.inner_size().height as f32 { self.hide_control_bar(); }
+        if self.tactical_viewport_size().1 < self.application.window.inner_size().height as f32 { self.hide_control_bar(); }
         if let Some([x, z, zoom, turn, tilt]) = to {
-            let camera = &mut self.game_logic.session_view.camera;
+            let camera = &mut self.game_logic.view.session_view.camera;
             let usual = usual.unwrap_or([camera.camera_yaw_radians, camera.camera_pitch_radians]);
             camera.camera_yaw_radians = usual[0] + turn.to_radians();
             camera.camera_pitch_radians = usual[1] + tilt.to_radians();
@@ -117,7 +117,7 @@ impl super::CnCGameEngine {
             self.apply_camera_orbit_transform();
             if let Some((movie, _)) = self.golden_movie() { movie.usual = Some(usual); }
         }
-        let mut ww3d = self.ww3d.lock();
+        let mut ww3d = self.render.ww3d.lock();
         ww3d.set_fixed_clock(Some(ww3d_engine::FixedClock {
             total_time: TICK * frame + if between { HALF } else { Duration::ZERO }, delta_time: HALF,
         }));

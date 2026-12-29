@@ -155,7 +155,7 @@ impl GameLogic {
                 .objects
                 .get(&ObjectId(*id))
                 .ok_or("partition module has no receiving Object")?;
-            if !partition.receiving_object_is_attached(*id, &actor.visual_draw_identity_token) {
+            if !partition.receiving_object_is_attached(*id, &actor.display.visual_draw_identity_token) {
                 return Err("partition module has foreign/unbound Object lifetime".into());
             }
             modules.push((*id, module.cells.clone()));
@@ -182,8 +182,8 @@ impl GameLogic {
             .registered_values()
             .filter_map(|actor| {
                 actor
-                    .vision.partition_last_affect
-                    .map(|stamp| (actor.id.0, stamp, actor.vision.partition_last_affect_applied))
+                    .sensors.vision.partition_last_affect
+                    .map(|stamp| (actor.id.0, stamp, actor.sensors.vision.partition_last_affect_applied))
             })
             .collect();
         let result = PartitionContinuation {
@@ -223,7 +223,7 @@ impl GameLogic {
                     // Saved COIs have their own order and can precede a dirty pose.
                     pending_index: None,
                     footprint_stamp: None,
-                    birth: Some(Arc::downgrade(&actor.visual_draw_identity_token)),
+                    birth: Some(Arc::downgrade(&actor.display.visual_draw_identity_token)),
                     identity: Arc::new(()),
                     ghost: None,
                     last_cell: None,
@@ -247,8 +247,8 @@ impl GameLogic {
                 .objects
                 .get_mut(&ObjectId(id))
                 .expect("validated scalar actor");
-            actor.vision.partition_last_affect_applied = applied;
-            actor.vision.partition_last_affect = Some(stamp);
+            actor.sensors.vision.partition_last_affect_applied = applied;
+            actor.sensors.vision.partition_last_affect = Some(stamp);
         }
         for (id, update_cells, check_collisions) in state.dirty {
             let actor = self
@@ -265,7 +265,7 @@ impl GameLogic {
                 object_id: id,
                 update_cells,
                 check_collisions,
-                birth: Arc::downgrade(&actor.visual_draw_identity_token),
+                birth: Arc::downgrade(&actor.display.visual_draw_identity_token),
             }));
         }
         Ok(())
@@ -297,7 +297,7 @@ mod tests {
                 let template = ThingTemplate::new("PartitionToppleCompletion");
                 for world in [&mut owner, &mut peer] {
                     world
-                        .templates
+                        .definitions.templates
                         .insert(template.name.clone(), template.clone());
                 }
                 let id = owner
@@ -320,14 +320,14 @@ mod tests {
                 runtime.dir_x = 0.;
                 runtime.dir_y = 1.;
                 runtime.done_frame = 0;
-                object.collapse.structure_topple_data = Some(Box::new(runtime));
+                object.display.collapse.structure_topple_data = Some(Box::new(runtime));
                 let before = object.native_pose_revision();
                 owner
                     .update_owned_structure_topple_with_effects(id, &mut Default::default())
                     .unwrap();
                 let object = owner.objects.get(&id).unwrap();
                 assert_eq!(
-                    object.collapse.structure_topple_data.as_ref().unwrap().state,
+                    object.display.collapse.structure_topple_data.as_ref().unwrap().state,
                     HostStructureToppleState::Done
                 );
                 assert_eq!(object.native_pose_revision(), before + 2);
@@ -363,7 +363,7 @@ mod tests {
                 template.add_kind_of(KindOf::Immobile);
                 for world in [&mut owner, &mut peer] {
                     world
-                        .templates
+                        .definitions.templates
                         .insert(template.name.clone(), template.clone());
                 }
                 let a = owner
@@ -442,7 +442,7 @@ mod tests {
                 let decoded =
                     crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
                 let mut restored = GameLogic::new();
-                restored.templates.insert(template.name.clone(), template);
+                restored.definitions.templates.insert(template.name.clone(), template);
                 builder
                     .restore_from_snapshot(&decoded, &mut restored)
                     .unwrap();
@@ -492,7 +492,7 @@ mod tests {
                     .add_kind_of(KindOf::Attackable);
                 for world in [&mut owner, &mut peer] {
                     world
-                        .templates
+                        .definitions.templates
                         .insert(aircraft.name.clone(), aircraft.clone());
                 }
                 let jet = owner
@@ -504,7 +504,7 @@ mod tests {
                 assert_eq!(jet, other);
                 let mut target = ThingTemplate::new("PartitionAimTarget");
                 target.add_kind_of(KindOf::Immobile).set_health(1000.);
-                owner.templates.insert(target.name.clone(), target);
+                owner.definitions.templates.insert(target.name.clone(), target);
                 let victim = owner
                     .create_object(
                         "PartitionAimTarget",
@@ -523,14 +523,14 @@ mod tests {
                     let object = owner.objects.get_mut(&jet).unwrap();
                     object.set_ai_state(
                         AIState::Docked,
-                        owner.frame,
+                        owner.timing.frame,
                         &mut ObjectAudio::queue(&mut owner.queued_audio_events),
                     );
-                    object.weapon = Some(Weapon {
+                    object.armament.weapon = Some(Weapon {
                         range: 1000.,
                         ..Default::default()
                     });
-                    object.turret_ai.turret_enabled = false;
+                    object.turrets.turret_ai.turret_enabled = false;
                 }
                 assert!(owner.set_owned_fallback_attack_target_with_effects(
                     jet,
@@ -582,7 +582,7 @@ mod tests {
                 unit.add_kind_of(KindOf::Vehicle)
                     .add_kind_of(KindOf::Attackable)
                     .set_health(1000.);
-                owner.templates.insert(unit.name.clone(), unit);
+                owner.definitions.templates.insert(unit.name.clone(), unit);
                 let victim = owner
                     .create_object(
                         "PartitionShockUnit",
@@ -594,7 +594,7 @@ mod tests {
                 bus.add_kind_of(KindOf::Vehicle)
                     .add_kind_of(KindOf::Attackable)
                     .set_health(400.);
-                owner.templates.insert(bus.name.clone(), bus);
+                owner.definitions.templates.insert(bus.name.clone(), bus);
                 let bus = owner
                     .create_object(
                         "GLAVehicleBattleBus",
@@ -622,7 +622,7 @@ mod tests {
                 }
                 // C++ PhysicsBehavior::applyForce accumulates acceleration for the
                 // next Euler step; velocity is unchanged until integration runs.
-                assert!(owner.objects[&victim].physics.pending_velocity_change.length_squared() > 0.);
+                assert!(owner.objects[&victim].motion.physics.pending_velocity_change.length_squared() > 0.);
                 // Shock arms rates. Only the next physics step changes the
                 // pose and publishes the resulting partition update.
                 owner.objects.get_mut(&victim).unwrap().integrate_physics_force_phase(0);
@@ -646,14 +646,14 @@ mod tests {
                     .unwrap();
                 let object = &owner.objects[&bus];
                 assert!(
-                    object.upgrades.armor_set_second_life
-                        && object.damage.battle_bus_body.as_ref().unwrap().is_second_life
+                    object.armament.upgrades.armor_set_second_life
+                        && object.condition.damage.battle_bus_body.as_ref().unwrap().is_second_life
                 );
-                assert_eq!(object.health.current, 650.);
+                assert_eq!(object.active_body_ledger.health.current, 650.);
                 // C++ BattleBusSlowDeathBehavior::beginSlowDeath tosses the hulk through
                 // PhysicsBehavior::applyShock, which accumulates acceleration for the
                 // next Euler step (Weapon.cpp ordering); velocity follows integration.
-                assert!(object.physics.pending_velocity_change.y > 0.);
+                assert!(object.motion.physics.pending_velocity_change.y > 0.);
                 // Shock arms rates. Only the next physics step changes the
                 // pose and publishes the resulting partition update.
                 owner.objects.get_mut(&bus).unwrap().integrate_physics_force_phase(0);
@@ -711,7 +711,7 @@ mod tests {
                         assert!(!world.objects[&other].status.effectively_dead);
                         assert!(world.partition_manager.receiving_object_is_attached(
                             other.0,
-                            &world.objects[&other].visual_draw_identity_token
+                            &world.objects[&other].display.visual_draw_identity_token
                         ));
                         queued = Some(other);
                         born = Some(
@@ -742,14 +742,14 @@ mod tests {
                     "prepending a birth does not extend the original iterator"
                 );
                 let queued = queued.unwrap();
-                assert_eq!(owner.objects[&queued].health.current, 0.);
+                assert_eq!(owner.objects[&queued].active_body_ledger.health.current, 0.);
                 assert!(owner.objects[&queued].status.effectively_dead);
                 assert_eq!(
                     owner.partition_manager.dirty_objects().next_back().unwrap().object_id,
                     site.0
                 );
                 // Already-dead control: this is not permission to resurrect an actor.
-                let before = owner.objects[&queued].health.current;
+                let before = owner.objects[&queued].active_body_ledger.health.current;
                 owner
                     .apply_owned_kill_with_effects(
                         queued,
@@ -758,7 +758,7 @@ mod tests {
                         &mut Default::default(),
                     )
                     .unwrap();
-                assert_eq!(owner.objects[&queued].health.current, before);
+                assert_eq!(owner.objects[&queued].active_body_ledger.health.current, before);
                 assert!(owner.objects[&queued].status.effectively_dead);
             },
         );
@@ -775,7 +775,7 @@ mod tests {
                 let mut owner = GameLogic::new();
                 let mut template = ThingTemplate::new("PartitionDamageControl");
                 template.add_kind_of(KindOf::Immobile).set_health(100.);
-                owner.templates.insert(template.name.clone(), template);
+                owner.definitions.templates.insert(template.name.clone(), template);
                 let source = owner
                     .create_object("PartitionDamageControl", Team::USA, glam::Vec3::ZERO)
                     .unwrap();
@@ -796,7 +796,7 @@ mod tests {
                         &DamageHitContext::default(),
                     )
                     .unwrap();
-                assert_eq!(owner.objects[&victim].health.current, 90.);
+                assert_eq!(owner.objects[&victim].active_body_ledger.health.current, 90.);
                 owner
                     .apply_owned_damage(
                         victim,
@@ -808,7 +808,7 @@ mod tests {
                         &DamageHitContext::default(),
                     )
                     .unwrap();
-                assert_eq!(owner.objects[&victim].health.current, 80.);
+                assert_eq!(owner.objects[&victim].active_body_ledger.health.current, 80.);
                 assert!(!owner.objects[&victim].status.effectively_dead);
             },
         );
@@ -828,7 +828,7 @@ mod tests {
                     let mut template = ThingTemplate::new(name);
                     template.add_kind_of(KindOf::Immobile);
                     template.add_kind_of(KindOf::AlwaysSelectable);
-                    owner.templates.insert(name.into(), template);
+                    owner.definitions.templates.insert(name.into(), template);
                 }
                 let carrier = owner
                     .create_object("PartitionOuterCarrier", Team::USA, glam::Vec3::ZERO)
@@ -842,11 +842,11 @@ mod tests {
                 let group = owner.create_team_ai_group(&[chute.0, rider.0]);
                 assert_eq!(owner.ai_group_id_of(chute), Some(group));
                 assert_eq!(owner.ai_group_id_of(rider), Some(group));
-                owner.objects.get_mut(&chute).unwrap().occupants.push(rider);
+                owner.objects.get_mut(&chute).unwrap().transit.occupants.push(rider);
                 GameLogic::set_owned_containment_in_parts(
                     &mut owner.objects,
                     &mut owner.partition_manager,
-                    &mut owner.ai_groups,
+                    &mut owner.roster.ai_groups,
                     &mut owner.pathfinding_system,
                     rider,
                     Some(chute),
@@ -862,11 +862,11 @@ mod tests {
                     Arc::downgrade(&owner.partition_manager.object_cells[&chute.0].identity);
                 let old_rider =
                     Arc::downgrade(&owner.partition_manager.object_cells[&rider.0].identity);
-                let rider_birth = owner.objects[&rider].visual_draw_identity_token.clone();
+                let rider_birth = owner.objects[&rider].display.visual_draw_identity_token.clone();
                 GameLogic::set_owned_containment_in_parts(
                     &mut owner.objects,
                     &mut owner.partition_manager,
-                    &mut owner.ai_groups,
+                    &mut owner.roster.ai_groups,
                     &mut owner.pathfinding_system,
                     chute,
                     Some(carrier),
@@ -879,7 +879,7 @@ mod tests {
                 assert!(!owner.partition_manager.is_registered(chute.0));
                 assert!(!owner.partition_manager.is_registered(rider.0));
                 assert!(
-                    owner.objects[&chute].appearance.drawable_hidden && owner.objects[&rider].appearance.drawable_hidden
+                    owner.objects[&chute].display.appearance.drawable_hidden && owner.objects[&rider].display.appearance.drawable_hidden
                 );
                 assert!(old_chute.upgrade().is_none() && old_rider.upgrade().is_none());
                 // A repeated admission of an already-contained rider cannot
@@ -888,7 +888,7 @@ mod tests {
                 GameLogic::set_owned_containment_in_parts(
                     &mut owner.objects,
                     &mut owner.partition_manager,
-                    &mut owner.ai_groups,
+                    &mut owner.roster.ai_groups,
                     &mut owner.pathfinding_system,
                     chute,
                     Some(carrier),
@@ -899,7 +899,7 @@ mod tests {
                 GameLogic::set_owned_containment_in_parts(
                     &mut owner.objects,
                     &mut owner.partition_manager,
-                    &mut owner.ai_groups,
+                    &mut owner.roster.ai_groups,
                     &mut owner.pathfinding_system,
                     chute,
                     None,
@@ -916,12 +916,12 @@ mod tests {
                     vec![chute.0, rider.0]
                 );
                 assert!(
-                    !owner.objects[&chute].appearance.drawable_hidden
-                        && !owner.objects[&rider].appearance.drawable_hidden
+                    !owner.objects[&chute].display.appearance.drawable_hidden
+                        && !owner.objects[&rider].display.appearance.drawable_hidden
                 );
                 assert!(Arc::ptr_eq(
                     &rider_birth,
-                    &owner.objects[&rider].visual_draw_identity_token
+                    &owner.objects[&rider].display.visual_draw_identity_token
                 ));
                 // Malformed saved cycles fail preflight, before retiring this receiver.
                 let builder = SnapshotBuilder::new();
@@ -939,7 +939,7 @@ mod tests {
                 );
                 assert!(Arc::ptr_eq(
                     &rider_birth,
-                    &owner.objects[&rider].visual_draw_identity_token
+                    &owner.objects[&rider].display.visual_draw_identity_token
                 ));
             },
         );

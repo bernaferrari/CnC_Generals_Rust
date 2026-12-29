@@ -6,7 +6,7 @@ fn stealth_not_auto_targeted_until_detected() {
 
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
-    game_logic.templates.get_mut("TestInfantry").unwrap().stealth_update =
+    game_logic.definitions.templates.get_mut("TestInfantry").unwrap().stealth.stealth_update =
         Some(crate::game_logic::object::StealthUpdateData {
             stealth_delay_frames: 0,
             innate_stealth: false,
@@ -64,8 +64,8 @@ fn stealth_not_auto_targeted_until_detected() {
         .expect("detector");
     {
         let d = game_logic.host_object_mut(detector_id).unwrap();
-        d.detector.enabled = true;
-        d.detector.range = 50.0;
+        d.sensors.detector.enabled = true;
+        d.sensors.detector.range = 50.0;
     }
 
     game_logic.update_stealth_and_detection().unwrap();
@@ -110,7 +110,7 @@ fn stealth_not_auto_targeted_until_detected() {
 fn stealth_fire_breaks_stealth() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
-    game_logic.templates.get_mut("TestInfantry").unwrap().stealth_update =
+    game_logic.definitions.templates.get_mut("TestInfantry").unwrap().stealth.stealth_update =
         Some(crate::game_logic::object::StealthUpdateData {
             innate_stealth: false,
             granted_by_special_power: true,
@@ -128,7 +128,7 @@ fn stealth_fire_breaks_stealth() {
     {
         let _ = game_logic.host_object_mut(shooter_id).unwrap();
         let s = game_logic.objects.get_mut(&shooter_id).unwrap();
-        s.apply_grant_stealth(game_logic.frame);
+        s.apply_grant_stealth(game_logic.timing.frame);
         crate::fixture_content::arm_with_stats(
             s,
             crate::game_logic::Weapon {
@@ -139,12 +139,12 @@ fn stealth_fire_breaks_stealth() {
                 ..Default::default()
             },
         );
-        s.weapon.as_mut().unwrap().last_fire_time = -1.0;
+        s.armament.weapon.as_mut().unwrap().last_fire_time = -1.0;
         assert!(s.fire_at(
             target_id,
             0.0,
-            game_logic.frame,
-            &mut game_logic.combat_system,
+            game_logic.timing.frame,
+            &mut game_logic.weapons.combat_system,
             &mut game_logic.events.attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         ));
@@ -165,7 +165,7 @@ fn stealth_fire_breaks_stealth() {
 fn stealth_detection_expires() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
-    game_logic.templates.get_mut("TestInfantry").unwrap().stealth_update =
+    game_logic.definitions.templates.get_mut("TestInfantry").unwrap().stealth.stealth_update =
         Some(crate::game_logic::object::StealthUpdateData {
             stealth_delay_frames: 0,
             innate_stealth: false,
@@ -180,14 +180,14 @@ fn stealth_detection_expires() {
     game_logic.mark_stealth_detected(stealth_id, 5);
     assert!(!game_logic.host_object(stealth_id).unwrap().status.detected);
 
-    game_logic.frame = 4;
+    game_logic.timing.frame = 4;
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         game_logic.host_object(stealth_id).unwrap().status.detected,
         "must remain detected before expiry frame"
     );
 
-    game_logic.frame = 5;
+    game_logic.timing.frame = 5;
     game_logic.update_stealth_and_detection().unwrap();
     let stealth = game_logic.host_object(stealth_id).unwrap();
     assert!(
@@ -208,11 +208,11 @@ fn base_defense_patriot_auto_fires_without_attack_object() {
     {
         let p = game_logic.host_object(patriot_id).expect("patriot obj");
         assert!(
-            p.weapon.is_some(),
+            p.armament.weapon.is_some(),
             "Patriot must bind residual primary weapon"
         );
         assert!(
-            p.secondary_weapon.is_some(),
+            p.armament.secondary_weapon.is_some(),
             "Patriot must bind residual AA secondary"
         );
         assert!(
@@ -221,7 +221,7 @@ fn base_defense_patriot_auto_fires_without_attack_object() {
         );
         assert!(
             crate::game_logic::host_base_defense::is_base_defense_structure(
-                &p.template_name,
+                &p.identity.template_name,
                 p.is_kind_of(KindOf::Structure),
                 p.is_kind_of(KindOf::FSBaseDefense),
             ),
@@ -229,18 +229,18 @@ fn base_defense_patriot_auto_fires_without_attack_object() {
         );
         // No AttackObject: stay Idle with no target.
         assert_eq!(p.ai_state(), AIState::Idle);
-        assert!(p.target.is_none());
+        assert!(p.targeting.target.is_none());
     }
     {
         let p = game_logic.host_object_mut(patriot_id).unwrap();
-        if let Some(w) = p.weapon.as_mut() {
+        if let Some(w) = p.armament.weapon.as_mut() {
             w.last_fire_time = -10.0;
         }
     }
 
     let enemy_hp_before = game_logic
         .host_object(enemy_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     game_logic.feedback.health_events.clear_damage();
 
@@ -256,14 +256,14 @@ fn base_defense_patriot_auto_fires_without_attack_object() {
         game_logic.tick_logic_frame_with_script_effects(
             LOGIC_FRAME_TIMESTEP, None, None, effects, |_| {}, |_| {},
         );
-        observed_owned_flight |= game_logic.combat_system.projectiles_snapshot()
+        observed_owned_flight |= game_logic.weapons.combat_system.projectiles_snapshot()
             .iter().any(|projectile| projectile.missile_motion.is_some());
     }
     assert!(observed_owned_flight, "auto-fire must admit a real Patriot missile flight");
 
     let enemy_hp_after = game_logic
         .host_object(enemy_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     let logged = game_logic.feedback.health_events.drain_damage();
     let log_hit = logged
@@ -317,15 +317,15 @@ fn auto_fire_commits_its_target_before_the_frame_is_published() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
-    assert!(logic.host_object(attacker).unwrap().target.is_none());
-    let weapon = logic.host_object(attacker).and_then(|o| o.weapon.clone());
+    assert!(logic.host_object(attacker).unwrap().targeting.target.is_none());
+    let weapon = logic.host_object(attacker).and_then(|o| o.armament.weapon.clone());
     let pos = logic.host_object(attacker).unwrap().get_position();
     let _ = logic
         .auto_fire_apply_damage(attacker, victim, 10.0, pos, weapon.as_ref(), 0)
         .unwrap();
-    assert_eq!(logic.host_object(attacker).unwrap().target, Some(victim));
+    assert_eq!(logic.host_object(attacker).unwrap().targeting.target, Some(victim));
     let frame =
         crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let actor = frame.objects.iter().find(|row| row.id == attacker).unwrap();
@@ -360,11 +360,11 @@ fn camo_netting_structure_attack_and_damage_reveal() {
             .add_kind_of(KindOf::Attackable)
             .add_kind_of(KindOf::FSBaseDefense)
             .set_health(1000.0);
-        t.stealth_upgrades = vec![crate::game_logic::UpgradeMuxTriggers {
+        t.stealth.stealth_upgrades = vec![crate::game_logic::UpgradeMuxTriggers {
             triggered_by: vec!["Upgrade_GLACamoNetting".into()],
             ..Default::default()
         }];
-        t.stealth_update = Some(StealthUpdateData {
+        t.stealth.stealth_update = Some(StealthUpdateData {
             stealth_delay_frames: CAMO_NETTING_STEALTH_DELAY_FRAMES,
             forbidden_conditions: C::ATTACKING
                 .union(C::USING_ABILITY)
@@ -375,7 +375,7 @@ fn camo_netting_structure_attack_and_damage_reveal() {
             innate_stealth: false,
             ..Default::default()
         });
-        game_logic.templates.insert(name.to_string(), t);
+        game_logic.definitions.templates.insert(name.to_string(), t);
     }
 
     let barracks_id = game_logic
@@ -392,7 +392,7 @@ fn camo_netting_structure_attack_and_damage_reveal() {
     }
     for id in [tunnel_id, stinger_id] {
         assert!(
-            !game_logic.host_object(id).unwrap().concealment.innate_stealth,
+            !game_logic.host_object(id).unwrap().sensors.concealment.innate_stealth,
             "InnateStealth No: no CAN_STEALTH before the upgrade"
         );
     }
@@ -415,7 +415,7 @@ fn camo_netting_structure_attack_and_damage_reveal() {
     }
     assert!(
         game_logic
-            .players
+            .roster.players
             .get(&0)
             .is_some_and(|player| player.has_unlocked_upgrade(UPGRADE_GLA_CAMO_NETTING)),
         "producer research must complete before exercising CamoNetting stealth"
@@ -424,24 +424,24 @@ fn camo_netting_structure_attack_and_damage_reveal() {
     // While CAN_STEALTH was clear every update re-armed StealthDelay.
     for id in [tunnel_id, stinger_id] {
         let o = game_logic.host_object(id).unwrap();
-        assert!(o.concealment.innate_stealth, "StealthUpgrade sets CAN_STEALTH");
+        assert!(o.sensors.concealment.innate_stealth, "StealthUpgrade sets CAN_STEALTH");
         assert!(!o.status.stealthed, "cloak waits StealthDelay");
-        assert!(o.stealth_update.allowed_frame > game_logic.frame);
+        assert!(o.sensors.stealth_update.allowed_frame > game_logic.timing.frame);
     }
     let cloak_at = game_logic
         .host_object(tunnel_id)
-        .map(|o| o.stealth_update.allowed_frame)
+        .map(|o| o.sensors.stealth_update.allowed_frame)
         .unwrap_or(0);
-    game_logic.frame = cloak_at;
+    game_logic.timing.frame = cloak_at;
     game_logic.update_stealth_and_detection().unwrap();
     for id in [tunnel_id, stinger_id] {
         let o = game_logic.host_object(id).unwrap();
         assert!(o.status.stealthed, "cloaks once StealthDelay elapsed");
         assert!(
-            o.appearance.camo_friendly_opacity >= CAMO_NETTING_FRIENDLY_OPACITY_MIN - 0.01
-                && o.appearance.camo_friendly_opacity <= CAMO_NETTING_FRIENDLY_OPACITY_MAX + 0.01,
+            o.display.appearance.camo_friendly_opacity >= CAMO_NETTING_FRIENDLY_OPACITY_MIN - 0.01
+                && o.display.appearance.camo_friendly_opacity <= CAMO_NETTING_FRIENDLY_OPACITY_MAX + 0.01,
             "friendly pulse stays within FriendlyOpacityMin..Max, got {}",
-            o.appearance.camo_friendly_opacity
+            o.display.appearance.camo_friendly_opacity
         );
     }
 
@@ -451,11 +451,11 @@ fn camo_netting_structure_attack_and_damage_reveal() {
     {
         let o = game_logic.host_object(tunnel_id).unwrap();
         assert!(!o.status.stealthed, "damage reveals CamoNetting structure");
-        assert!(o.stealth_update.allowed_frame > game_logic.frame);
+        assert!(o.sensors.stealth_update.allowed_frame > game_logic.timing.frame);
     }
 
     // ATTACKING: IS_FIRING_WEAPON reveals.
-    game_logic.frame += 1;
+    game_logic.timing.frame += 1;
     {
         let s = game_logic.host_object_mut(stinger_id).unwrap();
         s.set_status_firing_weapon(true);
@@ -472,10 +472,10 @@ fn camo_netting_structure_attack_and_damage_reveal() {
         s.set_status_firing_weapon(false);
         s.set_status_using_ability(true);
     }
-    game_logic.frame = game_logic
+    game_logic.timing.frame = game_logic
         .host_object(stinger_id)
         .unwrap()
-        .stealth_update.allowed_frame;
+        .sensors.stealth_update.allowed_frame;
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         !game_logic.host_object(stinger_id).unwrap().status.stealthed,
@@ -485,13 +485,13 @@ fn camo_netting_structure_attack_and_damage_reveal() {
     // Idle + StealthDelay elapsed: the tunnel re-cloaks.
     {
         let t = game_logic.host_object_mut(tunnel_id).unwrap();
-        t.last_damage_timestamp = None;
+        t.active_body_ledger.last_damage_timestamp = None;
     }
-    game_logic.frame = game_logic
+    game_logic.timing.frame = game_logic
         .host_object(tunnel_id)
         .unwrap()
-        .stealth_update.allowed_frame
-        .max(game_logic.frame);
+        .sensors.stealth_update.allowed_frame
+        .max(game_logic.timing.frame);
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         game_logic.host_object(tunnel_id).unwrap().status.stealthed,
@@ -504,8 +504,8 @@ fn camo_netting_structure_attack_and_damage_reveal() {
         .expect("enemy tank");
     {
         let e = game_logic.host_object_mut(enemy_id).unwrap();
-        e.target = None;
-        e.vision.vision_range = 300.0;
+        e.targeting.target = None;
+        e.sensors.vision.vision_range = 300.0;
         crate::fixture_content::arm_with_stats(
             e,
             crate::game_logic::Weapon {
@@ -515,18 +515,18 @@ fn camo_netting_structure_attack_and_damage_reveal() {
                 ..Default::default()
             },
         );
-        e.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        e.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
     game_logic.mark_stealth_detected(tunnel_id, 0);
     assert!(!game_logic.host_object(tunnel_id).unwrap().status.detected);
-    assert!(game_logic.host_object(tunnel_id).unwrap().stealth_update.detection_expires_frame > game_logic.frame);
+    assert!(game_logic.host_object(tunnel_id).unwrap().sensors.stealth_update.detection_expires_frame > game_logic.timing.frame);
     // C++ wakeUpAndAttemptToTarget only arms the mood check; normal
     // auto-acquire decides engagement. No direct force-targeting.
     let enemy_after = game_logic.host_object(enemy_id).unwrap();
     assert!(
-        enemy_after.orders.next_mood_check_time == game_logic.frame
+        enemy_after.orders.next_mood_check_time == game_logic.timing.frame
             && enemy_after.orders.randomly_offset_mood_check
-            && enemy_after.target.is_none(),
+            && enemy_after.targeting.target.is_none(),
         "OrderIdleEnemiesToAttackMeUponReveal wakes the idle enemy mood check"
     );
 }

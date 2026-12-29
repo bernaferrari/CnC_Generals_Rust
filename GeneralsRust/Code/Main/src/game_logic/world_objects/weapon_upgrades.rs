@@ -67,7 +67,7 @@ impl GameLogic {
         canonical: &str,
     ) -> u32 {
         let mut n = 0u32;
-        for p in self.players.values_mut() {
+        for p in self.roster.players.values_mut() {
             if !recipients.matches_player(p) {
                 continue;
             }
@@ -130,7 +130,7 @@ mod recipient_owner_tests {
             same_faction_players(world, Team::USA);
             let mut template = ThingTemplate::new("RecipientInfantry");
             template.add_kind_of(KindOf::Infantry).set_health(100.0);
-            world.templates.insert("RecipientInfantry".into(), template);
+            world.definitions.templates.insert("RecipientInfantry".into(), template);
             let first = world
                 .create_object_for_player("RecipientInfantry", 0, glam::Vec3::ZERO)
                 .unwrap();
@@ -178,7 +178,7 @@ mod canonical_upgrade_visitation_tests {
             world.add_player(Player::new(7, Team::GLA, "SameFaction", false));
             let mut template = ThingTemplate::new("GLAInfantryWorker");
             template.add_kind_of(KindOf::Infantry).set_health(100.0);
-            world.templates.insert(template.name.clone(), template);
+            world.definitions.templates.insert(template.name.clone(), template);
         }
         let first = world
             .create_object_for_player("GLAInfantryWorker", 0, glam::Vec3::ZERO)
@@ -217,7 +217,7 @@ mod upgrade_lookup_admission_tests {
         let mut template = ThingTemplate::new("GLAInfantryWorker");
         template.add_kind_of(KindOf::Infantry).set_health(100.);
         world
-            .templates
+            .definitions.templates
             .insert(template.name.clone(), template.clone());
         let registered = world
             .create_object_for_player(&template.name, 0, glam::Vec3::ZERO)
@@ -228,7 +228,7 @@ mod upgrade_lookup_admission_tests {
         let mut raw = Object::new(template, raw_id, Team::GLA);
         raw.owner_player_id = Some(0);
         world.try_admit_host_object(raw).unwrap();
-        assert!(world.objects[&raw_id].team_instance_id.is_none());
+        assert!(world.objects[&raw_id].identity.team_instance_id.is_none());
         assert_eq!(world.ordered_upgrade_owner_object_ids(0), [registered]);
         let name = "Upgrade_GLAWorkerShoes";
         world.add_completed_player_upgrade(0, name);
@@ -255,7 +255,7 @@ mod anthrax_gamma_authored_tests {
         world.add_player(Player::new(7, Team::GLA, "Other", false));
         // Non-local owners with no active AI are intentionally barred from
         // combat admission, even when explicitly ordered to attack.
-        world.ai_manager.add_ai_player(7, Team::GLA, crate::ai::AIDifficulty::Medium);
+        world.behavior.ai_manager.add_ai_player(7, Team::GLA, crate::ai::AIDifficulty::Medium);
         world.set_ai_active(7, true);
         // Player::addUpgrade keys modules on the UpgradeTemplate mask; an
         // unknown name has no mask and triggers nothing.
@@ -293,7 +293,7 @@ mod anthrax_gamma_authored_tests {
         let later = world.create_object_for_player("CustomToxinVehicle", 0, glam::Vec3::ZERO).unwrap();
         let later_other = world.create_object_for_player("CustomToxinVehicle", 7, glam::Vec3::ZERO).unwrap();
         for (index, (id, damage)) in [(authored, 25.0), (later, 25.0), (named, 10.0), (other, 10.0), (later_other, 10.0)].into_iter().enumerate() {
-            assert_eq!(world.host_object(id).unwrap().weapon_slot(0).unwrap().damage, damage);
+            assert_eq!(world.host_object(id).unwrap().armament.slot(0).unwrap().damage, damage);
             let target = world.create_object("GammaTarget", Team::USA, glam::Vec3::new(50.0, 0.0, 0.0)).unwrap();
             let start = 100 + index as u64 * 100;
             world.set_current_frame(start);
@@ -307,7 +307,7 @@ mod anthrax_gamma_authored_tests {
                 world.apply_owned_projectileless_delayed_damage().unwrap();
                 let _ = world.update_owned_projectile_impacts(LOGIC_FRAME_TIMESTEP).unwrap();
             }
-            assert_eq!(world.host_object(target).unwrap().health.current, 1000.0 - damage, "shooter {id:?}");
+            assert_eq!(world.host_object(target).unwrap().active_body_ledger.health.current, 1000.0 - damage, "shooter {id:?}");
         }
     }
 }
@@ -335,7 +335,7 @@ mod authored_raptor_gate_tests {
             tpl.add_kind_of(KindOf::Aircraft)
                 .set_health(160.0)
                 .set_primary_weapon_name(primary);
-            gl.templates.insert(tpl_name.to_string(), tpl);
+            gl.definitions.templates.insert(tpl_name.to_string(), tpl);
         }
         let named = gl
             .create_object("AmericaJetRaptor", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -356,7 +356,7 @@ mod authored_raptor_gate_tests {
         let has = |gl: &GameLogic, id| {
             gl.host_object(id)
                 .unwrap()
-                .upgrades.applied_upgrades
+                .armament.upgrades.applied_upgrades
                 .contains(UPGRADE_AMERICA_LASER_MISSILES)
         };
         assert!(!has(&gl, named));

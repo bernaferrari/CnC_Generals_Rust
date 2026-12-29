@@ -11,7 +11,7 @@ fn daisy_cutter_host_path_queues_and_completes_area_damage() {
     // C++ SpecialPower.cpp:299-308 canUseSpecialPower requires an authored
     // SpecialPowerModule on the caster — scalar ready-flags alone are not
     // module evidence.
-    if let Some(tpl) = game_logic.templates.get_mut("TestTank") {
+    if let Some(tpl) = game_logic.definitions.templates.get_mut("TestTank") {
         attach_command_special_power(
             tpl,
             crate::command_system::SpecialPowerType::DaisyCutter,
@@ -39,27 +39,27 @@ fn daisy_cutter_host_path_queues_and_completes_area_damage() {
 
     {
         let enemy = game_logic.host_object_mut(enemy_id).expect("enemy");
-        enemy.health.current = 500.0;
-        enemy.health.maximum = 500.0;
-        enemy.template_mut().armor = 0.0;
+        enemy.active_body_ledger.health.current = 500.0;
+        enemy.active_body_ledger.health.maximum = 500.0;
+        enemy.template_mut().body.armor = 0.0;
     }
     {
         let friend = game_logic.host_object_mut(friend_id).expect("friend");
-        friend.health.current = 500.0;
-        friend.health.maximum = 500.0;
-        friend.template_mut().armor = 0.0;
+        friend.active_body_ledger.health.current = 500.0;
+        friend.active_body_ledger.health.maximum = 500.0;
+        friend.template_mut().body.armor = 0.0;
     }
     {
         let far = game_logic.host_object_mut(far_enemy_id).expect("far");
-        far.health.current = 500.0;
-        far.health.maximum = 500.0;
-        far.template_mut().armor = 0.0;
+        far.active_body_ledger.health.current = 500.0;
+        far.active_body_ledger.health.maximum = 500.0;
+        far.template_mut().body.armor = 0.0;
     }
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
-        caster.powers.special_power_cooldown = 10.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown = 10.0;
     }
 
     let target = Vec3::new(50.0, 0.0, 0.0);
@@ -85,8 +85,8 @@ fn daisy_cutter_host_path_queues_and_completes_area_damage() {
         "DaisyCutter must queue a pending host strike"
     );
     let caster = game_logic.host_object(caster_id).expect("caster after cmd");
-    assert!(!caster.powers.special_power_ready);
-    assert!(caster.powers.special_power_cooldown_remaining > 0.0);
+    assert!(!caster.abilities.powers.special_power_ready);
+    assert!(caster.abilities.powers.special_power_cooldown_remaining > 0.0);
     assert_eq!(caster.ai_state(), AIState::SpecialAbility);
     assert!(
         game_logic
@@ -97,11 +97,11 @@ fn daisy_cutter_host_path_queues_and_completes_area_damage() {
     );
 
     // Before impact delay: no damage.
-    let health_before = game_logic.host_object(enemy_id).unwrap().health.current;
-    game_logic.frame = 89;
+    let health_before = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
+    game_logic.timing.frame = 89;
     let _ = game_logic.update_special_power_strikes();
     assert_eq!(
-        game_logic.host_object(enemy_id).unwrap().health.current,
+        game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current,
         health_before,
         "no damage before impact frame"
     );
@@ -113,7 +113,7 @@ fn daisy_cutter_host_path_queues_and_completes_area_damage() {
     );
 
     // At impact: area damage + complete honesty.
-    game_logic.frame = 90;
+    game_logic.timing.frame = 90;
     let _ = game_logic.update_special_power_strikes();
 
     assert!(
@@ -124,7 +124,7 @@ fn daisy_cutter_host_path_queues_and_completes_area_damage() {
         "DaisyCutter must complete on impact frame"
     );
 
-    let enemy_after = game_logic.host_object(enemy_id).map(|o| o.health.current);
+    let enemy_after = game_logic.host_object(enemy_id).map(|o| o.active_body_ledger.health.current);
     // Epicenter damage is large enough to kill residual test tank or leave 0.
     let enemy_dealt = test_observed_damage_to(
         &game_logic.feedback.health_events,
@@ -148,21 +148,21 @@ fn daisy_cutter_host_path_queues_and_completes_area_damage() {
         500.0,
         game_logic
             .host_object(friend_id)
-            .map(|o| o.health.current)
+            .map(|o| o.active_body_ledger.health.current)
             .unwrap_or(0.0),
     );
     assert!(
         friend_dealt > 0.0
             || game_logic
                 .host_object(friend_id)
-                .map(|o| o.health.current < 500.0 || o.status.destroyed)
+                .map(|o| o.active_body_ledger.health.current < 500.0 || o.status.destroyed)
                 .unwrap_or(true),
         "friendly units take DaisyCutter residual damage (RadiusDamageAffects ALLIES) dealt={friend_dealt}"
     );
     assert!(
         game_logic
             .host_object(far_enemy_id)
-            .map(|o| (o.health.current - 500.0).abs() < 0.1)
+            .map(|o| (o.active_body_ledger.health.current - 500.0).abs() < 0.1)
             .unwrap_or(false),
         "enemies outside radius must be untouched"
     );
@@ -186,8 +186,8 @@ fn daisy_cutter_host_path_queues_and_completes_area_damage() {
         .completed_of_kind(HostSuperweaponKind::DaisyCutter);
     assert_eq!(completed.len(), 1);
     assert_eq!(completed[0].phase, HostStrikePhase::Completed);
-    assert!(completed[0].objects_hit >= 1);
-    assert!(completed[0].total_damage_applied > 0.0);
+    assert!(completed[0].result.objects_hit >= 1);
+    assert!(completed[0].result.total_damage_applied > 0.0);
 
     game_logic.process_destroy_list();
 }
@@ -201,7 +201,7 @@ fn a10_strike_host_path_queues_and_completes() {
     ensure_test_tank_template(&mut game_logic);
     ensure_test_player_for_team(&mut game_logic, Team::USA);
     // C++ SpecialPower.cpp:299-308: authored module evidence required.
-    if let Some(tpl) = game_logic.templates.get_mut("TestTank") {
+    if let Some(tpl) = game_logic.definitions.templates.get_mut("TestTank") {
         attach_command_special_power(
             tpl,
             crate::command_system::SpecialPowerType::Airstrike,
@@ -225,14 +225,14 @@ fn a10_strike_host_path_queues_and_completes() {
         .expect("enemy");
     {
         let enemy = game_logic.host_object_mut(enemy_id).expect("enemy");
-        enemy.health.current = 200.0;
-        enemy.health.maximum = 200.0;
-        enemy.template_mut().armor = 0.0;
+        enemy.active_body_ledger.health.current = 200.0;
+        enemy.active_body_ledger.health.maximum = 200.0;
+        enemy.template_mut().body.armor = 0.0;
     }
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
     }
 
     game_logic.queue_command(GameCommand {
@@ -259,7 +259,7 @@ fn a10_strike_host_path_queues_and_completes() {
     // each missile detonates on its own HeightDie. Drive the live flight tick
     // chain (same order as world_tick/step.rs) until the strike completes.
     for f in 1..=900u32 {
-        game_logic.frame = f;
+        game_logic.timing.frame = f;
         let _ = game_logic.update_a10_strike_flights();
         let _ = game_logic.update_special_power_strikes();
         if !game_logic
@@ -274,8 +274,8 @@ fn a10_strike_host_path_queues_and_completes() {
         .special_power_strikes()
         .completed_of_kind(HostSuperweaponKind::A10Strike);
     assert_eq!(completed.len(), 1);
-    assert!(completed[0].total_damage_applied > 0.0);
-    assert!(completed[0].objects_hit >= 1);
+    assert!(completed[0].result.total_damage_applied > 0.0);
+    assert!(completed[0].result.objects_hit >= 1);
 }
 
 #[test]
@@ -301,12 +301,12 @@ Weapon CarpetBombWeapon
 End
 ";
     fn drive_carpet_frame(world: &mut GameLogic, frame: u32) {
-        world.frame = frame;
+        world.timing.frame = frame;
         world.update_carpet_bomb_flights().unwrap();
         let payloads: Vec<_> = world
             .host_objects()
             .registered_values()
-            .filter(|object| object.payload.carpet_bomb_payload && object.is_alive())
+            .filter(|object| object.effects.payload.carpet_bomb_payload && object.is_alive())
             .map(|object| object.id)
             .collect();
         for id in payloads {
@@ -323,11 +323,11 @@ End
         generals_sim::weapon::WeaponDefinitionLoadType::Normal,
     )])
     .expect("CarpetBombWeapon catalog");
-    game_logic.combat_rules.weapon_definition_base = Some(catalog.clone());
-    game_logic.combat_rules.weapon_definitions = Some(catalog);
+    game_logic.rules.combat_rules.weapon_definition_base = Some(catalog.clone());
+    game_logic.rules.combat_rules.weapon_definitions = Some(catalog);
     ensure_test_tank_template(&mut game_logic);
     // C++ SpecialPower.cpp:299-308: authored module evidence required.
-    if let Some(tpl) = game_logic.templates.get_mut("TestTank") {
+    if let Some(tpl) = game_logic.definitions.templates.get_mut("TestTank") {
         attach_command_special_power(
             tpl,
             crate::command_system::SpecialPowerType::CarpetBomb,
@@ -362,15 +362,15 @@ End
 
     for id in [enemy_center_id, enemy_outer_id, far_enemy_id, friend_id] {
         let obj = game_logic.host_object_mut(id).expect("obj");
-        obj.health.current = 500.0;
-        obj.health.maximum = 500.0;
-        obj.template_mut().armor = 0.0;
+        obj.active_body_ledger.health.current = 500.0;
+        obj.active_body_ledger.health.maximum = 500.0;
+        obj.template_mut().body.armor = 0.0;
     }
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
-        caster.powers.special_power_cooldown = 10.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown = 10.0;
     }
 
     game_logic.queue_command(GameCommand {
@@ -394,7 +394,7 @@ End
         "CarpetBomb must queue a pending host strike"
     );
     let caster = game_logic.host_object(caster_id).expect("caster after cmd");
-    assert!(!caster.powers.special_power_ready);
+    assert!(!caster.abilities.powers.special_power_ready);
     assert_eq!(caster.ai_state(), AIState::SpecialAbility);
     assert!(
         game_logic
@@ -405,7 +405,7 @@ End
     );
 
     let expected_rng = game_engine::common::random_value::SessionRandom::from_state(
-        game_logic.logic_random.snapshot(),
+        game_logic.timing.logic_random.snapshot(),
     );
     for _ in 0..CARPET_BOMB_COUNT {
         let _ = expected_rng.next_real(-CARPET_BOMB_DROP_VARIANCE_X, CARPET_BOMB_DROP_VARIANCE_X);
@@ -416,25 +416,25 @@ End
     let health_before_center = game_logic
         .host_object(enemy_center_id)
         .unwrap()
-        .health
+        .active_body_ledger.health
         .current;
     let health_before_outer = game_logic
         .host_object(enemy_outer_id)
         .unwrap()
-        .health
+        .active_body_ledger.health
         .current;
     for f in 1..=CARPET_BOMB_DOOR_DELAY_FRAMES {
         drive_carpet_frame(&mut game_logic, f);
     }
     assert_eq!(
-        game_logic.deliveries.carpet_bomb.bombs_dropped, 0,
+        game_logic.special_ops.deliveries.carpet_bomb.bombs_dropped, 0,
         "no bomb drops before DoorDelay expires"
     );
     assert_eq!(
         game_logic
             .host_object(enemy_center_id)
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current,
         health_before_center,
         "no damage before first carpet bomb drops"
@@ -443,7 +443,7 @@ End
         game_logic
             .host_object(enemy_outer_id)
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current,
         health_before_outer,
         "no near-line damage before first carpet bomb drops"
@@ -481,10 +481,10 @@ End
 
     let center_hp = game_logic
         .host_object(enemy_center_id)
-        .map(|o| o.health.current);
+        .map(|o| o.active_body_ledger.health.current);
     let outer_hp = game_logic
         .host_object(enemy_outer_id)
-        .map(|o| o.health.current);
+        .map(|o| o.active_body_ledger.health.current);
     let center_dealt = test_observed_damage_to(
         &game_logic.feedback.health_events,
         enemy_center_id,
@@ -525,26 +525,26 @@ End
         500.0,
         game_logic
             .host_object(friend_id)
-            .map(|o| o.health.current)
+            .map(|o| o.active_body_ledger.health.current)
             .unwrap_or(0.0),
     );
     assert!(
         friend_dealt > 0.0
             || game_logic
                 .host_object(friend_id)
-                .map(|o| o.health.current < 500.0 || o.status.destroyed)
+                .map(|o| o.active_body_ledger.health.current < 500.0 || o.status.destroyed)
                 .unwrap_or(true),
         "friendly units take CarpetBombWeapon damage (RadiusDamageAffects ALLIES) dealt={friend_dealt}"
     );
     assert!(
         game_logic
             .host_object(far_enemy_id)
-            .map(|o| (o.health.current - 500.0).abs() < 0.1)
+            .map(|o| (o.active_body_ledger.health.current - 500.0).abs() < 0.1)
             .unwrap_or(false),
         "enemies off the bomb line must be untouched"
     );
     assert_eq!(
-        game_logic.logic_random.seed_words(),
+        game_logic.timing.logic_random.seed_words(),
         expected_rng.seed_words(),
         "releasing all 15 bombs must consume 2 logic-RNG draws per bomb (X and Y DropVariance)"
     );
@@ -554,7 +554,7 @@ End
         .completed_of_kind(HostSuperweaponKind::CarpetBomb);
     assert_eq!(completed.len(), 1);
     assert_eq!(completed[0].phase, HostStrikePhase::Completed);
-    assert_eq!(completed[0].multi_strike_applied, CARPET_BOMB_COUNT);
+    assert_eq!(completed[0].result.multi_strike_applied, CARPET_BOMB_COUNT);
 
     game_logic.process_destroy_list();
 }

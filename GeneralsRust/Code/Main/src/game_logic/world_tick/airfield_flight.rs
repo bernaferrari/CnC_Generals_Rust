@@ -30,7 +30,7 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let ids: Vec<ObjectId> = self.airfields.helipad_motion.aircraft().collect();
+        let ids: Vec<ObjectId> = self.logistics.airfields.helipad_motion.aircraft().collect();
         for id in ids {
             self.step_heli_takeoff_or_landing(id, effects)?;
         }
@@ -42,7 +42,7 @@ impl GameLogic {
         jet_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let Some(state) = self.airfields.helipad_motion.motion(jet_id) else {
+        let Some(state) = self.logistics.airfields.helipad_motion.motion(jet_id) else {
             return Ok(());
         };
         let Some((alive, pos)) = self
@@ -50,11 +50,11 @@ impl GameLogic {
             .get(&jet_id)
             .map(|jet| (jet.is_alive(), jet.get_position()))
         else {
-            self.airfields.helipad_motion.remove(jet_id);
+            self.logistics.airfields.helipad_motion.remove(jet_id);
             return Ok(());
         };
         if !alive {
-            self.airfields.helipad_motion.remove(jet_id);
+            self.logistics.airfields.helipad_motion.remove(jet_id);
             return Ok(());
         }
         // Motion: C++ JetAIUpdate.cpp:1073 issues the current leg's explicit
@@ -65,9 +65,9 @@ impl GameLogic {
             HelipadStep::EnRoute => {}
             // C++ increments the leg index after issuing its goal. The
             // next update issues the following point, without snapping.
-            HelipadStep::NextLeg(next) => self.airfields.helipad_motion.set_motion(jet_id, next),
+            HelipadStep::NextLeg(next) => self.logistics.airfields.helipad_motion.set_motion(jet_id, next),
             HelipadStep::Finished(done) => {
-                self.airfields.helipad_motion.remove(jet_id);
+                self.logistics.airfields.helipad_motion.remove(jet_id);
                 if done.landing {
                     // Contact: touchdown on the pad.
                     self.finish_helipad_landing(jet_id, done.airfield_id);

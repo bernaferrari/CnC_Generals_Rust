@@ -389,8 +389,8 @@ fn receiving_impulse_component_ignores_hostile_core_and_interleaved_peer() {
         || {
             use game_client::display::view::{CameraShakeType, Point3, View};
             let mut rules = game_engine::common::global_data::read().clone();
-            rules.shake_normal_intensity = 2.;
-            rules.max_shake_intensity = 100.;
+            rules.shake.shake_normal_intensity = 2.;
+            rules.shake.max_shake_intensity = 100.;
             // Another client's own Core view, shaking while this owner advances.
             let mut hostile = View::new();
             hostile.init();

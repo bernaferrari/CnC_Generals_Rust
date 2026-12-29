@@ -24,8 +24,8 @@ fn locomotor_advances_the_pose_that_is_published() {
             "BasicHumanLocomotor",
         )
         .expect("authored locomotor");
-        o.locomotor.locomotor_set_names = vec!["BasicHumanLocomotor".into()];
-        o.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+        o.motion.locomotor.locomotor_set_names = vec!["BasicHumanLocomotor".into()];
+        o.motion.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
         crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(o, &binding);
         o.movement.max_speed = 60.0;
         o.movement.velocity = glam::Vec3::ZERO;
@@ -125,7 +125,7 @@ fn waypoint_emits_its_final_destination() {
             .health(100.0)],
     );
     apply_skirmish_config(&mut logic, &cfg).expect("cfg");
-    if let Some(t) = logic.templates.get_mut("PathU") {
+    if let Some(t) = logic.definitions.templates.get_mut("PathU") {
         t.add_kind_of(KindOf::Infantry);
     }
     let id = logic
@@ -163,7 +163,7 @@ fn set_destination_emits_the_mobile_object_receipt() {
             .health(100.0)],
     );
     apply_skirmish_config(&mut logic, &cfg).expect("cfg");
-    if let Some(tmpl) = logic.templates.get_mut("MoveLogU") {
+    if let Some(tmpl) = logic.definitions.templates.get_mut("MoveLogU") {
         tmpl.add_kind_of(KindOf::Infantry);
     }
     let a = logic
@@ -341,7 +341,7 @@ fn gathering_is_published_after_the_ai_order() {
     {
         let mut t = ThingTemplate::new("SaU");
         t.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("SaU".into(), t);
+        logic.definitions.templates.insert("SaU".into(), t);
     }
     let oid = logic
         .create_object("SaU", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -373,7 +373,7 @@ fn repairing_is_published_for_the_receiving_worker() {
         let mut t = ThingTemplate::new("DzU");
         t.add_kind_of(KindOf::Vehicle);
         t.add_kind_of(KindOf::Worker);
-        logic.templates.insert("DzU".into(), t);
+        logic.definitions.templates.insert("DzU".into(), t);
     }
     let oid = logic
         .create_object("DzU", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -401,23 +401,23 @@ fn front_crush_publishes_the_front_condition_without_back_crush() {
     {
         let mut t = ThingTemplate::new("CrushMe");
         t.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("CrushMe".into(), t);
+        logic.definitions.templates.insert("CrushMe".into(), t);
     }
     let oid = logic
         .create_object("CrushMe", Team::USA, glam::Vec3::new(4.0, 0.0, 4.0))
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.front_crushed = true;
-        o.back_crushed = false;
-        o.collision.crusher_level = 1;
-        o.collision.crushable_level = 1;
+        o.active_body_ledger.front_crushed = true;
+        o.active_body_ledger.back_crushed = false;
+        o.motion.collision.crusher_level = 1;
+        o.motion.collision.crushable_level = 1;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
 
     assert!(row.damage.front_crushed && !row.damage.back_crushed);
-    assert!(logic.host_object(oid).unwrap().front_crushed);
+    assert!(logic.host_object(oid).unwrap().active_body_ledger.front_crushed);
 }
 
 #[test]
@@ -434,21 +434,21 @@ fn publication_preserves_the_waiting_path_request() {
     {
         let mut t = ThingTemplate::new("WaitUnit");
         t.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("WaitUnit".into(), t);
+        logic.definitions.templates.insert("WaitUnit".into(), t);
     }
     let oid = logic
         .create_object("WaitUnit", Team::USA, glam::Vec3::new(6.0, 0.0, 6.0))
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.navigation.waiting_for_path = true;
+        o.motion.navigation.waiting_for_path = true;
         o.movement.max_speed = 12.0;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
     assert_eq!(row.motion.move_max_speed, 12.0);
     let o = logic.host_object(oid).unwrap();
-    assert!(o.navigation.waiting_for_path);
+    assert!(o.motion.navigation.waiting_for_path);
 }
 
 #[test]
@@ -462,21 +462,21 @@ fn publication_preserves_locomotor_request_flags_and_frame_stamps() {
     {
         let mut t = ThingTemplate::new("LocoU");
         t.add_kind_of(KindOf::Vehicle);
-        logic.templates.insert("LocoU".into(), t);
+        logic.definitions.templates.insert("LocoU".into(), t);
     }
     let oid = logic
         .create_object("LocoU", Team::USA, glam::Vec3::new(9.0, 0.0, 9.0))
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.locomotor.locomotor_surfaces = 0b101; // ground|cliff
-        o.navigation.is_attack_path = true;
-        o.locomotor.is_braking = true;
-        o.blocking.is_blocked_and_stuck = false;
-        o.navigation.is_safe_path = true;
-        o.navigation.queue_for_path_frame = 3;
-        o.navigation.path_timestamp = 42;
-        o.navigation.waiting_for_path = true;
+        o.motion.locomotor.locomotor_surfaces = 0b101; // ground|cliff
+        o.motion.navigation.is_attack_path = true;
+        o.motion.locomotor.is_braking = true;
+        o.motion.blocking.is_blocked_and_stuck = false;
+        o.motion.navigation.is_safe_path = true;
+        o.motion.navigation.queue_for_path_frame = 3;
+        o.motion.navigation.path_timestamp = 42;
+        o.motion.navigation.waiting_for_path = true;
         o.movement.max_speed = 15.0;
     }
     let frame = publish(&mut logic);
@@ -484,9 +484,9 @@ fn publication_preserves_locomotor_request_flags_and_frame_stamps() {
     assert_eq!(row.motion.move_max_speed, 15.0);
     let o = logic.host_object(oid).unwrap();
 
-    assert_eq!(o.locomotor.locomotor_surfaces, 0b101);
-    assert!(o.navigation.is_attack_path && o.locomotor.is_braking && o.navigation.is_safe_path && o.navigation.waiting_for_path);
-    assert_eq!((o.navigation.queue_for_path_frame, o.navigation.path_timestamp), (3, 42));
+    assert_eq!(o.motion.locomotor.locomotor_surfaces, 0b101);
+    assert!(o.motion.navigation.is_attack_path && o.motion.locomotor.is_braking && o.motion.navigation.is_safe_path && o.motion.navigation.waiting_for_path);
+    assert_eq!((o.motion.navigation.queue_for_path_frame, o.motion.navigation.path_timestamp), (3, 42));
 }
 
 #[test]
@@ -500,7 +500,7 @@ fn publication_preserves_blocked_path_state_and_exact_peer_ids() {
     {
         let mut t = ThingTemplate::new("BlockU");
         t.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("BlockU".into(), t);
+        logic.definitions.templates.insert("BlockU".into(), t);
     }
     let oid = logic
         .create_object("BlockU", Team::USA, glam::Vec3::new(12.0, 0.0, 12.0))
@@ -510,11 +510,11 @@ fn publication_preserves_blocked_path_state_and_exact_peer_ids() {
         .expect("other");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.blocking.cur_max_blocked_speed = 3.5;
-        o.blocking.num_frames_blocked = 7;
-        o.blocking.is_blocked = true;
-        o.movement_yield.move_away_from = Some(other);
-        o.navigation.requested_victim_id = Some(other);
+        o.motion.blocking.cur_max_blocked_speed = 3.5;
+        o.motion.blocking.num_frames_blocked = 7;
+        o.motion.blocking.is_blocked = true;
+        o.motion.movement_yield.move_away_from = Some(other);
+        o.motion.navigation.requested_victim_id = Some(other);
         o.movement.max_speed = 10.0;
     }
     let frame = publish(&mut logic);
@@ -522,10 +522,10 @@ fn publication_preserves_blocked_path_state_and_exact_peer_ids() {
     assert_eq!(row.motion.move_max_speed, 10.0);
     let o = logic.host_object(oid).unwrap();
 
-    assert_eq!((o.blocking.cur_max_blocked_speed, o.blocking.num_frames_blocked), (3.5, 7));
-    assert!(o.blocking.is_blocked);
+    assert_eq!((o.motion.blocking.cur_max_blocked_speed, o.motion.blocking.num_frames_blocked), (3.5, 7));
+    assert!(o.motion.blocking.is_blocked);
     assert_eq!(
-        (o.movement_yield.move_away_from, o.navigation.requested_victim_id),
+        (o.motion.movement_yield.move_away_from, o.motion.navigation.requested_victim_id),
         (Some(other), Some(other))
     );
 }
@@ -544,7 +544,7 @@ fn published_path_retains_the_receiving_velocity_and_cursor() {
         t.set_health(200.0);
         t.add_kind_of(KindOf::Selectable);
         t.add_kind_of(KindOf::Vehicle);
-        logic.templates.insert("MvU".into(), t);
+        logic.definitions.templates.insert("MvU".into(), t);
     }
     let oid = logic
         .create_object("MvU", Team::USA, glam::Vec3::new(26.0, 0.0, 26.0))
@@ -583,7 +583,7 @@ fn attitude_is_isolated_across_publication_restore_and_peer_reset() {
         let mut template = ThingTemplate::new("AttitudeOwner");
         template.set_health(100.0);
         template.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("AttitudeOwner".into(), template);
+        logic.definitions.templates.insert("AttitudeOwner".into(), template);
         let id = logic
             .create_object("AttitudeOwner", Team::USA, glam::Vec3::new(15.0, 0.0, 15.0))
             .unwrap();
@@ -616,7 +616,7 @@ fn attitude_is_isolated_across_publication_restore_and_peer_reset() {
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&first).unwrap();
     let mut restored = GameLogic::new();
-    restored.templates = first.templates.clone();
+    restored.definitions.templates = first.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
@@ -663,7 +663,7 @@ fn authored_mood_attack_check_rate_controls_idle_scan_frame_schedule() {
 
     // INI durations are milliseconds rounded up to logic frames: 250ms * 30fps = 7.5 -> 8.
     assert_eq!(world.host_object(id).unwrap().orders.mood_attack_check_rate, 8);
-    world.frame = 10;
+    world.timing.frame = 10;
     world.host_object_mut(id).unwrap().orders.randomly_offset_mood_check = false;
     assert!(world.get_next_mood_target(id, true, true).is_none());
     assert_eq!(world.host_object(id).unwrap().orders.next_mood_check_time, 18);
@@ -677,7 +677,7 @@ fn default_mood_attack_check_rate_is_cpp_two_seconds_before_scan_scheduling() {
     // AIUpdateModuleData's constructor default is LOGICFRAMES_PER_SECOND * 2 (60),
     // not the legacy one-second host residual.
     assert_eq!(world.host_object(id).unwrap().orders.mood_attack_check_rate, 60);
-    world.frame = 4;
+    world.timing.frame = 4;
     world.host_object_mut(id).unwrap().orders.randomly_offset_mood_check = false;
     assert!(world.get_next_mood_target(id, true, true).is_none());
     assert_eq!(world.host_object(id).unwrap().orders.next_mood_check_time, 64);
@@ -694,7 +694,7 @@ fn publication_preserves_the_owners_mood_configuration() {
     {
         let mut t = ThingTemplate::new("MoodU");
         t.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("MoodU".into(), t);
+        logic.definitions.templates.insert("MoodU".into(), t);
     }
     let oid = logic
         .create_object("MoodU", Team::USA, glam::Vec3::new(40.0, 0.0, 40.0))
@@ -726,42 +726,42 @@ fn publication_preserves_motive_force_and_collision_state() {
     {
         let mut t = ThingTemplate::new("PhysU");
         t.add_kind_of(KindOf::Vehicle);
-        logic.templates.insert("PhysU".into(), t);
+        logic.definitions.templates.insert("PhysU".into(), t);
     }
     let oid = logic
         .create_object("PhysU", Team::USA, glam::Vec3::new(70.0, 0.0, 70.0))
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.physics.motive_force_expires = 12;
-        o.physics.physics_mass = 2.5;
-        o.physics.pending_velocity_change = glam::Vec3::new(1.0, 0.0, 0.5);
-        o.physics.forward_friction = 0.15;
-        o.physics.lateral_friction = 0.2;
-        o.physics.z_friction = 0.1;
-        o.collision.can_path_through_units = true;
-        o.collision.ignore_collisions_until_frame = 40;
+        o.motion.physics.motive_force_expires = 12;
+        o.motion.physics.physics_mass = 2.5;
+        o.motion.physics.pending_velocity_change = glam::Vec3::new(1.0, 0.0, 0.5);
+        o.motion.physics.forward_friction = 0.15;
+        o.motion.physics.lateral_friction = 0.2;
+        o.motion.physics.z_friction = 0.1;
+        o.motion.collision.can_path_through_units = true;
+        o.motion.collision.ignore_collisions_until_frame = 40;
         o.orders.is_panicking = true;
-        o.movement_yield.move_away_frames = 5;
-        o.physics.aerodynamic_friction = 0.05;
-        o.physics_motion.extra_friction = 0.02;
-        o.physics_motion.apply_friction_2d_when_airborne = true;
-        o.physics.center_of_mass_offset = -0.5;
-        o.physics.pitch_roll_yaw_factor = 1.2;
-        o.collision.immune_to_falling_damage = true;
+        o.motion.movement_yield.move_away_frames = 5;
+        o.motion.physics.aerodynamic_friction = 0.05;
+        o.motion.physics_motion.extra_friction = 0.02;
+        o.motion.physics_motion.apply_friction_2d_when_airborne = true;
+        o.motion.physics.center_of_mass_offset = -0.5;
+        o.motion.physics.pitch_roll_yaw_factor = 1.2;
+        o.motion.collision.immune_to_falling_damage = true;
     }
     let _frame = publish(&mut logic);
     let o = logic.host_object(oid).unwrap();
 
-    assert_eq!(o.physics.motive_force_expires, 12);
+    assert_eq!(o.motion.physics.motive_force_expires, 12);
     assert!(o.is_motive(11));
     assert!(!o.is_motive(12));
-    assert_eq!(o.physics.physics_mass, 2.5);
-    assert_eq!(o.physics.pending_velocity_change, Vec3::new(1.0, 0.0, 0.5));
-    assert!(o.collision.can_path_through_units && o.orders.is_panicking);
-    assert_eq!(o.collision.ignore_collisions_until_frame, 40);
-    assert_eq!(o.physics.aerodynamic_friction, 0.05);
-    assert!(o.collision.immune_to_falling_damage);
+    assert_eq!(o.motion.physics.physics_mass, 2.5);
+    assert_eq!(o.motion.physics.pending_velocity_change, Vec3::new(1.0, 0.0, 0.5));
+    assert!(o.motion.collision.can_path_through_units && o.orders.is_panicking);
+    assert_eq!(o.motion.collision.ignore_collisions_until_frame, 40);
+    assert_eq!(o.motion.physics.aerodynamic_friction, 0.05);
+    assert!(o.motion.collision.immune_to_falling_damage);
 }
 
 #[test]
@@ -775,7 +775,7 @@ fn publication_preserves_landing_and_pending_bounce_audio() {
     {
         let mut t = ThingTemplate::new("BounceU");
         t.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("BounceU".into(), t);
+        logic.definitions.templates.insert("BounceU".into(), t);
     }
     let oid = logic
         .create_object("BounceU", Team::USA, glam::Vec3::new(80.0, 0.0, 80.0))
@@ -785,26 +785,26 @@ fn publication_preserves_landing_and_pending_bounce_audio() {
         .expect("other");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.collision.kill_when_resting_on_ground = true;
-        o.collision.landing_bounce.events = 3;
-        o.collision.landing_bounce.fall_dy = 12.0;
-        o.collision.landing_bounce.sound_name = "Module:Bounce".into();
-        o.collision.landing_bounce.volume = 0.75;
-        o.collision.landing_bounce.audio_pending = 2;
-        o.collision.allow_collide_force = false;
-        o.collision.collision_interaction.last_collidee = Some(other);
-        o.collision.collision_interaction.ignore_collisions_with = Some(other);
+        o.motion.collision.kill_when_resting_on_ground = true;
+        o.motion.collision.landing_bounce.events = 3;
+        o.motion.collision.landing_bounce.fall_dy = 12.0;
+        o.motion.collision.landing_bounce.sound_name = "Module:Bounce".into();
+        o.motion.collision.landing_bounce.volume = 0.75;
+        o.motion.collision.landing_bounce.audio_pending = 2;
+        o.motion.collision.allow_collide_force = false;
+        o.motion.collision.collision_interaction.last_collidee = Some(other);
+        o.motion.collision.collision_interaction.ignore_collisions_with = Some(other);
     }
     let _frame = publish(&mut logic);
     let o = logic.host_object(oid).unwrap();
 
-    assert!(o.collision.kill_when_resting_on_ground);
-    assert_eq!((o.collision.landing_bounce.events, o.collision.landing_bounce.audio_pending), (3, 2));
-    assert_eq!(o.collision.landing_bounce.fall_dy, 12.0);
-    assert_eq!(o.collision.landing_bounce.sound_name, "Module:Bounce");
-    assert_eq!(o.collision.landing_bounce.volume, 0.75);
-    assert!(!o.collision.allow_collide_force);
-    assert_eq!(o.collision.collision_interaction.last_collidee, Some(other));
+    assert!(o.motion.collision.kill_when_resting_on_ground);
+    assert_eq!((o.motion.collision.landing_bounce.events, o.motion.collision.landing_bounce.audio_pending), (3, 2));
+    assert_eq!(o.motion.collision.landing_bounce.fall_dy, 12.0);
+    assert_eq!(o.motion.collision.landing_bounce.sound_name, "Module:Bounce");
+    assert_eq!(o.motion.collision.landing_bounce.volume, 0.75);
+    assert!(!o.motion.collision.allow_collide_force);
+    assert_eq!(o.motion.collision.collision_interaction.last_collidee, Some(other));
 }
 
 #[test]
@@ -820,39 +820,39 @@ fn publication_preserves_locomotor_height_turning_and_path_state() {
     {
         let mut t = ThingTemplate::new("LocoU");
         t.add_kind_of(KindOf::Vehicle);
-        logic.templates.insert("LocoU".into(), t);
+        logic.definitions.templates.insert("LocoU".into(), t);
     }
     let oid = logic
         .create_object("LocoU", Team::USA, glam::Vec3::new(150.0, 0.0, 150.0))
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.navigation.is_approach_path = true;
-        o.surface.on_invalid_movement_terrain = true;
-        o.physics_motion.was_airborne_last_frame = true;
-        o.locomotor.moving_backwards = true;
-        o.locomotor.no_slow_down_as_approaching_dest = true;
-        o.locomotor.turn_pivot_offset = -0.5;
-        o.locomotor.wander_width_factor = 0.2;
-        o.locomotor.loco_preferred_height = 40.0;
-        o.locomotor.loco_preferred_height_damping = 0.7;
-        o.locomotor.loco_appearance = LocomotorAppearance::Wings;
-        o.locomotor.loco_behavior_z = LocomotorBehaviorZ::AbsoluteHeight;
-        o.locomotor.min_turn_speed = 5.5;
-        o.physics.physics_turning = crate::game_logic::PhysicsTurningType::TurnPositive;
+        o.motion.navigation.is_approach_path = true;
+        o.motion.surface.on_invalid_movement_terrain = true;
+        o.motion.physics_motion.was_airborne_last_frame = true;
+        o.motion.locomotor.moving_backwards = true;
+        o.motion.locomotor.no_slow_down_as_approaching_dest = true;
+        o.motion.locomotor.turn_pivot_offset = -0.5;
+        o.motion.locomotor.wander_width_factor = 0.2;
+        o.motion.locomotor.loco_preferred_height = 40.0;
+        o.motion.locomotor.loco_preferred_height_damping = 0.7;
+        o.motion.locomotor.loco_appearance = LocomotorAppearance::Wings;
+        o.motion.locomotor.loco_behavior_z = LocomotorBehaviorZ::AbsoluteHeight;
+        o.motion.locomotor.min_turn_speed = 5.5;
+        o.motion.physics.physics_turning = crate::game_logic::PhysicsTurningType::TurnPositive;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
     assert!(row.motion.moving_backwards);
     let o = logic.host_object(oid).unwrap();
 
-    assert!(o.navigation.is_approach_path && o.physics_motion.was_airborne_last_frame && o.locomotor.moving_backwards);
-    assert_eq!((o.locomotor.turn_pivot_offset, o.locomotor.loco_preferred_height), (-0.5, 40.0));
-    assert_eq!(o.locomotor.loco_appearance, LocomotorAppearance::Wings);
-    assert_eq!(o.locomotor.loco_behavior_z, LocomotorBehaviorZ::AbsoluteHeight);
-    assert_eq!(o.locomotor.min_turn_speed, 5.5);
+    assert!(o.motion.navigation.is_approach_path && o.motion.physics_motion.was_airborne_last_frame && o.motion.locomotor.moving_backwards);
+    assert_eq!((o.motion.locomotor.turn_pivot_offset, o.motion.locomotor.loco_preferred_height), (-0.5, 40.0));
+    assert_eq!(o.motion.locomotor.loco_appearance, LocomotorAppearance::Wings);
+    assert_eq!(o.motion.locomotor.loco_behavior_z, LocomotorBehaviorZ::AbsoluteHeight);
+    assert_eq!(o.motion.locomotor.min_turn_speed, 5.5);
     assert_eq!(
-        o.physics.physics_turning,
+        o.motion.physics.physics_turning,
         crate::game_logic::PhysicsTurningType::TurnPositive
     );
 }
@@ -868,7 +868,7 @@ fn publication_preserves_target_requests_and_pending_actor_state() {
     {
         let mut t = ThingTemplate::new("AiU");
         t.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("AiU".into(), t);
+        logic.definitions.templates.insert("AiU".into(), t);
     }
     let oid = logic
         .create_object("AiU", Team::USA, glam::Vec3::new(170.0, 0.0, 170.0))
@@ -878,31 +878,31 @@ fn publication_preserves_target_requests_and_pending_actor_state() {
         .expect("v");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.navigation.requested_victim_id = Some(victim);
-        o.navigation.requested_destination = Some(glam::Vec3::new(9.0, 0.0, 8.0));
+        o.motion.navigation.requested_victim_id = Some(victim);
+        o.motion.navigation.requested_destination = Some(glam::Vec3::new(9.0, 0.0, 8.0));
         o.set_prev_victim_pos(Some(glam::Vec3::new(1.0, 2.0, 3.0)));
         o.orders.crate_created = Some(ObjectId(99));
         o.set_guard_retaliate_victim(Some(victim));
         o.set_guard_retaliate_anchor(Some(glam::Vec3::new(4.0, 0.0, 5.0)));
-        o.navigation.path_timestamp = 77;
-        o.disguise.pending_template = Some("FakeTank".into());
-        o.disguise.pending_team = Some(Team::GLA);
+        o.motion.navigation.path_timestamp = 77;
+        o.sensors.disguise.pending_template = Some("FakeTank".into());
+        o.sensors.disguise.pending_team = Some(Team::GLA);
         o.set_weapon_condition_at_frame(5, true, 0);
-        o.upgrades.armor_crate_upgrade = 1;
-        o.appearance.selection_flash.remaining = 15;
+        o.armament.upgrades.armor_crate_upgrade = 1;
+        o.display.appearance.selection_flash.remaining = 15;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
     assert_eq!(row.selection.flash_remaining, 15);
     let o = logic.host_object(oid).unwrap();
 
-    assert_eq!(o.navigation.requested_victim_id, Some(victim));
-    assert_eq!(o.navigation.requested_destination, Some(Vec3::new(9.0, 0.0, 8.0)));
+    assert_eq!(o.motion.navigation.requested_victim_id, Some(victim));
+    assert_eq!(o.motion.navigation.requested_destination, Some(Vec3::new(9.0, 0.0, 8.0)));
     assert_eq!(o.prev_victim_pos(), Some(Vec3::new(1.0, 2.0, 3.0)));
     assert_eq!(o.orders.crate_created, Some(ObjectId(99)));
     assert_eq!(o.guard_retaliate_victim(), Some(victim));
-    assert_eq!(o.navigation.path_timestamp, 77);
-    assert_eq!(o.disguise.pending_template.as_deref(), Some("FakeTank"));
-    assert_eq!(o.disguise.pending_team, Some(Team::GLA));
+    assert_eq!(o.motion.navigation.path_timestamp, 77);
+    assert_eq!(o.sensors.disguise.pending_template.as_deref(), Some("FakeTank"));
+    assert_eq!(o.sensors.disguise.pending_team, Some(Team::GLA));
     assert_eq!(o.weapon_crate_upgrade(), 2);
 }

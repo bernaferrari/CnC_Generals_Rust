@@ -10,10 +10,10 @@ fn point_defense_intercept_spawns_laser_beam_object() {
     ensure_test_tank_template(&mut logic);
     let mut paladin = crate::game_logic::ThingTemplate::new("AmericaTankPaladin");
     paladin.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    logic.templates.insert("AmericaTankPaladin".into(), paladin);
+    logic.definitions.templates.insert("AmericaTankPaladin".into(), paladin);
     let mut missile = crate::game_logic::ThingTemplate::new("ScudStormMissile");
     missile.add_kind_of(KindOf::Projectile).set_health(50.0);
-    logic.templates.insert("ScudStormMissile".into(), missile);
+    logic.definitions.templates.insert("ScudStormMissile".into(), missile);
     let carrier = logic
         .create_object("AmericaTankPaladin", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -21,7 +21,7 @@ fn point_defense_intercept_spawns_laser_beam_object() {
     let threat = logic
         .create_object("ScudStormMissile", Team::GLA, Vec3::new(30.0, 20.0, 0.0))
         .unwrap();
-    logic.frame = 1;
+    logic.timing.frame = 1;
     step_test_point_defense(&mut logic);
     assert!(
         logic.observations.combat.point_defense_intercepts >= 1,
@@ -34,11 +34,11 @@ fn point_defense_intercept_spawns_laser_beam_object() {
         .find(|(_, _, lifetime)| lifetime.kind == generals_sim::combat::laser_beam::LaserBeamKind::Weapon)
         .map(|(_, beam, _)| beam)
         .expect("PDL beam object");
-    assert_eq!(beam.template_name, PDL_LASER_BEAM_DEFAULT);
+    assert_eq!(beam.identity.template_name, PDL_LASER_BEAM_DEFAULT);
     let bid = beam.id;
     assert!(logic.observations.combat.weapon_laser_beams_spawned >= 1);
-    logic.frame = logic
-        .frame
+    logic.timing.frame = logic
+        .timing.frame
         .saturating_add(PDL_LASER_BEAM_LIFETIME_FRAMES + 2);
     logic.update_weapon_laser_beam_objects();
     assert!(
@@ -60,7 +60,7 @@ fn particle_cannon_spawns_connector_laser_objects() {
     let mut puc = crate::game_logic::ThingTemplate::new("AmericaParticleUplinkCannon");
     puc.add_kind_of(KindOf::Structure).set_health(5000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaParticleUplinkCannon".into(), puc);
     let caster = logic
         .create_object(
@@ -69,25 +69,25 @@ fn particle_cannon_spawns_connector_laser_objects() {
             Vec3::new(10.0, 0.0, 10.0),
         )
         .unwrap();
-    let bid = logic.special_power_strikes.spawn_beam_field(
+    let bid = logic.special_ops.special_power_strikes.spawn_beam_field(
         caster,
         Team::USA,
         Vec3::new(400.0, 0.0, 400.0),
-        logic.frame,
+        logic.timing.frame,
         1,
     );
     logic.spawn_particle_connector_laser_objects_for_new_beams();
-    assert!(logic.special_power_strikes.connector_objects_spawned() >= 2);
+    assert!(logic.special_ops.special_power_strikes.connector_objects_spawned() >= 2);
     let names: Vec<_> = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.area_effect.particle_connector_laser)
-        .map(|o| o.template_name.clone())
+        .filter(|o| o.effects.area_effect.particle_connector_laser)
+        .map(|o| o.identity.template_name.clone())
         .collect();
     assert!(names.iter().any(|n| n == PARTICLE_CONNECTOR_MEDIUM_LASER));
     assert!(names.iter().any(|n| n == PARTICLE_CONNECTOR_INTENSE_LASER));
     let field = logic
-        .special_power_strikes
+        .special_ops.special_power_strikes
         .beam_fields()
         .iter()
         .find(|f| f.id == bid)
@@ -95,7 +95,7 @@ fn particle_cannon_spawns_connector_laser_objects() {
     assert_eq!(field.connector_object_ids.len(), 2);
     let ids = field.connector_object_ids.clone();
     let exp = field.expires_frame;
-    logic.frame = exp + 2;
+    logic.timing.frame = exp + 2;
     let _ = logic.update_particle_connector_laser_objects();
     for id in ids {
         assert!(
@@ -116,7 +116,7 @@ fn particle_cannon_spawns_orbital_laser_object() {
     let mut puc = crate::game_logic::ThingTemplate::new("AmericaParticleUplinkCannon");
     puc.add_kind_of(KindOf::Structure).set_health(5000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaParticleUplinkCannon".into(), puc);
     let caster = logic
         .create_object(
@@ -125,38 +125,38 @@ fn particle_cannon_spawns_orbital_laser_object() {
             Vec3::new(0.0, 0.0, 0.0),
         )
         .unwrap();
-    let bid = logic.special_power_strikes.spawn_beam_field(
+    let bid = logic.special_ops.special_power_strikes.spawn_beam_field(
         caster,
         Team::USA,
         Vec3::new(300.0, 0.0, 300.0),
-        logic.frame,
+        logic.timing.frame,
         1,
     );
     logic.spawn_particle_orbital_laser_objects_for_new_beams();
-    assert!(logic.special_power_strikes.beam_objects_spawned() >= 1);
+    assert!(logic.special_ops.special_power_strikes.beam_objects_spawned() >= 1);
     let laser = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.area_effect.particle_orbital_laser)
+        .find(|o| o.effects.area_effect.particle_orbital_laser)
         .expect("OrbitalLaser");
-    assert_eq!(laser.template_name, PARTICLE_ORBITAL_LASER_NAME);
+    assert_eq!(laser.identity.template_name, PARTICLE_ORBITAL_LASER_NAME);
     assert!((laser.get_position().y - 500.0).abs() < 0.01);
     let lid = laser.id;
     let bound = logic
-        .special_power_strikes
+        .special_ops.special_power_strikes
         .beam_fields()
         .iter()
         .find(|f| f.id == bid)
         .and_then(|f| f.object_id);
     assert_eq!(bound, Some(lid));
     let exp = logic
-        .special_power_strikes
+        .special_ops.special_power_strikes
         .beam_fields()
         .iter()
         .find(|f| f.id == bid)
         .map(|f| f.expires_frame)
         .unwrap();
-    logic.frame = exp + 2;
+    logic.timing.frame = exp + 2;
     let _ = logic.update_particle_orbital_laser_objects();
     assert!(
         logic
@@ -177,7 +177,7 @@ fn particle_uplink_spawns_trail_remnant_objects() {
     let mut puc = crate::game_logic::ThingTemplate::new("AmericaParticleUplinkCannon");
     puc.add_kind_of(KindOf::Structure).set_health(5000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaParticleUplinkCannon".into(), puc);
     let caster = logic
         .create_object(
@@ -187,32 +187,32 @@ fn particle_uplink_spawns_trail_remnant_objects() {
         )
         .unwrap();
     // Spawn remnant field residual directly via strike registry.
-    let rid = logic.special_power_strikes.spawn_remnant_field(
+    let rid = logic.special_ops.special_power_strikes.spawn_remnant_field(
         caster,
         Team::USA,
         Vec3::new(50.0, 0.0, 50.0),
-        logic.frame,
+        logic.timing.frame,
         1,
         1,
     );
     // Manually mark as spawned this frame (spawn_remnant_field already pushes).
     logic.spawn_particle_trail_remnant_objects_for_new_fields();
-    assert!(logic.special_power_strikes.remnant_objects_spawned() >= 1);
+    assert!(logic.special_ops.special_power_strikes.remnant_objects_spawned() >= 1);
     let obj = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.area_effect.particle_trail_remnant)
+        .find(|o| o.effects.area_effect.particle_trail_remnant)
         .expect("trail remnant object");
-    assert_eq!(obj.template_name, PARTICLE_REMNANT_OBJECT_NAME);
+    assert_eq!(obj.identity.template_name, PARTICLE_REMNANT_OBJECT_NAME);
     let oid = obj.id;
     let bound = logic
-        .special_power_strikes
+        .special_ops.special_power_strikes
         .remnant_fields()
         .iter()
         .find(|f| f.id == rid)
         .and_then(|f| f.object_id);
     assert_eq!(bound, Some(oid));
-    logic.frame = PARTICLE_REMNANT_DURATION_FRAMES + 5;
+    logic.timing.frame = PARTICLE_REMNANT_DURATION_FRAMES + 5;
     let _ = logic.update_particle_trail_remnant_objects();
     assert!(
         logic
@@ -234,7 +234,7 @@ fn particle_cannon_emp_mid_beam_abort_keeps_pulses_through_decay_tail() {
     let mut puc = crate::game_logic::ThingTemplate::new("AmericaParticleUplinkCannon");
     puc.add_kind_of(KindOf::Structure).set_health(5000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaParticleUplinkCannon".into(), puc);
     let caster = logic
         .create_object(
@@ -246,9 +246,9 @@ fn particle_cannon_emp_mid_beam_abort_keeps_pulses_through_decay_tail() {
     let victim = logic
         .create_object("TestTank", Team::GLA, Vec3::ZERO)
         .unwrap();
-    let spawn = logic.frame;
+    let spawn = logic.timing.frame;
     let bid = logic
-        .special_power_strikes
+        .special_ops.special_power_strikes
         .spawn_beam_field(caster, Team::USA, Vec3::ZERO, spawn, 1);
 
     let mut hit = false;
@@ -256,30 +256,30 @@ fn particle_cannon_emp_mid_beam_abort_keeps_pulses_through_decay_tail() {
         let _ = logic.update_particle_beam_fields();
         let health = logic
             .host_object(victim)
-            .map(|o| o.health.current)
+            .map(|o| o.active_body_ledger.health.current)
             .unwrap_or(0.0);
         if health < 250.0 {
             hit = true;
             break;
         }
-        logic.frame = logic.frame.saturating_add(1);
+        logic.timing.frame = logic.timing.frame.saturating_add(1);
     }
     assert!(hit, "beam must start damaging the tank before EMP");
     let health_at_emp = logic
         .host_object(victim)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(health_at_emp > 0.0, "tank must still be alive at EMP");
     let pulses_at_emp = logic
-        .special_power_strikes
+        .special_ops.special_power_strikes
         .beam_fields()
         .iter()
         .find(|f| f.id == bid)
-        .map(|f| f.pulses_made)
+        .map(|f| f.pulse.pulses_made)
         .unwrap_or(0);
     assert!(pulses_at_emp < PARTICLE_BEAM_TOTAL_PULSES);
 
-    let abort_frame = logic.frame;
+    let abort_frame = logic.timing.frame;
     if let Some(puc_obj) = logic.objects.get_mut(&caster) {
         puc_obj.apply_disabled_emp(
             abort_frame.saturating_add(300),
@@ -289,12 +289,12 @@ fn particle_cannon_emp_mid_beam_abort_keeps_pulses_through_decay_tail() {
     }
 
     for _ in 0..PARTICLE_BEAM_DURATION_FRAMES {
-        logic.frame = logic.frame.saturating_add(1);
+        logic.timing.frame = logic.timing.frame.saturating_add(1);
         let _ = logic.update_particle_beam_fields();
     }
 
     let field = logic
-        .special_power_strikes
+        .special_ops.special_power_strikes
         .beam_fields()
         .iter()
         .find(|f| f.id == bid);
@@ -304,7 +304,7 @@ fn particle_cannon_emp_mid_beam_abort_keeps_pulses_through_decay_tail() {
         // orbitalDeathFrame = orbitalDecayStart + widthGrowFrames.
         // The owner-disable scan detects the EMP on the next beam update,
         // so the abort `now` is abort_frame or the frame right after it.
-        let decay_lag = f.start_decay_frame.saturating_sub(abort_frame);
+        let decay_lag = f.cycle.start_decay_frame.saturating_sub(abort_frame);
         assert!(
             decay_lag == PARTICLE_BEAM_TRAVEL_FRAMES
                 || decay_lag == PARTICLE_BEAM_TRAVEL_FRAMES + 1,
@@ -313,21 +313,21 @@ fn particle_cannon_emp_mid_beam_abort_keeps_pulses_through_decay_tail() {
         );
         assert_eq!(
             f.expires_frame,
-            f.start_decay_frame.saturating_add(PARTICLE_WIDTH_GROW_FRAMES),
+            f.cycle.start_decay_frame.saturating_add(PARTICLE_WIDTH_GROW_FRAMES),
             "C++ orbitalDeathFrame = orbitalDecayStart + widthGrowFrames"
         );
         // C++:477/622-667 gates pulses only on now <= orbitalDeathFrame —
         // the abort re-times them against the shortened death frame but
         // never suppresses them.
         assert!(
-            f.pulses_made > pulses_at_emp,
+            f.pulse.pulses_made > pulses_at_emp,
             "EMP abort must keep emitting pulses through the decay tail, had {} then {}",
             pulses_at_emp,
-            f.pulses_made
+            f.pulse.pulses_made
         );
     } else {
         assert!(
-            logic.frame
+            logic.timing.frame
                 >= abort_frame
                     .saturating_add(PARTICLE_BEAM_TRAVEL_FRAMES)
                     .saturating_add(PARTICLE_WIDTH_GROW_FRAMES),
@@ -336,7 +336,7 @@ fn particle_cannon_emp_mid_beam_abort_keeps_pulses_through_decay_tail() {
     }
     let post_emp_health = logic
         .host_object(victim)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     let victim_dead = logic
         .host_object(victim)
@@ -361,7 +361,7 @@ fn emp_pulse_spawns_effect_spheroid() {
     ensure_test_player_for_team(&mut logic, Team::China);
     let mut cc = crate::game_logic::ThingTemplate::new("ChinaCommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(5000.0);
-    logic.templates.insert("ChinaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("ChinaCommandCenter".into(), cc);
     let caster = logic
         .create_object("ChinaCommandCenter", Team::China, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -369,41 +369,41 @@ fn emp_pulse_spawns_effect_spheroid() {
     authored_spheroid
         .add_kind_of(KindOf::Immobile)
         .set_asset_scale(2.0);
-    authored_spheroid.geometry_info.authored = true;
-    authored_spheroid.geometry_info.major_radius = 30.0;
+    authored_spheroid.geometry.geometry_info.authored = true;
+    authored_spheroid.geometry.geometry_info.major_radius = 30.0;
     logic
-        .templates
+        .definitions.templates
         .insert(EMP_PULSE_EFFECT_SPHEROID.into(), authored_spheroid);
     assert!(logic.apply_emp_pulse_at(0, Vec3::new(100.0, 0.0, 100.0), Some(caster)));
     assert!(logic.emp_pulses().spheroids_spawned >= 1);
     let sph = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.area_effect.emp_pulse_spheroid)
+        .find(|o| o.effects.area_effect.emp_pulse_spheroid)
         .expect("spheroid");
-    assert_eq!(sph.template_name, EMP_PULSE_EFFECT_SPHEROID);
+    assert_eq!(sph.identity.template_name, EMP_PULSE_EFFECT_SPHEROID);
     let sid = sph.id;
-    let expected_radius = sph.get_template().geometry_info.to_host_geometry().radius;
+    let expected_radius = sph.get_template().geometry.geometry_info.to_host_geometry().radius;
     assert_eq!(
         sph.thing().geometry.radius.to_bits(),
         expected_radius.to_bits(),
         "EMP construction must not replace the authored physical radius"
     );
     assert_eq!(
-        sph.appearance.drawable_instance_scale.to_bits(),
+        sph.display.appearance.drawable_instance_scale.to_bits(),
         2.0_f32.to_bits(),
         "EMP constructor stores StartScale in its update module, not the Drawable"
     );
     let physical = serde_json::to_value(&sph.thing().geometry).unwrap();
-    let selection = sph.selection_radius;
+    let selection = sph.display.selection_radius;
     let initial = logic.emp_pulses().spheroid(sid).unwrap().current_scale;
     let target = logic.emp_pulses().spheroid(sid).unwrap().target_scale;
-    logic.frame = 1;
+    logic.timing.frame = 1;
     let _ = logic.update_emp_pulse_spheroids();
     let expected_scale = initial + (target - initial) * 0.05;
     let sph = logic.host_object(sid).unwrap();
     assert_eq!(
-        sph.appearance.drawable_instance_scale.to_bits(),
+        sph.display.appearance.drawable_instance_scale.to_bits(),
         expected_scale.to_bits(),
         "EMPUpdate must publish its updated scale to the receiving Drawable"
     );
@@ -413,7 +413,7 @@ fn emp_pulse_spawns_effect_spheroid() {
         "visual growth must not change physical collision geometry"
     );
     assert_eq!(
-        sph.selection_radius.to_bits(),
+        sph.display.selection_radius.to_bits(),
         selection.to_bits(),
         "visual growth must not change gameplay selection radius"
     );
@@ -434,11 +434,11 @@ fn emp_pulse_spawns_effect_spheroid() {
     let saved = crate::save_load::snapshot::world_runtime_persist::capture_world_runtime(&logic);
     let encoded = generals_save::codec::encode(&saved).unwrap();
     let decoded = generals_save::codec::decode_exact(&encoded).unwrap();
-    logic.host_object_mut(sid).unwrap().appearance.drawable_instance_scale = 7.0;
+    logic.host_object_mut(sid).unwrap().display.appearance.drawable_instance_scale = 7.0;
     crate::save_load::snapshot::world_runtime_persist::restore_world_runtime(&decoded, &mut logic).unwrap();
     let restored = logic.host_object(sid).unwrap();
     assert_eq!(
-        restored.appearance.drawable_instance_scale.to_bits(),
+        restored.display.appearance.drawable_instance_scale.to_bits(),
         expected_scale.to_bits(),
         "encoded v18 Drawable instance scale must survive restoration"
     );
@@ -446,8 +446,8 @@ fn emp_pulse_spawns_effect_spheroid() {
         serde_json::to_value(&restored.thing().geometry).unwrap(),
         physical
     );
-    assert_eq!(restored.selection_radius.to_bits(), selection.to_bits());
-    logic.frame = EMP_SPHEROID_LIFETIME_FRAMES + 5;
+    assert_eq!(restored.display.selection_radius.to_bits(), selection.to_bits());
+    logic.timing.frame = EMP_SPHEROID_LIFETIME_FRAMES + 5;
     let _ = logic.update_emp_pulse_spheroids();
     assert!(
         logic
@@ -519,13 +519,13 @@ fn emp_pulse_disables_vehicles_in_radius() {
                 ..Default::default()
             },
         );
-        unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        unit.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
     let vehicle_hp = game_logic
         .host_object(vehicle_id)
         .expect("vehicle")
-        .health
+        .active_body_ledger.health
         .current;
 
     assert_eq!(game_logic.emp_pulses().activation_count(), 0);
@@ -547,7 +547,7 @@ fn emp_pulse_disables_vehicles_in_radius() {
 
     // DeliverPayload residual: cargo plane + bomb before EMPUpdate disable.
     for f in 0..400 {
-        game_logic.frame = f;
+        game_logic.timing.frame = f;
         let _ = game_logic.update_emp_pulse_flights();
         if game_logic.emp_pulses().disable_count() > 0 {
             break;
@@ -574,12 +574,12 @@ fn emp_pulse_disables_vehicles_in_radius() {
     assert!(!vehicle.can_move(), "EMP vehicle cannot move");
     assert!(!vehicle.can_attack(), "EMP vehicle cannot attack");
     assert_eq!(
-        vehicle.health.current, vehicle_hp,
+        vehicle.active_body_ledger.health.current, vehicle_hp,
         "EMP residual must not damage vehicle HP"
     );
     assert_eq!(
         vehicle.status.disabled_emp_until_frame,
-        game_logic.frame + EMP_PULSE_DISABLED_DURATION_FRAMES
+        game_logic.timing.frame + EMP_PULSE_DISABLED_DURATION_FRAMES
     );
 
     // Out-of-radius vehicle: unaffected.
@@ -607,9 +607,9 @@ fn emp_pulse_disables_vehicles_in_radius() {
 
     // Combat path: EMP'd vehicle must not fire.
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let vehicle = game_logic.host_object_mut(vehicle_id).expect("vehicle");
-        vehicle.target = Some(far_vehicle_id);
+        vehicle.targeting.target = Some(far_vehicle_id);
         vehicle.set_ai_state(
             AIState::Attacking,
             ai_entry_frame,
@@ -620,13 +620,13 @@ fn emp_pulse_disables_vehicles_in_radius() {
     let far_hp_before = game_logic
         .host_object(far_vehicle_id)
         .expect("far")
-        .health
+        .active_body_ledger.health
         .current;
     let _ = game_logic.update_combat(&[vehicle_id, far_vehicle_id], 1.0 / 30.0);
     let far_hp_after = game_logic
         .host_object(far_vehicle_id)
         .expect("far")
-        .health
+        .active_body_ledger.health
         .current;
     assert_eq!(
         far_hp_before, far_hp_after,
@@ -639,12 +639,12 @@ fn emp_pulse_disables_vehicles_in_radius() {
         .expect("vehicle")
         .status
         .disabled_emp_until_frame;
-    assert!(until > game_logic.frame);
+    assert!(until > game_logic.timing.frame);
     // Object.cpp:2317-2335 is called by GameLogic's end-of-frame status
     // phase, not AIUpdate. Execute that phase for both affected objects.
-    game_logic.frame = until;
+    game_logic.timing.frame = until;
     game_logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
-    assert_eq!(game_logic.frame, until + 1);
+    assert_eq!(game_logic.timing.frame, until + 1);
     let recovered = game_logic.host_object(vehicle_id).expect("vehicle");
     assert!(
         !recovered.is_emp_disabled(),
@@ -715,11 +715,11 @@ fn emp_pulse_does_not_queue_superweapon_strike() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .powers.special_power_ready
+            .abilities.powers.special_power_ready
     );
     // DeliverPayload residual may delay EMPUpdate honesty until bomb impact.
     for f in 0..400 {
-        game_logic.frame = f;
+        game_logic.timing.frame = f;
         let _ = game_logic.update_emp_pulse_flights();
         if game_logic.emp_pulses().activation_count() > 0 {
             break;
@@ -727,7 +727,7 @@ fn emp_pulse_does_not_queue_superweapon_strike() {
     }
     assert!(
         game_logic.emp_pulses().activation_count() >= 1
-            || game_logic.deliveries.emp_pulse.transports_spawned >= 1,
+            || game_logic.special_ops.deliveries.emp_pulse.transports_spawned >= 1,
         "EmpPulse activation counter or cargo residual"
     );
 }

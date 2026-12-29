@@ -102,7 +102,7 @@ fn native_world(
         )
         .unwrap();
     assert_eq!(world.objects[&id].body_initial_health(), 100.0);
-    assert_eq!(world.objects[&id].health.current, 100.0);
+    assert_eq!(world.objects[&id].active_body_ledger.health.current, 100.0);
     assert!(world.objects[&id].is_alive());
     assert!(
         crate::game_logic::PathfindingGrid::is_doing_ground_movement(
@@ -136,7 +136,7 @@ fn assert_member_heights(world: &mut GameLogic, id: ObjectId, raw: f32, deck: f3
     ] {
         assert_eq!(
             ({
-                let ground_owner = world.world_services.terrain();
+                let ground_owner = world.services.world_services.terrain();
                 let ground_loan = crate::read_or_recover(ground_owner);
                 let ground_source =
                     crate::game_logic::pathfinding::PathfindingGround::receiving(ground_loan.geometry());
@@ -155,9 +155,9 @@ fn assert_member_heights(world: &mut GameLogic, id: ObjectId, raw: f32, deck: f3
             "actual owned layer {expected_layer}"
         );
         let grid = &world.pathfinding_system.grid;
-        assert_eq!(world.host_object(id).unwrap().navigation.pathfind_goal_layer, expected_layer);
+        assert_eq!(world.host_object(id).unwrap().motion.navigation.pathfind_goal_layer, expected_layer);
         assert_eq!(
-            world.host_object(id).unwrap().navigation.pathfind_goal_cell,
+            world.host_object(id).unwrap().motion.navigation.pathfind_goal_cell,
             {
                 let c = grid.world_to_grid(adjusted);
                 (c.x, c.y)
@@ -239,7 +239,7 @@ fn enhanced_group_slot_keeps_spacing_and_uses_its_own_slope_height() {
         || {
             let temp = tempfile::tempdir().unwrap();
             let (mut world, id) = native_world(&temp.path().join("Slope.map"), 0, false, 0.0, true);
-            assert!(world.motion_rules.enhanced());
+            assert!(world.rules.motion_rules.enhanced());
             with_foreign_held(|| {
                 // The click was at x=80. This member's assigned position
                 // lies three world units farther up the same ramp.
@@ -250,7 +250,7 @@ fn enhanced_group_slot_keeps_spacing_and_uses_its_own_slope_height() {
                 assert!((adjusted.y - 46.5).abs() < 1e-5, "{adjusted:?}");
                 let cell = world.pathfinding_system.grid.world_to_grid(slot);
                 assert_eq!(
-                    world.host_object(id).unwrap().navigation.pathfind_goal_cell,
+                    world.host_object(id).unwrap().motion.navigation.pathfind_goal_cell,
                     (cell.x, cell.y)
                 );
             });
@@ -268,7 +268,7 @@ fn group_goal_samples_final_adjusted_xy_on_authored_cpp_height_plane() {
             let (mut world, id) = native_world(&temp.path().join("Slope.map"), 0, false, 0.0, true);
             // Classic movement snaps this request to a cell. The enhanced
             // planner's exact subcell destination is covered separately.
-            world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+            world.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
             let requested = Vec3::new(83.0, 0.0, 80.0);
             with_foreign_held(|| {
                 let adjusted = world.adjust_group_member_goal(id, requested, requested);
@@ -342,7 +342,7 @@ fn logical_extent_queue_admission_uses_driving_active_boundary_and_constructor_i
                 data.heightmap = vec![0; 32 * 32];
                 data.boundaries = vec![glam::IVec2::new(cells, cells)];
                 world
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .write()
                     .unwrap()

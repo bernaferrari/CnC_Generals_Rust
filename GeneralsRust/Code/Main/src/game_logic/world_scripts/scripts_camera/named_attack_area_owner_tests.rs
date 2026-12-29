@@ -39,12 +39,12 @@ fn named_attack_area_uses_the_driving_polygon_and_persistent_target_selection() 
         ),
         1
     );
-    assert_eq!(owner.host_object(unit).unwrap().navigation.formation_id, 19);
+    assert_eq!(owner.host_object(unit).unwrap().motion.navigation.formation_id, 19);
     assert_eq!(
         owner
             .host_object(unit)
             .unwrap()
-            .locomotor.cur_locomotor_set
+            .motion.locomotor.cur_locomotor_set
             .as_deref(),
         Some("SET_PANIC")
     );
@@ -59,16 +59,16 @@ fn named_attack_area_uses_the_driving_polygon_and_persistent_target_selection() 
         ),
         1
     );
-    assert_eq!(owner.host_object(unit).unwrap().navigation.formation_id, 19);
+    assert_eq!(owner.host_object(unit).unwrap().motion.navigation.formation_id, 19);
     assert_eq!(
         owner
             .host_object(unit)
             .unwrap()
-            .locomotor.cur_locomotor_set
+            .motion.locomotor.cur_locomotor_set
             .as_deref(),
         Some("SET_NORMAL")
     );
-    assert_eq!(owner.host_object(unit).unwrap().target, Some(target));
+    assert_eq!(owner.host_object(unit).unwrap().targeting.target, Some(target));
     assert_eq!(
         owner.host_object(unit).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
@@ -76,20 +76,20 @@ fn named_attack_area_uses_the_driving_polygon_and_persistent_target_selection() 
     let next = owner
         .create_object_for_player("OwnedNamedInfantry", 2, Vec3::new(85.0, 0.0, 85.0))
         .unwrap();
-    owner.host_object_mut(target).unwrap().health.current = 0.0;
+    owner.host_object_mut(target).unwrap().active_body_ledger.health.current = 0.0;
     owner.tick_attack_area_persist(&[unit]);
-    assert_eq!(owner.host_object(unit).unwrap().target, Some(next));
+    assert_eq!(owner.host_object(unit).unwrap().targeting.target, Some(next));
     assert_eq!(
         owner.host_object(unit).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
-    assert_eq!(foreign.host_object(peer).unwrap().navigation.formation_id, 19);
-    assert_eq!(foreign.host_object(peer).unwrap().target, None);
+    assert_eq!(foreign.host_object(peer).unwrap().motion.navigation.formation_id, 19);
+    assert_eq!(foreign.host_object(peer).unwrap().targeting.target, None);
     assert_eq!(
         foreign
             .host_object(peer)
             .unwrap()
-            .locomotor.cur_locomotor_set
+            .motion.locomotor.cur_locomotor_set
             .as_deref(),
         Some("SET_PANIC")
     );
@@ -111,14 +111,14 @@ fn named_attack_area_move_without_a_victim_retains_script_source() {
         1
     );
     let object = owner.host_object(unit).unwrap();
-    assert_eq!(object.target, None);
+    assert_eq!(object.targeting.target, None);
     assert_eq!(
         object.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
-    assert_eq!(object.navigation.formation_id, 19);
+    assert_eq!(object.motion.navigation.formation_id, 19);
     assert_eq!(
-        object.locomotor.cur_locomotor_set.as_deref(),
+        object.motion.locomotor.cur_locomotor_set.as_deref(),
         Some("SET_NORMAL")
     );
 }
@@ -137,7 +137,7 @@ fn player_attack_area_resolves_owned_polygon_and_retains_player_source_on_rescan
                 .execute_attack_area(&[unit], Vec3::ZERO, 1.0, Some("OwnedAttackArea"))
                 .expect("valid owned attack-area fixture") == crate::command_system::CommandResult::Success);
     }
-    assert_eq!(owner.host_object(unit).unwrap().target, Some(target));
+    assert_eq!(owner.host_object(unit).unwrap().targeting.target, Some(target));
     assert_eq!(
         owner.host_object(unit).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER
@@ -145,14 +145,14 @@ fn player_attack_area_resolves_owned_polygon_and_retains_player_source_on_rescan
     let next = owner
         .create_object_for_player("OwnedNamedInfantry", 2, Vec3::new(85.0, 0.0, 85.0))
         .unwrap();
-    owner.host_object_mut(target).unwrap().health.current = 0.0;
+    owner.host_object_mut(target).unwrap().active_body_ledger.health.current = 0.0;
     owner.tick_attack_area_persist(&[unit]);
-    assert_eq!(owner.host_object(unit).unwrap().target, Some(next));
+    assert_eq!(owner.host_object(unit).unwrap().targeting.target, Some(next));
     assert_eq!(
         owner.host_object(unit).unwrap().orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER
     );
-    assert_eq!(foreign.host_object(peer).unwrap().target, None);
+    assert_eq!(foreign.host_object(peer).unwrap().targeting.target, None);
 }
 
 #[test]
@@ -178,20 +178,20 @@ fn player_attack_area_skips_allies_and_rechecks_live_targets_from_polygon_center
         .execute_attack_area(&[unit], Vec3::ZERO, 1., Some("OwnedAttackArea"))
         .unwrap();
     assert_eq!(result, crate::command_system::CommandResult::Success);
-    assert_eq!(owner.host_object(unit).unwrap().target, Some(initial));
+    assert_eq!(owner.host_object(unit).unwrap().targeting.target, Some(initial));
 
     // The first victim is still alive but has joined our alliance. Choose
     // the same-faction enemy nearest the polygon center, not the map origin.
     owner.get_player_mut(1).unwrap().set_map_relationship(2, Relationship::Allies);
     owner.tick_attack_area_persist(&[unit]);
-    assert_eq!(owner.host_object(unit).unwrap().target, Some(middle));
+    assert_eq!(owner.host_object(unit).unwrap().targeting.target, Some(middle));
     owner.host_object_mut(middle).unwrap().set_status_masked(true);
     owner.tick_attack_area_persist(&[unit]);
-    assert_eq!(owner.host_object(unit).unwrap().target, Some(edge));
+    assert_eq!(owner.host_object(unit).unwrap().targeting.target, Some(edge));
     owner.get_player_mut(1).unwrap().set_map_relationship(4, Relationship::Neutral);
     owner.tick_attack_area_persist(&[unit]);
     let actor = owner.host_object(unit).unwrap();
-    assert_eq!(actor.target, None);
+    assert_eq!(actor.targeting.target, None);
     assert_eq!(actor.orders.last_command_source, crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER);
 }
 
@@ -203,7 +203,7 @@ fn active_area_order() -> (GameLogic, ObjectId, ObjectId) {
         .execute_attack_area(&[unit], Vec3::ZERO, 1., Some("OwnedAttackArea"))
         .unwrap();
     assert_eq!(result, crate::command_system::CommandResult::Success);
-    assert_eq!(owner.host_object(unit).unwrap().target, Some(target));
+    assert_eq!(owner.host_object(unit).unwrap().targeting.target, Some(target));
     (owner, unit, target)
 }
 
@@ -218,15 +218,15 @@ fn attack_area_rescan_survives_rejection_but_not_a_direct_attack() {
     let next = owner.create_object_for_player(
         "OwnedNamedInfantry", 2, Vec3::new(85., 0., 85.),
     ).unwrap();
-    owner.host_object_mut(initial).unwrap().health.current = 0.;
+    owner.host_object_mut(initial).unwrap().active_body_ledger.health.current = 0.;
     owner.tick_attack_area_persist(&[unit]);
-    assert_eq!(owner.host_object(unit).unwrap().target, Some(next));
+    assert_eq!(owner.host_object(unit).unwrap().targeting.target, Some(next));
 
     owner.host_object_mut(outside).unwrap().set_status_masked(false);
     assert!(owner.unit_command_attack(unit, outside).unwrap());
     owner.tick_attack_area_persist(&[unit]);
     let actor = owner.host_object(unit).unwrap();
-    assert_eq!(actor.target, Some(outside));
+    assert_eq!(actor.targeting.target, Some(outside));
     assert_eq!(actor.orders.attack_priority_set, None);
 }
 
@@ -238,7 +238,7 @@ fn stopping_an_area_attack_prevents_reacquisition_on_the_next_scan() {
     assert_eq!(result, crate::command_system::CommandResult::Success);
     owner.tick_attack_area_persist(&[unit]);
     let actor = owner.host_object(unit).unwrap();
-    assert_eq!(actor.target, None);
+    assert_eq!(actor.targeting.target, None);
     assert_eq!(actor.orders.attack_priority_set, None);
 }
 

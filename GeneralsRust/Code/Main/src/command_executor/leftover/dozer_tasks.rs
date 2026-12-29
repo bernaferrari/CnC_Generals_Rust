@@ -35,9 +35,9 @@ impl GameLogic {
     pub fn dozer_internal_task_complete(&mut self, id: ObjectId, repair: bool) {
         let Some((target, worker, birth)) = self.objects.get(&id).map(|o| {
             (
-                o.dozer_tasks.requests[usize::from(repair)].target,
+                o.work.dozer_tasks.requests[usize::from(repair)].target,
                 o.orders.worker_ai_update,
-                std::sync::Arc::clone(&o.visual_draw_identity_token),
+                std::sync::Arc::clone(&o.display.visual_draw_identity_token),
             )
         }) else {
             return;
@@ -53,7 +53,7 @@ impl GameLogic {
                     .get(t)
                     .is_some_and(|o| o.is_kind_of(KindOf::BridgeTower))
             }) {
-                if let Some(span) = self.infrastructure.bridge_behavior.span_id_for(target) {
+                if let Some(span) = self.economy.infrastructure.bridge_behavior.span_id_for(target) {
                     self.remove_bridge_scaffolding(span);
                 }
             }
@@ -61,11 +61,11 @@ impl GameLogic {
         if let Some(actor) = self
             .objects
             .get_mut(&id)
-            .filter(|o| std::sync::Arc::ptr_eq(&birth, &o.visual_draw_identity_token))
+            .filter(|o| std::sync::Arc::ptr_eq(&birth, &o.display.visual_draw_identity_token))
         {
             let slot = usize::from(repair);
-            actor.dozer_tasks.requests[slot] = Default::default();
-            for point in &mut actor.dozer_tasks.docks[slot] {
+            actor.work.dozer_tasks.requests[slot] = Default::default();
+            for point in &mut actor.work.dozer_tasks.docks[slot] {
                 point.invalidate();
             }
         }
@@ -97,11 +97,11 @@ impl GameLogic {
         use generals_sim::dozer::DozerTask;
         let obj = self.objects.get(&dozer_id)?;
         let task = obj
-            .dozer_tasks
+            .work.dozer_tasks
             .most_recent(|r| r.target.map(|_| r.order_frame));
         match task {
-            DozerTask::Build => obj.dozer_tasks.requests[0].target.map(|id| (false, id)),
-            DozerTask::Repair => obj.dozer_tasks.requests[1].target.map(|id| (true, id)),
+            DozerTask::Build => obj.work.dozer_tasks.requests[0].target.map(|id| (false, id)),
+            DozerTask::Repair => obj.work.dozer_tasks.requests[1].target.map(|id| (true, id)),
             _ => None,
         }
     }
@@ -154,7 +154,7 @@ impl GameLogic {
             let (spos, srad) = self
                 .objects
                 .get(&tid)
-                .map(|s| (s.get_position(), s.selection_radius))
+                .map(|s| (s.get_position(), s.display.selection_radius))
                 .unwrap_or((glam::Vec3::ZERO, 0.0));
             (dpos, spos, srad, airborne, stored)
         };
@@ -171,16 +171,16 @@ impl GameLogic {
             let dozer_radius = self
                 .objects
                 .get(&dozer_id)
-                .map(|dozer| dozer.selection_radius)
+                .map(|dozer| dozer.display.selection_radius)
                 .unwrap_or(0.0);
             let at_dock = self.at_clear_dozer_dock(dozer_id, dozer_pos, dozer_radius, approach);
             if let Some(dozer) = self.objects.get_mut(&dozer_id) {
-                dozer.target = Some(tid);
+                dozer.targeting.target = Some(tid);
                 dozer.orders.idle_since_frame = 0;
                 if at_dock {
                     dozer.movement.clear_path();
                     dozer.movement.target_position = None;
-                    dozer.navigation.waiting_for_path = false;
+                    dozer.motion.navigation.waiting_for_path = false;
                     dozer.set_status_moving(false);
                     dozer.set_locomotor_goal_none();
                 }
@@ -214,11 +214,11 @@ impl GameLogic {
         let dozer_radius = self
             .objects
             .get(&dozer_id)
-            .map(|dozer| dozer.selection_radius)
+            .map(|dozer| dozer.display.selection_radius)
             .unwrap_or(0.0);
         let at_dock = self.at_clear_dozer_dock(dozer_id, dozer_pos, dozer_radius, snapped);
         if let Some(dozer) = self.objects.get_mut(&dozer_id) {
-            dozer.target = Some(tid);
+            dozer.targeting.target = Some(tid);
             dozer.orders.idle_since_frame = 0;
             if dozer.dozer_dock_action().is_none() {
                 dozer.set_dozer_dock_action(Some(snapped));
@@ -226,7 +226,7 @@ impl GameLogic {
             if at_dock {
                 dozer.movement.clear_path();
                 dozer.movement.target_position = None;
-                dozer.navigation.waiting_for_path = false;
+                dozer.motion.navigation.waiting_for_path = false;
                 dozer.set_status_moving(false);
                 dozer.set_locomotor_goal_none();
             }
@@ -247,7 +247,7 @@ impl GameLogic {
         }
         if let Some(st) = self.objects.get_mut(&tid) {
             st.set_under_construction_model_conditions(true);
-            st.construction.builder_id = Some(dozer_id);
+            st.work.construction.builder_id = Some(dozer_id);
         }
         true
     }
@@ -267,8 +267,8 @@ impl GameLogic {
         }
         if task == DozerTask::Fortify {
             if let Some(actor) = self.objects.get_mut(&id) {
-                actor.dozer_tasks.requests[2].target = Some(target);
-                actor.dozer_tasks.requests[2].order_frame = self.frame;
+                actor.work.dozer_tasks.requests[2].target = Some(target);
+                actor.work.dozer_tasks.requests[2].order_frame = self.timing.frame;
             }
             self.dozer_primary_reset_owned(id);
             return Ok(true);
@@ -278,7 +278,7 @@ impl GameLogic {
         if self
             .objects
             .get(&id)
-            .is_some_and(|o| o.dozer_tasks.requests[slot].target.is_some())
+            .is_some_and(|o| o.work.dozer_tasks.requests[slot].target.is_some())
         {
             let _ = self.dozer_cancel_task_owned(id, task)?;
         }
@@ -317,17 +317,17 @@ impl GameLogic {
             let end = dock + offset * (5.0 * crate::game_logic::host_repair::PATHFIND_CELL_SIZE_F);
             self.vehicle_end_dock(id, dock, end)
         };
-        let frame = self.frame;
+        let frame = self.timing.frame;
         if let Some(o) = self.objects.get_mut(&id) {
-            o.dozer_tasks.requests[slot].target = Some(target);
-            o.dozer_tasks.requests[slot].order_frame = frame;
-            o.dozer_tasks.docks[slot] =
+            o.work.dozer_tasks.requests[slot].target = Some(target);
+            o.work.dozer_tasks.requests[slot].order_frame = frame;
+            o.work.dozer_tasks.docks[slot] =
                 [dock, dock, end].map(generals_sim::dozer::DozerDockPointInfo::from_position);
-            o.target_location = None;
+            o.targeting.target_location = None;
         }
         if !repair {
             if let Some(site) = self.objects.get_mut(&target) {
-                site.construction.builder_id = Some(id);
+                site.work.construction.builder_id = Some(id);
             }
         }
         self.dozer_primary_reset_owned(id);
@@ -341,7 +341,7 @@ impl GameLogic {
         let Some((task, ai)) = self
             .objects
             .get(&dozer_id)
-            .map(|o| (o.dozer_tasks.current, o.ai_state()))
+            .map(|o| (o.work.dozer_tasks.current, o.ai_state()))
         else {
             return Ok(false);
         };
@@ -374,8 +374,8 @@ impl GameLogic {
                 let Some(actor) = self.objects.get_mut(&id) else {
                     return Ok(false);
                 };
-                actor.dozer_tasks.requests[2] = Default::default();
-                for point in &mut actor.dozer_tasks.docks[2] {
+                actor.work.dozer_tasks.requests[2] = Default::default();
+                for point in &mut actor.work.dozer_tasks.docks[2] {
                     point.invalidate();
                 }
             }

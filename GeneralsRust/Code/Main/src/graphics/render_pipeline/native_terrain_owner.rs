@@ -116,7 +116,7 @@ impl RenderPipeline {
                             ObjectShroudStatus::Clear
                         } else {
                             frame
-                                .fow_grid
+                                .visibility.fow_grid
                                 .prop_shroud_status(prop.position[0], prop.position[1])
                         }
                     });

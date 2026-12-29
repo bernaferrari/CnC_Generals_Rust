@@ -6,16 +6,16 @@ fn is_location_safe_rejects_enemies_not_harvesters_or_undetected_stealth() {
     let mut pad = crate::game_logic::ThingTemplate::new("AmericaSupplyCenter");
     pad.add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::SupplyCenter);
-    pad.geometry_info.authored = true;
-    pad.geometry_info.major_radius = 10.0;
-    logic.templates.insert("AmericaSupplyCenter".into(), pad);
+    pad.geometry.geometry_info.authored = true;
+    pad.geometry.geometry_info.major_radius = 10.0;
+    logic.definitions.templates.insert("AmericaSupplyCenter".into(), pad);
 
     let mut ranger = crate::game_logic::ThingTemplate::new("ChinaInfantryRedguard");
     ranger
         .add_kind_of(crate::game_logic::KindOf::Infantry)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryRedguard".into(), ranger);
 
     let mut harvester = crate::game_logic::ThingTemplate::new("AmericaVehicleChinook");
@@ -24,7 +24,7 @@ fn is_location_safe_rejects_enemies_not_harvesters_or_undetected_stealth() {
         .add_kind_of(crate::game_logic::KindOf::Aircraft)
         .set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleChinook".into(), harvester);
 
     let mut dozer = crate::game_logic::ThingTemplate::new("ChinaVehicleDozer");
@@ -32,9 +32,9 @@ fn is_location_safe_rejects_enemies_not_harvesters_or_undetected_stealth() {
         .add_kind_of(crate::game_logic::KindOf::Dozer)
         .add_kind_of(crate::game_logic::KindOf::Vehicle)
         .set_health(200.0);
-    logic.templates.insert("ChinaVehicleDozer".into(), dozer);
+    logic.definitions.templates.insert("ChinaVehicleDozer".into(), dozer);
 
-    let template = logic.templates.get("AmericaSupplyCenter").cloned();
+    let template = logic.definitions.templates.get("AmericaSupplyCenter").cloned();
     let pos = Vec3::ZERO;
     let ai = ai_for_world(&logic, 1, Team::USA, AIDifficulty::Medium);
     assert!(!ai.is_location_safe(&logic, pos, None));
@@ -87,16 +87,16 @@ fn location_safety_matches_cpp_non_faction_containment_filter() {
     ] {
         let mut template = ThingTemplate::new("CivilianSafetySite");
         template.add_kind_of(KindOf::Structure).set_health(100.0);
-        template.contain_module.kind = kind;
-        template.contain_module.slots = Some(4);
-        logic.templates.insert(template.name.clone(), template);
+        template.transport.contain_module.kind = kind;
+        template.transport.contain_module.slots = Some(4);
+        logic.definitions.templates.insert(template.name.clone(), template);
         let id = logic
             .create_object("CivilianSafetySite", Team::China, Vec3::ZERO)
             .expect("civilian structure");
         let site = logic.host_object_mut(id).expect("site");
         assert!(site.is_non_faction_structure());
         if occupied {
-            site.occupants.push(ObjectId(999));
+            site.transit.occupants.push(ObjectId(999));
         }
         assert_eq!(
             ai.is_location_safe(&logic, Vec3::ZERO, Some(&pad)),

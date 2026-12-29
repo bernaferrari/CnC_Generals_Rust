@@ -32,7 +32,7 @@ impl GameLogic {
                     let Some(object) = self
                         .objects
                         .get_mut(&id)
-                        .filter(|object| object.visuals.has_drawable)
+                        .filter(|object| object.display.visuals.has_drawable)
                     else {
                         // C++ doTeamFlash breaks at the first member without a Drawable.
                         break;
@@ -72,7 +72,7 @@ impl GameLogic {
                     if let Some(object) = self
                         .objects
                         .get_mut(&id)
-                        .filter(|object| object.visuals.has_drawable)
+                        .filter(|object| object.display.visuals.has_drawable)
                     {
                         object.set_emoticon(name, *frames);
                     }
@@ -90,12 +90,12 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id) else {
             return 0xFF00_0000;
         };
-        if let Some(color) = object.appearance.custom_indicator_color {
+        if let Some(color) = object.display.appearance.custom_indicator_color {
             return color;
         }
         object
             .owner_player_id
-            .and_then(|player| self.players.get(&player))
+            .and_then(|player| self.roster.players.get(&player))
             .map(|player| crate::game_logic::host_radar::pack_player_color_argb(player.color_rgb))
             .unwrap_or(0xFF00_0000)
     }

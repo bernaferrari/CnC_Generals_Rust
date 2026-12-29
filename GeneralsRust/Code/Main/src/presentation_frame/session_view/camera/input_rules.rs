@@ -30,21 +30,21 @@ impl CameraInputPolicy {
 }
 impl crate::game_logic::GameLogic {
     pub(crate) fn camera_input_rules(&self) -> CameraInputRules {
-        self.session_view.camera.input_policy.current()
+        self.view.session_view.camera.input_policy.current()
     }
     pub(crate) fn admit_camera_application_input(&mut self, rules: CameraInputRules) {
-        self.session_view.camera.input_policy = CameraInputPolicy::for_application(rules);
+        self.view.session_view.camera.input_policy = CameraInputPolicy::for_application(rules);
     }
     pub(crate) fn apply_camera_input_overrides(&mut self, texts: &[String]) -> Result<(), String> {
         let mut next = self.camera_input_rules();
-        let mut parsed = self.session_view.camera.input_policy.map_parsed_game_data;
+        let mut parsed = self.view.session_view.camera.input_policy.map_parsed_game_data;
         for text in texts {
             let (rules, did_parse) = next.overlay_ini_text_with_parse_observation(text)?;
             next = rules;
             parsed |= did_parse;
         }
-        self.session_view.camera.input_policy.current = next;
-        self.session_view.camera.input_policy.map_parsed_game_data = parsed;
+        self.view.session_view.camera.input_policy.current = next;
+        self.view.session_view.camera.input_policy.map_parsed_game_data = parsed;
         Ok(())
     }
 }

@@ -122,7 +122,7 @@ fn script_start_uses_the_authored_map_index_and_its_zero_default() {
         assert!(!session.evaluate_owned_script_conditions(session.script_execution_for(&engine), &mut start(0), None));
 
         side.set_int(key_multiplayer_start_index(), 5);
-        session.players.get_mut(&1).unwrap().apply_map_side_dict(
+        session.roster.players.get_mut(&1).unwrap().apply_map_side_dict(
             &side,
             false,
             &mut Default::default(),

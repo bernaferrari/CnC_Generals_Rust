@@ -245,18 +245,18 @@ mod tests {
         let camera = super::super::tests::fixture();
         let observations = generals_save::codec::encode(&camera).unwrap();
         let mut world = crate::game_logic::GameLogic::new();
-        world.session_view.filter.set_filter(FilterType::MotionBlur);
+        world.view.session_view.filter.set_filter(FilterType::MotionBlur);
         world
-            .session_view
+            .view.session_view
             .filter
             .set_mode(FilterMode::MBInAndOutAlpha);
         world
-            .session_view
+            .view.session_view
             .filter
             .set_pos(Point3::new(100., 200., 30.));
         for frame in 1..=5 {
             world
-                .session_view
+                .view.session_view
                 .filter
                 .post_render(frame, Vector2::zero());
         }
@@ -284,18 +284,18 @@ mod tests {
         let mut peer = crate::game_logic::GameLogic::new();
         let mut peaks = Vec::new();
         for frame in 6..=30 {
-            peer.session_view.filter.reset();
-            peer.session_view
+            peer.view.session_view.filter.reset();
+            peer.view.session_view
                 .filter
                 .set_filter(FilterType::BlackAndWhite);
-            peer.session_view.filter.set_fade_parameters(2, 1);
-            peer.session_view.filter.tick_fade();
+            peer.view.session_view.filter.set_fade_parameters(2, 1);
+            peer.view.session_view.filter.tick_fade();
             let actual = world
-                .session_view
+                .view.session_view
                 .filter
                 .post_render(frame, Vector2::zero());
             let loaded = restored
-                .session_view
+                .view.session_view
                 .filter
                 .post_render(frame, Vector2::zero());
             assert_eq!(actual.motion_blur_count, loaded.motion_blur_count);
@@ -306,7 +306,7 @@ mod tests {
             }
             for _ in 0..3 {
                 let repeat = restored
-                    .session_view
+                    .view.session_view
                     .filter
                     .post_render(frame, Vector2::zero());
                 assert!(repeat.look_at.is_none());
@@ -314,8 +314,8 @@ mod tests {
             }
         }
         assert_eq!(peaks, vec![12]);
-        assert_eq!(world.session_view.filter.filter(), FilterType::Null);
-        assert_eq!(restored.session_view.filter.filter(), FilterType::Null);
+        assert_eq!(world.view.session_view.filter.filter(), FilterType::Null);
+        assert_eq!(restored.view.session_view.filter.filter(), FilterType::Null);
     }
 }
 

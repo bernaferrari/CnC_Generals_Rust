@@ -186,17 +186,17 @@ impl Object {
             return SlowDeathStart::default();
         }
         let fx = crate::game_logic::host_jet_slow_death::jet_slow_death_fx_for_template(
-            &self.template_name,
+            &self.identity.template_name,
         );
         let grounded = !self.is_significantly_above_terrain() || self.status.deck_height_offset;
         if self
-            .demise.jet_slow_death
+            .life.demise.jet_slow_death
             .as_ref()
             .map(|j| j.is_active() || j.done)
             .unwrap_or(false)
         {
             return SlowDeathStart {
-                defer_destruction: self.demise.jet_slow_death.as_ref().is_some_and(|j| j.is_active()),
+                defer_destruction: self.life.demise.jet_slow_death.as_ref().is_some_and(|j| j.is_active()),
                 ..SlowDeathStart::default()
             };
         }
@@ -205,10 +205,10 @@ impl Object {
         self.apply_jet_death_phase(j.take_pending_effects());
         if j.started_on_ground {
             self.status.deck_height_offset = false;
-            self.demise.jet_slow_death = Some(Box::new(j));
+            self.life.demise.jet_slow_death = Some(Box::new(j));
             return SlowDeathStart::default();
         }
-        self.demise.jet_slow_death = Some(Box::new(j));
+        self.life.demise.jet_slow_death = Some(Box::new(j));
         // The crash timer moves this dead body; HP is never resurrected.
         self.status.destroyed = false;
         self.status.deck_height_offset = false;
@@ -224,20 +224,20 @@ impl Object {
         ev: crate::game_logic::host_jet_slow_death::HostJetDeathPhaseEvent,
     ) {
         if let Some(fx) = ev.fx {
-            if self.death_effects.pending_death_fx.is_none() {
-                self.death_effects.pending_death_fx = Some(fx);
+            if self.life.death_effects.pending_death_fx.is_none() {
+                self.life.death_effects.pending_death_fx = Some(fx);
             }
         }
         if let Some(audio) = ev.audio {
-            if self.death_effects.pending_death_audio.is_none() {
-                self.death_effects.pending_death_audio = Some(audio);
+            if self.life.death_effects.pending_death_audio.is_none() {
+                self.life.death_effects.pending_death_audio = Some(audio);
             }
         }
         if let Some(ocl) = ev.ocl {
             let templates =
                 crate::game_logic::host_create_object_die::peel_ocl_spawn_templates(&ocl);
             if !templates.is_empty() {
-                self.death_effects.pending_create_object_die_spawns.extend(templates);
+                self.life.death_effects.pending_create_object_die_spawns.extend(templates);
             }
         }
         let _ = ev.stop_loop;
@@ -252,17 +252,17 @@ impl Object {
             return SlowDeathStart::default();
         }
         let fx = crate::game_logic::host_helicopter_slow_death::heli_slow_death_fx_for_template(
-            &self.template_name,
+            &self.identity.template_name,
         );
         if self
-            .demise.helicopter_slow_death
+            .life.demise.helicopter_slow_death
             .as_ref()
             .map(|h| h.is_active() || h.done)
             .unwrap_or(false)
         {
             return SlowDeathStart {
                 defer_destruction: self
-                    .demise.helicopter_slow_death
+                    .life.demise.helicopter_slow_death
                     .as_ref()
                     .is_some_and(|h| h.is_active()),
                 ..SlowDeathStart::default()
@@ -272,7 +272,7 @@ impl Object {
             crate::game_logic::host_helicopter_slow_death::HostHelicopterSlowDeathData::with_fx(fx);
         h.begin();
         self.apply_heli_death_phase(h.take_pending_effects());
-        self.demise.helicopter_slow_death = Some(Box::new(h));
+        self.life.demise.helicopter_slow_death = Some(Box::new(h));
         // The crash timer moves this dead body; HP is never resurrected.
         self.status.destroyed = false;
         SlowDeathStart {
@@ -287,36 +287,36 @@ impl Object {
         ev: crate::game_logic::host_helicopter_slow_death::HostHeliDeathPhaseEvent,
     ) {
         if let Some(fx) = ev.fx {
-            self.death_effects.pending_death_fx = Some(fx);
+            self.life.death_effects.pending_death_fx = Some(fx);
         }
         if ev.stop_loop {
-            self.death_effects.pending_death_audio_stop = true;
-            if self.death_effects.pending_death_audio.is_none() {
+            self.life.death_effects.pending_death_audio_stop = true;
+            if self.life.death_effects.pending_death_audio.is_none() {
                 if let Some(loop_name) = self
-                    .demise.helicopter_slow_death
+                    .life.demise.helicopter_slow_death
                     .as_ref()
                     .and_then(|h| h.fx.death_loop_sound.clone())
                 {
-                    self.death_effects.pending_death_audio = Some(loop_name);
+                    self.life.death_effects.pending_death_audio = Some(loop_name);
                 }
             }
         } else if let Some(audio) = ev.audio {
-            if self.death_effects.pending_death_audio.is_none() {
-                self.death_effects.pending_death_audio = Some(audio);
+            if self.life.death_effects.pending_death_audio.is_none() {
+                self.life.death_effects.pending_death_audio = Some(audio);
             }
         }
         if let Some(ocl) = ev.ocl {
             let templates =
                 crate::game_logic::host_create_object_die::peel_ocl_spawn_templates(&ocl);
             if !templates.is_empty() {
-                self.death_effects.pending_create_object_die_spawns.extend(templates);
+                self.life.death_effects.pending_create_object_die_spawns.extend(templates);
             } else {
-                self.death_effects.pending_create_object_die_spawns.push(ocl);
+                self.life.death_effects.pending_create_object_die_spawns.push(ocl);
             }
         }
         if let Some(rubble) = ev.rubble {
             if !rubble.is_empty() && !rubble.eq_ignore_ascii_case("none") {
-                self.death_effects.pending_create_object_die_spawns.push(rubble);
+                self.life.death_effects.pending_create_object_die_spawns.push(rubble);
             }
         }
         if ev.held {
@@ -331,11 +331,11 @@ impl Object {
     /// C++ `JetAIUpdate::getProducerLocation` — capture once.
     pub fn capture_jet_producer_location(&mut self, airfield_pos: Option<Vec3>) {
         let position = airfield_pos.unwrap_or_else(|| self.get_position());
-        self.jet_ai.producer_location.remember(position.to_array());
+        self.aircraft.jet_ai.producer_location.remember(position.to_array());
     }
 
     pub fn jet_producer_location_vec(&self) -> Option<Vec3> {
-        self.jet_ai.producer_location.position().map(Vec3::from_array)
+        self.aircraft.jet_ai.producer_location.position().map(Vec3::from_array)
     }
 
     /// 2D arrival at remembered producer / dead-airfield location.
@@ -360,15 +360,15 @@ impl Object {
             return false;
         }
         // Map-placed idle jet with no producer and a full clip is not dying.
-        if !self.is_out_of_special_reload_ammo(frame) && self.producer_id.is_none() {
+        if !self.is_out_of_special_reload_ammo(frame) && self.work.producer_id.is_none() {
             return false;
         }
         self.exit_base_ai_move_owned(audio);
         self.set_locomotor_goal_none();
         self.unit_ai_runtime
             .enter_root(AIState::JetCirclingDeadAirfield);
-        self.jet_ai.circling_airfield_search = AirfieldSearchCadence::begin();
-        self.target = None;
+        self.aircraft.jet_ai.circling_airfield_search = AirfieldSearchCadence::begin();
+        self.targeting.target = None;
         self.set_status_attacking(false);
         self.set_status_moving(false);
         self.movement.clear_path();
@@ -389,14 +389,14 @@ impl Object {
         let rate = self
             .jet_ai_data()
             .map_or(0.0, |data| data.out_of_ammo_damage_per_second);
-        fuel_damage_per_update(rate, self.health.maximum)
+        fuel_damage_per_update(rate, self.active_body_ledger.health.maximum)
     }
 
     pub fn leave_circling_dead_airfield(&mut self) {
         if self.jet_circling_dead_airfield() {
             self.unit_ai_runtime.enter_root(AIState::Uninitialized);
         }
-        self.jet_ai.circling_airfield_search = Default::default();
+        self.aircraft.jet_ai.circling_airfield_search = Default::default();
     }
 
     pub(crate) fn enter_jet_return_control(
@@ -408,11 +408,11 @@ impl Object {
     ) {
         // Enter the source move body directly. A blanket set_ai_state would
         // destroy inactive Face state even though AIFaceState::onExit is empty.
-        self.blocking.num_frames_blocked = 0;
-        self.blocking.is_blocked_and_stuck = false;
+        self.motion.blocking.num_frames_blocked = 0;
+        self.motion.blocking.is_blocked_and_stuck = false;
         self.set_status_moving(true);
         self.start_move_at_frame(frame);
-        self.blocking.try_one_more_repath = true;
+        self.motion.blocking.try_one_more_repath = true;
         let _ = audio;
         self.unit_ai_runtime.enter_root(if dead_airfield {
             AIState::JetReturnToDeadAirfield
@@ -426,7 +426,7 @@ impl Object {
     }
 
     pub fn is_runway_jet(&self) -> bool {
-        (self.is_kind_of(KindOf::Aircraft) || self.object_type == ObjectType::Aircraft)
+        (self.is_kind_of(KindOf::Aircraft) || self.identity.object_type == ObjectType::Aircraft)
             && !self.plays(crate::game_logic::Role::HelicopterSlowDeath)
     }
 
@@ -468,21 +468,21 @@ impl Object {
 
     /// C++ `JetAIUpdate` `ALLOW_AIR_LOCO`.
     pub(crate) fn jet_allows_air_loco(&self) -> bool {
-        if self.contained_by.is_some()
+        if self.transit.contained_by.is_some()
             || matches!(self.ai_state(), AIState::Docked | AIState::Docking)
         {
             return false;
         }
-        if self.jet_ai.allow_air_loco {
+        if self.aircraft.jet_ai.allow_air_loco {
             return true;
         }
         // Map-placed airborne jets never taxied; they still use air loco.
-        self.status.airborne_target && !self.jet_ai.landing_in_progress
+        self.status.airborne_target && !self.aircraft.jet_ai.landing_in_progress
     }
 
     /// C++ `getCurLocomotorSetType` token (jets + RiderChange).
     pub fn get_cur_locomotor_set_token(&self) -> Option<&str> {
-        if let Some(set) = self.locomotor.cur_locomotor_set.as_deref() {
+        if let Some(set) = self.motion.locomotor.cur_locomotor_set.as_deref() {
             if !set.is_empty() {
                 return Some(set);
             }
@@ -503,7 +503,7 @@ impl Object {
         cell_surfaces: u32,
         locomotors: Option<&LocomotorStore>,
     ) {
-        self.jet_ai.allow_air_loco = false;
+        self.aircraft.jet_ai.allow_air_loco = false;
         if cell_surfaces == 0 {
             self.choose_jet_locomotor_set("SET_TAXIING", locomotors);
         } else {
@@ -526,8 +526,8 @@ impl Object {
     }
 
     pub(crate) fn apply_airborne_locomotor_set_in(&mut self, locomotors: Option<&LocomotorStore>) {
-        self.jet_ai.allow_air_loco = true;
-        if self.jet_ai.attack_loco_expire_frame != 0 {
+        self.aircraft.jet_ai.allow_air_loco = true;
+        if self.aircraft.jet_ai.attack_loco_expire_frame != 0 {
             self.choose_jet_locomotor_set(self.jet_attack_locomotor_token(), locomotors);
         } else {
             self.choose_jet_locomotor_set("SET_NORMAL", locomotors);
@@ -543,7 +543,7 @@ impl Object {
             return;
         };
         let already = self
-            .locomotor.cur_locomotor_set
+            .motion.locomotor.cur_locomotor_set
             .as_deref()
             .is_some_and(|cur| cur.eq_ignore_ascii_case(set));
         if already {
@@ -558,21 +558,21 @@ impl Object {
             return;
         }
         if self.status.attacking {
-            self.jet_ai.attack_loco_expire_frame =
+            self.aircraft.jet_ai.attack_loco_expire_frame =
                 now.saturating_add(self.jet_attack_loco_persist_frames());
-        } else if self.jet_ai.attack_loco_expire_frame != 0
-            && now >= self.jet_ai.attack_loco_expire_frame
+        } else if self.aircraft.jet_ai.attack_loco_expire_frame != 0
+            && now >= self.aircraft.jet_ai.attack_loco_expire_frame
         {
-            self.jet_ai.attack_loco_expire_frame = 0;
+            self.aircraft.jet_ai.attack_loco_expire_frame = 0;
         }
         // `chooseLocomotorSet` remaps to TAXIING when `!ALLOW_AIR_LOCO`.
         if !self.jet_allows_air_loco() {
             self.choose_jet_locomotor_set("SET_TAXIING", locomotors);
             return;
         }
-        if self.jet_ai.attack_loco_expire_frame != 0 {
+        if self.aircraft.jet_ai.attack_loco_expire_frame != 0 {
             self.choose_jet_locomotor_set(self.jet_attack_locomotor_token(), locomotors);
-        } else if self.locomotor.cur_locomotor_set.as_deref().is_some_and(|s| {
+        } else if self.motion.locomotor.cur_locomotor_set.as_deref().is_some_and(|s| {
             s.to_ascii_uppercase().contains("SUPERSONIC") || s.eq_ignore_ascii_case("SET_TAXIING")
         }) {
             self.choose_jet_locomotor_set("SET_NORMAL", locomotors);
@@ -601,7 +601,7 @@ impl Object {
     ) -> Option<parking_lot::MappedRwLockReadGuard<'_, game_engine::common::thing::jet_ai_data::JetAIUpdateModuleData>> {
         self.thing()
             .template
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()?
             .receiving_jet_ai_data()
     }
@@ -643,9 +643,9 @@ impl Object {
         if !self.is_runway_jet() {
             return;
         }
-        self.jet_ai.allow_interrupt_for_reload = allow;
+        self.aircraft.jet_ai.allow_interrupt_for_reload = allow;
         if allow {
-            self.jet_ai.pending_resume =
+            self.aircraft.jet_ai.pending_resume =
                 if self.is_hunting() || matches!(self.ai_state(), AIState::Patrolling) {
                     HostJetPendingResume::Hunt
                 } else if matches!(self.ai_state(), AIState::GuardingObject) {
@@ -655,14 +655,14 @@ impl Object {
                 } else {
                     HostJetPendingResume::GuardArea
                 };
-        } else if !self.jet_ai.has_pending_command {
-            self.jet_ai.pending_resume = HostJetPendingResume::None;
+        } else if !self.aircraft.jet_ai.has_pending_command {
+            self.aircraft.jet_ai.pending_resume = HostJetPendingResume::None;
         }
     }
 
     /// C++ `JetAIUpdate::getSneakyTargetingOffset`.
     pub fn get_sneaky_targeting_offset(&self, now: u32) -> Option<Vec3> {
-        let expire = self.jet_ai.attackers_miss_expire_frame;
+        let expire = self.aircraft.jet_ai.attackers_miss_expire_frame;
         if expire == 0 || now >= expire {
             return None;
         }
@@ -688,42 +688,42 @@ impl Object {
             return;
         }
         if add {
-            if !self.jet_ai.targeted_by.contains(&id) {
-                self.jet_ai.targeted_by.push(id);
-                if self.jet_ai.untargetable_expire_frame == 0 && self.jet_ai.targeted_by.len() == 1
+            if !self.aircraft.jet_ai.targeted_by.contains(&id) {
+                self.aircraft.jet_ai.targeted_by.push(id);
+                if self.aircraft.jet_ai.untargetable_expire_frame == 0 && self.aircraft.jet_ai.targeted_by.len() == 1
                 {
-                    self.jet_ai.untargetable_expire_frame = now.wrapping_add(lockon_time);
+                    self.aircraft.jet_ai.untargetable_expire_frame = now.wrapping_add(lockon_time);
                 }
             }
         } else if let Some(pos) = self
-            .jet_ai
+            .aircraft.jet_ai
             .targeted_by
             .iter()
             .position(|entry| *entry == id)
         {
-            self.jet_ai.targeted_by.remove(pos);
-            if self.jet_ai.targeted_by.is_empty() {
-                self.jet_ai.untargetable_expire_frame = 0;
-                self.jet_ai.lockon_pos = None;
+            self.aircraft.jet_ai.targeted_by.remove(pos);
+            if self.aircraft.jet_ai.targeted_by.is_empty() {
+                self.aircraft.jet_ai.untargetable_expire_frame = 0;
+                self.aircraft.jet_ai.lockon_pos = None;
             }
         }
     }
 
     /// C++ `JetAIUpdate::isTemporarilyPreventingAimSuccess`.
     pub fn is_temporarily_preventing_aim_success(&self, now: u32) -> bool {
-        self.jet_ai.untargetable_expire_frame != 0 && now < self.jet_ai.untargetable_expire_frame
+        self.aircraft.jet_ai.untargetable_expire_frame != 0 && now < self.aircraft.jet_ai.untargetable_expire_frame
     }
 
     /// C++ `JetAIUpdate::notifyVictimIsDead`.
     pub fn notify_jet_victim_is_dead(&mut self, now: u32) {
         if self.is_runway_jet() {
-            self.jet_ai.return_to_base_frame = now;
+            self.aircraft.jet_ai.return_to_base_frame = now;
         }
     }
 
     pub fn enable_jet_afterburners(&mut self, enable: bool) -> bool {
-        let changed = self.jet_ai.afterburners_on != enable;
-        self.jet_ai.afterburners_on = enable;
+        let changed = self.aircraft.jet_ai.afterburners_on != enable;
+        self.aircraft.jet_ai.afterburners_on = enable;
         let bit = crate::game_logic::host_enum_table_residual::jetafterburner_model_bit();
         if bit < 128 {
             if enable {
@@ -775,13 +775,13 @@ impl Object {
         waited_for_taxi: bool,
         locomotors: Option<&LocomotorStore>,
     ) {
-        self.jet_ai.taxi_to_takeoff = true;
-        self.jet_ai.takeoff_in_progress = false;
-        self.jet_ai.takeoff_pause_armed = false;
-        self.jet_ai.takeoff_runway_start = Some([runway_start.x, runway_start.y, runway_start.z]);
-        self.jet_ai.takeoff_runway_end = Some([runway_end.x, runway_end.y, runway_end.z]);
-        self.jet_ai.takeoff_runway_dist = runway_dist.max(1.0);
-        self.jet_ai.takeoff_waited_for_taxi = waited_for_taxi;
+        self.aircraft.jet_ai.taxi_to_takeoff = true;
+        self.aircraft.jet_ai.takeoff_in_progress = false;
+        self.aircraft.jet_ai.takeoff_pause_armed = false;
+        self.aircraft.jet_ai.takeoff_runway_start = Some([runway_start.x, runway_start.y, runway_start.z]);
+        self.aircraft.jet_ai.takeoff_runway_end = Some([runway_end.x, runway_end.y, runway_end.z]);
+        self.aircraft.jet_ai.takeoff_runway_dist = runway_dist.max(1.0);
+        self.aircraft.jet_ai.takeoff_waited_for_taxi = waited_for_taxi;
         self.apply_taxiing_locomotor_set_for_surfaces_in(0, locomotors);
         // C++ JetOrHeliTaxiState / JetAwaitingRunwayState (JetAIUpdate.cpp:259-260, :615-616).
         self.set_precise_z_and_ultra_accurate(true);
@@ -789,10 +789,10 @@ impl Object {
     }
 
     pub fn jet_reached_runway_head(&self) -> bool {
-        if !self.jet_ai.taxi_to_takeoff {
+        if !self.aircraft.jet_ai.taxi_to_takeoff {
             return false;
         }
-        let Some(start) = self.jet_ai.takeoff_runway_start else {
+        let Some(start) = self.aircraft.jet_ai.takeoff_runway_start else {
             return self.movement.path_cursor.current().is_none();
         };
         let start = Vec3::new(start[0], start[1], start[2]);
@@ -821,17 +821,17 @@ impl Object {
         waited_for_taxi: bool,
         locomotors: Option<&LocomotorStore>,
     ) {
-        self.jet_ai.takeoff_in_progress = true;
-        self.jet_ai.takeoff_pause_armed = true;
-        self.jet_ai.takeoff_pause_until = now.saturating_add(self.jet_takeoff_pause_frames());
-        self.jet_ai.takeoff_pause_transfer =
+        self.aircraft.jet_ai.takeoff_in_progress = true;
+        self.aircraft.jet_ai.takeoff_pause_armed = true;
+        self.aircraft.jet_ai.takeoff_pause_until = now.saturating_add(self.jet_takeoff_pause_frames());
+        self.aircraft.jet_ai.takeoff_pause_transfer =
             now.saturating_add(if waited_for_taxi { 2 } else { 1 });
         // This begins PauseBeforeTakeoff, which still uses the taxi set.
         // JetTakeoffOrLandingState captures flight lift only after that pause.
-        self.jet_ai.takeoff_max_lift = 0.0;
-        self.jet_ai.takeoff_runway_end = Some([runway_end.x, runway_end.y, runway_end.z]);
-        self.jet_ai.takeoff_runway_dist = runway_dist.max(1.0);
-        self.locomotor.max_lift = 0.0;
+        self.aircraft.jet_ai.takeoff_max_lift = 0.0;
+        self.aircraft.jet_ai.takeoff_runway_end = Some([runway_end.x, runway_end.y, runway_end.z]);
+        self.aircraft.jet_ai.takeoff_runway_dist = runway_dist.max(1.0);
+        self.motion.locomotor.max_lift = 0.0;
         self.apply_taxiing_locomotor_set_for_surfaces_in(0, locomotors);
         // C++ JetTakeoffOrLandingState::onEnter (JetAIUpdate.cpp:725-726).
         self.set_precise_z_and_ultra_accurate(true);
@@ -849,24 +849,24 @@ impl Object {
         now: u32,
         locomotors: Option<&LocomotorStore>,
     ) -> bool {
-        if !self.jet_ai.takeoff_in_progress {
+        if !self.aircraft.jet_ai.takeoff_in_progress {
             return false;
         }
-        if self.jet_ai.takeoff_pause_armed && now < self.jet_ai.takeoff_pause_until {
-            self.locomotor.max_lift = 0.0;
+        if self.aircraft.jet_ai.takeoff_pause_armed && now < self.aircraft.jet_ai.takeoff_pause_until {
+            self.motion.locomotor.max_lift = 0.0;
             return false;
         }
-        if !self.jet_ai.allow_air_loco {
+        if !self.aircraft.jet_ai.allow_air_loco {
             self.apply_airborne_locomotor_set_in(locomotors);
             // C++ onEnter selects the flight locomotor, clears its lift cap,
             // then captures damage-conditioned lift (JetAIUpdate.cpp:708-724).
             // Applying the complete binding above restores its authored lift.
-            self.locomotor.max_lift = crate::game_logic::locomotor_bootstrap::DEFAULT_HOST_LIFT_CAP;
-            self.jet_ai.takeoff_max_lift = self.max_lift_per_tick_squared();
+            self.motion.locomotor.max_lift = crate::game_logic::locomotor_bootstrap::DEFAULT_HOST_LIFT_CAP;
+            self.aircraft.jet_ai.takeoff_max_lift = self.max_lift_per_tick_squared();
             // C++ chooseLocomotorSet then setUsePreciseZPos (JetAIUpdate.cpp:709,725-726).
             self.set_precise_z_and_ultra_accurate(true);
         }
-        let Some(end) = self.jet_ai.takeoff_runway_end else {
+        let Some(end) = self.aircraft.jet_ai.takeoff_runway_end else {
             return true;
         };
         let end = Vec3::new(end[0], end[1], end[2]);
@@ -875,10 +875,10 @@ impl Object {
         // The end is on the deck, while the movement goal above it is at
         // approach height. Climbing must not make the strip look longer.
         let dist = (end - pos).with_y(0.0).length();
-        let progress = (1.0 - dist / self.jet_ai.takeoff_runway_dist.max(1.0)).clamp(0.0, 1.0);
+        let progress = (1.0 - dist / self.aircraft.jet_ai.takeoff_runway_dist.max(1.0)).clamp(0.0, 1.0);
         let ratio = progress * progress;
-        let base = self.jet_ai.takeoff_max_lift.max(0.0);
-        self.locomotor.max_lift = base * ratio;
+        let base = self.aircraft.jet_ai.takeoff_max_lift.max(0.0);
+        self.motion.locomotor.max_lift = base * ratio;
         if dist <= 8.0 || ratio >= 0.98 {
             self.finish_jet_takeoff();
             return true;
@@ -887,32 +887,32 @@ impl Object {
     }
 
     pub fn finish_jet_takeoff(&mut self) {
-        self.jet_ai.takeoff_in_progress = false;
-        self.jet_ai.takeoff_pause_armed = false;
-        self.jet_ai.takeoff_pause_until = 0;
-        self.jet_ai.takeoff_pause_transfer = 0;
-        self.jet_ai.takeoff_runway_end = None;
+        self.aircraft.jet_ai.takeoff_in_progress = false;
+        self.aircraft.jet_ai.takeoff_pause_armed = false;
+        self.aircraft.jet_ai.takeoff_pause_until = 0;
+        self.aircraft.jet_ai.takeoff_pause_transfer = 0;
+        self.aircraft.jet_ai.takeoff_runway_end = None;
         // JetAIUpdate.cpp886-890: lift cap returns to BIGNUM only when
         // alive; never restore over JetSlowDeath's cap. The already selected
         // flight locomotor remains selected (onExit does not choose a set).
         if self.is_alive() {
-            self.locomotor.max_lift = crate::game_logic::locomotor_bootstrap::DEFAULT_HOST_LIFT_CAP;
+            self.motion.locomotor.max_lift = crate::game_logic::locomotor_bootstrap::DEFAULT_HOST_LIFT_CAP;
         }
         // C++ JetTakeoffOrLandingState::onExit (JetAIUpdate.cpp:886-887, :662-663).
         self.set_precise_z_and_ultra_accurate(false);
         self.set_allow_invalid_position(false);
         let _ = self.enable_jet_afterburners(false);
-        self.jet_ai.taxi_to_takeoff = false;
-        self.jet_ai.takeoff_runway_start = None;
-        self.jet_ai.takeoff_waited_for_taxi = false;
+        self.aircraft.jet_ai.taxi_to_takeoff = false;
+        self.aircraft.jet_ai.takeoff_runway_start = None;
+        self.aircraft.jet_ai.takeoff_waited_for_taxi = false;
     }
 
     pub fn jet_should_transfer_runway(&self, now: u32) -> bool {
-        if !self.jet_ai.takeoff_in_progress {
+        if !self.aircraft.jet_ai.takeoff_in_progress {
             return false;
         }
-        if self.jet_ai.takeoff_pause_armed {
-            return now >= self.jet_ai.takeoff_pause_transfer;
+        if self.aircraft.jet_ai.takeoff_pause_armed {
+            return now >= self.aircraft.jet_ai.takeoff_pause_transfer;
         }
         true
     }
@@ -928,78 +928,78 @@ impl Object {
         now: u32,
         locomotors: Option<&LocomotorStore>,
     ) -> JetAiTickAction {
-        if !(self.is_kind_of(KindOf::Aircraft) || self.object_type == ObjectType::Aircraft) {
+        if !(self.is_kind_of(KindOf::Aircraft) || self.identity.object_type == ObjectType::Aircraft) {
             return JetAiTickAction::None;
         }
         if !self.jet_allows_air_loco() {
             self.apply_taxiing_locomotor_set_for_surfaces_in(0, locomotors);
         }
-        if self.jet_ai.afterburners_on {
+        if self.aircraft.jet_ai.afterburners_on {
             let _ = self.enable_jet_afterburners(true);
         }
-        let taking_off = self.jet_ai.takeoff_in_progress;
+        let taking_off = self.aircraft.jet_ai.takeoff_in_progress;
         let _ = self.tick_jet_takeoff_lift_in(now, locomotors);
         self.stamp_jet_exhaust();
-        if self.jet_ai.untargetable_expire_frame != 0
-            && now >= self.jet_ai.untargetable_expire_frame
+        if self.aircraft.jet_ai.untargetable_expire_frame != 0
+            && now >= self.aircraft.jet_ai.untargetable_expire_frame
         {
-            self.jet_ai.untargetable_expire_frame = 0;
+            self.aircraft.jet_ai.untargetable_expire_frame = 0;
         }
         self.position_jet_lockon(now);
 
         if self.status.attacking {
             let persist = self.jet_attackers_miss_persist_frames();
             if persist > 0 {
-                self.jet_ai.attackers_miss_expire_frame = now.saturating_add(persist);
+                self.aircraft.jet_ai.attackers_miss_expire_frame = now.saturating_add(persist);
             }
-        } else if self.jet_ai.attackers_miss_expire_frame != 0
-            && now >= self.jet_ai.attackers_miss_expire_frame
+        } else if self.aircraft.jet_ai.attackers_miss_expire_frame != 0
+            && now >= self.aircraft.jet_ai.attackers_miss_expire_frame
         {
-            self.jet_ai.attackers_miss_expire_frame = 0;
+            self.aircraft.jet_ai.attackers_miss_expire_frame = 0;
         }
         self.tick_jet_attack_locomotor(now, locomotors);
 
         // The projected Idle state hides the active circling machine.
         if self.jet_circling_dead_airfield() {
-            self.jet_ai.return_to_base_frame = 0;
+            self.aircraft.jet_ai.return_to_base_frame = 0;
             return JetAiTickAction::None;
         }
 
         // JetAIUpdate::update reissues the deferred command when the
         // takeoff state exits. A guard order retains its guard position, so
         // the ordinary idle predicate below will never select that command.
-        if self.jet_ai.taxi_to_takeoff || self.jet_ai.takeoff_in_progress {
+        if self.aircraft.jet_ai.taxi_to_takeoff || self.aircraft.jet_ai.takeoff_in_progress {
             return JetAiTickAction::None;
         }
         if taking_off
-            && self.jet_ai.has_pending_command
-            && self.jet_ai.pending_resume != HostJetPendingResume::None
+            && self.aircraft.jet_ai.has_pending_command
+            && self.aircraft.jet_ai.pending_resume != HostJetPendingResume::None
         {
             return JetAiTickAction::ResumePending;
         }
 
         let airborne = self.status.airborne_target
-            && self.contained_by.is_none()
+            && self.transit.contained_by.is_none()
             && !matches!(
                 self.ai_state(),
                 AIState::Docked | AIState::Docking | AIState::Entering
             );
         if !airborne {
-            self.jet_ai.return_to_base_frame = 0;
-            if self.jet_ai.has_pending_command
-                && self.jet_ai.pending_resume == HostJetPendingResume::AiIdle
-                && !self.jet_ai.takeoff_in_progress
-                && !self.jet_ai.landing_in_progress
+            self.aircraft.jet_ai.return_to_base_frame = 0;
+            if self.aircraft.jet_ai.has_pending_command
+                && self.aircraft.jet_ai.pending_resume == HostJetPendingResume::AiIdle
+                && !self.aircraft.jet_ai.takeoff_in_progress
+                && !self.aircraft.jet_ai.landing_in_progress
                 && self.airfield_rearm_ready_frame().is_none()
                 && matches!(self.ai_state(), AIState::Idle | AIState::Docked)
                 && !self.needs_return_to_base_rearm()
             {
                 return JetAiTickAction::ResumePending;
             }
-            if self.contained_by.is_some() {
-                self.jet_ai.landing_in_progress = false;
-                if self.jet_ai.has_pending_command
-                    && self.jet_ai.pending_resume != HostJetPendingResume::None
+            if self.transit.contained_by.is_some() {
+                self.aircraft.jet_ai.landing_in_progress = false;
+                if self.aircraft.jet_ai.has_pending_command
+                    && self.aircraft.jet_ai.pending_resume != HostJetPendingResume::None
                     && !self.needs_return_to_base_rearm()
                     && self.airfield_rearm_ready_frame().is_none()
                 {
@@ -1015,39 +1015,39 @@ impl Object {
         // never armed mid-attack.
         let idle = matches!(self.ai_state(), AIState::Idle)
             && !self.status.attacking
-            && self.target.is_none()
+            && self.targeting.target.is_none()
             && !self.is_hunting()
             && self.active_guard_position().is_none()
             && self.active_guard_target().is_none();
 
         if idle {
             if self.is_out_of_special_reload_ammo(now) {
-                self.jet_ai.return_to_base_frame = 0;
+                self.aircraft.jet_ai.return_to_base_frame = 0;
                 return JetAiTickAction::ReturnToBase;
             }
-            if self.jet_ai.has_pending_command
-                && self.jet_ai.pending_resume != HostJetPendingResume::None
+            if self.aircraft.jet_ai.has_pending_command
+                && self.aircraft.jet_ai.pending_resume != HostJetPendingResume::None
             {
                 return JetAiTickAction::ResumePending;
             }
-            if self.jet_ai.return_to_base_frame != 0 && now >= self.jet_ai.return_to_base_frame {
-                self.jet_ai.return_to_base_frame = 0;
+            if self.aircraft.jet_ai.return_to_base_frame != 0 && now >= self.aircraft.jet_ai.return_to_base_frame {
+                self.aircraft.jet_ai.return_to_base_frame = 0;
                 return JetAiTickAction::ReturnToBase;
             }
-            if self.jet_ai.return_to_base_frame == 0 {
+            if self.aircraft.jet_ai.return_to_base_frame == 0 {
                 let idle_time = self.jet_return_to_base_idle_frames();
                 if idle_time > 0 {
-                    self.jet_ai.return_to_base_frame = now.saturating_add(idle_time);
+                    self.aircraft.jet_ai.return_to_base_frame = now.saturating_add(idle_time);
                 }
             }
             return JetAiTickAction::None;
         }
 
-        self.jet_ai.return_to_base_frame = 0;
-        if self.jet_ai.allow_interrupt_for_reload && self.is_out_of_special_reload_ammo(now) {
-            self.jet_ai.has_pending_command = true;
-            if self.jet_ai.pending_resume == HostJetPendingResume::None {
-                self.jet_ai.pending_resume =
+        self.aircraft.jet_ai.return_to_base_frame = 0;
+        if self.aircraft.jet_ai.allow_interrupt_for_reload && self.is_out_of_special_reload_ammo(now) {
+            self.aircraft.jet_ai.has_pending_command = true;
+            if self.aircraft.jet_ai.pending_resume == HostJetPendingResume::None {
+                self.aircraft.jet_ai.pending_resume =
                     if self.is_hunting() || matches!(self.ai_state(), AIState::Patrolling) {
                         HostJetPendingResume::Hunt
                     } else if matches!(self.ai_state(), AIState::GuardingObject) {
@@ -1058,21 +1058,21 @@ impl Object {
                         HostJetPendingResume::GuardArea
                     };
             }
-            self.jet_ai.allow_interrupt_for_reload = false;
+            self.aircraft.jet_ai.allow_interrupt_for_reload = false;
             return JetAiTickAction::ReturnToBase;
         }
         JetAiTickAction::None
     }
 
     fn position_jet_lockon(&mut self, now: u32) {
-        self.jet_ai.lockon_tick_pending = false;
+        self.aircraft.jet_ai.lockon_tick_pending = false;
         let lockon_time = self.jet_lockon_time_frames();
-        if self.jet_ai.untargetable_expire_frame == 0 || lockon_time == 0 {
-            self.jet_ai.lockon_pos = None;
-            self.jet_ai.lockon_tick_pending = false;
+        if self.aircraft.jet_ai.untargetable_expire_frame == 0 || lockon_time == 0 {
+            self.aircraft.jet_ai.lockon_pos = None;
+            self.aircraft.jet_ai.lockon_tick_pending = false;
             return;
         }
-        let remaining = self.jet_ai.untargetable_expire_frame.wrapping_sub(now);
+        let remaining = self.aircraft.jet_ai.untargetable_expire_frame.wrapping_sub(now);
         let elapsed = lockon_time.wrapping_sub(remaining);
         let (initial_dist, angle_spin, frequency, blinky) = self
             .jet_ai_data()
@@ -1098,7 +1098,7 @@ impl Object {
         let mut pos = owner;
         pos.x += angle.p_cos() * dist;
         pos.z += angle.p_sin() * dist;
-        self.jet_ai.lockon_pos = Some([pos.x, pos.y, pos.z]);
+        self.aircraft.jet_ai.lockon_pos = Some([pos.x, pos.y, pos.z]);
 
         let elapsed_prev = elapsed.wrapping_sub(1);
         let elapsed_time_sum_prev = 0.5 * (elapsed_prev as f32) * (elapsed as f32);
@@ -1107,47 +1107,47 @@ impl Object {
         let last_phase = ((factor * elapsed_time_sum_prev) as i32 & 1) != 0;
         let this_phase = ((factor * elapsed_time_sum_curr) as i32 & 1) != 0;
         if last_phase && !this_phase {
-            self.jet_ai.lockon_tick_pending = true;
+            self.aircraft.jet_ai.lockon_tick_pending = true;
             if blinky {
-                self.jet_ai.lockon_hidden = false;
+                self.aircraft.jet_ai.lockon_hidden = false;
             }
         } else if blinky {
-            self.jet_ai.lockon_hidden = true;
+            self.aircraft.jet_ai.lockon_hidden = true;
         }
     }
 
     pub fn take_jet_lockon_tick(&mut self) -> bool {
-        let pending = self.jet_ai.lockon_tick_pending;
-        self.jet_ai.lockon_tick_pending = false;
+        let pending = self.aircraft.jet_ai.lockon_tick_pending;
+        self.aircraft.jet_ai.lockon_tick_pending = false;
         pending
     }
 
     pub fn apply_pending_jet_resume(&mut self, frame: u32, audio: &mut crate::game_logic::ObjectAudio<'_>) {
-        let resume = self.jet_ai.pending_resume;
-        self.jet_ai.has_pending_command = false;
-        self.jet_ai.pending_resume = HostJetPendingResume::None;
+        let resume = self.aircraft.jet_ai.pending_resume;
+        self.aircraft.jet_ai.has_pending_command = false;
+        self.aircraft.jet_ai.pending_resume = HostJetPendingResume::None;
         match resume {
             HostJetPendingResume::None | HostJetPendingResume::AiIdle => {}
             HostJetPendingResume::GuardArea => {
                 self.set_hunting(false);
                 self.set_ai_state(AIState::GuardingArea, frame, audio);
-                self.jet_ai.allow_interrupt_for_reload = true;
+                self.aircraft.jet_ai.allow_interrupt_for_reload = true;
             }
             HostJetPendingResume::GuardObject => {
                 self.set_hunting(false);
                 self.set_ai_state(AIState::GuardingObject, frame, audio);
-                self.jet_ai.allow_interrupt_for_reload = true;
+                self.aircraft.jet_ai.allow_interrupt_for_reload = true;
             }
             HostJetPendingResume::Hunt => {
                 self.set_hunting(true);
                 self.set_auto_acquire_when_idle(true);
                 self.set_ai_state(AIState::Patrolling, frame, audio);
-                self.jet_ai.allow_interrupt_for_reload = true;
+                self.aircraft.jet_ai.allow_interrupt_for_reload = true;
             }
             HostJetPendingResume::GuardRetaliate => {
                 self.set_hunting(false);
                 self.set_ai_state(AIState::GuardRetaliating, frame, audio);
-                self.jet_ai.allow_interrupt_for_reload = true;
+                self.aircraft.jet_ai.allow_interrupt_for_reload = true;
             }
             // World-owned orders require live object, path or runway checks.
             HostJetPendingResume::EnterOrRepair

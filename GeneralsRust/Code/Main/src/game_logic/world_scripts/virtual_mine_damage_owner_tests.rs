@@ -7,7 +7,7 @@ fn mine_world() -> (GameLogic, ObjectId) {
         .place_land_mine_named("ChinaStandardMine", Team::China, Vec3::ZERO, None)
         .unwrap();
     assert!(
-        world.objects[&id].healing.default_auto_heal.is_none(),
+        world.objects[&id].condition.healing.default_auto_heal.is_none(),
         "retail mines are not trainable and do not inherit the separate unit-veterancy healer"
     );
     (world, id)
@@ -18,28 +18,28 @@ fn virtual_detonation_runs_guarded_body_callbacks_once_in_receiving_world() {
     let (mut world, id) = mine_world();
     let (peer, peer_id) = mine_world();
     assert_eq!(id, peer_id);
-    world.frame = 77;
+    world.timing.frame = 77;
     let before = world.objects[&id]
-        .mine_data
+        .effects.mine_data
         .as_ref()
         .unwrap()
         .virtual_mines_remaining;
     assert!(world.trip_virtual_land_mine_with_effects(id, Vec3::ZERO, &mut Default::default()).unwrap());
     let mine = &world.objects[&id];
-    let data = mine.mine_data.as_ref().unwrap();
+    let data = mine.effects.mine_data.as_ref().unwrap();
     assert_eq!(data.virtual_mines_remaining, before - 1);
     assert!(!data.ignore_damage);
     assert_eq!(
         data.auto_heal_wake_frame,
         77 + crate::game_logic::host_mines::MINE_AUTO_HEAL_START_DELAY_FRAMES
     );
-    assert_eq!(data.last_synced_health, Some(mine.health.current));
-    assert_eq!(mine.damage.last_damage_source, Some(id));
-    assert_eq!(mine.last_damage_timestamp, Some(77));
+    assert_eq!(data.last_synced_health, Some(mine.active_body_ledger.health.current));
+    assert_eq!(mine.condition.damage.last_damage_source, Some(id));
+    assert_eq!(mine.active_body_ledger.last_damage_timestamp, Some(77));
     assert_eq!(world.observations.support.mine_proximity_detonations, 1);
     assert_eq!(
         peer.objects[&id]
-            .mine_data
+            .effects.mine_data
             .as_ref()
             .unwrap()
             .virtual_mines_remaining,
@@ -57,16 +57,16 @@ fn virtual_detonation_runs_guarded_body_callbacks_once_in_receiving_world() {
         .unwrap();
     assert_eq!(
         restored.objects[&id]
-            .mine_data
+            .effects.mine_data
             .as_ref()
             .unwrap()
             .ignore_damage,
         false
     );
-    let drained_health = world.objects[&id].health.current;
+    let drained_health = world.objects[&id].active_body_ledger.health.current;
     for frame in [78, 526, 527, 676, 677] {
-        world.frame = frame;
-        restored.frame = frame;
+        world.timing.frame = frame;
+        restored.timing.frame = frame;
         world.update_mines_and_demo_traps().unwrap();
         restored.update_mines_and_demo_traps().unwrap();
         let pulses = if frame < 527 {
@@ -77,34 +77,34 @@ fn virtual_detonation_runs_guarded_body_callbacks_once_in_receiving_world() {
             2.0
         };
         assert_eq!(
-            world.objects[&id].health.current,
+            world.objects[&id].active_body_ledger.health.current,
             drained_health + pulses * crate::game_logic::host_mines::MINE_AUTO_HEAL_AMOUNT,
             "retail 450-frame damage delay then 150-frame healing interval"
         );
         assert_eq!(
-            world.objects[&id].health.current,
-            restored.objects[&id].health.current
+            world.objects[&id].active_body_ledger.health.current,
+            restored.objects[&id].active_body_ledger.health.current
         );
         assert_eq!(
             world.objects[&id]
-                .mine_data
+                .effects.mine_data
                 .as_ref()
                 .unwrap()
                 .virtual_mines_remaining,
             restored.objects[&id]
-                .mine_data
+                .effects.mine_data
                 .as_ref()
                 .unwrap()
                 .virtual_mines_remaining
         );
         assert_eq!(
             world.objects[&id]
-                .mine_data
+                .effects.mine_data
                 .as_ref()
                 .unwrap()
                 .auto_heal_wake_frame,
             restored.objects[&id]
-                .mine_data
+                .effects.mine_data
                 .as_ref()
                 .unwrap()
                 .auto_heal_wake_frame
@@ -118,23 +118,23 @@ fn regenerating_disarm_preserves_real_damage_callback_delay_without_blast() {
     let (mut world, id) = mine_world();
     let (peer, peer_id) = mine_world();
     assert_eq!(id, peer_id);
-    world.frame = 170;
+    world.timing.frame = 170;
     assert!(world.clear_mine_internal(id, ObjectId(99001)).unwrap());
     let mine = &world.objects[&id];
-    let data = mine.mine_data.as_ref().unwrap();
+    let data = mine.effects.mine_data.as_ref().unwrap();
     assert_eq!(data.virtual_mines_remaining, 0);
     assert!(!data.ignore_damage);
-    assert!((mine.health.current - crate::game_logic::host_mines::MINE_MIN_HEALTH).abs() < 0.0001);
+    assert!((mine.active_body_ledger.health.current - crate::game_logic::host_mines::MINE_MIN_HEALTH).abs() < 0.0001);
     assert_eq!(
         data.auto_heal_wake_frame,
         170 + crate::game_logic::host_mines::MINE_AUTO_HEAL_START_DELAY_FRAMES
     );
-    assert_eq!(mine.damage.last_damage_source, Some(id));
-    assert_eq!(mine.last_damage_timestamp, Some(170));
+    assert_eq!(mine.condition.damage.last_damage_source, Some(id));
+    assert_eq!(mine.active_body_ledger.last_damage_timestamp, Some(170));
     assert!(mine.status.masked);
     assert_eq!(world.observations.support.mine_clears, 1);
     assert_eq!(world.observations.support.mine_proximity_detonations, 0);
-    assert!(peer.objects[&id].health.current > mine.health.current);
+    assert!(peer.objects[&id].active_body_ledger.health.current > mine.active_body_ledger.health.current);
 
     assert_eq!(peer.observations.support.mine_clears, 0);
 }
@@ -157,7 +157,7 @@ fn last_virtual_charge_fires_once_before_direct_retirement_without_self_damage()
     world.objects.insert(producer_id, producer);
     {
         let mine = world.objects.get_mut(&id).unwrap();
-        let data = mine.mine_data.as_mut().unwrap();
+        let data = mine.effects.mine_data.as_mut().unwrap();
         data.regenerates = false;
         data.num_virtual_mines = 1;
         data.virtual_mines_remaining = 1;
@@ -165,22 +165,22 @@ fn last_virtual_charge_fires_once_before_direct_retirement_without_self_damage()
         data.detonation_damage = 7.0;
         data.detonation_radius = 20.0;
     }
-    world.frame = 211;
+    world.timing.frame = 211;
     assert!(world.trip_virtual_land_mine_with_effects(id, Vec3::ZERO, &mut Default::default()).unwrap());
     assert_eq!(world.observations.support.mine_proximity_detonations, 1);
     assert!(
         world.objects[&id].status.destroyed,
         "CPP deletion marks status while canonical lookup remains available"
     );
-    assert_eq!(world.objects[&victim_id].health.current, 993.0);
+    assert_eq!(world.objects[&victim_id].active_body_ledger.health.current, 993.0);
     assert_eq!(
-        world.objects[&producer_id].health.current, 1000.0,
+        world.objects[&producer_id].active_body_ledger.health.current, 1000.0,
         "CPP non-SELF splash excludes original producer even after its team changes"
     );
     let mine = &world.objects[&id];
-    assert_eq!(mine.mine_data.as_ref().unwrap().virtual_mines_remaining, 0);
+    assert_eq!(mine.effects.mine_data.as_ref().unwrap().virtual_mines_remaining, 0);
     assert_eq!(
-        mine.last_damage_timestamp, None,
+        mine.active_body_ledger.last_damage_timestamp, None,
         "weapon excludes SELF, direct delete cannot fabricate Body damage"
     );
     assert!(
@@ -198,7 +198,7 @@ fn last_virtual_charge_fires_once_before_direct_retirement_without_self_damage()
     assert_eq!(peer.observations.support.mine_proximity_detonations, 0);
     assert!(
         peer.objects[&id]
-            .mine_data
+            .effects.mine_data
             .as_ref()
             .unwrap()
             .virtual_mines_remaining
@@ -225,16 +225,16 @@ fn reciprocal_mine_callbacks_observe_source_charge_before_outer_decrement() {
         .unwrap();
     for id in [first, second] {
         let object = world.objects.get_mut(&id).unwrap();
-        object.internal_change_health(10.0 - object.health.current);
-        object.health.maximum = 10.0;
-        object.max_health = 10.0;
-        let data = object.mine_data.as_mut().unwrap();
+        object.internal_change_health(10.0 - object.active_body_ledger.health.current);
+        object.active_body_ledger.health.maximum = 10.0;
+        object.active_body_ledger.max_health = 10.0;
+        let data = object.effects.mine_data.as_mut().unwrap();
         data.num_virtual_mines = 2;
         data.virtual_mines_remaining = 2;
         data.last_synced_health = Some(10.0);
         data.detonation_damage = 100.0;
     }
-    world.frame = 250;
+    world.timing.frame = 250;
     assert!(world.trip_virtual_land_mine_with_effects(first, Vec3::ZERO, &mut Default::default()).unwrap());
     // Outer A fires with TWO charges still visible. B's immediate onDamage
     // fires back; A completes both nested charges, then B completes its two.
@@ -242,11 +242,11 @@ fn reciprocal_mine_callbacks_observe_source_charge_before_outer_decrement() {
     assert_eq!(world.observations.support.mine_proximity_detonations, 5);
     for id in [first, second] {
         let object = &world.objects[&id];
-        let data = object.mine_data.as_ref().unwrap();
+        let data = object.effects.mine_data.as_ref().unwrap();
         assert_eq!(data.virtual_mines_remaining, 0);
         assert!(!data.ignore_damage);
         assert!(
-            (object.health.current - crate::game_logic::host_mines::MINE_MIN_HEALTH).abs() < 0.0001
+            (object.active_body_ledger.health.current - crate::game_logic::host_mines::MINE_MIN_HEALTH).abs() < 0.0001
         );
         assert!(object.status.masked);
         assert!(!object.status.on_die_started);
@@ -254,7 +254,7 @@ fn reciprocal_mine_callbacks_observe_source_charge_before_outer_decrement() {
     assert_eq!(peer.observations.support.mine_proximity_detonations, 0);
     assert_eq!(
         peer.objects[&first]
-            .mine_data
+            .effects.mine_data
             .as_ref()
             .unwrap()
             .virtual_mines_remaining,
@@ -273,26 +273,26 @@ fn authored_standard_mine_weapon_does_not_chain_allied_pad() {
             None,
         )
         .unwrap();
-    let before_health = world.objects[&second].health.current;
+    let before_health = world.objects[&second].active_body_ledger.health.current;
     let before_count = world.objects[&second]
-        .mine_data
+        .effects.mine_data
         .as_ref()
         .unwrap()
         .virtual_mines_remaining;
-    world.frame = 260;
+    world.timing.frame = 260;
     assert!(world.trip_virtual_land_mine_with_effects(first, Vec3::ZERO, &mut Default::default()).unwrap());
     assert_eq!(world.observations.support.mine_proximity_detonations, 1);
-    assert_eq!(world.objects[&second].health.current, before_health);
+    assert_eq!(world.objects[&second].active_body_ledger.health.current, before_health);
     assert_eq!(
         world.objects[&second]
-            .mine_data
+            .effects.mine_data
             .as_ref()
             .unwrap()
             .virtual_mines_remaining,
         before_count,
         "retail StructureMineWeapon affects ENEMIES NEUTRALS, never allied pads"
     );
-    assert_eq!(world.objects[&second].last_damage_timestamp, None);
+    assert_eq!(world.objects[&second].active_body_ledger.last_damage_timestamp, None);
 }
 
 #[test]
@@ -301,8 +301,8 @@ fn periodic_mine_healing_runs_body_poison_and_floor_callbacks_before_next_actor(
     let (peer, _) = mine_world();
     {
         let mine = world.objects.get_mut(&id).unwrap();
-        mine.internal_change_health(50.0 - mine.health.current);
-        let data = mine.mine_data.as_mut().unwrap();
+        mine.internal_change_health(50.0 - mine.active_body_ledger.health.current);
+        let data = mine.effects.mine_data.as_mut().unwrap();
         data.virtual_mines_remaining = 4;
         data.last_synced_health = Some(50.0);
         data.auto_heal_wake_frame = 500;
@@ -313,41 +313,41 @@ fn periodic_mine_healing_runs_body_poison_and_floor_callbacks_before_next_actor(
             1.0,
             crate::game_logic::host_usa_pilot::HostDeathType::Poisoned,
         );
-        mine.damage.poisoned_behavior = Some(poison);
+        mine.condition.damage.poisoned_behavior = Some(poison);
     }
-    world.frame = 500;
+    world.timing.frame = 500;
     let _ = world.update_land_mine_regen_and_virtual_with_effects(&mut Default::default());
     let mine = &world.objects[&id];
-    assert_eq!(mine.health.current, 52.0);
-    assert_eq!(mine.last_healing_timestamp, Some(500));
-    assert_eq!(mine.last_damage_timestamp, Some(500));
-    assert_eq!(mine.damage.last_damage_source, Some(id));
+    assert_eq!(mine.active_body_ledger.health.current, 52.0);
+    assert_eq!(mine.active_body_ledger.last_healing_timestamp, Some(500));
+    assert_eq!(mine.active_body_ledger.last_damage_timestamp, Some(500));
+    assert_eq!(mine.condition.damage.last_damage_source, Some(id));
     assert_eq!(
-        mine.last_damage_info_type,
+        mine.active_body_ledger.last_damage_info_type,
         Some(crate::game_logic::combat::DamageType::Healing)
     );
-    assert!(!mine.damage.poisoned_behavior.as_ref().unwrap().is_active());
+    assert!(!mine.condition.damage.poisoned_behavior.as_ref().unwrap().is_active());
     assert_eq!(
-        mine.mine_data.as_ref().unwrap().virtual_mines_remaining,
+        mine.effects.mine_data.as_ref().unwrap().virtual_mines_remaining,
         4,
         "onHealing uses FLOOR, not damage's CEIL"
     );
-    assert_eq!(mine.mine_data.as_ref().unwrap().auto_heal_wake_frame, 650);
+    assert_eq!(mine.effects.mine_data.as_ref().unwrap().auto_heal_wake_frame, 650);
     assert_eq!(world.observations.support.mine_proximity_detonations, 0);
-    assert_eq!(peer.objects[&id].last_healing_timestamp, None);
+    assert_eq!(peer.objects[&id].active_body_ledger.last_healing_timestamp, None);
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
     let (mut restored, _) = mine_world();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
-    world.frame = 650;
-    restored.frame = 650;
+    world.timing.frame = 650;
+    restored.timing.frame = 650;
     let _ = world.update_land_mine_regen_and_virtual_with_effects(&mut Default::default());
     let _ = restored.update_land_mine_regen_and_virtual_with_effects(&mut Default::default());
-    assert_eq!(world.objects[&id].health.current, 54.0);
-    assert_eq!(restored.objects[&id].health.current, 54.0);
-    assert_eq!(restored.objects[&id].last_healing_timestamp, Some(650));
+    assert_eq!(world.objects[&id].active_body_ledger.health.current, 54.0);
+    assert_eq!(restored.objects[&id].active_body_ledger.health.current, 54.0);
+    assert_eq!(restored.objects[&id].active_body_ledger.last_healing_timestamp, Some(650));
 }
 
 #[test]
@@ -356,29 +356,29 @@ fn creator_disappearance_drains_through_body_without_detonating_virtual_charges(
     let (peer, _) = mine_world();
     {
         let mine = world.objects.get_mut(&id).unwrap();
-        let synced_health = mine.health.current;
-        let data = mine.mine_data.as_mut().unwrap();
+        let synced_health = mine.active_body_ledger.health.current;
+        let data = mine.effects.mine_data.as_mut().unwrap();
         data.producer_id = Some(ObjectId(99991));
         data.next_death_check_frame = 300;
         data.last_synced_health = Some(synced_health);
     }
-    world.frame = 300;
+    world.timing.frame = 300;
     let _ = world.update_land_mine_regen_and_virtual_with_effects(&mut Default::default());
     let expected =
         100.0 - (100.0 * crate::game_logic::host_mines::MINE_DEGEN_PERCENT_PER_SECOND / 30.0);
     let mine = &world.objects[&id];
-    assert!((mine.health.current - expected).abs() < 0.0001);
-    assert_eq!(mine.last_damage_timestamp, Some(300));
-    assert_eq!(mine.damage.last_damage_source, Some(id));
+    assert!((mine.active_body_ledger.health.current - expected).abs() < 0.0001);
+    assert_eq!(mine.active_body_ledger.last_damage_timestamp, Some(300));
+    assert_eq!(mine.condition.damage.last_damage_source, Some(id));
     assert_eq!(
-        mine.last_damage_info_type,
+        mine.active_body_ledger.last_damage_info_type,
         Some(crate::game_logic::combat::DamageType::Unresistable)
     );
-    assert!(mine.mine_data.as_ref().unwrap().draining);
-    assert!(mine.mine_data.as_ref().unwrap().auto_heal_stopped);
+    assert!(mine.effects.mine_data.as_ref().unwrap().draining);
+    assert!(mine.effects.mine_data.as_ref().unwrap().auto_heal_stopped);
     assert_eq!(world.observations.support.mine_proximity_detonations, 0);
-    assert_eq!(peer.objects[&id].health.current, 100.0);
-    assert!(!peer.objects[&id].mine_data.as_ref().unwrap().draining);
+    assert_eq!(peer.objects[&id].active_body_ledger.health.current, 100.0);
+    assert!(!peer.objects[&id].effects.mine_data.as_ref().unwrap().draining);
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
     let (mut restored, _) = mine_world();
@@ -386,17 +386,17 @@ fn creator_disappearance_drains_through_body_without_detonating_virtual_charges(
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
     for frame in [301, 302, 303, 304] {
-        let previous_health = world.objects[&id].health.current;
-        world.frame = frame;
-        restored.frame = frame;
+        let previous_health = world.objects[&id].active_body_ledger.health.current;
+        world.timing.frame = frame;
+        restored.timing.frame = frame;
         let _ = world.update_land_mine_regen_and_virtual_with_effects(&mut Default::default());
         let _ = restored.update_land_mine_regen_and_virtual_with_effects(&mut Default::default());
         assert_eq!(
-            world.objects[&id].health.current,
-            restored.objects[&id].health.current
+            world.objects[&id].active_body_ledger.health.current,
+            restored.objects[&id].active_body_ledger.health.current
         );
         assert!(
-            world.objects[&id].health.current < previous_health,
+            world.objects[&id].active_body_ledger.health.current < previous_health,
             "real Body drain occurs even when CPP retains previous damage history"
         );
         // CPP ActiveBody556 retains a valid prior source on the next frame
@@ -404,18 +404,18 @@ fn creator_disappearance_drains_through_body_without_detonating_virtual_charges(
         // next nonadjacent observation replaces the entire history record.
         let recorded_frame = if frame % 2 == 1 { frame - 1 } else { frame };
         assert_eq!(
-            world.objects[&id].last_damage_timestamp,
+            world.objects[&id].active_body_ledger.last_damage_timestamp,
             Some(recorded_frame)
         );
         assert_eq!(
-            restored.objects[&id].last_damage_timestamp,
+            restored.objects[&id].active_body_ledger.last_damage_timestamp,
             Some(recorded_frame)
         );
-        assert_eq!(world.objects[&id].damage.last_damage_source, Some(id));
-        assert_eq!(restored.objects[&id].damage.last_damage_source, Some(id));
+        assert_eq!(world.objects[&id].condition.damage.last_damage_source, Some(id));
+        assert_eq!(restored.objects[&id].condition.damage.last_damage_source, Some(id));
         assert_eq!(world.observations.support.mine_proximity_detonations, 0);
-        assert_eq!(peer.objects[&id].health.current, 100.0);
-        assert!(!peer.objects[&id].mine_data.as_ref().unwrap().draining);
+        assert_eq!(peer.objects[&id].active_body_ledger.health.current, 100.0);
+        assert!(!peer.objects[&id].effects.mine_data.as_ref().unwrap().draining);
     }
 }
 
@@ -424,23 +424,23 @@ fn normal_fixed_step_advances_only_the_authored_mine_healer_once() {
     let (mut world, id) = mine_world();
     {
         let mine = world.objects.get_mut(&id).unwrap();
-        mine.internal_change_health(50.0 - mine.health.current);
-        let data = mine.mine_data.as_mut().unwrap();
+        mine.internal_change_health(50.0 - mine.active_body_ledger.health.current);
+        let data = mine.effects.mine_data.as_mut().unwrap();
         data.virtual_mines_remaining = 4;
         data.last_synced_health = Some(50.0);
         data.auto_heal_wake_frame = 500;
     }
-    world.frame = 500;
+    world.timing.frame = 500;
     world.tick_logic_frame(1.0 / 30.0, None, Some(1));
-    assert_eq!(world.frame, 501, "actual fixed-step owner advanced once");
+    assert_eq!(world.timing.frame, 501, "actual fixed-step owner advanced once");
     let mine = &world.objects[&id];
     assert_eq!(
-        mine.health.current, 52.0,
+        mine.active_body_ledger.health.current, 52.0,
         "mine phase then generic auto-heal phase cannot duplicate the authored pulse"
     );
-    assert_eq!(mine.last_healing_timestamp, Some(500));
-    assert!(mine.healing.default_auto_heal.is_none());
-    assert_eq!(mine.mine_data.as_ref().unwrap().auto_heal_wake_frame, 650);
+    assert_eq!(mine.active_body_ledger.last_healing_timestamp, Some(500));
+    assert!(mine.condition.healing.default_auto_heal.is_none());
+    assert_eq!(mine.effects.mine_data.as_ref().unwrap().auto_heal_wake_frame, 650);
     assert_eq!(world.observations.support.mine_proximity_detonations, 0);
 }
 
@@ -483,28 +483,28 @@ fn land_mine_splash_uses_land_mine_type_not_unresistable() {
     world.objects.insert(victim_id, victim);
     {
         let mine = world.objects.get_mut(&id).unwrap();
-        let data = mine.mine_data.as_mut().unwrap();
+        let data = mine.effects.mine_data.as_mut().unwrap();
         data.regenerates = true;
         data.num_virtual_mines = 5;
         data.virtual_mines_remaining = 5;
         data.detonation_damage = 40.0;
         data.detonation_radius = 25.0;
     }
-    world.frame = 44;
+    world.timing.frame = 44;
     assert!(world.trip_virtual_land_mine_with_effects(id, Vec3::ZERO, &mut Default::default()).unwrap());
     let victim = &world.objects[&victim_id];
     assert!(
-        victim.health.current < 500.0,
+        victim.active_body_ledger.health.current < 500.0,
         "infantry must take authored mine splash"
     );
     assert_eq!(
-        victim.last_damage_info_type,
+        victim.active_body_ledger.last_damage_info_type,
         Some(crate::game_logic::combat::DamageType::LandMine),
         "splash must carry weapon LandMine type, not Unresistable"
     );
     let mine = &world.objects[&id];
     assert_eq!(
-        mine.last_damage_info_type,
+        mine.active_body_ledger.last_damage_info_type,
         Some(crate::game_logic::combat::DamageType::Unresistable),
         "virtual-charge Body drain stays Unresistable (MinefieldBehavior.cpp:284)"
     );

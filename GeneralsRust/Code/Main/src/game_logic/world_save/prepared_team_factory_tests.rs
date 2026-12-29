@@ -70,7 +70,7 @@ fn actual_retail_map_factory_uses_prepared_sparse_slots_and_receiving_controller
                 .create_object_for_player("AmericaInfantryRanger", 0, Vec3::ZERO)
                 .unwrap();
             assert_eq!(
-                first.host_object(unit).unwrap().team_instance_name,
+                first.host_object(unit).unwrap().identity.team_instance_name,
                 "teamplayer0"
             );
             assert_eq!(
@@ -158,7 +158,7 @@ fn prepared_authored_default_retains_configuration_and_callback_order() {
         "prepared_authored_default_retains_configuration_and_callback_order",
         || {
             let mut world = GameLogic::new();
-            world.match_rules.game_mode = GameMode::SinglePlayer;
+            world.rules.match_rules.game_mode = GameMode::SinglePlayer;
             let mut player = Player::new(1, Team::USA, "Display Owner", true);
             player.map_side.map_player_name = "MapOwner".into();
             world.add_player(player);

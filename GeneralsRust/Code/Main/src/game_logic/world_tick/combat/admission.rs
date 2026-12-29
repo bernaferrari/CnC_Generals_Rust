@@ -25,12 +25,12 @@ impl GameLogic {
             // Respect skirmish AI pause so golden clear is not structure-counterfired.
             if attacker.is_constructed() {
                 let is_defense = crate::game_logic::host_base_defense::is_base_defense_structure(
-                    &attacker.template_name,
+                    &attacker.identity.template_name,
                     attacker.is_kind_of(KindOf::Structure),
                     attacker.is_kind_of(KindOf::FSBaseDefense),
                 );
                 // One that has been given a target engages it like anybody else.
-                let engaged = attacker.target.is_some()
+                let engaged = attacker.targeting.target.is_some()
                     && attacker.status.is_aiming_weapon | attacker.status.is_firing_weapon;
                 if is_defense && !engaged {
                     return AdmissionOutcome::BaseDefense;
@@ -40,13 +40,13 @@ impl GameLogic {
                 use crate::game_logic::host_strategy_center::{
                     HostBattlePlan, is_strategy_center_template,
                 };
-                if attacker.weapon.is_some()
+                if attacker.armament.weapon.is_some()
                     && (attacker.plays(crate::game_logic::Role::StrategyCenter)
                         || attacker.is_kind_of(KindOf::FSStrategyCenter))
                 {
                     // Player residual gate: active plan must be Bombardment.
                     let pid = self.player_id_for_team(attacker.team).unwrap_or(0);
-                    if self.tactical_powers.battle_plans.active_plan_for_player(pid)
+                    if self.special_ops.tactical_powers.battle_plans.active_plan_for_player(pid)
                         == Some(HostBattlePlan::Bombardment)
                     {
                         // Strategy's ordinary turret Idle/Hold acquires the goal;
@@ -59,9 +59,9 @@ impl GameLogic {
             // Sentry Drone: with gun upgrade, AutoAcquireEnemiesWhenIdle
             // fires at nearest enemy without manual AttackObject.
             // Fail-closed: not full DeployStyle pack/unpack / turret-only-deployed.
-            if attacker.target.is_none()
-                && attacker.target_location.is_none()
-                && attacker.weapon.is_some()
+            if attacker.targeting.target.is_none()
+                && attacker.targeting.target_location.is_none()
+                && attacker.armament.weapon.is_some()
                 && attacker.is_alive()
             {
                 use crate::game_logic::host_sentry_drone::{
@@ -73,7 +73,7 @@ impl GameLogic {
                 }
             }
         }
-        match (attacker.target, attacker.target_location) {
+        match (attacker.targeting.target, attacker.targeting.target_location) {
             (Some(target), _) => AdmissionOutcome::Attack(AttackGoal::Unit(target)),
             (None, Some(spot)) => AdmissionOutcome::Attack(AttackGoal::Ground(spot)),
             (None, None) => AdmissionOutcome::Skip,
@@ -99,9 +99,9 @@ impl GameLogic {
                 return Ok(None);
             };
             // Need at least one weapon slot bound.
-            if attacker.weapon.is_none()
-                && attacker.secondary_weapon.is_none()
-                && attacker.tertiary_weapon.is_none()
+            if attacker.armament.weapon.is_none()
+                && attacker.armament.secondary_weapon.is_none()
+                && attacker.armament.tertiary_weapon.is_none()
             {
                 return Ok(None);
             }
@@ -136,25 +136,25 @@ impl GameLogic {
                 return Ok(None);
             }
             let is_ac = attacker.is_kind_of(KindOf::Aircraft)
-                || attacker.object_type == ObjectType::Aircraft;
+                || attacker.identity.object_type == ObjectType::Aircraft;
             let docked_sortie =
-                ai_state == AIState::Docked && is_ac && attacker.target.is_some();
+                ai_state == AIState::Docked && is_ac && attacker.targeting.target.is_some();
             if !docked_sortie
-                && attacker.contained_by.is_some()
+                && attacker.transit.contained_by.is_some()
                 && !self.passenger_allowed_to_fire(attacker_id)
             {
                 return Ok(None);
             }
             if docked_sortie {
                 GateOutcome::DockedSortie(std::sync::Arc::downgrade(
-                    &attacker.visual_draw_identity_token,
+                    &attacker.display.visual_draw_identity_token,
                 ))
             } else {
                 let portable_rider = attacker.is_kind_of(KindOf::PortableStructure)
                     && attacker
-                        .contained_by
+                        .transit.contained_by
                         .and_then(|id| self.objects.get(&id))
-                        .is_some_and(|host| host.passengers.overlord_portable_occupant == Some(attacker_id));
+                        .is_some_and(|host| host.transit.passengers.overlord_portable_occupant == Some(attacker_id));
                 if ai_state == AIState::Docked || portable_rider {
                     GateOutcome::DockedPassenger
                 } else if ai_state == AIState::Garrisoned {
@@ -194,7 +194,7 @@ impl GameLogic {
                 if !self.objects.get(&attacker_id).is_some_and(|attacker| {
                     std::sync::Weak::ptr_eq(
                         &attacker_birth,
-                        &std::sync::Arc::downgrade(&attacker.visual_draw_identity_token),
+                        &std::sync::Arc::downgrade(&attacker.display.visual_draw_identity_token),
                     )
                 }) {
                     return Ok(None);

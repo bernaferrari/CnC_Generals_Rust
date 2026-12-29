@@ -14,7 +14,7 @@ impl GameLogic {
         self.out_of_weapon_range_object_with_optional_solo_set(
             unit_id,
             victim_id,
-            Some(&self.combat_rules.solo_weapon_bonus_set),
+            Some(&self.rules.combat_rules.solo_weapon_bonus_set),
         )
     }
 
@@ -24,7 +24,7 @@ impl GameLogic {
         victim_id: ObjectId,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
     ) -> bool {
-        let contained = self.objects.get(&unit_id).and_then(|obj| obj.contained_by);
+        let contained = self.objects.get(&unit_id).and_then(|obj| obj.transit.contained_by);
         let container_ground = contained.is_some_and(|id| {
             self.objects.get(&id).is_some_and(|container| {
                 container.is_kind_of(crate::game_logic::KindOf::Structure)
@@ -37,17 +37,17 @@ impl GameLogic {
         let Some(victim) = self.objects.get(&victim_id) else {
             return true;
         };
-        if obj.weapon.is_none() && obj.secondary_weapon.is_none() && obj.tertiary_weapon.is_none() {
+        if obj.armament.weapon.is_none() && obj.armament.secondary_weapon.is_none() && obj.armament.tertiary_weapon.is_none() {
             return true;
         }
         // C++ AIAttackState queries the *current* weapon, not whichever
         // weapon happens to have the longest range.  A lock owns that
         // identity, including TERTIARY, and invalid restored slots fail
         // closed instead of becoming PRIMARY.
-        let Some(slot) = obj.selected_weapon_slot() else {
+        let Some(slot) = obj.armament.selected_slot() else {
             return true;
         };
-        let Some(weapon) = obj.weapon_slot(slot) else {
+        let Some(weapon) = obj.armament.slot(slot) else {
             return true;
         };
         // Leech range: temporarily unlimited while engaged, but
@@ -88,10 +88,10 @@ impl GameLogic {
     fn computer_can_squish(&self, obj: &Object, victim: &Object) -> bool {
         use game_engine::common::game_common::Relationship;
         if self.out_to_ram(obj, victim.id) { return true; }
-        self.map_definitions.ai_definitions.data().ai_crushes_infantry
+        self.definitions.map_definitions.ai_definitions.data().ai_crushes_infantry
             && obj
                 .owner_player_id
-                .and_then(|pid| self.players.get(&pid))
+                .and_then(|pid| self.roster.players.get(&pid))
                 .is_some_and(|player| player.is_computer())
             && obj.can_crush_or_squish(
                 victim,
@@ -107,12 +107,12 @@ impl GameLogic {
         let Some(victim) = self.objects.get(&victim_id) else {
             return false;
         };
-        self.out_to_ram(obj, victim_id) || victim.contained_by.is_none()
+        self.out_to_ram(obj, victim_id) || victim.transit.contained_by.is_none()
             && obj
-                .selected_weapon_slot()
+                .armament.selected_slot()
                 .is_some_and(|slot| obj.is_weapon_slot_on_turret(slot))
             && self.computer_can_squish(obj, victim)
-            && !obj.get_template().receiving_client_template.as_ref().is_some_and(|template| {
+            && !obj.get_template().draw.receiving_client_template.as_ref().is_some_and(|template| {
                 use game_engine::common::system::kind_of::KindOfMask;
                 template.authored_kind_of_bits() & KindOfMask::DONT_AUTO_CRUSH_INFANTRY.bits() != 0
             })
@@ -139,9 +139,9 @@ impl GameLogic {
         // AIStates.cpp:2335-2348. Standalone objects use embedded physics;
         // receiving templates must actually supply a PhysicsBehavior.
         if !u
-            .selected_weapon_slot()
+            .armament.selected_slot()
             .is_some_and(|slot| u.is_weapon_slot_on_turret(slot))
-            || (v.get_template().receiving_object_definition.is_some()
+            || (v.get_template().modules.receiving_object_definition.is_some()
                 && !v.authors_behavior_module("PhysicsBehavior"))
         {
             return false;
@@ -157,14 +157,14 @@ impl GameLogic {
         };
         if unit.guard_retaliate_victim().is_none()
             && unit.orders.last_command_source == crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
-            && unit.owner_player_id.and_then(|id| self.players.get(&id)).is_some_and(|p| p.is_human)
+            && unit.owner_player_id.and_then(|id| self.roster.players.get(&id)).is_some_and(|p| p.is_human)
         {
             return false;
         }
         if !self.should_chase_attack_target(unit_id, victim_id) {
             return false;
         }
-        let force = unit.force_attack;
+        let force = unit.targeting.force_attack;
         if let Some(unit) = self.objects.get_mut(&unit_id) {
             unit.set_adjust_destinations(false);
             unit.set_prev_victim_pos(Some(glam::Vec3::ZERO));
@@ -188,14 +188,14 @@ impl GameLogic {
         // Stealth and loss of a turret end pursuit even while waiting on a path.
         if !unit.can_move()
             || (victim.status.stealthed && !victim.status.detected && !victim.status.disguised)
-            || !unit.selected_weapon_slot().is_some_and(|slot| unit.is_weapon_slot_on_turret(slot))
+            || !unit.armament.selected_slot().is_some_and(|slot| unit.is_weapon_slot_on_turret(slot))
         {
             return false;
         }
         let target = victim.get_position();
         let check = pursuit_path_check(
-            unit.blocking.is_blocked_and_stuck,
-            unit.navigation.waiting_for_path,
+            unit.motion.blocking.is_blocked_and_stuck,
+            unit.motion.navigation.waiting_for_path,
             unit.movement.path.is_empty(),
             frame,
             unit.approach_timestamp(),
@@ -221,8 +221,8 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&unit_id) {
             unit.set_prev_victim_pos(Some(target));
             unit.set_adjust_destinations(true);
-            unit.navigation.is_final_goal = false;
-            unit.navigation.is_attack_path = false;
+            unit.motion.navigation.is_final_goal = false;
+            unit.motion.navigation.is_attack_path = false;
         }
         self.request_object_path(unit_id, target);
         true

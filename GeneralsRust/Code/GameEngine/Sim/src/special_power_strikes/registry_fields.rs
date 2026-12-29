@@ -146,8 +146,8 @@ impl HostSpecialPowerStrikeRegistry {
         if parent_strike_id != 0
             && let Some(s) = self.strikes.get_mut(&parent_strike_id)
         {
-            s.nuke_radiation_residual_pack_applications = s
-                .nuke_radiation_residual_pack_applications
+            s.result.nuke_radiation_residual_pack_applications = s
+                .result.nuke_radiation_residual_pack_applications
                 .saturating_add(1);
         }
         id
@@ -402,8 +402,8 @@ impl HostSpecialPowerStrikeRegistry {
             && let Some(s) = self.strikes.get_mut(&parent_strike_id)
             && s.kind == HostSuperweaponKind::AnthraxBomb
         {
-            s.anthrax_toxin_residual_pack_applications =
-                s.anthrax_toxin_residual_pack_applications.saturating_add(1);
+            s.result.anthrax_toxin_residual_pack_applications =
+                s.result.anthrax_toxin_residual_pack_applications.saturating_add(1);
         }
         id
     }
@@ -1148,143 +1148,111 @@ impl HostSpecialPowerStrikeRegistry {
             // Orbital death after TotalFiringTime + WidthGrow decay tail
             // (retail orbitalDeathFrame = orbitalDecayStart + widthGrowFrames).
             expires_frame: particle_death_frame(spawn_frame),
-            // First damage pulse on beam-start frame (retail m_nextDamagePulseFrame = now).
-            next_tick_frame: spawn_frame,
-            pulses_made: 0,
-            total_damage_applied: 0.0,
-            damage_applications: 0,
-            objects_destroyed: 0,
+            pulse: BeamPulses {
+                // First damage pulse on beam-start frame (retail m_nextDamagePulseFrame = now).
+                next_tick_frame: spawn_frame,
+                pulses_made: 0,
+                total_damage_applied: 0.0,
+                damage_applications: 0,
+                objects_destroyed: 0,
+                last_swath_position: position,
+                max_swath_offset: 0.0,
+                swath_applications: 0,
+                reveal_applications: 0,
+                ground_hit_fx_applications: 0,
+                last_damage_radius: 0.0,
+            },
             parent_strike_id,
             uplink_settings,
-            last_swath_position: position,
-            max_swath_offset: 0.0,
-            swath_applications: 0,
-            // First scorch/reveal on beam-start frame (retail m_nextScorchMarkFrame = now).
-            next_scorch_frame: spawn_frame,
-            scorch_marks_made: 0,
-            reveal_applications: 0,
-            ground_hit_fx_applications: 0,
-            peak_width_scalar: 0.0,
-            last_damage_radius: 0.0,
-            last_width_scalar: 0.0,
-            trough_width_scalar: 1.0,
-            decay_samples: 0,
-            last_scorch_position: position,
-            last_scorch_radius: 0.0,
-            // Human fire starts in manual hold (override == current == click).
-            // Script/AI residual keeps swath until set_beam_override_destination.
-            manual_target_mode,
-            override_destination: position,
-            current_target_position: position,
-            last_driving_click_frame: 0,
-            second_last_driving_click_frame: 0,
-            last_drive_update_frame: spawn_frame.wrapping_sub(1),
-            manual_drive_distance_total: 0.0,
-            manual_drive_applications: 0,
-            fast_drive_applications: 0,
-            scripted_waypoint_mode: false,
-            next_dest_waypoint_id: 0,
-            // STATUS_FIRING client residual: Intense outer nodes + connector
-            // lasers + laser-base flare + ground-to-orbit orbital laser.
-            // Fail-closed: not full bone extract / drawable ThingFactory lasers.
-            outer_node_systems_created: PARTICLE_OUTER_EFFECT_NUM_BONES,
-            connector_lasers_created: PARTICLE_OUTER_EFFECT_NUM_BONES,
-            laser_base_flare_created: 1,
-            ground_to_orbit_laser_created: 1,
-            status: ParticleUplinkStatus::Firing,
-            outer_intensity: ParticleIntensity::Intense,
-            connector_intensity: ParticleIntensity::Intense,
-            laser_base_intensity: ParticleIntensity::Intense,
-            // First BeamLaunchFX on STATUS_FIRING entry (retail m_nextLaunchFXFrame = 0).
-            beam_launch_fx_applications,
-            next_launch_fx_frame,
-            postfire_applications: 0,
-            packing_applications: 0,
-            intensity_transitions: 1, // Idle/Ready → Firing on spawn
-            connector_flare_created: 1,
-            peak_outer_beam_draw_width: 0.0,
-            last_outer_beam_draw_width: 0.0,
-            peak_retail_laser_radius: 0.0,
-            last_retail_laser_radius: 0.0,
-            peak_retail_damage_radius: 0.0,
-            last_retail_damage_radius: 0.0,
-            // Orbital laser W3DLaserDraw params + Intense connector OuterBeamWidth.
-            orbital_laser_draw_params_armed: 1,
-            connector_outer_beam_width_armed: 1,
-            // Multi-beam NumBeams + TilingScalar residual armed at STATUS_FIRING.
-            num_beams_armed: PARTICLE_ORBITAL_LASER_NUM_BEAMS,
-            tiling_scalar_armed: 1,
-            last_scroll_uv: 0.0,
-            peak_abs_scroll_uv: 0.0,
-            scroll_uv_samples: 0,
-            // Soft-edge color residual armed (Inner/Outer color constants).
-            soft_edge_samples: 0,
-            peak_soft_edge_outer_width: 0.0,
-            last_soft_edge_outer_width: 0.0,
-            last_soft_edge_outer_alpha: 0.0,
-            last_soft_edge_tile_factor: 0.0,
-            soft_edge_color_armed: 1,
-            soft_edge_premul_samples: 0,
-            last_soft_edge_premul_outer_r: 0.0,
-            connector_soft_edge_premul_samples: 0,
-            last_connector_soft_edge_premul_outer_r: 0.0,
-            orbital_kindof_immobile_armed: 1,
-            orbital_segments_armed: PARTICLE_ORBITAL_LASER_SEGMENTS,
-            orbital_arc_height_armed: 1,
-            // Connector KindOf IMMOBILE + Segments/MaxIntensity/Fade/Tile residual.
-            connector_kindof_immobile_armed: 1,
-            connector_segments_armed: PARTICLE_CONNECTOR_SEGMENTS,
-            connector_max_intensity_fade_armed: 1,
-            connector_tile_no_armed: 1,
-            // Outer-node bone layout residual (FX01..FX05 ring + connector).
-            // Fail-closed: not full W3D bone-world extract.
-            outer_node_bone_layout_applications: PARTICLE_OUTER_EFFECT_NUM_BONES,
-            last_outer_node_bone_position: particle_outer_node_bone_position(position, 0),
-            connector_bone_layout_applications: 1,
-            // Intense connector soft-edge + laser segments residual.
-            connector_soft_edge_armed: 1,
-            peak_connector_soft_edge_outer_width: particle_connector_intense_soft_edge_width(
-                PARTICLE_CONNECTOR_INTENSE_NUM_BEAMS.saturating_sub(1),
-            ),
-            connector_laser_segments_created: PARTICLE_OUTER_EFFECT_NUM_BONES,
-            last_connector_segment_start: particle_connector_laser_segment(position, 0).0,
-            last_connector_segment_end: particle_connector_laser_segment(position, 0).1,
-            // Medium connector soft-edge residual (armed when POSTFIRE intensity hits Medium).
-            medium_connector_soft_edge_armed: 0,
-            peak_medium_connector_soft_edge_outer_width: 0.0,
-            // OrbitalLaser VisionRange / ShroudClearing residual (design params).
-            orbital_vision_shroud_armed: 1,
-            last_orbital_vision_range: PARTICLE_ORBITAL_LASER_VISION_RANGE,
-            last_orbital_shroud_clearing_range: PARTICLE_ORBITAL_LASER_SHROUD_CLEARING_RANGE,
-            // KindOf IMMOBILE + Segments=1 + ArcHeight=0 residual armed at STATUS_FIRING.
-            // LaserUpdate client residual: initLaser ground-to-orbit + orbit-to-target
-            // with WidthGrow sizeDeltaFrames. Fail-closed: not full drawable GPU.
-            laser_update_init_applications: 2, // ground-to-orbit + orbit-to-target
-            laser_update_dirty: true,
-            laser_update_growth_frames: PARTICLE_WIDTH_GROW_FRAMES,
-            laser_update_current_width_scalar: 0.0, // widening starts at 0
-            laser_update_widening: PARTICLE_WIDTH_GROW_FRAMES > 0,
-            laser_update_decaying: false,
-            last_laser_update_start: particle_orbit_to_target_laser_segment(position).0,
-            last_laser_update_end: particle_orbit_to_target_laser_segment(position).1,
-            last_laser_update_drawable_mid: {
-                let (s, e) = particle_orbit_to_target_laser_segment(position);
-                laser_update_drawable_midpoint(s, e)
+            scorch: BeamScorch {
+                // First scorch/reveal on beam-start frame (retail m_nextScorchMarkFrame = now).
+                next_scorch_frame: spawn_frame,
+                scorch_marks_made: 0,
+                last_scorch_position: position,
+                last_scorch_radius: 0.0,
             },
-            last_laser_update_radius: 0.0,
-            // STATUS_FIRING sound residual: GroundAnnihilation + FiringToPack loops.
-            // Fail-closed: not full Miles 3D positional loop / stop on POSTFIRE.
-            ground_annihilation_audio_applications: 1,
-            firing_to_pack_audio_applications: 1,
-            // Full sound residual pack names + LaunchFX interval + GroundHitFX.
-            sound_residual_pack_armed: 1,
-            // ScorchMarkScalar + TotalScorchMarks residual pack armed at spawn.
-            scorch_scalar_pack_armed: 1,
-            // OuterNodes Light/Medium/Intense + LaserBase + connector name pack.
-            outer_node_flare_pack_armed: 1,
-            // SlowDeath / InstantDeath residual pack design params armed.
-            death_pack_armed: 1,
-            start_decay_frame: particle_decay_start_frame(spawn_frame),
+            width: Default::default(),
+            drive: BeamSteering {
+                // Human fire starts in manual hold (override == current == click).
+                // Script/AI residual keeps swath until set_beam_override_destination.
+                manual_target_mode,
+                override_destination: position,
+                current_target_position: position,
+                last_driving_click_frame: 0,
+                second_last_driving_click_frame: 0,
+                last_drive_update_frame: spawn_frame.wrapping_sub(1),
+                manual_drive_distance_total: 0.0,
+                manual_drive_applications: 0,
+                fast_drive_applications: 0,
+                scripted_waypoint_mode: false,
+                next_dest_waypoint_id: 0,
+            },
+            emitters: BeamEmitters {
+                // STATUS_FIRING client residual: Intense outer nodes + connector
+                // lasers + laser-base flare + ground-to-orbit orbital laser.
+                // Fail-closed: not full bone extract / drawable ThingFactory lasers.
+                outer_node_systems_created: PARTICLE_OUTER_EFFECT_NUM_BONES,
+                connector_lasers_created: PARTICLE_OUTER_EFFECT_NUM_BONES,
+                laser_base_flare_created: 1,
+                ground_to_orbit_laser_created: 1,
+     // Idle/Ready → Firing on spawn
+                connector_flare_created: 1,
+                // Outer-node bone layout residual (FX01..FX05 ring + connector).
+                // Fail-closed: not full W3D bone-world extract.
+                outer_node_bone_layout_applications: PARTICLE_OUTER_EFFECT_NUM_BONES,
+                last_outer_node_bone_position: particle_outer_node_bone_position(position, 0),
+                connector_bone_layout_applications: 1,
+            },
+            cycle: BeamCycle {
+                status: ParticleUplinkStatus::Firing,
+                outer_intensity: ParticleIntensity::Intense,
+                connector_intensity: ParticleIntensity::Intense,
+                laser_base_intensity: ParticleIntensity::Intense,
+                // First BeamLaunchFX on STATUS_FIRING entry (retail m_nextLaunchFXFrame = 0).
+                beam_launch_fx_applications,
+                next_launch_fx_frame,
+                postfire_applications: 0,
+                packing_applications: 0,
+                intensity_transitions: 1,
+                start_decay_frame: particle_decay_start_frame(spawn_frame),
+            },
+            optics: Default::default(),
+            edges: Default::default(),
+            connectors: BeamConnectors {
+                // Intense connector soft-edge + laser segments residual.
+                connector_soft_edge_armed: 1,
+                peak_connector_soft_edge_outer_width: particle_connector_intense_soft_edge_width(
+                    PARTICLE_CONNECTOR_INTENSE_NUM_BEAMS.saturating_sub(1),
+                ),
+                connector_laser_segments_created: PARTICLE_OUTER_EFFECT_NUM_BONES,
+                last_connector_segment_start: particle_connector_laser_segment(position, 0).0,
+                last_connector_segment_end: particle_connector_laser_segment(position, 0).1,
+                // Medium connector soft-edge residual (armed when POSTFIRE intensity hits Medium).
+                medium_connector_soft_edge_armed: 0,
+                peak_medium_connector_soft_edge_outer_width: 0.0,
+            },
+            sight: Default::default(),
+            laser: BeamGrowth {
+                // KindOf IMMOBILE + Segments=1 + ArcHeight=0 residual armed at STATUS_FIRING.
+                // LaserUpdate client residual: initLaser ground-to-orbit + orbit-to-target
+                // with WidthGrow sizeDeltaFrames. Fail-closed: not full drawable GPU.
+                init_applications: 2,
+     // ground-to-orbit + orbit-to-target
+                dirty: true,
+                growth_frames: PARTICLE_WIDTH_GROW_FRAMES,
+                current_width_scalar: 0.0,
+     // widening starts at 0
+                widening: PARTICLE_WIDTH_GROW_FRAMES > 0,
+                decaying: false,
+                last_laser_update_start: particle_orbit_to_target_laser_segment(position).0,
+                last_laser_update_end: particle_orbit_to_target_laser_segment(position).1,
+                last_laser_update_drawable_mid: {
+                    let (s, e) = particle_orbit_to_target_laser_segment(position);
+                    laser_update_drawable_midpoint(s, e)
+                },
+                last_laser_update_radius: 0.0,
+            },
+            cues: Default::default(),
         };
         self.beam_fields.push(field);
         self.beam_spawned_this_frame.push(id);
@@ -1324,12 +1292,12 @@ impl HostSpecialPowerStrikeRegistry {
             if field.is_expired(current_frame) {
                 return false;
             }
-            field.second_last_driving_click_frame = field.last_driving_click_frame;
-            field.last_driving_click_frame = current_frame;
-            field.override_destination = destination;
+            field.drive.second_last_driving_click_frame = field.drive.last_driving_click_frame;
+            field.drive.last_driving_click_frame = current_frame;
+            field.drive.override_destination = destination;
             // C++ only changes the destination/mode. The already positioned
             // current target belongs to this beam, including between pulses.
-            field.manual_target_mode = true;
+            field.drive.manual_target_mode = true;
             true
         } else {
             false
@@ -1413,9 +1381,9 @@ impl HostSpecialPowerStrikeRegistry {
             .iter()
             .filter(|field| field.source_object == source && !field.is_expired(current_frame))
             .filter(|field| {
-                click || !field.manual_target_mode
-                    || (field.override_destination.x - destination.x).abs() > 1e-4
-                    || (field.override_destination.z - destination.z).abs() > 1e-4
+                click || !field.drive.manual_target_mode
+                    || (field.drive.override_destination.x - destination.x).abs() > 1e-4
+                    || (field.drive.override_destination.z - destination.z).abs() > 1e-4
             })
             .map(|field| field.id)
             .collect();
@@ -1460,7 +1428,7 @@ impl HostSpecialPowerStrikeRegistry {
                 let first_bind = !field.source_axis_set;
                 field.bind_source_axis(*pos);
                 if first_bind {
-                    effects.outer_flares(field.source_object, *pos, field.outer_intensity);
+                    effects.outer_flares(field.source_object, *pos, field.cycle.outer_intensity);
                     if let Some(fx) = field.uplink_settings.fx.launch() {
                         effects.dispatch(fx, *pos, None, 0.0, 0.0, None);
                     }
@@ -1556,36 +1524,36 @@ impl HostSpecialPowerStrikeRegistry {
         if let Some(field) = self.beam_fields.iter_mut().find(|f| f.id == field_id) {
             // Epicenter residual honesty for the pulse that just applied.
             let epicenter = field.residual_epicenter();
-            if field.manual_target_mode || field.scripted_waypoint_mode {
+            if field.drive.manual_target_mode || field.drive.scripted_waypoint_mode {
                 // Manual mode: still record last epicenter; swath offset honesty
                 // remains 0 (no S-curve while player is driving).
-                field.last_swath_position = epicenter;
+                field.pulse.last_swath_position = epicenter;
             } else {
                 let offset = epicenter - field.position;
                 let offset_len = (offset.x * offset.x + offset.z * offset.z).sqrt();
-                field.last_swath_position = epicenter;
-                if offset_len > field.max_swath_offset {
-                    field.max_swath_offset = offset_len;
+                field.pulse.last_swath_position = epicenter;
+                if offset_len > field.pulse.max_swath_offset {
+                    field.pulse.max_swath_offset = offset_len;
                 }
                 if offset_len > 0.01 {
-                    field.swath_applications = field.swath_applications.saturating_add(1);
+                    field.pulse.swath_applications = field.pulse.swath_applications.saturating_add(1);
                 }
             }
 
             // WidthGrow grow/hold/decay residual honesty for the pulse that just applied.
             field.update_width_and_scroll(current_frame);
             let damage_radius = particle_beam_damage_radius(field.spawn_frame, current_frame);
-            field.last_damage_radius = damage_radius;
+            field.pulse.last_damage_radius = damage_radius;
 
-            field.total_damage_applied += total_damage;
-            field.damage_applications += applications;
-            field.objects_destroyed += objects_destroyed;
-            field.pulses_made = field.pulses_made.saturating_add(1);
+            field.pulse.total_damage_applied += total_damage;
+            field.pulse.damage_applications += applications;
+            field.pulse.objects_destroyed += objects_destroyed;
+            field.pulse.pulses_made = field.pulse.pulses_made.saturating_add(1);
             // Fractional nextFactor scheduling residual (C++ orbital lifetime).
             // Also never schedule in the past relative to current_frame.
             let scheduled =
-                particle_next_pulse_frame(field.spawn_frame, field.pulses_made, field.expires_frame);
-            field.next_tick_frame = scheduled.max(current_frame.saturating_add(1));
+                particle_next_pulse_frame(field.spawn_frame, field.pulse.pulses_made, field.expires_frame);
+            field.pulse.next_tick_frame = scheduled.max(current_frame.saturating_add(1));
             self.beam_damage_applications_total = self
                 .beam_damage_applications_total
                 .saturating_add(applications);
@@ -1763,3 +1731,5 @@ impl HostSpecialPowerStrikeRegistry {
         }
     }
 }
+
+include!("registry_fields_defaults.rs");

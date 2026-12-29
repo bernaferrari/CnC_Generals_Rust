@@ -9,7 +9,7 @@ fn world() -> (GameLogic, ObjectId) {
         true,
     ));
     let template = crate::game_logic::ThingTemplate::new("WaypointWire");
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object_for_player("WaypointWire", 1, Vec3::ZERO)
         .unwrap();
@@ -28,7 +28,7 @@ fn world() -> (GameLogic, ObjectId) {
             bi_directional: false,
         });
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -57,11 +57,11 @@ fn malformed_waypoint_identity_rejects_before_any_live_ai_order_mutation() {
         .stamp_pending_waypoint(77, ["Keep".into(), "".into(), "".into()]);
     assert!(restore_test_team_record(current, &mut receiving).is_err());
     assert_eq!(
-        receiving.host_object(id).unwrap().navigation.pending_waypoint_id,
+        receiving.host_object(id).unwrap().motion.navigation.pending_waypoint_id,
         Some(77)
     );
     assert_eq!(
-        receiving.host_object(id).unwrap().navigation.pending_waypoint_labels,
+        receiving.host_object(id).unwrap().motion.navigation.pending_waypoint_labels,
         ["Keep", "", ""]
     );
 }
@@ -74,9 +74,9 @@ fn malformed_path_cursor_rejects_before_live_mutation() {
     payload.orders[0].path_cursor_ordinal = 3;
     let (mut receiver, receiver_id) = world();
     assert_eq!(receiver_id, id);
-    receiver.host_object_mut(id).unwrap().navigation.requested_destination = Some(Vec3::Z);
+    receiver.host_object_mut(id).unwrap().motion.navigation.requested_destination = Some(Vec3::Z);
     assert!(restore_test_team_record(payload, &mut receiver).is_err());
-    assert_eq!(receiver.host_object(id).unwrap().navigation.requested_destination, Some(Vec3::Z));
+    assert_eq!(receiver.host_object(id).unwrap().motion.navigation.requested_destination, Some(Vec3::Z));
 }
 
 #[test]
@@ -102,11 +102,11 @@ fn receiving_graph_missing_or_changed_waypoint_rejects_before_mutating_live_ai()
             .stamp_pending_waypoint_labels(["Keep"]);
         assert!(restore_test_team_record(corrupt, &mut receiving).is_err());
         assert_eq!(
-            receiving.host_object(id).unwrap().navigation.pending_waypoint_labels,
+            receiving.host_object(id).unwrap().motion.navigation.pending_waypoint_labels,
             ["Keep"]
         );
         assert_eq!(
-            receiving.host_object(id).unwrap().navigation.completed_waypoint_id,
+            receiving.host_object(id).unwrap().motion.navigation.completed_waypoint_id,
             None
         );
     }
@@ -169,14 +169,14 @@ fn assert_full_snapshot_waypoint_preflight_preserves_receiver(
         .create_object_for_player("WaypointWire", 1, Vec3::ZERO)
         .unwrap();
     assert_eq!(outgoing, ObjectId(77));
-    receiving.host_object_mut(outgoing).unwrap().health.current = 43.;
+    receiving.host_object_mut(outgoing).unwrap().active_body_ledger.health.current = 43.;
     receiving.get_player_mut(1).unwrap().resources.supplies = 1337;
     receiving.set_current_frame(412);
     receiving.set_receiving_time_of_day(game_engine::common::ini::TimeOfDay::Night);
     let token = receiving
         .host_object(outgoing)
         .unwrap()
-        .visual_draw_identity_token
+        .display.visual_draw_identity_token
         .clone();
     let error = builder
         .restore_from_snapshot(&malformed, &mut receiving)
@@ -197,15 +197,15 @@ fn assert_full_snapshot_waypoint_preflight_preserves_receiver(
         [outgoing]
     );
     let actor = receiving.host_object(outgoing).unwrap();
-    assert_eq!(actor.health.current, 43.);
+    assert_eq!(actor.active_body_ledger.health.current, 43.);
     assert!(std::sync::Arc::ptr_eq(
         &token,
-        &actor.visual_draw_identity_token
+        &actor.display.visual_draw_identity_token
     ));
     assert!(receiving.host_object(incoming_id).is_none());
     assert_eq!(
         receiving
-            .world_services
+            .services.world_services
             .terrain()
             .read()
             .unwrap()
@@ -224,7 +224,7 @@ fn assert_full_snapshot_waypoint_preflight_preserves_receiver(
         receiving
             .host_object(incoming_id)
             .unwrap()
-            .navigation.pending_waypoint_id,
+            .motion.navigation.pending_waypoint_id,
         Some(0)
     );
 }

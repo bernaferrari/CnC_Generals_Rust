@@ -65,13 +65,13 @@ mod tests {
             .add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        logic.templates.insert("Wave236Ranger".into(), ranger_t);
+        logic.definitions.templates.insert("Wave236Ranger".into(), ranger_t);
         let mut rebel_t = ThingTemplate::new("Wave236Rebel");
         rebel_t
             .add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        logic.templates.insert("Wave236Rebel".into(), rebel_t);
+        logic.definitions.templates.insert("Wave236Rebel".into(), rebel_t);
         let attacker = logic
             .create_object("Wave236Ranger", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
             .expect("attacker");
@@ -242,13 +242,13 @@ mod tests {
             .add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        logic.templates.insert("Wave236BootRanger".into(), ranger_t);
+        logic.definitions.templates.insert("Wave236BootRanger".into(), ranger_t);
         let mut rebel_t = ThingTemplate::new("Wave236BootRebel");
         rebel_t
             .add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        logic.templates.insert("Wave236BootRebel".into(), rebel_t);
+        logic.definitions.templates.insert("Wave236BootRebel".into(), rebel_t);
         let attacker = logic
             .create_object(
                 "Wave236BootRanger",

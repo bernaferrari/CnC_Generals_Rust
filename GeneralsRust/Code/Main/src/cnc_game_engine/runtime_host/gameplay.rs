@@ -31,7 +31,7 @@ impl CnCGameEngine {
     /// fall back to Common's separate `TheGameState` persistence.
     #[cfg(feature = "game_client")]
     fn host_publish_popup_save_load_inventory(&mut self) {
-        let entries = match popup_save_load_inventory(&self.save_file_manager) {
+        let entries = match popup_save_load_inventory(&self.saves.save_file_manager) {
             Ok(entries) => entries,
             Err(err) => {
                 // Fail closed: Common may happen to share the directory, but
@@ -40,7 +40,7 @@ impl CnCGameEngine {
                 Vec::new()
             }
         };
-        self.game_client.publish_popup_save_load_entries(entries);
+        self.control.game_client.publish_popup_save_load_entries(entries);
     }
 
     /// C++ `GameState::findNextSaveFilename` LOWEST_NUMBER `%08d.sav`.
@@ -48,7 +48,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn next_popup_save_slot(&self) -> String {
         for index in 0..=99_999_999 {
             let slot = format!("{index:08}");
-            if !self.save_file_manager.save_exists(&slot) {
+            if !self.saves.save_file_manager.save_exists(&slot) {
                 return slot;
             }
         }
@@ -63,11 +63,11 @@ impl CnCGameEngine {
     pub(crate) fn host_tick_popup_save_load_bridge(&mut self) {
         use game_client::gui::callbacks::PopupSaveLoadRequest;
 
-        if !self.game_client.popup_save_load_bridge_installed() {
+        if !self.control.game_client.popup_save_load_bridge_installed() {
             self.host_publish_popup_save_load_inventory();
         }
 
-        for published in self.game_client.take_popup_save_load_requests() {
+        for published in self.control.game_client.take_popup_save_load_requests() {
             let physical_os_input = published.input_provenance.is_physical_window_mouse_input();
             match published.request {
                 PopupSaveLoadRequest::Save {
@@ -85,7 +85,7 @@ impl CnCGameEngine {
                     // so use a runtime-provided acceptance slot if present or
                     // allocate one without overwriting an unselected row.
                     let slot = if filename.trim().is_empty() {
-                        self.pending_popup_save_slot
+                        self.saves.pending_popup_save_slot
                             .take()
                             .filter(|slot| !slot.trim().is_empty())
                             .unwrap_or_else(|| self.next_popup_save_slot())
@@ -93,7 +93,7 @@ impl CnCGameEngine {
                         filename.trim().to_string()
                     };
                     let display_name = self
-                        .pending_popup_save_display_name
+                        .saves.pending_popup_save_display_name
                         .take()
                         .filter(|name| !name.trim().is_empty())
                         .unwrap_or_else(|| {
@@ -104,7 +104,7 @@ impl CnCGameEngine {
                                 crate::save_load::current_mission_save_description(
                                     Some(
                                         &self
-                                            .game_client
+                                            .control.game_client
                                             .campaign_manager()
                                             .capture_logic_chunk_state(),
                                     ),
@@ -115,7 +115,7 @@ impl CnCGameEngine {
                                     &self.presentation_or_boot_map_name(),
                                     Some(
                                         &self
-                                            .game_client
+                                            .control.game_client
                                             .campaign_manager()
                                             .capture_logic_chunk_state(),
                                     ),
@@ -128,7 +128,7 @@ impl CnCGameEngine {
                             crate::save_load::current_mission_save_description(
                                 Some(
                                     &self
-                                        .game_client
+                                        .control.game_client
                                         .campaign_manager()
                                         .capture_logic_chunk_state(),
                                 ),
@@ -141,7 +141,7 @@ impl CnCGameEngine {
                                 &self.presentation_or_boot_map_name(),
                                 Some(
                                     &self
-                                        .game_client
+                                        .control.game_client
                                         .campaign_manager()
                                         .capture_logic_chunk_state(),
                                 ),
@@ -160,15 +160,15 @@ impl CnCGameEngine {
 
                     match self.host_save_game_authority(&slot, &save_info) {
                         Ok(()) => {
-                            self.runtime_host_last_gameplay_cmd =
+                            self.host.last_gameplay_cmd =
                                 format!("save_ok:wnd_popup:{slot}");
-                            self.interactive_playability
+                            self.host.interactive_playability
                                 .note_popup_save_confirmation_succeeded(physical_evidence_eligible);
                             self.host_publish_popup_save_load_inventory();
                         }
                         Err(err) => {
                             warn!("PopupSaveLoad save failed for '{slot}': {err}");
-                            self.runtime_host_last_gameplay_cmd =
+                            self.host.last_gameplay_cmd =
                                 format!("save_fail:wnd_popup:{slot}:{err}");
                         }
                     }
@@ -181,7 +181,7 @@ impl CnCGameEngine {
                         self.host_popup_save_load_evidence_eligible(physical_os_input);
                     let slot = filename.trim();
                     if slot.is_empty() {
-                        self.runtime_host_last_gameplay_cmd = "load_fail_wnd_no_slot".into();
+                        self.host.last_gameplay_cmd = "load_fail_wnd_no_slot".into();
                         continue;
                     }
                     self.set_runtime_host_ui_screen_override(None);
@@ -193,14 +193,14 @@ impl CnCGameEngine {
                     self.finish_popup_restore(slot, physical_evidence_eligible, result);
                 }
                 PopupSaveLoadRequest::Delete { filename } => {
-                    match delete_popup_save(&self.save_file_manager, &mut self.game_client, &filename) {
+                    match delete_popup_save(&self.saves.save_file_manager, &mut self.control.game_client, &filename) {
                         Ok(()) => {
-                            self.runtime_host_last_gameplay_cmd =
+                            self.host.last_gameplay_cmd =
                                 format!("delete_ok:wnd_popup:{filename}");
                         }
                         Err(err) => {
                             warn!("PopupSaveLoad delete failed for '{filename}': {err}");
-                            self.runtime_host_last_gameplay_cmd =
+                            self.host.last_gameplay_cmd =
                                 format!("delete_fail:wnd_popup:{filename}:{err}");
                         }
                     }
@@ -224,23 +224,23 @@ impl CnCGameEngine {
                 // QuitMenu. Wait for staged load success so a rejected
                 // archive keeps the source match and its pause intact.
                 // The following quit-menu bridge tick releases its pause.
-                if self.game_client.quit_menu_visible() {
-                    self.game_client.with_window_event_effects(
+                if self.control.game_client.quit_menu_visible() {
+                    self.control.game_client.with_window_event_effects(
                         None,
                         game_client::gui::callbacks::quit_menu::destroy_quit_menu,
                     );
                 }
-                if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
+                if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
                     self.request_state_change(GameState::InGame);
                 }
-                self.runtime_host_last_gameplay_cmd = format!("load_ok:wnd_popup:{slot}");
-                self.interactive_playability
+                self.host.last_gameplay_cmd = format!("load_ok:wnd_popup:{slot}");
+                self.host.interactive_playability
                     .note_popup_load_confirmation_succeeded(physical_evidence_eligible);
                 self.host_publish_popup_save_load_inventory();
             }
             Err(err) => {
                 warn!("PopupSaveLoad load failed for '{slot}': {err}");
-                self.runtime_host_last_gameplay_cmd =
+                self.host.last_gameplay_cmd =
                     format!("load_fail:wnd_popup:{slot}:{err}");
             }
         }
@@ -253,11 +253,11 @@ impl CnCGameEngine {
     #[cfg(feature = "game_client")]
     fn host_popup_save_load_evidence_eligible(&self, physical_os_input: bool) -> bool {
         physical_os_input
-            && !self.runtime_host_headless
+            && !self.host.headless
             && self.runtime_host_window_visible()
-            && matches!(self.current_state, GameState::InGame | GameState::Paused)
+            && matches!(self.transition.current_state, GameState::InGame | GameState::Paused)
             && matches!(
-                self.host_match_game_mode,
+                self.match_view.game_mode,
                 Some(
                     crate::game_logic::GameMode::SinglePlayer
                         | crate::game_logic::GameMode::Skirmish
@@ -266,8 +266,8 @@ impl CnCGameEngine {
     }
 
     pub(super) fn runtime_host_cmd_save_game(&mut self, args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "save_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "save_fail_not_ingame".into();
         } else {
             let slot = args
                 .get("slot")
@@ -278,7 +278,7 @@ impl CnCGameEngine {
                 .get("name")
                 .cloned()
                 .unwrap_or_else(|| format!("HostSave-{slot}"));
-            self.runtime_host_last_gameplay_cmd = match self.save_game_from_ui(&slot, &display) {
+            self.host.last_gameplay_cmd = match self.save_game_from_ui(&slot, &display) {
                 Ok(()) => format!("save_ok:{slot}"),
                 Err(err) => format!("save_fail:{slot}:{err}"),
             };
@@ -286,21 +286,21 @@ impl CnCGameEngine {
     }
 
     pub(super) fn runtime_host_cmd_quickload(&mut self, _args: &HashMap<String, String>) {
-        if !self.save_file_manager.save_exists("quicksave") {
-            self.runtime_host_last_gameplay_cmd = "load_fail_no_quicksave".into();
+        if !self.saves.save_file_manager.save_exists("quicksave") {
+            self.host.last_gameplay_cmd = "load_fail_no_quicksave".into();
         } else {
             self.set_runtime_host_ui_screen_override(None);
             // Host residual: report real load Result (do not claim ok on deserialize fail).
             match self.load_game_from_ui("quicksave") {
                 Ok(()) => {
-                    if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
+                    if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
                         self.request_state_change(GameState::InGame);
                     }
-                    self.runtime_host_last_gameplay_cmd = "load_ok:quicksave".into();
+                    self.host.last_gameplay_cmd = "load_ok:quicksave".into();
                 }
                 Err(err) => {
                     warn!("quickload failed: {err}");
-                    self.runtime_host_last_gameplay_cmd = format!("load_fail:quicksave:{err}");
+                    self.host.last_gameplay_cmd = format!("load_fail:quicksave:{err}");
                 }
             }
         }
@@ -316,8 +316,8 @@ impl CnCGameEngine {
         &mut self,
         args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "save_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "save_fail_not_ingame".into();
             return Ok(());
         }
         let slot = args
@@ -329,7 +329,7 @@ impl CnCGameEngine {
             .get("name")
             .cloned()
             .unwrap_or_else(|| format!("PauseSave-{slot}"));
-        if matches!(self.current_state, GameState::InGame) && !self.game_paused {
+        if matches!(self.transition.current_state, GameState::InGame) && !self.pause.game_paused {
             self.toggle_pause()?;
         }
         let mut wnd_ok = false;
@@ -345,8 +345,8 @@ impl CnCGameEngine {
             // retail New Save pseudo-row.
             self.host_publish_popup_save_load_inventory();
 
-            self.pending_popup_save_slot = Some(slot.clone());
-            self.pending_popup_save_display_name = Some(display.clone());
+            self.saves.pending_popup_save_slot = Some(slot.clone());
+            self.saves.pending_popup_save_display_name = Some(display.clone());
 
             // C++ pause parity: the human pause SHOWS QuitMenu.wnd before
             // its Save/Load button can be clicked (ToggleQuitMenu owns the
@@ -370,16 +370,16 @@ impl CnCGameEngine {
                     drive_os_wnd_quit_menu_save_load_like_cpp(effects)
                 })?;
             if !quit_layout {
-                self.pending_popup_save_slot = None;
-                self.pending_popup_save_display_name = None;
-                self.runtime_host_last_gameplay_cmd = "save_fail_wnd_missing".into();
+                self.saves.pending_popup_save_slot = None;
+                self.saves.pending_popup_save_display_name = None;
+                self.host.last_gameplay_cmd = "save_fail_wnd_missing".into();
                 return Ok(());
             }
             // The retail entrance transition hides this button for several
             // UI frames. Wait for the actual hit instead of driving the popup
             // independently and clearing the requested slot prematurely.
             if !quit_save_load {
-                self.runtime_host_last_gameplay_cmd = "save_wait_wnd_quit".into();
+                self.host.last_gameplay_cmd = "save_wait_wnd_quit".into();
                 return Ok(());
             }
             let bind = self.with_receiving_menu_effects(|effects| {
@@ -393,14 +393,14 @@ impl CnCGameEngine {
             wnd_ok = quit_save_load && bind && save_confirm;
         }
         if !wnd_ok {
-            self.pending_popup_save_slot = None;
-            self.pending_popup_save_display_name = None;
+            self.saves.pending_popup_save_slot = None;
+            self.saves.pending_popup_save_display_name = None;
             // Layout, gadget, or confirmation rejected — fail closed rather
             // than treating a ButtonSave click as a completed snapshot.
-            self.runtime_host_last_gameplay_cmd = "save_fail_wnd_missing".into();
+            self.host.last_gameplay_cmd = "save_fail_wnd_missing".into();
             return Ok(());
         }
-        self.runtime_host_last_gameplay_cmd = format!("save_pending_wnd_popup:{slot}");
+        self.host.last_gameplay_cmd = format!("save_pending_wnd_popup:{slot}");
 
         Ok(())
     }
@@ -415,11 +415,11 @@ impl CnCGameEngine {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "wnd_pause".to_string());
-        if matches!(self.current_state, GameState::InGame) && !self.game_paused {
+        if matches!(self.transition.current_state, GameState::InGame) && !self.pause.game_paused {
             self.toggle_pause()?;
         }
-        if !self.save_file_manager.save_exists(&slot) {
-            self.runtime_host_last_gameplay_cmd = format!("load_fail_wnd_no_slot:{slot}");
+        if !self.saves.save_file_manager.save_exists(&slot) {
+            self.host.last_gameplay_cmd = format!("load_fail_wnd_no_slot:{slot}");
             return Ok(());
         }
         let mut wnd_ok = false;
@@ -460,7 +460,7 @@ impl CnCGameEngine {
                     )
                 })?
             {
-                self.runtime_host_last_gameplay_cmd = "load_wait_wnd_quit".into();
+                self.host.last_gameplay_cmd = "load_wait_wnd_quit".into();
                 return Ok(());
             }
             let quit_save_load = quit_layout
@@ -468,11 +468,11 @@ impl CnCGameEngine {
                     drive_os_wnd_quit_menu_save_load_like_cpp(effects)
                 })?;
             if !quit_layout {
-                self.runtime_host_last_gameplay_cmd = "load_fail_wnd_missing".into();
+                self.host.last_gameplay_cmd = "load_fail_wnd_missing".into();
                 return Ok(());
             }
             if !quit_save_load {
-                self.runtime_host_last_gameplay_cmd = "load_wait_wnd_quit".into();
+                self.host.last_gameplay_cmd = "load_wait_wnd_quit".into();
                 return Ok(());
             }
             let bind = self.with_receiving_menu_effects(|effects| {
@@ -488,10 +488,10 @@ impl CnCGameEngine {
             wnd_ok = quit_save_load && bind && load_confirm;
         }
         if !wnd_ok {
-            self.runtime_host_last_gameplay_cmd = "load_fail_wnd_missing".into();
+            self.host.last_gameplay_cmd = "load_fail_wnd_missing".into();
             return Ok(());
         }
-        self.runtime_host_last_gameplay_cmd = format!("load_pending_wnd_popup:{slot}");
+        self.host.last_gameplay_cmd = format!("load_pending_wnd_popup:{slot}");
 
         Ok(())
     }
@@ -502,14 +502,14 @@ impl CnCGameEngine {
             self.set_runtime_host_ui_screen_override(None);
             match self.load_game_from_ui(slot) {
                 Ok(()) => {
-                    self.runtime_host_last_gameplay_cmd = format!("load_ok:{slot}");
-                    if matches!(self.ui_manager.current_screen(), Some(Screen::GameHUD)) {
+                    self.host.last_gameplay_cmd = format!("load_ok:{slot}");
+                    if matches!(self.control.ui_manager.current_screen(), Some(Screen::GameHUD)) {
                         self.request_state_change(GameState::InGame);
                     }
                 }
                 Err(err) => {
                     warn!("load_game failed for '{slot}': {err}");
-                    self.runtime_host_last_gameplay_cmd = format!("load_fail:{slot}:{err}");
+                    self.host.last_gameplay_cmd = format!("load_fail:{slot}:{err}");
                 }
             }
         }
@@ -532,10 +532,10 @@ impl CnCGameEngine {
     }
 
     pub(super) fn runtime_host_cmd_enqueue_production(&mut self, args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "train_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "train_fail_not_ingame".into();
         } else {
-            self.runtime_host_last_gameplay_cmd = "train_begin".into();
+            self.host.last_gameplay_cmd = "train_begin".into();
             // Missing template is fail-closed (no free default unit).
             // Smoke always passes template=...; harness may set default_template=1
             // / GENERALS_RUNTIME_HOST_DEFAULT_TEMPLATE=1 for legacy bare commands.
@@ -557,7 +557,7 @@ impl CnCGameEngine {
                 Some(t) if !t.trim().is_empty() => t,
                 _ if allow_default_template => "AmericaInfantryRanger".to_string(),
                 _ => {
-                    self.runtime_host_last_gameplay_cmd = "train_fail_no_template".into();
+                    self.host.last_gameplay_cmd = "train_fail_no_template".into();
                     return;
                 }
             };
@@ -565,14 +565,14 @@ impl CnCGameEngine {
             // Team via presentation-first local_team_for_ui.
             let team = Some(self.local_team_for_ui());
             let Some(team) = team else {
-                self.runtime_host_last_gameplay_cmd = "train_fail_no_player".into();
+                self.host.last_gameplay_cmd = "train_fail_no_player".into();
                 return;
             };
             let exact_producer = if let Some(id) = args.get("construction_id") {
                 let Some(id) = id.parse::<u32>().ok().filter(|id| {
                     self.runtime_host_construction_status().is_some_and(|status| status.is_ready_for(*id))
                 }) else {
-                    self.runtime_host_last_gameplay_cmd = "train_fail_no_ready_barracks".into();
+                    self.host.last_gameplay_cmd = "train_fail_no_ready_barracks".into();
                     return;
                 };
                 Some(crate::game_logic::ObjectId(id))
@@ -780,7 +780,7 @@ impl CnCGameEngine {
                     // Force-complete unfinished local producers from residual.
                     if allow_force_complete {
                         let unfinished = self
-                            .host_match_local_unfinished_producer_ids
+                            .local.local_unfinished_producer_ids
                             .clone()
                             .unwrap_or_default();
                         for id in unfinished.into_iter().take(4) {
@@ -793,7 +793,7 @@ impl CnCGameEngine {
                         }
                     }
                     for id in self
-                        .host_match_local_barracks_ids
+                        .local.local_barracks_ids
                         .clone()
                         .unwrap_or_default()
                     {
@@ -802,7 +802,7 @@ impl CnCGameEngine {
                         }
                     }
                     for id in self
-                        .host_match_local_producer_ids
+                        .local.local_producer_ids
                         .clone()
                         .unwrap_or_default()
                     {
@@ -822,7 +822,7 @@ impl CnCGameEngine {
                                 })
                             })
                             .or_else(|| {
-                                self.host_match_local_team_sample_pos
+                                self.match_view.local_team_sample_pos
                                     .map(|p| glam::Vec3::new(p[0], p[1], p[2]))
                             })
                             .unwrap_or(glam::Vec3::new(500.0, 0.0, 500.0))
@@ -908,10 +908,10 @@ impl CnCGameEngine {
                         .registered_values()
                         .filter(|o| o.team == team && o.is_alive() && !o.status.destroyed)
                         .filter(|o| {
-                            o.template_name.to_ascii_lowercase().contains("barracks")
+                            o.identity.template_name.to_ascii_lowercase().contains("barracks")
                                 || o.is_kind_of(crate::game_logic::KindOf::FSBarracks)
                         })
-                        .map(|o| (o.id, o.construction.percent, o.status.under_construction))
+                        .map(|o| (o.id, o.work.construction.percent, o.status.under_construction))
                         .collect();
                     candidates.into_iter().find_map(|(id, hpct, huc)| {
                         let (pct, uc) = self
@@ -987,9 +987,9 @@ impl CnCGameEngine {
                 let host_ready = self
                     .game_logic
                     .host_object(pid)
-                    .is_some_and(|o| o.is_constructed() && o.building_data.is_some());
+                    .is_some_and(|o| o.is_constructed() && o.work.building_data.is_some());
                 if !host_ready {
-                    self.runtime_host_last_gameplay_cmd = "train_fail_no_ready_barracks".into();
+                    self.host.last_gameplay_cmd = "train_fail_no_ready_barracks".into();
                     return;
                 }
                 // Only insert GoldenRanger host template when opted in.
@@ -1057,7 +1057,7 @@ impl CnCGameEngine {
                 let mut last_fail = template.clone();
                 for name in &try_names {
                     if !self.presentation_or_live_has_template(name)
-                        && !self.game_logic.templates.contains_key(name)
+                        && !self.game_logic.definitions.templates.contains_key(name)
                     {
                         continue;
                     }
@@ -1068,10 +1068,10 @@ impl CnCGameEngine {
                     last_fail = name.clone();
                 }
                 if let Some(name) = ok_name {
-                    self.runtime_host_last_gameplay_cmd = format!("train_ok:{}:{}", pid.0, name);
+                    self.host.last_gameplay_cmd = format!("train_ok:{}:{}", pid.0, name);
                 } else {
                     let can = self.game_logic.can_make_unit(pid, &last_fail);
-                    self.runtime_host_last_gameplay_cmd = format!(
+                    self.host.last_gameplay_cmd = format!(
                         "train_fail_enqueue:{}:prod={}:can={}",
                         last_fail, pid.0, can
                     );
@@ -1079,9 +1079,9 @@ impl CnCGameEngine {
             } else if template.to_ascii_lowercase().contains("ranger")
                 || template.to_ascii_lowercase().contains("infantry")
             {
-                self.runtime_host_last_gameplay_cmd = "train_fail_no_ready_barracks".into();
+                self.host.last_gameplay_cmd = "train_fail_no_ready_barracks".into();
             } else {
-                self.runtime_host_last_gameplay_cmd = "train_fail_no_producer".into();
+                self.host.last_gameplay_cmd = "train_fail_no_producer".into();
             }
         }
     }
@@ -1089,12 +1089,12 @@ impl CnCGameEngine {
     /// Map a freeze/residual unit name onto a key that exists in
     /// `GameLogic.templates` (enqueue reads that map, not the freeze list).
     fn host_resolve_unit_template(&self, requested: &str) -> Option<String> {
-        if self.game_logic.templates.contains_key(requested) {
+        if self.game_logic.definitions.templates.contains_key(requested) {
             return Some(requested.to_string());
         }
         if let Some(k) = self
             .game_logic
-            .templates
+            .definitions.templates
             .keys()
             .find(|k| k.eq_ignore_ascii_case(requested))
         {
@@ -1105,7 +1105,7 @@ impl CnCGameEngine {
             return None;
         }
         self.game_logic
-            .templates
+            .definitions.templates
             .keys()
             .find(|k| {
                 let n = k.to_ascii_lowercase();
@@ -1114,7 +1114,7 @@ impl CnCGameEngine {
             .cloned()
             .or_else(|| {
                 self.game_logic
-                    .templates
+                    .definitions.templates
                     .keys()
                     .find(|k| {
                         let n = k.to_ascii_lowercase();
@@ -1125,8 +1125,8 @@ impl CnCGameEngine {
     }
 
     pub(super) fn runtime_host_cmd_select_local_unit(&mut self, _args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "select_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "select_fail_not_ingame".into();
         } else {
             // Prefer presentation-frame local team (same residual as status
             // local_mobile_units / sample_unit_pos). Falling back only to the UI
@@ -1149,16 +1149,16 @@ impl CnCGameEngine {
             };
             if let Some(id) = pick {
                 self.host_set_selection(self.current_player_id, vec![id]);
-                self.runtime_host_last_gameplay_cmd = format!("select_ok:{}", id.0);
+                self.host.last_gameplay_cmd = format!("select_ok:{}", id.0);
             } else {
-                self.runtime_host_last_gameplay_cmd = "select_fail_no_mobile".into();
+                self.host.last_gameplay_cmd = "select_fail_no_mobile".into();
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_move(&mut self, args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "move_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "move_fail_not_ingame".into();
         } else {
             let x: f32 = args.get("x").and_then(|s| s.parse().ok()).unwrap_or(0.0);
             let y: f32 = args.get("y").and_then(|s| s.parse().ok()).unwrap_or(0.0);
@@ -1166,7 +1166,7 @@ impl CnCGameEngine {
             // Selection count via presentation-first ui_selected_ids.
             let selected = self.ui_selected_ids(self.current_player_id).len();
             if selected == 0 {
-                self.runtime_host_last_gameplay_cmd = "move_fail_no_selection".into();
+                self.host.last_gameplay_cmd = "move_fail_no_selection".into();
             } else {
                 // Push presentation-first selection into host before move.
                 let ids = self.ui_selected_ids(self.current_player_id);
@@ -1191,7 +1191,7 @@ impl CnCGameEngine {
                     self.host_command_move(self.current_player_id, destination);
                     self.mark_move_destination(destination);
                 }
-                self.runtime_host_last_gameplay_cmd =
+                self.host.last_gameplay_cmd =
                     format!("move_ok:n={selected}:x={x:.1}:y={y:.1}:z={z:.1}");
             }
         }
@@ -1201,16 +1201,16 @@ impl CnCGameEngine {
         &mut self,
         _args: &HashMap<String, String>,
     ) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "attack_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "attack_fail_not_ingame".into();
         } else {
-            self.runtime_host_last_gameplay_cmd = "attack_begin".into();
+            self.host.last_gameplay_cmd = "attack_begin".into();
             // Team via presentation-first local_team_for_ui.
             let team = Some(self.local_team_for_ui());
             // Prefer combat-capable mobiles (select_all often arms structures/dozers).
             if let Some(team) = team {
                 let mut attackers: Vec<_> = self
-                    .selected_objects
+                    .selection.selected_objects
                     .iter()
                     .copied()
                     .filter(|id| {
@@ -1238,7 +1238,7 @@ impl CnCGameEngine {
             // Selection count via presentation-first ui_selected_ids.
             let selected = self.ui_selected_ids(self.current_player_id).len();
             if selected == 0 {
-                self.runtime_host_last_gameplay_cmd = "attack_fail_no_selection".into();
+                self.host.last_gameplay_cmd = "attack_fail_no_selection".into();
             } else if let Some(team) = team {
                 // Prefer FOW-clear attackable enemy (parity
                 // is_enemy_attackable), then force-attack residual fallback.
@@ -1250,12 +1250,12 @@ impl CnCGameEngine {
                 };
                 if let Some(tid) = enemy {
                     self.host_command_attack(self.current_player_id, tid);
-                    self.runtime_host_last_gameplay_cmd = format!("attack_ok:{}", tid.0);
+                    self.host.last_gameplay_cmd = format!("attack_ok:{}", tid.0);
                 } else {
-                    self.runtime_host_last_gameplay_cmd = "attack_fail_no_enemy".into();
+                    self.host.last_gameplay_cmd = "attack_fail_no_enemy".into();
                 }
             } else {
-                self.runtime_host_last_gameplay_cmd = "attack_fail_no_player".into();
+                self.host.last_gameplay_cmd = "attack_fail_no_player".into();
             }
         }
     }
@@ -1264,8 +1264,8 @@ impl CnCGameEngine {
         &mut self,
         _args: &HashMap<String, String>,
     ) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "ai_activity_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "ai_activity_fail_not_ingame".into();
             return;
         }
         let local_player = self.current_player_id;
@@ -1289,7 +1289,7 @@ impl CnCGameEngine {
                             && (o.is_kind_of(KindOf::Infantry)
                                 || o.is_kind_of(KindOf::Vehicle)
                                 || o
-                                    .building_data
+                                    .work.building_data
                                     .as_ref()
                                     .map(|b| !b.production_queue.is_empty())
                                     .unwrap_or(false))
@@ -1298,7 +1298,7 @@ impl CnCGameEngine {
                 let ai_players = logic.host_ai_player_count();
                 (activity, structures, units_or_queue, ai_players)
             });
-        self.runtime_host_last_gameplay_cmd = format!(
+        self.host.last_gameplay_cmd = format!(
             "ai_activity_ok:act={activity}:struct={structures}:units={units_or_queue}:ai={ai_players}"
         );
     }
@@ -1310,8 +1310,8 @@ impl CnCGameEngine {
         &mut self,
         _args: &HashMap<String, String>,
     ) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "world_snap_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "world_snap_fail_not_ingame".into();
             return;
         }
         let local_player = self.current_player_id;
@@ -1343,7 +1343,7 @@ impl CnCGameEngine {
                     continue;
                 }
                 let pos = obj.get_position();
-                let cand = (obj.id.0, pos.x, pos.y, pos.z, obj.health.current, owner);
+                let cand = (obj.id.0, pos.x, pos.y, pos.z, obj.active_body_ledger.health.current, owner);
                 match sample {
                     Some((id, ..)) if cand.0 >= id => {}
                     _ => sample = Some(cand),
@@ -1353,47 +1353,47 @@ impl CnCGameEngine {
         });
         let (map_leaf, frame, p0, units, sample) = snap;
         if let Some((id, x, y, z, hp, owner)) = sample {
-            self.runtime_host_last_gameplay_cmd = format!(
+            self.host.last_gameplay_cmd = format!(
                 "world_snap_ok:map={map_leaf}:frame={frame}:p0={p0}:units={units}:id={id}:x={x:.3}:y={y:.3}:z={z:.3}:hp={hp:.3}:owner={owner}"
             );
         } else {
-            self.runtime_host_last_gameplay_cmd = format!(
+            self.host.last_gameplay_cmd = format!(
                 "world_snap_ok:map={map_leaf}:frame={frame}:p0={p0}:units={units}:id=0:x=0:y=0:z=0:hp=0:owner=0"
             );
         }
     }
 
     pub(super) fn runtime_host_cmd_stop_all(&mut self, _args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "stop_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "stop_fail_not_ingame".into();
         } else {
-            let n = self.selected_objects.len();
+            let n = self.selection.selected_objects.len();
             if n > 0 {
                 // Stop only selection when present.
                 self.host_command_stop(self.current_player_id);
-                self.runtime_host_last_gameplay_cmd = format!("stop_ok:selected:{n}");
+                self.host.last_gameplay_cmd = format!("stop_ok:selected:{n}");
             } else {
                 self.stop_all_friendly_units();
-                self.runtime_host_last_gameplay_cmd = "stop_ok:all".into();
+                self.host.last_gameplay_cmd = "stop_ok:all".into();
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_sell(&mut self, args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "sell_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "sell_fail_not_ingame".into();
         } else {
             // Team via presentation-first local_team_for_ui.
             let team = Some(self.local_team_for_ui());
             let Some(team) = team else {
-                self.runtime_host_last_gameplay_cmd = "sell_fail_no_player".into();
+                self.host.last_gameplay_cmd = "sell_fail_no_player".into();
                 return;
             };
             // Presentation required for sell identity (no live get_object).
             let mut targets: Vec<crate::game_logic::ObjectId> =
                 crate::game_logic::presentation_selected_sellable_structure_ids(
                     self.last_presentation_frame.as_deref(),
-                    &self.selected_objects,
+                    &self.selection.selected_objects,
                     team,
                 );
             // Auto-pick newest sellable structure is opt-in only.
@@ -1435,11 +1435,11 @@ impl CnCGameEngine {
                     if targets.is_empty() {
                         self.ensure_train_producer();
                         let mut candidates = self
-                            .host_match_local_barracks_ids
+                            .local.local_barracks_ids
                             .clone()
                             .unwrap_or_default();
                         candidates.extend(
-                            self.host_match_local_producer_ids
+                            self.local.local_producer_ids
                                 .clone()
                                 .unwrap_or_default(),
                         );
@@ -1452,12 +1452,12 @@ impl CnCGameEngine {
                 }
             }
             if targets.is_empty() {
-                self.runtime_host_last_gameplay_cmd = "sell_fail_no_structure".into();
+                self.host.last_gameplay_cmd = "sell_fail_no_structure".into();
             } else {
                 // Selection residual via host_set_selection.
                 self.host_set_selection(self.current_player_id, targets.clone());
                 self.issue_named_command_from_ui("Command_Sell");
-                self.runtime_host_last_gameplay_cmd = format!("sell_ok:{}", targets[0].0);
+                self.host.last_gameplay_cmd = format!("sell_ok:{}", targets[0].0);
             }
         }
     }

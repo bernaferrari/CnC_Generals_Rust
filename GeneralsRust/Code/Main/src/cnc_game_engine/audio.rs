@@ -12,7 +12,7 @@ impl CnCGameEngine {
         let observer = self.receiving_audio_observer_target();
         let events = {
             let mut audio_service = super::native_audio_effects::NativeAudioService::receiving(
-                &mut self.subsystem_manager,
+                &mut self.application.subsystem_manager,
             );
             self.game_logic.process_audio_events_with_receiving_audio(
                 observer,
@@ -28,26 +28,26 @@ impl CnCGameEngine {
     ) {
         // Suppress historical sounds before they can consume chatter pacing.
         // Forward seeks keep the live device, so its loops still need stops.
-        if self.replay_seek_target.is_some() {
+        if self.replay.seek_target.is_some() {
             events.retain_mut(
                 crate::game_logic::audio_dispatch_impl::AdmittedAudioRequest::retain_during_seek,
             );
         }
         if let Some(audio) = self
-            .subsystem_manager
+            .application.subsystem_manager
             .get_mut::<crate::subsystem_manager::AudioManagerSubsystem>()
         {
             #[cfg(gpui_menu_native)]
-            audio.set_battle_mix(self.gpui_menu.as_ref()
+            audio.set_battle_mix(self.application.gpui_menu.as_ref()
                 .filter(|host| host.in_process_mode)
                 .map_or(0, |host| host.play_value("BattleMix")));
             for event in events {
                 #[cfg(gpui_menu_native)]
                 if event.unit_response
                     && !event.is_playback_control()
-                    && let Some(host) = self.gpui_menu.as_mut()
+                    && let Some(host) = self.application.gpui_menu.as_mut()
                     && !host.allow_unit_response(
-                        self.host_direct_visual_world_epoch,
+                        self.render.host_direct_visual_world_epoch,
                         &event.event_type,
                         crate::platform::MonotonicInstant::now(),
                     )
@@ -80,7 +80,7 @@ impl CnCGameEngine {
             .game_logic
             .receiving_audio_locality(observer, std::slice::from_ref(&event));
         let audio_owner = self
-            .subsystem_manager
+            .application.subsystem_manager
             .get::<crate::subsystem_manager::AudioManagerSubsystem>();
         let logic = &mut self.game_logic;
         let admitted = crate::game_logic::audio_dispatch_impl::admit_audio_request_with_info_lookup(
@@ -91,7 +91,7 @@ impl CnCGameEngine {
         );
         if let (Some(mut event), Some(audio)) = (
             admitted,
-            self.subsystem_manager
+            self.application.subsystem_manager
                 .get_mut::<crate::subsystem_manager::AudioManagerSubsystem>(),
         ) {
             logic.bind_receiving_audio_object(&mut event);
@@ -110,7 +110,7 @@ impl CnCGameEngine {
         if self.host_toggle_retail_quit_menu()? {
             info!(
                 "Game {}",
-                if self.game_paused {
+                if self.pause.game_paused {
                     "PAUSED"
                 } else {
                     "RESUMED"
@@ -119,11 +119,11 @@ impl CnCGameEngine {
             return Ok(());
         }
 
-        self.host_set_paused(!self.game_paused);
+        self.host_set_paused(!self.pause.game_paused);
 
         info!(
             "Game {}",
-            if self.game_paused {
+            if self.pause.game_paused {
                 "PAUSED"
             } else {
                 "RESUMED"
@@ -131,7 +131,7 @@ impl CnCGameEngine {
         );
 
         // Notify UI
-        self.ui_manager.queue_event(if self.game_paused {
+        self.control.ui_manager.queue_event(if self.pause.game_paused {
             UIEvent::ChangeScreen(Screen::PauseMenu)
         } else {
             UIEvent::ChangeScreen(Screen::GameHUD)
@@ -142,7 +142,7 @@ impl CnCGameEngine {
 
     pub(super) fn toggle_background_music(&mut self) {
         if let Some(audio) = self
-            .subsystem_manager
+            .application.subsystem_manager
             .get_mut::<crate::subsystem_manager::AudioManagerSubsystem>()
         {
             audio.toggle_music();
@@ -171,7 +171,7 @@ impl CnCGameEngine {
             SoundType::Explosion => "Explosion",
             SoundType::Build => "BuildingComplete",
         };
-        let audio = gamelogic::helpers::TheAudio::of(&self.game_logic.world_services);
+        let audio = gamelogic::helpers::TheAudio::of(&self.game_logic.services.world_services);
         if crate::assets::audio::play_sound_through_the_audio(&audio, kind).is_some() {
             log::trace!("🔊 UI SFX via TheAudio: {kind}");
             return;
@@ -189,7 +189,7 @@ impl CnCGameEngine {
         }
 
         // Boot residual only — synthetic tones when no TheAudio handle.
-        let output = match &self.audio_output {
+        let output = match &self.sound.audio_output {
             Some(output) => output,
             None => {
                 return;
@@ -219,11 +219,11 @@ impl CnCGameEngine {
 
         let source = SamplesBuffer::new(rodio::ChannelCount::MIN, TONE_SAMPLE_RATE, samples);
         sink.append(source);
-        self.sound_effects.push(sink);
+        self.sound.sound_effects.push(sink);
     }
 
     pub(super) fn cleanup_sound_effects(&mut self) {
-        self.sound_effects.retain(|sink| !sink.empty());
+        self.sound.sound_effects.retain(|sink| !sink.empty());
     }
 
     /// C++ `GameEngine::update` `TheAudio->UPDATE()` (`GameEngine.cpp:736`).
@@ -233,11 +233,11 @@ impl CnCGameEngine {
         // Temporary compatibility for attached sounds that still use Core's
         // spatial resolver. Device updates and EVA playback use
         // this application's explicitly borrowed service below.
-        gamelogic::helpers::TheAudio::of(&self.game_logic.world_services).install_resolvers();
+        gamelogic::helpers::TheAudio::of(&self.game_logic.services.world_services).install_resolvers();
         let view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
         let logic = &self.game_logic;
         if let Some(mut audio) =
-            super::native_audio_effects::NativeAudioService::receiving(&mut self.subsystem_manager)
+            super::native_audio_effects::NativeAudioService::receiving(&mut self.application.subsystem_manager)
         {
             audio.update_with_view(logic, view.listener, &mut |position| view.is_on_screen(position));
         }
@@ -256,25 +256,25 @@ impl CnCGameEngine {
 
             // Main camera is Y-up; GameClient View / C++ Coord3D is Z-up (X/Y ground).
             let target = Point3::new(
-                self.game_logic.session_view.target.x,
-                self.game_logic.session_view.target.z,
-                self.game_logic.session_view.target.y,
+                self.game_logic.view.session_view.target.x,
+                self.game_logic.view.session_view.target.z,
+                self.game_logic.view.session_view.target.y,
             );
             // C++ look_to = Rotate_Z(angle) * (0,1,0) = (-sin(a), cos(a)).
             // Match heading of camera → look-at on the ground plane.
-            let look_x = self.game_logic.session_view.target.x
-                - self.game_logic.session_view.camera.camera_position.x;
-            let look_y = self.game_logic.session_view.target.z
-                - self.game_logic.session_view.camera.camera_position.z;
+            let look_x = self.game_logic.view.session_view.target.x
+                - self.game_logic.view.session_view.camera.camera_position.x;
+            let look_y = self.game_logic.view.session_view.target.z
+                - self.game_logic.view.session_view.camera.camera_position.z;
             let angle = f32::atan2(-look_x, look_y);
-            let zoom = if self.game_logic.session_view.camera.camera_zoom.is_finite() {
-                self.game_logic.session_view.camera.camera_zoom.max(0.05)
+            let zoom = if self.game_logic.view.session_view.camera.camera_zoom.is_finite() {
+                self.game_logic.view.session_view.camera.camera_zoom.max(0.05)
             } else {
                 1.0
             };
 
-            let session_view = &self.game_logic.session_view;
-            self.game_client.get_view_mut(|view| {
+            let session_view = &self.game_logic.view.session_view;
+            self.control.game_client.get_view_mut(|view| {
                 // Raw host pose write: no player-set scripted-camera cancels,
                 // no per-frame init_height_for_map terrain rescan (ground
                 // level stays with view init / map install). Pitch is
@@ -295,7 +295,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             let player = pres
-                .eva_context
+                .eva.context
                 .local_player
                 .as_ref()
                 .map_or(-1, |p| p.index as i32);
@@ -307,20 +307,20 @@ impl CnCGameEngine {
                 facts.as_ref(),
             );
             let logic = self.game_logic.host_mut();
-            let random = &mut logic.session_view.client_random;
+            let random = &mut logic.view.session_view.client_random;
             let mut selection = crate::game_logic::SessionAudioSelection {
-                logic: &logic.logic_random,
-                audio: &mut logic.session_view.audio_random,
+                logic: &logic.timing.logic_random,
+                audio: &mut logic.view.session_view.audio_random,
             };
             let mut playback = super::native_audio_effects::NativeEvaPlayback {
                 service: super::native_audio_effects::NativeAudioService::receiving(
-                    &mut self.subsystem_manager,
+                    &mut self.application.subsystem_manager,
                 ),
                 locality,
                 selection: &mut selection,
             };
-            self.eva_recipient.speaker.update_with_playback(
-                &pres.eva_context,
+            self.voice.eva_recipient.speaker.update_with_playback(
+                &pres.eva.context,
                 &mut playback,
                 &mut |lo, hi| random.next_int(lo, hi),
             );

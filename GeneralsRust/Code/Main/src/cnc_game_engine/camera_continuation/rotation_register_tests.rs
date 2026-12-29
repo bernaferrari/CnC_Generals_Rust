@@ -5,7 +5,7 @@ fn fixture() -> NativeCameraContinuation {
     let mut state = super::super::tests::fixture();
     let mut owner = crate::game_logic::GameLogic::new();
     super::super::tests::fixture_on_owner(&mut state, &mut owner);
-    record_for_camera(&state, &owner.session_view.camera)
+    record_for_camera(&state, &owner.view.session_view.camera)
 }
 
 #[test]

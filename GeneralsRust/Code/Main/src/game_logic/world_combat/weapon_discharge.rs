@@ -83,8 +83,8 @@ impl GameLogic {
         // Zero is reserved for an unseen Object marker. A malformed restored
         // counter is normalized by the setter below; keep this defensive guard
         // too because this is the only allocator.
-        let sequence = self.gunnery.next_weapon_discharge_sequence.max(1);
-        self.gunnery.next_weapon_discharge_sequence = sequence.saturating_add(1).max(1);
+        let sequence = self.weapons.gunnery.next_weapon_discharge_sequence.max(1);
+        self.weapons.gunnery.next_weapon_discharge_sequence = sequence.saturating_add(1).max(1);
         let visual_plan = pending.as_ref().and_then(|capture| {
             self.freeze_pending_weapon_visual_plan(
                 source,
@@ -109,7 +109,7 @@ impl GameLogic {
             weapon_slot,
             fired_barrel,
             sequence,
-            logic_frame: self.frame,
+            logic_frame: self.timing.frame,
             visual_plan,
         };
         Some(AcceptedWeaponDischarge {
@@ -129,7 +129,7 @@ impl GameLogic {
         if let Some(object) = self
             .objects
             .get_mut(&event.source)
-            .filter(|object| object.visual_object_generation == accepted.source_generation)
+            .filter(|object| object.display.visual_object_generation == accepted.source_generation)
         {
             // Both combat owners count the same accepted discharge, never an
             // aiming-only update or a replacement source with the same ID.
@@ -188,14 +188,14 @@ impl GameLogic {
         }
         // A callback may destroy the source; its already accepted effect is
         // still published, but a replacement with the same ID is never changed.
-        self.gunnery.weapon_discharge_log.record(event.clone());
+        self.weapons.gunnery.weapon_discharge_log.record(event.clone());
         event
     }
 
     /// The next unused logical sequence for v4 save capture.
     #[inline]
     pub fn weapon_discharge_next_sequence_for_snapshot(&self) -> u64 {
-        self.gunnery.next_weapon_discharge_sequence.max(1)
+        self.weapons.gunnery.next_weapon_discharge_sequence.max(1)
     }
 
     /// Restore the next unused logical sequence. Presentation events are
@@ -203,8 +203,8 @@ impl GameLogic {
     /// durable per-object markers establish the no-replay baseline instead.
     #[inline]
     pub fn restore_weapon_discharge_next_sequence(&mut self, next_sequence: u64) {
-        self.gunnery.next_weapon_discharge_sequence = next_sequence.max(1);
-        self.gunnery.weapon_discharge_log.clear();
+        self.weapons.gunnery.next_weapon_discharge_sequence = next_sequence.max(1);
+        self.weapons.gunnery.weapon_discharge_log.clear();
     }
 
     fn play_dispatch_fire_fx_with_effects(
@@ -267,7 +267,7 @@ impl GameLogic {
     pub fn take_weapon_discharges_for_presentation(
         &mut self,
     ) -> Vec<crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeEvent> {
-        self.gunnery.weapon_discharge_log.take_for_presentation()
+        self.weapons.gunnery.weapon_discharge_log.take_for_presentation()
     }
 }
 
@@ -298,7 +298,7 @@ impl GameLogic {
             // before returning to the weapon continuation.
             let mut callbacks = Vec::new();
             let ids = self
-                .combat_particles
+                .weapons.combat_particles
                 .spawn_weapon_fire_fx_named_ocl_oriented_with_dispatch(
                     muzzle_position,
                     impact_position,
@@ -365,17 +365,17 @@ mod tests {
     #[test]
     fn weapon_discharge_normalizes_preadvance_barrel_and_freezes_every_event() {
         let mut logic = GameLogic::new();
-        logic.frame = 77;
+        logic.timing.frame = 77;
         let source = ObjectId(701);
         let mut object = Object::new(ThingTemplate::new("DischargeSource"), source, Team::USA);
-        object.weapon = Some(Weapon {
+        object.armament.weapon = Some(Weapon {
             damage: 1.0,
             range: 100.0,
             ..Weapon::default()
         });
         assert!(object.set_weapon_barrel_count_for_slot(0, 3));
-        object.firing.weapon_instances[0].current_barrel = 2;
-        object.firing.weapon_instances[0].shots_left_on_barrel = 1;
+        object.armament.firing.weapon_instances[0].current_barrel = 2;
+        object.armament.firing.weapon_instances[0].shots_left_on_barrel = 1;
         logic.objects.insert(source, object);
 
         let first = logic

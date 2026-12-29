@@ -158,8 +158,8 @@ End
             }),
         )
         .unwrap();
-    let definition = world.templates["AuthoredOwnTopple"]
-        .structure_topple_definition
+    let definition = world.definitions.templates["AuthoredOwnTopple"]
+        .destruction.structure_topple_definition
         .as_ref()
         .unwrap()
         .as_ref()
@@ -181,12 +181,12 @@ End
     }
     world.add_player(Player::new(local, Team::USA, "Local", true));
     world.add_player(Player::new(8, Team::China, "Enemy", false));
-    world.terrain = Some(crate::game_logic::TerrainData::flat(
+    world.battle.terrain = Some(crate::game_logic::TerrainData::flat(
         glam::Vec3::ZERO,
         glam::Vec3::new(256.0, 0.0, 256.0),
     ));
     {
-        let mut shroud = world.world_services.shroud().lock().unwrap();
+        let mut shroud = world.services.world_services.shroud().lock().unwrap();
         shroud.init_shroud_grid(256.0, 256.0);
         shroud.reveal_map_for_player_permanently(local).unwrap();
     }
@@ -197,14 +197,14 @@ End
     // Body at zero HP. These phase tests require an admitted live toppler.
     let object = world.host_object(id).unwrap();
     assert_eq!(object.body_initial_health(), 100.0);
-    assert_eq!(object.health.maximum, 100.0);
-    assert_eq!(object.health.current, 100.0);
+    assert_eq!(object.active_body_ledger.health.maximum, 100.0);
+    assert_eq!(object.active_body_ledger.health.current, 100.0);
     assert!(object.is_alive());
     (world, id)
 }
 fn shroud(world: &GameLogic, player: u32, id: ObjectId, status: ObjectShroudStatus) {
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -223,9 +223,9 @@ fn kill(world: &mut GameLogic, id: ObjectId) {
             .destroyed
     );
     let object = world.host_object(id).unwrap();
-    assert_eq!(object.health.current, 0.0);
+    assert_eq!(object.active_body_ledger.health.current, 0.0);
     assert!(object.status.on_die_started);
-    assert!(object.collapse.structure_topple_data.is_some());
+    assert!(object.display.collapse.structure_topple_data.is_some());
 }
 fn foreign_core(
     id: ObjectId,
@@ -302,7 +302,7 @@ fn structure_topple_real_on_die_and_first_update_use_owned_visibility_pose_and_c
                 crate::game_logic::host_fx_list_dispatch::host_to_native_mat4(old)
             );
             let object = left.host_object(id).unwrap();
-            let data = object.collapse.structure_topple_data.as_ref().unwrap();
+            let data = object.display.collapse.structure_topple_data.as_ref().unwrap();
             let velocity = 0.02_f32 * 0.001_f32.sin() * (1.0_f32 - 0.1_f32);
             assert_eq!(
                 data.topple_velocity.to_bits(),
@@ -346,7 +346,7 @@ fn structure_topple_real_on_die_and_first_update_use_owned_visibility_pose_and_c
                 crate::game_logic::host_fx_list_dispatch::host_to_native_mat4(cpp_expected)
             );
             assert_eq!(
-                object.health.current, 0.0,
+                object.active_body_ledger.health.current, 0.0,
                 "topple does not revive the dead body"
             );
         },
@@ -364,7 +364,7 @@ fn structure_topple_saved_future_preserves_actual_phase_fx_and_incremental_matri
             shroud(&source, 0, id, ObjectShroudStatus::Clear);
             kill(&mut source, id);
             for frame in 0..6 {
-                source.frame = frame;
+                source.timing.frame = frame;
                 source.update_owned_structure_topple(id).unwrap();
             }
             let _: Vec<_> = events.try_iter().collect();
@@ -383,13 +383,13 @@ fn structure_topple_saved_future_preserves_actual_phase_fx_and_incremental_matri
             let frozen =
                 crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut receiving, 0).unwrap();
             assert_eq!(
-                frozen.object_poses.get(&id).map(|pose| pose.matrix()),
+                frozen.poses.object_poses.get(&id).map(|pose| pose.matrix()),
                 Some(receiving.host_object(id).unwrap().get_transform_matrix()),
                 "renderer reads the completed owner matrix, not another lean reconstruction"
             );
             for frame in 6..24 {
-                source.frame = frame;
-                receiving.frame = frame;
+                source.timing.frame = frame;
+                receiving.timing.frame = frame;
                 assert_eq!(
                     source.update_owned_structure_topple(id).unwrap(),
                     receiving.update_owned_structure_topple(id).unwrap()
@@ -411,8 +411,8 @@ fn structure_topple_saved_future_preserves_actual_phase_fx_and_incremental_matri
                     source_object.get_transform_matrix(),
                     restored_object.get_transform_matrix()
                 );
-                let a = source_object.collapse.structure_topple_data.as_ref().unwrap();
-                let b = restored_object.collapse.structure_topple_data.as_ref().unwrap();
+                let a = source_object.display.collapse.structure_topple_data.as_ref().unwrap();
+                let b = restored_object.display.collapse.structure_topple_data.as_ref().unwrap();
                 assert_eq!(a.accumulated_angle.to_bits(), b.accumulated_angle.to_bits());
                 assert_eq!(a.next_burst_frame, b.next_burst_frame);
             }
@@ -433,7 +433,7 @@ fn structure_topple_done_fx_observes_pre_rotation_pose_and_finishes_once_this_fr
             let _: Vec<_> = events.try_iter().collect();
             let mut done_frame = None;
             for frame in 0..600 {
-                owner.frame = frame;
+                owner.timing.frame = frame;
                 let before = owner.host_object(id).unwrap().get_transform_matrix();
                 let complete = owner.update_owned_structure_topple(id).unwrap();
                 let observed: Vec<_> = events.try_iter().collect();
@@ -449,13 +449,13 @@ fn structure_topple_done_fx_observes_pre_rotation_pose_and_finishes_once_this_fr
                         crate::game_logic::host_fx_list_dispatch::host_to_native_mat4(before)
                     );
                     let object = owner.host_object(id).unwrap();
-                    let data = object.collapse.structure_topple_data.as_ref().unwrap();
+                    let data = object.display.collapse.structure_topple_data.as_ref().unwrap();
                     assert_eq!(data.done_frame, frame);
                     assert_eq!(
                         data.state,
                         crate::game_logic::host_structure_topple::HostStructureToppleState::Done
                     );
-                    assert_eq!(object.health.current, 0.0);
+                    assert_eq!(object.active_body_ledger.health.current, 0.0);
                     let rubble =
                         1u128 << crate::game_logic::host_enum_table_residual::rubble_model_bit();
                     let post = 1u128
@@ -468,7 +468,7 @@ fn structure_topple_done_fx_observes_pre_rotation_pose_and_finishes_once_this_fr
                 assert!(!complete);
             }
             assert!(done_frame.is_some());
-            owner.frame = done_frame.unwrap() + 1;
+            owner.timing.frame = done_frame.unwrap() + 1;
             assert!(!owner.update_owned_structure_topple(id).unwrap());
             assert!(
                 events.try_iter().next().is_none(),
@@ -482,18 +482,18 @@ fn structure_topple_done_fx_observes_pre_rotation_pose_and_finishes_once_this_fr
 fn retained_definition_does_not_change_raw_thing_positional_wire() {
     let (owner, id) = world(0, 10.0);
     let thing = owner.host_object(id).unwrap().thing().clone();
-    assert!(thing.template.structure_topple_definition.is_some());
+    assert!(thing.template.destruction.structure_topple_definition.is_some());
     let encoded = generals_save::codec::encode(&thing).unwrap();
     let mut without_definition = thing.clone();
-    without_definition.template.structure_topple_definition = None;
+    without_definition.template.destruction.structure_topple_definition = None;
     assert_eq!(
         encoded,
         generals_save::codec::encode(&without_definition).unwrap(),
         "immutable admission data never appends fields to positional Thing serde"
     );
     let decoded: crate::game_logic::Thing = generals_save::codec::decode_exact(&encoded).unwrap();
-    assert!(decoded.template.authored_structure_topple);
-    assert!(decoded.template.structure_topple_definition.is_none());
+    assert!(decoded.template.destruction.authored_structure_topple);
+    assert!(decoded.template.destruction.structure_topple_definition.is_none());
     assert_eq!(decoded.get_transform_matrix(), thing.get_transform_matrix());
 }
 
@@ -535,7 +535,7 @@ fn same_id_structure_topple_captures_each_receiving_crush_weapon() {
             kill(&mut first, first_id);
 
             let runtime = |world: &GameLogic, id| {
-                let state = world.host_object(id).unwrap().collapse.structure_topple_data.as_ref().unwrap();
+                let state = world.host_object(id).unwrap().display.collapse.structure_topple_data.as_ref().unwrap();
                 (state.crush_damage, state.crush_radius)
             };
             assert_eq!(runtime(&first, first_id), (17.0, 23.0));
@@ -563,8 +563,8 @@ fn same_id_structure_topple_uses_each_receiving_solo_bonus_set() {
             };
             first.admit_weapon_bonus_entries(&[entry(1.5)]);
             second.admit_weapon_bonus_entries(&[entry(2.0)]);
-            first.host_object_mut(first_source).unwrap().bonuses.solo = 16;
-            second.host_object_mut(second_source).unwrap().bonuses.solo = 16;
+            first.host_object_mut(first_source).unwrap().armament.bonuses.solo = 16;
+            second.host_object_mut(second_source).unwrap().armament.bonuses.solo = 16;
             let position = glam::Vec3::new(20.0, 0.0, 12.0);
             let first_victim = first
                 .create_object_for_player("OwnedCrushStructure", 0, position)
@@ -580,8 +580,8 @@ fn same_id_structure_topple_uses_each_receiving_solo_bonus_set() {
             second.update_owned_partition_with_effects(&mut Default::default()).unwrap();
             kill(&mut first, first_source);
             kill(&mut second, second_source);
-            first.host_object_mut(first_source).unwrap().bonuses.solo = 16;
-            second.host_object_mut(second_source).unwrap().bonuses.solo = 16;
+            first.host_object_mut(first_source).unwrap().armament.bonuses.solo = 16;
+            second.host_object_mut(second_source).unwrap().armament.bonuses.solo = 16;
             effects.try_iter().for_each(drop);
             first
                 .apply_structure_topple_crush_samples(
@@ -595,8 +595,8 @@ fn same_id_structure_topple_uses_each_receiving_solo_bonus_set() {
                     vec![crushing_point(position), crushing_point(position)],
                 )
                 .unwrap();
-            assert_eq!(first.host_object(first_victim).unwrap().health.current, 70.0);
-            assert_eq!(second.host_object(second_victim).unwrap().health.current, 60.0);
+            assert_eq!(first.host_object(first_victim).unwrap().active_body_ledger.health.current, 70.0);
+            assert_eq!(second.host_object(second_victim).unwrap().active_body_ledger.health.current, 60.0);
             assert_eq!(effects.try_iter().filter(|effect| effect.name == "FX_OwnToppleCrush").count(), 4);
         },
     );
@@ -635,7 +635,7 @@ fn crushing_fires_each_authored_weapon_point_and_includes_structures() {
                 let object = world.host_object(id).unwrap();
                 assert!(object.is_kind_of(KindOf::Structure));
                 assert_eq!(object.body_initial_health(), 100.0);
-                assert_eq!(object.health.current, 100.0);
+                assert_eq!(object.active_body_ledger.health.current, 100.0);
                 assert_eq!(
                     (*object.geometry_info()),
                     crate::game_logic::HostGeometryInfo::default()
@@ -648,12 +648,12 @@ fn crushing_fires_each_authored_weapon_point_and_includes_structures() {
                 )
                 .unwrap();
             assert_eq!(
-                owner.host_object(victim).unwrap().health.current,
+                owner.host_object(victim).unwrap().active_body_ledger.health.current,
                 80.0,
                 "CPP creates and fires one weapon per point, not max damage per victim"
             );
             assert_eq!(
-                peer.host_object(peer_victim).unwrap().health.current,
+                peer.host_object(peer_victim).unwrap().active_body_ledger.health.current,
                 100.0,
                 "same-ID peer is outside the driving weapon owner"
             );
@@ -705,11 +705,11 @@ fn crushing_completes_actual_victim_on_die_before_point_fx_and_next_shot() {
                 "real victim StructureTopple onDie/Start precedes the first point FX; next shot sees its dead Body"
             );
             let victim = owner.host_object(victim).unwrap();
-            assert_eq!(victim.health.current, 0.0);
+            assert_eq!(victim.active_body_ledger.health.current, 0.0);
             assert!(victim.status.on_die_started);
             assert!(
                 victim
-                    .collapse.structure_topple_data
+                    .display.collapse.structure_topple_data
                     .as_ref()
                     .unwrap()
                     .start_fx_played
@@ -735,7 +735,7 @@ fn unsupported_crushing_template_rejects_before_owned_phase_cursor_or_fx() {
                 owner
                     .host_object(source)
                     .unwrap()
-                    .collapse.structure_topple_data
+                    .display.collapse.structure_topple_data
                     .as_ref()
                     .unwrap(),
             )
@@ -748,7 +748,7 @@ fn unsupported_crushing_template_rejects_before_owned_phase_cursor_or_fx() {
                     owner
                         .host_object(source)
                         .unwrap()
-                        .collapse.structure_topple_data
+                        .display.collapse.structure_topple_data
                         .as_ref()
                         .unwrap()
                 )
@@ -783,7 +783,7 @@ fn absent_crushing_source_never_uses_foreign_core_identity() {
             owner
                 .apply_structure_topple_crush_samples(source, vec![crushing_point(position)])
                 .unwrap();
-            assert_eq!(owner.host_object(victim).unwrap().health.current, 100.0);
+            assert_eq!(owner.host_object(victim).unwrap().active_body_ledger.health.current, 100.0);
             assert!(effects.try_iter().next().is_none());
         },
     );
@@ -810,7 +810,7 @@ fn crushing_uses_actual_ground_below_a_receiving_world_bridge_deck() {
                     20.0,
                     "OwnedToppleBridge".into(),
                 ));
-            let terrain = owner.world_services.terrain().clone();
+            let terrain = owner.services.world_services.terrain().clone();
             owner
                 .admit_map_bridge_geometry(&mut terrain.write().unwrap(), map)
                 .unwrap();

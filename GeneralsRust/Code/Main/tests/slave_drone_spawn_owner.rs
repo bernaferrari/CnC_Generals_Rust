@@ -30,10 +30,10 @@ fn public_drone_spawn_uses_each_receiving_world_for_same_ids() {
         china
             .host_objects()
             .registered_values()
-            .all(|object| { object.template_name != SCOUT })
+            .all(|object| { object.identity.template_name != SCOUT })
     );
     let usa_child = usa.host_object(usa_drone).unwrap();
-    assert_eq!(usa_child.producer_id, Some(usa_master));
+    assert_eq!(usa_child.work.producer_id, Some(usa_master));
     assert_eq!(usa_child.team, Team::USA);
 
     let china_drone = china
@@ -41,7 +41,7 @@ fn public_drone_spawn_uses_each_receiving_world_for_same_ids() {
         .expect("receiving China master should create and bind its scout");
     assert_eq!(usa_drone, china_drone);
     let china_child = china.host_object(china_drone).unwrap();
-    assert_eq!(china_child.producer_id, Some(china_master));
+    assert_eq!(china_child.work.producer_id, Some(china_master));
     assert_eq!(china_child.team, Team::China);
     assert_eq!(
         china_child.get_position().x - china.host_object(china_master).unwrap().get_position().x,
@@ -59,9 +59,9 @@ fn public_drone_spawn_uses_each_receiving_world_for_same_ids() {
         .expect("replacement session creates its own slave after ID reuse");
     assert_eq!(replacement_drone, usa_drone);
     let replacement_child = replacement.host_object(replacement_drone).unwrap();
-    assert_eq!(replacement_child.producer_id, Some(replacement_master));
+    assert_eq!(replacement_child.work.producer_id, Some(replacement_master));
     assert_eq!(replacement_child.team, Team::China);
     let retained_usa_child = usa.host_object(usa_drone).unwrap();
-    assert_eq!(retained_usa_child.producer_id, Some(usa_master));
+    assert_eq!(retained_usa_child.work.producer_id, Some(usa_master));
     assert_eq!(retained_usa_child.team, Team::USA);
 }

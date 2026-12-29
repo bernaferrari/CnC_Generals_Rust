@@ -8,7 +8,7 @@ impl GameLogic {
         object_ids: &[ObjectId],
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let mut volley = self.motion_rules.enhanced().then(super::super::mood::Volley::default);
+        let mut volley = self.rules.motion_rules.enhanced().then(super::super::mood::Volley::default);
         // Flat scan roster shared by every scanning unit this tick; built
         // lazily on the first eligible unit and rebuilt automatically inside
         // `scan_enemy` if the registry length ever changes mid-tick.
@@ -19,7 +19,7 @@ impl GameLogic {
         let sleeping = self.objects.has_resting();
         for &id in object_ids {
             if sleeping && let Some((deadline, team)) = self.objects.resting_scan(id)
-                && deadline > self.frame && (team.is_none() || team == independent_team)
+                && deadline > self.timing.frame && (team.is_none() || team == independent_team)
             {
                 continue;
             }
@@ -28,8 +28,8 @@ impl GameLogic {
                 let Some(o) = self.objects.get(&id) else {
                     continue;
                 };
-                if o.orders.next_mood_check_time > self.frame {
-                    let Some(team) = o.team_instance_id else { continue };
+                if o.orders.next_mood_check_time > self.timing.frame {
+                    let Some(team) = o.identity.team_instance_id else { continue };
                     if independent_team == Some(team) {
                         continue;
                     }
@@ -39,18 +39,18 @@ impl GameLogic {
                     }
                 }
                 // C++ attack-move auto-acquire: Idle OR AttackMoving/is_attack_path.
-                let idle = matches!(o.ai_state(), AIState::Idle) && o.target.is_none();
+                let idle = matches!(o.ai_state(), AIState::Idle) && o.targeting.target.is_none();
                 let attack_moving =
-                    matches!(o.ai_state(), AIState::AttackMoving) || o.navigation.is_attack_path;
+                    matches!(o.ai_state(), AIState::AttackMoving) || o.motion.navigation.is_attack_path;
                 let want = (idle || attack_moving)
                     && o.auto_acquire_when_idle()
                     && o.is_alive()
                     && o.can_attack()
-                    && o.target.is_none();
+                    && o.targeting.target.is_none();
                 want
             };
             if do_check {
-                self.tick_work.scans += 1;
+                self.work.tick_work.scans += 1;
                 if scan_snapshot.as_ref().is_none_or(|s| s.registry_len != self.objects.registered_len()) {
                     if scan_snapshot.is_none() && let Some(volley) = volley.as_mut() {
                         volley.note_engaged(self);
@@ -108,8 +108,8 @@ impl GameLogic {
         if obj.get_template().authored_ai_update_interface() != Some(true) {
             return 0.0;
         }
-        let data = self.map_definitions.ai_definitions.data();
-        let controller = obj.owner_player_id.and_then(|id| self.players.get(&id));
+        let data = self.definitions.map_definitions.ai_definitions.data();
+        let controller = obj.owner_player_id.and_then(|id| self.roster.players.get(&id));
         let human = controller.is_some_and(|player| player.is_human);
         let modifier = match (human, inner) {
             (true, true) => data.guard_inner_modifier_human,
@@ -117,12 +117,12 @@ impl GameLogic {
             (false, true) => data.guard_inner_modifier_ai,
             (false, false) => data.guard_outer_modifier_ai,
         };
-        let mut range = obj.vision.vision_range * modifier;
-        if obj.contained_by.is_some() {
+        let mut range = obj.sensors.vision.vision_range * modifier;
+        if obj.transit.contained_by.is_some() {
             return (0u8..8)
                 .filter_map(|slot| {
-                    obj.weapon_slot(slot).map(|weapon| {
-                        obj.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.combat_rules.solo_weapon_bonus_set)
+                    obj.armament.slot(slot).map(|weapon| {
+                        obj.attack_range_for_slot_with_solo_set(slot, weapon.range, &self.rules.combat_rules.solo_weapon_bonus_set)
                     })
                 })
                 .fold(-1.0_f32, f32::max);
@@ -142,7 +142,7 @@ impl GameLogic {
 
     /// C++ TAiData::m_guardChaseUnitFrames — leftover AIData, else retail 4s.
     pub fn host_guard_chase_unit_frames(&self) -> u32 {
-        let value = self.map_definitions.ai_definitions.data().guard_chase_unit_frames;
+        let value = self.definitions.map_definitions.ai_definitions.data().guard_chase_unit_frames;
         if value > 0 {
             value
         } else {
@@ -152,13 +152,13 @@ impl GameLogic {
 
     /// C++ TAiData::m_guardEnemyScanRate — leftover AIData, else 0.5s (15 frames, AI.cpp:893).
     pub fn host_guard_enemy_scan_rate(&self) -> u32 {
-        let value = self.map_definitions.ai_definitions.data().guard_enemy_scan_rate;
+        let value = self.definitions.map_definitions.ai_definitions.data().guard_enemy_scan_rate;
         if value > 0 { value } else { 15 }
     }
 
     /// C++ TAiData::m_guardEnemyReturnScanRate — leftover AIData, else 1s (30 frames, AI.cpp:894).
     pub fn host_guard_enemy_return_scan_rate(&self) -> u32 {
-        let value = self.map_definitions.ai_definitions.data().guard_enemy_return_scan_rate;
+        let value = self.definitions.map_definitions.ai_definitions.data().guard_enemy_return_scan_rate;
         if value > 0 { value } else { 30 }
     }
 
@@ -173,7 +173,7 @@ impl GameLogic {
             .objects
             .get(&owner_id)
             .and_then(|me| me.owner_player_id)
-            .and_then(|pid| self.players.get(&pid))
+            .and_then(|pid| self.roster.players.get(&pid))
             .map(|p| !self.is_local_player(p.id))
             // C++ PartitionFilterRejectBuildings ctor (PartitionManager.cpp:4890-4899):
             // only a PLAYER_COMPUTER controller sets m_acquireEnemies. The C++
@@ -201,7 +201,7 @@ impl GameLogic {
         // C++ Inner scan victims stamp no give-up timer.
         if me
             .guard_chase_give_up_frame()
-            .is_some_and(|deadline| self.frame >= deadline)
+            .is_some_and(|deadline| self.timing.frame >= deadline)
         {
             return true;
         }
@@ -237,7 +237,7 @@ impl GameLogic {
         &self, center: glam::Vec3, radius: f32, source: ObjectId,
     ) -> Vec<ObjectId> {
         let seed = source.0.wrapping_mul(0x9e37_79b9)
-            .wrapping_add(self.frame.wrapping_mul(23)) as usize;
+            .wrapping_add(self.timing.frame.wrapping_mul(23)) as usize;
         let partition = &self.partition_manager;
         let mut rows = Vec::new();
         partition.combat_neighbors(center, radius.min(512.), seed, &mut rows);
@@ -259,7 +259,7 @@ impl GameLogic {
         let partition = &self.partition_manager;
         let (lo, hi) = self.world_bounds();
         let radius = range.abs() + 0.02;
-        if self.motion_rules.enhanced() && self.objects.registered_len() >= 512 {
+        if self.rules.motion_rules.enhanced() && self.objects.registered_len() >= 512 {
             return self.nearby_combatants(center, radius, source);
         }
         if self.objects.registered_len() < 64
@@ -303,8 +303,8 @@ impl GameLogic {
             world_max.x,
             world_max.z,
         );
-        let enter_guard = me.thing().template.enter_guard;
-        let hijack_guard = me.thing().template.hijack_guard;
+        let enter_guard = me.thing().template.ai.enter_guard;
+        let hijack_guard = me.thing().template.ai.hijack_guard;
         let radius_sq = inner * inner;
         let mut best: Option<(ObjectId, f32)> = None;
         for cid in &self.retaliation_candidates(anchor, inner, unit_id) {
@@ -374,7 +374,7 @@ impl GameLogic {
 
     /// C++ Player::setLogicalRetaliationModeEnabled.
     pub fn set_logical_retaliation_mode(&mut self, player_id: u32, enabled: bool) {
-        if let Some(p) = self.players.get_mut(&player_id) {
+        if let Some(p) = self.roster.players.get_mut(&player_id) {
             p.logical_retaliation_mode_enabled = enabled;
         }
     }
@@ -421,7 +421,7 @@ impl GameLogic {
         let dx = vp.x - dp.x;
         let dz = vp.z - dp.z;
         let d2 = dx * dx + dz * dz;
-        let max_d = self.max_retaliate_distance;
+        let max_d = self.rules.max_retaliate_distance;
         if d2 > max_d * max_d {
             return false;
         }
@@ -429,7 +429,7 @@ impl GameLogic {
         // UI locality and another player's faction do not identify its owner.
         let human = victim
             .owner_player_id
-            .and_then(|owner| self.players.get(&owner))
+            .and_then(|owner| self.roster.players.get(&owner))
             .is_some_and(|player| player.is_human && player.logical_retaliation_mode_enabled);
         if !human {
             return false;
@@ -456,7 +456,7 @@ impl GameLogic {
             return false;
         }
         // Idle only.
-        if !matches!(obj.ai_state(), AIState::Idle) || obj.target.is_some() {
+        if !matches!(obj.ai_state(), AIState::Idle) || obj.targeting.target.is_some() {
             return false;
         }
         // Stealthed + not detected → no.
@@ -486,7 +486,7 @@ impl GameLogic {
             };
             (v.get_position(), v.team, r)
         };
-        let range = self.retaliate_friends_radius + vradius;
+        let range = self.rules.retaliate_friends_radius + vradius;
         let range_sq = range * range;
         let mut candidates = self.retaliation_candidates(vpos, range, victim_id);
         candidates.retain(|id| {
@@ -530,7 +530,7 @@ impl GameLogic {
                     damager_id,
                     Some(anchor),
                     None,
-                    self.frame,
+                    self.timing.frame,
                     &mut self.events.attack_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
@@ -558,7 +558,7 @@ impl GameLogic {
             .collect();
         for id in ids {
             let frames = self.host_guard_chase_unit_frames();
-            let now = self.frame;
+            let now = self.timing.frame;
             if let Some(o) = self.objects.get_mut(&id) {
                 if (o.guard_chase_phase() == GUARD_CHASE_PHASE_RETALIATE
                     || o.guard_chase_phase() == GuardChasePhase::Outer)
@@ -604,7 +604,7 @@ impl GameLogic {
                         let dz = vp.z - center.z;
                         if inner > 0.0 && dx * dx + dz * dz <= inner * inner {
                             let frames = self.host_guard_chase_unit_frames();
-                            let now = self.frame;
+                            let now = self.timing.frame;
                             if let Some(o) = self.objects.get_mut(&id) {
                                 o.set_guard_chase_give_up_frame(Some(now.wrapping_add(frames)));
                             }
@@ -623,7 +623,7 @@ impl GameLogic {
                     // nemesis with 0.67*(vision+stdGuard) + give-up timer.
                     // AIGuardRetaliateInnerState::onExit: setTeamTargetObject(NULL).
                     let frames = self.host_guard_chase_unit_frames();
-                    let now = self.frame;
+                    let now = self.timing.frame;
                     if let Some(o) = self.objects.get_mut(&id) {
                         o.set_guard_chase_phase(GuardChasePhase::Outer);
                         o.set_guard_chase_give_up_frame(Some(now.wrapping_add(frames)));
@@ -633,13 +633,13 @@ impl GameLogic {
                 }
                 let transition = self.objects.get_mut(&id).and_then(|o| {
                     o.set_guard_retaliate_victim(None);
-                    o.target = None;
+                    o.targeting.target = None;
                     o.status.attacking = false;
                     o.clear_guard_chase();
                     o.tick_guard_retaliate(
                         false,
                         None,
-                        &mut self.feedback.movement_events.writer(self.frame),
+                        &mut self.feedback.movement_events.writer(self.timing.frame),
                     )
                 });
                 if let Some(state) = transition {
@@ -667,7 +667,7 @@ impl GameLogic {
                     if let Some(team_id) = self.host_team_common_target(id) {
                         if let Some(o) = self.objects.get_mut(&id) {
                             o.set_guard_retaliate_victim(Some(team_id));
-                            o.target = Some(team_id);
+                            o.targeting.target = Some(team_id);
                             o.status.attacking = true;
                             o.set_guard_chase_phase(GuardChasePhase::Inner);
                             o.set_guard_chase_give_up_frame(None);
@@ -677,7 +677,7 @@ impl GameLogic {
                     if let Some(next) = self.scan_guard_retaliate_inner(id) {
                         if let Some(o) = self.objects.get_mut(&id) {
                             o.set_guard_retaliate_victim(Some(next));
-                            o.target = Some(next);
+                            o.targeting.target = Some(next);
                             o.status.attacking = true;
                             o.set_guard_chase_phase(GuardChasePhase::Inner);
                             o.set_guard_chase_give_up_frame(None);
@@ -730,7 +730,7 @@ impl GameLogic {
                     if legal {
                         if let Some(o) = self.objects.get_mut(&id) {
                             o.set_guard_retaliate_victim(Some(aid));
-                            o.target = Some(aid);
+                            o.targeting.target = Some(aid);
                             o.status.attacking = true;
                             o.set_guard_chase_phase(GUARD_CHASE_PHASE_RETALIATE);
                             o.set_guard_chase_give_up_frame(None);
@@ -740,7 +740,7 @@ impl GameLogic {
                 }
             }
             let transition = self.objects.get_mut(&id).and_then(|o| {
-                o.tick_guard_retaliate(alive, vpos, &mut self.feedback.movement_events.writer(self.frame))
+                o.tick_guard_retaliate(alive, vpos, &mut self.feedback.movement_events.writer(self.timing.frame))
             });
             if let Some(state) = transition {
                 self.set_ai_state_decision_aware_with_effects(id, state, effects)?;
@@ -765,7 +765,7 @@ fn retaliation_includes_incoming_movers_in_registration_order_before_cell_commit
     logic.add_player(Player::new(1, Team::USA, "Guard", true));
     let mut infantry = crate::game_logic::ThingTemplate::new("Watch");
     infantry.add_kind_of(KindOf::Infantry).set_health(100.);
-    logic.templates.insert(infantry.name.clone(), infantry);
+    logic.definitions.templates.insert(infantry.name.clone(), infantry);
     let center = glam::Vec3::new(600., 0., 600.);
     let near = logic.create_object_for_player("Watch", 1, center).unwrap();
     for i in 0..80 {
@@ -790,12 +790,12 @@ fn retaliation_includes_incoming_movers_in_registration_order_before_cell_commit
 fn edge_hits_do_not_wake_an_entire_army_or_rescan_every_pending_move() {
     use crate::game_logic::{KindOf, Player, Team};
     let mut world = GameLogic::new();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     world.override_world_size(2048., 2048.);
     world.add_player(Player::new(1, Team::USA, "Guard", true));
     let mut infantry = crate::game_logic::ThingTemplate::new("Watch");
     infantry.add_kind_of(KindOf::Infantry).set_health(100.);
-    world.templates.insert(infantry.name.clone(), infantry);
+    world.definitions.templates.insert(infantry.name.clone(), infantry);
     let at = glam::Vec3::new(10., 0., 10.);
     for _ in 0..1000 {
         world.create_object_for_player("Watch", 1, at).unwrap();
@@ -804,6 +804,6 @@ fn edge_hits_do_not_wake_an_entire_army_or_rescan_every_pending_move() {
     assert!(!first.is_empty() && first.len() <= 24 * 4 + 64 + 128);
     assert!(first.windows(2).all(|ids| world.objects.registration_rank(&ids[0])
         > world.objects.registration_rank(&ids[1])));
-    world.frame += 1;
+    world.timing.frame += 1;
     assert_ne!(first, world.retaliation_candidates(at, 120., ObjectId(1)));
 }

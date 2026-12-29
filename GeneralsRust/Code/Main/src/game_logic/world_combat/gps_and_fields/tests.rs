@@ -18,7 +18,7 @@ fn insert_speaker_and_infantry(logic: &mut GameLogic) {
         .set_health(300.0)
         .set_cost(500, 0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaSpeakerTower".to_string(), tower_tpl);
 
     // PropagandaTowerBehavior.cpp:280 grants ENTHUSIASTIC only when
@@ -31,7 +31,7 @@ fn insert_speaker_and_infantry(logic: &mut GameLogic) {
         .add_kind_of(KindOf::Score)
         .set_health(80.0)
         .set_cost(0, 0);
-    logic.templates.insert("TestInfantry".to_string(), inf);
+    logic.definitions.templates.insert("TestInfantry".to_string(), inf);
 }
 
 fn propaganda_clock_world() -> (GameLogic, [ObjectId; 2], Vec<ObjectId>) {
@@ -87,7 +87,7 @@ fn propaganda_clock_world() -> (GameLogic, [ObjectId; 2], Vec<ObjectId>) {
     let towers: Vec<_> = game
         .objects
         .registered()
-        .filter(|(_, object)| object.template_name == "ChinaSpeakerTower")
+        .filter(|(_, object)| object.identity.template_name == "ChinaSpeakerTower")
         .map(|(id, _)| *id)
         .collect();
     let mut recipients = Vec::new();
@@ -100,10 +100,10 @@ fn propaganda_clock_world() -> (GameLogic, [ObjectId; 2], Vec<ObjectId>) {
     let enemy = game
         .create_object_for_player("PropagandaClockActor", 3, Vec3::new(400.0, 0.0, 0.0))
         .unwrap();
-    game.frame = 60;
+    game.timing.frame = 60;
     for &recipient in &recipients {
         assert!(game.fire_owned_passive_weapon(recipient, enemy, 0, Vec3::ZERO));
-        game.host_object_mut(recipient).unwrap().health.current = 40.0;
+        game.host_object_mut(recipient).unwrap().active_body_ledger.health.current = 40.0;
     }
     game.update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
@@ -116,7 +116,7 @@ fn propaganda_clock_world() -> (GameLogic, [ObjectId; 2], Vec<ObjectId>) {
         .collect();
     inside.reverse();
     assert_eq!(inside.len(), 2);
-    game.logic_random.seed_random(0x51A7);
+    game.timing.logic_random.seed_random(0x51A7);
     (game, [towers[0], towers[1]], inside)
 }
 
@@ -129,14 +129,14 @@ fn assert_propaganda_clock_events(
     for &id in inside {
         let mut deadline = 0;
         for _ in 0..callbacks_per_target {
-            deadline = game.frame + random.next_int(600, 900) as u32;
+            deadline = game.timing.frame + random.next_int(600, 900) as u32;
         }
-        let weapon = game.host_object(id).unwrap().weapon_slot(0).unwrap();
+        let weapon = game.host_object(id).unwrap().armament.slot(0).unwrap();
         assert_eq!(weapon.next_fire_frame, deadline);
-        assert_eq!(weapon.reload_started_frame, game.frame);
+        assert_eq!(weapon.reload_started_frame, game.timing.frame);
         assert_eq!(weapon.last_bonus_rof, 1.0);
     }
-    assert_eq!(game.logic_random.seed_words(), random.seed_words());
+    assert_eq!(game.timing.logic_random.seed_words(), random.seed_words());
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn propaganda_clock_enthusiastic_callback_precedes_subliminal_callback() {
         },
     ]);
     let expected = game_engine::common::random_value::SessionRandom::from_state(
-        game.logic_random.snapshot(),
+        game.timing.logic_random.snapshot(),
     );
     game.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     for &id in &inside {
@@ -159,46 +159,46 @@ fn propaganda_clock_enthusiastic_callback_precedes_subliminal_callback() {
         // Reversing the conditions would consume two draws per recipient.
         expected.next_int(600, 900);
         let target = game.host_object(id).unwrap();
-        assert!(target.bonuses.enthusiastic && target.bonuses.subliminal);
-        let weapon = target.weapon_slot(0).unwrap();
-        assert_eq!(weapon.next_fire_frame, game.frame);
-        assert_eq!(weapon.reload_started_frame, game.frame);
+        assert!(target.armament.bonuses.enthusiastic && target.armament.bonuses.subliminal);
+        let weapon = target.armament.slot(0).unwrap();
+        assert_eq!(weapon.next_fire_frame, game.timing.frame);
+        assert_eq!(weapon.reload_started_frame, game.timing.frame);
     }
-    assert_eq!(game.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(game.timing.logic_random.seed_words(), expected.seed_words());
 }
 
 #[test]
 fn propaganda_clock_dispatches_each_bit_in_inside_order_without_numeric_rof_change() {
     let (mut game, _, inside) = propaganda_clock_world();
     let expected = game_engine::common::random_value::SessionRandom::from_state(
-        game.logic_random.snapshot(),
+        game.timing.logic_random.snapshot(),
     );
     game.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     assert_propaganda_clock_events(&game, &expected, &inside, 2);
     for &id in &inside {
         let target = game.host_object(id).unwrap();
-        assert!(target.bonuses.enthusiastic && target.bonuses.subliminal);
+        assert!(target.armament.bonuses.enthusiastic && target.armament.bonuses.subliminal);
         // Two towers still deliver only the first benefactor's one tick.
-        assert!((target.health.current - (40.0 + 4.0 / 30.0)).abs() < 0.0001);
+        assert!((target.active_body_ledger.health.current - (40.0 + 4.0 / 30.0)).abs() < 0.0001);
     }
     let deadlines: Vec<_> = inside
         .iter()
         .map(|id| {
             game.host_object(*id)
                 .unwrap()
-                .weapon_slot(0)
+                .armament.slot(0)
                 .unwrap()
                 .next_fire_frame
         })
         .collect();
-    game.frame += 1;
+    game.timing.frame += 1;
     game.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-    assert_eq!(game.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(game.timing.logic_random.seed_words(), expected.seed_words());
     for (&id, deadline) in inside.iter().zip(deadlines) {
         assert_eq!(
             game.host_object(id)
                 .unwrap()
-                .weapon_slot(0)
+                .armament.slot(0)
                 .unwrap()
                 .next_fire_frame,
             deadline
@@ -212,7 +212,7 @@ fn propaganda_clock_preserves_overlapping_tower_remove_then_regrant_order() {
         for disabled in [false, true] {
             let (mut game, towers, inside) = propaganda_clock_world();
             game.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-            game.frame += 60;
+            game.timing.frame += 60;
             if disabled {
                 game.host_object_mut(towers[leaving_index])
                     .unwrap()
@@ -225,7 +225,7 @@ fn propaganda_clock_preserves_overlapping_tower_remove_then_regrant_order() {
                 );
             }
             let expected = game_engine::common::random_value::SessionRandom::from_state(
-                game.logic_random.snapshot(),
+                game.timing.logic_random.snapshot(),
             );
             // C++ removes the entire first list before the next tower
             // grants. Consume removal draws in target order first.
@@ -239,13 +239,13 @@ fn propaganda_clock_preserves_overlapping_tower_remove_then_regrant_order() {
             assert_propaganda_clock_events(&game, &expected, &inside, 2);
             for &id in &inside {
                 let target = game.host_object(id).unwrap();
-                assert_eq!(target.bonuses.enthusiastic, leaving_index == 0);
-                assert_eq!(target.bonuses.subliminal, leaving_index == 0);
+                assert_eq!(target.armament.bonuses.enthusiastic, leaving_index == 0);
+                assert_eq!(target.armament.bonuses.subliminal, leaving_index == 0);
             }
             // A later surviving tower will regrant next tick, not via a
             // coverage union at the end of this tick.
             if leaving_index == 1 {
-                game.frame += 1;
+                game.timing.frame += 1;
                 game.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
                 assert_propaganda_clock_events(&game, &expected, &inside, 2);
             }
@@ -257,19 +257,19 @@ fn propaganda_clock_preserves_overlapping_tower_remove_then_regrant_order() {
 fn propaganda_clock_delete_clears_immediately_even_with_another_tower_covering() {
     let (mut game, towers, inside) = propaganda_clock_world();
     game.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-    game.frame += 1;
+    game.timing.frame += 1;
     let expected = game_engine::common::random_value::SessionRandom::from_state(
-        game.logic_random.snapshot(),
+        game.timing.logic_random.snapshot(),
     );
     game.destroy_object(towers[0]).unwrap();
     assert_propaganda_clock_events(&game, &expected, &inside, 2);
     for &id in &inside {
         let target = game.host_object(id).unwrap();
-        assert!(!target.bonuses.enthusiastic && !target.bonuses.subliminal);
+        assert!(!target.armament.bonuses.enthusiastic && !target.armament.bonuses.subliminal);
     }
-    assert!(game.healing.propaganda_scan.inside(towers[0]).is_empty());
+    assert!(game.logistics.healing.propaganda_scan.inside(towers[0]).is_empty());
     game.destroy_object(towers[0]).unwrap();
-    assert_eq!(game.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(game.timing.logic_random.seed_words(), expected.seed_words());
     game.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     assert_propaganda_clock_events(&game, &expected, &inside, 2);
 }
@@ -289,13 +289,13 @@ fn propaganda_clock_base_tower_does_not_clear_an_existing_subliminal_bit() {
             .unlocked_sciences
             .clear();
     }
-    let before = game.logic_random.seed_words();
-    game.frame += 1;
+    let before = game.timing.logic_random.seed_words();
+    game.timing.frame += 1;
     game.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     for &id in &inside {
-        assert!(game.host_object(id).unwrap().bonuses.subliminal);
+        assert!(game.host_object(id).unwrap().armament.bonuses.subliminal);
     }
-    assert_eq!(game.logic_random.seed_words(), before);
+    assert_eq!(game.timing.logic_random.seed_words(), before);
 }
 
 /// C++ PropagandaTowerBehavior.cpp:177-188 — EMP/underpowered (not HELD)
@@ -317,7 +317,7 @@ fn propaganda_pulse_skips_disabled_except_held_and_removes_influence() {
         let _ = unit.take_damage(40.0, 0, &mut health_events);
     }
 
-    logic.frame = 60;
+    logic.timing.frame = 60;
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
@@ -325,11 +325,11 @@ fn propaganda_pulse_skips_disabled_except_held_and_removes_influence() {
     {
         let unit = logic.host_object(unit_id).expect("unit");
         assert!(
-            unit.bonuses.enthusiastic,
+            unit.armament.bonuses.enthusiastic,
             "enabled tower must grant ENTHUSIASTIC"
         );
     }
-    let hp_after_pulse = logic.host_object(unit_id).expect("unit").health.current;
+    let hp_after_pulse = logic.host_object(unit_id).expect("unit").active_body_ledger.health.current;
 
     {
         let tower = logic.host_object_mut(tower_id).expect("tower");
@@ -343,12 +343,12 @@ fn propaganda_pulse_skips_disabled_except_held_and_removes_influence() {
     {
         let unit = logic.host_object(unit_id).expect("unit");
         assert!(
-            !unit.bonuses.enthusiastic,
+            !unit.armament.bonuses.enthusiastic,
             "disabled tower must removeAllInfluence (clear ENTHUSIASTIC)"
         );
-        assert!(!unit.bonuses.subliminal);
+        assert!(!unit.armament.bonuses.subliminal);
         assert!(
-            (unit.health.current - hp_after_pulse).abs() < 0.01,
+            (unit.active_body_ledger.health.current - hp_after_pulse).abs() < 0.01,
             "disabled tower must not keep healing"
         );
     }
@@ -357,7 +357,7 @@ fn propaganda_pulse_skips_disabled_except_held_and_removes_influence() {
     {
         let tower = logic.host_object_mut(tower_id).expect("tower");
         tower.set_status_disabled_emp(false);
-        tower.contained_by = Some(ObjectId(99));
+        tower.transit.contained_by = Some(ObjectId(99));
         assert!(!tower.is_disabled());
     }
     logic
@@ -367,7 +367,7 @@ fn propaganda_pulse_skips_disabled_except_held_and_removes_influence() {
     {
         let unit = logic.host_object(unit_id).expect("unit");
         assert!(
-            unit.bonuses.enthusiastic,
+            unit.armament.bonuses.enthusiastic,
             "HELD-only tower must keep pulsing (C++ DISABLED_HELD exception)"
         );
     }
@@ -392,7 +392,7 @@ fn propaganda_pulse_skips_sold_tower_and_removes_influence() {
         let _ = unit.take_damage(40.0, 0, &mut health_events);
     }
 
-    logic.frame = 60;
+    logic.timing.frame = 60;
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
@@ -400,11 +400,11 @@ fn propaganda_pulse_skips_sold_tower_and_removes_influence() {
     {
         let unit = logic.host_object(unit_id).expect("unit");
         assert!(
-            unit.bonuses.enthusiastic,
+            unit.armament.bonuses.enthusiastic,
             "enabled tower must grant ENTHUSIASTIC"
         );
     }
-    let hp_after_pulse = logic.host_object(unit_id).expect("unit").health.current;
+    let hp_after_pulse = logic.host_object(unit_id).expect("unit").active_body_ledger.health.current;
 
     {
         let tower = logic.host_object_mut(tower_id).expect("tower");
@@ -418,12 +418,12 @@ fn propaganda_pulse_skips_sold_tower_and_removes_influence() {
     {
         let unit = logic.host_object(unit_id).expect("unit");
         assert!(
-            !unit.bonuses.enthusiastic,
+            !unit.armament.bonuses.enthusiastic,
             "sold tower must removeAllInfluence (clear ENTHUSIASTIC)"
         );
-        assert!(!unit.bonuses.subliminal);
+        assert!(!unit.armament.bonuses.subliminal);
         assert!(
-            (unit.health.current - hp_after_pulse).abs() < 0.01,
+            (unit.active_body_ledger.health.current - hp_after_pulse).abs() < 0.01,
             "sold tower must not keep healing"
         );
     }
@@ -440,7 +440,7 @@ fn listening_outpost_is_not_a_propaganda_heal_aura() {
         .add_kind_of(KindOf::Selectable)
         .set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaVehicleListeningOutpost".into(), outpost);
     let _out = logic
         .create_object(
@@ -456,15 +456,15 @@ fn listening_outpost_is_not_a_propaganda_heal_aura() {
         let unit = logic.host_object_mut(unit_id).expect("unit");
         let _ = unit.take_damage(40.0, 0, &mut health_events);
     }
-    let before = logic.host_object(unit_id).expect("unit").health.current;
-    logic.frame = 60;
+    let before = logic.host_object(unit_id).expect("unit").active_body_ledger.health.current;
+    logic.timing.frame = 60;
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     let unit = logic.host_object(unit_id).expect("unit");
-    assert!(!unit.bonuses.enthusiastic);
-    assert!((unit.health.current - before).abs() < 0.01);
+    assert!(!unit.armament.bonuses.enthusiastic);
+    assert!((unit.active_body_ledger.health.current - before).abs() < 0.01);
 }
 
 #[test]
@@ -477,7 +477,7 @@ fn propaganda_scan_delay_lags_enter_and_leave() {
     let unit_id = logic
         .create_object("TestInfantry", Team::China, Vec3::new(250.0, 0.0, 0.0))
         .expect("unit");
-    logic.frame = 60;
+    logic.timing.frame = 60;
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
@@ -486,7 +486,7 @@ fn propaganda_scan_delay_lags_enter_and_leave() {
         !logic
             .host_object(unit_id)
             .unwrap()
-            .bonuses.enthusiastic
+            .armament.bonuses.enthusiastic
     );
 
     logic.set_fixture_object_position(unit_id, Vec3::new(20.0, 0.0, 0.0));
@@ -498,11 +498,11 @@ fn propaganda_scan_delay_lags_enter_and_leave() {
         !logic
             .host_object(unit_id)
             .unwrap()
-            .bonuses.enthusiastic,
+            .armament.bonuses.enthusiastic,
         "enter waits for next 2s scan"
     );
 
-    logic.frame +=
+    logic.timing.frame +=
         crate::game_logic::host_propaganda::HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_FRAMES;
     logic
         .update_owned_partition_with_effects(&mut Default::default())
@@ -512,7 +512,7 @@ fn propaganda_scan_delay_lags_enter_and_leave() {
         logic
             .host_object(unit_id)
             .unwrap()
-            .bonuses.enthusiastic
+            .armament.bonuses.enthusiastic
     );
 
     logic.set_fixture_object_position(unit_id, Vec3::new(300.0, 0.0, 0.0));
@@ -524,10 +524,10 @@ fn propaganda_scan_delay_lags_enter_and_leave() {
         logic
             .host_object(unit_id)
             .unwrap()
-            .bonuses.enthusiastic,
+            .armament.bonuses.enthusiastic,
         "leave keeps buff until next scan"
     );
-    logic.frame +=
+    logic.timing.frame +=
         crate::game_logic::host_propaganda::HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_FRAMES;
     logic
         .update_owned_partition_with_effects(&mut Default::default())
@@ -537,7 +537,7 @@ fn propaganda_scan_delay_lags_enter_and_leave() {
         !logic
             .host_object(unit_id)
             .unwrap()
-            .bonuses.enthusiastic
+            .armament.bonuses.enthusiastic
     );
 }
 
@@ -550,10 +550,10 @@ fn emperor_in_helix_does_not_pulse() {
     emp.add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Attackable)
         .set_health(1100.0);
-    logic.templates.insert("Tank_ChinaTankEmperor".into(), emp);
+    logic.definitions.templates.insert("Tank_ChinaTankEmperor".into(), emp);
     let mut helix = ThingTemplate::new("ChinaVehicleHelix");
     helix.add_kind_of(KindOf::Vehicle).set_health(300.0);
-    logic.templates.insert("ChinaVehicleHelix".into(), helix);
+    logic.definitions.templates.insert("ChinaVehicleHelix".into(), helix);
 
     let helix_id = logic
         .create_object("ChinaVehicleHelix", Team::China, Vec3::new(0.0, 0.0, 0.0))
@@ -565,7 +565,7 @@ fn emperor_in_helix_does_not_pulse() {
             Vec3::new(0.0, 0.0, 0.0),
         )
         .expect("emperor");
-    logic.host_object_mut(emp_id).unwrap().contained_by = Some(helix_id);
+    logic.host_object_mut(emp_id).unwrap().transit.contained_by = Some(helix_id);
     let unit_id = logic
         .create_object("TestInfantry", Team::China, Vec3::new(15.0, 0.0, 0.0))
         .expect("unit");
@@ -573,15 +573,15 @@ fn emperor_in_helix_does_not_pulse() {
         let unit = logic.host_object_mut(unit_id).unwrap();
         let _ = unit.take_damage(30.0, 0, &mut health_events);
     }
-    let before = logic.host_object(unit_id).unwrap().health.current;
-    logic.frame = 60;
+    let before = logic.host_object(unit_id).unwrap().active_body_ledger.health.current;
+    logic.timing.frame = 60;
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     let unit = logic.host_object(unit_id).unwrap();
-    assert!(!unit.bonuses.enthusiastic);
-    assert!((unit.health.current - before).abs() < 0.01);
+    assert!(!unit.armament.bonuses.enthusiastic);
+    assert!((unit.active_body_ledger.health.current - before).abs() < 0.01);
 }
 
 /// PropagandaTowerBehavior.cpp:413-437 returns from doScan for a carried
@@ -596,10 +596,10 @@ fn emperor_single_containment_suppresses_scan_but_preserves_influence() {
     emp.add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Attackable)
         .set_health(1100.0);
-    logic.templates.insert("Tank_ChinaTankEmperor".into(), emp);
+    logic.definitions.templates.insert("Tank_ChinaTankEmperor".into(), emp);
     let mut helix = ThingTemplate::new("ChinaVehicleHelix");
     helix.add_kind_of(KindOf::Vehicle).set_health(300.0);
-    logic.templates.insert("ChinaVehicleHelix".into(), helix);
+    logic.definitions.templates.insert("ChinaVehicleHelix".into(), helix);
 
     let helix_id = logic
         .create_object("ChinaVehicleHelix", Team::China, Vec3::new(0.0, 0.0, 0.0))
@@ -619,7 +619,7 @@ fn emperor_single_containment_suppresses_scan_but_preserves_influence() {
         let _ = unit.take_damage(30.0, 0, &mut health_events);
     }
 
-    logic.frame = 60;
+    logic.timing.frame = 60;
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
@@ -628,20 +628,20 @@ fn emperor_single_containment_suppresses_scan_but_preserves_influence() {
         logic
             .host_object(unit_id)
             .unwrap()
-            .bonuses.enthusiastic,
+            .armament.bonuses.enthusiastic,
         "uncontained Emperor scan must acquire the beneficiary"
     );
-    let hp_before_contain = logic.host_object(unit_id).unwrap().health.current;
+    let hp_before_contain = logic.host_object(unit_id).unwrap().active_body_ledger.health.current;
 
-    logic.host_object_mut(emp_id).unwrap().contained_by = Some(helix_id);
+    logic.host_object_mut(emp_id).unwrap().transit.contained_by = Some(helix_id);
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     let unit = logic.host_object(unit_id).unwrap();
     assert!(
-        unit.bonuses.enthusiastic,
+        unit.armament.bonuses.enthusiastic,
         "single containment suppresses scanning but must not remove influence"
     );
     assert!(
-        unit.health.current > hp_before_contain,
+        unit.active_body_ledger.health.current > hp_before_contain,
         "existing inside-list effectLogic continues while doScan is suppressed"
     );
 }
@@ -663,7 +663,7 @@ fn propaganda_allows_allied_players() {
     let unit_id = logic
         .create_object_for_player("TestInfantry", 2, Vec3::new(20.0, 0.0, 0.0))
         .expect("ally");
-    logic.frame = 60;
+    logic.timing.frame = 60;
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
@@ -672,7 +672,7 @@ fn propaganda_allows_allied_players() {
         logic
             .host_object(unit_id)
             .unwrap()
-            .bonuses.enthusiastic,
+            .armament.bonuses.enthusiastic,
         "ALLOW_ALLIES must buff a co-op teammate"
     );
 }
@@ -688,7 +688,7 @@ fn propaganda_skips_drone_and_unarmed_dozer_rof() {
         .add_kind_of(KindOf::Drone)
         .add_kind_of(KindOf::Attackable)
         .set_health(50.0);
-    logic.templates.insert("AmericaScoutDrone".into(), drone);
+    logic.definitions.templates.insert("AmericaScoutDrone".into(), drone);
     let mut dozer = ThingTemplate::new("TestDozer");
     dozer
         .add_kind_of(KindOf::Vehicle)
@@ -696,7 +696,7 @@ fn propaganda_skips_drone_and_unarmed_dozer_rof() {
         .add_kind_of(KindOf::Worker)
         .add_kind_of(KindOf::Score)
         .set_health(300.0);
-    logic.templates.insert("TestDozer".into(), dozer);
+    logic.definitions.templates.insert("TestDozer".into(), dozer);
 
     let _tower = logic
         .create_object("ChinaSpeakerTower", Team::China, Vec3::new(0.0, 0.0, 0.0))
@@ -711,8 +711,8 @@ fn propaganda_skips_drone_and_unarmed_dozer_rof() {
         let d = logic.host_object_mut(dozer_id).unwrap();
         let _ = d.take_damage(80.0, 0, &mut health_events);
     }
-    let dozer_before = logic.host_object(dozer_id).unwrap().health.current;
-    logic.frame = 60;
+    let dozer_before = logic.host_object(dozer_id).unwrap().active_body_ledger.health.current;
+    logic.timing.frame = 60;
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
@@ -721,15 +721,15 @@ fn propaganda_skips_drone_and_unarmed_dozer_rof() {
         !logic
             .host_object(drone_id)
             .unwrap()
-            .bonuses.enthusiastic,
+            .armament.bonuses.enthusiastic,
         "drone without SCORE is not in the apply set"
     );
     let dozer = logic.host_object(dozer_id).unwrap();
     assert!(
-        !dozer.bonuses.enthusiastic,
+        !dozer.armament.bonuses.enthusiastic,
         "unarmed dozer heals but gets no ROF flags"
     );
-    assert!(dozer.health.current > dozer_before);
+    assert!(dozer.active_body_ledger.health.current > dozer_before);
 }
 
 #[test]
@@ -773,7 +773,7 @@ fn propaganda_subliminal_uses_controlling_player_not_first_same_team() {
         Some(7)
     );
 
-    logic.frame = 60;
+    logic.timing.frame = 60;
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
@@ -781,11 +781,11 @@ fn propaganda_subliminal_uses_controlling_player_not_first_same_team() {
     {
         let unit = logic.host_object(unit_id).expect("unit");
         assert!(
-            unit.bonuses.enthusiastic,
+            unit.armament.bonuses.enthusiastic,
             "owner without upgrade still grants base ENTHUSIASTIC"
         );
         assert!(
-            !unit.bonuses.subliminal,
+            !unit.armament.bonuses.subliminal,
             "teammate SubliminalMessaging must not upgrade another player's tower"
         );
     }
@@ -803,7 +803,7 @@ fn propaganda_subliminal_uses_controlling_player_not_first_same_team() {
     {
         let unit = logic.host_object(unit_id).expect("unit");
         assert!(
-            unit.bonuses.subliminal,
+            unit.armament.bonuses.subliminal,
             "controlling player's hasUpgradeComplete must grant SUBLIMINAL"
         );
     }
@@ -816,31 +816,31 @@ fn propaganda_subliminal_uses_controlling_player_not_first_same_team() {
 fn gps_grants_default_stealth_to_vehicle_infantry() {
     let mut logic = GameLogic::new();
     logic
-        .players
+        .roster.players
         .insert(2, Player::new(2, Team::GLA, "GLA", true));
 
     let mut paladin = ThingTemplate::new("AmericaTankPaladin");
     paladin.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    paladin.stealth_update = Some(gps_module());
-    logic.templates.insert("AmericaTankPaladin".into(), paladin);
+    paladin.stealth.stealth_update = Some(gps_module());
+    logic.definitions.templates.insert("AmericaTankPaladin".into(), paladin);
     let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(KindOf::Infantry).set_health(100.0);
-    ranger.stealth_update = Some(gps_module());
+    ranger.stealth.stealth_update = Some(gps_module());
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let mut pathfinder = ThingTemplate::new("AmericaInfantryPathfinder");
     pathfinder.add_kind_of(KindOf::Infantry).set_health(100.0);
-    pathfinder.stealth_update = Some(gps_module());
+    pathfinder.stealth.stealth_update = Some(gps_module());
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryPathfinder".into(), pathfinder);
     let mut raptor = ThingTemplate::new("AmericaJetRaptor");
     raptor
         .add_kind_of(KindOf::Aircraft)
         .add_kind_of(KindOf::Vehicle)
         .set_health(160.0);
-    logic.templates.insert("AmericaJetRaptor".into(), raptor);
+    logic.definitions.templates.insert("AmericaJetRaptor".into(), raptor);
 
     let pal = logic
         .create_object("AmericaTankPaladin", Team::GLA, Vec3::new(5.0, 0.0, 0.0))
@@ -859,7 +859,7 @@ fn gps_grants_default_stealth_to_vehicle_infantry() {
         .create_object("AmericaJetRaptor", Team::GLA, Vec3::new(6.0, 0.0, 0.0))
         .expect("raptor");
     if let Some(o) = logic.host_object_mut(pf) {
-        o.concealment.innate_stealth = true;
+        o.sensors.concealment.innate_stealth = true;
     }
 
     assert!(
@@ -867,7 +867,7 @@ fn gps_grants_default_stealth_to_vehicle_infantry() {
         "plain Paladin inherits default StealthUpdate"
     );
     assert!(
-        !logic.host_object(pal).unwrap().concealment.innate_stealth,
+        !logic.host_object(pal).unwrap().sensors.concealment.innate_stealth,
         "default module is not InnateStealth"
     );
     assert!(
@@ -893,25 +893,25 @@ fn gps_grants_default_stealth_to_vehicle_infantry() {
         "Raptor ImmuneToGPS stays visible"
     );
     assert_eq!(
-        logic.host_object(pf).unwrap().appearance.selection_flash.remaining,
+        logic.host_object(pf).unwrap().display.appearance.selection_flash.remaining,
         crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES,
         "granted Pathfinder must flashAsSelected"
     );
     assert_eq!(
-        logic.host_object(pal).unwrap().appearance.selection_flash.remaining,
+        logic.host_object(pal).unwrap().display.appearance.selection_flash.remaining,
         crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES,
         "granted Paladin must flashAsSelected"
     );
     assert_eq!(
-        logic.host_object(jet).unwrap().appearance.selection_flash.remaining,
+        logic.host_object(jet).unwrap().display.appearance.selection_flash.remaining,
         0,
         "ungranted Raptor must not flash"
     );
     assert!(
-        logic.host_object(pal).unwrap().concealment.innate_stealth,
+        logic.host_object(pal).unwrap().sensors.concealment.innate_stealth,
         "receiveGrant sets CAN_STEALTH / innate_stealth"
     );
-    assert!(logic.host_object(rng).unwrap().concealment.innate_stealth);
+    assert!(logic.host_object(rng).unwrap().sensors.concealment.innate_stealth);
 }
 
 /// C++ ThingTemplate.cpp:391 KINDOF_MOB_NEXUS is ImmuneToGPS — no default
@@ -920,7 +920,7 @@ fn gps_grants_default_stealth_to_vehicle_infantry() {
 fn gps_does_not_cloak_angry_mob_nexus() {
     let mut logic = GameLogic::new();
     logic
-        .players
+        .roster.players
         .insert(2, Player::new(2, Team::GLA, "GLA", true));
 
     let mut nexus = ThingTemplate::new("GLAInfantryAngryMobNexus");
@@ -930,12 +930,12 @@ fn gps_does_not_cloak_angry_mob_nexus() {
         .add_kind_of(KindOf::Attackable)
         .set_health(99999.0);
     logic
-        .templates
+        .definitions.templates
         .insert("GLAInfantryAngryMobNexus".into(), nexus);
     let mut rebel = ThingTemplate::new("GLAInfantryRebel");
     rebel.add_kind_of(KindOf::Infantry).set_health(120.0);
-    rebel.stealth_update = Some(gps_module());
-    logic.templates.insert("GLAInfantryRebel".into(), rebel);
+    rebel.stealth.stealth_update = Some(gps_module());
+    logic.definitions.templates.insert("GLAInfantryRebel".into(), rebel);
 
     let nid = logic
         .create_object(
@@ -971,7 +971,7 @@ fn gps_does_not_cloak_angry_mob_nexus() {
         "nearby Rebel still receives GPS grant"
     );
     assert_eq!(
-        logic.host_object(nid).unwrap().appearance.selection_flash.remaining,
+        logic.host_object(nid).unwrap().display.appearance.selection_flash.remaining,
         0,
         "ungranted nexus must not flashAsSelected"
     );
@@ -983,17 +983,17 @@ fn gps_does_not_cloak_angry_mob_nexus() {
 fn gps_recloaks_destalthed_hijacker() {
     let mut logic = GameLogic::new();
     logic
-        .players
+        .roster.players
         .insert(2, Player::new(2, Team::GLA, "GLA", true));
 
     let mut hijacker = ThingTemplate::new("GLAInfantryHijacker");
     hijacker.add_kind_of(KindOf::Infantry).set_health(120.0);
-    hijacker.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    hijacker.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         stealth_delay_frames: 75,
         ..Default::default()
     });
     logic
-        .templates
+        .definitions.templates
         .insert("GLAInfantryHijacker".into(), hijacker);
 
     let hid = logic
@@ -1001,9 +1001,9 @@ fn gps_recloaks_destalthed_hijacker() {
         .expect("hijacker");
     {
         let h = logic.host_object_mut(hid).expect("hijacker mut");
-        assert!(h.concealment.innate_stealth, "authored InnateStealth sets CAN_STEALTH");
+        assert!(h.sensors.concealment.innate_stealth, "authored InnateStealth sets CAN_STEALTH");
         h.set_status_stealthed(false);
-        h.stealth_update.allowed_frame = 75;
+        h.sensors.stealth_update.allowed_frame = 75;
     }
 
     assert!(
@@ -1017,7 +1017,7 @@ fn gps_recloaks_destalthed_hijacker() {
         "GPS must recloak a destalthed Hijacker"
     );
     assert_eq!(
-        logic.host_object(hid).unwrap().appearance.selection_flash.remaining,
+        logic.host_object(hid).unwrap().display.appearance.selection_flash.remaining,
         crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES,
         "granted Hijacker must flashAsSelected"
     );
@@ -1029,29 +1029,29 @@ fn gps_grants_allied_other_faction_not_same_faction_enemy() {
     let mut logic = GameLogic::new();
     let mut gla = Player::new(2, Team::GLA, "GLA", true);
     gla.alliance_team = 7;
-    logic.players.insert(2, gla);
+    logic.roster.players.insert(2, gla);
     let mut usa = Player::new(0, Team::USA, "USA", false);
     usa.alliance_team = 7;
-    logic.players.insert(0, usa);
+    logic.roster.players.insert(0, usa);
     let mut china = Player::new(1, Team::China, "China", false);
     china.alliance_team = 9;
-    logic.players.insert(1, china);
+    logic.roster.players.insert(1, china);
 
     let mut scorp = ThingTemplate::new("GLATankScorpion");
     scorp.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    scorp.stealth_update = Some(gps_module());
-    logic.templates.insert("GLATankScorpion".into(), scorp);
+    scorp.stealth.stealth_update = Some(gps_module());
+    logic.definitions.templates.insert("GLATankScorpion".into(), scorp);
     let mut crusader = ThingTemplate::new("AmericaTankCrusader");
     crusader.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    crusader.stealth_update = Some(gps_module());
+    crusader.stealth.stealth_update = Some(gps_module());
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaTankCrusader".into(), crusader);
     let mut battlemaster = ThingTemplate::new("ChinaTankBattleMaster");
     battlemaster.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    battlemaster.stealth_update = Some(gps_module());
+    battlemaster.stealth.stealth_update = Some(gps_module());
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaTankBattleMaster".into(), battlemaster);
 
     let caster = logic
@@ -1069,7 +1069,7 @@ fn gps_grants_allied_other_faction_not_same_faction_enemy() {
         .expect("enemy");
     for id in [caster, ally, enemy] {
         if let Some(o) = logic.host_object_mut(id) {
-            o.concealment.innate_stealth = true;
+            o.sensors.concealment.innate_stealth = true;
         }
     }
     if let Some(o) = logic.host_object_mut(caster) {
@@ -1092,12 +1092,12 @@ fn gps_grants_allied_other_faction_not_same_faction_enemy() {
         "enemy China tank must not receive GPS grant"
     );
     assert_eq!(
-        logic.host_object(ally).unwrap().appearance.selection_flash.remaining,
+        logic.host_object(ally).unwrap().display.appearance.selection_flash.remaining,
         crate::game_logic::host_saboteur::SABOTEUR_FLASH_DECAY_FRAMES,
         "C++ grantStealthToObject flashes granted units"
     );
     assert_eq!(
-        logic.host_object(enemy).unwrap().appearance.selection_flash.remaining,
+        logic.host_object(enemy).unwrap().display.appearance.selection_flash.remaining,
         0,
         "ungranted enemy must not flashAsSelected"
     );
@@ -1115,14 +1115,14 @@ fn microwave_building_subdual_accumulates_not_instant() {
         .add_kind_of(KindOf::Selectable)
         .set_health(300.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaTankMicrowave".to_string(), mw_tpl);
     let mut b_tpl = ThingTemplate::new("ChinaWarFactory");
     b_tpl
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(1000.0);
-    logic.templates.insert("ChinaWarFactory".to_string(), b_tpl);
+    logic.definitions.templates.insert("ChinaWarFactory".to_string(), b_tpl);
 
     let mw = logic
         .create_object("AmericaTankMicrowave", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -1133,24 +1133,24 @@ fn microwave_building_subdual_accumulates_not_instant() {
     {
         let o = logic.host_object_mut(mw).unwrap();
         o.status.attacking = true;
-        o.target = Some(bldg);
+        o.targeting.target = Some(bldg);
     }
     {
         let b = logic.host_object_mut(bldg).unwrap();
-        b.object_type = ObjectType::Building;
+        b.identity.object_type = ObjectType::Building;
     }
-    logic.frame = 0;
+    logic.timing.frame = 0;
     logic.update_microwave_disable().unwrap();
     let after_one = logic.host_object(bldg).unwrap();
     assert!(
         !after_one.is_subdued_disabled(),
         "one 50 pulse must not disable a 1000 HP factory"
     );
-    assert!(after_one.subdual_damage > 0.0);
-    assert!((after_one.health.current - 1000.0).abs() < 1e-3);
+    assert!(after_one.active_body_ledger.subdual_damage > 0.0);
+    assert!((after_one.active_body_ledger.health.current - 1000.0).abs() < 1e-3);
 
     for i in 1..24 {
-        logic.frame = i * HOST_MICROWAVE_DELAY_FRAMES;
+        logic.timing.frame = i * HOST_MICROWAVE_DELAY_FRAMES;
         logic.update_microwave_disable().unwrap();
     }
     assert!(
@@ -1169,11 +1169,11 @@ fn microwave_emitter_does_not_cook_tanks() {
     let mut logic = GameLogic::new();
     // C++ relationships come from controlling players; the emitter and its
     // victims must bind owners for the ENEMIES relationship gate.
-    logic.players.insert(
+    logic.roster.players.insert(
         0,
         crate::game_logic::Player::new(0, crate::game_logic::Team::USA, "USA", true),
     );
-    logic.players.insert(
+    logic.roster.players.insert(
         1,
         crate::game_logic::Player::new(1, crate::game_logic::Team::China, "China", false),
     );
@@ -1183,12 +1183,12 @@ fn microwave_emitter_does_not_cook_tanks() {
     // getRelationship).  Without the stamp the emitter gate reads the
     // victim as a neutral.
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .set_map_relationship(1, Relationship::Enemies);
     logic
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .set_map_relationship(0, Relationship::Enemies);
@@ -1198,7 +1198,7 @@ fn microwave_emitter_does_not_cook_tanks() {
         .add_kind_of(KindOf::Selectable)
         .set_health(300.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaTankMicrowave".to_string(), mw_tpl);
     let mut tank_tpl = ThingTemplate::new("AmericaTankCrusader");
     tank_tpl
@@ -1206,7 +1206,7 @@ fn microwave_emitter_does_not_cook_tanks() {
         .add_kind_of(KindOf::Selectable)
         .set_health(400.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaTankCrusader".to_string(), tank_tpl);
     let mut inf_tpl = ThingTemplate::new("ChinaInfantryRedguard");
     inf_tpl
@@ -1214,7 +1214,7 @@ fn microwave_emitter_does_not_cook_tanks() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryRedguard".to_string(), inf_tpl);
 
     let _mw = logic
@@ -1226,15 +1226,15 @@ fn microwave_emitter_does_not_cook_tanks() {
     let inf = logic
         .create_object_for_player("ChinaInfantryRedguard", 1, Vec3::new(30.0, 0.0, 0.0))
         .unwrap();
-    logic.frame = HOST_MICROWAVE_EMITTER_DELAY_FRAMES;
-    let tank_hp = logic.host_object(tank).unwrap().health.current;
-    let inf_hp = logic.host_object(inf).unwrap().health.current;
+    logic.timing.frame = HOST_MICROWAVE_EMITTER_DELAY_FRAMES;
+    let tank_hp = logic.host_object(tank).unwrap().active_body_ledger.health.current;
+    let inf_hp = logic.host_object(inf).unwrap().active_body_ledger.health.current;
     logic.update_microwave_emitter_field().unwrap();
     assert!(
-        (logic.host_object(tank).unwrap().health.current - tank_hp).abs() < 1e-3,
+        (logic.host_object(tank).unwrap().active_body_ledger.health.current - tank_hp).abs() < 1e-3,
         "TankArmor MICROWAVE 0% — crusader must not take Unresistable cook"
     );
-    let inf_after = logic.host_object(inf).unwrap().health.current;
+    let inf_after = logic.host_object(inf).unwrap().active_body_ledger.health.current;
     assert!(
         (inf_hp - inf_after - HOST_MICROWAVE_EMITTER_DAMAGE).abs() < 0.1,
         "HumanArmor MICROWAVE 100% — infantry take 8"
@@ -1251,11 +1251,11 @@ fn microwave_emitter_does_not_cook_neutrals() {
     let mut logic = GameLogic::new();
     // C++ relationships come from controlling players; the emitter and the
     // enemy bind owners for the ENEMIES gate, the civilian stays neutral.
-    logic.players.insert(
+    logic.roster.players.insert(
         0,
         crate::game_logic::Player::new(0, crate::game_logic::Team::USA, "USA", true),
     );
-    logic.players.insert(
+    logic.roster.players.insert(
         1,
         crate::game_logic::Player::new(1, crate::game_logic::Team::China, "China", false),
     );
@@ -1263,12 +1263,12 @@ fn microwave_emitter_does_not_cook_neutrals() {
     // (Player::setPlayerRelationship per enemy pair); the residual
     // default without an override is NEUTRAL (Player.cpp:542-572).
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .set_map_relationship(1, Relationship::Enemies);
     logic
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .set_map_relationship(0, Relationship::Enemies);
@@ -1278,7 +1278,7 @@ fn microwave_emitter_does_not_cook_neutrals() {
         .add_kind_of(KindOf::Selectable)
         .set_health(300.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaTankMicrowave".to_string(), mw_tpl);
     let mut civ_tpl = ThingTemplate::new("CivilianInfantry");
     civ_tpl
@@ -1286,7 +1286,7 @@ fn microwave_emitter_does_not_cook_neutrals() {
         .add_kind_of(KindOf::Selectable)
         .set_health(50.0);
     logic
-        .templates
+        .definitions.templates
         .insert("CivilianInfantry".to_string(), civ_tpl);
     let mut enemy_tpl = ThingTemplate::new("ChinaInfantryRedguard");
     enemy_tpl
@@ -1294,7 +1294,7 @@ fn microwave_emitter_does_not_cook_neutrals() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryRedguard".to_string(), enemy_tpl);
 
     let _mw = logic
@@ -1310,15 +1310,15 @@ fn microwave_emitter_does_not_cook_neutrals() {
     let enemy = logic
         .create_object_for_player("ChinaInfantryRedguard", 1, Vec3::new(25.0, 0.0, 0.0))
         .unwrap();
-    logic.frame = HOST_MICROWAVE_EMITTER_DELAY_FRAMES;
-    let civ_hp = logic.host_object(civ).unwrap().health.current;
-    let enemy_hp = logic.host_object(enemy).unwrap().health.current;
+    logic.timing.frame = HOST_MICROWAVE_EMITTER_DELAY_FRAMES;
+    let civ_hp = logic.host_object(civ).unwrap().active_body_ledger.health.current;
+    let enemy_hp = logic.host_object(enemy).unwrap().active_body_ledger.health.current;
     logic.update_microwave_emitter_field().unwrap();
     assert!(
-        (logic.host_object(civ).unwrap().health.current - civ_hp).abs() < 1e-3,
+        (logic.host_object(civ).unwrap().active_body_ledger.health.current - civ_hp).abs() < 1e-3,
         "emitter RadiusDamageAffects ENEMIES only — neutrals must not cook"
     );
-    let enemy_after = logic.host_object(enemy).unwrap().health.current;
+    let enemy_after = logic.host_object(enemy).unwrap().active_body_ledger.health.current;
     assert!(
         (enemy_hp - enemy_after - HOST_MICROWAVE_EMITTER_DAMAGE).abs() < 0.1,
         "enemy infantry still take MICROWAVE 8"
@@ -1371,20 +1371,20 @@ fn propaganda_constructor_scan_waits_for_delay_from_frame_zero() {
         logic.host_object_mut(target).unwrap(),
         propaganda_target_weapon(),
     );
-    logic.host_object_mut(target).unwrap().health.current = 50.0;
+    logic.host_object_mut(target).unwrap().active_body_ledger.health.current = 50.0;
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
 
-    logic.frame = 59;
+    logic.timing.frame = 59;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-    assert!(!logic.host_object(target).unwrap().bonuses.enthusiastic);
-    assert_eq!(logic.host_object(target).unwrap().health.current, 50.0);
+    assert!(!logic.host_object(target).unwrap().armament.bonuses.enthusiastic);
+    assert_eq!(logic.host_object(target).unwrap().active_body_ledger.health.current, 50.0);
 
-    logic.frame = 60;
+    logic.timing.frame = 60;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-    assert!(logic.host_object(target).unwrap().bonuses.enthusiastic);
-    assert!(logic.host_object(target).unwrap().health.current > 50.0);
+    assert!(logic.host_object(target).unwrap().armament.bonuses.enthusiastic);
+    assert!(logic.host_object(target).unwrap().active_body_ledger.health.current > 50.0);
 }
 
 #[test]
@@ -1412,7 +1412,7 @@ fn propaganda_authored_module_data_controls_radius_delay_and_heal() {
         logic.host_object_mut(target).unwrap(),
         propaganda_target_weapon(),
     );
-    logic.host_object_mut(target).unwrap().health.current = 50.0;
+    logic.host_object_mut(target).unwrap().active_body_ledger.health.current = 50.0;
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
@@ -1420,12 +1420,12 @@ fn propaganda_authored_module_data_controls_radius_delay_and_heal() {
     // 900ms -> 27 logic frames. At frame 26 there has been no first scan;
     // at frame 27 the target at x=100 is outside authored radius 80 even
     // though it would be inside the legacy speaker residual radius 150.
-    logic.frame = 26;
+    logic.timing.frame = 26;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-    assert!(!logic.host_object(target).unwrap().bonuses.enthusiastic);
-    logic.frame = 27;
+    assert!(!logic.host_object(target).unwrap().armament.bonuses.enthusiastic);
+    logic.timing.frame = 27;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-    assert!(!logic.host_object(target).unwrap().bonuses.enthusiastic);
+    assert!(!logic.host_object(target).unwrap().armament.bonuses.enthusiastic);
 
     {
         let (unit, partition_unit) = logic.host_object_and_partition_mut(target).unwrap();
@@ -1439,16 +1439,16 @@ fn propaganda_authored_module_data_controls_radius_delay_and_heal() {
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
-    logic.frame = 53;
+    logic.timing.frame = 53;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
     assert!(
-        !logic.host_object(target).unwrap().bonuses.enthusiastic,
+        !logic.host_object(target).unwrap().armament.bonuses.enthusiastic,
         "entry still waits for the next 27-frame scan"
     );
-    logic.frame = 54;
+    logic.timing.frame = 54;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-    let after = logic.host_object(target).unwrap().health.current;
-    assert!(logic.host_object(target).unwrap().bonuses.enthusiastic);
+    let after = logic.host_object(target).unwrap().active_body_ledger.health.current;
+    assert!(logic.host_object(target).unwrap().armament.bonuses.enthusiastic);
     assert!(
         (after - 50.1).abs() < 0.002,
         "one frame at 3%/sec of 100 HP must heal 0.1, got {after}"
@@ -1481,16 +1481,16 @@ fn propaganda_scan_does_not_reject_under_construction_beneficiary() {
     );
     {
         let unit = logic.host_object_mut(target).unwrap();
-        unit.health.current = 50.0;
+        unit.active_body_ledger.health.current = 50.0;
         unit.status.under_construction = true;
     }
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
-    logic.frame = 60;
+    logic.timing.frame = 60;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-    assert!(logic.host_object(target).unwrap().bonuses.enthusiastic);
-    assert!(logic.host_object(target).unwrap().health.current > 50.0);
+    assert!(logic.host_object(target).unwrap().armament.bonuses.enthusiastic);
+    assert!(logic.host_object(target).unwrap().active_body_ledger.health.current > 50.0);
 }
 
 #[test]
@@ -1533,16 +1533,16 @@ End
     );
     {
         let unit = logic.host_object_mut(target).unwrap();
-        unit.health.current = 50.0;
+        unit.active_body_ledger.health.current = 50.0;
         unit.status.off_map = true;
     }
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
-    logic.frame = 60;
+    logic.timing.frame = 60;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-    assert!(!logic.host_object(target).unwrap().bonuses.enthusiastic);
-    assert_eq!(logic.host_object(target).unwrap().health.current, 50.0);
+    assert!(!logic.host_object(target).unwrap().armament.bonuses.enthusiastic);
+    assert_eq!(logic.host_object(target).unwrap().active_body_ledger.health.current, 50.0);
 }
 
 #[test]
@@ -1565,15 +1565,15 @@ fn propaganda_authored_affects_self_buffs_and_heals_source() {
         logic.host_object_mut(source).unwrap(),
         propaganda_target_weapon(),
     );
-    logic.host_object_mut(source).unwrap().health.current = 50.0;
+    logic.host_object_mut(source).unwrap().active_body_ledger.health.current = 50.0;
     logic
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
-    logic.frame = 30;
+    logic.timing.frame = 30;
     logic.update_propaganda_tower_pulse(1.0 / 30.0).unwrap();
-    assert!(logic.host_object(source).unwrap().bonuses.enthusiastic);
+    assert!(logic.host_object(source).unwrap().armament.bonuses.enthusiastic);
     assert!(
-        logic.host_object(source).unwrap().health.current > 50.0,
+        logic.host_object(source).unwrap().active_body_ledger.health.current > 50.0,
         "AffectsSelf source must receive its own heal"
     );
 }

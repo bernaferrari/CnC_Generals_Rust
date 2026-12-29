@@ -18,8 +18,8 @@ fn client_module_admission_preserves_nested_repeated_fields_and_tags() {
     );
     let mut world = GameLogic::new();
     world.seed_asset_definition_templates_from_snapshot([("ReceivingClient".into(), definition)]);
-    let declarations = world.templates["ReceivingClient"]
-        .client_module_declarations
+    let declarations = world.definitions.templates["ReceivingClient"]
+        .draw.client_module_declarations
         .as_deref()
         .unwrap();
     assert_eq!(declarations.len(), 3);
@@ -49,7 +49,7 @@ fn receiving_client_module_definitions_are_owned_and_starter_refresh_is_complete
     // Both worlds refresh already admitted starter templates. New model-less
     // template eligibility is a separate production obligation.
     for world in [&mut a, &mut b] {
-        world.templates.insert(
+        world.definitions.templates.insert(
             "ReceivingClient".into(),
             ThingTemplate::new("ReceivingClient"),
         );
@@ -62,23 +62,23 @@ fn receiving_client_module_definitions_are_owned_and_starter_refresh_is_complete
         "ReceivingClient".into(),
         definition("ClientUpdate = SwayClientUpdate SameTag\nMaxAngle = 8\nEnd"),
     )]);
-    let a_modules = a.templates["ReceivingClient"]
-        .client_module_declarations
+    let a_modules = a.definitions.templates["ReceivingClient"]
+        .draw.client_module_declarations
         .as_deref()
         .unwrap();
     assert!(a_modules[0].body.contains("Model = A"));
     assert_eq!(a_modules[0].kind, crate::assets::ClientModuleKind::Draw);
     assert_eq!(
-        b.templates["ReceivingClient"]
-            .client_module_declarations
+        b.definitions.templates["ReceivingClient"]
+            .draw.client_module_declarations
             .as_deref()
             .unwrap()[0]
             .kind,
         crate::assets::ClientModuleKind::ClientUpdate
     );
     assert!(
-        b.templates["ReceivingClient"]
-            .client_module_declarations
+        b.definitions.templates["ReceivingClient"]
+            .draw.client_module_declarations
             .as_deref()
             .unwrap()[0]
             .body
@@ -89,8 +89,8 @@ fn receiving_client_module_definitions_are_owned_and_starter_refresh_is_complete
         ObjectDefinition::new("ReceivingClient".into()),
     )]);
     assert_eq!(
-        a.templates["ReceivingClient"]
-            .client_module_declarations
+        a.definitions.templates["ReceivingClient"]
+            .draw.client_module_declarations
             .as_deref(),
         Some([].as_slice())
     );

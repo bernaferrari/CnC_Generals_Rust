@@ -9,10 +9,10 @@ fn attack_ground_advances_reload_without_victim() {
         Vec3::new(20.0, 0.0, 0.0),
     );
 
-    game_logic.frame = 60; // t=1s
+    game_logic.timing.frame = 60; // t=1s
     let last_fire_before = game_logic
         .host_object(attacker_id)
-        .and_then(|obj| obj.weapon.as_ref())
+        .and_then(|obj| obj.armament.weapon.as_ref())
         .map(|weapon| weapon.last_fire_time)
         .unwrap_or_default();
 
@@ -21,7 +21,7 @@ fn attack_ground_advances_reload_without_victim() {
 
     let last_fire_after = game_logic
         .host_object(attacker_id)
-        .and_then(|obj| obj.weapon.as_ref())
+        .and_then(|obj| obj.armament.weapon.as_ref())
         .map(|weapon| weapon.last_fire_time)
         .unwrap_or_default();
     assert!(
@@ -42,11 +42,11 @@ fn force_attack_ground_can_damage_friendlies() {
         .create_object("TestTank", Team::USA, Vec3::new(15.0, 0.0, 0.0))
         .expect("friendly should be created from template");
 
-    game_logic.frame = 60; // t=1s
+    game_logic.timing.frame = 60; // t=1s
     let health_before = game_logic
         .host_object(friendly_id)
         .expect("friendly should exist")
-        .health
+        .active_body_ledger.health
         .current;
 
     game_logic.update_combat(&[attacker_id, friendly_id], 1.0 / 60.0)
@@ -58,7 +58,7 @@ fn force_attack_ground_can_damage_friendlies() {
     let health_after = game_logic
         .host_object(friendly_id)
         .expect("friendly should exist")
-        .health
+        .active_body_ledger.health
         .current;
     assert!(
         health_after < health_before,

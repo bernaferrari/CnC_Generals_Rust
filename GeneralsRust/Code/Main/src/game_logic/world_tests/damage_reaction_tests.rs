@@ -55,9 +55,9 @@ fn injured_world_with_reaction_threshold(threshold: f32) -> (GameLogic, ObjectId
     ));
     let (logic, id) = super::body_order_tests::admit_injured_body(logic);
     let source = logic.host_object(id).unwrap();
-    assert_eq!(source.powers.temporary_weapon_runtime.damaged.len(), 1);
+    assert_eq!(source.abilities.powers.temporary_weapon_runtime.damaged.len(), 1);
     assert_eq!(
-        source.powers.temporary_weapon_runtime.damaged[0]
+        source.abilities.powers.temporary_weapon_runtime.damaged[0]
             .weapons
             .iter()
             .flatten()
@@ -74,7 +74,7 @@ fn install_reaction_target(logic: &mut GameLogic) -> ObjectId {
         player.is_alive = true;
         player.alliance_team = alliance;
     }
-    assert!(logic.templates.contains_key("ActualReactionTarget"));
+    assert!(logic.definitions.templates.contains_key("ActualReactionTarget"));
     let id = logic
         .create_object(
             "ActualReactionTarget",
@@ -107,7 +107,7 @@ fn finish_three_states(logic: &mut GameLogic, id: ObjectId) {
 /// The bursts leave poison in the air, which still bites a little on the next
 /// tick. A weapon that fired again would take at least half a point.
 fn assert_only_lingering_gas(world: &GameLogic, target: ObjectId) {
-    let bite = 98.375 - world.host_object(target).unwrap().health.current;
+    let bite = 98.375 - world.host_object(target).unwrap().active_body_ledger.health.current;
     assert!(bite >= 0.0 && bite < 0.25, "{bite}");
 }
 
@@ -121,20 +121,20 @@ fn authored_same_frame_reaction_roles_fire_before_return_and_ai_does_not_replay(
     let peer_runtime = peer
         .host_object(peer_id)
         .unwrap()
-        .powers.temporary_weapon_runtime
+        .abilities.powers.temporary_weapon_runtime
         .clone();
     apply_fixture_damage(&mut owner, id, 1.0);
-    assert_eq!(owner.host_object(target).unwrap().health.current, 99.5);
+    assert_eq!(owner.host_object(target).unwrap().active_body_ledger.health.current, 99.5);
     apply_fixture_damage(&mut owner, id, 19.0);
-    assert_eq!(owner.host_object(target).unwrap().health.current, 99.0);
+    assert_eq!(owner.host_object(target).unwrap().active_body_ledger.health.current, 99.0);
     set_fixture_health(&mut owner, id, 90.0);
     apply_fixture_damage(&mut owner, id, 5.0);
-    assert_eq!(owner.host_object(target).unwrap().health.current, 98.375);
-    assert_eq!(owner.host_object(target).unwrap().previous_health, 99.0);
+    assert_eq!(owner.host_object(target).unwrap().active_body_ledger.health.current, 98.375);
+    assert_eq!(owner.host_object(target).unwrap().active_body_ledger.previous_health, 99.0);
     let runtime = owner
         .host_object(id)
         .unwrap()
-        .powers.temporary_weapon_runtime
+        .abilities.powers.temporary_weapon_runtime
         .clone();
     for role in [
         Role::ReactionDamaged,
@@ -169,13 +169,13 @@ fn authored_same_frame_reaction_roles_fire_before_return_and_ai_does_not_replay(
     assert_eq!(owner.get_frame(), frame + 1);
     assert_only_lingering_gas(&owner, target);
     assert_eq!(
-        owner.host_object(id).unwrap().powers.temporary_weapon_runtime,
+        owner.host_object(id).unwrap().abilities.powers.temporary_weapon_runtime,
         runtime
     );
-    assert_eq!(peer.host_object(peer_id).unwrap().health.current, 40.0);
+    assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 40.0);
     assert_eq!(peer.host_authoritative_health(peer_target), Some(100.0));
     assert_eq!(
-        peer.host_object(peer_id).unwrap().powers.temporary_weapon_runtime,
+        peer.host_object(peer_id).unwrap().abilities.powers.temporary_weapon_runtime,
         peer_runtime
     );
 }
@@ -187,12 +187,12 @@ fn authored_reaction_uses_actual_overkill_damage_for_the_module_threshold() {
     // C++ FireWeaponWhenDamagedBehavior.cpp:162 reads actual post-armor damage.
     // A 1000-point blow exceeds the threshold even with only 40 HP left.
     apply_fixture_damage(&mut owner, id, 1000.0);
-    assert_eq!(owner.host_object(target).unwrap().health.current, 99.375);
+    assert_eq!(owner.host_object(target).unwrap().active_body_ledger.health.current, 99.375);
     assert_eq!(
         owner
             .host_object(id)
             .unwrap()
-            .powers.temporary_weapon_runtime
+            .abilities.powers.temporary_weapon_runtime
             .damaged[0]
             .weapons[Role::ReactionRubble.index()]
         .as_ref()
@@ -217,25 +217,25 @@ fn authored_reaction_runtime_restores_and_continues_without_foreign_or_ai_replay
         .restore_from_snapshot(&saved, &mut receiver)
         .unwrap();
     assert_eq!(
-        source.host_object(id).unwrap().powers.temporary_weapon_runtime,
-        receiver.host_object(id).unwrap().powers.temporary_weapon_runtime
+        source.host_object(id).unwrap().abilities.powers.temporary_weapon_runtime,
+        receiver.host_object(id).unwrap().abilities.powers.temporary_weapon_runtime
     );
     for world in [&mut source, &mut receiver] {
         finish_three_states(world, id);
-        assert_eq!(world.host_object(target).unwrap().health.current, 98.375);
-        assert_eq!(world.host_object(target).unwrap().previous_health, 99.0);
+        assert_eq!(world.host_object(target).unwrap().active_body_ledger.health.current, 98.375);
+        assert_eq!(world.host_object(target).unwrap().active_body_ledger.previous_health, 99.0);
         world.update();
         assert_only_lingering_gas(world, target);
     }
     assert_eq!(
-        source.host_object(target).unwrap().health.current,
-        receiver.host_object(target).unwrap().health.current
+        source.host_object(target).unwrap().active_body_ledger.health.current,
+        receiver.host_object(target).unwrap().active_body_ledger.health.current
     );
     assert_eq!(
-        source.host_object(id).unwrap().powers.temporary_weapon_runtime,
-        receiver.host_object(id).unwrap().powers.temporary_weapon_runtime
+        source.host_object(id).unwrap().abilities.powers.temporary_weapon_runtime,
+        receiver.host_object(id).unwrap().abilities.powers.temporary_weapon_runtime
     );
-    assert_eq!(peer.host_object(peer_id).unwrap().health.current, 40.0);
+    assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 40.0);
 }
 
 #[test]
@@ -286,7 +286,7 @@ fn a_battleship_name_cannot_add_an_unauthored_damage_reaction() {
     let nearby = world.create_object("NearbyVehicle", Team::China, Vec3::X * 10.0).unwrap();
     world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     apply_fixture_damage(&mut world, ship, 10.0);
-    assert_eq!(world.host_object(ship).unwrap().health.current, 490.0);
-    assert!(world.host_object(ship).unwrap().powers.temporary_weapon_runtime.damaged.is_empty());
-    assert_eq!(world.host_object(nearby).unwrap().health.current, 500.0);
+    assert_eq!(world.host_object(ship).unwrap().active_body_ledger.health.current, 490.0);
+    assert!(world.host_object(ship).unwrap().abilities.powers.temporary_weapon_runtime.damaged.is_empty());
+    assert_eq!(world.host_object(nearby).unwrap().active_body_ledger.health.current, 500.0);
 }

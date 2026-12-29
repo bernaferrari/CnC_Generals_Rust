@@ -8,7 +8,7 @@ fn health_world(initial_health: f32) -> (GameLogic, ObjectId) {
     template.set_health(100.0);
     template.add_kind_of(generals_main::game_logic::KindOf::Selectable);
     logic
-        .templates
+        .definitions.templates
         .insert("HealthPresentationProbe".into(), template);
     let id = logic
         .create_object("HealthPresentationProbe", Team::USA, Vec3::ZERO)
@@ -16,7 +16,7 @@ fn health_world(initial_health: f32) -> (GameLogic, ObjectId) {
     logic
         .host_object_mut(id)
         .expect("receiving Object remains registered")
-        .health
+        .active_body_ledger.health
         .current = initial_health;
     (logic, id)
 }
@@ -40,11 +40,11 @@ fn health_presentation_follows_each_receiving_world() {
     assert_eq!(visible_health(&first_before, first_id), 80.0);
     assert_eq!(visible_health(&peer_before, peer_id), 60.0);
 
-    first.host_object_mut(first_id).unwrap().health.current = 35.0;
-    peer.host_object_mut(peer_id).unwrap().health.current = 45.0;
+    first.host_object_mut(first_id).unwrap().active_body_ledger.health.current = 35.0;
+    peer.host_object_mut(peer_id).unwrap().active_body_ledger.health.current = 45.0;
     let first_frame = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
     assert_eq!(visible_health(&first_frame, first_id), 35.0);
-    assert_eq!(peer.host_object(peer_id).unwrap().health.current, 45.0);
+    assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 45.0);
     assert_eq!(visible_health(&first_before, first_id), 80.0);
     assert_eq!(visible_health(&peer_before, peer_id), 60.0);
 

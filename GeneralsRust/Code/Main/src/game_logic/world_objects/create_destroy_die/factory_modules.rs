@@ -29,24 +29,24 @@ impl GameLogic {
                 "Object '{template_name}': SpawnBehavior exit unsupported: {reason}"
             )));
         }
-        if let Some(source) = &template.receiving_client_template {
+        if let Some(source) = &template.draw.receiving_client_template {
             source.validate_turret_slots().map_err(|error| {
                 generals_sim::GameLogicError::Configuration(format!(
                     "Object '{template_name}' turret definition: {error}"
                 ))
             })?;
         }
-        if let Some(error) = &template.native_lifecycle_error {
+        if let Some(error) = &template.modules.native_lifecycle_error {
             return Err(generals_sim::GameLogicError::Configuration(format!(
                 "Object '{template_name}' native lifecycle: {error}"
             )));
         }
-        if let Some(error) = &template.body_definition_error {
+        if let Some(error) = &template.body.body_definition_error {
             return Err(generals_sim::GameLogicError::Configuration(format!(
                 "Object '{template_name}' Body definition: {error}"
             )));
         }
-        if let Some(Err(error)) = &template.structure_topple_definition {
+        if let Some(Err(error)) = &template.destruction.structure_topple_definition {
             return Err(generals_sim::GameLogicError::Configuration(format!(
                 "Object '{template_name}' structure topple: {error}"
             )));
@@ -115,27 +115,27 @@ impl GameLogic {
         // Instantiate the receiving immutable WeaponSet once, before
         // onCreate. Never replace an admitted local row with an ambient
         // catalog lookup; ordinary unbound templates still resolve here.
-        if let Some(catalog) = self.combat_rules.weapon_definitions.as_ref() {
+        if let Some(catalog) = self.rules.combat_rules.weapon_definitions.as_ref() {
             template.bind_receiving_weapon_sets(catalog);
         }
         let [weapon, secondary_weapon, tertiary_weapon] =
-            if let Some(row) = template.instantiate_base_weapon_row(self.frame) {
+            if let Some(row) = template.instantiate_base_weapon_row(self.timing.frame) {
                 row
             } else {
                 let row = [
-                    template.resolve_primary_weapon(self.frame),
-                    template.resolve_secondary_weapon(self.frame),
-                    template.resolve_tertiary_weapon(self.frame),
+                    template.resolve_primary_weapon(self.timing.frame),
+                    template.resolve_secondary_weapon(self.timing.frame),
+                    template.resolve_tertiary_weapon(self.timing.frame),
                 ];
                 template.bind_selected_weapon_sets(row.clone());
                 row
             };
         let movement_stats = template
-            .locomotor_name
+            .locomotion.locomotor_name
             .as_deref()
             .and_then(|name| self.resolve_receiving_movement(name));
         let loco_binding = template
-            .locomotor_name
+            .locomotion.locomotor_name
             .as_deref()
             .and_then(|name| self.resolve_receiving_locomotor(name));
         // C++ AIUpdate ctor → chooseLocomotorSet(LOCOMOTORSET_NORMAL)
@@ -144,15 +144,15 @@ impl GameLogic {
         // :813-827 → Locomotor.cpp:647-649) before the active pick.
         // Capture the member count/index before `template` moves into
         // the Object.
-        let loco_set_member_count = template.locomotor_set_names.len().max(1);
-        let loco_set_active_index = if template.locomotor_set_names.is_empty() {
+        let loco_set_member_count = template.locomotion.locomotor_set_names.len().max(1);
+        let loco_set_active_index = if template.locomotion.locomotor_set_names.is_empty() {
             // Legacy fixture without an authored SET row: the active
             // binding is the set's only member.
             Some(0)
         } else {
-            template.locomotor_name.as_deref().and_then(|name| {
+            template.locomotion.locomotor_name.as_deref().and_then(|name| {
                 template
-                    .locomotor_set_names
+                    .locomotion.locomotor_set_names
                     .iter()
                     .position(|member| member == name)
             })
@@ -160,8 +160,8 @@ impl GameLogic {
         // C++ Object.cpp:160-497 / onObjectCreated: create policy comes
         // from ThingTemplate INI (AutoChooseSources, FireOCLAfterWeaponCooldown).
         // Name residuals below are missing-INI fallbacks only.
-        let primary_auto_choose_none = template.primary_auto_choose_none;
-        let partition_cash = template.build_cost.supplies;
+        let primary_auto_choose_none = template.weapons.primary_auto_choose_none;
+        let partition_cash = template.construction.build_cost.supplies;
         let partition_threat = u32::from(template.get_threat_value());
         let mut initial_status = ObjectStatus::default();
         if matches!(
@@ -172,54 +172,54 @@ impl GameLogic {
             initial_status.under_construction = true;
         }
         initial_status.reconstructing = creation_purpose == FactoryCreationPurpose::Reconstruction;
-        if let Some(catalog) = &self.combat_rules.armor_definitions {
-            template.armor_definitions = Some(std::sync::Arc::clone(catalog));
+        if let Some(catalog) = &self.rules.combat_rules.armor_definitions {
+            template.body.armor_definitions = Some(std::sync::Arc::clone(catalog));
         }
-        let temporary_weapons = self.temporary_weapon_runtime_for_template(&template, self.frame);
+        let temporary_weapons = self.temporary_weapon_runtime_for_template(&template, self.timing.frame);
         let mut object = Object::new_with_initial_status_and_temporary_weapons(
             template,
             id,
             team,
-            self.frame,
+            self.timing.frame,
             initial_status,
             temporary_weapons,
             self.body_damage_policy(),
         );
         object.bind_native_lifecycle(
-            self.frame,
-            &self.logic_random,
-            self.draw_effects.native_hulk_max_lifetime_override,
-            self.combat_rules.weapon_definitions.as_ref(),
+            self.timing.frame,
+            &self.timing.logic_random,
+            self.view.draw_effects.native_hulk_max_lifetime_override,
+            self.rules.combat_rules.weapon_definitions.as_ref(),
         );
         object.bind_physics_rules(
-            self.combat_rules.physics_definitions.effective,
-            self.combat_rules.physics_definitions.base.gravity,
+            self.rules.combat_rules.physics_definitions.effective,
+            self.rules.combat_rules.physics_definitions.base.gravity,
         );
         object.owner_player_id = owner_player_id;
         if let Some((team_name, team_id, _)) = initial_team {
-            object.team_instance_name = team_name.to_owned();
-            object.team_instance_id = Some(team_id);
+            object.identity.team_instance_name = team_name.to_owned();
+            object.identity.team_instance_id = Some(team_id);
         }
-        if object.team_instance_name.is_empty() {
-            object.team_instance_name = self.default_host_team_instance_name(owner_player_id, team);
+        if object.identity.team_instance_name.is_empty() {
+            object.identity.team_instance_name = self.default_host_team_instance_name(owner_player_id, team);
         }
-        object.vision.partition_cash_value = partition_cash;
-        object.vision.partition_threat_value = partition_threat;
+        object.sensors.vision.partition_cash_value = partition_cash;
+        object.sensors.vision.partition_threat_value = partition_threat;
         let starts_under_construction = object.status.under_construction;
 
         // Primary weapon from template when defined; kind-based fallback only as last resort.
         if let Some(weapon) = weapon {
-            object.weapon = Some(weapon);
+            object.armament.weapon = Some(weapon);
         }
         // Secondary slot: fail-closed (only when template names/stats resolve).
         if let Some(secondary) = secondary_weapon {
-            object.secondary_weapon = Some(secondary);
+            object.armament.secondary_weapon = Some(Box::new(secondary));
         }
         // Tertiary is a separate WeaponSet storage slot.  Conditional
         // templates may strip/rebind it below (for example Comanche pods),
         // but it must never overwrite SECONDARY on creation.
         if let Some(tertiary) = tertiary_weapon {
-            object.tertiary_weapon = Some(tertiary);
+            object.armament.tertiary_weapon = Some(Box::new(tertiary));
         }
 
         // Strategy Center: AutoChooseSources=PRIMARY NONE is on the
@@ -232,13 +232,13 @@ impl GameLogic {
                 || object.is_kind_of(KindOf::FSStrategyCenter))
         {
             use crate::game_logic::host_strategy_center::STRATEGY_CENTER_GUN_DAMAGE;
-            let is_gun = object.weapon.as_ref().is_some_and(|w| {
+            let is_gun = object.armament.weapon.as_ref().is_some_and(|w| {
                 (w.damage - STRATEGY_CENTER_GUN_DAMAGE).abs() < 0.001
                     && (w.range - 400.0).abs() < 0.001
             });
             if !is_gun {
-                object.weapon = None;
-                object.secondary_weapon = None;
+                object.armament.weapon = None;
+                object.armament.secondary_weapon = None;
             }
         }
 
@@ -246,17 +246,17 @@ impl GameLogic {
         // through weapon_from_store. Force masks only when the store
         // left C++ defaults (missing-INI / unparsed anti-mask).
         if object.authors_quad_cannon_gun() {
-            let store_missed_masks = object.weapon.as_ref().is_some_and(|w| w.can_target_air)
+            let store_missed_masks = object.armament.weapon.as_ref().is_some_and(|w| w.can_target_air)
                 || object
-                    .secondary_weapon
+                    .armament.secondary_weapon
                     .as_ref()
                     .is_some_and(|w| w.can_target_ground);
             if store_missed_masks {
-                if let Some(w) = object.weapon.as_mut() {
+                if let Some(w) = object.armament.weapon.as_mut() {
                     w.can_target_ground = true;
                     w.can_target_air = false;
                 }
-                if let Some(w) = object.secondary_weapon.as_mut() {
+                if let Some(w) = object.armament.secondary_weapon.as_deref_mut() {
                     w.can_target_air = true;
                     w.can_target_ground = false;
                 }
@@ -299,7 +299,7 @@ impl GameLogic {
         object: &mut Object,
         level: crate::game_logic::VeterancyLevel,
     ) {
-        let health_bonus = self.combat_rules.veterancy_health_bonus;
+        let health_bonus = self.rules.combat_rules.veterancy_health_bonus;
         self.with_veterancy_feedback_and_locomotors(
             object,
             |object, audio, feedback, locomotors| {
@@ -347,15 +347,15 @@ impl GameLogic {
         // and parameterizes the runtime (MinefieldBehavior.cpp:59-112 /
         // DemoTrapUpdate.cpp:46-87 / StickyBombUpdate.cpp:29-42 only
         // construct when authored).
-        object.mine_data = object
+        object.effects.mine_data = object
             .thing()
             .template
-            .receiving_object_definition
+            .modules.receiving_object_definition
             .as_ref()
             .and_then(|definition| {
                 crate::game_logic::host_mines::admitted_data_for_modules(
                     &definition.behavior_modules,
-                    self.frame,
+                    self.timing.frame,
                 )
             }).map(Box::new);
 
@@ -368,7 +368,7 @@ impl GameLogic {
         let highlander = object
             .thing()
             .template
-            .receiving_object_definition
+            .modules.receiving_object_definition
             .as_ref()
             .is_some_and(|definition| {
                 definition
@@ -380,7 +380,7 @@ impl GameLogic {
             object.install_highlander_body();
         }
         object.install_deploy_style_if_needed();
-        if let Some(data) = object.get_template().slaved_update_metadata.as_ref() {
+        if let Some(data) = object.get_template().ai.slaved_update_metadata.as_ref() {
             let repairs = data.repair_rate > 0.0;
             object.squad.slaved_update = Some(Default::default());
             if repairs {
@@ -390,44 +390,44 @@ impl GameLogic {
         }
         object.install_tensile_formation_if_needed();
         if object.has_tensile_formation() {
-            self.behavior_modules.tensile_formation_reg.record_install();
+            self.behavior.behavior_modules.tensile_formation_reg.record_install();
         }
         object.install_fire_spread_if_needed();
         object.install_base_regenerate_if_needed();
-        if object.healing.base_regenerate.is_some() {
-            self.behavior_modules.base_regenerate_reg.record_install();
+        if object.condition.healing.base_regenerate.is_some() {
+            self.behavior.behavior_modules.base_regenerate_reg.record_install();
         }
         object.install_default_auto_heal_if_needed();
         object.install_animation_steering_if_needed();
-        if object.collapse.animation_steering.is_some() {
-            self.behavior_modules.animation_steering_reg.record_install();
+        if object.display.collapse.animation_steering.is_some() {
+            self.behavior.behavior_modules.animation_steering_reg.record_install();
         }
         object.install_authored_float_update();
-        if object.collapse.float_update.is_some() {
-            self.behavior_modules.float_update_reg.record_install();
+        if object.display.collapse.float_update.is_some() {
+            self.behavior.behavior_modules.float_update_reg.record_install();
         }
         object.install_authored_prone_update();
-        if object.collapse.prone_update.is_some() {
-            self.behavior_modules.prone_update_reg.record_install();
+        if object.display.collapse.prone_update.is_some() {
+            self.behavior.behavior_modules.prone_update_reg.record_install();
         }
         object.install_radius_decal_update_if_needed();
-        if object.appearance.radius_decal_update.is_some() {
-            self.behavior_modules.radius_decal_update_reg.record_install();
+        if object.display.appearance.radius_decal_update.is_some() {
+            self.behavior.behavior_modules.radius_decal_update_reg.record_install();
         }
         object.install_spectre_gunship_deployment_if_needed();
-        if object.powers.spectre_gunship_deployment.is_some() {
-            self.warheads.spectre_gunship_deployment_reg.record_install();
+        if object.abilities.powers.spectre_gunship_deployment.is_some() {
+            self.weapons.warheads.spectre_gunship_deployment_reg.record_install();
         }
         object.install_smart_bomb_target_homing_if_needed();
-        if object.flights.smart_bomb_target_homing.is_some() {
-            self.warheads.smart_bomb_target_homing_reg.record_install();
+        if object.aircraft.flights.smart_bomb_target_homing.is_some() {
+            self.weapons.warheads.smart_bomb_target_homing_reg.record_install();
         }
         // C++ ModuleFactory binds UpgradeDie from the Object's authored
         // module data (UpgradeDieModuleData::m_upgradeName); no name sniff.
         let authored_upgrade_die = object
             .thing()
             .template
-            .native_die_declarations
+            .modules.native_die_declarations
             .as_deref()
             .and_then(|declarations| {
                 declarations
@@ -463,30 +463,30 @@ impl GameLogic {
         object.install_authored_stealth_detector();
         // C++ StealthUpdate is an authored module too: its constructor
         // arms StealthDelay and InnateStealth CAN_STEALTH (StealthUpdate.cpp:107-147).
-        object.construct_stealth_update(self.frame, &mut self.session_view.client_random);
+        object.construct_stealth_update(self.timing.frame, &mut self.view.session_view.client_random);
 
         // C++ TunnelContain: entrances share the player's TunnelTracker whose
         // capacity is GameData MaxTunnelCapacity (TunnelTracker.cpp:81-84).
         if object
             .thing()
             .template
-            .contain_module
+            .transport.contain_module
             .kind
             .is_tunnel_contain()
         {
-            let capacity = usize::try_from(self.infrastructure.tunnel_network.capacity()).unwrap_or(0);
+            let capacity = usize::try_from(self.economy.infrastructure.tunnel_network.capacity()).unwrap_or(0);
             object.install_tunnel_network(capacity);
         }
 
         if object
             .thing()
             .template
-            .contain_module
+            .transport.contain_module
             .kind
             .is_cave_contain()
         {
-            let cave_index = object.thing().template.contain_module.cave_index;
-            let capacity = usize::try_from(self.infrastructure.cave_system.capacity()).unwrap_or(0);
+            let cave_index = object.thing().template.transport.contain_module.cave_index;
+            let capacity = usize::try_from(self.economy.infrastructure.cave_system.capacity()).unwrap_or(0);
             object.install_cave_contain(cave_index, capacity);
         }
 
@@ -495,7 +495,7 @@ impl GameLogic {
         if crate::game_logic::host_combat_chinook::is_authored_combat_chinook(
             &object.thing().template,
         ) {
-            object.install_combat_chinook_transport(self.frame);
+            object.install_combat_chinook_transport(self.timing.frame);
         } else if object.plays(crate::game_logic::Role::Chinook) {
             object.install_chinook_transport();
         }
@@ -505,7 +505,7 @@ impl GameLogic {
         let is_listening_outpost_spawn =
             object.plays(crate::game_logic::Role::ListeningOutpost);
         if is_listening_outpost_spawn {
-            object.install_listening_outpost_transport(self.frame);
+            object.install_listening_outpost_transport(self.timing.frame);
         }
 
         // Host residual: China Troop Crawler TransportContain Slots=8 +
@@ -519,10 +519,10 @@ impl GameLogic {
             // WeaponSet::updateWeaponSet from ThingTemplate), not a
             // template-name host table.
             // VisionRange residual (175) for effective_detection_range fallback.
-            object.template_mut().sight_range = object
+            object.template_mut().vision.sight_range = object
                 .thing()
                 .template
-                .sight_range
+                .vision.sight_range
                 .max(crate::game_logic::host_troop_crawler::TROOP_CRAWLER_VISION_RANGE);
         }
 
@@ -583,7 +583,7 @@ impl GameLogic {
         if let Some(target) = object
             .thing()
             .template
-            .veterancy_crate_collide
+            .destruction.veterancy_crate_collide
             .as_ref()
             .and_then(|metadata| metadata.pilot_starting_level())
             && object.is_trainable()
@@ -595,7 +595,7 @@ impl GameLogic {
             && object
                 .thing()
                 .template
-                .receiving_object_definition
+                .modules.receiving_object_definition
                 .is_none()
         {
             object.movement.max_speed =
@@ -608,7 +608,7 @@ impl GameLogic {
             // PRIMARY binds from the authored WeaponSet above (C++
             // WeaponSet::updateWeaponSet), not a template-name peel.
             use crate::game_logic::host_missile_defender::missile_defender_laser_guided_weapon;
-            object.secondary_weapon = Some(missile_defender_laser_guided_weapon());
+            object.armament.secondary_weapon = Some(Box::new(missile_defender_laser_guided_weapon()));
             object.template_mut().apply_retail_button_only_auto_choose();
         }
 
@@ -623,38 +623,38 @@ impl GameLogic {
         // HordeUpdate ctor: UPDATE_SLEEP(GameLogicRandomValue(1, UpdateRate)).
         // The first wake is therefore staggered per object rather than every
         // horde scanning in lockstep on the spawn frame.
-        if let Some(rules) = object.thing().template.horde_update.as_ref() {
+        if let Some(rules) = object.thing().template.upgrades.horde_update.as_ref() {
             let delay = self
-                .logic_random
+                .timing.logic_random
                 .next_int(1, rules.update_rate_frames.max(1) as i32)
                 .max(1) as u32;
-            object.bonuses.last_horde_refresh_frame = self.frame;
-            object.bonuses.horde_next_wake_frame = self.frame.saturating_add(delay);
-            object.bonuses.horde_wake_initialized = false;
-            object.bonuses.horde_true_member = false;
+            object.armament.bonuses.last_horde_refresh_frame = self.timing.frame;
+            object.armament.bonuses.horde_next_wake_frame = self.timing.frame.saturating_add(delay);
+            object.armament.bonuses.horde_wake_initialized = false;
+            object.armament.bonuses.horde_true_member = false;
         }
 
         object.ensure_transition_damage_fx();
         object.ensure_fx_list_die();
         object.ensure_create_object_die();
         object.ensure_lifetime_update_with_hulk_override(
-            self.frame,
-            self.draw_effects.native_hulk_max_lifetime_override,
+            self.timing.frame,
+            self.view.draw_effects.native_hulk_max_lifetime_override,
         );
-        object.ensure_height_die(self.frame);
-        if object.detector.enabled {
+        object.ensure_height_die(self.timing.frame);
+        if object.sensors.detector.enabled {
             // C++ StealthDetectorUpdate ctor: UPDATE_SLEEP(GameLogicRandomValue(1, rate))
             // so detectors do not IR-ping / scan in lockstep on the spawn frame.
-            object.apply_stealth_detector_ctor_stagger(self.frame, &self.logic_random);
+            object.apply_stealth_detector_ctor_stagger(self.timing.frame, &self.timing.logic_random);
         }
-        if let Some(data) = object.thing().template.contain_module.parachute.as_ref() {
+        if let Some(data) = object.thing().template.transport.contain_module.parachute.as_ref() {
             // GameLogicRandomValueReal returns immediately for a zero-width
             // interval, so a zero rate does not advance the logic stream.
             let pitch_max = data.pitch_rate_max;
             let roll_max = data.roll_rate_max;
-            let pitch = self.logic_random.next_real(-pitch_max, pitch_max);
-            let roll = self.logic_random.next_real(-roll_max, roll_max);
-            object.flights.parachute_attachments = Some(Default::default());
+            let pitch = self.timing.logic_random.next_real(-pitch_max, pitch_max);
+            let roll = self.timing.logic_random.next_real(-roll_max, roll_max);
+            object.aircraft.flights.parachute_attachments = Some(Default::default());
             object.set_status_parachuting(true);
             object.set_status_parachute_open(false);
             object.status.parachute_start_height = 1e10;

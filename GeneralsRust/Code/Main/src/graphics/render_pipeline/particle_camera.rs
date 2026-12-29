@@ -53,8 +53,8 @@ impl NativeParticleFrame {
         transmission: impl Fn(Vec3, Vec3) -> f32,
     ) {
         self.scene.add_airborne_effects(
-            self.mirror.as_mut(), step.map_or(&scene.nuclear_bursts, |s| &s.bursts),
-            step.map_or(&scene.airborne, |s| &s.airborne).as_ref(), replaced, blasts, tick, lag,
+            self.mirror.as_mut(), step.map_or(&scene.effects.nuclear_bursts, |s| &s.bursts),
+            step.map_or(&scene.effects.airborne, |s| &s.airborne).as_ref(), replaced, blasts, tick, lag,
             step.map_or(scene.world_env.terrain_motion, |s| s.motion).wind(), gentle, pickup, undisturbed, transmission,
         );
     }
@@ -95,7 +95,7 @@ impl NativeParticleFrame {
                 cells,
                 |at| {
                     scene.fow_shell_bypass
-                        || scene.fow_grid.state_at_world_xy(at.x, at.z)
+                        || scene.visibility.fow_grid.state_at_world_xy(at.x, at.z)
                             == crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE
                 });
         }

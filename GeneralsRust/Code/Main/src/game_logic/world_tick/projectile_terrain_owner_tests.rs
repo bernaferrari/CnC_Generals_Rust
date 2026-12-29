@@ -41,7 +41,7 @@ fn witness(world: &mut GameLogic) -> Receiver<glam::Vec3> {
     ));
     assert!(world.select_local_player(Some(1)));
     {
-        let mut shroud = world.world_services.shroud().lock().unwrap();
+        let mut shroud = world.services.world_services.shroud().lock().unwrap();
         shroud.init_shroud_grid_at_origin([-100.0, -100.0], 200.0, 200.0);
         shroud.do_shroud_reveal(&glam::Vec3::new(20.0, 20.0, 0.0), 40.0, 1 << 1);
     }
@@ -66,14 +66,14 @@ fn world(deck: f32) -> (GameLogic, ObjectId, Receiver<glam::Vec3>) {
         &vec![0.0; (width * height) as usize]
     ));
     ({
-        let ground_owner = world.world_services.terrain();
+        let ground_owner = world.services.world_services.terrain();
         let ground_loan = ground_owner
             .read()
             .unwrap_or_else(|error| error.into_inner());
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            world.map_load.map_loaded,
-            world.terrain.as_ref(),
+            world.scenario.map_load.map_loaded,
+            world.battle.terrain.as_ref(),
             &world.pathfinding_system.grid,
         );
         world.pathfinding_system.grid.stamp_bridge_deck(
@@ -91,7 +91,7 @@ fn world(deck: f32) -> (GameLogic, ObjectId, Receiver<glam::Vec3>) {
         .grid
         .highest_layer_at_or_below(start, 0.0, false);
     assert_eq!(layer, 2, "fixture admits a real bridge flight layer");
-    let id = world.combat_system.fire_projectile(
+    let id = world.weapons.combat_system.fire_projectile(
         start,
         Vec3::new(100.0, 0.0, 100.0),
         &Weapon::default(),
@@ -99,7 +99,7 @@ fn world(deck: f32) -> (GameLogic, ObjectId, Receiver<glam::Vec3>) {
         None,
         30.0,
     );
-    let projectile = world.combat_system.projectile_mut(id).unwrap();
+    let projectile = world.weapons.combat_system.projectile_mut(id).unwrap();
     projectile.flight = Some(HostProjectileFlight::Dumb(
         HostDumbProjectileFlight::default(),
     ));
@@ -122,14 +122,14 @@ fn impact(
 ) {
     // Match the real fixed-step owner scope retained for other Core services.
     // The projectile query itself must never consult its duplicate Core AI.
-    let services = std::sync::Arc::clone(&world.world_services);
+    let services = std::sync::Arc::clone(&world.services.world_services);
     let retired = gamelogic::system::engine_stores::with_world_services(&services, || {
         world.update_owned_projectile_impacts(1.0 / 30.0).unwrap()
     });
     assert_eq!(retired, vec![id]);
-    assert_eq!(world.combat_system.projectile_count(), 0);
+    assert_eq!(world.weapons.combat_system.projectile_count(), 0);
     assert!(
-        world.combat_system.take_impact_fx().is_empty(),
+        world.weapons.combat_system.take_impact_fx().is_empty(),
         "detonation FX flush synchronously before Body damage"
     );
     let effects = detonations.try_iter().collect::<Vec<_>>();
@@ -160,7 +160,7 @@ fn real_projectile_bridge_impact_uses_same_id_world_deck_with_foreign_core_ai_he
                 gamelogic::system::engine_stores::with_active_stores(&foreign, || {
                     impact(&mut second, id, 55.0, &second_fx);
                     assert_eq!(
-                        first.combat_system.projectile_count(),
+                        first.weapons.combat_system.projectile_count(),
                         1,
                         "other world's impact cannot retire this same-ID flight"
                     );

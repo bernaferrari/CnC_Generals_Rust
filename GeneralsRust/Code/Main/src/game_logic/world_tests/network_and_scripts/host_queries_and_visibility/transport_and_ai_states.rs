@@ -23,11 +23,11 @@ fn entering_state_docks_unit_into_transport_when_close() {
         .expect("unit should be created");
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let unit = game_logic
             .host_object_mut(unit_id)
             .expect("unit should exist");
-        unit.target = Some(transport_id);
+        unit.targeting.target = Some(transport_id);
         unit.set_ai_state(
             AIState::Entering,
             ai_entry_frame,
@@ -50,7 +50,7 @@ fn entering_state_docks_unit_into_transport_when_close() {
 
     let unit = game_logic.host_object(unit_id).expect("unit should exist");
     assert_eq!(unit.ai_state(), AIState::Docked);
-    assert_eq!(unit.target, Some(transport_id));
+    assert_eq!(unit.targeting.target, Some(transport_id));
     assert!(!unit.can_move(), "docked units should not be movable");
     assert!(
         !unit.can_attack(),
@@ -71,11 +71,11 @@ fn docking_state_moves_unit_toward_transport_when_far() {
         .expect("unit should be created");
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let unit = game_logic
             .host_object_mut(unit_id)
             .expect("unit should exist");
-        unit.target = Some(transport_id);
+        unit.targeting.target = Some(transport_id);
         unit.set_ai_state(
             AIState::Docking,
             ai_entry_frame,
@@ -122,11 +122,11 @@ fn enter_command_rejects_enemy_occupied_transport() {
         );
     }
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let enemy_occupant = game_logic
             .host_object_mut(enemy_occupant_id)
             .expect("enemy occupant should exist");
-        enemy_occupant.target = Some(enemy_transport_id);
+        enemy_occupant.targeting.target = Some(enemy_transport_id);
         enemy_occupant.set_ai_state(
             AIState::Docked,
             ai_entry_frame,
@@ -150,7 +150,7 @@ fn enter_command_rejects_enemy_occupied_transport() {
         .host_object(friendly_unit_id)
         .expect("friendly unit should exist");
     assert_ne!(
-        friendly.target,
+        friendly.targeting.target,
         Some(enemy_transport_id),
         "enter command should not target occupied enemy transport"
     );
@@ -190,7 +190,7 @@ fn enter_command_allows_empty_enemy_non_faction_structure() {
     let friendly = game_logic
         .host_object(friendly_unit_id)
         .expect("friendly unit should exist");
-    assert_eq!(friendly.target, Some(enemy_garrison_id));
+    assert_eq!(friendly.targeting.target, Some(enemy_garrison_id));
     assert_eq!(friendly.ai_state(), AIState::Entering);
 }
 
@@ -208,11 +208,11 @@ fn entering_state_clears_enemy_structure_target() {
         .expect("enemy barracks should be created");
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let unit = game_logic
             .host_object_mut(unit_id)
             .expect("unit should exist");
-        unit.target = Some(enemy_barracks_id);
+        unit.targeting.target = Some(enemy_barracks_id);
         unit.set_ai_state(
             AIState::Entering,
             ai_entry_frame,
@@ -227,7 +227,7 @@ fn entering_state_clears_enemy_structure_target() {
 
     let unit = game_logic.host_object(unit_id).expect("unit should exist");
     assert!(
-        unit.target.is_none(),
+        unit.targeting.target.is_none(),
         "entering should clear enemy structure targets"
     );
     assert_eq!(
@@ -251,11 +251,11 @@ fn entering_state_allows_empty_enemy_non_faction_structure() {
         .expect("enemy garrison should be created");
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let unit = game_logic
             .host_object_mut(unit_id)
             .expect("unit should exist");
-        unit.target = Some(enemy_garrison_id);
+        unit.targeting.target = Some(enemy_garrison_id);
         unit.set_ai_state(
             AIState::Entering,
             ai_entry_frame,
@@ -275,8 +275,8 @@ fn entering_state_allows_empty_enemy_non_faction_structure() {
 
     let unit = game_logic.host_object(unit_id).expect("unit should exist");
     assert_eq!(unit.ai_state(), AIState::Garrisoned);
-    assert_eq!(unit.target, Some(enemy_garrison_id));
-    assert_eq!(unit.contained_by, Some(enemy_garrison_id));
+    assert_eq!(unit.targeting.target, Some(enemy_garrison_id));
+    assert_eq!(unit.transit.contained_by, Some(enemy_garrison_id));
 }
 
 #[test]
@@ -292,7 +292,7 @@ fn guard_state_engages_nearby_enemy() {
         .expect("enemy should be created");
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let guard = game_logic
             .host_object_mut(guard_id)
             .expect("guard should exist");
@@ -313,7 +313,7 @@ fn guard_state_engages_nearby_enemy() {
         guard.set_guard_position_data(Some(Vec3::new(0.0, 0.0, 0.0)));
         guard.orders.guard_radius = 100.0;
     }
-    let scan_deadline = game_logic.frame;
+    let scan_deadline = game_logic.timing.frame;
     game_logic
         .unit_ai_runtime_mut(guard_id)
         .expect("unit")
@@ -326,7 +326,7 @@ fn guard_state_engages_nearby_enemy() {
         .host_object(guard_id)
         .expect("guard should exist");
     assert_eq!(guard.ai_state(), AIState::Attacking);
-    assert_eq!(guard.target, Some(enemy_id));
+    assert_eq!(guard.targeting.target, Some(enemy_id));
 }
 
 #[test]
@@ -344,7 +344,7 @@ fn process_ai_behavior_idle_defers_to_mood_auto_acquire() {
         let attacker = game_logic
             .host_object_mut(attacker_id)
             .expect("attacker should exist");
-        attacker.weapon = Some(Weapon {
+        attacker.armament.weapon = Some(Weapon {
             range: 150.0,
             ..Weapon::default()
         });
@@ -500,11 +500,11 @@ fn repairing_state_heals_target_in_range() {
         let _ = damaged.take_damage(80.0, 0, health_events);
     }
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let repairer = game_logic
             .host_object_mut(repairer_id)
             .expect("repairer should exist");
-        repairer.target = Some(damaged_id);
+        repairer.targeting.target = Some(damaged_id);
         repairer.set_ai_state(
             AIState::Repairing,
             ai_entry_frame,
@@ -514,14 +514,14 @@ fn repairing_state_heals_target_in_range() {
     let before = game_logic
         .host_object(damaged_id)
         .expect("damaged unit should exist")
-        .health
+        .active_body_ledger.health
         .current;
 
     // Live-clock stamp: the C++-faithful sole-benefactor gate
     // (Object.cpp:1905 `now > expirationFrame`) refuses frame-0 healers, and
     // the refused heal cancels the dozer task; the real clock has advanced
     // past frame 0 before any player-issued repair tick.
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     game_logic
         .update_ai(&[repairer_id, damaged_id], 1.0)
         .expect("receiving AI operation succeeds");
@@ -529,7 +529,7 @@ fn repairing_state_heals_target_in_range() {
     let after = game_logic
         .host_object(damaged_id)
         .expect("damaged unit should exist")
-        .health
+        .active_body_ledger.health
         .current;
     assert!(
         after > before,
@@ -551,12 +551,12 @@ fn seeking_repair_state_heals_self_in_range() {
         .expect("unit should be created");
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (unit, health_events) = game_logic
             .host_object_and_health_events_mut(unit_id)
             .expect("unit should exist");
         let _ = unit.take_damage(90.0, 0, health_events);
-        unit.target = Some(repair_bay_id);
+        unit.targeting.target = Some(repair_bay_id);
         unit.set_ai_state(
             AIState::SeekingRepair,
             ai_entry_frame,
@@ -566,7 +566,7 @@ fn seeking_repair_state_heals_self_in_range() {
     let before = game_logic
         .host_object(unit_id)
         .expect("unit should exist")
-        .health
+        .active_body_ledger.health
         .current;
 
     game_logic
@@ -576,7 +576,7 @@ fn seeking_repair_state_heals_self_in_range() {
     let after = game_logic
         .host_object(unit_id)
         .expect("unit should exist")
-        .health
+        .active_body_ledger.health
         .current;
     assert!(
         after > before,
@@ -604,12 +604,12 @@ fn seeking_repair_state_clears_under_construction_destination() {
         repair_bay.set_status_under_construction(true);
     }
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (unit, health_events) = game_logic
             .host_object_and_health_events_mut(unit_id)
             .expect("unit should exist");
         let _ = unit.take_damage(90.0, 0, health_events);
-        unit.target = Some(repair_bay_id);
+        unit.targeting.target = Some(repair_bay_id);
         unit.set_ai_state(
             AIState::SeekingRepair,
             ai_entry_frame,
@@ -624,7 +624,7 @@ fn seeking_repair_state_clears_under_construction_destination() {
 
     let unit = game_logic.host_object(unit_id).expect("unit should exist");
     assert!(
-        unit.target.is_none(),
+        unit.targeting.target.is_none(),
         "seeking repair should clear under-construction destinations"
     );
     assert_eq!(unit.ai_state(), AIState::Idle);
@@ -650,12 +650,12 @@ fn evacuate_command_unloads_selected_transport_occupants() {
         assert!(transport.add_occupant(unit_id));
     }
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (unit, fixture_partition_unit) = game_logic
             .host_object_and_partition_mut(unit_id)
             .expect("unit should exist");
         unit.set_contained_by_with_partition_owner(Some(transport_id), true, fixture_partition_unit);
-        unit.target = Some(transport_id);
+        unit.targeting.target = Some(transport_id);
         unit.set_ai_state(
             AIState::Docked,
             ai_entry_frame,
@@ -697,6 +697,6 @@ fn evacuate_command_unloads_selected_transport_occupants() {
     // aiFollowPath through ExitStart/End — NumberOfExitPaths defaults to 1 —
     // so the exiting rider walks out in the host Moving state, not Idle.
     assert_eq!(unit.ai_state(), AIState::Moving);
-    assert!(unit.target.is_none());
+    assert!(unit.targeting.target.is_none());
     assert!(unit.can_move());
 }

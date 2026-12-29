@@ -143,12 +143,12 @@ fn line_world(stem: &str, funds: u32) -> (GameLogic, ObjectId, ObjectId) {
             .expect("parse complete receiving line-build fixture"),
         )
         .unwrap();
-    let wall = world.templates.get("Owner61ChinaWall").unwrap();
+    let wall = world.definitions.templates.get("Owner61ChinaWall").unwrap();
     assert!(wall.is_kind_of(KindOf::Structure));
     assert!(wall.is_kind_of(KindOf::Immobile));
     assert!(wall.is_kind_of(KindOf::LineBuild));
-    assert_eq!(wall.geometry_info.major_radius, 4.0);
-    assert_eq!(wall.geometry_info.minor_radius, 6.0);
+    assert_eq!(wall.geometry.geometry_info.major_radius, 4.0);
+    assert_eq!(wall.geometry.geometry_info.minor_radius, 6.0);
     ensure_test_player_for_team(&mut world, Team::USA);
     world.get_player_mut(0).unwrap().resources.supplies = funds;
     let first = world
@@ -182,7 +182,7 @@ fn wall_count(world: &GameLogic) -> usize {
     world
         .host_objects()
         .registered_values()
-        .filter(|object| object.template_name == "Owner61ChinaWall")
+        .filter(|object| object.identity.template_name == "Owner61ChinaWall")
         .count()
 }
 
@@ -196,7 +196,7 @@ fn china_wall_linebuild_uses_first_constructor_full_body_and_no_cash_debit() {
     let mut walls = a
         .host_objects()
         .registered_values()
-        .filter(|object| object.template_name == "Owner61ChinaWall")
+        .filter(|object| object.identity.template_name == "Owner61ChinaWall")
         .collect::<Vec<_>>();
     walls.sort_by(|a, b| a.get_position().x.total_cmp(&b.get_position().x));
     assert_eq!(walls.len(), 2);
@@ -204,12 +204,12 @@ fn china_wall_linebuild_uses_first_constructor_full_body_and_no_cash_debit() {
     assert_eq!(walls[1].get_position(), Vec3::new(18.0, 0.0, 10.0));
     for wall in walls {
         assert!(wall.status.under_construction);
-        assert_eq!(wall.construction.percent, 1.0);
-        assert_eq!(wall.health.current, 1000.0);
-        assert_eq!(wall.health.maximum, 1000.0);
+        assert_eq!(wall.work.construction.percent, 1.0);
+        assert_eq!(wall.active_body_ledger.health.current, 1000.0);
+        assert_eq!(wall.active_body_ledger.health.maximum, 1000.0);
         assert_eq!(wall.body_initial_health(), 1000.0);
-        assert_eq!(wall.producer_id, Some(first));
-        assert_eq!(wall.construction.builder_id, None);
+        assert_eq!(wall.work.producer_id, Some(first));
+        assert_eq!(wall.work.construction.builder_id, None);
         assert_eq!(wall.get_orientation(), std::f32::consts::PI);
     }
     for id in [first, second] {
@@ -246,7 +246,7 @@ fn linebuild_rejects_invalid_first_constructor_without_switching_to_second() {
         let builder = world.objects.get_mut(&first).unwrap();
         match case {
             "missing_capability" => builder.orders.command_set_override = Some("Owner61AbsentSet".into()),
-            "dead" => builder.health.current = 0.0,
+            "dead" => builder.active_body_ledger.health.current = 0.0,
             "foreign" => builder.owner_player_id = Some(1),
             _ => unreachable!(),
         }
@@ -283,14 +283,14 @@ fn admit_existing_line_blocker_with_radius(
     radius: f32,
 ) -> ObjectId {
     let template = world
-        .templates
+        .definitions.templates
         .get(name)
         .expect("pre-admitted blocker definition");
     assert!(template.is_kind_of(KindOf::Structure));
     assert!(template.is_kind_of(KindOf::Immobile));
-    assert_eq!(template.geometry_info.major_radius, radius);
-    assert_eq!(template.geometry_info.minor_radius, radius);
-    assert_eq!(template.geometry_info.height, 20.);
+    assert_eq!(template.geometry.geometry_info.major_radius, radius);
+    assert_eq!(template.geometry.geometry_info.minor_radius, radius);
+    assert_eq!(template.geometry.geometry_info.height, 20.);
     world
         .create_object_for_player(name, 0, location)
         .expect("admit preexisting immobile blocker")
@@ -334,11 +334,11 @@ fn blocked_ordinary_line_preserves_the_prior_real_dozer_task_and_order() {
     let (mut world, first, second) = line_world("Owner61OrdinaryPriorSetup", 10_000);
     const TEMPLATE: &str = "Owner61PriorScaffold";
     let template = world
-        .templates
+        .definitions.templates
         .get(TEMPLATE)
         .expect("pre-admitted scaffold definition");
-    assert_eq!(template.build_cost.supplies, 500);
-    assert_eq!(template.geometry_info.major_radius, 6.);
+    assert_eq!(template.construction.build_cost.supplies, 500);
+    assert_eq!(template.geometry.geometry_info.major_radius, 6.);
     admit_constructor_commands(&mut world, first, "Owner61OrdinaryPriorTask", TEMPLATE);
     world.queue_command(crate::command_system::GameCommand {
         command_type: crate::command_system::CommandType::DozerConstruct {
@@ -357,16 +357,16 @@ fn blocked_ordinary_line_preserves_the_prior_real_dozer_task_and_order() {
     let prior_task = builder
         .dozer_task_build_target()
         .expect("real single command must create a task");
-    let prior_order = builder.target;
+    let prior_order = builder.targeting.target;
     let prior_destination = builder.movement.target_position;
     let prior_state = builder.ai_state().clone();
     // The authored Dozer's own state machine walks to the site; the base AI
     // machine is not the mover, so the destination is the observable.
 
     let prior_object = world.host_object(prior_task).unwrap();
-    assert_eq!(prior_object.template_name, TEMPLATE);
-    assert_eq!(prior_object.health.current, 1.0);
-    assert_eq!(prior_object.construction.percent, 0.0);
+    assert_eq!(prior_object.identity.template_name, TEMPLATE);
+    assert_eq!(prior_object.active_body_ledger.health.current, 1.0);
+    assert_eq!(prior_object.work.construction.percent, 0.0);
     let funds_after_prior = world.get_player(0).unwrap().resources.supplies;
     assert_eq!(funds_after_prior, 9_500);
     let blocker = admit_existing_line_blocker(
@@ -390,14 +390,14 @@ fn blocked_ordinary_line_preserves_the_prior_real_dozer_task_and_order() {
     world.process_commands();
     let builder = world.host_object(first).unwrap();
     assert_eq!(builder.dozer_task_build_target(), Some(prior_task));
-    assert_eq!(builder.target, prior_order);
+    assert_eq!(builder.targeting.target, prior_order);
     assert_eq!(builder.movement.target_position, prior_destination);
     assert_eq!(builder.ai_state(), prior_state);
     assert_eq!(
         world
             .host_objects()
             .registered_values()
-            .filter(|object| object.template_name == TEMPLATE)
+            .filter(|object| object.identity.template_name == TEMPLATE)
             .count(),
         1
     );
@@ -439,13 +439,13 @@ fn parsed_signed_line_limit_is_consumed_by_actual_wall_command() {
         for wall in world
             .host_objects()
             .registered_values()
-            .filter(|object| object.template_name == "Owner61ChinaWall")
+            .filter(|object| object.identity.template_name == "Owner61ChinaWall")
         {
             assert!(wall.status.under_construction);
-            assert_eq!(wall.construction.percent, 1.0);
-            assert_eq!(wall.health.current, 1000.0);
-            assert_eq!(wall.producer_id, Some(first));
-            assert_eq!(wall.construction.builder_id, None);
+            assert_eq!(wall.work.construction.percent, 1.0);
+            assert_eq!(wall.active_body_ledger.health.current, 1000.0);
+            assert_eq!(wall.work.producer_id, Some(first));
+            assert_eq!(wall.work.construction.builder_id, None);
         }
         for id in [first, second] {
             assert!(
@@ -515,7 +515,7 @@ fn linebuild_authored_facing_controls_rotated_footprints_in_the_driving_world() 
         let mut walls = world
             .host_objects()
             .registered_values()
-            .filter(|object| object.template_name == "Owner61ChinaWall")
+            .filter(|object| object.identity.template_name == "Owner61ChinaWall")
             .collect::<Vec<_>>();
         walls.sort_by(|a, b| a.get_position().x.total_cmp(&b.get_position().x));
         let positions = walls
@@ -531,10 +531,10 @@ fn linebuild_authored_facing_controls_rotated_footprints_in_the_driving_world() 
         for wall in &walls {
             assert_eq!(wall.get_orientation(), orientation);
             assert!(wall.status.under_construction);
-            assert_eq!(wall.construction.percent, 1.0);
-            assert_eq!(wall.health.current, 1000.0);
-            assert_eq!(wall.producer_id, Some(*first));
-            assert_eq!(wall.construction.builder_id, None);
+            assert_eq!(wall.work.construction.percent, 1.0);
+            assert_eq!(wall.active_body_ledger.health.current, 1000.0);
+            assert_eq!(wall.work.producer_id, Some(*first));
+            assert_eq!(wall.work.construction.builder_id, None);
         }
         assert_eq!(world.get_player(0).unwrap().resources.supplies, 50);
         assert_eq!(
@@ -604,7 +604,7 @@ fn linebuild_diagonal_positions_preserve_cpp_division_and_product_order() {
     let mut actual = world
         .host_objects()
         .registered_values()
-        .filter(|object| object.template_name == "Owner61ChinaWall")
+        .filter(|object| object.identity.template_name == "Owner61ChinaWall")
         .map(|object| object.get_position())
         .collect::<Vec<_>>();
     actual.sort_by(|a, b| a.x.total_cmp(&b.x));
@@ -621,7 +621,7 @@ fn instant_linebuild_records_money_spent_even_when_object_scoring_is_disabled() 
     for (index, scoring) in [false, true].into_iter().enumerate() {
         let (mut world, first, second) = line_world(&format!("Owner70Spending{index}"), 50);
         world
-            .templates
+            .definitions.templates
             .get_mut("Owner61ChinaWall")
             .unwrap()
             .add_kind_of(KindOf::ScoreCreate);

@@ -48,7 +48,7 @@ impl GameLogic {
                     "object count notification requires the receiving script interpreter".into(),
                 )
             })?;
-        interpreter.set_object_count_changed_frame(self.frame);
+        interpreter.set_object_count_changed_frame(self.timing.frame);
         Ok(())
     }
 
@@ -117,7 +117,7 @@ impl GameLogic {
             return;
         }
         assert!(
-            self.scripting.session_scripts.is_some(),
+            self.scenario.scripting.session_scripts.is_some(),
             "a borrowed interpreter must be supplied explicitly for attached callbacks"
         );
         self.with_script_execution(|engine, world| {
@@ -129,7 +129,7 @@ impl GameLogic {
 impl GameLogic {
     #[cfg(test)]
     pub(in crate::game_logic) fn script_context(&self) -> ScriptContext {
-        ScriptContext::at_frame(self.frame)
+        ScriptContext::at_frame(self.timing.frame)
     }
 
     pub(crate) fn evaluate_owned_script_conditions(

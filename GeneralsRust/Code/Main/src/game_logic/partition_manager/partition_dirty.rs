@@ -169,10 +169,10 @@ impl super::PartitionManager {
         // Reject an observation clone/foreign attachment before mutating cells.
         object.validate_partition_namespace(&self.namespace);
         let id = object.id.0;
-        if self.attach_receiving_identity(id, &object.visual_draw_identity_token) {
+        if self.attach_receiving_identity(id, &object.display.visual_draw_identity_token) {
             // Contained objects report visible without consulting PartitionData.
             // A new partition must start with fresh visibility history.
-            if object.contained_by.is_some() {
+            if object.transit.contained_by.is_some() {
                 self.retire_object_shroud_history(id, false);
             }
             self.attach_object_ghost(object);
@@ -339,7 +339,7 @@ impl super::PartitionManager {
             self.refresh_object_map_status(object);
         }
         let id = object.id.0;
-        let birth = &object.visual_draw_identity_token;
+        let birth = &object.display.visual_draw_identity_token;
         let attached = if moved || (old_angle - object.get_orientation()).abs() > 0.01 {
             self.queue_dirty(id, birth, true)
         } else {

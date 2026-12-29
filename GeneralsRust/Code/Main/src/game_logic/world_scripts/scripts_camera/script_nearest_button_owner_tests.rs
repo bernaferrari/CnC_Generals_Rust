@@ -37,12 +37,12 @@ fn fixture() -> (GameLogic, ObjectId, ObjectId, CommandButton, u32) {
     );
     world.override_world_size(2000.0, 2000.0);
     world
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .set_map_relationship(2, game_engine::common::game_common::Relationship::Enemies);
     world
-        .players
+        .roster.players
         .get_mut(&2)
         .unwrap()
         .set_map_relationship(1, game_engine::common::game_common::Relationship::Enemies);
@@ -78,7 +78,7 @@ fn fixture() -> (GameLogic, ObjectId, ObjectId, CommandButton, u32) {
         team.get_id()
     };
     for id in [unrelated, source] {
-        world.host_object_mut(id).unwrap().team_instance_name = "NearestOwner".into();
+        world.host_object_mut(id).unwrap().identity.team_instance_name = "NearestOwner".into();
     }
     let mut button = CommandButton::new("OwnedNearestButton".into());
     button.command = "SPECIAL_POWER".into();
@@ -100,13 +100,13 @@ fn nearest_authored_button_skips_invalid_nearer_targets_and_drives_only_its_owne
     owner
         .apply_owned_team_nearest_button_definition(&request, &button, Some(team_id), None)
         .unwrap();
-    assert_eq!(owner.host_object(source).unwrap().target, Some(target));
+    assert_eq!(owner.host_object(source).unwrap().targeting.target, Some(target));
     assert_eq!(
         owner.host_object(source).unwrap().ai_state(),
         AIState::SpecialAbility
     );
-    assert!(owner.unit_abilities.hero_abilities.ability_channel(source).is_some());
-    assert!(peer.unit_abilities.hero_abilities.ability_channel(peer_source).is_none());
+    assert!(owner.special_ops.unit_abilities.hero_abilities.ability_channel(source).is_some());
+    assert!(peer.special_ops.unit_abilities.hero_abilities.ability_channel(peer_source).is_none());
     assert_eq!(
         peer.host_object(peer_source).unwrap().ai_state(),
         AIState::Idle

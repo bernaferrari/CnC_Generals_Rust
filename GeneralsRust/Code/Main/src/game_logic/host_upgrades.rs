@@ -194,7 +194,7 @@ fn host_object_command_set_name(object: &Object) -> Option<String> {
     {
         return Some(cs.to_string());
     }
-    let name = &object.get_template().command_set_name;
+    let name = &object.get_template().construction.command_set_name;
     (!name.is_empty()).then(|| name.clone())
 }
 
@@ -227,7 +227,7 @@ fn command_set_allows_upgrade(object: &Object, upgrade_name: &str) -> bool {
         return true;
     }
     preferred.iter().any(|name| {
-        object.template_name.eq_ignore_ascii_case(name)
+        object.identity.template_name.eq_ignore_ascii_case(name)
             || object.get_template().name.eq_ignore_ascii_case(name)
             // C++ Object::canProduceUpgrade starts from findCommandSet(
             // getCommandSetString()) (Object.cpp:6093-6106): the object's

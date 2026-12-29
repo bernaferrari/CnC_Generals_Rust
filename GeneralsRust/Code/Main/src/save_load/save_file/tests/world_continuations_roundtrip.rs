@@ -4,7 +4,7 @@ use super::*;
 fn dynamic_shroud_archive_round_trip_uses_typed_dscr_without_legacy_frame() {
     let mut source = GameLogic::new();
     source
-        .recon.radar_scans
+        .special_ops.recon.radar_scans
         .record_activation(crate::game_logic::host_radar_scan::HostRadarScan {
             id: 1,
             player_id: 1,
@@ -19,7 +19,7 @@ fn dynamic_shroud_archive_round_trip_uses_typed_dscr_without_legacy_frame() {
             stealth_detector_applied: true,
             last_applied_radius: 150.0,
         });
-    source.recon.spy_satellites.record_activation(
+    source.special_ops.recon.spy_satellites.record_activation(
         crate::game_logic::host_spy_satellite::HostSpySatellite {
             id: 2,
             player_id: 1,
@@ -36,7 +36,7 @@ fn dynamic_shroud_archive_round_trip_uses_typed_dscr_without_legacy_frame() {
         },
     );
     source
-        .recon.spy_drones
+        .special_ops.recon.spy_drones
         .record_activation(crate::game_logic::host_spy_drone::HostSpyDrone {
             id: 3,
             player_id: 1,
@@ -74,19 +74,19 @@ fn dynamic_shroud_archive_round_trip_uses_typed_dscr_without_legacy_frame() {
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
-    assert_eq!(receiving.recon.radar_scans.active_count(), 1);
-    let scan = &receiving.recon.radar_scans.active_scans()[0];
+    assert_eq!(receiving.special_ops.recon.radar_scans.active_count(), 1);
+    let scan = &receiving.special_ops.recon.radar_scans.active_scans()[0];
     assert_eq!(scan.activate_frame, 50);
     assert_eq!(scan.expires_frame, 350);
     assert_eq!(scan.last_applied_radius.to_bits(), 150.0f32.to_bits());
-    assert_eq!(receiving.recon.spy_satellites.active_count(), 1);
+    assert_eq!(receiving.special_ops.recon.spy_satellites.active_count(), 1);
     assert_eq!(
-        receiving.recon.spy_satellites.active_scans()[0]
+        receiving.special_ops.recon.spy_satellites.active_scans()[0]
             .last_applied_radius
             .to_bits(),
         250.0f32.to_bits()
     );
-    let drone = receiving.recon.spy_drones.last().unwrap();
+    let drone = receiving.special_ops.recon.spy_drones.last().unwrap();
     assert_eq!(drone.grow_index, 7);
     assert!(drone.growing);
     assert_eq!(drone.spawned_id, Some(ObjectId(8)));
@@ -95,7 +95,7 @@ fn dynamic_shroud_archive_round_trip_uses_typed_dscr_without_legacy_frame() {
 #[test]
 fn battle_plan_archive_round_trip_uses_typed_bppl_without_legacy_frame() {
     let mut source = GameLogic::new();
-    source.templates.insert(
+    source.definitions.templates.insert(
         "AmericaTankCrusader".to_string(),
         ThingTemplate::new("AmericaTankCrusader"),
     );
@@ -110,8 +110,8 @@ fn battle_plan_archive_round_trip_uses_typed_bppl_without_legacy_frame() {
     );
     {
         let tank = source.host_object_mut(tank_id).expect("tank");
-        tank.bonuses.battle_plan_bombardment = true;
-        tank.upgrades.battle_plan_sight_scalar_applied = 1.25;
+        tank.armament.bonuses.battle_plan_bombardment = true;
+        tank.armament.upgrades.battle_plan_sight_scalar_applied = 1.25;
     }
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -131,7 +131,7 @@ fn battle_plan_archive_round_trip_uses_typed_bppl_without_legacy_frame() {
 
     let mut receiving = GameLogic::new();
     receiving.add_player(Player::new(0, Team::USA, "USA", true));
-    receiving.templates = source.templates.clone();
+    receiving.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
@@ -140,9 +140,9 @@ fn battle_plan_archive_round_trip_uses_typed_bppl_without_legacy_frame() {
         Some(crate::game_logic::host_strategy_center::HostBattlePlan::Bombardment)
     );
     let tank = receiving.host_object(tank_id).expect("restored tank");
-    assert!(tank.bonuses.battle_plan_bombardment);
+    assert!(tank.armament.bonuses.battle_plan_bombardment);
     assert_eq!(
-        tank.upgrades.battle_plan_sight_scalar_applied.to_bits(),
+        tank.armament.upgrades.battle_plan_sight_scalar_applied.to_bits(),
         1.25f32.to_bits()
     );
 }
@@ -202,12 +202,12 @@ fn garrison_firepoint_archive_round_trip_uses_typed_gfpt_without_legacy_frame() 
     let mut bunker_template = ThingTemplate::new("ArchiveBunker");
     bunker_template.add_kind_of(KindOf::Structure);
     source
-        .templates
+        .definitions.templates
         .insert("ArchiveBunker".to_string(), bunker_template);
     let mut ranger_template = ThingTemplate::new("ArchiveRanger");
     ranger_template.add_kind_of(KindOf::Infantry);
     source
-        .templates
+        .definitions.templates
         .insert("ArchiveRanger".to_string(), ranger_template);
     source.add_player(Player::new(0, Team::USA, "USA", true));
     let bunker_id = source
@@ -218,12 +218,12 @@ fn garrison_firepoint_archive_round_trip_uses_typed_gfpt_without_legacy_frame() 
         .expect("ranger");
     {
         let bunker = source.host_object_mut(bunker_id).expect("bunker");
-        if bunker.building_data.is_none() {
-            bunker.building_data = Some(Box::new(crate::game_logic::buildings::BuildingData::new(
+        if bunker.work.building_data.is_none() {
+            bunker.work.building_data = Some(Box::new(crate::game_logic::buildings::BuildingData::new(
                 crate::game_logic::buildings::BuildingType::Bunker,
             )));
         }
-        let bd = bunker.building_data.as_mut().expect("building data");
+        let bd = bunker.work.building_data.as_mut().expect("building data");
         bd.garrisoned_units = vec![ranger_id];
         bd.garrison_points_initialized = true;
         bd.garrison_points_condition = 2;
@@ -257,13 +257,13 @@ fn garrison_firepoint_archive_round_trip_uses_typed_gfpt_without_legacy_frame() 
 
     let mut receiving = GameLogic::new();
     receiving.add_player(Player::new(0, Team::USA, "USA", true));
-    receiving.templates = source.templates.clone();
+    receiving.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
     let bunker = receiving.host_object(bunker_id).expect("restored bunker");
     let bd = bunker
-        .building_data
+        .work.building_data
         .as_ref()
         .expect("restored building data");
     assert!(bd.garrison_points_initialized);
@@ -281,7 +281,7 @@ fn garrison_firepoint_archive_round_trip_uses_typed_gfpt_without_legacy_frame() 
 #[test]
 fn projectile_deposit_and_object_status_records_round_trip_in_archive() {
     let mut source = GameLogic::new();
-    source.templates.insert(
+    source.definitions.templates.insert(
         "LifecycleArchiveObject".to_string(),
         ThingTemplate::new("LifecycleArchiveObject"),
     );
@@ -295,24 +295,24 @@ fn projectile_deposit_and_object_status_records_round_trip_in_archive() {
         object.set_brainwashed_until(110, 10);
         object.status.disabled_script_disabled_until_frame =
             game_engine::common::game_common::FOREVER;
-        object.jet_ai.return_to_base_frame = 77;
-        object.jet_ai.targeted_by.push(object_id);
-        object.jet_ai.takeoff_max_lift = -0.0;
-        object.jet_ai.engines_stopped = true;
+        object.aircraft.jet_ai.return_to_base_frame = 77;
+        object.aircraft.jet_ai.targeted_by.push(object_id);
+        object.aircraft.jet_ai.takeoff_max_lift = -0.0;
+        object.aircraft.jet_ai.engines_stopped = true;
         let mut chinook = generals_sim::chinook::ChinookAi::new_combat([1.0, 2.0, 30.0]);
         chinook.flight_status = generals_sim::chinook::ChinookFlightStatus::DoingCombatDrop;
         chinook.state = generals_sim::chinook::ChinookAiState::DoCombatDrop;
         chinook.preferred_height = -0.0;
         chinook.combat_drop_target = Some(object_id.0);
-        object.chinook_ai = Some(Box::new(chinook));
-        object.passengers.is_combat_chinook_transport = true;
+        object.aircraft.chinook_ai = Some(Box::new(chinook));
+        object.transit.passengers.is_combat_chinook_transport = true;
     }
-    source.income.hacker_income.start_hacking(object_id, 10, 3, 7);
-    source.income.oil_derricks.set_next_deposit(object_id, 0);
-    source.income.oil_derricks.try_deposit(object_id, 0, 3570, 0, 0);
-    assert_eq!(source.income.oil_derricks.try_capture_bonus(object_id, 1000), 1000);
-    source.income.black_markets.set_next_deposit(object_id, 48);
-    source.weapon_fire.projectile_streams.add_projectile(
+    source.economy.income.hacker_income.start_hacking(object_id, 10, 3, 7);
+    source.economy.income.oil_derricks.set_next_deposit(object_id, 0);
+    source.economy.income.oil_derricks.try_deposit(object_id, 0, 3570, 0, 0);
+    assert_eq!(source.economy.income.oil_derricks.try_capture_bonus(object_id, 1000), 1000);
+    source.economy.income.black_markets.set_next_deposit(object_id, 48);
+    source.weapons.weapon_fire.projectile_streams.add_projectile(
         object_id,
         0,
         "LifecycleArchiveStream",
@@ -361,7 +361,7 @@ fn projectile_deposit_and_object_status_records_round_trip_in_archive() {
 
     let mut receiving = GameLogic::new();
     receiving.add_player(Player::new(0, Team::USA, "USA", true));
-    receiving.templates = source.templates.clone();
+    receiving.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
@@ -375,30 +375,30 @@ fn projectile_deposit_and_object_status_records_round_trip_in_archive() {
         game_engine::common::game_common::FOREVER
     );
     assert_eq!(
-        receiving.income.oil_derricks.peek_next_deposit(object_id),
+        receiving.economy.income.oil_derricks.peek_next_deposit(object_id),
         Some(3570)
     );
-    assert!(receiving.income.oil_derricks.has_capture_bonus_awarded(object_id));
+    assert!(receiving.economy.income.oil_derricks.has_capture_bonus_awarded(object_id));
     let _ = object;
-    assert_eq!(receiving.income.oil_derricks.try_capture_bonus(object_id, 1000), 0);
+    assert_eq!(receiving.economy.income.oil_derricks.try_capture_bonus(object_id, 1000), 0);
     assert_eq!(
-        receiving.income.black_markets.peek_next_deposit(object_id),
+        receiving.economy.income.black_markets.peek_next_deposit(object_id),
         Some(48)
     );
-    let streams = receiving.weapon_fire.projectile_streams.snapshot();
+    let streams = receiving.weapons.weapon_fire.projectile_streams.snapshot();
     assert_eq!(streams.len(), 1);
     assert_eq!(streams[0].0.shooter, object_id);
     assert_eq!(streams[0].1.stream_name, "LifecycleArchiveStream");
     assert_eq!(streams[0].1.target_id, Some(object_id));
     let object = receiving.host_object(object_id).expect("restored object");
-    assert_eq!(object.jet_ai.return_to_base_frame, 77);
-    assert_eq!(object.jet_ai.targeted_by, vec![object_id]);
+    assert_eq!(object.aircraft.jet_ai.return_to_base_frame, 77);
+    assert_eq!(object.aircraft.jet_ai.targeted_by, vec![object_id]);
     assert_eq!(
-        object.jet_ai.takeoff_max_lift.to_bits(),
+        object.aircraft.jet_ai.takeoff_max_lift.to_bits(),
         (-0.0f32).to_bits()
     );
-    assert!(object.jet_ai.engines_stopped);
-    let chinook = object.chinook_ai.as_ref().expect("restored ChinookAI");
+    assert!(object.aircraft.jet_ai.engines_stopped);
+    let chinook = object.aircraft.chinook_ai.as_ref().expect("restored ChinookAI");
     assert_eq!(
         chinook.flight_status,
         generals_sim::chinook::ChinookFlightStatus::DoingCombatDrop
@@ -409,14 +409,14 @@ fn projectile_deposit_and_object_status_records_round_trip_in_archive() {
     );
     assert_eq!(chinook.preferred_height.to_bits(), (-0.0f32).to_bits());
     assert_eq!(chinook.combat_drop_target, Some(object_id.0));
-    assert!(object.passengers.is_combat_chinook_transport);
-    assert!(receiving.income.hacker_income.is_hacking(object_id));
+    assert!(object.transit.passengers.is_combat_chinook_transport);
+    assert!(receiving.economy.income.hacker_income.is_hacking(object_id));
     assert_eq!(
-        receiving.income.hacker_income.peek_next_deposit(object_id),
+        receiving.economy.income.hacker_income.peek_next_deposit(object_id),
         Some(21)
     );
     assert_eq!(
-        receiving.income.hacker_income.pack_phase(object_id),
+        receiving.economy.income.hacker_income.pack_phase(object_id),
         Some(crate::game_logic::host_hacker_income::HackerInternetPhase::Unpacking)
     );
 }

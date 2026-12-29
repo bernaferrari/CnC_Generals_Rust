@@ -33,15 +33,15 @@ fn impact_frame_drives_damage_fx_throttle() {
     victim
         .thing
         .template
-        .armor_sets
+        .body.armor_sets
         .push(crate::game_logic::HostArmorSet {
             conditions: 0,
             armor: None,
             damage_fx: Some("ExplicitImpactFrame".into()),
         });
     let impact = 123;
-    victim.last_damage_fx_done = Some(DamageType::Unresistable);
-    victim.next_damage_fx_time = impact - 1;
+    victim.active_body_ledger.last_damage_fx_done = Some(DamageType::Unresistable);
+    victim.active_body_ledger.next_damage_fx_time = impact - 1;
     let _ = take_dispatched_armor_damage_fx();
     assert!(!victim.take_damage_from_typed_death_at_frame(
         1.0,
@@ -56,8 +56,8 @@ fn impact_frame_drives_damage_fx_throttle() {
             .iter()
             .any(|name| name == "FX_ExplicitImpactFrame")
     );
-    assert_eq!(victim.next_damage_fx_time, impact);
-    assert_eq!(victim.last_damage_timestamp, Some(impact));
+    assert_eq!(victim.active_body_ledger.next_damage_fx_time, impact);
+    assert_eq!(victim.active_body_ledger.last_damage_timestamp, Some(impact));
 }
 
 // These are GREEN explicit-input controls, not executable OLD witnesses: the
@@ -80,8 +80,8 @@ fn frozen_context_world(hive: bool) -> (crate::game_logic::GameLogic, ObjectId, 
     } else {
         KindOf::Vehicle
     });
-    world.templates.insert(source.name.clone(), source);
-    world.templates.insert(victim.name.clone(), victim);
+    world.definitions.templates.insert(source.name.clone(), source);
+    world.definitions.templates.insert(victim.name.clone(), victim);
     let source = world
         .create_object("FrozenContextSource", Team::USA, glam::Vec3::ZERO)
         .unwrap();
@@ -120,9 +120,9 @@ fn prepared_hive_context_keeps_pose_across_same_id_world_capture_and_generic_hit
                 Some(&mut a.events.ownership_events),
             )
     );
-    let hull_a = a.objects[&victim_a].health.current;
+    let hull_a = a.objects[&victim_a].active_body_ledger.health.current;
     assert!(hull_a < 200.0, "A's hull takes the hit");
-    assert_eq!(b.objects[&victim_b].health.current, 200.0);
+    assert_eq!(b.objects[&victim_b].active_body_ledger.health.current, 200.0);
     assert!(
         !b.objects
             .get_mut(&victim_b)
@@ -139,9 +139,9 @@ fn prepared_hive_context_keeps_pose_across_same_id_world_capture_and_generic_hit
                 Some(&mut b.events.ownership_events),
             )
     );
-    assert!(b.objects[&victim_b].health.current < 200.0);
+    assert!(b.objects[&victim_b].active_body_ledger.health.current < 200.0);
     assert_eq!(
-        a.objects[&victim_a].health.current, hull_a,
+        a.objects[&victim_a].active_body_ledger.health.current, hull_a,
         "B's hit stays in B"
     );
 }
@@ -161,11 +161,11 @@ fn prepared_context_freezes_source_veterancy_and_does_not_leak_status_or_fx_sour
     let (mut a, source_a, victim_a) = frozen_context_world(false);
     let (mut b, source_b, victim_b) = frozen_context_world(false);
     assert_eq!((source_a, victim_a), (source_b, victim_b));
-    a.objects.get_mut(&source_a).unwrap().experience.level = VeterancyLevel::Elite;
+    a.objects.get_mut(&source_a).unwrap().veterancy.experience.level = VeterancyLevel::Elite;
     let context_a = DamageHitContext::new(a.objects.get(&source_a), Some(RULE), DamageType::Status);
-    b.objects.get_mut(&source_b).unwrap().experience.level = VeterancyLevel::Heroic;
+    b.objects.get_mut(&source_b).unwrap().veterancy.experience.level = VeterancyLevel::Heroic;
     let context_b = DamageHitContext::new(b.objects.get(&source_b), None, DamageType::Unresistable);
-    a.objects.get_mut(&source_a).unwrap().experience.level = VeterancyLevel::Rookie;
+    a.objects.get_mut(&source_a).unwrap().veterancy.experience.level = VeterancyLevel::Rookie;
     ini_damage_fx::init_global_damage_fx_store();
     let mut fx = ini_damage_fx::DamageFX::new();
     for (level, name) in [
@@ -189,7 +189,7 @@ fn prepared_context_freezes_source_veterancy_and_does_not_leak_status_or_fx_sour
     ] {
         victim
             .template_mut()
-            .armor_sets
+            .body.armor_sets
             .push(crate::game_logic::HostArmorSet {
                 conditions: 0,
                 armor: None,
@@ -215,7 +215,7 @@ fn prepared_context_freezes_source_veterancy_and_does_not_leak_status_or_fx_sour
             )
     );
     assert!(a.objects[&victim_a].is_faerie_fire());
-    assert_eq!(a.objects[&victim_a].health.current, 200.0);
+    assert_eq!(a.objects[&victim_a].active_body_ledger.health.current, 200.0);
     let events = take_dispatched_armor_damage_fx();
     assert!(
         events.iter().any(|name| name == "FX_FrozenContextElite"),
@@ -248,7 +248,7 @@ fn prepared_context_freezes_source_veterancy_and_does_not_leak_status_or_fx_sour
         events.iter().any(|name| name == "FX_FrozenContextHeroic"),
         "B retains its own source: {events:?}"
     );
-    assert_eq!(b.objects[&victim_b].health.current, 199.0);
+    assert_eq!(b.objects[&victim_b].active_body_ledger.health.current, 199.0);
     assert!(!b.objects[&victim_b].is_faerie_fire());
     assert!(
         !b.objects
@@ -267,7 +267,7 @@ fn prepared_context_freezes_source_veterancy_and_does_not_leak_status_or_fx_sour
         !b.objects[&victim_b].is_faerie_fire(),
         "generic hit has no prepared status"
     );
-    assert_eq!(b.objects[&victim_b].health.current, 199.0);
+    assert_eq!(b.objects[&victim_b].active_body_ledger.health.current, 199.0);
     let events = take_dispatched_armor_damage_fx();
     assert!(
         events.iter().any(|name| name == "FX_FrozenContextRegular"),
@@ -300,7 +300,7 @@ fn history_world(incoming_kind: KindOf) -> (crate::game_logic::GameLogic, [Objec
     ] {
         let mut template = ThingTemplate::new(name);
         template.set_health(1000.0).add_kind_of(kind);
-        world.templates.insert(name.into(), template);
+        world.definitions.templates.insert(name.into(), template);
         ids.push(
             world
                 .create_object_for_player(name, player, glam::Vec3::ZERO)
@@ -317,7 +317,7 @@ fn history_hit(
     frame: u32,
     kind: DamageType,
 ) {
-    world.frame = frame;
+    world.timing.frame = frame;
     let context = DamageHitContext::new(source.and_then(|id| world.objects.get(&id)), None, kind);
     world
         .apply_owned_damage(
@@ -342,21 +342,21 @@ fn last_damage_selects_current_receiving_source_kinds_and_disappearance() {
     // Same IDs, different actual classifications in different owners.
     history_hit(&mut a, victim, Some(incoming), 100, DamageType::Falling);
     history_hit(&mut b, victim, Some(incoming), 100, DamageType::Falling);
-    assert_eq!(a.objects[&victim].damage.last_damage_source, Some(first));
+    assert_eq!(a.objects[&victim].condition.damage.last_damage_source, Some(first));
     assert_eq!(
-        a.objects[&victim].last_damage_info_type,
+        a.objects[&victim].active_body_ledger.last_damage_info_type,
         Some(DamageType::Unresistable)
     );
     assert!(a.get_player(1).unwrap().get_attacked_by(2));
     assert!(!a.get_player(1).unwrap().get_attacked_by(3));
-    assert_eq!(b.objects[&victim].damage.last_damage_source, Some(incoming));
+    assert_eq!(b.objects[&victim].condition.damage.last_damage_source, Some(incoming));
     assert_eq!(
-        b.objects[&victim].last_damage_info_type,
+        b.objects[&victim].active_body_ledger.last_damage_info_type,
         Some(DamageType::Falling)
     );
     assert!(b.get_player(1).unwrap().get_attacked_by(3));
     history_hit(&mut a, victim, Some(faction), 101, DamageType::Falling);
-    assert_eq!(a.objects[&victim].damage.last_damage_source, Some(faction));
+    assert_eq!(a.objects[&victim].condition.damage.last_damage_source, Some(faction));
     // A non-null missing ID is not an existing attacker.
     history_hit(
         &mut a,
@@ -365,9 +365,9 @@ fn last_damage_selects_current_receiving_source_kinds_and_disappearance() {
         101,
         DamageType::Unresistable,
     );
-    assert_eq!(a.objects[&victim].damage.last_damage_source, Some(faction));
+    assert_eq!(a.objects[&victim].condition.damage.last_damage_source, Some(faction));
     assert_eq!(
-        a.objects[&victim].last_damage_info_type,
+        a.objects[&victim].active_body_ledger.last_damage_info_type,
         Some(DamageType::Falling)
     );
     a.objects.remove(&faction);
@@ -378,19 +378,19 @@ fn last_damage_selects_current_receiving_source_kinds_and_disappearance() {
         102,
         DamageType::Unresistable,
     );
-    assert_eq!(a.objects[&victim].damage.last_damage_source, Some(incoming));
-    assert_eq!(a.objects[&victim].last_damage_timestamp, Some(102));
+    assert_eq!(a.objects[&victim].condition.damage.last_damage_source, Some(incoming));
+    assert_eq!(a.objects[&victim].active_body_ledger.last_damage_timestamp, Some(102));
     history_hit(&mut a, victim, None, 103, DamageType::Falling);
-    assert_eq!(a.objects[&victim].damage.last_damage_source, Some(incoming));
+    assert_eq!(a.objects[&victim].condition.damage.last_damage_source, Some(incoming));
     assert_eq!(
-        a.objects[&victim].last_damage_info_type,
+        a.objects[&victim].active_body_ledger.last_damage_info_type,
         Some(DamageType::Unresistable)
     );
-    assert_eq!(a.objects[&victim].last_damage_timestamp, Some(102));
+    assert_eq!(a.objects[&victim].active_body_ledger.last_damage_timestamp, Some(102));
     history_hit(&mut a, victim, None, 104, DamageType::Falling);
-    assert_eq!(a.objects[&victim].damage.last_damage_source, None);
-    assert_eq!(a.objects[&victim].last_damage_timestamp, Some(104));
-    assert_eq!(b.objects[&victim].damage.last_damage_source, Some(incoming));
+    assert_eq!(a.objects[&victim].condition.damage.last_damage_source, None);
+    assert_eq!(a.objects[&victim].active_body_ledger.last_damage_timestamp, Some(104));
+    assert_eq!(b.objects[&victim].condition.damage.last_damage_source, Some(incoming));
 }
 
 #[test]
@@ -404,15 +404,15 @@ fn last_damage_same_next_frame_relation_wraps_original_u32_clock() {
         DamageType::Unresistable,
     );
     history_hit(&mut world, victim, Some(incoming), 0, DamageType::Falling);
-    assert_eq!(world.objects[&victim].damage.last_damage_source, Some(first));
-    assert_eq!(world.objects[&victim].last_damage_timestamp, Some(u32::MAX));
+    assert_eq!(world.objects[&victim].condition.damage.last_damage_source, Some(first));
+    assert_eq!(world.objects[&victim].active_body_ledger.last_damage_timestamp, Some(u32::MAX));
     assert_eq!(
-        world.objects[&victim].last_damage_info_type,
+        world.objects[&victim].active_body_ledger.last_damage_info_type,
         Some(DamageType::Unresistable)
     );
     history_hit(&mut world, victim, Some(incoming), 1, DamageType::Falling);
-    assert_eq!(world.objects[&victim].damage.last_damage_source, Some(incoming));
-    assert_eq!(world.objects[&victim].last_damage_timestamp, Some(1));
+    assert_eq!(world.objects[&victim].condition.damage.last_damage_source, Some(incoming));
+    assert_eq!(world.objects[&victim].active_body_ledger.last_damage_timestamp, Some(1));
 }
 
 #[test]
@@ -425,17 +425,17 @@ fn initial_frame_zero_uses_cpp_uintmax_history_sentinel() {
         0,
         DamageType::Unresistable,
     );
-    assert_eq!(world.objects[&victim].last_damage_timestamp, None);
-    assert_eq!(world.objects[&victim].damage.last_damage_source, None);
-    assert_eq!(world.objects[&victim].last_damage_info_type, None);
+    assert_eq!(world.objects[&victim].active_body_ledger.last_damage_timestamp, None);
+    assert_eq!(world.objects[&victim].condition.damage.last_damage_source, None);
+    assert_eq!(world.objects[&victim].active_body_ledger.last_damage_info_type, None);
     history_hit(&mut world, victim, None, 0, DamageType::Falling);
-    assert_eq!(world.objects[&victim].last_damage_timestamp, None);
-    assert_eq!(world.objects[&victim].last_damage_info_type, None);
+    assert_eq!(world.objects[&victim].active_body_ledger.last_damage_timestamp, None);
+    assert_eq!(world.objects[&victim].active_body_ledger.last_damage_info_type, None);
     history_hit(&mut world, victim, Some(incoming), 0, DamageType::Falling);
-    assert_eq!(world.objects[&victim].last_damage_timestamp, Some(0));
-    assert_eq!(world.objects[&victim].damage.last_damage_source, Some(incoming));
+    assert_eq!(world.objects[&victim].active_body_ledger.last_damage_timestamp, Some(0));
+    assert_eq!(world.objects[&victim].condition.damage.last_damage_source, Some(incoming));
     assert_eq!(
-        world.objects[&victim].last_damage_info_type,
+        world.objects[&victim].active_body_ledger.last_damage_info_type,
         Some(DamageType::Falling)
     );
     assert!(world.get_player(1).unwrap().get_attacked_by(3));
@@ -460,8 +460,8 @@ fn typed_history_world() -> (crate::game_logic::GameLogic, [ObjectId; 4]) {
     ] {
         let mut template = ThingTemplate::new(name);
         template.set_health(100.0).add_kind_of(kind);
-        template.subdual_damage_cap = cap;
-        world.templates.insert(name.into(), template);
+        template.body.subdual_damage_cap = cap;
+        world.definitions.templates.insert(name.into(), template);
         ids.push(
             world
                 .create_object_for_player(name, player, glam::Vec3::ZERO)
@@ -477,7 +477,7 @@ fn typed_special_effects_notify_selected_player_without_hp_damage_or_peer_writes
     let (b, peer_ids) = typed_history_world();
     assert_eq!([vehicle, infantry, immune, source], peer_ids);
     for victim in [vehicle, infantry] {
-        a.frame = 20;
+        a.timing.frame = 20;
         let context = DamageHitContext::new(
             a.objects.get(&source),
             None,
@@ -493,14 +493,14 @@ fn typed_special_effects_notify_selected_player_without_hp_damage_or_peer_writes
             &context,
         )
         .unwrap();
-        assert_eq!(a.objects[&victim].health.current, 100.0);
-        assert_eq!(a.objects[&victim].subdual_damage, 10.0);
-        assert_eq!(a.objects[&victim].damage.last_damage_source, Some(source));
+        assert_eq!(a.objects[&victim].active_body_ledger.health.current, 100.0);
+        assert_eq!(a.objects[&victim].active_body_ledger.subdual_damage, 10.0);
+        assert_eq!(a.objects[&victim].condition.damage.last_damage_source, Some(source));
         assert!(a.get_player(1).unwrap().get_attacked_by(2));
         assert_eq!(a.get_player(1).unwrap().get_attacked_frame(), 20);
     }
     a.get_player_mut(1).unwrap().attacked_by[2] = false;
-    a.frame = 21;
+    a.timing.frame = 21;
     let context = DamageHitContext::for_kill();
     a.apply_owned_damage(
         immune,
@@ -512,8 +512,8 @@ fn typed_special_effects_notify_selected_player_without_hp_damage_or_peer_writes
         &context,
     )
     .unwrap();
-    assert_eq!(a.objects[&immune].subdual_damage, 0.0);
-    assert_eq!(a.objects[&immune].damage.last_damage_source, None);
+    assert_eq!(a.objects[&immune].active_body_ledger.subdual_damage, 0.0);
+    assert_eq!(a.objects[&immune].condition.damage.last_damage_source, None);
     assert!(!a.get_player(1).unwrap().get_attacked_by(2));
     // STATUS changes the authored status, then notifies at the same frame;
     // it is duration input and never HP damage.
@@ -529,9 +529,9 @@ fn typed_special_effects_notify_selected_player_without_hp_damage_or_peer_writes
     )
     .unwrap();
     assert!(a.objects[&vehicle].status.faerie_fire);
-    assert_eq!(a.objects[&vehicle].health.current, 100.0);
+    assert_eq!(a.objects[&vehicle].active_body_ledger.health.current, 100.0);
     assert_eq!(
-        a.objects[&vehicle].last_damage_info_type,
+        a.objects[&vehicle].active_body_ledger.last_damage_info_type,
         Some(DamageType::Status)
     );
     assert!(a.get_player(1).unwrap().get_attacked_by(2));
@@ -548,7 +548,7 @@ fn typed_special_effects_notify_selected_player_without_hp_damage_or_peer_writes
     )
     .unwrap();
     assert!(!a.get_player(1).unwrap().get_attacked_by(2));
-    a.frame = 22;
+    a.timing.frame = 22;
     a.apply_owned_damage(
         vehicle,
         0.0,
@@ -561,15 +561,15 @@ fn typed_special_effects_notify_selected_player_without_hp_damage_or_peer_writes
     .unwrap();
     assert!(a.get_player(1).unwrap().get_attacked_by(2));
     assert_eq!(a.get_player(1).unwrap().get_attacked_frame(), 22);
-    assert_eq!(a.objects[&vehicle].health.current, 100.0);
+    assert_eq!(a.objects[&vehicle].active_body_ledger.health.current, 100.0);
     assert!(!b.get_player(1).unwrap().get_attacked_by(2));
-    assert_eq!(b.objects[&infantry].subdual_damage, 0.0);
+    assert_eq!(b.objects[&infantry].active_body_ledger.subdual_damage, 0.0);
 }
 
 #[test]
 fn kill_pilot_notifies_actual_post_effect_neutral_owner_before_fx() {
     let (mut world, [vehicle, _, _, source]) = typed_history_world();
-    world.frame = 31;
+    world.timing.frame = 31;
     let context = DamageHitContext::new(world.objects.get(&source), None, DamageType::KillPilot);
     world
         .apply_owned_damage(
@@ -585,7 +585,7 @@ fn kill_pilot_notifies_actual_post_effect_neutral_owner_before_fx() {
     assert!(world.objects[&vehicle].status.disabled_unmanned);
     assert_eq!(world.objects[&vehicle].team, Team::Neutral);
     assert_eq!(world.objects[&vehicle].owner_player_id, Some(0));
-    assert_eq!(world.objects[&vehicle].health.current, 100.0);
+    assert_eq!(world.objects[&vehicle].active_body_ledger.health.current, 100.0);
     assert!(world.get_player(0).unwrap().get_attacked_by(2));
     assert_eq!(world.get_player(0).unwrap().get_attacked_frame(), 31);
     assert!(!world.get_player(1).unwrap().get_attacked_by(2));
@@ -597,17 +597,17 @@ fn kill_pilot_notifies_actual_post_effect_neutral_owner_before_fx() {
 fn damage_convenience_calls_use_each_driving_world_frame_after_peer_reset() {
     fn world(frame: u32) -> (crate::game_logic::GameLogic, ObjectId) {
         let mut world = crate::game_logic::GameLogic::new();
-        world.frame = frame;
+        world.timing.frame = frame;
         let mut template = ThingTemplate::new("OwnedDamageFrameVictim");
         template.set_health(100.0).add_kind_of(KindOf::Vehicle);
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let id = world
             .create_object("OwnedDamageFrameVictim", Team::USA, glam::Vec3::ZERO)
             .unwrap();
         (world, id)
     }
     fn impact(world: &mut crate::game_logic::GameLogic, id: ObjectId) {
-        let frame = world.frame;
+        let frame = world.timing.frame;
         let (object, events) = world.host_object_and_health_events_mut(id).unwrap();
         assert!(!object.take_damage_from_typed(
             10.0,
@@ -625,17 +625,17 @@ fn damage_convenience_calls_use_each_driving_world_frame_after_peer_reset() {
     impact(&mut baseline, id);
     impact(&mut peer, peer_id);
     assert_eq!(
-        peer.get_object(peer_id).unwrap().last_damage_timestamp,
+        peer.get_object(peer_id).unwrap().active_body_ledger.last_damage_timestamp,
         Some(901)
     );
     impact(&mut owner, owner_id);
     assert_eq!(
-        owner.get_object(owner_id).unwrap().last_damage_timestamp,
+        owner.get_object(owner_id).unwrap().active_body_ledger.last_damage_timestamp,
         Some(37)
     );
     assert_eq!(
-        owner.get_object(owner_id).unwrap().health.current,
-        baseline.get_object(id).unwrap().health.current
+        owner.get_object(owner_id).unwrap().active_body_ledger.health.current,
+        baseline.get_object(id).unwrap().active_body_ledger.health.current
     );
     peer.reset();
     drop(peer);
@@ -645,62 +645,62 @@ fn damage_convenience_calls_use_each_driving_world_frame_after_peer_reset() {
         replacement
             .get_object(replacement_id)
             .unwrap()
-            .last_damage_timestamp,
+            .active_body_ledger.last_damage_timestamp,
         None
     );
     assert_eq!(
         replacement
             .get_object(replacement_id)
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current,
         90.0
     );
-    replacement.frame = 1;
+    replacement.timing.frame = 1;
     impact(&mut replacement, replacement_id);
     assert_eq!(
         replacement
             .get_object(replacement_id)
             .unwrap()
-            .last_damage_timestamp,
+            .active_body_ledger.last_damage_timestamp,
         Some(1)
     );
     assert_eq!(
         replacement
             .get_object(replacement_id)
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current,
         80.0
     );
-    owner.frame = 38;
-    baseline.frame = 38;
+    owner.timing.frame = 38;
+    baseline.timing.frame = 38;
     impact(&mut owner, owner_id);
     impact(&mut baseline, id);
     assert_eq!(
-        owner.get_object(owner_id).unwrap().last_damage_timestamp,
+        owner.get_object(owner_id).unwrap().active_body_ledger.last_damage_timestamp,
         Some(37)
     );
     assert_eq!(
-        owner.get_object(owner_id).unwrap().health.current,
-        baseline.get_object(id).unwrap().health.current
+        owner.get_object(owner_id).unwrap().active_body_ledger.health.current,
+        baseline.get_object(id).unwrap().active_body_ledger.health.current
     );
     // C++ retains a sourceless hit's timestamp on the same or next frame.
-    owner.frame = 39;
-    baseline.frame = 39;
+    owner.timing.frame = 39;
+    baseline.timing.frame = 39;
     impact(&mut owner, owner_id);
     impact(&mut baseline, id);
     assert_eq!(
-        owner.get_object(owner_id).unwrap().last_damage_timestamp,
+        owner.get_object(owner_id).unwrap().active_body_ledger.last_damage_timestamp,
         Some(39)
     );
     assert_eq!(
-        baseline.get_object(id).unwrap().last_damage_timestamp,
+        baseline.get_object(id).unwrap().active_body_ledger.last_damage_timestamp,
         Some(39)
     );
-    assert_eq!(owner.get_object(owner_id).unwrap().health.current, 70.0);
+    assert_eq!(owner.get_object(owner_id).unwrap().active_body_ledger.health.current, 70.0);
     assert_eq!(
-        owner.get_object(owner_id).unwrap().health.current,
-        baseline.get_object(id).unwrap().health.current
+        owner.get_object(owner_id).unwrap().active_body_ledger.health.current,
+        baseline.get_object(id).unwrap().active_body_ledger.health.current
     );
 }

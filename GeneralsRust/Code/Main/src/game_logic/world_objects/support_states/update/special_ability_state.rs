@@ -35,7 +35,7 @@ impl VehicleTransfer {
             world
                 .objects
                 .get(&id)
-                .map(|o| std::sync::Arc::downgrade(&o.visual_draw_identity_token))
+                .map(|o| std::sync::Arc::downgrade(&o.display.visual_draw_identity_token))
         };
         Some(Self {
             actor,
@@ -64,7 +64,7 @@ impl GameLogic {
         dt: f32,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let Some(ability) = self.tactical_powers.pending_special_abilities.get(&object_id).copied() else {
+        let Some(ability) = self.special_ops.tactical_powers.pending_special_abilities.get(&object_id).copied() else {
             self.finish_inactive_ability(object_id);
             return Ok(());
         };
@@ -98,7 +98,7 @@ impl GameLogic {
                     return Ok(());
                 }
                 Approach::ClearTarget => {
-                    self.tactical_powers.pending_special_abilities.remove(&object_id);
+                    self.special_ops.tactical_powers.pending_special_abilities.remove(&object_id);
                     if let Some(obj) = self.objects.get_mut(&object_id) {
                         obj.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                             &mut self.queued_audio_events,
@@ -134,8 +134,8 @@ impl GameLogic {
             team,
             effects,
         )? {
-            self.unit_abilities.hero_abilities.take_ability_channel(object_id);
-            self.tactical_powers.pending_special_abilities.remove(&object_id);
+            self.special_ops.unit_abilities.hero_abilities.take_ability_channel(object_id);
+            self.special_ops.tactical_powers.pending_special_abilities.remove(&object_id);
             return Ok(());
         }
 
@@ -205,7 +205,7 @@ impl GameLogic {
                 let pack_ms = crate::game_logic::thing::vary_pack_unpack_duration_ms(
                     timings.pack_ms,
                     variation,
-                    &self.logic_random,
+                    &self.timing.logic_random,
                 );
                 self.begin_packing_with_effects(
                     object_id,
@@ -216,7 +216,7 @@ impl GameLogic {
                 )?;
             }
         } else {
-            self.tactical_powers.pending_special_abilities.remove(&object_id);
+            self.special_ops.tactical_powers.pending_special_abilities.remove(&object_id);
         }
         Ok(())
     }
@@ -224,17 +224,17 @@ impl GameLogic {
     // A live channel (including Missile Defender laser prep) owns its
     // onExit. Forcing Idle here would cancel the channel on the next tick.
     fn finish_inactive_ability(&mut self, object_id: ObjectId) {
-        if self.unit_abilities.hero_abilities.ability_channel(object_id).is_some() {
+        if self.special_ops.unit_abilities.hero_abilities.ability_channel(object_id).is_some() {
             return;
         }
         if let Some(obj) = self.objects.get_mut(&object_id) {
             let mut audio = crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events);
             obj.stop_moving(&mut audio);
-            obj.blocking.ignored_obstacle_id = None;
-            obj.interactions.hacker_disable_channel = None;
+            obj.motion.blocking.ignored_obstacle_id = None;
+            obj.abilities.interactions.hacker_disable_channel = None;
             obj.set_status_using_ability(false);
             obj.clear_target(&mut audio);
-            obj.set_ai_state(AIState::Idle, self.frame, &mut audio);
+            obj.set_ai_state(AIState::Idle, self.timing.frame, &mut audio);
         }
     }
 
@@ -259,7 +259,7 @@ impl GameLogic {
             return Approach::Reject;
         };
         let target_position = target.get_position();
-        let channel_running = self.unit_abilities.hero_abilities.ability_channel(object_id).is_some();
+        let channel_running = self.special_ops.unit_abilities.hero_abilities.ability_channel(object_id).is_some();
         let channel_kind = Self::special_ability_kind(ability);
         // Once a channel starts, preparation owns cancellation and pack timing.
         if !channel_running
@@ -299,18 +299,18 @@ impl GameLogic {
                     position,
                     selection_radius,
                     target_position,
-                    target.selection_radius,
+                    target.display.selection_radius,
                 )
             }
             PlantBoobyTrap { .. } => {
                 position.distance(target_position)
                     > crate::game_logic::host_booby_trap::BOOBY_START_ABILITY_RANGE
                         + selection_radius
-                        + target.selection_radius
+                        + target.display.selection_radius
             }
             _ => {
                 position.distance(target_position)
-                    > selection_radius + target.selection_radius + SPECIAL_ABILITY_RANGE_PADDING
+                    > selection_radius + target.display.selection_radius + SPECIAL_ABILITY_RANGE_PADDING
             }
         };
 
@@ -347,7 +347,7 @@ impl GameLogic {
                 Some(special_target_id),
             );
             if let Some(obj) = self.objects.get_mut(&object_id) {
-                obj.blocking.ignored_obstacle_id = Some(special_target_id);
+                obj.motion.blocking.ignored_obstacle_id = Some(special_target_id);
             }
         } else {
             self.path_approach_with_state(object_id, target_position, AIState::SpecialAbility);
@@ -406,7 +406,7 @@ impl GameLogic {
             StealCashHack { .. } => {
                 target.is_kind_of(KindOf::Structure)
                     && hero::is_cash_hack_target(
-                        &target.template_name,
+                        &target.identity.template_name,
                         target.is_kind_of(KindOf::SupplyCenter),
                         target.is_kind_of(KindOf::FSSupplyCenter),
                         target.is_kind_of(KindOf::FSBlackMarket),
@@ -462,7 +462,7 @@ impl GameLogic {
         if let Some(obj) = self.objects.get_mut(&object_id) {
             let mut audio = crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events);
             obj.stop_moving(&mut audio);
-            obj.blocking.ignored_obstacle_id = None;
+            obj.motion.blocking.ignored_obstacle_id = None;
             obj.clear_target(&mut audio);
         }
     }
@@ -502,7 +502,7 @@ impl GameLogic {
         if let Some(target) = self.objects.get_mut(&special_target_id) {
             target.apply_hijacked_from_before_veterancy(
                 donor_snap.as_ref(),
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 &mut self.partition_manager,
             );
@@ -515,7 +515,7 @@ impl GameLogic {
         let Some((actor_level, target_level)) = self.objects.get(&object_id).and_then(|actor| {
             self.objects
                 .get(&special_target_id)
-                .map(|target| (actor.experience.level, target.experience.level))
+                .map(|target| (actor.veterancy.experience.level, target.veterancy.experience.level))
         }) else {
             return Ok(false);
         };
@@ -533,7 +533,7 @@ impl GameLogic {
                 return Ok(false);
             }
         }
-        self.bombs.car_bomb.record_hijack();
+        self.weapons.bombs.car_bomb.record_hijack();
         self.queue_audio_event(
             AudioEventRequest::new(crate::game_logic::host_car_bomb::HIJACK_AUDIO)
                 .with_object(special_target_id)
@@ -551,7 +551,7 @@ impl GameLogic {
         let hijacker_is_infantry = self
             .objects
             .get(&object_id)
-            .map(|h| h.is_kind_of(KindOf::Infantry) || h.object_type == ObjectType::Infantry)
+            .map(|h| h.is_kind_of(KindOf::Infantry) || h.identity.object_type == ObjectType::Infantry)
             .unwrap_or(false);
         if hijacker_is_infantry && self.vehicle_supports_hijacker_ride(special_target_id) {
             self.begin_owned_hijacker_ride(object_id, special_target_id);
@@ -587,7 +587,7 @@ impl GameLogic {
             if let Some(obj) = self.objects.get(&victim) {
                 let _ = self.apply_settled_damage_owned_with_effects(
                     obj.id,
-                    obj.health.maximum.max(1.),
+                    obj.active_body_ledger.health.maximum.max(1.),
                     Some(source),
                     damage,
                     crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(damage),
@@ -626,7 +626,7 @@ impl GameLogic {
             .get(&object_id)
             .is_some_and(|unit| unit.plays(crate::game_logic::Role::Terrorist));
         if !is_terrorist {
-            self.tactical_powers.pending_special_abilities.remove(&object_id);
+            self.special_ops.tactical_powers.pending_special_abilities.remove(&object_id);
             return Ok(false);
         }
         let Some(transfer) = VehicleTransfer::capture(self, object_id, special_target_id) else {
@@ -642,7 +642,7 @@ impl GameLogic {
         }
         // Snapshot donor (vision/vet) before consume.
         let donor_snap = self.objects.get(&object_id).cloned();
-        let frame = self.frame;
+        let frame = self.timing.frame;
         self.with_object_veterancy_inputs(
             special_target_id,
             |target, audio, feedback, partition, _locomotors| {
@@ -661,7 +661,7 @@ impl GameLogic {
         let Some(level) = self
             .objects
             .get(&object_id)
-            .map(|actor| actor.experience.level)
+            .map(|actor| actor.veterancy.experience.level)
         else {
             return Ok(false);
         };
@@ -670,7 +670,7 @@ impl GameLogic {
         if !transfer.current(self) {
             return Ok(false);
         }
-        self.bombs.car_bomb.record_conversion();
+        self.weapons.bombs.car_bomb.record_conversion();
         // C++ FXList::doFXObj(m_fxList, other) → FX_MakeCarBombSuccess
         // (Sound nugget TerroristCarBomb). Never play the FXList name.
         let fx = crate::game_logic::host_car_bomb::CAR_BOMB_CONVERT_FX_LIST;
@@ -732,7 +732,7 @@ impl GameLogic {
         let target_birth = self
             .objects
             .get(&special_target_id)
-            .map(|target| std::sync::Arc::downgrade(&target.visual_draw_identity_token));
+            .map(|target| std::sync::Arc::downgrade(&target.display.visual_draw_identity_token));
         let is_bomb = self.objects.get(&special_target_id).is_some_and(|t| {
             !t.is_kind_of(crate::game_logic::KindOf::Drone) && t.authors_carbomb_weapon_set()
         });
@@ -743,11 +743,11 @@ impl GameLogic {
             target.apply_kill_pilot_unmanned_at_frame(
                 &mut self.feedback.health_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
+                self.timing.frame,
             );
         }
         self.finish_sniped_vehicle(special_target_id, target_birth.as_ref());
-        self.unit_abilities.hero_abilities.record_snipe();
+        self.special_ops.unit_abilities.hero_abilities.record_snipe();
         self.queue_audio_event(
             AudioEventRequest::new(hero::SNIPE_VEHICLE_AUDIO)
                 .with_object(special_target_id)
@@ -786,7 +786,7 @@ impl GameLogic {
             effects,
         );
         if charge_id.is_some() {
-            self.unit_abilities.hero_abilities.record_timed_charge_plant();
+            self.special_ops.unit_abilities.hero_abilities.record_timed_charge_plant();
             if is_tank_hunter {
                 #[cfg(test)]
                 {
@@ -825,7 +825,7 @@ impl GameLogic {
             effects,
         );
         if charge_id.is_some() {
-            self.unit_abilities.hero_abilities.record_remote_charge_plant();
+            self.special_ops.unit_abilities.hero_abilities.record_remote_charge_plant();
             let msg = localization::localize(
                 "hud.remote_demo_charge.planted",
                 "Remote demo charge planted",
@@ -871,7 +871,7 @@ impl GameLogic {
             _ => 0,
         };
         if stolen > 0 {
-            self.unit_abilities.hero_abilities.record_cash_steal(stolen);
+            self.special_ops.unit_abilities.hero_abilities.record_cash_steal(stolen);
             // C++ controller->getScoreKeeper()->addMoneyEarned(cash)
             if let Some(p) = to_player_id.and_then(|id| self.get_player_mut(id)) {
                 p.add_money_earned(stolen);
@@ -899,11 +899,11 @@ impl GameLogic {
         // C++ SpecialAbilityUpdate BLACKLOTUS_DISABLE_VEHICLE_HACK:
         // setDisabledUntil(DISABLED_HACKED, now + EffectDuration).
         let until = self
-            .frame
+            .timing.frame
             .saturating_add(hero::DISABLE_VEHICLE_HACK_DURATION_FRAMES);
         self.apply_owned_hacked_disabled(special_target_id, until);
         let do_fx = self
-            .unit_abilities.hero_abilities
+            .special_ops.unit_abilities.hero_abilities
             .ability_channel(object_id)
             .map(|ch| ch.do_disable_fx_particles)
             .unwrap_or(true);
@@ -915,12 +915,12 @@ impl GameLogic {
             do_fx,
             effects,
         );
-        if let Some(mut ch) = self.unit_abilities.hero_abilities.ability_channel(object_id).copied() {
+        if let Some(mut ch) = self.special_ops.unit_abilities.hero_abilities.ability_channel(object_id).copied() {
             ch.do_disable_fx_particles = new_do_fx;
-            self.unit_abilities.hero_abilities.set_ability_channel(object_id, ch);
+            self.special_ops.unit_abilities.hero_abilities.set_ability_channel(object_id, ch);
         }
         self.kill_special_objects_with_effects(object_id, effects);
-        self.unit_abilities.hero_abilities.record_vehicle_disable();
+        self.special_ops.unit_abilities.hero_abilities.record_vehicle_disable();
         let msg = localization::localize("hud.vehicle_hack.disabled", "Vehicle disabled");
         self.queue_radar_message_for_team(team, msg);
         self.stop_ability_approach(object_id);
@@ -946,12 +946,12 @@ impl GameLogic {
             self.objects.get(&special_target_id).map(|t| {
                 if t.status.disguised {
                     if let (Some(dt), Some(dteam)) =
-                        (t.disguise.shown_template.as_ref(), t.disguise.shown_team)
+                        (t.sensors.disguise.shown_template.as_ref(), t.sensors.disguise.shown_team)
                     {
-                        return (dt.clone(), dteam, t.disguise.shown_player_id, true);
+                        return (dt.clone(), dteam, t.sensors.disguise.shown_player_id, true);
                     }
                 }
-                (t.template_name.clone(), t.team, t.owner_player_id, false)
+                (t.identity.template_name.clone(), t.team, t.owner_player_id, false)
             })
         else {
             return Ok(());
@@ -961,10 +961,10 @@ impl GameLogic {
         }
         self.stop_ability_approach(object_id);
         self.set_ai_state_decision_aware_with_effects(object_id, AIState::Idle, effects)?;
-        self.unit_abilities.bomb_truck_disguise.record_disguise(object_id, &tpl);
-        self.unit_abilities.bomb_truck_disguise.record_transition_start();
+        self.special_ops.unit_abilities.bomb_truck_disguise.record_disguise(object_id, &tpl);
+        self.special_ops.unit_abilities.bomb_truck_disguise.record_transition_start();
         if copied_disguise {
-            self.unit_abilities.bomb_truck_disguise.record_disguise_copy();
+            self.special_ops.unit_abilities.bomb_truck_disguise.record_disguise_copy();
         }
         self.queue_audio_event(
             AudioEventRequest::new(
@@ -996,18 +996,18 @@ impl GameLogic {
             .get(&special_target_id)
             .is_some_and(|target| target.status.booby_trapped);
         if still_trapped {
-            self.tactical_powers.pending_special_abilities.remove(&object_id);
+            self.special_ops.tactical_powers.pending_special_abilities.remove(&object_id);
             self.stop_ability_approach(object_id);
             return false;
         }
         if self.object_may_plant_booby_trap(object_id)
-            && self.bombs.booby_trap.plant_ready(object_id, self.frame)
-            && self.bombs.booby_trap.can_place_special_object(object_id)
+            && self.weapons.bombs.booby_trap.plant_ready(object_id, self.timing.frame)
+            && self.weapons.bombs.booby_trap.can_place_special_object(object_id)
         {
             let geom = self
                 .objects
                 .get(&special_target_id)
-                .map_or(8.0, |target| target.selection_radius.max(8.0));
+                .map_or(8.0, |target| target.display.selection_radius.max(8.0));
             // StickyBombUpdate owns attachment. A failed factory or a
             // replaced target must not consume the planter's reload.
             if let Some(charge) = self.spawn_booby_trap_special_object_with_effects(
@@ -1017,11 +1017,11 @@ impl GameLogic {
                 crate::game_logic::game_logic::StickyBombInitPosition::Target,
                 effects,
             ) {
-                self.bombs.booby_trap.install(
+                self.weapons.bombs.booby_trap.install(
                     special_target_id,
                     object_id,
                     team,
-                    self.frame,
+                    self.timing.frame,
                     geom,
                     Some(charge),
                 );
@@ -1053,7 +1053,7 @@ impl GameLogic {
             return Ok(false);
         };
         let Some(kind) = classify_sabotage_target(
-            &target.template_name,
+            &target.identity.template_name,
             target.is_kind_of(KindOf::FSPower),
             target.is_kind_of(KindOf::PowerPlant),
             target.is_kind_of(KindOf::FSSupplyCenter),
@@ -1095,7 +1095,7 @@ impl GameLogic {
                         .get(&special_target_id)
                         .and_then(|target| self.player_owner_for_host_object(target))
                     {
-                        let deadline = power_sabotage_deadline(self.frame, duration);
+                        let deadline = power_sabotage_deadline(self.timing.frame, duration);
                         self.sabotage_player_power(owner, deadline);
                     }
                 }
@@ -1106,8 +1106,8 @@ impl GameLogic {
                     SaboteurEffectKind::SupplyDropzone => {
                         let amount = self.sabotage_supply_dropzone_steal_cash_amount(source);
                         // SabotageSupplyDropzoneCrateCollide.cpp:112-117 resets the OCL timer first.
-                        self.income.supply_drop_zones
-                            .reset_timer(special_target_id, self.frame);
+                        self.economy.income.supply_drop_zones
+                            .reset_timer(special_target_id, self.timing.frame);
                         amount
                     }
                     _ => self.sabotage_supply_center_steal_cash_amount(source),
@@ -1127,7 +1127,7 @@ impl GameLogic {
                     .unwrap_or(SABOTEUR_MILITARY_DURATION_FRAMES);
                 self.apply_owned_hacked_disabled(
                     special_target_id,
-                    self.frame.saturating_add(duration),
+                    self.timing.frame.saturating_add(duration),
                 );
             }
             SaboteurEffectKind::InternetCenter => {
@@ -1135,11 +1135,11 @@ impl GameLogic {
                 let duration = self
                     .sabotage_internet_center_duration_frames(source)
                     .unwrap_or(SABOTEUR_INTERNET_DURATION_FRAMES);
-                let until = self.frame.saturating_add(duration);
+                let until = self.timing.frame.saturating_add(duration);
                 let target_team = target.team;
                 let (centers, hackers) =
                     self.apply_internet_center_sabotage(special_target_id, target_team, until);
-                self.unit_abilities.saboteur
+                self.special_ops.unit_abilities.saboteur
                     .record_internet_spy_vision_disable(centers, hackers);
             }
             SaboteurEffectKind::SuperweaponOrCommand => {
@@ -1149,12 +1149,12 @@ impl GameLogic {
                 // registry timers for this structure.
                 let reset_ok = self.apply_superweapon_sabotage_recharge(special_target_id);
                 if reset_ok {
-                    self.unit_abilities.saboteur.record_superweapon_power_reset();
+                    self.special_ops.unit_abilities.saboteur.record_superweapon_power_reset();
                 }
             }
 
             SaboteurEffectKind::FakeBuilding => {
-                let max_hp = target.health.maximum.max(target.max_health).max(1.0);
+                let max_hp = target.active_body_ledger.health.maximum.max(target.active_body_ledger.max_health).max(1.0);
                 if self.apply_settled_damage_owned_with_effects(
                     special_target_id,
                     max_hp,
@@ -1169,12 +1169,12 @@ impl GameLogic {
                         Some(team),
                         effects,
                     )?;
-                    self.unit_abilities.saboteur.record_fake_detonated();
+                    self.special_ops.unit_abilities.saboteur.record_fake_detonated();
                 }
             }
         }
         self.admit_host_radar_disabled_edges(special_target_id);
-        self.unit_abilities.saboteur.record(kind, cash_stolen);
+        self.special_ops.unit_abilities.saboteur.record(kind, cash_stolen);
         if kind != SaboteurEffectKind::PowerPlant {
             self.try_infiltration_event(special_target_id);
             // C++ TheEva alerts the local victim. A supply center
@@ -1200,7 +1200,7 @@ impl GameLogic {
         // C++ CrateCollide: destroy saboteur (mobile crate).
         self.mark_destroyed_authority_aware(object_id, None);
         self.mark_object_for_destruction_with_effects(object_id, Some(team), effects)?;
-        self.unit_abilities.saboteur.record_consumed();
+        self.special_ops.unit_abilities.saboteur.record_consumed();
 
         Ok(true)
     }
@@ -1218,7 +1218,7 @@ impl GameLogic {
     fn finish_sniped_vehicle(&mut self, id: ObjectId, birth: Option<&std::sync::Weak<()>>) {
         if let Some(target) = self.objects.get_mut(&id).filter(|target| {
             birth.is_some_and(|birth| std::sync::Weak::ptr_eq(
-                birth, &std::sync::Arc::downgrade(&target.visual_draw_identity_token),
+                birth, &std::sync::Arc::downgrade(&target.display.visual_draw_identity_token),
             ))
         }) {
             target.set_team_with_partition_owner(
@@ -1229,10 +1229,10 @@ impl GameLogic {
             let sniped_vehicle = target.is_kind_of(crate::game_logic::KindOf::Vehicle);
             let _ = target;
             if sniped_vehicle {
-                Self::record_neutral_vehicle_sniped(&mut self.players);
+                Self::record_neutral_vehicle_sniped(&mut self.roster.players);
             }
             self.admit_local_drawable_deselected(id);
-            for player in self.players.values_mut() {
+            for player in self.roster.players.values_mut() {
                 player.selected_objects.retain(|selected| *selected != id);
             }
         }
@@ -1295,7 +1295,7 @@ End
         assert!(world.object_may_plant_booby_trap(actor));
         let plant = |world: &mut GameLogic| {
             world
-                .tactical_powers.pending_special_abilities
+                .special_ops.tactical_powers.pending_special_abilities
                 .insert(actor, PendingSpecialAbility::PlantBoobyTrap { target_id });
             world
                 .tick_special_ability_support_state(
@@ -1313,24 +1313,24 @@ End
 
         // The actor and the module are admitted, but the factory has no charge.
         assert!(world.ensure_host_spawn_template("BoobyTrap"));
-        let charge = world.templates.remove("BoobyTrap").unwrap();
+        let charge = world.definitions.templates.remove("BoobyTrap").unwrap();
         let message = world.last_radar_message_text().map(str::to_owned);
         plant(&mut world);
-        assert!(!world.tactical_powers.pending_special_abilities.contains_key(&actor));
+        assert!(!world.special_ops.tactical_powers.pending_special_abilities.contains_key(&actor));
         assert!(!world.objects.get(&target_id).unwrap().status.booby_trapped);
-        assert_eq!(world.bombs.booby_trap.active_count(), 0);
-        assert_eq!(world.bombs.booby_trap.plants_total, 0);
-        assert!(world.bombs.booby_trap.plant_ready(actor, world.frame));
+        assert_eq!(world.weapons.bombs.booby_trap.active_count(), 0);
+        assert_eq!(world.weapons.bombs.booby_trap.plants_total, 0);
+        assert!(world.weapons.bombs.booby_trap.plant_ready(actor, world.timing.frame));
         assert_eq!(world.last_radar_message_text(), message.as_deref());
 
         // Restore just the template and retry in the very same frame.
-        world.templates.insert("BoobyTrap".into(), charge);
+        world.definitions.templates.insert("BoobyTrap".into(), charge);
         plant(&mut world);
-        let planted = world.bombs.booby_trap.plant(target_id).unwrap();
+        let planted = world.weapons.bombs.booby_trap.plant(target_id).unwrap();
         assert!(planted.charge_object_id.is_some());
         assert!(world.objects.get(&target_id).unwrap().status.booby_trapped);
-        assert_eq!(world.bombs.booby_trap.plants_total, 1);
-        assert!(!world.bombs.booby_trap.plant_ready(actor, world.frame));
+        assert_eq!(world.weapons.bombs.booby_trap.plants_total, 1);
+        assert!(!world.weapons.bombs.booby_trap.plant_ready(actor, world.timing.frame));
     }
 
     #[test]
@@ -1339,23 +1339,23 @@ End
             let mut world = GameLogic::new();
             let mut template = crate::game_logic::ThingTemplate::new("SnipeBirthVehicle");
             template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-            world.templates.insert("SnipeBirthVehicle".into(), template);
+            world.definitions.templates.insert("SnipeBirthVehicle".into(), template);
             let id = world.create_object("SnipeBirthVehicle", Team::GLA, Vec3::ZERO).unwrap();
             (world, id)
         }
         let (mut owner, id) = fixture();
         let (mut peer, peer_id) = fixture();
         assert_eq!(id, peer_id);
-        let old = std::sync::Arc::downgrade(&owner.objects.get(&id).unwrap().visual_draw_identity_token);
+        let old = std::sync::Arc::downgrade(&owner.objects.get(&id).unwrap().display.visual_draw_identity_token);
         let replacement = crate::game_logic::Object::new(
-            owner.templates["SnipeBirthVehicle"].clone(), id, Team::China,
+            owner.definitions.templates["SnipeBirthVehicle"].clone(), id, Team::China,
         );
         owner.objects.insert(id, replacement);
         owner.finish_sniped_vehicle(id, Some(&old));
         assert_eq!(owner.objects.get(&id).unwrap().team, Team::China);
         assert_eq!(peer.objects.get(&peer_id).unwrap().team, Team::GLA);
 
-        let current = std::sync::Arc::downgrade(&peer.objects.get(&peer_id).unwrap().visual_draw_identity_token);
+        let current = std::sync::Arc::downgrade(&peer.objects.get(&peer_id).unwrap().display.visual_draw_identity_token);
         peer.finish_sniped_vehicle(peer_id, Some(&current));
         assert_eq!(peer.objects.get(&peer_id).unwrap().team, Team::Neutral);
         assert_eq!(owner.objects.get(&id).unwrap().team, Team::China);

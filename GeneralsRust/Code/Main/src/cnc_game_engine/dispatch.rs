@@ -51,15 +51,15 @@ impl CnCGameEngine {
     }
 
     pub(super) fn record_last_new_game_identity(&mut self, identity: LastNewGameIdentity) {
-        self.last_new_game_identity = Some(identity);
+        self.transition.last_new_game_identity = Some(identity);
     }
 
     pub(super) fn last_new_game_identity(&self) -> Option<LastNewGameIdentity> {
-        self.last_new_game_identity.clone()
+        self.transition.last_new_game_identity.clone()
     }
 
     pub(super) fn update_last_new_game_dispatch(&mut self, dispatch: StartupNewGameDispatch) {
-        if let Some(identity) = self.last_new_game_identity.as_mut() {
+        if let Some(identity) = self.transition.last_new_game_identity.as_mut() {
             identity.dispatch = dispatch;
         }
     }
@@ -201,10 +201,10 @@ impl CnCGameEngine {
     pub(super) fn take_application_new_game_map() -> Option<String> {
         let mut prepared_map_name = None;
         let mut global = game_engine::common::global_data::write();
-        if !global.pending_file.trim().is_empty() {
-            let pending_file = global.pending_file.clone();
+        if !global.files.pending_file.trim().is_empty() {
+            let pending_file = global.files.pending_file.clone();
             global.writable.map_name = pending_file.clone();
-            global.pending_file.clear();
+            global.files.pending_file.clear();
             prepared_map_name = Some(pending_file);
         }
 
@@ -254,7 +254,7 @@ impl CnCGameEngine {
     pub(super) fn host_message_stream(&self) -> &game_engine::common::message_stream::MessageStream {
         #[cfg(feature = "game_client")]
         {
-            self.game_client.message_stream()
+            self.control.game_client.message_stream()
         }
         #[cfg(not(feature = "game_client"))]
         {
@@ -265,7 +265,7 @@ impl CnCGameEngine {
     pub(super) fn host_message_stream_mut(&mut self) -> &mut game_engine::common::message_stream::MessageStream {
         #[cfg(feature = "game_client")]
         {
-            self.game_client.message_stream_mut()
+            self.control.game_client.message_stream_mut()
         }
         #[cfg(not(feature = "game_client"))]
         {
@@ -394,7 +394,7 @@ impl CnCGameEngine {
     /// C++ GameLogicDispatch leftover MSG_* from TheMessageStream:
     /// SelfDestruct, EnableRetaliationMode, SwitchWeapons, beacon place/remove/text.
     pub(super) fn host_consume_dispatch_messages(&mut self) {
-        if !matches!(self.current_state, GameState::InGame) {
+        if !matches!(self.transition.current_state, GameState::InGame) {
             return;
         }
         let player_id = self.local_player_id_for_ui();
@@ -430,7 +430,7 @@ impl CnCGameEngine {
         {
             let recorded_replay = self
                 .game_logic
-                .replay_pending
+                .timing.replay_pending
                 .recorder_owned()
                 .is_recording()
                 .then(|| self.receiving_replay_menu_inputs());
@@ -450,11 +450,11 @@ impl CnCGameEngine {
             };
             #[cfg(gpui_menu_native)]
             if self.open_native_score(&snapshot)? {
-                self.shell_menu_active = true;
+                self.shell.shell_menu_active = true;
                 self.set_runtime_host_ui_screen_override(Some("ScoreScreen"));
                 return Ok(());
             }
-            self.game_client
+            self.control.game_client
                 .window_manager_owner_ref()
                 .try_with_manager(|manager| {
                     manager.transition_set_group("FadeWholeScreen", false, None)
@@ -466,7 +466,7 @@ impl CnCGameEngine {
             // Score init observes the outgoing world before reset. Host requests
             // stay on the receiving mailbox until the enclosing clear returns;
             // recursively draining here would run lifecycle work during clear.
-            self.game_client
+            self.control.game_client
                 .with_receiving_shell(Some(facts), |shell, effects| {
                     game_client::system::SubsystemInterface::init(shell)?;
                     shell.push_score_screen(snapshot, false, effects)?;
@@ -475,8 +475,8 @@ impl CnCGameEngine {
                 })
                 .ok_or_else(|| "ScoreScreen requires released receiving Shell".to_string())?
                 .map_err(|error| error.to_string())?;
-            self.shell_menu_active = true;
-            self.game_client
+            self.shell.shell_menu_active = true;
+            self.control.game_client
                 .window_manager_owner_ref()
                 .try_with_manager(|manager| manager.transition_reverse("FadeWholeScreen", None))
                 .ok_or_else(|| {
@@ -497,7 +497,7 @@ impl CnCGameEngine {
         }
 
         if !matches!(
-            self.current_state,
+            self.transition.current_state,
             GameState::InGame | GameState::Victory | GameState::Defeat
         ) {
             return Ok(false);
@@ -505,7 +505,7 @@ impl CnCGameEngine {
         // Replay stays on the Recorder lifecycle consumer; offline and live
         // multiplayer matches cleanly clear and return to ScoreScreen / Menu.
         if matches!(
-            self.host_match_game_mode,
+            self.match_view.game_mode,
             Some(crate::game_logic::GameMode::Replay)
         ) {
             return Ok(false);
@@ -536,7 +536,7 @@ impl CnCGameEngine {
             .map_err(|error| error.to_string())?;
         self.update_last_new_game_dispatch(dispatch);
         if let Some(max_fps) = dispatch.max_fps {
-            self.fps_limiter.apply_new_game(max_fps);
+            self.clock.fps_limiter.apply_new_game(max_fps);
         }
         let prepared_map = Self::apply_application_new_game_dispatch(dispatch);
         let identity = self.last_new_game_identity();
@@ -604,7 +604,7 @@ impl CnCGameEngine {
         // Shell::showShellMap writes the selected shell map to C++ writable
         // mapName through pendingFile consumption. Retain that later fallback
         // on this receiving application without publishing it process-wide.
-        self.application_map_fallback = Some(descriptor.map.clone());
+        self.transition.application_map_fallback = Some(descriptor.map.clone());
         Ok(request)
     }
 
@@ -639,7 +639,7 @@ impl CnCGameEngine {
         let campaign_launch_overrides = match Self::campaign_launch_start_overrides_in(
             dispatch.game_mode,
             campaign_launch,
-            self.game_logic.player_setup.player_template_definitions.as_ref(),
+            self.game_logic.definitions.player_setup.player_template_definitions.as_ref(),
         ) {
             Ok(overrides) => overrides,
             Err(reason) => {
@@ -669,7 +669,7 @@ impl CnCGameEngine {
         // pending-map consumption / request preparation. Invalid values use
         // the immutable baseline captured by this engine at construction.
         if let Some(max_fps) = dispatch.max_fps {
-            self.fps_limiter.apply_new_game(max_fps);
+            self.clock.fps_limiter.apply_new_game(max_fps);
         }
 
         // Do not consume pending globals until a typed Challenge selection is
@@ -682,21 +682,21 @@ impl CnCGameEngine {
             owned_map,
             receiving,
             dispatch,
-            self.application_map_fallback.clone(),
+            self.transition.application_map_fallback.clone(),
         );
 
         if !map.trim().is_empty() {
-            self.application_map_fallback = Some(map.clone());
+            self.transition.application_map_fallback = Some(map.clone());
         }
 
         let skirmish = if matches!(mode, GameMode::Skirmish) {
             #[cfg(feature = "game_client")]
             {
                 crate::skirmish_config::config_from_client_skirmish_setup_with_definitions(
-                    &lock_or_recover(&self.game_client.skirmish_setup()),
+                    &lock_or_recover(&self.control.game_client.skirmish_setup()),
                     Some(map.as_str()),
-                    self.game_logic.player_setup.player_template_definitions.as_ref(),
-                    self.game_logic.player_setup.multiplayer_definitions.as_deref()?,
+                    self.game_logic.definitions.player_setup.player_template_definitions.as_ref(),
+                    self.game_logic.definitions.player_setup.multiplayer_definitions.as_deref()?,
                 )
             }
             #[cfg(not(feature = "game_client"))]
@@ -707,13 +707,13 @@ impl CnCGameEngine {
             #[cfg(feature = "game_client")]
             {
                 self.game_logic
-                    .player_setup.multiplayer_definitions
+                    .definitions.player_setup.multiplayer_definitions
                     .as_deref()
                     .and_then(|mp| {
                         crate::skirmish_config::config_from_client_lan_setup_with_definitions(
-                            &lock_or_recover(&self.game_client.lan_setup()),
+                            &lock_or_recover(&self.control.game_client.lan_setup()),
                             Some(map.as_str()),
-                            self.game_logic.player_setup.player_template_definitions.as_ref(),
+                            self.game_logic.definitions.player_setup.player_template_definitions.as_ref(),
                             mp,
                         )
                     })
@@ -783,8 +783,8 @@ impl CnCGameEngine {
         {
             let config = crate::skirmish_config::config_from_skirmish_launch_with_definitions(
                 descriptor,
-                self.game_logic.player_setup.player_template_definitions.as_ref(),
-                self.game_logic.player_setup.multiplayer_definitions.as_deref()
+                self.game_logic.definitions.player_setup.player_template_definitions.as_ref(),
+                self.game_logic.definitions.player_setup.multiplayer_definitions.as_deref()
                     .ok_or("receiving world has no multiplayer settings")?,
             )
             .ok_or_else(|| "owned offline lobby contains no valid active players".to_string())?;
@@ -910,7 +910,7 @@ impl CnCGameEngine {
     #[cfg(feature = "game_client")]
     fn clear_pending_campaign_start_map() {
         game_engine::common::global_data::write()
-            .pending_file
+            .files.pending_file
             .clear();
         if let Some(data) = game_engine::common::ini::get_global_data() {
             data.write().pending_file.clear();
@@ -937,20 +937,20 @@ impl CnCGameEngine {
     /// window later reports `Some(true)`.
     pub(super) fn runtime_host_window_visible(&self) -> bool {
         crate::executable_smoke::ExecutableSmokeResult::window_visible_from_winit_query(
-            self.runtime_host_headless,
-            self.window.is_visible(),
+            self.host.headless,
+            self.application.window.is_visible(),
         )
     }
 
     /// Visible InGame UI residual for the present-frame gate: ControlBar parent
     /// or any live WindowManager roots. Zero outside gameplay.
     pub(super) fn runtime_host_ingame_ui_window_count(&self) -> u32 {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             return 0;
         }
         #[cfg(feature = "game_client")]
         {
-            self.game_client
+            self.control.game_client
                 .window_manager_owner()
                 .with_manager(|wm| {
                     if wm
@@ -973,12 +973,12 @@ impl CnCGameEngine {
     /// Headless always reports zeros — there is no OS window to click.
     /// Coordinates are **points** (CGEvent / Quartz), not retina backing pixels.
     pub(super) fn runtime_host_window_outer_rect(&self) -> (i32, i32, u32, u32) {
-        if self.runtime_host_headless {
+        if self.host.headless {
             return (0, 0, 0, 0);
         }
-        let pos = self.window.outer_position().unwrap_or_default();
-        let size = self.window.outer_size();
-        let scale = self.window.scale_factor().max(0.0001);
+        let pos = self.application.window.outer_position().unwrap_or_default();
+        let size = self.application.window.outer_size();
+        let scale = self.application.window.scale_factor().max(0.0001);
         let x = ((pos.x as f64) / scale).round() as i32;
         let y = ((pos.y as f64) / scale).round() as i32;
         let w = ((size.width as f64) / scale).round().max(0.0) as u32;
@@ -990,11 +990,11 @@ impl CnCGameEngine {
     /// Headless publishes none. Geometry-only / hidden / disabled stay omitted.
     /// Client/WND center is offset by `inner_position` so an OS clicker can aim.
     pub(super) fn runtime_host_hittable_gadget_hits(&self) -> Vec<String> {
-        if self.runtime_host_headless {
+        if self.host.headless {
             return Vec::new();
         }
-        let origin = self.window.inner_position().unwrap_or_default();
-        let scale = self.window.scale_factor().max(0.0001);
+        let origin = self.application.window.inner_position().unwrap_or_default();
+        let scale = self.application.window.scale_factor().max(0.0001);
         let ox = ((origin.x as f64) / scale).round() as i32;
         let oy = ((origin.y as f64) / scale).round() as i32;
         let mut hits = Vec::new();
@@ -1011,11 +1011,11 @@ impl CnCGameEngine {
     }
 
     pub(super) fn set_runtime_ui_state_projection(&mut self, screen: Screen) {
-        self.runtime_host_base_ui_screen = Some(format!("{screen:?}"));
+        self.host.base_ui_screen = Some(format!("{screen:?}"));
     }
 
     pub(super) fn set_runtime_host_ui_screen_override(&mut self, screen: Option<&str>) {
-        self.runtime_host_ui_screen_override = screen
+        self.host.ui_screen_override = screen
             .map(|value| value.trim())
             .filter(|value| !value.is_empty())
             .map(str::to_string);
@@ -1032,7 +1032,7 @@ impl CnCGameEngine {
         if !radar.is_radar_shown() {
             return "radar_not_shown".into();
         }
-        let Some((x, y, width, height)) = self.game_client.window_manager_owner()
+        let Some((x, y, width, height)) = self.control.game_client.window_manager_owner()
             .with_manager_ref(|manager| {
                 let window = manager.find_window_by_name("ControlBar.wnd:LeftHUD")?;
                 let window = window.try_borrow().ok()?;
@@ -1054,11 +1054,11 @@ impl CnCGameEngine {
         if terrain.len() < SIDE * SIDE * 4 || grid.len() < SIDE * SIDE {
             return "radar_layers_unavailable".into();
         }
-        let logical = super::types::logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
-        let capture = if self.runtime_host_headless {
+        let logical = super::types::logical_window_extent_for_mode(&self.application.window, self.host.headless);
+        let capture = if self.host.headless {
             logical
         } else {
-            let size = self.window.inner_size();
+            let size = self.application.window.inner_size();
             (size.width, size.height)
         };
         let [x, y, width, height] = super::types::capture_rect_from_window_points(
@@ -1106,8 +1106,8 @@ impl CnCGameEngine {
     }
 
     pub(super) fn take_runtime_host_pending_capture(&mut self) -> bool {
-        let pending = self.runtime_host_pending_capture;
-        self.runtime_host_pending_capture = false;
+        let pending = self.host.pending_capture;
+        self.host.pending_capture = false;
         pending
     }
 
@@ -1118,7 +1118,7 @@ impl CnCGameEngine {
             .filter(|px| px[0] | px[1] | px[2] != 0)
             .count() as u32;
         RuntimeWorldStatus {
-            epoch: self.host_direct_visual_world_epoch,
+            epoch: self.render.host_direct_visual_world_epoch,
             damage,
             kills,
             construction: self.runtime_host_construction_status(),
@@ -1135,7 +1135,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         if let Some(status) = self.game_logic.displayed()
             .and_then(|display| display.status.as_ref())
-            .filter(|status| status.epoch == self.host_direct_visual_world_epoch)
+            .filter(|status| status.epoch == self.render.host_direct_visual_world_epoch)
         {
             return status.clone();
         }
@@ -1164,18 +1164,18 @@ impl CnCGameEngine {
         };
 
         let ui_screen = self
-            .runtime_host_ui_screen_override
+            .host.ui_screen_override
             .as_ref()
-            .or(self.runtime_host_base_ui_screen.as_ref())
+            .or(self.host.base_ui_screen.as_ref())
             .map(|screen| format!("Some({screen})"))
-            .unwrap_or_else(|| format!("{:?}", self.ui_manager.current_screen()));
+            .unwrap_or_else(|| format!("{:?}", self.control.ui_manager.current_screen()));
         if ui_screen.to_ascii_lowercase().contains("skirmish") {
-            self.runtime_host_saw_skirmish_menu = true;
+            self.host.saw_skirmish_menu = true;
         }
 
-        let startup_progress = if matches!(self.current_state, GameState::Loading | GameState::Menu)
+        let startup_progress = if matches!(self.transition.current_state, GameState::Loading | GameState::Menu)
         {
-            self.startup_last_reported_progress.clamp(0.0, 1.0)
+            self.startup.last_reported_progress.clamp(0.0, 1.0)
         } else {
             1.0
         };
@@ -1188,8 +1188,8 @@ impl CnCGameEngine {
         let (local_mobile_units, under_construction, selected_count, sample_unit_pos) =
             if let Some(frame) = self.last_presentation_frame.as_ref() {
                 let team = frame.local_team();
-                let selected = if !self.selected_objects.is_empty() {
-                    self.selected_objects.len() as u32
+                let selected = if !self.selection.selected_objects.is_empty() {
+                    self.selection.selected_objects.len() as u32
                 } else {
                     // Presentation freeze owns selection count.
                     frame.count_selected_friendlies(team)
@@ -1206,7 +1206,7 @@ impl CnCGameEngine {
                 (
                     0u32,
                     0u32,
-                    self.selected_objects.len() as u32,
+                    self.selection.selected_objects.len() as u32,
                     "-".to_string(),
                 )
             };
@@ -1246,11 +1246,11 @@ impl CnCGameEngine {
             .unwrap_or_else(|| "-".to_string());
 
         let world = self.runtime_world_status();
-        self.match_damage_applied = world.damage;
-        self.match_kills = world.kills;
+        self.outcome.match_damage_applied = world.damage;
+        self.outcome.match_kills = world.kills;
 
         let (render_size, render_frame_stats) = {
-            let renderer = self.ww3d.lock();
+            let renderer = self.render.ww3d.lock();
             (renderer.surface_size(), renderer.last_frame_stats().to_string())
         };
         let (window_outer_x, window_outer_y, window_outer_w, window_outer_h) =
@@ -1259,27 +1259,27 @@ impl CnCGameEngine {
         // Use the same camera as the displayed world. Avoid evaluating a
         // live fallback at all when callback access is on the worker.
         let view = self.game_logic.try_host()
-            .map(|logic| (&logic.session_view.camera, logic.session_view.target));
+            .map(|logic| (&logic.view.session_view.camera, logic.view.session_view.target));
         #[cfg(feature = "game_client")]
         let view = view.or_else(|| self.game_logic.displayed()
             .map(|display| (&display.view.camera, display.view.target)));
         let (eye, target) = view.map(|(camera, target)| (camera.camera_position, target))
             .unwrap_or_default();
         let worker_sample = self
-            .sim_worker
+            .simulation.sim_worker
             .as_ref()
             .map(|worker| worker.latest_sample());
 
         RuntimeHostSnapshot {
-            state: format!("{:?}", self.current_state),
+            state: format!("{:?}", self.transition.current_state),
             ui_screen,
-            skirmish_menu_ok: self.runtime_host_saw_skirmish_menu,
-            paused: self.game_paused,
-            fps: self.fps.max(0.0),
+            skirmish_menu_ok: self.host.saw_skirmish_menu,
+            paused: self.pause.game_paused,
+            fps: self.clock.fps.max(0.0),
             startup_progress,
-            startup_phase: self.startup_loading_phase.clone(),
+            startup_phase: self.startup.loading_phase.clone(),
             map: map_name,
-            frame: self.frame_counter,
+            frame: self.clock.frame_counter,
             logic_frame: self.presentation_or_boot_logic_frame(),
             logic_steps: self.presentation_or_boot_logic_steps(),
             under_construction,
@@ -1287,18 +1287,18 @@ impl CnCGameEngine {
             build_preview,
             build_position,
             construction: world.construction,
-            match_damage_applied: self.match_damage_applied,
-            match_kills: self.match_kills,
+            match_damage_applied: self.outcome.match_damage_applied,
+            match_kills: self.outcome.match_kills,
             selected_count,
             local_mobile_units,
-            last_gameplay_cmd: self.runtime_host_last_gameplay_cmd.clone(),
+            last_gameplay_cmd: self.host.last_gameplay_cmd.clone(),
             match_over,
             victory_label,
             presentation_frame_ok: self.last_presentation_frame.is_some(),
             presentation_frame_shared: self
                 .last_presentation_frame
                 .as_ref()
-                .is_some_and(|frame| self.render_pipeline.shares_presentation_frame(frame)),
+                .is_some_and(|frame| self.render.render_pipeline.shares_presentation_frame(frame)),
             presentation_object_count: self
                 .last_presentation_frame
                 .as_ref()
@@ -1307,7 +1307,7 @@ impl CnCGameEngine {
                 #[cfg(feature = "game_client")]
                 {
                     // Honest residual: report actual Shell stack depth only.
-                    self.game_client
+                    self.control.game_client
                         .window_manager_owner()
                         .with_shell_ref(|shell| shell.get_screen_count())
                         .unwrap_or(0) as u32
@@ -1322,7 +1322,7 @@ impl CnCGameEngine {
                 {
                     // Honest residual: report actual Shell stack top only.
                     // Do not invent MainMenu.wnd when the stack is empty.
-                    self.game_client
+                    self.control.game_client
                         .window_manager_owner()
                         .with_shell_ref(|shell| shell.top_filename().map(str::to_owned))
                         .flatten()
@@ -1336,11 +1336,11 @@ impl CnCGameEngine {
             shell_active: {
                 #[cfg(feature = "game_client")]
                 {
-                    self.game_client
+                    self.control.game_client
                         .window_manager_owner()
                         .with_shell_ref(|shell| shell.is_shell_active())
                         .unwrap_or(false)
-                        || self.shell_menu_active
+                        || self.shell.shell_menu_active
                 }
                 #[cfg(not(feature = "game_client"))]
                 {
@@ -1348,39 +1348,39 @@ impl CnCGameEngine {
                 }
             },
             presentation_live_fallback_reads: self
-                .render_pipeline
+                .render.render_pipeline
                 .last_presentation_live_fallback_reads()
                 as u32,
-            waypoint_mode: self.sticky_waypoint_mode,
+            waypoint_mode: self.orders.sticky_waypoint_mode,
             // Snapshot stays false; publish_status ORs a real promoted capture.
             live_frame_ok: false,
             window_visible: self.runtime_host_window_visible(),
             // Only physical window mouse events can latch menu navigation and
             // gameplay evidence; control-file injections share dispatch but
             // cannot satisfy these observations.
-            wnd_widget_tree_nav: self.interactive_playability.wnd_menu_to_match_complete(),
-            interactive_gameplay: self.interactive_playability.gameplay_complete(),
-            physical_build_and_produce: self.interactive_playability.build_and_produce_complete(),
-            physical_gather_resources: self.interactive_playability.gather_resources_complete(),
-            physical_save_load_continue: self.interactive_playability.save_load_continue_complete(),
-            pending_capture: self.runtime_host_pending_capture,
-            render_alive_objects: self.render_pipeline.debug_last_alive_objects() as u32,
-            render_fow_filtered: self.render_pipeline.debug_last_fow_filtered() as u32,
-            render_item_count: self.render_pipeline.debug_render_item_count() as u32,
-            render_terrain_chunks: self.render_pipeline.debug_last_terrain_chunks() as u32,
-            render_models: self.render_pipeline.debug_model_item_count() as u32,
+            wnd_widget_tree_nav: self.host.interactive_playability.wnd_menu_to_match_complete(),
+            interactive_gameplay: self.host.interactive_playability.gameplay_complete(),
+            physical_build_and_produce: self.host.interactive_playability.build_and_produce_complete(),
+            physical_gather_resources: self.host.interactive_playability.gather_resources_complete(),
+            physical_save_load_continue: self.host.interactive_playability.save_load_continue_complete(),
+            pending_capture: self.host.pending_capture,
+            render_alive_objects: self.render.render_pipeline.debug_last_alive_objects() as u32,
+            render_fow_filtered: self.render.render_pipeline.debug_last_fow_filtered() as u32,
+            render_item_count: self.render.render_pipeline.debug_render_item_count() as u32,
+            render_terrain_chunks: self.render.render_pipeline.debug_last_terrain_chunks() as u32,
+            render_models: self.render.render_pipeline.debug_model_item_count() as u32,
             render_ui: {
-                let pass = self.render_pipeline.debug_ui_pass_item_count() as u32;
+                let pass = self.render.render_pipeline.debug_ui_pass_item_count() as u32;
                 let windows = self.runtime_host_ingame_ui_window_count();
                 pass.max(windows)
             },
-            render_selection: self.render_pipeline.debug_last_selection_indicators() as u32,
-            render_model_missing: self.render_pipeline.debug_last_model_missing() as u32,
-            render_frustum_culled: self.render_pipeline.debug_last_frustum_culled() as u32,
-            fow_summary: self.render_pipeline.presentation_frame().map_or_else(
+            render_selection: self.render.render_pipeline.debug_last_selection_indicators() as u32,
+            render_model_missing: self.render.render_pipeline.debug_last_model_missing() as u32,
+            render_frustum_culled: self.render.render_pipeline.debug_last_frustum_culled() as u32,
+            fow_summary: self.render.render_pipeline.presentation_frame().map_or_else(
                 || "no_frame".to_owned(),
                 |frame| {
-                    let grid = &frame.fow_grid;
+                    let grid = &frame.visibility.fow_grid;
                     let mut counts = [0usize; 3];
                     for &cell in grid.cells.iter() {
                         if let Some(count) = counts.get_mut(cell as usize) {
@@ -1389,7 +1389,7 @@ impl CnCGameEngine {
                     }
                     format!(
                         "player:{} active:{} size:{}x{} hidden:{} fogged:{} clear:{}",
-                        frame.local_player_id, grid.active, grid.width, grid.height,
+                        frame.local.player_id, grid.active, grid.width, grid.height,
                         counts[0], counts[1], counts[2]
                     )
                 },
@@ -1397,31 +1397,31 @@ impl CnCGameEngine {
             radar_pixels: world.radar_pixels,
             radar_capture_reference: world.radar_reference,
             host_update_ms: 0.0,
-            worker_tick_ms: self.sim_worker.as_ref().map_or_else(Vec::new, |worker| worker.tick_histogram()),
-            worker_ticks: self.sim_worker.as_ref().map_or(0, |worker| worker.completed_ticks),
-            worker_period_ns: self.sim_worker.as_ref().map_or(0, |w| w.wall_period.as_nanos()),
-            surface_step_ns: self.sim_worker.as_ref().map_or(0, |w| w.surface_elapsed.as_nanos()),
-            skipped_surface_steps: self.sim_worker.as_ref().map_or(0, |w| w.skipped_surface_steps),
+            worker_tick_ms: self.simulation.sim_worker.as_ref().map_or_else(Vec::new, |worker| worker.tick_histogram()),
+            worker_ticks: self.simulation.sim_worker.as_ref().map_or(0, |worker| worker.completed_ticks),
+            worker_period_ns: self.simulation.sim_worker.as_ref().map_or(0, |w| w.wall_period.as_nanos()),
+            surface_step_ns: self.simulation.sim_worker.as_ref().map_or(0, |w| w.surface_elapsed.as_nanos()),
+            skipped_surface_steps: self.simulation.sim_worker.as_ref().map_or(0, |w| w.skipped_surface_steps),
             worker_stages_ms: worker_sample.map_or((0., 0.), |sample| (sample.logic_ms, sample.pose_ms)),
-            surface_identity: self.sim_worker.as_ref().and_then(|worker| worker.last_surface_step),
+            surface_identity: self.simulation.sim_worker.as_ref().and_then(|worker| worker.last_surface_step),
             worker_sample,
-            surface_world_steps: self.sim_worker.as_ref().map_or(0, |worker| worker.surface_steps),
-            rendered_world_steps: self.sim_worker.as_ref().map_or(0, |worker| worker.rendered_steps),
-            retained_motion_steps: self.sim_worker.as_ref().map_or(0, |worker| worker.retained_motion_steps),
-            retained_mesh_updates: self.sim_worker.as_ref().map_or(0, |worker| worker.retained_mesh_updates),
-            host_update_timings: self.runtime_host_update_timings,
+            surface_world_steps: self.simulation.sim_worker.as_ref().map_or(0, |worker| worker.surface_steps),
+            rendered_world_steps: self.simulation.sim_worker.as_ref().map_or(0, |worker| worker.rendered_steps),
+            retained_motion_steps: self.simulation.sim_worker.as_ref().map_or(0, |worker| worker.retained_motion_steps),
+            retained_mesh_updates: self.simulation.sim_worker.as_ref().map_or(0, |worker| worker.retained_mesh_updates),
+            host_update_timings: self.host.update_timings,
             host_render_ms: 0.0,
             status_build_ms: 0.0,
             present_period_ms: None,
-            present_ms: self.render_pipeline.debug_last_present_ms(),
-            present_collect_ms: self.render_pipeline.debug_last_collect_ms(),
-            present_terrain_ms: self.render_pipeline.debug_last_terrain_ms(),
-            present_forward_ms: self.render_pipeline.debug_last_forward_ms(),
-            frame_phases_ms: self.render_pipeline.debug_frame_phases_ms(),
-            forward_draw_calls: self.render_pipeline.debug_forward_renderer_stats().0,
+            present_ms: self.render.render_pipeline.debug_last_present_ms(),
+            present_collect_ms: self.render.render_pipeline.debug_last_collect_ms(),
+            present_terrain_ms: self.render.render_pipeline.debug_last_terrain_ms(),
+            present_forward_ms: self.render.render_pipeline.debug_last_forward_ms(),
+            frame_phases_ms: self.render.render_pipeline.debug_frame_phases_ms(),
+            forward_draw_calls: self.render.render_pipeline.debug_forward_renderer_stats().0,
             render_size,
             render_frame_stats,
-            displayed_camera_pos: self.render_limit.last_draw_eye(eye).to_array(),
+            displayed_camera_pos: self.clock.render_limit.last_draw_eye(eye).to_array(),
             camera_pos: format!("{:.1},{:.1},{:.1}", eye.x, eye.y, eye.z),
             camera_target: format!("{:.1},{:.1},{:.1}", target.x, target.y, target.z),
             camera_constraints: view.and_then(|(camera, _)| camera.constraint_bounds())

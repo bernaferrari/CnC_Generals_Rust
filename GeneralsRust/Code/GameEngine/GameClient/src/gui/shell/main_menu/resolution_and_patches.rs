@@ -25,7 +25,7 @@ impl MainMenu {
         if let Some(global) = get_global_data() {
             let mut global = global.write();
             global.x_resolution = new_disp_settings.x_res;
-            global.y_resolution = new_disp_settings.y_res;
+            global.display.y_resolution = new_disp_settings.y_res;
         }
         {
             let header_templates = get_header_template_manager();

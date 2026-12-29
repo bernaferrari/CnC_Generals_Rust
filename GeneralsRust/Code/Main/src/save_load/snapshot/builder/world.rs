@@ -58,7 +58,7 @@ fn validate_flight_decks(snapshot: &WorldSnapshot, world: &GameLogic) -> SaveLoa
         let object = snapshot.objects.get(&deck.carrier_id).ok_or_else(invalid)?;
         let template = super::super::receiving_template::resolve(world, &object.template_name)?
             .ok_or_else(invalid)?;
-        let metadata = template.flight_deck.as_ref().ok_or_else(invalid)?;
+        let metadata = template.docking.flight_deck.as_ref().ok_or_else(invalid)?;
         let cols = metadata.num_cols as usize;
         let capacity = metadata.capacity().ok_or_else(invalid)?;
         if deck.got_info {
@@ -124,9 +124,9 @@ impl SnapshotBuilder {
     }
 
     fn validate_idle_receiver(candidate: &GameLogic) -> SaveLoadResult<()> {
-        if candidate.object_lifecycle_callback_depth != 0
+        if candidate.work.object_lifecycle_callback_depth != 0
             || candidate.host_objects().registered_values().any(|object| {
-                object.demise.kill_score_phase == crate::game_logic::kill_credit::KillScorePhase::Running
+                object.life.demise.kill_score_phase == crate::game_logic::kill_credit::KillScorePhase::Running
             })
         {
             return Err(SaveLoadError::Corrupted(
@@ -199,13 +199,13 @@ impl SnapshotBuilder {
         // callbacks return. A callback in progress has no resumable Rust stack,
         // and a failed native retirement is terminal for this receiving owner.
         if game_logic.host_objects().registered_values().any(|object| {
-            object.demise.kill_score_phase == crate::game_logic::kill_credit::KillScorePhase::Running
+            object.life.demise.kill_score_phase == crate::game_logic::kill_credit::KillScorePhase::Running
         }) {
             return Err(SaveLoadError::Serialization(
                 "Cannot snapshot in-flight scoreTheKill".into(),
             ));
         }
-        if game_logic.object_lifecycle_callback_depth != 0 {
+        if game_logic.work.object_lifecycle_callback_depth != 0 {
             return Err(SaveLoadError::Serialization(
                 "Cannot snapshot an active Object lifecycle callback phase".into(),
             ));
@@ -218,7 +218,7 @@ impl SnapshotBuilder {
 
         if game_logic.script_interpreter().is_some() {
             game_logic
-                .scripting.named_script_cache
+                .scenario.scripting.named_script_cache
                 .validate_for_save(|target| {
                     game_logic.resolve_named_script_target(target).is_some()
                 })
@@ -234,7 +234,7 @@ impl SnapshotBuilder {
         let mut players = self.snapshot_all_players(game_logic)?;
         super::super::player_upgrade_persist::stamp_completed_upgrades(&mut players, game_logic);
 
-        let pending_combat = game_logic.combat_system.pending_combat_snapshot();
+        let pending_combat = game_logic.weapons.combat_system.pending_combat_snapshot();
         let combat_projectile = super::super::combat_projectile_persist::capture_record(game_logic, &pending_combat)?;
         use crate::save_load::snapshot;
         let lifecycle_records = snapshot::LifecycleRecordSnapshots {
@@ -287,7 +287,7 @@ impl SnapshotBuilder {
             frame_number: game_logic.get_current_frame(),
             // Last observed base-seed broadcast for the driving instance
             // (broadcast channel for recorder/skirmish/save reseeds).
-            random_seed: game_logic.logic_base_seed as u64,
+            random_seed: game_logic.timing.logic_base_seed as u64,
 
             objects,
             players,
@@ -300,7 +300,7 @@ impl SnapshotBuilder {
             initial_skirmish: None,
             a10_flight: Some(snapshot::a10_flight_persist::capture(game_logic)?),
             session_clock: game_logic.snapshot_session_clock(),
-            native_hulk_max_lifetime_override: game_logic.draw_effects.native_hulk_max_lifetime_override,
+            native_hulk_max_lifetime_override: game_logic.view.draw_effects.native_hulk_max_lifetime_override,
             special_power_strikes: self.snapshot_special_power_strikes(game_logic)?,
             combat_particles,
             host_upgrades: self.snapshot_host_upgrades(game_logic)?,
@@ -316,7 +316,7 @@ impl SnapshotBuilder {
             player_template_bindings: self.snapshot_player_template_bindings(game_logic)?,
             shroud,
             object_sightings,
-            railroad_cars: game_logic.infrastructure.railroad.capture_continuations_in_order(
+            railroad_cars: game_logic.economy.infrastructure.railroad.capture_continuations_in_order(
                 game_logic.host_objects().registered_values().map(|object| object.id),
             ),
             camera_continuation: Some(super::super::camera_continuation::capture(game_logic)?),
@@ -342,12 +342,12 @@ impl SnapshotBuilder {
             },
             // Driving instance's C++ ADC RNG continuation. Restoring it after
             // reconstruction preserves the source world's future draws.
-            logic_rng_seed_words: game_logic.logic_random.seed_words(),
+            logic_rng_seed_words: game_logic.timing.logic_random.seed_words(),
             // C++ GameStateMap::xfer moves the exact counter early in load.
             next_object_id: game_logic.next_object_id_for_snapshot().0,
             pending_combat,
             combat_projectile,
-            pending_countermeasure_flares: game_logic.countermeasures.pending_flare_spawns().to_vec(),
+            pending_countermeasure_flares: game_logic.special_ops.countermeasures.pending_flare_spawns().to_vec(),
             audio_policy: AudioPolicySnapshot {
                 policy: game_logic.queued_audio_events.policy().clone(),
             },
@@ -366,8 +366,8 @@ impl SnapshotBuilder {
         super::super::player_team_chunks::validate_world_capsule(&snapshot)?;
         super::super::player_team_chunks::validate_roster(&snapshot, &snapshot.player_team)?;
 
-        if let Some(initial) = &game_logic.player_setup.initial_skirmish_admission {
-            if let Some(origin) = game_logic.player_setup.replay_fork_origin.as_deref() {
+        if let Some(initial) = &game_logic.definitions.player_setup.initial_skirmish_admission {
+            if let Some(origin) = game_logic.definitions.player_setup.replay_fork_origin.as_deref() {
                 super::super::initial_skirmish::append_fork(&mut snapshot, origin, initial)?;
             } else {
                 super::super::initial_skirmish::append_to_world(&mut snapshot, initial)?;
@@ -391,7 +391,7 @@ impl SnapshotBuilder {
         game_logic: &GameLogic,
     ) -> SaveLoadResult<generals_sim::shroud::ShroudSnapshot> {
         let mut snapshot = game_logic
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .map(|manager| manager.snapshot_state())
@@ -403,7 +403,7 @@ impl SnapshotBuilder {
         // into the compatibility partition mirror, so the mirror's own queue
         // rides in the same snapshot (PartitionManager.cpp:4624-4658).
         snapshot.partition_grid_pending_undo_reveals = game_logic
-            .world_services
+            .services.world_services
             .snapshot_partition_pending_undo_reveals()
             .iter()
             .map(|entry| generals_sim::shroud::ShroudPendingUndoRevealSnapshot {
@@ -491,8 +491,8 @@ impl SnapshotBuilder {
         self.validate_restore_receiver(snapshot, game_logic)?;
         let initial_skirmish = super::super::initial_skirmish::read_for_restore_with_settings(
             snapshot,
-            game_logic.player_setup.player_template_definitions.as_ref(),
-            game_logic.player_setup.multiplayer_definitions.as_deref(),
+            game_logic.definitions.player_setup.player_template_definitions.as_ref(),
+            game_logic.definitions.player_setup.multiplayer_definitions.as_deref(),
         )?;
         if game_logic.game_mode() == GameMode::Skirmish && initial_skirmish.is_none() {
             return Err(SaveLoadError::Corrupted(
@@ -502,8 +502,8 @@ impl SnapshotBuilder {
         if let Some(initial) = &initial_skirmish {
             initial
                 .validate_definitions_with_settings(
-                    game_logic.player_setup.player_template_definitions.as_ref(),
-                    game_logic.player_setup.multiplayer_definitions.as_deref(),
+                    game_logic.definitions.player_setup.player_template_definitions.as_ref(),
+                    game_logic.definitions.player_setup.multiplayer_definitions.as_deref(),
                 )
                 .map_err(crate::save_load::SaveLoadError::Corrupted)?;
         }
@@ -548,7 +548,7 @@ impl SnapshotBuilder {
         let complete_object_records: std::collections::HashSet<_> =
             snapshot.objects.keys().copied().collect();
         let ai_team_candidate = {
-            let terrain_owner = game_logic.world_services.terrain();
+            let terrain_owner = game_logic.services.world_services.terrain();
             let terrain = terrain_owner.read().map_err(|_| {
                 SaveLoadError::Corrupted("TMAI receiving Terrain unavailable".into())
             })?;
@@ -813,21 +813,21 @@ impl SnapshotBuilder {
         let player_chunk_has_squads = player_team_chunks.players.is_some();
         let object_order = &snapshot.lifecycle_records.object_order;
         // Apply the saved rules before constructing any actors or paths.
-        game_logic.motion_rules = snapshot.world_runtime.motion_rules;
-        game_logic.draw_effects.native_hulk_max_lifetime_override =
+        game_logic.rules.motion_rules = snapshot.world_runtime.motion_rules;
+        game_logic.view.draw_effects.native_hulk_max_lifetime_override =
             snapshot.native_hulk_max_lifetime_override;
-        game_logic.player_setup.replay_fork_origin =
+        game_logic.definitions.player_setup.replay_fork_origin =
             super::super::initial_skirmish::fork_origin(snapshot).cloned().map(Box::new);
-        if game_logic.player_setup.replay_fork_origin.is_some() {
+        if game_logic.definitions.player_setup.replay_fork_origin.is_some() {
             game_logic.select_local_player(initial_skirmish.as_ref().and_then(|s| s.local_slot));
         }
-        game_logic.player_setup.initial_skirmish_admission = initial_skirmish;
+        game_logic.definitions.player_setup.initial_skirmish_admission = initial_skirmish;
         game_logic.reset_victory_runtime_for_load();
         game_logic.clear_victory_observation();
         // These are transient UI births, not snapshot state. Clear for every
         // replacement, including detached snapshots without a camera continuation.
         // Production prepares this direct mutating restore on a detached candidate.
-        game_logic.session_view.world_animations.clear();
+        game_logic.view.session_view.world_animations.clear();
         game_logic.feedback.health_events.clear();
         game_logic.events.ownership_events.clear();
         game_logic.events.economy_events.clear();
@@ -904,8 +904,8 @@ impl SnapshotBuilder {
         // last objects-changed-trigger-areas time; the lazy guard-area scan
         // window must not expire against a pre-save stamp.
         game_logic
-            .area_queries.frame_objects_changed_trigger_areas
-            .set(game_logic.frame);
+            .battle.area_queries.frame_objects_changed_trigger_areas
+            .set(game_logic.timing.frame);
         for (&id, object) in &snapshot.objects {
             if let Some(repair_dock) = object.lifecycle.repair_dock {
                 repair_dock.apply(id, game_logic);
@@ -928,7 +928,7 @@ impl SnapshotBuilder {
         // AI::xfer transfers its version alone. The admitted PlayerList
         // already owns build permissions, and each saved AI owns difficulty.
         self.restore_ai_players(&snapshot.ai_players, game_logic)?;
-        if game_logic.player_setup.replay_fork_origin.is_some() {
+        if game_logic.definitions.player_setup.replay_fork_origin.is_some() {
             crate::skirmish_config::saved_admission::sync_fork_controllers(game_logic);
         }
         self.restore_special_power_strikes(&snapshot.special_power_strikes, game_logic)?;
@@ -949,7 +949,7 @@ impl SnapshotBuilder {
         // its bytes staged until the candidate GameLogic commits; applying
         // them here would mutate the still-playable client's drawables.
         let visual_world = gamelogic::helpers::ClientVisualHandle::new(std::sync::Arc::clone(
-            &game_logic.world_services,
+            &game_logic.services.world_services,
         ));
         restore_objectless_from_client_drawables(&visual_world, &snapshot.client_drawables);
         // The logical builder has no native presentation owner. Its caller
@@ -984,7 +984,7 @@ impl SnapshotBuilder {
                 .map_err(SaveLoadError::Corrupted)?;
             let local_id = game_logic.local_player_id();
             if let Some(local_id) = local_id {
-                let services = game_logic.world_services.clone();
+                let services = game_logic.services.world_services.clone();
                 if let Ok(mut shroud) = services.shroud().lock() {
                     shroud.refresh_radar_shroud_for_player_into(
                         local_id,
@@ -1011,9 +1011,9 @@ impl SnapshotBuilder {
                 .get(id)
                 .expect("A10 preflight validated every live transport object record");
             assert!(restored_a10_registry
-                .restore_transport_lifetime(*id, &actor.visual_draw_identity_token,));
+                .restore_transport_lifetime(*id, &actor.display.visual_draw_identity_token,));
         }
-        game_logic.deliveries.a10_strike = restored_a10_registry;
+        game_logic.special_ops.deliveries.a10_strike = restored_a10_registry;
         game_logic
             .special_power_strikes_mut()
             .reconcile_a10_delivery_ownership(&a10_delivery_candidate.live_strike_ids);
@@ -1052,8 +1052,8 @@ impl SnapshotBuilder {
             if let Some(door) = saved.production_door
                 && let Some(object) = game_logic.host_object_mut(id)
             {
-                object.production.production_doors = door.doors;
-                object.construction.complete_clear_frame = door.construction_complete_clear_frame;
+                object.work.production.production_doors = door.doors;
+                object.work.construction.complete_clear_frame = door.construction_complete_clear_frame;
                 let phase = door.doors.phases[usize::from(door.doors.active_index)];
                 object.apply_production_door_phase(phase);
                 if door.construction_complete_clear_frame > 0 {
@@ -1089,14 +1089,14 @@ impl SnapshotBuilder {
             snapshot.lifecycle_records.dock_queues.as_ref(),
             game_logic,
         )?;
-        game_logic.countermeasures.clear();
+        game_logic.special_ops.countermeasures.clear();
         for saved in snapshot.objects.values() {
             if let Some(state) = &saved.aircraft_countermeasures {
-                game_logic.countermeasures.restore_state(saved.id, state.clone());
+                game_logic.special_ops.countermeasures.restore_state(saved.id, state.clone());
             }
             saved.lifecycle.apply_proximity_updates(saved.id, game_logic);
         }
-        game_logic.countermeasures.restore_pending_flare_spawns(
+        game_logic.special_ops.countermeasures.restore_pending_flare_spawns(
             snapshot.pending_countermeasure_flares.clone(),
         );
         super::super::deliver_payload_persist::apply(
@@ -1173,7 +1173,7 @@ impl SnapshotBuilder {
         )?;
         // Keep the exit deadline overlay at its existing point in world restore.
         for object in game_logic.objects.registered_values_mut() {
-            object.passengers.frame_exit_not_busy = snapshot
+            object.transit.passengers.frame_exit_not_busy = snapshot
                 .objects
                 .get(&object.id)
                 .map_or(0, |saved| saved.lifecycle.frame_exit_not_busy);
@@ -1238,19 +1238,19 @@ impl SnapshotBuilder {
                 && let Some(object) = game_logic.host_object_mut(id)
             {
                 object.set_detector_state(detector.enabled, detector.range, detector.rate_frames);
-                object.detector.next_scan_frame = detector.next_scan_frame;
+                object.sensors.detector.next_scan_frame = detector.next_scan_frame;
             }
         }
 
         game_logic
-            .combat_system
+            .weapons.combat_system
             .restore_pending_combat(&pending);
-        game_logic.combat_system.restore_historic_damage(projectile_continuation.history);
+        game_logic.weapons.combat_system.restore_historic_damage(projectile_continuation.history);
         game_logic
             .queued_audio_events
             .restore_policy(snapshot.audio_policy.policy.clone());
         game_logic
-            .combat_system
+            .weapons.combat_system
             .restore_live_projectile_arena(projectile_continuation.arena);
         // Runtime birth tokens belong to this receiving world, not the saved world.
         game_logic.rebind_projectile_actor_births();
@@ -1301,8 +1301,8 @@ impl SnapshotBuilder {
         // Recreating objects may consume random values; install the saved
         // continuation only after every restore operation succeeds. This is
         // instance state, including for callers of the direct builder API.
-        game_logic.logic_base_seed = snapshot.random_seed as u32;
-        game_logic.logic_random.set_seed_words(snapshot.logic_rng_seed_words);
+        game_logic.timing.logic_base_seed = snapshot.random_seed as u32;
+        game_logic.timing.logic_random.set_seed_words(snapshot.logic_rng_seed_words);
 
         // Saved destinations and paths are canonical state, not fresh movement
         // cues. Discard only this receiver's transient restore observations.
@@ -1350,13 +1350,13 @@ impl SnapshotBuilder {
         // C++ Pathfinder cells are transient; AI loadPostProcess registers
         // goals again after the receiving actors and their state exist.
         game_logic.pathfinding_system.map_ready = pathfinder_ready;
-        game_logic.pathfinding_system.grid.courtesy = game_logic.motion_rules.enhanced();
+        game_logic.pathfinding_system.grid.courtesy = game_logic.rules.motion_rules.enhanced();
         let restored_path_goals = game_logic
             .pathfinding_system
             .grid
             .restore_path_goals(game_logic.objects.read(), pathfinder_ready);
         if let Some(record) = snapshot.lifecycle_records.ai_teams.as_ref() {
-            game_logic.parked_hulls = record.parked_hulls.clone();
+            game_logic.logistics.parked_hulls = record.parked_hulls.clone();
             game_logic.mark_parked_hulls();
         }
         let cell_claims = snapshot.lifecycle_records.ai_teams.as_ref()
@@ -1369,17 +1369,17 @@ impl SnapshotBuilder {
                 .expect("restored AI remains registered");
             // Preserve the saved standing claim in both modes. Only Enhanced
             // reinstates saved goals over the AI post-load calculations.
-            let ground = cell_claims.is_some() && object.pathfind_layer == 1 && object.navigation.pathfind_goal_layer == 1;
-            if ground && game_logic.motion_rules.enhanced() {
+            let ground = cell_claims.is_some() && object.motion.pathfind_layer == 1 && object.motion.navigation.pathfind_goal_layer == 1;
+            if ground && game_logic.rules.motion_rules.enhanced() {
                 continue;
             }
-            object.navigation.pathfind_goal_cell = goal.cell;
+            object.motion.navigation.pathfind_goal_cell = goal.cell;
             if !ground && let Some(position_cell) = goal.position_cell {
-                object.navigation.pathfind_cur_cell = position_cell;
+                object.motion.navigation.pathfind_cur_cell = position_cell;
             }
             if let Some(ground) = goal.ground_layer {
-                object.navigation.pathfind_goal_layer = ground.layer;
-                object.navigation.pathfind_goal_on_ground = ground.on_ground;
+                object.motion.navigation.pathfind_goal_layer = ground.layer;
+                object.motion.navigation.pathfind_goal_on_ground = ground.on_ground;
             }
         }
         if let Some(claims) = cell_claims {
@@ -1387,7 +1387,7 @@ impl SnapshotBuilder {
             // Whoever stands on a bridge holds the deck, not the ground below.
             for id in game_logic.objects.ordered_ids().to_vec() {
                 let Some(object) = game_logic.objects.get(&id) else { continue };
-                if object.pathfind_layer == 1 || object.navigation.pathfind_cur_cell.0 < 0 {
+                if object.motion.pathfind_layer == 1 || object.motion.navigation.pathfind_cur_cell.0 < 0 {
                     continue;
                 }
                 let grid = &mut game_logic.pathfinding_system.grid;
@@ -1427,7 +1427,7 @@ impl SnapshotBuilder {
         game_logic
             .pathfinding_system
             .grid
-            .observe_landscape(&game_logic.environment.landscape.ground);
+            .observe_landscape(&game_logic.battle.environment.landscape.ground);
         Ok(())
     }
 }

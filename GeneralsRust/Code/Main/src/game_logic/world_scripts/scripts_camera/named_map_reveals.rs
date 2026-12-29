@@ -6,7 +6,7 @@ use generals_sim::{GameLogicError, GameLogicResult};
 impl HostScriptExecutionDriver<'_> {
     pub(super) fn receiving_map_waypoint(&self, name: &str) -> GameLogicResult<Option<glam::Vec3>> {
         let terrain =
-            self.world.world_services.terrain().read().map_err(|_| {
+            self.world.services.world_services.terrain().read().map_err(|_| {
                 GameLogicError::Threading("Failed to lock receiving terrain".into())
             })?;
         Ok(terrain
@@ -35,13 +35,13 @@ impl HostScriptExecutionDriver<'_> {
             1u32.checked_shl(id).unwrap_or(0)
         } else {
             self.world
-                .players
+                .roster.players
                 .values()
                 .filter(|player| player.is_human)
                 .filter_map(|player| 1u32.checked_shl(player.id))
                 .fold(0, |mask, player_bit| mask | player_bit)
         };
-        let mut shroud = self.world.world_services.shroud().lock().map_err(|_| {
+        let mut shroud = self.world.services.world_services.shroud().lock().map_err(|_| {
             GameLogicError::Threading("Failed to lock receiving ShroudManager".into())
         })?;
         shroud.apply_temporary_waypoint_visibility(operation, &position, radius, mask);
@@ -63,7 +63,7 @@ impl HostScriptExecutionDriver<'_> {
         else {
             return Ok(());
         };
-        let mut shroud = self.world.world_services.shroud().lock().map_err(|_| {
+        let mut shroud = self.world.services.world_services.shroud().lock().map_err(|_| {
             GameLogicError::Threading("Failed to lock receiving ShroudManager".into())
         })?;
         match operation {
@@ -117,7 +117,7 @@ mod tests {
             });
         }
         world
-            .world_services
+            .services.world_services
             .terrain()
             .write()
             .unwrap()
@@ -181,7 +181,7 @@ mod tests {
 
     fn counters(world: &GameLogic) -> Vec<i32> {
         world
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .unwrap()

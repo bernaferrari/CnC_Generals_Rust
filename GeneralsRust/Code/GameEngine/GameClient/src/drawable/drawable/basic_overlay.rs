@@ -363,7 +363,7 @@ impl BasicDrawable {
 
     fn show_object_health_enabled(&self) -> bool {
         get_global_data()
-            .map(|data| data.read().show_object_health)
+            .map(|data| data.read().diagnostics.show_object_health)
             .unwrap_or(false)
     }
 

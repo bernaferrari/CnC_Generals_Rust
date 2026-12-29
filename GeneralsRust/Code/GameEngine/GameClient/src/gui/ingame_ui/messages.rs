@@ -57,55 +57,55 @@ impl InGameUI {
     fn add_message_text(&mut self, text: &str, rgb_color: Option<u32>) {
         // Ten men lost in one volley are one line with a count, not ten lines
         // that push everything else off the screen.
-        let said = self.messages.iter().enumerate()
+        let said = self.messages.messages.iter().enumerate()
             .find_map(|(i, m)| Some((i, Self::times_said(&m.text, text)?)));
         if let Some((i, times)) = said {
-            let mut line = self.messages.remove(i);
+            let mut line = self.messages.messages.remove(i);
             line.text = format!("{text} x{}", times + 1);
             line.color = line.original_color;
-            line.creation_frame = self.current_frame;
-            self.messages.insert(0, line);
+            line.creation_frame = self.clock.current_frame;
+            self.messages.messages.insert(0, line);
             return;
         }
         // C++ addMessageText has no m_messagesOn gate — toggle only hides draw.
-        let color1 = rgb_color.unwrap_or(self.message_color1);
-        let color2 = rgb_color.unwrap_or(self.message_color2);
+        let color1 = rgb_color.unwrap_or(self.messages.color1);
+        let color2 = rgb_color.unwrap_or(self.messages.color2);
         // C++ reads `m_uiMessages[1].color` — the live, possibly faded color.
-        let newest = self.messages.first().map(|m| m.color).unwrap_or(0);
-        let color = Self::next_message_color(self.messages.is_empty(), newest, color1, color2);
+        let newest = self.messages.messages.first().map(|m| m.color).unwrap_or(0);
+        let color = Self::next_message_color(self.messages.messages.is_empty(), newest, color1, color2);
 
         let msg = MessageText {
             text: text.to_string(),
             color,
             original_color: color,
-            creation_frame: self.current_frame,
+            creation_frame: self.clock.current_frame,
         };
 
-        self.messages.insert(0, msg);
-        if self.messages.len() > MAX_UI_MESSAGES {
-            self.messages.truncate(MAX_UI_MESSAGES);
+        self.messages.messages.insert(0, msg);
+        if self.messages.messages.len() > MAX_UI_MESSAGES {
+            self.messages.messages.truncate(MAX_UI_MESSAGES);
         }
     }
 
     pub fn toggle_messages(&mut self) -> bool {
-        self.messages_enabled = !self.messages_enabled;
-        self.messages_enabled
+        self.messages.messages_enabled = !self.messages.messages_enabled;
+        self.messages.messages_enabled
     }
 
     /// C++ InGameUI::update message fade (InGameUI.cpp:1636-1661).
     pub fn expire_messages(&mut self) {
-        let message_timeout = Self::message_timeout_frames(self.message_delay_ms);
-        let current_frame = self.current_frame;
-        let mut i = self.messages.len();
+        let message_timeout = Self::message_timeout_frames(self.messages.delay_ms);
+        let current_frame = self.clock.current_frame;
+        let mut i = self.messages.messages.len();
         while i > 0 {
             i -= 1;
-            let age = current_frame.saturating_sub(self.messages[i].creation_frame);
-            let (r, g, b, orig_a) = Self::unpack_argb(self.messages[i].original_color);
+            let age = current_frame.saturating_sub(self.messages.messages[i].creation_frame);
+            let (r, g, b, orig_a) = Self::unpack_argb(self.messages.messages[i].original_color);
             let new_a = Self::message_alpha_at_age(orig_a, age, message_timeout);
             if new_a == 0 {
-                self.messages.remove(i);
+                self.messages.messages.remove(i);
             } else {
-                self.messages[i].color = Self::pack_argb(r, g, b, new_a);
+                self.messages.messages[i].color = Self::pack_argb(r, g, b, new_a);
             }
         }
     }
@@ -124,12 +124,12 @@ impl InGameUI {
     }
 
     pub fn get_messages(&self) -> &[MessageText] {
-        &self.messages
+        &self.messages.messages
     }
 
     /// C++ InGameUI::freeMessageResources — ScoreScreen finishSinglePlayerInit.
     pub fn free_message_resources(&mut self) {
-        self.messages.clear();
+        self.messages.messages.clear();
     }
 
     // ── Military subtitle system ─────────────────────────────────────────
@@ -152,26 +152,26 @@ impl InGameUI {
         let multiplier_x = self.screen_size.x / 800.0;
         let multiplier_y = self.screen_size.y / 600.0;
 
-        let pos_x = self.military_caption_position.0 as f32 * multiplier_x;
-        let pos_y = self.military_caption_position.1 as f32 * multiplier_y;
+        let pos_x = self.captions.position.0 as f32 * multiplier_x;
+        let pos_y = self.captions.position.1 as f32 * multiplier_y;
 
-        let lifetime_frame = self.current_frame + (30 * duration_ms as u32) / 1000;
+        let lifetime_frame = self.clock.current_frame + (30 * duration_ms as u32) / 1000;
         self.disable_tooltips_until(lifetime_frame);
 
-        let color = ((self.military_caption_color.3 as u32) << 24)
-            | ((self.military_caption_color.0 as u32) << 16)
-            | ((self.military_caption_color.1 as u32) << 8)
-            | (self.military_caption_color.2 as u32);
+        let color = ((self.captions.color.3 as u32) << 24)
+            | ((self.captions.color.0 as u32) << 16)
+            | ((self.captions.color.1 as u32) << 8)
+            | (self.captions.color.2 as u32);
 
-        self.current_military_subtitle = Some(MilitarySubtitle {
+        self.captions.current_military_subtitle = Some(MilitarySubtitle {
             text: title,
             index: 0,
             position: (pos_x, pos_y),
             lifetime_frame,
             block_drawn: true,
-            block_begin_frame: self.current_frame,
+            block_begin_frame: self.clock.current_frame,
             block_pos: (pos_x, pos_y),
-            increment_on_frame: self.current_frame + Self::military_caption_delay_frames(),
+            increment_on_frame: self.clock.current_frame + Self::military_caption_delay_frames(),
             color,
             display_lines: vec![String::new()],
             current_display_string: 0,
@@ -365,24 +365,24 @@ impl InGameUI {
     }
 
     pub fn remove_military_subtitle(&mut self) {
-        self.current_military_subtitle = None;
+        self.captions.current_military_subtitle = None;
         self.clear_tooltips_disabled();
     }
 
     pub fn disable_tooltips_until(&mut self, frame_num: u32) {
-        if frame_num > self.tooltips_disabled_until {
-            self.tooltips_disabled_until = frame_num;
+        if frame_num > self.windows.tooltips_disabled_until {
+            self.windows.tooltips_disabled_until = frame_num;
         }
     }
 
     pub fn clear_tooltips_disabled(&mut self) {
-        self.tooltips_disabled_until = 0;
+        self.windows.tooltips_disabled_until = 0;
     }
 
     /// `audio` is the TheAudio of the engine this UI's client presents.
     fn update_military_subtitle(&mut self, audio: Option<&TheAudio>) {
-        let had_subtitle = self.current_military_subtitle.is_some();
-        if let Some(subtitle) = self.current_military_subtitle.as_mut() {
+        let had_subtitle = self.captions.current_military_subtitle.is_some();
+        if let Some(subtitle) = self.captions.current_military_subtitle.as_mut() {
             if TheScriptEngine::is_time_frozen_script() {
                 subtitle.lifetime_frame = subtitle.lifetime_frame.saturating_sub(1);
                 subtitle.block_begin_frame = subtitle.block_begin_frame.saturating_sub(1);
@@ -394,8 +394,8 @@ impl InGameUI {
         let char_width = self.caption_char_width();
         let delay_frames = Self::military_caption_delay_frames();
         if Self::update_military_subtitle_state(
-            &mut self.current_military_subtitle,
-            self.current_frame,
+            &mut self.captions.current_military_subtitle,
+            self.clock.current_frame,
             speed_frames,
             line_height,
             char_width,
@@ -407,7 +407,7 @@ impl InGameUI {
             }
         }
         // C++ removeMilitarySubtitle (InGameUI.cpp:4099) clears tooltips on fade-out.
-        if had_subtitle && self.current_military_subtitle.is_none() {
+        if had_subtitle && self.captions.current_military_subtitle.is_none() {
             self.clear_tooltips_disabled();
         }
     }
@@ -420,13 +420,13 @@ impl InGameUI {
     fn military_caption_line_height(&self) -> i32 {
         let point_size = crate::global_language::get_global_language_data()
             .read()
-            .map(|data| data.adjust_font_size(self.military_caption_point_size))
-            .unwrap_or(self.military_caption_point_size)
+            .map(|data| data.adjust_font_size(self.captions.point_size))
+            .unwrap_or(self.captions.point_size)
             .max(1);
         crate::gui::game_font::get_font(
-            &self.military_caption_font,
+            &self.captions.font,
             point_size,
-            self.military_caption_bold,
+            self.captions.bold,
         )
         .map(|font| font.height)
         .unwrap_or_else(|| crate::gui::font::font_pixel_size(point_size))
@@ -511,13 +511,13 @@ impl InGameUI {
     }
 
     fn caption_char_width(&self) -> f32 {
-        self.military_caption_point_size.max(1) as f32 * 0.6
+        self.captions.point_size.max(1) as f32 * 0.6
     }
 
     fn military_caption_speed_frames(&self) -> u32 {
         get_global_language_read()
             .map(|language| language.military_caption_speed.max(0) as u32)
-            .unwrap_or_else(|| self.military_caption_speed.max(0) as u32)
+            .unwrap_or_else(|| self.captions.speed.max(0) as u32)
     }
 
     // ── Popup message system ─────────────────────────────────────────────

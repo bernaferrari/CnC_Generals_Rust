@@ -8,16 +8,16 @@ impl GameLogic {
         template: &mut ThingTemplate,
         definition: &ObjectDefinition,
     ) {
-        template.body_initial_health = None;
-        template.body_definition_error = None;
+        template.body.body_initial_health = None;
+        template.body.body_definition_error = None;
         // ActiveBody is initialized before any onCreate/onBuildComplete callback.
         // Retain the effective receiving module rather than discovering InitialHealth
         // from whichever Core factory happens to be installed at construction.
-        template.highlander_body = definition
+        template.body.highlander_body = definition
             .behavior_modules
             .iter()
             .any(|module| module.class_name.eq_ignore_ascii_case("HighlanderBody"));
-        template.body_kind = definition.behavior_modules.iter().find_map(|module| {
+        template.body.body_kind = definition.behavior_modules.iter().find_map(|module| {
             crate::game_logic::thing::BodyKind::from_module_class(&module.class_name)
         });
         if let Some(body) = definition.behavior_modules.iter().find(|module| {
@@ -44,17 +44,17 @@ impl GameLogic {
                         template.set_health(health);
                     }
                     _ => {
-                        template.body_definition_error =
+                        template.body.body_definition_error =
                             Some(format!("invalid {} MaxHealth: {value}", body.class_name));
                     }
                 },
             }
             match body.attribute("InitialHealth") {
-                None => template.body_initial_health = Some(0.0),
+                None => template.body.body_initial_health = Some(0.0),
                 Some(value) => match game_engine::common::ini::INI::parse_real(value.trim()) {
-                    Ok(health) if health.is_finite() => template.body_initial_health = Some(health),
+                    Ok(health) if health.is_finite() => template.body.body_initial_health = Some(health),
                     _ => {
-                        template.body_definition_error = Some(format!(
+                        template.body.body_definition_error = Some(format!(
                             "invalid {} InitialHealth: {value}",
                             body.class_name
                         ))
@@ -100,18 +100,18 @@ impl GameLogic {
         &mut self,
         content: crate::assets::ReceivingStartupContent,
     ) -> Result<(), String> {
-        let modules = self.object_content.receiving_module_content.take();
-        let objects = self.object_content.receiving_object_definitions.take();
-        let templates = std::mem::take(&mut self.templates);
-        let weapons = (self.combat_rules.weapon_definition_base.clone(), self.combat_rules.weapon_definitions.clone());
-        let projectiles = self.combat_rules.projectile_definitions.clone();
+        let modules = self.definitions.object_content.receiving_module_content.take();
+        let objects = self.definitions.object_content.receiving_object_definitions.take();
+        let templates = std::mem::take(&mut self.definitions.templates);
+        let weapons = (self.rules.combat_rules.weapon_definition_base.clone(), self.rules.combat_rules.weapon_definitions.clone());
+        let projectiles = self.rules.combat_rules.projectile_definitions.clone();
         let result = self.admit_startup_content(content);
         if result.is_err() {
-            self.object_content.receiving_module_content = modules;
-            self.object_content.receiving_object_definitions = objects;
-            self.templates = templates;
-            (self.combat_rules.weapon_definition_base, self.combat_rules.weapon_definitions) = weapons;
-            self.combat_rules.projectile_definitions = projectiles;
+            self.definitions.object_content.receiving_module_content = modules;
+            self.definitions.object_content.receiving_object_definitions = objects;
+            self.definitions.templates = templates;
+            (self.rules.combat_rules.weapon_definition_base, self.rules.combat_rules.weapon_definitions) = weapons;
+            self.rules.combat_rules.projectile_definitions = projectiles;
             self.invalidate_build_facility_template_names_cache();
         }
         result
@@ -124,14 +124,14 @@ impl GameLogic {
         source: crate::assets::ReceivingObjectContent,
         weapons: Option<generals_sim::weapon::WeaponCatalog>,
     ) -> Result<(), String> {
-        if self.object_content.receiving_module_content.is_some() || !self.objects.registered_is_empty() {
+        if self.definitions.object_content.receiving_module_content.is_some() || !self.objects.registered_is_empty() {
             return Err("Receiving module content must be admitted before live Objects".into());
         }
         // The opaque producer pairs both projections from identical ordered
         // source bytes. Reject a missing incoming authored identity before
         // replacing even the fresh world's current definition projection.
-        for (name, template) in &self.templates {
-            if template.receiving_object_definition.is_some()
+        for (name, template) in &self.definitions.templates {
+            if template.modules.receiving_object_definition.is_some()
                 && source.module_content().admitted_template(name).is_none()
             {
                 return Err(format!(
@@ -146,21 +146,21 @@ impl GameLogic {
         let projectile_candidate =
             crate::game_logic::projectile_definitions::ProjectileDefinitions::from_effective_definitions(
                 projections.rows().map(|row| (row.name.as_str(), row.as_ref())),
-                self.combat_rules.physics_definitions.effective.gravity,
+                self.rules.combat_rules.physics_definitions.effective.gravity,
             )?
-            .with_locomotors(self.combat_rules.locomotor_definitions.receiving());
-        self.templates.clear();
+            .with_locomotors(self.rules.combat_rules.locomotor_definitions.receiving());
+        self.definitions.templates.clear();
         self.invalidate_build_facility_template_names_cache();
         self.setup_templates();
         let definition_arcs: Vec<std::sync::Arc<ObjectDefinition>> =
             projections.rows().cloned().collect();
-        self.object_content.receiving_object_definitions = Some(projections);
+        self.definitions.object_content.receiving_object_definitions = Some(projections);
         self.seed_asset_definition_templates_from_arcs(&definition_arcs, None, Some(&content))?;
-        self.combat_rules.projectile_definitions = projectile_candidate;
-        self.object_content.receiving_module_content = Some(content);
+        self.rules.combat_rules.projectile_definitions = projectile_candidate;
+        self.definitions.object_content.receiving_module_content = Some(content);
         self.refresh_receiving_client_templates();
-        self.object_content.receiving_map_overrides_applied = false;
-        self.object_content.receiving_template_baseline =
+        self.definitions.object_content.receiving_map_overrides_applied = false;
+        self.definitions.object_content.receiving_template_baseline =
             Some(crate::game_logic::game_logic::host::ReceivingTemplateBaseline::MatchesLive);
         Ok(())
     }
@@ -170,11 +170,11 @@ impl GameLogic {
     /// can select the explicit Compatibility presentation route.
     pub(crate) fn admit_object_client_template(&mut self, name: &str) -> Result<(), String> {
         let template = self
-            .templates
+            .definitions.templates
             .get(name)
             .ok_or_else(|| format!("Missing receiving Object template {name}"))?;
-        if self.object_content.receiving_module_content.is_none() {
-            if template.receiving_object_definition.is_none() {
+        if self.definitions.object_content.receiving_module_content.is_none() {
+            if template.modules.receiving_object_definition.is_none() {
                 return Ok(());
             }
             return Err(format!(
@@ -182,7 +182,7 @@ impl GameLogic {
             ));
         }
         let plan = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.admitted_template(name))
             .ok_or_else(|| {
@@ -190,12 +190,12 @@ impl GameLogic {
             })?;
 
         let template = self
-            .templates
+            .definitions.templates
             .get_mut(name)
             .expect("template loan ended above");
         template.bind_receiving_template_facts(
             &plan,
-            self.object_content.receiving_module_content
+            self.definitions.object_content.receiving_module_content
                 .as_ref()
                 .expect("receiving branch retained owner"),
         )?;
@@ -204,7 +204,7 @@ impl GameLogic {
     }
 
     pub(in super::super::super) fn should_track_player_stats(&self) -> bool {
-        self.get_total_play_time() > 0.0 || self.frame > 0
+        self.get_total_play_time() > 0.0 || self.timing.frame > 0
     }
 
     pub(in super::super::super) fn live_score_counts_as_unit_create(obj: &Object) -> bool {
@@ -242,13 +242,13 @@ impl GameLogic {
         if !Self::live_score_counts_as_unit_create(obj) {
             return;
         }
-        let template = obj.template_name.clone();
+        let template = obj.identity.template_name.clone();
         let score_kind = super::super::super::score_kind_of(obj.get_template());
         let player_id = obj
             .owner_player_id
             .or_else(|| self.player_id_for_team(obj.team));
         if let Some(player_id) = player_id {
-            if let Some(player) = self.players.get_mut(&player_id) {
+            if let Some(player) = self.roster.players.get_mut(&player_id) {
                 player.statistics.record_built(&template, &score_kind);
             }
         }
@@ -267,13 +267,13 @@ impl GameLogic {
         if !Self::live_score_counts_as_building_create(obj) {
             return;
         }
-        let template = obj.template_name.clone();
+        let template = obj.identity.template_name.clone();
         let score_kind = super::super::super::score_kind_of(obj.get_template());
         let player_id = obj
             .owner_player_id
             .or_else(|| self.player_id_for_team(obj.team));
         if let Some(player_id) = player_id {
-            if let Some(player) = self.players.get_mut(&player_id) {
+            if let Some(player) = self.roster.players.get_mut(&player_id) {
                 player.statistics.record_built(&template, &score_kind);
             }
         }
@@ -435,14 +435,14 @@ impl GameLogic {
     ) -> Result<ThingTemplate, String> {
         let build = || -> Result<ThingTemplate, String> {
             let mut template = ThingTemplate::new(template_name);
-            template.armor_definitions = Some(std::sync::Arc::new(
+            template.body.armor_definitions = Some(std::sync::Arc::new(
                 generals_sim::armor::ArmorDefinitions::new(),
             ));
-            template.native_die_declarations = Some(
+            template.modules.native_die_declarations = Some(
                 crate::game_logic::native_die_definition::bind(&definition.behavior_modules)
                     .into_boxed_slice(),
             );
-            template.voice_defect = definition
+            template.audio.voice_defect = definition
                 .attributes
                 .iter()
                 .find_map(|(key, value)| {
@@ -451,7 +451,7 @@ impl GameLogic {
                 })
                 .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("None"))
                 .map(str::to_owned);
-            template.voice_fear = definition
+            template.audio.voice_fear = definition
                 .attributes
                 .iter()
                 .find_map(|(key, value)| {
@@ -461,7 +461,7 @@ impl GameLogic {
                 .and_then(|value| value.split_whitespace().next())
                 .filter(|name| !name.eq_ignore_ascii_case("NoSound"))
                 .map(str::to_owned);
-            template.sound_promoted = [
+            template.audio.sound_promoted = [
                 "SoundPromotedVeteran",
                 "SoundPromotedElite",
                 "SoundPromotedHero",
@@ -479,9 +479,9 @@ impl GameLogic {
                 &definition.behavior_modules,
             ) {
                 Ok(definitions) => {
-                    template.native_lifecycle_definitions = Some(definitions.into_boxed_slice())
+                    template.modules.native_lifecycle_definitions = Some(definitions.into_boxed_slice())
                 }
-                Err(error) => template.native_lifecycle_error = Some(error),
+                Err(error) => template.modules.native_lifecycle_error = Some(error),
             }
             Self::apply_authored_template_metadata_with_arc(
                 &mut template,
@@ -500,7 +500,7 @@ impl GameLogic {
                     );
                 }
             }
-            template.radar_upgrade_rules = Some(
+            template.vision.radar_upgrade_rules = Some(
                 definition
                     .behavior_modules
                     .iter()
@@ -508,7 +508,7 @@ impl GameLogic {
                     .map(crate::game_logic::host_radar::RadarUpgradeRules::from_definition)
                     .collect(),
             );
-            template.radar_extend_frames = definition
+            template.vision.radar_extend_frames = definition
                 .behavior_modules
                 .iter()
                 .find(|module| module.class_name.eq_ignore_ascii_case("RadarUpdate"))
@@ -520,7 +520,7 @@ impl GameLogic {
                         .map(|milliseconds| (milliseconds * 30.0 / 1000.0) as u32)
                         .unwrap_or(0)
                 });
-            template.authored_instant_death = Some(
+            template.destruction.authored_instant_death = Some(
                 definition
                     .behavior_modules
                     .iter()
@@ -541,7 +541,7 @@ impl GameLogic {
                     })
                     .collect(),
             );
-            template.authored_slow_death = Some(
+            template.destruction.authored_slow_death = Some(
                 definition
                     .behavior_modules
                     .iter()
@@ -635,7 +635,7 @@ impl GameLogic {
             if let Some(texture_name) = primary_texture {
                 let texture_name = texture_name.trim();
                 if !texture_name.is_empty() && !texture_name.eq_ignore_ascii_case("none") {
-                    template.texture_name = Some(texture_name.to_string());
+                    template.draw.texture_name = Some(texture_name.to_string());
                 }
             }
 
@@ -678,7 +678,7 @@ impl GameLogic {
             // The dock module, not a spelling convention, identifies a drop-off
             // building.  This also lets preferred-dock selection recognize retail
             // faction variants whose template name is not a host bootstrap name.
-            if template.dock_kind == crate::game_logic::DockKind::SupplyCenter {
+            if template.docking.dock_kind == crate::game_logic::DockKind::SupplyCenter {
                 template.add_kind_of(KindOf::SupplyCenter);
             }
             if kind_of.contains("selectable") || is_structure {
@@ -710,7 +710,7 @@ impl GameLogic {
 
             // Synthetic definitions may use the old bootstrap estimate, but an
             // actual Body's zero/small maximum must survive all later binding.
-            if template.body_kind.is_none() && template.max_health <= 1.0 {
+            if template.body.body_kind.is_none() && template.body.max_health <= 1.0 {
                 template.set_health(if is_structure { 1200.0 } else { 250.0 });
             }
 
@@ -722,12 +722,12 @@ impl GameLogic {
                     .filter_map(|s| s.parse::<f32>().ok())
                     .collect();
                 if !vals.is_empty() {
-                    template.experience_value = vals[0];
+                    template.veterancy.experience_value = vals[0];
                     let mut table = [vals[0]; 4];
                     for (i, v) in vals.iter().take(4).enumerate() {
                         table[i] = *v;
                     }
-                    template.experience_values = table;
+                    template.veterancy.experience_values = table;
                 }
             }
 
@@ -741,7 +741,7 @@ impl GameLogic {
                         table[i] = v;
                     }
                 }
-                template.skill_point_values = table;
+                template.veterancy.skill_point_values = table;
             }
 
             if let Some(req) = Self::object_definition_attr(definition, "experiencerequired") {
@@ -752,27 +752,27 @@ impl GameLogic {
                 // C++ list is [Regular, Veteran, Elite, Heroic]; host thresholds
                 // are [Veteran, Elite, Heroic].
                 if vals.len() >= 4 {
-                    template.veterancy_xp_thresholds = [vals[1], vals[2], vals[3]];
+                    template.veterancy.veterancy_xp_thresholds = [vals[1], vals[2], vals[3]];
                 } else if vals.len() == 3 {
-                    template.veterancy_xp_thresholds = [vals[0], vals[1], vals[2]];
+                    template.veterancy.veterancy_xp_thresholds = [vals[0], vals[1], vals[2]];
                 }
             }
 
             if let Some(trainable) = Self::object_definition_attr(definition, "istrainable") {
-                template.is_trainable = matches!(
+                template.veterancy.is_trainable = matches!(
                     trainable.trim().to_ascii_lowercase().as_str(),
                     "yes" | "true" | "1"
                 );
             }
 
             if let Some(enter_guard) = Self::object_definition_attr(definition, "enterguard") {
-                template.enter_guard = matches!(
+                template.ai.enter_guard = matches!(
                     enter_guard.trim().to_ascii_lowercase().as_str(),
                     "yes" | "true" | "1"
                 );
             }
             if let Some(hijack_guard) = Self::object_definition_attr(definition, "hijackguard") {
-                template.hijack_guard = matches!(
+                template.ai.hijack_guard = matches!(
                     hijack_guard.trim().to_ascii_lowercase().as_str(),
                     "yes" | "true" | "1"
                 );
@@ -792,7 +792,7 @@ impl GameLogic {
                 if let Some(name) = Self::object_definition_attr(definition, key) {
                     let trimmed = name.trim();
                     if !trimmed.is_empty() {
-                        std::sync::Arc::make_mut(&mut template.upgrade_cameo_names)[i] = trimmed.to_string();
+                        std::sync::Arc::make_mut(&mut template.construction.upgrade_cameo_names)[i] = trimmed.to_string();
                     }
                 }
             }
@@ -804,10 +804,10 @@ impl GameLogic {
             if let Some(armor_val) = Self::object_definition_attr(definition, "armor")
                 .and_then(|s| s.trim().parse::<f32>().ok())
             {
-                template.armor = armor_val;
+                template.body.armor = armor_val;
             }
 
-            template.armor_sets = definition
+            template.body.armor_sets = definition
                 .armor_sets
                 .iter()
                 .map(|set| {
@@ -827,16 +827,16 @@ impl GameLogic {
                 })
                 .collect();
             if let Some(cap) = definition.subdual_damage_cap.filter(|cap| cap.is_finite()) {
-                template.subdual_damage_cap = cap.max(0.0);
+                template.body.subdual_damage_cap = cap.max(0.0);
             }
             if let Some(rate) = definition.subdual_heal_rate_frames {
-                template.subdual_heal_rate_frames = rate;
+                template.body.subdual_heal_rate_frames = rate;
             }
             if let Some(amount) = definition
                 .subdual_heal_amount
                 .filter(|amount| amount.is_finite())
             {
-                template.subdual_heal_amount = amount.max(0.0);
+                template.body.subdual_heal_amount = amount.max(0.0);
             }
 
             // C++ ThingTemplate.cpp:100 INI::parseReal VisionRange. 0 is authored.
@@ -844,7 +844,7 @@ impl GameLogic {
                 .and_then(|s| s.trim().parse::<f32>().ok())
                 .filter(|v| v.is_finite())
             {
-                template.sight_range = sight;
+                template.vision.sight_range = sight;
             }
 
             // C++ Object.cpp doShroudReveal uses getShroudClearingRange, not VisionRange.
@@ -852,18 +852,18 @@ impl GameLogic {
                 .and_then(|s| s.trim().parse::<f32>().ok())
                 .filter(|v| v.is_finite())
             {
-                template.shroud_clearing_range = scr;
+                template.vision.shroud_clearing_range = scr;
             }
 
             if let Some(r) = Self::object_definition_attr(definition, "shroudrevealtoallrange")
                 .and_then(|s| s.trim().parse::<f32>().ok())
                 .filter(|v| v.is_finite())
             {
-                template.shroud_reveal_to_all_range = r;
+                template.vision.shroud_reveal_to_all_range = r;
             }
 
             if let Some(raw) = Self::object_definition_attr(definition, "radarpriority") {
-                template.radar_priority = match raw.trim().to_ascii_uppercase().as_str() {
+                template.vision.radar_priority = match raw.trim().to_ascii_uppercase().as_str() {
                     "NOT_ON_RADAR" => 1,
                     "STRUCTURE" => 2,
                     "UNIT" => 3,
@@ -877,12 +877,12 @@ impl GameLogic {
             if let Some(level) = Self::object_definition_attr(definition, "crusherlevel")
                 .and_then(|s| s.trim().parse::<u8>().ok())
             {
-                template.crusher_level = level;
+                template.physics.crusher_level = level;
             }
             if let Some(level) = Self::object_definition_attr(definition, "crushablelevel")
                 .and_then(|s| s.trim().parse::<u8>().ok())
             {
-                template.crushable_level = level;
+                template.physics.crushable_level = level;
             }
 
             // C++ parity: parse BuildCost from INI.
@@ -890,7 +890,7 @@ impl GameLogic {
                 .and_then(|s| s.trim().parse::<u32>().ok())
                 .filter(|&v| v > 0)
             {
-                template.build_cost.supplies = cost;
+                template.construction.build_cost.supplies = cost;
             }
 
             // C++ ThingTemplate.cpp:223 INI::parseUnsignedShort ThreatValue.
@@ -898,14 +898,14 @@ impl GameLogic {
             if let Some(threat) = Self::object_definition_attr(definition, "threatvalue")
                 .and_then(|s| s.trim().parse::<u16>().ok())
             {
-                template.threat_value = threat;
+                template.construction.threat_value = threat;
             }
 
             // C++ ThingTemplate parses `RefundValue` as an unsigned short.  Zero
             // is not missing data: it explicitly retains the normal
             // BuildCost × SellPercentage refund calculation.
             if let Some(refund_value) = Self::object_definition_attr(definition, "refundvalue") {
-                template.refund_value = refund_value.trim().parse::<u16>().unwrap_or_else(|_| {
+                template.construction.refund_value = refund_value.trim().parse::<u16>().unwrap_or_else(|_| {
                     panic!(
                         "Object INI RefundValue for '{}' must be an unsigned short (0..=65535), got {:?}",
                         template_name, refund_value
@@ -920,7 +920,7 @@ impl GameLogic {
                 .and_then(|s| s.trim().parse::<f32>().ok())
                 .filter(|value| value.is_finite() && *value > 0.0)
             {
-                template.build_time = build_time;
+                template.construction.build_time = build_time;
             }
 
             // C++ `Weapon = ...` lives inside an outer WeaponSet block.  Resolve
@@ -958,12 +958,12 @@ impl GameLogic {
                 .iter()
                 .find(|row| row.is_exact_mine_clearing_detail())
             {
-                template.mine_weapon_set_names = Some([
+                template.weapons.mine_weapon_set_names = Some([
                     row.primary_weapon.clone(),
                     row.secondary_weapon.clone(),
                     row.tertiary_weapon.clone(),
                 ]);
-                template.mine_weapon_set_shared = row.attributes.iter().any(|(key, value)| {
+                template.weapons.mine_weapon_set_shared = row.attributes.iter().any(|(key, value)| {
                     (key.eq_ignore_ascii_case("WeaponLockSharedAcrossSets")
                         || key.eq_ignore_ascii_case("ShareWeaponLock"))
                         && matches!(
@@ -1003,9 +1003,9 @@ impl GameLogic {
             } else {
                 normal.map(|row| row.members.as_slice()).unwrap_or(&[])
             };
-            template.locomotor_name = names.first().cloned();
-            template.locomotor_set_names = names.to_vec();
-            template.authored_locomotor_sets = Some(sets);
+            template.locomotion.locomotor_name = names.first().cloned();
+            template.locomotion.locomotor_set_names = names.to_vec();
+            template.locomotion.authored_locomotor_sets = Some(sets);
 
             // Combat unit KindOf from object type / kindof string so store weapons can attach.
             let otype = definition.object_type.to_ascii_lowercase();

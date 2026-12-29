@@ -45,7 +45,7 @@ End
     .unwrap();
     let mut world = GameLogic::new();
     world.admit_receiving_module_content(content).unwrap();
-    world.frame = 42;
+    world.timing.frame = 42;
     let mut rappeller_player = Player::new(1, Team::USA, "Rappeller", true);
     rappeller_player.alliance_team = 1;
     let mut garrison_player = Player::new(2, Team::GLA, "Garrison", false);
@@ -93,26 +93,26 @@ fn two_ordered_combat_drop_kills_score_before_receiving_rappeller_death_and_save
         )
         .unwrap();
     let actor = owner.host_object(rappeller).unwrap();
-    assert_eq!(actor.experience.current, 20.0);
-    assert_eq!(actor.health.current, 0.0);
-    assert_eq!(actor.last_damage_timestamp, Some(42));
+    assert_eq!(actor.veterancy.experience.current, 20.0);
+    assert_eq!(actor.active_body_ledger.health.current, 0.0);
+    assert_eq!(actor.active_body_ledger.last_damage_timestamp, Some(42));
     assert!(actor.status.on_die_started);
     for &enemy in &enemies[..2] {
         let victim = owner.host_object(enemy).unwrap();
-        assert!(victim.kill_experience_awarded && victim.status.on_die_started);
-        assert_eq!(victim.last_damage_timestamp, Some(42));
-        assert_eq!(victim.contained_by, None);
+        assert!(victim.active_body_ledger.kill_experience_awarded && victim.status.on_die_started);
+        assert_eq!(victim.active_body_ledger.last_damage_timestamp, Some(42));
+        assert_eq!(victim.transit.contained_by, None);
     }
     assert_eq!(
         owner.host_object(building).unwrap().contained_units(),
         vec![enemies[2]]
     );
-    assert_eq!(owner.host_object(enemies[2]).unwrap().health.current, 100.0);
+    assert_eq!(owner.host_object(enemies[2]).unwrap().active_body_ledger.health.current, 100.0);
     assert_eq!(
         peer.host_object(building).unwrap().contained_units(),
         peer_enemies
     );
-    assert_eq!(peer.host_object(rappeller).unwrap().experience.current, 0.0);
+    assert_eq!(peer.host_object(rappeller).unwrap().veterancy.experience.current, 0.0);
     // Save the real delayed-death continuation at a settled boundary.
     // Immediate death correctly rejects capture until removal completes.
     assert!(!owner.has_pending_object_removals());
@@ -121,7 +121,7 @@ fn two_ordered_combat_drop_kills_score_before_receiving_rappeller_death_and_save
             owner
                 .host_object(id)
                 .unwrap()
-                .slow_death
+                .life.slow_death
                 .as_ref()
                 .unwrap()
                 .is_active()
@@ -136,11 +136,11 @@ fn two_ordered_combat_drop_kills_score_before_receiving_rappeller_death_and_save
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
     for &id in &enemies[..2] {
-        assert!(restored.host_object(id).unwrap().kill_experience_awarded);
+        assert!(restored.host_object(id).unwrap().active_body_ledger.kill_experience_awarded);
     }
     restored.award_score_the_kill_experience(rappeller, enemies[0]);
     assert_eq!(
-        restored.host_object(rappeller).unwrap().experience.current,
+        restored.host_object(rappeller).unwrap().veterancy.experience.current,
         20.0
     );
     assert_eq!(
@@ -152,7 +152,7 @@ fn two_ordered_combat_drop_kills_score_before_receiving_rappeller_death_and_save
 #[test]
 fn combat_drop_uses_receiving_relationships_not_different_faction_names() {
     let (mut owner, rappeller, building, enemies) = fixture();
-    owner.players.get_mut(&2).unwrap().alliance_team = 1;
+    owner.roster.players.get_mut(&2).unwrap().alliance_team = 1;
     assert_eq!(
         owner.object_relationship(
             owner.host_object(rappeller).unwrap(),
@@ -167,9 +167,9 @@ fn combat_drop_uses_receiving_relationships_not_different_faction_names() {
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
         .unwrap();
-    assert_eq!(owner.host_object(rappeller).unwrap().health.current, 100.0);
+    assert_eq!(owner.host_object(rappeller).unwrap().active_body_ledger.health.current, 100.0);
     assert_eq!(
-        owner.host_object(rappeller).unwrap().experience.current,
+        owner.host_object(rappeller).unwrap().veterancy.experience.current,
         0.0
     );
     assert_eq!(
@@ -177,7 +177,7 @@ fn combat_drop_uses_receiving_relationships_not_different_faction_names() {
         enemies
     );
     for id in enemies {
-        assert_eq!(owner.host_object(id).unwrap().health.current, 100.0);
-        assert!(!owner.host_object(id).unwrap().kill_experience_awarded);
+        assert_eq!(owner.host_object(id).unwrap().active_body_ledger.health.current, 100.0);
+        assert!(!owner.host_object(id).unwrap().active_body_ledger.kill_experience_awarded);
     }
 }

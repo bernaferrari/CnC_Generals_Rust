@@ -116,14 +116,14 @@ impl GameLogic {
         // Accepted effects belong to this callback, never to later flight.
         shot.fire_fx_name.clear();
         shot.fire_ocl_name.clear();
-        if self.visual_world_epoch != epoch {
+        if self.view.visual_world_epoch != epoch {
             // The receiving match itself ended during the effect phase. An
             // old shot must not enter its replacement match's combat queue.
             return Ok(false);
         }
         self.refresh_accepted_projectileless_source_pose(&mut shot, source_pose);
         if let Some(source) = self.objects.get(&shot.shooter_id).filter(|object| {
-            source_pose.generation != 0 && object.visual_object_generation == source_pose.generation
+            source_pose.generation != 0 && object.display.visual_object_generation == source_pose.generation
         }) {
             if let Some(context) = shot.source_context.as_mut() {
                 // Weapon.cpp positions the projectile after FireFX and FireOCL,
@@ -131,7 +131,7 @@ impl GameLogic {
                 context.launch_transform = source.projectile_launch_transform(
                     slot, fired_barrel, presentation_effects.pristine_bones,
                 );
-                if self.motion_rules.enhanced() && source.is_kind_of(KindOf::Infantry) && source.contained_by.is_none()
+                if self.rules.motion_rules.enhanced() && source.is_kind_of(KindOf::Infantry) && source.transit.contained_by.is_none()
                     && let Some(to) = shot.target_id.and_then(|id| self.objects.get(&id)).map(Object::get_position).or(shot.target_pos)
                     && let Some(launch) = context.launch_transform.as_mut()
                 {
@@ -171,7 +171,7 @@ impl GameLogic {
         let Some(source) = self.objects.get(&shot.shooter_id) else {
             return true;
         };
-        let slot_weapon = source.weapon_slot(slot);
+        let slot_weapon = source.armament.slot(slot);
         let raw_attack_range = stream_rule
             .map(|rule| rule.attack_range)
             .filter(|&r| r > 0.0)
@@ -186,7 +186,7 @@ impl GameLogic {
             .max(slot_weapon.map_or(0.0, |w| w.min_range));
 
         let range_multiplier = source
-            .weapon_bonus_fields_for_slot_with_solo_set(slot, &self.combat_rules.solo_weapon_bonus_set)
+            .weapon_bonus_fields_for_slot_with_solo_set(slot, &self.rules.combat_rules.solo_weapon_bonus_set)
             .1;
         let attack_range =
             generals_sim::weapon::attack_range_with_multiplier(raw_attack_range, range_multiplier);
@@ -201,7 +201,7 @@ impl GameLogic {
         {
             if victim.is_kind_of(KindOf::Bridge) {
                 let pos = victim.get_position();
-                let half = victim.selection_radius.max(20.0);
+                let half = victim.display.selection_radius.max(20.0);
                 let a = (pos.x - half, pos.z);
                 let b = (pos.x + half, pos.z);
                 let max_r = if leech_range { f32::MAX } else { attack_range };
@@ -248,7 +248,7 @@ impl GameLogic {
     /// Retain source identity across callbacks without retaining a borrow.
     fn prepare_accepted_self_damage_pose(&mut self, source: ObjectId) -> AcceptedSelfDamagePose {
         AcceptedSelfDamagePose {
-            epoch: self.visual_world_epoch,
+            epoch: self.view.visual_world_epoch,
             generation: self.stamp_visual_object_generation(source),
         }
     }
@@ -261,11 +261,11 @@ impl GameLogic {
         shot: &mut crate::game_logic::combat::PendingProjectile,
         pose: AcceptedSelfDamagePose,
     ) {
-        if pose.epoch != self.visual_world_epoch {
+        if pose.epoch != self.view.visual_world_epoch {
             return;
         }
         if let Some(source) = self.objects.get(&shot.shooter_id).filter(|object| {
-            pose.generation != 0 && object.visual_object_generation == pose.generation
+            pose.generation != 0 && object.display.visual_object_generation == pose.generation
         }) {
             let position = source.get_position();
             // C++ samples the projectileless source position where the weapon
@@ -313,29 +313,29 @@ impl GameLogic {
         let native = explicit_rule.or_else(|| object.selected_native_weapon_rule(slot));
         let fx = native
             .as_ref()
-            .and_then(|rule| rule.get_fire_fx(object.experience.level))
+            .and_then(|rule| rule.get_fire_fx(object.veterancy.experience.level))
             .map_or("", |fx| fx.name())
             .to_owned();
         let play_when_stealthed = native.as_ref().is_some_and(|rule| rule.play_fx_when_stealthed);
         let Some(object) = self.objects.get_mut(&source) else { return Ok(None) };
         if let Some(capture) = prepared_capture {
-            object.visuals.pending_weapon_visual_capture = Some(Box::new(capture));
+            object.display.visuals.pending_weapon_visual_capture = Some(Box::new(capture));
         } else {
             object.capture_pending_weapon_visual_dispatch(
                 slot,
-                self.frame,
+                self.timing.frame,
                 target,
                 target_position,
             );
         }
-        if let Some(capture) = object.visuals.pending_weapon_visual_capture.as_mut() {
+        if let Some(capture) = object.display.visuals.pending_weapon_visual_capture.as_mut() {
             capture.source_pos = [origin.x, origin.y, origin.z];
             capture.selected_fx_is_present =
                 !fx.trim().is_empty() && !fx.eq_ignore_ascii_case("None");
             capture.selected_fx_name = fx;
             capture.weapon_plays_fx_when_stealthed = play_when_stealthed;
         }
-        let source_epoch = self.visual_world_epoch;
+        let source_epoch = self.view.visual_world_epoch;
         let Some(accepted) =
             self.begin_accepted_weapon_discharge_with_effects(source, slot, presentation_effects)
         else {
@@ -346,7 +346,7 @@ impl GameLogic {
         // The accepted shot continues through its separate delivery path.
         if self.spawn_identity_matches(source, accepted.source_generation, source_epoch)
             && let Some(ocl) = native.as_ref().and_then(|rule| {
-                rule.get_fire_ocl_name(self.objects[&source].experience.level)
+                rule.get_fire_ocl_name(self.objects[&source].veterancy.experience.level)
             })
         {
             let outcome = self.execute_receiving_object_ocl_with_births(
@@ -402,16 +402,16 @@ End
             .add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Attackable);
         source.set_primary_weapon_name("OwnedSelfPose");
-        world.templates.insert(source.name.clone(), source);
+        world.definitions.templates.insert(source.name.clone(), source);
         let target = ThingTemplate::new("OwnedSelfPoseTarget");
-        world.templates.insert(target.name.clone(), target);
+        world.definitions.templates.insert(target.name.clone(), target);
         let source = world
             .create_object_for_player("OwnedSelfPoseSource", 0, Vec3::ZERO)
             .unwrap();
         let target = world
             .create_object_for_player("OwnedSelfPoseTarget", 1, Vec3::new(20.0, 0.0, 0.0))
             .unwrap();
-        world.frame = 30;
+        world.timing.frame = 30;
         let (_, shot) = world
             .objects
             .get_mut(&source)
@@ -423,9 +423,9 @@ End
                 false,
                 30,
                 Vec3::ZERO,
-                &mut world.combat_system.fire_sound_loop_events,
+                &mut world.weapons.combat_system.fire_sound_loop_events,
                 &mut world.events.attack_events,
-                Some(&world.combat_rules.projectile_definitions),
+                Some(&world.rules.combat_rules.projectile_definitions),
                 &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             )
             .unwrap();
@@ -487,14 +487,14 @@ mod ye145_source_generation_tests {
         )]);
         world.admit_weapon_ocl_definition("Ye145FireOCL", ocl).unwrap();
         world
-            .templates
+            .definitions.templates
             .insert("Ye145Child".into(), ThingTemplate::new("Ye145Child"));
         let mut source_t = ThingTemplate::new("Ye145Source");
         source_t
             .add_kind_of(KindOf::Vehicle)
             .add_kind_of(KindOf::Attackable);
         source_t.set_primary_weapon_name("Ye145Weapon");
-        source_t.primary_weapon = Some(Weapon {
+        source_t.weapons.primary_weapon = Some(Weapon {
             damage: 1.0,
             range: 100.0,
             reload_time: 0.0,
@@ -503,7 +503,7 @@ mod ye145_source_generation_tests {
             last_fire_time: -10.0,
             ..Default::default()
         });
-        world.templates.insert(source_t.name.clone(), source_t);
+        world.definitions.templates.insert(source_t.name.clone(), source_t);
         let source = world
             .create_object_for_player("Ye145Source", 0, glam::Vec3::new(3.0, 0.0, 4.0))
             .unwrap();
@@ -524,7 +524,7 @@ mod ye145_source_generation_tests {
         let child = world
             .host_objects()
             .registered_values()
-            .find(|o| o.template_name == "Ye145Child")
+            .find(|o| o.identity.template_name == "Ye145Child")
             .expect("FireOCL child");
         assert_eq!(child.team, Team::USA);
         assert_eq!(child.get_position(), origin);
@@ -539,7 +539,7 @@ mod ye145_source_generation_tests {
 
         let mut world = GameLogic::new();
         let child_name = "UnboundShotChild";
-        world.templates.insert(child_name.into(), ThingTemplate::new(child_name));
+        world.definitions.templates.insert(child_name.into(), ThingTemplate::new(child_name));
         world.admit_weapon_ocl_definition(
             "UnboundShotOCL",
             ObjectCreationList::new(vec![ObjectCreationNugget::Generic(GenericObjectCreationNugget {
@@ -551,7 +551,7 @@ mod ye145_source_generation_tests {
         let mut object = Object::new(ThingTemplate::new("UnboundShotSource"), source, Team::USA);
         // Attach a name without binding an authored WeaponSet rule.
         object.template_mut().set_primary_weapon_name("UnboundShotWeapon");
-        object.weapon = Some(Weapon::default());
+        object.armament.weapon = Some(Weapon::default());
         world.add_object(object);
 
         let ambient = new_world_services();
@@ -573,7 +573,7 @@ mod ye145_source_generation_tests {
                 &mut crate::game_logic::ScriptPresentationEffects::default(),
             ).unwrap().is_some());
         });
-        assert!(!world.host_objects().registered_values().any(|object| object.template_name == child_name));
+        assert!(!world.host_objects().registered_values().any(|object| object.identity.template_name == child_name));
     }
 
 }

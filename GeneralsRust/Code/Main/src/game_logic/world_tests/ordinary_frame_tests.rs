@@ -21,11 +21,11 @@ fn base_regeneration_self_repairs_and_publishes_health() {
     let id = logic
         .create_object("AmericaCommandCenter", Team::USA, glam::Vec3::ZERO)
         .expect("cc");
-    assert!(logic.host_object(id).unwrap().healing.base_regenerate.is_some());
+    assert!(logic.host_object(id).unwrap().condition.healing.base_regenerate.is_some());
 
     {
         let o = logic.host_object_mut(id).unwrap();
-        o.health.current = 500.0;
+        o.active_body_ledger.health.current = 500.0;
         o.status.under_construction = false;
     }
     logic.set_current_frame(0);
@@ -35,12 +35,12 @@ fn base_regeneration_self_repairs_and_publishes_health() {
     for _ in 0..95 {
         owned_frame(&mut logic);
     }
-    let hp = logic.host_object(id).unwrap().health.current;
+    let hp = logic.host_object(id).unwrap().active_body_ledger.health.current;
     assert!(
         hp > 500.0,
         "structure must self-repair after the regeneration delay (hp={hp})"
     );
-    assert!(logic.behavior_modules.base_regenerate_reg.heal_ticks >= 1);
+    assert!(logic.behavior.behavior_modules.base_regenerate_reg.heal_ticks >= 1);
     let frame =
         crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let structure = frame.objects.iter().find(|row| row.id == id).unwrap();
@@ -59,7 +59,7 @@ fn crate_lifetime_retires_on_its_deadline() {
     let cid = logic
         .create_object("SalvageCrate", Team::Neutral, glam::Vec3::ZERO)
         .expect("crate");
-    logic.income.host_money_crates.register_salvage_crate(cid, 40);
+    logic.economy.income.host_money_crates.register_salvage_crate(cid, 40);
 
     for _ in 0..3 {
         owned_frame(&mut logic);
@@ -67,7 +67,7 @@ fn crate_lifetime_retires_on_its_deadline() {
     }
     owned_frame(&mut logic);
     assert!(
-        !logic.income.host_money_crates.contains(cid),
+        !logic.economy.income.host_money_crates.contains(cid),
         "crate DeletionUpdate lifetime must expire during the logic update"
     );
     assert!(
@@ -110,7 +110,7 @@ fn fire_spreads_to_a_neighbor_during_logic_updates() {
         // partition phase inside the same tick (cells fill after), so pin a
         // short fixed reschedule and let the retry find the seeded cells.
         let o = logic.host_object_mut(a).unwrap();
-        if let Some(fs) = o.damage.fire_spread.as_mut() {
+        if let Some(fs) = o.condition.damage.fire_spread.as_mut() {
             fs.next_spread_frame = 0;
             fs.min_spread_delay = 5;
             fs.max_spread_delay = 5;
@@ -121,7 +121,7 @@ fn fire_spreads_to_a_neighbor_during_logic_updates() {
     for _ in 0..35 {
         owned_frame(&mut logic);
     }
-    let next_wake = logic.host_object(a).unwrap().damage.fire_spread.as_ref().unwrap().next_spread_frame;
+    let next_wake = logic.host_object(a).unwrap().condition.damage.fire_spread.as_ref().unwrap().next_spread_frame;
     assert!(
         next_wake > 0 && next_wake != u32::MAX,
         "aflame tree must schedule another spread during the logic update",
@@ -129,7 +129,7 @@ fn fire_spreads_to_a_neighbor_during_logic_updates() {
     assert!(
         logic
             .host_object(b)
-            .and_then(|o| o.damage.fire_spread.as_ref().map(|f| f.is_aflame()))
+            .and_then(|o| o.condition.damage.fire_spread.as_ref().map(|f| f.is_aflame()))
             .unwrap_or(false),
         "neighbor within range must ignite during the logic update"
     );
@@ -141,7 +141,7 @@ fn toxin_scud_field_damages_objects_after_the_blast() {
     let mut t = ThingTemplate::new("PoisonSponge");
     t.set_health(5000.0);
     t.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("PoisonSponge".into(), t);
+    logic.definitions.templates.insert("PoisonSponge".into(), t);
     let inf = logic
         .create_object("PoisonSponge", Team::USA, glam::Vec3::ZERO)
         .expect("infantry");
@@ -155,7 +155,7 @@ fn toxin_scud_field_damages_objects_after_the_blast() {
         logic.scud_poison_zones().active_count() >= 1,
         "toxin blast must spawn the poison field zone"
     );
-    let after_blast = logic.host_object(inf).unwrap().health.current;
+    let after_blast = logic.host_object(inf).unwrap().active_body_ledger.health.current;
     assert!(
         (after_blast - 5000.0).abs() > 0.01,
         "blast itself must land (hp={after_blast})"
@@ -165,7 +165,7 @@ fn toxin_scud_field_damages_objects_after_the_blast() {
     for _ in 0..50 {
         owned_frame(&mut logic);
     }
-    let after = logic.host_object(inf).unwrap().health.current;
+    let after = logic.host_object(inf).unwrap().active_body_ledger.health.current;
     assert!(
         after < after_blast,
         "poison field DoT must tick at its deadline (blast={after_blast} after={after})"

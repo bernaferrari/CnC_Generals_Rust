@@ -58,7 +58,7 @@ impl MatchOwner {
         &mut self,
     ) -> &mut crate::presentation_frame::camera::SessionCamera {
         match &mut self.state {
-            State::Host(world) => &mut world.session_view.camera,
+            State::Host(world) => &mut world.view.session_view.camera,
             State::Simulating(display) => &mut display.view.camera,
         }
     }
@@ -92,9 +92,9 @@ impl MatchOwner {
         let world = self.host();
         let display = DisplayedMatch {
             epoch,
-            owner: Arc::downgrade(&world.world_services),
+            owner: Arc::downgrade(&world.services.world_services),
             view: super::native_frame_receiver::DrawViewSnapshot::from_session_view(
-                &world.session_view,
+                &world.view.session_view,
             ),
             power,
             status,
@@ -112,7 +112,7 @@ impl MatchOwner {
         let Some(display) = self.displayed() else {
             return Err("unsolicited simulation result".into());
         };
-        if epoch != display.epoch || !display.owner.ptr_eq(&Arc::downgrade(&world.world_services)) {
+        if epoch != display.epoch || !display.owner.ptr_eq(&Arc::downgrade(&world.services.world_services)) {
             return Err("simulation result belongs to another match".into());
         }
         self.state = State::Host(world);
@@ -152,7 +152,7 @@ mod tests {
         let position = Vec3::new(seed as f32, 0., 12.);
         unit.set_position(position);
         world.add_object(unit);
-        world.session_view.camera.camera_position = position;
+        world.view.session_view.camera.camera_position = position;
         MatchOwner::new(world)
     }
 
@@ -164,24 +164,24 @@ mod tests {
             std::ptr::from_ref(peer.host()),
         ];
         let seeds = [
-            first.host().logic_random.seed_words(),
-            peer.host().logic_random.seed_words(),
+            first.host().timing.logic_random.seed_words(),
+            peer.host().timing.logic_random.seed_words(),
         ];
         assert_ne!(seeds[0], seeds[1]);
         let mut a = first.start_tick(1, None, None);
         let b = peer.start_tick(1, None, None);
         assert!(first.try_host().is_none() && peer.try_host().is_none());
-        a.session_view.camera.camera_position = Vec3::Y;
+        a.view.session_view.camera.camera_position = Vec3::Y;
         assert_eq!(first.displayed().unwrap().view.camera.camera_position.x, 7.);
         first.displayed_camera_mut().camera_position = Vec3::Z;
         assert_eq!(peer.displayed().unwrap().view.camera.camera_position.x, 23.);
         peer.finish_tick(1, b).unwrap();
         assert!(first.is_simulating());
         first.finish_tick(1, a).unwrap();
-        assert_eq!(first.host().session_view.camera.camera_position, Vec3::Y);
+        assert_eq!(first.host().view.session_view.camera.camera_position, Vec3::Y);
         for (i, owner) in [&first, &peer].into_iter().enumerate() {
             assert_eq!(std::ptr::from_ref(owner.host()), addresses[i]);
-            assert_eq!(owner.host().logic_random.seed_words(), seeds[i]);
+            assert_eq!(owner.host().timing.logic_random.seed_words(), seeds[i]);
             assert_eq!(
                 owner
                     .host()

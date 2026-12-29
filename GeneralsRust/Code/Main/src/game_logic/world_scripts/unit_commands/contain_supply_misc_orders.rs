@@ -17,7 +17,7 @@ impl GameLogic {
             target,
             &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ScriptPresentationEffects::default()
                 .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
         );
@@ -27,7 +27,7 @@ impl GameLogic {
                 if let Some(st) = self.objects.get_mut(&sid) {
                     if st.status.under_construction {
                         // C++ Object::setBuilder (DozerAIUpdate.cpp:1677 / 1986).
-                        st.construction.builder_id = Some(id);
+                        st.work.construction.builder_id = Some(id);
                     }
                 }
             }
@@ -55,7 +55,7 @@ impl GameLogic {
         if should_enter_idle && !self.enter_base_ai_idle_owned(id, &mut Default::default())? {
             return Ok(false);
         }
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let Some(unit) = self.objects.get_mut(&id) else {
             return Ok(false);
         };
@@ -87,15 +87,15 @@ impl GameLogic {
             Some(target),
             &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ScriptPresentationEffects::default()
                 .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
         );
-        unit.interactions.capture_channel = None;
+        unit.abilities.interactions.capture_channel = None;
         unit.set_status_using_ability(false);
         unit.set_ai_state(
             AIState::Capturing,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         true
@@ -126,11 +126,11 @@ impl GameLogic {
             Some(target),
             &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ScriptPresentationEffects::default()
                 .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
         );
-        unit.interactions.hacker_disable_channel = Some(crate::game_logic::HackerDisableChannelState::new(
+        unit.abilities.interactions.hacker_disable_channel = Some(crate::game_logic::HackerDisableChannelState::new(
             target,
             crate::game_logic::HackerDisableChannelPhase::Approaching,
             0,
@@ -138,7 +138,7 @@ impl GameLogic {
         unit.set_status_using_ability(false);
         unit.set_ai_state(
             AIState::SpecialAbility,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         true
@@ -191,7 +191,7 @@ impl GameLogic {
         let inside = self.shelter_at(id, location).and_then(|shelter| self.objects.get(&shelter));
         if let Some(shelter) = inside {
             location = shelter.get_position();
-        } else if self.motion_rules.enhanced() && !grid.quick_path_exists(from, location) {
+        } else if self.rules.motion_rules.enhanced() && !grid.quick_path_exists(from, location) {
             // A flag on a fence or a roof means the ground beside it.
             let clicked = grid.world_to_grid(location);
             let beside = (1..=12i32).find_map(|ring| {
@@ -276,21 +276,21 @@ impl GameLogic {
         }
         self.cancel_dock_reservation(id);
         if let Some(unit) = self.objects.get_mut(&id) {
-            unit.supply.choose_dock(supply_center);
+            unit.work.supply.choose_dock(supply_center);
             unit.set_order_target_with_operation(
                 Some(supply_center),
                 &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ScriptPresentationEffects::default()
                     .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
             unit.set_ai_state(
                 AIState::ReturningResources,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
-            unit.blocking.ignored_obstacle_id = None;
+            unit.motion.blocking.ignored_obstacle_id = None;
         } else {
             return false;
         }
@@ -334,21 +334,21 @@ impl GameLogic {
             unit.stop_attack(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));
-            unit.supply.choose_dock(warehouse);
+            unit.work.supply.choose_dock(warehouse);
             unit.set_order_target_with_operation(
                 Some(warehouse),
                 &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ScriptPresentationEffects::default()
                     .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
             unit.set_ai_state(
                 AIState::Gathering,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
-            unit.blocking.ignored_obstacle_id = None;
+            unit.motion.blocking.ignored_obstacle_id = None;
         } else {
             return false;
         }
@@ -380,13 +380,13 @@ impl GameLogic {
             Some(transport),
             &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ScriptPresentationEffects::default()
                 .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
         );
         unit.set_ai_state(
             AIState::Docking,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         true
@@ -400,7 +400,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         let Some(ferry) = self.objects.get(&ferry_id) else { return Ok(false) };
-        if !ferry.is_railed_transport() || ferry.railed_transit.in_transit || ferry.railed_dock.busy() {
+        if !ferry.is_railed_transport() || ferry.transit.railed_transit.in_transit || ferry.transit.railed_dock.busy() {
             return Ok(false);
         }
         let Some(config) = self.railed_dock_config(ferry_id) else { return Ok(false) };
@@ -420,12 +420,12 @@ impl GameLogic {
         ));
         unit.set_guard_position(
             None,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         unit.set_guard_target(
             None,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         unit.end_guard_retaliate(&mut crate::game_logic::ObjectAudio::queue(
@@ -458,13 +458,13 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         if self.objects.get(&container_id).is_some_and(|container| {
-            container.thing().template.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
+            container.thing().template.transport.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
         }) {
             return self.railed_remove_contained_with_effects(container_id, occupant_id, effects)
                 .map_err(generals_sim::GameLogicError::Configuration);
         }
         let is_rider_change = self.objects.get(&container_id).is_some_and(|container| {
-            container.thing().template.contain_module.kind
+            container.thing().template.transport.contain_module.kind
                 == crate::game_logic::ContainModuleKind::RiderChange
         });
         if is_rider_change {
@@ -501,9 +501,9 @@ impl GameLogic {
             if !c.is_combat_cycle_style_container() {
                 return None;
             }
-            c.secondary_weapon
-                .as_ref()
-                .or(c.weapon.as_ref())
+            c.armament.secondary_weapon
+                .as_deref()
+                .or(c.armament.weapon.as_ref())
                 .map(|w| w.last_fire_time)
         }) else {
             return;
@@ -514,13 +514,13 @@ impl GameLogic {
         if !is_kell_snipe_transfer_rider(
             occupant.is_kind_of(KindOf::Hero),
             occupant.is_kind_of(KindOf::Salvager),
-            &occupant.template_name,
+            &occupant.identity.template_name,
         ) {
             return;
         }
-        if let Some(w) = occupant.secondary_weapon.as_mut() {
+        if let Some(w) = occupant.armament.secondary_weapon.as_deref_mut() {
             transfer_next_shot_last_fire_time(bike_fire, w);
-        } else if let Some(w) = occupant.weapon.as_mut() {
+        } else if let Some(w) = occupant.armament.weapon.as_mut() {
             transfer_next_shot_last_fire_time(bike_fire, w);
         }
     }
@@ -545,7 +545,7 @@ impl GameLogic {
         drop_position: glam::Vec3,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        let container_id = self.objects.get(&id).and_then(|u| u.contained_by);
+        let container_id = self.objects.get(&id).and_then(|u| u.transit.contained_by);
         let walk = container_id.is_some_and(|cid| {
             self.objects
                 .get(&cid)
@@ -568,14 +568,14 @@ impl GameLogic {
         unit.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
             &mut self.queued_audio_events,
         ));
-        if !self.set_owned_object_position_with_effects(id, drop_position, self.frame, effects) {
+        if !self.set_owned_object_position_with_effects(id, drop_position, self.timing.frame, effects) {
             return Ok(false);
         }
         let containment_actor_id = id;
         Self::set_owned_containment_in_parts(
             &mut self.objects,
             &mut self.partition_manager,
-            &mut self.ai_groups,
+            &mut self.roster.ai_groups,
             &mut self.pathfinding_system,
             containment_actor_id,
             None,
@@ -638,7 +638,7 @@ impl GameLogic {
             return false;
         }
         if self.objects.get(&container_id).is_some_and(|container| {
-            container.thing().template.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
+            container.thing().template.transport.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
         }) {
             let Some(config) = self.railed_dock_config(container_id) else { return false };
             self.railed_dock_unload(container_id, config, false, effects)
@@ -661,7 +661,7 @@ impl GameLogic {
         let Some(unit) = self.objects.get_mut(&id) else {
             return false;
         };
-        unit.set_weapon_condition_at_frame(8, enabled, self.frame);
+        unit.set_weapon_condition_at_frame(8, enabled, self.timing.frame);
         true
     }
 
@@ -679,9 +679,9 @@ impl GameLogic {
         if prep_move && obj.transport_movement().state.is_some() {
             // AIUpdate.cpp3042–3048: clear/goal/state setters are locked,
             // but command bookkeeping still executes in its original order.
-            obj.blocking.num_frames_blocked = 0;
-            obj.blocking.is_blocked = false;
-            obj.blocking.is_blocked_and_stuck = false;
+            obj.motion.blocking.num_frames_blocked = 0;
+            obj.motion.blocking.is_blocked = false;
+            obj.motion.blocking.is_blocked_and_stuck = false;
             return true;
         }
         let mut movement = obj.transport_movement();
@@ -691,7 +691,7 @@ impl GameLogic {
             // only after its path successfully enters.
             movement.activate_team_on_evacuate = false;
         }
-        if prep_move && pending_evacuate_on_stop && obj.chinook_ai.is_none() {
+        if prep_move && pending_evacuate_on_stop && obj.aircraft.chinook_ai.is_none() {
             if !obj.is_mobile_for_ai_command() {
                 return false;
             }
@@ -717,12 +717,12 @@ impl GameLogic {
             obj.set_force_attack(false);
             obj.set_guard_position(
                 None,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             obj.set_guard_target(
                 None,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             obj.end_guard_retaliate(&mut crate::game_logic::ObjectAudio::queue(
@@ -744,17 +744,17 @@ impl GameLogic {
             Some(target_id),
             &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ScriptPresentationEffects::default()
                 .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
         );
         unit.set_ai_state(
             AIState::Entering,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         // C++ AIEnterState::onEnter ignoreObstacle(goalObject).
-        unit.blocking.ignored_obstacle_id = Some(target_id);
+        unit.motion.blocking.ignored_obstacle_id = Some(target_id);
         true
     }
 
@@ -778,7 +778,7 @@ impl GameLogic {
             3 => 6,
             _ => return false,
         };
-        unit.set_weapon_condition_at_frame(bit, enabled, self.frame);
+        unit.set_weapon_condition_at_frame(bit, enabled, self.timing.frame);
         true
     }
 
@@ -832,7 +832,7 @@ impl GameLogic {
             return false;
         }
         let slot = slot as u8;
-        if unit.weapon_slot(slot).is_none() {
+        if unit.armament.slot(slot).is_none() {
             return false;
         }
 
@@ -870,24 +870,24 @@ impl GameLogic {
                 Some(tid),
                 &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ScriptPresentationEffects::default()
                     .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
             unit.set_max_shots_to_fire(max_shots_to_fire);
             true
         } else if let Some(pos) = target_location {
-            unit.target = None;
+            unit.targeting.target = None;
 
             unit.set_target_location(
                 Some(pos),
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             unit.set_force_attack(true);
             unit.set_ai_state(
                 AIState::AttackingGround,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             unit.set_max_shots_to_fire(max_shots_to_fire);
@@ -914,7 +914,7 @@ impl GameLogic {
             return false;
         }
         let is_infantry =
-            unit.is_kind_of(KindOf::Infantry) || unit.object_type == ObjectType::Infantry;
+            unit.is_kind_of(KindOf::Infantry) || unit.identity.object_type == ObjectType::Infantry;
         if !is_infantry {
             return false;
         }
@@ -966,7 +966,7 @@ impl GameLogic {
         let is_demo_trap = self
             .objects
             .get(&id)
-            .and_then(|unit| unit.mine_data.as_ref())
+            .and_then(|unit| unit.effects.mine_data.as_ref())
             .is_some_and(|md| {
                 md.authored_demo_trap.is_none()
                     && matches!(
@@ -1019,7 +1019,7 @@ impl GameLogic {
         let Some(unit) = self.objects.get_mut(&id) else {
             return false;
         };
-        let candidates = match unit.firing.active_weapon_slot {
+        let candidates = match unit.armament.firing.active_weapon_slot {
             0 => [1u8, 2u8, 0u8],
             1 => [2u8, 0u8, 1u8],
             2 => [0u8, 1u8, 2u8],
@@ -1027,14 +1027,14 @@ impl GameLogic {
         };
         let next = candidates
             .into_iter()
-            .find(|slot| unit.weapon_slot(*slot).is_some());
+            .find(|slot| unit.armament.slot(*slot).is_some());
         let Some(next) = next else {
             return false;
         };
         let _ = unit.set_weapon_lock(next, WeaponLockType::LockedPermanently);
         unit.set_ai_state(
             AIState::SpecialAbility,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         true
@@ -1064,7 +1064,7 @@ impl GameLogic {
             }
             unit.set_special_power_overridable_destination(location, None);
             let mut overridable = true;
-            if let Some(flight) = unit.powers.spectre_gunship_update.as_mut() {
+            if let Some(flight) = unit.abilities.powers.spectre_gunship_update.as_mut() {
                 // C++ :271-281 — the click lands only while status < DEPARTING;
                 // it is stored UNCLAMPED. The AttackAreaRadius -
                 // TargetingReticleRadius constraint applies in the update tick
@@ -1074,15 +1074,15 @@ impl GameLogic {
                     flight.override_target = location;
                 }
             }
-            (unit.producer_id, overridable)
+            (unit.work.producer_id, overridable)
         };
         if overridable {
-            let frame = self.frame;
-            self.special_power_strikes
+            let frame = self.timing.frame;
+            self.special_ops.special_power_strikes
                 .apply_source_override_click(id, location, frame);
             if let Some(producer) = producer {
                 if producer != id {
-                    self.special_power_strikes
+                    self.special_ops.special_power_strikes
                         .apply_source_override_click(producer, location, frame);
                 }
             }
@@ -1124,17 +1124,17 @@ impl GameLogic {
         // C++ ProductionUpdate::queueUpgrade — STOP cheaters:
         // Object::canProduceUpgrade CommandSet walk.
         if !crate::game_logic::host_upgrades::object_can_produce_upgrade_receiving(
-            self.object_content.receiving_module_content
+            self.definitions.object_content.receiving_module_content
                 .as_ref()
                 .map(|content| content.action_definitions()),
-            self.player_setup.command_overrides.buttons(),
+            self.definitions.player_setup.command_overrides.buttons(),
             obj,
             upgrade_name,
         ) {
             return false;
         }
 
-        let Some(building) = obj.building_data.as_mut() else {
+        let Some(building) = obj.work.building_data.as_mut() else {
             return false;
         };
         building.add_upgrade_to_queue_with_limit(
@@ -1152,7 +1152,7 @@ impl GameLogic {
         self.objects
             .get(&id)
             .map(|obj| {
-                obj.building_data.as_ref().is_some_and(|building| {
+                obj.work.building_data.as_ref().is_some_and(|building| {
                     (building.production_queue.len() as u32)
                         >= self.production_max_queue_entries_for_object(obj)
                 })
@@ -1169,7 +1169,7 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return false;
         };
-        let Some(building) = obj.building_data.as_mut() else {
+        let Some(building) = obj.work.building_data.as_mut() else {
             return false;
         };
         let before = building.production_queue.len();
@@ -1216,9 +1216,9 @@ impl GameLogic {
         }
         if let Some(unit) = self.objects.get_mut(&id) {
             if ignore_obstacle.is_some() {
-                unit.blocking.ignored_obstacle_id = ignore_obstacle;
+                unit.motion.blocking.ignored_obstacle_id = ignore_obstacle;
             } else if !matches!(state, AIState::Entering) {
-                unit.blocking.ignored_obstacle_id = None;
+                unit.motion.blocking.ignored_obstacle_id = None;
             }
         }
         self.set_ai_state_decision_aware_with_effects(id, state, effects)?;
@@ -1242,7 +1242,7 @@ impl GameLogic {
         now_frame: u32,
     ) -> bool {
         use game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE_STEALTHED;
-        let logic_random = self.logic_random.clone();
+        let logic_random = self.timing.logic_random.clone();
         let Some(unit) = self.objects.get_mut(&id) else {
             return false;
         };
@@ -1252,7 +1252,7 @@ impl GameLogic {
         let stealth_delay = stealth_data.stealth_delay_frames;
         let auto_acquire_while_stealthed = stealth_data.granted_by_special_power
             || unit.orders.auto_acquire_idle_bits & AUTO_ACQUIRE_IDLE_STEALTHED != 0;
-        if unit.concealment.innate_stealth
+        if unit.sensors.concealment.innate_stealth
             && unit.orders.auto_acquire_idle_bits != 0
             && !unit.status.stealthed
             && !unit.status.detected
@@ -1281,7 +1281,7 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return false;
         };
-        obj.construction.percent = 1.0;
+        obj.work.construction.percent = 1.0;
         obj.status.under_construction = false;
         true
     }
@@ -1291,17 +1291,17 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return false;
         };
-        let need_bd = obj.building_data.is_none()
+        let need_bd = obj.work.building_data.is_none()
             || obj
-                .building_data
+                .work.building_data
                 .as_ref()
                 .map(|b| !matches!(b.building_type, BuildingType::Barracks))
                 .unwrap_or(true);
-        let name_ok = obj.template_name.to_ascii_lowercase().contains("barracks")
+        let name_ok = obj.identity.template_name.to_ascii_lowercase().contains("barracks")
             || obj.is_kind_of(KindOf::FSBarracks);
         if need_bd && name_ok {
             // Stamp Barracks building_data when missing/mismatched.
-            obj.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
+            obj.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
             return true;
         }
         false
@@ -1312,9 +1312,9 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return false;
         };
-        obj.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
+        obj.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         obj.status.under_construction = false;
-        obj.construction.percent = 1.0;
+        obj.work.construction.percent = 1.0;
         true
     }
 
@@ -1341,13 +1341,13 @@ impl GameLogic {
         ) || obj.active_guard_position().is_some()
             || obj.active_guard_target().is_some();
         if !guarding && obj.orders.guard_radius <= 0.0 {
-            let base = obj.selection_radius.max(20.0) * 2.0;
+            let base = obj.display.selection_radius.max(20.0) * 2.0;
             obj.orders.guard_radius = (base + delta).clamp(30.0, 400.0);
         } else {
             let cur = if obj.orders.guard_radius > 1.0 {
                 obj.orders.guard_radius
             } else {
-                obj.selection_radius.max(20.0) * 2.0
+                obj.display.selection_radius.max(20.0) * 2.0
             };
             obj.orders.guard_radius = (cur + delta).clamp(30.0, 400.0);
         }

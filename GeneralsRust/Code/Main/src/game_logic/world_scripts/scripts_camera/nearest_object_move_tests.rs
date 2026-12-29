@@ -31,7 +31,7 @@ fn trigger(world: &GameLogic) {
         ],
     );
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -103,7 +103,7 @@ impl GameLogic {
             .unwrap();
         engine
             .update_with_driver(
-                generals_sim::scripting::context::ScriptContext::at_frame(world.frame),
+                generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
                 &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
             )
             .unwrap();
@@ -118,13 +118,13 @@ fn nearest_actual_script_tracks_selected_identity_and_preserves_missing_goal() {
     let destination = world.host_object(target).unwrap().get_position();
     let mover = world.host_object(unit).unwrap();
     assert_eq!(mover.movement_goal_object(), Some(target));
-    assert_eq!(mover.navigation.requested_destination, Some(destination));
+    assert_eq!(mover.motion.navigation.requested_destination, Some(destination));
     assert_eq!(
         mover.orders.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(
-        mover.locomotor.cur_locomotor_name.as_deref(),
+        mover.motion.locomotor.cur_locomotor_name.as_deref(),
         Some("BasicHumanLocomotor")
     );
     // C++ AIIdleState::doInitIdleState (AIStates.cpp:1346-1350) snaps an idle
@@ -135,23 +135,23 @@ fn nearest_actual_script_tracks_selected_identity_and_preserves_missing_goal() {
     }
     let moved = Vec3::new(180.0, 0.0, 170.0);
     world.set_fixture_object_position(target, moved);
-    let before_frame = world.frame;
+    let before_frame = world.timing.frame;
     for _ in 0..12 {
         world.update_with_dt(1.0 / 30.0);
     }
-    assert_eq!(world.frame, before_frame + 12);
+    assert_eq!(world.timing.frame, before_frame + 12);
     // The armed enemy target is itself live after placement at `moved`; the
     // mover tracks the goal object's current position each update.
     let live_goal = world.host_object(target).unwrap().get_position();
     assert_eq!(
-        world.host_object(unit).unwrap().navigation.requested_destination,
+        world.host_object(unit).unwrap().motion.navigation.requested_destination,
         Some(live_goal),
         "goal placed at {moved:?}"
     );
     world.objects.remove(&target);
     world.refresh_movement_goal_objects(None);
     assert_eq!(
-        world.host_object(unit).unwrap().navigation.requested_destination,
+        world.host_object(unit).unwrap().motion.navigation.requested_destination,
         Some(live_goal)
     );
     assert_eq!(
@@ -199,12 +199,12 @@ fn nearest_script_team_uses_owned_roster_and_foreign_world_cannot_move_goal() {
         Some(target)
     );
     assert_eq!(
-        world.host_object(unit).unwrap().navigation.requested_destination,
+        world.host_object(unit).unwrap().motion.navigation.requested_destination,
         Some(world.host_object(target).unwrap().get_position())
     );
     world.refresh_movement_goal_objects(Some(&[unit]));
     assert_ne!(
-        world.host_object(unit).unwrap().navigation.requested_destination,
+        world.host_object(unit).unwrap().motion.navigation.requested_destination,
         Some(foreign.host_object(foreign_target).unwrap().get_position())
     );
     assert!(world.unit_command_move_to(unit, Vec3::new(100.0, 0.0, 100.0)));
@@ -235,11 +235,11 @@ fn nearest_actual_script_snapshot_preserves_moving_goal_continuation() {
         restored
             .host_object(unit)
             .unwrap()
-            .locomotor.selected_locomotor_definition,
+            .motion.locomotor.selected_locomotor_definition,
         source
             .host_object(unit)
             .unwrap()
-            .locomotor.selected_locomotor_definition,
+            .motion.locomotor.selected_locomotor_definition,
         "restored mover must retain the exact admitted locomotor definition"
     );
     let future = Vec3::new(160.0, 0.0, 140.0);
@@ -256,8 +256,8 @@ fn nearest_actual_script_snapshot_preserves_moving_goal_continuation() {
             loaded.movement_goal_object(),
             original.movement_goal_object()
         );
-        assert_eq!(loaded.navigation.requested_destination, original.navigation.requested_destination);
-        assert_eq!(loaded.navigation.path_goal_position, original.navigation.path_goal_position);
+        assert_eq!(loaded.motion.navigation.requested_destination, original.motion.navigation.requested_destination);
+        assert_eq!(loaded.motion.navigation.path_goal_position, original.motion.navigation.path_goal_position);
         assert_eq!(loaded.movement.path, original.movement.path);
         assert_eq!(
             loaded.movement.path.cursor_ordinal(&loaded.movement.path_cursor),
@@ -274,7 +274,7 @@ fn nearest_actual_script_snapshot_preserves_moving_goal_continuation() {
     // the armed enemy target may itself move after being placed at `future`.
     let live_goal = source.host_object(target).unwrap().get_position();
     assert_eq!(
-        source.host_object(unit).unwrap().navigation.requested_destination,
+        source.host_object(unit).unwrap().motion.navigation.requested_destination,
         Some(live_goal),
         "goal placed at {future:?}"
     );
@@ -303,7 +303,7 @@ fn nearest_cpp_coordinate_query_can_select_receiver_itself() {
         Some(unit)
     );
     assert_eq!(
-        world.host_object(unit).unwrap().navigation.requested_destination,
+        world.host_object(unit).unwrap().motion.navigation.requested_destination,
         Some(own_position)
     );
 }
@@ -317,7 +317,7 @@ fn nearest_cpp_filters_allow_dead_and_queued_bodies_until_physical_removal() {
     let farther = world
         .create_object_for_player("OwnedNearestTarget", 2, Vec3::new(200.0, 0.0, 200.0))
         .unwrap();
-    world.host_object_mut(target).unwrap().health.current = 0.0;
+    world.host_object_mut(target).unwrap().active_body_ledger.health.current = 0.0;
     execute(&mut world, false, "NamedUnit");
     assert_eq!(
         world.host_object(unit).unwrap().movement_goal_object(),
@@ -367,7 +367,7 @@ fn nearest_action_uses_receiving_object_lists_and_ignores_ambient_lists() {
                     let run = |world: &mut GameLogic, list| {
                         let action = nearest_move_action(false, "NamedUnit", list, "NearestOwned");
                         let context =
-                            generals_sim::scripting::context::ScriptContext::at_frame(world.frame);
+                            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame);
                         let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
                         engine
                             .friend_execute_action_with_driver_checked(

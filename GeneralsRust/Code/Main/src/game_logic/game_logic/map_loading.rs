@@ -20,33 +20,33 @@ impl MapAttemptKind {
 impl super::GameLogic {
     #[cfg(feature = "game_client")]
     pub(crate) fn require_native_drawable_owner(&mut self) {
-        self.map_load.native_drawable_owner_required = true;
+        self.scenario.map_load.native_drawable_owner_required = true;
     }
     pub(crate) fn requires_native_drawable_owner(&self) -> bool {
-        self.map_load.native_drawable_owner_required
+        self.scenario.map_load.native_drawable_owner_required
     }
 
     pub(crate) fn begin_saved_snapshot_admission(&mut self) -> Result<(), String> {
-        if self.map_load.map_loading_phase != MapLoadingPhase::Runtime {
+        if self.scenario.map_load.map_loading_phase != MapLoadingPhase::Runtime {
             return Err("saved snapshot admission is already active".into());
         }
-        self.map_load.map_loading_phase = MapLoadingPhase::SavedSnapshot;
+        self.scenario.map_load.map_loading_phase = MapLoadingPhase::SavedSnapshot;
         Ok(())
     }
     pub(crate) fn finish_saved_snapshot_admission(&mut self) -> Result<(), String> {
-        if self.map_load.map_loading_phase != MapLoadingPhase::SavedSnapshot {
+        if self.scenario.map_load.map_loading_phase != MapLoadingPhase::SavedSnapshot {
             return Err("saved snapshot admission has not completed its map foundation".into());
         }
-        self.map_load.map_loading_phase = MapLoadingPhase::Runtime;
+        self.scenario.map_load.map_loading_phase = MapLoadingPhase::Runtime;
         Ok(())
     }
     pub(crate) fn begin_map_admission_attempt(&mut self) -> Result<MapAttemptKind, String> {
-        let (next, kind) = match self.map_load.map_loading_phase {
+        let (next, kind) = match self.scenario.map_load.map_loading_phase {
             MapLoadingPhase::Runtime => (MapLoadingPhase::NewMap, MapAttemptKind::New),
             MapLoadingPhase::SavedSnapshot => (MapLoadingPhase::SavedMap, MapAttemptKind::Saved),
             _ => return Err("receiving map admission is already active".into()),
         };
-        self.map_load.map_loading_phase = next;
+        self.scenario.map_load.map_loading_phase = next;
         Ok(kind)
     }
     /// Called only after the receiving roster finished onLevelStart (new map),
@@ -59,10 +59,10 @@ impl super::GameLogic {
             MapAttemptKind::New => MapLoadingPhase::NewMap,
             MapAttemptKind::Saved => MapLoadingPhase::SavedMap,
         };
-        if self.map_load.map_loading_phase != expected {
+        if self.scenario.map_load.map_loading_phase != expected {
             return Err("receiving map admission phase changed during its callbacks".into());
         }
-        self.map_load.map_loading_phase = match kind {
+        self.scenario.map_load.map_loading_phase = match kind {
             MapAttemptKind::New => MapLoadingPhase::Runtime,
             MapAttemptKind::Saved => MapLoadingPhase::SavedSnapshot,
         };
@@ -70,13 +70,13 @@ impl super::GameLogic {
     }
     pub(crate) fn is_loading_map(&self) -> bool {
         matches!(
-            self.map_load.map_loading_phase,
+            self.scenario.map_load.map_loading_phase,
             MapLoadingPhase::NewMap | MapLoadingPhase::SavedMap
         )
     }
     pub(crate) fn is_loading_saved_snapshot(&self) -> bool {
         matches!(
-            self.map_load.map_loading_phase,
+            self.scenario.map_load.map_loading_phase,
             MapLoadingPhase::SavedMap | MapLoadingPhase::SavedSnapshot
         )
     }
@@ -111,37 +111,37 @@ mod tests {
         let mut a = super::super::GameLogic::new();
         let mut b = super::super::GameLogic::new();
         // Construction must not leave either instance published.
-        assert!(!is_services_active(&a.world_services));
-        assert!(!is_services_active(&b.world_services));
+        assert!(!is_services_active(&a.services.world_services));
+        assert!(!is_services_active(&b.services.world_services));
         assert!(same(&try_active_services(), &ambient));
 
         a.with_own_services_mut(|this| {
-            assert!(is_services_active(&this.world_services));
+            assert!(is_services_active(&this.services.world_services));
             let active = try_active_services().expect("a publishes during own call");
-            assert!(std::sync::Arc::ptr_eq(&active, &this.world_services));
+            assert!(std::sync::Arc::ptr_eq(&active, &this.services.world_services));
             // Peer must not be the ambient head while a is bound.
-            assert!(!is_services_active(&b.world_services));
+            assert!(!is_services_active(&b.services.world_services));
         });
-        assert!(!is_services_active(&a.world_services));
+        assert!(!is_services_active(&a.services.world_services));
         assert!(same(&try_active_services(), &ambient));
 
         b.with_own_services_mut(|this| {
-            assert!(is_services_active(&this.world_services));
+            assert!(is_services_active(&this.services.world_services));
             let active = try_active_services().expect("b publishes during own call");
-            assert!(std::sync::Arc::ptr_eq(&active, &this.world_services));
-            assert!(!is_services_active(&a.world_services));
+            assert!(std::sync::Arc::ptr_eq(&active, &this.services.world_services));
+            assert!(!is_services_active(&a.services.world_services));
         });
-        assert!(!is_services_active(&b.world_services));
+        assert!(!is_services_active(&b.services.world_services));
         assert!(same(&try_active_services(), &ambient));
 
         // Interleaved method-scoped binds: drop order of the instances must
         // not reinstate a buried peer (Drop only pops if current / buries).
         a.with_own_services(|| {
-            assert!(is_services_active(&a.world_services));
+            assert!(is_services_active(&a.services.world_services));
         });
         drop(b);
         assert!(same(&try_active_services(), &ambient));
-        assert!(!is_services_active(&a.world_services));
+        assert!(!is_services_active(&a.services.world_services));
         let _ = a;
     }
 

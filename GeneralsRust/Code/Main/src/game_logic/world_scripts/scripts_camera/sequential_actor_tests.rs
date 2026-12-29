@@ -108,7 +108,7 @@ fn normal_runtime_sequential_actor_move_pauses_and_idle_resumes_same_tick() {
             });
             let mut world = GameLogic::new();
             world
-                .world_services
+                .services.world_services
                 .terrain()
                 .write()
                 .unwrap()
@@ -117,12 +117,12 @@ fn normal_runtime_sequential_actor_move_pauses_and_idle_resumes_same_tick() {
             let mut template = ThingTemplate::new("SequentialInfantry");
             template.add_kind_of(KindOf::Infantry).set_health(80.0);
             world
-                .templates
+                .definitions.templates
                 .insert("SequentialInfantry".into(), template);
             let actor = world
                 .create_object_for_player("SequentialInfantry", 0, glam::Vec3::ZERO)
                 .unwrap();
-            world.host_object_mut(actor).unwrap().name = "SeqHero".into();
+            world.host_object_mut(actor).unwrap().identity.name = "SeqHero".into();
             assert_eq!(world.host_object(actor).unwrap().owner_player_id, Some(0));
             assert_eq!(world.host_object(actor).unwrap().ai_state(), AIState::Idle);
             assert!(world.unit_can_move(actor));
@@ -154,11 +154,11 @@ fn normal_runtime_sequential_actor_move_pauses_and_idle_resumes_same_tick() {
             // Same actual engine + handler pair installed by initialize_scripts_with_map_data.
             let mut engine = ScriptEngine::new_in_published_world().unwrap();
             engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
-                world.scripting.mission_scripts.clone(),
+                world.scenario.scripting.mission_scripts.clone(),
             ))));
             engine.append_sequential_script(sequence);
             world.install_owned_script_engine(engine);
-            world.scripts_loaded = true;
+            world.scenario.scripts_loaded = true;
 
             world.evaluate_and_execute_scripts(0.0);
             assert!(flag(&world, "SeqBefore"));
@@ -168,7 +168,7 @@ fn normal_runtime_sequential_actor_move_pauses_and_idle_resumes_same_tick() {
                 "idle SET_FLAG must advance into the actual MOVE in this script tick"
             );
             assert_eq!(
-                world.host_object(actor).unwrap().navigation.path_goal_position,
+                world.host_object(actor).unwrap().motion.navigation.path_goal_position,
                 Some(glam::Vec3::new(60.0, 0.0, 0.0))
             );
             assert!(
@@ -189,9 +189,9 @@ fn normal_runtime_sequential_actor_move_pauses_and_idle_resumes_same_tick() {
             assert!(!flag(&world, "SeqAfter"), "moving actor stays paused");
             assert_eq!(world.unit_command_stop(actor).expect("result"), true);
             assert_eq!(world.host_object(actor).unwrap().ai_state(), AIState::Idle);
-            let frame = world.frame;
+            let frame = world.timing.frame;
             world.evaluate_and_execute_scripts(0.0);
-            assert_eq!(world.frame, frame);
+            assert_eq!(world.timing.frame, frame);
             assert!(
                 flag(&world, "SeqAfter"),
                 "actual idle resumes SET_FLAG in the same tick"
@@ -225,7 +225,7 @@ fn deleting_the_sequential_actor_drops_its_chain_without_touching_a_peer() {
                 let mut template = ThingTemplate::new("SequentialInfantry");
                 template.add_kind_of(KindOf::Infantry).set_health(80.0);
                 world
-                    .templates
+                    .definitions.templates
                     .insert("SequentialInfantry".into(), template);
                 let actor = world
                     .create_object_for_player("SequentialInfantry", 0, glam::Vec3::ZERO)
@@ -233,7 +233,7 @@ fn deleting_the_sequential_actor_drops_its_chain_without_touching_a_peer() {
                 let successor = world
                     .create_object_for_player("SequentialInfantry", 0, glam::Vec3::X * 20.0)
                     .unwrap();
-                let engine = ScriptEngine::new_with_services(&world.world_services).unwrap();
+                let engine = ScriptEngine::new_with_services(&world.services.world_services).unwrap();
 
                 let mut deletion = ScriptAction::new(ScriptActionType::NamedDelete);
                 deletion
@@ -260,7 +260,7 @@ fn deleting_the_sequential_actor_drops_its_chain_without_touching_a_peer() {
                 head.next_script_in_sequence = Some(Box::new(next));
                 engine.append_sequential_script(head);
                 world.install_owned_script_engine(engine);
-                world.scripts_loaded = true;
+                world.scenario.scripts_loaded = true;
                 (world, actor, successor)
             };
             let (mut owner, actor, successor) = setup();

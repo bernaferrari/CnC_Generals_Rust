@@ -17,7 +17,7 @@ pub fn host_object_collide_geom(obj: &Object) -> (generals_sim::object::collisio
     use generals_sim::object::collision_geometry::GeometryInfo;
     let angle = planar_angle(obj);
     let authored = obj.geometry_info();
-    if authored.authored || obj.thing().template.receiving_object_definition.is_some() {
+    if authored.authored || obj.thing().template.modules.receiving_object_definition.is_some() {
         let geom = match authored.geom_type {
             HostGeometryType::Sphere => {
                 GeometryInfo::new_sphere(authored.major_radius, authored.is_small)
@@ -45,7 +45,7 @@ pub fn host_object_collide_geom(obj: &Object) -> (generals_sim::object::collisio
     let half_x = ((g.bounds_max.x - g.bounds_min.x).abs() * 0.5).max(0.0);
     let half_z = ((g.bounds_max.z - g.bounds_min.z).abs() * 0.5).max(0.0);
     let height = (g.bounds_max.y - g.bounds_min.y).abs().max(g.radius);
-    let major = g.radius.max(obj.selection_radius).max(half_x).max(1.0);
+    let major = g.radius.max(obj.display.selection_radius).max(half_x).max(1.0);
     let minor = half_z.max(g.radius).max(1.0);
     let is_structure = obj.is_kind_of(KindOf::Structure);
     let geom = if is_structure && half_x > 0.0 && half_z > 0.0 {
@@ -61,7 +61,7 @@ pub fn host_object_collide_geom(obj: &Object) -> (generals_sim::object::collisio
 pub fn host_object_footprint(obj: &Object) -> HostPartitionFootprint {
     use crate::game_logic::HostGeometryType;
     let authored = obj.geometry_info();
-    if authored.authored || obj.thing().template.receiving_object_definition.is_some() {
+    if authored.authored || obj.thing().template.modules.receiving_object_definition.is_some() {
         let (major, minor, is_box) = match authored.geom_type {
             HostGeometryType::Sphere | HostGeometryType::Cylinder => {
                 (authored.major_radius, authored.major_radius, false)
@@ -79,7 +79,7 @@ pub fn host_object_footprint(obj: &Object) -> HostPartitionFootprint {
     let g = &obj.thing().geometry;
     let half_x = ((g.bounds_max.x - g.bounds_min.x).abs() * 0.5).max(0.0);
     let half_z = ((g.bounds_max.z - g.bounds_min.z).abs() * 0.5).max(0.0);
-    let major = g.radius.max(obj.selection_radius).max(half_x).max(1.0);
+    let major = g.radius.max(obj.display.selection_radius).max(half_x).max(1.0);
     let minor = half_z.max(g.radius).max(1.0);
     let is_structure = obj.is_kind_of(KindOf::Structure);
     HostPartitionFootprint {
@@ -171,7 +171,7 @@ mod tests {
 
         let mut template = ThingTemplate::new("AmericaTankBattleMaster");
         template.add_kind_of(KindOf::Vehicle);
-        template.geometry_info = HostGeometryInfo {
+        template.geometry.geometry_info = HostGeometryInfo {
             geom_type: HostGeometryType::Box,
             is_small: true,
             height: 10.0,
@@ -187,7 +187,7 @@ mod tests {
         assert!((geom.get_height() - 10.0).abs() < 1e-4);
         assert!(geom.is_small());
         assert!(
-            (obj.selection_radius - 15.0).abs() > 0.5,
+            (obj.display.selection_radius - 15.0).abs() > 0.5,
             "must not fall back to hardcoded Vehicle radius 15"
         );
 
@@ -205,7 +205,7 @@ mod tests {
         let make = |id, extent| {
             let mut template = ThingTemplate::new("Probe");
             template.add_kind_of(KindOf::Vehicle);
-            template.geometry_info = HostGeometryInfo {
+            template.geometry.geometry_info = HostGeometryInfo {
                 geom_type: HostGeometryType::Box,
                 is_small: false,
                 height: 5.,
@@ -239,7 +239,7 @@ mod tests {
         let make = |id, shape, major| {
             let mut template = ThingTemplate::new("ContactProbe");
             template.add_kind_of(KindOf::Vehicle);
-            template.geometry_info = HostGeometryInfo {
+            template.geometry.geometry_info = HostGeometryInfo {
                 geom_type: shape,
                 is_small: false,
                 height: 6.,
@@ -275,7 +275,7 @@ mod tests {
 
         let mut tank = ThingTemplate::new("AmericaTankBattleMaster");
         tank.add_kind_of(KindOf::Vehicle);
-        tank.geometry_info = HostGeometryInfo {
+        tank.geometry.geometry_info = HostGeometryInfo {
             geom_type: HostGeometryType::Box,
             is_small: true,
             height: 10.0,
@@ -285,7 +285,7 @@ mod tests {
         };
         let mut remnant = ThingTemplate::new("ParticleUplinkCannonTrailRemnant");
         remnant.add_kind_of(KindOf::NoCollide);
-        remnant.geometry_info = HostGeometryInfo {
+        remnant.geometry.geometry_info = HostGeometryInfo {
             geom_type: HostGeometryType::Cylinder,
             is_small: true,
             height: 8.0,

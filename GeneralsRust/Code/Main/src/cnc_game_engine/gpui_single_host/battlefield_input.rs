@@ -182,7 +182,7 @@ impl GeneralsGpuiHostView {
 
     fn observe_input_epoch(&mut self) {
         if let Some(engine) = self.engine.as_ref()
-            && self.input.observe(engine.host_direct_visual_world_epoch)
+            && self.input.observe(engine.render.host_direct_visual_world_epoch)
         {
             // Reset only host state. Never send old releases into a new world,
             // even when the new map has reused an object or control ID.
@@ -251,8 +251,8 @@ impl GeneralsGpuiHostView {
             {
                 self.inspector.delivered(at.elapsed());
             }
-            engine.host_input_at = delivery.at.filter(|_| delivery.timed_click);
-            engine.host_input_view = delivery.view.filter(|_| self.hand.anchor.is_none());
+            engine.pointer.host_input_at = delivery.at.filter(|_| delivery.timed_click);
+            engine.pointer.host_input_view = delivery.view.filter(|_| self.hand.anchor.is_none());
             match delivery.input {
                 Input::Down(p, button, mods) => {
                     self.forward_modifiers(mods);
@@ -261,7 +261,7 @@ impl GeneralsGpuiHostView {
                 Input::Up(p, button) => self.forward_mouse_button(p, button, false),
                 Input::OverHud(p, button) => self.release_over_hud(p, button),
                 Input::Cancel => self.cancel_mouse_capture(),
-                Input::Exit => engine.mouse_cursor_seen = false,
+                Input::Exit => engine.pointer.mouse_cursor_seen = false,
                 Input::Motion(event, hovered) => self.battlefield_motion(&event, hovered),
                 Input::Wheel(event) => self.forward_scroll(&event),
                 Input::Pinch(event) => self.forward_pinch(&event),
@@ -277,8 +277,8 @@ impl GeneralsGpuiHostView {
                 Input::Modifiers(mods) => self.forward_modifiers(mods),
             }
             if let Some(engine) = self.engine.as_mut() {
-                engine.host_input_view = None;
-                engine.host_input_at = None;
+                engine.pointer.host_input_view = None;
+                engine.pointer.host_input_at = None;
             }
         }
     }

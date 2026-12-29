@@ -18,8 +18,8 @@ fn frame_zero_topple_uses_receiving_active_body_constructor_damage_record() {
                     world_fx(7, 30.0, None, "DamageFXTypes = NONE +EXPLOSION", Some(&catalog));
                 assert_eq!(id, peer_id);
                 assert!(!owner.host_object(id).unwrap().is_inactive_body());
-                assert_eq!(owner.host_object(id).unwrap().last_damage_info_type, None);
-                assert_eq!(owner.host_object(id).unwrap().last_damage_timestamp, None);
+                assert_eq!(owner.host_object(id).unwrap().active_body_ledger.last_damage_info_type, None);
+                assert_eq!(owner.host_object(id).unwrap().active_body_ledger.last_damage_timestamp, None);
                 assert_eq!(
                     owner
                         .host_object(id)
@@ -36,8 +36,8 @@ fn frame_zero_topple_uses_receiving_active_body_constructor_damage_record() {
                     usize::from(expected),
                     "{filter}"
                 );
-                assert_eq!(owner.host_object(id).unwrap().last_damage_info_type, None);
-                assert_eq!(owner.host_object(id).unwrap().last_damage_timestamp, None);
+                assert_eq!(owner.host_object(id).unwrap().active_body_ledger.last_damage_info_type, None);
+                assert_eq!(owner.host_object(id).unwrap().active_body_ledger.last_damage_timestamp, None);
             }
         },
     );
@@ -73,7 +73,7 @@ fn owned_die_mux_rejection_precedes_topple_selection_ai_and_effect_mutation() {
                 let object = owner.host_object(id).unwrap();
                 assert!(object.status.selected);
                 assert_eq!(object.ai_state(), AIState::Moving);
-                assert!(object.collapse.structure_topple_data.is_none());
+                assert!(object.display.collapse.structure_topple_data.is_none());
                 assert_eq!(object.get_transform_matrix(), before);
                 assert_eq!(effects.try_iter().count(), 0, "{filter}");
             }
@@ -86,7 +86,7 @@ fn owned_die_mux_rejection_precedes_topple_selection_ai_and_effect_mutation() {
             );
             let object = admitted.host_object_mut(id).unwrap();
             object.status.hijacked = true;
-            object.experience.level = VeterancyLevel::Veteran;
+            object.veterancy.experience.level = VeterancyLevel::Veteran;
             object.status.selected = true;
             assert!(admitted.try_begin_structure_topple_instead_of_destroy(id));
             let object = admitted.host_object(id).unwrap();
@@ -94,7 +94,7 @@ fn owned_die_mux_rejection_precedes_topple_selection_ai_and_effect_mutation() {
             // StructureToppleUpdate.cpp:174-176 marks only an existing
             // AIUpdateInterface dead; this structure authors none.
             assert!(!object.ai_death_pending());
-            assert!(object.collapse.structure_topple_data.is_some());
+            assert!(object.display.collapse.structure_topple_data.is_some());
             assert_eq!(effects.try_iter().count(), 1);
         },
     );
@@ -126,7 +126,7 @@ fn actual_on_die_reads_death_type_from_its_same_id_owner() {
                     .destroyed
             );
             let rejected = owner.host_object(id).unwrap();
-            assert_eq!(rejected.health.current, 0.0);
+            assert_eq!(rejected.active_body_ledger.health.current, 0.0);
             assert!(rejected.status.on_die_started);
             assert_eq!(
                 rejected.status.death_type,
@@ -136,7 +136,7 @@ fn actual_on_die_reads_death_type_from_its_same_id_owner() {
                 owner
                     .host_object(id)
                     .unwrap()
-                    .collapse.structure_topple_data
+                    .display.collapse.structure_topple_data
                     .is_none()
             );
             assert_eq!(effects.try_iter().count(), 0);
@@ -153,11 +153,11 @@ fn actual_on_die_reads_death_type_from_its_same_id_owner() {
             assert!(
                 peer.host_object(peer_id)
                     .unwrap()
-                    .collapse.structure_topple_data
+                    .display.collapse.structure_topple_data
                     .is_some()
             );
             let admitted = peer.host_object(peer_id).unwrap();
-            assert_eq!(admitted.health.current, 0.0);
+            assert_eq!(admitted.active_body_ledger.health.current, 0.0);
             assert!(admitted.status.on_die_started);
             assert_eq!(
                 admitted.status.death_type,
@@ -168,7 +168,7 @@ fn actual_on_die_reads_death_type_from_its_same_id_owner() {
                 owner
                     .host_object(id)
                     .unwrap()
-                    .collapse.structure_topple_data
+                    .display.collapse.structure_topple_data
                     .is_none()
             );
         },
@@ -188,8 +188,8 @@ fn damage_fx_none_suppresses_every_phase_but_not_crushing_or_completion() {
             kill(&mut owner, id);
             // The source-less frame-zero kill retains CPP's constructor
             // record; do not invent a damage timestamp to apply the filter.
-            assert_eq!(owner.host_object(id).unwrap().last_damage_timestamp, None);
-            assert_eq!(owner.host_object(id).unwrap().last_damage_info_type, None);
+            assert_eq!(owner.host_object(id).unwrap().active_body_ledger.last_damage_timestamp, None);
+            assert_eq!(owner.host_object(id).unwrap().active_body_ledger.last_damage_info_type, None);
             assert_eq!(
                 effects.try_iter().count(),
                 0,
@@ -203,7 +203,7 @@ fn damage_fx_none_suppresses_every_phase_but_not_crushing_or_completion() {
             let admitted = owner.host_object(victim).unwrap();
             assert!(admitted.is_kind_of(KindOf::Structure));
             assert_eq!(admitted.body_initial_health(), 100.0);
-            assert_eq!(admitted.health.current, 100.0);
+            assert_eq!(admitted.active_body_ledger.health.current, 100.0);
             assert_eq!(
                 (*admitted.geometry_info()),
                 crate::game_logic::HostGeometryInfo::default()
@@ -218,7 +218,7 @@ fn damage_fx_none_suppresses_every_phase_but_not_crushing_or_completion() {
                     vec![crushing_point(position), crushing_point(position)],
                 )
                 .unwrap();
-            assert_eq!(owner.host_object(victim).unwrap().health.current, 80.0);
+            assert_eq!(owner.host_object(victim).unwrap().active_body_ledger.health.current, 80.0);
             assert_eq!(
                 effects.try_iter().count(),
                 0,
@@ -227,7 +227,7 @@ fn damage_fx_none_suppresses_every_phase_but_not_crushing_or_completion() {
             let mut completed = false;
             let mut rotated = false;
             for frame in 0..600 {
-                owner.frame = frame;
+                owner.timing.frame = frame;
                 let finished = owner.update_owned_structure_topple(id).unwrap();
                 rotated |= owner.host_object(id).unwrap().get_transform_matrix() != before;
                 if finished {
@@ -238,9 +238,9 @@ fn damage_fx_none_suppresses_every_phase_but_not_crushing_or_completion() {
             }
             assert!(completed);
             let object = owner.host_object(id).unwrap();
-            assert_eq!(object.health.current, 0.0);
+            assert_eq!(object.active_body_ledger.health.current, 0.0);
             assert_eq!(
-                object.collapse.structure_topple_data.as_ref().unwrap().state,
+                object.display.collapse.structure_topple_data.as_ref().unwrap().state,
                 crate::game_logic::host_structure_topple::HostStructureToppleState::Done
             );
             assert!(rotated);
@@ -258,7 +258,7 @@ fn current_damage_type_is_observed_again_and_active_body_defaults_to_explosion()
             let (effects, catalog) = install_fx();
             let (mut owner, id) =
                 world_fx(0, 10.0, None, "DamageFXTypes = NONE +FLAME +EXPLOSION", Some(&catalog));
-            owner.frame = 1;
+            owner.timing.frame = 1;
             assert!(
                 owner
                     .apply_owned_kill(
@@ -277,7 +277,7 @@ fn current_damage_type_is_observed_again_and_active_body_defaults_to_explosion()
                     .count(),
                 1
             );
-            owner.host_object_mut(id).unwrap().last_damage_info_type =
+            owner.host_object_mut(id).unwrap().active_body_ledger.last_damage_info_type =
                 Some(crate::game_logic::combat::DamageType::Unresistable);
             owner.update_owned_structure_topple(id).unwrap();
             assert_eq!(
@@ -285,7 +285,7 @@ fn current_damage_type_is_observed_again_and_active_body_defaults_to_explosion()
                 0,
                 "later Angle/Delay reread body history"
             );
-            owner.host_object_mut(id).unwrap().last_damage_info_type = None;
+            owner.host_object_mut(id).unwrap().active_body_ledger.last_damage_info_type = None;
             assert!(
                 owner
                     .host_object(id)
@@ -295,7 +295,7 @@ fn current_damage_type_is_observed_again_and_active_body_defaults_to_explosion()
             let mut saw_delay = false;
             let mut saw_done = false;
             for frame in 1..600 {
-                owner.frame = frame;
+                owner.timing.frame = frame;
                 let complete = owner.update_owned_structure_topple(id).unwrap();
                 for effect in effects.try_iter() {
                     saw_delay |= effect.name == "FX_OwnToppleDelay";
@@ -321,18 +321,18 @@ fn filtered_saved_future_restores_actual_body_history_and_own_phase_state() {
         || {
             let (effects, catalog) = install_fx();
             let (mut source, id) = world_fx(0, 10.0, None, "DamageFXTypes = NONE +FLAME", Some(&catalog));
-            source.frame = 1;
+            source.timing.frame = 1;
             kill(&mut source, id);
             assert_eq!(
-                source.host_object(id).unwrap().last_damage_timestamp,
+                source.host_object(id).unwrap().active_body_ledger.last_damage_timestamp,
                 Some(1)
             );
             assert_eq!(
-                source.host_object(id).unwrap().last_damage_info_type,
+                source.host_object(id).unwrap().active_body_ledger.last_damage_info_type,
                 Some(crate::game_logic::combat::DamageType::Unresistable)
             );
             for frame in 1..7 {
-                source.frame = frame;
+                source.timing.frame = frame;
                 source.update_owned_structure_topple(id).unwrap();
             }
             assert_eq!(effects.try_iter().count(), 0);
@@ -341,18 +341,18 @@ fn filtered_saved_future_restores_actual_body_history_and_own_phase_state() {
             let (mut receiving, other) =
                 world_fx(0, 10.0, None, "DamageFXTypes = NONE +FLAME", Some(&catalog));
             assert_eq!(id, other);
-            receiving.host_object_mut(id).unwrap().last_damage_info_type =
+            receiving.host_object_mut(id).unwrap().active_body_ledger.last_damage_info_type =
                 Some(crate::game_logic::combat::DamageType::Flame);
             builder
                 .restore_from_snapshot(&snapshot, &mut receiving)
                 .unwrap();
             assert_eq!(
-                receiving.host_object(id).unwrap().last_damage_info_type,
+                receiving.host_object(id).unwrap().active_body_ledger.last_damage_info_type,
                 Some(crate::game_logic::combat::DamageType::Unresistable)
             );
             for frame in 7..601 {
-                source.frame = frame;
-                receiving.frame = frame;
+                source.timing.frame = frame;
+                receiving.timing.frame = frame;
                 let completed = source.update_owned_structure_topple(id).unwrap();
                 assert_eq!(
                     completed,

@@ -32,7 +32,7 @@ fn event(row: &serde_json::Value, label: &str) -> (usize, Option<usize>) {
 }
 fn passive_admitted_source(case: &str) -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
-    world.frame = 31;
+    world.timing.frame = 31;
     world.add_player(Player::new(0, Team::USA, "Original component", true));
     let content = crate::assets::ReceivingObjectContent::from_sources([(
         "original-dozer-xfer.ini".into(),
@@ -50,14 +50,14 @@ fn passive_admitted_source(case: &str) -> (GameLogic, ObjectId) {
         actor
             .thing()
             .template
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()
             .and_then(|source| source.dozer_ai_identity())
             .is_some()
     );
     // This is a passive component fixture, deliberately not an update/command
     // test. The values match the C++ harness inputs, not its encoded output.
-    let owner = &mut actor.dozer_tasks;
+    let owner = &mut actor.work.dozer_tasks;
     (owner.primary.state, owner.current) = match case {
         "idle" => (PrimaryState::Idle, DozerTask::Invalid),
         "repair" => (PrimaryState::Repair, DozerTask::Repair),

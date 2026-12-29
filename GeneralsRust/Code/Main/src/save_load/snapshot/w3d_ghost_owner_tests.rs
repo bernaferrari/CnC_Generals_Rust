@@ -310,8 +310,8 @@ fn presentation_freezes_the_driving_ghost_owner_and_retains_its_snapshot() {
     *b.fixture_fog_ghost_scene_mut() = ghost_owner("FrameB", Some(42), 0);
     let frame_a = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut a, 0).unwrap();
     let frame_b = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut b, 0).unwrap();
-    let scene_a = frame_a.w3d_ghost_scene.as_ref().unwrap();
-    let scene_b = frame_b.w3d_ghost_scene.as_ref().unwrap();
+    let scene_a = frame_a.scene.w3d_ghost_scene.as_ref().unwrap();
+    let scene_b = frame_b.scene.w3d_ghost_scene.as_ref().unwrap();
     assert_eq!(scene_a.snapshots.len(), 1);
     assert_eq!(scene_b.snapshots.len(), 1);
     assert_eq!(
@@ -329,10 +329,10 @@ fn presentation_freezes_the_driving_ghost_owner_and_retains_its_snapshot() {
     assert!(!a.fog_ghost_scene().used()[0].parent_fully_obscured());
     a.fixture_fog_ghost_scene_mut().used_mut()[0].free_snapshot(0, 0);
     let freed = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut a, 0).unwrap();
-    assert!(freed.w3d_ghost_scene.as_ref().unwrap().snapshots.is_empty());
+    assert!(freed.scene.w3d_ghost_scene.as_ref().unwrap().snapshots.is_empty());
     assert!(
         freed
-            .w3d_ghost_scene
+            .scene.w3d_ghost_scene
             .as_ref()
             .unwrap()
             .hidden_parent_object_ids
@@ -342,7 +342,7 @@ fn presentation_freezes_the_driving_ghost_owner_and_retains_its_snapshot() {
     let cleared = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut a, 0).unwrap();
     assert!(
         cleared
-            .w3d_ghost_scene
+            .scene.w3d_ghost_scene
             .as_ref()
             .unwrap()
             .snapshots

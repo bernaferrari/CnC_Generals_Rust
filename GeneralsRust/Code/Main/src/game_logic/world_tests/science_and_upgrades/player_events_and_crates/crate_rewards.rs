@@ -19,7 +19,7 @@ fn shroud_crate_reveals_map_for_picker_player() {
     // that separation).
     let reveal_queued = |world: &GameLogic, player_id: u32| {
         world
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .map(|mgr| {
@@ -56,7 +56,7 @@ fn shroud_crate_collide_path() {
     });
     let cid = ObjectId(5211);
     let mut ct = ThingTemplate::new("ShroudCrate");
-    ct.geometry_info = crate::game_logic::thing::HostGeometryInfo {
+    ct.geometry.geometry_info = crate::game_logic::thing::HostGeometryInfo {
         geom_type: crate::game_logic::thing::HostGeometryType::Cylinder,
         is_small: true,
         height: 6.0,
@@ -64,18 +64,18 @@ fn shroud_crate_collide_path() {
         minor_radius: 6.0,
         authored: true,
     };
-    logic.templates.insert("ShroudCrate".into(), ct.clone());
+    logic.definitions.templates.insert("ShroudCrate".into(), ct.clone());
     logic.objects.insert(cid, {
         let mut o = Object::new(ct, cid, Team::Neutral);
         o.set_position(glam::Vec3::new(4.0, 0.0, 0.0));
         o
     });
-    logic.income.host_money_crates.register_shroud_crate(cid);
+    logic.economy.income.host_money_crates.register_shroud_crate(cid);
     logic.update_money_crate_collides();
     // C++ revealMapForPlayer lands in the FOW shroud manager (GLA slot 2),
     // not in the permanent partition latch.
     let reveal_queued = logic
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .map(|mgr| {
@@ -85,7 +85,7 @@ fn shroud_crate_collide_path() {
         })
         .unwrap_or(false);
     assert!(reveal_queued, "shroud crate reveal must reach FOW for GLA");
-    assert!(!logic.income.host_money_crates.contains(cid));
+    assert!(!logic.economy.income.host_money_crates.contains(cid));
 }
 
 #[test]
@@ -101,16 +101,16 @@ fn heal_crate_heals_all_team_objects() {
     logic.objects.insert(a, {
         let mut o = Object::new(t.clone(), a, Team::USA);
         o.owner_player_id = Some(0);
-        o.health.current = 10.0;
-        o.health.maximum = 100.0;
+        o.active_body_ledger.health.current = 10.0;
+        o.active_body_ledger.health.maximum = 100.0;
         o
     });
     let b = ObjectId(5102);
     logic.objects.insert(b, {
         let mut o = Object::new(t, b, Team::USA);
         o.owner_player_id = Some(0);
-        o.health.current = 50.0;
-        o.health.maximum = 100.0;
+        o.active_body_ledger.health.current = 50.0;
+        o.active_body_ledger.health.maximum = 100.0;
         o
     });
     // Enemy not healed
@@ -120,15 +120,15 @@ fn heal_crate_heals_all_team_objects() {
     logic.objects.insert(e, {
         let mut o = Object::new(et, e, Team::GLA);
         o.owner_player_id = Some(1);
-        o.health.current = 5.0;
-        o.health.maximum = 100.0;
+        o.active_body_ledger.health.current = 5.0;
+        o.active_body_ledger.health.maximum = 100.0;
         o
     });
     let n = logic.execute_heal_crate_behavior(a);
     assert_eq!(n, 2);
-    assert_eq!(logic.objects[&a].health.current, 100.0);
-    assert_eq!(logic.objects[&b].health.current, 100.0);
-    assert_eq!(logic.objects[&e].health.current, 5.0);
+    assert_eq!(logic.objects[&a].active_body_ledger.health.current, 100.0);
+    assert_eq!(logic.objects[&b].active_body_ledger.health.current, 100.0);
+    assert_eq!(logic.objects[&e].active_body_ledger.health.current, 5.0);
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn unit_crate_spawns_units_for_picker_team() {
     let mut crusader = ThingTemplate::new("AmericaTankCrusader");
     crusader.add_kind_of(KindOf::Vehicle);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaTankCrusader".into(), crusader);
     let mut t = ThingTemplate::new("Picker");
     t.add_kind_of(KindOf::Infantry);
@@ -157,7 +157,7 @@ fn unit_crate_spawns_units_for_picker_team() {
     let spawned: Vec<_> = logic
         .objects
         .registered_values()
-        .filter(|o| o.template_name.contains("Crusader"))
+        .filter(|o| o.identity.template_name.contains("Crusader"))
         .collect();
     assert_eq!(spawned.len(), 2);
     assert!(spawned.iter().all(|o| o.team == Team::USA));
@@ -175,13 +175,13 @@ fn heal_crate_collide_path() {
         let mut o = Object::new(ut, uid, Team::USA);
         o.owner_player_id = Some(0);
         o.set_position(glam::Vec3::ZERO);
-        o.health.current = 1.0;
-        o.health.maximum = 80.0;
+        o.active_body_ledger.health.current = 1.0;
+        o.active_body_ledger.health.maximum = 80.0;
         o
     });
     let cid = ObjectId(5121);
     let mut ct = ThingTemplate::new("HealCrate");
-    ct.geometry_info = crate::game_logic::thing::HostGeometryInfo {
+    ct.geometry.geometry_info = crate::game_logic::thing::HostGeometryInfo {
         geom_type: crate::game_logic::thing::HostGeometryType::Cylinder,
         is_small: true,
         height: 6.0,
@@ -189,16 +189,16 @@ fn heal_crate_collide_path() {
         minor_radius: 6.0,
         authored: true,
     };
-    logic.templates.insert("HealCrate".into(), ct.clone());
+    logic.definitions.templates.insert("HealCrate".into(), ct.clone());
     logic.objects.insert(cid, {
         let mut o = Object::new(ct, cid, Team::Neutral);
         o.set_position(glam::Vec3::new(3.0, 0.0, 0.0));
         o
     });
-    logic.income.host_money_crates.register_heal_crate(cid);
+    logic.economy.income.host_money_crates.register_heal_crate(cid);
     logic.update_money_crate_collides();
-    assert_eq!(logic.objects[&uid].health.current, 80.0);
-    assert!(!logic.income.host_money_crates.contains(cid));
+    assert_eq!(logic.objects[&uid].active_body_ledger.health.current, 80.0);
+    assert!(!logic.economy.income.host_money_crates.contains(cid));
 }
 
 #[test]
@@ -209,7 +209,7 @@ fn veterancy_crate_levels_picker_and_ally_in_range() {
 
     let mut t1 = ThingTemplate::new("R1");
     t1.add_kind_of(KindOf::Infantry);
-    t1.is_trainable = true;
+    t1.veterancy.is_trainable = true;
     let a = ObjectId(5001);
     logic.objects.insert(a, {
         let mut o = Object::new(t1, a, Team::USA);
@@ -218,7 +218,7 @@ fn veterancy_crate_levels_picker_and_ally_in_range() {
     });
     let mut t2 = ThingTemplate::new("R2");
     t2.add_kind_of(KindOf::Infantry);
-    t2.is_trainable = true;
+    t2.veterancy.is_trainable = true;
     let b = ObjectId(5002);
     logic.objects.insert(b, {
         let mut o = Object::new(t2, b, Team::USA);
@@ -228,7 +228,7 @@ fn veterancy_crate_levels_picker_and_ally_in_range() {
     // Far ally outside 100 range
     let mut t3 = ThingTemplate::new("R3");
     t3.add_kind_of(KindOf::Infantry);
-    t3.is_trainable = true;
+    t3.veterancy.is_trainable = true;
     let c = ObjectId(5003);
     logic.objects.insert(c, {
         let mut o = Object::new(t3, c, Team::USA);
@@ -240,16 +240,16 @@ fn veterancy_crate_levels_picker_and_ally_in_range() {
     logic.objects.insert(crate_id, {
         let mut o = Object::new(ct, crate_id, Team::USA);
         o.set_position(glam::Vec3::ZERO);
-        o.target = Some(a);
+        o.targeting.target = Some(a);
         o
     });
 
     let n = logic.execute_veterancy_crate_behavior(crate_id, a, 100.0, 1);
     assert!(n >= 2, "picker + near ally, got {n}");
     use crate::game_logic::VeterancyLevel;
-    assert_ne!(logic.objects[&a].experience.level, VeterancyLevel::Rookie);
-    assert_ne!(logic.objects[&b].experience.level, VeterancyLevel::Rookie);
-    assert_eq!(logic.objects[&c].experience.level, VeterancyLevel::Rookie);
+    assert_ne!(logic.objects[&a].veterancy.experience.level, VeterancyLevel::Rookie);
+    assert_ne!(logic.objects[&b].veterancy.experience.level, VeterancyLevel::Rookie);
+    assert_eq!(logic.objects[&c].veterancy.experience.level, VeterancyLevel::Rookie);
 }
 
 #[test]
@@ -262,7 +262,7 @@ fn veterancy_crate_range_uses_controller_not_team_and_has_no_kind_prefilter() {
     fn trainable_template(name: &str, kind: KindOf) -> ThingTemplate {
         let mut template = ThingTemplate::new(name);
         template.add_kind_of(kind);
-        template.is_trainable = true;
+        template.veterancy.is_trainable = true;
         template
     }
 
@@ -302,16 +302,16 @@ fn veterancy_crate_range_uses_controller_not_team_and_has_no_kind_prefilter() {
     let crate_id = ObjectId(5100);
     logic.objects.insert(crate_id, {
         let mut o = Object::new(ThingTemplate::new("LevelCrate"), crate_id, Team::Neutral);
-        o.target = Some(picker);
+        o.targeting.target = Some(picker);
         o
     });
 
     let n = logic.execute_veterancy_crate_behavior(crate_id, picker, 100.0, 1);
     assert_eq!(n, 3);
-    assert_eq!(logic.objects[&picker].experience.level, VeterancyLevel::Veteran);
-    assert_eq!(logic.objects[&cross_team_same_player].experience.level, VeterancyLevel::Veteran);
-    assert_eq!(logic.objects[&trainable_structure].experience.level, VeterancyLevel::Veteran);
-    assert_eq!(logic.objects[&other_controller].experience.level, VeterancyLevel::Rookie);
+    assert_eq!(logic.objects[&picker].veterancy.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(logic.objects[&cross_team_same_player].veterancy.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(logic.objects[&trainable_structure].veterancy.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(logic.objects[&other_controller].veterancy.experience.level, VeterancyLevel::Rookie);
 }
 
 #[test]
@@ -322,7 +322,7 @@ fn veterancy_crate_range_requires_same_off_map_status() {
 
     let mut template = ThingTemplate::new("MapStatusInfantry");
     template.add_kind_of(KindOf::Infantry);
-    template.is_trainable = true;
+    template.veterancy.is_trainable = true;
     let picker = ObjectId(5111);
     logic.objects.insert(picker, {
         let mut o = Object::new(template.clone(), picker, Team::USA);
@@ -341,14 +341,14 @@ fn veterancy_crate_range_requires_same_off_map_status() {
     let crate_id = ObjectId(5110);
     logic.objects.insert(crate_id, {
         let mut o = Object::new(ThingTemplate::new("LevelCrate"), crate_id, Team::Neutral);
-        o.target = Some(picker);
+        o.targeting.target = Some(picker);
         o
     });
 
     let n = logic.execute_veterancy_crate_behavior(crate_id, picker, 100.0, 1);
     assert_eq!(n, 1);
-    assert_eq!(logic.objects[&picker].experience.level, VeterancyLevel::Veteran);
-    assert_eq!(logic.objects[&off_map_peer].experience.level, VeterancyLevel::Rookie);
+    assert_eq!(logic.objects[&picker].veterancy.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(logic.objects[&off_map_peer].veterancy.experience.level, VeterancyLevel::Rookie);
 }
 
 #[test]
@@ -358,7 +358,7 @@ fn level_up_crate_collide_path() {
     logic.add_player(Player::new(0, Team::USA, "U", true));
     let mut ut = ThingTemplate::new("Unit");
     ut.add_kind_of(KindOf::Infantry);
-    ut.is_trainable = true;
+    ut.veterancy.is_trainable = true;
     let uid = ObjectId(5010);
     logic.objects.insert(uid, {
         let mut o = Object::new(ut, uid, Team::USA);
@@ -367,7 +367,7 @@ fn level_up_crate_collide_path() {
     });
     let cid = ObjectId(5011);
     let mut ct = ThingTemplate::new("SmallLevelUpCrate");
-    ct.geometry_info = crate::game_logic::thing::HostGeometryInfo {
+    ct.geometry.geometry_info = crate::game_logic::thing::HostGeometryInfo {
         geom_type: crate::game_logic::thing::HostGeometryType::Cylinder,
         is_small: true,
         height: 6.0,
@@ -376,18 +376,18 @@ fn level_up_crate_collide_path() {
         authored: true,
     };
     logic
-        .templates
+        .definitions.templates
         .insert("SmallLevelUpCrate".into(), ct.clone());
     logic.objects.insert(cid, {
         let mut o = Object::new(ct, cid, Team::Neutral);
         o.set_position(glam::Vec3::new(5.0, 0.0, 0.0));
         o
     });
-    logic.income.host_money_crates.register_level_up_crate(cid, 0.0, 1);
+    logic.economy.income.host_money_crates.register_level_up_crate(cid, 0.0, 1);
     logic.update_money_crate_collides();
-    assert_eq!(logic.objects[&uid].experience.level, VeterancyLevel::Rookie);
+    assert_eq!(logic.objects[&uid].veterancy.experience.level, VeterancyLevel::Rookie);
     assert!(
-        logic.income.host_money_crates.contains(cid),
+        logic.economy.income.host_money_crates.contains(cid),
         "static map crate has no AI goal so C++ leaves it inert"
     );
 }
@@ -399,7 +399,7 @@ fn veterancy_crate_ai_goal_grants_and_consumes() {
     logic.add_player(Player::new(0, Team::USA, "U", true));
     let mut ut = ThingTemplate::new("Unit");
     ut.add_kind_of(KindOf::Infantry);
-    ut.is_trainable = true;
+    ut.veterancy.is_trainable = true;
     let uid = ObjectId(5012);
     logic.objects.insert(uid, {
         let mut o = Object::new(ut, uid, Team::USA);
@@ -408,7 +408,7 @@ fn veterancy_crate_ai_goal_grants_and_consumes() {
     });
     let cid = ObjectId(5013);
     let mut ct = ThingTemplate::new("SmallLevelUpCrate");
-    ct.geometry_info = crate::game_logic::thing::HostGeometryInfo {
+    ct.geometry.geometry_info = crate::game_logic::thing::HostGeometryInfo {
         geom_type: crate::game_logic::thing::HostGeometryType::Cylinder,
         is_small: true,
         height: 6.0,
@@ -417,18 +417,18 @@ fn veterancy_crate_ai_goal_grants_and_consumes() {
         authored: true,
     };
     logic
-        .templates
+        .definitions.templates
         .insert("SmallLevelUpCrate".into(), ct.clone());
     logic.objects.insert(cid, {
         let mut o = Object::new(ct, cid, Team::Neutral);
         o.set_position(glam::Vec3::new(5.0, 0.0, 0.0));
-        o.target = Some(uid);
+        o.targeting.target = Some(uid);
         o
     });
-    logic.income.host_money_crates.register_level_up_crate(cid, 0.0, 1);
+    logic.economy.income.host_money_crates.register_level_up_crate(cid, 0.0, 1);
     logic.update_money_crate_collides();
-    assert_ne!(logic.objects[&uid].experience.level, VeterancyLevel::Rookie);
-    assert!(!logic.income.host_money_crates.contains(cid));
+    assert_ne!(logic.objects[&uid].veterancy.experience.level, VeterancyLevel::Rookie);
+    assert!(!logic.economy.income.host_money_crates.contains(cid));
 }
 
 #[test]
@@ -459,7 +459,7 @@ fn slave_drone_attach_inherits_master_rank() {
         .attach_slave_drone(mid, SlaveDroneKind::Scout)
         .expect("scout attach");
     assert_eq!(
-        logic.objects[&drone].experience.level,
+        logic.objects[&drone].veterancy.experience.level,
         VeterancyLevel::Elite,
         "drone must inherit Humvee rank"
     );
@@ -472,17 +472,17 @@ fn heroic_unit_does_not_consume_promotion_crate() {
     logic.add_player(Player::new(0, Team::USA, "U", true));
     let mut ut = ThingTemplate::new("Hero");
     ut.add_kind_of(KindOf::Infantry);
-    ut.is_trainable = true;
+    ut.veterancy.is_trainable = true;
     let uid = ObjectId(5020);
     logic.objects.insert(uid, {
         let mut o = Object::new(ut, uid, Team::USA);
         o.set_position(glam::Vec3::ZERO);
-        o.experience.level = VeterancyLevel::Heroic;
+        o.veterancy.experience.level = VeterancyLevel::Heroic;
         o
     });
     let cid = ObjectId(5021);
     let mut ct = ThingTemplate::new("SmallLevelUpCrate");
-    ct.geometry_info = crate::game_logic::thing::HostGeometryInfo {
+    ct.geometry.geometry_info = crate::game_logic::thing::HostGeometryInfo {
         geom_type: crate::game_logic::thing::HostGeometryType::Cylinder,
         is_small: true,
         height: 6.0,
@@ -491,18 +491,18 @@ fn heroic_unit_does_not_consume_promotion_crate() {
         authored: true,
     };
     logic
-        .templates
+        .definitions.templates
         .insert("SmallLevelUpCrate".into(), ct.clone());
     logic.objects.insert(cid, {
         let mut o = Object::new(ct, cid, Team::Neutral);
         o.set_position(glam::Vec3::new(5.0, 0.0, 0.0));
         o
     });
-    logic.income.host_money_crates.register_level_up_crate(cid, 0.0, 1);
+    logic.economy.income.host_money_crates.register_level_up_crate(cid, 0.0, 1);
     logic.update_money_crate_collides();
-    assert_eq!(logic.objects[&uid].experience.level, VeterancyLevel::Heroic);
+    assert_eq!(logic.objects[&uid].veterancy.experience.level, VeterancyLevel::Heroic);
     assert!(
-        logic.income.host_money_crates.contains(cid),
+        logic.economy.income.host_money_crates.contains(cid),
         "C++ isValidToExecute false must leave the crate"
     );
 }
@@ -515,18 +515,18 @@ fn flying_unit_does_not_consume_promotion_crate() {
     let mut ut = ThingTemplate::new("AmericaJetRaptor");
     ut.add_kind_of(KindOf::Aircraft);
     ut.add_kind_of(KindOf::Vehicle);
-    ut.is_trainable = true;
+    ut.veterancy.is_trainable = true;
     let uid = ObjectId(5022);
     logic.objects.insert(uid, {
         let mut o = Object::new(ut, uid, Team::USA);
         o.set_position(glam::Vec3::new(0.0, 700.0, 0.0));
-        o.surface.ground_height = 0.0;
-        o.experience.level = VeterancyLevel::Rookie;
+        o.motion.surface.ground_height = 0.0;
+        o.veterancy.experience.level = VeterancyLevel::Rookie;
         o
     });
     let cid = ObjectId(5023);
     let mut ct = ThingTemplate::new("SmallLevelUpCrate");
-    ct.geometry_info = crate::game_logic::thing::HostGeometryInfo {
+    ct.geometry.geometry_info = crate::game_logic::thing::HostGeometryInfo {
         geom_type: crate::game_logic::thing::HostGeometryType::Cylinder,
         is_small: true,
         height: 6.0,
@@ -535,18 +535,18 @@ fn flying_unit_does_not_consume_promotion_crate() {
         authored: true,
     };
     logic
-        .templates
+        .definitions.templates
         .insert("SmallLevelUpCrate".into(), ct.clone());
     logic.objects.insert(cid, {
         let mut o = Object::new(ct, cid, Team::Neutral);
         o.set_position(glam::Vec3::new(5.0, 0.0, 0.0));
         o
     });
-    logic.income.host_money_crates.register_level_up_crate(cid, 0.0, 1);
+    logic.economy.income.host_money_crates.register_level_up_crate(cid, 0.0, 1);
     logic.update_money_crate_collides();
-    assert_eq!(logic.objects[&uid].experience.level, VeterancyLevel::Rookie);
+    assert_eq!(logic.objects[&uid].veterancy.experience.level, VeterancyLevel::Rookie);
     assert!(
-        logic.income.host_money_crates.contains(cid),
+        logic.economy.income.host_money_crates.contains(cid),
         "airborne picker must leave the crate"
     );
 }
@@ -559,7 +559,7 @@ fn salvage_crate_only_salvager_picks_up() {
     // Retail SalvageCrate PickupScience = SCIENCE_GLA; GLA players hold it
     // intrinsically (PlayerTemplate intrinsic science, Player::init).
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .expect("gla player")
         .unlocked_sciences
@@ -597,18 +597,18 @@ fn salvage_crate_only_salvager_picks_up() {
 
     let cid = ObjectId(4803);
     let mut ct = ThingTemplate::new("SalvageCrate");
-    logic.templates.insert("SalvageCrate".into(), ct.clone());
+    logic.definitions.templates.insert("SalvageCrate".into(), ct.clone());
     logic.objects.insert(cid, {
         let mut o = Object::new(ct, cid, Team::Neutral);
         o.set_position(glam::Vec3::new(2.0, 0.0, 0.0));
         o
     });
-    logic.income.host_money_crates.register_salvage_crate(cid, 50);
+    logic.economy.income.host_money_crates.register_salvage_crate(cid, 50);
 
     logic.update_money_crate_collides();
     // Crate consumed by salvager
     assert!(
-        !logic.income.host_money_crates.contains(cid) || logic.objects.get(&cid).is_none(),
+        !logic.economy.income.host_money_crates.contains(cid) || logic.objects.get(&cid).is_none(),
         "salvage crate should be picked"
     );
     let scorp = &logic.objects[&sid];
@@ -616,7 +616,7 @@ fn salvage_crate_only_salvager_picks_up() {
     assert!(
         scorp.weapon_crate_upgrade() >= 1
             || logic
-                .players
+                .roster.players
                 .values()
                 .any(|p| p.team == Team::GLA && p.resources.supplies > 10_000),
         "expected weapon upgrade or money residual"
@@ -632,7 +632,7 @@ fn salvage_money_floating_text_uses_player_color() {
     let mut player = Player::new(0, Team::GLA, "G", true);
     player.color_rgb = (255, 0, 0);
     player.unlocked_sciences.insert("SCIENCE_GLA".into());
-    logic.players.insert(0, player);
+    logic.roster.players.insert(0, player);
 
     let mut st = ThingTemplate::new("Tech");
     st.add_kind_of(KindOf::Vehicle);
@@ -642,19 +642,19 @@ fn salvage_money_floating_text_uses_player_color() {
         let mut o = Object::new(st, sid, Team::GLA);
         o.set_position(glam::Vec3::ZERO);
         o.owner_player_id = Some(0);
-        o.experience.level = VeterancyLevel::Heroic;
+        o.veterancy.experience.level = VeterancyLevel::Heroic;
         o
     });
 
     let cid = ObjectId(4822);
     let ct = ThingTemplate::new("SalvageCrate");
-    logic.templates.insert("SalvageCrate".into(), ct.clone());
+    logic.definitions.templates.insert("SalvageCrate".into(), ct.clone());
     logic.objects.insert(cid, {
         let mut o = Object::new(ct, cid, Team::Neutral);
         o.set_position(glam::Vec3::new(2.0, 0.0, 0.0));
         o
     });
-    logic.income.host_money_crates.register_salvage_crate(cid, 50);
+    logic.economy.income.host_money_crates.register_salvage_crate(cid, 50);
     logic.update_money_crate_collides();
 
     let texts = &logic.host_money_crates().money_floating_texts;

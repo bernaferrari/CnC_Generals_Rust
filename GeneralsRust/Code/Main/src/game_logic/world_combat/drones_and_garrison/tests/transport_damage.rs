@@ -29,21 +29,21 @@ fn authored_transport_held_updates_passenger_power_before_next_tick() {
     let (mut owner, transport, passenger) = fixture();
     let (peer, peer_transport, peer_passenger) = fixture();
     assert_eq!((transport, passenger), (peer_transport, peer_passenger));
-    assert_eq!(owner.players[&1].power_produced, 20);
+    assert_eq!(owner.roster.players[&1].power_produced, 20);
     assert!(owner.unit_command_order_enter(passenger, transport));
     owner.update_support_states(&[passenger], 1.0 / 30.0).unwrap();
-    assert_eq!(owner.objects[&passenger].contained_by, Some(transport));
+    assert_eq!(owner.objects[&passenger].transit.contained_by, Some(transport));
     assert!(owner.objects[&passenger].is_held_disabled(), "TransportContain::onContaining");
-    assert_eq!(owner.players[&1].power_produced, 0, "boarding callback removes power immediately");
+    assert_eq!(owner.roster.players[&1].power_produced, 0, "boarding callback removes power immediately");
     assert!(owner.evacuate_container_now(transport, false).unwrap());
     assert_eq!(owner.objects[&passenger].ai_state(), AIState::Exiting);
-    assert_eq!(owner.players[&1].power_produced, 0, "still aboard until he climbs out");
+    assert_eq!(owner.roster.players[&1].power_produced, 0, "still aboard until he climbs out");
     owner.update_ai(&[passenger], 1.0 / 30.0).unwrap();
-    assert_eq!(owner.objects[&passenger].contained_by, None);
+    assert_eq!(owner.objects[&passenger].transit.contained_by, None);
     assert!(!owner.objects[&passenger].is_held_disabled(), "TransportContain::onRemoving");
-    assert_eq!(owner.players[&1].power_produced, 20, "unloading callback restores power immediately");
-    assert_eq!(peer.players[&1].power_produced, 20);
-    assert_eq!(peer.objects[&passenger].contained_by, None);
+    assert_eq!(owner.roster.players[&1].power_produced, 20, "unloading callback restores power immediately");
+    assert_eq!(peer.roster.players[&1].power_produced, 20);
+    assert_eq!(peer.objects[&passenger].transit.contained_by, None);
 }
 
 #[test]
@@ -75,18 +75,18 @@ End
         let (mut owner, entry, exit, rider) = fixture();
         let (mut peer, peer_entry, _, peer_rider) = fixture();
         assert_eq!((entry, rider), (peer_entry, peer_rider));
-        assert_eq!(owner.players[&1].power_produced, 20, "{module}");
+        assert_eq!(owner.roster.players[&1].power_produced, 20, "{module}");
         assert!(owner.unit_command_order_enter(rider, entry));
         owner.update_support_states(&[rider], 1.0 / 30.0).unwrap();
-        assert_eq!(owner.objects[&rider].contained_by, Some(entry), "{module}");
+        assert_eq!(owner.objects[&rider].transit.contained_by, Some(entry), "{module}");
         assert!(owner.objects[&rider].is_held_disabled(), "{module} Enter");
-        assert_eq!(owner.players[&1].power_produced, 0, "{module} Enter");
-        assert_eq!(peer.players[&1].power_produced, 20, "{module} peer before collision");
+        assert_eq!(owner.roster.players[&1].power_produced, 0, "{module} Enter");
+        assert_eq!(peer.roster.players[&1].power_produced, 20, "{module} peer before collision");
         assert!(peer.unit_command_order_enter(rider, entry));
         peer.dispatch_host_collide_modules(rider, entry).unwrap();
-        assert_eq!(peer.objects[&rider].contained_by, Some(entry), "{module} collision");
+        assert_eq!(peer.objects[&rider].transit.contained_by, Some(entry), "{module} collision");
         assert!(peer.objects[&rider].is_held_disabled(), "{module} collision");
-        assert_eq!(peer.players[&1].power_produced, 0, "{module} collision");
+        assert_eq!(peer.roster.players[&1].power_produced, 0, "{module} collision");
 
         let removed = if module == "CaveContain" {
             owner.exit_cave_unit(rider, exit)
@@ -95,8 +95,8 @@ End
         };
         assert!(removed, "{module} cross-network exit");
         assert!(!owner.objects[&rider].is_held_disabled(), "{module} exit");
-        assert_eq!(owner.players[&1].power_produced, 20, "{module} exit");
-        assert_eq!(peer.players[&1].power_produced, 0, "{module} peer after exit");
+        assert_eq!(owner.roster.players[&1].power_produced, 20, "{module} exit");
+        assert_eq!(peer.roster.players[&1].power_produced, 0, "{module} peer after exit");
     }
 }
 
@@ -106,7 +106,7 @@ End
 fn neutron_unman_deselects_and_idles_ai() {
     let mut logic = GameLogic::new();
     logic
-        .players
+        .roster.players
         .insert(0, Player::new(0, Team::USA, "USA", true));
 
     use crate::fixture_content::{FixtureObject, admit_fixture_objects};
@@ -139,7 +139,7 @@ fn neutron_unman_deselects_and_idles_ai() {
     }
     assert!(
         logic
-            .players
+            .roster.players
             .get(&0)
             .unwrap()
             .selected_objects
@@ -175,14 +175,14 @@ fn neutron_unman_deselects_and_idles_ai() {
     );
     assert!(
         !logic
-            .players
+            .roster.players
             .get(&0)
             .unwrap()
             .selected_objects
             .contains(&tank_id),
         "PLAYERMASK_ALL deselect must drop the husk from the player roster"
     );
-    assert!(!logic.selected_objects.contains(&tank_id));
+    assert!(!logic.selection.selected_objects.contains(&tank_id));
 }
 
 /// C++ OverlordContain.cpp:553 — BattleBunker infantry fire from the tank.
@@ -195,32 +195,32 @@ fn overlord_bunker_infantry_fire_without_helix_flag() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(1100.0);
-    overlord.contain_module.kind = ContainModuleKind::Transport;
-    overlord.contain_module.is_overlord_contain = true;
-    overlord.contain_module.passengers_allowed_to_fire = true;
-    overlord.contain_module.slots = Some(1);
+    overlord.transport.contain_module.kind = ContainModuleKind::Transport;
+    overlord.transport.contain_module.is_overlord_contain = true;
+    overlord.transport.contain_module.passengers_allowed_to_fire = true;
+    overlord.transport.contain_module.slots = Some(1);
     let mut bunker = ThingTemplate::new("AuthoredBunkerRider");
     bunker.add_kind_of(KindOf::PortableStructure).set_health(100.0);
-    bunker.contain_module.kind = ContainModuleKind::Transport;
-    bunker.contain_module.slots = Some(5);
-    bunker.contain_module.passengers_allowed_to_fire = true;
-    logic.templates.insert(bunker.name.clone(), bunker);
+    bunker.transport.contain_module.kind = ContainModuleKind::Transport;
+    bunker.transport.contain_module.slots = Some(5);
+    bunker.transport.contain_module.passengers_allowed_to_fire = true;
+    logic.definitions.templates.insert(bunker.name.clone(), bunker);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaTankOverlord".to_string(), overlord);
     let mut red = ThingTemplate::new("ChinaRedguard");
     red.add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(120.0);
-    logic.templates.insert("ChinaRedguard".to_string(), red);
+    logic.definitions.templates.insert("ChinaRedguard".to_string(), red);
     let mut enemy = ThingTemplate::new("UsaRanger");
     enemy
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(200.0);
-    logic.templates.insert("UsaRanger".to_string(), enemy);
+    logic.definitions.templates.insert("UsaRanger".to_string(), enemy);
 
     let tank = logic
         .create_object("ChinaTankOverlord", Team::China, Vec3::new(0.0, 0.0, 0.0))
@@ -238,7 +238,7 @@ fn overlord_bunker_infantry_fire_without_helix_flag() {
     }
     {
         let r = logic.host_object_mut(rider).unwrap();
-        r.contained_by = Some(bunker);
+        r.transit.contained_by = Some(bunker);
         r.set_ai_state(
             AIState::Docked,
             0,
@@ -259,7 +259,7 @@ fn overlord_bunker_infantry_fire_without_helix_flag() {
     let victim = logic
         .create_object("UsaRanger", Team::USA, Vec3::new(20.0, 0.0, 0.0))
         .expect("victim");
-    let hp_before = logic.host_object(victim).unwrap().health.current;
+    let hp_before = logic.host_object(victim).unwrap().active_body_ledger.health.current;
     logic.set_current_frame(30);
     logic
         .try_transport_passenger_fire_with_effects(
@@ -267,13 +267,13 @@ fn overlord_bunker_infantry_fire_without_helix_flag() {
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
         .expect("transport passenger fire");
-    let hp_after = logic.host_object(victim).unwrap().health.current;
+    let hp_after = logic.host_object(victim).unwrap().active_body_ledger.health.current;
     assert!(
         hp_after < hp_before - 0.01,
         "bunker infantry must fire (before={hp_before} after={hp_after})"
     );
     assert!(
-        logic.host_object(bunker).unwrap().passengers.passengers_allowed_to_fire,
+        logic.host_object(bunker).unwrap().transit.passengers.passengers_allowed_to_fire,
         "authored bunker allows passengers to fire"
     );
 }
@@ -291,7 +291,7 @@ fn combat_chinook_vehicle_rider_does_not_fire() {
         .set_health(300.0);
     crate::game_logic::host_combat_chinook::author_combat_chinook_contain(&mut chinook);
     logic
-        .templates
+        .definitions.templates
         .insert("AirF_AmericaVehicleChinook".to_string(), chinook);
     let mut humvee = ThingTemplate::new("AmericaVehicleHumvee");
     humvee
@@ -300,7 +300,7 @@ fn combat_chinook_vehicle_rider_does_not_fire() {
         .add_kind_of(KindOf::Attackable)
         .set_health(250.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".to_string(), humvee);
     let mut enemy = ThingTemplate::new("GLAVehicleTechnical");
     enemy
@@ -309,7 +309,7 @@ fn combat_chinook_vehicle_rider_does_not_fire() {
         .add_kind_of(KindOf::Attackable)
         .set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("GLAVehicleTechnical".to_string(), enemy);
 
     let bird = logic
@@ -333,7 +333,7 @@ fn combat_chinook_vehicle_rider_does_not_fire() {
     }
     {
         let r = logic.host_object_mut(rider).unwrap();
-        r.contained_by = Some(bird);
+        r.transit.contained_by = Some(bird);
         r.set_ai_state(
             AIState::Docked,
             0,
@@ -354,7 +354,7 @@ fn combat_chinook_vehicle_rider_does_not_fire() {
     let victim = logic
         .create_object("GLAVehicleTechnical", Team::GLA, Vec3::new(20.0, 0.0, 0.0))
         .expect("victim");
-    let hp_before = logic.host_object(victim).unwrap().health.current;
+    let hp_before = logic.host_object(victim).unwrap().active_body_ledger.health.current;
     logic.set_current_frame(30);
     logic
         .try_transport_passenger_fire_with_effects(
@@ -362,7 +362,7 @@ fn combat_chinook_vehicle_rider_does_not_fire() {
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
         .expect("transport passenger fire");
-    let hp_after = logic.host_object(victim).unwrap().health.current;
+    let hp_after = logic.host_object(victim).unwrap().active_body_ledger.health.current;
     assert!(
         (hp_after - hp_before).abs() < 0.01,
         "vehicle rider must not fire out of Combat Chinook (before={hp_before} after={hp_after})"
@@ -380,7 +380,7 @@ fn subdued_transport_stops_passenger_fire() {
         .add_kind_of(KindOf::Attackable)
         .set_health(240.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".to_string(), humvee);
     let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
     ranger
@@ -389,7 +389,7 @@ fn subdued_transport_stops_passenger_fire() {
         .add_kind_of(KindOf::Attackable)
         .set_health(120.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".to_string(), ranger);
     let mut enemy = ThingTemplate::new("GLARebel");
     enemy
@@ -397,14 +397,14 @@ fn subdued_transport_stops_passenger_fire() {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(200.0);
-    logic.templates.insert("GLARebel".to_string(), enemy);
+    logic.definitions.templates.insert("GLARebel".to_string(), enemy);
 
     let truck = logic
         .create_object("AmericaVehicleHumvee", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("humvee");
     {
         let t = logic.host_object_mut(truck).unwrap();
-        t.passengers.passengers_allowed_to_fire = true;
+        t.transit.passengers.passengers_allowed_to_fire = true;
     }
     let rider = logic
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -415,7 +415,7 @@ fn subdued_transport_stops_passenger_fire() {
     }
     {
         let r = logic.host_object_mut(rider).unwrap();
-        r.contained_by = Some(truck);
+        r.transit.contained_by = Some(truck);
         r.set_ai_state(
             AIState::Docked,
             0,
@@ -436,7 +436,7 @@ fn subdued_transport_stops_passenger_fire() {
     let victim = logic
         .create_object("GLARebel", Team::GLA, Vec3::new(20.0, 0.0, 0.0))
         .expect("victim");
-    let hp_before = logic.host_object(victim).unwrap().health.current;
+    let hp_before = logic.host_object(victim).unwrap().active_body_ledger.health.current;
     logic.set_current_frame(30);
     logic
         .try_transport_passenger_fire_with_effects(
@@ -444,7 +444,7 @@ fn subdued_transport_stops_passenger_fire() {
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
         .expect("transport passenger fire");
-    let hp_after_open = logic.host_object(victim).unwrap().health.current;
+    let hp_after_open = logic.host_object(victim).unwrap().active_body_ledger.health.current;
     assert!(
         hp_after_open < hp_before - 0.01,
         "unjammed Humvee passengers must fire (before={hp_before} after={hp_after_open})"
@@ -460,7 +460,7 @@ fn subdued_transport_stops_passenger_fire() {
     }
     {
         let r = logic.host_object_mut(rider).unwrap();
-        if let Some(w) = r.weapon.as_mut() {
+        if let Some(w) = r.armament.weapon.as_mut() {
             w.last_fire_time = -10.0;
         }
     }
@@ -471,7 +471,7 @@ fn subdued_transport_stops_passenger_fire() {
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
         .expect("transport passenger fire");
-    let hp_after_jam = logic.host_object(victim).unwrap().health.current;
+    let hp_after_jam = logic.host_object(victim).unwrap().active_body_ledger.health.current;
     assert!(
         (hp_after_jam - hp_after_open).abs() < 0.01,
         "subdued Humvee must stop passenger fire (open={hp_after_open} jammed={hp_after_jam})"

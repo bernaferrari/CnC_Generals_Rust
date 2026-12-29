@@ -38,7 +38,7 @@ fn authored(zoom: f32, hooks: Arc<MissionScriptHooks>) -> ScriptEngine {
 
 fn walk(world: &mut GameLogic, engine: ScriptEngine) -> ScriptEngine {
     world.install_owned_script_engine(engine);
-    world.scripts_loaded = true;
+    world.scenario.scripts_loaded = true;
     world.evaluate_and_execute_scripts(0.0);
     world.take_legacy_script_engine_for_test().unwrap()
 }
@@ -52,13 +52,13 @@ fn actual_main_camera_actions_ignore_another_world_retained_handler() {
         || {
             let mut first = GameLogic::new();
             let mut second = GameLogic::new();
-            let first_engine = authored(0.75, second.scripting.mission_scripts.clone());
-            let second_engine = authored(1.25, first.scripting.mission_scripts.clone());
-            assert!(first.script_view.pending_camera_rotate.is_none());
-            assert!(second.script_view.pending_camera_zoom.is_none());
+            let first_engine = authored(0.75, second.scenario.scripting.mission_scripts.clone());
+            let second_engine = authored(1.25, first.scenario.scripting.mission_scripts.clone());
+            assert!(first.mission.script_view.pending_camera_rotate.is_none());
+            assert!(second.mission.script_view.pending_camera_zoom.is_none());
             let first_engine = walk(&mut first, first_engine);
             let rotate = first
-                .script_view.pending_camera_rotate
+                .mission.script_view.pending_camera_rotate
                 .as_ref()
                 .expect("driving world must receive rotation");
             assert_eq!(
@@ -70,7 +70,7 @@ fn actual_main_camera_actions_ignore_another_world_retained_handler() {
                 ),
                 (2.0, 3.0, 0.25, 0.5)
             );
-            let zoom = first.script_view.pending_camera_zoom.as_ref().unwrap();
+            let zoom = first.mission.script_view.pending_camera_zoom.as_ref().unwrap();
             assert_eq!(
                 (
                     zoom.zoom,
@@ -80,28 +80,28 @@ fn actual_main_camera_actions_ignore_another_world_retained_handler() {
                 ),
                 (0.75, 2.0, 0.2, 0.4)
             );
-            assert!(second.script_view.pending_camera_rotate.is_none());
+            assert!(second.mission.script_view.pending_camera_rotate.is_none());
             assert!(
                 second
-                    .scripting.mission_scripts
+                    .scenario.scripting.mission_scripts
                     .drain_camera_rotate_requests()
                     .is_empty()
             );
             assert!(
                 second
-                    .scripting.mission_scripts
+                    .scenario.scripting.mission_scripts
                     .drain_camera_zoom_requests()
                     .is_empty()
             );
             let second_engine = walk(&mut second, second_engine);
-            assert_eq!(second.script_view.pending_camera_zoom.as_ref().unwrap().zoom, 1.25);
-            assert_eq!(first.script_view.pending_camera_zoom.as_ref().unwrap().zoom, 0.75);
+            assert_eq!(second.mission.script_view.pending_camera_zoom.as_ref().unwrap().zoom, 1.25);
+            assert_eq!(first.mission.script_view.pending_camera_zoom.as_ref().unwrap().zoom, 0.75);
             let _ = walk(&mut first, first_engine);
             let _ = walk(&mut second, second_engine);
-            assert_eq!(first.script_view.pending_camera_zoom.as_ref().unwrap().zoom, 0.75);
-            assert_eq!(second.script_view.pending_camera_zoom.as_ref().unwrap().zoom, 1.25);
+            assert_eq!(first.mission.script_view.pending_camera_zoom.as_ref().unwrap().zoom, 0.75);
+            assert_eq!(second.mission.script_view.pending_camera_zoom.as_ref().unwrap().zoom, 1.25);
             assert_eq!(
-                (first.mission_script_counter, second.mission_script_counter),
+                (first.scenario.mission_script_counter, second.scenario.mission_script_counter),
                 (2, 2)
             );
         },
@@ -144,7 +144,7 @@ fn actual_main_camera_move_keeps_engine_axes_and_zero_duration_without_a_handler
                     .set_script_list_for_player(0, Some(Box::new(list)))
                     .unwrap();
                 let receiving_engine = walk(&mut world, engine);
-                let request = &world.session_view.scripted.motion;
+                let request = &world.view.session_view.scripted.motion;
                 assert!(request.active);
                 assert_eq!(
                     request.points[request.num_waypoints].world(),
@@ -159,8 +159,8 @@ fn actual_main_camera_move_keeps_engine_axes_and_zero_duration_without_a_handler
                     world
                         .headless_camera_view_offer_with_interpreter(33, Some(receiving_engine.interpreter()))
                         .unwrap();
-                    assert_eq!(world.session_view.target, Vec3::new(120., 0., 240.));
-                    assert!(!world.session_view.scripted.motion.active);
+                    assert_eq!(world.view.session_view.target, Vec3::new(120., 0., 240.));
+                    assert!(!world.view.session_view.scripted.motion.active);
                 } else {
                     assert_eq!(request.total_time_ms, 3000);
                     assert_eq!(request.shutter, 1, "C++ MoveTo ignores authored shutter");

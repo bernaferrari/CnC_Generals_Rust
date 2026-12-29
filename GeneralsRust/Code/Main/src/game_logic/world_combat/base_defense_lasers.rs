@@ -7,7 +7,7 @@ impl GameLogic {
     pub fn toxin_tractor_registry(
         &self,
     ) -> &crate::game_logic::host_toxin_tractor::HostToxinTractorRegistry {
-        &self.contamination.toxin_tractor
+        &self.weapons.contamination.toxin_tractor
     }
 
     #[cfg(test)]
@@ -90,7 +90,7 @@ impl GameLogic {
     pub fn patriot_assist_fires(&self) -> u32 {
         self.objects
             .registered_values()
-            .map(|o| o.firing.assist_clip_fire_commits)
+            .map(|o| o.armament.firing.assist_clip_fire_commits)
             .fold(0u32, u32::saturating_add)
     }
 
@@ -110,7 +110,7 @@ impl GameLogic {
         Vec<glam::Vec3>,
         Option<crate::game_logic::ObjectId>,
     )> {
-        self.weapon_fire.projectile_streams
+        self.weapons.weapon_fire.projectile_streams
             .snapshot()
             .into_iter()
             .map(|(key, s)| {
@@ -127,7 +127,7 @@ impl GameLogic {
     pub fn active_weapon_lasers(
         &self,
     ) -> &[crate::game_logic::host_weapon_laser::WeaponLaserBeam] {
-        &self.weapon_fire.weapon_lasers
+        &self.weapons.weapon_fire.weapon_lasers
     }
 
     /// Presentation residual inject: record host floating cash text for dual-tick freeze tests.
@@ -138,7 +138,7 @@ impl GameLogic {
         &mut self,
         text: crate::game_logic::host_oil_derrick::HostAutoDepositFloatingText,
     ) {
-        self.income.oil_derricks.record_floating_text(text);
+        self.economy.income.oil_derricks.record_floating_text(text);
     }
 
     /// Presentation residual inject: record MoneyPickUp Anim2D + money floating text.
@@ -148,26 +148,26 @@ impl GameLogic {
         text: crate::game_logic::host_money_crate::HostMoneyFloatingText,
     ) {
         self.admit_money_pickup_animation(anim);
-        self.income.host_money_crates.record_money_floating_text(text);
+        self.economy.income.host_money_crates.record_money_floating_text(text);
     }
 
     /// Clear residual floating text / world-anim host registries for dual-tick freeze tests.
     pub fn clear_floating_text_for_presentation(&mut self) {
-        self.income.oil_derricks.floating_texts.clear();
-        self.income.oil_derricks.floating_texts_total = 0;
-        self.income.black_markets.floating_texts.clear();
-        self.income.black_markets.floating_texts_total = 0;
-        self.income.hacker_income.floating_texts.clear();
-        self.income.hacker_income.floating_texts_total = 0;
-        self.income.cash_bounty.floating_texts.clear();
-        self.income.cash_bounty.floating_texts_total = 0;
-        self.income.host_money_crates.money_floating_texts.clear();
-        self.income.host_money_crates.money_floating_texts_total = 0;
-        self.session_view.world_animations.clear();
-        self.income.host_money_crates
+        self.economy.income.oil_derricks.floating_texts.clear();
+        self.economy.income.oil_derricks.floating_texts_total = 0;
+        self.economy.income.black_markets.floating_texts.clear();
+        self.economy.income.black_markets.floating_texts_total = 0;
+        self.economy.income.hacker_income.floating_texts.clear();
+        self.economy.income.hacker_income.floating_texts_total = 0;
+        self.economy.income.cash_bounty.floating_texts.clear();
+        self.economy.income.cash_bounty.floating_texts_total = 0;
+        self.economy.income.host_money_crates.money_floating_texts.clear();
+        self.economy.income.host_money_crates.money_floating_texts_total = 0;
+        self.view.session_view.world_animations.clear();
+        self.economy.income.host_money_crates
             .money_pickup_animation_history
             .clear();
-        self.income.host_money_crates.money_pickup_animation_history_total = 0;
+        self.economy.income.host_money_crates.money_pickup_animation_history_total = 0;
     }
 
     #[cfg(test)]
@@ -203,7 +203,7 @@ impl GameLogic {
             let Some(obj) = self.objects.get_mut(&trap_id) else {
                 return Ok(false);
             };
-            let Some(md) = obj.mine_data.as_mut() else {
+            let Some(md) = obj.effects.mine_data.as_mut() else {
                 return Ok(false);
             };
             if !matches!(md.kind, HostMineKind::DemoTrap) || md.detonated {
@@ -230,12 +230,12 @@ impl GameLogic {
         if !obj.is_kind_of(KindOf::SpawnsAreTheWeapons) {
             return false;
         }
-        obj.upgrades.applied_upgrades
+        obj.armament.upgrades.applied_upgrades
             .insert(UPGRADE_GLA_AP_ROCKETS.to_string());
         // AP Rockets is a C++ WeaponBonusUpgrade, not a new WeaponSet.  Keep
         // each live weapon's barrel cursor intact while refreshing its stats.
-        obj.weapon = Some(stinger_ground_weapon(true));
-        obj.secondary_weapon = Some(stinger_air_weapon(true));
+        obj.armament.weapon = Some(stinger_ground_weapon(true));
+        obj.armament.secondary_weapon = Some(Box::new(stinger_air_weapon(true)));
         true
     }
 }

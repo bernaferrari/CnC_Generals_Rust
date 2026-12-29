@@ -14,7 +14,7 @@ fn carpet_payload_keeps_launch_faction_after_transport_changes_team_and_restore(
     source
         .queue_special_power_strike(&SpecialPowerType::CarpetBomb, caster, Vec3::new(40.0, 0.0, 0.0))
         .unwrap();
-    let transport = ObjectId(source.deliveries.carpet_bomb.deliveries[0].transport_id);
+    let transport = ObjectId(source.special_ops.deliveries.carpet_bomb.deliveries[0].transport_id);
     source.host_object_mut(transport).unwrap().team = Team::China;
     source.destroy_object(caster).unwrap();
     source.process_destroy_list();
@@ -23,7 +23,7 @@ fn carpet_payload_keeps_launch_faction_after_transport_changes_team_and_restore(
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let mut restored = GameLogic::new();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
 
     for world in [&mut source, &mut restored] {
@@ -31,7 +31,7 @@ fn carpet_payload_keeps_launch_faction_after_transport_changes_team_and_restore(
         // launch ownership fixed at spawn, before any release frame.
         let _ = world.update_carpet_bomb_flights();
         let payloads: Vec<_> = world.host_objects().registered_values()
-            .filter(|object| object.payload.carpet_bomb_payload)
+            .filter(|object| object.effects.payload.carpet_bomb_payload)
             .collect();
         assert!(!payloads.is_empty());
         assert!(payloads.iter().all(|payload| payload.team == Team::USA));
@@ -60,8 +60,8 @@ End
             generals_sim::weapon::WeaponDefinitionLoadType::Normal,
         )])
         .expect("CarpetBombWeapon catalog");
-        world.combat_rules.weapon_definition_base = Some(catalog.clone());
-        world.combat_rules.weapon_definitions = Some(catalog);
+        world.rules.combat_rules.weapon_definition_base = Some(catalog.clone());
+        world.rules.combat_rules.weapon_definitions = Some(catalog);
     }
     fn drive_carpet_frame(world: &mut GameLogic, frame: u64) {
         world.set_current_frame(frame);
@@ -69,7 +69,7 @@ End
         let payloads: Vec<_> = world
             .host_objects()
             .registered_values()
-            .filter(|object| object.payload.carpet_bomb_payload && object.is_alive())
+            .filter(|object| object.effects.payload.carpet_bomb_payload && object.is_alive())
             .map(|object| object.id)
             .collect();
         for id in payloads {
@@ -87,12 +87,12 @@ End
     let target = Vec3::new(40.0, 0.0, 0.0);
     let victim = source.create_object("StrikeTestTank", Team::GLA, target).unwrap();
     let enemy = source.host_object_mut(victim).unwrap();
-    enemy.health.current = 5000.0;
-    enemy.health.maximum = 5000.0;
-    enemy.template_mut().armor = 0.0;
+    enemy.active_body_ledger.health.current = 5000.0;
+    enemy.active_body_ledger.health.maximum = 5000.0;
+    enemy.template_mut().body.armor = 0.0;
     let strike = source.queue_special_power_strike(&SpecialPowerType::CarpetBomb, caster, target).unwrap();
-    assert!(source.special_power_strikes().get(strike).unwrap().live_carpet_delivery);
-    let payload_ids: Vec<_> = source.deliveries.carpet_bomb.deliveries[0]
+    assert!(source.special_power_strikes().get(strike).unwrap().delivery.is_carpet());
+    let payload_ids: Vec<_> = source.special_ops.deliveries.carpet_bomb.deliveries[0]
         .payload_ids
         .iter()
         .copied()
@@ -103,21 +103,21 @@ End
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let mut restored = GameLogic::new();
     admit_carpet_weapon(&mut restored);
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
-    assert!(restored.special_power_strikes().get(strike).unwrap().live_carpet_delivery);
+    assert!(restored.special_power_strikes().get(strike).unwrap().delivery.is_carpet());
     for frame in 1..350 {
         drive_carpet_frame(&mut source, frame);
         drive_carpet_frame(&mut restored, frame);
         assert_eq!(
-            source.host_object(victim).unwrap().health.current,
-            restored.host_object(victim).unwrap().health.current,
+            source.host_object(victim).unwrap().active_body_ledger.health.current,
+            restored.host_object(victim).unwrap().active_body_ledger.health.current,
             "live and restored payloads diverged at frame {frame}",
         );
     }
-    assert!(source.host_object(victim).unwrap().health.current < 5000.0);
+    assert!(source.host_object(victim).unwrap().active_body_ledger.health.current < 5000.0);
     assert!(
-        payload_ids.contains(&restored.host_object(victim).unwrap().damage.last_damage_source.unwrap()),
+        payload_ids.contains(&restored.host_object(victim).unwrap().condition.damage.last_damage_source.unwrap()),
         "damage source must remain the released payload object after restore"
     );
 }
@@ -137,9 +137,9 @@ fn special_power_daisy_cutter_mid_flight_save_load_still_impacts() {
         .expect("enemy");
     {
         let enemy = source.host_object_mut(enemy_id).expect("enemy");
-        enemy.health.current = 500.0;
-        enemy.health.maximum = 500.0;
-        enemy.template_mut().armor = 0.0;
+        enemy.active_body_ledger.health.current = 500.0;
+        enemy.active_body_ledger.health.maximum = 500.0;
+        enemy.template_mut().body.armor = 0.0;
     }
 
     // Activate at frame 0 → DaisyCutter impact at frame 90.
@@ -166,7 +166,7 @@ fn special_power_daisy_cutter_mid_flight_save_load_still_impacts() {
             .pending_of_kind(HostSuperweaponKind::DaisyCutter)
             .is_empty()
     );
-    let health_mid = source.host_object(enemy_id).unwrap().health.current;
+    let health_mid = source.host_object(enemy_id).unwrap().active_body_ledger.health.current;
     assert!((health_mid - 500.0).abs() < 0.1, "no damage mid-flight");
 
     // Combat particle residual from activation should be present for snapshot.
@@ -191,7 +191,7 @@ fn special_power_daisy_cutter_mid_flight_save_load_still_impacts() {
     );
 
     let mut restored = GameLogic::new();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore mid-flight DaisyCutter");
@@ -212,7 +212,7 @@ fn special_power_daisy_cutter_mid_flight_save_load_still_impacts() {
     // Still before impact after load: no damage.
     restored.set_current_frame(89);
     let _ = restored.update_special_power_strikes();
-    assert!((restored.host_object(enemy_id).unwrap().health.current - 500.0).abs() < 0.1);
+    assert!((restored.host_object(enemy_id).unwrap().active_body_ledger.health.current - 500.0).abs() < 0.1);
     assert!(
         restored
             .special_power_strikes()
@@ -230,13 +230,13 @@ fn special_power_daisy_cutter_mid_flight_save_load_still_impacts() {
             .is_empty(),
         "DaisyCutter must complete after mid-flight load"
     );
-    let enemy_after = restored.host_object(enemy_id).map(|o| o.health.current);
+    let enemy_after = restored.host_object(enemy_id).map(|o| o.active_body_ledger.health.current);
     assert!(
         enemy_after.is_none()
             || enemy_after == Some(0.0)
             || restored
                 .host_object(enemy_id)
-                .map(|o| o.status.destroyed || o.health.current < 500.0)
+                .map(|o| o.status.destroyed || o.active_body_ledger.health.current < 500.0)
                 .unwrap_or(true),
         "enemy must take DaisyCutter residual damage after load (got {enemy_after:?})"
     );
@@ -245,8 +245,8 @@ fn special_power_daisy_cutter_mid_flight_save_load_still_impacts() {
         .get(strike_id)
         .expect("completed strike");
     assert_eq!(completed.phase, HostStrikePhase::Completed);
-    assert!(completed.total_damage_applied > 0.0);
-    assert!(completed.objects_hit >= 1);
+    assert!(completed.result.total_damage_applied > 0.0);
+    assert!(completed.result.objects_hit >= 1);
 }
 
 #[test]
@@ -285,7 +285,7 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
     let enemy_id = source
         .create_object_for_player("StrikeTestTank", 2, target)
         .unwrap();
-    assert_eq!(source.host_object(enemy_id).unwrap().health.current, 200.);
+    assert_eq!(source.host_object(enemy_id).unwrap().active_body_ledger.health.current, 200.);
     let mut peer = receiving_world();
     assert_eq!(
         peer.create_object_for_player("StrikeCaster", 1, Vec3::ZERO),
@@ -303,15 +303,15 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
     let jet = source
         .host_objects()
         .registered_values()
-        .find(|actor| actor.flights.a10_strike_transport.is_some() && actor.producer_id == Some(caster_id))
+        .find(|actor| actor.aircraft.flights.a10_strike_transport.is_some() && actor.work.producer_id == Some(caster_id))
         .map(|actor| actor.id)
         .expect("queued A10 must have an actual aircraft");
     let delivery = source
-        .deliveries.a10_strike
+        .special_ops.deliveries.a10_strike
         .delivery_for_transport(jet)
         .unwrap();
     assert_eq!(
-        source.deliveries.a10_strike.delivery_strike_id(delivery),
+        source.special_ops.deliveries.a10_strike.delivery_strike_id(delivery),
         Some(strike_id)
     );
     // C++ OCL delivery owns aircraft, visible payload and weapon timing. The
@@ -321,11 +321,11 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
         source.set_current_frame(frame);
         let _ = source.update_special_power_strikes();
         let _ = source.update_a10_strike_flights();
-        assert_eq!(source.host_object(enemy_id).unwrap().health.current, 200.);
+        assert_eq!(source.host_object(enemy_id).unwrap().active_body_ledger.health.current, 200.);
     }
     assert!(
         source
-            .deliveries.a10_strike
+            .special_ops.deliveries.a10_strike
             .delivery_missile_ids(delivery)
             .is_empty()
     );
@@ -334,7 +334,7 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
             .special_power_strikes()
             .get(strike_id)
             .unwrap()
-            .multi_strike_applied,
+            .result.multi_strike_applied,
         0
     );
     let builder = SnapshotBuilder::new();
@@ -354,19 +354,19 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
             .pending_of_kind(HostSuperweaponKind::A10Strike)
             .is_empty()
     );
-    assert_eq!(restored.host_object(enemy_id).unwrap().health.current, 200.);
+    assert_eq!(restored.host_object(enemy_id).unwrap().active_body_ledger.health.current, 200.);
     assert_eq!(
-        restored.deliveries.a10_strike.delivery_for_transport(jet),
+        restored.special_ops.deliveries.a10_strike.delivery_for_transport(jet),
         Some(delivery)
     );
     assert!(
-        restored.deliveries.a10_strike.transport_lifetime_matches(
+        restored.special_ops.deliveries.a10_strike.transport_lifetime_matches(
             delivery,
             jet,
             &restored
                 .host_object(jet)
                 .unwrap()
-                .visual_draw_identity_token
+                .display.visual_draw_identity_token
         )
     );
 
@@ -381,29 +381,29 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
         assert_eq!(
             (
                 a.phase,
-                a.multi_strike_applied,
-                a.objects_hit,
-                a.objects_destroyed
+                a.result.multi_strike_applied,
+                a.result.objects_hit,
+                a.result.objects_destroyed
             ),
             (
                 b.phase,
-                b.multi_strike_applied,
-                b.objects_hit,
-                b.objects_destroyed
+                b.result.multi_strike_applied,
+                b.result.objects_hit,
+                b.result.objects_destroyed
             ),
             "actual delivery continuation differs at frame {frame}"
         );
         assert_eq!(
             source
                 .host_object(enemy_id)
-                .map(|actor| actor.health.current),
+                .map(|actor| actor.active_body_ledger.health.current),
             restored
                 .host_object(enemy_id)
-                .map(|actor| actor.health.current)
+                .map(|actor| actor.active_body_ledger.health.current)
         );
         assert_eq!(
-            source.deliveries.a10_strike.deliveries[&delivery].impacts,
-            restored.deliveries.a10_strike.deliveries[&delivery].impacts
+            source.special_ops.deliveries.a10_strike.deliveries[&delivery].impacts,
+            restored.special_ops.deliveries.a10_strike.deliveries[&delivery].impacts
         );
         if a.phase == HostStrikePhase::Completed {
             break;
@@ -417,21 +417,21 @@ fn special_power_a10_mid_flight_save_load_still_impacts() {
         "actual aircraft/payload delivery must complete after restored continuation"
     );
     let strike = restored.special_power_strikes().get(strike_id).unwrap();
-    assert!(strike.multi_strike_applied > 0);
-    assert!(strike.objects_hit > 0);
+    assert!(strike.result.multi_strike_applied > 0);
+    assert!(strike.result.objects_hit > 0);
     assert!(
-        restored.deliveries.a10_strike.deliveries[&delivery].impacts > 0,
+        restored.special_ops.deliveries.a10_strike.deliveries[&delivery].impacts > 0,
         "completion requires an actual visible missile impact, not a registry circle"
     );
     let health = restored
         .host_object(enemy_id)
-        .map(|actor| actor.health.current)
+        .map(|actor| actor.active_body_ledger.health.current)
         .unwrap_or(0.);
     assert!(
         health < 200.,
         "real post-load A10 weapon damage must apply (health={health})"
     );
-    assert_eq!(peer.host_object(enemy_id).unwrap().health.current, 200.);
+    assert_eq!(peer.host_object(enemy_id).unwrap().active_body_ledger.health.current, 200.);
     assert_eq!(peer.special_power_strikes().pending_count(), 0);
 }
 #[test]
@@ -454,9 +454,9 @@ fn save_file_roundtrip_preserves_pending_special_power_strike() {
         .expect("enemy");
     {
         let e = source.host_object_mut(enemy).unwrap();
-        e.health.current = 300.0;
-        e.health.maximum = 300.0;
-        e.template_mut().armor = 0.0;
+        e.active_body_ledger.health.current = 300.0;
+        e.active_body_ledger.health.maximum = 300.0;
+        e.template_mut().body.armor = 0.0;
     }
     source.set_current_frame(0);
     source
@@ -504,7 +504,7 @@ fn save_file_roundtrip_preserves_pending_special_power_strike() {
     );
     let health = loaded
         .host_object(enemy)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         health < 300.0 || loaded.host_object(enemy).is_none(),
@@ -614,7 +614,7 @@ fn host_upgrade_capture_mid_flight_save_load_completes_unlock() {
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(0, Team::USA, "USA", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     crate::game_logic::host_upgrade_rules::register_test_upgrade(
         &mut restored,
         UPGRADE_INFANTRY_CAPTURE,
@@ -684,9 +684,9 @@ fn host_upgrade_capture_mid_flight_save_load_completes_unlock() {
     // this keeps the assertion about snapshot/research state independent of
     // autonomous movement during the elapsed research time.
     restored.set_fixture_object_position(captor_id, Vec3::ZERO);
-    let frame = restored.frame;
+    let frame = restored.timing.frame;
     if let Some(captor) = restored.host_object_mut(captor_id) {
-        captor.target = None;
+        captor.targeting.target = None;
         captor.set_ai_state(
             AIState::Idle,
             frame,
@@ -714,7 +714,7 @@ fn host_upgrade_capture_mid_flight_save_load_completes_unlock() {
             0.0,
         );
     {
-        let shroud_manager = restored.world_services.shroud();
+        let shroud_manager = restored.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         shroud.set_host_object_shroud_status(
             0,
@@ -858,24 +858,24 @@ fn registry_owned_strikes_restore_out_of_order_deliveries_through_world_xfer() {
     let late = source.create_object("StrikeTestTank", Team::USA, Vec3::ZERO).unwrap();
     for id in [early, tied, late] {
         let object = source.host_object_mut(id).unwrap();
-        object.health.current = 10000.0;
-        object.health.maximum = 10000.0;
-        object.template_mut().armor = 0.0;
+        object.active_body_ledger.health.current = 10000.0;
+        object.active_body_ledger.health.maximum = 10000.0;
+        object.template_mut().body.armor = 0.0;
     }
     let strike_id = source.special_power_strikes_mut().queue(
         kind, caster, Team::China, Vec3::ZERO, 0,
     );
     let strike = source.special_power_strikes_mut().get_mut(strike_id).unwrap();
     let start = strike.impact_frame;
-    strike.ocl_points = vec![Vec3::ZERO, Vec3::new(1000.0, 0.0, 0.0), Vec3::new(2000.0, 0.0, 0.0)];
-    strike.ocl_shell_frames = vec![start + 2, start, start];
+    strike.targets.points = vec![Vec3::ZERO, Vec3::new(1000.0, 0.0, 0.0), Vec3::new(2000.0, 0.0, 0.0)];
+    strike.targets.shell_frames = vec![start + 2, start, start];
     source.set_current_frame(u64::from(start));
     source.update_special_power_strikes().unwrap();
-    let early_health = source.host_object(early).unwrap().health.current;
-    let tied_health = source.host_object(tied).unwrap().health.current;
+    let early_health = source.host_object(early).unwrap().active_body_ledger.health.current;
+    let tied_health = source.host_object(tied).unwrap().active_body_ledger.health.current;
     assert!(tied_health < 10000.0);
     assert!(early_health < 10000.0);
-    assert_eq!(source.host_object(late).unwrap().health.current, 10000.0);
+    assert_eq!(source.host_object(late).unwrap().active_body_ledger.health.current, 10000.0);
 
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -883,20 +883,20 @@ fn registry_owned_strikes_restore_out_of_order_deliveries_through_world_xfer() {
     let decoded = WorldSnapshot::from_bytes(&bytes).unwrap();
 
     let mut restored = GameLogic::new();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
 
     for world in [&mut source, &mut restored] {
         world.set_current_frame(u64::from(start));
         world.update_special_power_strikes().unwrap();
-        assert_eq!(world.host_object(early).unwrap().health.current, early_health);
-        assert_eq!(world.host_object(tied).unwrap().health.current, tied_health);
-        assert_eq!(world.host_object(late).unwrap().health.current, 10000.0);
+        assert_eq!(world.host_object(early).unwrap().active_body_ledger.health.current, early_health);
+        assert_eq!(world.host_object(tied).unwrap().active_body_ledger.health.current, tied_health);
+        assert_eq!(world.host_object(late).unwrap().active_body_ledger.health.current, 10000.0);
         world.set_current_frame(u64::from(start + 2));
         world.update_special_power_strikes().unwrap();
-        assert_eq!(world.host_object(early).unwrap().health.current, early_health);
-        assert_eq!(world.host_object(tied).unwrap().health.current, tied_health);
-        assert!(world.host_object(late).unwrap().health.current < 10000.0);
+        assert_eq!(world.host_object(early).unwrap().active_body_ledger.health.current, early_health);
+        assert_eq!(world.host_object(tied).unwrap().active_body_ledger.health.current, tied_health);
+        assert!(world.host_object(late).unwrap().active_body_ledger.health.current < 10000.0);
         assert_eq!(world.special_power_strikes().get(strike_id).unwrap().phase, HostStrikePhase::Completed);
     }
     }
@@ -916,44 +916,44 @@ fn overlapping_registry_owned_deliveries_survive_world_restore() {
         .create_object("StrikeTestTank", Team::USA, Vec3::new(48.0, 0.0, 0.0))
         .unwrap();
     let object = source.host_object_mut(victim).unwrap();
-    object.health.current = 10000.0;
-    object.health.maximum = 10000.0;
-    object.template_mut().armor = 0.0;
+    object.active_body_ledger.health.current = 10000.0;
+    object.active_body_ledger.health.maximum = 10000.0;
+    object.template_mut().body.armor = 0.0;
     let strike_id = source.special_power_strikes_mut().queue(
         HostSuperweaponKind::ArtilleryBarrage, caster, Team::China, Vec3::ZERO, 0,
     );
     let strike = source.special_power_strikes_mut().get_mut(strike_id).unwrap();
     let start = strike.impact_frame;
-    strike.ocl_points = vec![Vec3::ZERO; 3];
-    strike.ocl_shell_frames = vec![start + 2, start, start];
+    strike.targets.points = vec![Vec3::ZERO; 3];
+    strike.targets.shell_frames = vec![start + 2, start, start];
 
     source.set_current_frame(u64::from(start));
     source.update_special_power_strikes().unwrap();
     // The first shell lands in full. The holes they dig may shelter the
     // victim from part of every later one.
-    let after_two = source.host_object(victim).unwrap().health.current;
+    let after_two = source.host_object(victim).unwrap().active_body_ledger.health.current;
     let second = 10000.0 - ARTILLERY_BARRAGE_DAMAGE - after_two;
     assert!(
         second > 0.25 * ARTILLERY_BARRAGE_DAMAGE && second <= ARTILLERY_BARRAGE_DAMAGE,
         "second shell did {second}"
     );
-    assert_eq!(source.special_power_strikes().get(strike_id).unwrap().committed_deliveries, [1, 2]);
+    assert_eq!(source.special_power_strikes().get(strike_id).unwrap().result.committed_deliveries, [1, 2]);
 
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     let bytes = snapshot.to_bytes().unwrap();
     let mut decoded = crate::save_load::WorldSnapshot::from_bytes(&bytes).unwrap();
     let mut restored = GameLogic::new();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
 
     let ends = [&mut source, &mut restored].map(|world| {
         world.set_current_frame(u64::from(start));
         world.update_special_power_strikes().unwrap();
-        assert_eq!(world.host_object(victim).unwrap().health.current, after_two);
+        assert_eq!(world.host_object(victim).unwrap().active_body_ledger.health.current, after_two);
         world.set_current_frame(u64::from(start + 2));
         world.update_special_power_strikes().unwrap();
-        let end = world.host_object(victim).unwrap().health.current;
+        let end = world.host_object(victim).unwrap().active_body_ledger.health.current;
         let third = after_two - end;
         assert!(
             third > 0.25 * ARTILLERY_BARRAGE_DAMAGE && third <= second,
@@ -961,7 +961,7 @@ fn overlapping_registry_owned_deliveries_survive_world_restore() {
         );
         assert_eq!(world.special_power_strikes().get(strike_id).unwrap().phase, HostStrikePhase::Completed);
         world.update_special_power_strikes().unwrap();
-        assert_eq!(world.host_object(victim).unwrap().health.current, end);
+        assert_eq!(world.host_object(victim).unwrap().active_body_ledger.health.current, end);
         end
     });
     assert_eq!(ends[0], ends[1], "the loaded game digs and shelters the same");

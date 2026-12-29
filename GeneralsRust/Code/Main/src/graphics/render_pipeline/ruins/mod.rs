@@ -1260,7 +1260,7 @@ impl super::RenderPipeline {
             let (tick, effects) = self.retained_step(base).map_or((base, None),
                 |(tick, _)| (tick, self.retained_effects(base, tick)));
             let lag = (f64::from(tick) - self.interpolation.shown_tick(base)) as f32;
-            let bursts = effects.as_deref().map_or(&frame.nuclear_bursts, |s| &s.bursts);
+            let bursts = effects.as_deref().map_or(&frame.effects.nuclear_bursts, |s| &s.bursts);
             bursts.iter().map(|b| Wave {
                 at: b.center.xzy(), id: b.id, launched: tick.saturating_sub(b.elapsed_ticks),
                 front: generals_sim::special_power_strikes::neutron_front((b.elapsed_ticks as f32 - lag).max(0.)).0,
@@ -1314,7 +1314,7 @@ impl super::RenderPipeline {
         units: &[crate::presentation_frame::UnitRenderInput], frustum: &[super::CullingPlane; 6], camera: Vec3, bypass: bool,
         #[cfg(feature = "game_client")] relief: Option<&generals_sim::environment::relief::GroundRelief>,
     ) {
-        let Some(frame) = frame.filter(|f| f.host_physics_visuals.enhanced) else { return };
+        let Some(frame) = frame.filter(|f| f.poses.host_physics_visuals.enhanced) else { return };
         let now = frame.frame.0;
         let (mut movers, mut sites, mut loads, mut blocks) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let quiet = self.ruins.idle() && self.remains.idle();
@@ -1440,9 +1440,9 @@ impl super::RenderPipeline {
             return;
         }
         #[cfg(feature = "game_client")]
-        let rotors: Vec<Rotor> = frame.surface_motion.live.iter().filter(|(_, r)| r[3] > 0.)
+        let rotors: Vec<Rotor> = frame.poses.surface_motion.live.iter().filter(|(_, r)| r[3] > 0.)
             .map(|(_, [x, y, z, radius])| Rotor::Disc { at: Vec3::new(*x, *y, *z), radius: *radius })
-            .chain(frame.surface_motion.wings.iter().map(|w| Rotor::Wing(*w)))
+            .chain(frame.poses.surface_motion.wings.iter().map(|w| Rotor::Wing(*w)))
             .chain(frame.objects.iter().filter(|u| !u.destroyed && crate::game_logic::elements::is_whirl(&u.template_name)).map(|u| Rotor::Whirl(u.position))).collect();
         #[cfg(not(feature = "game_client"))]
         let rotors: Vec<Rotor> = Vec::new();
@@ -1454,7 +1454,7 @@ impl super::RenderPipeline {
             frame.world_env.sample_gameplay_terrain_height(x, z)
         };
         let tick = self.interpolation.shown_tick(now);
-        let fog = (!bypass).then_some(&frame.fow_grid);
+        let fog = (!bypass).then_some(&frame.visibility.fow_grid);
         let in_view = |at: Vec3, wide: f32| !frustum.iter().any(|p| p.normal.dot(at) + p.distance < -wide);
         let waves = self.displayed_waves(frame);
         let items = &mut self.render_items;

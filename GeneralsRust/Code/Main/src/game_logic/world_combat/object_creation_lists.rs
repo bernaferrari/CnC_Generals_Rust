@@ -7,11 +7,11 @@ use generals_sim::object_creation_list::{
 impl GameLogic {
     /// Exact receiving named definition; absence never selects a global store.
     pub(crate) fn object_creation_list_definition(&self, name: &str) -> Option<ObjectCreationList> {
-        self.map_definitions.object_creation_lists.get(name).cloned()
+        self.definitions.map_definitions.object_creation_lists.get(name).cloned()
     }
 
     pub(in crate::game_logic) fn has_object_creation_list(&self, name: &str) -> bool {
-        self.map_definitions.object_creation_lists.get(name).is_some()
+        self.definitions.map_definitions.object_creation_lists.get(name).is_some()
     }
 
     /// C++ OCLSpecialPower::findOCL — first owned UpgradeOCL else the OCL
@@ -25,7 +25,7 @@ impl GameLogic {
         let module = source
             .thing()
             .template
-            .receiving_object_definition
+            .modules.receiving_object_definition
             .as_ref()?
             .behavior_modules
             .iter()
@@ -38,7 +38,7 @@ impl GameLogic {
             })?;
         let player = self
             .player_owner_for_host_object(source)
-            .and_then(|pid| self.players.get(&pid));
+            .and_then(|pid| self.roster.players.get(&pid));
         let override_ocl = module
             .attribute("UpgradeOCL")
             .into_iter()
@@ -71,7 +71,7 @@ impl GameLogic {
         &mut self,
         sources: &[String],
     ) -> Result<(), String> {
-        self.map_definitions.object_creation_lists.admit_application_sources(sources)
+        self.definitions.map_definitions.object_creation_lists.admit_application_sources(sources)
     }
 
     /// Admit the immutable OCL application catalog owned by this session.
@@ -90,25 +90,25 @@ impl GameLogic {
     pub(crate) fn ocl_application_definitions(
         &self,
     ) -> std::sync::Arc<ObjectCreationListDefinitions> {
-        self.map_definitions.object_creation_lists.application_definitions()
+        self.definitions.map_definitions.object_creation_lists.application_definitions()
     }
 
     pub(crate) fn seed_ocl_application_definitions(
         &mut self,
         base: std::sync::Arc<ObjectCreationListDefinitions>,
     ) {
-        self.map_definitions.object_creation_lists.seed_application_definitions(base);
+        self.definitions.map_definitions.object_creation_lists.seed_application_definitions(base);
     }
 
     pub(crate) fn reset_ocl_map_definitions(&mut self) {
-        self.map_definitions.object_creation_lists.reset_to_application();
+        self.definitions.map_definitions.object_creation_lists.reset_to_application();
     }
 
     pub(crate) fn apply_receiving_ocl_overrides(
         &mut self,
         sources: &[String],
     ) -> Result<(), String> {
-        self.map_definitions.object_creation_lists.apply_map_overrides(sources)
+        self.definitions.map_definitions.object_creation_lists.apply_map_overrides(sources)
     }
 
     #[cfg(test)]
@@ -117,7 +117,7 @@ impl GameLogic {
         name: &str,
         ocl: ObjectCreationList,
     ) -> Result<(), String> {
-        self.map_definitions.object_creation_lists.admit_definition(name, ocl)
+        self.definitions.map_definitions.object_creation_lists.admit_definition(name, ocl)
     }
 }
 #[cfg(test)]

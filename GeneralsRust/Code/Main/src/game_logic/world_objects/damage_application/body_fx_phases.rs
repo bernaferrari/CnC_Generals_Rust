@@ -40,21 +40,21 @@ impl GameLogic {
             };
             let fx_operation_environment = self.observe_object_fx_environment_for(victim_id);
             Some(Self::with_object_fx_services(
-                &mut self.session_view,
+                &mut self.view.session_view,
                 &mut self.queued_audio_events,
                 begin_player,
-                self.world_services.shroud(),
+                self.services.world_services.shroud(),
                 effects,
                 &fx_operation_environment,
-                self.world_services.terrain(),
+                self.services.world_services.terrain(),
                 &self.pathfinding_system.grid,
-                &self.logic_random,
+                &self.timing.logic_random,
                 |view| {
                     let victim = self
                         .objects
                         .get_mut(&victim_id)
                         .expect("validated receiving victim");
-                    let players = &mut self.players;
+                    let players = &mut self.roster.players;
                     victim.begin_damage_with_context_and_effects_with_operation(
                         damage,
                         source_id,
@@ -93,7 +93,7 @@ impl GameLogic {
                                 // native drawable first, then synchronously replaces
                                 // body auto-particles before entering later callbacks.
                                 view.update_body_auto_particles(
-                                    &mut self.combat_particles,
+                                    &mut self.weapons.combat_particles,
                                     object,
                                     *state,
                                     frame,
@@ -102,7 +102,7 @@ impl GameLogic {
                             }
                             let (source, secondary) = resolve_armor_or_body_fx_secondary(
                                 &effect,
-                                object.damage.last_damage_source,
+                                object.condition.damage.last_damage_source,
                                 source,
                                 begin_armor_source,
                                 begin_secondaries,
@@ -113,14 +113,14 @@ impl GameLogic {
                                 source,
                                 secondary,
                                 begin_player,
-                                self.world_services.shroud(),
-                                &mut self.combat_particles,
+                                self.services.world_services.shroud(),
+                                &mut self.weapons.combat_particles,
                                 frame,
-                                &self.combat_rules.damage_fx_definitions,
+                                &self.rules.combat_rules.damage_fx_definitions,
                                 view,
                             );
                         },
-                        self.frame,
+                        self.timing.frame,
                         &mut crate::game_logic::ScriptPresentationEffects::default()
                             .reborrow_for_world(
                                 &mut self.partition_manager,
@@ -128,7 +128,7 @@ impl GameLogic {
                                 &self.team_factory,
                             ),
                         true,
-                        Some(&self.logic_random),
+                        Some(&self.timing.logic_random),
                     )
                 },
             ))
@@ -198,22 +198,22 @@ impl GameLogic {
             let fx_operation_environment = self.observe_object_fx_environment_for(victim_id);
             let mut transition_yield = None;
             Self::with_object_fx_services(
-                &mut self.session_view,
+                &mut self.view.session_view,
                 &mut self.queued_audio_events,
                 callback_player,
-                self.world_services.shroud(),
+                self.services.world_services.shroud(),
                 effects,
                 &fx_operation_environment,
-                self.world_services.terrain(),
+                self.services.world_services.terrain(),
                 &self.pathfinding_system.grid,
-                &self.logic_random,
+                &self.timing.logic_random,
                 |view| {
                     if let Some(victim) = self.objects.get_mut(&victim_id) {
                         transition_yield = application
                             .complete_body_state_callbacks_yield_transition(
                                 victim,
                                 callback_source,
-                                &self.logic_random,
+                                &self.timing.logic_random,
                                 &mut |object, effect, source| {
                                     Self::execute_body_state_fx_with_view(
                                         object,
@@ -221,10 +221,10 @@ impl GameLogic {
                                         source,
                                         callback_secondary.as_ref(),
                                         callback_player,
-                                        self.world_services.shroud(),
-                                        &mut self.combat_particles,
-                                        self.frame,
-                                        &self.combat_rules.damage_fx_definitions,
+                                        self.services.world_services.shroud(),
+                                        &mut self.weapons.combat_particles,
+                                        self.timing.frame,
+                                        &self.rules.combat_rules.damage_fx_definitions,
                                         view,
                                     );
                                 },
@@ -239,7 +239,7 @@ impl GameLogic {
                     victim_identity,
                     event,
                     callback_source,
-                    self.frame,
+                    self.timing.frame,
                     callback_player,
                     effects,
                 )?;
@@ -248,21 +248,21 @@ impl GameLogic {
                 }
                 let environment = self.observe_object_fx_environment_for(victim_id);
                 Self::with_object_fx_services(
-                    &mut self.session_view,
+                    &mut self.view.session_view,
                     &mut self.queued_audio_events,
                     callback_player,
-                    self.world_services.shroud(),
+                    self.services.world_services.shroud(),
                     effects,
                     &environment,
-                    self.world_services.terrain(),
+                    self.services.world_services.terrain(),
                     &self.pathfinding_system.grid,
-                    &self.logic_random,
+                    &self.timing.logic_random,
                     |view| {
                         if let Some(victim) = self.objects.get_mut(&victim_id) {
                             application.finish_body_state_callbacks_after_transition(
                                 victim,
                                 callback_source,
-                                &self.logic_random,
+                                &self.timing.logic_random,
                                 &mut |object, effect, source| {
                                     Self::execute_body_state_fx_with_view(
                                         object,
@@ -270,10 +270,10 @@ impl GameLogic {
                                         source,
                                         callback_secondary.as_ref(),
                                         callback_player,
-                                        self.world_services.shroud(),
-                                        &mut self.combat_particles,
-                                        self.frame,
-                                        &self.combat_rules.damage_fx_definitions,
+                                        self.services.world_services.shroud(),
+                                        &mut self.weapons.combat_particles,
+                                        self.timing.frame,
+                                        &self.rules.combat_rules.damage_fx_definitions,
                                         view,
                                     );
                                 },
@@ -385,19 +385,19 @@ impl GameLogic {
                 .source_id()
                 .and_then(|id| self.objects.get(&id))
                 .map(|object| {
-                    Self::observe_host_fx_object(object, armor_player, self.world_services.shroud())
+                    Self::observe_host_fx_object(object, armor_player, self.services.world_services.shroud())
                 });
             let fx_operation_environment = self.observe_object_fx_environment_for(victim_id);
             Self::with_object_fx_services(
-                &mut self.session_view,
+                &mut self.view.session_view,
                 &mut self.queued_audio_events,
                 armor_player,
-                self.world_services.shroud(),
+                self.services.world_services.shroud(),
                 effects,
                 &fx_operation_environment,
-                self.world_services.terrain(),
+                self.services.world_services.terrain(),
                 &self.pathfinding_system.grid,
-                &self.logic_random,
+                &self.timing.logic_random,
                 |view| {
                     let victim = self
                         .objects
@@ -413,10 +413,10 @@ impl GameLogic {
                                 source,
                                 armor_secondary.as_ref(),
                                 armor_player,
-                                self.world_services.shroud(),
-                                &mut self.combat_particles,
-                                self.frame,
-                                &self.combat_rules.damage_fx_definitions,
+                                self.services.world_services.shroud(),
+                                &mut self.weapons.combat_particles,
+                                self.timing.frame,
+                                &self.rules.combat_rules.damage_fx_definitions,
                                 view,
                             )
                         },
@@ -467,22 +467,22 @@ impl GameLogic {
                 self, victim_id
             );
         }
-        let enable_repulsors = self.enable_repulsors;
+        let enable_repulsors = self.rules.enable_repulsors;
         #[cfg(feature = "game_client")]
         let destroyed = {
             let finish_secondary = self.observe_fx_list_die_secondary(victim_id);
             let finish_player = self.local_player_id();
             let fx_operation_environment = self.observe_object_fx_environment_for(victim_id);
             Self::with_object_fx_services(
-                &mut self.session_view,
+                &mut self.view.session_view,
                 &mut self.queued_audio_events,
                 finish_player,
-                self.world_services.shroud(),
+                self.services.world_services.shroud(),
                 effects,
                 &fx_operation_environment,
-                self.world_services.terrain(),
+                self.services.world_services.terrain(),
                 &self.pathfinding_system.grid,
-                &self.logic_random,
+                &self.timing.logic_random,
                 |view| {
                     let victim = self
                         .objects
@@ -499,16 +499,16 @@ impl GameLogic {
                                 source,
                                 finish_secondary.as_ref(),
                                 finish_player,
-                                self.world_services.shroud(),
-                                &mut self.combat_particles,
-                                self.frame,
-                                &self.combat_rules.damage_fx_definitions,
+                                self.services.world_services.shroud(),
+                                &mut self.weapons.combat_particles,
+                                self.timing.frame,
+                                &self.rules.combat_rules.damage_fx_definitions,
                                 view,
                             )
                         },
-                        self.frame,
+                        self.timing.frame,
                         &mut self.partition_manager,
-                        Some(&self.logic_random),
+                        Some(&self.timing.logic_random),
                     )
                 },
             )

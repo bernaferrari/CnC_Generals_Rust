@@ -37,7 +37,7 @@ fn body() -> Object {
             name: format!("ObservedState{}", state.ordinal()),
         });
     }
-    object.damage.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::from_authored(authored)));
+    object.condition.damage.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::from_authored(authored)));
     object
 }
 
@@ -59,15 +59,15 @@ fn begin(object: &mut Object) -> damage::DamageApplication {
 fn accepted_damage_commits_body_and_model_before_consuming_state_callback() {
     let mut object = body();
     let mut application = begin(&mut object);
-    assert_eq!(object.health.current, 60.0);
-    assert_eq!(object.body_damage_state, BodyDamageType::Damaged);
+    assert_eq!(object.active_body_ledger.health.current, 60.0);
+    assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::Damaged);
     assert_ne!(object.model_condition_bits & (1u128 << MC_BIT_DAMAGED), 0);
-    assert_eq!(object.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
-    assert!(object.damage.bone_fx_damage.as_ref().unwrap().pending.is_empty());
+    assert_eq!(object.condition.damage.bone_fx_damage.as_ref().unwrap().transitions, 0);
+    assert!(object.condition.damage.bone_fx_damage.as_ref().unwrap().pending.is_empty());
     application.complete_body_state_callbacks(&mut object, None);
     application.complete_body_state_callbacks(&mut object, None);
     application.finish_standalone(&mut object, None, &false);
-    let bone = object.damage.bone_fx_damage.as_ref().unwrap();
+    let bone = object.condition.damage.bone_fx_damage.as_ref().unwrap();
     assert_eq!(bone.transitions, 1);
     assert_eq!(bone.pending.len(), 1);
     // A BoneFX event names the state whose authored slot fired (BoneFXUpdate
@@ -83,9 +83,9 @@ fn state_callback_rereads_body_after_intervening_health_change() {
     // The owner can run a synchronous onDamage effect after releasing Body.
     // Exercise its real health operation, without fabricating a callback log.
     object.internal_change_health(-40.0);
-    assert_eq!(object.body_damage_state, BodyDamageType::ReallyDamaged);
+    assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::ReallyDamaged);
     application.finish_standalone(&mut object, None, &false);
-    let bone = object.damage.bone_fx_damage.as_ref().unwrap();
+    let bone = object.condition.damage.bone_fx_damage.as_ref().unwrap();
     assert_eq!(bone.transitions, 1);
     assert_eq!(bone.pending.len(), 1);
     assert_eq!(bone.pending[0].old_state, BodyDamageType::ReallyDamaged);
@@ -97,9 +97,9 @@ fn restored_body_does_not_consume_the_obsolete_predicted_transition() {
     let mut object = body();
     let application = begin(&mut object);
     object.internal_change_health(40.0);
-    assert_eq!(object.body_damage_state, BodyDamageType::Pristine);
+    assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::Pristine);
     application.finish_standalone(&mut object, None, &false);
-    let bone = object.damage.bone_fx_damage.as_ref().unwrap();
+    let bone = object.condition.damage.bone_fx_damage.as_ref().unwrap();
     assert_eq!(bone.transitions, 0);
     assert!(bone.pending.is_empty());
 }
@@ -112,19 +112,19 @@ fn receiving_transition_callback_runs_inline_and_is_consumed_once() {
     transition.enabled = true;
     transition.fx_lists_for_state[BodyDamageType::Damaged.ordinal() as usize] =
         vec!["FX_ReceivingBodyTransition".into()];
-    object.damage.transition_damage_fx = Some(Box::new(transition));
+    object.condition.damage.transition_damage_fx = Some(Box::new(transition));
     let mut application = begin(&mut object);
     let mut observations = Vec::new();
     let mut receive = |victim: &mut Object, event: crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxEvent, source: Option<&crate::game_logic::host_transition_damage_fx::HostDamageFxVictim>| {
-        observations.push((victim.id, victim.health.current, event.fx_name.clone()));
+        observations.push((victim.id, victim.active_body_ledger.health.current, event.fx_name.clone()));
         assert!(source.is_none());
-        assert_eq!(victim.body_damage_state, BodyDamageType::Damaged);
+        assert_eq!(victim.active_body_ledger.body_damage_state, BodyDamageType::Damaged);
         // The callback is a synchronous borrowed phase, not an end-of-frame
         // queue: the caller sees its mutation before continuing this impact.
-        victim.name = "ObservedDuringBodyCallback".into();
+        victim.identity.name = "ObservedDuringBodyCallback".into();
     };
     application.complete_body_state_callbacks_with_transition_fx(&mut object, None, &mut receive);
-    assert_eq!(object.name, "ObservedDuringBodyCallback");
+    assert_eq!(object.identity.name, "ObservedDuringBodyCallback");
     application.complete_body_state_callbacks_with_transition_fx(&mut object, None, &mut receive);
     assert_eq!(
         observations,
@@ -134,7 +134,7 @@ fn receiving_transition_callback_runs_inline_and_is_consumed_once() {
             Some("FX_ReceivingBodyTransition".into())
         )]
     );
-    assert!(object.death_effects.pending_transition_damage_fx.is_empty());
+    assert!(object.life.death_effects.pending_transition_damage_fx.is_empty());
 }
 
 #[test]
@@ -142,11 +142,11 @@ fn ordinary_damage_within_the_same_body_band_does_not_dispatch_state_effects() {
     use crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxData;
     let mut object = body();
     object.internal_change_health(-40.0);
-    assert_eq!(object.body_damage_state, BodyDamageType::Damaged);
+    assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::Damaged);
     let mut transition = HostTransitionDamageFxData::default();
     transition.enabled = true;
     transition.attached_ids[BodyDamageType::Damaged.ordinal() as usize] = vec![77];
-    object.damage.transition_damage_fx = Some(Box::new(transition));
+    object.condition.damage.transition_damage_fx = Some(Box::new(transition));
     let mut application = object.begin_damage_with_context(
         5.0,
         None,
@@ -164,14 +164,14 @@ fn ordinary_damage_within_the_same_body_band_does_not_dispatch_state_effects() {
         None,
         &mut |_, _, _| count += 1,
     );
-    assert_eq!(object.health.current, 55.0);
-    assert_eq!(object.body_damage_state, BodyDamageType::Damaged);
+    assert_eq!(object.active_body_ledger.health.current, 55.0);
+    assert_eq!(object.active_body_ledger.body_damage_state, BodyDamageType::Damaged);
     assert_eq!(
         count, 0,
         "ActiveBody only emits the state callback when the damage band changes"
     );
     assert_eq!(
-        object.damage.transition_damage_fx.as_ref().unwrap().attached_ids
+        object.condition.damage.transition_damage_fx.as_ref().unwrap().attached_ids
             [BodyDamageType::Damaged.ordinal() as usize],
         [77]
     );

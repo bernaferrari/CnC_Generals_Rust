@@ -1,6 +1,6 @@
 //! Exercise the same decoder used by native playback independently of a device.
-#[path = "../src/common/audio/retail_adpcm.rs"]
-mod retail_adpcm;
+#![cfg(feature = "audio")]
+use game_engine::common::audio::retail_adpcm;
 
 #[test]
 #[ignore = "requires local retail audio and FFmpeg reference paths"]

@@ -621,8 +621,8 @@ pub(super) fn apply_members(
     restore_rosters(world, teams)?;
     for (id, team) in bindings {
         let object = world.host_object_mut(id).expect("validated owned member");
-        object.team_instance_name.clone_from(&team.team_name);
-        object.team_instance_id = Some(team.team_id);
+        object.identity.team_instance_name.clone_from(&team.team_name);
+        object.identity.team_instance_id = Some(team.team_id);
     }
     Ok(false)
 }

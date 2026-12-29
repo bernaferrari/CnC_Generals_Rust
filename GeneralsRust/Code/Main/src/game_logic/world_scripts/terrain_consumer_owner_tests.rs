@@ -33,7 +33,7 @@ fn map(
 }
 
 fn admit(world: &mut GameLogic, boundary: i32, first: (f32, f32), last: (f32, f32)) {
-    let owner = world.world_services.terrain();
+    let owner = world.services.world_services.terrain();
     assert!(
         owner
             .write()
@@ -50,7 +50,7 @@ fn caster(world: &mut GameLogic) -> ObjectId {
     let mut template = ThingTemplate::new("ReceivingCommandCenter");
     template.add_kind_of(KindOf::Structure).set_health(5000.);
     world
-        .templates
+        .definitions.templates
         .insert("ReceivingCommandCenter".into(), template);
     world
         .create_object_for_player("ReceivingCommandCenter", 0, Vec3::new(190., 0., 180.))
@@ -104,17 +104,17 @@ fn actual_ocl_plan_uses_receiving_active_extent_with_foreign_terrain_locked() {
 fn wave(world: &mut GameLogic) -> ObjectId {
     let mut template = ThingTemplate::new("WaveGuide1");
     template.add_kind_of(KindOf::WaveGuide).set_health(100.);
-    world.templates.insert("WaveGuide1".into(), template);
+    world.definitions.templates.insert("WaveGuide1".into(), template);
     let id = world
         .create_object("WaveGuide1", Team::Neutral, Vec3::ZERO)
         .unwrap();
     let obj = world.objects.get_mut(&id).unwrap();
-    obj.collapse.wave_guide_data = Some(Box::new(crate::game_logic::host_wave_guide::HostWaveGuideData {
+    obj.display.collapse.wave_guide_data = Some(Box::new(crate::game_logic::host_wave_guide::HostWaveGuideData {
         active_frame: 1,
         ..Default::default()
     }));
     obj.status.disabled_default = false;
-    world.frame = 10000;
+    world.timing.frame = 10000;
     id
 }
 
@@ -143,11 +143,11 @@ fn actual_waveguide_update_binds_receiving_complete_chain_and_survives_peer_rese
                 let ap = a.objects.get(&aid).unwrap();
                 let bp = b.objects.get(&bid).unwrap();
                 assert_eq!(
-                    ap.collapse.wave_guide_data.as_ref().unwrap().final_destination,
+                    ap.display.collapse.wave_guide_data.as_ref().unwrap().final_destination,
                     Some((1000., 20.))
                 );
                 assert_eq!(
-                    bp.collapse.wave_guide_data.as_ref().unwrap().final_destination,
+                    bp.display.collapse.wave_guide_data.as_ref().unwrap().final_destination,
                     Some((30., 1000.))
                 );
                 assert_eq!(ap.get_position().z, 20.);
@@ -155,13 +155,13 @@ fn actual_waveguide_update_binds_receiving_complete_chain_and_survives_peer_rese
                 assert!(ap.get_position().x > 10.);
                 assert!(bp.get_position().z > 40.);
                 b.reset();
-                a.frame += 1;
+                a.timing.frame += 1;
                 let _ = a.update_wave_guides();
                 assert_eq!(
                     a.objects
                         .get(&aid)
                         .unwrap()
-                        .collapse.wave_guide_data
+                        .display.collapse.wave_guide_data
                         .as_ref()
                         .unwrap()
                         .final_destination,
@@ -173,17 +173,17 @@ fn actual_waveguide_update_binds_receiving_complete_chain_and_survives_peer_rese
             a.objects
                 .get_mut(&aid)
                 .unwrap()
-                .collapse.wave_guide_data
+                .display.collapse.wave_guide_data
                 .as_mut()
                 .unwrap()
                 .initialized = false;
-            a.frame += 1;
+            a.timing.frame += 1;
             let _ = a.update_wave_guides();
             assert_eq!(
                 a.objects
                     .get(&aid)
                     .unwrap()
-                    .collapse.wave_guide_data
+                    .display.collapse.wave_guide_data
                     .as_ref()
                     .unwrap()
                     .final_destination,

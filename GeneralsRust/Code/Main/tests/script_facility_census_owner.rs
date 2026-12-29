@@ -21,7 +21,7 @@ fn facility_census_resolves_handles_and_unresolved_names_for_each_world() {
     world.add_player(Player::new(1, Team::USA, "A", true).with_script_identity("Alpha"));
     let mut building = ThingTemplate::new("FacilityOne");
     building.add_kind_of(KindOf::Structure).set_health(100.0);
-    world.templates.insert(building.name.clone(), building);
+    world.definitions.templates.insert(building.name.clone(), building);
     let mut worker = ThingTemplate::new("Worker");
     let mut prereq = ProductionPrerequisite::new();
     prereq.add_unit_prereq("FacilityOne".into(), false);
@@ -29,11 +29,11 @@ fn facility_census_resolves_handles_and_unresolved_names_for_each_world() {
         .resolve_names_with(|_| Ok(Some(ThingTemplateHandle(id as u32))))
         .unwrap();
     worker.set_production_prerequisites(vec![prereq]);
-    world.templates.insert(worker.name.clone(), worker);
+    world.definitions.templates.insert(worker.name.clone(), worker);
     world.invalidate_build_facility_template_names_cache();
     let mut peer = GameLogic::new();
     peer.add_player(Player::new(1, Team::USA, "A", true).with_script_identity("Alpha"));
-    peer.templates
+    peer.definitions.templates
         .insert("FacilityOne".into(), ThingTemplate::new("FacilityOne"));
     peer.invalidate_build_facility_template_names_cache();
     let id = world
@@ -46,7 +46,7 @@ fn facility_census_resolves_handles_and_unresolved_names_for_each_world() {
     peer_building
         .add_kind_of(KindOf::Structure)
         .set_health(100.0);
-    peer.templates
+    peer.definitions.templates
         .insert(peer_building.name.clone(), peer_building);
     let mut peer_worker = ThingTemplate::new("PeerWorker");
     let mut peer_prereq = ProductionPrerequisite::new();
@@ -55,7 +55,7 @@ fn facility_census_resolves_handles_and_unresolved_names_for_each_world() {
         .resolve_names_with(|_| Ok(Some(ThingTemplateHandle(peer_id as u32))))
         .unwrap();
     peer_worker.set_production_prerequisites(vec![peer_prereq]);
-    peer.templates.insert(peer_worker.name.clone(), peer_worker);
+    peer.definitions.templates.insert(peer_worker.name.clone(), peer_worker);
     peer.invalidate_build_facility_template_names_cache();
     let peer_object = peer
         .create_object("FacilityTwo", Team::USA, Vec3::ZERO)
@@ -68,7 +68,7 @@ fn facility_census_resolves_handles_and_unresolved_names_for_each_world() {
     assert!(has_facility(&world));
     assert!(has_facility(&peer));
     world
-        .templates
+        .definitions.templates
         .get_mut("Worker")
         .unwrap()
         .set_production_prerequisites(Vec::new());
@@ -78,7 +78,7 @@ fn facility_census_resolves_handles_and_unresolved_names_for_each_world() {
     let mut unresolved = ProductionPrerequisite::new();
     unresolved.add_unit_prereq("FacilityOne".into(), false);
     world
-        .templates
+        .definitions.templates
         .get_mut("Worker")
         .unwrap()
         .set_production_prerequisites(vec![unresolved]);

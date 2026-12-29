@@ -61,15 +61,15 @@ impl LaserSegmentUpload {
 
     /// Pack all beams from a presentation snapshot (including projectile trails and client scene lines).
     pub fn pack_from_presentation(frame: &PresentationFrame) -> Self {
-        let time_seconds = if frame.total_play_time_seconds > 0.0 {
-            frame.total_play_time_seconds
+        let time_seconds = if frame.match_info.total_play_time_seconds > 0.0 {
+            frame.match_info.total_play_time_seconds
         } else {
             frame.frame.0 as f32 / 30.0
         };
         Self::pack_beams_streams_and_scene_lines_at_time(
-            &frame.laser_beams,
-            &frame.projectile_streams,
-            &frame.scene_lines,
+            &frame.effects.laser_beams,
+            &frame.effects.projectile_streams,
+            &frame.effects.scene_lines,
             time_seconds,
         )
     }
@@ -408,9 +408,9 @@ mod tests {
 
         let mut world = GameLogic::new();
         let mut tmpl = ThingTemplate::new("GenericDebrisChunk");
-        tmpl.shadow_type = 0; // SHADOW_NONE on template
+        tmpl.draw.shadow_type = 0; // SHADOW_NONE on template
         let mut obj = Object::new(tmpl, ObjectId(77), Team::USA);
-        obj.appearance.debris_draw = Some(DebrisDrawState {
+        obj.display.appearance.debris_draw = Some(DebrisDrawState {
             model_name: "EXDebris01".into(),
             anim_initial: String::new(),
             anim_flying: String::new(),

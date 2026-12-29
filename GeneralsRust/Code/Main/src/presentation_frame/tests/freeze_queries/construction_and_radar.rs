@@ -9,8 +9,8 @@ fn sold_status_freezes_into_presentation() {
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSPower)
         .set_health(500.0);
-    st.build_cost.supplies = 800;
-    logic.templates.insert("AmericaPowerPlant".into(), st);
+    st.construction.build_cost.supplies = 800;
+    logic.definitions.templates.insert("AmericaPowerPlant".into(), st);
     let id = logic
         .create_object(
             "AmericaPowerPlant",
@@ -20,7 +20,7 @@ fn sold_status_freezes_into_presentation() {
         .expect("pp");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = false;
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
     }
     assert!(logic.start_sell_object(id).unwrap());
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -46,14 +46,14 @@ fn reconstructing_freezes_into_presentation() {
     logic.add_player(crate::game_logic::Player::new(0, Team::GLA, "GLA", true));
     let mut st = ThingTemplate::new("GLABarracks");
     st.add_kind_of(KindOf::Structure).set_health(500.0);
-    logic.templates.insert("GLABarracks".into(), st);
+    logic.definitions.templates.insert("GLABarracks".into(), st);
     let id = logic
         .create_object("GLABarracks", Team::GLA, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = true;
         o.status.reconstructing = true;
-        o.rebuild_hole.present = false;
+        o.life.rebuild_hole.present = false;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
@@ -73,7 +73,7 @@ fn production_door_opening_freezes_into_presentation() {
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    logic.templates.insert("AmericaBarracks".into(), st);
+    logic.definitions.templates.insert("AmericaBarracks".into(), st);
     let id = logic
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("b");
@@ -153,13 +153,13 @@ fn production_preview_follows_visible_selection_and_clears_when_deselected() {
         .set_health(100.)
         .add_kind_of(KindOf::Dozer)
         .add_kind_of(KindOf::Vehicle);
-    world.templates.insert(builder.name.clone(), builder);
+    world.definitions.templates.insert(builder.name.clone(), builder);
     let mut plant = ThingTemplate::new("AmericaPowerPlant");
     plant.set_health(500.).add_kind_of(KindOf::Structure);
-    world.templates.insert(plant.name.clone(), plant);
+    world.definitions.templates.insert(plant.name.clone(), plant);
     let mut scout = ThingTemplate::new("Scout");
     scout.set_health(50.).add_kind_of(KindOf::Infantry);
-    world.templates.insert(scout.name.clone(), scout);
+    world.definitions.templates.insert(scout.name.clone(), scout);
     let build = world
         .create_object_for_player("AmericaVehicleDozer", 0, Vec3::ZERO)
         .unwrap();
@@ -169,9 +169,9 @@ fn production_preview_follows_visible_selection_and_clears_when_deselected() {
 
     world.get_player_mut(0).unwrap().selected_objects = vec![build];
     let active = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
-    assert_eq!(active.can_make_producer_id, Some(build.0));
-    assert_eq!(active.can_make_cameos[0].template_name, "AmericaPowerPlant");
-    let missing = &active.can_make_cameos[1];
+    assert_eq!(active.commands.can_make_producer_id, Some(build.0));
+    assert_eq!(active.commands.can_make_cameos[0].template_name, "AmericaPowerPlant");
+    let missing = &active.commands.can_make_cameos[1];
     assert_eq!(missing.template_name, "AmericaBarracks");
     assert!(!missing.available);
     assert_eq!(missing.can_make, world.can_make_unit(build, "AmericaBarracks"));
@@ -192,11 +192,11 @@ fn production_preview_follows_visible_selection_and_clears_when_deselected() {
             Some(&active),
         )
         .unwrap();
-        assert_eq!(next.can_make_producer_id, None);
-        assert!(next.can_make_cameos.is_empty());
+        assert_eq!(next.commands.can_make_producer_id, None);
+        assert!(next.commands.can_make_cameos.is_empty());
         assert!(!next.selected.contains(&build));
     }
-    assert_eq!(active.can_make_producer_id, Some(build.0));
+    assert_eq!(active.commands.can_make_producer_id, Some(build.0));
 }
 
 #[test]
@@ -205,11 +205,11 @@ fn production_preview_bounds_legacy_candidates_without_a_command_set() {
     let mut world = GameLogic::new();
     let mut factory = ThingTemplate::new("LegacyBarracks");
     factory.set_health(100.).add_kind_of(KindOf::Structure);
-    world.templates.insert(factory.name.clone(), factory);
+    world.definitions.templates.insert(factory.name.clone(), factory);
     for n in (0..48).rev() {
         let mut soldier = ThingTemplate::new(&format!("Soldier{n:02}"));
         soldier.set_health(100.).add_kind_of(KindOf::Infantry);
-        world.templates.insert(soldier.name.clone(), soldier);
+        world.definitions.templates.insert(soldier.name.clone(), soldier);
     }
     let id = world
         .create_object("LegacyBarracks", Team::USA, Vec3::ZERO)
@@ -217,11 +217,11 @@ fn production_preview_bounds_legacy_candidates_without_a_command_set() {
     let factory = world.host_object_mut(id).unwrap();
     factory.status.selected = true;
     factory.status.under_construction = false;
-    factory.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
+    factory.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    assert_eq!(frame.can_make_producer_id, Some(id.0));
-    assert_eq!(frame.can_make_cameos.len(), 32);
-    for (n, cameo) in frame.can_make_cameos.iter().enumerate() {
+    assert_eq!(frame.commands.can_make_producer_id, Some(id.0));
+    assert_eq!(frame.commands.can_make_cameos.len(), 32);
+    for (n, cameo) in frame.commands.can_make_cameos.iter().enumerate() {
         assert_eq!(cameo.template_name, format!("Soldier{n:02}"));
         assert_eq!(
             cameo.can_make,
@@ -261,19 +261,19 @@ fn production_preview_uses_only_the_effective_command_set_in_slot_order() {
         .create_object_for_player("AmericaBarracks", 0, Vec3::ZERO)
         .unwrap();
     let barracks = world.host_object_mut(id).unwrap();
-    barracks.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
+    barracks.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     barracks.status.under_construction = false;
     world.get_player_mut(0).unwrap().selected_objects = vec![id];
     let active = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    assert_eq!(active.can_make_producer_id, Some(id.0));
+    assert_eq!(active.commands.can_make_producer_id, Some(id.0));
     assert!(
         active
-            .can_make_cameos
+            .commands.can_make_cameos
             .iter()
             .map(|c| c.template_name.as_str())
             .eq(["Scout", "Medic"])
     );
-    for c in &active.can_make_cameos {
+    for c in &active.commands.can_make_cameos {
         assert_eq!(c.can_make, world.can_make_unit(id, &c.template_name));
     }
 
@@ -282,8 +282,8 @@ fn production_preview_uses_only_the_effective_command_set_in_slot_order() {
         .unwrap()
         .set_command_set_override(Some("NoTraining".into()));
     let paused = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    assert!(paused.can_make_cameos.is_empty());
-    assert_eq!(active.can_make_cameos.len(), 2);
+    assert!(paused.commands.can_make_cameos.is_empty());
+    assert_eq!(active.commands.can_make_cameos.len(), 2);
 }
 
 #[test]
@@ -291,7 +291,7 @@ fn infantry_pose_storage_is_sparse_and_preserves_a_falling_soldier() {
     let mut world = GameLogic::new();
     let mut soldier = ThingTemplate::new("Rifleman");
     soldier.set_health(100.).add_kind_of(KindOf::Infantry);
-    world.templates.insert(soldier.name.clone(), soldier);
+    world.definitions.templates.insert(soldier.name.clone(), soldier);
     for n in 0..64 {
         world
             .create_object("Rifleman", Team::USA, Vec3::X * n as f32)
@@ -299,7 +299,7 @@ fn infantry_pose_storage_is_sparse_and_preserves_a_falling_soldier() {
     }
     let standing = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
     assert_eq!(standing.objects.len(), 64);
-    assert_eq!(standing.object_poses.capacity(), 0);
+    assert_eq!(standing.poses.object_poses.capacity(), 0);
     let id = standing.objects[17].id;
     let (soldier, partition) = world.host_object_and_partition_mut(id).unwrap();
     let pose = soldier.get_transform_matrix() * glam::Mat4::from_rotation_x(0.5);
@@ -313,9 +313,9 @@ fn infantry_pose_storage_is_sparse_and_preserves_a_falling_soldier() {
         Some(&standing),
     )
     .unwrap();
-    assert_eq!(falling.object_poses.len(), 1);
-    assert_eq!(falling.object_poses[&id].matrix(), pose);
-    assert!(standing.object_poses.is_empty());
+    assert_eq!(falling.poses.object_poses.len(), 1);
+    assert_eq!(falling.poses.object_poses[&id].matrix(), pose);
+    assert!(standing.poses.object_poses.is_empty());
 }
 
 #[test]
@@ -327,16 +327,16 @@ fn production_preview_skips_a_same_faction_rival_after_capture() {
     let mut template = ThingTemplate::new("Builder");
     template.set_health(100.);
     template.add_kind_of(KindOf::Dozer).add_kind_of(KindOf::Vehicle);
-    world.templates.insert("Builder".into(), template);
+    world.definitions.templates.insert("Builder".into(), template);
     let mine = world.create_object_for_player("Builder", 0, glam::Vec3::ZERO).unwrap();
     let rival = world.create_object_for_player("Builder", 1, glam::Vec3::X * 10.).unwrap();
     world.get_player_mut(0).unwrap().selected_objects = vec![rival, mine];
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    assert_eq!(frame.can_make_producer_id, Some(mine.0));
+    assert_eq!(frame.commands.can_make_producer_id, Some(mine.0));
     world.host_object_mut(mine).unwrap().owner_player_id = Some(1);
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    assert_eq!(frame.can_make_producer_id, None);
-    assert!(frame.can_make_cameos.is_empty());
+    assert_eq!(frame.commands.can_make_producer_id, None);
+    assert!(frame.commands.can_make_cameos.is_empty());
 }
 
 #[test]
@@ -351,8 +351,8 @@ fn construction_completion_refreshes_owned_control_bar_without_another_tick() {
             .add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::Selectable)
             .set_health(1000.0);
-        template.energy_production = Some(20);
-        logic.templates.insert("OwnedFactory".into(), template);
+        template.power_plant.energy_production = Some(20);
+        logic.definitions.templates.insert("OwnedFactory".into(), template);
         let id = logic
             .create_object_under_construction("OwnedFactory", Team::USA, Vec3::ZERO)
             .unwrap().expect("ObjectId");
@@ -368,12 +368,12 @@ fn construction_completion_refreshes_owned_control_bar_without_another_tick() {
         before.populate_command_set_strip()[0].command_name,
         "Command_CancelConstruction"
     );
-    assert_eq!(before.local_power_produced, 0);
-    let frame = a.frame;
+    assert_eq!(before.local.power_produced, 0);
+    let frame = a.timing.frame;
     let _ = a.notify_structure_construction_complete(id);
-    assert_eq!(a.frame, frame);
+    assert_eq!(a.timing.frame, frame);
     let after = PresentationFrame::try_build_from_logic(&mut a, 0).unwrap();
-    assert_eq!(after.local_power_produced, 20);
+    assert_eq!(after.local.power_produced, 20);
     assert!(
         !after
             .objects
@@ -393,7 +393,7 @@ fn construction_completion_refreshes_owned_control_bar_without_another_tick() {
         "Command_CancelConstruction"
     );
     let other = PresentationFrame::try_build_from_logic(&mut b, 0).unwrap();
-    assert_eq!(other.local_power_produced, 0);
+    assert_eq!(other.local.power_produced, 0);
     assert_eq!(
         other.populate_command_set_strip()[0].command_name,
         "Command_CancelConstruction"

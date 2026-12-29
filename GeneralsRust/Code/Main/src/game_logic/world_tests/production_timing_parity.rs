@@ -35,7 +35,7 @@ fn empty_production_queues_preserve_object_observations() {
     let building = world
         .host_object(producer)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap();
     assert!(building.production_queue.is_empty());
@@ -68,8 +68,8 @@ fn unmapped_dozer_hp_gain_uses_energy_adjusted_build_time_frames() {
                 .create_object_under_construction("TestBuilding", Team::USA, glam::Vec3::ZERO)
                 .expect("scaffold").expect("ObjectId");
             if let Some(site) = logic.host_object_mut(sid) {
-                site.template_mut().build_time = 10.0; // 300 authored frames
-                site.construction.percent = 0.0;
+                site.template_mut().construction.build_time = 10.0; // 300 authored frames
+                site.work.construction.percent = 0.0;
             }
             let did = logic
                 .create_object("TestDozer", Team::USA, glam::Vec3::new(2.0, 0.0, 0.0))
@@ -82,8 +82,8 @@ fn unmapped_dozer_hp_gain_uses_energy_adjusted_build_time_frames() {
             // Main host-authoritative production path; one elapsed second is 30 logic frames.
             let _ = logic.update_construction(&[sid], 1.0);
             let after = logic.host_object(sid).expect("site after");
-            let progress = after.construction.percent - before.construction.percent;
-            let health_gain = after.health.current - before.health.current;
+            let progress = after.work.construction.percent - before.work.construction.percent;
+            let health_gain = after.active_body_ledger.health.current - before.active_body_ledger.health.current;
             assert_eq!(
                 configured_power_factor,
                 0.5,
@@ -93,7 +93,7 @@ fn unmapped_dozer_hp_gain_uses_energy_adjusted_build_time_frames() {
             // C++ calcTimeToBuild divides 300 authored frames by the 0.5 low-power
             // rate, then DozerAIUpdate uses that same 600-frame count for both values.
             // Thus each construction percentage point adds the same fraction of max HP.
-            let expected_hp_gain = before.health.maximum * progress;
+            let expected_hp_gain = before.active_body_ledger.health.maximum * progress;
             assert!(
                 (health_gain - expected_hp_gain).abs() < 0.05,
                 "C++ uses the energy-adjusted 600-frame duration for percent and HP; progress={progress}, HP gain={health_gain}, expected={expected_hp_gain}"
@@ -119,13 +119,13 @@ fn dozer_tick_truncates_handicap_before_player_template_modifier() {
 
     let mut logic = GameLogic::new();
     // A live session runs past frame 0 (the Dozer machine picks its request next update).
-    logic.frame = 10;
+    logic.timing.frame = 10;
     admit_retail_production_energy_rules(&mut logic);
     logic.admit_player_template_definitions(definitions).unwrap();
     // Authored dozer content: the Dozer machine is the only builder.
     ensure_admitted_dozer_content(&mut logic).expect("authored dozer content admits");
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .expect("player")
         .map_side
@@ -140,8 +140,8 @@ fn dozer_tick_truncates_handicap_before_player_template_modifier() {
         .create_object_under_construction("TestBuilding", Team::USA, glam::Vec3::ZERO)
         .expect("scaffold").expect("ObjectId");
     if let Some(site) = logic.host_object_mut(sid) {
-        site.template_mut().build_time = 0.3; // C++ Int(0.3 * 30) = 9 frames
-        site.construction.percent = 0.0;
+        site.template_mut().construction.build_time = 0.3; // C++ Int(0.3 * 30) = 9 frames
+        site.work.construction.percent = 0.0;
     }
     let did = logic
         .create_object_for_player("TestDozer", 0, glam::Vec3::new(2.0, 0.0, 0.0))
@@ -153,11 +153,11 @@ fn dozer_tick_truncates_handicap_before_player_template_modifier() {
     // The builder walks to its dock, then its Dozer machine runs one BUILD frame.
     // The builder walks to its dock; its Dozer machine runs the first BUILD
     // frame there, which is the first non-zero progress.
-    let builder = logic.host_object(sid).and_then(|o| o.construction.builder_id).expect("builder");
+    let builder = logic.host_object(sid).and_then(|o| o.work.construction.builder_id).expect("builder");
     let mut progress = 0.0;
     for _ in 0..300 {
         advance_logic_frames(&mut logic, 1);
-        progress = logic.host_object(sid).expect("site").construction.percent;
+        progress = logic.host_object(sid).expect("site").work.construction.percent;
         if progress > 0.0 {
             break;
         }
@@ -262,7 +262,7 @@ fn main_power_factors_follow_configured_bounds_and_cpp_order() {
                 let mut logic = GameLogic::new();
                 admit_energy_rates(&mut logic, rates);
                 ensure_test_player_for_team(&mut logic, Team::USA);
-                if let Some(player) = logic.players.get_mut(&0) {
+                if let Some(player) = logic.roster.players.get_mut(&0) {
                     player.power_produced = power_produced;
                     player.power_consumed = power_consumed;
                 }
@@ -354,21 +354,21 @@ fn production_restore_receiver(source: &GameLogic) -> GameLogic {
     let mut receiving = GameLogic::new();
     admit_production_fixture_content(&mut receiving);
     // Application PlayerTemplate definitions are content input too.
-    if let Some(definitions) = source.player_setup.player_template_definitions.clone() {
+    if let Some(definitions) = source.definitions.player_setup.player_template_definitions.clone() {
         receiving.admit_player_template_definitions(definitions).unwrap();
     }
     // Admit the same authored default-team definitions in original order.
     // Restore still owns runtime players, their identities, queues and wallet.
-    let mut ids: Vec<_> = source.players.keys().copied().collect();
+    let mut ids: Vec<_> = source.roster.players.keys().copied().collect();
     ids.sort_unstable();
     for id in ids {
-        receiving.add_player(source.players[&id].clone());
+        receiving.add_player(source.roster.players[&id].clone());
     }
     receiving.clear_all_players();
-    assert!(receiving.players.is_empty());
+    assert!(receiving.roster.players.is_empty());
     // Preserve each case's explicit definition changes, including deliberate
     // missing-unit and same-name Object/Upgrade collision controls below.
-    receiving.templates = source.templates.clone();
+    receiving.definitions.templates = source.definitions.templates.clone();
     receiving
 }
 
@@ -377,9 +377,9 @@ fn production_world(identity: &str) -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
     admit_production_fixture_content(&mut world);
     {
-        let template = world.templates.get_mut("TestInfantry").unwrap();
-        template.build_cost.supplies = 101;
-        template.build_time = 2.099;
+        let template = world.definitions.templates.get_mut("TestInfantry").unwrap();
+        template.construction.build_cost.supplies = 101;
+        template.construction.build_time = 2.099;
     }
     if let Some(definitions) = WORKER_DEFINITIONS.with(|slot| slot.borrow().clone()) {
         world.admit_player_template_definitions(definitions).unwrap();
@@ -387,11 +387,11 @@ fn production_world(identity: &str) -> (GameLogic, ObjectId) {
     world.add_player(Player::new(0, Team::USA, "production owner", true));
     let selected = world.player_template_identity_from_name(identity).unwrap();
     assert!(world.bind_player_template_identity(0, selected));
-    world.players.get_mut(&0).unwrap().power_produced = 10;
+    world.roster.players.get_mut(&0).unwrap().power_produced = 10;
     let producer = world
         .create_object_for_player("TestBarracks", 0, glam::Vec3::ZERO)
         .unwrap();
-    assert!(world.host_object(producer).unwrap().building_data.is_some());
+    assert!(world.host_object(producer).unwrap().work.building_data.is_some());
     (world, producer)
 }
 
@@ -417,7 +417,7 @@ fn authored_production_module_world(module_body: &str) -> (GameLogic, ObjectId) 
     let producer = world
         .create_object_for_player("TestBarracks", 0, glam::Vec3::ZERO)
         .unwrap();
-    assert!(world.host_object(producer).unwrap().building_data.is_some());
+    assert!(world.host_object(producer).unwrap().work.building_data.is_some());
     (world, producer)
 }
 
@@ -433,7 +433,7 @@ fn authored_max_queue_entries_gates_unit_admission() {
     let building = world
         .host_object(producer)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap();
     assert_eq!(building.production_queue.len(), 1);
@@ -442,7 +442,7 @@ fn authored_max_queue_entries_gates_unit_admission() {
         "m_productionCount is shared by unit and upgrade admission in C++"
     );
     assert_eq!(
-        world.players[&0].effective_supplies(),
+        world.roster.players[&0].effective_supplies(),
         9_900,
         "the rejected second click must not charge another 100"
     );
@@ -460,7 +460,7 @@ fn authored_quantity_modifier_releases_the_authored_batch() {
         let building = world
             .host_object(producer)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap();
         assert_eq!(building.production_queue.len(), 1);
@@ -468,7 +468,7 @@ fn authored_quantity_modifier_releases_the_authored_batch() {
         assert_eq!(building.production_queue[0].quantity_produced, 0);
     }
     assert_eq!(
-        world.players[&0].effective_supplies(),
+        world.roster.players[&0].effective_supplies(),
         9_900,
         "C++ charges calcCostToBuild once per queue entry, not once per batch member"
     );
@@ -481,7 +481,7 @@ fn authored_quantity_modifier_releases_the_authored_batch() {
         world
             .host_object(producer)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue
@@ -491,7 +491,7 @@ fn authored_quantity_modifier_releases_the_authored_batch() {
         world
             .objects
             .registered_values()
-            .filter(|object| object.template_name == "TestInfantry")
+            .filter(|object| object.identity.template_name == "TestInfantry")
             .count(),
         3
     );
@@ -502,7 +502,7 @@ fn queued_production_frames(world: &GameLogic, producer: ObjectId) -> u32 {
     let item = &world
         .host_object(producer)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap()
         .production_queue[0];
@@ -517,7 +517,7 @@ fn finish_worker_production(world: &mut GameLogic, producer: ObjectId, already_e
             world
                 .host_object(producer)
                 .unwrap()
-                .building_data
+                .work.building_data
                 .as_ref()
                 .unwrap()
                 .production_queue
@@ -528,14 +528,14 @@ fn finish_worker_production(world: &mut GameLogic, producer: ObjectId, already_e
             !world
                 .objects
                 .registered_values()
-                .any(|object| object.template_name == "TestInfantry")
+                .any(|object| object.identity.template_name == "TestInfantry")
         );
     }
     assert_eq!(
         world
             .host_object(producer)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue[0]
@@ -547,7 +547,7 @@ fn finish_worker_production(world: &mut GameLogic, producer: ObjectId, already_e
         world
             .host_object(producer)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue
@@ -556,11 +556,11 @@ fn finish_worker_production(world: &mut GameLogic, producer: ObjectId, already_e
     let produced = world
         .objects
         .registered_values()
-        .find(|object| object.template_name == "TestInfantry")
+        .find(|object| object.identity.template_name == "TestInfantry")
         .expect("real Main completion creates the unit at frame77");
     assert_eq!(produced.owner_player_id, Some(0));
     assert_eq!(
-        produced.experience.level,
+        produced.veterancy.experience.level,
         VeterancyLevel::Elite,
         "real Object creation consumes the worker's exact General rank"
     );
@@ -576,7 +576,7 @@ fn worker_modifier_handoff_charges_ticks_and_spawns_through_main_production() {
             let definition = worker_production_definition();
             let (mut world, producer) = production_world("Owner48WorkerGeneral");
             // GameLogic core Player reads RankInfo from World services.
-            gamelogic::system::engine_stores::with_world_services(&world.world_services, || {
+            gamelogic::system::engine_stores::with_world_services(&world.services.world_services, || {
                 let mut core = gamelogic::player::Player::new(0);
                 core.init(std::sync::Arc::new(
                     gamelogic::player::PlayerTemplate::from_common(&definition),
@@ -611,10 +611,10 @@ fn worker_modifier_handoff_charges_ticks_and_spawns_through_main_production() {
                 world.player_template_production_veterancy(0, "TESTINFANTRY"),
                 Some(VeterancyLevel::Rookie)
             );
-            let before = world.players[&0].effective_supplies();
+            let before = world.roster.players[&0].effective_supplies();
             assert!(world.enqueue_production(producer, "TestInfantry".into()));
             assert_eq!(
-                world.players[&0].effective_supplies(),
+                world.roster.players[&0].effective_supplies(),
                 before - 80,
                 "C++ Int(101 * 0.8)"
             );
@@ -622,7 +622,7 @@ fn worker_modifier_handoff_charges_ticks_and_spawns_through_main_production() {
                 world
                     .host_object(producer)
                     .unwrap()
-                    .building_data
+                    .work.building_data
                     .as_ref()
                     .unwrap()
                     .production_queue[0]
@@ -654,10 +654,10 @@ fn worker_modifier_save_restore_and_foreign_reset_keep_exact_identity() {
                 .create_object_for_player("TestInfantry", 0, glam::Vec3::new(25.0, 0.0, 0.0))
                 .unwrap();
             assert_eq!(
-                source.host_object(produced).unwrap().experience.level,
+                source.host_object(produced).unwrap().veterancy.experience.level,
                 VeterancyLevel::Elite
             );
-            source.players.get_mut(&0).unwrap().resources.supplies = 13;
+            source.roster.players.get_mut(&0).unwrap().resources.supplies = 13;
             let retained_identity = source.player_template_identity(0).unwrap().clone();
             let (mut foreign, foreign_producer) = production_world("Owner48ForeignGeneral");
             assert_eq!(
@@ -669,7 +669,7 @@ fn worker_modifier_save_restore_and_foreign_reset_keep_exact_identity() {
                 foreign
                     .host_object(foreign_producer)
                     .unwrap()
-                    .building_data
+                    .work.building_data
                     .as_ref()
                     .unwrap()
                     .production_queue[0]
@@ -708,19 +708,19 @@ fn worker_modifier_save_restore_and_foreign_reset_keep_exact_identity() {
                 Some(snapshot.player_template_bindings[0].template_index)
             );
             assert_eq!(
-                restored.players[&0].effective_supplies(),
+                restored.roster.players[&0].effective_supplies(),
                 13,
                 "restoring identity does not rerun PlayerTemplate starting cash"
             );
             assert_eq!(
-                restored.host_object(produced).unwrap().experience.level,
+                restored.host_object(produced).unwrap().veterancy.experience.level,
                 VeterancyLevel::Elite
             );
             // This fixture checks saved identity followed by a NEW queue. The
             // independent in-flight duration restore gap is hq-0tat5.
-            restored.players.get_mut(&0).unwrap().resources.supplies = 1000;
+            restored.roster.players.get_mut(&0).unwrap().resources.supplies = 1000;
             assert!(restored.enqueue_production(producer, "TestInfantry".into()));
-            assert_eq!(restored.players[&0].effective_supplies(), 920);
+            assert_eq!(restored.roster.players[&0].effective_supplies(), 920);
             assert_eq!(queued_production_frames(&restored, producer), 77);
             source.reset();
             assert!(
@@ -764,14 +764,14 @@ fn queued_duration_restore_continues_general_queue_at_cpp_frame77() {
                 "Owner48WorkerGeneral"
             );
             assert_eq!(
-                restored.players[&0].effective_supplies(),
-                source.players[&0].effective_supplies()
+                restored.roster.players[&0].effective_supplies(),
+                source.roster.players[&0].effective_supplies()
             );
             assert_eq!(queued_production_frames(&restored, producer), 77);
             let queue = &restored
                 .host_object(producer)
                 .unwrap()
-                .building_data
+                .work.building_data
                 .as_ref()
                 .unwrap()
                 .production_queue;
@@ -779,7 +779,7 @@ fn queued_duration_restore_continues_general_queue_at_cpp_frame77() {
             assert_eq!(queue[0].cost.supplies, 80);
             // This bounded timing witness operates both sessions at full
             // power. Energy reconstruction is a separate acceptance contract.
-            restored.players.get_mut(&0).unwrap().power_produced = 10;
+            restored.roster.players.get_mut(&0).unwrap().power_produced = 10;
             let (mut foreign, foreign_producer) = production_world("Owner48ForeignGeneral");
             assert_eq!(foreign_producer, producer);
             assert!(foreign.enqueue_production(foreign_producer, "TestInfantry".into()));
@@ -826,7 +826,7 @@ fn queued_duration_restore_keeps_upgrade_authored_frames_without_general_or_powe
                 source
                     .host_object_mut(producer)
                     .unwrap()
-                    .building_data
+                    .work.building_data
                     .as_mut()
                     .unwrap()
                     .add_upgrade_to_queue(UPGRADE.into(), authored_time, cost)
@@ -846,7 +846,7 @@ fn queued_duration_restore_keeps_upgrade_authored_frames_without_general_or_powe
             let queue = &restored
                 .host_object(producer)
                 .unwrap()
-                .building_data
+                .work.building_data
                 .as_ref()
                 .unwrap()
                 .production_queue;
@@ -865,17 +865,17 @@ fn queued_duration_restore_keeps_upgrade_authored_frames_without_general_or_powe
             for world in [&mut source, &mut restored] {
                 // Release UpgradeTemplate::calcTimeToBuild is independent of
                 // energy and exact ThingTemplate General time entries.
-                world.players.get_mut(&0).unwrap().power_produced = 0;
+                world.roster.players.get_mut(&0).unwrap().power_produced = 0;
                 for _ in 9..89 {
                     world.update_production(1.0 / 30.0);
-                    assert!(world.players[&0].has_queued_upgrade(UPGRADE));
-                    assert!(!world.players[&0].has_unlocked_upgrade(UPGRADE));
+                    assert!(world.roster.players[&0].has_queued_upgrade(UPGRADE));
+                    assert!(!world.roster.players[&0].has_unlocked_upgrade(UPGRADE));
                 }
                 assert_eq!(
                     world
                         .host_object(producer)
                         .unwrap()
-                        .building_data
+                        .work.building_data
                         .as_ref()
                         .unwrap()
                         .production_queue[0]
@@ -887,14 +887,14 @@ fn queued_duration_restore_keeps_upgrade_authored_frames_without_general_or_powe
                     world
                         .host_object(producer)
                         .unwrap()
-                        .building_data
+                        .work.building_data
                         .as_ref()
                         .unwrap()
                         .production_queue
                         .is_empty()
                 );
-                assert!(!world.players[&0].has_queued_upgrade(UPGRADE));
-                assert!(world.players[&0].has_unlocked_upgrade(UPGRADE));
+                assert!(!world.roster.players[&0].has_queued_upgrade(UPGRADE));
+                assert!(world.roster.players[&0].has_unlocked_upgrade(UPGRADE));
             }
         },
     );
@@ -914,7 +914,7 @@ fn queued_duration_restore_accepts_retained_inactive_controlling_player() {
             for _ in 0..9 {
                 source.update_production(1.0 / 30.0);
             }
-            source.players.get_mut(&0).unwrap().is_alive = false;
+            source.roster.players.get_mut(&0).unwrap().is_alive = false;
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
             assert!(
@@ -940,7 +940,7 @@ fn queued_duration_restore_accepts_retained_inactive_controlling_player() {
                 builder
                     .restore_from_snapshot(&decoded, &mut restored)
                     .unwrap();
-                assert!(!restored.players[&0].is_alive);
+                assert!(!restored.roster.players[&0].is_alive);
                 assert_eq!(
                     restored.player_template_identity(0).unwrap().template_name,
                     "Owner48WorkerGeneral"
@@ -949,13 +949,13 @@ fn queued_duration_restore_accepts_retained_inactive_controlling_player() {
                 let queue = &restored
                     .host_object(producer)
                     .unwrap()
-                    .building_data
+                    .work.building_data
                     .as_ref()
                     .unwrap()
                     .production_queue;
                 assert_eq!(queue[0].construction_frames, 9);
                 assert_eq!(queue[0].cost.supplies, 80);
-                assert_eq!(restored.players[&0].effective_supplies(), 920);
+                assert_eq!(restored.roster.players[&0].effective_supplies(), 920);
                 // This verifies saved references and continuation state, not
                 // whether an inactive player may resume production live.
             }
@@ -987,7 +987,7 @@ fn queued_duration_restore_rejects_definition_synthesized_by_earlier_live_unit()
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
             let mut restored = production_restore_receiver(&source);
-            restored.templates.remove("TestInfantry");
+            restored.definitions.templates.remove("TestInfantry");
             let error = builder
                 .restore_from_snapshot(&snapshot, &mut restored)
                 .unwrap_err()
@@ -997,7 +997,7 @@ fn queued_duration_restore_rejects_definition_synthesized_by_earlier_live_unit()
                 "{error}"
             );
             assert!(
-                !restored.templates.contains_key("TestInfantry"),
+                !restored.definitions.templates.contains_key("TestInfantry"),
                 "missing queue content is detected before synthesizing object templates"
             );
         },
@@ -1018,7 +1018,7 @@ fn queued_duration_restore_rejects_missing_unit_definition_and_stale_or_ambiguou
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source).unwrap();
             let mut missing = production_restore_receiver(&source);
-            missing.templates.remove("TestInfantry");
+            missing.definitions.templates.remove("TestInfantry");
             let error = builder
                 .restore_from_snapshot(&snapshot, &mut missing)
                 .unwrap_err()
@@ -1040,7 +1040,7 @@ fn queued_duration_restore_rejects_missing_unit_definition_and_stale_or_ambiguou
                 .to_string();
             assert!(error.contains("no valid controlling player"), "{error}");
             source.add_player(Player::new(1, Team::USA, "same faction other owner", false));
-            source.players.get_mut(&1).unwrap().is_alive = false;
+            source.roster.players.get_mut(&1).unwrap().is_alive = false;
             let mut ambiguous_snapshot = builder.create_world_snapshot(&source).unwrap();
             ambiguous_snapshot
                 .objects
@@ -1071,20 +1071,20 @@ fn register_upgrade_restore_rule(
 ) {
     let mut source =
         format!("Upgrade {name}\nType = {kind}\nBuildCost = {cost}\nBuildTime = {seconds}\nEnd\n");
-    let center = &mut world.map_definitions.upgrade_definitions;
+    let center = &mut world.definitions.map_definitions.upgrade_definitions;
     let mut ini = game_engine::common::ini::INI::new();
     ini.with_inline_source(&source, |ini| {
         ini.read_line()?;
         center.parse_upgrade_definition(ini)
     })
     .expect("actual candidate-owned Upgrade INI parser");
-    world.map_definitions.upgrade_definition_base = world.map_definitions.upgrade_definitions.clone();
+    world.definitions.map_definitions.upgrade_definition_base = world.definitions.map_definitions.upgrade_definitions.clone();
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn queue_upgrade_restore_rule(world: &mut GameLogic, producer: ObjectId, name: &str) -> u32 {
     let definition = world.upgrade_template(name).unwrap();
-    let before = world.players[&0].effective_supplies();
+    let before = world.roster.players[&0].effective_supplies();
     let cost = Resources {
         supplies: definition.get_cost().try_into().unwrap(),
         power: 0,
@@ -1097,13 +1097,13 @@ fn queue_upgrade_restore_rule(world: &mut GameLogic, producer: ObjectId, name: &
         world
             .host_object_mut(producer)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_mut()
             .unwrap()
             .add_upgrade_to_queue(name.into(), definition.get_build_time(), cost)
     );
     assert_eq!(
-        world.players[&0].effective_supplies(),
+        world.roster.players[&0].effective_supplies(),
         before - cost.supplies
     );
     before
@@ -1114,7 +1114,7 @@ fn upgrade_restore_head(world: &GameLogic, producer: ObjectId) -> &ProductionIte
     &world
         .host_object(producer)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap()
         .production_queue[0]
@@ -1136,7 +1136,7 @@ fn queued_upgrade_restore_rejects_missing_definition_from_foreign_catalog() {
             for _ in 0..7 {
                 live.update_production(1.0 / 30.0);
             }
-            let wallet = live.players[&0].effective_supplies();
+            let wallet = live.roster.players[&0].effective_supplies();
             let builder = SnapshotBuilder::new();
             let saved = builder.create_world_snapshot(&live).unwrap();
             let bytes = generals_save::codec::encode(&saved).unwrap();
@@ -1159,7 +1159,7 @@ fn queued_upgrade_restore_rejects_missing_definition_from_foreign_catalog() {
                 // Existing bounded compatibility publication deliberately
                 // points elsewhere; a loader may never use it for this queue.
                 let error = gamelogic::system::engine_stores::with_world_services(
-                    &foreign.world_services,
+                    &foreign.services.world_services,
                     || builder.restore_from_snapshot(&decoded, &mut candidate),
                 )
                 .unwrap_err()
@@ -1176,8 +1176,8 @@ fn queued_upgrade_restore_rejects_missing_definition_from_foreign_catalog() {
             }
             foreign.reset();
             drop(foreign);
-            assert_eq!(live.players[&0].effective_supplies(), wallet);
-            assert!(live.players[&0].has_queued_upgrade(NAME));
+            assert_eq!(live.roster.players[&0].effective_supplies(), wallet);
+            assert!(live.roster.players[&0].has_queued_upgrade(NAME));
             let head = upgrade_restore_head(&live, producer);
             assert_eq!(head.template_name, NAME);
             assert_eq!(head.construction_frames, 7);
@@ -1227,7 +1227,7 @@ fn queued_upgrade_restore_preserves_authored_zero_and_fractional_continuation() 
                 assert_eq!(foreign_producer, producer);
                 register_upgrade_restore_rule(&mut foreign, name, "OBJECT", 901, 9.75);
                 gamelogic::system::engine_stores::with_world_services(
-                    &foreign.world_services,
+                    &foreign.services.world_services,
                     || builder.restore_from_snapshot(&decoded, &mut restored),
                 )
                 .unwrap();
@@ -1244,7 +1244,7 @@ fn queued_upgrade_restore_preserves_authored_zero_and_fractional_continuation() 
                 assert_eq!(head.quantity_total, 1);
                 assert_eq!(head.quantity_produced, 0);
                 assert_eq!(
-                    restored.players[&0].effective_supplies(),
+                    restored.roster.players[&0].effective_supplies(),
                     starting_wallet - paid_cost
                 );
                 assert_eq!(
@@ -1260,31 +1260,31 @@ fn queued_upgrade_restore_preserves_authored_zero_and_fractional_continuation() 
                 for world in [&mut source, &mut restored] {
                     // Keep the producer operational while demonstrating that
                     // the research threshold ignores its player's power rate.
-                    world.players.get_mut(&0).unwrap().power_produced = 0;
+                    world.roster.players.get_mut(&0).unwrap().power_produced = 0;
                     for frame in elapsed..terminal - 1 {
                         world.update_production(1.0 / 30.0);
                         assert_eq!(
                             upgrade_restore_head(world, producer).construction_frames,
                             frame + 1
                         );
-                        assert!(world.players[&0].has_queued_upgrade(name));
-                        assert!(!world.players[&0].has_unlocked_upgrade(name));
+                        assert!(world.roster.players[&0].has_queued_upgrade(name));
+                        assert!(!world.roster.players[&0].has_unlocked_upgrade(name));
                     }
                     world.update_production(1.0 / 30.0);
                     assert!(
                         world
                             .host_object(producer)
                             .unwrap()
-                            .building_data
+                            .work.building_data
                             .as_ref()
                             .unwrap()
                             .production_queue
                             .is_empty()
                     );
-                    assert!(!world.players[&0].has_queued_upgrade(name));
-                    assert!(world.players[&0].has_unlocked_upgrade(name));
+                    assert!(!world.roster.players[&0].has_queued_upgrade(name));
+                    assert!(world.roster.players[&0].has_unlocked_upgrade(name));
                     assert_eq!(
-                        world.players[&0].effective_supplies(),
+                        world.roster.players[&0].effective_supplies(),
                         starting_wallet - paid_cost
                     );
                 }
@@ -1305,14 +1305,14 @@ fn queued_upgrade_restore_cancellation_ignores_same_name_object_power() {
             worker_production_definition();
             let (mut source, producer) = production_world("Owner48WorkerGeneral");
             let mut collision = ThingTemplate::new(NAME);
-            collision.build_cost = Resources {
+            collision.construction.build_cost = Resources {
                 supplies: 5_000,
                 power: -201,
             };
-            collision.build_time = 99.0;
-            source.templates.insert(NAME.into(), collision);
+            collision.construction.build_time = 99.0;
+            source.definitions.templates.insert(NAME.into(), collision);
             register_upgrade_restore_rule(&mut source, NAME, "PLAYER", 37, 1.25);
-            source.players.get_mut(&0).unwrap().power_available = 41;
+            source.roster.players.get_mut(&0).unwrap().power_available = 41;
             let initial_wallet = queue_upgrade_restore_rule(&mut source, producer, NAME);
             for _ in 0..7 {
                 source.update_production(1.0 / 30.0);
@@ -1328,38 +1328,38 @@ fn queued_upgrade_restore_cancellation_ignores_same_name_object_power() {
                 .unwrap();
             assert_eq!(upgrade_restore_head(&restored, producer).cost.supplies, 37);
             assert_eq!(upgrade_restore_head(&restored, producer).cost.power, 0);
-            let before_power = restored.players[&0].power_available;
+            let before_power = restored.roster.players[&0].power_available;
             let (mut foreign, foreign_producer) = production_world("Owner48ForeignGeneral");
             assert_eq!(foreign_producer, producer);
-            foreign.players.get_mut(&0).unwrap().resources.supplies = 901;
-            foreign.players.get_mut(&0).unwrap().power_available = 82;
+            foreign.roster.players.get_mut(&0).unwrap().resources.supplies = 901;
+            foreign.roster.players.get_mut(&0).unwrap().power_available = 82;
             register_upgrade_restore_rule(&mut foreign, NAME, "OBJECT", 911, 9.75);
             assert!(gamelogic::system::engine_stores::with_world_services(
-                &foreign.world_services,
+                &foreign.services.world_services,
                 || restored.cancel_production_at_index(producer, 0),
             ));
-            assert_eq!(restored.players[&0].effective_supplies(), initial_wallet);
+            assert_eq!(restored.roster.players[&0].effective_supplies(), initial_wallet);
             assert_eq!(
-                restored.players[&0].power_available, before_power,
+                restored.roster.players[&0].power_available, before_power,
                 "C++ upgrade refund changes money only"
             );
-            assert!(!restored.players[&0].has_queued_upgrade(NAME));
+            assert!(!restored.roster.players[&0].has_queued_upgrade(NAME));
             assert!(
                 !restored.cancel_production_at_index(producer, 0),
                 "paid cost refunded once"
             );
-            assert_eq!(restored.players[&0].effective_supplies(), initial_wallet);
-            assert_eq!(foreign.players[&0].effective_supplies(), 901);
-            assert_eq!(foreign.players[&0].power_available, 82);
+            assert_eq!(restored.roster.players[&0].effective_supplies(), initial_wallet);
+            assert_eq!(foreign.roster.players[&0].effective_supplies(), 901);
+            assert_eq!(foreign.roster.players[&0].power_available, 82);
             foreign.reset();
             drop(foreign);
             assert_eq!(
                 upgrade_restore_head(&source, producer).construction_frames,
                 7
             );
-            assert!(source.players[&0].has_queued_upgrade(NAME));
-            assert_eq!(source.players[&0].effective_supplies(), initial_wallet - 37);
-            assert_eq!(source.players[&0].power_available, 41);
+            assert!(source.roster.players[&0].has_queued_upgrade(NAME));
+            assert_eq!(source.roster.players[&0].effective_supplies(), initial_wallet - 37);
+            assert_eq!(source.roster.players[&0].power_available, 41);
         },
     );
 }
@@ -1389,8 +1389,8 @@ fn production_energy_rules_are_zero_until_authored_and_two_worlds_are_independen
     for world in [&mut a, &mut b] {
         ensure_test_barracks_template(world);
         ensure_test_infantry_template(world);
-        world.templates.get_mut("TestInfantry").unwrap().build_time = 1.0;
-        world.players.get_mut(&0).unwrap().resources.supplies = 10_000;
+        world.definitions.templates.get_mut("TestInfantry").unwrap().construction.build_time = 1.0;
+        world.roster.players.get_mut(&0).unwrap().resources.supplies = 10_000;
     }
     let aid = a
         .create_object_for_player("TestBarracks", 0, glam::Vec3::ZERO)
@@ -1410,7 +1410,7 @@ fn production_energy_rules_are_zero_until_authored_and_two_worlds_are_independen
         let frames = a
             .host_object(aid)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue[0]
@@ -1426,14 +1426,14 @@ fn production_energy_rules_are_zero_until_authored_and_two_worlds_are_independen
     let head_a = &a
         .host_object(aid)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap()
         .production_queue[0];
     let head_b = &b
         .host_object(bid)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap()
         .production_queue[0];
@@ -1458,14 +1458,14 @@ fn production_energy_rules_are_zero_until_authored_and_two_worlds_are_independen
     let head = &a
         .host_object(aid)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap()
         .production_queue[0];
     assert_eq!(head.construction_frames, 11);
     assert!((head.progress / head.total_time - 11.0 / 60.0).abs() < 1e-5);
     assert_eq!(*a.production_energy_rules(), retained);
-    a.map_definitions.production_energy.effective = retained.overlay_ini_text("GameData\nMinLowEnergyProductionSpeed=.7\nEnd\nGameData\nMaxLowEnergyProductionSpeed=.75\nMaxLineBuildObjects=7\nEnd").unwrap();
+    a.definitions.map_definitions.production_energy.effective = retained.overlay_ini_text("GameData\nMinLowEnergyProductionSpeed=.7\nEnd\nGameData\nMaxLowEnergyProductionSpeed=.75\nMaxLineBuildObjects=7\nEnd").unwrap();
     assert_eq!(a.production_energy_rules().min_speed, 0.7);
     assert_eq!(a.production_energy_rules().max_speed, 0.75);
     assert_eq!(a.line_build_object_limit(), 7);

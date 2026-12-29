@@ -50,7 +50,7 @@ fn land_mine_detonation_uses_land_mine_armor_type() {
         let data = world
             .host_object_mut(mine)
             .unwrap()
-            .mine_data
+            .effects.mine_data
             .as_mut()
             .unwrap();
         data.proximity_enabled = true;
@@ -61,7 +61,7 @@ fn land_mine_detonation_uses_land_mine_armor_type() {
     assert!(world.manual_detonate_mine(mine).unwrap());
 
     assert_eq!(
-        world.host_object(victim).unwrap().health.current,
+        world.host_object(victim).unwrap().active_body_ledger.health.current,
         10_000.0,
         "StructureArmor's 0% LAND_MINE coefficient must absorb the real manual mine blast"
     );
@@ -79,7 +79,7 @@ fn manual_demo_trap_uses_explosion_armor_type() {
 
     assert!(world.manual_detonate_mine(trap).unwrap());
 
-    let remaining = world.host_object(victim).unwrap().health.current;
+    let remaining = world.host_object(victim).unwrap().active_body_ledger.health.current;
     assert_eq!(
         remaining, 9_400.0,
         "Standard DemoTrap's 600 EXPLOSION damage uses StructureArmor's 100% coefficient"

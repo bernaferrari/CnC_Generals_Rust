@@ -37,14 +37,14 @@ fn script(name: &str, actions: Vec<Box<ScriptAction>>, one_shot: bool) -> Box<Sc
 fn install(world: &mut GameLogic, list: ScriptList) {
     let mut engine = ScriptEngine::new_in_published_world().unwrap();
     engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
-        world.scripting.mission_scripts.clone(),
+        world.scenario.scripting.mission_scripts.clone(),
     ))));
     engine
         .set_script_list_for_player(0, Some(Box::new(list.clone())))
         .unwrap();
     world.install_owned_script_engine(engine);
-    world.scripting.loaded_script_lists = vec![list];
-    world.scripts_loaded = true;
+    world.scenario.scripting.loaded_script_lists = vec![list];
+    world.scenario.scripts_loaded = true;
 }
 
 fn message(text: &str) -> Box<ScriptAction> {
@@ -60,7 +60,7 @@ fn message(text: &str) -> Box<ScriptAction> {
 
 fn messages(world: &GameLogic) -> Vec<&str> {
     world
-        .scripting.new_script_messages
+        .scenario.scripting.new_script_messages
         .iter()
         .map(String::as_str)
         .collect()
@@ -111,7 +111,7 @@ fn saved_side_scripts_keep_independent_one_shots_with_the_same_name() {
             })
             .unwrap()
             .unwrap();
-        world.scripting.loaded_script_lists.push(second);
+        world.scenario.scripting.loaded_script_lists.push(second);
         world
     };
     let counter = |world: &GameLogic, name: &str| {
@@ -135,19 +135,19 @@ fn saved_side_scripts_keep_independent_one_shots_with_the_same_name() {
     let bytes = generals_save::encode(&snapshot).unwrap();
     let saved: WorldSnapshot = generals_save::decode(&bytes).unwrap();
     let mut mismatched = make_world("Different");
-    mismatched.frame = 17;
+    mismatched.timing.frame = 17;
     let error = builder
         .restore_from_snapshot(&saved, &mut mismatched)
         .unwrap_err();
     assert!(error.to_string().contains("side slot 1"));
-    assert_eq!(mismatched.frame, 17);
+    assert_eq!(mismatched.timing.frame, 17);
     assert_eq!(counter(&mismatched, "FirstTimer"), None);
     let empty = builder.create_world_snapshot(&GameLogic::new()).unwrap();
     let error = builder
         .restore_from_snapshot(&empty, &mut mismatched)
         .unwrap_err();
     assert!(error.to_string().contains("side slot 0"));
-    assert_eq!(mismatched.frame, 17);
+    assert_eq!(mismatched.timing.frame, 17);
 
     let mut receiving = make_world("BPPL");
     builder
@@ -155,8 +155,8 @@ fn saved_side_scripts_keep_independent_one_shots_with_the_same_name() {
         .unwrap();
     assert_eq!(counter(&receiving, "FirstTimer"), Some(first));
     assert_eq!(
-        receiving.logic_random.seed_words(),
-        source.logic_random.seed_words()
+        receiving.timing.logic_random.seed_words(),
+        source.timing.logic_random.seed_words()
     );
     for world in [&mut source, &mut receiving] {
         world
@@ -176,8 +176,8 @@ fn saved_side_scripts_keep_independent_one_shots_with_the_same_name() {
         counter(&source, "SecondTimer")
     );
     assert_eq!(
-        receiving.logic_random.seed_words(),
-        source.logic_random.seed_words()
+        receiving.timing.logic_random.seed_words(),
+        source.timing.logic_random.seed_words()
     );
 }
 
@@ -261,12 +261,12 @@ fn actual_main_dense_scripts_keep_immediate_activation_case_and_entered_group_or
                 "entered-next".into(),
             ]);
             assert_eq!(messages(&world), expected);
-            assert_eq!(world.mission_script_counter, 1);
+            assert_eq!(world.scenario.mission_script_counter, 1);
 
-            world.scripting.new_script_messages.clear();
+            world.scenario.scripting.new_script_messages.clear();
             world.evaluate_and_execute_scripts(0.0);
             assert_eq!(messages(&world), ["enabled"]);
-            assert_eq!(world.mission_script_counter, 2);
+            assert_eq!(world.scenario.mission_script_counter, 2);
 
             // Fresh map startup installs authored state into the one engine.
             // Hooks have no second list authority to reset or execute.
@@ -290,7 +290,7 @@ fn retained_script_callbacks_do_not_keep_dropped_world_trigger_geometry_alive() 
                 let mut template = ThingTemplate::new("ScriptOwnerLifetime");
                 template.add_kind_of(KindOf::Infantry).set_health(80.0);
                 world
-                    .templates
+                    .definitions.templates
                     .insert("ScriptOwnerLifetime".into(), template);
                 let id = world
                     .create_object("ScriptOwnerLifetime", Team::USA, glam::Vec3::ZERO)
@@ -302,8 +302,8 @@ fn retained_script_callbacks_do_not_keep_dropped_world_trigger_geometry_alive() 
             assert_eq!(first_id, second_id);
             let first_geometry = Arc::downgrade(&first.host_trigger_world);
             let second_geometry = Arc::downgrade(&second.host_trigger_world);
-            let first_hooks = first.scripting.mission_scripts.clone();
-            let second_hooks = second.scripting.mission_scripts.clone();
+            let first_hooks = first.scenario.scripting.mission_scripts.clone();
+            let second_hooks = second.scenario.scripting.mission_scripts.clone();
             drop(first);
             assert!(
                 first_geometry.upgrade().is_none(),

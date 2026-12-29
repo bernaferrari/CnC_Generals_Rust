@@ -41,8 +41,8 @@ fn native_beacon_button_uses_each_worlds_owned_template_and_team_members() {
     assert_eq!(beacon, other, "worlds deliberately reuse object identities");
     let first_frame = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
     let peer_frame = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
-    assert_eq!(first_frame.local_beacon_button_enabled, Some(false));
-    assert_eq!(peer_frame.local_beacon_button_enabled, Some(true));
+    assert_eq!(first_frame.local.beacon_button_enabled, Some(false));
+    assert_eq!(peer_frame.local.beacon_button_enabled, Some(true));
 
     // C++ counts dead members but ignores members under construction.
     first
@@ -51,7 +51,7 @@ fn native_beacon_button_uses_each_worlds_owned_template_and_team_members() {
         .status
         .effectively_dead = true;
     assert_eq!(
-        PresentationFrame::try_build_from_logic(&mut first, 0).unwrap().local_beacon_button_enabled,
+        PresentationFrame::try_build_from_logic(&mut first, 0).unwrap().local.beacon_button_enabled,
         Some(false)
     );
     first
@@ -60,8 +60,8 @@ fn native_beacon_button_uses_each_worlds_owned_template_and_team_members() {
         .status
         .under_construction = true;
     let next = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
-    assert_eq!(next.local_beacon_button_enabled, Some(true));
-    assert_eq!(peer_frame.local_beacon_button_enabled, Some(true));
+    assert_eq!(next.local.beacon_button_enabled, Some(true));
+    assert_eq!(peer_frame.local.beacon_button_enabled, Some(true));
 
     let mut client = game_client::core::GameClient::new().unwrap();
     client.set_in_game_ui_subsystem(

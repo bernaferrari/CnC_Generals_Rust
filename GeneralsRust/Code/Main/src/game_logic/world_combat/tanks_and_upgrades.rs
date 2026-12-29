@@ -28,8 +28,12 @@ pub(crate) struct MoraleUpgrades {
 }
 
 /// Refresh residual template values without replacing the live Weapon state.
-pub(super) fn refresh_weapon(slot: &mut Option<Weapon>, mut template: Weapon) {
-    if let Some(old) = slot.as_ref() {
+pub(super) fn refresh_weapon<T: std::borrow::BorrowMut<Weapon> + From<Weapon>>(
+    slot: &mut Option<T>,
+    mut template: Weapon,
+) {
+    if let Some(stored) = slot.as_mut() {
+        let old = stored.borrow_mut();
         template.last_fire_time = old.last_fire_time;
         template.last_fire_frame = old.last_fire_frame;
         template.next_fire_frame = old.next_fire_frame;
@@ -40,8 +44,10 @@ pub(super) fn refresh_weapon(slot: &mut Option<Weapon>, mut template: Weapon) {
         template.reloading_clip = old.reloading_clip;
         template.last_bonus_rof = old.last_bonus_rof;
         template.suspend_fx_frame = old.suspend_fx_frame;
+        *old = template;
+    } else {
+        *slot = Some(template.into());
     }
-    *slot = Some(template);
 }
 
 impl GameLogic {
@@ -51,7 +57,7 @@ impl GameLogic {
     pub(crate) fn owner_morale_upgrades(&self, owner: Option<u32>) -> MoraleUpgrades {
         use crate::game_logic::host_battlemaster::{UPGRADE_FANATICISM, UPGRADE_NATIONALISM};
         owner
-            .and_then(|id| self.players.get(&id))
+            .and_then(|id| self.roster.players.get(&id))
             .map(|player| MoraleUpgrades {
                 nationalism: player.has_unlocked_upgrade(UPGRADE_NATIONALISM),
                 fanaticism: player.has_unlocked_upgrade(UPGRADE_FANATICISM),
@@ -70,7 +76,7 @@ impl GameLogic {
         if let Some(horde) = self
             .objects
             .get(&object_id)
-            .map(|obj| obj.bonuses.horde)
+            .map(|obj| obj.armament.bonuses.horde)
         {
             self.apply_owned_horde_morale(object_id, horde, upgrades);
         }
@@ -84,7 +90,7 @@ impl GameLogic {
         if !obj.authors_red_guard_machine_gun() || obj.selected_native_weapon_rule(0).is_some() {
             return;
         }
-        refresh_weapon(&mut obj.weapon, red_guard_weapon(false, false));
+        refresh_weapon(&mut obj.armament.weapon, red_guard_weapon(false, false));
     }
 
     /// Refresh Tank Hunter RPG residual from current horde / nationalism flags.
@@ -96,7 +102,7 @@ impl GameLogic {
         if !obj.authors_tank_hunter_missile() || obj.selected_native_weapon_rule(0).is_some() {
             return;
         }
-        refresh_weapon(&mut obj.weapon, tank_hunter_weapon(false, false));
+        refresh_weapon(&mut obj.armament.weapon, tank_hunter_weapon(false, false));
     }
 
     /// Refresh MiniGunner dual-gun residual from continuous fire + horde / nationalism.
@@ -112,17 +118,17 @@ impl GameLogic {
             return;
         }
 
-        let chain = has_chain_guns_upgrade(&obj.upgrades.applied_upgrades);
-        let level = GattlingFireLevel::from_u8(obj.discharge.continuous_fire_level);
+        let chain = has_chain_guns_upgrade(&obj.armament.upgrades.applied_upgrades);
+        let level = GattlingFireLevel::from_u8(obj.armament.discharge.continuous_fire_level);
         if obj.selected_native_weapon_rule(0).is_none() {
             refresh_weapon(
-                &mut obj.weapon,
+                &mut obj.armament.weapon,
                 minigunner_ground_weapon(level, chain, false, false),
             );
         }
         if obj.selected_native_weapon_rule(1).is_none() {
             refresh_weapon(
-                &mut obj.secondary_weapon,
+                &mut obj.armament.secondary_weapon,
                 minigunner_air_weapon(level, chain, false, false),
             );
         }
@@ -138,7 +144,7 @@ impl GameLogic {
         if !obj.authors_minigunner_gun() {
             return false;
         }
-        obj.upgrades.applied_upgrades
+        obj.armament.upgrades.applied_upgrades
             .insert(UPGRADE_CHINA_CHAIN_GUNS.to_string());
         self.refresh_minigunner_weapon(object_id);
         true

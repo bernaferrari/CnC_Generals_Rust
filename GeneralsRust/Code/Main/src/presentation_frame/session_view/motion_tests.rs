@@ -90,22 +90,22 @@ fn disabled_camera_still_consumes_original_clock_without_changing_pose() {
 fn receiving_reset_cancels_actual_motion_flags_without_replacing_persistent_pose_or_peer() {
     let mut world = crate::game_logic::GameLogic::new();
     let mut peer = crate::game_logic::GameLogic::new();
-    world.session_view.camera.camera_zoom = 0.8;
-    world.session_view.camera.camera_zoom_target = Some(0.5);
-    world.session_view.camera.camera_pitch_target = Some(0.7);
-    world.session_view.camera.rotation_registers.begin_scalar(
+    world.view.session_view.camera.camera_zoom = 0.8;
+    world.view.session_view.camera.camera_zoom_target = Some(0.5);
+    world.view.session_view.camera.camera_pitch_target = Some(0.7);
+    world.view.session_view.camera.rotation_registers.begin_scalar(
         world
-            .session_view
+            .view.session_view
             .camera
             .rotation_registers
             .scalar_start()
             .unwrap_or(0.),
         1.,
     );
-    peer.session_view.camera.camera_zoom_target = Some(1.5);
+    peer.view.session_view.camera.camera_zoom_target = Some(1.5);
     let peer_before = peer.capture_camera_continuation().unwrap();
     world.reset();
-    assert!(world.session_view.movement_finished());
-    assert_eq!(world.session_view.camera.camera_zoom, 0.8);
+    assert!(world.view.session_view.movement_finished());
+    assert_eq!(world.view.session_view.camera.camera_zoom, 0.8);
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
 }

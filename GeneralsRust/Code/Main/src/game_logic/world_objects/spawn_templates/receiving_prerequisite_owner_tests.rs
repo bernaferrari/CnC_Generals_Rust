@@ -25,8 +25,8 @@ fn receiving(source: &str, facts: Arc<ScienceNameFacts>) -> GameLogic {
 }
 fn satisfied(world: &GameLogic) -> bool {
     let counts = world.production_counts(1);
-    let template = &world.templates["Candidate"];
-    let player = &world.players[&1];
+    let template = &world.definitions.templates["Candidate"];
+    let player = &world.roster.players[&1];
     let live = template.prerequisites_satisfied(world, player);
     assert_eq!(
         live,
@@ -52,13 +52,13 @@ fn actual_receiving_host_admission_binds_prerequisite_handles_variations_and_res
     let mut first = receiving(&first_source, Arc::new(ScienceNameFacts::default()));
     let mut peer = receiving(&peer_source, Arc::new(ScienceNameFacts::default()));
     let a = first
-        .object_content.receiving_module_content
+        .definitions.object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .admitted_template("FactoryA")
         .unwrap();
     let b = peer
-        .object_content.receiving_module_content
+        .definitions.object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .admitted_template("ForeignFactory")
@@ -69,18 +69,18 @@ fn actual_receiving_host_admission_binds_prerequisite_handles_variations_and_res
         "same numeric IDs belong to different receiving catalogs"
     );
     let requirement =
-        &first.templates["Candidate"].production_prerequisites[0].get_unit_prereqs()[0];
+        &first.definitions.templates["Candidate"].construction.production_prerequisites[0].get_unit_prereqs()[0];
     assert!(
         requirement.name.is_empty(),
         "actual admission resolved the name like original postProcessLoad"
     );
     assert_eq!(requirement.unit.unwrap().value(), a.template_id() as u32);
     assert_eq!(
-        first.templates["FactoryA"].build_variations,
+        first.definitions.templates["FactoryA"].construction.build_variations,
         ["FactoryVariant"]
     );
     assert_eq!(
-        first.templates["FactorySkin"].reskinned_from.as_deref(),
+        first.definitions.templates["FactorySkin"].reskinned_from.as_deref(),
         Some("FactoryA")
     );
     assert!(!satisfied(&first));
@@ -92,7 +92,7 @@ fn actual_receiving_host_admission_binds_prerequisite_handles_variations_and_res
         .create_object_for_player("ForeignFactory", 1, Vec3::ZERO)
         .unwrap();
     assert_eq!(own, foreign);
-    assert_eq!(first.host_object(own).unwrap().health.current, 40.0);
+    assert_eq!(first.host_object(own).unwrap().active_body_ledger.health.current, 40.0);
     assert!(
         satisfied(&first),
         "only BuildVariations uses original compareNoCase"
@@ -140,12 +140,12 @@ fn receiving_science_facts_and_failed_map_admission_keep_own_names_and_atomic_re
         science("SCIENCE_Peer"),
     );
     first
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .unlocked_sciences
         .insert("SCIENCE_Peer".into());
-    peer.players
+    peer.roster.players
         .get_mut(&1)
         .unwrap()
         .unlocked_sciences
@@ -153,14 +153,14 @@ fn receiving_science_facts_and_failed_map_admission_keep_own_names_and_atomic_re
     assert!(!satisfied(&first));
     assert!(satisfied(&peer));
     first
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .unlocked_sciences
         .insert("SCIENCE_First".into());
     assert!(satisfied(&first));
     let before = first
-        .object_content.receiving_module_content
+        .definitions.object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .admitted_template("Candidate")
@@ -178,13 +178,13 @@ fn receiving_science_facts_and_failed_map_admission_keep_own_names_and_atomic_re
     assert!(Arc::ptr_eq(
         &before,
         &first
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .unwrap()
             .admitted_template("Candidate")
             .unwrap()
     ));
-    assert_eq!(first.templates["Candidate"].asset_scale, 1.0);
+    assert_eq!(first.definitions.templates["Candidate"].asset_scale, 1.0);
     assert!(satisfied(&first));
     assert!(satisfied(&peer));
 }
@@ -208,7 +208,7 @@ fn explicit_compatibility_definition_builder_keeps_captured_prerequisite_adapter
             .unwrap(),
         None,
     );
-    let prerequisites = &template.production_prerequisites;
+    let prerequisites = &template.construction.production_prerequisites;
     assert_eq!(prerequisites.len(), 1);
     assert_eq!(
         prerequisites[0].get_unit_prereqs()[0].name,

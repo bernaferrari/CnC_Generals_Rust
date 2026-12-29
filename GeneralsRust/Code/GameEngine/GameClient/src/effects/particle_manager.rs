@@ -1239,7 +1239,7 @@ impl ParticleSystemManager {
 
     /// Check if a particle with given priority should be skipped based on LOD (C++ GameLODManager::isParticleSkipped)
     fn live_max_particle_count(&self) -> usize {
-        let runtime = game_engine::common::global_data::read().max_particle_count;
+        let runtime = game_engine::common::global_data::read().particles.max_particle_count;
         if runtime > 0 {
             return runtime as usize;
         }
@@ -1251,12 +1251,12 @@ impl ParticleSystemManager {
     }
 
     fn live_max_field_particle_count(&self) -> usize {
-        let runtime = game_engine::common::global_data::read().max_field_particle_count;
+        let runtime = game_engine::common::global_data::read().particles.max_field_particle_count;
         if runtime > 0 {
             return runtime as usize;
         }
         game_engine::common::ini::ini_game_data::get_global_data()
-            .map(|data| data.read().max_field_particle_count)
+            .map(|data| data.read().particles.max_field_particle_count)
             .filter(|&count| count > 0)
             .map(|count| count as usize)
             .unwrap_or(self.max_field_particle_count)

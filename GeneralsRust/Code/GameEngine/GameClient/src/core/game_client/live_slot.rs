@@ -109,7 +109,7 @@ fn store_texture_reduction(target_factor: i32) -> Option<(i32, i32)> {
         previous
     };
     if let Ok(mut runtime_global) = runtime_global_data::write_safe() {
-        runtime_global.texture_reduction_factor = clamped;
+        runtime_global.display.texture_reduction_factor = clamped;
     }
     Some((clamped, previous))
 }

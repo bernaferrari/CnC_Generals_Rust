@@ -103,7 +103,7 @@ fn world(prefix: &str) -> GameLogic {
     world.add_player(player);
     let mut factory = ThingTemplate::new("SharedFactory");
     factory.add_kind_of(KindOf::Structure);
-    world.templates.insert(factory.name.clone(), factory);
+    world.definitions.templates.insert(factory.name.clone(), factory);
     world
         .create_object_for_player("SharedFactory", 1, glam::Vec3::ZERO)
         .unwrap();
@@ -224,7 +224,7 @@ fn following_script_condition_observes_enable_in_the_same_world_walk() {
     world.get_player_mut(1).unwrap().set_can_build_units(false);
     let mut unit = ThingTemplate::new("ProbeUnit");
     unit.add_kind_of(KindOf::Infantry);
-    world.templates.insert(unit.name.clone(), unit);
+    world.definitions.templates.insert(unit.name.clone(), unit);
 
     world
         .update_local_script_engine_with_owner(&enable_then_conditionally_disable_base())
@@ -323,7 +323,7 @@ fn factory_disable_visits_only_its_ordered_spawn_children_in_each_world() {
         let children: Vec<_> = world
             .host_objects()
             .registered_values()
-            .filter(|child| child.producer_id == Some(factory))
+            .filter(|child| child.work.producer_id == Some(factory))
             .map(|child| child.id)
             .collect();
         assert_eq!(children.len(), 2);
@@ -336,7 +336,7 @@ fn factory_disable_visits_only_its_ordered_spawn_children_in_each_world() {
     let unrelated = alpha
         .create_object_for_player("SpawnedGuard", 1, glam::Vec3::ZERO)
         .unwrap();
-    alpha.host_object_mut(unrelated).unwrap().producer_id = Some(factory);
+    alpha.host_object_mut(unrelated).unwrap().work.producer_id = Some(factory);
     assert!(
         alpha
             .unit_command_set_ai_state(children[0], AIState::Moving)

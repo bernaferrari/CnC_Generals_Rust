@@ -206,8 +206,8 @@ fn accepted_status_hit(name: &str, status: &str, expected: bool) {
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
-    world.templates.insert(shooter.name.clone(), shooter);
-    world.templates.insert(victim.name.clone(), victim);
+    world.definitions.templates.insert(shooter.name.clone(), shooter);
+    world.definitions.templates.insert(victim.name.clone(), victim);
     let source = world
         .create_object("AuthoredStatusShooter", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -217,23 +217,23 @@ fn accepted_status_hit(name: &str, status: &str, expected: bool) {
     world.set_current_frame(100);
     let source_obj = world.objects.get_mut(&source).unwrap();
     assert_eq!(source_obj.weapon_name_for_slot(0), Some(name));
-    assert_eq!(source_obj.weapon.as_ref().unwrap().damage, 200.0);
-    let before_fire = source_obj.weapon.as_ref().unwrap().last_fire_time;
+    assert_eq!(source_obj.armament.weapon.as_ref().unwrap().damage, 200.0);
+    let before_fire = source_obj.armament.weapon.as_ref().unwrap().last_fire_time;
     source_obj.attack_target(
         target,
-        world.frame,
+        world.timing.frame,
         &mut world.events.attack_events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     assert_eq!(
-        source_obj.target,
+        source_obj.targeting.target,
         Some(target),
         "public attack order accepted"
     );
     let _ = world.update_combat(&[source], 1.0 / 30.0);
     assert!(
         world.objects[&source]
-            .weapon
+            .armament.weapon
             .as_ref()
             .unwrap()
             .last_fire_time
@@ -241,7 +241,7 @@ fn accepted_status_hit(name: &str, status: &str, expected: bool) {
         "real combat pass must commit a shot before checking status"
     );
     assert_eq!(
-        world.objects[&target].health.current, 100.0,
+        world.objects[&target].active_body_ledger.health.current, 100.0,
         "STATUS changes no HP"
     );
     assert_eq!(
@@ -294,8 +294,8 @@ fn accepted_actual_avenger_status_hit(name: &str, expected_paint: bool) {
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
-    world.templates.insert(shooter.name.clone(), shooter);
-    world.templates.insert(victim.name.clone(), victim);
+    world.definitions.templates.insert(shooter.name.clone(), shooter);
+    world.definitions.templates.insert(victim.name.clone(), victim);
     let source = world
         .create_object("AmericaTankAvenger", Team::USA, Vec3::ZERO)
         .expect("normal factory admits actual Avenger source name");
@@ -309,19 +309,19 @@ fn accepted_actual_avenger_status_hit(name: &str, expected_paint: bool) {
     world.set_current_frame(100);
     let source_obj = world.objects.get_mut(&source).unwrap();
     assert_eq!(source_obj.weapon_name_for_slot(0), Some(name));
-    assert_eq!(source_obj.weapon.as_ref().unwrap().damage, 200.0);
-    let before_fire = source_obj.weapon.as_ref().unwrap().last_fire_time;
+    assert_eq!(source_obj.armament.weapon.as_ref().unwrap().damage, 200.0);
+    let before_fire = source_obj.armament.weapon.as_ref().unwrap().last_fire_time;
     source_obj.attack_target(
         target,
-        world.frame,
+        world.timing.frame,
         &mut world.events.attack_events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    assert_eq!(source_obj.target, Some(target));
+    assert_eq!(source_obj.targeting.target, Some(target));
     let _ = world.update_combat(&[source], 1.0 / 30.0);
     assert!(
         world.objects[&source]
-            .weapon
+            .armament.weapon
             .as_ref()
             .unwrap()
             .last_fire_time
@@ -329,7 +329,7 @@ fn accepted_actual_avenger_status_hit(name: &str, expected_paint: bool) {
         "actual default combat must commit the primary shot before assertions"
     );
     assert_eq!(
-        world.objects[&target].health.current, 100.0,
+        world.objects[&target].active_body_ledger.health.current, 100.0,
         "STATUS changes no HP"
     );
     assert_eq!(
@@ -337,12 +337,12 @@ fn accepted_actual_avenger_status_hit(name: &str, expected_paint: bool) {
         expected_paint,
         "Avenger class cannot override the authored DamageStatusType"
     );
-    let sounds = &world.combat_system.fire_sound_loop_events;
+    let sounds = &world.weapons.combat_system.fire_sound_loop_events;
     assert!(sounds.pending().iter().chain(sounds.completed().iter())
         .any(|event| event.unit == source && event.start && event.sound == AVENGER_PAINT_AUDIO),
         "the authored FireSound must start on the committed shot regardless of hit status");
     assert_eq!(
-        world.objects[&target].damage.faerie_fire_until_frame,
+        world.objects[&target].condition.damage.faerie_fire_until_frame,
         if expected_paint {
             100 + AVENGER_FAERIE_FIRE_DURATION_FRAMES
         } else {
@@ -455,7 +455,7 @@ fn avenger_air_laser_fallback_metadata_admits_aircraft_not_infantry() {
                     .resolve_primary_weapon(0)
                     .expect("actual seeded weapon binding");
                 let mut shooter = Object::new(shooter_template, ObjectId(801), Team::USA);
-                shooter.weapon = Some(weapon);
+                shooter.armament.weapon = Some(weapon);
                 let mut aircraft_template = ThingTemplate::new("FallbackAirLaserAircraft");
                 aircraft_template
                     .add_kind_of(KindOf::Aircraft)
@@ -537,7 +537,7 @@ fn missile_defender_fallback_types_admit_temporary_locked_guided_vehicle_attack(
                 .resolve_secondary_weapon(0)
                 .expect("actual fallback binding");
             let mut source = Object::new(source_template, ObjectId(811), Team::USA);
-            source.secondary_weapon = Some(secondary);
+            source.armament.secondary_weapon = Some(Box::new(secondary));
             source.set_weapon_lock(1, WeaponLockType::LockedTemporarily);
             let mut target_template = ThingTemplate::new("FallbackGuidedVehicle");
             target_template

@@ -13,20 +13,20 @@ fn insert_sphere_template(
 ) {
     let mut template = ThingTemplate::new(name);
     template.set_health(health);
-    template.geometry_info.geom_type = HostGeometryType::Sphere;
-    template.geometry_info.major_radius = radius;
-    template.geometry_info.minor_radius = radius;
-    template.geometry_info.height = radius;
+    template.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+    template.geometry.geometry_info.major_radius = radius;
+    template.geometry.geometry_info.minor_radius = radius;
+    template.geometry.geometry_info.height = radius;
     if aircraft {
         template.add_kind_of(KindOf::Aircraft);
     }
-    logic.templates.insert(name.to_string(), template);
+    logic.definitions.templates.insert(name.to_string(), template);
 }
 
 fn radiation_fixture(name: &str, radius: f32) -> GameLogic {
     let mut logic = GameLogic::new();
     // Retail's flat circle. Enhanced rules let the ground dose do the harm.
-    logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    logic.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     insert_sphere_template(&mut logic, name, radius, 100.0, false);
     logic
 }
@@ -43,34 +43,34 @@ fn nuke_cannon_medium_radiation_admits_bounding_sphere_edge_and_sources_field_ob
     let strict_edge = logic
         .create_object("NukeMediumVictim", Team::USA, Vec3::new(65.0, 0.0, 0.0))
         .unwrap();
-    logic.objects.get_mut(&admitted).unwrap().health.current = 1.0;
+    logic.objects.get_mut(&admitted).unwrap().active_body_ledger.health.current = 1.0;
 
-    logic.contamination.nuke_cannon_registry.spawn_radiation_zone(
+    logic.weapons.contamination.nuke_cannon_registry.spawn_radiation_zone(
         source,
         Team::China,
         Vec3::ZERO,
-        logic.frame,
+        logic.timing.frame,
     );
     logic.update_nuke_cannon_radiation_zones().unwrap();
 
-    let field_object = logic.contamination.nuke_cannon_registry.active_zones()[0]
+    let field_object = logic.weapons.contamination.nuke_cannon_registry.active_zones()[0]
         .object_id
         .expect("field object bound before first tick");
     assert_eq!(
-        logic.objects[&field_object].template_name,
+        logic.objects[&field_object].identity.template_name,
         "RadiationFieldMedium"
     );
     assert!(
-        logic.objects[&admitted].health.current <= 0.0,
+        logic.objects[&admitted].active_body_ledger.health.current <= 0.0,
         "center distance 64 > radius 50 is admitted by the 15-unit bounding sphere"
     );
     assert_eq!(
-        logic.objects[&admitted].damage.last_damage_source,
+        logic.objects[&admitted].condition.damage.last_damage_source,
         Some(field_object),
         "kill/damage attribution is the live field object, not the launcher"
     );
     assert_eq!(
-        logic.objects[&strict_edge].health.current,
+        logic.objects[&strict_edge].active_body_ledger.health.current,
         100.0,
         "PartitionManager uses a strict edge distance < radius comparison"
     );
@@ -88,34 +88,34 @@ fn nuclear_tanks_small_radiation_admits_bounding_sphere_edge_and_sources_field_o
     let strict_edge = logic
         .create_object("NuclearSmallVictim", Team::USA, Vec3::new(25.0, 0.0, 0.0))
         .unwrap();
-    logic.objects.get_mut(&admitted).unwrap().health.current = 1.0;
+    logic.objects.get_mut(&admitted).unwrap().active_body_ledger.health.current = 1.0;
 
-    logic.bombs.nuclear_tanks.spawn_radiation_zone(
+    logic.weapons.bombs.nuclear_tanks.spawn_radiation_zone(
         source,
         Team::China,
         Vec3::ZERO,
-        logic.frame,
+        logic.timing.frame,
     );
     logic.update_nuclear_tanks_radiation_zones().unwrap();
 
-    let field_object = logic.bombs.nuclear_tanks.active_zones()[0]
+    let field_object = logic.weapons.bombs.nuclear_tanks.active_zones()[0]
         .object_id
         .expect("field object bound before first tick");
     assert_eq!(
-        logic.objects[&field_object].template_name,
+        logic.objects[&field_object].identity.template_name,
         "RadiationFieldSmall"
     );
     assert!(
-        logic.objects[&admitted].health.current <= 0.0,
+        logic.objects[&admitted].active_body_ledger.health.current <= 0.0,
         "center distance 24 > radius 15 is admitted by the 10-unit bounding sphere"
     );
     assert_eq!(
-        logic.objects[&admitted].damage.last_damage_source,
+        logic.objects[&admitted].condition.damage.last_damage_source,
         Some(field_object),
         "kill/damage attribution is the live field object, not the dead tank"
     );
     assert_eq!(
-        logic.objects[&strict_edge].health.current,
+        logic.objects[&strict_edge].active_body_ledger.health.current,
         100.0,
         "edge distance exactly equal to radius is outside the strict retail comparison"
     );
@@ -138,13 +138,13 @@ fn toxin_tractor_poison_damages_landed_aircraft_by_bounding_sphere_and_sources_f
     let flying = logic
         .create_object("ToxinLandedAircraft", Team::USA, Vec3::new(0.0, 30.0, 0.0))
         .unwrap();
-    logic.objects.get_mut(&landed).unwrap().health.current = 0.0001;
+    logic.objects.get_mut(&landed).unwrap().active_body_ledger.health.current = 0.0001;
 
-    logic.contamination.toxin_tractor.spawn_medium_field(
+    logic.weapons.contamination.toxin_tractor.spawn_medium_field(
         source,
         Team::GLA,
         Vec3::ZERO,
-        logic.frame,
+        logic.timing.frame,
         crate::game_logic::host_toxin_tractor::AnthraxFieldTier::None,
     );
     logic
@@ -153,29 +153,29 @@ fn toxin_tractor_poison_damages_landed_aircraft_by_bounding_sphere_and_sources_f
         )
         .unwrap();
 
-    let field_object = logic.contamination.toxin_tractor.active_zones()[0]
+    let field_object = logic.weapons.contamination.toxin_tractor.active_zones()[0]
         .object_id
         .expect("field object bound before first tick");
     assert_eq!(
-        logic.objects[&field_object].template_name,
+        logic.objects[&field_object].identity.template_name,
         "PoisonFieldMedium"
     );
     assert!(
-        logic.objects[&landed].health.current <= 0.0,
+        logic.objects[&landed].active_body_ledger.health.current <= 0.0,
         "AIRCRAFT KindOf alone must not immune a landed aircraft; center distance 94 > radius 80 is admitted by geometry"
     );
     assert_eq!(
-        logic.objects[&landed].damage.last_damage_source,
+        logic.objects[&landed].condition.damage.last_damage_source,
         Some(field_object),
         "kill/damage attribution is the live poison field object"
     );
     assert_eq!(
-        logic.objects[&strict_edge].health.current,
+        logic.objects[&strict_edge].active_body_ledger.health.current,
         100.0,
         "edge distance exactly equal to radius is outside the strict retail comparison"
     );
     assert_eq!(
-        logic.objects[&flying].health.current,
+        logic.objects[&flying].active_body_ledger.health.current,
         100.0,
         "isSignificantlyAboveTerrain remains the airborne exclusion"
     );

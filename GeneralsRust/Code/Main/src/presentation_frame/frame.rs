@@ -227,418 +227,52 @@ pub(crate) struct HudTemplate {
     pub needs: Vec<Vec<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+include!("frame_parts.rs");
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct PresentationFrame {
-    /// Static display facts from the same template version as this scene.
-    #[cfg(gpui_menu_native)]
-    #[serde(skip)]
-    pub(crate) hud_definitions: HudDefinitions,
-    #[cfg(gpui_menu_native)]
-    #[serde(skip)]
-    pub(crate) hud_templates: std::sync::Arc<std::collections::HashMap<String, HudTemplate>>,
-    #[serde(skip)]
-    pub(crate) asset_owner: PresentationAssetOwner,
-    /// Session decisions captured once per publication, including the target
-    /// birth for scripted camera attachment. The actual bone is sampled at draw.
-    #[serde(skip)]
-    pub(crate) use_shadow_decals: bool,
-    #[serde(skip)]
-    pub(crate) occluded_luminance: Option<f32>,
-    #[cfg(feature = "game_client")]
-    #[serde(skip)]
-    pub(crate) camera_attachment: Option<Result<crate::game_logic::NativeSlaveSource, &'static str>>,
-    /// Local display preferences are never part of a recorded match.
-    #[serde(skip)]
-    pub(crate) health_bars: HealthBars,
-    #[serde(skip)]
-    pub(crate) high_contrast: bool,
-    /// Render-scoped memo of pure per-frame derivations (see `RenderMemo`).
-    #[serde(skip)]
-    pub(crate) render_memo: super::render_memo::RenderMemo,
+    pub hud: HudAssets,
+    pub(crate) scene: SceneSettings,
     /// Immutable receiving display scene; GPU submission never selects a live scene.
     #[cfg(feature = "game_client")]
-    #[serde(skip)]
     pub(crate) dynamic_lights: Vec<game_client::fx_list::DisplayDynamicLight>,
-
     pub frame: LogicFrame,
-    #[serde(skip)]
-    pub(crate) control_bar_overrides:
-        generals_sim::command::ControlBarOverrides,
-    /// The receiving world's CommandButton/CommandSet catalog (C++ that
-    /// engine's `TheControlBar` definitions; map INI overrides included).
-    #[serde(skip)]
-    pub(crate) command_definitions:
-        Option<game_engine::common::ini::command_definitions::CommandDefinitions>,
-    /// The receiving world's resolved ControlBar catalog (its bridge slot).
-    #[serde(skip)]
-    pub(crate) control_bar_bridge: FrameControlBarBridge,
-    /// Frozen C++ disabled-state callbacks from the receiving body owner.
-    #[serde(skip)]
-    pub(crate) disable_audio_receipts:
-        Vec<crate::game_logic::host_disable_timers_log::HostDisableAudioEvent>,
-    #[serde(skip)]
-    pub(crate) money_audio_receipts: Vec<crate::game_logic::host_economy_log::HostMoneyAudioEvent>,
-    /// Withdraw/deposit event names in the owning engine's MiscAudio.
-    pub(crate) money_audio_event_names: [String; 2],
-    /// Native ModelDraw scale components, bound to the exact admitted actor.
-    #[serde(skip)]
-    pub(crate) native_ghost_scale_sources: std::collections::HashMap<
-        ObjectId,
-        crate::game_logic::game_logic::world_objects::fog_ghosts::HostGhostScaleSource,
-    >,
-    /// Exact session-owned ghost scene; render collection never selects an
-    /// ambient ghost manager. This native sidecar is not serialized.
-    #[cfg(feature = "game_client")]
-    #[serde(skip)]
-    pub(crate) w3d_ghost_scene: Option<game_client::render_bridge::FrozenGhostSceneFrame>,
-    /// Host sim clock (seconds) for UI time readout.
-    pub total_play_time_seconds: f32,
-    /// Host AI difficulty (save metadata).
-    pub ai_difficulty: crate::ai::AIDifficulty,
-    /// Host game mode (restart/save metadata).
-    pub game_mode: crate::game_logic::GameMode,
+    pub(crate) audio: FrameAudio,
+    pub match_info: PublishedSession,
     pub objects: FrameObjects,
-    /// Completed poses for actors whose orientation needs more than yaw. This is
-    /// a presentation copy, never a second writable simulation transform.
-    #[serde(skip)]
-    pub(crate) object_poses: std::collections::HashMap<ObjectId, super::FrozenObjectPose>,
-    /// Direct Object-to-Drawable sources for deferred death and rubble visuals.
-    /// GameClient owns the transient bindings.
-    #[serde(skip)]
-    pub direct_host_drawables: Vec<PresentationDirectHostDrawable>,
-    #[cfg(feature = "game_client")]
-    #[serde(skip)]
-    pub(crate) surface_motion: super::terrain_motion::SurfaceMotion,
-    #[cfg(feature = "game_client")]
-    #[serde(skip)]
-    pub(crate) host_physics_visuals: physics_visual_host::FrozenHostPhysicsVisuals,
-    /// Full native Draw science membership; transient immutable receiving facts.
-    #[serde(skip)]
-    pub(crate) receiving_science_player: Option<
-        std::sync::Arc<generals_presentation::draw::ReceivingSciencePlayer>,
-    >,
-    pub local_player_id: u32,
-    /// C++ ControlBar beacon button decision from the receiving player and teams.
-    #[cfg(feature = "game_client")]
-    #[serde(skip)]
-    pub local_beacon_button_enabled: Option<bool>,
-    /// Local player team frozen at snapshot time (selection/hotkey residual).
-    /// Prefer this over live `GameLogic::get_player` dual-reads when a frame is installed.
-    pub local_team: Team,
-    /// Host team base / command-center pose residual for camera snap proximity.
-    pub local_team_base_position: Option<Vec3>,
+    pub poses: FramePoses,
+    pub local: LocalPlayerView,
     /// Full player roster frozen at snapshot time (defeat/alliance UI residual).
     pub players: Vec<PresentationPlayerInfo>,
-    pub local_supplies: u32,
-    /// Player facts read by GPUI while the worker owns the next world.
-    #[cfg(gpui_menu_native)]
-    #[serde(default)]
-    pub(crate) local_earned: u32,
-    #[cfg(gpui_menu_native)]
-    #[serde(default)]
-    pub(crate) local_groups: [Vec<crate::game_logic::ObjectId>; 10],
-    pub local_power: i32,
-    /// Host Player::power_produced (energy bar numerator side).
-    pub local_power_produced: i32,
-    /// Host Player::power_consumed (energy bar demand side).
-    pub local_power_consumed: i32,
-    pub local_color_rgb: (u8, u8, u8),
-    /// Local player still alive.
-    pub local_is_alive: bool,
-    /// Radar provider count (CommandCenter / RadarVan).
-    pub local_radar_count: i32,
-    /// Script/power radar disable.
-    pub local_radar_disabled: bool,
-    /// GLA cash bounty percent (0..1).
-    pub local_cash_bounty_percent: f32,
-    /// C++ Player::m_rankLevel (1-based).
-    pub local_rank_level: u32,
-    /// C++ Player::m_skillPoints (GeneralsExperience).
-    pub local_skill_points: i32,
-    /// C++ Player::m_sciencePurchasePoints.
-    pub local_science_purchase_points: i32,
-    /// ControlBar rank progress residual 0..100
-    /// (`(skill - levelDown) * 100 / (levelUp - levelDown)`).
-    pub local_rank_progress_percent: i32,
-    /// Unlocked science names in sorted order.
-    pub local_unlocked_sciences: Vec<String>,
-    /// Exact purchase-button rows, frozen from the receiving local player.
-    #[cfg(feature = "game_client")]
-    #[serde(skip)]
-    pub(crate) purchase_science:
-        [Vec<game_client::gui::control_bar::control_bar::ScienceButtonState>; 3],
-    /// Science facts of each possible selected-object controller in this frame.
-    #[cfg(feature = "game_client")]
-    #[serde(skip)]
-    pub(crate) selected_players: std::collections::HashMap<
-        u32,
-        game_client::gui::control_bar::control_bar::SelectedPlayerFacts,
-    >,
-    #[cfg(feature = "game_client")]
-    #[serde(skip)]
-    pub(crate) receiving_shortcuts: game_client::gui::control_bar::ReceivingShortcutSnapshot,
-    /// Eligible selection portraits for this viewer. An entry may have no authored art.
-    #[cfg(feature = "game_client")]
-    #[serde(skip)]
-    pub(crate) selected_portraits: game_engine::common::fast_hash::FxHashMap<ObjectId, Option<String>>,
-    /// Authored ButtonImage names for units queued by selected local producers.
-    #[cfg(feature = "game_client")]
-    #[serde(skip)]
-    pub(crate) selected_production_images: std::collections::HashMap<String, String>,
-    /// Inventory portraits include hidden passengers, owned by this frame.
-    #[serde(skip)]
-    pub(crate) inventory_occupants:
-        std::collections::HashMap<u32, generals_presentation::hud::StructureInventoryOccupant>,
-    #[serde(skip)]
-    pub(crate) disabled_only_underpowered: std::collections::HashSet<u32>,
-    /// InGameUI PublicTimer superweapon countdown (local player).
-    /// Fail-closed: not full font flash / multi-CC SW map / script hide.
-    pub superweapon_timers: Vec<PresentationSuperweaponTimer>,
-    /// Air drops and exposed bases, as everybody hears of them.
-    #[serde(default)]
-    pub notices: super::notices::MatchNotices,
-    /// Selected producer CanMake residual cameos (ControlBar HelpBox feed).
-    pub can_make_cameos: Vec<PresentationCanMakeCameo>,
-    /// A builder at work can be given its next site.
-    #[serde(default)]
-    pub builders_queue: bool,
-    /// Selected producer object id residual for can_make_cameos.
-    pub can_make_producer_id: Option<u32>,
-    /// C++ getCommandAvailability restrict-A (dock/battle plan/overcharge).
-    #[serde(default)]
-    pub restrict_a: PresentationRestrictA,
-    #[serde(skip)]
-    pub(crate) selected_restrict_a: std::collections::HashMap<ObjectId, PresentationRestrictA>,
-
-    /// Queued upgrade template names in sorted order.
-    pub local_queued_upgrades: Vec<String>,
-    /// Live player completed upgrade names in sorted order.
-    pub local_completed_upgrades: Vec<String>,
+    pub commands: SelectionCommands,
+    pub indicators: HudIndicators,
+    pub messages: MissionMessages,
     pub selected: Vec<ObjectId>,
     pub events: Vec<PresentationEvent>,
-    pub match_over: bool,
-    pub victory_label: Option<String>,
-    /// Players defeated this evaluate (C++ defeat notification queue).
-    pub defeated_player_ids: Vec<u32>,
-    /// Alliance state-change residual from victory evaluate.
-    pub alliance_events: Vec<crate::game_logic::AllianceNotification>,
-    /// Host VictorySummary (mission/duration/player results).
-    /// Fail-closed: stats tables frozen at evaluate; not live re-aggregate.
-    /// Skipped in serde (Duration/player payload is host snapshot residual only).
-    #[serde(skip)]
-    pub victory_summary: Option<crate::game_logic::VictorySummary>,
-    /// Live beacon objects and position-only replay markers.
-    pub beacons: Vec<Vec3>,
-    /// Beacons placed this frame (HUD bloom residual).
-    pub new_beacons: Vec<Vec3>,
-    /// Active script broadcast texts.
-    pub script_messages: Vec<String>,
-    /// New script messages this frame.
-    pub new_script_messages: Vec<String>,
-    /// Cinematic letterbox.
-    pub cinematic_letterbox: bool,
-    /// Cinematic overlay text.
-    pub cinematic_text: Option<String>,
-    /// Remaining lifetime for cinematic text (ms residual).
-    pub cinematic_text_remaining_ms: Option<i32>,
-    /// C++ FONT_NAME leftover (`Name - Size:N [Bold]`).
-    #[serde(default)]
-    pub cinematic_font: Option<String>,
-    /// Military caption.
-    pub military_caption: Option<String>,
-    /// Remaining lifetime for military caption (ms residual).
-    pub military_caption_remaining_ms: Option<i32>,
-    /// Effective radar available (forced || enabled && has_radar).
-    pub radar_ui_enabled: bool,
-    /// Script radar forced.
-    pub radar_forced: bool,
-    /// Mission objectives (ObjectiveDisplay clone).
-    pub objectives: Vec<crate::ui::objectives::ObjectiveDisplay>,
-    /// Pending script movie name.
-    pub pending_movie: Option<String>,
-    /// Pending radar movie name.
-    pub pending_radar_movie: Option<String>,
-    /// Pending music-stop request.
-    pub pending_music_stop: bool,
-    /// Pending popup message texts (fail-closed layout).
-    pub pending_popup_messages: Vec<PresentationPopupMessage>,
-    /// Script time-freeze.
-    pub script_time_frozen: bool,
-    /// Script camera time-freeze.
-    pub script_camera_time_frozen: bool,
-    /// Combined simulation freeze.
-    pub time_frozen_for_simulation: bool,
-    /// Host visual speed (render/update timing).
-    pub visual_speed_multiplier: f32,
-    /// Script default camera max height.
-    pub script_default_camera_max_height: f32,
-    /// Script default camera pitch.
-    pub script_default_camera_pitch: f32,
-    /// Pending script FPS limit.
-    pub script_fps_limit: Option<i32>,
-    /// Persistent owning-view guardband configuration (x,y world-space bias).
-    pub view_guardband: Option<(f32, f32)>,
-    /// Pending camera focus.
-    pub camera_focus: Option<[f32; 3]>,
-    pub camera_focus_previous_target: Option<[f32; 3]>,
-    /// Compatibility position observation; admitted follow uses exact frozen identity/facts.
-    pub camera_follow_position: Option<[f32; 3]>,
+    pub captions: FrameCaptions,
+    pub timing: FrameTimingInfo,
+    pub camera: CameraDirectives,
     /// Receiving lock identity, never inferred from a coincident world position.
-    #[serde(skip)]
     pub(crate) camera_follow_object_id: Option<ObjectId>,
-    #[serde(skip)]
-    pub(crate) camera_follow_facts: Option<follow::FollowTargetFacts>,
-    /// Pending BW mode (enabled, frames).
-    pub camera_bw_mode: Option<(bool, i32)>,
-    /// Pending camera shaker (epicenter xyz, amplitude, duration, radius).
-    pub camera_shakers: Vec<([f32; 3], f32, f32, f32)>,
-    /// Pending camera motion-blur request count.
-    pub camera_motion_blur_count: usize,
-    pub camera_motion_blur: Vec<crate::game_logic::mission_scripts::CameraMotionBlurRequest>,
-    /// Pending camera zoom (zoom, duration).
-    pub camera_zoom: Option<(f32, f32)>,
-    pub camera_zoom_reset: bool,
-    /// RESET_CAMERA duration in seconds. 0 = snap (legacy).
-    #[serde(default)]
-    pub camera_zoom_reset_duration: f32,
-    /// RESET_CAMERA ease-in/out seconds.
-    #[serde(default)]
-    pub camera_zoom_reset_ease: (f32, f32),
-    /// CAMERA_ZOOM ease-in/out seconds.
-    #[serde(default)]
-    pub camera_zoom_ease: (f32, f32),
-    /// Pending camera pitch (pitch, duration).
-    pub camera_pitch: Option<(f32, f32)>,
-    /// CAMERA_PITCH ease-in/out seconds.
-    #[serde(default)]
-    pub camera_pitch_ease: (f32, f32),
-    /// Pending camera rotate (rotations, duration).
-    pub camera_rotate: Option<(f32, f32)>,
-    /// ROTATE_CAMERA ease-in/out seconds.
-    #[serde(default)]
-    pub camera_rotate_ease: (f32, f32),
-    /// Pending look-toward.
-    pub camera_look_toward: Option<[f32; 3]>,
-    /// Seconds remaining for the pending look-toward rotate (0 = snap).
-    #[serde(default)]
-    pub camera_look_toward_duration: f32,
-    /// LOOK_TOWARD ease-in/out seconds.
-    #[serde(default)]
-    pub camera_look_toward_ease: (f32, f32),
-    /// LOOK_TOWARD_WAYPOINT reverseRotation — long-way yaw (±2π).
-    #[serde(default)]
-    pub camera_look_toward_reverse_rotation: bool,
-    /// LOCK_TETHER play radius. None means LOCK_FOLLOW.
-    #[serde(default)]
-    pub camera_tether_play: Option<f32>,
-    /// Pending slave-mode enable (template, bone).
-    pub camera_slave_enable: Option<(String, String)>,
-    pub camera_slave_disable: bool,
-    /// Active script named timers (name, text, countdown).
-    pub named_timers: Vec<(String, String, bool)>,
-    /// Cameo flash (button, count).
-    pub cameo_flash: Vec<(String, i32)>,
-    /// Pending screen-shake intensities.
-    pub screen_shakes: Vec<i32>,
-    /// Script skybox enable.
-    pub script_skybox_enabled: bool,
-    /// Superweapon display enable.
-    pub superweapon_display_enabled: bool,
-    /// Named-timer display shown.
-    pub named_timer_display_shown: bool,
-    /// Hidden superweapon object ids.
-    pub superweapon_hidden_objects: Vec<u32>,
-    /// Shell-map FOW bypass (`GameLogic::isInShellGame`) frozen at snapshot time.
-    /// When true, unit FOW is forced fully visible and never-explored skip is off.
-    /// EVA residual counters frozen at snapshot (C++ Eva message queue deltas).
-    #[serde(skip)]
-    pub(crate) eva_delivery: crate::game_logic::host_eva_log::EvaDelivery,
-    #[cfg(feature = "game_client")]
-    #[serde(skip)]
-    pub(crate) eva_context: game_client::eva::EvaFrameContext,
-    pub eva_low_power_count: u32,
-    pub eva_insufficient_funds_count: u32,
-    pub eva_base_under_attack_count: u32,
-    pub eva_ally_under_attack_count: u32,
+    pub look_toward: CameraLookToward,
+    pub effects: FrameEffects,
+    pub eva: EvaAnnouncements,
     pub fow_shell_bypass: bool,
-    /// Host replay-mode (`GameLogic::isInReplayGame`) frozen at
-    /// snapshot time for FPS-limit / TiVO residual without live dual-read.
-    pub in_replay_game: bool,
-    /// Host fixed-step catch-up (`steps_run`) frozen at snapshot
-    /// for runtime status without live dual-read mid-frame.
-    pub logic_steps_run: u32,
-    /// Host fixed-step budget residual frozen at snapshot.
-    pub logic_steps_budget_hit: bool,
-    /// Host fixed-step accumulator (seconds) frozen at snapshot.
-    pub logic_steps_accumulated_seconds: f32,
-    /// Host ThingTemplate name keys frozen for train/UI
-    /// contains checks without dual-reading live `GameLogic::templates` mid-frame.
-    /// Sorted; capped. Fail-closed: not full template body freeze / playable_claim.
-    pub known_template_names: std::sync::Arc<Vec<String>>,
-    /// Only visible air is copied. None selects Classic's authored burst trail.
-    #[cfg(feature = "game_client")]
-    #[serde(skip)]
-    pub(crate) airborne: Option<generals_sim::environment::atmosphere::Atmosphere>,
-    /// Active visible impacts on the same clock as their gameplay damage.
-    #[cfg(feature = "game_client")]
-    #[serde(skip)]
-    pub(crate) nuclear_bursts: Vec<game_client::effects::particle_renderer::NuclearBurst>,
-    /// Compact local-player cell-grid FOW for terrain overlay / minimap texture.
-    /// Frozen at build so GPU upload does not re-query shroud mid-render.
-    /// Fail-closed: not full SAGE dirty-rect / multi-layer shroud streaming.
-    pub fow_grid: PresentationFowGrid,
-    /// Source-shaped terrain shroud projection texture, frozen from `fow_grid`
-    /// with its own border, origin, R8 levels, and tint metadata.  Renderer
-    /// passes consume this owned value; they must not query live GameLogic/FOW.
-    #[serde(default)]
-    pub projected_shroud: ProjectedShroudSnapshot,
-    /// Active combat particle systems from host registry (observe path for client).
-    pub particle_systems: Vec<PresentationParticleSystem>,
-    /// Active Patriot assist / BinaryDataStream lasers + Line3D segments.
-    /// Frozen so WGPU laser segment pack does not re-read live host mid-render.
-    /// Fail-closed: not full SegLineRenderer GPU texture draw.
-    pub laser_beams: Vec<PresentationLaserBeam>,
-    /// W3DLaserDraw / Tracer / Rope scene lines frozen from the client RenderBridge.
-    /// Fail-closed: packed through the existing LaserSegmentUpload line path.
-    #[serde(default)]
-    pub scene_lines: Vec<PresentationSceneLine>,
-    /// C++ `W3DStatusCircle` fullscreen fade overlay.
-    #[serde(default)]
-    pub camera_fade: PresentationCameraFade,
-    /// C++ ProjectileStreamUpdate residual trails.
-    pub projectile_streams: Vec<PresentationProjectileStream>,
-    /// In-flight combat projectiles frozen from host CombatSystem.
-    /// Fail-closed: not full W3D projectile draw / trail mesh.
-    pub projectiles: Vec<PresentationProjectile>,
-    /// InGameUI floating cash / caption texts frozen from host residual registries.
-    /// Fail-closed: not full DisplayString GPU / Unicode GameText draw.
-    pub floating_texts: Vec<PresentationFloatingText>,
-    /// InGameUI world animations (MoneyPickUp Anim2D residual) frozen from host.
-    /// Fail-closed: not full Anim2DCollection GPU draw.
-    pub world_anims: Vec<PresentationWorldAnim>,
+    pub visibility: FrameVisibility,
     /// World/environment identity for lighting/shell/bounds/heightmap.
     /// Prefer this over live `GameLogic` during GPU collect/execute.
     pub world_env: PresentationWorldEnv,
-    // Reserved positions and field names in the serialized frame.
-    #[serde(default)]
-    pub(crate) gameworld_overlay_stamped: usize,
-    #[serde(default)]
-    pub(crate) gameworld_appended: usize,
-    #[serde(default)]
-    pub(crate) gameworld_rebuilt: usize,
-    #[serde(default)]
-    pub(crate) gameworld_primary_objects: bool,
-    /// Authored FX-list sounds frozen from the producing session with the frame.
-    #[serde(default)]
-    pub(crate) fx_sound_names: std::collections::BTreeMap<String, Vec<String>>,
+    pub(crate) publication: ScenePublication,
 }
+
+include!("frame_archive.rs");
 
 impl PresentationFrame {
     #[cfg(feature = "game_client")]
     pub(crate) fn has_airborne_effects(&self) -> bool {
-        !self.nuclear_bursts.is_empty()
+        !self.effects.nuclear_bursts.is_empty()
             || self
-                .airborne
+                .effects.airborne
                 .as_ref()
                 .is_some_and(|air| air.parcels().iter().any(|p| p.visible_cloud()))
     }
@@ -649,24 +283,24 @@ impl PresentationFrame {
     /// the aggregate's flat serde field order is unchanged.
     pub fn hud_read_model(&self) -> generals_presentation::PresentationHudFrame<'_> {
         generals_presentation::PresentationHudFrame {
-            total_play_time_seconds: self.total_play_time_seconds,
-            local_player_id: self.local_player_id,
-            local_team: self.local_team,
+            total_play_time_seconds: self.match_info.total_play_time_seconds,
+            local_player_id: self.local.player_id,
+            local_team: self.local.team,
             players: &self.players,
             selected: &self.selected,
-            local_supplies: self.local_supplies,
-            local_power: self.local_power,
-            local_power_produced: self.local_power_produced,
-            local_power_consumed: self.local_power_consumed,
-            local_color_rgb: self.local_color_rgb,
-            local_is_alive: self.local_is_alive,
-            local_radar_count: self.local_radar_count,
-            local_radar_disabled: self.local_radar_disabled,
-            radar_ui_enabled: self.radar_ui_enabled,
-            radar_forced: self.radar_forced,
-            superweapon_timers: &self.superweapon_timers,
-            objectives: &self.objectives,
-            pending_popup_messages: &self.pending_popup_messages,
+            local_supplies: self.local.supplies,
+            local_power: self.local.power,
+            local_power_produced: self.local.power_produced,
+            local_power_consumed: self.local.power_consumed,
+            local_color_rgb: self.local.color_rgb,
+            local_is_alive: self.local.is_alive,
+            local_radar_count: self.local.radar_count,
+            local_radar_disabled: self.local.radar_disabled,
+            radar_ui_enabled: self.indicators.radar_ui_enabled,
+            radar_forced: self.indicators.radar_forced,
+            superweapon_timers: &self.indicators.superweapon_timers,
+            objectives: &self.messages.objectives,
+            pending_popup_messages: &self.messages.pending_popup_messages,
         }
     }
 }
@@ -681,7 +315,7 @@ impl PresentationFrame {
     /// Local-player cell-grid FOW frozen on this frame (terrain / minimap).
     #[inline]
     pub fn fow_grid(&self) -> &PresentationFowGrid {
-        &self.fow_grid
+        &self.visibility.fow_grid
     }
 
     /// Source-shaped W3D shroud projection input frozen for this presentation
@@ -689,7 +323,7 @@ impl PresentationFrame {
     /// passes may consume.
     #[inline]
     pub fn projected_shroud(&self) -> &ProjectedShroudSnapshot {
-        &self.projected_shroud
+        &self.visibility.projected_shroud
     }
 
     /// Projection input eligible for terrain/object shroud material passes.
@@ -697,8 +331,8 @@ impl PresentationFrame {
     /// existing terrain overlay path; callers must not retain a prior texture.
     #[inline]
     pub fn terrain_projected_shroud(&self) -> Option<&ProjectedShroudSnapshot> {
-        (self.terrain_fow_overlay_active() && self.projected_shroud.is_uploadable())
-            .then_some(&self.projected_shroud)
+        (self.terrain_fow_overlay_active() && self.visibility.projected_shroud.is_uploadable())
+            .then_some(&self.visibility.projected_shroud)
     }
 
     /// R8 terrain FOW texture from the snapshot only (no live shroud lock).
@@ -707,10 +341,10 @@ impl PresentationFrame {
     /// or when shell bypass already forces fully visible cells that need no darkening.
     /// Callers that always want bytes can use `fow_grid().to_r8_texture()` directly.
     pub fn terrain_fow_r8(&self) -> Option<Vec<u8>> {
-        if !self.fow_grid.active {
+        if !self.visibility.fow_grid.active {
             return None;
         }
-        let r8 = self.fow_grid.to_r8_texture();
+        let r8 = self.visibility.fow_grid.to_r8_texture();
         if r8.is_empty() { None } else { Some(r8) }
     }
 
@@ -718,32 +352,32 @@ impl PresentationFrame {
     ///
     /// Shell bypass and inactive grids are fail-open (no overlay).
     pub fn terrain_fow_overlay_active(&self) -> bool {
-        self.fow_grid.active && !self.fow_shell_bypass
+        self.visibility.fow_grid.active && !self.fow_shell_bypass
     }
 
     /// Active combat particle systems on this frame (host registry snapshot).
     pub fn active_particle_systems(&self) -> impl Iterator<Item = &PresentationParticleSystem> {
-        self.particle_systems.iter().filter(|p| p.active)
+        self.effects.particle_systems.iter().filter(|p| p.active)
     }
 
     /// True when at least one combat particle system is registered and active.
     pub fn has_active_particles(&self) -> bool {
-        self.particle_systems.iter().any(|p| p.active)
+        self.effects.particle_systems.iter().any(|p| p.active)
     }
 
     /// Laser beams frozen on this frame.
     pub fn laser_beams(&self) -> &[PresentationLaserBeam] {
-        &self.laser_beams
+        &self.effects.laser_beams
     }
 
     /// Floating texts frozen on this frame.
     pub fn floating_texts(&self) -> &[PresentationFloatingText] {
-        &self.floating_texts
+        &self.effects.floating_texts
     }
 
     /// Floating texts still visible at the requested logic frame.
     pub fn active_floating_texts_at(&self, logic_frame: u32) -> Vec<&PresentationFloatingText> {
-        self.floating_texts
+        self.effects.floating_texts
             .iter()
             .filter(|t| t.is_active_at(logic_frame))
             .collect()
@@ -751,17 +385,17 @@ impl PresentationFrame {
 
     /// True when at least one floating text is frozen on this frame.
     pub fn has_floating_texts(&self) -> bool {
-        !self.floating_texts.is_empty()
+        !self.effects.floating_texts.is_empty()
     }
 
     /// World animations frozen on this frame.
     pub fn world_anims(&self) -> &[PresentationWorldAnim] {
-        &self.world_anims
+        &self.effects.world_anims
     }
 
     /// True when at least one world anim is frozen on this frame.
     pub fn has_world_anims(&self) -> bool {
-        !self.world_anims.is_empty()
+        !self.effects.world_anims.is_empty()
     }
 
 }
@@ -817,17 +451,17 @@ impl PresentationFrame {
         high_contrast: bool,
         reduce_motion: bool,
     ) {
-        self.health_bars = match bars {
+        self.scene.health_bars = match bars {
             1 => HealthBars::Damaged,
             2 => HealthBars::Always,
             3 => HealthBars::Hover,
             _ => HealthBars::Selected,
         };
-        self.high_contrast = high_contrast;
+        self.scene.high_contrast = high_contrast;
         if !high_contrast && !reduce_motion {
             return;
         }
-        let local_player_id = self.local_player_id;
+        let local_player_id = self.local.player_id;
         let players = self.players.as_slice();
         let local_active_alliance = high_contrast
             .then(|| {
@@ -888,7 +522,7 @@ impl PresentationFrame {
         }
         // A retained Drawable may outlive its gameplay row. Its own disguise
         // state must govern its tint even when an ordinary row still exists.
-        for drawable in &mut self.direct_host_drawables {
+        for drawable in &mut self.poses.direct_host_drawables {
             apply_to(&mut drawable.object);
         }
     }

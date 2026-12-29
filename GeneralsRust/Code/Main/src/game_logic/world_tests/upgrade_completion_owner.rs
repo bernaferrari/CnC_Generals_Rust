@@ -41,7 +41,7 @@ fn install_rules(logic: &mut GameLogic, cost: u32, seconds: u32) {
     );
     // Reset retains the already admitted receiving catalog and restores its
     // baseline. Fresh source and load receivers admit the identical source.
-    if logic.object_content.receiving_module_content.is_none() {
+    if logic.definitions.object_content.receiving_module_content.is_none() {
         let actions = format!(
             "CommandButton FixtureCaptureUpgrade\n  Command = PLAYER_UPGRADE\n  Upgrade = {UPGRADE_INFANTRY_CAPTURE}\nEnd\nCommandSet FixtureResearchSet\n  1 = FixtureCaptureUpgrade\nEnd\n"
         );
@@ -63,13 +63,13 @@ fn install_rules(logic: &mut GameLogic, cost: u32, seconds: u32) {
             .expect("receiving Object module owner");
     }
     for name in [PRODUCER, INFANTRY] {
-        let template = logic.templates.get(name).expect("authored definition");
+        let template = logic.definitions.templates.get(name).expect("authored definition");
         assert!(template.is_kind_of(KindOf::Attackable));
         if name == INFANTRY {
-            assert_eq!(template.capture_power, CapturePowerKind::Ranger);
-            assert!(template.capture_starts_paused);
+            assert_eq!(template.capture.power, CapturePowerKind::Ranger);
+            assert!(template.capture.starts_paused);
             assert_eq!(
-                template.capture_upgrade_trigger.as_deref(),
+                template.capture.upgrade_trigger.as_deref(),
                 Some(UPGRADE_INFANTRY_CAPTURE)
             );
         } else {
@@ -90,7 +90,7 @@ fn admit(logic: &mut GameLogic) -> (ObjectId, ObjectId, ObjectId) {
         .create_object_for_player(INFANTRY, OTHER, Vec3::new(160.0, 0.0, 0.0))
         .expect("foreign infantry");
     let building = logic.host_object(producer).unwrap();
-    assert!(building.building_data.is_some() && building.is_constructed());
+    assert!(building.work.building_data.is_some() && building.is_constructed());
     assert_eq!(building.owner_player_id, Some(OWNER));
     assert!(
         logic

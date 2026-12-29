@@ -60,8 +60,8 @@ enum FactoryCreationPurpose {
 
 /// Zero the continuous-fire ramp state when a template re-seeds base weapons.
 fn reset_continuous_fire_state(object: &mut Object) {
-    object.discharge.continuous_fire_level = 0;
-    object.discharge.continuous_fire_coast_until_frame = 0;
+    object.armament.discharge.continuous_fire_level = 0;
+    object.armament.discharge.continuous_fire_coast_until_frame = 0;
 }
 
 impl GameLogic {
@@ -149,9 +149,9 @@ impl GameLogic {
         let locomotive = self.objects.lookup(&locomotive)?;
         let faction = locomotive.team;
         let controller = locomotive.owner_player_id;
-        let team_name = locomotive.team_instance_name.clone();
+        let team_name = locomotive.identity.team_instance_name.clone();
         let initial_team = locomotive
-            .team_instance_id
+            .identity.team_instance_id
             .map(|id| (team_name.as_str(), id, true));
         self.create_object_with_initial_team_and_ui_checked(
             template,
@@ -179,9 +179,9 @@ impl GameLogic {
         const TEMPLATE: &str = "GenericBridge";
         // Receiving content resolves its authored ThingFactory entry. In a
         // standalone host, require an already admitted template.
-        if self.object_content.receiving_module_content.is_none()
+        if self.definitions.object_content.receiving_module_content.is_none()
             && !self
-                .templates
+                .definitions.templates
                 .keys()
                 .any(|name| name.eq_ignore_ascii_case(TEMPLATE))
         {
@@ -284,17 +284,17 @@ impl GameLogic {
         let Some(object) = self.host_object(id) else {
             return;
         };
-        let name = object.template_name.clone();
+        let name = object.identity.template_name.clone();
         let kind = super::super::score_kind_of(object.get_template());
         let cost = built_structure.then(|| {
             self.modified_build_cost_supplies(
                 owner,
                 &name,
-                object.thing().template.build_cost.supplies,
+                object.thing().template.construction.build_cost.supplies,
             )
         });
         let scoring_enabled = self.is_scoring_enabled();
-        let Some(player) = self.players.get_mut(&owner) else {
+        let Some(player) = self.roster.players.get_mut(&owner) else {
             return;
         };
         if scoring_enabled {
@@ -315,7 +315,7 @@ impl GameLogic {
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         self.with_own_services_mut(|this| {
-            let Some(player) = this.players.get(&owner_player_id) else {
+            let Some(player) = this.roster.players.get(&owner_player_id) else {
                 return Ok(None);
             };
             let team = player.team;
@@ -429,7 +429,7 @@ impl GameLogic {
     ) -> Result<Option<(ObjectId, (u64, u64))>, CheckedFactoryError> {
         let (team, owner_player_id) = match owner_player_id {
             Some(owner) => {
-                let Some(player) = self.players.get(&owner) else {
+                let Some(player) = self.roster.players.get(&owner) else {
                     return Ok(None);
                 };
                 if player.team == Team::Neutral {

@@ -109,13 +109,13 @@ fn modern_group_shortcuts_preserve_selection_and_squads_when_members_are_unavail
     world.add_player(Player::new(1, Team::USA, "Other", false));
     let mut unit = ThingTemplate::new("Scout");
     unit.set_health(100.).add_kind_of(KindOf::Selectable);
-    world.templates.insert(unit.name.clone(), unit);
+    world.definitions.templates.insert(unit.name.clone(), unit);
     let [lead, wing, passenger, enemy] = [0, 0, 0, 1].map(|owner| {
         world
             .create_object_for_player("Scout", owner, glam::Vec3::ZERO)
             .unwrap()
     });
-    world.host_object_mut(passenger).unwrap().contained_by = Some(wing);
+    world.host_object_mut(passenger).unwrap().transit.contained_by = Some(wing);
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let squad = [wing, passenger, lead, enemy, wing];
     let visible = [wing, lead];

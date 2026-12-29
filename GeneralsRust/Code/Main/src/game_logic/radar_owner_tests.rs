@@ -10,7 +10,7 @@ fn world(pos: Vec3) -> (GameLogic, crate::game_logic::ObjectId) {
     world.add_player(Player::new(1, Team::USA, "Local", true));
     let mut template = ThingTemplate::new("RadarOwnerUnit");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
-    world.templates.insert("RadarOwnerUnit".into(), template);
+    world.definitions.templates.insert("RadarOwnerUnit".into(), template);
     let id = world
         .create_object_for_player("RadarOwnerUnit", 1, pos)
         .unwrap();
@@ -20,15 +20,15 @@ fn world(pos: Vec3) -> (GameLogic, crate::game_logic::ObjectId) {
 #[test]
 fn radar_owner_same_ids_maps_events_and_reset_do_not_cross_sessions() {
     let (mut a, a_id) = world(Vec3::new(10.0, 0.0, 20.0));
-    a.frame = 7;
+    a.timing.frame = 7;
     a.host_create_radar_event(Vec3::new(12.0, 3.0, 24.0), RadarEventType::UnderAttack);
     let before = capture_world_runtime(&a);
     let (mut b, b_id) = world(Vec3::new(90.0, 0.0, 80.0));
     assert_eq!(a_id, b_id);
-    b.bounds.world_min = Vec3::new(100.0, 0.0, 200.0);
-    b.bounds.world_max = Vec3::new(612.0, 0.0, 712.0);
+    b.battle.bounds.world_min = Vec3::new(100.0, 0.0, 200.0);
+    b.battle.bounds.world_max = Vec3::new(612.0, 0.0, 712.0);
     b.host_radar_on_map_loaded();
-    b.frame = 40;
+    b.timing.frame = 40;
     b.host_create_radar_event(Vec3::new(110.0, 4.0, 220.0), RadarEventType::Construction);
     b.host_radar_sync_live_objects();
     assert_eq!(
@@ -66,7 +66,7 @@ fn radar_owner_same_ids_maps_events_and_reset_do_not_cross_sessions() {
 #[test]
 fn radar_owner_v18_restores_only_receiver_and_keeps_ring_order() {
     let (mut a, _) = world(Vec3::ZERO);
-    a.frame = 30;
+    a.timing.frame = 30;
     for index in 0..MAX_RADAR_EVENTS + 3 {
         a.host_create_radar_event(
             Vec3::new(index as f32, 2.0, 3.0),
@@ -78,7 +78,7 @@ fn radar_owner_v18_restores_only_receiver_and_keeps_ring_order() {
     assert_eq!(saved.radar_next_event, 4);
     assert_eq!(saved.radar_last_event, 2);
     let (mut b, _) = world(Vec3::ZERO);
-    b.frame = 90;
+    b.timing.frame = 90;
     b.host_create_radar_event(Vec3::new(99.0, 0.0, 99.0), RadarEventType::UnderAttack);
     let before = capture_world_runtime(&b);
     a.radar_mut().clear_all_events();
@@ -113,7 +113,7 @@ fn radar_owner_cpp_expiry_and_refresh_are_strict_and_frame_zero_is_inactive() {
         "C++ createFrame zero is not expired"
     );
     world.radar_mut().clear_all_events();
-    world.frame = 10;
+    world.timing.frame = 10;
     world.host_create_radar_event(Vec3::ZERO, RadarEventType::Information);
     world.host_radar_queue_terrain_refresh();
     assert!(!world.radar_mut().update_owned(100));
@@ -132,8 +132,8 @@ fn radar_owner_cpp_expiry_and_refresh_are_strict_and_frame_zero_is_inactive() {
 fn radar_owner_rejected_v18_load_leaves_both_running_rings_unchanged() {
     let (mut a, _) = world(Vec3::ZERO);
     let (mut b, _) = world(Vec3::ZERO);
-    a.frame = 10;
-    b.frame = 20;
+    a.timing.frame = 10;
+    b.timing.frame = 20;
     a.host_create_radar_event(Vec3::new(1.0, 2.0, 3.0), RadarEventType::Information);
     b.host_create_radar_event(Vec3::new(4.0, 5.0, 6.0), RadarEventType::Construction);
     let before_a = capture_world_runtime(&a);
@@ -173,7 +173,7 @@ fn radar_owner_refresh_preserves_each_maps_admitted_tile_colors() {
 #[test]
 fn radar_owner_cpp_unsigned_event_deadlines_and_refresh_wrap() {
     let mut world = GameLogic::new();
-    world.frame = u32::MAX - 10;
+    world.timing.frame = u32::MAX - 10;
     world.host_create_radar_event(Vec3::ZERO, RadarEventType::Information);
     let event = world.radar().get_active_events()[0];
     assert_eq!(event.create_frame, u32::MAX - 10);

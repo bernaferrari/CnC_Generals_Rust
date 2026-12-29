@@ -218,7 +218,7 @@ fn populate(world: &mut GameLogic, weapon_name: &str) -> (ObjectId, ObjectId) {
     let target = world
         .create_object("AcceptedQueueVictim", Team::China, Vec3::new(30.0, 0.0, 0.0))
         .expect("authored victim");
-    world.frame = 100;
+    world.timing.frame = 100;
     // The actual Object flight helper uses this live victim pose, consistent
     // with the real roster/range check in attack_fire_weapon_update.
     let target_pos = world.objects[&target].get_position();
@@ -254,7 +254,7 @@ fn accept(world: &mut GameLogic, source: ObjectId, target: ObjectId, time: f32) 
     );
     assert!(unit.is_within_attack_range_for_slot(0, victim));
     let ammo = unit
-        .weapon
+        .armament.weapon
         .as_ref()
         .expect("admission binds parsed named weapon")
         .ammo;
@@ -264,7 +264,7 @@ fn accept(world: &mut GameLogic, source: ObjectId, target: ObjectId, time: f32) 
         AttackFireResult::Success
     );
     let unit = &world.objects[&source];
-    assert_eq!(unit.weapon.as_ref().unwrap().ammo, ammo.map(|n| n - 1));
+    assert_eq!(unit.armament.weapon.as_ref().unwrap().ammo, ammo.map(|n| n - 1));
     assert!(unit.weapon_discharge_marker().sequence > prior_sequence);
     assert_eq!(unit.weapon_discharge_marker().weapon_slot, 0);
 }
@@ -273,9 +273,9 @@ fn accept(world: &mut GameLogic, source: ObjectId, target: ObjectId, time: f32) 
 /// synthetic acceptance queue to manufacture a delayed fire phase.
 fn finish_accepted_flight(world: &mut GameLogic) {
     for _ in 0..40 {
-        world.frame += 1;
+        world.timing.frame += 1;
         world.update_owned_projectile_impacts(LOGIC_FRAME_TIMESTEP).unwrap();
-        if world.combat_system.projectile_count() == 0 {
+        if world.weapons.combat_system.projectile_count() == 0 {
             return;
         }
     }
@@ -285,39 +285,39 @@ fn finish_accepted_flight(world: &mut GameLogic) {
 #[test]
 fn accepted_queue_same_id_normal_fire_cannot_materialize_in_other_world() {
     let (mut first, source, target) = world(FLIGHT_FIRST);
-    let first_hp = first.objects[&target].health.current;
+    let first_hp = first.objects[&target].active_body_ledger.health.current;
     accept(&mut first, source, target, 10.0);
-    assert_eq!(first.objects[&target].health.current, first_hp);
-    assert_eq!(first.combat_system.projectile_count(), 1);
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, first_hp);
+    assert_eq!(first.weapons.combat_system.projectile_count(), 1);
     // Construction after acceptance cannot clear/adopt the first live arena.
     let (mut second, other_source, other_target) = world(FLIGHT_SECOND);
     assert_eq!((source, target), (other_source, other_target));
-    let second_hp = second.objects[&other_target].health.current;
-    assert_eq!(second.combat_system.projectile_count(), 0);
+    let second_hp = second.objects[&other_target].active_body_ledger.health.current;
+    assert_eq!(second.weapons.combat_system.projectile_count(), 0);
     finish_accepted_flight(&mut second);
-    assert_eq!(second.objects[&other_target].health.current, second_hp);
-    assert_eq!(first.combat_system.projectile_count(), 1);
+    assert_eq!(second.objects[&other_target].active_body_ledger.health.current, second_hp);
+    assert_eq!(first.weapons.combat_system.projectile_count(), 1);
     accept(&mut second, other_source, other_target, 10.0);
-    assert_eq!(second.combat_system.projectile_count(), 1);
-    assert_eq!(second.objects[&other_target].health.current, second_hp);
+    assert_eq!(second.weapons.combat_system.projectile_count(), 1);
+    assert_eq!(second.objects[&other_target].active_body_ledger.health.current, second_hp);
     finish_accepted_flight(&mut first);
-    assert_eq!(first.objects[&target].health.current, first_hp - 17.0);
-    assert_eq!(second.objects[&other_target].health.current, second_hp);
-    assert_eq!(second.combat_system.projectile_count(), 1);
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, first_hp - 17.0);
+    assert_eq!(second.objects[&other_target].active_body_ledger.health.current, second_hp);
+    assert_eq!(second.weapons.combat_system.projectile_count(), 1);
     finish_accepted_flight(&mut second);
     assert_eq!(
-        second.objects[&other_target].health.current,
+        second.objects[&other_target].active_body_ledger.health.current,
         second_hp - 13.0
     );
     finish_accepted_flight(&mut first);
     finish_accepted_flight(&mut second);
-    assert_eq!(first.objects[&target].health.current, first_hp - 17.0);
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, first_hp - 17.0);
     assert_eq!(
-        second.objects[&other_target].health.current,
+        second.objects[&other_target].active_body_ledger.health.current,
         second_hp - 13.0
     );
-    assert!(first.combat_system.take_fire_ocl().is_empty());
-    assert!(second.combat_system.take_fire_ocl().is_empty());
+    assert!(first.weapons.combat_system.take_fire_ocl().is_empty());
+    assert!(second.weapons.combat_system.take_fire_ocl().is_empty());
 }
 
 #[test]
@@ -327,12 +327,12 @@ fn accepted_queue_reset_reuse_discards_only_reset_worlds_unmaterialized_shot() {
     assert_eq!((source, target), (other_source, other_target));
     accept(&mut first, source, target, 10.0);
     accept(&mut second, other_source, other_target, 10.0);
-    assert_eq!(first.combat_system.projectile_count(), 1);
-    assert_eq!(second.combat_system.projectile_count(), 1);
-    let second_hp = second.objects[&other_target].health.current;
+    assert_eq!(first.weapons.combat_system.projectile_count(), 1);
+    assert_eq!(second.weapons.combat_system.projectile_count(), 1);
+    let second_hp = second.objects[&other_target].active_body_ledger.health.current;
     first.reset();
-    assert_eq!(first.combat_system.projectile_count(), 0);
-    assert_eq!(second.combat_system.projectile_count(), 1);
+    assert_eq!(first.weapons.combat_system.projectile_count(), 0);
+    assert_eq!(second.weapons.combat_system.projectile_count(), 1);
     let (reused_source, reused_target) = populate(&mut first, FLIGHT_FIRST);
     assert_eq!((reused_source, reused_target), (source, target));
     assert_eq!(
@@ -341,15 +341,15 @@ fn accepted_queue_reset_reuse_discards_only_reset_worlds_unmaterialized_shot() {
             .sequence,
         0
     );
-    let reused_hp = first.objects[&reused_target].health.current;
+    let reused_hp = first.objects[&reused_target].active_body_ledger.health.current;
     finish_accepted_flight(&mut first);
     assert_eq!(
-        first.objects[&reused_target].health.current, reused_hp,
+        first.objects[&reused_target].active_body_ledger.health.current, reused_hp,
         "ID reuse cannot replay reset world's live missile"
     );
     finish_accepted_flight(&mut second);
     assert_eq!(
-        second.objects[&other_target].health.current,
+        second.objects[&other_target].active_body_ledger.health.current,
         second_hp - 13.0,
         "another world's reset cannot clear this accepted flight"
     );
@@ -371,15 +371,15 @@ fn accepted_queue_fifo_repeated_shots_keep_frozen_source_after_retirement() {
         .unwrap()
         .set_prev_victim_pos(Some(target_pos));
     let source_orientation = world.objects[&source].get_orientation();
-    let source_rank = world.objects[&source].experience.level;
-    let hp = world.objects[&target].health.current;
+    let source_rank = world.objects[&source].veterancy.experience.level;
+    let hp = world.objects[&target].active_body_ledger.health.current;
     accept(&mut world, source, target, 10.0);
     accept(&mut world, other_source, target, 10.0);
     // DelayBetweenShots = 1000 is 30 logic frames (Weapon.cpp:1003-1010).
-    world.set_current_frame(u64::from(world.frame) + 30);
+    world.set_current_frame(u64::from(world.timing.frame) + 30);
     accept(&mut world, source, target, 12.0);
-    assert_eq!(world.objects[&target].health.current, hp);
-    assert_eq!(world.combat_system.projectile_count(), 3);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, hp);
+    assert_eq!(world.weapons.combat_system.projectile_count(), 3);
     let cues = world.take_weapon_discharges_for_presentation();
     assert_eq!(
         cues.iter().map(|cue| cue.source).collect::<Vec<_>>(),
@@ -396,7 +396,7 @@ fn accepted_queue_fifo_repeated_shots_keep_frozen_source_after_retirement() {
         .registered()
         .filter(|(_, child)| {
             matches!(
-                child.template_name.as_str(),
+                child.identity.template_name.as_str(),
                 "AcceptedFireFirstChild" | "AcceptedFireSecondChild"
             )
         })
@@ -406,7 +406,7 @@ fn accepted_queue_fifo_repeated_shots_keep_frozen_source_after_retirement() {
     assert_eq!(
         children
             .iter()
-            .map(|(_, child)| child.template_name.as_str())
+            .map(|(_, child)| child.identity.template_name.as_str())
             .collect::<Vec<_>>(),
         vec![
             "AcceptedFireFirstChild",
@@ -414,9 +414,9 @@ fn accepted_queue_fifo_repeated_shots_keep_frozen_source_after_retirement() {
             "AcceptedFireFirstChild"
         ]
     );
-    assert_eq!(children[0].1.producer_id, Some(source));
-    assert_eq!(children[1].1.producer_id, Some(other_source));
-    assert_eq!(children[2].1.producer_id, Some(source));
+    assert_eq!(children[0].1.work.producer_id, Some(source));
+    assert_eq!(children[1].1.work.producer_id, Some(other_source));
+    assert_eq!(children[2].1.work.producer_id, Some(source));
     assert_eq!(children[0].1.team, Team::USA);
     assert_eq!(children[2].1.team, Team::USA);
     assert_eq!(children[0].1.get_orientation(), source_orientation);
@@ -428,7 +428,7 @@ fn accepted_queue_fifo_repeated_shots_keep_frozen_source_after_retirement() {
         children[1].1.get_position(),
         world.objects[&other_source].get_position()
     );
-    let mut flights = world.combat_system.projectiles_snapshot();
+    let mut flights = world.weapons.combat_system.projectiles_snapshot();
     flights.sort_by_key(|flight| flight.id.0);
     assert_eq!(
         flights
@@ -453,7 +453,7 @@ fn accepted_queue_fifo_repeated_shots_keep_frozen_source_after_retirement() {
             .all(|flight| flight.projectile_object_name == "AcceptedOwnerMissile")
     );
     assert!(
-        world.combat_system.take_fire_ocl().is_empty(),
+        world.weapons.combat_system.take_fire_ocl().is_empty(),
         "accepted effects cannot replay at flight"
     );
     world.destroy_object(source).unwrap();
@@ -462,18 +462,18 @@ fn accepted_queue_fifo_repeated_shots_keep_frozen_source_after_retirement() {
         !world.objects.contains_key(&source),
         "retire through actual world destruction"
     );
-    assert_eq!(world.combat_system.projectile_count(), 3);
+    assert_eq!(world.weapons.combat_system.projectile_count(), 3);
     finish_accepted_flight(&mut world);
-    assert_eq!(world.objects[&target].health.current, hp - 47.0);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, hp - 47.0);
     finish_accepted_flight(&mut world);
-    assert_eq!(world.objects[&target].health.current, hp - 47.0);
-    assert!(world.combat_system.take_fire_ocl().is_empty());
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, hp - 47.0);
+    assert!(world.weapons.combat_system.take_fire_ocl().is_empty());
     assert_eq!(
         world
             .objects
             .registered_values()
             .filter(|child| matches!(
-                child.template_name.as_str(),
+                child.identity.template_name.as_str(),
                 "AcceptedFireFirstChild" | "AcceptedFireSecondChild"
             ))
             .count(),

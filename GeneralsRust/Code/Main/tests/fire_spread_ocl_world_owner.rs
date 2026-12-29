@@ -17,7 +17,7 @@ fn ignite_now(world: &mut GameLogic, id: generals_main::game_logic::ObjectId) {
     // FireSpreadUpdate wake gates on, alongside the private module state.
     object.apply_status_bits_upgrade_masks(&["AFLAME"], &[]);
     let fire = object
-        .damage.fire_spread
+        .condition.damage.fire_spread
         .as_mut()
         .expect("spread source admits FlammableUpdate and FireSpreadUpdate");
     fire.state = HostFlammableState::Aflame;
@@ -29,7 +29,7 @@ fn ignite_now(world: &mut GameLogic, id: generals_main::game_logic::ObjectId) {
 fn is_lit(world: &GameLogic, id: generals_main::game_logic::ObjectId) -> bool {
     world
         .host_object(id)
-        .and_then(|object| object.damage.fire_spread.as_ref().map(|fire| fire.is_aflame()))
+        .and_then(|object| object.condition.damage.fire_spread.as_ref().map(|fire| fire.is_aflame()))
         .unwrap_or(false)
 }
 
@@ -76,7 +76,7 @@ fn authored_ocl_embers_and_partition_tie_drive_world_spread() {
     {
         let spread = world
             .host_object(source)
-            .and_then(|object| object.damage.fire_spread.as_ref())
+            .and_then(|object| object.condition.damage.fire_spread.as_ref())
             .expect("spread module installed from authored modules");
         assert!(spread.spread_enabled);
         assert_eq!(spread.min_spread_delay, 15, "500ms authored fixed delay");
@@ -89,16 +89,16 @@ fn authored_ocl_embers_and_partition_tie_drive_world_spread() {
     for id in [first, second] {
         let fire = world
             .host_object(id)
-            .and_then(|object| object.damage.fire_spread.as_ref())
+            .and_then(|object| object.condition.damage.fire_spread.as_ref())
             .expect("flammable-only neighbor installs flammable state");
         assert!(!fire.spread_enabled, "flammable-only neighbor cannot spread");
     }
     assert!(
-        world.host_object(decoy).unwrap().damage.fire_spread.is_none(),
+        world.host_object(decoy).unwrap().condition.damage.fire_spread.is_none(),
         "DogwoodTree-shaped name without authored modules installs nothing"
     );
 
-    world.host_object_mut(source).unwrap().experience.level = VeterancyLevel::Elite;
+    world.host_object_mut(source).unwrap().veterancy.experience.level = VeterancyLevel::Elite;
     ignite_now(&mut world, source);
 
     // Fixed-step the world past the first scheduled spread attempt (the
@@ -126,9 +126,9 @@ fn authored_ocl_embers_and_partition_tie_drive_world_spread() {
     let ember = world
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == "EmberFixtureActor")
+        .find(|object| object.identity.template_name == "EmberFixtureActor")
         .expect("authored CustomEmberList must birth a real EmberFixtureActor");
-    assert_eq!(ember.experience.level, VeterancyLevel::Elite);
+    assert_eq!(ember.veterancy.experience.level, VeterancyLevel::Elite);
 }
 
 #[test]
@@ -160,9 +160,9 @@ fn authored_random_force_embers_launch_with_authored_physics() {
     let ember = world
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == "EmberFixtureActor")
+        .find(|object| object.identity.template_name == "EmberFixtureActor")
         .expect("RANDOM_FORCE CustomEmberList must birth a real EmberFixtureActor");
-    assert_eq!(ember.producer_id, Some(source));
+    assert_eq!(ember.work.producer_id, Some(source));
     let ember_position = ember.get_position();
     // The birth tick already integrates the launch impulse once, so the
     // authored Z:20 offset (host Y-up) is position minus that first step.
@@ -172,21 +172,21 @@ fn authored_random_force_embers_launch_with_authored_physics() {
         ember_position.y,
         ember.movement.velocity.y
     );
-    assert_eq!(ember.physics.physics_mass, 2.0, "authored PhysicsBehavior Mass");
+    assert_eq!(ember.motion.physics.physics_mass, 2.0, "authored PhysicsBehavior Mass");
     // parseFrictionPerSec stores ExtraFriction / 30 per frame.
     assert!(
-        (ember.physics_motion.extra_friction - 1.0).abs() < 1e-6,
+        (ember.motion.physics_motion.extra_friction - 1.0).abs() < 1e-6,
         "ExtraFriction = 30 parses to 1.0 per frame, got {}",
-        ember.physics_motion.extra_friction
+        ember.motion.physics_motion.extra_friction
     );
     assert!(
-        (ember.physics_motion.extra_bounciness - (-1.0)).abs() < 1e-6,
+        (ember.motion.physics_motion.extra_bounciness - (-1.0)).abs() < 1e-6,
         "ExtraBounciness = -1.0 preserved, got {}",
-        ember.physics_motion.extra_bounciness
+        ember.motion.physics_motion.extra_bounciness
     );
     // Convert the pending or integrated launch speed to the authored
     // distance per frame, including at most one tick of gravity.
-    let launch = (ember.physics.pending_velocity_change.y + ember.movement.velocity.y) * LOGIC_FRAME_TIMESTEP;
+    let launch = (ember.motion.physics.pending_velocity_change.y + ember.movement.velocity.y) * LOGIC_FRAME_TIMESTEP;
     let min_launch = 2.0 * 60.0f32.to_radians().sin() / 2.0;
     let max_launch = 4.0 * 70.0f32.to_radians().sin() / 2.0;
     assert!(
@@ -237,7 +237,7 @@ fn authored_range_excludes_candidate_at_exact_boundary() {
         world
             .host_objects()
             .registered_values()
-            .any(|object| object.template_name == "EmberFixtureActor"),
+            .any(|object| object.identity.template_name == "EmberFixtureActor"),
         "due spread attempts still birth authored embers"
     );
 }
@@ -260,7 +260,7 @@ fn missing_receiving_ember_ocl_does_not_synthesize_a_gameplay_object() {
     ignite_now(&mut world, tree);
     world
         .host_object_mut(tree)
-        .and_then(|object| object.damage.fire_spread.as_mut())
+        .and_then(|object| object.condition.damage.fire_spread.as_mut())
         .expect("tree admits FlammableUpdate and FireSpreadUpdate")
         .spread_try_range = 0.0;
 
@@ -279,7 +279,7 @@ fn missing_receiving_ember_ocl_does_not_synthesize_a_gameplay_object() {
         "no synthesized particle may stand in for the missing authored list"
     );
     let source = world.host_object(tree).expect("source stays live");
-    assert!(source.damage.fire_spread.as_ref().unwrap().next_spread_frame > 0);
+    assert!(source.condition.damage.fire_spread.as_ref().unwrap().next_spread_frame > 0);
 }
 
 #[test]
@@ -313,7 +313,7 @@ fn due_spread_uses_object_aflame_status_and_does_not_rearm_itself() {
     // lit: private state back to Normal while the Object bit stays set —
     // only the status bit may gate the wake, not the module state.
     lit.host_object_mut(lit_source)
-        .and_then(|object| object.damage.fire_spread.as_mut())
+        .and_then(|object| object.condition.damage.fire_spread.as_mut())
         .unwrap()
         .state = HostFlammableState::Normal;
     // out: private state stays Aflame while the Object bit is cleared —
@@ -329,12 +329,12 @@ fn due_spread_uses_object_aflame_status_and_does_not_rearm_itself() {
     let ember = lit
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == "EmberFixtureActor");
+        .find(|object| object.identity.template_name == "EmberFixtureActor");
     assert!(
         ember.is_some(),
         "AFLAME-bit source births embers on its due wake"
     );
-    let lit_next = lit.host_object(lit_source).unwrap().damage.fire_spread.as_ref().unwrap().next_spread_frame;
+    let lit_next = lit.host_object(lit_source).unwrap().condition.damage.fire_spread.as_ref().unwrap().next_spread_frame;
     assert!(
         lit_next != u32::MAX && lit_next > 0,
         "due clock rearmed after the wake, got {lit_next}"
@@ -343,10 +343,10 @@ fn due_spread_uses_object_aflame_status_and_does_not_rearm_itself() {
     assert!(
         out.host_objects()
             .registered_values()
-            .all(|object| object.template_name != "EmberFixtureActor"),
+            .all(|object| object.identity.template_name != "EmberFixtureActor"),
         "extinguished source births no ember"
     );
-    let out_next = out.host_object(out_source).unwrap().damage.fire_spread.as_ref().unwrap().next_spread_frame;
+    let out_next = out.host_object(out_source).unwrap().condition.damage.fire_spread.as_ref().unwrap().next_spread_frame;
     assert_eq!(
         out_next,
         u32::MAX,
@@ -362,10 +362,10 @@ fn due_spread_uses_object_aflame_status_and_does_not_rearm_itself() {
     assert!(
         out.host_objects()
             .registered_values()
-            .all(|object| object.template_name != "EmberFixtureActor")
+            .all(|object| object.identity.template_name != "EmberFixtureActor")
     );
     assert_eq!(
-        out.host_object(out_source).unwrap().damage.fire_spread.as_ref().unwrap().next_spread_frame,
+        out.host_object(out_source).unwrap().condition.damage.fire_spread.as_ref().unwrap().next_spread_frame,
         u32::MAX
     );
 }

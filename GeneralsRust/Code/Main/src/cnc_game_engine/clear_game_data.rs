@@ -33,7 +33,7 @@ impl CnCGameEngine {
             show_score_screen,
         );
         if show_score {
-            let end_frame = self.game_logic.frame;
+            let end_frame = self.game_logic.timing.frame;
             let show_advice = matches!(mode, GameMode::Skirmish | GameMode::Internet);
             let advice = if show_advice {
                 self.game_logic.score_academy_advice()
@@ -48,7 +48,7 @@ impl CnCGameEngine {
         self.reset_match_state_after_engine_reset()
             .map_err(|error| error.to_string())?;
         self.game_logic.finish_clear_game_data_after_reset();
-        self.render_pipeline.set_presentation_frame(None);
+        self.render.render_pipeline.set_presentation_frame(None);
 
         // Source suffix: HideControlBar, closeWindows, then show the cursor.
         #[cfg(feature = "game_client")]
@@ -57,7 +57,7 @@ impl CnCGameEngine {
             interpreter.presentation().close_game_windows();
         }
         #[cfg(feature = "game_client")]
-        if let Some(mouse) = self.game_client.input_mouse_mut() {
+        if let Some(mouse) = self.control.game_client.input_mouse_mut() {
             mouse.set_visibility(true);
         }
         self.destroy_source_new_game_background();

@@ -7,13 +7,13 @@ fn blocked_speed_cap_resets_after_the_move() {
         let mut tmpl = ThingTemplate::new("Truck");
         tmpl.add_kind_of(KindOf::Vehicle);
         let mut unit = Object::new(tmpl, ObjectId(9527), Team::USA);
-        unit.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
-        unit.navigation.allow_invalid_position = true;
+        unit.motion.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+        unit.motion.navigation.allow_invalid_position = true;
         // C++ reset is inside `if (m_curLocomotor)`; bind a real set member.
         bind_fixture_locomotor(&mut unit, "HumveeLocomotor");
-        unit.blocking.cur_max_blocked_speed = 4.0;
+        unit.motion.blocking.cur_max_blocked_speed = 4.0;
         unit.movement.max_speed = 40.0;
-        unit.surface.ground_height = 0.0;
+        unit.motion.surface.ground_height = 0.0;
 
         unit.set_position(Vec3::ZERO);
         unit.movement.target_position = Some(Vec3::new(40.0, 0.0, 0.0));
@@ -22,9 +22,9 @@ fn blocked_speed_cap_resets_after_the_move() {
         logic.update_movement_for_test(&[ObjectId(9527)], 1.0 / 30.0);
         let obj = logic.objects.get(&ObjectId(9527)).expect("truck");
         assert!(
-            obj.blocking.cur_max_blocked_speed > 1_000.0,
+            obj.motion.blocking.cur_max_blocked_speed > 1_000.0,
             "blocked speed cap must reset after the move, cap={}",
-            obj.blocking.cur_max_blocked_speed
+            obj.motion.blocking.cur_max_blocked_speed
         );
     });
 }
@@ -35,17 +35,17 @@ fn emp_unit_does_not_move_its_turret() {
     let mut logic = GameLogic::new();
     let id = ObjectId(9630);
     let mut unit = Object::new(ThingTemplate::new("Tank"), id, Team::USA);
-    unit.turret_ai.turret_enabled = true;
-    unit.turret_ai.turret_substate = TurretSubState::Recenter;
-    unit.turret_ai.turret_angle_deg = 40.0;
-    unit.turret_ai.turret_natural_angle_deg = 0.0;
-    unit.turret_ai.turret_turn_rate_rad = 1.0;
+    unit.turrets.turret_ai.turret_enabled = true;
+    unit.turrets.turret_ai.turret_substate = TurretSubState::Recenter;
+    unit.turrets.turret_ai.turret_angle_deg = 40.0;
+    unit.turrets.turret_ai.turret_natural_angle_deg = 0.0;
+    unit.turrets.turret_ai.turret_turn_rate_rad = 1.0;
     unit.status.disabled_emp = true;
     logic.objects.insert(id, unit);
     logic.tick_all_turret_state_machines(&[id], 0.0, 1);
     let obj = logic.objects.get(&id).expect("tank");
     assert!(
-        (obj.turret_ai.turret_angle_deg - 40.0).abs() < 0.01,
+        (obj.turrets.turret_ai.turret_angle_deg - 40.0).abs() < 0.01,
         "DISABLED_EMP must not run the turret"
     );
 }
@@ -57,18 +57,18 @@ fn no_goal_tread_maintains_and_clears_braking() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(tmpl, ObjectId(9533), Team::USA);
     hand_locomotor(&mut unit, LocomotorAppearance::Treads);
-    unit.locomotor.loco_appearance = LocomotorAppearance::Treads;
-    unit.locomotor.is_braking = true;
-    unit.surface.ground_height = 0.0;
+    unit.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    unit.motion.locomotor.is_braking = true;
+    unit.motion.surface.ground_height = 0.0;
     unit.set_position(Vec3::new(3.0, 0.0, 4.0));
     unit.movement.velocity = Vec3::new(8.0, 0.0, 0.0);
     unit.movement.target_position = None;
     logic.objects.insert(ObjectId(9533), unit);
     logic.update_movement_for_test(&[ObjectId(9533)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9533)).expect("tank");
-    assert!(!obj.locomotor.is_braking);
-    assert!(obj.locomotor.maintain_pos_valid);
-    assert_eq!(obj.locomotor.maintain_pos, Some(Vec3::new(3.0, 0.0, 4.0)));
+    assert!(!obj.motion.locomotor.is_braking);
+    assert!(obj.motion.locomotor.maintain_pos_valid);
+    assert_eq!(obj.motion.locomotor.maintain_pos, Some(Vec3::new(3.0, 0.0, 4.0)));
     assert!(obj.movement.velocity.length() < 1e-3);
 }
 
@@ -79,18 +79,18 @@ fn blocked_speed_clamp_does_not_drop_the_frame_count() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(tmpl, ObjectId(9525), Team::USA);
     bind_fixture_locomotor(&mut unit, "HumveeLocomotor");
-    unit.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
-    unit.navigation.allow_invalid_position = true;
-    unit.blocking.is_blocked = true;
-    unit.blocking.num_frames_blocked = 5;
-    unit.blocking.cur_max_blocked_speed = 1.0;
+    unit.motion.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+    unit.motion.navigation.allow_invalid_position = true;
+    unit.motion.blocking.is_blocked = true;
+    unit.motion.blocking.num_frames_blocked = 5;
+    unit.motion.blocking.cur_max_blocked_speed = 1.0;
     unit.movement.max_speed = 40.0;
     unit.movement.acceleration = 1.0e6;
     unit.movement.velocity = Vec3::new(1.0, 0.0, 0.0);
     // C++ clears blocked when pivot yaw is TURN_NONE.
     // Exercise the speed cap while the locomotor still needs to rotate.
     unit.set_orientation(std::f32::consts::FRAC_PI_4);
-    unit.surface.ground_height = 0.0;
+    unit.motion.surface.ground_height = 0.0;
     unit.set_position(Vec3::ZERO);
     unit.movement.target_position = Some(Vec3::new(40.0, 0.0, 0.0));
     unit.set_locomotor_goal_position_on_path();
@@ -99,9 +99,9 @@ fn blocked_speed_clamp_does_not_drop_the_frame_count() {
     logic.update_movement_for_test(&[ObjectId(9525)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9525)).expect("truck");
     assert!(
-        obj.blocking.num_frames_blocked > 1,
+        obj.motion.blocking.num_frames_blocked > 1,
         "a move still inside the blocked-speed clamp must keep the count, frames={}",
-        obj.blocking.num_frames_blocked
+        obj.motion.blocking.num_frames_blocked
     );
 }
 
@@ -111,16 +111,16 @@ fn blocked_rotator_still_accumulates_frames() {
     let mut tmpl = ThingTemplate::new("Truck");
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(tmpl, ObjectId(9526), Team::USA);
-    unit.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
-    unit.navigation.allow_invalid_position = true;
-    unit.blocking.is_blocked = true;
-    unit.blocking.num_frames_blocked = 5;
-    unit.blocking.cur_max_blocked_speed = 1.0;
+    unit.motion.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+    unit.motion.navigation.allow_invalid_position = true;
+    unit.motion.blocking.is_blocked = true;
+    unit.motion.blocking.num_frames_blocked = 5;
+    unit.motion.blocking.cur_max_blocked_speed = 1.0;
     unit.movement.max_speed = 40.0;
     unit.movement.velocity = Vec3::new(1.0, 0.0, 0.0);
     // Face away from the goal so needToRotate is true.
     unit.set_orientation(std::f32::consts::PI);
-    unit.surface.ground_height = 0.0;
+    unit.motion.surface.ground_height = 0.0;
     unit.set_position(Vec3::ZERO);
     unit.movement.target_position = Some(Vec3::new(40.0, 0.0, 0.0));
     unit.set_status_moving(true);
@@ -128,7 +128,7 @@ fn blocked_rotator_still_accumulates_frames() {
     logic.update_movement_for_test(&[ObjectId(9526)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9526)).expect("truck");
     assert_eq!(
-        obj.blocking.num_frames_blocked, 6,
+        obj.motion.blocking.num_frames_blocked, 6,
         "doLocomotor must increment while blocked even if the unit needs to rotate"
     );
 }
@@ -140,10 +140,10 @@ fn move_toward_goal_clears_maintain_position() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(tmpl, ObjectId(9521), Team::USA);
     hand_locomotor(&mut unit, LocomotorAppearance::Hover);
-    unit.locomotor.loco_appearance = LocomotorAppearance::Hover;
-    unit.locomotor.maintain_pos_valid = true;
-    unit.locomotor.maintain_pos = Some(Vec3::new(0.0, 8.0, 0.0));
-    unit.surface.ground_height = 0.0;
+    unit.motion.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    unit.motion.locomotor.maintain_pos_valid = true;
+    unit.motion.locomotor.maintain_pos = Some(Vec3::new(0.0, 8.0, 0.0));
+    unit.motion.surface.ground_height = 0.0;
     unit.set_position(Vec3::ZERO);
     unit.movement.max_speed = 20.0;
     unit.movement.target_position = Some(Vec3::new(40.0, 0.0, 0.0));
@@ -152,7 +152,7 @@ fn move_toward_goal_clears_maintain_position() {
     logic.update_movement_for_test(&[ObjectId(9521)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9521)).expect("hover");
     assert!(
-        !obj.locomotor.maintain_pos_valid,
+        !obj.motion.locomotor.maintain_pos_valid,
         "a move toward a goal must clear MAINTAIN_POS_IS_VALID"
     );
 }
@@ -162,17 +162,17 @@ fn group_speed_factor_caps_the_live_march() {
     use generals_sim::world_rules::MotionRules;
     for (rules, expected) in [(MotionRules::Classic, 20.), (MotionRules::Enhanced, 40.)] {
         let mut logic = GameLogic::new();
-        logic.motion_rules = rules;
+        logic.rules.motion_rules = rules;
         let mut tmpl = ThingTemplate::new("HalfForm");
         tmpl.add_kind_of(KindOf::Vehicle);
         let mut unit = Object::new(tmpl, ObjectId(9523), Team::USA);
         hand_locomotor(&mut unit, LocomotorAppearance::WheelsFour);
-        unit.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
-        unit.locomotor.group_speed_factor = 0.5;
-        unit.locomotor.braking = 1000.;
+        unit.motion.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+        unit.motion.locomotor.group_speed_factor = 0.5;
+        unit.motion.locomotor.braking = 1000.;
         unit.movement.max_speed = 40.0;
         unit.movement.acceleration = 1.0e6;
-        unit.surface.ground_height = 0.0;
+        unit.motion.surface.ground_height = 0.0;
         unit.set_position(Vec3::ZERO);
         unit.movement.target_position = Some(Vec3::new(80.0, 0.0, 0.0));
         unit.set_status_moving(true);
@@ -192,18 +192,18 @@ fn immune_landing_does_not_bounce() {
     tmpl.add_kind_of(KindOf::Projectile);
     tmpl.set_health(50.0);
     let mut unit = Object::new(tmpl, ObjectId(9517), Team::USA);
-    unit.physics_motion.was_airborne_last_frame = true;
-    unit.collision.immune_to_falling_damage = true;
-    unit.surface.ground_height = 0.0;
+    unit.motion.physics_motion.was_airborne_last_frame = true;
+    unit.motion.collision.immune_to_falling_damage = true;
+    unit.motion.surface.ground_height = 0.0;
     unit.set_position(Vec3::ZERO);
     unit.set_velocity_per_tick(Vec3::new(0.0, -40.0, 0.0));
-    unit.health.current = 50.0;
+    unit.active_body_ledger.health.current = 50.0;
     logic.objects.insert(ObjectId(9517), unit);
     logic.update_movement_for_test(&[ObjectId(9517)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9517)).expect("shell");
-    assert_eq!(obj.collision.landing_bounce.events, 0);
-    assert!(!obj.physics_motion.pending_ground_collide);
-    assert!((obj.health.current - 50.0).abs() < 0.01);
+    assert_eq!(obj.motion.collision.landing_bounce.events, 0);
+    assert!(!obj.motion.physics_motion.pending_ground_collide);
+    assert!((obj.active_body_ledger.health.current - 50.0).abs() < 0.01);
 }
 
 #[test]
@@ -214,11 +214,11 @@ fn resting_on_ground_kills_when_the_flag_is_set() {
     tmpl.set_health(50.0);
     let mut unit = Object::new(tmpl, ObjectId(9516), Team::USA);
     hand_locomotor(&mut unit, LocomotorAppearance::Other);
-    unit.collision.kill_when_resting_on_ground = true;
-    unit.surface.ground_height = 0.0;
+    unit.motion.collision.kill_when_resting_on_ground = true;
+    unit.motion.surface.ground_height = 0.0;
     unit.set_position(Vec3::ZERO);
     unit.movement.velocity = Vec3::ZERO;
-    unit.health.current = 50.0;
+    unit.active_body_ledger.health.current = 50.0;
     logic.objects.insert(ObjectId(9516), unit);
     logic.update_movement_for_test(&[ObjectId(9516)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9516)).expect("mine");
@@ -237,21 +237,21 @@ fn stunned_landing_does_not_splat_twice() {
     // Create a registered body so the receiving partition runs its end-of-frame
     // cleanup. Inserting directly leaves no dirty entry for collision dispatch.
     logic.add_player(crate::game_logic::Player::new(1, Team::USA, "Physics", true));
-    logic.templates.insert("Faller".into(), tmpl);
+    logic.definitions.templates.insert("Faller".into(), tmpl);
     let id = logic.create_object_for_player("Faller", 1, Vec3::ZERO).unwrap();
     let unit = logic.objects.get_mut(&id).unwrap();
-    unit.physics_motion.was_airborne_last_frame = true;
-    unit.shock.was_airborne = true;
-    unit.shock.stun_frames = 40;
-    unit.physics.physics_mass = 1.0;
-    unit.collision.fall_height_damage_factor = 1.0;
-    unit.surface.ground_height = 0.0;
+    unit.motion.physics_motion.was_airborne_last_frame = true;
+    unit.motion.shock.was_airborne = true;
+    unit.motion.shock.stun_frames = 40;
+    unit.motion.physics.physics_mass = 1.0;
+    unit.motion.collision.fall_height_damage_factor = 1.0;
+    unit.motion.surface.ground_height = 0.0;
     unit.set_velocity_per_tick(Vec3::new(0.0, -40.0, 0.0));
-    unit.health.current = 200.0;
+    unit.active_body_ledger.health.current = 200.0;
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     logic.tick_shock_stun_all();
     let land = |logic: &mut GameLogic| {
-        logic.objects.get_mut(&id).unwrap().integrate_physics_force_phase(logic.frame);
+        logic.objects.get_mut(&id).unwrap().integrate_physics_force_phase(logic.timing.frame);
         logic.drive_owned_contact_with_effects(
             id,
             crate::game_logic::object::MotionContact::Start(0.0),
@@ -262,25 +262,25 @@ fn stunned_landing_does_not_splat_twice() {
     land(&mut logic);
     let obj = logic.objects.get(&id).expect("faller");
     assert!(
-        obj.health.current < 200.0 && obj.health.current > 150.0,
+        obj.active_body_ledger.health.current < 200.0 && obj.active_body_ledger.health.current > 150.0,
         "one landing splat, not two, hp={}",
-        obj.health.current
+        obj.active_body_ledger.health.current
     );
     logic.tick_physics_collisions_all();
     logic.set_fixture_object_position(id, Vec3::ZERO);
     {
         let o = logic.objects.get_mut(&id).expect("faller");
-        assert!(!o.physics_motion.landing_splat_done);
-        o.physics_motion.was_airborne_last_frame = true;
-        o.health.current = 200.0;
+        assert!(!o.motion.physics_motion.landing_splat_done);
+        o.motion.physics_motion.was_airborne_last_frame = true;
+        o.active_body_ledger.health.current = 200.0;
         o.set_velocity_per_tick(Vec3::new(0.0, -40.0, 0.0));
     }
     land(&mut logic);
     let obj = logic.objects.get(&id).expect("faller");
     assert!(
-        obj.health.current < 200.0,
+        obj.active_body_ledger.health.current < 200.0,
         "a later physics-only landing must still splat, hp={}",
-        obj.health.current
+        obj.active_body_ledger.health.current
     );
 }
 
@@ -291,8 +291,8 @@ fn downhill_only_refuses_an_uphill_path_waypoint() {
     tmpl.add_kind_of(KindOf::Infantry);
     let mut unit = Object::new(tmpl, ObjectId(9503), Team::USA);
     unit.set_position(Vec3::ZERO);
-    unit.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
-    unit.locomotor.downhill_only = true;
+    unit.motion.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
+    unit.motion.locomotor.downhill_only = true;
     unit.movement.max_speed = 30.0;
     unit.movement.velocity = Vec3::new(8.0, 0.0, 0.0);
     unit.movement.set_path_coords(vec![Vec3::ZERO, Vec3::new(20.0, 10.0, 0.0)]);
@@ -321,11 +321,11 @@ fn climber_slows_on_steep_slope() {
         tmpl.add_kind_of(KindOf::Infantry);
         Object::new(tmpl, ObjectId(9502), Team::USA)
     };
-    unit.locomotor.loco_appearance = LocomotorAppearance::Climber;
+    unit.motion.locomotor.loco_appearance = LocomotorAppearance::Climber;
     unit.set_position(Vec3::new(0.0, 20.0, 0.0));
     let goal = Vec3::new(10.0, 0.0, 0.0);
     let _ = unit.update_climber_flags(unit.get_position(), goal, 5.0);
-    assert!(unit.locomotor.is_climbing, " |dz| > cell must set FLAG_CLIMBING");
+    assert!(unit.motion.locomotor.is_climbing, " |dz| > cell must set FLAG_CLIMBING");
     let scale = unit.climber_slope_speed_scale(20.0, 5.0);
     assert!(
         scale < 0.05,
@@ -344,13 +344,13 @@ fn climber_path_lead_keeps_goal_y_and_latches_climbing() {
         Object::new(tmpl, id, Team::USA)
     };
     hand_locomotor(&mut unit, LocomotorAppearance::Climber);
-    unit.locomotor.loco_appearance = LocomotorAppearance::Climber;
-    unit.locomotor.loco_behavior_z = LocomotorBehaviorZ::NoZMotiveForce;
+    unit.motion.locomotor.loco_appearance = LocomotorAppearance::Climber;
+    unit.motion.locomotor.loco_behavior_z = LocomotorBehaviorZ::NoZMotiveForce;
     unit.set_position(Vec3::new(0.0, 20.0, 0.0));
-    unit.surface.ground_height = 20.0;
+    unit.motion.surface.ground_height = 20.0;
     unit.movement.max_speed = 30.0;
     unit.movement.acceleration = 10_000.0;
-    unit.locomotor.no_slow_down_as_approaching_dest = true;
+    unit.motion.locomotor.no_slow_down_as_approaching_dest = true;
     unit.set_status_moving(true);
     let start = Vec3::new(0.0, 20.0, 0.0);
     let goal = Vec3::new(40.0, 0.0, 0.0);
@@ -370,7 +370,7 @@ fn climber_path_lead_keeps_goal_y_and_latches_climbing() {
         "climber path lead must not flatten goal Y, stored_y={stored_y}"
     );
     assert!(
-        obj.locomotor.is_climbing,
+        obj.motion.locomotor.is_climbing,
         " |dz| > PATHFIND_CELL_SIZE_F must latch FLAG_CLIMBING"
     );
 }
@@ -408,19 +408,19 @@ fn climber_descent_reverses_toward_goal() {
         LocomotorAppearance::Climber,
         &["AllowAirborneMotiveForce = Yes"],
     );
-    unit.locomotor.loco_appearance = LocomotorAppearance::Climber;
-    unit.locomotor.loco_behavior_z = LocomotorBehaviorZ::NoZMotiveForce;
+    unit.motion.locomotor.loco_appearance = LocomotorAppearance::Climber;
+    unit.motion.locomotor.loco_behavior_z = LocomotorBehaviorZ::NoZMotiveForce;
     // Height-map interpolation at a cell edge can report ground << 20 and
     // trip treatAsAirborne (~0.64wu). Motive still applies on the cliff.
     unit.set_position(start);
     // Already facing away so angleCoeff is 0 and reverse drive is live
     // this frame (Locomotor.cpp:1760-1774).
     unit.set_orientation(std::f32::consts::PI);
-    unit.surface.ground_height = 20.0;
+    unit.motion.surface.ground_height = 20.0;
     unit.movement.max_speed = 30.0;
     unit.movement.acceleration = 10_000.0;
     unit.movement.turn_rate = 0.0;
-    unit.locomotor.no_slow_down_as_approaching_dest = true;
+    unit.motion.locomotor.no_slow_down_as_approaching_dest = true;
     unit.set_status_moving(true);
     unit.movement.set_path_coords(vec![start, goal]);
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
@@ -428,9 +428,9 @@ fn climber_descent_reverses_toward_goal() {
     logic.objects.insert(id, unit);
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let obj = logic.objects.get(&id).expect("climber");
-    assert!(obj.locomotor.is_climbing, "descent goal must latch FLAG_CLIMBING");
+    assert!(obj.motion.locomotor.is_climbing, "descent goal must latch FLAG_CLIMBING");
     assert!(
-        obj.locomotor.moving_backwards,
+        obj.motion.locomotor.moving_backwards,
         "ground 1wu ahead lower must set MOVING_BACKWARDS"
     );
     assert!(
@@ -452,13 +452,13 @@ fn legs_brake_uses_min_speed_not_dest_zero_snap() {
         tmpl.add_kind_of(KindOf::Infantry);
         Object::new(tmpl, ObjectId(9503), Team::USA)
     };
-    unit.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
-    unit.locomotor.min_speed = 4.0;
-    unit.locomotor.braking = 20.0;
+    unit.motion.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
+    unit.motion.locomotor.min_speed = 4.0;
+    unit.motion.locomotor.braking = 20.0;
     unit.movement.velocity = Vec3::new(20.0, 0.0, 0.0);
     let goal = unit.apply_cpp_approach_brake(2.0, 20.0, 20.0, 0);
     assert!(
-        !unit.locomotor.is_braking,
+        !unit.motion.locomotor.is_braking,
         "legs must not set IS_BRAKING (Locomotor.cpp:1648-1653)"
     );
     assert!(
@@ -471,13 +471,13 @@ fn legs_brake_uses_min_speed_not_dest_zero_snap() {
         tmpl.add_kind_of(KindOf::Aircraft);
         Object::new(tmpl, ObjectId(9507), Team::USA)
     };
-    hover.locomotor.loco_appearance = LocomotorAppearance::Hover;
-    hover.locomotor.min_speed = 4.0;
-    hover.locomotor.braking = 20.0;
+    hover.motion.locomotor.loco_appearance = LocomotorAppearance::Hover;
+    hover.motion.locomotor.min_speed = 4.0;
+    hover.motion.locomotor.braking = 20.0;
     hover.movement.velocity = Vec3::new(20.0, 0.0, 0.0);
     let hover_goal = hover.apply_cpp_approach_brake(2.0, 20.0, 20.0, 0);
     assert!(
-        !hover.locomotor.is_braking,
+        !hover.motion.locomotor.is_braking,
         "hover must not set IS_BRAKING (Locomotor.cpp:2368-2374)"
     );
     assert!((hover_goal - 4.0).abs() < 1e-4);
@@ -490,17 +490,17 @@ fn treads_use_squared_braking_factor() {
         tmpl.add_kind_of(KindOf::Vehicle);
         Object::new(tmpl, ObjectId(9504), Team::USA)
     };
-    tank.locomotor.loco_appearance = LocomotorAppearance::Treads;
-    tank.locomotor.braking = 10.0;
+    tank.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    tank.motion.locomotor.braking = 10.0;
     tank.movement.velocity = Vec3::new(30.0, 0.0, 0.0);
     let _ = tank.apply_cpp_approach_brake(5.0, 30.0, 30.0, 0);
-    assert!(tank.locomotor.is_braking);
+    assert!(tank.motion.locomotor.is_braking);
     assert!(
-        tank.locomotor.braking_factor > 1.0,
+        tank.motion.locomotor.braking_factor > 1.0,
         "treads must square braking_factor, got {}",
-        tank.locomotor.braking_factor
+        tank.motion.locomotor.braking_factor
     );
-    assert!(tank.locomotor.braking_factor <= 5.0);
+    assert!(tank.motion.locomotor.braking_factor <= 5.0);
 }
 
 #[test]
@@ -510,16 +510,16 @@ fn wheels_donut_forces_brake_and_wings_never_brake() {
         tmpl.add_kind_of(KindOf::Vehicle);
         Object::new(tmpl, ObjectId(9505), Team::USA)
     };
-    truck.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
-    truck.locomotor.braking = 10.0;
-    truck.locomotor.donut_timer = 0;
+    truck.motion.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+    truck.motion.locomotor.braking = 10.0;
+    truck.motion.locomotor.donut_timer = 0;
     let _ = truck.apply_cpp_approach_brake(5.0, 10.0, 20.0, 80);
     assert!(
-        truck.locomotor.is_braking,
+        truck.motion.locomotor.is_braking,
         "donut timer expired must force IS_BRAKING"
     );
     assert!(
-        (truck.locomotor.braking_factor - 1.0).abs() < 1e-5,
+        (truck.motion.locomotor.braking_factor - 1.0).abs() < 1e-5,
         "wheels overwrite braking_factor to 1.0"
     );
 
@@ -528,13 +528,13 @@ fn wheels_donut_forces_brake_and_wings_never_brake() {
         tmpl.add_kind_of(KindOf::Aircraft);
         Object::new(tmpl, ObjectId(9506), Team::USA)
     };
-    jet.locomotor.loco_appearance = LocomotorAppearance::Wings;
-    jet.locomotor.is_braking = true;
-    jet.locomotor.min_speed = 10.0;
-    jet.locomotor.braking = 10.0;
+    jet.motion.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    jet.motion.locomotor.is_braking = true;
+    jet.motion.locomotor.min_speed = 10.0;
+    jet.motion.locomotor.braking = 10.0;
     jet.movement.max_speed = 40.0;
     let goal = jet.apply_cpp_approach_brake(1.0, 40.0, 40.0, 0);
-    assert!(!jet.locomotor.is_braking, "wings never latch IS_BRAKING");
+    assert!(!jet.motion.locomotor.is_braking, "wings never latch IS_BRAKING");
     assert!(
         (goal - 10.0).abs() < 1e-5,
         "wings must floor to minSpeed on approach, got {goal}"
@@ -553,10 +553,10 @@ fn path_raise_latches_is_braking_at_2x_before_raise() {
         tmpl.add_kind_of(KindOf::Vehicle);
         Object::new(tmpl, ObjectId(9507), Team::USA)
     };
-    tank.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    tank.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
     let raised = tank.raise_on_path_dist_to_goal(80.0, 10.0);
     assert!(
-        tank.locomotor.is_braking,
+        tank.motion.locomotor.is_braking,
         "dist 80 > 2*on_path 10 must latch IS_BRAKING (Locomotor.cpp:980-992)"
     );
     assert!((raised - 80.0).abs() < 1e-5);
@@ -566,9 +566,9 @@ fn path_raise_latches_is_braking_at_2x_before_raise() {
         tmpl.add_kind_of(KindOf::Projectile);
         Object::new(tmpl, ObjectId(9508), Team::USA)
     };
-    proj.object_type = crate::game_logic::ObjectType::Projectile;
+    proj.identity.object_type = crate::game_logic::ObjectType::Projectile;
     let proj_raised = proj.raise_on_path_dist_to_goal(80.0, 10.0);
-    assert!(!proj.locomotor.is_braking, "projectiles must not 2x-latch IS_BRAKING");
+    assert!(!proj.motion.locomotor.is_braking, "projectiles must not 2x-latch IS_BRAKING");
     assert!((proj_raised - 80.0).abs() < 1e-5);
 }
 
@@ -579,8 +579,8 @@ fn wheeled_min_turn_speed_floor_uses_max_speed() {
         tmpl.add_kind_of(KindOf::Vehicle);
         Object::new(tmpl, ObjectId(9509), Team::USA)
     };
-    truck.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
-    truck.locomotor.min_turn_speed = 0.0;
+    truck.motion.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+    truck.motion.locomotor.min_turn_speed = 0.0;
     truck.movement.max_speed = 40.0;
     let floor = truck.wheeled_turn_speed_floor();
     assert!(
@@ -599,12 +599,12 @@ fn treads_angle_coeff_slows_hard_turns() {
     hand_locomotor(&mut tank, LocomotorAppearance::Treads);
     tank.set_position(Vec3::ZERO);
     tank.set_orientation(0.0);
-    tank.locomotor.loco_appearance = LocomotorAppearance::Treads;
+    tank.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
     tank.movement.turn_rate = std::f32::consts::PI;
     tank.movement.max_speed = 40.0;
     tank.movement.acceleration = 10_000.0;
     tank.movement.velocity = Vec3::ZERO;
-    tank.locomotor.no_slow_down_as_approaching_dest = true;
+    tank.motion.locomotor.no_slow_down_as_approaching_dest = true;
     tank.movement.target_position = Some(Vec3::new(0.0, 0.0, 80.0));
     logic.objects.insert(id, tank);
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
@@ -625,7 +625,7 @@ fn tracks_back_into_a_nearby_post_without_spinning_the_hull() {
     for (shell, distance, reverse) in [(true, 12.0, true), (false, 12.0, true), (true, 60.0, false)] {
         let mut logic = GameLogic::new();
         if shell {
-            logic.match_rules.game_mode = crate::game_logic::GameMode::Shell;
+            logic.rules.match_rules.game_mode = crate::game_logic::GameMode::Shell;
         }
         let id = ObjectId(9602);
         let mut tmpl = ThingTemplate::new("TrackedVehicle");
@@ -634,12 +634,12 @@ fn tracks_back_into_a_nearby_post_without_spinning_the_hull() {
         hand_locomotor_with(&mut unit, LocomotorAppearance::Treads, &[]);
         unit.set_position(Vec3::ZERO);
         unit.set_orientation(0.0);
-        unit.locomotor.loco_appearance = LocomotorAppearance::Treads;
+        unit.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
         unit.movement.max_speed = 30.0;
         unit.movement.turn_rate = std::f32::consts::PI;
         unit.movement.acceleration = 30.0;
-        unit.locomotor.braking = 1.0;
-        unit.locomotor.no_slow_down_as_approaching_dest = true;
+        unit.motion.locomotor.braking = 1.0;
+        unit.motion.locomotor.no_slow_down_as_approaching_dest = true;
         let mut geometry = *unit.geometry_info();
         geometry.authored = true;
         geometry.major_radius = 8.0;
@@ -671,14 +671,14 @@ fn wheeled_can_move_backwards_reverses_nearby_rear_goal() {
     );
     truck.set_position(Vec3::ZERO);
     truck.set_orientation(0.0);
-    truck.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
-    truck.locomotor.min_turn_speed = 15.0;
+    truck.motion.locomotor.loco_appearance = LocomotorAppearance::WheelsFour;
+    truck.motion.locomotor.min_turn_speed = 15.0;
     truck.movement.max_speed = 40.0;
     truck.movement.turn_rate = std::f32::consts::PI;
     truck.movement.acceleration = 30.0;
-    truck.locomotor.braking = 1.0;
+    truck.motion.locomotor.braking = 1.0;
     truck.movement.velocity = Vec3::ZERO;
-    truck.locomotor.no_slow_down_as_approaching_dest = true;
+    truck.motion.locomotor.no_slow_down_as_approaching_dest = true;
     // Live geometry belongs to the Thing; the template only seeds it.
     let mut geometry = *truck.geometry_info();
     geometry.authored = true;
@@ -689,11 +689,11 @@ fn wheeled_can_move_backwards_reverses_nearby_rear_goal() {
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let obj = logic.objects.get(&id).expect("truck");
     assert!(
-        obj.locomotor.moving_backwards,
+        obj.motion.locomotor.moving_backwards,
         "CanMoveBackwards + rear goal at rest must set MOVING_BACKWARDS"
     );
     assert!(
-        !obj.locomotor.doing_three_point_turn,
+        !obj.motion.locomotor.doing_three_point_turn,
         "goal inside 5*majorRadius must not set DOING_THREE_POINT_TURN"
     );
     assert!(
@@ -719,15 +719,15 @@ fn march_yaws_around_turn_pivot_offset() {
         hand_locomotor(&mut bike, LocomotorAppearance::Motorcycle);
         bike.set_position(Vec3::ZERO);
         bike.set_orientation(0.0);
-        bike.locomotor.loco_appearance = LocomotorAppearance::Motorcycle;
-        bike.locomotor.turn_pivot_offset = offset;
-        bike.selection_radius = 10.0;
-        bike.locomotor.min_turn_speed = 5.0;
+        bike.motion.locomotor.loco_appearance = LocomotorAppearance::Motorcycle;
+        bike.motion.locomotor.turn_pivot_offset = offset;
+        bike.display.selection_radius = 10.0;
+        bike.motion.locomotor.min_turn_speed = 5.0;
         bike.movement.turn_rate = std::f32::consts::PI;
         bike.movement.max_speed = 40.0;
         bike.movement.acceleration = 10_000.0;
         bike.movement.velocity = Vec3::new(20.0, 0.0, 0.0);
-        bike.locomotor.no_slow_down_as_approaching_dest = true;
+        bike.motion.locomotor.no_slow_down_as_approaching_dest = true;
         bike.movement.target_position = Some(Vec3::new(0.0, 0.0, 80.0));
         bike
     };

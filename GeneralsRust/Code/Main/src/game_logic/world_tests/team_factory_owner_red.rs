@@ -84,7 +84,7 @@ fn host_team_activation_uses_the_driving_world_factory() {
                     .expect("ambient prototype");
             }
 
-            world_a.templates.insert(
+            world_a.definitions.templates.insert(
                 "FactoryOwnerTestUnit".into(),
                 ThingTemplate::new("FactoryOwnerTestUnit"),
             );
@@ -94,7 +94,7 @@ fn host_team_activation_uses_the_driving_world_factory() {
             world_a
                 .host_object_mut(object_id)
                 .expect("host object lookup")
-                .team_instance_name = "SharedTeam".into();
+                .identity.team_instance_name = "SharedTeam".into();
 
             world_a.activate_team_for_host_object(object_id);
 

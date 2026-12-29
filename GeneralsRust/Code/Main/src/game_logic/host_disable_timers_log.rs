@@ -47,7 +47,7 @@ mod owned_audio_tests {
         if drone {
             template.add_kind_of(KindOf::Drone);
         }
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let id = world
             .create_object_for_player("BodyAudioVehicle", 0, Vec3::new(2.0, 3.0, 4.0))
             .unwrap();
@@ -92,11 +92,11 @@ mod owned_audio_tests {
         // A health boundary must not consume audio produced by those bodies.
         owner.feedback.health_events.drain_for_host_boundary();
         let peer_frame = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
-        assert!(peer_frame.disable_audio_receipts.is_empty());
+        assert!(peer_frame.audio.disable_audio_receipts.is_empty());
         peer.reset();
         let frame = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
         assert_eq!(
-            frame.disable_audio_receipts,
+            frame.audio.disable_audio_receipts,
             vec![
                 HostDisableAudioEvent {
                     object: id,
@@ -143,7 +143,7 @@ mod owned_audio_tests {
         );
         assert!(
             PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap()
-                .disable_audio_receipts
+                .audio.disable_audio_receipts
                 .is_empty()
         );
     }
@@ -153,9 +153,9 @@ mod owned_audio_tests {
         let (mut owner, id) = world(false);
         {
             let (object, outputs) = owner.host_object_and_health_events_mut(id).unwrap();
-            object.subdual_damage_cap = 200.0;
-            object.subdual_heal_rate_frames = 1;
-            object.subdual_heal_amount = 200.0;
+            object.active_body_ledger.subdual_damage_cap = 200.0;
+            object.active_body_ledger.subdual_heal_rate_frames = 1;
+            object.active_body_ledger.subdual_heal_amount = 200.0;
             object.apply_subdual_damage(
                 200.0,
                 outputs,
@@ -182,7 +182,7 @@ mod owned_audio_tests {
         let frame = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
         assert_eq!(
             frame
-                .disable_audio_receipts
+                .audio.disable_audio_receipts
                 .iter()
                 .map(|e| e.event_name.clone())
                 .collect::<Vec<_>>(),
@@ -201,7 +201,7 @@ mod owned_audio_tests {
         assert!(object.is_unmanned());
         assert!(
             PresentationFrame::try_build_from_logic(&mut drone, 0).unwrap()
-                .disable_audio_receipts
+                .audio.disable_audio_receipts
                 .is_empty()
         );
     }
@@ -227,7 +227,7 @@ mod owned_audio_tests {
         builder.restore_from_snapshot(&snapshot, &mut peer).unwrap();
         assert!(
             PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap()
-                .disable_audio_receipts
+                .audio.disable_audio_receipts
                 .is_empty()
         );
         assert_eq!(
@@ -240,15 +240,15 @@ mod owned_audio_tests {
         let (object, outputs) = peer.host_object_and_health_events_mut(id).unwrap();
         object.tick_disabled_emp(30, outputs);
         let restored_frame = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
-        assert_eq!(restored_frame.disable_audio_receipts.len(), 1);
+        assert_eq!(restored_frame.audio.disable_audio_receipts.len(), 1);
         assert_eq!(
-            restored_frame.disable_audio_receipts[0].event_name,
+            restored_frame.audio.disable_audio_receipts[0].event_name,
             cue(&peer, "VehicleReenabled")
         );
         assert!(owner.host_object(id).unwrap().status.disabled_emp);
         assert_eq!(
             PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap()
-                .disable_audio_receipts
+                .audio.disable_audio_receipts
                 .len(),
             1
         );

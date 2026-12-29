@@ -124,9 +124,9 @@ impl GameLogic {
                 AIState::Entering,
                 Some(target_id),
             )? {
-                let frame = self.frame;
+                let frame = self.timing.frame;
                 if let Some((obj, audio_events)) = self.host_object_and_audio_events_mut(id) {
-                    obj.blocking.ignored_obstacle_id = Some(target_id);
+                    obj.motion.blocking.ignored_obstacle_id = Some(target_id);
                     obj.set_ai_state(
                         AIState::Entering,
                         frame,
@@ -170,10 +170,10 @@ impl GameLogic {
             };
             births.insert(
                 id,
-                std::sync::Arc::downgrade(&obj.visual_draw_identity_token),
+                std::sync::Arc::downgrade(&obj.display.visual_draw_identity_token),
             );
             if obj.is_kind_of(KindOf::Transport) {
-                transports.push((id, obj.passengers.max_transport as u32));
+                transports.push((id, obj.transit.passengers.max_transport as u32));
             } else {
                 let Some(slots) = self.effective_transport_slot_count(ObjectId(id)) else {
                     continue;
@@ -226,9 +226,9 @@ impl GameLogic {
                 && self.object_birth_matches(unit, unit_birth)
                 && self.object_birth_matches(trans, transport_birth)
             {
-                let frame = self.frame;
+                let frame = self.timing.frame;
                 if let Some((obj, audio_events)) = self.host_object_and_audio_events_mut(unit) {
-                    obj.blocking.ignored_obstacle_id = Some(trans);
+                    obj.motion.blocking.ignored_obstacle_id = Some(trans);
                     obj.set_ai_state(
                         AIState::Entering,
                         frame,
@@ -315,9 +315,9 @@ impl GameLogic {
         obj: &crate::game_logic::object::Object,
     ) -> Option<String> {
         let definitions = self
-            .combat_rules.weapon_definitions
+            .rules.combat_rules.weapon_definitions
             .as_ref()
-            .or(self.combat_rules.weapon_definition_base.as_ref());
+            .or(self.rules.combat_rules.weapon_definition_base.as_ref());
 
         let (_, weapon, rule) = obj.waypoint_following_weapon(|name| {
             definitions?.get(&name.to_ascii_lowercase()).map(std::sync::Arc::as_ref)
@@ -363,10 +363,10 @@ impl GameLogic {
             }
             if is_off_map_residual(
                 obj.get_position(),
-                self.bounds.world_min.x,
-                self.bounds.world_min.z,
-                self.bounds.world_max.x,
-                self.bounds.world_max.z,
+                self.battle.bounds.world_min.x,
+                self.battle.bounds.world_min.z,
+                self.battle.bounds.world_max.x,
+                self.battle.bounds.world_max.z,
             ) {
                 continue;
             }
@@ -376,11 +376,11 @@ impl GameLogic {
             // affiliation; an allied player's evacuated unit remains allied.
             let rel = Self::object_relationship_from_owner_to_team_identity(
                 &self.team_factory,
-                &self.players,
+                &self.roster.players,
                 Some(source_owner),
                 obj.owner_player_id,
-                obj.team_instance_id,
-                &obj.team_instance_name,
+                obj.identity.team_instance_id,
+                &obj.identity.team_instance_name,
             );
             let same_controller = obj.owner_player_id == Some(source_owner);
             if !matches!(rel, Relationship::Enemies | Relationship::Neutral) && !same_controller {
@@ -435,10 +435,10 @@ impl GameLogic {
                     | AIState::AttackMoving
                     | AIState::GuardRetaliating
             );
-            if !parent_ok || u.target.is_some() {
+            if !parent_ok || u.targeting.target.is_some() {
                 return false;
             }
-            if u.get_template().receiving_client_template.is_some() {
+            if u.get_template().draw.receiving_client_template.is_some() {
                 // AIUpdate.cpp:876–897 clears the pending ID before its
                 // lookup. GameLogic::findObjectByID(INVALID_ID) returns null.
                 u.orders.crate_created = None;
@@ -462,7 +462,7 @@ impl GameLogic {
             }
             return false;
         }
-        let is_money = self.income.host_money_crates.get(crate_id).is_some();
+        let is_money = self.economy.income.host_money_crates.get(crate_id).is_some();
         if !is_money {
             return false;
         }
@@ -488,15 +488,15 @@ impl GameLogic {
             .get(&unit_id)
             .map(|u| {
                 (
-                    u.navigation.requested_destination,
-                    u.navigation.path_goal_position,
-                    u.navigation.is_final_goal,
+                    u.motion.navigation.requested_destination,
+                    u.motion.navigation.path_goal_position,
+                    u.motion.navigation.is_final_goal,
                     u.adjust_destinations(),
                     u.status.moving,
-                    u.navigation.requested_victim_id,
-                    u.navigation.is_attack_path,
-                    u.navigation.is_approach_path,
-                    u.navigation.is_safe_path,
+                    u.motion.navigation.requested_victim_id,
+                    u.motion.navigation.is_attack_path,
+                    u.motion.navigation.is_approach_path,
+                    u.motion.navigation.is_safe_path,
                 )
             })
             .unwrap_or((None, None, false, true, false, None, false, false, false));
@@ -512,9 +512,9 @@ impl GameLogic {
         let installed = self.assign_unit_path(unit_id, pos, &[]);
         if let Some(u) = self.objects.get_mut(&unit_id) {
             if keep_parent_state {
-                u.navigation.requested_destination = saved_dest;
-                u.navigation.path_goal_position = saved_goal;
-                u.navigation.is_final_goal = saved_final;
+                u.motion.navigation.requested_destination = saved_dest;
+                u.motion.navigation.path_goal_position = saved_goal;
+                u.motion.navigation.is_final_goal = saved_final;
                 u.set_adjust_destinations(saved_adjust);
             }
         }
@@ -522,25 +522,25 @@ impl GameLogic {
             if let Some(u) = self.objects.get_mut(&unit_id) {
                 u.orders.crate_created = None;
                 u.movement.target_position = Some(pos);
-                u.navigation.requested_victim_id = Some(crate_id);
+                u.motion.navigation.requested_victim_id = Some(crate_id);
                 u.set_status_moving(true);
                 if keep_parent_state && u.ai_state() != parent_state {
                     u.set_ai_state(
                         parent_state,
-                        self.frame,
+                        self.timing.frame,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
                 }
             }
         } else if let Some(u) = self.objects.get_mut(&unit_id) {
-            u.navigation.requested_destination = saved_dest;
-            u.navigation.path_goal_position = saved_goal;
-            u.navigation.is_final_goal = saved_final;
+            u.motion.navigation.requested_destination = saved_dest;
+            u.motion.navigation.path_goal_position = saved_goal;
+            u.motion.navigation.is_final_goal = saved_final;
             u.set_adjust_destinations(saved_adjust);
-            u.navigation.requested_victim_id = saved_victim;
-            u.navigation.is_attack_path = saved_attack_path;
-            u.navigation.is_approach_path = saved_approach_path;
-            u.navigation.is_safe_path = saved_safe_path;
+            u.motion.navigation.requested_victim_id = saved_victim;
+            u.motion.navigation.is_attack_path = saved_attack_path;
+            u.motion.navigation.is_approach_path = saved_approach_path;
+            u.motion.navigation.is_safe_path = saved_safe_path;
             u.set_status_moving(saved_moving);
         }
         installed

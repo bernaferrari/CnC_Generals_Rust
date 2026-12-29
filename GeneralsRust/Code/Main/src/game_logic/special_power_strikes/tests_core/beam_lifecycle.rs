@@ -338,19 +338,19 @@ fn particle_cannon_impact_spawns_beam_and_ticks_damage() {
         76,
     );
     assert!(reg.beam_damage_applications_total() > 0);
-    assert!(reg.beam_fields()[0].swath_applications >= 1);
-    assert!(reg.beam_fields()[0].max_swath_offset > 50.0);
+    assert!(reg.beam_fields()[0].pulse.swath_applications >= 1);
+    assert!(reg.beam_fields()[0].pulse.max_swath_offset > 50.0);
     // WidthGrow residual: first pulse at spawn records first grow step peak.
     let spawn_step = 1.0 / (PARTICLE_WIDTH_GROW_FRAMES as f32);
     assert!(
-        (reg.beam_fields()[0].peak_width_scalar - spawn_step).abs() < 0.01,
+        (reg.beam_fields()[0].width.peak_width_scalar - spawn_step).abs() < 0.01,
         "peak_width_scalar {}",
-        reg.beam_fields()[0].peak_width_scalar
+        reg.beam_fields()[0].width.peak_width_scalar
     );
     // C++ nextFactor uses orbital lifetime: floor(165 / 40) = 4.
     let expected_next = 80;
-    assert_eq!(reg.beam_fields()[0].next_tick_frame, expected_next);
-    assert_eq!(reg.beam_fields()[0].pulses_made, 1);
+    assert_eq!(reg.beam_fields()[0].pulse.next_tick_frame, expected_next);
+    assert_eq!(reg.beam_fields()[0].pulse.pulses_made, 1);
 
     // Not due again until scheduled frame.
     assert!(fixture_beam_ticks(&mut reg, expected_next.saturating_sub(1), &objects).is_empty());
@@ -416,8 +416,8 @@ fn particle_uplink_swath_of_death() {
     fixture_beam_complete(&mut reg, field_id, 0.0, 0, 0, spawn);
 
     // Advance pulses to mid (factor ≈ 0.5).
-    let mut frame = reg.beam_fields()[0].next_tick_frame;
-    while reg.beam_fields()[0].pulses_made < PARTICLE_BEAM_TOTAL_PULSES / 2 {
+    let mut frame = reg.beam_fields()[0].pulse.next_tick_frame;
+    while reg.beam_fields()[0].pulse.pulses_made < PARTICLE_BEAM_TOTAL_PULSES / 2 {
         let plans = fixture_beam_ticks(&mut reg, frame, &objects);
         if plans.is_empty() {
             frame = frame.saturating_add(1);
@@ -426,14 +426,14 @@ fn particle_uplink_swath_of_death() {
         let hits = plans[0].hits.len() as u32;
         let dmg = PARTICLE_BEAM_DAMAGE_PER_PULSE * hits as f32;
         fixture_beam_complete(&mut reg, field_id, dmg, hits, 0, frame);
-        frame = reg.beam_fields()[0].next_tick_frame;
+        frame = reg.beam_fields()[0].pulse.next_tick_frame;
     }
     // Mid swath should have hit click-epicenter unit at least once.
     assert!(
-        reg.beam_fields()[0].damage_applications > 0,
+        reg.beam_fields()[0].pulse.damage_applications > 0,
         "mid swath residual must damage unit at click epicenter"
     );
-    assert!(reg.beam_fields()[0].max_swath_offset > 50.0);
+    assert!(reg.beam_fields()[0].pulse.max_swath_offset > 50.0);
 }
 
 #[test]
@@ -478,15 +478,15 @@ fn particle_cannon_owner_disable_abort_keeps_pulses_through_shortened_tail() {
         let field = &reg.beam_fields()[0];
         // C++: orbitalDecayStart = now + beamTravelFrames;
         // orbitalDeathFrame = orbitalDecayStart + widthGrowFrames.
-        assert_eq!(field.start_decay_frame, abort_frame + PARTICLE_BEAM_TRAVEL_FRAMES);
+        assert_eq!(field.cycle.start_decay_frame, abort_frame + PARTICLE_BEAM_TRAVEL_FRAMES);
         assert_eq!(field.expires_frame, death);
     }
     // C++ gates pulses only on now <= orbitalDeathFrame: the abort never
     // suppresses the remaining pulses, it re-times them against the
     // shortened death frame.
-    let mut frame = reg.beam_fields()[0].next_tick_frame;
+    let mut frame = reg.beam_fields()[0].pulse.next_tick_frame;
     let mut pulses_after_abort = 0u32;
-    while frame < death && reg.beam_fields()[0].pulses_made < PARTICLE_BEAM_TOTAL_PULSES {
+    while frame < death && reg.beam_fields()[0].pulse.pulses_made < PARTICLE_BEAM_TOTAL_PULSES {
         let plans = fixture_beam_ticks(&mut reg, frame, &objects);
         if plans.is_empty() {
             frame = frame.saturating_add(1);
@@ -502,13 +502,13 @@ fn particle_cannon_owner_disable_abort_keeps_pulses_through_shortened_tail() {
             0,
             frame,
         );
-        frame = reg.beam_fields()[0].next_tick_frame;
+        frame = reg.beam_fields()[0].pulse.next_tick_frame;
     }
     assert!(
         pulses_after_abort > 0,
         "C++ keeps emitting damage pulses through the abort decay tail"
     );
-    assert!(reg.beam_fields()[0].pulses_made > 1);
+    assert!(reg.beam_fields()[0].pulse.pulses_made > 1);
     assert!(reg.beam_fields()[0].is_expired(death));
     assert!(fixture_beam_ticks(&mut reg, death, &objects).is_empty());
 }

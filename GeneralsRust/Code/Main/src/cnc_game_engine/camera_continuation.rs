@@ -137,7 +137,7 @@ struct CameraState {
 fn client_frame(engine: &CnCGameEngine) -> u32 {
     #[cfg(feature = "game_client")]
     {
-        engine.game_client.get_frame()
+        engine.control.game_client.get_frame()
     }
     #[cfg(not(feature = "game_client"))]
     {
@@ -276,157 +276,157 @@ impl CnCGameEngine {
     fn capture_native_camera_fields(&self) -> Result<CameraState, String> {
         let now = Instant::now();
         let inverse_view = crate::presentation_frame::camera::pose::inverse_camera_transform(
-            self.game_logic.session_view.camera.view_matrix,
+            self.game_logic.view.session_view.camera.view_matrix,
         )?;
-        let view = self.game_logic.session_view.capture();
+        let view = self.game_logic.view.session_view.capture();
         let state = CameraState {
             completed_eye: inverse_view.transform_point3(Vec3::ZERO),
             completed_forward: inverse_view.transform_vector3(Vec3::NEG_Z),
             completed_up: inverse_view.transform_vector3(Vec3::Y),
             height: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .native_camera
                 .capture_continuation(),
-            look_at: self.look_at_modes.capture_continuation(),
+            look_at: self.camera.look_at_modes.capture_continuation(),
             display: self
-                .native_display
+                .application.native_display
                 .capture_continuation(client_frame(self))?,
             slave: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_slave_mode
                 .as_ref()
                 .map(|mode| (mode.thing_template_name.clone(), mode.bone_name.clone())),
-            cursor: self.last_context_cursor.map(str::to_owned),
+            cursor: self.pointer.last_context_cursor.map(str::to_owned),
             // C++ `m_lastGroupSelTime` is a logic frame; unlike wall-clock
             // input ages it serializes exactly, with no clock-epoch skew.
             control_group_click: self
-                .last_control_group_select
+                .selection.last_control_group_select
                 .map(|(group, frame)| (group, u64::from(frame))),
-            camera_position: self.game_logic.session_view.camera.camera_position.clone(),
+            camera_position: self.game_logic.view.session_view.camera.camera_position.clone(),
             camera_target: view.target,
             scripted_camera_constraint_widen: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .scripted_camera_constraint_widen
                 .clone(),
-            camera_zoom: self.game_logic.session_view.camera.camera_zoom.clone(),
+            camera_zoom: self.game_logic.view.session_view.camera.camera_zoom.clone(),
             camera_zoom_target: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_zoom_target
                 .clone(),
             camera_zoom_start: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_zoom_start
                 .clone(),
             camera_zoom_duration: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_zoom_duration
                 .clone(),
             camera_zoom_frame: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_zoom_frame
                 .clone(),
             camera_zoom_ease_in: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_zoom_ease_in
                 .clone(),
             camera_zoom_ease_out: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_zoom_ease_out
                 .clone(),
             camera_pitch_radians: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_pitch_radians
                 .clone(),
             camera_pitch_target: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_pitch_target
                 .clone(),
             camera_pitch_start: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_pitch_start
                 .clone(),
             camera_pitch_duration: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_pitch_duration
                 .clone(),
             camera_pitch_frame: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_pitch_frame
                 .clone(),
             camera_pitch_ease_in: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_pitch_ease_in
                 .clone(),
             camera_pitch_ease_out: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_pitch_ease_out
                 .clone(),
-            camera_fx_pitch: self.game_logic.session_view.camera.camera_fx_pitch.clone(),
+            camera_fx_pitch: self.game_logic.view.session_view.camera.camera_fx_pitch.clone(),
             camera_yaw_radians: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_yaw_radians
                 .clone(),
             camera_yaw_target: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .rotation_registers
-                .legacy_scalar(self.game_logic.session_view.camera.camera_yaw_radians)
+                .legacy_scalar(self.game_logic.view.session_view.camera.camera_yaw_radians)
                 .1,
             camera_yaw_start: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .rotation_registers
-                .legacy_scalar(self.game_logic.session_view.camera.camera_yaw_radians)
+                .legacy_scalar(self.game_logic.view.session_view.camera.camera_yaw_radians)
                 .0,
             camera_yaw_duration: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .rotation
                 .duration_seconds(),
-            camera_yaw_frame: self.game_logic.session_view.camera.camera_yaw_frame.clone(),
-            camera_yaw_ease_in: self.game_logic.session_view.camera.rotation.ease_in(),
-            camera_yaw_ease_out: self.game_logic.session_view.camera.rotation.ease_out(),
+            camera_yaw_frame: self.game_logic.view.session_view.camera.camera_yaw_frame.clone(),
+            camera_yaw_ease_in: self.game_logic.view.session_view.camera.rotation.ease_in(),
+            camera_yaw_ease_out: self.game_logic.view.session_view.camera.rotation.ease_out(),
             camera_shake_offset: view.offset,
             camera_shake_rotation: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_shake_rotation
                 .clone(),
@@ -435,55 +435,55 @@ impl CnCGameEngine {
             screen_shake_angle_sin: view.sine,
             script_camera_shakers: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .script_camera_shakers
                 .clone(),
             camera_follow_factor: self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_follow_factor
                 .clone(),
-            keys_pressed: self.keys_pressed.iter().cloned().collect(),
-            mouse_position: self.mouse_position.clone(),
-            mouse_cursor_seen: self.mouse_cursor_seen.clone(),
-            mouse_world_position: self.mouse_world_position.clone(),
-            sticky_waypoint_mode: self.sticky_waypoint_mode.clone(),
-            sticky_auto_attack: self.sticky_auto_attack.clone(),
-            use_alternate_mouse: self.use_alternate_mouse.clone(),
-            is_dragging: self.is_dragging.clone(),
-            selection_start: self.selection_start.clone(),
-            selection_start_screen: self.selection_start_screen.clone(),
-            last_click_position: self.last_click_position.clone(),
-            last_right_click_screen: self.last_right_click_screen.clone(),
-            left_click_release_behavior: self.left_click_release_behavior.clone(),
-            displayed_max_selection_warning: self.displayed_max_selection_warning.clone(),
-            lmb_context_started_physically: self.lmb_context_started_physically.clone(),
-            rmb_scroll_anchor: self.rmb_scroll_anchor.clone(),
-            is_rmb_scrolling: self.is_rmb_scrolling.clone(),
-            move_rmb_scroll_anchor: self.move_rmb_scroll_anchor.clone(),
-            draw_rmb_scroll_anchor: self.draw_rmb_scroll_anchor.clone(),
-            rmb_scroll_started_physically: self.rmb_scroll_started_physically.clone(),
-            rmb_deselect_down_screen: self.rmb_deselect_down_screen.clone(),
-            rmb_deselect_down_camera: self.rmb_deselect_down_camera.clone(),
-            is_mmb_rotating: self.is_mmb_rotating.clone(),
-            mmb_anchor: self.mmb_anchor.clone(),
-            selected_objects: self.selected_objects.clone(),
-            camera_view_bookmarks: self.camera_view_bookmarks.clone(),
-            camera_rotate_left_held: self.camera_rotate_left_held.clone(),
-            camera_rotate_right_held: self.camera_rotate_right_held.clone(),
-            camera_zoom_in_held: self.camera_zoom_in_held.clone(),
-            camera_zoom_out_held: self.camera_zoom_out_held.clone(),
-            camera_tracking_selection: self.camera_tracking_selection.clone(),
-            replay_fast_forward: self.replay_fast_forward.clone(),
+            keys_pressed: self.keyboard.keys_pressed.iter().cloned().collect(),
+            mouse_position: self.pointer.mouse_position.clone(),
+            mouse_cursor_seen: self.pointer.mouse_cursor_seen.clone(),
+            mouse_world_position: self.pointer.mouse_world_position.clone(),
+            sticky_waypoint_mode: self.orders.sticky_waypoint_mode.clone(),
+            sticky_auto_attack: self.orders.sticky_auto_attack.clone(),
+            use_alternate_mouse: self.pointer.use_alternate_mouse.clone(),
+            is_dragging: self.selection.is_dragging.clone(),
+            selection_start: self.selection.selection_start.clone(),
+            selection_start_screen: self.selection.selection_start_screen.clone(),
+            last_click_position: self.pointer.last_click_position.clone(),
+            last_right_click_screen: self.pointer.last_right_click_screen.clone(),
+            left_click_release_behavior: self.pointer.left_click_release_behavior.clone(),
+            displayed_max_selection_warning: self.selection.displayed_max_selection_warning.clone(),
+            lmb_context_started_physically: self.pointer.lmb_context_started_physically.clone(),
+            rmb_scroll_anchor: self.pointer.rmb_scroll_anchor.clone(),
+            is_rmb_scrolling: self.pointer.is_rmb_scrolling.clone(),
+            move_rmb_scroll_anchor: self.pointer.move_rmb_scroll_anchor.clone(),
+            draw_rmb_scroll_anchor: self.pointer.draw_rmb_scroll_anchor.clone(),
+            rmb_scroll_started_physically: self.pointer.rmb_scroll_started_physically.clone(),
+            rmb_deselect_down_screen: self.pointer.rmb_deselect_down_screen.clone(),
+            rmb_deselect_down_camera: self.pointer.rmb_deselect_down_camera.clone(),
+            is_mmb_rotating: self.pointer.is_mmb_rotating.clone(),
+            mmb_anchor: self.pointer.mmb_anchor.clone(),
+            selected_objects: self.selection.selected_objects.clone(),
+            camera_view_bookmarks: self.camera.view_bookmarks.clone(),
+            camera_rotate_left_held: self.camera.rotate_left_held.clone(),
+            camera_rotate_right_held: self.camera.rotate_right_held.clone(),
+            camera_zoom_in_held: self.camera.zoom_in_held.clone(),
+            camera_zoom_out_held: self.camera.zoom_out_held.clone(),
+            camera_tracking_selection: self.camera.tracking_selection.clone(),
+            replay_fast_forward: self.replay.fast_forward.clone(),
             prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click: self
-                .prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click,
-            frame_counter: self.frame_counter.clone(),
-            script_fps_limit_last_tick_age: age(now, self.fps_limiter_last_tick)?,
-            last_click_time_age: age(now, self.last_click_time)?,
-            last_right_click_time_age: age(now, self.last_right_click_time)?,
-            rmb_deselect_down_at_age: age(now, self.rmb_deselect_down_at)?,
+                .pointer.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click,
+            frame_counter: self.clock.frame_counter.clone(),
+            script_fps_limit_last_tick_age: age(now, self.clock.fps_limiter_last_tick)?,
+            last_click_time_age: age(now, self.pointer.last_click_time)?,
+            last_right_click_time_age: age(now, self.pointer.last_right_click_time)?,
+            rmb_deselect_down_at_age: age(now, self.pointer.rmb_deselect_down_at)?,
         };
         Ok(state)
     }
@@ -491,11 +491,11 @@ impl CnCGameEngine {
     pub(crate) fn capture_native_camera_continuation(
         &self,
     ) -> Result<NativeCameraContinuation, String> {
-        let camera = &self.game_logic.session_view.camera;
+        let camera = &self.game_logic.view.session_view.camera;
         let continuation = NativeCameraContinuation(
             self.capture_native_camera_fields()?,
             NativeCameraExtras {
-                fps_limiter: (self.fps_limiter.enabled(), self.fps_limiter.rate()),
+                fps_limiter: (self.clock.fps_limiter.enabled(), self.clock.fps_limiter.rate()),
                 rotation_timing: camera.rotation,
                 rotation_registers: camera.rotation_registers.capture(),
                 #[cfg(feature = "game_client")]
@@ -511,11 +511,11 @@ impl CnCGameEngine {
                 shake_policy: camera.shake_policy,
                 follow_snap_immediate: camera.camera_follow_snap_immediate,
                 constraints: camera.constraints,
-                planned_orders: SavedPlans::capture(&self.planned_orders),
+                planned_orders: SavedPlans::capture(&self.orders.planned_orders),
                 #[cfg(feature = "game_client")]
-                production_loops: self.production_loops.capture(
+                production_loops: self.orders.production_loops.capture(
                     &self.game_logic,
-                    (self.host_direct_visual_world_epoch, self.current_player_id),
+                    (self.render.host_direct_visual_world_epoch, self.current_player_id),
                 ).map_or(ProductionContinuation::Empty, ProductionContinuation::Repeat),
                 #[cfg(not(feature = "game_client"))]
                 production_loops: ProductionContinuation::Empty,
@@ -536,23 +536,23 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         {
             let (scroll, previous_target) = continuation.1.filter.unwrap_or_default();
-            self.game_logic.session_view.camera.native_filter_scroll = scroll;
+            self.game_logic.view.session_view.camera.native_filter_scroll = scroll;
             self.game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .native_filter_previous_target = previous_target;
         }
         let completed_view = continuation.completed_view();
-        self.game_logic.session_view.camera.shake_policy = continuation.1.shake_policy;
-        self.game_logic.session_view.camera.clip_policy = continuation.1.clip_policy;
-        self.game_logic.session_view.camera.settings = continuation.1.camera_settings;
-        self.game_logic.session_view.camera.constraints = continuation.1.constraints;
-        self.planned_orders = continuation.1.planned_orders.restore(&self.game_logic);
+        self.game_logic.view.session_view.camera.shake_policy = continuation.1.shake_policy;
+        self.game_logic.view.session_view.camera.clip_policy = continuation.1.clip_policy;
+        self.game_logic.view.session_view.camera.settings = continuation.1.camera_settings;
+        self.game_logic.view.session_view.camera.constraints = continuation.1.constraints;
+        self.orders.planned_orders = continuation.1.planned_orders.restore(&self.game_logic);
         #[cfg(feature = "game_client")]
         if let ProductionContinuation::Repeat(loops) = continuation.1.production_loops {
-            self.production_loops = loops.restore(
+            self.orders.production_loops = loops.restore(
                 &self.game_logic,
-                (self.host_direct_visual_world_epoch, self.current_player_id),
+                (self.render.host_direct_visual_world_epoch, self.current_player_id),
             );
         }
         #[cfg(gpui_menu_native)]
@@ -560,29 +560,29 @@ impl CnCGameEngine {
             self.restore_pending_plans(plans);
         }
         self.game_logic
-            .session_view
+            .view.session_view
             .camera
             .camera_follow_snap_immediate = continuation.1.follow_snap_immediate;
         let state = continuation.0;
         let now = Instant::now();
-        state.admit_session_camera_fields(&mut self.game_logic.session_view.camera);
-        self.game_logic.session_view.camera.rotation_registers =
+        state.admit_session_camera_fields(&mut self.game_logic.view.session_view.camera);
+        self.game_logic.view.session_view.camera.rotation_registers =
             crate::presentation_frame::camera::registers::RotationRegisters::restore(
                 continuation.1.rotation_registers,
             );
-        self.game_logic.session_view.camera.rotation = continuation.1.rotation_timing;
+        self.game_logic.view.session_view.camera.rotation = continuation.1.rotation_timing;
 
-        self.look_at_modes.admit_continuation(state.look_at);
-        self.native_display
+        self.camera.look_at_modes.admit_continuation(state.look_at);
+        self.application.native_display
             .admit_continuation(state.display, client_frame(self));
 
-        self.last_context_cursor = state.cursor.as_deref().and_then(cursor_name);
-        self.last_control_group_select = state
+        self.pointer.last_context_cursor = state.cursor.as_deref().and_then(cursor_name);
+        self.selection.last_control_group_select = state
             .control_group_click
             .map(|(group, frame)| (group, frame.min(u64::from(u32::MAX)) as u32));
 
         self.game_logic
-            .session_view
+            .view.session_view
             .admit(crate::presentation_frame::SessionViewState {
                 target: state.camera_target,
                 intensity: state.screen_shake_intensity,
@@ -592,62 +592,62 @@ impl CnCGameEngine {
             })
             .expect("native CameraState was validated before commitment");
         let (enabled, rate) = continuation.1.fps_limiter;
-        self.fps_limiter.restore_continuation(enabled, rate);
+        self.clock.fps_limiter.restore_continuation(enabled, rate);
 
-        self.physical_keys.clear();
-        self.keys_pressed = state.keys_pressed.into_iter().collect();
-        self.mouse_position = state.mouse_position;
-        self.mouse_cursor_seen = state.mouse_cursor_seen;
-        self.mouse_world_position = state.mouse_world_position;
-        self.sticky_waypoint_mode = state.sticky_waypoint_mode;
-        self.sticky_auto_attack = state.sticky_auto_attack;
+        self.keyboard.physical_keys.clear();
+        self.keyboard.keys_pressed = state.keys_pressed.into_iter().collect();
+        self.pointer.mouse_position = state.mouse_position;
+        self.pointer.mouse_cursor_seen = state.mouse_cursor_seen;
+        self.pointer.mouse_world_position = state.mouse_world_position;
+        self.orders.sticky_waypoint_mode = state.sticky_waypoint_mode;
+        self.orders.sticky_auto_attack = state.sticky_auto_attack;
         // Save archives record the original mouse scheme. GPUI owns the
         // local player's order button across loads, including old WND saves.
         #[cfg(gpui_menu_native)]
-        let profile_controls = self.gpui_menu.as_ref().is_some_and(|host| host.in_process_mode);
+        let profile_controls = self.application.gpui_menu.as_ref().is_some_and(|host| host.in_process_mode);
         #[cfg(not(gpui_menu_native))]
         let profile_controls = false;
         if !profile_controls {
-            self.use_alternate_mouse = state.use_alternate_mouse;
+            self.pointer.use_alternate_mouse = state.use_alternate_mouse;
         }
-        self.is_dragging = state.is_dragging;
-        self.selection_start = state.selection_start;
-        self.selection_start_screen = state.selection_start_screen;
-        self.last_click_position = state.last_click_position;
-        self.last_right_click_screen = state.last_right_click_screen;
-        self.left_click_release_behavior = state.left_click_release_behavior;
-        self.displayed_max_selection_warning = state.displayed_max_selection_warning;
-        self.lmb_context_started_physically = state.lmb_context_started_physically;
-        self.rmb_scroll_anchor = state.rmb_scroll_anchor;
-        self.is_rmb_scrolling = state.is_rmb_scrolling;
-        self.move_rmb_scroll_anchor = state.move_rmb_scroll_anchor;
-        self.draw_rmb_scroll_anchor = state.draw_rmb_scroll_anchor;
-        self.rmb_scroll_started_physically = state.rmb_scroll_started_physically;
-        self.rmb_deselect_down_screen = state.rmb_deselect_down_screen;
-        self.rmb_deselect_down_camera = state.rmb_deselect_down_camera;
-        self.is_mmb_rotating = state.is_mmb_rotating;
-        self.mmb_anchor = state.mmb_anchor;
-        self.selected_objects = state.selected_objects;
-        self.camera_view_bookmarks = state.camera_view_bookmarks;
-        self.camera_rotate_left_held = state.camera_rotate_left_held;
-        self.camera_rotate_right_held = state.camera_rotate_right_held;
-        self.camera_zoom_in_held = state.camera_zoom_in_held;
-        self.camera_zoom_out_held = state.camera_zoom_out_held;
-        self.camera_tracking_selection = state.camera_tracking_selection;
-        self.replay_fast_forward = state.replay_fast_forward;
-        self.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click =
+        self.selection.is_dragging = state.is_dragging;
+        self.selection.selection_start = state.selection_start;
+        self.selection.selection_start_screen = state.selection_start_screen;
+        self.pointer.last_click_position = state.last_click_position;
+        self.pointer.last_right_click_screen = state.last_right_click_screen;
+        self.pointer.left_click_release_behavior = state.left_click_release_behavior;
+        self.selection.displayed_max_selection_warning = state.displayed_max_selection_warning;
+        self.pointer.lmb_context_started_physically = state.lmb_context_started_physically;
+        self.pointer.rmb_scroll_anchor = state.rmb_scroll_anchor;
+        self.pointer.is_rmb_scrolling = state.is_rmb_scrolling;
+        self.pointer.move_rmb_scroll_anchor = state.move_rmb_scroll_anchor;
+        self.pointer.draw_rmb_scroll_anchor = state.draw_rmb_scroll_anchor;
+        self.pointer.rmb_scroll_started_physically = state.rmb_scroll_started_physically;
+        self.pointer.rmb_deselect_down_screen = state.rmb_deselect_down_screen;
+        self.pointer.rmb_deselect_down_camera = state.rmb_deselect_down_camera;
+        self.pointer.is_mmb_rotating = state.is_mmb_rotating;
+        self.pointer.mmb_anchor = state.mmb_anchor;
+        self.selection.selected_objects = state.selected_objects;
+        self.camera.view_bookmarks = state.camera_view_bookmarks;
+        self.camera.rotate_left_held = state.camera_rotate_left_held;
+        self.camera.rotate_right_held = state.camera_rotate_right_held;
+        self.camera.zoom_in_held = state.camera_zoom_in_held;
+        self.camera.zoom_out_held = state.camera_zoom_out_held;
+        self.camera.tracking_selection = state.camera_tracking_selection;
+        self.replay.fast_forward = state.replay_fast_forward;
+        self.pointer.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click =
             state.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click;
-        self.frame_counter = state.frame_counter;
-        self.fps_limiter_last_tick = restore_age(now, state.script_fps_limit_last_tick_age);
-        self.last_click_time = restore_age(now, state.last_click_time_age);
-        self.last_right_click_time = restore_age(now, state.last_right_click_time_age);
-        self.rmb_deselect_down_at = restore_age(now, state.rmb_deselect_down_at_age);
+        self.clock.frame_counter = state.frame_counter;
+        self.clock.fps_limiter_last_tick = restore_age(now, state.script_fps_limit_last_tick_age);
+        self.pointer.last_click_time = restore_age(now, state.last_click_time_age);
+        self.pointer.last_right_click_time = restore_age(now, state.last_right_click_time_age);
+        self.pointer.rmb_deselect_down_at = restore_age(now, state.rmb_deselect_down_at_age);
         self.reconcile_camera_cursor_after_restore();
         self.rebuild_tactical_projection();
         // Fast camera steps can change axes without committing the visible view.
         // Restore the completed semantic pose independently; never infer timers
         // or the fixed map basis from the saved eye.
-        self.game_logic.session_view.camera.view_matrix = completed_view;
+        self.game_logic.view.session_view.camera.view_matrix = completed_view;
     }
 }
 pub(super) fn cursor_name(name: &str) -> Option<&'static str> {

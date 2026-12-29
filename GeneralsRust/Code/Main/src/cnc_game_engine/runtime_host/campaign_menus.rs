@@ -18,7 +18,7 @@ impl CnCGameEngine {
             })?;
         }
         self.enter_shell_menu_from_runtime_host(Some("SinglePlayer"))?;
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "open_single_player_menu_ok_wnd".into()
         } else {
             "open_single_player_menu_ok".into()
@@ -79,7 +79,7 @@ impl CnCGameEngine {
                 }
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_single_player_menu_ok_wnd_{action}")
         } else {
             "click_single_player_menu_miss".into()
@@ -100,7 +100,7 @@ impl CnCGameEngine {
             })?;
         }
         self.enter_shell_menu_from_runtime_host(Some("MapSelect"))?;
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "open_map_select_menu_ok_wnd".into()
         } else {
             "open_map_select_menu_ok".into()
@@ -189,7 +189,7 @@ impl CnCGameEngine {
                 }
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_map_select_menu_ok_wnd_{action}")
         } else {
             "click_map_select_menu_miss".into()
@@ -209,7 +209,7 @@ impl CnCGameEngine {
             })?;
         }
         self.enter_shell_menu_from_runtime_host(Some("SinglePlayer"))?;
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "open_single_player_menu_ok_wnd".into()
         } else {
             "open_single_player_menu_ok".into()
@@ -230,7 +230,7 @@ impl CnCGameEngine {
             })?;
         }
         self.enter_shell_menu_from_runtime_host(Some("Multiplayer"))?;
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "open_multiplayer_menu_ok_wnd".into()
         } else {
             "open_multiplayer_menu_ok".into()
@@ -249,13 +249,13 @@ impl CnCGameEngine {
             wnd_ok = self.with_receiving_menu_effects(|effects| {
                 game_client::gui::simulate_main_menu_replay_button_gadget_selected(effects)
             })?;
-            let owner = self.game_client.window_manager_owner();
+            let owner = self.control.game_client.window_manager_owner();
             let _ = owner.with_manager(|manager| {
                 game_client::gui::callbacks::simulate_replay_menu_bind_controls(&owner, manager)
             });
         }
         self.enter_shell_menu_from_runtime_host(Some("LoadReplay"))?;
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "open_load_replay_menu_ok_wnd".into()
         } else {
             "open_load_replay_menu_ok".into()
@@ -289,7 +289,7 @@ impl CnCGameEngine {
                 simulate_replay_menu_delete_button_gadget_selected,
                 simulate_replay_menu_prepare_load, simulate_replay_menu_select_slot,
             };
-            let owner = self.game_client.window_manager_owner();
+            let owner = self.control.game_client.window_manager_owner();
             wnd_ok = match action.as_str() {
                 "delete" => {
                     self.with_receiving_menu_effects(|effects| {
@@ -331,7 +331,7 @@ impl CnCGameEngine {
                 }
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_replay_menu_ok_wnd_{action}")
         } else {
             "click_replay_menu_miss".into()
@@ -360,7 +360,7 @@ impl CnCGameEngine {
                 })?;
             }
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "toggle_quit_menu_ok_wnd".into()
         } else {
             "toggle_quit_menu_miss".into()
@@ -455,7 +455,7 @@ impl CnCGameEngine {
                 }
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_quit_menu_ok_wnd_{action}")
         } else {
             "click_quit_menu_miss".into()
@@ -472,11 +472,11 @@ impl CnCGameEngine {
         let mut wnd_ok = false;
         #[cfg(feature = "game_client")]
         {
-            let owner = self.game_client.window_manager_owner();
+            let owner = self.control.game_client.window_manager_owner();
             wnd_ok = game_client::gui::callbacks::simulate_keyboard_options_bind_controls(&owner);
         }
         self.enter_shell_menu_from_runtime_host(Some("KeyboardOptions"))?;
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "open_keyboard_options_ok_wnd".into()
         } else {
             "open_keyboard_options_ok".into()
@@ -517,7 +517,7 @@ impl CnCGameEngine {
                 simulate_keyboard_options_select_category,
                 simulate_keyboard_options_select_command,
             };
-            let owner = self.game_client.window_manager_owner();
+            let owner = self.control.game_client.window_manager_owner();
             wnd_ok = match action.as_str() {
                 "category" => {
                     self.with_receiving_menu_effects(|effects| {
@@ -551,7 +551,7 @@ impl CnCGameEngine {
                 }
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_keyboard_options_ok_wnd_{action}")
         } else {
             "click_keyboard_options_miss".into()
@@ -572,7 +572,7 @@ impl CnCGameEngine {
                 game_client::gui::callbacks::simulate_score_screen_bind_controls(effects)
             })?;
         }
-        let end_frame = self.game_logic.frame;
+        let end_frame = self.game_logic.timing.frame;
         let show_advice = matches!(
             self.game_logic.game_mode(),
             crate::game_logic::GameMode::Skirmish | crate::game_logic::GameMode::Internet
@@ -583,7 +583,7 @@ impl CnCGameEngine {
             Default::default()
         };
         self.host_push_score_screen_like_cpp(end_frame, advice, show_advice)?;
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "open_score_screen_ok_wnd".into()
         } else {
             "open_score_screen_ok".into()
@@ -672,7 +672,7 @@ impl CnCGameEngine {
                 }
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_score_screen_ok_wnd_{action}")
         } else {
             "click_score_screen_miss".into()
@@ -694,7 +694,7 @@ impl CnCGameEngine {
             })?;
         }
         self.enter_shell_menu_from_runtime_host(Some("Options"))?;
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "open_options_menu_ok_wnd".into()
         } else {
             "open_options_menu_ok".into()
@@ -791,7 +791,7 @@ impl CnCGameEngine {
                 }
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_options_menu_ok_wnd_{action}")
         } else {
             "click_options_menu_miss".into()
@@ -838,7 +838,7 @@ impl CnCGameEngine {
                 game_client::gui::callbacks::simulate_difficulty_select_bind_controls(effects)
             })?;
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "open_difficulty_menu_ok_wnd".into()
         } else {
             "open_difficulty_menu_ok".into()
@@ -933,7 +933,7 @@ impl CnCGameEngine {
                 }
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_difficulty_select_ok_wnd_{action}")
         } else {
             "click_difficulty_select_miss".into()
@@ -959,7 +959,7 @@ impl CnCGameEngine {
             })?;
             {
                 let residual =
-                    &mut self.game_client.load_screen_runtime_state_mut().residual_loading;
+                    &mut self.control.game_client.load_screen_runtime_state_mut().residual_loading;
                 wnd_ok = if clicked {
                     game_client::gui::loading_screen::simulate_loading_screen_prepare_map_load(
                         residual, &map, 0,
@@ -971,7 +971,7 @@ impl CnCGameEngine {
                 };
             }
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "show_loading_screen_ok_wnd".into()
         } else {
             "show_loading_screen_miss".into()
@@ -1009,7 +1009,7 @@ impl CnCGameEngine {
             let clicked = self.with_receiving_menu_effects(|effects| {
                 click_any_loading_progress_gadget(effects)
             })?;
-            let residual = &mut self.game_client.load_screen_runtime_state_mut().residual_loading;
+            let residual = &mut self.control.game_client.load_screen_runtime_state_mut().residual_loading;
             wnd_ok = match action.as_str() {
                 "show" => simulate_loading_screen_show(residual),
                 "hide" => simulate_loading_screen_hide(residual),
@@ -1023,7 +1023,7 @@ impl CnCGameEngine {
             };
             let _ = clicked;
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_loading_screen_ok_wnd_{action}")
         } else {
             "click_loading_screen_miss".into()
@@ -1050,7 +1050,7 @@ impl CnCGameEngine {
                 Some("hard") => GameDifficulty::Hard,
                 _ => GameDifficulty::Normal,
             };
-            self.runtime_host_campaign_map_override = args
+            self.host.campaign_map_override = args
                 .get("map")
                 .map(|value| value.trim())
                 .filter(|map| !map.is_empty())
@@ -1062,14 +1062,14 @@ impl CnCGameEngine {
                     || game_client::gui::simulate_main_menu_campaign_start_residual(side, diff, effects)
             });
             if !matches!(clicked, Ok(true)) {
-                self.runtime_host_campaign_map_override = None;
+                self.host.campaign_map_override = None;
             }
             clicked?
         };
         #[cfg(not(feature = "game_client"))]
         let wnd_ok = false;
 
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "click_campaign_start_ok_wnd".into()
         } else {
             "click_campaign_start_miss".into()

@@ -85,20 +85,20 @@ fn same_named_objects_keep_their_own_damage_transition_content() {
     let exercise = |world: &mut GameLogic, id, sound: &str, effect: &str| {
         let object = world.host_object_mut(id).unwrap();
         // Rebuild on demand to exercise the same lazy path used after restoration.
-        object.damage.transition_damage_fx = None;
+        object.condition.damage.transition_damage_fx = None;
         object.ensure_transition_damage_fx();
-        let data = object.damage.transition_damage_fx.as_ref().unwrap();
+        let data = object.condition.damage.transition_damage_fx.as_ref().unwrap();
         assert_eq!(data.audio_for_state[1].as_deref(), Some(sound));
         assert_eq!(data.fx_for_state[1].as_deref(), Some(effect));
         object.take_damage(60.0, 1, &mut HostHealthEvents::default());
-        assert!(object.health.current < object.health.maximum);
+        assert!(object.active_body_ledger.health.current < object.active_body_ledger.health.maximum);
         assert!(
-            object.death_effects.pending_transition_damage_fx.iter().any(|event| {
+            object.life.death_effects.pending_transition_damage_fx.iter().any(|event| {
                 event.audio_name.as_deref() == Some(sound) && event.new_state == 1
             }),
             "damage transition events: {:?}, health: {:?}",
-            object.death_effects.pending_transition_damage_fx,
-            object.health,
+            object.life.death_effects.pending_transition_damage_fx,
+            object.active_body_ledger.health,
         );
     };
     exercise(&mut peer, peer_id, "PeerDamage", "PeerMapFx");
@@ -118,11 +118,11 @@ fn same_named_objects_keep_their_own_damage_transition_content() {
     exercise(&mut first, first_id, "FirstDamage", "FirstMapFx");
     drop(peer);
     let object = first.host_object_mut(first_id).unwrap();
-    object.damage.transition_damage_fx = None;
+    object.condition.damage.transition_damage_fx = None;
     object.ensure_transition_damage_fx();
     assert_eq!(
         object
-            .damage.transition_damage_fx
+            .condition.damage.transition_damage_fx
             .as_ref()
             .unwrap()
             .audio_for_state[1]
@@ -146,14 +146,14 @@ fn same_named_objects_keep_their_own_damage_transition_content() {
         .expect("restore decoded snapshot into map-admitted owner");
     for owner in [&mut first, &mut restored] {
         let object = owner.host_object_mut(first_id).unwrap();
-        assert_eq!(object.health.current, 40.0);
-        object.damage.transition_damage_fx = None;
+        assert_eq!(object.active_body_ledger.health.current, 40.0);
+        object.condition.damage.transition_damage_fx = None;
         object.ensure_transition_damage_fx();
-        let data = object.damage.transition_damage_fx.as_ref().unwrap();
+        let data = object.condition.damage.transition_damage_fx.as_ref().unwrap();
         assert_eq!(data.fx_for_state[2].as_deref(), Some("FirstMapFxReally"));
         object.take_damage(30.0, 2, &mut HostHealthEvents::default());
-        assert_eq!(object.health.current, 10.0);
-        assert!(object.death_effects.pending_transition_damage_fx.iter().any(|event| {
+        assert_eq!(object.active_body_ledger.health.current, 10.0);
+        assert!(object.life.death_effects.pending_transition_damage_fx.iter().any(|event| {
             event.new_state == 2 && event.audio_name.as_deref() == Some("FirstDamageReally")
         }));
     }

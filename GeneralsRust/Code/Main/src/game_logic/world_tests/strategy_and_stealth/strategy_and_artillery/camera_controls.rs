@@ -3,9 +3,9 @@ use super::*;
 #[test]
 fn visual_speed_multiplier_scales_script_camera_update_rate() {
     let mut baseline = GameLogic::new();
-    baseline.scripts_loaded = true;
+    baseline.scenario.scripts_loaded = true;
     baseline
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_move_to(CameraMoveToRequest {
             position: Vec3::new(300.0, 0.0, 200.0),
             seconds: 6.0,
@@ -18,13 +18,13 @@ fn visual_speed_multiplier_scales_script_camera_update_rate() {
     let baseline_remaining = baseline.script_camera_remaining_seconds();
 
     let mut accelerated = GameLogic::new();
-    accelerated.scripts_loaded = true;
+    accelerated.scenario.scripts_loaded = true;
     accelerated
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_visual_speed_multiplier(VisualSpeedMultiplierRequest { multiplier: 3 });
     accelerated.evaluate_and_execute_scripts(0.0);
     accelerated
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_move_to(CameraMoveToRequest {
             position: Vec3::new(300.0, 0.0, 200.0),
             seconds: 6.0,
@@ -53,26 +53,26 @@ fn visual_speed_multiplier_scales_script_camera_update_rate() {
 #[test]
 fn freeze_and_unfreeze_time_toggle_script_freeze_state() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
-    game_logic.scripting.mission_scripts.push_script_freeze_time(true);
+    game_logic.scenario.scripting.mission_scripts.push_script_freeze_time(true);
     game_logic.evaluate_and_execute_scripts(0.0);
-    assert!(game_logic.script_view.script_time_frozen_by_script);
+    assert!(game_logic.mission.script_view.script_time_frozen_by_script);
     assert!(game_logic.is_script_time_frozen());
 
-    game_logic.scripting.mission_scripts.push_script_freeze_time(false);
+    game_logic.scenario.scripting.mission_scripts.push_script_freeze_time(false);
     game_logic.evaluate_and_execute_scripts(0.0);
-    assert!(!game_logic.script_view.script_time_frozen_by_script);
+    assert!(!game_logic.mission.script_view.script_time_frozen_by_script);
     assert!(!game_logic.is_script_time_frozen());
 }
 
 #[test]
 fn set_fps_limit_request_is_forwarded_to_engine() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_set_fps_limit(SetFpsLimitRequest { fps: 90 });
     game_logic.evaluate_and_execute_scripts(0.0);
 
@@ -83,7 +83,7 @@ fn set_fps_limit_request_is_forwarded_to_engine() {
 #[test]
 fn move_camera_to_selection_without_path_is_not_lookat() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
     ensure_test_player_for_team(&mut game_logic, Team::USA);
     ensure_test_tank_template(&mut game_logic);
 
@@ -95,7 +95,7 @@ fn move_camera_to_selection_without_path_is_not_lookat() {
         .expect("second selected object should exist");
     game_logic.select_objects(0, vec![first, second]);
 
-    game_logic.scripting.mission_scripts.push_camera_move_to_selection();
+    game_logic.scenario.scripting.mission_scripts.push_camera_move_to_selection();
     game_logic.evaluate_and_execute_scripts(0.0);
 
     assert!(
@@ -107,7 +107,7 @@ fn move_camera_to_selection_without_path_is_not_lookat() {
 #[test]
 fn move_camera_to_selection_retargets_in_flight_move() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
     ensure_test_player_for_team(&mut game_logic, Team::USA);
     ensure_test_tank_template(&mut game_logic);
 
@@ -129,7 +129,7 @@ fn move_camera_to_selection_retargets_in_flight_move() {
         ease_out_seconds: 0.0,
     });
 
-    game_logic.scripting.mission_scripts.push_camera_move_to_selection();
+    game_logic.scenario.scripting.mission_scripts.push_camera_move_to_selection();
     game_logic.evaluate_and_execute_scripts(0.0);
 
     // The retarget itself never queues a lookAt (W3DView.cpp:2637-2655).
@@ -152,11 +152,11 @@ fn move_camera_to_selection_retargets_in_flight_move() {
 #[test]
 fn move_camera_to_selection_with_empty_selection_is_noop() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
     ensure_test_player_for_team(&mut game_logic, Team::USA);
 
     game_logic.select_objects(0, Vec::new());
-    game_logic.scripting.mission_scripts.push_camera_move_to_selection();
+    game_logic.scenario.scripting.mission_scripts.push_camera_move_to_selection();
     game_logic.evaluate_and_execute_scripts(0.0);
 
     assert!(
@@ -168,10 +168,10 @@ fn move_camera_to_selection_with_empty_selection_is_noop() {
 #[test]
 fn camera_set_default_updates_script_camera_defaults() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_set_default(CameraSetDefaultRequest {
             pitch: 0.8,
             angle: 35.0,
@@ -180,11 +180,11 @@ fn camera_set_default_updates_script_camera_defaults() {
     game_logic.evaluate_and_execute_scripts(0.0);
 
     assert!(
-        (game_logic.session_view.scripted.script_default_camera_pitch - 0.8).abs() < f32::EPSILON
+        (game_logic.view.session_view.scripted.script_default_camera_pitch - 0.8).abs() < f32::EPSILON
     );
     assert!(
         game_logic
-            .session_view
+            .view.session_view
             .scripted
             .script_default_camera_angle
             .abs()
@@ -193,7 +193,7 @@ fn camera_set_default_updates_script_camera_defaults() {
     );
     assert!(
         (game_logic
-            .session_view
+            .view.session_view
             .scripted
             .script_default_camera_max_height
             - 2.0)
@@ -205,10 +205,10 @@ fn camera_set_default_updates_script_camera_defaults() {
 #[test]
 fn camera_set_default_sanitizes_non_finite_max_height() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_set_default(CameraSetDefaultRequest {
             pitch: 0.9,
             angle: 0.0,
@@ -218,7 +218,7 @@ fn camera_set_default_sanitizes_non_finite_max_height() {
 
     assert!(
         (game_logic
-            .session_view
+            .view.session_view
             .scripted
             .script_default_camera_max_height
             - 1.0)
@@ -230,10 +230,10 @@ fn camera_set_default_sanitizes_non_finite_max_height() {
 #[test]
 fn camera_set_default_allows_zero_max_height_scale_like_cpp() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_set_default(CameraSetDefaultRequest {
             pitch: 1.0,
             angle: 15.0,
@@ -243,7 +243,7 @@ fn camera_set_default_allows_zero_max_height_scale_like_cpp() {
 
     assert!(
         game_logic
-            .session_view
+            .view.session_view
             .scripted
             .script_default_camera_angle
             .abs()
@@ -251,7 +251,7 @@ fn camera_set_default_allows_zero_max_height_scale_like_cpp() {
     );
     assert!(
         game_logic
-            .session_view
+            .view.session_view
             .scripted
             .script_default_camera_max_height
             .abs()
@@ -262,21 +262,21 @@ fn camera_set_default_allows_zero_max_height_scale_like_cpp() {
 #[test]
 fn script_screen_shake_hook_fallback_applies_once_before_engine_intake() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_screen_shake(ScreenShakeRequest { intensity: 2 });
     game_logic.evaluate_and_execute_scripts(0.0);
     assert_eq!(
-        game_logic.session_view.impulse.intensity, 2.5,
+        game_logic.view.session_view.impulse.intensity, 2.5,
         "source Strong category"
     );
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_screen_shake(ScreenShakeRequest { intensity: 5 });
     game_logic.evaluate_and_execute_scripts(0.0);
     assert_eq!(
-        game_logic.session_view.impulse.intensity, 3.,
+        game_logic.view.session_view.impulse.intensity, 3.,
         "2.5+12 exceeds10 and uses source fixed3"
     );
     assert!(
@@ -285,7 +285,7 @@ fn script_screen_shake_hook_fallback_applies_once_before_engine_intake() {
     );
     game_logic.evaluate_and_execute_scripts(0.0);
     assert_eq!(
-        game_logic.session_view.impulse.intensity, 3.,
+        game_logic.view.session_view.impulse.intensity, 3.,
         "drained fallback never reapplies"
     );
 }
@@ -293,10 +293,10 @@ fn script_screen_shake_hook_fallback_applies_once_before_engine_intake() {
 #[test]
 fn camera_add_shaker_requests_are_drained_for_engine() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_add_shaker(CameraAddShakerRequest {
             position: Vec3::new(10.0, 4.0, 20.0),
             amplitude: 3.5,
@@ -320,10 +320,10 @@ fn camera_add_shaker_requests_are_drained_for_engine() {
 #[test]
 fn camera_slave_mode_enable_and_disable_requests_are_drained_for_engine() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
 
     game_logic
-        .scripting.mission_scripts
+        .scenario.scripting.mission_scripts
         .push_camera_slave_mode_enable(CameraSlaveModeRequest {
             thing_template_name: "CineRig".to_string(),
             bone_name: "Bone01".to_string(),
@@ -340,7 +340,7 @@ fn camera_slave_mode_enable_and_disable_requests_are_drained_for_engine() {
         "enable should not set disable flag"
     );
 
-    game_logic.scripting.mission_scripts.push_camera_slave_mode_disable();
+    game_logic.scenario.scripting.mission_scripts.push_camera_slave_mode_disable();
     game_logic.evaluate_and_execute_scripts(0.0);
     assert!(
         game_logic.take_camera_slave_mode_disable_request(),
@@ -359,7 +359,7 @@ fn admit_camera_home_terrain(game_logic: &mut GameLogic) {
     map.boundaries = vec![glam::IVec2::new(64, 64)];
     map.heightmap = vec![0; 64 * 64];
     game_logic
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -369,7 +369,7 @@ fn admit_camera_home_terrain(game_logic: &mut GameLogic) {
 #[test]
 fn camera_move_home_prefers_local_command_center() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
     // LookAt uses actual receiving terrain. Cached host bounds deliberately
     // differ; target selection must not clip an interior Home against them.
     game_logic.override_world_size(1024., 1024.);
@@ -386,20 +386,20 @@ fn camera_move_home_prefers_local_command_center() {
         .create_object("TestCommandCenter", Team::USA, Vec3::new(320.0, 0.0, 410.0))
         .expect("command center should exist");
 
-    game_logic.scripting.mission_scripts.push_camera_move_home();
+    game_logic.scenario.scripting.mission_scripts.push_camera_move_home();
     game_logic.evaluate_and_execute_scripts(0.0);
 
     let focus = game_logic
         .take_camera_focus_request()
         .expect("camera move home should produce focus request");
-    assert_eq!(game_logic.session_view.target, focus);
+    assert_eq!(game_logic.view.session_view.target, focus);
     assert_eq!(focus, Vec3::new(320.0, 0.0, 410.0));
 }
 
 #[test]
 fn camera_move_home_falls_back_to_local_team_base() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
+    game_logic.scenario.scripts_loaded = true;
     // LookAt uses actual receiving terrain. Cached host bounds deliberately
     // differ; target selection must not clip an interior Home against them.
     game_logic.override_world_size(1024., 1024.);
@@ -412,23 +412,23 @@ fn camera_move_home_falls_back_to_local_team_base() {
         .create_object("TestBuilding", Team::USA, Vec3::new(190.0, 0.0, 260.0))
         .expect("team base structure should exist");
 
-    game_logic.scripting.mission_scripts.push_camera_move_home();
+    game_logic.scenario.scripting.mission_scripts.push_camera_move_home();
     game_logic.evaluate_and_execute_scripts(0.0);
 
     let focus = game_logic
         .take_camera_focus_request()
         .expect("camera move home should focus local team base");
-    assert_eq!(game_logic.session_view.target, focus);
+    assert_eq!(game_logic.view.session_view.target, focus);
     assert_eq!(focus, Vec3::new(190.0, 0.0, 260.0));
 }
 
 #[test]
 fn camera_move_home_without_local_player_is_noop() {
     let mut game_logic = GameLogic::new();
-    game_logic.scripts_loaded = true;
-    game_logic.players.clear();
+    game_logic.scenario.scripts_loaded = true;
+    game_logic.roster.players.clear();
 
-    game_logic.scripting.mission_scripts.push_camera_move_home();
+    game_logic.scenario.scripting.mission_scripts.push_camera_move_home();
     game_logic.evaluate_and_execute_scripts(0.0);
 
     assert!(

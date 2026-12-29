@@ -102,9 +102,9 @@ fn row_geometry(
 impl CnCGameEngine {
     pub(super) fn row_gesture_available(&self) -> bool {
         #[cfg(gpui_menu_native)]
-        if self.control_bar.native_hud()
+        if self.control.control_bar.native_hud()
             && self.modern_production_enabled()
-            && let Some(p) = &self.pending_structure_placement
+            && let Some(p) = &self.orders.pending_structure_placement
             && let Some(builder) = p.source
         {
             return self.ui_object_is_dozer(builder)
@@ -119,7 +119,7 @@ impl CnCGameEngine {
 
     pub(super) fn preview_build_row(&mut self, origin: Vec3, first_legal: bool) -> BuildRow {
         let Some(p) = self
-            .pending_structure_placement
+            .orders.pending_structure_placement
             .as_ref()
             .filter(|p| p.row_drag && p.anchor.is_some())
         else {
@@ -128,7 +128,7 @@ impl CnCGameEngine {
         let (name, source, facing) = (p.template.clone(), p.source, p.facing);
         let (major, minor, _) = self.game_logic.structure_place_footprint(&name);
         let mut row = row_geometry(
-            self.mouse_world_position - origin,
+            self.pointer.mouse_world_position - origin,
             (major, minor),
             facing,
             self.game_logic.factory_exit_widths(&name),
@@ -151,7 +151,7 @@ impl CnCGameEngine {
     pub(super) fn release_build_row(&mut self, template: &str, origin: Vec3) {
         // Check every center, including the press. Preserve the original
         // indices so skipped sites leave holes instead of shifting the row.
-        let Some(p) = self.pending_structure_placement.as_ref() else {
+        let Some(p) = self.orders.pending_structure_placement.as_ref() else {
             return;
         };
         let (source, facing) = (p.source, p.facing);
@@ -186,20 +186,20 @@ impl CnCGameEngine {
     pub(super) fn queue_layout_sites(&mut self, sites: &[(String, f32, Vec3)]) -> Vec<bool> {
         let mut accepted = vec![false; sites.len()];
         if !self.modern_production_enabled()
-            || self.pending_structure_placement.is_some()
+            || self.orders.pending_structure_placement.is_some()
             || self.presentation_or_boot_in_replay_game()
             || !self.lookat_input_enabled()
         {
             return accepted;
         }
         for (i, (name, facing, point)) in sites.iter().enumerate() {
-            if self.planned_orders.site_waiting_at(*point)
+            if self.orders.planned_orders.site_waiting_at(*point)
                 || !self.arm_build_near(name.clone(), *facing, *point, true)
             {
                 continue;
             }
             accepted[i] = self.confirm_build_order(name, *point, None, true);
-            if self.pending_structure_placement.is_some() {
+            if self.orders.pending_structure_placement.is_some() {
                 self.cancel_structure_placement_from_ui();
             }
         }
@@ -216,7 +216,7 @@ impl CnCGameEngine {
 
     #[cfg(gpui_menu_native)]
     pub(super) fn survey_build_grid(&mut self, center: Vec3) -> [u32; 16] {
-        let Some(p) = self.pending_structure_placement.as_mut() else {
+        let Some(p) = self.orders.pending_structure_placement.as_mut() else {
             return [0; 16];
         };
         let (name, source, facing) = (p.template.clone(), p.source, p.facing);
@@ -260,7 +260,7 @@ impl CnCGameEngine {
             }
         }
         let tiles = survey.tiles;
-        if let Some(p) = &mut self.pending_structure_placement {
+        if let Some(p) = &mut self.orders.pending_structure_placement {
             p.neighborhood = survey;
         }
         tiles

@@ -64,15 +64,15 @@ fn helix_portable_world(position: Vec3) -> (GameLogic, ObjectId) {
     helix
         .add_kind_of(crate::game_logic::KindOf::Aircraft)
         .set_health(100.0);
-    helix.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
-    helix.contain_module.is_helix_contain = true;
+    helix.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
+    helix.transport.contain_module.is_helix_contain = true;
     let mut payload = ThingTemplate::new("ChinaTankOverlordGattlingCannon");
     payload
         .add_kind_of(crate::game_logic::KindOf::Vehicle)
         .add_kind_of(crate::game_logic::KindOf::PortableStructure)
         .set_health(100.0);
-    world.templates.insert(helix.name.clone(), helix);
-    world.templates.insert(payload.name.clone(), payload);
+    world.definitions.templates.insert(helix.name.clone(), helix);
+    world.definitions.templates.insert(payload.name.clone(), payload);
     let source = world
         .create_object("ChinaJetHelix", Team::China, position)
         .expect("Helix source");
@@ -106,19 +106,19 @@ End
         world.admit_object_ini_sources([("portable-energy.ini".into(), source)]).unwrap();
         world.add_player(Player::new(1, Team::China, "Portable owner", true));
         let hull = world.create_object_for_player("PortableEnergyHull", 1, Vec3::ZERO).unwrap();
-        let addon = world.host_object(hull).unwrap().passengers.overlord_portable_occupant.unwrap();
+        let addon = world.host_object(hull).unwrap().transit.passengers.overlord_portable_occupant.unwrap();
         (world, hull, addon)
     };
     let (overlord, hull, addon) = fixture("OverlordContain");
     let (helix, peer_hull, peer_addon) = fixture("HelixContain");
     assert_eq!((hull, addon), (peer_hull, peer_addon));
     for world in [&overlord, &helix] {
-        assert_eq!(world.objects[&addon].contained_by, Some(hull));
+        assert_eq!(world.objects[&addon].transit.contained_by, Some(hull));
     }
     assert!(overlord.objects[&addon].is_held_disabled());
-    assert_eq!(overlord.players[&1].power_produced, 0, "Overlord portable slot enters TransportContain");
+    assert_eq!(overlord.roster.players[&1].power_produced, 0, "Overlord portable slot enters TransportContain");
     assert!(!helix.objects[&addon].is_held_disabled());
-    assert_eq!(helix.players[&1].power_produced, 20, "Helix portable slot bypasses TransportContain");
+    assert_eq!(helix.roster.players[&1].power_produced, 20, "Helix portable slot bypasses TransportContain");
 }
 
 #[test]
@@ -155,11 +155,11 @@ End
 "#.into())]).unwrap();
         world.add_player(Player::new(1, Team::China, "Portable owner", true));
         let hull = world.create_object_for_player("PortableReleaseHull", 1, Vec3::ZERO).unwrap();
-        let addon = world.host_object(hull).unwrap().passengers.overlord_portable_occupant.unwrap();
+        let addon = world.host_object(hull).unwrap().transit.passengers.overlord_portable_occupant.unwrap();
         assert_eq!(world.redirected_containment_owner(hull), addon);
         assert!(world.objects[&addon].is_held_disabled());
-        assert_eq!(world.players[&1].power_produced, 0);
-        assert_eq!(world.players[&1].radar_count, 0);
+        assert_eq!(world.roster.players[&1].power_produced, 0);
+        assert_eq!(world.roster.players[&1].radar_count, 0);
         (world, hull, addon)
     };
     let (mut owner, hull, addon) = world();
@@ -170,14 +170,14 @@ End
 
     let survivor = owner.host_object(addon).unwrap();
     assert!(survivor.is_alive());
-    assert_eq!(survivor.contained_by, None);
+    assert_eq!(survivor.transit.contained_by, None);
     assert!(!survivor.is_held_disabled());
-    assert_eq!(owner.players[&1].power_produced, 20);
-    assert_eq!(owner.players[&1].radar_count, 1);
-    assert_eq!(peer.objects[&addon].contained_by, Some(hull));
+    assert_eq!(owner.roster.players[&1].power_produced, 20);
+    assert_eq!(owner.roster.players[&1].radar_count, 1);
+    assert_eq!(peer.objects[&addon].transit.contained_by, Some(hull));
     assert!(peer.objects[&addon].is_held_disabled());
-    assert_eq!(peer.players[&1].power_produced, 0);
-    assert_eq!(peer.players[&1].radar_count, 0);
+    assert_eq!(peer.roster.players[&1].power_produced, 0);
+    assert_eq!(peer.roster.players[&1].radar_count, 0);
 }
 
 #[test]
@@ -214,13 +214,13 @@ fn retail_helix_contain_inside_source_ocl_attaches_in_each_receiving_world() {
     ] {
         let host = world.host_object(source).unwrap();
         let payload = world.host_object(child).unwrap();
-        assert_eq!(host.passengers.overlord_portable_occupant, Some(child));
-        assert_eq!(payload.contained_by, Some(source));
+        assert_eq!(host.transit.passengers.overlord_portable_occupant, Some(child));
+        assert_eq!(payload.transit.contained_by, Some(source));
         assert!(!payload.status.disabled_held, "Helix portable slot bypasses onContaining");
-        assert!(!host.occupants.contains(&child));
+        assert!(!host.transit.occupants.contains(&child));
         assert!((world.receiving_weapon_bonus_fields_for_slot(payload, 0).1 - 1.0).abs() < 0.001);
         assert!(!host.is_enclosing_container_for(payload));
-        assert_eq!(payload.template_name, "ChinaTankOverlordGattlingCannon");
+        assert_eq!(payload.identity.template_name, "ChinaTankOverlordGattlingCannon");
     }
 }
 
@@ -242,11 +242,11 @@ fn timed_hull_disable_reaches_the_helix_addon_and_leaves_passengers_held() {
         };
         let mut template = ThingTemplate::new("HelixDisableWitnessPassenger");
         template.add_kind_of(KindOf::Infantry).set_health(100.0);
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let passenger = world.create_object("HelixDisableWitnessPassenger", Team::China, Vec3::ZERO).unwrap();
         assert!(world.host_object_mut(hull).unwrap().add_occupant(passenger));
         GameLogic::set_owned_containment_in_parts(
-            &mut world.objects, &mut world.partition_manager, &mut world.ai_groups,
+            &mut world.objects, &mut world.partition_manager, &mut world.roster.ai_groups,
             &mut world.pathfinding_system, passenger, Some(hull), true,
         );
         world.apply_helix_contain_on_enter(hull, passenger);
@@ -297,11 +297,11 @@ fn helix_portable_rider_fires_its_own_weapon_without_passenger_upgrade() {
     let mut victim = ThingTemplate::new("HelixRiderTarget");
     victim.add_kind_of(crate::game_logic::KindOf::Infantry)
         .add_kind_of(crate::game_logic::KindOf::Attackable).set_health(100.0);
-    world.templates.insert(victim.name.clone(), victim);
+    world.definitions.templates.insert(victim.name.clone(), victim);
     let target = world
         .create_object("HelixRiderTarget", Team::USA, Vec3::new(21.0, 0.0, 0.0))
         .unwrap();
-    let before = world.host_object(target).unwrap().health.current;
+    let before = world.host_object(target).unwrap().active_body_ledger.health.current;
     world.set_current_frame(30);
     world
         .try_transport_passenger_fire_with_effects(
@@ -309,19 +309,19 @@ fn helix_portable_rider_fires_its_own_weapon_without_passenger_upgrade() {
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
         .expect("transport passenger fire");
-    let weapon = world.host_object(rider).unwrap().weapon_slot(0).unwrap();
+    let weapon = world.host_object(rider).unwrap().armament.slot(0).unwrap();
     assert_eq!(weapon.last_fire_frame, 30);
-    assert!(!world.host_object(helix).unwrap().passengers.passengers_allowed_to_fire);
-    assert_eq!(world.host_object(target).unwrap().health.current, before);
+    assert!(!world.host_object(helix).unwrap().transit.passengers.passengers_allowed_to_fire);
+    assert_eq!(world.host_object(target).unwrap().active_body_ledger.health.current, before);
 
     // Projectileless damage travels 21 units in 3.15 logic frames at the
     // authored speed. Weapon.cpp queues it for the fourth frame.
     world.set_current_frame(33);
     world.apply_owned_projectileless_delayed_damage().unwrap();
-    assert_eq!(world.host_object(target).unwrap().health.current, before);
+    assert_eq!(world.host_object(target).unwrap().active_body_ledger.health.current, before);
     world.set_current_frame(34);
     world.apply_owned_projectileless_delayed_damage().unwrap();
-    assert_eq!(world.host_object(target).unwrap().health.current, before - 10.0);
+    assert_eq!(world.host_object(target).unwrap().active_body_ledger.health.current, before - 10.0);
 }
 
 #[test]
@@ -331,7 +331,7 @@ fn retail_helix_contain_inside_rejects_an_occupied_portable_slot() {
         .objects
         .get_mut(&source)
         .unwrap()
-        .passengers.overlord_portable_occupant = Some(ObjectId(999));
+        .transit.passengers.overlord_portable_occupant = Some(ObjectId(999));
 
     let created = world.execute_parsed_weapon_ocl_at(
         "OCL_HelixGattlingCannon",
@@ -353,14 +353,14 @@ fn retail_helix_contain_inside_rejects_an_occupied_portable_slot() {
         world
             .host_object(source)
             .unwrap()
-            .passengers.overlord_portable_occupant,
+            .transit.passengers.overlord_portable_occupant,
         Some(ObjectId(999))
     );
     assert!(
         !world
             .host_object(source)
             .unwrap()
-            .occupants
+            .transit.occupants
             .contains(&created[0])
     );
 }
@@ -369,10 +369,10 @@ fn retail_helix_contain_inside_rejects_an_occupied_portable_slot() {
 fn other_contain_inside_source_routes_remain_guarded_before_creation() {
     let (mut world, source) = helix_portable_world(Vec3::ZERO);
     let host = world.objects.get_mut(&source).unwrap();
-    host.passengers.is_helix_transport = false;
-    host.template_mut().contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
-    host.template_mut().contain_module.slots = Some(1);
-    host.passengers.max_transport = 1;
+    host.transit.passengers.is_helix_transport = false;
+    host.template_mut().transport.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
+    host.template_mut().transport.contain_module.slots = Some(1);
+    host.transit.passengers.max_transport = 1;
 
     let created = world.execute_parsed_weapon_ocl_at(
         "OCL_HelixGattlingCannon",
@@ -389,7 +389,7 @@ fn other_contain_inside_source_routes_remain_guarded_before_creation() {
         world
             .host_objects()
             .registered_values()
-            .all(|object| object.template_name != "ChinaTankOverlordGattlingCannon")
+            .all(|object| object.identity.template_name != "ChinaTankOverlordGattlingCannon")
     );
 }
 
@@ -400,8 +400,8 @@ fn portable_containment_rejects_replaced_source_or_child_birth() {
         let child = world
             .create_object("ChinaTankOverlordGattlingCannon", Team::China, Vec3::ZERO)
             .expect("portable payload");
-        let source_birth = (world.host_object(source).unwrap().visual_object_generation, world.visual_world_epoch);
-        let child_birth = (world.host_object(child).unwrap().visual_object_generation, world.visual_world_epoch);
+        let source_birth = (world.host_object(source).unwrap().display.visual_object_generation, world.view.visual_world_epoch);
+        let child_birth = (world.host_object(child).unwrap().display.visual_object_generation, world.view.visual_world_epoch);
         let replaced_id = if replace_source { source } else { child };
         let replacement = world.objects.remove(&replaced_id).unwrap();
         world.try_admit_host_object(replacement).unwrap();
@@ -413,10 +413,10 @@ fn portable_containment_rejects_replaced_source_or_child_birth() {
             world
                 .host_object(source)
                 .unwrap()
-                .passengers.overlord_portable_occupant,
+                .transit.passengers.overlord_portable_occupant,
             None
         );
-        assert_eq!(world.host_object(child).unwrap().contained_by, None);
+        assert_eq!(world.host_object(child).unwrap().transit.contained_by, None);
         let child_matches = world.spawn_identity_matches(child, child_birth.0, child_birth.1);
         assert_eq!(child_matches, replace_source);
         if child_matches {
@@ -439,12 +439,12 @@ fn portable_admission_uses_authored_kindof_not_template_spelling() {
         .add_kind_of(crate::game_logic::KindOf::Vehicle)
         .add_kind_of(crate::game_logic::KindOf::PortableStructure)
         .set_health(100.0);
-    world.templates.insert(custom.name.clone(), custom);
+    world.definitions.templates.insert(custom.name.clone(), custom);
     let mut misleading = ThingTemplate::new("ChinaTankHelixPretender");
     misleading
         .add_kind_of(crate::game_logic::KindOf::Vehicle)
         .set_health(100.0);
-    world.templates.insert(misleading.name.clone(), misleading);
+    world.definitions.templates.insert(misleading.name.clone(), misleading);
 
     let tagged_ids = world.execute_parsed_weapon_ocl_at(
         "OCL_CustomPortable",
@@ -463,7 +463,7 @@ fn portable_admission_uses_authored_kindof_not_template_spelling() {
             .is_kind_of(crate::game_logic::KindOf::PortableStructure)
     );
     assert_eq!(
-        world.host_object(tagged_ids[0]).unwrap().contained_by,
+        world.host_object(tagged_ids[0]).unwrap().transit.contained_by,
         Some(custom_source)
     );
 
@@ -472,7 +472,7 @@ fn portable_admission_uses_authored_kindof_not_template_spelling() {
         .add_kind_of(crate::game_logic::KindOf::Aircraft)
         .set_health(100.0);
     world
-        .templates
+        .definitions.templates
         .insert(misleading_host.name.clone(), misleading_host);
     let misleading_source = world
         .create_object("ChinaJetHelix", Team::China, Vec3::ZERO)
@@ -496,13 +496,13 @@ fn portable_admission_uses_authored_kindof_not_template_spelling() {
         world
             .host_objects()
             .registered_values()
-            .all(|object| { object.template_name != "ChinaTankHelixPretender" })
+            .all(|object| { object.identity.template_name != "ChinaTankHelixPretender" })
     );
     assert_eq!(
         world
             .host_object(misleading_source)
             .unwrap()
-            .passengers.overlord_portable_occupant,
+            .transit.passengers.overlord_portable_occupant,
         None
     );
 }
@@ -526,10 +526,10 @@ fn later_factory_error_retains_the_ordered_committed_ocl_prefix() {
     // Private factory fault injection after receiving OCL admission. The
     // public content parser correctly rejects this malformed Body field;
     // this test targets the later-factory-error boundary itself.
-    bad.body_definition_error = Some("injected checked factory error".into());
-    world.templates.insert(source.name.clone(), source);
-    world.templates.insert(good.name.clone(), good);
-    world.templates.insert(bad.name.clone(), bad);
+    bad.body.body_definition_error = Some("injected checked factory error".into());
+    world.definitions.templates.insert(source.name.clone(), source);
+    world.definitions.templates.insert(good.name.clone(), good);
+    world.definitions.templates.insert(bad.name.clone(), bad);
     let source_id = world
         .create_object("OclPartialSource", Team::USA, Vec3::ZERO)
         .expect("OCL source object");
@@ -549,7 +549,7 @@ fn later_factory_error_retains_the_ordered_committed_ocl_prefix() {
         world
             .host_objects()
             .registered_values()
-            .filter(|object| object.template_name == "OclPartialGood")
+            .filter(|object| object.identity.template_name == "OclPartialGood")
             .count(),
         1
     );
@@ -557,7 +557,7 @@ fn later_factory_error_retains_the_ordered_committed_ocl_prefix() {
         world
             .host_objects()
             .registered_values()
-            .all(|object| object.template_name != "OclPartialBad")
+            .all(|object| object.identity.template_name != "OclPartialBad")
     );
 }
 
@@ -594,14 +594,14 @@ fn parsed_bridge_debris_is_owned_per_world_and_uses_receiving_lod_mask() {
     assert_eq!(left_ids[0], right_ids[0]);
     let left_chunk = left.objects.get(&left_ids[0]).expect("left debris");
     let right_chunk = right.objects.get(&right_ids[0]).expect("right debris");
-    assert_eq!(left_chunk.template_name, "GenericDebris");
-    assert_eq!(right_chunk.template_name, "GenericDebris");
+    assert_eq!(left_chunk.identity.template_name, "GenericDebris");
+    assert_eq!(right_chunk.identity.template_name, "GenericDebris");
     assert_eq!(
-        left_chunk.appearance.debris_draw.as_ref().unwrap().model_name,
+        left_chunk.display.appearance.debris_draw.as_ref().unwrap().model_name,
         "LeftChunk"
     );
     assert_eq!(
-        right_chunk.appearance.debris_draw.as_ref().unwrap().model_name,
+        right_chunk.display.appearance.debris_draw.as_ref().unwrap().model_name,
         "RightChunk"
     );
     assert_eq!(
@@ -612,8 +612,8 @@ fn parsed_bridge_debris_is_owned_per_world_and_uses_receiving_lod_mask() {
         right_chunk.get_visual_info().model_name.as_deref(),
         Some("RightChunk")
     );
-    assert_eq!(left_chunk.physics.physics_mass, 5.0);
-    assert_eq!(right_chunk.physics.physics_mass, 5.0);
+    assert_eq!(left_chunk.motion.physics.physics_mass, 5.0);
+    assert_eq!(right_chunk.motion.physics.physics_mass, 5.0);
     // ObjectCreationList.cpp rotates the local offset by the source matrix.
     // W3D (1, 2, 3) maps to host (1, 3, 2) before the source's quarter turn.
     let expected_offset =
@@ -632,8 +632,8 @@ fn parsed_bridge_debris_is_owned_per_world_and_uses_receiving_lod_mask() {
         right.live_drawable_model_names(),
         vec!["RightChunk".to_owned()]
     );
-    assert_eq!(left.templates["GenericDebris"].model_name, None);
-    assert_eq!(right.templates["GenericDebris"].model_name, None);
+    assert_eq!(left.definitions.templates["GenericDebris"].model_name, None);
+    assert_eq!(right.definitions.templates["GenericDebris"].model_name, None);
 
     // Exercise the production presentation projection consumed by
     // RenderPipeline, not only ObjectVisualInfo or the shell preloader.
@@ -690,10 +690,10 @@ fn debris_model_override_does_not_invent_missing_receiving_draw_geometry() {
         .add_kind_of(crate::game_logic::KindOf::Projectile)
         .set_health(100.0);
     world
-        .templates
+        .definitions.templates
         .insert("NoDrawSource".into(), source_template);
     world
-        .templates
+        .definitions.templates
         .insert("GenericDebris".into(), debris_template);
     let source = world
         .create_object("NoDrawSource", Team::USA, Vec3::ZERO)
@@ -710,7 +710,7 @@ fn debris_model_override_does_not_invent_missing_receiving_draw_geometry() {
     assert_eq!(ids.len(), 1);
     assert_eq!(
         world.objects[&ids[0]]
-            .appearance.debris_draw
+            .display.appearance.debris_draw
             .as_ref()
             .unwrap()
             .model_name,
@@ -766,16 +766,16 @@ fn authored_debris_model_choices_mass_and_lifetime_ranges_stay_with_each_owner()
     for (left_id, right_id) in left_ids.iter().zip(&right_ids) {
         let left_debris = left.objects.get(left_id).expect("left debris object");
         let right_debris = right.objects.get(right_id).expect("right debris object");
-        assert_eq!(left_debris.template_name, "GenericDebris");
-        assert_eq!(right_debris.template_name, "GenericDebris");
+        assert_eq!(left_debris.identity.template_name, "GenericDebris");
+        assert_eq!(right_debris.identity.template_name, "GenericDebris");
         let left_model = left_debris
-            .appearance.debris_draw
+            .display.appearance.debris_draw
             .as_ref()
             .unwrap()
             .model_name
             .as_str();
         let right_model = right_debris
-            .appearance.debris_draw
+            .display.appearance.debris_draw
             .as_ref()
             .unwrap()
             .model_name
@@ -787,20 +787,20 @@ fn authored_debris_model_choices_mass_and_lifetime_ranges_stay_with_each_owner()
         // is equal despite distinct model namespaces and lifetime ranges.
         left_choices.push(left_model.ends_with('B'));
         right_choices.push(right_model.ends_with('B'));
-        assert_eq!(left_debris.physics.physics_mass, 5.0);
-        assert_eq!(right_debris.physics.physics_mass, 9.0);
+        assert_eq!(left_debris.motion.physics.physics_mass, 5.0);
+        assert_eq!(right_debris.motion.physics.physics_mass, 9.0);
         let left_deadline = left_debris
-            .native_lifecycle
+            .life.native_lifecycle
             .as_ref()
             .and_then(|runtime| runtime.first_lifetime_deadline())
             .expect("receiving LifetimeUpdate");
         let right_deadline = right_debris
-            .native_lifecycle
+            .life.native_lifecycle
             .as_ref()
             .and_then(|runtime| runtime.first_lifetime_deadline())
             .expect("receiving LifetimeUpdate");
-        assert!((10..=20).contains(&left_deadline.saturating_sub(left.frame)));
-        assert!((30..=40).contains(&right_deadline.saturating_sub(right.frame)));
+        assert!((10..=20).contains(&left_deadline.saturating_sub(left.timing.frame)));
+        assert!((30..=40).contains(&right_deadline.saturating_sub(right.timing.frame)));
     }
     assert_eq!(left_choices, right_choices);
 
@@ -833,7 +833,7 @@ fn deleting_helix_destroys_separate_portable_rider() {
         "OCL_HelixGattlingCannon", Some(helix), Team::China,
         VeterancyLevel::Rookie, 0.0, Vec3::ZERO, Vec3::ZERO,
     ).unwrap()[0];
-    assert!(!world.host_object(helix).unwrap().occupants.contains(&rider));
+    assert!(!world.host_object(helix).unwrap().transit.occupants.contains(&rider));
     world.destroy_object(helix).unwrap();
     assert!(world.host_object(rider).is_none_or(|object| object.status.destroyed));
 }

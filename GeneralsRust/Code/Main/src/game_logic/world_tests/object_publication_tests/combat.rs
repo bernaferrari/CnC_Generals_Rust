@@ -17,7 +17,7 @@ fn disable_deadlines_expire_independently_on_the_receiving_object() {
         let mut t = ThingTemplate::new("RangerDt");
         t.add_kind_of(KindOf::Infantry);
         t.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("RangerDt".into(), t);
+        logic.definitions.templates.insert("RangerDt".into(), t);
     }
     let oid = logic
         .create_object("RangerDt", Team::USA, glam::Vec3::new(6.0, 0.0, 6.0))
@@ -118,7 +118,7 @@ fn attack_and_stop_preserve_target_receipt_contract() {
     let clears = logic.events.attack_events.take_completed();
     assert!(
         clears.is_empty()
-            && logic.host_object(a).unwrap().target.is_none()
+            && logic.host_object(a).unwrap().targeting.target.is_none()
             && !logic.host_object(a).unwrap().status.attacking,
         "stop_attack must clear the canonical target without a targeting receipt: {clears:?}"
     );
@@ -136,8 +136,8 @@ fn cooldown_values_are_frozen_before_owner_readiness_changes() {
         let mut t = ThingTemplate::new("SpU");
         t.set_health(100.0);
         t.add_kind_of(KindOf::Selectable);
-        t.special_power_cooldown = 45.0;
-        logic.templates.insert("SpU".into(), t);
+        t.powers.special_power_cooldown = 45.0;
+        logic.definitions.templates.insert("SpU".into(), t);
     }
     let oid = logic
         .create_object("SpU", Team::USA, glam::Vec3::new(5.0, 0.0, 5.0))
@@ -145,9 +145,9 @@ fn cooldown_values_are_frozen_before_owner_readiness_changes() {
 
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.powers.special_power_cooldown = 45.0;
-        o.powers.special_power_cooldown_remaining = 18.0;
-        o.powers.special_power_ready = false;
+        o.abilities.powers.special_power_cooldown = 45.0;
+        o.abilities.powers.special_power_cooldown_remaining = 18.0;
+        o.abilities.powers.special_power_ready = false;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
@@ -161,7 +161,7 @@ fn cooldown_values_are_frozen_before_owner_readiness_changes() {
         (18.0, 45.0)
     );
     let object = logic.host_object_mut(oid).unwrap();
-    object.powers.special_power_cooldown_remaining = 0.0;
+    object.abilities.powers.special_power_cooldown_remaining = 0.0;
     object.set_special_power_ready(true);
     let current = publish(&mut logic);
     assert!(actor(&current, oid).special_power.ready);
@@ -180,15 +180,15 @@ fn timer_update_publishes_the_remaining_special_power_cooldown() {
     {
         let mut t = ThingTemplate::new("SpUnit");
         t.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("SpUnit".into(), t);
+        logic.definitions.templates.insert("SpUnit".into(), t);
     }
     let oid = logic
         .create_object("SpUnit", Team::USA, glam::Vec3::new(1.0, 0.0, 1.0))
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.powers.special_power_cooldown = 10.0;
-        o.powers.special_power_cooldown_remaining = 5.0;
+        o.abilities.powers.special_power_cooldown = 10.0;
+        o.abilities.powers.special_power_cooldown_remaining = 5.0;
         o.set_special_power_ready(false);
         let became = o.tick_timers(
             1.0,
@@ -197,8 +197,8 @@ fn timer_update_publishes_the_remaining_special_power_cooldown() {
         let _ = became;
     }
     let owner = logic.host_object(oid).unwrap();
-    assert!((owner.powers.special_power_cooldown_remaining - 4.0).abs() < 1e-3);
-    assert!(!owner.powers.special_power_ready);
+    assert!((owner.abilities.powers.special_power_cooldown_remaining - 4.0).abs() < 1e-3);
+    assert!(!owner.abilities.powers.special_power_ready);
     let frame = publish(&mut logic);
     assert_eq!(actor(&frame, oid).special_power.cooldown_remaining, 4.0);
     assert!(!actor(&frame, oid).special_power.ready);
@@ -215,15 +215,15 @@ fn ongoing_special_power_cooldown_keeps_earlier_frames_immutable() {
     {
         let mut t = ThingTemplate::new("SpWbU");
         t.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("SpWbU".into(), t);
+        logic.definitions.templates.insert("SpWbU".into(), t);
     }
     let oid = logic
         .create_object("SpWbU", Team::USA, glam::Vec3::new(2.0, 0.0, 2.0))
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.powers.special_power_cooldown = 10.0;
-        o.powers.special_power_cooldown_remaining = 2.0;
+        o.abilities.powers.special_power_cooldown = 10.0;
+        o.abilities.powers.special_power_cooldown_remaining = 2.0;
         o.set_special_power_ready(false);
     }
     let frame = publish(&mut logic);
@@ -234,7 +234,7 @@ fn ongoing_special_power_cooldown_keeps_earlier_frames_immutable() {
         logic
             .host_object(oid)
             .unwrap()
-            .powers.special_power_cooldown_remaining,
+            .abilities.powers.special_power_cooldown_remaining,
         2.0
     );
     logic.host_object_mut(oid).unwrap().tick_timers(
@@ -266,7 +266,7 @@ fn owned_damage_carries_its_source_and_publishes_its_health() {
             t.add_kind_of(KindOf::Infantry);
             t.add_kind_of(KindOf::Attackable);
             t.set_health(100.0);
-            logic.templates.insert(name.into(), t);
+            logic.definitions.templates.insert(name.into(), t);
         }
     }
     let attacker = logic
@@ -290,7 +290,7 @@ fn owned_damage_carries_its_source_and_publishes_its_health() {
         )
         .unwrap();
     assert_eq!(
-        logic.host_object(victim).unwrap().damage.last_damage_source,
+        logic.host_object(victim).unwrap().condition.damage.last_damage_source,
         Some(attacker)
     );
     // The actual receiving nonlethal owner write retains its source.
@@ -301,7 +301,7 @@ fn owned_damage_carries_its_source_and_publishes_its_health() {
             .any(|e| { e.target == victim && e.source == Some(attacker) && e.amount >= 20.0 }),
         "damage log must carry source; got {events:?}"
     );
-    assert_eq!(logic.host_object(victim).unwrap().health.current, 75.0);
+    assert_eq!(logic.host_object(victim).unwrap().active_body_ledger.health.current, 75.0);
     assert_eq!(actor(&publish(&mut logic), victim).health_current, 75.0);
 }
 
@@ -318,7 +318,7 @@ fn overcharge_status_publishes_the_receiving_toggle() {
         t.set_health(100.0);
         t.add_kind_of(KindOf::Selectable);
         t.add_kind_of(KindOf::Structure);
-        logic.templates.insert("OCU".into(), t);
+        logic.definitions.templates.insert("OCU".into(), t);
     }
     let oid = logic
         .create_object("OCU", Team::China, glam::Vec3::new(17.0, 0.0, 17.0))
@@ -332,8 +332,8 @@ fn overcharge_status_publishes_the_receiving_toggle() {
     let row = actor(&frame, oid);
 
     assert!(row.power.overcharge_enabled);
-    assert!(logic.host_object(oid).unwrap().production.overcharge_enabled);
-    logic.host_object_mut(oid).unwrap().production.overcharge_enabled = false;
+    assert!(logic.host_object(oid).unwrap().work.production.overcharge_enabled);
+    logic.host_object_mut(oid).unwrap().work.production.overcharge_enabled = false;
     assert!(!actor(&publish(&mut logic), oid).power.overcharge_enabled);
     assert!(actor(&frame, oid).power.overcharge_enabled);
 }
@@ -350,7 +350,7 @@ fn detector_publication_uses_owned_range_and_scan_interval() {
         let mut t = ThingTemplate::new("DetU");
         t.set_health(100.0);
         t.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("DetU".into(), t);
+        logic.definitions.templates.insert("DetU".into(), t);
     }
     let oid = logic
         .create_object("DetU", Team::USA, glam::Vec3::new(10.0, 0.0, 10.0))
@@ -388,7 +388,7 @@ fn turret_pose_keeps_the_angles_published_before_later_writes() {
         let mut t = ThingTemplate::new("TurU");
         t.set_health(100.0);
         t.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("TurU".into(), t);
+        logic.definitions.templates.insert("TurU".into(), t);
     }
     let oid = logic
         .create_object("TurU", Team::USA, glam::Vec3::new(8.0, 0.0, 8.0))
@@ -396,17 +396,17 @@ fn turret_pose_keeps_the_angles_published_before_later_writes() {
 
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.turret_ai.turret_angle_deg = 33.0;
-        o.turret_ai.turret_pitch_deg = 12.0;
-        o.turret_ai.turret_holding = true;
-        o.turret_ai.turret_idle_scanning = false;
+        o.turrets.turret_ai.turret_angle_deg = 33.0;
+        o.turrets.turret_ai.turret_pitch_deg = 12.0;
+        o.turrets.turret_ai.turret_holding = true;
+        o.turrets.turret_ai.turret_idle_scanning = false;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
 
     assert_eq!((row.turret.angle_deg, row.turret.pitch_deg), (33.0, 12.0));
     assert!(row.turret.holding && !row.turret.idle_scanning);
-    let turret = &mut logic.host_object_mut(oid).unwrap().turret_ai;
+    let turret = &mut logic.host_object_mut(oid).unwrap().turrets.turret_ai;
     turret.turret_angle_deg = 18.0;
     assert_eq!(actor(&publish(&mut logic), oid).turret.angle_deg, 18.0);
     assert_eq!(actor(&frame, oid).turret.angle_deg, 33.0);
@@ -427,7 +427,7 @@ fn repulsor_activity_publishes_while_the_object_owns_its_deadline() {
         let mut t = ThingTemplate::new("RangerRp");
         t.add_kind_of(KindOf::Infantry);
         t.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("RangerRp".into(), t);
+        logic.definitions.templates.insert("RangerRp".into(), t);
     }
     let oid = logic
         .create_object("RangerRp", Team::USA, glam::Vec3::new(5.0, 0.0, 5.0))
@@ -441,12 +441,12 @@ fn repulsor_activity_publishes_while_the_object_owns_its_deadline() {
     let row = actor(&frame, oid);
 
     assert!(row.repulsor);
-    assert_eq!(logic.host_object(oid).unwrap().blocking.repulsor_until_frame, 60);
+    assert_eq!(logic.host_object(oid).unwrap().motion.blocking.repulsor_until_frame, 60);
     logic
         .host_object_mut(oid)
         .unwrap()
         .arm_repulsor_countdown(12);
-    assert_eq!(logic.host_object(oid).unwrap().blocking.repulsor_until_frame, 12);
+    assert_eq!(logic.host_object(oid).unwrap().motion.blocking.repulsor_until_frame, 12);
     logic
         .host_object_mut(oid)
         .unwrap()
@@ -470,7 +470,7 @@ fn healing_icon_uses_the_receiving_heal_time_independently_of_the_benefactor() {
         {
             let mut t = ThingTemplate::new(name);
             t.add_kind_of(KindOf::Vehicle);
-            logic.templates.insert(name.into(), t);
+            logic.definitions.templates.insert(name.into(), t);
         }
     }
     let tgt = logic
@@ -481,30 +481,30 @@ fn healing_icon_uses_the_receiving_heal_time_independently_of_the_benefactor() {
         .expect("dozer");
     {
         let o = logic.host_object_mut(tgt).expect("o");
-        o.healing.sole_healing_benefactor = Some(dozer);
-        o.healing.sole_healing_benefactor_expiration_frame = 900;
+        o.condition.healing.sole_healing_benefactor = Some(dozer);
+        o.condition.healing.sole_healing_benefactor_expiration_frame = 900;
     }
-    logic.frame = 120;
+    logic.timing.frame = 120;
     assert!(!actor(&publish(&mut logic), tgt).indicators.show_healing);
     {
         let o = logic.host_object_mut(tgt).expect("o");
-        o.health.current = 50.0;
-        o.health.maximum = 100.0;
-        o.last_healing_timestamp = Some(100);
+        o.active_body_ledger.health.current = 50.0;
+        o.active_body_ledger.health.maximum = 100.0;
+        o.active_body_ledger.last_healing_timestamp = Some(100);
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, tgt);
     assert!(row.indicators.show_healing);
     let o = logic.host_object(tgt).unwrap();
 
-    assert_eq!(o.healing.sole_healing_benefactor, Some(dozer));
-    assert_eq!(o.healing.sole_healing_benefactor_expiration_frame, 900);
+    assert_eq!(o.condition.healing.sole_healing_benefactor, Some(dozer));
+    assert_eq!(o.condition.healing.sole_healing_benefactor_expiration_frame, 900);
     logic
         .host_object_mut(tgt)
         .unwrap()
-        .healing.sole_healing_benefactor_expiration_frame = 0;
+        .condition.healing.sole_healing_benefactor_expiration_frame = 0;
     assert!(actor(&publish(&mut logic), tgt).indicators.show_healing);
-    logic.frame = 191;
+    logic.timing.frame = 191;
     assert!(!actor(&publish(&mut logic), tgt).indicators.show_healing);
     assert!(actor(&frame, tgt).indicators.show_healing);
 }
@@ -522,7 +522,7 @@ fn turret_publication_keeps_target_and_slew_state_on_the_owner() {
     {
         let mut t = ThingTemplate::new("TurU");
         t.add_kind_of(KindOf::Vehicle);
-        logic.templates.insert("TurU".into(), t);
+        logic.definitions.templates.insert("TurU".into(), t);
     }
     let oid = logic
         .create_object("TurU", Team::USA, glam::Vec3::new(90.0, 0.0, 90.0))
@@ -532,32 +532,32 @@ fn turret_publication_keeps_target_and_slew_state_on_the_owner() {
         .expect("tgt");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.turret_ai.turret_angle_deg = 45.0;
-        o.turret_ai.turret_pitch_deg = 10.0;
-        o.turret_ai.turret_holding = true;
-        o.turret_ai.turret_idle_scanning = false;
-        o.turret_ai.turret_turn_rate_rad = 0.05;
-        o.turret_ai.turret_recenter_frames = 60;
-        o.turret_ai.turret_hold_until_frame = 200;
-        o.turret_ai.turret_idle_recentering = true;
-        o.turret_ai.turret_enabled = true;
-        o.turret_ai.turret_rotating = true;
-        o.turret_ai.turret_natural_angle_deg = 0.0;
-        o.turret_ai.turret_natural_pitch_deg = 5.0;
-        o.turret_ai.turret_target_id = Some(tgt);
-        o.turret_ai.turret_force_attacking = true;
-        o.turret_ai.turret_mood_target = false;
-        o.turret_ai.turret_idle_scan_next_frame = 30;
-        o.turret_ai.turret_idle_scan_desired_angle_deg = 90.0;
-        o.turret_ai.turret_idle_scan_index = 2;
-        o.turret_ai.turret_substate = TurretSubState::Aim;
+        o.turrets.turret_ai.turret_angle_deg = 45.0;
+        o.turrets.turret_ai.turret_pitch_deg = 10.0;
+        o.turrets.turret_ai.turret_holding = true;
+        o.turrets.turret_ai.turret_idle_scanning = false;
+        o.turrets.turret_ai.turret_turn_rate_rad = 0.05;
+        o.turrets.turret_ai.turret_recenter_frames = 60;
+        o.turrets.turret_ai.turret_hold_until_frame = 200;
+        o.turrets.turret_ai.turret_idle_recentering = true;
+        o.turrets.turret_ai.turret_enabled = true;
+        o.turrets.turret_ai.turret_rotating = true;
+        o.turrets.turret_ai.turret_natural_angle_deg = 0.0;
+        o.turrets.turret_ai.turret_natural_pitch_deg = 5.0;
+        o.turrets.turret_ai.turret_target_id = Some(tgt);
+        o.turrets.turret_ai.turret_force_attacking = true;
+        o.turrets.turret_ai.turret_mood_target = false;
+        o.turrets.turret_ai.turret_idle_scan_next_frame = 30;
+        o.turrets.turret_ai.turret_idle_scan_desired_angle_deg = 90.0;
+        o.turrets.turret_ai.turret_idle_scan_index = 2;
+        o.turrets.turret_ai.turret_substate = TurretSubState::Aim;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
     assert_eq!((row.turret.angle_deg, row.turret.pitch_deg), (45.0, 10.0));
     let o = logic.host_object(oid).unwrap();
 
-    let turret = &o.turret_ai;
+    let turret = &o.turrets.turret_ai;
     assert_eq!(turret.turret_turn_rate_rad, 0.05);
     assert_eq!(turret.turret_recenter_frames, 60);
     assert!(turret.turret_enabled && turret.turret_rotating);
@@ -576,29 +576,29 @@ fn publication_preserves_stealth_and_detection_deadlines() {
     );
     let cfg = golden_skirmish_config("StealthD");
     apply_skirmish_config(&mut logic, &cfg).expect("cfg");
-    if !logic.templates.contains_key("StlU") {
+    if !logic.definitions.templates.contains_key("StlU") {
         let mut t = ThingTemplate::new("StlU");
         t.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("StlU".into(), t);
+        logic.definitions.templates.insert("StlU".into(), t);
     }
     let oid = logic
         .create_object("StlU", Team::USA, glam::Vec3::new(110.0, 0.0, 110.0))
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.stealth_update.allowed_frame = 300;
-        o.stealth_update.detection_expires_frame = 450;
-        o.stealth_update.pulse_phase = 1.25;
+        o.sensors.stealth_update.allowed_frame = 300;
+        o.sensors.stealth_update.detection_expires_frame = 450;
+        o.sensors.stealth_update.pulse_phase = 1.25;
         o.queue_second_material_pass(1.0);
     }
     let _frame = publish(&mut logic);
     let o = logic.host_object(oid).unwrap();
 
     assert_eq!(
-        (o.stealth_update.allowed_frame, o.stealth_update.detection_expires_frame),
+        (o.sensors.stealth_update.allowed_frame, o.sensors.stealth_update.detection_expires_frame),
         (300, 450)
     );
-    assert_eq!(o.stealth_update.pulse_phase, 1.25);
+    assert_eq!(o.sensors.stealth_update.pulse_phase, 1.25);
 }
 
 #[test]
@@ -614,7 +614,7 @@ fn publication_preserves_attack_preparation_shot_limits_and_aim_state() {
     {
         let mut t = ThingTemplate::new("CbtU");
         t.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("CbtU".into(), t);
+        logic.definitions.templates.insert("CbtU".into(), t);
     }
     let oid = logic
         .create_object("CbtU", Team::USA, glam::Vec3::new(130.0, 0.0, 130.0))
@@ -625,39 +625,39 @@ fn publication_preserves_attack_preparation_shot_limits_and_aim_state() {
     let temporary_deadline = logic.get_frame().wrapping_add(6);
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.firing.pre_attack_target = Some(tgt);
-        o.firing.pre_attack_ready_at = 12.5;
-        o.firing.consecutive_shots_at_target = 3;
-        o.firing.max_shots_to_fire = 5;
+        o.armament.firing.pre_attack_target = Some(tgt);
+        o.armament.firing.pre_attack_ready_at = 12.5;
+        o.armament.firing.consecutive_shots_at_target = 3;
+        o.armament.firing.max_shots_to_fire = 5;
         o.set_attack_substate(AttackSubState::FireWeapon);
         o.set_approach_timestamp(90);
-        o.firing.consecutive_shot_target = Some(ObjectId(tgt.0));
-        o.locomotor.maintain_pos_valid = true;
-        o.locomotor.maintain_pos = Some(glam::Vec3::new(1.0, 2.0, 3.0));
+        o.armament.firing.consecutive_shot_target = Some(ObjectId(tgt.0));
+        o.motion.locomotor.maintain_pos_valid = true;
+        o.motion.locomotor.maintain_pos = Some(glam::Vec3::new(1.0, 2.0, 3.0));
         o.unit_ai_runtime
             .begin_temporary_move(crate::game_logic::object::TemporaryAiMove {
                 deadline: temporary_deadline,
                 goal: o.get_position(),
-                saved_destination: o.navigation.requested_destination,
-                saved_path_goal: o.navigation.path_goal_position,
+                saved_destination: o.motion.navigation.requested_destination,
+                saved_path_goal: o.motion.navigation.path_goal_position,
             });
-        o.locomotor.group_speed_factor = 0.85;
+        o.motion.locomotor.group_speed_factor = 0.85;
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);
     assert_eq!(row.bonuses.continuous_fire_consecutive, 3);
     let o = logic.host_object(oid).unwrap();
 
-    assert_eq!(o.firing.pre_attack_target, Some(tgt));
-    assert_eq!(o.firing.pre_attack_ready_at, 12.5);
-    assert_eq!(o.firing.consecutive_shots_at_target, 3);
-    assert_eq!(o.firing.max_shots_to_fire, 5);
+    assert_eq!(o.armament.firing.pre_attack_target, Some(tgt));
+    assert_eq!(o.armament.firing.pre_attack_ready_at, 12.5);
+    assert_eq!(o.armament.firing.consecutive_shots_at_target, 3);
+    assert_eq!(o.armament.firing.max_shots_to_fire, 5);
     assert_eq!(o.attack_substate(), AttackSubState::FireWeapon);
     assert_eq!(o.approach_timestamp(), 90);
-    assert_eq!(o.firing.consecutive_shot_target, Some(tgt));
-    assert_eq!(o.locomotor.maintain_pos, Some(Vec3::new(1.0, 2.0, 3.0)));
+    assert_eq!(o.armament.firing.consecutive_shot_target, Some(tgt));
+    assert_eq!(o.motion.locomotor.maintain_pos, Some(Vec3::new(1.0, 2.0, 3.0)));
     assert_eq!(o.temporary_ai_move_remaining(logic.get_frame()), 7);
-    assert_eq!(o.locomotor.group_speed_factor, 0.85);
+    assert_eq!(o.motion.locomotor.group_speed_factor, 0.85);
 }
 
 #[test]
@@ -671,18 +671,18 @@ fn publication_preserves_per_slot_leech_range_state() {
     {
         let mut t = ThingTemplate::new("LchU");
         t.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("LchU".into(), t);
+        logic.definitions.templates.insert("LchU".into(), t);
     }
     let oid = logic
         .create_object("LchU", Team::USA, glam::Vec3::new(210.0, 0.0, 210.0))
         .expect("id");
     {
         let o = logic.host_object_mut(oid).expect("o");
-        o.firing.leech_range_active_primary = true;
-        o.firing.leech_range_active_secondary = true;
+        o.armament.firing.leech_range_active_primary = true;
+        o.armament.firing.leech_range_active_secondary = true;
     }
     let _frame = publish(&mut logic);
     let o = logic.host_object(oid).unwrap();
 
-    assert!(o.firing.leech_range_active_primary && o.firing.leech_range_active_secondary);
+    assert!(o.armament.firing.leech_range_active_primary && o.armament.firing.leech_range_active_secondary);
 }

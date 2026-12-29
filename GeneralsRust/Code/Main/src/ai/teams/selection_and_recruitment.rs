@@ -48,11 +48,11 @@ impl AIPlayer {
         if self.select_team_to_reinforce_with_ai_data(game_logic, hi_pri, current_time, ai_data) {
             return OwnedTeamSelection::Reinforced;
         }
-        if game_logic.motion_rules.enhanced() {
+        if game_logic.rules.motion_rules.enhanced() {
             return self.pick_team(game_logic, &all).map_or(OwnedTeamSelection::None, OwnedTeamSelection::New);
         }
         let Some(name) = choices.choose_new_team(|upper| {
-            game_logic.logic_random.next_int(0, upper as i32) as usize
+            game_logic.timing.logic_random.next_int(0, upper as i32) as usize
         }) else {
             return OwnedTeamSelection::None;
         };
@@ -245,7 +245,7 @@ impl AIPlayer {
             }
         }
         let started = if ordinary {
-            game_logic.frame
+            game_logic.timing.frame
         } else {
             (current_time * LOGIC_FRAMES_PER_SECOND) as u32
         };
@@ -365,7 +365,7 @@ impl AIPlayer {
         object: &crate::game_logic::Object,
     ) -> bool {
         let game_logic = &AiWorldView::new(game_logic);
-        let name = object.team_instance_name.trim();
+        let name = object.identity.team_instance_name.trim();
         if name.is_empty() {
             return true;
         }
@@ -436,13 +436,13 @@ impl AIPlayer {
             if !object.is_alive() || assigned.contains(&id) {
                 continue;
             }
-            let source_name = if object.team_instance_name.is_empty() {
+            let source_name = if object.identity.team_instance_name.is_empty() {
                 game_logic.default_host_team_instance_name(object.owner_player_id, object.team)
             } else {
-                object.team_instance_name.clone()
+                object.identity.team_instance_name.clone()
             };
             let (active, proto_ai, recruitability_set, source_priority, override_recruitable) =
-                self.source_team_recruitment_state(&source_name, object.team_instance_id);
+                self.source_team_recruitment_state(&source_name, object.identity.team_instance_id);
             let pos = object.get_position();
             candidates.push(TeamRecruitmentCandidate {
                 object_id: id.0,

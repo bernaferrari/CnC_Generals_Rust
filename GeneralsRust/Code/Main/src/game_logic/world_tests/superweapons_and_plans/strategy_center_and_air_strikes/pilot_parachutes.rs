@@ -9,7 +9,7 @@ fn standalone_pilot_parachute_open_dist() {
     let mut game_logic = GameLogic::new();
     let mut template = ThingTemplate::new(EJECT_PILOT_TEMPLATE);
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
-    game_logic.templates.insert(EJECT_PILOT_TEMPLATE.into(), template);
+    game_logic.definitions.templates.insert(EJECT_PILOT_TEMPLATE.into(), template);
     let air_y = significantly_above_terrain_threshold() + PARACHUTE_OPEN_DIST + 80.0;
     let pilot_id = game_logic
         .create_object(EJECT_PILOT_TEMPLATE, Team::USA, Vec3::new(0.0, air_y, 0.0))
@@ -89,7 +89,7 @@ fn standalone_pilot_parachute_pitch_roll_sway() {
     let mut game_logic = GameLogic::new();
     let mut template = ThingTemplate::new(EJECT_PILOT_TEMPLATE);
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
-    game_logic.templates.insert(EJECT_PILOT_TEMPLATE.into(), template);
+    game_logic.definitions.templates.insert(EJECT_PILOT_TEMPLATE.into(), template);
     let air_y = significantly_above_terrain_threshold() + PARACHUTE_OPEN_DIST + 200.0;
     let pilot_id = game_logic
         .create_object(EJECT_PILOT_TEMPLATE, Team::USA, Vec3::new(0.0, air_y, 0.0))

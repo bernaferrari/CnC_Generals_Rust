@@ -17,10 +17,10 @@ impl GameLogic {
             let Some(obj) = self.objects.get(&id) else {
                 return Ok(());
             };
-            if obj.death_effects.eject_pilot_die_applied {
+            if obj.life.death_effects.eject_pilot_die_applied {
                 return Ok(());
             }
-            let Some(metadata) = obj.thing().template.eject_pilot_die else {
+            let Some(metadata) = obj.thing().template.destruction.eject_pilot_die else {
                 // Module presence, not an object basename, is the C++ die
                 // authority.  A name-shaped vehicle with no parsed module is
                 // intentionally inert here.
@@ -32,14 +32,14 @@ impl GameLogic {
                     game_engine::common::system::object_status_types::ObjectStatusMaskType::HIJACKED
                         .bits();
             }
-            (metadata, obj.experience.level, obj.status.death_type, status_bits)
+            (metadata, obj.veterancy.experience.level, obj.status.death_type, status_bits)
         };
 
         // C++ invokes a DieModule once per death.  The host may visit this
         // object again while SlowDeath unwinds, so record the attempt before
         // any supported filter/OCL can decline it.
         if let Some(obj) = self.objects.get_mut(&id) {
-            obj.death_effects.eject_pilot_die_applied = true;
+            obj.life.death_effects.eject_pilot_die_applied = true;
         }
 
         let death_types_gate = metadata.death_types.to_mask().is_some_and(|mask| {
@@ -73,7 +73,7 @@ impl GameLogic {
             && required_status_gate
             && !veterancy_gate
         {
-            self.unit_abilities.usa_pilot.record_eject_veterancy_block();
+            self.special_ops.unit_abilities.usa_pilot.record_eject_veterancy_block();
         }
         if matches!(
             metadata.death_types,
@@ -83,7 +83,7 @@ impl GameLogic {
             && required_status_gate
             && !death_types_gate
         {
-            self.unit_abilities.usa_pilot.record_eject_death_type_block();
+            self.special_ops.unit_abilities.usa_pilot.record_eject_death_type_block();
         }
         if matches!(metadata.exempt_status, EjectPilotExemptStatus::Hijacked)
             && veterancy_gate
@@ -91,7 +91,7 @@ impl GameLogic {
             && required_status_gate
             && !exempt_status_gate
         {
-            self.unit_abilities.usa_pilot.record_eject_hijacked_block();
+            self.special_ops.unit_abilities.usa_pilot.record_eject_hijacked_block();
         }
 
         if !metadata.allows_die_mux(death_type, veterancy, status_bits) {
@@ -129,7 +129,7 @@ impl GameLogic {
         let position = actor.get_position();
         let ground = self
             .terrain_ground_height_at(position)
-            .unwrap_or(actor.surface.ground_height);
+            .unwrap_or(actor.motion.surface.ground_height);
         let list = if actor.height_treats_as_airborne(position.y - ground) {
             air_creation_list
         } else {
@@ -158,7 +158,7 @@ impl GameLogic {
         let Some(actor) = self.objects.get(&id) else {
             return Ok(());
         };
-        let actor_birth = (actor.visual_object_generation, self.visual_world_epoch);
+        let actor_birth = (actor.display.visual_object_generation, self.view.visual_world_epoch);
         let outcome = self.execute_receiving_object_ocl_with_secondary(
             list,
             id,
@@ -178,26 +178,26 @@ impl GameLogic {
                 continue;
             }
             let child = &self.objects[&child];
-            if child.thing().template.contain_module.kind == ContainModuleKind::Parachute {
+            if child.thing().template.transport.contain_module.kind == ContainModuleKind::Parachute {
                 continue;
             }
             ejected = true;
             protected |= child.is_eject_invulnerable();
             parachuted |= child
-                .contained_by
+                .transit.contained_by
                 .and_then(|id| self.objects.get(&id))
                 .is_some_and(|container| {
-                    container.thing().template.contain_module.kind == ContainModuleKind::Parachute
+                    container.thing().template.transport.contain_module.kind == ContainModuleKind::Parachute
                 });
         }
         if ejected {
-            self.unit_abilities.usa_pilot.record_ejection();
+            self.special_ops.unit_abilities.usa_pilot.record_ejection();
         }
         if parachuted {
-            self.unit_abilities.usa_pilot.record_air_ejection();
+            self.special_ops.unit_abilities.usa_pilot.record_air_ejection();
         }
         if protected {
-            self.unit_abilities.usa_pilot.record_invulnerable_grant();
+            self.special_ops.unit_abilities.usa_pilot.record_invulnerable_grant();
         }
 
         // EjectPilotDie submits these cues after the OCL, even if a

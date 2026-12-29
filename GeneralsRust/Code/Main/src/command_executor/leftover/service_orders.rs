@@ -53,8 +53,8 @@ impl<'a> CommandExecutor<'a> {
             return Ok(CommandResult::InvalidTarget);
         };
         let benefactor = target
-            .healing.sole_healing_benefactor
-            .filter(|_| self.game_logic.frame <= target.healing.sole_healing_benefactor_expiration_frame);
+            .condition.healing.sole_healing_benefactor
+            .filter(|_| self.game_logic.timing.frame <= target.condition.healing.sole_healing_benefactor_expiration_frame);
         let mut any = false;
         for &unit_id in units {
             let Some(unit) = self.game_logic.host_object(unit_id) else {
@@ -62,7 +62,7 @@ impl<'a> CommandExecutor<'a> {
             };
             if !unit.can_repair()
                 || unit.status.effectively_dead
-                || unit.contained_by.is_some()
+                || unit.transit.contained_by.is_some()
                 || unit.status.under_construction
                 || benefactor.is_some_and(|id| id != unit_id)
                 || !self
@@ -74,7 +74,7 @@ impl<'a> CommandExecutor<'a> {
             {
                 continue;
             }
-            if unit.dozer_tasks.current == generals_sim::dozer::DozerTask::Repair
+            if unit.work.dozer_tasks.current == generals_sim::dozer::DozerTask::Repair
                 && unit.dozer_task_repair_target() == Some(target_id)
             {
                 continue;
@@ -116,12 +116,12 @@ impl<'a> CommandExecutor<'a> {
         if !target.is_alive()
             || target.status.under_construction
             || target.status.sold
-            || target.contained_by.is_some()
+            || target.transit.contained_by.is_some()
         {
             return Ok(CommandResult::InvalidTarget);
         }
         let target_pos = target.get_position();
-        let target_selection_radius = target.selection_radius;
+        let target_selection_radius = target.display.selection_radius;
         let target_is_repair_pad = target.is_kind_of(KindOf::RepairPad);
         let target_is_fs_airfield = target.is_kind_of(KindOf::FSAirfield);
         let mut any = false;
@@ -130,7 +130,7 @@ impl<'a> CommandExecutor<'a> {
                 .game_logic
                 .host_object(unit_id)
                 .map(|unit| {
-                    let is_damaged = unit.health.current + 0.01 < unit.health.maximum;
+                    let is_damaged = unit.active_body_ledger.health.current + 0.01 < unit.active_body_ledger.health.maximum;
                     let is_aircraft = unit.is_kind_of(KindOf::Aircraft);
                     let is_vehicle = unit.is_kind_of(KindOf::Vehicle);
                     let supports_unit = is_vehicle
@@ -144,7 +144,7 @@ impl<'a> CommandExecutor<'a> {
                         && unit.is_alive()
                         && unit.can_move()
                         && !unit.status.under_construction
-                        && unit.contained_by.is_none()
+                        && unit.transit.contained_by.is_none()
                         && is_damaged
                         && supports_unit
                         // C++ ActionManager::canGetRepairedAt accepts an
@@ -154,8 +154,8 @@ impl<'a> CommandExecutor<'a> {
                         // request.
                         && (!is_aircraft
                             || unit.status.airborne_target
-                            || (unit.surface.ground_height_from_terrain
-                                && unit.get_position().y > unit.surface.ground_height + 0.01))
+                            || (unit.motion.surface.ground_height_from_terrain
+                                && unit.get_position().y > unit.motion.surface.ground_height + 0.01))
                 })
                 .unwrap_or(false);
             if can {
@@ -211,7 +211,7 @@ impl<'a> CommandExecutor<'a> {
         ) = match self.game_logic.host_object(target_id) {
             Some(target) => (
                 target.get_position(),
-                target.selection_radius,
+                target.display.selection_radius,
                 target.is_alive(),
                 target.status.under_construction,
                 target.status.sold,
@@ -256,9 +256,9 @@ pub(super) fn repairable_structure(target: &crate::game_logic::Object) -> bool {
         && target.is_kind_of(KindOf::Structure)
         && !target.is_kind_of(KindOf::Bridge)
         && !target.is_kind_of(KindOf::BridgeTower)
-        && !target.rebuild_hole.present
+        && !target.life.rebuild_hole.present
         && !target.status.under_construction
-        && target.health.current < target.health.maximum
+        && target.active_body_ledger.health.current < target.active_body_ledger.health.maximum
 }
 
 #[cfg(test)]
@@ -279,7 +279,7 @@ mod tests {
         let mut building = ThingTemplate::new("Building");
         building.add_kind_of(KindOf::Structure).set_health(500.0);
         for template in [escort, builder, building] {
-            logic.templates.insert(template.name.clone(), template);
+            logic.definitions.templates.insert(template.name.clone(), template);
         }
         let escort = logic
             .create_object("Escort", Team::USA, Vec3::ZERO)
@@ -290,7 +290,7 @@ mod tests {
         let building = logic
             .create_object("Building", Team::USA, Vec3::X * 100.0)
             .unwrap();
-        let frame = logic.frame;
+        let frame = logic.timing.frame;
         for id in [escort, dozer] {
             logic.host_object_mut(id).unwrap().set_ai_state(
                 AIState::Moving,
@@ -299,9 +299,9 @@ mod tests {
             );
         }
         let target = logic.host_object_mut(building).unwrap();
-        target.health.current = 100.0;
-        target.healing.sole_healing_benefactor = Some(escort);
-        target.healing.sole_healing_benefactor_expiration_frame = frame;
+        target.active_body_ledger.health.current = 100.0;
+        target.condition.healing.sole_healing_benefactor = Some(escort);
+        target.condition.healing.sole_healing_benefactor_expiration_frame = frame;
         assert_eq!(
             CommandExecutor::new(&mut logic, 0)
                 .execute_repair(&[dozer], building)
@@ -313,7 +313,7 @@ mod tests {
             AIState::Moving
         );
 
-        logic.frame += 1;
+        logic.timing.frame += 1;
         assert_eq!(
             CommandExecutor::new(&mut logic, 0)
                 .execute_repair(&[escort, dozer], building)

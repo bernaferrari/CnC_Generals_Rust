@@ -217,8 +217,8 @@ fn world_with_options(
         .unwrap();
     for (id, name) in [(first, "First"), (second, "Second"), (inert, "Inert")] {
         let object = world.host_object_mut(id).unwrap();
-        object.name = name.into();
-        object.team_instance_name = "HuntTeam".into();
+        object.identity.name = name.into();
+        object.identity.team_instance_name = "HuntTeam".into();
         world.activate_team_for_host_object(id);
     }
     world

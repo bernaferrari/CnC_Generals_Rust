@@ -26,9 +26,9 @@ impl FrozenMaterialDrawFrame {
         client: &game_client::core::GameClient,
         host_epoch: u64,
     ) -> (Self, Vec<FrozenDirectDrawableShroudState>) {
-        let mut shroud = Vec::with_capacity(frame.direct_host_drawables.len());
+        let mut shroud = Vec::with_capacity(frame.poses.direct_host_drawables.len());
         let mut values = game_engine::common::fast_hash::FxHashMap::default();
-        for direct in &frame.direct_host_drawables {
+        for direct in &frame.poses.direct_host_drawables {
             // A Drawable can outlive gameplay death. Only its binding and
             // residency can establish which generation owns these values.
             if !direct.resident

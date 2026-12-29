@@ -10,9 +10,9 @@ impl GameLogic {
     /// the one link key (C++ Player.cpp:2835 counts by that key).
     fn superweapon_link_key_for_template(&self, template_name: &str) -> Option<String> {
         if let Some(key) = self
-            .templates
+            .definitions.templates
             .get(template_name)
-            .and_then(|template| template.max_simultaneous_link_key.clone())
+            .and_then(|template| template.construction.max_simultaneous_link_key.clone())
         {
             return Some(key);
         }
@@ -34,7 +34,7 @@ impl GameLogic {
                 obj.team == team
                     && obj.is_alive()
                     && self
-                        .superweapon_link_key_for_template(&obj.template_name)
+                        .superweapon_link_key_for_template(&obj.identity.template_name)
                         .is_some_and(|candidate| candidate.eq_ignore_ascii_case(&link_key))
             })
             .count() as u32
@@ -54,7 +54,7 @@ impl GameLogic {
                 obj.owner_player_id == Some(player_id)
                     && obj.is_alive()
                     && self
-                        .superweapon_link_key_for_template(&obj.template_name)
+                        .superweapon_link_key_for_template(&obj.identity.template_name)
                         .is_some_and(|candidate| candidate.eq_ignore_ascii_case(&link_key))
             })
             .count() as u32
@@ -68,7 +68,7 @@ impl GameLogic {
     }
 
     pub(crate) fn planned_cameo(&self, name: &str) -> Option<String> {
-        let template = self.object_content.receiving_module_content.as_ref()?.admitted_template(name)?;
+        let template = self.definitions.object_content.receiving_module_content.as_ref()?.admitted_template(name)?;
         let image = template.button_image_name();
         (!image.is_empty()).then(|| image.to_owned())
     }
@@ -94,8 +94,8 @@ impl GameLogic {
         // own handle catalog are authoritative; a process/scoped factory
         // uses a different template-ID space and must not be consulted.
         if let (Some(_), Some(template)) = (
-            self.object_content.receiving_module_content.as_ref(),
-            self.templates.get(template_name),
+            self.definitions.object_content.receiving_module_content.as_ref(),
+            self.definitions.templates.get(template_name),
         ) {
             let player = match player_id {
                 Some(id) => self.get_player(id),
@@ -105,7 +105,7 @@ impl GameLogic {
                 .is_some_and(|player| template.prerequisites_with_counts(self, player, batch));
         }
         let prereqs =
-            live_or_authored_production_prereqs(template_name, self.templates.get(template_name));
+            live_or_authored_production_prereqs(template_name, self.definitions.templates.get(template_name));
         for prereq in &prereqs {
             if !prereq.is_satisfied_with_counter(
                 |science| self.host_player_has_prereq_science(player_id, team, science),
@@ -144,7 +144,7 @@ impl GameLogic {
             return false;
         };
         let Some(name) = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.science_name(science))
         else {
@@ -202,7 +202,7 @@ impl GameLogic {
     /// C++ MaxSimultaneousOfType Superweapon residual gate.
     pub fn can_start_superweapon_building(&self, team: Team, template_name: &str) -> bool {
         use crate::game_logic::host_superweapon_kindof::superweapon_max_simultaneous_allowed;
-        let Some(template) = self.templates.get(template_name) else {
+        let Some(template) = self.definitions.templates.get(template_name) else {
             return true;
         };
         // Retail PUC/Nuke/Scud Object INI author
@@ -217,7 +217,7 @@ impl GameLogic {
             return true;
         }
         let Some(max) =
-            superweapon_max_simultaneous_allowed(self.match_rules.skirmish_rules.limit_superweapons)
+            superweapon_max_simultaneous_allowed(self.rules.match_rules.skirmish_rules.limit_superweapons)
         else {
             return true;
         };
@@ -232,7 +232,7 @@ impl GameLogic {
         template_name: &str,
     ) -> bool {
         use crate::game_logic::host_superweapon_kindof::superweapon_max_simultaneous_allowed;
-        let Some(template) = self.templates.get(template_name) else {
+        let Some(template) = self.definitions.templates.get(template_name) else {
             return true;
         };
         // Retail PUC/Nuke/Scud Object INI author
@@ -247,7 +247,7 @@ impl GameLogic {
             return true;
         }
         let Some(max) =
-            superweapon_max_simultaneous_allowed(self.match_rules.skirmish_rules.limit_superweapons)
+            superweapon_max_simultaneous_allowed(self.rules.match_rules.skirmish_rules.limit_superweapons)
         else {
             return true;
         };
@@ -267,11 +267,11 @@ impl GameLogic {
             if obj.team != team || !obj.is_alive() {
                 continue;
             }
-            if obj.template_name.eq_ignore_ascii_case(template_name) {
+            if obj.identity.template_name.eq_ignore_ascii_case(template_name) {
                 n = n.saturating_add(1);
             }
             // Queued production.
-            if let Some(b) = obj.building_data.as_ref() {
+            if let Some(b) = obj.work.building_data.as_ref() {
                 for item in &b.production_queue {
                     if item.template_name.eq_ignore_ascii_case(template_name) {
                         n = n.saturating_add(1);
@@ -293,10 +293,10 @@ impl GameLogic {
             if obj.owner_player_id != Some(player_id) || !obj.is_alive() {
                 continue;
             }
-            if obj.template_name.eq_ignore_ascii_case(template_name) {
+            if obj.identity.template_name.eq_ignore_ascii_case(template_name) {
                 count = count.saturating_add(1);
             }
-            if let Some(building) = obj.building_data.as_ref() {
+            if let Some(building) = obj.work.building_data.as_ref() {
                 for item in &building.production_queue {
                     if item.template_name.eq_ignore_ascii_case(template_name) {
                         count = count.saturating_add(1);
@@ -309,7 +309,7 @@ impl GameLogic {
 
     /// C++ `ThingTemplate::getMaxSimultaneousOfType` with live SW restriction.
     pub fn template_max_simultaneous_of_type(&self, template: &ThingTemplate) -> u32 {
-        let restriction = if self.match_rules.skirmish_rules.limit_superweapons {
+        let restriction = if self.rules.match_rules.skirmish_rules.limit_superweapons {
             crate::game_logic::host_superweapon_kindof::SUPERWEAPON_MAX_SIMULTANEOUS_WHEN_LIMITED
         } else {
             0
@@ -323,12 +323,12 @@ impl GameLogic {
         wanted: &ThingTemplate,
         wanted_name: &str,
     ) -> bool {
-        if obj.template_name.eq_ignore_ascii_case(wanted_name) {
+        if obj.identity.template_name.eq_ignore_ascii_case(wanted_name) {
             return true;
         }
         let candidate = self
-            .templates
-            .get(&obj.template_name)
+            .definitions.templates
+            .get(&obj.identity.template_name)
             .unwrap_or(&obj.thing().template);
         candidate.counts_toward_max_simultaneous_of(wanted)
     }
@@ -341,7 +341,7 @@ impl GameLogic {
         player_id: u32,
         template_name: &str,
     ) -> u32 {
-        let Some(wanted) = self.templates.get(template_name) else {
+        let Some(wanted) = self.definitions.templates.get(template_name) else {
             return self.count_player_units_of_template_owned_or_queued(player_id, template_name);
         };
         let check_queue = !wanted.is_kind_of(KindOf::Structure);
@@ -354,7 +354,7 @@ impl GameLogic {
                 count = count.saturating_add(1);
             }
             if check_queue {
-                if let Some(building) = obj.building_data.as_ref() {
+                if let Some(building) = obj.work.building_data.as_ref() {
                     for item in &building.production_queue {
                         if item.template_name.eq_ignore_ascii_case(template_name) {
                             count = count.saturating_add(1);
@@ -371,7 +371,7 @@ impl GameLogic {
         team: Team,
         template_name: &str,
     ) -> u32 {
-        let Some(wanted) = self.templates.get(template_name) else {
+        let Some(wanted) = self.definitions.templates.get(template_name) else {
             return self.count_team_units_of_template_owned_or_queued(team, template_name);
         };
         let check_queue = !wanted.is_kind_of(KindOf::Structure);
@@ -384,7 +384,7 @@ impl GameLogic {
                 count = count.saturating_add(1);
             }
             if check_queue {
-                if let Some(building) = obj.building_data.as_ref() {
+                if let Some(building) = obj.work.building_data.as_ref() {
                     for item in &building.production_queue {
                         if item.template_name.eq_ignore_ascii_case(template_name) {
                             count = count.saturating_add(1);
@@ -403,7 +403,7 @@ impl GameLogic {
         team: Team,
         template_name: &str,
     ) -> bool {
-        let Some(template) = self.templates.get(template_name) else {
+        let Some(template) = self.definitions.templates.get(template_name) else {
             return true;
         };
         let max = self.template_max_simultaneous_of_type(template);
@@ -431,7 +431,7 @@ impl GameLogic {
         };
 
         let occupied = self
-            .airfields.parking
+            .logistics.airfields.parking
             .stalls(airfield_id)
             .into_iter()
             .flatten()
@@ -441,16 +441,16 @@ impl GameLogic {
                 self.objects.get(id).is_some_and(|object| {
                     object.is_alive()
                         && (object.is_kind_of(KindOf::Aircraft)
-                            || object.object_type == ObjectType::Aircraft)
-                        && object.producer_id == Some(airfield_id)
+                            || object.identity.object_type == ObjectType::Aircraft)
+                        && object.work.producer_id == Some(airfield_id)
                 })
             })
             .count() as u32;
 
         let mut queued = 0u32;
-        if let Some(building) = airfield.building_data.as_ref() {
+        if let Some(building) = airfield.work.building_data.as_ref() {
             for item in &building.production_queue {
-                let Some(template) = self.templates.get(&item.template_name) else {
+                let Some(template) = self.definitions.templates.get(&item.template_name) else {
                     // C++ needs the actual ThingTemplate to decide whether
                     // `shouldReserveDoorWhenQueued` applies.  Do not guess
                     // from a name and accidentally overbook a parking slot.
@@ -475,7 +475,7 @@ impl GameLogic {
             Some(owner) => owner == player_id,
             None => Player::sole_faction_owner(
                 object.team,
-                self.players.values().map(|p| (p.id, p.team)),
+                self.roster.players.values().map(|p| (p.id, p.team)),
             ) == Some(player_id),
         }
     }
@@ -486,48 +486,48 @@ impl GameLogic {
     /// ThingTemplate.cpp:1253-1272 via
     /// `ProductionPrerequisite::getAllPossibleBuildFacilityTemplates`).
     pub fn invalidate_build_facility_template_names_cache(&self) {
-        *self.template_cache.build_facility_template_names_cache.borrow_mut() = None;
-        *self.template_cache.fx_template_drawings_cache.borrow_mut() = None;
-        *self.template_cache.known_template_names_cache.borrow_mut() = None;
-        *self.template_cache.template_alias_names_cache.borrow_mut() = None;
+        *self.definitions.template_cache.build_facility_template_names_cache.borrow_mut() = None;
+        *self.definitions.template_cache.fx_template_drawings_cache.borrow_mut() = None;
+        *self.definitions.template_cache.known_template_names_cache.borrow_mut() = None;
+        *self.definitions.template_cache.template_alias_names_cache.borrow_mut() = None;
     }
 
     /// Sorted template names (first 512) frozen into every PresentationFrame.
     /// Rebuilt only when the template set changes, not per presentation update.
     pub(crate) fn presentation_templates(&self) -> crate::presentation_frame::PresentationTemplates {
-        if let Some(cached) = self.template_cache.known_template_names_cache.borrow().as_ref()
-            && cached.count == self.templates.len()
+        if let Some(cached) = self.definitions.template_cache.known_template_names_cache.borrow().as_ref()
+            && cached.count == self.definitions.templates.len()
         {
             return cached.clone();
         }
-        let mut names: Vec<String> = self.templates.keys().cloned().collect();
+        let mut names: Vec<String> = self.definitions.templates.keys().cloned().collect();
         names.sort();
         names.truncate(512);
         let frozen = crate::presentation_frame::PresentationTemplates {
-            count: self.templates.len(),
+            count: self.definitions.templates.len(),
             names: std::sync::Arc::new(names),
             #[cfg(gpui_menu_native)]
-            hud: self.templates.iter().map(|(name, t)| {
+            hud: self.definitions.templates.iter().map(|(name, t)| {
                 let data = crate::presentation_frame::HudTemplate {
                     label: t.display_name.clone(),
                     image: self.planned_cameo(name),
-                    energy: t.energy_production,
-                    seconds: t.build_time,
+                    energy: t.power_plant.energy_production,
+                    seconds: t.construction.build_time,
                     needs: t.required_buildings(),
                 };
                 (name.clone(), data)
             }).collect::<std::collections::HashMap<_, _>>().into(),
         };
-        *self.template_cache.known_template_names_cache.borrow_mut() = Some(frozen.clone());
+        *self.definitions.template_cache.known_template_names_cache.borrow_mut() = Some(frozen.clone());
         frozen
     }
 
     pub fn build_facility_template_names(&self) -> std::sync::Arc<std::collections::HashSet<String>> {
-        if let Some(cached) = self.template_cache.build_facility_template_names_cache.borrow().as_ref() {
+        if let Some(cached) = self.definitions.template_cache.build_facility_template_names_cache.borrow().as_ref() {
             return std::sync::Arc::clone(cached);
         }
         let names = std::sync::Arc::new(self.compute_build_facility_template_names());
-        *self.template_cache.build_facility_template_names_cache.borrow_mut() = Some(std::sync::Arc::clone(&names));
+        *self.definitions.template_cache.build_facility_template_names_cache.borrow_mut() = Some(std::sync::Arc::clone(&names));
         names
     }
 
@@ -538,11 +538,11 @@ impl GameLogic {
         // rather than walking it once for every prerequisite. Keep the first
         // template for duplicate IDs, matching find_by_template_id.
         let mut template_names_by_id = None;
-        for template in self.templates.values() {
+        for template in self.definitions.templates.values() {
             if template.kind_of.contains(&KindOf::CommandCenter) {
                 names.insert(template.name.to_ascii_lowercase());
             }
-            for prereq in &template.production_prerequisites {
+            for prereq in &template.construction.production_prerequisites {
                 for (i, rec) in prereq.get_unit_prereqs().iter().enumerate() {
                     // C++ stops at the first record not OR'd with its predecessor.
                     if (i > 0 && !rec.flags.has_or_with_prev()) || i >= MAX_BF {
@@ -552,7 +552,7 @@ impl GameLogic {
                         .unit
                         .and_then(|handle| {
                             if let Some(name) =
-                                template.prerequisite_definitions.template_name(handle)
+                                template.construction.prerequisite_definitions.template_name(handle)
                             {
                                 return Some(name.to_owned());
                             }
@@ -622,8 +622,8 @@ fn live_or_authored_production_prereqs(
         return tmpl.get_prereqs().to_vec();
     }
     if let Some(template) = live {
-        if !template.production_prerequisites.is_empty() {
-            return template.production_prerequisites.clone();
+        if !template.construction.production_prerequisites.is_empty() {
+            return template.construction.production_prerequisites.clone();
         }
     }
     // C++ FactionBuilding.ini / Science-authored `Prerequisites`:
@@ -657,10 +657,10 @@ fn template_name_for_handle(
 }
 
 fn object_matches_prereq_template(obj: &Object, required: &str) -> bool {
-    if obj.template_name.eq_ignore_ascii_case(required) {
+    if obj.identity.template_name.eq_ignore_ascii_case(required) {
         return true;
     }
-    let Some(owned) = leftover_thing_template(&obj.template_name) else {
+    let Some(owned) = leftover_thing_template(&obj.identity.template_name) else {
         return false;
     };
     let Some(wanted) = leftover_thing_template(required) else {

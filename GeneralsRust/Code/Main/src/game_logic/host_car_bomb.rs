@@ -216,13 +216,13 @@ pub(crate) fn definition_has_carbomb_weapon_set(
 impl crate::game_logic::Object {
     pub(crate) fn authors_carbomb_weapon_set(&self) -> bool {
         self.get_template()
-            .receiving_object_definition
+            .modules.receiving_object_definition
             .as_deref()
             .is_some_and(definition_has_carbomb_weapon_set)
     }
     pub(crate) fn has_authored_railroad_behavior(&self) -> bool {
         self.get_template()
-            .receiving_object_definition
+            .modules.receiving_object_definition
             .as_deref()
             .is_some_and(|definition| {
                 definition
@@ -240,7 +240,7 @@ pub fn hijack_target_rejected(target: &crate::game_logic::Object) -> bool {
     if !target.is_alive() {
         return true;
     }
-    if target.thing().template.immune_to_capture || target.is_kind_of(KindOf::ImmuneToCapture) {
+    if target.thing().template.capture.immune_to_capture || target.is_kind_of(KindOf::ImmuneToCapture) {
         return true;
     }
     if target.is_kind_of(KindOf::Aircraft) || target.status.airborne_target {

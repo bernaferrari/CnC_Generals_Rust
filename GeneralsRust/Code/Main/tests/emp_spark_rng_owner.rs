@@ -50,11 +50,11 @@ fn interleaved_emp_sparks_use_receiving_rng_and_particle_registry() {
         .unwrap()
         .logic_rng_seed_words;
     let victim = second.host_object(second_victim).unwrap();
-    let geom = second.templates[VICTIM].geometry_info;
+    let geom = second.definitions.templates[VICTIM].geometry.geometry_info;
     let height = if geom.height > 0.0 {
         geom.height
     } else {
-        victim.selection_radius.max(1.0)
+        victim.display.selection_radius.max(1.0)
     };
     let footprint =
         generals_main::game_logic::host_hero_abilities::disable_fx_footprint_area(
@@ -62,7 +62,7 @@ fn interleaved_emp_sparks_use_receiving_rng_and_particle_registry() {
             geom.geom_type as u32,
             geom.major_radius,
             geom.minor_radius,
-            victim.selection_radius,
+            victim.display.selection_radius,
         );
     let emitter_count = generals_main::game_logic::host_emp_pulse::emp_spark_emitter_count(
         footprint, height,

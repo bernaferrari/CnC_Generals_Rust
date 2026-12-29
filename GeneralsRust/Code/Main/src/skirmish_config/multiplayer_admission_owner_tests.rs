@@ -46,8 +46,8 @@ fn receiving_palette_controls_actual_admission_and_retained_original_record() {
             apply_skirmish_config_with_multiplayer_settings(&mut a, &config, &first).unwrap();
             let config = crate::skirmish_config::lobby_definition_tests::slot_config(&b, &config);
             apply_skirmish_config_with_multiplayer_settings(&mut b, &config, &second).unwrap();
-            let saved_a = a.player_setup.initial_skirmish_admission.as_ref().unwrap();
-            let saved_b = b.player_setup.initial_skirmish_admission.as_ref().unwrap();
+            let saved_a = a.definitions.player_setup.initial_skirmish_admission.as_ref().unwrap();
+            let saved_b = b.definitions.player_setup.initial_skirmish_admission.as_ref().unwrap();
             let info_a = saved_a
                 .source
                 .as_ref()
@@ -88,7 +88,7 @@ fn receiving_palette_controls_actual_admission_and_retained_original_record() {
                 );
             }
             assert_ne!(info_a.slots[0].color, info_a.slots[1].color);
-            assert_eq!(a.logic_random.seed_words(), b.logic_random.seed_words());
+            assert_eq!(a.timing.logic_random.seed_words(), b.timing.logic_random.seed_words());
             let observer_a = a.replay_observer_player_id().expect("first observer");
             let observer_b = b.replay_observer_player_id().expect("second observer");
             assert_eq!(observer_a, observer_b);
@@ -109,7 +109,7 @@ fn receiving_palette_controls_actual_admission_and_retained_original_record() {
                 // Dict keys are this world's NameKeys (C++ TheNameKeyGenerator);
                 // read the prepared side under the world's own services.
                 world.with_own_services(|| {
-                    let sides = &world.player_setup.prepared_map_sides;
+                    let sides = &world.definitions.player_setup.prepared_map_sides;
                     let side = sides
                         .find_side_info(
                             "ReplayObserver",
@@ -129,7 +129,7 @@ fn receiving_palette_controls_actual_admission_and_retained_original_record() {
                     );
                 });
             }
-            let before = a.player_setup.initial_skirmish_admission.clone();
+            let before = a.definitions.player_setup.initial_skirmish_admission.clone();
             assert!(
                 apply_skirmish_config_with_multiplayer_settings(
                     &mut a,
@@ -139,7 +139,7 @@ fn receiving_palette_controls_actual_admission_and_retained_original_record() {
                 .is_err()
             );
             assert_eq!(
-                a.player_setup.initial_skirmish_admission, before,
+                a.definitions.player_setup.initial_skirmish_admission, before,
                 "failed admission must not reset the receiving world"
             );
         },
@@ -220,8 +220,8 @@ fn client_setup_admits_each_worlds_shroud_and_exact_palette_selection() {
             let common = game_engine::common::common_services::common_services();
             let mut a = GameLogic::new();
             let mut b = GameLogic::new();
-            a.player_setup.player_template_definitions = Some(definitions.clone());
-            b.player_setup.player_template_definitions = Some(definitions);
+            a.definitions.player_setup.player_template_definitions = Some(definitions.clone());
+            b.definitions.player_setup.player_template_definitions = Some(definitions);
             let object_source = r#"
 Object AmericaCommandCenter
   KindOf = STRUCTURE COMMANDCENTER
@@ -246,30 +246,30 @@ End
                     "owner-setup-objects.ini".into(), object_source.to_owned(),
                 )]).expect("admit ordered authored objects to receiving world");
             }
-            a.player_setup.multiplayer_definitions = Some(Arc::new(first.clone()));
-            b.player_setup.multiplayer_definitions = Some(Arc::new(second.clone()));
+            a.definitions.player_setup.multiplayer_definitions = Some(Arc::new(first.clone()));
+            b.definitions.player_setup.multiplayer_definitions = Some(Arc::new(second.clone()));
 
             for (world, ambient, day, night, fog) in [
                 (&mut a, &second, (0x12, 0x34, 0x56), (0x11, 0x12, 0x13), true),
                 (&mut b, &first, (0xab, 0xcd, 0xef), (0x31, 0x32, 0x33), false),
             ] {
                 common.ini.gameplay_defs.write().multiplayer = ambient.clone();
-                let settings = world.player_setup.multiplayer_definitions.clone().unwrap();
+                let settings = world.definitions.player_setup.multiplayer_definitions.clone().unwrap();
                 let config = config_from_client_skirmish_setup_with_definitions(
-                    &setup, None, world.player_setup.player_template_definitions.as_ref(), &settings,
+                    &setup, None, world.definitions.player_setup.player_template_definitions.as_ref(), &settings,
                 ).unwrap();
                 assert_eq!(config.slots[0].color_rgb, day);
                 assert_eq!(config.rules.fog_of_war, fog);
                 apply_skirmish_config(world, &config).unwrap();
-                assert!(world.templates.contains_key("OwnerBuilding"), "authored placement template survives NewGame");
+                assert!(world.definitions.templates.contains_key("OwnerBuilding"), "authored placement template survives NewGame");
                 let player = world.get_player(0).unwrap();
                 assert_eq!(player.color_rgb, day);
                 assert_eq!(player.color_night_rgb, night);
-                let original = world.player_setup.initial_skirmish_admission.as_ref().unwrap()
+                let original = world.definitions.player_setup.initial_skirmish_admission.as_ref().unwrap()
                     .source.as_ref().expect("original client GameInfo retained");
                 assert_eq!(original.slots[0].color, 1);
                 assert_eq!(original.slots[0].orig_color, 1);
-                world.world_services.shroud().lock().unwrap().init_shroud_grid(128.0, 128.0);
+                world.services.world_services.shroud().lock().unwrap().init_shroud_grid(128.0, 128.0);
                 let position = glam::Vec3::new(40.0, 0.0, 40.0);
                 assert!(!world.is_build_location_shroud_clear(0, position));
                 let result = world.legal_build_code_at(Team::USA, position, "OwnerBuilding");
@@ -287,7 +287,7 @@ End
                 max_fps: 30,
             };
             let converted = config_from_skirmish_launch_with_definitions(
-                &launch, a.player_setup.player_template_definitions.as_ref(), &first,
+                &launch, a.definitions.player_setup.player_template_definitions.as_ref(), &first,
             ).unwrap();
             assert!(!converted.rules.fog_of_war, "launch descriptor owns its fog value");
             assert_eq!(converted.slots[0].color_rgb, (0x12, 0x34, 0x56));

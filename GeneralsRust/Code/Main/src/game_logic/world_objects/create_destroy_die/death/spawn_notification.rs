@@ -23,7 +23,7 @@ impl ObjectDeathSpawnNotificationHost for OwnedObjectDeathSpawnNotificationHost<
         Some(ObjectDeathSpawnFacts {
             exact_instance_live: self.world.spawn_identity_matches(id, self.birth, self.epoch),
             on_die_started: object.status.on_die_started,
-            producer_id: object.producer_id.map(|producer| producer.0),
+            producer_id: object.work.producer_id.map(|producer| producer.0),
         })
     }
 
@@ -36,14 +36,14 @@ impl ObjectDeathSpawnNotificationHost for OwnedObjectDeathSpawnNotificationHost<
         let spec = GameLogic::resolve_host_spawn_behavior_spec(producer);
         Some(ObjectDeathSpawnerFacts {
             spawn_behavior_present: spec.is_some(),
-            dead_spawn_member: producer.spawn_behavior.contains_child(
+            dead_spawn_member: producer.life.spawn_behavior.contains_child(
                 ObjectId(dead_spawn),
                 &self.birth,
             ),
             replacement_delay: spec.as_ref().map_or(0, |spec| spec.replacement_delay),
-            current_frame: self.world.frame,
-            aggregate_health: producer.spawn_behavior.schedule.aggregate_health,
-            spawn_count: producer.spawn_behavior.schedule.spawn_count as u32,
+            current_frame: self.world.timing.frame,
+            aggregate_health: producer.life.spawn_behavior.schedule.aggregate_health,
+            spawn_count: producer.life.spawn_behavior.schedule.spawn_count as u32,
         })
     }
 
@@ -54,11 +54,11 @@ impl ObjectDeathSpawnNotificationHost for OwnedObjectDeathSpawnNotificationHost<
         replacement_due_frame: u32,
     ) {
         if let Some(producer) = self.world.objects.get_mut(&ObjectId(producer_id)) {
-            producer.spawn_behavior.schedule.enqueue_replacement(replacement_due_frame);
-            let _ = producer.spawn_behavior.forget_child(ObjectId(dead_spawn), &self.birth);
+            producer.life.spawn_behavior.schedule.enqueue_replacement(replacement_due_frame);
+            let _ = producer.life.spawn_behavior.forget_child(ObjectId(dead_spawn), &self.birth);
             // SpawnBehavior.cpp:745-747 erases the roster member and then
             // decrements the independent count without a floor.
-            producer.spawn_behavior.schedule.spawn_count = producer.spawn_behavior.schedule.spawn_count.wrapping_sub(1);
+            producer.life.spawn_behavior.schedule.spawn_count = producer.life.spawn_behavior.schedule.spawn_count.wrapping_sub(1);
         }
     }
 
@@ -151,13 +151,13 @@ End
         let child = world
             .create_object("SpawnDeathChild", Team::GLA, Vec3::ZERO)
             .unwrap();
-        let birth = world.host_object(child).unwrap().visual_object_generation;
+        let birth = world.host_object(child).unwrap().display.visual_object_generation;
         {
             let parent_object = world.host_object_mut(parent).unwrap();
-            parent_object.spawn_behavior.remember_child(child, birth, None);
-            parent_object.spawn_behavior.schedule.spawn_count = 1;
+            parent_object.life.spawn_behavior.remember_child(child, birth, None);
+            parent_object.life.spawn_behavior.schedule.spawn_count = 1;
         }
-        world.host_object_mut(child).unwrap().producer_id = Some(parent);
+        world.host_object_mut(child).unwrap().work.producer_id = Some(parent);
         world.set_current_frame(7);
         (world, parent, child)
     }
@@ -169,26 +169,26 @@ End
         start_normal_death(&mut world, child);
 
         let parent_object = world.host_object(parent).unwrap();
-        assert_eq!(parent_object.spawn_behavior.schedule.replacement_times(), &[52]);
-        assert!(parent_object.spawn_behavior.child_births().is_empty());
+        assert_eq!(parent_object.life.spawn_behavior.schedule.replacement_times(), &[52]);
+        assert!(parent_object.life.spawn_behavior.child_births().is_empty());
     }
 
     #[test]
     fn object_death_spawn_notification_rejects_producer_id_without_roster_membership() {
         let (mut world, parent, child) = fixture(false);
-        let birth = world.host_object(child).unwrap().visual_object_generation;
+        let birth = world.host_object(child).unwrap().display.visual_object_generation;
         assert!(
             world
                 .host_object_mut(parent)
                 .unwrap()
-                .spawn_behavior.forget_child(child, &birth)
+                .life.spawn_behavior.forget_child(child, &birth)
         );
 
         start_normal_death(&mut world, child);
 
         let parent_object = world.host_object(parent).unwrap();
-        assert!(parent_object.spawn_behavior.schedule.replacement_times().is_empty());
-        assert!(parent_object.spawn_behavior.child_births().is_empty());
+        assert!(parent_object.life.spawn_behavior.schedule.replacement_times().is_empty());
+        assert!(parent_object.life.spawn_behavior.child_births().is_empty());
     }
 
     #[test]
@@ -197,7 +197,7 @@ End
 
         start_normal_death(&mut world, child);
 
-        assert_eq!(world.host_object(parent).unwrap().spawn_behavior.schedule.spawn_count, 0);
+        assert_eq!(world.host_object(parent).unwrap().life.spawn_behavior.schedule.spawn_count, 0);
         assert!(world.host_object(parent).unwrap().status.destroyed);
         assert!(
             world
@@ -217,19 +217,19 @@ End
         peer.with_own_services(|| start_normal_death(&mut owner, child));
 
         assert_eq!(
-            owner.host_object(parent).unwrap().spawn_behavior.schedule.replacement_times(),
+            owner.host_object(parent).unwrap().life.spawn_behavior.schedule.replacement_times(),
             &[52]
         );
-        assert!(owner.host_object(parent).unwrap().spawn_behavior.child_births().is_empty());
+        assert!(owner.host_object(parent).unwrap().life.spawn_behavior.child_births().is_empty());
         assert!(
             peer
                 .host_object(peer_parent)
                 .unwrap()
-                .spawn_behavior.schedule.replacement_times()
+                .life.spawn_behavior.schedule.replacement_times()
                 .is_empty()
         );
         assert_eq!(
-            peer.host_object(peer_parent).unwrap().spawn_behavior.child_births().len(),
+            peer.host_object(peer_parent).unwrap().life.spawn_behavior.child_births().len(),
             1
         );
     }

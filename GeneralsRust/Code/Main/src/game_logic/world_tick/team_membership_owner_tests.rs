@@ -18,7 +18,7 @@ fn owner() -> GameLogic {
     );
     let mut template = ThingTemplate::new("RosterUnit");
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     world
 }
 fn members(world: &GameLogic) -> Vec<u32> {
@@ -111,7 +111,7 @@ fn explicit_named_admission_moves_member_out_of_default_before_observation() {
             Some(1),
         )
         .unwrap();
-    world.host_object_mut(unit).unwrap().team_instance_name = "NamedRoster".into();
+    world.host_object_mut(unit).unwrap().identity.team_instance_name = "NamedRoster".into();
     world.activate_team_for_host_object(unit);
     let mut factory = world.team_factory.lock().unwrap();
     assert!(
@@ -140,10 +140,10 @@ fn missing_exact_identity_does_not_retarget_an_existing_same_name_team() {
         .create_object_for_player("RosterUnit", 1, glam::Vec3::ZERO)
         .unwrap();
     let before = members(&world);
-    world.host_object_mut(unit).unwrap().team_instance_id = Some(u32::MAX);
+    world.host_object_mut(unit).unwrap().identity.team_instance_id = Some(u32::MAX);
     world.activate_team_for_host_object(unit);
     assert_eq!(
-        world.host_object(unit).unwrap().team_instance_id,
+        world.host_object(unit).unwrap().identity.team_instance_id,
         Some(u32::MAX)
     );
     assert_eq!(members(&world), before);
@@ -214,10 +214,10 @@ fn native_authored_merge_uses_borrowed_interpreter_then_retires_source_and_activ
             Some(1),
         )
         .unwrap();
-    world.host_object_mut(unit).unwrap().team_instance_name = "SourceTeam".into();
-    world.host_object_mut(unit).unwrap().team_instance_id = None;
+    world.host_object_mut(unit).unwrap().identity.team_instance_name = "SourceTeam".into();
+    world.host_object_mut(unit).unwrap().identity.team_instance_id = None;
     world.activate_team_for_host_object(unit);
-    let source_id = world.host_object(unit).unwrap().team_instance_id.unwrap();
+    let source_id = world.host_object(unit).unwrap().identity.team_instance_id.unwrap();
     camera_create_prototype(&mut world, "CreatedTeam", false);
     world.install_owned_script_engine(camera_create_engine());
     let mut merge = ScriptAction::new(ScriptActionType::TeamMergeIntoTeam);
@@ -229,17 +229,17 @@ fn native_authored_merge_uses_borrowed_interpreter_then_retires_source_and_activ
     world
         .with_owned_script_engine(|engine, world| {
             assert!(
-                world.scripting.session_scripts.is_none(),
+                world.scenario.scripting.session_scripts.is_none(),
                 "exercise actual borrowed interpreter"
             );
             world.execute_script_team_actions(world.script_execution_for(engine), &merge, None);
             assert_eq!(
-                world.session_view.impulse.intensity, 2.0,
+                world.view.session_view.impulse.intensity, 2.0,
                 "callback completes before authored action returns"
             );
         })
         .unwrap();
-    assert!(world.scripting.session_scripts.is_some());
+    assert!(world.scenario.scripting.session_scripts.is_some());
     let factory = world.team_factory.lock().unwrap();
     assert!(factory.instances().find_by_id(source_id).is_none());
     let team = factory.instances().snapshot_for_prototype("CreatedTeam").remove(0);
@@ -247,11 +247,11 @@ fn native_authored_merge_uses_borrowed_interpreter_then_retires_source_and_activ
     assert!(team.is_active());
     assert_eq!(team.get_members(), [unit.0]);
     assert_eq!(
-        world.host_object(unit).unwrap().team_instance_id,
+        world.host_object(unit).unwrap().identity.team_instance_id,
         Some(team.get_id())
     );
-    assert_eq!(peer.session_view.impulse.intensity, 0.0);
-    assert!(peer.script_view.pending_screen_shakes.is_empty());
+    assert_eq!(peer.view.session_view.impulse.intensity, 0.0);
+    assert!(peer.mission.script_view.pending_screen_shakes.is_empty());
 }
 
 #[test]
@@ -263,18 +263,18 @@ fn native_team_implicit_find_runs_create_shake_in_receiving_interpreter_once() {
         .unwrap();
     camera_create_prototype(&mut world, "CreatedTeam", false);
     world.install_owned_script_engine(camera_create_engine());
-    world.host_object_mut(unit).unwrap().team_instance_name = "CreatedTeam".into();
-    world.host_object_mut(unit).unwrap().team_instance_id = None;
+    world.host_object_mut(unit).unwrap().identity.team_instance_name = "CreatedTeam".into();
+    world.host_object_mut(unit).unwrap().identity.team_instance_id = None;
     world.activate_team_for_host_object(unit);
-    assert_eq!(world.session_view.impulse.intensity, 2.0);
+    assert_eq!(world.view.session_view.impulse.intensity, 2.0);
     assert!(
-        world.script_view.pending_screen_shakes.is_empty(),
+        world.mission.script_view.pending_screen_shakes.is_empty(),
         "borrowed callback must not leave a delayed duplicate"
     );
     world.activate_team_for_host_object(unit);
-    assert_eq!(world.session_view.impulse.intensity, 2.0);
-    assert_eq!(peer.session_view.impulse.intensity, 0.0);
-    assert!(peer.script_view.pending_screen_shakes.is_empty());
+    assert_eq!(world.view.session_view.impulse.intensity, 2.0);
+    assert_eq!(peer.view.session_view.impulse.intensity, 0.0);
+    assert!(peer.mission.script_view.pending_screen_shakes.is_empty());
 }
 
 #[test]
@@ -346,12 +346,12 @@ fn native_nested_authored_create_keeps_current_interpreter_and_exact_team_identi
     let unit = world
         .create_object_for_player("RosterUnit", 1, glam::Vec3::ZERO)
         .unwrap();
-    world.host_object_mut(unit).unwrap().team_instance_name = "OuterTeam".into();
-    world.host_object_mut(unit).unwrap().team_instance_id = None;
+    world.host_object_mut(unit).unwrap().identity.team_instance_name = "OuterTeam".into();
+    world.host_object_mut(unit).unwrap().identity.team_instance_id = None;
     world
         .with_owned_script_engine(|engine, world| {
             world.admit_team_for_host_object(unit, Some(world.script_execution_for(engine)), true);
-            assert_eq!(world.session_view.impulse.intensity, 2.0);
+            assert_eq!(world.view.session_view.impulse.intensity, 2.0);
             let factory = world.team_factory.lock().unwrap();
             let inner = factory.instances().snapshot_for_prototype("InnerTeam").remove(0);
             let inner = inner.read().unwrap();
@@ -359,14 +359,14 @@ fn native_nested_authored_create_keeps_current_interpreter_and_exact_team_identi
             let member = ObjectId(inner.get_members()[0]);
             assert_ne!(member, unit);
             assert_eq!(
-                world.host_object(member).unwrap().team_instance_id,
+                world.host_object(member).unwrap().identity.team_instance_id,
                 Some(inner.get_id())
             );
         })
         .unwrap();
-    assert_eq!(peer.session_view.impulse.intensity, 0.0);
-    assert!(peer.script_view.pending_screen_shakes.is_empty());
-    assert!(world.scripting.session_scripts.is_some());
+    assert_eq!(peer.view.session_view.impulse.intensity, 0.0);
+    assert!(peer.mission.script_view.pending_screen_shakes.is_empty());
+    assert!(world.scenario.scripting.session_scripts.is_some());
 }
 
 #[test]
@@ -376,8 +376,8 @@ fn native_death_notification_never_creates_or_retargets_a_same_name_team() {
         .create_object_for_player("RosterUnit", 1, glam::Vec3::ZERO)
         .unwrap();
     camera_create_prototype(&mut world, "MissingResident", false);
-    world.host_object_mut(unit).unwrap().team_instance_name = "MissingResident".into();
-    world.host_object_mut(unit).unwrap().team_instance_id = None;
+    world.host_object_mut(unit).unwrap().identity.team_instance_name = "MissingResident".into();
+    world.host_object_mut(unit).unwrap().identity.team_instance_id = None;
     world
         .notify_owned_team_of_object_death_with_effects(unit, None, &mut Default::default(), None)
         .unwrap();
@@ -407,7 +407,7 @@ fn native_death_notification_never_creates_or_retargets_a_same_name_team() {
     first.write().unwrap().add_member(unit.0);
     second.write().unwrap().add_member(unit.0);
     let identity = first.read().unwrap().get_id();
-    world.host_object_mut(unit).unwrap().team_instance_id = Some(identity);
+    world.host_object_mut(unit).unwrap().identity.team_instance_id = Some(identity);
     world
         .notify_owned_team_of_object_death_with_effects(unit, None, &mut Default::default(), None)
         .unwrap();
@@ -421,8 +421,8 @@ fn native_death_notification_never_creates_or_retargets_a_same_name_team() {
         second.read().unwrap().has_member(unit.0),
         "newer same-name sibling is not the resident team"
     );
-    assert_eq!(world.session_view.impulse.intensity, 0.0);
-    assert!(world.script_view.pending_screen_shakes.is_empty());
+    assert_eq!(world.view.session_view.impulse.intensity, 0.0);
+    assert!(world.mission.script_view.pending_screen_shakes.is_empty());
 }
 
 #[test]
@@ -452,8 +452,8 @@ fn death_runs_the_resident_team_script_on_the_receiving_world_once() {
             .create_object_for_player("RosterUnit", 1, glam::Vec3::ZERO)
             .unwrap();
         let object = world.host_object_mut(member).unwrap();
-        object.team_instance_name = "DeathTeam".into();
-        object.team_instance_id = None;
+        object.identity.team_instance_name = "DeathTeam".into();
+        object.identity.team_instance_id = None;
         world.activate_team_for_host_object(member);
 
         let mut action = ScriptAction::new(ScriptActionType::ScreenShake);
@@ -487,11 +487,11 @@ fn death_runs_the_resident_team_script_on_the_receiving_world_once() {
     let peer_member = configure(&mut peer);
     assert_eq!(member, peer_member);
     world.mark_object_for_destruction(member, None).unwrap();
-    assert_eq!(world.session_view.impulse.intensity, 2.0);
-    assert_eq!(peer.session_view.impulse.intensity, 0.0);
+    assert_eq!(world.view.session_view.impulse.intensity, 2.0);
+    assert_eq!(peer.view.session_view.impulse.intensity, 0.0);
     world.mark_object_for_destruction(member, None).unwrap();
     assert_eq!(
-        world.session_view.impulse.intensity, 2.0,
+        world.view.session_view.impulse.intensity, 2.0,
         "onDie is delivered once"
     );
 }
@@ -520,15 +520,15 @@ fn native_authored_reinforcement_keeps_condition_team_and_runs_callback_before_f
             Some(1),
         )
         .unwrap();
-    world.host_object_mut(source).unwrap().team_instance_name = "ConditionTeam".into();
-    world.host_object_mut(source).unwrap().team_instance_id = None;
+    world.host_object_mut(source).unwrap().identity.team_instance_name = "ConditionTeam".into();
+    world.host_object_mut(source).unwrap().identity.team_instance_id = None;
     world.activate_team_for_host_object(source);
     camera_create_prototype(&mut world, "ReinforcementTeam", true);
     let sentinel = world
         .create_object_for_player("RosterUnit", 1, glam::Vec3::ZERO)
         .unwrap();
-    world.host_object_mut(sentinel).unwrap().team_instance_name = "ReinforcementTeam".into();
-    world.host_object_mut(sentinel).unwrap().team_instance_id = None;
+    world.host_object_mut(sentinel).unwrap().identity.team_instance_name = "ReinforcementTeam".into();
+    world.host_object_mut(sentinel).unwrap().identity.team_instance_id = None;
     world.admit_team_for_host_object(sentinel, None, false);
     assert!(
         !world
@@ -575,7 +575,7 @@ fn native_authored_reinforcement_keeps_condition_team_and_runs_callback_before_f
         bi_directional: false,
     });
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -633,9 +633,9 @@ fn native_authored_reinforcement_keeps_condition_team_and_runs_callback_before_f
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
     world.install_owned_script_engine(engine);
-    world.scripts_loaded = true;
+    world.scenario.scripts_loaded = true;
     world.evaluate_and_execute_scripts(0.0);
-    assert_eq!(world.session_view.impulse.intensity, 2.0);
+    assert_eq!(world.view.session_view.impulse.intensity, 2.0);
     assert_eq!(
         world.host_object(source).unwrap().ai_state(),
         AIState::GuardingArea,
@@ -654,12 +654,12 @@ fn native_authored_reinforcement_keeps_condition_team_and_runs_callback_before_f
     );
     for raw in team.get_members() {
         assert_eq!(
-            world.host_object(ObjectId(*raw)).unwrap().team_instance_id,
+            world.host_object(ObjectId(*raw)).unwrap().identity.team_instance_id,
             Some(team.get_id())
         );
     }
-    assert_eq!(peer.session_view.impulse.intensity, 0.0);
-    assert!(peer.script_view.pending_screen_shakes.is_empty());
+    assert_eq!(peer.view.session_view.impulse.intensity, 0.0);
+    assert!(peer.mission.script_view.pending_screen_shakes.is_empty());
     assert!(
         peer.team_factory
             .lock()
@@ -696,9 +696,9 @@ fn native_merge_missing_source_still_creates_inactive_destination_and_runs_recei
                 .unwrap();
         })
         .unwrap();
-    assert_eq!(world.session_view.impulse.intensity, 2.0);
+    assert_eq!(world.view.session_view.impulse.intensity, 2.0);
     assert!(
-        world.script_view.pending_screen_shakes.is_empty(),
+        world.mission.script_view.pending_screen_shakes.is_empty(),
         "borrowed callback must not leave a delayed duplicate"
     );
     let factory = world.team_factory.lock().unwrap();
@@ -711,8 +711,8 @@ fn native_merge_missing_source_still_creates_inactive_destination_and_runs_recei
     );
     assert!(destination.get_members().is_empty());
     assert!(factory.instances().snapshot_for_prototype("AbsentSource").is_empty());
-    assert_eq!(peer.session_view.impulse.intensity, 0.0);
-    assert!(peer.script_view.pending_screen_shakes.is_empty());
+    assert_eq!(peer.view.session_view.impulse.intensity, 0.0);
+    assert!(peer.mission.script_view.pending_screen_shakes.is_empty());
 }
 
 #[test]
@@ -749,7 +749,7 @@ fn native_exact_team_creation_keeps_members_inactive_until_assembly_finishes() {
             )
             .unwrap();
         assert_eq!(
-            world.host_object(id).unwrap().team_instance_id,
+            world.host_object(id).unwrap().identity.team_instance_id,
             Some(identity)
         );
         assert!(team.read().unwrap().has_member(id.0));

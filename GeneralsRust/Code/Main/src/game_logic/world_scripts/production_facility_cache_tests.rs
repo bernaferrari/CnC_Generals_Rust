@@ -9,9 +9,9 @@ fn build_facility_template_names_cache_is_per_world_and_invalidates() {
     let mut cc = ThingTemplate::new("CacheCC");
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter);
-    a.templates.insert("CacheCC".into(), cc.clone());
+    a.definitions.templates.insert("CacheCC".into(), cc.clone());
     a.invalidate_build_facility_template_names_cache();
-    b.templates.insert("CacheCC".into(), cc);
+    b.definitions.templates.insert("CacheCC".into(), cc);
     b.invalidate_build_facility_template_names_cache();
 
     let first_a = a.build_facility_template_names();
@@ -25,7 +25,7 @@ fn build_facility_template_names_cache_is_per_world_and_invalidates() {
     assert!(first_b.contains("cachecc"));
 
     // Mutation + invalidate must drop "cachecc" from A's census.
-    a.templates.clear();
+    a.definitions.templates.clear();
     a.invalidate_build_facility_template_names_cache();
     let after = a.build_facility_template_names();
     assert!(

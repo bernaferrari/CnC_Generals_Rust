@@ -24,7 +24,7 @@ fn crossing(
     fleet: [&str; COUNT],
 ) -> (GameLogic, [ObjectId; COUNT], [Vec3; COUNT]) {
     let mut world = flight_world();
-    world.motion_rules = rules;
+    world.rules.motion_rules = rules;
     let center = Vec3::new(200., 100., 200.);
     let spot = |i: usize| {
         let a = i as f32 * std::f32::consts::TAU / COUNT as f32;
@@ -148,12 +148,12 @@ fn restored(world: &GameLogic) -> GameLogic {
     saves.quick_save(world).unwrap();
     let save = saves.load_game_snapshot("quicksave").unwrap();
     let mut loaded = flight_world();
-    loaded.motion_rules = MotionRules::Classic;
+    loaded.rules.motion_rules = MotionRules::Classic;
     saves
         .restore_game_snapshot(&save.snapshot, &mut loaded)
         .unwrap();
     assert_eq!(
-        loaded.motion_rules,
+        loaded.rules.motion_rules,
         MotionRules::Enhanced,
         "rules travel with the save"
     );
@@ -245,7 +245,7 @@ fn world_stress_synthetic_crowded_landing() {
         || {
             use generals_sim::chinook::ChinookFlightStatus;
             let mut world = flight_world();
-            world.motion_rules = MotionRules::Enhanced;
+            world.rules.motion_rules = MotionRules::Enhanced;
             let mut spots = Vec::new();
             let mut ids = Vec::new();
             for y in [0., 70., 100., 130.] {
@@ -274,7 +274,7 @@ fn world_stress_synthetic_crowded_landing() {
                 if actor.get_position().y == 0. {
                     continue;
                 }
-                let ai = actor.chinook_ai.as_ref().unwrap();
+                let ai = actor.aircraft.chinook_ai.as_ref().unwrap();
                 assert_eq!(ai.flight_status, ChinookFlightStatus::Landing);
                 let dest = Vec3::new(ai.dest[0], ai.dest[2], ai.dest[1]);
                 for other in &spots {
@@ -339,7 +339,7 @@ fn world_stress_synthetic_full_pad_holds_and_resumes() {
             use generals_sim::chinook::ChinookFlightStatus;
             use generals_sim::pathfinding::PathfindCellType;
             let mut world = flight_world();
-            world.motion_rules = MotionRules::Enhanced;
+            world.rules.motion_rules = MotionRules::Enhanced;
             let start = Vec3::new(200., 100., 200.);
             let id = world
                 .create_object("Hq46k12CombatChinook", Team::USA, start)
@@ -374,7 +374,7 @@ fn world_stress_synthetic_full_pad_holds_and_resumes() {
                     }
                     w.update_with_dt(1. / 30.);
                     let actor = w.host_object(id).unwrap();
-                    let ai = actor.chinook_ai.as_ref().unwrap();
+                    let ai = actor.aircraft.chinook_ai.as_ref().unwrap();
                     if tick < 60 {
                         assert_eq!(ai.flight_status, ChinookFlightStatus::Landing);
                         assert!(!ai.pad_search_applied);
@@ -415,7 +415,7 @@ fn world_stress_synthetic_deck_landing_respects_height() {
                 [(0., false, 30.), (30., false, 30.), (30., true, 0.)]
             {
                 let mut world = flight_world();
-                world.motion_rules = MotionRules::Enhanced;
+                world.rules.motion_rules = MotionRules::Enhanced;
                 world.pathfinding_system.grid.stamp_bridge_deck(
                     Vec3::new(80., 30., 80.),
                     Vec3::new(320., 30., 80.),
@@ -475,7 +475,7 @@ fn world_stress_synthetic_deck_landing_respects_height() {
                         &mut Default::default(),
                         partition,
                     );
-                    world.frame = id.0;
+                    world.timing.frame = id.0;
                     world.tick_chinook_ai(1. / 30.).unwrap();
                     let next = world
                         .host_object(id)
@@ -493,7 +493,7 @@ fn world_stress_synthetic_deck_landing_respects_height() {
                         true,
                         &PathfindingGround::Flat(0.),
                     );
-                    world.frame += generals_sim::time::LOGIC_HZ / 2;
+                    world.timing.frame += generals_sim::time::LOGIC_HZ / 2;
                     world.tick_chinook_ai(1. / 30.).unwrap();
                     let last = world
                         .host_object(id)

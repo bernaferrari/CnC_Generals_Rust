@@ -61,7 +61,7 @@ impl StartupSimulationRules {
     pub(super) fn capture(world: &crate::game_logic::GameLogic) -> Self {
         Self {
             body: world.body_damage_baseline(),
-            damage_fx: world.combat_rules.damage_fx_base.clone(),
+            damage_fx: world.rules.combat_rules.damage_fx_base.clone(),
             #[cfg(feature = "game_client")]
             fx_catalog: world.fx_baseline().cloned(),
             body_auto_particles: world.body_auto_particle_baseline().clone(),
@@ -69,20 +69,20 @@ impl StartupSimulationRules {
             static_lod_level: world.current_static_lod_level(),
             use_trees: world.current_map_tree_setting(),
             dynamic_debris_skip_mask: world.current_dynamic_debris_skip_mask(),
-            client_random: world.session_view.client_random.clone(),
+            client_random: world.view.session_view.client_random.clone(),
             roads: world.terrain_road_baseline().clone(),
             physics: world.physics_rules_baseline(),
             energy: world.production_energy_baseline(),
             power_bar: world.power_bar_baseline(),
-            historic_damage_limit: world.combat_system.historic_damage_limit(),
-            sell_percentage: world.combat_rules.session_sell_percentage,
-            max_beacons_per_player: world.combat_rules.max_beacons_per_player,
+            historic_damage_limit: world.weapons.combat_system.historic_damage_limit(),
+            sell_percentage: world.rules.combat_rules.session_sell_percentage,
+            max_beacons_per_player: world.rules.combat_rules.max_beacons_per_player,
             combat_bonus: world.combat_bonus_baseline().clone(),
-            tunnel_capacity: world.combat_rules.tunnel_capacity_base,
-            upgrade_definitions: world.map_definitions.upgrade_definitions.clone(),
-            player_templates: world.player_setup.player_template_definitions.clone(),
-            multiplayer_definitions: world.player_setup.multiplayer_definitions.clone(),
-            locomotors: world.combat_rules.locomotor_definition_base.clone(),
+            tunnel_capacity: world.rules.combat_rules.tunnel_capacity_base,
+            upgrade_definitions: world.definitions.map_definitions.upgrade_definitions.clone(),
+            player_templates: world.definitions.player_setup.player_template_definitions.clone(),
+            multiplayer_definitions: world.definitions.player_setup.multiplayer_definitions.clone(),
+            locomotors: world.rules.combat_rules.locomotor_definition_base.clone(),
         }
     }
     pub(super) fn upgrade_definitions(&self) -> &game_engine::common::system::upgrade::UpgradeCenter {
@@ -143,8 +143,8 @@ impl StartupSimulationRules {
     }
     pub(super) fn admit(self, world: &mut crate::game_logic::GameLogic) -> Result<(), String> {
         world.admit_body_damage_baseline(self.body);
-        world.combat_rules.damage_fx_base = self.damage_fx.clone();
-        world.combat_rules.damage_fx_definitions = self.damage_fx;
+        world.rules.combat_rules.damage_fx_base = self.damage_fx.clone();
+        world.rules.combat_rules.damage_fx_definitions = self.damage_fx;
         #[cfg(feature = "game_client")]
         if let Some(catalog) = self.fx_catalog {
             world.admit_fx_baseline(catalog);
@@ -154,7 +154,7 @@ impl StartupSimulationRules {
         world.admit_static_lod_level(self.static_lod_level);
         world.admit_map_tree_setting(self.use_trees);
         world.admit_dynamic_debris_skip_mask(self.dynamic_debris_skip_mask);
-        world.session_view.client_random = self.client_random;
+        world.view.session_view.client_random = self.client_random;
         world.admit_terrain_road_definitions(self.roads)?;
         world.admit_physics_rules_base(self.physics)?;
         world.admit_production_energy_base(self.energy);
@@ -164,15 +164,15 @@ impl StartupSimulationRules {
         world.admit_max_beacons_per_player(self.max_beacons_per_player);
         world.admit_combat_bonus_baseline(self.combat_bonus);
         world.admit_tunnel_capacity_baseline(self.tunnel_capacity);
-        world.map_definitions.upgrade_definition_base = self.upgrade_definitions.clone();
-        world.map_definitions.upgrade_definitions = self.upgrade_definitions;
+        world.definitions.map_definitions.upgrade_definition_base = self.upgrade_definitions.clone();
+        world.definitions.map_definitions.upgrade_definitions = self.upgrade_definitions;
         if let Some(definitions) = self.locomotors {
             world.admit_locomotor_definitions(definitions)?;
         }
         if let Some(definitions) = self.player_templates {
             world.admit_player_template_definitions(definitions)?;
         }
-        world.player_setup.multiplayer_definitions = self.multiplayer_definitions;
+        world.definitions.player_setup.multiplayer_definitions = self.multiplayer_definitions;
         Ok(())
     }
 }
@@ -200,8 +200,8 @@ mod tests {
         drop(source);
         let mut candidate = crate::game_logic::GameLogic::new();
         captured.admit(&mut candidate).unwrap();
-        assert_eq!(candidate.combat_rules.session_sell_percentage, 0.4);
-        assert_eq!(peer.combat_rules.session_sell_percentage, 0.9);
+        assert_eq!(candidate.rules.combat_rules.session_sell_percentage, 0.4);
+        assert_eq!(peer.rules.combat_rules.session_sell_percentage, 0.9);
     }
 
     #[test]

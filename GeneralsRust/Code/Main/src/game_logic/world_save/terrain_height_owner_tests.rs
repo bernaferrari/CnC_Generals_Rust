@@ -7,7 +7,7 @@ fn install(logic: &GameLogic, raw: &[u8], width: u32, height: u32) {
     map.height = height;
     map.heightmap = raw.to_vec();
     logic
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -26,7 +26,7 @@ fn loaded_core_ground_and_raw_ground_ignore_detached_height_copies() {
     assert_eq!(logic.terrain_height_at(position), Some(5.));
     assert_eq!(logic.surface_ht_at(position), Some(5.));
     logic
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -45,7 +45,7 @@ fn provided_terrain_loan_never_reenters_driving_owner_lock() {
     map.height = 4;
     map.heightmap = vec![24; 16];
     other.load_map_geometry(map);
-    let _writer = logic.world_services.terrain().write().unwrap();
+    let _writer = logic.services.world_services.terrain().write().unwrap();
     assert_eq!(
         logic.terrain_height_with_geometry(Vec3::new(15., 0., 15.), other.geometry()),
         Some(15.)
@@ -57,7 +57,7 @@ fn poisoned_receiving_lock_recovers_its_loaded_ground_instead_of_falling_back() 
     let logic = GameLogic::new();
     install(&logic, &[8; 16], 4, 4);
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _writer = logic.world_services.terrain().write().unwrap();
+        let _writer = logic.services.world_services.terrain().write().unwrap();
         panic!("poison only this owned terrain");
     }));
     assert!(outcome.is_err());
@@ -80,7 +80,7 @@ fn snapshot_preserves_all_source_bytes_and_only_matching_material_metadata() {
     material.tile_ndxes[7] = 42;
     material.blend_tile_ndxes[7] = 17;
     material.extra_blend_tile_ndxes[7] = 23;
-    logic.terrain = Some(crate::game_logic::terrain::TerrainData::from_heightmap(
+    logic.battle.terrain = Some(crate::game_logic::terrain::TerrainData::from_heightmap(
         material,
         Vec3::ZERO,
         Vec3::new(150., 0., 150.),
@@ -113,7 +113,7 @@ fn snapshot_preserves_all_source_bytes_and_only_matching_material_metadata() {
         &logic,
         Some(std::sync::Arc::new(frame)),
     );
-    let terrain = logic.world_services.terrain().read().unwrap();
+    let terrain = logic.services.world_services.terrain().read().unwrap();
     for z in 0..16 {
         for x in 0..16 {
             let (world_x, world_z) = (x as f32 * 10., z as f32 * 10.);
@@ -138,7 +138,7 @@ fn malformed_map_admission_keeps_the_receiving_snapshot_valid_and_unchanged() {
     bad.width = 4;
     bad.height = 4;
     bad.heightmap = vec![99; 3];
-    let mut terrain = logic.world_services.terrain().write().unwrap();
+    let mut terrain = logic.services.world_services.terrain().write().unwrap();
     assert!(terrain.try_load_map_geometry(bad).is_err());
     terrain.validate_height_map().unwrap();
     drop(terrain);
@@ -154,7 +154,7 @@ fn no_core_map_retains_detached_fixture_ground_and_snapshot() {
     let mut logic = GameLogic::new();
     logic.override_world_size(30., 30.);
     assert!(logic.restore_terrain_heights_from_grid(4, 4, &[99.; 16]));
-    logic.world_services.terrain().write().unwrap().reset();
+    logic.services.world_services.terrain().write().unwrap().reset();
     let position = Vec3::new(15., 0., 15.);
     assert_eq!(logic.terrain_ground_height_at(position), Some(99.));
     assert_eq!(logic.raw_terrain_ground_height_at(position), 99.);
@@ -201,7 +201,7 @@ fn actual_chunky_zero_and_positive_borders_survive_core_freeze_and_native_admiss
                 std::fs::write(&path, data.into_ckmp_bytes()).unwrap();
                 let mut world = crate::game_logic::GameLogic::new();
                 assert!(world.load_map(path.to_str().unwrap()));
-                assert!(world.terrain.as_ref().unwrap().heightmap_clone().is_none());
+                assert!(world.battle.terrain.as_ref().unwrap().heightmap_clone().is_none());
                 let env = crate::presentation_frame::PresentationWorldEnv::from_logic(&world);
                 let frozen = env.runtime_heightmap.as_ref().unwrap().to_height_map();
                 assert_eq!(frozen.border_size, border);
@@ -222,7 +222,7 @@ fn actual_chunky_zero_and_positive_borders_survive_core_freeze_and_native_admiss
                 let position = Vec3::new(12.0, 0.0, 12.0);
                 assert!(!world.terrain_is_cliff_at(position));
                 world
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .write()
                     .unwrap()
@@ -244,7 +244,7 @@ fn actual_chunky_zero_and_positive_borders_survive_core_freeze_and_native_admiss
                 assert_eq!(world.terrain_heightmap_snapshot().unwrap().tile_ndxes, frozen.tile_ndxes);
                 assert_eq!(
                     world
-                        .world_services
+                        .services.world_services
                         .terrain()
                         .read()
                         .unwrap()
@@ -252,7 +252,7 @@ fn actual_chunky_zero_and_positive_borders_survive_core_freeze_and_native_admiss
                     border
                 );
                 // Saved canonical-grid admission validates the exact preserved native shape.
-                let terrain = world.world_services.terrain().read().unwrap();
+                let terrain = world.services.world_services.terrain().read().unwrap();
                 native
                     .admit_canonical_height_grid(terrain.height_map())
                     .unwrap();

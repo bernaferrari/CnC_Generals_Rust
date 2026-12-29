@@ -18,7 +18,7 @@ impl GameLogic {
         impacts: &[(Vec3, f32)],
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let owner = self.world_services.terrain().clone();
+        let owner = self.services.world_services.terrain().clone();
         let mut terrain = crate::write_or_recover(&owner);
         if !terrain.has_height_map() {
             return;
@@ -152,7 +152,7 @@ impl GameLogic {
         // solver. A higher bank downstream can still stop that sheet.
         for change in &changes {
             let p = glam::Vec2::new(change.playable_x as f32, change.playable_y as f32) * STEP;
-            self.environment.landscape.ground.wet(p, 0.75);
+            self.battle.environment.landscape.ground.wet(p, 0.75);
         }
         drop(terrain);
         if changed {
@@ -172,7 +172,7 @@ mod tests {
     #[test]
     fn water_only_follows_the_connected_cut_and_respects_an_intact_ridge() {
         let mut world = GameLogic::new();
-        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
         let mut map = game_engine::map_data::MapData::new();
         map.width = 24;
         map.height = 24;
@@ -188,7 +188,7 @@ mod tests {
         water.set_resolution(24., 24., 10.);
         water.set_height(10.);
         {
-            let mut terrain = world.world_services.terrain().write().unwrap();
+            let mut terrain = world.services.world_services.terrain().write().unwrap();
             assert!(terrain.load_map_geometry(map).is_empty());
             terrain.regions_mut().restore_water_grid_state(water);
         }
@@ -201,7 +201,7 @@ mod tests {
         assert!(world.is_underwater_at(bank));
         assert!(
             world
-                .environment.landscape
+                .battle.environment.landscape
                 .ground
                 .iter()
                 .any(|(_, cell)| cell.water > 0.)

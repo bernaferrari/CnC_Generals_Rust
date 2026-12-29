@@ -63,7 +63,7 @@ fn hijack_transfers_vehicle_and_updates_team_color() {
     // The hijacker walks its Locomotor to the vehicle before C++ HijackerUpdate
     // can take it, so advance real frames until the hijack lands.
     for _ in 0..180 {
-        game_logic.frame += 1;
+        game_logic.timing.frame += 1;
         game_logic.update_movement_for_test(&[hijacker_id, target_id], 1.0 / 30.0);
         game_logic
             .update_ai(&[hijacker_id, target_id], 1.0 / 30.0)
@@ -80,7 +80,7 @@ fn hijack_transfers_vehicle_and_updates_team_color() {
         .host_object(target_id)
         .expect("target should exist");
     assert_eq!(target.team, Team::USA);
-    assert_eq!(target.appearance.team_color, Team::USA.get_color());
+    assert_eq!(target.display.appearance.team_color, Team::USA.get_color());
     assert!(
         target.status.hijacked,
         "hijack residual must set OBJECT_STATUS_HIJACKED"
@@ -114,7 +114,7 @@ fn hijack_rejects_already_hijacked_vehicle() {
     let target_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(4.0, 0.0, 0.0))
         .expect("target should be created");
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         let (target, fixture_partition_target) = game_logic
             .host_object_and_partition_mut(target_id)
@@ -203,7 +203,7 @@ fn hijack_command_applies_only_after_unit_reaches_target() {
     );
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (hijacker, fixture_partition_hijacker) = game_logic
             .host_object_and_partition_mut(hijacker_id)
             .expect("hijacker should exist");
@@ -218,7 +218,7 @@ fn hijack_command_applies_only_after_unit_reaches_target() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        hijacker.target = Some(target_id);
+        hijacker.targeting.target = Some(target_id);
     }
     game_logic
         .update_ai(&[hijacker_id, target_id], 1.0 / 60.0)
@@ -264,7 +264,7 @@ fn sabotage_command_applies_only_after_unit_reaches_target() {
     game_logic.process_commands();
 
     // Not yet: out of range.
-    assert_eq!(game_logic.unit_abilities.saboteur.power_plants, 0);
+    assert_eq!(game_logic.special_ops.unit_abilities.saboteur.power_plants, 0);
     assert_eq!(
         game_logic
             .get_player_mut_by_team(Team::USA)
@@ -276,10 +276,10 @@ fn sabotage_command_applies_only_after_unit_reaches_target() {
     game_logic
         .update_ai(&[saboteur_id, target_id], 1.0 / 60.0)
         .expect("receiving AI operation succeeds");
-    assert_eq!(game_logic.unit_abilities.saboteur.power_plants, 0);
+    assert_eq!(game_logic.special_ops.unit_abilities.saboteur.power_plants, 0);
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (saboteur, fixture_partition_saboteur) = game_logic
             .host_object_and_partition_mut(saboteur_id)
             .expect("saboteur should exist");
@@ -294,15 +294,15 @@ fn sabotage_command_applies_only_after_unit_reaches_target() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        saboteur.target = Some(target_id);
+        saboteur.targeting.target = Some(target_id);
     }
-    game_logic.frame = 30;
+    game_logic.timing.frame = 30;
     game_logic
         .update_ai(&[saboteur_id, target_id], 1.0 / 60.0)
         .expect("receiving AI operation succeeds");
 
     assert!(
-        game_logic.unit_abilities.saboteur.power_plants >= 1,
+        game_logic.special_ops.unit_abilities.saboteur.power_plants >= 1,
         "power sabotage residual must apply on reach"
     );
     let until = game_logic
@@ -352,7 +352,7 @@ fn sabotage_command_rejects_non_structure_targets() {
         .host_object(saboteur_id)
         .expect("saboteur should exist");
     assert_ne!(saboteur.ai_state(), AIState::SpecialAbility);
-    assert_ne!(saboteur.target, Some(target_id));
+    assert_ne!(saboteur.targeting.target, Some(target_id));
 }
 
 #[test]
@@ -378,7 +378,7 @@ fn saboteur_military_factory_disables_production() {
     });
     game_logic.process_commands();
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (s, fixture_partition_s) = game_logic
             .host_object_and_partition_mut(saboteur_id)
             .unwrap();
@@ -393,15 +393,15 @@ fn saboteur_military_factory_disables_production() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        s.target = Some(target_id);
+        s.targeting.target = Some(target_id);
     }
-    game_logic.frame = 10;
+    game_logic.timing.frame = 10;
     game_logic
         .update_ai(&[saboteur_id, target_id], 1.0 / 60.0)
         .expect("receiving AI operation succeeds");
 
     assert!(
-        game_logic.unit_abilities.saboteur.military_disables >= 1,
+        game_logic.special_ops.unit_abilities.saboteur.military_disables >= 1,
         "military factory sabotage counter"
     );
     let factory = game_logic.host_object(target_id).expect("factory");
@@ -439,7 +439,7 @@ fn sabotage_command_rejects_non_saboteur_units() {
     game_logic.process_commands();
     let tank = game_logic.host_object(tank_id).expect("tank");
     assert_ne!(tank.ai_state(), AIState::SpecialAbility);
-    assert_eq!(game_logic.unit_abilities.saboteur.sabotages, 0);
+    assert_eq!(game_logic.special_ops.unit_abilities.saboteur.sabotages, 0);
 }
 
 #[test]
@@ -458,7 +458,7 @@ fn snipe_vehicle_command_applies_only_after_unit_reaches_target() {
     let initial_health = game_logic
         .host_object(target_id)
         .expect("target should exist")
-        .health
+        .active_body_ledger.health
         .current;
 
     game_logic.queue_command(crate::command_system::GameCommand {
@@ -475,7 +475,7 @@ fn snipe_vehicle_command_applies_only_after_unit_reaches_target() {
         .host_object(target_id)
         .expect("target should exist");
     assert_eq!(
-        target_after_command.health.current, initial_health,
+        target_after_command.active_body_ledger.health.current, initial_health,
         "snipe should not apply immediately on command issue"
     );
     assert!(
@@ -490,13 +490,13 @@ fn snipe_vehicle_command_applies_only_after_unit_reaches_target() {
         .host_object(target_id)
         .expect("target should exist");
     assert_eq!(
-        target_after_far_update.health.current, initial_health,
+        target_after_far_update.active_body_ledger.health.current, initial_health,
         "snipe should be pending while sniper is out of KILLPILOT range"
     );
     assert!(!target_after_far_update.is_unmanned());
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (sniper, fixture_partition_sniper) = game_logic
             .host_object_and_partition_mut(sniper_id)
             .expect("sniper should exist");
@@ -513,7 +513,7 @@ fn snipe_vehicle_command_applies_only_after_unit_reaches_target() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        sniper.target = Some(target_id);
+        sniper.targeting.target = Some(target_id);
     }
     game_logic
         .update_ai(&[sniper_id, target_id], 1.0 / 60.0)
@@ -524,7 +524,7 @@ fn snipe_vehicle_command_applies_only_after_unit_reaches_target() {
         .expect("target should exist");
     // C++ DAMAGE_KILLPILOT: no HP damage; vehicle unmanned + Neutral.
     assert_eq!(
-        target_after_contact.health.current, initial_health,
+        target_after_contact.active_body_ledger.health.current, initial_health,
         "kill-pilot residual must not damage vehicle HP"
     );
     assert!(
@@ -556,10 +556,10 @@ fn retail_pilot_metadata_drives_starting_veteran_and_same_owner_recrew() {
     // CPP VeterancyCrateCollide requires the receiving vehicle's authored
     // IsTrainable fact; the generic TestTank fixture deliberately omits it.
     game_logic
-        .templates
+        .definitions.templates
         .get_mut("TestTank")
         .expect("TestTank definition")
-        .is_trainable = true;
+        .veterancy.is_trainable = true;
 
     game_logic.add_player(Player::new(0, Team::USA, "USA 0", true));
     game_logic.add_player(Player::new(1, Team::USA, "USA 1", true));
@@ -578,7 +578,7 @@ fn retail_pilot_metadata_drives_starting_veteran_and_same_owner_recrew() {
         None,
     );
     let metadata = pilot_tpl
-        .veterancy_crate_collide
+        .destruction.veterancy_crate_collide
         .expect("retail IsPilot metadata");
     assert!(metadata.supports_pilot_recrew());
     assert_eq!(
@@ -597,7 +597,7 @@ fn retail_pilot_metadata_drives_starting_veteran_and_same_owner_recrew() {
         .expect("pilot");
     {
         let p = game_logic.host_object_mut(pilot_id).expect("pilot obj");
-        assert_eq!(p.experience.level, VeterancyLevel::Veteran);
+        assert_eq!(p.veterancy.experience.level, VeterancyLevel::Veteran);
         assert_eq!(p.owner_player_id, Some(0));
     }
 
@@ -610,7 +610,7 @@ fn retail_pilot_metadata_drives_starting_veteran_and_same_owner_recrew() {
         game_logic
             .host_object(name_only_id)
             .expect("name-only object")
-            .experience
+            .veterancy.experience
             .level,
         VeterancyLevel::Rookie,
         "missing IsPilot metadata must fail closed for starting veterancy"
@@ -650,7 +650,7 @@ fn retail_pilot_metadata_drives_starting_veteran_and_same_owner_recrew() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         t.set_team_with_partition_owner(Team::Neutral, ownership_events, partition_manager);
-        t.experience.level = VeterancyLevel::Rookie;
+        t.veterancy.experience.level = VeterancyLevel::Rookie;
         assert_eq!(t.status.unmanned_owner_player_id, Some(1));
     }
     assert!(
@@ -700,7 +700,7 @@ fn retail_pilot_metadata_drives_starting_veteran_and_same_owner_recrew() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         t.set_team_with_partition_owner(Team::Neutral, ownership_events, partition_manager);
-        t.experience.level = VeterancyLevel::Rookie;
+        t.veterancy.experience.level = VeterancyLevel::Rookie;
         assert_eq!(t.status.unmanned_owner_player_id, Some(0));
     }
     assert!(
@@ -728,7 +728,7 @@ fn retail_pilot_metadata_drives_starting_veteran_and_same_owner_recrew() {
     {
         let p = game_logic.host_object(pilot_id).expect("pilot after cmd");
         assert_eq!(p.ai_state(), AIState::Entering);
-        assert_eq!(p.target, Some(tank_id));
+        assert_eq!(p.targeting.target, Some(tank_id));
     }
 
     game_logic
@@ -744,7 +744,7 @@ fn retail_pilot_metadata_drives_starting_veteran_and_same_owner_recrew() {
         "recrew restores the exact controlling player, not only its faction"
     );
     assert_eq!(
-        tank.experience.level,
+        tank.veterancy.experience.level,
         VeterancyLevel::Veteran,
         "pilot veterancy must transfer onto vehicle"
     );
@@ -789,7 +789,7 @@ fn hijack_command_rejects_allied_vehicle_before_movement() {
     ensure_slice78_hijacker_template(&mut game_logic);
     game_logic.admit_default_locomotors_if_unadmitted();
     game_logic
-        .templates
+        .definitions.templates
         .get_mut("Slice78Hijacker")
         .expect("hijacker template")
         .set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
@@ -814,10 +814,10 @@ fn hijack_command_rejects_allied_vehicle_before_movement() {
         .host_object(hijacker_id)
         .expect("hijacker should exist");
     assert_eq!(hijacker.ai_state(), AIState::Idle);
-    assert_eq!(hijacker.target, None);
+    assert_eq!(hijacker.targeting.target, None);
     assert!(
         !game_logic
-            .tactical_powers.pending_special_abilities
+            .special_ops.tactical_powers.pending_special_abilities
             .contains_key(&hijacker_id),
         "C++ ActionManager.cpp:849-854 rejects non-ENEMIES before aiEnter"
     );
@@ -847,16 +847,16 @@ fn hijack_contact_revalidates_enemy_relationship() {
     let target_id = game_logic
         .create_object_for_player("TestTank", 1, Vec3::ZERO)
         .expect("target should be created");
-    game_logic.tactical_powers.pending_special_abilities.insert(
+    game_logic.special_ops.tactical_powers.pending_special_abilities.insert(
         hijacker_id,
         crate::game_logic::PendingSpecialAbility::Hijack { target_id },
     );
     {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         let hijacker = game_logic
             .host_object_mut(hijacker_id)
             .expect("hijacker should exist");
-        hijacker.target = Some(target_id);
+        hijacker.targeting.target = Some(target_id);
         hijacker.set_ai_state(
             AIState::SpecialAbility,
             frame,
@@ -885,7 +885,7 @@ fn hijack_contact_revalidates_enemy_relationship() {
     assert_eq!(hijacker.ai_state(), AIState::Idle);
     assert!(
         !game_logic
-            .tactical_powers.pending_special_abilities
+            .special_ops.tactical_powers.pending_special_abilities
             .contains_key(&hijacker_id)
     );
 }
@@ -907,18 +907,18 @@ fn run_slice78_contact_hijack(template_name: &str, transport_kind: bool) -> (Gam
     game_logic
         .host_object_mut(target_id)
         .expect("target should exist")
-        .occupants
+        .transit.occupants
         .push(crate::game_logic::ObjectId(999_999));
-    game_logic.tactical_powers.pending_special_abilities.insert(
+    game_logic.special_ops.tactical_powers.pending_special_abilities.insert(
         hijacker_id,
         crate::game_logic::PendingSpecialAbility::Hijack { target_id },
     );
     {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         let hijacker = game_logic
             .host_object_mut(hijacker_id)
             .expect("hijacker should exist");
-        hijacker.target = Some(target_id);
+        hijacker.targeting.target = Some(target_id);
         hijacker.set_ai_state(
             AIState::SpecialAbility,
             frame,

@@ -143,15 +143,15 @@ fn same_named_landmark_bridges_use_the_receiving_objects_geometry() {
                 .add_kind_of(KindOf::LandmarkBridge)
                 .add_kind_of(KindOf::Bridge)
                 .set_health(400.0);
-            template.geometry_info.geom_type = HostGeometryType::Box;
-            template.geometry_info.major_radius = major;
-            template.geometry_info.minor_radius = minor;
-            template.geometry_info.authored = false;
-            world.templates.insert(template.name.clone(), template);
+            template.geometry.geometry_info.geom_type = HostGeometryType::Box;
+            template.geometry.geometry_info.major_radius = major;
+            template.geometry.geometry_info.minor_radius = minor;
+            template.geometry.geometry_info.authored = false;
+            world.definitions.templates.insert(template.name.clone(), template);
             let mut tower = ThingTemplate::new(tower_name);
             tower.add_kind_of(KindOf::Structure).set_health(100.0);
-            tower.geometry_info.major_radius = tower_radius;
-            world.templates.insert(tower.name.clone(), tower);
+            tower.geometry.geometry_info.major_radius = tower_radius;
+            world.definitions.templates.insert(tower.name.clone(), tower);
             assert!(world.load_map(path.to_str().unwrap()));
             assert_eq!(
                 world.host_objects().registered_len(),
@@ -166,7 +166,7 @@ fn same_named_landmark_bridges_use_the_receiving_objects_geometry() {
         world
             .host_objects()
             .registered_values()
-            .find(|object| object.template_name == name)
+            .find(|object| object.identity.template_name == name)
             .unwrap()
     }
     let first_id = find(&first, "SharedLandmarkBridge").id;

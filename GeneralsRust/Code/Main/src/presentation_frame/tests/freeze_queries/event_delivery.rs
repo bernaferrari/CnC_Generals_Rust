@@ -6,7 +6,7 @@ fn move_destination_freezes_from_host_movement() {
     let mut t = crate::game_logic::ThingTemplate::new("MoveDestU");
     t.set_health(40.0);
     t.add_kind_of(crate::game_logic::KindOf::Infantry);
-    logic.templates.insert("MoveDestU".into(), t);
+    logic.definitions.templates.insert("MoveDestU".into(), t);
     let id = logic
         .create_object(
             "MoveDestU",
@@ -16,7 +16,7 @@ fn move_destination_freezes_from_host_movement() {
         .expect("u");
     if let Some(obj) = logic.host_object_mut(id) {
         obj.movement.target_position = Some(glam::Vec3::new(9.0, 0.0, 4.0));
-        obj.target = Some(crate::game_logic::ObjectId(99));
+        obj.targeting.target = Some(crate::game_logic::ObjectId(99));
         obj.movement.set_path_coords(vec![
             glam::Vec3::new(1.0, 0.0, 1.0),
             glam::Vec3::new(9.0, 0.0, 4.0),
@@ -43,13 +43,13 @@ fn projectiles_freeze_from_combat_system() {
     );
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
-        frame.projectiles.iter().any(|p| p.id == pid),
+        frame.effects.projectiles.iter().any(|p| p.id == pid),
         "expected projectile {pid:?} in {:?}",
-        frame.projectiles.iter().map(|p| p.id).collect::<Vec<_>>()
+        frame.effects.projectiles.iter().map(|p| p.id).collect::<Vec<_>>()
     );
     assert!(
         frame
-            .projectiles
+            .effects.projectiles
             .iter()
             .any(|p| (p.target_position.x - 100.0).abs() < 0.1),
         "target pos frozen"
@@ -64,17 +64,17 @@ fn combat_damage_does_not_spawn_floating_text() {
     let target = super::super::admit_health_fixture_objects(&mut logic, 11);
     let (object, events) = logic.host_object_and_health_events_mut(target).unwrap();
     object.take_damage_from(25.0, Some(crate::game_logic::ObjectId(1)), 0, events);
-    assert_eq!(object.health.current, 75.0);
+    assert_eq!(object.active_body_ledger.health.current, 75.0);
     let _ = logic.feedback.health_events.drain_damage();
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
         frame
-            .floating_texts
+            .effects.floating_texts
             .iter()
             .all(|t| !matches!(t.kind, PresentationFloatingTextKind::CombatDamage)),
         "retail addFloatingText is cash-only, no CombatDamage -N: {:?}",
         frame
-            .floating_texts
+            .effects.floating_texts
             .iter()
             .map(|t| (&t.kind, &t.text))
             .collect::<Vec<_>>()
@@ -88,7 +88,7 @@ fn damage_applied_freezes_from_last_drain() {
     let target = super::super::admit_health_fixture_objects(&mut logic, 8);
     let (object, events) = logic.host_object_and_health_events_mut(target).unwrap();
     object.take_damage_from(12.5, Some(crate::game_logic::ObjectId(1)), 0, events);
-    assert_eq!(object.health.current, 87.5);
+    assert_eq!(object.active_body_ledger.health.current, 87.5);
     let _ = logic.feedback.health_events.drain_damage();
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
@@ -245,12 +245,12 @@ fn presentation_feeds_shake_skybox_superweapon() {
     logic.hide_script_superweapon_object_for_test(crate::game_logic::ObjectId(42));
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert!(frame.screen_shakes.contains(&2));
-    assert!(frame.screen_shakes.contains(&5));
-    assert!(frame.script_skybox_enabled);
-    assert!(!frame.superweapon_display_enabled);
-    assert!(frame.named_timer_display_shown);
-    assert!(frame.superweapon_hidden_objects.contains(&42));
+    assert!(frame.camera.screen_shakes.contains(&2));
+    assert!(frame.camera.screen_shakes.contains(&5));
+    assert!(frame.effects.script_skybox_enabled);
+    assert!(!frame.indicators.superweapon_display_enabled);
+    assert!(frame.indicators.named_timer_display_shown);
+    assert!(frame.indicators.superweapon_hidden_objects.contains(&42));
 
     let mut ui = crate::ui::GameUIState::default();
     frame.apply_to_ui_state(&mut ui);
@@ -275,37 +275,37 @@ fn presentation_feeds_camera_controls() {
     logic.set_script_cameo_flash("Command_AmericaRanger", 3);
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert_eq!(frame.camera_zoom, Some((0.55, 1.5)));
-    assert!(frame.camera_zoom_reset);
-    assert_eq!(frame.camera_pitch, Some((-0.2, 0.8)));
-    assert_eq!(frame.camera_rotate, Some((1.0, 2.0)));
-    assert_eq!(frame.camera_look_toward, Some([10.0, 0.0, 20.0]));
-    assert!(frame.camera_look_toward_reverse_rotation);
+    assert_eq!(frame.camera.zoom, Some((0.55, 1.5)));
+    assert!(frame.camera.zoom_reset);
+    assert_eq!(frame.camera.pitch, Some((-0.2, 0.8)));
+    assert_eq!(frame.camera.rotate, Some((1.0, 2.0)));
+    assert_eq!(frame.look_toward.position, Some([10.0, 0.0, 20.0]));
+    assert!(frame.look_toward.reverse_rotation);
     assert_eq!(
         frame
-            .camera_slave_enable
+            .camera.slave_enable
             .as_ref()
             .map(|(t, b)| (t.as_str(), b.as_str())),
         Some(("AmericaSpyDrone", "Bone01"))
     );
-    assert!(!frame.camera_slave_disable);
+    assert!(!frame.camera.slave_disable);
     // C++ W3DView::cameraDisableSlaveMode clears the active latch immediately.
     // The pending observation must reflect the latest admitted request, not
     // resurrect an earlier enable merely to preserve an obsolete queue mirror.
     logic.queue_pending_camera_slave_disable();
     let disabled = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert!(disabled.camera_slave_disable);
-    assert!(disabled.camera_slave_enable.is_none());
-    assert!(logic.session_view.camera.camera_slave_mode.is_none());
+    assert!(disabled.camera.slave_disable);
+    assert!(disabled.camera.slave_enable.is_none());
+    assert!(logic.view.session_view.camera.camera_slave_mode.is_none());
     assert!(
         frame
-            .named_timers
+            .indicators.named_timers
             .iter()
             .any(|(n, t, c)| n == "TimerA" && t == "00:30" && *c)
     );
     assert!(
         frame
-            .cameo_flash
+            .indicators.cameo_flash
             .iter()
             .any(|(b, c)| b == "Command_AmericaRanger" && *c == 3)
     );
@@ -333,15 +333,15 @@ fn presentation_feeds_script_camera() {
     logic.queue_pending_camera_shaker(glam::Vec3::new(40.0, 3.0, -80.0), 2.5, 0.4, 120.0);
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert!(frame.script_time_frozen);
-    assert!(frame.time_frozen_for_simulation);
-    assert_eq!(frame.script_fps_limit, Some(15));
-    assert_eq!(frame.view_guardband, Some((0.25, -0.10)));
-    assert_eq!(frame.camera_focus, Some([100.0, 0.0, 200.0]));
-    assert_eq!(frame.camera_bw_mode, Some((true, 30)));
+    assert!(frame.timing.script_time_frozen);
+    assert!(frame.timing.time_frozen_for_simulation);
+    assert_eq!(frame.timing.script_fps_limit, Some(15));
+    assert_eq!(frame.camera.view_guardband, Some((0.25, -0.10)));
+    assert_eq!(frame.camera.focus, Some([100.0, 0.0, 200.0]));
+    assert_eq!(frame.camera.bw_mode, Some((true, 30)));
     assert!(
         frame
-            .camera_shakers
+            .camera.shakers
             .iter()
             .any(|(pos, a, d, r)| (pos[0] - 40.0).abs() < 1e-5
                 && (pos[1] - 3.0).abs() < 1e-5
@@ -371,12 +371,12 @@ fn presentation_feeds_media_queue() {
     logic.queue_pending_popup_message("General, hold the line!");
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert_eq!(frame.pending_movie.as_deref(), Some("EALogo.bik"));
-    assert_eq!(frame.pending_radar_movie.as_deref(), Some("RadarIntro.bik"));
-    assert!(frame.pending_music_stop);
+    assert_eq!(frame.messages.pending_movie.as_deref(), Some("EALogo.bik"));
+    assert_eq!(frame.messages.pending_radar_movie.as_deref(), Some("RadarIntro.bik"));
+    assert!(frame.messages.pending_music_stop);
     assert!(
         frame
-            .pending_popup_messages
+            .messages.pending_popup_messages
             .iter()
             .any(|m| m.message.contains("hold the line"))
     );
@@ -419,22 +419,22 @@ fn presentation_feeds_mission_objectives() {
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
         frame
-            .objectives
+            .messages.objectives
             .iter()
             .any(|o| o.title.contains("Hold the ridge") && o.status == ObjectiveStatus::Active),
         "objectives: {:?}",
-        frame.objectives
+        frame.messages.objectives
     );
     assert!(
         frame
-            .objectives
+            .messages.objectives
             .iter()
             .any(|o| o.id.as_deref() == Some("OBJ_SCOUT"))
     );
 
     let mut ui = crate::ui::GameUIState::default();
     frame.apply_to_ui_state(&mut ui);
-    assert_eq!(ui.objectives.len(), frame.objectives.len());
+    assert_eq!(ui.objectives.len(), frame.messages.objectives.len());
     assert!(
         ui.objectives
             .iter()
@@ -463,21 +463,21 @@ fn presentation_feeds_script_and_cinematic_ui() {
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
         frame
-            .script_messages
+            .messages.script_messages
             .iter()
             .any(|m| m.contains("Hold the ridge"))
     );
-    assert!(frame.cinematic_letterbox);
+    assert!(frame.captions.cinematic_letterbox);
     assert_eq!(
-        frame.cinematic_text.as_deref(),
+        frame.captions.cinematic_text.as_deref(),
         Some("Incoming transmission...")
     );
     assert_eq!(
-        frame.military_caption.as_deref(),
+        frame.captions.military_caption.as_deref(),
         Some("General: Hold the line!")
     );
-    assert!(frame.radar_forced);
-    assert!(frame.radar_ui_enabled);
+    assert!(frame.indicators.radar_forced);
+    assert!(frame.indicators.radar_ui_enabled);
 
     let mut ui = crate::ui::GameUIState::default();
     frame.apply_to_ui_state(&mut ui);
@@ -503,12 +503,12 @@ fn presentation_feeds_script_and_cinematic_ui() {
     logic.set_military_caption(None);
     logic.set_cinematic_text(None);
     let mut next = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    next.script_messages.clear();
+    next.messages.script_messages.clear();
     next.apply_to_ui_state(&mut ui);
     assert!(ui.script_messages.is_empty());
     assert!(ui.cinematic_text.is_none());
     assert!(ui.military_caption.is_none());
-    assert!(frame.military_caption.is_some());
+    assert!(frame.captions.military_caption.is_some());
 }
 
 #[test]

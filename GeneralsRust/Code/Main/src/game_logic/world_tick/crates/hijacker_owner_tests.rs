@@ -16,9 +16,9 @@ fn world(position: glam::Vec3) -> GameLogic {
         glam::Vec3::new(20.0, 0.0, 20.0),
     );
     rider.owner_player_id = Some(1);
-    rider.selection_radius = 4.0;
-    rider.collision.crusher_level = 2;
-    rider.begin_hijacker_in_vehicle(ObjectId(52), world.frame, &mut ObjectAudio::record(&mut Vec::new()));
+    rider.display.selection_radius = 4.0;
+    rider.motion.collision.crusher_level = 2;
+    rider.begin_hijacker_in_vehicle(ObjectId(52), world.timing.frame, &mut ObjectAudio::record(&mut Vec::new()));
     world.objects.insert(ObjectId(51), rider);
     world.objects.insert(
         ObjectId(52),
@@ -32,37 +32,37 @@ fn missing_target_unhides_in_place_instead_of_restoring_stale_eject_position() {
     world.objects.remove(&ObjectId(52));
     let rider = world.objects.get_mut(&ObjectId(51)).unwrap();
     let position = rider.get_position();
-    rider.interactions.hijacker.eject_pos = Some([1.0, 0.0, 1.0]);
+    rider.abilities.interactions.hijacker.eject_pos = Some([1.0, 0.0, 1.0]);
     world.tick_hijacker_updates();
     let rider = world.objects.get(&ObjectId(51)).unwrap();
     assert_eq!(rider.get_position(), position);
-    assert!(!rider.appearance.drawable_hidden);
-    assert!(!rider.interactions.hijacker.in_vehicle);
-    assert!(!rider.interactions.hijacker.update_active);
-    assert!(!rider.interactions.hijacker.was_airborne);
+    assert!(!rider.display.appearance.drawable_hidden);
+    assert!(!rider.abilities.interactions.hijacker.in_vehicle);
+    assert!(!rider.abilities.interactions.hijacker.update_active);
+    assert!(!rider.abilities.interactions.hijacker.was_airborne);
     assert!(world.partition_manager.is_registered(51));
 }
 #[test]
 fn ride_preserves_retained_dead_target_and_uses_each_experience_threshold() {
     let mut world = world(glam::Vec3::new(4.0, 0.0, 5.0));
     let rider = world.objects.get_mut(&ObjectId(51)).unwrap();
-    rider.template_mut().veterancy_xp_thresholds = [100.0, 200.0, 300.0];
-    rider.experience.current = 15.0;
+    rider.template_mut().veterancy.veterancy_xp_thresholds = [100.0, 200.0, 300.0];
+    rider.veterancy.experience.current = 15.0;
     let vehicle = world.objects.get_mut(&ObjectId(52)).unwrap();
-    vehicle.experience.level = VeterancyLevel::Elite;
-    vehicle.experience.current = 999.0;
+    vehicle.veterancy.experience.level = VeterancyLevel::Elite;
+    vehicle.veterancy.experience.current = 999.0;
     vehicle.status.effectively_dead = true;
     world.tick_hijacker_updates();
     let rider = world.objects.get(&ObjectId(51)).unwrap();
-    assert!(rider.interactions.hijacker.in_vehicle);
+    assert!(rider.abilities.interactions.hijacker.in_vehicle);
     assert_eq!(rider.get_position(), glam::Vec3::new(4.0, 0.0, 5.0));
-    assert_eq!(rider.experience.level, VeterancyLevel::Elite);
+    assert_eq!(rider.veterancy.experience.level, VeterancyLevel::Elite);
     assert_eq!(
-        rider.experience.current, 200.0,
+        rider.veterancy.experience.current, 200.0,
         "source sets rider's own level threshold, not target XP"
     );
     assert_eq!(
-        world.objects.get(&ObjectId(52)).unwrap().experience.current,
+        world.objects.get(&ObjectId(52)).unwrap().veterancy.experience.current,
         999.0,
         "unchanged source level preserves earned XP"
     );
@@ -82,12 +82,12 @@ fn same_id_peer_reset_does_not_redirect_receiving_ride_tree_fx() {
     }
     let mut a = world(glam::Vec3::new(2.0, 0.0, 2.0));
     let mut b = world(glam::Vec3::new(80.0, 0.0, 80.0));
-    a.world_services
+    a.services.world_services
         .shroud()
         .lock()
         .unwrap()
         .init_shroud_grid(100.0, 100.0);
-    a.world_services
+    a.services.world_services
         .shroud()
         .lock()
         .unwrap()

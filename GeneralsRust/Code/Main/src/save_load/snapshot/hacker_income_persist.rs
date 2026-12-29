@@ -35,7 +35,7 @@ pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<HackerIncomeRecordSnapshot>> {
     let typed = HackerIncomeRecordSnapshot {
-        registry: game_logic.income.hacker_income.clone(),
+        registry: game_logic.economy.income.hacker_income.clone(),
     };
     if typed.is_empty() {
         return Ok(None);
@@ -50,11 +50,11 @@ pub(super) fn apply(
 ) -> SaveLoadResult<()> {
     // Validate the complete record before replacing the receiving registry.
     let Some(row) = saved else {
-        game_logic.income.hacker_income.clear();
+        game_logic.economy.income.hacker_income.clear();
         return Ok(());
     };
     validate_typed_payload(row)?;
-    game_logic.income.hacker_income = row.registry.clone();
+    game_logic.economy.income.hacker_income = row.registry.clone();
     Ok(())
 }
 
@@ -81,13 +81,13 @@ mod tests {
         let unpacking = ObjectId(4);
         let packing = ObjectId(5);
         source
-            .income.hacker_income
+            .economy.income.hacker_income
             .start_hacking(unpacking, 100, 40, HACKER_CASH_INTERVAL_FRAMES);
         source
-            .income.hacker_income
+            .economy.income.hacker_income
             .start_hacking(packing, 0, 0, HACKER_CASH_INTERVAL_FRAMES);
-        assert!(source.income.hacker_income.finish_unpack_if_due(packing, 0));
-        assert!(source.income.hacker_income.request_pack(
+        assert!(source.economy.income.hacker_income.finish_unpack_if_due(packing, 0));
+        assert!(source.economy.income.hacker_income.request_pack(
             packing,
             200,
             30,
@@ -104,58 +104,58 @@ mod tests {
 
         let mut restored = GameLogic::new();
         restored
-            .income.hacker_income
+            .economy.income.hacker_income
             .start_hacking(ObjectId(99), 1, 10, 60);
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
 
         assert_eq!(
-            restored.income.hacker_income.pack_phase(unpacking),
+            restored.economy.income.hacker_income.pack_phase(unpacking),
             Some(HackerInternetPhase::Unpacking)
         );
-        assert_eq!(restored.income.hacker_income.peek_pack_until(unpacking), Some(140));
+        assert_eq!(restored.economy.income.hacker_income.peek_pack_until(unpacking), Some(140));
         assert_eq!(
-            restored.income.hacker_income.peek_next_deposit(unpacking),
+            restored.economy.income.hacker_income.peek_next_deposit(unpacking),
             Some(201)
         );
         assert!(
-            !restored.income.hacker_income.finish_unpack_if_due(unpacking, 139),
+            !restored.economy.income.hacker_income.finish_unpack_if_due(unpacking, 139),
             "mid-unpack must continue"
         );
-        assert!(restored.income.hacker_income.finish_unpack_if_due(unpacking, 140));
+        assert!(restored.economy.income.hacker_income.finish_unpack_if_due(unpacking, 140));
 
         assert_eq!(
-            restored.income.hacker_income.pack_phase(packing),
+            restored.economy.income.hacker_income.pack_phase(packing),
             Some(HackerInternetPhase::Packing)
         );
         assert_eq!(
-            restored.income.hacker_income.peek_pending_command(packing),
+            restored.economy.income.hacker_income.peek_pending_command(packing),
             Some(PendingHackerCommand::MoveTo(Vec3::new(8.0, 0.0, 4.0)))
         );
         assert!(
             restored
-                .income.hacker_income
+                .economy.income.hacker_income
                 .take_finished_pack(packing, 229)
                 .is_none()
         );
         assert_eq!(
-            restored.income.hacker_income.take_finished_pack(packing, 230),
+            restored.economy.income.hacker_income.take_finished_pack(packing, 230),
             Some((
                 PendingHackerCommand::MoveTo(Vec3::new(8.0, 0.0, 4.0)),
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER,
             ))
         );
-        assert!(!restored.income.hacker_income.is_hacking(ObjectId(99)));
+        assert!(!restored.economy.income.hacker_income.is_hacking(ObjectId(99)));
     }
 
     #[test]
     fn absent_record_clears_stale_hacker_income() {
         let mut logic = GameLogic::new();
-        logic.income.hacker_income.start_hacking(ObjectId(3), 0, 10, 60);
+        logic.economy.income.hacker_income.start_hacking(ObjectId(3), 0, 10, 60);
         apply(None, &mut logic).expect("apply");
-        assert!(!logic.income.hacker_income.is_hacking(ObjectId(3)));
-        assert!(logic.income.hacker_income.pack_phase(ObjectId(3)).is_none());
+        assert!(!logic.economy.income.hacker_income.is_hacking(ObjectId(3)));
+        assert!(logic.economy.income.hacker_income.pack_phase(ObjectId(3)).is_none());
     }
 }
 
@@ -168,29 +168,29 @@ mod derived_ai_idle_native_tests {
         use crate::game_logic::host_hacker_income::PendingHackerCommand;
         let id = ObjectId(42);
         let mut source = GameLogic::new();
-        source.income.hacker_income.start_hacking(id, 0, 0, 100);
-        assert!(source.income.hacker_income.finish_unpack_if_due(id, 0));
+        source.economy.income.hacker_income.start_hacking(id, 0, 0, 100);
+        assert!(source.economy.income.hacker_income.finish_unpack_if_due(id, 0));
         assert!(
             source
-                .income.hacker_income
+                .economy.income.hacker_income
                 .request_pack(id, 10, 30, PendingHackerCommand::AiIdle, crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI)
         );
         let mut snapshot = super::super::WorldSnapshot::default();
         snapshot.lifecycle_records.hacker_income = capture_record(&source).unwrap();
         let mut restored = GameLogic::new();
-        restored.income.hacker_income.start_hacking(id, 0, 0, 100);
-        assert!(restored.income.hacker_income.finish_unpack_if_due(id, 0));
+        restored.economy.income.hacker_income.start_hacking(id, 0, 0, 100);
+        assert!(restored.economy.income.hacker_income.finish_unpack_if_due(id, 0));
         assert!(
             restored
-                .income.hacker_income
+                .economy.income.hacker_income
                 .request_pack(id, 1, 30, PendingHackerCommand::Stop, crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER)
         );
         apply(snapshot.lifecycle_records.hacker_income.as_ref(), &mut restored).unwrap();
         assert_eq!(
-            restored.income.hacker_income.peek_pending_command(id),
+            restored.economy.income.hacker_income.peek_pending_command(id),
             Some(PendingHackerCommand::AiIdle)
         );
-        assert_eq!(restored.income.hacker_income.peek_pack_until(id), Some(40));
+        assert_eq!(restored.economy.income.hacker_income.peek_pack_until(id), Some(40));
     }
 }
 

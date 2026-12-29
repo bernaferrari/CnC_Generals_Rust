@@ -21,7 +21,7 @@ fn instant_splash_follows_partition_prepend_order_for_nested_kills() {
                     .add_kind_of(KindOf::Infantry);
                 let mut obj = Object::new(template, id, Team::USA);
                 obj.set_position(impact);
-                obj.health.current = 10.0;
+                obj.active_body_ledger.health.current = 10.0;
                 world.objects.insert(id, obj);
                 world.partition_manager.register_object_at(raw, 10.0, 10.0);
             }
@@ -66,7 +66,7 @@ fn instant_splash_follows_partition_prepend_order_for_nested_kills() {
             world.objects.insert(ghost, ghost_o);
             // deliberately NOT registered in partition
 
-            let before_ghost = world.objects[&ghost].health.current;
+            let before_ghost = world.objects[&ghost].active_body_ledger.health.current;
             let hits = world.apply_instant_hit_splash_at(
                 impact,
                 3.0,
@@ -80,12 +80,12 @@ fn instant_splash_follows_partition_prepend_order_for_nested_kills() {
             ).unwrap();
             assert_eq!(hits, 3, "only the three partition occupants take splash");
             assert_eq!(
-                world.objects[&ghost].health.current, before_ghost,
+                world.objects[&ghost].active_body_ledger.health.current, before_ghost,
                 "store-only ghost must be invisible to Weapon.cpp partition splash"
             );
             for &raw in &[90u32, 2, 70] {
                 assert!(
-                    world.objects[&ObjectId(raw)].health.current < 10.0,
+                    world.objects[&ObjectId(raw)].active_body_ledger.health.current < 10.0,
                     "partition victim {raw} must take damage"
                 );
             }
@@ -153,7 +153,7 @@ fn instant_splash_radius_damage_angle_keeps_front_and_skips_rear() {
         "instant_splash_radius_damage_angle_keeps_front_and_skips_rear",
         || {
             let (mut world, source, behind, ahead) = cone_world();
-            let rule = world.combat_rules.weapon_definitions.as_ref().unwrap()
+            let rule = world.rules.combat_rules.weapon_definitions.as_ref().unwrap()
                 .get_shared_by_name("ConeBlast").unwrap().clone();
             let hits = world
                 .apply_instant_hit_splash_at(
@@ -169,11 +169,11 @@ fn instant_splash_radius_damage_angle_keeps_front_and_skips_rear() {
                 )
                 .unwrap();
             assert_eq!(hits, 1);
-            assert!(world.objects[&ahead].health.current < 500.0);
-            assert_eq!(world.objects[&behind].health.current, 500.0);
-            assert_eq!(world.objects[&ahead].shock.stun_frames, u32::MAX);
+            assert!(world.objects[&ahead].active_body_ledger.health.current < 500.0);
+            assert_eq!(world.objects[&behind].active_body_ledger.health.current, 500.0);
+            assert_eq!(world.objects[&ahead].motion.shock.stun_frames, u32::MAX);
             assert_eq!(
-                world.objects[&behind].shock.stun_frames, 0,
+                world.objects[&behind].motion.shock.stun_frames, 0,
                 "shock honors the same authored cone"
             );
         },
@@ -190,7 +190,7 @@ fn instant_splash_zero_damage_admitted_victim_still_receives_shock() {
         "instant_splash_zero_damage_admitted_victim_still_receives_shock",
         || {
             let (mut world, source, behind, ahead) = cone_world();
-            let rule = world.combat_rules.weapon_definitions.as_ref().unwrap()
+            let rule = world.rules.combat_rules.weapon_definitions.as_ref().unwrap()
                 .get_shared_by_name("ConeBlast").unwrap().clone();
             let hits = world
                 .apply_instant_hit_splash_at(
@@ -206,10 +206,10 @@ fn instant_splash_zero_damage_admitted_victim_still_receives_shock() {
                 )
                 .unwrap();
             assert_eq!(hits, 1);
-            assert_eq!(world.objects[&ahead].health.current, 500.0);
-            assert_eq!(world.objects[&behind].health.current, 500.0);
-            assert_eq!(world.objects[&ahead].shock.stun_frames, u32::MAX);
-            assert_eq!(world.objects[&behind].shock.stun_frames, 0);
+            assert_eq!(world.objects[&ahead].active_body_ledger.health.current, 500.0);
+            assert_eq!(world.objects[&behind].active_body_ledger.health.current, 500.0);
+            assert_eq!(world.objects[&ahead].motion.shock.stun_frames, u32::MAX);
+            assert_eq!(world.objects[&behind].motion.shock.stun_frames, 0);
         },
     );
 }
@@ -222,7 +222,7 @@ fn scatter_miss_splash_radius_damage_angle_keeps_front_and_skips_rear() {
         "scatter_miss_splash_radius_damage_angle_keeps_front_and_skips_rear",
         || {
             let (mut world, source, behind, ahead) = cone_world();
-            let rule = world.combat_rules.weapon_definitions.as_ref().unwrap()
+            let rule = world.rules.combat_rules.weapon_definitions.as_ref().unwrap()
                 .get_shared_by_name("ConeBlast").unwrap().clone();
             let hits = world
                 .apply_scatter_miss_splash_at(
@@ -236,11 +236,11 @@ fn scatter_miss_splash_radius_damage_angle_keeps_front_and_skips_rear() {
                 )
                 .unwrap();
             assert_eq!(hits, 1);
-            assert!(world.objects[&ahead].health.current < 500.0);
-            assert_eq!(world.objects[&behind].health.current, 500.0);
-            assert_eq!(world.objects[&ahead].shock.stun_frames, u32::MAX);
+            assert!(world.objects[&ahead].active_body_ledger.health.current < 500.0);
+            assert_eq!(world.objects[&behind].active_body_ledger.health.current, 500.0);
+            assert_eq!(world.objects[&ahead].motion.shock.stun_frames, u32::MAX);
             assert_eq!(
-                world.objects[&behind].shock.stun_frames, 0,
+                world.objects[&behind].motion.shock.stun_frames, 0,
                 "shock honors the same authored cone"
             );
         },

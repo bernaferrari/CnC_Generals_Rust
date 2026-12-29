@@ -43,7 +43,7 @@ fn world(x: f32) -> (GameLogic, ObjectId, Vec3) {
     map.boundaries = vec![glam::IVec2::new(64, 64)];
     map.heightmap = vec![0; 64 * 64];
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -51,14 +51,14 @@ fn world(x: f32) -> (GameLogic, ObjectId, Vec3) {
     world.add_player(Player::new(0, Team::USA, "CameraOwner", true));
     let mut unit = ThingTemplate::new("CameraOwnerUnit");
     unit.add_kind_of(KindOf::Selectable).set_health(100.0);
-    world.templates.insert("CameraOwnerUnit".into(), unit);
+    world.definitions.templates.insert("CameraOwnerUnit".into(), unit);
     let mut home = ThingTemplate::new("AmericaCommandCenter");
     home.add_kind_of(KindOf::Structure).set_health(100.0);
-    world.templates.insert("AmericaCommandCenter".into(), home);
+    world.definitions.templates.insert("AmericaCommandCenter".into(), home);
     let id = world
         .create_object_for_player("CameraOwnerUnit", 0, Vec3::new(x, 0.0, x + 20.0))
         .unwrap();
-    world.host_object_mut(id).unwrap().name = "FocusScout".into();
+    world.host_object_mut(id).unwrap().identity.name = "FocusScout".into();
     world.select_objects(0, vec![id]);
     // Keep authored Home inside the receiving source camera's padded map
     // region. Exact LookAt clamp behavior has its own independent ray test;
@@ -142,7 +142,7 @@ fn run(world: &mut GameLogic, engine: ScriptEngine) -> ScriptEngine {
 }
 fn run_with_dt(world: &mut GameLogic, engine: ScriptEngine, dt: f32) -> ScriptEngine {
     world.install_owned_script_engine(engine);
-    world.scripts_loaded = true;
+    world.scenario.scripts_loaded = true;
     world.evaluate_and_execute_scripts(dt);
     world.take_legacy_script_engine_for_test().unwrap()
 }
@@ -196,8 +196,8 @@ fn authored_sound_and_movies_use_only_the_receiving_presentation() {
     let (mut second, _, _) = world(320.0);
     let mut first_audio = Audio::default();
     let mut second_audio = Audio::default();
-    let first_engine = engine(Arc::clone(&second.scripting.mission_scripts), action_list());
-    let second_engine = engine(Arc::clone(&first.scripting.mission_scripts), action_list());
+    let first_engine = engine(Arc::clone(&second.scenario.scripting.mission_scripts), action_list());
+    let second_engine = engine(Arc::clone(&first.scenario.scripting.mission_scripts), action_list());
     // Map admission takes waypoint height from the flat receiving heightmap.
     let first_waypoint = Vec3::new(102.0, 203.0, 0.0);
     let second_waypoint = Vec3::new(406.0, 502.0, 0.0);
@@ -206,7 +206,7 @@ fn authored_sound_and_movies_use_only_the_receiving_presentation() {
         (&mut second, &second_engine, &mut second_audio, 7, second_waypoint),
     ] {
         world.add_player(Player::new(player, Team::USA, "LocalReceiver", true));
-        world.local_player_id = Some(player);
+        world.roster.local_player_id = Some(player);
         let mut map = MapData::new();
         map.width = 2;
         map.height = 2;
@@ -220,7 +220,7 @@ fn authored_sound_and_movies_use_only_the_receiving_presentation() {
             path_label3: String::new(),
             bi_directional: false,
         });
-        world.world_services.terrain().write().unwrap().load_map_data(map);
+        world.services.world_services.terrain().write().unwrap().load_map_data(map);
         HostScriptExecutionDriver::with_test_effects(
             world,
             interpreter,
@@ -232,12 +232,12 @@ fn authored_sound_and_movies_use_only_the_receiving_presentation() {
             ("PlainSound".into(), None, player as i32, true),
             ("WaypointSound".into(), Some(position), player as i32, true),
         ]);
-        assert_eq!(world.cinematics.pending_radar_movie.as_deref(), Some("RadarMovie"));
-        assert_eq!(world.cinematics.pending_movie.as_deref(), Some("FullMovie"));
+        assert_eq!(world.mission.cinematics.pending_radar_movie.as_deref(), Some("RadarMovie"));
+        assert_eq!(world.mission.cinematics.pending_movie.as_deref(), Some("FullMovie"));
     }
     for world in [&first, &second] {
-        assert!(world.scripting.mission_scripts.drain_radar_movie_requests().is_empty());
-        assert!(world.scripting.mission_scripts.drain_movie_requests().is_empty());
+        assert!(world.scenario.scripting.mission_scripts.drain_radar_movie_requests().is_empty());
+        assert!(world.scenario.scripting.mission_scripts.drain_movie_requests().is_empty());
     }
 }
 
@@ -438,15 +438,15 @@ fn actual_main_all_remaining_camera_view_callbacks_ignore_foreign_retained_handl
         || {
             let (mut first, first_id, _) = world(110.0);
             let (mut second, second_id, _) = world(210.0);
-            *first.world_services.terrain().write().unwrap() = camera_terrain();
-            *second.world_services.terrain().write().unwrap() = camera_terrain();
+            *first.services.world_services.terrain().write().unwrap() = camera_terrain();
+            *second.services.world_services.terrain().write().unwrap() = camera_terrain();
             assert_eq!(first_id, second_id);
-            let first_engine = engine(second.scripting.mission_scripts.clone(), {
+            let first_engine = engine(second.scenario.scripting.mission_scripts.clone(), {
                 let mut list = ScriptList::new();
                 list.append_script(script("SameCamera", remaining_camera_actions(100.0), true));
                 list
             });
-            let second_engine = engine(first.scripting.mission_scripts.clone(), {
+            let second_engine = engine(first.scenario.scripting.mission_scripts.clone(), {
                 let mut list = ScriptList::new();
                 list.append_script(script("SameCamera", remaining_camera_actions(200.0), true));
                 list
@@ -457,16 +457,16 @@ fn actual_main_all_remaining_camera_view_callbacks_ignore_foreign_retained_handl
 
             // Every request must be translated into its driving world's effect state;
             // the deliberately foreign Arc handler must receive nothing.
-            assert_camera_queues_empty(&first.scripting.mission_scripts);
-            assert_camera_queues_empty(&second.scripting.mission_scripts);
-            assert!(first.script_view.pending_view_guardband.is_some());
-            assert!(second.script_view.pending_view_guardband.is_some());
-            assert!(first.script_view.pending_camera_bw_mode.is_some());
-            assert!(second.script_view.pending_camera_bw_mode.is_some());
-            assert!(first.script_view.pending_camera_motion_blur.len() >= 4);
-            assert!(second.script_view.pending_camera_motion_blur.len() >= 4);
-            assert!(!first.cinematics.cinematic_letterbox);
-            assert!(!second.cinematics.cinematic_letterbox);
+            assert_camera_queues_empty(&first.scenario.scripting.mission_scripts);
+            assert_camera_queues_empty(&second.scenario.scripting.mission_scripts);
+            assert!(first.mission.script_view.pending_view_guardband.is_some());
+            assert!(second.mission.script_view.pending_view_guardband.is_some());
+            assert!(first.mission.script_view.pending_camera_bw_mode.is_some());
+            assert!(second.mission.script_view.pending_camera_bw_mode.is_some());
+            assert!(first.mission.script_view.pending_camera_motion_blur.len() >= 4);
+            assert!(second.mission.script_view.pending_camera_motion_blur.len() >= 4);
+            assert!(!first.mission.cinematics.cinematic_letterbox);
+            assert!(!second.mission.cinematics.cinematic_letterbox);
         },
     );
 }
@@ -516,8 +516,8 @@ fn actual_main_nested_tether_then_home_noop_is_flushed_before_parent_continues()
             );
             list.append_script(caller);
             list.append_script(sub);
-            let first_foreign = second.scripting.mission_scripts.clone();
-            let second_foreign = first.scripting.mission_scripts.clone();
+            let first_foreign = second.scenario.scripting.mission_scripts.clone();
+            let second_foreign = first.scenario.scripting.mission_scripts.clone();
             run(&mut first, engine(first_foreign.clone(), list.clone()));
             run(&mut second, engine(second_foreign.clone(), list));
 
@@ -529,8 +529,8 @@ fn actual_main_nested_tether_then_home_noop_is_flushed_before_parent_continues()
             assert!(first_foreign.drain_camera_move_home_requests().is_empty());
             assert!(second_foreign.drain_camera_tethers().is_empty());
             assert!(second_foreign.drain_camera_move_home_requests().is_empty());
-            assert!(first.scripting.mission_scripts.drain_camera_tethers().is_empty());
-            assert!(second.scripting.mission_scripts.drain_camera_tethers().is_empty());
+            assert!(first.scenario.scripting.mission_scripts.drain_camera_tethers().is_empty());
+            assert!(second.scenario.scripting.mission_scripts.drain_camera_tethers().is_empty());
         },
     );
 }
@@ -544,9 +544,9 @@ fn actual_main_camera_movement_finished_queries_the_driving_world() {
         || {
             let (mut first, _, _) = world(110.0);
             let (mut second, _, _) = world(210.0);
-            first.scripting.mission_scripts.set_camera_movement_finished(false);
+            first.scenario.scripting.mission_scripts.set_camera_movement_finished(false);
             // The first world must not borrow this foreign true value.
-            second.scripting.mission_scripts.set_camera_movement_finished(true);
+            second.scenario.scripting.mission_scripts.set_camera_movement_finished(true);
 
             let make_engine = |foreign: Arc<MissionScriptHooks>| {
                 let mover = script(
@@ -577,21 +577,21 @@ fn actual_main_camera_movement_finished_queries_the_driving_world() {
                 list.append_script(observer);
                 engine(foreign, list)
             };
-            let first_engine = make_engine(second.scripting.mission_scripts.clone());
-            let second_engine = make_engine(first.scripting.mission_scripts.clone());
+            let first_engine = make_engine(second.scenario.scripting.mission_scripts.clone());
+            let second_engine = make_engine(first.scenario.scripting.mission_scripts.clone());
 
             let first_engine = run(&mut first, first_engine);
             run(&mut second, second_engine);
 
-            assert!(first.scripting.new_script_messages.is_empty());
-            assert!(second.scripting.new_script_messages.is_empty());
-            assert!(!first.scripting.mission_scripts.is_camera_movement_finished());
-            assert!(!second.scripting.mission_scripts.is_camera_movement_finished());
-            first.frame = 105;
+            assert!(first.scenario.scripting.new_script_messages.is_empty());
+            assert!(second.scenario.scripting.new_script_messages.is_empty());
+            assert!(!first.scenario.scripting.mission_scripts.is_camera_movement_finished());
+            assert!(!second.scenario.scripting.mission_scripts.is_camera_movement_finished());
+            first.timing.frame = 105;
             let first_engine = run_with_dt(&mut first, first_engine, 3.5);
-            assert!(first.scripting.new_script_messages.is_empty());
+            assert!(first.scenario.scripting.new_script_messages.is_empty());
             assert_eq!(
-                first.session_view.scripted.motion.elapsed_ms, 0,
+                first.view.session_view.scripted.motion.elapsed_ms, 0,
                 "logic dt does not drive the view"
             );
             let peer_before = second.capture_camera_continuation().unwrap();
@@ -601,21 +601,21 @@ fn actual_main_camera_movement_finished_queries_the_driving_world() {
                     .unwrap();
             }
             assert!(
-                first.session_view.scripted.motion.active,
+                first.view.session_view.scripted.motion.active,
                 "2970ms is before source3000ms deadline"
             );
             first
                 .headless_camera_view_offer_with_interpreter(33, Some(first_engine.interpreter()))
                 .unwrap();
-            assert!(!first.session_view.scripted.motion.active);
+            assert!(!first.view.session_view.scripted.motion.active);
             assert_eq!(second.capture_camera_continuation().unwrap(), peer_before);
-            first.frame = 106;
+            first.timing.frame = 106;
             let _ = run(&mut first, first_engine);
             assert_eq!(
-                first.scripting.new_script_messages,
+                first.scenario.scripting.new_script_messages,
                 vec!["finished".to_string()]
             );
-            assert!(second.scripting.new_script_messages.is_empty());
+            assert!(second.scenario.scripting.new_script_messages.is_empty());
         },
     );
 }
@@ -636,14 +636,14 @@ fn assert_remaining_effect(world: &mut GameLogic, kind: ScriptActionType, id: Ob
     let look_point = Vec3::new(410.0, 10.0, 430.0);
     match kind {
         CameraFollowNamed => {
-            assert_eq!(world.session_view.scripted.camera_follow_target, Some(id));
+            assert_eq!(world.view.session_view.scripted.camera_follow_target, Some(id));
             assert!(
                 world.peek_pending_camera_focus().is_none(),
                 "follow sets lock, not LookAt"
             );
-            assert!(world.session_view.camera.camera_follow_snap_immediate);
+            assert!(world.view.session_view.camera.camera_follow_snap_immediate);
             assert_eq!(
-                world.session_view.target,
+                world.view.session_view.target,
                 Vec3::ZERO,
                 "snap awaits admitted View"
             );
@@ -654,64 +654,64 @@ fn assert_remaining_effect(world: &mut GameLogic, kind: ScriptActionType, id: Ob
                 airborne_orientation: None,
             };
             world
-                .session_view
+                .view.session_view
                 .admit_camera_follow(Some(id), Some(facts), 10., false)
                 .unwrap();
             assert_eq!(
-                world.session_view.target,
+                world.view.session_view.target,
                 Vec3::new(position.x, 0., position.z)
             );
             assert_eq!(
                 world
-                    .session_view
+                    .view.session_view
                     .camera
                     .native_camera
                     .basis()
                     .ground_level(),
                 position.y
             );
-            assert!(!world.session_view.camera.camera_follow_snap_immediate);
+            assert!(!world.view.session_view.camera.camera_follow_snap_immediate);
         }
         CameraTetherNamed => {
-            assert_eq!(world.session_view.scripted.camera_follow_target, Some(id));
-            assert_eq!(world.session_view.scripted.camera_tether_play, Some(1.75));
+            assert_eq!(world.view.session_view.scripted.camera_follow_target, Some(id));
+            assert_eq!(world.view.session_view.scripted.camera_tether_play, Some(1.75));
             assert!(
                 world.peek_pending_camera_focus().is_none(),
                 "tether sets lock, not LookAt"
             );
-            assert!(world.session_view.camera.camera_follow_snap_immediate);
+            assert!(world.view.session_view.camera.camera_follow_snap_immediate);
             assert_eq!(
-                world.session_view.target,
+                world.view.session_view.target,
                 Vec3::ZERO,
                 "snap awaits admitted View"
             );
             let position = world.objects.get(&id).unwrap().get_position();
-            let yaw = world.session_view.camera.camera_yaw_radians;
+            let yaw = world.view.session_view.camera.camera_yaw_radians;
             let facts = crate::presentation_frame::follow::FollowTargetFacts {
                 id,
                 position,
                 airborne_orientation: Some(2.),
             };
             world
-                .session_view
+                .view.session_view
                 .admit_camera_follow(Some(id), Some(facts), 10., false)
                 .unwrap();
             assert_eq!(
-                world.session_view.target,
+                world.view.session_view.target,
                 Vec3::new(position.x, 0., position.z)
             );
             assert_eq!(
-                world.session_view.camera.camera_yaw_radians, yaw,
+                world.view.session_view.camera.camera_yaw_radians, yaw,
                 "tether never uses airborne follow yaw"
             );
-            assert!(!world.session_view.camera.camera_follow_snap_immediate);
+            assert!(!world.view.session_view.camera.camera_follow_snap_immediate);
         }
         CameraStopFollow | CameraStopTetherNamed => {
-            assert_eq!(world.session_view.scripted.camera_follow_target, None);
-            assert_eq!(world.session_view.scripted.camera_tether_play, None);
+            assert_eq!(world.view.session_view.scripted.camera_follow_target, None);
+            assert_eq!(world.view.session_view.scripted.camera_tether_play, None);
         }
         ResetCamera => {
-            let r = &world.session_view.scripted.motion;
+            let r = &world.view.session_view.scripted.motion;
             assert!(r.active);
             assert_eq!(
                 (r.points[r.num_waypoints].world(), r.total_time_ms),
@@ -719,26 +719,26 @@ fn assert_remaining_effect(world: &mut GameLogic, kind: ScriptActionType, id: Ob
             );
             assert_eq!(
                 (
-                    world.script_view.pending_camera_zoom_reset_duration,
-                    world.script_view.pending_camera_zoom_reset_ease_in,
-                    world.script_view.pending_camera_zoom_reset_ease_out
+                    world.mission.script_view.pending_camera_zoom_reset_duration,
+                    world.mission.script_view.pending_camera_zoom_reset_ease_in,
+                    world.mission.script_view.pending_camera_zoom_reset_ease_out
                 ),
                 (2.5, 0.25, 0.75)
             );
             assert_eq!(r.angles[2], 0.);
-            assert_eq!(world.session_view.camera.camera_pitch_target, Some(1.));
+            assert_eq!(world.view.session_view.camera.camera_pitch_target, Some(1.));
         }
         SetupCamera => {
-            let motion = &world.session_view.scripted.motion;
+            let motion = &world.view.session_view.scripted.motion;
             assert!(motion.active);
             assert_eq!(motion.total_time_ms, 0);
             assert_eq!(motion.points[2].world(), camera_point);
-            assert_eq!(world.session_view.camera.camera_pitch_target, Some(0.6));
-            assert!(world.session_view.camera.camera_zoom_target.is_some());
-            assert!(world.script_view.pending_camera_look_toward.is_none());
+            assert_eq!(world.view.session_view.camera.camera_pitch_target, Some(0.6));
+            assert!(world.view.session_view.camera.camera_zoom_target.is_some());
+            assert!(world.mission.script_view.pending_camera_look_toward.is_none());
         }
         CameraLookTowardObject => {
-            let r = world.script_view.pending_camera_look_toward.as_ref().unwrap();
+            let r = world.mission.script_view.pending_camera_look_toward.as_ref().unwrap();
             assert_eq!(r.position, world.objects.get(&id).unwrap().get_position());
             assert_eq!(
                 (r.duration_seconds, r.ease_in_seconds, r.ease_out_seconds),
@@ -746,14 +746,14 @@ fn assert_remaining_effect(world: &mut GameLogic, kind: ScriptActionType, id: Ob
             );
             assert_eq!(
                 (
-                    world.session_view.camera.rotation_registers.legacy_id(),
-                    world.session_view.camera.rotation_registers.hold_frames()
+                    world.view.session_view.camera.rotation_registers.legacy_id(),
+                    world.view.session_view.camera.rotation_registers.hold_frames()
                 ),
                 (Some(id.0), 60)
             );
         }
         CameraLookTowardWaypoint => {
-            let r = world.script_view.pending_camera_look_toward.as_ref().unwrap();
+            let r = world.mission.script_view.pending_camera_look_toward.as_ref().unwrap();
             assert_eq!(
                 (
                     r.position,
@@ -766,9 +766,9 @@ fn assert_remaining_effect(world: &mut GameLogic, kind: ScriptActionType, id: Ob
             );
         }
         CameraModLookToward | CameraModFinalLookToward => {
-            let motion = &world.session_view.scripted.motion;
+            let motion = &world.view.session_view.scripted.motion;
             assert!(motion.active);
-            assert!(world.script_view.pending_camera_look_toward.is_none());
+            assert!(world.mission.script_view.pending_camera_look_toward.is_none());
             let end = motion.points[motion.num_waypoints].world();
             let direction = look_point - end;
             let length =
@@ -791,49 +791,49 @@ fn assert_remaining_effect(world: &mut GameLogic, kind: ScriptActionType, id: Ob
         }
         CameraSetDefault => assert_eq!(
             (
-                world.session_view.scripted.script_default_camera_pitch,
-                world.session_view.scripted.script_default_camera_angle,
-                world.session_view.scripted.script_default_camera_max_height
+                world.view.session_view.scripted.script_default_camera_pitch,
+                world.view.session_view.scripted.script_default_camera_angle,
+                world.view.session_view.scripted.script_default_camera_max_height
             ),
             (0.45, 0.0, 700.0)
         ),
         CameraEnableSlaveMode => {
-            let r = world.script_view.pending_camera_slave_mode_enable.as_ref().unwrap();
+            let r = world.mission.script_view.pending_camera_slave_mode_enable.as_ref().unwrap();
             assert_eq!(
                 (r.thing_template_name.as_str(), r.bone_name.as_str()),
                 ("CameraOwnerUnit", "Turret")
             );
-            assert!(!world.script_view.pending_camera_slave_mode_disable);
+            assert!(!world.mission.script_view.pending_camera_slave_mode_disable);
         }
         CameraDisableSlaveMode => {
-            assert!(world.script_view.pending_camera_slave_mode_enable.is_none());
-            assert!(world.script_view.pending_camera_slave_mode_disable);
+            assert!(world.mission.script_view.pending_camera_slave_mode_enable.is_none());
+            assert!(world.mission.script_view.pending_camera_slave_mode_disable);
         }
-        CameraLetterboxBegin => assert!(world.cinematics.cinematic_letterbox),
-        CameraLetterboxEnd => assert!(!world.cinematics.cinematic_letterbox),
+        CameraLetterboxBegin => assert!(world.mission.cinematics.cinematic_letterbox),
+        CameraLetterboxEnd => assert!(!world.mission.cinematics.cinematic_letterbox),
         ScreenShake => {
             assert_eq!(
-                world.session_view.impulse.intensity, 2.5,
+                world.view.session_view.impulse.intensity, 2.5,
                 "source Strong category applied before the next action"
             );
             assert!(
-                world.script_view.pending_screen_shakes.is_empty(),
+                world.mission.script_view.pending_screen_shakes.is_empty(),
                 "already-applied shake must not replay in presentation"
             );
         }
         CameraAddShakerAt => {
-            let r = world.script_view.pending_camera_add_shakers.last().unwrap();
+            let r = world.mission.script_view.pending_camera_add_shakers.last().unwrap();
             assert_eq!(
                 (r.position, r.amplitude, r.duration_seconds, r.radius),
                 (camera_point, 3.0, 1.5, 200.0)
             );
         }
         ResizeViewGuardband => {
-            let r = world.script_view.pending_view_guardband.as_ref().unwrap();
+            let r = world.mission.script_view.pending_view_guardband.as_ref().unwrap();
             assert_eq!((r.x_bias, r.y_bias), (0.12, -0.08));
         }
         CameraBwModeBegin | CameraBwModeEnd => {
-            let r = world.script_view.pending_camera_bw_mode.as_ref().unwrap();
+            let r = world.mission.script_view.pending_camera_bw_mode.as_ref().unwrap();
             assert_eq!(
                 (r.enabled, r.frames),
                 if kind == CameraBwModeBegin {
@@ -844,24 +844,24 @@ fn assert_remaining_effect(world: &mut GameLogic, kind: ScriptActionType, id: Ob
             );
         }
         DrawSkyboxBegin | DrawSkyboxEnd => {
-            assert_eq!(world.script_hud.script_skybox_enabled, kind == DrawSkyboxBegin)
+            assert_eq!(world.mission.script_hud.script_skybox_enabled, kind == DrawSkyboxBegin)
         }
         CameraMotionBlur => assert!(matches!(
-            world.script_view.pending_camera_motion_blur.last(),
+            world.mission.script_view.pending_camera_motion_blur.last(),
             Some(CameraMotionBlurRequest::Basic {
                 zoom_in: true,
                 saturate: false
             })
         )),
         CameraMotionBlurJump => assert!(
-            matches!(world.script_view.pending_camera_motion_blur.last(),Some(CameraMotionBlurRequest::Jump { position,saturate:true }) if *position==look_point)
+            matches!(world.mission.script_view.pending_camera_motion_blur.last(),Some(CameraMotionBlurRequest::Jump { position,saturate:true }) if *position==look_point)
         ),
         CameraMotionBlurFollow => assert!(matches!(
-            world.script_view.pending_camera_motion_blur.last(),
+            world.mission.script_view.pending_camera_motion_blur.last(),
             Some(CameraMotionBlurRequest::Follow { amount: 23 })
         )),
         CameraMotionBlurEndFollow => assert!(matches!(
-            world.script_view.pending_camera_motion_blur.last(),
+            world.mission.script_view.pending_camera_motion_blur.last(),
             Some(CameraMotionBlurRequest::EndFollow)
         )),
         _ => panic!("missing witness {kind:?}"),
@@ -879,22 +879,22 @@ fn actual_main_each_remaining_camera_action_preserves_its_own_effect() {
                 let kind = action.action_type;
                 let (mut first, id, _) = world(110.0);
                 let (mut second, other_id, _) = world(210.0);
-                *first.world_services.terrain().write().unwrap() = camera_terrain();
-                *second.world_services.terrain().write().unwrap() = camera_terrain();
+                *first.services.world_services.terrain().write().unwrap() = camera_terrain();
+                *second.services.world_services.terrain().write().unwrap() = camera_terrain();
                 assert_eq!(id, other_id);
-                let first_hooks = first.scripting.mission_scripts.clone();
-                let second_hooks = second.scripting.mission_scripts.clone();
+                let first_hooks = first.scenario.scripting.mission_scripts.clone();
+                let second_hooks = second.scenario.scripting.mission_scripts.clone();
                 for (active, foreign) in [(&mut first, second_hooks), (&mut second, first_hooks)] {
                     if matches!(
                         kind,
                         ScriptActionType::CameraStopFollow
                             | ScriptActionType::CameraStopTetherNamed
                     ) {
-                        active.session_view.scripted.camera_follow_target = Some(id);
-                        active.session_view.scripted.camera_tether_play = Some(2.0);
+                        active.view.session_view.scripted.camera_follow_target = Some(id);
+                        active.view.session_view.scripted.camera_tether_play = Some(2.0);
                     }
-                    active.cinematics.cinematic_letterbox = kind == ScriptActionType::CameraLetterboxEnd;
-                    active.script_hud.script_skybox_enabled = kind == ScriptActionType::DrawSkyboxEnd;
+                    active.mission.cinematics.cinematic_letterbox = kind == ScriptActionType::CameraLetterboxEnd;
+                    active.mission.script_hud.script_skybox_enabled = kind == ScriptActionType::DrawSkyboxEnd;
                     let mut actions = Vec::new();
                     if matches!(
                         kind,
@@ -936,7 +936,7 @@ fn missing_camera_targets_are_no_ops_on_both_worlds() {
         || {
             use ScriptActionType::*;
             let (mut first, id, _) = world(110.0);
-            *first.world_services.terrain().write().unwrap() = camera_terrain();
+            *first.services.world_services.terrain().write().unwrap() = camera_terrain();
             let (second, _, _) = world(210.0);
             let mut actions = remaining_camera_actions(100.0)
                 .into_iter()
@@ -970,26 +970,26 @@ fn missing_camera_targets_are_no_ops_on_both_worlds() {
                     }
                 }
             }
-            first.session_view.scripted.camera_follow_target = Some(id);
-            first.session_view.scripted.camera_tether_play = Some(4.0);
+            first.view.session_view.scripted.camera_follow_target = Some(id);
+            first.view.session_view.scripted.camera_tether_play = Some(4.0);
             let mut list = ScriptList::new();
             list.append_script(script("MissingTargets", actions, true));
-            run(&mut first, engine(second.scripting.mission_scripts.clone(), list));
+            run(&mut first, engine(second.scenario.scripting.mission_scripts.clone(), list));
             assert_eq!(
                 (
-                    first.session_view.scripted.camera_follow_target,
-                    first.session_view.scripted.camera_tether_play
+                    first.view.session_view.scripted.camera_follow_target,
+                    first.view.session_view.scripted.camera_tether_play
                 ),
                 (Some(id), Some(4.0))
             );
-            assert!(!first.session_view.scripted.motion.active);
-            assert!(first.script_view.pending_camera_look_toward.is_none());
-            assert!(first.script_view.pending_camera_zoom.is_none());
-            assert!(first.script_view.pending_camera_pitch.is_none());
-            assert!(first.script_view.pending_camera_add_shakers.is_empty());
-            assert!(first.script_view.pending_camera_motion_blur.is_empty());
-            assert_camera_queues_empty(&first.scripting.mission_scripts);
-            assert_camera_queues_empty(&second.scripting.mission_scripts);
+            assert!(!first.view.session_view.scripted.motion.active);
+            assert!(first.mission.script_view.pending_camera_look_toward.is_none());
+            assert!(first.mission.script_view.pending_camera_zoom.is_none());
+            assert!(first.mission.script_view.pending_camera_pitch.is_none());
+            assert!(first.mission.script_view.pending_camera_add_shakers.is_empty());
+            assert!(first.mission.script_view.pending_camera_motion_blur.is_empty());
+            assert_camera_queues_empty(&first.scenario.scripting.mission_scripts);
+            assert_camera_queues_empty(&second.scenario.scripting.mission_scripts);
         },
     );
 }

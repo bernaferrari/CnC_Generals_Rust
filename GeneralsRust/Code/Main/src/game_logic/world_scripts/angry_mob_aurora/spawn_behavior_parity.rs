@@ -81,7 +81,7 @@ fn make_nexus_logic_with_member_fields(member_fields: &str) -> (GameLogic, Objec
     assert!(logic.ensure_host_spawn_template("GLAInfantryAngryMobNexus"));
     // CPP SpawnBehavior::update uses currentTime > replacementTime;
     // offer a real nonzero frame instead of treating frame0 as all due.
-    logic.frame = 1;
+    logic.timing.frame = 1;
     let nid = logic
         .create_object(
             "GLAInfantryAngryMobNexus",
@@ -90,7 +90,7 @@ fn make_nexus_logic_with_member_fields(member_fields: &str) -> (GameLogic, Objec
         )
         .expect("nexus");
     if let Some(o) = logic.objects.get_mut(&nid) {
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
         o.status.under_construction = false;
     }
     (logic, nid)
@@ -98,7 +98,7 @@ fn make_nexus_logic_with_member_fields(member_fields: &str) -> (GameLogic, Objec
 
 fn tick_spawn_modules(logic: &mut GameLogic, nid: ObjectId) {
     let parent = logic.host_object(nid).unwrap();
-    let metadata = parent.get_template().production_exit_metadata.unwrap();
+    let metadata = parent.get_template().construction.production_exit_metadata.unwrap();
     let before_spawn = parent.get_template().queue_exit_precedes_spawn_behavior();
     if before_spawn {
         logic.objects.get_mut(&nid).unwrap().tick_queue_exit(&metadata);
@@ -110,7 +110,7 @@ fn tick_spawn_modules(logic: &mut GameLogic, nid: ObjectId) {
 }
 
 fn fill_initial_members(logic: &mut GameLogic, nid: ObjectId) {
-    let first = logic.frame;
+    let first = logic.timing.frame;
     tick_spawn_modules(logic, nid);
     logic.update_angry_mobs().unwrap();
     assert_eq!(
@@ -120,7 +120,7 @@ fn fill_initial_members(logic: &mut GameLogic, nid: ObjectId) {
     // Both SpawnBehavior and QueueProductionExitUpdate count visits, not
     // elapsed frame numbers. Tick them in authored module order each frame.
     for frame in first + 1..=first + ANGRY_MOB_EXIT_DELAY_FRAMES * ANGRY_MOB_MAX_MEMBERS {
-        logic.frame = frame;
+        logic.timing.frame = frame;
         tick_spawn_modules(logic, nid);
         logic.update_angry_mobs().unwrap();
         if live_members(logic, nid).len() as u32 == ANGRY_MOB_MAX_MEMBERS {
@@ -132,7 +132,7 @@ fn fill_initial_members(logic: &mut GameLogic, nid: ObjectId) {
 
 fn live_members(logic: &GameLogic, nid: ObjectId) -> Vec<ObjectId> {
     let Some(parent) = logic.host_object(nid) else { return Vec::new(); };
-    parent.spawn_behavior.child_births().into_iter().filter_map(|(id, birth)| {
+    parent.life.spawn_behavior.child_births().into_iter().filter_map(|(id, birth)| {
         let child = logic.host_object(id)?;
         (parent.spawn_behavior_child_birth_matches(id, &birth, child)
             && child.squad.angry_mob_member && child.is_alive() && !child.status.destroyed)
@@ -153,20 +153,20 @@ fn authored_slave_capability_binds_without_template_name_or_health_overrides() {
     let mut world = GameLogic::new();
     world.admit_receiving_module_content(content).unwrap();
     assert!(world.ensure_host_spawn_template("GenericSpawner"));
-    world.frame = 1;
+    world.timing.frame = 1;
     let parent = world.create_object("GenericSpawner", Team::GLA, Vec3::ZERO).unwrap();
     world.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
     let children = live_members(&world, parent);
     assert_eq!(children.len(), 1);
     let child = world.host_object(children[0]).unwrap();
     assert_eq!(child.squad.angry_mob_nexus_id, Some(parent));
-    assert_eq!(child.producer_id, Some(parent));
-    assert_eq!(child.health.maximum, 73.0);
-    assert_eq!(child.health.current, 41.0);
+    assert_eq!(child.work.producer_id, Some(parent));
+    assert_eq!(child.active_body_ledger.health.maximum, 73.0);
+    assert_eq!(child.active_body_ledger.health.current, 41.0);
     world.compute_spawn_behavior_aggregate(parent);
     let ordinary_parent = world.host_object(parent).unwrap();
     assert!(!ordinary_parent.status.masked);
-    assert_eq!(ordinary_parent.health.current, 500.0);
+    assert_eq!(ordinary_parent.active_body_ledger.health.current, 500.0);
 }
 
 #[test]
@@ -175,7 +175,7 @@ fn initial_burst_waits_for_queue_exit_on_real_module_visits() {
     tick_spawn_modules(&mut world, nid);
     assert_eq!(live_members(&world, nid).len(), 5);
     for frame in 2..=151 {
-        world.frame = frame;
+        world.timing.frame = frame;
         tick_spawn_modules(&mut world, nid);
         if frame >= 149 {
             assert_eq!(
@@ -200,7 +200,7 @@ fn rapid_spawn_all_spawn_number_then_replace_delay() {
     assert_eq!(
         births
             .iter()
-            .map(|id| logic.host_object(*id).unwrap().template_name.as_str())
+            .map(|id| logic.host_object(*id).unwrap().identity.template_name.as_str())
             .collect::<Vec<_>>(),
         vec![
             "GLAInfantryAngryMobPistol01",
@@ -218,8 +218,8 @@ fn rapid_spawn_all_spawn_number_then_replace_delay() {
 
     // The spawn module runs at frames 1 + 15*n. Arrange for the first
     // sparse visit after the death deadline to fall exactly at deadline+1.
-    while logic.frame % 15 != 0 {
-        logic.frame += 1;
+    while logic.timing.frame % 15 != 0 {
+        logic.timing.frame += 1;
         tick_spawn_modules(&mut logic, nid);
     }
     kill_member(&mut logic, members[0]);
@@ -227,15 +227,15 @@ fn rapid_spawn_all_spawn_number_then_replace_delay() {
     logic.update_angry_mobs().unwrap();
     assert_eq!(live_members(&logic, nid).len() as u32, ANGRY_MOB_MAX_MEMBERS - 1);
     let nexus = logic.host_object(nid).unwrap();
-    assert!((nexus.health.current - nexus.initial_health * 0.9).abs() < 0.1);
+    assert!((nexus.active_body_ledger.health.current - nexus.active_body_ledger.initial_health * 0.9).abs() < 0.1);
 
-    let due = logic.frame + ANGRY_MOB_EXPAND_INTERVAL_FRAMES;
-    while logic.frame < due + 1 {
-        logic.frame += 1;
+    let due = logic.timing.frame + ANGRY_MOB_EXPAND_INTERVAL_FRAMES;
+    while logic.timing.frame < due + 1 {
+        logic.timing.frame += 1;
         tick_spawn_modules(&mut logic, nid);
-        if logic.frame >= due - 1 {
-            let expected = if logic.frame == due + 1 { 10 } else { 9 };
-            assert_eq!(live_members(&logic, nid).len(), expected, "frame {}", logic.frame);
+        if logic.timing.frame >= due - 1 {
+            let expected = if logic.timing.frame == due + 1 { 10 } else { 9 };
+            assert_eq!(live_members(&logic, nid).len(), expected, "frame {}", logic.timing.frame);
         }
     }
 }
@@ -243,21 +243,21 @@ fn rapid_spawn_all_spawn_number_then_replace_delay() {
 fn replacement_deadline_equal_to_sparse_visit_is_not_due() {
     let (mut world, nid) = make_nexus_logic();
     fill_initial_members(&mut world, nid);
-    while world.frame % 15 != 1 {
-        world.frame += 1;
+    while world.timing.frame % 15 != 1 {
+        world.timing.frame += 1;
         tick_spawn_modules(&mut world, nid);
     }
     let member = live_members(&world, nid)[0];
     kill_member(&mut world, member);
-    let due = world.frame + ANGRY_MOB_EXPAND_INTERVAL_FRAMES;
-    while world.frame < due + 15 {
-        world.frame += 1;
+    let due = world.timing.frame + ANGRY_MOB_EXPAND_INTERVAL_FRAMES;
+    while world.timing.frame < due + 15 {
+        world.timing.frame += 1;
         tick_spawn_modules(&mut world, nid);
-        if world.frame >= due - 1 {
+        if world.timing.frame >= due - 1 {
             assert_eq!(
                 live_members(&world, nid).len(),
-                if world.frame == due + 15 { 10 } else { 9 },
-                "frame {}", world.frame
+                if world.timing.frame == due + 15 { 10 } else { 9 },
+                "frame {}", world.timing.frame
             );
         }
     }
@@ -272,8 +272,8 @@ fn same_id_peer_and_save_continue_independent_rosters() {
     fill_initial_members(&mut peer, peer_nid);
     let original = live_members(&owner, nid);
     assert_eq!(original, live_members(&peer, peer_nid));
-    while owner.frame % 15 != 0 {
-        owner.frame += 1;
+    while owner.timing.frame % 15 != 0 {
+        owner.timing.frame += 1;
         tick_spawn_modules(&mut owner, nid);
     }
     kill_member(&mut owner, original[0]);
@@ -287,26 +287,26 @@ fn same_id_peer_and_save_continue_independent_rosters() {
     let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, restored_nid) = make_nexus_logic();
     assert_eq!(restored_nid, nid);
-    restored.templates = owner.templates.clone();
+    restored.definitions.templates = owner.definitions.templates.clone();
     builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
     assert_eq!(live_members(&restored, nid), after_death);
-    let due = owner.frame + ANGRY_MOB_EXPAND_INTERVAL_FRAMES;
+    let due = owner.timing.frame + ANGRY_MOB_EXPAND_INTERVAL_FRAMES;
     for world in [&mut owner, &mut restored] {
-        while world.frame < due - 1 {
-            world.frame += 1;
+        while world.timing.frame < due - 1 {
+            world.timing.frame += 1;
             tick_spawn_modules(world, nid);
         }
         assert_eq!(live_members(world, nid).len(), 9);
         // The 20-frame queue delay rejects two sparse visits, at due+1
         // and due+16; the replacement succeeds on the third, due+31.
-        world.objects.get_mut(&nid).unwrap().production.production_exit_state.delay_frames = 20;
+        world.objects.get_mut(&nid).unwrap().work.production.production_exit_state.delay_frames = 20;
         for frame in due..=due + 31 {
-            world.frame = frame;
+            world.timing.frame = frame;
             tick_spawn_modules(world, nid);
             let expected = if frame == due + 31 { 10 } else { 9 };
             assert_eq!(live_members(world, nid).len(), expected, "frame {frame}");
             if frame == due + 1 || frame == due + 16 {
-                assert_eq!(world.host_object(nid).unwrap().spawn_behavior.schedule.replacement_times(), &[due]);
+                assert_eq!(world.host_object(nid).unwrap().life.spawn_behavior.schedule.replacement_times(), &[due]);
             }
         }
     }
@@ -324,11 +324,11 @@ fn same_id_replacement_resets_only_receiving_world_combat_cadence() {
     assert_eq!(owner.angry_mobs().active_count(), 1);
     assert_eq!(peer.angry_mobs().active_count(), 1);
     let old_members = live_members(&owner, nid);
-    let frame = owner.frame;
-    owner.unit_abilities.angry_mobs.record_tick_complete(nid, 4.0, 1, 0, frame, true);
-    peer.unit_abilities.angry_mobs.record_tick_complete(peer_nid, 7.0, 1, 0, frame, true);
+    let frame = owner.timing.frame;
+    owner.special_ops.unit_abilities.angry_mobs.record_tick_complete(nid, 4.0, 1, 0, frame, true);
+    peer.special_ops.unit_abilities.angry_mobs.record_tick_complete(peer_nid, 7.0, 1, 0, frame, true);
 
-    let old_generation = owner.host_object(nid).unwrap().visual_object_generation;
+    let old_generation = owner.host_object(nid).unwrap().display.visual_object_generation;
     let template = owner.host_object(nid).unwrap().get_template().clone();
     owner.destroy_object(nid).unwrap();
     owner.process_destroy_list();
@@ -336,11 +336,11 @@ fn same_id_replacement_resets_only_receiving_world_combat_cadence() {
     let replacement = Object::new(template, nid, Team::GLA);
     owner.try_admit_host_object(replacement).unwrap();
     let replacement = owner.objects.get_mut(&nid).unwrap();
-    replacement.construction.percent = 1.0;
+    replacement.work.construction.percent = 1.0;
     replacement.status.under_construction = false;
-    assert_ne!(replacement.visual_object_generation, old_generation);
-    assert!(replacement.spawn_behavior.child_births().is_empty());
-    owner.frame = frame + 1;
+    assert_ne!(replacement.display.visual_object_generation, old_generation);
+    assert!(replacement.life.spawn_behavior.child_births().is_empty());
+    owner.timing.frame = frame + 1;
     tick_spawn_modules(&mut owner, nid);
     assert_eq!(live_members(&owner, nid).len() as u32, ANGRY_MOB_INITIAL_MEMBERS);
     assert!(live_members(&owner, nid).iter().all(|id| !old_members.contains(id)));
@@ -349,7 +349,7 @@ fn same_id_replacement_resets_only_receiving_world_combat_cadence() {
     let state = &owner.angry_mobs().active_mobs()[0];
     assert_eq!(state.next_tick_frame, frame + 1 + ANGRY_MOB_TICK_INTERVAL_FRAMES);
     assert_eq!(state.total_damage_applied, 0.0);
-    peer.frame = frame + 1;
+    peer.timing.frame = frame + 1;
     peer.update_angry_mobs().unwrap();
     let state = &peer.angry_mobs().active_mobs()[0];
     assert_eq!(state.next_tick_frame, frame + 8);
@@ -389,8 +389,8 @@ fn aggregate_nexus_is_masked_and_not_a_weapon_target() {
     if let Some(n) = logic.objects.get_mut(&nid) {
         n.set_destination(
             glam::Vec3::new(80.0, 0.0, 0.0),
-            logic.frame,
-            &mut logic.feedback.movement_events.writer(logic.frame),
+            logic.timing.frame,
+            &mut logic.feedback.movement_events.writer(logic.timing.frame),
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
@@ -439,10 +439,10 @@ fn spawn_initial_pair(member_fields: &str) -> (GameLogic, ObjectId, GameLogic, O
 }
 
 fn set_member_frames(logic: &mut GameLogic, id: ObjectId, frames: i32) {
-    let generation = logic.host_object(id).unwrap().visual_object_generation;
-    let epoch = logic.visual_world_epoch;
+    let generation = logic.host_object(id).unwrap().display.visual_object_generation;
+    let epoch = logic.view.visual_world_epoch;
     logic
-        .unit_abilities.mob_member_slaved_updates
+        .special_ops.unit_abilities.mob_member_slaved_updates
         .get_valid_mut(id, generation, epoch)
         .expect("constructed member module")
         .state.frames_to_wait = frames;
@@ -456,15 +456,15 @@ fn member_module(
     logic: &GameLogic,
     id: ObjectId,
 ) -> &generals_sim::object::mob_member_slaved_update::MobMemberSlavedUpdateRuntime {
-    let generation = logic.host_object(id).unwrap().visual_object_generation;
+    let generation = logic.host_object(id).unwrap().display.visual_object_generation;
     logic
-        .unit_abilities.mob_member_slaved_updates
-        .get_valid(id, generation, logic.visual_world_epoch)
+        .special_ops.unit_abilities.mob_member_slaved_updates
+        .get_valid(id, generation, logic.view.visual_world_epoch)
         .expect("constructed member module")
 }
 
 fn set_test_ai_state(logic: &mut GameLogic, id: ObjectId, state: AIState) {
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     logic.objects.get_mut(&id).unwrap().set_ai_state(
         state,
         frame,
@@ -478,7 +478,7 @@ fn clear_test_member_motion(logic: &mut GameLogic, id: ObjectId) {
     object.set_status_moving(false);
     object.set_locomotor_goal_none();
     object.movement.clear_path();
-    object.target = None;
+    object.targeting.target = None;
 }
 
 #[test]
@@ -531,10 +531,10 @@ fn mob_member_save_restore_resumes_the_original_throttle_without_rng_draws() {
     let members = live_members(&source, nexus);
     let member = members[0];
     let victim = members[1];
-    let generation = source.host_object(member).unwrap().visual_object_generation;
+    let generation = source.host_object(member).unwrap().display.visual_object_generation;
     let state = source
-        .unit_abilities.mob_member_slaved_updates
-        .get_valid_mut(member, generation, source.visual_world_epoch)
+        .special_ops.unit_abilities.mob_member_slaved_updates
+        .get_valid_mut(member, generation, source.view.visual_world_epoch)
         .unwrap();
     state.state.frames_to_wait = 14;
     state.state.primary_victim = Some(victim);
@@ -560,13 +560,13 @@ fn mob_member_save_restore_resumes_the_original_throttle_without_rng_draws() {
     assert_eq!(module.state.catch_up_crisis_timer, 3);
     assert_eq!(module.state.personal_color_bits, original_color);
     assert_eq!(module.state.squirrelliness_ratio().to_bits(), original_ratio.to_bits());
-    assert_eq!(receiver.logic_random.seed_words(), source.logic_random.seed_words());
+    assert_eq!(receiver.timing.logic_random.seed_words(), source.timing.logic_random.seed_words());
 
     source.update_angry_mob_member_follow();
     receiver.update_angry_mob_member_follow();
     assert_eq!(member_module(&source, member).state.frames_to_wait, 15);
     assert_eq!(member_module(&receiver, member).state.frames_to_wait, 15);
-    assert_eq!(receiver.logic_random.seed_words(), source.logic_random.seed_words());
+    assert_eq!(receiver.timing.logic_random.seed_words(), source.timing.logic_random.seed_words());
 }
 
 #[test]
@@ -585,12 +585,12 @@ fn mob_member_victim_memory_is_retained_then_evicted_only_by_master_idle() {
         world.set_fixture_object_position(mid, glam::Vec3::new(5.0, 0.0, 0.0));
     }
     set_test_ai_state(&mut owner, nid, AIState::Attacking);
-    owner.objects.get_mut(&nid).unwrap().target = Some(victim);
+    owner.objects.get_mut(&nid).unwrap().targeting.target = Some(victim);
     force_member_scan(&mut owner, mid);
     owner.update_angry_mob_member_follow();
     assert_eq!(member_module(&owner, mid).state.primary_victim, Some(victim));
 
-    owner.objects.get_mut(&nid).unwrap().target = None;
+    owner.objects.get_mut(&nid).unwrap().targeting.target = None;
     force_member_scan(&mut owner, mid);
     owner.update_angry_mob_member_follow();
     assert_eq!(

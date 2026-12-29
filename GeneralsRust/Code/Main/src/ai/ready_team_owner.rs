@@ -22,7 +22,7 @@ impl GameLogic {
         let mut index = 0;
         loop {
             let Some(node) = self
-                .ai_manager
+                .behavior.ai_manager
                 .ai_players
                 .get(&player)
                 .and_then(|ai| ai.team_ready_queue.get(index))
@@ -94,14 +94,14 @@ impl GameLogic {
             }
             // Original unsigned logic-frame deadline is strict, not >= and
             // not elapsed floating-point seconds.
-            if node.frame_started.wrapping_add(60 * 30) < self.frame {
+            if node.frame_started.wrapping_add(60 * 30) < self.timing.frame {
                 all_idle = true;
             }
             if !all_idle {
                 index += 1;
                 continue;
             }
-            let Some(ai) = self.ai_manager.ai_players.get_mut(&player) else {
+            let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) else {
                 return;
             };
             ai.team_ready_queue.remove(index);
@@ -142,7 +142,7 @@ mod tests {
         world.add_ai_opponent(1, Team::USA, AIDifficulty::Medium);
         let mut template = ThingTemplate::new("ReadyInfantry");
         template.add_kind_of(KindOf::Infantry);
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let unit = world
             .create_object_for_player("ReadyInfantry", 1, Vec3::ZERO)
             .unwrap();
@@ -166,12 +166,12 @@ mod tests {
             team.add_member(unit.0);
             team.get_id()
         };
-        world.host_object_mut(unit).unwrap().team_instance_name = "ReadyTeam".into();
+        world.host_object_mut(unit).unwrap().identity.team_instance_name = "ReadyTeam".into();
         world.install_owned_script_engine(ScriptEngine::new_in_published_world().unwrap());
         let mut node = AITeamQueue::new("ReadyTeam".into(), Vec::new(), false, 100);
         node.team_id = Some(id);
         world
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get_mut(&1)
             .unwrap()
@@ -214,17 +214,17 @@ mod tests {
             .unwrap()
             .replace_team_prototype(prototype);
         for frame in [1899, 1900] {
-            world.frame = frame;
+            world.timing.frame = frame;
             world.check_owned_ai_ready_teams(1);
             assert!(!active(&world, id));
-            assert_eq!(world.ai_manager.ai_players[&1].team_ready_queue.len(), 1);
+            assert_eq!(world.behavior.ai_manager.ai_players[&1].team_ready_queue.len(), 1);
         }
-        world.frame = 1901;
+        world.timing.frame = 1901;
         world.check_owned_ai_ready_teams(1);
         assert!(active(&world, id));
-        assert!(world.ai_manager.ai_players[&1].team_ready_queue.is_empty());
+        assert!(world.behavior.ai_manager.ai_players[&1].team_ready_queue.is_empty());
         assert_eq!(world.host_object(unit).unwrap().ai_state(), AIState::Moving);
-        assert_eq!(world.ai_manager.ai_players.len(), 1);
+        assert_eq!(world.behavior.ai_manager.ai_players.len(), 1);
     }
 
     #[test]
@@ -235,17 +235,17 @@ mod tests {
             .unwrap()
             .restore_ai_state(AIState::Moving);
         world.host_object_mut(unit).unwrap().status.effectively_dead = true;
-        world.frame = 101;
+        world.timing.frame = 101;
         world.check_owned_ai_ready_teams(1);
         assert!(active(&world, id));
-        assert!(world.ai_manager.ai_players[&1].team_ready_queue.is_empty());
+        assert!(world.behavior.ai_manager.ai_players[&1].team_ready_queue.is_empty());
     }
 
     #[test]
     fn missing_ready_team_does_not_create_replacement_or_run_callback() {
         let (mut world, unit, _) = fixture();
         world
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get_mut(&1)
             .unwrap()
@@ -260,7 +260,7 @@ mod tests {
             .instances()
             .snapshot_for_prototype("ReadyTeam")
             .len();
-        world.frame = 9999;
+        world.timing.frame = 9999;
         world.check_owned_ai_ready_teams(1);
         assert_eq!(
             world
@@ -272,7 +272,7 @@ mod tests {
                 .len(),
             before
         );
-        assert_eq!(world.ai_manager.ai_players[&1].team_ready_queue.len(), 1);
+        assert_eq!(world.behavior.ai_manager.ai_players[&1].team_ready_queue.len(), 1);
         assert_eq!(world.host_object(unit).unwrap().ai_state(), AIState::Idle);
     }
     #[test]
@@ -296,7 +296,7 @@ mod tests {
             .unwrap()
             .add_member(reinforcement.0);
         let node = world
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get_mut(&1)
             .unwrap()
@@ -305,15 +305,15 @@ mod tests {
             .unwrap();
         node.reinforcement = true;
         node.reinforcement_id = Some(reinforcement);
-        world.frame = 101;
+        world.timing.frame = 101;
         world.check_owned_ai_ready_teams(1);
         assert_eq!(
             world.host_object(reinforcement).unwrap().ai_state(),
             AIState::Moving
         );
         assert!(!active(&world, id));
-        assert!(world.ai_manager.ai_players[&1].team_ready_queue.is_empty());
-        assert_eq!(world.ai_manager.ai_players.len(), 1);
+        assert!(world.behavior.ai_manager.ai_players[&1].team_ready_queue.is_empty());
+        assert_eq!(world.behavior.ai_manager.ai_players.len(), 1);
     }
     #[test]
     fn stale_reinforcement_cannot_give_or_receive_orders_after_capture_or_transfer() {
@@ -322,7 +322,7 @@ mod tests {
         world.host_object_mut(leader).unwrap().restore_ai_state(AIState::Moving);
         let escort = world.create_object_for_player("ReadyInfantry", 1, Vec3::X).unwrap();
         let roster = world.team_factory.lock().unwrap().instances().find_by_id(team).unwrap();
-        let mut node = world.ai_manager.ai_players.get_mut(&1).unwrap()
+        let mut node = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap()
             .team_ready_queue.pop_front().unwrap();
         node.reinforcement = true;
         node.reinforcement_id = Some(escort);
@@ -332,11 +332,11 @@ mod tests {
             }
             world.host_object_mut(leader).unwrap().owner_player_id = Some(leader_owner);
             world.host_object_mut(escort).unwrap().owner_player_id = Some(escort_owner);
-            world.ai_manager.ai_players.get_mut(&1).unwrap().team_ready_queue.push_back(node.clone());
+            world.behavior.ai_manager.ai_players.get_mut(&1).unwrap().team_ready_queue.push_back(node.clone());
             world.check_owned_ai_ready_teams(1);
-            assert!(world.ai_manager.ai_players[&1].team_ready_queue.is_empty());
+            assert!(world.behavior.ai_manager.ai_players[&1].team_ready_queue.is_empty());
             assert_eq!(world.host_object(escort).unwrap().ai_state(), AIState::Idle);
-            assert!(world.host_object(escort).unwrap().navigation.requested_destination.is_none());
+            assert!(world.host_object(escort).unwrap().motion.navigation.requested_destination.is_none());
         }
     }
 
@@ -386,7 +386,7 @@ mod tests {
             team.get_id()
         };
         world
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get_mut(&1)
             .unwrap()
@@ -447,8 +447,8 @@ mod tests {
                 .value,
             0
         );
-        world.ai_manager.ai_players.get_mut(&1).unwrap().is_active = false;
-        world.scripts_loaded = true;
+        world.behavior.ai_manager.ai_players.get_mut(&1).unwrap().is_active = false;
+        world.scenario.scripts_loaded = true;
         world.update();
         assert_eq!(
             world

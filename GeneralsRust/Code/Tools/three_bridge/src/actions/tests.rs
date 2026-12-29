@@ -196,7 +196,7 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
             game.advance();
             let mut queued = game.build_presentation_frame(0).unwrap();
             queued.selected = vec![plant];
-            let charge = pf.local_supplies - queued.local_supplies;
+            let charge = pf.local.supplies - queued.local.supplies;
             assert_eq!(Some(charge), upgrade.cost);
             let queue = &queued
                 .objects
@@ -216,7 +216,7 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
             game.issue(0, 11, vec![plant], order);
             game.advance();
             let refunded = game.build_presentation_frame(0).unwrap();
-            assert_eq!(refunded.local_supplies, pf.local_supplies);
+            assert_eq!(refunded.local.supplies, pf.local.supplies);
             assert!(
                 refunded
                     .objects

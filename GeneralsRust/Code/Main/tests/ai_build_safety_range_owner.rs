@@ -13,7 +13,7 @@ fn world(
     let site = ThingTemplate::new("BuildSite");
     let mut enemy = ThingTemplate::new("Threat");
     enemy.add_kind_of(KindOf::Infantry).set_health(100.0);
-    world.templates.insert(enemy.name.clone(), enemy);
+    world.definitions.templates.insert(enemy.name.clone(), enemy);
     let id = world
         .create_object("Threat", Team::China, enemy_pos)
         .unwrap();

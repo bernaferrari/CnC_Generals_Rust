@@ -22,11 +22,11 @@ impl HostScriptExecutionDriver<'_> {
             THIS_PLAYER_ENEMY => {
                 let current = self.world.authored_script_player_id(current_player?)?;
                 self.world
-                    .ai_manager
+                    .behavior.ai_manager
                     .ai_players
                     .get(&current)
                     .and_then(|ai| ai.enemy_player_id)
-                    .filter(|id| self.world.players.contains_key(id))
+                    .filter(|id| self.world.roster.players.contains_key(id))
                     .or_else(|| self.world.first_human_script_enemy())
             }
             // Retain the existing Challenge classification. Campaign metadata
@@ -86,7 +86,7 @@ impl HostScriptExecutionDriver<'_> {
         let player = self.world.get_player(id)?;
         let facts = self
             .world
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()?
             .science_facts_ref();
         Some((player, facts, facts.science(science)?))
@@ -102,7 +102,7 @@ impl GameLogic {
 
     fn first_human_script_enemy(&self) -> Option<u32> {
         use generals_sim::scripting::program::THE_PLAYER;
-        self.players
+        self.roster.players
             .values()
             .filter(|player| {
                 player.is_human
@@ -127,7 +127,7 @@ impl GameLogic {
         if name.is_empty() {
             return None;
         }
-        self.players
+        self.roster.players
             .values()
             .find(|player| player.map_side.map_player_name == name)
             .map(|player| player.id)
@@ -154,7 +154,7 @@ impl GameLogic {
             Some(current?)
         };
         let index = player
-            .and_then(|id| self.players.get(&id))
+            .and_then(|id| self.roster.players.get(&id))
             .map(|p| p.start_position + 1);
         Some(format!("{perimeter}{}", index.unwrap_or(-1)))
     }

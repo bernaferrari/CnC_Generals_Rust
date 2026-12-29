@@ -43,13 +43,13 @@ fn same_id_worlds_begin_collapse_from_their_own_admitted_ini() {
     let first_data = first
         .host_object(first_id)
         .unwrap()
-        .collapse.structure_collapse_data
+        .display.collapse.structure_collapse_data
         .as_ref()
         .unwrap();
     let second_data = second
         .host_object(second_id)
         .unwrap()
-        .collapse.structure_collapse_data
+        .display.collapse.structure_collapse_data
         .as_ref()
         .unwrap();
     assert_eq!(first_data.min_burst_delay, 66);
@@ -69,7 +69,7 @@ fn same_id_worlds_begin_collapse_from_their_own_admitted_ini() {
         first
             .host_object(first_id)
             .unwrap()
-            .collapse.structure_collapse_data
+            .display.collapse.structure_collapse_data
             .as_ref()
             .unwrap()
             .min_burst_delay,
@@ -79,7 +79,7 @@ fn same_id_worlds_begin_collapse_from_their_own_admitted_ini() {
         second
             .host_object(second_id)
             .unwrap()
-            .collapse.structure_collapse_data
+            .display.collapse.structure_collapse_data
             .as_ref()
             .unwrap()
             .min_burst_delay,
@@ -100,11 +100,11 @@ fn real_death_and_snapshot_continuation_keep_each_worlds_collapse_definition() {
         (&peer, peer_id, 132, "FX_SecondCollapseInitial"),
     ] {
         let object = owner.host_object(id).expect("dead collapse body retained");
-        assert_eq!(object.health.current, 0.0);
+        assert_eq!(object.active_body_ledger.health.current, 0.0);
         assert!(object.status.destroyed);
         assert!(object.status.on_die_started);
         let collapse = object
-            .collapse.structure_collapse_data
+            .display.collapse.structure_collapse_data
             .as_ref()
             .expect("real lethal damage begins the authored collapse update");
         assert!(collapse.is_active());
@@ -122,13 +122,13 @@ fn real_death_and_snapshot_continuation_keep_each_worlds_collapse_definition() {
     let first_collapse = first
         .host_object(first_id)
         .unwrap()
-        .collapse.structure_collapse_data
+        .display.collapse.structure_collapse_data
         .as_ref()
         .unwrap();
     let peer_collapse = peer
         .host_object(peer_id)
         .unwrap()
-        .collapse.structure_collapse_data
+        .display.collapse.structure_collapse_data
         .as_ref()
         .unwrap();
     assert!(first_collapse.start_burst_played);
@@ -157,8 +157,8 @@ fn real_death_and_snapshot_continuation_keep_each_worlds_collapse_definition() {
         .restore_game_snapshot(&decoded.snapshot, &mut restored)
         .expect("restore into the same admitted receiving collapse catalog");
     let restored_object = restored.host_object(restored_id).unwrap();
-    let restored_collapse = restored_object.collapse.structure_collapse_data.as_ref().unwrap();
-    assert_eq!(restored_object.health.current, 0.0);
+    let restored_collapse = restored_object.display.collapse.structure_collapse_data.as_ref().unwrap();
+    assert_eq!(restored_object.active_body_ledger.health.current, 0.0);
     assert!(restored_object.status.destroyed);
     assert_eq!(restored_collapse.min_burst_delay, 66);
     assert_eq!(restored_collapse.burst_frame, first_collapse.burst_frame);
@@ -170,7 +170,7 @@ fn real_death_and_snapshot_continuation_keep_each_worlds_collapse_definition() {
     assert_eq!(
         peer.host_object(peer_id)
             .unwrap()
-            .collapse.structure_collapse_data
+            .display.collapse.structure_collapse_data
             .as_ref()
             .unwrap()
             .min_burst_delay,
@@ -189,12 +189,12 @@ fn real_death_and_snapshot_continuation_keep_each_worlds_collapse_definition() {
         let object = owner
             .host_object(id)
             .expect("collapse body remains installed");
-        let collapse = object.collapse.structure_collapse_data.as_ref().unwrap();
+        let collapse = object.display.collapse.structure_collapse_data.as_ref().unwrap();
         assert_eq!(collapse.state as u8, 3, "collapse reaches DONE");
         assert_eq!(collapse.min_burst_delay, delay);
         assert_eq!(collapse.fx.initial, [fx]);
         assert!(collapse.initial_played);
         assert!(collapse.final_played);
-        assert_eq!(object.health.current, 0.0);
+        assert_eq!(object.active_body_ledger.health.current, 0.0);
     }
 }

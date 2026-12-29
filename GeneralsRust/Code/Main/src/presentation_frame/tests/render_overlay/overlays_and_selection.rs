@@ -16,19 +16,19 @@ fn presentation_freezes_can_make_cameos() {
     // Barracks + Burton residual templates.
     let mut bar = ThingTemplate::new("TestBarracks");
     bar.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("TestBarracks".into(), bar);
+    logic.definitions.templates.insert("TestBarracks".into(), bar);
     // ensure building type barracks
     let mut burton = ThingTemplate::new("AmericaInfantryColonelBurton");
     // C++ Player::canBuildMoreOfType reads the authored template cap, not
     // the unit name. Bare ThingTemplate defaults to 0 (unlimited).
-    burton.max_simultaneous_of_type = 1;
+    burton.construction.max_simultaneous_of_type = 1;
     burton
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Hero)
         .set_health(200.0)
         .set_cost(1500, 0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryColonelBurton".into(), burton);
     let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
     ranger
@@ -36,14 +36,14 @@ fn presentation_freezes_can_make_cameos() {
         .set_health(100.0)
         .set_cost(100, 0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
 
     let bid = logic
         .create_object("TestBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
+        o.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
             crate::game_logic::BuildingType::Barracks,
         )));
     }
@@ -59,21 +59,21 @@ fn presentation_freezes_can_make_cameos() {
     );
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(
-        frame.can_make_producer_id,
+        frame.commands.can_make_producer_id,
         Some(bid.0),
         "producer id; cameos={:?}",
-        frame.can_make_cameos
+        frame.commands.can_make_cameos
     );
     assert!(
-        !frame.can_make_cameos.is_empty(),
+        !frame.commands.can_make_cameos.is_empty(),
         "cameos empty; producer={:?}",
-        frame.can_make_producer_id
+        frame.commands.can_make_producer_id
     );
     let burton_c = frame
-        .can_make_cameos
+        .commands.can_make_cameos
         .iter()
         .find(|c| c.template_name.contains("Burton"))
-        .unwrap_or_else(|| panic!("Burton cameo missing in {:?}", frame.can_make_cameos));
+        .unwrap_or_else(|| panic!("Burton cameo missing in {:?}", frame.commands.can_make_cameos));
     assert!(burton_c.available, "burton={burton_c:?}");
     assert_eq!(burton_c.can_make, CANMAKE_OK);
     assert_eq!(burton_c.build_cost, Some(1500));
@@ -97,7 +97,7 @@ fn presentation_freezes_can_make_cameos() {
     assert!(
         logic
             .host_object(bid)
-            .is_some_and(|o| o.building_data.is_some()),
+            .is_some_and(|o| o.work.building_data.is_some()),
         "barracks lost building_data"
     );
     // Keep selection residual for freeze.
@@ -106,17 +106,17 @@ fn presentation_freezes_can_make_cameos() {
     }
     let frame2 = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap(); // same local id residual
     assert_eq!(
-        frame2.can_make_producer_id,
+        frame2.commands.can_make_producer_id,
         Some(bid.0),
         "frame2 producer; local_sel={:?} objs={}",
         logic.get_player(0).map(|p| p.selected_objects.clone()),
         logic.host_objects().registered_len()
     );
     let burton2 = frame2
-        .can_make_cameos
+        .commands.can_make_cameos
         .iter()
         .find(|c| c.template_name.contains("Burton"))
-        .unwrap_or_else(|| panic!("Burton cameo2 missing in {:?}", frame2.can_make_cameos));
+        .unwrap_or_else(|| panic!("Burton cameo2 missing in {:?}", frame2.commands.can_make_cameos));
     assert!(!burton2.available, "burton2={burton2:?}");
     assert_eq!(burton2.can_make, CANMAKE_MAXED_OUT_FOR_PLAYER);
     assert!(
@@ -156,14 +156,14 @@ fn presentation_freezes_dozer_construct_can_make_cameos() {
         .add_kind_of(KindOf::Vehicle)
         .set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleDozer".into(), dozer_t);
     let mut plant = ThingTemplate::new("AmericaPowerPlant");
     plant
         .add_kind_of(KindOf::Structure)
         .set_health(1000.0)
         .set_cost(800, 0);
-    logic.templates.insert("AmericaPowerPlant".into(), plant);
+    logic.definitions.templates.insert("AmericaPowerPlant".into(), plant);
     // BuildableStatus/Prereq residual: the shared sample prereq table couples
     // AmericaPowerPlant to a constructed AmericaCommandCenter
     // (host_production_buildable_command_residual PrereqSampleRow). C++
@@ -172,7 +172,7 @@ fn presentation_freezes_dozer_construct_can_make_cameos() {
     // FactionBuilding.ini authors no Prerequisites line.
     let mut cc = ThingTemplate::new("AmericaCommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(4000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     logic
         .create_object_for_player("AmericaCommandCenter", 0, glam::Vec3::ZERO)
         .expect("cc");
@@ -190,12 +190,12 @@ fn presentation_freezes_dozer_construct_can_make_cameos() {
         "dozer can_make PowerPlant with cash"
     );
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert_eq!(frame.can_make_producer_id, Some(did.0));
+    assert_eq!(frame.commands.can_make_producer_id, Some(did.0));
     let plant_c = frame
-        .can_make_cameos
+        .commands.can_make_cameos
         .iter()
         .find(|c| c.template_name.contains("PowerPlant"))
-        .unwrap_or_else(|| panic!("PowerPlant cameo missing in {:?}", frame.can_make_cameos));
+        .unwrap_or_else(|| panic!("PowerPlant cameo missing in {:?}", frame.commands.can_make_cameos));
     assert!(plant_c.available, "plant={plant_c:?}");
     assert_eq!(plant_c.can_make, CANMAKE_OK);
 
@@ -209,7 +209,7 @@ fn presentation_freezes_dozer_construct_can_make_cameos() {
     );
     let frame2 = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let plant2 = frame2
-        .can_make_cameos
+        .commands.can_make_cameos
         .iter()
         .find(|c| c.template_name.contains("PowerPlant"))
         .expect("PowerPlant cameo2");
@@ -249,7 +249,7 @@ fn presentation_freezes_public_timer_superweapons() {
     let frame0 = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
         frame0
-            .superweapon_timers
+            .indicators.superweapon_timers
             .iter()
             .find(|t| t.name.contains("Particle"))
             .is_none(),
@@ -258,7 +258,7 @@ fn presentation_freezes_public_timer_superweapons() {
     // A particle cannon scaffold requires a completed Strategy Center.
     let mut strategy = ThingTemplate::new("AmericaStrategyCenter");
     strategy.add_kind_of(KindOf::Structure).set_health(2000.0);
-    logic.templates.insert(strategy.name.clone(), strategy);
+    logic.definitions.templates.insert(strategy.name.clone(), strategy);
     logic.create_object_for_player("AmericaStrategyCenter", 0, glam::Vec3::X * 100.)
         .expect("strategy center");
 
@@ -267,8 +267,8 @@ fn presentation_freezes_public_timer_superweapons() {
         .add_kind_of(KindOf::FSSuperweapon)
         .set_health(4000.0);
     use crate::game_logic::{SpecialPowerModuleKind, SpecialPowerModuleMetadata};
-    puc.has_special_power_create = true;
-    puc.special_power_modules.push(SpecialPowerModuleMetadata {
+    puc.modules.has_special_power_create = true;
+    puc.powers.special_power_modules.push(SpecialPowerModuleMetadata {
         source_index: 0,
         module_tag: None,
         module_kind: SpecialPowerModuleKind::OclSpecialPower,
@@ -286,7 +286,7 @@ fn presentation_freezes_public_timer_superweapons() {
         cash_bounty: None,
         reference_object: None,
     });
-    logic.templates.insert(puc.name.clone(), puc);
+    logic.definitions.templates.insert(puc.name.clone(), puc);
     let id = logic
         .create_object_under_construction_for_player(
             AMERICA_PARTICLE_CANNON_UPLINK, 0, glam::Vec3::X * 200., 0.0,
@@ -294,12 +294,12 @@ fn presentation_freezes_public_timer_superweapons() {
         .unwrap()
         .expect("particle cannon scaffold");
     let scaffold = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert!(scaffold.superweapon_timers.is_empty());
+    assert!(scaffold.indicators.superweapon_timers.is_empty());
     // Construction completion starts the module's own 120-second countdown.
     logic.notify_structure_construction_complete(id).unwrap();
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let puc_t = frame
-        .superweapon_timers
+        .indicators.superweapon_timers
         .iter()
         .find(|t| t.name.contains("Particle"))
         .expect("PUC");
@@ -332,14 +332,14 @@ fn presentation_freezes_local_rank_skill() {
     p.science_purchase_points = 3;
     logic.add_player(p);
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert_eq!(frame.local_rank_level, 2);
-    assert_eq!(frame.local_skill_points, 850);
-    assert_eq!(frame.local_science_purchase_points, 3);
-    assert!(frame.local_rank_progress_percent >= 0 && frame.local_rank_progress_percent <= 100);
+    assert_eq!(frame.local.rank_level, 2);
+    assert_eq!(frame.local.skill_points, 850);
+    assert_eq!(frame.local.science_purchase_points, 3);
+    assert!(frame.local.rank_progress_percent >= 0 && frame.local.rank_progress_percent <= 100);
     assert!(
         frame.local_has_science("SCIENCE_AMERICA")
             || frame
-                .local_unlocked_sciences
+                .local.unlocked_sciences
                 .iter()
                 .any(|s| s.contains("AMERICA"))
     );
@@ -350,8 +350,8 @@ fn presentation_applies_superweapon_timers_to_game_hud() {
     use crate::game_logic::GameLogic;
     let mut logic = GameLogic::new();
     let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    frame.superweapon_timers.clear();
-    frame.superweapon_timers.push(PresentationSuperweaponTimer {
+    frame.indicators.superweapon_timers.clear();
+    frame.indicators.superweapon_timers.push(PresentationSuperweaponTimer {
         name: "Particle Uplink Cannon".into(),
         template_name: "SPECIAL_PARTICLE_UPLINK_CANNON".into(),
         icon: "PUC".into(),
@@ -361,7 +361,7 @@ fn presentation_applies_superweapon_timers_to_game_hud() {
         ready: false,
         power_key: "ParticleCannon".into(),
     });
-    frame.superweapon_timers.push(PresentationSuperweaponTimer {
+    frame.indicators.superweapon_timers.push(PresentationSuperweaponTimer {
         name: "Locked".into(),
         template_name: "SPECIAL_SCUD_STORM".into(),
         icon: "SCUD".into(),
@@ -404,17 +404,17 @@ fn restored_command_center_quotes_the_dozer_price_charged_by_production() {
 
     let mut center = ThingTemplate::new("AmericaCommandCenter");
     center.add_kind_of(KindOf::Structure).set_health(1000.);
-    logic.templates.insert("AmericaCommandCenter".into(), center);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), center);
     let mut dozer = ThingTemplate::new("AmericaVehicleDozer");
     dozer.add_kind_of(KindOf::Vehicle).add_kind_of(KindOf::Dozer)
         .set_health(100.).set_cost(1000, 0);
-    logic.templates.insert("AmericaVehicleDozer".into(), dozer);
+    logic.definitions.templates.insert("AmericaVehicleDozer".into(), dozer);
     let id = logic.create_object_for_player("AmericaCommandCenter", 0, glam::Vec3::ZERO).unwrap();
-    logic.host_object_mut(id).unwrap().building_data = Some(Box::new(BuildingData::new(BuildingType::CommandCenter)));
+    logic.host_object_mut(id).unwrap().work.building_data = Some(Box::new(BuildingData::new(BuildingType::CommandCenter)));
     logic.get_player_mut(0).unwrap().selected_objects = vec![id];
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    let price = frame.can_make_cameos.iter()
+    let price = frame.commands.can_make_cameos.iter()
         .find(|entry| entry.template_name == "AmericaVehicleDozer")
         .and_then(|entry| entry.build_cost).unwrap();
     assert_eq!(price, 750);

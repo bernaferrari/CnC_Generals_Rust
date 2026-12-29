@@ -22,10 +22,10 @@ fn pathfind_cluster_diameter_aircraft_human_extent() {
     tmpl.add_kind_of(KindOf::Aircraft);
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut jet = Object::new(tmpl, ObjectId(7), Team::USA);
-    jet.object_type = ObjectType::Aircraft;
-    jet.locomotor.loco_appearance = LocomotorAppearance::Wings;
-    jet.locomotor.cur_locomotor_name = Some("TestWingLocomotor".into());
-    jet.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    jet.identity.object_type = ObjectType::Aircraft;
+    jet.motion.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    jet.motion.locomotor.cur_locomotor_name = Some("TestWingLocomotor".into());
+    jet.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
     jet.status.airborne_target = false;
     jet.set_position(Vec3::new(55.0, 0.0, 55.0));
     jet.owner_player_id = Some(0);
@@ -151,7 +151,7 @@ fn pathfind_cluster_move_away_uses_resolved_bridge_layer() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(tmpl, ObjectId(1), Team::USA);
     unit.set_position(from);
-    unit.pathfind_layer = deck_id;
+    unit.motion.pathfind_layer = deck_id;
     unit.owner_player_id = Some(0);
     objects.admit(unit.id, unit);
 
@@ -203,7 +203,7 @@ fn pathfind_cluster_move_away_even_footprint_start_shift() {
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(tmpl, ObjectId(1), Team::USA);
     unit.set_position(from);
-    unit.selection_radius = 8.0;
+    unit.display.selection_radius = 8.0;
     unit.owner_player_id = Some(0);
     objects.admit(unit.id, unit);
     let avoided = vec![
@@ -246,7 +246,7 @@ fn snap_goal_uses_receiving_object_not_previous_query() {
     let (mut world, mut sys, mover, other) = make_world();
     let (mut peer, mut peer_sys, peer_mover, peer_other) = make_world();
     assert_eq!((mover, other), (peer_mover, peer_other));
-    peer.host_object_mut(peer_mover).unwrap().blocking.ignored_obstacle_id = Some(peer_other);
+    peer.host_object_mut(peer_mover).unwrap().motion.blocking.ignored_obstacle_id = Some(peer_other);
     let ground = crate::game_logic::pathfinding::PathfindingGround::Flat(0.0);
     let snap = |sys: &PathfindingSystem, world: &GameLogic| {
         let obj = world.host_object(mover).unwrap();
@@ -260,10 +260,10 @@ fn snap_goal_uses_receiving_object_not_previous_query() {
     peer_sys.seeker_id = Some(other);
     assert_eq!(peer_sys.grid.world_to_grid(snap(&peer_sys, &peer)), peer_sys.grid.world_to_grid(goal));
     assert_eq!(snap(&sys, &world), blocked);
-    world.host_object_mut(mover).unwrap().blocking.ignored_obstacle_id = Some(other);
+    world.host_object_mut(mover).unwrap().motion.blocking.ignored_obstacle_id = Some(other);
     sys.seeker_id = None;
     assert_eq!(sys.grid.world_to_grid(snap(&sys, &world)), sys.grid.world_to_grid(goal));
-    peer.host_object_mut(peer_mover).unwrap().blocking.ignored_obstacle_id = None;
+    peer.host_object_mut(peer_mover).unwrap().motion.blocking.ignored_obstacle_id = None;
     assert_eq!(snap(&peer_sys, &peer), blocked);
 }
 
@@ -303,11 +303,11 @@ fn occupied_goal_with_distant_bridge_rejects_before_allocating_cells() {
     let mut mover_template = ThingTemplate::new("EarlyOutMover");
     mover_template.add_kind_of(KindOf::Infantry).set_health(100.0);
     sphere(&mut mover_template, 2.0);
-    world.templates.insert("EarlyOutMover".into(), mover_template);
+    world.definitions.templates.insert("EarlyOutMover".into(), mover_template);
     let mut blocker_template = ThingTemplate::new("EarlyOutBlocker");
     blocker_template.add_kind_of(KindOf::Vehicle).set_health(100.0);
     sphere(&mut blocker_template, 2.0);
-    world.templates.insert("EarlyOutBlocker".into(), blocker_template);
+    world.definitions.templates.insert("EarlyOutBlocker".into(), blocker_template);
     let mover = world.create_object_for_player("EarlyOutMover", 0, start).unwrap();
     let blocker = world.create_object_for_player("EarlyOutBlocker", 1, goal).unwrap();
 

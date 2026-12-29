@@ -43,15 +43,15 @@ impl InGameUI {
         &mut self,
         entries: &[(String, Coord3D, (u8, u8, u8), u32, u32)],
     ) {
-        self.floating_texts.clear();
+        self.floating.floating_texts.clear();
         // C++ never inserts when DrawIconUI is off (InGameUI.cpp:4957).
         if !TheGameLogic::get_draw_icon_ui() {
             return;
         }
-        let current = self.current_frame;
-        let vanish = self.floating_text_vanish_rate;
+        let current = self.clock.current_frame;
+        let vanish = self.floating.vanish_rate;
         let default_timeout = self
-            .floating_text_timeout_frames
+            .floating.timeout_frames
             .max(DEFAULT_FLOATING_TEXT_TIMEOUT);
         for (text, position, color, creation_frame, timeout) in entries {
             let timeout = if *timeout == 0 {
@@ -65,7 +65,7 @@ impl InGameUI {
                 continue;
             }
             // Newest first, matching C++ push_front of each add.
-            self.floating_texts.insert(
+            self.floating.floating_texts.insert(
                 0,
                 FloatingTextData {
                     text: text.clone(),
@@ -73,7 +73,7 @@ impl InGameUI {
                     color: *color,
                     creation_frame: *creation_frame,
                     timeout,
-                    move_up_speed: self.floating_text_move_up_speed,
+                    move_up_speed: self.floating.move_up_speed,
                     frame_count: current.saturating_sub(*creation_frame),
                     frame_timeout,
                     alpha,
@@ -85,13 +85,13 @@ impl InGameUI {
     /// C++ InGameUI::updateFloatingText (InGameUI.cpp:5030-5077).
     pub fn update_floating_texts(&mut self) {
         // C++ static lastLogicFrameUpdate: one rise/fade step per logic frame.
-        if self.last_ui_logic_frame == self.current_frame {
+        if self.clock.last_ui_logic_frame == self.clock.current_frame {
             return;
         }
-        self.last_ui_logic_frame = self.current_frame;
-        let current_frame = self.current_frame;
-        let vanish = self.floating_text_vanish_rate;
-        self.floating_texts.retain_mut(|ft| {
+        self.clock.last_ui_logic_frame = self.clock.current_frame;
+        let current_frame = self.clock.current_frame;
+        let vanish = self.floating.vanish_rate;
+        self.floating.floating_texts.retain_mut(|ft| {
             ft.frame_count = ft.frame_count.saturating_add(1);
             if current_frame > ft.frame_timeout {
                 let amount =

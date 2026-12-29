@@ -390,7 +390,7 @@ impl<'a> NativeRendererViewEffects<'a> {
                 Some(read_or_recover(logic))
             },
             Vec3::new(position.x, position.z, position.y),
-            generals_sim::pathfinding::PathfindLayerEnum::from_u32(u32::from(object.pathfind_layer)),
+            generals_sim::pathfinding::PathfindLayerEnum::from_u32(u32::from(object.motion.pathfind_layer)),
             force_cap || object.status.stealthed,
             self.poses.current_animation_sync_ms() as i32,
             object.gravity_per_tick_squared(),
@@ -1031,41 +1031,41 @@ impl CnCGameEngine {
         ) -> R,
     ) -> R {
         let mut audio =
-            super::native_audio_effects::NativeAudioService::receiving(&mut self.subsystem_manager);
+            super::native_audio_effects::NativeAudioService::receiving(&mut self.application.subsystem_manager);
         #[cfg(feature = "game_client")]
         {
             let policy = receiving_native_drawable_policy_for(&self.game_logic);
             let mut retirement = game_client::core::game_client::NativeParticleRetirementService;
-            let owner = self.game_client.window_manager_owner();
+            let owner = self.control.game_client.window_manager_owner();
             let mut messages = Vec::new();
-            let (frame, snow, drawables, _, window_effects, stream, text) = self.game_client
+            let (frame, snow, drawables, _, window_effects, stream, text) = self.control.game_client
                 .split_frame_snow_drawable_script_ui_and_hints(&mut messages);
             let mut ui = super::control_bar_viewport::NativeScriptUi::new(
-                snow, &mut self.control_bar, owner,
+                snow, &mut self.control.control_bar, owner,
             ).with_game_text(text).with_window_effects(window_effects, stream);
             let input = super::mouse::CameraInputLoan::new(
-                &mut self.look_at_modes,
-                &mut self.is_mmb_rotating,
-                &mut self.mmb_anchor,
+                &mut self.camera.look_at_modes,
+                &mut self.pointer.is_mmb_rotating,
+                &mut self.pointer.mmb_anchor,
                 frame,
             );
             let (poses, terrain) = self
-                .render_pipeline
+                .render.render_pipeline
                 .borrow_native_installed_poses_and_terrain();
             let mut view = NativeRendererViewEffects::new(
                 poses,
-                &mut self.graphics_system,
+                &mut self.render.graphics_system,
                 drawables,
-                self.host_direct_visual_world_epoch,
+                self.render.host_direct_visual_world_epoch,
                 self.current_player_id,
                 policy,
                 &mut retirement,
             );
-            view.set_motion_rules(self.game_logic.motion_rules);
+            view.set_motion_rules(self.game_logic.rules.motion_rules);
             body(
                 &mut self.game_logic,
                 &mut crate::game_logic::ScriptPresentationEffects {
-                    pristine_bones: Some(self.application_assets.as_ref()),
+                    pristine_bones: Some(self.application.application_assets.as_ref()),
                     script_events: None,
                     partition: None,
                     pose_triggers: None,
@@ -1116,9 +1116,9 @@ pub(super) fn receiving_native_drawable_policy()
     let current = StaticGameLODLevel::from_str(&game_engine::common::game_lod::get_static_lod());
     let data = game_engine::common::global_data::read();
     game_client::core::game_client::ReceivingDrawablePolicy {
-        time_of_day: native_time_of_day(data.time_of_day),
-        use_draw_module_lod: data.use_draw_module_lod,
-        use_tree_sway: data.use_tree_sway,
+        time_of_day: native_time_of_day(data.lighting.time_of_day),
+        use_draw_module_lod: data.terrain.use_draw_module_lod,
+        use_tree_sway: data.terrain.use_tree_sway,
         static_game_lod: native_static_lod(current),
     }
 }

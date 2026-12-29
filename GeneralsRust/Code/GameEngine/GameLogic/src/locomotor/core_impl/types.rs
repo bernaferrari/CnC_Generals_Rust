@@ -11,7 +11,7 @@ fn heal_damaged_stat(damaged: Real, undamaged: Real) -> Real {
 
 fn movement_penalty_damage_state() -> BodyDamageType {
     game_engine::common::ini::get_global_data()
-        .map(|data| data.read().movement_penalty_damage_state)
+        .map(|data| data.read().balance.movement_penalty_damage_state)
         .unwrap_or(BodyDamageType::ReallyDamaged)
 }
 

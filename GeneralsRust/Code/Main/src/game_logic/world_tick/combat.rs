@@ -43,8 +43,8 @@ impl GameLogic {
         self.update_pending_patriot_assists_with_effects(effects);
         // Weapon.ini LaserName residual lifetime / scroll.
         crate::game_logic::host_weapon_laser::update_weapon_lasers(
-            &mut self.weapon_fire.weapon_lasers,
-            self.frame,
+            &mut self.weapons.weapon_fire.weapon_lasers,
+            self.timing.frame,
         );
         Ok(())
     }

@@ -272,7 +272,7 @@ impl AIPlayer {
     /// C++ factory idle residual: empty production_queue ⇒ idle.
     pub(in super::super) fn factory_is_idle(object: &crate::game_logic::Object) -> bool {
         object
-            .building_data
+            .work.building_data
             .as_ref()
             .map(|b| b.production_queue.is_empty())
             .unwrap_or(true)
@@ -349,7 +349,7 @@ impl AIPlayer {
                 {
                     return None;
                 }
-                let name_ok = Self::factory_name_matches(&object.template_name, factory_name)
+                let name_ok = Self::factory_name_matches(&object.identity.template_name, factory_name)
                     || Self::factory_name_matches(&object.get_template().name, factory_name);
                 if !name_ok {
                     return None;
@@ -416,8 +416,8 @@ impl AIPlayer {
     }
 
     pub(in super::super) fn has_factory_production_interface(factory: &Object) -> bool {
-        factory.thing().template.receiving_client_template.as_ref().map_or(
-            factory.building_data.is_some(),
+        factory.thing().template.draw.receiving_client_template.as_ref().map_or(
+            factory.work.building_data.is_some(),
             |template| template.has_behavior_module("ProductionUpdate"),
         )
     }
@@ -438,7 +438,7 @@ impl AIPlayer {
                     && object.is_alive()
                     && !object.status.under_construction
                     && !object.status.sold
-                    && object.building_data.is_some()
+                    && object.work.building_data.is_some()
             })
             .map(|(&id, object)| (id, Self::factory_is_idle(object)))
             .collect();

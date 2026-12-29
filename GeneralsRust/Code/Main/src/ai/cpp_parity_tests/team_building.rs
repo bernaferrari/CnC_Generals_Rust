@@ -64,12 +64,12 @@ fn aidata_team_resources_to_start_gates_queue() {
     let mut ranger = crate::game_logic::ThingTemplate::new("AmericaInfantryRanger");
     ranger.set_cost(225, 0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let mut humvee = crate::game_logic::ThingTemplate::new("AmericaVehicleHumvee");
     humvee.set_cost(700, 0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".into(), humvee);
 
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
@@ -141,18 +141,18 @@ fn selecting_a_team_reinforce_does_not_arm_timer() {
     let mut tank = crate::game_logic::ThingTemplate::new("AmericaTankCrusader");
     tank.add_kind_of(crate::game_logic::KindOf::Vehicle)
         .set_cost(100, 0);
-    logic.templates.insert("AmericaTankCrusader".into(), tank);
+    logic.definitions.templates.insert("AmericaTankCrusader".into(), tank);
     let mut wf = crate::game_logic::ThingTemplate::new("AmericaWarFactory");
     wf.add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::FSWarFactory);
-    logic.templates.insert("AmericaWarFactory".into(), wf);
+    logic.definitions.templates.insert("AmericaWarFactory".into(), wf);
 
     let tank_id = logic
         .create_object("AmericaTankCrusader", Team::USA, Vec3::ZERO)
         .expect("live crusader");
     if let Some(obj) = logic.host_object_mut(tank_id) {
         obj.owner_player_id = Some(1);
-        obj.team_instance_name = "HQ_Timer_TankTeam".into();
+        obj.identity.team_instance_name = "HQ_Timer_TankTeam".into();
     }
     let factory = logic
         .create_object("AmericaWarFactory", Team::USA, Vec3::new(40.0, 0.0, 0.0))
@@ -211,7 +211,7 @@ fn estimate_team_unit_cost_averages_min_max() {
     let mut ranger = crate::game_logic::ThingTemplate::new("AmericaInfantryRanger");
     ranger.set_cost(200, 0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
@@ -243,14 +243,14 @@ fn build_specific_ai_team_splits_optional_and_required() {
         .add_kind_of(crate::game_logic::KindOf::Infantry)
         .set_cost(225, 0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let mut barracks = crate::game_logic::ThingTemplate::new("AmericaBarracks");
     barracks
         .add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::FSBarracks)
         .set_cost(500, 0);
-    logic.templates.insert("AmericaBarracks".into(), barracks);
+    logic.definitions.templates.insert("AmericaBarracks".into(), barracks);
     let _ = logic.create_object("AmericaBarracks", Team::USA, Vec3::ZERO);
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
@@ -311,14 +311,14 @@ fn selecting_a_team_splits_min_max_not_max_as_required() {
                 .add_kind_of(crate::game_logic::KindOf::Infantry)
                 .set_cost(225, 0);
             logic
-                .templates
+                .definitions.templates
                 .insert("AmericaInfantryRanger".into(), ranger);
             let mut barracks = crate::game_logic::ThingTemplate::new("AmericaBarracks");
             barracks
                 .add_kind_of(crate::game_logic::KindOf::Structure)
                 .add_kind_of(crate::game_logic::KindOf::FSBarracks)
                 .set_cost(500, 0);
-            logic.templates.insert("AmericaBarracks".into(), barracks);
+            logic.definitions.templates.insert("AmericaBarracks".into(), barracks);
             let _ = logic.create_object("AmericaBarracks", Team::USA, Vec3::ZERO);
 
             install_player_team_prototype(
@@ -385,14 +385,14 @@ fn is_a_good_idea_does_not_reject_ready_queue_team() {
                 .add_kind_of(crate::game_logic::KindOf::Infantry)
                 .set_cost(225, 0);
             logic
-                .templates
+                .definitions.templates
                 .insert("AmericaInfantryRanger".into(), ranger);
             let mut barracks = crate::game_logic::ThingTemplate::new("AmericaBarracks");
             barracks
                 .add_kind_of(crate::game_logic::KindOf::Structure)
                 .add_kind_of(crate::game_logic::KindOf::FSBarracks)
                 .set_cost(500, 0);
-            logic.templates.insert("AmericaBarracks".into(), barracks);
+            logic.definitions.templates.insert("AmericaBarracks".into(), barracks);
             let _ = logic.create_object("AmericaBarracks", Team::USA, Vec3::ZERO);
 
             install_player_team_prototype(
@@ -435,21 +435,21 @@ fn aidata_team_factory_idle_gate() {
     let mut ranger = crate::game_logic::ThingTemplate::new("AmericaInfantryRanger");
     ranger.set_cost(225, 0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let mut humvee = crate::game_logic::ThingTemplate::new("AmericaVehicleHumvee");
     humvee.set_cost(700, 0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".into(), humvee);
     let mut barracks_t = crate::game_logic::ThingTemplate::new("AmericaBarracks");
     barracks_t.set_cost(500, 0);
     barracks_t.add_kind_of(crate::game_logic::KindOf::Structure);
-    logic.templates.insert("AmericaBarracks".into(), barracks_t);
+    logic.definitions.templates.insert("AmericaBarracks".into(), barracks_t);
     let mut wf_t = crate::game_logic::ThingTemplate::new("AmericaWarFactory");
     wf_t.set_cost(1000, 0);
     wf_t.add_kind_of(crate::game_logic::KindOf::Structure);
-    logic.templates.insert("AmericaWarFactory".into(), wf_t);
+    logic.definitions.templates.insert("AmericaWarFactory".into(), wf_t);
 
     let mut player = crate::game_logic::Player::new(1, Team::USA, "USA", true);
     player.resources.supplies = 10_000;
@@ -473,12 +473,12 @@ fn aidata_team_factory_idle_gate() {
         .expect("war factory");
     // Ensure constructed + empty queues.
     if let Some(o) = logic./* Wave 950 */ host_object_mut(barracks_id) {
-        if let Some(b) = o.building_data.as_mut() {
+        if let Some(b) = o.work.building_data.as_mut() {
             b.production_queue.clear();
         }
     }
     if let Some(o) = logic.host_object_mut(wf_id) {
-        if let Some(b) = o.building_data.as_mut() {
+        if let Some(b) = o.work.building_data.as_mut() {
             b.production_queue.clear();
         }
     }
@@ -487,7 +487,7 @@ fn aidata_team_factory_idle_gate() {
 
     // Busy both factories → not ready (requireIdleFactory residual).
     if let Some(o) = logic.host_object_mut(barracks_id) {
-        if let Some(b) = o.building_data.as_mut() {
+        if let Some(b) = o.work.building_data.as_mut() {
             b.production_queue.push(crate::game_logic::ProductionItem {
                 runtime_entry_identity: 0,
                 template_name: "USA_Ranger".into(),
@@ -505,7 +505,7 @@ fn aidata_team_factory_idle_gate() {
         }
     }
     if let Some(o) = logic.host_object_mut(wf_id) {
-        if let Some(b) = o.building_data.as_mut() {
+        if let Some(b) = o.work.building_data.as_mut() {
             b.production_queue.push(crate::game_logic::ProductionItem {
                 runtime_entry_identity: 0,
                 template_name: "USA_Humvee".into(),
@@ -526,7 +526,7 @@ fn aidata_team_factory_idle_gate() {
 
     // Idle one factory → ready again.
     if let Some(o) = logic.host_object_mut(barracks_id) {
-        if let Some(b) = o.building_data.as_mut() {
+        if let Some(b) = o.work.building_data.as_mut() {
             b.production_queue.clear();
         }
     }
@@ -546,7 +546,7 @@ fn check_ready_teams_execute_actions_requires_production_condition_action() {
     let mut ranger = crate::game_logic::ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(crate::game_logic::KindOf::Infantry);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let idle = logic
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO)
@@ -558,7 +558,7 @@ fn check_ready_teams_execute_actions_requires_production_condition_action() {
             Vec3::new(20.0, 0.0, 0.0),
         )
         .expect("busy");
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(o) = logic.host_object_mut(busy) {
         o.set_ai_state(
             crate::game_logic::AIState::Moving,
@@ -575,9 +575,9 @@ fn check_ready_teams_execute_actions_requires_production_condition_action() {
     let mut ai = ai_for_world(&logic, 1, Team::USA, AIDifficulty::Medium);
     install_ready_roster(&mut logic, 1, &mut team);
     ai.team_ready_queue.push_back(team);
-    logic.ai_manager.ai_players.insert(1, ai);
+    logic.behavior.ai_manager.ai_players.insert(1, ai);
     logic.check_owned_ai_ready_teams(1);
-    let ai = &logic.ai_manager.ai_players[&1];
+    let ai = &logic.behavior.ai_manager.ai_players[&1];
     assert_eq!(
         ai.team_ready_queue.len(),
         1,
@@ -598,7 +598,7 @@ fn check_ready_teams_reinforcement_idles_only_reinforcement_unit() {
     let mut ranger = crate::game_logic::ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(crate::game_logic::KindOf::Infantry);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let reinforce = logic
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::ZERO)
@@ -610,7 +610,7 @@ fn check_ready_teams_reinforcement_idles_only_reinforcement_unit() {
             Vec3::new(20.0, 0.0, 0.0),
         )
         .expect("fielded");
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(o) = logic.host_object_mut(fielded) {
         o.set_ai_state(
             crate::game_logic::AIState::Moving,
@@ -628,9 +628,9 @@ fn check_ready_teams_reinforcement_idles_only_reinforcement_unit() {
     let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
     install_ready_roster(&mut logic, 1, &mut team);
     ai.team_ready_queue.push_back(team);
-    logic.ai_manager.ai_players.insert(1, ai);
+    logic.behavior.ai_manager.ai_players.insert(1, ai);
     logic.check_owned_ai_ready_teams(1);
-    let ai = &logic.ai_manager.ai_players[&1];
+    let ai = &logic.behavior.ai_manager.ai_players[&1];
     assert!(
         ai.team_ready_queue.is_empty(),
         "idle reinforcement unit activates even if fielded teammates are busy"
@@ -646,18 +646,18 @@ fn select_team_to_reinforce_tops_up_short_auto_team() {
     let mut tank = crate::game_logic::ThingTemplate::new("AmericaTankCrusader");
     tank.add_kind_of(crate::game_logic::KindOf::Vehicle)
         .set_cost(100, 0);
-    logic.templates.insert("AmericaTankCrusader".into(), tank);
+    logic.definitions.templates.insert("AmericaTankCrusader".into(), tank);
     let mut wf = crate::game_logic::ThingTemplate::new("AmericaWarFactory");
     wf.add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::FSWarFactory);
-    logic.templates.insert("AmericaWarFactory".into(), wf);
+    logic.definitions.templates.insert("AmericaWarFactory".into(), wf);
 
     let tank_id = logic
         .create_object("AmericaTankCrusader", Team::USA, Vec3::ZERO)
         .expect("live crusader");
     if let Some(obj) = logic.host_object_mut(tank_id) {
         obj.owner_player_id = Some(1);
-        obj.team_instance_name = "HQ_V3_TankTeam".into();
+        obj.identity.team_instance_name = "HQ_V3_TankTeam".into();
     }
     // Player-wide census is at maxUnits, but the instance is still short.
     for i in 1..=2 {
@@ -724,7 +724,7 @@ fn select_team_to_reinforce_tops_up_short_auto_team() {
         assert_eq!(
             logic
                 .host_object(recruited)
-                .map(|o| o.team_instance_name.as_str()),
+                .map(|o| o.identity.team_instance_name.as_str()),
             Some("HQ_V3_TankTeam"),
             "C++ selectTeamToReinforce setTeam onto the reinforced instance"
         );
@@ -803,7 +803,7 @@ fn late_game_team_keeps_higher_tier_templates_instead_of_default_infantry() {
             .add_kind_of(crate::game_logic::KindOf::Structure)
             .add_kind_of(kind)
             .set_cost(cost, 0);
-        logic.templates.insert(name.into(), building);
+        logic.definitions.templates.insert(name.into(), building);
     }
     for (name, kind, cost) in [
         (
@@ -824,7 +824,7 @@ fn late_game_team_keeps_higher_tier_templates_instead_of_default_infantry() {
     ] {
         let mut unit = crate::game_logic::ThingTemplate::new(name);
         unit.add_kind_of(kind).set_cost(cost, 0);
-        logic.templates.insert(name.into(), unit);
+        logic.definitions.templates.insert(name.into(), unit);
     }
 
     let _ = logic.create_object("AmericaBarracks", Team::USA, Vec3::ZERO);

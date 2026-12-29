@@ -49,8 +49,8 @@ fn selection_and_construction_progress_freeze_with_the_receiving_body() {
     assert!(!actor(&publish(&mut world), id).selected);
 
     let object = world.host_object_mut(id).unwrap();
-    object.health.maximum = 150.0;
-    object.construction.percent = 0.4;
+    object.active_body_ledger.health.maximum = 150.0;
+    object.work.construction.percent = 0.4;
     object.status.under_construction = true;
     world.select_objects_no_sound(0, vec![id]);
     assert!(world.host_object(id).unwrap().status.selected);
@@ -87,7 +87,7 @@ fn combat_flags_publish_and_clear_without_rewriting_the_previous_frame() {
     object.status.airborne_target = true;
     object.status.disabled_underpowered = true;
     object.status.disabled_hacked = true;
-    object.stored_resources.supplies = 1500;
+    object.work.stored_resources.supplies = 1500;
 
     assert!(object.status.no_collisions);
 
@@ -130,7 +130,7 @@ fn combat_flags_publish_and_clear_without_rewriting_the_previous_frame() {
 fn command_set_and_geometry_follow_the_receiving_vehicle() {
     fn restore_flat_heightmap(world: &GameLogic, sample: u8) {
         world
-            .world_services
+            .services.world_services
             .terrain()
             .write()
             .unwrap()
@@ -144,12 +144,12 @@ fn command_set_and_geometry_follow_the_receiving_vehicle() {
     object.set_command_set_override(Some("Command_DemoSuicide".into()));
     object.set_selection_radius(14.5);
     object.set_ground_height_residual(12.5, true);
-    object.collision.crusher_level = 2;
-    object.collision.crushable_level = 1;
-    object.vision.vision_range = 175.0;
-    object.vision.shroud_clearing_range = 200.0;
+    object.motion.collision.crusher_level = 2;
+    object.motion.collision.crushable_level = 1;
+    object.sensors.vision.vision_range = 175.0;
+    object.sensors.vision.shroud_clearing_range = 200.0;
     assert_eq!(
-        (object.surface.ground_height, object.surface.ground_height_from_terrain),
+        (object.motion.surface.ground_height, object.motion.surface.ground_height_from_terrain),
         (12.5, true)
     );
     restore_flat_heightmap(&world, 20);
@@ -172,7 +172,7 @@ fn command_set_and_geometry_follow_the_receiving_vehicle() {
     object.set_command_set_override(None);
     object.set_selection_radius(2.0);
     object.set_ground_height_residual(6.0, true);
-    assert_eq!(object.surface.ground_height, 6.0);
+    assert_eq!(object.motion.surface.ground_height, 6.0);
     restore_flat_heightmap(&world, 16);
     let updated = publish(&mut world);
     let row = actor(&updated, id);
@@ -228,10 +228,10 @@ fn unowned_building_publishes_its_type_name_color_and_power() {
         .unwrap();
     let object = world.host_object_mut(id).unwrap();
     assert!(object.owner_player_id.is_none());
-    object.object_type = crate::game_logic::ObjectType::Building;
-    object.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
-    object.name = "ScriptBarracks".into();
-    object.appearance.team_color = [0.1, 0.2, 0.3, 0.9];
+    object.identity.object_type = crate::game_logic::ObjectType::Building;
+    object.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
+    object.identity.name = "ScriptBarracks".into();
+    object.display.appearance.team_color = [0.1, 0.2, 0.3, 0.9];
     object.set_entity_power(50, 5);
 
     let initial = publish(&mut world);
@@ -257,7 +257,7 @@ fn ownerless_fog_requires_an_unambiguous_local_house_across_publications() {
     let id = spawn(&mut world, "INFANTRY SELECTABLE");
     world.host_object_mut(id).unwrap().owner_player_id = None;
     {
-        let handle = world.world_services.shroud();
+        let handle = world.services.world_services.shroud();
         let mut shroud = handle.lock().unwrap();
         for viewer in [0, 1] {
             shroud.mark_host_object_explored(viewer, id.0);
@@ -289,10 +289,10 @@ fn ownerless_fog_requires_an_unambiguous_local_house_across_publications() {
         .unwrap();
         let fresh = PresentationFrame::try_publish(&mut world, viewer, None, false).unwrap();
         assert_eq!(next.objects, fresh.objects);
-        assert_eq!(next.direct_host_drawables, fresh.direct_host_drawables);
+        assert_eq!(next.poses.direct_host_drawables, fresh.poses.direct_host_drawables);
         assert_eq!(actor(&next, id).fow_visibility, ObjectVisibility::FOGGED);
         assert!(!next.hud_minimap_units().iter().any(|row| row.0 == id));
-        assert_eq!(next.direct_host_drawables.is_empty(), hidden);
+        assert_eq!(next.poses.direct_host_drawables.is_empty(), hidden);
         prior = next;
     }
 }
@@ -306,7 +306,7 @@ fn same_faction_fog_uses_the_receiving_viewer_and_exact_controller() {
     let id = spawn(&mut world, "INFANTRY SELECTABLE");
     assert!(world.transfer_object_to_player(id, 1).unwrap());
     {
-        let handle = world.world_services.shroud();
+        let handle = world.services.world_services.shroud();
         let mut shroud = handle.lock().unwrap();
         shroud.mark_host_object_explored(0, id.0);
         shroud.mark_host_vision_ready();
@@ -328,7 +328,7 @@ fn same_faction_fog_uses_the_receiving_viewer_and_exact_controller() {
     );
 
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -349,7 +349,7 @@ fn tank_at_sight_edge_keeps_the_same_visibility_between_full_scenes() {
     world.add_player(Player::new(1, Team::China, "Opponent", false));
     let id = spawn(&mut world, "VEHICLE SELECTABLE");
     assert!(world.transfer_object_to_player(id, 1).unwrap());
-    let shroud = std::sync::Arc::clone(world.world_services.shroud());
+    let shroud = std::sync::Arc::clone(world.services.world_services.shroud());
     // The local player's explored set activates the full-scene visibility pass.
     shroud.lock().unwrap().mark_host_object_explored(0, id.0);
     shroud.lock().unwrap().mark_host_vision_ready();
@@ -358,7 +358,7 @@ fn tank_at_sight_edge_keeps_the_same_visibility_between_full_scenes() {
         let base = publish(&mut world);
         let hidden = actor(&base, id).fow_visibility.fully_obscures_drawable();
         assert_eq!(hidden, matches!(status, Fogged | Shrouded));
-        world.frame += 1;
+        world.timing.frame += 1;
         let intermediate = WorldStep::capture(&world, &base, Vec::new());
         assert_eq!(intermediate.effects.hidden.contains(&InterpKey::Object(id)), hidden, "{status:?}");
     }
@@ -404,9 +404,9 @@ fn mine_and_cheer_presentation_keeps_the_object_values() {
     let mut world = world_with_player();
     let id = spawn(&mut world, "INFANTRY SELECTABLE");
     let object = world.host_object_mut(id).unwrap();
-    object.demise.demo_suicided_detonating = true;
-    object.appearance.cheer_timer = 2.5;
-    object.mine_data = Some(Box::new(HostMineData::new(HostMineKind::LandMine)));
+    object.life.demise.demo_suicided_detonating = true;
+    object.display.appearance.cheer_timer = 2.5;
+    object.effects.mine_data = Some(Box::new(HostMineData::new(HostMineKind::LandMine)));
 
     let prior = publish(&mut world);
     let row = actor(&prior, id);
@@ -414,9 +414,9 @@ fn mine_and_cheer_presentation_keeps_the_object_values() {
     assert_eq!(row.indicators.cheer_timer, 2.5);
 
     let object = world.host_object_mut(id).unwrap();
-    object.demise.demo_suicided_detonating = false;
-    object.appearance.cheer_timer = 0.0;
-    object.mine_data = None;
+    object.life.demise.demo_suicided_detonating = false;
+    object.display.appearance.cheer_timer = 0.0;
+    object.effects.mine_data = None;
     let after = publish(&mut world);
     let row = actor(&after, id);
     assert!(!row.explosives.demo_suicided_detonating && !row.explosives.has_mine);
@@ -431,13 +431,13 @@ fn camouflage_and_disguise_use_the_receiving_actor() {
     let (object, partition) = world.host_object_and_partition_mut(id).unwrap();
     object.set_vision_spied_by_player_with_partition_owner(0, true, partition);
     object.set_vision_spied_by_player_with_partition_owner(2, true, partition);
-    object.appearance.camo_friendly_opacity = 0.35;
-    object.appearance.camo_stealth_look = 2;
-    object.disguise.shown_template = Some("AmericaVehicleHumvee".into());
-    object.disguise.shown_team = Some(Team::USA);
-    object.concealment.innate_stealth = true;
-    object.passengers.is_tunnel_network = true;
-    object.passengers.passengers_allowed_to_fire = true;
+    object.display.appearance.camo_friendly_opacity = 0.35;
+    object.display.appearance.camo_stealth_look = 2;
+    object.sensors.disguise.shown_template = Some("AmericaVehicleHumvee".into());
+    object.sensors.disguise.shown_team = Some(Team::USA);
+    object.sensors.concealment.innate_stealth = true;
+    object.transit.passengers.is_tunnel_network = true;
+    object.transit.passengers.passengers_allowed_to_fire = true;
 
     let camouflaged = publish(&mut world);
     let row = actor(&camouflaged, id);
@@ -454,8 +454,8 @@ fn camouflage_and_disguise_use_the_receiving_actor() {
     assert!(row.stealth.innate_stealth && row.transport.is_tunnel_network && row.transport.passengers_allowed_to_fire);
 
     let object = world.host_object_mut(id).unwrap();
-    object.disguise.shown_template = None;
-    object.disguise.shown_team = None;
+    object.sensors.disguise.shown_template = None;
+    object.sensors.disguise.shown_team = None;
     assert!(
         actor(&publish(&mut world), id)
             .stealth.disguise_as_template
@@ -474,7 +474,7 @@ fn faerie_fire_repaint_resets_the_deadline_until_cleared() {
 
     let object = world.host_object_mut(id).unwrap();
     object.apply_faerie_fire(99);
-    assert_eq!(object.damage.faerie_fire_until_frame, 99);
+    assert_eq!(object.condition.damage.faerie_fire_until_frame, 99);
     assert!(object.is_faerie_fire());
     object.clear_faerie_fire();
     object.apply_faerie_fire(99);
@@ -498,7 +498,7 @@ fn experience_and_veterancy_publish_from_trainable_objects() {
         .unwrap();
     world.award_experience(id, 25.0);
     assert_eq!(
-        world.host_object(id).unwrap().experience.level,
+        world.host_object(id).unwrap().veterancy.experience.level,
         VeterancyLevel::Elite
     );
     let elite = publish(&mut world);
@@ -509,7 +509,7 @@ fn experience_and_veterancy_publish_from_trainable_objects() {
     );
     world.award_experience(id, 5.0);
     assert_eq!(
-        world.host_object(id).unwrap().experience.level,
+        world.host_object(id).unwrap().veterancy.experience.level,
         VeterancyLevel::Heroic
     );
     let latest = publish(&mut world);
@@ -528,9 +528,9 @@ fn isolated_experience_writes_and_restore_keep_frozen_frames() {
         let mut template = ThingTemplate::new("IndependentExperience");
         template.set_health(100.0);
         template.add_kind_of(KindOf::Selectable);
-        template.is_trainable = true;
-        template.veterancy_xp_thresholds = [1000.0, 2000.0, 3000.0];
-        world.templates.insert(template.name.clone(), template);
+        template.veterancy.is_trainable = true;
+        template.veterancy.veterancy_xp_thresholds = [1000.0, 2000.0, 3000.0];
+        world.definitions.templates.insert(template.name.clone(), template);
         let id = world
             .create_object("IndependentExperience", Team::USA, Vec3::ZERO)
             .unwrap();
@@ -542,19 +542,19 @@ fn isolated_experience_writes_and_restore_keep_frozen_frames() {
     assert_eq!(id, peer_id);
     let initial = publish(&mut world);
     world.award_experience(id, 42.0);
-    assert_eq!(world.host_object(id).unwrap().experience.current, 42.0);
+    assert_eq!(world.host_object(id).unwrap().veterancy.experience.current, 42.0);
     peer.award_experience(peer_id, 7.0);
     let before_restore = publish(&mut world);
     let foreign = publish(&mut peer);
     assert_eq!(actor(&before_restore, id).experience.points, 42.0);
     assert_eq!(actor(&foreign, id).experience.points, 7.0);
     world.award_experience(id, 1.0);
-    assert_eq!(world.host_object(id).unwrap().experience.current, 43.0);
+    assert_eq!(world.host_object(id).unwrap().veterancy.experience.current, 43.0);
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
     let mut restored = GameLogic::new();
-    restored.templates = world.templates.clone();
+    restored.definitions.templates = world.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();

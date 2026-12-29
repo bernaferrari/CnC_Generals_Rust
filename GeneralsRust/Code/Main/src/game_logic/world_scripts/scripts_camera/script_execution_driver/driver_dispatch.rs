@@ -53,7 +53,7 @@ macro_rules! forward_mut_some {
 impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
     fn uses_receiving_script_bindings(&self) -> bool { true }
     fn presentation_world(&mut self) -> Option<&mut dyn ScriptPresentationWorld> { Some(self) }
-    fn logic_random(&self) -> Option<&SessionRandom> { Some(&self.world.logic_random) }
+    fn logic_random(&self) -> Option<&SessionRandom> { Some(&self.world.timing.logic_random) }
     fn speech_play(&mut self, name: &str, allow_overlap: bool) -> Option<GameLogicResult<()>> {
         Some(self.play_script_speech(name, allow_overlap))
     }
@@ -68,7 +68,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         Some(ScriptMissionWorld::destroy_win_lose_window(self))
     }
     fn close_game_windows(&mut self) -> Option<GameLogicResult<()>> { Some(ScriptMissionWorld::close_game_windows(self)) }
-    fn enqueue_clear_game_data(&mut self) -> Option<()> { self.world.replay_pending.enqueue_script_clear_game_data(); Some(()) }
+    fn enqueue_clear_game_data(&mut self) -> Option<()> { self.world.timing.replay_pending.enqueue_script_clear_game_data(); Some(()) }
     fn initialize_named_cache(&mut self) -> Option<()> { self.world.initialize_receiving_named_script_cache(); Some(()) }
     fn set_buildable_status_override(&mut self, template: &str, status: i32) -> Option<GameLogicResult<()>> {
         self.world.script_set_buildable_override(template, status); Some(Ok(()))
@@ -86,7 +86,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
         self.world.apply_script_render_policy(policy); Some(Ok(()))
     }
     fn override_hulk_lifetime(&mut self, frames: i32) -> Option<GameLogicResult<()>> {
-        self.world.draw_effects.native_hulk_max_lifetime_override = frames; Some(Ok(()))
+        self.world.view.draw_effects.native_hulk_max_lifetime_override = frames; Some(Ok(()))
     }
     fn object_sound(
         &mut self,
@@ -352,7 +352,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
     fn display(&mut self, request: ScriptDisplayRequest<'_>) -> Option<GameLogicResult<()>> {
         Some(self.apply_script_display(request))
     }
-    fn player_count_active(&self, player: i32) -> bool { self.world.players.get(&(player as u32)).is_some_and(Player::is_active) }
+    fn player_count_active(&self, player: i32) -> bool { self.world.roster.players.get(&(player as u32)).is_some_and(Player::is_active) }
     fn script_command_button(&self, name: &str) -> ScriptOwnerQuery<ScriptCommandButton> {
         self.world.script_command_button_definition(name)
     }

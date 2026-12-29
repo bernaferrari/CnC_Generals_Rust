@@ -7,13 +7,13 @@ fn owner() -> GameLogic {
     map.height = 64;
     map.heightmap = vec![0; 64 * 64];
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
         .load_map_data(map);
-    world.session_view.target = Vec3::new(200., 0., 300.);
-    let camera = &mut world.session_view.camera;
+    world.view.session_view.target = Vec3::new(200., 0., 300.);
+    let camera = &mut world.view.session_view.camera;
     camera.camera_yaw_radians = 0.6;
     camera.camera_pitch_radians = 0.2;
     camera.camera_fx_pitch = 0.4;
@@ -31,9 +31,9 @@ fn owner() -> GameLogic {
             30.,
             0.1,
         ));
-    world.session_view.commit_orbit_pose();
-    world.session_view.scripted.camera_follow_target = Some(ObjectId(42));
-    world.session_view.scripted.camera_tether_play = Some(30.);
+    world.view.session_view.commit_orbit_pose();
+    world.view.session_view.scripted.camera_follow_target = Some(ObjectId(42));
+    world.view.session_view.scripted.camera_tether_play = Some(30.);
     world
 }
 #[test]
@@ -42,26 +42,26 @@ fn one_millisecond_reset_preserves_pose_hag_and_follow_until_actual_view_offer_a
     let mut world = owner();
     let peer = owner();
     let peer_before = peer.capture_camera_continuation().unwrap();
-    let target = world.session_view.target;
-    let view = world.session_view.camera.view_matrix;
-    let eye = world.session_view.camera.camera_position;
+    let target = world.view.session_view.target;
+    let view = world.view.session_view.camera.view_matrix;
+    let eye = world.view.session_view.camera.camera_position;
     let hag = serde_json::to_vec(
         &world
-            .session_view
+            .view.session_view
             .camera
             .native_camera
             .capture_continuation(),
     )
     .unwrap();
-    let cache = world.session_view.camera.constraints;
+    let cache = world.view.session_view.camera.constraints;
     world.admit_camera_reset_motion(CameraResetRequest {
         position: target,
         duration_seconds: 0.001,
         ease_in_seconds: 0.,
         ease_out_seconds: 0.,
     });
-    let camera = &world.session_view.camera;
-    assert_eq!(world.session_view.target, target);
+    let camera = &world.view.session_view.camera;
+    assert_eq!(world.view.session_view.target, target);
     assert_eq!(camera.camera_yaw_radians, 0.6);
     assert_eq!(
         camera.camera_pitch_radians, 0.2,
@@ -91,16 +91,16 @@ fn one_millisecond_reset_preserves_pose_hag_and_follow_until_actual_view_offer_a
         "reset does not invalidate the source constraint cache"
     );
     assert!(
-        world.session_view.scripted.motion.active,
+        world.view.session_view.scripted.motion.active,
         "source rearms after the instant one-ms substep"
     );
-    assert!(!world.session_view.scripted.path_arrived);
-    assert_eq!(world.session_view.scripted.motion.angles[2], 0.);
+    assert!(!world.view.session_view.scripted.path_arrived);
+    assert_eq!(world.view.session_view.scripted.motion.angles[2], 0.);
     assert_eq!(
-        world.session_view.scripted.camera_follow_target,
+        world.view.session_view.scripted.camera_follow_target,
         Some(ObjectId(42))
     );
-    assert_eq!(world.session_view.scripted.camera_tether_play, Some(30.));
+    assert_eq!(world.view.session_view.scripted.camera_tether_play, Some(30.));
     let saved = world.capture_camera_continuation().unwrap();
     let mut restored = owner();
     restored
@@ -114,12 +114,12 @@ fn one_millisecond_reset_preserves_pose_hag_and_follow_until_actual_view_offer_a
             restored.capture_camera_continuation().unwrap()
         );
     }
-    assert_eq!(world.session_view.camera.camera_fx_pitch, 1.);
-    assert!(world.session_view.camera.camera_zoom_target.is_none());
-    assert!(world.session_view.camera.camera_pitch_target.is_none());
-    assert_eq!(world.session_view.camera.camera_pitch_radians, 0.2);
+    assert_eq!(world.view.session_view.camera.camera_fx_pitch, 1.);
+    assert!(world.view.session_view.camera.camera_zoom_target.is_none());
+    assert!(world.view.session_view.camera.camera_pitch_target.is_none());
+    assert_eq!(world.view.session_view.camera.camera_pitch_radians, 0.2);
     assert_eq!(
-        world.session_view.camera.script_camera_shakers[0].elapsed_seconds,
+        world.view.session_view.camera.script_camera_shakers[0].elapsed_seconds,
         0.
     );
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
@@ -135,18 +135,18 @@ fn authored_reset_intake_and_direct_reset_share_motion_and_do_not_clear_follow()
         ease_out_seconds: 0.4,
     };
     direct.admit_camera_reset_motion(request.clone());
-    authored.scripting.mission_scripts.push_camera_reset(request);
+    authored.scenario.scripting.mission_scripts.push_camera_reset(request);
     authored.apply_script_action_requests();
     assert_eq!(
         direct.capture_camera_continuation().unwrap(),
         authored.capture_camera_continuation().unwrap()
     );
     assert_eq!(
-        authored.session_view.scripted.camera_follow_target,
+        authored.view.session_view.scripted.camera_follow_target,
         Some(ObjectId(42))
     );
-    assert_eq!(authored.session_view.camera.camera_pitch_target, Some(1.));
-    assert_eq!(authored.session_view.camera.camera_pitch_radians, 0.2);
-    assert_eq!(authored.session_view.camera.camera_fx_pitch, 0.4);
-    assert_eq!(authored.session_view.scripted.motion.angles[2], 0.);
+    assert_eq!(authored.view.session_view.camera.camera_pitch_target, Some(1.));
+    assert_eq!(authored.view.session_view.camera.camera_pitch_radians, 0.2);
+    assert_eq!(authored.view.session_view.camera.camera_fx_pitch, 0.4);
+    assert_eq!(authored.view.session_view.scripted.motion.angles[2], 0.);
 }

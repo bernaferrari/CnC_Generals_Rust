@@ -24,8 +24,8 @@ fn world_with_task_voice(sound: &str) -> (GameLogic, generals_main::game_logic::
     {
         let site = world.host_object_mut(site).unwrap();
         site.set_status_under_construction(true);
-        site.construction.percent = 0.999;
-        site.construction.builder_id = Some(dozer);
+        site.work.construction.percent = 0.999;
+        site.work.construction.builder_id = Some(dozer);
     }
     // C++ task selection requires a positive order frame.
     world.update_with_dt(1.0 / 30.0);

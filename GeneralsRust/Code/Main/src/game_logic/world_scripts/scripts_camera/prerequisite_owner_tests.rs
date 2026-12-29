@@ -15,18 +15,18 @@ const LIST: &str = "OwnedPrerequisiteList";
 
 fn world() -> GameLogic {
     let mut world = GameLogic::new();
-    world.bounds.world_min = Vec3::ZERO;
-    world.bounds.world_max = Vec3::splat(1000.0);
+    world.battle.bounds.world_min = Vec3::ZERO;
+    world.battle.bounds.world_max = Vec3::splat(1000.0);
     world.add_player(Player::new(1, Team::USA, PLAYER, true).with_script_identity(PLAYER));
     let mut template = ThingTemplate::new(CANDIDATE);
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
     let mut prerequisite = ProductionPrerequisite::new();
     prerequisite.add_unit_prereq(FACILITY.into(), false);
     template.set_production_prerequisites(vec![prerequisite]);
-    world.templates.insert(CANDIDATE.into(), template);
+    world.definitions.templates.insert(CANDIDATE.into(), template);
     let mut facility = ThingTemplate::new(FACILITY);
     facility.add_kind_of(KindOf::Structure).set_health(100.0);
-    world.templates.insert(FACILITY.into(), facility);
+    world.definitions.templates.insert(FACILITY.into(), facility);
     world
 }
 
@@ -92,11 +92,11 @@ fn engine(player: &str, types: &str) -> ScriptEngine {
 fn tick(engine: &ScriptEngine, world: &mut GameLogic) -> i32 {
     engine
         .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.frame),
+            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
             &mut HostScriptExecutionDriver::with_interpreter(world, engine),
         )
         .unwrap();
-    world.frame += 1;
+    world.timing.frame += 1;
     engine.get_counter("CanBuild").unwrap().value
 }
 
@@ -151,7 +151,7 @@ fn registered_empty_list_and_mixed_candidates_use_current_engine() {
         .unwrap();
     // A buildable template sharing the list name must not replace an empty list.
     world
-        .templates
+        .definitions.templates
         .insert(LIST.into(), ThingTemplate::new(LIST));
     let engine = engine(PLAYER, LIST);
     set_list(&engine, &[]);
@@ -179,7 +179,7 @@ fn same_ids_different_worlds_and_foreign_reset_keep_prerequisites_separate() {
     assert_eq!(tick(&b_engine, &mut b), 0);
     b.reset();
     assert_eq!(tick(&a_engine, &mut a), 2);
-    b.players.clear();
+    b.roster.players.clear();
     assert_eq!(tick(&b_engine, &mut b), 0);
     drop(b);
     assert_eq!(tick(&a_engine, &mut a), 3);
@@ -189,8 +189,8 @@ fn same_ids_different_worlds_and_foreign_reset_keep_prerequisites_separate() {
 fn offline_skirmish_prerequisite_conditions_use_live_own_facilities() {
     let mut first = world();
     let mut peer = world();
-    first.match_rules.game_mode = GameMode::Skirmish;
-    peer.match_rules.game_mode = GameMode::Skirmish;
+    first.rules.match_rules.game_mode = GameMode::Skirmish;
+    peer.rules.match_rules.game_mode = GameMode::Skirmish;
     let first_facility = first.create_object_for_player(FACILITY, 1, Vec3::ZERO).unwrap();
     let peer_facility = peer.create_object_for_player(FACILITY, 1, Vec3::ZERO).unwrap();
     assert_eq!(first_facility, peer_facility);
@@ -307,40 +307,40 @@ fn player_permission_and_build_status_precede_prerequisites_and_caps() {
     let mut world = world();
     let engine = engine(PLAYER, CANDIDATE);
     world
-        .templates
+        .definitions.templates
         .get_mut(CANDIDATE)
         .unwrap()
-        .max_simultaneous_of_type = 1;
+        .construction.max_simultaneous_of_type = 1;
     world
         .create_object_for_player(CANDIDATE, 1, Vec3::ZERO)
         .unwrap();
-    world.templates.get_mut(CANDIDATE).unwrap().buildable_status = BSTATUS_IGNORE_PREREQUISITES;
+    world.definitions.templates.get_mut(CANDIDATE).unwrap().construction.buildable_status = BSTATUS_IGNORE_PREREQUISITES;
     assert_eq!(
         tick(&engine, &mut world),
         1,
         "ignore-prereqs returns before both prerequisites and cap"
     );
-    world.players.get_mut(&1).unwrap().can_build_units = false;
+    world.roster.players.get_mut(&1).unwrap().can_build_units = false;
     assert_eq!(
         tick(&engine, &mut world),
         1,
         "permission precedes ignore-prereqs"
     );
-    world.players.get_mut(&1).unwrap().can_build_units = true;
-    world.templates.get_mut(CANDIDATE).unwrap().buildable_status = BSTATUS_NO;
+    world.roster.players.get_mut(&1).unwrap().can_build_units = true;
+    world.definitions.templates.get_mut(CANDIDATE).unwrap().construction.buildable_status = BSTATUS_NO;
     assert_eq!(tick(&engine, &mut world), 1);
-    world.templates.get_mut(CANDIDATE).unwrap().buildable_status = BSTATUS_ONLY_BY_AI;
+    world.definitions.templates.get_mut(CANDIDATE).unwrap().construction.buildable_status = BSTATUS_ONLY_BY_AI;
     assert_eq!(tick(&engine, &mut world), 1);
-    world.players.get_mut(&1).unwrap().is_human = false;
+    world.roster.players.get_mut(&1).unwrap().is_human = false;
     world
         .create_object_for_player(FACILITY, 1, Vec3::ZERO)
         .unwrap();
     assert_eq!(tick(&engine, &mut world), 1, "ordinary AI still obeys cap");
     world
-        .templates
+        .definitions.templates
         .get_mut(CANDIDATE)
         .unwrap()
-        .max_simultaneous_of_type = 0;
+        .construction.max_simultaneous_of_type = 0;
     assert_eq!(tick(&engine, &mut world), 2);
 }
 
@@ -353,15 +353,15 @@ fn admitted_science_names_belong_to_the_driving_player() {
     for world in [&mut a, &mut b] {
         let mut prerequisite = ProductionPrerequisite::new();
         prerequisite.add_science_prereq(701);
-        let template = world.templates.get_mut(CANDIDATE).unwrap();
+        let template = world.definitions.templates.get_mut(CANDIDATE).unwrap();
         template.set_production_prerequisites(vec![prerequisite]);
-        template.prerequisite_definitions = PrerequisiteDefinitions::resolve(
-            &template.production_prerequisites,
+        template.construction.prerequisite_definitions = PrerequisiteDefinitions::resolve(
+            &template.construction.production_prerequisites,
             |_| None,
             |_| Some("OwnedScience".into()),
         );
     }
-    a.players
+    a.roster.players
         .get_mut(&1)
         .unwrap()
         .unlocked_sciences
@@ -370,12 +370,12 @@ fn admitted_science_names_belong_to_the_driving_player() {
     let b_engine = engine(PLAYER, CANDIDATE);
     assert_eq!(tick(&a_engine, &mut a), 1);
     assert_eq!(tick(&b_engine, &mut b), 0);
-    b.players
+    b.roster.players
         .get_mut(&1)
         .unwrap()
         .unlocked_sciences
         .insert("OwnedScience".into());
-    a.players.get_mut(&1).unwrap().unlocked_sciences.clear();
+    a.roster.players.get_mut(&1).unwrap().unlocked_sciences.clear();
     assert_eq!(tick(&a_engine, &mut a), 1);
     assert_eq!(tick(&b_engine, &mut b), 1);
 }
@@ -386,7 +386,7 @@ fn prerequisite_or_groups_and_first_equivalent_match_follow_cpp() {
     let mut alias = ThingTemplate::new("OwnedPrerequisiteFactorySkin");
     alias.reskinned_from = Some(FACILITY.into());
     alias.add_kind_of(KindOf::Structure);
-    world.templates.insert(alias.name.clone(), alias);
+    world.definitions.templates.insert(alias.name.clone(), alias);
     world
         .create_object_for_player("OwnedPrerequisiteFactorySkin", 1, Vec3::ZERO)
         .unwrap();
@@ -394,7 +394,7 @@ fn prerequisite_or_groups_and_first_equivalent_match_follow_cpp() {
     prerequisite.add_unit_prereq("MissingFacility".into(), false);
     prerequisite.add_unit_prereq(FACILITY.into(), true);
     world
-        .templates
+        .definitions.templates
         .get_mut(CANDIDATE)
         .unwrap()
         .set_production_prerequisites(vec![prerequisite]);
@@ -404,7 +404,7 @@ fn prerequisite_or_groups_and_first_equivalent_match_follow_cpp() {
     duplicates.add_unit_prereq(FACILITY.into(), false);
     duplicates.add_unit_prereq("OwnedPrerequisiteFactorySkin".into(), false);
     world
-        .templates
+        .definitions.templates
         .get_mut(CANDIDATE)
         .unwrap()
         .set_production_prerequisites(vec![duplicates]);
@@ -447,7 +447,7 @@ fn prepared_bindings_and_player_tokens_are_explicit() {
         driver.skirmish_player_can_build_any("ownedprerequisiteplayer", 0, &candidates, None),
         ScriptOwnerQuery::Missing
     );
-    world.match_rules.game_mode = GameMode::Skirmish;
+    world.rules.match_rules.game_mode = GameMode::Skirmish;
     assert_eq!(
         HostScriptExecutionDriver::new(&mut world).skirmish_player_can_build_any(
             PLAYER,
@@ -469,16 +469,16 @@ fn world_snapshot_preserves_future_prerequisite_queries() {
     let mut prerequisite = ProductionPrerequisite::new();
     prerequisite.add_unit_prereq(FACILITY.into(), false);
     prerequisite.add_science_prereq(702);
-    let template = source.templates.get_mut(CANDIDATE).unwrap();
+    let template = source.definitions.templates.get_mut(CANDIDATE).unwrap();
     template.set_production_prerequisites(vec![prerequisite]);
-    template.prerequisite_definitions = PrerequisiteDefinitions::resolve(
-        &template.production_prerequisites,
+    template.construction.prerequisite_definitions = PrerequisiteDefinitions::resolve(
+        &template.construction.production_prerequisites,
         |_| None,
         |_| Some("SnapshotScience".into()),
     );
-    template.buildable_status =
+    template.construction.buildable_status =
         crate::game_logic::host_production_buildable_command_residual::BSTATUS_ONLY_BY_AI;
-    let player = source.players.get_mut(&1).unwrap();
+    let player = source.roster.players.get_mut(&1).unwrap();
     player.is_human = false;
     player
         .unlocked_sciences
@@ -490,7 +490,7 @@ fn world_snapshot_preserves_future_prerequisite_queries() {
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let mut restored = world();
     // Save records carry catalog identities; reload uses the admitted content.
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
@@ -500,11 +500,11 @@ fn world_snapshot_preserves_future_prerequisite_queries() {
         .create_object_for_player(FACILITY, 1, Vec3::ZERO)
         .unwrap();
     foreign.reset();
-    foreign.players.clear();
-    assert!(!restored.players[&1].is_human);
-    assert!(!restored.players[&1].can_build_units);
+    foreign.roster.players.clear();
+    assert!(!restored.roster.players[&1].is_human);
+    assert!(!restored.roster.players[&1].can_build_units);
     assert!(
-        restored.players[&1]
+        restored.roster.players[&1]
             .unlocked_sciences
             .contains("SCIENCE_SnapshotScience")
     );
@@ -513,7 +513,7 @@ fn world_snapshot_preserves_future_prerequisite_queries() {
         (&restored_engine, &mut restored),
     ] {
         assert_eq!(tick(engine, world), 0);
-        world.players.get_mut(&1).unwrap().can_build_units = true;
+        world.roster.players.get_mut(&1).unwrap().can_build_units = true;
         assert_eq!(tick(engine, world), 1);
         world
             .host_object_mut(facility)
@@ -526,7 +526,7 @@ fn world_snapshot_preserves_future_prerequisite_queries() {
             .unwrap()
             .status
             .under_construction = false;
-        world.players.get_mut(&1).unwrap().unlocked_sciences.clear();
+        world.roster.players.get_mut(&1).unwrap().unlocked_sciences.clear();
         assert_eq!(tick(engine, world), 1);
     }
 }
@@ -537,20 +537,20 @@ fn unresolved_science_and_reskin_variations_do_not_guess_other_worlds() {
     let mut prerequisite = ProductionPrerequisite::new();
     prerequisite.add_science_prereq(703);
     world
-        .templates
+        .definitions.templates
         .get_mut(CANDIDATE)
         .unwrap()
         .set_production_prerequisites(vec![prerequisite]);
     // Unrelated purchased sciences cannot satisfy an unbound definition.
     world
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .unlocked_sciences
         .insert("UnrelatedScience".into());
     assert_eq!(tick(&engine(PLAYER, CANDIDATE), &mut world), 0);
     let mut base = ThingTemplate::new("OwnedVariationBase");
-    base.build_variations.push("OwnedVariationChild".into());
+    base.construction.build_variations.push("OwnedVariationChild".into());
     let mut child = ThingTemplate::new("OwnedVariationChild");
     assert!(base.is_equivalent_to(&child));
     assert!(child.is_equivalent_to(&base));

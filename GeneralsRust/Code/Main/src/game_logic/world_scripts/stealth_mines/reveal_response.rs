@@ -22,7 +22,7 @@ impl GameLogic {
         let v_team = victim.team;
         let v_owner = victim.owner_player_id;
         let v_pos = victim.get_position();
-        let now = self.frame;
+        let now = self.timing.frame;
 
         let idle_in_vision: Vec<ObjectId> = self
             .objects
@@ -32,7 +32,7 @@ impl GameLogic {
                     return None;
                 }
                 // C++ `setWakeupIfInRange` requires `getAI()`.
-                if matches!(o.object_type, ObjectType::Projectile) {
+                if matches!(o.identity.object_type, ObjectType::Projectile) {
                     return None;
                 }
                 // C++ Object::getRelationship (Object.cpp:1548-1568) falls through
@@ -58,16 +58,16 @@ impl GameLogic {
                 if !enemy {
                     return None;
                 }
-                let vision = if o.vision.vision_range > 0.0 {
-                    o.vision.vision_range
+                let vision = if o.sensors.vision.vision_range > 0.0 {
+                    o.sensors.vision.vision_range
                 } else {
-                    o.get_template().sight_range.max(0.0)
+                    o.get_template().vision.sight_range.max(0.0)
                 };
                 if vision <= 0.0 || o.get_position().distance(v_pos) > vision {
                     return None;
                 }
                 // C++ `wakeUpAndAttemptToTarget` no-ops unless idle.
-                let idle = matches!(o.ai_state(), AIState::Idle) && o.target.is_none();
+                let idle = matches!(o.ai_state(), AIState::Idle) && o.targeting.target.is_none();
                 idle.then_some(id)
             })
             .collect();

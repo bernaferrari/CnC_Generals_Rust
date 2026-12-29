@@ -24,7 +24,7 @@ fn dozer_mine_clear_disarms_enemy_mine_safely() {
     if let Some(d) = game_logic.host_object_mut(dozer_id) {
         d.set_weapon_condition_at_frame(8, true, 0);
     }
-    let health_before = game_logic.host_object(dozer_id).unwrap().health.current;
+    let health_before = game_logic.host_object(dozer_id).unwrap().active_body_ledger.health.current;
     assert!(
         game_logic
             .host_object(dozer_id)
@@ -33,7 +33,7 @@ fn dozer_mine_clear_disarms_enemy_mine_safely() {
         "TestDozer must be Worker residual for mine clear"
     );
 
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     game_logic.update_mines_and_demo_traps().unwrap();
     assert_eq!(
         game_logic.mine_clears(),
@@ -41,7 +41,7 @@ fn dozer_mine_clear_disarms_enemy_mine_safely() {
         "PreAttackDelay must hold the first frame"
     );
 
-    game_logic.frame = 1 + DOZER_MINE_CLEAR_PRE_ATTACK_FRAMES;
+    game_logic.timing.frame = 1 + DOZER_MINE_CLEAR_PRE_ATTACK_FRAMES;
     game_logic.update_mines_and_demo_traps().unwrap();
 
     assert_eq!(
@@ -62,7 +62,7 @@ fn dozer_mine_clear_disarms_enemy_mine_safely() {
 
     if let Some(mine) = game_logic.host_object(mine_id) {
         assert!(
-            mine.mine_data
+            mine.effects.mine_data
                 .as_ref()
                 .map(|d| d.detonated || !d.is_active())
                 .unwrap_or(true)
@@ -78,7 +78,7 @@ fn dozer_mine_clear_disarms_enemy_mine_safely() {
         "dozer must not be marked destroyed"
     );
     assert_eq!(
-        dozer.health.current, health_before,
+        dozer.active_body_ledger.health.current, health_before,
         "dozer must take no damage from safe clear"
     );
 }
@@ -125,7 +125,7 @@ fn dozer_mine_clear_approaches_then_clears() {
     }
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (dozer, fixture_partition_dozer) =
             game_logic.host_object_and_partition_mut(dozer_id).unwrap();
         dozer.set_position_with_partition_owner(
@@ -140,7 +140,7 @@ fn dozer_mine_clear_approaches_then_clears() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
-    game_logic.frame = 10;
+    game_logic.timing.frame = 10;
     game_logic.update_mines_and_demo_traps().unwrap();
     assert_eq!(
         game_logic.mine_clears(),
@@ -148,14 +148,14 @@ fn dozer_mine_clear_approaches_then_clears() {
         "PreAttackDelay must hold after entering range"
     );
 
-    game_logic.frame = 10 + DOZER_MINE_CLEAR_PRE_ATTACK_FRAMES;
+    game_logic.timing.frame = 10 + DOZER_MINE_CLEAR_PRE_ATTACK_FRAMES;
     game_logic.update_mines_and_demo_traps().unwrap();
 
     assert_eq!(game_logic.mine_clears(), 1);
     assert_eq!(game_logic.mine_proximity_detonations(), 0);
     assert!(game_logic.host_object(dozer_id).unwrap().is_alive());
     if let Some(mine) = game_logic.host_object(mine_id) {
-        assert!(mine.mine_data.as_ref().map(|d| d.detonated).unwrap_or(true));
+        assert!(mine.effects.mine_data.as_ref().map(|d| d.detonated).unwrap_or(true));
     }
 }
 
@@ -182,7 +182,7 @@ fn dozer_mine_clear_skips_ally_mine() {
     assert_eq!(game_logic.mine_proximity_detonations(), 0);
     let mine = game_logic.host_object(mine_id).unwrap();
     assert!(
-        mine.mine_data
+        mine.effects.mine_data
             .as_ref()
             .map(|d| d.is_active())
             .unwrap_or(false),
@@ -201,7 +201,7 @@ fn dozer_mine_clear_infantry_still_triggers() {
     let trigger = game_logic
         .host_object(mine_id)
         .unwrap()
-        .mine_data
+        .effects.mine_data
         .as_ref()
         .unwrap()
         .trigger_range;
@@ -229,7 +229,7 @@ fn land_mine_trips_on_vehicle_geometry_contact() {
     let trigger = game_logic
         .host_object(mine_id)
         .unwrap()
-        .mine_data
+        .effects.mine_data
         .as_ref()
         .unwrap()
         .trigger_range;
@@ -241,10 +241,10 @@ fn land_mine_trips_on_vehicle_geometry_contact() {
         .expect("vehicle");
     {
         let e = game_logic.host_object_mut(enemy_id).unwrap();
-        e.selection_radius = 8.0;
-        e.template_mut().geometry_info.authored = true;
-        e.template_mut().geometry_info.major_radius = 8.0;
-        e.template_mut().geometry_info.minor_radius = 8.0;
+        e.display.selection_radius = 8.0;
+        e.template_mut().geometry.geometry_info.authored = true;
+        e.template_mut().geometry.geometry_info.major_radius = 8.0;
+        e.template_mut().geometry.geometry_info.minor_radius = 8.0;
         e.template_mut().add_kind_of(KindOf::Vehicle);
     }
 
@@ -269,10 +269,10 @@ fn land_mine_does_not_trip_when_geometry_misses() {
         .expect("vehicle");
     {
         let e = game_logic.host_object_mut(enemy_id).unwrap();
-        e.selection_radius = 8.0;
-        e.template_mut().geometry_info.authored = true;
-        e.template_mut().geometry_info.major_radius = 8.0;
-        e.template_mut().geometry_info.minor_radius = 8.0;
+        e.display.selection_radius = 8.0;
+        e.template_mut().geometry.geometry_info.authored = true;
+        e.template_mut().geometry.geometry_info.major_radius = 8.0;
+        e.template_mut().geometry.geometry_info.minor_radius = 8.0;
         e.template_mut().add_kind_of(KindOf::Vehicle);
     }
 
@@ -320,9 +320,9 @@ fn dozer_mine_clear_defuses_demo_trap_without_detonation() {
         "defuse must not splash"
     );
 
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     game_logic.update_mines_and_demo_traps().unwrap();
-    game_logic.frame = 1 + DOZER_MINE_CLEAR_PRE_ATTACK_FRAMES;
+    game_logic.timing.frame = 1 + DOZER_MINE_CLEAR_PRE_ATTACK_FRAMES;
     game_logic.update_mines_and_demo_traps().unwrap();
 
     let gone_or_dead = game_logic
@@ -348,9 +348,9 @@ fn china_regen_pad_survives_disarm_and_refills() {
         .expect("pad");
     {
         let m = logic.host_object(mine_id).unwrap();
-        assert!(m.mine_data.as_ref().unwrap().regenerates);
+        assert!(m.effects.mine_data.as_ref().unwrap().regenerates);
         assert_eq!(
-            m.mine_data.as_ref().unwrap().virtual_mines_remaining,
+            m.effects.mine_data.as_ref().unwrap().virtual_mines_remaining,
             STANDARD_MINE_NUM_VIRTUAL
         );
     }
@@ -358,18 +358,18 @@ fn china_regen_pad_survives_disarm_and_refills() {
     let pad = logic.host_object(mine_id).expect("regen pad kept");
     assert!(pad.is_alive(), "China pad must survive disarm");
     assert!(!pad.status.destroyed);
-    assert!((pad.health.current - MINE_MIN_HEALTH).abs() < 1e-3);
-    assert_eq!(pad.mine_data.as_ref().unwrap().virtual_mines_remaining, 0);
+    assert!((pad.active_body_ledger.health.current - MINE_MIN_HEALTH).abs() < 1e-3);
+    assert_eq!(pad.effects.mine_data.as_ref().unwrap().virtual_mines_remaining, 0);
 
-    logic.frame = 0;
+    logic.timing.frame = 0;
     logic.update_mines_and_demo_traps().unwrap();
-    logic.frame = MINE_AUTO_HEAL_START_DELAY_FRAMES;
+    logic.timing.frame = MINE_AUTO_HEAL_START_DELAY_FRAMES;
     logic.update_mines_and_demo_traps().unwrap();
     let after = logic.host_object(mine_id).unwrap();
     assert!(
-        after.health.current + 1e-3 >= MINE_MIN_HEALTH + MINE_AUTO_HEAL_AMOUNT,
+        after.active_body_ledger.health.current + 1e-3 >= MINE_MIN_HEALTH + MINE_AUTO_HEAL_AMOUNT,
         "AutoHeal must refill the pad (hp={})",
-        after.health.current
+        after.active_body_ledger.health.current
     );
 }
 
@@ -386,9 +386,9 @@ fn weapon_fire_trips_virtual_mines_on_health_band() {
         .expect("pad");
     {
         let (m, health_events) = logic.host_object_and_health_events_mut(mine_id).unwrap();
-        m.health.current = 50.0;
-        m.health.maximum = 100.0;
-        if let Some(md) = m.mine_data.as_mut() {
+        m.active_body_ledger.health.current = 50.0;
+        m.active_body_ledger.health.maximum = 100.0;
+        if let Some(md) = m.effects.mine_data.as_mut() {
             md.last_synced_health = Some(100.0);
         }
     }
@@ -399,7 +399,7 @@ fn weapon_fire_trips_virtual_mines_on_health_band() {
     );
     let left = logic
         .host_object(mine_id)
-        .and_then(|o| o.mine_data.as_ref().map(|m| m.virtual_mines_remaining))
+        .and_then(|o| o.effects.mine_data.as_ref().map(|m| m.virtual_mines_remaining))
         .unwrap_or(0);
     assert!(left < 8, "virtual count must drop, left={left}");
 }
@@ -418,15 +418,15 @@ fn lethal_weapon_hit_chain_detonates_virtual_mines() {
         .expect("pad");
     {
         let (m, health_events) = logic.host_object_and_health_events_mut(mine_id).unwrap();
-        m.health.current = 100.0;
-        m.health.maximum = 100.0;
-        if let Some(md) = m.mine_data.as_mut() {
+        m.active_body_ledger.health.current = 100.0;
+        m.active_body_ledger.health.maximum = 100.0;
+        if let Some(md) = m.effects.mine_data.as_mut() {
             md.last_synced_health = Some(100.0);
         }
         let killed = m.take_damage_from(100.0, None, 0, health_events);
         assert!(!killed, "lethal hit must not silently destroy the pad");
         assert!(!m.status.destroyed);
-        assert!(m.health.current <= 0.0);
+        assert!(m.active_body_ledger.health.current <= 0.0);
     }
     logic.update_mines_and_demo_traps().unwrap();
     assert!(
@@ -439,8 +439,8 @@ fn lethal_weapon_hit_chain_detonates_virtual_mines() {
         pad.is_alive(),
         "China regen pad must survive at MIN_HEALTH after chain"
     );
-    assert!((pad.health.current - MINE_MIN_HEALTH).abs() < 1e-3);
-    assert_eq!(pad.mine_data.as_ref().unwrap().virtual_mines_remaining, 0);
+    assert!((pad.active_body_ledger.health.current - MINE_MIN_HEALTH).abs() < 1e-3);
+    assert_eq!(pad.effects.mine_data.as_ref().unwrap().virtual_mines_remaining, 0);
 }
 
 #[test]
@@ -465,7 +465,7 @@ fn sold_demo_trap_stops_proximity_scan() {
     );
     let trap = logic.host_object(trap_id).expect("trap kept");
     assert!(trap.is_alive());
-    assert!(!trap.mine_data.as_ref().unwrap().detonated);
+    assert!(!trap.effects.mine_data.as_ref().unwrap().detonated);
 }
 
 #[test]
@@ -478,7 +478,7 @@ fn land_mine_trips_neutral_unit() {
     let trigger = logic
         .host_object(mine_id)
         .unwrap()
-        .mine_data
+        .effects.mine_data
         .as_ref()
         .unwrap()
         .trigger_range;
@@ -506,7 +506,7 @@ fn emp_mine_neutron_unmans_vehicle_and_kills_infantry() {
         .place_land_mine(Team::China, Vec3::new(0.0, 0.0, 0.0), None)
         .expect("emp pad");
     if let Some(obj) = logic.host_object_mut(mine_id) {
-        obj.mine_data = Some(Box::new(HostMineData::land_mine_for_template("ChinaEMPMine")));
+        obj.effects.mine_data = Some(Box::new(HostMineData::land_mine_for_template("ChinaEMPMine")));
     }
     let inf = logic
         .create_object("TestInfantry", Team::USA, Vec3::new(5.0, 0.0, 0.0))
@@ -518,8 +518,8 @@ fn emp_mine_neutron_unmans_vehicle_and_kills_infantry() {
         let t = logic.host_object_mut(tank).unwrap();
         t.template_mut().kind_of.remove(&KindOf::Infantry);
         t.template_mut().add_kind_of(KindOf::Vehicle);
-        t.health.current = 400.0;
-        t.health.maximum = 400.0;
+        t.active_body_ledger.health.current = 400.0;
+        t.active_body_ledger.health.maximum = 400.0;
     }
     logic.update_mines_and_demo_traps().unwrap();
     let inf_dead = logic
@@ -530,7 +530,7 @@ fn emp_mine_neutron_unmans_vehicle_and_kills_infantry() {
     assert!(tank_obj.is_unmanned(), "neutron blast must unman vehicles");
     assert_eq!(tank_obj.team, Team::Neutral);
     assert!(
-        (tank_obj.health.current - 400.0).abs() < 0.01,
+        (tank_obj.active_body_ledger.health.current - 400.0).abs() < 0.01,
         "EMP pad must not deal 100 HE to vehicles"
     );
 }
@@ -549,7 +549,7 @@ fn demo_trap_proximity_uses_height_not_aircraft_kind() {
     assert!(
         logic
             .host_object(trap_id)
-            .and_then(|t| t.mine_data.as_ref())
+            .and_then(|t| t.effects.mine_data.as_ref())
             .is_some_and(|d| !d.demo_trap_warning_armed() && !d.detonated),
         "paratrooper / jump-jet above terrain must not trip"
     );
@@ -566,7 +566,7 @@ fn demo_trap_proximity_uses_height_not_aircraft_kind() {
     assert!(
         logic
             .host_object(trap_id)
-            .and_then(|t| t.mine_data.as_ref())
+            .and_then(|t| t.effects.mine_data.as_ref())
             .is_some_and(|d| d.demo_trap_warning_armed()),
         "landed aircraft must trip demo trap"
     );
@@ -585,7 +585,7 @@ fn bored_dozer_arms_mine_clearing_weaponset() {
     let did = logic
         .create_object("TestDozer", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("dozer");
-    let ai_entry_frame = logic.frame;
+    let ai_entry_frame = logic.timing.frame;
     if let Some(o) = logic.host_object_mut(did) {
         o.set_ai_state(
             AIState::Idle,
@@ -595,7 +595,7 @@ fn bored_dozer_arms_mine_clearing_weaponset() {
         o.orders.idle_since_frame = 1;
         assert!(!o.test_weapon_condition(8));
     }
-    logic.frame = 1 + crate::game_logic::host_repair::DOZER_BORED_TIME_FRAMES;
+    logic.timing.frame = 1 + crate::game_logic::host_repair::DOZER_BORED_TIME_FRAMES;
     let _ = logic.update_dozer_bored_repair();
     let d = logic.host_object(did).expect("d");
     assert!(
@@ -616,12 +616,12 @@ fn cluster_mines_drop_variance_offsets_field() {
     // C++ DeliverPayloadAIUpdate.cpp:721-726 consumes the shared logic stream
     // X then Y. Script the first draw high and the second low; C++ horizontal
     // Y is host horizontal Z.
-    logic.logic_random.script_unit_real(1.0);
-    logic.logic_random.script_unit_real(0.0);
+    logic.timing.logic_random.script_unit_real(1.0);
+    logic.timing.logic_random.script_unit_real(0.0);
     let click = Vec3::new(100.0, 0.0, 200.0);
     let ids = logic.place_cluster_mines(Team::China, click, Some(producer));
     assert!(!ids.is_empty());
-    assert_eq!(logic.logic_random.script_remaining(), 0);
+    assert_eq!(logic.timing.logic_random.script_remaining(), 0);
     for id in ids {
         let pos = logic.host_object(id).expect("placed mine").get_position();
         assert!(
@@ -641,7 +641,7 @@ fn authored_virtual_mine_places_neutron_emitter_before_charge_is_consumed() {
     map.height = 32;
     map.heightmap = vec![0; 1024];
     map.boundaries = vec![glam::IVec2::new(32, 32)];
-    world.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
     world.initialize_receiving_partition_grid().unwrap();
     admit_fixture_content(
         &mut world,
@@ -694,23 +694,23 @@ fn authored_virtual_mine_places_neutron_emitter_before_charge_is_consumed() {
     let target = world.create_object_for_player("PadPulseTarget", 2, target_pos).unwrap();
     world.update_mines_and_demo_traps().unwrap();
 
-    let mine = world.host_object(pad).unwrap().mine_data.as_ref().unwrap();
+    let mine = world.host_object(pad).unwrap().effects.mine_data.as_ref().unwrap();
     assert_eq!(mine.virtual_mines_remaining, 1);
     let emitters: Vec<_> = world.host_objects().registered_values()
-        .filter(|object| object.template_name == "RenamedGroundPulse")
-        .map(|object| (object.id, object.get_position(), object.producer_id))
+        .filter(|object| object.identity.template_name == "RenamedGroundPulse")
+        .map(|object| (object.id, object.get_position(), object.work.producer_id))
         .collect();
     assert_eq!(emitters.len(), 1, "authored temporary weapon must create its no-flight projectile");
     assert_eq!(emitters[0].1, target_pos);
     assert_eq!(emitters[0].2, Some(pad));
-    assert_eq!(world.host_object(target).unwrap().health.current, 400.0);
+    assert_eq!(world.host_object(target).unwrap().active_body_ledger.health.current, 400.0);
     assert!(!world.host_object(target).unwrap().is_unmanned());
 
     world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     for _ in 0..3 {
         let _ = world.update_with_dt(1.0 / 30.0);
     }
-    assert_eq!(world.host_object(target).unwrap().health.current, 400.0);
+    assert_eq!(world.host_object(target).unwrap().active_body_ledger.health.current, 400.0);
     assert!(world.host_object(target).unwrap().is_unmanned());
     assert_eq!(world.host_object(target).unwrap().team, Team::Neutral);
 }
@@ -725,7 +725,7 @@ fn authored_minefield_pad_fires_detonation_weapon_and_spends_one_charge() {
     map.height = 32;
     map.heightmap = vec![0; 1024];
     map.boundaries = vec![glam::IVec2::new(32, 32)];
-    world.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
     world.initialize_receiving_partition_grid().unwrap();
     admit_fixture_content(
         &mut world,
@@ -776,7 +776,7 @@ fn authored_minefield_pad_fires_detonation_weapon_and_spends_one_charge() {
     let out_of_range = world
         .create_object_for_player("PadOutOfRange", 2, pad_pos + Vec3::new(60.0, 0.0, 0.0))
         .unwrap();
-    let data = world.host_object(pad).unwrap().mine_data.as_ref().unwrap();
+    let data = world.host_object(pad).unwrap().effects.mine_data.as_ref().unwrap();
     assert_eq!(data.num_virtual_mines, 2);
     assert!(data.regenerates);
 
@@ -784,17 +784,17 @@ fn authored_minefield_pad_fires_detonation_weapon_and_spends_one_charge() {
 
     let victim = world.host_object(victim).unwrap();
     assert_eq!(
-        victim.health.current,
+        victim.active_body_ledger.health.current,
         369.0,
         "authored DetonationWeapon delivers exactly its PrimaryDamage"
     );
-    assert_eq!(victim.damage.last_damage_source, Some(pad));
-    assert_eq!(world.host_object(out_of_range).unwrap().health.current, 400.0);
+    assert_eq!(victim.condition.damage.last_damage_source, Some(pad));
+    assert_eq!(world.host_object(out_of_range).unwrap().active_body_ledger.health.current, 400.0);
     let pad = world.host_object(pad).unwrap();
-    let mine = pad.mine_data.as_ref().unwrap();
+    let mine = pad.effects.mine_data.as_ref().unwrap();
     assert_eq!(mine.virtual_mines_remaining, 1);
     // C++ detonateOnce drains the pad to fraction * max health (>= MIN_HEALTH).
-    assert_eq!(pad.health.current, 50.0);
+    assert_eq!(pad.active_body_ledger.health.current, 50.0);
 }
 
 #[test]
@@ -807,7 +807,7 @@ fn authored_minefield_without_detonation_weapon_spends_charge_silently() {
     map.height = 32;
     map.heightmap = vec![0; 1024];
     map.boundaries = vec![glam::IVec2::new(32, 32)];
-    world.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
     world.initialize_receiving_partition_grid().unwrap();
     admit_fixture_content(
         &mut world,
@@ -843,7 +843,7 @@ fn authored_minefield_without_detonation_weapon_spends_charge_silently() {
         .unwrap();
     {
         let pad_obj = world.host_object(pad).unwrap();
-        let mine = pad_obj.mine_data.as_ref().unwrap();
+        let mine = pad_obj.effects.mine_data.as_ref().unwrap();
         // MinefieldBehaviorModuleData ctor defaults: 1 charge, no regen/scoot;
         // the name-inferred standardmine profile must not leak through.
         assert_eq!(mine.num_virtual_mines, 1);
@@ -852,19 +852,19 @@ fn authored_minefield_without_detonation_weapon_spends_charge_silently() {
         assert_eq!(mine.scoot_from_starting_point_time, 0);
         assert_eq!(mine.detonation_damage, 0.0);
         assert_eq!(mine.detonation_radius, 0.0);
-        assert_eq!(pad_obj.health.current, 100.0);
+        assert_eq!(pad_obj.active_body_ledger.health.current, 100.0);
     }
 
     world.update_mines_and_demo_traps().unwrap();
 
     assert_eq!(
-        world.host_object(visitor).unwrap().health.current,
+        world.host_object(visitor).unwrap().active_body_ledger.health.current,
         400.0,
         "a missing DetonationWeapon spends the charge with no blast"
     );
     let pad_obj = world.host_object(pad).unwrap();
     assert_eq!(
-        pad_obj.mine_data.as_ref().unwrap().virtual_mines_remaining,
+        pad_obj.effects.mine_data.as_ref().unwrap().virtual_mines_remaining,
         0
     );
     assert!(
@@ -923,7 +923,7 @@ fn authored_minefield_placement_preserves_admitted_pad_data() {
         .unwrap();
 
     let pad_obj = world.host_object(pad).unwrap();
-    let mine = pad_obj.mine_data.as_ref().unwrap();
+    let mine = pad_obj.effects.mine_data.as_ref().unwrap();
     // Bound admission (MinefieldBehaviorModuleData + authored fields), not the
     // standardmine name profile's 8/regen/scoot inference.
     assert_eq!(mine.num_virtual_mines, 2);
@@ -933,10 +933,10 @@ fn authored_minefield_placement_preserves_admitted_pad_data() {
     assert_eq!(mine.scoot_from_starting_point_time, 0);
     assert!(!mine.is_scooting());
     assert_eq!(mine.producer_id, Some(producer));
-    assert_eq!(pad_obj.producer_id, Some(producer));
+    assert_eq!(pad_obj.work.producer_id, Some(producer));
     assert_eq!(pad_obj.get_position(), pad_pos);
 
     let lookalike = world.host_object(lookalike).unwrap();
-    assert!(lookalike.mine_data.is_none());
+    assert!(lookalike.effects.mine_data.is_none());
     assert!(!lookalike.is_disarmable_mine());
 }

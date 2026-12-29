@@ -92,7 +92,7 @@ fn capture(game_logic: &GameLogic) -> Vec<GarrisonFirepointRecordSnapshot> {
         let Some(object) = game_logic.host_object(id) else {
             continue;
         };
-        let Some(bd) = object.building_data.as_ref() else {
+        let Some(bd) = object.work.building_data.as_ref() else {
             continue;
         };
         if !has_firepoint_state(bd) {
@@ -119,7 +119,7 @@ fn capture(game_logic: &GameLogic) -> Vec<GarrisonFirepointRecordSnapshot> {
 
 fn clear_firepoint_state(game_logic: &mut GameLogic) {
     for object in game_logic.objects.registered_values_mut() {
-        let Some(bd) = object.building_data.as_mut() else {
+        let Some(bd) = object.work.building_data.as_mut() else {
             continue;
         };
         bd.garrison_points_initialized = false;
@@ -140,10 +140,10 @@ fn apply_payload(game_logic: &mut GameLogic, rows: &[GarrisonFirepointRecordSnap
         let Some(object) = game_logic.host_object_mut(entry.object_id) else {
             continue;
         };
-        if object.building_data.is_none() {
-            object.building_data = Some(Box::new(BuildingData::new(BuildingType::Bunker)));
+        if object.work.building_data.is_none() {
+            object.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Bunker)));
         }
-        let Some(bd) = object.building_data.as_mut() else {
+        let Some(bd) = object.work.building_data.as_mut() else {
             continue;
         };
         bd.garrison_points_initialized = entry.garrison_points_initialized;
@@ -196,10 +196,10 @@ mod tests {
         let mut source = GameLogic::new();
         let mut bunker = ThingTemplate::new("TestBunker");
         bunker.add_kind_of(KindOf::Structure);
-        source.templates.insert("TestBunker".to_string(), bunker);
+        source.definitions.templates.insert("TestBunker".to_string(), bunker);
         let mut ranger = ThingTemplate::new("TestRanger");
         ranger.add_kind_of(KindOf::Infantry);
-        source.templates.insert("TestRanger".to_string(), ranger);
+        source.definitions.templates.insert("TestRanger".to_string(), ranger);
         source.add_player(Player::new(0, Team::USA, "USA", true));
         let bunker_id = source
             .create_object("TestBunker", Team::USA, Vec3::ZERO)
@@ -209,11 +209,11 @@ mod tests {
             .expect("ranger");
         {
             let bunker = source.host_object_mut(bunker_id).expect("bunker obj");
-            bunker.occupants.push(ranger_id);
-            if bunker.building_data.is_none() {
-                bunker.building_data = Some(Box::new(BuildingData::new(BuildingType::Bunker)));
+            bunker.transit.occupants.push(ranger_id);
+            if bunker.work.building_data.is_none() {
+                bunker.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Bunker)));
             }
-            let bd = bunker.building_data.as_mut().expect("building data");
+            let bd = bunker.work.building_data.as_mut().expect("building data");
             bd.garrisoned_units = vec![ranger_id];
             bd.garrison_points_initialized = true;
             bd.garrison_points_condition = 0;
@@ -231,7 +231,7 @@ mod tests {
             ];
         }
         if let Some(ranger) = source.host_object_mut(ranger_id) {
-            ranger.contained_by = Some(bunker_id);
+            ranger.transit.contained_by = Some(bunker_id);
         }
 
         let builder = super::super::SnapshotBuilder::new();
@@ -243,14 +243,14 @@ mod tests {
 
         let mut restored = GameLogic::new();
         restored.add_player(Player::new(0, Team::USA, "USA", true));
-        restored.templates = source.templates.clone();
+        restored.definitions.templates = source.definitions.templates.clone();
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
 
         let loaded = restored.host_object(bunker_id).expect("restored bunker");
         let bd = loaded
-            .building_data
+            .work.building_data
             .as_ref()
             .expect("restored building data");
         assert!(bd.garrison_points_initialized);
@@ -271,21 +271,21 @@ mod tests {
         let mut logic = GameLogic::new();
         let mut bunker = ThingTemplate::new("TestBunker");
         bunker.add_kind_of(KindOf::Structure);
-        logic.templates.insert("TestBunker".to_string(), bunker);
+        logic.definitions.templates.insert("TestBunker".to_string(), bunker);
         logic.add_player(Player::new(0, Team::USA, "USA", true));
         let bunker_id = logic
             .create_object("TestBunker", Team::USA, Vec3::ZERO)
             .expect("bunker");
         {
             let bunker = logic.host_object_mut(bunker_id).expect("bunker");
-            if let Some(bd) = bunker.building_data.as_mut() {
+            if let Some(bd) = bunker.work.building_data.as_mut() {
                 bd.garrison_point_occupant = vec![Some(ObjectId(99))];
             }
         }
         apply(None, &mut logic).expect("apply");
         let bunker = logic.host_object(bunker_id).expect("bunker");
         let slots = bunker
-            .building_data
+            .work.building_data
             .as_ref()
             .map(|bd| bd.garrison_point_occupant.clone())
             .unwrap_or_default();
@@ -331,7 +331,7 @@ mod tests {
             rows,
         );
         let mut receiving = GameLogic::new();
-        receiving.frame = 913;
+        receiving.timing.frame = 913;
         let error = super::super::SnapshotBuilder::new()
             .restore_from_snapshot(&snapshot, &mut receiving)
             .unwrap_err();
@@ -339,7 +339,7 @@ mod tests {
             error.to_string().contains("duplicate object row"),
             "{error}"
         );
-        assert_eq!(receiving.frame, 913);
+        assert_eq!(receiving.timing.frame, 913);
         assert!(receiving.objects.registered_is_empty());
     }
 }

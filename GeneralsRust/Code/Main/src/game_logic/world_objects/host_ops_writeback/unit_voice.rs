@@ -40,7 +40,7 @@ impl GameLogic {
                     return None;
                 }
                 let slot = forced_slot.or_else(|| {
-                    let ordinal = obj.selected_weapon_slot().unwrap_or(obj.firing.active_weapon_slot);
+                    let ordinal = obj.armament.selected_slot().unwrap_or(obj.armament.firing.active_weapon_slot);
                     generals_sim::weapon::WeaponSlotType::from_u32(u32::from(ordinal))
                 })?;
                 let weapon = obj.borrow_selected_native_weapon_rule(slot as u8)?;
@@ -224,7 +224,7 @@ impl GameLogic {
             let radius = if (*other.geometry_info()).authored {
                 (*other.geometry_info()).bounding_circle_radius()
             } else {
-                other.selection_radius.max(1.0)
+                other.display.selection_radius.max(1.0)
             };
             if dist_sq <= radius * radius && best.map(|(_, d)| dist_sq < d).unwrap_or(true) {
                 best = Some((other.id, dist_sq));
@@ -282,7 +282,7 @@ impl GameLogic {
             return false;
         }
         obj.owner_player_id
-            .and_then(|pid| self.players.get(&pid))
+            .and_then(|pid| self.roster.players.get(&pid))
             .map(|player| worker_shoes_voice_upgrade_complete(player.completed_upgrades.iter()))
             .unwrap_or(false)
     }
@@ -361,7 +361,7 @@ impl GameLogic {
             }
             if is_carbomb {
                 let extra = resolve_terrorist_in_car_voice(
-                    &self.world_services.common().ini.asset_defs.read().misc_audio,
+                    &self.services.world_services.common().ini.asset_defs.read().misc_audio,
                     slot,
                 );
                 if let Some(extra) = extra {

@@ -27,7 +27,7 @@ fn observe(world: &GameLogic, id: ObjectId) -> Observation {
     let unit = world.host_object(id).unwrap();
     Observation {
         phase: unit.unit_ai_runtime.guard_phase(),
-        wander_width: unit.locomotor.wander_width_factor,
+        wander_width: unit.motion.locomotor.wander_width_factor,
         deadline: unit.unit_ai_runtime.guard_scan_deadline(),
         updated_frame: unit.unit_ai_runtime.guard_updated_frame(),
         anchor: unit.unit_ai_runtime.guard_anchor(),
@@ -35,11 +35,11 @@ fn observe(world: &GameLogic, id: ObjectId) -> Observation {
         position: unit.get_position(),
         path: unit.movement.path.coords(),
         index: unit.movement.path.cursor_ordinal(&unit.movement.path_cursor),
-        destination: unit.navigation.requested_destination,
-        path_goal: unit.navigation.path_goal_position,
+        destination: unit.motion.navigation.requested_destination,
+        path_goal: unit.motion.navigation.path_goal_position,
         moving: unit.status.moving,
-        waiting: unit.navigation.waiting_for_path,
-        target: unit.target,
+        waiting: unit.motion.navigation.waiting_for_path,
+        target: unit.targeting.target,
     }
 }
 
@@ -74,7 +74,7 @@ fn actual_locomotor_arrival_enters_idle_once_then_reentry_returns() {
         .set_guard_scan_deadline(Some(500));
     let mut entered = None;
     for frame in 100..250 {
-        world.frame = frame;
+        world.timing.frame = frame;
         world.tick_host_guard_states(&[id]);
         if world.host_object(id).unwrap().unit_ai_runtime.guard_phase() == Some(GuardPhase::Idle) {
             entered = Some(frame);
@@ -108,7 +108,7 @@ fn actual_locomotor_arrival_enters_idle_once_then_reentry_returns() {
         .unwrap()
         .unit_ai_runtime
         .set_guard_scan_deadline(Some(entered + 1));
-    world.frame = entered + 1;
+    world.timing.frame = entered + 1;
     world.tick_host_guard_states(&[id]);
     assert_eq!(
         world
@@ -152,7 +152,7 @@ fn active_return_snapshot_continues_route_deadline_and_phase_without_new_order()
     let mut reached_idle = false;
     for frame in 101..250 {
         for owner in [&mut source, &mut restored] {
-            owner.frame = frame;
+            owner.timing.frame = frame;
             owner.tick_host_guard_states(&[id]);
             owner.update_movement_for_test(&[id], 1.0 / 30.0);
         }
@@ -175,25 +175,25 @@ fn active_return_snapshot_continues_route_deadline_and_phase_without_new_order()
     let enemy = source
         .host_objects()
         .registered_values()
-        .find(|u| u.name == "NamedTarget")
+        .find(|u| u.identity.name == "NamedTarget")
         .unwrap()
         .id;
     for owner in [&mut source, &mut restored] {
         owner
-            .players
+            .roster.players
             .get_mut(&1)
             .unwrap()
             .set_map_relationship(2, game_engine::common::game_common::Relationship::Enemies);
         let position = owner.host_object(id).unwrap().get_position() + Vec3::new(20.0, 0.0, 0.0);
         owner.set_fixture_object_position(enemy, position);
-        owner.frame = 250;
+        owner.timing.frame = 250;
         owner
             .host_object_mut(id)
             .unwrap()
             .unit_ai_runtime
             .set_guard_scan_deadline(Some(250));
         owner.tick_host_guard_states(&[id]);
-        assert_eq!(owner.host_object(id).unwrap().target, Some(enemy));
+        assert_eq!(owner.host_object(id).unwrap().targeting.target, Some(enemy));
         assert_eq!(
             owner.host_object(id).unwrap().ai_state(),
             AIState::Attacking
@@ -238,7 +238,7 @@ fn same_id_world_guard_phases_deadlines_and_reset_are_isolated() {
     let continued = observe(&first, id);
     second.reset();
     assert_eq!(observe(&first, id), continued);
-    first.frame = 160;
+    first.timing.frame = 160;
     first.tick_host_guard_states(&[id]);
     assert_eq!(
         first
@@ -256,11 +256,11 @@ fn due_return_enemy_acquisition_precedes_simultaneous_arrival() {
     let enemy = owner
         .host_objects()
         .registered_values()
-        .find(|u| u.name == "NamedTarget")
+        .find(|u| u.identity.name == "NamedTarget")
         .unwrap()
         .id;
     owner
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .set_map_relationship(2, game_engine::common::game_common::Relationship::Enemies);
@@ -271,7 +271,7 @@ fn due_return_enemy_acquisition_precedes_simultaneous_arrival() {
     ));
     owner.tick_host_guard_states(&[id]);
     let unit = owner.host_object(id).unwrap();
-    assert_eq!(unit.target, Some(enemy));
+    assert_eq!(unit.targeting.target, Some(enemy));
     assert_eq!(unit.ai_state(), AIState::Attacking);
     assert_eq!(
         unit.unit_ai_runtime.guard_phase(),
@@ -287,7 +287,7 @@ fn guardee_drift_is_observed_only_in_due_idle_body() {
     assert!(owner.unit_command_guard_object(id, target));
     let last = *owner.host_object(id).unwrap().movement.path.last().unwrap();
     owner.set_fixture_object_position(id, last);
-    owner.frame = 1;
+    owner.timing.frame = 1;
     owner.tick_host_guard_states(&[id]);
     assert_eq!(
         owner.host_object(id).unwrap().unit_ai_runtime.guard_phase(),
@@ -306,12 +306,12 @@ fn guardee_drift_is_observed_only_in_due_idle_body() {
         .set_guard_scan_deadline(Some(10));
     let displaced = original_anchor + Vec3::new(50.0, 0.0, 0.0);
     owner.set_fixture_object_position(target, displaced);
-    owner.frame = 9;
+    owner.timing.frame = 9;
     owner.tick_host_guard_states(&[id]);
     let unit = owner.host_object(id).unwrap();
     assert_eq!(unit.unit_ai_runtime.guard_phase(), Some(GuardPhase::Idle));
     assert_eq!(unit.unit_ai_runtime.guard_anchor(), Some(original_anchor));
-    owner.frame = 10;
+    owner.timing.frame = 10;
     owner.tick_host_guard_states(&[id]);
     let unit = owner.host_object(id).unwrap();
     assert!(
@@ -351,7 +351,7 @@ fn idle_snapshot_preserves_anchor_and_due_drift_continuation() {
         .last()
         .unwrap();
     source.set_fixture_object_position(id, last);
-    source.frame = 1;
+    source.timing.frame = 1;
     source.tick_host_guard_states(&[id]);
     assert_eq!(
         source
@@ -378,7 +378,7 @@ fn idle_snapshot_preserves_anchor_and_due_drift_continuation() {
     for owner in [&mut source, &mut restored] {
         let p = owner.host_object(target).unwrap().get_position() + Vec3::new(50.0, 0.0, 0.0);
         owner.set_fixture_object_position(target, p);
-        owner.frame = 20;
+        owner.timing.frame = 20;
         owner.tick_host_guard_states(&[id]);
     }
     assert_eq!(observe(&source, id), observe(&restored, id));
@@ -399,9 +399,9 @@ fn temporary_quick_exit_preserves_idle_and_resumes_once_on_completion_frame() {
     assert!(owner.unit_command_guard_object(id, target));
     let last = *owner.host_object(id).unwrap().movement.path.last().unwrap();
     owner.set_fixture_object_position(id, last);
-    owner.frame = 1;
+    owner.timing.frame = 1;
     owner.tick_host_guard_states(&[id]);
-    let frame = owner.frame;
+    let frame = owner.timing.frame;
     let unit = owner.host_object_mut(id).unwrap();
     assert_eq!(unit.unit_ai_runtime.guard_phase(), Some(GuardPhase::Idle));
     let anchor = unit.unit_ai_runtime.guard_anchor();
@@ -410,7 +410,7 @@ fn temporary_quick_exit_preserves_idle_and_resumes_once_on_completion_frame() {
     let end = unit.get_position() + Vec3::new(100.0, 0.0, 0.0);
     unit.movement.set_path_coords(vec![end, end]);
     unit.movement.target_position = Some(end);
-    unit.collision.can_path_through_units = true;
+    unit.motion.collision.can_path_through_units = true;
     unit.set_adjust_destinations(false);
     unit.unit_ai_runtime.set_quick_exit_deadline(Some(10));
     unit.set_ai_state(
@@ -420,13 +420,13 @@ fn temporary_quick_exit_preserves_idle_and_resumes_once_on_completion_frame() {
     );
     assert_eq!(unit.unit_ai_runtime.guard_phase(), Some(GuardPhase::Idle));
     assert_eq!(unit.unit_ai_runtime.guard_scan_deadline(), Some(11));
-    owner.frame = 10;
+    owner.timing.frame = 10;
     let _ = owner.update_support_states(&[id], 1.0 / 30.0);
     let unit = owner.host_object(id).unwrap();
     assert_eq!(unit.ai_state(), AIState::Moving);
     assert_eq!(unit.unit_ai_runtime.guard_scan_deadline(), Some(11));
     assert_eq!(unit.unit_ai_runtime.guard_anchor(), anchor);
-    owner.frame = 11;
+    owner.timing.frame = 11;
     let _ = owner.update_support_states(&[id], 1.0 / 30.0);
     let unit = owner.host_object(id).unwrap();
     assert_eq!(unit.ai_state(), AIState::GuardingObject);
@@ -442,7 +442,7 @@ fn temporary_quick_exit_preserves_idle_and_resumes_once_on_completion_frame() {
             .guard_scan_deadline(),
         Some(18)
     );
-    let frame = owner.frame;
+    let frame = owner.timing.frame;
     let unit = owner.host_object_mut(id).unwrap();
     unit.set_ai_state(
         AIState::Moving,

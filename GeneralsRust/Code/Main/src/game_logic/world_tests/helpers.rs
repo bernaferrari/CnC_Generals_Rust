@@ -27,7 +27,7 @@ pub(super) fn selected_object_source(text: &str, name: &str) -> String {
 /// both once per frame in the order declared by the nexus template.
 pub(super) fn tick_nexus_spawn_modules(logic: &mut GameLogic, nid: ObjectId) {
     let parent = logic.host_object(nid).unwrap();
-    let metadata = parent.get_template().production_exit_metadata.unwrap();
+    let metadata = parent.get_template().construction.production_exit_metadata.unwrap();
     let before_spawn = parent.get_template().queue_exit_precedes_spawn_behavior();
     if before_spawn {
         logic.objects.get_mut(&nid).unwrap().tick_queue_exit(&metadata);
@@ -144,7 +144,7 @@ pub(super) fn install_test_mid_ridge(game_logic: &mut GameLogic) {
 }
 
 pub(super) fn ensure_test_tank_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("TestTank") {
+    if game_logic.definitions.templates.contains_key("TestTank") {
         return;
     }
 
@@ -158,16 +158,16 @@ pub(super) fn ensure_test_tank_template(game_logic: &mut GameLogic) {
         .set_cost(600, 0);
     // Explicit C++ TransportSlotCount test fixture; tanks consume three
     // passenger slots but are not containers themselves.
-    test_tank.transport_slot_count = Some(3);
+    test_tank.transport.transport_slot_count = Some(3);
     game_logic.admit_default_locomotors_if_unadmitted();
     test_tank.set_locomotor_name(crate::game_logic::locomotor_bootstrap::CRUSADER_LOCOMOTOR);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestTank".to_string(), test_tank);
 }
 
 pub(super) fn ensure_test_dozer_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("TestDozer") {
+    if game_logic.definitions.templates.contains_key("TestDozer") {
         return;
     }
 
@@ -183,12 +183,12 @@ pub(super) fn ensure_test_dozer_template(game_logic: &mut GameLogic) {
     game_logic.admit_default_locomotors_if_unadmitted();
     test_dozer.set_locomotor_name(crate::game_logic::locomotor_bootstrap::AMERICA_DOZER_LOCOMOTOR);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestDozer".to_string(), test_dozer);
 }
 
 pub(super) fn ensure_test_infantry_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("TestInfantry") {
+    if game_logic.definitions.templates.contains_key("TestInfantry") {
         return;
     }
 
@@ -200,31 +200,31 @@ pub(super) fn ensure_test_infantry_template(game_logic: &mut GameLogic) {
         .add_kind_of(KindOf::Score)
         .set_health(80.0)
         .set_cost(100, 0);
-    test_infantry.transport_slot_count = Some(1);
+    test_infantry.transport.transport_slot_count = Some(1);
     // Test fixtures model the explicit Object INI capture module rather than
     // relying on the `TestInfantry` basename.  Individual tests can pause
     // this power to exercise upgrade/readiness behavior.
-    test_infantry.capture_power = CapturePowerKind::Ranger;
+    test_infantry.capture.power = CapturePowerKind::Ranger;
     // A mobile Object authors its Locomotor (Object.ini `Locomotor = SET_NORMAL`);
     // without one the pathfinder refuses every move/approach order.
     game_logic.admit_default_locomotors_if_unadmitted();
     test_infantry.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
-    test_infantry.capture_start_ability_range = Some(5.0);
-    test_infantry.capture_unpack_time_ms = Some(3_000);
-    test_infantry.capture_preparation_time_ms = Some(20_000);
-    test_infantry.capture_pack_time_ms = Some(2_000);
+    test_infantry.capture.start_ability_range = Some(5.0);
+    test_infantry.capture.unpack_time_ms = Some(3_000);
+    test_infantry.capture.preparation_time_ms = Some(20_000);
+    test_infantry.capture.pack_time_ms = Some(2_000);
     // Retail Ranger authors UnpauseSpecialPowerUpgrade with the exact
     // `TriggeredBy = Upgrade_InfantryCaptureBuilding` row
     // (AmericaInfantry.ini:165156-165159); apply_upgrade_to_object unpauses
     // the capture power only when this trigger matches the upgrade name.
-    test_infantry.capture_upgrade_trigger = Some("Upgrade_InfantryCaptureBuilding".to_string());
+    test_infantry.capture.upgrade_trigger = Some("Upgrade_InfantryCaptureBuilding".to_string());
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestInfantry".to_string(), test_infantry);
 }
 
 pub(super) fn ensure_test_aircraft_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("TestAircraft") {
+    if game_logic.definitions.templates.contains_key("TestAircraft") {
         return;
     }
 
@@ -239,12 +239,12 @@ pub(super) fn ensure_test_aircraft_template(game_logic: &mut GameLogic) {
         .set_health(220.0)
         .set_cost(1200, 0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestAircraft".to_string(), test_aircraft);
 }
 
 pub(super) fn ensure_test_structure_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("TestBuilding") {
+    if game_logic.definitions.templates.contains_key("TestBuilding") {
         return;
     }
 
@@ -256,14 +256,14 @@ pub(super) fn ensure_test_structure_template(game_logic: &mut GameLogic) {
         .add_kind_of(KindOf::Attackable)
         .set_health(1200.0)
         .set_cost(500, -1);
-    test_building.capturable = true;
+    test_building.capture.capturable = true;
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestBuilding".to_string(), test_building);
 }
 
 pub(super) fn ensure_test_command_center_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("TestCommandCenter") {
+    if game_logic.definitions.templates.contains_key("TestCommandCenter") {
         return;
     }
 
@@ -277,12 +277,12 @@ pub(super) fn ensure_test_command_center_template(game_logic: &mut GameLogic) {
         .set_health(1800.0)
         .set_cost(2000, -10);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestCommandCenter".to_string(), command_center);
 }
 
 pub(super) fn ensure_test_barracks_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("TestBarracks") {
+    if game_logic.definitions.templates.contains_key("TestBarracks") {
         return;
     }
 
@@ -294,14 +294,14 @@ pub(super) fn ensure_test_barracks_template(game_logic: &mut GameLogic) {
         .add_kind_of(KindOf::Attackable)
         .set_health(1000.0)
         .set_cost(600, -1);
-    barracks.capturable = true;
+    barracks.capture.capturable = true;
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestBarracks".to_string(), barracks);
 }
 
 pub(super) fn ensure_test_garrison_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("TestBunker") {
+    if game_logic.definitions.templates.contains_key("TestBunker") {
         return;
     }
 
@@ -312,7 +312,7 @@ pub(super) fn ensure_test_garrison_template(game_logic: &mut GameLogic) {
         .add_kind_of(KindOf::Attackable)
         .set_health(1000.0)
         .set_cost(0, 0);
-    garrison.contain_module = ContainModuleMetadata {
+    garrison.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Garrison,
         slots: Some(5),
         admission: ContainAdmission::InfantryOnly,
@@ -322,7 +322,7 @@ pub(super) fn ensure_test_garrison_template(game_logic: &mut GameLogic) {
         ..ContainModuleMetadata::default()
     };
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestBunker".to_string(), garrison);
 }
 
@@ -332,7 +332,7 @@ pub(super) fn ensure_test_garrison_template(game_logic: &mut GameLogic) {
 /// Residual Humvee-style transport (vehicle container with explicit slot capacity).
 /// Fail-closed: not Chinook multi-door / air path parity.
 pub(super) fn ensure_test_transport_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("TestTransport") {
+    if game_logic.definitions.templates.contains_key("TestTransport") {
         return;
     }
 
@@ -343,7 +343,7 @@ pub(super) fn ensure_test_transport_template(game_logic: &mut GameLogic) {
         .add_kind_of(KindOf::Attackable)
         .set_health(300.0)
         .set_cost(800, 0);
-    transport.contain_module = ContainModuleMetadata {
+    transport.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Transport,
         slots: Some(1),
         admission: ContainAdmission::AnyMobile,
@@ -353,7 +353,7 @@ pub(super) fn ensure_test_transport_template(game_logic: &mut GameLogic) {
         ..ContainModuleMetadata::default()
     };
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestTransport".to_string(), transport);
 }
 
@@ -370,7 +370,7 @@ pub(super) fn create_test_transport(
         .create_object("TestTransport", Team::USA, pos)
         .expect("TestTransport");
     if let Some(obj) = game_logic.host_object_mut(id) {
-        obj.passengers.max_transport = capacity;
+        obj.transit.passengers.max_transport = capacity;
     }
     id
 }
@@ -381,7 +381,7 @@ pub(super) fn create_test_transport(
 /// Residual China Overlord tank (OverlordContain style vehicle).
 /// Fail-closed: not portable-structure payload / W3D rider draw parity.
 pub(super) fn ensure_test_overlord_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("TestOverlord") {
+    if game_logic.definitions.templates.contains_key("TestOverlord") {
         return;
     }
 
@@ -392,11 +392,11 @@ pub(super) fn ensure_test_overlord_template(game_logic: &mut GameLogic) {
         .add_kind_of(KindOf::Attackable)
         .set_health(1100.0)
         .set_cost(2000, 0);
-    overlord.contain_module.kind = ContainModuleKind::Transport;
-    overlord.contain_module.is_overlord_contain = true;
-    overlord.contain_module.slots = Some(1);
+    overlord.transport.contain_module.kind = ContainModuleKind::Transport;
+    overlord.transport.contain_module.is_overlord_contain = true;
+    overlord.transport.contain_module.slots = Some(1);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestOverlord".to_string(), overlord);
 }
 
@@ -417,14 +417,14 @@ pub(super) fn create_test_overlord(
         let name = crate::game_logic::host_overlord_addons::OVERLORD_PAYLOAD_BUNKER;
         let mut payload = ThingTemplate::new(name);
         payload.add_kind_of(KindOf::PortableStructure).set_health(100.0);
-        payload.contain_module = ContainModuleMetadata {
+        payload.transport.contain_module = ContainModuleMetadata {
             kind: ContainModuleKind::Transport,
             slots: Some(slots),
             admission: ContainAdmission::InfantryOnly,
             passengers_allowed_to_fire: true,
             ..Default::default()
         };
-        game_logic.templates.insert(name.into(), payload);
+        game_logic.definitions.templates.insert(name.into(), payload);
         let rider = game_logic
             .create_object(name, Team::China, pos)
             .expect("physical test bunker");
@@ -439,7 +439,7 @@ pub(super) fn create_test_overlord(
 /// Residual GLA Battle Bus template (TransportContain Slots=8 residual).
 /// Fail-closed: not SlowDeath undeath / multi-door exit matrix.
 pub(super) fn ensure_test_battle_bus_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("GLAVehicleBattleBus") {
+    if game_logic.definitions.templates.contains_key("GLAVehicleBattleBus") {
         return;
     }
 
@@ -450,7 +450,7 @@ pub(super) fn ensure_test_battle_bus_template(game_logic: &mut GameLogic) {
         .set_health(400.0)
         .set_cost(1000, 0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLAVehicleBattleBus".to_string(), bus);
 }
 
@@ -478,12 +478,12 @@ pub(super) fn create_test_battle_bus(game_logic: &mut GameLogic, pos: Vec3) -> O
 /// Residual GLA Tunnel Network structure (TunnelContain MaxTunnelCapacity=10).
 /// Fail-closed: not GuardTunnelNetwork AI / CaveSystem / TimeForFullHeal.
 pub(super) fn ensure_test_tunnel_network_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("GLATunnelNetwork") {
+    if game_logic.definitions.templates.contains_key("GLATunnelNetwork") {
         return;
     }
     let mut tunnel = ThingTemplate::new("GLATunnelNetwork");
     // Retail GLATunnelNetwork authors Body/Contain = TunnelContain.
-    tunnel.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
+    tunnel.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
     tunnel
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
@@ -495,10 +495,10 @@ pub(super) fn ensure_test_tunnel_network_template(game_logic: &mut GameLogic) {
     // GarrisonContain branch (`is_garrison_contain`, orders.rs:798) so exit
     // walks the OpenContain ExitStart/End path instead of the Idle drop, and
     // occupants stay DISABLED_HELD per TunnelContain::isGarrisonable FALSE.
-    tunnel.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
-    tunnel.contain_module.slots = Some(10);
+    tunnel.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
+    tunnel.transport.contain_module.slots = Some(10);
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLATunnelNetwork".to_string(), tunnel);
 }
 
@@ -524,7 +524,7 @@ pub(super) fn create_test_tunnel_network(game_logic: &mut GameLogic, pos: Vec3) 
 /// Fail-closed: not ChinookAIUpdate ropes / supply / rappel / combat drop.
 pub(super) fn ensure_test_combat_chinook_template(game_logic: &mut GameLogic) {
     if game_logic
-        .templates
+        .definitions.templates
         .contains_key("AirF_AmericaVehicleChinook")
     {
         return;
@@ -540,7 +540,7 @@ pub(super) fn ensure_test_combat_chinook_template(game_logic: &mut GameLogic) {
         .set_cost(1200, 0);
     crate::game_logic::host_combat_chinook::author_combat_chinook_contain(&mut chinook);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AirF_AmericaVehicleChinook".to_string(), chinook);
 }
 
@@ -568,7 +568,7 @@ pub(super) fn create_test_combat_chinook(game_logic: &mut GameLogic, pos: Vec3) 
 /// Fail-closed: not IR FX / multi-door / RIDERS_ATTACKING uncloak matrix.
 pub(super) fn ensure_test_listening_outpost_template(game_logic: &mut GameLogic) {
     if game_logic
-        .templates
+        .definitions.templates
         .contains_key("ChinaVehicleListeningOutpost")
     {
         return;
@@ -581,7 +581,7 @@ pub(super) fn ensure_test_listening_outpost_template(game_logic: &mut GameLogic)
         .set_health(240.0)
         .set_cost(800, 0);
     // Authored `Behavior = StealthUpdate` (InnateStealth, MOVING forbidden).
-    outpost.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    outpost.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         innate_stealth: true,
         stealth_delay_frames:
             crate::game_logic::host_listening_outpost::LISTENING_OUTPOST_STEALTH_DELAY_FRAMES,
@@ -589,7 +589,7 @@ pub(super) fn ensure_test_listening_outpost_template(game_logic: &mut GameLogic)
         ..Default::default()
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaVehicleListeningOutpost".to_string(), outpost);
 }
 
@@ -608,7 +608,7 @@ pub(super) fn create_test_listening_outpost(game_logic: &mut GameLogic, pos: Vec
     }
     // A started transport fixture includes its first due TransportContain
     // update. Factory-only timing tests use create_object directly instead.
-    game_logic.frame = game_logic.frame.max(1);
+    game_logic.timing.frame = game_logic.timing.frame.max(1);
     game_logic
         .update_initial_transport_payloads_with_effects(&mut Default::default())
         .expect("first transport payload update");
@@ -620,7 +620,7 @@ pub(super) fn create_test_listening_outpost(game_logic: &mut GameLogic, pos: Vec
 /// Residual China Troop Crawler template (TransportContain Slots=8 residual).
 pub(super) fn ensure_test_troop_crawler_template(game_logic: &mut GameLogic) {
     if game_logic
-        .templates
+        .definitions.templates
         .contains_key("ChinaVehicleTroopCrawler")
     {
         return;
@@ -636,9 +636,9 @@ pub(super) fn ensure_test_troop_crawler_template(game_logic: &mut GameLogic) {
         .set_primary_weapon_name(crate::game_logic::host_troop_crawler::TROOP_CRAWLER_ASSAULT_WEAPON)
         // Authored WeaponSet PRIMARY (no create-time name peel).
         .set_primary_weapon(crate::game_logic::host_troop_crawler::troop_crawler_assault_weapon());
-    crawler.sight_range = 175.0;
+    crawler.vision.sight_range = 175.0;
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaVehicleTroopCrawler".to_string(), crawler);
 }
 
@@ -664,7 +664,7 @@ pub(super) fn create_test_troop_crawler(game_logic: &mut GameLogic, pos: Vec3) -
     );
     // A started transport fixture includes its first due TransportContain
     // update. Factory-only timing tests use create_object directly instead.
-    game_logic.frame = game_logic.frame.max(1);
+    game_logic.timing.frame = game_logic.timing.frame.max(1);
     game_logic
         .update_initial_transport_payloads_with_effects(&mut Default::default())
         .expect("first transport payload update");
@@ -672,12 +672,12 @@ pub(super) fn create_test_troop_crawler(game_logic: &mut GameLogic, pos: Vec3) -
 }
 
 pub(super) fn ensure_test_repair_pad_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("TestRepairPad") {
+    if game_logic.definitions.templates.contains_key("TestRepairPad") {
         return;
     }
 
     let mut repair_pad = ThingTemplate::new("TestRepairPad");
-    repair_pad.repair_dock_frames_for_full_heal = Some(150.0);
+    repair_pad.docking.repair_dock_frames_for_full_heal = Some(150.0);
     repair_pad
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::RepairPad)
@@ -686,12 +686,12 @@ pub(super) fn ensure_test_repair_pad_template(game_logic: &mut GameLogic) {
         .set_health(1000.0)
         .set_cost(500, -1);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestRepairPad".to_string(), repair_pad);
 }
 
 pub(super) fn ensure_test_heal_pad_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("TestHealPad") {
+    if game_logic.definitions.templates.contains_key("TestHealPad") {
         return;
     }
 
@@ -706,7 +706,7 @@ pub(super) fn ensure_test_heal_pad_template(game_logic: &mut GameLogic) {
     // C++ heal pads are not proximity aura buildings: the service target is
     // an authored OpenContain/HealContain.  Retail barracks use a 2000ms
     // TimeForFullHeal (60 logic frames) and admit infantry by ContainMax.
-    heal_pad.contain_module = crate::game_logic::ContainModuleMetadata {
+    heal_pad.transport.contain_module = crate::game_logic::ContainModuleMetadata {
         kind: crate::game_logic::ContainModuleKind::Heal,
         slots: Some(10),
         admission: crate::game_logic::ContainAdmission::InfantryOnly,
@@ -714,12 +714,12 @@ pub(super) fn ensure_test_heal_pad_template(game_logic: &mut GameLogic) {
         ..Default::default()
     };
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestHealPad".to_string(), heal_pad);
 }
 
 pub(super) fn ensure_test_airfield_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("TestAirfield") {
+    if game_logic.definitions.templates.contains_key("TestAirfield") {
         return;
     }
 
@@ -733,7 +733,7 @@ pub(super) fn ensure_test_airfield_template(game_logic: &mut GameLogic) {
         .set_cost(1000, -2);
     // C++ airfields always author ParkingPlaceBehavior; production
     // production-gates fail closed without authored stall metadata.
-    airfield.parking_place = Some(crate::game_logic::ParkingPlaceMetadata {
+    airfield.docking.parking_place = Some(crate::game_logic::ParkingPlaceMetadata {
         num_rows: 2,
         num_cols: 2,
         approach_height: 50.0,
@@ -743,7 +743,7 @@ pub(super) fn ensure_test_airfield_template(game_logic: &mut GameLogic) {
         heal_amount_per_second: 10.0,
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestAirfield".to_string(), airfield);
 }
 
@@ -777,7 +777,7 @@ pub(super) fn setup_ground_attacker(
         .create_object("TestTank", Team::USA, position)
         .expect("attacker should be created from template");
 
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     let attacker = game_logic
         .host_object_mut(attacker_id)
         .expect("attacker should exist");
@@ -816,7 +816,7 @@ pub(super) fn setup_ground_attacker(
 }
 
 pub(super) fn ensure_test_saboteur_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("GLAInfantrySaboteur") {
+    if game_logic.definitions.templates.contains_key("GLAInfantrySaboteur") {
         return;
     }
     let mut t = ThingTemplate::new("GLAInfantrySaboteur");
@@ -828,12 +828,12 @@ pub(super) fn ensure_test_saboteur_template(game_logic: &mut GameLogic) {
     game_logic.admit_default_locomotors_if_unadmitted();
     t.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLAInfantrySaboteur".to_string(), t);
 }
 
 pub(super) fn ensure_test_power_plant_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("AmericaPowerPlant") {
+    if game_logic.definitions.templates.contains_key("AmericaPowerPlant") {
         return;
     }
     let mut t = ThingTemplate::new("AmericaPowerPlant");
@@ -843,12 +843,12 @@ pub(super) fn ensure_test_power_plant_template(game_logic: &mut GameLogic) {
         .add_kind_of(KindOf::PowerPlant)
         .set_health(1500.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaPowerPlant".to_string(), t);
 }
 
 pub(super) fn ensure_test_war_factory_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("AmericaWarFactory") {
+    if game_logic.definitions.templates.contains_key("AmericaWarFactory") {
         return;
     }
     let mut t = ThingTemplate::new("AmericaWarFactory");
@@ -857,7 +857,7 @@ pub(super) fn ensure_test_war_factory_template(game_logic: &mut GameLogic) {
         .add_kind_of(KindOf::FSWarFactory)
         .set_health(2000.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaWarFactory".to_string(), t);
 }
 
@@ -865,7 +865,7 @@ pub(super) fn ensure_test_war_factory_template(game_logic: &mut GameLogic) {
 
 /// Residual helper: ensure ChinaInfantryBlackLotus / TestBlackLotus template.
 pub(super) fn ensure_test_black_lotus_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("ChinaInfantryBlackLotus") {
+    if game_logic.definitions.templates.contains_key("ChinaInfantryBlackLotus") {
         return;
     }
     let mut t = ThingTemplate::new("ChinaInfantryBlackLotus");
@@ -897,7 +897,7 @@ pub(super) fn ensure_test_black_lotus_template(game_logic: &mut GameLogic) {
             SpecialPowerType::BlackLotusCaptureBuilding,
         ),
     ] {
-        t.special_power_modules.push(SpecialPowerModuleMetadata {
+        t.powers.special_power_modules.push(SpecialPowerModuleMetadata {
             source_index: 0,
             module_tag: None,
             module_kind: SpecialPowerModuleKind::SpecialAbility,
@@ -919,7 +919,7 @@ pub(super) fn ensure_test_black_lotus_template(game_logic: &mut GameLogic) {
     game_logic.admit_default_locomotors_if_unadmitted();
     t.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryBlackLotus".to_string(), t);
 }
 
@@ -951,7 +951,7 @@ End
         )
         .unwrap();
     let definition = parser.get_definition("AmericaStrategyCenter").unwrap();
-    template.turret_spawn_definition =
+    template.modules.turret_spawn_definition =
         Some(Box::new(crate::game_logic::object::turret_spawn_for_receiving_definition(definition)));
 }
 
@@ -960,8 +960,8 @@ End
 /// Advance Strategy Center door residual through AnimationTime frames to ACTIVE.
 pub(super) fn advance_battle_plan_door_to_active(game_logic: &mut GameLogic) {
     use crate::game_logic::host_strategy_center::BATTLE_PLAN_ANIMATION_FRAMES;
-    game_logic.frame = game_logic
-        .frame
+    game_logic.timing.frame = game_logic
+        .timing.frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
     let _ = game_logic.tick_battle_plan_door();
 }
@@ -1015,7 +1015,7 @@ pub(super) fn gla_vs_usa_world() -> GameLogic {
 }
 
 pub(super) fn ensure_test_bomb_truck_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("TestBombTruck") {
+    if game_logic.definitions.templates.contains_key("TestBombTruck") {
         return;
     }
     let mut t = ThingTemplate::new("TestBombTruck");
@@ -1024,7 +1024,7 @@ pub(super) fn ensure_test_bomb_truck_template(game_logic: &mut GameLogic) {
         .add_kind_of(KindOf::Attackable)
         .set_health(200.0)
         .set_cost(1200, 0);
-    t.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    t.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         innate_stealth: false,
         disguises_as_team: true,
         disguise_transition_frames: 60,
@@ -1033,9 +1033,9 @@ pub(super) fn ensure_test_bomb_truck_template(game_logic: &mut GameLogic) {
         reveal_distance_from_target: 100.0,
         ..Default::default()
     });
-    t.stealth_disguise_fx = Some("FX_BombTruckDisguise".into());
-    t.stealth_disguise_reveal_fx = Some("FX_BombTruckDisguiseReveal".into());
-    game_logic.templates.insert("TestBombTruck".to_string(), t);
+    t.stealth.stealth_disguise_fx = Some("FX_BombTruckDisguise".into());
+    t.stealth.stealth_disguise_reveal_fx = Some("FX_BombTruckDisguiseReveal".into());
+    game_logic.definitions.templates.insert("TestBombTruck".to_string(), t);
 }
 
 /// Advance disguise transition residual past halfpoint (model swap).
@@ -1055,10 +1055,10 @@ pub(super) fn advance_disguise_halfpoint(game_logic: &mut GameLogic, ids: &[Obje
 pub(super) fn run_detector_first_scan(game_logic: &mut GameLogic, detector_id: ObjectId) {
     let due = game_logic
         .host_object(detector_id)
-        .map(|o| o.detector.next_scan_frame)
+        .map(|o| o.sensors.detector.next_scan_frame)
         .unwrap_or(0)
         .max(1);
-    game_logic.frame = due;
+    game_logic.timing.frame = due;
     game_logic.update_stealth_and_detection().unwrap();
 }
 
@@ -1083,7 +1083,7 @@ pub(super) fn advance_disguise_reveal_halfpoint(game_logic: &mut GameLogic, ids:
 // -----------------------------------------------------------------------
 
 pub(super) fn ensure_test_helix_template(game_logic: &mut GameLogic) {
-    if game_logic.templates.contains_key("TestHelix") {
+    if game_logic.definitions.templates.contains_key("TestHelix") {
         return;
     }
     let mut t = ThingTemplate::new("TestHelix");
@@ -1092,7 +1092,7 @@ pub(super) fn ensure_test_helix_template(game_logic: &mut GameLogic) {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(300.0);
-    game_logic.templates.insert("TestHelix".to_string(), t);
+    game_logic.definitions.templates.insert("TestHelix".to_string(), t);
 }
 
 /// Author the retail `VeterancyCrateCollide` pilot module on a hand-built
@@ -1103,7 +1103,7 @@ pub(super) fn ensure_test_helix_template(game_logic: &mut GameLogic) {
 /// plus the companion `VeterancyGainCreate` StartingLevel that retail
 /// AmericaInfantryPilot authors).
 pub(super) fn author_pilot_recrew_module(template: &mut ThingTemplate) {
-    template.veterancy_crate_collide = Some(VeterancyCrateCollideMetadata {
+    template.destruction.veterancy_crate_collide = Some(VeterancyCrateCollideMetadata {
         is_pilot: true,
         required_kind_of_vehicle: true,
         forbidden_kind_of_dozer: true,
@@ -1120,7 +1120,7 @@ pub(super) fn author_pilot_find_vehicle(template: &mut ThingTemplate) {
     };
 
     author_pilot_recrew_module(template);
-    template.pilot_find_vehicle = Some(PilotFindVehicleMetadata {
+    template.destruction.pilot_find_vehicle = Some(PilotFindVehicleMetadata {
         scan_frames: PILOT_FIND_VEHICLE_SCAN_FRAMES,
         scan_range: PILOT_FIND_VEHICLE_SCAN_RANGE,
         min_health: PILOT_FIND_VEHICLE_MIN_HEALTH,
@@ -1131,7 +1131,7 @@ pub(super) fn pilot_find_vehicle_test_world(human: bool) -> (GameLogic, ObjectId
     let mut world = GameLogic::new();
     world.add_player(Player::new(0, Team::USA, "PilotOwner", human));
     ensure_test_tank_template(&mut world);
-    world.templates.get_mut("TestTank").unwrap().is_trainable = true;
+    world.definitions.templates.get_mut("TestTank").unwrap().veterancy.is_trainable = true;
 
     let mut pilot = ThingTemplate::new("AuthoredPilot");
     pilot
@@ -1139,14 +1139,14 @@ pub(super) fn pilot_find_vehicle_test_world(human: bool) -> (GameLogic, ObjectId
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     author_pilot_find_vehicle(&mut pilot);
-    pilot.is_trainable = true;
+    pilot.veterancy.is_trainable = true;
     pilot.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
-    world.templates.insert("AuthoredPilot".into(), pilot);
+    world.definitions.templates.insert("AuthoredPilot".into(), pilot);
     let id = world
         .create_object_for_player("AuthoredPilot", 0, Vec3::ZERO)
         .unwrap();
     assert_eq!(
-        world.host_object(id).unwrap().experience.level,
+        world.host_object(id).unwrap().veterancy.experience.level,
         VeterancyLevel::Veteran
     );
     (world, id)
@@ -1155,7 +1155,7 @@ pub(super) fn pilot_find_vehicle_test_world(human: bool) -> (GameLogic, ObjectId
 /// Advance the normal AI, pathfinding and locomotor phases after aiEnter.
 pub(super) fn drive_pilot_to_vehicle(logic: &mut GameLogic, pilot: ObjectId, vehicle: ObjectId) {
     for _ in 0..120 {
-        assert_eq!(logic.host_object(pilot).unwrap().target, Some(vehicle));
+        assert_eq!(logic.host_object(pilot).unwrap().targeting.target, Some(vehicle));
         logic.update_with_dt_budget(LOGIC_FRAME_TIMESTEP, 1);
         if logic.host_object(pilot).is_none_or(|pilot| !pilot.is_alive()) {
             return;
@@ -1165,11 +1165,11 @@ pub(super) fn drive_pilot_to_vehicle(logic: &mut GameLogic, pilot: ObjectId, veh
     let target = logic.host_object(vehicle).unwrap();
     panic!(
         "pilot failed to reach its vehicle at frame {}: pilot {:?}, vehicle {:?}, path nodes {}, waiting {}",
-        logic.frame,
+        logic.timing.frame,
         actor.get_position(),
         target.get_position(),
         actor.movement.path.len(),
-        actor.navigation.waiting_for_path,
+        actor.motion.navigation.waiting_for_path,
     );
 }
 
@@ -1185,7 +1185,7 @@ pub(super) fn author_eject_pilot_die_module(
     veterancy_levels: EjectPilotVeterancyLevels,
     exempt_status: EjectPilotExemptStatus,
 ) {
-    template.eject_pilot_die = Some(EjectPilotDieMetadata {
+    template.destruction.eject_pilot_die = Some(EjectPilotDieMetadata {
         ground_creation_list: Some(EjectPilotCreationList::OnGround),
         air_creation_list: Some(EjectPilotCreationList::ViaParachute),
         invulnerable_time_ms: Some(0),
@@ -1249,15 +1249,15 @@ End
 pub(super) fn ensure_eject_pilot_fixture(game_logic: &mut GameLogic) {
     register_retail_eject_pilot_ocls(game_logic);
     let eject_pilot_template = crate::game_logic::host_usa_pilot::EJECT_PILOT_TEMPLATE;
-    if !game_logic.templates.contains_key(eject_pilot_template) {
+    if !game_logic.definitions.templates.contains_key(eject_pilot_template) {
         let mut pilot_tpl = ThingTemplate::new(eject_pilot_template);
         pilot_tpl
             .add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
-        pilot_tpl.is_trainable = true;
+        pilot_tpl.veterancy.is_trainable = true;
         game_logic
-            .templates
+            .definitions.templates
             .insert(eject_pilot_template.to_string(), pilot_tpl);
     }
     if game_logic.get_player(0).is_none() {
@@ -1278,11 +1278,11 @@ pub(super) fn author_superweapon_special_power_module(
     reload_time_frames: u32,
 ) {
     use crate::game_logic::{SpecialPowerModuleKind, SpecialPowerModuleMetadata};
-    let Some(template) = game_logic.templates.get_mut(template_name) else {
+    let Some(template) = game_logic.definitions.templates.get_mut(template_name) else {
         panic!("template {template_name} must exist before authoring its module");
     };
     template
-        .special_power_modules
+        .powers.special_power_modules
         .push(SpecialPowerModuleMetadata {
             source_index: 0,
             module_tag: Some(format!("ModuleTag_{}", special_power_template)),
@@ -1313,8 +1313,8 @@ pub(super) fn author_test_stealth_detector(
     range: f32,
     rate_frames: u32,
 ) {
-    let frame = game_logic.frame;
-    let random = game_logic.logic_random.clone();
+    let frame = game_logic.timing.frame;
+    let random = game_logic.timing.logic_random.clone();
     if let Some(obj) = game_logic.host_object_mut(id) {
         obj.set_detector_state(true, range, rate_frames);
         obj.apply_stealth_detector_ctor_stagger(frame, &random);
@@ -1345,7 +1345,7 @@ pub(super) fn author_test_point_defense(
         }}
         world.add_player(player);
     }
-    let name = world.host_object(carrier).unwrap().template_name.clone();
+    let name = world.host_object(carrier).unwrap().identity.template_name.clone();
     let mut source = format!("Object {name}\n");
     for index in 0..modules {
         source.push_str(&format!(" Behavior = PointDefenseLaserUpdate PDL{index}\n WeaponTemplate = FixtureDefense\n PrimaryTargetTypes = SMALL_MISSILE\n {} ScanRange = {}\n ScanRate = 0\n End\n",
@@ -1354,7 +1354,7 @@ pub(super) fn author_test_point_defense(
     source.push_str("End\n");
     let mut parser = crate::assets::IniParser::new();
     parser.parse_ini_content(&source, "pdl-fixture.ini").unwrap();
-    world.host_object_mut(carrier).unwrap().template_mut().receiving_object_definition =
+    world.host_object_mut(carrier).unwrap().template_mut().modules.receiving_object_definition =
         Some(std::sync::Arc::new(parser.get_definition(&name).unwrap().clone()));
     let mut weapons = std::collections::HashMap::new();
     crate::assets::ini_template_loader::parse_weapon_definitions_ini_into(
@@ -1410,13 +1410,13 @@ pub(super) fn add_completed_power_plant(logic: &mut GameLogic, player: u32) -> O
         .expect("authored power plant");
     let plant = logic.host_object_mut(id).expect("plant");
     plant.set_status_under_construction(false);
-    plant.construction.percent = 1.0;
+    plant.work.construction.percent = 1.0;
     id
 }
 
 pub(super) fn admitted_dozer_world() -> GameLogic {
     let mut logic = GameLogic::new();
-    logic.frame = 10;
+    logic.timing.frame = 10;
     ensure_admitted_dozer_content(&mut logic).expect("authored dozer content admits");
     logic
 }
@@ -1424,7 +1424,7 @@ pub(super) fn admitted_dozer_world() -> GameLogic {
 /// One original logic frame for the listed actors (inherited AI update, then
 /// the derived dozer machine).
 pub(super) fn drive_dozer_frame(logic: &mut GameLogic, ids: &[ObjectId]) {
-    logic.frame += 1;
+    logic.timing.frame += 1;
     logic
         .update_ai(ids, 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
@@ -1444,12 +1444,12 @@ pub(super) fn dock_builder_for_site(logic: &mut GameLogic, site: ObjectId) -> Ob
     use generals_sim::dozer::DozerBuildSubTask;
     let builder = logic
         .host_object(site)
-        .and_then(|o| o.construction.builder_id)
+        .and_then(|o| o.work.construction.builder_id)
         .expect("resumed construction records its builder");
     for _ in 0..300 {
         let arrived = logic.host_object(builder).is_some_and(|o| {
             o.ai_state() == AIState::Idle
-                && o.dozer_tasks.build_sub_task == DozerBuildSubTask::MovingToBuildDockLocation
+                && o.work.dozer_tasks.build_sub_task == DozerBuildSubTask::MovingToBuildDockLocation
         });
         if arrived {
             break;
@@ -1467,13 +1467,13 @@ pub(super) fn dozer_site_state(logic: &GameLogic, builder: ObjectId, site: Objec
     format!(
         "builder(state={:?} sub={:?} owner={:?} pos={:?}) site(under_construction={:?} builder_id={:?} owner={:?} pct={:?} pos={:?})",
         b.map(|o| o.ai_state()),
-        b.map(|o| o.dozer_tasks.build_sub_task),
+        b.map(|o| o.work.dozer_tasks.build_sub_task),
         b.map(|o| o.owner_player_id),
         b.map(|o| o.get_position()),
         t.map(|o| o.status.under_construction),
-        t.map(|o| o.construction.builder_id),
+        t.map(|o| o.work.construction.builder_id),
         t.map(|o| o.owner_player_id),
-        t.map(|o| o.construction.percent),
+        t.map(|o| o.work.construction.percent),
         t.map(|o| o.get_position()),
     )
 }
@@ -1490,7 +1490,7 @@ pub(super) fn admit_retail_science_catalog(logic: &mut GameLogic) {
     };
     let text = retail_ini_text("Science.ini");
     logic
-        .object_content.receiving_module_content
+        .definitions.object_content.receiving_module_content
         .get_or_insert_with(|| ReceivingModuleContent::new(ModuleFactory::new()))
         .admit_science_overrides(&[text.clone()])
         .expect("retail Science.ini receiving definitions");

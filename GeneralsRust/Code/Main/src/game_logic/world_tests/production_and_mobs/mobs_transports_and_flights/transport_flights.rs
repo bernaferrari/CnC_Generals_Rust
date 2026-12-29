@@ -11,8 +11,8 @@ fn combat_chinook_capacity_and_flags_installed() {
         chinook.transport_capacity(),
         crate::game_logic::host_combat_chinook::COMBAT_CHINOOK_TRANSPORT_SLOTS
     );
-    assert!(chinook.passengers.passengers_allowed_to_fire);
-    assert!(chinook.passengers.armed_riders_upgrade_weapon_set);
+    assert!(chinook.transit.passengers.passengers_allowed_to_fire);
+    assert!(chinook.transit.passengers.armed_riders_upgrade_weapon_set);
     assert!(!chinook.test_weapon_condition(3));
     assert!(
         chinook.is_kind_of(KindOf::Attackable),
@@ -45,7 +45,7 @@ fn combat_chinook_enter_sets_docked_and_upgrades_weapon_set() {
                 ..Default::default()
             },
         );
-        unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        unit.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
     game_logic.queue_command(GameCommand {
@@ -71,10 +71,10 @@ fn combat_chinook_enter_sets_docked_and_upgrades_weapon_set() {
         "armed riders must upgrade Combat Chinook weapon set"
     );
     assert!(
-        chinook.weapon.is_some(),
+        chinook.armament.weapon.is_some(),
         "PLAYER_UPGRADE residual binds ListeningOutpost dummy weapon"
     );
-    let dummy = chinook.weapon.as_ref().unwrap();
+    let dummy = chinook.armament.weapon.as_ref().unwrap();
     assert!(
         crate::game_logic::host_combat_chinook::is_passenger_dummy_weapon(dummy),
         "Combat Chinook dummy must be ListeningOutpost residual (damage ~0.1)"
@@ -87,7 +87,7 @@ fn combat_chinook_enter_sets_docked_and_upgrades_weapon_set() {
 
     let infantry = game_logic.host_object(infantry_id).expect("infantry after");
     assert_eq!(infantry.ai_state(), AIState::Docked);
-    assert_eq!(infantry.contained_by, Some(chinook_id));
+    assert_eq!(infantry.transit.contained_by, Some(chinook_id));
     assert_eq!(game_logic.combat_chinook_loads(), 1);
     assert_eq!(
         game_logic.transport_loads(),
@@ -139,7 +139,7 @@ fn a10_transport_pose_uses_the_receiving_world_after_id_collision() {
             .add_kind_of(crate::game_logic::KindOf::Structure)
             .set_health(5000.0);
         logic
-            .templates
+            .definitions.templates
             .insert("AmericaCommandCenter".into(), command_center);
         let source = logic
             .create_object("AmericaCommandCenter", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -168,7 +168,7 @@ fn a10_transport_pose_uses_the_receiving_world_after_id_collision() {
         .host_object(receiving_jet)
         .expect("receiving transport")
         .get_position();
-    receiving.frame = 1;
+    receiving.timing.frame = 1;
     let _ = receiving.update_a10_strike_flights();
     let moved = receiving
         .host_object(receiving_jet)
@@ -185,10 +185,10 @@ fn a10_transport_pose_uses_the_receiving_world_after_id_collision() {
         .host_trigger_world
         .lock()
         .expect("receiving trigger owner")
-        .did_enter(receiving_jet.0, &receiving_area, receiving.frame));
+        .did_enter(receiving_jet.0, &receiving_area, receiving.timing.frame));
     assert!(!peer
         .host_trigger_world
         .lock()
         .expect("peer trigger owner")
-        .did_enter(peer_jet.0, &peer_area, receiving.frame));
+        .did_enter(peer_jet.0, &peer_area, receiving.timing.frame));
 }

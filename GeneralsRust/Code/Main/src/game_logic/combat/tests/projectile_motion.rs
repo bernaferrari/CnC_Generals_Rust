@@ -256,7 +256,7 @@ fn missile_kill_self_retires_the_published_projectile_at_its_deadline() {
     use crate::presentation_frame::PresentationFrame;
 
     let mut owner = GameLogic::new();
-    let id = owner.combat_system.fire_projectile(
+    let id = owner.weapons.combat_system.fire_projectile(
         Vec3::ZERO,
         Vec3::new(1_000.0, 0.0, 0.0),
         &Weapon::default(),
@@ -264,7 +264,7 @@ fn missile_kill_self_retires_the_published_projectile_at_its_deadline() {
         None,
         100.0,
     );
-    let projectile = owner.combat_system.projectile_mut(id).expect("projectile");
+    let projectile = owner.weapons.combat_system.projectile_mut(id).expect("projectile");
     projectile.set_projectile_lifecycle(Some(
         crate::game_logic::weapon_bootstrap::HostProjectileLifecycle::Missile {
             try_to_follow_target: false,
@@ -276,20 +276,20 @@ fn missile_kill_self_retires_the_published_projectile_at_its_deadline() {
     ));
     projectile.missile_kill_self_started_frame = Some(11);
     projectile.lifetime = 11.0 / 30.0;
-    owner.frame = 11;
+    owner.timing.frame = 11;
     assert!(projectile.is_missile_kill_self_holding());
     let initial = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
-    let observed = initial.projectiles.iter().find(|row| row.id == id).unwrap();
+    let observed = initial.effects.projectiles.iter().find(|row| row.id == id).unwrap();
     assert_eq!(observed.lifetime, 11.0 / 30.0);
     assert_eq!(
-        owner.combat_system.projectile_mut(id).unwrap().lifetime,
+        owner.weapons.combat_system.projectile_mut(id).unwrap().lifetime,
         11.0 / 30.0,
             "observation must not integrate its receiving projectile"
     );
 
     for frame in 12..14 {
-        owner.frame = frame;
-        let removed = owner.combat_system.update_projectiles_with_countermeasures(
+        owner.timing.frame = frame;
+        let removed = owner.weapons.combat_system.update_projectiles_with_countermeasures(
             1.0 / 30.0,
             &mut owner.objects,
             None,
@@ -298,33 +298,33 @@ fn missile_kill_self_retires_the_published_projectile_at_its_deadline() {
             &mut owner.events.ownership_events,
         );
         assert!(removed.is_empty());
-        assert!(owner.combat_system.take_impact_fx().is_empty());
+        assert!(owner.weapons.combat_system.take_impact_fx().is_empty());
         let current = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
-        let held = current.projectiles.iter().find(|row| row.id == id).unwrap();
+        let held = current.effects.projectiles.iter().find(|row| row.id == id).unwrap();
         assert_eq!(held.position, observed.position);
         assert_eq!(held.target_position, observed.target_position);
         assert_eq!(held.velocity, observed.velocity);
         assert!((held.lifetime - frame as f32 / 30.0).abs() < 1e-6);
     }
-    owner.frame = 14;
-    let removed = owner.combat_system.update_projectiles_with_countermeasures(
+    owner.timing.frame = 14;
+    let removed = owner.weapons.combat_system.update_projectiles_with_countermeasures(
         1.0 / 30.0,
         &mut owner.objects,
         None,
-        owner.frame,
+        owner.timing.frame,
         &mut owner.feedback.health_events,
         &mut owner.events.ownership_events,
     );
     assert_eq!(removed, vec![id]);
-    assert_eq!(owner.combat_system.projectile_count(), 0);
+    assert_eq!(owner.weapons.combat_system.projectile_count(), 0);
     assert!(
-        owner.combat_system.take_impact_fx().is_empty(),
+        owner.weapons.combat_system.take_impact_fx().is_empty(),
             "KILL_SELF retirement must not detonate"
     );
     let retired = PresentationFrame::try_build_from_logic(&mut owner, 0).unwrap();
-    assert!(retired.projectiles.iter().all(|row| row.id != id));
+    assert!(retired.effects.projectiles.iter().all(|row| row.id != id));
     assert_eq!(observed.lifetime, 11.0 / 30.0);
-    assert_eq!(owner.combat_system.projectile_count(), 0);
+    assert_eq!(owner.weapons.combat_system.projectile_count(), 0);
 }
 
 #[test]
@@ -387,8 +387,8 @@ fn projectile_hits_intervening_structure() {
         Some(tgt),
         40.0,
     );
-    let wall_hp0 = objects.get(&wall).unwrap().health.current;
-    let tgt_hp0 = objects.get(&tgt).unwrap().health.current;
+    let wall_hp0 = objects.get(&wall).unwrap().active_body_ledger.health.current;
+    let tgt_hp0 = objects.get(&tgt).unwrap().active_body_ledger.health.current;
     for _ in 0..120 {
         let _ = combat.update_projectiles(
             1.0 / 30.0,
@@ -400,8 +400,8 @@ fn projectile_hits_intervening_structure() {
             break;
         }
     }
-    let wall_hp1 = objects.get(&wall).unwrap().health.current;
-    let tgt_hp1 = objects.get(&tgt).unwrap().health.current;
+    let wall_hp1 = objects.get(&wall).unwrap().active_body_ledger.health.current;
+    let tgt_hp1 = objects.get(&tgt).unwrap().active_body_ledger.health.current;
     assert!(
         wall_hp1 < wall_hp0 - 1.0,
             "intervening structure must take projectile damage (wall {wall_hp0}->{wall_hp1})"
@@ -474,8 +474,8 @@ fn aa_projectile_detonates_on_intervening_building() {
         Some(jet),
         40.0,
     );
-    let factory_hp0 = objects.get(&factory).unwrap().health.current;
-    let jet_hp0 = objects.get(&jet).unwrap().health.current;
+    let factory_hp0 = objects.get(&factory).unwrap().active_body_ledger.health.current;
+    let jet_hp0 = objects.get(&jet).unwrap().active_body_ledger.health.current;
     for _ in 0..120 {
         let _ = combat.update_projectiles(
             1.0 / 30.0,
@@ -487,8 +487,8 @@ fn aa_projectile_detonates_on_intervening_building() {
             break;
         }
     }
-    let factory_hp1 = objects.get(&factory).unwrap().health.current;
-    let jet_hp1 = objects.get(&jet).unwrap().health.current;
+    let factory_hp1 = objects.get(&factory).unwrap().active_body_ledger.health.current;
+    let jet_hp1 = objects.get(&jet).unwrap().active_body_ledger.health.current;
     assert!(
         factory_hp1 < factory_hp0 - 1.0,
             "AA shot must detonate on intervening building ({factory_hp0}->{factory_hp1})"
@@ -548,8 +548,8 @@ fn projectile_skips_own_structure_unless_controlled_bit() {
     objects.get_mut(&factory).unwrap().owner_player_id = Some(1);
     objects.get_mut(&tgt).unwrap().owner_player_id = Some(2);
 
-    let factory0 = objects.get(&factory).unwrap().health.current;
-    let tgt0 = objects.get(&tgt).unwrap().health.current;
+    let factory0 = objects.get(&factory).unwrap().active_body_ledger.health.current;
+    let tgt0 = objects.get(&tgt).unwrap().active_body_ledger.health.current;
 
     let mut combat = CombatSystem::new();
     let w = Weapon {
@@ -582,8 +582,8 @@ fn projectile_skips_own_structure_unless_controlled_bit() {
             break;
         }
     }
-    let factory1 = objects.get(&factory).unwrap().health.current;
-    let tgt1 = objects.get(&tgt).unwrap().health.current;
+    let factory1 = objects.get(&factory).unwrap().active_body_ledger.health.current;
+    let tgt1 = objects.get(&tgt).unwrap().active_body_ledger.health.current;
     assert_eq!(
         factory1, factory0,
             "own factory must not intercept without CONTROLLED_STRUCTURES"
@@ -593,8 +593,8 @@ fn projectile_skips_own_structure_unless_controlled_bit() {
             "shot must pass through own factory to the target"
     );
 
-    objects.get_mut(&factory).unwrap().health.current = factory0;
-    objects.get_mut(&tgt).unwrap().health.current = tgt0;
+    objects.get_mut(&factory).unwrap().active_body_ledger.health.current = factory0;
+    objects.get_mut(&tgt).unwrap().active_body_ledger.health.current = tgt0;
     let pid = combat.fire_projectile(
         Vec3::new(0.0, 5.0, 0.0),
         Vec3::new(80.0, 5.0, 0.0),
@@ -620,8 +620,8 @@ fn projectile_skips_own_structure_unless_controlled_bit() {
             break;
         }
     }
-    let factory2 = objects.get(&factory).unwrap().health.current;
-    let tgt2 = objects.get(&tgt).unwrap().health.current;
+    let factory2 = objects.get(&factory).unwrap().active_body_ledger.health.current;
+    let tgt2 = objects.get(&tgt).unwrap().active_body_ledger.health.current;
     assert!(
         factory2 < factory0 - 1.0,
             "CONTROLLED_STRUCTURES must intercept own factory"
@@ -680,7 +680,7 @@ fn projectile_reaches_target_without_wall() {
         Some(tgt),
         200.0,
     );
-    let tgt_hp0 = objects.get(&tgt).unwrap().health.current;
+    let tgt_hp0 = objects.get(&tgt).unwrap().active_body_ledger.health.current;
     for _ in 0..60 {
         let _ = combat.update_projectiles(
             1.0 / 30.0,
@@ -692,7 +692,7 @@ fn projectile_reaches_target_without_wall() {
             break;
         }
     }
-    let tgt_hp1 = objects.get(&tgt).unwrap().health.current;
+    let tgt_hp1 = objects.get(&tgt).unwrap().active_body_ledger.health.current;
     assert!(
         tgt_hp1 < tgt_hp0 - 1.0,
             "open-field projectile must still hit target ({tgt_hp0}->{tgt_hp1})"

@@ -113,7 +113,7 @@ impl Wheels {
             use game_client::physics_visual::PhysicsVisualAppearance::*;
             let object = contact
                 .frame
-                .host_physics_visuals
+                .poses.host_physics_visuals
                 .objects
                 .get(&key.0)
                 .filter(|o| o.generation == chassis.generation);

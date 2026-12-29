@@ -25,21 +25,21 @@ impl CameraMovementPolicy {
 }
 impl crate::game_logic::GameLogic {
     pub(crate) fn camera_follow_partition_cell_size(&self) -> f32 {
-        self.session_view
+        self.view.session_view
             .camera
             .movement_policy
             .current()
             .partition_cell_size
     }
     pub(crate) fn camera_movement_disabled(&self) -> bool {
-        self.session_view
+        self.view.session_view
             .camera
             .movement_policy
             .current()
             .disable_camera_movement
     }
     pub(crate) fn admit_camera_application_movement(&mut self, rules: CameraMovementRules) {
-        self.session_view.camera.movement_policy = CameraMovementPolicy::for_application(rules);
+        self.view.session_view.camera.movement_policy = CameraMovementPolicy::for_application(rules);
     }
     /// Actual Map.ini -> Solo.ini source texts, borrowed from the existing
     /// pristine-map companion reader. Preflight all before assigning one owner.
@@ -47,11 +47,11 @@ impl crate::game_logic::GameLogic {
         &mut self,
         texts: &[String],
     ) -> Result<(), String> {
-        let mut rules = self.session_view.camera.movement_policy.current();
+        let mut rules = self.view.session_view.camera.movement_policy.current();
         for text in texts {
             rules = rules.overlay_ini_text(text)?;
         }
-        self.session_view.camera.movement_policy.current = rules;
+        self.view.session_view.camera.movement_policy.current = rules;
         Ok(())
     }
 }

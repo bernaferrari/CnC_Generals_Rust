@@ -7,7 +7,7 @@ impl GameLogic {
         parsed_settings: Option<&super::super::script_loader::MapMetadata>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        if self.match_rules.game_mode == GameMode::Shell {
+        if self.rules.match_rules.game_mode == GameMode::Shell {
             return;
         }
         // Retail maps must supply start objects. Vertical-slice/incomplete catalogs may set
@@ -25,10 +25,10 @@ impl GameLogic {
         }
 
         let mut team_order = Vec::new();
-        let mut player_ids: Vec<u32> = self.players.keys().copied().collect();
+        let mut player_ids: Vec<u32> = self.roster.players.keys().copied().collect();
         player_ids.sort_unstable();
         for player_id in player_ids {
-            let Some(player) = self.players.get(&player_id) else {
+            let Some(player) = self.roster.players.get(&player_id) else {
                 continue;
             };
             if player.team == Team::Neutral || team_order.contains(&player.team) {
@@ -158,7 +158,7 @@ impl GameLogic {
                     .is_none()
                 {
                     // Install a minimal dozer if faction worker missing.
-                    if !self.templates.contains_key("GoldenDozer") {
+                    if !self.definitions.templates.contains_key("GoldenDozer") {
                         let mut d = ThingTemplate::new("GoldenDozer");
                         d.set_health(300.0);
                         d.set_cost(1000, 0);
@@ -166,7 +166,7 @@ impl GameLogic {
                         d.add_kind_of(KindOf::Worker);
                         d.add_kind_of(KindOf::Dozer);
                         d.add_kind_of(KindOf::Selectable);
-                        self.templates.insert("GoldenDozer".into(), d);
+                        self.definitions.templates.insert("GoldenDozer".into(), d);
                     }
                     let _ = self.create_object_with_script_effects(
                         "GoldenDozer",
@@ -184,7 +184,7 @@ impl GameLogic {
             log::info!(
                 "Seeded {} fallback player start structures for non-shell map '{}'",
                 spawned_count,
-                self.map_load.map_name
+                self.scenario.map_load.map_name
             );
         }
     }
@@ -200,7 +200,7 @@ impl GameLogic {
         // KINDOF_STRUCTURE that counts for victory defeats that player
         // even if units remain. Campaign maps keep scripted / INI rules.
         let rules = if matches!(
-            self.match_rules.game_mode,
+            self.rules.match_rules.game_mode,
             GameMode::Skirmish
                 | GameMode::Multiplayer
                 | GameMode::Replay
@@ -211,7 +211,7 @@ impl GameLogic {
         } else {
             victory_rules_for_map(map_name, Some(campaign_context))
         };
-        self.victory.victory_conditions.set_victory_conditions(rules);
+        self.scenario.victory.victory_conditions.set_victory_conditions(rules);
         log::info!(
             "Configured victory rules for map '{}': require units = {}, require buildings = {}",
             map_name,
@@ -243,7 +243,7 @@ impl GameLogic {
 
     /// Read the first elimination on this timeline without re-running the census.
     pub fn player_elimination(&self, player_id: u32) -> Option<&crate::game_logic::PlayerElimination> {
-        self.victory.player_eliminations.iter().find(|event| event.player_id == player_id)
+        self.scenario.victory.player_eliminations.iter().find(|event| event.player_id == player_id)
     }
 
     pub(crate) fn kill_player_with_interpreter_with_effects(
@@ -253,10 +253,10 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let player_team = self.players.get(&player_id).map(|p| p.team);
+        let player_team = self.roster.players.get(&player_id).map(|p| p.team);
         let unique_team = player_team.and_then(|team| {
             let mut found = None;
-            for p in self.players.values() {
+            for p in self.roster.players.values() {
                 if p.team != team || team == Team::Neutral {
                     continue;
                 }
@@ -276,7 +276,7 @@ impl GameLogic {
         // may call us again later that frame, after the buildings are gone.
         let mut event = crate::game_logic::PlayerElimination {
             player_id,
-            frame: self.frame,
+            frame: self.timing.frame,
             cause,
             live_structures: 0,
             victory_buildings: 0,
@@ -299,18 +299,18 @@ impl GameLogic {
             .map(|(id, _)| *id)
             .collect();
         if self.player_elimination(player_id).is_none() {
-            self.victory.player_eliminations.push(event);
+            self.scenario.victory.player_eliminations.push(event);
         }
         for container_id in container_ids {
             self.evacuate_container_now_with_effects(container_id, false, effects)?;
         }
 
-        if let Some(player) = self.players.get_mut(&player_id) {
+        if let Some(player) = self.roster.players.get_mut(&player_id) {
             player.is_alive = false;
         }
 
         let neutral_owner = self
-            .players
+            .roster.players
             .values()
             .find(|p| {
                 p.team == Team::Neutral
@@ -361,14 +361,14 @@ impl GameLogic {
 
         // C++ Player.cpp:2055-2063 — SP PLAYER_COMPUTER resurrect before cash wipe.
         if self.should_resurrect_sp_computer_player(player_id) {
-            if let Some(player) = self.players.get_mut(&player_id) {
+            if let Some(player) = self.roster.players.get_mut(&player_id) {
                 player.is_alive = true;
                 player.selected_objects.clear();
             }
             return Ok(());
         }
 
-        if let Some(player) = self.players.get_mut(&player_id) {
+        if let Some(player) = self.roster.players.get_mut(&player_id) {
             player.is_alive = false;
             player.resources.supplies = 0;
 
@@ -383,7 +383,7 @@ impl GameLogic {
     pub(crate) fn should_resurrect_sp_computer_player(&self, player_id: u32) -> bool {
         self.is_single_player_scenario()
             && self
-                .players
+                .roster.players
                 .get(&player_id)
                 .is_some_and(|player| !player.is_human)
     }
@@ -400,7 +400,7 @@ mod tests {
         logic.add_player(Player::new(0, Team::USA, "USA", true));
         let mut beacon = ThingTemplate::new("AmericaBeacon");
         beacon.add_kind_of(KindOf::Immobile).set_health(1.0);
-        logic.templates.insert("AmericaBeacon".into(), beacon);
+        logic.definitions.templates.insert("AmericaBeacon".into(), beacon);
         let id = logic
             .create_object("AmericaBeacon", Team::USA, glam::Vec3::ZERO)
             .expect("beacon");
@@ -420,14 +420,14 @@ mod tests {
         local: bool,
     ) -> (GameLogic, crate::game_logic::ObjectId) {
         let mut logic = GameLogic::new();
-        logic.match_rules.game_mode = GameMode::SinglePlayer;
+        logic.rules.match_rules.game_mode = GameMode::SinglePlayer;
         let mut player = Player::new(id, Team::GLA, "GLA", human);
         player.resources.supplies = 4_000;
         logic.add_player(player);
         assert!(logic.select_local_player(local.then_some(id)));
         let mut ranger = ThingTemplate::new("GLARebel");
         ranger.add_kind_of(KindOf::Infantry).set_health(100.0);
-        logic.templates.insert("GLARebel".into(), ranger);
+        logic.definitions.templates.insert("GLARebel".into(), ranger);
         let obj_id = logic
             .create_object("GLARebel", Team::GLA, glam::Vec3::ZERO)
             .expect("unit");
@@ -479,7 +479,7 @@ mod tests {
         assert_eq!(human.get_player(1).unwrap().resources.supplies, 0);
         drop(human);
         assert!(computer.should_resurrect_sp_computer_player(1));
-        computer.match_rules.game_mode = GameMode::Skirmish;
+        computer.rules.match_rules.game_mode = GameMode::Skirmish;
         assert!(!computer.should_resurrect_sp_computer_player(1));
         let _ = computer.kill_player_for_victory(1);
         assert!(!computer.get_player(1).unwrap().is_alive);
@@ -489,7 +489,7 @@ mod tests {
     fn encoded_player_controller_preserves_victory_continuation() {
         use crate::save_load::snapshot::{SnapshotBuilder, decode_bincode_world_snapshot};
         let mut source = GameLogic::new();
-        source.match_rules.game_mode = GameMode::SinglePlayer;
+        source.rules.match_rules.game_mode = GameMode::SinglePlayer;
         for (id, human) in [(1, false), (2, true)] {
             let mut player = Player::new(id, Team::GLA, "Shared display", human);
             player.resources.supplies = 4_000;
@@ -502,7 +502,7 @@ mod tests {
         let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
         let mut receiver = GameLogic::new();
         // Match mode is supplied by the receiving load session, not this DTO.
-        receiver.match_rules.game_mode = GameMode::SinglePlayer;
+        receiver.rules.match_rules.game_mode = GameMode::SinglePlayer;
         // Admit the receiving roster before validating saved Team prototypes.
         // Opposite controllers prove restoration, rather than constructor defaults.
         receiver.add_player(Player::new(1, Team::GLA, "Receiver display", true));
@@ -549,17 +549,17 @@ mod tests {
             );
             writer.stop_recording();
             let (mut logic, id) = host_sp_player_with_cash(1, human, false);
-            logic.replay_pending.reset_recorder_owned(inputs);
+            logic.timing.replay_pending.reset_recorder_owned(inputs);
             assert!(
                 logic
-                    .replay_pending
+                    .timing.replay_pending
                     .playback_file_owned(filename, false)
                     .unwrap()
             );
-            logic.match_rules.game_mode = GameMode::Replay;
-            assert!(logic.replay_pending.recorder_owned().is_playback());
+            logic.rules.match_rules.game_mode = GameMode::Replay;
+            assert!(logic.timing.replay_pending.recorder_owned().is_playback());
             assert_eq!(
-                logic.replay_pending.recorder_owned().get_game_mode(),
+                logic.timing.replay_pending.recorder_owned().get_game_mode(),
                 recorded_mode
             );
             let resurrect = recorded_mode == 0 && !human;

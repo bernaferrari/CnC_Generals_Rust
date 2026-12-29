@@ -15,20 +15,20 @@ impl GameLogic {
         if !u.is_mobile_for_ai_command() {
             return false;
         }
-        u.blocking.is_blocked = false;
-        u.blocking.is_blocked_and_stuck = false;
-        u.target = Some(target_id);
+        u.motion.blocking.is_blocked = false;
+        u.motion.blocking.is_blocked_and_stuck = false;
+        u.targeting.target = Some(target_id);
         u.set_face_goal_pos(None);
-        u.set_face_can_turn_in_place(u.locomotor.min_speed == 0.0);
+        u.set_face_can_turn_in_place(u.motion.locomotor.min_speed == 0.0);
         u.set_face_active(true);
         u.set_face_loco_frame(0);
         let _ = u.arm_face_locomotor_goal(target_pos);
-        u.target_location = None;
+        u.targeting.target_location = None;
         u.set_status_attacking(false);
         u.set_status_force_attack(false);
         u.set_ai_state(
             AIState::FacingObject,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         true
@@ -42,20 +42,20 @@ impl GameLogic {
         if !u.is_mobile_for_ai_command() {
             return false;
         }
-        u.blocking.is_blocked = false;
-        u.blocking.is_blocked_and_stuck = false;
+        u.motion.blocking.is_blocked = false;
+        u.motion.blocking.is_blocked_and_stuck = false;
         u.set_face_goal_pos(Some(pos));
-        u.set_face_can_turn_in_place(u.locomotor.min_speed == 0.0);
+        u.set_face_can_turn_in_place(u.motion.locomotor.min_speed == 0.0);
         u.set_face_active(true);
         u.set_face_loco_frame(0);
         let _ = u.arm_face_locomotor_goal(pos);
-        u.target = None;
-        u.target_location = None;
+        u.targeting.target = None;
+        u.targeting.target_location = None;
         u.set_status_attacking(false);
         u.set_status_force_attack(false);
         u.set_ai_state(
             AIState::FacingPosition,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         true
@@ -75,15 +75,15 @@ impl GameLogic {
                 &mut self.queued_audio_events,
             ));
             u.set_status_attacking(false);
-            u.target = None;
-            u.target_location = None;
+            u.targeting.target = None;
+            u.targeting.target_location = None;
 
             u.set_status_force_attack(false);
-            u.blocking.ignored_obstacle_id = None;
+            u.motion.blocking.ignored_obstacle_id = None;
             if u.ai_state() != AIState::Idle {
                 u.set_ai_state(
                     AIState::Idle,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
@@ -131,13 +131,13 @@ impl GameLogic {
         // current slot while locked.  In particular, do not auto-choose
         // PRIMARY/SECONDARY over an explicitly requested TERTIARY while its
         // clip is reloading or the target is currently out of range.
-        if u.firing.weapon_lock_type != WeaponLockType::NotLocked {
-            return u.weapon_slot(u.firing.weapon_lock_slot).is_some();
+        if u.armament.firing.weapon_lock_type != WeaponLockType::NotLocked {
+            return u.armament.slot(u.armament.firing.weapon_lock_slot).is_some();
         }
         // Leftover chooseBest no-victim: lock already returned; else PRIMARY.
         let Some(vid) = victim_id else {
             let has =
-                u.weapon.is_some() || u.secondary_weapon.is_some() || u.tertiary_weapon.is_some();
+                u.armament.weapon.is_some() || u.armament.secondary_weapon.is_some() || u.armament.tertiary_weapon.is_some();
             if has {
                 if let Some(uu) = self.objects.get_mut(&unit_id) {
                     uu.leftover_choose_best_reset_primary_for_ground();
@@ -163,7 +163,7 @@ impl GameLogic {
                 u.select_legacy_combat_weapon_slot(
                     v,
                     current_time,
-                    Some(&self.combat_rules.solo_weapon_bonus_set),
+                    Some(&self.rules.combat_rules.solo_weapon_bonus_set),
                 )
             })
         };
@@ -227,8 +227,8 @@ impl GameLogic {
                 return false;
             };
             (
-                u.target == Some(from_id),
-                u.turret_ai.turret_target_id == Some(from_id),
+                u.targeting.target == Some(from_id),
+                u.turrets.turret_ai.turret_target_id == Some(from_id),
             )
         };
         // C++ transferAttack (AIUpdate.cpp:4149-4151): the state machine
@@ -252,7 +252,7 @@ impl GameLogic {
             // (rebuild-hole / death handoff). Still log under decision authority
             // so GameWorld can last-write, but never leave host pointing at a corpse.
             if let Some(u) = self.objects.get_mut(&id) {
-                u.target = Some(to_id);
+                u.targeting.target = Some(to_id);
             }
             {}
         }
@@ -260,17 +260,17 @@ impl GameLogic {
             // Turret aim residual stays host (not AI decision channel).
             let initial_team = self.objects.get(&to_id).map(|victim| victim.team);
             if let Some(u) = self.objects.get_mut(&id) {
-                u.turret_ai.turret_target_id = Some(to_id);
-                u.turret_runtime.target_pos = None;
-                u.turret_runtime.victim_team = initial_team;
-                u.turret_ai.turret_force_attacking = true;
+                u.turrets.turret_ai.turret_target_id = Some(to_id);
+                u.turrets.turret_runtime.target_pos = None;
+                u.turrets.turret_runtime.victim_team = initial_team;
+                u.turrets.turret_ai.turret_force_attacking = true;
                 if matches!(
-                    u.turret_ai.turret_substate,
+                    u.turrets.turret_ai.turret_substate,
                     crate::game_logic::object::TurretSubState::Idle
                         | crate::game_logic::object::TurretSubState::Hold
                         | crate::game_logic::object::TurretSubState::Recenter
                 ) {
-                    u.turret_ai.turret_substate = crate::game_logic::object::TurretSubState::Aim;
+                    u.turrets.turret_ai.turret_substate = crate::game_logic::object::TurretSubState::Aim;
                 }
             }
         }

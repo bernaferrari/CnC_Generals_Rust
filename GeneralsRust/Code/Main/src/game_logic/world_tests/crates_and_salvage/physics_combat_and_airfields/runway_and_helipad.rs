@@ -46,7 +46,7 @@ End
         )])
         .unwrap();
         logic.admit_receiving_module_content(content).unwrap();
-        logic.templates.get_mut("RunwayJet").unwrap().primary_weapon_name =
+        logic.definitions.templates.get_mut("RunwayJet").unwrap().weapons.primary_weapon_name =
             Some("AmericaJetRaptorRocketPods".into());
 
         logic
@@ -65,7 +65,7 @@ End
             )
             .expect("jet");
         if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(j) {
-            o.object_type = ObjectType::Aircraft;
+            o.identity.object_type = ObjectType::Aircraft;
             o.set_ai_state(
                 AIState::Docked,
                 0,
@@ -79,10 +79,10 @@ End
             let mut list = a.contained_units();
             if !list.contains(&j) {
                 // push via building garrison or occupants
-                if let Some(b) = a.building_data.as_mut() {
+                if let Some(b) = a.work.building_data.as_mut() {
                     b.garrisoned_units.push(j);
                 } else {
-                    a.occupants.push(j);
+                    a.transit.occupants.push(j);
                 }
             }
             let _ = list;
@@ -101,39 +101,39 @@ End
         logic
             .objects
             .get(&jets[2])
-            .map(|o| o.ai_state() == AIState::Docked || o.contained_by == Some(af))
+            .map(|o| o.ai_state() == AIState::Docked || o.transit.contained_by == Some(af))
             .unwrap_or(false),
         "waiting jet stays docked"
     );
     // First two have left the hangar (taxi or takeoff). Afterburners stay off until runway head.
     for &j in &jets[..2] {
         let o = logic.objects.get(&j).unwrap();
-        assert!(o.contained_by.is_none());
+        assert!(o.transit.contained_by.is_none());
         assert!(
-            o.jet_ai.taxi_to_takeoff || o.jet_ai.takeoff_in_progress || o.status.airborne_target,
+            o.aircraft.jet_ai.taxi_to_takeoff || o.aircraft.jet_ai.takeoff_in_progress || o.status.airborne_target,
             "sortied jet must have left the stall"
         );
         assert!(
-            !o.jet_ai.afterburners_on || o.jet_ai.takeoff_in_progress,
+            !o.aircraft.jet_ai.afterburners_on || o.aircraft.jet_ai.takeoff_in_progress,
             "afterburners only at PauseBeforeTakeoff"
         );
     }
-    let queued_column = logic.airfields.runways.slots(af).iter()
+    let queued_column = logic.logistics.airfields.runways.slots(af).iter()
         .position(|slot| slot.next_takeoff == Some(jets[2]))
         .expect("third jet holds a takeoff queue place");
-    let queued = logic.airfields.runways.slots(af)[queued_column];
+    let queued = logic.logistics.airfields.runways.slots(af)[queued_column];
     let builder = crate::save_load::SnapshotBuilder::new();
     let archive = builder.create_world_snapshot(&logic).unwrap().to_bytes().unwrap();
     let saved = crate::save_load::snapshot::WorldSnapshot::from_bytes(&archive).unwrap();
     let mut restored = runway_world();
     builder.restore_from_snapshot(&saved, &mut restored).unwrap();
-    assert_eq!(restored.airfields.runways.slots(af), logic.airfields.runways.slots(af));
+    assert_eq!(restored.logistics.airfields.runways.slots(af), logic.logistics.airfields.runways.slots(af));
     restored.transfer_runway_reservation_to_next_in_line(queued.occupant.unwrap());
-    let promoted = restored.airfields.runways.slots(af)[queued_column];
+    let promoted = restored.logistics.airfields.runways.slots(af)[queued_column];
     assert_eq!(promoted.occupant, Some(jets[2]));
     assert_eq!(promoted.next_takeoff, None);
     assert!(promoted.was_in_line);
-    assert_eq!(logic.airfields.runways.slots(af)[queued_column], queued);
+    assert_eq!(logic.logistics.airfields.runways.slots(af)[queued_column], queued);
 
     // Move first jet clear and tick → frees a runway for third.
     // C++ ParkingPlaceBehavior releases a runway only once the holder is
@@ -152,7 +152,7 @@ End
     // next-in-line jet (ParkingPlaceBehavior m_nextInLineForTakeoff), so the
     // behavioral check is that jets[0] no longer holds a runway.
     let held: std::collections::HashSet<ObjectId> = logic
-        .airfields.runways
+        .logistics.airfields.runways
         .slots(af)
         .iter()
         .filter_map(|slot| slot.occupant)
@@ -166,7 +166,7 @@ End
         logic
             .objects
             .get(&jets[2])
-            .is_some_and(|o| o.contained_by.is_none())
+            .is_some_and(|o| o.transit.contained_by.is_none())
     );
 }
 
@@ -182,7 +182,7 @@ fn airfield_runway_blocks_rtb_landing_when_busy() {
         let mut af_t = ThingTemplate::new("LandAF");
         af_t.add_kind_of(KindOf::Structure);
         af_t.add_kind_of(KindOf::FSAirfield);
-        af_t.parking_place = Some(ParkingPlaceMetadata {
+        af_t.docking.parking_place = Some(ParkingPlaceMetadata {
             num_rows: 2,
             num_cols: 2,
             approach_height: 50.0,
@@ -191,12 +191,12 @@ fn airfield_runway_blocks_rtb_landing_when_busy() {
             park_in_hangars: true,
             heal_amount_per_second: 10.0,
         });
-        logic.templates.insert("LandAF".into(), af_t);
+        logic.definitions.templates.insert("LandAF".into(), af_t);
         let mut jt = ThingTemplate::new("LandJet");
         jt.add_kind_of(KindOf::Aircraft);
         jt.add_kind_of(KindOf::Attackable);
-        jt.primary_weapon_name = Some("AmericaJetRaptorRocketPods".into());
-        logic.templates.insert("LandJet".into(), jt);
+        jt.weapons.primary_weapon_name = Some("AmericaJetRaptorRocketPods".into());
+        logic.definitions.templates.insert("LandJet".into(), jt);
     }
     let af = logic
         .create_object("LandAF", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -210,7 +210,7 @@ fn airfield_runway_blocks_rtb_landing_when_busy() {
         .expect("h2");
     for &h in &[h1, h2] {
         if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(h) {
-            o.object_type = ObjectType::Aircraft;
+            o.identity.object_type = ObjectType::Aircraft;
             o.status.airborne_target = true;
             // C++: "only planes with reserved spaces can reserve runways"
             // (ParkingPlaceBehavior.cpp:468-472) — holders dock in a stall.
@@ -225,7 +225,7 @@ fn airfield_runway_blocks_rtb_landing_when_busy() {
         .create_object("LandJet", Team::USA, glam::Vec3::new(30.0, 50.0, 0.0))
         .expect("jet");
     if let Some(o) = logic.objects.get_mut(&jet) {
-        o.object_type = ObjectType::Aircraft;
+        o.identity.object_type = ObjectType::Aircraft;
         o.status.airborne_target = true;
         crate::fixture_content::arm_with_stats_and_fields(
             o,
@@ -238,7 +238,7 @@ fn airfield_runway_blocks_rtb_landing_when_busy() {
             },
             &["AutoReloadsClip = RETURN_TO_BASE"],
         );
-        o.weapon.as_mut().unwrap().ammo = Some(0);
+        o.armament.weapon.as_mut().unwrap().ammo = Some(0);
     }
     // While runways busy, RTB is accepted (LANDING_AWAIT_CLEARANCE keeps the
     // stall) but the jet must not dock.
@@ -247,7 +247,7 @@ fn airfield_runway_blocks_rtb_landing_when_busy() {
         logic
             .objects
             .get(&jet)
-            .map(|j| j.contained_by.is_none())
+            .map(|j| j.transit.contained_by.is_none())
             .unwrap_or(false),
         "busy runways must block RTB dock"
     );
@@ -262,7 +262,7 @@ fn airfield_runway_blocks_rtb_landing_when_busy() {
         let af_pos = logic.objects.get(&af).unwrap().get_position();
         if let Some((j, fixture_partition_j)) = logic.host_object_and_partition_mut(jet) {
             j.status.airborne_target = false;
-            j.jet_ai.rtb_landing_phase = crate::game_logic::object::JET_RTB_PHASE_TAXI;
+            j.aircraft.jet_ai.rtb_landing_phase = crate::game_logic::object::JET_RTB_PHASE_TAXI;
             j.set_position_with_partition_owner(
                 af_pos,
                 0,
@@ -274,12 +274,12 @@ fn airfield_runway_blocks_rtb_landing_when_busy() {
         }
         assert!(logic.try_return_to_base_rearm(jet));
         let j = logic.objects.get(&jet).unwrap();
-        assert_eq!(j.contained_by, Some(af));
+        assert_eq!(j.transit.contained_by, Some(af));
         assert_eq!(j.ai_state(), AIState::Docked);
         // Landing runway released after dock.
         assert!(
             logic
-                .airfields.runways
+                .logistics.airfields.runways
                 .slots(af)
                 .iter()
                 .all(|slot| slot.occupant != Some(jet))
@@ -302,7 +302,7 @@ fn airfield_takeoff_releases_parking_slot() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSAirfield)
         .set_health(1000.0);
-    af_tmpl.parking_place = Some(ParkingPlaceMetadata {
+    af_tmpl.docking.parking_place = Some(ParkingPlaceMetadata {
         num_rows: 2,
         num_cols: 2,
         approach_height: 50.0,
@@ -311,14 +311,14 @@ fn airfield_takeoff_releases_parking_slot() {
         park_in_hangars: true,
         heal_amount_per_second: 10.0,
     });
-    logic.templates.insert("AmericaAirfield".into(), af_tmpl);
+    logic.definitions.templates.insert("AmericaAirfield".into(), af_tmpl);
     let mut jet_tmpl = ThingTemplate::new("AmericaJetRaptor");
-    jet_tmpl.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
+    jet_tmpl.weapons.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
     jet_tmpl
         .add_kind_of(KindOf::Aircraft)
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
-    logic.templates.insert("AmericaJetRaptor".into(), jet_tmpl);
+    logic.definitions.templates.insert("AmericaJetRaptor".into(), jet_tmpl);
 
     let af_id = logic
         .create_object("AmericaAirfield", Team::USA, Vec3::ZERO)
@@ -341,15 +341,15 @@ fn airfield_takeoff_releases_parking_slot() {
             },
             &["AutoReloadsClip = RETURN_TO_BASE"],
         );
-        jet.weapon.as_mut().unwrap().last_fire_time = -100.0;
-        jet.weapon.as_mut().unwrap().ammo = Some(0);
+        jet.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        jet.armament.weapon.as_mut().unwrap().ammo = Some(0);
     }
     assert!(logic.try_return_to_base_rearm(jet_id));
     {
         // C++ JetAIUpdate lands over updates: finish the approach in-stall.
         let (jet, fixture_partition_jet) = logic.host_object_and_partition_mut(jet_id).unwrap();
         jet.status.airborne_target = false;
-        jet.jet_ai.rtb_landing_phase = crate::game_logic::object::JET_RTB_PHASE_TAXI;
+        jet.aircraft.jet_ai.rtb_landing_phase = crate::game_logic::object::JET_RTB_PHASE_TAXI;
         jet.set_contained_by_with_partition_owner(Some(af_id), true, fixture_partition_jet);
     }
     assert!(logic.try_return_to_base_rearm(jet_id));
@@ -372,11 +372,11 @@ fn airfield_takeoff_releases_parking_slot() {
     assert!(logic.release_jet_from_airfield_parking(jet_id));
     {
         let jet = logic.objects.get(&jet_id).unwrap();
-        assert!(jet.contained_by.is_none());
+        assert!(jet.transit.contained_by.is_none());
         assert_ne!(jet.ai_state(), AIState::Docked);
         assert!(jet.status.airborne_target);
         assert!(jet.get_position().y >= PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT - 1e-3);
-        assert_eq!(jet.target, Some(ObjectId(777)));
+        assert_eq!(jet.targeting.target, Some(ObjectId(777)));
         assert_eq!(logic.aircraft_parking_stall(jet_id), stall_before);
     }
     assert_eq!(logic.airfield_parked_count(af_id), 0);
@@ -396,8 +396,8 @@ fn airfield_takeoff_releases_parking_slot() {
             },
             &["AutoReloadsClip = RETURN_TO_BASE"],
         );
-        j.weapon.as_mut().unwrap().last_fire_time = -100.0;
-        j.weapon.as_mut().unwrap().ammo = Some(0);
+        j.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        j.armament.weapon.as_mut().unwrap().ammo = Some(0);
     }
     assert!(logic.try_return_to_base_rearm(jet2));
 }
@@ -413,8 +413,8 @@ fn helipad_takeoff_is_two_point_climb_not_altitude_pop() {
         "helipad_takeoff_is_two_point_climb_not_altitude_pop",
         || {
             let (mut logic, pad_id, heli_id) = authored_match();
-            let parking = logic.airfields.helipad_motion.motion(heli_id).unwrap().points()[1];
-            logic.airfields.helipad_motion.remove(heli_id);
+            let parking = logic.logistics.airfields.helipad_motion.motion(heli_id).unwrap().points()[1];
+            logic.logistics.airfields.helipad_motion.remove(heli_id);
             {
                 let (heli, fixture_partition_heli) =
                     logic.host_object_and_partition_mut(heli_id).unwrap();
@@ -435,7 +435,7 @@ fn helipad_takeoff_is_two_point_climb_not_altitude_pop() {
                     &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
                 );
                 heli.status.airborne_target = false;
-                heli.flights.return_to_base_requested = false;
+                heli.aircraft.flights.return_to_base_requested = false;
                 heli.movement.clear_path();
                 heli.movement.target_position = None;
                 heli.set_locomotor_goal_none();
@@ -445,7 +445,7 @@ fn helipad_takeoff_is_two_point_climb_not_altitude_pop() {
             assert!(logic.try_runway_takeoff_from_airfield(heli_id));
             {
                 let heli = logic.objects.get(&heli_id).unwrap();
-                assert!(heli.contained_by.is_none());
+                assert!(heli.transit.contained_by.is_none());
                 assert!(heli.status.airborne_target);
                 assert!(
                     (heli.get_position().y - pad_y).abs() < 1e-3,
@@ -454,7 +454,7 @@ fn helipad_takeoff_is_two_point_climb_not_altitude_pop() {
                     pad_y
                 );
                 assert!(
-                    logic.airfields.helipad_motion.motion(heli_id).is_some(),
+                    logic.logistics.airfields.helipad_motion.motion(heli_id).is_some(),
                     "two-point HeliTakeoff state must be armed"
                 );
             }
@@ -465,7 +465,7 @@ fn helipad_takeoff_is_two_point_climb_not_altitude_pop() {
                 logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
                 let y = logic.objects.get(&heli_id).unwrap().get_position().y;
                 if (y - approach).abs() <= 3.0
-                    && logic.airfields.helipad_motion.motion(heli_id).is_none()
+                    && logic.logistics.airfields.helipad_motion.motion(heli_id).is_none()
                 {
                     break;
                 }
@@ -477,7 +477,7 @@ fn helipad_takeoff_is_two_point_climb_not_altitude_pop() {
                 heli.get_position().y,
                 approach
             );
-            assert!(logic.airfields.helipad_motion.motion(heli_id).is_none());
+            assert!(logic.logistics.airfields.helipad_motion.motion(heli_id).is_none());
             assert!(heli.status.airborne_target);
         },
     );
@@ -489,8 +489,8 @@ fn repaired_helipad_aircraft_auto_takeoff() {
     let (_pad_id, heli_id) = dock_helipad_comanche(&mut logic);
     {
         let heli = logic.objects.get_mut(&heli_id).unwrap();
-        heli.health.current = heli.health.maximum;
-        heli.target = None;
+        heli.active_body_ledger.health.current = heli.active_body_ledger.health.maximum;
+        heli.targeting.target = None;
         heli.set_ai_state(
             AIState::Docked,
             0,
@@ -502,7 +502,7 @@ fn repaired_helipad_aircraft_auto_takeoff() {
     {
         let heli = logic.objects.get(&heli_id).unwrap();
         assert!(
-            heli.contained_by.is_none(),
+            heli.transit.contained_by.is_none(),
             "full-health parked Comanche must lift off"
         );
         assert!(heli.status.airborne_target);
@@ -510,7 +510,7 @@ fn repaired_helipad_aircraft_auto_takeoff() {
             (heli.get_position().y - pad_y).abs() < 1e-3,
             "auto-takeoff must use two-point climb, not pop"
         );
-        assert!(logic.airfields.helipad_motion.motion(heli_id).is_some());
+        assert!(logic.logistics.airfields.helipad_motion.motion(heli_id).is_some());
     }
 }
 
@@ -525,8 +525,8 @@ fn helipad_landing_uses_two_point_descent_not_pad_snap() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSAirfield)
         .set_health(1000.0);
-    pad_tmpl.parking_place = Some(helipad_parking_place());
-    logic.templates.insert("AmericaHelipad".into(), pad_tmpl);
+    pad_tmpl.docking.parking_place = Some(helipad_parking_place());
+    logic.definitions.templates.insert("AmericaHelipad".into(), pad_tmpl);
     let mut heli_tmpl = ThingTemplate::new("AmericaVehicleComanche");
     heli_tmpl
         .add_kind_of(KindOf::Aircraft)
@@ -535,9 +535,9 @@ fn helipad_landing_uses_two_point_descent_not_pad_snap() {
         .set_health(220.0);
     // C++ JetAIUpdate RTB rearm requires a ReturnToBase reload-type weapon
     // (WeaponTemplate::m_reloadType; retail jet missiles set ReloadType).
-    heli_tmpl.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
+    heli_tmpl.weapons.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleComanche".into(), heli_tmpl);
     // C++ findSuitableAirfield ally check runs through player relationships;
     // ownerless objects resolve through the unique team player.
@@ -566,20 +566,20 @@ fn helipad_landing_uses_two_point_descent_not_pad_snap() {
             },
             &["AutoReloadsClip = RETURN_TO_BASE"],
         );
-        heli.weapon.as_mut().unwrap().last_fire_time = -100.0;
-        heli.weapon.as_mut().unwrap().ammo = Some(0);
+        heli.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        heli.armament.weapon.as_mut().unwrap().ammo = Some(0);
         heli.status.airborne_target = true;
-        heli.producer_id = Some(pad_id);
+        heli.work.producer_id = Some(pad_id);
         heli.movement.max_speed = 30.0;
     }
     assert!(logic.try_return_to_base_rearm(heli_id));
     {
         let heli = logic.objects.get(&heli_id).unwrap();
         assert!(
-            heli.contained_by.is_none(),
+            heli.transit.contained_by.is_none(),
             "far helipad landing must not snap-dock"
         );
-        assert!(logic.airfields.helipad_motion.motion(heli_id).is_some());
+        assert!(logic.logistics.airfields.helipad_motion.motion(heli_id).is_some());
         let y = heli.get_position().y;
         assert!(y > 10.0, "descent must start from current altitude, y={y}");
     }

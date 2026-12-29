@@ -173,7 +173,7 @@ impl TerrainRegions {
         if map_name.is_empty() {
             return false;
         }
-        let Some(i) = water_grid_setting_index(map_name, &global.vertex_water_available_maps)
+        let Some(i) = water_grid_setting_index(map_name, &global.water.vertex_water_available_maps)
         else {
             log::error!(
                 "!!!!!! Deformable water won't work because there was no group of vertex water data defined in GameData.INI for this map name '{}' !!!!!! (C. Day)",
@@ -184,25 +184,25 @@ impl TerrainRegions {
 
         self.water_grid.apply_settings(WaterGridSettings {
             height_clamps: (
-                global.vertex_water_height_clamp_low[i],
-                global.vertex_water_height_clamp_hi[i],
+                global.water.vertex_water_height_clamp_low[i],
+                global.water.vertex_water_height_clamp_hi[i],
             ),
             position: Coord3D::new(
-                global.vertex_water_x_position[i],
-                global.vertex_water_y_position[i],
-                global.vertex_water_z_position[i],
+                global.water.vertex_water_x_position[i],
+                global.water.vertex_water_y_position[i],
+                global.water.vertex_water_z_position[i],
             ),
-            angle: global.vertex_water_angle[i],
+            angle: global.water.vertex_water_angle[i],
             resolution: (
-                global.vertex_water_x_grid_cells[i] as f32,
-                global.vertex_water_y_grid_cells[i] as f32,
-                global.vertex_water_grid_size[i],
+                global.water.vertex_water_x_grid_cells[i] as f32,
+                global.water.vertex_water_y_grid_cells[i] as f32,
+                global.water.vertex_water_grid_size[i],
             ),
             attenuation: (
-                global.vertex_water_attenuation_a[i],
-                global.vertex_water_attenuation_b[i],
-                global.vertex_water_attenuation_c[i],
-                global.vertex_water_attenuation_range[i],
+                global.water.vertex_water_attenuation_a[i],
+                global.water.vertex_water_attenuation_b[i],
+                global.water.vertex_water_attenuation_c[i],
+                global.water.vertex_water_attenuation_range[i],
             ),
         });
         true

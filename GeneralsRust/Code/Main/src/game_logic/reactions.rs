@@ -20,9 +20,9 @@ impl Object {
     /// A flying canopy: light, slow, and carried by whatever the air does.
     pub(super) fn under_canopy(&self) -> bool {
         self.is_alive()
-            && self.contained_by.is_none()
+            && self.transit.contained_by.is_none()
             && self.is_parachute_open()
-            && self.thing().template.contain_module.kind
+            && self.thing().template.transport.contain_module.kind
                 == super::ContainModuleKind::Parachute
     }
 
@@ -30,7 +30,7 @@ impl Object {
     /// a crowded column goes up as a string and not as one flash.
     pub(super) fn arm_wreck(&mut self, energy: f32) {
         let seed = self.id.0;
-        if let Some(body) = self.loose.as_mut()
+        if let Some(body) = self.motion.loose.as_mut()
             && energy >= RUPTURE
             && body.fuel > ENOUGH_FUEL
             && body.fuse == 0
@@ -58,9 +58,9 @@ impl GameLogic {
             .filter(|&id| id != source)
             .filter_map(|id| {
                 let o = self.objects.get(&id)?;
-                if !o.is_alive() || o.status.destroyed || o.contained_by.is_some()
+                if !o.is_alive() || o.status.destroyed || o.transit.contained_by.is_some()
                     || o.is_kind_of(KindOf::Projectile)
-                    || o.area_effect.anthrax_toxin_field || o.area_effect.nuke_radiation_field
+                    || o.effects.area_effect.anthrax_toxin_field || o.effects.area_effect.nuke_radiation_field
                 {
                     return None;
                 }
@@ -72,7 +72,7 @@ impl GameLogic {
                 (share > 0.05).then_some((id, damage * share))
             })
             .collect();
-        self.environment.atmosphere.release_pressure(at + Vec3::Y, source.0, radius, damage * 0.4, false);
+        self.battle.environment.atmosphere.release_pressure(at + Vec3::Y, source.0, radius, damage * 0.4, false);
         self.push_loose_bodies(at, radius, damage);
         self.heat_surface(at, radius * 0.6, 0.5 * damage, source);
         for (id, amount) in hits {
@@ -93,10 +93,10 @@ impl GameLogic {
         &mut self,
         ui: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
-        if !self.motion_rules.enhanced() {
+        if !self.rules.motion_rules.enhanced() {
             return Ok(());
         }
-        let flashes = self.environment.landscape.ground.take_flashes();
+        let flashes = self.battle.environment.landscape.ground.take_flashes();
         self.show_flashes(&flashes, ui);
         for flash in flashes {
             let (at, energy) = (flash.at + Vec3::Y, flash.energy.min(3.));
@@ -108,8 +108,8 @@ impl GameLogic {
             let mut pools = Vec::new();
             self.partition_manager.visit_radius_coi_order(at.x, at.z, 110., |raw| pools.push(ObjectId(raw)));
             pools.retain(|id| self.objects.get(id).is_some_and(|o| {
-                (o.area_effect.anthrax_toxin_field || o.is_kind_of(KindOf::CleanupHazard)) && !o.area_effect.nuke_radiation_field
-                    && !o.template_name.contains("adiation") && o.is_alive()
+                (o.effects.area_effect.anthrax_toxin_field || o.is_kind_of(KindOf::CleanupHazard)) && !o.effects.area_effect.nuke_radiation_field
+                    && !o.identity.template_name.contains("adiation") && o.is_alive()
             }));
             pools.sort_unstable_by_key(|id| id.0);
             pools.dedup();
@@ -118,7 +118,7 @@ impl GameLogic {
                 let Some(o) = self.objects.get(&id) else { continue };
                 let away = o.get_position().xz().distance(at.xz());
                 let loss = if away < 20. { 2. + 3. * energy } else { 0. }
-                    .max(0.0006 * (1. + energy) * o.health.maximum);
+                    .max(0.0006 * (1. + energy) * o.active_body_ledger.health.maximum);
                 let context = super::object::DamageHitContext::new(None, None, kind);
                 self.apply_owned_damage_with_effects(
                     id, loss, None, kind,
@@ -127,7 +127,7 @@ impl GameLogic {
                 )?;
             }
         }
-        if self.frame.is_multiple_of(EXCHANGE) {
+        if self.timing.frame.is_multiple_of(EXCHANGE) {
             self.burn_fuses(ui)?;
             self.sweep_slides(ui)?;
         }
@@ -154,7 +154,7 @@ impl GameLogic {
                 continue;
             }
             let at = sum / energy;
-            let turn = Vec2::from_angle(at.x * 0.37 + at.z * 0.61 + self.frame as f32) * 7.;
+            let turn = Vec2::from_angle(at.x * 0.37 + at.z * 0.61 + self.timing.frame as f32) * 7.;
             let name = if energy > 0.9 { "FX_BarrelDeathExplosion" } else { "FX_GenericCarExplode" };
             let at = at + Vec3::new(turn.x, 3., turn.y);
             // Vapour burns as a lick of flame, sized by what was in the air.
@@ -167,14 +167,14 @@ impl GameLogic {
         let mut lit: Vec<_> = self
             .objects
             .registered_values()
-            .filter(|o| o.loose.as_ref().is_some_and(|b| b.fuse > 0) && !o.status.destroyed)
+            .filter(|o| o.motion.loose.as_ref().is_some_and(|b| b.fuse > 0) && !o.status.destroyed)
             .map(|o| o.id)
             .collect();
         lit.sort_unstable_by_key(|id| id.0);
         for id in lit {
             let Some(o) = self.objects.get_mut(&id) else { continue };
             let at = o.get_position();
-            let Some(body) = o.loose.as_mut() else { continue };
+            let Some(body) = o.motion.loose.as_mut() else { continue };
             body.fuse = body.fuse.saturating_sub(1);
             if body.fuse > 0 {
                 continue;
@@ -187,8 +187,8 @@ impl GameLogic {
             // It vents to one side and leaps the other way.
             let side = Vec2::from_angle(id.0 as f32 * 2.399);
             o.throw_loose(Vec3::new(side.x, 0., side.y), 34. + 18. * fuel);
-            self.environment.landscape.ground.deposit(at.xz(), Deposit::Fuel, 0.35 * fuel);
-            self.environment.landscape.ground.deposit(at.xz(), Deposit::Embers, 0.3 * fuel);
+            self.battle.environment.landscape.ground.deposit(at.xz(), Deposit::Fuel, 0.35 * fuel);
+            self.battle.environment.landscape.ground.deposit(at.xz(), Deposit::Embers, 0.3 * fuel);
             self.dispatch_fx_list_at_host_position_with_effects(
                 "FX_GenericTankDeathExplosion", at + Vec3::Y * 3., ui,
             );
@@ -200,7 +200,7 @@ impl GameLogic {
     /// Ground on the move takes the trees with it.
     fn sweep_slides(&mut self, ui: &mut ScriptPresentationEffects<'_>) -> GameLogicResult<()> {
         let fronts: Vec<(Vec3, Vec2, f32, Material)> = self
-            .environment.landscape
+            .battle.environment.landscape
             .ground
             .iter()
             .filter(|(_, c)| c.slide > 0.5 && c.impulse.length_squared() > 1.)
@@ -210,9 +210,9 @@ impl GameLogic {
         for (i, (at, dir, mass, material)) in fronts.into_iter().enumerate() {
             // Two pieces a cell, scattered by place and time, not by the RNG.
             for side in [-1., 1.] {
-                let phase = (self.frame / EXCHANGE) as f32 * 1.7 + i as f32 * 2.399 + side;
+                let phase = (self.timing.frame / EXCHANGE) as f32 * 1.7 + i as f32 * 2.399 + side;
                 let spot = dir.perp() * (side * (4. + 3. * phase.p_sin())) + dir * (6. * phase.p_cos());
-                self.environment.landscape.transport.tumble(
+                self.battle.environment.landscape.transport.tumble(
                     at + Vec3::new(spot.x, 0.5, spot.y),
                     dir * (22. + 6. * phase.p_cos()) + dir.perp() * (5. * phase.p_sin()),
                     material,
@@ -234,7 +234,7 @@ impl GameLogic {
                 if self.objects.get(&id).is_some_and(|o| {
                     o.is_kind_of(KindOf::Shrubbery)
                         && !o.is_kind_of(KindOf::Structure)
-                        && o.collapse.topple_data.as_ref().is_some_and(|t| t.is_able_to_be_toppled())
+                        && o.display.collapse.topple_data.as_ref().is_some_and(|t| t.is_able_to_be_toppled())
                 }) {
                     self.topple_away_from_with_effects(id, behind, 0.25 + 0.05 * mass, ui)?;
                 }
@@ -246,20 +246,20 @@ impl GameLogic {
     /// Camouflage hides a unit, not what sticks to it. Flames, wet mud and
     /// glowing dust are seen, and so is the wake of someone wading.
     pub(super) fn gives_itself_away(&self, o: &Object) -> bool {
-        if !self.motion_rules.enhanced() || !o.status.stealthed || o.contained_by.is_some()
+        if !self.rules.motion_rules.enhanced() || !o.status.stealthed || o.transit.contained_by.is_some()
             || !(o.is_kind_of(KindOf::Infantry) || o.is_kind_of(KindOf::Vehicle))
             || o.is_kind_of(KindOf::Aircraft)
         {
             return false;
         }
-        let skin = self.environment.landscape.carried.get(&o.id.0).copied().unwrap_or_default();
+        let skin = self.battle.environment.landscape.carried.get(&o.id.0).copied().unwrap_or_default();
         if skin.burning() || skin.mud > 0.06 || skin.fallout > 0.05 || skin.toxin > 0.05
-            || o.damage.fire_spread.as_ref().is_some_and(|f| f.is_aflame())
+            || o.condition.damage.fire_spread.as_ref().is_some_and(|f| f.is_aflame())
         {
             return true;
         }
         let moving = o.movement.velocity.xz().length_squared() > 0.04;
-        moving && self.environment.landscape.ground.sample(o.get_position().xz()).water > 0.2
+        moving && self.battle.environment.landscape.ground.sample(o.get_position().xz()).water > 0.2
     }
 }
 
@@ -271,8 +271,8 @@ mod tests {
     use generals_sim::world_rules::MotionRules;
 
     fn tick(w: &mut GameLogic) {
-        w.frame += 1;
-        let frame = w.frame;
+        w.timing.frame += 1;
+        let frame = w.timing.frame;
         if let Some(scene) = w.advance_landscape(frame, 0.) {
             w.exchange_atmosphere(frame, 0., Some(scene));
         }
@@ -287,7 +287,7 @@ mod tests {
         id
     }
     fn body(w: &GameLogic, id: ObjectId) -> Loose {
-        **w.objects[&id].loose.as_ref().unwrap()
+        **w.objects[&id].motion.loose.as_ref().unwrap()
     }
 
     #[test]
@@ -297,10 +297,10 @@ mod tests {
             let far = CENTER + Vec3::X * 48.;
             let soldier = spawn(&mut w, "Rifleman", Vec3::X * 50.);
             for i in 0..4 {
-                w.environment.landscape.ground.deposit((CENTER + Vec3::X * 16. * i as f32).xz(), Deposit::Gas, 1.4);
+                w.battle.environment.landscape.ground.deposit((CENTER + Vec3::X * 16. * i as f32).xz(), Deposit::Gas, 1.4);
             }
             if flame {
-                w.environment.landscape.ground.burn(CENTER.xz(), 1.5);
+                w.battle.environment.landscape.ground.burn(CENTER.xz(), 1.5);
             }
             let mut early = None;
             for i in 0..24 {
@@ -309,7 +309,7 @@ mod tests {
                     early = Some(health(&w, soldier));
                 }
             }
-            (early.unwrap(), w.environment.landscape.ground.sample(far.xz()).gas)
+            (early.unwrap(), w.battle.environment.landscape.ground.sample(far.xz()).gas)
         };
         let (poisoned, cloud) = run(false);
         let (burned, left) = run(true);
@@ -327,7 +327,7 @@ mod tests {
         spawn(&mut w, "Shelter", Vec3::X * 10.);
         w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
         assert!(w.set_owned_object_position_with_effects(
-            entering, CENTER - Vec3::Z * 20., w.frame, &mut Default::default(),
+            entering, CENTER - Vec3::Z * 20., w.timing.frame, &mut Default::default(),
         ));
         w.push_loose_bodies(CENTER, 40., 50.);
         assert_eq!(body(&w, sheltered).fuse, 0);
@@ -387,7 +387,7 @@ mod tests {
         }
         let when: Vec<_> = went.iter().map(|w| w.expect("the whole row goes")).collect();
         assert!(when.windows(2).all(|p| p[0] < p[1]), "one after another: {when:?}");
-        assert!(w.objects[&row[0]].loose.as_ref().unwrap().fuse == 0);
+        assert!(w.objects[&row[0]].motion.loose.as_ref().unwrap().fuse == 0);
         assert_eq!(body(&w, cold).fuse, 0);
     }
 
@@ -397,10 +397,10 @@ mod tests {
         let id = spawn(&mut w, "Rifleman", Vec3::ZERO);
         w.objects.get_mut(&id).unwrap().status.stealthed = true;
         assert!(!w.gives_itself_away(&w.objects[&id]));
-        w.environment.landscape.carried.entry(id.0).or_default().mud = 0.1;
+        w.battle.environment.landscape.carried.entry(id.0).or_default().mud = 0.1;
         assert!(w.gives_itself_away(&w.objects[&id]));
-        w.environment.landscape.carried.clear();
-        w.environment.landscape.ground.wet(CENTER.xz(), 0.5);
+        w.battle.environment.landscape.carried.clear();
+        w.battle.environment.landscape.ground.wet(CENTER.xz(), 0.5);
         assert!(!w.gives_itself_away(&w.objects[&id]), "still water hides a still unit");
         w.objects.get_mut(&id).unwrap().movement.velocity = Vec3::X;
         assert!(w.gives_itself_away(&w.objects[&id]));
@@ -410,8 +410,8 @@ mod tests {
     fn a_saved_fuse_and_flash_finish_the_same_after_reload() {
         let mut w = world(MotionRules::Enhanced);
         let id = wreck(&mut w, Vec3::ZERO, 1.);
-        w.environment.landscape.ground.deposit(CENTER.xz() + Vec2::X * 32., Deposit::Gas, 1.);
-        w.environment.landscape.ground.burn(CENTER.xz() + Vec2::X * 32., 1.5);
+        w.battle.environment.landscape.ground.deposit(CENTER.xz() + Vec2::X * 32., Deposit::Gas, 1.);
+        w.battle.environment.landscape.ground.burn(CENTER.xz() + Vec2::X * 32., 1.5);
         w.push_loose_bodies(CENTER - Vec3::X * 4., 20., 60.);
         w.advance_landscape(3, 0.);
         let mut restored = world(MotionRules::Enhanced);
@@ -419,8 +419,8 @@ mod tests {
         let bytes = generals_save::codec::encode(&builder.create_world_snapshot(&w).unwrap()).unwrap();
         let snapshot = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
-        assert_eq!(restored.environment.landscape, w.environment.landscape);
+        assert_eq!(restored.battle.environment.landscape, w.battle.environment.landscape);
         assert!(body(&restored, id).fuse > 0);
-        assert_eq!(restored.environment.landscape.ground.take_flashes().len(), 1);
+        assert_eq!(restored.battle.environment.landscape.ground.take_flashes().len(), 1);
     }
 }

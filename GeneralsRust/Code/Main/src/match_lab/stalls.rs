@@ -20,19 +20,19 @@ fn has_somewhere_to_be(world: &GameLogic, o: &Object) -> bool {
     }
     match o.ai_state() {
         AIState::Moving | AIState::AttackMoving => true,
-        AIState::Attacking => o.target.is_some_and(|id| world.host_object(id).is_some_and(Object::is_alive)),
+        AIState::Attacking => o.targeting.target.is_some_and(|id| world.host_object(id).is_some_and(Object::is_alive)),
         _ => false,
     }
 }
 
 fn last_shot(o: &Object) -> f32 {
-    (0..3).filter_map(|slot| o.weapon_slot(slot)).map(|w| w.last_fire_time).fold(0., f32::max)
+    (0..3).filter_map(|slot| o.armament.slot(slot)).map(|w| w.last_fire_time).fold(0., f32::max)
 }
 
 impl Stalls {
     /// Look once a second. Writes a line when a stall begins and when it ends.
     pub fn look(&mut self, world: &GameLogic, tag: &str, report: &mut String) {
-        let now = world.frame;
+        let now = world.timing.frame;
         let mut spells = std::mem::take(&mut self.spells);
         for o in world.host_objects().registered_values() {
             let (at, shot) = (o.get_position(), last_shot(o));
@@ -64,7 +64,7 @@ impl Stalls {
     pub fn finish(&mut self, world: &GameLogic, tag: &str, report: &mut String) {
         for (id, spell) in std::mem::take(&mut self.spells) {
             if !spell.told { continue; }
-            let spent = (world.frame - spell.since) / 30;
+            let spent = (world.timing.frame - spell.since) / 30;
             self.seconds += spent;
             let _ = writeln!(report, "{tag} #{id} never moved again, {spent}s");
         }
@@ -73,22 +73,22 @@ impl Stalls {
 
 pub(crate) fn describe(world: &GameLogic, o: &Object) -> String {
     let mut s = format!("at {}s: {} #{} {:?}/{:?} at {:.0},{:.0} path {} next {:?} to {:?} waits {} queued {} blocked {} {} {} still {} speed {:.1} moving {} retry {} loco {:?} yields {}",
-        world.frame / 30, o.template_name, o.id.0, o.ai_state(), o.attack_substate(), o.get_position().x, o.get_position().z,
-        o.movement.path.len(), o.movement.current_path_position().map(|p| (p.x as i32, p.z as i32)), o.navigation.requested_destination.map(|p| (p.x as i32, p.z as i32)),
-        o.navigation.waiting_for_path, o.navigation.queue_for_path_frame, o.blocking.is_blocked, o.blocking.is_blocked_and_stuck, o.blocking.num_frames_blocked, o.blocking.standstill.1,
-        o.physical_velocity().length(), o.status.moving, o.blocking.retry_path, o.locomotor.locomotor_goal_type, o.movement_yield.is_moving_away());
-    if let Some(v) = o.target.and_then(|id| world.host_object(id)) {
+        world.timing.frame / 30, o.identity.template_name, o.id.0, o.ai_state(), o.attack_substate(), o.get_position().x, o.get_position().z,
+        o.movement.path.len(), o.movement.current_path_position().map(|p| (p.x as i32, p.z as i32)), o.motion.navigation.requested_destination.map(|p| (p.x as i32, p.z as i32)),
+        o.motion.navigation.waiting_for_path, o.motion.navigation.queue_for_path_frame, o.motion.blocking.is_blocked, o.motion.blocking.is_blocked_and_stuck, o.motion.blocking.num_frames_blocked, o.motion.blocking.standstill.1,
+        o.physical_velocity().length(), o.status.moving, o.motion.blocking.retry_path, o.motion.locomotor.locomotor_goal_type, o.motion.movement_yield.is_moving_away());
+    if let Some(v) = o.targeting.target.and_then(|id| world.host_object(id)) {
         let p = v.get_position();
-        let slot = o.selected_weapon_slot().unwrap_or(0);
-        let _ = write!(s, " | on {} #{} at {:.0},{:.0} centre {:.0} edge {:.0} range {:.0} in {} view blocked {} aims {} fires {} turret {:?} {:.0} on {:?} enabled {} yaw to it {:.0} unpacked {:?} loaded at {:?}", v.template_name, v.id.0, p.x, p.z,
-            o.distance_to_pos(p), o.distance_to_object(v), o.weapon_slot(slot).map_or(0., |w| w.range), o.is_within_attack_range_for_slot(slot, v),
+        let slot = o.armament.selected_slot().unwrap_or(0);
+        let _ = write!(s, " | on {} #{} at {:.0},{:.0} centre {:.0} edge {:.0} range {:.0} in {} view blocked {} aims {} fires {} turret {:?} {:.0} on {:?} enabled {} yaw to it {:.0} unpacked {:?} loaded at {:?}", v.identity.template_name, v.id.0, p.x, p.z,
+            o.distance_to_pos(p), o.distance_to_object(v), o.armament.slot(slot).map_or(0., |w| w.range), o.is_within_attack_range_for_slot(slot, v),
             world.attack_view_blocked(o.id, Some(v.id), p), o.status.is_aiming_weapon, o.status.is_firing_weapon,
-            o.turret_ai.turret_substate, o.turret_ai.turret_angle_deg, o.turret_ai.turret_target_id.map(|id| id.0), o.turret_ai.turret_enabled, -o.relative_angle_2d_to(p).to_degrees(),
-            o.squad.deploy_style.as_ref().map(|d| d.state), o.weapon_slot(slot).map(|w| w.next_fire_frame));
+            o.turrets.turret_ai.turret_substate, o.turrets.turret_ai.turret_angle_deg, o.turrets.turret_ai.turret_target_id.map(|id| id.0), o.turrets.turret_ai.turret_enabled, -o.relative_angle_2d_to(p).to_degrees(),
+            o.squad.deploy_style.as_ref().map(|d| d.state), o.armament.slot(slot).map(|w| w.next_fire_frame));
     }
     let mut near: Vec<_> = world.host_objects().registered_values()
         .filter(|n| n.id != o.id && n.is_alive() && !n.is_contained())
-        .map(|n| (n.get_position().distance(o.get_position()) as u32, n.template_name.as_str(), n.id.0)).filter(|n| n.0 < 60).collect();
+        .map(|n| (n.get_position().distance(o.get_position()) as u32, n.identity.template_name.as_str(), n.id.0)).filter(|n| n.0 < 60).collect();
     near.sort_unstable();
     let _ = write!(s, " near {:?}", &near[..near.len().min(3)]);
     s

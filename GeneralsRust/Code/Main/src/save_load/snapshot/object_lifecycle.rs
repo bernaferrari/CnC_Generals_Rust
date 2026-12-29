@@ -71,8 +71,8 @@ impl RepairDockSnapshot {
                 self.last_repair,
                 f32::from_bits(self.health_per_frame_bits),
             );
-            if let Some(template) = world.templates.get_mut(&object.template_name) {
-                template.repair_dock_frames_for_full_heal = Some(frames);
+            if let Some(template) = world.definitions.templates.get_mut(&object.identity.template_name) {
+                template.docking.repair_dock_frames_for_full_heal = Some(frames);
             }
         }
     }
@@ -84,9 +84,9 @@ pub(super) fn validate_repair_docks(
 ) -> SaveLoadResult<()> {
     let mut template_frames = HashMap::new();
     for object in objects.values() {
-        let template = world.templates.get(&object.template_name);
+        let template = world.definitions.templates.get(&object.template_name);
         let receiving_frames =
-            template.and_then(|template| template.repair_dock_frames_for_full_heal);
+            template.and_then(|template| template.docking.repair_dock_frames_for_full_heal);
         let Some(record) = object.lifecycle.repair_dock else {
             if receiving_frames.is_some() {
                 return Err(repair_dock_error("missing receiving RepairDock owner"));
@@ -109,7 +109,7 @@ pub(super) fn validate_repair_docks(
                 ));
             }
             None if template
-                .is_some_and(|template| template.native_lifecycle_definitions.is_some()) =>
+                .is_some_and(|template| template.modules.native_lifecycle_definitions.is_some()) =>
             {
                 return Err(repair_dock_error(
                     "receiving object lacks saved RepairDock module",
@@ -169,8 +169,8 @@ impl ObjectLifecycleSnapshot {
 
     pub(super) fn apply_armor_and_upgrades(&self, object: &mut crate::game_logic::Object) {
         if self.armor_set_second_life || self.behaviors.battle_bus_body.is_some() {
-            object.upgrades.armor_set_second_life = self.armor_set_second_life;
-            object.damage.battle_bus_body = self.behaviors.battle_bus_body.clone();
+            object.armament.upgrades.armor_set_second_life = self.armor_set_second_life;
+            object.condition.damage.battle_bus_body = self.behaviors.battle_bus_body.clone();
             super::object_upgrades::apply_second_life_bits(object);
         }
         self.upgrades.apply(object);
@@ -219,14 +219,14 @@ impl ObjectLifecycleSnapshot {
         object.status.effectively_dead = status.effectively_dead;
         object.status.keep_as_rubble = status.keep_as_rubble;
         let behavior = &self.behaviors;
-        object.death_effects.keep_object_die = behavior.keep_object_die.clone();
+        object.life.death_effects.keep_object_die = behavior.keep_object_die.clone();
         if behavior.slow_death.is_some()
             || behavior.jet_slow_death.is_some()
             || behavior.helicopter_slow_death.is_some()
         {
-            object.slow_death = behavior.slow_death.clone().map(Box::new);
-            object.demise.jet_slow_death = behavior.jet_slow_death.clone().map(Box::new);
-            object.demise.helicopter_slow_death = behavior.helicopter_slow_death.clone().map(Box::new);
+            object.life.slow_death = behavior.slow_death.clone().map(Box::new);
+            object.life.demise.jet_slow_death = behavior.jet_slow_death.clone().map(Box::new);
+            object.life.demise.helicopter_slow_death = behavior.helicopter_slow_death.clone().map(Box::new);
         }
     }
 

@@ -94,12 +94,12 @@ fn catalog(logic: &GameLogic) -> Value {
     let templates: Vec<_> = ANCHORS
         .into_iter()
         .map(|name| {
-            let template = &logic.templates[name];
-            assert!(template.primary_weapon_name.is_none());
-            assert!(template.secondary_weapon_name.is_none());
-            assert!(template.tertiary_weapon_name.is_none());
-            assert!(template.locomotor_name.is_none() && template.locomotor_set_names.is_empty());
-            assert_eq!(template.energy_production, Some(0));
+            let template = &logic.definitions.templates[name];
+            assert!(template.weapons.primary_weapon_name.is_none());
+            assert!(template.weapons.secondary_weapon_name.is_none());
+            assert!(template.weapons.tertiary_weapon_name.is_none());
+            assert!(template.locomotion.locomotor_name.is_none() && template.locomotion.locomotor_set_names.is_empty());
+            assert_eq!(template.power_plant.energy_production, Some(0));
             let mut value = serde_json::to_value(template).unwrap();
             value["kind_of"]
                 .as_array_mut()
@@ -191,9 +191,9 @@ fn observe(logic: &GameLogic) -> Value {
     let objects: Vec<_> = objects.into_iter().map(|o| json!({
         "id":o.id.0,"template":o.get_template().name,"owner":o.owner_player_id,
         "faction":format!("{:?}",o.team),"alive":o.is_alive(),"position":o.get_position().to_array(),
-        "health":o.health.current,"target":o.target.map(|id|id.0),"state":format!("{:?}",o.ai_state()),
+        "health":o.active_body_ledger.health.current,"target":o.targeting.target.map(|id|id.0),"state":format!("{:?}",o.ai_state()),
         "paused":logic.skirmish_ai_auto_engage_paused(o.id),"discharge":o.weapon_discharge_marker().sequence,
-        "fire_intents":o.firing.fire_intent_count,"weapon_slots":(0..3).map(|slot|o.weapon_slot(slot).is_some()).collect::<Vec<_>>()
+        "fire_intents":o.armament.firing.fire_intent_count,"weapon_slots":(0..3).map(|slot|o.armament.slot(slot).is_some()).collect::<Vec<_>>()
     })).collect();
     json!({"frame":logic.get_frame(),"players":players,"objects":objects,
         "ai_count":logic.host_ai_player_count(),"ai_activity":logic.host_ai_activity_count(),
@@ -280,14 +280,14 @@ fn violations(logic: &GameLogic, case: Case) -> Vec<String> {
                 format!("owner {id} pause"),
             );
             require(
-                o.target.is_none()
+                o.targeting.target.is_none()
                     && o.weapon_discharge_marker().sequence == 0
-                    && o.firing.fire_intent_count == 0
-                    && (0..3).all(|slot| o.weapon_slot(slot).is_none()),
+                    && o.armament.firing.fire_intent_count == 0
+                    && (0..3).all(|slot| o.armament.slot(slot).is_none()),
                 format!("owner {id} weaponless inactivity"),
             );
             require(
-                o.production.power_provided == 0 && o.production.power_consumed == 0,
+                o.work.production.power_provided == 0 && o.work.production.power_consumed == 0,
                 format!("owner {id} authored zero energy"),
             );
         } else {

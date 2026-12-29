@@ -15,7 +15,7 @@ impl Volley {
     pub(in super::super) fn note_engaged(&mut self, world: &GameLogic) {
         // Rest admission excludes actors with a target.
         for (_, unit) in world.objects.awake() {
-            if let (Some(owner), Some(target)) = (unit.owner_player_id, unit.target)
+            if let (Some(owner), Some(target)) = (unit.owner_player_id, unit.targeting.target)
                 && unit.is_alive() && unit.is_kind_of(super::KindOf::Infantry)
             {
                 *self.crowd.entry((owner, target)).or_default() += 1;
@@ -39,13 +39,13 @@ impl Volley {
             return;
         };
         *self.crowd.entry((owner, target)).or_default() += 1;
-        let Some(slot) = unit.selected_weapon_slot() else {
+        let Some(slot) = unit.armament.selected_slot() else {
             return;
         };
         if !unit.is_within_attack_range_for_slot_with_solo_set(
             slot,
             victim,
-            &world.combat_rules.solo_weapon_bonus_set,
+            &world.rules.combat_rules.solo_weapon_bonus_set,
         ) {
             return;
         }
@@ -64,7 +64,7 @@ impl Volley {
             && self
                 .damage
                 .get(&(owner, victim.id))
-                .is_some_and(|&d| d >= victim.health.current)
+                .is_some_and(|&d| d >= victim.active_body_ledger.health.current)
         {
             return distance + 24.;
         }
@@ -106,7 +106,7 @@ fn covered_targets_yield_to_nearby_alternatives_for_the_same_owner_only() {
     for (key, x) in [(near, 40.), (far, 49.)] {
         let mut enemy = Object::new(template.clone(), key, Team::China);
         enemy.set_position(Vec3::X * x);
-        enemy.health.current = 100.;
+        enemy.active_body_ledger.health.current = 100.;
         world.objects.insert(key, enemy);
     }
     let mut volley = Volley::default();

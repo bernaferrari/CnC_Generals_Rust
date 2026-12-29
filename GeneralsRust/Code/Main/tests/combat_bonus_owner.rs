@@ -55,8 +55,8 @@ fn veterancy_health_uses_receiving_game_data_at_creation_and_after_load() {
         .unwrap();
     assert_eq!(first_id, peer_id);
     first.award_experience(first_id, 60.0);
-    assert!((first.host_object(first_id).unwrap().health.maximum - 130.0).abs() < 0.001);
-    assert_eq!(peer.host_object(peer_id).unwrap().health.maximum, 100.0);
+    assert!((first.host_object(first_id).unwrap().active_body_ledger.health.maximum - 130.0).abs() < 0.001);
+    assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.maximum, 100.0);
 
     let born_first = first
         .create_object_for_player("BonusBornVeteran", 42, glam::Vec3::X)
@@ -65,8 +65,8 @@ fn veterancy_health_uses_receiving_game_data_at_creation_and_after_load() {
         .create_object_for_player("BonusBornVeteran", 42, glam::Vec3::X)
         .unwrap();
     assert_eq!(born_first, born_peer);
-    assert!((first.host_object(born_first).unwrap().health.maximum - 130.0).abs() < 0.001);
-    assert!((peer.host_object(born_peer).unwrap().health.maximum - 175.0).abs() < 0.001);
+    assert!((first.host_object(born_first).unwrap().active_body_ledger.health.maximum - 130.0).abs() < 0.001);
+    assert!((peer.host_object(born_peer).unwrap().active_body_ledger.health.maximum - 175.0).abs() < 0.001);
 
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&first).unwrap();
@@ -75,12 +75,12 @@ fn veterancy_health_uses_receiving_game_data_at_creation_and_after_load() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
     peer.award_experience(peer_id, 60.0);
-    assert!((peer.host_object(peer_id).unwrap().health.maximum - 175.0).abs() < 0.001);
+    assert!((peer.host_object(peer_id).unwrap().active_body_ledger.health.maximum - 175.0).abs() < 0.001);
     peer.reset();
     first.award_experience(first_id, 90.0);
     restored.award_experience(first_id, 90.0);
-    assert!((first.host_object(first_id).unwrap().health.maximum - 160.0).abs() < 0.001);
-    assert!((restored.host_object(first_id).unwrap().health.maximum - 160.0).abs() < 0.001);
+    assert!((first.host_object(first_id).unwrap().active_body_ledger.health.maximum - 160.0).abs() < 0.001);
+    assert!((restored.host_object(first_id).unwrap().active_body_ledger.health.maximum - 160.0).abs() < 0.001);
 
     let mut crate_world = veterancy_world(145, 180);
     let picker = crate_world
@@ -89,12 +89,12 @@ fn veterancy_health_uses_receiving_game_data_at_creation_and_after_load() {
     let crate_id = crate_world
         .create_object_for_player("BonusVeteran", 42, glam::Vec3::X)
         .unwrap();
-    crate_world.host_object_mut(crate_id).unwrap().target = Some(picker);
+    crate_world.host_object_mut(crate_id).unwrap().targeting.target = Some(picker);
     assert_eq!(
         crate_world.execute_veterancy_crate_behavior(crate_id, picker, 0.0, 1),
         1
     );
-    assert!((crate_world.host_object(picker).unwrap().health.maximum - 145.0).abs() < 0.001);
+    assert!((crate_world.host_object(picker).unwrap().active_body_ledger.health.maximum - 145.0).abs() < 0.001);
 
     // Explicit 100% is a real authored value, not a missing-INI sentinel.
     let mut unity = veterancy_world(100, 100);
@@ -102,7 +102,7 @@ fn veterancy_health_uses_receiving_game_data_at_creation_and_after_load() {
         .create_object_for_player("BonusVeteran", 42, glam::Vec3::ZERO)
         .unwrap();
     unity.award_experience(id, 60.0);
-    assert_eq!(unity.host_object(id).unwrap().health.maximum, 100.0);
+    assert_eq!(unity.host_object(id).unwrap().active_body_ledger.health.maximum, 100.0);
 }
 
 #[test]
@@ -112,8 +112,8 @@ fn construction_and_reset_keep_each_worlds_game_data() {
     let first_id = spawn(&mut first);
     let peer_id = spawn(&mut peer);
     assert_eq!(first_id, peer_id);
-    assert_eq!(first.host_object(first_id).unwrap().health.maximum, 125.0);
-    assert_eq!(peer.host_object(peer_id).unwrap().health.maximum, 175.0);
+    assert_eq!(first.host_object(first_id).unwrap().active_body_ledger.health.maximum, 125.0);
+    assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.maximum, 175.0);
 
     use generals_main::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo};
     let directory = tempfile::tempdir().unwrap();
@@ -138,7 +138,7 @@ fn construction_and_reset_keep_each_worlds_game_data() {
     saves.load_game("bonus", &mut restored).unwrap();
     let restored_next = spawn(&mut restored);
     assert_eq!(
-        restored.host_object(restored_next).unwrap().health.maximum,
+        restored.host_object(restored_next).unwrap().active_body_ledger.health.maximum,
         125.0
     );
 
@@ -146,9 +146,9 @@ fn construction_and_reset_keep_each_worlds_game_data() {
     peer.add_player(Player::new(42, Team::USA, "BonusOwner", true));
     let peer_again = spawn(&mut peer);
     let first_again = spawn(&mut first);
-    assert_eq!(peer.host_object(peer_again).unwrap().health.maximum, 175.0);
+    assert_eq!(peer.host_object(peer_again).unwrap().active_body_ledger.health.maximum, 175.0);
     assert_eq!(
-        first.host_object(first_again).unwrap().health.maximum,
+        first.host_object(first_again).unwrap().active_body_ledger.health.maximum,
         125.0
     );
     map_overrides_remain_with_their_receiving_worlds();
@@ -199,18 +199,18 @@ fn map_overrides_remain_with_their_receiving_worlds() {
     peer.add_player(Player::new(42, Team::USA, "BonusOwner", true));
     let first_id = spawn(&mut first);
     let peer_id = spawn(&mut peer);
-    assert_eq!(first.host_object(first_id).unwrap().health.maximum, 150.0);
-    assert_eq!(peer.host_object(peer_id).unwrap().health.maximum, 200.0);
+    assert_eq!(first.host_object(first_id).unwrap().active_body_ledger.health.maximum, 150.0);
+    assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.maximum, 200.0);
     peer.reset();
     assert_eq!(first.host_guard_enemy_scan_rate(), 105);
     assert_eq!(peer.host_guard_enemy_scan_rate(), 15);
     let next = spawn(&mut first);
-    assert_eq!(first.host_object(next).unwrap().health.maximum, 150.0);
+    assert_eq!(first.host_object(next).unwrap().active_body_ledger.health.maximum, 150.0);
     first.reset();
     assert_eq!(first.host_guard_enemy_scan_rate(), 15);
     first.add_player(Player::new(42, Team::USA, "BonusOwner", true));
     let base = spawn(&mut first);
-    assert_eq!(first.host_object(base).unwrap().health.maximum, 125.0);
+    assert_eq!(first.host_object(base).unwrap().active_body_ledger.health.maximum, 125.0);
 }
 
 #[test]
@@ -222,5 +222,5 @@ fn authored_unity_health_bonus_remains_unity_on_easy() {
         generals_main::ai::AIDifficulty::Easy
     );
     let id = spawn(&mut world);
-    assert_eq!(world.host_object(id).unwrap().health.maximum, 100.0);
+    assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.maximum, 100.0);
 }

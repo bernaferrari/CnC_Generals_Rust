@@ -9,17 +9,17 @@ impl CnCGameEngine {
         target: Option<u32>,
         difficulty: AIDifficulty,
     ) -> Result<(), String> {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused)
-            || self.match_over
-            || self.replay_seek_target.is_some()
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused)
+            || self.outcome.match_over
+            || self.replay.seek_target.is_some()
             || !self
                 .game_logic
-                .replay_pending
+                .timing.replay_pending
                 .recorder_owned()
                 .is_playback()
             || self
                 .game_logic
-                .replay_pending
+                .timing.replay_pending
                 .recorder_owned()
                 .owner_inputs()
                 .is_none()
@@ -33,20 +33,20 @@ impl CnCGameEngine {
         self.reset_replay_pacing_for_new_game();
         self.initialize_receiving_replay_controls();
         self.current_player_id = local;
-        self.game_client.set_local_player_id(local as i32);
-        self.host_match_game_mode = Some(GameMode::Skirmish);
-        self.host_match_in_multiplayer = Some(false);
-        self.last_new_game_identity = None;
-        self.autosave_clock = Default::default();
-        self.selected_objects.clear();
-        self.control_bar.clear_observer_target_owned();
-        self.control_bar.discard_pending_command_clicks();
-        self.control_bar.set_observer_mode(false);
-        self.render_pipeline.set_presentation_frame(None);
+        self.control.game_client.set_local_player_id(local as i32);
+        self.match_view.game_mode = Some(GameMode::Skirmish);
+        self.match_view.in_multiplayer = Some(false);
+        self.transition.last_new_game_identity = None;
+        self.saves.autosave_clock = Default::default();
+        self.selection.selected_objects.clear();
+        self.control.control_bar.clear_observer_target_owned();
+        self.control.control_bar.discard_pending_command_clicks();
+        self.control.control_bar.set_observer_mode(false);
+        self.render.render_pipeline.set_presentation_frame(None);
         self.last_presentation_frame = None;
-        self.last_tick_meta = None;
-        self.sim_feedback.clear();
-        self.last_ui_state = None;
+        self.simulation.last_tick_meta = None;
+        self.simulation.sim_feedback.clear();
+        self.control.last_ui_state = None;
         self.host_refresh_match_sim_from_logic();
         let side = crate::gameplay_layout::control_bar_local_player_side(&self.game_logic);
         self.set_owned_control_bar_scheme(&side);
@@ -68,7 +68,7 @@ pub(super) fn playable_replay_slots(world: &GameLogic) -> Result<Vec<u32>, Strin
         return Err("Wait for the replay to finish loading.".into());
     }
     let admission = world
-        .player_setup.initial_skirmish_admission
+        .definitions.player_setup.initial_skirmish_admission
         .as_ref()
         .ok_or("Takeover is available for skirmish replays with player slots.")?;
     let mut playable = Vec::new();
@@ -115,7 +115,7 @@ pub(super) fn take_control(
 ) -> Result<u32, String> {
     let playable = playable_replay_slots(world)?;
     let mut admission = world
-        .player_setup.initial_skirmish_admission
+        .definitions.player_setup.initial_skirmish_admission
         .clone()
         .ok_or("Takeover is available for skirmish replays with player slots.")?;
     let local = requested
@@ -148,12 +148,12 @@ pub(super) fn take_control(
     }
     world.prepare_native_command_mode(GameMode::Skirmish);
     world.prepare_native_command_difficulty(code);
-    world.player_setup.replay_fork_origin = world.player_setup.initial_skirmish_admission.replace(admission);
+    world.definitions.player_setup.replay_fork_origin = world.definitions.player_setup.initial_skirmish_admission.replace(admission);
     crate::skirmish_config::saved_admission::sync_fork_controllers(world);
     for id in playable {
         let human = id == local;
         if human {
-            world.ai_manager.ai_players.remove(&id);
+            world.behavior.ai_manager.ai_players.remove(&id);
         } else if world.ai_manager_contains_player(id) {
             world.set_ai_difficulty(id, difficulty);
             world.set_ai_active(id, true);
@@ -162,18 +162,18 @@ pub(super) fn take_control(
                 continue;
             };
             world.add_ai_opponent(id, faction, difficulty);
-            if let Some(mut ai) = world.ai_manager.ai_players.remove(&id) {
+            if let Some(mut ai) = world.behavior.ai_manager.ai_players.remove(&id) {
                 ai.adopt_replay_base(world);
-                world.ai_manager.ai_players.insert(id, ai);
+                world.behavior.ai_manager.ai_players.insert(id, ai);
             }
         }
     }
     world.select_local_player(Some(local));
     world.select_objects_no_sound(local, Vec::new());
     world.set_radar_forced(false);
-    world.radar.force_on(false);
-    if let Ok(mut shroud) = world.world_services.shroud().lock() {
-        shroud.refresh_radar_shroud_for_player_into(local, world.frame, &mut world.radar);
+    world.view.radar.force_on(false);
+    if let Ok(mut shroud) = world.services.world_services.shroud().lock() {
+        shroud.refresh_radar_shroud_for_player_into(local, world.timing.frame, &mut world.view.radar);
     }
     Ok(local)
 }
@@ -196,16 +196,16 @@ mod tests {
     #[test]
     fn replay_fork_changes_only_controllers_and_retains_played_position() {
         let mut world = replay_world();
-        world.frame = 555;
+        world.timing.frame = 555;
         world.get_player_mut(0).unwrap().resources.supplies = 123;
         world.get_player_mut(1).unwrap().resources.supplies = 655;
-        let rng = world.logic_random.seed_words();
+        let rng = world.timing.logic_random.seed_words();
         let local = take_control(&mut world, Some(1), AIDifficulty::Hard).unwrap();
         assert_eq!(local, 1);
         assert_eq!(world.local_player_id(), Some(1));
         assert_eq!(world.game_mode(), GameMode::Skirmish);
-        assert_eq!(world.frame, 555);
-        assert_eq!(world.logic_random.seed_words(), rng);
+        assert_eq!(world.timing.frame, 555);
+        assert_eq!(world.timing.logic_random.seed_words(), rng);
         assert_eq!(world.get_player(0).unwrap().resources.supplies, 123);
         assert_eq!(world.get_player(1).unwrap().resources.supplies, 655);
         assert!(world.get_player(1).unwrap().is_human);
@@ -213,7 +213,7 @@ mod tests {
         assert!(!world.get_player(0).unwrap().is_human);
         assert!(world.is_host_ai_active(0));
         assert_eq!(world.host_ai_difficulty(0), Some(AIDifficulty::Hard));
-        let admission = world.player_setup.initial_skirmish_admission.as_ref().unwrap();
+        let admission = world.definitions.player_setup.initial_skirmish_admission.as_ref().unwrap();
         admission.validate().unwrap();
         assert_eq!(admission.local_slot, Some(1));
         assert_eq!(
@@ -227,22 +227,22 @@ mod tests {
     fn replay_fork_picker_includes_ai_and_never_converts_a_finished_match() {
         let mut world = replay_world();
         assert_eq!(playable_replay_slots(&world).unwrap(), [0, 1]);
-        let original = world.player_setup.initial_skirmish_admission.clone();
+        let original = world.definitions.player_setup.initial_skirmish_admission.clone();
         world.get_player_mut(1).unwrap().is_alive = false;
         assert!(playable_replay_slots(&world).is_err());
         assert!(take_control(&mut world, Some(0), AIDifficulty::Easy).is_err());
         assert_eq!(world.game_mode(), GameMode::Replay);
-        assert_eq!(world.player_setup.initial_skirmish_admission, original);
+        assert_eq!(world.definitions.player_setup.initial_skirmish_admission, original);
     }
 
     #[test]
     fn replay_fork_rejects_invalid_target_without_losing_replay() {
         let mut world = replay_world();
         let observer = world.local_player_id();
-        let initial = world.player_setup.initial_skirmish_admission.clone();
+        let initial = world.definitions.player_setup.initial_skirmish_admission.clone();
         assert!(take_control(&mut world, Some(99), AIDifficulty::Hard).is_err());
         assert_eq!(world.local_player_id(), observer);
-        assert_eq!(world.player_setup.initial_skirmish_admission, initial);
+        assert_eq!(world.definitions.player_setup.initial_skirmish_admission, initial);
         assert_eq!(world.game_mode(), GameMode::Replay);
         assert_eq!(world.host_ai_difficulty(1), Some(AIDifficulty::Medium));
         assert_eq!(take_control(&mut world, None, AIDifficulty::Easy), Ok(0));
@@ -253,7 +253,7 @@ mod tests {
 impl CnCGameEngine {
     pub(super) fn replay_frame_count(&self) -> u32 {
         self.game_logic
-            .replay_pending
+            .timing.replay_pending
             .recorder_owned()
             .current_replay_frame_count()
     }
@@ -262,10 +262,10 @@ impl CnCGameEngine {
         if self.game_logic.game_mode() != GameMode::Replay
             || !self
                 .game_logic
-                .replay_pending
+                .timing.replay_pending
                 .recorder_owned()
                 .is_playback()
-            || self.current_state != GameState::InGame
+            || self.transition.current_state != GameState::InGame
         {
             return Err("Wait for the replay to finish loading.".into());
         }
@@ -275,37 +275,37 @@ impl CnCGameEngine {
         } else {
             target.min(duration - 1)
         };
-        let frame = self.game_logic.frame;
+        let frame = self.game_logic.timing.frame;
         if target < frame {
             self.require_native_world_boundary("Rewind replay")
                 .map_err(|e| e.to_string())?;
             // Re-open on a private reader before retiring anything. The
             // original remains playable after missing files or bad headers.
-            let reader = self.game_logic.replay_pending.reopen_for_seek()?;
+            let reader = self.game_logic.timing.replay_pending.reopen_for_seek()?;
             if !self.clear_receiving_game_data(false)? {
                 return Err("The current replay could not be restarted.".into());
             }
-            self.game_logic.replay_pending = reader;
+            self.game_logic.timing.replay_pending = reader;
             if let Some(seed) = self.game_logic.admit_replay_random_seed() {
-                self.game_client.seed_presentation_random(seed);
-                self.game_client
+                self.control.game_client.seed_presentation_random(seed);
+                self.control.game_client
                     .particle_systems_mut()
                     .seed_presentation_random(seed);
             }
             self.dispatch_receiving_recorder_lifecycle()?;
             let pending = self
-                .pending_match_start
+                .transition.pending_match_start
                 .as_mut()
                 .filter(|pending| pending.request.mode == GameMode::Replay)
                 .ok_or("The replay could not be loaded.")?;
             // Keep an explicit target even for frame zero. The GPUI session
             // changes epoch on reload and must stay paused at the first frame.
             pending.replay_seek_target = Some(target);
-            self.replay_seek_target = pending.replay_seek_target;
+            self.replay.seek_target = pending.replay_seek_target;
         } else {
-            self.replay_seek_target = (target != frame).then_some(target);
+            self.replay.seek_target = (target != frame).then_some(target);
         }
-        self.replay_fast_forward = false;
+        self.replay.fast_forward = false;
         Ok(())
     }
 }

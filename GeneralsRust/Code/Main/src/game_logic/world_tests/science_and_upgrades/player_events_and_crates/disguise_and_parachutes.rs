@@ -31,7 +31,7 @@ fn disguise_transition_halfpoint_commits_appearance() {
         assert!(t.is_disguise_transitioning());
         assert!(!t.status.disguised, "pre-halfpoint not yet DISGUISED");
         assert!(t.status.stealthed);
-        assert!(t.disguise.pending_template.is_some());
+        assert!(t.sensors.disguise.pending_template.is_some());
     }
     // Just before halfpoint
     for _ in 0..(BOMB_TRUCK_DISGUISE_TRANSITION_FRAMES / 2 - 2) {
@@ -51,7 +51,7 @@ fn disguise_transition_halfpoint_commits_appearance() {
     }
     let t = game_logic.host_object(truck_id).unwrap();
     assert!(t.status.disguised, "halfpoint commits DISGUISED");
-    assert_eq!(t.disguise.shown_template.as_deref(), Some("TestTank"));
+    assert_eq!(t.sensors.disguise.shown_template.as_deref(), Some("TestTank"));
     assert!(
         game_logic.bomb_truck_disguise().transition_halfpoints >= 1,
         "halfpoint counter must advance"
@@ -97,8 +97,8 @@ fn disguise_copies_already_disguised_template() {
     {
         let a = game_logic.host_object(truck_a).expect("a");
         assert!(a.is_disguised());
-        assert_eq!(a.disguise.shown_template.as_deref(), Some("TestTank"));
-        assert_eq!(a.disguise.shown_team, Some(Team::USA));
+        assert_eq!(a.sensors.disguise.shown_template.as_deref(), Some("TestTank"));
+        assert_eq!(a.sensors.disguise.shown_team, Some(Team::USA));
     }
 
     // B disguises as A (already disguised) → must copy TestTank/USA, not BombTruck/GLA.
@@ -119,11 +119,11 @@ fn disguise_copies_already_disguised_template() {
     let b = game_logic.host_object(truck_b).expect("b after copy");
     assert!(b.is_disguised(), "B must disguise");
     assert_eq!(
-        b.disguise.shown_template.as_deref(),
+        b.sensors.disguise.shown_template.as_deref(),
         Some("TestTank"),
         "must copy A's disguise template, not A's true bomb-truck name"
     );
-    assert_eq!(b.disguise.shown_team, Some(Team::USA));
+    assert_eq!(b.sensors.disguise.shown_team, Some(Team::USA));
     assert!(
         game_logic.bomb_truck_disguise().disguise_copies >= 1,
         "disguise-copy residual counter must advance"
@@ -147,11 +147,11 @@ fn america_parachute_midair_death_free_fall_damages_rider() {
         o
     });
     // Ensure chute template.
-    if !logic.templates.contains_key(HIJACKER_PARACHUTE_NAME) {
+    if !logic.definitions.templates.contains_key(HIJACKER_PARACHUTE_NAME) {
         let mut ct = ThingTemplate::new(HIJACKER_PARACHUTE_NAME);
         ct.add_kind_of(KindOf::Vehicle).set_health(1.0);
         logic
-            .templates
+            .definitions.templates
             .insert(HIJACKER_PARACHUTE_NAME.to_string(), ct);
     }
     let thr = significantly_above_terrain_threshold();
@@ -165,7 +165,7 @@ fn america_parachute_midair_death_free_fall_damages_rider() {
         .expect("chute");
     {
         let c = logic.objects.get_mut(&chute_id).unwrap();
-        c.passengers.max_transport = 1;
+        c.transit.passengers.max_transport = 1;
         let _ = c.enter_transport(hid);
         c.apply_eject_parachuting();
         c.set_status_parachute_open(true);
@@ -181,10 +181,10 @@ fn america_parachute_midair_death_free_fall_damages_rider() {
             &mut Default::default(),
             fixture_partition_h,
         );
-        h.health.current = h.health.maximum;
+        h.active_body_ledger.health.current = h.active_body_ledger.health.maximum;
     }
-    let hp_before = logic.objects[&hid].health.current;
-    let max_hp = logic.objects[&hid].health.maximum;
+    let hp_before = logic.objects[&hid].active_body_ledger.health.current;
+    let max_hp = logic.objects[&hid].active_body_ledger.health.maximum;
 
     assert!(
         logic.destroy_eject_parachute_midair(chute_id).unwrap(),
@@ -192,23 +192,23 @@ fn america_parachute_midair_death_free_fall_damages_rider() {
     );
     assert_eq!(logic.usa_pilot_registry().free_fall_damages, 1);
     let h = &logic.objects[&hid];
-    assert!(h.contained_by.is_none(), "removeAllContained on chute die");
+    assert!(h.transit.contained_by.is_none(), "removeAllContained on chute die");
     assert!(!h.is_parachute_open(), "chute closed residual");
     assert!(
-        h.physics_motion.is_in_freefall || !h.is_alive(),
+        h.motion.physics_motion.is_in_freefall || !h.is_alive(),
         "setIsInFreeFall residual"
     );
-    assert!(h.physics_motion.allow_to_fall || !h.is_alive(), "setAllowToFall residual");
+    assert!(h.motion.physics_motion.allow_to_fall || !h.is_alive(), "setAllowToFall residual");
     let expected = free_fall_damage_amount(max_hp);
     assert!(
-        (hp_before - h.health.current - expected).abs() < 0.1 || !h.is_alive(),
+        (hp_before - h.active_body_ledger.health.current - expected).abs() < 0.1 || !h.is_alive(),
         "FreeFallDamagePercent residual dmg {}, hp {} → {}",
         expected,
         hp_before,
-        h.health.current
+        h.active_body_ledger.health.current
     );
     assert!(
-        logic.bombs.car_bomb.airborne_parachute_free_falls >= 1,
+        logic.weapons.bombs.car_bomb.airborne_parachute_free_falls >= 1,
         "container FreeFallDamage counter"
     );
 }
@@ -236,7 +236,7 @@ fn america_parachute_land_releases_hijacker() {
         let v = logic.objects.get_mut(&vid).unwrap();
         v.apply_hijacked_from_with_partition_owner(
             None,
-            logic.frame,
+            logic.timing.frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
             &mut logic.partition_manager,
         );
@@ -247,7 +247,7 @@ fn america_parachute_land_releases_hijacker() {
         );
     }
     {
-        let frame = logic.frame;
+        let frame = logic.timing.frame;
         let (h, partition) = logic.host_object_and_partition_mut(hid).unwrap();
         h.begin_hijacker_in_vehicle_with_partition_owner(
             vid,
@@ -260,7 +260,7 @@ fn america_parachute_land_releases_hijacker() {
     {
         let v = logic.objects.get_mut(&vid).unwrap();
         v.status.destroyed = true;
-        v.health.current = 0.0;
+        v.active_body_ledger.health.current = 0.0;
     }
     tick_hijacker_updates_with_bones(&mut logic);
     // C++ HijackerUpdate follows a retained (even effectively dead) target;
@@ -269,10 +269,10 @@ fn america_parachute_land_releases_hijacker() {
     logic.partition_manager.unregister_object(vid.0);
     tick_hijacker_updates_with_bones(&mut logic);
     let chute_id = logic.objects[&hid]
-        .contained_by
+        .transit.contained_by
         .expect("rider in AmericaParachute");
     assert_eq!(
-        logic.objects[&chute_id].template_name,
+        logic.objects[&chute_id].identity.template_name,
         HIJACKER_PARACHUTE_NAME
     );
 
@@ -288,7 +288,7 @@ fn america_parachute_land_releases_hijacker() {
         {
             break;
         }
-        if logic.objects[&hid].contained_by.is_none() && !logic.objects[&hid].is_parachuting() {
+        if logic.objects[&hid].transit.contained_by.is_none() && !logic.objects[&hid].is_parachuting() {
             break;
         }
     }
@@ -296,7 +296,7 @@ fn america_parachute_land_releases_hijacker() {
 
     let h = logic.objects.get(&hid).expect("hijacker survives land");
     assert!(h.is_alive());
-    assert!(h.contained_by.is_none(), "removeAllContained on land");
+    assert!(h.transit.contained_by.is_none(), "removeAllContained on land");
     assert!(!h.is_parachuting(), "rider clears parachuting on land");
     assert!(!h.status.masked);
     assert!(h.is_selectable() || !h.status.unselectable);
@@ -306,7 +306,7 @@ fn america_parachute_land_releases_hijacker() {
         h.get_position().y
     );
     assert!(
-        logic.bombs.car_bomb.airborne_parachute_lands >= 1,
+        logic.weapons.bombs.car_bomb.airborne_parachute_lands >= 1,
         "ParachuteContain onCollide land counter"
     );
     // Chute destroyed after land.
@@ -330,7 +330,7 @@ fn parachute_land_use_spawn_rally_point_walks_factory_exit() {
     let mut logic = GameLogic::new();
     let mut factory_t = ThingTemplate::new("SpawnRallyFactory");
     factory_t.add_kind_of(KindOf::Structure).set_health(1000.0);
-    factory_t.production_exit_metadata = Some(ProductionExitMetadata {
+    factory_t.construction.production_exit_metadata = Some(ProductionExitMetadata {
         style: ProductionExitStyle::Default,
         unit_create_point: [-10.0, -30.0, 0.0],
         natural_rally_point: [53.0, -30.0, 0.0],
@@ -341,19 +341,19 @@ fn parachute_land_use_spawn_rally_point_walks_factory_exit() {
         grant_temporary_stealth_frames: 0,
     });
     logic
-        .templates
+        .definitions.templates
         .insert("SpawnRallyFactory".into(), factory_t);
-    if !logic.templates.contains_key(HIJACKER_PARACHUTE_NAME) {
+    if !logic.definitions.templates.contains_key(HIJACKER_PARACHUTE_NAME) {
         let mut ct = ThingTemplate::new(HIJACKER_PARACHUTE_NAME);
         ct.add_kind_of(KindOf::Vehicle).set_health(1.0);
         logic
-            .templates
+            .definitions.templates
             .insert(HIJACKER_PARACHUTE_NAME.to_string(), ct);
     }
-    if !logic.templates.contains_key("AmericaInfantryRanger") {
+    if !logic.definitions.templates.contains_key("AmericaInfantryRanger") {
         let mut rt = ThingTemplate::new("AmericaInfantryRanger");
         rt.add_kind_of(KindOf::Infantry).set_health(100.0);
-        logic.templates.insert("AmericaInfantryRanger".into(), rt);
+        logic.definitions.templates.insert("AmericaInfantryRanger".into(), rt);
     }
 
     let factory_pos = glam::Vec3::new(100.0, 0.0, 100.0);
@@ -361,7 +361,7 @@ fn parachute_land_use_spawn_rally_point_walks_factory_exit() {
         .create_object("SpawnRallyFactory", Team::USA, factory_pos)
         .expect("factory");
     if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(factory_id) {
-        o.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
+        o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
         o.set_orientation_with_partition_owner(0.0, fixture_partition_o);
     }
 
@@ -375,17 +375,17 @@ fn parachute_land_use_spawn_rally_point_walks_factory_exit() {
         .expect("rider");
     {
         let chute = logic.objects.get_mut(&chute_id).unwrap();
-        chute.passengers.max_transport = 1;
-        chute.producer_id = Some(factory_id);
+        chute.transit.passengers.max_transport = 1;
+        chute.work.producer_id = Some(factory_id);
         chute.apply_eject_parachuting();
-        if !chute.enter_transport(rider_id) && !chute.occupants.contains(&rider_id) {
-            chute.occupants.push(rider_id);
+        if !chute.enter_transport(rider_id) && !chute.transit.occupants.contains(&rider_id) {
+            chute.transit.occupants.push(rider_id);
         }
     }
     {
         let (r, fixture_partition_r) = logic.host_object_and_partition_mut(rider_id).unwrap();
         r.set_contained_by_with_partition_owner(Some(chute_id), true, fixture_partition_r);
-        r.producer_id = Some(chute_id);
+        r.work.producer_id = Some(chute_id);
         r.apply_eject_parachuting();
     }
 
@@ -395,7 +395,7 @@ fn parachute_land_use_spawn_rally_point_walks_factory_exit() {
         if logic
             .objects
             .get(&rider_id)
-            .is_some_and(|r| r.contained_by.is_none() && !r.is_parachuting())
+            .is_some_and(|r| r.transit.contained_by.is_none() && !r.is_parachuting())
         {
             break;
         }
@@ -405,7 +405,7 @@ fn parachute_land_use_spawn_rally_point_walks_factory_exit() {
     let exit = factory
         .thing()
         .template
-        .production_exit_metadata
+        .construction.production_exit_metadata
         .expect("exit");
     let create =
         crate::game_logic::host_production_buildable_command_residual::transform_model_exit_offset(
@@ -447,7 +447,7 @@ fn parachute_land_without_spawn_rally_idles_at_lz() {
     let mut logic = GameLogic::new();
     let mut factory_t = ThingTemplate::new("NoSpawnRallyFactory");
     factory_t.add_kind_of(KindOf::Structure).set_health(1000.0);
-    factory_t.production_exit_metadata = Some(ProductionExitMetadata {
+    factory_t.construction.production_exit_metadata = Some(ProductionExitMetadata {
         style: ProductionExitStyle::Default,
         unit_create_point: [-10.0, -30.0, 0.0],
         natural_rally_point: [53.0, -30.0, 0.0],
@@ -458,19 +458,19 @@ fn parachute_land_without_spawn_rally_idles_at_lz() {
         grant_temporary_stealth_frames: 0,
     });
     logic
-        .templates
+        .definitions.templates
         .insert("NoSpawnRallyFactory".into(), factory_t);
-    if !logic.templates.contains_key(HIJACKER_PARACHUTE_NAME) {
+    if !logic.definitions.templates.contains_key(HIJACKER_PARACHUTE_NAME) {
         let mut ct = ThingTemplate::new(HIJACKER_PARACHUTE_NAME);
         ct.add_kind_of(KindOf::Vehicle).set_health(1.0);
         logic
-            .templates
+            .definitions.templates
             .insert(HIJACKER_PARACHUTE_NAME.to_string(), ct);
     }
-    if !logic.templates.contains_key("AmericaInfantryRanger") {
+    if !logic.definitions.templates.contains_key("AmericaInfantryRanger") {
         let mut rt = ThingTemplate::new("AmericaInfantryRanger");
         rt.add_kind_of(KindOf::Infantry).set_health(100.0);
-        logic.templates.insert("AmericaInfantryRanger".into(), rt);
+        logic.definitions.templates.insert("AmericaInfantryRanger".into(), rt);
     }
 
     let factory_id = logic
@@ -481,7 +481,7 @@ fn parachute_land_without_spawn_rally_idles_at_lz() {
         )
         .expect("factory");
     if let Some(o) = logic.host_object_mut(factory_id) {
-        o.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
+        o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
     }
 
     let high = PARACHUTE_OPEN_DIST + 80.0;
@@ -494,17 +494,17 @@ fn parachute_land_without_spawn_rally_idles_at_lz() {
         .expect("rider");
     {
         let chute = logic.objects.get_mut(&chute_id).unwrap();
-        chute.passengers.max_transport = 1;
-        chute.producer_id = Some(factory_id);
+        chute.transit.passengers.max_transport = 1;
+        chute.work.producer_id = Some(factory_id);
         chute.apply_eject_parachuting();
-        if !chute.enter_transport(rider_id) && !chute.occupants.contains(&rider_id) {
-            chute.occupants.push(rider_id);
+        if !chute.enter_transport(rider_id) && !chute.transit.occupants.contains(&rider_id) {
+            chute.transit.occupants.push(rider_id);
         }
     }
     {
         let (r, fixture_partition_r) = logic.host_object_and_partition_mut(rider_id).unwrap();
         r.set_contained_by_with_partition_owner(Some(chute_id), true, fixture_partition_r);
-        r.producer_id = Some(chute_id);
+        r.work.producer_id = Some(chute_id);
         r.apply_eject_parachuting();
     }
 
@@ -514,7 +514,7 @@ fn parachute_land_without_spawn_rally_idles_at_lz() {
         if logic
             .objects
             .get(&rider_id)
-            .is_some_and(|r| r.contained_by.is_none() && !r.is_parachuting())
+            .is_some_and(|r| r.transit.contained_by.is_none() && !r.is_parachuting())
         {
             break;
         }
@@ -542,11 +542,11 @@ fn america_parachute_empty_dies_midair_after_rider_loss() {
     };
     use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
     let mut logic = GameLogic::new();
-    if !logic.templates.contains_key(HIJACKER_PARACHUTE_NAME) {
+    if !logic.definitions.templates.contains_key(HIJACKER_PARACHUTE_NAME) {
         let mut ct = ThingTemplate::new(HIJACKER_PARACHUTE_NAME);
         ct.add_kind_of(KindOf::Vehicle).set_health(1.0);
         logic
-            .templates
+            .definitions.templates
             .insert(HIJACKER_PARACHUTE_NAME.to_string(), ct);
     }
     let high = (PARACHUTE_OPEN_DIST + significantly_above_terrain_threshold()).max(180.0);
@@ -563,11 +563,11 @@ fn america_parachute_empty_dies_midair_after_rider_loss() {
     logic.objects.insert(hid, Object::new(rt, hid, Team::USA));
     {
         let c = logic.objects.get_mut(&chute_id).unwrap();
-        c.passengers.max_transport = 1;
+        c.transit.passengers.max_transport = 1;
         c.apply_eject_parachuting();
         if !c.enter_transport(hid) {
-            if !c.occupants.contains(&hid) {
-                c.occupants.push(hid);
+            if !c.transit.occupants.contains(&hid) {
+                c.transit.occupants.push(hid);
             }
         }
     }
@@ -591,7 +591,7 @@ fn america_parachute_empty_dies_midair_after_rider_loss() {
     // Shoot the rider, not the chute — C++ containCount==0 kill is altitude-independent.
     {
         let h = logic.objects.get_mut(&hid).unwrap();
-        h.health.current = 0.0;
+        h.active_body_ledger.health.current = 0.0;
         h.status.destroyed = true;
         h.status.effectively_dead = true;
     }

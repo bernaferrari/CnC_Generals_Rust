@@ -94,7 +94,7 @@ impl GameLogic {
                 }
                 let pos = obj.get_position();
                 let distance = (pos - origin).length();
-                let radius = base_selection_radius.max(obj.selection_radius);
+                let radius = base_selection_radius.max(obj.display.selection_radius);
                 if distance > radius {
                     return None;
                 }
@@ -180,10 +180,10 @@ impl GameLogic {
             .objects
             .get(&id)
             .map(|obj| {
-                let meta = obj.thing().template.hack_internet_ai_update;
+                let meta = obj.thing().template.powers.hack_internet_ai_update;
                 // C++ HackInternetAIUpdate::getPackTime (HackInternetAIUpdate.cpp:159):
                 // contained hackers return 0 so they do not need to pack when exiting.
-                let pack_frames = if obj.contained_by.is_some() {
+                let pack_frames = if obj.transit.contained_by.is_some() {
                     0
                 } else {
                     meta.map(|meta| meta.pack_time_frames).unwrap_or(0)
@@ -196,23 +196,23 @@ impl GameLogic {
                 0.0,
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER,
             ));
-        match self.income.hacker_income.pack_phase(id) {
+        match self.economy.income.hacker_income.pack_phase(id) {
             // C++ HackInternetAIUpdate::aiDoCommand (HackInternetAIUpdate.cpp:113-125):
             // while already PACKING, replace m_pendingCommand without re-entering
             // PackingState (no timer reset, no RNG draw, no duplicate UnitPack audio).
             Some(HackerInternetPhase::Packing) => {
-                self.income.hacker_income.replace_packing_command(id, pending, source);
+                self.economy.income.hacker_income.replace_packing_command(id, pending, source);
                 return true;
             }
             Some(HackerInternetPhase::Hacking) => {
                 let pack_frames = vary_hacker_pack_unpack_frames(
                     base_pack_frames,
                     variation_factor,
-                    &self.logic_random,
+                    &self.timing.logic_random,
                 );
                 if self
-                    .income.hacker_income
-                    .request_pack(id, self.frame, pack_frames, pending, source)
+                    .economy.income.hacker_income
+                    .request_pack(id, self.timing.frame, pack_frames, pending, source)
                 {
                     self.special_ability_set_pack_model(id, false, true, false);
                     self.queue_resolved_per_unit_sound(

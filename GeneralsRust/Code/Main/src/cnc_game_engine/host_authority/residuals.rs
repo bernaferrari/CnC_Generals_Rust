@@ -4,7 +4,7 @@ impl CnCGameEngine {
     #[inline]
     pub(in crate::cnc_game_engine) fn host_update_ui_state(&mut self, player_id: u32) -> crate::ui::GameUIState {
         // Prefer last presentation UI residual when freeze installed.
-        if let Some(ui) = self.last_ui_state.clone() {
+        if let Some(ui) = self.control.last_ui_state.clone() {
             let _ = player_id;
             return ui;
         }
@@ -12,14 +12,14 @@ impl CnCGameEngine {
         if let Some(pres) = self.last_presentation_frame.clone() {
             let mut ui = crate::ui::GameUIState::default();
             pres.apply_to_ui_state(&mut ui);
-            self.last_ui_state = Some(ui.clone());
+            self.control.last_ui_state = Some(ui.clone());
             let _ = player_id;
             return ui;
         }
         // Fail-closed boot default (no dual-read). Stamp empty residual.
         let _ = player_id;
         let ui = crate::ui::GameUIState::default();
-        self.last_ui_state = Some(ui.clone());
+        self.control.last_ui_state = Some(ui.clone());
         ui
     }
 
@@ -27,7 +27,7 @@ impl CnCGameEngine {
     #[inline]
     pub(in crate::cnc_game_engine) fn host_is_in_shell_game(&self) -> bool {
         // Prefer host_match_in_shell residual after match stamp.
-        if let Some(v) = self.host_match_in_shell {
+        if let Some(v) = self.match_view.in_shell {
             return v;
         }
         // Fail-closed boot default true (menu/shell before match stamp).
@@ -43,14 +43,14 @@ impl CnCGameEngine {
         let half_h = height * 0.5;
         let min = glam::Vec3::new(-half_w, 0.0, -half_h);
         let max = glam::Vec3::new(half_w, 0.0, half_h);
-        if self.host_match_world_bounds != Some((min, max)) {
+        if self.match_view.world_bounds != Some((min, max)) {
             self.with_native_camera_input_effects(|logic, effects, _| {
                 logic.apply_session_control_op_with_effects(
                     crate::game_logic::SessionControlOp::OverrideWorldSize { width, height },
                     effects,
                 )
             }).expect("world-size session operation cannot fail");
-            self.host_match_world_bounds = Some((min, max));
+            self.match_view.world_bounds = Some((min, max));
         }
     }
 
@@ -61,7 +61,7 @@ impl CnCGameEngine {
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             return pres.world_env.world_bounds_vec3();
         }
-        if let Some(b) = self.host_match_world_bounds {
+        if let Some(b) = self.match_view.world_bounds {
             return b;
         }
         // Fail-closed boot default (no dual-read).
@@ -74,13 +74,13 @@ impl CnCGameEngine {
         // Prefer host residual when stamped for local player.
         if player_id
             == self
-                .host_match_local_player_id
+                .match_view.local_player_id
                 .unwrap_or(self.current_player_id)
         {
-            if let Some(cached) = self.host_match_first_opponent_id {
+            if let Some(cached) = self.match_view.first_opponent_id {
                 return cached;
             }
-        } else if let Some(players) = self.host_match_diplomacy_players.as_ref() {
+        } else if let Some(players) = self.match_view.diplomacy_players.as_ref() {
             // Warm diplomacy: fail-closed opponent lookup without live dual-read.
             return players.iter().find(|p| p.id != player_id).map(|p| p.id);
         } else if let Some(pres) = self.last_presentation_frame.as_ref() {
@@ -126,13 +126,13 @@ impl CnCGameEngine {
             // pulses on completed shell ticks, never on extra GPU presents.
             #[cfg(feature = "game_client")]
             for _ in previous_frame..self.game_logic.get_frame() {
-                self.game_client.fx_mut().tick_scene_dynamic_lights();
+                self.control.game_client.fx_mut().tick_scene_dynamic_lights();
             }
             // The menu camera updates independently. Publish the completed
             // shell tick so Draw also sees current poses and new Objects.
             let frame = self.host_build_presentation(false)?;
             self.last_presentation_frame = Some(frame.into());
-            self.render_pipeline
+            self.render.render_pipeline
                 .set_presentation_frame(self.last_presentation_frame.clone());
         }
         Ok(())
@@ -195,22 +195,22 @@ impl CnCGameEngine {
     ) {
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             // Freeze still preferred when installed (presentation owns residual clocks).
-            self.host_match_visual_speed = Some(pres.visual_speed_multiplier);
-            self.host_match_time_frozen = Some(pres.time_frozen_for_simulation || self.game_paused);
-            self.host_match_total_play_time = Some(pres.total_play_time_seconds);
-            self.host_match_logic_frame = Some(pres.frame.0);
-            self.host_match_logic_steps = Some((
-                pres.logic_steps_run,
-                pres.logic_steps_budget_hit,
-                pres.logic_steps_accumulated_seconds,
+            self.match_view.visual_speed = Some(pres.timing.visual_speed_multiplier);
+            self.match_view.time_frozen = Some(pres.timing.time_frozen_for_simulation || self.pause.game_paused);
+            self.match_view.total_play_time = Some(pres.match_info.total_play_time_seconds);
+            self.match_view.logic_frame = Some(pres.frame.0);
+            self.match_view.logic_steps = Some((
+                pres.timing.logic_steps_run,
+                pres.timing.logic_steps_budget_hit,
+                pres.timing.logic_steps_accumulated_seconds,
             ));
             return;
         }
-        self.host_match_visual_speed = self.host_match_visual_speed.or(Some(1.0));
-        self.host_match_time_frozen = Some(self.game_paused);
-        self.host_match_total_play_time = self.host_match_total_play_time.or(Some(0.0));
-        self.host_match_logic_frame = Some(snap.frame);
-        self.host_match_logic_steps = Some((
+        self.match_view.visual_speed = self.match_view.visual_speed.or(Some(1.0));
+        self.match_view.time_frozen = Some(self.pause.game_paused);
+        self.match_view.total_play_time = self.match_view.total_play_time.or(Some(0.0));
+        self.match_view.logic_frame = Some(snap.frame);
+        self.match_view.logic_steps = Some((
             snap.steps_run as u32,
             snap.budget_hit,
             snap.accumulated_time_seconds,
@@ -224,10 +224,10 @@ impl CnCGameEngine {
         // Supplies residual via host-support authority.
         let pid = self.current_player_id;
         if let Some(frame) = self.last_presentation_frame.as_ref() {
-            if frame.local_player_id == pid && (frame.local_supplies as u32) >= floor {
+            if frame.local.player_id == pid && (frame.local.supplies as u32) >= floor {
                 return;
             }
-        } else if self.host_match_local_supplies.is_some_and(|s| s >= floor) {
+        } else if self.local.local_supplies.is_some_and(|s| s >= floor) {
             return;
         }
         self.host_game_logic_mut().apply_host_support_op(
@@ -238,7 +238,7 @@ impl CnCGameEngine {
         );
     }
 
-    /// Clear all host_match_* (reset/load/start boundaries).
+    /// Discard every fact published by the previous match.
     #[inline]
     pub(in crate::cnc_game_engine) fn host_clear_match(&mut self) {
         // A completed/reset/replaced world must not leave a modal legacy popup
@@ -251,47 +251,15 @@ impl CnCGameEngine {
         // Carrier provenance cannot cross reset/load/new-match boundaries: an
         // object ID or deferred command fingerprint from an earlier world must
         // never qualify a later deposit.
-        self.physical_gather_carrier_ids.clear();
-        self.pending_physical_gather_attempts.clear();
-        self.popup_host_pause_owned = false;
-        self.popup_host_pause_music = false;
-        self.host_match_map_name = None;
-        self.host_match_local_player_id = None;
-        self.host_match_ai_difficulty = None;
-        self.host_match_visual_speed = None;
-        self.host_match_time_frozen = None;
-        self.host_match_total_play_time = None;
-        self.host_match_logic_frame = None;
-        self.host_match_logic_steps = None;
-        self.host_visual_logic_frame_applied = None;
-        self.host_snow_logic_frame_applied = None;
-        self.host_match_in_replay = None;
-        self.host_match_in_shell = None;
-        self.host_match_local_team = None;
-        self.host_match_diplomacy_players = None;
-        self.host_match_known_template_names = None;
-        self.host_match_unlocked_sciences = None;
-        self.game_logic.session_view.camera.camera_follow_factor = -1.0;
-        self.host_match_local_barracks_ids = None;
-        self.host_match_local_producer_ids = None;
-        self.host_match_local_unfinished_producer_ids = None;
-        self.host_match_local_team_sample_pos = None;
-        self.host_match_over = None;
-        self.host_match_victory_label = None;
-        self.host_match_victory_winner = None;
-        self.host_match_victory_summary = None;
-        self.host_match_selected_ids = None;
-        self.host_match_purchasable_sciences = None;
-        self.host_match_local_science_purchase_points = None;
-        self.host_match_local_supplies = None;
-        self.host_match_boot_victory_condition = None;
-        self.host_legal_build_cache_frame = None;
-        self.host_legal_build_cache.clear();
-        // Also clear residuals added after Wave 844.
-        self.host_match_first_opponent_id = None;
-        self.host_match_game_mode = None;
-        self.host_match_in_multiplayer = None;
-        self.host_match_world_bounds = None;
+        self.orders.physical_gather_carrier_ids.clear();
+        self.orders.pending_physical_gather_attempts.clear();
+        self.pause.popup_host_pause_owned = false;
+        self.pause.popup_host_pause_music = false;
+        self.match_view = Default::default();
+        self.local = Default::default();
+        self.effects.host_visual_logic_frame_applied = None;
+        self.effects.host_snow_logic_frame_applied = None;
+        self.game_logic.view.session_view.camera.camera_follow_factor = -1.0;
     }
 
     /// Keep host_match_* sim timing residuals warm after host ticks.
@@ -300,30 +268,30 @@ impl CnCGameEngine {
         // Prefer presentation freeze; cold path keeps prior residual
         // or fail-closed zeros (ticks stamp via SimTimingSnapshot return — no live probe).
         if let Some(pres) = self.last_presentation_frame.as_ref() {
-            self.host_match_visual_speed = Some(pres.visual_speed_multiplier);
-            self.host_match_time_frozen = Some(pres.time_frozen_for_simulation || self.game_paused);
-            self.host_match_total_play_time = Some(pres.total_play_time_seconds);
-            self.host_match_logic_frame = Some(pres.frame.0);
-            self.host_match_logic_steps = Some((
-                pres.logic_steps_run,
-                pres.logic_steps_budget_hit,
-                pres.logic_steps_accumulated_seconds,
+            self.match_view.visual_speed = Some(pres.timing.visual_speed_multiplier);
+            self.match_view.time_frozen = Some(pres.timing.time_frozen_for_simulation || self.pause.game_paused);
+            self.match_view.total_play_time = Some(pres.match_info.total_play_time_seconds);
+            self.match_view.logic_frame = Some(pres.frame.0);
+            self.match_view.logic_steps = Some((
+                pres.timing.logic_steps_run,
+                pres.timing.logic_steps_budget_hit,
+                pres.timing.logic_steps_accumulated_seconds,
             ));
             return;
         }
         // No sim_timing_snapshot dual-read on cold residual path.
-        self.host_match_visual_speed = self.host_match_visual_speed.or(Some(1.0));
-        self.host_match_time_frozen = Some(self.game_paused);
-        self.host_match_total_play_time = self.host_match_total_play_time.or(Some(0.0));
-        self.host_match_logic_frame = self.host_match_logic_frame.or(Some(0));
-        self.host_match_logic_steps = self.host_match_logic_steps.or(Some((0, false, 0.0)));
+        self.match_view.visual_speed = self.match_view.visual_speed.or(Some(1.0));
+        self.match_view.time_frozen = Some(self.pause.game_paused);
+        self.match_view.total_play_time = self.match_view.total_play_time.or(Some(0.0));
+        self.match_view.logic_frame = self.match_view.logic_frame.or(Some(0));
+        self.match_view.logic_steps = self.match_view.logic_steps.or(Some((0, false, 0.0)));
     }
 
     /// Host multiplayer gate (network frame-data readiness).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_is_in_multiplayer_game(&self) -> bool {
         // Prefer host_match_in_multiplayer residual after stamp.
-        if let Some(v) = self.host_match_in_multiplayer {
+        if let Some(v) = self.match_view.in_multiplayer {
             return v;
         }
         // Fail-closed boot default (single-player host).
@@ -353,12 +321,12 @@ impl CnCGameEngine {
         if let Some(summary) = self
             .last_presentation_frame
             .as_ref()
-            .and_then(|f| f.victory_summary.clone())
+            .and_then(|f| f.match_info.victory_summary.clone())
         {
             return summary;
         }
         // Warm host residual is fail-closed (even empty summary).
-        if let Some(summary) = self.host_match_victory_summary.clone() {
+        if let Some(summary) = self.match_view.victory_summary.clone() {
             return summary;
         }
         // Boot residual only — no presentation summary yet. Boot default when
@@ -386,23 +354,23 @@ impl CnCGameEngine {
                 .map_err(|error| error.to_string())
         }) {
             error!("Rejecting GameLogic reset after receiving Object retirement failed: {error}");
-            self.pending_state = None;
-            self.current_state = GameState::Exiting;
+            self.transition.pending_state = None;
+            self.transition.current_state = GameState::Exiting;
             return Err(NativeBoundaryFailure::InstalledWorld(error));
         }
         self.host_advance_direct_visual_world_epoch();
         #[cfg(feature = "game_client")]
-        self.game_client.invalidate_presentation_drawable_world();
-        self.render_pipeline.invalidate_world_visual_state();
+        self.control.game_client.invalidate_presentation_drawable_world();
+        self.render.render_pipeline.invalidate_world_visual_state();
         #[cfg(feature = "game_client")]
-        self.render_pipeline.clear_native_terrain();
+        self.render.render_pipeline.clear_native_terrain();
         self.invalidate_presentation_terrain_cache();
         self.host_clear_match();
-        self.selected_objects.clear();
+        self.selection.selected_objects.clear();
         self.last_presentation_frame = None;
-        self.last_tick_meta = None;
-        self.sim_feedback.clear();
-        self.last_ui_state = None;
+        self.simulation.last_tick_meta = None;
+        self.simulation.sim_feedback.clear();
+        self.control.last_ui_state = None;
         Ok(())
     }
 
@@ -498,7 +466,7 @@ impl CnCGameEngine {
         // Barracks ensure via host-support authority.
         self.ensure_train_producer();
         if self
-            .host_match_local_barracks_ids
+            .local.local_barracks_ids
             .as_ref()
             .is_some_and(|ids| ids.contains(&id))
         {
@@ -524,7 +492,7 @@ impl CnCGameEngine {
         // Force barracks ensure via host-support authority.
         self.ensure_train_producer();
         if self
-            .host_match_local_barracks_ids
+            .local.local_barracks_ids
             .as_ref()
             .is_some_and(|ids| ids.contains(&id))
         {
@@ -610,12 +578,12 @@ impl CnCGameEngine {
         // Host legal build-code residual with per-frame cache.
         // Placement cursor/UI + pad scans share this residual (no live dual-read on hit).
         let frame = self
-            .host_match_logic_frame
+            .match_view.logic_frame
             .or_else(|| self.last_presentation_frame.as_ref().map(|p| p.frame.0))
             .unwrap_or(0);
-        if self.host_legal_build_cache_frame != Some(frame) {
-            self.host_legal_build_cache_frame = Some(frame);
-            self.host_legal_build_cache.clear();
+        if self.local.host_legal_build_cache_frame != Some(frame) {
+            self.local.host_legal_build_cache_frame = Some(frame);
+            self.local.host_legal_build_cache.clear();
         }
         let qx = (loc.x * 4.0).round() as i32;
         let qz = (loc.z * 4.0).round() as i32;
@@ -627,14 +595,14 @@ impl CnCGameEngine {
         };
         let bid = builder.map(|b| b.0).unwrap_or(0);
         let key = (team, qx, qz, th, bid);
-        if let Some(code) = self.host_legal_build_cache.get(&key).copied() {
+        if let Some(code) = self.local.host_legal_build_cache.get(&key).copied() {
             return code;
         }
         let code = self.with_native_camera_input_effects(|logic, effects, _| {
             logic
                 .legal_build_code_at_for_builder_with_effects(team, loc, template, builder, effects)
         });
-        self.host_legal_build_cache.insert(key, code);
+        self.local.host_legal_build_cache.insert(key, code);
         code
     }
 
@@ -649,12 +617,12 @@ impl CnCGameEngine {
         facing: f32,
     ) -> u32 {
         let frame = self
-            .host_match_logic_frame
+            .match_view.logic_frame
             .or_else(|| self.last_presentation_frame.as_ref().map(|p| p.frame.0))
             .unwrap_or(0);
-        if self.host_legal_build_cache_frame != Some(frame) {
-            self.host_legal_build_cache_frame = Some(frame);
-            self.host_legal_build_cache.clear();
+        if self.local.host_legal_build_cache_frame != Some(frame) {
+            self.local.host_legal_build_cache_frame = Some(frame);
+            self.local.host_legal_build_cache.clear();
         }
         let qx = (loc.x * 4.0).round() as i32;
         let qz = (loc.z * 4.0).round() as i32;
@@ -668,12 +636,12 @@ impl CnCGameEngine {
         };
         let bid = builder.map(|b| b.0).unwrap_or(0);
         let key = (team, qx, qz, th, bid);
-        if let Some(code) = self.host_legal_build_cache.get(&key).copied() {
+        if let Some(code) = self.local.host_legal_build_cache.get(&key).copied() {
             return code;
         }
         #[cfg(feature = "game_client")]
         let terrain = self
-            .render_pipeline
+            .render.render_pipeline
             .native_terrain_mut()
             .map(|terrain| terrain as &mut dyn crate::game_logic::NativeTerrainEffects);
         #[cfg(not(feature = "game_client"))]
@@ -688,7 +656,7 @@ impl CnCGameEngine {
                 builder,
                 crate::game_logic::host_production_buildable_command_residual::LOCAL_LEGAL_IGNORE_STEALTHED,
                 &mut crate::game_logic::ScriptPresentationEffects {
-                    pristine_bones: Some(self.application_assets.as_ref()),
+                    pristine_bones: Some(self.application.application_assets.as_ref()),
                     script_events: None,
                     partition: None,
                     pose_triggers: None,
@@ -700,7 +668,7 @@ impl CnCGameEngine {
                     terrain,
                 },
             );
-        self.host_legal_build_cache.insert(key, code);
+        self.local.host_legal_build_cache.insert(key, code);
         code
     }
 
@@ -801,7 +769,7 @@ impl CnCGameEngine {
         if let Some(frame) = self.last_presentation_frame.as_ref() {
             return frame.local_team();
         }
-        if let Some(team) = self.host_match_local_team {
+        if let Some(team) = self.match_view.local_team {
             return team;
         }
         // Fail-closed boot default.
@@ -820,24 +788,24 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn host_boot_victory_condition(
         &mut self,
     ) -> Option<crate::game_logic::VictoryCondition> {
-        if let Some(cached) = self.host_match_boot_victory_condition.as_ref() {
+        if let Some(cached) = self.match_view.boot_victory_condition.as_ref() {
             return *cached;
         }
         // Presentation freeze owns victory residual when installed.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
-            let v = if !pres.match_over {
+            let v = if !pres.match_info.match_over {
                 None
             } else if let Some(id) = pres.victory_winner_id() {
                 Some(crate::game_logic::VictoryCondition::Winner(id))
             } else {
                 Some(crate::game_logic::VictoryCondition::Draw)
             };
-            self.host_match_boot_victory_condition = Some(v);
+            self.match_view.boot_victory_condition = Some(v);
             return v;
         }
         // Cold boot residual fail-closed (no evaluate_victory dual-read).
         // Match-over/winner stamp only from presentation freeze or prior cache.
-        self.host_match_boot_victory_condition = Some(None);
+        self.match_view.boot_victory_condition = Some(None);
         None
     }
 
@@ -847,14 +815,14 @@ impl CnCGameEngine {
         // Presentation freeze owns match-over / victory-label.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             return (
-                pres.match_over,
-                pres.victory_label.clone().unwrap_or_default(),
+                pres.match_info.match_over,
+                pres.match_info.victory_label.clone().unwrap_or_default(),
             );
         }
-        if let Some(over) = self.host_match_over {
+        if let Some(over) = self.match_view.over {
             return (
                 over,
-                self.host_match_victory_label.clone().unwrap_or_default(),
+                self.match_view.victory_label.clone().unwrap_or_default(),
             );
         }
         // Boot residual only — no presentation frame yet (single stamped evaluate).
@@ -916,7 +884,7 @@ impl CnCGameEngine {
             std::time::Duration::from_secs_f32(self.presentation_or_boot_total_play_time());
         #[cfg(feature = "game_client")]
         let campaign_state = Some(
-            self.game_client
+            self.control.game_client
                 .campaign_manager()
                 .capture_logic_chunk_state(),
         );
@@ -926,7 +894,7 @@ impl CnCGameEngine {
             crate::save_load::campaign_header_from_campaign_manager(campaign_state.as_ref());
 
         SaveGameInfo {
-            pristine_map_name: self.host_game_logic().map_load.map_definition_source.clone(),
+            pristine_map_name: self.host_game_logic().scenario.map_load.map_definition_source.clone(),
             filename: slot.to_string(),
             display_name: display_name.to_string(),
             description: description.to_string(),

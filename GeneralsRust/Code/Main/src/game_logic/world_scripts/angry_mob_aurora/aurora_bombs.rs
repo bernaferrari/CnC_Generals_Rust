@@ -10,7 +10,7 @@ impl GameLogic {
 
     /// Host Aurora dive-bomb residual registry.
     pub fn aurora_bombs(&self) -> &crate::game_logic::host_aurora_bomb::HostAuroraBombRegistry {
-        &self.bombs.aurora_bombs
+        &self.weapons.bombs.aurora_bombs
     }
 
     #[cfg(test)]
@@ -36,12 +36,12 @@ impl GameLogic {
         } else {
             projectile_name
         };
-        if !self.templates.contains_key(name) {
+        if !self.definitions.templates.contains_key(name) {
             let mut t = ThingTemplate::new(name);
             t.add_kind_of(KindOf::Projectile)
                 .set_health(AURORA_BOMB_PROJECTILE_MAX_HEALTH)
                 .set_cost(0, 0);
-            self.templates.insert(name.to_string(), t);
+            self.definitions.templates.insert(name.to_string(), t);
         }
         let team = self
             .objects
@@ -72,11 +72,11 @@ impl GameLogic {
         // Bias downward (dive bomb).
         vel.y = vel.y.min(-min_speed * 0.35);
         if let Some(o) = self.objects.get_mut(&pid) {
-            o.payload.aurora_bomb_projectile = true;
-            o.payload.aurora_bomb_aim = Some([aim.x, aim.y, aim.z]);
-            o.payload.aurora_bomb_mission_id = Some(mission_id);
+            o.effects.payload.aurora_bomb_projectile = true;
+            o.effects.payload.aurora_bomb_aim = Some([aim.x, aim.y, aim.z]);
+            o.effects.payload.aurora_bomb_mission_id = Some(mission_id);
             o.note_producer(source_id);
-            o.health.maximum = AURORA_BOMB_PROJECTILE_MAX_HEALTH;
+            o.active_body_ledger.health.maximum = AURORA_BOMB_PROJECTILE_MAX_HEALTH;
             Self::write_object_health_authority_aware(
                 o,
                 AURORA_BOMB_PROJECTILE_MAX_HEALTH,
@@ -84,16 +84,16 @@ impl GameLogic {
             );
             o.set_physical_velocity(vel);
             o.set_orientation_with_partition_owner(dir.z.p_atan2(dir.x), &mut self.partition_manager);
-            if o.native_lifecycle.is_none() {
-                o.demise.height_die = Some(HostHeightDieData::with_target(
+            if o.life.native_lifecycle.is_none() {
+                o.life.demise.height_die = Some(HostHeightDieData::with_target(
                     AURORA_BOMB_HEIGHT_DIE_TARGET,
                     true,
-                    self.frame.saturating_add(1),
+                    self.timing.frame.saturating_add(1),
                 ));
             }
-            o.ensure_height_die(self.frame);
+            o.ensure_height_die(self.timing.frame);
         }
-        self.bombs.aurora_bombs.record_projectile_spawn();
+        self.weapons.bombs.aurora_bombs.record_projectile_spawn();
         Some(pid)
     }
 
@@ -106,7 +106,7 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let tree_move_frame = self.frame;
+        let tree_move_frame = self.timing.frame;
         use crate::game_logic::host_aurora_bomb::{
             AURORA_BOMB_LOCO_MIN_SPEED, AURORA_BOMB_LOCO_SPEED,
         };
@@ -114,12 +114,12 @@ impl GameLogic {
         let mut stale = Vec::new();
         let mut flying = Vec::new();
         for (id, object) in self.objects.registered() {
-            if !object.payload.aurora_bomb_projectile || !object.is_alive() {
+            if !object.effects.payload.aurora_bomb_projectile || !object.is_alive() {
                 continue;
             }
             if object
-                .payload.aurora_bomb_mission_id
-                .is_some_and(|mission| !self.bombs.aurora_bombs.has_mission(mission))
+                .effects.payload.aurora_bomb_mission_id
+                .is_some_and(|mission| !self.weapons.bombs.aurora_bombs.has_mission(mission))
             {
                 stale.push(*id);
             } else {
@@ -129,9 +129,9 @@ impl GameLogic {
         let removed_stale = !stale.is_empty();
         for id in stale {
             if let Some(o) = self.objects.get_mut(&id) {
-                o.payload.aurora_bomb_projectile = false;
+                o.effects.payload.aurora_bomb_projectile = false;
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 o.status.destroyed = true;
             }
@@ -146,7 +146,7 @@ impl GameLogic {
             flying.extend(
                 self.objects
                     .registered()
-                    .filter(|(_, object)| object.payload.aurora_bomb_projectile && object.is_alive())
+                    .filter(|(_, object)| object.effects.payload.aurora_bomb_projectile && object.is_alive())
                     .map(|(id, _)| *id),
             );
         }
@@ -157,7 +157,7 @@ impl GameLogic {
                     continue;
                 };
                 let aim = o
-                    .payload.aurora_bomb_aim
+                    .effects.payload.aurora_bomb_aim
                     .map(|a| glam::Vec3::new(a[0], a[1], a[2]))
                     .unwrap_or_else(|| o.get_position());
                 (aim, o.get_position())
@@ -192,7 +192,7 @@ impl GameLogic {
             let height_die = self
                 .objects
                 .get_mut(&id)
-                .map(|o| o.tick_height_die(self.frame, 0.0))
+                .map(|o| o.tick_height_die(self.timing.frame, 0.0))
                 .unwrap_or(false);
             if near || height_die {
                 arrived.push(id);
@@ -201,7 +201,7 @@ impl GameLogic {
         for id in arrived {
             // Snap to aim residual and mark dead; detonation is mission-timer driven.
             if let Some(o) = self.objects.get_mut(&id) {
-                if let Some(a) = o.payload.aurora_bomb_aim {
+                if let Some(a) = o.effects.payload.aurora_bomb_aim {
                     let _ = o;
                     if !self.set_owned_object_position_with_effects(
                         id, glam::Vec3::new(a[0], a[1], a[2]), tree_move_frame, effects,
@@ -211,11 +211,11 @@ impl GameLogic {
                 }
                 let Some(o) = self.objects.get_mut(&id) else { continue };
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.payload.aurora_bomb_projectile = false;
+                o.effects.payload.aurora_bomb_projectile = false;
             }
             let team = self.objects.lookup(&id).map(|o| o.team);
             let _ = self.mark_object_for_destruction_with_effects(id, team, effects);
@@ -250,12 +250,12 @@ impl GameLogic {
     ) -> u32 {
         use crate::game_logic::host_aurora_bomb::AURORA_BOMB_LAUNCH_AUDIO;
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let source_owner_player_id = self
             .objects
             .lookup(&source_object)
             .and_then(|object| self.player_owner_for_host_object(object));
-        let id = self.bombs.aurora_bombs.queue_for_owner(
+        let id = self.weapons.bombs.aurora_bombs.queue_for_owner(
             kind,
             source_object,
             source_team,
@@ -306,12 +306,12 @@ impl GameLogic {
         use crate::game_logic::{KindOf, ThingTemplate};
 
         let gas_name = kind.fuel_air_gas_object_name()?;
-        if !self.templates.contains_key(gas_name) {
+        if !self.definitions.templates.contains_key(gas_name) {
             let mut t = ThingTemplate::new(gas_name);
             t.add_kind_of(KindOf::Immobile)
                 .set_health(FUEL_AIR_GAS_MAX_HEALTH)
                 .set_cost(0, 0);
-            self.templates.insert(gas_name.to_string(), t);
+            self.definitions.templates.insert(gas_name.to_string(), t);
         }
         let place = Vec3::new(position.x, position.y.max(0.0) + 20.0, position.z);
         let gid = self.create_object_for_owner_or_team_with_effects(
@@ -324,24 +324,24 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&gid) {
             o.note_producer(source_object);
-            o.health.maximum = FUEL_AIR_GAS_MAX_HEALTH;
+            o.active_body_ledger.health.maximum = FUEL_AIR_GAS_MAX_HEALTH;
             Self::write_object_health_authority_aware(
                 o,
                 FUEL_AIR_GAS_MAX_HEALTH,
                 &mut self.feedback.health_events,
             );
             o.movement.max_speed = 0.0;
-            o.weapon = None;
-            o.secondary_weapon = None;
-            o.ensure_fuel_air_gas_slow_death(self.frame);
+            o.armament.weapon = None;
+            o.armament.secondary_weapon = None;
+            o.ensure_fuel_air_gas_slow_death(self.timing.frame);
         }
         if self
             .objects
             .lookup(&gid)
-            .and_then(|o| o.demise.fuel_air_gas_slow_death.as_ref())
+            .and_then(|o| o.life.demise.fuel_air_gas_slow_death.as_ref())
             .is_some()
         {
-            self.warheads.fuel_air_gas_reg.record_install();
+            self.weapons.warheads.fuel_air_gas_reg.record_install();
         }
         #[cfg(test)] { self.observations.combat.aurora_fuel_air_gas_spawned = self.observations.combat.aurora_fuel_air_gas_spawned.saturating_add(1); }
         Some(gid)
@@ -356,9 +356,9 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        self.bombs.aurora_bombs.clear_frame_events();
+        self.weapons.bombs.aurora_bombs.clear_frame_events();
 
-        let plans = self.bombs.aurora_bombs.plan_due_impacts_with_objects(self.frame, || {
+        let plans = self.weapons.bombs.aurora_bombs.plan_due_impacts_with_objects(self.timing.frame, || {
             self.objects
                 .registered()
                 .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
@@ -378,10 +378,10 @@ impl GameLogic {
                 );
                 let _ = self.dispatch_fx_list_at_host_position_with_effects("AirF_FX_AuroraBombExplode", plan.target_position, effects);
                 // Impact cue (bomb shell break / ignite path).
-                let _ = self.combat_particles.spawn(
+                let _ = self.weapons.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,
                     plan.target_position,
-                    self.frame,
+                    self.timing.frame,
                     Some(plan.source_object),
                     None,
                 );
@@ -391,7 +391,7 @@ impl GameLogic {
                         .with_position(plan.target_position)
                         .with_priority(200),
                 );
-                self.bombs.aurora_bombs.record_impact_complete(
+                self.weapons.bombs.aurora_bombs.record_impact_complete(
                     plan.mission_id,
                     0.0,
                     if gas_id.is_some() { 1 } else { 0 },
@@ -450,10 +450,10 @@ impl GameLogic {
             // AuroraBombWeapon ProjectileDetonationFX.
             let _ = self.dispatch_fx_list_at_host_position_with_effects("FX_AuroraBombDetonate", plan.target_position, effects);
             // Impact feedback: explosion particle + audio at epicenter.
-            let _ = self.combat_particles.spawn(
+            let _ = self.weapons.combat_particles.spawn(
                 CombatParticleKind::DeathExplosion,
                 plan.target_position,
-                self.frame,
+                self.timing.frame,
                 Some(plan.source_object),
                 None,
             );
@@ -464,7 +464,7 @@ impl GameLogic {
                     .with_priority(200),
             );
 
-            self.bombs.aurora_bombs.record_impact_complete(
+            self.weapons.bombs.aurora_bombs.record_impact_complete(
                 plan.mission_id,
                 total_damage,
                 objects_hit,

@@ -51,7 +51,7 @@ pub(super) fn read_asset(files: &Mutex<FileSystem>, path: &str) -> Result<Option
 
 // HotKey.cpp:157,166 selects a different authored sound for a disabled button.
 fn decode_menu_sounds(logic: &GameLogic) -> Result<usize, String> {
-    let files = &logic.world_services.common().application.file_system;
+    let files = &logic.services.world_services.common().application.file_system;
     let sounds = SoundEffectsTable::from_file_system(files).ok_or("missing SoundEffects.ini")?;
     let mut random = Default::default();
     let mut total = 0;

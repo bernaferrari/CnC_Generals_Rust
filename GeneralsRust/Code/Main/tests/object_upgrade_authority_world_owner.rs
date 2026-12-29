@@ -108,12 +108,12 @@ fn world(root: &std::path::Path, label: &str) -> (GameLogic, ObjectId, String) {
         let building_object = game.host_object_mut(building_id).unwrap();
         let mut building = BuildingData::new(BuildingType::Bunker);
         building.original_team_instance_id = building_object.team_instance_identity();
-        building_object.building_data = Some(Box::new(building));
+        building_object.work.building_data = Some(Box::new(building));
     }
     let master_id = game
         .create_object_for_player(&master, OLD_OWNER, glam::Vec3::new(50.0, 0.0, 50.0))
         .expect("create receiving authored master");
-    game.host_object_mut(master_id).unwrap().name = master;
+    game.host_object_mut(master_id).unwrap().identity.name = master;
     (game, master_id, child)
 }
 
@@ -163,10 +163,10 @@ fn children(game: &GameLogic, master: &str) -> Vec<String> {
     let mut children: Vec<_> = game
         .host_objects()
         .registered_values()
-        .filter(|object| object.template_name != master)
-        .filter(|object| !object.template_name.ends_with("GarrisonIdentityBuilding"))
-        .filter(|object| object.template_name != "MapGrantTarget")
-        .map(|object| object.template_name.clone())
+        .filter(|object| object.identity.template_name != master)
+        .filter(|object| !object.identity.template_name.ends_with("GarrisonIdentityBuilding"))
+        .filter(|object| object.identity.template_name != "MapGrantTarget")
+        .map(|object| object.identity.template_name.clone())
         .collect();
     children.sort();
     children
@@ -179,17 +179,17 @@ fn authored_map_ignores_unknown_object_grant_then_applies_valid_grant() {
     let target = game
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == "MapGrantTarget")
+        .find(|object| object.identity.template_name == "MapGrantTarget")
         .expect("authored map admitted its grant target");
     assert!(
-        !target.upgrades.applied_upgrades.contains(UNKNOWN_MAP_GRANT),
+        !target.armament.upgrades.applied_upgrades.contains(UNKNOWN_MAP_GRANT),
         "missing UpgradeTemplate is ignored without a partial grant"
     );
     assert!(
-        target.upgrades.applied_upgrades.contains(OBJECT_GRANT),
+        target.armament.upgrades.applied_upgrades.contains(OBJECT_GRANT),
         "the following valid authored objectGrantUpgrade1 still applies"
     );
-    assert!(target.upgrades.completed_object_upgrades.contains(OBJECT_GRANT));
+    assert!(target.armament.upgrades.completed_object_upgrades.contains(OBJECT_GRANT));
 }
 
 #[test]
@@ -220,18 +220,18 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
     run_object_grant(&mut peer, "PeerUpgradeMaster");
     for world in [&receiving, &peer] {
         let object = world.host_object(receiving_id).unwrap();
-        assert!(object.upgrades.completed_object_upgrades.contains(OBJECT_GRANT));
+        assert!(object.armament.upgrades.completed_object_upgrades.contains(OBJECT_GRANT));
         assert!(
             object
-                .upgrades.completed_object_upgrades
+                .armament.upgrades.completed_object_upgrades
                 .contains(OBJECT_CREATE_GRANT)
         );
         assert!(
             !object
-                .upgrades.completed_object_upgrades
+                .armament.upgrades.completed_object_upgrades
                 .contains(OLD_OWNER_RESEARCH)
         );
-        assert!(children(world, &object.template_name).is_empty());
+        assert!(children(world, &object.identity.template_name).is_empty());
     }
 
     assert!(
@@ -271,11 +271,11 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
     let restored_building = restored
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == "ReceivingGarrisonIdentityBuilding")
+        .find(|object| object.identity.template_name == "ReceivingGarrisonIdentityBuilding")
         .unwrap();
     assert_eq!(
         restored_building
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .original_team_instance_id,
@@ -286,7 +286,7 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
         restored
             .host_object(restored_id)
             .unwrap()
-            .upgrades.completed_object_upgrades
+            .armament.upgrades.completed_object_upgrades
             .contains(OBJECT_GRANT)
     );
 
@@ -302,11 +302,11 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
     let direct_restored_building = direct_restored
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == "ReceivingGarrisonIdentityBuilding")
+        .find(|object| object.identity.template_name == "ReceivingGarrisonIdentityBuilding")
         .unwrap();
     assert_eq!(
         direct_restored_building
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .original_team_instance_id,
@@ -320,7 +320,7 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
         direct_restored
             .host_object(restored_id)
             .unwrap()
-            .upgrades.completed_object_upgrades
+            .armament.upgrades.completed_object_upgrades
             .contains(OBJECT_GRANT)
     );
     run_object_grant(&mut restored, "ReceivingUpgradeMaster");
@@ -331,10 +331,10 @@ fn object_grant_capture_and_restore_keep_object_and_player_upgrade_authority_sep
 
     let mut invalid: WorldSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
     invalid.audio_policy.policy.volumes.sound = f32::NAN;
-    let health_before = restored.host_object(restored_id).unwrap().health.current;
+    let health_before = restored.host_object(restored_id).unwrap().active_body_ledger.health.current;
     assert!(builder.restore_from_snapshot(&invalid, &mut restored).is_err());
     assert_eq!(
-        restored.host_object(restored_id).unwrap().health.current,
+        restored.host_object(restored_id).unwrap().active_body_ledger.health.current,
         health_before
     );
 }

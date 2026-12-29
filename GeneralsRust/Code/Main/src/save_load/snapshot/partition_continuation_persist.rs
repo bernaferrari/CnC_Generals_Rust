@@ -142,14 +142,14 @@ mod tests {
             "malformed_partition_record_fails_before_receiving_roster_retirement",
             || {
                 let mut owner = GameLogic::new();
-                owner.templates.insert(
+                owner.definitions.templates.insert(
                     "PartitionPreflight".into(),
                     ThingTemplate::new("PartitionPreflight"),
                 );
                 let id = owner
                     .create_object("PartitionPreflight", Team::USA, glam::Vec3::ZERO)
                     .unwrap();
-                let token = owner.objects[&id].visual_draw_identity_token.clone();
+                let token = owner.objects[&id].display.visual_draw_identity_token.clone();
                 let builder = SnapshotBuilder::new();
                 let mut snapshot = builder.create_world_snapshot(&owner).unwrap();
                 snapshot
@@ -164,11 +164,11 @@ mod tests {
                 );
                 assert!(std::sync::Arc::ptr_eq(
                     &token,
-                    &owner.objects[&id].visual_draw_identity_token
+                    &owner.objects[&id].display.visual_draw_identity_token
                 ));
                 assert_eq!(
-                    owner.objects[&id].health.current,
-                    owner.objects[&id].health.maximum
+                    owner.objects[&id].active_body_ledger.health.current,
+                    owner.objects[&id].active_body_ledger.health.maximum
                 );
             },
         );
@@ -200,7 +200,7 @@ mod tests {
                 let token = owner
                     .host_object(id)
                     .unwrap()
-                    .visual_draw_identity_token
+                    .display.visual_draw_identity_token
                     .clone();
                 let builder = SnapshotBuilder::new();
                 for kind in 0..4 {
@@ -229,10 +229,10 @@ mod tests {
                     );
                     assert!(std::sync::Arc::ptr_eq(
                         &token,
-                        &owner.host_object(id).unwrap().visual_draw_identity_token
+                        &owner.host_object(id).unwrap().display.visual_draw_identity_token
                     ));
-                    assert_eq!(owner.host_object(id).unwrap().health.current, 40.);
-                    assert_eq!(owner.world_services.shroud().lock().unwrap().host_scalar_value_at(
+                    assert_eq!(owner.host_object(id).unwrap().active_body_ledger.health.current, 40.);
+                    assert_eq!(owner.services.world_services.shroud().lock().unwrap().host_scalar_value_at(
                     &glam::Vec3::new(0.,0.,0.),0,
                     gamelogic::object::collide::partition_manager::ValueOrThreat::ThreatValue),Some(17));
                 }

@@ -33,7 +33,7 @@ fn die_fx_definition_comes_from_the_receiving_objects_template() {
         world
             .host_object(id)
             .unwrap()
-            .demise.fx_list_die
+            .life.demise.fx_list_die
             .as_ref()
             .and_then(|fx| fx.death_fx.clone())
     };

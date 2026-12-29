@@ -42,7 +42,7 @@ End
         "FX_ArtilleryBarrage"
     );
     game_logic
-        .templates
+        .definitions.templates
         .get_mut("TestTank")
         .unwrap()
         .set_primary_weapon_name(IMPACT_WEAPON);
@@ -73,12 +73,12 @@ End
         let target = game_logic
             .host_object_mut(target_id)
             .expect("target exists");
-        target.health.current = 10.0;
-        target.health.maximum = 10.0;
-        target.template_mut().armor = 0.0;
+        target.active_body_ledger.health.current = 10.0;
+        target.active_body_ledger.health.maximum = 10.0;
+        target.template_mut().body.armor = 0.0;
     }
 
-    game_logic.frame = 60;
+    game_logic.timing.frame = 60;
     let _ = game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
 
     assert!(
@@ -134,7 +134,7 @@ End
         crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut game_logic, 0).unwrap();
     for entry in game_logic.combat_particles().active_systems() {
         let snapshot = presentation
-            .particle_systems
+            .effects.particle_systems
             .iter()
             .find(|system| system.id == entry.id)
             .expect("owned presentation retains each stable particle identity");
@@ -196,12 +196,12 @@ fn cash_bounty_increases_cash_on_enemy_kill() {
         let target = game_logic
             .host_object_mut(target_id)
             .expect("target exists");
-        target.health.current = 10.0;
-        target.health.maximum = 10.0;
-        target.template_mut().armor = 0.0;
+        target.active_body_ledger.health.current = 10.0;
+        target.active_body_ledger.health.maximum = 10.0;
+        target.template_mut().body.armor = 0.0;
     }
 
-    game_logic.frame = 60;
+    game_logic.timing.frame = 60;
     let _ = game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
     game_logic.process_destroy_list();
 
@@ -305,12 +305,12 @@ fn cash_bounty_zero_percent_does_not_award() {
         let target = game_logic
             .host_object_mut(target_id)
             .expect("target exists");
-        target.health.current = 10.0;
-        target.health.maximum = 10.0;
-        target.template_mut().armor = 0.0;
+        target.active_body_ledger.health.current = 10.0;
+        target.active_body_ledger.health.maximum = 10.0;
+        target.template_mut().body.armor = 0.0;
     }
 
-    game_logic.frame = 60;
+    game_logic.timing.frame = 60;
     let _ = game_logic.update_combat(&[attacker_id, target_id], LOGIC_FRAME_TIMESTEP);
     game_logic.process_destroy_list();
 
@@ -365,7 +365,7 @@ fn cash_bounty_science_unlock_requires_palace_module() {
         .add_kind_of(crate::game_logic::KindOf::Structure)
         .set_health(3000.0);
     palace
-        .special_power_modules
+        .powers.special_power_modules
         .push(SpecialPowerModuleMetadata {
             source_index: 0,
             module_tag: Some("ModuleTag_15".into()),
@@ -385,7 +385,7 @@ fn cash_bounty_science_unlock_requires_palace_module() {
             cash_bounty: Some(0.07),
             reference_object: None,
 });
-    game_logic.templates.insert("GLAPalace".into(), palace);
+    game_logic.definitions.templates.insert("GLAPalace".into(), palace);
     let _ = game_logic
         .create_object_for_player("GLAPalace", 2, Vec3::new(0.0, 0.0, 0.0))
         .expect("palace");
@@ -425,12 +425,12 @@ fn cash_bounty_add_science_applies_only_matching_required_science_module() {
     palace
         .add_kind_of(crate::game_logic::KindOf::Structure)
         .set_health(3000.0);
-    palace.special_power_modules = vec![
+    palace.powers.special_power_modules = vec![
         module(0, "SCIENCE_BountyLow", 0.03),
         module(1, "SCIENCE_BountyHigh", 0.30),
     ];
     game_logic
-        .templates
+        .definitions.templates
         .insert("ArbitraryBountyHall".into(), palace);
     game_logic
         .create_object_for_player("ArbitraryBountyHall", 2, Vec3::ZERO)

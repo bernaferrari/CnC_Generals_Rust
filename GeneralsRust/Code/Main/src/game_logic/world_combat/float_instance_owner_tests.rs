@@ -91,9 +91,9 @@ End
     let id = world
         .create_object("OwnedFloat", Team::USA, Vec3::new(3., 4., 5.))
         .unwrap();
-    let state = world.host_object(id).unwrap().collapse.float_update.as_ref().expect("authored FloatUpdate");
+    let state = world.host_object(id).unwrap().display.collapse.float_update.as_ref().expect("authored FloatUpdate");
     assert!(!state.enabled);
-    world.frame = 100;
+    world.timing.frame = 100;
     (world, id)
 }
 #[test]
@@ -119,7 +119,7 @@ fn source_float_update_uses_receiving_instance_and_no_same_id_peer() {
         .objects
         .get(&id)
         .unwrap()
-        .collapse.float_update
+        .display.collapse.float_update
         .as_ref()
         .unwrap();
     assert_eq!(recipient.calls, vec!["read", "set"]);
@@ -148,7 +148,7 @@ fn source_float_missing_receiving_birth_is_reported() {
             .is_err()
     );
     assert!(recipient.calls.is_empty());
-    assert!(world.objects.get(&id).unwrap().collapse.float_update.is_some());
+    assert!(world.objects.get(&id).unwrap().display.collapse.float_update.is_some());
 }
 
 fn water_map(root: &std::path::Path, name: &str, water_y: i32) -> std::path::PathBuf {
@@ -194,7 +194,7 @@ fn water_fixture(path: &std::path::Path) -> (GameLogic, ObjectId) {
     world.start_new_game(crate::game_logic::GameMode::SinglePlayer).unwrap();
     assert!(world.load_map(path.to_str().unwrap()));
     assert!(
-        world.terrain.is_none(),
+        world.battle.terrain.is_none(),
         "fixture must use the Core fallback"
     );
     let id = world
@@ -204,14 +204,14 @@ fn water_fixture(path: &std::path::Path) -> (GameLogic, ObjectId) {
             glam::Vec3::new(100.0, 0.0, 100.0),
         )
         .unwrap();
-    let state = world.host_object(id).unwrap().collapse.float_update.as_ref().expect("authored FloatUpdate");
+    let state = world.host_object(id).unwrap().display.collapse.float_update.as_ref().expect("authored FloatUpdate");
     assert!(state.enabled);
     let ferry = world.create_object(
         "CivilianVehicleFerry",
         Team::USA,
         Vec3::new(120.0, 0.0, 120.0),
     ).unwrap();
-    assert!(world.host_object(ferry).unwrap().collapse.float_update.is_none());
+    assert!(world.host_object(ferry).unwrap().display.collapse.float_update.is_none());
     (world, id)
 }
 
@@ -296,18 +296,18 @@ fn retail_shell_ship_motion_uses_the_authored_modules() {
         match object.get_template().name.as_str() {
             "BoatAsianFishing" => {
                 assert!(fishing.replace((*id, object.get_position())).is_none());
-                assert!(!object.collapse.float_update.as_ref().expect("fishing boat sway").enabled);
+                assert!(!object.display.collapse.float_update.as_ref().expect("fishing boat sway").enabled);
             }
             "AmphibiousTransport" => {
                 transports += 1;
-                assert!(object.collapse.float_update.is_none());
-                assert_eq!(object.locomotor.loco_appearance, LocomotorAppearance::Hover);
-                assert_eq!(object.locomotor.loco_behavior_z, LocomotorBehaviorZ::SurfaceRelativeHeight);
-                assert_eq!(object.locomotor.loco_preferred_height, 4.0);
+                assert!(object.display.collapse.float_update.is_none());
+                assert_eq!(object.motion.locomotor.loco_appearance, LocomotorAppearance::Hover);
+                assert_eq!(object.motion.locomotor.loco_behavior_z, LocomotorBehaviorZ::SurfaceRelativeHeight);
+                assert_eq!(object.motion.locomotor.loco_preferred_height, 4.0);
             }
             "AmericaVehicleBattleShip" => {
                 hulls.push(object.get_transform_matrix());
-                assert!(object.collapse.float_update.is_none());
+                assert!(object.display.collapse.float_update.is_none());
             }
             _ => {}
         }
@@ -326,10 +326,10 @@ fn retail_shell_ship_motion_uses_the_authored_modules() {
     }), "ShellMapMD ship footprints overlap");
     let (id, original) = fishing.expect("ShellMapMD fishing boat");
     for frame in [1, 31, 90, 160] {
-        world.frame = frame;
+        world.timing.frame = frame;
         world.update_float_update();
         let boat = world.host_object(id).unwrap();
-        let sway = boat.collapse.float_update.as_ref().unwrap();
+        let sway = boat.display.collapse.float_update.as_ref().unwrap();
         assert_eq!(boat.get_position(), original, "disabled water snap");
         assert!((sway.yaw - (frame as f32 * 0.0291).sin() * 0.05).abs() < 1e-6);
         assert!((sway.pitch - (frame as f32 * 0.0515).sin() * 0.05).abs() < 1e-6);

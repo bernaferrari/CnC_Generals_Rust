@@ -13,7 +13,7 @@ fn created_world(initial_state: AIState) -> (GameLogic, ObjectId) {
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AiDecisionOwnerProbe".to_string(), template);
     let id = logic
         .create_object("AiDecisionOwnerProbe", Team::USA, Vec3::ZERO)
@@ -72,7 +72,7 @@ fn create_attack_pair(logic: &mut GameLogic) -> (ObjectId, ObjectId) {
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AiDecisionAttacker".into(), attacker_template);
     let mut victim_template = ThingTemplate::new("AiDecisionVictim");
     victim_template
@@ -80,7 +80,7 @@ fn create_attack_pair(logic: &mut GameLogic) -> (ObjectId, ObjectId) {
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AiDecisionVictim".into(), victim_template);
 
     let attacker = logic
@@ -113,9 +113,9 @@ fn receiving_ai_engagement_sets_an_enemy_and_accepts_an_ally() {
 
     assert!(a.apply_engagement_decision_aware_for_ai(a_attacker, a_victim));
     let attacker = a.host_object(a_attacker).expect("A attacker");
-    assert_eq!(attacker.target, Some(a_victim));
+    assert_eq!(attacker.targeting.target, Some(a_victim));
     assert_eq!(attacker.ai_state(), AIState::Attacking);
-    assert_eq!(b.host_object(b_attacker).unwrap().target, None);
+    assert_eq!(b.host_object(b_attacker).unwrap().targeting.target, None);
 
     // WeaponSet.cpp:536-541 rejects a non-enemy only for CMD_FROM_PLAYER:
     // scripts and AI deliberately do not care about relationships. This entry
@@ -125,10 +125,10 @@ fn receiving_ai_engagement_sets_an_enemy_and_accepts_an_ally() {
         .expect("friendly control");
 
     assert!(a.apply_engagement_decision_aware_for_ai(a_attacker, friendly));
-    assert_eq!(a.host_object(a_attacker).unwrap().target, Some(friendly));
+    assert_eq!(a.host_object(a_attacker).unwrap().targeting.target, Some(friendly));
 
     assert!(a.apply_engagement_decision_aware_for_ai(a_attacker, a_victim));
-    assert_eq!(a.host_object(a_attacker).unwrap().target, Some(a_victim));
+    assert_eq!(a.host_object(a_attacker).unwrap().targeting.target, Some(a_victim));
 }
 
 fn fire_world() -> (GameLogic, ObjectId, ObjectId) {
@@ -139,7 +139,7 @@ fn fire_world() -> (GameLogic, ObjectId, ObjectId) {
             .add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Attackable)
             .set_health(100.0);
-        logic.templates.insert(name.into(), template);
+        logic.definitions.templates.insert(name.into(), template);
     }
     let source = logic
         .create_object("DecisionFireSource", Team::USA, Vec3::ZERO)
@@ -181,10 +181,10 @@ fn windup_discharge_and_stop_change_only_the_receiving_actor() {
     );
     let unit = a.host_object(source).unwrap();
     assert_eq!(unit.ai_state(), AIState::Attacking);
-    assert_eq!(unit.target, Some(victim));
-    assert_eq!(unit.firing.pre_attack_target, Some(victim));
-    assert_eq!(unit.firing.pre_attack_ready_at, 11.0);
-    assert_eq!(unit.weapon.as_ref().unwrap().ammo, Some(4));
+    assert_eq!(unit.targeting.target, Some(victim));
+    assert_eq!(unit.armament.firing.pre_attack_target, Some(victim));
+    assert_eq!(unit.armament.firing.pre_attack_ready_at, 11.0);
+    assert_eq!(unit.armament.weapon.as_ref().unwrap().ammo, Some(4));
     assert_eq!(unit.weapon_discharge_marker().sequence, 0);
 
     // An active pre-attack wait neither consumes ammo nor repeats decisions.
@@ -195,7 +195,7 @@ fn windup_discharge_and_stop_change_only_the_receiving_actor() {
     );
 
     assert_eq!(
-        a.host_object(source).unwrap().weapon.as_ref().unwrap().ammo,
+        a.host_object(source).unwrap().armament.weapon.as_ref().unwrap().ammo,
         Some(4)
     );
 
@@ -204,19 +204,19 @@ fn windup_discharge_and_stop_change_only_the_receiving_actor() {
         AttackFireResult::Success
     );
     let unit = a.host_object(source).unwrap();
-    assert_eq!(unit.weapon.as_ref().unwrap().ammo, Some(3));
+    assert_eq!(unit.armament.weapon.as_ref().unwrap().ammo, Some(3));
     assert_eq!(unit.weapon_discharge_marker().sequence, 1);
 
     assert!(a.private_stop(source));
     let unit = a.host_object(source).unwrap();
     assert_eq!(unit.ai_state(), AIState::Idle);
-    assert_eq!(unit.target, None);
+    assert_eq!(unit.targeting.target, None);
 
     let foreign = b.host_object(foreign_source).unwrap();
     assert_eq!(foreign.ai_state(), AIState::Idle);
-    assert_eq!(foreign.target, None);
-    assert_eq!(foreign.firing.pre_attack_target, None);
-    assert_eq!(foreign.weapon.as_ref().unwrap().ammo, Some(4));
+    assert_eq!(foreign.targeting.target, None);
+    assert_eq!(foreign.armament.firing.pre_attack_target, None);
+    assert_eq!(foreign.armament.weapon.as_ref().unwrap().ammo, Some(4));
     assert_eq!(foreign.weapon_discharge_marker().sequence, 0);
 }
 
@@ -242,7 +242,7 @@ fn moving_world() -> (GameLogic, ObjectId) {
     let source = logic
         .create_object("DecisionMoveSource", Team::USA, Vec3::ZERO)
         .unwrap();
-    logic.host_object_mut(source).unwrap().locomotor.locomotor_surfaces =
+    logic.host_object_mut(source).unwrap().motion.locomotor.locomotor_surfaces =
         crate::game_logic::object::LOCO_SURFACE_AIR;
     (logic, source)
 }
@@ -272,19 +272,19 @@ fn move_command_installs_a_path_in_its_receiving_world() {
     // cell-aligned in-map spot nearest the order; computeQuickPath then
     // builds the aircraft path to exactly that requested destination.
     let installed = unit
-        .navigation.requested_destination
+        .motion.navigation.requested_destination
         .expect("requestPath stores m_requestedDestination");
     assert!(
         (installed - destination).truncate().length() < 25.0,
         "adjusted goal stays at the commanded spot: {installed:?} vs {destination:?}"
     );
-    assert_eq!(unit.navigation.path_goal_position, Some(installed));
+    assert_eq!(unit.motion.navigation.path_goal_position, Some(installed));
     assert_eq!(unit.movement.path.last(), Some(&installed));
 
     let foreign = b.host_object(foreign_source).unwrap();
     assert_eq!(foreign.ai_state(), AIState::Idle);
     assert!(foreign.movement.path.is_empty());
-    assert_eq!(foreign.navigation.path_goal_position, None);
+    assert_eq!(foreign.motion.navigation.path_goal_position, None);
 }
 #[test]
 fn exact_path_face_and_waypoint_change_only_the_receiving_actor() {

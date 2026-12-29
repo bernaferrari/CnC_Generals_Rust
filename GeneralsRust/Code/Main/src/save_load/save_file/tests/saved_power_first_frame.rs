@@ -267,25 +267,25 @@ fn admit_fixture_objects(logic: &mut GameLogic, case: Case) {
 }
 
 fn catalog(logic: &GameLogic, case: Case) -> Value {
-    let content = logic.object_content.receiving_module_content.as_ref().unwrap();
+    let content = logic.definitions.object_content.receiving_module_content.as_ref().unwrap();
     let names: Vec<_> = content.admitted_templates().map(|(name, _)| name).collect();
     assert_eq!(names, [CONSUMER, PRODUCER]);
     let templates: Vec<_> = names
         .into_iter()
         .map(|name| {
-            let template = &logic.templates[name];
-            assert!(template.primary_weapon_name.is_none());
+            let template = &logic.definitions.templates[name];
+            assert!(template.weapons.primary_weapon_name.is_none());
             assert!(
-                template.secondary_weapon_name.is_none()
-                    && template.tertiary_weapon_name.is_none()
+                template.weapons.secondary_weapon_name.is_none()
+                    && template.weapons.tertiary_weapon_name.is_none()
             );
-            assert!(template.locomotor_name.is_none() && template.locomotor_set_names.is_empty());
+            assert!(template.locomotion.locomotor_name.is_none() && template.locomotion.locomotor_set_names.is_empty());
             assert!(
-                template.authored_locomotor_sets.as_ref().is_some_and(|sets| sets.is_empty())
-                    && template.armor_sets.is_empty()
+                template.locomotion.authored_locomotor_sets.as_ref().is_some_and(|sets| sets.is_empty())
+                    && template.body.armor_sets.is_empty()
             );
             assert_eq!(
-                template.energy_production,
+                template.power_plant.energy_production,
                 Some(if name == PRODUCER { case.produced } else { -case.consumed })
             );
             let mut value = serde_json::to_value(template).unwrap();
@@ -313,8 +313,8 @@ fn catalog(logic: &GameLogic, case: Case) -> Value {
 }
 
 fn admit_source(logic: &mut GameLogic, case: Case) {
-    assert!(logic.scripts_loaded);
-    logic.scripts_loaded = false;
+    assert!(logic.scenario.scripts_loaded);
+    logic.scenario.scripts_loaded = false;
     for (index, name) in [PRODUCER, CONSUMER].into_iter().enumerate() {
         let id = logic
             .create_object_for_player(name, OWNER_ID, Vec3::new(index as f32 * 100.0, 0.0, 0.0))
@@ -341,17 +341,17 @@ fn admit_source(logic: &mut GameLogic, case: Case) {
         Control::IncompleteProducer => {
             let object = logic.host_object_mut(ObjectId(1)).unwrap();
             object.status.under_construction = true;
-            object.construction.percent = 0.5;
+            object.work.construction.percent = 0.5;
         }
         Control::DamagedProducer => {
-            logic.host_object_mut(ObjectId(1)).unwrap().health.current = 500.0
+            logic.host_object_mut(ObjectId(1)).unwrap().active_body_ledger.health.current = 500.0
         }
         Control::Sabotaged => logic.get_player_mut(OWNER_ID).unwrap().power_sabotaged_till_frame = 100,
         _ => {}
     }
     // An ordinary source frame establishes derived totals, without scripts.
     logic.update();
-    logic.scripts_loaded = true;
+    logic.scenario.scripts_loaded = true;
     assert_eq!(logic.get_frame(), 1);
     let player = logic.get_player(OWNER_ID).unwrap();
     assert_eq!(
@@ -388,10 +388,10 @@ fn foreign_world(logic: &GameLogic, case: Case) -> GameLogic {
     }
     let producer = foreign.host_object_mut(ObjectId(1)).unwrap();
     match case.control {
-        Control::ForeignDeadProducer => producer.health.current = 0.0,
+        Control::ForeignDeadProducer => producer.active_body_ledger.health.current = 0.0,
         Control::ForeignIncompleteProducer => {
             producer.status.under_construction = true;
-            producer.construction.percent = 0.25;
+            producer.work.construction.percent = 0.25;
         }
         _ => unreachable!(),
     }
@@ -403,9 +403,9 @@ fn foreign_state(foreign: &GameLogic) -> Value {
         let object = foreign.host_object(id).unwrap();
         json!({
             "id": id.0,
-            "health": object.health.current,
+            "health": object.active_body_ledger.health.current,
             "under_construction": object.status.under_construction,
-            "construction_percent": object.construction.percent,
+            "construction_percent": object.work.construction.percent,
         })
     }).collect();
     json!({"objects":objects,"frame":foreign.get_frame()})
@@ -421,10 +421,10 @@ fn load_with_foreign_world(
     let before = foreign_state(&foreign);
     let producer = foreign.host_object(ObjectId(1)).unwrap();
     match case.control {
-        Control::ForeignDeadProducer => assert_eq!(producer.health.current, 0.0),
+        Control::ForeignDeadProducer => assert_eq!(producer.active_body_ledger.health.current, 0.0),
         Control::ForeignIncompleteProducer => {
             assert!(producer.status.under_construction);
-            assert_eq!(producer.construction.percent, 0.25);
+            assert_eq!(producer.work.construction.percent, 0.25);
         }
         _ => unreachable!(),
     }
@@ -436,9 +436,9 @@ fn load_with_foreign_world(
             &json!({
             "result":format!("{result:?}"),"foreign_before":before,
             "generic_alive":producer.is_alive(),"generic_constructed":producer.is_constructed(),
-            "local_health":producer.health.current,"local_destroyed":producer.status.destroyed,
+            "local_health":producer.active_body_ledger.health.current,"local_destroyed":producer.status.destroyed,
             "local_under_construction":producer.status.under_construction,
-            "local_construction_percent":producer.construction.percent}),
+            "local_construction_percent":producer.work.construction.percent}),
         );
         // Ordinary predicates use only the receiving saved object. The positive
         // control above proves the same-ID peer really disagrees.
@@ -450,15 +450,15 @@ fn load_with_foreign_world(
             producer.is_constructed(),
             "receiving construction state cannot be replaced by a peer"
         );
-        assert_eq!(producer.health.current, 1000.0);
+        assert_eq!(producer.active_body_ledger.health.current, 1000.0);
         assert!(!producer.status.under_construction);
-        assert_eq!(producer.construction.percent, 1.0);
+        assert_eq!(producer.work.construction.percent, 1.0);
         let player = logic.get_player(OWNER_ID).unwrap();
         (
             result,
             json!({"generic_alive":producer.is_alive(),"generic_constructed":producer.is_constructed(),
-            "local_health":producer.health.current,"local_under_construction":producer.status.under_construction,
-            "local_construction_percent":producer.construction.percent,
+            "local_health":producer.active_body_ledger.health.current,"local_under_construction":producer.status.under_construction,
+            "local_construction_percent":producer.work.construction.percent,
             "produced":player.power_produced,"consumed":player.power_consumed,"available":player.power_available}),
         )
     };
@@ -474,7 +474,7 @@ fn load_with_foreign_world(
 }
 
 fn observe_authored_scripts(logic: &GameLogic) -> Value {
-    assert!(logic.scripts_loaded);
+    assert!(logic.scenario.scripts_loaded);
     let engine = logic.script_interpreter().unwrap();
     for flag in [POWER_FLAG, SEEN_FLAG] {
         engine.frame_mut().variables.set_flag(flag, false).unwrap();
@@ -508,19 +508,19 @@ fn observe(logic: &GameLogic) -> Value {
         "id":object.id.0,"template":object.get_template().name,"owner":object.owner_player_id,
         "faction":format!("{:?}",object.team),"alive":object.is_alive(),
         "constructed":object.is_constructed(),"disabled":object.is_disabled(),
-        "health":object.health.current,"under_construction":object.status.under_construction,
+        "health":object.active_body_ledger.health.current,"under_construction":object.status.under_construction,
         "disabled_held":object.status.disabled_held,
-        "construction_percent":object.construction.percent,"provided":object.production.power_provided,
-        "consumed":object.production.power_consumed,"target":object.target.map(|id|id.0),
-        "discharge":object.weapon_discharge_marker().sequence,"fire_intents":object.firing.fire_intent_count,
-        "weapon_slots":(0..3).map(|slot|object.weapon_slot(slot).is_some()).collect::<Vec<_>>()
+        "construction_percent":object.work.construction.percent,"provided":object.work.production.power_provided,
+        "consumed":object.work.production.power_consumed,"target":object.targeting.target.map(|id|id.0),
+        "discharge":object.weapon_discharge_marker().sequence,"fire_intents":object.armament.firing.fire_intent_count,
+        "weapon_slots":(0..3).map(|slot|object.armament.slot(slot).is_some()).collect::<Vec<_>>()
     })).collect();
     json!({"frame":logic.get_frame(),"player":{"id":player.id,"name":player.name,
         "faction":format!("{:?}",player.team),"local":logic.local_player_id() == Some(player.id),"alive":player.is_alive,
         "produced":player.power_produced,"consumed":player.power_consumed,
         "available":player.power_available,"resources_power":player.resources.power,
         "sabotaged_till_frame":player.power_sabotaged_till_frame},
-        "objects":objects,"ai_count":logic.host_ai_player_count(),"scripts_loaded":logic.scripts_loaded,
+        "objects":objects,"ai_count":logic.host_ai_player_count(),"scripts_loaded":logic.scenario.scripts_loaded,
         "script_state":script_state(logic)})
 }
 
@@ -592,9 +592,9 @@ fn violations(logic: &GameLogic, case: Case, updates: u32, restored: bool) -> Ve
         // The ordinary settling frame can run authored structure regeneration.
         // Keep exact HP in observations; eligibility needs alive and damaged.
         let health_ok = if index == 0 && case.control == Control::DamagedProducer {
-            object.health.current > 0.0 && object.health.current < object.health.maximum
+            object.active_body_ledger.health.current > 0.0 && object.active_body_ledger.health.current < object.active_body_ledger.health.maximum
         } else {
-            object.health.current == 1000.0
+            object.active_body_ledger.health.current == 1000.0
         };
         require(
             object.is_alive()
@@ -608,22 +608,22 @@ fn violations(logic: &GameLogic, case: Case, updates: u32, restored: bool) -> Ve
             "preserved detailed disabled/construction status",
         );
         require(
-            object.construction.percent == if incomplete { 0.5 } else { 1.0 },
+            object.work.construction.percent == if incomplete { 0.5 } else { 1.0 },
             "preserved construction progress",
         );
         require(
-            object.production.power_provided == if index == 0 { case.produced } else { 0 },
+            object.work.production.power_provided == if index == 0 { case.produced } else { 0 },
             "authored object production",
         );
         require(
-            object.production.power_consumed == if index == 0 { 0 } else { case.consumed },
+            object.work.production.power_consumed == if index == 0 { 0 } else { case.consumed },
             "authored object consumption",
         );
         require(
-            object.target.is_none()
+            object.targeting.target.is_none()
                 && object.weapon_discharge_marker().sequence == 0
-                && object.firing.fire_intent_count == 0
-                && (0..3).all(|slot| object.weapon_slot(slot).is_none()),
+                && object.armament.firing.fire_intent_count == 0
+                && (0..3).all(|slot| object.armament.slot(slot).is_none()),
             "weaponless inactivity",
         );
     }

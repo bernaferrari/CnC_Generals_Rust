@@ -54,7 +54,7 @@ fn run_team_set_state_action(world: &mut GameLogic, team: &str, state: &str) {
         .unwrap();
     engine
         .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.frame),
+            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
             &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
         )
         .unwrap();
@@ -113,7 +113,7 @@ fn polygon_conditions_use_authored_names_and_exact_type_membership() {
     let (mut world, unit, _) = world();
     area_named(&mut world, THIS_PLAYER);
     world.set_fixture_object_position(unit, Vec3::new(2.0, 0.0, 2.0));
-    let engine = ScriptEngine::new_with_services(&world.world_services).unwrap();
+    let engine = ScriptEngine::new_with_services(&world.services.world_services).unwrap();
     for (template, count) in [("OwnedNamedInfantry", 1), ("ownednamedinfantry", 0)] {
         let mut branch = OrCondition::new();
         branch.set_first_and_condition(Some(Box::new(condition(
@@ -135,14 +135,14 @@ fn player_area_assesses_the_enemy_only_after_finding_the_trigger() {
     use generals_sim::scripting::program::{OrCondition, Script, THIS_PLAYER_ENEMY};
 
     let (mut owner, _, target) = world();
-    owner.match_rules.game_mode = GameMode::Skirmish;
-    owner.frame = 149;
+    owner.rules.match_rules.game_mode = GameMode::Skirmish;
+    owner.timing.frame = 149;
     let player = owner.get_player_mut(1).unwrap();
     player.is_human = false;
     player.map_side.is_skirmish_ai = true;
     player.set_map_relationship(2, Relationship::Enemies);
     owner
-        .ai_manager
+        .behavior.ai_manager
         .add_ai_player(1, Team::USA, crate::ai::AIDifficulty::Medium);
     owner.set_fixture_object_position(target, Vec3::new(2.0, 0.0, 2.0));
 
@@ -162,7 +162,7 @@ fn player_area_assesses_the_enemy_only_after_finding_the_trigger() {
     };
 
     assert!(!evaluate(&mut owner, &mut script));
-    assert_eq!(owner.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
+    assert_eq!(owner.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
 
     let mut outside = OrCondition::new();
     outside.set_first_and_condition(Some(Box::new(player_area_condition(
@@ -172,13 +172,13 @@ fn player_area_assesses_the_enemy_only_after_finding_the_trigger() {
     let mut outside_script = Script::new();
     outside_script.condition = Some(Box::new(outside));
     assert!(!evaluate(&mut owner, &mut outside_script));
-    assert_eq!(owner.ai_manager.ai_players[&1].enemy_player_id, Some(2));
-    assert_eq!(owner.ai_manager.ai_players[&1].frame_to_check_enemy, 299);
+    assert_eq!(owner.behavior.ai_manager.ai_players[&1].enemy_player_id, Some(2));
+    assert_eq!(owner.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 299);
 
     area(&mut owner);
     assert!(evaluate(&mut owner, &mut script));
-    assert_eq!(owner.ai_manager.ai_players[&1].enemy_player_id, Some(2));
-    assert_eq!(owner.ai_manager.ai_players[&1].frame_to_check_enemy, 299);
+    assert_eq!(owner.behavior.ai_manager.ai_players[&1].enemy_player_id, Some(2));
+    assert_eq!(owner.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 299);
 }
 
 #[test]
@@ -223,9 +223,9 @@ fn team_inside_area_condition_reads_the_receiving_same_id_objects() {
     )));
     let member = owner.host_object(id).unwrap();
     assert!(member.has_ai_update_interface());
-    let authored_surfaces = member.locomotor.locomotor_surfaces;
+    let authored_surfaces = member.motion.locomotor.locomotor_surfaces;
     assert_ne!(authored_surfaces, 0);
-    owner.host_object_mut(id).unwrap().locomotor.locomotor_surfaces = 0;
+    owner.host_object_mut(id).unwrap().motion.locomotor.locomotor_surfaces = 0;
     assert!(
         !owner.owned_script_condition_for_test(condition(
             ConditionType::TeamInsideAreaPartially,
@@ -240,11 +240,11 @@ fn team_inside_area_condition_reads_the_receiving_same_id_objects() {
     let mut air_only = condition(ConditionType::TeamInsideAreaPartially, "AreaTeam");
     air_only.parameters[2].as_mut().unwrap().int_value =
         gamelogic::scripting::ScriptSurfacesAllowed::AIR.bits() as i32;
-    owner.host_object_mut(id).unwrap().locomotor.locomotor_surfaces = gamelogic::locomotor::SURFACE_WATER;
+    owner.host_object_mut(id).unwrap().motion.locomotor.locomotor_surfaces = gamelogic::locomotor::SURFACE_WATER;
     assert!(!owner.owned_script_condition_for_test(air_only.clone()));
-    owner.host_object_mut(id).unwrap().locomotor.locomotor_surfaces = gamelogic::locomotor::SURFACE_AIR;
+    owner.host_object_mut(id).unwrap().motion.locomotor.locomotor_surfaces = gamelogic::locomotor::SURFACE_AIR;
     assert!(owner.owned_script_condition_for_test(air_only));
-    owner.host_object_mut(id).unwrap().locomotor.locomotor_surfaces = authored_surfaces;
+    owner.host_object_mut(id).unwrap().motion.locomotor.locomotor_surfaces = authored_surfaces;
     owner.host_object_mut(id).unwrap().status.effectively_dead = true;
     assert!(
         !owner.owned_script_condition_for_test(condition(
@@ -306,7 +306,7 @@ fn enemy_perimeter_condition_acquires_only_the_receiving_worlds_enemy() {
         let owner = world.get_player_mut(1).unwrap();
         owner.map_side.is_skirmish_ai = true;
         owner.set_map_relationship(2, Relationship::Enemies);
-        world.ai_manager.add_ai_player(1, Team::USA, crate::ai::AIDifficulty::Medium);
+        world.behavior.ai_manager.add_ai_player(1, Team::USA, crate::ai::AIDifficulty::Medium);
         let enemy_start = if outside { 5 } else { 1 };
         world.get_player_mut(2).unwrap().start_position = enemy_start;
         let low = if outside { 200 } else { 0 };
@@ -344,18 +344,18 @@ fn enemy_perimeter_condition_acquires_only_the_receiving_worlds_enemy() {
     let (mut first, unit) = fixture(false);
     let (mut peer, peer_unit) = fixture(true);
     assert_eq!(unit, peer_unit);
-    first.frame = 149;
+    first.timing.frame = 149;
     assert!(!inside_enemy_perimeter(&mut first, "MissingUnit"));
-    assert_eq!(first.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
+    assert_eq!(first.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
     assert!(inside_enemy_perimeter(&mut first, "NamedUnit"));
-    assert_eq!(first.ai_manager.ai_players[&1].enemy_player_id, Some(2));
-    assert_eq!(first.ai_manager.ai_players[&1].frame_to_check_enemy, 299);
-    assert_eq!(peer.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
-    peer.frame = 50;
+    assert_eq!(first.behavior.ai_manager.ai_players[&1].enemy_player_id, Some(2));
+    assert_eq!(first.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 299);
+    assert_eq!(peer.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
+    peer.timing.frame = 50;
     assert!(!inside_enemy_perimeter(&mut peer, "NamedUnit"));
-    assert_eq!(peer.ai_manager.ai_players[&1].enemy_player_id, Some(2));
-    assert_eq!(peer.ai_manager.ai_players[&1].frame_to_check_enemy, 200);
-    assert_eq!(first.ai_manager.ai_players[&1].frame_to_check_enemy, 299);
+    assert_eq!(peer.behavior.ai_manager.ai_players[&1].enemy_player_id, Some(2));
+    assert_eq!(peer.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 200);
+    assert_eq!(first.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 299);
 }
 
 #[test]
@@ -410,7 +410,7 @@ fn team_state_condition_compares_the_literal_authored_value() {
     drop(factory);
     team.write().unwrap().set_state(THIS_PLAYER.into());
 
-    let engine = ScriptEngine::new_with_services(&world.world_services).unwrap();
+    let engine = ScriptEngine::new_with_services(&world.services.world_services).unwrap();
     let mut branch = OrCondition::new();
     branch.set_first_and_condition(Some(Box::new(team_state_condition(
         ConditionType::TeamStateIs,
@@ -564,7 +564,7 @@ fn actual_area_type_counts_dead_crates_but_kind_and_value_exclude_dead_inert() {
         .host_object_mut(id)
         .unwrap()
         .template_mut()
-        .build_cost
+        .construction.build_cost
         .supplies = 731;
     assert!(owner.owned_script_condition_for_test(condition(
         ConditionType::SkirmishValueInArea,
@@ -631,7 +631,7 @@ fn run_condition_trigger(world: &mut GameLogic, condition: Condition) -> bool {
         .unwrap();
     engine
         .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.frame),
+            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
             &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
         )
         .unwrap();
@@ -649,12 +649,12 @@ fn discovery_and_waypoint_conditions_read_actual_owned_state_with_colliding_ids(
         admit(logic, "FinishedTeam", 91, Some(unit));
     }
     owner
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
         .set_host_object_shroud_status(1, victim.0, ObjectShroudStatus::PartialClear);
-    peer.world_services
+    peer.services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -673,7 +673,7 @@ fn discovery_and_waypoint_conditions_read_actual_owned_state_with_colliding_ids(
     owner
         .host_object_mut(unit)
         .unwrap()
-        .navigation.pending_waypoint_labels
+        .motion.navigation.pending_waypoint_labels
         .push("ActualPath".into());
     let finished = || {
         strings(
@@ -711,7 +711,7 @@ fn authored_team_waypoint_trigger_uses_the_receiving_world_for_colliding_ids() {
     owner
         .host_object_mut(unit)
         .unwrap()
-        .navigation.pending_waypoint_labels
+        .motion.navigation.pending_waypoint_labels
         .push("OwnerOnlyPath".into());
     owner
         .host_object_mut(unit)
@@ -719,7 +719,7 @@ fn authored_team_waypoint_trigger_uses_the_receiving_world_for_colliding_ids() {
         .commit_completed_waypoint_labels();
     peer.host_object_mut(peer_unit)
         .unwrap()
-        .navigation.pending_waypoint_labels
+        .motion.navigation.pending_waypoint_labels
         .push("PeerOnlyPath".into());
     peer.host_object_mut(peer_unit)
         .unwrap()
@@ -813,9 +813,9 @@ fn skirmish_counts_use_actual_owner_and_neutral_identity() {
         .host_object_mut(unit)
         .unwrap()
         .template_mut()
-        .contain_module
+        .transport.contain_module
         .kind = ContainModuleKind::Garrison;
-    owner.host_object_mut(unit).unwrap().occupants.push(victim);
+    owner.host_object_mut(unit).unwrap().transit.occupants.push(victim);
     owner.add_player(Player::new(3, Team::Neutral, "OwnedNeutral", false));
     peer.add_player(Player::new(3, Team::Neutral, "OwnedNeutral", false));
     let peer_neutral = peer
@@ -867,9 +867,9 @@ fn skirmish_discovery_uses_both_cached_sides_and_receiving_visibility() {
     let (mut owner, unit, _) = world();
     let (mut peer, peer_unit, _) = world();
     assert_eq!(unit, peer_unit);
-    owner.world_services.shroud().lock().unwrap()
+    owner.services.world_services.shroud().lock().unwrap()
         .set_host_object_shroud_status(2, unit.0, ObjectShroudStatus::PartialClear);
-    peer.world_services.shroud().lock().unwrap()
+    peer.services.world_services.shroud().lock().unwrap()
         .set_host_object_shroud_status(2, unit.0, ObjectShroudStatus::Shrouded);
 
     let mut condition = strings(
@@ -887,7 +887,7 @@ fn script_economy_conditions_read_the_receiving_players_power_and_science_points
     let (mut owner, _, _) = world();
     let (mut peer, _, _) = world();
     for (world, power, points) in [(&mut owner, 8, 3), (&mut peer, 2, 1)] {
-        let player = world.players.get_mut(&1).unwrap();
+        let player = world.roster.players.get_mut(&1).unwrap();
         player.power_produced = power;
         player.power_consumed = 4;
         player.science_purchase_points = points;

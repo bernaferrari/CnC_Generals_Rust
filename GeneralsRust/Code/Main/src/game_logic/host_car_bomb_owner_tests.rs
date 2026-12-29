@@ -154,7 +154,7 @@ fn fixed_carbomb_query_uses_source_sparse_match_and_default_set_rejects() {
         .host_object(id)
         .unwrap()
         .get_template()
-        .receiving_object_definition
+        .modules.receiving_object_definition
         .as_ref()
         .unwrap();
     assert!(definition_has_carbomb_weapon_set(definition));

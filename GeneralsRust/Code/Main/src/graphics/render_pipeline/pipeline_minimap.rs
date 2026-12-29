@@ -422,7 +422,7 @@ impl RenderPipeline {
                 visual.set_unexplored_ground_relief(self.presentation_frame.as_ref().is_some_and(
                     |frame| {
                         matches!(
-                            frame.game_mode,
+                            frame.match_info.game_mode,
                             GameMode::Skirmish
                                 | GameMode::Multiplayer
                                 | GameMode::Lan

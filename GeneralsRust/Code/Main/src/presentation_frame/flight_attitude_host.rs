@@ -23,8 +23,8 @@ pub(crate) fn enhanced_flight_body(
     frame: &PresentationFrame,
     object: &FrozenHostPhysicsObject,
 ) -> Option<FlightBody> {
-    if !frame.host_physics_visuals.enhanced
-        || frame.game_mode == GameMode::Shell
+    if !frame.poses.host_physics_visuals.enhanced
+        || frame.match_info.game_mode == GameMode::Shell
         || !object.facts.aircraft
     {
         return None;
@@ -67,7 +67,7 @@ impl FlightAttitudeOwner {
         body: FlightBody,
         display_alpha: f32,
     ) -> Mat4 {
-        let epoch = frame.host_physics_visuals.world_epoch;
+        let epoch = frame.poses.host_physics_visuals.world_epoch;
         let tick = frame.frame.0;
         let continuing = match self.tracks.get(&id).filter(|t| {
             t.epoch == epoch && t.generation == object.generation && t.body == body
@@ -142,7 +142,7 @@ impl FlightAttitudeOwner {
         // Body vectors are per logic frame (Z-up).
         let velocity = Vec3::new(b.vel_x, b.vel_y, b.vel_z) / LOGIC_FRAME_TIMESTEP;
         let (wash, wash_push) = if body == FlightBody::Rotor {
-            wash_from_sources(&frame.surface_motion.live, id, Vec3::new(b.pos_x, b.pos_z, b.pos_y))
+            wash_from_sources(&frame.poses.surface_motion.live, id, Vec3::new(b.pos_x, b.pos_z, b.pos_y))
         } else {
             (0.0, Vec2::ZERO)
         };
@@ -192,13 +192,13 @@ mod tests {
                 .health(100.0)],
         );
         world.start_new_game(GameMode::Skirmish).unwrap();
-        world.motion_rules = rules;
+        world.rules.motion_rules = rules;
         let id = world
             .create_object("AmericaVehicleComanche", Team::USA, Vec3::new(100.0, 80.0, 100.0))
             .unwrap();
         let heli = world.host_object_mut(id).unwrap();
-        heli.locomotor.loco_appearance = LocomotorAppearance::Hover;
-        heli.surface.ground_height = 0.0;
+        heli.motion.locomotor.loco_appearance = LocomotorAppearance::Hover;
+        heli.motion.surface.ground_height = 0.0;
         (world, id)
     }
 
@@ -206,7 +206,7 @@ mod tests {
     /// `draws` displays per tick. Returns the final hull up axis.
     fn fly(rules: MotionRules, ticks: u32, draws: u32) -> (Vec3, Option<game_client::drawable::LocoInfo>) {
         let (mut world, id) = world(rules);
-        let generation = world.host_object(id).unwrap().visual_object_generation;
+        let generation = world.host_object(id).unwrap().display.visual_object_generation;
         let mut loco = None;
         let mut random = Default::default();
         let mut pose = Mat4::IDENTITY;
@@ -218,13 +218,13 @@ mod tests {
             let frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
             for draw in 0..draws {
                 let alpha = (draw + 1) as f32 / draws as f32;
-                if let Some(p) = world.draw_effects.host_physics_visuals.advance_native_draw(
+                if let Some(p) = world.view.draw_effects.host_physics_visuals.advance_native_draw(
                     &frame, id, generation, &mut loco, &mut random, alpha,
                 ) {
                     pose = p;
                 }
             }
-            world.frame += 1;
+            world.timing.frame += 1;
         }
         (pose.transform_vector3(Vec3::Y), loco)
     }
@@ -249,8 +249,8 @@ mod tests {
     fn enhanced_skidding_wreck_slews_on_the_ground() {
         use crate::game_logic::crash_skid::CrashSkid;
         let (mut world, id) = world(MotionRules::Enhanced);
-        let generation = world.host_object(id).unwrap().visual_object_generation;
-        world.host_object_mut(id).unwrap().physics.crash_skid =
+        let generation = world.host_object(id).unwrap().display.visual_object_generation;
+        world.host_object_mut(id).unwrap().motion.physics.crash_skid =
             Some(Box::new(CrashSkid { velocity: [90., 0.], impact_speed: 120., spin: 1., ..Default::default() }));
         let mut loco = None;
         let mut random = Default::default();
@@ -258,10 +258,10 @@ mod tests {
         for _ in 0..30 {
             let frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
             pose = world
-                .draw_effects.host_physics_visuals
+                .view.draw_effects.host_physics_visuals
                 .advance_native_draw(&frame, id, generation, &mut loco, &mut random, 1.0)
                 .unwrap();
-            world.frame += 1;
+            world.timing.frame += 1;
         }
         let nose = pose.transform_vector3(Vec3::X);
         assert!(nose.x < 0.95, "the wreck slewed: {nose}");
@@ -272,9 +272,9 @@ mod tests {
         use game_client::physics_visual::PhysicsVisualAppearance as A;
         for (rules, expected) in [(MotionRules::Enhanced, Some(FlightBody::Jet)), (MotionRules::Classic, None)] {
             let (mut world, id) = world(rules);
-            world.host_object_mut(id).unwrap().locomotor.loco_appearance = LocomotorAppearance::Wings;
+            world.host_object_mut(id).unwrap().motion.locomotor.loco_appearance = LocomotorAppearance::Wings;
             let frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
-            let object = &frame.host_physics_visuals.objects[&id];
+            let object = &frame.poses.host_physics_visuals.objects[&id];
             assert_eq!(object.facts.appearance, A::Wings);
             assert_eq!(enhanced_flight_body(&frame, object), expected);
         }

@@ -137,9 +137,9 @@ pub(super) fn authored_match() -> (GameLogic, ObjectId, ObjectId) {
     let transport_object = logic.host_object_mut(transport).unwrap();
     // C++ ActiveBody initializes current health from InitialHealth, whose
     // omitted default is zero. These flight participants must begin alive.
-    assert_eq!(transport_object.health.current, 350.0);
+    assert_eq!(transport_object.active_body_ledger.health.current, 350.0);
     assert!(
-        transport_object.chinook_ai.is_some(),
+        transport_object.aircraft.chinook_ai.is_some(),
         "actual spawn installed flight runtime"
     );
     assert!(
@@ -147,40 +147,40 @@ pub(super) fn authored_match() -> (GameLogic, ObjectId, ObjectId) {
         "authored locomotor reached its actual owner"
     );
     assert_eq!(
-        transport_object.locomotor.loco_appearance,
+        transport_object.motion.locomotor.loco_appearance,
         crate::game_logic::LocomotorAppearance::Hover
     );
     assert_eq!(
-        transport_object.locomotor.loco_behavior_z,
+        transport_object.motion.locomotor.loco_behavior_z,
         crate::game_logic::LocomotorBehaviorZ::SurfaceRelativeHeight
     );
     assert!((transport_object.max_lift_per_tick_squared() - 300.0 / 900.0).abs() < 0.0001);
     assert_eq!(
-        transport_object.locomotor.max_lift,
+        transport_object.motion.locomotor.max_lift,
         crate::game_logic::locomotor_bootstrap::DEFAULT_HOST_LIFT_CAP
     );
     assert!(
         (transport_object
-            .locomotor.selected_locomotor_definition
+            .motion.locomotor.selected_locomotor_definition
             .unwrap()
             .max_lift_damaged
             - 300.0 / 900.0)
             .abs()
             < 0.0001
     );
-    assert!((transport_object.locomotor.speed_limit_z - 30.0 / 30.0).abs() < 0.0001);
+    assert!((transport_object.motion.locomotor.speed_limit_z - 30.0 / 30.0).abs() < 0.0001);
     assert!(transport_object.allows_airborne_motive_force());
     assert_ne!(
-        transport_object.locomotor.locomotor_surfaces & generals_sim::pathfinding::SURFACE_AIR,
+        transport_object.motion.locomotor.locomotor_surfaces & generals_sim::pathfinding::SURFACE_AIR,
         0
     );
     assert!(transport_object.add_occupant(passenger));
     // OpenContain::addOrRemoveObjFromWorld removes the enclosed rider's
     // PartitionData before Object::onContainedBy (OpenContain.cpp).
     let (passenger_object, partition) = logic.host_object_and_partition_mut(passenger).unwrap();
-    assert_eq!(passenger_object.health.current, 100.0);
+    assert_eq!(passenger_object.active_body_ledger.health.current, 100.0);
     passenger_object.set_contained_by_with_partition_owner(Some(transport), true, partition);
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     let (passenger_object, audio_events) =
         logic.host_object_and_audio_events_mut(passenger).unwrap();
     passenger_object.set_ai_state(
@@ -208,7 +208,7 @@ pub(super) fn combat_drop(logic: &mut GameLogic, transport: ObjectId) {
             .unwrap() == CommandResult::Success);
     let object = logic.host_object(transport).unwrap();
     assert_eq!(
-        object.chinook_ai.as_ref().unwrap().state,
+        object.aircraft.chinook_ai.as_ref().unwrap().state,
         ChinookAiState::MoveToCombatDrop
     );
     assert!(

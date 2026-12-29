@@ -25,7 +25,7 @@ impl GameLogic {
             return false;
         }
         let owner_id = self.player_owner_for_host_object(target);
-        let modules = target.thing().template.special_power_modules.clone();
+        let modules = target.thing().template.powers.special_power_modules.clone();
 
         let mut recharged: Vec<crate::command_system::SpecialPowerType> = Vec::new();
         let mut shared_resets: Vec<(crate::command_system::SpecialPowerType, f32)> = Vec::new();
@@ -46,12 +46,12 @@ impl GameLogic {
                 if module.shared_n_sync {
                     authored_shared.push((module.special_power_template.to_ascii_lowercase(), reload));
                 } else {
-                    target.special_powers.authored_special_power_timers.entry(module.source_index).or_default().0 = reload;
+                    target.abilities.special_powers.authored_special_power_timers.entry(module.source_index).or_default().0 = reload;
                 }
             }
             target.refresh_special_power_aggregate_cooldown();
             let leftover: Vec<crate::command_system::SpecialPowerType> = target
-                .special_powers.cooldowns
+                .abilities.special_powers.cooldowns
                 .keys()
                 .filter(|p| !recharged.contains(p))
                 .cloned()
@@ -65,7 +65,7 @@ impl GameLogic {
                     let reload = crate::game_logic::host_special_power_enum::special_power_reload_seconds(
                         &power,
                     )
-                    .unwrap_or(target.powers.special_power_cooldown)
+                    .unwrap_or(target.abilities.powers.special_power_cooldown)
                     .max(0.0);
                     shared_resets.push((power.clone(), reload));
                 }
@@ -74,10 +74,10 @@ impl GameLogic {
             if recharged.is_empty() && modules.is_empty() {
                 // Host residual single-slot when no modules / map entries exist.
                 target.set_special_power_ready(false);
-                if target.powers.special_power_cooldown <= 0.0 {
-                    target.powers.special_power_cooldown = 10.0;
+                if target.abilities.powers.special_power_cooldown <= 0.0 {
+                    target.abilities.powers.special_power_cooldown = 10.0;
                 }
-                target.powers.special_power_cooldown_remaining = target.powers.special_power_cooldown;
+                target.abilities.powers.special_power_cooldown_remaining = target.abilities.powers.special_power_cooldown;
             }
         }
         if let Some(pid) = owner_id {
@@ -95,7 +95,7 @@ impl GameLogic {
             }
         }
         let _ = self
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .reset_timers_for_source_object(target_id);
         true
     }
@@ -139,7 +139,7 @@ impl GameLogic {
             .unwrap_or_default();
         // Also collect reverse contained_by (garrison / fail-open).
         for (id, o) in self.objects.registered() {
-            if o.contained_by == Some(center_id) && !occupants.contains(id) {
+            if o.transit.contained_by == Some(center_id) && !occupants.contains(id) {
                 occupants.push(*id);
             }
         }
@@ -193,7 +193,7 @@ impl GameLogic {
             return Ok(false);
         };
         let is_chute = obj
-            .template_name
+            .identity.template_name
             .eq_ignore_ascii_case(HIJACKER_PARACHUTE_NAME);
         let height = obj.get_position().y;
         let chute_parachuting = obj.is_parachuting() || is_chute;
@@ -226,16 +226,16 @@ impl GameLogic {
             if let Some(chute) = self.objects.get_mut(&id) {
                 chute.clear_eject_parachuting();
                 if chute.is_alive() {
-                    let hp = chute.health.current.max(1.0);
+                    let hp = chute.active_body_ledger.health.current.max(1.0);
                     {
-                        chute.internal_change_health(-chute.health.current);
+                        chute.internal_change_health(-chute.active_body_ledger.health.current);
                     }
                     chute.status.destroyed = true;
                     chute.status.death_type = HostDeathType::Normal;
                 }
             }
             if any {
-                self.bombs.car_bomb.record_airborne_parachute_free_fall();
+                self.weapons.bombs.car_bomb.record_airborne_parachute_free_fall();
             }
             return Ok(any);
         }
@@ -263,7 +263,7 @@ impl GameLogic {
         if !should_apply_parachute_free_fall_damage(true, height) {
             return Ok(false);
         }
-        let max_hp = rider.health.maximum.max(rider.max_health);
+        let max_hp = rider.active_body_ledger.health.maximum.max(rider.active_body_ledger.max_health);
         let dmg = free_fall_damage_amount(max_hp);
 
         let destroyed = if let Some(r) = self.objects.get_mut(&rider_id) {
@@ -271,7 +271,7 @@ impl GameLogic {
             Self::set_owned_containment_in_parts(
                 &mut self.objects,
                 &mut self.partition_manager,
-                &mut self.ai_groups,
+                &mut self.roster.ai_groups,
                 &mut self.pathfinding_system,
                 containment_actor_id,
                 None,
@@ -283,19 +283,19 @@ impl GameLogic {
                 .expect("containment operation preserves this birth");
             r.set_ai_state(
                 AIState::Idle,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             let _ = r;
-            if !self.set_owned_object_position_with_effects(containment_actor_id, eject_pos, self.frame, presentation_effects) {
+            if !self.set_owned_object_position_with_effects(containment_actor_id, eject_pos, self.timing.frame, presentation_effects) {
                 return Ok(false);
             }
             let Some(r) = self.objects.get_mut(&containment_actor_id) else { return Ok(false) };
             // C++ ParachuteContain::onDie: chute gone, rider setAllowToFall + setIsInFreeFall.
             r.set_status_parachute_open(false);
             r.set_status_parachuting(false);
-            r.physics_motion.allow_to_fall = true;
-            r.physics_motion.is_in_freefall = true;
+            r.motion.physics_motion.allow_to_fall = true;
+            r.motion.physics_motion.is_in_freefall = true;
             r.status.airborne_target = true;
             r.set_status_masked(false);
             r.set_status_unselectable(false);
@@ -316,8 +316,8 @@ impl GameLogic {
                 .get_mut(&receiving_damage_id)
                 .expect("bounded residual victim remains installed");
             if !killed {
-                r.physics_motion.allow_to_fall = true;
-                r.physics_motion.is_in_freefall = true;
+                r.motion.physics_motion.allow_to_fall = true;
+                r.motion.physics_motion.is_in_freefall = true;
                 r.status.airborne_target = true;
             }
             killed
@@ -325,7 +325,7 @@ impl GameLogic {
             return Ok(false);
         };
 
-        self.unit_abilities.usa_pilot.record_free_fall_damage();
+        self.special_ops.unit_abilities.usa_pilot.record_free_fall_damage();
         self.queue_audio_event(
             AudioEventRequest::new(PILOT_FREE_FALL_DAMAGE_AUDIO)
                 .with_object(rider_id)

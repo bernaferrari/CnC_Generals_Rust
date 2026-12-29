@@ -3,7 +3,7 @@ use super::*;
 
 fn receiving_world(frame: u32) -> (GameLogic, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
-    world.frame = frame;
+    world.timing.frame = frame;
     world.add_player(Player::new(1, Team::USA, "Shooter", true));
     world.add_player(Player::new(2, Team::GLA, "Blocker", false));
     // Weapon.cpp:705 reads the structure's authored JetAIUpdate sneaky data
@@ -67,7 +67,7 @@ End
     world
         .host_object_mut(blocker)
         .unwrap()
-        .jet_ai
+        .aircraft.jet_ai
         .attackers_miss_expire_frame = 110;
     (world, shooter, blocker)
 }
@@ -88,12 +88,12 @@ fn batch(world: &mut GameLogic, shooter: ObjectId) -> (Vec<DamageEvent>, Vec<Obj
     // footprint rather than teleport to its distant aim point.
     projectile.speed = 100.0;
     projectile.velocity = Vec3::new(100.0, 0.0, 0.0);
-    world.combat_system.projectiles.insert_fixture(id, projectile);
-    world.combat_system.prepare_projectile_impacts(
+    world.weapons.combat_system.projectiles.insert_fixture(id, projectile);
+    world.weapons.combat_system.prepare_projectile_impacts(
         0.0,
         &mut world.objects,
         None,
-        world.frame,
+        world.timing.frame,
         None,
         &mut world.events.ownership_events,
     )
@@ -109,7 +109,7 @@ fn same_ids_use_receiving_collision_clock_and_exact_expiry() {
     assert_eq!(events.len(), 1);
     assert_eq!(retired, vec![ObjectId(9001)]);
     assert!(batch(&mut owner, shooter).0.is_empty());
-    owner.frame = 110;
+    owner.timing.frame = 110;
     assert_eq!(batch(&mut owner, shooter).0.len(), 1);
 }
 
@@ -127,9 +127,9 @@ fn normal_save_preserves_sneaky_collision_expiry_without_peer_retiming() {
         .with_own_services_mut(|restored| builder.restore_from_snapshot(&decoded, restored))
         .unwrap();
     for world in [&mut original, &mut restored] {
-        world.frame = 109;
+        world.timing.frame = 109;
         assert!(batch(world, shooter).0.is_empty());
-        world.frame = 110;
+        world.timing.frame = 110;
         assert_eq!(batch(world, shooter).0.len(), 1);
     }
 }
@@ -138,7 +138,7 @@ fn normal_save_preserves_sneaky_collision_expiry_without_peer_retiming() {
 fn factory_installs_active_three_slot_deadlines_and_restores_saved_frames() {
     fn factory(frame: u32) -> (GameLogic, ObjectId) {
         let mut world = GameLogic::new();
-        world.frame = frame;
+        world.timing.frame = frame;
         let mut template = ThingTemplate::new("OwnedClockFourSlots");
         template.set_health(100.0).add_kind_of(KindOf::Vehicle);
         // The Ranger rifle owns a flashbang SECONDARY residual at creation
@@ -168,7 +168,7 @@ fn factory_installs_active_three_slot_deadlines_and_restores_saved_frames() {
                 "actual MINE_CLEARING catalog admission"
             );
         });
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let id = world
             .create_object("OwnedClockFourSlots", Team::USA, Vec3::ZERO)
             .unwrap();
@@ -176,16 +176,10 @@ fn factory_installs_active_three_slot_deadlines_and_restores_saved_frames() {
     }
     fn deadlines(world: &GameLogic, id: ObjectId) -> [u32; 3] {
         let object = world.host_object(id).unwrap();
-        [
-            ("PRIMARY", &object.weapon),
-            ("SECONDARY", &object.secondary_weapon),
-            ("TERTIARY", &object.tertiary_weapon),
-        ]
-        .map(|(slot, weapon)| {
-            weapon
-                .as_ref()
+        [(0, "PRIMARY"), (1, "SECONDARY"), (2, "TERTIARY")].map(|(index, slot)| {
+            object.armament.slot(index)
                 .unwrap_or_else(|| {
-                    panic!("factory dropped admitted {slot}: {}", object.template_name)
+                    panic!("factory dropped admitted {slot}: {}", object.identity.template_name)
                 })
                 .suspend_fx_frame
         })

@@ -46,8 +46,8 @@ fn leaflet_drop_disables_enemy_infantry_and_vehicles() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
-        caster.powers.special_power_cooldown = 10.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown = 10.0;
         caster.set_special_power_ready_seconds(&SpecialPowerType::LeafletDrop, 0.0);
     }
 
@@ -102,13 +102,13 @@ fn leaflet_drop_disables_enemy_infantry_and_vehicles() {
                 ..Default::default()
             },
         );
-        unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        unit.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
 
     let vehicle_hp = game_logic
         .host_object(enemy_vehicle_id)
         .expect("vehicle")
-        .health
+        .active_body_ledger.health
         .current;
 
     assert_eq!(game_logic.host_leaflet_drops().activation_count(), 0);
@@ -117,7 +117,7 @@ fn leaflet_drop_disables_enemy_infantry_and_vehicles() {
     let impact = Vec3::new(0.0, 0.0, 0.0);
     // Special-power admission reads the driving session's shroud.
     game_logic
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .expect("own shroud")
@@ -168,7 +168,7 @@ fn leaflet_drop_disables_enemy_infantry_and_vehicles() {
         LEAFLET_DELAY_FRAMES,
         LEAFLET_DELAY_FRAMES + 20,
     ] {
-        game_logic.frame = frame;
+        game_logic.timing.frame = frame;
         game_logic.update_leaflet_drops();
         assert!(
             !game_logic
@@ -185,7 +185,7 @@ fn leaflet_drop_disables_enemy_infantry_and_vehicles() {
     // payload cross HeightDie TargetHeight 5. The only area pulse is onDie.
     let mut death_frame = None;
     for frame in (LEAFLET_DELAY_FRAMES + 21)..=600 {
-        game_logic.frame = frame;
+        game_logic.timing.frame = frame;
         game_logic.update_leaflet_b52_flights();
         if game_logic.host_leaflet_drops().pending_count() == 0 {
             death_frame = Some(frame);
@@ -226,7 +226,7 @@ fn leaflet_drop_disables_enemy_infantry_and_vehicles() {
     assert!(!vehicle.can_move());
     assert!(!vehicle.can_attack());
     assert_eq!(
-        vehicle.health.current, vehicle_hp,
+        vehicle.active_body_ledger.health.current, vehicle_hp,
         "Leaflet residual must not damage vehicle HP"
     );
     assert_eq!(
@@ -317,7 +317,7 @@ fn leaflet_drop_disables_enemy_infantry_and_vehicles() {
             fixture_partition_far,
         );
     }
-    game_logic.frame = death_frame + 1;
+    game_logic.timing.frame = death_frame + 1;
     game_logic.update_leaflet_drops();
     game_logic.update_leaflet_b52_flights();
     let walked_in = game_logic.host_object(far_vehicle_id).expect("walk-in");
@@ -346,27 +346,27 @@ fn leaflet_drop_disables_enemy_infantry_and_vehicles() {
         .expect("vehicle")
         .status
         .disabled_emp_until_frame;
-    assert!(until > game_logic.frame);
+    assert!(until > game_logic.timing.frame);
     game_logic.set_fixture_object_position(
         enemy_vehicle_id,
         Vec3::new(HOST_LEAFLET_RADIUS + 50.0, 0.0, 0.0),
     );
     // Object.cpp:2317-2335 observes the current frame, before GameLogic.cpp:
     // 3798-3802 increments it. Check both sides of that phase boundary.
-    game_logic.frame = until - 1;
+    game_logic.timing.frame = until - 1;
     assert!(game_logic
         .host_object(enemy_vehicle_id)
         .unwrap()
         .is_emp_disabled());
     game_logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
-    assert_eq!(game_logic.frame, until, "finish the pre-deadline frame");
+    assert_eq!(game_logic.timing.frame, until, "finish the pre-deadline frame");
     assert!(game_logic
         .host_object(enemy_vehicle_id)
         .unwrap()
         .is_emp_disabled());
     game_logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     assert_eq!(
-        game_logic.frame,
+        game_logic.timing.frame,
         until + 1,
         "finish the deadline logic frame"
     );
@@ -387,30 +387,30 @@ fn radar_scan_spawns_radar_van_ping_object() {
     ensure_test_player_for_team(&mut logic, Team::GLA);
     let mut van = crate::game_logic::ThingTemplate::new("GLAVehicleRadarVan");
     van.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    logic.templates.insert("GLAVehicleRadarVan".into(), van);
+    logic.definitions.templates.insert("GLAVehicleRadarVan".into(), van);
     let van_id = logic
         .create_object("GLAVehicleRadarVan", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
     assert!(logic.activate_radar_scan(0, Team::GLA, Vec3::new(100.0, 0.0, 100.0), Some(van_id),));
-    assert!(logic.recon.radar_scans.pings_spawned >= 1);
+    assert!(logic.special_ops.recon.radar_scans.pings_spawned >= 1);
     let ping = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.area_effect.radar_van_ping)
+        .find(|o| o.effects.area_effect.radar_van_ping)
         .expect("RadarVanPing");
-    assert_eq!(ping.template_name, RADAR_VAN_PING_TEMPLATE);
+    assert_eq!(ping.identity.template_name, RADAR_VAN_PING_TEMPLATE);
     // C++ StealthDetectorUpdate.cpp:167-282 — RadarVanPing ModuleTag_04.
     assert!(
-        ping.detector.enabled,
+        ping.sensors.detector.enabled,
         "RadarVanPing must be a stealth detector like SpySatellitePing"
     );
     assert!(
-        (ping.detector.range - 150.0).abs() < 0.1,
+        (ping.sensors.detector.range - 150.0).abs() < 0.1,
         "DetectionRange 0 → VisionRange 150, got {}",
-        ping.detector.range
+        ping.sensors.detector.range
     );
     let pid = ping.id;
-    logic.frame = RADAR_SCAN_DURATION_FRAMES + 5;
+    logic.timing.frame = RADAR_SCAN_DURATION_FRAMES + 5;
     let _ = logic.update_radar_van_pings();
     assert!(
         logic
@@ -431,13 +431,13 @@ fn radar_van_scan_fires_stealth_discover_feedback() {
     hero.add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Hero)
         .set_health(120.0);
-    hero.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    hero.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         innate_stealth: false,
         granted_by_special_power: true,
         ..Default::default()
     });
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryBlackLotus".into(), hero);
     let lotus = logic
         .create_object_for_player("ChinaInfantryBlackLotus", 1, Vec3::new(100.0, 0.0, 100.0))
@@ -453,10 +453,10 @@ fn radar_van_scan_fires_stealth_discover_feedback() {
         .expect("ping");
     run_detector_first_scan(&mut logic, ping);
     assert!(
-        logic.host_object(lotus).unwrap().stealth_update.detection_expires_frame > logic.frame,
+        logic.host_object(lotus).unwrap().sensors.stealth_update.detection_expires_frame > logic.timing.frame,
         "first scan must mark the detection timer"
     );
-    logic.frame += 1;
+    logic.timing.frame += 1;
     logic.update_stealth_and_detection().unwrap();
     assert!(logic.host_object(lotus).unwrap().status.detected);
     let text = logic
@@ -489,21 +489,21 @@ fn spy_satellite_spawns_ping_object() {
     }
     let mut cc = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(5000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let cc_id = logic
         .create_object("AmericaCommandCenter", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
     assert!(logic.activate_spy_satellite(0, Team::USA, Vec3::new(100.0, 0.0, 100.0), Some(cc_id),));
-    assert!(logic.recon.spy_satellites.pings_spawned >= 1);
+    assert!(logic.special_ops.recon.spy_satellites.pings_spawned >= 1);
     let ping = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.area_effect.spy_satellite_ping)
+        .find(|o| o.effects.area_effect.spy_satellite_ping)
         .expect("ping");
-    assert_eq!(ping.template_name, SPY_SATELLITE_PING_TEMPLATE);
+    assert_eq!(ping.identity.template_name, SPY_SATELLITE_PING_TEMPLATE);
     let pid = ping.id;
     // Advance past DeletionUpdate lifetime.
-    logic.frame = SPY_SATELLITE_DURATION_FRAMES + 5;
+    logic.timing.frame = SPY_SATELLITE_DURATION_FRAMES + 5;
     let _ = logic.update_spy_satellite_pings();
     assert!(
         logic
@@ -521,17 +521,17 @@ fn spy_satellite_destalths_units_in_scan() {
     ensure_test_player_for_team(&mut logic, Team::GLA);
     let mut cc = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(5000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let mut hero = crate::game_logic::ThingTemplate::new("GLAInfantryJarmenKell");
     hero.add_kind_of(KindOf::Infantry).set_health(120.0);
     // C++ StealthDetectorUpdate::markAsDetected needs Object::getStealth(): the
     // granted stealth is an authored StealthUpdate module.
-    hero.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    hero.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         innate_stealth: false,
         granted_by_special_power: true,
         ..Default::default()
     });
-    logic.templates.insert("GLAInfantryJarmenKell".into(), hero);
+    logic.definitions.templates.insert("GLAInfantryJarmenKell".into(), hero);
     let cc_id = logic
         .create_object("AmericaCommandCenter", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -552,14 +552,14 @@ fn spy_satellite_destalths_units_in_scan() {
     let ping = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.area_effect.spy_satellite_ping)
+        .find(|o| o.effects.area_effect.spy_satellite_ping)
         .expect("ping");
     assert!(
-        ping.detector.enabled,
+        ping.sensors.detector.enabled,
         "SpySatellitePing must be a stealth detector"
     );
     assert!(
-        (ping.detector.range - 300.0).abs() < 0.1,
+        (ping.sensors.detector.range - 300.0).abs() < 0.1,
         "DetectionRange 0 → VisionRange 300"
     );
     assert!(!logic.host_object(kell).unwrap().status.detected);
@@ -596,7 +596,7 @@ fn radar_scan_and_spy_sat_looker_mask_uses_player_relationship() {
 
     assert!(logic.activate_radar_scan(0, Team::USA, Vec3::new(100.0, 0.0, 100.0), None));
     let radar_mask = logic
-        .recon.radar_scans
+        .special_ops.recon.radar_scans
         .active_scans()
         .last()
         .expect("radar scan")
@@ -619,7 +619,7 @@ fn radar_scan_and_spy_sat_looker_mask_uses_player_relationship() {
 
     assert!(logic.activate_spy_satellite(0, Team::USA, Vec3::new(200.0, 0.0, 200.0), None));
     let sat_mask = logic
-        .recon.spy_satellites
+        .special_ops.recon.spy_satellites
         .active_scans()
         .last()
         .expect("spy sat")

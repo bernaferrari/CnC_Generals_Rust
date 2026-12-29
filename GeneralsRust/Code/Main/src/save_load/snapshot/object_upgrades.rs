@@ -32,22 +32,22 @@ pub(super) struct UpgradeExecutionSnapshot {
 
 impl ObjectUpgradeSnapshot {
     pub(crate) fn capture(object: &Object) -> Self {
-        let mut completed: Vec<_> = object.upgrades.completed_object_upgrades.iter().cloned().collect();
+        let mut completed: Vec<_> = object.armament.upgrades.completed_object_upgrades.iter().cloned().collect();
         completed.sort();
-        let radar = (!object.upgrades.applied_modules.radar_upgrade_executed.is_empty()
-            || object.vision.radar_extension != RadarExtension::default())
+        let radar = (!object.armament.upgrades.applied_modules.radar_upgrade_executed.is_empty()
+            || object.sensors.vision.radar_extension != RadarExtension::default())
         .then(|| RadarUpgradeSnapshot {
-            executed: object.upgrades.applied_modules.radar_upgrade_executed.clone(),
-            contributors: object.upgrades.applied_modules.radar_upgrade_contributors.clone(),
-            extension: object.vision.radar_extension,
+            executed: object.armament.upgrades.applied_modules.radar_upgrade_executed.clone(),
+            contributors: object.armament.upgrades.applied_modules.radar_upgrade_contributors.clone(),
+            extension: object.sensors.vision.radar_extension,
         });
-        let modules = (!object.upgrades.applied_modules.object_creation_upgrade_executed.is_empty()
-            || !object.upgrades.applied_modules.status_bits_upgrade_executed.is_empty()
-            || !object.upgrades.applied_modules.cost_modifier_upgrade_executed.is_empty())
+        let modules = (!object.armament.upgrades.applied_modules.object_creation_upgrade_executed.is_empty()
+            || !object.armament.upgrades.applied_modules.status_bits_upgrade_executed.is_empty()
+            || !object.armament.upgrades.applied_modules.cost_modifier_upgrade_executed.is_empty())
         .then(|| UpgradeExecutionSnapshot {
-            executed: object.upgrades.applied_modules.object_creation_upgrade_executed.clone(),
-            status_bits_executed: object.upgrades.applied_modules.status_bits_upgrade_executed.clone(),
-            cost_modifier_executed: object.upgrades.applied_modules.cost_modifier_upgrade_executed.clone(),
+            executed: object.armament.upgrades.applied_modules.object_creation_upgrade_executed.clone(),
+            status_bits_executed: object.armament.upgrades.applied_modules.status_bits_upgrade_executed.clone(),
+            cost_modifier_executed: object.armament.upgrades.applied_modules.cost_modifier_upgrade_executed.clone(),
         });
         Self {
             completed,
@@ -75,7 +75,7 @@ impl ObjectUpgradeSnapshot {
             }
             if !radar.executed.is_empty()
                 && super::receiving_template::resolve(world, template_name)?
-                    .and_then(|template| template.radar_upgrade_rules.as_ref().map(Vec::len))
+                    .and_then(|template| template.vision.radar_upgrade_rules.as_ref().map(Vec::len))
                     != Some(radar.executed.len())
             {
                 return Err(corrupted(
@@ -90,27 +90,27 @@ impl ObjectUpgradeSnapshot {
     }
 
     pub(super) fn apply(&self, object: &mut Object) {
-        object.upgrades.completed_object_upgrades.clear();
+        object.armament.upgrades.completed_object_upgrades.clear();
         object
-            .upgrades.completed_object_upgrades
+            .armament.upgrades.completed_object_upgrades
             .extend(self.completed.iter().cloned());
         if let Some(radar) = &self.radar {
-            object.upgrades.applied_modules.radar_upgrade_executed.clone_from(&radar.executed);
+            object.armament.upgrades.applied_modules.radar_upgrade_executed.clone_from(&radar.executed);
             object
-                .upgrades.applied_modules.radar_upgrade_contributors
+                .armament.upgrades.applied_modules.radar_upgrade_contributors
                 .clone_from(&radar.contributors);
-            object.vision.radar_extension = radar.extension;
+            object.sensors.vision.radar_extension = radar.extension;
             apply_radar_bits(object);
         }
         if let Some(modules) = &self.modules {
             object
-                .upgrades.applied_modules.object_creation_upgrade_executed
+                .armament.upgrades.applied_modules.object_creation_upgrade_executed
                 .clone_from(&modules.executed);
             object
-                .upgrades.applied_modules.status_bits_upgrade_executed
+                .armament.upgrades.applied_modules.status_bits_upgrade_executed
                 .clone_from(&modules.status_bits_executed);
             object
-                .upgrades.applied_modules.cost_modifier_upgrade_executed
+                .armament.upgrades.applied_modules.cost_modifier_upgrade_executed
                 .clone_from(&modules.cost_modifier_executed);
         }
     }
@@ -126,7 +126,7 @@ fn validate_module_slots(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<()> {
     let content = game_logic
-        .object_content.receiving_module_content
+        .definitions.object_content.receiving_module_content
         .as_ref()
         .ok_or_else(|| corrupted("ObjectCreationUpgrade receiving module catalog is absent"))?;
     let template = content
@@ -210,9 +210,9 @@ fn validate_module_slots(
 pub(super) fn apply_second_life_bits(object: &mut crate::game_logic::Object) {
     use crate::game_logic::host_enum_table_residual::second_life_model_bit;
     let bit = second_life_model_bit();
-    if object.upgrades.armor_set_second_life
+    if object.armament.upgrades.armor_set_second_life
         || object
-            .damage.battle_bus_body
+            .condition.damage.battle_bus_body
             .as_ref()
             .is_some_and(|body| body.is_second_life)
     {
@@ -228,10 +228,10 @@ fn apply_radar_bits(object: &mut crate::game_logic::Object) {
     };
     let extending = radar_extending_model_bit();
     let upgraded = radar_upgraded_model_bit();
-    let complete = object.vision.radar_extension.is_complete();
+    let complete = object.sensors.vision.radar_extension.is_complete();
     let existing_extension = object.model_condition_bits & (1u128 << extending) != 0;
-    let show_extension = object.vision.radar_extension.is_active()
-        && (!complete || object.vision.radar_extension.deadline() != 0 || existing_extension);
+    let show_extension = object.sensors.vision.radar_extension.is_active()
+        && (!complete || object.sensors.vision.radar_extension.deadline() != 0 || existing_extension);
     object.model_condition_bits &= !((1u128 << extending) | (1u128 << upgraded));
     if show_extension {
         object.model_condition_bits |= 1u128 << extending;

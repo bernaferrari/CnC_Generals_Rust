@@ -193,7 +193,7 @@ fn scaled_actor_particles_read_the_installed_animated_bone() {
     admit(&mut world, DRAW, 103.);
     // Retail AmphibiousTransport uses a 0.7 Drawable scale with an animated
     // W3DModelDraw and named ParticleSysBone attachments.
-    world.host_object_mut(ID).unwrap().appearance.drawable_instance_scale = 0.7;
+    world.host_object_mut(ID).unwrap().display.appearance.drawable_instance_scale = 0.7;
     let unit = source(&mut world);
     sync(&mut client, &mut pipeline, &mut graphics, &unit, 0);
     let source = world.current_native_slave_source(ID, 0).unwrap();
@@ -419,7 +419,7 @@ fn real_receiver_owns_constructor_dirty_setters_and_peer_reset_lifetimes_before_
             .x,
         13.
     );
-    let visual_world = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&a.world_services));
+    let visual_world = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&a.services.world_services));
     let saved = pipeline.capture_client_drawable_snapshot(&visual_world);
     assert_eq!(saved.drawables.len(), 1);
     assert_eq!(saved.drawables[0].animation.as_ref().unwrap().frame, 1.);
@@ -491,7 +491,7 @@ fn real_receiver_owns_constructor_dirty_setters_and_peer_reset_lifetimes_before_
     // A resident passenger is excluded by the visible mesh input query, but
     // its real Drawable still owns the saved HAnim and must serve a camera.
     a.add_object(Object::new(template(DRAW), ObjectId(99), Team::USA));
-    a.objects.get_mut(&ID).unwrap().contained_by = Some(ObjectId(99));
+    a.objects.get_mut(&ID).unwrap().transit.contained_by = Some(ObjectId(99));
     let frame = Arc::new(PresentationFrame::try_build_from_logic(&mut a, 0).unwrap());
     assert!(!frame.unit_render_inputs().iter().any(|unit| unit.id == ID));
     let reset = frame

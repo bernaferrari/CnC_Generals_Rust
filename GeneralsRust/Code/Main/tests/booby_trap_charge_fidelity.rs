@@ -174,20 +174,20 @@ fn scripted_team_boobytrap_uses_authored_module_and_keeps_object_without_module(
     let charge = owner
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == "AuthoredStickyCharge")
+        .find(|object| object.identity.template_name == "AuthoredStickyCharge")
         .expect("arbitrary authored template is created and initialized");
     assert_eq!(charge.owner_player_id, Some(1));
     assert_eq!(
         team_id_for_members(&owner, &[owner_target, charge.id]),
         owner_team
     );
-    assert_eq!(charge.producer_id, Some(owner_target));
-    assert_eq!(charge.payload.booby_trap_attached_to, Some(owner_target));
-    assert!(charge.payload.booby_trap_special);
+    assert_eq!(charge.work.producer_id, Some(owner_target));
+    assert_eq!(charge.effects.payload.booby_trap_attached_to, Some(owner_target));
+    assert!(charge.effects.payload.booby_trap_special);
     assert!(
         peer.host_objects()
             .registered_values()
-            .all(|object| object.template_name != "AuthoredStickyCharge")
+            .all(|object| object.identity.template_name != "AuthoredStickyCharge")
     );
 
     let (mut no_module, _, no_module_target) = world();
@@ -213,10 +213,10 @@ fn scripted_team_boobytrap_uses_authored_module_and_keeps_object_without_module(
     let plain = no_module
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == "PlainAuthoredCharge")
+        .find(|object| object.identity.template_name == "PlainAuthoredCharge")
         .expect("template without StickyBombUpdate remains created");
-    assert!(!plain.payload.booby_trap_special);
-    assert_eq!(plain.producer_id, None);
+    assert!(!plain.effects.payload.booby_trap_special);
+    assert_eq!(plain.work.producer_id, None);
     assert_eq!(plain.owner_player_id, Some(1));
     assert_eq!(
         team_id_for_members(&no_module, &[no_module_target, plain.id]),
@@ -250,7 +250,7 @@ fn scripted_team_boobytrap_propagates_nested_factory_error_after_cleanup() {
     let committed_parent = game
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == "CheckedStickyCharge")
+        .find(|object| object.identity.template_name == "CheckedStickyCharge")
         .expect("committed parent remains until normal queued retirement");
     assert!(
         committed_parent.status.destroyed,
@@ -260,7 +260,7 @@ fn scripted_team_boobytrap_propagates_nested_factory_error_after_cleanup() {
         !game
             .host_objects()
             .registered_values()
-            .any(|object| object.template_name == "CheckedBad"),
+            .any(|object| object.identity.template_name == "CheckedBad"),
         "the invalid child never commits"
     );
 }
@@ -313,8 +313,8 @@ fn scripted_sticky_perimeter_uses_each_targets_full_owned_transform() {
         game.host_objects()
             .registered_values()
             .find(|object| {
-                object.template_name == "AuthoredStickyCharge"
-                    && object.payload.booby_trap_attached_to == Some(target)
+                object.identity.template_name == "AuthoredStickyCharge"
+                    && object.effects.payload.booby_trap_attached_to == Some(target)
             })
             .expect("target's charge")
             .get_position()
@@ -390,8 +390,8 @@ fn public_sticky_bomb_init_uses_each_worlds_pose_owner_and_authored_sound() {
         Some(0)
     );
     assert_eq!(
-        first.host_object(first_charge).unwrap().team_instance_name,
-        first.host_object(first_planter).unwrap().team_instance_name,
+        first.host_object(first_charge).unwrap().identity.team_instance_name,
+        first.host_object(first_planter).unwrap().identity.team_instance_name,
         "charge joins the planter's exact Team instance"
     );
     let first_teams = stamp_player_team_chunks(&first).unwrap();
@@ -404,7 +404,7 @@ fn public_sticky_bomb_init_uses_each_worlds_pose_owner_and_authored_sound() {
         "charge joins the exact same-name Team instance as its planter"
     );
     assert_eq!(
-        first.host_object(first_charge).unwrap().experience_sink,
+        first.host_object(first_charge).unwrap().veterancy.experience_sink,
         Some(first_planter),
         "SpecialAbilityUpdate sinks charge XP to its planter"
     );
@@ -413,8 +413,8 @@ fn public_sticky_bomb_init_uses_each_worlds_pose_owner_and_authored_sound() {
         Some(0)
     );
     assert_eq!(
-        peer.host_object(peer_charge).unwrap().team_instance_name,
-        peer.host_object(peer_planter).unwrap().team_instance_name,
+        peer.host_object(peer_charge).unwrap().identity.team_instance_name,
+        peer.host_object(peer_planter).unwrap().identity.team_instance_name,
         "peer charge uses the peer world's planter Team"
     );
     let peer_teams = stamp_player_team_chunks(&peer).unwrap();
@@ -427,19 +427,19 @@ fn public_sticky_bomb_init_uses_each_worlds_pose_owner_and_authored_sound() {
         "peer charge joins its receiving world's exact Team instance"
     );
     assert_eq!(
-        peer.host_object(peer_charge).unwrap().experience_sink,
+        peer.host_object(peer_charge).unwrap().veterancy.experience_sink,
         Some(peer_planter)
     );
     assert_eq!(
-        first.host_object(first_charge).unwrap().health.maximum,
+        first.host_object(first_charge).unwrap().active_body_ledger.health.maximum,
         37.0
     );
     assert_eq!(
-        first.host_object(first_charge).unwrap().health.current,
+        first.host_object(first_charge).unwrap().active_body_ledger.health.current,
         19.0
     );
-    assert_eq!(peer.host_object(peer_charge).unwrap().health.maximum, 37.0);
-    assert_eq!(peer.host_object(peer_charge).unwrap().health.current, 19.0);
+    assert_eq!(peer.host_object(peer_charge).unwrap().active_body_ledger.health.maximum, 37.0);
+    assert_eq!(peer.host_object(peer_charge).unwrap().active_body_ledger.health.current, 19.0);
     assert!(
         first
             .host_object(first_target)
@@ -522,13 +522,13 @@ fn charge_detonation_is_isolated_between_worlds_with_matching_ids() {
     assert_eq!(first_charge, peer_charge);
     install_public_registry(&mut first, first_planter, first_target, Some(first_charge));
     install_public_registry(&mut peer, peer_planter, peer_target, Some(peer_charge));
-    let peer_health = peer.host_object(peer_target).unwrap().health.current;
+    let peer_health = peer.host_object(peer_target).unwrap().active_body_ledger.health.current;
 
-    let first_health = first.host_object(first_target).unwrap().health.current;
+    let first_health = first.host_object(first_target).unwrap().active_body_ledger.health.current;
     first.detonate_booby_trap_at(first_target, Vec3::new(8.0, 0.0, 0.0), None, false, true).unwrap();
-    assert!(first.host_object(first_target).unwrap().health.current < first_health);
+    assert!(first.host_object(first_target).unwrap().active_body_ledger.health.current < first_health);
     assert_eq!(
-        peer.host_object(peer_target).unwrap().health.current,
+        peer.host_object(peer_target).unwrap().active_body_ledger.health.current,
         peer_health
     );
     assert!(
@@ -621,7 +621,7 @@ fn detonation_kills_the_receiving_charge_through_its_authored_die_callback() {
         let charge = game
             .create_object_for_player("BoobyTrap", 0, Vec3::new(30.0, 0.0, 0.0))
             .unwrap();
-        game.host_object_mut(charge).unwrap().producer_id = Some(target);
+        game.host_object_mut(charge).unwrap().work.producer_id = Some(target);
         game.host_object_mut(target)
             .unwrap()
             .set_status_booby_trapped(true);
@@ -632,7 +632,7 @@ fn detonation_kills_the_receiving_charge_through_its_authored_die_callback() {
     let (mut first, target, charge) = world_with_authored_die();
     let (peer, peer_target, peer_charge) = world_with_authored_die();
     assert_eq!((target, charge), (peer_target, peer_charge));
-    assert!(!first.host_object(charge).unwrap().payload.booby_trap_special);
+    assert!(!first.host_object(charge).unwrap().effects.payload.booby_trap_special);
     assert!(!first.booby_trap_registry().is_booby_trapped(target));
 
     first.detonate_booby_trap_at(target, Vec3::new(8.0, 0.0, 0.0), None, false, true).unwrap();
@@ -641,14 +641,14 @@ fn detonation_kills_the_receiving_charge_through_its_authored_die_callback() {
         first
             .host_objects()
             .registered_values()
-            .any(|object| object.template_name == "ChargeDeathChild"),
+            .any(|object| object.identity.template_name == "ChargeDeathChild"),
         "the receiving charge runs its authored CreateObjectDie callback"
     );
     assert!(
         !peer
             .host_objects()
             .registered_values()
-            .any(|object| object.template_name == "ChargeDeathChild"),
+            .any(|object| object.identity.template_name == "ChargeDeathChild"),
         "a same-ID peer world does not receive that callback"
     );
     assert!(peer.host_object(peer_charge).unwrap().is_alive());
@@ -701,7 +701,7 @@ fn public_booby_blast_damages_player_allied_splash_victim_across_factions() {
     );
     install_public_registry(&mut game, planter, target, Some(charge));
     assert_eq!(
-        game.host_object(charge).unwrap().producer_id,
+        game.host_object(charge).unwrap().work.producer_id,
         Some(target),
         "StickyBombUpdate producer is the trapped target"
     );
@@ -713,17 +713,17 @@ fn public_booby_blast_damages_player_allied_splash_victim_across_factions() {
     let allied_health = game
         .host_object(allied_other_faction)
         .unwrap()
-        .health
+        .active_body_ledger.health
         .current;
-    let target_health = game.host_object(target).unwrap().health.current;
+    let target_health = game.host_object(target).unwrap().active_body_ledger.health.current;
     let hits = game.detonate_booby_trap_at(target, Vec3::new(8.0, 0.0, 0.0), None, false, true).unwrap();
 
     assert!(hits <= 1, "return value is destroyed-victim count");
-    assert!(game.host_object(target).unwrap().health.current < target_health);
+    assert!(game.host_object(target).unwrap().active_body_ledger.health.current < target_health);
     assert!(
         game.host_object(allied_other_faction)
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current
             < allied_health,
         "C++ StickyBombUpdate applies damage to every in-range object"
@@ -750,11 +750,11 @@ fn sticky_blast_geometry_center_offset_uses_host_height_axis() {
         .create_object_for_player("TrapTallVictim", 1, Vec3::new(18.0, 15.0, 0.0))
         .expect("elevated asymmetric box victim");
     game.tick_logic_frame(1.0 / 30.0, None, Some(1));
-    let before = game.host_object(victim).unwrap().health.current;
+    let before = game.host_object(victim).unwrap().active_body_ledger.health.current;
 
     let _ = game.detonate_booby_trap_at(target, Vec3::new(8.0, 0.0, 0.0), None, false, true).unwrap();
 
-    let after = game.host_object(victim).unwrap().health.current;
+    let after = game.host_object(victim).unwrap().active_body_ledger.health.current;
     assert_eq!(
         before - after,
         50.0,
@@ -791,7 +791,7 @@ fn public_booby_trigger_gate_uses_charge_owner_player_relationship() {
     let allied_trigger = game
         .create_object_for_player("TrapVictim", 2, Vec3::new(9.0, 0.0, 0.0))
         .expect("player-allied trigger with a different faction");
-    let target_health = game.host_object(target).unwrap().health.current;
+    let target_health = game.host_object(target).unwrap().active_body_ledger.health.current;
 
     assert_eq!(
         game.detonate_booby_trap_at(
@@ -805,7 +805,7 @@ fn public_booby_trigger_gate_uses_charge_owner_player_relationship() {
         "C++ rejects an allied trigger using the selected charge owner"
     );
     assert_eq!(
-        game.host_object(target).unwrap().health.current,
+        game.host_object(target).unwrap().active_body_ledger.health.current,
         target_health
     );
     assert!(
@@ -835,7 +835,7 @@ fn public_booby_trigger_relationship_uses_exact_same_named_team_identity() {
         })
         .expect("target's exact receiving Team")
         .team_id;
-    let target_team_name = game.host_object(target).unwrap().team_instance_name.clone();
+    let target_team_name = game.host_object(target).unwrap().identity.team_instance_name.clone();
     game.get_player_mut(0)
         .unwrap()
         .set_team_relationship_override(target_team_id, Relationship::Allies);
@@ -844,7 +844,7 @@ fn public_booby_trigger_relationship_uses_exact_same_named_team_identity() {
         .create_object_for_player("TrapVictim", 1, Vec3::new(9.0, 0.0, 0.0))
         .expect("trigger with same owner and Team identity");
     game.tick_logic_frame(1.0 / 30.0, None, Some(1));
-    let health_before = game.host_object(target).unwrap().health.current;
+    let health_before = game.host_object(target).unwrap().active_body_ledger.health.current;
     assert_eq!(
         game.detonate_booby_trap_at(
             target,
@@ -857,7 +857,7 @@ fn public_booby_trigger_relationship_uses_exact_same_named_team_identity() {
         "Player::getRelationship(target Team ID) blocks the matching exact Team"
     );
     assert_eq!(
-        game.host_object(target).unwrap().health.current,
+        game.host_object(target).unwrap().active_body_ledger.health.current,
         health_before
     );
     assert!(game.host_object(charge).unwrap().is_alive());
@@ -865,7 +865,7 @@ fn public_booby_trigger_relationship_uses_exact_same_named_team_identity() {
     let sibling_team_id = move_into_same_named_team(&mut game, trigger);
     assert_ne!(sibling_team_id, target_team_id);
     assert_eq!(
-        game.host_object(trigger).unwrap().team_instance_name,
+        game.host_object(trigger).unwrap().identity.team_instance_name,
         target_team_name,
         "the relation distinction is the exact Team ID; both teams share the same name"
     );
@@ -876,7 +876,7 @@ fn public_booby_trigger_relationship_uses_exact_same_named_team_identity() {
         false,
         false,
     ).unwrap();
-    assert!(game.host_object(target).unwrap().health.current < health_before);
+    assert!(game.host_object(target).unwrap().active_body_ledger.health.current < health_before);
     assert!(
         !game
             .host_object(target)
@@ -892,7 +892,7 @@ fn public_booby_trigger_gate_rejects_missing_trigger_object() {
         .spawn_booby_trap_special_object(planter, Team::GLA, target)
         .expect("authored StickyBombUpdate charge");
     install_public_registry(&mut game, planter, target, Some(charge));
-    let target_health = game.host_object(target).unwrap().health.current;
+    let target_health = game.host_object(target).unwrap().active_body_ledger.health.current;
 
     assert_eq!(
         game.detonate_booby_trap_at(
@@ -906,7 +906,7 @@ fn public_booby_trigger_gate_rejects_missing_trigger_object() {
         "a supplied but missing trigger object fails closed"
     );
     assert_eq!(
-        game.host_object(target).unwrap().health.current,
+        game.host_object(target).unwrap().active_body_ledger.health.current,
         target_health
     );
     assert!(
@@ -925,7 +925,7 @@ fn lethal_sticky_damage_reentry_detonates_once() {
         .expect("authored StickyBombUpdate charge");
     install_public_registry(&mut game, planter, target, Some(charge));
     let detonations_before = game.booby_trap_registry().detonations_total;
-    game.host_object_mut(target).unwrap().health.current = 100.0;
+    game.host_object_mut(target).unwrap().active_body_ledger.health.current = 100.0;
 
     // The authored primary blast kills its own target. Death processing can
     // synchronously ask to detonate the same planted trap again.
@@ -956,7 +956,7 @@ fn public_booby_trigger_uses_charge_player_to_team_even_for_defector() {
             .unwrap()
             .is_undetected_defector()
     );
-    let target_health = game.host_object(target).unwrap().health.current;
+    let target_health = game.host_object(target).unwrap().active_body_ledger.health.current;
 
     let _destroyed = game.detonate_booby_trap_at(
         target,
@@ -965,7 +965,7 @@ fn public_booby_trigger_uses_charge_player_to_team_even_for_defector() {
         false,
         false,
     ).unwrap();
-    assert!(game.host_object(target).unwrap().health.current < target_health);
+    assert!(game.host_object(target).unwrap().active_body_ledger.health.current < target_health);
     assert!(
         !game
             .host_object(target)
@@ -980,21 +980,21 @@ fn public_booby_charge_scan_keeps_nearest_invalid_and_rejects_missing_charge() {
     let valid_charge = game
         .create_object_for_player("BoobyTrap", 0, Vec3::new(12.0, 8.0, 0.0))
         .expect("authored StickyBombUpdate charge");
-    game.host_object_mut(valid_charge).unwrap().producer_id = Some(target);
+    game.host_object_mut(valid_charge).unwrap().work.producer_id = Some(target);
     let nearest_invalid = game
         .create_object_for_player("BoobyTrapWithoutUpdate", 0, Vec3::new(8.0, 8.0, 0.0))
         .expect("nearest charge without StickyBombUpdate");
-    game.host_object_mut(nearest_invalid).unwrap().producer_id = Some(target);
+    game.host_object_mut(nearest_invalid).unwrap().work.producer_id = Some(target);
     install_public_registry(&mut game, planter, target, Some(valid_charge));
 
-    let health_before = game.host_object(target).unwrap().health.current;
+    let health_before = game.host_object(target).unwrap().active_body_ledger.health.current;
     assert_eq!(
         game.detonate_booby_trap_at(target, Vec3::new(8.0, 0.0, 0.0), None, false, true).unwrap(),
         0,
         "nearest producer-matched charge lacks StickyBombUpdate"
     );
     assert_eq!(
-        game.host_object(target).unwrap().health.current,
+        game.host_object(target).unwrap().active_body_ledger.health.current,
         health_before
     );
     assert!(
@@ -1010,7 +1010,7 @@ fn public_booby_charge_scan_keeps_nearest_invalid_and_rejects_missing_charge() {
         .status
         .destroyed = true;
     game.host_object_mut(valid_charge).unwrap().status.destroyed = true;
-    let stale_target = game.host_object(target).unwrap().health.current;
+    let stale_target = game.host_object(target).unwrap().active_body_ledger.health.current;
     install_public_registry(&mut game, planter, target, Some(ObjectId(u32::MAX)));
     assert_eq!(
         game.detonate_booby_trap_at(target, Vec3::new(8.0, 0.0, 0.0), None, false, true).unwrap(),
@@ -1018,7 +1018,7 @@ fn public_booby_charge_scan_keeps_nearest_invalid_and_rejects_missing_charge() {
         "missing actual charge is rejected despite stale registry metadata"
     );
     assert_eq!(
-        game.host_object(target).unwrap().health.current,
+        game.host_object(target).unwrap().active_body_ledger.health.current,
         stale_target
     );
     assert!(
@@ -1073,7 +1073,7 @@ fn sticky_charge_retains_exact_team_and_experience_sink_after_save() {
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
     assert_eq!(
-        restored.host_object(charge).unwrap().experience_sink,
+        restored.host_object(charge).unwrap().veterancy.experience_sink,
         Some(planter)
     );
     let chunks = stamp_player_team_chunks(&restored).unwrap();
@@ -1086,12 +1086,12 @@ fn sticky_charge_retains_exact_team_and_experience_sink_after_save() {
     restored.detonate_booby_trap_at(target, Vec3::new(8.0, 0.0, 0.0), None, false, true).unwrap();
     assert!(!restored.host_object(victim).unwrap().is_alive());
     assert_eq!(
-        restored.host_object(planter).unwrap().experience.level,
+        restored.host_object(planter).unwrap().veterancy.experience.level,
         VeterancyLevel::Veteran,
         "the charge forwards the kill's XP to its saved planter"
     );
     assert_eq!(
-        peer.host_object(peer_planter).unwrap().experience.level,
+        peer.host_object(peer_planter).unwrap().veterancy.experience.level,
         VeterancyLevel::Rookie
     );
     assert!(peer.host_object(peer_victim).unwrap().is_alive());
@@ -1102,7 +1102,7 @@ fn sticky_charge_retains_exact_team_and_experience_sink_after_save() {
     peer.detonate_booby_trap_at(peer_target, Vec3::new(8.0, 0.0, 0.0), None, false, true).unwrap();
     assert!(!peer.host_object(peer_victim).unwrap().is_alive());
     assert_eq!(
-        restored.host_object(planter).unwrap().experience.level,
+        restored.host_object(planter).unwrap().veterancy.experience.level,
         VeterancyLevel::Veteran,
         "a removed peer sink cannot redirect XP into the matching ObjectId"
     );
@@ -1167,11 +1167,11 @@ fn sticky_kill_credit_uses_receiving_objects_exact_team_relationship() {
     assert!(!owner.host_object(victim).unwrap().is_alive());
     assert!(!peer.host_object(peer_victim).unwrap().is_alive());
     assert_eq!(
-        owner.host_object(planter).unwrap().experience.level,
+        owner.host_object(planter).unwrap().veterancy.experience.level,
         VeterancyLevel::Rookie
     );
     assert_eq!(
-        peer.host_object(peer_planter).unwrap().experience.level,
+        peer.host_object(peer_planter).unwrap().veterancy.experience.level,
         VeterancyLevel::Veteran
     );
     assert_eq!(owner.get_player(0).unwrap().skill_points, 0);
@@ -1199,14 +1199,14 @@ fn lethal_sticky_blast_on_target_still_damages_remaining_victims_and_kills_charg
     .collect();
     // PartitionManager admits new objects on the next update pass.
     game.tick_logic_frame(1.0 / 30.0, None, Some(1));
-    game.host_object_mut(target).unwrap().health.current = 1.0;
+    game.host_object_mut(target).unwrap().active_body_ledger.health.current = 1.0;
 
     let _ = game.detonate_booby_trap_at(target, Vec3::new(8.0, 0.0, 0.0), None, false, true).unwrap();
 
     for victim in victims {
         let v = game.host_object(victim).expect("victim present");
         assert!(
-            v.health.current < 100.0,
+            v.active_body_ledger.health.current < 100.0,
             "victim {victim:?} after lethal target hit must still be damaged"
         );
     }

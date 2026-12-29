@@ -67,14 +67,14 @@ End
             assert_eq!(source.slots[1].color, first);
             let mut world = crate::game_logic::GameLogic::new();
             crate::skirmish_config::lobby_definition_tests::admit_slot_world(&mut world, &definitions);
-            world.player_setup.multiplayer_definitions = Some(settings.clone());
+            world.definitions.player_setup.multiplayer_definitions = Some(settings.clone());
             apply_skirmish_config(&mut world, &config).unwrap();
             assert_eq!(
                 world.get_player(0).unwrap().color_night_rgb,
                 (11, 13, 17),
                 "equal day RGB must retain selected original night color"
             );
-            let admission = world.player_setup.initial_skirmish_admission.as_ref().unwrap();
+            let admission = world.definitions.player_setup.initial_skirmish_admission.as_ref().unwrap();
             assert_eq!(admission.source.as_ref().unwrap().slots[0].color, first + 1);
             let snapshot = crate::save_load::SnapshotBuilder::new()
                 .create_world_snapshot(&world)
@@ -89,7 +89,7 @@ End
             assert_eq!(saved.source.as_ref().unwrap().slots[1].color, first);
             let mut restored = crate::game_logic::GameLogic::new();
             crate::skirmish_config::lobby_definition_tests::admit_slot_world(&mut restored, &definitions);
-            restored.player_setup.multiplayer_definitions = Some(settings.clone());
+            restored.definitions.player_setup.multiplayer_definitions = Some(settings.clone());
             saved.admit(&mut restored).unwrap();
             assert_eq!(
                 restored.get_player(0).unwrap().color_night_rgb,
@@ -146,42 +146,42 @@ End
             ).is_err());
             let mut replay_world = crate::game_logic::GameLogic::new();
             crate::skirmish_config::lobby_definition_tests::admit_slot_world(&mut replay_world, &definitions);
-            replay_world.player_setup.multiplayer_definitions = Some(settings.clone());
+            replay_world.definitions.player_setup.multiplayer_definitions = Some(settings.clone());
             crate::skirmish_config::apply_skirmish_config_for_mode(
                 &mut replay_world, &replay_config, crate::game_logic::GameMode::Replay,
             ).unwrap();
             assert_eq!(replay_world.get_player(0).unwrap().color_rgb, (19, 29, 39));
             assert_eq!(replay_world.get_player(0).unwrap().color_night_rgb, (11, 13, 17));
             assert_eq!(replay_world.get_player(1).unwrap().color_night_rgb, (3, 5, 7));
-            let replay_saved = replay_world.player_setup.initial_skirmish_admission.as_ref().unwrap();
+            let replay_saved = replay_world.definitions.player_setup.initial_skirmish_admission.as_ref().unwrap();
             assert!(replay_saved.source.is_none());
             assert_eq!(replay_saved.config.recorded_palette.as_ref().unwrap()[0], first + 1);
             let mut another = crate::game_logic::GameLogic::new();
             crate::skirmish_config::lobby_definition_tests::admit_slot_world(&mut another, &definitions);
-            another.player_setup.multiplayer_definitions = Some(settings);
+            another.definitions.player_setup.multiplayer_definitions = Some(settings);
             replay_saved.admit(&mut another).unwrap();
             assert_eq!(another.get_player(0).unwrap().color_night_rgb, (11, 13, 17));
-            assert_eq!(another.player_setup.initial_skirmish_admission.as_ref().unwrap().config.recorded_palette.as_ref().unwrap()[0], first + 1);
+            assert_eq!(another.definitions.player_setup.initial_skirmish_admission.as_ref().unwrap().config.recorded_palette.as_ref().unwrap()[0], first + 1);
             let mut invalid = reader.get_game_info().clone();
             invalid.slots[0].color = -2;
             assert!(crate::skirmish_config::replay_admission::config_from_recorded_info(
-                &invalid, Some(&definitions), another.player_setup.multiplayer_definitions.as_deref(),
+                &invalid, Some(&definitions), another.definitions.player_setup.multiplayer_definitions.as_deref(),
             ).is_err());
-            invalid.slots[0].color = another.player_setup.multiplayer_definitions.as_ref().unwrap().get_num_colors();
+            invalid.slots[0].color = another.definitions.player_setup.multiplayer_definitions.as_ref().unwrap().get_num_colors();
             assert!(crate::skirmish_config::replay_admission::config_from_recorded_info(
-                &invalid, Some(&definitions), another.player_setup.multiplayer_definitions.as_deref(),
+                &invalid, Some(&definitions), another.definitions.player_setup.multiplayer_definitions.as_deref(),
             ).is_err());
             invalid.slots[0].color = -1;
             let random = crate::skirmish_config::replay_admission::config_from_recorded_info(
-                &invalid, Some(&definitions), another.player_setup.multiplayer_definitions.as_deref(),
+                &invalid, Some(&definitions), another.definitions.player_setup.multiplayer_definitions.as_deref(),
             ).unwrap().unwrap();
             let mut random_world = crate::game_logic::GameLogic::new();
             crate::skirmish_config::lobby_definition_tests::admit_slot_world(&mut random_world, &definitions);
-            random_world.player_setup.multiplayer_definitions = another.player_setup.multiplayer_definitions.clone();
+            random_world.definitions.player_setup.multiplayer_definitions = another.definitions.player_setup.multiplayer_definitions.clone();
             crate::skirmish_config::apply_skirmish_config_for_mode(
                 &mut random_world, &random, crate::game_logic::GameMode::Replay,
             ).unwrap();
-            assert!(random_world.player_setup.initial_skirmish_admission.as_ref().unwrap().config.recorded_palette.unwrap()[0] >= 0);
+            assert!(random_world.definitions.player_setup.initial_skirmish_admission.as_ref().unwrap().config.recorded_palette.unwrap()[0] >= 0);
         },
     );
 }
@@ -208,7 +208,7 @@ fn default_random_and_duplicate_indices_resolve_once_on_receiving_admission() {
                     &mut world,
                     &definitions,
                 );
-                world.player_setup.multiplayer_definitions = Some(settings.clone());
+                world.definitions.player_setup.multiplayer_definitions = Some(settings.clone());
                 world
             };
             let mut menu = SkirmishMenu::new();
@@ -231,7 +231,7 @@ fn default_random_and_duplicate_indices_resolve_once_on_receiving_admission() {
             };
             let mut a = receiving_world();
             apply_skirmish_config(&mut a, &config).unwrap();
-            let accepted = a.player_setup.initial_skirmish_admission.as_ref().unwrap().clone();
+            let accepted = a.definitions.player_setup.initial_skirmish_admission.as_ref().unwrap().clone();
             let source = accepted.source.as_ref().unwrap();
             assert!(source.slots[0].color >= 0);
             assert_ne!(source.slots[0].color, source.slots[1].color);
@@ -249,13 +249,13 @@ fn default_random_and_duplicate_indices_resolve_once_on_receiving_admission() {
             b.reset();
             drop(b);
             assert_eq!(
-                a.player_setup.initial_skirmish_admission.as_deref(),
+                a.definitions.player_setup.initial_skirmish_admission.as_deref(),
                 Some(accepted.as_ref())
             );
             let mut restored = receiving_world();
             accepted.admit(&mut restored).unwrap();
             assert_eq!(
-                restored.player_setup.initial_skirmish_admission.as_deref(),
+                restored.definitions.player_setup.initial_skirmish_admission.as_deref(),
                 Some(accepted.as_ref()),
                 "restore must not reroll current/original selection"
             );
@@ -272,7 +272,7 @@ fn default_random_and_duplicate_indices_resolve_once_on_receiving_admission() {
             };
             apply_skirmish_config(&mut a, &duplicate).unwrap();
             let source = a
-                .player_setup.initial_skirmish_admission
+                .definitions.player_setup.initial_skirmish_admission
                 .as_ref()
                 .unwrap()
                 .source
@@ -283,7 +283,7 @@ fn default_random_and_duplicate_indices_resolve_once_on_receiving_admission() {
             assert_eq!(source.slots[0].orig_color, 0);
             assert_eq!(source.slots[1].orig_color, 0);
             let (recorded, _) = crate::skirmish_config::replay_admission::recording_info(
-                a.player_setup.initial_skirmish_admission.as_ref().unwrap(),
+                a.definitions.player_setup.initial_skirmish_admission.as_ref().unwrap(),
             )
             .unwrap();
             assert_eq!(

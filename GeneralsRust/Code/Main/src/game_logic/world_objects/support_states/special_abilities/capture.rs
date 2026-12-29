@@ -18,7 +18,7 @@ impl GameLogic {
         }
         let edge = self.objects.get_mut(&source_id).is_some_and(|source| {
             crate::game_logic::host_hero_abilities::capture_preparation_flash_edge(
-                &mut source.interactions.capture_flash_phase,
+                &mut source.abilities.interactions.capture_flash_phase,
                 remaining_frames,
                 preparation_frames,
             )
@@ -30,12 +30,12 @@ impl GameLogic {
             return;
         };
         let saturation = self
-            .world_services
+            .services.world_services
             .common()
             .system
             .runtime_global_data
             .read()
-            .selection_flash_saturation_factor;
+            .controls.selection_flash_saturation_factor;
         let color = crate::game_logic::host_hero_abilities::saturate_selection_flash_rgb(
             self.indicator_color_rgb(source),
             saturation,
@@ -50,7 +50,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         if self.objects.get(&container_id).is_some_and(|container| {
-            container.thing().template.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
+            container.thing().template.transport.contain_module.kind == crate::game_logic::ContainModuleKind::RailedTransport
         }) {
             self.kick_other_controller_occupants_for_enter_with_effects(container_id, entering_id, effects)?;
             return Ok(());
@@ -198,10 +198,10 @@ impl GameLogic {
         ));
         object.set_ai_state(
             AIState::Capturing,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
-        object.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState::new(
+        object.abilities.interactions.capture_channel = Some(crate::game_logic::CaptureChannelState::new(
             crate::game_logic::CaptureChannelPhase::Preparing,
             preparation_time_ms,
         ));

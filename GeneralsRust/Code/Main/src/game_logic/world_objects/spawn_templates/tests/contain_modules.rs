@@ -64,37 +64,37 @@ End
             .expect("heal barracks"),
         None,
     );
-    assert_eq!(barracks.contain_module.kind, ContainModuleKind::Heal);
-    assert_eq!(barracks.contain_module.slots, Some(10));
-    assert!(barracks.contain_module.passengers_in_turret);
-    assert_eq!(barracks.contain_module.frames_for_full_heal, Some(60));
+    assert_eq!(barracks.transport.contain_module.kind, ContainModuleKind::Heal);
+    assert_eq!(barracks.transport.contain_module.slots, Some(10));
+    assert!(barracks.transport.contain_module.passengers_in_turret);
+    assert_eq!(barracks.transport.contain_module.frames_for_full_heal, Some(60));
     assert_eq!(
-        barracks.contain_module.admission,
+        barracks.transport.contain_module.admission,
         ContainAdmission::InfantryOnly
     );
-    assert!(barracks.contain_module.allow_allies_inside);
-    assert!(!barracks.contain_module.allow_enemies_inside);
-    assert!(!barracks.contain_module.allow_neutral_inside);
-    assert!(barracks.garrison_contain_max.is_none());
+    assert!(barracks.transport.contain_module.allow_allies_inside);
+    assert!(!barracks.transport.contain_module.allow_enemies_inside);
+    assert!(!barracks.transport.contain_module.allow_neutral_inside);
+    assert!(barracks.transport.garrison_contain_max.is_none());
 
     let cave = GameLogic::build_template_from_object_definition(
         "ProbeCaveContain",
         parser.get_definition("ProbeCaveContain").expect("cave"),
         None,
     );
-    assert_eq!(cave.contain_module.kind, ContainModuleKind::Cave);
-    assert!(!cave.contain_module.passengers_in_turret);
-    assert_eq!(cave.contain_module.slots, Some(10));
-    assert_eq!(cave.contain_module.cave_index, 4);
+    assert_eq!(cave.transport.contain_module.kind, ContainModuleKind::Cave);
+    assert!(!cave.transport.contain_module.passengers_in_turret);
+    assert_eq!(cave.transport.contain_module.slots, Some(10));
+    assert_eq!(cave.transport.contain_module.cave_index, 4);
 
     let tunnel = GameLogic::build_template_from_object_definition(
         "ProbeTunnelContain",
         parser.get_definition("ProbeTunnelContain").expect("tunnel"),
         None,
     );
-    assert_eq!(tunnel.contain_module.kind, ContainModuleKind::Tunnel);
-    assert!(!tunnel.contain_module.passengers_in_turret);
-    assert_eq!(tunnel.contain_module.frames_for_full_heal, Some(150));
+    assert_eq!(tunnel.transport.contain_module.kind, ContainModuleKind::Tunnel);
+    assert!(!tunnel.transport.contain_module.passengers_in_turret);
+    assert_eq!(tunnel.transport.contain_module.frames_for_full_heal, Some(150));
 
     let mut logic = GameLogic::new();
     let usa = Player::new(1, Team::USA, "USA", true);
@@ -120,45 +120,45 @@ End
     for (id, health) in [(pad, 1000.0), (unit, 80.0)] {
         let object = logic.host_object(id).expect("live authored fixture");
         assert_eq!(
-            (object.health.current, object.health.maximum),
+            (object.active_body_ledger.health.current, object.active_body_ledger.health.maximum),
             (health, health)
         );
         assert!(object.is_alive());
     }
     let object = logic.host_object_mut(unit).expect("infantry");
-    object.internal_change_health(20.0 - object.health.current);
+    object.internal_change_health(20.0 - object.active_body_ledger.health.current);
 
     assert!(
         logic.can_unit_enter_normal_target(unit, pad),
         "damaged infantry must enter HealContain"
     );
     if let Some(obj) = logic.host_object_mut(unit) {
-        obj.internal_change_health(80.0 - obj.health.current);
+        obj.internal_change_health(80.0 - obj.active_body_ledger.health.current);
     }
     assert!(
         !logic.can_unit_enter_normal_target(unit, pad),
         "C++ ActionManager.cpp:636-644 rejects full-health HealContain enter"
     );
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(obj) = logic.host_object_mut(unit) {
-        obj.internal_change_health(20.0 - obj.health.current);
+        obj.internal_change_health(20.0 - obj.active_body_ledger.health.current);
         obj.set_ai_state(
             AIState::Entering,
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        obj.target = Some(pad);
+        obj.targeting.target = Some(pad);
     }
 
-    logic.frame = 10;
+    logic.timing.frame = 10;
     let _ = logic.update_support_states(&[unit], 1.0 / 30.0);
     assert_eq!(
-        logic.host_object(unit).and_then(|o| o.contained_by),
+        logic.host_object(unit).and_then(|o| o.transit.contained_by),
         Some(pad)
     );
     let after_enter = logic
         .host_object(unit)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     // First contained update applies max/60 sliver (HealContain.cpp:148).
     assert!(
@@ -167,19 +167,19 @@ End
     );
 
     for _ in 0..60 {
-        logic.frame = logic.frame.saturating_add(1);
+        logic.timing.frame = logic.timing.frame.saturating_add(1);
         let _ = logic.update_support_states(&[unit], 1.0 / 30.0);
     }
     let after = logic.host_object(unit).expect("unit after heal");
     assert!(
-        after.health.current >= after.health.maximum - 0.01,
+        after.active_body_ledger.health.current >= after.active_body_ledger.health.maximum - 0.01,
         "HealContain must finish at max health"
     );
     assert!(
-        after.contained_by.is_none(),
+        after.transit.contained_by.is_none(),
         "HealContain.cpp:97-101 auto-exits when done healing"
     );
-    assert!(logic.infrastructure.tunnel_network.heal_auto_exits > 0);
+    assert!(logic.economy.infrastructure.tunnel_network.heal_auto_exits > 0);
 
     let tunnel_id = logic
         .create_object_for_player("ProbeTunnelContain", 1, Vec3::new(40.0, 0.0, 0.0))
@@ -190,36 +190,36 @@ End
     for (id, health) in [(tunnel_id, 100.0), (rider, 80.0)] {
         let object = logic.host_object(id).expect("live authored tunnel fixture");
         assert_eq!(
-            (object.health.current, object.health.maximum),
+            (object.active_body_ledger.health.current, object.active_body_ledger.health.maximum),
             (health, health)
         );
         assert!(object.is_alive());
     }
     let object = logic.host_object_mut(rider).expect("tunnel rider");
-    object.internal_change_health(30.0 - object.health.current);
-    assert!(logic.infrastructure.tunnel_network.record_enter(
+    object.internal_change_health(30.0 - object.active_body_ledger.health.current);
+    assert!(logic.economy.infrastructure.tunnel_network.record_enter(
         crate::game_logic::host_tunnel_network::tunnel_system_key(Some(1), Team::USA),
         rider,
         tunnel_id,
     ));
     logic
-        .infrastructure.tunnel_network
-        .stamp_contained_by_frame(rider, logic.frame);
+        .economy.infrastructure.tunnel_network
+        .stamp_contained_by_frame(rider, logic.timing.frame);
     let before_tunnel = logic
         .host_object(rider)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
-    logic.frame = logic.frame.saturating_add(1);
+    logic.timing.frame = logic.timing.frame.saturating_add(1);
     let _ = logic.update_support_states(&[rider], 1.0 / 30.0);
     let after_tunnel = logic
         .host_object(rider)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         after_tunnel > before_tunnel,
         "TunnelTracker::healObjects must sliver-heal, {before_tunnel} -> {after_tunnel}"
     );
-    assert!(logic.infrastructure.tunnel_network.heal_ticks > 0);
+    assert!(logic.economy.infrastructure.tunnel_network.heal_ticks > 0);
 }
 
 #[test]
@@ -283,13 +283,13 @@ End
             .expect("chinook"),
         None,
     );
-    assert_eq!(chinook.contain_module.kind, ContainModuleKind::Transport);
+    assert_eq!(chinook.transport.contain_module.kind, ContainModuleKind::Transport);
     assert_eq!(
-        chinook.contain_module.admission,
+        chinook.transport.contain_module.admission,
         ContainAdmission::InfantryOrVehicle
     );
     assert_ne!(
-        chinook.contain_module.forbid_inside_kind_of & KindOfMask::HUGE_VEHICLE.bits(),
+        chinook.transport.contain_module.forbid_inside_kind_of & KindOfMask::HUGE_VEHICLE.bits(),
         0,
         "ForbidInsideKindOf HUGE_VEHICLE must survive parse"
     );
@@ -342,7 +342,7 @@ End
     ] {
         let object = logic.host_object(id).expect("live authored fixture");
         assert_eq!(
-            (object.health.current, object.health.maximum),
+            (object.active_body_ledger.health.current, object.active_body_ledger.health.maximum),
             (health, health)
         );
         assert!(object.is_alive());
@@ -429,13 +429,13 @@ End
             .expect("garrison"),
         None,
     );
-    assert_eq!(garrison.contain_module.kind, ContainModuleKind::Garrison);
+    assert_eq!(garrison.transport.contain_module.kind, ContainModuleKind::Garrison);
     assert_eq!(
-        garrison.contain_module.admission,
+        garrison.transport.contain_module.admission,
         ContainAdmission::InfantryOnly
     );
     assert_eq!(
-        garrison.contain_module.allow_inside_kind_of,
+        garrison.transport.contain_module.allow_inside_kind_of,
         KindOfMask::INFANTRY.bits()
     );
 
@@ -446,13 +446,13 @@ End
             .expect("transport"),
         None,
     );
-    assert_eq!(transport.contain_module.kind, ContainModuleKind::Transport);
+    assert_eq!(transport.transport.contain_module.kind, ContainModuleKind::Transport);
     assert_eq!(
-        transport.contain_module.admission,
+        transport.transport.contain_module.admission,
         ContainAdmission::InfantryOnly
     );
     assert_eq!(
-        transport.contain_module.allow_inside_kind_of,
+        transport.transport.contain_module.allow_inside_kind_of,
         KindOfMask::INFANTRY.bits()
     );
 
@@ -461,9 +461,9 @@ End
         parser.get_definition("ProbeDefaultCave").expect("cave"),
         None,
     );
-    assert_eq!(cave.contain_module.kind, ContainModuleKind::Cave);
-    assert_eq!(cave.contain_module.admission, ContainAdmission::AnyMobile);
-    assert_eq!(cave.contain_module.allow_inside_kind_of, 0);
+    assert_eq!(cave.transport.contain_module.kind, ContainModuleKind::Cave);
+    assert_eq!(cave.transport.contain_module.admission, ContainAdmission::AnyMobile);
+    assert_eq!(cave.transport.contain_module.allow_inside_kind_of, 0);
 
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(1, Team::USA, "USA", true));
@@ -501,7 +501,7 @@ End
     ] {
         let object = logic.host_object(id).expect("live authored fixture");
         assert_eq!(
-            (object.health.current, object.health.maximum),
+            (object.active_body_ledger.health.current, object.active_body_ledger.health.maximum),
             (health, health)
         );
         assert!(object.is_alive());
@@ -551,12 +551,12 @@ End
             .expect("roster bunker"),
         None,
     );
-    assert_eq!(bunker.contain_module.kind, ContainModuleKind::Garrison);
+    assert_eq!(bunker.transport.contain_module.kind, ContainModuleKind::Garrison);
     assert_eq!(
-        bunker.contain_module.initial_roster.template_name,
+        bunker.transport.contain_module.initial_roster.template_name,
         "GLAInfantryRebel"
     );
-    assert_eq!(bunker.contain_module.initial_roster.count, 3);
+    assert_eq!(bunker.transport.contain_module.initial_roster.count, 3);
 }
 
 #[test]
@@ -602,8 +602,8 @@ End
             .expect("garrison sound"),
         None,
     );
-    assert_eq!(bunker.contain_module.enter_sound, "GarrisonEnter");
-    assert_eq!(bunker.contain_module.exit_sound, "GarrisonExit");
+    assert_eq!(bunker.transport.contain_module.enter_sound, "GarrisonEnter");
+    assert_eq!(bunker.transport.contain_module.exit_sound, "GarrisonExit");
 
     let transport = GameLogic::build_template_from_object_definition(
         "ProbeTransportEnterSound",
@@ -612,9 +612,9 @@ End
             .expect("transport sound"),
         None,
     );
-    assert_eq!(transport.contain_module.kind, ContainModuleKind::Transport);
-    assert_eq!(transport.contain_module.enter_sound, "GarrisonEnter");
-    assert_eq!(transport.contain_module.exit_sound, "GarrisonExit");
+    assert_eq!(transport.transport.contain_module.kind, ContainModuleKind::Transport);
+    assert_eq!(transport.transport.contain_module.enter_sound, "GarrisonEnter");
+    assert_eq!(transport.transport.contain_module.exit_sound, "GarrisonExit");
 
     let humvee = GameLogic::build_template_from_object_definition(
         "ProbeHumveeSilentContain",
@@ -623,9 +623,9 @@ End
             .expect("silent transport"),
         None,
     );
-    assert_eq!(humvee.contain_module.kind, ContainModuleKind::Transport);
+    assert_eq!(humvee.transport.contain_module.kind, ContainModuleKind::Transport);
     assert!(
-        humvee.contain_module.enter_sound.is_empty() && humvee.contain_module.exit_sound.is_empty(),
+        humvee.transport.contain_module.enter_sound.is_empty() && humvee.transport.contain_module.exit_sound.is_empty(),
         "Humvee comments EnterSound out — C++ stays silent"
     );
 }
@@ -668,8 +668,8 @@ End
             .expect("heal bunker"),
         None,
     );
-    assert!(bunker.contain_module.heal_objects);
-    assert_eq!(bunker.contain_module.frames_for_full_heal, Some(60));
+    assert!(bunker.transport.contain_module.heal_objects);
+    assert_eq!(bunker.transport.contain_module.frames_for_full_heal, Some(60));
 
     let mut logic = GameLogic::new();
     admit_fixture_source(
@@ -692,18 +692,18 @@ End
             .add_occupant(unit)
     );
     if let Some(obj) = logic.host_object_mut(unit) {
-        obj.health.current = 20.0;
-        obj.health.maximum = 80.0;
+        obj.active_body_ledger.health.current = 20.0;
+        obj.active_body_ledger.health.maximum = 80.0;
     }
     logic.set_fixture_object_contained_by(unit, Some(pad));
     logic
-        .infrastructure.tunnel_network
-        .stamp_contained_by_frame(unit, logic.frame);
-    logic.frame = logic.frame.saturating_add(1);
+        .economy.infrastructure.tunnel_network
+        .stamp_contained_by_frame(unit, logic.timing.frame);
+    logic.timing.frame = logic.timing.frame.saturating_add(1);
     let _ = logic.update_support_states(&[unit], 1.0 / 30.0);
     let after = logic
         .host_object(unit)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     let sliver = 80.0 / 60.0;
     assert!(
@@ -714,7 +714,7 @@ End
     assert!(
         logic
             .host_object(unit)
-            .is_some_and(|o| o.contained_by == Some(pad)),
+            .is_some_and(|o| o.transit.contained_by == Some(pad)),
         "garrison heal must not auto-exit like HealContain"
     );
 }
@@ -765,7 +765,7 @@ End
         (&peer, peer_id, "RosterRebel", 1),
     ] {
         let bunker = world.host_object(id).unwrap();
-        let roster = &bunker.thing().template.contain_module.initial_roster;
+        let roster = &bunker.thing().template.transport.contain_module.initial_roster;
         // These two fields retain their positional encoding inside authored metadata.
         assert_eq!(
             generals_save::codec::encode(roster).unwrap(),
@@ -775,9 +775,9 @@ End
         assert_eq!(occupants.len(), count);
         for occupant in occupants {
             let occupant = world.host_object(occupant).unwrap();
-            assert_eq!(occupant.template_name, payload);
+            assert_eq!(occupant.identity.template_name, payload);
             assert_eq!(occupant.owner_player_id, Some(1));
-            assert_eq!(occupant.contained_by, Some(id));
+            assert_eq!(occupant.transit.contained_by, Some(id));
         }
     }
 }

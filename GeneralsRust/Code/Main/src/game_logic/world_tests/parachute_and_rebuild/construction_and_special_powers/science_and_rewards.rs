@@ -25,7 +25,7 @@ fn science_purchase_expresses_shared_special_power_ready() {
     ] {
         let mut t = ThingTemplate::new(name);
         t.add_kind_of(KindOf::Structure).set_health(1000.0);
-        t.special_power_modules.push(sw_module_fixture(
+        t.powers.special_power_modules.push(sw_module_fixture(
             "ModuleTag_SharedPower",
             template,
             power,
@@ -33,7 +33,7 @@ fn science_purchase_expresses_shared_special_power_ready() {
             Some(science),
             true,
         ));
-        logic.templates.insert(name.into(), t);
+        logic.definitions.templates.insert(name.into(), t);
         logic
             .create_object_for_player(name, pid, glam::Vec3::ZERO)
             .expect("owner of the shared power module");
@@ -84,7 +84,7 @@ fn shared_timer_ready_fires_eva_superweapon_ready() {
         .add_kind_of(KindOf::Powered)
         .set_health(4000.0);
     logic
-        .templates
+        .definitions.templates
         .insert(AMERICA_PARTICLE_CANNON_UPLINK.into(), t);
     // Fully built PUC without start_power_recharge path: create then set near-ready.
     // Use create_object (map-placed) which starts full recharge — then force remaining.
@@ -97,7 +97,7 @@ fn shared_timer_ready_fires_eva_superweapon_ready() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Powered);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaColdFusionReactor".into(), plant);
     let pid = logic
         .create_object(
@@ -107,14 +107,14 @@ fn shared_timer_ready_fires_eva_superweapon_ready() {
         )
         .expect("plant");
     if let Some(o) = logic.host_object_mut(pid) {
-        o.production.power_provided = 20;
-        o.production.power_consumed = 0;
+        o.work.production.power_provided = 20;
+        o.work.production.power_consumed = 0;
     }
     if let Some(o) = logic.host_object_mut(id) {
         o.set_status_disabled_underpowered(false);
-        o.special_powers.cooldowns
+        o.abilities.special_powers.cooldowns
             .insert(SpecialPowerType::ParticleCannon, 0.05);
-        o.powers.special_power_cooldown_remaining = 0.05;
+        o.abilities.powers.special_power_cooldown_remaining = 0.05;
         o.set_special_power_ready(false);
     }
     assert!(logic.observations.announcements.eva_superweapon_ready == 0);
@@ -162,7 +162,7 @@ fn presentation_structure_sw_timer_uses_object_cooldown() {
         .set_health(4000.0);
     // C++ InGameUI SuperweaponInfo rows come from authored SpecialPowerModule
     // records (structure-bound PublicTimer); a bare template owns no row.
-    t.special_power_modules.push(sw_module_fixture(
+    t.powers.special_power_modules.push(sw_module_fixture(
         "ModuleTag_ParticleUplinkCannonSpecialPower",
         "SpecialPowerParticleUplinkCannon",
         SpecialPowerType::ParticleCannon,
@@ -170,9 +170,9 @@ fn presentation_structure_sw_timer_uses_object_cooldown() {
         None,
         false,
     ));
-    t.has_special_power_create = true;
+    t.modules.has_special_power_create = true;
     logic
-        .templates
+        .definitions.templates
         .insert(AMERICA_PARTICLE_CANNON_UPLINK.into(), t);
     let id = logic
         .create_object_for_player(AMERICA_PARTICLE_CANNON_UPLINK, 0, glam::Vec3::ZERO)
@@ -246,13 +246,13 @@ fn kill_grants_player_skill_points() {
     let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let mut rebel = ThingTemplate::new("GLAInfantryRebel");
     rebel.add_kind_of(KindOf::Infantry).set_health(100.0);
-    rebel.experience_value = 20.0;
-    rebel.experience_values = [20.0, 20.0, 40.0, 60.0];
-    logic.templates.insert("GLAInfantryRebel".into(), rebel);
+    rebel.veterancy.experience_value = 20.0;
+    rebel.veterancy.experience_values = [20.0, 20.0, 40.0, 60.0];
+    logic.definitions.templates.insert("GLAInfantryRebel".into(), rebel);
 
     let killer = logic
         .create_object(
@@ -274,7 +274,7 @@ fn kill_grants_player_skill_points() {
         .unwrap_or(0);
 
     // C++ kill scoring runs through lethal Body damage, not direct destruction.
-    logic.frame = 1;
+    logic.timing.frame = 1;
     assert!(
         logic
             .apply_owned_damage(
@@ -353,7 +353,7 @@ fn combat_kill_rank_up_acquires_science_wakes_power_notifies_script_and_feedback
         gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap(),
     );
     {
-        let mut gameplay = logic.world_services.common().ini.gameplay_defs.write();
+        let mut gameplay = logic.services.world_services.common().ini.gameplay_defs.write();
         let ranks = &mut gameplay.rank;
         ranks.init();
         let mut rank1 = game_engine::common::ini::ini_rank::RankInfo::new();
@@ -425,25 +425,25 @@ fn civilian_and_ignored_in_gui_kills_grant_no_rank_points() {
     let mut civ_player = Player::new(9, Team::Neutral, "Civilian", false);
     civ_player.is_alive = true;
     civ_player.alliance_team = 2;
-    logic.players.insert(9, civ_player);
+    logic.roster.players.insert(9, civ_player);
 
     let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let mut civ = ThingTemplate::new("Civilian");
     civ.add_kind_of(KindOf::Infantry).set_health(50.0);
-    civ.experience_value = 20.0;
-    civ.experience_values = [20.0, 20.0, 40.0, 60.0];
-    logic.templates.insert("Civilian".into(), civ);
+    civ.veterancy.experience_value = 20.0;
+    civ.veterancy.experience_values = [20.0, 20.0, 40.0, 60.0];
+    logic.definitions.templates.insert("Civilian".into(), civ);
     let mut dummy = ThingTemplate::new("AngryMobNexus");
     dummy.add_kind_of(KindOf::Infantry);
     dummy.add_kind_of(KindOf::IgnoredInGui);
     dummy.set_health(50.0);
-    dummy.experience_value = 20.0;
-    dummy.experience_values = [20.0, 20.0, 40.0, 60.0];
-    logic.templates.insert("AngryMobNexus".into(), dummy);
+    dummy.veterancy.experience_value = 20.0;
+    dummy.veterancy.experience_values = [20.0, 20.0, 40.0, 60.0];
+    logic.definitions.templates.insert("AngryMobNexus".into(), dummy);
 
     let killer = logic
         .create_object(
@@ -459,11 +459,11 @@ fn civilian_and_ignored_in_gui_kills_grant_no_rank_points() {
         .create_object("AngryMobNexus", Team::GLA, glam::Vec3::new(20.0, 0.0, 0.0))
         .expect("ignored");
     if let Some(v) = logic.host_object_mut(civilian) {
-        v.damage.last_damage_source = Some(killer);
+        v.condition.damage.last_damage_source = Some(killer);
         v.owner_player_id = Some(9);
     }
     if let Some(v) = logic.host_object_mut(ignored) {
-        v.damage.last_damage_source = Some(killer);
+        v.condition.damage.last_damage_source = Some(killer);
     }
 
     let _ = logic.mark_object_for_destruction(civilian, Some(Team::USA));

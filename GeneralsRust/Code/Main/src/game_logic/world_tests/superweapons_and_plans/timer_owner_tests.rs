@@ -85,17 +85,17 @@ End
     }
     // Lifetime uses the authored module attributes. Poison uses fixed retail constants.
     world.admit_receiving_module_content(module).unwrap();
-    assert!(world.templates[name].is_kind_of(KindOf::Infantry));
+    assert!(world.definitions.templates[name].is_kind_of(KindOf::Infantry));
     let id = world.create_object_for_player(name, 0, Vec3::ZERO).unwrap();
     let owner = world.host_object(id).unwrap();
     assert_eq!(owner.owner_player_id, Some(0));
     assert!(
-        owner.team_instance_id.is_some(),
+        owner.identity.team_instance_id.is_some(),
         "actual receiving default Team"
     );
-    assert_eq!(owner.health.current, 100.0);
-    assert_eq!(owner.health.maximum, 100.0);
-    assert_eq!(owner.template_name, name);
+    assert_eq!(owner.active_body_ledger.health.current, 100.0);
+    assert_eq!(owner.active_body_ledger.health.maximum, 100.0);
+    assert_eq!(owner.identity.template_name, name);
     assert!(!owner.status.on_die_started);
     assert!(world.objects_to_destroy.iter().all(|event| event.id != id));
     id
@@ -116,11 +116,11 @@ fn lifetime_case() {
     let start = world.getFrame();
     let id = parsed_owner(&mut world, true);
     let owner = world.host_object(id).unwrap();
-    assert!(owner.demise.lifetime_update.is_none(), "no competing legacy timer");
+    assert!(owner.life.demise.lifetime_update.is_none(), "no competing legacy timer");
     let crate::game_logic::native_lifecycle::NativeLifecycleState::Lifetime {
         die_frame: due,
         active,
-    } = owner.native_lifecycle.as_ref().unwrap().states[0]
+    } = owner.life.native_lifecycle.as_ref().unwrap().states[0]
     else {
         panic!("authored LifetimeUpdate")
     };
@@ -129,7 +129,7 @@ fn lifetime_case() {
     assert_eq!(due, start + 300);
     while world.getFrame() < due {
         let owner = world.host_object(id).unwrap();
-        assert_eq!(owner.health.current, 100.0);
+        assert_eq!(owner.active_body_ledger.health.current, 100.0);
         assert!(
             !owner.status.on_die_started,
             "CPP Lifetime hasn't executed its due frame yet"
@@ -153,14 +153,14 @@ fn lifetime_case() {
     let owner = world
         .host_object(id)
         .expect("Lifetime kill does not itself call destroyObject");
-    assert_eq!(owner.health.current, 0.0);
+    assert_eq!(owner.active_body_ledger.health.current, 0.0);
     assert!(owner.status.on_die_started);
     assert!(owner.status.effectively_dead);
     assert!(!owner.is_alive());
     let crate::game_logic::native_lifecycle::NativeLifecycleState::Lifetime {
         die_frame,
         active: false,
-    } = owner.native_lifecycle.as_ref().unwrap().states[0]
+    } = owner.life.native_lifecycle.as_ref().unwrap().states[0]
     else {
         panic!("the original Lifetime deadline is consumed exactly once")
     };
@@ -172,11 +172,11 @@ fn lifetime_case() {
     assert_eq!(owned_update(&mut world), due + 1);
     assert_eq!(world.getFrame(), due + 2);
     let owner = world.host_object(id).expect("no finalizer was authored");
-    assert_eq!(owner.health.current, 0.0);
+    assert_eq!(owner.active_body_ledger.health.current, 0.0);
     assert!(owner.status.on_die_started && owner.status.effectively_dead);
     assert!(!owner.is_alive());
     assert!(matches!(
-        owner.native_lifecycle.as_ref().unwrap().states[0],
+        owner.life.native_lifecycle.as_ref().unwrap().states[0],
         crate::game_logic::native_lifecycle::NativeLifecycleState::Lifetime {
             die_frame, active: false
         } if die_frame.frame() == due
@@ -204,7 +204,7 @@ fn infect(world: &mut GameLogic, id: ObjectId, amount: f32) {
         health_events,
     ));
     let owner = world.host_object(id).unwrap();
-    let poison = owner.damage.poisoned_behavior.as_ref().unwrap();
+    let poison = owner.condition.damage.poisoned_behavior.as_ref().unwrap();
     assert!(owner.is_poison_tinted());
     assert!(poison.is_active());
     assert!(!poison.needs_frame_sync);
@@ -221,10 +221,10 @@ fn poison_case() {
     let id = parsed_owner(&mut world, false);
     infect(&mut world, id, 10.0);
     let owner = world.host_object(id).unwrap();
-    assert_eq!(owner.health.current, 90.0);
+    assert_eq!(owner.active_body_ledger.health.current, 90.0);
     assert_eq!(
         owner
-            .damage.poisoned_behavior
+            .condition.damage.poisoned_behavior
             .as_ref()
             .unwrap()
             .poison_damage_frame,
@@ -235,7 +235,7 @@ fn poison_case() {
     while world.getFrame() < 4 {
         owned_update(&mut world);
         if world.getFrame() < 4 {
-            assert_eq!(world.host_object(id).unwrap().health.current, 90.0);
+            assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 90.0);
         }
     }
     for executing_frame in 4..=7 {
@@ -244,13 +244,13 @@ fn poison_case() {
         let owner = world.host_object(id).unwrap();
         let expected_ticks = if executing_frame < 7 { 1 } else { 2 };
         assert_eq!(
-            owner.health.current,
+            owner.active_body_ledger.health.current,
             90.0 - 10.0 * expected_ticks as f32,
             "one poison pulse every three logic frames"
         );
-        assert_eq!(owner.damage.last_damage_source, None);
-        assert_eq!(owner.last_damage_info_type, Some(DamageType::Unresistable));
-        let poison = owner.damage.poisoned_behavior.as_ref().unwrap();
+        assert_eq!(owner.condition.damage.last_damage_source, None);
+        assert_eq!(owner.active_body_ledger.last_damage_info_type, Some(DamageType::Unresistable));
+        let poison = owner.condition.damage.poisoned_behavior.as_ref().unwrap();
         assert_eq!(poison.tick_count, expected_ticks);
         assert_eq!(poison.total_dot_damage, 10.0 * expected_ticks as f32);
         assert_eq!(
@@ -288,14 +288,14 @@ fn reinfection_replaces_amount_without_postponing_pulse() {
             while world.getFrame() < 5 {
                 owned_update(&mut world);
             }
-            assert_eq!(world.host_object(id).unwrap().health.current, 80.0);
+            assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 80.0);
             infect(&mut world, id, 5.0);
-            assert_eq!(world.host_object(id).unwrap().health.current, 75.0);
+            assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 75.0);
             assert_eq!(
                 world
                     .host_object(id)
                     .unwrap()
-                    .damage.poisoned_behavior
+                    .condition.damage.poisoned_behavior
                     .as_ref()
                     .unwrap()
                     .poison_damage_frame,
@@ -304,8 +304,8 @@ fn reinfection_replaces_amount_without_postponing_pulse() {
             while world.getFrame() <= 7 {
                 let before = owned_update(&mut world);
                 let owner = world.host_object(id).unwrap();
-                assert_eq!(owner.health.current, if before < 7 { 75.0 } else { 70.0 });
-                let poison = owner.damage.poisoned_behavior.as_ref().unwrap();
+                assert_eq!(owner.active_body_ledger.health.current, if before < 7 { 75.0 } else { 70.0 });
+                let poison = owner.condition.damage.poisoned_behavior.as_ref().unwrap();
                 assert_eq!(poison.poison_overall_stop_frame, 95);
                 assert_eq!(poison.poison_damage_amount, 5.0);
                 assert_eq!(poison.poison_damage_frame, if before < 7 { 7 } else { 10 });
@@ -337,33 +337,33 @@ fn same_id_poison_uses_each_worlds_dose_and_clock() {
         let a = first.host_object(first_id).unwrap();
         let b = second.host_object(second_id).unwrap();
         assert_eq!((first.getFrame(), second.getFrame()), (5, 9));
-        assert_eq!(a.health.current, 80.0);
-        assert_eq!(b.health.current, 90.0);
-        assert_eq!(a.last_damage_timestamp, Some(4));
-        assert_eq!(b.last_damage_timestamp, Some(8));
-        assert_eq!(a.last_damage_info_type, Some(DamageType::Unresistable));
-        assert_eq!(b.last_damage_info_type, Some(DamageType::Unresistable));
-        assert_eq!(a.damage.poisoned_behavior.as_ref().unwrap().poison_damage_frame, 7);
+        assert_eq!(a.active_body_ledger.health.current, 80.0);
+        assert_eq!(b.active_body_ledger.health.current, 90.0);
+        assert_eq!(a.active_body_ledger.last_damage_timestamp, Some(4));
+        assert_eq!(b.active_body_ledger.last_damage_timestamp, Some(8));
+        assert_eq!(a.active_body_ledger.last_damage_info_type, Some(DamageType::Unresistable));
+        assert_eq!(b.active_body_ledger.last_damage_info_type, Some(DamageType::Unresistable));
+        assert_eq!(a.condition.damage.poisoned_behavior.as_ref().unwrap().poison_damage_frame, 7);
         assert_eq!(
-            b.damage.poisoned_behavior.as_ref().unwrap().poison_damage_frame,
+            b.condition.damage.poisoned_behavior.as_ref().unwrap().poison_damage_frame,
             11
         );
         assert_eq!(
-            a.damage.poisoned_behavior
+            a.condition.damage.poisoned_behavior
                 .as_ref()
                 .unwrap()
                 .poison_overall_stop_frame,
             91
         );
         assert_eq!(
-            b.damage.poisoned_behavior
+            b.condition.damage.poisoned_behavior
                 .as_ref()
                 .unwrap()
                 .poison_overall_stop_frame,
             95
         );
-        assert_eq!(a.damage.poisoned_behavior.as_ref().unwrap().tick_count, 1);
-        assert_eq!(b.damage.poisoned_behavior.as_ref().unwrap().tick_count, 1);
+        assert_eq!(a.condition.damage.poisoned_behavior.as_ref().unwrap().tick_count, 1);
+        assert_eq!(b.condition.damage.poisoned_behavior.as_ref().unwrap().tick_count, 1);
         assert!(a.is_poison_tinted() && b.is_poison_tinted());
     });
 }
@@ -416,18 +416,18 @@ fn poison_behavior_uses_authored_interval_and_duration() {
             health_events,
         ));
         let owner = world.host_object(id).unwrap();
-        let poison = owner.damage.poisoned_behavior.as_ref().unwrap();
+        let poison = owner.condition.damage.poisoned_behavior.as_ref().unwrap();
         // C++ INI::parseDurationUnsignedInt rounds milliseconds up to logic
         // frames: 200ms=6f and 1000ms=30f, not the retail 100ms/3000ms copy.
         assert_eq!(poison.poison_damage_frame, frame + 6);
         assert_eq!(poison.poison_overall_stop_frame, frame + 30);
-        assert_eq!(owner.health.current, 90.0);
+        assert_eq!(owner.active_body_ledger.health.current, 90.0);
         while world.getFrame() < frame + 6 {
             owned_update(&mut world);
         }
-        assert_eq!(world.host_object(id).unwrap().health.current, 90.0);
+        assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 90.0);
         assert_eq!(owned_update(&mut world), frame + 6);
-        assert_eq!(world.host_object(id).unwrap().health.current, 80.0);
+        assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 80.0);
     });
 }
 
@@ -466,15 +466,15 @@ End
                 frame,
                 health_events,
             ));
-            assert_eq!(world.host_object(id).unwrap().health.current, 90.0);
-            assert!(world.host_object(id).unwrap().damage.poisoned_behavior.is_none());
+            assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 90.0);
+            assert!(world.host_object(id).unwrap().condition.damage.poisoned_behavior.is_none());
             assert!(!world.host_object(id).unwrap().is_poison_tinted());
             for _ in 0..12 {
                 owned_update(&mut world);
             }
             let owner = world.host_object(id).unwrap();
-            assert_eq!(owner.health.current, 90.0);
-            assert!(owner.damage.poisoned_behavior.is_none());
+            assert_eq!(owner.active_body_ledger.health.current, 90.0);
+            assert!(owner.condition.damage.poisoned_behavior.is_none());
             assert!(!owner.is_poison_tinted());
         },
     );
@@ -489,7 +489,7 @@ fn admitted_lifetime_consumes_one_wake_without_rebuilding_its_deadline() {
             let id = parsed_owner(&mut world, true);
             use crate::game_logic::native_lifecycle::{NativeLifecycleState, NativeTimerAction};
             let owner = world.host_object_mut(id).unwrap();
-            let runtime = owner.native_lifecycle.as_mut().unwrap();
+            let runtime = owner.life.native_lifecycle.as_mut().unwrap();
             let NativeLifecycleState::Lifetime {
                 die_frame: due,
                 active: true,
@@ -512,10 +512,10 @@ fn admitted_lifetime_consumes_one_wake_without_rebuilding_its_deadline() {
             assert!(
                 matches!(runtime.states[0],NativeLifecycleState::Lifetime{die_frame,active:false} if die_frame==due)
             );
-            assert!(owner.demise.lifetime_update.is_none());
+            assert!(owner.life.demise.lifetime_update.is_none());
             // Returning the initial-kill request doesn't perform final destroy.
             assert!(!owner.status.on_die_started);
-            assert_eq!(owner.health.current, 100.0);
+            assert_eq!(owner.active_body_ledger.health.current, 100.0);
             assert!(world.objects_to_destroy.iter().all(|event| event.id != id));
         },
     );

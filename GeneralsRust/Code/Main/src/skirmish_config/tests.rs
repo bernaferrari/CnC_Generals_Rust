@@ -91,7 +91,7 @@ fn exact_skirmish_general_identities_bind_human_ai_and_slot_overrides() {
     let definitions = crate::parallel_harness::RetailWorldDefinitions::load_for_verification()
         .expect("retail skirmish definitions");
     let mut logic = definitions.boot_skirmish_world().expect("mounted skirmish world");
-    let templates = logic.player_setup.player_template_definitions.as_ref().unwrap();
+    let templates = logic.definitions.player_setup.player_template_definitions.as_ref().unwrap();
     let air_force = SkirmishPlayerTemplateSelection::exact_template_name_in(
         "FactionAmericaAirForceGeneral",
         templates,
@@ -290,7 +290,7 @@ fn random_skirmish_slots_bind_once_to_exact_old_faction_templates() {
     let mut logic = GameLogic::new();
     logic.admit_object_ini_sources(std::iter::empty()).expect("fixture Object content admitted before NewGame");
     apply_skirmish_config(&mut logic, &config).expect("Random config must resolve");
-    assert_eq!(logic.logic_base_seed, config.random_seed);
+    assert_eq!(logic.timing.logic_base_seed, config.random_seed);
     let selected_before_rebind = [0, 1].map(|player_id| {
         logic
             .player_template_identity(player_id)
@@ -463,9 +463,9 @@ fn skirmish_players_and_ai_survive_load_map_preserve_path() {
         Some(crate::ai::AIDifficulty::Medium)
     );
     assert!(logic.is_host_ai_active(1));
-    assert!(logic.templates.contains_key("GLA_CommandCenter"));
-    assert!(logic.templates.contains_key("GLA_Barracks"));
-    assert!(logic.templates.contains_key("GLA_Soldier"));
+    assert!(logic.definitions.templates.contains_key("GLA_CommandCenter"));
+    assert!(logic.definitions.templates.contains_key("GLA_Barracks"));
+    assert!(logic.definitions.templates.contains_key("GLA_Soldier"));
 
     // Stale object_id on the AI build queue (map wipe residual) without spending cash.
     {
@@ -553,7 +553,7 @@ fn skirmish_players_and_ai_survive_load_map_preserve_path() {
         "GLA_Technical",
     ] {
         assert!(
-            logic.templates.contains_key(name),
+            logic.definitions.templates.contains_key(name),
             "AI template {name} must survive load_map / rebind"
         );
     }
@@ -668,7 +668,7 @@ fn new_game_client_setup_applies_to_host_authority() {
     // before the menu's Start reaches NewGame (GameEngine.cpp:428-458).
     let palette = lobby_definition_tests::slot_palette(8);
     let mut logic = lobby_definition_tests::slot_world();
-    logic.player_setup.multiplayer_definitions = Some(std::sync::Arc::new(palette.clone()));
+    logic.definitions.player_setup.multiplayer_definitions = Some(std::sync::Arc::new(palette.clone()));
     let cfg = config_from_client_skirmish_setup(&lobby.lock().unwrap(), None, &palette).expect("client setup config");
     assert!(cfg.map.contains("Lone Eagle"), "{}", cfg.map);
     assert_eq!(cfg.rules.starting_cash, 20_000);
@@ -687,7 +687,7 @@ fn new_game_client_setup_applies_to_host_authority() {
     let (a, b) = logic.world_bounds();
     assert_eq!(snap.world_env.world_min, [a.x, a.y, a.z]);
     assert_eq!(snap.world_env.world_max, [b.x, b.y, b.z]);
-    assert_eq!(snap.local_player_id, 0);
+    assert_eq!(snap.local.player_id, 0);
 }
 
 #[test]
@@ -826,7 +826,7 @@ fn start_new_game_skirmish_creates_replay_observer() {
     logic.reveal_replay_observer_map();
     let id = logic.replay_observer_player_id().expect("observer id");
     // The reveal is written to this world's own shroud (GameLogic.cpp:1703-1705).
-    let shroud = logic.world_services.shroud().lock().expect("shroud");
+    let shroud = logic.services.world_services.shroud().lock().expect("shroud");
     let snap = shroud.snapshot_state();
     assert!(
         snap.pending_permanent_reveal_players.contains(&id)

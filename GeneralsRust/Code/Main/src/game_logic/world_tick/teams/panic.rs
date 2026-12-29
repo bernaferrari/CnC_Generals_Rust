@@ -64,10 +64,10 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&id) {
             unit.movement.clear_path();
             unit.movement.target_position = None;
-            unit.navigation.waiting_for_path = false;
-            unit.navigation.queue_for_path_frame = 0;
-            unit.blocking.ignored_obstacle_id = None;
-            unit.navigation.is_attack_path = false;
+            unit.motion.navigation.waiting_for_path = false;
+            unit.motion.navigation.queue_for_path_frame = 0;
+            unit.motion.blocking.ignored_obstacle_id = None;
+            unit.motion.navigation.is_attack_path = false;
             unit.set_status_moving(false);
             unit.set_locomotor_goal_none();
         }
@@ -83,7 +83,7 @@ impl GameLogic {
         from: glam::Vec3,
     ) -> Option<(u32, glam::Vec3, bool, f32)> {
         let from_terrain = glam::Vec3::new(from.x, from.z, from.y);
-        let terrain_owner_handle = self.world_services.terrain();
+        let terrain_owner_handle = self.services.world_services.terrain();
         let terrain = read_or_recover(terrain_owner_handle);
         let start = terrain.waypoints().closest_on_path(&from_terrain, path_label)?;
         let waypoint_id = start.get_id();
@@ -131,7 +131,7 @@ impl GameLogic {
         let offset = self
             .objects
             .get(&id)
-            .map(|unit| sample_wander_group_offset(unit.locomotor.wander_width_factor, |lo, hi| self.logic_random.next_int(lo, hi)))
+            .map(|unit| sample_wander_group_offset(unit.motion.locomotor.wander_width_factor, |lo, hi| self.timing.logic_random.next_int(lo, hi)))
             .unwrap_or(glam::Vec2::ZERO);
         let (goal, append_goal, goal_layer) = self.host_prepare_panic_goal(goal, offset);
         let actual_goal = goal;
@@ -139,7 +139,7 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&id) {
             unit.set_ai_state(
                 AIState::Panic,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             if unit.ai_state() != AIState::Panic {
@@ -150,7 +150,7 @@ impl GameLogic {
             panic.goal_layer = goal_layer;
             unit.unit_ai_runtime.set_panic(Some(panic));
             unit.orders.is_panicking = true;
-            unit.navigation.path_extra_distance = extra_distance;
+            unit.motion.navigation.path_extra_distance = extra_distance;
             unit.set_adjust_destinations(!append_goal && !has_links);
             if append_goal {
                 unit.set_allow_invalid_position(true);
@@ -163,14 +163,14 @@ impl GameLogic {
             // state remains active; InternalMoveTo failure is converted by
             // AIPanicState::update into CONTINUE.
             if !path_installed {
-                unit.blocking.retry_path = true;
+                unit.motion.blocking.retry_path = true;
             }
             // assign_unit_path installs the shared canonical Movement path;
             // its state transition preserves Panic as a native movement state.
-            unit.navigation.path_extra_distance = extra_distance;
+            unit.motion.navigation.path_extra_distance = extra_distance;
             unit.set_adjust_destinations(!append_goal && !has_links);
-            unit.navigation.path_goal_position = Some(actual_goal);
-            unit.navigation.requested_destination = Some(actual_goal);
+            unit.motion.navigation.path_goal_position = Some(actual_goal);
+            unit.motion.navigation.requested_destination = Some(actual_goal);
             if append_goal {
                 unit.set_allow_invalid_position(true);
             }
@@ -203,7 +203,7 @@ impl GameLogic {
             // C++ computes ground height after applying the group offset.
             goal.y = height;
         }
-        let terrain_owner_handle = self.world_services.terrain();
+        let terrain_owner_handle = self.services.world_services.terrain();
         let extent = read_or_recover(terrain_owner_handle).get_maximum_pathfind_extent();
         let to_terrain =
             |point: glam::Vec3| glam::Vec3::new(point.x, point.z, point.y);
@@ -250,7 +250,7 @@ impl GameLogic {
                     .then_some((
                         panic,
                         unit.is_kind_of(KindOf::CanBeRepulsed),
-                        unit.vision.vision_range,
+                        unit.sensors.vision.vision_range,
                     ))
                 })
             else {
@@ -264,14 +264,14 @@ impl GameLogic {
             let blocked_repath = self
                 .objects
                 .get(&id)
-                .is_some_and(|unit| unit.blocking.is_blocked_and_stuck || unit.blocking.num_frames_blocked > 2 * 30);
+                .is_some_and(|unit| unit.motion.blocking.is_blocked_and_stuck || unit.motion.blocking.num_frames_blocked > 2 * 30);
             let mut blocked_repath_succeeded = None;
             if blocked_repath {
-                panic.blocked_repath_timestamp = self.frame;
+                panic.blocked_repath_timestamp = self.timing.frame;
                 let destination = self
                     .objects
                     .get(&id)
-                    .and_then(|unit| unit.navigation.requested_destination.or(unit.navigation.path_goal_position));
+                    .and_then(|unit| unit.motion.navigation.requested_destination.or(unit.motion.navigation.path_goal_position));
                 blocked_repath_succeeded = Some(
                     destination
                         .is_some_and(|destination| self.assign_unit_path(id, destination, &[])),
@@ -311,7 +311,7 @@ impl GameLogic {
                 let waiting = self
                     .objects
                     .get(&id)
-                    .is_some_and(|unit| unit.navigation.waiting_for_path);
+                    .is_some_and(|unit| unit.motion.navigation.waiting_for_path);
                 if waiting {
                     continue;
                 }
@@ -326,7 +326,7 @@ impl GameLogic {
                     continue;
                 }
                 let appended = if let Some(unit) = self.objects.get_mut(&id) {
-                    if let Some(goal) = unit.navigation.path_goal_position.or(unit.navigation.requested_destination) {
+                    if let Some(goal) = unit.motion.navigation.path_goal_position.or(unit.motion.navigation.requested_destination) {
                         if unit
                             .movement
                             .path
@@ -364,7 +364,7 @@ impl GameLogic {
             }
 
             let next = (|| -> Option<Option<(u32, glam::Vec3, f32, bool)>> {
-                let terrain_owner_handle = self.world_services.terrain();
+                let terrain_owner_handle = self.services.world_services.terrain();
                 let terrain = read_or_recover(terrain_owner_handle);
                 let Some(current) = terrain.waypoints().by_id(panic.current_waypoint_id) else {
                     return None;
@@ -373,7 +373,7 @@ impl GameLogic {
                 // C++ getNextWaypoint calls RandomValue(0, linkCount - 1)
                 // even for zero links. The unsigned range wraps to zero and
                 // returns -1 without consuming the stream.
-                let index = panic_waypoint_link_index(&self.logic_random, count) as usize;
+                let index = panic_waypoint_link_index(&self.timing.logic_random, count) as usize;
                 if count == 0 {
                     Some(None)
                 } else {
@@ -393,7 +393,7 @@ impl GameLogic {
                 // C++ getNextWaypoint assigns prior=current before returning
                 // null for the terminal waypoint.
                 panic.prior_waypoint_id = Some(panic.current_waypoint_id);
-                let terrain_owner_handle = self.world_services.terrain();
+                let terrain_owner_handle = self.services.world_services.terrain();
                 let labels = {
                     let terrain = read_or_recover(terrain_owner_handle);
                     terrain
@@ -421,13 +421,13 @@ impl GameLogic {
             if self
                 .objects
                 .get(&id)
-                .is_some_and(|unit| unit.locomotor.wander_width_factor > 0.0)
+                .is_some_and(|unit| unit.motion.locomotor.wander_width_factor > 0.0)
             {
                 let width = self
                     .objects
                     .get(&id)
-                    .map_or(0.0, |unit| unit.locomotor.wander_width_factor);
-                panic.group_offset = sample_wander_group_offset(width, |lo, hi| self.logic_random.next_int(lo, hi));
+                    .map_or(0.0, |unit| unit.motion.locomotor.wander_width_factor);
+                panic.group_offset = sample_wander_group_offset(width, |lo, hi| self.timing.logic_random.next_int(lo, hi));
             }
             let (goal, append_goal, goal_layer) =
                 self.host_prepare_panic_goal(goal, panic.group_offset);
@@ -435,7 +435,7 @@ impl GameLogic {
             panic.append_goal_position = append_goal;
             panic.goal_layer = goal_layer;
             if let Some(unit) = self.objects.get_mut(&id) {
-                unit.navigation.path_extra_distance = extra;
+                unit.motion.navigation.path_extra_distance = extra;
                 unit.set_adjust_destinations(!append_goal && !has_links);
                 unit.unit_ai_runtime.set_panic(Some(panic));
                 if append_goal {
@@ -446,14 +446,14 @@ impl GameLogic {
             if let Some(unit) = self.objects.get_mut(&id) {
                 unit.set_ai_state(
                     AIState::Panic,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
                 unit.unit_ai_runtime.set_panic(Some(panic));
-                unit.navigation.path_extra_distance = extra;
+                unit.motion.navigation.path_extra_distance = extra;
                 unit.set_adjust_destinations(!append_goal && !has_links);
-                unit.navigation.path_goal_position = Some(actual_goal);
-                unit.navigation.requested_destination = Some(actual_goal);
+                unit.motion.navigation.path_goal_position = Some(actual_goal);
+                unit.motion.navigation.requested_destination = Some(actual_goal);
                 unit.orders.is_panicking = true;
             }
         }

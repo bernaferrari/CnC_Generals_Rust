@@ -54,7 +54,7 @@ mod owned_receipt_tests {
             .add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Attackable)
             .set_health(100.0);
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let object = world
             .create_object_for_player("OwnershipReceiptInfantry", 0, Vec3::ZERO)
             .unwrap();
@@ -149,9 +149,9 @@ mod owned_receipt_tests {
         let mut template = ThingTemplate::new("OwnershipReceiptTank");
         template.add_kind_of(KindOf::Vehicle).set_health(200.0);
         owner
-            .templates
+            .definitions.templates
             .insert(template.name.clone(), template.clone());
-        peer.templates.insert(template.name.clone(), template);
+        peer.definitions.templates.insert(template.name.clone(), template);
         let tank = owner
             .create_object_for_player("OwnershipReceiptTank", 0, Vec3::ZERO)
             .unwrap();
@@ -173,7 +173,7 @@ mod owned_receipt_tests {
         assert!(!result.unwrap().destroyed);
         let vehicle = owner.host_object(tank).unwrap();
         assert!(vehicle.is_unmanned());
-        assert_eq!(vehicle.health.current, 200.0);
+        assert_eq!(vehicle.active_body_ledger.health.current, 200.0);
         assert_eq!(vehicle.team, Team::Neutral);
         assert_eq!(vehicle.owner_player_id, None);
         assert_eq!(peer.host_object(peer_tank).unwrap().team, Team::USA);

@@ -64,7 +64,7 @@ fn with_audio<R>(
     operation: impl FnOnce(&mut GameLogic, &mut crate::game_logic::ScriptPresentationEffects<'_>) -> R,
 ) -> R {
     use game_client::fx_list::{FxSource, GameClientFxRuntime};
-    let secondary = world.objects[&id].damage.last_damage_source;
+    let secondary = world.objects[&id].condition.damage.last_damage_source;
     let mut effects = crate::game_logic::ScriptPresentationEffects::default();
     let source = crate::game_logic::host_fx_list_dispatch::HostFxBorrow {
         world,
@@ -80,7 +80,7 @@ fn with_audio<R>(
             GameLogic::observe_host_fx_object(
                 object,
                 world.local_player_id(),
-                world.world_services.shroud(),
+                world.services.world_services.shroud(),
             )
         });
     let mut audio = ObserveAudio {
@@ -101,7 +101,7 @@ fn world(id: ObjectId, target: Vec3, catalog: &game_client::fx_list::FXListStore
     world.admit_fx_catalog(catalog.clone());
     world.add_player(Player::new(0, Team::Neutral, "Neutral", false));
     world.add_player(Player::new(1, Team::USA, "Local", true));
-    world.session_view.target = target;
+    world.view.session_view.target = target;
     let mut template = ThingTemplate::new("NativeDieOwner");
     template.set_health(100.);
     let mut object = Object::new(template, id, Team::USA);
@@ -109,7 +109,7 @@ fn world(id: ObjectId, target: Vec3, catalog: &game_client::fx_list::FXListStore
     object.set_position(Vec3::new(10., 4., 12.));
     world.objects.insert(id, object);
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -117,7 +117,7 @@ fn world(id: ObjectId, target: Vec3, catalog: &game_client::fx_list::FXListStore
     world
 }
 fn expected_impulse(world: &GameLogic) -> f32 {
-    let rules = world.session_view.camera.shake_policy.current();
+    let rules = world.view.session_view.camera.shake_policy.current();
     if rules.shake_normal_intensity > rules.max_shake_intensity {
         3.
     } else {
@@ -134,7 +134,7 @@ fn native_die_first_and_additional_modules_are_inline_owned_once_and_keep_killer
     let id = ObjectId(9301);
     let mut owner = world(id, Vec3::new(10., 0., 12.), &catalog);
     let range = owner
-        .session_view
+        .view.session_view
         .camera
         .shake_policy
         .current()
@@ -149,7 +149,7 @@ fn native_die_first_and_additional_modules_are_inline_owned_once_and_keep_killer
         killer.set_position(Vec3::new(25., 6., 50.));
         world.objects.insert(killer.id, killer);
         let object = world.objects.get_mut(&id).unwrap();
-        object.damage.last_damage_source = Some(ObjectId(9302));
+        object.condition.damage.last_damage_source = Some(ObjectId(9302));
         let mut die =
             crate::game_logic::host_fx_list_die::HostFxListDieData::with_fx("FX_NativeFirstDie");
         die.more.push(
@@ -157,24 +157,24 @@ fn native_die_first_and_additional_modules_are_inline_owned_once_and_keep_killer
                 "FX_NativeAdditionalDie",
             ),
         );
-        object.demise.fx_list_die = Some(Box::new(die));
+        object.life.demise.fx_list_die = Some(Box::new(die));
     }
     with_audio(&mut peer, id, &sent, |world, effects| {
         world.fire_owned_fx_list_die_with_effects(id, effects)
     });
-    assert_eq!(peer.session_view.impulse.intensity, 0.);
+    assert_eq!(peer.view.session_view.impulse.intensity, 0.);
     let peer_events: Vec<_> = received.try_iter().collect();
     assert_eq!(peer_events.iter().map(|e| e.0).collect::<Vec<_>>(), [1, 2]);
     with_audio(&mut owner, id, &sent, |world, effects| {
         world.fire_owned_fx_list_die_with_effects(id, effects)
     });
     assert_eq!(
-        owner.session_view.impulse.intensity,
+        owner.view.session_view.impulse.intensity,
         expected_impulse(&owner),
         "first native module cannot wait for the AI drain"
     );
     assert_eq!(
-        owner.session_view.impulse.offset,
+        owner.view.session_view.impulse.offset,
         Vec3::ZERO,
         "enqueue does not step the view"
     );
@@ -187,7 +187,7 @@ fn native_die_first_and_additional_modules_are_inline_owned_once_and_keep_killer
         assert_eq!(secondary.id, 9302);
         assert_eq!(secondary.position, Coord3D::new(25., 50., 6.));
     }
-    assert!(owner.objects[&id].death_effects.pending_death_fx.is_none());
+    assert!(owner.objects[&id].life.death_effects.pending_death_fx.is_none());
     with_audio(&mut owner, id, &sent, |world, effects| {
         world.fire_owned_fx_list_die_with_effects(id, effects)
     });
@@ -198,8 +198,8 @@ fn native_die_first_and_additional_modules_are_inline_owned_once_and_keep_killer
     let encoded = serde_json::to_vec(&owner.objects[&id]).unwrap();
     let mut restored = world(id, Vec3::ZERO, &catalog);
     restored
-        .session_view
-        .admit(owner.session_view.capture())
+        .view.session_view
+        .admit(owner.view.session_view.capture())
         .unwrap();
     restored
         .objects
@@ -212,8 +212,8 @@ fn native_die_first_and_additional_modules_are_inline_owned_once_and_keep_killer
         "restored fired modules cannot replay"
     );
     assert_eq!(
-        owner.session_view.advance_impulse(),
-        restored.session_view.advance_impulse()
+        owner.view.session_view.advance_impulse(),
+        restored.view.session_view.advance_impulse()
     );
 }
 
@@ -231,14 +231,14 @@ fn native_second_life_start_uses_receiving_view_for_normal_and_indestructible_bo
         let id = ObjectId(9401);
         let mut owner = world(id, Vec3::new(10., 0., 12.), &catalog);
         let range = owner
-            .session_view
+            .view.session_view
             .camera
             .shake_policy
             .current()
             .max_shake_range;
         let mut peer = world(id, Vec3::new(10. + range * 2., 0., 12.), &catalog);
         for world in [&mut owner, &mut peer] {
-            let particle = world.combat_particles.spawn(
+            let particle = world.weapons.combat_particles.spawn(
                 crate::game_logic::CombatParticleKind::DeathSmoke,
                 Vec3::ZERO,
                 0,
@@ -251,11 +251,11 @@ fn native_second_life_start_uses_receiving_view_for_normal_and_indestructible_bo
             transition.attached_ids[2] = vec![particle];
             let object = world.objects.get_mut(&id).unwrap();
             object.install_battle_bus_transport();
-            object.indestructible = indestructible;
-            object.damage.transition_damage_fx = Some(Box::new(transition));
+            object.active_body_ledger.indestructible = indestructible;
+            object.condition.damage.transition_damage_fx = Some(Box::new(transition));
         }
         for world in [&mut peer, &mut owner] {
-            let damage = world.objects[&id].health.current + 100.;
+            let damage = world.objects[&id].active_body_ledger.health.current + 100.;
             assert!(
                 with_audio(world, id, &sent, |world, effects| world
                     .apply_owned_damage_with_killer_team_and_after_fx_with_effects(
@@ -271,16 +271,16 @@ fn native_second_life_start_uses_receiving_view_for_normal_and_indestructible_bo
                             if !indestructible {
                                 let victim = world.objects.get(&victim_id).unwrap();
                                 assert_eq!(
-                                    victim.body_damage_state,
+                                    victim.active_body_ledger.body_damage_state,
                                     generals_sim::object::BodyDamageType::ReallyDamaged,
                                     "the ActiveBody damage clamp leaves 1 HP before UndeadBody FULLY_HEAL"
                                 );
                                 let state_two_particle = victim
-                                    .damage.transition_damage_fx
+                                    .condition.damage.transition_damage_fx
                                     .as_ref()
                                     .unwrap()
                                     .attached_ids[2][0];
-                                assert!(world.combat_particles.get(state_two_particle).unwrap().active);
+                                assert!(world.weapons.combat_particles.get(state_two_particle).unwrap().active);
                             }
                         },
                         effects
@@ -290,33 +290,33 @@ fn native_second_life_start_uses_receiving_view_for_normal_and_indestructible_bo
             );
             assert!(
                 world.objects[&id]
-                    .damage.battle_bus_body
+                    .condition.damage.battle_bus_body
                     .as_ref()
                     .unwrap()
                     .is_in_first_death,
                 "UndeadBody continuation must run after ActiveBody, indestructible={indestructible}"
             );
             assert_eq!(
-                world.objects[&id].health.current,
+                world.objects[&id].active_body_ledger.health.current,
                 crate::game_logic::host_battle_bus::BATTLE_BUS_SECOND_LIFE_MAX_HEALTH
             );
-            assert!(world.objects[&id].upgrades.armor_set_second_life);
+            assert!(world.objects[&id].armament.upgrades.armor_set_second_life);
             let retained = world.objects[&id]
-                .damage.transition_damage_fx
+                .condition.damage.transition_damage_fx
                 .as_ref()
                 .unwrap()
                 .attached_ids[2][0];
             assert!(
                 world
-                    .combat_particles
+                    .weapons.combat_particles
                     .get(retained)
                     .is_some_and(|entry| entry.active),
                 "setMaxHealth(FULLY_HEAL) must not call TransitionDamageFX::onBodyDamageStateChange"
             );
         }
-        assert_eq!(peer.session_view.impulse.intensity, 0.);
+        assert_eq!(peer.view.session_view.impulse.intensity, 0.);
         assert_eq!(
-            owner.session_view.impulse.intensity,
+            owner.view.session_view.impulse.intensity,
             expected_impulse(&owner)
         );
         let events: Vec<_> = received.try_iter().collect();
@@ -338,7 +338,7 @@ fn body_visual_change_replaces_auto_particles_immediately_in_receiving_world() {
     let mut peer = world(id, Vec3::new(40., 0., 12.), &catalog);
     let mut stale = Vec::new();
     for world in [&mut owner, &mut peer] {
-        stale.push(world.combat_particles.spawn(
+        stale.push(world.weapons.combat_particles.spawn(
             crate::game_logic::CombatParticleKind::BodyFire,
             Vec3::ZERO,
             0,
@@ -367,15 +367,15 @@ fn body_visual_change_replaces_auto_particles_immediately_in_receiving_world() {
     });
 
     assert_eq!(
-        owner.objects[&id].body_damage_state,
+        owner.objects[&id].active_body_ledger.body_damage_state,
         generals_sim::object::BodyDamageType::ReallyDamaged
     );
     assert!(
-        !owner.combat_particles.get(stale[0]).unwrap().active,
+        !owner.weapons.combat_particles.get(stale[0]).unwrap().active,
         "the receiving Body callback must retire stale auto-particles synchronously"
     );
     assert!(
-        peer.combat_particles.get(stale[1]).unwrap().active,
+        peer.weapons.combat_particles.get(stale[1]).unwrap().active,
         "a same-ID peer must retain its own body particle system"
     );
 }
@@ -389,7 +389,7 @@ fn aflame_edge_uses_object_status_when_flammable_state_already_advanced() {
     );
     let mut spread = crate::game_logic::host_fire_spread::HostFireSpreadData::default();
     spread.state = crate::game_logic::host_fire_spread::HostFlammableState::Aflame;
-    object.damage.fire_spread = Some(Box::new(spread));
+    object.condition.damage.fire_spread = Some(Box::new(spread));
     assert!(!object.has_object_status_bit("AFLAME"));
 
     let mut particle_callbacks = 0;
@@ -414,7 +414,7 @@ fn flammable_ignition_callback_precedes_sound_spread_and_state_commit() {
     let mut fire = crate::game_logic::host_fire_spread::HostFireSpreadData::tree_default();
     fire.min_spread_delay = 2;
     fire.max_spread_delay = 4;
-    object.damage.fire_spread = Some(Box::new(fire));
+    object.condition.damage.fire_spread = Some(Box::new(fire));
     let mut audio = crate::game_logic::SessionAudio::default();
     let random = game_engine::common::random_value::SessionRandom::default();
     let mut body_particle_seen = false;
@@ -430,7 +430,7 @@ fn flammable_ignition_callback_precedes_sound_spread_and_state_commit() {
                 assert_eq!(frame, 10);
                 assert!(body_particle_seen);
                 assert!(object.has_object_status_bit("AFLAME"));
-                let fire = object.damage.fire_spread.as_ref().unwrap();
+                let fire = object.condition.damage.fire_spread.as_ref().unwrap();
                 assert!(matches!(
                     fire.state,
                     crate::game_logic::host_fire_spread::HostFlammableState::Normal
@@ -443,7 +443,7 @@ fn flammable_ignition_callback_precedes_sound_spread_and_state_commit() {
         }
     });
 
-    let fire = object.damage.fire_spread.as_ref().unwrap();
+    let fire = object.condition.damage.fire_spread.as_ref().unwrap();
     assert!(ignition_seen);
     assert!(matches!(
         fire.state,
@@ -463,9 +463,9 @@ fn direct_fire_spread_ignition_replaces_only_the_receiving_world_particles() {
     let mut peer = world(id, Vec3::new(40., 0., 12.), &catalog);
     let mut stale = Vec::new();
     for world in [&mut owner, &mut peer] {
-        world.objects.get_mut(&id).unwrap().damage.fire_spread =
+        world.objects.get_mut(&id).unwrap().condition.damage.fire_spread =
             Some(Box::new(crate::game_logic::host_fire_spread::HostFireSpreadData::tree_default()));
-        stale.push(world.combat_particles.spawn(
+        stale.push(world.weapons.combat_particles.spawn(
             crate::game_logic::CombatParticleKind::BodyFire,
             Vec3::ZERO,
             0,
@@ -478,9 +478,9 @@ fn direct_fire_spread_ignition_replaces_only_the_receiving_world_particles() {
     assert!(owner.ignite_object_fire_spread(id, &mut effects));
 
     assert!(owner.objects[&id].has_object_status_bit("AFLAME"));
-    assert!(owner.objects[&id].damage.fire_spread.as_ref().unwrap().is_aflame());
-    assert!(!owner.combat_particles.get(stale[0]).unwrap().active);
-    assert!(peer.combat_particles.get(stale[1]).unwrap().active);
+    assert!(owner.objects[&id].condition.damage.fire_spread.as_ref().unwrap().is_aflame());
+    assert!(!owner.weapons.combat_particles.get(stale[0]).unwrap().active);
+    assert!(peer.weapons.combat_particles.get(stale[1]).unwrap().active);
 }
 
 #[test]
@@ -495,8 +495,8 @@ fn flame_damage_ignition_finishes_inline_in_the_receiving_world() {
         fire.flame_damage_limit = 1.0;
         fire.flame_damage_limit_data = 1.0;
         let object = world.objects.get_mut(&id).unwrap();
-        object.damage.fire_spread = Some(Box::new(fire));
-        stale.push(world.combat_particles.spawn(
+        object.condition.damage.fire_spread = Some(Box::new(fire));
+        stale.push(world.weapons.combat_particles.spawn(
             crate::game_logic::CombatParticleKind::BodyFire,
             Vec3::ZERO,
             0,
@@ -518,16 +518,16 @@ fn flame_damage_ignition_finishes_inline_in_the_receiving_world() {
         &mut crate::game_logic::ScriptPresentationEffects::default(),
     );
 
-    let fire = owner.objects[&id].damage.fire_spread.as_ref().unwrap();
+    let fire = owner.objects[&id].condition.damage.fire_spread.as_ref().unwrap();
     assert!(owner.objects[&id].has_object_status_bit("AFLAME"));
     assert!(fire.is_aflame());
     assert!(fire.burning_sound_active);
-    assert!(!owner.combat_particles.get(owner_stale).unwrap().active);
-    assert!(peer.combat_particles.get(peer_stale).unwrap().active);
+    assert!(!owner.weapons.combat_particles.get(owner_stale).unwrap().active);
+    assert!(peer.weapons.combat_particles.get(peer_stale).unwrap().active);
     assert!(!peer.objects[&id].has_object_status_bit("AFLAME"));
     assert!(
         peer.objects[&id]
-            .damage.fire_spread
+            .condition.damage.fire_spread
             .as_ref()
             .unwrap()
             .would_ignite()
@@ -544,7 +544,7 @@ fn opening_flame_damage_and_object_status_use_original_expiration() {
     let mut peer = world(id, Vec3::ZERO, &catalog);
     for world in [&mut owner, &mut peer] {
         let fire = crate::game_logic::host_fire_spread::HostFireSpreadData::tree_default();
-        world.objects.get_mut(&id).unwrap().damage.fire_spread = Some(Box::new(fire));
+        world.objects.get_mut(&id).unwrap().condition.damage.fire_spread = Some(Box::new(fire));
     }
 
     fn hit(
@@ -574,14 +574,14 @@ fn opening_flame_damage_and_object_status_use_original_expiration() {
     hit(&mut owner, id, 1, crate::game_logic::combat::DamageType::Flame);
     hit(&mut owner, id, 2, crate::game_logic::combat::DamageType::ParticleBeam);
     {
-        let fire = owner.objects[&id].damage.fire_spread.as_ref().unwrap();
+        let fire = owner.objects[&id].condition.damage.fire_spread.as_ref().unwrap();
         assert!(!owner.objects[&id].has_object_status_bit("AFLAME"));
         assert!(!fire.is_aflame());
         assert_eq!(fire.flame_damage_limit, 1.0);
         assert_eq!(fire.last_flame_damage_dealt, 2);
     }
     {
-        let fire = peer.objects[&id].damage.fire_spread.as_ref().unwrap();
+        let fire = peer.objects[&id].condition.damage.fire_spread.as_ref().unwrap();
         assert_eq!(fire.flame_damage_limit, 2.0);
         assert_eq!(fire.last_flame_damage_dealt, 0);
     }
@@ -596,7 +596,7 @@ fn opening_flame_damage_and_object_status_use_original_expiration() {
     hit(&mut peer, id, 60, crate::game_logic::combat::DamageType::Flame);
     hit(&mut peer, id, 61, crate::game_logic::combat::DamageType::Flame);
     {
-        let fire = peer.objects[&id].damage.fire_spread.as_ref().unwrap();
+        let fire = peer.objects[&id].condition.damage.fire_spread.as_ref().unwrap();
         assert!(!peer.objects[&id].has_object_status_bit("AFLAME"));
         assert_eq!(fire.flame_damage_limit, 2.0);
         assert_eq!(fire.last_flame_damage_dealt, 61);
@@ -607,7 +607,7 @@ fn opening_flame_damage_and_object_status_use_original_expiration() {
     hit(&mut owner, id, 60, crate::game_logic::combat::DamageType::Flame);
     assert!(owner.objects[&id].has_object_status_bit("AFLAME"));
     {
-        let fire = owner.objects[&id].damage.fire_spread.as_ref().unwrap();
+        let fire = owner.objects[&id].condition.damage.fire_spread.as_ref().unwrap();
         assert!(fire.is_aflame());
         assert_eq!(fire.flame_damage_limit, 0.0);
     }
@@ -615,7 +615,7 @@ fn opening_flame_damage_and_object_status_use_original_expiration() {
     // Already AFLAME: the hit timestamps but cannot subtract the limit.
     hit(&mut owner, id, 61, crate::game_logic::combat::DamageType::Flame);
     {
-        let fire = owner.objects[&id].damage.fire_spread.as_ref().unwrap();
+        let fire = owner.objects[&id].condition.damage.fire_spread.as_ref().unwrap();
         assert_eq!(fire.last_flame_damage_dealt, 61);
         assert_eq!(fire.flame_damage_limit, 0.0);
     }
@@ -638,9 +638,9 @@ fn fire_spread_timer_extinguishes_particles_synchronously_for_owner_only() {
         fire.burning_sound_name.clear();
         fire.burning_sound_active = false;
         let object = world.objects.get_mut(&id).unwrap();
-        object.damage.fire_spread = Some(Box::new(fire));
+        object.condition.damage.fire_spread = Some(Box::new(fire));
         object.apply_flammable_ignite_visuals();
-        stale.push(world.combat_particles.spawn(
+        stale.push(world.weapons.combat_particles.spawn(
             crate::game_logic::CombatParticleKind::BodyFire,
             Vec3::ZERO,
             0,
@@ -648,16 +648,16 @@ fn fire_spread_timer_extinguishes_particles_synchronously_for_owner_only() {
             None,
         ));
     }
-    owner.frame = 1;
+    owner.timing.frame = 1;
 
     let mut effects = crate::game_logic::ScriptPresentationEffects::default();
     let _ = owner.update_fire_spread_with_effects(&mut effects);
 
     assert!(!owner.objects[&id].has_object_status_bit("AFLAME"));
     assert!(matches!(
-        owner.objects[&id].damage.fire_spread.as_ref().unwrap().state,
+        owner.objects[&id].condition.damage.fire_spread.as_ref().unwrap().state,
         crate::game_logic::host_fire_spread::HostFlammableState::Normal
     ));
-    assert!(!owner.combat_particles.get(stale[0]).unwrap().active);
-    assert!(peer.combat_particles.get(stale[1]).unwrap().active);
+    assert!(!owner.weapons.combat_particles.get(stale[0]).unwrap().active);
+    assert!(peer.weapons.combat_particles.get(stale[1]).unwrap().active);
 }

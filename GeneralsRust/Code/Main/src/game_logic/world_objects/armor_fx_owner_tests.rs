@@ -106,14 +106,14 @@ fn world_admitting(content: Option<&Content>, sources: &[(&str, &str)]) -> GameL
     }
     if let Some(content) = content {
         world.admit_fx_catalog(content.fx.clone());
-        world.combat_rules.damage_fx_definitions = content.damage_fx.clone();
+        world.rules.combat_rules.damage_fx_definitions = content.damage_fx.clone();
     }
     world.add_player(Player::new(0, Team::Neutral, "Neutral", false));
     world.add_player(Player::new(1, Team::USA, "Owner", true));
     world.add_player(Player::new(2, Team::China, "Attacker", false));
     let mut template = ThingTemplate::new("ArmorOwnerVictim");
     template.set_health(1000.);
-    template.armor_sets.push(HostArmorSet {
+    template.body.armor_sets.push(HostArmorSet {
         conditions: 0,
         armor: None,
         damage_fx: Some(DEFINITION.into()),
@@ -141,19 +141,19 @@ fn same_name_damage_fx_uses_the_driving_worlds_definitions() {
             for (world, time) in [(&mut left, 1000), (&mut right, 2000)] {
                 let source =
                     format!("DamageFX {DEFINITION}\n ThrottleTime = SMALL_ARMS {time}\nEnd\n");
-                world.combat_rules.damage_fx_definitions = rules::DamageFXStore::new();
-                world.combat_rules.damage_fx_definitions.apply_source(&source).unwrap();
-                world.frame = 5;
+                world.rules.combat_rules.damage_fx_definitions = rules::DamageFXStore::new();
+                world.rules.combat_rules.damage_fx_definitions.apply_source(&source).unwrap();
+                world.timing.frame = 5;
             }
             hit(&mut left, 5.0, None, DamageType::Bullet);
             hit(&mut right, 5.0, None, DamageType::Bullet);
-            assert_eq!(left.objects[&VICTIM].next_damage_fx_time, 35);
-            assert_eq!(right.objects[&VICTIM].next_damage_fx_time, 65);
+            assert_eq!(left.objects[&VICTIM].active_body_ledger.next_damage_fx_time, 35);
+            assert_eq!(right.objects[&VICTIM].active_body_ledger.next_damage_fx_time, 65);
         },
     );
 }
 fn reveal(world: &GameLogic) {
-    let mut shroud = world.world_services.shroud().lock().unwrap();
+    let mut shroud = world.services.world_services.shroud().lock().unwrap();
     shroud.init_shroud_grid(128., 128.);
     shroud.reveal_map_for_player_permanently(1).unwrap();
     shroud.set_host_object_shroud_status(1, VICTIM.0, ObjectShroudStatus::Clear);
@@ -216,34 +216,34 @@ fn native_armor_fx_uses_receiving_camera_source_rank_and_current_source_pose() {
                 view.set_position(&at);
                 view.reset_camera_shake();
                 let mut rules = game_engine::common::global_data::GlobalData::default();
-                rules.shake_normal_intensity = 1.25;
-                rules.max_shake_intensity = 10.;
-                rules.max_shake_range = 100.;
+                rules.shake.shake_normal_intensity = 1.25;
+                rules.shake.max_shake_intensity = 10.;
+                rules.shake.max_shake_range = 100.;
                 view.shake_with_services(&at, CameraShakeType::Normal, &rules, &mut |_, _| 0.75);
                 view.tick_impulse_shake();
             });
             let foreign = foreign_state();
             let mut owner = content.world();
             let mut peer = content.world();
-            peer.session_view.target = Vec3::splat(100000.);
-            owner.objects.get_mut(&SOURCE).unwrap().experience.level = VeterancyLevel::Veteran;
-            owner.frame = 123;
+            peer.view.session_view.target = Vec3::splat(100000.);
+            owner.objects.get_mut(&SOURCE).unwrap().veterancy.experience.level = VeterancyLevel::Veteran;
+            owner.timing.frame = 123;
             hit(&mut owner, 5., Some(SOURCE), DamageType::Bullet);
             one(&events, VETERAN, Some(SOURCE));
-            assert_eq!(owner.objects[&VICTIM].next_damage_fx_time, 183);
+            assert_eq!(owner.objects[&VICTIM].active_body_ledger.next_damage_fx_time, 183);
             assert!(
-                owner.session_view.impulse.intensity > 0.,
+                owner.view.session_view.impulse.intensity > 0.,
                 "ambient ArmorFX leaves receiving owner untouched"
             );
-            assert_eq!(peer.session_view.impulse.intensity, 0.);
+            assert_eq!(peer.view.session_view.impulse.intensity, 0.);
             assert_eq!(foreign_state(), foreign);
             // Change the source rank, not the victim rank, after the throttle ends.
-            owner.frame = 183;
-            owner.objects.get_mut(&SOURCE).unwrap().experience.level = VeterancyLevel::Rookie;
-            owner.objects.get_mut(&VICTIM).unwrap().experience.level = VeterancyLevel::Veteran;
+            owner.timing.frame = 183;
+            owner.objects.get_mut(&SOURCE).unwrap().veterancy.experience.level = VeterancyLevel::Rookie;
+            owner.objects.get_mut(&VICTIM).unwrap().veterancy.experience.level = VeterancyLevel::Veteran;
             hit(&mut owner, 5., Some(SOURCE), DamageType::Bullet);
             one(&events, MINOR, Some(SOURCE));
-            owner.frame = 213;
+            owner.timing.frame = 213;
             hit(&mut owner, 30., Some(SOURCE), DamageType::Bullet);
             one(&events, MAJOR, Some(SOURCE));
             peer.reset();
@@ -260,31 +260,31 @@ fn native_armor_zero_throttle_and_healing_continue_after_object_view_restore() {
         || {
             let (events, content) = install();
             let mut owner = content.world();
-            owner.frame = 10;
+            owner.timing.frame = 10;
             hit(&mut owner, 0., None, DamageType::Bullet);
             assert!(events.try_recv().is_err());
-            assert_eq!(owner.objects[&VICTIM].next_damage_fx_time, 40);
+            assert_eq!(owner.objects[&VICTIM].active_body_ledger.next_damage_fx_time, 40);
             hit(&mut owner, 5., None, DamageType::Bullet);
             assert!(
                 events.try_recv().is_err(),
                 "zero amount still commits throttle"
             );
-            let before = owner.session_view.capture();
+            let before = owner.view.session_view.capture();
             let objects =
                 [VICTIM, SOURCE].map(|id| (id, serde_json::to_vec(&owner.objects[&id]).unwrap()));
             let mut restored = content.world();
-            restored.frame = 10;
-            restored.session_view.admit(before).unwrap();
+            restored.timing.frame = 10;
+            restored.view.session_view.admit(before).unwrap();
             for (id, bytes) in objects {
                 restored
                     .objects
                     .insert(id, serde_json::from_slice(&bytes).unwrap());
             }
             for world in [&mut owner, &mut restored] {
-                world.frame = 39;
+                world.timing.frame = 39;
                 hit(world, 5., None, DamageType::Bullet);
                 assert!(events.try_recv().is_err());
-                world.frame = 40;
+                world.timing.frame = 40;
                 hit(world, 5., None, DamageType::Bullet);
                 one(&events, MINOR, None);
                 // A different type bypasses the previous type's deadline.
@@ -294,24 +294,24 @@ fn native_armor_zero_throttle_and_healing_continue_after_object_view_restore() {
                     .apply_owned_healing(VICTIM, 10., Some(SOURCE))
                     .unwrap();
                 one(&events, MINOR, Some(SOURCE));
-                assert_eq!(world.objects[&VICTIM].next_damage_fx_time, 70);
+                assert_eq!(world.objects[&VICTIM].active_body_ledger.next_damage_fx_time, 70);
             }
             assert_eq!(
-                owner.objects[&VICTIM].health.current,
-                restored.objects[&VICTIM].health.current
+                owner.objects[&VICTIM].active_body_ledger.health.current,
+                restored.objects[&VICTIM].active_body_ledger.health.current
             );
             assert_eq!(
-                owner.session_view.impulse.intensity,
-                restored.session_view.impulse.intensity
+                owner.view.session_view.impulse.intensity,
+                restored.view.session_view.impulse.intensity
             );
-            let checkpoint = owner.session_view.capture();
-            restored.session_view.admit(checkpoint).unwrap();
+            let checkpoint = owner.view.session_view.capture();
+            restored.view.session_view.admit(checkpoint).unwrap();
             for _ in 0..4 {
-                owner.session_view.advance_impulse();
-                restored.session_view.advance_impulse();
+                owner.view.session_view.advance_impulse();
+                restored.view.session_view.advance_impulse();
                 assert_eq!(
-                    owner.session_view.capture(),
-                    restored.session_view.capture()
+                    owner.view.session_view.capture(),
+                    restored.view.session_view.capture()
                 );
             }
             assert!(
@@ -330,14 +330,14 @@ fn native_armor_early_status_missing_source_and_capped_healing_keep_original_amo
         || {
             let (events, content) = install();
             let mut owner = content.world();
-            owner.objects.get_mut(&VICTIM).unwrap().damage.last_damage_source = Some(SOURCE);
-            owner.frame = 17;
-            owner.objects.get_mut(&SOURCE).unwrap().experience.level = VeterancyLevel::Veteran;
+            owner.objects.get_mut(&VICTIM).unwrap().condition.damage.last_damage_source = Some(SOURCE);
+            owner.timing.frame = 17;
+            owner.objects.get_mut(&SOURCE).unwrap().veterancy.experience.level = VeterancyLevel::Veteran;
             hit(&mut owner, 5., Some(SOURCE), DamageType::Status);
             one(&events, VETERAN, Some(SOURCE));
-            assert_eq!(owner.objects[&VICTIM].next_damage_fx_time, 77);
-            assert_eq!(owner.objects[&VICTIM].health.current, 1000.);
-            owner.frame = 77;
+            assert_eq!(owner.objects[&VICTIM].active_body_ledger.next_damage_fx_time, 77);
+            assert_eq!(owner.objects[&VICTIM].active_body_ledger.health.current, 1000.);
+            owner.timing.frame = 77;
             let frozen =
                 DamageHitContext::new(owner.objects.get(&SOURCE), None, DamageType::Status);
             owner
@@ -352,15 +352,15 @@ fn native_armor_early_status_missing_source_and_capped_healing_keep_original_amo
                 )
                 .unwrap();
             one(&events, MAJOR, None);
-            assert_eq!(owner.objects[&VICTIM].health.current, 1000.);
-            assert!(owner.session_view.impulse.intensity > 0.);
+            assert_eq!(owner.objects[&VICTIM].active_body_ledger.health.current, 1000.);
+            assert!(owner.view.session_view.impulse.intensity > 0.);
             // Healing FX uses the adjusted input, even when only 5HP can fit.
-            owner.objects.get_mut(&VICTIM).unwrap().health.current = 995.;
+            owner.objects.get_mut(&VICTIM).unwrap().active_body_ledger.health.current = 995.;
             owner
                 .apply_owned_healing(VICTIM, 30., Some(VICTIM))
                 .unwrap();
             one(&events, MAJOR, Some(VICTIM));
-            assert_eq!(owner.objects[&VICTIM].health.current, 1000.);
+            assert_eq!(owner.objects[&VICTIM].active_body_ledger.health.current, 1000.);
         },
     );
 }
@@ -373,32 +373,32 @@ fn native_armor_selection_observes_kill_credit_promotion_before_fx() {
         || {
             let (events, content) = install();
             let mut owner = content.world();
-            owner.players.get_mut(&1).unwrap().alliance_team = 1;
-            owner.players.get_mut(&2).unwrap().alliance_team = 2;
+            owner.roster.players.get_mut(&1).unwrap().alliance_team = 1;
+            owner.roster.players.get_mut(&2).unwrap().alliance_team = 2;
             assert_eq!(
                 owner.player_relationship(2, 1),
                 game_engine::common::game_common::Relationship::Enemies
             );
             let source = owner.objects.get_mut(&SOURCE).unwrap();
-            source.template_mut().is_trainable = true;
-            source.template_mut().veterancy_xp_thresholds = [1., 100000., 200000.];
+            source.template_mut().veterancy.is_trainable = true;
+            source.template_mut().veterancy.veterancy_xp_thresholds = [1., 100000., 200000.];
             let victim = owner.objects.get_mut(&VICTIM).unwrap();
-            victim.template_mut().experience_value = 100.;
-            victim.template_mut().experience_values = [100.; 4];
+            victim.template_mut().veterancy.experience_value = 100.;
+            victim.template_mut().veterancy.experience_values = [100.; 4];
             assert_eq!(
-                owner.objects[&SOURCE].experience.level,
+                owner.objects[&SOURCE].veterancy.experience.level,
                 VeterancyLevel::Rookie
             );
-            owner.frame = 77;
+            owner.timing.frame = 77;
             hit(&mut owner, 2000., Some(SOURCE), DamageType::Bullet);
             one(&events, VETERAN, Some(SOURCE));
             assert_eq!(
-                owner.objects[&SOURCE].experience.level,
+                owner.objects[&SOURCE].veterancy.experience.level,
                 VeterancyLevel::Veteran
             );
-            assert!(owner.objects[&VICTIM].kill_experience_awarded);
+            assert!(owner.objects[&VICTIM].active_body_ledger.kill_experience_awarded);
             assert!(owner.objects[&VICTIM].status.on_die_started);
-            assert_eq!(owner.objects[&VICTIM].next_damage_fx_time, 137);
+            assert_eq!(owner.objects[&VICTIM].active_body_ledger.next_damage_fx_time, 137);
             assert!(
                 owner.objects.contains_key(&VICTIM),
                 "onDie does not physically remove the receiver"
@@ -415,8 +415,8 @@ fn native_residual_and_physics_armor_tails_use_their_receiving_services() {
         || {
             let (events, content) = install();
             let mut owner = content.world();
-            owner.objects.get_mut(&SOURCE).unwrap().experience.level = VeterancyLevel::Veteran;
-            owner.frame = 100;
+            owner.objects.get_mut(&SOURCE).unwrap().veterancy.experience.level = VeterancyLevel::Veteran;
+            owner.timing.frame = 100;
             assert!(!owner.apply_damage_owned(
                 VICTIM,
                 5.,
@@ -426,23 +426,23 @@ fn native_residual_and_physics_armor_tails_use_their_receiving_services() {
                 None,
             ).expect("residual damage completes"));
             one(&events, VETERAN, Some(SOURCE));
-            assert!(owner.session_view.impulse.intensity > 0.);
+            assert!(owner.view.session_view.impulse.intensity > 0.);
             let mut falling = content.world();
-            falling.frame = 101;
+            falling.timing.frame = 101;
             let victim = falling.objects.get_mut(&VICTIM).unwrap();
-            victim.experience.level = VeterancyLevel::Veteran;
+            victim.veterancy.experience.level = VeterancyLevel::Veteran;
             victim.set_position(Vec3::new(7., -1., 11.));
-            victim.physics_motion.was_airborne_last_frame = true;
-            victim.collision.immune_to_falling_damage = false;
+            victim.motion.physics_motion.was_airborne_last_frame = true;
+            victim.motion.collision.immune_to_falling_damage = false;
             victim.set_velocity_per_tick(Vec3::new(0., -4., 0.));
-            victim.physics.physics_mass = 1.;
-            victim.collision.fall_height_damage_factor = 1.;
-            victim.physics_motion.stick_to_ground = false;
-            victim.physics_motion.allow_to_fall = true;
+            victim.motion.physics.physics_mass = 1.;
+            victim.motion.collision.fall_height_damage_factor = 1.;
+            victim.motion.physics_motion.stick_to_ground = false;
+            victim.motion.physics_motion.allow_to_fall = true;
             falling.stamp_airborne_targets_from_locomotor(&[VICTIM]);
             one(&events, VETERAN, Some(VICTIM));
-            assert!(falling.objects[&VICTIM].health.current < 1000.);
-            assert!(falling.session_view.impulse.intensity > 0.);
+            assert!(falling.objects[&VICTIM].active_body_ledger.health.current < 1000.);
+            assert!(falling.view.session_view.impulse.intensity > 0.);
         },
     );
 }
@@ -461,19 +461,19 @@ fn forwarded_hive_hit_runs_the_riders_own_armor_fx_and_kill_credit() {
             // forwarded target is the real world-owned rider (VICTIM).
             let ini = "Object HiveArmorBunker\n KindOf = STRUCTURE SELECTABLE\n Body = HiveStructureBody BunkerBody\n PropagateDamageTypesToSlavesWhenExisting = SMALL_ARMS\n SwallowDamageTypesIfSlavesNotExisting = SMALL_ARMS\n MaxHealth = 5000\n InitialHealth = 5000\n End\n Behavior = TransportContain BunkerContain\n Slots = 5\n End\nEnd\n";
             let mut owner = world_admitting(Some(&content), &[("HiveArmorBunker.ini", ini)]);
-            owner.players.get_mut(&1).unwrap().alliance_team = 1;
-            owner.players.get_mut(&2).unwrap().alliance_team = 2;
+            owner.roster.players.get_mut(&1).unwrap().alliance_team = 1;
+            owner.roster.players.get_mut(&2).unwrap().alliance_team = 2;
             let hive = owner
                 .create_object_for_player("HiveArmorBunker", 1, Vec3::new(7., 0., 11.))
                 .unwrap();
             assert!(owner.host_object_mut(hive).unwrap().add_occupant(VICTIM));
             let source = owner.objects.get_mut(&SOURCE).unwrap();
-            source.template_mut().is_trainable = true;
-            source.template_mut().veterancy_xp_thresholds = [1., 100000., 200000.];
+            source.template_mut().veterancy.is_trainable = true;
+            source.template_mut().veterancy.veterancy_xp_thresholds = [1., 100000., 200000.];
             let victim = owner.objects.get_mut(&VICTIM).unwrap();
-            victim.template_mut().experience_value = 100.;
-            victim.template_mut().experience_values = [100.; 4];
-            owner.frame = 77;
+            victim.template_mut().veterancy.experience_value = 100.;
+            victim.template_mut().veterancy.experience_values = [100.; 4];
+            owner.timing.frame = 77;
             owner
                 .apply_owned_damage(
                     hive,
@@ -491,16 +491,16 @@ fn forwarded_hive_hit_runs_the_riders_own_armor_fx_and_kill_credit() {
             // the VETERAN-source 2000ms throttle: the rider's kill credit
             // promoted SOURCE (threshold 1) before the rider's ArmorFX
             // selected by source rank; Rookie would stamp 77 + 30.
-            assert_eq!(owner.objects[&hive].health.current, 5000.);
-            assert_eq!(owner.objects[&hive].next_damage_fx_time, 0);
+            assert_eq!(owner.objects[&hive].active_body_ledger.health.current, 5000.);
+            assert_eq!(owner.objects[&hive].active_body_ledger.next_damage_fx_time, 0);
             assert_eq!(
-                owner.objects[&VICTIM].next_damage_fx_time, 137,
+                owner.objects[&VICTIM].active_body_ledger.next_damage_fx_time, 137,
                 "rider's own DamageFX throttle stamped from the forwarded hit"
             );
-            assert!(owner.objects[&VICTIM].kill_experience_awarded);
+            assert!(owner.objects[&VICTIM].active_body_ledger.kill_experience_awarded);
             assert!(owner.objects[&VICTIM].status.on_die_started);
             assert_eq!(
-                owner.objects[&SOURCE].experience.current, 100.,
+                owner.objects[&SOURCE].veterancy.experience.current, 100.,
                 "kill credit for the rider goes to the hive attacker"
             );
         },

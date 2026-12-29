@@ -35,7 +35,7 @@ impl GameLogic {
             .unwrap();
         engine
             .update_with_driver(
-                generals_sim::scripting::context::ScriptContext::at_frame(self.frame),
+                generals_sim::scripting::context::ScriptContext::at_frame(self.timing.frame),
                 &mut HostScriptExecutionDriver::with_interpreter(self, &engine),
             )
             .unwrap();
@@ -72,14 +72,14 @@ fn world(current: f32) -> (GameLogic, ObjectId) {
     );
     let mut template = ThingTemplate::new("OwnedBodyUnit");
     template.set_health(100.0).add_kind_of(KindOf::Infantry);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object_for_player("OwnedBodyUnit", 0, Vec3::ZERO)
         .unwrap();
     let object = world.host_object_mut(id).unwrap();
-    object.name = "OwnedBodyName".into();
-    object.initial_health = 80.0;
-    object.health.current = current;
+    object.identity.name = "OwnedBodyName".into();
+    object.active_body_ledger.initial_health = 80.0;
+    object.active_body_ledger.health.current = current;
     world.initialize_receiving_named_cache_for_fixture();
     (world, id)
 }
@@ -98,7 +98,7 @@ fn owned_condition_health_and_census_ignore_foreign_same_ids() {
     assert!(!foreign.owned_script_condition_for_test(health("OwnedBodyName", 100)));
     assert!(!source.owned_script_condition_for_test(destroyed("OwnedBodyPlayer")));
     assert!(foreign.owned_script_condition_for_test(destroyed("OwnedBodyPlayer")));
-    source.host_object_mut(id).unwrap().health.current = 79.0;
+    source.host_object_mut(id).unwrap().active_body_ledger.health.current = 79.0;
     assert!(!source.owned_script_condition_for_test(health("OwnedBodyName", 100)));
     assert!(!source.owned_script_condition_for_test(health("AbsentOwnedUnit", 1)));
     assert!(source.owned_script_condition_for_test(destroyed("AbsentOwnedPlayer")));
@@ -150,7 +150,7 @@ fn scripted_music_completion_uses_receiving_device_receipts_and_reset() {
             ..Default::default()
         };
         engine.update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.frame),
+            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
             &mut HostScriptExecutionDriver::with_test_effects(world, &engine, effects),
         ).unwrap();
         engine.get_counter("MusicObserved").unwrap().value == 1

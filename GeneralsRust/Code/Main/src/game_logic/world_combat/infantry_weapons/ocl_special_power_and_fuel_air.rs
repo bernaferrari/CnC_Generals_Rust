@@ -38,7 +38,7 @@ impl GameLogic {
         let plan = self.plan_ocl_special_power(power_template, caster_id, target_pos)?;
         // C++ createOwner=false (USE_OWNER_OBJECT / doSpecialPower): reuse firer.
         if !plan.create_owner {
-            self.warheads.ocl_special_power_reg.record_transport_spawn();
+            self.weapons.warheads.ocl_special_power_reg.record_transport_spawn();
             return Some(caster_id);
         }
         let (team, source_owner_player_id) = {
@@ -59,12 +59,12 @@ impl GameLogic {
             let mut last = None;
             for name in &create.object_names {
                 for _ in 0..create.count.max(1) {
-                    if !self.templates.contains_key(name) {
+                    if !self.definitions.templates.contains_key(name) {
                         let mut tpl = ThingTemplate::new(name);
                         tpl.add_kind_of(KindOf::Vehicle)
                             .add_kind_of(KindOf::Selectable)
                             .set_health(100.0);
-                        self.templates.insert(name.clone(), tpl);
+                        self.definitions.templates.insert(name.clone(), tpl);
                     }
                     if let Some(id) = self.create_object_for_owner_or_team_with_effects(
                         name,
@@ -75,12 +75,12 @@ impl GameLogic {
                         presentation_effects,
                     ) {
                         if let Some(o) = self.objects.get_mut(&id) {
-                            o.producer_id = Some(caster_id);
+                            o.work.producer_id = Some(caster_id);
                             // C++ ObjectCreationList.cpp:386-393 setCreator on spawned object.
                             o.bind_special_power_completion_creator(caster_id.0);
                         }
 
-                        self.warheads.ocl_special_power_reg.record_create_object_spawn();
+                        self.weapons.warheads.ocl_special_power_reg.record_create_object_spawn();
                         last = Some(id);
                     }
                 }
@@ -89,13 +89,13 @@ impl GameLogic {
         }
 
         let deliver = deliver_payload_for_ocl(&plan.ocl_name)?;
-        if !self.templates.contains_key(&deliver.transport) {
+        if !self.definitions.templates.contains_key(&deliver.transport) {
             let mut tpl = ThingTemplate::new(&deliver.transport);
             tpl.add_kind_of(KindOf::Aircraft)
                 .add_kind_of(KindOf::Vehicle)
                 .add_kind_of(KindOf::Selectable)
                 .set_health(500.0);
-            self.templates.insert(deliver.transport.clone(), tpl);
+            self.definitions.templates.insert(deliver.transport.clone(), tpl);
         }
         let transport_id = self.create_object_for_owner_or_team_with_effects(
             &deliver.transport,
@@ -106,7 +106,7 @@ impl GameLogic {
             presentation_effects,
         )?;
         if let Some(t) = self.objects.get_mut(&transport_id) {
-            t.producer_id = Some(caster_id);
+            t.work.producer_id = Some(caster_id);
             // C++ ObjectCreationList.cpp:386-393 setCreator on DeliverPayload transport.
             t.bind_special_power_completion_creator(caster_id.0);
             let p = t.get_position();
@@ -116,13 +116,13 @@ impl GameLogic {
                 let mut pos = p;
                 pos.y = pos.y.max(120.0);
                 let _ = t;
-                if !self.set_owned_object_position_with_effects(transport_id, pos, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(transport_id, pos, self.timing.frame, presentation_effects) {
                     return None;
                 }
             }
         }
 
-        self.warheads.ocl_special_power_reg.record_transport_spawn();
+        self.weapons.warheads.ocl_special_power_reg.record_transport_spawn();
 
         if mode == OclExecuteMode::TransportOnly {
             return Some(transport_id);
@@ -130,7 +130,7 @@ impl GameLogic {
 
         // C++ DeliverPayload: payload spawns after approach/door delay, not at fire.
         // Queue SuperweaponOclBomb mission; update_deliver_payloads drops payload.
-        if !self.templates.contains_key(&deliver.payload) {
+        if !self.definitions.templates.contains_key(&deliver.payload) {
             let mut tpl = ThingTemplate::new(&deliver.payload);
             let pl = deliver.payload.to_ascii_lowercase();
             if pl.contains("bomb") || pl.contains("moab") || pl.contains("missile") {
@@ -142,7 +142,7 @@ impl GameLogic {
                 tpl.add_kind_of(KindOf::Vehicle);
             }
             tpl.set_health(100.0);
-            self.templates.insert(deliver.payload.clone(), tpl);
+            self.definitions.templates.insert(deliver.payload.clone(), tpl);
         }
         // Align DeliverPayload drop with host superweapon impact_delay.
         let impact_delay = {
@@ -159,22 +159,22 @@ impl GameLogic {
             }
         };
         let mission_id = self
-            .income.host_deliver_payloads
+            .economy.income.host_deliver_payloads
             .queue_superweapon_ocl_bomb_for_owner(
                 caster_id,
                 team,
                 source_owner_player_id,
                 plan.target_coord,
-                self.frame,
+                self.timing.frame,
                 deliver.payload.clone(),
                 impact_delay,
             );
         // Bind live transport object to cargo flight residual for approach motion.
-        if let Some(m) = self.income.host_deliver_payloads.get_mut(mission_id) {
+        if let Some(m) = self.economy.income.host_deliver_payloads.get_mut(mission_id) {
             m.transport_object_id = Some(transport_id);
             m.transport_template = deliver.transport.clone();
         }
-        if let Some(flight) = self.income.host_deliver_payloads.cargo_flight_mut(mission_id) {
+        if let Some(flight) = self.economy.income.host_deliver_payloads.cargo_flight_mut(mission_id) {
             flight.transport_template = deliver.transport.clone();
             // Seat CreateAtEdge on leftover/live map rim, not residual 0..500.
             let mut edge = plan.creation_coord;
@@ -196,7 +196,7 @@ impl GameLogic {
                 );
             let yaw = flight.dir_z.p_atan2(flight.dir_x);
             let _ = flight;
-            if !self.set_owned_object_position_with_effects(transport_id, edge, self.frame, presentation_effects) {
+            if !self.set_owned_object_position_with_effects(transport_id, edge, self.timing.frame, presentation_effects) {
                 return None;
             }
             if let Some(t) = self.objects.get_mut(&transport_id) {
@@ -209,7 +209,7 @@ impl GameLogic {
     /// C++ `TheTerrainLogic->getExtent()` for OCL CreateAtEdge.
     /// Observe this session at planning time; mapless adapters retain world bounds.
     pub(crate) fn ocl_map_extents(&self) -> (f32, f32, f32, f32) {
-        let terrain_owner = self.world_services.terrain();
+        let terrain_owner = self.services.world_services.terrain();
         {
             let terrain = crate::read_or_recover(terrain_owner);
             let ext = terrain.get_extent();
@@ -218,10 +218,10 @@ impl GameLogic {
             }
         }
         (
-            self.bounds.world_min.x,
-            self.bounds.world_min.z,
-            self.bounds.world_max.x,
-            self.bounds.world_max.z,
+            self.battle.bounds.world_min.x,
+            self.battle.bounds.world_min.z,
+            self.battle.bounds.world_max.x,
+            self.battle.bounds.world_max.z,
         )
     }
 
@@ -273,7 +273,7 @@ impl GameLogic {
             )
         }?;
 
-        self.warheads.ocl_special_power_reg.record_plan(&plan, used_upgrade);
+        self.weapons.warheads.ocl_special_power_reg.record_plan(&plan, used_upgrade);
         Some(plan)
     }
 
@@ -282,7 +282,7 @@ impl GameLogic {
             return false;
         };
         if obj.set_smart_bomb_target(target) {
-            self.warheads.smart_bomb_target_homing_reg.record_target();
+            self.weapons.warheads.smart_bomb_target_homing_reg.record_target();
             true
         } else {
             false
@@ -307,7 +307,7 @@ impl GameLogic {
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.demise.fuel_air_gas_slow_death.is_some() && o.is_alive())
+            .filter(|(_, o)| o.life.demise.fuel_air_gas_slow_death.is_some() && o.is_alive())
             .map(|(id, _)| *id)
             .collect();
 
@@ -318,7 +318,7 @@ impl GameLogic {
                 .get(&id)
                 .map(|o| o.get_position())
                 .unwrap_or(Vec3::ZERO);
-            let producer = self.objects.get(&id).and_then(|o| o.producer_id);
+            let producer = self.objects.get(&id).and_then(|o| o.work.producer_id);
             let team = self
                 .objects
                 .get(&id)
@@ -328,18 +328,18 @@ impl GameLogic {
                 let Some(o) = self.objects.get_mut(&id) else {
                     continue;
                 };
-                let Some(data) = o.demise.fuel_air_gas_slow_death.as_mut() else {
+                let Some(data) = o.life.demise.fuel_air_gas_slow_death.as_mut() else {
                     continue;
                 };
-                data.tick(self.frame)
+                data.tick(self.timing.frame)
             };
             match ev {
                 FuelAirGasTickEvent::None => {}
                 FuelAirGasTickEvent::InitialFx => {
-                    let _ = self.combat_particles.spawn(
+                    let _ = self.weapons.combat_particles.spawn(
                         CombatParticleKind::DeathExplosion,
                         pos,
-                        self.frame,
+                        self.timing.frame,
                         Some(id),
                         None,
                     );
@@ -349,7 +349,7 @@ impl GameLogic {
                     radius,
                     weapon: _,
                 } => {
-                    self.warheads.fuel_air_gas_reg.record_midpoint();
+                    self.weapons.warheads.fuel_air_gas_reg.record_midpoint();
                     let _ = self.apply_fuel_air_radius_damage_with_effects(
                         id,
                         producer,
@@ -367,7 +367,7 @@ impl GameLogic {
                     weapon: _,
                     fx: _,
                 } => {
-                    self.warheads.fuel_air_gas_reg.record_final();
+                    self.weapons.warheads.fuel_air_gas_reg.record_final();
                     let _ = self.apply_fuel_air_radius_damage_with_effects(
                         id,
                         producer,
@@ -378,10 +378,10 @@ impl GameLogic {
                         DamageType::Explosive,
                         presentation_effects,
                     )?;
-                    let _ = self.combat_particles.spawn(
+                    let _ = self.weapons.combat_particles.spawn(
                         CombatParticleKind::DeathExplosion,
                         pos,
-                        self.frame,
+                        self.timing.frame,
                         Some(id),
                         None,
                     );
@@ -390,7 +390,7 @@ impl GameLogic {
             }
         }
         for id in destroy {
-            self.warheads.fuel_air_gas_reg.record_destroy();
+            self.weapons.warheads.fuel_air_gas_reg.record_destroy();
             // SlowDeathBehavior.cpp448-449: FINAL completes with direct
             // destruction, never a second authored Object::onDie admission.
             let _ = self.destroy_object_with_effects(id, presentation_effects);
@@ -467,9 +467,9 @@ impl GameLogic {
                 **oid != source_id && o.is_alive()
                     // Template-only delivery actors have their own impact
                     // callbacks and are excluded from other payloads' splash.
-                    && !o.payload.a10_strike_missile
-                    && !o.payload.carpet_bomb_payload
-                    && !o.payload.artillery_barrage_shell
+                    && !o.effects.payload.a10_strike_missile
+                    && !o.effects.payload.carpet_bomb_payload
+                    && !o.effects.payload.artillery_barrage_shell
                     && {
                     let p = o.get_position();
                     let dx = p.x - epicenter.x;
@@ -526,7 +526,7 @@ impl GameLogic {
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.is_alive() && o.flights.smart_bomb_target_homing.is_some())
+            .filter(|(_, o)| o.is_alive() && o.aircraft.flights.smart_bomb_target_homing.is_some())
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
@@ -541,17 +541,17 @@ impl GameLogic {
             let Some(obj) = self.objects.get_mut(&id) else {
                 continue;
             };
-            let Some(h) = obj.flights.smart_bomb_target_homing.as_ref() else {
+            let Some(h) = obj.aircraft.flights.smart_bomb_target_homing.as_ref() else {
                 continue;
             };
             if let Some(np) = h.tick(pos, hat.max(0.0)) {
                 // Only apply when clearly above threshold (tick already gates).
                 if hat >= SMART_BOMB_SIGNIFICANTLY_ABOVE_TERRAIN {
                     let _ = obj;
-                    if !self.set_owned_object_position_with_effects(id, np, self.frame, presentation_effects) {
+                    if !self.set_owned_object_position_with_effects(id, np, self.timing.frame, presentation_effects) {
                         continue;
                     }
-                    self.warheads.smart_bomb_target_homing_reg.record_steer();
+                    self.weapons.warheads.smart_bomb_target_homing_reg.record_steer();
                 }
             }
         }

@@ -13,7 +13,7 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        let Some(ai) = self.ai_manager.ai_players.get(&player) else {
+        let Some(ai) = self.behavior.ai_manager.ai_players.get(&player) else {
             return false;
         };
         let factory = ai.team_factory.clone();
@@ -62,7 +62,7 @@ impl GameLogic {
         let Some(prototype) = prototype else {
             return false;
         };
-        let Some(ai) = self.ai_manager.ai_players.get(&player) else {
+        let Some(ai) = self.behavior.ai_manager.ai_players.get(&player) else {
             return false;
         };
         if !recover_lock(ai.team_factory.with_read_without_flushing(|definitions| {
@@ -81,12 +81,12 @@ impl GameLogic {
         let mut recruited = 0u32;
         for unit in prototype.units_info() {
             if unit.unit_thing_name.is_empty()
-                || !self.templates.contains_key(&unit.unit_thing_name)
+                || !self.definitions.templates.contains_key(&unit.unit_thing_name)
             {
                 continue;
             }
             for _ in 0..unit.max_units.max(0) {
-                let selected = self.ai_manager.ai_players.get(&player).and_then(|ai| {
+                let selected = self.behavior.ai_manager.ai_players.get(&player).and_then(|ai| {
                     let data = AiDataView::from_world(self);
                     ai.try_to_recruit(self, name, &unit.unit_thing_name, home, Some(radius), &data)
                 });
@@ -95,7 +95,7 @@ impl GameLogic {
                 };
                 let previous = self
                     .host_object(id)
-                    .and_then(|object| object.team_instance_id);
+                    .and_then(|object| object.identity.team_instance_id);
                 if let Some(previous) = previous {
                     if let Some(source) = lock_factory(&factory).instances().find_by_id(previous) {
                         write_or_recover(&source).remove_member(id.0);
@@ -104,9 +104,9 @@ impl GameLogic {
                 let Some(object) = self.host_object_mut(id) else {
                     continue;
                 };
-                object.team_instance_name = name.to_owned();
+                object.identity.team_instance_name = name.to_owned();
                 object.apply_named_team_ai_profile(&factory, true);
-                object.team_instance_id = Some(identity);
+                object.identity.team_instance_id = Some(identity);
                 write_or_recover(&created).add_member(id.0);
                 recruited += 1;
                 let _ = self.unit_command_ai_move_to(id, home);
@@ -122,12 +122,12 @@ impl GameLogic {
             }
             return false;
         }
-        let Some(ai) = self.ai_manager.ai_players.get_mut(&player) else {
+        let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) else {
             return false;
         };
         // C++ prepends a ready node with NULL workOrders and the current frame.
         // Membership is the actual recruited roster, not another observed list.
-        let mut ready = AITeamQueue::new(name.to_owned(), Vec::new(), false, self.frame);
+        let mut ready = AITeamQueue::new(name.to_owned(), Vec::new(), false, self.timing.frame);
         ready.team_id = Some(identity);
         ready.visit_token = ai.next_queue_visit_token;
         ai.next_queue_visit_token = ai
@@ -245,7 +245,7 @@ mod tests {
         let mut world = GameLogic::new();
         world.add_player(Player::new(1, Team::USA, "RecruitOwner", false));
         world
-            .ai_manager
+            .behavior.ai_manager
             .add_ai_player(1, Team::USA, AIDifficulty::Medium);
         let mut template = ThingTemplate::new("RecruitInfantry");
         template
@@ -253,7 +253,7 @@ mod tests {
             .add_kind_of(KindOf::Selectable)
             .set_health(100.);
         template.set_authored_ai_update_interface(Some(has_ai));
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let object = world
             .create_object_for_player("RecruitInfantry", 1, Vec3::ZERO)
             .unwrap();
@@ -303,7 +303,7 @@ mod tests {
             .with_owned_script_engine(|engine, world| {
                 assert!(world.script_interpreter().is_none());
                 world.run_object_script_with_ui(engine, "Recruit", object, &mut Some(&mut ui));
-                assert!(world.ai_manager.ai_players.contains_key(&1));
+                assert!(world.behavior.ai_manager.ai_players.contains_key(&1));
             })
             .unwrap();
         assert_eq!(
@@ -312,7 +312,7 @@ mod tests {
             "nested recruit runs while its AI and the parent interpreter remain available"
         );
         assert!(world.script_interpreter().is_some());
-        assert!(world.ai_manager.ai_players[&1].team_ready_queue.is_empty());
+        assert!(world.behavior.ai_manager.ai_players[&1].team_ready_queue.is_empty());
         let factory = world.team_factory.lock().unwrap();
         assert!(factory.instances().snapshot_for_prototype("MainRecruit").is_empty());
         assert!(factory.instances().snapshot_for_prototype("NestedRecruit").is_empty());
@@ -334,12 +334,12 @@ mod tests {
             });
             factory.replace_team_prototype(proto);
         }
-        world.frame = 91;
+        world.timing.frame = 91;
         assert!(world.host_object(object).unwrap().is_alive());
         assert!(world.host_object(object).unwrap().orders.is_recruitable);
         world.host_object_mut(object).unwrap().orders.last_command_source =
             crate::game_logic::HUNT_CMD_FROM_SCRIPT;
-        let old = world.host_object(object).unwrap().team_instance_id;
+        let old = world.host_object(object).unwrap().identity.team_instance_id;
         assert!(world.recruit_owned_specific_ai_team_with_ui(
             1,
             "MainRecruit",
@@ -347,16 +347,16 @@ mod tests {
             None,
             &mut None
         ));
-        let ai = &world.ai_manager.ai_players[&1];
+        let ai = &world.behavior.ai_manager.ai_players[&1];
         let ready = ai.team_ready_queue.front().unwrap();
         assert_eq!(ready.frame_started, 91);
         assert!(ready.work_orders.is_empty());
         assert_eq!(
-            world.host_object(object).unwrap().team_instance_id,
+            world.host_object(object).unwrap().identity.team_instance_id,
             ready.team_id
         );
         assert_eq!(
-            world.host_object(object).unwrap().team_instance_name,
+            world.host_object(object).unwrap().identity.team_instance_name,
             "MainRecruit"
         );
         assert_ne!(ready.team_id, old);
@@ -376,8 +376,8 @@ mod tests {
         );
         let members = ai.instance_member_ids(ready.team_id);
         assert_eq!(members, [object.0]);
-        assert_eq!(peer.host_object(peer_object).unwrap().team_instance_id, old);
-        assert!(peer.ai_manager.ai_players[&1].team_ready_queue.is_empty());
+        assert_eq!(peer.host_object(peer_object).unwrap().identity.team_instance_id, old);
+        assert!(peer.behavior.ai_manager.ai_players[&1].team_ready_queue.is_empty());
     }
     #[test]
     fn recruit_without_ai_transfers_roster_without_issuing_move_or_stamping_source() {
@@ -395,13 +395,13 @@ mod tests {
             &mut None
         ));
         let unit = world.host_object(object).unwrap();
-        assert_eq!(unit.team_instance_name, "MainRecruit");
+        assert_eq!(unit.identity.team_instance_name, "MainRecruit");
         assert_eq!(
             unit.orders.last_command_source,
             crate::game_logic::HUNT_CMD_FROM_SCRIPT
         );
         assert_eq!(unit.ai_state(), before);
-        assert!(unit.navigation.requested_destination.is_none());
+        assert!(unit.motion.navigation.requested_destination.is_none());
         assert!(unit.movement.target_position.is_none());
     }
 }

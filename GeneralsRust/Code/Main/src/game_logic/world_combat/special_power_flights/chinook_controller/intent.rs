@@ -23,12 +23,12 @@ impl GameLogic {
         self.objects
             .get_mut(&id)
             .filter(|object| {
-                object.thing().template.contain_module.kind
+                object.thing().template.transport.contain_module.kind
                     != crate::game_logic::ContainModuleKind::None
                     && !object.status.moving
                     && object.movement.path.is_empty()
             })
-            .and_then(|object| object.chinook_ai.as_mut())
+            .and_then(|object| object.aircraft.chinook_ai.as_mut())
             .filter(|ai| ai.state == ChinookAiState::Idle)
             .and_then(|ai| ai.pending_command.take_if(|command| host_replays(command)))
     }
@@ -81,7 +81,7 @@ mod tests {
         let mut tpl = ThingTemplate::new("IntentLayerChinook");
         tpl.add_kind_of(KindOf::Vehicle).set_health(350.0);
         crate::game_logic::host_combat_chinook::author_combat_chinook_contain(&mut tpl);
-        logic.templates.insert("IntentLayerChinook".into(), tpl);
+        logic.definitions.templates.insert("IntentLayerChinook".into(), tpl);
         let id = logic
             .create_object("IntentLayerChinook", Team::USA, glam::Vec3::ZERO)
             .expect("chinook");
@@ -89,7 +89,7 @@ mod tests {
         logic
             .host_object_mut(id)
             .unwrap()
-            .chinook_ai
+            .aircraft.chinook_ai
             .as_mut()
             .expect("chinook ai")
             .pending_command = Some(stored);

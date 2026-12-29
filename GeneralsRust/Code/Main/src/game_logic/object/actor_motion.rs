@@ -79,22 +79,22 @@ pub struct CollisionResponse {
 
 impl CollisionResponse {
     pub(super) fn from_template(template: &ThingTemplate, has_squish_collide: bool) -> Self {
-        let crusher_level = template.crusher_level;
-        let crushable_level = template.crushable_level;
-        let kill_when_resting_on_ground = template.kill_when_resting_on_ground;
-        let min_fall_speed_for_damage = if template.min_fall_speed_for_damage.is_finite()
-            && template.min_fall_speed_for_damage > 0.0
+        let crusher_level = template.physics.crusher_level;
+        let crushable_level = template.physics.crushable_level;
+        let kill_when_resting_on_ground = template.physics.kill_when_resting_on_ground;
+        let min_fall_speed_for_damage = if template.physics.min_fall_speed_for_damage.is_finite()
+            && template.physics.min_fall_speed_for_damage > 0.0
         {
-            template.min_fall_speed_for_damage
+            template.physics.min_fall_speed_for_damage
         } else {
             Object::fall_speed_per_tick_from_height(40.0)
         };
-        let fall_height_damage_factor = if template.fall_height_damage_factor.is_finite() {
-            template.fall_height_damage_factor
+        let fall_height_damage_factor = if template.physics.fall_height_damage_factor.is_finite() {
+            template.physics.fall_height_damage_factor
         } else {
             1.0
         };
-        let allow_collide_force = template.allow_collide_force;
+        let allow_collide_force = template.physics.allow_collide_force;
         Self {
             kill_when_resting_on_ground,
             min_fall_speed_for_damage,
@@ -224,17 +224,17 @@ pub struct BodyPhysics {
 impl BodyPhysics {
     pub(super) fn from_template(template: &ThingTemplate) -> Self {
         let pitch_roll_yaw_factor =
-            if template.pitch_roll_yaw_factor.is_finite() && template.pitch_roll_yaw_factor > 0.0 {
-                template.pitch_roll_yaw_factor
+            if template.physics.pitch_roll_yaw_factor.is_finite() && template.physics.pitch_roll_yaw_factor > 0.0 {
+                template.physics.pitch_roll_yaw_factor
             } else {
                 2.0
             };
-        let physics_mass = template.physics_mass.max(1.0e-4);
-        let forward_friction = template.forward_friction;
-        let lateral_friction = template.lateral_friction;
-        let z_friction = template.z_friction;
-        let aerodynamic_friction = template.aerodynamic_friction;
-        let center_of_mass_offset = template.center_of_mass_offset;
+        let physics_mass = template.physics.physics_mass.max(1.0e-4);
+        let forward_friction = template.physics.forward_friction;
+        let lateral_friction = template.physics.lateral_friction;
+        let z_friction = template.physics.z_friction;
+        let aerodynamic_friction = template.physics.aerodynamic_friction;
+        let center_of_mass_offset = template.physics.center_of_mass_offset;
         Self {
             physics_rules: crate::game_logic::physics_rules::default_host_physics_rules(),
             physics_mass,
@@ -573,12 +573,12 @@ mod tests {
     #[test]
     fn body_and_collision_apply_only_their_authored_fallbacks() {
         let mut template = ThingTemplate::new("FallingVehicle");
-        template.physics_mass = 0.0;
-        template.pitch_roll_yaw_factor = f32::INFINITY;
-        template.min_fall_speed_for_damage = -1.0;
-        template.fall_height_damage_factor = f32::NAN;
-        template.forward_friction = 0.375;
-        template.allow_collide_force = false;
+        template.physics.physics_mass = 0.0;
+        template.physics.pitch_roll_yaw_factor = f32::INFINITY;
+        template.physics.min_fall_speed_for_damage = -1.0;
+        template.physics.fall_height_damage_factor = f32::NAN;
+        template.physics.forward_friction = 0.375;
+        template.physics.allow_collide_force = false;
 
         let physics = BodyPhysics::from_template(&template);
         let collision = CollisionResponse::from_template(&template, true);
@@ -593,15 +593,15 @@ mod tests {
         assert!(!collision.allow_collide_force);
         assert!(collision.has_squish_collide);
 
-        template.physics_mass = 7.5;
-        template.pitch_roll_yaw_factor = 2.5;
-        template.min_fall_speed_for_damage = 8.0;
-        template.fall_height_damage_factor = 0.0;
+        template.physics.physics_mass = 7.5;
+        template.physics.pitch_roll_yaw_factor = 2.5;
+        template.physics.min_fall_speed_for_damage = 8.0;
+        template.physics.fall_height_damage_factor = 0.0;
         let actor = Object::new(template, ObjectId(1), Team::USA);
-        assert_eq!(actor.physics.physics_mass, 7.5);
-        assert_eq!(actor.physics.pitch_roll_yaw_factor, 2.5);
-        assert_eq!(actor.collision.min_fall_speed_for_damage, 8.0);
-        assert_eq!(actor.collision.fall_height_damage_factor, 0.0);
-        assert!(!actor.collision.allow_collide_force);
+        assert_eq!(actor.motion.physics.physics_mass, 7.5);
+        assert_eq!(actor.motion.physics.pitch_roll_yaw_factor, 2.5);
+        assert_eq!(actor.motion.collision.min_fall_speed_for_damage, 8.0);
+        assert_eq!(actor.motion.collision.fall_height_damage_factor, 0.0);
+        assert!(!actor.motion.collision.allow_collide_force);
     }
 }

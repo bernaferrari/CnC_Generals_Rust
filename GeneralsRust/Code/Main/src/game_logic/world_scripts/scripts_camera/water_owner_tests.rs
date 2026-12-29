@@ -12,7 +12,7 @@ use gamelogic::terrain::TerrainDynamicWaterSnapshotEntry;
 fn owner_world() -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
     world.pathfinding_system.grid = PathfindingGrid::new(200.0, 200.0, 10.0);
-    world.terrain = Some(crate::game_logic::terrain::TerrainData::flat(
+    world.battle.terrain = Some(crate::game_logic::terrain::TerrainData::flat(
         glam::Vec3::ZERO,
         glam::Vec3::new(200.0, 0.0, 200.0),
     ));
@@ -27,7 +27,7 @@ fn owner_world() -> (GameLogic, ObjectId) {
     }
     map.polygon_triggers.push(water);
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -35,7 +35,7 @@ fn owner_world() -> (GameLogic, ObjectId) {
     world.add_player(Player::new(1, Team::USA, "WaterOwner", false));
     let mut template = ThingTemplate::new("WaterBody");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object_for_player("WaterBody", 1, glam::Vec3::new(20.0, 0.0, 20.0))
         .unwrap();
@@ -70,7 +70,7 @@ impl ScriptExecutionDriver for ObserveActions<'_> {
         let world = &self.actual.world;
         self.observations.push((
             world.pathfinding_system.grid.cell_type(GridPos::new(2, 2)),
-            world.host_object(self.id).unwrap().health.current,
+            world.host_object(self.id).unwrap().active_body_ledger.health.current,
         ));
         Ok(())
     }
@@ -128,10 +128,10 @@ fn script_water_classifies_and_damages_before_next_action_with_foreign_ai_held()
                 foreign_health,
                 "same-ID Core body is never the water receiver"
             );
-            assert_eq!(second.host_object(id).unwrap().health.current, 100.0);
+            assert_eq!(second.host_object(id).unwrap().active_body_ledger.health.current, 100.0);
             assert!(
                 !second
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -159,21 +159,21 @@ fn dynamic_water_uses_owned_frame_fractional_duration_and_terminal_damage() {
                 .unwrap();
             assert_eq!(
                 world
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
                     .dynamic_water_count(),
                 1
             );
-            world.frame = 1;
+            world.timing.frame = 1;
             world.update_owned_water().unwrap();
             assert_eq!(
-                world.host_object(id).unwrap().health.current,
+                world.host_object(id).unwrap().active_body_ledger.health.current,
                 100.0,
                 "frame1 intermediate transition does not damage"
             );
-            let handle = world.world_services.terrain().clone();
+            let handle = world.services.world_services.terrain().clone();
             {
                 let terrain = handle.read().unwrap();
                 assert_eq!(
@@ -190,10 +190,10 @@ fn dynamic_water_uses_owned_frame_fractional_duration_and_terminal_damage() {
                     "0.05 seconds is 1.5 frames, not truncated to one"
                 );
             }
-            world.frame = 2;
+            world.timing.frame = 2;
             world.update_owned_water().unwrap();
             assert_eq!(
-                world.host_object(id).unwrap().health.current,
+                world.host_object(id).unwrap().active_body_ledger.health.current,
                 90.0,
                 "terminal transition damages even outside the thirty-frame cadence"
             );
@@ -208,11 +208,11 @@ fn dynamic_water_uses_owned_frame_fractional_duration_and_terminal_damage() {
                     damage: 5.0,
                 })
                 .unwrap();
-            assert_eq!(world.host_object(id).unwrap().health.current, 90.0);
+            assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 90.0);
             assert_eq!(handle.read().unwrap().dynamic_water_count(), 1);
-            world.frame = 3;
+            world.timing.frame = 3;
             world.update_owned_water().unwrap();
-            assert_eq!(world.host_object(id).unwrap().health.current, 85.0);
+            assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 85.0);
         },
     );
 }
@@ -225,7 +225,7 @@ fn grid_water_constructor_reset_and_queries_are_instance_owned() {
         "grid_water_constructor_reset_and_queries_are_instance_owned",
         || {
             let (first, id) = owner_world();
-            let handle = first.world_services.terrain().clone();
+            let handle = first.services.world_services.terrain().clone();
             {
                 let mut terrain = handle.write().unwrap();
                 let grid = terrain.regions_mut().water_grid_state_mut();
@@ -238,13 +238,13 @@ fn grid_water_constructor_reset_and_queries_are_instance_owned() {
             assert!(handle.read().unwrap().is_underwater(20.0, 20.0, None, None));
             assert!(
                 !second
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
                     .is_underwater(20.0, 20.0, None, None)
             );
-            second.world_services.terrain().write().unwrap().reset();
+            second.services.world_services.terrain().write().unwrap().reset();
             assert_eq!(
                 handle
                     .read()
@@ -273,9 +273,9 @@ fn water_admission_failure_preserves_existing_transition_and_continuation() {
                     damage: 10.0,
                 })
                 .unwrap();
-            world.frame = 1;
+            world.timing.frame = 1;
             world.update_owned_water().unwrap();
-            let handle = world.world_services.terrain().clone();
+            let handle = world.services.world_services.terrain().clone();
             let saved = handle.read().unwrap().snapshot_dynamic_water_entries();
             let mut malformed = saved.clone();
             malformed[0].current_height = 100.0;
@@ -299,23 +299,23 @@ fn water_admission_failure_preserves_existing_transition_and_continuation() {
             assert_eq!(retained[0].current_height, saved[0].current_height);
             let (mut restored, restored_id) = owner_world();
             {
-                let mut terrain = restored.world_services.terrain().write().unwrap();
+                let mut terrain = restored.services.world_services.terrain().write().unwrap();
                 terrain
                     .mutate_named_water_height(&"Lake".into(), saved[0].current_height, 0.0, false)
                     .unwrap();
                 terrain.restore_dynamic_water_entries(saved).unwrap();
             }
             for frame in [2, 3] {
-                world.frame = frame;
-                restored.frame = frame;
+                world.timing.frame = frame;
+                restored.timing.frame = frame;
                 world.update_owned_water().unwrap();
                 restored.update_owned_water().unwrap();
                 assert_eq!(
-                    world.host_object(id).unwrap().health.current,
-                    restored.host_object(restored_id).unwrap().health.current
+                    world.host_object(id).unwrap().active_body_ledger.health.current,
+                    restored.host_object(restored_id).unwrap().active_body_ledger.health.current
                 );
             }
-            assert_eq!(world.host_object(id).unwrap().health.current, 90.0);
+            assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 90.0);
         },
     );
 }
@@ -329,8 +329,8 @@ fn water_mesh_archive_admits_only_the_validated_owner_and_preserves_cpp_fields()
         || {
             let (first, _) = owner_world();
             let (mut second, _) = owner_world();
-            let first_handle = first.world_services.terrain().clone();
-            let second_handle = second.world_services.terrain().clone();
+            let first_handle = first.services.world_services.terrain().clone();
+            let second_handle = second.services.world_services.terrain().clone();
             {
                 let mut terrain = first_handle.write().unwrap();
                 let grid = terrain.regions_mut().water_grid_state_mut();
@@ -411,7 +411,7 @@ fn script_water_damage_uses_original_diagonal_range_and_no_projectile_skip() {
                 other.add_point(ICoord3D::new(x, y, 10));
             }
             world
-                .world_services
+                .services.world_services
                 .terrain()
                 .write()
                 .unwrap()
@@ -424,7 +424,7 @@ fn script_water_damage_uses_original_diagonal_range_and_no_projectile_skip() {
                 .unwrap();
             let mut projectile = ThingTemplate::new("WaterProjectileBody");
             projectile.add_kind_of(KindOf::Projectile).set_health(100.0);
-            world.templates.insert(projectile.name.clone(), projectile);
+            world.definitions.templates.insert(projectile.name.clone(), projectile);
             let projectile = world
                 .create_object_for_player(
                     "WaterProjectileBody",
@@ -439,18 +439,18 @@ fn script_water_damage_uses_original_diagonal_range_and_no_projectile_skip() {
                 generals_sim::scripting::context::ScriptContext::at_frame(0),
                 &mut HostScriptExecutionDriver::new(&mut world),
             );
-            assert!(world.host_object(inside).unwrap().health.current <= 0.0);
+            assert!(world.host_object(inside).unwrap().active_body_ledger.health.current <= 0.0);
             assert!(
-                world.host_object(near).unwrap().health.current <= 0.0,
+                world.host_object(near).unwrap().active_body_ledger.health.current <= 0.0,
                 "CPP scans the full diagonal radius and checks any water, not just the edited polygon AABB"
             );
             assert_eq!(
-                world.host_object(far).unwrap().health.current,
+                world.host_object(far).unwrap().active_body_ledger.health.current,
                 100.0,
                 "another lake outside the edited table's range is untouched"
             );
             assert!(
-                world.host_object(projectile).unwrap().health.current <= 0.0,
+                world.host_object(projectile).unwrap().active_body_ledger.health.current <= 0.0,
                 "CPP TerrainLogic never exempts a projectile with a damageable body"
             );
         },
@@ -468,7 +468,7 @@ fn polygon_water_height_survives_mid_transition_and_completed_world_saves() {
 
             fn lake_height(world: &GameLogic) -> f32 {
                 world
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -489,8 +489,8 @@ fn polygon_water_height_survives_mid_transition_and_completed_world_saves() {
                 .unwrap();
             let builder = SnapshotBuilder::new();
             for (frame, expected, pending) in [(1, 6.0, 1), (3, 18.0, 0)] {
-                for tick in source.frame + 1..=frame {
-                    source.frame = tick;
+                for tick in source.timing.frame + 1..=frame {
+                    source.timing.frame = tick;
                     source.update_owned_water().unwrap();
                 }
                 assert_eq!(lake_height(&source), expected);
@@ -509,7 +509,7 @@ fn polygon_water_height_survives_mid_transition_and_completed_world_saves() {
                 );
                 assert!(receiving.pathfinding_system.grid.is_static_blocked(obstacle));
                 assert_eq!(lake_height(&peer), 0.0);
-                receiving.frame = frame + 1;
+                receiving.timing.frame = frame + 1;
                 receiving.update_owned_water().unwrap();
                 assert_eq!(lake_height(&receiving), if pending == 0 { 18.0 } else { 12.0 });
             }
@@ -545,8 +545,8 @@ fn actual_snapshot_restore_rejects_unresolved_water_trigger_without_touching_run
                     .is_err(),
                 "CPP TerrainLogic::xfer throws on an unresolved water handle"
             );
-            assert_eq!(running.host_object(id).unwrap().health.current, 100.0);
-            let terrain = running.world_services.terrain().read().unwrap();
+            assert_eq!(running.host_object(id).unwrap().active_body_ledger.health.current, 100.0);
+            let terrain = running.services.world_services.terrain().read().unwrap();
             assert_eq!(terrain.dynamic_water_count(), 0);
             assert!(!terrain.is_underwater(20.0, 20.0, None, None));
         },
@@ -593,7 +593,7 @@ fn owned_terrain_queries_ignore_foreign_waypoints_heights_and_bridge_snapshots()
                     template_name: name.into(),
                     properties: Default::default(),
                 });
-                let handle = world.world_services.terrain().clone();
+                let handle = world.services.world_services.terrain().clone();
                 let mut terrain = handle.write().unwrap();
                 world.admit_map_bridge_geometry(&mut terrain, map).unwrap();
                 assert!(
@@ -603,7 +603,7 @@ fn owned_terrain_queries_ignore_foreign_waypoints_heights_and_bridge_snapshots()
                     "authored corners must admit an actual deck before querying ownership"
                 );
             }
-            let active = second.world_services.clone();
+            let active = second.services.world_services.clone();
             gamelogic::system::engine_stores::with_world_services(&active, || {
                 assert_eq!(
                     first.named_waypoint_host_pos("Player_1_Rally"),
@@ -644,14 +644,14 @@ fn owned_grid_water_queries_and_detached_terrain_construction_ignore_active_worl
             let (first, _) = owner_world();
             let (second, _) = owner_world();
             for (world, base, delta) in [(&first, 2.0, 9.0), (&second, 30.0, 7.0)] {
-                let mut terrain = world.world_services.terrain().write().unwrap();
+                let mut terrain = world.services.world_services.terrain().write().unwrap();
                 let grid = terrain.regions_mut().water_grid_state_mut();
                 grid.enabled = true;
                 grid.set_resolution(20.0, 20.0, 10.0);
                 grid.set_height(base);
                 grid.height_deltas.insert((2, 2), delta);
             }
-            let active = second.world_services.clone();
+            let active = second.services.world_services.clone();
             gamelogic::system::engine_stores::with_world_services(&active, || {
                 let detached = crate::game_logic::terrain::TerrainData::flat(
                     glam::Vec3::ZERO,
@@ -678,7 +678,7 @@ fn owned_grid_water_queries_and_detached_terrain_construction_ignore_active_worl
                 assert!(!first.is_underwater_at(outside));
                 assert_eq!(first.water_surface_at(outside), None);
                 assert_eq!(second.water_surface_at(position), Some(37.0));
-                second.world_services.terrain().write().unwrap().reset();
+                second.services.world_services.terrain().write().unwrap().reset();
                 assert_eq!(first.water_surface_at(position), Some(11.0));
             });
         },

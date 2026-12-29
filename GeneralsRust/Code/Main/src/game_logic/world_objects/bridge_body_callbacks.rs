@@ -25,14 +25,14 @@ impl GameLogic {
         let Some(state) = self
             .objects
             .get(&callbacks.victim)
-            .map(|o| o.body_damage_state)
+            .map(|o| o.active_body_ledger.body_damage_state)
         else {
             return Ok(());
         };
-        if state == callbacks.old_state || self.infrastructure.bridge_behavior.span(callbacks.victim).is_none() {
+        if state == callbacks.old_state || self.economy.infrastructure.bridge_behavior.span(callbacks.victim).is_none() {
             return Ok(());
         }
-        self.infrastructure.bridge_behavior
+        self.economy.infrastructure.bridge_behavior
             .note_body_state(callbacks.victim, state.ordinal());
         self.play_bridge_body_transition_with_effects(
             callbacks.victim,
@@ -58,7 +58,7 @@ impl GameLogic {
         if callbacks.input_amount <= 0.0 || !callbacks.input_amount.is_finite() {
             return Ok(());
         }
-        let Some(span) = self.infrastructure.bridge_behavior.span_id_for(callbacks.victim) else {
+        let Some(span) = self.economy.infrastructure.bridge_behavior.span_id_for(callbacks.victim) else {
             return Ok(());
         };
         // CPP reads Body::getMaxHealth when this module callback starts,
@@ -66,7 +66,7 @@ impl GameLogic {
         let Some(maximum) = self
             .objects
             .get(&callbacks.victim)
-            .map(|o| o.health.maximum)
+            .map(|o| o.active_body_ledger.health.maximum)
         else {
             return Ok(());
         };
@@ -85,23 +85,23 @@ impl GameLogic {
             return Ok(());
         }
         if !(0..5).any(|slot| {
-            self.infrastructure.bridge_behavior
+            self.economy.infrastructure.bridge_behavior
                 .callback_target_at(span, callbacks.victim, slot)
                 .is_some()
         }) {
             return Ok(());
         }
-        self.infrastructure.bridge_behavior.record_mirror_applied();
+        self.economy.infrastructure.bridge_behavior.record_mirror_applied();
         for slot in 0..5 {
             let Some(target) =
-                self.infrastructure.bridge_behavior
+                self.economy.infrastructure.bridge_behavior
                     .callback_target_at(span, callbacks.victim, slot)
             else {
                 continue;
             };
             // Original resolves every recipient afresh, in tower slot order;
             // a tower's span is visited only after all sibling towers.
-            let Some(maximum) = self.objects.get(&target).map(|o| o.health.maximum) else {
+            let Some(maximum) = self.objects.get(&target).map(|o| o.active_body_ledger.health.maximum) else {
                 continue;
             };
             deliver(self, target, fraction * maximum)?;
@@ -147,7 +147,7 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let owner = self.world_services.terrain().clone();
+        let owner = self.services.world_services.terrain().clone();
         let mut ids = Vec::new();
         read_or_recover(&owner)
             .for_each_bridge(|bridge| ids.push(bridge.get_bridge_info().bridge_object_id));
@@ -166,20 +166,20 @@ impl GameLogic {
             let state = self
                 .objects
                 .get(&id)
-                .map(|o| o.body_damage_state);
+                .map(|o| o.active_body_ledger.body_damage_state);
             let transition = write_or_recover(&owner).observe_host_bridge_body(raw_id, state);
             let Some((_, old, new)) = transition else {
                 continue;
             };
             if new == BodyDamageType::Rubble {
                 ({
-                    let ground_owner = self.world_services.terrain();
+                    let ground_owner = self.services.world_services.terrain();
                     let ground_loan = read_or_recover(ground_owner);
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                             ground_loan.geometry(),
-                            self.map_load.map_loaded,
-                            self.terrain.as_ref(),
+                            self.scenario.map_load.map_loaded,
+                            self.battle.terrain.as_ref(),
                             &self.pathfinding_system.grid,
                         );
                     self.pathfinding_system.grid.stamp_reserved_bridge_layer(
@@ -188,7 +188,7 @@ impl GameLogic {
                         &ground_source,
                     )
                 });
-                self.infrastructure.bridge_behavior.on_enter_rubble(id, &[]);
+                self.economy.infrastructure.bridge_behavior.on_enter_rubble(id, &[]);
                 self.visit_owned_bridge_splat_recipients(raw_id, layer, |owner, occupant| {
                     let context = DamageHitContext::new(
                         owner.objects.get(&occupant),
@@ -208,16 +208,16 @@ impl GameLogic {
                 });
             }
             if old == BodyDamageType::Rubble {
-                self.infrastructure.bridge_behavior.on_leave_rubble(id);
-                if !self.infrastructure.bridge_behavior.is_scaffold_present(id) {
+                self.economy.infrastructure.bridge_behavior.on_leave_rubble(id);
+                if !self.economy.infrastructure.bridge_behavior.is_scaffold_present(id) {
                     ({
-                        let ground_owner = self.world_services.terrain();
+                        let ground_owner = self.services.world_services.terrain();
                         let ground_loan = read_or_recover(ground_owner);
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
-                                self.map_load.map_loaded,
-                                self.terrain.as_ref(),
+                                self.scenario.map_load.map_loaded,
+                                self.battle.terrain.as_ref(),
                                 &self.pathfinding_system.grid,
                             );
                         self.pathfinding_system.grid.stamp_reserved_bridge_layer(
@@ -248,7 +248,7 @@ impl GameLogic {
         while let Some(id) = cursor {
             let qualifies = self.objects.get(&id).is_some_and(|object| {
                 if layer == generals_sim::pathfinding::PathfindLayerEnum::Ground
-                    || object.pathfind_layer != layer as u8
+                    || object.motion.pathfind_layer != layer as u8
                 {
                     return false;
                 }
@@ -260,7 +260,7 @@ impl GameLogic {
                     hi: glam::Vec2::new(location.x + radius, location.y + radius),
                 };
                 let mut interacts = false;
-                read_or_recover(self.world_services.terrain()).for_each_bridge(|bridge| {
+                read_or_recover(self.services.world_services.terrain()).for_each_bridge(|bridge| {
                         if bridge.get_bridge_info().bridge_object_id == bridge_id {
                             interacts = (bridge.is_point_on_bridge(&location)
                                 || bridge.is_cell_on_end(&bounds))
@@ -271,8 +271,8 @@ impl GameLogic {
                 interacts
             });
             if qualifies {
-                self.infrastructure.bridge_behavior.splat_kills =
-                    self.infrastructure.bridge_behavior.splat_kills.saturating_add(1);
+                self.economy.infrastructure.bridge_behavior.splat_kills =
+                    self.economy.infrastructure.bridge_behavior.splat_kills.saturating_add(1);
                 deliver(self, id);
             }
             // Look up next after the released callback, exactly as getNextObject.
@@ -303,7 +303,7 @@ impl GameLogic {
         victim: ObjectId,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let is_span = self.infrastructure.bridge_behavior.span_id_for(victim) == Some(victim);
+        let is_span = self.economy.infrastructure.bridge_behavior.span_id_for(victim) == Some(victim);
         self.visit_owned_bridge_death_recipients(victim, |owner, target| {
             let _ = owner.apply_owned_kill_with_effects(
                 target,
@@ -314,7 +314,7 @@ impl GameLogic {
         });
         if is_span {
             self.handle_owned_objects_on_bridge_on_die(victim, presentation_effects);
-            self.infrastructure.bridge_behavior.mark_death(victim, self.frame);
+            self.economy.infrastructure.bridge_behavior.mark_death(victim, self.timing.frame);
         }
     }
 
@@ -323,15 +323,15 @@ impl GameLogic {
         victim: ObjectId,
         mut deliver: impl FnMut(&mut Self, ObjectId),
     ) {
-        let Some(span) = self.infrastructure.bridge_behavior.span_id_for(victim) else {
+        let Some(span) = self.economy.infrastructure.bridge_behavior.span_id_for(victim) else {
             return;
         };
-        self.infrastructure.bridge_behavior.record_death_link_applied();
+        self.economy.infrastructure.bridge_behavior.record_death_link_applied();
         // Span onDie rereads each tower slot after the preceding immediate
         // kill; tower onDie addresses only its originally resolved span.
         let slots = if span == victim { 0..4 } else { 4..5 };
         for slot in slots {
-            let Some(target) = self.infrastructure.bridge_behavior.callback_target_at(span, victim, slot) else {
+            let Some(target) = self.economy.infrastructure.bridge_behavior.callback_target_at(span, victim, slot) else {
                 continue;
             };
             deliver(self, target);
@@ -350,7 +350,7 @@ impl GameLogic {
             owner.set_owned_pathfinder_layer(id, generals_sim::pathfinding::PathfindLayerEnum::Ground as u8);
             if let Some(object) = owner.objects.get_mut(&id) {
                 if physics {
-                    object.physics_motion.allow_to_fall = true;
+                    object.motion.physics_motion.allow_to_fall = true;
                 }
             }
             if !physics {
@@ -380,7 +380,7 @@ impl GameLogic {
             return;
         };
         let mut record = None;
-        read_or_recover(self.world_services.terrain()).for_each_bridge(|bridge| {
+        read_or_recover(self.services.world_services.terrain()).for_each_bridge(|bridge| {
                 if bridge.is_point_on_bridge(&Coord3D::new(position.x, position.z, position.y))
                     && record.is_none()
                 {
@@ -422,7 +422,7 @@ impl GameLogic {
                 self.objects.get(&ObjectId(raw_id)).map(|object| {
                     (
                         ObjectId(raw_id),
-                        std::sync::Arc::downgrade(&object.visual_draw_identity_token),
+                        std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
                     )
                 })
             })
@@ -433,7 +433,7 @@ impl GameLogic {
             };
             if !std::sync::Weak::ptr_eq(
                 &identity,
-                &std::sync::Arc::downgrade(&object.visual_draw_identity_token),
+                &std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
             ) {
                 continue;
             }
@@ -442,7 +442,7 @@ impl GameLogic {
                 || object.is_kind_of(KindOf::BridgeTower)
                 || object.is_above_terrain()
                 || point.y < low
-                || object.pathfind_layer != layer
+                || object.motion.pathfind_layer != layer
                 || !point_inside_original_bridge_polygon(point, &polygon)
             {
                 continue;
@@ -452,7 +452,7 @@ impl GameLogic {
             let physics = object
                 .thing()
                 .template
-                .receiving_object_definition
+                .modules.receiving_object_definition
                 .as_ref()
                 .is_some_and(|definition| {
                     definition

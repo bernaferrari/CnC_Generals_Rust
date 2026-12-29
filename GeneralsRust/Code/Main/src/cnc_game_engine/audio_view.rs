@@ -11,7 +11,7 @@ pub(super) struct CompletedAudioView {
 }
 impl CompletedAudioView {
     pub(super) fn capture(world: &GameLogic) -> Self {
-        let session_view = &world.session_view;
+        let session_view = &world.view.session_view;
         let camera = &session_view.camera;
         let z_up = |v: Vec3| Coord3D {
             x: v.x,

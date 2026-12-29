@@ -19,7 +19,7 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
         .unwrap();
     world.apply_host_damage(rider, 80.0).unwrap();
     assert!(world.host_object_mut(carrier).unwrap().add_occupant(rider));
-    world.host_object_mut(rider).unwrap().contained_by = Some(carrier);
+    world.host_object_mut(rider).unwrap().transit.contained_by = Some(carrier);
     (world, carrier, rider)
 }
 
@@ -32,23 +32,23 @@ fn production_world_tick_regenerates_through_the_receiving_healer_callback() {
     assert_eq!((carrier, rider), (peer_carrier, peer_rider));
     let peer_before = peer.host_object(peer_rider).unwrap();
     let peer_history = (
-        peer_before.last_damage_info_type,
-        peer_before.damage.last_damage_source,
-        peer_before.last_healing_timestamp,
+        peer_before.active_body_ledger.last_damage_info_type,
+        peer_before.condition.damage.last_damage_source,
+        peer_before.active_body_ledger.last_healing_timestamp,
     );
 
     assert_eq!(receiving.update_with_dt(1.0 / 30.0).steps_run, 1);
 
     let healed = receiving.host_object(rider).unwrap();
-    assert!(healed.health.current > 20.0);
-    assert!((healed.health.current - (20.0 + 100.0 * 0.25 / 30.0)).abs() < 0.01);
-    assert_eq!(healed.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(healed.damage.last_damage_source, Some(carrier));
-    assert_eq!(healed.last_healing_timestamp, Some(0));
+    assert!(healed.active_body_ledger.health.current > 20.0);
+    assert!((healed.active_body_ledger.health.current - (20.0 + 100.0 * 0.25 / 30.0)).abs() < 0.01);
+    assert_eq!(healed.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
+    assert_eq!(healed.condition.damage.last_damage_source, Some(carrier));
+    assert_eq!(healed.active_body_ledger.last_healing_timestamp, Some(0));
     let foreign = peer.host_object(peer_rider).unwrap();
-    assert_eq!(foreign.health.current, 20.0);
+    assert_eq!(foreign.active_body_ledger.health.current, 20.0);
     assert_eq!(
-        (foreign.last_damage_info_type, foreign.damage.last_damage_source, foreign.last_healing_timestamp),
+        (foreign.active_body_ledger.last_damage_info_type, foreign.condition.damage.last_damage_source, foreign.active_body_ledger.last_healing_timestamp),
         peer_history
     );
 }

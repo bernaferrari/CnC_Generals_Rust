@@ -17,14 +17,14 @@ fn technical_create_primary_comes_from_authored_weapon_set() {
         .set_health(200.0)
         .set_primary_weapon_name("RangerFlashBangGrenadeWeapon");
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLAVehicleTechnical".to_string(), tpl);
     let id = game_logic
         .create_object("GLAVehicleTechnical", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .expect("technical");
     let prim = game_logic
         .host_object(id)
-        .and_then(|t| t.weapon.clone())
+        .and_then(|t| t.armament.weapon.clone())
         .expect("authored primary");
     assert!(
         (prim.damage - crate::game_logic::host_technical::TECH_MG_DAMAGE).abs() > 0.01,
@@ -47,7 +47,7 @@ fn battlemaster_create_primary_comes_from_authored_weapon_set() {
         .set_health(200.0)
         .set_primary_weapon_name("RangerFlashBangGrenadeWeapon");
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaTankBattleMaster".to_string(), tpl);
     let id = game_logic
         .create_object(
@@ -58,7 +58,7 @@ fn battlemaster_create_primary_comes_from_authored_weapon_set() {
         .expect("battlemaster");
     let prim = game_logic
         .host_object(id)
-        .and_then(|t| t.weapon.clone())
+        .and_then(|t| t.armament.weapon.clone())
         .expect("authored primary");
     assert!(
         (prim.damage - crate::game_logic::host_battlemaster::BATTLE_MASTER_DAMAGE).abs() > 0.01,
@@ -83,7 +83,7 @@ fn battlemaster_refresh_recipient_keys_on_authored_primary_not_name() {
         tpl.add_kind_of(KindOf::Vehicle)
             .set_health(400.0)
             .set_primary_weapon_name(primary);
-        game_logic.templates.insert(name.to_string(), tpl);
+        game_logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let authored = game_logic
         .create_object("ArbitraryAuthoredGunTank", Team::China, Vec3::ZERO)
@@ -97,7 +97,7 @@ fn battlemaster_refresh_recipient_keys_on_authored_primary_not_name() {
         game_logic
             .host_object(id)
             .unwrap()
-            .upgrades.applied_upgrades
+            .armament.upgrades.applied_upgrades
             .contains(UPGRADE_CHINA_URANIUM_SHELLS)
     };
     assert!(has_uranium(authored));
@@ -115,15 +115,15 @@ fn overlord_uranium_recipient_uses_authored_primary_without_rebinding() {
     ] {
         let mut template = crate::game_logic::ThingTemplate::new(name);
         template.add_kind_of(KindOf::Vehicle).set_health(400.0).set_primary_weapon_name(gun);
-        logic.templates.insert(name.to_owned(), template);
+        logic.definitions.templates.insert(name.to_owned(), template);
     }
     for name in ["CustomGunCarrier", "CustomGeneralCarrier"] {
         let id = logic.create_object(name, Team::China, Vec3::ZERO).unwrap();
         let mut custom = crate::game_logic::Weapon::default();
         custom.damage = 37.0;
-        logic.host_object_mut(id).unwrap().weapon = Some(custom);
+        logic.host_object_mut(id).unwrap().armament.weapon = Some(custom);
         assert!(logic.apply_overlord_gun_uranium_upgrade(id));
-        assert_eq!(logic.host_object(id).unwrap().weapon.as_ref().unwrap().damage, 37.0);
+        assert_eq!(logic.host_object(id).unwrap().armament.weapon.as_ref().unwrap().damage, 37.0);
     }
     let named = logic.create_object("ChinaTankOverlord", Team::China, Vec3::ZERO).unwrap();
     assert!(!logic.apply_overlord_gun_uranium_upgrade(named));
@@ -144,14 +144,14 @@ fn marauder_create_primary_comes_from_authored_weapon_set() {
         .set_health(200.0)
         .set_primary_weapon_name("RangerFlashBangGrenadeWeapon");
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLATankMarauder".to_string(), tpl);
     let id = game_logic
         .create_object("GLATankMarauder", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .expect("marauder");
     let prim = game_logic
         .host_object(id)
-        .and_then(|t| t.weapon.clone())
+        .and_then(|t| t.armament.weapon.clone())
         .expect("authored primary");
     assert!(
         (prim.damage - crate::game_logic::host_marauder::MARAUDER_DAMAGE).abs() > 0.01,
@@ -174,7 +174,7 @@ fn missile_defender_create_primary_comes_from_authored_weapon_set() {
         .set_health(200.0)
         .set_primary_weapon_name("RangerFlashBangGrenadeWeapon");
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryMissileDefender".to_string(), tpl);
     let id = game_logic
         .create_object(
@@ -185,7 +185,7 @@ fn missile_defender_create_primary_comes_from_authored_weapon_set() {
         .expect("missile_defender");
     let prim = game_logic
         .host_object(id)
-        .and_then(|t| t.weapon.clone())
+        .and_then(|t| t.armament.weapon.clone())
         .expect("authored primary");
     assert!(
         (prim.damage - crate::game_logic::host_missile_defender::MISSILE_DEFENDER_DAMAGE).abs()
@@ -204,21 +204,21 @@ fn tunnel_network_create_primary_comes_from_authored_weapon_set() {
     let mut game_logic = GameLogic::new();
     let mut tpl = crate::game_logic::ThingTemplate::new("GLATunnelNetwork");
     // Retail GLATunnelNetwork authors Body/Contain = TunnelContain.
-    tpl.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
+    tpl.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
     tpl.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(200.0)
         .set_primary_weapon_name("RangerFlashBangGrenadeWeapon");
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLATunnelNetwork".to_string(), tpl);
     let id = game_logic
         .create_object("GLATunnelNetwork", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .expect("tunnel_network");
     let prim = game_logic
         .host_object(id)
-        .and_then(|t| t.weapon.clone())
+        .and_then(|t| t.armament.weapon.clone())
         .expect("authored primary");
     assert!(
         (prim.damage - crate::game_logic::host_tunnel_network::TUNNEL_NETWORK_GUN_DAMAGE).abs()
@@ -242,14 +242,14 @@ fn combat_cycle_create_primary_comes_from_authored_weapon_set() {
         .set_health(200.0)
         .set_primary_weapon_name("RangerFlashBangGrenadeWeapon");
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLAVehicleCombatBike".to_string(), tpl);
     let id = game_logic
         .create_object("GLAVehicleCombatBike", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .expect("combat_cycle");
     let prim = game_logic
         .host_object(id)
-        .and_then(|t| t.weapon.clone())
+        .and_then(|t| t.armament.weapon.clone())
         .expect("authored primary");
     assert!(
         (prim.damage - crate::game_logic::host_combat_cycle::REBEL_MG_DAMAGE).abs() > 0.01,
@@ -272,7 +272,7 @@ fn rpg_trooper_create_primary_comes_from_authored_weapon_set() {
         .set_health(200.0)
         .set_primary_weapon_name("RangerFlashBangGrenadeWeapon");
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLAInfantryTunnelDefender".to_string(), tpl);
     let id = game_logic
         .create_object(
@@ -283,7 +283,7 @@ fn rpg_trooper_create_primary_comes_from_authored_weapon_set() {
         .expect("rpg_trooper");
     let prim = game_logic
         .host_object(id)
-        .and_then(|t| t.weapon.clone())
+        .and_then(|t| t.armament.weapon.clone())
         .expect("authored primary");
     assert!(
         (prim.damage - crate::game_logic::host_rpg_trooper::RPG_TROOPER_DAMAGE).abs() > 0.01,
@@ -335,7 +335,7 @@ fn fire_base_object_hit_keys_on_authored_weapon_not_template_name() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        if let Some(w) = t.weapon.as_mut() {
+        if let Some(w) = t.armament.weapon.as_mut() {
             w.last_fire_time = -10.0;
             w.min_range = 0.0;
         }
@@ -346,7 +346,7 @@ fn fire_base_object_hit_keys_on_authored_weapon_not_template_name() {
     }
     let bystander_hp = game_logic
         .host_object(bystander)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert_eq!(
         bystander_hp, 1000.0,
@@ -354,7 +354,7 @@ fn fire_base_object_hit_keys_on_authored_weapon_not_template_name() {
     );
     let hp = game_logic
         .host_object(enemy)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(hp < 1000.0, "attacker never hit the victim");
 }
@@ -378,7 +378,7 @@ fn stealth_fighter_lockon_keys_on_authored_weapon_not_template_name() {
             .add_kind_of(KindOf::Attackable)
             .set_health(200.0)
             .set_primary_weapon_name(weapon);
-        game_logic.templates.insert(name.to_string(), tpl);
+        game_logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let foreign = game_logic
         .create_object("TestStealthFighter", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -412,7 +412,7 @@ fn gattling_cannon_factory_init_keys_on_authored_weapon_not_template_name() {
             .add_kind_of(KindOf::Attackable)
             .set_health(1000.0)
             .set_primary_weapon_name(weapon);
-        game_logic.templates.insert(name.to_string(), tpl);
+        game_logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let foreign = game_logic
         .create_object(
@@ -430,12 +430,12 @@ fn gattling_cannon_factory_init_keys_on_authored_weapon_not_template_name() {
         .expect("authored");
     let f = game_logic.host_object(foreign).unwrap();
     assert!(
-        f.secondary_weapon.is_none(),
+        f.armament.secondary_weapon.is_none(),
         "name-only gattling AA residual"
     );
     let a = game_logic.host_object(authored).unwrap();
     assert!(
-        a.secondary_weapon.is_some(),
+        a.armament.secondary_weapon.is_some(),
         "authored gattling AA residual"
     );
 }
@@ -457,7 +457,7 @@ fn tomahawk_create_primary_comes_from_authored_weapon_set() {
         .set_health(180.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleTomahawk".to_string(), tpl);
     let id = game_logic
         .create_object(
@@ -468,7 +468,7 @@ fn tomahawk_create_primary_comes_from_authored_weapon_set() {
         .expect("tomahawk");
     let prim = game_logic
         .host_object(id)
-        .and_then(|t| t.weapon.clone())
+        .and_then(|t| t.armament.weapon.clone())
         .expect("authored primary");
     assert!(
         (prim.damage - TOMAHAWK_PRIMARY_DAMAGE).abs() > 0.01,
@@ -500,13 +500,13 @@ fn crusader_paladin_create_primary_comes_from_authored_weapon_set() {
             .add_kind_of(KindOf::Attackable)
             .set_health(400.0)
             .set_primary_weapon_name("HumveeGun");
-        game_logic.templates.insert(name.to_string(), tpl);
+        game_logic.definitions.templates.insert(name.to_string(), tpl);
         let id = game_logic
             .create_object(name, Team::USA, Vec3::new(0.0, 0.0, 0.0))
             .expect("tank");
         let prim = game_logic
             .host_object(id)
-            .and_then(|t| t.weapon.clone())
+            .and_then(|t| t.armament.weapon.clone())
             .expect("authored primary");
         for d in [
             USA_TANK_GUN_DAMAGE,
@@ -538,7 +538,7 @@ fn tomahawk_named_non_tomahawk_weapon_skips_tomahawk_object_hit() {
         .set_health(180.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleTomahawk".to_string(), tpl);
     let tom_id = game_logic
         .create_object(
@@ -560,14 +560,14 @@ fn tomahawk_named_non_tomahawk_weapon_skips_tomahawk_object_hit() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        if let Some(w) = t.weapon.as_mut() {
+        if let Some(w) = t.armament.weapon.as_mut() {
             w.last_fire_time = -20.0;
             w.reload_time = 0.1;
         }
     }
     let hp_before = game_logic
         .host_object(enemy)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     for f in 50..60 {
         game_logic.set_current_frame(f);
@@ -575,7 +575,7 @@ fn tomahawk_named_non_tomahawk_weapon_skips_tomahawk_object_hit() {
     }
     let hp_after = game_logic
         .host_object(enemy)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         hp_after < hp_before,
@@ -605,13 +605,13 @@ fn fire_base_create_primary_comes_from_authored_weapon_set() {
             .add_kind_of(KindOf::Attackable)
             .set_health(1000.0)
             .set_primary_weapon_name("HumveeGun");
-        game_logic.templates.insert(name.to_string(), tpl);
+        game_logic.definitions.templates.insert(name.to_string(), tpl);
         let id = game_logic
             .create_object(name, Team::USA, Vec3::new(0.0, 0.0, 0.0))
             .expect("firebase");
         let prim = game_logic
             .host_object(id)
-            .and_then(|t| t.weapon.clone())
+            .and_then(|t| t.armament.weapon.clone())
             .expect("authored primary");
         assert!(
             (prim.damage - FIRE_BASE_DAMAGE).abs() > 0.01,
@@ -637,7 +637,7 @@ fn stealth_fighter_create_primary_comes_from_authored_weapon_set() {
         .set_health(150.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaJetStealthFighter".to_string(), tpl);
     let id = game_logic
         .create_object(
@@ -647,7 +647,7 @@ fn stealth_fighter_create_primary_comes_from_authored_weapon_set() {
         )
         .expect("stealth fighter");
     let obj = game_logic.host_object(id).expect("stealth fighter");
-    let prim = obj.weapon.clone().expect("authored primary");
+    let prim = obj.armament.weapon.clone().expect("authored primary");
     assert!(
         (prim.damage - STEALTH_FIGHTER_DAMAGE).abs() > 0.01,
         "authored HumveeGun PRIMARY overwritten by stealth_fighter_weapon() name peel: {prim:?}"
@@ -675,7 +675,7 @@ fn comanche_create_weapons_come_from_authored_weapon_set() {
         .set_primary_weapon_name("HumveeGun")
         .set_secondary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleComanche".to_string(), tpl);
     let id = game_logic
         .create_object(
@@ -685,12 +685,12 @@ fn comanche_create_weapons_come_from_authored_weapon_set() {
         )
         .expect("comanche");
     let obj = game_logic.host_object(id).expect("comanche");
-    let prim = obj.weapon.clone().expect("authored primary");
+    let prim = obj.armament.weapon.clone().expect("authored primary");
     assert!(
         (prim.damage - COMANCHE_CANNON_DAMAGE).abs() > 0.01,
         "authored HumveeGun PRIMARY overwritten by comanche_cannon_weapon() name peel: {prim:?}"
     );
-    let sec = obj.secondary_weapon.clone().expect("authored secondary");
+    let sec = obj.armament.secondary_weapon.as_deref().cloned().expect("authored secondary");
     assert!(
         (sec.damage - COMANCHE_AT_PRIMARY_DAMAGE).abs() > 0.01,
         "authored HumveeGun SECONDARY overwritten by comanche_antitank_weapon() name peel: {sec:?}"
@@ -712,7 +712,7 @@ fn battle_drone_create_primary_comes_from_authored_weapon_set() {
         .set_health(200.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleBattleDrone".to_string(), tpl);
     let id = game_logic
         .create_object(
@@ -723,7 +723,7 @@ fn battle_drone_create_primary_comes_from_authored_weapon_set() {
         .expect("battle_drone");
     let prim = game_logic
         .host_object(id)
-        .and_then(|t| t.weapon.clone())
+        .and_then(|t| t.armament.weapon.clone())
         .expect("authored primary");
     assert!(
         (prim.damage - crate::game_logic::host_slave_drones::BATTLE_DRONE_GUN_DAMAGE).abs() > 0.01,
@@ -746,7 +746,7 @@ fn red_guard_create_primary_comes_from_authored_weapon_set() {
         .set_health(200.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryRedguard".to_string(), tpl);
     let id = game_logic
         .create_object(
@@ -757,7 +757,7 @@ fn red_guard_create_primary_comes_from_authored_weapon_set() {
         .expect("red_guard");
     let prim = game_logic
         .host_object(id)
-        .and_then(|t| t.weapon.clone())
+        .and_then(|t| t.armament.weapon.clone())
         .expect("authored primary");
     assert!(
         (prim.damage - crate::game_logic::host_red_guard::REDGUARD_DAMAGE).abs() > 0.01,
@@ -780,7 +780,7 @@ fn tank_hunter_create_primary_comes_from_authored_weapon_set() {
         .set_health(200.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryTankHunter".to_string(), tpl);
     let id = game_logic
         .create_object(
@@ -791,7 +791,7 @@ fn tank_hunter_create_primary_comes_from_authored_weapon_set() {
         .expect("tank_hunter");
     let prim = game_logic
         .host_object(id)
-        .and_then(|t| t.weapon.clone())
+        .and_then(|t| t.armament.weapon.clone())
         .expect("authored primary");
     assert!(
         (prim.damage - crate::game_logic::host_tank_hunter::TANK_HUNTER_DAMAGE).abs() > 0.01,
@@ -814,7 +814,7 @@ fn colonel_burton_create_primary_comes_from_authored_weapon_set() {
         .set_health(200.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryColonelBurton".to_string(), tpl);
     let id = game_logic
         .create_object(
@@ -825,7 +825,7 @@ fn colonel_burton_create_primary_comes_from_authored_weapon_set() {
         .expect("colonel_burton");
     let prim = game_logic
         .host_object(id)
-        .and_then(|t| t.weapon.clone())
+        .and_then(|t| t.armament.weapon.clone())
         .expect("authored primary");
     assert!(
         (prim.damage - crate::game_logic::host_colonel_burton::BURTON_SNIPER_DAMAGE).abs() > 0.01,
@@ -852,7 +852,7 @@ fn fire_base_named_non_howitzer_weapon_skips_fire_base_object_hit() {
         .set_health(1000.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaFireBase".to_string(), tpl);
     let fb_id = game_logic
         .create_object("AmericaFireBase", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -863,7 +863,7 @@ fn fire_base_named_non_howitzer_weapon_skips_fire_base_object_hit() {
     let bystander = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(47.0, 0.0, 0.0))
         .expect("bystander inside howitzer radius");
-    let bystander_hp_before = game_logic.objects[&bystander].health.current;
+    let bystander_hp_before = game_logic.objects[&bystander].active_body_ledger.health.current;
     {
         let (t, attack_events) = game_logic.host_object_and_attack_events_mut(fb_id).unwrap();
         t.attack_target(
@@ -872,7 +872,7 @@ fn fire_base_named_non_howitzer_weapon_skips_fire_base_object_hit() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        if let Some(w) = t.weapon.as_mut() {
+        if let Some(w) = t.armament.weapon.as_mut() {
             w.last_fire_time = -20.0;
             w.reload_time = 0.1;
         }
@@ -882,7 +882,7 @@ fn fire_base_named_non_howitzer_weapon_skips_fire_base_object_hit() {
         let _ = game_logic.update_combat(&[fb_id, enemy, bystander], LOGIC_FRAME_TIMESTEP);
     }
     assert_eq!(
-        game_logic.objects[&bystander].health.current,
+        game_logic.objects[&bystander].active_body_ledger.health.current,
         bystander_hp_before,
         "Fire Base template-name peel splashed the bystander instead of firing authored HumveeGun"
     );
@@ -904,7 +904,7 @@ fn fire_base_named_structure_non_howitzer_weapon_skips_base_defense_howitzer() {
         .set_health(1000.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaFireBase".to_string(), tpl);
     let fb_id = game_logic
         .create_object("AmericaFireBase", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -915,11 +915,11 @@ fn fire_base_named_structure_non_howitzer_weapon_skips_base_defense_howitzer() {
     let bystander = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(47.0, 0.0, 0.0))
         .expect("bystander inside howitzer radius");
-    let bystander_hp_before = game_logic.objects[&bystander].health.current;
+    let bystander_hp_before = game_logic.objects[&bystander].active_body_ledger.health.current;
     if let Some(w) = game_logic
         .objects
         .get_mut(&fb_id)
-        .and_then(|o| o.weapon.as_mut())
+        .and_then(|o| o.armament.weapon.as_mut())
     {
         w.last_fire_time = -20.0;
         w.reload_time = 0.1;
@@ -929,7 +929,7 @@ fn fire_base_named_structure_non_howitzer_weapon_skips_base_defense_howitzer() {
         game_logic.try_base_defense_fire(fb_id);
     }
     assert_eq!(
-        game_logic.objects[&bystander].health.current,
+        game_logic.objects[&bystander].active_body_ledger.health.current,
         bystander_hp_before,
         "base-defense Fire Base template-name peel splashed the bystander instead of firing authored HumveeGun"
     );
@@ -953,14 +953,14 @@ fn stinger_site_create_weapons_come_from_authored_weapon_set() {
         .set_primary_weapon_name("HumveeGun")
         .set_secondary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLAStingerSite".to_string(), tpl);
     let id = game_logic
         .create_object("GLAStingerSite", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .expect("stinger site");
     let obj = game_logic.host_object(id).expect("obj");
-    let prim = obj.weapon.clone().expect("authored primary");
-    let sec = obj.secondary_weapon.clone().expect("authored secondary");
+    let prim = obj.armament.weapon.clone().expect("authored primary");
+    let sec = obj.armament.secondary_weapon.as_deref().cloned().expect("authored secondary");
     assert!(
         (prim.damage - STINGER_GROUND_DAMAGE).abs() > 0.01,
         "authored HumveeGun PRIMARY overwritten by stinger name peel: {prim:?}"
@@ -987,14 +987,14 @@ fn overlord_create_primary_comes_from_authored_weapon_set() {
         .set_health(500.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaTankOverlord".to_string(), tpl);
     let id = game_logic
         .create_object("ChinaTankOverlord", Team::China, Vec3::new(0.0, 0.0, 0.0))
         .expect("overlord");
     let prim = game_logic
         .host_object(id)
-        .and_then(|t| t.weapon.clone())
+        .and_then(|t| t.armament.weapon.clone())
         .expect("authored primary");
     assert!(
         (prim.damage - peel.damage).abs() > 0.01 || (prim.range - peel.range).abs() > 0.01,
@@ -1018,14 +1018,14 @@ fn jarmen_kell_create_primary_comes_from_authored_weapon_set() {
         .set_health(500.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLAInfantryJarmenKell".to_string(), tpl);
     let id = game_logic
         .create_object("GLAInfantryJarmenKell", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .expect("jarmen_kell");
     let prim = game_logic
         .host_object(id)
-        .and_then(|t| t.weapon.clone())
+        .and_then(|t| t.armament.weapon.clone())
         .expect("authored primary");
     assert!(
         (prim.damage - peel.damage).abs() > 0.01 || (prim.range - peel.range).abs() > 0.01,
@@ -1054,7 +1054,7 @@ fn minigunner_create_primary_comes_from_authored_weapon_set() {
         .set_health(500.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("Infa_ChinaInfantryMiniGunner".to_string(), tpl);
     let id = game_logic
         .create_object(
@@ -1065,7 +1065,7 @@ fn minigunner_create_primary_comes_from_authored_weapon_set() {
         .expect("minigunner");
     let prim = game_logic
         .host_object(id)
-        .and_then(|t| t.weapon.clone())
+        .and_then(|t| t.armament.weapon.clone())
         .expect("authored primary");
     assert!(
         (prim.damage - peel.damage).abs() > 0.01 || (prim.range - peel.range).abs() > 0.01,
@@ -1090,7 +1090,7 @@ fn overlord_named_non_overlord_gun_skips_overlord_object_hit() {
         .set_health(1000.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaTankOverlord".to_string(), tpl);
     let ol_id = game_logic
         .create_object("ChinaTankOverlord", Team::China, Vec3::new(0.0, 0.0, 0.0))
@@ -1106,7 +1106,7 @@ fn overlord_named_non_overlord_gun_skips_overlord_object_hit() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        if let Some(w) = t.weapon.as_mut() {
+        if let Some(w) = t.armament.weapon.as_mut() {
             w.last_fire_time = -20.0;
             w.reload_time = 0.1;
         }
@@ -1119,7 +1119,7 @@ fn overlord_named_non_overlord_gun_skips_overlord_object_hit() {
             game_logic
                 .objects
                 .registered_values()
-                .filter(|o| o.template_name == "OverlordTankShell")
+                .filter(|o| o.identity.template_name == "OverlordTankShell")
                 .count(),
         );
     }

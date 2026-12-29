@@ -83,7 +83,7 @@ impl Recorder {
             let map = if !data.pending_file.is_empty() {
                 data.pending_file.clone()
             } else {
-                data.map_name.clone()
+                data.files.map_name.clone()
             };
             self.game_info.set_map(map);
         } else {

@@ -9,12 +9,12 @@ fn kind_of_freeze_from_host() {
     tw.add_kind_of(KindOf::Vehicle);
     tw.add_kind_of(KindOf::Worker);
     tw.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("Dozer".into(), tw);
+    logic.definitions.templates.insert("Dozer".into(), tw);
     let mut tr = ThingTemplate::new("SupplyDock");
     tr.set_health(1.0);
     tr.add_kind_of(KindOf::Harvestable);
     tr.add_kind_of(KindOf::Resource);
-    logic.templates.insert("SupplyDock".into(), tr);
+    logic.definitions.templates.insert("SupplyDock".into(), tr);
     let did = logic
         .create_object("Dozer", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("d");
@@ -60,14 +60,14 @@ fn upgrades_object_type_freeze_from_host() {
     let mut t = ThingTemplate::new("Overlord");
     t.set_health(1200.0);
     t.add_kind_of(KindOf::Vehicle);
-    logic.templates.insert("Overlord".into(), t);
+    logic.definitions.templates.insert("Overlord".into(), t);
     let id = logic
         .create_object("Overlord", Team::China, glam::Vec3::new(1.0, 0.0, 2.0))
         .expect("id");
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.upgrades.applied_upgrades.insert("Upgrade_ChinaChainGuns".into());
-        obj.upgrades.applied_upgrades.insert("Upgrade_Nationalism".into());
-        obj.secondary_weapon = Some(Weapon {
+        obj.armament.upgrades.applied_upgrades.insert("Upgrade_ChinaChainGuns".into());
+        obj.armament.upgrades.applied_upgrades.insert("Upgrade_Nationalism".into());
+        obj.armament.secondary_weapon = Some(Box::new(Weapon {
             damage: 8.0,
             range: 150.0,
             min_range: 0.0,
@@ -77,8 +77,8 @@ fn upgrades_object_type_freeze_from_host() {
             can_target_air: true,
             can_target_ground: true,
             ..Default::default()
-        });
-        obj.mine_data = Some(Box::new(HostMineData::new(HostMineKind::LandMine)));
+        }));
+        obj.effects.mine_data = Some(Box::new(HostMineData::new(HostMineKind::LandMine)));
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let o = frame.objects.iter().find(|r| r.id == id).expect("o");
@@ -104,14 +104,14 @@ fn special_power_freeze_from_host() {
     let mut t = ThingTemplate::new("ParticleUplink");
     t.set_health(1000.0);
     t.add_kind_of(KindOf::Structure);
-    logic.templates.insert("ParticleUplink".into(), t);
+    logic.definitions.templates.insert("ParticleUplink".into(), t);
     let id = logic
         .create_object("ParticleUplink", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("id");
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.powers.special_power_ready = false;
-        obj.powers.special_power_cooldown = 180.0;
-        obj.powers.special_power_cooldown_remaining = 45.0;
+        obj.abilities.powers.special_power_ready = false;
+        obj.abilities.powers.special_power_cooldown = 180.0;
+        obj.abilities.powers.special_power_cooldown_remaining = 45.0;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let o = frame.objects.iter().find(|r| r.id == id).expect("o");
@@ -122,8 +122,8 @@ fn special_power_freeze_from_host() {
     assert!((frac - 0.25).abs() < 0.01);
     assert!(frame.special_power_ready_objects().is_empty());
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.powers.special_power_ready = true;
-        obj.powers.special_power_cooldown_remaining = 0.0;
+        obj.abilities.powers.special_power_ready = true;
+        obj.abilities.powers.special_power_cooldown_remaining = 0.0;
     }
     let frame2 = PresentationFrame::try_build_from_logic(&mut logic, 1).unwrap();
     let o2 = frame2.objects.iter().find(|r| r.id == id).expect("o2");
@@ -140,7 +140,7 @@ fn local_player_freeze_from_host() {
     let mut t = ThingTemplate::new("LocalUnit");
     t.set_health(50.0);
     t.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("LocalUnit".into(), t);
+    logic.definitions.templates.insert("LocalUnit".into(), t);
     let _uid = logic
         .create_object("LocalUnit", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("u");
@@ -160,28 +160,28 @@ fn local_player_freeze_from_host() {
         p.color_rgb = (10, 20, 30);
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, pid).unwrap();
-    assert_eq!(frame.local_player_id, pid);
-    assert_eq!(frame.local_supplies, 12345);
-    assert_eq!(frame.local_power, 100 - 55);
-    assert_eq!(frame.local_power_produced, 100);
-    assert_eq!(frame.local_power_consumed, 55);
-    assert!(frame.local_is_alive);
-    assert_eq!(frame.local_radar_count, 2);
-    assert!(!frame.local_radar_disabled);
+    assert_eq!(frame.local.player_id, pid);
+    assert_eq!(frame.local.supplies, 12345);
+    assert_eq!(frame.local.power, 100 - 55);
+    assert_eq!(frame.local.power_produced, 100);
+    assert_eq!(frame.local.power_consumed, 55);
+    assert!(frame.local.is_alive);
+    assert_eq!(frame.local.radar_count, 2);
+    assert!(!frame.local.radar_disabled);
     assert!(frame.local_radar_active());
-    assert!((frame.local_cash_bounty_percent - 0.1).abs() < 0.001);
+    assert!((frame.local.cash_bounty_percent - 0.1).abs() < 0.001);
     assert!(frame.local_has_science("SCIENCE_CashBounty1"));
     assert!(
         frame
-            .local_unlocked_sciences
+            .local.unlocked_sciences
             .contains(&"SCIENCE_RedGuards".into())
     );
     assert!(
         frame
-            .local_queued_upgrades
+            .local.queued_upgrades
             .contains(&"Upgrade_AmericaAdvancedTraining".into())
     );
-    assert_eq!(frame.local_color_rgb, (10, 20, 30));
+    assert_eq!(frame.local.color_rgb, (10, 20, 30));
     let ratio = frame.local_energy_ratio();
     assert!((ratio - (100.0 / 55.0)).abs() < 0.01);
 }
@@ -193,11 +193,11 @@ fn weapon_and_stealth_freeze_from_host() {
     let mut t = ThingTemplate::new("StealthScout");
     t.set_health(60.0);
     t.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("StealthScout".into(), t);
+    logic.definitions.templates.insert("StealthScout".into(), t);
     let mut tb = ThingTemplate::new("Bunker");
     tb.set_health(300.0);
     tb.add_kind_of(KindOf::Structure);
-    logic.templates.insert("Bunker".into(), tb);
+    logic.definitions.templates.insert("Bunker".into(), tb);
     let uid = logic
         .create_object("StealthScout", Team::USA, glam::Vec3::new(2.0, 0.0, 0.0))
         .expect("u");
@@ -205,7 +205,7 @@ fn weapon_and_stealth_freeze_from_host() {
         .create_object("Bunker", Team::USA, glam::Vec3::new(8.0, 0.0, 0.0))
         .expect("b");
     if let Some(obj) = logic.host_object_mut(uid) {
-        obj.weapon = Some(Weapon {
+        obj.armament.weapon = Some(Weapon {
             damage: 12.0,
             range: 150.0,
             min_range: 0.0,
@@ -220,12 +220,12 @@ fn weapon_and_stealth_freeze_from_host() {
         obj.status.detected = false;
         obj.status.attacking = true;
         obj.status.moving = false;
-        obj.force_attack = true;
-        obj.contained_by = Some(bid);
-        obj.appearance.camo_stealth_look = 5;
-        obj.detector.range = 300.0;
-        obj.disguise.shown_template = Some("ChinaTroopCrawler".into());
-        obj.disguise.shown_team = Some(Team::China);
+        obj.targeting.force_attack = true;
+        obj.transit.contained_by = Some(bid);
+        obj.display.appearance.camo_stealth_look = 5;
+        obj.sensors.detector.range = 300.0;
+        obj.sensors.disguise.shown_template = Some("ChinaTroopCrawler".into());
+        obj.sensors.disguise.shown_team = Some(Team::China);
         // Disguised clears effectively_stealthed
         obj.status.disguised = true;
     }
@@ -237,8 +237,8 @@ fn weapon_and_stealth_freeze_from_host() {
         .expect("enemy");
     if let Some(obj) = logic.host_object_mut(eid) {
         obj.status.disguised = true;
-        obj.disguise.shown_template = Some("ChinaTroopCrawler".into());
-        obj.disguise.shown_team = Some(Team::China);
+        obj.sensors.disguise.shown_template = Some("ChinaTroopCrawler".into());
+        obj.sensors.disguise.shown_team = Some(Team::China);
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let u = frame.objects.iter().find(|o| o.id == uid).expect("u");
@@ -279,8 +279,8 @@ fn weapon_and_stealth_freeze_from_host() {
     // pure stealth unit without disguise
     if let Some(obj) = logic.host_object_mut(uid) {
         obj.status.disguised = false;
-        obj.disguise.shown_template = None;
-        obj.disguise.shown_team = None;
+        obj.sensors.disguise.shown_template = None;
+        obj.sensors.disguise.shown_team = None;
     }
     let frame2 = PresentationFrame::try_build_from_logic(&mut logic, 1).unwrap();
     let u2 = frame2.objects.iter().find(|o| o.id == uid).expect("u2");
@@ -295,11 +295,11 @@ fn construction_and_veterancy_freeze_from_host() {
     let mut t = ThingTemplate::new("VetUnit");
     t.set_health(80.0);
     t.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("VetUnit".into(), t);
+    logic.definitions.templates.insert("VetUnit".into(), t);
     let mut tb = ThingTemplate::new("BuildMe");
     tb.set_health(200.0);
     tb.add_kind_of(KindOf::Structure);
-    logic.templates.insert("BuildMe".into(), tb);
+    logic.definitions.templates.insert("BuildMe".into(), tb);
     let uid = logic
         .create_object("VetUnit", Team::USA, glam::Vec3::new(1.0, 0.0, 0.0))
         .expect("u");
@@ -308,12 +308,12 @@ fn construction_and_veterancy_freeze_from_host() {
         .expect("b");
     if let Some(obj) = logic.host_object_mut(uid) {
         obj.set_dozer_task_build_target(Some(bid));
-        obj.experience.level = VeterancyLevel::Elite;
-        obj.experience.current = 420.0;
+        obj.veterancy.experience.level = VeterancyLevel::Elite;
+        obj.veterancy.experience.current = 420.0;
     }
     if let Some(obj) = logic.host_object_mut(bid) {
         obj.status.under_construction = true;
-        obj.construction.percent = 0.55;
+        obj.work.construction.percent = 0.55;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let u = frame.objects.iter().find(|o| o.id == uid).expect("u");
@@ -338,7 +338,7 @@ fn garrison_and_power_freeze_from_host() {
     let mut t = ThingTemplate::new("GarrBldg");
     t.set_health(300.0);
     t.add_kind_of(KindOf::Structure);
-    logic.templates.insert("GarrBldg".into(), t);
+    logic.definitions.templates.insert("GarrBldg".into(), t);
     let id = logic
         .create_object("GarrBldg", Team::USA, glam::Vec3::ZERO)
         .expect("b");
@@ -346,9 +346,9 @@ fn garrison_and_power_freeze_from_host() {
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.garrisoned_units = vec![ObjectId(10), ObjectId(11)];
         bd.max_garrison = 5;
-        obj.building_data = Some(Box::new(bd));
-        obj.production.power_provided = 10;
-        obj.production.power_consumed = 3;
+        obj.work.building_data = Some(Box::new(bd));
+        obj.work.production.power_provided = 10;
+        obj.work.production.power_consumed = 3;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
@@ -374,12 +374,12 @@ fn production_upgrade_queue_freezes_is_upgrade_and_ratio() {
     bar.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    logic.templates.insert("TestBarracks".into(), bar);
+    logic.definitions.templates.insert("TestBarracks".into(), bar);
     let bid = logic
         .create_object("TestBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
+        o.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
             crate::game_logic::buildings::BuildingType::Barracks,
         )));
     }
@@ -396,7 +396,7 @@ fn production_upgrade_queue_freezes_is_upgrade_and_ratio() {
     logic.process_commands();
     // Partial research progress residual (half of residual 1-frame ≈ tiny).
     if let Some(o) = logic.host_object_mut(bid) {
-        if let Some(bd) = o.building_data.as_mut() {
+        if let Some(bd) = o.work.building_data.as_mut() {
             if let Some(item) = bd.production_queue.first_mut() {
                 item.progress = item.total_time * 0.5;
             }
@@ -436,10 +436,10 @@ fn production_queue_freezes_from_building_data() {
     let mut t = ThingTemplate::new("ProdBldg");
     t.set_health(200.0);
     t.display_name = "Factory".into();
-    t.energy_production = Some(-10);
-    t.build_time = 22.;
+    t.power_plant.energy_production = Some(-10);
+    t.construction.build_time = 22.;
     t.add_kind_of(KindOf::Structure);
-    t.production_exit_metadata = Some(crate::game_logic::ProductionExitMetadata {
+    t.construction.production_exit_metadata = Some(crate::game_logic::ProductionExitMetadata {
         style: crate::game_logic::ProductionExitStyle::Default,
         unit_create_point: [0.0; 3],
         natural_rally_point: [0.0; 3],
@@ -449,7 +449,7 @@ fn production_queue_freezes_from_building_data() {
         use_spawn_rally_point: false,
         grant_temporary_stealth_frames: 0,
     });
-    logic.templates.insert("ProdBldg".into(), t);
+    logic.definitions.templates.insert("ProdBldg".into(), t);
     let id = logic
         .create_object("ProdBldg", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("b");
@@ -470,7 +470,7 @@ fn production_queue_freezes_from_building_data() {
             kind: crate::game_logic::buildings::ProductionKind::Unit,
         });
         bd.rally_point = Some(glam::Vec3::new(12.0, 0.0, 3.0));
-        obj.building_data = Some(Box::new(bd));
+        obj.work.building_data = Some(Box::new(bd));
         obj.set_guard_position_data(Some(glam::Vec3::new(1.0, 0.0, 1.0)));
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -481,12 +481,12 @@ fn production_queue_freezes_from_building_data() {
     {
         assert!(ro.production.can_repeat_production && ro.production.can_reorder_production);
         let next = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-        assert!(std::sync::Arc::ptr_eq(&frame.hud_templates, &next.hud_templates));
-        logic.templates.get_mut("ProdBldg").unwrap().display_name = "New factory".into();
+        assert!(std::sync::Arc::ptr_eq(&frame.hud.hud_templates, &next.hud.hud_templates));
+        logic.definitions.templates.get_mut("ProdBldg").unwrap().display_name = "New factory".into();
         logic.invalidate_build_facility_template_names_cache();
         let updated = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-        assert_eq!(updated.hud_templates["ProdBldg"].label, "New factory");
-        let old = &frame.hud_templates["ProdBldg"];
+        assert_eq!(updated.hud.hud_templates["ProdBldg"].label, "New factory");
+        let old = &frame.hud.hud_templates["ProdBldg"];
         assert_eq!((old.label.as_str(), old.energy, old.seconds), ("Factory", Some(-10), 22.));
     }
     assert!((ro.production.queue[0].progress - 0.4).abs() < 0.01);

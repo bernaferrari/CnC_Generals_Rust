@@ -62,7 +62,7 @@ fn initial_moving_ground_footprint(
     {
         return None;
     }
-    let [name] = object.thing().template.locomotor_set_names.as_slice() else {
+    let [name] = object.thing().template.locomotion.locomotor_set_names.as_slice() else {
         return None;
     };
     let locomotor = game_logic.resolve_receiving_locomotor(name)?;
@@ -91,9 +91,9 @@ impl SnapshotBuilder {
     ) -> SaveLoadResult<()> {
         // Validate every original template before clearing a receiving roster.
         // A missing authored definition cannot be reconstructed from saved HP.
-        if let Some(content) = &game_logic.object_content.receiving_module_content {
+        if let Some(content) = &game_logic.definitions.object_content.receiving_module_content {
             let projections = game_logic
-                .object_content.receiving_object_definitions
+                .definitions.object_content.receiving_object_definitions
                 .as_ref()
                 .ok_or_else(|| {
                     SaveLoadError::Corrupted("Receiving restore lacks host definitions".into())
@@ -155,8 +155,8 @@ impl SnapshotBuilder {
         // this candidate's own UpgradeCenter. Validate both catalogs before
         // restoring any objects, independently of their saved ID order.
         for id in saved_order {
-            if let Some(template) = game_logic.templates.get(&objects[id].template_name) {
-                if let Some(Err(error)) = &template.structure_topple_definition {
+            if let Some(template) = game_logic.definitions.templates.get(&objects[id].template_name) {
+                if let Some(Err(error)) = &template.destruction.structure_topple_definition {
                     return Err(SaveLoadError::Corrupted(format!(
                         "Cannot restore object {id}: {error}"
                     )));
@@ -171,7 +171,7 @@ impl SnapshotBuilder {
                                 entry.template_name
                             )));
                         }
-                    } else if !game_logic.templates.contains_key(&entry.template_name) {
+                    } else if !game_logic.definitions.templates.contains_key(&entry.template_name) {
                         return Err(SaveLoadError::Corrupted(format!(
                             "Queued production template '{}' is absent from loaded definitions",
                             entry.template_name
@@ -195,7 +195,7 @@ impl SnapshotBuilder {
         // objects. Resolve the independent parent pointers before callbacks.
         for (child, parent) in containment_parents {
             if let Some(object) = game_logic.host_object_mut(child) {
-                object.contained_by = Some(parent);
+                object.transit.contained_by = Some(parent);
             }
         }
 
@@ -294,11 +294,11 @@ impl SnapshotBuilder {
                 || object.modules.open_contain_door.is_some()
                 || object.modules.cave_contain.is_some()
             {
-                let cached = game_logic.templates.get(&object.template_name);
+                let cached = game_logic.definitions.templates.get(&object.template_name);
                 let rebuilt;
-                let template = if let Some(content) = &game_logic.object_content.receiving_module_content {
+                let template = if let Some(content) = &game_logic.definitions.object_content.receiving_module_content {
                     let definition = game_logic
-                        .object_content.receiving_object_definitions
+                        .definitions.object_content.receiving_object_definitions
                         .as_ref()
                         .and_then(|definitions| definitions.get(&object.template_name))
                         .ok_or_else(|| {
@@ -309,7 +309,7 @@ impl SnapshotBuilder {
                         })?;
                     if let Some(template) = cached.filter(|template| {
                         template
-                            .receiving_object_definition
+                            .modules.receiving_object_definition
                             .as_ref()
                             .is_some_and(|existing| std::sync::Arc::ptr_eq(existing, definition))
                     }) {
@@ -320,7 +320,7 @@ impl SnapshotBuilder {
                             definition,
                             definition.get_primary_texture(),
                             Some(content),
-                            game_logic.combat_rules.locomotor_definitions.receiving(),
+                            game_logic.rules.combat_rules.locomotor_definitions.receiving(),
                         )
                         .map_err(|error| {
                             SaveLoadError::Corrupted(format!(
@@ -334,7 +334,7 @@ impl SnapshotBuilder {
                     cached
                 };
                 if template.is_none_or(|template| {
-                    template.contain_module.kind == crate::game_logic::ContainModuleKind::None
+                    template.transport.contain_module.kind == crate::game_logic::ContainModuleKind::None
                 }) {
                     return Err(SaveLoadError::Corrupted(
                         "OpenContain state is attached to a non-container template".into(),
@@ -342,7 +342,7 @@ impl SnapshotBuilder {
                 }
                 if object.modules.cave_contain.is_some()
                     && template
-                        .is_none_or(|template| !template.contain_module.kind.is_cave_contain())
+                        .is_none_or(|template| !template.transport.contain_module.kind.is_cave_contain())
                 {
                     return Err(SaveLoadError::Corrupted(
                         "CaveContain state is attached to a non-cave template".into(),
@@ -359,12 +359,12 @@ impl SnapshotBuilder {
             let capsule = snapshot.modules.base_ai.as_ref().ok_or_else(|| {
                 SaveLoadError::Corrupted("saved Object lacks ReceivingBaseAI owner".into())
             })?;
-            let cached = game_logic.templates.get(&snapshot.template_name);
+            let cached = game_logic.definitions.templates.get(&snapshot.template_name);
             let rebuilt;
             let fallback;
-            let template = if let Some(content) = &game_logic.object_content.receiving_module_content {
+            let template = if let Some(content) = &game_logic.definitions.object_content.receiving_module_content {
                 let definition = game_logic
-                    .object_content.receiving_object_definitions
+                    .definitions.object_content.receiving_object_definitions
                     .as_ref()
                     .and_then(|definitions| definitions.get(&snapshot.template_name))
                     .ok_or_else(|| SaveLoadError::Corrupted(format!(
@@ -372,9 +372,9 @@ impl SnapshotBuilder {
                         snapshot.template_name
                     )))?;
                 if let Some(template) = cached.filter(|template| {
-                    template.receiving_object_definition.as_ref()
+                    template.modules.receiving_object_definition.as_ref()
                         .is_some_and(|existing| std::sync::Arc::ptr_eq(existing, definition))
-                        && template.receiving_client_template.is_some()
+                        && template.draw.receiving_client_template.is_some()
                 }) {
                     template
                 } else {
@@ -383,7 +383,7 @@ impl SnapshotBuilder {
                         definition,
                         definition.get_primary_texture(),
                         Some(content),
-                        game_logic.combat_rules.locomotor_definitions.receiving(),
+                        game_logic.rules.combat_rules.locomotor_definitions.receiving(),
                     ).map_err(|error| SaveLoadError::Corrupted(format!(
                         "Saved Object '{}' has an invalid receiving definition: {error}",
                         snapshot.template_name
@@ -394,7 +394,7 @@ impl SnapshotBuilder {
                             snapshot.template_name
                         ))
                     })?;
-                    template.receiving_client_template =
+                    template.draw.receiving_client_template =
                         Some(crate::game_logic::thing::ReceivingClientTemplate::new(plan));
                     rebuilt = template;
                     &rebuilt
@@ -435,7 +435,7 @@ impl SnapshotBuilder {
         // may not have the full INI catalog — synthesize a minimal template so
         // retail map saves remain restorable. Queued unit definitions are
         // validated against the loaded catalog before this fallback can run.
-        if game_logic.object_content.receiving_module_content.is_some()
+        if game_logic.definitions.object_content.receiving_module_content.is_some()
             && !game_logic.ensure_host_spawn_template(&snapshot.template_name)
         {
             return Err(SaveLoadError::Corrupted(format!(
@@ -444,7 +444,7 @@ impl SnapshotBuilder {
             )));
         }
         if game_logic
-            .templates
+            .definitions.templates
             .contains_key(snapshot.template_name.as_str())
         {
             game_logic
@@ -452,10 +452,10 @@ impl SnapshotBuilder {
                 .map_err(SaveLoadError::Corrupted)?;
         }
         let mut template =
-            if let Some(t) = game_logic.templates.get(snapshot.template_name.as_str()) {
+            if let Some(t) = game_logic.definitions.templates.get(snapshot.template_name.as_str()) {
                 t.clone()
             } else {
-                if game_logic.object_content.receiving_module_content.is_some() {
+                if game_logic.definitions.object_content.receiving_module_content.is_some() {
                     return Err(SaveLoadError::Corrupted(format!(
                         "Receiving template '{}' was not admitted",
                         snapshot.template_name,
@@ -464,7 +464,7 @@ impl SnapshotBuilder {
                 let mut t = ThingTemplate::new(&snapshot.template_name);
                 t.set_health(snapshot.health.maximum.max(1.0));
                 game_logic
-                    .templates
+                    .definitions.templates
                     .insert(snapshot.template_name.clone(), t.clone());
                 log::debug!(
                     "Synthesized template '{}' while restoring object {}",
@@ -474,20 +474,20 @@ impl SnapshotBuilder {
                 t
             };
 
-        if let Some(catalog) = game_logic.combat_rules.armor_definitions.as_ref() {
-            template.armor_definitions = Some(catalog.clone());
+        if let Some(catalog) = game_logic.rules.combat_rules.armor_definitions.as_ref() {
+            template.body.armor_definitions = Some(catalog.clone());
         }
 
         if let Some(kind) = snapshot.lifecycle.body_kind {
-            template.body_kind = Some(kind);
+            template.body.body_kind = Some(kind);
         }
         if let Some(runtime) = &snapshot.lifecycle.native_lifecycle {
-            template.native_lifecycle_definitions = Some(runtime.definitions.clone());
+            template.modules.native_lifecycle_definitions = Some(runtime.definitions.clone());
         }
-        if let Some(catalog) = game_logic.combat_rules.weapon_definitions.as_ref() {
+        if let Some(catalog) = game_logic.rules.combat_rules.weapon_definitions.as_ref() {
             template.bind_receiving_weapon_sets(catalog);
         }
-        if let Some(Err(error)) = &template.structure_topple_definition {
+        if let Some(Err(error)) = &template.destruction.structure_topple_definition {
             return Err(SaveLoadError::Corrupted(format!(
                 "Cannot restore object {}: {error}",
                 snapshot.id
@@ -499,9 +499,9 @@ impl SnapshotBuilder {
         // Object::addValue reads friend_getBuildCost from this same template.
         // Restore must initialize the canonical payload just as factory birth
         // does; the saved previous-cell receipt is only the undo payload.
-        let partition_cash = template.build_cost.supplies;
+        let partition_cash = template.construction.build_cost.supplies;
         let receiving_partition_threat = game_logic
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .map(|_| u32::from(template.get_threat_value()));
         let frame = game_logic.get_current_frame() as u32;
@@ -517,24 +517,24 @@ impl SnapshotBuilder {
         );
         // StealthUpdate construction consumes the client pulse draw before
         // restore overwrites the saved module state and CAN_STEALTH.
-        object.construct_stealth_update(frame, &mut game_logic.session_view.client_random);
-        object.stealth_update.allowed_frame = snapshot.stealth.runtime.allowed_frame;
-        object.stealth_update.detection_expires_frame = snapshot.stealth.runtime.detection_expires_frame;
-        object.vision.partition_cash_value = partition_cash;
+        object.construct_stealth_update(frame, &mut game_logic.view.session_view.client_random);
+        object.sensors.stealth_update.allowed_frame = snapshot.stealth.runtime.allowed_frame;
+        object.sensors.stealth_update.detection_expires_frame = snapshot.stealth.runtime.detection_expires_frame;
+        object.sensors.vision.partition_cash_value = partition_cash;
         if let Some(threat) = receiving_partition_threat {
-            object.vision.partition_threat_value = threat;
+            object.sensors.vision.partition_threat_value = threat;
         }
-        object.native_lifecycle = snapshot.lifecycle.native_lifecycle.clone();
-        object.appearance.debris_draw = snapshot.debris_draw.clone().map(Into::into);
-        object.passengers.initial_transport_payload_created = snapshot.lifecycle.initial_transport_payload_created;
+        object.life.native_lifecycle = snapshot.lifecycle.native_lifecycle.clone();
+        object.display.appearance.debris_draw = snapshot.debris_draw.clone().map(Into::into);
+        object.transit.passengers.initial_transport_payload_created = snapshot.lifecycle.initial_transport_payload_created;
         object.bind_physics_rules(
-            game_logic.combat_rules.physics_definitions.effective,
-            game_logic.combat_rules.physics_definitions.base.gravity,
+            game_logic.rules.combat_rules.physics_definitions.effective,
+            game_logic.rules.combat_rules.physics_definitions.base.gravity,
         );
         // C++ Object::xfer (`Object.cpp:4068`) persists `m_name` independently
         // of the template. Constructor leaves it empty; the world tail
         // writes the instance name after every object exists.
-        object.name.clear();
+        object.identity.name.clear();
 
         // C++ Object ctor instantiates template modules (TransportContain,
         // StealthUpdate, StealthDetectorUpdate) before those modules xfer
@@ -575,7 +575,7 @@ impl SnapshotBuilder {
         };
         // Object::xfer restores m_layer before its behavior modules.
         if let Some(layer) = snapshot.lifecycle.current_layer {
-            object.pathfind_layer = layer;
+            object.motion.pathfind_layer = layer;
         }
         // The first physics pass tests height above ground before it samples
         // terrain. A zero constructor cache would wake stationary map props on
@@ -583,7 +583,7 @@ impl SnapshotBuilder {
         let position = object.get_position();
         if let Some(height) = game_logic.terrain_ground_height_at(position) {
             let ground = game_logic.pathfinding_system.grid.layer_height_clipped(
-                position, object.pathfind_layer, height,
+                position, object.motion.pathfind_layer, height,
             );
             object.set_ground_height_residual(ground, true);
         }
@@ -620,35 +620,35 @@ impl SnapshotBuilder {
         // C++ ExperienceTracker::xfer transfers XP/rank verbatim, and its
         // loadPostProcess is empty. This required object record is authoritative,
         // including zero XP; summary events/bonuses must not replay promotions.
-        object.experience = snapshot.experience.clone();
+        object.veterancy.experience = snapshot.experience.clone();
 
         let [primary, secondary, tertiary] = snapshot
             .weapons
             .each_ref()
             .map(|slot| slot.as_ref().map(|saved| saved.weapon.clone()));
-        object.weapon = primary;
-        object.secondary_weapon = secondary;
-        object.tertiary_weapon = tertiary;
+        object.armament.weapon = primary;
+        object.armament.secondary_weapon = secondary.map(Box::new);
+        object.armament.tertiary_weapon = tertiary.map(Box::new);
         // Source-keyed ownership of temporary behaviors. A missing record must not manufacture runtime state from a
         // template name; it remains an explicitly inactive bundle.
         if let Some(runtime) = &snapshot.temporary_weapon_runtime {
             let template = &object.thing().template;
             if !runtime.matches_metadata(
-                &template.fire_weapon_when_damaged_behaviors,
-                &template.fire_weapon_when_dead_behaviors,
+                &template.weapons.fire_weapon_when_damaged_behaviors,
+                &template.weapons.fire_weapon_when_dead_behaviors,
             ) {
                 return Err(SaveLoadError::Corrupted(format!(
                     "Temporary Weapon runtime source mismatch for object {}",
                     snapshot.id
                 )));
             }
-            object.powers.temporary_weapon_runtime = runtime.clone();
+            object.abilities.powers.temporary_weapon_runtime = runtime.clone();
         } else {
-            object.powers.temporary_weapon_runtime =
+            object.abilities.powers.temporary_weapon_runtime =
                 generals_sim::weapon::temporary::TemporaryWeaponRuntimeBundle::default();
         }
-        object.bonuses.target_faerie_fire = snapshot.weapon_bonus_target_faerie_fire;
-        object.bonuses.garrisoned = snapshot.weapon_bonus_garrisoned;
+        object.armament.bonuses.target_faerie_fire = snapshot.weapon_bonus_target_faerie_fire;
+        object.armament.bonuses.garrisoned = snapshot.weapon_bonus_garrisoned;
         // Restore only the normalized accepted-discharge marker. A zero
         // sequence or malformed slot fails closed inside Object, so stale AI
         // fire-intent data can never become a post-load visual replay cue.
@@ -659,52 +659,52 @@ impl SnapshotBuilder {
             snapshot.last_weapon_discharge_frame,
         );
         // Scripted weapon removal can leave the selected slot empty.
-        if object.weapon_slot(object.firing.active_weapon_slot).is_none() {
-            object.firing.active_weapon_slot = object.first_available_weapon_slot().unwrap_or(0);
+        if object.armament.slot(object.armament.firing.active_weapon_slot).is_none() {
+            object.armament.firing.active_weapon_slot = object.armament.first_available_slot().unwrap_or(0);
         }
         // Persisted lock state is only valid when it names a real restored
         // WeaponSet slot.  Unknown/old slot ordinals fail closed.
         if snapshot.status.weapon_lock_type != WeaponLockType::NotLocked
             && object
-                .weapon_slot(snapshot.status.weapon_lock_slot)
+                .armament.slot(snapshot.status.weapon_lock_slot)
                 .is_some()
         {
-            object.firing.weapon_lock_type = snapshot.status.weapon_lock_type;
-            object.firing.weapon_lock_slot = snapshot.status.weapon_lock_slot;
-            object.firing.active_weapon_slot = snapshot.status.weapon_lock_slot;
+            object.armament.firing.weapon_lock_type = snapshot.status.weapon_lock_type;
+            object.armament.firing.weapon_lock_slot = snapshot.status.weapon_lock_slot;
+            object.armament.firing.active_weapon_slot = snapshot.status.weapon_lock_slot;
         } else {
-            object.firing.weapon_lock_type = WeaponLockType::NotLocked;
-            object.firing.weapon_lock_slot = object.firing.active_weapon_slot;
+            object.armament.firing.weapon_lock_type = WeaponLockType::NotLocked;
+            object.armament.firing.weapon_lock_slot = object.armament.firing.active_weapon_slot;
         }
-        object.occupants = snapshot.contained_objects.clone();
-        object.interactions.hacker_disable_channel = snapshot.hacker_disable_channel;
-        object.producer_id = snapshot.producer_id.filter(|id| id.0 != 0);
+        object.transit.occupants = snapshot.contained_objects.clone();
+        object.abilities.interactions.hacker_disable_channel = snapshot.hacker_disable_channel;
+        object.work.producer_id = snapshot.producer_id.filter(|id| id.0 != 0);
 
         object.owner_player_id = snapshot.owner_player_id;
         // These are saved state. The live order setter can change the AI state.
-        object.target = snapshot.target;
-        object.target_location = snapshot.target_location;
+        object.targeting.target = snapshot.target;
+        object.targeting.target_location = snapshot.target_location;
         let supply = &snapshot.supply;
-        object.supply.preferred_dock_id = supply.preferred_dock_id;
-        object.supply.starter_spawned = supply.supply_center_spawn_behavior_fired;
-        object.supply.truck_state = supply.supply_truck_state;
-        object.supply.force_pending = supply.supply_truck_force_pending;
-        object.supply.next_dock_action_frame = supply.supply_truck_next_dock_action_frame;
+        object.work.supply.preferred_dock_id = supply.preferred_dock_id;
+        object.work.supply.starter_spawned = supply.supply_center_spawn_behavior_fired;
+        object.work.supply.truck_state = supply.supply_truck_state;
+        object.work.supply.force_pending = supply.supply_truck_force_pending;
+        object.work.supply.next_dock_action_frame = supply.supply_truck_next_dock_action_frame;
         object.set_stored_supplies(supply.generic_stored_supplies);
-        if object.thing().template.supply_truck_metadata.is_some() {
+        if object.thing().template.docking.supply_truck_metadata.is_some() {
             object.set_carried_supply_boxes(supply.stored_supply_boxes);
         }
         // C++ SupplyWarehouseDockUpdate::loadPostProcess updates its drawable.
-        if object.thing().template.dock_kind == crate::game_logic::DockKind::SupplyWarehouse {
+        if object.thing().template.docking.dock_kind == crate::game_logic::DockKind::SupplyWarehouse {
             object.set_warehouse_boxes(supply.warehouse_boxes);
         }
 
         // C++ TempWeaponBonusHelper::xfer (`TempWeaponBonusHelper.cpp:112-113`)
         // writes m_currentBonus + m_frameToRemove. Absent/default tails stay
         // inactive (fail-closed).
-        object.bonuses.frenzy = snapshot.weapon_bonus_frenzy;
-        object.bonuses.frenzy_level = snapshot.weapon_bonus_frenzy_level;
-        object.bonuses.frenzy_until_frame = snapshot.weapon_bonus_frenzy_until_frame;
+        object.armament.bonuses.frenzy = snapshot.weapon_bonus_frenzy;
+        object.armament.bonuses.frenzy_level = snapshot.weapon_bonus_frenzy_level;
+        object.armament.bonuses.frenzy_until_frame = snapshot.weapon_bonus_frenzy_until_frame;
 
         self.restore_object_type_data(&snapshot.object_type, &mut object)?;
         self.restore_object_modules(
@@ -720,8 +720,8 @@ impl SnapshotBuilder {
         // object has been inserted below.  Object snapshots are restored in
         // ID order, so validating a target here would incorrectly erase a
         // valid channel whose target happens to be restored later.
-        if let Some(channel) = object.interactions.hacker_disable_channel {
-            if object.thing().template.hacker_disable_building.is_some() && object.is_alive() {
+        if let Some(channel) = object.abilities.interactions.hacker_disable_channel {
+            if object.thing().template.powers.hacker_disable_building.is_some() && object.is_alive() {
                 object.set_ai_state(
                     AIState::SpecialAbility,
                     game_logic.get_frame(),
@@ -734,7 +734,7 @@ impl SnapshotBuilder {
             } else {
                 // A malformed/current save must not revive a guessed hacker
                 // channel.  Clear it before the object becomes live.
-                object.interactions.hacker_disable_channel = None;
+                object.abilities.interactions.hacker_disable_channel = None;
                 object.set_status_using_ability(false);
                 object.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                     &mut game_logic.queued_audio_events,
@@ -775,7 +775,7 @@ impl SnapshotBuilder {
         object.status.under_construction = status.under_construction;
         object.status.sold = status.sold;
         object.status.reconstructing = status.reconstructing;
-        object.construction.power_admitted = status.construction_power_admitted;
+        object.work.construction.power_admitted = status.construction_power_admitted;
         object.status.moving = status.moving;
         object.status.attacking = status.attacking;
         object.status.airborne_target = status.airborne_target;
@@ -810,7 +810,7 @@ impl SnapshotBuilder {
         object.core.script_unsellable = status.script_unsellable;
         object.core.script_unstealthed = status.script_unstealthed;
         // Drawable residual: restore StealthLook ordinal.
-        object.appearance.camo_stealth_look = status.camo_stealth_look;
+        object.display.appearance.camo_stealth_look = status.camo_stealth_look;
         // C++ StealthUpdate::xfer (`StealthUpdate.cpp:1127-1130`) persists
         // m_stealthAllowedFrame + m_detectionExpiresFrame. Without the expiry
         // frame, host update_stealth_and_detection requires >0 and DETECTED
@@ -830,13 +830,13 @@ impl SnapshotBuilder {
         object.status.parachute_landing_override = status.parachute_landing_override;
         object.status.parachute_landing_override_set = status.parachute_landing_override_set;
         object.status.faerie_fire = status.faerie_fire;
-        object.damage.faerie_fire_until_frame = status.faerie_fire_until_frame;
-        object.damage.status_damage_tracked = status.status_damage_tracked.clone();
-        object.damage.status_damage_heal_frame = status.status_damage_heal_frame;
+        object.condition.damage.faerie_fire_until_frame = status.faerie_fire_until_frame;
+        object.condition.damage.status_damage_tracked = status.status_damage_tracked.clone();
+        object.condition.damage.status_damage_heal_frame = status.status_damage_heal_frame;
         object.status.disabled_held = status.disabled_held;
         object.status.disabled_held_until_frame = status.disabled_held_until_frame;
 
-        object.firing.active_weapon_slot = status.active_weapon_slot;
+        object.armament.firing.active_weapon_slot = status.active_weapon_slot;
 
         // Not represented in `ObjectStatus` in `Code/Main/src/game_logic/mod.rs`.
         let _ = status.on_fire;
@@ -853,37 +853,37 @@ impl SnapshotBuilder {
     ) -> SaveLoadResult<()> {
         if let Some(player_id) = modules.open_contain_entered {
             if game_logic.get_player(player_id).is_none()
-                || object.get_template().contain_module.kind
+                || object.get_template().transport.contain_module.kind
                     == crate::game_logic::ContainModuleKind::None
             {
                 return Err(SaveLoadError::Corrupted(
                     "OpenContain entrant has no receiving player or container".into(),
                 ));
             }
-            object.passengers.player_who_entered = Some(player_id);
+            object.transit.passengers.player_who_entered = Some(player_id);
         }
         if let Some(countdown) = modules.open_contain_door {
-            if object.get_template().contain_module.kind
+            if object.get_template().transport.contain_module.kind
                 == crate::game_logic::ContainModuleKind::None
             {
                 return Err(SaveLoadError::Corrupted(
                     "OpenContain door timer has no receiving container".into(),
                 ));
             }
-            object.passengers.containment_door =
+            object.transit.passengers.containment_door =
                 generals_sim::containment_door::OpenContainDoor::from_countdown(countdown);
         }
         if let Some(payload) = &modules.cave_contain {
-            if !object.get_template().contain_module.kind.is_cave_contain() {
+            if !object.get_template().transport.contain_module.kind.is_cave_contain() {
                 return Err(SaveLoadError::Corrupted(
                     "CaveContain state has no receiving cave".into(),
                 ));
             }
-            object.passengers.cave_needs_build_complete = payload.needs_build_complete;
-            object.passengers.cave_index = payload.cave_index;
+            object.transit.passengers.cave_needs_build_complete = payload.needs_build_complete;
+            object.transit.passengers.cave_index = payload.cave_index;
         }
         if let Some(status) = modules.active_weapon_status {
-            object.firing.weapon_fire_status = status;
+            object.armament.firing.weapon_fire_status = status;
         }
         if let Some(panic) = &modules.panic {
             // C++ AIFollowWaypointPathState::computeGoal initializes
@@ -923,7 +923,7 @@ impl SnapshotBuilder {
                 ));
             }
             let terrain_owner_handle =
-                std::sync::Arc::clone(game_logic.world_services.terrain());
+                std::sync::Arc::clone(game_logic.services.world_services.terrain());
             let terrain = terrain_owner_handle.read().map_err(|_| {
                 SaveLoadError::Corrupted(
                     "AI_PANIC waypoint catalog is unavailable".to_owned(),
@@ -946,19 +946,19 @@ impl SnapshotBuilder {
         if let Some(state) = modules.queue_exit {
             if !object
                 .get_template()
-                .production_exit_metadata
+                .construction.production_exit_metadata
                 .is_some_and(|m| m.is_queue())
             {
                 return Err(SaveLoadError::Corrupted(
                     "QueueExit continuation has no receiving module".into(),
                 ));
             }
-            object.production.production_exit_state = state;
+            object.work.production.production_exit_state = state;
         }
         if let Some(snapshot) = &modules.production {
-            if object.building_data.is_none() {
-                let building_type = BuildingType::from_template_name(&object.template_name);
-                object.building_data = Some(Box::new(BuildingData::new(building_type)));
+            if object.work.building_data.is_none() {
+                let building_type = BuildingType::from_template_name(&object.identity.template_name);
+                object.work.building_data = Some(Box::new(BuildingData::new(building_type)));
             }
 
             // A saved controlling player can be defeated but retained.
@@ -981,12 +981,12 @@ impl SnapshotBuilder {
                         .map(|player| player.id)
                 }
             };
-            if let Some(building_data) = object.building_data.as_mut() {
+            if let Some(building_data) = object.work.building_data.as_mut() {
                 building_data.rally_point = snapshot.rally_point;
                 building_data.production_queue.clear();
 
                 for (index, entry) in snapshot.production_queue.iter().enumerate() {
-                    let template = game_logic.templates.get(&entry.template_name);
+                    let template = game_logic.definitions.templates.get(&entry.template_name);
                     // C++ ProductionUpdate::update recomputes the integer
                     // threshold from UpgradeTemplate::calcTimeToBuild
                     // (m_buildTime * LOGICFRAMES_PER_SECOND). Upgrade.ini
@@ -1027,7 +1027,7 @@ impl SnapshotBuilder {
                         game_logic.modified_build_time_seconds(
                             player_id,
                             &entry.template_name,
-                            template.build_time,
+                            template.construction.build_time,
                         )
                     };
                     // Upgrade.cpp:154–156 has only a money cost.
@@ -1036,7 +1036,7 @@ impl SnapshotBuilder {
                     let template_power = if entry.is_upgrade {
                         0
                     } else {
-                        template.map(|t| t.build_cost.power).unwrap_or(0)
+                        template.map(|t| t.construction.build_cost.power).unwrap_or(0)
                     };
 
                     let mut progress = entry.progress.max(0.0);
@@ -1070,7 +1070,7 @@ impl SnapshotBuilder {
             }
         }
         if let Some(snapshot) = &modules.upgrade {
-            object.upgrades.applied_upgrades = snapshot
+            object.armament.upgrades.applied_upgrades = snapshot
                 .active_upgrades
                 .iter()
                 .filter(|name| !name.trim().is_empty())
@@ -1085,15 +1085,15 @@ impl SnapshotBuilder {
             if snapshot.contain_type == "ListeningOutpost"
                 && !object.is_listening_outpost_style_container()
             {
-                object.passengers.is_listening_outpost_transport = true;
-                object.passengers.passengers_allowed_to_fire = true;
-                object.passengers.armed_riders_upgrade_weapon_set = true;
-                object.detector.enabled = true;
-                object.detector.range = crate::game_logic::host_listening_outpost::LISTENING_OUTPOST_DETECTION_RANGE;
+                object.transit.passengers.is_listening_outpost_transport = true;
+                object.transit.passengers.passengers_allowed_to_fire = true;
+                object.transit.passengers.armed_riders_upgrade_weapon_set = true;
+                object.sensors.detector.enabled = true;
+                object.sensors.detector.range = crate::game_logic::host_listening_outpost::LISTENING_OUTPOST_DETECTION_RANGE;
                 object.template_mut().add_kind_of(KindOf::Attackable);
             }
             if snapshot.max_capacity > 0 {
-                object.passengers.max_transport = snapshot.max_capacity;
+                object.transit.passengers.max_transport = snapshot.max_capacity;
             }
         }
 
@@ -1123,12 +1123,12 @@ impl SnapshotBuilder {
         object: &mut Object,
     ) -> SaveLoadResult<()> {
         match object_type {
-            ObjectTypeSnapshot::Infantry => object.object_type = ObjectType::Infantry,
-            ObjectTypeSnapshot::Vehicle => object.object_type = ObjectType::Vehicle,
-            ObjectTypeSnapshot::Aircraft => object.object_type = ObjectType::Aircraft,
+            ObjectTypeSnapshot::Infantry => object.identity.object_type = ObjectType::Infantry,
+            ObjectTypeSnapshot::Vehicle => object.identity.object_type = ObjectType::Vehicle,
+            ObjectTypeSnapshot::Aircraft => object.identity.object_type = ObjectType::Aircraft,
             ObjectTypeSnapshot::Building(building_snapshot) => {
-                object.object_type = ObjectType::Building;
-                if let Some(building) = &mut object.building_data {
+                object.identity.object_type = ObjectType::Building;
+                if let Some(building) = &mut object.work.building_data {
                     building.original_team_instance_id = building_snapshot.original_garrison_team_id;
                 } else if building_snapshot.original_garrison_team_id.is_some() {
                     return Err(SaveLoadError::Corrupted(format!(
@@ -1136,23 +1136,23 @@ impl SnapshotBuilder {
                         object.id
                     )));
                 }
-                object.construction.percent = building_snapshot.construction_progress;
+                object.work.construction.percent = building_snapshot.construction_progress;
                 let template = object.get_template();
-                let detached = template.receiving_client_template.is_none();
-                let has_power_bonus = template.energy_bonus.unwrap_or(0) != 0;
+                let detached = template.draw.receiving_client_template.is_none();
+                let has_power_bonus = template.power_plant.energy_bonus.unwrap_or(0) != 0;
                 // Original consumption comes from the receiving template.
                 // Detached objects lack that binding and keep the recorded value.
                 if detached {
-                    object.production.power_consumed = building_snapshot.power_required;
+                    object.work.production.power_consumed = building_snapshot.power_required;
                 }
                 // An upgrade can change gross production during a match.
                 if detached || has_power_bonus {
-                    object.production.power_provided = building_snapshot.power_provided;
+                    object.work.production.power_provided = building_snapshot.power_provided;
                 }
             }
-            ObjectTypeSnapshot::Projectile => object.object_type = ObjectType::Projectile,
-            ObjectTypeSnapshot::Supply => object.object_type = ObjectType::Supply,
-            ObjectTypeSnapshot::Neutral => object.object_type = ObjectType::Neutral,
+            ObjectTypeSnapshot::Projectile => object.identity.object_type = ObjectType::Projectile,
+            ObjectTypeSnapshot::Supply => object.identity.object_type = ObjectType::Supply,
+            ObjectTypeSnapshot::Neutral => object.identity.object_type = ObjectType::Neutral,
         }
 
         Ok(())
@@ -1172,8 +1172,8 @@ impl SnapshotBuilder {
         let receiving_frame = game_logic.get_frame();
         if let Some(channel) = snapshot.hacker_disable_channel {
             let source_live = game_logic.host_object(snapshot.id).is_some_and(|source| {
-                source.interactions.hacker_disable_channel == Some(channel)
-                    && source.thing().template.hacker_disable_building.is_some()
+                source.abilities.interactions.hacker_disable_channel == Some(channel)
+                    && source.thing().template.powers.hacker_disable_building.is_some()
                     && source.is_alive()
             });
             let target_live = game_logic
@@ -1189,7 +1189,7 @@ impl SnapshotBuilder {
             } else if let Some((source, audio)) =
                 game_logic.host_object_and_audio_events_mut(snapshot.id)
             {
-                source.interactions.hacker_disable_channel = None;
+                source.abilities.interactions.hacker_disable_channel = None;
                 source.set_status_using_ability(false);
                 source.clear_target(&mut crate::game_logic::ObjectAudio::queue(audio));
                 if source.ai_state() == AIState::SpecialAbility {
@@ -1344,7 +1344,7 @@ impl SnapshotBuilder {
         game_logic
             .admit_saved_terrain_height_map(raw)
             .map_err(SaveLoadError::Corrupted)?;
-        game_logic.environment.ground_surface = surface;
+        game_logic.battle.environment.ground_surface = surface;
         game_logic.rebuild_receiving_partition_terrain();
 
         if let TerrainHeightSnapshot::Coarse(samples) = &terrain_snapshot.heights
@@ -1537,15 +1537,15 @@ impl SnapshotBuilder {
     /// list. Host HUD / capacity use `BuildingData.garrisoned_units`, which
     /// is a live mirror of `Object.occupants` and must be rebuilt on load.
     pub(super) fn rebuild_garrisoned_units_from_occupants(object: &mut Object) {
-        if object.building_data.is_none() {
-            if object.object_type != ObjectType::Building {
+        if object.work.building_data.is_none() {
+            if object.identity.object_type != ObjectType::Building {
                 return;
             }
-            let building_type = BuildingType::from_template_name(&object.template_name);
-            object.building_data = Some(Box::new(BuildingData::new(building_type)));
+            let building_type = BuildingType::from_template_name(&object.identity.template_name);
+            object.work.building_data = Some(Box::new(BuildingData::new(building_type)));
         }
-        if let Some(building) = object.building_data.as_mut() {
-            building.garrisoned_units = object.occupants.clone();
+        if let Some(building) = object.work.building_data.as_mut() {
+            building.garrisoned_units = object.transit.occupants.clone();
         }
     }
 
@@ -1572,7 +1572,7 @@ mod admission_lifetime_tests {
         let mut template = ThingTemplate::new("RestoreAdmissionOwner");
         template.set_health(100.);
         world
-            .templates
+            .definitions.templates
             .insert(template.name.clone(), template.clone());
         let id = ObjectId(717);
         world.add_object(Object::new(template, id, Team::USA));
@@ -1586,21 +1586,21 @@ mod admission_lifetime_tests {
         let snapshot = builder.create_world_snapshot(&source).unwrap();
         let (mut receiver, _) = world();
         let (peer, _) = world();
-        receiver.frame = 919;
+        receiver.timing.frame = 919;
         let _ = receiver.destroy_object(id);
         let before_queue =
             generals_save::codec::encode(&receiver.pending_object_removal_snapshot()).unwrap();
-        let before_generation = receiver.host_object(id).unwrap().visual_object_generation;
+        let before_generation = receiver.host_object(id).unwrap().display.visual_object_generation;
         let before_order = receiver.objects.ordered_ids().to_vec();
         let before_audio = receiver.queued_audio_events.len();
         let error = builder
             .restore_from_snapshot(&snapshot, &mut receiver)
             .unwrap_err();
         assert!(error.to_string().contains("retirement must finish"));
-        assert_eq!(receiver.frame, 919);
+        assert_eq!(receiver.timing.frame, 919);
         assert_eq!(receiver.objects.ordered_ids(), before_order);
         assert_eq!(
-            receiver.host_object(id).unwrap().visual_object_generation,
+            receiver.host_object(id).unwrap().display.visual_object_generation,
             before_generation
         );
         assert!(receiver.host_object(id).unwrap().status.destroyed);
@@ -1624,8 +1624,8 @@ mod admission_lifetime_tests {
         let snapshot = builder.create_world_snapshot(&source).unwrap();
         let valid_bytes = snapshot.to_bytes().unwrap();
         let (mut receiver, _) = world();
-        receiver.frame = 421;
-        let before_generation = receiver.host_object(id).unwrap().visual_object_generation;
+        receiver.timing.frame = 421;
+        let before_generation = receiver.host_object(id).unwrap().display.visual_object_generation;
         let before_order = receiver.objects.ordered_ids().to_vec();
         let before_audio = receiver.queued_audio_events.len();
 
@@ -1637,10 +1637,10 @@ mod admission_lifetime_tests {
             .restore_from_snapshot(&decoded, &mut receiver)
             .unwrap_err();
         assert!(error.to_string().contains("lacks ReceivingBaseAI owner"), "{error}");
-        assert_eq!(receiver.frame, 421);
+        assert_eq!(receiver.timing.frame, 421);
         assert_eq!(receiver.objects.ordered_ids(), before_order);
         assert_eq!(
-            receiver.host_object(id).unwrap().visual_object_generation,
+            receiver.host_object(id).unwrap().display.visual_object_generation,
             before_generation
         );
         assert_eq!(receiver.queued_audio_events.len(), before_audio);
@@ -1649,7 +1649,7 @@ mod admission_lifetime_tests {
         builder
             .restore_from_snapshot(&decoded, &mut receiver)
             .unwrap();
-        assert_eq!(receiver.frame, source.frame);
+        assert_eq!(receiver.timing.frame, source.timing.frame);
         assert_eq!(receiver.objects.ordered_ids(), source.objects.ordered_ids());
     }
 
@@ -1659,10 +1659,10 @@ mod admission_lifetime_tests {
         let builder = SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
         let (mut receiver, _) = world();
-        receiver.frame = 421;
-        let before_generation = receiver.host_object(id).unwrap().visual_object_generation;
+        receiver.timing.frame = 421;
+        let before_generation = receiver.host_object(id).unwrap().display.visual_object_generation;
         let before_audio = receiver.queued_audio_events.len();
-        let mut before_templates: Vec<_> = receiver.templates.keys().cloned().collect();
+        let mut before_templates: Vec<_> = receiver.definitions.templates.keys().cloned().collect();
         before_templates.sort();
         let mut row = snapshot.objects[&id].clone();
         row.template_name = "MissingTemplateShouldNotBeAdmitted".into();
@@ -1673,13 +1673,13 @@ mod admission_lifetime_tests {
             .restore_from_snapshot(&snapshot, &mut receiver)
             .unwrap_err();
         assert!(error.to_string().contains("roster key"));
-        assert_eq!(receiver.frame, 421);
+        assert_eq!(receiver.timing.frame, 421);
         assert_eq!(
-            receiver.host_object(id).unwrap().visual_object_generation,
+            receiver.host_object(id).unwrap().display.visual_object_generation,
             before_generation
         );
         assert_eq!(receiver.queued_audio_events.len(), before_audio);
-        let mut after_templates: Vec<_> = receiver.templates.keys().cloned().collect();
+        let mut after_templates: Vec<_> = receiver.definitions.templates.keys().cloned().collect();
         after_templates.sort();
         assert_eq!(before_templates, after_templates);
         assert!(receiver.pending_object_removal_snapshot().is_empty());

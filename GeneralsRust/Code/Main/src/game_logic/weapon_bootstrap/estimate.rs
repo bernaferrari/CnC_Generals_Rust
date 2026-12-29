@@ -73,7 +73,7 @@ pub fn host_estimate_victim_from_object(
         kind_booby_trap: v.is_kind_of(KindOf::BoobyTrap),
         kind_demo_trap: v.is_kind_of(KindOf::DemoTrap),
         under_construction: v.status.under_construction,
-        contain_count: (v.thing().template.contain_module.kind != crate::game_logic::ContainModuleKind::None)
+        contain_count: (v.thing().template.transport.contain_module.kind != crate::game_logic::ContainModuleKind::None)
             .then_some(contain_count),
         garrisonable: v.is_garrison_contain(),
         immune_to_clear_building: v.is_immune_to_clear_building_attacks(),

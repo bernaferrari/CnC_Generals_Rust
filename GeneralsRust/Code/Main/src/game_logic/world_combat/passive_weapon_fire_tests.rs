@@ -110,17 +110,17 @@ fn world(state: AIState, delay: f32, slot: u8) -> GameLogic {
     );
     let source = game.host_object_mut(SOURCE).unwrap();
     source.restore_ai_state(state);
-    source.contained_by = Some(ObjectId(98403));
-    source.weapon.as_mut().unwrap().last_fire_time = -10.0;
+    source.transit.contained_by = Some(ObjectId(98403));
+    source.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     assert!(source.set_weapon_barrel_count_for_slot(slot, 3));
-    game.frame = 30;
+    game.timing.frame = 30;
     game
 }
 fn health(game: &GameLogic) -> f32 {
-    game.host_object(TARGET).unwrap().health.current
+    game.host_object(TARGET).unwrap().active_body_ledger.health.current
 }
 fn delayed(game: &GameLogic) -> usize {
-    crate::game_logic::combat::live_projectileless_delayed_count_for_test(&game.combat_system)
+    crate::game_logic::combat::live_projectileless_delayed_count_for_test(&game.weapons.combat_system)
 }
 fn admit_passive_container(game: &mut GameLogic, state: AIState) {
     let name = if state == AIState::Garrisoned {
@@ -131,7 +131,7 @@ fn admit_passive_container(game: &mut GameLogic, state: AIState) {
     game.set_next_object_id_for_restore(ObjectId(98403));
     let container = game.create_object_for_player(name, 0, MUZZLE).unwrap();
     assert_eq!(container, ObjectId(98403));
-    game.host_object_mut(container).unwrap().occupants.push(SOURCE);
+    game.host_object_mut(container).unwrap().transit.occupants.push(SOURCE);
     // Real containment keeps the rider at the container's position; the
     // accepted projectileless shot rereads that source pose for its delay.
     game.set_fixture_object_position(SOURCE, MUZZLE);
@@ -154,13 +154,13 @@ fn authored_held_passengers_obey_each_containers_fire_permission() {
         let victim = game.create_object("Enemy", Team::GLA, Vec3::new(30.0, 0.0, 0.0)).unwrap();
         let garrison = container_name == "WindowBunker";
         let host = game.host_object_mut(container).unwrap();
-        host.occupants.push(rider);
+        host.transit.occupants.push(rider);
         host.status.disabled_subdued = subdued;
         let child = game.host_object_mut(rider).unwrap();
-        child.contained_by = Some(container);
+        child.transit.contained_by = Some(container);
         child.set_status_disabled_held(true);
         child.restore_ai_state(if garrison { AIState::Garrisoned } else { AIState::Docked });
-        game.frame = 30;
+        game.timing.frame = 30;
         (game, rider, victim)
     }
 
@@ -175,7 +175,7 @@ fn authored_held_passengers_obey_each_containers_fire_permission() {
         assert_eq!((rider, victim), (peer_rider, peer_victim));
         assert!(owner.host_object(rider).unwrap().can_attack());
         assert_eq!(owner.passenger_allowed_to_fire(rider), allowed);
-        let hp = owner.host_object(victim).unwrap().health.current;
+        let hp = owner.host_object(victim).unwrap().active_body_ledger.health.current;
         if container == "WindowBunker" {
             owner.try_garrison_fire(rider);
         } else {
@@ -186,20 +186,20 @@ fn authored_held_passengers_obey_each_containers_fire_permission() {
                 )
                 .expect("transport passenger fire");
         }
-        assert_eq!(owner.host_object(victim).unwrap().health.current < hp, allowed, "{container} subdued={subdued}");
-        assert_eq!(peer.host_object(peer_victim).unwrap().health.current, hp);
+        assert_eq!(owner.host_object(victim).unwrap().active_body_ledger.health.current < hp, allowed, "{container} subdued={subdued}");
+        assert_eq!(peer.host_object(peer_victim).unwrap().active_body_ledger.health.current, hp);
     }
     let (mut owner, rider, victim) = session("ArmedCarrier", false);
     owner.host_object_mut(rider).unwrap().status.disabled_emp = true;
     assert!(owner.passenger_allowed_to_fire(rider));
-    let hp = owner.host_object(victim).unwrap().health.current;
+    let hp = owner.host_object(victim).unwrap().active_body_ledger.health.current;
     owner
         .try_transport_passenger_fire_with_effects(
             rider,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
         .expect("transport passenger fire");
-    assert_eq!(owner.host_object(victim).unwrap().health.current, hp);
+    assert_eq!(owner.host_object(victim).unwrap().active_body_ledger.health.current, hp);
 }
 
 #[test]
@@ -216,20 +216,20 @@ fn real_passive_secondary_preserves_container_state_and_delays_damage_from_actua
         assert!(game.fire_owned_passive_weapon(SOURCE, TARGET, 1, MUZZLE));
         let source = game.host_object(SOURCE).unwrap();
         assert_eq!(source.ai_state(), state);
-        assert_eq!(source.contained_by, Some(ObjectId(98403)));
-        assert_eq!(source.secondary_weapon.as_ref().unwrap().ammo, Some(1));
-        assert_eq!(source.weapon.as_ref().unwrap().last_fire_time, -10.0);
+        assert_eq!(source.transit.contained_by, Some(ObjectId(98403)));
+        assert_eq!(source.armament.secondary_weapon.as_deref().unwrap().ammo, Some(1));
+        assert_eq!(source.armament.weapon.as_ref().unwrap().last_fire_time, -10.0);
         assert_ne!(source.weapon_barrel_cursor_for_snapshot(1), barrel);
         assert_eq!(health(&game), hp);
         assert_eq!(delayed(&game), 1);
-        game.frame = 40;
+        game.timing.frame = 40;
         game.apply_owned_projectileless_delayed_damage().unwrap();
         assert_eq!(
             health(&game),
             hp,
             "REAL_TO_INT_CEIL converts the exact 90 / 9 travel to 11 frames"
         );
-        game.frame = 41;
+        game.timing.frame = 41;
         game.apply_owned_projectileless_delayed_damage().unwrap();
         assert_eq!(health(&game), hp - 37.0);
         assert_eq!(delayed(&game), 0);
@@ -239,7 +239,7 @@ fn real_passive_secondary_preserves_container_state_and_delays_damage_from_actua
         assert_eq!(
             peer.host_object(SOURCE)
                 .unwrap()
-                .secondary_weapon
+                .armament.secondary_weapon
                 .as_ref()
                 .unwrap()
                 .ammo,
@@ -256,40 +256,40 @@ fn actual_passive_windup_emits_nothing_until_deadline_and_keeps_prior_pending_sh
         TARGET,
         1.0,
         30,
-        &mut game.combat_system,
+        &mut game.weapons.combat_system,
         &mut game.events.attack_events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     ));
     let pending =
-        crate::game_logic::combat::pending_projectile_queue_len_for_test(&game.combat_system);
+        crate::game_logic::combat::pending_projectile_queue_len_for_test(&game.weapons.combat_system);
     assert_eq!(pending, 1);
     assert!(!game.fire_owned_passive_weapon(SOURCE, TARGET, 1, MUZZLE));
     assert_eq!(delayed(&game), 0);
     assert_eq!(
         game.host_object(SOURCE)
             .unwrap()
-            .secondary_weapon
+            .armament.secondary_weapon
             .as_ref()
             .unwrap()
             .ammo,
         Some(2)
     );
-    game.frame = 44;
+    game.timing.frame = 44;
     assert!(!game.fire_owned_passive_weapon(SOURCE, TARGET, 1, MUZZLE));
-    game.frame = 45;
+    game.timing.frame = 45;
     assert!(game.fire_owned_passive_weapon(SOURCE, TARGET, 1, MUZZLE));
     assert_eq!(delayed(&game), 1);
     assert_eq!(
         game.host_object(SOURCE)
             .unwrap()
-            .secondary_weapon
+            .armament.secondary_weapon
             .as_ref()
             .unwrap()
             .ammo,
         Some(1)
     );
     assert_eq!(
-        crate::game_logic::combat::pending_projectile_queue_len_for_test(&game.combat_system),
+        crate::game_logic::combat::pending_projectile_queue_len_for_test(&game.weapons.combat_system),
         pending
     );
 }
@@ -311,9 +311,9 @@ fn held_passengers_respect_player_diplomacy_and_target_admission() {
         let rider = game.host_object_mut(SOURCE).unwrap();
         rider.set_status_disabled_held(true);
         rider.restore_ai_state(state.clone());
-        let ammo = |game: &GameLogic| game.host_object(SOURCE).unwrap().weapon.as_ref().unwrap().ammo;
+        let ammo = |game: &GameLogic| game.host_object(SOURCE).unwrap().armament.weapon.as_ref().unwrap().ammo;
         let ally_hp = health(&game);
-        let rival_hp = game.host_object(enemy).unwrap().health.current;
+        let rival_hp = game.host_object(enemy).unwrap().active_body_ledger.health.current;
 
         // The closer China unit is allied. Even a stale fire request must fail.
         assert!(!game.fire_owned_passive_weapon(SOURCE, TARGET, 0, MUZZLE));
@@ -333,10 +333,10 @@ fn held_passengers_respect_player_diplomacy_and_target_admission() {
         game.update_combat(&[SOURCE], 1.0 / 30.0).unwrap();
         assert_eq!(delayed(&game), 1, "{state:?}");
         assert_eq!(ammo(&game), Some(1));
-        game.frame = 100;
+        game.timing.frame = 100;
         game.apply_owned_projectileless_delayed_damage().unwrap();
         assert_eq!(health(&game), ally_hp);
-        assert_eq!(game.host_object(enemy).unwrap().health.current, rival_hp - 37.0);
+        assert_eq!(game.host_object(enemy).unwrap().active_body_ledger.health.current, rival_hp - 37.0);
     }
 }
 
@@ -357,7 +357,7 @@ fn shipping_transport_passenger_driver_uses_owned_delayed_discharge() {
     assert_eq!(
         game.host_object(SOURCE)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .unwrap()
             .ammo,
@@ -365,7 +365,7 @@ fn shipping_transport_passenger_driver_uses_owned_delayed_discharge() {
     );
     assert_eq!(health(&game), hp);
     assert_eq!(delayed(&game), 1);
-    game.frame = 41;
+    game.timing.frame = 41;
     game.apply_owned_projectileless_delayed_damage().unwrap();
     assert_eq!(health(&game), hp - 37.0);
 }
@@ -374,7 +374,7 @@ fn shipping_transport_passenger_driver_uses_owned_delayed_discharge() {
 fn normal_encoded_save_restores_selected_passive_slot_and_delayed_damage_once() {
     let mut game = world(AIState::Docked, 0.0, 1);
     admit_passive_container(&mut game, AIState::Docked);
-    game.objects.get_mut(&SOURCE).unwrap().firing.active_weapon_slot = 1;
+    game.objects.get_mut(&SOURCE).unwrap().armament.firing.active_weapon_slot = 1;
     let hp = health(&game);
     assert!(game.fire_owned_passive_weapon(SOURCE, TARGET, 1, MUZZLE));
     assert_eq!(delayed(&game), 1);
@@ -403,30 +403,30 @@ fn normal_encoded_save_restores_selected_passive_slot_and_delayed_damage_once() 
     manager
         .restore_game_snapshot(&decoded, &mut restored)
         .unwrap();
-    assert_eq!(restored.host_object(SOURCE).unwrap().firing.active_weapon_slot, 1);
+    assert_eq!(restored.host_object(SOURCE).unwrap().armament.firing.active_weapon_slot, 1);
     assert_eq!(
         restored.host_object(SOURCE).unwrap().ai_state(),
         AIState::Docked
     );
     assert_eq!(
-        restored.host_object(SOURCE).unwrap().contained_by,
+        restored.host_object(SOURCE).unwrap().transit.contained_by,
         Some(ObjectId(98403))
     );
     assert_eq!(
         restored
             .host_object(SOURCE)
             .unwrap()
-            .secondary_weapon
+            .armament.secondary_weapon
             .as_ref()
             .unwrap()
             .ammo,
         Some(1)
     );
     assert_eq!(delayed(&restored), 1);
-    restored.frame = 40;
+    restored.timing.frame = 40;
     restored.apply_owned_projectileless_delayed_damage().unwrap();
     assert_eq!(health(&restored), hp);
-    restored.frame = 41;
+    restored.timing.frame = 41;
     restored.apply_owned_projectileless_delayed_damage().unwrap();
     assert_eq!(health(&restored), hp - 37.0);
     restored.apply_owned_projectileless_delayed_damage().unwrap();
@@ -451,8 +451,8 @@ fn deferred_ammo_commit_matches_cpp_private_fire_order() {
 
     let mut game = world(AIState::Idle, 0.0, 1);
     let source = game.host_object_mut(SOURCE).unwrap();
-    source.contained_by = None;
-    let before = source.secondary_weapon.as_ref().unwrap().ammo;
+    source.transit.contained_by = None;
+    let before = source.armament.secondary_weapon.as_deref().unwrap().ammo;
     let mut sound = FireSoundLoopEvents::default();
     let mut attacks = AttackEvents::default();
     let solo = WeaponBonusSet::new();
@@ -487,15 +487,15 @@ fn deferred_ammo_commit_matches_cpp_private_fire_order() {
     assert!(shot.scale_weapon_speed);
     assert_eq!(shot.min_weapon_speed, 3.0);
     assert!(
-        source.firing.pending_weapon_fire_commit.is_some(),
+        source.armament.firing.pending_weapon_fire_commit.is_some(),
         "solo-set prepare must defer C++ post-fire ammo commit"
     );
     assert_eq!(
-        source.secondary_weapon.as_ref().unwrap().ammo,
+        source.armament.secondary_weapon.as_deref().unwrap().ammo,
         before,
         "ammo stays pre-fire until commit_deferred"
     );
-    assert_eq!(source.firing.last_fire_frame, 0);
+    assert_eq!(source.armament.firing.last_fire_frame, 0);
     assert!(source.commit_deferred_weapon_fire_after_effects(
         &mut sound,
         Some(&solo),
@@ -503,12 +503,12 @@ fn deferred_ammo_commit_matches_cpp_private_fire_order() {
         None,
     ).is_some());
     assert_eq!(
-        source.secondary_weapon.as_ref().unwrap().ammo,
+        source.armament.secondary_weapon.as_deref().unwrap().ammo,
         Some(1),
         "commit decrements ammo once"
     );
-    assert_eq!(source.firing.last_fire_frame, 7);
-    assert!(source.firing.pending_weapon_fire_commit.is_none());
+    assert_eq!(source.armament.firing.last_fire_frame, 7);
+    assert!(source.armament.firing.pending_weapon_fire_commit.is_none());
 
     // The same physical slot is replaced after a second shot is prepared.
     let (_, pending) = source.prepare_passive_weapon_shot_with_operation_and_solo_set(
@@ -525,9 +525,9 @@ fn deferred_ammo_commit_matches_cpp_private_fire_order() {
     assert!(source.commit_deferred_weapon_fire_after_effects(
         &mut sound, Some(&solo), Some(&random), None,
     ).is_none());
-    let replacement = source.weapon_slot(1).unwrap();
+    let replacement = source.armament.slot(1).unwrap();
     assert_eq!(replacement.ammo, Some(4));
     assert_eq!(replacement.last_fire_frame, 0);
-    assert!(source.firing.pending_weapon_fire_commit.is_none());
+    assert!(source.armament.firing.pending_weapon_fire_commit.is_none());
 
 }

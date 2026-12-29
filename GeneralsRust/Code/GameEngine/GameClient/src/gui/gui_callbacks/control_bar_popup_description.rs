@@ -899,7 +899,7 @@ pub(crate) fn show_build_tooltip_layout_with_upgrade_source(
     layout.borrow_mut().hide(manager, false);
 
     let animate = get_global_data()
-        .map(|data| data.read().animate_windows)
+        .map(|data| data.read().display.animate_windows)
         .unwrap_or(true);
     if state.use_animation && animate {
         let mut manager = AnimateWindowManager::new();
@@ -976,7 +976,7 @@ pub(crate) fn update_build_tooltip_layout_owned(
         hide_build_tooltip_layout_owned(state, manager);
     }
     let animate = get_global_data()
-        .map(|data| data.read().animate_windows)
+        .map(|data| data.read().display.animate_windows)
         .unwrap_or(true);
     if !state.show_layout && (!animate || !state.use_animation) {
         delete_build_tooltip_layout_owned(state, manager);

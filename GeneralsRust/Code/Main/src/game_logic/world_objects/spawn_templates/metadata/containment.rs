@@ -259,11 +259,11 @@ fn apply_dock_module_fields(
 ) {
     // Retail dock modules author this base field explicitly. Keep test-built /
     // reduced fixtures on the host residual fallback when absent.
-    template.dock_number_approach_positions = module
+    template.docking.dock_number_approach_positions = module
         .attribute("NumberApproachPositions")
         .and_then(parse_trimmed::<i32>);
     if candidate == DockKind::SupplyCenter {
-        template.dock_temporary_stealth_frames = module
+        template.docking.dock_temporary_stealth_frames = module
             .attribute("GrantTemporaryStealth")
             .and_then(|value| {
                 game_engine::common::ini::INI::parse_duration_unsigned_int(value).ok()
@@ -271,13 +271,13 @@ fn apply_dock_module_fields(
             .unwrap_or(0);
     }
     if candidate == DockKind::SupplyWarehouse {
-        template.dock_starting_boxes = Some(
+        template.docking.dock_starting_boxes = Some(
             module
                 .attribute("StartingBoxes")
                 .and_then(parse_trimmed::<i32>)
                 .unwrap_or(1),
         );
-        template.dock_delete_when_empty =
+        template.docking.dock_delete_when_empty =
             module.attribute("DeleteWhenEmpty").and_then(parse_bool) == Some(true);
     }
 }
@@ -302,7 +302,7 @@ fn classify_contain_module(
         Some((ContainModuleKind::RiderChange, parse_slots(module, "Slots")))
     } else if class.eq_ignore_ascii_case("RailedTransportContain") {
         let slots = parse_slots(module, "Slots");
-        template.railed_transport_slots = slots;
+        template.transport.railed_transport_slots = slots;
         Some((ContainModuleKind::RailedTransport, slots))
     } else if class.eq_ignore_ascii_case("GarrisonContain") {
         Some((
@@ -537,7 +537,7 @@ pub(super) fn apply_authored_dock_and_contain_modules(
     rider_change_normal_locomotors: Option<&[String]>,
     locomotors: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
 ) {
-    template.hijacker_parachute_name = definition
+    template.destruction.hijacker_parachute_name = definition
         .behavior_modules
         .iter()
         .find(|module| module.class_name.eq_ignore_ascii_case("HijackerUpdate"))
@@ -550,12 +550,12 @@ pub(super) fn apply_authored_dock_and_contain_modules(
         });
 
     let mut dock_kind = DockKind::None;
-    template.dock_temporary_stealth_frames = 0;
-    template.dock_starting_boxes = None;
-    template.repair_dock_frames_for_full_heal = None;
-    template.dock_delete_when_empty = false;
-    template.railed_transport_slots = None;
-    template.railed_path_prefix_name = definition
+    template.docking.dock_temporary_stealth_frames = 0;
+    template.docking.dock_starting_boxes = None;
+    template.docking.repair_dock_frames_for_full_heal = None;
+    template.docking.dock_delete_when_empty = false;
+    template.transport.railed_transport_slots = None;
+    template.transport.railed_path_prefix_name = definition
         .behavior_modules
         .iter()
         .find(|module| {
@@ -567,8 +567,8 @@ pub(super) fn apply_authored_dock_and_contain_modules(
         .and_then(trimmed_nonempty)
         .unwrap_or_default();
 
-    template.contain_module = ContainModuleMetadata::default();
-    template.transport_slot_count =
+    template.transport.contain_module = ContainModuleMetadata::default();
+    template.transport.transport_slot_count =
         GameLogic::object_definition_attr(definition, "transportslotcount")
             .as_deref()
             .and_then(parse_strict_usize);
@@ -576,7 +576,7 @@ pub(super) fn apply_authored_dock_and_contain_modules(
     for module in &definition.behavior_modules {
         if module.class_name.eq_ignore_ascii_case("RepairDockUpdate") {
             // INI::parseDurationReal retains fractional frames (no ceiling).
-            template.repair_dock_frames_for_full_heal = match module.attribute("TimeForFullHeal") {
+            template.docking.repair_dock_frames_for_full_heal = match module.attribute("TimeForFullHeal") {
                 None => Some(1.0),
                 Some(value) => parse_trimmed::<f32>(value)
                     .filter(|milliseconds| milliseconds.is_finite())
@@ -588,10 +588,10 @@ pub(super) fn apply_authored_dock_and_contain_modules(
             // Multiple different dock interfaces would be ambiguous in this
             // compact host mapping; reject malformed/custom combinations.
             if dock_kind != DockKind::None && dock_kind != candidate {
-                template.dock_kind = DockKind::None;
-                template.dock_number_approach_positions = None;
-                template.dock_temporary_stealth_frames = 0;
-                template.dock_starting_boxes = None;
+                template.docking.dock_kind = DockKind::None;
+                template.docking.dock_number_approach_positions = None;
+                template.docking.dock_temporary_stealth_frames = 0;
+                template.docking.dock_starting_boxes = None;
                 return;
             }
             dock_kind = candidate;
@@ -610,15 +610,15 @@ pub(super) fn apply_authored_dock_and_contain_modules(
             // Retail gives an object one active normal contain interface; reject
             // malformed/custom stacks rather than guessing precedence.
             if parsed_contain.is_some() {
-                template.contain_module = ContainModuleMetadata::default();
-                template.railed_transport_slots = None;
+                template.transport.contain_module = ContainModuleMetadata::default();
+                template.transport.railed_transport_slots = None;
                 return;
             }
             parsed_contain = Some(candidate);
         }
     }
-    template.dock_kind = dock_kind;
+    template.docking.dock_kind = dock_kind;
     if let Some(contain) = parsed_contain {
-        template.contain_module = contain;
+        template.transport.contain_module = contain;
     }
 }

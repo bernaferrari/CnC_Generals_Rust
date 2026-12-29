@@ -21,15 +21,15 @@ fn half_mud() -> GroundSurface {
 fn driver(appearance: LocomotorAppearance) -> Object {
     let mut template = ThingTemplate::new("SplitDriver");
     template.add_kind_of(KindOf::Vehicle);
-    template.geometry_info.authored = true;
-    template.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
-    template.geometry_info.major_radius = 9.;
-    template.geometry_info.minor_radius = 6.;
+    template.geometry.geometry_info.authored = true;
+    template.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+    template.geometry.geometry_info.major_radius = 9.;
+    template.geometry.geometry_info.minor_radius = 6.;
     let mut unit = Object::new(template, ObjectId(9601), Team::USA);
     hand_locomotor(&mut unit, appearance);
     unit.set_status_moving(true);
-    unit.surface.ground_height = 0.;
-    unit.locomotor.braking = 30.;
+    unit.motion.surface.ground_height = 0.;
+    unit.motion.locomotor.braking = 30.;
     unit.set_position(START);
     unit.set_orientation(0.);
     unit.movement.max_speed = 30.;
@@ -43,8 +43,8 @@ fn driver(appearance: LocomotorAppearance) -> Object {
 /// frame of arrival, if any.
 fn drive(map: GroundSurface, rules: MotionRules, appearance: LocomotorAppearance) -> (Vec<Vec3>, Option<usize>) {
     let mut logic = GameLogic::new();
-    logic.motion_rules = rules;
-    logic.environment.ground_surface = Some(map);
+    logic.rules.motion_rules = rules;
+    logic.battle.environment.ground_surface = Some(map);
     let id = ObjectId(9601);
     logic.objects.insert(id, driver(appearance));
     let mut track = Vec::new();
@@ -122,16 +122,16 @@ fn rolling_turns_hold_the_lane_without_stopping_or_hunting() {
         (30., 90_f32, 30., -0.5, 7.5),
     ] {
         let mut logic = GameLogic::new();
-        logic.motion_rules = MotionRules::Enhanced;
-        logic.environment.ground_surface = Some(even());
+        logic.rules.motion_rules = MotionRules::Enhanced;
+        logic.battle.environment.ground_surface = Some(even());
         let id = ObjectId(9601);
         let mut unit = driver(LocomotorAppearance::WheelsFour);
         unit.movement.max_speed = speed;
         unit.movement.turn_rate = rate.to_radians();
         unit.movement.acceleration = acceleration;
-        unit.locomotor.braking = acceleration;
-        unit.locomotor.min_turn_speed = floor;
-        unit.locomotor.turn_pivot_offset = pivot;
+        unit.motion.locomotor.braking = acceleration;
+        unit.motion.locomotor.min_turn_speed = floor;
+        unit.motion.locomotor.turn_pivot_offset = pivot;
         unit.movement.target_position = Some(START + Vec3::Z * 160.);
         logic.objects.insert(id, unit);
         let mut distance = 0.;

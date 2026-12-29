@@ -9,7 +9,7 @@ impl GameLogic {
     pub(super) fn apply_script_player_hunt(&mut self, player_id: u32) {
         use crate::game_logic::KindOf;
 
-        let Some(player) = self.players.get_mut(&player_id) else {
+        let Some(player) = self.roster.players.get_mut(&player_id) else {
             return;
         };
         player.units_should_hunt = true;
@@ -41,7 +41,7 @@ impl GameLogic {
     /// ScriptActions.cpp:3215–3259 dispatches both actions to every human.
     pub(super) fn apply_owned_player_units_idle(&mut self, idle: bool) {
         let mut humans: Vec<_> = self
-            .players
+            .roster.players
             .values()
             .filter(|player| player.is_human && !player.is_observer)
             .map(|player| player.id)
@@ -67,10 +67,10 @@ impl GameLogic {
                         let position = object.get_position();
                         self.unit_command_script_move_to(id, position);
                     } else if object.ai_state() == AIState::Idle
-                        && object.get_template().supply_truck_metadata.is_some()
+                        && object.get_template().docking.supply_truck_metadata.is_some()
                         && let Some(object) = self.host_object_mut(id)
                     {
-                        object.supply.force_pending = true;
+                        object.work.supply.force_pending = true;
                     }
                 }
             }
@@ -172,7 +172,7 @@ impl GameLogic {
                 .as_deref()
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned)
-                .or_else(|| self.command_set_for_template(&source.template_name));
+                .or_else(|| self.command_set_for_template(&source.identity.template_name));
             let has_button = set_name
                 .as_deref()
                 .and_then(|name| self.effective_command_slots(name))
@@ -245,7 +245,7 @@ impl GameLogic {
         use game_engine::common::game_common::Relationship;
         let Some(oid) = candidate.owner_player_id else {
             let vt = self
-                .players
+                .roster.players
                 .get(&viewer)
                 .map(|p| p.team)
                 .unwrap_or(Team::Neutral);
@@ -258,17 +258,17 @@ impl GameLogic {
             return allow_enemies;
         };
         let rel = self
-            .players
+            .roster.players
             .get(&viewer)
             .and_then(|p| p.map_relationship(oid))
             .unwrap_or_else(|| {
                 let vt = self
-                    .players
+                    .roster.players
                     .get(&viewer)
                     .map(|p| p.team)
                     .unwrap_or(candidate.team);
                 let ot = self
-                    .players
+                    .roster.players
                     .get(&oid)
                     .map(|p| p.team)
                     .unwrap_or(candidate.team);
@@ -308,7 +308,7 @@ impl GameLogic {
                 continue;
             };
             let accepted = if !button.upgrade.is_empty() {
-                object.building_data.as_ref().is_some_and(|production| {
+                object.work.building_data.as_ref().is_some_and(|production| {
                     !production
                         .production_queue
                         .iter()
@@ -325,7 +325,7 @@ impl GameLogic {
                         object
                             .thing()
                             .template
-                            .special_power_modules
+                            .powers.special_power_modules
                             .iter()
                             .find(|module| module.special_power_template.eq_ignore_ascii_case(name))
                     })
@@ -399,10 +399,10 @@ impl GameLogic {
         let amount = if kill {
             self.host_object(id)
                 .map(|object| {
-                    if object.health.maximum > 0.0 {
-                        object.health.maximum
+                    if object.active_body_ledger.health.maximum > 0.0 {
+                        object.active_body_ledger.health.maximum
                     } else {
-                        object.max_health.max(1.0)
+                        object.active_body_ledger.max_health.max(1.0)
                     }
                 })
                 .unwrap_or(0.0)
@@ -447,17 +447,17 @@ impl GameLogic {
         let Some(enemy) = self.owned_skirmish_script_enemy(player) else {
             return Ok(());
         };
-        let path_label = format!("{path_label}{}", self.players[&enemy].start_position + 1);
+        let path_label = format!("{path_label}{}", self.roster.players[&enemy].start_position + 1);
         let Some(path) = self.host_script_waypoint_route_from(&path_label, center) else {
             return Ok(());
         };
         if follow {
             if let Some(&first) = roster.first()
                 && let Some(waypoint) = self.host_script_closest_waypoint_id(&path_label, center)
-                && let Some(mut ai) = self.ai_manager.ai_players.remove(&player)
+                && let Some(mut ai) = self.behavior.ai_manager.ai_players.remove(&player)
             {
                 let _ = ai.check_bridges(self, ObjectId(first), waypoint);
-                self.ai_manager.ai_players.insert(player, ai);
+                self.behavior.ai_manager.ai_players.insert(player, ai);
             }
             self.host_script_issue_follow_waypoint_path(
                 &self.ai_group_members(group),

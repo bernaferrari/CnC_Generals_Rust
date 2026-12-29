@@ -34,7 +34,7 @@ impl TerrainTrackVertex {
 impl TerrainVisualImpl {
     /// Age the receiving tread pool at the WW3D clock published before this Display.
     pub fn age_tank_tracks(&mut self, previous_sync_ms: u32) {
-        self.terrain_tracks.update(previous_sync_ms as i32);
+        self.tracks.terrain_tracks.update(previous_sync_ms as i32);
     }
 
     /// C++ W3DTerrainTracks::Render and ::flush. Build the bands in used-list
@@ -51,28 +51,28 @@ impl TerrainVisualImpl {
         ground: Option<&generals_sim::environment::EnvironmentField>,
         mut read_asset: impl FnMut(&str) -> Option<Vec<u8>>,
     ) {
-        let draws = &mut self.tank_track_draws;
+        let draws = &mut self.tracks.tank_track_draws;
         draws.bands.clear();
-        let Some(map) = self.height_map.as_ref() else { return };
+        let Some(map) = self.sources.height_map.as_ref() else { return };
         if !self.enabled {
             return;
         }
         let (Some(device), Some(queue), Some(layout), Some(sampler)) = (
-            self.device.as_deref(),
-            self.queue.as_deref(),
-            self.road_texture_bind_group_layout.as_deref(),
-            self.road_sampler.as_ref(),
+            self.gpu.device.as_deref(),
+            self.gpu.queue.as_deref(),
+            self.roads.road_texture_bind_group_layout.as_deref(),
+            self.roads.road_sampler.as_ref(),
         ) else {
             return;
         };
-        let lighting = self.chunk_manager.static_lighting();
+        let lighting = self.sources.chunk_manager.static_lighting();
         let diffuse = crate::terrain::scorch_mesh::scorch_diffuse_bgra(
             lighting.ambient,
             lighting.scorch_diffuse,
         );
-        let config = self.terrain_tracks.config();
+        let config = self.tracks.terrain_tracks.config();
         draws.vertices.clear();
-        for track in self.terrain_tracks.native_draw_bands() {
+        for track in self.tracks.terrain_tracks.native_draw_bands() {
             let key = track.texture_key();
             let material = if let Some(material) = draws.materials.get(key) {
                 material.clone()
@@ -118,8 +118,8 @@ impl TerrainVisualImpl {
                 if alpha <= 0. { return (0., 1.); }
                 let p = (edge.endpoint_pos[0] + edge.endpoint_pos[1]) * 0.5;
                 let surface = match edge.layer {
-                    TerrainTrackLayer::Ground => self.road_impact_surfaces.at(p.x, p.y)
-                        .unwrap_or_else(|| surface_at(map, &self.source_surfaces, p.x, p.y)),
+                    TerrainTrackLayer::Ground => self.roads.road_impact_surfaces.at(p.x, p.y)
+                        .unwrap_or_else(|| surface_at(map, &self.sources.source_surfaces, p.x, p.y)),
                     TerrainTrackLayer::Other => ImpactSurface::Stone,
                 };
                 let (dry, softness) = match surface {
@@ -185,10 +185,10 @@ impl TerrainVisualImpl {
     }
 
     fn record_tank_track_draws(&self, pass: &mut RenderPass<'_>) {
-        let draws = &self.tank_track_draws;
+        let draws = &self.tracks.tank_track_draws;
         let (Some(pipeline), Some(camera), Some(vertices), Some(indices)) = (
-            self.tank_track_pipeline.as_ref(),
-            self.terrain_camera_bind_group.as_ref(),
+            self.tracks.tank_track_pipeline.as_ref(),
+            self.gpu.terrain_camera_bind_group.as_ref(),
             draws.vertex_buffer.as_ref(),
             draws.index_buffer.as_ref(),
         ) else {

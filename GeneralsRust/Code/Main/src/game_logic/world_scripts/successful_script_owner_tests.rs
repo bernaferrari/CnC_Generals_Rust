@@ -78,20 +78,20 @@ fn both_map_routes_allocate_authored_groups_in_the_receiving_world() {
     let directory = tempfile::tempdir().unwrap();
     let mut owner = GameLogic::new();
     let peer = GameLogic::new();
-    let services = owner.world_services.clone();
+    let services = owner.services.world_services.clone();
     let owner_id = &services.session_flags().script_group_name_id;
-    let peer_id = &peer.world_services.session_flags().script_group_name_id;
+    let peer_id = &peer.services.world_services.session_flags().script_group_name_id;
     owner_id.store(10, Ordering::Relaxed);
     peer_id.store(40, Ordering::Relaxed);
 
     for (sides, next_id) in [(false, 11), (true, 12)] {
         let path = write_map(directory.path(), 0, Some(sides));
-        with_world_services(&peer.world_services, || {
+        with_world_services(&peer.services.world_services, || {
             assert!(owner.admit_map_script_definitions_with_difficulty(path.to_str().unwrap(), None, None));
         });
         assert_eq!(owner_id.load(Ordering::Relaxed), next_id);
         assert_eq!(peer_id.load(Ordering::Relaxed), 40);
-        let group = owner.scripting.loaded_script_lists[0].first_group.as_ref().unwrap();
+        let group = owner.scenario.scripting.loaded_script_lists[0].first_group.as_ref().unwrap();
         assert_eq!(group.group_name, "Authored group");
         let script = group.first_script.as_ref().unwrap();
         assert_eq!(script.script_name, "Retained authored script");
@@ -113,8 +113,8 @@ fn both_map_routes_allocate_authored_groups_in_the_receiving_world() {
                 .key_for_name("UNREGISTERED_GROUPED_MAP_ACTION")
                 .is_some()
         };
-        assert!(has_unknown_map_action(&owner.world_services));
-        assert!(!has_unknown_map_action(&peer.world_services));
+        assert!(has_unknown_map_action(&owner.services.world_services));
+        assert!(!has_unknown_map_action(&peer.services.world_services));
     }
 }
 
@@ -150,7 +150,7 @@ fn successful_chunky_map_retains_receiving_debug_templates_and_authored_script_l
                 .unwrap();
             assert_eq!(before.base.help_text, "Receiving custom label");
             assert!(owner.load_map(path.to_str().unwrap()));
-            assert!(owner.scripts_loaded);
+            assert!(owner.scenario.scripts_loaded);
             assert!(owner.script_debug_frozen(None).unwrap());
             assert_eq!(
                 owner.script_interpreter().unwrap().frame().difficulty,
@@ -165,22 +165,22 @@ fn successful_chunky_map_retains_receiving_debug_templates_and_authored_script_l
                 .unwrap();
             assert_eq!(after.base.help_text, before.base.help_text);
             assert_eq!(after.base.internal_name_key, before.base.internal_name_key);
-            assert!(owner.scripting.loaded_script_lists.iter().any(|list| {
+            assert!(owner.scenario.scripting.loaded_script_lists.iter().any(|list| {
                 list.get_script()
                     .is_some_and(|script| script.get_name() == "Retained authored script")
             }));
             assert!(peer.load_map(path.to_str().unwrap()));
             assert!(!peer.script_debug_frozen(None).unwrap());
             assert!(owner.script_debug_frozen(None).unwrap());
-            owner.session_view.camera.camera_zoom_start = 1.0;
-            owner.session_view.camera.camera_zoom_target = Some(2.0);
-            owner.session_view.camera.camera_zoom_duration = 1.0;
-            owner.session_view.camera.camera_zoom_frame = 0;
-            let before_frame = owner.session_view.camera.camera_zoom_frame;
+            owner.view.session_view.camera.camera_zoom_start = 1.0;
+            owner.view.session_view.camera.camera_zoom_target = Some(2.0);
+            owner.view.session_view.camera.camera_zoom_duration = 1.0;
+            owner.view.session_view.camera.camera_zoom_frame = 0;
+            let before_frame = owner.view.session_view.camera.camera_zoom_frame;
             owner
                 .advance_receiving_camera_view(true, false, false, false, 33, None)
                 .unwrap();
-            assert_eq!(owner.session_view.camera.camera_zoom_frame, before_frame);
+            assert_eq!(owner.view.session_view.camera.camera_zoom_frame, before_frame);
         },
     );
 }
@@ -192,7 +192,7 @@ fn map_script_definition_admission_rejects_an_outstanding_actual_interpreter_loa
         "map_script_definition_admission_rejects_an_outstanding_actual_interpreter_loan",
         || {
             let mut owner = GameLogic::new();
-            let before_lists = owner.scripting.loaded_script_lists.len();
+            let before_lists = owner.scenario.scripting.loaded_script_lists.len();
             owner
                 .script_interpreter()
                 .unwrap()
@@ -205,8 +205,8 @@ fn map_script_definition_admission_rejects_an_outstanding_actual_interpreter_loa
                         None,
                         None
                     ));
-                    assert!(world.scripting.session_scripts.is_none());
-                    assert_eq!(world.scripting.loaded_script_lists.len(), before_lists);
+                    assert!(world.scenario.scripting.session_scripts.is_none());
+                    assert_eq!(world.scenario.scripting.loaded_script_lists.len(), before_lists);
                     assert!(engine.is_time_frozen_debug());
                 })
                 .unwrap();
@@ -245,13 +245,13 @@ fn periodic_map_scripts_draw_from_the_receiving_world_during_admission() {
     let path = map(directory.path(), 2);
     let mut owner = GameLogic::new();
     let peer = GameLogic::new();
-    owner.logic_random.seed_random(81);
-    peer.logic_random.seed_random(19);
-    let expected = SessionRandom::from_state(owner.logic_random.snapshot());
+    owner.timing.logic_random.seed_random(81);
+    peer.timing.logic_random.seed_random(19);
+    let expected = SessionRandom::from_state(owner.timing.logic_random.snapshot());
     let deadline = expected.next_int(0, 60) as u32;
-    let peer_before = peer.logic_random.seed_words();
+    let peer_before = peer.timing.logic_random.seed_words();
 
-    with_world_services(&peer.world_services, || with_session_random(&peer.logic_random, || {
+    with_world_services(&peer.services.world_services, || with_session_random(&peer.timing.logic_random, || {
         assert!(owner.admit_map_script_definitions_with_difficulty(path.to_str().unwrap(), None, None));
     }));
 
@@ -261,6 +261,6 @@ fn periodic_map_scripts_draw_from_the_receiving_world_during_admission() {
         .find_script_clone_by_name("Retained authored script")
         .unwrap();
     assert_eq!(script.frame_to_evaluate_at, deadline);
-    assert_eq!(owner.logic_random.seed_words(), expected.seed_words());
-    assert_eq!(peer.logic_random.seed_words(), peer_before);
+    assert_eq!(owner.timing.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(peer.timing.logic_random.seed_words(), peer_before);
 }

@@ -67,7 +67,7 @@ End"
 fn checkpoint(world: &GameLogic, attacker: ObjectId, target: ObjectId) -> Value {
     let a = world.host_object(attacker).unwrap();
     let t = world.host_object(target).unwrap();
-    let weapon = a.weapon.as_ref().unwrap();
+    let weapon = a.armament.weapon.as_ref().unwrap();
     let players: Vec<_> = [0, 1]
         .into_iter()
         .map(|id| {
@@ -86,10 +86,10 @@ fn checkpoint(world: &GameLogic, attacker: ObjectId, target: ObjectId) -> Value 
         "relationships":[format!("{:?}",world.player_relationship(0,1)),format!("{:?}",world.player_relationship(1,0))],
         "object_relationship":format!("{:?}",world.object_relationship(a,t)),
         "eligibility":format!("{:?}",world.get_able_to_attack_specific_object(attacker,target,AbleToAttackType::NewTarget,true)),
-        "target_position":t.get_position().to_array(), "health":[a.health.current,t.health.current],
+        "target_position":t.get_position().to_array(), "health":[a.active_body_ledger.health.current,t.active_body_ledger.health.current],
         "templates":[a.get_template().name,t.get_template().name], "weapon_name":a.weapon_name_for_slot(0),
         "weapon":[weapon.damage,weapon.range,weapon.reload_time,weapon.projectile_speed,weapon.splash_radius,weapon.last_fire_time],
-        "target_has_weapon":t.weapon.is_some(),"intents":a.firing.fire_intent_count,"sequence":a.weapon_discharge_marker().sequence})
+        "target_has_weapon":t.armament.weapon.is_some(),"intents":a.armament.firing.fire_intent_count,"sequence":a.weapon_discharge_marker().sequence})
 }
 
 fn continuation(world: &mut GameLogic, attacker: ObjectId, target: ObjectId) -> Vec<Value> {
@@ -109,9 +109,9 @@ fn continuation(world: &mut GameLogic, attacker: ObjectId, target: ObjectId) -> 
         let t = world.host_object(target).unwrap();
         let marker = a.weapon_discharge_marker();
         trace.push(json!({"processed_frame":processed_frame,"frame":world.get_frame(),"sequence":marker.sequence,
-            "marker_frame":marker.logic_frame,"slot":marker.weapon_slot,"intents":a.firing.fire_intent_count,
-            "target":format!("{:?}",a.target),"ai":format!("{:?}",a.ai_state()),"health":t.health.current,
-            "damage_type":format!("{:?}",t.last_damage_info_type)}));
+            "marker_frame":marker.logic_frame,"slot":marker.weapon_slot,"intents":a.armament.firing.fire_intent_count,
+            "target":format!("{:?}",a.targeting.target),"ai":format!("{:?}",a.ai_state()),"health":t.active_body_ledger.health.current,
+            "damage_type":format!("{:?}",t.active_body_ledger.last_damage_info_type)}));
     }
     trace
 }
@@ -131,11 +131,11 @@ fn pause_observation(world: &GameLogic, attacker: ObjectId, target: ObjectId) ->
         .collect();
     json!({"frame":world.get_frame(),"owners":[a.owner_player_id,t.owner_player_id],
         "factions":[format!("{:?}",a.team),format!("{:?}",t.team)],
-        "team_instances":[a.team_instance_name,t.team_instance_name],"players":players,
+        "team_instances":[a.identity.team_instance_name,t.identity.team_instance_name],"players":players,
         "ai_count":world.host_ai_player_count(),"paused":world.skirmish_ai_auto_engage_paused(attacker),
-        "target":format!("{:?}",a.target),"ai":format!("{:?}",a.ai_state()),
+        "target":format!("{:?}",a.targeting.target),"ai":format!("{:?}",a.ai_state()),
         "attack_substate":format!("{:?}",a.attack_substate()),
-        "sequence":a.weapon_discharge_marker().sequence,"target_health":t.health.current})
+        "sequence":a.weapon_discharge_marker().sequence,"target_health":t.active_body_ledger.health.current})
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn same_faction_command_phase_preserves_human_attack() {
             "phase {label} admitted={}",
             pause_observation(&source, attacker, target)
         );
-        assert_eq!(source.host_object(attacker).unwrap().target, Some(target));
+        assert_eq!(source.host_object(attacker).unwrap().targeting.target, Some(target));
         assert_eq!(
             source.host_object(attacker).unwrap().ai_state(),
             generals_main::game_logic::AIState::Attacking
@@ -191,8 +191,8 @@ fn same_faction_command_phase_preserves_human_attack() {
             let observation = pause_observation(&source, attacker, target);
             println!("phase {label} tick={observation}");
             let a = source.host_object(attacker).unwrap();
-            trace.push(json!({"target":format!("{:?}",a.target),"ai":format!("{:?}",a.ai_state()),
-                "sequence":a.weapon_discharge_marker().sequence,"health":source.host_object(target).unwrap().health.current}));
+            trace.push(json!({"target":format!("{:?}",a.targeting.target),"ai":format!("{:?}",a.ai_state()),
+                "sequence":a.weapon_discharge_marker().sequence,"health":source.host_object(target).unwrap().active_body_ledger.health.current}));
         }
         traces.push(trace);
     }

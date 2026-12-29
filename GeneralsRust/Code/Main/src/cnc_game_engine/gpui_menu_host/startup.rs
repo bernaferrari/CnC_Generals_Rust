@@ -19,7 +19,7 @@ fn load_page(page: image::DynamicImage) -> image::DynamicImage {
 
 impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn startup_art(&self) -> Option<Arc<RenderImage>> {
-        decode_menu_page("loadpageuserinterface.tga", &self.application_assets)
+        decode_menu_page("loadpageuserinterface.tga", &self.application.application_assets)
             .map(load_page)
             .map(gpui_image)
     }
@@ -33,9 +33,9 @@ impl CnCGameEngine {
         let width = f32::from(viewport.width).max(1.);
         let height = f32::from(viewport.height).max(1.);
         let unit = (height / 650.).min(width / 850.).clamp(0.75, 1.6);
-        let fraction = self.startup_last_reported_progress.clamp(0., 1.);
+        let fraction = self.startup.last_reported_progress.clamp(0., 1.);
         let progress = (fraction * 100.).round() as u8;
-        let notice = self.game_client.host_startup_notice();
+        let notice = self.control.game_client.host_startup_notice();
         let mut stage = div()
             .relative()
             .size_full()

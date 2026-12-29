@@ -12,10 +12,10 @@ fn world_and_finder() -> (GameLogic, PathfindingSystem, ObjectId, ObjectId) {
         .add_kind_of(KindOf::Dozer)
         .add_kind_of(KindOf::Vehicle)
         .set_health(100.0);
-    world.templates.insert("Dozer".into(), dozer);
+    world.definitions.templates.insert("Dozer".into(), dozer);
     let mut structure = ThingTemplate::new("Wall");
     structure.add_kind_of(KindOf::Structure).set_health(100.0);
-    world.templates.insert("Wall".into(), structure);
+    world.definitions.templates.insert("Wall".into(), structure);
     let mover = world
         .create_object_for_player("Dozer", 0, Vec3::new(10.0, 0.0, 10.0))
         .unwrap();

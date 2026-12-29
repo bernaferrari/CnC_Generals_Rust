@@ -227,8 +227,8 @@ impl crate::game_logic::GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let environment = self.observe_object_fx_environment();
-        let shroud = std::sync::Arc::clone(self.world_services.shroud());
-        let terrain = std::sync::Arc::clone(self.world_services.terrain());
+        let shroud = std::sync::Arc::clone(self.services.world_services.shroud());
+        let terrain = std::sync::Arc::clone(self.services.world_services.terrain());
 
         let still_same_victim = |world: &Self| {
             world
@@ -247,7 +247,7 @@ impl crate::game_logic::GameLogic {
                 return Ok(());
             }
             Self::with_object_fx_services(
-                &mut self.session_view,
+                &mut self.view.session_view,
                 &mut self.queued_audio_events,
                 player,
                 &shroud,
@@ -255,14 +255,14 @@ impl crate::game_logic::GameLogic {
                 &environment,
                 &terrain,
                 &self.pathfinding_system.grid,
-                &self.logic_random,
+                &self.timing.logic_random,
                 |view| {
-                    let (objects, particles) = (&mut self.objects, &mut self.combat_particles);
+                    let (objects, particles) = (&mut self.objects, &mut self.weapons.combat_particles);
                     let Some(object) = objects.get_mut(&victim_id) else {
                         return;
                     };
                     let Some(ids) = object
-                        .damage.transition_damage_fx
+                        .condition.damage.transition_damage_fx
                         .as_mut()
                         .and_then(|config| config.attached_ids.get_mut(old as usize))
                     else {
@@ -288,7 +288,7 @@ impl crate::game_logic::GameLogic {
                         host_world_receiving(
                             object,
                             loc,
-                            &self.logic_random,
+                            &self.timing.logic_random,
                             pose_source.as_ref(),
                             effects,
                         )
@@ -296,7 +296,7 @@ impl crate::game_logic::GameLogic {
                         return Ok(());
                     };
                     Self::with_object_fx_services(
-                        &mut self.session_view,
+                        &mut self.view.session_view,
                         &mut self.queued_audio_events,
                         player,
                         &shroud,
@@ -304,7 +304,7 @@ impl crate::game_logic::GameLogic {
                         &environment,
                         &terrain,
                         &self.pathfinding_system.grid,
-                        &self.logic_random,
+                        &self.timing.logic_random,
                         |view| {
                             Self::dispatch_fx_list_at_position_with_view(
                                 name, position, None, 0.0, 0.0, None, view,
@@ -324,12 +324,12 @@ impl crate::game_logic::GameLogic {
                                 host_world_receiving(
                                     object,
                                     loc,
-                                    &self.logic_random,
+                                    &self.timing.logic_random,
                                     pose_source.as_ref(),
                                     effects,
                                 ),
                                 object.team,
-                                object.experience.level,
+                                object.veterancy.experience.level,
                                 object.get_orientation(),
                                 object.movement.velocity,
                             )
@@ -371,7 +371,7 @@ impl crate::game_logic::GameLogic {
                                 object.get_orientation(),
                                 host_local_receiving(
                                     definition,
-                                    &self.logic_random,
+                                    &self.timing.logic_random,
                                     pose_source.as_ref(),
                                     effects,
                                 ),
@@ -383,7 +383,7 @@ impl crate::game_logic::GameLogic {
                     };
                     let mut created = None;
                     Self::with_object_fx_services(
-                        &mut self.session_view,
+                        &mut self.view.session_view,
                         &mut self.queued_audio_events,
                         player,
                         &shroud,
@@ -391,15 +391,15 @@ impl crate::game_logic::GameLogic {
                         &environment,
                         &terrain,
                         &self.pathfinding_system.grid,
-                        &self.logic_random,
+                        &self.timing.logic_random,
                         |view| {
                             let (objects, particles) =
-                                (&mut self.objects, &mut self.combat_particles);
+                                (&mut self.objects, &mut self.weapons.combat_particles);
                             let Some(object) = objects.get_mut(&victim_id) else {
                                 return;
                             };
                             let Some(ids) =
-                                object.damage.transition_damage_fx.as_mut().and_then(|config| {
+                                object.condition.damage.transition_damage_fx.as_mut().and_then(|config| {
                                     config.attached_ids.get_mut(event.new_state as usize)
                                 })
                             else {
@@ -446,7 +446,7 @@ impl crate::game_logic::GameLogic {
                     event.ocl_names.clear();
                     event.particles.clear();
                     event.clear_old_state = None;
-                    object.death_effects.pending_transition_damage_fx.push(event);
+                    object.life.death_effects.pending_transition_damage_fx.push(event);
                 }
             }
         }
@@ -592,7 +592,7 @@ impl crate::game_logic::GameLogic {
         let source = self
             .current_native_slave_source(owner, self.local_player_id().unwrap_or(0))
             .ok();
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let (sin, cos) = yaw.p_sin_cos();
         let mut ids = Vec::new();
         for definition in definitions {
@@ -600,9 +600,9 @@ impl crate::game_logic::GameLogic {
                 continue;
             }
             let local =
-                host_local_receiving(definition, &self.logic_random, source.as_ref(), effects);
+                host_local_receiving(definition, &self.timing.logic_random, source.as_ref(), effects);
             let id = self
-                .combat_particles
+                .weapons.combat_particles
                 .attach_named_to_object_local_with_visibility(
                     owner,
                     position,
@@ -622,14 +622,14 @@ impl crate::game_logic::GameLogic {
                             local.y,
                             local.x * sin + local.z * cos,
                         );
-                    let id = self.combat_particles.spawn(
+                    let id = self.weapons.combat_particles.spawn(
                         CombatParticleKind::DeathSmoke,
                         world,
                         frame,
                         Some(owner),
                         None,
                     );
-                    self.combat_particles
+                    self.weapons.combat_particles
                         .set_unbound_smoke_metadata(id, &definition.name, local);
                     id
                 });

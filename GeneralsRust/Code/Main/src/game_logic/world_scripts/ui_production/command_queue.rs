@@ -57,14 +57,14 @@ impl GameLogic {
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         // The recorder observes this driving world even outside a full tick.
-        let state_crc = if self.replay_pending.logic_crc_due_owned(self.frame) {
+        let state_crc = if self.timing.replay_pending.logic_crc_due_owned(self.timing.frame) {
             self.logic_crc()
         } else {
             0
         };
         let local_player_index = self.local_player_id().map_or(-1, |id| id as i32);
-        self.replay_pending.flush_owned(
-            self.frame,
+        self.timing.replay_pending.flush_owned(
+            self.timing.frame,
             &mut self.command_queue,
             state_crc,
             local_player_index,

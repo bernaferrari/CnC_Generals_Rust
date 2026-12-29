@@ -371,18 +371,18 @@ impl Radar {
         self.mirror_x = true;
         if visible && engine.native_bar_visible() {
             let camera = RadarCamera::capture(
-                &engine.game_logic.session_view,
+                &engine.game_logic.view.session_view,
                 engine.game_logic.radar().terrain_average_z(),
             ).with_matrices(
                 engine.displayed_view_matrix(),
-                engine.game_logic.session_view.camera.projection_matrix,
+                engine.game_logic.view.session_view.camera.projection_matrix,
             );
             let frame = NativeRadarFrame::capture(
                 camera,
                 engine.game_logic.radar(),
-                engine.game_client.in_game_ui_subsystem(),
+                engine.control.game_client.in_game_ui_subsystem(),
             );
-            self.hero_reticle = engine.gpui_menu.as_ref()
+            self.hero_reticle = engine.application.gpui_menu.as_ref()
                 .and_then(|host| host.surface.radar.hero_reticle.clone());
             let [_, _, w, h] = engine.native_radar_rect(window).map(|v| v as i32);
             let observer = engine.native_radar_observer();
@@ -390,7 +390,7 @@ impl Radar {
                 .filter(|r| r.is_radar_shown() || (observer && !r.is_radar_hidden()))
                 && self.capture_rect(&frame, Rect(0, 0, w, h), terrain_chart(engine.game_logic.game_mode())).is_some()
             {
-                NativeRadarFrame::admit(radar, engine.game_client.in_game_ui_subsystem_mut());
+                NativeRadarFrame::admit(radar, engine.control.game_client.in_game_ui_subsystem_mut());
             } else {
                 self.clear();
             }

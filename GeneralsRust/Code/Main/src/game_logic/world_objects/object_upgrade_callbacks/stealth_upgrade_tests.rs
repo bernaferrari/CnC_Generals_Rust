@@ -52,17 +52,17 @@ fn spawn(world: &mut GameLogic) -> (ObjectId, ObjectId) {
     let parent = world
         .create_object_for_player(PARENT, 1, Vec3::ZERO)
         .unwrap();
-    world.frame += 1;
+    world.timing.frame += 1;
     world
         .update_spawn_behavior_with_effects(&mut Default::default())
         .unwrap();
-    let children = world.host_object(parent).unwrap().spawn_behavior.child_births();
+    let children = world.host_object(parent).unwrap().life.spawn_behavior.child_births();
     assert_eq!(children.len(), 1);
     (parent, children[0].0)
 }
 
 fn can_stealth(world: &GameLogic, id: ObjectId) -> bool {
-    world.host_object(id).unwrap().concealment.innate_stealth
+    world.host_object(id).unwrap().sensors.concealment.innate_stealth
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn stealth_callback_applies_and_resets_in_authored_order() {
     // A separate status change may clear capability. Only a reset
     // module runs again when the Object re-acquires the trigger.
     for world in [&mut stealth_first, &mut radar_first, &mut restored] {
-        world.host_object_mut(child).unwrap().concealment.innate_stealth = false;
+        world.host_object_mut(child).unwrap().sensors.concealment.innate_stealth = false;
         world.apply_upgrade_to_object(parent, PROBE);
         world.apply_upgrade_to_object(parent, GRANT);
     }
@@ -150,7 +150,7 @@ fn stealth_capability_restores_after_trigger_removal() {
         restored
             .host_object(parent)
             .unwrap()
-            .spawn_behavior.child_births()[0]
+            .life.spawn_behavior.child_births()[0]
             .0,
         child
     );

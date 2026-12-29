@@ -7,14 +7,14 @@ impl GameLogic {
         object
             .thing()
             .template
-            .radar_upgrade_rules
+            .vision.radar_upgrade_rules
             .as_deref()
             .unwrap_or_default()
             .iter()
             .enumerate()
             .map(|(index, rule)| {
                 let contributors = object
-                    .upgrades.applied_modules.radar_upgrade_contributors
+                    .armament.upgrades.applied_modules.radar_upgrade_contributors
                     .get(index)
                     .map(Vec::as_slice)
                     .unwrap_or_default();
@@ -32,7 +32,7 @@ impl GameLogic {
     }
 
     fn host_radar_providers_are_current(&self, id: ObjectId) -> bool {
-        let admitted = self.recon.host_radar.providers.get(&id);
+        let admitted = self.special_ops.recon.host_radar.providers.get(&id);
         let Some(object) = self.objects.get(&id) else {
             return admitted.is_none();
         };
@@ -62,12 +62,12 @@ impl GameLogic {
         let Some(owner) = self.player_owner_for_host_object(object) else {
             return;
         };
-        let Some(rules) = &object.thing().template.radar_upgrade_rules else {
+        let Some(rules) = &object.thing().template.vision.radar_upgrade_rules else {
             return;
         };
-        let resize = object.upgrades.applied_modules.radar_upgrade_executed.len() != rules.len()
-            || object.upgrades.applied_modules.radar_upgrade_contributors.len() != rules.len();
-        if !resize && object.upgrades.applied_modules.radar_upgrade_executed.iter().all(|&executed| executed) {
+        let resize = object.armament.upgrades.applied_modules.radar_upgrade_executed.len() != rules.len()
+            || object.armament.upgrades.applied_modules.radar_upgrade_contributors.len() != rules.len();
+        if !resize && object.armament.upgrades.applied_modules.radar_upgrade_executed.iter().all(|&executed| executed) {
             return;
         }
         let rules = rules.clone();
@@ -75,11 +75,11 @@ impl GameLogic {
             let Some(object) = self.objects.get_mut(&id) else {
                 return;
             };
-            object.upgrades.applied_modules.radar_upgrade_executed.resize(rules.len(), false);
-            object.upgrades.applied_modules.radar_upgrade_contributors.resize(rules.len(), Vec::new());
+            object.armament.upgrades.applied_modules.radar_upgrade_executed.resize(rules.len(), false);
+            object.armament.upgrades.applied_modules.radar_upgrade_contributors.resize(rules.len(), Vec::new());
         }
         for (index, rule) in rules.iter().enumerate() {
-            if self.objects[&id].upgrades.applied_modules.radar_upgrade_executed[index] {
+            if self.objects[&id].armament.upgrades.applied_modules.radar_upgrade_executed[index] {
                 continue;
             }
             // Resolve effective definitions through this session's admitted
@@ -94,7 +94,7 @@ impl GameLogic {
                 continue;
             }
             let object = &self.objects[&id];
-            let player = &self.players[&owner];
+            let player = &self.roster.players[&owner];
             let matches = rule.would_upgrade(|name| {
                 object.has_upgrade_tag(name)
                     || player.has_unlocked_upgrade(name)
@@ -116,7 +116,7 @@ impl GameLogic {
             if let Some(slot) = self
                 .objects
                 .get_mut(&id)
-                .and_then(|object| object.upgrades.applied_modules.radar_upgrade_executed.get_mut(index))
+                .and_then(|object| object.armament.upgrades.applied_modules.radar_upgrade_executed.get_mut(index))
             {
                 *slot = true;
             }
@@ -135,13 +135,13 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return;
         };
-        object.upgrades.applied_modules.radar_upgrade_contributors[index].push(owner);
-        if let Some(frames) = object.thing().template.radar_extend_frames {
-            object.extend_radar(self.frame.wrapping_add(frames));
+        object.armament.upgrades.applied_modules.radar_upgrade_contributors[index].push(owner);
+        if let Some(frames) = object.thing().template.vision.radar_extend_frames {
+            object.extend_radar(self.timing.frame.wrapping_add(frames));
         }
 
-        let providers = self.recon.host_radar.providers.entry(id).or_default();
-        providers.resize_with(object.upgrades.applied_modules.radar_upgrade_contributors.len(), Vec::new);
+        let providers = self.special_ops.recon.host_radar.providers.entry(id).or_default();
+        providers.resize_with(object.armament.upgrades.applied_modules.radar_upgrade_contributors.len(), Vec::new);
         providers[index].push((owner, proof));
         self.change_host_radar_provider(owner, proof, true);
     }
@@ -154,11 +154,11 @@ impl GameLogic {
         self.admit_host_radar_disabled_edges(id);
         let Some(object) = self.objects.get(&id).filter(|object| {
             !object.is_disabled()
-                && object.upgrades.applied_modules.radar_upgrade_executed.get(index).copied().unwrap_or(false)
+                && object.armament.upgrades.applied_modules.radar_upgrade_executed.get(index).copied().unwrap_or(false)
         }) else {
             return;
         };
-        let Some(rules) = &object.thing().template.radar_upgrade_rules else {
+        let Some(rules) = &object.thing().template.vision.radar_upgrade_rules else {
             return;
         };
         let Some(rule) = rules.get(index) else {
@@ -169,7 +169,7 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return;
         };
-        let contributors = &mut object.upgrades.applied_modules.radar_upgrade_contributors[index];
+        let contributors = &mut object.armament.upgrades.applied_modules.radar_upgrade_contributors[index];
         // One callback transfers one contribution. Duplicate grants remain.
         let old = contributors.pop();
         if let Some(owner) = owner {
@@ -181,7 +181,7 @@ impl GameLogic {
         if let Some(owner) = owner {
             self.change_host_radar_provider(owner, proof, true);
         }
-        self.recon.host_radar.providers.insert(id, self.host_radar_providers(id));
+        self.special_ops.recon.host_radar.providers.insert(id, self.host_radar_providers(id));
     }
 
     pub(crate) fn capture_authored_radar_provider_with_effects(
@@ -194,7 +194,7 @@ impl GameLogic {
             return;
         }
         let slots = self.objects.get(&id)
-            .and_then(|object| object.thing().template.radar_upgrade_rules.as_ref())
+            .and_then(|object| object.thing().template.vision.radar_upgrade_rules.as_ref())
             .map_or(0, |rules| rules.len());
         for index in 0..slots {
             self.capture_authored_radar_upgrade_slot(id, index);
@@ -204,7 +204,7 @@ impl GameLogic {
 
     /// Restored Player counts remain canonical; rebuild only derived identities.
     pub(crate) fn rebuild_host_radar_provider_admission(&mut self) {
-        self.recon.host_radar.providers = self
+        self.special_ops.recon.host_radar.providers = self
             .objects
             .registered_keys()
             .filter_map(|&id| {
@@ -220,20 +220,20 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let has_radar_work = self.objects.get(&id).is_some_and(|object| {
-            !object.upgrades.applied_modules.pending_radar_disabled_edges.is_empty()
+            !object.armament.upgrades.applied_modules.pending_radar_disabled_edges.is_empty()
                 || object
                     .thing()
                     .template
-                    .radar_upgrade_rules
+                    .vision.radar_upgrade_rules
                     .as_ref()
                     .is_some_and(|rules| {
                         !rules.is_empty()
-                            || !object.upgrades.applied_modules.radar_upgrade_executed.is_empty()
-                            || !object.upgrades.applied_modules.radar_upgrade_contributors.is_empty()
+                            || !object.armament.upgrades.applied_modules.radar_upgrade_executed.is_empty()
+                            || !object.armament.upgrades.applied_modules.radar_upgrade_contributors.is_empty()
                     })
         });
         if !has_radar_work
-            && (self.recon.host_radar.providers.is_empty() || !self.recon.host_radar.providers.contains_key(&id))
+            && (self.special_ops.recon.host_radar.providers.is_empty() || !self.special_ops.recon.host_radar.providers.contains_key(&id))
         {
             return;
         }
@@ -246,9 +246,9 @@ impl GameLogic {
         }
         let next = self.host_radar_providers(id);
         let previous = if next.is_empty() {
-            self.recon.host_radar.providers.remove(&id)
+            self.special_ops.recon.host_radar.providers.remove(&id)
         } else {
-            self.recon.host_radar.providers.insert(id, next.clone())
+            self.special_ops.recon.host_radar.providers.insert(id, next.clone())
         }
         .unwrap_or_default();
         for index in 0..previous.len().max(next.len()) {
@@ -291,7 +291,7 @@ impl GameLogic {
         if self
             .objects
             .get(&id)
-            .is_none_or(|object| object.upgrades.applied_modules.pending_radar_disabled_edges.is_empty())
+            .is_none_or(|object| object.armament.upgrades.applied_modules.pending_radar_disabled_edges.is_empty())
         {
             return;
         }
@@ -303,7 +303,7 @@ impl GameLogic {
             let Some(owner) = edge.player_id else {
                 continue;
             };
-            let providers = self.recon.host_radar.providers.entry(id).or_default();
+            let providers = self.special_ops.recon.host_radar.providers.entry(id).or_default();
             if providers.len() <= edge.module_index {
                 providers.resize(edge.module_index + 1, Vec::new());
             }
@@ -329,7 +329,7 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id).filter(|object| {
             !object.is_disabled()
                 && object
-                    .upgrades.applied_modules.radar_upgrade_executed
+                    .armament.upgrades.applied_modules.radar_upgrade_executed
                     .get(index)
                     .copied()
                     .unwrap_or(false)
@@ -339,7 +339,7 @@ impl GameLogic {
         let Some(rule) = object
             .thing()
             .template
-            .radar_upgrade_rules
+            .vision.radar_upgrade_rules
             .as_ref()
             .and_then(|rules| rules.get(index))
         else {
@@ -352,10 +352,10 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return;
         };
-        object.upgrades.applied_modules.radar_upgrade_executed[index] = false;
-        object.upgrades.applied_modules.radar_upgrade_contributors[index].clear();
+        object.armament.upgrades.applied_modules.radar_upgrade_executed[index] = false;
+        object.armament.upgrades.applied_modules.radar_upgrade_contributors[index].clear();
         if let Some(slot) = self
-            .recon.host_radar
+            .special_ops.recon.host_radar
             .providers
             .get_mut(&id)
             .and_then(|slots| slots.get_mut(index))
@@ -369,15 +369,15 @@ impl GameLogic {
         let authored_slots = self
             .objects
             .get(&id)
-            .and_then(|object| object.thing().template.radar_upgrade_rules.as_ref())
+            .and_then(|object| object.thing().template.vision.radar_upgrade_rules.as_ref())
             .map(|rules| rules.len());
         if let Some(count) = authored_slots {
             for index in 0..count {
                 self.delete_radar_upgrade_slot(id, index);
             }
             // Disabled native modules skip their counter callback.
-            self.recon.host_radar.providers.remove(&id);
-        } else if let Some(providers) = self.recon.host_radar.providers.remove(&id) {
+            self.special_ops.recon.host_radar.providers.remove(&id);
+        } else if let Some(providers) = self.special_ops.recon.host_radar.providers.remove(&id) {
             for (owner, proof) in providers.into_iter().flatten() {
                 self.change_host_radar_provider(owner, proof, false);
             }
@@ -385,7 +385,7 @@ impl GameLogic {
     }
 
     fn change_host_radar_provider(&mut self, owner: u32, proof: bool, add: bool) {
-        let Some(player) = self.players.get_mut(&owner) else {
+        let Some(player) = self.roster.players.get_mut(&owner) else {
             return;
         };
         let had = player.has_radar();
@@ -400,7 +400,7 @@ impl GameLogic {
     }
 
     pub(crate) fn set_radar_client_quiet(&mut self, quiet: bool) {
-        self.recon.host_radar.client_quiet = quiet;
+        self.special_ops.recon.host_radar.client_quiet = quiet;
     }
 
     pub(in super::super) fn record_host_radar_transition(
@@ -410,23 +410,23 @@ impl GameLogic {
         had: bool,
         has: bool,
     ) {
-        let (online, offline) = self.recon.host_radar.record_player_radar(count, had, has);
+        let (online, offline) = self.special_ops.recon.host_radar.record_player_radar(count, had, has);
         if (!online && !offline)
-            || !self.host_logic_step_active
-            || self.frame == 0
-            || self.recon.host_radar.client_quiet
+            || !self.work.host_logic_step_active
+            || self.timing.frame == 0
+            || self.special_ops.recon.host_radar.client_quiet
         {
             return;
         }
-        let Some(sound) = self.session_view.definitions.radar_edge_sound(online) else {
+        let Some(sound) = self.view.session_view.definitions.radar_edge_sound(online) else {
             return;
         };
-        if self.players.get(&owner).is_some_and(|player| {
+        if self.roster.players.get(&owner).is_some_and(|player| {
             player.is_alive
                 && !crate::game_logic::victory_conditions::host_has_single_player_been_defeated(
-                    &self.victory.victory_conditions,
+                    &self.scenario.victory.victory_conditions,
                     player,
-                    &self.players,
+                    &self.roster.players,
                     self.objects.read(),
                 )
         }) {

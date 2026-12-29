@@ -65,9 +65,9 @@ impl GameLogic {
         if let Some(id) = crate::ai::AIManager::resolve_player_id(self, player) {
             self.query_owned_ai_enemy(id);
         }
-        let mut manager = std::mem::take(&mut self.ai_manager);
+        let mut manager = std::mem::take(&mut self.behavior.ai_manager);
         manager.build_by_supplies_for_token(self, player, cash, building);
-        self.ai_manager = manager;
+        self.behavior.ai_manager = manager;
     }
 }
 
@@ -84,7 +84,7 @@ impl GameLogic {
         let Some(player) = self.host_player_id_for_script_token(player) else {
             return Ok(());
         };
-        let Some(ai) = self.ai_manager.ai_players.get(&player) else {
+        let Some(ai) = self.behavior.ai_manager.ai_players.get(&player) else {
             return Ok(());
         };
         let ordinary = ai.ordinary_timing.is_some();
@@ -103,7 +103,7 @@ impl GameLogic {
             };
             if let Some((position, angle)) =
                 self.ordinary_nearest_team_build_site(player, building, position, effects)
-                && let Some(ai_player) = self.ai_manager.ai_players.get_mut(&player)
+                && let Some(ai_player) = self.behavior.ai_manager.ai_players.get_mut(&player)
             {
                 ai_player
                     .building_queue
@@ -120,7 +120,7 @@ impl GameLogic {
             return Ok(());
         };
         if !building.trim().is_empty()
-            && let Some(ai_player) = self.ai_manager.ai_players.get_mut(&player)
+            && let Some(ai_player) = self.behavior.ai_manager.ai_players.get_mut(&player)
         {
             ai_player.add_building(building, position, 2);
         }
@@ -138,7 +138,7 @@ impl GameLogic {
         };
         // AIPlayer.cpp:2234–2249 handles these commands only in the subclass.
         if self
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get(&player)
             .is_some_and(|ai| ai.ordinary_timing.is_some())
@@ -147,7 +147,7 @@ impl GameLogic {
         }
         // Placement only observes owned state and admits an AI build-list row;
         // it executes no factory/script callback while the controller is borrowed.
-        let Some(mut ai) = self.ai_manager.ai_players.remove(&player) else {
+        let Some(mut ai) = self.behavior.ai_manager.ai_players.remove(&player) else {
             return;
         };
         if let Some(structure) = structure {
@@ -155,7 +155,7 @@ impl GameLogic {
         } else {
             ai.build_script_base_defense(Some(self), flank);
         }
-        self.ai_manager.ai_players.insert(player, ai);
+        self.behavior.ai_manager.ai_players.insert(player, ai);
     }
 }
 

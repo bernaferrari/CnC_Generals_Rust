@@ -21,7 +21,7 @@ fn owned_sell_phase_finishes_without_ready_writeback() {
         logic.update_sell_list();
         if frame == 44 {
             // CPP startSell sets 99.9%, retained through frame44.
-            assert_eq!(logic.host_object(id).unwrap().construction.percent, 0.999);
+            assert_eq!(logic.host_object(id).unwrap().work.construction.percent, 0.999);
         }
         if frame == 178 {
             assert!(
@@ -43,5 +43,5 @@ fn ensure_template(logic: &mut GameLogic, name: &str, cost: u32) {
     t.set_health(200.0);
     t.set_cost(cost, 0);
     t.add_kind_of(KindOf::Structure);
-    logic.templates.insert(name.into(), t);
+    logic.definitions.templates.insert(name.into(), t);
 }

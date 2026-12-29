@@ -9,7 +9,7 @@ fn anthrax_bomb_exits_plane_at_delivery_distance_not_over_click() {
     ensure_test_player_for_team(&mut logic, Team::GLA);
     let mut cc = crate::game_logic::ThingTemplate::new("GLACommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(5000.0);
-    logic.templates.insert("GLACommandCenter".into(), cc);
+    logic.definitions.templates.insert("GLACommandCenter".into(), cc);
     let cc_id = logic
         .create_object("GLACommandCenter", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -20,15 +20,15 @@ fn anthrax_bomb_exits_plane_at_delivery_distance_not_over_click() {
     let mut bomb_pos = None;
     let mut plane_at_drop = None;
     for f in 0..400 {
-        logic.frame = f;
+        logic.timing.frame = f;
         let plane_before = logic.host_object(jet).map(|o| o.get_position());
         let _ = logic.update_anthrax_bomb_flights();
-        if logic.deliveries.anthrax_bomb.bombs_dropped >= 1 {
+        if logic.special_ops.deliveries.anthrax_bomb.bombs_dropped >= 1 {
             plane_at_drop = plane_before;
             bomb_pos = logic
                 .host_objects()
                 .registered_values()
-                .find(|o| o.payload.anthrax_bomb_payload)
+                .find(|o| o.effects.payload.anthrax_bomb_payload)
                 .map(|o| o.get_position());
             break;
         }
@@ -75,7 +75,7 @@ fn anthrax_gamma_science_drops_gamma_bomb_and_field() {
     }
     let mut cc = crate::game_logic::ThingTemplate::new("GLACommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(5000.0);
-    logic.templates.insert("GLACommandCenter".into(), cc);
+    logic.definitions.templates.insert("GLACommandCenter".into(), cc);
     let cc_id = logic
         .create_object("GLACommandCenter", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -89,16 +89,16 @@ fn anthrax_gamma_science_drops_gamma_bomb_and_field() {
     };
     assert_eq!(tier, AnthraxBombPayloadTier::Gamma);
     for f in 0..400 {
-        logic.frame = f;
+        logic.timing.frame = f;
         let _ = logic.update_anthrax_bomb_flights();
-        if logic.deliveries.anthrax_bomb.toxin_fields_spawned >= 1 {
+        if logic.special_ops.deliveries.anthrax_bomb.toxin_fields_spawned >= 1 {
             break;
         }
     }
-    assert!(logic.deliveries.anthrax_bomb.bombs_dropped >= 1);
-    assert!(logic.deliveries.anthrax_bomb.toxin_fields_spawned >= 1);
+    assert!(logic.special_ops.deliveries.anthrax_bomb.bombs_dropped >= 1);
+    assert!(logic.special_ops.deliveries.anthrax_bomb.toxin_fields_spawned >= 1);
     let field = logic
-        .special_power_strikes
+        .special_ops.special_power_strikes
         .toxin_fields()
         .iter()
         .find(|f| f.object_template == ANTHRAX_TOXIN_OBJECT_NAME_GAMMA);
@@ -117,7 +117,7 @@ fn cluster_mines_bomb_exits_plane_not_over_click() {
     ensure_test_player_for_team(&mut logic, Team::China);
     let mut cc = crate::game_logic::ThingTemplate::new("ChinaCommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(5000.0);
-    logic.templates.insert("ChinaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("ChinaCommandCenter".into(), cc);
     let cc_id = logic
         .create_object("ChinaCommandCenter", Team::China, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -128,15 +128,15 @@ fn cluster_mines_bomb_exits_plane_not_over_click() {
     let mut bomb_pos = None;
     let mut plane_at_drop = None;
     for f in 0..400 {
-        logic.frame = f;
+        logic.timing.frame = f;
         let plane_before = logic.host_object(jet).map(|o| o.get_position());
         let _ = logic.update_cluster_mines_flights();
-        if logic.deliveries.cluster_mines.bombs_dropped >= 1 {
+        if logic.special_ops.deliveries.cluster_mines.bombs_dropped >= 1 {
             plane_at_drop = plane_before;
             bomb_pos = logic
                 .host_objects()
                 .registered_values()
-                .find(|o| o.payload.cluster_mines_bomb)
+                .find(|o| o.effects.payload.cluster_mines_bomb)
                 .map(|o| o.get_position());
             break;
         }
@@ -178,7 +178,7 @@ fn sneak_attack_spawns_tunnel_start() {
         logic.get_player_mut(2).unwrap().unlock_science("SCIENCE_SneakAttack");
         let mut cc = crate::game_logic::ThingTemplate::new("GLACommandCenter");
         cc.add_kind_of(KindOf::Structure).set_health(5000.0);
-        logic.templates.insert("GLACommandCenter".into(), cc);
+        logic.definitions.templates.insert("GLACommandCenter".into(), cc);
         let id = logic
             .create_object("GLACommandCenter", Team::GLA, Vec3::ZERO)
             .unwrap();
@@ -187,7 +187,7 @@ fn sneak_attack_spawns_tunnel_start() {
     let (mut logic, cc_id) = prepared_world();
     let (mut peer, peer_cc_id) = prepared_world();
     assert_eq!(cc_id, peer_cc_id);
-    assert_eq!(peer.deployments.host_sneak_attacks.pending_count(), 0);
+    assert_eq!(peer.special_ops.deployments.host_sneak_attacks.pending_count(), 0);
     let id = logic
         .queue_sneak_attack(
             &SpecialPowerType::SneakAttack,
@@ -195,34 +195,34 @@ fn sneak_attack_spawns_tunnel_start() {
             Vec3::new(100.0, 0.0, 0.0),
         )
         .expect("sneak");
-    assert!(logic.deployments.host_sneak_attacks.tunnel_starts_spawned >= 1);
+    assert!(logic.special_ops.deployments.host_sneak_attacks.tunnel_starts_spawned >= 1);
     let start_id = logic
-        .deployments.host_sneak_attacks
+        .special_ops.deployments.host_sneak_attacks
         .get(id)
         .and_then(|m| m.tunnel_start_object)
         .expect("start id");
     assert_eq!(
-        logic.host_object(start_id).unwrap().template_name,
+        logic.host_object(start_id).unwrap().identity.template_name,
         SNEAK_ATTACK_TUNNEL_START_TEMPLATE
     );
-    assert!(logic.host_object(start_id).unwrap().area_effect.sneak_tunnel_start);
+    assert!(logic.host_object(start_id).unwrap().effects.area_effect.sneak_tunnel_start);
     let peer_target = Vec3::new(0.0, 0.0, 175.0);
     let peer_mission = peer
         .queue_sneak_attack(&SpecialPowerType::SneakAttack, peer_cc_id, peer_target)
         .expect("peer sneak");
     assert_eq!(id, peer_mission);
     assert_eq!(
-        peer.deployments.host_sneak_attacks.get(peer_mission).unwrap().tunnel_start_object,
+        peer.special_ops.deployments.host_sneak_attacks.get(peer_mission).unwrap().tunnel_start_object,
         Some(start_id)
     );
     // Advance to tunnel spawn; Start is destroyed and tunnel appears.
     for f in 0..=160 {
-        logic.frame = f;
+        logic.timing.frame = f;
         let _ = logic.update_sneak_attacks();
-        peer.frame = f / 2;
+        peer.timing.frame = f / 2;
         let _ = peer.update_sneak_attacks();
     }
-    assert!(logic.deployments.host_sneak_attacks.tunnel_spawn_count >= 1);
+    assert!(logic.special_ops.deployments.host_sneak_attacks.tunnel_spawn_count >= 1);
     assert!(
         logic
             .host_object(start_id)
@@ -230,12 +230,12 @@ fn sneak_attack_spawns_tunnel_start() {
             .unwrap_or(true),
         "TunnelStart should die when real tunnel spawns"
     );
-    assert_eq!(peer.deployments.host_sneak_attacks.pending_count(), 1);
-    assert_eq!(peer.deployments.host_sneak_attacks.tunnel_spawn_count(), 0);
+    assert_eq!(peer.special_ops.deployments.host_sneak_attacks.pending_count(), 1);
+    assert_eq!(peer.special_ops.deployments.host_sneak_attacks.tunnel_spawn_count(), 0);
     assert_eq!(peer.host_object(start_id).unwrap().get_position(), peer_target);
     peer.reset();
-    assert_eq!(peer.deployments.host_sneak_attacks.mission_count(), 0);
-    assert_eq!(logic.deployments.host_sneak_attacks.tunnel_spawn_count(), 1);
+    assert_eq!(peer.special_ops.deployments.host_sneak_attacks.mission_count(), 0);
+    assert_eq!(logic.special_ops.deployments.host_sneak_attacks.tunnel_spawn_count(), 1);
 
 }
 
@@ -250,7 +250,7 @@ fn sneak_attack_applies_placement_facing() {
     }
     let mut cc = crate::game_logic::ThingTemplate::new("GLACommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(5000.0);
-    logic.templates.insert("GLACommandCenter".into(), cc);
+    logic.definitions.templates.insert("GLACommandCenter".into(), cc);
     let cc_id = logic
         .create_object("GLACommandCenter", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -264,7 +264,7 @@ fn sneak_attack_applies_placement_facing() {
         )
         .expect("sneak");
     let start_id = logic
-        .deployments.host_sneak_attacks
+        .special_ops.deployments.host_sneak_attacks
         .get(id)
         .and_then(|m| m.tunnel_start_object)
         .expect("start id");
@@ -273,11 +273,11 @@ fn sneak_attack_applies_placement_facing() {
         "TunnelStart must keep PlaceEvent facing"
     );
     for f in 0..=160 {
-        logic.frame = f;
+        logic.timing.frame = f;
         let _ = logic.update_sneak_attacks();
     }
     let tunnel_id = logic
-        .deployments.host_sneak_attacks
+        .special_ops.deployments.host_sneak_attacks
         .get(id)
         .and_then(|m| m.spawned_tunnel_id)
         .expect("tunnel id");
@@ -300,17 +300,17 @@ fn sneak_attack_multi_pulse_shockwaves() {
     }
     let mut cc = crate::game_logic::ThingTemplate::new("GLACommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(5000.0);
-    logic.templates.insert("GLACommandCenter".into(), cc);
+    logic.definitions.templates.insert("GLACommandCenter".into(), cc);
     let mut foe_t = crate::game_logic::ThingTemplate::new("AmericaTankCrusader");
     foe_t.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    logic.templates.insert("AmericaTankCrusader".into(), foe_t);
+    logic.definitions.templates.insert("AmericaTankCrusader".into(), foe_t);
     let cc_id = logic
         .create_object("GLACommandCenter", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
     let foe = logic
         .create_object("AmericaTankCrusader", Team::USA, Vec3::new(20.0, 0.0, 0.0))
         .unwrap();
-    let hp0 = logic.host_object(foe).unwrap().health.current;
+    let hp0 = logic.host_object(foe).unwrap().active_body_ledger.health.current;
     let id = logic
         .queue_sneak_attack(
             &SpecialPowerType::SneakAttack,
@@ -319,22 +319,22 @@ fn sneak_attack_multi_pulse_shockwaves() {
         )
         .expect("sneak");
     assert!(id >= 1);
-    assert_eq!(logic.deployments.host_sneak_attacks.pending_shockwaves.len(), 3);
+    assert_eq!(logic.special_ops.deployments.host_sneak_attacks.pending_shockwaves.len(), 3);
     assert_eq!(sneak_attack_shockwave_pulses().len(), 3);
     // Advance through all pulse frames (1, 30, 75) and tunnel spawn (150).
     for f in 0..=160 {
-        logic.frame = f;
+        logic.timing.frame = f;
         let _ = logic.update_sneak_attacks();
     }
     assert!(
-        logic.deployments.host_sneak_attacks.multi_pulse_applies >= 3,
+        logic.special_ops.deployments.host_sneak_attacks.multi_pulse_applies >= 3,
         "expected 3 multi-pulse applies, got {}",
-        logic.deployments.host_sneak_attacks.multi_pulse_applies
+        logic.special_ops.deployments.host_sneak_attacks.multi_pulse_applies
     );
-    assert!(logic.deployments.host_sneak_attacks.tunnel_spawn_count >= 1);
+    assert!(logic.special_ops.deployments.host_sneak_attacks.tunnel_spawn_count >= 1);
     let hp1 = logic
         .host_object(foe)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         hp1 < hp0
@@ -378,8 +378,8 @@ fn sneak_attack_spawns_tunnel_and_shockwave() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
-        caster.powers.special_power_cooldown = 10.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown = 10.0;
         // C++ SpecialPowerModule::setReadyFrame(0) — the authored ReloadTime
         // arms the timer at creation; make this caster instantly ready.
         caster.set_special_power_ready_seconds(&SpecialPowerType::SneakAttack, 0.0);
@@ -402,8 +402,8 @@ fn sneak_attack_spawns_tunnel_and_shockwave() {
         )
         .expect("far enemy");
 
-    let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().health.current;
-    let far_hp_before = game_logic.host_object(far_enemy_id).unwrap().health.current;
+    let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
+    let far_hp_before = game_logic.host_object(far_enemy_id).unwrap().active_body_ledger.health.current;
     let objects_before = game_logic.host_objects().registered_len();
 
     assert_eq!(game_logic.host_sneak_attacks().activation_count(), 0);
@@ -430,8 +430,8 @@ fn sneak_attack_spawns_tunnel_and_shockwave() {
     assert_eq!(game_logic.host_sneak_attacks().pending_count(), 1);
     assert_eq!(game_logic.host_sneak_attacks().tunnel_spawn_count(), 0);
     let caster = game_logic.host_object(caster_id).expect("caster after cmd");
-    assert!(!caster.powers.special_power_ready);
-    assert!(caster.powers.special_power_cooldown_remaining > 0.0);
+    assert!(!caster.abilities.powers.special_power_ready);
+    assert!(caster.abilities.powers.special_power_cooldown_remaining > 0.0);
     assert_eq!(caster.ai_state(), AIState::SpecialAbility);
     assert!(
         game_logic
@@ -447,8 +447,8 @@ fn sneak_attack_spawns_tunnel_and_shockwave() {
             .filter(|o| {
                 o.is_alive()
                     && o.is_kind_of(crate::game_logic::KindOf::Structure)
-                    && !o.area_effect.sneak_tunnel_start
-                    && (o.template_name.contains("Tunnel") || o.template_name.contains("Sneak"))
+                    && !o.effects.area_effect.sneak_tunnel_start
+                    && (o.identity.template_name.contains("Tunnel") || o.identity.template_name.contains("Sneak"))
             })
             .count()
     };
@@ -459,7 +459,7 @@ fn sneak_attack_spawns_tunnel_and_shockwave() {
         game_logic.host_objects().registered_len()
     );
     assert!(
-        game_logic.deployments.host_sneak_attacks.tunnel_starts_spawned >= 1,
+        game_logic.special_ops.deployments.host_sneak_attacks.tunnel_starts_spawned >= 1,
         "TunnelStart residual should spawn on queue"
     );
     assert_eq!(
@@ -468,7 +468,7 @@ fn sneak_attack_spawns_tunnel_and_shockwave() {
         "SneakAttack must not enqueue superweapon residual strikes"
     );
 
-    game_logic.frame = SNEAK_ATTACK_SPAWN_DELAY_FRAMES - 1;
+    game_logic.timing.frame = SNEAK_ATTACK_SPAWN_DELAY_FRAMES - 1;
     let _ = game_logic.update_sneak_attacks();
     assert_eq!(
         real_tunnels(&game_logic),
@@ -476,7 +476,7 @@ fn sneak_attack_spawns_tunnel_and_shockwave() {
         "still no real tunnel one frame before spawn"
     );
 
-    game_logic.frame = SNEAK_ATTACK_SPAWN_DELAY_FRAMES;
+    game_logic.timing.frame = SNEAK_ATTACK_SPAWN_DELAY_FRAMES;
     let _ = game_logic.update_sneak_attacks();
 
     assert_eq!(
@@ -520,8 +520,8 @@ fn sneak_attack_spawns_tunnel_and_shockwave() {
         "tunnel must spawn at target location"
     );
 
-    let enemy_hp_after = game_logic.host_object(enemy_id).unwrap().health.current;
-    let far_hp_after = game_logic.host_object(far_enemy_id).unwrap().health.current;
+    let enemy_hp_after = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
+    let far_hp_after = game_logic.host_object(far_enemy_id).unwrap().active_body_ledger.health.current;
     assert!(
         (enemy_hp_before - enemy_hp_after - SNEAK_ATTACK_SHOCKWAVE_DAMAGE).abs() < 0.01
             || enemy_hp_after < enemy_hp_before,
@@ -561,7 +561,7 @@ fn sneak_shockwave_damages_under_construction_structures() {
     logic.get_player_mut(2).unwrap().unlock_science("SCIENCE_SneakAttack");
     let mut cc = crate::game_logic::ThingTemplate::new("GLACommandCenter");
     cc.add_kind_of(KindOf::Structure).set_health(5000.0);
-    logic.templates.insert("GLACommandCenter".into(), cc);
+    logic.definitions.templates.insert("GLACommandCenter".into(), cc);
     let cc_id = logic
         .create_object("GLACommandCenter", Team::GLA, Vec3::new(-300.0, 0.0, -300.0))
         .unwrap();
@@ -569,7 +569,7 @@ fn sneak_shockwave_damages_under_construction_structures() {
     let mut victim_tpl = crate::game_logic::ThingTemplate::new("SneakVictimStructure");
     victim_tpl.add_kind_of(KindOf::Structure).set_health(500.0);
     logic
-        .templates
+        .definitions.templates
         .insert("SneakVictimStructure".into(), victim_tpl);
 
     let target = Vec3::new(100.0, 0.0, 0.0);
@@ -581,22 +581,22 @@ fn sneak_shockwave_damages_under_construction_structures() {
         .unwrap();
     {
         let obj = logic.objects.get_mut(&building).unwrap();
-        obj.construction.percent = 0.5;
+        obj.work.construction.percent = 0.5;
         obj.status.under_construction = true;
     }
-    let hp_building0 = logic.host_object(building).unwrap().health.current;
-    let hp_finished0 = logic.host_object(finished).unwrap().health.current;
+    let hp_building0 = logic.host_object(building).unwrap().active_body_ledger.health.current;
+    let hp_finished0 = logic.host_object(finished).unwrap().active_body_ledger.health.current;
 
     logic
         .queue_sneak_attack(&SpecialPowerType::SneakAttack, cc_id, target)
         .expect("sneak");
     for f in 0..=160 {
-        logic.frame = f;
+        logic.timing.frame = f;
         let _ = logic.update_sneak_attacks();
     }
 
-    let hp_building = logic.host_object(building).map(|o| o.health.current);
-    let hp_finished = logic.host_object(finished).map(|o| o.health.current);
+    let hp_building = logic.host_object(building).map(|o| o.active_body_ledger.health.current);
+    let hp_finished = logic.host_object(finished).map(|o| o.active_body_ledger.health.current);
     assert!(
         hp_finished.is_some_and(|hp| hp < hp_finished0),
         "completed structure in radius must take shockwave damage: {hp_finished:?} vs {hp_finished0}"

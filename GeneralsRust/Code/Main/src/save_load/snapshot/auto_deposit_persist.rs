@@ -32,8 +32,8 @@ pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<AutoDepositRecordSnapshot>> {
     let typed = AutoDepositRecordSnapshot {
-        oil_derricks: game_logic.income.oil_derricks.clone(),
-        black_markets: game_logic.income.black_markets.clone(),
+        oil_derricks: game_logic.economy.income.oil_derricks.clone(),
+        black_markets: game_logic.economy.income.black_markets.clone(),
     };
     if typed.is_empty() {
         return Ok(None);
@@ -47,14 +47,14 @@ pub(super) fn apply(
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     // Fail-closed: a reused GameLogic must not keep pre-load deposit clocks.
-    game_logic.income.oil_derricks.clear();
-    game_logic.income.black_markets.clear();
+    game_logic.economy.income.oil_derricks.clear();
+    game_logic.economy.income.black_markets.clear();
     let Some(row) = saved else {
         return Ok(());
     };
     validate_typed_payload(row)?;
-    game_logic.income.oil_derricks = row.oil_derricks.clone();
-    game_logic.income.black_markets = row.black_markets.clone();
+    game_logic.economy.income.oil_derricks = row.oil_derricks.clone();
+    game_logic.economy.income.black_markets = row.black_markets.clone();
     Ok(())
 }
 
@@ -78,11 +78,11 @@ mod tests {
         let mut source = GameLogic::new();
         let derrick = ObjectId(11);
         let market = ObjectId(22);
-        source.income.oil_derricks.set_next_deposit(derrick, 0);
-        source.income.oil_derricks.try_deposit(derrick, 0, 3570, 0, 0);
-        assert_eq!(source.income.oil_derricks.try_capture_bonus(derrick, 1000), 1000);
-        source.income.oil_derricks.note_non_neutral_gain(derrick, 1);
-        source.income.black_markets.set_next_deposit(market, 48);
+        source.economy.income.oil_derricks.set_next_deposit(derrick, 0);
+        source.economy.income.oil_derricks.try_deposit(derrick, 0, 3570, 0, 0);
+        assert_eq!(source.economy.income.oil_derricks.try_capture_bonus(derrick, 1000), 1000);
+        source.economy.income.oil_derricks.note_non_neutral_gain(derrick, 1);
+        source.economy.income.black_markets.set_next_deposit(market, 48);
 
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
@@ -92,35 +92,35 @@ mod tests {
         );
 
         let mut restored = GameLogic::new();
-        restored.income.oil_derricks.set_next_deposit(ObjectId(99), 1);
-        restored.income.black_markets.set_next_deposit(ObjectId(98), 1);
+        restored.economy.income.oil_derricks.set_next_deposit(ObjectId(99), 1);
+        restored.economy.income.black_markets.set_next_deposit(ObjectId(98), 1);
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
 
-        assert_eq!(restored.income.oil_derricks.peek_next_deposit(derrick), Some(3570));
+        assert_eq!(restored.economy.income.oil_derricks.peek_next_deposit(derrick), Some(3570));
         assert!(
-            restored.income.oil_derricks.has_capture_bonus_awarded(derrick),
+            restored.economy.income.oil_derricks.has_capture_bonus_awarded(derrick),
             "m_awardInitialCaptureBonus must stay spent"
         );
         assert_eq!(
-            restored.income.oil_derricks.try_capture_bonus(derrick, 1000),
+            restored.economy.income.oil_derricks.try_capture_bonus(derrick, 1000),
             0,
             "load must not re-award InitialCaptureBonus"
         );
-        assert_eq!(restored.income.black_markets.peek_next_deposit(market), Some(48));
-        assert_eq!(restored.income.oil_derricks.peek_next_deposit(ObjectId(99)), None);
-        assert_eq!(restored.income.black_markets.peek_next_deposit(ObjectId(98)), None);
+        assert_eq!(restored.economy.income.black_markets.peek_next_deposit(market), Some(48));
+        assert_eq!(restored.economy.income.oil_derricks.peek_next_deposit(ObjectId(99)), None);
+        assert_eq!(restored.economy.income.black_markets.peek_next_deposit(ObjectId(98)), None);
     }
 
     #[test]
     fn absent_suffix_clears_stale_autodeposit_schedules() {
         let mut logic = GameLogic::new();
-        logic.income.oil_derricks.set_next_deposit(ObjectId(3), 12);
-        logic.income.black_markets.set_next_deposit(ObjectId(4), 6);
+        logic.economy.income.oil_derricks.set_next_deposit(ObjectId(3), 12);
+        logic.economy.income.black_markets.set_next_deposit(ObjectId(4), 6);
         apply(None, &mut logic).expect("apply");
-        assert!(logic.income.oil_derricks.peek_next_deposit(ObjectId(3)).is_none());
-        assert!(logic.income.black_markets.peek_next_deposit(ObjectId(4)).is_none());
+        assert!(logic.economy.income.oil_derricks.peek_next_deposit(ObjectId(3)).is_none());
+        assert!(logic.economy.income.black_markets.peek_next_deposit(ObjectId(4)).is_none());
     }
 }
 

@@ -297,24 +297,24 @@ fn friendly_fire_allies_and_source_excluded() {
         .unwrap();
     assert!(
         owner
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .get(strike)
             .unwrap()
-            .live_a10_delivery
+            .delivery.is_a10()
     );
     assert!(
         owner
             .objects
             .registered_values()
-            .any(|object| object.flights.a10_strike_transport.is_some()
-                && object.producer_id == Some(source))
+            .any(|object| object.aircraft.flights.a10_strike_transport.is_some()
+                && object.work.producer_id == Some(source))
     );
     let objects = vec![
         (ObjectId(1), Vec3::ZERO, Team::USA, true),
         (ObjectId(2), Vec3::new(5.0, 0.0, 0.0), Team::USA, true),
         (ObjectId(3), Vec3::new(5.0, 0.0, 0.0), Team::China, true),
     ];
-    let a10_plans = owner.special_power_strikes.plan_due_impacts(60, &objects);
+    let a10_plans = owner.special_ops.special_power_strikes.plan_due_impacts(60, &objects);
     assert!(
         a10_plans.is_empty(),
         "Live A10 delivery must not admit a duplicate registry circle blast"

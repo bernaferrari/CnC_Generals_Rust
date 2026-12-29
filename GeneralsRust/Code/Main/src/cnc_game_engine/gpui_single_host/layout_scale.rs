@@ -35,7 +35,7 @@ impl LayoutReference {
 
 impl WindowLayoutScale {
     pub(super) fn resize(&mut self, engine: &mut CnCGameEngine, to: (i32, i32)) {
-        let owner = engine.game_client.window_manager_owner_ref();
+        let owner = engine.control.game_client.window_manager_owner_ref();
         let from = owner.with_manager_ref(|manager| manager.screen_size());
         if from == to || from.0 <= 0 || from.1 <= 0 {
             return;
@@ -44,7 +44,7 @@ impl WindowLayoutScale {
         self.rects.retain(|_, entry| entry.window.strong_count() != 0);
         // Resize notifications (e.g. a list box updating its scrollbar) can
         // borrow the manager again. Snapshot the tree and release it first.
-        let mut pending = engine.game_client.window_manager_owner().with_manager(|manager| {
+        let mut pending = engine.control.game_client.window_manager_owner().with_manager(|manager| {
             manager.set_screen_size(to.0, to.1);
             manager.get_window_list().to_vec()
         });
@@ -67,7 +67,7 @@ impl WindowLayoutScale {
             }
         }
         let facts = engine.receiving_menu_world_facts();
-        engine.game_client.with_window_and_control_bar_effects(Some(facts), |effects, _| {
+        engine.control.game_client.with_window_and_control_bar_effects(Some(facts), |effects, _| {
             // Composite controls get the final say over their child layout.
             for (handle, [left, top, width, height]) in changes.into_iter().rev() {
                 let mut win = handle.borrow_mut();
@@ -79,9 +79,9 @@ impl WindowLayoutScale {
                 }
             }
         });
-        engine.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
-            gamelogic::system::engine_stores::with_world_services(&engine.game_logic.world_services, || {
-                engine.control_bar.resize_control_bar_display(manager, from);
+        engine.control.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
+            gamelogic::system::engine_stores::with_world_services(&engine.game_logic.services.world_services, || {
+                engine.control.control_bar.resize_control_bar_display(manager, from);
             });
         });
     }

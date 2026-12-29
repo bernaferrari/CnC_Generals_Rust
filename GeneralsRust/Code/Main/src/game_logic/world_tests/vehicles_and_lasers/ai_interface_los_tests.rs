@@ -93,10 +93,10 @@ fn scene_for_weapon(
     let name = template.name.clone();
     if source_text.is_empty() {
         // Explicit uncaptured programmatic control: absence is not proven.
-        logic.templates.insert(name.clone(), template);
+        logic.definitions.templates.insert(name.clone(), template);
         let mut target = ThingTemplate::new("AiPresenceTarget");
         target.add_kind_of(KindOf::Infantry).set_health(200.);
-        logic.templates.insert("AiPresenceTarget".into(), target);
+        logic.definitions.templates.insert("AiPresenceTarget".into(), target);
     } else {
         let (_, target_text) = parsed_template("AiPresenceTarget", None, false);
         logic
@@ -139,7 +139,7 @@ fn scene_for_weapon(
         .unwrap();
     let source_object = logic.host_object(source).unwrap();
     let slot = source_object
-        .selected_weapon_slot()
+        .armament.selected_slot()
         .expect("selected authored weapon");
     assert_eq!(source_object.weapon_name_for_slot(slot), Some(weapon));
     assert!(
@@ -148,14 +148,14 @@ fn scene_for_weapon(
     set_line_blocked(&mut logic, source, target, true);
     assert!(
         ({
-            let ground_owner = logic.world_services.terrain();
+            let ground_owner = logic.services.world_services.terrain();
             let ground_loan = ground_owner
                 .read()
                 .unwrap_or_else(|error| error.into_inner());
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                logic.map_load.map_loaded,
-                logic.terrain.as_ref(),
+                logic.scenario.map_load.map_loaded,
+                logic.battle.terrain.as_ref(),
                 &logic.pathfinding_system.grid,
             );
             logic.pathfinding_system.is_attack_view_blocked(
@@ -190,7 +190,7 @@ fn authored_ai_interface_contact_weapon_skips_los_with_and_without_ai() {
                     !logic
                         .host_object(source)
                         .unwrap()
-                        .firing.leech_range_active_primary
+                        .armament.firing.leech_range_active_primary
                 );
                 assert!(!logic.out_of_weapon_range_object(source, target), "{name}");
             }
@@ -241,7 +241,7 @@ fn authored_ai_interface_presence_changes_only_the_cpp_ground_los_branch() {
                     logic
                         .host_object(source)
                         .unwrap()
-                        .locomotor.cur_locomotor_name
+                        .motion.locomotor.cur_locomotor_name
                         .is_some(),
                     ground
                 );
@@ -287,7 +287,7 @@ fn authored_ai_interface_los_preserves_held_airborne_target_and_leech_exceptions
             logic.host_object_mut(source).unwrap().status.disabled_held = false;
             let (object, fixture_partition_object) =
                 logic.host_object_and_partition_mut(source).unwrap();
-            object.physics_motion.allow_to_fall = true;
+            object.motion.physics_motion.allow_to_fall = true;
             object.set_position_with_partition_owner(
                 glam::Vec3::new(10.0, 60.0, 10.0),
                 0,
@@ -304,7 +304,7 @@ fn authored_ai_interface_los_preserves_held_airborne_target_and_leech_exceptions
                 &mut Default::default(),
                 fixture_partition_object,
             );
-            object.physics_motion.allow_to_fall = false;
+            object.motion.physics_motion.allow_to_fall = false;
             assert!(logic.out_of_weapon_range_object(source, target));
             let (object, fixture_partition_object) =
                 logic.host_object_and_partition_mut(target).unwrap();
@@ -321,7 +321,7 @@ fn authored_ai_interface_los_preserves_held_airborne_target_and_leech_exceptions
             logic
                 .host_object_mut(source)
                 .unwrap()
-                .firing.leech_range_active_primary = true;
+                .armament.firing.leech_range_active_primary = true;
             assert!(!logic.out_of_weapon_range_object(source, target));
         },
     );
@@ -350,14 +350,14 @@ fn authored_ai_interface_metadata_survives_clone_restore_and_equal_id_worlds() {
             let builder = crate::save_load::SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&source_world).unwrap();
             let mut restored = fixture_world();
-            restored.templates = source_world.templates.clone();
-            restored.object_content.receiving_module_content = source_world.object_content.receiving_module_content.clone();
-            restored.object_content.receiving_object_definitions =
-                source_world.object_content.receiving_object_definitions.clone();
-            restored.object_content.receiving_template_baseline = source_world.object_content.receiving_template_baseline.clone();
-            restored.combat_rules.weapon_definition_base = source_world.combat_rules.weapon_definition_base.clone();
-            restored.combat_rules.weapon_definitions = source_world.combat_rules.weapon_definitions.clone();
-            restored.combat_rules.projectile_definitions = source_world.combat_rules.projectile_definitions.clone();
+            restored.definitions.templates = source_world.definitions.templates.clone();
+            restored.definitions.object_content.receiving_module_content = source_world.definitions.object_content.receiving_module_content.clone();
+            restored.definitions.object_content.receiving_object_definitions =
+                source_world.definitions.object_content.receiving_object_definitions.clone();
+            restored.definitions.object_content.receiving_template_baseline = source_world.definitions.object_content.receiving_template_baseline.clone();
+            restored.rules.combat_rules.weapon_definition_base = source_world.rules.combat_rules.weapon_definition_base.clone();
+            restored.rules.combat_rules.weapon_definitions = source_world.rules.combat_rules.weapon_definitions.clone();
+            restored.rules.combat_rules.projectile_definitions = source_world.rules.combat_rules.projectile_definitions.clone();
             builder
                 .restore_from_snapshot(&snapshot, &mut restored)
                 .unwrap();

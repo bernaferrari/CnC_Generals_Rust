@@ -86,8 +86,8 @@ impl<'a> CommandExecutor<'a> {
     pub fn upgrade_cost_supplies(world: &GameLogic, upgrade_name: &str) -> u32 {
         // Prefer catalog template cost when present.
         if let Some(template) = world.get_templates().get(upgrade_name) {
-            if template.build_cost.supplies > 0 {
-                return template.build_cost.supplies;
+            if template.construction.build_cost.supplies > 0 {
+                return template.construction.build_cost.supplies;
             }
         }
 
@@ -199,7 +199,7 @@ impl<'a> CommandExecutor<'a> {
                     if !Self::can_source_queue_upgrade(source) {
                         return false;
                     }
-                    let Some(building) = source.building_data.as_ref() else {
+                    let Some(building) = source.work.building_data.as_ref() else {
                         return false;
                     };
                     if (building.production_queue.len() as u32)
@@ -225,7 +225,7 @@ impl<'a> CommandExecutor<'a> {
                     // Object::canProduceUpgrade CommandSet walk.
                     if !crate::game_logic::host_upgrades::object_can_produce_upgrade_receiving(
                         self.game_logic
-                            .object_content.receiving_module_content
+                            .definitions.object_content.receiving_module_content
                             .as_ref()
                             .map(|content| content.action_definitions()),
                         self.game_logic.control_bar_overrides(),
@@ -346,7 +346,7 @@ impl<'a> CommandExecutor<'a> {
         let resolved_name = if upgrade_name.trim().is_empty() {
             units.iter().find_map(|&unit_id| {
                 self.game_logic.host_object(unit_id).and_then(|obj| {
-                    obj.building_data.as_ref().and_then(|b| {
+                    obj.work.building_data.as_ref().and_then(|b| {
                         b.production_queue
                             .iter()
                             .find(|i| i.is_upgrade())
@@ -435,7 +435,7 @@ impl<'a> CommandExecutor<'a> {
     }
 
     pub(super) fn can_source_queue_upgrade(source: &crate::game_logic::Object) -> bool {
-        source.building_data.is_some() && source.is_alive() && source.is_constructed()
+        source.work.building_data.is_some() && source.is_alive() && source.is_constructed()
     }
 }
 

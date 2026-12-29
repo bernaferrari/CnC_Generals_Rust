@@ -6,7 +6,7 @@ fn frame_and_input() -> (Arc<PresentationFrame>, UnitRenderInput) {
     let mut logic = GameLogic::new();
     let mut template = ThingTemplate::new("SpecializedBundleTank");
     template.add_kind_of(KindOf::Vehicle);
-    logic.templates.insert(template.name.clone(), template);
+    logic.definitions.templates.insert(template.name.clone(), template);
     logic
         .create_object("SpecializedBundleTank", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -225,15 +225,15 @@ fn paused_selection_frame_fork_recaptures_once_and_same_frame_never_reads_source
 fn capture_keeps_normal_fallback_and_resident_rubble_but_not_absent_or_nonresident_ids() {
     let (frame, input) = frame_and_input();
     let mut owned = (*frame).clone();
-    owned.direct_host_drawables[0].resident = false;
-    let mut rubble = owned.direct_host_drawables[0].clone();
+    owned.poses.direct_host_drawables[0].resident = false;
+    let mut rubble = owned.poses.direct_host_drawables[0].clone();
     rubble.object.id = ObjectID(70_001);
     rubble.object.destroyed = true;
     rubble.resident = true;
     let mut removed = rubble.clone();
     removed.object.id = ObjectID(70_002);
     removed.resident = false;
-    owned.direct_host_drawables.extend([rubble, removed]);
+    owned.poses.direct_host_drawables.extend([rubble, removed]);
     let frame = Arc::new(owned);
     let normal_state = snapshot(input.id, 0.25);
     let rubble_state = snapshot(ObjectID(70_001), 0.5);

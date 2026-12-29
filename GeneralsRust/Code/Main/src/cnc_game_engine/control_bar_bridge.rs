@@ -79,12 +79,12 @@ impl CapturedBarInput {
 impl CnCGameEngine {
     /// Defer validation and execution to the ordinary authority boundary.
     pub(super) fn capture_control_bar_inputs(&mut self) {
-        let Some(ui) = self.game_client.in_game_ui_subsystem_mut() else {
+        let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() else {
             return;
         };
         for request in take_host_control_bar_published_requests(ui) {
-            self.pending_bar_inputs
-                .push(CapturedBarInput::new(request, &self.keys_pressed));
+            self.orders.pending_bar_inputs
+                .push(CapturedBarInput::new(request, &self.keyboard.keys_pressed));
         }
     }
 
@@ -97,13 +97,13 @@ impl CnCGameEngine {
     pub(crate) fn host_tick_control_bar_bridge(&mut self) {
         // Include requests published outside a native input callback.
         self.capture_control_bar_inputs();
-        let requests = std::mem::take(&mut self.pending_bar_inputs);
+        let requests = std::mem::take(&mut self.orders.pending_bar_inputs);
         if requests.is_empty() {
             return;
         }
 
-        let in_game = matches!(self.current_state, GameState::InGame);
-        let paused_popup_ack_only = matches!(self.current_state, GameState::Paused);
+        let in_game = matches!(self.transition.current_state, GameState::InGame);
+        let paused_popup_ack_only = matches!(self.transition.current_state, GameState::Paused);
         if !in_game && !paused_popup_ack_only {
             debug!(
                 "discarded {} Control Bar requests outside an in-game offline world",
@@ -183,7 +183,7 @@ impl CnCGameEngine {
                 }
                 self.host_set_selection(player_id, producers);
                 self.queue_unit_production_from_ui(&template_name, quantity);
-                self.interactive_playability.note_control_bar_production(
+                self.host.interactive_playability.note_control_bar_production(
                     self.host_control_bar_evidence_eligible(physical_os_input),
                 );
             }
@@ -322,7 +322,7 @@ impl CnCGameEngine {
         self.host_clear_active_popup_presentation();
         // The host record is retired first. Destroy callbacks still observe
         // the paused outgoing world, as in clearPopupMessageData in C++.
-        self.game_client.clear_owned_popup_message();
+        self.control.game_client.clear_owned_popup_message();
         // Preserve independent pause owners when releasing this popup's pause.
         self.host_reconcile_active_popup_pause(None);
     }
@@ -335,22 +335,22 @@ impl CnCGameEngine {
         self.game_logic.take_popup_message_requests();
         self.host_clear_active_popup_presentation();
         // Destroy callbacks observe the outgoing paused world before release.
-        self.game_client.clear_owned_popup_message();
+        self.control.game_client.clear_owned_popup_message();
         self.host_reconcile_active_popup_pause(None);
     }
 
     fn host_clear_active_popup_presentation(&mut self) {
-        if let Some(pres) = self.render_pipeline.presentation_frame_mut() {
-            pres.pending_popup_messages.clear();
+        if let Some(pres) = self.render.render_pipeline.presentation_frame_mut() {
+            pres.messages.pending_popup_messages.clear();
         }
         if let Some(pres) = self
             .last_presentation_frame
             .as_mut()
             .map(std::sync::Arc::make_mut)
         {
-            pres.pending_popup_messages.clear();
+            pres.messages.pending_popup_messages.clear();
         }
-        if let Some(ui) = self.last_ui_state.as_mut() {
+        if let Some(ui) = self.control.last_ui_state.as_mut() {
             ui.pending_popup_messages.clear();
         }
     }
@@ -391,7 +391,7 @@ impl CnCGameEngine {
         if !self.host_control_bar_is_local_player(player_id) {
             return;
         }
-        if self.pending_structure_placement.is_some() {
+        if self.orders.pending_structure_placement.is_some() {
             self.cancel_structure_placement_from_ui();
         }
 
@@ -655,7 +655,7 @@ impl CnCGameEngine {
             &target,
             HostControlBarTarget::DozerConstruct { .. }
                 | HostControlBarTarget::SpecialPowerConstruct { .. }
-        ) && self.pending_structure_placement.is_some()
+        ) && self.orders.pending_structure_placement.is_some()
         {
             self.cancel_structure_placement_from_ui();
         }
@@ -760,7 +760,7 @@ impl CnCGameEngine {
                     }
                 }
                 self.begin_structure_placement_from_ui(&template_name);
-                self.interactive_playability.note_control_bar_construct_arm(
+                self.host.interactive_playability.note_control_bar_construct_arm(
                     self.host_control_bar_evidence_eligible(physical_os_input),
                 );
             }
@@ -790,7 +790,7 @@ impl CnCGameEngine {
                     return;
                 }
                 let cursor = Self::radius_cursor_type_for_special_power(&power_type);
-                self.pending_map_command = Some(if shortcut_source.is_some() {
+                self.orders.pending_map_command = Some(if shortcut_source.is_some() {
                     PendingMapCommand::ShortcutSpecialPower {
                         power_type,
                         command_name: command_name.to_owned(),
@@ -852,7 +852,7 @@ impl CnCGameEngine {
                     );
                     return;
                 }
-                self.interactive_playability.note_control_bar_construct_arm(
+                self.host.interactive_playability.note_control_bar_construct_arm(
                     self.host_control_bar_evidence_eligible(physical_os_input),
                 );
             }
@@ -874,7 +874,7 @@ impl CnCGameEngine {
                             },
                         );
                     }
-                    self.pending_map_command = Some(PendingMapCommand::Weapon(weapon));
+                    self.orders.pending_map_command = Some(PendingMapCommand::Weapon(weapon));
                     self.arm_radius_cursor_for_pending(if uses_mine_clearing_weapon_set {
                         "CLEARMINES"
                     } else {
@@ -888,15 +888,15 @@ impl CnCGameEngine {
                     self.toggle_attack_move_from_ui();
                 }
                 Some(HostControlBarGenericTargetAction::Guard(mode)) => {
-                    self.pending_map_command = Some(PendingMapCommand::Guard(mode));
+                    self.orders.pending_map_command = Some(PendingMapCommand::Guard(mode));
                     self.arm_radius_cursor_for_pending("GUARD_AREA");
                 }
                 Some(HostControlBarGenericTargetAction::SetRallyPoint) => {
-                    self.pending_map_command = Some(PendingMapCommand::SetRallyPoint);
+                    self.orders.pending_map_command = Some(PendingMapCommand::SetRallyPoint);
                     self.arm_radius_cursor_for_pending("FRIENDLY_SPECIALPOWER");
                 }
                 Some(HostControlBarGenericTargetAction::CombatDrop(combat_drop)) => {
-                    self.pending_map_command = Some(PendingMapCommand::CombatDrop(combat_drop));
+                    self.orders.pending_map_command = Some(PendingMapCommand::CombatDrop(combat_drop));
                     self.arm_radius_cursor_for_pending("COMBATDROP");
                 }
                 Some(HostControlBarGenericTargetAction::PlaceBeacon) => {
@@ -909,7 +909,7 @@ impl CnCGameEngine {
                         );
                         return;
                     }
-                    self.pending_map_command = Some(PendingMapCommand::PlaceBeacon);
+                    self.orders.pending_map_command = Some(PendingMapCommand::PlaceBeacon);
                     self.arm_radius_cursor_for_pending("RADAR");
                 }
                 None => self.host_reject_control_bar_request(
@@ -1027,10 +1027,10 @@ impl CnCGameEngine {
     /// cannot promote the acceptance latch.
     fn host_control_bar_evidence_eligible(&self, physical_os_input: bool) -> bool {
         physical_os_input
-            && !self.runtime_host_headless
+            && !self.host.headless
             && self.runtime_host_window_visible()
-            && matches!(self.current_state, GameState::InGame)
-            && host_control_bar_bridge_is_offline_product_mode(self.host_match_game_mode)
+            && matches!(self.transition.current_state, GameState::InGame)
+            && host_control_bar_bridge_is_offline_product_mode(self.match_view.game_mode)
     }
 
     fn host_control_bar_command_allows_empty_selection(
@@ -1095,9 +1095,9 @@ impl CnCGameEngine {
             timestamp: crate::platform::wall_time_now(),
             selected_units,
             modifier_keys: crate::command_system::ModifierKeys {
-                shift: self.keys_pressed.contains(&Key::Named(NamedKey::Shift)),
-                ctrl: self.keys_pressed.contains(&Key::Named(NamedKey::Control)),
-                alt: self.keys_pressed.contains(&Key::Named(NamedKey::Alt)),
+                shift: self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Shift)),
+                ctrl: self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Control)),
+                alt: self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Alt)),
             },
         });
     }

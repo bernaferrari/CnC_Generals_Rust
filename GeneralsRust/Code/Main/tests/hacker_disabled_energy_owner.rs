@@ -15,9 +15,9 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
-    plant.energy_production = Some(20);
-    plant.capturable = true;
-    game.templates
+    plant.power_plant.energy_production = Some(20);
+    plant.capture.capturable = true;
+    game.definitions.templates
         .insert("HackerTargetPowerPlant".into(), plant);
     let mut hacker = ThingTemplate::new("ReceivingHacker");
     hacker
@@ -25,7 +25,7 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
-    hacker.hacker_disable_building = Some(HackerDisableBuildingMetadata {
+    hacker.powers.hacker_disable_building = Some(HackerDisableBuildingMetadata {
         special_power_template: "SpecialAbilityHackerDisableBuilding".into(),
         update_module_starts_attack: true,
         starts_paused: false,
@@ -44,7 +44,7 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
         pack_unpack_variation_factor: 0.0,
         persistence_requires_recharge: false,
     });
-    game.templates.insert("ReceivingHacker".into(), hacker);
+    game.definitions.templates.insert("ReceivingHacker".into(), hacker);
     let source = game
         .create_object_for_player("ReceivingHacker", 0, Vec3::ZERO)
         .unwrap();

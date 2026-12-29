@@ -7,7 +7,7 @@ fn command_availability_hides_script_unsellable() {
     tb.set_health(1000.0);
     tb.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable);
-    logic.templates.insert("AmericaBarracks".into(), tb);
+    logic.definitions.templates.insert("AmericaBarracks".into(), tb);
     let id = logic
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("b");
@@ -38,7 +38,7 @@ fn wnd_stamps_single_use_subdued_and_unsellable() {
     tb.set_health(1000.0);
     tb.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable);
-    logic.templates.insert("AmericaBarracks".into(), tb);
+    logic.definitions.templates.insert("AmericaBarracks".into(), tb);
     let id = logic
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("b");
@@ -91,7 +91,7 @@ fn strip_single_use_restricts_whole_strip() {
     tb.set_health(1000.0);
     tb.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable);
-    logic.templates.insert("AmericaBarracks".into(), tb);
+    logic.definitions.templates.insert("AmericaBarracks".into(), tb);
     let id = logic
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("b");
@@ -128,7 +128,7 @@ fn strip_subdued_restricts_sell_and_evacuate() {
         .set_health(1000.0)
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable);
-    logic.templates.insert("AmericaBarracks".into(), barracks);
+    logic.definitions.templates.insert("AmericaBarracks".into(), barracks);
     let id = logic
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("b");
@@ -161,7 +161,7 @@ fn strip_subdued_restricts_sell_and_evacuate() {
         .add_kind_of(KindOf::Transport)
         .set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".into(), humvee);
     let tid = logic
         .create_object(
@@ -180,7 +180,7 @@ fn strip_subdued_restricts_sell_and_evacuate() {
             health_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        o.occupants = vec![ObjectId(9001), ObjectId(9002)];
+        o.transit.occupants = vec![ObjectId(9001), ObjectId(9002)];
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![tid];
@@ -205,13 +205,13 @@ fn ocl_timer_selection_hides_command_set_strip() {
     t.set_health(1000.0)
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable);
-    logic.templates.insert("AmericaSupplyDropZone".into(), t);
+    logic.definitions.templates.insert("AmericaSupplyDropZone".into(), t);
     let id = logic
         .create_object("AmericaSupplyDropZone", Team::USA, glam::Vec3::ZERO)
         .expect("zone");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = false;
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
         o.status.selected = true;
         o.set_command_set_override(Some("AmericaInfantryRangerCommandSet".into()));
     }
@@ -257,15 +257,15 @@ fn under_construction_keeps_cancel_when_script_disabled() {
     tb.set_health(1000.0)
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable);
-    logic.templates.insert("AmericaBarracks".into(), tb);
+    logic.definitions.templates.insert("AmericaBarracks".into(), tb);
     let id = logic
         .create_object_for_player("AmericaBarracks", 0, glam::Vec3::ZERO)
         .expect("b");
     if let Some((o, fixture_partition)) = logic.host_object_and_partition_mut(id) {
-        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
+        o.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         o.status.selected = true;
         o.status.under_construction = true;
-        o.construction.percent = 0.4;
+        o.work.construction.percent = 0.4;
         o.set_script_disabled_with_partition_owner(true, fixture_partition);
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -296,7 +296,7 @@ fn empty_transport_exit_slot_starts_disabled() {
         .add_kind_of(KindOf::Selectable)
         .set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".into(), humvee);
     let hid = logic
         .create_object("AmericaVehicleHumvee", Team::USA, glam::Vec3::ZERO)
@@ -342,13 +342,13 @@ fn empty_command_set_garrison_builds_structure_inventory() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable);
     logic
-        .templates
+        .definitions.templates
         .insert("CivilianEmptyCommandSetBunker".into(), tb);
     let mut tu = ThingTemplate::new("InventoryRanger");
     tu.set_health(100.0)
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable);
-    logic.templates.insert("InventoryRanger".into(), tu);
+    logic.definitions.templates.insert("InventoryRanger".into(), tu);
     let bunker = logic
         .create_object("CivilianEmptyCommandSetBunker", Team::USA, glam::Vec3::ZERO)
         .expect("bunker");
@@ -357,12 +357,12 @@ fn empty_command_set_garrison_builds_structure_inventory() {
         .expect("ranger");
     if let Some(o) = logic.host_object_mut(bunker) {
         o.status.under_construction = false;
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
         o.status.selected = true;
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.max_garrison = 5;
         bd.garrisoned_units.push(ranger);
-        o.building_data = Some(Box::new(bd));
+        o.work.building_data = Some(Box::new(bd));
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![bunker];

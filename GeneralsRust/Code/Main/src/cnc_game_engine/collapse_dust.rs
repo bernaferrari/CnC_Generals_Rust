@@ -42,11 +42,11 @@ impl CollapseDustTracker {
     /// nothing; a restart or older save forgets every cloud.
     pub(crate) fn observe(&mut self, frame: &PresentationFrame, world: &GameLogic) {
         let now = frame.frame.0;
-        if !world.motion_rules.enhanced() || self.last_frame.is_some_and(|last| now < last) {
+        if !world.rules.motion_rules.enhanced() || self.last_frame.is_some_and(|last| now < last) {
             self.clouds.clear();
         }
         self.last_frame = Some(now);
-        if !world.motion_rules.enhanced() {
+        if !world.rules.motion_rules.enhanced() {
             return;
         }
         self.clouds.retain(|c| now.wrapping_sub(c.start) < COLLAPSE_FRAMES);
@@ -61,7 +61,7 @@ impl CollapseDustTracker {
                 continue;
             }
             let p = obj.get_position();
-            let collapse = obj.collapse.structure_collapse_data.as_ref();
+            let collapse = obj.display.collapse.structure_collapse_data.as_ref();
             let height = collapse.map(|d| d.building_height).unwrap_or(0.);
             let opening = collapse.and_then(|d| d.fall_dir)
                 .or_else(|| obj.broken_side())
@@ -107,12 +107,12 @@ mod tests {
     fn sinking_world(rules: MotionRules) -> (GameLogic, PresentationFrame) {
         let mut t = ThingTemplate::new("Barracks");
         t.add_kind_of(KindOf::Structure);
-        t.authored_structure_collapse = true;
-        t.geometry_info.authored = true;
-        t.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
-        t.geometry_info.height = 20.0;
+        t.destruction.authored_structure_collapse = true;
+        t.geometry.geometry_info.authored = true;
+        t.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+        t.geometry.geometry_info.height = 20.0;
         let mut b = Object::new(t, ObjectId(5), Team::USA);
-        b.health.current = 100.;
+        b.active_body_ledger.health.current = 100.;
         b.set_position(glam::Vec3::new(64., 0., 64.));
         let rng = game_engine::common::random_value::SessionRandom::default();
         assert!(b.begin_structure_collapse(1, &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()), &rng));
@@ -123,7 +123,7 @@ mod tests {
         }
         assert!(b.presentation_collapse_height_offset() < 0., "the witness must be sinking");
         let mut world = GameLogic::new();
-        world.motion_rules = rules;
+        world.rules.motion_rules = rules;
         world.add_object(b);
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
         frame.frame.0 = 1;

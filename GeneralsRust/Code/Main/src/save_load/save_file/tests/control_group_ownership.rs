@@ -191,7 +191,7 @@ fn owned_control_groups_new_record_preserves_typed_player_team_capsule() {
             assert_eq!(receiving.get_player(0).unwrap().resources.supplies, 17);
             assert_eq!(receiving.skirmish_rules().starting_cash, 17_321);
             assert_eq!(receiving.body_damage_policy(), source.body_damage_policy());
-            assert!(receiving.scripting.named_script_cache.contains("PreviouslySeen"));
+            assert!(receiving.scenario.scripting.named_script_cache.contains("PreviouslySeen"));
             assert_eq!(
                 receiving.get_player(0).unwrap().academy_stats.serialize(),
                 source.get_player(0).unwrap().academy_stats.serialize()

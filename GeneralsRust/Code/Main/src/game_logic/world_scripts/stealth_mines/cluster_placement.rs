@@ -10,7 +10,7 @@ impl GameLogic {
     fn cluster_minefield(&self) -> Option<ClusterMinefield> {
         use crate::game_logic::host_mines::{CLUSTER_MINES_BOMB_TEMPLATE, CLUSTER_MINES_MINE_TEMPLATE};
 
-        let Some(definitions) = self.object_content.receiving_object_definitions.as_ref() else {
+        let Some(definitions) = self.definitions.object_content.receiving_object_definitions.as_ref() else {
             // Programmatic worlds may create a minefield without authored FX.
             return Some(ClusterMinefield {
                 mine_template: CLUSTER_MINES_MINE_TEMPLATE.to_owned(),
@@ -56,7 +56,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Vec<ObjectId> {
         use crate::game_logic::host_mines::apply_cluster_mines_drop_variance;
-        let center = apply_cluster_mines_drop_variance(center, &self.logic_random);
+        let center = apply_cluster_mines_drop_variance(center, &self.timing.logic_random);
         self.place_cluster_mines_unvaried_with_effects(team, center, producer, None, effects)
     }
 
@@ -91,7 +91,7 @@ impl GameLogic {
         // C++ placeMines returns before GenerationFX when the selected mine
         // template cannot be resolved.
         if self
-            .object_content.receiving_object_definitions
+            .definitions.object_content.receiving_object_definitions
             .as_ref()
             .is_some_and(|definitions| definitions.get(&minefield.mine_template).is_none())
         {
@@ -256,7 +256,7 @@ mod tests {
             true,
         ));
         {
-            let mut shroud = crate::lock_or_recover(world.world_services.shroud());
+            let mut shroud = crate::lock_or_recover(world.services.world_services.shroud());
             shroud.init_shroud_grid(256.0, 256.0);
             shroud.reveal_map_for_player_permanently(1).unwrap();
         }
@@ -297,13 +297,13 @@ mod tests {
 
         let mut bomb = crate::game_logic::ThingTemplate::new("ClusterMinesBomb");
         bomb.set_health(50.0);
-        world.templates.insert(bomb.name.clone(), bomb);
+        world.definitions.templates.insert(bomb.name.clone(), bomb);
         let bomb_id = world
             .create_object_for_player("ClusterMinesBomb", 1, Vec3::new(200.0, 3.0, 200.0))
             .unwrap();
         let expected_transform;
         let (bomb, partition) = world.host_object_and_partition_mut(bomb_id).unwrap();
-        bomb.payload.cluster_mines_bomb = true;
+        bomb.effects.payload.cluster_mines_bomb = true;
         bomb.movement.velocity = Vec3::ZERO;
         bomb.set_orientation_with_partition_owner(0.75, partition);
         expected_transform = glam::Mat3::from_mat4(
@@ -327,7 +327,7 @@ mod tests {
         let mine_count = world
             .host_objects()
             .registered_values()
-            .filter(|object| object.template_name == "ReceivingClusterMine")
+            .filter(|object| object.identity.template_name == "ReceivingClusterMine")
             .count();
         assert!(mine_count > 0, "flight impact must create authored mines");
         let events = events.lock();
@@ -392,7 +392,7 @@ mod tests {
         world.clear_all_players();
         world.add_player(crate::game_logic::Player::new(1, Team::China, "receiver", true));
         {
-            let mut shroud = crate::lock_or_recover(world.world_services.shroud());
+            let mut shroud = crate::lock_or_recover(world.services.world_services.shroud());
             shroud.init_shroud_grid(500., 500.);
             shroud.reveal_map_for_player_permanently(1).unwrap();
         }
@@ -436,7 +436,7 @@ mod tests {
             true,
         ));
         {
-            let mut shroud = crate::lock_or_recover(world.world_services.shroud());
+            let mut shroud = crate::lock_or_recover(world.services.world_services.shroud());
             shroud.init_shroud_grid(256.0, 256.0);
             shroud.reveal_map_for_player_permanently(1).unwrap();
         }

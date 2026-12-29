@@ -18,29 +18,29 @@ impl GpuiMenuHost {
 
 impl super::super::CnCGameEngine {
     pub(in crate::cnc_game_engine) fn sync_hud_position(&mut self) {
-        if !self.control_bar.native_hud() || !matches!(self.current_state,
+        if !self.control.control_bar.native_hud() || !matches!(self.transition.current_state,
             super::super::GameState::InGame | super::super::GameState::Paused) {
             return;
         }
         let position = if self.presentation_or_boot_in_replay_game() {
             NativeHudPosition::Bottom
         } else {
-            match self.gpui_menu.as_ref().map(|host| host.play_value("HudPosition")) {
+            match self.application.gpui_menu.as_ref().map(|host| host.play_value("HudPosition")) {
                 Some(1) => NativeHudPosition::Right,
                 Some(2) => NativeHudPosition::Left,
                 _ => NativeHudPosition::Bottom,
             }
         };
-        self.control_bar.set_native_position(position);
-        self.control_bar.sync_native_viewport(self.game_logic.displayed_camera_mut());
+        self.control.control_bar.set_native_position(position);
+        self.control.control_bar.sync_native_viewport(self.game_logic.displayed_camera_mut());
     }
 
     pub(in crate::cnc_game_engine) fn side_hud(&self) -> bool {
-        self.control_bar.native_side()
+        self.control.control_bar.native_side()
     }
 
     pub(in crate::cnc_game_engine) fn left_hud(&self) -> bool {
-        self.control_bar.native_left()
+        self.control.control_bar.native_left()
     }
 }
 

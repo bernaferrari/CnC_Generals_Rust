@@ -43,7 +43,7 @@ fn rally_command_commits_and_publishes_factory_exit_point() {
 
     let owner = logic.host_object(factory).unwrap();
     assert_eq!(
-        owner.building_data.as_ref().unwrap().rally_point,
+        owner.work.building_data.as_ref().unwrap().rally_point,
         Some(dest)
     );
     let presentation = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();

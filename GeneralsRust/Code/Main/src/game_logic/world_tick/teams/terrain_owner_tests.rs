@@ -42,7 +42,7 @@ fn map_with_path(
 
 fn load_owned_map(logic: &GameLogic, data: MapData) {
     logic
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .expect("owned terrain")
@@ -75,15 +75,15 @@ fn wander_and_panic_waypoint_lookup_use_the_driving_world_terrain() {
         ),
     );
 
-    let owner_services = Arc::clone(&owner.world_services);
-    let foreign_services = Arc::clone(&foreign.world_services);
+    let owner_services = Arc::clone(&owner.services.world_services);
+    let foreign_services = Arc::clone(&foreign.services.world_services);
     assert!(!Arc::ptr_eq(&owner_services, &foreign_services));
 
     // Reproduce the dangerous ambient selection explicitly: while the foreign
     // world is scoped, the legacy terrain adapter resolves its same-label path.
     gamelogic::system::engine_stores::with_world_services(&foreign_services, || {
         let ambient = gamelogic::terrain::get_terrain_logic();
-        assert!(Arc::ptr_eq(&ambient, foreign.world_services.terrain()));
+        assert!(Arc::ptr_eq(&ambient, foreign.services.world_services.terrain()));
         let ambient_id = ambient
             .read()
             .expect("foreign terrain")
@@ -108,7 +108,7 @@ fn wander_and_panic_waypoint_lookup_use_the_driving_world_terrain() {
         // terminal waypoint has a distinct path label.
         assert_eq!(
             owner
-                .world_services
+                .services.world_services
                 .terrain()
                 .read()
                 .expect("owner terrain")

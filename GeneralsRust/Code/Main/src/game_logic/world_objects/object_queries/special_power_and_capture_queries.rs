@@ -108,7 +108,7 @@ impl GameLogic {
         template_lower: &str,
     ) -> (bool, f32) {
         let local = object
-            .special_powers.authored_special_power_timers
+            .abilities.special_powers.authored_special_power_timers
             .get(&module.source_index)
             .copied()
             .unwrap_or_default();
@@ -260,7 +260,7 @@ impl GameLogic {
         let detonate_without_charges = is_remote_charge && !has_charge();
 
         // 1. Capture channel (SpecialAbilityRangerCaptureBuilding / RedGuard / BlackLotus / Rebel)
-        if let Some(capture) = object.interactions.capture_channel {
+        if let Some(capture) = object.abilities.interactions.capture_channel {
             let capture_kind =
                 CapturePowerKind::from_special_power_template(&module.special_power_template);
             if capture_kind != CapturePowerKind::None {
@@ -273,7 +273,7 @@ impl GameLogic {
         }
 
         // 2. Hacker Disable Building channel
-        if let Some(hdb) = object.interactions.hacker_disable_channel {
+        if let Some(hdb) = object.abilities.interactions.hacker_disable_channel {
             let matches_hdb = matches!(
                 module.command_power,
                 Some(CmdPower::HackerDisableBuilding | CmdPower::MicrowaveDisableBuilding)
@@ -291,7 +291,7 @@ impl GameLogic {
 
         // 3. Leftover SpecialAbilityUpdate channel (Black Lotus steal/disable,
         //    Burton timed/remote charges, Missile Defender laser-guided)
-        if let Some(channel) = self.unit_abilities.hero_abilities.ability_channel(object_id) {
+        if let Some(channel) = self.special_ops.unit_abilities.hero_abilities.ability_channel(object_id) {
             let matches_channel = match channel.kind {
                 SpecialAbilityKind::StealCash => {
                     module.command_power == Some(CmdPower::BlackLotusStealCash)
@@ -331,7 +331,7 @@ impl GameLogic {
 
         // 4. Pending special abilities currently within start range (using_ability)
         if object.status.using_ability
-            && let Some(pending) = self.tactical_powers.pending_special_abilities.get(&object_id)
+            && let Some(pending) = self.special_ops.tactical_powers.pending_special_abilities.get(&object_id)
         {
             let matches_pending = match pending {
                 PendingSpecialAbility::Hijack { .. } => template_lower.contains("hijack"),
@@ -430,7 +430,7 @@ impl GameLogic {
                 )
                 .unwrap_or_else(|| {
                     self.host_object(object_id)
-                        .map(|o| o.powers.special_power_cooldown)
+                        .map(|o| o.abilities.powers.special_power_cooldown)
                         .unwrap_or(10.0)
                 })
             });
@@ -443,7 +443,7 @@ impl GameLogic {
                     power,
                 )
             });
-        let frame = self.frame;
+        let frame = self.timing.frame;
         if shared_n_sync {
             if let Some(module) = parsed_module.as_ref() {
                 if let Some(player) = owner_id.and_then(|id| self.get_player_mut(id)) {
@@ -471,9 +471,9 @@ impl GameLogic {
                     continue;
                 }
                 if reload > 0.0 {
-                    obj.special_powers.cooldowns.insert(power.clone(), reload);
+                    obj.abilities.special_powers.cooldowns.insert(power.clone(), reload);
                 } else {
-                    obj.special_powers.cooldowns.remove(power);
+                    obj.abilities.special_powers.cooldowns.remove(power);
                 }
                 obj.refresh_special_power_aggregate_cooldown();
             }
@@ -499,7 +499,7 @@ impl GameLogic {
     /// C++ `Object::getControllingPlayer` residual for science / SharedNSync.
     pub(super) fn controlling_player_for_special_power(&self, obj: &Object) -> Option<&Player> {
         let owner_id = self.player_owner_for_host_object(obj)?;
-        self.players.get(&owner_id)
+        self.roster.players.get(&owner_id)
     }
 
     /// C++ `ScriptActions::doNamedStopSpecialPowerCountdown`.
@@ -554,7 +554,7 @@ impl GameLogic {
     /// CPP ScriptEngine.cpp5975-5991: resolve the literal name in this
     /// session's live objects. THIS_OBJECT belongs to the supplied script context.
     pub fn host_object_id_by_script_name(&self, unit_name: &str) -> Option<ObjectId> {
-        let target = self.scripting.named_script_cache.lookup(unit_name)?;
+        let target = self.scenario.scripting.named_script_cache.lookup(unit_name)?;
         self.resolve_named_script_target(target).map(|object| object.id)
     }
 
@@ -591,7 +591,7 @@ impl GameLogic {
         let Some(object) = self.host_object(object_id) else {
             return false;
         };
-        let authored = object.thing().template.special_power_modules.iter()
+        let authored = object.thing().template.powers.special_power_modules.iter()
             .find(|module| module.special_power_template.eq_ignore_ascii_case(power_name))
             .map(|module| {
                 let shared_remaining = if module.shared_n_sync {
@@ -608,7 +608,7 @@ impl GameLogic {
             });
         if let Some((index, shared_remaining)) = authored {
             let Some(object) = self.host_object_mut(object_id) else { return false };
-            let state = object.special_powers.authored_special_power_timers.entry(index).or_default();
+            let state = object.abilities.special_powers.authored_special_power_timers.entry(index).or_default();
             match change {
                 CountdownChange::Pause(true) => state.1 = state.1.saturating_add(1),
                 CountdownChange::Pause(false) => state.1 = state.1.saturating_sub(1),
@@ -651,7 +651,7 @@ impl GameLogic {
         }
         let mut authored_ready = Vec::new();
         let mut ready_events: Vec<(u32, String)> = Vec::new();
-        for player in self.players.values_mut() {
+        for player in self.roster.players.values_mut() {
             let player_id = player.id;
             for (template, remaining) in player.authored_special_power_timers.iter_mut() {
                 let was = *remaining;
@@ -690,7 +690,7 @@ impl GameLogic {
                 }
                 obj.thing()
                     .template
-                    .special_power_modules
+                    .powers.special_power_modules
                     .iter()
                     .find(|module| {
                         module.shared_n_sync
@@ -713,7 +713,7 @@ impl GameLogic {
     /// Wake every matching behavior on objects controlled by the receiving player.
     pub fn on_special_power_science_creation(&mut self, player_id: u32, science_name: &str) {
         use generals_sim::science::normalize_science_name;
-        if !self.players.contains_key(&player_id) {
+        if !self.roster.players.contains_key(&player_id) {
             return;
         }
         let science = normalize_science_name(science_name);
@@ -722,7 +722,7 @@ impl GameLogic {
         }
         let matches: Vec<_> = self.objects.registered_values()
             .filter(|object| self.player_owner_for_host_object(object) == Some(player_id))
-            .flat_map(|object| object.thing().template.special_power_modules.iter()
+            .flat_map(|object| object.thing().template.powers.special_power_modules.iter()
                 .filter(|module| module.required_science.as_deref().is_some_and(|required|
                     normalize_science_name(required).eq_ignore_ascii_case(&science)))
                 .map(move |module| (object.id, module.source_index, module.special_power_template.to_ascii_lowercase(),
@@ -731,19 +731,19 @@ impl GameLogic {
             .collect();
         for (object_id, index, template, shared, starts_paused, public, structure) in matches {
             if shared {
-                if let Some(player) = self.players.get_mut(&player_id) {
+                if let Some(player) = self.roster.players.get_mut(&player_id) {
                     player.authored_special_power_timers.insert(template, 0.0);
                 }
             }
             if let Some(object) = self.objects.get_mut(&object_id) {
-                let state = object.special_powers.authored_special_power_timers.entry(index).or_default();
+                let state = object.abilities.special_powers.authored_special_power_timers.entry(index).or_default();
                 state.0 = 0.0;
                 if starts_paused {
                     state.1 = state.1.saturating_add(1);
                 }
                 if public && structure {
-                    object.special_powers.authored_public_timer_hidden_by_science.remove(&index);
-                    object.special_powers.authored_public_timer_registered.insert(index);
+                    object.abilities.special_powers.authored_public_timer_hidden_by_science.remove(&index);
+                    object.abilities.special_powers.authored_public_timer_registered.insert(index);
                 }
                 object.refresh_special_power_aggregate_cooldown();
             }
@@ -753,7 +753,7 @@ impl GameLogic {
 
     #[cfg(test)]
     pub fn team_has_completed_capture_upgrade(&self, team: Team) -> bool {
-        let Some(player) = self.players.values().find(|player| player.team == team) else {
+        let Some(player) = self.roster.players.values().find(|player| player.team == team) else {
             return true;
         };
         capture_upgrade_names_for_team(team)
@@ -786,7 +786,7 @@ impl GameLogic {
             return false;
         };
 
-        let Some(power) = source.thing().template.capture_power.special_power_type() else {
+        let Some(power) = source.thing().template.capture.power.special_power_type() else {
             return false;
         };
         if !source.is_alive()
@@ -795,7 +795,7 @@ impl GameLogic {
             || !target.is_kind_of(KindOf::Structure)
             || target.status.under_construction
             || target.status.sold
-            || target.thing().template.immune_to_capture
+            || target.thing().template.capture.immune_to_capture
             // C++ ActionManager rejects a pure-stealth target before the
             // relationship/capturable tests.  A disguise is intentionally
             // not pure stealth for this purpose.
@@ -810,11 +810,11 @@ impl GameLogic {
         if require_power_ready {
             if let Some(owner_id) = self.player_owner_for_host_object(source) {
                 if self
-                    .players
+                    .roster.players
                     .get(&owner_id)
                     .is_some_and(|_| self.is_local_player(owner_id))
                 {
-                    let shroud_manager = self.world_services.shroud();
+                    let shroud_manager = self.services.world_services.shroud();
                     let visible = shroud_manager
                         .lock()
                         .map(|shroud| shroud.can_see_object(owner_id, target_id.0))
@@ -839,7 +839,7 @@ impl GameLogic {
             Relationship::Enemies
         };
         if !(relation == Relationship::Enemies
-            || (target.thing().template.capturable && relation != Relationship::Allies))
+            || (target.thing().template.capture.capturable && relation != Relationship::Allies))
         {
             return false;
         }
@@ -850,7 +850,7 @@ impl GameLogic {
         // not accidentally authorize a structure whose runtime occupant list
         // still contains a friendly child. Missing objects are conservatively
         // rejected so stale links cannot make a defended building capturable.
-        let target_is_garrisonable = target.thing().template.garrison_contain_max.is_some();
+        let target_is_garrisonable = target.thing().template.transport.garrison_contain_max.is_some();
         for contained_id in target.contained_units() {
             let Some(contained) = self.objects.get(&contained_id) else {
                 return false;
@@ -882,7 +882,7 @@ impl GameLogic {
         let Some(source) = self.objects.get(&source_id) else {
             return false;
         };
-        let Some(metadata) = source.thing().template.hacker_disable_building.as_ref() else {
+        let Some(metadata) = source.thing().template.powers.hacker_disable_building.as_ref() else {
             return false;
         };
         let power = metadata.command_power();
@@ -901,7 +901,7 @@ impl GameLogic {
                 return false;
             };
             if !self
-                .players
+                .roster.players
                 .get(&owner_id)
                 .is_some_and(|player| player.has_unlocked_science(required_science))
             {
@@ -912,7 +912,7 @@ impl GameLogic {
             let Some(owner_id) = owner_id else {
                 return false;
             };
-            return self.players.get(&owner_id).is_some_and(|player|
+            return self.roster.players.get(&owner_id).is_some_and(|player|
                 player.authored_special_power_timers.get(&metadata.special_power_template.to_ascii_lowercase()).copied().unwrap_or(0.0) <= 0.0);
         }
         source.is_special_power_ready(&power)
@@ -928,7 +928,7 @@ impl GameLogic {
             source
                 .thing()
                 .template
-                .hacker_disable_building
+                .powers.hacker_disable_building
                 .clone()
                 .map(|metadata| (metadata, self.player_owner_for_host_object(source)))
         }) else {
@@ -939,7 +939,7 @@ impl GameLogic {
             let Some(owner_id) = owner_id else {
                 return false;
             };
-            let Some(player) = self.players.get_mut(&owner_id) else {
+            let Some(player) = self.roster.players.get_mut(&owner_id) else {
                 return false;
             };
             let key = metadata.special_power_template.to_ascii_lowercase();
@@ -977,7 +977,7 @@ impl GameLogic {
         let Some(target) = self.objects.get(&target_id) else {
             return false;
         };
-        let Some(metadata) = source.thing().template.hacker_disable_building.as_ref() else {
+        let Some(metadata) = source.thing().template.powers.hacker_disable_building.as_ref() else {
             return false;
         };
         if !metadata.update_module_starts_attack
@@ -986,7 +986,7 @@ impl GameLogic {
             || source.is_disabled()
             || !target.is_alive()
             || !target.is_kind_of(KindOf::Structure)
-            || target.rebuild_hole.present
+            || target.life.rebuild_hole.present
             || target.status.under_construction
             || target.is_effectively_stealthed()
         {
@@ -1003,11 +1003,11 @@ impl GameLogic {
         if require_power_ready {
             if let Some(owner_id) = self.player_owner_for_host_object(source) {
                 if self
-                    .players
+                    .roster.players
                     .get(&owner_id)
                     .is_some_and(|_| self.is_local_player(owner_id))
                 {
-                    let shroud_manager = self.world_services.shroud();
+                    let shroud_manager = self.services.world_services.shroud();
                     let visible = shroud_manager
                         .lock()
                         .map(|shroud| shroud.can_see_object(owner_id, target_id.0))
@@ -1057,9 +1057,9 @@ impl GameLogic {
         // C++ permits either a normal capturable building or its FSTechnology
         // exception.  The exception has to remain separate: a technology
         // structure is legal even if it lacks CAPTURABLE, but not if immune.
-        let capturable = target.thing().template.capturable && !target.rebuild_hole.present;
+        let capturable = target.thing().template.capture.capturable && !target.life.rebuild_hole.present;
         let technology_exception =
-            target.is_kind_of(KindOf::FSTechnology) && !target.thing().template.immune_to_capture;
+            target.is_kind_of(KindOf::FSTechnology) && !target.thing().template.capture.immune_to_capture;
         if !(capturable || technology_exception) {
             return false;
         }
@@ -1098,8 +1098,8 @@ impl GameLogic {
     }
 
     pub fn local_player_id(&self) -> Option<u32> {
-        self.local_player_id
-            .filter(|id| self.players.contains_key(id))
+        self.roster.local_player_id
+            .filter(|id| self.roster.players.contains_key(id))
     }
 
     pub fn is_local_player(&self, player_id: u32) -> bool {
@@ -1108,7 +1108,7 @@ impl GameLogic {
 
     /// Override a player's display name (used by CLI / networking parity).
     pub fn set_player_name(&mut self, player_id: u32, name: &str) -> bool {
-        if let Some(player) = self.players.get_mut(&player_id) {
+        if let Some(player) = self.roster.players.get_mut(&player_id) {
             player.name = name.to_string();
             true
         } else {
@@ -1118,7 +1118,7 @@ impl GameLogic {
 
     /// Override a player's team/faction at runtime (used by menu selection).
     pub fn set_player_team(&mut self, player_id: u32, team: Team) -> bool {
-        if let Some(player) = self.players.get_mut(&player_id) {
+        if let Some(player) = self.roster.players.get_mut(&player_id) {
             player.team = team;
             true
         } else {
@@ -1159,11 +1159,11 @@ impl GameLogic {
                 "Rejecting selected PlayerTemplate after session reset; removing local player {} rather than falling back to a base Team",
                 player_id
             );
-            self.players.remove(&player_id);
-            if self.local_player_id == Some(player_id) {
+            self.roster.players.remove(&player_id);
+            if self.roster.local_player_id == Some(player_id) {
                 self.select_local_player(None);
             }
-            self.player_setup.player_template_bindings.remove(&player_id);
+            self.definitions.player_setup.player_template_bindings.remove(&player_id);
             return Ok(false);
         }
         Ok(true)
@@ -1195,7 +1195,7 @@ impl GameLogic {
         let Some(team) = PlayerTemplateIdentity::team_for_template(&template) else {
             return false;
         };
-        let Some(player) = self.players.get_mut(&player_id) else {
+        let Some(player) = self.roster.players.get_mut(&player_id) else {
             return false;
         };
 
@@ -1203,9 +1203,9 @@ impl GameLogic {
         // color, starting money fallback, and rank-one sciences.  The generic
         // player seeded by start_new_game is only a bootstrap shell.
         player.team = team;
-        player.resources.supplies = self.match_rules.skirmish_rules.starting_cash;
+        player.resources.supplies = self.rules.match_rules.skirmish_rules.starting_cash;
         player.apply_player_template_start_state(&template);
-        self.player_setup.player_template_bindings
+        self.definitions.player_setup.player_template_bindings
             .insert(player_id, player_template);
         true
     }

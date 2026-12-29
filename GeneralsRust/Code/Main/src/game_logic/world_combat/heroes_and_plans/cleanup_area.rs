@@ -31,26 +31,26 @@ impl GameLogic {
         let from = caster.get_position();
 
         // C++ CleanupHazardUpdate::setCleanupAreaParameters: store pos/range, aiMoveToPosition.
-        self.tactical_powers.cleanup_areas
+        self.special_ops.tactical_powers.cleanup_areas
             .set_cleanup_area_parameters(HostCleanupAreaOrder {
                 caster_id: cid,
                 player_id,
                 location,
                 move_range: HOST_CLEANUP_MAX_MOVE_DISTANCE,
-                next_shot_frame: self.frame,
+                next_shot_frame: self.timing.frame,
             });
         // C++ CleanupHazardUpdate::setCleanupAreaParameters issues
         // `aiMoveToPosition(pos, CMD_FROM_AI)` — explicitly AI-sourced so a
         // later player/script order is detectable and aborts the cleanup.
         self.unit_command_ai_move_to(cid, location);
 
-        let entry_id = self.tactical_powers.cleanup_areas.alloc_id();
-        self.tactical_powers.cleanup_areas.record_activation(HostCleanupArea {
+        let entry_id = self.special_ops.tactical_powers.cleanup_areas.alloc_id();
+        self.special_ops.tactical_powers.cleanup_areas.record_activation(HostCleanupArea {
             id: entry_id,
             player_id,
             location,
             radius: HOST_CLEANUP_AREA_RADIUS,
-            activate_frame: self.frame,
+            activate_frame: self.timing.frame,
             caster_id: Some(cid),
             radiation_cleared: 0,
             toxin_cleared: 0,
@@ -81,8 +81,8 @@ impl GameLogic {
             HOST_CLEANUP_WEAPON_ATTACK_RANGE, HOST_CLEANUP_WEAPON_DELAY_FRAMES,
         };
 
-        let frame = self.frame;
-        let orders = self.tactical_powers.cleanup_areas.take_orders();
+        let frame = self.timing.frame;
+        let orders = self.special_ops.tactical_powers.cleanup_areas.take_orders();
         let mut keep = Vec::new();
         for mut order in orders {
             let Some(caster) = self.objects.get(&order.caster_id) else {
@@ -167,7 +167,7 @@ impl GameLogic {
                 keep.push(order);
             }
         }
-        self.tactical_powers.cleanup_areas.restore_orders(keep);
+        self.special_ops.tactical_powers.cleanup_areas.restore_orders(keep);
         Ok(())
     }
 
@@ -188,17 +188,17 @@ impl GameLogic {
                 *best = Some((d2, pos));
             }
         };
-        for field in self.special_power_strikes.toxin_fields() {
+        for field in self.special_ops.special_power_strikes.toxin_fields() {
             consider(field.position, &mut best);
         }
-        for field in self.special_power_strikes.radiation_fields() {
+        for field in self.special_ops.special_power_strikes.radiation_fields() {
             consider(field.position, &mut best);
         }
         for obj in self.objects.registered_values() {
             if !obj.is_alive() {
                 continue;
             }
-            let Some(mine) = obj.mine_data.as_ref() else {
+            let Some(mine) = obj.effects.mine_data.as_ref() else {
                 continue;
             };
             if mine.detonated || obj.team == caster_team {
@@ -221,15 +221,15 @@ impl GameLogic {
             HOST_CLEANUP_AREA_RADIUS, HostCleanupArea,
         };
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let radius = HOST_CLEANUP_AREA_RADIUS;
 
         // Clear residual radiation + toxin fields in radius.
         let radiation_cleared = self
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .clear_radiation_fields_in_radius(location, radius);
         let toxin_cleared = self
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .clear_toxin_fields_in_radius(location, radius);
 
         // Clear residual enemy/neutral mines in radius (safe disarm, no splash).
@@ -238,7 +238,7 @@ impl GameLogic {
             if !obj.is_alive() {
                 continue;
             }
-            let Some(mine) = obj.mine_data.as_ref() else {
+            let Some(mine) = obj.effects.mine_data.as_ref() else {
                 continue;
             };
             if mine.detonated {
@@ -269,8 +269,8 @@ impl GameLogic {
         }
 
         // Bookkeeping entry (even if nothing cleared — activation honesty).
-        let entry_id = self.tactical_powers.cleanup_areas.alloc_id();
-        self.tactical_powers.cleanup_areas.record_activation(HostCleanupArea {
+        let entry_id = self.special_ops.tactical_powers.cleanup_areas.alloc_id();
+        self.special_ops.tactical_powers.cleanup_areas.record_activation(HostCleanupArea {
             id: entry_id,
             player_id,
             location,
@@ -338,25 +338,25 @@ impl GameLogic {
         };
         use crate::game_logic::{KindOf, ThingTemplate};
 
-        if self.object_content.receiving_module_content.is_some() {
+        if self.definitions.object_content.receiving_module_content.is_some() {
             // Projectile rows can be absent from map seeding. Lazy
             // creation must still use this world's already admitted definition.
             if !self.ensure_host_spawn_template(HOST_CLEANUP_PROJECTILE) {
                 return None;
             }
-        } else if !self.templates.contains_key(HOST_CLEANUP_PROJECTILE) {
+        } else if !self.definitions.templates.contains_key(HOST_CLEANUP_PROJECTILE) {
             if let Some(authored) =
                 Self::build_template_from_asset_definition(HOST_CLEANUP_PROJECTILE)
             {
-                self.templates
+                self.definitions.templates
                     .insert(HOST_CLEANUP_PROJECTILE.to_string(), authored);
             } else {
                 let mut t = ThingTemplate::new(HOST_CLEANUP_PROJECTILE);
                 t.add_kind_of(KindOf::Projectile)
                     .set_health(CLEANUP_STREAM_MISSILE_MAX_HEALTH)
                     .set_cost(0, 0);
-                t.body_initial_health = Some(CLEANUP_STREAM_MISSILE_MAX_HEALTH);
-                self.templates
+                t.body.body_initial_health = Some(CLEANUP_STREAM_MISSILE_MAX_HEALTH);
+                self.definitions.templates
                     .insert(HOST_CLEANUP_PROJECTILE.to_string(), t);
             }
         }
@@ -375,10 +375,10 @@ impl GameLogic {
             presentation_effects,
         )?;
         let expires = self
-            .frame
+            .timing.frame
             .saturating_add(CLEANUP_STREAM_MISSILE_FUEL_FRAMES.max(1));
         let ignites = self
-            .frame
+            .timing.frame
             .saturating_add(CLEANUP_STREAM_MISSILE_IGNITION_DELAY_FRAMES);
         if let Some(projectile) = self.objects.get_mut(&pid) {
             projectile.note_producer(source_id);
@@ -394,17 +394,17 @@ impl GameLogic {
                 }),
             );
         }
-        self.weapon_fire.projectile_streams.add_projectile(
+        self.weapons.weapon_fire.projectile_streams.add_projectile(
             source_id,
              0,
             HOST_CLEANUP_PROJECTILE_STREAM,
             start,
             None,
             Some(aim),
-            self.frame,
+            self.timing.frame,
         );
-        self.contamination.cleanup_stream_missiles_spawned =
-            self.contamination.cleanup_stream_missiles_spawned.saturating_add(1);
+        self.weapons.contamination.cleanup_stream_missiles_spawned =
+            self.weapons.contamination.cleanup_stream_missiles_spawned.saturating_add(1);
         Some(pid)
     }
 
@@ -426,7 +426,7 @@ impl GameLogic {
         if !self.objects.has_cleanup_stream_flights() {
             return Ok(());
         }
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let flying: Vec<_> = self.objects.registered()
             .filter(|(_, object)| object.is_alive())
             .filter_map(|(&id, _)| self.objects.cleanup_stream_flight(id).map(|flight| (id, flight)))
@@ -437,7 +437,7 @@ impl GameLogic {
             let Some(projectile) = self.objects.get(&id) else {
                 continue;
             };
-            let source = projectile.producer_id;
+            let source = projectile.work.producer_id;
             let pos = projectile.get_position();
             let aim = flight.aim;
             let fuel_done = flight.fuel_expires_frame <= frame;
@@ -457,7 +457,7 @@ impl GameLogic {
             if let Some(o) = self.objects.get_mut(&id) {
                 o.set_velocity_per_tick(vel);
                 let _ = o;
-                if !self.set_owned_object_position_with_effects(id, new_pos, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(id, new_pos, self.timing.frame, presentation_effects) {
                     continue;
                 }
                 let Some(active) = self.objects.cleanup_stream_flight_mut(id) else {
@@ -477,7 +477,7 @@ impl GameLogic {
             }
         }
         for (sid, pos, aim) in stream_pts {
-            self.weapon_fire.projectile_streams.add_projectile(
+            self.weapons.weapon_fire.projectile_streams.add_projectile(
                 sid,
                  0,
                 HOST_CLEANUP_PROJECTILE_STREAM,
@@ -492,12 +492,12 @@ impl GameLogic {
             let team = self.objects.get(&id).map(|o| o.team);
             if let Some(o) = self.objects.get_mut(&id) {
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
                 let _ = o;
-                if !self.set_owned_object_position_with_effects(id, pos, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(id, pos, self.timing.frame, presentation_effects) {
                     continue;
                 }
             }

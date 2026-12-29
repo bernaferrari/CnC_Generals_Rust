@@ -4,20 +4,20 @@ use super::*;
 impl Object {
     pub(crate) fn structure_topple_die_is_applicable(&self) -> bool {
         let default = generals_sim::object_death::ObjectDeathDieMux::ALL;
-        let mux = match &self.thing.template.structure_topple_definition {
+        let mux = match &self.thing.template.destruction.structure_topple_definition {
             Some(Ok(definition)) => &definition.die_mux,
             Some(Err(_)) => return false,
             None => &default,
         };
         mux.allows(
             self.status.death_type.ordinal(),
-            self.experience.level,
+            self.veterancy.experience.level,
             self.structure_topple_status_mask().bits(),
         )
     }
 
     pub(crate) fn structure_topple_fx_is_allowed(&self) -> bool {
-        let flags = match &self.thing.template.structure_topple_definition {
+        let flags = match &self.thing.template.destruction.structure_topple_definition {
             Some(Ok(definition)) => definition.damage_fx_types,
             Some(Err(_)) => return false,
             None => generals_sim::damage::DamageTypeFlags::all_flags(),
@@ -29,7 +29,7 @@ impl Object {
         self.is_inactive_body()
             || generals_sim::damage::get_damage_type_flag(
                 flags,
-                self.last_damage_info_type
+                self.active_body_ledger.last_damage_info_type
                     .unwrap_or(crate::game_logic::combat::DamageType::Explosive)
                     .to_store(),
             )
@@ -51,10 +51,10 @@ impl Object {
             (Mask::REPULSOR, self.status.repulsor),
             (Mask::HIJACKED, self.status.hijacked),
             (Mask::IS_FIRING_WEAPON, self.status.is_firing_weapon),
-            (Mask::BRAKING, self.locomotor.is_braking),
+            (Mask::BRAKING, self.motion.locomotor.is_braking),
             (Mask::STEALTHED, self.status.stealthed),
             (Mask::DETECTED, self.status.detected),
-            (Mask::CAN_STEALTH, self.concealment.innate_stealth),
+            (Mask::CAN_STEALTH, self.sensors.concealment.innate_stealth),
             (Mask::SOLD, self.status.sold),
             (Mask::RECONSTRUCTING, self.status.reconstructing),
             (Mask::MASKED, self.status.masked),

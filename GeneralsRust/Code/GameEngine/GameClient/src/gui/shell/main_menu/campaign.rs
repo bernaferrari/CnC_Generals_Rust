@@ -113,7 +113,7 @@ impl MainMenu {
             if let Some(data) = get_global_data() {
                 data.write().pending_file = pending_file.clone();
             }
-            runtime_global_data::write().pending_file = pending_file;
+            runtime_global_data::write().files.pending_file = pending_file;
             Self::queue_action(state, PendingMainMenuAction::ReverseAnimateWindow);
             Self::transition_set_group("FadeWholeScreen", false, effects, selected.as_deref_mut());
             log::info!("Starting game: {} with difficulty: {:?}", map_name, diff);

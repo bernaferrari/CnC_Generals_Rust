@@ -91,8 +91,8 @@ End
         template.add_kind_of(KindOf::Vehicle);
         template.add_kind_of(KindOf::Attackable);
         let mut attacker = Object::new(template, ObjectId(1), Team::USA);
-        attacker.weapon = Some(ThingTemplate::weapon_from_store(name).expect("parsed weapon"));
-        attacker.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        attacker.armament.weapon = Some(ThingTemplate::weapon_from_store(name).expect("parsed weapon"));
+        attacker.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
         attacker.set_prev_victim_pos(Some(Vec3::new(100.0, 0.0, 0.0)));
         let mut combat = CombatSystem::new();
         let mut events = crate::game_logic::host_attack_log::AttackEvents::default();
@@ -144,12 +144,12 @@ fn fire_at_keeps_gattling_store_type() {
     let mut attacker = Object::new(template, ObjectId(1), Team::USA);
     // Primitive Object::new leaves slots empty; normal GameLogic admission
     // resolves this exact named store row separately. Use that same converter.
-    attacker.weapon = Some(
+    attacker.armament.weapon = Some(
         ThingTemplate::weapon_from_store("GattlingTankGun")
             .expect("bind the exact authored Gattling weapon, without fallback"),
     );
     attacker
-        .weapon
+        .armament.weapon
         .as_mut()
         .expect("actual store-bound weapon")
         .last_fire_time = -10.0;
@@ -192,7 +192,7 @@ fn fire_at_keeps_gattling_store_type() {
         "C++ Weapon.cpp:998-1075: empty ProjectileObject never creates a flying projectile"
     );
     assert_eq!(live_projectileless_delayed_count_for_test(&combat), 1);
-    assert_eq!(objects[&ObjectId(2)].health.current, 100.0);
+    assert_eq!(objects[&ObjectId(2)].active_body_ledger.health.current, 100.0);
     apply_ready_projectileless_delayed_damage(
         &mut combat,
         &mut objects,
@@ -201,8 +201,8 @@ fn fire_at_keeps_gattling_store_type() {
         &mut health_events,
         &mut _ownership_output,
     );
-    assert_eq!(objects[&ObjectId(2)].health.current, 85.0);
-    assert_eq!(objects[&ObjectId(1)].health.current, 100.0);
+    assert_eq!(objects[&ObjectId(2)].active_body_ledger.health.current, 85.0);
+    assert_eq!(objects[&ObjectId(1)].active_body_ledger.health.current, 100.0);
     assert_eq!(live_projectileless_delayed_count_for_test(&combat), 0);
     apply_ready_projectileless_delayed_damage(
         &mut combat,
@@ -212,7 +212,7 @@ fn fire_at_keeps_gattling_store_type() {
         &mut health_events,
         &mut _ownership_output,
     );
-    assert_eq!(objects[&ObjectId(2)].health.current, 85.0);
+    assert_eq!(objects[&ObjectId(2)].active_body_ledger.health.current, 85.0);
     assert_eq!(combat.projectile_count(), 0);
 }
 
@@ -246,7 +246,7 @@ fn fire_at_projectileless_keeps_identity_in_receiving_pending_queue() {
     attacker.set_position(Vec3::ZERO);
     let target_position = Vec3::new(100.0, 0.0, 0.0);
     attacker.set_prev_victim_pos(Some(target_position));
-    attacker.weapon = Some(Weapon {
+    attacker.armament.weapon = Some(Weapon {
         damage: 20.0,
         range: 200.0,
         projectile_speed: 10.0,
@@ -305,7 +305,7 @@ fn fire_at_projectileless_keeps_identity_in_receiving_pending_queue() {
         core_before,
         "materialization must not publish a second native delivery"
     );
-    assert_eq!(objects[&ObjectId(2)].health.current, 100.0);
+    assert_eq!(objects[&ObjectId(2)].active_body_ledger.health.current, 100.0);
     // Weapon.cpp:1060 converts the exact 100/10 travel to 11 frames.
     apply_ready_projectileless_delayed_damage(
         &mut combat,
@@ -315,7 +315,7 @@ fn fire_at_projectileless_keeps_identity_in_receiving_pending_queue() {
         &mut health_events,
         &mut _ownership_output,
     );
-    assert_eq!(objects[&ObjectId(2)].health.current, 100.0);
+    assert_eq!(objects[&ObjectId(2)].active_body_ledger.health.current, 100.0);
     apply_ready_projectileless_delayed_damage(
         &mut combat,
         &mut objects,
@@ -324,8 +324,8 @@ fn fire_at_projectileless_keeps_identity_in_receiving_pending_queue() {
         &mut health_events,
         &mut _ownership_output,
     );
-    assert_eq!(objects[&ObjectId(2)].health.current, 80.0);
-    assert_eq!(objects[&ObjectId(1)].health.current, 100.0);
+    assert_eq!(objects[&ObjectId(2)].active_body_ledger.health.current, 80.0);
+    assert_eq!(objects[&ObjectId(1)].active_body_ledger.health.current, 100.0);
     assert_eq!(live_projectileless_delayed_count_for_test(&combat), 0);
     assert_eq!(combat.projectile_count(), 0);
     apply_ready_projectileless_delayed_damage(
@@ -337,7 +337,7 @@ fn fire_at_projectileless_keeps_identity_in_receiving_pending_queue() {
         &mut _ownership_output,
     );
     assert_eq!(
-        objects[&ObjectId(2)].health.current,
+        objects[&ObjectId(2)].active_body_ledger.health.current,
         80.0,
         "same due consumer cannot apply a consumed shot twice"
     );

@@ -20,12 +20,12 @@ impl GeneralsGpuiHostView {
             (
                 0.,
                 width,
-                screen_h - engine.control_bar.native_panel_height(width) - native_dock::RAIL_H,
+                screen_h - engine.control.control_bar.native_panel_height(width) - native_dock::RAIL_H,
             )
         };
         let (x, y, glyph, opacity, position, target) =
             engine.native_damage_button(usable, height)?;
-        let epoch = engine.host_direct_visual_world_epoch;
+        let epoch = engine.render.host_direct_visual_world_epoch;
         let preview =
             if engine.modern_setting("ModernDamage", 1) == 1 && usable >= 360. && height >= 240. {
                 self.radar.damage_preview(position, 146., 60.)
@@ -187,7 +187,7 @@ impl GeneralsGpuiHostView {
             alert
                 .on_click(cx.listener(move |view, _, _, cx| {
                     if let Some(e) = view.engine.as_mut()
-                        && e.host_direct_visual_world_epoch == epoch
+                        && e.render.host_direct_visual_world_epoch == epoch
                         && e.modern_production_enabled()
                         && e.native_bar_visible()
                     {

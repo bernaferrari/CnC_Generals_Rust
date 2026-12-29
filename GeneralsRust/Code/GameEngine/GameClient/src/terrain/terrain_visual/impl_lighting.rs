@@ -4,21 +4,21 @@ impl TerrainVisualImpl {
     /// One short-lived observation per direct water strike, in terrain coordinates.
     /// An empty frame clears the uniform, including on a visibility change.
     pub fn admit_water_bursts(&mut self, sources: impl IntoIterator<Item = (Vec3, f32)>) {
-        self.water_bursts.fill([0.; 4]);
-        for (slot, (point, seconds)) in self.water_bursts.iter_mut().zip(sources) {
+        self.water_fx.water_bursts.fill([0.; 4]);
+        for (slot, (point, seconds)) in self.water_fx.water_bursts.iter_mut().zip(sources) {
             *slot = point.extend(1. + seconds).to_array();
         }
     }
 
     /// Reduced motion holds the water, grass and air still.
-    pub fn hold_still(&mut self, still: bool) { self.still = still; }
+    pub fn hold_still(&mut self, still: bool) { self.tracks.still = still; }
 
     /// Direction toward the sun, animation seconds and the lowest ground.
     /// Reduced motion holds the clock still.
     pub fn sky_state(&self) -> (Vec3, f32, f32) {
-        let time = if self.still { 0. } else { self.time };
-        let floor = self.height_map.as_ref().map_or(0., |map| map.lowest_ground);
-        (-self.sun_direction, time, floor)
+        let time = if self.tracks.still { 0. } else { self.clock.time };
+        let floor = self.sources.height_map.as_ref().map_or(0., |map| map.lowest_ground);
+        (-self.lighting.sun_direction, time, floor)
     }
 
     /// Enhanced render-side buoyancy for a FloatUpdate hull at `position`
@@ -34,9 +34,9 @@ impl TerrainVisualImpl {
         if !position.is_finite() {
             return None;
         }
-        let time = if self.still { 0. } else { self.time };
+        let time = if self.tracks.still { 0. } else { self.clock.time };
         let column = self
-            .height_map
+            .sources.height_map
             .as_ref()
             .map_or(f32::INFINITY, |hm| position.y - hm.get_height_at(position.x, position.z));
         let weight = if column.is_infinite() { 1.0 } else { afloat_weight(column) };
@@ -65,7 +65,7 @@ impl TerrainVisualImpl {
         use crate::terrain::water_buoyancy::{sinking_pose, HullSpan};
         let swell = self.float_pose(position, heading, radius, stir)?;
         let column = self
-            .height_map
+            .sources.height_map
             .as_ref()
             .map_or(f32::INFINITY, |hm| position.y - hm.get_height_at(position.x, position.z));
         let column = if column.is_infinite() { 64.0 } else { column };
@@ -76,38 +76,38 @@ impl TerrainVisualImpl {
     /// `[x, waterline, z, radius]` then `[flood seconds, release, seed, 0]`.
     /// The water shader draws bubbles and widening rings.
     pub fn admit_sink_rings(&mut self, sources: impl IntoIterator<Item = [[f32; 4]; 2]>) {
-        self.sink_rings.fill([0.; 4]);
+        self.water_fx.sink_rings.fill([0.; 4]);
         let live = sources
             .into_iter()
             .filter(|[site, phase]| site[3] > 0. && phase[1] > 0. && site.iter().chain(phase).all(|v| v.is_finite()));
-        for (slot, [site, phase]) in self.sink_rings.chunks_exact_mut(2).zip(live) {
+        for (slot, [site, phase]) in self.water_fx.sink_rings.chunks_exact_mut(2).zip(live) {
             slot[0] = site;
             slot[1] = phase;
         }
     }
 
     pub fn sink_ring_uniforms(&self) -> [[f32; 4]; 16] {
-        self.sink_rings
+        self.water_fx.sink_rings
     }
 
     pub fn night(&self) -> bool {
-        self.water_rules.time_of_day == game_engine::common::global_data::TimeOfDay::Night as u8
+        self.water.water_rules.time_of_day == game_engine::common::global_data::TimeOfDay::Night as u8
     }
 
     fn terrain_detail_mode(&self) -> f32 {
         // Bits 0 and 1 are the map's cloud and light maps.
-        8. * f32::from(!self.still) + 16. * f32::from(self.night()) + 64. * f32::from(self.sky.rain > 0.15)
+        8. * f32::from(!self.tracks.still) + 16. * f32::from(self.night()) + 64. * f32::from(self.skybox.sky.rain > 0.15)
     }
 
     /// Resolve once for both the rock material and the water shader. Dry
     /// props must not evict a submerged cluster from the eight visible slots.
     pub fn admit_coastal_rocks(&mut self, sources: impl IntoIterator<Item = [f32; 4]>) {
-        self.coastal_rocks.fill([0.; 4]);
-        if self.overlay.water_areas.is_empty() {
+        self.water_fx.coastal_rocks.fill([0.; 4]);
+        if self.overlays.overlay.water_areas.is_empty() {
             return;
         }
-        let areas = &self.overlay.water_areas;
-        let polygons = &self.overlay.shoreline_water_areas;
+        let areas = &self.overlays.overlay.water_areas;
+        let polygons = &self.overlays.overlay.shoreline_water_areas;
         let wet = sources.into_iter().filter_map(|rock @ [x, y, z, radius]| {
             if radius <= 0. || !rock.iter().all(|v| v.is_finite()) {
                 return None;
@@ -121,51 +121,51 @@ impl TerrainVisualImpl {
             let depth = level - y;
             (depth > -4. && depth < 23.).then_some([x, level, z, radius])
         });
-        for (slot, waterline) in self.coastal_rocks.iter_mut().zip(wet) {
+        for (slot, waterline) in self.water_fx.coastal_rocks.iter_mut().zip(wet) {
             *slot = waterline;
         }
     }
 
     pub fn reef_waterlines(&self) -> [[f32; 4]; 8] {
-        self.coastal_rocks
+        self.water_fx.coastal_rocks
     }
 
     fn surface_pulses(&self, eye: Vec3) -> SurfacePulses {
-        SurfacePulses::collect(self.dynamic_lights.iter(), [eye.x, eye.z, eye.y])
+        SurfacePulses::collect(self.lighting.dynamic_lights.iter(), [eye.x, eye.z, eye.y])
     }
 
     /// Admit the driving client's current lights at the presentation boundary.
     pub fn admit_dynamic_lights(&mut self, lights: &[DisplayDynamicLight]) {
-        if !super::chunk::same_terrain_lights(&self.dynamic_lights, lights) {
-            self.dynamic_lights = Arc::from(lights);
-            self.dynamic_light_revision = self.dynamic_light_revision.wrapping_add(1);
+        if !super::chunk::same_terrain_lights(&self.lighting.dynamic_lights, lights) {
+            self.lighting.dynamic_lights = Arc::from(lights);
+            self.lighting.dynamic_light_revision = self.lighting.dynamic_light_revision.wrapping_add(1);
             // HeightMap.cpp's third blend layer reads getStaticDiffuse.
             // Light pulses only dirty the base terrain and the lit overlays.
-        } else if self.dynamic_lights.iter().zip(lights).any(|(a, b)| {
+        } else if self.lighting.dynamic_lights.iter().zip(lights).any(|(a, b)| {
             a.decay_frames != b.decay_frames || a.cur_decay_frames != b.cur_decay_frames
         }) {
             // Water consumes the pulse clock even while illumination is constant.
             // Keep the mesh lighting revision stable for clock-only changes.
-            Arc::make_mut(&mut self.dynamic_lights).clone_from_slice(lights);
+            Arc::make_mut(&mut self.lighting.dynamic_lights).clone_from_slice(lights);
         }
     }
 
     /// Admit the active C++ terrain lights for this visual's world. Existing
     /// baked vertices must be regenerated when their source lighting changes.
     pub fn admit_static_lighting(&mut self, lighting: super::chunk::TerrainStaticLighting) -> bool {
-        let first_admission = !std::mem::replace(&mut self.has_admitted_static_lighting, true);
-        let changed = self.chunk_manager.admit_static_lighting(lighting);
+        let first_admission = !std::mem::replace(&mut self.lighting.has_admitted_static_lighting, true);
+        let changed = self.sources.chunk_manager.admit_static_lighting(lighting);
         if changed || first_admission {
-            self.overlay.overlays_dirty |=
-                self.water_grid_enabled || !self.overlay.water_areas.is_empty();
-            self.overlay.water_grid_dirty |= self.water_grid_enabled;
+            self.overlays.overlay.overlays_dirty |=
+                self.water.water_grid_enabled || !self.overlays.overlay.water_areas.is_empty();
+            self.overlays.overlay.water_grid_dirty |= self.water.water_grid_enabled;
         }
         if !changed {
             return false;
         }
         self.static_lighting_changed();
-        self.overlay_gpu_meshes_dirty = true;
-        if self.height_map.is_some() {
+        self.overlays.overlay_gpu_meshes_dirty = true;
+        if self.sources.height_map.is_some() {
         }
         true
     }
@@ -188,45 +188,45 @@ impl TerrainVisualImpl {
             height = height.min(map_height).max(1);
         }
 
-        let dx = width - self.draw_width;
-        let dy = height - self.draw_height;
+        let dx = width - self.viewport.draw_width;
+        let dy = height - self.viewport.draw_height;
 
-        self.draw_width = width;
-        self.draw_height = height;
+        self.viewport.draw_width = width;
+        self.viewport.draw_height = height;
 
         let origin_dx = dx / 2;
         let origin_dy = dy / 2;
 
-        self.draw_origin_x -= origin_dx;
-        self.draw_origin_y -= origin_dy;
+        self.viewport.draw_origin_x -= origin_dx;
+        self.viewport.draw_origin_y -= origin_dy;
 
-        if self.draw_origin_x < 0 {
-            self.draw_origin_x = 0;
+        if self.viewport.draw_origin_x < 0 {
+            self.viewport.draw_origin_x = 0;
         }
-        if self.draw_origin_y < 0 {
-            self.draw_origin_y = 0;
+        if self.viewport.draw_origin_y < 0 {
+            self.viewport.draw_origin_y = 0;
         }
 
         // Keep draw area state consistent with map bounds.
-        if self.draw_width > map_width {
-            self.draw_width = map_width;
+        if self.viewport.draw_width > map_width {
+            self.viewport.draw_width = map_width;
         }
-        if self.draw_height > map_height {
-            self.draw_height = map_height;
+        if self.viewport.draw_height > map_height {
+            self.viewport.draw_height = map_height;
         }
 
-        self.oversize_amount = amount;
+        self.viewport.oversize_amount = amount;
 
         // Full rebuild behavior.
         self.chunk_meshes.clear();
-        self.quilt_stale = true;
-        self.road_meshes.clear();
-        self.scorch_meshes.clear();
-        self.overlay_gpu_meshes_dirty = true;
+        self.ground.quilt_stale = true;
+        self.roads.road_meshes.clear();
+        self.scorch.meshes.clear();
+        self.overlays.overlay_gpu_meshes_dirty = true;
 
-        self.stats.rendered_chunks = 0;
-        self.stats.triangles_rendered = 0;
-        self.stats.update_time_ms = 0.0;
+        self.metrics.stats.rendered_chunks = 0;
+        self.metrics.stats.triangles_rendered = 0;
+        self.metrics.stats.update_time_ms = 0.0;
     }
 
     pub fn set_lighting(
@@ -238,20 +238,20 @@ impl TerrainVisualImpl {
         fog_range: Option<(f32, f32)>,
     ) {
         if let Some(d) = sun_dir {
-            self.sun_direction = Vec3::from_array(d);
+            self.lighting.sun_direction = Vec3::from_array(d);
         }
         if let Some(c) = sun_color {
-            self.sun_color = c;
+            self.lighting.sun_color = c;
         }
         if let Some(a) = ambient {
-            self.ambient_color = a;
+            self.lighting.ambient_color = a;
         }
         if let Some(f) = fog_color {
-            self.fog_color = f;
+            self.lighting.fog_color = f;
         }
         if let Some((start, end)) = fog_range {
-            self.fog_start = start;
-            self.fog_end = end.max(start + 1.0);
+            self.lighting.fog_start = start;
+            self.lighting.fog_end = end.max(start + 1.0);
         }
     }
 
@@ -299,22 +299,22 @@ impl TerrainVisualImpl {
     /// Immutable definitions admitted by the driving application before map loading.
     /// An explicitly empty catalog is authoritative and never triggers fallback IO.
     pub fn admit_terrain_definitions(&mut self, catalog: Arc<ini_terrain::TerrainTypes>) {
-        self.terrain_definitions = TerrainDefinitionOwner::Admitted(catalog);
-        self.loaded_terrain_sources.clear();
+        self.sources.terrain_definitions = TerrainDefinitionOwner::Admitted(catalog);
+        self.sources.loaded_terrain_sources.clear();
     }
 
     fn ensure_terrain_definitions(&mut self, reference: Option<&Path>) -> TerrainResult<()> {
         if matches!(
-            self.terrain_definitions,
+            self.sources.terrain_definitions,
             TerrainDefinitionOwner::Admitted(_)
         ) {
             return Ok(());
         }
         let reference = reference.or_else(|| {
-            if self.filename.is_empty() {
+            if self.sources.filename.is_empty() {
                 None
             } else {
-                Some(Path::new(&self.filename))
+                Some(Path::new(&self.sources.filename))
             }
         });
         // Compatibility-only standalone discovery. Native map admission supplies
@@ -350,7 +350,7 @@ impl TerrainVisualImpl {
             .iter()
             .map(|(name, _)| PathBuf::from(name))
             .collect();
-        if source_paths == self.loaded_terrain_sources {
+        if source_paths == self.sources.loaded_terrain_sources {
             return Ok(());
         }
         let parse = |sources: &[(String, Vec<u8>)]| {
@@ -396,26 +396,26 @@ impl TerrainVisualImpl {
             Err(error) => return Err(error.into()),
         };
         // Failed parsing never replaces this visual's prior immutable catalog.
-        self.terrain_definitions = TerrainDefinitionOwner::Standalone(Arc::new(catalog));
-        self.loaded_terrain_sources = source_paths;
+        self.sources.terrain_definitions = TerrainDefinitionOwner::Standalone(Arc::new(catalog));
+        self.sources.loaded_terrain_sources = source_paths;
 
-        let using_fallback_defaults = !self.texture_rules.is_empty()
-            && self.texture_rules.iter().all(|rule| {
-                self.texture_system
+        let using_fallback_defaults = !self.sources.texture_rules.is_empty()
+            && self.sources.texture_rules.iter().all(|rule| {
+                self.sources.texture_system
                     .get_texture(rule.texture_id)
                     .map(|texture| texture.diffuse_path.starts_with("Data/Terrain/"))
                     .unwrap_or(false)
             });
 
         if using_fallback_defaults {
-            self.texture_rules.clear();
-            self.source_class_texture_revision = None;
-            self.stable_texture_ids_cache = None;
-            self.quilt_stale = true;
+            self.sources.texture_rules.clear();
+            self.sources.source_class_texture_revision = None;
+            self.ground.stable_texture_ids_cache = None;
+            self.ground.quilt_stale = true;
             self.chunk_meshes.clear();
-            self.road_meshes.clear();
-            self.scorch_meshes.clear();
-            self.overlay_gpu_meshes_dirty = true;
+            self.roads.road_meshes.clear();
+            self.scorch.meshes.clear();
+            self.overlays.overlay_gpu_meshes_dirty = true;
 
             self.ensure_default_textures();
         }
@@ -585,14 +585,14 @@ impl TerrainVisualImpl {
     }
 
     fn ensure_default_textures(&mut self) {
-        if !self.texture_rules.is_empty() {
+        if !self.sources.texture_rules.is_empty() {
             return;
         }
 
         let mut defaults = Vec::new();
 
         {
-            let guard = self.terrain_definitions.catalog();
+            let guard = self.sources.terrain_definitions.catalog();
             let desired_surfaces = [
                 TerrainSurface::Grass,
                 TerrainSurface::Rock,
@@ -622,7 +622,7 @@ impl TerrainVisualImpl {
                         continue;
                     }
 
-                    let texture_id = self.texture_system.register_texture(TerrainTexture::new(
+                    let texture_id = self.sources.texture_system.register_texture(TerrainTexture::new(
                         0,
                         terrain.name.as_str().to_string(),
                         normalized_texture,
@@ -638,7 +638,7 @@ impl TerrainVisualImpl {
         // Startup parity/perf: decode default terrain textures before first menu frame so
         // terrain does not appear to stream tile-by-tile after shell-map load.
         for texture_id in &defaults {
-            if let Err(err) = self.texture_system.load_texture(*texture_id) {
+            if let Err(err) = self.sources.texture_system.load_texture(*texture_id) {
                 warn!(
                     "Failed to preload startup terrain texture {}: {}",
                     texture_id, err
@@ -660,7 +660,7 @@ impl TerrainVisualImpl {
                 continue;
             }
 
-            if let Some(texture) = self.texture_system.get_texture(texture_id) {
+            if let Some(texture) = self.sources.texture_system.get_texture(texture_id) {
                 if let Some(terrain_type) = self.find_terrain_type_for_texture(texture) {
                     rules.push(Self::rule_from_terrain_type(texture_id, &terrain_type));
                 } else {
@@ -678,14 +678,14 @@ impl TerrainVisualImpl {
             rules.truncate(4);
         }
 
-        self.texture_rules = rules;
-        self.source_class_texture_revision = None;
-        self.stable_texture_ids_cache = None;
-        self.quilt_stale = true;
+        self.sources.texture_rules = rules;
+        self.sources.source_class_texture_revision = None;
+        self.ground.stable_texture_ids_cache = None;
+        self.ground.quilt_stale = true;
         self.chunk_meshes.clear();
-        self.road_meshes.clear();
-        self.scorch_meshes.clear();
-        self.overlay_gpu_meshes_dirty = true;
+        self.roads.road_meshes.clear();
+        self.scorch.meshes.clear();
+        self.overlays.overlay_gpu_meshes_dirty = true;
 
     }
 
@@ -785,7 +785,7 @@ impl TerrainVisualImpl {
     }
 
     fn find_terrain_type_for_texture(&self, texture: &TerrainTexture) -> Option<TerrainType> {
-        let guard = self.terrain_definitions.catalog();
+        let guard = self.sources.terrain_definitions.catalog();
 
         let mut candidates: Vec<AsciiString> = Vec::new();
         if !texture.name.is_empty() {
@@ -934,47 +934,47 @@ impl TerrainVisualImpl {
     /// Revalidate immutable resources only on a stale binding.
     fn refresh_quilt(&mut self, device: &Arc<wgpu::Device>, queue: &wgpu::Queue) -> GroundReuse {
         let mode = TerrainSamplerMode::current();
-        if self.terrain_sampler_mode != Some(mode) || self.terrain_sampler.is_none() {
-            self.terrain_sampler = Some(device.create_sampler(&mode.to_descriptor()));
-            self.terrain_sampler_mode = Some(mode);
-            self.quilt_stale = true;
+        if self.gpu.terrain_sampler_mode != Some(mode) || self.gpu.terrain_sampler.is_none() {
+            self.gpu.terrain_sampler = Some(device.create_sampler(&mode.to_descriptor()));
+            self.gpu.terrain_sampler_mode = Some(mode);
+            self.ground.quilt_stale = true;
         }
         self.refresh_source_class_texture_ids();
         let (Some(map), Some(quilt), Some(sampler)) = (
-            self.height_map.as_ref(),
-            self.quilt.as_mut(),
-            self.terrain_sampler.as_ref(),
+            self.sources.height_map.as_ref(),
+            self.ground.quilt.as_mut(),
+            self.gpu.terrain_sampler.as_ref(),
         ) else {
             return GroundReuse::default();
         };
-        if !self.quilt_stale && quilt.bind_group.is_some() {
+        if !self.ground.quilt_stale && quilt.bind_group.is_some() {
             return GroundReuse::default();
         }
-        let layout = GroundLayout::capture(map, &self.source_tile_classes, &self.source_surfaces);
-        let fallback = self.texture_system.first_texture_id();
+        let layout = GroundLayout::capture(map, &self.sources.source_tile_classes, &self.sources.source_surfaces);
+        let fallback = self.sources.texture_system.first_texture_id();
         let layers = self
-            .source_class_texture_ids
+            .sources.source_class_texture_ids
             .len()
             .clamp(1, QUILT_MATERIALS);
         let pictures = (0..layers)
             .map(|i| {
-                self.source_class_texture_ids
+                self.sources.source_class_texture_ids
                     .get(i)
                     .copied()
                     .flatten()
                     .or(fallback)
-                    .and_then(|id| self.texture_system.source_picture(id))
+                    .and_then(|id| self.sources.texture_system.source_picture(id))
             })
             .collect();
         let sources = GroundMaterialSources {
-            texels: self.scene_quality.quilt_texels(),
+            texels: self.viewport.scene_quality.quilt_texels(),
             pictures,
         };
         let (materials, reused) =
-            sources.prepare(device, queue, layout, self.ground_resources.take());
+            sources.prepare(device, queue, layout, self.ground.ground_resources.take());
         quilt.bind(device, sampler, &materials.view, &materials.corners);
-        self.ground_resources = Some(materials);
-        self.quilt_stale = false;
+        self.ground.ground_resources = Some(materials);
+        self.ground.quilt_stale = false;
         reused
     }
 }

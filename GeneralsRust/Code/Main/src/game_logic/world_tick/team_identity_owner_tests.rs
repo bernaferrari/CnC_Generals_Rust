@@ -25,8 +25,8 @@ fn same_display_players_admit_distinct_actual_default_teams_and_members() {
         .create_object_for_player("IdentityActor", 1, Vec3::ONE)
         .unwrap();
     assert_eq!(a, peer_a);
-    let a_team = owner.host_object(a).unwrap().team_instance_id.unwrap();
-    let b_team = owner.host_object(b).unwrap().team_instance_id.unwrap();
+    let a_team = owner.host_object(a).unwrap().identity.team_instance_id.unwrap();
+    let b_team = owner.host_object(b).unwrap().identity.team_instance_id.unwrap();
     assert_ne!(a_team, b_team);
     let factory = owner.team_factory.lock().unwrap();
     for (player, object, team) in [(1, a, a_team), (2, b, b_team)] {
@@ -55,7 +55,7 @@ fn authored_identity_and_default_team_survive_actual_encoded_restore() {
     let b = source
         .create_object_for_player("IdentityActor", 2, Vec3::ONE)
         .unwrap();
-    let before = [a, b].map(|id| source.host_object(id).unwrap().team_instance_id);
+    let before = [a, b].map(|id| source.host_object(id).unwrap().identity.team_instance_id);
     source.get_player_mut(1).unwrap().name = "Different Label".into();
     let builder = SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
@@ -67,7 +67,7 @@ fn authored_identity_and_default_team_survive_actual_encoded_restore() {
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
     assert_eq!(
-        [a, b].map(|id| restored.host_object(id).unwrap().team_instance_id),
+        [a, b].map(|id| restored.host_object(id).unwrap().identity.team_instance_id),
         before
     );
     assert_eq!(
@@ -135,7 +135,7 @@ fn different_script_identity_cannot_replace_live_same_id_player_or_default_team(
         .create_object_for_player("IdentityActor", 1, Vec3::ONE)
         .unwrap();
     let expected = owner.live_draw_playback_identity(owner.host_object(id).unwrap());
-    let team_id = owner.host_object(id).unwrap().team_instance_id.unwrap();
+    let team_id = owner.host_object(id).unwrap().identity.team_instance_id.unwrap();
     let exact = owner
         .team_factory
         .lock()

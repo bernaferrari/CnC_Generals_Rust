@@ -424,13 +424,13 @@ pub(super) fn screen_to_terrain(pos: &ICoord2D) -> Option<Coord3D> {
 
 pub(super) fn is_alternate_mouse_enabled() -> bool {
     get_global_data()
-        .map(|data| data.read().use_alternate_mouse)
+        .map(|data| data.read().controls.use_alternate_mouse)
         .unwrap_or(false)
 }
 
 pub(super) fn is_double_click_attack_move_enabled() -> bool {
     get_global_data()
-        .map(|data| data.read().double_click_attack_move)
+        .map(|data| data.read().controls.double_click_attack_move)
         .unwrap_or(false)
 }
 

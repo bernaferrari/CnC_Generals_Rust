@@ -48,8 +48,8 @@ Object OwnedScriptCave
 End
 "#;
     let mut world = GameLogic::new();
-    world.bounds.world_min = Vec3::ZERO;
-    world.bounds.world_max = Vec3::splat(1000.0);
+    world.battle.bounds.world_min = Vec3::ZERO;
+    world.battle.bounds.world_max = Vec3::splat(1000.0);
     world
         .admit_locomotor_definitions(
             crate::game_logic::locomotor_bootstrap::default_host_locomotor_store(),
@@ -75,17 +75,17 @@ fn spawn_named_pair(world: &mut GameLogic) -> (ObjectId, ObjectId) {
     let target = world
         .create_object_for_player("OwnedNamedInfantry", 2, Vec3::new(70.0, 0.0, 70.0))
         .unwrap();
-    world.host_object_mut(unit).unwrap().name = "NamedUnit".into();
-    world.host_object_mut(target).unwrap().name = "NamedTarget".into();
+    world.host_object_mut(unit).unwrap().identity.name = "NamedUnit".into();
+    world.host_object_mut(target).unwrap().identity.name = "NamedTarget".into();
     let object = world.host_object_mut(unit).unwrap();
     object.set_formation(19, glam::Vec2::new(4.0, 6.0));
-    object.firing.max_shots_to_fire = 3;
+    object.armament.firing.max_shots_to_fire = 3;
     assert!(world.apply_unit_locomotor_set(unit, "panic"));
     assert_eq!(
         world
             .host_object(unit)
             .unwrap()
-            .locomotor.cur_locomotor_name
+            .motion.locomotor.cur_locomotor_name
             .as_deref(),
         Some("RedguardLocomotor")
     );
@@ -93,7 +93,7 @@ fn spawn_named_pair(world: &mut GameLogic) -> (ObjectId, ObjectId) {
         world
             .host_object(unit)
             .unwrap()
-            .locomotor.cur_locomotor_set
+            .motion.locomotor.cur_locomotor_set
             .as_deref(),
         Some("SET_PANIC")
     );
@@ -139,7 +139,7 @@ fn actual_transport_team_wait_observes_only_driving_roster_and_physical_containm
         .update_ai(&[unit, transport], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
     assert_eq!(
-        owner.host_object(unit).unwrap().contained_by,
+        owner.host_object(unit).unwrap().transit.contained_by,
         Some(transport)
     );
     let engine = ScriptEngine::new_in_published_world().unwrap();
@@ -196,8 +196,8 @@ fn authored_cave_index_driver_updates_exact_owner_network_and_rejects_occupied_s
         .create_object_for_player("OwnedScriptCave", 1, Vec3::ZERO)
         .unwrap();
     assert_eq!(cave, peer_cave);
-    owner.host_object_mut(cave).unwrap().name = "CaveB".into();
-    peer.host_object_mut(peer_cave).unwrap().name = "CaveB".into();
+    owner.host_object_mut(cave).unwrap().identity.name = "CaveB".into();
+    peer.host_object_mut(peer_cave).unwrap().identity.name = "CaveB".into();
     owner.initialize_receiving_named_cache_for_fixture();
     peer.initialize_receiving_named_cache_for_fixture();
     let engine = ScriptEngine::new_in_published_world().unwrap();
@@ -206,12 +206,12 @@ fn authored_cave_index_driver_updates_exact_owner_network_and_rejects_occupied_s
             .set_named_cave_index("CaveB", 3, None),
         Some(())
     );
-    assert_eq!(owner.infrastructure.cave_system.index_of(cave), Some(3));
-    assert_eq!(peer.infrastructure.cave_system.index_of(cave), Some(0));
-    assert!(owner.infrastructure.cave_system.record_enter(3, unit, cave, Team::USA).0);
+    assert_eq!(owner.economy.infrastructure.cave_system.index_of(cave), Some(3));
+    assert_eq!(peer.economy.infrastructure.cave_system.index_of(cave), Some(0));
+    assert!(owner.economy.infrastructure.cave_system.record_enter(3, unit, cave, Team::USA).0);
     HostScriptExecutionDriver::with_interpreter(&mut owner, &engine)
         .set_named_cave_index("CaveB", 4, None);
-    assert_eq!(owner.infrastructure.cave_system.index_of(cave), Some(3));
+    assert_eq!(owner.economy.infrastructure.cave_system.index_of(cave), Some(3));
 }
 
 #[test]
@@ -253,17 +253,17 @@ fn authored_cave_index_uses_cached_name_or_calling_object() {
 
     run(&mut owner, "OwnedScriptCave", 1);
     run(&mut owner, "FieldOnlyCave", 1);
-    assert_eq!(owner.infrastructure.cave_system.index_of(cave), Some(0));
+    assert_eq!(owner.economy.infrastructure.cave_system.index_of(cave), Some(0));
     run(&mut owner, "CachedCave", 2);
-    assert_eq!(owner.infrastructure.cave_system.index_of(cave), Some(2));
+    assert_eq!(owner.economy.infrastructure.cave_system.index_of(cave), Some(2));
 
     let _invocation = engine.interpreter().enter_object_call(cave.0);
     run(&mut owner, THIS_OBJECT, 3);
-    assert_eq!(owner.infrastructure.cave_system.index_of(cave), Some(3));
-    assert_eq!(peer.infrastructure.cave_system.index_of(peer_cave), Some(0));
+    assert_eq!(owner.economy.infrastructure.cave_system.index_of(cave), Some(3));
+    assert_eq!(peer.economy.infrastructure.cave_system.index_of(peer_cave), Some(0));
     run(&mut peer, THIS_OBJECT, 4);
-    assert_eq!(peer.infrastructure.cave_system.index_of(peer_cave), Some(4));
-    assert_eq!(owner.infrastructure.cave_system.index_of(cave), Some(3));
+    assert_eq!(peer.economy.infrastructure.cave_system.index_of(peer_cave), Some(4));
+    assert_eq!(owner.economy.infrastructure.cave_system.index_of(cave), Some(3));
 }
 
 #[test]
@@ -292,8 +292,8 @@ fn train_held_action_before_first_tick_is_owned_and_failed_restore_preserves_pee
         .create_object_for_player("CivilianTrainEngine", 1, Vec3::ZERO)
         .unwrap();
     assert_eq!(train, peer_train);
-    owner.host_object_mut(train).unwrap().name = "OwnedTrain".into();
-    peer.host_object_mut(train).unwrap().name = "OwnedTrain".into();
+    owner.host_object_mut(train).unwrap().identity.name = "OwnedTrain".into();
+    peer.host_object_mut(train).unwrap().identity.name = "OwnedTrain".into();
     assert!(owner.add_receiving_named_script_object(train));
     assert!(peer.add_receiving_named_script_object(peer_train));
     let engine = ScriptEngine::new_in_published_world().unwrap();
@@ -398,7 +398,7 @@ impl GameLogic {
     pub(crate) fn execute_train_held_script_for_test(&mut self, name: &str, held: bool) {
         self.with_own_services_mut(|this| {
             let engine = ScriptEngine::new_in_published_world().unwrap();
-            let context = generals_sim::scripting::context::ScriptContext::at_frame(this.frame);
+            let context = generals_sim::scripting::context::ScriptContext::at_frame(this.timing.frame);
             let mut action = ScriptAction::new(ScriptActionType::SetTrainHeld);
             action
                 .add_parameter(Parameter::with_string(ParameterType::Unit, name.into()))

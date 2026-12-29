@@ -67,18 +67,18 @@ impl GameLogic {
             || !jet
                 .thing()
                 .template
-                .receiving_client_template
+                .draw.receiving_client_template
                 .as_ref()
                 .is_some_and(|template| template.receiving_ai_is_jet())
         {
             return Ok(());
         }
-        let enabled = jet.jet_ai.takeoff_in_progress
-            || jet.jet_ai.landing_in_progress
+        let enabled = jet.aircraft.jet_ai.takeoff_in_progress
+            || jet.aircraft.jet_ai.landing_in_progress
             || jet.is_significantly_above_terrain()
             || jet.host_ai_is_moving()
-            || jet.navigation.waiting_for_path;
-        let engines_running = !jet.jet_ai.engines_stopped;
+            || jet.motion.navigation.waiting_for_path;
+        let engines_running = !jet.aircraft.jet_ai.engines_stopped;
         if enabled != engines_running
             && self
                 .apply_native_drawable_ambient(
@@ -89,7 +89,7 @@ impl GameLogic {
                 .map_err(generals_sim::GameLogicError::Configuration)?
         {
             if let Some(jet) = self.objects.get_mut(&id) {
-                jet.jet_ai.engines_stopped = !enabled;
+                jet.aircraft.jet_ai.engines_stopped = !enabled;
             }
         }
         Ok(())
@@ -122,7 +122,7 @@ impl GameLogic {
         };
         if let Some(enabled) = enabled {
             if let Some(object) = self.objects.get_mut(&id) {
-                object.sounds.ambient_sound_enabled_from_script = enabled;
+                object.display.sounds.ambient_sound_enabled_from_script = enabled;
             }
             if !enabled {
                 self.stop_ambient_sound(id);
@@ -208,9 +208,9 @@ impl GameLogic {
         let candidates: Vec<(ObjectId, String, glam::Vec3)> = self
             .objects
             .registered()
-            .filter(|(_, unit)| unit.sounds.ambient_sound_enabled_from_script)
+            .filter(|(_, unit)| unit.display.sounds.ambient_sound_enabled_from_script)
             .filter_map(|(id, unit)| {
-                let name = unit.sounds.ambient_audio.as_ref()?;
+                let name = unit.display.sounds.ambient_audio.as_ref()?;
                 if name.is_empty() {
                     return None;
                 }
@@ -220,7 +220,7 @@ impl GameLogic {
         // Only this owner's live ambient candidates retain retry deadlines.
         self.ambient_sound_retries
             .retain_objects(|id| candidates.iter().any(|(candidate, _, _)| *candidate == id));
-        let now = self.frame;
+        let now = self.timing.frame;
         for (id, name, pos) in candidates {
             if self.queued_audio_events.iter().any(|event| {
                 event.object_id == Some(id)
@@ -261,7 +261,7 @@ impl GameLogic {
         if !unit.is_alive() {
             return;
         }
-        let use_damaged = move_uses_damaged(unit.body_damage_state);
+        let use_damaged = move_uses_damaged(unit.active_body_ledger.body_damage_state);
         let start_slot = if use_damaged {
             TemplateMoveAmbientSlot::SoundMoveStartDamaged
         } else {
@@ -292,14 +292,14 @@ impl GameLogic {
         if self
             .objects
             .get(&id)
-            .and_then(|unit| unit.sounds.move_loop_audio.as_deref())
+            .and_then(|unit| unit.display.sounds.move_loop_audio.as_deref())
             == Some(name.as_str())
         {
             return;
         }
         self.stop_move_loop_sound(id);
         if let Some(unit) = self.objects.get_mut(&id) {
-            unit.sounds.move_loop_audio = Some(name.clone());
+            unit.display.sounds.move_loop_audio = Some(name.clone());
         }
         self.queue_audio_event(
             AudioEventRequest::new(&name)
@@ -323,13 +323,13 @@ impl GameLogic {
             return;
         };
         // C++ startAmbientSound returns if !m_ambientSoundEnabledFromScript.
-        if !unit.sounds.ambient_sound_enabled_from_script {
+        if !unit.display.sounds.ambient_sound_enabled_from_script {
             return;
         }
-        let state = unit.body_damage_state;
+        let state = unit.active_body_ledger.body_damage_state;
         let name = resolve_ambient_event(&unit.thing().template, state);
         let pos = unit.get_position();
-        let current = unit.sounds.ambient_audio.clone();
+        let current = unit.display.sounds.ambient_audio.clone();
         if current.as_deref() == name.as_deref() {
             return;
         }
@@ -343,12 +343,12 @@ impl GameLogic {
         }
         let Some(name) = name else {
             if let Some(unit) = self.objects.get_mut(&id) {
-                unit.sounds.ambient_audio = None;
+                unit.display.sounds.ambient_audio = None;
             }
             return;
         };
         if let Some(unit) = self.objects.get_mut(&id) {
-            unit.sounds.ambient_audio = Some(name.clone());
+            unit.display.sounds.ambient_audio = Some(name.clone());
         }
         self.queue_audio_event(
             AudioEventRequest::new(&name)
@@ -363,7 +363,7 @@ impl GameLogic {
         let Some(unit) = self.objects.get_mut(&id) else {
             return;
         };
-        let Some(name) = unit.sounds.ambient_audio.take() else {
+        let Some(name) = unit.display.sounds.ambient_audio.take() else {
             return;
         };
         let pos = unit.get_position();
@@ -389,7 +389,7 @@ impl GameLogic {
             return false;
         };
         {
-            let audio = gamelogic::helpers::TheAudio::of(&self.world_services);
+            let audio = gamelogic::helpers::TheAudio::of(&self.services.world_services);
             let mut event = game_engine::common::audio::AudioEventRts::with_event_name(sound);
             event.set_object_id(id.0);
             event.set_is_logical_audio(true);
@@ -416,7 +416,7 @@ impl GameLogic {
             return false;
         }
         if let Some(unit) = self.objects.get_mut(&id) {
-            unit.sounds.ambient_sound_enabled_from_script = enable;
+            unit.display.sounds.ambient_sound_enabled_from_script = enable;
         }
         if enable {
             // C++ skips the already-enabled check so one-shots retrigger.
@@ -461,12 +461,12 @@ mod tests {
         let mut tmpl = ThingTemplate::new("AmericaTankCrusader");
         tmpl.add_kind_of(KindOf::Vehicle);
         tmpl.add_kind_of(KindOf::Selectable);
-        tmpl.sound_move_start = Some("CrusaderMoveStart".into());
-        tmpl.sound_move_loop = Some("CrusaderMoveLoop".into());
-        tmpl.sound_ambient = Some("CrusaderAmbientLoop".into());
-        tmpl.sound_ambient_damaged = Some("CrusaderAmbientDamaged".into());
+        tmpl.audio.sound_move_start = Some("CrusaderMoveStart".into());
+        tmpl.audio.sound_move_loop = Some("CrusaderMoveLoop".into());
+        tmpl.audio.sound_ambient = Some("CrusaderAmbientLoop".into());
+        tmpl.audio.sound_ambient_damaged = Some("CrusaderAmbientDamaged".into());
         logic
-            .templates
+            .definitions.templates
             .insert("AmericaTankCrusader".to_string(), tmpl);
         let id = logic
             .create_object("AmericaTankCrusader", Team::USA, Vec3::ZERO)
@@ -504,9 +504,9 @@ mod tests {
         let mut logic = GameLogic::new();
         let mut tmpl = ThingTemplate::new("GLAVehicleTechnical");
         tmpl.add_kind_of(KindOf::Vehicle);
-        tmpl.sound_move_loop = Some("TechnicalMoveLoop".into());
+        tmpl.audio.sound_move_loop = Some("TechnicalMoveLoop".into());
         logic
-            .templates
+            .definitions.templates
             .insert("GLAVehicleTechnical".to_string(), tmpl);
         let id = logic
             .create_object("GLAVehicleTechnical", Team::GLA, Vec3::ZERO)
@@ -529,7 +529,7 @@ mod tests {
             logic
                 .objects
                 .get(&id)
-                .and_then(|o| o.sounds.move_loop_audio.as_deref()),
+                .and_then(|o| o.display.sounds.move_loop_audio.as_deref()),
             Some("TechnicalMoveLoop")
         );
         {
@@ -563,15 +563,15 @@ mod tests {
         let mut logic = GameLogic::new();
         let mut tmpl = ThingTemplate::new("AmericaWarFactory");
         tmpl.add_kind_of(KindOf::Structure);
-        tmpl.sound_ambient = Some("WarFactoryAmbientLoop".into());
+        tmpl.audio.sound_ambient = Some("WarFactoryAmbientLoop".into());
         logic
-            .templates
+            .definitions.templates
             .insert("AmericaWarFactory".to_string(), tmpl);
         let id = logic
             .create_object("AmericaWarFactory", Team::USA, Vec3::new(10.0, 0.0, 10.0))
             .expect("factory");
         assert!(
-            logic.host_object(id).unwrap().sounds.ambient_audio.is_none(),
+            logic.host_object(id).unwrap().display.sounds.ambient_audio.is_none(),
             "headless birth does not duplicate native constructor audio"
         );
         assert!(logic.enable_owned_object_sound(id, true));
@@ -591,7 +591,7 @@ mod tests {
     fn receiving_script_activation_after_body_damage_selects_damaged_ambient() {
         let (mut logic, id) = tank_logic();
         logic.queued_audio_events.clear();
-        let damage = logic.host_object(id).unwrap().health.maximum * 0.5;
+        let damage = logic.host_object(id).unwrap().active_body_ledger.health.maximum * 0.5;
         logic
             .apply_owned_damage(
                 id,
@@ -604,7 +604,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            logic.host_object(id).unwrap().body_damage_state,
+            logic.host_object(id).unwrap().active_body_ledger.body_damage_state,
             BodyDamageType::Damaged
         );
         logic.start_ambient_sound(id);
@@ -625,7 +625,7 @@ mod tests {
         let mut tmpl = ThingTemplate::new("AmericaInfantryRanger");
         tmpl.add_kind_of(KindOf::Infantry);
         logic
-            .templates
+            .definitions.templates
             .insert("AmericaInfantryRanger".to_string(), tmpl);
         let id = logic
             .create_object(
@@ -635,7 +635,7 @@ mod tests {
             )
             .expect("ranger");
         if let Some(obj) = logic.objects.get_mut(&id) {
-            obj.name = "NamedScout".into();
+            obj.identity.name = "NamedScout".into();
         }
         logic.queued_audio_events.clear();
         assert!(logic.play_sound_from_named("UnitCheer", "NamedScout"));
@@ -652,26 +652,26 @@ mod tests {
         let mut logic = GameLogic::new();
         let mut tmpl = ThingTemplate::new("AmericaWarFactory");
         tmpl.add_kind_of(KindOf::Structure);
-        tmpl.sound_ambient = Some("WarFactoryAmbientLoop".into());
+        tmpl.audio.sound_ambient = Some("WarFactoryAmbientLoop".into());
         logic
-            .templates
+            .definitions.templates
             .insert("AmericaWarFactory".to_string(), tmpl);
         let id = logic
             .create_object("AmericaWarFactory", Team::USA, Vec3::new(10.0, 0.0, 10.0))
             .expect("factory");
         assert!(
-            logic.host_object(id).unwrap().sounds.ambient_audio.is_none(),
+            logic.host_object(id).unwrap().display.sounds.ambient_audio.is_none(),
             "headless birth does not duplicate native constructor audio"
         );
         assert!(logic.enable_owned_object_sound(id, true));
         if let Some(obj) = logic.objects.get_mut(&id) {
-            obj.name = "NamedFactory".into();
+            obj.identity.name = "NamedFactory".into();
         }
         assert_eq!(
             logic
                 .objects
                 .get(&id)
-                .and_then(|o| o.sounds.ambient_audio.as_deref()),
+                .and_then(|o| o.display.sounds.ambient_audio.as_deref()),
             Some("WarFactoryAmbientLoop")
         );
         logic.queued_audio_events.clear();
@@ -681,13 +681,13 @@ mod tests {
                 .objects
                 .get(&id)
                 .expect("factory")
-                .sounds.ambient_sound_enabled_from_script
+                .display.sounds.ambient_sound_enabled_from_script
         );
         assert!(
             logic
                 .objects
                 .get(&id)
-                .and_then(|o| o.sounds.ambient_audio.as_deref())
+                .and_then(|o| o.display.sounds.ambient_audio.as_deref())
                 .is_none()
         );
         assert!(
@@ -700,7 +700,7 @@ mod tests {
         );
 
         logic.queued_audio_events.clear();
-        let damage = logic.host_object(id).unwrap().health.maximum * 0.5;
+        let damage = logic.host_object(id).unwrap().active_body_ledger.health.maximum * 0.5;
         logic
             .apply_owned_damage(
                 id,
@@ -713,7 +713,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            logic.host_object(id).unwrap().body_damage_state,
+            logic.host_object(id).unwrap().active_body_ledger.body_damage_state,
             BodyDamageType::Damaged
         );
         logic.retry_dropped_ambient_sounds();
@@ -733,7 +733,7 @@ mod tests {
                 .objects
                 .get(&id)
                 .expect("factory")
-                .sounds.ambient_sound_enabled_from_script
+                .display.sounds.ambient_sound_enabled_from_script
         );
         assert!(
             logic
@@ -790,15 +790,15 @@ mod tests {
         let mut logic = GameLogic::new();
         let mut tmpl = ThingTemplate::new("AmericaWarFactory");
         tmpl.add_kind_of(KindOf::Structure);
-        tmpl.sound_ambient = Some("WarFactoryAmbientLoop".into());
+        tmpl.audio.sound_ambient = Some("WarFactoryAmbientLoop".into());
         logic
-            .templates
+            .definitions.templates
             .insert("AmericaWarFactory".to_string(), tmpl);
         let id = logic
             .create_object("AmericaWarFactory", Team::USA, Vec3::new(10.0, 0.0, 10.0))
             .expect("factory");
         assert!(
-            logic.host_object(id).unwrap().sounds.ambient_audio.is_none(),
+            logic.host_object(id).unwrap().display.sounds.ambient_audio.is_none(),
             "headless birth does not duplicate native constructor audio"
         );
         assert!(logic.enable_owned_object_sound(id, true));
@@ -843,15 +843,15 @@ mod tests {
         let mut logic = GameLogic::new();
         let mut tmpl = ThingTemplate::new("AmericaWarFactory");
         tmpl.add_kind_of(KindOf::Structure);
-        tmpl.sound_ambient = Some("WarFactoryAmbientLoop".into());
+        tmpl.audio.sound_ambient = Some("WarFactoryAmbientLoop".into());
         logic
-            .templates
+            .definitions.templates
             .insert("AmericaWarFactory".to_string(), tmpl);
         let id = logic
             .create_object("AmericaWarFactory", Team::USA, Vec3::new(10.0, 0.0, 10.0))
             .expect("factory");
         assert!(
-            logic.host_object(id).unwrap().sounds.ambient_audio.is_none(),
+            logic.host_object(id).unwrap().display.sounds.ambient_audio.is_none(),
             "headless birth does not duplicate native constructor audio"
         );
         assert!(logic.enable_owned_object_sound(id, true));
@@ -903,15 +903,15 @@ mod tests {
         let mut logic = GameLogic::new();
         let mut tmpl = ThingTemplate::new("AmericaWarFactory");
         tmpl.add_kind_of(KindOf::Structure);
-        tmpl.sound_ambient = Some("WarFactoryAmbientLoop".into());
+        tmpl.audio.sound_ambient = Some("WarFactoryAmbientLoop".into());
         logic
-            .templates
+            .definitions.templates
             .insert("AmericaWarFactory".to_string(), tmpl);
         let id = logic
             .create_object("AmericaWarFactory", Team::USA, Vec3::new(10.0, 0.0, 10.0))
             .expect("factory");
         assert!(
-            logic.host_object(id).unwrap().sounds.ambient_audio.is_none(),
+            logic.host_object(id).unwrap().display.sounds.ambient_audio.is_none(),
             "headless birth does not duplicate native constructor audio"
         );
         assert!(logic.enable_owned_object_sound(id, true));
@@ -957,15 +957,15 @@ mod tests {
         let mut logic = GameLogic::new();
         let mut tmpl = ThingTemplate::new("AmericaWarFactory");
         tmpl.add_kind_of(KindOf::Structure);
-        tmpl.sound_ambient = Some("FactoryOneShotAmbient".into());
+        tmpl.audio.sound_ambient = Some("FactoryOneShotAmbient".into());
         logic
-            .templates
+            .definitions.templates
             .insert("AmericaWarFactory".to_string(), tmpl);
         let id = logic
             .create_object("AmericaWarFactory", Team::USA, Vec3::new(10.0, 0.0, 10.0))
             .expect("factory");
         assert!(
-            logic.host_object(id).unwrap().sounds.ambient_audio.is_none(),
+            logic.host_object(id).unwrap().display.sounds.ambient_audio.is_none(),
             "headless birth does not duplicate native constructor audio"
         );
         assert!(logic.enable_owned_object_sound(id, true));
@@ -973,7 +973,7 @@ mod tests {
             logic
                 .objects
                 .get(&id)
-                .and_then(|o| o.sounds.ambient_audio.as_deref()),
+                .and_then(|o| o.display.sounds.ambient_audio.as_deref()),
             Some("FactoryOneShotAmbient")
         );
         logic.queued_audio_events.clear();

@@ -51,14 +51,14 @@ impl CnCGameEngine {
         slot: &str,
         popup_confirmation: Option<bool>,
     ) -> bool {
-        let Some(host) = self.gpui_menu.as_mut().filter(|host| host.in_process_mode) else {
+        let Some(host) = self.application.gpui_menu.as_mut().filter(|host| host.in_process_mode) else {
             return false;
         };
         // The WND callback has already resolved the real slot. Never look it
         // up again by gallery index or let a double-click replace the request.
         if host.restore.is_none() {
             let preview = self
-                .save_file_manager
+                .saves.save_file_manager
                 .get_save_info(slot)
                 .ok()
                 .map(|save_info| {
@@ -67,8 +67,8 @@ impl CnCGameEngine {
                             filename: slot.to_owned(),
                             save_info,
                         },
-                        self.save_file_manager.get_save_path(slot),
-                        &self.game_client,
+                        self.saves.save_file_manager.get_save_path(slot),
+                        &self.control.game_client,
                     )
                     .preview
                 })
@@ -78,8 +78,8 @@ impl CnCGameEngine {
                 && let Some(path) = super::save_map_path(&restore.preview.map_source)
                 && let Some(map) = super::map_thumbnail(
                     &path,
-                    &self.game_logic.world_services,
-                    &self.application_assets,
+                    &self.game_logic.services.world_services,
+                    &self.application.application_assets,
                 )
             {
                 restore.image = Some(gpui_image(map));

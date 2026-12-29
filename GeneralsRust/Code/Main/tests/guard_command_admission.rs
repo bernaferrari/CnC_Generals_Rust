@@ -6,7 +6,7 @@ fn make_world(kind: KindOf) -> GameLogic {
     let mut world = GameLogic::new();
     let mut template = ThingTemplate::new("GuardAdmission");
     template.add_kind_of(KindOf::Vehicle).add_kind_of(kind);
-    world.templates.insert("GuardAdmission".into(), template);
+    world.definitions.templates.insert("GuardAdmission".into(), template);
     world
 }
 
@@ -138,7 +138,7 @@ fn guard_orders_exit_the_receiving_attack_state() {
             let frame = session.get_frame();
             let actor = session.host_object_mut(id).unwrap();
             actor.set_ai_state(AIState::Attacking, frame, &mut ObjectAudio::queue(&mut audio));
-            actor.target = Some(id);
+            actor.targeting.target = Some(id);
             actor.set_status_attacking(true);
             actor.set_status_firing_weapon(true);
             actor.set_status_aiming_weapon(true);
@@ -154,7 +154,7 @@ fn guard_orders_exit_the_receiving_attack_state() {
                 && !actor.status.is_firing_weapon
                 && !actor.status.is_aiming_weapon
         );
-        assert_eq!(actor.target, None);
+        assert_eq!(actor.targeting.target, None);
         let foreign = peer.host_object(id).unwrap();
         assert_eq!(foreign.ai_state(), AIState::Attacking);
         assert!(
@@ -162,7 +162,7 @@ fn guard_orders_exit_the_receiving_attack_state() {
                 && foreign.status.is_firing_weapon
                 && foreign.status.is_aiming_weapon
         );
-        assert_eq!(foreign.target, Some(id));
+        assert_eq!(foreign.targeting.target, Some(id));
     }
 }
 
@@ -203,7 +203,7 @@ fn replacing_retaliation_exits_its_active_attack_without_touching_peer() {
     assert_eq!(actor.guard_position(), Some(Vec3::new(10., 0., 20.)));
     assert_eq!(actor.guard_retaliate_victim(), None);
     assert_eq!(actor.guard_retaliate_anchor(), None);
-    assert_eq!(actor.target, None);
+    assert_eq!(actor.targeting.target, None);
     assert!(
         !actor.status.attacking && !actor.status.is_firing_weapon && !actor.status.is_aiming_weapon
     );
@@ -240,7 +240,7 @@ fn outer_retaliation_exit_keeps_the_team_common_target() {
     bind_team_target(&mut world, id);
     assert!(world.unit_command_guard_position(id, Vec3::new(10., 0., 20.)));
     assert_eq!(team_target(&world, id), Some(id.0));
-    assert_eq!(world.host_object(id).unwrap().target, None);
+    assert_eq!(world.host_object(id).unwrap().targeting.target, None);
 }
 
 #[test]
@@ -266,5 +266,5 @@ fn inner_retaliation_exit_clears_the_team_common_target() {
     bind_team_target(&mut world, id);
     assert!(world.unit_command_guard_position(id, Vec3::new(10., 0., 20.)));
     assert_eq!(team_target(&world, id), None);
-    assert_eq!(world.host_object(id).unwrap().target, None);
+    assert_eq!(world.host_object(id).unwrap().targeting.target, None);
 }

@@ -223,7 +223,7 @@ impl AIDecisionSystem {
 
             // Health factor (weaker = higher score if prefer_weak)
             if prefer_weak {
-                let health_factor = 1.0 - object.health.percentage();
+                let health_factor = 1.0 - object.active_body_ledger.health.percentage();
                 score += health_factor * 40.0;
             }
 
@@ -325,10 +325,10 @@ impl AIDecisionSystem {
         // Check if target is in range
         let distance = attacker.get_position().distance(target.get_position());
         let attack_range = attacker
-            .weapon
+            .armament.weapon
             .as_ref()
             .map(|w| {
-                attacker.attack_range_for_slot_with_solo_set(0, w.range, &game_logic.combat_rules.solo_weapon_bonus_set)
+                attacker.attack_range_for_slot_with_solo_set(0, w.range, &game_logic.rules.combat_rules.solo_weapon_bonus_set)
             })
             .unwrap_or(0.0);
 
@@ -338,7 +338,7 @@ impl AIDecisionSystem {
         }
 
         let team = attacker.team;
-        if attacker.health.percentage() < 0.3
+        if attacker.active_body_ledger.health.percentage() < 0.3
             && Self::assess_threat(game_logic, attacker.get_position(), team, 150.0).threat_level > 300.0
         {
             return AttackDecision::Retreat;
@@ -346,7 +346,7 @@ impl AIDecisionSystem {
 
         // A fourth live ally is enough; later matches cannot affect this decision.
         if game_logic.host_objects().registered_values()
-            .filter(|object| object.team == team && object.is_alive() && object.target == Some(target_id))
+            .filter(|object| object.team == team && object.is_alive() && object.targeting.target == Some(target_id))
             .nth(3).is_some()
         {
             return AttackDecision::FindNewTarget;
@@ -402,7 +402,7 @@ impl AIDecisionSystem {
 
             // Specialized threats from authored weapon/KindOf facts — never
             // invent anti-air/armor from "Missile"/"RPG"/"Tank" name peels.
-            if let Some(weapon) = object.weapon.as_ref() {
+            if let Some(weapon) = object.armament.weapon.as_ref() {
                 if weapon.can_target_air {
                     has_anti_air = true;
                 }
@@ -430,10 +430,10 @@ impl AIDecisionSystem {
         let mut threat = 0.0;
 
         // Base threat from health
-        threat += object.health.current * 0.5;
+        threat += object.active_body_ledger.health.current * 0.5;
 
         // Weapon damage contribution
-        if let Some(weapon) = &object.weapon {
+        if let Some(weapon) = &object.armament.weapon {
             threat += weapon.damage * 2.0;
         }
 
@@ -449,7 +449,7 @@ impl AIDecisionSystem {
         }
 
         // Veterancy bonus
-        threat *= match object.experience.level {
+        threat *= match object.veterancy.experience.level {
             VeterancyLevel::Rookie => 1.0,
             VeterancyLevel::Veteran => 1.2,
             VeterancyLevel::Elite => 1.5,
@@ -538,7 +538,7 @@ mod tests {
 
         // Authored air mask is the C++ gate.
         if let Some(o) = game_logic.objects.get_mut(&rpg_id) {
-            if let Some(w) = o.weapon.as_mut() {
+            if let Some(w) = o.armament.weapon.as_mut() {
                 w.can_target_air = true;
             }
         }
@@ -658,12 +658,12 @@ mod tests {
             object_id: attacker_id,
             target_id: ground_id,
         });
-        assert_eq!(game_logic.objects[&attacker_id].target, None);
+        assert_eq!(game_logic.objects[&attacker_id].targeting.target, None);
         game_logic.apply_ai_command_for_test(AICommand::AttackTarget {
             object_id: attacker_id,
             target_id: air_id,
         });
-        assert_eq!(game_logic.objects[&attacker_id].target, Some(air_id));
+        assert_eq!(game_logic.objects[&attacker_id].targeting.target, Some(air_id));
     }
 
     #[test]
@@ -677,7 +677,7 @@ mod tests {
         let mut aa_t = ThingTemplate::new("QuadCannon");
         aa_t.add_kind_of(KindOf::Vehicle);
         aa_t.add_kind_of(KindOf::Attackable);
-        game_logic.templates.insert("QuadCannon".into(), aa_t);
+        game_logic.definitions.templates.insert("QuadCannon".into(), aa_t);
         // Retail AmericaJetRaptor is `KindOf = ... VEHICLE SCORE AIRCRAFT`
         // (FactionUnit.ini).  C++ getVictimAntiMask (WeaponSet.cpp:381-393)
         // fail-closes an airborne target with none of VEHICLE/INFANTRY/
@@ -687,7 +687,7 @@ mod tests {
         jet_t.add_kind_of(KindOf::Vehicle);
         jet_t.add_kind_of(KindOf::Aircraft);
         jet_t.add_kind_of(KindOf::Attackable);
-        game_logic.templates.insert("Raptor".into(), jet_t);
+        game_logic.definitions.templates.insert("Raptor".into(), jet_t);
 
         let aa = game_logic
             .create_object("QuadCannon", Team::USA, Vec3::ZERO)
@@ -740,7 +740,7 @@ mod tests {
         if let Some(o) = game_logic.host_object_mut(aa) {
             o.set_hunting(false);
             o.owner_player_id = Some(2);
-            o.target = None;
+            o.targeting.target = None;
         }
         assert_ne!(
             AIDecisionSystem::should_attack(&game_logic, aa, jet),

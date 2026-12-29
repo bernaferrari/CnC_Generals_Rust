@@ -100,7 +100,7 @@ fn construct(world: &mut GameLogic, builder: ObjectId, position: Vec3) -> Object
 
 fn bytes(world: &GameLogic) -> Vec<u8> {
     world
-        .world_services
+        .services.world_services
         .terrain()
         .read()
         .unwrap()
@@ -129,8 +129,8 @@ fn actual_dozer_creation_lowers_receiving_map_and_preserves_same_id_peer() {
                 a.host_object(id).unwrap().get_position(),
                 Vec3::new(30., 50., 30.)
             );
-            assert_eq!(a.host_object(id).unwrap().construction.builder_id, Some(builder_a));
-            assert_eq!(a.host_object(id).unwrap().health.current, 1.);
+            assert_eq!(a.host_object(id).unwrap().work.construction.builder_id, Some(builder_a));
+            assert_eq!(a.host_object(id).unwrap().active_body_ledger.health.current, 1.);
             assert_eq!(
                 a.get_player(authored_owner_id(&a))
                     .unwrap()
@@ -228,7 +228,7 @@ fn constructed_raw_height_survives_native_encoded_restore_and_next_creation() {
                         display_name: "Height owner".into(),
                         description: "receiving construction continuation".into(),
                         map_name: path.to_string_lossy().into_owned(),
-                        pristine_map_name: source.map_load.map_definition_source.clone(),
+                        pristine_map_name: source.scenario.map_load.map_definition_source.clone(),
                         campaign_side: None,
                         mission_number: None,
                         save_date: std::time::SystemTime::now(),
@@ -327,8 +327,8 @@ fn admit_group_member(world: &mut GameLogic) -> ObjectId {
         member.is_alive(),
         "the actual receiving group member must be live"
     );
-    assert_eq!(member.health.current, 100.0);
-    assert_eq!(member.health.maximum, 100.0);
+    assert_eq!(member.active_body_ledger.health.current, 100.0);
+    assert_eq!(member.active_body_ledger.health.maximum, 100.0);
     assert!(
         crate::game_logic::PathfindingGrid::is_doing_ground_movement(
             world.host_object(id).unwrap()
@@ -338,7 +338,7 @@ fn admit_group_member(world: &mut GameLogic) -> ObjectId {
 }
 
 fn borrowed_group_layer(world: &GameLogic, destination: Vec3) -> u8 {
-    let owner = world.world_services.terrain();
+    let owner = world.services.world_services.terrain();
     let terrain = owner.read().unwrap();
     world.pathfinding_system.grid.layer_for_destination(
         destination,
@@ -370,7 +370,7 @@ fn actual_construction_changes_receiving_group_ground_and_layer_without_peer_wri
                 info.to_right = coord(Vec3::new(70., 55., 40.));
                 let layer = world.reserve_owned_bridge(&info);
                 world
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .write()
                     .unwrap()

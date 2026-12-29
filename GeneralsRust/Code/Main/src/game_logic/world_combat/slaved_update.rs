@@ -45,7 +45,7 @@ impl GameLogic {
         }
         let Some(children) = self.objects.get(&parent_id).and_then(|parent| {
             GameLogic::supports_spawn_behavior_child_roster(parent)
-                .then(|| parent.spawn_behavior.child_births())
+                .then(|| parent.life.spawn_behavior.child_births())
         }) else {
             return;
         };
@@ -58,7 +58,7 @@ impl GameLogic {
                     parent.spawn_behavior_child_birth_matches(child_id, &birth, child)
                         && child.squad.slaved_update.is_some()
                         && child.has_ai_update_interface()
-                        && child.collapse.prone_update.is_some()
+                        && child.display.collapse.prone_update.is_some()
                 });
             if eligible {
                 self.record_prone_go_if_needed(child_id, actual_damage);
@@ -75,15 +75,15 @@ impl GameLogic {
         let Some(data) = self
             .objects
             .get(&drone)
-            .and_then(|o| o.thing().template.slaved_update_metadata.clone())
+            .and_then(|o| o.thing().template.ai.slaved_update_metadata.clone())
         else {
             return false;
         };
         let Some(master_object) = self.objects.get(&master) else {
             return false;
         };
-        if expected_master_birth.0 == 0 || self.visual_world_epoch != expected_master_birth.1
-            || expected_master_birth.0 != master_object.visual_object_generation {
+        if expected_master_birth.0 == 0 || self.view.visual_world_epoch != expected_master_birth.1
+            || expected_master_birth.0 != master_object.display.visual_object_generation {
             return false;
         }
         let master_stealthed = master_object.status.stealthed;
@@ -101,16 +101,16 @@ impl GameLogic {
             data.guard_max_range * angle.p_sin(),
         );
         object.status.unselectable = true;
-        if master_stealthed && object.concealment.innate_stealth {
+        if master_stealthed && object.sensors.concealment.innate_stealth {
             self.receive_stealth_grant(drone, true, 0);
         }
         true
     }
     fn slave_random_real(&self, low: f32, high: f32) -> f32 {
-        self.logic_random.next_real(low, high)
+        self.timing.logic_random.next_real(low, high)
     }
     fn slave_random_frames(&self, low: i32, high: i32) -> i32 {
-        self.logic_random.next_int(low, high)
+        self.timing.logic_random.next_int(low, high)
     }
     fn slave_random_direction(&self) -> f32 {
         self.slave_random_frames(0, std::f32::consts::TAU as i32) as f32
@@ -137,7 +137,7 @@ impl GameLogic {
                 object,
                 crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Normal,
                 0,
-                self.combat_rules.locomotor_definitions.receiving(),
+                self.rules.combat_rules.locomotor_definitions.receiving(),
             );
         }
     }
@@ -156,7 +156,7 @@ impl GameLogic {
     /// after moving over the victim. Even equal ROF values restart busy weapons.
     fn set_owned_drone_spotting_bonus(&mut self, id: ObjectId, enabled: bool) {
         let Some(master) = self.objects.get_mut(&id) else { return };
-        if master.bonuses.drone_spotting == enabled {
+        if master.armament.bonuses.drone_spotting == enabled {
             return;
         }
         master.set_weapon_bonus_drone_spotting(enabled);
@@ -174,7 +174,7 @@ impl GameLogic {
                 .filter(|o| o.is_alive())
                 .and_then(|o| {
                     Some((
-                        o.thing().template.slaved_update_metadata.clone()?,
+                        o.thing().template.ai.slaved_update_metadata.clone()?,
                         o.squad.slaved_update.clone()?,
                     ))
                 })
@@ -200,7 +200,7 @@ impl GameLogic {
         if !self
             .objects
             .get(&id)
-            .is_some_and(|o| o.locomotor.selected_locomotor_definition.is_some())
+            .is_some_and(|o| o.motion.locomotor.selected_locomotor_definition.is_some())
         {
             self.store_slave_state(id, state);
             return Ok(());
@@ -210,8 +210,8 @@ impl GameLogic {
             .get(&master_id)
             .filter(|o| !o.status.effectively_dead && !o.is_unmanned())
         else {
-            let birth = self.objects[&id].visual_object_generation;
-            let epoch = self.visual_world_epoch;
+            let birth = self.objects[&id].display.visual_object_generation;
+            let epoch = self.view.visual_world_epoch;
             self.store_slave_state(id, state);
             self.stop_owned_slaved_effects(id, presentation_effects);
             if !self.spawn_identity_matches(id, birth, epoch) {
@@ -229,14 +229,14 @@ impl GameLogic {
             return Ok(());
         };
         let mpos = master.get_position();
-        let master_identity = master.team_instance_id;
-        let master_layer = master.pathfind_layer;
+        let master_identity = master.identity.team_instance_id;
+        let master_layer = master.motion.pathfind_layer;
         let hp_percent = if data.repair_rate > 0.0 {
-            (master.health.current / master.health.maximum * 100.0) as i32
+            (master.active_body_ledger.health.current / master.active_body_ledger.health.maximum * 100.0) as i32
         } else {
             100
         };
-        let victim = master.target.and_then(|target| {
+        let victim = master.targeting.target.and_then(|target| {
             self.objects
                 .get(&target)
                 .map(|o| (target, o.get_position()))
@@ -245,7 +245,7 @@ impl GameLogic {
         let drone_identity = self
             .objects
             .get(&id)
-            .and_then(|drone| drone.team_instance_id);
+            .and_then(|drone| drone.identity.team_instance_id);
         if let (Some(master_team), Some(drone_team)) = (master_identity, drone_identity) {
             if self.host_team_relationship(master_team, drone_team)
                 != Some(game_engine::common::game_common::Relationship::Allies)
@@ -407,7 +407,7 @@ impl GameLogic {
             let Some(radius) = self.objects.get(&master).map(|o| {
                 o.thing()
                     .template
-                    .geometry_info
+                    .geometry.geometry_info
                     .bounding_sphere_radius()
             }) else {
                 return Ok(());
@@ -425,7 +425,7 @@ impl GameLogic {
         }
         if close && state.repairing {
             self.store_slave_state(id, state.clone());
-            let Some(before) = self.objects.get(&master).map(|o| o.health.current) else {
+            let Some(before) = self.objects.get(&master).map(|o| o.active_body_ledger.health.current) else {
                 return Ok(());
             };
             // CPP SlavedUpdate493 enters Body::attemptHealing directly.
@@ -438,7 +438,7 @@ impl GameLogic {
             let gain = self
                 .objects
                 .get(&master)
-                .map_or(0.0, |o| o.health.current - before);
+                .map_or(0.0, |o| o.active_body_ledger.health.current - before);
             if gain > 0.0 {
                 #[cfg(test)] { self.observations.combat.battle_drone_repairs += 1; }
                 #[cfg(test)] { self.observations.combat.battle_drone_repair_amount += gain; }
@@ -527,7 +527,7 @@ impl GameLogic {
                         object,
                         crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Panic,
                         0,
-                        self.combat_rules.locomotor_definitions.receiving(),
+                        self.rules.combat_rules.locomotor_definitions.receiving(),
                     );
                     object.set_precise_z_and_ultra_accurate(true);
                 }
@@ -549,11 +549,11 @@ impl GameLogic {
                 let translation = bone.w_axis;
                 Vec3::new(translation.x, translation.z, translation.y)
             });
-            self.combat_particles.spawn_named(
+            self.weapons.combat_particles.spawn_named(
                 crate::game_logic::combat_particles::CombatParticleKind::ParticleSysBone,
                 &data.welding_system,
                 pose,
-                self.frame,
+                self.timing.frame,
                 Some(id),
                 None,
                 presentation_effects,

@@ -22,7 +22,7 @@ impl BaseAiObjectSnapshot {
     }
 
     pub(crate) fn capture(object: &Object) -> SaveLoadResult<Self> {
-        let admitted = object.thing().template.receiving_client_template.as_ref();
+        let admitted = object.thing().template.draw.receiving_client_template.as_ref();
         let source = admitted.and_then(|template| template.receiving_ai_identity());
         // Active control requires a real receiving AI module; the status
         // scalar alone cannot restore the native machine.
@@ -30,7 +30,7 @@ impl BaseAiObjectSnapshot {
             return Err(bad(format_args!(
                 "active control has no admitted AI source: object {:?} template {:?}, control {:?}",
                 object.id,
-                object.template_name,
+                object.identity.template_name,
                 object.capture_base_ai_continuation()
             )));
         }
@@ -48,7 +48,7 @@ impl BaseAiObjectSnapshot {
     /// Detached validation; callers run this before changing frame or objects.
     pub(crate) fn validate_for_template(&self, template: &ThingTemplate) -> SaveLoadResult<()> {
         let expected = template
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()
             .and_then(|template| template.receiving_ai_identity());
         if self.source != expected || self.source.is_some() != self.continuation.is_some() {

@@ -93,7 +93,7 @@ impl GameLogic {
         // Keep the existing map skip policy before any owned Team effects.
         if Self::should_skip_map_object_template(template)
             && !self
-                .templates
+                .definitions.templates
                 .keys()
                 .any(|name| name.eq_ignore_ascii_case(template))
         {
@@ -130,7 +130,7 @@ impl GameLogic {
             Some(selected) => selected,
             None => {
                 let mut neutral = self
-                    .players
+                    .roster.players
                     .values()
                     .filter(|player| player.is_reserved_neutral());
                 let owner = neutral.next().map(|player| player.id).ok_or_else(|| {
@@ -186,11 +186,11 @@ impl GameLogic {
             )
         };
         let owner = owner
-            .filter(|id| self.players.contains_key(id))
+            .filter(|id| self.roster.players.contains_key(id))
             .ok_or_else(|| invalid("map Team has no admitted receiving controller"))?;
         // Original bridge and wall objects are handled in a separate prepass.
         // Leave their existing admission route until that prepass is ported.
-        let bridge_or_wall = self.templates.get(template).is_some_and(|template| {
+        let bridge_or_wall = self.definitions.templates.get(template).is_some_and(|template| {
             template.receiving_bridge().unwrap_or_else(|| {
                 template.is_kind_of(KindOf::LandmarkBridge) || template.is_kind_of(KindOf::Bridge)
             }) || template.is_kind_of(KindOf::WalkOnTopOfWall)
@@ -212,7 +212,7 @@ impl GameLogic {
             .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?;
         Ok(Some(MapObjectBirth {
             id,
-            actor: Arc::downgrade(&actor.visual_draw_identity_token),
+            actor: Arc::downgrade(&actor.display.visual_draw_identity_token),
             team,
             ordinary_position: (!bridge_or_wall).then_some(position),
         }))
@@ -306,13 +306,13 @@ mod tests {
         let actor = world.host_object(id).unwrap();
         assert_eq!(actor.owner_player_id, Some(2));
         assert_eq!(actor.team, Team::USA);
-        assert_eq!(actor.team_instance_name, "ExactMapTeam");
+        assert_eq!(actor.identity.team_instance_name, "ExactMapTeam");
         let team = world
             .team_factory
             .lock()
             .unwrap()
             .instances()
-            .find_by_id(actor.team_instance_id.unwrap())
+            .find_by_id(actor.identity.team_instance_id.unwrap())
             .unwrap();
         assert_eq!(team.read().unwrap().get_controlling_player_id(), Some(2));
         assert_eq!(team.read().unwrap().get_members(), [id.0]);
@@ -436,7 +436,7 @@ mod tests {
         let replacement = world
             .host_objects()
             .registered_values()
-            .find(|object| object.template_name == REPLACEMENT)
+            .find(|object| object.identity.template_name == REPLACEMENT)
             .unwrap()
             .id;
         assert_ne!(replacement, source);
@@ -465,8 +465,8 @@ mod tests {
         let actor = world.host_object(id).unwrap();
         assert_eq!(actor.owner_player_id, Some(0));
         assert_eq!(actor.team, Team::Neutral);
-        assert_eq!(actor.team_instance_name, "team");
-        assert_eq!(actor.team_instance_id, Some(neutral_team));
+        assert_eq!(actor.identity.team_instance_name, "team");
+        assert_eq!(actor.identity.team_instance_id, Some(neutral_team));
         assert_eq!(world.get_player(0).unwrap().power_produced, 20);
         for id in [1, 2] {
             assert_eq!(world.get_player(id).unwrap().power_produced, 0);
@@ -559,8 +559,8 @@ mod tests {
         );
         assert_eq!(child.owner_player_id, Some(2));
         assert_eq!(
-            child.team_instance_id,
-            world.host_object(parent).unwrap().team_instance_id
+            child.identity.team_instance_id,
+            world.host_object(parent).unwrap().identity.team_instance_id
         );
         assert_eq!(world.get_player(2).unwrap().power_produced, 20);
         assert_eq!(world.get_player(1).unwrap().power_produced, 0);
@@ -606,8 +606,8 @@ mod tests {
             let actor = world.host_object(id).unwrap();
             assert_eq!(actor.owner_player_id, Some(0));
             assert_eq!(actor.team, Team::Neutral);
-            assert_eq!(actor.team_instance_name, "team");
-            assert_eq!(actor.team_instance_id, Some(neutral));
+            assert_eq!(actor.identity.team_instance_name, "team");
+            assert_eq!(actor.identity.team_instance_id, Some(neutral));
             assert!(!selected.read().unwrap().has_member(id.0));
             assert!(!selected.read().unwrap().is_active());
             birth.finish(&mut world, &mut Default::default()).unwrap();
@@ -631,7 +631,7 @@ mod tests {
             .unwrap();
         let actor = world.host_object(id).unwrap();
         assert_eq!(actor.owner_player_id, Some(0));
-        assert_eq!(actor.team_instance_name, "team");
+        assert_eq!(actor.identity.team_instance_name, "team");
         assert_eq!(world.get_player(0).unwrap().power_produced, 20);
         assert_eq!(world.get_player(2).unwrap().power_produced, 0);
     }
@@ -642,7 +642,7 @@ mod tests {
         let actor = source
             .create_object_for_player("ChinaMapPlant", 2, Vec3::ZERO)
             .unwrap();
-        let team = source.host_object(actor).unwrap().team_instance_id;
+        let team = source.host_object(actor).unwrap().identity.team_instance_id;
         source.get_player_mut(2).unwrap().is_alive = false;
         let builder = crate::save_load::snapshot::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -656,8 +656,8 @@ mod tests {
         let restored = receiving.host_object(actor).unwrap();
         assert_eq!(restored.owner_player_id, Some(2));
         assert_eq!(restored.team, Team::USA);
-        assert_eq!(restored.team_instance_name, "teamMapTwo");
-        assert_eq!(restored.team_instance_id, team);
+        assert_eq!(restored.identity.team_instance_name, "teamMapTwo");
+        assert_eq!(restored.identity.team_instance_id, team);
         assert_eq!(receiving.get_player(0).unwrap().power_produced, 0);
     }
     #[test]
@@ -677,7 +677,7 @@ mod tests {
             let peer_id = peer
                 .create_object_for_player("ChinaMapPlant", 2, Vec3::ZERO)
                 .unwrap();
-            let peer_team = peer.host_object(peer_id).unwrap().team_instance_id;
+            let peer_team = peer.host_object(peer_id).unwrap().identity.team_instance_id;
             let neutral = world.host_default_team_id(0).unwrap();
             let mut action = ScriptAction::new(ScriptActionType::CreateObject);
             for parameter in [
@@ -717,9 +717,9 @@ mod tests {
             assert_eq!(actor.id, peer_id, "same-ID peer is independently owned");
             assert_eq!(actor.owner_player_id, Some(0));
             assert_eq!(actor.team, Team::Neutral);
-            assert_eq!(actor.team_instance_id, Some(neutral));
+            assert_eq!(actor.identity.team_instance_id, Some(neutral));
             assert_eq!(
-                actor.team_instance_name, "team",
+                actor.identity.team_instance_name, "team",
                 "script action must not overwrite the factory's redirected canonical Team name"
             );
             assert!(!selected.read().unwrap().has_member(actor.id.0));
@@ -727,8 +727,8 @@ mod tests {
             assert_eq!(world.get_player(2).unwrap().power_produced, 0);
             let other = peer.host_object(peer_id).unwrap();
             assert_eq!(other.owner_player_id, Some(2));
-            assert_eq!(other.team_instance_id, peer_team);
-            assert_eq!(other.team_instance_name, "teamMapTwo");
+            assert_eq!(other.identity.team_instance_id, peer_team);
+            assert_eq!(other.identity.team_instance_name, "teamMapTwo");
             assert_eq!(peer.get_player(0).unwrap().power_produced, 0);
             assert_eq!(peer.get_player(2).unwrap().power_produced, 20);
             assert!(peer.get_player(2).unwrap().is_alive);
@@ -746,8 +746,8 @@ mod tests {
             .create_object_for_player("ChinaMapPlant", 1, Vec3::ZERO)
             .unwrap();
         assert_eq!(id, peer_id);
-        let old_team = world.host_object(id).unwrap().team_instance_id.unwrap();
-        let peer_team = peer.host_object(peer_id).unwrap().team_instance_id;
+        let old_team = world.host_object(id).unwrap().identity.team_instance_id.unwrap();
+        let peer_team = peer.host_object(peer_id).unwrap().identity.team_instance_id;
         let (destination, effects) = world
             .team_factory
             .lock()
@@ -768,9 +768,9 @@ mod tests {
         assert!(world.set_host_object_team(id, destination).unwrap());
         let actor = world.host_object(id).unwrap();
         assert_eq!(actor.owner_player_id, Some(expected_owner));
-        assert_eq!(actor.team_instance_id, Some(expected_team));
+        assert_eq!(actor.identity.team_instance_id, Some(expected_team));
         assert_eq!(
-            actor.team_instance_name,
+            actor.identity.team_instance_name,
             if inactive { "team" } else { "ExactMapTeam" }
         );
         assert_eq!(actor.team, if inactive { Team::Neutral } else { Team::USA });
@@ -817,8 +817,8 @@ mod tests {
         );
         let other = peer.host_object(peer_id).unwrap();
         assert_eq!(other.owner_player_id, Some(1));
-        assert_eq!(other.team_instance_id, peer_team);
-        assert_eq!(other.team_instance_name, "teamMapOne");
+        assert_eq!(other.identity.team_instance_id, peer_team);
+        assert_eq!(other.identity.team_instance_name, "teamMapOne");
         assert_eq!(peer.get_player(1).unwrap().power_produced, 20);
         assert_eq!(peer.get_player(0).unwrap().power_produced, 0);
         assert_eq!(peer.get_player(2).unwrap().power_produced, 0);
@@ -848,7 +848,7 @@ mod tests {
             .create_object_for_player("ChinaMapPlant", 1, Vec3::ZERO)
             .unwrap();
         assert_eq!(id, peer_id);
-        let old_team = world.host_object(id).unwrap().team_instance_id.unwrap();
+        let old_team = world.host_object(id).unwrap().identity.team_instance_id.unwrap();
         let (destination, effects) = world
             .team_factory
             .lock()
@@ -866,8 +866,8 @@ mod tests {
         let actor = world.host_object(id).unwrap();
         assert_eq!(actor.owner_player_id, Some(1));
         assert_eq!(actor.team, Team::USA);
-        assert_eq!(actor.team_instance_name, "teamMapOne");
-        assert_eq!(actor.team_instance_id, Some(old_team));
+        assert_eq!(actor.identity.team_instance_name, "teamMapOne");
+        assert_eq!(actor.identity.team_instance_id, Some(old_team));
         {
             let factory = world.team_factory.lock().unwrap();
             assert!(

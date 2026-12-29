@@ -42,9 +42,9 @@ fn bomb_truck_disguise_applies_and_hides_from_disguise_team() {
     {
         let truck = game_logic.host_object(truck_id).expect("truck");
         assert!(
-            is_bomb_truck_template(&truck.template_name),
+            is_bomb_truck_template(&truck.identity.template_name),
             "template residual must match bomb truck (got {})",
-            truck.template_name
+            truck.identity.template_name
         );
         assert!(truck.is_kind_of(KindOf::Vehicle));
     }
@@ -72,7 +72,7 @@ fn bomb_truck_disguise_applies_and_hides_from_disguise_team() {
             AIState::SpecialAbility,
             "DisguiseAsVehicle command residual must arm SpecialAbility"
         );
-        assert_eq!(truck.target, Some(usa_tank_id));
+        assert_eq!(truck.targeting.target, Some(usa_tank_id));
     }
 
     // Instant residual (StartAbilityRange = 1e6) — one AI update arms transition.
@@ -94,11 +94,11 @@ fn bomb_truck_disguise_applies_and_hides_from_disguise_team() {
         "disguise residual sets STEALTHED with DisguisesAsTeam"
     );
     assert_eq!(
-        truck.disguise.shown_template.as_deref(),
+        truck.sensors.disguise.shown_template.as_deref(),
         Some("TestTank"),
         "disguise template residual from target"
     );
-    assert_eq!(truck.disguise.shown_team, Some(Team::USA));
+    assert_eq!(truck.sensors.disguise.shown_team, Some(Team::USA));
     // Not pure-stealth invisible (DISGUISED excludes is_effectively_stealthed).
     assert!(
         !truck.is_effectively_stealthed(),
@@ -145,7 +145,7 @@ fn bomb_truck_disguise_reveals_near_attack_target() {
 
     {
         let truck = game_logic.host_object_mut(truck_id).expect("truck");
-        truck.target = Some(usa_tank_id);
+        truck.targeting.target = Some(usa_tank_id);
         truck.set_ai_state(
             AIState::SpecialAbility,
             0,
@@ -171,10 +171,10 @@ fn bomb_truck_disguise_reveals_near_attack_target() {
     );
 
     // Enter attack state on nearby victim → reveal distance residual.
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         let truck = game_logic.host_object_mut(truck_id).expect("truck");
-        truck.target = Some(victim_id);
+        truck.targeting.target = Some(victim_id);
         truck.set_ai_state(
             AIState::Attacking,
             frame,
@@ -222,7 +222,7 @@ fn bomb_truck_disguise_holds_without_victim() {
 
     {
         let truck = game_logic.host_object_mut(truck_id).expect("truck");
-        truck.target = Some(usa_tank_id);
+        truck.targeting.target = Some(usa_tank_id);
         truck.set_ai_state(
             AIState::SpecialAbility,
             0,
@@ -247,10 +247,10 @@ fn bomb_truck_disguise_holds_without_victim() {
         "disguise must apply before no-victim hold"
     );
 
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     {
         let truck = game_logic.host_object_mut(truck_id).expect("truck");
-        truck.target = None;
+        truck.targeting.target = None;
         truck.set_ai_state(
             AIState::AttackMoving,
             frame,
@@ -269,7 +269,7 @@ fn bomb_truck_disguise_holds_without_victim() {
 
     {
         let truck = game_logic.host_object_mut(truck_id).expect("truck");
-        truck.target = None;
+        truck.targeting.target = None;
         truck.set_ai_state(
             AIState::AttackingGround,
             frame,
@@ -331,17 +331,17 @@ fn disguise_as_vehicle_follows_authored_stealth_update_not_template_name() {
     let mut game_logic = gla_vs_usa_world();
     ensure_test_bomb_truck_template(&mut game_logic);
     ensure_test_tank_template(&mut game_logic);
-    let authored = game_logic.templates["TestBombTruck"].clone();
+    let authored = game_logic.definitions.templates["TestBombTruck"].clone();
     let mut opaque = authored.clone();
     opaque.name = "OpaqueDisguiseHauler".to_string();
     game_logic
-        .templates
+        .definitions.templates
         .insert("OpaqueDisguiseHauler".to_string(), opaque);
     let mut unauthored = authored;
     unauthored.name = "GLAVehicleBombTruckNoStealth".to_string();
-    unauthored.stealth_update = None;
+    unauthored.stealth.stealth_update = None;
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLAVehicleBombTruckNoStealth".to_string(), unauthored);
 
     let opaque_id = game_logic
@@ -372,7 +372,7 @@ fn disguise_as_vehicle_follows_authored_stealth_update_not_template_name() {
 
     let opaque = game_logic.host_object(opaque_id).expect("opaque");
     assert!(opaque.status.disguised, "authored DisguisesAsTeam disguises any name");
-    assert_eq!(opaque.disguise.shown_template.as_deref(), Some("TestTank"));
+    assert_eq!(opaque.sensors.disguise.shown_template.as_deref(), Some("TestTank"));
     let named = game_logic.host_object(named_id).expect("named");
     assert!(!named.status.disguised, "a bomb-truck name without StealthUpdate cannot disguise");
     assert_ne!(named.ai_state(), AIState::SpecialAbility);
@@ -398,7 +398,7 @@ fn helix_napalm_bomb_special_power_blast_and_firestorm() {
     {
         let h = game_logic.host_object_mut(helix_id).unwrap();
         h.set_special_power_ready(true);
-        h.powers.special_power_cooldown_remaining = 0.0;
+        h.abilities.powers.special_power_cooldown_remaining = 0.0;
         // Production Helix requires upgrade; TestHelix residual unlocks without it,
         // but still record the upgrade tag for BlackNapalm path symmetry.
         h.apply_upgrade_tag(UPGRADE_HELIX_NAPALM_BOMB);
@@ -409,22 +409,22 @@ fn helix_napalm_bomb_special_power_blast_and_firestorm() {
         .expect("enemy");
     {
         let e = game_logic.host_object_mut(enemy_id).unwrap();
-        e.health.current = 5000.0;
-        e.health.maximum = 5000.0;
-        e.template_mut().armor = 0.0;
+        e.active_body_ledger.health.current = 5000.0;
+        e.active_body_ledger.health.maximum = 5000.0;
+        e.template_mut().body.armor = 0.0;
     }
     let far_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(0.0, 0.0, 500.0))
         .expect("far");
     {
         let f = game_logic.host_object_mut(far_id).unwrap();
-        f.health.current = 5000.0;
-        f.health.maximum = 5000.0;
-        f.template_mut().armor = 0.0;
+        f.active_body_ledger.health.current = 5000.0;
+        f.active_body_ledger.health.maximum = 5000.0;
+        f.template_mut().body.armor = 0.0;
     }
 
-    let hp_before = game_logic.host_object(enemy_id).unwrap().health.current;
-    let far_before = game_logic.host_object(far_id).unwrap().health.current;
+    let hp_before = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
+    let far_before = game_logic.host_object(far_id).unwrap().active_body_ledger.health.current;
 
     game_logic.queue_command(GameCommand {
         command_type: CommandType::DoSpecialPower {
@@ -459,7 +459,7 @@ fn helix_napalm_bomb_special_power_blast_and_firestorm() {
             || game_logic
                 .objects
                 .registered_values()
-                .any(|o| o.payload.helix_napalm_bomb_projectile),
+                .any(|o| o.effects.payload.helix_napalm_bomb_projectile),
         "must spawn NapalmBomb SpecialObject residual"
     );
     assert!(
@@ -478,7 +478,7 @@ fn helix_napalm_bomb_special_power_blast_and_firestorm() {
         .objects
         .registered()
         .filter_map(|(id, o)| {
-            if o.payload.helix_napalm_bomb_projectile {
+            if o.effects.payload.helix_napalm_bomb_projectile {
                 Some(*id)
             } else {
                 None
@@ -486,14 +486,14 @@ fn helix_napalm_bomb_special_power_blast_and_firestorm() {
         })
         .collect();
     for _ in 0..120 {
-        game_logic.frame = game_logic.frame.saturating_add(1);
+        game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
         game_logic.update_helix_napalm_bomb_projectiles();
         let mut any_alive = false;
         for bid in &bomb_ids {
             if let Some(o) = game_logic.objects.get_mut(bid) {
                 if o.is_alive() {
                     any_alive = true;
-                    if o.tick_height_die(game_logic.frame, 0.0) {
+                    if o.tick_height_die(game_logic.timing.frame, 0.0) {
                         let _ = game_logic.mark_object_for_destruction(*bid, None);
                     }
                 }
@@ -505,7 +505,7 @@ fn helix_napalm_bomb_special_power_blast_and_firestorm() {
     }
     game_logic.process_destroy_list();
 
-    let hp_after_blast = game_logic.host_object(enemy_id).unwrap().health.current;
+    let hp_after_blast = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
     let blast_dealt = hp_before - hp_after_blast;
     assert!(
         blast_dealt + 0.01 >= HELIX_NAPALM_PRIMARY_DAMAGE
@@ -514,7 +514,7 @@ fn helix_napalm_bomb_special_power_blast_and_firestorm() {
     );
     // Immediate firestorm tick on activation frame.
     let _ = game_logic.update_helix_napalm_firestorms();
-    let hp_after_fire = game_logic.host_object(enemy_id).unwrap().health.current;
+    let hp_after_fire = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
     assert!(
         hp_after_fire < hp_before,
         "enemy at impact must take napalm residual damage"
@@ -536,23 +536,23 @@ fn helix_napalm_bomb_special_power_blast_and_firestorm() {
         "combined Helix Napalm host path honesty"
     );
 
-    let far_after = game_logic.host_object(far_id).unwrap().health.current;
+    let far_after = game_logic.host_object(far_id).unwrap().active_body_ledger.health.current;
     assert!(
         (far_after - far_before).abs() < 0.01,
         "far units must not take residual napalm damage"
     );
 
     // Second firestorm tick only after residual interval.
-    let mid = game_logic.host_object(enemy_id).unwrap().health.current;
-    game_logic.frame = 1;
+    let mid = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
+    game_logic.timing.frame = 1;
     let _ = game_logic.update_helix_napalm_firestorms();
     assert!(
-        (game_logic.host_object(enemy_id).unwrap().health.current - mid).abs() < 0.01,
+        (game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current - mid).abs() < 0.01,
         "no firestorm damage before tick interval"
     );
-    game_logic.frame = HELIX_FIRESTORM_TICK_INTERVAL_FRAMES;
+    game_logic.timing.frame = HELIX_FIRESTORM_TICK_INTERVAL_FRAMES;
     let _ = game_logic.update_helix_napalm_firestorms();
-    let after_second = game_logic.host_object(enemy_id).unwrap().health.current;
+    let after_second = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
     assert!(
         after_second < mid
             || (mid - after_second - HELIX_FIRESTORM_DAMAGE_PER_TICK).abs() < 0.01
@@ -560,7 +560,7 @@ fn helix_napalm_bomb_special_power_blast_and_firestorm() {
         "second firestorm tick must apply residual fire damage"
     );
 
-    game_logic.frame = HELIX_FIRESTORM_DURATION_FRAMES + 1;
+    game_logic.timing.frame = HELIX_FIRESTORM_DURATION_FRAMES + 1;
     let _ = game_logic.update_helix_napalm_firestorms();
     assert_eq!(
         game_logic.helix_napalm().active_count(),
@@ -585,7 +585,7 @@ fn helix_napalm_bomb_requires_upgrade_on_production_helix() {
         .add_kind_of(KindOf::Attackable)
         .set_health(300.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaVehicleHelix".to_string(), helix_tpl);
 
     let helix_id = game_logic
@@ -594,7 +594,7 @@ fn helix_napalm_bomb_requires_upgrade_on_production_helix() {
     {
         let h = game_logic.host_object_mut(helix_id).unwrap();
         h.set_special_power_ready(true);
-        h.powers.special_power_cooldown_remaining = 0.0;
+        h.abilities.powers.special_power_cooldown_remaining = 0.0;
         // No Upgrade_HelixNapalmBomb.
     }
 
@@ -640,13 +640,13 @@ fn camouflage_upgrade_queue_complete_stealths_rebel() {
         .add_kind_of(KindOf::Attackable)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    rebel.stealth_upgrades = vec![crate::game_logic::UpgradeMuxTriggers {
+    rebel.stealth.stealth_upgrades = vec![crate::game_logic::UpgradeMuxTriggers {
         triggered_by: vec!["Upgrade_GLACamouflage".into()],
         ..Default::default()
     }];
     // Retail GLAInfantryRebel StealthUpdate: StealthDelay 2500, ATTACKING
     // USING_ABILITY, InnateStealth No (the StealthUpgrade grants CAN_STEALTH).
-    rebel.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    rebel.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         stealth_delay_frames: crate::game_logic::host_upgrades::CAMOUFLAGE_STEALTH_DELAY_FRAMES,
         forbidden_conditions: crate::game_logic::object::StealthForbiddenConditions::ATTACKING
             .union(crate::game_logic::object::StealthForbiddenConditions::USING_ABILITY),
@@ -654,7 +654,7 @@ fn camouflage_upgrade_queue_complete_stealths_rebel() {
         ..Default::default()
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLAInfantryRebel".to_string(), rebel);
 
     // Worker must NOT receive camouflage residual.
@@ -665,7 +665,7 @@ fn camouflage_upgrade_queue_complete_stealths_rebel() {
         .add_kind_of(KindOf::Selectable)
         .set_health(80.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLAInfantryWorker".to_string(), worker);
 
     let barracks_id = game_logic
@@ -731,20 +731,20 @@ fn camouflage_upgrade_queue_complete_stealths_rebel() {
         "rebel must receive Camouflage upgrade tag"
     );
     assert!(
-        rebel.concealment.innate_stealth,
+        rebel.sensors.concealment.innate_stealth,
         "Camouflage residual enables innate re-cloak"
     );
     assert!(
         !rebel.status.stealthed,
         "C++ StealthUpgrade.cpp:31 CAN_STEALTH only; StealthDelay not elapsed"
     );
-    let allowed = rebel.stealth_update.allowed_frame;
+    let allowed = rebel.sensors.stealth_update.allowed_frame;
     assert!(
-        allowed > game_logic.frame,
+        allowed > game_logic.timing.frame,
         "StealthUpdate.cpp:739 must re-arm StealthDelay"
     );
     let _ = rebel;
-    game_logic.frame = allowed;
+    game_logic.timing.frame = allowed;
     game_logic.update_stealth_and_detection().unwrap();
     let rebel = game_logic.host_object(rebel_id).expect("rebel cloaked");
     assert!(
@@ -762,7 +762,7 @@ fn camouflage_upgrade_queue_complete_stealths_rebel() {
 
     let worker = game_logic.host_object(worker_id).expect("worker after");
     assert!(
-        !worker.concealment.innate_stealth,
+        !worker.sensors.concealment.innate_stealth,
         "fail-closed: workers author no StealthUpgrade, so no CAN_STEALTH"
     );
     assert!(
@@ -786,11 +786,11 @@ fn camouflage_attack_breaks_and_idle_recloaks() {
         .add_kind_of(KindOf::Attackable)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    rebel.stealth_upgrades = vec![crate::game_logic::UpgradeMuxTriggers {
+    rebel.stealth.stealth_upgrades = vec![crate::game_logic::UpgradeMuxTriggers {
         triggered_by: vec!["Upgrade_GLACamouflage".into()],
         ..Default::default()
     }];
-    rebel.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    rebel.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         stealth_delay_frames: CAMOUFLAGE_STEALTH_DELAY_FRAMES,
         forbidden_conditions: crate::game_logic::object::StealthForbiddenConditions::ATTACKING
             .union(crate::game_logic::object::StealthForbiddenConditions::USING_ABILITY),
@@ -798,7 +798,7 @@ fn camouflage_attack_breaks_and_idle_recloaks() {
         ..Default::default()
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLAInfantryRebel".to_string(), rebel);
 
     let rebel_id = game_logic
@@ -830,27 +830,27 @@ fn camouflage_attack_breaks_and_idle_recloaks() {
 
     // Let the world decide when the upgrade cloaks the rebel. Approaching
     // in attack mode is safe until the weapon actually enters its fire state.
-    game_logic.frame = CAMOUFLAGE_STEALTH_DELAY_FRAMES;
+    game_logic.timing.frame = CAMOUFLAGE_STEALTH_DELAY_FRAMES;
     game_logic.host_object_mut(rebel_id).unwrap().set_status_attacking(true);
     game_logic.update_stealth_and_detection().unwrap();
     assert!(game_logic.host_object(rebel_id).unwrap().status.stealthed);
 
-    game_logic.frame += 1;
-    let shot = game_logic.frame;
+    game_logic.timing.frame += 1;
+    let shot = game_logic.timing.frame;
     game_logic.host_object_mut(rebel_id).unwrap().set_status_firing_weapon(true);
     game_logic.update_stealth_and_detection().unwrap();
     let rebel = game_logic.host_object(rebel_id).unwrap();
     assert!(!rebel.status.stealthed);
-    let allowed = rebel.stealth_update.allowed_frame;
+    let allowed = rebel.sensors.stealth_update.allowed_frame;
     assert_eq!(allowed, shot + CAMOUFLAGE_STEALTH_DELAY_FRAMES);
 
     let rebel = game_logic.host_object_mut(rebel_id).unwrap();
     rebel.set_status_firing_weapon(false);
     rebel.set_status_attacking(false);
-    game_logic.frame = allowed - 1;
+    game_logic.timing.frame = allowed - 1;
     game_logic.update_stealth_and_detection().unwrap();
     assert!(!game_logic.host_object(rebel_id).unwrap().status.stealthed);
-    game_logic.frame = allowed;
+    game_logic.timing.frame = allowed;
     game_logic.update_stealth_and_detection().unwrap();
     assert!(game_logic.host_object(rebel_id).unwrap().status.stealthed);
 }

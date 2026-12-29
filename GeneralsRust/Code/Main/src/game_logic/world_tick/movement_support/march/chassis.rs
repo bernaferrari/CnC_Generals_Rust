@@ -21,11 +21,11 @@ impl GameLogic {
         Some(Chassis {
             obj: self.objects.get_mut(&id)?,
             ground: movement_terrain(
-                &self.world_services,
+                &self.services.world_services,
                 &self.pathfinding_system.grid,
-                self.terrain.as_ref(),
+                self.battle.terrain.as_ref(),
             ),
-            rules: self.motion_rules,
+            rules: self.rules.motion_rules,
         })
     }
 
@@ -67,7 +67,7 @@ impl GameLogic {
             };
             chassis = live;
             if chassis.is_projectile() {
-                chassis.obj.locomotor.is_braking = true;
+                chassis.obj.motion.locomotor.is_braking = true;
             }
         }
 
@@ -101,14 +101,14 @@ impl GameLogic {
         let pose_frame = goal.pose_frame;
         let context = SteeringContext {
             grid: &self.pathfinding_system.grid,
-            mode: self.match_rules.game_mode,
-            rules: self.motion_rules,
-            frame: self.frame,
+            mode: self.rules.match_rules.game_mode,
+            rules: self.rules.motion_rules,
+            frame: self.timing.frame,
         };
         let Steering::Drive(plan) = aim.steering(obj, goal, approach, context) else {
             // C++ rotateTowardsPosition (full maxTurnRate,
             // no wheeled turnFactor) + applyMotiveForce(0).
-            let max_turn = obj.march_turn_rate(self.motion_rules) * dt;
+            let max_turn = obj.march_turn_rate(self.rules.motion_rules) * dt;
             if self
                 .rotate_owned_pivot_with_effects(id, aim.flat_target, max_turn, pose_frame, effects)
                 .is_some()
@@ -120,13 +120,13 @@ impl GameLogic {
         };
 
         // Reset before the airborne-motive gate (Locomotor.cpp:1054).
-        obj.physics.physics_turning = crate::game_logic::PhysicsTurningType::TurnNone;
+        obj.motion.physics.physics_turning = crate::game_logic::PhysicsTurningType::TurnNone;
         if goal.allow_2d_motive {
             let entry = plan.sample_entry(obj, &aim);
             let angle = if matches!(entry, EntryMotion::Slide(_)) {
                 plan.current_angle
             } else {
-                let (target, turn_dt) = plan.rotation(obj, &aim, dt, self.motion_rules, self.frame);
+                let (target, turn_dt) = plan.rotation(obj, &aim, dt, self.rules.motion_rules, self.timing.frame);
                 if self
                     .rotate_owned_towards_position_with_effects(
                         id, target, turn_dt, pose_frame, effects,
@@ -139,11 +139,11 @@ impl GameLogic {
                     return Ok(Step::Interrupted);
                 };
                 obj = live;
-                plan.record_turn(obj, self.frame, dt)
+                plan.record_turn(obj, self.timing.frame, dt)
             };
-            plan.apply_force(obj, entry, angle, dt, self.motion_rules, travel_pass);
+            plan.apply_force(obj, entry, angle, dt, self.rules.motion_rules, travel_pass);
             aim.constrain_turn(
-                obj, &self.pathfinding_system.grid, self.motion_rules, goal, travel_pass,
+                obj, &self.pathfinding_system.grid, self.rules.motion_rules, goal, travel_pass,
             );
         }
 
@@ -182,8 +182,8 @@ impl MarchAim {
         if !rules.enhanced() || dt <= 0. {
             return;
         }
-        if obj.locomotor.loco_appearance == LocomotorAppearance::Treads
-            && obj.locomotor.turn_pivot_offset == 0.
+        if obj.motion.locomotor.loco_appearance == LocomotorAppearance::Treads
+            && obj.motion.locomotor.turn_pivot_offset == 0.
             && obj.ai_state() == AIState::Moving
             && obj.needs_turning_room()
             && obj.checks_ground_path(goal.pose_frame)
@@ -191,7 +191,7 @@ impl MarchAim {
         {
             let correction = (step / dt).clamp_length_max(obj.march_speed(rules));
             obj.set_physical_velocity(correction.with_y(obj.physical_velocity().y));
-            obj.locomotor.is_braking = false;
+            obj.motion.locomotor.is_braking = false;
         } else if let Some(gap) = pass.crowd.channels.get(&obj.id) {
             gap.align_velocity(obj, dt, obj.march_speed(rules) * 0.5);
         }
@@ -201,7 +201,7 @@ impl MarchAim {
 impl Chassis<'_> {
     fn is_projectile(&self) -> bool {
         self.obj.is_kind_of(KindOf::Projectile)
-            || self.obj.object_type == crate::game_logic::ObjectType::Projectile
+            || self.obj.identity.object_type == crate::game_logic::ObjectType::Projectile
     }
 
     fn braking_target(&self, goal: &MarchGoal, current_pos: Vec3, rolling: bool) -> Option<Vec3> {
@@ -210,7 +210,7 @@ impl Chassis<'_> {
         // direct step toward the goal would cause a sideways hop.
         let enhanced_drive =
             self.rules.enhanced() && (goal.allow_2d_motive || rolling) && !self.is_projectile();
-        if enhanced_drive && !(obj.locomotor.is_braking && goal.allow_2d_motive) {
+        if enhanced_drive && !(obj.motion.locomotor.is_braking && goal.allow_2d_motive) {
             return None;
         }
         // Apply the original goal delta to the post-height pose (Locomotor.cpp:1102).
@@ -218,7 +218,7 @@ impl Chassis<'_> {
         let entry_target = posed + (goal.target_pos - current_pos);
         Some(
             if self.rules.enhanced()
-                && obj.pathfind_layer == PathfindLayerEnum::Ground as u8
+                && obj.motion.pathfind_layer == PathfindLayerEnum::Ground as u8
                 && !obj.is_kind_of(KindOf::Projectile)
             {
                 creep_step(posed, entry_target, obj.forward_speed_2d().abs(), goal.dt)
@@ -234,10 +234,10 @@ impl Chassis<'_> {
         let obj = &mut *self.obj;
         let posed = obj.get_position();
         // Enhanced braking still travels on the tick the brake is applied.
-        if obj.locomotor.is_braking && goal.allow_2d_motive && !(self.rules.enhanced() && !was_braking) {
+        if obj.motion.locomotor.is_braking && goal.allow_2d_motive && !(self.rules.enhanced() && !was_braking) {
             return posed;
         }
-        obj.locomotor.horizontal_stepped_frame = Some(goal.pose_frame);
+        obj.motion.locomotor.horizontal_stepped_frame = Some(goal.pose_frame);
         let v = obj.physical_velocity();
         let travel = Vec3::new(v.x * goal.dt, 0., v.z * goal.dt);
         let stepped = posed + travel;
@@ -248,12 +248,12 @@ impl Chassis<'_> {
                 .march_contact(obj, posed, stepped, self.rules)
         {
             obj.set_physical_velocity(along.with_y(v.y));
-            obj.blocking.is_blocked = true;
+            obj.motion.blocking.is_blocked = true;
             return stop;
         }
         if rolling
             && self.rules.enhanced()
-            && obj.pathfind_layer == PathfindLayerEnum::Ground as u8
+            && obj.motion.pathfind_layer == PathfindLayerEnum::Ground as u8
             && (posed.y - goal.ground_y).abs() < 0.05
             && v.y <= 0.0
             && travel.length_squared() > 0.01
@@ -282,7 +282,7 @@ impl Chassis<'_> {
 
     // Hover checks the final post-sweep cell (Locomotor.cpp:1869).
     fn update_hover_water(&mut self) {
-        if self.obj.locomotor.loco_appearance != LocomotorAppearance::Hover {
+        if self.obj.motion.locomotor.loco_appearance != LocomotorAppearance::Hover {
             return;
         }
         let p = self.obj.get_position();
@@ -331,8 +331,8 @@ impl DrivePlan {
         let slide_target = Vec3::new(flat_target.x, flat_target.z, flat_target.y);
         let sliding = departure.is_some()
             || motion::evaluate_ultra_accurate_slide(
-                obj.locomotor.loco_appearance,
-                obj.locomotor.ultra_accurate,
+                obj.motion.locomotor.loco_appearance,
+                obj.motion.locomotor.ultra_accurate,
                 obj.ultra_accurate_slide_factor(),
                 slide_goal_speed,
                 slide_current,
@@ -340,7 +340,7 @@ impl DrivePlan {
             );
         if sliding {
             EntryMotion::Slide(direction.with_y(0.))
-        } else if obj.locomotor.loco_appearance == LocomotorAppearance::Other {
+        } else if obj.motion.locomotor.loco_appearance == LocomotorAppearance::Other {
             let entry = obj.unit_direction_vector_2d();
             EntryMotion::Other {
                 direction: Vec3::new(entry.x, 0.0, entry.y),
@@ -386,7 +386,7 @@ impl DrivePlan {
             )
         };
         let rotate_goal = side_drag_aim(obj, rotate_goal, current_pos, self.rates, move_backwards);
-        let turn_dt = if obj.locomotor.loco_appearance == LocomotorAppearance::Treads {
+        let turn_dt = if obj.motion.locomotor.loco_appearance == LocomotorAppearance::Treads {
             let bearing = (-(rotate_goal.z - current_pos.z)).p_atan2(rotate_goal.x - current_pos.x);
             let left = (bearing - current_angle + std::f32::consts::PI)
                 .rem_euclid(std::f32::consts::TAU)
@@ -407,7 +407,7 @@ impl DrivePlan {
             let turned = (now - self.current_angle + std::f32::consts::PI)
                 .rem_euclid(std::f32::consts::TAU)
                 - std::f32::consts::PI;
-            obj.blocking.spin = (frame, turned / dt);
+            obj.motion.blocking.spin = (frame, turned / dt);
         }
         now
     }
@@ -440,12 +440,12 @@ impl DrivePlan {
         let signed_speed = if move_backwards { -speed } else { speed };
         let accel = self.rates.acceleration * grip * traction;
         let rates = motion::LocomotorForceFacts {
-            appearance: obj.locomotor.loco_appearance,
+            appearance: obj.motion.locomotor.loco_appearance,
             signed_goal_speed: signed_speed,
             forward_speed: 0.,
             acceleration: accel,
             braking,
-            braking_factor: obj.locomotor.braking_factor,
+            braking_factor: obj.motion.locomotor.braking_factor,
             move_backwards,
             dt,
         };

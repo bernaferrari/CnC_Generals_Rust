@@ -27,7 +27,7 @@ impl HostScriptExecutionDriver<'_> {
             return ScriptOwnerQuery::Missing;
         };
 
-        let current_frame = self.world.frame;
+        let current_frame = self.world.timing.frame;
         let mut host = OwnedTeamAreaHost {
             world: self.world,
             trigger_world: &trigger_world,
@@ -54,7 +54,7 @@ impl HostScriptExecutionDriver<'_> {
     ) -> ScriptOwnerQuery<(u32, bool)> {
         let Some(owner) = self
             .query_condition_player_id(player, player_mask, current_player)
-            .filter(|id| self.world.players.contains_key(id))
+            .filter(|id| self.world.roster.players.contains_key(id))
         else {
             return ScriptOwnerQuery::Missing;
         };
@@ -76,7 +76,7 @@ impl HostScriptExecutionDriver<'_> {
         let resolve_player = |driver: &mut Self| {
             driver
                 .query_condition_player_id(player, player_mask, current_player)
-                .filter(|id| driver.world.players.contains_key(id))
+                .filter(|id| driver.world.roster.players.contains_key(id))
         };
         let mask_for = |id| 1u32.checked_shl(id).unwrap_or(0);
         // CPP2088 resolves SIDE first for value. CPP420/513/2472 need
@@ -116,7 +116,7 @@ impl HostScriptExecutionDriver<'_> {
             .registered_values()
             .filter(|object| object.owner_player_id == Some(owner))
         {
-            changed |= geometry.did_enter_or_exit(object.id.0, self.world.frame);
+            changed |= geometry.did_enter_or_exit(object.id.0, self.world.timing.frame);
             let position = object.get_position();
             let point = glam::IVec3::new(
                 position.x as i32,
@@ -131,7 +131,7 @@ impl HostScriptExecutionDriver<'_> {
             let contribution = match &query {
                 ScriptPlayerAreaQuery::Templates(names) => {
                     if (!dead && !inert || object.is_kind_of(KindOf::Crate))
-                        && names.contains(&object.template_name)
+                        && names.contains(&object.identity.template_name)
                     {
                         1
                     } else {
@@ -154,7 +154,7 @@ impl HostScriptExecutionDriver<'_> {
                 }
                 ScriptPlayerAreaQuery::Value => {
                     if !dead && !inert {
-                        object.thing().template.build_cost.supplies as i32
+                        object.thing().template.construction.build_cost.supplies as i32
                     } else {
                         0
                     }
@@ -226,7 +226,7 @@ impl HostScriptExecutionDriver<'_> {
             &world,
             id.0,
             &trigger,
-            self.world.frame,
+            self.world.timing.frame,
         ))
     }
 
@@ -255,7 +255,7 @@ impl HostScriptExecutionDriver<'_> {
             &world,
             id.0,
             &trigger,
-            self.world.frame,
+            self.world.timing.frame,
         ))
     }
 
@@ -273,13 +273,13 @@ impl HostScriptExecutionDriver<'_> {
         else {
             return ScriptOwnerQuery::Missing;
         };
-        if object.get_template().contain_module.kind == crate::game_logic::ContainModuleKind::None {
+        if object.get_template().transport.contain_module.kind == crate::game_logic::ContainModuleKind::None {
             return ScriptOwnerQuery::Present(false);
         }
         let Some(player_id) = self.script_player_id(player, current_player) else {
             return ScriptOwnerQuery::Missing;
         };
-        ScriptOwnerQuery::Present(object.passengers.player_who_entered == Some(player_id))
+        ScriptOwnerQuery::Present(object.transit.passengers.player_who_entered == Some(player_id))
     }
 
     pub(super) fn drive_sighting_observer(
@@ -305,7 +305,7 @@ impl HostScriptExecutionDriver<'_> {
         };
         let observer = ScriptSightingObserver {
             position: looker.get_position(),
-            vision_range: looker.vision.vision_range,
+            vision_range: looker.sensors.vision.vision_range,
             off_map: looker.status.off_map,
         };
         // CPP filters candidate life, not the looking object's life.
@@ -320,7 +320,7 @@ impl HostScriptExecutionDriver<'_> {
                         off_map: candidate.status.off_map,
                         effectively_stealthed: candidate.is_effectively_stealthed(),
                         owner: candidate.owner_player_id,
-                        template: &candidate.template_name,
+                        template: &candidate.identity.template_name,
                     },
                     player,
                     || self.world.script_sighting_relationship(looker, candidate),
@@ -355,7 +355,7 @@ impl HostScriptExecutionDriver<'_> {
             .filter(|object| {
                 if object.status.off_map
                     || !object.is_kind_of(KindOf::Structure)
-                    || object.thing().template.dock_kind != crate::game_logic::DockKind::SupplyWarehouse
+                    || object.thing().template.docking.dock_kind != crate::game_logic::DockKind::SupplyWarehouse
                 {
                     return false;
                 }
@@ -364,11 +364,11 @@ impl HostScriptExecutionDriver<'_> {
                     && (self.world.player_owner_for_host_object(object) == Some(owner)
                         || GameLogic::object_relationship_from_owner_to_team_identity(
                             &self.world.team_factory,
-                            &self.world.players,
+                            &self.world.roster.players,
                             Some(owner),
                             object.owner_player_id,
-                            object.team_instance_id,
-                            &object.team_instance_name,
+                            object.identity.team_instance_id,
+                            &object.identity.team_instance_name,
                         ) == game_engine::common::game_common::Relationship::Neutral)
             })
             .map(|object| price.wrapping_mul(object.warehouse_boxes() as u32))
@@ -388,7 +388,7 @@ impl HostScriptExecutionDriver<'_> {
         let Some(area) = self.world.qualified_script_area(area, current_player) else {
             return ScriptOwnerQuery::Missing;
         };
-        let Some(player) = self.world.players.get(&player_id) else {
+        let Some(player) = self.world.roster.players.get(&player_id) else {
             return ScriptOwnerQuery::Missing;
         };
         let Some(trigger) = lock_or_recover(&self.world.host_trigger_world)
@@ -407,29 +407,29 @@ impl HostScriptExecutionDriver<'_> {
             let position = object.get_position();
             if !object.is_kind_of(KindOf::TechBuilding)
                 || object.owner_player_id == Some(player.id)
-                || position.x < self.world.bounds.world_min.x
-                || position.x > self.world.bounds.world_max.x
-                || position.z < self.world.bounds.world_min.z
-                || position.z > self.world.bounds.world_max.z
+                || position.x < self.world.battle.bounds.world_min.x
+                || position.x > self.world.battle.bounds.world_max.x
+                || position.z < self.world.battle.bounds.world_min.z
+                || position.z > self.world.battle.bounds.world_max.z
             {
                 return false;
             }
-            let team = if object.team_instance_name.is_empty() {
+            let team = if object.identity.team_instance_name.is_empty() {
                 self.world
                     .default_host_team_instance_name(object.owner_player_id, object.team)
             } else {
-                object.team_instance_name.clone()
+                object.identity.team_instance_name.clone()
             };
             let relationship = GameLogic::team_id_for_relationship(
                 &self.world.team_factory,
-                object.team_instance_id,
+                object.identity.team_instance_id,
                 &team,
             )
             .and_then(|id| player.team_relationship_override(id))
             .unwrap_or_else(|| {
                 let Some(target) = object
                     .owner_player_id
-                    .and_then(|id| self.world.players.get(&id))
+                    .and_then(|id| self.world.roster.players.get(&id))
                 else {
                     return Relationship::Neutral;
                 };
@@ -480,7 +480,7 @@ impl HostScriptExecutionDriver<'_> {
         };
         // Drop the receiving Team read guard before querying trigger slots;
         // no TeamFactory or Team lock is nested beneath the trigger owner.
-        let now = self.world.frame;
+        let now = self.world.timing.frame;
         // C++ Team::m_enteredOrExited gates the query and is cleared by the
         // existing update_team_states hook after the sides finish.
         if !team_entered_or_exited {
@@ -508,7 +508,7 @@ impl HostScriptExecutionDriver<'_> {
     pub(super) fn drive_bridge_damage_states_changed(&self) -> Option<bool> {
         Some(
             self.world
-                .world_services
+                .services.world_services
                 .terrain()
                 .read()
                 .is_ok_and(|terrain| terrain.bridge_damage_states_changed()),
@@ -528,7 +528,7 @@ impl HostScriptExecutionDriver<'_> {
             .filter(|id| self.world.host_object(*id).is_some())?;
         let terrain = self
             .world
-            .world_services
+            .services.world_services
             .terrain()
             .read()
             .ok()?;

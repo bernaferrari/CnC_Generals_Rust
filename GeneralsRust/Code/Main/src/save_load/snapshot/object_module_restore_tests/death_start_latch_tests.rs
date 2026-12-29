@@ -52,12 +52,12 @@ fn fixture() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     let kept_object = source.host_object(kept).unwrap();
     assert!(kept_object.status.on_die_started);
     assert!(kept_object.status.keep_as_rubble && !kept_object.status.destroyed);
-    assert!(kept_object.slow_death.is_none());
+    assert!(kept_object.life.slow_death.is_none());
     let object = source.host_object_mut(phase_only).unwrap();
     let mut death = HostSlowDeathData::default();
     death.phase = crate::game_logic::host_slow_death::HostSlowDeathPhase::WaitingToSink;
-    object.slow_death = Some(Box::new(death));
-    object.health.current = 0.0;
+    object.life.slow_death = Some(Box::new(death));
+    object.active_body_ledger.health.current = 0.0;
     assert!(!object.status.on_die_started);
     assert!(!source.host_object(inactive).unwrap().status.on_die_started);
     (source, kept, inactive, phase_only)
@@ -70,7 +70,7 @@ fn saved_death_start_is_independent_of_dead_health_and_slow_death_phase() {
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let mut restored = GameLogic::new();
     admit_death_start_fixture_objects(&mut restored);
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     restored.add_player(Player::new(0, Team::USA, "Latch owner", true));
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
@@ -98,7 +98,7 @@ fn saved_death_start_is_independent_of_dead_health_and_slow_death_phase() {
         restored
             .host_object(phase_only)
             .unwrap()
-            .slow_death
+            .life.slow_death
             .as_ref()
             .unwrap()
             .phase,

@@ -45,7 +45,7 @@ fn fixture(plan: Option<HostBattlePlan>) -> Fixture {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Immobile)
         .set_health(1500.0);
-    logic.templates.insert(CENTER.into(), center);
+    logic.definitions.templates.insert(CENTER.into(), center);
     for (name, kind) in [
         (GROUND, KindOf::Vehicle),
         (AIR, KindOf::Aircraft),
@@ -58,7 +58,7 @@ fn fixture(plan: Option<HostBattlePlan>) -> Fixture {
             .add_kind_of(KindOf::Attackable)
             .set_health(1000.0)
             .set_primary_weapon_none();
-        logic.templates.insert(name.into(), template);
+        logic.definitions.templates.insert(name.into(), template);
     }
     let center = logic
         .create_object_for_player(CENTER, 0, Vec3::ZERO)
@@ -72,8 +72,8 @@ fn fixture(plan: Option<HostBattlePlan>) -> Fixture {
     let initial = logic.host_object(center).unwrap();
     assert_eq!(initial.owner_player_id, Some(0));
     assert!(initial.is_constructed() && initial.is_alive());
-    assert!(initial.weapon.is_none());
-    assert!(!initial.turret_ai.turret_enabled);
+    assert!(initial.armament.weapon.is_none());
+    assert!(!initial.turrets.turret_ai.turret_enabled);
     assert_eq!(initial.weapon_discharge_marker().sequence, 0);
     if let Some(plan) = plan {
         assert!(logic.activate_battle_plan(0, plan, Some(center)));
@@ -86,12 +86,12 @@ fn fixture(plan: Option<HostBattlePlan>) -> Fixture {
         assert!(logic.player_is_alive(0) && logic.player_is_alive(1));
         let enemy_anchor = logic.host_object(anchor).unwrap();
         assert_eq!(enemy_anchor.get_position(), Vec3::new(2000.0, 0.0, 0.0));
-        assert_eq!(enemy_anchor.health.current, 1000.0);
+        assert_eq!(enemy_anchor.active_body_ledger.health.current, 1000.0);
         assert_eq!(object.weapon_discharge_marker().sequence, 0);
-        assert!(object.target.is_none() && object.turret_ai.turret_target_id.is_none());
+        assert!(object.targeting.target.is_none() && object.turrets.turret_ai.turret_target_id.is_none());
         if processed_frame < 210 || plan != Some(HostBattlePlan::Bombardment) {
-            assert!(object.weapon.is_none(), "gun appeared at {processed_frame}");
-            assert!(!object.turret_ai.turret_enabled);
+            assert!(object.armament.weapon.is_none(), "gun appeared at {processed_frame}");
+            assert!(!object.turrets.turret_ai.turret_enabled);
         }
     }
     if let Some(plan) = plan {
@@ -128,25 +128,25 @@ fn assert_center_admission(f: &Fixture, armed: bool) {
     assert_eq!(center.get_orientation(), 0.0);
     assert!(center.is_alive() && center.is_constructed() && !center.is_disabled());
     assert!(!f.logic.skirmish_ai_auto_engage_paused(f.center));
-    assert_eq!(center.turret_ai.turret_enabled, armed);
-    assert_eq!(center.weapon.is_some(), armed);
+    assert_eq!(center.turrets.turret_ai.turret_enabled, armed);
+    assert_eq!(center.armament.weapon.is_some(), armed);
     if armed {
-        let weapon = center.weapon.as_ref().unwrap();
+        let weapon = center.armament.weapon.as_ref().unwrap();
         assert_eq!(
             (weapon.damage, weapon.min_range, weapon.range),
             (200.0, 100.0, 400.0)
         );
-        assert_eq!(center.selected_weapon_slot(), Some(0));
+        assert_eq!(center.armament.selected_slot(), Some(0));
         assert!(center.can_attack());
         assert!(Object::weapon_ready(
             weapon,
             f.logic.get_frame() as f32 / 30.0
         ));
-        assert!((center.turret_ai.turret_turn_rate_rad.to_degrees() - 2.0).abs() < 0.0001);
+        assert!((center.turrets.turret_ai.turret_turn_rate_rad.to_degrees() - 2.0).abs() < 0.0001);
     }
     let anchor = f.logic.host_object(f.anchor).unwrap();
     assert_eq!(anchor.owner_player_id, Some(1));
-    assert!(anchor.is_alive() && anchor.weapon.is_none());
+    assert!(anchor.is_alive() && anchor.armament.weapon.is_none());
     assert!(center.get_position().distance(anchor.get_position()) > 400.0);
 }
 
@@ -159,14 +159,14 @@ fn target(f: &mut Fixture, template: &str, distance: f32) -> ObjectId {
     let object = f.logic.host_object(target).unwrap();
     assert_eq!(object.owner_player_id, Some(1));
     assert_eq!(object.team, Team::GLA);
-    assert!(object.is_alive() && object.is_constructed() && object.weapon.is_none());
-    assert_eq!(object.health.current, 1000.0);
+    assert!(object.is_alive() && object.is_constructed() && object.armament.weapon.is_none());
+    assert_eq!(object.active_body_ledger.health.current, 1000.0);
     assert_eq!(
         f.logic.object_relationship(center, object),
         Relationship::Enemies
     );
-    assert!(center.target.is_none() && center.turret_ai.turret_target_id.is_none());
-    assert!(!center.turret_ai.turret_mood_target);
+    assert!(center.targeting.target.is_none() && center.turrets.turret_ai.turret_target_id.is_none());
+    assert!(!center.turrets.turret_ai.turret_mood_target);
     target
 }
 
@@ -184,12 +184,12 @@ fn explicit_attack_before_first_mood_tick(f: &mut Fixture, target: ObjectId) {
     assert_eq!(f.logic.get_frame(), frame);
     let center = f.logic.host_object(f.center).unwrap();
     assert_eq!(center.ai_state(), AIState::Attacking);
-    assert_eq!(center.target, Some(target));
-    assert_eq!(center.turret_ai.turret_target_id, Some(target));
+    assert_eq!(center.targeting.target, Some(target));
+    assert_eq!(center.turrets.turret_ai.turret_target_id, Some(target));
     assert_eq!(center.attack_substate(), AttackSubState::AimAtTarget);
-    assert_eq!(center.turret_ai.turret_substate, TurretSubState::Aim);
+    assert_eq!(center.turrets.turret_ai.turret_substate, TurretSubState::Aim);
     assert!(center.status.attacking && center.status.is_aiming_weapon);
-    assert!(!center.turret_ai.turret_mood_target);
+    assert!(!center.turrets.turret_ai.turret_mood_target);
     assert_eq!(center.weapon_discharge_marker().sequence, 0);
 }
 
@@ -206,8 +206,8 @@ struct Outcome {
 
 fn observe(f: &mut Fixture, target: ObjectId, label: &str) -> Outcome {
     let mut outcome = Outcome::default();
-    let initial_health = f.logic.host_object(target).unwrap().health.current;
-    let mut previous_yaw = f.logic.host_object(f.center).unwrap().turret_ai.turret_angle_deg;
+    let initial_health = f.logic.host_object(target).unwrap().active_body_ledger.health.current;
+    let mut previous_yaw = f.logic.host_object(f.center).unwrap().turrets.turret_ai.turret_angle_deg;
     for tick in 0..=OBSERVATION_FRAMES {
         let processed_frame = if tick == 0 {
             None
@@ -220,19 +220,19 @@ fn observe(f: &mut Fixture, target: ObjectId, label: &str) -> Outcome {
         let center = f.logic.host_object(f.center).unwrap();
         let victim = f.logic.host_object(target).unwrap();
         let yaw_step =
-            Object::normalize_angle_rad((center.turret_ai.turret_angle_deg - previous_yaw).to_radians())
+            Object::normalize_angle_rad((center.turrets.turret_ai.turret_angle_deg - previous_yaw).to_radians())
                 .to_degrees()
                 .abs();
-        previous_yaw = center.turret_ai.turret_angle_deg;
+        previous_yaw = center.turrets.turret_ai.turret_angle_deg;
         if tick != 0 {
             outcome.maximum_yaw_step = outcome.maximum_yaw_step.max(yaw_step);
-            if yaw_step > center.turret_ai.turret_turn_rate_rad.to_degrees() + 0.001 {
+            if yaw_step > center.turrets.turret_ai.turret_turn_rate_rad.to_degrees() + 0.001 {
                 outcome.oversized_yaw_frames.push(processed_frame.unwrap());
             }
         }
         outcome.sequence = center.weapon_discharge_marker().sequence;
-        outcome.health = victim.health.current;
-        if center.turret_ai.turret_mood_target && outcome.first_mood_frame.is_none() {
+        outcome.health = victim.active_body_ledger.health.current;
+        if center.turrets.turret_ai.turret_mood_target && outcome.first_mood_frame.is_none() {
             outcome.first_mood_frame = processed_frame;
         }
         if outcome.sequence > 0 && outcome.first_discharge_frame.is_none() {
@@ -260,21 +260,21 @@ fn observe(f: &mut Fixture, target: ObjectId, label: &str) -> Outcome {
                 "players_alive":[f.logic.player_is_alive(0),f.logic.player_is_alive(1)],
                 "relationship":format!("{:?}", f.logic.object_relationship(center,victim)),
                 "positions":[center.get_position().to_array(),victim.get_position().to_array()],
-                "body_yaw":center.get_orientation(),"yaw":center.turret_ai.turret_angle_deg,"yaw_step":yaw_step,
+                "body_yaw":center.get_orientation(),"yaw":center.turrets.turret_ai.turret_angle_deg,"yaw_step":yaw_step,
                 "desired_yaw":center.relative_angle_2d_to(victim.get_position()).to_degrees(),
-                "pitch":center.turret_ai.turret_pitch_deg,"mood":center.turret_ai.turret_mood_target,
-                "target":center.target.map(|id|id.0),"turret_target":center.turret_ai.turret_target_id.map(|id|id.0),
+                "pitch":center.turrets.turret_ai.turret_pitch_deg,"mood":center.turrets.turret_ai.turret_mood_target,
+                "target":center.targeting.target.map(|id|id.0),"turret_target":center.turrets.turret_ai.turret_target_id.map(|id|id.0),
                 "ai":format!("{:?}",center.ai_state()),"attack_substate":format!("{:?}",center.attack_substate()),
-                "turret_substate":format!("{:?}",center.turret_ai.turret_substate),
+                "turret_substate":format!("{:?}",center.turrets.turret_ai.turret_substate),
                 "attacking":center.status.attacking,"aiming":center.status.is_aiming_weapon,
                 "firing":center.status.is_firing_weapon,"disabled":center.is_disabled(),
-                "enabled":center.turret_ai.turret_enabled,"can_attack":center.can_attack(),
-                "slot":center.selected_weapon_slot(),"weapon":center.weapon.as_ref().map(|w|json!({
+                "enabled":center.turrets.turret_ai.turret_enabled,"can_attack":center.can_attack(),
+                "slot":center.armament.selected_slot(),"weapon":center.armament.weapon.as_ref().map(|w|json!({
                     "damage":w.damage,"minimum":w.min_range,"range":w.range,"last_fire":w.last_fire_time,
                     "speed":w.projectile_speed,"ready":Object::weapon_ready(w,f.logic.get_frame() as f32/30.0)})),
                 "object_in_range":center.is_within_attack_range_for_slot(0,victim),
                 "position_in_range":center.is_within_attack_range_pos_for_slot(0,victim.get_position()),
-                "radii":[center.thing().template.geometry_info.bounding_circle_radius(),victim.thing().template.geometry_info.bounding_circle_radius()],
+                "radii":[center.thing().template.geometry.geometry_info.bounding_circle_radius(),victim.thing().template.geometry.geometry_info.bounding_circle_radius()],
                 "sequence":outcome.sequence,"health":outcome.health,"projectiles":projectiles
             })
         );
@@ -286,10 +286,10 @@ fn observe(f: &mut Fixture, target: ObjectId, label: &str) -> Outcome {
                 || outcome.first_damage_frame == processed_frame)
         {
             assert_eq!(center.ai_state(), AIState::Attacking);
-            assert_eq!(center.target, Some(target));
-            assert_eq!(center.turret_ai.turret_target_id, Some(target));
+            assert_eq!(center.targeting.target, Some(target));
+            assert_eq!(center.turrets.turret_ai.turret_target_id, Some(target));
             assert!(
-                !center.turret_ai.turret_mood_target,
+                !center.turrets.turret_ai.turret_mood_target,
                 "explicit control became mood-owned"
             );
         }
@@ -303,7 +303,7 @@ fn observe(f: &mut Fixture, target: ObjectId, label: &str) -> Outcome {
             Vec3::new(2000.0, 0.0, 0.0)
         );
         assert_eq!(
-            f.logic.host_object(f.anchor).unwrap().health.current,
+            f.logic.host_object(f.anchor).unwrap().active_body_ledger.health.current,
             1000.0
         );
     }
@@ -400,10 +400,10 @@ fn excluded_target_control(template: &str, distance: f32, label: &str) {
     let victim = f.logic.host_object(target).unwrap();
     if template == AIR {
         assert!(victim.is_kind_of(KindOf::Aircraft));
-        assert!(!center.weapon.as_ref().unwrap().can_target_air);
+        assert!(!center.armament.weapon.as_ref().unwrap().can_target_air);
     } else {
         assert!(!center.is_within_attack_range_for_slot(0, victim));
-        assert!(distance < center.weapon.as_ref().unwrap().min_range);
+        assert!(distance < center.armament.weapon.as_ref().unwrap().min_range);
     }
     let outcome = observe(&mut f, target, label);
     assert_eq!(outcome.sequence, 0);
@@ -425,28 +425,28 @@ fn idle_acquisition_sets_goal_without_turning_until_next_turret_update() {
     let mut f = fixture(Some(HostBattlePlan::Bombardment));
     let victim = target(&mut f, GROUND, 150.0);
     let initial = f.logic.host_object(f.center).unwrap();
-    let pose = (initial.turret_ai.turret_angle_deg, initial.turret_ai.turret_pitch_deg);
-    let rate = initial.turret_ai.turret_turn_rate_rad.to_degrees();
+    let pose = (initial.turrets.turret_ai.turret_angle_deg, initial.turrets.turret_ai.turret_pitch_deg);
+    let rate = initial.turrets.turret_ai.turret_turn_rate_rad.to_degrees();
     f.logic.update();
     let acquired = f.logic.host_object(f.center).unwrap();
     println!(
         "STRATEGY_ACQUISITION {}",
         json!({
-            "processed_frame":211,"before":pose,"after":[acquired.turret_ai.turret_angle_deg,acquired.turret_ai.turret_pitch_deg],
-            "target":acquired.target.map(|id|id.0),"turret_target":acquired.turret_ai.turret_target_id.map(|id|id.0),
-            "mood":acquired.turret_ai.turret_mood_target,"substate":format!("{:?}",acquired.turret_ai.turret_substate)
+            "processed_frame":211,"before":pose,"after":[acquired.turrets.turret_ai.turret_angle_deg,acquired.turrets.turret_ai.turret_pitch_deg],
+            "target":acquired.targeting.target.map(|id|id.0),"turret_target":acquired.turrets.turret_ai.turret_target_id.map(|id|id.0),
+            "mood":acquired.turrets.turret_ai.turret_mood_target,"substate":format!("{:?}",acquired.turrets.turret_ai.turret_substate)
         })
     );
-    assert!(acquired.turret_ai.turret_mood_target);
-    assert_eq!(acquired.target, Some(victim));
-    assert_eq!(acquired.turret_ai.turret_target_id, Some(victim));
-    assert_eq!(acquired.turret_ai.turret_substate, TurretSubState::Aim);
-    assert_eq!((acquired.turret_ai.turret_angle_deg, acquired.turret_ai.turret_pitch_deg), pose);
+    assert!(acquired.turrets.turret_ai.turret_mood_target);
+    assert_eq!(acquired.targeting.target, Some(victim));
+    assert_eq!(acquired.turrets.turret_ai.turret_target_id, Some(victim));
+    assert_eq!(acquired.turrets.turret_ai.turret_substate, TurretSubState::Aim);
+    assert_eq!((acquired.turrets.turret_ai.turret_angle_deg, acquired.turrets.turret_ai.turret_pitch_deg), pose);
     assert_eq!(acquired.weapon_discharge_marker().sequence, 0);
     f.logic.update();
     let aiming = f.logic.host_object(f.center).unwrap();
-    assert!((aiming.turret_ai.turret_angle_deg - pose.0 - rate).abs() < 0.001);
-    assert_eq!(aiming.turret_ai.turret_pitch_deg, pose.1);
+    assert!((aiming.turrets.turret_ai.turret_angle_deg - pose.0 - rate).abs() < 0.001);
+    assert_eq!(aiming.turrets.turret_ai.turret_pitch_deg, pose.1);
     assert_eq!(aiming.weapon_discharge_marker().sequence, 0);
 }
 
@@ -455,9 +455,9 @@ fn explicit_takeover_after_mood(replace_goal: bool) {
     let original = target(&mut f, GROUND, 150.0);
     f.logic.update();
     let acquired = f.logic.host_object(f.center).unwrap();
-    assert!(acquired.turret_ai.turret_mood_target);
-    assert_eq!(acquired.target, Some(original));
-    assert_eq!(acquired.turret_ai.turret_target_id, Some(original));
+    assert!(acquired.turrets.turret_ai.turret_mood_target);
+    assert_eq!(acquired.targeting.target, Some(original));
+    assert_eq!(acquired.turrets.turret_ai.turret_target_id, Some(original));
     assert_eq!(acquired.weapon_discharge_marker().sequence, 0);
     let victim = if replace_goal {
         let id = f
@@ -466,8 +466,8 @@ fn explicit_takeover_after_mood(replace_goal: bool) {
             .unwrap();
         let object = f.logic.host_object(id).unwrap();
         assert_eq!(object.owner_player_id, Some(1));
-        assert_eq!(object.health.current, 1000.0);
-        assert!(object.is_alive() && object.weapon.is_none());
+        assert_eq!(object.active_body_ledger.health.current, 1000.0);
+        assert!(object.is_alive() && object.armament.weapon.is_none());
         id
     } else {
         original
@@ -495,7 +495,7 @@ fn explicit_takeover_after_mood(replace_goal: bool) {
     );
     if replace_goal {
         assert_eq!(
-            f.logic.host_object(original).unwrap().health.current,
+            f.logic.host_object(original).unwrap().active_body_ledger.health.current,
             1000.0,
             "old goal must not win a residual rescan"
         );
@@ -555,7 +555,7 @@ fn generic_aim_control(mode: GenericAimControl) {
     } else {
         template.set_primary_weapon(weapon.clone());
     }
-    logic.templates.insert(name.into(), template.clone());
+    logic.definitions.templates.insert(name.into(), template.clone());
     let mut enemy_template = ThingTemplate::new(GROUND);
     enemy_template
         .set_health(1000.0)
@@ -563,14 +563,14 @@ fn generic_aim_control(mode: GenericAimControl) {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_primary_weapon_none();
-    logic.templates.insert(GROUND.into(), enemy_template);
+    logic.definitions.templates.insert(GROUND.into(), enemy_template);
     let mut anchor_template = ThingTemplate::new(ANCHOR);
     anchor_template
         .set_health(1000.0)
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Attackable)
         .set_primary_weapon_none();
-    logic.templates.insert(ANCHOR.into(), anchor_template);
+    logic.definitions.templates.insert(ANCHOR.into(), anchor_template);
     let attacker = if matches!(
         mode,
         GenericAimControl::Turning
@@ -587,22 +587,22 @@ fn generic_aim_control(mode: GenericAimControl) {
         object.owner_player_id = Some(0);
         match mode {
             GenericAimControl::Turning => {
-                object.turret_ai.turret_enabled = true;
-                object.turret_ai.turret_turn_rate_rad = 2.0_f32.to_radians();
-                object.turret_ai.turret_angle_deg = 0.0;
+                object.turrets.turret_ai.turret_enabled = true;
+                object.turrets.turret_ai.turret_turn_rate_rad = 2.0_f32.to_radians();
+                object.turrets.turret_ai.turret_angle_deg = 0.0;
                 assert!(object.replace_weapon_set_slot(0, Some(weapon)));
                 object.set_active_weapon_slot(0);
             }
             GenericAimControl::ZeroTurn => {
-                object.turret_ai.turret_enabled = true;
-                object.turret_ai.turret_turn_rate_rad = 0.0;
-                object.turret_ai.turret_angle_deg = 0.0;
+                object.turrets.turret_ai.turret_enabled = true;
+                object.turrets.turret_ai.turret_turn_rate_rad = 0.0;
+                object.turrets.turret_ai.turret_angle_deg = 0.0;
                 assert!(object.replace_weapon_set_slot(0, Some(weapon)));
                 object.set_active_weapon_slot(0);
             }
             GenericAimControl::OutsideTurretSlot => {
-                object.turret_ai.turret_enabled = true;
-                object.turret_ai.turret_turn_rate_rad = 2.0_f32.to_radians();
+                object.turrets.turret_ai.turret_enabled = true;
+                object.turrets.turret_ai.turret_turn_rate_rad = 2.0_f32.to_radians();
                 assert!(object.replace_weapon_set_slot(0, None));
                 assert!(object.replace_weapon_set_slot(1, Some(weapon)));
                 object.set_active_weapon_slot(1);
@@ -621,9 +621,9 @@ fn generic_aim_control(mode: GenericAimControl) {
     // stats, so the template's requested range/reload are not assumptions.
     for _ in 0..210 {
         let source = logic.host_object(attacker).unwrap();
-        let slot = source.selected_weapon_slot().unwrap();
+        let slot = source.armament.selected_slot().unwrap();
         if Object::weapon_ready(
-            source.weapon_slot(slot).unwrap(),
+            source.armament.slot(slot).unwrap(),
             logic.get_frame() as f32 / 30.0,
         ) {
             break;
@@ -638,15 +638,15 @@ fn generic_aim_control(mode: GenericAimControl) {
                 .sequence,
             0
         );
-        assert_eq!(logic.host_object(anchor).unwrap().health.current, 1000.0);
+        assert_eq!(logic.host_object(anchor).unwrap().active_body_ledger.health.current, 1000.0);
     }
     let victim = logic
         .create_object_for_player(GROUND, 1, Vec3::new(0.0, 0.0, 100.0))
         .unwrap();
     let source = logic.host_object(attacker).unwrap();
     let target = logic.host_object(victim).unwrap();
-    let slot = source.selected_weapon_slot().unwrap();
-    let actual_weapon = source.weapon_slot(slot).unwrap();
+    let slot = source.armament.selected_slot().unwrap();
+    let actual_weapon = source.armament.slot(slot).unwrap();
     println!(
         "GENERIC_AIM_ADMISSION {}",
         json!({"mode":format!("{mode:?}"),"frame":logic.get_frame(),
@@ -665,22 +665,22 @@ fn generic_aim_control(mode: GenericAimControl) {
     assert!(source.is_within_attack_range_pos_for_slot(slot, target.get_position()));
     assert!(!logic.out_of_weapon_range_object(attacker, victim));
     assert_eq!(source.ai_state(), AIState::Idle);
-    assert!(source.target.is_none() && source.turret_ai.turret_target_id.is_none());
+    assert!(source.targeting.target.is_none() && source.turrets.turret_ai.turret_target_id.is_none());
     assert_eq!(source.owner_player_id, Some(0));
     assert_eq!(source.get_position(), Vec3::ZERO);
     assert_eq!(source.get_orientation(), 0.0);
     assert!(source.is_alive() && source.is_constructed() && !source.is_disabled());
-    assert_eq!(source.turret_ai.turret_enabled, mode != GenericAimControl::NoTurret);
+    assert_eq!(source.turrets.turret_ai.turret_enabled, mode != GenericAimControl::NoTurret);
     if mode == GenericAimControl::ZeroTurn {
-        assert_eq!(source.turret_ai.turret_turn_rate_rad, 0.0);
-        assert_eq!(source.selected_weapon_slot(), Some(0));
+        assert_eq!(source.turrets.turret_ai.turret_turn_rate_rad, 0.0);
+        assert_eq!(source.armament.selected_slot(), Some(0));
         assert!(source.is_weapon_slot_on_turret(0));
-        assert_eq!(source.weapon_slot(0).unwrap().damage, 25.0);
+        assert_eq!(source.armament.slot(0).unwrap().damage, 25.0);
     }
     if mode == GenericAimControl::OutsideTurretSlot {
-        assert!(source.weapon_slot(0).is_none());
-        assert_eq!(source.weapon_slot(1).unwrap().damage, 25.0);
-        assert_eq!(source.selected_weapon_slot(), Some(1));
+        assert!(source.armament.slot(0).is_none());
+        assert_eq!(source.armament.slot(1).unwrap().damage, 25.0);
+        assert_eq!(source.armament.selected_slot(), Some(1));
         assert!(!source.is_weapon_slot_on_turret(1));
     }
     logic.queue_command(GameCommand {
@@ -694,13 +694,13 @@ fn generic_aim_control(mode: GenericAimControl) {
     logic.process_commands();
     let admitted = logic.host_object(attacker).unwrap();
     if mode == GenericAimControl::OutsideTurretSlot {
-        assert!(admitted.weapon_slot(0).is_none());
-        assert_eq!(admitted.weapon_slot(1).unwrap().damage, 25.0);
+        assert!(admitted.armament.slot(0).is_none());
+        assert_eq!(admitted.armament.slot(1).unwrap().damage, 25.0);
     }
     if mode == GenericAimControl::ZeroTurn {
-        assert_eq!(admitted.turret_ai.turret_turn_rate_rad, 0.0);
+        assert_eq!(admitted.turrets.turret_ai.turret_turn_rate_rad, 0.0);
     }
-    let slot = admitted.selected_weapon_slot().unwrap();
+    let slot = admitted.armament.selected_slot().unwrap();
     assert_eq!(
         slot,
         if mode == GenericAimControl::OutsideTurretSlot {
@@ -718,11 +718,11 @@ fn generic_aim_control(mode: GenericAimControl) {
     );
     assert_eq!(admitted.ai_state(), AIState::Attacking);
     assert_eq!(admitted.attack_substate(), AttackSubState::AimAtTarget);
-    assert_eq!(admitted.target, Some(victim));
+    assert_eq!(admitted.targeting.target, Some(victim));
     assert!(admitted.status.is_aiming_weapon);
     assert!(!logic.out_of_weapon_range_object(attacker, victim));
-    let authored_rate = admitted.turret_ai.turret_turn_rate_rad.to_degrees();
-    let mut prior_yaw = admitted.turret_ai.turret_angle_deg;
+    let authored_rate = admitted.turrets.turret_ai.turret_turn_rate_rad.to_degrees();
+    let mut prior_yaw = admitted.turrets.turret_ai.turret_angle_deg;
     let mut maximum_yaw_step = 0.0_f32;
     let mut maximum_body_turn = 0.0_f32;
     let mut first_shot = None;
@@ -732,28 +732,28 @@ fn generic_aim_control(mode: GenericAimControl) {
         logic.update();
         let source = logic.host_object(attacker).unwrap();
         let target = logic.host_object(victim).unwrap();
-        let step = Object::normalize_angle_rad((source.turret_ai.turret_angle_deg - prior_yaw).to_radians())
+        let step = Object::normalize_angle_rad((source.turrets.turret_ai.turret_angle_deg - prior_yaw).to_radians())
             .to_degrees()
             .abs();
-        prior_yaw = source.turret_ai.turret_angle_deg;
+        prior_yaw = source.turrets.turret_ai.turret_angle_deg;
         maximum_yaw_step = maximum_yaw_step.max(step);
         maximum_body_turn = maximum_body_turn.max(source.get_orientation().abs());
         if source.weapon_discharge_marker().sequence > 0 && first_shot.is_none() {
             first_shot = Some(frame);
         }
-        if target.health.current < 1000.0 && first_damage.is_none() {
+        if target.active_body_ledger.health.current < 1000.0 && first_damage.is_none() {
             first_damage = Some(frame);
         }
         println!(
             "GENERIC_AIM_TRACE {}",
             json!({"mode":format!("{mode:?}"),"frame":frame,
             "owner":source.owner_player_id,"position":source.get_position().to_array(),
-            "body_yaw":source.get_orientation(),"turret_yaw":source.turret_ai.turret_angle_deg,"yaw_step":step,
-            "rate":authored_rate,"slot":source.selected_weapon_slot(),"slot_on_turret":source.is_weapon_slot_on_turret(slot),
-            "target":source.target.map(|id|id.0),"turret_target":source.turret_ai.turret_target_id.map(|id|id.0),
-            "mood":source.turret_ai.turret_mood_target,"sequence":source.weapon_discharge_marker().sequence,
-            "health":target.health.current,"attack_state":format!("{:?}",source.attack_substate()),
-            "turret_state":format!("{:?}",source.turret_ai.turret_substate)})
+            "body_yaw":source.get_orientation(),"turret_yaw":source.turrets.turret_ai.turret_angle_deg,"yaw_step":step,
+            "rate":authored_rate,"slot":source.armament.selected_slot(),"slot_on_turret":source.is_weapon_slot_on_turret(slot),
+            "target":source.targeting.target.map(|id|id.0),"turret_target":source.turrets.turret_ai.turret_target_id.map(|id|id.0),
+            "mood":source.turrets.turret_ai.turret_mood_target,"sequence":source.weapon_discharge_marker().sequence,
+            "health":target.active_body_ledger.health.current,"attack_state":format!("{:?}",source.attack_substate()),
+            "turret_state":format!("{:?}",source.turrets.turret_ai.turret_substate)})
         );
         assert_eq!(source.owner_player_id, Some(0));
         assert_eq!(target.owner_player_id, Some(1));
@@ -762,7 +762,7 @@ fn generic_aim_control(mode: GenericAimControl) {
             logic.host_object(anchor).unwrap().get_position(),
             Vec3::new(2000.0, 0.0, 0.0)
         );
-        assert_eq!(logic.host_object(anchor).unwrap().health.current, 1000.0);
+        assert_eq!(logic.host_object(anchor).unwrap().active_body_ledger.health.current, 1000.0);
         if mode == GenericAimControl::Turning {
             assert_ne!(
                 source.attack_substate(),
@@ -781,7 +781,7 @@ fn generic_aim_control(mode: GenericAimControl) {
     println!(
         "GENERIC_AIM_OUTCOME mode={mode:?} first_shot={first_shot:?} first_damage={first_damage:?} sequence={} health={} maximum_body_turn={maximum_body_turn} maximum_yaw_step={maximum_yaw_step} authored_rate={authored_rate}",
         source.weapon_discharge_marker().sequence,
-        target.health.current
+        target.active_body_ledger.health.current
     );
     assert!(first_shot.is_some(), "control never discharged");
     assert!(first_damage.is_some(), "control never damaged target");

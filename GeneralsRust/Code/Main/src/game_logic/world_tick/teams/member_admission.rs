@@ -13,8 +13,8 @@ struct TeamAdmissionTarget {
 impl TeamAdmissionTarget {
     fn from_object(object: &Object) -> Self {
         Self {
-            name: object.team_instance_name.trim().to_owned(),
-            previous: object.team_instance_id,
+            name: object.identity.team_instance_name.trim().to_owned(),
+            previous: object.identity.team_instance_id,
             owner: object.owner_player_id,
             faction: object.team,
         }
@@ -53,8 +53,8 @@ impl GameLogic {
         };
         if !self.objects.get(&id).is_some_and(|object| {
             self.live_draw_playback_identity(object) == expected
-                && object.team_instance_name.trim() == prepared.target.name
-                && object.team_instance_id == prepared.target.previous
+                && object.identity.team_instance_name.trim() == prepared.target.name
+                && object.identity.team_instance_id == prepared.target.previous
                 && object.owner_player_id == prepared.target.owner
                 && object.team == prepared.target.faction
         }) {
@@ -107,7 +107,7 @@ impl GameLogic {
         let invalid = |reason: &str| generals_sim::GameLogicError::Configuration(reason.into());
         if target
             .owner
-            .is_some_and(|id| !self.players.contains_key(&id))
+            .is_some_and(|id| !self.roster.players.contains_key(&id))
         {
             return Err(generals_sim::GameLogicError::Configuration(
                 "Object admission names a missing receiving Player".into(),
@@ -120,7 +120,7 @@ impl GameLogic {
             .team_factory
             .lock()
             .map_err(|_| invalid("receiving Team owner is unavailable during admission"))?;
-        if let Some(player) = target.owner.and_then(|id| self.players.get(&id)) {
+        if let Some(player) = target.owner.and_then(|id| self.roster.players.get(&id)) {
             if target.name == self.default_host_team_instance_name(target.owner, target.faction) {
                 super::super::team_membership::ensure_default_team_definition(
                     &mut factory,
@@ -145,7 +145,7 @@ impl GameLogic {
             .is_some_and(|team| read_or_recover(team).get_name().as_str() == target.name);
         if !exact_matches
             && interpreter.is_none()
-            && self.scripting.session_scripts.is_none()
+            && self.scenario.scripting.session_scripts.is_none()
             && !factory.instances().snapshot().into_iter().any(|team| {
                 read_or_recover(&team).get_name().as_str() == target.name
             })
@@ -227,7 +227,7 @@ impl GameLogic {
         let id = object.id;
         self.validate_host_object_admission(id)?;
         let Some(prepared) = prepared else {
-            if !object.team_instance_name.trim().is_empty() {
+            if !object.identity.team_instance_name.trim().is_empty() {
                 return Err(generals_sim::GameLogicError::Configuration(
                     "named external Object Team has no prepared admission".into(),
                 ));
@@ -238,8 +238,8 @@ impl GameLogic {
         let owner = self.team_factory.clone();
         let factory = lock_factory(&owner);
         if !Self::prepared_host_team_is_current(&factory, &prepared)
-            || object.team_instance_name.trim() != prepared.target.name
-            || object.team_instance_id != prepared.target.previous
+            || object.identity.team_instance_name.trim() != prepared.target.name
+            || object.identity.team_instance_id != prepared.target.previous
             || object.owner_player_id != prepared.target.owner
             || object.team != prepared.target.faction
         {
@@ -282,7 +282,7 @@ impl GameLogic {
         self.objects
             .get_mut(&id)
             .expect("prepared receiving object")
-            .team_instance_id = Some(prepared.identity);
+            .identity.team_instance_id = Some(prepared.identity);
         !was_member
     }
 }
@@ -292,7 +292,7 @@ impl GameLogic {
     /// A team that could not be formed stays out of the match. Only strict
     /// worlds stop for it.
     pub(crate) fn team_creation_error(&self) -> Option<generals_sim::GameLogicError> {
-        if !self.faults.strict { return None; }
+        if !self.work.faults.strict { return None; }
         let teams = match self
             .team_factory
             .with_read_without_flushing(|factory| factory.instances().snapshot())
@@ -322,7 +322,7 @@ impl GameLogic {
         if let Some(error) = self.team_creation_error() {
             return Err(error);
         }
-        if interpreter.is_some() || self.scripting.session_scripts.is_some() {
+        if interpreter.is_some() || self.scenario.scripting.session_scripts.is_some() {
             return Ok(());
         }
         let factory = self

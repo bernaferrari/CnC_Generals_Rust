@@ -451,10 +451,10 @@ impl CommandSystem {
                     }
                 }
                 if gl.unit_is_kind_of(target_id, KindOf::Crate)
-                    || gl.income.host_money_crates.contains(target_id)
+                    || gl.economy.income.host_money_crates.contains(target_id)
                 {
                     let salvage = gl
-                        .income.host_money_crates
+                        .economy.income.host_money_crates
                         .get(target_id)
                         .is_some_and(|entry| entry.is_salvage);
                     if salvage
@@ -1179,7 +1179,7 @@ impl CommandSystem {
         let Some(target) = game_logic.host_object(target_id) else {
             return false;
         };
-        let target_kind = target.thing().template.dock_kind;
+        let target_kind = target.thing().template.docking.dock_kind;
         // Do not use faction as player authority once even one live object
         // carries owner provenance.  This mirrors the frozen-frame rule and
         // keeps boot/input classification from visibly offering a Dock order
@@ -1573,7 +1573,7 @@ fn selection_can_override_special_power_destination(
     game_logic.is_some_and(|gl| {
         units.iter().copied().any(|id| {
             gl.host_object(id)
-                .is_some_and(|o| o.is_alive() && o.special_powers.override_destination.is_some())
+                .is_some_and(|o| o.is_alive() && o.abilities.special_powers.override_destination.is_some())
         })
     })
 }

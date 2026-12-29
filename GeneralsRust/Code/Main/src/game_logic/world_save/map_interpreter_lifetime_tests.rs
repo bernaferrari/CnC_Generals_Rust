@@ -18,8 +18,8 @@ fn failed_map_admission_keeps_receiving_interpreter_for_display_and_logic() {
     }
     for map in [&missing, &malformed] {
         assert!(!world.load_map(map.to_str().unwrap()));
-        assert!(!world.map_load.map_loaded);
-        assert!(world.scripting.session_scripts.is_some());
+        assert!(!world.scenario.map_load.map_loaded);
+        assert!(world.scenario.scripting.session_scripts.is_some());
         assert_eq!(
             world.script_interpreter().unwrap().frame().difficulty,
             generals_game_domain::AIDifficulty::Hard
@@ -33,11 +33,11 @@ fn failed_map_admission_keeps_receiving_interpreter_for_display_and_logic() {
         );
     }
     world.force_script_debug_continue(None).unwrap();
-    world.match_rules.game_mode = GameMode::Shell;
-    let before = world.frame;
+    world.rules.match_rules.game_mode = GameMode::Shell;
+    let before = world.timing.frame;
     world.update_with_dt_budget(1.0 / 30.0, 1);
     assert_eq!(
-        world.frame,
+        world.timing.frame,
         before.wrapping_add(1),
         "ordinary Menu/Shell logic must retain its real interpreter after failed map admission"
     );
@@ -51,19 +51,19 @@ fn failed_map_admission_keeps_receiving_interpreter_for_display_and_logic() {
 #[test]
 fn map_admission_rejects_unreturned_interpreter_before_mutating_world() {
     let mut world = GameLogic::new();
-    world.map_load.map_name = "Existing map".into();
-    world.map_load.map_loaded = true;
-    let engine = world.scripting.session_scripts.take().unwrap();
-    let before = world.frame;
+    world.scenario.map_load.map_name = "Existing map".into();
+    world.scenario.map_load.map_loaded = true;
+    let engine = world.scenario.scripting.session_scripts.take().unwrap();
+    let before = world.timing.frame;
     assert!(!world.load_map("unavailable-owner.map"));
-    assert_eq!(world.map_load.map_name, "Existing map");
-    assert!(world.map_load.map_loaded);
-    assert_eq!(world.frame, before);
+    assert_eq!(world.scenario.map_load.map_name, "Existing map");
+    assert!(world.scenario.map_load.map_loaded);
+    assert_eq!(world.timing.frame, before);
     assert!(
-        world.scripting.session_scripts.is_none(),
+        world.scenario.scripting.session_scripts.is_none(),
         "admission cannot fabricate a replacement for an outstanding loan"
     );
-    world.scripting.session_scripts = Some(engine);
+    world.scenario.scripting.session_scripts = Some(engine);
     assert!(world.script_debug_frozen(None).is_ok());
 }
 
@@ -107,24 +107,24 @@ fn exercise_receiving_map_filesystems(first_map: &[u8], second_map: &[u8]) {
         "first map admission failed after phase {phase}"
     );
     let first_bounds = first.world_bounds();
-    assert_eq!(first.match_rules.skirmish_rules.starting_cash, 1234);
+    assert_eq!(first.rules.match_rules.skirmish_rules.starting_cash, 1234);
     phase.clear();
     assert!(
         second.load_map_with_progress(name, |_, current| phase = current.to_owned()),
         "second map admission failed after phase {phase}"
     );
-    assert_eq!(second.match_rules.skirmish_rules.starting_cash, 5678);
+    assert_eq!(second.rules.match_rules.skirmish_rules.starting_cash, 5678);
     assert_ne!(first_bounds, second.world_bounds(), "distinct map geometry must not resolve to one owner");
     assert_eq!(first.world_bounds(), first_bounds);
-    assert_eq!(first.match_rules.skirmish_rules.starting_cash, 1234);
+    assert_eq!(first.rules.match_rules.skirmish_rules.starting_cash, 1234);
     phase.clear();
     assert!(
         first.load_map_with_progress(name, |_, current| phase = current.to_owned()),
         "first map readmission failed after phase {phase}"
     );
     assert_eq!(first.world_bounds(), first_bounds);
-    assert_eq!(first.match_rules.skirmish_rules.starting_cash, 1234);
-    assert_eq!(second.match_rules.skirmish_rules.starting_cash, 5678);
+    assert_eq!(first.rules.match_rules.skirmish_rules.starting_cash, 1234);
+    assert_eq!(second.rules.match_rules.skirmish_rules.starting_cash, 5678);
 }
 
 #[test]

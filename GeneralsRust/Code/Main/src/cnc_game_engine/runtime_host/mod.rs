@@ -43,7 +43,7 @@ impl CnCGameEngine {
         match command.as_str() {
             #[cfg(feature = "game_client")]
             "camera_shake_save_continuation_gate" => {
-                self.runtime_host_last_gameplay_cmd = match self.run_camera_window_continuation_gate() {
+                self.host.last_gameplay_cmd = match self.run_camera_window_continuation_gate() {
                     Ok(report) => format!("camera_owner_gate_ok:{}", report.display()),
                     Err(reason) => format!("camera_owner_gate_fail:{reason}"),
                 };

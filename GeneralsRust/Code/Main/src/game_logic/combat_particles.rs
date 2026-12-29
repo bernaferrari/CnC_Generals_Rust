@@ -927,14 +927,14 @@ impl super::GameLogic {
     pub(crate) fn body_auto_particle_baseline(
         &self,
     ) -> &game_engine::common::ini::ini_game_data::BodyAutoParticleRules {
-        self.combat_particles.body_auto_particle_baseline()
+        self.weapons.combat_particles.body_auto_particle_baseline()
     }
 
     pub(crate) fn admit_body_auto_particle_baseline(
         &mut self,
         rules: game_engine::common::ini::ini_game_data::BodyAutoParticleRules,
     ) {
-        self.combat_particles
+        self.weapons.combat_particles
             .admit_body_auto_particle_baseline(rules);
     }
 }

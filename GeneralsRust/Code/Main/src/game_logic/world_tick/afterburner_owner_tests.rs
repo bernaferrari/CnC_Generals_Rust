@@ -32,7 +32,7 @@ fn world(cue: Option<&str>) -> (GameLogic, ObjectId) {
             .unwrap()
             .thing()
             .template
-            .receiving_client_template
+            .draw.receiving_client_template
             .is_some()
     );
     (world, id)

@@ -49,7 +49,7 @@ End
     let child = world
         .host_objects()
         .registered_values()
-        .find(|object| object.producer_id == Some(site))
+        .find(|object| object.work.producer_id == Some(site))
         .expect("authored SpawnBehavior child")
         .id;
     // Only the parent is inside the field. The child is reached by the callback.

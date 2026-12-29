@@ -23,7 +23,7 @@ pub(super) fn apply_authored_parking_place_metadata(
             .class_name
             .eq_ignore_ascii_case("ParkingPlaceBehavior")
     }) else {
-        template.parking_place = None;
+        template.docking.parking_place = None;
         return;
     };
 
@@ -52,7 +52,7 @@ pub(super) fn apply_authored_parking_place_metadata(
         metadata.is_well_formed().then_some(metadata)
     };
 
-    template.parking_place = parse();
+    template.docking.parking_place = parse();
 }
 
 /// Retain source-authored `FlightDeckBehaviorModuleData`.
@@ -67,7 +67,7 @@ pub(super) fn apply_authored_flight_deck_metadata(
         .iter()
         .find(|module| module.class_name.eq_ignore_ascii_case("FlightDeckBehavior"))
     else {
-        template.flight_deck = None;
+        template.docking.flight_deck = None;
         return;
     };
 
@@ -115,7 +115,7 @@ pub(super) fn apply_authored_flight_deck_metadata(
         metadata.is_well_formed().then_some(metadata)
     };
 
-    template.flight_deck = parse();
+    template.docking.flight_deck = parse();
 }
 
 /// Retain one exact C++ `DeployStyleAIUpdateModuleData` record from Object INI.
@@ -131,13 +131,13 @@ pub(super) fn apply_authored_deploy_style_metadata(
             .eq_ignore_ascii_case("DeployStyleAIUpdate")
     });
     let Some(module) = deploy_modules.next() else {
-        template.deploy_style_metadata = None;
+        template.ai.deploy_style_metadata = None;
         return;
     };
 
     // `Object::getAI` exposes one active AI update; reject duplicate modules.
     if deploy_modules.next().is_some() {
-        template.deploy_style_metadata = None;
+        template.ai.deploy_style_metadata = None;
         return;
     }
 
@@ -182,7 +182,7 @@ pub(super) fn apply_authored_deploy_style_metadata(
         })
     };
 
-    template.deploy_style_metadata = parse();
+    template.ai.deploy_style_metadata = parse();
 }
 
 /// C++ `AIUpdateModuleData::m_autoAcquireEnemiesWhenIdle` / `m_forbidPlayerCommands`.
@@ -222,9 +222,9 @@ pub(super) fn apply_authored_auto_acquire_metadata(
         }
     }
     if found {
-        template.auto_acquire_enemies_when_idle = bits;
-        template.forbid_player_commands = forbid;
-        template.mood_attack_check_rate = mood_attack_check_rate;
+        template.ai.auto_acquire_enemies_when_idle = bits;
+        template.ai.forbid_player_commands = forbid;
+        template.ai.mood_attack_check_rate = mood_attack_check_rate;
     }
 }
 
@@ -234,7 +234,7 @@ pub(super) fn apply_authored_wave_guide_audio_metadata(
     template: &mut ThingTemplate,
     definition: &ObjectDefinition,
 ) {
-    template.wave_guide_audio = definition
+    template.audio.wave_guide_audio = definition
         .behavior_modules
         .iter()
         .find(|module| module.class_name.eq_ignore_ascii_case("WaveGuideUpdate"))
@@ -274,7 +274,7 @@ pub(super) fn apply_authored_hack_internet_metadata(
         })
         .collect();
     let [module] = modules.as_slice() else {
-        template.hack_internet_ai_update = None;
+        template.powers.hack_internet_ai_update = None;
         return;
     };
 
@@ -301,7 +301,7 @@ pub(super) fn apply_authored_hack_internet_metadata(
             )?,
         })
     };
-    template.hack_internet_ai_update = parse();
+    template.powers.hack_internet_ai_update = parse();
 }
 
 /// Retain one exact `SlavedUpdate` module from Object INI.
@@ -314,7 +314,7 @@ pub(super) fn apply_authored_slaved_update_metadata(
         .behavior_modules
         .iter()
         .filter(|m| m.class_name.eq_ignore_ascii_case("SlavedUpdate"));
-    template.slaved_update_metadata = (|| {
+    template.ai.slaved_update_metadata = (|| {
         let module = modules.next()?;
         if modules.next().is_some() {
             return None;

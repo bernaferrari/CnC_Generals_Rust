@@ -49,7 +49,7 @@ fn actual_options_apply_uses_own_path_then_cancel_does_not_commit_draft_scroll()
                     control.value = OptionValue::Float(0.8);
                 }
             }
-            game_engine::common::global_data::write().keyboard_scroll_factor = 0.99;
+            game_engine::common::global_data::write().camera.keyboard_scroll_factor = 0.99;
             a.apply_settings();
             assert_eq!(a.preferences().get_int("ScrollFactor"), Some(80));
             assert_eq!(rules.keyboard_scroll_factor(a.preferences()), 0.8);

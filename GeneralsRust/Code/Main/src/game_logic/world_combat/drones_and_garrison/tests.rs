@@ -10,7 +10,7 @@ fn garrison_template(name: &str, immune: bool, enclosing: bool) -> ThingTemplate
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(1000.0);
-    t.contain_module = ContainModuleMetadata {
+    t.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Garrison,
         slots: Some(5),
         admission: ContainAdmission::InfantryOnly,
@@ -27,7 +27,7 @@ fn infantry_template(name: &str) -> ThingTemplate {
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable)
         .set_health(120.0);
-    t.transport_slot_count = Some(1);
+    t.transport.transport_slot_count = Some(1);
     t
 }
 

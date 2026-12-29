@@ -41,7 +41,7 @@ fn particle_uplink_damage_pulse_remnant() {
 
     // Completing a beam pulse spawns one remnant at the pulse swath epicenter.
     position_particle_fixture(&mut reg, spawn);
-    let first_epicenter = reg.beam_fields()[0].current_target_position;
+    let first_epicenter = reg.beam_fields()[0].drive.current_target_position;
     fixture_beam_complete(&mut reg, field_id, 0.0, 0, 0, spawn);
     assert_eq!(reg.remnant_fields().len(), 1);
     assert_eq!(reg.remnant_fields_spawned_total(), 1);
@@ -83,7 +83,7 @@ fn particle_uplink_damage_pulse_remnant() {
     );
 
     // Second beam pulse → second remnant (trail residual accumulates).
-    let next = reg.beam_fields()[0].next_tick_frame;
+    let next = reg.beam_fields()[0].pulse.next_tick_frame;
     fixture_beam_complete(&mut reg, field_id, 0.0, 0, 0, next);
     assert_eq!(reg.remnant_fields_spawned_total(), 2);
     assert_eq!(reg.remnant_fields().len(), 2);
@@ -122,7 +122,7 @@ fn particle_uplink_width_grow_damage_radius() {
     hold_particle_fixture(&mut reg, spawn);
 
     // First-pulse swath epicenter at x=-100. Park unit 30 units from it.
-    let epic0 = reg.beam_fields()[0].current_target_position;
+    let epic0 = reg.beam_fields()[0].drive.current_target_position;
     let near = epic0 + Vec3::new(30.0, 0.0, 0.0);
     let objects = vec![
         (ObjectId(1), Vec3::new(500.0, 0.0, 0.0), Team::China, true),
@@ -143,9 +143,9 @@ fn particle_uplink_width_grow_damage_radius() {
     let half = spawn + PARTICLE_WIDTH_GROW_FRAMES / 2;
     // Force next tick due at half-grow frame.
     if let Some(f) = reg.beam_fields.iter_mut().find(|f| f.id == field_id) {
-        f.next_tick_frame = half;
+        f.pulse.next_tick_frame = half;
         // Pulse accounting is independent of the explicitly held target.
-        f.pulses_made = 0;
+        f.pulse.pulses_made = 0;
     }
     let mid = fixture_beam_ticks(&mut reg, half, &objects);
     assert_eq!(mid.len(), 1);
@@ -156,13 +156,13 @@ fn particle_uplink_width_grow_damage_radius() {
         "half-grow radius 22.1 must miss unit at dist 30"
     );
     fixture_beam_complete(&mut reg, field_id, 0.0, 0, 0, half);
-    assert!((reg.beam_fields()[0].peak_width_scalar - 0.5).abs() < 0.01);
+    assert!((reg.beam_fields()[0].width.peak_width_scalar - 0.5).abs() < 0.01);
 
     // Full grow: radius 44.2 → hit unit at dist 30.
     let full = spawn + PARTICLE_WIDTH_GROW_FRAMES;
     if let Some(f) = reg.beam_fields.iter_mut().find(|f| f.id == field_id) {
-        f.next_tick_frame = full;
-        f.pulses_made = 0; // independent damage-pulse accounting
+        f.pulse.next_tick_frame = full;
+        f.pulse.pulses_made = 0; // independent damage-pulse accounting
     }
     let late = fixture_beam_ticks(&mut reg, full, &objects);
     assert_eq!(late.len(), 1);
@@ -178,8 +178,8 @@ fn particle_uplink_width_grow_damage_radius() {
         0,
         full,
     );
-    assert!((reg.beam_fields()[0].peak_width_scalar - 1.0).abs() < 0.01);
-    assert!((reg.beam_fields()[0].last_damage_radius - PARTICLE_BEAM_RADIUS).abs() < 0.1);
+    assert!((reg.beam_fields()[0].width.peak_width_scalar - 1.0).abs() < 0.01);
+    assert!((reg.beam_fields()[0].pulse.last_damage_radius - PARTICLE_BEAM_RADIUS).abs() < 0.1);
 }
 
 #[test]
@@ -215,7 +215,7 @@ fn particle_uplink_width_grow_decay_shrink() {
     );
 
     // First-pulse swath epicenter; park unit 30 from it for radius tests.
-    let epic0 = reg.beam_fields()[0].current_target_position;
+    let epic0 = reg.beam_fields()[0].drive.current_target_position;
     let near = epic0 + Vec3::new(30.0, 0.0, 0.0);
     let objects = vec![
         (ObjectId(1), Vec3::new(500.0, 0.0, 0.0), Team::China, true),
@@ -225,9 +225,9 @@ fn particle_uplink_width_grow_decay_shrink() {
     // Hold phase end (TotalFiringTime): full radius 44.2 → hit unit at dist 30.
     let decay_start = particle_decay_start_frame(spawn);
     if let Some(f) = reg.beam_fields.iter_mut().find(|f| f.id == field_id) {
-        f.next_tick_frame = decay_start;
-        f.pulses_made = 0;
-        f.peak_width_scalar = 1.0; // prior grow residual reached full
+        f.pulse.next_tick_frame = decay_start;
+        f.pulse.pulses_made = 0;
+        f.width.peak_width_scalar = 1.0; // prior grow residual reached full
     }
     let hold = fixture_beam_ticks(&mut reg, decay_start, &objects);
     assert_eq!(hold.len(), 1);
@@ -246,8 +246,8 @@ fn particle_uplink_width_grow_decay_shrink() {
     // Half-decay: scalar 0.5 → radius 22.1 → miss unit at dist 30.
     let half_decay = decay_start + PARTICLE_WIDTH_GROW_FRAMES / 2;
     if let Some(f) = reg.beam_fields.iter_mut().find(|f| f.id == field_id) {
-        f.next_tick_frame = half_decay;
-        f.pulses_made = 0; // independent damage-pulse accounting
+        f.pulse.next_tick_frame = half_decay;
+        f.pulse.pulses_made = 0; // independent damage-pulse accounting
     }
     let mid = fixture_beam_ticks(&mut reg, half_decay, &objects);
     assert_eq!(mid.len(), 1);
@@ -258,15 +258,15 @@ fn particle_uplink_width_grow_decay_shrink() {
         "half-decay radius 22.1 must miss unit at dist 30"
     );
     fixture_beam_complete(&mut reg, field_id, 0.0, 0, 0, half_decay);
-    assert!(reg.beam_fields()[0].decay_samples > 0);
-    assert!(reg.beam_fields()[0].trough_width_scalar < 0.51);
+    assert!(reg.beam_fields()[0].width.decay_samples > 0);
+    assert!(reg.beam_fields()[0].width.trough_width_scalar < 0.51);
 
     // Sample-only path (no damage pulse) still tracks trough.
     let later = half_decay + 10;
     reg.update_beam_widths(later);
-    assert!(reg.beam_fields()[0].trough_width_scalar < 0.4);
+    assert!(reg.beam_fields()[0].width.trough_width_scalar < 0.4);
     assert!(
-        (reg.beam_fields()[0].last_width_scalar - particle_width_scalar(spawn, later)).abs() < 0.01
+        (reg.beam_fields()[0].width.last_width_scalar - particle_width_scalar(spawn, later)).abs() < 0.01
     );
 
     // Beam still alive during decay tail; dies at orbital death frame.
@@ -298,8 +298,8 @@ fn particle_uplink_scorch_reveal() {
     );
     reg.record_impact_complete(id, 0.0, 0, 0);
     let spawn = reg.beam_fields()[0].spawn_frame;
-    assert_eq!(reg.beam_fields()[0].scorch_marks_made, 0);
-    assert_eq!(reg.beam_fields()[0].next_scorch_frame, spawn);
+    assert_eq!(reg.beam_fields()[0].scorch.scorch_marks_made, 0);
+    assert_eq!(reg.beam_fields()[0].scorch.next_scorch_frame, spawn);
 
     // First scorch/reveal on spawn frame (retail m_nextScorchMarkFrame = now).
     let events = fixture_beam_scorches(&mut reg, spawn);
@@ -307,19 +307,19 @@ fn particle_uplink_scorch_reveal() {
     assert_eq!(events[0].scorch_mark_index, 1);
     assert!((events[0].reveal_range - PARTICLE_REVEAL_RANGE).abs() < 0.01);
     // Scorch consumes the already admitted canonical frame target.
-    let expected_pos = reg.beam_fields()[0].current_target_position;
+    let expected_pos = reg.beam_fields()[0].drive.current_target_position;
     assert!((events[0].position.x - expected_pos.x).abs() < 0.1);
     assert!((events[0].position.z - expected_pos.z).abs() < 0.1);
     {
         let f = &reg.beam_fields()[0];
-        assert_eq!(f.scorch_marks_made, 1);
-        assert_eq!(f.reveal_applications, 1);
-        assert_eq!(f.ground_hit_fx_applications, 1);
-        assert!(f.next_scorch_frame > spawn);
+        assert_eq!(f.scorch.scorch_marks_made, 1);
+        assert_eq!(f.pulse.reveal_applications, 1);
+        assert_eq!(f.pulse.ground_hit_fx_applications, 1);
+        assert!(f.scorch.next_scorch_frame > spawn);
     }
 
     // Not due again until scheduled scorch frame.
-    let next = reg.beam_fields()[0].next_scorch_frame;
+    let next = reg.beam_fields()[0].scorch.next_scorch_frame;
     assert!(fixture_beam_scorches(&mut reg, next.saturating_sub(1)).is_empty());
 
     // CPP ParticleUplinkCannonUpdate.cpp:598: one due mark per update,
@@ -327,11 +327,11 @@ fn particle_uplink_scorch_reveal() {
     let late = spawn + PARTICLE_BEAM_DURATION_FRAMES;
     let caught = fixture_beam_scorches(&mut reg, late);
     assert_eq!(caught.len(), 1);
-    assert_eq!(reg.beam_fields()[0].scorch_marks_made, 2);
-    assert_eq!(reg.beam_fields()[0].reveal_applications, 2);
-    assert_eq!(reg.beam_fields()[0].ground_hit_fx_applications, 2);
+    assert_eq!(reg.beam_fields()[0].scorch.scorch_marks_made, 2);
+    assert_eq!(reg.beam_fields()[0].pulse.reveal_applications, 2);
+    assert_eq!(reg.beam_fields()[0].pulse.ground_hit_fx_applications, 2);
     assert!(fixture_beam_scorches(&mut reg, particle_death_frame(spawn)).is_empty());
-    assert_eq!(reg.beam_fields()[0].scorch_marks_made, 2);
+    assert_eq!(reg.beam_fields()[0].scorch.scorch_marks_made, 2);
 
     // A fresh beam receiving ordinary frame updates reaches all twenty marks
     // before death; expiry never invents omitted updates or additional marks.
@@ -353,9 +353,9 @@ fn particle_uplink_scorch_reveal() {
         total += due.len();
     }
     assert_eq!(total, 20);
-    assert_eq!(regular.beam_fields()[0].scorch_marks_made, 20);
-    assert_eq!(regular.beam_fields()[0].reveal_applications, 20);
-    assert_eq!(regular.beam_fields()[0].ground_hit_fx_applications, 20);
+    assert_eq!(regular.beam_fields()[0].scorch.scorch_marks_made, 20);
+    assert_eq!(regular.beam_fields()[0].pulse.reveal_applications, 20);
+    assert_eq!(regular.beam_fields()[0].pulse.ground_hit_fx_applications, 20);
     assert!(fixture_beam_scorches(&mut regular, death).is_empty());
     assert!(fixture_beam_scorches(&mut regular, death + 1000).is_empty());
 }
@@ -448,36 +448,36 @@ fn particle_uplink_intensity_schedule_and_beam_launch_fx() {
     // Activate@0 / impact@120 → PREPARING residual seeded on queue.
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.particle_status, ParticleUplinkStatus::Preparing);
-        assert!(s.particle_preparing_applications >= 1);
-        assert!(s.particle_model_unpacking_sets >= 1);
+        assert_eq!(s.particle.status, ParticleUplinkStatus::Preparing);
+        assert!(s.particle.preparing_applications >= 1);
+        assert!(s.particle.model_unpacking_sets >= 1);
     }
 
     // Advance through ALMOST_READY (impact-60 = 60).
     reg.advance_particle_intensity_schedule(60);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.particle_status, ParticleUplinkStatus::AlmostReady);
-        assert!(s.particle_almost_ready_applications >= 1);
-        assert!(s.particle_model_deployed_sets >= 1);
+        assert_eq!(s.particle.status, ParticleUplinkStatus::AlmostReady);
+        assert!(s.particle.almost_ready_applications >= 1);
+        assert!(s.particle.model_deployed_sets >= 1);
     }
 
     // READY_TO_FIRE at impact frame, then complete → FIRING beam.
     reg.advance_particle_intensity_schedule(120);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.particle_status, ParticleUplinkStatus::ReadyToFire);
-        assert!(s.particle_ready_applications >= 1);
+        assert_eq!(s.particle.status, ParticleUplinkStatus::ReadyToFire);
+        assert!(s.particle.ready_applications >= 1);
     }
     reg.record_impact_complete(id, 0.0, 0, 0);
     assert!(!reg.beam_fields().is_empty());
     {
         let f = &reg.beam_fields()[0];
-        assert_eq!(f.status, ParticleUplinkStatus::Firing);
-        assert_eq!(f.outer_intensity, ParticleIntensity::Intense);
-        assert_eq!(f.beam_launch_fx_applications, 1);
+        assert_eq!(f.cycle.status, ParticleUplinkStatus::Firing);
+        assert_eq!(f.cycle.outer_intensity, ParticleIntensity::Intense);
+        assert_eq!(f.cycle.beam_launch_fx_applications, 1);
         assert_eq!(
-            f.next_launch_fx_frame,
+            f.cycle.next_launch_fx_frame,
             f.spawn_frame + PARTICLE_LAUNCH_FX_INTERVAL_FRAMES
         );
     }
@@ -485,18 +485,18 @@ fn particle_uplink_intensity_schedule_and_beam_launch_fx() {
     // BeamLaunchFX residual refresh after DelayBetweenLaunchFX.
     let spawn = reg.beam_fields()[0].spawn_frame;
     reg.advance_particle_intensity_schedule(spawn + PARTICLE_LAUNCH_FX_INTERVAL_FRAMES);
-    assert!(reg.beam_fields()[0].beam_launch_fx_applications >= 2);
+    assert!(reg.beam_fields()[0].cycle.beam_launch_fx_applications >= 2);
 
     // POSTFIRE residual at TotalFiringTime.
     let decay = spawn + PARTICLE_BEAM_DURATION_FRAMES;
     reg.advance_particle_intensity_schedule(decay);
     {
         let f = &reg.beam_fields()[0];
-        assert_eq!(f.status, ParticleUplinkStatus::Postfire);
-        assert_eq!(f.outer_intensity, ParticleIntensity::Medium);
-        assert_eq!(f.connector_intensity, ParticleIntensity::Medium);
-        assert!(f.postfire_applications >= 1);
-        assert_eq!(f.ground_to_orbit_laser_created, 1);
+        assert_eq!(f.cycle.status, ParticleUplinkStatus::Postfire);
+        assert_eq!(f.cycle.outer_intensity, ParticleIntensity::Medium);
+        assert_eq!(f.cycle.connector_intensity, ParticleIntensity::Medium);
+        assert!(f.cycle.postfire_applications >= 1);
+        assert_eq!(f.emitters.ground_to_orbit_laser_created, 1);
     }
 
     // PACKING residual at end of WidthGrow decay tail.
@@ -504,10 +504,10 @@ fn particle_uplink_intensity_schedule_and_beam_launch_fx() {
     reg.advance_particle_intensity_schedule(death);
     {
         let f = &reg.beam_fields()[0];
-        assert_eq!(f.status, ParticleUplinkStatus::Packing);
-        assert_eq!(f.outer_intensity, ParticleIntensity::None);
-        assert!(f.packing_applications >= 1);
-        assert_eq!(f.outer_node_systems_created, 0);
+        assert_eq!(f.cycle.status, ParticleUplinkStatus::Packing);
+        assert_eq!(f.cycle.outer_intensity, ParticleIntensity::None);
+        assert!(f.cycle.packing_applications >= 1);
+        assert_eq!(f.emitters.outer_node_systems_created, 0);
     }
 }
 
@@ -529,9 +529,9 @@ fn scud_storm_pre_attack_and_chem_fx() {
     );
     {
         let s = reg.get(id).unwrap();
-        assert!(s.scud_pre_attack_active);
-        assert_eq!(s.scud_chem_fx_bones, SCUD_STORM_CHEM_FX_BONE_COUNT);
-        assert!(s.scud_launch_bone_applications >= 1);
+        assert!(s.scud().pre_attack_active);
+        assert_eq!(s.scud().chem_fx_bones, SCUD_STORM_CHEM_FX_BONE_COUNT);
+        assert!(s.scud().launch_bone_applications >= 1);
     }
     // PreAttack residual frames accumulate until first missile.
     for f in 1..SCUD_STORM_PRE_ATTACK_FRAMES {
@@ -539,17 +539,17 @@ fn scud_storm_pre_attack_and_chem_fx() {
     }
     {
         let s = reg.get(id).unwrap();
-        assert!(s.scud_pre_attack_active);
-        assert!(s.scud_pre_attack_frames >= SCUD_STORM_PRE_ATTACK_FRAMES - 1);
+        assert!(s.scud().pre_attack_active);
+        assert!(s.scud().pre_attack_frames >= SCUD_STORM_PRE_ATTACK_FRAMES - 1);
     }
 
     // First missile wave: PreAttack ends; FireFX + detonation residual.
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(50.0, 0.0, 50.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert!(!s.scud_pre_attack_active);
-        assert!(s.scud_fire_fx_applications >= 1);
-        assert!(s.scud_detonation_fx_applications >= 1);
+        assert!(!s.scud().pre_attack_active);
+        assert!(s.scud().fire_fx_applications >= 1);
+        assert!(s.scud().detonation_fx_applications >= 1);
     }
 }
 
@@ -589,18 +589,18 @@ fn particle_uplink_manual_drive_and_outer_nodes() {
     {
         let f = &reg.beam_fields()[0];
         assert_eq!(
-            f.outer_node_systems_created,
+            f.emitters.outer_node_systems_created,
             PARTICLE_OUTER_EFFECT_NUM_BONES
         );
-        assert_eq!(f.connector_lasers_created, PARTICLE_OUTER_EFFECT_NUM_BONES);
-        assert_eq!(f.laser_base_flare_created, 1);
-        assert_eq!(f.ground_to_orbit_laser_created, 1);
-        assert!(!f.manual_target_mode);
+        assert_eq!(f.emitters.connector_lasers_created, PARTICLE_OUTER_EFFECT_NUM_BONES);
+        assert_eq!(f.emitters.laser_base_flare_created, 1);
+        assert_eq!(f.emitters.ground_to_orbit_laser_created, 1);
+        assert!(!f.drive.manual_target_mode);
     }
 
     // First pulse uses swath (not manual).
     position_particle_fixture(&mut reg, spawn);
-    let swath0 = reg.beam_fields()[0].current_target_position;
+    let swath0 = reg.beam_fields()[0].drive.current_target_position;
     let objects = vec![
         (ObjectId(1), Vec3::new(500.0, 0.0, 0.0), Team::USA, true),
         (ObjectId(2), swath0, Team::GLA, true),
@@ -615,10 +615,10 @@ fn particle_uplink_manual_drive_and_outer_nodes() {
     assert!(reg.set_beam_override_destination(field_id, override_dest, spawn + 1));
     {
         let f = &reg.beam_fields()[0];
-        assert!(f.manual_target_mode);
-        assert_eq!(f.last_driving_click_frame, spawn + 1);
+        assert!(f.drive.manual_target_mode);
+        assert_eq!(f.drive.last_driving_click_frame, spawn + 1);
         // Manual admission preserves the existing current target.
-        assert!((f.current_target_position.x - swath0.x).abs() < 0.1);
+        assert!((f.drive.current_target_position.x - swath0.x).abs() < 0.1);
     }
 
     // Advance 30 frames at normal speed: 20 units/sec → 20 units moved.
@@ -631,14 +631,14 @@ fn particle_uplink_manual_drive_and_outer_nodes() {
     {
         let f = &reg.beam_fields()[0];
         assert!(
-            f.manual_drive_distance_total > 19.0 && f.manual_drive_distance_total < 21.0,
+            f.drive.manual_drive_distance_total > 19.0 && f.drive.manual_drive_distance_total < 21.0,
             "normal drive ~20 units over 1s, got {}",
-            f.manual_drive_distance_total
+            f.drive.manual_drive_distance_total
         );
-        assert!(f.manual_drive_applications >= 1);
-        assert_eq!(f.fast_drive_applications, 0);
+        assert!(f.drive.manual_drive_applications >= 1);
+        assert_eq!(f.drive.fast_drive_applications, 0);
         // Still short of override (200 - (-100) = 300 remaining initially).
-        assert!(f.current_target_position.x < override_dest.x - 1.0);
+        assert!(f.drive.current_target_position.x < override_dest.x - 1.0);
     }
 
     // Double-click residual → fast drive (40 units/sec).
@@ -653,30 +653,30 @@ fn particle_uplink_manual_drive_and_outer_nodes() {
     for frame in after_normal + 1..=click3 {
         reg.advance_beam_targets(frame, &terrain, &random);
     }
-    let before_fast_dist = reg.beam_fields()[0].manual_drive_distance_total;
-    let before_fast_pos_x = reg.beam_fields()[0].current_target_position.x;
+    let before_fast_dist = reg.beam_fields()[0].drive.manual_drive_distance_total;
+    let before_fast_pos_x = reg.beam_fields()[0].drive.current_target_position.x;
     let after_fast = click3 + 30;
     for frame in click3 + 1..=after_fast {
         reg.advance_beam_targets(frame, &terrain, &random);
     }
     {
         let f = &reg.beam_fields()[0];
-        let moved = f.manual_drive_distance_total - before_fast_dist;
+        let moved = f.drive.manual_drive_distance_total - before_fast_dist;
         assert!(
             moved > 39.0 && moved < 41.0,
             "fast drive ~40 units over 1s, got {}",
             moved
         );
-        assert!(f.fast_drive_applications >= 1);
-        assert!(f.current_target_position.x > before_fast_pos_x);
+        assert!(f.drive.fast_drive_applications >= 1);
+        assert!(f.drive.current_target_position.x > before_fast_pos_x);
     }
 
     // Damage pulse under manual mode uses current_target_position, not swath.
     if let Some(f) = reg.beam_fields.iter_mut().find(|f| f.id == field_id) {
-        f.next_tick_frame = after_fast;
-        f.pulses_made = 1; // keep non-zero; epicenter is manual now
+        f.pulse.next_tick_frame = after_fast;
+        f.pulse.pulses_made = 1; // keep non-zero; epicenter is manual now
     }
-    let manual_pos = reg.beam_fields()[0].current_target_position;
+    let manual_pos = reg.beam_fields()[0].drive.current_target_position;
     let objects_manual = vec![
         (ObjectId(1), Vec3::new(500.0, 0.0, 0.0), Team::USA, true),
         (ObjectId(3), manual_pos, Team::GLA, true),
@@ -712,9 +712,9 @@ fn post_fire_object_override_applies_to_live_beam_and_orbit() {
         .iter()
         .find(|f| f.id == beam_id)
         .expect("beam");
-    assert!(beam.manual_target_mode);
-    assert!((beam.override_destination.x - click.x).abs() < 0.01);
-    assert!((beam.override_destination.z - click.z).abs() < 0.01);
+    assert!(beam.drive.manual_target_mode);
+    assert!((beam.drive.override_destination.x - click.x).abs() < 0.01);
+    assert!((beam.drive.override_destination.z - click.z).abs() < 0.01);
     let orbit = reg
         .orbit_fields()
         .iter()
@@ -867,9 +867,9 @@ fn particle_uplink_outer_beam_width_retail_radius() {
     let spawn = reg.beam_fields()[0].spawn_frame;
     {
         let f = &reg.beam_fields()[0];
-        assert_eq!(f.orbital_laser_draw_params_armed, 1);
-        assert_eq!(f.connector_outer_beam_width_armed, 1);
-        assert_eq!(f.ground_to_orbit_laser_created, 1);
+        assert_eq!(f.optics.orbital_laser_draw_params_armed, 1);
+        assert_eq!(f.optics.connector_outer_beam_width_armed, 1);
+        assert_eq!(f.emitters.ground_to_orbit_laser_created, 1);
     }
 
     // Half WidthGrow: draw width 13, laser r 6.5, retail damage 22.1.
@@ -877,9 +877,9 @@ fn particle_uplink_outer_beam_width_retail_radius() {
     reg.update_beam_widths(half);
     {
         let f = &reg.beam_fields()[0];
-        assert!((f.last_outer_beam_draw_width - 13.0).abs() < 0.1);
-        assert!((f.last_retail_laser_radius - 6.5).abs() < 0.1);
-        assert!((f.last_retail_damage_radius - 22.1).abs() < 0.1);
+        assert!((f.width.last_outer_beam_draw_width - 13.0).abs() < 0.1);
+        assert!((f.width.last_retail_laser_radius - 6.5).abs() < 0.1);
+        assert!((f.width.last_retail_damage_radius - 22.1).abs() < 0.1);
         // Host combat radius is now retail 44.2 × 0.5 = 22.1.
         assert!((particle_beam_damage_radius(spawn, half) - 22.1).abs() < 0.1);
     }
@@ -889,10 +889,10 @@ fn particle_uplink_outer_beam_width_retail_radius() {
     reg.update_beam_widths(hold);
     {
         let f = &reg.beam_fields()[0];
-        assert!((f.peak_outer_beam_draw_width - 26.0).abs() < 0.1);
-        assert!((f.peak_retail_laser_radius - 13.0).abs() < 0.1);
-        assert!((f.peak_retail_damage_radius - 44.2).abs() < 0.1);
-        assert!((f.last_outer_beam_draw_width - 26.0).abs() < 0.1);
+        assert!((f.width.peak_outer_beam_draw_width - 26.0).abs() < 0.1);
+        assert!((f.width.peak_retail_laser_radius - 13.0).abs() < 0.1);
+        assert!((f.width.peak_retail_damage_radius - 44.2).abs() < 0.1);
+        assert!((f.width.last_outer_beam_draw_width - 26.0).abs() < 0.1);
         assert!((particle_beam_damage_radius(spawn, hold) - 44.2).abs() < 0.1);
     }
 
@@ -902,10 +902,10 @@ fn particle_uplink_outer_beam_width_retail_radius() {
     reg.update_beam_widths(half_decay);
     {
         let f = &reg.beam_fields()[0];
-        assert!((f.last_outer_beam_draw_width - 13.0).abs() < 0.1);
-        assert!((f.last_retail_damage_radius - 22.1).abs() < 0.1);
+        assert!((f.width.last_outer_beam_draw_width - 13.0).abs() < 0.1);
+        assert!((f.width.last_retail_damage_radius - 22.1).abs() < 0.1);
         // Peak hold values preserved.
-        assert!((f.peak_retail_damage_radius - 44.2).abs() < 0.1);
+        assert!((f.width.peak_retail_damage_radius - 44.2).abs() < 0.1);
     }
     let _ = field_id;
 }
@@ -931,10 +931,10 @@ fn particle_uplink_beam_pulses_hit_same_team() {
 
     let hold = spawn + PARTICLE_WIDTH_GROW_FRAMES;
     if let Some(f) = reg.beam_fields.iter_mut().find(|f| f.id == field_id) {
-        f.next_tick_frame = hold;
-        f.pulses_made = 0;
+        f.pulse.next_tick_frame = hold;
+        f.pulse.pulses_made = 0;
     }
-    let epic0 = reg.beam_fields()[0].current_target_position;
+    let epic0 = reg.beam_fields()[0].drive.current_target_position;
     let objects = vec![
         (ObjectId(1), Vec3::new(500.0, 0.0, 0.0), Team::China, true),
         (ObjectId(2), epic0, Team::China, true),
@@ -985,31 +985,31 @@ fn scud_storm_missile_loft() {
     );
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.scud_missile_loft_applications, 0);
-        assert!(s.scud_pre_attack_active);
+        assert_eq!(s.scud().missile_loft_applications, 0);
+        assert!(s.scud().pre_attack_active);
     }
 
     // First missile wave: loft residual + IgnitionFX + HeightDie honesty.
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.scud_missile_loft_applications, 1);
-        assert_eq!(s.scud_ignition_fx_applications, 1);
-        assert_eq!(s.scud_launch_sound_applications, 1);
-        assert_eq!(s.scud_exhaust_applications, 1);
-        assert_eq!(s.scud_height_die_applications, 1);
-        assert_eq!(s.scud_special_power_completion_applications, 1);
-        assert!(s.scud_fire_fx_applications >= 1);
-        assert!(!s.scud_pre_attack_active);
+        assert_eq!(s.scud().missile_loft_applications, 1);
+        assert_eq!(s.scud().ignition_fx_applications, 1);
+        assert_eq!(s.scud().launch_sound_applications, 1);
+        assert_eq!(s.scud().exhaust_applications, 1);
+        assert_eq!(s.scud().height_die_applications, 1);
+        assert_eq!(s.scud().special_power_completion_applications, 1);
+        assert!(s.scud().fire_fx_applications >= 1);
+        assert!(!s.scud().pre_attack_active);
     }
 
     // Second wave accumulates loft.
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(110.0, 0.0, 90.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.scud_missile_loft_applications, 2);
-        assert_eq!(s.scud_ignition_fx_applications, 2);
-        assert_eq!(s.scud_height_die_applications, 2);
+        assert_eq!(s.scud().missile_loft_applications, 2);
+        assert_eq!(s.scud().ignition_fx_applications, 2);
+        assert_eq!(s.scud().height_die_applications, 2);
     }
 }
 
@@ -1027,22 +1027,22 @@ fn once_at_queue_multi_strike_ocl() {
     );
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.ocl_once_at_queue_armed, 1);
-        assert_eq!(s.ocl_points.len(), 12);
-        assert_eq!(s.ocl_shell_frames.len(), 12);
+        assert_eq!(s.targets.once_at_queue_armed, 1);
+        assert_eq!(s.targets.points.len(), 12);
+        assert_eq!(s.targets.shell_frames.len(), 12);
         // Formation index 0 is spot-on at click target.
-        assert!((s.ocl_points[0].x - target.x).abs() < 0.01);
-        assert!((s.ocl_points[0].z - target.z).abs() < 0.01);
+        assert!((s.targets.points[0].x - target.x).abs() < 0.01);
+        assert!((s.targets.points[0].z - target.z).abs() < 0.01);
         // Each OCL transport retains its own delivery delay; the generic
         // strike timestamp does not overwrite individual shell admission.
-        for (index, frame) in s.ocl_shell_frames.iter().enumerate() {
+        for (index, frame) in s.targets.shell_frames.iter().enumerate() {
             assert_eq!(*frame, artillery_shell_impact_frame(0, index as u32));
             assert!(*frame >= s.impact_frame);
         }
         // Stored plan matches pure ADC re-query (once-at-queue = index seed).
         let expected = artillery_barrage_points(target);
-        assert_eq!(s.ocl_points.len(), expected.len());
-        for (a, b) in s.ocl_points.iter().zip(expected.iter()) {
+        assert_eq!(s.targets.points.len(), expected.len());
+        for (a, b) in s.targets.points.iter().zip(expected.iter()) {
             assert!((a.x - b.x).abs() < 0.01);
             assert!((a.z - b.z).abs() < 0.01);
         }
@@ -1058,9 +1058,9 @@ fn once_at_queue_multi_strike_ocl() {
     );
     {
         let s = reg.get(carpet_id).unwrap();
-        assert_eq!(s.ocl_once_at_queue_armed, 1);
-        assert_eq!(s.ocl_points.len() as u32, CARPET_BOMB_COUNT);
-        assert_eq!(s.ocl_shell_frames.len() as u32, CARPET_BOMB_COUNT);
+        assert_eq!(s.targets.once_at_queue_armed, 1);
+        assert_eq!(s.targets.points.len() as u32, CARPET_BOMB_COUNT);
+        assert_eq!(s.targets.shell_frames.len() as u32, CARPET_BOMB_COUNT);
     }
 
     // ScudStorm once-at-queue (ClipSize 9).
@@ -1073,9 +1073,9 @@ fn once_at_queue_multi_strike_ocl() {
     );
     {
         let s = reg.get(scud_id).unwrap();
-        assert_eq!(s.ocl_once_at_queue_armed, 1);
-        assert_eq!(s.ocl_points.len() as u32, SCUD_STORM_MISSILE_COUNT);
-        assert_eq!(s.ocl_shell_frames.len() as u32, SCUD_STORM_MISSILE_COUNT);
+        assert_eq!(s.targets.once_at_queue_armed, 1);
+        assert_eq!(s.targets.points.len() as u32, SCUD_STORM_MISSILE_COUNT);
+        assert_eq!(s.targets.shell_frames.len() as u32, SCUD_STORM_MISSILE_COUNT);
     }
 
     // One-shot kinds do not arm OCL residual.
@@ -1088,18 +1088,18 @@ fn once_at_queue_multi_strike_ocl() {
     );
     {
         let s = reg.get(nuke_id).unwrap();
-        assert_eq!(s.ocl_once_at_queue_armed, 0);
-        assert!(s.ocl_points.is_empty());
+        assert_eq!(s.targets.once_at_queue_armed, 0);
+        assert!(s.targets.points.is_empty());
     }
 
     // The first delivered shell need not be formation index zero: each OCL
     // transport has its own delay. Preserve stored points in formation order.
     let strike = reg.get(id).unwrap();
-    let first_frame = *strike.ocl_shell_frames.iter().min().unwrap();
+    let first_frame = *strike.targets.shell_frames.iter().min().unwrap();
     let expected: Vec<_> = strike
-        .ocl_shell_frames
+        .targets.shell_frames
         .iter()
-        .zip(&strike.ocl_points)
+        .zip(&strike.targets.points)
         .filter_map(|(frame, point)| (*frame == first_frame).then_some(*point))
         .collect();
     let objects = vec![(ObjectId(99), target, Team::USA, true)];
@@ -1157,13 +1157,13 @@ fn scud_preferred_height_spring() {
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.scud_spawn_height_applications, 1);
-        assert_eq!(s.scud_preferred_height_spring_applications, 1);
-        assert_eq!(s.scud_loft_phase_peak, ScudMissileLoftPhase::HeightDie);
-        assert!(s.scud_last_spring_height > 0.0);
+        assert_eq!(s.scud().spawn_height_applications, 1);
+        assert_eq!(s.scud().preferred_height_spring_applications, 1);
+        assert_eq!(s.scud().loft_phase_peak, ScudMissileLoftPhase::HeightDie);
+        assert!(s.scud().last_spring_height > 0.0);
         // 30 spring steps from 0 with damping 0.7: 1 - 0.7^30 of the way to 240.
         let expected = scud_missile_preferred_height_after_frames(0.0, 30);
-        assert!((s.scud_last_spring_height - expected).abs() < 0.01);
+        assert!((s.scud().last_spring_height - expected).abs() < 0.01);
     }
 }
 
@@ -1196,27 +1196,27 @@ fn particle_uplink_num_beams_scroll() {
     );
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
-        assert_eq!(f.num_beams_armed, 12);
-        assert_eq!(f.tiling_scalar_armed, 1);
-        assert_eq!(f.scroll_uv_samples, 0);
+        assert_eq!(f.optics.num_beams_armed, 12);
+        assert_eq!(f.optics.tiling_scalar_armed, 1);
+        assert_eq!(f.optics.scroll_uv_samples, 0);
     }
 
     // Sample width honesty advances scroll UV residual.
     reg.update_beam_widths(150); // 30 frames after spawn
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
-        assert_eq!(f.scroll_uv_samples, 1);
-        assert!((f.last_scroll_uv + 1.75).abs() < 0.01);
-        assert!((f.peak_abs_scroll_uv - 1.75).abs() < 0.01);
+        assert_eq!(f.optics.scroll_uv_samples, 1);
+        assert!((f.optics.last_scroll_uv + 1.75).abs() < 0.01);
+        assert!((f.optics.peak_abs_scroll_uv - 1.75).abs() < 0.01);
     }
 
     // Further samples accumulate scroll.
     reg.update_beam_widths(180); // 60 frames after spawn
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
-        assert_eq!(f.scroll_uv_samples, 2);
-        assert!((f.last_scroll_uv + 3.5).abs() < 0.01);
-        assert!((f.peak_abs_scroll_uv - 3.5).abs() < 0.01);
+        assert_eq!(f.optics.scroll_uv_samples, 2);
+        assert!((f.optics.last_scroll_uv + 3.5).abs() < 0.01);
+        assert!((f.optics.peak_abs_scroll_uv - 3.5).abs() < 0.01);
     }
 }
 
@@ -1267,18 +1267,18 @@ fn particle_uplink_soft_edge() {
     );
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
-        assert_eq!(f.soft_edge_color_armed, 1);
-        assert_eq!(f.soft_edge_samples, 0);
+        assert_eq!(f.edges.soft_edge_color_armed, 1);
+        assert_eq!(f.edges.soft_edge_samples, 0);
     }
 
     // Hold frame: full width soft-edge outer residual.
     reg.update_beam_widths(120 + PARTICLE_WIDTH_GROW_FRAMES);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
-        assert_eq!(f.soft_edge_samples, 1);
-        assert!((f.peak_soft_edge_outer_width - 26.0).abs() < 0.1);
-        assert!((f.last_soft_edge_outer_alpha - PARTICLE_ORBITAL_LASER_OUTER_COLOR.3).abs() < 0.01);
-        assert!(f.last_soft_edge_tile_factor > 0.0);
+        assert_eq!(f.edges.soft_edge_samples, 1);
+        assert!((f.edges.peak_soft_edge_outer_width - 26.0).abs() < 0.1);
+        assert!((f.edges.last_soft_edge_outer_alpha - PARTICLE_ORBITAL_LASER_OUTER_COLOR.3).abs() < 0.01);
+        assert!(f.edges.last_soft_edge_tile_factor > 0.0);
     }
 }
 
@@ -1317,10 +1317,10 @@ fn particle_uplink_outer_node_bone_layout() {
     let field_id = reg.spawn_beam_field(ObjectId(1), Team::USA, origin, 120, strike_id);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
-        assert_eq!(f.outer_node_bone_layout_applications, 5);
-        assert_eq!(f.connector_bone_layout_applications, 1);
+        assert_eq!(f.emitters.outer_node_bone_layout_applications, 5);
+        assert_eq!(f.emitters.connector_bone_layout_applications, 1);
         assert!(
-            (f.last_outer_node_bone_position.x - (origin.x + PARTICLE_OUTER_NODE_RING_RADIUS))
+            (f.emitters.last_outer_node_bone_position.x - (origin.x + PARTICLE_OUTER_NODE_RING_RADIUS))
                 .abs()
                 < 0.01
         );
@@ -1362,12 +1362,12 @@ fn scud_ballistic_flight() {
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.scud_ballistic_flight_applications, 1);
-        assert_eq!(s.scud_only_moving_down_applications, 1);
-        assert_eq!(s.scud_snap_to_ground_applications, 1);
-        assert_eq!(s.scud_model_draw_applications, 1);
-        assert!(s.scud_peak_flight_distance > 0.0);
-        assert_eq!(s.scud_loft_phase_peak, ScudMissileLoftPhase::HeightDie);
+        assert_eq!(s.scud().ballistic_flight_applications, 1);
+        assert_eq!(s.scud().only_moving_down_applications, 1);
+        assert_eq!(s.scud().snap_to_ground_applications, 1);
+        assert_eq!(s.scud().model_draw_applications, 1);
+        assert!(s.scud().peak_flight_distance > 0.0);
+        assert_eq!(s.scud().loft_phase_peak, ScudMissileLoftPhase::HeightDie);
     }
 }
 
@@ -1438,10 +1438,10 @@ fn particle_uplink_connector_soft_edge() {
     let field_id = reg.spawn_beam_field(ObjectId(1), Team::USA, origin, 120, strike_id);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
-        assert_eq!(f.connector_soft_edge_armed, 1);
-        assert_eq!(f.connector_laser_segments_created, 5);
-        assert!((f.peak_connector_soft_edge_outer_width - 2.0).abs() < 0.01);
-        assert!((f.last_connector_segment_end.x - origin.x).abs() < 0.01);
+        assert_eq!(f.connectors.connector_soft_edge_armed, 1);
+        assert_eq!(f.connectors.connector_laser_segments_created, 5);
+        assert!((f.connectors.peak_connector_soft_edge_outer_width - 2.0).abs() < 0.01);
+        assert!((f.connectors.last_connector_segment_end.x - origin.x).abs() < 0.01);
     }
 }
 
@@ -1468,8 +1468,8 @@ fn scud_thrust_wobble() {
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.scud_thrust_wobble_applications, 1);
-        assert!(s.scud_peak_abs_thrust_wobble > 0.0);
+        assert_eq!(s.scud().thrust_wobble_applications, 1);
+        assert!(s.scud().peak_abs_thrust_wobble > 0.0);
     }
 }
 
@@ -1498,10 +1498,10 @@ fn particle_uplink_medium_connector_soft_edge() {
     reg.advance_particle_intensity_schedule(postfire_frame);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
-        assert_eq!(f.status, ParticleUplinkStatus::Postfire);
-        assert_eq!(f.connector_intensity, ParticleIntensity::Medium);
-        assert!(f.medium_connector_soft_edge_armed >= 1);
-        assert!((f.peak_medium_connector_soft_edge_outer_width - 1.2).abs() < 0.01);
+        assert_eq!(f.cycle.status, ParticleUplinkStatus::Postfire);
+        assert_eq!(f.cycle.connector_intensity, ParticleIntensity::Medium);
+        assert!(f.connectors.medium_connector_soft_edge_armed >= 1);
+        assert!((f.connectors.peak_medium_connector_soft_edge_outer_width - 1.2).abs() < 0.01);
     }
 }
 
@@ -1520,9 +1520,9 @@ fn particle_uplink_orbital_vision_shroud() {
     let field_id = reg.spawn_beam_field(ObjectId(1), Team::USA, Vec3::ZERO, 10, strike_id);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
-        assert_eq!(f.orbital_vision_shroud_armed, 1);
-        assert!((f.last_orbital_vision_range - 100.0).abs() < 0.01);
-        assert!((f.last_orbital_shroud_clearing_range - 120.0).abs() < 0.01);
+        assert_eq!(f.sight.orbital_vision_shroud_armed, 1);
+        assert!((f.sight.last_orbital_vision_range - 100.0).abs() < 0.01);
+        assert!((f.sight.last_orbital_shroud_clearing_range - 120.0).abs() < 0.01);
     }
 }
 
@@ -1552,8 +1552,8 @@ fn particle_uplink_soft_edge_premul() {
     reg.update_beam_widths(PARTICLE_WIDTH_GROW_FRAMES);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
-        assert!(f.soft_edge_premul_samples >= 1);
-        assert!((f.last_soft_edge_premul_outer_r - (1.0 - ia)).abs() < 0.01);
+        assert!(f.edges.soft_edge_premul_samples >= 1);
+        assert!((f.edges.last_soft_edge_premul_outer_r - (1.0 - ia)).abs() < 0.01);
     }
 }
 
@@ -1576,7 +1576,7 @@ fn scud_object_params() {
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.scud_object_params_applications, 1);
+        assert_eq!(s.scud().object_params_applications, 1);
     }
 }
 
@@ -1628,7 +1628,7 @@ fn scud_geometry() {
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(100.0, 0.0, 100.0)]);
     {
         let s = reg.get(id).unwrap();
-        assert_eq!(s.scud_geometry_applications, 1);
+        assert_eq!(s.scud().geometry_applications, 1);
     }
 }
 
@@ -1695,24 +1695,24 @@ fn particle_uplink_laser_update_client() {
     let field_id = reg.spawn_beam_field(ObjectId(1), Team::USA, target, 120, strike_id);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
-        assert_eq!(f.laser_update_init_applications, 2);
-        assert!(f.laser_update_dirty);
-        assert_eq!(f.laser_update_growth_frames, 60);
-        assert!(f.laser_update_widening);
-        assert!(!f.laser_update_decaying);
-        assert!((f.last_laser_update_start.y - 500.0).abs() < 0.01);
-        assert!((f.last_laser_update_end - target).length() < 0.01);
-        assert!((f.last_laser_update_drawable_mid.y - 250.0).abs() < 0.01);
+        assert_eq!(f.laser.init_applications, 2);
+        assert!(f.laser.dirty);
+        assert_eq!(f.laser.growth_frames, 60);
+        assert!(f.laser.widening);
+        assert!(!f.laser.decaying);
+        assert!((f.laser.last_laser_update_start.y - 500.0).abs() < 0.01);
+        assert!((f.laser.last_laser_update_end - target).length() < 0.01);
+        assert!((f.laser.last_laser_update_drawable_mid.y - 250.0).abs() < 0.01);
     }
 
     // Mid-grow sample.
     reg.update_beam_widths(120 + 30);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
-        assert!((f.laser_update_current_width_scalar - 0.5).abs() < 0.01);
-        assert!((f.last_laser_update_radius - 6.5).abs() < 0.01);
-        assert!(f.laser_update_widening);
-        assert!(!f.laser_update_decaying);
+        assert!((f.laser.current_width_scalar - 0.5).abs() < 0.01);
+        assert!((f.laser.last_laser_update_radius - 6.5).abs() < 0.01);
+        assert!(f.laser.widening);
+        assert!(!f.laser.decaying);
     }
 
     // POSTFIRE decay.
@@ -1721,9 +1721,9 @@ fn particle_uplink_laser_update_client() {
     reg.update_beam_widths(postfire_frame);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
-        assert!(f.laser_update_decaying);
-        assert!(!f.laser_update_widening);
-        assert!(f.laser_update_dirty);
+        assert!(f.laser.decaying);
+        assert!(!f.laser.widening);
+        assert!(f.laser.dirty);
     }
 }
 
@@ -1788,7 +1788,7 @@ fn particle_uplink_connector_soft_edge_premul() {
     reg.update_beam_widths(PARTICLE_WIDTH_GROW_FRAMES);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
-        assert!(f.connector_soft_edge_premul_samples >= 1);
-        assert!((f.last_connector_soft_edge_premul_outer_r - (1.0 - ia)).abs() < 0.01);
+        assert!(f.edges.connector_soft_edge_premul_samples >= 1);
+        assert!((f.edges.last_connector_soft_edge_premul_outer_r - (1.0 - ia)).abs() < 0.01);
     }
 }

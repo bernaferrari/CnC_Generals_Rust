@@ -21,7 +21,7 @@ fn combat_chinook_load_two_unload_both_free() {
 
     for unit_id in [unit_a, unit_b] {
         {
-            let ai_entry_frame = game_logic.frame;
+            let ai_entry_frame = game_logic.timing.frame;
             let unit = game_logic.host_object_mut(unit_id).expect("unit mut");
             crate::fixture_content::arm_with_stats(
                 unit,
@@ -32,8 +32,8 @@ fn combat_chinook_load_two_unload_both_free() {
                     ..Default::default()
                 },
             );
-            unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
-            unit.target = Some(chinook_id);
+            unit.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
+            unit.targeting.target = Some(chinook_id);
             unit.set_ai_state(
                 AIState::Entering,
                 ai_entry_frame,
@@ -57,7 +57,7 @@ fn combat_chinook_load_two_unload_both_free() {
     for unit_id in [unit_a, unit_b] {
         let unit = game_logic.host_object(unit_id).expect("loaded unit");
         assert_eq!(unit.ai_state(), AIState::Docked);
-        assert_eq!(unit.contained_by, Some(chinook_id));
+        assert_eq!(unit.transit.contained_by, Some(chinook_id));
         assert!(!unit.can_move());
     }
 
@@ -81,14 +81,14 @@ fn combat_chinook_load_two_unload_both_free() {
     // Locomotor the short walk then completes and the rider returns to Idle.
     let mut walked: Vec<ObjectId> = Vec::new();
     for _ in 0..60 {
-        game_logic.frame += 1;
+        game_logic.timing.frame += 1;
         game_logic.update_movement_for_test(&[chinook_id, unit_a, unit_b], 1.0 / 30.0);
         game_logic
             .update_ai(&[chinook_id, unit_a, unit_b], 1.0 / 30.0)
             .expect("receiving AI operation succeeds");
         for rider in [unit_a, unit_b] {
             let unit = game_logic.host_object(rider).expect("rider");
-            if unit.contained_by.is_none()
+            if unit.transit.contained_by.is_none()
                 && unit.ai_state() == AIState::Moving
                 && !walked.contains(&rider)
             {
@@ -117,7 +117,7 @@ fn combat_chinook_load_two_unload_both_free() {
             walked.contains(&unit_id),
             "unloaded unit must walk its exit path (C++ aiFollowPath)"
         );
-        assert!(unit.contained_by.is_none(), "contained_by must clear");
+        assert!(unit.transit.contained_by.is_none(), "contained_by must clear");
         assert!(unit.can_move(), "unloaded unit must be free to move");
     }
 
@@ -163,7 +163,7 @@ fn combat_chinook_passenger_fire_damages_nearby_enemy() {
         .expect("enemy");
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (unit, fixture_partition_unit) = game_logic
             .host_object_and_partition_mut(infantry_id)
             .unwrap();
@@ -176,8 +176,8 @@ fn combat_chinook_passenger_fire_damages_nearby_enemy() {
                 ..Default::default()
             },
         );
-        unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
-        unit.target = Some(chinook_id);
+        unit.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        unit.targeting.target = Some(chinook_id);
         unit.set_contained_by_with_partition_owner(Some(chinook_id), true, fixture_partition_unit);
         unit.set_ai_state(
             AIState::Docked,
@@ -199,17 +199,17 @@ fn combat_chinook_passenger_fire_damages_nearby_enemy() {
 
     let enemy_hp_before = game_logic
         .host_object(enemy_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
 
     // Player.cpp:542-571 defaults to neutral until the map declares hostility.
     let actors = [infantry_id, chinook_id, enemy_id];
     game_logic.update_combat(&actors, 1.0 / 30.0).unwrap();
     assert_eq!(game_logic.combat_chinook_passenger_fires(), 0);
-    assert_eq!(crate::game_logic::combat::live_projectileless_delayed_count_for_test(&game_logic.combat_system), 0);
+    assert_eq!(crate::game_logic::combat::live_projectileless_delayed_count_for_test(&game_logic.weapons.combat_system), 0);
 
     game_logic.get_player_mut(0).unwrap().set_map_relationship(1, Relationship::Enemies);
-    game_logic.frame += 1;
+    game_logic.timing.frame += 1;
     game_logic.update_combat(&actors, 1.0 / 30.0).unwrap();
     assert_eq!(game_logic.combat_chinook_passenger_fires(), 1);
 
@@ -219,7 +219,7 @@ fn combat_chinook_passenger_fire_damages_nearby_enemy() {
     // the fire frame and drops once the queued shot is due (~5 frames).
     let enemy_hp_after_fire_frame = game_logic
         .host_object(enemy_id)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert_eq!(
         enemy_hp_after_fire_frame, enemy_hp_before,
@@ -227,11 +227,11 @@ fn combat_chinook_passenger_fire_damages_nearby_enemy() {
     );
     let mut enemy_hp_after = enemy_hp_after_fire_frame;
     for _ in 0..10 {
-        game_logic.frame = game_logic.frame.wrapping_add(1);
+        game_logic.timing.frame = game_logic.timing.frame.wrapping_add(1);
         game_logic.apply_owned_projectileless_delayed_damage().unwrap();
         enemy_hp_after = game_logic
             .host_object(enemy_id)
-            .map(|e| e.health.current)
+            .map(|e| e.active_body_ledger.health.current)
             .unwrap_or(0.0);
         if enemy_hp_after < enemy_hp_before {
             break;
@@ -247,7 +247,7 @@ fn combat_chinook_passenger_fire_damages_nearby_enemy() {
         "firing must not eject Combat Chinook passenger"
     );
     assert_eq!(
-        game_logic.host_object(infantry_id).unwrap().contained_by,
+        game_logic.host_object(infantry_id).unwrap().transit.contained_by,
         Some(chinook_id)
     );
 }
@@ -272,9 +272,9 @@ fn combat_chinook_capacity_full_rejects_enter() {
             )
             .expect("infantry");
         {
-            let ai_entry_frame = game_logic.frame;
+            let ai_entry_frame = game_logic.timing.frame;
             let unit = game_logic.host_object_mut(id).unwrap();
-            unit.target = Some(chinook_id);
+            unit.targeting.target = Some(chinook_id);
             unit.set_ai_state(
                 AIState::Entering,
                 ai_entry_frame,
@@ -336,9 +336,9 @@ fn combat_chinook_allows_vehicle_enter() {
         .expect("tank");
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let unit = game_logic.host_object_mut(tank_id).unwrap();
-        unit.target = Some(chinook_id);
+        unit.targeting.target = Some(chinook_id);
         unit.set_ai_state(
             AIState::Entering,
             ai_entry_frame,
@@ -368,7 +368,7 @@ fn combat_chinook_vehicle_rider_does_not_arm_weapon_set() {
         .create_object("TestTank", Team::USA, Vec3::new(2.0, 0.0, 0.0))
         .expect("tank");
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let (unit, fixture_partition_unit) =
             game_logic.host_object_and_partition_mut(tank_id).unwrap();
         crate::fixture_content::arm_with_stats(
@@ -467,28 +467,28 @@ fn listening_outpost_capacity_detect_and_payload() {
     let mut game_logic = GameLogic::new();
     let outpost_id = create_test_listening_outpost(&mut game_logic, Vec3::new(0.0, 0.0, 0.0));
     let outpost = game_logic.host_object(outpost_id).expect("outpost");
-    assert!(is_listening_outpost_template(&outpost.template_name));
+    assert!(is_listening_outpost_template(&outpost.identity.template_name));
     assert!(outpost.is_listening_outpost_style_container());
     assert!(outpost.can_contain());
     assert_eq!(
         outpost.transport_capacity(),
         LISTENING_OUTPOST_TRANSPORT_SLOTS
     );
-    assert!(outpost.passengers.passengers_allowed_to_fire);
-    assert!(outpost.passengers.armed_riders_upgrade_weapon_set);
-    assert!(outpost.detector.enabled, "listening outpost detector residual");
+    assert!(outpost.transit.passengers.passengers_allowed_to_fire);
+    assert!(outpost.transit.passengers.armed_riders_upgrade_weapon_set);
+    assert!(outpost.sensors.detector.enabled, "listening outpost detector residual");
     assert!(
-        (outpost.detector.range - LISTENING_OUTPOST_DETECTION_RANGE).abs() < 0.1,
+        (outpost.sensors.detector.range - LISTENING_OUTPOST_DETECTION_RANGE).abs() < 0.1,
         "detection range residual 300, got {}",
-        outpost.detector.range
+        outpost.sensors.detector.range
     );
     assert!(
         !outpost.status.stealthed,
         "C++ ctor sets CAN_STEALTH only; STEALTHED waits StealthDelay"
     );
-    assert!(outpost.concealment.innate_stealth);
+    assert!(outpost.sensors.concealment.innate_stealth);
     assert_eq!(
-        outpost.stealth_update.allowed_frame,
+        outpost.sensors.stealth_update.allowed_frame,
         LISTENING_OUTPOST_STEALTH_DELAY_FRAMES
     );
     // InitialPayload TankHunter × 2 residual docks when payload template available.
@@ -512,10 +512,10 @@ fn listening_outpost_capacity_detect_and_payload() {
             "payload armed riders must upgrade Listening Outpost weapon set"
         );
         assert!(
-            outpost.weapon.is_some(),
+            outpost.armament.weapon.is_some(),
             "PLAYER_UPGRADE residual binds ListeningOutpost dummy weapon"
         );
-        if let Some(dummy) = outpost.weapon.as_ref() {
+        if let Some(dummy) = outpost.armament.weapon.as_ref() {
             assert!(
                 crate::game_logic::host_combat_chinook::is_passenger_dummy_weapon(dummy),
                 "Listening Outpost dummy residual (damage ~0.1)"
@@ -530,7 +530,7 @@ fn listening_outpost_detect_stealth_in_range() {
 
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
-    game_logic.templates.get_mut("TestInfantry").unwrap().stealth_update =
+    game_logic.definitions.templates.get_mut("TestInfantry").unwrap().stealth.stealth_update =
         Some(crate::game_logic::object::StealthUpdateData {
             innate_stealth: false,
             granted_by_special_power: true,
@@ -547,13 +547,13 @@ fn listening_outpost_detect_stealth_in_range() {
         )
         .expect("stealthed enemy");
     {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         let e = game_logic.host_object_mut(stealth_id).unwrap();
         e.apply_grant_stealth(frame);
         e.set_status_detected(false);
     }
 
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     // C++ StealthDetectorUpdate ctor sleeps the first scan by
     // GameLogicRandomValue(1, DetectionRate) (StealthDetectorUpdate.cpp:70);
     // the outpost's 900ms/27f stagger wakes at some frame <= 27, so tick
@@ -567,7 +567,7 @@ fn listening_outpost_detect_stealth_in_range() {
         {
             break;
         }
-        game_logic.frame += 1;
+        game_logic.timing.frame += 1;
     }
     {
         let e = game_logic.host_object(stealth_id).expect("enemy");
@@ -586,7 +586,7 @@ fn listening_outpost_detect_stealth_in_range() {
         )
         .expect("far stealthed");
     {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         let e = game_logic.host_object_mut(far_id).unwrap();
         e.apply_grant_stealth(frame);
         e.set_status_detected(false);
@@ -595,7 +595,7 @@ fn listening_outpost_detect_stealth_in_range() {
     // Advance a full DetectionRate cycle (27f) so the staggered scan really
     // re-evaluates with the far enemy in world — fail-closed under a real scan.
     for _ in 0..40 {
-        game_logic.frame += 1;
+        game_logic.timing.frame += 1;
         game_logic.update_stealth_and_detection().unwrap();
     }
     {
@@ -612,7 +612,7 @@ fn listening_outpost_detect_stealth_in_range() {
     // physics->getVelocityMagnitude() > m_stealthSpeed
     // (StealthUpdate.cpp:390-392), not the AI moving flag.
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let o = game_logic.host_object_mut(outpost_id).unwrap();
         o.set_ai_state(
             AIState::Moving,
@@ -631,7 +631,7 @@ fn listening_outpost_detect_stealth_in_range() {
         );
     }
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let o = game_logic.host_object_mut(outpost_id).unwrap();
         o.set_ai_state(
             AIState::Idle,
@@ -651,8 +651,8 @@ fn listening_outpost_detect_stealth_in_range() {
     let allowed = game_logic
         .host_object(outpost_id)
         .unwrap()
-        .stealth_update.allowed_frame;
-    game_logic.frame = allowed;
+        .sensors.stealth_update.allowed_frame;
+    game_logic.timing.frame = allowed;
     game_logic.update_stealth_and_detection().unwrap();
     {
         let o = game_logic.host_object(outpost_id).expect("outpost");
@@ -684,8 +684,8 @@ fn tunnel_network_oneshot_spawns_two_rpg_world_objects() {
         .objects
         .registered_values()
         .filter(|o| {
-            o.producer_id == Some(tunnel_id)
-                && o.template_name
+            o.work.producer_id == Some(tunnel_id)
+                && o.identity.template_name
                     .eq_ignore_ascii_case("GLAInfantryTunnelDefender")
         })
         .map(|o| o.id)
@@ -719,8 +719,8 @@ fn tunnel_network_oneshot_spawns_two_rpg_world_objects() {
         .objects
         .registered_values()
         .filter(|o| {
-            o.producer_id == Some(tunnel_id)
-                && o.template_name
+            o.work.producer_id == Some(tunnel_id)
+                && o.identity.template_name
                     .eq_ignore_ascii_case("GLAInfantryTunnelDefender")
                 && o.is_alive()
         })
@@ -776,14 +776,14 @@ End
         .objects
         .registered_values()
         .filter(|o| {
-            o.producer_id == Some(site_id)
-                && o.template_name
+            o.work.producer_id == Some(site_id)
+                && o.identity.template_name
                     .eq_ignore_ascii_case("GLAInfantryStingerSoldier")
         })
         .map(|o| o.id)
         .collect();
     assert!(soldiers.is_empty(), "a missing SpawnPoint Drawable cannot reserve a door");
-    assert!(!logic.host_object(site_id).unwrap().spawn_behavior.schedule.replacement_times().is_empty());
+    assert!(!logic.host_object(site_id).unwrap().life.spawn_behavior.schedule.replacement_times().is_empty());
 }
 
 #[cfg(feature = "game_client")]
@@ -931,7 +931,7 @@ End
         )]).unwrap();
         world.admit_receiving_weapon_snapshot(vec![("StingerMissileWeapon".into(), weapon)]).unwrap();
         assert!(
-            world.combat_rules.projectile_definitions.get("StingerMissile").is_some_and(|profile| profile.locomotor.is_some()),
+            world.rules.combat_rules.projectile_definitions.get("StingerMissile").is_some_and(|profile| profile.locomotor.is_some()),
             "the authored missile must bind its retail locomotor before soldiers fire"
         );
         world.set_ai_definition_base(game_engine::common::ini::AIData {
@@ -959,14 +959,14 @@ End
         .create_object("GLAStingerSite", Team::GLA, Vec3::new(10.0, 2.0, 20.0))
         .expect("stinger");
 
-    logic.frame = 4;
+    logic.timing.frame = 4;
     logic.update_spawn_behavior_with_effects(
         &mut crate::game_logic::ScriptPresentationEffects {
             pristine_bones: Some(&bones(0.0, true)),
             ..Default::default()
         },
     ).unwrap();
-    peer.frame = 4;
+    peer.timing.frame = 4;
     peer.update_spawn_behavior_with_effects(
         &mut crate::game_logic::ScriptPresentationEffects {
             pristine_bones: Some(&bones(100.0, true)),
@@ -977,16 +977,16 @@ End
     let missing_site = missing.create_object(
         "GLAStingerSite", Team::GLA, Vec3::new(10.0, 2.0, 20.0),
     ).unwrap();
-    missing.frame = 4;
+    missing.timing.frame = 4;
     missing.update_spawn_behavior_with_effects(
         &mut crate::game_logic::ScriptPresentationEffects {
             pristine_bones: Some(&bones(0.0, false)),
             ..Default::default()
         },
     ).unwrap();
-    assert!(missing.host_object(missing_site).unwrap().spawn_behavior.spawn_point_exit.poses().unwrap().is_empty());
-    assert!(missing.host_object(missing_site).unwrap().spawn_behavior.spawn_point_exit.occupants().is_empty());
-    assert!(!missing.host_object(missing_site).unwrap().spawn_behavior.schedule.replacement_times().is_empty());
+    assert!(missing.host_object(missing_site).unwrap().life.spawn_behavior.spawn_point_exit.poses().unwrap().is_empty());
+    assert!(missing.host_object(missing_site).unwrap().life.spawn_behavior.spawn_point_exit.occupants().is_empty());
+    assert!(!missing.host_object(missing_site).unwrap().life.spawn_behavior.schedule.replacement_times().is_empty());
     // C++ composes the complete Object transform with each pristine matrix.
     // A +90° host Y rotation sends local +X toward world -Z; adding +90°
     // host X rotation also sends local +Z toward world -Y.
@@ -1019,7 +1019,7 @@ End
         assert!(transformed.query_pristine_world_bone_poses(
             parent, None, name, 0, 1, 0, 0,
         ).is_err());
-        transformed.frame = 4;
+        transformed.timing.frame = 4;
         transformed.update_spawn_behavior_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects {
                 pristine_bones: Some(&assets),
@@ -1027,14 +1027,14 @@ End
             },
         ).unwrap();
         let slot = if case > 0 { 1 } else { 0 };
-        let (child_id, _) = transformed.host_object(owner).unwrap().spawn_behavior.spawn_point_exit.occupants()[slot].unwrap();
+        let (child_id, _) = transformed.host_object(owner).unwrap().life.spawn_behavior.spawn_point_exit.occupants()[slot].unwrap();
         let child = transformed.host_object(child_id).unwrap();
         assert!((child.get_position().x - expected.x).abs() < 0.001);
         assert!((child.get_position().z - expected.z).abs() < 0.001);
         assert!((child.get_orientation() - expected_angle).abs() < 0.001);
     }
     let peer_positions: Vec<_> = peer.objects.registered_values()
-        .filter(|object| object.producer_id == Some(peer_site))
+        .filter(|object| object.work.producer_id == Some(peer_site))
         .map(|object| object.get_position()).collect();
     assert_eq!(peer_positions.len(), 3);
     assert!(peer_positions.iter().all(|position| position.x > 100.0));
@@ -1042,8 +1042,8 @@ End
         .objects
         .registered_values()
         .filter(|o| {
-            o.producer_id == Some(site_id)
-                && o.template_name
+            o.work.producer_id == Some(site_id)
+                && o.identity.template_name
                     .eq_ignore_ascii_case("GLAInfantryStingerSoldier")
         })
         .map(|o| (o.id, o.get_position(), o.get_orientation()))
@@ -1066,7 +1066,7 @@ End
         let obj = logic.host_object(*id).expect("held");
         assert!(obj.status.disabled_held);
         assert!(!obj.can_move());
-        assert_eq!(obj.vision.vision_range, 400.0, "child uses the admitted VisionRange");
+        assert_eq!(obj.sensors.vision.vision_range, 400.0, "child uses the admitted VisionRange");
         assert_eq!(obj.get_template().authored_ai_update_interface(), Some(true),
             "child uses the admitted AIUpdateInterface");
         assert!(!logic.skirmish_ai_auto_engage_paused(*id), "the authored AI owner is active");
@@ -1074,7 +1074,7 @@ End
 
     let site_bones = bones(0.0, true);
     for _ in 0..15 {
-        logic.frame += 1;
+        logic.timing.frame += 1;
         logic.update_spawn_behavior_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects {
                 pristine_bones: Some(&site_bones),
@@ -1086,8 +1086,8 @@ End
         .objects
         .registered_values()
         .filter(|o| {
-            o.producer_id == Some(site_id)
-                && o.template_name
+            o.work.producer_id == Some(site_id)
+                && o.identity.template_name
                     .eq_ignore_ascii_case("GLAInfantryStingerSoldier")
                 && o.is_alive()
         })
@@ -1117,34 +1117,34 @@ End
     let mut loaded = authored_world();
     saves.load_game("spawn_pose", &mut loaded).unwrap();
     let restored_site = loaded.host_object(site_id).unwrap();
-    assert_eq!(restored_site.spawn_behavior.schedule.frames_to_wait, 15);
-    assert!(restored_site.spawn_behavior.spawn_point_exit.poses().is_none());
-    assert_eq!(restored_site.spawn_behavior.spawn_point_exit.occupants().iter().flatten().count(), 3);
-    for (id, generation) in restored_site.spawn_behavior.spawn_point_exit.occupants().iter().flatten() {
+    assert_eq!(restored_site.life.spawn_behavior.schedule.frames_to_wait, 15);
+    assert!(restored_site.life.spawn_behavior.spawn_point_exit.poses().is_none());
+    assert_eq!(restored_site.life.spawn_behavior.spawn_point_exit.occupants().iter().flatten().count(), 3);
+    for (id, generation) in restored_site.life.spawn_behavior.spawn_point_exit.occupants().iter().flatten() {
         assert_ne!(*generation, 0);
-        assert_eq!(*generation, loaded.host_object(*id).unwrap().visual_object_generation,
+        assert_eq!(*generation, loaded.host_object(*id).unwrap().display.visual_object_generation,
             "saved door identity is rebound to the receiving object's admission");
     }
     for (id, position, _) in &soldiers {
         assert_eq!(loaded.host_object(*id).unwrap().get_position(), *position);
     }
     for remaining in (1..15).rev() {
-        loaded.frame += 1;
+        loaded.timing.frame += 1;
         loaded.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
-        assert_eq!(loaded.host_object(site_id).unwrap().spawn_behavior.schedule.frames_to_wait, remaining);
+        assert_eq!(loaded.host_object(site_id).unwrap().life.spawn_behavior.schedule.frames_to_wait, remaining);
     }
-    loaded.frame += 1;
+    loaded.timing.frame += 1;
     loaded.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
-    assert_eq!(loaded.host_object(site_id).unwrap().spawn_behavior.schedule.frames_to_wait, 15);
+    assert_eq!(loaded.host_object(site_id).unwrap().life.spawn_behavior.schedule.frames_to_wait, 15);
     let loaded_enemy = loaded.create_object_for_player(
         "SpawnEnemy", 1, Vec3::new(50.0, 2.0, 20.0),
     ).unwrap();
-    let loaded_hp = loaded.host_object(loaded_enemy).unwrap().health.current;
+    let loaded_hp = loaded.host_object(loaded_enemy).unwrap().active_body_ledger.health.current;
     for _ in 0..240 {
         loaded.update_with_dt(1.0 / 30.0);
-        if loaded.host_object(loaded_enemy).unwrap().health.current < loaded_hp { break; }
+        if loaded.host_object(loaded_enemy).unwrap().active_body_ledger.health.current < loaded_hp { break; }
     }
-    assert!(loaded.host_object(loaded_enemy).unwrap().health.current < loaded_hp,
+    assert!(loaded.host_object(loaded_enemy).unwrap().active_body_ledger.health.current < loaded_hp,
         "restored physical children must autonomously acquire and damage an enemy");
     // The site itself cannot fire: only the physical held children can
     // acquire this authored enemy and discharge StingerMissileWeapon into
@@ -1159,32 +1159,32 @@ End
         "SpawnEnemy", 1, Vec3::new(50.0, 2.0, 20.0),
     ).unwrap();
     assert_eq!(enemy, peer_enemy);
-    let peer_hp = peer.host_object(peer_enemy).unwrap().health.current;
-    let initial_hp = logic.host_object(enemy).unwrap().health.current;
+    let peer_hp = peer.host_object(peer_enemy).unwrap().active_body_ledger.health.current;
+    let initial_hp = logic.host_object(enemy).unwrap().active_body_ledger.health.current;
     let mut saw_target = false;
     let mut saw_owned_missile = false;
     for _ in 0..240 {
         logic.update_with_dt(1.0 / 30.0);
         saw_target |= soldiers.iter().skip(1).any(|(id, _, _)|
-            logic.host_object(*id).is_some_and(|child| child.target == Some(enemy)));
-        saw_owned_missile |= logic.combat_system.projectiles_snapshot().iter().any(|shot| {
+            logic.host_object(*id).is_some_and(|child| child.targeting.target == Some(enemy)));
+        saw_owned_missile |= logic.weapons.combat_system.projectiles_snapshot().iter().any(|shot| {
             soldiers.iter().any(|(child_id, _, _)| *child_id == shot.shooter_id)
                 && shot.target_id == Some(enemy)
                 && shot.projectile_object_name == "StingerMissile"
                 && shot.missile_motion.is_some()
                 && (shot.damage - 20.0).abs() < 0.01
         });
-        assert!(logic.host_object(blocked).unwrap().target.is_none());
-        if logic.host_object(enemy).unwrap().health.current < initial_hp {
+        assert!(logic.host_object(blocked).unwrap().targeting.target.is_none());
+        if logic.host_object(enemy).unwrap().active_body_ledger.health.current < initial_hp {
             break;
         }
     }
     assert!(saw_target, "an authored held child must autonomously acquire the enemy");
     assert!(saw_owned_missile,
         "a spawned soldier, not the site hull, must own the StingerMissile flight");
-    assert!(logic.host_object(enemy).unwrap().health.current < initial_hp,
+    assert!(logic.host_object(enemy).unwrap().active_body_ledger.health.current < initial_hp,
         "the owned missile impact must inflict real weapon damage");
-    assert_eq!(peer.host_object(peer_enemy).unwrap().health.current, peer_hp);
+    assert_eq!(peer.host_object(peer_enemy).unwrap().active_body_ledger.health.current, peer_hp);
     for victim_template in ["SpawnWorker", "SpawnStructure"] {
         let mut world = authored_world();
         let mut untouched = authored_world();
@@ -1194,7 +1194,7 @@ End
         assert_eq!(site, other_site);
         let content = bones(0.0, true);
         for owner in [&mut world, &mut untouched] {
-            owner.frame = 4;
+            owner.timing.frame = 4;
             owner.update_spawn_behavior_with_effects(
                 &mut crate::game_logic::ScriptPresentationEffects {
                     pristine_bones: Some(&content),
@@ -1203,7 +1203,7 @@ End
             ).unwrap();
         }
         let child_ids: Vec<_> = world.objects.registered_values()
-            .filter(|child| child.producer_id == Some(site))
+            .filter(|child| child.work.producer_id == Some(site))
             .map(|child| child.id)
             .collect();
         assert_eq!(child_ids.len(), 3);
@@ -1214,21 +1214,21 @@ End
         let victim = world.create_object_for_player(victim_template, 1, target_pos).unwrap();
         let other_victim = untouched.create_object_for_player(victim_template, 1, target_pos).unwrap();
         assert_eq!(victim, other_victim);
-        let hp = world.host_object(victim).unwrap().health.current;
+        let hp = world.host_object(victim).unwrap().active_body_ledger.health.current;
         let mut acquired = false;
         for _ in 0..240 {
             world.update_with_dt(1.0 / 30.0);
             acquired |= child_ids.iter().skip(1).any(|id|
-                world.host_object(*id).is_some_and(|child| child.target == Some(victim)));
-            assert!(world.host_object(child_ids[0]).unwrap().target.is_none());
-            if world.host_object(victim).unwrap().health.current < hp {
+                world.host_object(*id).is_some_and(|child| child.targeting.target == Some(victim)));
+            assert!(world.host_object(child_ids[0]).unwrap().targeting.target.is_none());
+            if world.host_object(victim).unwrap().active_body_ledger.health.current < hp {
                 break;
             }
         }
         assert!(acquired, "held child must acquire unarmed {victim_template}");
-        assert!(world.host_object(victim).unwrap().health.current < hp,
+        assert!(world.host_object(victim).unwrap().active_body_ledger.health.current < hp,
             "held child must damage unarmed {victim_template}");
-        assert_eq!(untouched.host_object(other_victim).unwrap().health.current, hp);
+        assert_eq!(untouched.host_object(other_victim).unwrap().active_body_ledger.health.current, hp);
     }
 
 }
@@ -1281,7 +1281,7 @@ End
     )]).unwrap();
     world.add_player(crate::game_logic::Player::new(0, Team::GLA, "GLA", true));
     let site = world.create_object("GLAStingerSite", Team::GLA, Vec3::ZERO).unwrap();
-    world.frame = 4;
+    world.timing.frame = 4;
     world.update_spawn_behavior_with_effects(
         &mut crate::game_logic::ScriptPresentationEffects {
             pristine_bones: Some(&assets),
@@ -1289,10 +1289,10 @@ End
         },
     ).unwrap();
     let children: Vec<_> = world.objects.registered_values()
-        .filter(|object| object.producer_id == Some(site)).collect();
+        .filter(|object| object.work.producer_id == Some(site)).collect();
     assert_eq!(children.len(), 3, "retail W3D must expose three available SpawnPoints");
     assert!(children.iter().all(|child| child.status.disabled_held));
-    assert_eq!(world.players[&0].power_produced, 0, "SpawnPoint HELD debits power before the next tick");
+    assert_eq!(world.roster.players[&0].power_produced, 0, "SpawnPoint HELD debits power before the next tick");
     assert!(children.iter().any(|child| child.get_position().x != 0.0 || child.get_position().z != 0.0));
 }
 
@@ -1308,14 +1308,14 @@ fn special_power_create_expresses_shared_n_sync_ready_now() {
     player
         .authored_special_power_timers
         .insert("specialpowerspydrone".into(), 60.0);
-    logic.players.insert(0, player);
+    logic.roster.players.insert(0, player);
 
     let mut tpl = ThingTemplate::new("AmericaCommandCenter");
     tpl.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(2000.0);
-    tpl.has_special_power_create = true;
-    tpl.special_power_modules.push(SpecialPowerModuleMetadata {
+    tpl.modules.has_special_power_create = true;
+    tpl.powers.special_power_modules.push(SpecialPowerModuleMetadata {
         source_index: 0,
         module_tag: Some("ModuleTag_SpyDrone".into()),
         module_kind: SpecialPowerModuleKind::SpecialAbility,
@@ -1333,7 +1333,7 @@ fn special_power_create_expresses_shared_n_sync_ready_now() {
         cash_bounty: None,
         reference_object: None,
 });
-    tpl.special_power_modules.push(SpecialPowerModuleMetadata {
+    tpl.powers.special_power_modules.push(SpecialPowerModuleMetadata {
         source_index: 1,
         module_tag: Some("ModuleTag_Scripted".into()),
         module_kind: SpecialPowerModuleKind::SpecialAbility,
@@ -1351,12 +1351,12 @@ fn special_power_create_expresses_shared_n_sync_ready_now() {
         cash_bounty: None,
         reference_object: None,
 });
-    logic.templates.insert("AmericaCommandCenter".into(), tpl);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), tpl);
 
     let id = logic
         .create_object_for_player("AmericaCommandCenter", 0, Vec3::ZERO)
         .expect("cc");
-    let player = logic.players.get(&0).expect("player");
+    let player = logic.roster.players.get(&0).expect("player");
     assert_eq!(
         player
             .authored_special_power_timers
@@ -1398,7 +1398,7 @@ fn spawned_require_spawner_kills_children_through_their_own_die_modules() {
     let children: Vec<_> = logic
         .objects
         .registered_values()
-        .filter(|o| o.producer_id == Some(nest))
+        .filter(|o| o.work.producer_id == Some(nest))
         .map(|o| o.id)
         .collect();
     assert_eq!(children.len(), 2);
@@ -1410,8 +1410,8 @@ fn spawned_require_spawner_kills_children_through_their_own_die_modules() {
             .host_object(id)
             .expect("SlowDeath retains the killed child");
         assert!(child.status.effectively_dead, "child was killed");
-        assert!(child.slow_death.is_some(), "child's own SlowDeath ran");
-        assert!(child.producer_id.is_none(), "producer cleared first");
+        assert!(child.life.slow_death.is_some(), "child's own SlowDeath ran");
+        assert!(child.work.producer_id.is_none(), "producer cleared first");
     }
 }
 
@@ -1438,7 +1438,7 @@ fn spawn_behavior_die_mux_blocks_excluded_death_type_before_roster_cleanup() {
     let child = logic
         .objects
         .registered_values()
-        .find(|object| object.producer_id == Some(nest))
+        .find(|object| object.work.producer_id == Some(nest))
         .map(|object| object.id)
         .expect("one spawned child");
 
@@ -1452,7 +1452,7 @@ fn spawn_behavior_die_mux_blocks_excluded_death_type_before_roster_cleanup() {
 
     let child_object = logic.host_object(child).expect("child remains registered");
     assert!(!child_object.status.effectively_dead);
-    assert_eq!(child_object.producer_id, Some(nest));
+    assert_eq!(child_object.work.producer_id, Some(nest));
 }
 
 #[test]
@@ -1465,7 +1465,7 @@ fn authored_upgrade_die_removes_each_modules_upgrade_from_producer_like_cpp() {
         let mut ini = game_engine::common::ini::INI::new();
         ini.with_inline_source(&format!("Upgrade {upgrade}\nType = OBJECT\nEnd\n"), |ini| {
             ini.read_line()?;
-            logic.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
+            logic.definitions.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
         })
         .expect("upgrade def");
     }
@@ -1485,7 +1485,7 @@ fn authored_upgrade_die_removes_each_modules_upgrade_from_producer_like_cpp() {
     let child = logic
         .create_object_for_player("FixtureGenericChild", 1, Vec3::new(20.0, 0.0, 0.0))
         .expect("child");
-    logic.host_object_mut(child).unwrap().producer_id = Some(producer);
+    logic.host_object_mut(child).unwrap().work.producer_id = Some(producer);
     assert!(
         logic
             .host_object(producer)
@@ -1520,7 +1520,7 @@ fn create_installs_upgrade_die_from_authored_module_without_template_name_sniff(
         logic
             .host_object(generic)
             .unwrap()
-            .death_effects.upgrade_die
+            .life.death_effects.upgrade_die
             .as_ref()
             .map(|ud| ud.upgrade_to_remove.as_str()),
         Some("Upgrade_FixtureGeneric"),
@@ -1530,7 +1530,7 @@ fn create_installs_upgrade_die_from_authored_module_without_template_name_sniff(
         .create_object_for_player("AmericaVehicleScoutDrone", 1, Vec3::new(30.0, 0.0, 0.0))
         .expect("named");
     assert!(
-        logic.host_object(named).unwrap().death_effects.upgrade_die.is_none(),
+        logic.host_object(named).unwrap().life.death_effects.upgrade_die.is_none(),
         "retail drone name without authored UpgradeDie installs nothing"
     );
 }

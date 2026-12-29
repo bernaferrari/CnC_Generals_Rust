@@ -59,7 +59,7 @@ impl<'a> CommandExecutor<'a> {
         let resolved = if template_name.trim().is_empty() {
             units.iter().find_map(|&unit_id| {
                 self.game_logic.host_object(unit_id).and_then(|obj| {
-                    obj.building_data.as_ref().and_then(|b| {
+                    obj.work.building_data.as_ref().and_then(|b| {
                         b.production_queue
                             .iter()
                             .find(|i| !i.is_upgrade())
@@ -135,7 +135,7 @@ impl<'a> CommandExecutor<'a> {
         }
         let moved = self.game_logic.host_object_mut(*producer)
             .filter(|o| o.owner_player_id == Some(self.current_player_id) && o.is_alive() && !o.status.sold)
-            .and_then(|o| o.building_data.as_mut())
+            .and_then(|o| o.work.building_data.as_mut())
             .is_some_and(|b| b.promote_waiting_unit(index as usize, depth as usize, earlier, later));
         if moved { CommandResult::Success } else { CommandResult::InvalidCommand }
     }

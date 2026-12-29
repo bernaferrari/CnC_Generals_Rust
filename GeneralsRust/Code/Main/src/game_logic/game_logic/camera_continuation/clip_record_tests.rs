@@ -37,9 +37,9 @@ fn map_file(dir: &std::path::Path, draw: bool) -> String {
     path.to_str().unwrap().into()
 }
 fn setup(world: &mut GameLogic) {
-    world.session_view.target = Vec3::new(1000., 0., 1000.);
+    world.view.session_view.target = Vec3::new(1000., 0., 1000.);
     world
-        .session_view
+        .view.session_view
         .camera
         .native_camera
         .initialize_map(0., 300., 37.5, 0.);
@@ -50,7 +50,7 @@ fn setup(world: &mut GameLogic) {
     ));
 }
 fn far_is_extended(world: &GameLogic) -> bool {
-    let p = world.session_view.camera.projection_matrix * glam::Vec4::new(0., 0., -2000., 1.);
+    let p = world.view.session_view.camera.projection_matrix * glam::Vec4::new(0., 0., -2000., 1.);
     p.z < p.w
 }
 #[test]
@@ -77,7 +77,7 @@ fn actual_receiving_map_clip_rules_ignore_foreign_map_and_ambient_definition() {
             assert!(a.load_map(&a_path));
             assert!(b.load_map(&b_path));
             assert_eq!(
-                a.session_view
+                a.view.session_view
                     .camera
                     .shake_policy
                     .current()
@@ -85,7 +85,7 @@ fn actual_receiving_map_clip_rules_ignore_foreign_map_and_ambient_definition() {
                 3.
             );
             assert_eq!(
-                b.session_view
+                b.view.session_view
                     .camera
                     .shake_policy
                     .current()
@@ -95,22 +95,22 @@ fn actual_receiving_map_clip_rules_ignore_foreign_map_and_ambient_definition() {
             setup(&mut a);
             setup(&mut b);
             assert!(
-                !a.session_view
+                !a.view.session_view
                     .camera
                     .clip_policy
                     .current()
                     .draw_entire_terrain
             );
             assert!(
-                b.session_view
+                b.view.session_view
                     .camera
                     .clip_policy
                     .current()
                     .draw_entire_terrain
             );
             // A real foreign global differs deliberately; production kernel must not read it.
-            let old = game_engine::common::global_data::read().draw_entire_terrain;
-            game_engine::common::global_data::write().draw_entire_terrain = true;
+            let old = game_engine::common::global_data::read().terrain.draw_entire_terrain;
+            game_engine::common::global_data::write().terrain.draw_entire_terrain = true;
             let b_before = b.capture_camera_continuation().unwrap();
             a.commit_native_camera_with_effects(&mut Default::default())
                 .unwrap();
@@ -122,7 +122,7 @@ fn actual_receiving_map_clip_rules_ignore_foreign_map_and_ambient_definition() {
             let a_before = a.capture_camera_continuation().unwrap();
             b.reset();
             assert_eq!(
-                b.session_view
+                b.view.session_view
                     .camera
                     .shake_policy
                     .current()
@@ -130,7 +130,7 @@ fn actual_receiving_map_clip_rules_ignore_foreign_map_and_ambient_definition() {
                 1.
             );
             assert!(
-                !b.session_view
+                !b.view.session_view
                     .camera
                     .clip_policy
                     .current()
@@ -139,7 +139,7 @@ fn actual_receiving_map_clip_rules_ignore_foreign_map_and_ambient_definition() {
             assert_eq!(a_before, a.capture_camera_continuation().unwrap());
             a.reset();
             assert_eq!(
-                a.session_view
+                a.view.session_view
                     .camera
                     .shake_policy
                     .current()
@@ -147,13 +147,13 @@ fn actual_receiving_map_clip_rules_ignore_foreign_map_and_ambient_definition() {
                 1.
             );
             assert!(
-                a.session_view
+                a.view.session_view
                     .camera
                     .clip_policy
                     .current()
                     .draw_entire_terrain
             );
-            game_engine::common::global_data::write().draw_entire_terrain = old;
+            game_engine::common::global_data::write().terrain.draw_entire_terrain = old;
         },
     );
 }
@@ -174,8 +174,8 @@ fn typed_record_preserves_pending_clip_inputs() {
             ..Default::default()
         })
         .unwrap();
-    let saved_shake = source.session_view.camera.shake_policy;
-    let installed = source.session_view.camera.projection_matrix;
+    let saved_shake = source.view.session_view.camera.shake_policy;
+    let installed = source.view.session_view.camera.projection_matrix;
     let bytes = source.capture_camera_continuation().unwrap();
     let peer = GameLogic::new();
     let peer_before = peer.capture_camera_continuation().unwrap();
@@ -183,11 +183,11 @@ fn typed_record_preserves_pending_clip_inputs() {
     restored
         .admit_camera_continuation(GameLogic::decode_camera_continuation(&bytes).unwrap())
         .unwrap();
-    assert_eq!(restored.session_view.camera.projection_matrix, installed);
-    assert_eq!(restored.session_view.camera.shake_policy, saved_shake);
+    assert_eq!(restored.view.session_view.camera.projection_matrix, installed);
+    assert_eq!(restored.view.session_view.camera.shake_policy, saved_shake);
     assert!(
         restored
-            .session_view
+            .view.session_view
             .camera
             .clip_policy
             .current()

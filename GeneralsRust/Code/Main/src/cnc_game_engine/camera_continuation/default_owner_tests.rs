@@ -7,12 +7,12 @@ fn native_view_admission_preserves_script_defaults() {
     let mut source = GameLogic::new();
     let mut native = super::tests::fixture();
     super::tests::fixture_on_owner(&mut native, &mut source);
-    source.session_view.scripted.script_default_camera_pitch = 0.625;
+    source.view.session_view.scripted.script_default_camera_pitch = 0.625;
     source
-        .session_view
+        .view.session_view
         .scripted
         .script_default_camera_max_height = 1.75;
-    let decoded = roundtrip_record(&record_for_camera(&native, &source.session_view.camera)).unwrap();
+    let decoded = roundtrip_record(&record_for_camera(&native, &source.view.session_view.camera)).unwrap();
     let logic =
         GameLogic::decode_camera_continuation(&source.capture_camera_continuation().unwrap())
             .unwrap();
@@ -31,7 +31,7 @@ fn native_view_admission_preserves_script_defaults() {
     // defaults belong to the Logic continuation, outside the native sidecar.
     restored
         .0
-        .admit_session_camera_fields(&mut receiving.session_view.camera);
+        .admit_session_camera_fields(&mut receiving.view.session_view.camera);
     assert_eq!(receiving.script_default_camera_max_height(), 1.75);
     assert_eq!(receiving.script_default_camera_pitch(), 0.625);
 }

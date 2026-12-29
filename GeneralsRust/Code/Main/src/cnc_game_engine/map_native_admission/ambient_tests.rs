@@ -44,18 +44,18 @@ fn defection_timer_uses_receiving_drawable_and_misc_audio() {
                     .unwrap()
                     .set_map_relationship(1, game_engine::common::game_common::Relationship::Enemies);
                 {
-                    let mut assets = world.world_services.common().ini.asset_defs.write();
+                    let mut assets = world.services.world_services.common().ini.asset_defs.write();
                     let misc = &mut assets.misc_audio;
                     misc.defector_timer_tick_sound = AudioEventRTS::from_event_name(tick.into());
                     misc.defector_timer_ding_sound = AudioEventRTS::from_event_name(ding.into());
                 }
                 world
-                    .world_services
+                    .services.world_services
                     .common()
                     .system
                     .runtime_global_data
                     .write()
-                    .selection_flash_house_color = true;
+                    .controls.selection_flash_house_color = true;
                 world
             };
             let tick = "ReceivingDefectionTick";
@@ -93,7 +93,7 @@ fn defection_timer_uses_receiving_drawable_and_misc_audio() {
                     world
                         .host_object_mut(victim)
                         .unwrap()
-                        .appearance.custom_indicator_color = Some(0xffff0000);
+                        .display.appearance.custom_indicator_color = Some(0xffff0000);
                     (caster, victim)
                 };
             let (caster, victim) = create_actors(&mut playing, &mut attempt.effects());
@@ -114,7 +114,7 @@ fn defection_timer_uses_receiving_drawable_and_misc_audio() {
                         })
                         .collect::<Vec<_>>()
                 };
-                world.frame = 10;
+                world.timing.frame = 10;
                 world.queued_audio_events.clear();
                 assert!(
                     world
@@ -130,7 +130,7 @@ fn defection_timer_uses_receiving_drawable_and_misc_audio() {
                 let object = world.host_object(victim).unwrap();
                 assert_eq!(object.is_selection_flashing(), has_drawable);
                 assert_eq!(
-                    object.appearance.selection_flash.color,
+                    object.display.appearance.selection_flash.color,
                     has_drawable.then_some([0.25, -0.25, -0.25])
                 );
                 assert!(object.is_undetected_defector());
@@ -138,11 +138,11 @@ fn defection_timer_uses_receiving_drawable_and_misc_audio() {
                 world
                     .host_object_mut(victim)
                     .unwrap()
-                    .interactions.defection_helper
+                    .abilities.interactions.defection_helper
                     .as_mut()
                     .unwrap()
                     .flash_phase = 1.75;
-                world.frame = 290;
+                world.timing.frame = 290;
                 world.queued_audio_events.clear();
                 world
                     .update_ai_with_effects(&[victim], 1.0 / 30.0, &mut attempt.effects())
@@ -150,7 +150,7 @@ fn defection_timer_uses_receiving_drawable_and_misc_audio() {
                 let helper = world
                     .host_object(victim)
                     .unwrap()
-                    .interactions.defection_helper
+                    .abilities.interactions.defection_helper
                     .as_ref()
                     .unwrap();
                 assert_eq!(helper.flash_this_frame, has_drawable);
@@ -162,7 +162,7 @@ fn defection_timer_uses_receiving_drawable_and_misc_audio() {
                     assert!(cue_names(world).is_empty());
                 }
 
-                world.frame = 310;
+                world.timing.frame = 310;
                 let object = world.host_object_mut(victim).unwrap();
                 object.set_status_firing_weapon(true);
                 assert!(
@@ -174,11 +174,11 @@ fn defection_timer_uses_receiving_drawable_and_misc_audio() {
                     .update_ai_with_effects(&[victim], 1.0 / 30.0, &mut attempt.effects())
                     .unwrap();
                 let object = world.host_object(victim).unwrap();
-                let helper = object.interactions.defection_helper.as_ref().unwrap();
+                let helper = object.abilities.interactions.defection_helper.as_ref().unwrap();
                 assert!(!helper.undetected_defector);
                 assert_eq!(helper.final_white_flash, has_drawable);
                 assert_eq!(
-                    object.appearance.selection_flash.color,
+                    object.display.appearance.selection_flash.color,
                     has_drawable.then_some([1.0; 3])
                 );
                 if has_drawable {
@@ -242,14 +242,14 @@ End
                     .get_player_mut(0)
                     .unwrap()
                     .set_map_relationship(1, game_engine::common::game_common::Relationship::Enemies);
-                let common = world.world_services.common();
+                let common = world.services.world_services.common();
                 common.ini.asset_defs.write().misc_audio.defector_timer_tick_sound =
                     AudioEventRTS::from_event_name(tick.into());
                 common
                     .system
                     .runtime_global_data
                     .write()
-                    .selection_flash_saturation_factor = 0.75;
+                    .controls.selection_flash_saturation_factor = 0.75;
                 world
             };
             let mut playing = fixture_world("ReceivingCaptureTick");
@@ -284,8 +284,8 @@ End
                         .unwrap()
                         .unwrap();
                     let object = world.host_object_mut(source).unwrap();
-                    object.appearance.custom_indicator_color = Some(0xffff00ff);
-                    object.target = Some(target);
+                    object.display.appearance.custom_indicator_color = Some(0xffff00ff);
+                    object.targeting.target = Some(target);
                     object.restore_ai_state(AIState::Capturing);
                     (source, target)
                 };
@@ -307,12 +307,12 @@ End
                     (&mut playing, bound, expected_pulse),
                     (&mut peer, unbound, false),
                 ] {
-                    world.frame = 100 + offset;
+                    world.timing.frame = 100 + offset;
                     world.queued_audio_events.clear();
                     world
                         .update_ai_with_effects(&[source], 1.0 / 30.0, &mut attempt.effects())
                         .unwrap();
-                    let channel = world.host_object(source).unwrap().interactions.capture_channel.unwrap();
+                    let channel = world.host_object(source).unwrap().abilities.interactions.capture_channel.unwrap();
                     assert_eq!(channel.phase, CaptureChannelPhase::Preparing);
                     if offset != 0 {
                         let queued: Vec<_> = world
@@ -325,7 +325,7 @@ End
                     }
                     if emit {
                         assert_eq!(
-                            world.host_object(target).unwrap().appearance.selection_flash.color,
+                            world.host_object(target).unwrap().display.appearance.selection_flash.color,
                             Some([0.375, -0.375, 0.375]),
                         );
                     }
@@ -350,15 +350,15 @@ End
             }
             assert!(expected_phase > 2.0, "the fixture must cross a flash edge");
             assert_eq!(
-                playing.host_object(bound.0).unwrap().interactions.capture_flash_phase,
+                playing.host_object(bound.0).unwrap().abilities.interactions.capture_flash_phase,
                 expected_phase,
             );
             assert_eq!(
-                playing.host_object(silent.0).unwrap().interactions.capture_flash_phase,
+                playing.host_object(silent.0).unwrap().abilities.interactions.capture_flash_phase,
                 0.0
             );
             assert_eq!(
-                peer.host_object(unbound.0).unwrap().interactions.capture_flash_phase,
+                peer.host_object(unbound.0).unwrap().abilities.interactions.capture_flash_phase,
                 0.0
             );
         },
@@ -524,7 +524,7 @@ fn authored_helicopter_slow_death_stops_only_its_drawable_ambient() {
                         world
                             .host_object(actor)
                             .unwrap()
-                            .native_die_runtime
+                            .life.native_die_runtime
                             .slow_death
                             .and_then(|death| death.helicopter)
                             .is_some_and(|flight| !flight.retired)
@@ -721,7 +721,7 @@ fn authored_jet_ai_controls_ambient_without_overriding_script() {
                     "AmbientPlacement2",
                     ScriptActionType::DisableObjectSound,
                 );
-                world.host_object_mut(actor).unwrap().navigation.waiting_for_path = true;
+                world.host_object_mut(actor).unwrap().motion.navigation.waiting_for_path = true;
                 world
                     .tick_jet_ai_update_all_with_effects(&mut attempt.effects())
                     .unwrap();
@@ -752,13 +752,13 @@ fn authored_jet_ai_controls_ambient_without_overriding_script() {
                     mixer.process_request_list();
                     resumed
                 };
-                world.host_object_mut(actor).unwrap().navigation.waiting_for_path = false;
+                world.host_object_mut(actor).unwrap().motion.navigation.waiting_for_path = false;
                 world
                     .tick_jet_ai_update_all_with_effects(&mut attempt.effects())
                     .unwrap();
                 let playing = device.lock().unwrap().contains_audio_handle(resumed);
                 assert!(!playing, "parked aircraft stops the resumed ambient");
-                world.host_object_mut(actor).unwrap().navigation.waiting_for_path = true;
+                world.host_object_mut(actor).unwrap().motion.navigation.waiting_for_path = true;
                 world
                     .tick_jet_ai_update_all_with_effects(&mut attempt.effects())
                     .unwrap();

@@ -35,7 +35,7 @@ fn world_with_duration(duration: Option<&str>) -> (GameLogic, ObjectId, ObjectId
             .unwrap()
             .is_kind_of(crate::game_logic::KindOf::RepairPad)
     );
-    game.host_object_mut(drone).unwrap().producer_id = Some(master);
+    game.host_object_mut(drone).unwrap().work.producer_id = Some(master);
     (game, dock, master, drone)
 }
 
@@ -44,26 +44,26 @@ fn repair_drone_receiving_body_records_dock_source_and_isolates_peer() {
     let (mut game, dock, master, drone) = world();
     let (peer, peer_dock, peer_master, peer_drone) = world();
     assert_eq!((dock, master, drone), (peer_dock, peer_master, peer_drone));
-    game.frame = 23;
+    game.timing.frame = 23;
     game.heal_slave_drone_with_repair_dock(dock, master);
     let recipient = game.host_object(drone).unwrap();
-    assert_eq!(recipient.health.current, 100.0);
-    assert_eq!(recipient.previous_health, 20.0);
-    assert_eq!(recipient.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(recipient.damage.last_damage_source, Some(dock));
-    assert_eq!(recipient.last_healing_timestamp, Some(23));
-    assert_eq!(peer.host_object(drone).unwrap().health.current, 20.0);
-    assert_eq!(game.host_object(master).unwrap().health.current, 20.0);
+    assert_eq!(recipient.active_body_ledger.health.current, 100.0);
+    assert_eq!(recipient.active_body_ledger.previous_health, 20.0);
+    assert_eq!(recipient.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
+    assert_eq!(recipient.condition.damage.last_damage_source, Some(dock));
+    assert_eq!(recipient.active_body_ledger.last_healing_timestamp, Some(23));
+    assert_eq!(peer.host_object(drone).unwrap().active_body_ledger.health.current, 20.0);
+    assert_eq!(game.host_object(master).unwrap().active_body_ledger.health.current, 20.0);
 }
 
 #[test]
 fn seeking_repair_master_records_receiving_body_history_before_drone() {
     use crate::game_logic::AIState;
     let (mut game, dock, master, drone) = world();
-    game.frame = 29;
-    let frame = game.frame;
+    game.timing.frame = 29;
+    let frame = game.timing.frame;
     let object = game.host_object_mut(master).unwrap();
-    object.target = Some(dock);
+    object.targeting.target = Some(dock);
     object.set_ai_state(
         AIState::SeekingRepair,
         frame,
@@ -71,17 +71,17 @@ fn seeking_repair_master_records_receiving_body_history_before_drone() {
     );
     // This control starts after DockUpdate has admitted the active docker;
     // approach movement is exercised by the separate docking fixtures.
-    game.host_object_mut(dock).unwrap().docking.active_docker = Some(master);
+    game.host_object_mut(dock).unwrap().work.docking.active_docker = Some(master);
     let _ = game.update_support_states(&[master], 1.0 / 30.0);
     let object = game.host_object(master).unwrap();
-    assert!(object.health.current > 20.0);
-    assert_eq!(object.previous_health, 20.0);
-    assert_eq!(object.last_damage_info_type, Some(DamageType::Healing));
-    assert_eq!(object.damage.last_damage_source, Some(dock));
-    assert_eq!(object.last_healing_timestamp, Some(29));
+    assert!(object.active_body_ledger.health.current > 20.0);
+    assert_eq!(object.active_body_ledger.previous_health, 20.0);
+    assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
+    assert_eq!(object.condition.damage.last_damage_source, Some(dock));
+    assert_eq!(object.active_body_ledger.last_healing_timestamp, Some(29));
     let recipient = game.host_object(drone).unwrap();
-    assert_eq!(recipient.health.current, 100.0);
-    assert_eq!(recipient.damage.last_damage_source, Some(dock));
+    assert_eq!(recipient.active_body_ledger.health.current, 100.0);
+    assert_eq!(recipient.condition.damage.last_damage_source, Some(dock));
 }
 
 #[test]
@@ -92,34 +92,34 @@ fn repair_action_default_is_one_frame_and_completes_on_next_action() {
             .unwrap()
             .thing()
             .template
-            .repair_dock_frames_for_full_heal,
+            .docking.repair_dock_frames_for_full_heal,
         Some(1.0)
     );
-    game.frame = 3;
+    game.timing.frame = 3;
     assert!(game.repair_dock_action_owned(dock, master));
-    assert_eq!(game.host_object(master).unwrap().health.current, 100.0);
+    assert_eq!(game.host_object(master).unwrap().active_body_ledger.health.current, 100.0);
     assert_eq!(
-        game.host_object(dock).unwrap().docking.repair.last_repair,
+        game.host_object(dock).unwrap().work.docking.repair.last_repair,
         Some(master)
     );
     assert_eq!(
-        game.host_object(dock).unwrap().docking.repair.health_per_frame,
+        game.host_object(dock).unwrap().work.docking.repair.health_per_frame,
         80.0
     );
     game.host_object_mut(drone)
         .unwrap()
         .internal_change_health(-40.0);
-    game.frame = 4;
+    game.timing.frame = 4;
     assert!(!game.repair_dock_action_owned(dock, master));
     assert_eq!(
-        game.host_object(drone).unwrap().health.current,
+        game.host_object(drone).unwrap().active_body_ledger.health.current,
         60.0,
         "full master exits before healing its drone"
     );
     let dock = game.host_object(dock).unwrap();
-    assert_eq!(dock.docking.repair.last_repair, None);
+    assert_eq!(dock.work.docking.repair.last_repair, None);
     assert_eq!(
-        dock.docking.repair.health_per_frame, 80.0,
+        dock.work.docking.repair.health_per_frame, 80.0,
         "completion clears identity, not cached float"
     );
 }
@@ -131,9 +131,9 @@ fn repair_action_caches_zero_and_does_not_switch_cached_docker() {
         .unwrap()
         .restore_repair_dock_state(3.0, Some(master), 0.0);
     assert!(game.repair_dock_action_owned(dock, master));
-    assert_eq!(game.host_object(master).unwrap().health.current, 20.0);
+    assert_eq!(game.host_object(master).unwrap().active_body_ledger.health.current, 20.0);
     assert_eq!(
-        game.host_object(dock).unwrap().docking.repair.health_per_frame,
+        game.host_object(dock).unwrap().work.docking.repair.health_per_frame,
         0.0
     );
     game.host_object_mut(dock)
@@ -143,13 +143,13 @@ fn repair_action_caches_zero_and_does_not_switch_cached_docker() {
         .unwrap()
         .internal_change_health(-50.0);
     assert!(game.repair_dock_action_owned(dock, drone));
-    assert_eq!(game.host_object(drone).unwrap().health.current, 57.0);
+    assert_eq!(game.host_object(drone).unwrap().active_body_ledger.health.current, 57.0);
     assert_eq!(
-        game.host_object(dock).unwrap().docking.repair.last_repair,
+        game.host_object(dock).unwrap().work.docking.repair.last_repair,
         Some(master)
     );
     assert_eq!(
-        game.host_object(dock).unwrap().docking.repair.health_per_frame,
+        game.host_object(dock).unwrap().work.docking.repair.health_per_frame,
         7.0
     );
 }
@@ -163,24 +163,24 @@ fn repair_action_retains_fractional_frames_and_exact_near_max_gate() {
             .unwrap()
             .thing()
             .template
-            .repair_dock_frames_for_full_heal,
+            .docking.repair_dock_frames_for_full_heal,
         Some(frames)
     );
     let current = f32::from_bits(100.0_f32.to_bits() - 1);
-    game.host_object_mut(master).unwrap().health.current = current;
-    game.frame = 19;
+    game.host_object_mut(master).unwrap().active_body_ledger.health.current = current;
+    game.timing.frame = 19;
     assert!(
         game.repair_dock_action_owned(dock, master),
         "no 0.01 completion epsilon"
     );
     assert_eq!(
-        game.host_object(master).unwrap().last_healing_timestamp,
+        game.host_object(master).unwrap().active_body_ledger.last_healing_timestamp,
         Some(19)
     );
     assert_eq!(
         game.host_object(dock)
             .unwrap()
-            .docking.repair.health_per_frame
+            .work.docking.repair.health_per_frame
             .to_bits(),
         ((100.0 - current) / frames).to_bits()
     );
@@ -195,27 +195,27 @@ fn seeking_repair_consumes_one_logic_action_independent_of_display_delta() {
         (&mut game, dock, master),
         (&mut peer, peer_dock, peer_master),
     ] {
-        let frame = world.frame;
+        let frame = world.timing.frame;
         let object = world.host_object_mut(master).unwrap();
-        object.target = Some(dock);
+        object.targeting.target = Some(dock);
         object.set_ai_state(
             AIState::SeekingRepair,
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        world.host_object_mut(dock).unwrap().docking.active_docker = Some(master);
+        world.host_object_mut(dock).unwrap().work.docking.active_docker = Some(master);
     }
     let _ = game.update_support_states(&[master], 1.0 / 30.0);
     let _ = peer.update_support_states(&[peer_master], 0.5);
     assert_eq!(
-        game.host_object(master).unwrap().health.current.to_bits(),
+        game.host_object(master).unwrap().active_body_ledger.health.current.to_bits(),
         (20.0_f32 + 80.0 / 3.0).to_bits()
     );
     assert_eq!(
-        game.host_object(master).unwrap().health.current.to_bits(),
+        game.host_object(master).unwrap().active_body_ledger.health.current.to_bits(),
         peer.host_object(peer_master)
             .unwrap()
-            .health
+            .active_body_ledger.health
             .current
             .to_bits()
     );
@@ -224,7 +224,7 @@ fn seeking_repair_consumes_one_logic_action_independent_of_display_delta() {
         AIState::SeekingRepair
     );
     assert_eq!(
-        game.host_object(dock).unwrap().docking.active_docker,
+        game.host_object(dock).unwrap().work.docking.active_docker,
         Some(master)
     );
 }

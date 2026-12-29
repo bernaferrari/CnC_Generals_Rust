@@ -23,18 +23,18 @@ impl GameLogic {
             obj.authored_primary_weapon_names(),
             Some(true),
         );
-        obj.upgrades.applied_upgrades
+        obj.armament.upgrades.applied_upgrades
             .insert(UPGRADE_AMERICA_LASER_MISSILES.to_string());
-        let laser = has_laser_missiles_upgrade(&obj.upgrades.applied_upgrades);
+        let laser = has_laser_missiles_upgrade(&obj.armament.upgrades.applied_upgrades);
         let mut w = raptor_weapon(king, laser);
         // Preserve fire clock if already mid-combat.
-        if let Some(prev) = obj.weapon.as_ref() {
+        if let Some(prev) = obj.armament.weapon.as_ref() {
             w.last_fire_time = prev.last_fire_time;
         }
         // C++ WeaponBonusUpgrade updates the existing Raptor weapon in place;
         // retain its current barrel cursor rather than treating this as a
         // WeaponSet replacement.
-        obj.weapon = Some(w);
+        obj.armament.weapon = Some(w);
         true
     }
 }

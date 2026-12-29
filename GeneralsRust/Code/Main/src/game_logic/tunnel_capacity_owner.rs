@@ -8,16 +8,16 @@ impl super::GameLogic {
 
     fn install_tunnel_capacity(&mut self, capacity: i32) {
         self.cave_networks_mut().set_capacity(capacity);
-        self.infrastructure.tunnel_network.set_capacity(capacity);
+        self.economy.infrastructure.tunnel_network.set_capacity(capacity);
     }
 
     pub(crate) fn admit_tunnel_capacity_baseline(&mut self, capacity: i32) {
-        self.combat_rules.tunnel_capacity_base = capacity;
+        self.rules.combat_rules.tunnel_capacity_base = capacity;
         self.install_tunnel_capacity(capacity);
     }
 
     pub(crate) fn restore_tunnel_capacity_baseline(&mut self) {
-        self.install_tunnel_capacity(self.combat_rules.tunnel_capacity_base);
+        self.install_tunnel_capacity(self.rules.combat_rules.tunnel_capacity_base);
     }
 
     /// Admit ordered application sources before loading a world.
@@ -42,7 +42,7 @@ impl super::GameLogic {
         sources: &[String],
     ) -> Result<(), String> {
         let mut rules = TunnelCapacityRules {
-            max_capacity: self.combat_rules.tunnel_capacity_base,
+            max_capacity: self.rules.combat_rules.tunnel_capacity_base,
         };
         for source in sources {
             rules = rules.overlay_ini_text(source)?;

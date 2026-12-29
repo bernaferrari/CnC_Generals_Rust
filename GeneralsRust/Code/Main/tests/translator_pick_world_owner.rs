@@ -9,7 +9,7 @@ fn world_at(position: Vec3) -> (GameLogic, u32) {
         .set_health(100.0)
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Infantry);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object_for_player("PickOwnerUnit", 1, position)
         .unwrap();

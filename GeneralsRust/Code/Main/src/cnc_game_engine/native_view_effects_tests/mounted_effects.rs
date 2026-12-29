@@ -48,7 +48,7 @@ Object EmpSparkSphereFixture
 End
 ";
     let mut world = GameLogic::new();
-    world.frame = 40;
+    world.timing.frame = 40;
     world
         .admit_receiving_module_content(
             crate::assets::ReceivingObjectContent::from_sources([
@@ -122,7 +122,7 @@ End
         victim
     };
     for frame in 40..=43 {
-        assert_eq!(world.frame, frame);
+        assert_eq!(world.timing.frame, frame);
         assert_eq!(world.supw_patriot_emp_sparks_spawned(), 0);
         let (_, _, drawables) = client.split_frame_snow_and_drawable_owner();
         let mut view = NativeRendererViewEffects::new(
@@ -699,9 +699,9 @@ fn retained_scene_keeps_drawing_the_ground_between_ticks() {
     let mut draw = |reuse| {
         let mut receiver = super::super::native_frame_receiver::NativeFrameReceiver {
             ground: &Default::default(),
-            view: super::super::native_frame_receiver::DrawView::take(&mut world.session_view),
+            view: super::super::native_frame_receiver::DrawView::take(&mut world.view.session_view),
             terrain: super::super::native_frame_receiver::DrawTerrain::capture(
-                world.world_services.terrain(),
+                world.services.world_services.terrain(),
             ),
             shroud: None,
             feedback: Default::default(),
@@ -735,7 +735,7 @@ fn retained_scene_keeps_drawing_the_ground_between_ticks() {
                 None,
             )
             .unwrap();
-        receiver.view.finish(&mut world.session_view);
+        receiver.view.finish(&mut world.view.session_view);
 
         // A center scanline catches a clear-only frame even when meshes still draw.
         let row = device.create_buffer(&wgpu::BufferDescriptor {

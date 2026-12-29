@@ -19,18 +19,18 @@ fn adjust_fixture(
     world.add_player(Player::new(0, Team::USA, "Owner", true));
     let mut template = ThingTemplate::new("DestinationFixture");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
-    template.geometry_info.geom_type = HostGeometryType::Sphere;
-    template.geometry_info.major_radius = radius;
-    template.geometry_info.authored = true;
-    world.templates.insert("DestinationFixture".into(), template);
+    template.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+    template.geometry.geometry_info.major_radius = radius;
+    template.geometry.geometry_info.authored = true;
+    world.definitions.templates.insert("DestinationFixture".into(), template);
     let mover = world.create_object_for_player("DestinationFixture", 0, start).unwrap();
     // Layered fixtures reserve IDs 17 and 18; admit real same-world owners.
     for _ in 1..18 {
         world.create_object_for_player("DestinationFixture", 0, start).unwrap();
     }
     let object = world.host_object_mut(mover).unwrap();
-    object.pathfind_layer = grid.layer_for_destination(start, ground) as u8;
-    object.collision.crusher_level = u8::from(is_crusher);
+    object.motion.pathfind_layer = grid.layer_for_destination(start, ground) as u8;
+    object.motion.collision.crusher_level = u8::from(is_crusher);
     grid.adjust_to_possible_destination_for_object(
         world.host_object(mover).unwrap(), world.host_objects(), start, dest, surfaces, ground,
     )
@@ -41,7 +41,7 @@ fn register_position(grid: &mut PathfindingGrid, world: &GameLogic, id: ObjectId
     grid.update_path_position_cell(
         &PathPositionFootprint {
             unit_id: id.0,
-            radius: object.selection_radius,
+            radius: object.display.selection_radius,
             layer,
             on_ground: layer == 0,
         },
@@ -59,10 +59,10 @@ fn allied_goal_seen_by(
     cell: GridPos,
     player: u32,
 ) -> bool {
-    if !world.templates.contains_key("AlliedGoalProbe") {
+    if !world.definitions.templates.contains_key("AlliedGoalProbe") {
         let mut template = ThingTemplate::new("AlliedGoalProbe");
         template.add_kind_of(KindOf::Infantry).set_health(100.0);
-        world.templates.insert("AlliedGoalProbe".into(), template);
+        world.definitions.templates.insert("AlliedGoalProbe".into(), template);
     }
     let probe = world
         .create_object_for_player("AlliedGoalProbe", player, Vec3::new(1.0, 0.0, 1.0))
@@ -76,7 +76,7 @@ fn allied_goal_seen_by(
 fn player_zero_seeker(world: &mut GameLogic) -> ObjectId {
     let mut template = ThingTemplate::new("PathSeeker");
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    world.templates.insert("PathSeeker".into(), template);
+    world.definitions.templates.insert("PathSeeker".into(), template);
     world
         .create_object_for_player("PathSeeker", 0, Vec3::new(95.0, 0.0, 95.0))
         .unwrap()
@@ -90,14 +90,14 @@ fn query_reads_current_position_owners_player_without_rebuilding_the_cell() {
     let mut template = ThingTemplate::new("TransferableOccupant");
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
     world
-        .templates
+        .definitions.templates
         .insert("TransferableOccupant".into(), template);
     let id = world
         .create_object_for_player("TransferableOccupant", 0, Vec3::new(50.0, 0.0, 50.0))
         .unwrap();
     let actor = world.host_object_mut(id).unwrap();
-    actor.selection_radius = 1.0;
-    actor.collision.crushable_level = 255;
+    actor.display.selection_radius = 1.0;
+    actor.motion.collision.crushable_level = 255;
     let mut grid = PathfindingGrid::new(100.0, 100.0, 10.0);
     // An idle occupant: its position and goal share the cell (UNIT_PRESENT_FIXED),
     // the only occupancy checkForMovement weighs with considerTransient false.
@@ -124,7 +124,7 @@ fn ignored_query_does_not_replace_the_receiving_worlds_fixed_occupant() {
         world.add_player(Player::new(1, Team::GLA, "Other", false));
         let mut template = ThingTemplate::new("IgnoredOccupant");
         template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        world.templates.insert("IgnoredOccupant".into(), template);
+        world.definitions.templates.insert("IgnoredOccupant".into(), template);
         let position = Vec3::new(50.0, 0.0, 50.0);
         let first = world
             .create_object_for_player("IgnoredOccupant", 0, position)
@@ -134,8 +134,8 @@ fn ignored_query_does_not_replace_the_receiving_worlds_fixed_occupant() {
             .unwrap();
         for id in [first, second] {
             let actor = world.host_object_mut(id).unwrap();
-            actor.selection_radius = 1.0;
-            actor.collision.crushable_level = 255;
+            actor.display.selection_radius = 1.0;
+            actor.motion.collision.crushable_level = 255;
         }
         ids.push(first);
     }
@@ -196,7 +196,7 @@ fn pathfinder_obstacle_ignore_and_receiver_unit_ignore_are_independent() {
         let mut template = ThingTemplate::new("IgnoreContextMover");
         template.add_kind_of(KindOf::Vehicle).set_health(100.0);
         world
-            .templates
+            .definitions.templates
             .insert("IgnoreContextMover".into(), template);
         let target = world
             .create_object_for_player("IgnoreContextMover", 0, Vec3::new(50.0, 0.0, 50.0))
@@ -204,9 +204,9 @@ fn pathfinder_obstacle_ignore_and_receiver_unit_ignore_are_independent() {
         let mover = world
             .create_object_for_player("IgnoreContextMover", 0, Vec3::new(20.0, 0.0, 20.0))
             .unwrap();
-        world.host_object_mut(target).unwrap().selection_radius = 1.0;
+        world.host_object_mut(target).unwrap().display.selection_radius = 1.0;
         if index == 1 {
-            world.host_object_mut(mover).unwrap().blocking.ignored_obstacle_id = Some(target);
+            world.host_object_mut(mover).unwrap().motion.blocking.ignored_obstacle_id = Some(target);
         }
         targets.push(target);
         movers.push(mover);
@@ -248,13 +248,13 @@ fn goal_changes_immediately_update_position_flags_in_each_world() {
         world.add_player(Player::new(0, Team::USA, "Owner", true));
         let mut template = ThingTemplate::new("FlagMover");
         template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        world.templates.insert("FlagMover".into(), template);
+        world.definitions.templates.insert("FlagMover".into(), template);
         let id = world
             .create_object_for_player("FlagMover", 0, Vec3::new(50.0, 0.0, 50.0))
             .unwrap();
         let actor = world.host_object_mut(id).unwrap();
-        actor.selection_radius = 1.0;
-        actor.collision.crushable_level = 255;
+        actor.display.selection_radius = 1.0;
+        actor.motion.collision.crushable_level = 255;
         actor.status.moving = index == 0;
         ids.push(id);
     }
@@ -302,7 +302,7 @@ fn fixed_occupant_cannot_be_overwritten_by_a_later_position_stamp() {
     world.add_player(Player::new(1, Team::GLA, "Other", false));
     let mut template = ThingTemplate::new("OverlapMover");
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    world.templates.insert("OverlapMover".into(), template);
+    world.definitions.templates.insert("OverlapMover".into(), template);
     let position = Vec3::new(50.0, 0.0, 50.0);
     let first = world
         .create_object_for_player("OverlapMover", 0, position)
@@ -312,8 +312,8 @@ fn fixed_occupant_cannot_be_overwritten_by_a_later_position_stamp() {
         .unwrap();
     for id in [first, second] {
         let actor = world.host_object_mut(id).unwrap();
-        actor.selection_radius = 1.0;
-        actor.collision.crushable_level = 255;
+        actor.display.selection_radius = 1.0;
+        actor.motion.collision.crushable_level = 255;
         actor.status.moving = true;
     }
     let mut grid = PathfindingGrid::new(100.0, 100.0, 10.0);
@@ -353,13 +353,13 @@ fn bridge_goal_changes_the_layer_occupant_without_a_refresh() {
     world.add_player(Player::new(0, Team::USA, "Owner", true));
     let mut template = ThingTemplate::new("BridgeMover");
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    world.templates.insert("BridgeMover".into(), template);
+    world.definitions.templates.insert("BridgeMover".into(), template);
     let id = world
         .create_object_for_player("BridgeMover", 0, position)
         .unwrap();
     let actor = world.host_object_mut(id).unwrap();
-    actor.selection_radius = 1.0;
-    actor.collision.crushable_level = 255;
+    actor.display.selection_radius = 1.0;
+    actor.motion.collision.crushable_level = 255;
     actor.status.moving = true;
     register_position(&mut grid, &world, id, layer as u8);
     grid.update_dynamic_obstacles(world.host_objects(), &ground);
@@ -411,15 +411,15 @@ fn landing_destination_uses_the_receivers_live_geometry() {
         world.add_player(Player::new(0, Team::USA, "Owner", true));
         let mut template = ThingTemplate::new("LandingAircraft");
         template.add_kind_of(KindOf::Aircraft).set_health(100.0);
-        template.geometry_info.geom_type = HostGeometryType::Cylinder;
-        template.geometry_info.major_radius = if index == 0 { 20.0 } else { 1.0 };
-        template.geometry_info.authored = true;
-        world.templates.insert("LandingAircraft".into(), template);
+        template.geometry.geometry_info.geom_type = HostGeometryType::Cylinder;
+        template.geometry.geometry_info.major_radius = if index == 0 { 20.0 } else { 1.0 };
+        template.geometry.geometry_info.authored = true;
+        world.definitions.templates.insert("LandingAircraft".into(), template);
         let id = world
             .create_object_for_player("LandingAircraft", 0, Vec3::new(20.0, 0.0, 20.0))
             .unwrap();
         // A cached selection bound can differ from the object's current geometry.
-        world.host_object_mut(id).unwrap().selection_radius = 1.0;
+        world.host_object_mut(id).unwrap().display.selection_radius = 1.0;
         ids.push(id);
     }
     assert_eq!(ids[0], ids[1]);
@@ -469,17 +469,17 @@ fn moving_allies_uses_the_movers_live_geometry() {
         world.add_player(Player::new(0, Team::USA, "Owner", true));
         let mut mover = ThingTemplate::new("WideMover");
         mover.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        mover.geometry_info.geom_type = HostGeometryType::Cylinder;
-        mover.geometry_info.major_radius = if index == 0 { 20.0 } else { 1.0 };
-        mover.geometry_info.authored = true;
-        world.templates.insert("WideMover".into(), mover);
+        mover.geometry.geometry_info.geom_type = HostGeometryType::Cylinder;
+        mover.geometry.geometry_info.major_radius = if index == 0 { 20.0 } else { 1.0 };
+        mover.geometry.geometry_info.authored = true;
+        world.definitions.templates.insert("WideMover".into(), mover);
         let mut ally = ThingTemplate::new("IdleAlly");
         ally.add_kind_of(KindOf::Infantry).set_health(100.0);
-        world.templates.insert("IdleAlly".into(), ally);
+        world.definitions.templates.insert("IdleAlly".into(), ally);
         let mover_id = world
             .create_object_for_player("WideMover", 0, Vec3::new(30.0, 0.0, 50.0))
             .unwrap();
-        world.host_object_mut(mover_id).unwrap().selection_radius = 1.0;
+        world.host_object_mut(mover_id).unwrap().display.selection_radius = 1.0;
         movers.push(mover_id);
         allies.push(
             world
@@ -512,7 +512,7 @@ fn possible_destination_uses_each_receivers_ignore_and_goal_identity() {
         world.add_player(Player::new(0, Team::USA, "Owner", true));
         let mut template = ThingTemplate::new("ContextMover");
         template.add_kind_of(KindOf::Infantry).set_health(100.0);
-        world.templates.insert("ContextMover".into(), template);
+        world.definitions.templates.insert("ContextMover".into(), template);
         ids.push(
             world
                 .create_object_for_player("ContextMover", 0, Vec3::new(20.0, 0.0, 20.0))
@@ -538,7 +538,7 @@ fn possible_destination_uses_each_receivers_ignore_and_goal_identity() {
     worlds[0]
         .host_object_mut(ids[0])
         .unwrap()
-        .blocking.ignored_obstacle_id = Some(ObjectId(99));
+        .motion.blocking.ignored_obstacle_id = Some(ObjectId(99));
     let mut ignored = goal;
     let mut ordinary = goal;
     assert!(systems[0].adjust_to_possible_destination_for(
@@ -571,7 +571,7 @@ fn possible_destination_uses_each_receivers_ignore_and_goal_identity() {
     worlds[0]
         .host_object_mut(ids[0])
         .unwrap()
-        .blocking.ignored_obstacle_id = None;
+        .motion.blocking.ignored_obstacle_id = None;
     let mut own_goal = goal;
     assert!(systems[0].adjust_to_possible_destination_for(
         worlds[0].host_object(ids[0]).unwrap(),
@@ -590,7 +590,7 @@ fn destination_and_path_requests_refuse_missing_receiver_context() {
     world.add_player(Player::new(0, Team::USA, "Owner", true));
     let mut template = ThingTemplate::new("MissingReceiverContext");
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    world.templates.insert("MissingReceiverContext".into(), template);
+    world.definitions.templates.insert("MissingReceiverContext".into(), template);
     let id = world
         .create_object_for_player("MissingReceiverContext", 0, Vec3::new(20.0, 0.0, 20.0))
         .unwrap();
@@ -610,7 +610,7 @@ fn destination_and_path_requests_refuse_missing_receiver_context() {
     peer.add_player(Player::new(0, Team::USA, "Peer", true));
     let mut peer_template = ThingTemplate::new("MissingReceiverContext");
     peer_template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    peer.templates.insert("MissingReceiverContext".into(), peer_template);
+    peer.definitions.templates.insert("MissingReceiverContext".into(), peer_template);
     let peer_id = peer
         .create_object_for_player("MissingReceiverContext", 0, Vec3::new(20.0, 0.0, 20.0))
         .unwrap();
@@ -642,16 +642,16 @@ fn possible_destination_does_not_use_ai_context_when_receiver_has_no_ai() {
     world.add_player(Player::new(0, Team::USA, "Owner", true));
     let mut template = ThingTemplate::new("NoAiDestinationReceiver");
     template.add_kind_of(KindOf::Structure).set_health(100.0);
-    world.templates.insert("NoAiDestinationReceiver".into(), template);
+    world.definitions.templates.insert("NoAiDestinationReceiver".into(), template);
     let id = world
         .create_object_for_player("NoAiDestinationReceiver", 0, Vec3::new(20.0, 0.0, 20.0))
         .unwrap();
     let actor = world.host_object_mut(id).unwrap();
     assert!(!actor.has_ai_update_interface());
     // These fields cannot supply C++ AIUpdateInterface facts without an AI.
-    actor.blocking.ignored_obstacle_id = Some(ObjectId(99));
-    actor.locomotor.cur_locomotor_name = Some("AirLocomotor".into());
-    actor.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    actor.motion.blocking.ignored_obstacle_id = Some(ObjectId(99));
+    actor.motion.locomotor.cur_locomotor_name = Some("AirLocomotor".into());
+    actor.motion.locomotor.loco_appearance = LocomotorAppearance::Wings;
     let mut system = PathfindingSystem::new(200.0, 200.0);
     system.grid.set_cell_obstacle_owned(GridPos::new(5, 5), false, false, 99, None, None);
     let goal = Vec3::new(50.0, 0.0, 50.0);
@@ -692,17 +692,17 @@ fn blocked_route_retry_uses_receiver_ignore_and_aircraft_stays_direct() {
         world.add_player(Player::new(0, Team::USA, "Owner", true));
         let mut ground = ThingTemplate::new("RouteRetryGround");
         ground.add_kind_of(KindOf::Infantry).set_health(100.0);
-        world.templates.insert("RouteRetryGround".into(), ground);
+        world.definitions.templates.insert("RouteRetryGround".into(), ground);
         let mut air = ThingTemplate::new("RouteRetryAircraft");
         air.add_kind_of(KindOf::Aircraft).add_kind_of(KindOf::Vehicle).set_health(100.0);
-        world.templates.insert("RouteRetryAircraft".into(), air);
+        world.definitions.templates.insert("RouteRetryAircraft".into(), air);
         let mover = world.create_object_for_player("RouteRetryGround", 0, start).unwrap();
         let reservation = world.create_object_for_player("RouteRetryGround", 0, Vec3::new(120.0, 0.0, 120.0)).unwrap();
         let flyer = world.create_object_for_player("RouteRetryAircraft", 0, start).unwrap();
         let aircraft = world.host_object_mut(flyer).unwrap();
-        aircraft.locomotor.cur_locomotor_name = Some("AirLocomotor".into());
-        aircraft.locomotor.loco_appearance = LocomotorAppearance::Wings;
-        aircraft.locomotor.locomotor_surfaces = LOCO_SURFACE_AIR;
+        aircraft.motion.locomotor.cur_locomotor_name = Some("AirLocomotor".into());
+        aircraft.motion.locomotor.loco_appearance = LocomotorAppearance::Wings;
+        aircraft.motion.locomotor.locomotor_surfaces = LOCO_SURFACE_AIR;
         system.set_adjust_goal(false);
         system.grid.set_cell_type(GridPos::new(5, 5), PathfindCellType::Impassable);
         system.grid.rebuild_path_zones();
@@ -710,7 +710,7 @@ fn blocked_route_retry_uses_receiver_ignore_and_aircraft_stays_direct() {
         ids.push((mover, reservation, flyer));
     }
     assert_eq!(ids[0], ids[1]);
-    worlds[0].host_object_mut(ids[0].0).unwrap().blocking.ignored_obstacle_id = Some(ids[0].1);
+    worlds[0].host_object_mut(ids[0].0).unwrap().motion.blocking.ignored_obstacle_id = Some(ids[0].1);
     let ground = PathfindingGround::Flat(0.0);
     let mut ends = Vec::new();
     for index in [0, 1] {
@@ -737,7 +737,7 @@ fn possible_destination_reads_each_worlds_live_goal_object() {
         world.add_player(Player::new(1, Team::GLA, "Enemy", false));
         let mut template = ThingTemplate::new("LiveGoalContext");
         template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        world.templates.insert("LiveGoalContext".into(), template);
+        world.definitions.templates.insert("LiveGoalContext".into(), template);
         let mover = world.create_object_for_player("LiveGoalContext", 0, Vec3::new(25.0, 0.0, 25.0)).unwrap();
         let target = world.create_object_for_player("LiveGoalContext", 0, goal).unwrap();
         system.grid.update_ground_goal_cell(target.0, 1.0, false, (-1, -1), goal);
@@ -773,7 +773,7 @@ fn possible_destination_honors_directional_team_override_before_player_relation(
         world.add_player(Player::new(1, Team::GLA, "Other", false));
         let mut template = ThingTemplate::new("TeamGoalContext");
         template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-        world.templates.insert("TeamGoalContext".into(), template);
+        world.definitions.templates.insert("TeamGoalContext".into(), template);
         let mover = world.create_object_for_player("TeamGoalContext", 0, Vec3::new(25.0, 0.0, 25.0)).unwrap();
         let target = world.create_object_for_player("TeamGoalContext", 1, goal).unwrap();
         let target_team = world.host_object(target).unwrap().team_instance_identity()
@@ -808,14 +808,14 @@ fn possible_destination_uses_the_receivers_aircraft_goal_rules() {
         .add_kind_of(KindOf::Aircraft)
         .add_kind_of(KindOf::Vehicle)
         .set_health(100.0);
-    world.templates.insert("ContextAircraft".into(), template);
+    world.definitions.templates.insert("ContextAircraft".into(), template);
     let id = world
         .create_object_for_player("ContextAircraft", 0, Vec3::new(20.0, 0.0, 20.0))
         .unwrap();
     let actor = world.host_object_mut(id).unwrap();
-    actor.locomotor.cur_locomotor_name = Some("AircraftLocomotor".into());
-    actor.locomotor.loco_appearance = LocomotorAppearance::Wings;
-    actor.locomotor.locomotor_surfaces = LOCO_SURFACE_AIR;
+    actor.motion.locomotor.cur_locomotor_name = Some("AircraftLocomotor".into());
+    actor.motion.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    actor.motion.locomotor.locomotor_surfaces = LOCO_SURFACE_AIR;
     let ground = PathfindingGround::Flat(0.0);
     let mut system = PathfindingSystem::new(200.0, 200.0);
     let goal = Vec3::new(50.0, 0.0, 50.0);
@@ -853,7 +853,7 @@ fn possible_destination_uses_the_receivers_aircraft_goal_rules() {
         .add_kind_of(KindOf::Infantry)
         .set_health(100.0);
     world
-        .templates
+        .definitions.templates
         .insert("ContextGround".into(), ground_template);
     let ground_id = world
         .create_object_for_player("ContextGround", 0, Vec3::new(20.0, 0.0, 20.0))
@@ -861,7 +861,7 @@ fn possible_destination_uses_the_receivers_aircraft_goal_rules() {
     world
         .host_object_mut(ground_id)
         .unwrap()
-        .blocking.ignored_obstacle_id = Some(generals_main::game_logic::ObjectId(99));
+        .motion.blocking.ignored_obstacle_id = Some(generals_main::game_logic::ObjectId(99));
     let mut ignored_ground = goal;
     assert!(system.adjust_to_possible_destination_for(
         world.host_object(ground_id).unwrap(),
@@ -1360,17 +1360,17 @@ fn possible_destination_uses_bridge_zone_instead_of_ground_beneath_it() {
     world.add_player(Player::new(0, Team::USA, "Owner", false));
     let mut template = ThingTemplate::new("BridgeMover");
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    template.geometry_info.geom_type = HostGeometryType::Sphere;
-    template.geometry_info.major_radius = 2.0;
-    template.geometry_info.authored = true;
-    world.templates.insert("BridgeMover".into(), template);
+    template.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+    template.geometry.geometry_info.major_radius = 2.0;
+    template.geometry.geometry_info.authored = true;
+    world.definitions.templates.insert("BridgeMover".into(), template);
     let mover = world
         .create_object_for_player("BridgeMover", 0, Vec3::new(15.0, 0.0, 55.0))
         .unwrap();
     let bridge_mover = world
         .create_object_for_player("BridgeMover", 0, Vec3::new(85.0, 20.0, 55.0))
         .unwrap();
-    world.host_object_mut(bridge_mover).unwrap().pathfind_layer = 2;
+    world.host_object_mut(bridge_mover).unwrap().motion.pathfind_layer = 2;
     let mut finder = PathfindingSystem::new(200.0, 120.0);
     for x in 4..13 {
         for y in 0..12 {
@@ -1506,7 +1506,7 @@ fn same_frame_path_search_reads_current_goal_owner_per_session() {
         world.add_player(Player::new(1, Team::China, "Second", true));
         let mut template = ThingTemplate::new("GoalOwner");
         template.add_kind_of(KindOf::Infantry).set_health(100.0);
-        world.templates.insert("GoalOwner".into(), template);
+        world.definitions.templates.insert("GoalOwner".into(), template);
         ids.push(
             world
                 .create_object_for_player("GoalOwner", 0, Vec3::new(50.0, 0.0, 50.0))
@@ -1590,22 +1590,22 @@ fn explicit_unblock_and_goal_removal_do_not_erase_a_live_position() {
     world.add_player(Player::new(0, Team::USA, "Owner", true));
     let mut template = ThingTemplate::new("OccupiedCell");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
-    world.templates.insert("OccupiedCell".into(), template);
+    world.definitions.templates.insert("OccupiedCell".into(), template);
     let id = world
         .create_object_for_player("OccupiedCell", 0, Vec3::new(50.0, 0.0, 50.0))
         .unwrap();
-    world.host_object_mut(id).unwrap().selection_radius = 2.0;
+    world.host_object_mut(id).unwrap().display.selection_radius = 2.0;
     let mut peer = GameLogic::new();
     peer.add_player(Player::new(0, Team::USA, "Peer", true));
-    peer.templates.insert(
+    peer.definitions.templates.insert(
         "OccupiedCell".into(),
-        world.templates.get("OccupiedCell").unwrap().clone(),
+        world.definitions.templates.get("OccupiedCell").unwrap().clone(),
     );
     let peer_id = peer
         .create_object_for_player("OccupiedCell", 0, Vec3::new(70.0, 0.0, 70.0))
         .unwrap();
     assert_eq!(id, peer_id);
-    peer.host_object_mut(peer_id).unwrap().selection_radius = 2.0;
+    peer.host_object_mut(peer_id).unwrap().display.selection_radius = 2.0;
     let mut grid = PathfindingGrid::new(100.0, 100.0, 10.0);
     register_position(&mut grid, &world, id, 0);
     grid.update_dynamic_obstacles(world.host_objects(), &PathfindingGround::Flat(0.0));

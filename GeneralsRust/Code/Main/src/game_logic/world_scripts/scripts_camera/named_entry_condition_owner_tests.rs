@@ -30,7 +30,7 @@ fn named_entered_condition_observes_owned_geometry_edge_window_and_same_id_peer(
         ],
     );
     for world in [&mut owner, &mut peer] {
-        world.frame = 20;
+        world.timing.frame = 20;
         let mut flags = world.host_trigger_world.lock().unwrap();
         flags.set_trigger_areas(&[trigger.clone()]);
         flags.set_current_frame(20);
@@ -45,13 +45,13 @@ fn named_entered_condition_observes_owned_geometry_edge_window_and_same_id_peer(
     assert!(owner.owned_script_condition_for_test(condition("NamedUnit")));
     assert!(!peer.owned_script_condition_for_test(condition("NamedUnit")));
     assert!(!owner.owned_script_condition_for_test(condition("AbsentUnit")));
-    owner.frame = 21;
+    owner.timing.frame = 21;
     assert!(owner.owned_script_condition_for_test(condition("NamedUnit")));
-    owner.frame = 22;
+    owner.timing.frame = 22;
     assert!(!owner.owned_script_condition_for_test(condition("NamedUnit")));
     // Inert objects never produce a gameplay entry condition even if geometry
     // flags exist for the same identity.
-    owner.frame = 20;
+    owner.timing.frame = 20;
     owner
         .host_object_mut(unit)
         .unwrap()

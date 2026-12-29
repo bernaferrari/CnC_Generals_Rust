@@ -8,7 +8,7 @@ use crate::game_logic::weapon_bootstrap::{
 
 fn configured_world() -> GameLogic {
     let mut world = GameLogic::new();
-    world.frame = 100;
+    world.timing.frame = 100;
     let mut neutral = Player::new(0, Team::Neutral, "Neutral", false);
     neutral.map_side.role = PlayerSideRole::Neutral;
     neutral.map_side.map_player_name.clear();
@@ -21,7 +21,7 @@ fn configured_world() -> GameLogic {
         .set_health(100.0)
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Structure);
-    blocker.geometry_info = crate::game_logic::HostGeometryInfo {
+    blocker.geometry.geometry_info = crate::game_logic::HostGeometryInfo {
         geom_type: crate::game_logic::HostGeometryType::Box,
         height: 10.0,
         major_radius: 8.0,
@@ -29,8 +29,8 @@ fn configured_world() -> GameLogic {
         authored: true,
         ..Default::default()
     };
-    world.templates.insert(source.name.clone(), source);
-    world.templates.insert(blocker.name.clone(), blocker);
+    world.definitions.templates.insert(source.name.clone(), source);
+    world.definitions.templates.insert(blocker.name.clone(), blocker);
     world
 }
 
@@ -126,12 +126,12 @@ End"
         shot.splash_radius = 0.0;
         shot.detonation_fx_name.clear();
         shot.detonation_ocl_name = LIST.into();
-        queue_projectile(&mut world.combat_system, shot);
+        queue_projectile(&mut world.weapons.combat_system, shot);
         world
             .materialize_owned_queued_projectiles_with_effects(&mut Default::default())
             .unwrap();
         let projectile = world
-            .combat_system
+            .weapons.combat_system
             .get_projectiles()
             .values()
             .next()
@@ -139,7 +139,7 @@ End"
         assert_eq!(projectile.source_owner_player_id, Some(1));
         assert!(projectile.projectile_actor_birth.is_some());
         let actor = world.host_object(projectile.id).unwrap();
-        assert_eq!(actor.producer_id, Some(launcher));
+        assert_eq!(actor.work.producer_id, Some(launcher));
         assert_eq!(actor.owner_player_id, Some(1));
         let id = projectile.id;
         (world, launcher, id)
@@ -167,7 +167,7 @@ End"
             .unwrap()
             .get_transform_matrix()
             .transform_point3(Vec3::X * 2.0);
-        world.frame += 1;
+        world.timing.frame += 1;
         assert_eq!(
             world.update_owned_projectile_impacts(1.0 / 30.0).unwrap(),
             vec![shell]
@@ -175,10 +175,10 @@ End"
         let child = world
             .host_objects()
             .registered_values()
-            .find(|object| object.template_name == child_name)
+            .find(|object| object.identity.template_name == child_name)
             .expect("the shell's impact creates an object even after the launcher changed");
         assert_eq!(child.owner_player_id, Some(1));
-        assert_eq!(child.producer_id, Some(shell));
+        assert_eq!(child.work.producer_id, Some(shell));
         assert!(child.get_position().abs_diff_eq(expected, 1.0e-5));
     };
     check(&mut captured, "CapturedLauncherChild");
@@ -186,7 +186,7 @@ End"
         !removed
             .host_objects()
             .registered_values()
-            .any(|object| object.template_name == "CapturedLauncherChild")
+            .any(|object| object.identity.template_name == "CapturedLauncherChild")
     );
     check(&mut removed, "RemovedLauncherChild");
     check(&mut restored, "RemovedLauncherChild");
@@ -284,15 +284,15 @@ End
     shot.damage_type = DamageType::Unresistable;
     shot.detonation_fx_name = "FX_WarheadImpact".into();
     shot.die_on_detonate = true;
-    queue_projectile(&mut world.combat_system, shot);
+    queue_projectile(&mut world.weapons.combat_system, shot);
     world
         .materialize_owned_queued_projectiles_with_effects(&mut Default::default())
         .unwrap();
-    let id = *world.combat_system.get_projectiles().keys().next().unwrap();
+    let id = *world.weapons.combat_system.get_projectiles().keys().next().unwrap();
 
     reveal_ranked_impact(&world);
     let mut audio = Audio::default();
-    world.frame += 1;
+    world.timing.frame += 1;
     assert_eq!(
         world
             .update_owned_projectile_impacts_with_effects(
@@ -306,7 +306,7 @@ End
         vec![id]
     );
     assert!(
-        world.host_object(victim).is_none_or(|victim| !victim.health.is_alive()),
+        world.host_object(victim).is_none_or(|victim| !victim.active_body_ledger.health.is_alive()),
         "the warhead must kill the admitted Body"
     );
     let cues: Vec<_> = audio
@@ -319,17 +319,17 @@ End
     let child = world
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == "ShellChild")
+        .find(|object| object.identity.template_name == "ShellChild")
         .unwrap();
     assert_eq!(child.owner_player_id, Some(1));
-    assert_eq!(child.producer_id, Some(id));
+    assert_eq!(child.work.producer_id, Some(id));
 }
 
 fn world_with_owned_detonation_ocl() -> (GameLogic, ObjectId, glam::Mat4) {
     const LIST: &str = "OwnedProjectileDetonation";
     let mut world = configured_world();
     world.add_player(Player::new(2, Team::China, "ProjectileController", false));
-    world.templates.insert(DETONATION_CHILD.into(), ThingTemplate::new(DETONATION_CHILD));
+    world.definitions.templates.insert(DETONATION_CHILD.into(), ThingTemplate::new(DETONATION_CHILD));
     world.admit_object_creation_list_sources([format!(
         "ObjectCreationList {LIST}\nCreateObject\nObjectNames = {DETONATION_CHILD}\nCount = 1\nDisposition = LIKE_EXISTING\nOffset = X:1 Y:2 Z:3\nEnd\nEnd"
     )]).unwrap();
@@ -351,15 +351,15 @@ fn world_with_owned_detonation_ocl() -> (GameLogic, ObjectId, glam::Mat4) {
     projectile.velocity = Vec3::ZERO;
     projectile.speed = 0.0;
     projectile.projectile_actor_birth = Some((
-        world.objects[&id].visual_object_generation,
-        world.visual_world_epoch,
+        world.objects[&id].display.visual_object_generation,
+        world.view.visual_world_epoch,
     ));
     projectile.projectile_lifecycle = Some(HostProjectileLifecycle::DumbProjectile {
         max_lifespan_frames: 1,
         detonate_calls_kill: false,
     });
     projectile.detonation_ocl_name = LIST.into();
-    world.combat_system.projectiles.insert_fixture(id, projectile);
+    world.weapons.combat_system.projectiles.insert_fixture(id, projectile);
     (world, id, pose)
 }
 
@@ -367,16 +367,16 @@ fn world_with_owned_detonation_ocl() -> (GameLogic, ObjectId, glam::Mat4) {
 fn owned_impact_ocl_inherits_the_projectile_owner_and_basis_before_retirement() {
     let (mut world, id, pose) = world_with_owned_detonation_ocl();
     assert_eq!(world.update_owned_projectile_impacts(1.0 / 30.0).unwrap(), vec![id]);
-    assert!(!world.combat_system.get_projectiles().contains_key(&id));
+    assert!(!world.weapons.combat_system.get_projectiles().contains_key(&id));
 
     let mut expected = pose;
     expected.w_axis = pose.transform_point3(Vec3::new(1.0, 3.0, 2.0)).extend(1.0);
     {
         let mut children = world.host_objects().registered_values()
-            .filter(|o| o.template_name == DETONATION_CHILD);
+            .filter(|o| o.identity.template_name == DETONATION_CHILD);
         let child = children.next().expect("the terminal weapon creates an object");
         assert!(children.next().is_none());
-        assert_eq!(child.producer_id, Some(id));
+        assert_eq!(child.work.producer_id, Some(id));
         assert_eq!(child.owner_player_id, Some(2));
         assert_eq!(child.get_transform_matrix(), expected);
     }
@@ -387,25 +387,25 @@ fn owned_impact_ocl_inherits_the_projectile_owner_and_basis_before_retirement() 
 #[test]
 fn owned_impact_ocl_cannot_use_a_replacement_with_the_same_id() {
     let (mut world, id, pose) = world_with_owned_detonation_ocl();
-    let impact = world.combat_system.prepare_projectile_step(
+    let impact = world.weapons.combat_system.prepare_projectile_step(
         id,
         ProjectileCallback::Update(1.0 / 30.0),
-        ImpactWorld::fixture(&mut world.objects, world.frame, &mut world.events.ownership_events),
+        ImpactWorld::fixture(&mut world.objects, world.timing.frame, &mut world.events.ownership_events),
         None,
         &mut (),
     );
     assert_eq!(impact.retired, vec![id]);
     let original = world.objects[&id].clone();
-    let generation = original.visual_object_generation;
+    let generation = original.display.visual_object_generation;
     world.destroy_object(id).unwrap();
     world.process_destroy_list();
     world.add_object(original);
-    assert_ne!(world.objects[&id].visual_object_generation, generation);
+    assert_ne!(world.objects[&id].display.visual_object_generation, generation);
 
     world.flush_projectile_impact_fx().unwrap();
     assert_eq!(world.objects[&id].get_transform_matrix(), pose);
     assert!(!world.host_objects().registered_values()
-        .any(|o| o.template_name == DETONATION_CHILD));
+        .any(|o| o.identity.template_name == DETONATION_CHILD));
 }
 
 fn ranked_detonation_world(marker: &str) -> (GameLogic, ObjectId, ObjectId) {
@@ -431,19 +431,19 @@ fn ranked_detonation_world(marker: &str) -> (GameLogic, ObjectId, ObjectId) {
     world.admit_fx_source("FXList FX_RankedImpact\n ViewShake\n Type = NORMAL\n End\nEnd").unwrap();
 
     let position = Vec3::new(20.0, 4.0, 30.0);
-    world.session_view.target = position;
+    world.view.session_view.target = position;
     let launcher = world.create_object_for_player(
         "CallbackSource", 1, Vec3::new(50.0, 0.0, 0.0),
     ).unwrap();
     let id = world.create_object_for_player("CallbackSource", 1, position).unwrap();
-    world.objects.get_mut(&id).unwrap().experience.level = VeterancyLevel::Veteran;
+    world.objects.get_mut(&id).unwrap().veterancy.experience.level = VeterancyLevel::Veteran;
     let mut projectile = shell(id, launcher);
     projectile.historic_weapon_key = "RankedImpact".into();
     projectile.projectile_object_name = "CallbackSource".into();
     projectile.position = position;
     projectile.flight = Some(HostProjectileFlight::Dumb(Default::default()));
     projectile.projectile_actor_birth = Some((
-        world.objects[&id].visual_object_generation, world.visual_world_epoch,
+        world.objects[&id].display.visual_object_generation, world.view.visual_world_epoch,
     ));
     projectile.projectile_lifecycle = Some(HostProjectileLifecycle::DumbProjectile {
         max_lifespan_frames: 1,
@@ -451,14 +451,14 @@ fn ranked_detonation_world(marker: &str) -> (GameLogic, ObjectId, ObjectId) {
     });
     // Both launch-time names are empty. C++ only reads the weapon slot after
     // the projectile reaches the detonation callback.
-    world.combat_system.projectiles.insert_fixture(id, projectile);
+    world.weapons.combat_system.projectiles.insert_fixture(id, projectile);
     (world, launcher, id)
 }
 
 #[cfg(feature = "game_client")]
 fn reveal_ranked_impact(world: &GameLogic) {
     let player = world.local_player_id().expect("the fixture has a local player");
-    let mut shroud = world.world_services.shroud().lock().unwrap();
+    let mut shroud = world.services.world_services.shroud().lock().unwrap();
     shroud.init_shroud_grid(256.0, 256.0);
     shroud.reveal_map_for_player_permanently(player).unwrap();
 }
@@ -468,7 +468,7 @@ fn detonation_effects_use_projectile_veterancy_and_receiving_weapon_after_restor
     let (mut world, launcher, id) = ranked_detonation_world("FirstRankedChild");
     let (mut peer, peer_launcher, peer_id) = ranked_detonation_world("SecondRankedChild");
     assert_eq!((launcher, id), (peer_launcher, peer_id));
-    assert_eq!(world.objects[&launcher].experience.level, VeterancyLevel::Rookie);
+    assert_eq!(world.objects[&launcher].veterancy.experience.level, VeterancyLevel::Rookie);
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&world).unwrap();
     let bytes = generals_save::codec::encode(&saved).unwrap();
@@ -483,14 +483,14 @@ fn detonation_effects_use_projectile_veterancy_and_receiving_weapon_after_restor
     ] {
         #[cfg(feature = "game_client")]
         reveal_ranked_impact(world);
-        assert_eq!(world.objects[&id].experience.level, VeterancyLevel::Veteran);
+        assert_eq!(world.objects[&id].veterancy.experience.level, VeterancyLevel::Veteran);
         assert_eq!(world.update_owned_projectile_impacts(1.0 / 30.0).unwrap(), vec![id]);
         let child = world.host_objects().registered_values()
-            .find(|object| object.template_name == marker)
+            .find(|object| object.identity.template_name == marker)
             .expect("the receiving definition supplies the projectile's Veteran list");
-        assert_eq!(child.producer_id, Some(id));
+        assert_eq!(child.work.producer_id, Some(id));
         #[cfg(feature = "game_client")]
-        assert!(world.session_view.impulse.intensity > 0.0, "the Veteran FX must also run");
+        assert!(world.view.session_view.impulse.intensity > 0.0, "the Veteran FX must also run");
     }
 }
 
@@ -499,16 +499,16 @@ fn detonation_empty_projectile_rank_does_not_use_frozen_launch_effects() {
     let (mut world, _, id) = ranked_detonation_world("ForbiddenRankedChild");
     #[cfg(feature = "game_client")]
     reveal_ranked_impact(&world);
-    world.objects.get_mut(&id).unwrap().experience.level = VeterancyLevel::Elite;
-    let shot = world.combat_system.projectiles.get_mut(&id).unwrap();
+    world.objects.get_mut(&id).unwrap().veterancy.experience.level = VeterancyLevel::Elite;
+    let shot = world.weapons.combat_system.projectiles.get_mut(&id).unwrap();
     shot.source_veterancy = VeterancyLevel::Veteran;
     shot.detonation_ocl_name = "OCL_ForbiddenRankedChild".into();
     shot.detonation_fx_name = "FX_RankedImpact".into();
     assert_eq!(world.update_owned_projectile_impacts(1.0 / 30.0).unwrap(), vec![id]);
     assert!(!world.host_objects().registered_values()
-        .any(|object| object.template_name == "ForbiddenRankedChild"));
+        .any(|object| object.identity.template_name == "ForbiddenRankedChild"));
     #[cfg(feature = "game_client")]
-    assert_eq!(world.session_view.impulse.intensity, 0.0);
+    assert_eq!(world.view.session_view.impulse.intensity, 0.0);
 }
 
 #[test]
@@ -614,14 +614,14 @@ fn detonation_fx_uses_projectile_pose_and_only_gates_the_visual_effect() {
         ).unwrap(), 1);
         world.admit_fx_catalog(catalog);
         reveal_ranked_impact(&world);
-        world.objects.get_mut(&id).unwrap().visuals.has_drawable = has_drawable;
+        world.objects.get_mut(&id).unwrap().display.visuals.has_drawable = has_drawable;
         if empty_fx {
-            world.objects.get_mut(&id).unwrap().experience.level = VeterancyLevel::Elite;
+            world.objects.get_mut(&id).unwrap().veterancy.experience.level = VeterancyLevel::Elite;
         }
-        let projectile = world.combat_system.projectiles.get_mut(&id).unwrap();
+        let projectile = world.weapons.combat_system.projectiles.get_mut(&id).unwrap();
         projectile.explosion_radius = 40.0;
         let impact = ProjectileImpactFx::weapon_detonation(projectile, impact_position, None, Some(pose)).unwrap();
-        world.combat_system.impact_fx.push(impact);
+        world.weapons.combat_system.impact_fx.push(impact);
 
         let mut view = DetonationView {
             particles: ParticleSystemManager::new(),
@@ -656,7 +656,7 @@ fn detonation_fx_uses_projectile_pose_and_only_gates_the_visual_effect() {
         }
         assert_eq!(
             world.host_objects().registered_values().any(|object|
-                object.template_name == "DetonationFxChild" && object.producer_id == Some(id)
+                object.identity.template_name == "DetonationFxChild" && object.work.producer_id == Some(id)
             ),
             !empty_fx,
             "the Elite rank's explicit None also removes its OCL",
@@ -676,17 +676,17 @@ fn impact_callback_error_cannot_replay_retired_shells() {
     let (mut owner, source, target) = world();
     let mut nuggets = Vec::new();
     for name in [FIRST_CHILD, REJECTED_CHILD] {
-        owner.templates.insert(name.into(), ThingTemplate::new(name));
+        owner.definitions.templates.insert(name.into(), ThingTemplate::new(name));
         nuggets.push(ObjectCreationNugget::Generic(GenericObjectCreationNugget {
             names: vec![name.into()],
             ..Default::default()
         }));
     }
     owner
-        .templates
+        .definitions.templates
         .get_mut(REJECTED_CHILD)
         .unwrap()
-        .body_definition_error = Some("injected impact OCL factory failure".into());
+        .body.body_definition_error = Some("injected impact OCL factory failure".into());
     owner
         .admit_weapon_ocl_definition(IMPACT_OCL, ObjectCreationList::new(nuggets))
         .unwrap();
@@ -694,27 +694,27 @@ fn impact_callback_error_cannot_replay_retired_shells() {
         let mut projectile = shell(id, source);
         projectile.target_position = Vec3::ZERO;
         projectile.target_id = Some(target);
-        owner.combat_system.projectiles.insert_fixture(id, projectile);
+        owner.weapons.combat_system.projectiles.insert_fixture(id, projectile);
     }
-    let order = owner.combat_system.projectile_update_ids();
-    owner.combat_system.projectiles.get_mut(&order[1]).unwrap().detonation_ocl_name =
+    let order = owner.weapons.combat_system.projectile_update_ids();
+    owner.weapons.combat_system.projectiles.get_mut(&order[1]).unwrap().detonation_ocl_name =
         IMPACT_OCL.into();
 
     let count_children = |world: &GameLogic, name: &str| {
-        world.host_objects().registered_values().filter(|o| o.template_name == name).count()
+        world.host_objects().registered_values().filter(|o| o.identity.template_name == name).count()
     };
     let error = owner.update_owned_projectile_impacts(0.0).unwrap_err();
     assert!(error.to_string().contains("injected impact OCL factory failure"));
     assert_eq!(count_children(&owner, FIRST_CHILD), 1);
     assert_eq!(count_children(&owner, REJECTED_CHILD), 0);
-    assert_eq!(owner.host_object(target).unwrap().health.current, 80.0);
-    assert_eq!(owner.combat_system.projectile_count(), 0, "both impacts already started");
+    assert_eq!(owner.host_object(target).unwrap().active_body_ledger.health.current, 80.0);
+    assert_eq!(owner.weapons.combat_system.projectile_count(), 0, "both impacts already started");
 
-    owner.templates.get_mut(REJECTED_CHILD).unwrap().body_definition_error = None;
+    owner.definitions.templates.get_mut(REJECTED_CHILD).unwrap().body.body_definition_error = None;
     assert!(owner.update_owned_projectile_impacts(0.0).unwrap().is_empty());
     assert_eq!(count_children(&owner, FIRST_CHILD), 1);
     assert_eq!(count_children(&owner, REJECTED_CHILD), 0);
-    assert_eq!(owner.host_object(target).unwrap().health.current, 80.0);
+    assert_eq!(owner.host_object(target).unwrap().active_body_ledger.health.current, 80.0);
 }
 
 #[test]
@@ -725,12 +725,12 @@ fn first_body_callback_neutralizes_controller_before_next_incidental_collision()
     let order = [ObjectId(9001), ObjectId(9002)];
     for id in order.into_iter().rev() {
         owner
-            .combat_system
+            .weapons.combat_system
             .projectiles
             .insert_fixture(id, shell(id, source));
     }
-    assert_eq!(owner.combat_system.projectile_update_ids(), order);
-    let first = owner.combat_system.projectiles.get_mut(&order[0]).unwrap();
+    assert_eq!(owner.weapons.combat_system.projectile_update_ids(), order);
+    let first = owner.weapons.combat_system.projectiles.get_mut(&order[0]).unwrap();
     first.target_id = Some(blocker);
     first.target_position = Vec3::ZERO;
     first.damage = 1.0;
@@ -738,18 +738,18 @@ fn first_body_callback_neutralizes_controller_before_next_incidental_collision()
     let retired = owner.update_owned_projectile_impacts(0.0).unwrap();
     assert_eq!(owner.host_object(blocker).unwrap().owner_player_id, Some(0));
     assert_eq!(
-        owner.host_object(blocker).unwrap().health.current,
+        owner.host_object(blocker).unwrap().active_body_ledger.health.current,
         80.0,
         "second STRUCTURES-only shell must observe first callback's neutral controller"
     );
     assert_eq!(retired, order);
-    assert_eq!(owner.combat_system.projectile_count(), 0);
+    assert_eq!(owner.weapons.combat_system.projectile_count(), 0);
     assert_eq!(
         peer.host_object(peer_blocker).unwrap().owner_player_id,
         Some(1)
     );
     assert_eq!(
-        peer.host_object(peer_blocker).unwrap().health.current,
+        peer.host_object(peer_blocker).unwrap().active_body_ledger.health.current,
         100.0
     );
 }
@@ -765,7 +765,7 @@ fn registered_dead_target_is_not_missile_target_disappearance() {
         &mut Default::default(),
         fixture_partition_target_object,
     );
-    target_object.health.current = 0.0;
+    target_object.active_body_ledger.health.current = 0.0;
     assert!(!target_object.is_alive());
     let id = ObjectId(9001);
     let mut missile = shell(id, source);
@@ -780,9 +780,9 @@ fn registered_dead_target_is_not_missile_target_disappearance() {
         detonate_calls_kill: false,
         kill_self_delay_frames: 30,
     });
-    owner.combat_system.projectiles.insert_fixture(id, missile);
+    owner.weapons.combat_system.projectiles.insert_fixture(id, missile);
     assert!(owner.update_owned_projectile_impacts(1.0 / 30.0).unwrap().is_empty());
-    let missile = &owner.combat_system.projectiles.as_map()[&id];
+    let missile = &owner.weapons.combat_system.projectiles.as_map()[&id];
     assert_eq!(
         missile.missile_kill_self_started_frame, None,
         "CPP getGoalObject returns a registered pointer, not an isAlive filter"
@@ -792,7 +792,7 @@ fn registered_dead_target_is_not_missile_target_disappearance() {
     owner.objects.remove(&target);
     assert!(owner.update_owned_projectile_impacts(1.0 / 30.0).unwrap().is_empty());
     assert!(
-        owner.combat_system.projectiles.as_map()[&id]
+        owner.weapons.combat_system.projectiles.as_map()[&id]
             .missile_kill_self_started_frame
             .is_some()
     );
@@ -825,24 +825,24 @@ fn authored_projectile_vertical_extent_controls_intervening_structure_collision_
         pending.splash_radius = 20.0;
         pending.radius_damage_affects |= generals_sim::weapon::WeaponAffectsMask::ALLIES;
         pending.projectile_collides = crate::game_logic::weapon_bootstrap::PROJECTILE_COLLIDE_STRUCTURES;
-        queue_projectile(&mut owner.combat_system, pending);
+        queue_projectile(&mut owner.weapons.combat_system, pending);
         super::tests::drain_pending_projectiles(
-            &mut owner.combat_system, owner.objects.read(), owner.frame, &definitions,
+            &mut owner.weapons.combat_system, owner.objects.read(), owner.timing.frame, &definitions,
         );
-        let id = owner.combat_system.projectiles.as_map().keys().copied().next().unwrap();
-        assert_eq!(owner.combat_system.projectiles.as_map()[&id].collision_geometry.unwrap().major_radius, 2.0);
+        let id = owner.weapons.combat_system.projectiles.as_map().keys().copied().next().unwrap();
+        assert_eq!(owner.weapons.combat_system.projectiles.as_map()[&id].collision_geometry.unwrap().major_radius, 2.0);
         worlds.push((owner, blocker, id));
     }
     assert_eq!(worlds[0].2, worlds[1].2);
     let (mut above, above_blocker, above_id) = worlds.remove(0);
     let (mut touching, touching_blocker, touching_id) = worlds.remove(0);
     assert!(above.update_owned_projectile_impacts(1.0 / 30.0).unwrap().is_empty());
-    assert!(above.combat_system.projectiles.as_map().contains_key(&above_id));
+    assert!(above.weapons.combat_system.projectiles.as_map().contains_key(&above_id));
     assert!(!touching.update_owned_projectile_impacts(1.0 / 30.0).unwrap().is_empty());
-    assert!(!touching.combat_system.projectiles.as_map().contains_key(&touching_id));
-    assert!(above.combat_system.projectiles.as_map().contains_key(&above_id));
-    assert_eq!(above.host_object(above_blocker).unwrap().health.current, 100.0);
-    assert!(touching.host_object(touching_blocker).unwrap().health.current < 100.0);
+    assert!(!touching.weapons.combat_system.projectiles.as_map().contains_key(&touching_id));
+    assert!(above.weapons.combat_system.projectiles.as_map().contains_key(&above_id));
+    assert_eq!(above.host_object(above_blocker).unwrap().active_body_ledger.health.current, 100.0);
+    assert!(touching.host_object(touching_blocker).unwrap().active_body_ledger.health.current < 100.0);
 }
 
 #[test]
@@ -914,7 +914,7 @@ End
         owner
             .admit_object_ini_sources([("collision-blockers.ini".into(), blockers.into())])
             .unwrap();
-        owner.frame = 100;
+        owner.timing.frame = 100;
         let mut neutral = Player::new(0, Team::Neutral, "Neutral", false);
         neutral.map_side.role = PlayerSideRole::Neutral;
         neutral.map_side.map_player_name.clear();
@@ -927,7 +927,7 @@ End
         let blocker = owner
             .create_object_for_player(template, blocker_owner, Vec3::ZERO)
             .unwrap();
-        let actual_width = owner.host_object(blocker).unwrap().get_template().fence_width;
+        let actual_width = owner.host_object(blocker).unwrap().get_template().geometry.fence_width;
         assert_eq!(actual_width > 0.0, template != "PlainBuilding");
 
         let id = ObjectId(9001);
@@ -938,7 +938,7 @@ End
         // This fixture observes the collision itself. Body damage is covered
         // by the intended-victim and STRUCTURES callback tests above.
         projectile.no_damage = true;
-        owner.combat_system.projectiles.insert_fixture(id, projectile);
+        owner.weapons.combat_system.projectiles.insert_fixture(id, projectile);
 
         let retired = owner.update_owned_projectile_impacts(1.0 / 30.0).unwrap();
         assert_eq!(retired.contains(&id), expected_hit, "{weapon} crossing {template}");
@@ -1069,7 +1069,7 @@ fn swept_shell_world() -> (GameLogic, ObjectId) {
         .admit_object_ini_sources([("swept-cover.ini".into(), SWEPT_FLIGHT_INI.into())])
         .unwrap();
     super::tests::admit_flat_projectile_terrain(&mut world);
-    world.frame = 50;
+    world.timing.frame = 50;
     world.add_player(Player::new(1, Team::USA, "Attacker", true));
     world.add_player(Player::new(2, Team::GLA, "Defender", true));
     let shooter = world
@@ -1106,12 +1106,12 @@ fn swept_shell(
     shot.source_team = Team::USA;
     shot.projectile_object_name = "SweptFlatShell".into();
     shot.projectile_actor_birth = Some((
-        world.host_object(id).unwrap().visual_object_generation,
-        world.visual_world_epoch,
+        world.host_object(id).unwrap().display.visual_object_generation,
+        world.view.visual_world_epoch,
     ));
     shot.flight = Some(
         world
-            .combat_rules.projectile_definitions
+            .rules.combat_rules.projectile_definitions
             .get("SweptFlatShell")
             .unwrap()
             .flight
@@ -1154,11 +1154,11 @@ fn later_projectile_can_intercept_a_live_shell_but_not_one_pending_destruction()
             .update_owned_partition_with_effects(&mut Default::default())
             .unwrap();
         world
-            .combat_system
+            .weapons.combat_system
             .projectiles
             .insert_fixture(first_id, first);
         world
-            .combat_system
+            .weapons.combat_system
             .projectiles
             .insert_fixture(interceptor_id, interceptor);
 
@@ -1166,7 +1166,7 @@ fn later_projectile_can_intercept_a_live_shell_but_not_one_pending_destruction()
         if matches!(step, ShellStep::Expired) {
             assert_eq!(retired, vec![first_id]);
             assert_eq!(
-                world.combat_system.get_projectiles()[&interceptor_id].position,
+                world.weapons.combat_system.get_projectiles()[&interceptor_id].position,
                 Vec3::new(80., 4., 40.)
             );
         } else {
@@ -1190,13 +1190,13 @@ fn verify_swept_cover(step: ShellStep, crossing: Option<(f32, f32)>, expected: b
     world
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
-    world.combat_system.projectiles.insert_fixture(id, shot);
+    world.weapons.combat_system.projectiles.insert_fixture(id, shot);
 
     let mut motion = crate::game_logic::game_logic::FrameTravel::default();
     if let Some((_, z)) = crossing {
         motion.observe(world.host_object(obstacle).unwrap());
         world.objects.get_mut(&obstacle).unwrap().set_position_with_partition_owner(
-            at.with_z(z), world.frame, &mut Default::default(), &mut world.partition_manager,
+            at.with_z(z), world.timing.frame, &mut Default::default(), &mut world.partition_manager,
         );
         motion.finish(&mut world.objects);
     }
@@ -1206,7 +1206,7 @@ fn verify_swept_cover(step: ShellStep, crossing: Option<(f32, f32)>, expected: b
             .unwrap(),
         vec![id]
     );
-    let hp = world.host_object(obstacle).unwrap().health.current;
+    let hp = world.host_object(obstacle).unwrap().active_body_ledger.health.current;
     assert_eq!(
         hp < 500.,
         expected,
@@ -1218,7 +1218,7 @@ fn verify_swept_cover(step: ShellStep, crossing: Option<(f32, f32)>, expected: b
             .unwrap()
             .is_empty()
     );
-    assert_eq!(world.host_object(obstacle).unwrap().health.current, hp);
+    assert_eq!(world.host_object(obstacle).unwrap().active_body_ledger.health.current, hp);
 }
 
 #[test]
@@ -1242,7 +1242,7 @@ fn registered_flights_cross_walls_and_aircraft_only_at_matching_times_and_height
         owner
             .admit_object_ini_sources([("swept-tunnel.ini".into(), SWEPT_FLIGHT_INI.into())])
             .unwrap();
-        owner.frame = 50;
+        owner.timing.frame = 50;
         owner.add_player(Player::new(1, Team::USA, "Attacker", true));
         owner.add_player(Player::new(2, Team::GLA, "Defender", true));
 
@@ -1269,10 +1269,10 @@ fn registered_flights_cross_walls_and_aircraft_only_at_matching_times_and_height
             .create_object_for_player(shell_name, 1, launch)
             .unwrap();
         let birth = (
-            owner.host_object(proj_id).unwrap().visual_object_generation,
-            owner.visual_world_epoch,
+            owner.host_object(proj_id).unwrap().display.visual_object_generation,
+            owner.view.visual_world_epoch,
         );
-        let profile = owner.combat_rules.projectile_definitions.get(shell_name).unwrap().clone();
+        let profile = owner.rules.combat_rules.projectile_definitions.get(shell_name).unwrap().clone();
         let mut proj = Projectile::fired(
             proj_id,
             launch,
@@ -1297,7 +1297,7 @@ fn registered_flights_cross_walls_and_aircraft_only_at_matching_times_and_height
             speed,
             |_, _| Some(0.0),
         );
-        owner.combat_system.projectiles.insert_fixture(proj_id, proj);
+        owner.weapons.combat_system.projectiles.insert_fixture(proj_id, proj);
 
         // Finish launch before moving the other body across the next tick.
         let retired_0 = owner.update_owned_projectile_impacts(1.0 / 30.0).unwrap();
@@ -1305,29 +1305,29 @@ fn registered_flights_cross_walls_and_aircraft_only_at_matching_times_and_height
         if let Some((y, _, end)) = path {
             motion.observe(owner.host_object(obstacle).unwrap());
             owner.objects.get_mut(&obstacle).unwrap().set_position_with_partition_owner(
-                Vec3::new(0., y, end), owner.frame, &mut Default::default(), &mut owner.partition_manager,
+                Vec3::new(0., y, end), owner.timing.frame, &mut Default::default(), &mut owner.partition_manager,
             );
             motion.finish(&mut owner.objects);
         }
         if let Some((height, _, _)) = path {
-            let shot = owner.combat_system.get_projectiles().get(&proj_id).unwrap();
+            let shot = owner.weapons.combat_system.get_projectiles().get(&proj_id).unwrap();
             let objects = owner.objects.read().with_players(owner.get_players()).with_team_factory(&owner.team_factory);
-            assert!(crate::game_logic::combat::accepts_owned_projectile_contact(shot, objects, obstacle, owner.frame),
+            assert!(crate::game_logic::combat::accepts_owned_projectile_contact(shot, objects, obstacle, owner.timing.frame),
                 "airborne contact eligibility at {height}, pose {:?}", owner.host_object(obstacle).unwrap().get_position());
         }
         let retired_1 = owner.update_travel_contacts(1.0 / 30.0, &mut Default::default(), &motion).unwrap();
-        let remaining = owner.combat_system.get_projectiles().get(&proj_id);
+        let remaining = owner.weapons.combat_system.get_projectiles().get(&proj_id);
         let contact = retired_0.contains(&proj_id) || retired_1.contains(&proj_id)
             || remaining.is_some_and(|p| p.missile_drawable_hidden());
         assert_eq!(
             contact, expect_hit,
             "{shell_name}: {path:?} expected hit = {expect_hit}, segment {:?}, hp = {}",
             remaining.map(|p| (p.previous_position, p.position)),
-            owner.host_object(obstacle).unwrap().health.current
+            owner.host_object(obstacle).unwrap().active_body_ledger.health.current
         );
         if expect_hit {
             assert!(
-                owner.host_object(obstacle).unwrap().health.current < 500.0,
+                owner.host_object(obstacle).unwrap().active_body_ledger.health.current < 500.0,
                 "{shell_name} must affect the body at its crossing position {path:?}"
             );
         }
@@ -1348,18 +1348,18 @@ fn vapor_screen_interrupts_guidance_without_losing_the_missile_or_victim() {
     missile.target_position = Vec3::new(950., 0., 0.);
     missile.is_homing = true;
     missile.flight = Some(HostProjectileFlight::Missile(HostMissileFlight::default()));
-    owner.combat_system.projectiles.insert_fixture(id, missile);
-    owner.environment.atmosphere.emit(Parcel {
+    owner.weapons.combat_system.projectiles.insert_fixture(id, missile);
+    owner.battle.environment.atmosphere.emit(Parcel {
         smoke: 0.,
         center: Vec3::new(500., 2., 0.), radius: 18., heat: 1., vapor: 1.,
         velocity: Vec3::ZERO, ceiling: None,
     });
     owner.update_owned_projectile_impacts(1./30.).unwrap();
-    let flight = &owner.combat_system.projectiles.as_map()[&id];
+    let flight = &owner.weapons.combat_system.projectiles.as_map()[&id];
     assert_eq!(flight.target_id, Some(target));
     assert_eq!(flight.target_position.x, 950.);
     assert!(flight.position.x > 0.);
     for tick in 101..=131 { owner.advance_atmosphere(tick, 0.); }
     owner.update_owned_projectile_impacts(1./30.).unwrap();
-    assert_eq!(owner.combat_system.projectiles.as_map()[&id].target_position.x, 1000.);
+    assert_eq!(owner.weapons.combat_system.projectiles.as_map()[&id].target_position.x, 1000.);
 }

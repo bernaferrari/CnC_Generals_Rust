@@ -48,10 +48,10 @@ impl GameLogic {
             .collect();
         for id in dead_neutron {
             if let Some(o) = self.objects.get_mut(&id) {
-                if let Some(rd) = o.appearance.radius_decal_update.as_mut() {
+                if let Some(rd) = o.display.appearance.radius_decal_update.as_mut() {
                     if !rd.delivery_decal.is_empty() {
                         rd.kill_radius_decal();
-                        self.behavior_modules.radius_decal_update_reg.record_kill(false);
+                        self.behavior.behavior_modules.radius_decal_update_reg.record_kill(false);
                     }
                 }
             }
@@ -73,7 +73,7 @@ impl GameLogic {
             .filter(|(_, o)| o.is_alive())
             .map(|(id, _)| *id)
             .collect();
-        let logic_random = self.logic_random.clone();
+        let logic_random = self.timing.logic_random.clone();
         let mut destroy = Vec::new();
         let mut intermediate_hits = 0u32;
         for id in ids {
@@ -117,7 +117,7 @@ impl GameLogic {
                 let was_inter = data.reached_intermediate;
                 let tick = data.tick_world_with_rng(
                     pos,
-                    self.frame,
+                    self.timing.frame,
                     NeutronMissileWorld {
                         // C++ isAboveTerrain is evaluated after movement; sample
                         // the resulting position below rather than the old XY.
@@ -155,13 +155,13 @@ impl GameLogic {
                 if let Some(transform) = transform {
                     o.set_transform_matrix_with_partition_owner(
                         transform,
-                        self.frame,
+                        self.timing.frame,
                         presentation_effects,
                         &mut self.partition_manager,
                     );
                 }
                 let _ = o;
-                if !self.set_owned_object_position_with_effects(id, new_pos, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(id, new_pos, self.timing.frame, presentation_effects) {
                     continue;
                 }
                 let Some(o) = self.objects.get_mut(&id) else { continue };
@@ -197,7 +197,7 @@ impl GameLogic {
                     host_geom_collides(projectile, other)
                         .map(|_| oid.0)
                 });
-                let terrain_y = if self.motion_rules.enhanced() {
+                let terrain_y = if self.rules.motion_rules.enhanced() {
                     self.strike_surface_height(new_pos)
                 } else {
                     self.terrain_height_at(new_pos)
@@ -211,7 +211,7 @@ impl GameLogic {
                         && (matches!(data.phase, NeutronMissileFlightPhase::Dead)
                             // It starts at the mouth of its silo, level with the ground.
                             || new_pos.y <= terrain_y && (data.reached_intermediate
-                                || !self.motion_rules.enhanced()
+                                || !self.rules.motion_rules.enhanced()
                                 || (new_pos - data.launch_pos).with_y(0.).length_squared() > 60. * 60.))
                     {
                         data.phase = NeutronMissileFlightPhase::Dead;
@@ -220,9 +220,9 @@ impl GameLogic {
                     }
                 }
                 if detonate {
-                    if self.motion_rules.enhanced() && new_pos.y < terrain_y {
+                    if self.rules.motion_rules.enhanced() && new_pos.y < terrain_y {
                         self.set_owned_object_position_with_effects(
-                            id, new_pos.with_y(terrain_y), self.frame, presentation_effects,
+                            id, new_pos.with_y(terrain_y), self.timing.frame, presentation_effects,
                         );
                     }
                     grounded = true;
@@ -254,9 +254,9 @@ impl GameLogic {
             if missing_launcher_destroy {
                 // C++ destroyObject on a missing launcher: no kill, no Die modules.
                 if let Some(o) = self.objects.get_mut(&id) {
-                    if let Some(rd) = o.appearance.radius_decal_update.as_mut() {
+                    if let Some(rd) = o.display.appearance.radius_decal_update.as_mut() {
                         rd.kill_radius_decal();
-                        self.behavior_modules.radius_decal_update_reg.record_kill(false);
+                        self.behavior.behavior_modules.radius_decal_update_reg.record_kill(false);
                     }
                 }
                 destroy.push(id);
@@ -293,7 +293,7 @@ impl GameLogic {
             }
         }
         for _ in 0..intermediate_hits {
-            self.warheads.neutron_missile_update_reg.record_intermediate();
+            self.weapons.warheads.neutron_missile_update_reg.record_intermediate();
         }
         for id in destroy {
             let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
@@ -318,14 +318,14 @@ impl GameLogic {
         flight.is_armed = false;
         flight.phase = generals_sim::combat::neutron_missile::NeutronMissileFlightPhase::Dead;
         let is_cruise = flight.is_cruise;
-        let (pos, team, producer) = (o.get_position(), o.team, o.producer_id);
+        let (pos, team, producer) = (o.get_position(), o.team, o.work.producer_id);
         let source = producer.unwrap_or(id);
         o.set_drawable_hidden(true);
-        if let Some(rd) = o.appearance.radius_decal_update.as_mut()
+        if let Some(rd) = o.display.appearance.radius_decal_update.as_mut()
             && !rd.delivery_decal.is_empty()
         {
             rd.kill_radius_decal();
-            self.behavior_modules.radius_decal_update_reg.record_kill(false);
+            self.behavior.behavior_modules.radius_decal_update_reg.record_kill(false);
         }
         if is_cruise {
             use crate::game_logic::combat::DamageType;
@@ -354,22 +354,22 @@ impl GameLogic {
             )?;
         } else {
             {
-                let frame = self.frame;
+                let frame = self.timing.frame;
                 #[cfg(feature = "game_client")]
                 {
                     let fx_operation_environment = self.observe_object_fx_environment();
                     let player = self.local_player_id();
-                    let receiver = &mut self.special_power_strikes;
+                    let receiver = &mut self.special_ops.special_power_strikes;
                     Self::with_object_fx_services(
-                        &mut self.session_view,
+                        &mut self.view.session_view,
                         &mut self.queued_audio_events,
                         player,
-                        self.world_services.shroud(),
+                        self.services.world_services.shroud(),
                         presentation_effects,
                         &fx_operation_environment,
-                        self.world_services.terrain(),
+                        self.services.world_services.terrain(),
                         &self.pathfinding_system.grid,
-                        &self.logic_random,
+                        &self.timing.logic_random,
                         |view| {
                             receiver.spawn_neutron_slow_death_field_with_view(
                                 source, team, pos, frame, 0, view,
@@ -395,7 +395,7 @@ impl GameLogic {
                 .with_priority(200),
             );
         }
-        self.warheads.neutron_missile_update_reg.record_ground();
+        self.weapons.warheads.neutron_missile_update_reg.record_ground();
         Ok(())
     }
 
@@ -422,7 +422,7 @@ impl GameLogic {
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.flights.scud_storm_missile_flight.is_some() && o.is_alive())
+            .filter(|(_, o)| o.aircraft.flights.scud_storm_missile_flight.is_some() && o.is_alive())
             .map(|(id, _)| *id)
             .collect();
         let mut destroy = Vec::new();
@@ -431,7 +431,7 @@ impl GameLogic {
                 let Some(o) = self.objects.get(&id) else {
                     continue;
                 };
-                (o.get_position(), o.surface.ground_height)
+                (o.get_position(), o.motion.surface.ground_height)
             };
             let terrain_y = self.terrain_height_at(pos).unwrap_or(ground);
             let surface = self.ground_or_structure_height_at(pos, terrain_y);
@@ -441,19 +441,19 @@ impl GameLogic {
                     continue;
                 };
                 let pos = o.get_position();
-                let producer = o.producer_id;
-                let Some(data) = o.flights.scud_storm_missile_flight.as_mut() else {
+                let producer = o.work.producer_id;
+                let Some(data) = o.aircraft.flights.scud_storm_missile_flight.as_mut() else {
                     continue;
                 };
                 let target = data.target;
-                let tick = data.tick_at_surface(pos, self.frame, terrain_y, structure_h);
+                let tick = data.tick_at_surface(pos, self.timing.frame, terrain_y, structure_h);
                 let grounded = tick.grounded;
                 let ignition_fx = tick.ignition_fx;
                 let new_pos = tick.pos;
                 let vel = tick.vel;
                 let _ = data;
                 let _ = o;
-                if !self.set_owned_object_position_with_effects(id, new_pos, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(id, new_pos, self.timing.frame, presentation_effects) {
                     continue;
                 }
                 let Some(o) = self.objects.get_mut(&id) else { continue };
@@ -475,29 +475,29 @@ impl GameLogic {
                     None,
                     presentation_effects,
                 );
-                self.warheads.scud_storm_missile_flight_reg.record_ignition();
+                self.weapons.warheads.scud_storm_missile_flight_reg.record_ignition();
             } else if !grounded {
                 // ScudMissileExhaust residual (trail honesty; sparse spawn).
-                if self.frame % 5 == 0 {
+                if self.timing.frame % 5 == 0 {
                     let p = self
                         .objects
                         .get(&id)
                         .map(|o| o.get_position())
                         .unwrap_or(Vec3::ZERO);
-                    let _ = self.combat_particles.spawn(
+                    let _ = self.weapons.combat_particles.spawn(
                         CombatParticleKind::DeathExplosion,
                         p,
-                        self.frame,
+                        self.timing.frame,
                         Some(id),
                         None,
                     );
-                    self.warheads.scud_storm_missile_flight_reg.record_exhaust();
+                    self.weapons.warheads.scud_storm_missile_flight_reg.record_exhaust();
                 }
             }
             if grounded {
                 // Retire before damage callbacks can re-enter the update.
                 if let Some(object) = self.objects.get_mut(&id) {
-                    object.flights.scud_storm_missile_flight = None;
+                    object.aircraft.flights.scud_storm_missile_flight = None;
                 }
                 let team = self
                     .objects
@@ -528,9 +528,9 @@ impl GameLogic {
                     .and_then(|pid| self.objects.get(&pid))
                     .map(|o| {
                         crate::game_logic::host_scud_launcher::scud_uses_anthrax_primary(
-                            &o.template_name,
-                        ) || o.template_name.to_ascii_lowercase().contains("chem_")
-                            && o.template_name.to_ascii_lowercase().contains("scudstorm")
+                            &o.identity.template_name,
+                        ) || o.identity.template_name.to_ascii_lowercase().contains("chem_")
+                            && o.identity.template_name.to_ascii_lowercase().contains("scudstorm")
                     })
                     .unwrap_or(false);
                 if chem_primary {
@@ -571,11 +571,11 @@ impl GameLogic {
                 }
                 // DeathFire OCL poison field (OCL_PoisonFieldLarge / upgraded).
                 let _ = self
-                    .special_power_strikes
+                    .special_ops.special_power_strikes
                     .spawn_scud_poison_field_with_tier(
-                        source, team, target, self.frame, 0, anthrax,
+                        source, team, target, self.timing.frame, 0, anthrax,
                     );
-                self.warheads.scud_storm_missile_flight_reg.record_ground();
+                self.weapons.warheads.scud_storm_missile_flight_reg.record_ground();
                 destroy.push(id);
             }
         }
@@ -599,7 +599,7 @@ impl GameLogic {
         };
         use crate::game_logic::{KindOf, ThingTemplate};
 
-        if self.templates.contains_key(payload_object) {
+        if self.definitions.templates.contains_key(payload_object) {
             return;
         }
         let mut template = ThingTemplate::new(payload_object);
@@ -609,7 +609,7 @@ impl GameLogic {
         // FireWeaponWhenDeadBehavior DeathWeapon. INI-loaded templates carry
         // these from data; this fallback arms the same native lifecycle so
         // the bomb dies through HeightDie and its own death weapon.
-        template.native_lifecycle_definitions = Some(
+        template.modules.native_lifecycle_definitions = Some(
             vec![NativeLifecycleDefinition {
                 module_tag: None,
                 kind: NativeLifecycleKind::HeightDie(HeightDieDefinition {
@@ -644,9 +644,9 @@ impl GameLogic {
                 &module, 0,
             )
         {
-            template.fire_weapon_when_dead_behaviors.push(metadata);
+            template.weapons.fire_weapon_when_dead_behaviors.push(metadata);
         }
-        self.templates.insert(payload_object.to_string(), template);
+        self.definitions.templates.insert(payload_object.to_string(), template);
     }
 
     #[cfg(test)]
@@ -704,12 +704,12 @@ impl GameLogic {
         let dx = target.x - edge.x;
         let dz = target.z - edge.z;
         let transport = tier.transport();
-        if !self.templates.contains_key(transport) {
+        if !self.definitions.templates.contains_key(transport) {
             let mut t = ThingTemplate::new(transport);
             t.set_health(500.0)
                 .add_kind_of(KindOf::Aircraft)
                 .add_kind_of(KindOf::Vehicle);
-            self.templates.insert(transport.to_string(), t);
+            self.definitions.templates.insert(transport.to_string(), t);
         }
         // C++ ObjectCreationList.cpp:360: the transport is created on the
         // invoker's controlling player's default Team (`newObject(ttn, owner)`).
@@ -723,12 +723,12 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
-            o.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
-                edge, target, self.bounds.world_min, self.bounds.world_max, CargoPayload::CarpetBombs,
+            o.aircraft.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
+                edge, target, self.battle.bounds.world_min, self.battle.bounds.world_max, CargoPayload::CarpetBombs,
             )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
-        self.deliveries.carpet_bomb.record_transport();
+        self.special_ops.deliveries.carpet_bomb.record_transport();
         // C++ ObjectCreationList.cpp:374-437: the DeliverPayload nugget
         // pre-creates every payload object with the transport's owner, sets
         // the transport as producer, and contains it on the transport.
@@ -751,14 +751,14 @@ impl GameLogic {
                 presentation_effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&bid) {
-                    o.producer_id = Some(tid);
-                    o.contained_by = Some(tid);
-                    o.payload.carpet_bomb_payload = true;
+                    o.work.producer_id = Some(tid);
+                    o.transit.contained_by = Some(tid);
+                    o.effects.payload.carpet_bomb_payload = true;
                 }
                 payload_ids.push(bid.0);
             }
         }
-        self.deliveries.carpet_bomb.register_delivery(
+        self.special_ops.deliveries.carpet_bomb.register_delivery(
             crate::game_logic::host_carpet_bomb_flight::CarpetBombTransportDelivery::new(
                 tid.0,
                 source_id.0,
@@ -806,7 +806,7 @@ impl GameLogic {
                 continue;
             };
             let pos = o.get_position();
-            let Some(delivery) = o.flights.cargo_delivery.as_mut() else {
+            let Some(delivery) = o.aircraft.flights.cargo_delivery.as_mut() else {
                 continue;
             };
             if delivery.payload != CargoPayload::CarpetBombs {
@@ -815,7 +815,7 @@ impl GameLogic {
             let step = delivery.advance(pos);
             let (new_pos, vel, at_exit) = (step.position, step.velocity, step.off_map);
             let _ = o;
-            if !self.set_owned_object_position_with_effects(id, new_pos, self.frame, presentation_effects) {
+            if !self.set_owned_object_position_with_effects(id, new_pos, self.timing.frame, presentation_effects) {
                 continue;
             }
             let Some(o) = self.objects.get_mut(&id) else { continue };
@@ -837,11 +837,11 @@ impl GameLogic {
         // C++ DeliveringState: payload is pre-created and contained on the
         // transport. A dead bomber destroys its still-contained payload with
         // it; live transports release one item per DropDelay after DoorDelay.
-        let logic_random = self.logic_random.clone();
+        let logic_random = self.timing.logic_random.clone();
         let mut release_plan: Vec<(u32, Vec3, Vec3)> = Vec::new();
         let mut dead_transport_payloads: Vec<u32> = Vec::new();
         let mut finished_transports: Vec<u32> = Vec::new();
-        for delivery in &mut self.deliveries.carpet_bomb.deliveries {
+        for delivery in &mut self.special_ops.deliveries.carpet_bomb.deliveries {
             if delivery.is_done() {
                 finished_transports.push(delivery.transport_id);
                 continue;
@@ -896,16 +896,16 @@ impl GameLogic {
             );
             pos.y += CARPET_BOMB_DROP_OFFSET_Z;
             if let Some(o) = self.objects.get_mut(&bid) {
-                o.contained_by = None;
+                o.transit.contained_by = None;
                 o.release_payload(SpawnedPayloadKind::CarpetBomb, target, Vec3::ZERO);
             }
             if self.set_owned_object_position_with_effects(
                 bid,
                 pos,
-                self.frame,
+                self.timing.frame,
                 presentation_effects,
             ) {
-                self.deliveries.carpet_bomb.record_drop();
+                self.special_ops.deliveries.carpet_bomb.record_drop();
             }
         }
         // C++ DeliveringState success → HeadOffMapState (not while payload remains).
@@ -920,7 +920,7 @@ impl GameLogic {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
-            if let Some(delivery) = o.flights.cargo_delivery.as_mut() {
+            if let Some(delivery) = o.aircraft.flights.cargo_delivery.as_mut() {
                 if finished.contains(&id.0) {
                     delivery.flight.finish_delivery();
                 }
@@ -937,7 +937,7 @@ impl GameLogic {
             .objects
             .registered()
             .filter(|(_, o)| {
-                o.payload.carpet_bomb_payload && o.contained_by.is_none() && o.is_alive()
+                o.effects.payload.carpet_bomb_payload && o.transit.contained_by.is_none() && o.is_alive()
             })
             .map(|(id, _)| *id)
             .collect();
@@ -945,7 +945,7 @@ impl GameLogic {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
-            if !o.is_alive() || !o.payload.carpet_bomb_payload {
+            if !o.is_alive() || !o.effects.payload.carpet_bomb_payload {
                 continue;
             }
             let mut p = o.get_position();
@@ -954,7 +954,7 @@ impl GameLogic {
             let _ = self.set_owned_object_position_with_effects(
                 id,
                 p,
-                self.frame,
+                self.timing.frame,
                 presentation_effects,
             );
         }
@@ -962,10 +962,10 @@ impl GameLogic {
         // (native HeightDie kill) or left the world completed its warhead
         // lifecycle exactly once.
         let mut completed: Vec<u32> = Vec::new();
-        for delivery in &self.deliveries.carpet_bomb.deliveries {
+        for delivery in &self.special_ops.deliveries.carpet_bomb.deliveries {
             for index in 0..(delivery.next_payload as usize).min(delivery.payload_ids.len()) {
                 let payload = delivery.payload_ids[index];
-                if self.deliveries.carpet_bomb.impact_counted.contains(&payload) {
+                if self.special_ops.deliveries.carpet_bomb.impact_counted.contains(&payload) {
                     continue;
                 }
                 let done = self
@@ -983,22 +983,22 @@ impl GameLogic {
                 .get(&ObjectId(payload))
                 .map(|object| object.get_position())
                 .or_else(|| {
-                    self.deliveries.carpet_bomb
+                    self.special_ops.deliveries.carpet_bomb
                         .deliveries
                         .iter()
                         .find(|delivery| delivery.payload_ids.contains(&payload))
                         .map(|delivery| delivery.target)
                 })
                 .unwrap_or(Vec3::ZERO);
-            self.deliveries.carpet_bomb.impact_counted.push(payload);
-            self.deliveries.carpet_bomb.record_impact();
+            self.special_ops.deliveries.carpet_bomb.impact_counted.push(payload);
+            self.special_ops.deliveries.carpet_bomb.record_impact();
             // Strike bookkeeping: the authored warhead applies its
             // own damage through the weapon pipeline, so exact per-wave
             // damage statistics are no longer invented here; wave counting
             // still completes the queued strike.
-            let final_wave = self.deliveries.carpet_bomb.impacts
-                >= self.deliveries.carpet_bomb.bombs_scheduled;
-            self.special_power_strikes.credit_live_flight_impact(
+            let final_wave = self.special_ops.deliveries.carpet_bomb.impacts
+                >= self.special_ops.deliveries.carpet_bomb.bombs_scheduled;
+            self.special_ops.special_power_strikes.credit_live_flight_impact(
                 crate::game_logic::special_power_strikes::HostSuperweaponKind::CarpetBomb,
                 0.0,
                 0,
@@ -1063,7 +1063,7 @@ impl GameLogic {
 
         let source = self.objects.get(&source_id).filter(|source| source.is_alive())?;
         let owner = source.owner_player_id?;
-        let source_identity = source.visual_draw_identity_token.clone();
+        let source_identity = source.display.visual_draw_identity_token.clone();
         let source_pos = source.get_position();
         let authored_list = if source.authors_behavior_module("OCLSpecialPower") {
             Some(self.receiving_special_power_ocl(source, A10_STRIKE_SPECIAL_POWER)?)
@@ -1077,12 +1077,12 @@ impl GameLogic {
             None
         };
         let jets = i32::try_from(definition.map_or(tier.formation_size(), |n| n.formation_size)).ok()?;
-        let delivery_id = self.deliveries.a10_strike.begin_delivery(source_id, tier, strike_id)?;
+        let delivery_id = self.special_ops.deliveries.a10_strike.begin_delivery(source_id, tier, strike_id)?;
         use crate::game_logic::host_deliver_payload::find_closest_edge_point_residual;
         let edge = if definition.is_some() {
             let mut edge = find_closest_edge_point_residual(
-                source_pos, self.bounds.world_min.x, self.bounds.world_min.z,
-                self.bounds.world_max.x, self.bounds.world_max.z, 0.0,
+                source_pos, self.battle.bounds.world_min.x, self.battle.bounds.world_min.z,
+                self.battle.bounds.world_max.x, self.battle.bounds.world_max.z, 0.0,
             );
             edge.y = self.raw_terrain_ground_height_at(edge);
             edge
@@ -1094,25 +1094,25 @@ impl GameLogic {
         let secondary = Vec3::new(target.x, target.z, target.y);
         let transport_name = definition.map_or(A10_TRANSPORT, |n| n.transport_name.as_str());
         if definition.is_none()
-            && self.object_content.receiving_module_content.is_none()
-            && !self.templates.contains_key(transport_name)
+            && self.definitions.object_content.receiving_module_content.is_none()
+            && !self.definitions.templates.contains_key(transport_name)
         {
             let mut template = ThingTemplate::new(transport_name);
             template.set_health(600.0).add_kind_of(KindOf::Aircraft).add_kind_of(KindOf::Vehicle);
-            self.templates.insert(transport_name.into(), template);
+            self.definitions.templates.insert(transport_name.into(), template);
         }
         let mut first = None;
         for index in 0..jets {
             if !self.objects.get(&source_id).is_some_and(|source| {
-                std::sync::Arc::ptr_eq(&source.visual_draw_identity_token, &source_identity)
+                std::sync::Arc::ptr_eq(&source.display.visual_draw_identity_token, &source_identity)
             }) {
                 break;
             }
             let (mut launch, move_to, aim, yaw) = if let Some(nugget) = definition {
                 let error = (index > 0 && nugget.error_radius > 1.0).then(|| {
                     (
-                        self.logic_random.next_real(0.0, nugget.error_radius),
-                        self.logic_random.next_real(0.0, std::f32::consts::TAU),
+                        self.timing.logic_random.next_real(0.0, nugget.error_radius),
+                        self.timing.logic_random.next_real(0.0, std::f32::consts::TAU),
                     )
                 });
                 let pose = DeliverPayloadNugget::formation_flight_pose(
@@ -1130,28 +1130,28 @@ impl GameLogic {
             let heading = Vec3::new(yaw.p_cos(), 0.0, yaw.p_sin());
             let exit = crate::game_logic::host_deliver_payload::head_off_map_exit_point_residual(
                 launch, heading.x, heading.z,
-                self.bounds.world_min.x, self.bounds.world_min.z, self.bounds.world_max.x, self.bounds.world_max.z,
+                self.battle.bounds.world_min.x, self.battle.bounds.world_min.z, self.battle.bounds.world_max.x, self.battle.bounds.world_max.z,
             );
             let Some(tid) = self.create_object_for_player_with_effects(
                 transport_name, owner, launch, None, presentation_effects,
             ) else {
                 break;
             };
-            let Some(generation) = self.objects.get(&tid).map(|object| object.visual_object_generation)
+            let Some(generation) = self.objects.get(&tid).map(|object| object.display.visual_object_generation)
             else { break };
-            let epoch = self.visual_world_epoch;
+            let epoch = self.view.visual_world_epoch;
             let mut data = A10Flight::new(launch, aim, exit);
             data.move_to = move_to;
-            data.map_min = self.bounds.world_min;
-            data.map_max = self.bounds.world_max;
+            data.map_min = self.battle.bounds.world_min;
+            data.map_max = self.battle.bounds.world_max;
             if let Some(nugget) = definition {
                 data.delivery_distance = nugget.data.dist_to_target;
                 data.pre_open_distance = nugget.data.pre_open_distance;
                 data.prev_dist_sq = 0.0;
                 if nugget.delay_delivery_frames_max > 0 {
                     let max_delay = nugget.delay_delivery_frames_max.min(i32::MAX as u32) as i32;
-                    let delay = self.logic_random.next_int(0, max_delay) as u32;
-                    data.delay_until = Some(self.frame.wrapping_add(delay));
+                    let delay = self.timing.logic_random.next_int(0, max_delay) as u32;
+                    data.delay_until = Some(self.timing.frame.wrapping_add(delay));
                 }
             }
             if let Some(object) = self.objects.get_mut(&tid) {
@@ -1165,16 +1165,16 @@ impl GameLogic {
                 object.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
                 if definition.is_some_and(|nugget| nugget.start_at_max_speed)
                     && object.authors_behavior_module("PhysicsBehavior")
-                    && let Some(locomotor) = object.locomotor.selected_locomotor_definition
+                    && let Some(locomotor) = object.motion.locomotor.selected_locomotor_definition
                 {
                     let speed = locomotor.movement.max_speed;
-                    object.apply_motive_force(heading * speed * object.physics_get_mass(), self.frame);
+                    object.apply_motive_force(heading * speed * object.physics_get_mass(), self.timing.frame);
                 }
             }
             if definition.is_some_and(|nugget| nugget.start_at_preferred_height) {
-                let preferred = self.objects[&tid].locomotor.loco_preferred_height;
+                let preferred = self.objects[&tid].motion.locomotor.loco_preferred_height;
                 launch.y = self.raw_terrain_ground_height_at(launch) + preferred;
-                if !self.set_owned_object_position_with_effects(tid, launch, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(tid, launch, self.timing.frame, presentation_effects) {
                     continue;
                 }
             }
@@ -1185,16 +1185,16 @@ impl GameLogic {
             let Some(transport) = self.objects.get_mut(&tid) else {
                 continue;
             };
-            transport.flights.a10_strike_transport = Some(Box::new(data));
-            let bound = self.deliveries.a10_strike.bind_transport(delivery_id, tid);
+            transport.aircraft.flights.a10_strike_transport = Some(Box::new(data));
+            let bound = self.special_ops.deliveries.a10_strike.bind_transport(delivery_id, tid);
             assert!(bound, "new A10 transport ID must bind exactly once");
             let identity = &self
                 .objects
                 .get(&tid)
                 .expect("newly bound A10 actor")
-                .visual_draw_identity_token;
+                .display.visual_draw_identity_token;
             assert!(
-                self.deliveries.a10_strike
+                self.special_ops.deliveries.a10_strike
                     .bind_transport_lifetime(delivery_id, tid, identity),
                 "new A10 transport lifetime must bind exactly once"
             );
@@ -1211,15 +1211,15 @@ impl GameLogic {
             }
         }
         let _ = self
-            .deliveries.a10_strike
+            .special_ops.deliveries.a10_strike
             .finish_delivery_launch(delivery_id);
         first
     }
 
     /// C++ TerrainLogic::findClosestEdgePoint (world_min/max).
     pub fn closest_map_edge_point(&self, pos: Vec3) -> Vec3 {
-        let min = self.bounds.world_min;
-        let max = self.bounds.world_max;
+        let min = self.battle.bounds.world_min;
+        let max = self.battle.bounds.world_max;
         let dl = (pos.x - min.x).abs();
         let dr = (max.x - pos.x).abs();
         let db = (pos.z - min.z).abs();

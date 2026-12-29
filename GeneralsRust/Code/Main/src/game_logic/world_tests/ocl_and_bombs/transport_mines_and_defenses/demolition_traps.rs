@@ -10,41 +10,41 @@ fn demo_trap_proximity_detonates_on_enemy() {
         .expect("trap");
     let trap = game_logic.host_object(trap_id).unwrap();
     assert_eq!(
-        trap.mine_data.as_ref().unwrap().kind,
+        trap.effects.mine_data.as_ref().unwrap().kind,
         crate::game_logic::host_mines::HostMineKind::DemoTrap
     );
-    let range = trap.mine_data.as_ref().unwrap().trigger_range;
+    let range = trap.effects.mine_data.as_ref().unwrap().trigger_range;
     assert!((range - 40.0).abs() < 0.01);
 
     let enemy_id = game_logic
         .create_object("TestInfantry", Team::USA, Vec3::new(10.0, 0.0, 0.0))
         .expect("enemy");
-    let health_before = game_logic.host_object(enemy_id).unwrap().health.current;
+    let health_before = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
 
     game_logic.update_mines_and_demo_traps().unwrap();
     assert_eq!(game_logic.mine_proximity_detonations(), 0);
     {
         let trap = game_logic.host_object(trap_id).unwrap();
         assert!(
-            trap.mine_data
+            trap.effects.mine_data
                 .as_ref()
                 .is_some_and(|d| d.demo_trap_warning_armed()),
             "proximity must arm the 1s SlowDeath warning"
         );
         let enemy = game_logic.host_object(enemy_id).unwrap();
         assert!(
-            (enemy.health.current - health_before).abs() < 0.01 && !enemy.status.destroyed,
+            (enemy.active_body_ledger.health.current - health_before).abs() < 0.01 && !enemy.status.destroyed,
             "warning fuse must not splash on the arm frame"
         );
     }
-    game_logic.frame = game_logic
-        .frame
+    game_logic.timing.frame = game_logic
+        .timing.frame
         .saturating_add(crate::game_logic::host_mines::DEMO_TRAP_DESTRUCTION_DELAY_FRAMES);
     game_logic.update_mines_and_demo_traps().unwrap();
     assert_eq!(game_logic.mine_proximity_detonations(), 1);
     let enemy = game_logic.host_object(enemy_id).unwrap();
     assert!(
-        enemy.health.current < health_before || enemy.status.destroyed,
+        enemy.active_body_ledger.health.current < health_before || enemy.status.destroyed,
         "demo trap must damage enemy"
     );
 }
@@ -60,11 +60,11 @@ fn demo_trap_detonate_when_killed_fires() {
     let enemy_id = game_logic
         .create_object("TestInfantry", Team::USA, Vec3::new(80.0, 0.0, 0.0))
         .expect("enemy");
-    let hp_before = game_logic.host_object(enemy_id).unwrap().health.current;
+    let hp_before = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
 
     {
         let trap = game_logic.host_object_mut(trap_id).unwrap();
-        trap.health.current = 0.0;
+        trap.active_body_ledger.health.current = 0.0;
         trap.status.destroyed = true;
         trap.status.effectively_dead = true;
     }
@@ -73,17 +73,17 @@ fn demo_trap_detonate_when_killed_fires() {
     {
         let trap = game_logic.host_object(trap_id);
         let armed = trap
-            .and_then(|t| t.mine_data.as_ref())
+            .and_then(|t| t.effects.mine_data.as_ref())
             .is_some_and(|m| m.demo_trap_warning_armed() && !m.detonated);
         assert!(armed, "DetonateWhenKilled must arm the 1s warning fuse");
     }
-    game_logic.frame = game_logic
-        .frame
+    game_logic.timing.frame = game_logic
+        .timing.frame
         .saturating_add(crate::game_logic::host_mines::DEMO_TRAP_DESTRUCTION_DELAY_FRAMES);
     game_logic.update_mines_and_demo_traps().unwrap();
     let trap = game_logic.host_object(trap_id);
     let detonated = trap
-        .and_then(|t| t.mine_data.as_ref())
+        .and_then(|t| t.effects.mine_data.as_ref())
         .map(|m| m.detonated)
         .unwrap_or(true);
     assert!(
@@ -92,7 +92,7 @@ fn demo_trap_detonate_when_killed_fires() {
     );
     let enemy = game_logic.host_object(enemy_id).unwrap();
     assert!(
-        enemy.health.current < hp_before || enemy.status.destroyed || detonated,
+        enemy.active_body_ledger.health.current < hp_before || enemy.status.destroyed || detonated,
         "death-detonate splash or trap consumed"
     );
 }
@@ -111,7 +111,7 @@ fn demo_trap_manual_detonate() {
     // Disable proximity so only manual path fires.
     {
         let trap = game_logic.host_object_mut(trap_id).unwrap();
-        if let Some(md) = trap.mine_data.as_mut() {
+        if let Some(md) = trap.effects.mine_data.as_mut() {
             md.proximity_enabled = false;
         }
     }
@@ -125,7 +125,7 @@ fn demo_trap_manual_detonate() {
     assert_eq!(game_logic.mine_manual_detonations(), 1);
     let enemy = game_logic.host_object(enemy_id).unwrap();
     assert!(
-        enemy.health.current < enemy.max_health || enemy.status.destroyed,
+        enemy.active_body_ledger.health.current < enemy.active_body_ledger.max_health || enemy.status.destroyed,
         "manual detonate must damage nearby enemy"
     );
 }
@@ -150,7 +150,7 @@ fn authored_demo_trap_world(
     map.heightmap = vec![0; 1024];
     map.boundaries = vec![glam::IVec2::new(32, 32)];
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -214,7 +214,7 @@ fn authored_trap_children(world: &GameLogic, name: &str) -> Vec<ObjectId> {
     world
         .host_objects()
         .registered()
-        .filter(|(_, object)| object.template_name == name)
+        .filter(|(_, object)| object.identity.template_name == name)
         .map(|(id, _)| *id)
         .collect()
 }
@@ -228,7 +228,7 @@ fn authored_demo_trap_manual_detonate_fires_bound_weapon_once() {
         "ObjectCreationList OCL_TrapBlastSpawn\n  CreateObject\n    ObjectNames = TrapBlastChild\n    Count = 1\n  End\nEnd\n",
     );
     assert_eq!(
-        world.host_object(trap).unwrap().mine_data.as_ref().unwrap().kind,
+        world.host_object(trap).unwrap().effects.mine_data.as_ref().unwrap().kind,
         crate::game_logic::host_mines::HostMineKind::DemoTrap,
         "authored DemoTrapUpdate must bind mine runtime"
     );
@@ -237,14 +237,14 @@ fn authored_demo_trap_manual_detonate_fires_bound_weapon_once() {
     assert!(world.manual_detonate_mine(trap).unwrap());
     assert_eq!(world.mine_manual_detonations(), 1);
     assert_eq!(
-        world.host_object(enemy).unwrap().health.current,
+        world.host_object(enemy).unwrap().active_body_ledger.health.current,
         969.0,
         "authored DetonationWeapon applies exactly its PrimaryDamage at range 8"
     );
     let children = authored_trap_children(&world, "TrapBlastChild");
     assert_eq!(children.len(), 1, "weapon FireOCL creates exactly one child");
     assert_eq!(
-        world.host_object(children[0]).unwrap().producer_id,
+        world.host_object(children[0]).unwrap().work.producer_id,
         Some(trap),
         "OCL child producer is the detonating trap"
     );
@@ -254,7 +254,7 @@ fn authored_demo_trap_manual_detonate_fires_bound_weapon_once() {
             !trap_obj.is_alive() || trap_obj.status.destroyed,
             "detonate() runs Object::kill the same frame"
         );
-        assert!(trap_obj.mine_data.as_ref().unwrap().detonated);
+        assert!(trap_obj.effects.mine_data.as_ref().unwrap().detonated);
     }
     assert_eq!(
         world.toxin_tractor_registry().zones_spawned,
@@ -281,7 +281,7 @@ fn authored_demo_trap_detonate_none_delegates_to_death_modules() {
     assert!(world.manual_detonate_mine(trap).unwrap());
     assert_eq!(world.mine_manual_detonations(), 1);
     assert_eq!(
-        world.host_object(enemy).unwrap().health.current,
+        world.host_object(enemy).unwrap().active_body_ledger.health.current,
         969.0,
         "no direct blast: the death module's authored DeathWeapon owns the damage"
     );
@@ -292,7 +292,7 @@ fn authored_demo_trap_detonate_none_delegates_to_death_modules() {
         "death weapon FireOCL emits exactly the authored child"
     );
     assert_eq!(
-        world.host_object(children[0]).unwrap().producer_id,
+        world.host_object(children[0]).unwrap().work.producer_id,
         Some(trap)
     );
     assert_eq!(
@@ -316,7 +316,7 @@ fn authored_demo_trap_without_weapon_or_detonate_when_killed_stays_quiet() {
     assert!(world.manual_detonate_mine(trap).unwrap());
     assert_eq!(world.mine_manual_detonations(), 1);
     assert_eq!(
-        world.host_object(enemy).unwrap().health.current,
+        world.host_object(enemy).unwrap().active_body_ledger.health.current,
         1000.0,
         "authored module with no blast does no synthetic splash"
     );
@@ -332,7 +332,7 @@ fn authored_demo_trap_without_weapon_or_detonate_when_killed_stays_quiet() {
     );
     {
         let trap_obj = killed_world.host_object_mut(killed_trap).unwrap();
-        trap_obj.health.current = 0.0;
+        trap_obj.active_body_ledger.health.current = 0.0;
         trap_obj.status.destroyed = true;
         trap_obj.status.effectively_dead = true;
     }
@@ -345,7 +345,7 @@ fn authored_demo_trap_without_weapon_or_detonate_when_killed_stays_quiet() {
         "DetonateWhenKilled = No must not queue the killed scan"
     );
     assert_eq!(
-        killed_world.host_object(killed_enemy).unwrap().health.current,
+        killed_world.host_object(killed_enemy).unwrap().active_body_ledger.health.current,
         1000.0
     );
     assert_eq!(
@@ -381,7 +381,7 @@ fn authored_demo_trap_defaults_to_manual_and_zero_range() {
             "",
         );
         world.update_mines_and_demo_traps().unwrap();
-        let enemy_hp_after = world.host_object(enemy).unwrap().health.current;
+        let enemy_hp_after = world.host_object(enemy).unwrap().active_body_ledger.health.current;
         if expect_auto {
             assert_eq!(
                 enemy_hp_after, 969.0,
@@ -392,17 +392,17 @@ fn authored_demo_trap_defaults_to_manual_and_zero_range() {
                 !trap_obj.is_alive() || trap_obj.status.destroyed,
                 "detonate() runs Object::kill the same frame"
             );
-            assert!(trap_obj.mine_data.as_ref().unwrap().detonated);
+            assert!(trap_obj.effects.mine_data.as_ref().unwrap().detonated);
         } else {
             assert_eq!(enemy_hp_after, 1000.0);
             let trap_obj = world.host_object(trap).unwrap();
-            let md = trap_obj.mine_data.as_ref().unwrap();
+            let md = trap_obj.effects.mine_data.as_ref().unwrap();
             assert!(!md.detonated && !md.demo_trap_warning_armed());
             assert!(trap_obj.is_alive());
             // The fixture setup itself still detonates on the manual order.
             assert!(world.manual_detonate_mine(trap).unwrap());
             assert_eq!(
-                world.host_object(enemy).unwrap().health.current,
+                world.host_object(enemy).unwrap().active_body_ledger.health.current,
                 969.0,
                 "manual detonate fires exactly the authored PrimaryDamage"
             );
@@ -436,20 +436,20 @@ fn authored_demo_trap_proximity_scan_obeys_friends_veto_and_ignore_kinds() {
         let trap_obj = world.host_object(trap).unwrap();
         if friends == "No" {
             assert_eq!(
-                world.host_object(enemy).unwrap().health.current,
+                world.host_object(enemy).unwrap().active_body_ledger.health.current,
                 1000.0,
                 "a friend in range vetoes the entire proximity scan"
             );
-            assert!(trap_obj.is_alive() && !trap_obj.mine_data.as_ref().unwrap().detonated);
+            assert!(trap_obj.is_alive() && !trap_obj.effects.mine_data.as_ref().unwrap().detonated);
         } else {
             assert_eq!(
-                world.host_object(enemy).unwrap().health.current,
+                world.host_object(enemy).unwrap().active_body_ledger.health.current,
                 969.0,
                 "friends-involved mode stops at the first grounded enemy"
             );
-            assert!(trap_obj.mine_data.as_ref().unwrap().detonated);
+            assert!(trap_obj.effects.mine_data.as_ref().unwrap().detonated);
             assert_eq!(
-                world.host_object(ally).unwrap().health.current,
+                world.host_object(ally).unwrap().active_body_ledger.health.current,
                 500.0,
                 "ENEMIES-only blast spares the nearby friend"
             );
@@ -473,12 +473,12 @@ fn authored_demo_trap_proximity_scan_obeys_friends_veto_and_ignore_kinds() {
         .unwrap();
     world.update_mines_and_demo_traps().unwrap();
     assert_eq!(
-        world.host_object(enemy).unwrap().health.current,
+        world.host_object(enemy).unwrap().active_body_ledger.health.current,
         1000.0,
         "an UNATTACKABLE enemy in range is ignored, not a veto"
     );
     let trap_obj = world.host_object(trap).unwrap();
-    assert!(trap_obj.is_alive() && !trap_obj.mine_data.as_ref().unwrap().detonated);
+    assert!(trap_obj.is_alive() && !trap_obj.effects.mine_data.as_ref().unwrap().detonated);
 
     assert!(world.set_registered_object_position(enemy, Vec3::new(8.0, 0.0, 0.0)));
     world
@@ -486,7 +486,7 @@ fn authored_demo_trap_proximity_scan_obeys_friends_veto_and_ignore_kinds() {
         .unwrap();
     world.update_mines_and_demo_traps().unwrap();
     assert_eq!(
-        world.host_object(enemy).unwrap().health.current,
+        world.host_object(enemy).unwrap().active_body_ledger.health.current,
         969.0,
         "a valid enemy entering range trips the same trap"
     );
@@ -507,13 +507,13 @@ fn authored_demo_trap_proximity_trigger_boundary_is_inclusive() {
         world
             .update_owned_partition_with_effects(&mut Default::default())
             .unwrap();
-        world.frame = 1;
+        world.timing.frame = 1;
         world.update_mines_and_demo_traps().unwrap();
         assert_eq!(
             world
                 .host_object(trap)
                 .unwrap()
-                .mine_data
+                .effects.mine_data
                 .as_ref()
                 .unwrap()
                 .detonated,
@@ -521,7 +521,7 @@ fn authored_demo_trap_proximity_trigger_boundary_is_inclusive() {
             "enemy at center distance {distance}"
         );
         assert_eq!(
-            world.host_object(enemy).unwrap().health.current,
+            world.host_object(enemy).unwrap().active_body_ledger.health.current,
             if expect_detonation { 969.0 } else { 1000.0 },
             "enemy health at center distance {distance}"
         );
@@ -540,19 +540,19 @@ fn authored_demo_trap_scan_rate_counts_down_before_next_scan() {
     world
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
-    world.frame = 1;
+    world.timing.frame = 1;
     world.update_mines_and_demo_traps().unwrap();
-    assert_eq!(world.host_object(enemy).unwrap().health.current, 1000.0);
+    assert_eq!(world.host_object(enemy).unwrap().active_body_ledger.health.current, 1000.0);
     // Enemy enters between scans; the countdown still has to finish.
     assert!(world.set_registered_object_position(enemy, Vec3::new(8.0, 0.0, 0.0)));
     world
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
     for frame in 2..=3 {
-        world.frame = frame;
+        world.timing.frame = frame;
         world.update_mines_and_demo_traps().unwrap();
         assert_eq!(
-            world.host_object(enemy).unwrap().health.current,
+            world.host_object(enemy).unwrap().active_body_ledger.health.current,
             1000.0,
             "frame {frame}: m_nextScanFrames still counting down"
         );
@@ -574,7 +574,7 @@ fn authored_demo_trap_scan_rate_counts_down_before_next_scan() {
     let restored_scan = restored
         .host_object(restored_trap)
         .unwrap()
-        .mine_data
+        .effects.mine_data
         .as_ref()
         .unwrap()
         .authored_demo_trap
@@ -582,17 +582,17 @@ fn authored_demo_trap_scan_rate_counts_down_before_next_scan() {
     assert_eq!(restored_scan.remaining, 1, "frame-3 snapshot keeps the countdown");
     for frame in 4..=5 {
         let expected = if frame == 5 { 969.0 } else { 1000.0 };
-        world.frame = frame;
+        world.timing.frame = frame;
         world.update_mines_and_demo_traps().unwrap();
         assert_eq!(
-            world.host_object(enemy).unwrap().health.current,
+            world.host_object(enemy).unwrap().active_body_ledger.health.current,
             expected,
             "live world frame {frame}"
         );
-        restored.frame = frame;
+        restored.timing.frame = frame;
         restored.update_mines_and_demo_traps().unwrap();
         assert_eq!(
-            restored.host_object(restored_enemy).unwrap().health.current,
+            restored.host_object(restored_enemy).unwrap().active_body_ledger.health.current,
             expected,
             "restored world frame {frame}: same countdown, same blast"
         );
@@ -619,7 +619,7 @@ fn authored_demo_trap_named_placement_keeps_admitted_scan() {
         .expect("named placement");
     {
         let placed_obj = world.host_object(placed).unwrap();
-        let md = placed_obj.mine_data.as_ref().unwrap();
+        let md = placed_obj.effects.mine_data.as_ref().unwrap();
         let scan = md
             .authored_demo_trap
             .expect("authored scan survives named placement");
@@ -631,9 +631,9 @@ fn authored_demo_trap_named_placement_keeps_admitted_scan() {
         ));
         assert!(md.proximity_enabled && md.trigger_range == 20.0);
         assert_eq!(md.producer_id, Some(trap));
-        assert_eq!(placed_obj.producer_id, Some(trap));
+        assert_eq!(placed_obj.work.producer_id, Some(trap));
         assert!(
-            !placed_obj.concealment.innate_stealth && !placed_obj.status.stealthed,
+            !placed_obj.sensors.concealment.innate_stealth && !placed_obj.status.stealthed,
             "authored placement adds no innate stealth"
         );
     }
@@ -644,11 +644,11 @@ fn authored_demo_trap_named_placement_keeps_admitted_scan() {
         .unwrap();
     world.update_mines_and_demo_traps().unwrap();
     assert_eq!(
-        world.host_object(enemy).unwrap().health.current,
+        world.host_object(enemy).unwrap().active_body_ledger.health.current,
         969.0,
         "named placement births a working authored proximity trap"
     );
-    assert!(world.host_object(placed).unwrap().mine_data.as_ref().unwrap().detonated);
+    assert!(world.host_object(placed).unwrap().effects.mine_data.as_ref().unwrap().detonated);
     assert!(
         world.host_object(trap).unwrap().is_alive(),
         "the out-of-range fixture trap stays quiet"
@@ -681,15 +681,15 @@ fn authored_demo_trap_observes_selected_weapon_slot_on_update() {
             "VETERAN weapon set armed at birth"
         );
         assert_eq!(
-            obj.selected_weapon_slot(),
+            obj.armament.selected_slot(),
             Some(0),
             "manual mode locks the authored PRIMARY slot"
         );
     }
     // The enemy sits inside trigger range but the manual slot never scans.
-    world.frame = 1;
+    world.timing.frame = 1;
     world.update_mines_and_demo_traps().unwrap();
-    assert_eq!(world.host_object(enemy).unwrap().health.current, 1000.0);
+    assert_eq!(world.host_object(enemy).unwrap().active_body_ledger.health.current, 1000.0);
 
     // Locking TERTIARY — the authored proximity slot — only selects the
     // weapon; the module observes it on its next update, no inline damage.
@@ -698,17 +698,17 @@ fn authored_demo_trap_observes_selected_weapon_slot_on_update() {
             .unit_command_set_weapon_lock(trap, 2, WeaponLockType::LockedPermanently)
             .unwrap()
     );
-    assert_eq!(world.host_object(enemy).unwrap().health.current, 1000.0);
+    assert_eq!(world.host_object(enemy).unwrap().active_body_ledger.health.current, 1000.0);
 
     // A real proximity scan with the enemy out of range starts the countdown.
     assert!(world.set_registered_object_position(enemy, Vec3::new(200.0, 0.0, 0.0)));
     world
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
-    world.frame = 2;
+    world.timing.frame = 2;
     world.update_mines_and_demo_traps().unwrap();
     {
-        let md = world.host_object(trap).unwrap().mine_data.as_ref().unwrap();
+        let md = world.host_object(trap).unwrap().effects.mine_data.as_ref().unwrap();
         assert_eq!(md.authored_demo_trap.unwrap().remaining, 3);
         assert!(!md.detonated);
     }
@@ -725,28 +725,28 @@ fn authored_demo_trap_observes_selected_weapon_slot_on_update() {
             .unwrap()
     );
     assert_eq!(
-        world.host_object(enemy).unwrap().health.current,
+        world.host_object(enemy).unwrap().active_body_ledger.health.current,
         1000.0,
         "the lock command itself has no inline damage"
     );
     assert!(world.host_object(trap).unwrap().is_alive());
-    world.frame = 3;
+    world.timing.frame = 3;
     world.update_mines_and_demo_traps().unwrap();
     assert_eq!(
-        world.host_object(enemy).unwrap().health.current,
+        world.host_object(enemy).unwrap().active_body_ledger.health.current,
         969.0,
         "detonation slot bypasses the remaining countdown"
     );
-    assert!(world.host_object(trap).unwrap().mine_data.as_ref().unwrap().detonated);
+    assert!(world.host_object(trap).unwrap().effects.mine_data.as_ref().unwrap().detonated);
 
     // Fresh proximity-default fixture: the authored TERTIARY slot is selected
     // at birth and auto-triggers despite the permutation.
     let (mut world, trap, enemy) =
         authored_demo_trap_world(&modules("DefaultProximityMode = Yes"), "", &weapons, "");
     assert_eq!(
-        world.host_object(trap).unwrap().selected_weapon_slot(),
+        world.host_object(trap).unwrap().armament.selected_slot(),
         Some(2)
     );
     world.update_mines_and_demo_traps().unwrap();
-    assert_eq!(world.host_object(enemy).unwrap().health.current, 969.0);
+    assert_eq!(world.host_object(enemy).unwrap().active_body_ledger.health.current, 969.0);
 }

@@ -10,7 +10,7 @@ fn fixture() -> (GameLogic, ObjectId) {
     world.add_player(Player::new(1, Team::USA, "LifetimeOwner", false));
     let mut template = ThingTemplate::new("LifetimeInfantry");
     template.add_kind_of(KindOf::Infantry);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object_for_player("LifetimeInfantry", 1, Vec3::ZERO)
         .unwrap();
@@ -84,19 +84,19 @@ fn renaming_and_actual_snapshot_restore_preserve_history_but_reset_clears_it() {
     world.process_destroy_list();
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
-    assert!(world.scripting.named_script_cache.contains("Hero"));
-    assert!(!world.scripting.named_script_cache.contains("RenamedHero"));
+    assert!(world.scenario.scripting.named_script_cache.contains("Hero"));
+    assert!(!world.scenario.scripting.named_script_cache.contains("RenamedHero"));
     let (mut restored, _) = fixture();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
     assert!(restored.host_objects().registered_is_empty());
     assert!(
-        restored.scripting.named_script_cache.contains("Hero"),
+        restored.scenario.scripting.named_script_cache.contains("Hero"),
         "restored history: {:?}",
-        restored.scripting.named_script_cache
+        restored.scenario.scripting.named_script_cache
     );
-    assert!(!restored.scripting.named_script_cache.contains("RenamedHero"));
+    assert!(!restored.scenario.scripting.named_script_cache.contains("RenamedHero"));
     assert!(query(
         &mut restored,
         ConditionType::NamedTotallyDead,

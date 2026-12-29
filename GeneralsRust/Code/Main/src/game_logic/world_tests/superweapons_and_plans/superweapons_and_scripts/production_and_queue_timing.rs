@@ -14,9 +14,9 @@ fn admit_china_queue_timing_power_supply(logic: &mut GameLogic) {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::PowerPlant)
         .set_health(100.0);
-    generator.energy_production = Some(1);
+    generator.power_plant.energy_production = Some(1);
     logic
-        .templates
+        .definitions.templates
         .insert("QueueTimingPowerSupply".into(), generator);
     logic
         .create_object_for_player("QueueTimingPowerSupply", 1, Vec3::new(300.0, 0.0, 300.0))
@@ -55,7 +55,7 @@ fn china_barracks_quantity_modifier_spawns_two_redguards() {
     bar.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    bar.production_exit_metadata = Some(ProductionExitMetadata {
+    bar.construction.production_exit_metadata = Some(ProductionExitMetadata {
         style: ProductionExitStyle::Queue,
         unit_create_point: [0.0, -25.0, 0.0],
         natural_rally_point: [36.0, -25.0, 0.0],
@@ -65,20 +65,20 @@ fn china_barracks_quantity_modifier_spawns_two_redguards() {
         use_spawn_rally_point: false,
         grant_temporary_stealth_frames: 0,
     });
-    logic.templates.insert("ChinaBarracks".into(), bar);
+    logic.definitions.templates.insert("ChinaBarracks".into(), bar);
     let mut rg = ThingTemplate::new("ChinaInfantryRedguard");
     rg.add_kind_of(KindOf::Infantry)
         .set_health(100.0)
         .set_cost(100, 0);
     // C++ calcTimeToBuild assigns seconds * 30 to Int. Author two
     // whole frames explicitly; 0.05 seconds truncates to one at full power.
-    rg.build_time = 2.0 / 30.0;
+    rg.construction.build_time = 2.0 / 30.0;
     assert_eq!(
-        generals_sim::production::build_cost::authored_build_frames(rg.build_time, 1.0, 1.0),
+        generals_sim::production::build_cost::authored_build_frames(rg.construction.build_time, 1.0, 1.0),
         2,
         "authored full-power build duration is two C++ logic frames"
     );
-    logic.templates.insert("ChinaInfantryRedguard".into(), rg);
+    logic.definitions.templates.insert("ChinaInfantryRedguard".into(), rg);
 
     let bid = logic
         .create_object(
@@ -88,7 +88,7 @@ fn china_barracks_quantity_modifier_spawns_two_redguards() {
         )
         .expect("barracks");
     if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(bid) {
-        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
+        o.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
         // Orient for deterministic natural rally.
         o.set_orientation_with_partition_owner(0.0, fixture_partition_o);
     }
@@ -96,7 +96,7 @@ fn china_barracks_quantity_modifier_spawns_two_redguards() {
     assert!(logic.enqueue_production(bid, "ChinaInfantryRedguard".into()));
     let queued = logic
         .host_object(bid)
-        .and_then(|object| object.building_data.as_ref())
+        .and_then(|object| object.work.building_data.as_ref())
         .and_then(|building| building.production_queue.first())
         .expect("admitted Red Guard batch");
     assert_eq!(
@@ -107,13 +107,13 @@ fn china_barracks_quantity_modifier_spawns_two_redguards() {
     assert_eq!(queued.construction_frames, 0);
     let qlen = logic
         .host_object(bid)
-        .and_then(|o| o.building_data.as_ref())
+        .and_then(|o| o.work.building_data.as_ref())
         .map(|b| b.production_queue.len())
         .unwrap_or(0);
     assert_eq!(qlen, 1, "single queue entry for modifier batch");
     let qty = logic
         .host_object(bid)
-        .and_then(|o| o.building_data.as_ref())
+        .and_then(|o| o.work.building_data.as_ref())
         .and_then(|b| b.production_queue.first())
         .map(|i| i.quantity_total)
         .unwrap_or(0);
@@ -126,7 +126,7 @@ fn china_barracks_quantity_modifier_spawns_two_redguards() {
     let before_complete = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.template_name == "ChinaInfantryRedguard" && o.is_alive())
+        .filter(|o| o.identity.template_name == "ChinaInfantryRedguard" && o.is_alive())
         .count();
     assert_eq!(
         before_complete, 0,
@@ -135,7 +135,7 @@ fn china_barracks_quantity_modifier_spawns_two_redguards() {
     assert_eq!(
         logic
             .host_object(bid)
-            .and_then(|o| o.building_data.as_ref())
+            .and_then(|o| o.work.building_data.as_ref())
             .map(|b| b.production_queue.len()),
         Some(1),
         "unfinished build retains its queued batch"
@@ -147,7 +147,7 @@ fn china_barracks_quantity_modifier_spawns_two_redguards() {
     let living = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.template_name.contains("Redguard") && o.is_alive())
+        .filter(|o| o.identity.template_name.contains("Redguard") && o.is_alive())
         .count();
     assert_eq!(
         living, 1,
@@ -156,9 +156,9 @@ fn china_barracks_quantity_modifier_spawns_two_redguards() {
     let first_state = logic
         .host_object(bid)
         .expect("building after first Queue exit");
-    assert_eq!(first_state.production.production_exit_state.delay_frames, 9);
-    assert_eq!(first_state.production.production_exit_state.burst_remaining, 0);
-    assert_eq!(first_state.building_data.as_ref().unwrap().production_queue[0].quantity_produced, 1);
+    assert_eq!(first_state.work.production.production_exit_state.delay_frames, 9);
+    assert_eq!(first_state.work.production.production_exit_state.burst_remaining, 0);
+    assert_eq!(first_state.work.building_data.as_ref().unwrap().production_queue[0].quantity_produced, 1);
 
     for _ in 0..8 {
         logic.update();
@@ -166,14 +166,14 @@ fn china_barracks_quantity_modifier_spawns_two_redguards() {
     let held = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.template_name.contains("Redguard") && o.is_alive())
+        .filter(|o| o.identity.template_name.contains("Redguard") && o.is_alive())
         .count();
     assert_eq!(held, 1, "Queue must hold the second Red Guard for 8 frames");
     logic.update();
     let released = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.template_name.contains("Redguard") && o.is_alive())
+        .filter(|o| o.identity.template_name.contains("Redguard") && o.is_alive())
         .count();
     assert_eq!(
         released, 2,
@@ -181,7 +181,7 @@ fn china_barracks_quantity_modifier_spawns_two_redguards() {
     );
     let qlen_end = logic
         .host_object(bid)
-        .and_then(|o| o.building_data.as_ref())
+        .and_then(|o| o.work.building_data.as_ref())
         .map(|b| b.production_queue.len())
         .unwrap_or(99);
     assert_eq!(qlen_end, 0);
@@ -190,7 +190,7 @@ fn china_barracks_quantity_modifier_spawns_two_redguards() {
         .host_objects()
         .registered_values()
         .filter(|o| {
-            o.template_name.contains("Redguard")
+            o.identity.template_name.contains("Redguard")
                 && o.is_alive()
                 && matches!(o.ai_state(), AIState::Moving)
         })
@@ -201,7 +201,7 @@ fn china_barracks_quantity_modifier_spawns_two_redguards() {
     );
     assert!(
         logic.host_objects().registered_values().any(|o| {
-            o.template_name.contains("Redguard") && o.is_alive() && !o.collision.can_path_through_units
+            o.identity.template_name.contains("Redguard") && o.is_alive() && !o.motion.collision.can_path_through_units
         }),
         "the direct exit must restore ordinary unit collision"
     );
@@ -221,7 +221,7 @@ fn queue_factory_exit_follows_snapped_production_path() {
     bar.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    bar.production_exit_metadata = Some(ProductionExitMetadata {
+    bar.construction.production_exit_metadata = Some(ProductionExitMetadata {
         style: ProductionExitStyle::Queue,
         unit_create_point: [0.0, -25.0, 0.0],
         natural_rally_point: [36.0, -25.0, 0.0],
@@ -231,10 +231,10 @@ fn queue_factory_exit_follows_snapped_production_path() {
         use_spawn_rally_point: false,
         grant_temporary_stealth_frames: 0,
     });
-    logic.templates.insert("ChinaBarracks".into(), bar);
+    logic.definitions.templates.insert("ChinaBarracks".into(), bar);
     let mut rg = ThingTemplate::new("ChinaInfantryRedguard");
     rg.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("ChinaInfantryRedguard".into(), rg);
+    logic.definitions.templates.insert("ChinaInfantryRedguard".into(), rg);
 
     let bid = logic
         .create_object(
@@ -244,7 +244,7 @@ fn queue_factory_exit_follows_snapped_production_path() {
         )
         .expect("barracks");
     if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(bid) {
-        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
+        o.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
         o.set_orientation_with_partition_owner(0.0, fixture_partition_o);
     }
     let uid = logic
@@ -274,12 +274,12 @@ fn queue_factory_exit_follows_snapped_production_path() {
     let (can_path, ai_state, dest, path, index, extra) = {
         let unit = logic.host_object(uid).expect("unit after exit");
         (
-            unit.collision.can_path_through_units,
+            unit.motion.collision.can_path_through_units,
             unit.ai_state().clone(),
             unit.movement.target_position,
             unit.movement.path.clone(),
             unit.movement.path.cursor_ordinal(&unit.movement.path_cursor),
-            unit.navigation.path_extra_distance,
+            unit.motion.navigation.path_extra_distance,
         )
     };
     assert!(
@@ -291,8 +291,8 @@ fn queue_factory_exit_follows_snapped_production_path() {
     assert_eq!(dest, Some(path[1]));
     assert!(path[1].z < 100.0, "exit must stay on the authored Y:-25 side");
     let unit = logic.host_object(uid).unwrap();
-    assert!(!unit.navigation.waiting_for_path && unit.status.moving);
-    assert_eq!(unit.blocking.ignored_obstacle_id, Some(bid));
+    assert!(!unit.motion.navigation.waiting_for_path && unit.status.moving);
+    assert_eq!(unit.motion.blocking.ignored_obstacle_id, Some(bid));
     assert!(
         matches!(ai_state, AIState::Moving),
         "exit must start AIFollowExitProductionPath / Moving, got {:?}",
@@ -307,7 +307,7 @@ fn queue_factory_exit_follows_snapped_production_path() {
             producer
                 .thing()
                 .template
-                .production_exit_metadata
+                .construction.production_exit_metadata
                 .expect("queue metadata"),
         )
     };
@@ -362,10 +362,10 @@ fn factory_exit_dozer_drives_out_immediately_before_rally_on_a_loaded_map() {
     ensure_test_player_for_team(&mut logic, Team::China);
     let mut factory = ThingTemplate::new("Factory");
     factory.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("Factory".into(), factory);
+    logic.definitions.templates.insert("Factory".into(), factory);
     let mut vehicle = ThingTemplate::new("FactoryDozer");
     vehicle.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    logic.templates.insert("FactoryDozer".into(), vehicle);
+    logic.definitions.templates.insert("FactoryDozer".into(), vehicle);
     let start = Vec3::new(100.0, 0.0, 100.0);
     let door = Vec3::new(161.0, 0.0, 118.0);
     let rally = Vec3::new(240.0, 0.0, 220.0);
@@ -377,9 +377,9 @@ fn factory_exit_dozer_drives_out_immediately_before_rally_on_a_loaded_map() {
     logic.follow_exit_production_path(id, &[door, rally], Some(producer));
 
     let unit = logic.host_object(id).unwrap();
-    assert!(!unit.navigation.waiting_for_path && unit.status.moving);
-    assert!(!unit.collision.can_path_through_units);
-    assert_eq!(unit.blocking.ignored_obstacle_id, Some(producer));
+    assert!(!unit.motion.navigation.waiting_for_path && unit.status.moving);
+    assert!(!unit.motion.collision.can_path_through_units);
+    assert_eq!(unit.motion.blocking.ignored_obstacle_id, Some(producer));
     assert_eq!(unit.movement.target_position, Some(door));
     assert_eq!(unit.movement.path[0], start);
     assert_eq!(unit.movement.path[1], door);
@@ -398,7 +398,7 @@ fn queue_exit_with_a_rally_keeps_the_next_segment() {
     bar.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    bar.production_exit_metadata = Some(ProductionExitMetadata {
+    bar.construction.production_exit_metadata = Some(ProductionExitMetadata {
         style: ProductionExitStyle::Queue,
         unit_create_point: [0.0, -25.0, 0.0],
         natural_rally_point: [36.0, -25.0, 0.0],
@@ -408,10 +408,10 @@ fn queue_exit_with_a_rally_keeps_the_next_segment() {
         use_spawn_rally_point: false,
         grant_temporary_stealth_frames: 0,
     });
-    logic.templates.insert("ChinaBarracks".into(), bar);
+    logic.definitions.templates.insert("ChinaBarracks".into(), bar);
     let mut rg = ThingTemplate::new("ChinaInfantryRedguard");
     rg.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("ChinaInfantryRedguard".into(), rg);
+    logic.definitions.templates.insert("ChinaInfantryRedguard".into(), rg);
     let bid = logic
         .create_object(
             "ChinaBarracks",
@@ -420,7 +420,7 @@ fn queue_exit_with_a_rally_keeps_the_next_segment() {
         )
         .expect("barracks");
     if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(bid) {
-        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
+        o.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
         o.set_orientation_with_partition_owner(0.0, fixture_partition_o);
     }
     let uid = logic
@@ -444,10 +444,10 @@ fn queue_exit_with_a_rally_keeps_the_next_segment() {
         1
     );
     let unit = logic.host_object(uid).expect("unit");
-    assert!(!unit.navigation.is_exact_path, "exit production is AIFollowPathState");
+    assert!(!unit.motion.navigation.is_exact_path, "exit production is AIFollowPathState");
     let index = unit.movement.path.cursor_ordinal(&unit.movement.path_cursor);
     let path = unit.movement.path.clone();
-    let extra = unit.navigation.path_extra_distance;
+    let extra = unit.motion.navigation.path_extra_distance;
     assert!(
         index + 1 < path.len(),
         "rally must follow the natural exit, path={path:?}"
@@ -484,7 +484,7 @@ fn factory_spawn_keeps_unit_create_point_without_selection_radius_jitter() {
     bar.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    bar.production_exit_metadata = Some(ProductionExitMetadata {
+    bar.construction.production_exit_metadata = Some(ProductionExitMetadata {
         style: ProductionExitStyle::Queue,
         unit_create_point: [0.0, -25.0, 0.0],
         natural_rally_point: [36.0, -25.0, 0.0],
@@ -494,10 +494,10 @@ fn factory_spawn_keeps_unit_create_point_without_selection_radius_jitter() {
         use_spawn_rally_point: false,
         grant_temporary_stealth_frames: 0,
     });
-    logic.templates.insert("ChinaBarracks".into(), bar);
+    logic.definitions.templates.insert("ChinaBarracks".into(), bar);
     let mut rg = ThingTemplate::new("ChinaInfantryRedguard");
     rg.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("ChinaInfantryRedguard".into(), rg);
+    logic.definitions.templates.insert("ChinaInfantryRedguard".into(), rg);
 
     let bid = logic
         .create_object(
@@ -507,7 +507,7 @@ fn factory_spawn_keeps_unit_create_point_without_selection_radius_jitter() {
         )
         .expect("barracks");
     if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(bid) {
-        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
+        o.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
         o.set_orientation_with_partition_owner(0.0, fixture_partition_o);
     }
     let create_pos = glam::Vec3::new(100.0, 15.0, 75.0);
@@ -515,7 +515,7 @@ fn factory_spawn_keeps_unit_create_point_without_selection_radius_jitter() {
         .create_object("ChinaInfantryRedguard", Team::China, create_pos)
         .expect("redguard");
     if let Some(unit) = logic.host_object_mut(uid) {
-        unit.selection_radius = 12.0;
+        unit.display.selection_radius = 12.0;
     }
 
     logic.record_production_spawn_completion(
@@ -565,7 +565,7 @@ fn queue_exit_applies_airborne_motive_and_pitch_after_ground_snap() {
     bar.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    bar.production_exit_metadata = Some(ProductionExitMetadata {
+    bar.construction.production_exit_metadata = Some(ProductionExitMetadata {
         style: ProductionExitStyle::Queue,
         unit_create_point: [0.0, -25.0, 15.0],
         natural_rally_point: [36.0, -25.0, 0.0],
@@ -575,12 +575,12 @@ fn queue_exit_applies_airborne_motive_and_pitch_after_ground_snap() {
         use_spawn_rally_point: false,
         grant_temporary_stealth_frames: 0,
     });
-    logic.templates.insert("ChinaBarracks".into(), bar);
+    logic.definitions.templates.insert("ChinaBarracks".into(), bar);
     let mut rg = ThingTemplate::new("ChinaInfantryRedguard");
     rg.add_kind_of(KindOf::Infantry).set_health(100.0);
-    rg.physics_mass = 5.0;
-    rg.center_of_mass_offset = 2.5;
-    logic.templates.insert("ChinaInfantryRedguard".into(), rg);
+    rg.physics.physics_mass = 5.0;
+    rg.physics.center_of_mass_offset = 2.5;
+    logic.definitions.templates.insert("ChinaInfantryRedguard".into(), rg);
 
     let bid = logic
         .create_object(
@@ -591,7 +591,7 @@ fn queue_exit_applies_airborne_motive_and_pitch_after_ground_snap() {
         .expect("barracks");
     let producer_vel = glam::Vec3::new(8.0, 3.0, -2.0);
     if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(bid) {
-        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
+        o.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
         o.set_orientation_with_partition_owner(0.0, fixture_partition_o);
         o.movement.velocity = producer_vel;
     }
@@ -622,16 +622,16 @@ fn queue_exit_applies_airborne_motive_and_pitch_after_ground_snap() {
         unit.get_position()
     );
     assert!(
-        (unit.physics.pending_velocity_change - producer_vel).length() < 1e-4,
+        (unit.motion.physics.pending_velocity_change - producer_vel).length() < 1e-4,
         "startingForce = producer vel * mass → accel == vel, accel={:?} vel={:?}",
-        unit.physics.pending_velocity_change,
+        unit.motion.physics.pending_velocity_change,
         producer_vel
     );
-    assert_eq!(unit.physics.motive_force_expires, MOTIVE_FRAMES_RESIDUAL);
+    assert_eq!(unit.motion.physics.motive_force_expires, MOTIVE_FRAMES_RESIDUAL);
     assert!(
-        (unit.shock.pitch_rate - 2.5 * 0.04).abs() < 1e-5,
+        (unit.motion.shock.pitch_rate - 2.5 * 0.04).abs() < 1e-5,
         "setPitchRate(COM * 0.04), got {}",
-        unit.shock.pitch_rate
+        unit.motion.shock.pitch_rate
     );
 }
 
@@ -654,7 +654,7 @@ fn queue_exit_airborne_kick_keeps_y_when_allow_airborne() {
     bar.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    bar.production_exit_metadata = Some(ProductionExitMetadata {
+    bar.construction.production_exit_metadata = Some(ProductionExitMetadata {
         style: ProductionExitStyle::Queue,
         unit_create_point: [0.0, -25.0, 15.0],
         natural_rally_point: [36.0, -25.0, 0.0],
@@ -664,12 +664,12 @@ fn queue_exit_airborne_kick_keeps_y_when_allow_airborne() {
         use_spawn_rally_point: false,
         grant_temporary_stealth_frames: 0,
     });
-    logic.templates.insert("ChinaBarracks".into(), bar);
+    logic.definitions.templates.insert("ChinaBarracks".into(), bar);
     let mut rg = ThingTemplate::new("ChinaInfantryRedguard");
     rg.add_kind_of(KindOf::Infantry).set_health(100.0);
-    rg.physics_mass = 4.0;
-    rg.center_of_mass_offset = -1.25;
-    logic.templates.insert("ChinaInfantryRedguard".into(), rg);
+    rg.physics.physics_mass = 4.0;
+    rg.physics.center_of_mass_offset = -1.25;
+    logic.definitions.templates.insert("ChinaInfantryRedguard".into(), rg);
 
     let bid = logic
         .create_object(
@@ -680,7 +680,7 @@ fn queue_exit_airborne_kick_keeps_y_when_allow_airborne() {
         .expect("barracks");
     let producer_vel = glam::Vec3::new(1.0, 6.0, 0.0);
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
+        o.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
         o.movement.velocity = producer_vel;
     }
     let create_pos = glam::Vec3::new(20.0, 15.0, 10.0);
@@ -708,9 +708,9 @@ fn queue_exit_airborne_kick_keeps_y_when_allow_airborne() {
         "AllowAirborneCreation keeps transformed Y, pos={:?}",
         unit.get_position()
     );
-    assert!((unit.physics.pending_velocity_change - producer_vel).length() < 1e-4);
-    assert_eq!(unit.physics.motive_force_expires, MOTIVE_FRAMES_RESIDUAL);
-    assert!((unit.shock.pitch_rate - (-1.25 * 0.04)).abs() < 1e-5);
+    assert!((unit.motion.physics.pending_velocity_change - producer_vel).length() < 1e-4);
+    assert_eq!(unit.motion.physics.motive_force_expires, MOTIVE_FRAMES_RESIDUAL);
+    assert!((unit.motion.shock.pitch_rate - (-1.25 * 0.04)).abs() < 1e-5);
 }
 
 #[test]
@@ -731,7 +731,7 @@ fn queue_exit_ground_spawn_skips_airborne_kick() {
     bar.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    bar.production_exit_metadata = Some(ProductionExitMetadata {
+    bar.construction.production_exit_metadata = Some(ProductionExitMetadata {
         style: ProductionExitStyle::Queue,
         unit_create_point: [0.0, -25.0, 0.0],
         natural_rally_point: [36.0, -25.0, 0.0],
@@ -741,11 +741,11 @@ fn queue_exit_ground_spawn_skips_airborne_kick() {
         use_spawn_rally_point: false,
         grant_temporary_stealth_frames: 0,
     });
-    logic.templates.insert("ChinaBarracks".into(), bar);
+    logic.definitions.templates.insert("ChinaBarracks".into(), bar);
     let mut rg = ThingTemplate::new("ChinaInfantryRedguard");
     rg.add_kind_of(KindOf::Infantry).set_health(100.0);
-    rg.center_of_mass_offset = 3.0;
-    logic.templates.insert("ChinaInfantryRedguard".into(), rg);
+    rg.physics.center_of_mass_offset = 3.0;
+    logic.definitions.templates.insert("ChinaInfantryRedguard".into(), rg);
 
     let bid = logic
         .create_object(
@@ -755,7 +755,7 @@ fn queue_exit_ground_spawn_skips_airborne_kick() {
         )
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
+        o.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
         o.movement.velocity = glam::Vec3::new(9.0, 0.0, 0.0);
     }
     let create_pos = glam::Vec3::new(20.0, 0.0, 10.0);
@@ -778,9 +778,9 @@ fn queue_exit_ground_spawn_skips_airborne_kick() {
     );
 
     let unit = logic.host_object(uid).expect("unit after exit");
-    assert_eq!(unit.physics.pending_velocity_change, glam::Vec3::ZERO);
-    assert_eq!(unit.physics.motive_force_expires, 0);
-    assert_eq!(unit.shock.pitch_rate, 0.0);
+    assert_eq!(unit.motion.physics.pending_velocity_change, glam::Vec3::ZERO);
+    assert_eq!(unit.motion.physics.motive_force_expires, 0);
+    assert_eq!(unit.motion.shock.pitch_rate, 0.0);
 }
 
 #[test]
@@ -796,7 +796,7 @@ fn parsed_queue_exit_runtime_uses_authored_initial_burst_and_delay() {
     bar.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    bar.production_exit_metadata = Some(ProductionExitMetadata {
+    bar.construction.production_exit_metadata = Some(ProductionExitMetadata {
         style: ProductionExitStyle::Queue,
         unit_create_point: [0.0, 0.0, 0.0],
         natural_rally_point: [0.0, 0.0, 0.0],
@@ -806,27 +806,27 @@ fn parsed_queue_exit_runtime_uses_authored_initial_burst_and_delay() {
         use_spawn_rally_point: false,
         grant_temporary_stealth_frames: 0,
     });
-    logic.templates.insert("ChinaBarracks".into(), bar);
+    logic.definitions.templates.insert("ChinaBarracks".into(), bar);
     let mut rg = ThingTemplate::new("ChinaInfantryRedguard");
     rg.add_kind_of(KindOf::Infantry)
         .set_health(100.0)
         .set_cost(100, 0);
     // Fast build residual for test.
-    rg.build_time = 0.05;
-    logic.templates.insert("ChinaInfantryRedguard".into(), rg);
+    rg.construction.build_time = 0.05;
+    logic.definitions.templates.insert("ChinaInfantryRedguard".into(), rg);
 
     let bid = logic
         .create_object("ChinaBarracks", Team::China, glam::Vec3::ZERO)
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
+        o.work.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
     }
     assert!(logic.enqueue_production(bid, "ChinaInfantryRedguard".into()));
     // C++ Queue state begins at InitialBurst and decrements after each success.
     // This one entry deliberately retains the regular two-member modifier.
     if let Some(building) = logic
         .host_object_mut(bid)
-        .and_then(|object| object.building_data.as_mut())
+        .and_then(|object| object.work.building_data.as_mut())
     {
         building.production_queue[0].quantity_total = 3;
         building.production_queue[0].construction_frames = 2;
@@ -837,7 +837,7 @@ fn parsed_queue_exit_runtime_uses_authored_initial_burst_and_delay() {
     let living = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.template_name.contains("Redguard") && o.is_alive())
+        .filter(|o| o.identity.template_name.contains("Redguard") && o.is_alive())
         .count();
     assert_eq!(
         living, 2,
@@ -846,15 +846,15 @@ fn parsed_queue_exit_runtime_uses_authored_initial_burst_and_delay() {
     let state = logic
         .host_object(bid)
         .expect("Queue runtime state");
-    assert_eq!(state.production.production_exit_state.delay_frames, 9);
-    assert_eq!(state.production.production_exit_state.burst_remaining, 0);
+    assert_eq!(state.work.production.production_exit_state.delay_frames, 9);
+    assert_eq!(state.work.production.production_exit_state.burst_remaining, 0);
     for _ in 0..8 {
         logic.update();
     }
     let held = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.template_name.contains("Redguard") && o.is_alive())
+        .filter(|o| o.identity.template_name.contains("Redguard") && o.is_alive())
         .count();
     assert_eq!(held, 2, "delay blocks the third member for 8 frames");
     logic.update();
@@ -863,7 +863,7 @@ fn parsed_queue_exit_runtime_uses_authored_initial_burst_and_delay() {
     let living_end = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.template_name.contains("Redguard") && o.is_alive())
+        .filter(|o| o.identity.template_name.contains("Redguard") && o.is_alive())
         .count();
     assert_eq!(
         living_end, 3,

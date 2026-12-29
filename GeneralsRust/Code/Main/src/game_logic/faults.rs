@@ -35,7 +35,7 @@ impl GameLogic {
     pub(in crate::game_logic) fn carry_on<T>(&mut self, part: &str, result: GameLogicResult<T>) -> GameLogicResult<()> {
         match result {
             Ok(_) => Ok(()),
-            Err(error) if self.faults.absorb(part, &error) => Ok(()),
+            Err(error) if self.work.faults.absorb(part, &error) => Ok(()),
             Err(error) => Err(error),
         }
     }
@@ -50,9 +50,9 @@ mod tests {
         let mut world = GameLogic::new();
         let broken = || GameLogicResult::<()>::Err(generals_sim::GameLogicError::Configuration("no such smoke".into()));
         assert!(world.carry_on("smoke", broken()).is_err());
-        world.faults.strict = false;
+        world.work.faults.strict = false;
         assert!(world.carry_on("smoke", broken()).is_ok());
         assert!(world.carry_on("smoke", broken()).is_ok());
-        assert_eq!(world.faults.count("smoke"), 2);
+        assert_eq!(world.work.faults.count("smoke"), 2);
     }
 }

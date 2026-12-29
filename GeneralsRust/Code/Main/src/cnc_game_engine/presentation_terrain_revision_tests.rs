@@ -8,7 +8,7 @@ fn loaded(value: u8) -> GameLogic {
     map.height = 4;
     map.heightmap = vec![value; 16];
     logic
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -29,7 +29,7 @@ fn actual_core_mutation_invalidates_snapshot_without_engine_boundary_call() {
         samples: vec![16; 16],
     };
     logic
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -42,7 +42,7 @@ fn actual_core_mutation_invalidates_snapshot_without_engine_boundary_call() {
     );
     assert_eq!((changed.heights[0] * 255.).round() as u8, 16);
     logic
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -57,13 +57,13 @@ fn equal_revision_foreign_owners_never_reuse_each_others_height_payload() {
     let second = loaded(24);
     assert_eq!(
         first
-            .world_services
+            .services.world_services
             .terrain()
             .read()
             .unwrap()
             .height_revision(),
         second
-            .world_services
+            .services.world_services
             .terrain()
             .read()
             .unwrap()
@@ -85,7 +85,7 @@ fn equal_revision_foreign_owners_never_reuse_each_others_height_payload() {
 fn dropped_owner_weak_identity_does_not_keep_mutable_world_alive() {
     let mut cache = PresentationTerrainCache::default();
     let first = loaded(8);
-    let owner = Arc::downgrade(first.world_services.terrain());
+    let owner = Arc::downgrade(first.services.world_services.terrain());
     let old_snapshot = cache.runtime_heightmap_for_logic(&first).unwrap();
     drop(first);
     assert!(owner.upgrade().is_none());
@@ -110,7 +110,7 @@ fn actual_core_frame_picking_uses_source_triangles_and_byte_rounding() {
     map.heightmap[17] = 90;
     map.heightmap[18] = 210;
     logic
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -143,7 +143,7 @@ fn actual_core_and_frozen_negative_integer_cell_use_source_fast_floor() {
     map.heightmap = vec![8; 64];
     map.heightmap[17] = 40;
     logic
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()

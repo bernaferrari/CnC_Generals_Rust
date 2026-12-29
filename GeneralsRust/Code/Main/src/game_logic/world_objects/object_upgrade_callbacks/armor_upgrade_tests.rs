@@ -46,7 +46,7 @@ fn spawn(world: &mut GameLogic) -> ObjectId {
 fn explosive_damage(world: &mut GameLogic, id: ObjectId) -> f32 {
     let frame = world.get_frame();
     let object = world.host_object_mut(id).unwrap();
-    let before = object.health.current;
+    let before = object.active_body_ledger.health.current;
     object.take_damage_from_typed(
         100.0,
         None,
@@ -54,7 +54,7 @@ fn explosive_damage(world: &mut GameLogic, id: ObjectId) -> f32 {
         frame,
         &mut crate::game_logic::HostHealthEvents::default(),
     );
-    before - object.health.current
+    before - object.active_body_ledger.health.current
 }
 
 #[test]
@@ -123,8 +123,8 @@ fn chemical_suits_decal_uses_the_modules_authored_triggers() {
     );
 
     let source_object = source.host_object(id).unwrap();
-    assert!(source_object.appearance.terrain_decal.size > 0.0);
-    assert_eq!(source_object.appearance.terrain_decal.opacity, 1.0);
+    assert!(source_object.display.appearance.terrain_decal.size > 0.0);
+    assert_eq!(source_object.display.appearance.terrain_decal.opacity, 1.0);
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -140,12 +140,12 @@ fn chemical_suits_decal_uses_the_modules_authored_triggers() {
     );
     let restored_object = restored.host_object(id).unwrap();
     assert_eq!(
-        restored_object.appearance.terrain_decal.size,
-        source_object.appearance.terrain_decal.size
+        restored_object.display.appearance.terrain_decal.size,
+        source_object.display.appearance.terrain_decal.size
     );
     assert_eq!(
-        restored_object.appearance.terrain_decal.opacity,
-        source_object.appearance.terrain_decal.opacity
+        restored_object.display.appearance.terrain_decal.opacity,
+        source_object.display.appearance.terrain_decal.opacity
     );
 }
 

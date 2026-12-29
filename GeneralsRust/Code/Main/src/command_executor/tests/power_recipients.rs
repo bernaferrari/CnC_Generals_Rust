@@ -29,9 +29,9 @@ fn world() -> GameLogic {
         if kind == KindOf::Infantry {
             template
                 .set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
-            template.capture_power = CapturePowerKind::BlackLotus;
+            template.capture.power = CapturePowerKind::BlackLotus;
         }
-        world.templates.insert(name.into(), template);
+        world.definitions.templates.insert(name.into(), template);
     }
     world
 }
@@ -43,7 +43,7 @@ fn caster(world: &mut GameLogic, x: f32, power: SpecialPowerType) -> ObjectId {
     world
         .host_object_mut(id)
         .unwrap()
-        .special_powers
+        .abilities.special_powers
         .cooldowns
         .insert(power, 0.);
     id
@@ -79,7 +79,7 @@ fn unit_power_recipients_exclude_escorts_unready_casters_and_illegal_targets() {
     world
         .host_object_mut(reloading)
         .unwrap()
-        .special_powers
+        .abilities.special_powers
         .cooldowns
         .insert(BlackLotusDisableVehicle, 5.);
     let group = [escort, reloading, ready];
@@ -139,7 +139,7 @@ fn unit_power_recipients_repeat_hack_skips_active_hacker_and_keeps_unpack_timer(
     let mut world = world();
     let mut template = ThingTemplate::new("Hacker");
     template.add_kind_of(KindOf::Infantry).set_health(100.);
-    template.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
+    template.powers.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
         unpack_time_frames: 30,
         pack_time_frames: 30,
         cash_update_delay_frames: 60,
@@ -151,7 +151,7 @@ fn unit_power_recipients_repeat_hack_skips_active_hacker_and_keeps_unpack_timer(
         xp_per_cash_update: 1.,
         pack_unpack_variation_factor: 0.,
     });
-    world.templates.insert("Hacker".into(), template);
+    world.definitions.templates.insert("Hacker".into(), template);
     let active = world
         .create_object_for_player("Hacker", 0, Vec3::ZERO)
         .unwrap();

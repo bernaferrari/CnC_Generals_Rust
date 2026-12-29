@@ -15,7 +15,7 @@ const WATER_GRID_DAMP: f32 = 0.93;
 impl TerrainVisualImpl {
     fn apply_tree_world_bounds(&mut self) {
         let (w, h) = self.config.world_size;
-        self.tree_buffer.set_bounds(TreeRegion2D::new(
+        self.vegetation.tree_buffer.set_bounds(TreeRegion2D::new(
             Vec2::ZERO,
             Vec2::new(w.max(1.0), h.max(1.0)),
         ));
@@ -23,17 +23,17 @@ impl TerrainVisualImpl {
 
     /// C++ `W3DTerrainVisual::setShoreLineDetail` / `updateShorelineTiles`.
     pub fn rebuild_shoreline(&mut self) {
-        let Some(height_map) = self.height_map.as_ref() else {
-            self.overlay.shoreline_tiles.clear();
-            self.shoreline_meshes.clear();
+        let Some(height_map) = self.sources.height_map.as_ref() else {
+            self.overlays.overlay.shoreline_tiles.clear();
+            self.water.shoreline_meshes.clear();
             return;
         };
-        let show_soft = self.water_rules.show_soft_water_edge;
-        let transparent = self.water_presentation.transparent_water_depth.max(0.0)
-            * self.water_presentation.min_water_opacity.max(0.01);
-        if !show_soft || transparent <= f32::EPSILON || self.overlay.shoreline_water_areas.is_empty() {
-            self.overlay.shoreline_tiles.clear();
-            self.shoreline_meshes.clear();
+        let show_soft = self.water.water_rules.show_soft_water_edge;
+        let transparent = self.water.water_presentation.transparent_water_depth.max(0.0)
+            * self.water.water_presentation.min_water_opacity.max(0.01);
+        if !show_soft || transparent <= f32::EPSILON || self.overlays.overlay.shoreline_water_areas.is_empty() {
+            self.overlays.overlay.shoreline_tiles.clear();
+            self.water.shoreline_meshes.clear();
             return;
         }
 
@@ -41,7 +41,7 @@ impl TerrainVisualImpl {
         // highest admitted PolygonTrigger elevation at each corner.
         use game_engine::base_type::real_to_int_floor;
         use glam::IVec3 as ICoord3D;
-        let areas = &self.overlay.shoreline_water_areas;
+        let areas = &self.overlays.overlay.shoreline_water_areas;
         let mut min = [i32::MAX; 2];
         let mut max = [i32::MIN; 2];
         for area in areas.iter().filter(|area| area.get_point(0).is_some_and(|p| p.z > 0)) {
@@ -65,21 +65,21 @@ impl TerrainVisualImpl {
             columns,
             rows,
         );
-        self.overlay.shoreline_tiles = tiles;
+        self.overlays.overlay.shoreline_tiles = tiles;
         self.upload_shoreline_meshes();
-        self.overlay.overlays_dirty = true;
+        self.overlays.overlay.overlays_dirty = true;
     }
 
     /// C++ `setTerrainTracksDetail` + HeightMap flush of tread strips.
     pub fn rebuild_tank_tracks(&mut self) {
         self.set_terrain_tracks_detail();
-        self.tank_track_draws.bands.clear();
+        self.tracks.tank_track_draws.bands.clear();
     }
 
     /// C++ `BaseHeightMapRenderObjClass::unitMoved`.
     pub fn unit_moved(&mut self, unit: TreeCollisionUnit, frame: u32) {
-        self.tree_buffer.stand.unit_moved(unit, frame);
-        self.tree_buffer.force_vertex_rebuild();
+        self.vegetation.tree_buffer.stand.unit_moved(unit, frame);
+        self.vegetation.tree_buffer.force_vertex_rebuild();
     }
 
     pub fn add_tree(
@@ -92,7 +92,7 @@ impl TerrainVisualImpl {
         data: crate::terrain::TreeModuleData,
         bounds: crate::terrain::TreeSphere,
     ) {
-        self.tree_buffer.add_tree(
+        self.vegetation.tree_buffer.add_tree(
             drawable_id,
             location,
             scale,
@@ -105,7 +105,7 @@ impl TerrainVisualImpl {
 
     /// Ordered source records, including deleted entries, for v1 TREE Xfer.
     pub fn capture_tree_records(&self) -> Vec<crate::terrain::TreeSaveRecord> {
-        self.tree_buffer.save_records()
+        self.vegetation.tree_buffer.save_records()
     }
 
     /// Admit one native W3DTreeDraw instance into the receiving terrain.
@@ -116,41 +116,41 @@ impl TerrainVisualImpl {
         rng: &mut impl crate::terrain::TreeRandom,
     ) {
         let position = Vec3::new(request.position.x, request.position.y, request.position.z);
-        self.tree_buffer.add_tree_from_model(
+        self.vegetation.tree_buffer.add_tree_from_model(
             request.drawable_id, position, request.scale, request.angle, request.parameters, load_model, rng,
         );
     }
 
     /// Terrain presentation only. The projected visibility mask remains unchanged.
     pub fn set_unexplored_ground_relief(&mut self, enabled: bool) {
-        if self.overlay.chart_unexplored_ground != enabled {
-            self.overlay.chart_unexplored_ground = enabled;
-            self.shroud_gpu.dirty = true;
+        if self.overlays.overlay.chart_unexplored_ground != enabled {
+            self.overlays.overlay.chart_unexplored_ground = enabled;
+            self.overlays.shroud_gpu.dirty = true;
         }
     }
 
     /// C++ `W3DShroud::setShroudLevel` updates the projected texture.
     pub fn set_shroud_level(&mut self, cell_x: i32, cell_y: i32, alpha: u8) {
-        if self.overlay.shroud_width <= 0 || self.overlay.shroud_height <= 0 {
+        if self.overlays.overlay.shroud_width <= 0 || self.overlays.overlay.shroud_height <= 0 {
             return;
         }
         if cell_x < 0
             || cell_y < 0
-            || cell_x >= self.overlay.shroud_width
-            || cell_y >= self.overlay.shroud_height
+            || cell_x >= self.overlays.overlay.shroud_width
+            || cell_y >= self.overlays.overlay.shroud_height
         {
             return;
         }
-        let idx = (cell_y * self.overlay.shroud_width + cell_x) as usize;
-        if let Some(&current) = self.overlay.shroud_cells.get(idx) {
+        let idx = (cell_y * self.overlays.overlay.shroud_width + cell_x) as usize;
+        if let Some(&current) = self.overlays.overlay.shroud_cells.get(idx) {
             if current != alpha {
-                Arc::make_mut(&mut self.overlay.shroud_cells)[idx] = alpha;
-                self.shroud_gpu.mark_cells(ShroudRect {
+                Arc::make_mut(&mut self.overlays.overlay.shroud_cells)[idx] = alpha;
+                self.overlays.shroud_gpu.mark_cells(ShroudRect {
                     min: [cell_x as u32, cell_y as u32],
                     end: [cell_x as u32 + 1, cell_y as u32 + 1],
                 });
             }
-            self.overlay.overlays_dirty = true;
+            self.overlays.overlay.overlays_dirty = true;
         }
     }
 
@@ -158,20 +158,20 @@ impl TerrainVisualImpl {
     /// snapshot has no shroud pass and must not reuse a prior map's texture.
     pub fn clear_shroud_overlay(&mut self) {
         self.set_unexplored_ground_relief(false);
-        self.shroud_gpu.dirty |= self.overlay.shroud_width != 0
-            || self.overlay.shroud_height != 0
-            || self.overlay.shroud_cell_size != 0.0
-            || self.overlay.shroud_origin != [0.0; 2]
-            || self.overlay.shroud_tint.is_some();
-        if !self.overlay.shroud_cells.is_empty() {
-            self.overlay.shroud_cells = Arc::default();
-            self.shroud_gpu.changed_cells = Some(ShroudRect { min: [0, 0], end: [1, 1] });
+        self.overlays.shroud_gpu.dirty |= self.overlays.overlay.shroud_width != 0
+            || self.overlays.overlay.shroud_height != 0
+            || self.overlays.overlay.shroud_cell_size != 0.0
+            || self.overlays.overlay.shroud_origin != [0.0; 2]
+            || self.overlays.overlay.shroud_tint.is_some();
+        if !self.overlays.overlay.shroud_cells.is_empty() {
+            self.overlays.overlay.shroud_cells = Arc::default();
+            self.overlays.shroud_gpu.changed_cells = Some(ShroudRect { min: [0, 0], end: [1, 1] });
         }
-        self.overlay.shroud_width = 0;
-        self.overlay.shroud_height = 0;
-        self.overlay.shroud_cell_size = 0.0;
-        self.overlay.shroud_origin = [0.0; 2];
-        self.overlay.shroud_tint = None;
+        self.overlays.overlay.shroud_width = 0;
+        self.overlays.overlay.shroud_height = 0;
+        self.overlays.overlay.shroud_cell_size = 0.0;
+        self.overlays.overlay.shroud_origin = [0.0; 2];
+        self.overlays.overlay.shroud_tint = None;
     }
 
     /// Retain the frozen mask shared by terrain and Draw during presentation.
@@ -203,104 +203,104 @@ impl TerrainVisualImpl {
         let Some(cells) = data.get(..expected) else {
             return;
         };
-        let current = self.overlay.shroud_cells.as_ref();
+        let current = self.overlays.overlay.shroud_cells.as_ref();
         let same_allocation = std::ptr::eq(current, cells);
         let same_cells = same_allocation || current == cells;
-        let resized = self.overlay.shroud_width != width || self.overlay.shroud_height != height;
+        let resized = self.overlays.overlay.shroud_width != width || self.overlays.overlay.shroud_height != height;
         if resized || current.len() != expected {
-            self.shroud_gpu.changed_cells = Some(ShroudRect {
+            self.overlays.shroud_gpu.changed_cells = Some(ShroudRect {
                 min: [0, 0],
                 end: [width as u32, height as u32],
             });
         } else if !same_cells {
-            self.shroud_gpu.mark_cells(changed_shroud_rectangle(current, cells, width as usize));
+            self.overlays.shroud_gpu.mark_cells(changed_shroud_rectangle(current, cells, width as usize));
         }
         let cell_size = cell_size.max(1.0);
         let tint = (tint != [255; 3]).then_some(tint);
-        self.shroud_gpu.dirty |= !same_cells
+        self.overlays.shroud_gpu.dirty |= !same_cells
             || resized
-            || self.overlay.shroud_cell_size != cell_size
-            || self.overlay.shroud_origin != origin
-            || self.overlay.shroud_tint != tint;
+            || self.overlays.overlay.shroud_cell_size != cell_size
+            || self.overlays.overlay.shroud_origin != origin
+            || self.overlays.overlay.shroud_tint != tint;
         if !same_allocation {
             if let Some(shared) = shared.filter(|shared| shared.len() == expected) {
-                self.overlay.shroud_cells = Arc::clone(shared);
+                self.overlays.overlay.shroud_cells = Arc::clone(shared);
             } else if !same_cells {
-                if let Some(writable) = Arc::get_mut(&mut self.overlay.shroud_cells)
+                if let Some(writable) = Arc::get_mut(&mut self.overlays.overlay.shroud_cells)
                     .filter(|writable| writable.len() == expected)
                 {
                     writable.copy_from_slice(cells);
                 } else {
-                    self.overlay.shroud_cells = Arc::from(cells);
+                    self.overlays.overlay.shroud_cells = Arc::from(cells);
                 }
             }
         }
-        self.overlay.shroud_width = width;
-        self.overlay.shroud_height = height;
-        self.overlay.shroud_cell_size = cell_size;
-        self.overlay.shroud_origin = origin;
-        self.overlay.shroud_tint = tint;
+        self.overlays.overlay.shroud_width = width;
+        self.overlays.overlay.shroud_height = height;
+        self.overlays.overlay.shroud_cell_size = cell_size;
+        self.overlays.overlay.shroud_origin = origin;
+        self.overlays.overlay.shroud_tint = tint;
     }
 
     pub fn shroud_alpha_at_world(&self, world_x: f32, world_z: f32) -> f32 {
-        if self.overlay.shroud_cells.is_empty()
-            || self.overlay.shroud_width <= 0
-            || self.overlay.shroud_cell_size <= f32::EPSILON
+        if self.overlays.overlay.shroud_cells.is_empty()
+            || self.overlays.overlay.shroud_width <= 0
+            || self.overlays.overlay.shroud_cell_size <= f32::EPSILON
         {
             return 1.0;
         }
-        let x = ((world_x - self.overlay.shroud_origin[0]) / self.overlay.shroud_cell_size).floor()
+        let x = ((world_x - self.overlays.overlay.shroud_origin[0]) / self.overlays.overlay.shroud_cell_size).floor()
             as i32;
-        let y = ((world_z - self.overlay.shroud_origin[1]) / self.overlay.shroud_cell_size).floor()
+        let y = ((world_z - self.overlays.overlay.shroud_origin[1]) / self.overlays.overlay.shroud_cell_size).floor()
             as i32;
-        let x = x.clamp(0, self.overlay.shroud_width - 1);
-        let y = y.clamp(0, self.overlay.shroud_height - 1);
-        let idx = (y * self.overlay.shroud_width + x) as usize;
-        self.overlay.shroud_cells.get(idx).copied().unwrap_or(255) as f32 / 255.0
+        let x = x.clamp(0, self.overlays.overlay.shroud_width - 1);
+        let y = y.clamp(0, self.overlays.overlay.shroud_height - 1);
+        let idx = (y * self.overlays.overlay.shroud_width + x) as usize;
+        self.overlays.overlay.shroud_cells.get(idx).copied().unwrap_or(255) as f32 / 255.0
     }
 
     pub fn set_map_water_areas(&mut self, areas: Vec<TerrainWaterArea>) {
-        if self.overlay.water_areas != areas {
+        if self.overlays.overlay.water_areas != areas {
             use glam::IVec3 as ICoord3D;
             use game_engine::polygon_trigger::PolygonTrigger;
             // Both forms belong to this map. The integer query reuses the
             // original PolygonTrigger containment and precomputed bounds.
-            self.overlay.shoreline_water_areas = areas.iter().map(|area| {
+            self.overlays.overlay.shoreline_water_areas = areas.iter().map(|area| {
                 let points = area.points.iter()
                     .map(|[x, height, z]| ICoord3D::new(*x as i32, *z as i32, *height as i32))
                     .collect();
                 PolygonTrigger::new(0, AsciiString::new(), points)
             }).collect();
-            self.overlay.water_areas = areas;
+            self.overlays.overlay.water_areas = areas;
             self.admit_coastal_rocks([]);
-            if self.height_map.is_some() {
+            if self.sources.height_map.is_some() {
                 self.rebuild_shoreline();
             }
         }
-        self.overlay.polygon_water_mesh_stamp = None;
-        self.overlay.polygon_water_depths.clear();
-        self.overlay.polygon_water_indices.clear();
-        self.overlay.overlays_dirty = true;
-        if let Some(device) = self.device.clone() {
+        self.overlays.overlay.polygon_water_mesh_stamp = None;
+        self.overlays.overlay.polygon_water_depths.clear();
+        self.overlays.overlay.polygon_water_indices.clear();
+        self.overlays.overlay.overlays_dirty = true;
+        if let Some(device) = self.gpu.device.clone() {
             let _ = self.sync_polygon_water_meshes(device.as_ref());
         }
     }
 
     /// Count GPU polygon-water meshes after a map handoff (not per-frame telemetry).
     pub fn polygon_water_mesh_count(&self) -> usize {
-        self.polygon_water_meshes.len()
+        self.water.polygon_water_meshes.len()
     }
 
     fn load_water_tracks_from_map(&mut self) {
-        if self.filename.is_empty() {
+        if self.sources.filename.is_empty() {
             return;
         }
-        let wak = water_track_wak_path(&self.filename);
+        let wak = water_track_wak_path(&self.sources.filename);
         let Ok(bytes) = std::fs::read(&wak) else {
             return;
         };
         if let Ok(records) = decode_wak_records(&bytes) {
-            self.water_tracks.load_records(&records);
+            self.water_fx.water_tracks.load_records(&records);
             self.flush_water_tracks();
         }
     }
@@ -326,10 +326,10 @@ impl TerrainVisualImpl {
         self.simulate_water_grid_observed(Some(gravity));
     }
     fn simulate_water_grid_observed(&mut self, gravity: Option<f32>) {
-        if !self.water_grid_enabled {
+        if !self.water.water_grid_enabled {
             return;
         }
-        let (cells_x, cells_y, _) = self.water_grid.resolution;
+        let (cells_x, cells_y, _) = self.water.water_grid.resolution;
         if cells_x < 1.0 || cells_y < 1.0 {
             return;
         }
@@ -339,21 +339,21 @@ impl TerrainVisualImpl {
             gravity.unwrap_or_else(|| get_global_data().map(|g| g.read().gravity).unwrap_or(-1.0));
         let max_x = cells_x as i32;
         let max_y = cells_y as i32;
-        let keys: Vec<(i32, i32)> = self.water_grid.point_motions.keys().copied().collect();
+        let keys: Vec<(i32, i32)> = self.water.water_grid.point_motions.keys().copied().collect();
         let mut any_motion = false;
         for key in keys {
             let (x, y) = key;
             if x < 0 || y < 0 || x > max_x || y > max_y {
                 continue;
             }
-            let Some(motion) = self.water_grid.point_motions.get(&key).copied() else {
+            let Some(motion) = self.water.water_grid.point_motions.get(&key).copied() else {
                 continue;
             };
             if motion.status & 0x01 == 0 {
                 continue;
             }
             let height = self
-                .water_grid
+                .water.water_grid
                 .height_deltas
                 .get(&key)
                 .copied()
@@ -370,23 +370,23 @@ impl TerrainVisualImpl {
                 && velocity.abs() < AT_REST_VELOCITY_FUDGE
             {
                 // C++ W3DWater.cpp:1263-1271: settle onto the preferred height.
-                self.water_grid
+                self.water.water_grid
                     .height_deltas
                     .insert(key, motion.preferred_height);
-                if let Some(m) = self.water_grid.point_motions.get_mut(&key) {
+                if let Some(m) = self.water.water_grid.point_motions.get_mut(&key) {
                     m.velocity = 0.0;
                     m.status &= !0x01;
                 }
             } else {
-                self.water_grid.height_deltas.insert(key, new_height);
-                if let Some(m) = self.water_grid.point_motions.get_mut(&key) {
+                self.water.water_grid.height_deltas.insert(key, new_height);
+                if let Some(m) = self.water.water_grid.point_motions.get_mut(&key) {
                     m.velocity = velocity;
                 }
                 any_motion = true;
             }
         }
         if any_motion {
-            self.overlay.water_grid_dirty = true;
+            self.overlays.overlay.water_grid_dirty = true;
         }
         // C++ W3DWater.cpp:1208-1211 advances m_iBumpFrame per client frame in
         // WaterRenderObjClass::update, not inside the logic-frame grid step;
@@ -394,17 +394,17 @@ impl TerrainVisualImpl {
     }
 
     fn upload_shoreline_meshes(&mut self) {
-        let Some(device) = self.device.as_ref() else {
-            self.shoreline_meshes.clear();
+        let Some(device) = self.gpu.device.as_ref() else {
+            self.water.shoreline_meshes.clear();
             return;
         };
-        if self.overlay.shoreline_tiles.is_empty() {
-            self.shoreline_meshes.clear();
+        if self.overlays.overlay.shoreline_tiles.is_empty() {
+            self.water.shoreline_meshes.clear();
             return;
         }
         let mut vertices = Vec::new();
         let mut indices = Vec::new();
-        for tile in &self.overlay.shoreline_tiles {
+        for tile in &self.overlays.overlay.shoreline_tiles {
             let base = vertices.len() as u32;
             for (i, corner) in tile.verts.iter().enumerate() {
                 // C++ BaseHeightMap.cpp:1150: t = depth / transparentWaterDepth
@@ -438,10 +438,10 @@ impl TerrainVisualImpl {
             }
         }
         if vertices.is_empty() {
-            self.shoreline_meshes.clear();
+            self.water.shoreline_meshes.clear();
             return;
         }
-        self.shoreline_meshes = vec![GpuWaterPlane {
+        self.water.shoreline_meshes = vec![GpuWaterPlane {
             vertex_buffer: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("Shoreline Feather"),
                 contents: bytemuck::cast_slice(&vertices),
@@ -466,7 +466,7 @@ impl TerrainVisualImpl {
     /// their sheet; dry land gets none). Without a height map the grid stays
     /// enabled — there is no terrain to occlude it.
     fn water_grid_cell_is_wet(&self, corners: &[[f32; 2]; 4], water_y: f32) -> bool {
-        match self.height_map.as_ref() {
+        match self.sources.height_map.as_ref() {
             None => true,
             Some(height_map) => corners
                 .iter()
@@ -475,27 +475,27 @@ impl TerrainVisualImpl {
     }
 
     fn upload_water_grid_mesh(&mut self, device: &wgpu::Device) {
-        if !self.water_grid_enabled {
-            self.water_grid_mesh = None;
-            self.overlay.water_grid_dirty = false;
+        if !self.water.water_grid_enabled {
+            self.water.water_grid_mesh = None;
+            self.overlays.overlay.water_grid_dirty = false;
             return;
         }
-        let (cells_x, cells_y, cell_size) = self.water_grid.resolution;
+        let (cells_x, cells_y, cell_size) = self.water.water_grid.resolution;
         if cells_x < 1.0 || cells_y < 1.0 || cell_size <= 0.0 {
-            self.water_grid_mesh = None;
-            self.overlay.water_grid_dirty = false;
+            self.water.water_grid_mesh = None;
+            self.overlays.overlay.water_grid_dirty = false;
             return;
         }
         let nx = cells_x as usize + 1;
         let ny = cells_y as usize + 1;
-        let base_y = self.water_grid.transform.w_axis.z;
-        let origin = self.water_grid.transform.transform_point3(Vec3::ZERO);
+        let base_y = self.water.water_grid.transform.w_axis.z;
+        let origin = self.water.water_grid.transform.transform_point3(Vec3::ZERO);
         // C++ renderWaterMesh (W3DWater.cpp:2242-2343): repeat-scaled UVs,
         // sine-wobbled V scrolled by riverVOrigin, waterDiffuse color with
         // alpha reduced by 0x20 for the wave mesh.
         let setting = self
-            .water_presentation
-            .setting_at(self.water_rules.time_of_day);
+            .water.water_presentation
+            .setting_at(self.water.water_rules.time_of_day);
         let water_diffuse = pack_water_setting_diffuse(setting.surface_color);
         let repeat = setting.water_repeat_count.max(0) as f32;
         let grid_diffuse = {
@@ -505,7 +505,7 @@ impl TerrainVisualImpl {
         };
         let u_scale = repeat / 128.0 * cell_size / 10.0 * 0.2;
         let v_scale = u_scale;
-        let rv = self.overlay.river_v_origin;
+        let rv = self.overlays.overlay.river_v_origin;
         let uv_cos_scale = 0.02 * (3.0 * rv).cos();
         let sin_offset = 25.0 * rv;
         let map_coeff = std::f32::consts::PI / (8.0 * MAP_XY);
@@ -516,7 +516,7 @@ impl TerrainVisualImpl {
                 rv + j as f32 * v_scale + uv_cos_scale * (sin_offset + y * map_coeff).sin();
             for i in 0..nx {
                 let h = self
-                    .water_grid
+                    .water.water_grid
                     .height_deltas
                     .get(&(i as i32, j as i32))
                     .copied()
@@ -568,18 +568,18 @@ impl TerrainVisualImpl {
             }
         }
         if patch.is_empty() || indices.is_empty() {
-            self.water_grid_mesh = None;
-            self.overlay.water_grid_dirty = false;
+            self.water.water_grid_mesh = None;
+            self.overlays.overlay.water_grid_dirty = false;
             return;
         }
         let mut vertices = fill_water_gpu_upload_vertices(&patch);
-        if let Some(hm) = &self.height_map {
+        if let Some(hm) = &self.sources.height_map {
             for vertex in &mut vertices {
                 let [x, y, z] = vertex.position;
                 vertex.depth = (y - hm.get_height_at(x, z)).max(0.0);
             }
         }
-        self.water_grid_mesh = Some(GpuWaterPlane {
+        self.water.water_grid_mesh = Some(GpuWaterPlane {
             vertex_buffer: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("Water Grid Mesh"),
                 contents: cast_slice(&vertices),
@@ -596,20 +596,20 @@ impl TerrainVisualImpl {
             jba: false,
             river: false,
         });
-        self.overlay.water_grid_dirty = false;
+        self.overlays.overlay.water_grid_dirty = false;
     }
 
     fn standing_water_diffuse_packed(&self) -> u32 {
-        let (r, g, b) = self.water_presentation.standing_water_color;
+        let (r, g, b) = self.water.water_presentation.standing_water_color;
         let water_diffuse = pack_water_setting_diffuse(
-            self.water_presentation
-                .setting_at(self.water_rules.time_of_day)
+            self.water.water_presentation
+                .setting_at(self.water.water_rules.time_of_day)
                 .surface_color,
         );
-        if self.has_admitted_static_lighting {
+        if self.lighting.has_admitted_static_lighting {
             // W3DWater.cpp sums all admitted terrain lights. C++ Z-up maps
             // to renderer Y-up, with lights pointing down contributing.
-            let lighting = self.chunk_manager.static_lighting();
+            let lighting = self.sources.chunk_manager.static_lighting();
             compute_standing_water_diffuse_from_lights(
                 [r, g, b],
                 water_diffuse,
@@ -623,8 +623,8 @@ impl TerrainVisualImpl {
             compute_standing_water_diffuse_from_lights(
                 [r, g, b],
                 water_diffuse,
-                self.ambient_color,
-                std::iter::once((self.sun_direction.y, self.sun_color)),
+                self.lighting.ambient_color,
+                std::iter::once((self.lighting.sun_direction.y, self.lighting.sun_color)),
             )
         }
     }
@@ -638,20 +638,20 @@ impl TerrainVisualImpl {
         device: &wgpu::Device,
         queue: Option<&wgpu::Queue>,
     ) -> TerrainResult<()> {
-        if self.overlay.water_areas.is_empty() {
-            self.polygon_water_meshes.clear();
-            self.overlay.polygon_water_mesh_stamp = None;
-            self.overlay.polygon_water_depths.clear();
-            self.overlay.polygon_water_indices.clear();
+        if self.overlays.overlay.water_areas.is_empty() {
+            self.water.polygon_water_meshes.clear();
+            self.overlays.overlay.polygon_water_mesh_stamp = None;
+            self.overlays.overlay.polygon_water_depths.clear();
+            self.overlays.overlay.polygon_water_indices.clear();
             return Ok(());
         }
-        let feather = self.water_rules.feather_water.max(0);
+        let feather = self.water.water_rules.feather_water.max(0);
         let diffuse = self.standing_water_diffuse_packed();
         let river_v = self.river_texture_phase();
-        let transparent_depth = if self.water_rules.show_soft_water_edge
-            && self.water_presentation.transparent_water_depth > 0.0
+        let transparent_depth = if self.water.water_rules.show_soft_water_edge
+            && self.water.water_presentation.transparent_water_depth > 0.0
         {
-            self.water_presentation.transparent_water_depth
+            self.water.water_presentation.transparent_water_depth
         } else {
             0.0
         };
@@ -661,12 +661,12 @@ impl TerrainVisualImpl {
             diffuse,
             feather,
         };
-        if self.overlay.polygon_water_mesh_stamp == Some(stamp) {
+        if self.overlays.overlay.polygon_water_mesh_stamp == Some(stamp) {
             return Ok(());
         }
         let mut depth_cursor = 0;
-        let height_map = self.height_map.as_ref();
-        let depths = &mut self.overlay.polygon_water_depths;
+        let height_map = self.sources.height_map.as_ref();
+        let depths = &mut self.overlays.overlay.polygon_water_depths;
         let mut packed_vertices = Vec::new();
         let mut vertex_ranges = Vec::new();
         let stride = std::mem::size_of::<WaterGpuVertex>() as u64;
@@ -710,7 +710,7 @@ impl TerrainVisualImpl {
         // Retail C++ W3DWater.cpp:3270-3288 comments out FEATHER_WATER and draws
         // a single flat water surface feathered smoothly at the shoreline via
         // transparent water depth (no 5-layer vertical ghost stack).
-        for area in &self.overlay.water_areas {
+        for area in &self.overlays.overlay.water_areas {
             if area.points.len() < 3 {
                 continue;
             }
@@ -748,11 +748,11 @@ impl TerrainVisualImpl {
         if let Some(q) = queue
             && !spilled
             && !packed_vertices.is_empty()
-            && self.polygon_water_meshes.len() == vertex_ranges.len()
-            && let Some(first_buf) = self.polygon_water_meshes.first().map(|m| &m.vertex_buffer)
+            && self.water.polygon_water_meshes.len() == vertex_ranges.len()
+            && let Some(first_buf) = self.water.polygon_water_meshes.first().map(|m| &m.vertex_buffer)
             && first_buf.size() == required_bytes
             && self
-                .polygon_water_meshes
+                .water.polygon_water_meshes
                 .iter()
                 .zip(vertex_ranges.iter())
                 .all(|(mesh, (range, topo))| {
@@ -762,13 +762,13 @@ impl TerrainVisualImpl {
                 })
         {
             q.write_buffer(first_buf, 0, cast_slice(&packed_vertices));
-            self.overlay.polygon_water_mesh_stamp = Some(stamp);
+            self.overlays.overlay.polygon_water_mesh_stamp = Some(stamp);
             return Ok(());
         }
 
-        let meshes = &mut self.polygon_water_meshes;
+        let meshes = &mut self.water.polygon_water_meshes;
         meshes.clear();
-        let cached_indices = &mut self.overlay.polygon_water_indices;
+        let cached_indices = &mut self.overlays.overlay.polygon_water_indices;
         for (verts, mut ranges) in pending_chunks {
             Self::upload_polygon_water_phase(
                 device,
@@ -785,7 +785,7 @@ impl TerrainVisualImpl {
             &packed_vertices,
             &mut vertex_ranges,
         );
-        self.overlay.polygon_water_mesh_stamp = Some(stamp);
+        self.overlays.overlay.polygon_water_mesh_stamp = Some(stamp);
         Ok(())
     }
 
@@ -828,12 +828,12 @@ impl TerrainVisualImpl {
     }
 
     fn upload_bib_meshes(&mut self) {
-        let Some(device) = self.device.clone() else {
-            self.bib_meshes.clear();
+        let Some(device) = self.gpu.device.clone() else {
+            self.placement.bib_meshes.clear();
             return;
         };
-        if self.terrain_bibs.is_empty() {
-            self.bib_meshes.clear();
+        if self.placement.terrain_bibs.is_empty() {
+            self.placement.bib_meshes.clear();
             return;
         }
         // C++ W3DBibBuffer::renderBibs (W3DBibBuffer.cpp:392-413): bibs draw
@@ -844,7 +844,7 @@ impl TerrainVisualImpl {
         self.ensure_bib_texture_bind_groups();
         let art_bound = self.bib_art_bound();
         let height_at = |x: f32, z: f32| {
-            self.height_map
+            self.sources.height_map
                 .as_ref()
                 .map(|hm| hm.get_height_at(x, z))
                 .unwrap_or(0.0)
@@ -857,7 +857,7 @@ impl TerrainVisualImpl {
         let mut normal_indices = Vec::new();
         let mut highlight_vertices = Vec::new();
         let mut highlight_indices = Vec::new();
-        for bib in &self.terrain_bibs {
+        for bib in &self.placement.terrain_bibs {
             let (vertices, indices) = if bib.highlight {
                 (&mut highlight_vertices, &mut highlight_indices)
             } else {
@@ -893,34 +893,34 @@ impl TerrainVisualImpl {
             mesh.bib_highlight = true;
             meshes.push(mesh);
         }
-        self.bib_meshes = meshes;
+        self.placement.bib_meshes = meshes;
     }
 
     /// Compatibility renderer for terrain visuals without an attached W3D
     /// model renderer. Native Main disables these crossed-card stand-ins.
     fn upload_prop_meshes(&mut self) {
-        if self.native_prop_models {
-            self.prop_meshes.clear();
+        if self.objects.native_prop_models {
+            self.objects.prop_meshes.clear();
             return;
         }
         const PROP_CARD_UVS: [[f32; 2]; 4] = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
-        let Some(device) = self.device.as_ref() else {
-            self.prop_meshes.clear();
+        let Some(device) = self.gpu.device.as_ref() else {
+            self.objects.prop_meshes.clear();
             return;
         };
-        if self.terrain_props.is_empty() {
-            self.prop_meshes.clear();
+        if self.objects.terrain_props.is_empty() {
+            self.objects.prop_meshes.clear();
             return;
         }
         let height_at = |x: f32, z: f32| {
-            self.height_map
+            self.sources.height_map
                 .as_ref()
                 .map(|hm| hm.get_height_at(x, z))
                 .unwrap_or(0.0)
         };
         let mut vertices = Vec::new();
         let mut indices = Vec::new();
-        for prop in &self.terrain_props {
+        for prop in &self.objects.terrain_props {
             let [px, _, pz] = prop.position;
             let y = height_at(px, pz);
             // C++ W3DPropBuffer scales each prop about its model size; the
@@ -961,7 +961,7 @@ impl TerrainVisualImpl {
                 indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
             }
         }
-        self.prop_meshes = Self::upload_overlay_mesh(device, "Terrain Props", &vertices, &indices)
+        self.objects.prop_meshes = Self::upload_overlay_mesh(device, "Terrain Props", &vertices, &indices)
             .into_iter()
             .collect();
     }
@@ -969,8 +969,8 @@ impl TerrainVisualImpl {
     /// True when at least one real bib TGA resolved (bind groups keyed
     /// `bib_normal` / `bib_highlight` in `water_named_bind_groups`).
     fn bib_art_bound(&self) -> bool {
-        self.water_named_bind_groups.contains_key("bib_highlight")
-            || self.water_named_bind_groups.contains_key("bib_normal")
+        self.water_gpu.water_named_bind_groups.contains_key("bib_highlight")
+            || self.water_gpu.water_named_bind_groups.contains_key("bib_normal")
     }
 
     /// C++ W3DBibBuffer constructor (W3DBibBuffer.cpp:208-213): TBBib.tga +
@@ -983,19 +983,19 @@ impl TerrainVisualImpl {
         ];
         if BIB_TEXTURES
             .iter()
-            .all(|(key, _)| self.water_named_bind_groups.contains_key(*key))
+            .all(|(key, _)| self.water_gpu.water_named_bind_groups.contains_key(*key))
         {
             return;
         }
-        let Some(device) = self.device.clone() else {
+        let Some(device) = self.gpu.device.clone() else {
             return;
         };
-        let Some(layout) = self.road_texture_bind_group_layout.clone() else {
+        let Some(layout) = self.roads.road_texture_bind_group_layout.clone() else {
             return;
         };
         let device = device.as_ref();
         for (key, file) in BIB_TEXTURES {
-            if self.water_named_bind_groups.contains_key(key) {
+            if self.water_gpu.water_named_bind_groups.contains_key(key) {
                 continue;
             }
             let Some((texture, source)) =
@@ -1033,7 +1033,7 @@ impl TerrainVisualImpl {
                     },
                 ],
             });
-            self.water_named_bind_groups.insert(
+            self.water_gpu.water_named_bind_groups.insert(
                 key.to_string(),
                 NamedWaterBind {
                     _texture: texture,
@@ -1049,12 +1049,12 @@ impl TerrainVisualImpl {
         camera: impl FnOnce() -> Option<snow_camera::SnowCamera>,
         snow: Option<&crate::snow::SnowRenderState>,
     ) {
-        self.snow_mesh.index_count = 0;
-        let Some(device) = self.device.as_ref() else {
+        self.snow.mesh.index_count = 0;
+        let Some(device) = self.gpu.device.as_ref() else {
             return;
         };
         let Some(snow) = snow.filter(|snow| snow.definition.snow_enabled) else {
-            self.snow_mesh = SnowMesh::default();
+            self.snow.mesh = SnowMesh::default();
             return;
         };
         // C++ W3DSnowManager::render rejects invisible weather before clipping.
@@ -1071,7 +1071,7 @@ impl TerrainVisualImpl {
             return;
         }
         let quad = snow.manager.quad_size();
-        let vertices = &mut self.snow_mesh.staging;
+        let vertices = &mut self.snow.mesh.staging;
         vertices.clear();
         vertices.reserve(flakes.len() * 4);
         for flake in flakes {
@@ -1085,15 +1085,15 @@ impl TerrainVisualImpl {
                 });
             }
         }
-        self.snow_mesh.upload(device, self.queue.as_deref());
+        self.snow.mesh.upload(device, self.gpu.queue.as_deref());
     }
 
     fn upload_smudge_mesh(&mut self) {
-        let Some(device) = self.device.as_ref() else {
-            self.smudge_mesh = None;
+        let Some(device) = self.gpu.device.as_ref() else {
+            self.tracks.smudge_mesh = None;
             return;
         };
-        let mut smudges = self.overlay.smudges.clone();
+        let mut smudges = self.overlays.overlay.smudges.clone();
         let __smudge = get_smudge_manager();
         if let Ok(mgr) = __smudge.lock() {
             for s in mgr.collect_used_smudges() {
@@ -1108,7 +1108,7 @@ impl TerrainVisualImpl {
             }
         }
         if smudges.is_empty() {
-            self.smudge_mesh = None;
+            self.tracks.smudge_mesh = None;
             return;
         }
         let mut vertices = Vec::new();
@@ -1161,24 +1161,24 @@ impl TerrainVisualImpl {
                 base + 4,
             ]);
         }
-        self.smudge_mesh = Self::upload_overlay_mesh(device, "Heat Smudge", &vertices, &indices);
+        self.tracks.smudge_mesh = Self::upload_overlay_mesh(device, "Heat Smudge", &vertices, &indices);
     }
 
     fn upload_flat_lod_meshes(&mut self) {
-        let Some(device) = self.device.as_ref() else {
-            self.flat_lod_meshes.clear();
+        let Some(device) = self.gpu.device.as_ref() else {
+            self.viewport.flat_lod_meshes.clear();
             return;
         };
         let use_flat = matches!(
-            self.lod_setting,
+            self.viewport.lod_setting,
             TerrainVisualLOD::Min | TerrainVisualLOD::Disable | TerrainVisualLOD::StretchNoClouds
         );
         if !use_flat {
-            self.flat_lod_meshes.clear();
+            self.viewport.flat_lod_meshes.clear();
             return;
         }
-        let Some(height_map) = self.height_map.as_ref() else {
-            self.flat_lod_meshes.clear();
+        let Some(height_map) = self.sources.height_map.as_ref() else {
+            self.viewport.flat_lod_meshes.clear();
             return;
         };
         struct MapRef<'a>(&'a HeightMap);
@@ -1208,7 +1208,7 @@ impl TerrainVisualImpl {
             true,
         );
         if buffers.vertices.is_empty() || buffers.indices.is_empty() {
-            self.flat_lod_meshes.clear();
+            self.viewport.flat_lod_meshes.clear();
             return;
         }
         let gpu: Vec<OverlayGpuVertex> = buffers
@@ -1217,22 +1217,22 @@ impl TerrainVisualImpl {
             .map(|v| OverlayGpuVertex::from_cpp_xyzduv(v.x, v.y, v.z, v.diffuse, v.u1, v.v1))
             .collect();
         let indices: Vec<u32> = buffers.indices.iter().map(|i| *i as u32).collect();
-        self.flat_lod_meshes = Self::upload_overlay_mesh(device, "Flat LOD Tiles", &gpu, &indices)
+        self.viewport.flat_lod_meshes = Self::upload_overlay_mesh(device, "Flat LOD Tiles", &gpu, &indices)
             .into_iter()
             .collect();
     }
 
     fn record_overlay_draws(&self, pass: &mut RenderPass<'_>, inline_bibs: bool) {
         let (Some(road_pipeline), Some(camera_bg)) = (
-            self.road_pipeline.as_ref(),
-            self.terrain_camera_bind_group.as_ref(),
+            self.roads.road_pipeline.as_ref(),
+            self.gpu.terrain_camera_bind_group.as_ref(),
         ) else {
             return;
         };
-        if let Some(road_bg) = self.road_texture_bind_group.as_ref() {
-            let mut extra = self.prop_meshes.iter()
-                .chain(self.flat_lod_meshes.iter())
-                .chain(self.smudge_mesh.iter())
+        if let Some(road_bg) = self.roads.road_texture_bind_group.as_ref() {
+            let mut extra = self.objects.prop_meshes.iter()
+                .chain(self.viewport.flat_lod_meshes.iter())
+                .chain(self.tracks.smudge_mesh.iter())
                 .peekable();
             if extra.peek().is_some() {
                 pass.set_pipeline(road_pipeline);
@@ -1249,29 +1249,29 @@ impl TerrainVisualImpl {
             self.record_bib_draws(pass);
         }
         if let (Some(vertices), Some(indices), Some(snow_bg), Some(snow_pipeline)) = (
-            self.snow_mesh.vertex_buffer.as_ref(),
-            self.snow_mesh.index_buffer.as_ref(),
-            self.snow_texture_bind_group.as_ref(),
-            self.snow_pipeline.as_ref(),
+            self.snow.mesh.vertex_buffer.as_ref(),
+            self.snow.mesh.index_buffer.as_ref(),
+            self.snow.texture_bind_group.as_ref(),
+            self.snow.pipeline.as_ref(),
         )
-            && self.snow_mesh.index_count != 0
+            && self.snow.mesh.index_count != 0
         {
             pass.set_pipeline(snow_pipeline);
             pass.set_bind_group(0, camera_bg, &[]);
             pass.set_bind_group(1, snow_bg, &[]);
             pass.set_vertex_buffer(0, vertices.slice(..));
             pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..self.snow_mesh.index_count, 0, 0..1);
+            pass.draw_indexed(0..self.snow.mesh.index_count, 0, 0..1);
         }
     }
 
     pub fn record_bib_draws(&self, pass: &mut RenderPass<'_>) {
-        if !self.enabled || self.bib_meshes.is_empty() {
+        if !self.enabled || self.placement.bib_meshes.is_empty() {
             return;
         }
         let (Some(terrain_alpha_pipeline), Some(camera_bg)) = (
-            self.terrain_alpha_pipeline.as_ref(),
-            self.terrain_camera_bind_group.as_ref(),
+            self.gpu.terrain_alpha_pipeline.as_ref(),
+            self.gpu.terrain_camera_bind_group.as_ref(),
         ) else {
             return;
         };
@@ -1281,16 +1281,16 @@ impl TerrainVisualImpl {
         // group and the baked stand-in tint/alpha.
         pass.set_pipeline(terrain_alpha_pipeline);
         pass.set_bind_group(0, camera_bg, &[]);
-        for mesh in &self.bib_meshes {
+        for mesh in &self.placement.bib_meshes {
             let bib_bg = if mesh.bib_highlight {
-                self.water_named_bind_groups
+                self.water_gpu.water_named_bind_groups
                     .get("bib_highlight")
-                    .or_else(|| self.water_named_bind_groups.get("bib_normal"))
+                    .or_else(|| self.water_gpu.water_named_bind_groups.get("bib_normal"))
             } else {
-                self.water_named_bind_groups.get("bib_normal")
+                self.water_gpu.water_named_bind_groups.get("bib_normal")
             }
             .map(|named| &named.bind_group)
-            .or(self.road_texture_bind_group.as_ref());
+            .or(self.roads.road_texture_bind_group.as_ref());
             let Some(bg) = bib_bg else {
                 continue;
             };
@@ -1303,10 +1303,10 @@ impl TerrainVisualImpl {
     fn rebuild_all_overlays(&mut self) {
         // The shoreline height/rules producers upload their new tiles directly.
         // Only cold or recreated GPU resources need a deferred upload here.
-        if self.shoreline_meshes.is_empty() && !self.overlay.shoreline_tiles.is_empty() {
+        if self.water.shoreline_meshes.is_empty() && !self.overlays.overlay.shoreline_tiles.is_empty() {
             self.upload_shoreline_meshes();
         }
-        if let Some(device) = self.device.clone() {
+        if let Some(device) = self.gpu.device.clone() {
             self.upload_water_grid_mesh(device.as_ref());
             let _ = self.sync_polygon_water_meshes(device.as_ref());
         }
@@ -1314,7 +1314,7 @@ impl TerrainVisualImpl {
         self.upload_prop_meshes();
         self.upload_smudge_mesh();
         self.upload_flat_lod_meshes();
-        self.overlay.overlays_dirty = false;
+        self.overlays.overlay.overlays_dirty = false;
     }
     /// C++ sort-order parity: shoreline feathering is already computed smoothly
     /// from `height_map` inside `water_river.wgsl` / `water_sea.wgsl`. Writing
@@ -1328,31 +1328,31 @@ impl TerrainVisualImpl {
     /// animated water grid mesh. Rivers use the JBA river pixel shader with the
     /// alpha-edge stage; trapezoids use the flat-water trapezoid shader.
     pub fn record_extra_water_draws(&self, pass: &mut RenderPass<'_>) {
-        let Some(camera_bg) = self.terrain_camera_bind_group.as_ref() else {
+        let Some(camera_bg) = self.gpu.terrain_camera_bind_group.as_ref() else {
             return;
         };
 
-        let river_pipeline = if self.water_additive_blend {
-            self.river_gpu
+        let river_pipeline = if self.water_gpu.water_additive_blend {
+            self.water_gpu.river_gpu
                 .river_additive_pipeline
                 .as_ref()
-                .or(self.river_gpu.pipeline.as_ref())
+                .or(self.water_gpu.river_gpu.pipeline.as_ref())
         } else {
-            self.river_gpu.pipeline.as_ref()
+            self.water_gpu.river_gpu.pipeline.as_ref()
         };
-        let trapezoid_pipeline = if self.water_additive_blend {
-            self.river_gpu
+        let trapezoid_pipeline = if self.water_gpu.water_additive_blend {
+            self.water_gpu.river_gpu
                 .trapezoid_additive_pipeline
                 .as_ref()
-                .or(self.river_gpu.trapezoid_pipeline.as_ref())
+                .or(self.water_gpu.river_gpu.trapezoid_pipeline.as_ref())
         } else {
-            self.river_gpu.trapezoid_pipeline.as_ref()
+            self.water_gpu.river_gpu.trapezoid_pipeline.as_ref()
         };
         if let (Some(river_pipeline), Some(river_bg)) =
-            (river_pipeline, self.river_gpu.bind_group.as_ref())
+            (river_pipeline, self.water_gpu.river_gpu.bind_group.as_ref())
         {
             let mut started = false;
-            for mesh in self.polygon_water_meshes.iter().filter(|m| m.river) {
+            for mesh in self.water.polygon_water_meshes.iter().filter(|m| m.river) {
                 if !started {
                     pass.set_pipeline(river_pipeline);
                     pass.set_bind_group(0, camera_bg, &[]);
@@ -1367,17 +1367,17 @@ impl TerrainVisualImpl {
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
         }
-        let shroud = if self.overlay.shroud_cells.is_empty() {
-            self.shroud_gpu.neutral_bind_group.as_ref()
+        let shroud = if self.overlays.overlay.shroud_cells.is_empty() {
+            self.overlays.shroud_gpu.neutral_bind_group.as_ref()
         } else {
-            self.shroud_gpu
+            self.overlays.shroud_gpu
                 .bind_group
                 .as_ref()
-                .or(self.shroud_gpu.neutral_bind_group.as_ref())
+                .or(self.overlays.shroud_gpu.neutral_bind_group.as_ref())
         };
         if let (Some(trapezoid_pipeline), Some(trapezoid_bg), Some(shroud)) = (
             trapezoid_pipeline,
-            self.river_gpu.trapezoid_bind_group.as_ref(),
+            self.water_gpu.river_gpu.trapezoid_bind_group.as_ref(),
             shroud,
         ) {
             // C++ renderWaterMesh draws with setupFlatWaterShader (trapezoid
@@ -1385,10 +1385,10 @@ impl TerrainVisualImpl {
             // (no river alpha-edge stage).
             let mut started = false;
             for mesh in self
-                .polygon_water_meshes
+                .water.polygon_water_meshes
                 .iter()
                 .filter(|m| m.jba && !m.river)
-                .chain(self.water_grid_mesh.iter())
+                .chain(self.water.water_grid_mesh.iter())
             {
                 if !started {
                     pass.set_pipeline(trapezoid_pipeline);

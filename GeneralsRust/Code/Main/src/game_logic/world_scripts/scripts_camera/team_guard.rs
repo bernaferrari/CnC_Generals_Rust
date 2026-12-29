@@ -16,7 +16,7 @@ impl GameLogic {
         };
         // The original uses findPlayerWithNameKey rather than player aliases.
         let Some(player_id) = self
-            .players
+            .roster.players
             .values()
             .find(|player| player.script_identity() == Some(player_name))
             .map(|player| player.id)
@@ -28,7 +28,7 @@ impl GameLogic {
         else {
             return Ok(());
         };
-        let player = self.players.get_mut(&player_id).expect("resolved player");
+        let player = self.roster.players.get_mut(&player_id).expect("resolved player");
         match action {
             Action::Set { relationship, .. } => {
                 player.set_team_relationship_override(team_id, relationship);
@@ -196,7 +196,7 @@ impl GameLogic {
                 // C++ here uses PlayerList::findPlayerWithNameKey directly,
                 // not ScriptEngine's local-player token resolution.
                 let Some(player) = self
-                    .players
+                    .roster.players
                     .values()
                     .find(|player| player.script_identity() == Some(target))
                 else {

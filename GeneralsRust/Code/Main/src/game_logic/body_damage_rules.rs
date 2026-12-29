@@ -16,19 +16,19 @@ impl super::GameLogic {
         if !self.objects.registered_is_empty() {
             return Err("DamageFX content admission requires an empty receiving world".into());
         }
-        let mut definitions = self.combat_rules.damage_fx_base.clone();
+        let mut definitions = self.rules.combat_rules.damage_fx_base.clone();
         let count = definitions
             .apply_source(source)
             .map_err(|error| error.to_string())?;
-        self.combat_rules.damage_fx_base = definitions.clone();
-        self.combat_rules.damage_fx_definitions = definitions;
+        self.rules.combat_rules.damage_fx_base = definitions.clone();
+        self.rules.combat_rules.damage_fx_definitions = definitions;
         Ok(count)
     }
     pub(crate) fn body_damage_policy(&self) -> BodyDamagePolicy {
-        self.combat_rules.body_damage_definitions.effective
+        self.rules.combat_rules.body_damage_definitions.effective
     }
     pub(crate) fn body_damage_baseline(&self) -> BodyDamagePolicy {
-        self.combat_rules.body_damage_definitions.base
+        self.rules.combat_rules.body_damage_definitions.base
     }
     /// Admission occurs before actors exist; changing a live world's immutable
     /// content cannot silently leave existing Body policies on another revision.
@@ -37,7 +37,7 @@ impl super::GameLogic {
             self.objects.registered_is_empty(),
             "Body content admission requires an empty receiving world"
         );
-        self.combat_rules.body_damage_definitions = BodyDamageDefinitions {
+        self.rules.combat_rules.body_damage_definitions = BodyDamageDefinitions {
             base: policy,
             effective: policy,
         };
@@ -49,14 +49,14 @@ impl super::GameLogic {
         if !self.objects.registered_is_empty() {
             return Err("Body map content admission requires an empty receiving world".into());
         }
-        let mut rules = match self.combat_rules.body_damage_definitions.base {
+        let mut rules = match self.rules.combat_rules.body_damage_definitions.base {
             BodyDamagePolicy::StandaloneRetail => BodyDamageRules::standalone_retail(),
             BodyDamagePolicy::Receiving(rules) => rules,
         };
         for text in texts {
             rules = rules.overlay_ini_text(text)?;
         }
-        self.combat_rules.body_damage_definitions.effective = BodyDamagePolicy::Receiving(rules);
+        self.rules.combat_rules.body_damage_definitions.effective = BodyDamagePolicy::Receiving(rules);
         Ok(())
     }
     pub(crate) fn install_validated_body_damage_policy(&mut self, policy: BodyDamagePolicy) {
@@ -64,7 +64,7 @@ impl super::GameLogic {
             self.objects.registered_is_empty(),
             "Body continuation commits before restored actors"
         );
-        self.combat_rules.body_damage_definitions.effective = policy;
+        self.rules.combat_rules.body_damage_definitions.effective = policy;
     }
 }
 

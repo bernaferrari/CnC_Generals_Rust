@@ -13,7 +13,7 @@ fn group_hunt_includes_immobile_and_disabled_members() {
         .add_kind_of(KindOf::Immobile)
         .add_kind_of(KindOf::Selectable)
         .set_health(400.0);
-    logic.templates.insert("TestTower".into(), tower);
+    logic.definitions.templates.insert("TestTower".into(), tower);
 
     let emp = logic
         .create_object("TestTank", Team::USA, Vec3::ZERO)
@@ -63,12 +63,12 @@ fn preorder_create_sets_model_bit_on_command_center_complete() {
         .add_kind_of(KindOf::CommandCenter)
         .add_kind_of(KindOf::Immobile)
         .set_health(5000.0);
-    tpl.has_preorder_create = true;
-    logic.templates.insert("AmericaCommandCenter".into(), tpl);
+    tpl.modules.has_preorder_create = true;
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), tpl);
     // Ensure a USA player with preorder.
-    if logic.players.is_empty() {
+    if logic.roster.players.is_empty() {
         let p = Player::new(0, Team::USA, "USA", true);
-        logic.players.insert(0, p);
+        logic.roster.players.insert(0, p);
     }
     logic.set_player_did_preorder(Team::USA, true);
 
@@ -122,7 +122,7 @@ fn map_placed_create_modules_run_on_build_complete() {
     let mut logic = GameLogic::new();
     let mut player = Player::new(0, Team::USA, "USA", true);
     player.did_preorder = true;
-    logic.players.insert(0, player);
+    logic.roster.players.insert(0, player);
 
     // TheUpgradeCenter holds every parsed Upgrade template; giveUpgrade needs
     // the template's mask, so admit the authored Upgrade definitions.
@@ -130,7 +130,7 @@ fn map_placed_create_modules_run_on_build_complete() {
         let mut ini = game_engine::common::ini::INI::new();
         ini.with_inline_source(&format!("Upgrade {name}\nType = {upgrade_type}\nEnd\n"), |ini| {
             ini.read_line()?;
-            logic.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
+            logic.definitions.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
         })
         .expect("upgrade def");
     }
@@ -139,13 +139,13 @@ fn map_placed_create_modules_run_on_build_complete() {
     sc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::SupplyCenter)
         .set_health(2000.0);
-    sc.has_supply_center_create = true;
-    sc.has_preorder_create = true;
-    sc.grant_upgrade_creates.push(GrantUpgradeCreateMetadata {
+    sc.modules.has_supply_center_create = true;
+    sc.modules.has_preorder_create = true;
+    sc.upgrades.grant_upgrade_creates.push(GrantUpgradeCreateMetadata {
         upgrade_name: "Upgrade_AmericaRadar".into(),
         exempt_under_construction: true,
     });
-    logic.templates.insert("AmericaSupplyCenter".into(), sc);
+    logic.definitions.templates.insert("AmericaSupplyCenter".into(), sc);
 
     let id = logic
         .create_object("AmericaSupplyCenter", Team::USA, Vec3::new(10.0, 0.0, 10.0))
@@ -159,7 +159,7 @@ fn map_placed_create_modules_run_on_build_complete() {
         obj.has_upgrade_tag("Upgrade_AmericaRadar"),
         "OBJECT GrantUpgradeCreate Upgrade_AmericaRadar is giveUpgrade on the object"
     );
-    let player = logic.players.get(&0).expect("p0");
+    let player = logic.roster.players.get(&0).expect("p0");
     assert!(
         player.resource_gathering.get_supply_centers().contains(&id),
         "map-placed SupplyCenterCreate must register with gatherers"
@@ -188,7 +188,7 @@ fn grant_upgrade_create_branches_player_vs_object_type() {
         let mut ini = game_engine::common::ini::INI::new();
         ini.with_inline_source(&format!("Upgrade {name}\nType = {upgrade_type}\nEnd\n"), |ini| {
             ini.read_line()?;
-            logic.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
+            logic.definitions.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
         })
         .expect("upgrade def");
     }
@@ -196,19 +196,19 @@ fn grant_upgrade_create_branches_player_vs_object_type() {
     let mut obj_tpl = ThingTemplate::new("ObjectGrantBuilding");
     obj_tpl.add_kind_of(KindOf::Structure).set_health(1000.0);
     obj_tpl
-        .grant_upgrade_creates
+        .upgrades.grant_upgrade_creates
         .push(GrantUpgradeCreateMetadata {
             upgrade_name: "Upgrade_AmericaRadar".into(),
             exempt_under_construction: true,
         });
     logic
-        .templates
+        .definitions.templates
         .insert("ObjectGrantBuilding".into(), obj_tpl);
 
     let mut player_tpl = ThingTemplate::new("PlayerGrantBuilding");
     player_tpl.add_kind_of(KindOf::Structure).set_health(1000.0);
     logic
-        .templates
+        .definitions.templates
         .insert("PlayerGrantBuilding".into(), player_tpl);
 
     let oid = logic
@@ -225,7 +225,7 @@ fn grant_upgrade_create_branches_player_vs_object_type() {
         .host_object_mut(pid)
         .unwrap()
         .template_mut()
-        .grant_upgrade_creates
+        .upgrades.grant_upgrade_creates
         .push(GrantUpgradeCreateMetadata {
             upgrade_name: "Upgrade_AmericaSupplyLines".into(),
             exempt_under_construction: true,
@@ -242,7 +242,7 @@ fn grant_upgrade_create_branches_player_vs_object_type() {
     assert!(!obj.has_object_upgrade_complete("Upgrade_AmericaSupplyLines"));
     let player_bldg = logic.host_object(pid).expect("pid");
     assert!(!player_bldg.has_object_upgrade_complete("Upgrade_AmericaSupplyLines"));
-    let player = logic.players.get(&0).expect("p");
+    let player = logic.roster.players.get(&0).expect("p");
     assert!(
         player
             .completed_upgrades
@@ -274,8 +274,8 @@ fn special_power_create_starts_unit_recharge() {
 
     let mut tpl = ThingTemplate::new("AmericaInfantryColonelBurton");
     tpl.add_kind_of(KindOf::Infantry).set_health(200.0);
-    tpl.has_special_power_create = true;
-    tpl.special_power_modules.push(SpecialPowerModuleMetadata {
+    tpl.modules.has_special_power_create = true;
+    tpl.powers.special_power_modules.push(SpecialPowerModuleMetadata {
         source_index: 0,
         module_tag: Some("ModuleTag_TimedDemoCharge".into()),
         module_kind: SpecialPowerModuleKind::SpecialAbility,
@@ -294,7 +294,7 @@ fn special_power_create_starts_unit_recharge() {
         reference_object: None,
 });
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryColonelBurton".into(), tpl);
 
     let id = logic
@@ -379,12 +379,12 @@ fn authored_veterancy_create_controls_minigunner_training_per_world_and_player()
         (&mut minimum_level, "ExperiencedInfantry", VeterancyLevel::Heroic),
     ] {
         let id = logic.create_object_for_player(template, 1, Vec3::ZERO).unwrap();
-        assert_eq!(logic.host_object(id).unwrap().experience.level, expected);
+        assert_eq!(logic.host_object(id).unwrap().veterancy.experience.level, expected);
         ids.push(id);
     }
     assert!(ids.iter().all(|id| *id == ids[0]));
     let ally_id = ally_only.create_object_for_player(name, 2, Vec3::ZERO).unwrap();
-    assert_eq!(ally_only.host_object(ally_id).unwrap().experience.level, VeterancyLevel::Elite);
+    assert_eq!(ally_only.host_object(ally_id).unwrap().veterancy.experience.level, VeterancyLevel::Elite);
 }
 
 #[test]
@@ -401,25 +401,25 @@ fn veterancy_gain_create_uses_controlling_player_sciences_only() {
     ally.is_alive = true;
     ally.unlocked_sciences
         .insert("SCIENCE_RedGuardTraining".into());
-    logic.players.insert(0, owner);
-    logic.players.insert(1, ally);
+    logic.roster.players.insert(0, owner);
+    logic.roster.players.insert(1, ally);
 
     let mut tpl = ThingTemplate::new("ChinaInfantryRedguard");
     tpl.add_kind_of(crate::game_logic::KindOf::Infantry)
         .set_health(120.0);
-    tpl.is_trainable = true;
-    tpl.veterancy_gain_creates
+    tpl.veterancy.is_trainable = true;
+    tpl.upgrades.veterancy_gain_creates
         .push(VeterancyGainCreateMetadata {
             starting_level: VeterancyLevel::Veteran,
             science_required: Some("SCIENCE_RedGuardTraining".into()),
         });
-    logic.templates.insert("ChinaInfantryRedguard".into(), tpl);
+    logic.definitions.templates.insert("ChinaInfantryRedguard".into(), tpl);
 
     let owned = logic
         .create_object_for_player("ChinaInfantryRedguard", 0, Vec3::new(0.0, 0.0, 0.0))
         .expect("owned");
     assert_eq!(
-        logic.host_object(owned).expect("o").experience.level,
+        logic.host_object(owned).expect("o").veterancy.experience.level,
         VeterancyLevel::Rookie,
         "ally training science must not veteran the controlling player's unit"
     );
@@ -428,7 +428,7 @@ fn veterancy_gain_create_uses_controlling_player_sciences_only() {
         .create_object_for_player("ChinaInfantryRedguard", 1, Vec3::new(20.0, 0.0, 0.0))
         .expect("ally unit");
     assert_eq!(
-        logic.host_object(allied).expect("a").experience.level,
+        logic.host_object(allied).expect("a").veterancy.experience.level,
         VeterancyLevel::Veteran,
         "controlling player with the science must grant StartingLevel"
     );
@@ -452,8 +452,8 @@ fn pilot_veterancy_gain_uses_set_min_and_trainable_gate() {
     pilot
         .add_kind_of(crate::game_logic::KindOf::Infantry)
         .set_health(100.0);
-    pilot.is_trainable = true;
-    pilot.veterancy_crate_collide = Some(VeterancyCrateCollideMetadata {
+    pilot.veterancy.is_trainable = true;
+    pilot.destruction.veterancy_crate_collide = Some(VeterancyCrateCollideMetadata {
         is_pilot: true,
         required_kind_of_vehicle: true,
         forbidden_kind_of_dozer: true,
@@ -461,25 +461,25 @@ fn pilot_veterancy_gain_uses_set_min_and_trainable_gate() {
         adds_owner_veterancy: true,
         starting_level: Some(VeterancyLevel::Veteran),
     });
-    logic.templates.insert("AmericaInfantryPilot".into(), pilot);
+    logic.definitions.templates.insert("AmericaInfantryPilot".into(), pilot);
 
     let id = logic
         .create_object("AmericaInfantryPilot", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("pilot");
     let o = logic.host_object(id).expect("p");
-    assert_eq!(o.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(o.veterancy.experience.level, VeterancyLevel::Veteran);
     assert!(
-        (o.health.maximum - 120.0).abs() < 0.01,
+        (o.active_body_ledger.health.maximum - 120.0).abs() < 0.01,
         "setMinVeterancyLevel must apply +20% Veteran HP, got {}",
-        o.health.maximum
+        o.active_body_ledger.health.maximum
     );
 
     let mut locked = ThingTemplate::new("UntrainablePilot");
     locked
         .add_kind_of(crate::game_logic::KindOf::Infantry)
         .set_health(100.0);
-    locked.is_trainable = false;
-    locked.veterancy_crate_collide = Some(VeterancyCrateCollideMetadata {
+    locked.veterancy.is_trainable = false;
+    locked.destruction.veterancy_crate_collide = Some(VeterancyCrateCollideMetadata {
         is_pilot: true,
         required_kind_of_vehicle: true,
         forbidden_kind_of_dozer: true,
@@ -487,13 +487,13 @@ fn pilot_veterancy_gain_uses_set_min_and_trainable_gate() {
         adds_owner_veterancy: true,
         starting_level: Some(VeterancyLevel::Veteran),
     });
-    logic.templates.insert("UntrainablePilot".into(), locked);
+    logic.definitions.templates.insert("UntrainablePilot".into(), locked);
     let uid = logic
         .create_object("UntrainablePilot", Team::USA, Vec3::new(5.0, 0.0, 0.0))
         .expect("locked");
     let u = logic.host_object(uid).expect("u");
     assert_eq!(
-        u.experience.level,
+        u.veterancy.experience.level,
         VeterancyLevel::Rookie,
         "untrainable must skip setMinVeterancyLevel"
     );

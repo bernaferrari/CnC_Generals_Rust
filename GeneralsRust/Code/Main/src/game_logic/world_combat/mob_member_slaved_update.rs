@@ -16,7 +16,7 @@ struct MobMemberModuleFacts {
 }
 
 fn mob_member_module_facts(object: &Object) -> Option<MobMemberModuleFacts> {
-    let receiving = object.get_template().receiving_client_template.as_ref()?;
+    let receiving = object.get_template().draw.receiving_client_template.as_ref()?;
     let module = receiving.behavior_modules().iter().find(|module| {
         module.name.as_str().eq_ignore_ascii_case("MobMemberSlavedUpdate")
     })?;
@@ -35,9 +35,9 @@ fn model_bit(bit: u32) -> u128 {
 
 fn goal_position(object: &Object) -> Vec3 {
     object
-        .navigation.path_goal_position
+        .motion.navigation.path_goal_position
         .or_else(|| object.movement.path.last().copied())
-        .or(object.navigation.requested_destination)
+        .or(object.motion.navigation.requested_destination)
         .or(object.movement.target_position)
         .unwrap_or(Vec3::ZERO)
 }
@@ -48,7 +48,7 @@ fn locomotor_distance_to_goal(object: &Object) -> f32 {
         .path
         .last()
         .copied()
-        .or(object.navigation.path_goal_position)
+        .or(object.motion.navigation.path_goal_position)
         .or(object.movement.target_position)
     else {
         return 0.0;
@@ -70,26 +70,26 @@ impl GameLogic {
             .get(&id)
             .filter(|object| object.squad.angry_mob_member)
             .and_then(|object| mob_member_module_facts(object).map(|facts| {
-                (object.visual_object_generation, facts)
+                (object.display.visual_object_generation, facts)
             }))
         else {
             return;
         };
-        let epoch = self.visual_world_epoch;
+        let epoch = self.view.visual_world_epoch;
         if self
-            .unit_abilities.mob_member_slaved_updates
+            .special_ops.unit_abilities.mob_member_slaved_updates
             .get_valid(id, generation, epoch)
             .is_some()
         {
             return;
         }
-        let frames_to_wait = self.logic_random.next_int(0, 20);
+        let frames_to_wait = self.timing.logic_random.next_int(0, 20);
         let personal_color = [
-            self.logic_random.next_real(0.2, 0.4),
-            self.logic_random.next_real(0.2, 0.4),
-            self.logic_random.next_real(0.2, 0.4),
+            self.timing.logic_random.next_real(0.2, 0.4),
+            self.timing.logic_random.next_real(0.2, 0.4),
+            self.timing.logic_random.next_real(0.2, 0.4),
         ];
-        self.unit_abilities.mob_member_slaved_updates.insert(
+        self.special_ops.unit_abilities.mob_member_slaved_updates.insert(
             id,
             MobMemberSlavedUpdateRuntime::new(
                 generation,
@@ -167,12 +167,12 @@ impl GameLogic {
         generation: u64,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let epoch = self.visual_world_epoch;
+        let epoch = self.view.visual_world_epoch;
         let Some(facts) = self.objects.get(&id).and_then(mob_member_module_facts) else {
             return Ok(());
         };
         if self
-            .unit_abilities.mob_member_slaved_updates
+            .special_ops.unit_abilities.mob_member_slaved_updates
             .get_valid(id, generation, epoch)
             .is_none()
         {
@@ -185,7 +185,7 @@ impl GameLogic {
         let master_present = slaver.is_some_and(|master| self.objects.get(&master).is_some());
         if !master_present {
             self.stop_owned_mob_member_slaved_effects(id, effects);
-            self.unit_abilities.mob_member_slaved_updates.remove(id);
+            self.special_ops.unit_abilities.mob_member_slaved_updates.remove(id);
             self.kill_mob_member_like_object_kill(id, effects)?;
             return Ok(());
         }
@@ -193,10 +193,10 @@ impl GameLogic {
 
         let interfaces_ready = self.objects.get(&id).is_some_and(|object| {
             object.has_ai_update_interface()
-                && object.locomotor.selected_locomotor_definition.is_some()
-                && object.visuals.has_drawable
+                && object.motion.locomotor.selected_locomotor_definition.is_some()
+                && object.display.visuals.has_drawable
         }) && self.objects.get(&master_id).is_some_and(|master| {
-            master.has_ai_update_interface() && master.visuals.has_drawable
+            master.has_ai_update_interface() && master.display.visuals.has_drawable
         });
         if !interfaces_ready {
             return Ok(());
@@ -218,7 +218,7 @@ impl GameLogic {
             }
         }
 
-        let Some(runtime) = self.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch)
+        let Some(runtime) = self.special_ops.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch)
         else {
             return Ok(());
         };
@@ -240,7 +240,7 @@ impl GameLogic {
             let Some(object) = self.objects.get(&id) else { return Ok(()) };
             (
                 object.get_position(),
-                object.target,
+                object.targeting.target,
                 object.host_ai_is_moving(),
                 goal_position(object),
                 locomotor_distance_to_goal(object),
@@ -262,25 +262,25 @@ impl GameLogic {
             let Some(master) = self.objects.get(&master_id) else { return Ok(()) };
             (
                 master.get_position(),
-                master.target,
+                master.targeting.target,
                 master.host_ai_is_moving(),
                 master.ai_state() == AIState::Idle,
                 master.status.attacking || master.ai_state() == AIState::Attacking,
                 goal_position(master),
                 locomotor_distance_to_goal(master),
                 master.orders.last_command_source,
-                master.spawn_behavior.schedule.spawn_count,
-                master.spawn_behavior.schedule.self_tasking_spawn_count,
+                master.life.spawn_behavior.schedule.spawn_count,
+                master.life.spawn_behavior.schedule.self_tasking_spawn_count,
             )
         };
 
         if let Some(victim) = master_victim {
-            if let Some(runtime) = self.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+            if let Some(runtime) = self.special_ops.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
                 runtime.state.primary_victim = Some(victim);
             }
         }
         let primary_victim = self
-            .unit_abilities.mob_member_slaved_updates
+            .special_ops.unit_abilities.mob_member_slaved_updates
             .get_valid(id, generation, epoch)
             .and_then(|runtime| runtime.state.primary_victim)
             .filter(|victim| self.objects.get(victim).is_some());
@@ -318,7 +318,7 @@ impl GameLogic {
             if catch_up_radius_squared > (facts.must_catch_up_radius * 3.0).powi(2) {
                 let mut kill = false;
                 let mut beeline = false;
-                if let Some(runtime) = self.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+                if let Some(runtime) = self.special_ops.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
                     runtime.state.catch_up_crisis_timer += 1;
                     kill = runtime.state.catch_up_crisis_timer > facts.catch_up_crisis_bail_time;
                     beeline = !kill && runtime.state.catch_up_crisis_timer > facts.catch_up_crisis_bail_time / 3;
@@ -335,10 +335,10 @@ impl GameLogic {
         }
 
         if member_moving {
-            if let Some(runtime) = self.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+            if let Some(runtime) = self.special_ops.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
                 runtime.state.catch_up_crisis_timer = 0;
             }
-            match self.logic_random.next_int(0, 10) {
+            match self.timing.logic_random.next_int(0, 10) {
                 1 => self.apply_host_locomotor_set_at_cell(
                     id,
                     crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Wander,
@@ -359,7 +359,7 @@ impl GameLogic {
             return Ok(());
         }
 
-        if let Some(runtime) = self.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+        if let Some(runtime) = self.special_ops.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
             runtime.state.catch_up_crisis_timer = 0;
         }
         if !GameLogic::supports_spawn_behavior_child_roster(
@@ -373,7 +373,7 @@ impl GameLogic {
                 object.orders.last_command_source =
                     crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
             }
-            if let Some(runtime) = self.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+            if let Some(runtime) = self.special_ops.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
                 runtime.state.primary_victim = None;
             }
             return Ok(());
@@ -391,7 +391,7 @@ impl GameLogic {
                 if victim != Some(new_target) {
                     victim = Some(new_target);
                     self.mob_member_ai_attack_object(id, new_target, effects)?;
-                    if let Some(runtime) = self.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
+                    if let Some(runtime) = self.special_ops.unit_abilities.mob_member_slaved_updates.get_valid_mut(id, generation, epoch) {
                         runtime.state.mob_state = MobMemberMobState::None;
                     }
                     if let Some(object) = self.objects.get_mut(&id) {
@@ -424,11 +424,11 @@ impl GameLogic {
             .registered()
             .filter_map(|(id, object)| {
                 (object.squad.angry_mob_member && !object.status.destroyed && object.is_alive())
-                    .then_some((*id, object.visual_object_generation))
+                    .then_some((*id, object.display.visual_object_generation))
             })
             .collect();
         for (id, generation) in actors {
-            if self.spawn_identity_matches(id, generation, self.visual_world_epoch) {
+            if self.spawn_identity_matches(id, generation, self.view.visual_world_epoch) {
                 self.update_one_mob_member_slaved_update(id, generation, effects)?;
             }
         }

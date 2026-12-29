@@ -6,12 +6,12 @@ use gamelogic::scripting::engine::ScriptEngine;
 
 fn world() -> GameLogic {
     let mut world = GameLogic::new();
-    world.match_rules.game_mode = GameMode::SinglePlayer;
+    world.rules.match_rules.game_mode = GameMode::SinglePlayer;
     world.admit_session_difficulty(0);
     world.add_player(Player::new(0, Team::USA, "BonusOwner", true));
     let mut template = ThingTemplate::new("OwnedBonusStructure");
     template.add_kind_of(KindOf::Structure).set_health(100.0);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let mut factory = world.team_factory.lock().unwrap();
     factory
         .init_team_owned(
@@ -79,18 +79,18 @@ fn detached_interpreter_toggle_changes_same_action_chain_birth_and_only_its_owne
         owner
             .host_object(existing)
             .unwrap()
-            .bonuses.is_receiving_difficulty_bonus
+            .armament.bonuses.is_receiving_difficulty_bonus
     );
     assert!(
         peer.host_object(peer_id)
             .unwrap()
-            .bonuses.is_receiving_difficulty_bonus
+            .armament.bonuses.is_receiving_difficulty_bonus
     );
     let mut action = toggle(false);
     action.next_action = Some(Box::new(spawn()));
     owner
         .with_owned_script_engine(|engine, world| {
-            assert!(world.scripting.session_scripts.is_none());
+            assert!(world.scenario.scripting.session_scripts.is_none());
             world.execute_script_team_actions(world.script_execution_for(engine), &action, None);
         })
         .unwrap();
@@ -106,7 +106,7 @@ fn detached_interpreter_toggle_changes_same_action_chain_birth_and_only_its_owne
         owner
             .host_objects()
             .registered_values()
-            .all(|object| !object.bonuses.is_receiving_difficulty_bonus)
+            .all(|object| !object.armament.bonuses.is_receiving_difficulty_bonus)
     );
     assert!(
         peer
@@ -118,7 +118,7 @@ fn detached_interpreter_toggle_changes_same_action_chain_birth_and_only_its_owne
     assert!(
         peer.host_object(peer_id)
             .unwrap()
-            .bonuses.is_receiving_difficulty_bonus
+            .armament.bonuses.is_receiving_difficulty_bonus
     );
     owner
         .with_owned_script_engine(|engine, world| {
@@ -129,7 +129,7 @@ fn detached_interpreter_toggle_changes_same_action_chain_birth_and_only_its_owne
         owner
             .host_objects()
             .registered_values()
-            .all(|object| object.bonuses.is_receiving_difficulty_bonus)
+            .all(|object| object.armament.bonuses.is_receiving_difficulty_bonus)
     );
 }
 
@@ -144,7 +144,7 @@ fn owned_birth_policy_survives_real_snapshot_and_controls_next_factory_admission
         !owner
             .host_object(first)
             .unwrap()
-            .bonuses.is_receiving_difficulty_bonus
+            .armament.bonuses.is_receiving_difficulty_bonus
     );
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
@@ -166,7 +166,7 @@ fn owned_birth_policy_survives_real_snapshot_and_controls_next_factory_admission
         !restored
             .host_object(next)
             .unwrap()
-            .bonuses.is_receiving_difficulty_bonus
+            .armament.bonuses.is_receiving_difficulty_bonus
     );
     restored.reset();
     assert!(
@@ -187,7 +187,7 @@ fn each_factory_admission_reads_the_current_interpreter_policy() {
     let id = world
         .create_object_for_player("OwnedBonusStructure", 0, Vec3::ZERO)
         .unwrap();
-    assert!(!world.host_object(id).unwrap().bonuses.is_receiving_difficulty_bonus);
+    assert!(!world.host_object(id).unwrap().armament.bonuses.is_receiving_difficulty_bonus);
 
     world
         .script_interpreter()
@@ -197,8 +197,8 @@ fn each_factory_admission_reads_the_current_interpreter_policy() {
     let next = world
         .create_object_for_player("OwnedBonusStructure", 0, Vec3::ZERO)
         .unwrap();
-    assert!(world.host_object(next).unwrap().bonuses.is_receiving_difficulty_bonus);
-    assert!(!world.host_object(id).unwrap().bonuses.is_receiving_difficulty_bonus);
+    assert!(world.host_object(next).unwrap().armament.bonuses.is_receiving_difficulty_bonus);
+    assert!(!world.host_object(id).unwrap().armament.bonuses.is_receiving_difficulty_bonus);
 }
 
 #[test]
@@ -215,14 +215,14 @@ fn actual_birth_and_save_use_selected_session_difficulty_independently_of_peer()
     assert_eq!(easy.get_difficulty(), crate::ai::AIDifficulty::Easy);
     assert_eq!(hard.get_difficulty(), crate::ai::AIDifficulty::Hard);
     assert_eq!(
-        easy.host_object(easy_id).unwrap().bonuses.solo,
+        easy.host_object(easy_id).unwrap().armament.bonuses.solo,
         crate::game_logic::host_faction_skirmish::solo_weapon_bonus_condition(
             true,
             crate::ai::AIDifficulty::Easy
         )
     );
     assert_eq!(
-        hard.host_object(hard_id).unwrap().bonuses.solo,
+        hard.host_object(hard_id).unwrap().armament.bonuses.solo,
         crate::game_logic::host_faction_skirmish::solo_weapon_bonus_condition(
             true,
             crate::ai::AIDifficulty::Hard
@@ -239,8 +239,8 @@ fn actual_birth_and_save_use_selected_session_difficulty_independently_of_peer()
         .create_object_for_player("OwnedBonusStructure", 0, Vec3::ZERO)
         .unwrap();
     assert_eq!(
-        restored.host_object(next).unwrap().bonuses.solo,
-        hard.host_object(hard_id).unwrap().bonuses.solo
+        restored.host_object(next).unwrap().armament.bonuses.solo,
+        hard.host_object(hard_id).unwrap().armament.bonuses.solo
     );
     assert_eq!(easy.get_difficulty(), crate::ai::AIDifficulty::Easy);
 }
@@ -248,7 +248,7 @@ fn actual_birth_and_save_use_selected_session_difficulty_independently_of_peer()
 #[test]
 fn ai_birth_uses_its_own_difficulty_factor_not_the_session_human_difficulty() {
     let mut world = GameLogic::new();
-    world.match_rules.game_mode = GameMode::SinglePlayer;
+    world.rules.match_rules.game_mode = GameMode::SinglePlayer;
     world.admit_session_difficulty(2); // Human/session Hard.
     world
         .admit_combat_bonus_ini_sources(["GameData\nAISoloPlayerHealthBonus_Easy = 125%\nAISoloPlayerHealthBonus_Hard = 75%\nEnd\n"])
@@ -257,7 +257,7 @@ fn ai_birth_uses_its_own_difficulty_factor_not_the_session_human_difficulty() {
     world.add_ai_opponent(1, Team::China, crate::ai::AIDifficulty::Easy);
     let mut template = ThingTemplate::new("OwnedAiDifficultyUnit");
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
 
     let id = world
         .create_object_for_player("OwnedAiDifficultyUnit", 1, Vec3::ZERO)
@@ -268,7 +268,7 @@ fn ai_birth_uses_its_own_difficulty_factor_not_the_session_human_difficulty() {
         world.host_ai_difficulty(1),
         Some(crate::ai::AIDifficulty::Easy)
     );
-    assert_eq!(world.host_object(id).unwrap().health.maximum, 125.0);
+    assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.maximum, 125.0);
 }
 
 #[test]
@@ -279,7 +279,7 @@ fn solo_health_factor_uses_exact_neutral_comparison_without_epsilon_fallback() {
         .create_object_for_player("OwnedBonusStructure", 0, Vec3::ZERO)
         .unwrap();
     assert_eq!(
-        neutral.host_object(neutral_id).unwrap().health.maximum,
+        neutral.host_object(neutral_id).unwrap().active_body_ledger.health.maximum,
         100.0
     );
 
@@ -290,11 +290,11 @@ fn solo_health_factor_uses_exact_neutral_comparison_without_epsilon_fallback() {
         .create_object_for_player("OwnedBonusStructure", 0, Vec3::ZERO)
         .unwrap();
     assert_eq!(
-        adjacent.host_object(adjacent_id).unwrap().health.maximum,
+        adjacent.host_object(adjacent_id).unwrap().active_body_ledger.health.maximum,
         100.0 * next_after_one
     );
     assert_ne!(
-        adjacent.host_object(adjacent_id).unwrap().health.maximum,
+        adjacent.host_object(adjacent_id).unwrap().active_body_ledger.health.maximum,
         100.0
     );
 }
@@ -325,8 +325,8 @@ fn authored_solo_health_baselines_are_world_owned_across_same_ids_restore_and_re
         .create_object_for_player("OwnedBonusStructure", 0, Vec3::ZERO)
         .unwrap();
     assert_eq!(left_id, right_id);
-    assert_eq!(left.host_object(left_id).unwrap().health.maximum, 125.0);
-    assert_eq!(right.host_object(right_id).unwrap().health.maximum, 140.0);
+    assert_eq!(left.host_object(left_id).unwrap().active_body_ledger.health.maximum, 125.0);
+    assert_eq!(right.host_object(right_id).unwrap().active_body_ledger.health.maximum, 140.0);
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&right).unwrap();
@@ -339,13 +339,13 @@ fn authored_solo_health_baselines_are_world_owned_across_same_ids_restore_and_re
         .create_object_for_player("OwnedBonusStructure", 0, Vec3::ZERO)
         .unwrap();
     assert_eq!(
-        restored.host_object(restored_id).unwrap().health.maximum,
+        restored.host_object(restored_id).unwrap().active_body_ledger.health.maximum,
         140.0
     );
 
     let baseline = left.combat_bonus_baseline().solo_health;
     left.restore_combat_bonus_baseline();
-    assert_eq!(left.combat_rules.solo_player_health_bonus_for_difficulty, baseline);
+    assert_eq!(left.rules.combat_rules.solo_player_health_bonus_for_difficulty, baseline);
     assert!(
         left.admit_combat_bonus_companion_sources(&[
             "GameData\nHumanSoloPlayerHealthBonus_Easy = 130%\nEnd\n".into(),
@@ -353,8 +353,8 @@ fn authored_solo_health_baselines_are_world_owned_across_same_ids_restore_and_re
         ])
         .is_err()
     );
-    assert_eq!(left.combat_rules.solo_player_health_bonus_for_difficulty, baseline);
+    assert_eq!(left.rules.combat_rules.solo_player_health_bonus_for_difficulty, baseline);
     left.reset();
-    assert_eq!(left.combat_rules.solo_player_health_bonus_for_difficulty, baseline);
-    assert_eq!(left.combat_rules.solo_player_health_bonus_for_difficulty[0][0], 1.1);
+    assert_eq!(left.rules.combat_rules.solo_player_health_bonus_for_difficulty, baseline);
+    assert_eq!(left.rules.combat_rules.solo_player_health_bonus_for_difficulty[0][0], 1.1);
 }

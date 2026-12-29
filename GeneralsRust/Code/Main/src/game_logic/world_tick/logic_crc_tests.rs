@@ -10,7 +10,7 @@ fn make_crc_world() -> (GameLogic, ObjectId) {
     let mut template = ThingTemplate::new("CrcTank");
     template.set_health(100.0);
     template.add_kind_of(KindOf::Vehicle);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object_for_player("CrcTank", 0, Vec3::new(10.0, 0.0, 20.0))
         .unwrap();
@@ -24,8 +24,8 @@ fn identical_worlds_match_and_frame_counter_is_not_hashed() {
     assert_eq!(a.logic_crc(), b.logic_crc());
 
     // C++ GameLogic::getCRC never hashes m_frame.
-    a.frame = 0;
-    b.frame = 777;
+    a.timing.frame = 0;
+    b.timing.frame = 777;
     assert_eq!(a.logic_crc(), b.logic_crc());
 }
 
@@ -38,7 +38,7 @@ fn logic_crc_detects_object_list_order_changes() {
         world.add_player(Player::new(0, Team::USA, "Human", true));
         let mut t = ThingTemplate::new("OrderUnit");
         t.set_health(100.0);
-        world.templates.insert(t.name.clone(), t);
+        world.definitions.templates.insert(t.name.clone(), t);
     }
     let a1 = a.create_object_for_player("OrderUnit", 0, Vec3::new(1.0, 0.0, 0.0)).unwrap();
     let a2 = a.create_object_for_player("OrderUnit", 0, Vec3::new(2.0, 0.0, 0.0)).unwrap();
@@ -46,8 +46,8 @@ fn logic_crc_detects_object_list_order_changes() {
     // Same IDs and positions, inserted into the roster in opposite order.
     let mut obj1 = a.objects[&a1].clone();
     let mut obj2 = a.objects[&a2].clone();
-    obj1.visual_draw_identity_token = std::sync::Arc::new(());
-    obj2.visual_draw_identity_token = std::sync::Arc::new(());
+    obj1.display.visual_draw_identity_token = std::sync::Arc::new(());
+    obj2.display.visual_draw_identity_token = std::sync::Arc::new(());
     b.objects.admit(a2, obj2);
     b.objects.admit(a1, obj1);
 
@@ -93,23 +93,23 @@ fn logic_crc_detects_cpp_object_core_and_main_simulation_mutations() {
         let (mut w, id) = make_crc_world();
         w.get_object_mut(id)
             .unwrap()
-            .upgrades.completed_object_upgrades
+            .armament.upgrades.completed_object_upgrades
             .insert("Upgrade_AmericaCompositeArmor".into());
         assert_ne!(w.logic_crc(), base_crc, "completed upgrades must affect CRC");
     }
     {
         let (mut w, id) = make_crc_world();
-        w.get_object_mut(id).unwrap().experience.current = 42.0;
+        w.get_object_mut(id).unwrap().veterancy.experience.current = 42.0;
         assert_ne!(w.logic_crc(), base_crc, "experience must affect CRC");
     }
     {
         let (mut w, id) = make_crc_world();
-        w.get_object_mut(id).unwrap().upgrades.weapon_bonus_veteran = true;
+        w.get_object_mut(id).unwrap().armament.upgrades.weapon_bonus_veteran = true;
         assert_ne!(w.logic_crc(), base_crc, "weapon bonus condition must affect CRC");
     }
     {
         let (mut w, id) = make_crc_world();
-        w.get_object_mut(id).unwrap().upgrades.body_damage_scalar = 0.75;
+        w.get_object_mut(id).unwrap().armament.upgrades.body_damage_scalar = 0.75;
         assert_ne!(w.logic_crc(), base_crc, "body_damage_scalar must affect CRC");
     }
     // 4. Weapon slot ammo/cooldown/barrel
@@ -117,12 +117,12 @@ fn logic_crc_detects_cpp_object_core_and_main_simulation_mutations() {
         let (mut w, id) = make_crc_world();
         let mut weapon = Weapon::default();
         weapon.ammo = Some(5);
-        w.get_object_mut(id).unwrap().weapon = Some(weapon);
+        w.get_object_mut(id).unwrap().armament.weapon = Some(weapon);
         let with_weapon = w.logic_crc();
         assert_ne!(with_weapon, base_crc, "installed weapon must affect CRC");
         w.get_object_mut(id)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_mut()
             .unwrap()
             .ammo = Some(4);
@@ -142,7 +142,7 @@ fn logic_crc_detects_cpp_object_core_and_main_simulation_mutations() {
     }
     {
         let (mut w, id) = make_crc_world();
-        w.get_object_mut(id).unwrap().contained_by = Some(ObjectId(999));
+        w.get_object_mut(id).unwrap().transit.contained_by = Some(ObjectId(999));
         assert_ne!(w.logic_crc(), base_crc, "contained_by must affect CRC");
     }
     let _ = id;
@@ -156,20 +156,20 @@ fn logic_crc_detects_rng_shroud_player_battle_plan_and_ai_group_mutations() {
     // 1. RNG stream step
     {
         let (w, _) = make_crc_world();
-        let _ = w.logic_random.next_u32();
+        let _ = w.timing.logic_random.next_u32();
         assert_ne!(w.logic_crc(), base_crc, "RNG draw must affect CRC");
     }
     // 2. Shroud grid cell state (this world's ShroudManager)
     {
         let (w, _) = make_crc_world();
         {
-            let mut shroud = w.world_services.shroud().lock().unwrap();
+            let mut shroud = w.services.world_services.shroud().lock().unwrap();
             shroud.init_shroud_grid(160.0, 160.0);
         }
         let with_grid = w.logic_crc();
         assert_ne!(with_grid, base_crc, "shroud grid init must affect CRC");
         {
-            let mut shroud = w.world_services.shroud().lock().unwrap();
+            let mut shroud = w.services.world_services.shroud().lock().unwrap();
             shroud.do_shroud_reveal(&Vec3::new(40.0, 40.0, 0.0), 80.0, 1u32);
         }
         let after_reveal = w.logic_crc();
@@ -179,7 +179,7 @@ fn logic_crc_detects_rng_shroud_player_battle_plan_and_ai_group_mutations() {
             "shroud cell looker change must affect CRC"
         );
         {
-            let mut shroud = w.world_services.shroud().lock().unwrap();
+            let mut shroud = w.services.world_services.shroud().lock().unwrap();
             shroud.do_shroud_cover(&Vec3::new(40.0, 40.0, 0.0), 80.0, 1u32);
         }
         assert_ne!(
@@ -191,7 +191,7 @@ fn logic_crc_detects_rng_shroud_player_battle_plan_and_ai_group_mutations() {
     // 3. Player battle-plan bonuses & unlocked sciences
     {
         let (mut w, _) = make_crc_world();
-        w.tactical_powers.battle_plans.set_active_plan(0, HostBattlePlan::HoldTheLine);
+        w.special_ops.tactical_powers.battle_plans.set_active_plan(0, HostBattlePlan::HoldTheLine);
         assert_ne!(
             w.logic_crc(),
             base_crc,
@@ -219,7 +219,7 @@ fn logic_crc_detects_rng_shroud_player_battle_plan_and_ai_group_mutations() {
     // 5. AI definitions override layer
     {
         let (mut w, _) = make_crc_world();
-        let mut draft = w.map_definitions.ai_definitions.map_override_draft();
+        let mut draft = w.definitions.map_definitions.ai_definitions.map_override_draft();
         draft.push_override();
         draft.get_active_mut().unwrap().guard_enemy_scan_rate = 1234;
         w.admit_ai_map_overrides(draft).unwrap();
@@ -236,16 +236,16 @@ fn logic_crc_detects_building_production_queue_mutations() {
     let mut b = ThingTemplate::new("CrcBarracks");
     b.set_health(500.0);
     b.add_kind_of(KindOf::Structure);
-    w.templates.insert(b.name.clone(), b);
+    w.definitions.templates.insert(b.name.clone(), b);
     let id = w
         .create_object_for_player("CrcBarracks", 0, Vec3::ZERO)
         .unwrap();
-    w.get_object_mut(id).unwrap().building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
+    w.get_object_mut(id).unwrap().work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     let before = w.logic_crc();
 
     w.get_object_mut(id)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_mut()
         .unwrap()
         .production_queue
@@ -268,7 +268,7 @@ fn logic_crc_detects_building_production_queue_mutations() {
 
     w.get_object_mut(id)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_mut()
         .unwrap()
         .production_queue[0]
@@ -284,10 +284,10 @@ fn logic_crc_detects_building_production_queue_mutations() {
 fn enhanced_motion_is_folded_but_classic_matches_the_original_sections() {
     let (mut a, _) = make_crc_world();
     let (mut b, _) = make_crc_world();
-    a.motion_rules = generals_sim::world_rules::MotionRules::Classic;
-    b.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    a.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    b.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     assert_ne!(a.logic_crc(), b.logic_crc());
-    b.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    b.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     assert_eq!(a.logic_crc(), b.logic_crc());
 }
 
@@ -299,7 +299,7 @@ fn logic_crc_tracks_live_momentum_and_pending_impulses() {
     actor.apply_physics_force(Vec3::X, 0);
     assert_ne!(world.logic_crc(), idle);
     let actor = world.objects.get_mut(&id).unwrap();
-    actor.physics.pending_velocity_change = Vec3::ZERO;
+    actor.motion.physics.pending_velocity_change = Vec3::ZERO;
     actor.set_loose(Vec3::ONE);
     let at_rest = world.logic_crc();
     let actor = world.objects.get_mut(&id).unwrap();

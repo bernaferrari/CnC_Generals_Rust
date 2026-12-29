@@ -152,7 +152,7 @@ impl super::PartitionManager {
         object: &crate::game_logic::Object,
     ) -> Option<PartitionContactObject> {
         let module = self.object_cells.get(&object.id.0)?;
-        let token_ptr = Arc::as_ptr(&object.visual_draw_identity_token);
+        let token_ptr = Arc::as_ptr(&object.display.visual_draw_identity_token);
         if !module
             .birth
             .as_ref()
@@ -162,7 +162,7 @@ impl super::PartitionManager {
         }
         Some(PartitionContactObject {
             id: object.id.0,
-            actor: Arc::downgrade(&object.visual_draw_identity_token),
+            actor: Arc::downgrade(&object.display.visual_draw_identity_token),
             module: Arc::downgrade(&module.identity),
         })
     }
@@ -175,7 +175,7 @@ impl super::PartitionManager {
         contact.id == object.id.0
             && std::ptr::eq(
                 contact.actor.as_ptr(),
-                Arc::as_ptr(&object.visual_draw_identity_token),
+                Arc::as_ptr(&object.display.visual_draw_identity_token),
             )
             && self.object_cells.get(&contact.id).is_some_and(|module| {
                 std::ptr::eq(contact.module.as_ptr(), Arc::as_ptr(&module.identity))
@@ -218,7 +218,7 @@ impl super::PartitionManager {
         let Some(birth) = &module.birth else { return };
         if !std::ptr::eq(
             birth.as_ptr(),
-            Arc::as_ptr(&object.visual_draw_identity_token),
+            Arc::as_ptr(&object.display.visual_draw_identity_token),
         ) {
             return;
         }
@@ -286,7 +286,7 @@ fn dense_contacts_share_birth_handles_preserve_dispatch_order_and_expire_on_deta
     let mut grid = super::PartitionManager::new();
     let actors = [1, 2, 3].map(|id| {
         let actor = Object::new(ThingTemplate::new("Tank"), ObjectId(id), Team::USA);
-        grid.attach_receiving_identity_for_test(id, &actor.visual_draw_identity_token);
+        grid.attach_receiving_identity_for_test(id, &actor.display.visual_draw_identity_token);
         grid.register_object_footprint(id, 40., 40., 7.);
         actor
     });
@@ -313,7 +313,7 @@ fn dense_contacts_share_birth_handles_preserve_dispatch_order_and_expire_on_deta
     let old = &batch.actors[batch.index[&1] as usize];
     assert!(grid.contact_object_is_current(old, &actors[0]));
     grid.unregister_object(1);
-    grid.attach_receiving_identity_for_test(1, &actors[0].visual_draw_identity_token);
+    grid.attach_receiving_identity_for_test(1, &actors[0].display.visual_draw_identity_token);
     assert!(!grid.contact_object_is_current(old, &actors[0]));
     batch.clear();
     assert_eq!(batch.len(), 0);
@@ -327,7 +327,7 @@ fn coincident_crowds_have_bounded_degree_and_keep_every_foreign_contact() {
         let mut grid = super::PartitionManager::new();
         let actors: Vec<_> = (1..=n+2).map(|id| {
             let actor = Object::new(ThingTemplate::new("Walker"), ObjectId(id), Team::USA);
-            grid.attach_receiving_identity_for_test(id, &actor.visual_draw_identity_token);
+            grid.attach_receiving_identity_for_test(id, &actor.display.visual_draw_identity_token);
             grid.register_object_footprint(id, 60., 60., 3.);
             actor
         }).collect();

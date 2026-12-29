@@ -14,13 +14,13 @@ fn same_id_worlds_keep_live_timers_and_public_rows_across_restore_and_rebuild() 
         world.add_player(Player::new(1, Team::USA, "TimerOwner", true));
         let mut template = ThingTemplate::new("TimerStructure");
         template.add_kind_of(KindOf::Structure).set_health(4000.0);
-        template.has_special_power_create = true;
+        template.modules.has_special_power_create = true;
         for (index, name, power, shared) in [
             (3, "LocalTimer", SpecialPowerType::ParticleCannon, false),
             (9, "SharedTimer", SpecialPowerType::ScudStorm, true),
         ] {
             template
-                .special_power_modules
+                .powers.special_power_modules
                 .push(SpecialPowerModuleMetadata {
                     source_index: index,
                     module_tag: None,
@@ -40,7 +40,7 @@ fn same_id_worlds_keep_live_timers_and_public_rows_across_restore_and_rebuild() 
                     reference_object: None,
 });
         }
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let id = world
             .create_object_for_player("TimerStructure", 1, glam::Vec3::ZERO)
             .unwrap();
@@ -142,7 +142,7 @@ fn authored_timers_and_pause_counts_round_trip() {
         .authored_special_power_timers
         .insert("custompower".into(), 12.0);
     source
-        .templates
+        .definitions.templates
         .insert("TimerOwner".into(), ThingTemplate::new("TimerOwner"));
     let id = source
         .create_object("TimerOwner", Team::USA, glam::Vec3::ZERO)
@@ -150,17 +150,17 @@ fn authored_timers_and_pause_counts_round_trip() {
     source
         .host_object_mut(id)
         .unwrap()
-        .special_powers.authored_special_power_timers
+        .abilities.special_powers.authored_special_power_timers
         .insert(7, (19.0, 2));
     source
         .host_object_mut(id)
         .unwrap()
-        .special_powers.authored_public_timer_registered
+        .abilities.special_powers.authored_public_timer_registered
         .insert(7);
     source
         .host_object_mut(id)
         .unwrap()
-        .special_powers.authored_public_timer_hidden_by_science
+        .abilities.special_powers.authored_public_timer_hidden_by_science
         .insert(7);
     let builder = super::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
@@ -170,9 +170,9 @@ fn authored_timers_and_pause_counts_round_trip() {
         .authored_special_power_timers
         .clear();
     let object = source.host_object_mut(id).unwrap();
-    object.special_powers.authored_special_power_timers.clear();
-    object.special_powers.authored_public_timer_registered.clear();
-    object.special_powers.authored_public_timer_hidden_by_science.clear();
+    object.abilities.special_powers.authored_special_power_timers.clear();
+    object.abilities.special_powers.authored_public_timer_registered.clear();
+    object.abilities.special_powers.authored_public_timer_hidden_by_science.clear();
     builder.restore_from_snapshot(&saved, &mut source).unwrap();
     assert_eq!(
         source.get_player(1).unwrap().authored_special_power_timers["custompower"],
@@ -182,21 +182,21 @@ fn authored_timers_and_pause_counts_round_trip() {
         source
             .host_object(id)
             .unwrap()
-            .special_powers.authored_special_power_timers[&7],
+            .abilities.special_powers.authored_special_power_timers[&7],
         (19.0, 2)
     );
     assert!(
         source
             .host_object(id)
             .unwrap()
-            .special_powers.authored_public_timer_registered
+            .abilities.special_powers.authored_public_timer_registered
             .contains(&7)
     );
     assert!(
         source
             .host_object(id)
             .unwrap()
-            .special_powers.authored_public_timer_hidden_by_science
+            .abilities.special_powers.authored_public_timer_hidden_by_science
             .contains(&7)
     );
 }
@@ -208,7 +208,7 @@ fn snapshot_round_trips_shared_and_object_special_power_cooldowns() {
     use glam::Vec3;
 
     let mut source = GameLogic::new();
-    source.templates.insert(
+    source.definitions.templates.insert(
         "USAParticleCannon".to_string(),
         ThingTemplate::new("USAParticleCannon"),
     );
@@ -223,10 +223,10 @@ fn snapshot_round_trips_shared_and_object_special_power_cooldowns() {
     {
         let object = source.host_object_mut(cannon_id).expect("cannon");
         object
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .insert(SpecialPowerType::ParticleCannon, 77.5);
         object
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .insert(SpecialPowerType::SpySatellite, 9.0);
         object.refresh_special_power_aggregate_cooldown();
         object.pause_special_power_countdown(&SpecialPowerType::ParticleCannon, true);
@@ -254,7 +254,7 @@ fn snapshot_round_trips_shared_and_object_special_power_cooldowns() {
     let object = restored.host_object(cannon_id).expect("object");
     assert!(
         (object
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .get(&SpecialPowerType::ParticleCannon)
             .copied()
             .unwrap_or(0.0)
@@ -262,11 +262,11 @@ fn snapshot_round_trips_shared_and_object_special_power_cooldowns() {
             .abs()
             < 1e-4,
         "object {:?}",
-        object.special_powers.cooldowns
+        object.abilities.special_powers.cooldowns
     );
     assert!(
         (object
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .get(&SpecialPowerType::SpySatellite)
             .copied()
             .unwrap_or(0.0)

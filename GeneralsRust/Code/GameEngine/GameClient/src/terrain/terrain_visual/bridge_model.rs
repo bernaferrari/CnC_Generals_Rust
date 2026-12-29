@@ -269,23 +269,23 @@ impl TerrainVisualImpl {
             if !seen.insert(raw) {
                 continue;
             }
-            let Some(authored) = resolve_runtime_bridge_authoring(raw, &self.road_presentation)
+            let Some(authored) = resolve_runtime_bridge_authoring(raw, &self.roads.road_presentation)
             else {
                 continue;
             };
             let definition = self
-                .road_presentation
+                .roads.road_presentation
                 .bridges
                 .iter()
                 .find(|road| road.name.eq_ignore_ascii_case(&authored.template_name));
-            self.bridge_decks.load_art(
+            self.bridges.bridge_decks.load_art(
                 &authored.model_name,
                 definition.map_or("", |road| road.texture.as_str()),
                 read,
             );
             if let Some(variants) = definition.and_then(|road| road.bridge_damage_art.as_deref()) {
                 for art in variants {
-                    self.bridge_decks.load_art(&art.model, &art.texture, read);
+                    self.bridges.bridge_decks.load_art(&art.model, &art.texture, read);
                 }
             }
         }
@@ -294,21 +294,21 @@ impl TerrainVisualImpl {
     }
 
     pub fn set_bridge_damage(&mut self, damage: &[BodyDamageType]) {
-        if self.bridge_decks.damage == damage {
+        if self.bridges.bridge_decks.damage == damage {
             return;
         }
-        let previous = std::mem::replace(&mut self.bridge_decks.damage, damage.to_vec());
+        let previous = std::mem::replace(&mut self.bridges.bridge_decks.damage, damage.to_vec());
         self.refresh_bridge_decks(Some(&previous));
     }
 
     fn refresh_bridge_decks(&mut self, previous: Option<&[BodyDamageType]>) {
         let changed: Vec<_> = self
-            .bridge_decks
+            .bridges.bridge_decks
             .spans
             .iter()
             .filter_map(|(&id, span)| {
                 if let Some(previous) = previous
-                    && previous.get(span.index) == self.bridge_decks.damage.get(span.index)
+                    && previous.get(span.index) == self.bridges.bridge_decks.damage.get(span.index)
                 {
                     return None;
                 }
@@ -316,9 +316,9 @@ impl TerrainVisualImpl {
             })
             .collect();
         for id in changed {
-            if let Some(segment) = self.road_system.get_segment_mut(id) {
-                self.bridge_decks.rebuild(segment, &self.road_presentation);
-                self.overlay_gpu_meshes_dirty = true;
+            if let Some(segment) = self.roads.road_system.get_segment_mut(id) {
+                self.bridges.bridge_decks.rebuild(segment, &self.roads.road_presentation);
+                self.overlays.overlay_gpu_meshes_dirty = true;
             }
         }
     }

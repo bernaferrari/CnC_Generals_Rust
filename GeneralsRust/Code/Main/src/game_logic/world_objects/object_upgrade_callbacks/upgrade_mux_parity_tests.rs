@@ -12,7 +12,7 @@ fn grant_science_upgrade_runs_for_any_authored_science_and_not_unauthored_moab()
     register_test_upgrade(&mut world, "Upgrade_AmericaMOAB", "PLAYER", 0, 1);
     world.with_own_services(|| {
         world
-            .world_services
+            .services.world_services
             .common()
             .ini
             .gameplay_defs
@@ -130,31 +130,31 @@ fn experience_scalar_upgrade_runs_authored_module_without_name_peel_leakage() {
 
     world.apply_upgrade_to_object(with_mod, "Upgrade_CustomXP");
     assert!(
-        (world.host_object(with_mod).unwrap().experience_scalar - 1.75).abs() < 1e-5,
+        (world.host_object(with_mod).unwrap().veterancy.experience_scalar - 1.75).abs() < 1e-5,
         "custom ExperienceScalarUpgrade must add authored scalar 0.75"
     );
 
     world.apply_upgrade_to_object(with_mod, UPGRADE_AMERICA_ADVANCED_TRAINING);
     assert!(
-        (world.host_object(with_mod).unwrap().experience_scalar - 2.75).abs() < 1e-5,
+        (world.host_object(with_mod).unwrap().veterancy.experience_scalar - 2.75).abs() < 1e-5,
         "AdvancedTraining ExperienceScalarUpgrade must add 1.0 once without double-counting"
     );
 
     world.apply_upgrade_to_object(without_mod, UPGRADE_AMERICA_ADVANCED_TRAINING);
     assert!(
-        (world.host_object(without_mod).unwrap().experience_scalar - 1.0).abs() < 1e-5,
+        (world.host_object(without_mod).unwrap().veterancy.experience_scalar - 1.0).abs() < 1e-5,
         "admitted template without ExperienceScalarUpgrade must not gain scalar from AdvancedTraining"
     );
 
     // Birth after player has researched both upgrades: admitted module fires on birth,
     // while template without the module stays at 1.0.
     world
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .add_completed_upgrade("Upgrade_CustomXP");
     world
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .add_completed_upgrade(UPGRADE_AMERICA_ADVANCED_TRAINING);
@@ -165,11 +165,11 @@ fn experience_scalar_upgrade_runs_authored_module_without_name_peel_leakage() {
         .create_object_for_player("NoXPModuleUnit", 1, Vec3::new(30.0, 0.0, 0.0))
         .unwrap();
     assert!(
-        (world.host_object(born_with).unwrap().experience_scalar - 2.75).abs() < 1e-5,
+        (world.host_object(born_with).unwrap().veterancy.experience_scalar - 2.75).abs() < 1e-5,
         "newly spawned admitted unit must evaluate ExperienceScalarUpgrade on birth"
     );
     assert!(
-        (world.host_object(born_without).unwrap().experience_scalar - 1.0).abs() < 1e-5,
+        (world.host_object(born_without).unwrap().veterancy.experience_scalar - 1.0).abs() < 1e-5,
         "newly spawned admitted unit without ExperienceScalarUpgrade must stay at 1.0"
     );
 
@@ -179,7 +179,7 @@ fn experience_scalar_upgrade_runs_authored_module_without_name_peel_leakage() {
     let mut structure = ThingTemplate::new("UnadmittedStructure");
     structure.add_kind_of(KindOf::Structure).set_health(500.0);
     legacy_world
-        .templates
+        .definitions.templates
         .insert("UnadmittedStructure".into(), structure);
     let sid = legacy_world
         .create_object_for_player("UnadmittedStructure", 1, Vec3::new(40.0, 0.0, 0.0))
@@ -189,7 +189,7 @@ fn experience_scalar_upgrade_runs_authored_module_without_name_peel_leakage() {
         .unwrap()
         .apply_upgrade_tag(UPGRADE_AMERICA_ADVANCED_TRAINING);
     assert!(
-        (legacy_world.host_object(sid).unwrap().experience_scalar - 1.0).abs() < 1e-5,
+        (legacy_world.host_object(sid).unwrap().veterancy.experience_scalar - 1.0).abs() < 1e-5,
         "unadmitted structure must not receive XP scalar from AdvancedTraining tag"
     );
 }
@@ -220,20 +220,20 @@ fn active_shroud_upgrade_sets_authored_shroud_range_via_ordered_mux() {
     let id = world
         .create_object_for_player("ActiveShroudFixture", 1, Vec3::ZERO)
         .unwrap();
-    assert_eq!(world.host_object(id).unwrap().vision.shroud_range, 0.0);
+    assert_eq!(world.host_object(id).unwrap().sensors.vision.shroud_range, 0.0);
 
     world.apply_upgrade_to_object(id, "Upgrade_CustomShroud");
-    assert_eq!(world.host_object(id).unwrap().vision.shroud_range, 225.0);
-    assert_eq!(world.behavior_modules.active_shroud_upgrade_reg.applies, 1);
+    assert_eq!(world.host_object(id).unwrap().sensors.vision.shroud_range, 225.0);
+    assert_eq!(world.behavior.behavior_modules.active_shroud_upgrade_reg.applies, 1);
 
     // Birth after player upgrade also applies ActiveShroudUpgrade.
     world
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .add_completed_upgrade("Upgrade_CustomShroud");
     let born_id = world
         .create_object_for_player("ActiveShroudFixture", 1, Vec3::new(15.0, 0.0, 0.0))
         .unwrap();
-    assert_eq!(world.host_object(born_id).unwrap().vision.shroud_range, 225.0);
+    assert_eq!(world.host_object(born_id).unwrap().sensors.vision.shroud_range, 225.0);
 }

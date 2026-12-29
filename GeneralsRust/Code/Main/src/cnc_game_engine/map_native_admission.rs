@@ -257,7 +257,7 @@ mod tests {
                 map.height = 8;
                 map.heightmap = vec![40; 64];
                 world
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .write()
                     .unwrap()
@@ -301,7 +301,7 @@ mod tests {
                 assert_eq!(peer.visual.as_ref().unwrap().get_raw_map_height(1, 1), 40);
                 assert_eq!(
                     world
-                        .world_services
+                        .services.world_services
                         .terrain()
                         .read()
                         .unwrap()
@@ -309,7 +309,7 @@ mod tests {
                     40
                 );
                 let mut saved = world
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .read()
                     .unwrap()
@@ -319,7 +319,7 @@ mod tests {
                     .unwrap();
                 saved.samples[9] = 7;
                 world
-                    .world_services
+                    .services.world_services
                     .terrain()
                     .write()
                     .unwrap()
@@ -354,7 +354,7 @@ mod audio_owner_tests {
             "rejected_native_map_discards_audio_and_accepted_install_delivers_once",
             || {
                 let (mut world, container, _) = fixture::world("Map");
-                world.frame = 7;
+                world.timing.frame = 7;
                 let mut output = audio::manager(&["MapEnter", "MapLoad"]);
                 let mut candidate = NativeMapCandidate::default();
                 world.play_container_enter_sound(container, &mut candidate.effects());
@@ -368,7 +368,7 @@ mod audio_owner_tests {
                 audio::assert_events(&output, &[]);
                 // A reused receiver (fallback) begins with none of the failed attempt's cues.
                 let (mut accepted, container, _) = fixture::world("Map");
-                accepted.frame = 8;
+                accepted.timing.frame = 8;
                 accepted.play_container_enter_sound(container, &mut candidate.effects());
                 audio::assert_events(&output, &[]);
                 candidate.admit_audio_to(&mut output);
@@ -378,7 +378,7 @@ mod audio_owner_tests {
                 // Dropping an uncommitted candidate discards its owned payload.
                 // The staged-restore regression separately exercises a real late error.
                 let mut late_rejected = NativeMapCandidate::default();
-                accepted.frame = 9;
+                accepted.timing.frame = 9;
                 accepted.play_container_enter_sound(container, &mut late_rejected.effects());
                 drop(late_rejected);
                 audio::assert_events(&output, &[("MapEnter", container), ("MapLoad", container)]);
@@ -538,11 +538,11 @@ impl crate::game_logic::NativeMapAdmission for NativeMapAttempt<'_> {
     ) -> Result<(), String> {
         use crate::game_logic::NativeViewEffects;
 
-        let template = world.templates.get(template_name).ok_or_else(|| {
+        let template = world.definitions.templates.get(template_name).ok_or_else(|| {
             format!("admitted optimized map tree template '{template_name}' is missing")
         })?;
         let plan = world
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.admitted_template(template_name))
             .ok_or_else(|| format!("optimized map tree '{template_name}' lacks receiving modules"))?;
@@ -550,12 +550,12 @@ impl crate::game_logic::NativeMapAdmission for NativeMapAttempt<'_> {
             format!("optimized map tree '{template_name}' lacks receiving Draw declarations")
         })?;
         let source = crate::game_logic::NativeAuxiliarySource {
-            world: std::sync::Arc::clone(&world.live_draw_playback_world),
+            world: std::sync::Arc::clone(&world.view.live_draw_playback_world),
             epoch: self.view.host_epoch(),
             template: plan,
             draws,
             scale: template.asset_scale,
-            frame: world.frame,
+            frame: world.timing.frame,
             birth: world.native_drawable_birth_context(),
             ambient_audio_locality: world.receiving_audio_locality_for_player(-1),
         };
@@ -563,7 +563,7 @@ impl crate::game_logic::NativeMapAdmission for NativeMapAttempt<'_> {
             "optimized map tree requires a prepared receiving native terrain",
         )?;
         let content = world
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_mut()
             .expect("optimized map tree plan came from receiving content");
         self.view.place_optimized_map_tree(
@@ -572,7 +572,7 @@ impl crate::game_logic::NativeMapAdmission for NativeMapAttempt<'_> {
             position,
             angle,
             visual,
-            &mut world.session_view.client_random,
+            &mut world.view.session_view.client_random,
         )
     }
     fn on_level_start(&mut self, world: &crate::game_logic::GameLogic) -> Result<(), String> {
@@ -636,7 +636,7 @@ fn prepare_native_map_visual(
     blend_tiles: Option<&crate::game_logic::script_loader::BlendTileData>,
 ) -> Result<(), String> {
     let terrain = world
-        .world_services
+        .services.world_services
         .terrain()
         .read()
         .map_err(|_| "receiving map terrain poisoned")?;
@@ -748,7 +748,7 @@ fn admit_native_map_restored_heights(
     world: &crate::game_logic::GameLogic,
 ) -> Result<(), String> {
     let terrain = world
-        .world_services
+        .services.world_services
         .terrain()
         .read()
         .map_err(|_| "receiving restored terrain poisoned")?;
@@ -816,7 +816,7 @@ mod rejected_world_owner_tests {
             ObjectId(7),
             Team::USA,
         ));
-        world.frame = 91;
+        world.timing.frame = 91;
         let mut peer = GameLogic::new();
         peer.add_object(Object::new(
             ThingTemplate::new("Peer"),
@@ -839,7 +839,7 @@ mod rejected_world_owner_tests {
         assert_eq!(rejected.rows.len(), 1);
         let row = &rejected.rows[0];
         assert_eq!(row.native.epoch(), Some(73));
-        assert_eq!(row.logic.as_ref().unwrap().frame, 91);
+        assert_eq!(row.logic.as_ref().unwrap().timing.frame, 91);
         assert!(
             row.logic
                 .as_ref()
@@ -848,7 +848,7 @@ mod rejected_world_owner_tests {
                 .is_some()
         );
         assert!(peer.host_object(ObjectId(7)).is_some());
-        assert_eq!(peer.frame, 0);
+        assert_eq!(peer.timing.frame, 0);
     }
     #[test]
     fn retired_candidate_receipt_distinguishes_clean_retry_from_terminal_owner() {

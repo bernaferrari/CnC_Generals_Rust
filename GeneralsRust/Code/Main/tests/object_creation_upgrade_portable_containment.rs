@@ -139,12 +139,12 @@ fn world(
     let host = game
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == host_template)
+        .find(|object| object.identity.template_name == host_template)
         .expect("map-created Helix")
         .id;
-    assert_eq!(game.host_object(host).unwrap().name, OBJECT_NAME);
+    assert_eq!(game.host_object(host).unwrap().identity.name, OBJECT_NAME);
     assert_eq!(
-        game.host_object(host).unwrap().passengers.is_helix_transport,
+        game.host_object(host).unwrap().transit.passengers.is_helix_transport,
         has_helix_contain
     );
     (game, host, [first, second, deceptive])
@@ -156,7 +156,7 @@ fn find_template<'a>(
 ) -> Vec<&'a generals_main::game_logic::Object> {
     game.host_objects()
         .registered_values()
-        .filter(|object| object.template_name == template)
+        .filter(|object| object.identity.template_name == template)
         .collect()
 }
 
@@ -189,10 +189,10 @@ fn authored_upgrade_ocl_uses_kindof_and_receiving_world_containment() {
     assert_eq!(first.len(), 1);
     assert_eq!(second.len(), 1);
     assert_eq!(
-        owner_host_object.passengers.overlord_portable_occupant,
+        owner_host_object.transit.passengers.overlord_portable_occupant,
         Some(first[0].id)
     );
-    assert_eq!(first[0].contained_by, Some(owner_host));
+    assert_eq!(first[0].transit.contained_by, Some(owner_host));
     assert!(
         second[0].status.destroyed,
         "the second OCU sees an occupied Helix slot"
@@ -214,20 +214,20 @@ fn authored_upgrade_ocl_uses_kindof_and_receiving_world_containment() {
     assert_eq!(peer_first.len(), 1);
     assert_eq!(peer_second.len(), 1);
     assert_eq!(
-        peer_host_object.passengers.overlord_portable_occupant,
+        peer_host_object.transit.passengers.overlord_portable_occupant,
         Some(peer_first[0].id)
     );
-    assert_eq!(peer_first[0].contained_by, Some(peer_host));
+    assert_eq!(peer_first[0].transit.contained_by, Some(peer_host));
     assert!(peer_second[0].status.destroyed);
     assert!(peer_deceptive.is_empty());
     assert_eq!(
         owner
             .host_object(owner_host)
             .unwrap()
-            .passengers.overlord_portable_occupant,
+            .transit.passengers.overlord_portable_occupant,
         Some(first[0].id)
     );
-    assert_eq!(owner.host_object(owner_host).unwrap().contained_by, None);
+    assert_eq!(owner.host_object(owner_host).unwrap().transit.contained_by, None);
 
     let saved = SnapshotBuilder::new()
         .create_world_snapshot(&owner)
@@ -241,9 +241,9 @@ fn authored_upgrade_ocl_uses_kindof_and_receiving_world_containment() {
         .restore_from_snapshot(&decoded, &mut restored)
         .expect("restore using receiving HelixContain template");
     let restored_host_object = restored.host_object(restored_host).unwrap();
-    assert!(restored_host_object.passengers.is_helix_transport);
+    assert!(restored_host_object.transit.passengers.is_helix_transport);
     assert_eq!(
-        restored_host_object.passengers.overlord_portable_occupant,
+        restored_host_object.transit.passengers.overlord_portable_occupant,
         Some(first[0].id)
     );
 }
@@ -253,7 +253,7 @@ fn helix_name_without_contain_module_does_not_admit_portable_ocl() {
     let root = tempfile::tempdir().unwrap();
     let (mut world, host, children) = world(root.path(), "NameOnly", "ChinaJetHelix", false);
     run_authored_upgrade(&mut world);
-    assert!(!world.host_object(host).unwrap().passengers.is_helix_transport);
+    assert!(!world.host_object(host).unwrap().transit.passengers.is_helix_transport);
     for child in children {
         assert!(find_template(&world, &child).is_empty());
     }

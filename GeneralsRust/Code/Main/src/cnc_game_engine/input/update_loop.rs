@@ -3,7 +3,7 @@ impl CnCGameEngine {
         if self.golden_logic_frozen() {
             return Ok(());
         }
-        if matches!(self.current_state, GameState::Menu | GameState::Loading) {
+        if matches!(self.transition.current_state, GameState::Menu | GameState::Loading) {
             // C++ shell/loading progression is driven by the engine's fixed update cadence, not
             // by renderer timing. WW3D timing can remain effectively stuck during startup/menu
             // and starve shell scripts/model streaming if we trust it here.
@@ -24,12 +24,12 @@ impl CnCGameEngine {
         }
 
         let now = Instant::now();
-        let elapsed = now.saturating_duration_since(self.menu_loading_last_tick);
-        self.menu_loading_last_tick = now;
-        self.menu_loading_tick_accumulator =
-            (self.menu_loading_tick_accumulator + elapsed).min(Duration::from_millis(250));
+        let elapsed = now.saturating_duration_since(self.shell.menu_loading_last_tick);
+        self.shell.menu_loading_last_tick = now;
+        self.shell.menu_loading_tick_accumulator =
+            (self.shell.menu_loading_tick_accumulator + elapsed).min(Duration::from_millis(250));
 
-        if self.menu_loading_tick_accumulator < SHELL_MENU_STEP {
+        if self.shell.menu_loading_tick_accumulator < SHELL_MENU_STEP {
             self.finish_display_after_update()?;
             return Ok(());
         }
@@ -38,7 +38,7 @@ impl CnCGameEngine {
         // Difficulty FLASH never reached Easy unhide. Drain a bounded catch-up.
         let mut steps = 0u32;
         let catchup_started = Instant::now();
-        while self.menu_loading_tick_accumulator >= SHELL_MENU_STEP && steps < 8 {
+        while self.shell.menu_loading_tick_accumulator >= SHELL_MENU_STEP && steps < 8 {
             if self.golden_remaining_logic_steps() == Some(0) {
                 break;
             }
@@ -48,9 +48,9 @@ impl CnCGameEngine {
             if steps > 0 && catchup_started.elapsed() > Duration::from_millis(12) {
                 break;
             }
-            self.menu_loading_tick_accumulator -= SHELL_MENU_STEP;
+            self.shell.menu_loading_tick_accumulator -= SHELL_MENU_STEP;
             steps += 1;
-            let clock_timing = self.frame_clock.advance_fixed(SHELL_MENU_STEP);
+            let clock_timing = self.clock.frame_clock.advance_fixed(SHELL_MENU_STEP);
             let timing = Self::to_engine_timing(clock_timing, Instant::now());
             let dt = self.apply_frame_timing(timing);
             self.update_internal(dt)?;
@@ -63,7 +63,7 @@ impl CnCGameEngine {
 
     pub fn update(&mut self, dt: f32) -> Result<(), String> {
         let delta = Duration::from_secs_f32(dt.max(0.0));
-        let clock_timing = self.frame_clock.advance_fixed(delta);
+        let clock_timing = self.clock.frame_clock.advance_fixed(delta);
         let timing = Self::to_engine_timing(clock_timing, Instant::now());
         let adjusted_dt = self.apply_frame_timing(timing);
         self.update_internal(adjusted_dt)?;
@@ -80,10 +80,10 @@ impl CnCGameEngine {
     }
 
     pub(super) fn apply_frame_timing(&mut self, timing: FrameTiming) -> f32 {
-        if matches!(self.current_state, GameState::Menu | GameState::Loading) {
+        if matches!(self.transition.current_state, GameState::Menu | GameState::Loading) {
             // Shell/loading frame cadence is managed by update_with_frame_clock() and event-loop
             // pacing. Running gameplay script FPS spin-waits here can stall the UI thread.
-            self.fps_limiter_last_tick = None;
+            self.clock.fps_limiter_last_tick = None;
         } else {
             self.apply_script_frame_limit();
         }
@@ -93,48 +93,48 @@ impl CnCGameEngine {
     pub(super) fn record_frame_timing(&mut self, timing: FrameTiming) -> f32 {
         NetworkClock::override_with_duration(timing.total_time);
         let dt = timing.delta_seconds().max(0.0);
-        self.last_frame_timing = Some(timing);
+        self.clock.last_frame_timing = Some(timing);
         let incoming_frame = timing.frame_number as u32;
-        self.frame_counter = if incoming_frame > self.frame_counter {
+        self.clock.frame_counter = if incoming_frame > self.clock.frame_counter {
             incoming_frame
         } else {
-            self.frame_counter.saturating_add(1)
+            self.clock.frame_counter.saturating_add(1)
         };
         if timing.fps > 0.0 {
-            self.fps = timing.fps;
+            self.clock.fps = timing.fps;
         } else if dt > 0.0 {
-            self.fps = 1.0 / dt;
+            self.clock.fps = 1.0 / dt;
         }
         dt
     }
 
     /// Get current game state
     pub fn get_state(&self) -> GameState {
-        self.current_state
+        self.transition.current_state
     }
 
     /// Request state transition - will be applied at next update cycle
     /// Matches C++ GameEngine::setQuitting() pattern for deferred state changes
     pub fn request_state_change(&mut self, new_state: GameState) {
-        if new_state == self.current_state || self.pending_state == Some(new_state) {
+        if new_state == self.transition.current_state || self.transition.pending_state == Some(new_state) {
             return;
         }
 
         info!(
             "State transition requested: {:?} -> {:?}",
-            self.current_state, new_state
+            self.transition.current_state, new_state
         );
-        self.pending_state = Some(new_state);
+        self.transition.pending_state = Some(new_state);
     }
 
     pub fn is_state_change_pending(&self, state: GameState) -> bool {
-        self.pending_state == Some(state)
+        self.transition.pending_state == Some(state)
     }
 
     /// Process pending state transitions
     /// Called at beginning of update cycle to handle state changes
     pub(super) fn process_state_transitions(&mut self) -> Result<(), String> {
-        if let Some(new_state) = self.pending_state.take() {
+        if let Some(new_state) = self.transition.pending_state.take() {
             self.transition_to_state(new_state)?;
         }
         Ok(())
@@ -161,7 +161,7 @@ impl CnCGameEngine {
     /// The receiving roster installs its loading screen after the outgoing world resets.
     pub(super) fn enter_loading_without_screen(&mut self, phase: &str) -> Result<(), String> {
         self.host_transition_with_load_setup(GameState::Loading, |engine| {
-            if engine.current_state != GameState::Loading {
+            if engine.transition.current_state != GameState::Loading {
                 engine.hide_shell_loading_overlay();
             }
             engine.update_shell_loading_progress(0.0, Some(phase))
@@ -177,7 +177,7 @@ impl CnCGameEngine {
             self.abandon_startup_load_worker();
         }
         // Host residual helper.
-        let old_state = self.current_state;
+        let old_state = self.transition.current_state;
 
         info!("State transition: {:?} -> {:?}", old_state, new_state);
 
@@ -191,7 +191,7 @@ impl CnCGameEngine {
                 if new_state != GameState::Menu {
                     #[cfg(feature = "game_client")]
                     {
-                        self.runtime_host_campaign_map_override = None;
+                        self.host.campaign_map_override = None;
                     }
                     self.hide_shell_menu()?;
                 }
@@ -224,7 +224,7 @@ impl CnCGameEngine {
                 // Menu even if MainMenu.wnd init / map-cache work is slow. Without
                 // this, a hang inside MainMenuInit leaves state stuck at Loading and
                 // windowed inject never runs.
-                self.current_state = GameState::Menu;
+                self.transition.current_state = GameState::Menu;
                 // C++ GameText.cpp SetWindowText(ApplicationHWnd) uses the product
                 // name. Boot writes "Loading {phase} (92%)" from update_startup_loading;
                 // timeout Loading→Menu never reached host_finalize_startup_map_load,
@@ -232,10 +232,10 @@ impl CnCGameEngine {
                 self.apply_shell_menu_window_chrome();
                 // C++ shell menus keep the shell map simulation alive behind the UI.
                 self.host_set_paused(false);
-                self.active_menu_shell_hook = None;
+                self.shell.active_menu_shell_hook = None;
                 info!("Menu transition: calling hide_gameplay_layouts");
                 self.hide_gameplay_layouts();
-                self.ui_manager.suspend_for_shell_overlay();
+                self.control.ui_manager.suspend_for_shell_overlay();
                 self.set_runtime_ui_state_projection(Screen::MainMenu);
                 info!("Menu transition: calling prime_subsystems_before_menu_transition");
                 self.prime_subsystems_before_menu_transition()?;
@@ -244,18 +244,18 @@ impl CnCGameEngine {
                 }
                 self.show_shell_menu()?;
                 info!("Menu transition: prime_subsystems done. transition_to_state complete.");
-                self.last_slow_menu_tick_log = None;
+                self.shell.last_slow_menu_tick_log = None;
             }
             GameState::Loading => {
                 info!("Entering Loading state");
                 setup_loading(self)?;
-                self.ui_manager.suspend_for_shell_overlay();
+                self.control.ui_manager.suspend_for_shell_overlay();
                 self.set_runtime_ui_state_projection(Screen::Loading);
-                self.last_slow_menu_tick_log = None;
+                self.shell.last_slow_menu_tick_log = None;
             }
             GameState::InGame => {
                 info!("Entering InGame state");
-                self.ingame_entered_at = Some(Instant::now());
+                self.outcome.ingame_entered_at = Some(Instant::now());
                 self.host_set_paused(false);
                 #[cfg(feature = "game_client")]
                 {
@@ -265,7 +265,7 @@ impl CnCGameEngine {
                     }) {
                         log::warn!("receiving Shell hide failed: {error}");
                     }
-                    self.game_client
+                    self.control.game_client
                         .window_manager_owner()
                         .with_manager(|manager| {
                             for name in [
@@ -277,19 +277,19 @@ impl CnCGameEngine {
                                 }
                             }
                         });
-                    self.shell_menu_active = false;
+                    self.shell.shell_menu_active = false;
                 }
                 self.ensure_gameplay_layouts();
-                self.ui_manager
+                self.control.ui_manager
                     .transition_to_screen(crate::ui::Screen::GameHUD);
                 self.set_runtime_ui_state_projection(Screen::GameHUD);
-                self.runtime_host_ui_screen_override = None;
+                self.host.ui_screen_override = None;
             }
             GameState::Paused => {
                 info!("Entering Paused state");
                 // Freeze game logic, show pause menu
                 self.host_set_paused(true);
-                self.ui_manager
+                self.control.ui_manager
                     .transition_to_screen(crate::ui::Screen::PauseMenu);
                 self.set_runtime_ui_state_projection(Screen::PauseMenu);
             }
@@ -299,8 +299,8 @@ impl CnCGameEngine {
             GameState::Victory => {
                 info!("Entering Victory state - match won");
                 self.host_set_paused(true);
-                if self.ui_manager.current_screen() != Some(crate::ui::Screen::Victory) {
-                    self.ui_manager
+                if self.control.ui_manager.current_screen() != Some(crate::ui::Screen::Victory) {
+                    self.control.ui_manager
                         .show_match_result(true, self.current_player_id);
                 }
                 self.set_runtime_ui_state_projection(Screen::Victory);
@@ -308,8 +308,8 @@ impl CnCGameEngine {
             GameState::Defeat => {
                 info!("Entering Defeat state - match lost");
                 self.host_set_paused(true);
-                if self.ui_manager.current_screen() != Some(crate::ui::Screen::Victory) {
-                    self.ui_manager
+                if self.control.ui_manager.current_screen() != Some(crate::ui::Screen::Victory) {
+                    self.control.ui_manager
                         .show_match_result(false, self.current_player_id);
                 }
                 self.set_runtime_ui_state_projection(Screen::Victory);
@@ -319,21 +319,21 @@ impl CnCGameEngine {
             }
         }
 
-        self.current_state = new_state;
+        self.transition.current_state = new_state;
         if matches!(new_state, GameState::Menu | GameState::Loading) {
-            self.menu_loading_tick_accumulator = Duration::ZERO;
-            self.menu_loading_last_tick = Instant::now();
+            self.shell.menu_loading_tick_accumulator = Duration::ZERO;
+            self.shell.menu_loading_last_tick = Instant::now();
         }
         if new_state == GameState::Menu {
-            self.menu_enter_frame = Some(self.current_startup_logic_frame());
-            self.last_shell_prewarm_log = None;
-            self.shell_prewarm_completion_logged = false;
+            self.shell.menu_enter_frame = Some(self.current_startup_logic_frame());
+            self.shell.last_shell_prewarm_log = None;
+            self.shell.shell_prewarm_completion_logged = false;
         } else {
-            self.menu_enter_frame = None;
-            self.shell_ui_enqueued_frame = None;
-            self.active_menu_shell_hook = None;
-            self.last_shell_prewarm_log = None;
-            self.shell_prewarm_completion_logged = false;
+            self.shell.menu_enter_frame = None;
+            self.shell.shell_ui_enqueued_frame = None;
+            self.shell.active_menu_shell_hook = None;
+            self.shell.last_shell_prewarm_log = None;
+            self.shell.shell_prewarm_completion_logged = false;
         }
         Ok(())
     }
@@ -341,7 +341,7 @@ impl CnCGameEngine {
     /// Check if engine should quit
     /// Matches C++ GameEngine::isQuitting()
     pub fn is_quitting(&self) -> bool {
-        self.current_state == GameState::Exiting
+        self.transition.current_state == GameState::Exiting
     }
 
     pub(super) fn network_frame_data_ready_gate(
@@ -360,7 +360,7 @@ impl CnCGameEngine {
 
         let frame_ready = crate::network::active_session_frame_data_ready().unwrap_or(true);
 
-        let manager = &mut self.subsystem_manager;
+        let manager = &mut self.application.subsystem_manager;
         if manager.get::<NetworkSubsystem>().is_none() {
             let mut network = NetworkSubsystem::new();
             if let Err(err) = <NetworkSubsystem as SubsystemInterface>::init(&mut network) {
@@ -394,12 +394,12 @@ impl CnCGameEngine {
     pub(super) fn update_runtime_subsystems(&mut self, dt: f32) -> Result<(), String> {
         // Both logic and presentation have queued their world cues. Probe
         // once per mixer update, before lending the world to the input phase.
-        if let Some(audio) = self.subsystem_manager.get_mut::<crate::subsystem_manager::AudioManagerSubsystem>() {
+        if let Some(audio) = self.application.subsystem_manager.get_mut::<crate::subsystem_manager::AudioManagerSubsystem>() {
             audio.capture_acoustics(&self.game_logic);
         }
         #[cfg(feature = "game_client")]
         {
-            let timing = self.last_frame_timing;
+            let timing = self.clock.last_frame_timing;
             let mut resume = None;
             loop {
                 let facts = self.receiving_menu_world_facts();
@@ -437,7 +437,7 @@ impl CnCGameEngine {
                     Ok(crate::subsystem_manager::ReceivingClientUpdateProgress::Complete(
                         messages,
                     )) => {
-                        self.game_logic.replay_pending.receive_client_messages(messages);
+                        self.game_logic.timing.replay_pending.receive_client_messages(messages);
                         for step in steps {
                             step.complete(self)?;
                         }
@@ -474,8 +474,8 @@ impl CnCGameEngine {
         // Particle-slot init can fail during boot; Menu message translation still
         // requires a receiving InGameUI. Install a default shell UI if missing.
         #[cfg(feature = "game_client")]
-        if self.game_client.in_game_ui_subsystem().is_none() {
-            self.game_client.set_in_game_ui_subsystem(
+        if self.control.game_client.in_game_ui_subsystem().is_none() {
+            self.control.game_client.set_in_game_ui_subsystem(
                 game_client::core::subsystems::InGameUISubsystem::default(),
             );
         }
@@ -511,7 +511,7 @@ impl CnCGameEngine {
     /// Host commands (including save, pause and restart) are translated while
     /// the real world is present, before either executor takes its next step.
     pub(super) fn prepare_game_tick(&mut self, dt: f32) -> Result<Option<f32>, String> {
-        self.runtime_host_update_timings = (self.runtime_host_active && !self.runtime_host_headless)
+        self.host.update_timings = (self.host.active && !self.host.headless)
             .then(super::runtime::RuntimeUpdateTimings::default);
         // Process any pending state transitions first
         self.process_state_transitions()?;
@@ -526,16 +526,16 @@ impl CnCGameEngine {
         {
             self.tick_native_credits()?;
             self.tick_native_score()?;
-            if self.current_state == GameState::Menu && self.gpui_menu.is_some() {
+            if self.transition.current_state == GameState::Menu && self.application.gpui_menu.is_some() {
                 self.tick_lan()?;
             }
         }
 
         // Diagnostic: log first few Menu update_internal calls
-        if matches!(self.current_state, GameState::Menu) && self.menu_world_frames_rendered < 5 {
+        if matches!(self.transition.current_state, GameState::Menu) && self.shell.menu_world_frames_rendered < 5 {
             debug!(
                 "update_internal: Menu state, about to call update_runtime_subsystems (menu_frame={})",
-                self.menu_world_frames_rendered
+                self.shell.menu_world_frames_rendered
             );
         }
         // C++ parity: radar/audio/client/message/network/cd updates happen each frame.
@@ -577,7 +577,7 @@ impl CnCGameEngine {
         if self.host_consume_clear_game_data()? {
             return Ok(None);
         }
-        if self.current_state == GameState::InGame && self.game_logic.game_mode() == GameMode::None
+        if self.transition.current_state == GameState::InGame && self.game_logic.game_mode() == GameMode::None
         {
             // C++ GameLogic::update does not run a GAME_NONE world. A failed
             // synchronous replay header can leave the native shell/score layout
@@ -589,19 +589,19 @@ impl CnCGameEngine {
             }
             return Ok(None);
         }
-        if matches!(self.current_state, GameState::Menu) && self.menu_world_frames_rendered < 5 {
+        if matches!(self.transition.current_state, GameState::Menu) && self.shell.menu_world_frames_rendered < 5 {
             debug!(
                 "update_internal: Menu state, update_runtime_subsystems done, entering state match"
             );
         }
         // State-based update logic - matches C++ GameEngine::update() conditional updates
-        match self.current_state {
+        match self.transition.current_state {
             GameState::Menu => {
                 // First-run C++ hides the dropdown until CHAR/mouse. If the
                 // player is staring at terrain with no chrome, reveal after
                 // ~1.5s so Single Player / Skirmish become visible.
                 #[cfg(feature = "game_client")]
-                if self.menu_world_frames_rendered == 45 {
+                if self.shell.menu_world_frames_rendered == 45 {
                     let _ = self.with_receiving_menu_effects(|effects| {
                         game_client::gui::reveal_main_menu_first_input_like_cpp(effects)
                     });
@@ -664,8 +664,8 @@ impl CnCGameEngine {
         // A planning pause keeps the command/UI path live, freezing only offline steps.
             #[cfg(gpui_menu_native)]
             let planning = self.live_multiplayer.is_none()
-                && self.replay_seek_target.is_none()
-                && self.gpui_menu.as_ref().is_some_and(|h| {
+                && self.replay.seek_target.is_none()
+                && self.application.gpui_menu.as_ref().is_some_and(|h| {
                     h.hud_enabled && (h.freeze || h.fork_prompt)
                         && (h.modern_camera || self.presentation_or_boot_in_replay_game())
                 });
@@ -717,7 +717,7 @@ impl CnCGameEngine {
                 if line.is_disconnect {
                     let formatted = format!("[{sender_name}] {}", line.message);
                     #[cfg(feature = "game_client")]
-                    self.game_client.show_disconnect_chat(&formatted);
+                    self.control.game_client.show_disconnect_chat(&formatted);
                     #[cfg(not(feature = "game_client"))]
                     let _ = formatted;
                     continue;
@@ -726,7 +726,7 @@ impl CnCGameEngine {
                 // observer visibility, and mute flags before displaying chat.
                 #[cfg(feature = "game_client")]
                 let (local_is_observer, sender_is_observer, sender_is_muted) = {
-                    let lan = self.game_client.lan_setup();
+                    let lan = self.control.game_client.lan_setup();
                     let guard = crate::lock_or_recover(&lan);
                     let info = guard.game_info();
                     let local_obs = info
@@ -753,7 +753,7 @@ impl CnCGameEngine {
                 } else {
                     crate::ui::ChatTarget::Allies
                 };
-                self.chat_panel
+                self.control.chat_panel
                     .add_player_message(&sender_name, &line.message, target);
                 self.host_push_info_message(&format!("{sender_name}: {}", line.message));
             }
@@ -811,10 +811,10 @@ impl CnCGameEngine {
             //   (Network == NULL && !isGamePaused()) || (Network && Network->isFrameDataReady()).
             let network_frame_data_ready =
                 self.network_frame_data_ready_gate(self.host_is_in_multiplayer_game());
-            if self.frame_counter.is_multiple_of(30) {
+            if self.clock.frame_counter.is_multiple_of(30) {
                 info!(
                     "ingame_logic_gate paused={} gl_paused={} net={:?} dt={:.4} logic_frame={} pres_frame={}",
-                    self.game_paused,
+                    self.pause.game_paused,
                     self.game_logic.is_paused(),
                     network_frame_data_ready,
                     dt,
@@ -827,7 +827,7 @@ impl CnCGameEngine {
                 );
             }
 
-            if !self.planning_frozen() && Self::should_update_game_logic_frame(self.game_paused, network_frame_data_ready) {
+            if !self.planning_frozen() && Self::should_update_game_logic_frame(self.pause.game_paused, network_frame_data_ready) {
                 self.issue_ready_orders();
                 self.issue_repeat_training();
                 // Host InGame logic+shadow+presentation residual via helper.
@@ -845,17 +845,17 @@ impl CnCGameEngine {
     pub(super) fn finish_game_tick(&mut self, visual_dt: f32, dt: f32) -> Result<(), String> {
         // A ClearGameData or NewGame command can leave gameplay mid-tick.
         // The destination screen owns input and UI from that point on.
-        if matches!(self.current_state, GameState::Menu | GameState::Loading | GameState::Exiting) {
+        if matches!(self.transition.current_state, GameState::Menu | GameState::Loading | GameState::Exiting) {
             return Ok(());
         }
-        let hud_started = self.runtime_host_update_timings.is_some().then(Instant::now);
+        let hud_started = self.host.update_timings.is_some().then(Instant::now);
         // InGame HUD presentation residual via host helper.
         self.host_apply_ingame_hud_from_presentation(dt);
         // Post-HUD camera/audio/UI/popup-music residual via host helper.
         self.host_tick_post_presentation_client(visual_dt, dt);
         // defeat/alliance/victory broadcast residual via host helper.
         self.host_broadcast_match_outcome();
-        if let Some((timings, started)) = self.runtime_host_update_timings.as_mut().zip(hud_started) {
+        if let Some((timings, started)) = self.host.update_timings.as_mut().zip(hud_started) {
             timings.hud_and_post_update = started.elapsed();
         }
         Ok(())

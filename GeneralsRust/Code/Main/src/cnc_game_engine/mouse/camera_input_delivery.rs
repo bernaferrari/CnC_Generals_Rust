@@ -127,7 +127,7 @@ impl<'a> CameraInputLoan<'a> {
         world: &mut GameLogic,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> Result<(), String> {
-        let view = &world.session_view;
+        let view = &world.view.session_view;
         let camera = &view.camera;
         let (min, max) = camera.settings.bounds();
         let limit = max * MODERN_ZOOM_LIMIT;
@@ -158,7 +158,7 @@ impl<'a> CameraInputLoan<'a> {
         }).unwrap_or(Vec3::ZERO);
         self.modes.note_scripted_camera_player_cancel(ScriptedCameraPlayerCancel::Set);
         world.cancel_scripted_camera_from_player_set();
-        let view = &mut world.session_view;
+        let view = &mut world.view.session_view;
         view.target += offset;
         view.camera.camera_zoom = zoom;
         view.camera.native_camera.set_height(goal, min, limit);

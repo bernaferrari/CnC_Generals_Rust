@@ -61,7 +61,7 @@ fn emptied(world: &mut GameLogic) -> bool {
             branch.set_first_and_condition(Some(Box::new(condition)));
             let mut script = Script::new();
             script.condition = Some(Box::new(branch));
-            let frame = receiving.frame;
+            let frame = receiving.timing.frame;
             let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
             engine.evaluate_conditions_with_driver(
                 &mut script,
@@ -103,17 +103,17 @@ fn receiving_emptied_history_preserves_first_observation_repeat_edge_peer_and_re
                     .unwrap()
                     .add_occupant(passenger)
             );
-            owner.frame = 10;
-            peer.frame = 10;
+            owner.timing.frame = 10;
+            peer.timing.frame = 10;
             assert!(!emptied(&mut owner));
             assert!(!emptied(&mut peer));
             remove(&mut owner, container, passenger);
-            owner.frame = 11;
-            peer.frame = 11;
+            owner.timing.frame = 11;
+            peer.timing.frame = 11;
             assert!(emptied(&mut owner));
             assert!(emptied(&mut owner));
             assert!(!emptied(&mut peer));
-            owner.frame = 12;
+            owner.timing.frame = 12;
             assert!(!emptied(&mut owner));
             assert!(
                 owner
@@ -121,7 +121,7 @@ fn receiving_emptied_history_preserves_first_observation_repeat_edge_peer_and_re
                     .unwrap()
                     .add_occupant(passenger)
             );
-            owner.frame = 20;
+            owner.timing.frame = 20;
             assert!(!emptied(&mut owner));
             remove(&mut owner, container, passenger);
             owner.script_interpreter_mut().unwrap().reset();
@@ -130,7 +130,7 @@ fn receiving_emptied_history_preserves_first_observation_repeat_edge_peer_and_re
             // source phase by explicitly adding its current Object name.
             owner.set_host_object_name(container, "ContainSource");
             owner.add_receiving_named_script_object(container);
-            owner.frame = 21;
+            owner.timing.frame = 21;
             assert!(!emptied(&mut owner));
             assert_eq!(
                 peer.host_object(peer_container).unwrap().garrison_count(),

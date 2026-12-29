@@ -235,7 +235,7 @@ impl Default for SkirmishLobby {
     fn default() -> Self {
         // C++ GameInfo.cpp:298: reset initializes m_startingCash from GlobalData default (10000).
         let default_starting_cash = game_engine::common::ini::get_global_data()
-            .map(|data| data.read().default_starting_cash.max(0) as u32)
+            .map(|data| data.read().balance.default_starting_cash.max(0) as u32)
             .filter(|&cash| cash > 0)
             .unwrap_or(10_000);
         Self {

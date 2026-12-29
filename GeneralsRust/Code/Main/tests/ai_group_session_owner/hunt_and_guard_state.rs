@@ -33,9 +33,9 @@ fn skirmish_general_recruits_only_the_member_whose_script_order_ended() {
         game.update_with_dt(1.0 / 30.0);
         let active = game.host_object(hunter).unwrap();
         assert!(active.is_hunting());
-        assert_eq!(active.team_instance_name, "HuntTeam");
+        assert_eq!(active.identity.team_instance_name, "HuntTeam");
     }
-    assert_eq!(game.host_object(released).unwrap().team_instance_name, default_team);
+    assert_eq!(game.host_object(released).unwrap().identity.team_instance_name, default_team);
 }
 
 #[test]
@@ -132,18 +132,18 @@ fn hunt_scan_retargets_a_running_attack_without_reentering_it() {
     let first = world
         .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
-    world.host_object_mut(first).unwrap().health.current = 10_000.0;
+    world.host_object_mut(first).unwrap().active_body_ledger.health.current = 10_000.0;
     hunt(&mut world);
     for _ in 0..240 {
         let unit = world.host_object(actor).unwrap();
-        if unit.target == Some(first)
+        if unit.targeting.target == Some(first)
             && (unit.status.is_aiming_weapon || unit.status.is_firing_weapon)
         {
             break;
         }
         world.update_with_dt(1.0 / 30.0);
     }
-    assert_eq!(world.host_object(actor).unwrap().target, Some(first));
+    assert_eq!(world.host_object(actor).unwrap().targeting.target, Some(first));
     let builder = SnapshotBuilder::new();
     let before = builder.create_world_snapshot(&world).unwrap();
     let before = serde_json::to_value(&before.objects[&actor].modules.base_ai.as_ref().unwrap()).unwrap();
@@ -153,14 +153,14 @@ fn hunt_scan_retargets_a_running_attack_without_reentering_it() {
     let second = world
         .create_object_for_player("GroupUnit", enemy_id, near)
         .unwrap();
-    world.host_object_mut(second).unwrap().health.current = 10_000.0;
+    world.host_object_mut(second).unwrap().active_body_ledger.health.current = 10_000.0;
     for _ in 0..120 {
         world.update_with_dt(1.0 / 30.0);
-        if world.host_object(actor).unwrap().target == Some(second) {
+        if world.host_object(actor).unwrap().targeting.target == Some(second) {
             break;
         }
     }
-    assert_eq!(world.host_object(actor).unwrap().target, Some(second));
+    assert_eq!(world.host_object(actor).unwrap().targeting.target, Some(second));
     let after = builder.create_world_snapshot(&world).unwrap();
     let after = serde_json::to_value(&after.objects[&actor].modules.base_ai.as_ref().unwrap()).unwrap();
     let machine = &after["continuation"];
@@ -197,12 +197,12 @@ fn locked_hunt_parent_allows_child_attack_to_finish() {
         .create_object_for_player("GroupUnit", enemy_id, Vec3::new(45.0, 0.0, 40.0))
         .unwrap();
     let target = source.host_object_mut(victim).unwrap();
-    target.health.current = 10_000.0;
-    target.health.maximum = 10_000.0;
+    target.active_body_ledger.health.current = 10_000.0;
+    target.active_body_ledger.health.maximum = 10_000.0;
     hunt(&mut source);
     for _ in 0..240 {
         let unit = source.host_object(actor).unwrap();
-        if unit.target == Some(victim)
+        if unit.targeting.target == Some(victim)
             && (unit.status.is_aiming_weapon || unit.status.is_firing_weapon)
         {
             break;
@@ -210,7 +210,7 @@ fn locked_hunt_parent_allows_child_attack_to_finish() {
         source.update_with_dt(1.0 / 30.0);
     }
     let unit = source.host_object(actor).unwrap();
-    assert_eq!(unit.target, Some(victim));
+    assert_eq!(unit.targeting.target, Some(victim));
     assert!(unit.status.is_aiming_weapon || unit.status.is_firing_weapon);
     let builder = SnapshotBuilder::new();
     let mut saved = builder.create_world_snapshot(&source).unwrap();

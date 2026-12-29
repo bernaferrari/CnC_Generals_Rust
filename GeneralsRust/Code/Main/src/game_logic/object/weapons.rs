@@ -47,11 +47,11 @@ where
 {
     fn weapon_status(&mut self, slot: WeaponSlotType) -> WeaponFireStatus {
         let slot = slot as u8;
-        let Some(weapon) = self.source.weapon_slot(slot) else {
+        let Some(weapon) = self.source.armament.slot(slot) else {
             return WeaponFireStatus::OutOfAmmo;
         };
-        if self.source.firing.active_weapon_slot == slot
-            && self.source.firing.pre_attack_ready_at > self.current_time
+        if self.source.armament.firing.active_weapon_slot == slot
+            && self.source.armament.firing.pre_attack_ready_at > self.current_time
         {
             WeaponFireStatus::PreAttack
         } else {
@@ -112,10 +112,10 @@ impl Object {
         &mut crate::game_logic::host_temporary_weapon_behavior::FireWeaponWhenDamagedRuntimeState,
         &crate::game_logic::host_temporary_weapon_behavior::FireWeaponWhenDamagedMetadata,
     )>{
-        self.powers.temporary_weapon_runtime.damaged.iter_mut().zip(
+        self.abilities.powers.temporary_weapon_runtime.damaged.iter_mut().zip(
             self.thing
                 .template
-                .fire_weapon_when_damaged_behaviors
+                .weapons.fire_weapon_when_damaged_behaviors
                 .iter(),
         )
     }
@@ -130,10 +130,10 @@ impl Object {
             &crate::game_logic::host_temporary_weapon_behavior::FireWeaponWhenDeadMetadata,
         ),
     > {
-        self.powers.temporary_weapon_runtime
+        self.abilities.powers.temporary_weapon_runtime
             .dead
             .iter_mut()
-            .zip(self.thing.template.fire_weapon_when_dead_behaviors.iter())
+            .zip(self.thing.template.weapons.fire_weapon_when_dead_behaviors.iter())
     }
 
     /// C++ `WeaponSet::getVictimAntiMask`, expressed against the host's
@@ -215,7 +215,7 @@ impl Object {
         // ground. Victim admission still tests the exact authored mask.
         let mine_detail = slot == Some(WeaponSlotType::Primary as u8)
             && self.test_weapon_condition(WeaponSetFlags::MINE_CLEARING_DETAIL as u8)
-            && self.weapon.is_some();
+            && self.armament.weapon.is_some();
         generals_sim::weapon::weapon_allows_target_mask(
             weapon, rule.map(|rule| rule.get_anti_mask()), target_mask, mine_detail,
         )
@@ -239,8 +239,8 @@ impl Object {
     pub(in crate::game_logic) fn authored_weapon_name_for_slot(&self, slot: u8) -> Option<&str> {
         match slot {
             0 => self.primary_weapon_name(),
-            1 => self.thing.template.secondary_weapon_name.as_deref(),
-            2 => self.thing.template.tertiary_weapon_name.as_deref(),
+            1 => self.thing.template.weapons.secondary_weapon_name.as_deref(),
+            2 => self.thing.template.weapons.tertiary_weapon_name.as_deref(),
             _ => None,
         }
     }
@@ -320,31 +320,9 @@ impl Object {
     pub fn horde_allowed_nationalism(&self) -> bool {
         self.thing
             .template
-            .horde_update
+            .upgrades.horde_update
             .as_ref()
             .is_none_or(|rules| rules.allowed_nationalism)
-    }
-
-    /// First concrete WeaponSet slot currently bound on this object.
-    pub fn first_available_weapon_slot(&self) -> Option<u8> {
-        [0u8, 1u8, 2u8]
-            .into_iter()
-            .find(|slot| self.weapon_slot(*slot).is_some())
-    }
-
-    /// The concrete slot currently selected for an attack.
-    ///
-    /// A weapon lock is authoritative over the displayed active slot.  This
-    /// returns `None` instead of falling back when a restored or otherwise
-    /// invalid slot is requested, so an explicit TERTIARY command can never
-    /// silently discharge PRIMARY.
-    pub fn selected_weapon_slot(&self) -> Option<u8> {
-        let slot = if self.firing.weapon_lock_type != WeaponLockType::NotLocked {
-            self.firing.weapon_lock_slot
-        } else {
-            self.firing.active_weapon_slot
-        };
-        self.weapon_slot(slot).map(|_| slot)
     }
 
     /// C++ WeaponSet model-condition residual for PREATTACK/FIRING/BETWEEN/RELOADING A/B/C.
@@ -363,12 +341,12 @@ impl Object {
         current_time: f32,
         solo_set: &generals_sim::weapon::WeaponBonusSet,
     ) -> f32 {
-        let Some(weapon) = self.weapon_slot(slot) else {
+        let Some(weapon) = self.armament.slot(slot) else {
             return 0.0;
         };
         if weapon.frame_clock_active {
             let frame = (current_time * 30.0).round() as u32;
-            if self.firing.pre_attack_ready_at > current_time
+            if self.armament.firing.pre_attack_ready_at > current_time
                 || weapon.frame_status_at(frame) == WeaponFireStatus::OutOfAmmo
             {
                 return 0.0;
@@ -387,8 +365,8 @@ impl Object {
         let reload_interval =
             || (weapon.reload_time / self.weapon_bonus_fields_with_solo_set(solo_set).2).max(0.0);
         // Prefer live WeaponFireStatus when this is the active slot.
-        let status = if slot == self.firing.active_weapon_slot {
-            self.firing.weapon_fire_status
+        let status = if slot == self.armament.firing.active_weapon_slot {
+            self.armament.firing.weapon_fire_status
         } else {
             // Approximate status from ammo/reload without mutating.
             // C++ getStatus is per-weapon; ShareWeaponReloadTime copies
@@ -437,7 +415,7 @@ impl Object {
     ) -> u32 {
         let mut most = 0u32;
         for slot in [0u8, 1u8, 2u8] {
-            if self.weapon_slot(slot).is_none() {
+            if self.armament.slot(slot).is_none() {
                 continue;
             }
             let pct = (self.weapon_slot_percent_ready_to_fire(slot, current_time, solo_set) * 100.0)
@@ -455,10 +433,10 @@ impl Object {
     /// C++ Drawable::updateDrawableClipStatus visits each concrete WeaponSet slot.
     pub(crate) fn drawable_projectile_clip_statuses(&self) -> [Option<(u32, u32)>; 3] {
         [0, 1, 2].map(|slot| {
-            let weapon = self.weapon_slot(slot)?;
+            let weapon = self.armament.slot(slot)?;
             let shots_remaining = if weapon.reloading_clip
-                || (slot == self.firing.active_weapon_slot
-                    && self.firing.weapon_fire_status == WeaponFireStatus::ReloadingClip)
+                || (slot == self.armament.firing.active_weapon_slot
+                    && self.armament.firing.weapon_fire_status == WeaponFireStatus::ReloadingClip)
             {
                 0
             } else {
@@ -472,7 +450,7 @@ impl Object {
     pub fn get_ammo_pip_showing_info(&self) -> Option<(u32, u32)> {
         use crate::game_logic::weapon_bootstrap::host_shows_ammo_pips_for_weapon_name;
         for slot in [0u8, 1u8, 2u8] {
-            let Some(w) = self.weapon_slot(slot) else {
+            let Some(w) = self.armament.slot(slot) else {
                 continue;
             };
             let name = self.weapon_name_for_slot(slot);
@@ -495,8 +473,8 @@ impl Object {
                 continue;
             }
             let remaining_zero = w.reloading_clip
-                || (slot == self.firing.active_weapon_slot
-                    && self.firing.weapon_fire_status == WeaponFireStatus::ReloadingClip)
+                || (slot == self.armament.firing.active_weapon_slot
+                    && self.armament.firing.weapon_fire_status == WeaponFireStatus::ReloadingClip)
                 || (w.clip_size > 0 && w.ammo == Some(0));
             let full = if remaining_zero {
                 0
@@ -520,7 +498,7 @@ impl Object {
         mut resolve_unbound: impl FnMut(&str) -> Option<&'a generals_sim::weapon::WeaponDefinition>,
     ) -> Option<(u8, &'a Weapon, &'a generals_sim::weapon::WeaponDefinition)> {
         [2u8, 1, 0].into_iter().find_map(|slot| {
-            let weapon = self.weapon_slot(slot)?;
+            let weapon = self.armament.slot(slot)?;
             let rule = self.borrow_selected_native_weapon_rule(slot).or_else(|| {
                 self.authored_weapon_name_for_slot(slot).and_then(&mut resolve_unbound)
             })?;
@@ -570,12 +548,12 @@ impl Object {
         if !self.status.is_firing_weapon && !self.status.attacking {
             return;
         }
-        let base = match self.firing.active_weapon_slot {
+        let base = match self.armament.firing.active_weapon_slot {
             1 => 4usize,
             2 => 8usize,
             _ => 0usize,
         };
-        let idx = match self.firing.weapon_fire_status {
+        let idx = match self.armament.firing.weapon_fire_status {
             WeaponFireStatus::PreAttack => Some(base),
             WeaponFireStatus::BetweenFiringShots => Some(base + 2),
             WeaponFireStatus::ReloadingClip => Some(base + 3),
@@ -639,13 +617,13 @@ impl Object {
             if reload_type != HostReloadType::Auto {
                 continue;
             }
-            let Some(weapon) = self.weapon_slot(slot) else {
+            let Some(weapon) = self.armament.slot(slot) else {
                 continue;
             };
             if weapon.frame_clock_active {
                 let ready = (current_time * 30.0).round() as u32 >= weapon.next_fire_frame;
                 if ready && weapon.reloading_clip {
-                    if let Some(weapon) = self.weapon_slot_mut(slot) {
+                    if let Some(weapon) = self.armament.slot_mut(slot) {
                         weapon.reloading_clip = false;
                     }
                     completed = true;
@@ -671,15 +649,15 @@ impl Object {
                 weapon.last_fire_time,
                 reload,
             );
-            if let Some(weapon) = self.weapon_slot_mut(slot) {
+            if let Some(weapon) = self.armament.slot_mut(slot) {
                 weapon.ammo = Some(weapon.clip_size);
                 weapon.reloading_clip = false;
             }
             let shot_interval = self
-                .weapon_slot(slot)
+                .armament.slot(slot)
                 .map(|weapon| self.live_reload_interval(weapon, name.as_deref(), rof))
                 .unwrap_or(0.0);
-            if let Some(weapon) = self.weapon_slot_mut(slot) {
+            if let Some(weapon) = self.armament.slot_mut(slot) {
                 weapon.last_fire_time =
                     crate::game_logic::weapon_bootstrap::last_fire_time_matching_shared_ready(
                         next_ready,
@@ -703,7 +681,7 @@ impl Object {
         owned_rof: Option<&[f32; 3]>,
     ) {
         if self
-            .weapon_slot(self.firing.active_weapon_slot)
+            .armament.slot(self.armament.firing.active_weapon_slot)
             .is_some_and(|weapon| weapon.frame_clock_active)
         {
             let rates = owned_rof.copied().unwrap_or([1.0; 3]);
@@ -721,14 +699,14 @@ impl Object {
             owned_rof,
         );
         // Pre-attack wind-up wins while armed.
-        if self.firing.pre_attack_ready_at > current_time + 1e-6 {
-            self.firing.weapon_fire_status = WeaponFireStatus::PreAttack;
+        if self.armament.firing.pre_attack_ready_at > current_time + 1e-6 {
+            self.armament.firing.weapon_fire_status = WeaponFireStatus::PreAttack;
             self.sync_weapon_model_conditions_from_status();
             return;
         }
-        let slot = self.firing.active_weapon_slot;
-        let Some(weapon) = self.weapon_slot(slot) else {
-            self.firing.weapon_fire_status = WeaponFireStatus::OutOfAmmo;
+        let slot = self.armament.firing.active_weapon_slot;
+        let Some(weapon) = self.armament.slot(slot) else {
+            self.armament.firing.weapon_fire_status = WeaponFireStatus::OutOfAmmo;
             self.sync_weapon_model_conditions_from_status();
             return;
         };
@@ -746,30 +724,30 @@ impl Object {
                 }),
         );
         if !self.selected_slot_has_ammo_for_shot(slot, weapon) {
-            self.firing.weapon_fire_status = WeaponFireStatus::OutOfAmmo;
+            self.armament.firing.weapon_fire_status = WeaponFireStatus::OutOfAmmo;
             self.sync_weapon_model_conditions_from_status();
             return;
         }
         if current_time - weapon.last_fire_time < reload - 1e-6 {
             if weapon.reloading_clip || (weapon.clip_size > 0 && weapon.ammo == Some(0)) {
-                self.firing.weapon_fire_status = WeaponFireStatus::ReloadingClip;
+                self.armament.firing.weapon_fire_status = WeaponFireStatus::ReloadingClip;
             } else {
-                self.firing.weapon_fire_status = WeaponFireStatus::BetweenFiringShots;
+                self.armament.firing.weapon_fire_status = WeaponFireStatus::BetweenFiringShots;
             }
             self.sync_weapon_model_conditions_from_status();
             return;
         }
-        self.firing.weapon_fire_status = WeaponFireStatus::ReadyToFire;
+        self.armament.firing.weapon_fire_status = WeaponFireStatus::ReadyToFire;
         self.sync_weapon_model_conditions_from_status();
     }
 
     /// Authored getStatus observes the owned deadline, never a derived interval.
     pub(crate) fn refresh_weapon_fire_status_at_frame(&mut self, frame: u32, rates: &[f32; 3]) {
         if self
-            .weapon_slot(self.firing.active_weapon_slot)
+            .armament.slot(self.armament.firing.active_weapon_slot)
             .is_some_and(|weapon| !weapon.frame_clock_active)
             && self
-                .selected_native_weapon_rule(self.firing.active_weapon_slot)
+                .selected_native_weapon_rule(self.armament.firing.active_weapon_slot)
                 .is_none()
         {
             self.refresh_weapon_fire_status_with_optional_solo_set(
@@ -780,7 +758,7 @@ impl Object {
             return;
         }
         for slot in 0..3 {
-            if let Some(weapon) = self.weapon_slot_mut(slot) {
+            if let Some(weapon) = self.armament.slot_mut(slot) {
                 if weapon.frame_clock_active {
                     weapon.frame_clock_status = weapon.frame_status_at(frame);
                     weapon.reloading_clip =
@@ -788,9 +766,9 @@ impl Object {
                 }
             }
         }
-        self.firing.weapon_fire_status = if self.firing.pre_attack_ready_at > frame as f32 / 30.0 + 1e-6 {
+        self.armament.firing.weapon_fire_status = if self.armament.firing.pre_attack_ready_at > frame as f32 / 30.0 + 1e-6 {
             WeaponFireStatus::PreAttack
-        } else if let Some(weapon) = self.weapon_slot(self.firing.active_weapon_slot) {
+        } else if let Some(weapon) = self.armament.slot(self.armament.firing.active_weapon_slot) {
             weapon.frame_status_at(frame)
         } else {
             WeaponFireStatus::OutOfAmmo
@@ -828,26 +806,26 @@ impl Object {
             return false;
         }
         let primary_name = self.primary_weapon_name().map(str::to_owned);
-        let secondary_name = self.thing.template.secondary_weapon_name.clone();
-        let tertiary_name = self.thing.template.tertiary_weapon_name.clone();
+        let secondary_name = self.thing.template.weapons.secondary_weapon_name.clone();
+        let tertiary_name = self.thing.template.weapons.tertiary_weapon_name.clone();
         let rof = solo_set.map_or_else(
             || self.weapon_bonus_fields().2,
             |set| self.weapon_bonus_fields_with_solo_set(set).2,
         );
-        if let Some(weapon) = self.weapon_slot(0) {
+        if let Some(weapon) = self.armament.slot(0) {
             let reload = self.live_reload_interval(weapon, primary_name.as_deref(), rof);
             if Self::weapon_ready_named(weapon, current_time, primary_name.as_deref(), reload) {
                 return true;
             }
         }
-        if let Some(weapon) = &self.secondary_weapon {
+        if let Some(weapon) = &self.armament.secondary_weapon {
             let name = secondary_name.as_deref().or(primary_name.as_deref());
             let reload = self.live_reload_interval(weapon, name, rof);
             if Self::weapon_ready_named(weapon, current_time, name, reload) {
                 return true;
             }
         }
-        if let Some(weapon) = &self.tertiary_weapon {
+        if let Some(weapon) = &self.armament.tertiary_weapon {
             let reload = self.live_reload_interval(weapon, tertiary_name.as_deref(), rof);
             if Self::weapon_ready_named(weapon, current_time, tertiary_name.as_deref(), reload) {
                 return true;
@@ -876,7 +854,7 @@ impl Object {
         {
             return false;
         }
-        let Some(weapon) = self.weapon_slot(slot) else {
+        let Some(weapon) = self.armament.slot(slot) else {
             return false;
         };
         let rule = self.selected_native_weapon_rule(slot);
@@ -901,7 +879,7 @@ impl Object {
         {
             return false;
         }
-        let Some(weapon) = self.weapon_slot(slot) else {
+        let Some(weapon) = self.armament.slot(slot) else {
             return false;
         };
         let name = self.weapon_name_for_slot(slot).map(str::to_owned);
@@ -920,13 +898,13 @@ impl Object {
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
         owned_rof: Option<&[f32; 3]>,
     ) {
-        if !self.thing.template.share_weapon_reload_time {
+        if !self.thing.template.weapons.share_weapon_reload_time {
             return;
         }
         // Authored commits copy from their explicit firing slot before tracker
         // bookkeeping. Never infer the source from timestamps or recopy here.
         if (0..3).any(|slot| {
-            self.weapon_slot(slot)
+            self.armament.slot(slot)
                 .is_some_and(|weapon| weapon.frame_clock_active)
         }) {
             return;
@@ -940,7 +918,7 @@ impl Object {
         let mut latest = f32::NEG_INFINITY;
         let mut firing_slot = 0u8;
         for slot in [0u8, 1, 2] {
-            if let Some(weapon) = self.weapon_slot(slot) {
+            if let Some(weapon) = self.armament.slot(slot) {
                 if weapon.last_fire_time >= latest {
                     latest = weapon.last_fire_time;
                     firing_slot = slot;
@@ -951,7 +929,7 @@ impl Object {
             return;
         }
         let firing_interval = {
-            let weapon = match self.weapon_slot(firing_slot) {
+            let weapon = match self.armament.slot(firing_slot) {
                 Some(weapon) => weapon,
                 None => return,
             };
@@ -962,17 +940,17 @@ impl Object {
             crate::game_logic::weapon_bootstrap::shared_next_ready_time(latest, firing_interval);
         // C++ `weapon->setStatus(RELOADING_CLIP)` / `BETWEEN_FIRING_SHOTS`
         // on every slot *before* ready checks re-read status.
-        let firing_reloading = self.weapon_slot(firing_slot).is_some_and(|weapon| {
+        let firing_reloading = self.armament.slot(firing_slot).is_some_and(|weapon| {
             weapon.reloading_clip || (weapon.clip_size > 0 && weapon.ammo == Some(0))
         });
         for slot in [0u8, 1, 2] {
-            if let Some(weapon) = self.weapon_slot_mut(slot) {
+            if let Some(weapon) = self.armament.slot_mut(slot) {
                 weapon.reloading_clip = firing_reloading;
             }
         }
         let mut stamp = [None; 3];
         for slot in [0u8, 1, 2] {
-            if let Some(weapon) = self.weapon_slot(slot) {
+            if let Some(weapon) = self.armament.slot(slot) {
                 let name = self.weapon_name_for_slot(slot);
                 let interval = self.live_reload_interval(weapon, name, rates[slot as usize]);
                 stamp[slot as usize] = Some(
@@ -984,7 +962,7 @@ impl Object {
         }
         for slot in [0u8, 1, 2] {
             if let (Some(last_fire), Some(weapon)) =
-                (stamp[slot as usize], self.weapon_slot_mut(slot))
+                (stamp[slot as usize], self.armament.slot_mut(slot))
             {
                 weapon.last_fire_time = last_fire;
             }
@@ -992,15 +970,15 @@ impl Object {
     }
 
     pub(super) fn copy_authored_weapon_deadline(&mut self, source_slot: u8, reloading: bool) {
-        if !self.thing.template.share_weapon_reload_time {
+        if !self.thing.template.weapons.share_weapon_reload_time {
             return;
         }
-        let Some(source) = self.weapon_slot(source_slot) else {
+        let Some(source) = self.armament.slot(source_slot) else {
             return;
         };
         let deadline = source.next_fire_frame;
         for slot in 0..3 {
-            if let Some(weapon) = self.weapon_slot_mut(slot) {
+            if let Some(weapon) = self.armament.slot_mut(slot) {
                 weapon.next_fire_frame = deadline;
                 weapon.frame_clock_active = true;
                 weapon.reloading_clip = reloading;
@@ -1023,7 +1001,7 @@ impl Object {
         let current_time = frame as f32 / 30.0;
         for slot in [0u8, 1, 2] {
             if let Some(rule) = self.selected_native_weapon_rule(slot) {
-                let Some(weapon) = self.weapon_slot(slot) else {
+                let Some(weapon) = self.armament.slot(slot) else {
                     continue;
                 };
                 let status = weapon.frame_status_at(frame);
@@ -1038,7 +1016,7 @@ impl Object {
                         rates[slot as usize],
                         Some(random),
                     );
-                    if let Some(weapon) = self.weapon_slot_mut(slot) {
+                    if let Some(weapon) = self.armament.slot_mut(slot) {
                         weapon.next_fire_frame = frame.wrapping_add(delay);
                         weapon.reload_started_frame = frame;
                     }
@@ -1047,14 +1025,14 @@ impl Object {
                     // observe that mutation in WeaponSet's source order.
                     self.copy_authored_weapon_deadline(slot, true);
                 }
-                let Some(weapon) = self.weapon_slot_mut(slot) else {
+                let Some(weapon) = self.armament.slot_mut(slot) else {
                     continue;
                 };
                 weapon.frame_clock_active = true;
                 weapon.last_bonus_rof = rates[slot as usize];
                 continue;
             }
-            let Some(weapon) = self.weapon_slot(slot) else {
+            let Some(weapon) = self.armament.slot(slot) else {
                 continue;
             };
             let previous = if weapon.last_bonus_rof > 0.0 {
@@ -1074,10 +1052,10 @@ impl Object {
                     self.weapon_name_for_slot(slot),
                     rates[slot as usize],
                 );
-                if self.thing.template.share_weapon_reload_time {
+                if self.thing.template.weapons.share_weapon_reload_time {
                     let next_ready = current_time + interval;
                     let stamps: [Option<f32>; 3] = std::array::from_fn(|index| {
-                        let sibling = self.weapon_slot(index as u8)?;
+                        let sibling = self.armament.slot(index as u8)?;
                         let sibling_interval = self.live_reload_interval(
                             sibling,
                             self.weapon_name_for_slot(index as u8),
@@ -1089,17 +1067,17 @@ impl Object {
                     });
                     for index in 0..3 {
                         if let (Some(stamp), Some(sibling)) =
-                            (stamps[index], self.weapon_slot_mut(index as u8))
+                            (stamps[index], self.armament.slot_mut(index as u8))
                         {
                             sibling.last_fire_time = stamp;
                             sibling.reloading_clip = true;
                         }
                     }
-                } else if let Some(weapon) = self.weapon_slot_mut(slot) {
+                } else if let Some(weapon) = self.armament.slot_mut(slot) {
                     weapon.last_fire_time = current_time;
                 }
             }
-            if let Some(weapon) = self.weapon_slot_mut(slot) {
+            if let Some(weapon) = self.armament.slot_mut(slot) {
                 weapon.last_bonus_rof = rates[slot as usize];
             }
         }
@@ -1127,7 +1105,7 @@ impl Object {
         // Authored condition callbacks own restarts and session RNG. Observing
         // readiness/status must not synthesize a second, lazy callback.
         for slot in [0u8, 1, 2] {
-            let Some(weapon) = self.weapon_slot(slot) else {
+            let Some(weapon) = self.armament.slot(slot) else {
                 continue;
             };
             if weapon.frame_clock_active || self.selected_native_weapon_rule(slot).is_some() {
@@ -1148,9 +1126,9 @@ impl Object {
             }
         }
         if any_restart {
-            let share = self.thing.template.share_weapon_reload_time;
+            let share = self.thing.template.weapons.share_weapon_reload_time;
             for slot in [0u8, 1, 2] {
-                if let Some(weapon) = self.weapon_slot_mut(slot) {
+                if let Some(weapon) = self.armament.slot_mut(slot) {
                     if share || restart_slots[slot as usize] {
                         weapon.last_fire_time = current_time;
                         if share {
@@ -1162,12 +1140,12 @@ impl Object {
         }
         for slot in [0u8, 1, 2] {
             if self
-                .weapon_slot(slot)
+                .armament.slot(slot)
                 .is_some_and(|weapon| weapon.frame_clock_active)
             {
                 continue;
             }
-            if let Some(weapon) = self.weapon_slot_mut(slot) {
+            if let Some(weapon) = self.armament.slot_mut(slot) {
                 weapon.last_bonus_rof = rates[slot as usize];
             }
         }
@@ -1184,29 +1162,11 @@ impl Object {
         prev_rof: f32,
     ) -> bool {
         let clip_wait = weapon.reloading_clip || (weapon.clip_size > 0 && weapon.ammo == Some(0));
-        if !clip_wait && weapon.last_fire_time <= 0.0 && self.firing.last_fire_frame == 0 {
+        if !clip_wait && weapon.last_fire_time <= 0.0 && self.armament.firing.last_fire_frame == 0 {
             return false;
         }
         let interval = self.live_reload_interval(weapon, name, prev_rof);
         current_time - weapon.last_fire_time < interval - 1e-6
-    }
-
-    pub fn weapon_slot(&self, slot: u8) -> Option<&Weapon> {
-        match slot {
-            0 => self.weapon.as_ref(),
-            1 => self.secondary_weapon.as_ref(),
-            2 => self.tertiary_weapon.as_ref(),
-            _ => None,
-        }
-    }
-
-    pub fn weapon_slot_mut(&mut self, slot: u8) -> Option<&mut Weapon> {
-        match slot {
-            0 => self.weapon.as_mut(),
-            1 => self.secondary_weapon.as_mut(),
-            2 => self.tertiary_weapon.as_mut(),
-            _ => None,
-        }
     }
 
     /// C++ PartitionManager::getRelativeAngle2D residual to a world position.
@@ -1235,13 +1195,13 @@ impl Object {
         rel_thresh: f32,
     ) -> bool {
         let desired = Self::normalize_angle_rad(desired_rel_rad);
-        let orig = self.turret_ai.turret_angle_deg.to_radians();
+        let orig = self.turrets.turret_ai.turret_angle_deg.to_radians();
         let mut actual = Self::normalize_angle_rad(orig);
-        let turn_rate = (self.turret_ai.turret_turn_rate_rad * rate_modifier.max(0.0)).max(0.0);
+        let turn_rate = (self.turrets.turret_ai.turret_turn_rate_rad * rate_modifier.max(0.0)).max(0.0);
         let angle_diff = Self::normalize_angle_rad(desired - actual);
         if angle_diff.abs() < turn_rate {
             actual = desired;
-            self.turret_ai.turret_rotating = false;
+            self.turrets.turret_ai.turret_rotating = false;
         } else {
             if angle_diff > 0.0 {
                 actual += turn_rate;
@@ -1249,9 +1209,9 @@ impl Object {
                 actual -= turn_rate;
             }
             actual = Self::normalize_angle_rad(actual);
-            self.turret_ai.turret_rotating = true;
+            self.turrets.turret_ai.turret_rotating = true;
         }
-        self.turret_ai.turret_angle_deg = actual.to_degrees();
+        self.turrets.turret_ai.turret_angle_deg = actual.to_degrees();
         let aligned = Self::normalize_angle_rad(actual - desired).abs() <= rel_thresh.max(0.0);
         aligned
     }
@@ -1265,8 +1225,8 @@ impl Object {
         rate_modifier: f32,
     ) -> bool {
         let desired = Self::normalize_angle_rad(desired_pitch_rad);
-        let mut actual = Self::normalize_angle_rad(self.turret_ai.turret_pitch_deg.to_radians());
-        let pitch_rate = (self.turret_ai.turret_turn_rate_rad * rate_modifier.max(0.0)).max(0.0);
+        let mut actual = Self::normalize_angle_rad(self.turrets.turret_ai.turret_pitch_deg.to_radians());
+        let pitch_rate = (self.turrets.turret_ai.turret_turn_rate_rad * rate_modifier.max(0.0)).max(0.0);
         let diff = Self::normalize_angle_rad(desired - actual);
         if diff.abs() < pitch_rate {
             actual = desired;
@@ -1275,14 +1235,14 @@ impl Object {
         } else {
             actual = Self::normalize_angle_rad(actual - pitch_rate);
         }
-        self.turret_ai.turret_pitch_deg = actual.to_degrees();
+        self.turrets.turret_ai.turret_pitch_deg = actual.to_degrees();
         let aligned = Self::normalize_angle_rad(actual - desired).abs() <= 1e-4;
         aligned
     }
 
     /// No turret, or one that only waits for its next look at the field.
     pub(crate) fn turret_at_rest(&self) -> bool {
-        let (ai, runtime) = (&self.turret_ai, &self.turret_runtime);
+        let (ai, runtime) = (&self.turrets.turret_ai, &self.turrets.turret_runtime);
         if !ai.turret_enabled {
             return ai.turret_substate != TurretSubState::Recenter;
         }
@@ -1300,30 +1260,30 @@ impl Object {
     }
 
     pub fn set_turret_target_object(&mut self, victim: Option<ObjectId>, force_attacking: bool) {
-        if !self.turret_ai.turret_enabled {
+        if !self.turrets.turret_ai.turret_enabled {
             return;
         }
-        self.turret_runtime.target_pos = None;
-        self.turret_runtime.victim_team = None;
+        self.turrets.turret_runtime.target_pos = None;
+        self.turrets.turret_runtime.victim_team = None;
         match victim {
             None => {
-                self.turret_ai.turret_target_id = None;
-                self.turret_ai.turret_force_attacking = false;
+                self.turrets.turret_ai.turret_target_id = None;
+                self.turrets.turret_ai.turret_force_attacking = false;
                 if matches!(
-                    self.turret_ai.turret_substate,
+                    self.turrets.turret_ai.turret_substate,
                     TurretSubState::Aim | TurretSubState::Fire
                 ) {
-                    self.turret_ai.turret_substate = TurretSubState::Hold;
+                    self.turrets.turret_ai.turret_substate = TurretSubState::Hold;
                 }
             }
             Some(id) => {
-                self.turret_ai.turret_target_id = Some(id);
-                self.turret_ai.turret_force_attacking = force_attacking;
+                self.turrets.turret_ai.turret_target_id = Some(id);
+                self.turrets.turret_ai.turret_force_attacking = force_attacking;
                 if !matches!(
-                    self.turret_ai.turret_substate,
+                    self.turrets.turret_ai.turret_substate,
                     TurretSubState::Aim | TurretSubState::Fire
                 ) {
-                    self.turret_ai.turret_substate = TurretSubState::Aim;
+                    self.turrets.turret_ai.turret_substate = TurretSubState::Aim;
                 }
             }
         }
@@ -1331,8 +1291,8 @@ impl Object {
 
     /// C++ TurretAI::isTryingToAimAtTarget.
     pub fn is_trying_to_aim_at_target(&self, victim: ObjectId) -> bool {
-        self.turret_ai.turret_substate == TurretSubState::Aim
-            && self.turret_ai.turret_target_id == Some(victim)
+        self.turrets.turret_ai.turret_substate == TurretSubState::Aim
+            && self.turrets.turret_ai.turret_target_id == Some(victim)
     }
 
     pub fn relative_angle_2d_to(&self, target_pos: Vec3) -> f32 {
@@ -1419,7 +1379,7 @@ impl Object {
             HostPrefireType::PerAttack => generals_sim::weapon::WeaponPrefireType::PrefirePerAttack,
             HostPrefireType::PerClip => generals_sim::weapon::WeaponPrefireType::PrefirePerClip,
         };
-        let weapon = self.weapon_slot(slot);
+        let weapon = self.armament.slot(slot);
         generals_sim::weapon::WeaponPreFireFacts {
             prefire_type,
             // The caller already converted the authored/bonused positive delay
@@ -1431,8 +1391,8 @@ impl Object {
             ammo_in_clip: weapon.map_or(i32::MAX, |weapon| {
                 weapon.ammo.unwrap_or(weapon.clip_size).min(i32::MAX as u32) as i32
             }),
-            consecutive_shots_at_target: if self.firing.consecutive_shot_target == Some(target_id) {
-                self.firing.consecutive_shots_at_target.min(i32::MAX as u32) as i32
+            consecutive_shots_at_target: if self.armament.firing.consecutive_shot_target == Some(target_id) {
+                self.armament.firing.consecutive_shots_at_target.min(i32::MAX as u32) as i32
             } else {
                 0
             },
@@ -1468,12 +1428,12 @@ impl Object {
         owned_rof: Option<&[f32; 3]>,
     ) -> u32 {
         if let Some(weapon) = self
-            .weapon_slot(slot)
+            .armament.slot(slot)
             .filter(|weapon| weapon.frame_clock_active)
         {
             return weapon.next_fire_frame;
         }
-        let delay = self.weapon_slot(slot).map_or(0.0, |weapon| {
+        let delay = self.armament.slot(slot).map_or(0.0, |weapon| {
             self.live_reload_interval(
                 weapon,
                 self.weapon_name_for_slot(slot),
@@ -1527,12 +1487,12 @@ impl Object {
         self.record_shot_engagement_bookkeeping(
             target_id,
             logic_frame,
-            self.discharge.continuous_fire_coast_until_frame,
+            self.armament.discharge.continuous_fire_coast_until_frame,
             solo_set,
             owned_rof,
         );
         if let Some(rule) = rule {
-            self.discharge.continuous_fire_coast_until_frame = if rule.continuous_fire_coast_frames == 0 {
+            self.armament.discharge.continuous_fire_coast_until_frame = if rule.continuous_fire_coast_frames == 0 {
                 0
             } else {
                 possible_next_shot_frame.wrapping_add(rule.continuous_fire_coast_frames)
@@ -1556,7 +1516,7 @@ impl Object {
 
     #[cfg(test)]
     fn finish_shot_engagement(&mut self) {
-        self.firing.pre_attack_ready_at = 0.0;
+        self.armament.firing.pre_attack_ready_at = 0.0;
         self.sync_shared_weapon_reload_with_optional_solo_set(None, None);
     }
 
@@ -1571,14 +1531,14 @@ impl Object {
         // C++ FiringTracker.cpp:83-99: same victim, or a target switch inside
         // the coast window (pre-shot deadline, strict), keeps the count.
         let within_coast = now < pre_shot_coast_until_frame;
-        if self.firing.consecutive_shot_target == target_id || within_coast {
-            self.firing.consecutive_shots_at_target = self.firing.consecutive_shots_at_target.saturating_add(1);
-            self.firing.consecutive_shot_target = target_id;
+        if self.armament.firing.consecutive_shot_target == target_id || within_coast {
+            self.armament.firing.consecutive_shots_at_target = self.armament.firing.consecutive_shots_at_target.saturating_add(1);
+            self.armament.firing.consecutive_shot_target = target_id;
         } else {
-            self.firing.consecutive_shot_target = target_id;
-            self.firing.consecutive_shots_at_target = 1;
+            self.armament.firing.consecutive_shot_target = target_id;
+            self.armament.firing.consecutive_shots_at_target = 1;
         }
-        self.firing.pre_attack_ready_at = 0.0;
+        self.armament.firing.pre_attack_ready_at = 0.0;
         self.sync_shared_weapon_reload_with_optional_solo_set(solo_set, owned_rof);
     }
 
@@ -1589,18 +1549,18 @@ impl Object {
     /// Demotion is C++ coolDown (FiringTracker.cpp:111-131, 286-322): straight
     /// to base AND restart — consecutive = 0, victim cleared.
     pub fn update_continuous_fire_after_shot(&mut self) {
-        let one = self.discharge.continuous_fire_one_shots;
-        let two = self.discharge.continuous_fire_two_shots;
-        if one == 0 || one == u32::MAX || (two == u32::MAX && self.discharge.continuous_fire_level == 2) {
+        let one = self.armament.discharge.continuous_fire_one_shots;
+        let two = self.armament.discharge.continuous_fire_two_shots;
+        if one == 0 || one == u32::MAX || (two == u32::MAX && self.armament.discharge.continuous_fire_level == 2) {
             return;
         }
         self.update_continuous_fire_with_thresholds(i64::from(one), i64::from(two));
     }
 
     fn update_continuous_fire_with_thresholds(&mut self, one: i64, two: i64) {
-        let c = i64::from(self.firing.consecutive_shots_at_target);
+        let c = i64::from(self.armament.firing.consecutive_shots_at_target);
 
-        let level = self.discharge.continuous_fire_level;
+        let level = self.armament.discharge.continuous_fire_level;
         let new_level = if level == 1 {
             if c < one {
                 0
@@ -1616,21 +1576,21 @@ impl Object {
         } else {
             0
         };
-        self.discharge.continuous_fire_level = new_level;
+        self.armament.discharge.continuous_fire_level = new_level;
         if new_level < level {
             // C++ coolDown (FiringTracker.cpp:319-321): "Start everything
             // over" — the demoting shot leaves no count and no victim.
-            self.firing.consecutive_shots_at_target = 0;
-            self.firing.consecutive_shot_target = None;
+            self.armament.firing.consecutive_shots_at_target = 0;
+            self.armament.firing.consecutive_shot_target = None;
         }
     }
 
     /// Stamp ContinuousFireCoast deadline after a shot (C++ m_frameToStartCoolDown).
     pub fn stamp_continuous_fire_coast(&mut self, frame: u32) {
-        self.discharge.continuous_fire_coast_until_frame = if self.discharge.continuous_fire_coast_frames == 0 {
+        self.armament.discharge.continuous_fire_coast_until_frame = if self.armament.discharge.continuous_fire_coast_frames == 0 {
             0
         } else {
-            frame.wrapping_add(self.discharge.continuous_fire_coast_frames)
+            frame.wrapping_add(self.armament.discharge.continuous_fire_coast_frames)
         };
     }
 
@@ -1646,7 +1606,7 @@ impl Object {
         self.tick_fire_sound_loop(frame, events);
         let _ = frame;
         self.tick_subdual_damage(health_events, audio);
-        let until = self.discharge.continuous_fire_coast_until_frame;
+        let until = self.armament.discharge.continuous_fire_coast_until_frame;
         // C++ FiringTracker.cpp:189: strict `now > m_frameToStartCooldown` —
         // the deadline frame itself is still cool-free; cool one frame later.
         if until == 0 || frame <= until {
@@ -1659,13 +1619,13 @@ impl Object {
         }
         // CPP update arms another 30 frames before coolDown. A spun-up
         // tracker retains that deadline; a second Base cooldown clears it.
-        let was_spun_up = self.discharge.continuous_fire_level != 0;
-        self.discharge.continuous_fire_level = 0;
+        let was_spun_up = self.armament.discharge.continuous_fire_level != 0;
+        self.armament.discharge.continuous_fire_level = 0;
 
-        self.firing.consecutive_shots_at_target = 0;
-        self.firing.consecutive_shot_target = None;
+        self.armament.firing.consecutive_shots_at_target = 0;
+        self.armament.firing.consecutive_shot_target = None;
 
-        self.discharge.continuous_fire_coast_until_frame = if was_spun_up {
+        self.armament.discharge.continuous_fire_coast_until_frame = if was_spun_up {
             frame.wrapping_add(30)
         } else {
             0
@@ -1677,7 +1637,7 @@ impl Object {
     /// (`weaponFired->getAutoReloadWhenIdleFrames()`). A zero delay on that
     /// weapon does not fall back to the PRIMARY construct-time bind.
     pub fn stamp_auto_reload_when_idle(&mut self, frame: u32) {
-        self.stamp_auto_reload_when_idle_from_slot(self.firing.last_fire_slot, frame);
+        self.stamp_auto_reload_when_idle_from_slot(self.armament.firing.last_fire_slot, frame);
     }
 
     /// Bind the force-reload delay from the weapon that just fired.
@@ -1690,7 +1650,7 @@ impl Object {
                     crate::game_logic::thing::ThingTemplate::weapon_tracker_from_store(name)
                         .auto_reload_when_idle_frames
                 }
-                None if slot == 0 => self.discharge.auto_reload_when_idle_frames,
+                None if slot == 0 => self.armament.discharge.auto_reload_when_idle_frames,
                 None => 0,
             }
         };
@@ -1698,14 +1658,14 @@ impl Object {
             return;
         }
         // FiringTracker arms the owner's deadline even when every clip is full.
-        self.discharge.frame_to_force_reload = frame.saturating_add(delay);
+        self.armament.discharge.frame_to_force_reload = frame.saturating_add(delay);
     }
 
     pub(crate) fn reload_all_ammo_at_frame(&mut self, frame: u32) {
-        let shared = self.thing.template.share_weapon_reload_time;
+        let shared = self.thing.template.weapons.share_weapon_reload_time;
         for slot in [0u8, 1u8, 2u8] {
             if let Some(rule) = self.selected_native_weapon_rule(slot) {
-                let Some(weapon) = self.weapon_slot_mut(slot) else {
+                let Some(weapon) = self.armament.slot_mut(slot) else {
                     continue;
                 };
                 if weapon.clip_size > 0 && weapon.ammo == Some(weapon.clip_size) && !shared {
@@ -1718,23 +1678,23 @@ impl Object {
                 weapon.reloading_clip = true;
                 weapon.frame_clock_status = WeaponFireStatus::ReloadingClip;
                 self.copy_authored_weapon_deadline(slot, true);
-                self.firing.weapon_instances[slot as usize].rebuild_scatter_targets(&rule);
+                self.armament.firing.weapon_instances[slot as usize].rebuild_scatter_targets(&rule);
                 continue;
             }
-            if let Some(w) = self.weapon_slot_mut(slot) {
+            if let Some(w) = self.armament.slot_mut(slot) {
                 if w.clip_size > 0 {
                     w.ammo = Some(w.clip_size);
                     w.reloading_clip = false;
                 }
             }
         }
-        self.discharge.frame_to_force_reload = 0;
+        self.armament.discharge.frame_to_force_reload = 0;
     }
 
     /// C++ FiringTracker::update force-reload-when-idle residual.
     #[inline]
     pub fn tick_force_reload_when_idle(&mut self, frame: u32) {
-        let until = self.discharge.frame_to_force_reload;
+        let until = self.armament.discharge.frame_to_force_reload;
         if until == 0 || frame < until {
             return;
         }
@@ -1743,17 +1703,17 @@ impl Object {
             return;
         }
         let needs =
-            self.weapon_slot(0).is_some_and(|w| {
+            self.armament.slot(0).is_some_and(|w| {
                 w.clip_size > 0 && w.ammo.map(|a| a < w.clip_size).unwrap_or(true)
-            }) || self.secondary_weapon.as_ref().is_some_and(|w| {
+            }) || self.armament.secondary_weapon.as_deref().is_some_and(|w| {
                 w.clip_size > 0 && w.ammo.map(|a| a < w.clip_size).unwrap_or(true)
-            }) || self.tertiary_weapon.as_ref().is_some_and(|w| {
+            }) || self.armament.tertiary_weapon.as_deref().is_some_and(|w| {
                 w.clip_size > 0 && w.ammo.map(|a| a < w.clip_size).unwrap_or(true)
             });
         if needs {
             self.reload_all_ammo_at_frame(frame);
         } else {
-            self.discharge.frame_to_force_reload = 0;
+            self.armament.discharge.frame_to_force_reload = 0;
         }
     }
 }

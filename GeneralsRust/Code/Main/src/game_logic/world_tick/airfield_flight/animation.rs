@@ -19,13 +19,13 @@ pub(super) fn stall_door_holds(stalls: impl IntoIterator<Item = (bool, bool)>) -
 impl GameLogic {
     pub(in super::super) fn sync_airfield_hangar_doors(&mut self, airfield_id: ObjectId) {
         let holds = stall_door_holds(
-            self.airfields.parking
+            self.logistics.airfields.parking
                 .stalls(airfield_id)
                 .into_iter()
                 .flatten()
                 .map(|space| (space.object_id.is_some(), space.reserved_for_exit)),
         );
-        let frame = self.frame;
+        let frame = self.timing.frame;
         if let Some(airfield) = self.objects.get_mut(&airfield_id) {
             let count = airfield.production_door_count();
             for i in 0..count {

@@ -25,10 +25,10 @@ impl generals_sim::object_death::ObjectDeathBoobyTrapHost
                 bounding_circle_radius: target.geometry_info().bounding_circle_radius(),
                 off_map: crate::game_logic::host_deliver_payload::is_off_map_residual(
                     target.get_position(),
-                    self.world.bounds.world_min.x,
-                    self.world.bounds.world_min.z,
-                    self.world.bounds.world_max.x,
-                    self.world.bounds.world_max.z,
+                    self.world.battle.bounds.world_min.x,
+                    self.world.battle.bounds.world_min.z,
+                    self.world.battle.bounds.world_max.x,
+                    self.world.battle.bounds.world_max.z,
                 ),
             },
         )
@@ -60,18 +60,18 @@ impl generals_sim::object_death::ObjectDeathBoobyTrapHost
                 let position = object.get_position();
                 Some(generals_sim::object_death::ObjectDeathBoobyTrapCandidate {
                     object_id: raw_id,
-                    producer_id: object.producer_id.map(|id| id.0),
+                    producer_id: object.work.producer_id.map(|id| id.0),
                     is_booby_trap: object.is_kind_of(KindOf::BoobyTrap),
                     has_sticky_bomb_update: self
                         .world
-                        .booby_trap_detonation_data(&object.template_name)
+                        .booby_trap_detonation_data(&object.identity.template_name)
                         .is_some(),
                     off_map: crate::game_logic::host_deliver_payload::is_off_map_residual(
                         position,
-                        self.world.bounds.world_min.x,
-                        self.world.bounds.world_min.z,
-                        self.world.bounds.world_max.x,
-                        self.world.bounds.world_max.z,
+                        self.world.battle.bounds.world_min.x,
+                        self.world.battle.bounds.world_min.z,
+                        self.world.battle.bounds.world_max.x,
+                        self.world.battle.bounds.world_max.z,
                     ),
                     distance: (position.x - target_pos.x).p_hypot(position.z - target_pos.z),
                 })
@@ -90,18 +90,18 @@ impl generals_sim::object_death::ObjectDeathBoobyTrapHost
             .get(&ObjectId(charge_id))?
             .owner_player_id;
         let trigger = self.world.objects.get(&ObjectId(trigger_id))?;
-        let trigger_team_name = if trigger.team_instance_name.is_empty() {
+        let trigger_team_name = if trigger.identity.team_instance_name.is_empty() {
             self.world
                 .default_host_team_instance_name(trigger.owner_player_id, trigger.team)
         } else {
-            trigger.team_instance_name.clone()
+            trigger.identity.team_instance_name.clone()
         };
         Some(GameLogic::object_relationship_from_owner_to_team_identity(
             &self.world.team_factory,
-            &self.world.players,
+            &self.world.roster.players,
             charge_owner,
             trigger.owner_player_id,
-            trigger.team_instance_id,
+            trigger.identity.team_instance_id,
             &trigger_team_name,
         ))
     }
@@ -132,7 +132,7 @@ impl GameLogic {
     pub fn booby_trap_registry(
         &self,
     ) -> &generals_sim::combat::booby_trap::BoobyTrapRegistry {
-        &self.bombs.booby_trap
+        &self.weapons.bombs.booby_trap
     }
 
     /// C++ StickyBombUpdate::xfer + Object status BOOBY_TRAPPED.
@@ -142,11 +142,11 @@ impl GameLogic {
         &mut self,
         registry: generals_sim::combat::booby_trap::BoobyTrapRegistry,
     ) {
-        self.bombs.booby_trap = registry;
+        self.weapons.bombs.booby_trap = registry;
     }
 
     pub fn booby_trap_objects_spawned(&self) -> u32 {
-        self.bombs.booby_trap.spawned_count()
+        self.weapons.bombs.booby_trap.spawned_count()
     }
 
     /// C++ SpecialObject BoobyTrap ThingFactory.
@@ -167,7 +167,7 @@ impl GameLogic {
 
     fn booby_trap_template_has_sticky_bomb_update(&self, template_name: &str) -> bool {
 
-        self.object_content.receiving_module_content
+        self.definitions.object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.admitted_template(template_name))
             .is_some_and(|template| {
@@ -185,7 +185,7 @@ impl GameLogic {
         &self,
         template_name: &str,
     ) -> Option<(Option<String>, Option<String>)> {
-        self.object_content.receiving_module_content
+        self.definitions.object_content.receiving_module_content
             .as_ref()?
             .admitted_template(template_name)?
             .behavior_modules()
@@ -222,11 +222,11 @@ impl GameLogic {
         let (local_x, local_z) = match geometry.geom_type {
             HostGeometryType::Sphere | HostGeometryType::Cylinder => (0.0, 0.0),
             HostGeometryType::Box => {
-                if self.logic_random.next_real(0.0, 1.0) < 0.5 {
+                if self.timing.logic_random.next_real(0.0, 1.0) < 0.5 {
                     let x = self
-                        .logic_random
+                        .timing.logic_random
                         .next_real(-geometry.major_radius, geometry.major_radius);
-                    let z = if self.logic_random.next_real(0.0, 1.0) < 0.5 {
+                    let z = if self.timing.logic_random.next_real(0.0, 1.0) < 0.5 {
                         -geometry.minor_radius
                     } else {
                         geometry.minor_radius
@@ -234,9 +234,9 @@ impl GameLogic {
                     (x, z)
                 } else {
                     let z = self
-                        .logic_random
+                        .timing.logic_random
                         .next_real(-geometry.minor_radius, geometry.minor_radius);
-                    let x = if self.logic_random.next_real(0.0, 1.0) < 0.5 {
+                    let x = if self.timing.logic_random.next_real(0.0, 1.0) < 0.5 {
                         -geometry.major_radius
                     } else {
                         geometry.major_radius
@@ -268,13 +268,13 @@ impl GameLogic {
                 return Ok(None);
             };
             (
-                std::sync::Arc::downgrade(&target.visual_draw_identity_token),
+                std::sync::Arc::downgrade(&target.display.visual_draw_identity_token),
                 target.team,
                 target
                     .owner_player_id
                     .and_then(|_| self.player_owner_for_host_object(target)),
-                target.team_instance_name.clone(),
-                match target.team_instance_id {
+                target.identity.team_instance_name.clone(),
+                match target.identity.team_instance_id {
                     Some(team_id) => team_id,
                     None => return Ok(None),
                 },
@@ -338,9 +338,9 @@ impl GameLogic {
         );
 
         if let Some(charge) = self.objects.get_mut(&charge_id) {
-            charge.payload.booby_trap_special = true;
-            charge.payload.booby_trap_attached_to = Some(target_id);
-            charge.producer_id = Some(target_id);
+            charge.effects.payload.booby_trap_special = true;
+            charge.effects.payload.booby_trap_attached_to = Some(target_id);
+            charge.work.producer_id = Some(target_id);
         } else {
             return Ok(Some(charge_id));
         }
@@ -349,7 +349,7 @@ impl GameLogic {
         {
             return Ok(Some(charge_id));
         }
-        self.set_owned_object_position_with_effects(charge_id, position, self.frame, effects);
+        self.set_owned_object_position_with_effects(charge_id, position, self.timing.frame, effects);
         if !self.object_birth_matches(target_id, &target_birth)
             || !self.spawn_identity_matches(charge_id, charge_birth.0, charge_birth.1)
         {
@@ -364,9 +364,9 @@ impl GameLogic {
             if let Some(target) = self.objects.get_mut(&target_id) {
                 target.set_status_booby_trapped(true);
             }
-            let frame = self.frame;
+            let frame = self.timing.frame;
             let _ =
-                self.bombs.booby_trap
+                self.weapons.bombs.booby_trap
                     .install(target_id, target_id, team, frame, radius, Some(charge_id));
         }
         self.queue_resolved_per_unit_sound(
@@ -416,7 +416,7 @@ impl GameLogic {
         // C++ SpecialAbilityUpdate refuses to plant when the charge template
         // lacks its required StickyBombUpdate module.
         let offset_z = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .and_then(|content| content.admitted_template(BOOBY_TRAP_OBJECT))
             .and_then(|template| {
@@ -439,7 +439,7 @@ impl GameLogic {
         // A typed receiving module definition is insufficient if the host
         // object's admitted template was not installed. Do not invent a
         // competing ThingTemplate here.
-        let Some(charge_template) = self.templates.get(BOOBY_TRAP_OBJECT) else {
+        let Some(charge_template) = self.definitions.templates.get(BOOBY_TRAP_OBJECT) else {
             return None;
         };
         if !charge_template.kind_of.contains(&KindOf::BoobyTrap) {
@@ -451,11 +451,11 @@ impl GameLogic {
             let target = self.objects.get(&structure_id)?;
             let planter = self.objects.get(&planter_id)?;
             (
-                std::sync::Arc::downgrade(&target.visual_draw_identity_token),
-                std::sync::Arc::downgrade(&planter.visual_draw_identity_token),
+                std::sync::Arc::downgrade(&target.display.visual_draw_identity_token),
+                std::sync::Arc::downgrade(&planter.display.visual_draw_identity_token),
                 planter.team,
-                planter.team_instance_name.clone(),
-                planter.team_instance_id?,
+                planter.identity.team_instance_name.clone(),
+                planter.identity.team_instance_id?,
             )
         };
         if owner_team != team || owner_team_name.is_empty() {
@@ -518,7 +518,7 @@ impl GameLogic {
             // newObject (and its factory callbacks) returns. Re-read the
             // planter between pose operations because pose callbacks can run.
             let initial_position = self.objects.get(&planter_id)?.get_position();
-            if !self.set_owned_object_position_with_effects(bid, initial_position, self.frame, effects) {
+            if !self.set_owned_object_position_with_effects(bid, initial_position, self.timing.frame, effects) {
                 return None;
             }
             if !self.object_birth_matches(structure_id, &target_birth)
@@ -583,15 +583,15 @@ impl GameLogic {
         }
 
         if let Some(o) = self.objects.get_mut(&bid) {
-            o.payload.booby_trap_special = true;
-            o.payload.booby_trap_attached_to = Some(structure_id);
+            o.effects.payload.booby_trap_special = true;
+            o.effects.payload.booby_trap_attached_to = Some(structure_id);
             // StickyBombUpdate::initStickyBomb sets ProducerID to its target.
-            o.producer_id = Some(structure_id);
+            o.work.producer_id = Some(structure_id);
         }
         if !self.spawn_identity_matches(bid, charge_birth.0, charge_birth.1) {
             return None;
         }
-        if !self.set_owned_object_position_with_effects(bid, position, self.frame, effects) {
+        if !self.set_owned_object_position_with_effects(bid, position, self.timing.frame, effects) {
             return None;
         }
         // Position callbacks can reenter too. Match C++'s order: target status
@@ -616,7 +616,7 @@ impl GameLogic {
             None,
             155,
         );
-        self.bombs.booby_trap.record_spawned_object();
+        self.weapons.bombs.booby_trap.record_spawned_object();
         Some(bid)
     }
 
@@ -626,16 +626,16 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         if let Some(o) = self.objects.get_mut(&charge_id) {
-            if !o.payload.booby_trap_special {
+            if !o.effects.payload.booby_trap_special {
                 return;
             }
             {
-                o.internal_change_health(-o.health.current);
+                o.internal_change_health(-o.active_body_ledger.health.current);
             }
             o.status.destroyed = true;
             o.status.effectively_dead = true;
-            o.payload.booby_trap_special = false;
-            o.payload.booby_trap_attached_to = None;
+            o.effects.payload.booby_trap_special = false;
+            o.effects.payload.booby_trap_attached_to = None;
         }
         let _ = self.mark_object_for_destruction_with_effects(charge_id, None, effects);
     }
@@ -650,13 +650,13 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let tree_move_frame = self.frame;
+        let tree_move_frame = self.timing.frame;
         let pairs: Vec<(ObjectId, ObjectId)> = self
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.payload.booby_trap_special {
-                    o.payload.booby_trap_attached_to.map(|s| (*id, s))
+                if o.effects.payload.booby_trap_special {
+                    o.effects.payload.booby_trap_attached_to.map(|s| (*id, s))
                 } else {
                     None
                 }
@@ -666,7 +666,7 @@ impl GameLogic {
         let mut moves = Vec::new();
         for (cid, sid) in pairs {
             let Some(structure) = self.objects.get(&sid) else {
-                let _ = self.bombs.booby_trap.take_plant(sid);
+                let _ = self.weapons.bombs.booby_trap.take_plant(sid);
                 destroy.push(cid);
                 continue;
             };
@@ -674,7 +674,7 @@ impl GameLogic {
                 // If C++ status was clear, its death detonation gate did not
                 // consume the trap. The dying target still destroys its charge;
                 // discard only the now-orphaned registry metadata here.
-                let _ = self.bombs.booby_trap.take_plant(sid);
+                let _ = self.weapons.bombs.booby_trap.take_plant(sid);
                 destroy.push(cid);
                 continue;
             }
@@ -721,7 +721,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<u32> {
         if !self
-            .bombs.sticky_bomb_detonations_in_progress
+            .weapons.bombs.sticky_bomb_detonations_in_progress
             .insert(structure_id.0)
         {
             return Ok(0);
@@ -734,7 +734,7 @@ impl GameLogic {
             via_death,
             effects,
         );
-        self.bombs.sticky_bomb_detonations_in_progress
+        self.weapons.bombs.sticky_bomb_detonations_in_progress
             .remove(&structure_id.0);
         hits
     }
@@ -781,7 +781,7 @@ impl GameLogic {
 
         let Some((target_birth, target_pos)) = self.objects.get(&structure_id).map(|target| {
             (
-                std::sync::Arc::downgrade(&target.visual_draw_identity_token),
+                std::sync::Arc::downgrade(&target.display.visual_draw_identity_token),
                 target.get_position(),
             )
         }) else {
@@ -790,8 +790,8 @@ impl GameLogic {
         let Some((charge_birth, charge_template_name)) =
             self.objects.get(&charge_id).map(|charge| {
                 (
-                    std::sync::Arc::downgrade(&charge.visual_draw_identity_token),
-                    charge.template_name.clone(),
+                    std::sync::Arc::downgrade(&charge.display.visual_draw_identity_token),
+                    charge.identity.template_name.clone(),
                 )
             })
         else {
@@ -806,7 +806,7 @@ impl GameLogic {
         // C++ INI::parseWeaponTemplate keeps the authored name; rebind it to
         // the receiving Weapon.ini catalog even if parse had no bound store.
         let weapon_was_authored = authored_weapon_name.is_some();
-        let weapon = authored_weapon_name.and_then(|name| match self.combat_rules.weapon_definitions.as_ref() {
+        let weapon = authored_weapon_name.and_then(|name| match self.rules.combat_rules.weapon_definitions.as_ref() {
             Some(catalog) => catalog.get(&name.to_ascii_lowercase()).cloned(),
             None => gamelogic::weapon::with_weapon_store(|store| {
                 store
@@ -895,7 +895,7 @@ impl GameLogic {
                 victims.push((
                     boundary_distance * boundary_distance,
                     id,
-                    std::sync::Arc::downgrade(&victim.visual_draw_identity_token),
+                    std::sync::Arc::downgrade(&victim.display.visual_draw_identity_token),
                 ));
             }
         }
@@ -1014,13 +1014,13 @@ impl GameLogic {
             )?;
             if self.object_birth_matches(charge_id, charge_birth) {
                 if let Some(charge) = self.objects.get_mut(&charge_id) {
-                    charge.payload.booby_trap_special = false;
-                    charge.payload.booby_trap_attached_to = None;
+                    charge.effects.payload.booby_trap_special = false;
+                    charge.effects.payload.booby_trap_attached_to = None;
                 }
             }
         }
-        self.bombs.booby_trap.forget_structure(structure_id);
-        self.bombs.booby_trap
+        self.weapons.bombs.booby_trap.forget_structure(structure_id);
+        self.weapons.bombs.booby_trap
             .record_detonation(hits, via_capture, via_death);
         Ok(())
     }

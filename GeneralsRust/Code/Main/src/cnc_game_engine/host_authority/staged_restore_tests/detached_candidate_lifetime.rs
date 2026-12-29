@@ -11,7 +11,7 @@ fn stage_decoded(
     use gamelogic::system::engine_stores::{active_services, is_services_active};
 
     let peer = active_services();
-    assert!(!Arc::ptr_eq(&peer, &source.world_services));
+    assert!(!Arc::ptr_eq(&peer, &source.services.world_services));
     let crate::save_load::DecodedGameSave {
         campaign_state,
         snapshot,
@@ -22,7 +22,7 @@ fn stage_decoded(
         particle_system_archive,
         map_admission_intent: _,
     } = decoded;
-    let catalog = source.templates.clone();
+    let catalog = source.definitions.templates.clone();
     CnCGameEngine::stage_decoded_saved_world_for_restore(
         RestoreArchive {
             snapshot: &snapshot,
@@ -47,8 +47,8 @@ fn stage_decoded(
         |saved, candidate| {
             assert!(is_services_active(&peer));
             assert!(!world_runtime_staging_active_in(&peer));
-            assert!(!world_runtime_staging_active_in(&source.world_services));
-            assert!(world_runtime_staging_active_in(&candidate.world_services));
+            assert!(!world_runtime_staging_active_in(&source.services.world_services));
+            assert!(world_runtime_staging_active_in(&candidate.services.world_services));
             let result = saves
                 .restore_game_snapshot(saved, candidate)
                 .map_err(|error| error.to_string());
@@ -81,11 +81,11 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
                 live.load_map(&map),
                 "actual licensed map decoder and factory foundation"
             );
-            live.frame = 41;
+            live.timing.frame = 41;
             saves
                 .save_game("held_a", &live, &save_info("held_a", map.clone()))
                 .unwrap();
-            live.frame = 42;
+            live.timing.frame = 42;
             saves
                 .save_game("held_b", &live, &save_info("held_b", map))
                 .unwrap();
@@ -101,30 +101,30 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
             // Exercise real snapshot validation failure after the real map load,
             // rather than injecting a closure which pretends restoration failed.
             malformed_c.snapshot.audio_policy.policy.volumes.sound = f32::NAN;
-            live.frame = 99;
+            live.timing.frame = 99;
             let before = crate::authoritative_world::AuthorityProbe::capture(&live, 0);
-            let live_services = Arc::clone(&live.world_services);
+            let live_services = Arc::clone(&live.services.world_services);
             let peer = GameLogic::new();
             let a = peer
                 .with_own_services(|| stage_decoded(&mut saves, decoded_a, &live, "held_a"))
                 .unwrap_or_else(|failure| panic!("stage A: {}", failure.reason));
-            assert_eq!(a.logic.frame, 41);
-            assert_eq!(a.logic.combat_rules.session_sell_percentage, 0.37);
+            assert_eq!(a.logic.timing.frame, 41);
+            assert_eq!(a.logic.rules.combat_rules.session_sell_percentage, 0.37);
             let expected_a = crate::authoritative_world::AuthorityProbe::capture(&a.logic, 0);
             assert_eq!(
                 crate::authoritative_world::AuthorityProbe::capture(&live, 0),
                 before
             );
-            assert!(Arc::ptr_eq(&live.world_services, &live_services));
+            assert!(Arc::ptr_eq(&live.services.world_services, &live_services));
             assert!(!crate::cnc_game_engine::runtime_world_stage::world_runtime_staging_active());
 
             // A's actual Main decoded candidate remains held during this whole call.
             let b = peer
                 .with_own_services(|| stage_decoded(&mut saves, decoded_b, &live, "held_b"))
                 .unwrap_or_else(|failure| panic!("stage B while A held: {}", failure.reason));
-            assert_eq!(b.logic.frame, 42);
-            assert_eq!(b.logic.combat_rules.session_sell_percentage, 0.37);
-            assert_eq!(a.logic.frame, 41);
+            assert_eq!(b.logic.timing.frame, 42);
+            assert_eq!(b.logic.rules.combat_rules.session_sell_percentage, 0.37);
+            assert_eq!(a.logic.timing.frame, 41);
             assert_eq!(
                 crate::authoritative_world::AuthorityProbe::capture(&live, 0),
                 before
@@ -163,7 +163,7 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
                 crate::authoritative_world::AuthorityProbe::capture(&live, 0),
                 before
             );
-            assert_eq!(a.logic.frame, 41);
+            assert_eq!(a.logic.timing.frame, 41);
 
             // Same logical combined-commit sequence as restore_decoded_logical_save.
             let StagedRestoreWorld {
@@ -173,13 +173,13 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
                 ..
             } = a;
             logic.finish_saved_snapshot_admission().unwrap();
-            let checked = runtime_world.preflight_native(&logic.world_services).unwrap();
+            let checked = runtime_world.preflight_native(&logic.services.world_services).unwrap();
             live.destroy_all_objects_immediate_with_effects_checked(&mut Default::default())
                 .unwrap();
             checked.publish_services();
             admit_staged_session_view(
-                &mut live.session_view,
-                &mut logic.session_view,
+                &mut live.view.session_view,
+                &mut logic.view.session_view,
                 owns_session_camera,
             );
             let previous = std::mem::replace(&mut live, logic);
@@ -188,14 +188,14 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
                 crate::authoritative_world::AuthorityProbe::capture(&live, 0),
                 expected_a
             );
-            assert!(!Arc::ptr_eq(&live.world_services, &live_services));
+            assert!(!Arc::ptr_eq(&live.services.world_services, &live_services));
             assert!(!crate::cnc_game_engine::runtime_world_stage::world_runtime_staging_active());
             live.destroy_all_objects_immediate_with_effects_checked(&mut Default::default())
                 .unwrap();
             live.reset();
             assert_eq!(live.host_objects().registered_len(), 0);
-            assert_eq!(live.frame, 0);
-            assert_eq!(live.combat_rules.session_sell_percentage, 0.37);
+            assert_eq!(live.timing.frame, 0);
+            assert_eq!(live.rules.combat_rules.session_sell_percentage, 0.37);
             assert!(live.get_players().is_empty());
         },
     );

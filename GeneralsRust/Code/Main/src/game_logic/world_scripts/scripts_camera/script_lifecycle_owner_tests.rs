@@ -46,8 +46,8 @@ fn roster(world: &mut GameLogic, name: &str, members: &[ObjectId]) {
     let team_id = team.read().unwrap().get_id();
     for id in members {
         let object = world.host_object_mut(*id).unwrap();
-        object.team_instance_name = name.into();
-        object.team_instance_id = Some(team_id);
+        object.identity.team_instance_name = name.into();
+        object.identity.team_instance_id = Some(team_id);
         team.write().unwrap().add_member(id.0);
     }
     team.write().unwrap().set_active();
@@ -114,7 +114,7 @@ fn named_special_power_uses_receiving_targets_and_stored_waypoint_height() {
             path_label3: String::new(),
             bi_directional: false,
         });
-        let terrain = world.world_services.terrain();
+        let terrain = world.services.world_services.terrain();
         {
             let mut terrain = terrain.write().unwrap();
             terrain.load_map_data(map);
@@ -148,7 +148,7 @@ fn named_special_power_uses_receiving_targets_and_stored_waypoint_height() {
             .add_kind_of(KindOf::FSSuperweapon)
             .set_health(4000.0);
         cannon
-            .special_power_modules
+            .powers.special_power_modules
             .push(SpecialPowerModuleMetadata {
                 source_index: 0,
                 module_tag: Some("ScriptPower".into()),
@@ -167,7 +167,7 @@ fn named_special_power_uses_receiving_targets_and_stored_waypoint_height() {
                 cash_bounty: None,
                 reference_object: None,
 });
-        world.templates.insert(cannon.name.clone(), cannon);
+        world.definitions.templates.insert(cannon.name.clone(), cannon);
         let source = world
             .create_object_for_player("NamedPowerCannon", 1, Vec3::new(20.0, 6.25, 30.0))
             .unwrap();
@@ -206,8 +206,8 @@ fn named_special_power_uses_receiving_targets_and_stored_waypoint_height() {
         ParameterType::Waypoint,
         "PowerWaypoint",
     );
-    assert!(peer.special_power_strikes.strikes_snapshot().is_empty());
-    let strikes = owner.special_power_strikes.strikes_snapshot();
+    assert!(peer.special_ops.special_power_strikes.strikes_snapshot().is_empty());
+    let strikes = owner.special_ops.special_power_strikes.strikes_snapshot();
     assert_eq!(strikes.len(), 1, "the authored action applies immediately");
     assert_eq!(strikes[0].source_object, source);
     assert_eq!(
@@ -221,14 +221,14 @@ fn named_special_power_uses_receiving_targets_and_stored_waypoint_height() {
         ParameterType::Unit,
         "PowerTarget",
     );
-    let strikes = peer.special_power_strikes.strikes_snapshot();
+    let strikes = peer.special_ops.special_power_strikes.strikes_snapshot();
     assert_eq!(strikes.len(), 1);
     assert_eq!(strikes[0].source_object, peer_source);
     assert_eq!(
         strikes[0].target_position,
         peer.host_object(peer_target).unwrap().get_position()
     );
-    assert_eq!(owner.special_power_strikes.strikes_snapshot().len(), 1);
+    assert_eq!(owner.special_ops.special_power_strikes.strikes_snapshot().len(), 1);
 }
 
 #[test]
@@ -258,7 +258,7 @@ fn named_delete_and_missing_kill_leave_same_id_peer_unchanged() {
 fn team_delete_living_uses_effectively_dead_state_instead_of_health() {
     let (mut owner, id, target) = world();
     roster(&mut owner, "OwnedLifecycle", &[id, target]);
-    owner.host_object_mut(id).unwrap().health.current = 0.0;
+    owner.host_object_mut(id).unwrap().active_body_ledger.health.current = 0.0;
     owner
         .host_object_mut(target)
         .unwrap()
@@ -324,10 +324,10 @@ fn team_kill_requires_the_exact_team_instance_not_only_the_prototype_name() {
     second.write().unwrap().add_member(id.0);
     {
         let object = owner.host_object_mut(id).unwrap();
-        object.team_instance_name = "SameNameLifecycle".into();
+        object.identity.team_instance_name = "SameNameLifecycle".into();
         // The roster scan starts at the newest instance, but the object backpointer
         // is exact instance identity. Matching prototype names must not alias it.
-        object.team_instance_id = Some(first_id);
+        object.identity.team_instance_id = Some(first_id);
     }
     let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
     execute(
@@ -341,7 +341,7 @@ fn team_kill_requires_the_exact_team_instance_not_only_the_prototype_name() {
         "C++ obj->getTeam() == this is pointer identity, not team-name equality"
     );
 
-    owner.host_object_mut(id).unwrap().team_instance_id = Some(second_id);
+    owner.host_object_mut(id).unwrap().identity.team_instance_id = Some(second_id);
     execute(
         &mut owner,
         &engine,
@@ -484,7 +484,7 @@ fn detached_mission_outcome_requires_a_victory_action_and_active_end_timer() {
         (ScriptActionType::Defeat, false),
     ] {
         let mut owner = GameLogic::new();
-        let engine = ScriptEngine::new_with_services(&owner.world_services).unwrap();
+        let engine = ScriptEngine::new_with_services(&owner.services.world_services).unwrap();
         engine.set_campaign_victorious(true);
         assert!(!scripted_campaign_win(engine.interpreter()));
         engine.set_campaign_victorious(!expected);
@@ -511,7 +511,7 @@ fn mission_end_timer_enqueues_one_clear_for_the_receiving_world() {
     let application = std::sync::Arc::new(ApplicationChannels::new());
     let mut owner = GameLogic::in_application(&application);
     let mut peer = GameLogic::in_application(&application);
-    let engine = ScriptEngine::new_with_services(&peer.world_services).unwrap();
+    let engine = ScriptEngine::new_with_services(&peer.services.world_services).unwrap();
     engine
         .friend_execute_action_with_driver_checked(
             &ScriptAction::new(ScriptActionType::Quickvictory),
@@ -522,28 +522,28 @@ fn mission_end_timer_enqueues_one_clear_for_the_receiving_world() {
         .unwrap();
     let saved = engine.interpreter().capture_continuation(Vec::new());
     assert_eq!(saved.end_game_timer, 1);
-    assert!(owner.replay_pending.take_lifecycle_messages_owned().is_empty());
-    assert!(peer.replay_pending.take_lifecycle_messages_owned().is_empty());
+    assert!(owner.timing.replay_pending.take_lifecycle_messages_owned().is_empty());
+    assert!(peer.timing.replay_pending.take_lifecycle_messages_owned().is_empty());
 
-    let restored = ScriptEngine::new_with_services(&peer.world_services).unwrap();
+    let restored = ScriptEngine::new_with_services(&peer.services.world_services).unwrap();
     restored.interpreter().restore_archive_continuation(&saved);
-    owner.frame = 1;
+    owner.timing.frame = 1;
     HostScriptExecutionDriver::with_test_effects(&mut owner, &restored, Default::default())
         .advance_frame()
         .unwrap();
-    let lifecycle = owner.replay_pending.take_lifecycle_messages_owned();
+    let lifecycle = owner.timing.replay_pending.take_lifecycle_messages_owned();
     assert!(matches!(
         lifecycle.as_slice(),
         [message] if matches!(message.get_type(), GameMessageType::ClearGameData)
     ));
-    assert!(peer.replay_pending.take_lifecycle_messages_owned().is_empty());
+    assert!(peer.timing.replay_pending.take_lifecycle_messages_owned().is_empty());
     assert_eq!(restored.interpreter().frame().mission_timers.end_game, 0);
-    owner.frame = 2;
+    owner.timing.frame = 2;
     HostScriptExecutionDriver::with_test_effects(&mut owner, &restored, Default::default())
         .advance_frame()
         .unwrap();
-    assert!(owner.replay_pending.take_lifecycle_messages_owned().is_empty());
-    assert!(peer.replay_pending.take_lifecycle_messages_owned().is_empty());
+    assert!(owner.timing.replay_pending.take_lifecycle_messages_owned().is_empty());
+    assert!(peer.timing.replay_pending.take_lifecycle_messages_owned().is_empty());
 }
 
 #[test]
@@ -625,9 +625,9 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
 
     let mut owner = GameLogic::new();
     let peer = GameLogic::new();
-    let mut interpreter = ScriptEngine::new_with_services(&peer.world_services).unwrap();
+    let mut interpreter = ScriptEngine::new_with_services(&peer.services.world_services).unwrap();
     interpreter.set_action_handler(Some(std::sync::Arc::new(MissionScriptActionHandler::new(
-        peer.scripting.mission_scripts.clone(),
+        peer.scenario.scripting.mission_scripts.clone(),
     ))));
     use ScriptActionType::*;
     let mut text = action(DisplayText, "SCRIPT:Text");
@@ -672,9 +672,9 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
             "victorious",
         ]
     );
-    assert_eq!(owner.scripting.new_script_messages, ["Localized text", "Briefing"]);
+    assert_eq!(owner.scenario.scripting.new_script_messages, ["Localized text", "Briefing"]);
     assert_eq!(
-        owner.cinematics.cinematic_text.as_ref().map(|(text, _)| text.as_str()),
+        owner.mission.cinematics.cinematic_text.as_ref().map(|(text, _)| text.as_str()),
         Some("Localized cinematic")
     );
     assert_eq!(
@@ -688,12 +688,12 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
     assert!(!owner.script_input_enabled());
     assert!(peer.script_input_enabled());
     assert!(
-        peer.scripting.mission_scripts
+        peer.scenario.scripting.mission_scripts
             .drain_named_timer_mutations()
             .is_empty()
     );
     assert!(
-        peer.scripting.mission_scripts
+        peer.scenario.scripting.mission_scripts
             .drain_popup_message_requests()
             .is_empty()
     );
@@ -715,7 +715,7 @@ fn named_kill_topple_callback_reads_only_the_supplied_interpreter() {
     let id = owner
         .create_object("AuthoredToppleTarget", Team::Neutral, Vec3::ZERO)
         .unwrap();
-    owner.host_object_mut(id).unwrap().name = "ToppleTarget".into();
+    owner.host_object_mut(id).unwrap().identity.name = "ToppleTarget".into();
     owner.initialize_receiving_named_cache_for_fixture();
     let supplied = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
     let foreign = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
@@ -761,7 +761,7 @@ fn named_kill_topple_callback_reads_only_the_supplied_interpreter() {
     let topple = owner
         .host_object(id)
         .unwrap()
-        .collapse.structure_topple_data
+        .display.collapse.structure_topple_data
         .as_ref()
         .unwrap();
     assert_eq!(topple.dir_x, 0.0);
@@ -793,7 +793,7 @@ fn player_kill_targets_exact_same_faction_owner_and_missing_is_inert() {
     );
     assert!(!owner.host_object(id).unwrap().is_alive());
     assert!(owner.host_object(other).unwrap().is_alive());
-    assert!(owner.players[&3].is_alive);
+    assert!(owner.roster.players[&3].is_alive);
     assert!(!owner.host_object(center).unwrap().is_alive());
     // The victory pass follows the script and observes the now-empty base.
     // Preserve the original trigger and its pre-cleanup building count.

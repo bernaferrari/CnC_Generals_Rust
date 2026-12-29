@@ -51,7 +51,7 @@ impl GameLogic {
                 if !self.objects.is_resting(&unit.id) || !unit.has_ai_update_interface() {
                     return true;
                 }
-                let team = unit.team_instance_name.trim();
+                let team = unit.identity.team_instance_name.trim();
                 !team.is_empty() && factory.as_deref().and_then(|f| f.find_team_prototype(team))
                     .is_none_or(|p| p.get_attack_priority_name().as_str().is_empty()
                         && (unit.orders.ai_attitude != 0 || attitude_to_i8(p.get_initial_team_attitude()) == 0))
@@ -62,11 +62,11 @@ impl GameLogic {
                     (!name.is_empty()).then_some(name)
                 } else if !unit.is_alive() || !unit.has_ai_update_interface() {
                     None
-                } else if unit.team_instance_name.trim().is_empty() {
+                } else if unit.identity.team_instance_name.trim().is_empty() {
                     need_default_name.push(id);
                     None
                 } else {
-                    let trimmed = unit.team_instance_name.trim();
+                    let trimmed = unit.identity.team_instance_name.trim();
                     if !has_last_team || last_team_name.as_str() != trimmed {
                         last_team_name.clear();
                         last_team_name.push_str(trimmed);
@@ -139,7 +139,7 @@ impl GameLogic {
         &mut self,
         info: std::sync::Arc<AttackPriorityInfo>,
     ) {
-        self.combat_priorities
+        self.rules.combat_priorities
             .insert(info.name.to_ascii_lowercase(), info);
     }
 
@@ -158,7 +158,7 @@ impl GameLogic {
     /// Resolve AttackPriorityInfo for a unit (None = default closest-only).
     pub fn attack_priority_info_for(&self, unit_id: ObjectId) -> Option<&AttackPriorityInfo> {
         let name = self.objects.get(&unit_id)?.orders.attack_priority_set.as_ref()?;
-        self.combat_priorities
+        self.rules.combat_priorities
             .get(&name.to_ascii_lowercase())
             .map(std::sync::Arc::as_ref)
     }
@@ -188,7 +188,7 @@ impl GameLogic {
         &self,
         object_id: ObjectId,
     ) -> Option<std::sync::Arc<std::sync::RwLock<gamelogic::team::Team>>> {
-        let identity = self.objects.get(&object_id)?.team_instance_id?;
+        let identity = self.objects.get(&object_id)?.identity.team_instance_id?;
         self.team_factory
             .lock()
             .ok()?
@@ -224,7 +224,7 @@ impl GameLogic {
             .objects
             .get(&actor)
             .expect("actor")
-            .team_instance_id
+            .identity.team_instance_id
             .and_then(|identity| factory.instances().find_by_id(identity));
         if let Some(previous) = previous {
             previous
@@ -236,8 +236,8 @@ impl GameLogic {
         let object = self.objects.get_mut(&actor).expect("actor");
         let _ = team.set_controlling_player_id_for_owned_members(object.owner_player_id);
         team.restore_owned_members(&[actor.0]);
-        object.team_instance_id = Some(team.get_id());
-        object.team_instance_name = name.into();
+        object.identity.team_instance_id = Some(team.get_id());
+        object.identity.team_instance_name = name.into();
     }
 
     #[cfg(test)]
@@ -305,7 +305,7 @@ impl GameLogic {
                     || (target.status.stealthed
                         && !target.status.detected
                         && !target.status.disguised)
-                    || target.contained_by.is_some()
+                    || target.transit.contained_by.is_some()
                     || target.is_kind_of(KindOf::Aircraft)
             }
         };
@@ -337,7 +337,7 @@ impl GameLogic {
             .ok()
             .and_then(|team| team.get_controlling_player_id());
         if !owner_pid
-            .and_then(|pid| self.players.get(&pid))
+            .and_then(|pid| self.roster.players.get(&pid))
             .is_some_and(|p| !p.is_human && !p.is_observer)
         {
             return;

@@ -121,14 +121,14 @@ impl Strategy {
         // A style that loses is given up early, but not at the first setback.
         const LOST: u32 = 2;
         const MINUTE: u32 = 60 * 30;
-        let now = world.frame;
+        let now = world.timing.frame;
         let first = self.until == 0;
         if now < self.until && self.beaten < LOST { return; }
         let beaten = self.beaten >= LOST;
         self.beaten = 0;
-        self.until = now + world.logic_random.next_int(3 * MINUTE as i32, 6 * MINUTE as i32) as u32;
+        self.until = now + world.timing.logic_random.next_int(3 * MINUTE as i32, 6 * MINUTE as i32) as u32;
         // What has worked may well go on for another while.
-        if !first && !beaten && world.logic_random.next_int(0, 2) == 0 { return; }
+        if !first && !beaten && world.timing.logic_random.next_int(0, 2) == 0 { return; }
         let styles: Vec<_> = Style::ALL.into_iter().filter(|&style| (first || style != self.style)
             && (can_fly || style != Style::Air)
             // Building up in peace is something for the beginning.
@@ -136,7 +136,7 @@ impl Strategy {
         // Rather one that suits the enemy he has seen, but never surely.
         let weight = |style: Style| 100 + (100. * self.suits(style)) as i32;
         let total: i32 = styles.iter().map(|&style| weight(style)).sum();
-        let mut draw = world.logic_random.next_int(0, total - 1);
+        let mut draw = world.timing.logic_random.next_int(0, total - 1);
         for style in styles {
             if draw < weight(style) { self.style = style; return; }
             draw -= weight(style);
@@ -174,9 +174,9 @@ impl Strategy {
 
 /// How much a unit does against infantry, vehicles and aircraft: 1 is fair.
 fn good_against(world: &GameLogic, template: &ThingTemplate) -> [f32; ARMS] {
-    let names = [&template.primary_weapon_name, &template.secondary_weapon_name];
+    let names = [&template.weapons.primary_weapon_name, &template.weapons.secondary_weapon_name];
     let mut good = [0f32; ARMS];
-    for rule in names.into_iter().flatten().filter_map(|name| world.combat_rules.weapon_definitions.as_ref()?.get_by_name(name)) {
+    for rule in names.into_iter().flatten().filter_map(|name| world.rules.combat_rules.weapon_definitions.as_ref()?.get_by_name(name)) {
         let [foot, armor] = match rule.damage_type {
             DamageType::SmallArms | DamageType::Gattling | DamageType::ComancheVulcan | DamageType::Sniper | DamageType::Flame
             | DamageType::MolotovCocktail | DamageType::Poison | DamageType::Radiation | DamageType::Melee => [1.5, 0.5],
@@ -200,8 +200,8 @@ impl AIPlayer {
         let weights: Vec<i32> = teams.iter().map(|(name, rank)| {
             let (mut price, mut liked) = (0., 0.);
             for (unit, least, most) in self.prototype_unit_infos(name) {
-                let Some(template) = world.templates.get(&unit) else { continue };
-                let cost = template.build_cost.supplies.max(100) as f32 * (least + most).max(1) as f32;
+                let Some(template) = world.definitions.templates.get(&unit) else { continue };
+                let cost = template.construction.build_cost.supplies.max(100) as f32 * (least + most).max(1) as f32;
                 price += cost;
                 liked += cost * self.general.strategy.wants(world, template);
             }
@@ -209,7 +209,7 @@ impl AIPlayer {
             let rank = 1. / (1. + (highest - rank).max(0) as f32 / 5.);
             1 + (1_000. * liked * liked * rank) as i32
         }).collect();
-        let mut draw = world.logic_random.next_int(0, weights.iter().sum::<i32>() - 1);
+        let mut draw = world.timing.logic_random.next_int(0, weights.iter().sum::<i32>() - 1);
         teams.iter().zip(weights).find(|(_, weight)| { let here = draw < *weight; draw -= weight; here }).map(|(team, _)| team.0.clone())
     }
 }
@@ -225,7 +225,7 @@ mod tests {
         let mut strategy = Strategy::default();
         let mut tried = std::collections::BTreeSet::new();
         for minute in 0..60 {
-            world.frame = minute * 60 * 30;
+            world.timing.frame = minute * 60 * 30;
             strategy.think(&world, true);
             tried.insert(format!("{:?}", strategy.style));
         }
@@ -234,7 +234,7 @@ mod tests {
         strategy.beaten = 2;
         strategy.think(&world, true);
         assert_ne!(strategy.style, before);
-        assert!(world.frame <= until, "long before he would have thought again");
+        assert!(world.timing.frame <= until, "long before he would have thought again");
     }
 
     #[test]

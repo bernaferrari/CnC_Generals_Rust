@@ -62,18 +62,18 @@ fn tick(engine: &ScriptEngine, world: &mut GameLogic) -> i32 {
             &mut HostScriptExecutionDriver::with_interpreter(world, engine),
         )
         .unwrap();
-    world.frame += 1;
+    world.timing.frame += 1;
     engine.get_counter("ObservedTech").unwrap().value
 }
 
 fn world() -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
-    world.bounds.world_min = Vec3::ZERO;
-    world.bounds.world_max = Vec3::splat(1000.0);
+    world.battle.bounds.world_min = Vec3::ZERO;
+    world.battle.bounds.world_max = Vec3::splat(1000.0);
     world.add_player(Player::new(1, Team::USA, "Viewer", true).with_script_identity("Viewer"));
     world.add_player(Player::new(2, Team::USA, "Other", false).with_script_identity("Other"));
     world
-        .players
+        .roster.players
         .get_mut(&1)
         .unwrap()
         .set_map_relationship(2, Relationship::Enemies);
@@ -91,7 +91,7 @@ fn world() -> (GameLogic, ObjectId) {
         .unwrap()
         .set_trigger_areas(&[trigger.clone()]);
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -101,11 +101,11 @@ fn world() -> (GameLogic, ObjectId) {
         .add_kind_of(KindOf::TechBuilding)
         .add_kind_of(KindOf::Structure)
         .set_health(100.0);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object_for_player("OwnedTech", 2, Vec3::new(10.0, 500.0, 10.0))
         .unwrap();
-    world.host_object_mut(id).unwrap().team_instance_name = "OtherTechTeam".into();
+    world.host_object_mut(id).unwrap().identity.team_instance_name = "OtherTechTeam".into();
     (world, id)
 }
 
@@ -124,15 +124,15 @@ fn admitted_world(mode: GameMode, relationship: Relationship) -> (GameLogic, Obj
     ]);
     let config = crate::skirmish_config::lobby_definition_tests::slot_config(&world, &config);
     crate::skirmish_config::apply_skirmish_config_for_mode(&mut world, &config, mode).unwrap();
-    assert_eq!(world.players[&0].map_side.map_player_name, "player0");
-    assert_eq!(world.players[&3].map_side.map_player_name, "player3");
+    assert_eq!(world.roster.players[&0].map_side.map_player_name, "player0");
+    assert_eq!(world.roster.players[&3].map_side.map_player_name, "player3");
     world
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .set_map_relationship(3, relationship);
-    world.bounds.world_min = Vec3::ZERO;
-    world.bounds.world_max = Vec3::splat(1000.0);
+    world.battle.bounds.world_min = Vec3::ZERO;
+    world.battle.bounds.world_max = Vec3::splat(1000.0);
     let trigger = game_engine::polygon_trigger::PolygonTrigger::new(
         1,
         "HomeBase".into(),
@@ -169,14 +169,14 @@ fn admitted_world(mode: GameMode, relationship: Relationship) -> (GameLogic, Obj
         world.sync_legacy_sides_list_from_dicts(&[civilian, faction], &[], &[], &[], None);
     assert!(world.sync_legacy_team_factory_from_team_dicts(&team_definitions));
     assert_eq!(
-        world.player_setup.prepared_map_sides.find_side_info(
+        world.definitions.player_setup.prepared_map_sides.find_side_info(
             "player0",
             game_engine::common::well_known_keys::key_player_name
         ),
         Some(1)
     );
     assert_eq!(
-        world.player_setup.prepared_map_sides.find_side_info(
+        world.definitions.player_setup.prepared_map_sides.find_side_info(
             "player3",
             game_engine::common::well_known_keys::key_player_name
         ),
@@ -199,10 +199,10 @@ fn live_tech_condition_ignores_foreign_registry_and_world_lifecycle() {
             let (mut first, id) = world();
             let (mut second, other) = world();
             assert_eq!(id, other);
-            first.match_rules.game_mode = GameMode::Skirmish;
-            second.match_rules.game_mode = GameMode::Skirmish;
+            first.rules.match_rules.game_mode = GameMode::Skirmish;
+            second.rules.match_rules.game_mode = GameMode::Skirmish;
             second
-                .players
+                .roster.players
                 .get_mut(&1)
                 .unwrap()
                 .set_map_relationship(2, Relationship::Allies);
@@ -221,7 +221,7 @@ fn live_tech_condition_ignores_foreign_registry_and_world_lifecycle() {
             // Completed searches latch independently, including a false search.
             first.set_fixture_object_position(id, Vec3::splat(900.0));
             second
-                .players
+                .roster.players
                 .get_mut(&1)
                 .unwrap()
                 .set_map_relationship(2, Relationship::Enemies);
@@ -229,7 +229,7 @@ fn live_tech_condition_ignores_foreign_registry_and_world_lifecycle() {
             assert_eq!(tick(&second_engine, &mut second), 0);
             second.reset();
             assert_eq!(tick(&first_engine, &mut first), 3);
-            let viewer = first.players.remove(&1).unwrap();
+            let viewer = first.roster.players.remove(&1).unwrap();
             assert_eq!(
                 tick(&first_engine, &mut first),
                 3,
@@ -260,10 +260,10 @@ fn admitted_sparse_lobby_and_replay_names_drive_tech_queries_after_restore() {
                 let (mut enemy_world, id) = admitted_world(mode, Relationship::Enemies);
                 let (mut ally_world, peer_id) = admitted_world(mode, Relationship::Allies);
                 assert_eq!(id, peer_id, "same-ID worlds use independent admissions");
-                assert_eq!(enemy_world.players[&3].map_side.map_player_name, "player3");
+                assert_eq!(enemy_world.roster.players[&3].map_side.map_player_name, "player3");
                 assert_eq!(
                     enemy_world
-                        .player_setup.prepared_map_sides
+                        .definitions.player_setup.prepared_map_sides
                         .get_side_info(2)
                         .unwrap()
                         .get_dict()
@@ -289,10 +289,10 @@ fn admitted_sparse_lobby_and_replay_names_drive_tech_queries_after_restore() {
                 snapshotter
                     .restore_from_snapshot(&decoded, &mut restored)
                     .unwrap();
-                assert_eq!(restored.players[&0].map_side.map_player_name, "player0");
-                assert_eq!(restored.players[&3].map_side.map_player_name, "player3");
+                assert_eq!(restored.roster.players[&0].map_side.map_player_name, "player0");
+                assert_eq!(restored.roster.players[&3].map_side.map_player_name, "player3");
                 assert_eq!(
-                    restored.player_setup.prepared_map_sides.find_side_info(
+                    restored.definitions.player_setup.prepared_map_sides.find_side_info(
                         "player3",
                         game_engine::common::well_known_keys::key_player_name
                     ),
@@ -373,10 +373,10 @@ fn live_tech_search_preserves_center_distance_and_team_affiliation() {
                 1,
                 "altitude does not affect FROM_CENTER_2D"
             );
-            world.players.get_mut(&1).unwrap().is_alive = false;
-            world.players.get_mut(&2).unwrap().is_alive = false;
+            world.roster.players.get_mut(&1).unwrap().is_alive = false;
+            world.roster.players.get_mut(&2).unwrap().is_alive = false;
             world
-                .players
+                .roster.players
                 .get_mut(&1)
                 .unwrap()
                 .set_map_relationship(2, Relationship::Allies);
@@ -385,10 +385,10 @@ fn live_tech_search_preserves_center_distance_and_team_affiliation() {
                 0,
                 "defeat does not erase stored affiliation"
             );
-            world.players.get_mut(&1).unwrap().is_alive = true;
-            world.players.get_mut(&2).unwrap().is_alive = true;
+            world.roster.players.get_mut(&1).unwrap().is_alive = true;
+            world.roster.players.get_mut(&2).unwrap().is_alive = true;
             world
-                .players
+                .roster.players
                 .get_mut(&1)
                 .unwrap()
                 .set_map_relationship(2, Relationship::Enemies);
@@ -399,9 +399,9 @@ fn live_tech_search_preserves_center_distance_and_team_affiliation() {
                 "C++ tech filters do not reject dead objects"
             );
             world.host_object_mut(id).unwrap().status.effectively_dead = false;
-            let target_team = world.host_object(id).unwrap().team_instance_id.unwrap();
+            let target_team = world.host_object(id).unwrap().identity.team_instance_id.unwrap();
             world
-                .players
+                .roster.players
                 .get_mut(&1)
                 .unwrap()
                 .set_team_relationship_override(target_team, Relationship::Allies);
@@ -411,7 +411,7 @@ fn live_tech_search_preserves_center_distance_and_team_affiliation() {
                 "team override precedes player relation"
             );
             world
-                .players
+                .roster.players
                 .get_mut(&1)
                 .unwrap()
                 .set_team_relationship_override(target_team, Relationship::Neutral);
@@ -454,14 +454,14 @@ fn owned_tech_aliases_use_explicit_current_player_and_enemy_perimeter() {
             use generals_sim::scripting::driver::ScriptExecutionDriver;
             use generals_sim::scripting::world::ScriptOwnerQuery;
             let (mut world, id) = world();
-            world.players.get_mut(&1).unwrap().start_position = 2;
-            world.players.get_mut(&2).unwrap().start_position = 5;
-            world.players.get_mut(&1).unwrap().map_side.is_skirmish_ai = true;
+            world.roster.players.get_mut(&1).unwrap().start_position = 2;
+            world.roster.players.get_mut(&2).unwrap().start_position = 5;
+            world.roster.players.get_mut(&1).unwrap().map_side.is_skirmish_ai = true;
             world
-                .ai_manager
+                .behavior.ai_manager
                 .add_ai_player(1, Team::USA, crate::ai::AIDifficulty::Easy);
             world
-                .ai_manager
+                .behavior.ai_manager
                 .ai_players
                 .get_mut(&1)
                 .unwrap()
@@ -519,7 +519,7 @@ fn owned_tech_aliases_use_explicit_current_player_and_enemy_perimeter() {
             // SIDE determines affiliation; perimeter still uses CURRENT player.
             world.host_object_mut(id).unwrap().owner_player_id = Some(1);
             world
-                .players
+                .roster.players
                 .get_mut(&2)
                 .unwrap()
                 .set_map_relationship(1, Relationship::Enemies);
@@ -542,7 +542,7 @@ fn owned_tech_aliases_use_explicit_current_player_and_enemy_perimeter() {
                 "faction is not a player identity"
             );
             world.host_object_mut(id).unwrap().owner_player_id = Some(2);
-            world.players.get_mut(&1).unwrap().map_side.map_player_name = "AuthoredViewer".into();
+            world.roster.players.get_mut(&1).unwrap().map_side.map_player_name = "AuthoredViewer".into();
             assert_eq!(
                 query(
                     &mut world,
@@ -564,10 +564,10 @@ fn owned_tech_aliases_use_explicit_current_player_and_enemy_perimeter() {
             );
             // Exact authored names resolve through receiving Players, not by
             // parsing a player suffix as a host ID.
-            world.players.get_mut(&2).unwrap().map_side.map_player_name = "AuthoredOther".into();
-            let mut sparse_viewer = world.players.remove(&1).unwrap();
+            world.roster.players.get_mut(&2).unwrap().map_side.map_player_name = "AuthoredOther".into();
+            let mut sparse_viewer = world.roster.players.remove(&1).unwrap();
             sparse_viewer.id = 3;
-            world.players.insert(3, sparse_viewer);
+            world.roster.players.insert(3, sparse_viewer);
             for mode in [
                 GameMode::Skirmish,
                 GameMode::Multiplayer,
@@ -575,7 +575,7 @@ fn owned_tech_aliases_use_explicit_current_player_and_enemy_perimeter() {
                 GameMode::Internet,
                 GameMode::Replay,
             ] {
-                world.match_rules.game_mode = mode;
+                world.rules.match_rules.game_mode = mode;
                 let mut driver = HostScriptExecutionDriver::new(&mut world);
                 assert_eq!(
                     driver.condition_player_id("AuthoredViewer", 0, Some("AuthoredViewer")),

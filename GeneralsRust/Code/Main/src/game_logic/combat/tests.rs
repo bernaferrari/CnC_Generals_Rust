@@ -21,7 +21,7 @@ pub(in crate::game_logic) mod tests {
         map.height = 32;
         map.heightmap = vec![0; 1024];
         map.boundaries = vec![glam::IVec2::new(32, 32)];
-        world.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+        world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
         world.initialize_receiving_partition_grid().unwrap();
     }
 
@@ -70,7 +70,7 @@ pub(in crate::game_logic) mod tests {
         }
         let mut obj = Object::new(tmpl, id, team);
         obj.set_position(pos);
-        obj.selection_radius = radius;
+        obj.display.selection_radius = radius;
         obj
     }
 

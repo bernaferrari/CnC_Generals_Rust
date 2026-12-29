@@ -59,7 +59,7 @@ impl GameLogic {
                 }
             }
         }
-        let Some(player) = controller.and_then(|id| self.players.get(&id)) else {
+        let Some(player) = controller.and_then(|id| self.roster.players.get(&id)) else {
             return Ok(());
         };
         let default_name = self.default_host_team_instance_name(Some(player.id), player.team);
@@ -90,8 +90,8 @@ impl GameLogic {
             let Some(object) = self.host_object_mut(ObjectId(id)) else {
                 continue;
             };
-            object.team_instance_name = default_name.clone();
-            object.team_instance_id = Some(destination_id);
+            object.identity.team_instance_name = default_name.clone();
+            object.identity.team_instance_id = Some(destination_id);
             object.apply_named_team_ai_profile(&team_factory, true);
 
             // No controlling-player change occurs in this operation. The

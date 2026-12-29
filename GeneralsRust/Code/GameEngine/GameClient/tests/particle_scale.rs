@@ -52,8 +52,8 @@ fn global_particle_scale_is_read_when_particles_are_generated() {
     {
         let global = ensure_global_data();
         let mut data = global.write();
-        data.use_fx = true;
-        data.particle_scale = 2.0;
+        data.media.use_fx = true;
+        data.particles.particle_scale = 2.0;
     }
 
     manager.update(0, 1);

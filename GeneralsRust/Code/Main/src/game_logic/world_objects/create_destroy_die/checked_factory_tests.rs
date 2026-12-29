@@ -71,12 +71,12 @@ Object GenerationChild
  KindOf = INFANTRY
 End
 "#))]).unwrap();
-        let parent = world.templates["GenerationHive"].clone();
+        let parent = world.definitions.templates["GenerationHive"].clone();
         let parent = world.add_object(Object::new(parent, ObjectId(701), Team::GLA));
-        let child_template = world.templates["GenerationChild"].clone();
+        let child_template = world.definitions.templates["GenerationChild"].clone();
         let child = world.add_object(Object::new(child_template, ObjectId(702), Team::GLA));
-        let generation = world.host_object(child).unwrap().visual_object_generation;
-        world.host_object_mut(parent).unwrap().spawn_behavior.spawn_point_exit.restore(vec![Some((child, generation))]);
+        let generation = world.host_object(child).unwrap().display.visual_object_generation;
+        world.host_object_mut(parent).unwrap().life.spawn_behavior.spawn_point_exit.restore(vec![Some((child, generation))]);
         (world, parent, child)
     }
     let (mut world, parent, child) = owner("SpawnPoint");
@@ -93,25 +93,25 @@ End
     );
     assert_eq!((parent, child), (peer_parent, peer_child));
     let bones = [(Vec3::new(9.0, 0.0, 0.0), 0.0)];
-    world.host_object_mut(parent).unwrap().spawn_behavior.spawn_point_exit.initialize(bones.to_vec());
-    peer.host_object_mut(peer_parent).unwrap().spawn_behavior.spawn_point_exit.initialize(bones.to_vec());
-    let parent_generation = world.host_object(parent).unwrap().visual_object_generation;
+    world.host_object_mut(parent).unwrap().life.spawn_behavior.spawn_point_exit.initialize(bones.to_vec());
+    peer.host_object_mut(peer_parent).unwrap().life.spawn_behavior.spawn_point_exit.initialize(bones.to_vec());
+    let parent_generation = world.host_object(parent).unwrap().display.visual_object_generation;
     let temporarily_removed = world.objects.remove(&parent).unwrap();
     assert!(world.host_object(parent).is_none());
     assert!(world.objects.insert(parent, temporarily_removed).is_none());
-    assert_eq!(world.host_object(parent).unwrap().visual_object_generation, parent_generation);
-    assert_eq!(world.host_object(parent).unwrap().spawn_behavior.spawn_point_exit.poses(), Some(&bones[..]));
+    assert_eq!(world.host_object(parent).unwrap().display.visual_object_generation, parent_generation);
+    assert_eq!(world.host_object(parent).unwrap().life.spawn_behavior.spawn_point_exit.poses(), Some(&bones[..]));
     assert!(!world.reserve_spawn_point_exit(parent));
     assert!(!peer.reserve_spawn_point_exit(peer_parent));
-    let source_exit = world.host_object(parent).unwrap().spawn_behavior.spawn_point_exit.clone();
+    let source_exit = world.host_object(parent).unwrap().life.spawn_behavior.spawn_point_exit.clone();
     assert!(source_exit.first_free().is_none());
-    let old_generation = world.host_object(child).unwrap().visual_object_generation;
+    let old_generation = world.host_object(child).unwrap().display.visual_object_generation;
     world.destroy_object(child).unwrap();
     world.process_destroy_list();
     assert!(world.host_object(child).is_none());
-    let child_template = world.templates["GenerationChild"].clone();
+    let child_template = world.definitions.templates["GenerationChild"].clone();
     world.try_add_object(Object::new(child_template, child, Team::GLA)).unwrap();
-    assert_ne!(world.host_object(child).unwrap().visual_object_generation, old_generation);
+    assert_ne!(world.host_object(child).unwrap().display.visual_object_generation, old_generation);
     assert!(world.reserve_spawn_point_exit(parent));
     assert!(!peer.reserve_spawn_point_exit(peer_parent));
     // A foreign producer clone has the same numeric parent/child IDs and may
@@ -121,19 +121,19 @@ End
     // foreign producer is rebuilt on the peer's template while carrying the
     // source world's cached geometry, occupant leases and generation.
     let source = world.host_object(parent).unwrap();
-    let mut foreign = Object::new(peer.templates["GenerationHive"].clone(), parent, Team::GLA);
-    foreign.spawn_behavior.spawn_point_exit = source_exit;
-    foreign.visual_object_generation = source.visual_object_generation;
-    assert_eq!(foreign.spawn_behavior.spawn_point_exit.poses(), Some(&bones[..]));
-    assert_eq!(foreign.spawn_behavior.spawn_point_exit.occupants(), &[Some((child, old_generation))]);
+    let mut foreign = Object::new(peer.definitions.templates["GenerationHive"].clone(), parent, Team::GLA);
+    foreign.life.spawn_behavior.spawn_point_exit = source_exit;
+    foreign.display.visual_object_generation = source.display.visual_object_generation;
+    assert_eq!(foreign.life.spawn_behavior.spawn_point_exit.poses(), Some(&bones[..]));
+    assert_eq!(foreign.life.spawn_behavior.spawn_point_exit.occupants(), &[Some((child, old_generation))]);
     peer.destroy_object(peer_parent).unwrap();
     peer.process_destroy_list();
     peer.try_add_object(foreign).unwrap();
     let admitted = peer.host_object(peer_parent).unwrap();
-    assert!(admitted.spawn_behavior.spawn_point_exit.poses().is_none());
-    assert!(admitted.spawn_behavior.spawn_point_exit.occupants().is_empty());
+    assert!(admitted.life.spawn_behavior.spawn_point_exit.poses().is_none());
+    assert!(admitted.life.spawn_behavior.spawn_point_exit.occupants().is_empty());
     assert!(!peer.reserve_spawn_point_exit(peer_parent));
-    peer.host_object_mut(peer_parent).unwrap().spawn_behavior.spawn_point_exit.initialize(bones.to_vec());
+    peer.host_object_mut(peer_parent).unwrap().life.spawn_behavior.spawn_point_exit.initialize(bones.to_vec());
     assert!(peer.reserve_spawn_point_exit(peer_parent));
     assert!(peer.host_object(peer_child).is_some());
     let tail = crate::save_load::SnapshotBuilder::new().create_world_snapshot(&world).unwrap();
@@ -208,7 +208,7 @@ End
             assert_eq!(peer.next_object_id_for_snapshot(), next);
             for (world, id) in [(&world, existing), (&peer, peer_existing)] {
                 assert_eq!(world.host_objects().registered_values().count(), 1);
-                assert_eq!(world.host_object(id).unwrap().template_name, "ExistingPeer");
+                assert_eq!(world.host_object(id).unwrap().identity.template_name, "ExistingPeer");
                 assert!(world.host_object(next).is_none());
             }
             assert_eq!(world.get_player(1).unwrap().statistics.score_keeper().snapshot(), world_score);
@@ -271,11 +271,11 @@ fn known_receiving_garrison_child_is_validated_without_a_host_template_cache_ent
                 Player::new(1, Team::USA, "CheckedOwner", true)
                     .with_script_identity("CheckedOwner"),
             );
-            world.templates.remove("CheckedBad");
-            assert!(!world.templates.contains_key("CheckedBad"));
+            world.definitions.templates.remove("CheckedBad");
+            assert!(!world.definitions.templates.contains_key("CheckedBad"));
             assert!(
                 world
-                    .object_content.receiving_module_content
+                    .definitions.object_content.receiving_module_content
                     .as_ref()
                     .unwrap()
                     .admitted_template("CheckedBad")
@@ -297,14 +297,14 @@ fn known_receiving_garrison_child_is_validated_without_a_host_template_cache_ent
                 ObjectId(parent.0.wrapping_add(1))
             );
             assert_eq!(
-                world.host_object(parent).unwrap().template_name,
+                world.host_object(parent).unwrap().identity.template_name,
                 "CheckedParent"
             );
             assert!(
                 !world
                     .host_objects()
                     .registered_values()
-                    .any(|actor| actor.template_name == "CheckedBad")
+                    .any(|actor| actor.identity.template_name == "CheckedBad")
             );
         },
     );
@@ -389,14 +389,14 @@ fn actual_map_rejects_nested_garrison_body_error_before_later_objects() {
                     &mut self,
                     source: &crate::game_logic::NativeObjectRetirement<'_>,
                 ) -> Result<(), String> {
-                    assert_eq!(source.object.template_name, "CheckedParent");
-                    assert_eq!(source.object.health.current, 100.0);
+                    assert_eq!(source.object.identity.template_name, "CheckedParent");
+                    assert_eq!(source.object.active_body_ledger.health.current, 100.0);
                     assert!(source.object.status.destroyed);
                     assert!(
                         !source.object.status.on_die_started,
                         "failed map cleanup is direct deletion, not body death"
                     );
-                    assert_ne!(source.object.visual_object_generation, 0);
+                    assert_ne!(source.object.display.visual_object_generation, 0);
                     assert!(!source.live_objects.contains_key(&source.object.id));
                     assert!(
                         !source
@@ -405,7 +405,7 @@ fn actual_map_rejects_nested_garrison_body_error_before_later_objects() {
                             .contains(&source.object.id)
                     );
                     self.parent_token =
-                        std::sync::Arc::downgrade(&source.object.visual_draw_identity_token);
+                        std::sync::Arc::downgrade(&source.object.display.visual_draw_identity_token);
                     self.retired.push(source.object.id);
                     Ok(())
                 }
@@ -463,7 +463,7 @@ fn actual_map_rejects_nested_garrison_body_error_before_later_objects() {
                     )
                     .expect("nested Body rejection completes its map cleanup")
             );
-            assert!(!world.map_load.map_loaded);
+            assert!(!world.scenario.map_load.map_loaded);
             assert_eq!(
                 world.next_object_id_for_snapshot(),
                 ObjectId(parent_id.0.wrapping_add(1)),
@@ -497,13 +497,13 @@ fn actual_map_rejects_nested_garrison_body_error_before_later_objects() {
                 !world
                     .host_objects()
                     .registered_values()
-                    .any(|object| object.template_name == "CheckedBad")
+                    .any(|object| object.identity.template_name == "CheckedBad")
             );
             assert!(
                 !world
                     .host_objects()
                     .registered_values()
-                    .any(|object| object.template_name == "CheckedAfter"),
+                    .any(|object| object.identity.template_name == "CheckedAfter"),
                 "later map objects must not run after constructor failure"
             );
         },
@@ -558,19 +558,19 @@ fn exact_script_propagates_nested_garrison_error_before_following_action() {
                 world
                     .host_objects()
                     .registered_values()
-                    .any(|object| object.template_name == "CheckedParent")
+                    .any(|object| object.identity.template_name == "CheckedParent")
             );
             assert!(
                 !world
                     .host_objects()
                     .registered_values()
-                    .any(|object| object.template_name == "CheckedBad")
+                    .any(|object| object.identity.template_name == "CheckedBad")
             );
             assert!(
                 !world
                     .host_objects()
                     .registered_values()
-                    .any(|object| object.template_name == "CheckedAfter")
+                    .any(|object| object.identity.template_name == "CheckedAfter")
             );
             assert_eq!(engine.get_calling_team_id(), None);
         },
@@ -592,10 +592,10 @@ fn native_world_requires_receiver_but_same_id_headless_peer_remains_independent(
             let mut native = GameLogic::new();
             let mut headless = GameLogic::new();
             native
-                .templates
+                .definitions.templates
                 .insert("OwnerContractActor".into(), actor());
             headless
-                .templates
+                .definitions.templates
                 .insert("OwnerContractActor".into(), actor());
             native.require_native_drawable_owner();
             let requested = Vec3::new(37.0, 0.0, 53.0);

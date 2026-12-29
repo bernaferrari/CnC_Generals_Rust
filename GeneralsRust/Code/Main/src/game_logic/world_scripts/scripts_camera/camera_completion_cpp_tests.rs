@@ -42,21 +42,21 @@ fn receiving_camera_completion_and_look_at_match_original_cpp_component() {
         assert_eq!(row.len(), 8);
         let [mask, filter, mode, before, after, rotate, pitch, zoom]: [usize; 8] =
             row.try_into().unwrap();
-        world.session_view.camera.rotation_registers =
+        world.view.session_view.camera.rotation_registers =
             crate::presentation_frame::camera::registers::RotationRegisters::import_v7_scalar(
                 world
-                    .session_view
+                    .view.session_view
                     .camera
                     .rotation_registers
                     .scalar_start()
                     .unwrap_or(0.),
                 (mask & 1 != 0).then_some(1.),
             );
-        world.session_view.camera.camera_pitch_target = (mask & 2 != 0).then_some(1.);
-        world.session_view.camera.camera_zoom_target = (mask & 4 != 0).then_some(1.);
-        world.session_view.scripted.script_camera_freeze_time = true;
-        world.session_view.filter.set_filter(filters[filter]);
-        world.session_view.filter.set_mode(modes[mode]);
+        world.view.session_view.camera.camera_pitch_target = (mask & 2 != 0).then_some(1.);
+        world.view.session_view.camera.camera_zoom_target = (mask & 4 != 0).then_some(1.);
+        world.view.session_view.scripted.script_camera_freeze_time = true;
+        world.view.session_view.filter.set_filter(filters[filter]);
+        world.view.session_view.filter.set_mode(modes[mode]);
         assert_eq!(
             world.camera_movement_finished(),
             before != 0,
@@ -75,21 +75,21 @@ fn receiving_camera_completion_and_look_at_match_original_cpp_component() {
             "freeze after {line}"
         );
         assert!(
-            world.session_view.scripted.script_camera_freeze_time,
+            world.view.session_view.scripted.script_camera_freeze_time,
             "LookAt does not disarm freeze {line}"
         );
         assert_eq!(
-            world.session_view.camera.rotation_registers.active(),
+            world.view.session_view.camera.rotation_registers.active(),
             rotate != 0,
             "rotate {line}"
         );
         assert_eq!(
-            world.session_view.camera.camera_pitch_target.is_some(),
+            world.view.session_view.camera.camera_pitch_target.is_some(),
             pitch != 0,
             "pitch {line}"
         );
         assert_eq!(
-            world.session_view.camera.camera_zoom_target.is_some(),
+            world.view.session_view.camera.camera_zoom_target.is_some(),
             zoom != 0,
             "zoom {line}"
         );

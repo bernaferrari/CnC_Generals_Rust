@@ -25,9 +25,9 @@ impl CameraClipPolicy {
 }
 impl crate::game_logic::GameLogic {
     pub(crate) fn admit_camera_application_clip(&mut self, rules: CameraClipRules) {
-        self.session_view.camera.clip_policy = CameraClipPolicy::for_application(rules);
+        self.view.session_view.camera.clip_policy = CameraClipPolicy::for_application(rules);
     }
     pub(crate) fn admit_camera_map_clip(&mut self, rules: CameraClipRules) {
-        self.session_view.camera.clip_policy.admit_map(rules);
+        self.view.session_view.camera.clip_policy.admit_map(rules);
     }
 }

@@ -49,7 +49,7 @@ fn model_less_template_admits_real_client_only_and_behavior_only_objects_without
         let mut world = receiving(name, modules);
         let id = world.create_object(name, Team::USA, Vec3::ZERO).unwrap();
         let object = world.host_object(id).unwrap();
-        assert_eq!(object.health.current, 40.0);
+        assert_eq!(object.active_body_ledger.health.current, 40.0);
         assert!(object.get_template().has_authored_no_model());
         assert!(
             object
@@ -131,9 +131,9 @@ fn model_less_template_refresh_removes_curated_alias_and_keeps_explicit_none_sta
     let mut world = GameLogic::new();
     let mut curated = ThingTemplate::new(name);
     curated.set_model("OldCuratedProxy");
-    world.templates.insert(name.into(), curated);
+    world.definitions.templates.insert(name.into(), curated);
     assert_eq!(world.seed_asset_definition_templates_from_snapshot([(name.into(), definition(name, "Draw = W3DModelDraw DrawTag\nDefaultConditionState\nModel = None\nEnd\nConditionState = DAMAGED\nModel = ExactDamaged\nEnd\nEnd"))]), 0);
-    let template = &world.templates[name];
+    let template = &world.definitions.templates[name];
     assert!(template.has_authored_no_model());
     assert!(template.model_name_for_conditions(0).is_empty());
     assert_eq!(
@@ -168,15 +168,15 @@ fn curated_receiving_body_uses_own_maximum_initial_and_saved_reset_baseline() {
     assert_eq!(id, peer_id);
     assert_eq!(
         (
-            first.host_object(id).unwrap().health.current,
-            first.host_object(id).unwrap().health.maximum
+            first.host_object(id).unwrap().active_body_ledger.health.current,
+            first.host_object(id).unwrap().active_body_ledger.health.maximum
         ),
         (25.0, 40.0)
     );
     assert_eq!(
         (
-            peer.host_object(peer_id).unwrap().health.current,
-            peer.host_object(peer_id).unwrap().health.maximum
+            peer.host_object(peer_id).unwrap().active_body_ledger.health.current,
+            peer.host_object(peer_id).unwrap().active_body_ledger.health.maximum
         ),
         (60.0, 90.0)
     );
@@ -190,14 +190,14 @@ fn curated_receiving_body_uses_own_maximum_initial_and_saved_reset_baseline() {
         .unwrap();
     assert_eq!(
         (
-            restored.host_object(id).unwrap().health.current,
-            restored.host_object(id).unwrap().health.maximum
+            restored.host_object(id).unwrap().active_body_ledger.health.current,
+            restored.host_object(id).unwrap().active_body_ledger.health.maximum
         ),
         (25.0, 40.0)
     );
     first.apply_receiving_module_overrides(&["Object USA_Ranger\nReplaceModule AuthoredBody\nBody = ActiveBody MapAuthoredBody\nMaxHealth = 55f\nInitialHealth = 31F\nEnd\nEnd\nEnd\n".into()]).unwrap();
     let map_definition = first
-        .object_content.receiving_object_definitions
+        .definitions.object_content.receiving_object_definitions
         .as_ref()
         .unwrap()
         .get("USA_Ranger")
@@ -220,8 +220,8 @@ fn curated_receiving_body_uses_own_maximum_initial_and_saved_reset_baseline() {
         .unwrap();
     assert_eq!(
         (
-            first.host_object(map_id).unwrap().health.current,
-            first.host_object(map_id).unwrap().health.maximum
+            first.host_object(map_id).unwrap().active_body_ledger.health.current,
+            first.host_object(map_id).unwrap().active_body_ledger.health.maximum
         ),
         (31.0, 55.0)
     );
@@ -231,16 +231,16 @@ fn curated_receiving_body_uses_own_maximum_initial_and_saved_reset_baseline() {
         .unwrap();
     assert_eq!(
         (
-            first.host_object(baseline).unwrap().health.current,
-            first.host_object(baseline).unwrap().health.maximum
+            first.host_object(baseline).unwrap().active_body_ledger.health.current,
+            first.host_object(baseline).unwrap().active_body_ledger.health.maximum
         ),
         (25.0, 40.0)
     );
     peer.reset();
     assert_eq!(
         (
-            restored.host_object(id).unwrap().health.current,
-            restored.host_object(id).unwrap().health.maximum
+            restored.host_object(id).unwrap().active_body_ledger.health.current,
+            restored.host_object(id).unwrap().active_body_ledger.health.maximum
         ),
         (25.0, 40.0)
     );

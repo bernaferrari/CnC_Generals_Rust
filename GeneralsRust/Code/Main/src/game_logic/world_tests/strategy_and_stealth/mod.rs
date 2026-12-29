@@ -10,7 +10,7 @@ fn attach_command_special_power(
     kind: SpecialPowerModuleKind,
     reload_time_frames: u32,
 ) {
-    tpl.special_power_modules.push(SpecialPowerModuleMetadata {
+    tpl.powers.special_power_modules.push(SpecialPowerModuleMetadata {
         source_index: 0,
         module_tag: Some("ModuleTag_SpecialPower".into()),
         module_kind: kind,
@@ -52,13 +52,13 @@ fn arm_attacker_then_attack(attacker: &mut Object, target_id: ObjectId, damage: 
 }
 
 fn spawn_live_black_market(logic: &mut GameLogic, team: Team, pos: Vec3) -> ObjectId {
-    if !logic.templates.contains_key("GLABlackMarket") {
+    if !logic.definitions.templates.contains_key("GLABlackMarket") {
         let mut market = ThingTemplate::new("GLABlackMarket");
         market
             .add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::FSBlackMarket)
             .set_health(1000.0);
-        logic.templates.insert("GLABlackMarket".into(), market);
+        logic.definitions.templates.insert("GLABlackMarket".into(), market);
     }
     logic
         .create_object("GLABlackMarket", team, pos)

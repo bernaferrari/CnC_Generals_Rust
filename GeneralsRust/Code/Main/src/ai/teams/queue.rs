@@ -76,7 +76,7 @@ impl AIPlayer {
     ) -> generals_sim::GameLogicResult<()> {
         let epoch = game_logic.host_visual_world_epoch();
         self.queue_supply_truck(game_logic, now)?;
-        let distance = game_logic.map_definitions.ai_definitions.data().max_recruit_distance;
+        let distance = game_logic.definitions.map_definitions.ai_definitions.data().max_recruit_distance;
         let mut recruited_by_order = HashSet::new();
         for team_index in 0..self.team_queue.len() {
             for order_index in 0..self.team_queue[team_index].work_orders.len() {

@@ -108,7 +108,7 @@ impl BlastLoad {
         let away = self.lateral / self.pressure.max(1e-3);
         if body.is_kind_of(KindOf::Infantry) {
             body.throw_death_shell(away, speed);
-        } else if body.is_kind_of(KindOf::Vehicle) && body.slow_death.is_some() {
+        } else if body.is_kind_of(KindOf::Vehicle) && body.life.slow_death.is_some() {
             let half = body.hull_box();
             let id = body.id.0;
             body.set_loose(half).blast_resultant(id, away, speed);
@@ -122,15 +122,15 @@ impl Object {
     /// Only exposed soft bodies and ground chassis leave a thermal imprint.
     /// Aircraft still need their crash path. Occupants follow their container.
     pub(in crate::game_logic) fn blast_response_threshold(&self) -> Option<f32> {
-        if self.contained_by.is_some() || self.is_kind_of(KindOf::Aircraft) {
+        if self.transit.contained_by.is_some() || self.is_kind_of(KindOf::Aircraft) {
             None
         } else if self.is_kind_of(KindOf::Infantry) {
             Some(0.5)
         } else if self.is_kind_of(KindOf::Vehicle) && !self.status.airborne_target {
             // Parked civilian vehicles are light, crushable chassis. Armour
             // keeps its higher threshold even at low remaining health.
-            Some(if self.collision.crushable_level == 1 && self.health.maximum <= 200. { 0.34 } else { 0.70 })
-        } else if self.is_kind_of(KindOf::DefensiveWall) && self.health.maximum <= 200. {
+            Some(if self.motion.collision.crushable_level == 1 && self.active_body_ledger.health.maximum <= 200. { 0.34 } else { 0.70 })
+        } else if self.is_kind_of(KindOf::DefensiveWall) && self.active_body_ledger.health.maximum <= 200. {
             // Some scenery (including barricades of junked cars) is a
             // destructible wall. Keep its blocking footprint until death.
             Some(0.48)
@@ -141,10 +141,10 @@ impl Object {
 
     /// Hulls, wrecks and people. Buildings are left to fall down.
     pub(in crate::game_logic) fn vaporises(&self) -> bool {
-        self.contained_by.is_none() && !self.appearance.drawable_hidden && !self.status.airborne_target
+        self.transit.contained_by.is_none() && !self.display.appearance.drawable_hidden && !self.status.airborne_target
             && !self.is_kind_of(KindOf::Structure) && !self.is_kind_of(KindOf::Aircraft)
             && (self.is_kind_of(KindOf::Vehicle) || self.is_kind_of(KindOf::Infantry)
-                || self.is_kind_of(KindOf::Hulk) || self.loose.is_some())
+                || self.is_kind_of(KindOf::Hulk) || self.motion.loose.is_some())
     }
 
     /// A man the light turned to ash keeps the pose he had. Wind or a touch
@@ -153,30 +153,30 @@ impl Object {
         let mut ash = crate::game_logic::host_topple::HostToppleData::default();
         ash.ash = generals_sim::environment::landscape::ash_after(1.);
         (ash.dir_x, ash.dir_y) = glam::Vec2::new(away.x, away.z).normalize_or(glam::Vec2::X).into();
-        self.collapse.topple_data = Some(Box::new(ash));
+        self.display.collapse.topple_data = Some(Box::new(ash));
         self.set_physical_velocity(Vec3::ZERO);
-        self.physics_motion.allow_to_fall = false;
-        self.shock.allow_bounce = false;
+        self.motion.physics_motion.allow_to_fall = false;
+        self.motion.shock.allow_bounce = false;
         self.set_status_no_collisions(true);
     }
 
     pub(crate) fn retired_blast_shell(&self) -> bool {
-        self.appearance.drawable_hidden
+        self.display.appearance.drawable_hidden
             && self.status.no_collisions
-            && self.health.current <= 0.
+            && self.active_body_ledger.health.current <= 0.
             && self.blast_response_threshold().is_some()
     }
 
     /// A hull hit far harder than it can stand does not wait to burn: ammo
     /// and fuel go with the blow. Weaker kills keep their authored fire.
     fn shorten_death(&mut self, damage: f32) {
-        if damage < 0.55 * self.health.maximum {
+        if damage < 0.55 * self.active_body_ledger.health.maximum {
             return;
         }
-        let Some(timer) = self.slow_death.as_mut() else { return };
+        let Some(timer) = self.life.slow_death.as_mut() else { return };
         let now = timer.begin_frame;
         timer.destroy_at_frame = timer.destroy_at_frame.min(now + 4);
-        if let Some(native) = self.native_die_runtime.slow_death.as_mut() {
+        if let Some(native) = self.life.native_die_runtime.slow_death.as_mut() {
             native.midpoint_frame = native.midpoint_frame.min(now + 2);
         }
     }
@@ -184,10 +184,10 @@ impl Object {
     /// Redirect the authored death fling after SlowDeath draws its impulse.
     /// The ordinary gravity, sweep and landing code takes over here.
     fn throw_death_shell(&mut self, lateral: glam::Vec3, pressure: f32) {
-        if self.slow_death.is_none() || self.appearance.drawable_hidden || pressure <= 0. {
+        if self.life.slow_death.is_none() || self.display.appearance.drawable_hidden || pressure <= 0. {
             return;
         }
-        let speed = self.shock.resisted_force(lateral.with_y(1.) * pressure);
+        let speed = self.motion.shock.resisted_force(lateral.with_y(1.) * pressure);
         if speed.y > 0. {
             // Units per second: a shell lifts him to his knees or his head, and
             // even a bomb no higher than two men.
@@ -195,11 +195,11 @@ impl Object {
             let (up, side) = (speed.y * 0.85, speed.with_y(0.).length() * 0.55);
             let keep = if side > 0. { least(side, 46.) / side } else { 0. };
             self.set_physical_velocity((speed * 0.55 * keep).with_y(least(up, 42.)));
-            self.physics_motion.allow_to_fall = true;
+            self.motion.physics_motion.allow_to_fall = true;
             // A soft landing absorbs the impact. Do not inherit the generic
             // debris fling's negative friction or elastic rebound.
             self.set_extra_friction(0.);
-            self.shock.allow_bounce = false;
+            self.motion.shock.allow_bounce = false;
         }
     }
 }

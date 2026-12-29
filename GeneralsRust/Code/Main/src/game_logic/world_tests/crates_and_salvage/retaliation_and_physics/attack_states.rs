@@ -49,7 +49,7 @@ fn a_unit_already_facing_its_target_fires_at_once() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
         o
     });
     let mut vt = ThingTemplate::new("AsmV");
@@ -70,7 +70,7 @@ fn a_unit_already_facing_its_target_fires_at_once() {
     );
     let r = logic.engage_step(aid, vid, 10.0, &mut Default::default()).unwrap();
     assert_eq!(r, AttackMachineResult::Continue);
-    assert_eq!(logic.objects[&aid].weapon.as_ref().unwrap().last_fire_time, 10.0);
+    assert_eq!(logic.objects[&aid].armament.weapon.as_ref().unwrap().last_fire_time, 10.0);
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn attack_state_machine_out_of_range_approaches() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
         o
     });
     let mut vt = ThingTemplate::new("AsmV2");
@@ -175,7 +175,7 @@ fn attack_state_machine_fire_returns_to_aim() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
         o.set_attack_substate(AttackSubState::FireWeapon);
         o.set_status_firing_weapon(true);
         o
@@ -335,7 +335,7 @@ fn attack_fire_weapon_enter_exit_flags() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
         o
     });
     assert!(logic.attack_fire_weapon_enter(id));
@@ -353,7 +353,7 @@ fn attack_fire_weapon_enter_reveals_defector_only_when_prefire_is_due() {
     obj.begin_undetected_defection(100, 50, true);
     logic.objects.insert(id, obj);
 
-    logic.frame = 100;
+    logic.timing.frame = 100;
     assert!(logic.attack_fire_weapon_enter(id));
     assert!(
         logic.objects[&id].is_undetected_defector(),
@@ -363,7 +363,7 @@ fn attack_fire_weapon_enter_reveals_defector_only_when_prefire_is_due() {
 
     let unit = logic.objects.get_mut(&id).unwrap();
     crate::fixture_content::arm_with_stats(unit, crate::game_logic::Weapon::default());
-    let weapon = unit.weapon.as_mut().unwrap();
+    let weapon = unit.armament.weapon.as_mut().unwrap();
     weapon.frame_clock_active = true;
     weapon.next_fire_frame = 102;
     assert!(logic.attack_fire_weapon_enter(id));
@@ -373,7 +373,7 @@ fn attack_fire_weapon_enter_reveals_defector_only_when_prefire_is_due() {
     );
     logic.attack_fire_weapon_exit(id);
 
-    logic.frame = 101;
+    logic.timing.frame = 101;
     assert!(logic.attack_fire_weapon_enter(id));
     assert!(
         !logic.objects[&id].is_undetected_defector(),
@@ -402,7 +402,7 @@ fn attack_fire_weapon_update_fires_in_range() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
         o.set_weapons_jammed(true);
         o.begin_undetected_defection(0, 50, true);
         o
@@ -415,12 +415,12 @@ fn attack_fire_weapon_update_fires_in_range() {
         o.set_position(Vec3::new(20.0, 0.0, 0.0));
         o
     });
-    logic.frame = 10;
+    logic.timing.frame = 10;
     let r = logic.attack_fire_weapon_update(aid, vid, 10.0 / 30.0);
     assert_eq!(r, AttackFireResult::Failure);
     assert!(logic.objects[&aid].is_undetected_defector());
 
-    logic.frame = 11;
+    logic.timing.frame = 11;
     logic
         .objects
         .get_mut(&aid)
@@ -450,7 +450,7 @@ fn attack_fire_weapon_update_fails_dead_victim() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
         o
     });
     let mut vt = ThingTemplate::new("FireVic2");
@@ -485,7 +485,7 @@ fn attack_fire_weapon_update_fails_out_of_range() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
         o
     });
     let mut vt = ThingTemplate::new("FireVic3");

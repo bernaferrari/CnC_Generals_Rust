@@ -37,8 +37,8 @@ fn world(
 fn spawned_templates(game: &GameLogic) -> Vec<String> {
     game.host_objects()
         .registered_values()
-        .filter(|object| object.template_name != "SharedDieVictim")
-        .map(|object| object.template_name.clone())
+        .filter(|object| object.identity.template_name != "SharedDieVictim")
+        .map(|object| object.identity.template_name.clone())
         .collect()
 }
 
@@ -87,7 +87,7 @@ fn standalone_body_pending_receipt_resolves_through_the_receiving_owner() {
         let object = game.host_object_mut(victim).unwrap();
         let mut health_events = generals_main::game_logic::HostHealthEvents::default();
         let _ = object.take_damage_from_immediate(1000.0, None, frame, &mut health_events);
-        assert!(object.death_effects.pending_create_object_die_spawns.is_empty());
+        assert!(object.life.death_effects.pending_create_object_die_spawns.is_empty());
     }
     assert!(!spawned_templates(&game).contains(&"PendingChild".to_owned()));
     game.apply_pending_create_object_die(victim).unwrap();
@@ -107,7 +107,7 @@ fn received_object_without_create_die_does_not_take_a_name_fallback() {
         .create_object_for_player("DaisyCutterBomb", 7, glam::Vec3::ZERO)
         .unwrap();
     assert!(
-        game.host_object(id).unwrap().demise.create_object_die.is_none(),
+        game.host_object(id).unwrap().life.demise.create_object_die.is_none(),
         "the receiving Object's explicit absence of CreateObjectDie must not discover the legacy name fallback"
     );
 }

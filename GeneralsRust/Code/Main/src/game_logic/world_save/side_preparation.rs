@@ -9,7 +9,7 @@ use generals_sim::sides::{STANDARD_SKIRMISH_SCRIPTS, SidesList};
 impl GameLogic {
     #[cfg(test)]
     pub(crate) fn prepared_map_sides(&self) -> &SidesList {
-        &self.player_setup.prepared_map_sides
+        &self.definitions.player_setup.prepared_map_sides
     }
 
     fn prepare_map_sides(
@@ -68,7 +68,7 @@ impl GameLogic {
         // Keep validation and standard-script admission in that same receiving
         // namespace; a thread-local or later owner may have assigned the same
         // ordinal to a different name.
-        let common = self.world_services.common();
+        let common = self.services.world_services.common();
         let mut key = |name: &str| {
             crate::lock_or_recover(&common.name_key_namespace)
                 .name_to_key(name)
@@ -91,7 +91,7 @@ impl GameLogic {
                 let templates = if let Some(interpreter) = self.script_interpreter() {
                     interpreter.template_lookup()
                 } else {
-                    self.world_services
+                    self.services.world_services
                         .scripts()
                         .engine()
                         .read()
@@ -103,7 +103,7 @@ impl GameLogic {
                         })
                         .unwrap_or_default()
                 };
-                let services = self.world_services.clone();
+                let services = self.services.world_services.clone();
                 let reader = ScriptListReadInfo::with_templates(templates, move || {
                     services.allocate_script_group()
                 });
@@ -158,7 +158,7 @@ impl GameLogic {
                     })
                     .collect::<HashMap<_, _>>()
             };
-        let catalog = match &self.player_setup.player_template_definitions {
+        let catalog = match &self.definitions.player_setup.player_template_definitions {
             Some(templates) => collect(templates),
             None => collect(&get_player_template_store()),
         };
@@ -195,12 +195,12 @@ impl GameLogic {
         // PlayerList.cpp110–121 skips the unnamed row after independently creating
         // neutral and admits every retained named Civilian. Skirmish skips the
         // later authored-player overwrite, so these owners must be admitted here.
-        if !self.players.is_empty() && self.uses_lobby_side_foundation() {
+        if !self.roster.players.is_empty() && self.uses_lobby_side_foundation() {
             // PlayerList::newGame reconstructs named map owners from this map.
             // Keep lobby/neutral/replay identities, but do not retain a prior map's
             // authored owners (or relationship references to their reused IDs).
             let retired: Vec<_> = self
-                .players
+                .roster.players
                 .iter()
                 .filter_map(|(&id, player)| {
                     (player.map_side.role == PlayerSideRole::Authored
@@ -212,10 +212,10 @@ impl GameLogic {
                 })
                 .collect();
             for id in &retired {
-                self.players.remove(id);
-                self.player_setup.player_template_bindings.remove(id);
+                self.roster.players.remove(id);
+                self.definitions.player_setup.player_template_bindings.remove(id);
             }
-            for player in self.players.values_mut() {
+            for player in self.roster.players.values_mut() {
                 player
                     .map_side
                     .relations
@@ -249,7 +249,7 @@ impl GameLogic {
         if self.uses_lobby_side_foundation() {
             // Key accessors resolve through this namespace; lock it only to
             // spell the generic hook keys.
-            let hook_keys = key_team_generic_script_hook_keys(&self.world_services);
+            let hook_keys = key_team_generic_script_hook_keys(&self.services.world_services);
             qualify_skirmish_side_scripts(&mut prepared, &controllers, catalog, &hook_keys);
         }
 
@@ -262,16 +262,16 @@ impl GameLogic {
                     .map(|team| team.get_dict().clone())
             })
             .collect();
-        self.player_setup.prepared_player_controllers = controllers;
-        for player in self.players.values_mut() {
+        self.definitions.player_setup.prepared_player_controllers = controllers;
+        for player in self.roster.players.values_mut() {
             if let Some(controller) = self
-                .player_setup.prepared_player_controllers
+                .definitions.player_setup.prepared_player_controllers
                 .for_side(&player.map_side.map_player_name)
             {
                 controller.apply(player);
             }
         }
-        self.player_setup.prepared_map_sides = prepared;
+        self.definitions.player_setup.prepared_map_sides = prepared;
         team_definitions
     }
 }
@@ -452,7 +452,7 @@ mod tests {
         let application =
             Arc::new(game_engine::common::common_services::ApplicationChannels::new());
         let mut world = GameLogic::in_application(&application);
-        world.match_rules.game_mode = GameMode::Skirmish;
+        world.rules.match_rules.game_mode = GameMode::Skirmish;
 
         let mut archive = DataChunkOutput::new();
         archive.open_data_chunk("ScriptsPlayers", 1);
@@ -485,7 +485,7 @@ mod tests {
 
         let mut side = Dict::new();
         let mut names = world
-            .world_services
+            .services.world_services
             .common()
             .name_key_namespace
             .lock()
@@ -504,7 +504,7 @@ mod tests {
         let (second, _second_mount, second_side) = world_with_standard_scripts("SecondAppGroup");
         let group_count = |world: &GameLogic| {
             world
-                .world_services
+                .services.world_services
                 .session_flags()
                 .script_group_name_id
                 .load(Ordering::Relaxed)
@@ -513,7 +513,7 @@ mod tests {
             let sides = world.prepare_map_sides(&[input], &[], &[], &[]);
             let name = || {
                 world
-                    .world_services
+                    .services.world_services
                     .common()
                     .name_key_namespace
                     .lock()
@@ -530,14 +530,14 @@ mod tests {
         };
 
         assert_eq!((group_count(&first), group_count(&second)), (0, 0));
-        with_world_services(&second.world_services, || {
+        with_world_services(&second.services.world_services, || {
             load(&first, first_side.clone(), "FirstAppGroup")
         });
         assert_eq!((group_count(&first), group_count(&second)), (1, 0));
-        with_world_services(&first.world_services, || {
+        with_world_services(&first.services.world_services, || {
             load(&second, second_side, "SecondAppGroup")
         });
-        with_world_services(&second.world_services, || {
+        with_world_services(&second.services.world_services, || {
             load(&first, first_side, "FirstAppGroup")
         });
         assert_eq!((group_count(&first), group_count(&second)), (2, 1));
@@ -570,7 +570,7 @@ mod challenge_tests {
                 authored.set_ascii_string(key_player_name(), "ThePlayer");
                 authored.set_ascii_string(key_player_faction(), "FactionAmerica");
                 authored.set_bool(key_player_is_human(), false);
-                world.player_setup.prepared_map_sides = world.prepare_map_sides(&[authored], &[], &[], &[]);
+                world.definitions.player_setup.prepared_map_sides = world.prepare_map_sides(&[authored], &[], &[], &[]);
                 world.admit_direct_map_players_from_prepared_sides(None).unwrap();
                 assert_eq!(world.get_player(1).unwrap().script_identity(), Some("ThePlayer"));
                 assert_eq!(world.local_player_id(), Some(2));

@@ -21,7 +21,7 @@ fn raw_object_admission_rejects_invalid_receiving_turrets() {
                 .create_object("BadRaw", Team::USA, Vec3::ZERO)
                 .is_none()
         );
-        let template = world.templates.get("BadRaw").unwrap().clone();
+        let template = world.definitions.templates.get("BadRaw").unwrap().clone();
         let error = Object::try_new(template.clone(), ObjectId(700), Team::USA)
             .expect_err("invalid turret must not be constructed");
         assert!(error.to_string().contains("controlled weapon slots"));
@@ -67,8 +67,8 @@ fn checked_constructor_uses_its_receiving_template_not_another_session() {
     }
     let invalid = session("");
     let valid = session("ControlledWeaponSlots = SECONDARY");
-    let bad = invalid.templates.get("SharedRaw").unwrap().clone();
-    let good = valid.templates.get("SharedRaw").unwrap().clone();
+    let bad = invalid.definitions.templates.get("SharedRaw").unwrap().clone();
+    let good = valid.definitions.templates.get("SharedRaw").unwrap().clone();
     let id = ObjectId(900);
     assert!(Object::try_new(bad, id, Team::USA).is_err());
     let object = Object::try_new(good, id, Team::USA).unwrap();
@@ -104,12 +104,12 @@ fn foreign_same_name_template_cannot_enter_another_session() {
     let source = world("PRIMARY");
     let mut receiver = world("SECONDARY");
     let id = ObjectId(800);
-    let foreign = Object::try_new(source.templates["SameUnit"].clone(), id, Team::USA).unwrap();
+    let foreign = Object::try_new(source.definitions.templates["SameUnit"].clone(), id, Team::USA).unwrap();
     assert!(foreign.is_weapon_slot_on_turret(0));
     assert!(receiver.try_add_object(foreign).is_err());
     assert_eq!(source.host_objects().registered_len(), 0);
     assert_eq!(receiver.host_objects().registered_len(), 0);
-    let owned = Object::try_new(receiver.templates["SameUnit"].clone(), id, Team::USA).unwrap();
+    let owned = Object::try_new(receiver.definitions.templates["SameUnit"].clone(), id, Team::USA).unwrap();
     assert_eq!(receiver.try_add_object(owned).unwrap(), id);
     assert!(
         receiver
@@ -139,7 +139,7 @@ fn deserialized_template_cannot_impersonate_authored_receiver() {
     receiver
         .admit_object_ini_sources([("EncodedUnit.ini".into(), source.into())])
         .unwrap();
-    let json = serde_json::to_string(&receiver.templates["EncodedUnit"]).unwrap();
+    let json = serde_json::to_string(&receiver.definitions.templates["EncodedUnit"]).unwrap();
     let detached: ThingTemplate = serde_json::from_str(&json).unwrap();
     let object = Object::try_new(detached, ObjectId(802), Team::USA).unwrap();
     assert!(receiver.try_add_object(object).is_err());
@@ -154,7 +154,7 @@ fn deserialized_object_requires_receiving_reconstruction() {
         .admit_object_ini_sources([("EncodedObject.ini".into(), source.into())])
         .unwrap();
     let object = Object::try_new(
-        receiver.templates["EncodedObject"].clone(),
+        receiver.definitions.templates["EncodedObject"].clone(),
         ObjectId(804),
         Team::USA,
     )
@@ -173,12 +173,12 @@ fn changing_public_template_name_does_not_hide_foreign_authored_owner() {
         .admit_object_ini_sources([("ForeignUnit.ini".into(), source_text.into())])
         .unwrap();
     let mut object = Object::try_new(
-        source.templates["ForeignUnit"].clone(),
+        source.definitions.templates["ForeignUnit"].clone(),
         ObjectId(803),
         Team::USA,
     )
     .unwrap();
-    object.template_name = "UnrelatedProgrammaticName".into();
+    object.identity.template_name = "UnrelatedProgrammaticName".into();
     let mut receiver = GameLogic::new();
     assert!(receiver.try_add_object(object).is_err());
     assert_eq!(receiver.host_objects().registered_len(), 0);

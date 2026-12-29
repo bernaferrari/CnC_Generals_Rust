@@ -184,19 +184,19 @@ fn authored_scud_storm_orders_the_selected_weapon() {
     // C++ AttackNugget::create — temp lock on the authored slot, then
     // aiAttackPosition(CMD_FROM_AI) with the authored shot budget.
     assert_eq!(pad_obj.orders.last_command_source, HUNT_CMD_FROM_AI);
-    assert_eq!(pad_obj.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
-    assert_eq!(pad_obj.firing.weapon_lock_slot, 1);
-    assert_eq!(pad_obj.firing.max_shots_to_fire, 2);
-    assert_eq!(pad_obj.target_location, Some(target));
+    assert_eq!(pad_obj.armament.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(pad_obj.armament.firing.weapon_lock_slot, 1);
+    assert_eq!(pad_obj.armament.firing.max_shots_to_fire, 2);
+    assert_eq!(pad_obj.targeting.target_location, Some(target));
     // No synthetic ScudStorm registry wave, no immediate projectile —
     // the attack order discharges through the combat pass.
-    assert!(world.warheads.scud_storm_missile_flight_reg.pending.is_empty());
-    assert!(world.combat_system.get_projectiles().is_empty());
+    assert!(world.weapons.warheads.scud_storm_missile_flight_reg.pending.is_empty());
+    assert!(world.weapons.combat_system.get_projectiles().is_empty());
 
     // C++ authored RadiusDecalUpdate delivery decal (template fields only;
     // radius from DeliveryDecalRadius, not the retail 200 constant).
     let decal = &pad_obj
-        .appearance.radius_decal_update
+        .display.appearance.radius_decal_update
         .as_ref()
         .expect("authored RadiusDecalUpdate receives the delivery decal")
         .delivery_decal;
@@ -210,7 +210,7 @@ fn authored_scud_storm_orders_the_selected_weapon() {
     assert_eq!(tmpl.throb_frames, 15);
     assert!(tmpl.only_visible_to_owner);
     assert!(pad_obj
-        .appearance.radius_decal_update
+        .display.appearance.radius_decal_update
         .as_ref()
         .unwrap()
         .kill_when_no_longer_attacking);
@@ -225,15 +225,15 @@ fn authored_scud_storm_orders_the_selected_weapon() {
             .update_owned_projectile_impacts(LOGIC_FRAME_TIMESTEP)
             .unwrap();
         for (id, object) in world.host_objects().registered() {
-            if object.template_name == "StormOrderMissile" {
-                assert_eq!(object.producer_id, Some(pad));
+            if object.identity.template_name == "StormOrderMissile" {
+                assert_eq!(object.work.producer_id, Some(pad));
                 seen.insert(*id);
             }
         }
     }
     assert_eq!(seen.len(), 2, "NumberOfShots = 2 authored budget");
-    assert_eq!(world.host_object(pad).unwrap().firing.max_shots_to_fire, 0);
-    assert!(world.warheads.scud_storm_missile_flight_reg.pending.is_empty());
+    assert_eq!(world.host_object(pad).unwrap().armament.firing.max_shots_to_fire, 0);
+    assert!(world.weapons.warheads.scud_storm_missile_flight_reg.pending.is_empty());
 }
 
 /// An authored pad whose module points at a missing/unsupported list fails
@@ -253,25 +253,25 @@ fn authored_scud_storm_with_missing_list_does_nothing() {
     assert!(strike.is_some());
 
     let pad_obj = world.host_object(pad).unwrap();
-    assert_eq!(pad_obj.firing.weapon_lock_type, WeaponLockType::NotLocked);
-    assert!(pad_obj.target_location.is_none());
+    assert_eq!(pad_obj.armament.firing.weapon_lock_type, WeaponLockType::NotLocked);
+    assert!(pad_obj.targeting.target_location.is_none());
     let decal_empty = pad_obj
-        .appearance.radius_decal_update
+        .display.appearance.radius_decal_update
         .as_ref()
         .map(|rd| rd.delivery_decal.empty)
         .unwrap_or(true);
     assert!(decal_empty);
-    assert!(world.warheads.scud_storm_missile_flight_reg.pending.is_empty());
+    assert!(world.weapons.warheads.scud_storm_missile_flight_reg.pending.is_empty());
 
     for frame in 11..41 {
         world.set_current_frame(frame);
         world.update_combat(&[pad], LOGIC_FRAME_TIMESTEP).unwrap();
     }
-    assert!(world.combat_system.get_projectiles().is_empty());
+    assert!(world.weapons.combat_system.get_projectiles().is_empty());
     assert!(!world
         .host_objects()
         .registered()
-        .any(|(_, object)| object.template_name == "StormOrderMissile"));
+        .any(|(_, object)| object.identity.template_name == "StormOrderMissile"));
 }
 
 /// A second authored Attack nugget with no DeliveryDecal still runs
@@ -308,9 +308,9 @@ End
     );
 
     let pad = world.host_object(pad).unwrap();
-    assert_eq!(pad.firing.weapon_lock_slot, 0);
-    assert_eq!(pad.firing.max_shots_to_fire, 1);
-    let decal = pad.appearance.radius_decal_update.as_ref().unwrap();
+    assert_eq!(pad.armament.firing.weapon_lock_slot, 0);
+    assert_eq!(pad.armament.firing.max_shots_to_fire, 1);
+    let decal = pad.display.appearance.radius_decal_update.as_ref().unwrap();
     assert!(decal.delivery_decal.is_empty());
     assert!(!decal.awake);
     assert!(decal.kill_when_no_longer_attacking);
@@ -392,12 +392,12 @@ fn count_objects(world: &GameLogic, template: &str) -> usize {
     world
         .host_objects()
         .registered()
-        .filter(|(_, object)| object.template_name == template)
+        .filter(|(_, object)| object.identity.template_name == template)
         .count()
 }
 
 fn health(world: &GameLogic, id: ObjectId) -> f32 {
-    world.host_object(id).unwrap().health.current
+    world.host_object(id).unwrap().active_body_ledger.health.current
 }
 
 const STORM_COMPLETION_POWER: &str = "SuperweaponScudStorm";
@@ -472,7 +472,7 @@ fn prepare_storm_terrain_and_players(world: &mut GameLogic) {
     map.heightmap = vec![0; 1024];
     map.boundaries = vec![glam::IVec2::new(32, 32)];
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -519,8 +519,8 @@ fn assert_authored_scud_storm_delivery(shooter_completes: bool) {
         STORM_DEATH_TARGET,
     );
     assert!(strike.is_some());
-    assert!(world.warheads.scud_storm_missile_flight_reg.pending.is_empty());
-    assert_eq!(world.host_object(pad).unwrap().firing.max_shots_to_fire, 1);
+    assert!(world.weapons.warheads.scud_storm_missile_flight_reg.pending.is_empty());
+    assert_eq!(world.host_object(pad).unwrap().armament.firing.max_shots_to_fire, 1);
 
     let mut missile_id = None;
     let mut death_frame = None;
@@ -542,11 +542,11 @@ fn assert_authored_scud_storm_delivery(shooter_completes: bool) {
             missile_id = world
                 .host_objects()
                 .registered()
-                .find(|(_, object)| object.template_name == "StormDeathMissile")
+                .find(|(_, object)| object.identity.template_name == "StormDeathMissile")
                 .map(|(id, _)| *id);
             if missile_id.is_some() {
                 assert_eq!(
-                    world.tactical_powers.special_power_completion_log.notifications,
+                    world.special_ops.tactical_powers.special_power_completion_log.notifications,
                     u32::from(shooter_completes),
                     "a completing shooter notifies at launch, never at death",
                 );
@@ -576,7 +576,7 @@ fn assert_authored_scud_storm_delivery(shooter_completes: bool) {
         "the diving missile must die to its HeightDieUpdate and fire the authored DeathWeapon",
     );
     assert!(
-        world.warheads.scud_storm_missile_flight_reg.pending.is_empty(),
+        world.weapons.warheads.scud_storm_missile_flight_reg.pending.is_empty(),
         "the registry fallback stays out of the authored delivery",
     );
     assert_eq!(
@@ -624,7 +624,7 @@ fn assert_authored_scud_storm_delivery(shooter_completes: bool) {
         "no duplicate damage from the registry or the death weapon",
     );
     assert_eq!(
-        world.tactical_powers.special_power_completion_log.notifications, 1,
+        world.special_ops.tactical_powers.special_power_completion_log.notifications, 1,
         "exactly one completion notification across launch and death",
     );
     let expected_creator = if shooter_completes {
@@ -664,7 +664,7 @@ fn authored_scud_storm_resumes_live_missile_after_encoded_restore() {
     };
     let flight = |world: &GameLogic, id: ObjectId| {
         let actor = world.host_object(id)?;
-        let projectile = world.combat_system.get_projectiles().get(&id)?;
+        let projectile = world.weapons.combat_system.get_projectiles().get(&id)?;
         Some((actor.get_position(), projectile.velocity))
     };
 
@@ -674,14 +674,14 @@ fn authored_scud_storm_resumes_live_missile_after_encoded_restore() {
     for _ in 0..300 {
         step(&mut source);
         missile = source
-            .combat_system
+            .weapons.combat_system
             .get_projectiles()
             .iter()
             .find(|(id, projectile)| {
                 projectile.owns_receiving_actor()
                     && projectile.missile_motion.is_some()
                     && source.host_object(**id).is_some_and(|actor| {
-                        actor.template_name == "StormDeathMissile"
+                        actor.identity.template_name == "StormDeathMissile"
                             && actor.is_alive()
                             && actor.get_position().y > 10.0
                     })
@@ -697,7 +697,7 @@ fn authored_scud_storm_resumes_live_missile_after_encoded_restore() {
     );
     assert_eq!(count_objects(&source, "StormDeathWitnessField"), 0);
     assert_eq!(health(&source, near), 500.0);
-    assert_eq!(source.tactical_powers.special_power_completion_log.notifications, 0);
+    assert_eq!(source.special_ops.tactical_powers.special_power_completion_log.notifications, 0);
 
     let builder = SnapshotBuilder::new();
     let bytes =
@@ -709,34 +709,34 @@ fn authored_scud_storm_resumes_live_missile_after_encoded_restore() {
     builder
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
-    assert_eq!(restored.frame, source.frame);
+    assert_eq!(restored.timing.frame, source.timing.frame);
     assert_eq!(flight(&restored, missile), flight(&source, missile));
 
     let mut impact = None;
     for _ in 0..900 {
         step(&mut source);
         step(&mut restored);
-        assert_eq!(restored.frame, source.frame);
+        assert_eq!(restored.timing.frame, source.timing.frame);
         assert_eq!(
             flight(&restored, missile),
             flight(&source, missile),
             "at frame {}",
-            source.frame,
+            source.timing.frame,
         );
         for victim in [near, far] {
             assert_eq!(
                 health(&restored, victim),
                 health(&source, victim),
                 "at frame {}",
-                source.frame,
+                source.timing.frame,
             );
         }
         let fields = count_objects(&source, "StormDeathWitnessField");
         assert_eq!(count_objects(&restored, "StormDeathWitnessField"), fields);
         if fields == 1 {
-            impact.get_or_insert(source.frame);
+            impact.get_or_insert(source.timing.frame);
         }
-        if impact.is_some_and(|frame| source.frame >= frame + 40) {
+        if impact.is_some_and(|frame| source.timing.frame >= frame + 40) {
             break;
         }
     }
@@ -750,9 +750,9 @@ fn authored_scud_storm_resumes_live_missile_after_encoded_restore() {
         assert_eq!(health(world, far), 500.0);
         assert_eq!(count_objects(world, "StormDeathWitnessField"), 1);
         assert!(flight(world, missile).is_none());
-        assert!(world.warheads.scud_storm_missile_flight_reg.pending.is_empty());
-        assert_eq!(world.special_power_strikes.toxin_fields_spawned_total(), 0);
-        assert_eq!(world.tactical_powers.special_power_completion_log.notifications, 1);
+        assert!(world.weapons.warheads.scud_storm_missile_flight_reg.pending.is_empty());
+        assert_eq!(world.special_ops.special_power_strikes.toxin_fields_spawned_total(), 0);
+        assert_eq!(world.special_ops.tactical_powers.special_power_completion_log.notifications, 1);
         assert!(observed_storm_completion(&world, pad.0, true));
         assert!(!observed_storm_completion(&world, pad.0, false));
     }
@@ -804,10 +804,10 @@ fn authored_scud_storm_missing_list_stays_inert_after_restore() {
     // Seed the receiver's team factory with the same prototypes, then clear:
     // restore owns the runtime roster, not the prototype definitions.
     let mut restored = world_with_objects(&objects, &[]);
-    let mut player_ids: Vec<_> = source.players.keys().copied().collect();
+    let mut player_ids: Vec<_> = source.roster.players.keys().copied().collect();
     player_ids.sort_unstable();
     for id in player_ids {
-        restored.add_player(source.players[&id].clone());
+        restored.add_player(source.roster.players[&id].clone());
     }
     restored.clear_all_players();
     builder
@@ -818,11 +818,11 @@ fn authored_scud_storm_missing_list_stays_inert_after_restore() {
         world.set_current_frame(1000);
         world.update_special_power_strikes().unwrap();
         assert!(
-            world.special_power_strikes.completed_this_frame().is_empty(),
+            world.special_ops.special_power_strikes.completed_this_frame().is_empty(),
             "no synthetic ScudStorm wave resolves for an authored dispatch",
         );
         assert_eq!(health(world, victim), 500.0);
-        assert_eq!(world.special_power_strikes.toxin_fields_spawned_total(), 0);
+        assert_eq!(world.special_ops.special_power_strikes.toxin_fields_spawned_total(), 0);
     }
 }
 
@@ -1031,15 +1031,15 @@ fn authored_scud_storm_full_salvo_uses_each_missiles_authored_death_weapon() {
         );
         {
             let pad_obj = world.host_object(pad).unwrap();
-            assert_eq!(pad_obj.firing.weapon_lock_slot, 0, "{label}: authored PRIMARY slot");
-            assert_eq!(pad_obj.firing.max_shots_to_fire, 9, "{label}: nine-shot budget");
+            assert_eq!(pad_obj.armament.firing.weapon_lock_slot, 0, "{label}: authored PRIMARY slot");
+            assert_eq!(pad_obj.armament.firing.max_shots_to_fire, 9, "{label}: nine-shot budget");
         }
 
         let mut launches: Vec<(ObjectId, u32)> = Vec::new();
         let mut seen: HashSet<ObjectId> = HashSet::new();
         for _ in 0..1200 {
             assert_eq!(world.update_with_dt(LOGIC_FRAME_TIMESTEP).steps_run, 1);
-            for (id, projectile) in world.combat_system.get_projectiles().iter() {
+            for (id, projectile) in world.weapons.combat_system.get_projectiles().iter() {
                 if !projectile.owns_receiving_actor() || projectile.missile_motion.is_none() {
                     continue;
                 }
@@ -1047,16 +1047,16 @@ fn authored_scud_storm_full_salvo_uses_each_missiles_authored_death_weapon() {
                     continue;
                 }
                 if let Some(actor) = world.host_object(*id) {
-                    if actor.template_name != "StormDeathMissile" || !actor.is_alive() {
+                    if actor.identity.template_name != "StormDeathMissile" || !actor.is_alive() {
                         continue;
                     }
                     assert_eq!(
-                        actor.producer_id,
+                        actor.work.producer_id,
                         Some(pad),
                         "{label}: the pad owns every salvo missile",
                     );
                     seen.insert(*id);
-                    launches.push((*id, world.frame));
+                    launches.push((*id, world.timing.frame));
                 }
             }
         }
@@ -1084,15 +1084,15 @@ fn authored_scud_storm_full_salvo_uses_each_missiles_authored_death_weapon() {
                 "{label}: field {field}",
             );
         }
-        assert_eq!(world.host_object(pad).unwrap().firing.max_shots_to_fire, 0);
+        assert_eq!(world.host_object(pad).unwrap().armament.firing.max_shots_to_fire, 0);
         assert!(
-            world.warheads.scud_storm_missile_flight_reg.pending.is_empty(),
+            world.weapons.warheads.scud_storm_missile_flight_reg.pending.is_empty(),
             "{label}: registry fallback stays out of the authored delivery",
         );
-        assert_eq!(world.special_power_strikes.toxin_fields_spawned_total(), 0);
+        assert_eq!(world.special_ops.special_power_strikes.toxin_fields_spawned_total(), 0);
         assert_eq!(count_objects(&world, "StormDeathMissile"), 0);
         assert_eq!(
-            world.tactical_powers.special_power_completion_log.notifications, 9,
+            world.special_ops.tactical_powers.special_power_completion_log.notifications, 9,
             "{label}: one completion per authored missile death",
         );
         for _ in 0..9 {
@@ -1236,7 +1236,7 @@ fn retail_scud_storm_world() -> (GameLogic, ObjectId) {
         )
         .unwrap();
     let profile = world
-        .combat_rules.projectile_definitions
+        .rules.combat_rules.projectile_definitions
         .get("ScudStormMissile")
         .expect("retail missile profile");
     assert!(
@@ -1300,7 +1300,7 @@ fn retail_scud_storm_uses_nine_authored_launch_bones_and_scatter_goals() {
             "retail W3D archive must bind the authored ATTACKING animation"
         );
     }
-    let scale = world.host_object(pad).unwrap().appearance.drawable_instance_scale;
+    let scale = world.host_object(pad).unwrap().display.appearance.drawable_instance_scale;
     let bones = crate::assets::pristine_bones::PristineBoneAssets::pristine_bones_for_selected_draw(
         assets.as_ref(),
         attacking_draw,
@@ -1328,7 +1328,7 @@ fn retail_scud_storm_uses_nine_authored_launch_bones_and_scatter_goals() {
             .collect()
     };
 
-    let queued_frame = world.frame;
+    let queued_frame = world.timing.frame;
     assert!(
         world
             .queue_special_power_strike(
@@ -1353,15 +1353,15 @@ fn retail_scud_storm_uses_nine_authored_launch_bones_and_scatter_goals() {
     let mut seen = HashSet::new();
     for _ in 0..700 {
         world.update_with_script_effects(effects.reborrow()).unwrap();
-        for (id, projectile) in world.combat_system.get_projectiles() {
+        for (id, projectile) in world.weapons.combat_system.get_projectiles() {
             if projectile.projectile_object_name == "ScudStormMissile" && seen.insert(*id) {
                 assert_eq!(
-                    world.host_object(*id).unwrap().producer_id,
+                    world.host_object(*id).unwrap().work.producer_id,
                     Some(pad),
                     "the pad owns every retail salvo missile"
                 );
                 launches.push((
-                    world.frame,
+                    world.timing.frame,
                     *id,
                     projectile.flight_runtime.path_start,
                     projectile.target_position,
@@ -1423,15 +1423,15 @@ fn retail_scud_storm_uses_nine_authored_launch_bones_and_scatter_goals() {
     );
 
     // The authored OCL Attack delivery never touches the synthetic wave.
-    assert_eq!(world.warheads.scud_storm_missile_flight_reg.scheduled, 0);
-    assert_eq!(world.warheads.scud_storm_missile_flight_reg.launched, 0);
-    assert!(world.warheads.scud_storm_missile_flight_reg.pending.is_empty());
+    assert_eq!(world.weapons.warheads.scud_storm_missile_flight_reg.scheduled, 0);
+    assert_eq!(world.weapons.warheads.scud_storm_missile_flight_reg.launched, 0);
+    assert!(world.weapons.warheads.scud_storm_missile_flight_reg.pending.is_empty());
 
     // Stock flight reaches HeightDie: each missile's authored
     // SpecialPowerCompletionDie reports exactly once for the pad.
     assert_eq!(count_objects(&world, "ScudStormMissile"), 0);
     assert_eq!(
-        world.tactical_powers.special_power_completion_log.notifications, 9,
+        world.special_ops.tactical_powers.special_power_completion_log.notifications, 9,
         "one authored completion per retail missile death"
     );
     for _ in 0..9 {
@@ -1476,7 +1476,7 @@ fn retail_scud_storm_structure_contact_does_not_run_normal_death() {
     for _ in 0..700 {
         world.update_with_script_effects(effects.reborrow()).unwrap();
         contact = world
-            .combat_system
+            .weapons.combat_system
             .get_projectiles()
             .iter()
             .find_map(|(id, projectile)| {
@@ -1514,7 +1514,7 @@ fn retail_scud_storm_structure_contact_does_not_run_normal_death() {
     );
     assert!(
         world
-            .combat_system
+            .weapons.combat_system
             .get_projectiles()
             .get(&missile)
             .is_some_and(|projectile| projectile.is_missile_kill_self_holding()),
@@ -1524,12 +1524,12 @@ fn retail_scud_storm_structure_contact_does_not_run_normal_death() {
     // The intercepted missile retires without running its normal death:
     // while its id remains live, no completion notification and no authored
     // poison field may be produced. Other salvo missiles keep flying.
-    while world.combat_system.get_projectiles().contains_key(&missile)
+    while world.weapons.combat_system.get_projectiles().contains_key(&missile)
         || world.host_object(missile).is_some()
     {
         world.update_with_script_effects(effects.reborrow()).unwrap();
         assert_eq!(
-            world.tactical_powers.special_power_completion_log.notifications, 0,
+            world.special_ops.tactical_powers.special_power_completion_log.notifications, 0,
             "contact detonation runs no SpecialPowerCompletionDie"
         );
         assert_eq!(

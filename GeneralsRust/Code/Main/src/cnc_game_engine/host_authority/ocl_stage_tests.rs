@@ -102,7 +102,7 @@ fn execute(world: &mut GameLogic, source: crate::game_logic::ObjectId) -> String
         glam::Vec3::ZERO,
     ).unwrap();
     assert_eq!(created.len(), 1);
-    world.host_object(created[0]).unwrap().template_name.clone()
+    world.host_object(created[0]).unwrap().identity.template_name.clone()
 }
 #[test]
 fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active_or_peer() {
@@ -206,16 +206,16 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
                 None,
             );
             assert_eq!(
-                actor.body_kind,
+                actor.body.body_kind,
                 Some(crate::game_logic::thing::BodyKind::Active)
             );
-            assert!(actor.native_die_declarations.is_some());
-            assert!(actor.native_lifecycle_definitions.is_some());
-            assert!(actor.client_module_declarations.is_some());
-            assert_eq!(actor.armor_sets[0].armor.as_deref(), Some("SharedArmor"));
+            assert!(actor.modules.native_die_declarations.is_some());
+            assert!(actor.modules.native_lifecycle_definitions.is_some());
+            assert!(actor.draw.client_module_declarations.is_some());
+            assert_eq!(actor.body.armor_sets[0].armor.as_deref(), Some("SharedArmor"));
             assert!(
-                source.templates[&actor.name]
-                    .receiving_client_template
+                source.definitions.templates[&actor.name]
+                    .draw.receiving_client_template
                     .is_some(),
                 "factory keeps the paired receiving definition rather than an independent projection"
             );
@@ -273,9 +273,9 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
                 source_owner.map_side.map_player_name.clone();
             receiving_owner.map_side.role = source_owner.map_side.role;
             peer.add_player(receiving_owner);
-            peer.templates = source.templates.clone();
-            peer.object_content.receiving_module_content = source.object_content.receiving_module_content.clone();
-            peer.object_content.receiving_object_definitions = source.object_content.receiving_object_definitions.clone();
+            peer.definitions.templates = source.definitions.templates.clone();
+            peer.definitions.object_content.receiving_module_content = source.definitions.object_content.receiving_module_content.clone();
+            peer.definitions.object_content.receiving_object_definitions = source.definitions.object_content.receiving_object_definitions.clone();
             peer.add_object(source.host_object(actor_id).unwrap().clone());
             assert_eq!(execute(&mut source, actor_id), "SavedSolo");
             assert_eq!(execute(&mut peer, actor_id), "Peer");
@@ -353,7 +353,7 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
             ));
             assert_eq!(adjusted(&source, actor_id), 25.0);
             assert_eq!(adjusted(&peer, actor_id), 200.0);
-            assert_eq!(peer.host_object(actor_id).unwrap().health.current, 100.0);
+            assert_eq!(peer.host_object(actor_id).unwrap().active_body_ledger.health.current, 100.0);
             assert_eq!(selected(&active), "ActiveMap");
             assert_eq!(selected(&peer), "Peer");
             assert!(Arc::ptr_eq(
@@ -420,7 +420,7 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
                 let mut client =
                     Box::new(game_client::core::game_client::GameClient::new().unwrap());
                 client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
-                    &source.world_services,
+                    &source.services.world_services,
                 )));
                 let save_info = info();
                 saves
@@ -472,11 +472,11 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
                     &mut events,
                 );
             assert_eq!(
-                archived.logic.host_object(actor_id).unwrap().health.current,
+                archived.logic.host_object(actor_id).unwrap().active_body_ledger.health.current,
                 95.0
             );
-            assert_eq!(source.host_object(actor_id).unwrap().health.current, 100.0);
-            assert_eq!(peer.host_object(actor_id).unwrap().health.current, 100.0);
+            assert_eq!(source.host_object(actor_id).unwrap().active_body_ledger.health.current, 100.0);
+            assert_eq!(peer.host_object(actor_id).unwrap().active_body_ledger.health.current, 100.0);
             peer.host_object_mut(actor_id)
                 .unwrap()
                 .take_damage_from_typed(
@@ -486,9 +486,9 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
                     0,
                     &mut events,
                 );
-            assert_eq!(peer.host_object(actor_id).unwrap().health.current, 60.0);
+            assert_eq!(peer.host_object(actor_id).unwrap().active_body_ledger.health.current, 60.0);
             assert_eq!(
-                archived.logic.host_object(actor_id).unwrap().health.current,
+                archived.logic.host_object(actor_id).unwrap().active_body_ledger.health.current,
                 95.0
             );
             assert!(Arc::ptr_eq(

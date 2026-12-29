@@ -52,7 +52,7 @@ impl GameLogic {
     pub fn cia_intelligence(
         &self,
     ) -> &crate::game_logic::host_cia_intelligence::HostCiaIntelligenceRegistry {
-        &self.recon.cia_intelligence
+        &self.special_ops.recon.cia_intelligence
     }
 
     /// Restore CIA / SpyVision registry from a world snapshot tail.
@@ -60,7 +60,7 @@ impl GameLogic {
         &mut self,
         registry: crate::game_logic::host_cia_intelligence::HostCiaIntelligenceRegistry,
     ) {
-        self.recon.cia_intelligence.restore(registry);
+        self.special_ops.recon.cia_intelligence.restore(registry);
     }
 
     /// Activate CIA Intelligence: temporarily vision-spy all enemy units.
@@ -94,7 +94,7 @@ impl GameLogic {
             .map(|o| o.contained_units().len() as u32)
             .unwrap_or(0);
         let duration = cia_intelligence_duration_frames(captured_count);
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let expires_frame = frame.saturating_add(duration);
 
         // Collect enemy unit snapshots first (avoid borrow issues while mutating).
@@ -102,11 +102,11 @@ impl GameLogic {
             .objects
             .registered_values()
             .filter(|obj| {
-                spy_vision_target_is_enemy(&self.players, player_id, obj)
+                spy_vision_target_is_enemy(&self.roster.players, player_id, obj)
                     && caster_id.map(|c| c != obj.id).unwrap_or(true)
             })
             .map(|obj| {
-                let shroud = obj.vision.shroud_clearing_range;
+                let shroud = obj.sensors.vision.shroud_clearing_range;
                 let radius = if shroud > 0.0 {
                     shroud
                 } else {
@@ -142,7 +142,7 @@ impl GameLogic {
             // ShroudManager grid axes are (x, y); host uses (x, z) ground plane.
             let center = Coord3D::new(location.x, location.z, location.y);
             let fow_reveal_ok = {
-                let shroud = std::sync::Arc::clone(self.world_services.shroud());
+                let shroud = std::sync::Arc::clone(self.services.world_services.shroud());
                 let mut shroud_mgr = match shroud.lock() {
                     Ok(mgr) => mgr,
                     Err(_) => {
@@ -184,8 +184,8 @@ impl GameLogic {
             });
         }
 
-        let act_id = self.recon.cia_intelligence.alloc_id();
-        self.recon.cia_intelligence
+        let act_id = self.special_ops.recon.cia_intelligence.alloc_id();
+        self.special_ops.recon.cia_intelligence
             .record_activation(HostCiaIntelligence {
                 captured_count,
                 id: act_id,
@@ -208,18 +208,18 @@ impl GameLogic {
         );
 
         // Activation succeeds even with zero enemies; vision-spied path preferred when present.
-        self.recon.cia_intelligence.activations() > 0
+        self.special_ops.recon.cia_intelligence.activations() > 0
     }
 
     /// Advance CIA Intelligence: moving lookers + expired marks.
     pub(in super::super::super) fn update_cia_intelligence(&mut self) {
         // C++ SpyVisionUpdate keeps enemy units as lookers until duration
         // expires. Re-reveal FOW at each still-spied unit's current pos.
-        if !self.recon.cia_intelligence.active_scans().is_empty() {
+        if !self.special_ops.recon.cia_intelligence.active_scans().is_empty() {
             use crate::game_logic::host_cia_intelligence::CIA_INTELLIGENCE_DEFAULT_VISION_RADIUS;
             use glam::Vec3 as Coord3D;
             let remaining_by_id: Vec<(ObjectId, u32, u32)> = self
-                .recon.cia_intelligence
+                .special_ops.recon.cia_intelligence
                 .active_scans()
                 .iter()
                 // C++ SpyVisionUpdate::update (SpyVisionUpdate.cpp:142-148):
@@ -227,15 +227,15 @@ impl GameLogic {
                 // (doActivationWork FALSE). Expired scans must NOT re-reveal;
                 // the undo queued at activation removes the looker disk this
                 // same tick.
-                .filter(|scan| !scan.is_expired(self.frame))
+                .filter(|scan| !scan.is_expired(self.timing.frame))
                 .flat_map(|scan| {
-                    let remain = scan.expires_frame.saturating_sub(self.frame).max(1);
+                    let remain = scan.expires_frame.saturating_sub(self.timing.frame).max(1);
                     scan.spied_units
                         .iter()
                         .map(move |u| (u.object_id, remain, scan.player_mask))
                 })
                 .collect();
-            if let Ok(mut shroud_mgr) = std::sync::Arc::clone(self.world_services.shroud()).lock() {
+            if let Ok(mut shroud_mgr) = std::sync::Arc::clone(self.services.world_services.shroud()).lock() {
                 for (obj_id, remain, player_mask) in remaining_by_id {
                     let Some(obj) = self.objects.lookup(&obj_id) else {
                         continue;
@@ -244,7 +244,7 @@ impl GameLogic {
                         continue;
                     }
                     let pos = obj.get_position();
-                    let shroud = obj.vision.shroud_clearing_range;
+                    let shroud = obj.sensors.vision.shroud_clearing_range;
                     let radius = if shroud > 0.0 {
                         shroud
                     } else {
@@ -257,13 +257,13 @@ impl GameLogic {
                         radius,
                         player_mask,
                         remain,
-                        self.frame,
+                        self.timing.frame,
                     );
                 }
             }
         }
 
-        let cleared = self.recon.cia_intelligence.prune_expired(self.frame);
+        let cleared = self.special_ops.recon.cia_intelligence.prune_expired(self.timing.frame);
         // C++ SpyVisionUpdate::update → doActivationWork(FALSE)
         // (SpyVisionUpdate.cpp:142-183): expiry calls
         // player->setUnitsVisionSpied(FALSE, kindof, spyingPlayerIndex) for
@@ -281,8 +281,8 @@ impl GameLogic {
                 );
             }
         }
-        if let Ok(mut shroud_mgr) = std::sync::Arc::clone(self.world_services.shroud()).lock() {
-            shroud_mgr.process_pending_undo_shroud_reveals(self.frame);
+        if let Ok(mut shroud_mgr) = std::sync::Arc::clone(self.services.world_services.shroud()).lock() {
+            shroud_mgr.process_pending_undo_shroud_reveals(self.timing.frame);
         }
     }
 
@@ -308,12 +308,12 @@ impl GameLogic {
         if !center.is_alive() {
             return false;
         }
-        if center.is_spy_vision_disabled(self.frame) {
+        if center.is_spy_vision_disabled(self.timing.frame) {
             return false;
         }
         let team = center.team;
         let player_id = center.owner_player_id.unwrap_or_else(|| {
-            self.players
+            self.roster.players
                 .iter()
                 .find(|(_, p)| p.team == team)
                 .map(|(id, _)| *id)
@@ -328,12 +328,12 @@ impl GameLogic {
             .objects
             .registered_values()
             .filter(|obj| {
-                spy_vision_target_is_enemy(&self.players, player_id, obj)
+                spy_vision_target_is_enemy(&self.roster.players, player_id, obj)
                     && obj.id != center_id
                     && (!command_centers_only || obj.is_command_center())
             })
             .map(|obj| {
-                let shroud = obj.vision.shroud_clearing_range;
+                let shroud = obj.sensors.vision.shroud_clearing_range;
                 let radius = if shroud > 0.0 {
                     shroud
                 } else {
@@ -357,7 +357,7 @@ impl GameLogic {
             }
             let center_pos = Coord3D::new(location.x, location.z, location.y);
             let fow_reveal_ok = {
-                let shroud = std::sync::Arc::clone(self.world_services.shroud());
+                let shroud = std::sync::Arc::clone(self.services.world_services.shroud());
                 let Ok(mut shroud_mgr) = shroud.lock() else {
                     spied_units.push(HostCiaIntelligenceSpiedUnit {
                         object_id: obj_id,
@@ -379,7 +379,7 @@ impl GameLogic {
                     radius,
                     player_mask,
                     duration,
-                    self.frame,
+                    self.timing.frame,
                 );
                 let mut visible = shroud_mgr.is_position_visible(player_id.min(31), &center_pos);
                 if !visible {
@@ -406,16 +406,16 @@ impl GameLogic {
             });
         }
 
-        let expires_frame = spy_vision_deactivate_frame(self.frame, spec.duration_frames);
-        let act_id = self.recon.cia_intelligence.alloc_id();
-        self.recon.cia_intelligence
+        let expires_frame = spy_vision_deactivate_frame(self.timing.frame, spec.duration_frames);
+        let act_id = self.special_ops.recon.cia_intelligence.alloc_id();
+        self.special_ops.recon.cia_intelligence
             .record_activation(HostCiaIntelligence {
                 captured_count: 0,
                 id: act_id,
                 player_id,
                 player_mask,
                 spying_team: team,
-                activate_frame: self.frame,
+                activate_frame: self.timing.frame,
                 expires_frame,
                 caster_id: Some(center_id),
                 spied_units,
@@ -445,12 +445,12 @@ impl GameLogic {
             UPGRADE_CHINA_SATELLITE_HACK_ONE, UPGRADE_CHINA_SATELLITE_HACK_TWO,
         };
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
 
         // Expire scans whose Internet Center caster died or is sabotaged.
-        if !self.recon.cia_intelligence.active_scans().is_empty() {
+        if !self.special_ops.recon.cia_intelligence.active_scans().is_empty() {
             let mut expire_casters = std::collections::HashSet::new();
-            for act in self.recon.cia_intelligence.active_scans() {
+            for act in self.special_ops.recon.cia_intelligence.active_scans() {
                 let Some(cid) = act.caster_id else {
                     continue;
                 };
@@ -463,7 +463,7 @@ impl GameLogic {
                 }
             }
             if !expire_casters.is_empty() {
-                for act in &mut self.recon.cia_intelligence.active {
+                for act in &mut self.special_ops.recon.cia_intelligence.active {
                     if act.caster_id.is_some_and(|c| expire_casters.contains(&c)) {
                         act.expires_frame = frame;
                     }
@@ -517,7 +517,7 @@ impl GameLogic {
             }
             if has_two && wake_two > 0 && frame >= wake_two {
                 if let Some(spec) = satellite_hack_spy_spec(UPGRADE_CHINA_SATELLITE_HACK_TWO) {
-                    let already_pulsing = self.recon.cia_intelligence.active_scans().iter().any(|a| {
+                    let already_pulsing = self.special_ops.recon.cia_intelligence.active_scans().iter().any(|a| {
                         a.caster_id == Some(id)
                             && a.expires_frame != u32::MAX
                             && !a.is_expired(frame)

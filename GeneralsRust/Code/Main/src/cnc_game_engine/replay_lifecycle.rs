@@ -15,21 +15,21 @@ impl CnCGameEngine {
             map,
             seed,
             replay_directory: directory.join("Replays"),
-            exe_crc: data.exe_crc,
-            ini_crc: data.ini_crc,
-            save_stats: data.save_stats,
+            exe_crc: data.files.exe_crc,
+            ini_crc: data.files.ini_crc,
+            save_stats: data.diagnostics.save_stats,
             stats_directory: game_engine::common::recorder::stats_directory_from_config(
-                &data.base_stats_dir,
+                &data.developer.base_stats_dir,
             ),
         }
     }
 
     pub(super) fn reset_receiving_recorder_at_engine_boundary(&mut self) {
-        self.replay_seek_target = None;
+        self.replay.seek_target = None;
         let map = self.game_logic.get_current_map_name().to_owned();
-        let seed = self.game_logic.logic_base_seed;
+        let seed = self.game_logic.timing.logic_base_seed;
         self.game_logic
-            .replay_pending
+            .timing.replay_pending
             .reset_recorder_for_match_owned(map, seed);
     }
 }

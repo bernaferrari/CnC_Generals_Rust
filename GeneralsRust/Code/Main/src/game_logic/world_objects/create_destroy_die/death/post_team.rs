@@ -43,10 +43,10 @@ impl ObjectDeathLossNotificationHost for OwnedObjectDeathPostTeamHost<'_> {
         self.world.feedback.eva_announcements.request(event);
         match event {
             generals_sim::eva::EvaEvent::BuildingLost => {
-                self.world.unit_abilities.saboteur.record_eva_building_lost();
+                self.world.special_ops.unit_abilities.saboteur.record_eva_building_lost();
             }
             generals_sim::eva::EvaEvent::UnitLost => {
-                self.world.unit_abilities.saboteur.record_eva_unit_lost();
+                self.world.special_ops.unit_abilities.saboteur.record_eva_unit_lost();
             }
             _ => {}
         }

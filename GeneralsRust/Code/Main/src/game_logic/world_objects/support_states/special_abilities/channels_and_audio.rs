@@ -6,37 +6,37 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         if ai_state != &AIState::SpecialAbility {
-            let ability_channel = self.unit_abilities.hero_abilities.ability_channel(object_id).copied();
+            let ability_channel = self.special_ops.unit_abilities.hero_abilities.ability_channel(object_id).copied();
             let laser_persist = ability_channel.is_some_and(|ch| {
                 ch.kind == crate::game_logic::host_hero_abilities::SpecialAbilityKind::LaserGuided
                     && ai_state == &AIState::Attacking
                     && self
                         .objects
                         .get(&object_id)
-                        .is_some_and(|o| o.target == Some(ch.target_id))
+                        .is_some_and(|o| o.targeting.target == Some(ch.target_id))
             });
             if laser_persist {
                 // C++ triggerAbilityEffect aiAttackObject(..., CMD_FROM_AI)
                 // must not onExit the PersistentPrepTime channel.
             } else if ability_channel.is_some()
-                || self.tactical_powers.pending_special_abilities.contains_key(&object_id)
+                || self.special_ops.tactical_powers.pending_special_abilities.contains_key(&object_id)
                 || self
                     .objects
                     .get(&object_id)
-                    .is_some_and(|object| object.interactions.hacker_disable_channel.is_some())
+                    .is_some_and(|object| object.abilities.interactions.hacker_disable_channel.is_some())
             {
                 // C++ SpecialAbilityUpdate::update returns immediately
                 // when m_active is false. Aborting every ordinary object
                 // cleared PACKING owned by other modules and scanned the
                 // full world for special objects on every logic tick.
-                self.tactical_powers.pending_special_abilities.remove(&object_id);
+                self.special_ops.tactical_powers.pending_special_abilities.remove(&object_id);
                 // An explicit replacement order must cancel an in-flight HDB
                 // channel without overwriting that new order's target/state.
                 // The normal packed completion path below remains responsible
                 // for putting a completed channel back to Idle.
                 if let Some(object) = self.objects.get_mut(&object_id) {
-                    if object.interactions.hacker_disable_channel.is_some() {
-                        object.interactions.hacker_disable_channel = None;
+                    if object.abilities.interactions.hacker_disable_channel.is_some() {
+                        object.abilities.interactions.hacker_disable_channel = None;
                         object.set_status_using_ability(false);
                     }
                 }
@@ -50,7 +50,7 @@ impl GameLogic {
             let has_capture = self
                 .objects
                 .get(&object_id)
-                .is_some_and(|o| o.interactions.capture_channel.is_some());
+                .is_some_and(|o| o.abilities.interactions.capture_channel.is_some());
             if has_capture {
                 self.abort_capture_channel_on_new_order(object_id);
             }
@@ -67,8 +67,8 @@ impl GameLogic {
             object.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));
-            object.blocking.ignored_obstacle_id = None;
-            object.interactions.capture_channel = None;
+            object.motion.blocking.ignored_obstacle_id = None;
+            object.abilities.interactions.capture_channel = None;
             object.set_status_using_ability(false);
             object.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
@@ -78,7 +78,7 @@ impl GameLogic {
         self.stop_lotus_prep_sound_loop(object_id);
         self.special_ability_set_pack_model(object_id, false, false, false);
         self.set_ai_state_decision_aware_for_ai(object_id, AIState::Idle)?;
-        self.unit_abilities.hero_abilities.clear_capture_flash(object_id);
+        self.special_ops.unit_abilities.hero_abilities.clear_capture_flash(object_id);
         Ok(())
     }
 
@@ -86,13 +86,13 @@ impl GameLogic {
     /// Do not stop a newly issued move — only drop the stale channel.
     pub(super) fn abort_capture_channel_on_new_order(&mut self, object_id: ObjectId) {
         if let Some(object) = self.objects.get_mut(&object_id) {
-            object.interactions.capture_channel = None;
+            object.abilities.interactions.capture_channel = None;
             object.set_status_using_ability(false);
             clear_raising_flag_model(object);
         }
         self.stop_lotus_prep_sound_loop(object_id);
         self.special_ability_set_pack_model(object_id, false, false, false);
-        self.unit_abilities.hero_abilities.clear_capture_flash(object_id);
+        self.special_ops.unit_abilities.hero_abilities.clear_capture_flash(object_id);
     }
 
     /// C++ `SpecialAbilityUpdate::triggerAbilityEffect` AwardXPForTriggering
@@ -268,9 +268,9 @@ impl GameLogic {
         };
         let edge = crate::game_logic::host_hero_abilities::distance_bounding_sphere_2d(
             source.get_position(),
-            source.selection_radius,
+            source.display.selection_radius,
             target.get_position(),
-            target.selection_radius,
+            target.display.selection_radius,
         );
         crate::game_logic::host_hero_abilities::within_abort_range(edge, abort_range)
     }
@@ -373,7 +373,7 @@ impl GameLogic {
         let authored = self
             .objects
             .get(&object_id)
-            .and_then(|object| object.thing().template.leftover_sa_trigger_sound.clone())
+            .and_then(|object| object.thing().template.powers.leftover_sa_trigger_sound.clone())
             .filter(|name| !name.is_empty());
         let name = authored.or_else(|| {
             crate::game_logic::host_hero_abilities::leftover_sa_trigger_sound(kind)
@@ -458,9 +458,9 @@ impl GameLogic {
     ) {
         let authored = self.objects.get(&object_id).and_then(|object| {
             if packing {
-                object.thing().template.capture_pack_sound.clone()
+                object.thing().template.capture.pack_sound.clone()
             } else {
-                object.thing().template.capture_unpack_sound.clone()
+                object.thing().template.capture.unpack_sound.clone()
             }
         });
         let name = authored.or_else(|| {
@@ -494,7 +494,7 @@ impl GameLogic {
         let authored = self
             .objects
             .get(&object_id)
-            .and_then(|object| object.thing().template.capture_trigger_sound.clone())
+            .and_then(|object| object.thing().template.capture.trigger_sound.clone())
             .filter(|name| !name.is_empty());
         let name = authored.or_else(|| {
             if matches!(power, crate::game_logic::CapturePowerKind::BlackLotus) {
@@ -677,7 +677,7 @@ impl GameLogic {
                             .template
                             .special_power_module_for_command(power)
                             .is_some()
-                            || object.special_powers.cooldowns.contains_key(*power)
+                            || object.abilities.special_powers.cooldowns.contains_key(*power)
                     })
                     .cloned()
             })
@@ -699,7 +699,7 @@ impl GameLogic {
         use crate::game_logic::host_hero_abilities::{SpecialAbilityChannel, SpecialAbilityPhase};
         self.special_ability_set_pack_model(object_id, true, false, false);
         self.special_ability_queue_pack_unpack_sound(object_id, kind, false);
-        self.unit_abilities.hero_abilities.set_ability_channel(
+        self.special_ops.unit_abilities.hero_abilities.set_ability_channel(
             object_id,
             SpecialAbilityChannel::new(kind, target_id, SpecialAbilityPhase::Unpacking, unpack_ms),
         );
@@ -729,7 +729,7 @@ impl GameLogic {
     ) {
         self.stop_lotus_prep_sound_loop(object_id);
         self.kill_special_objects_with_effects(object_id, effects);
-        self.unit_abilities.hero_abilities.take_ability_channel(object_id);
+        self.special_ops.unit_abilities.hero_abilities.take_ability_channel(object_id);
         self.special_ability_set_pack_model(object_id, false, false, false);
         if let Some(object) = self.objects.get_mut(&object_id) {
             object.set_status_using_ability(false);
@@ -753,9 +753,9 @@ impl GameLogic {
         };
         let edge = crate::game_logic::host_hero_abilities::distance_bounding_sphere_2d(
             source.get_position(),
-            source.selection_radius,
+            source.display.selection_radius,
             target.get_position(),
-            target.selection_radius,
+            target.display.selection_radius,
         );
         if !crate::game_logic::host_hero_abilities::within_start_ability_range(
             edge,

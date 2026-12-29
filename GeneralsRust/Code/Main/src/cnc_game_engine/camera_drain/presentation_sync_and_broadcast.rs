@@ -95,13 +95,13 @@ impl CnCGameEngine {
         &mut self,
     ) -> Result<usize, String> {
         let logic = &self.game_logic;
-        let native_owner = &mut self.render_pipeline;
-        let graphics = &mut self.graphics_system;
+        let native_owner = &mut self.render.render_pipeline;
+        let graphics = &mut self.render.graphics_system;
         let dead = std::cell::RefCell::new(Vec::new());
         let retired = self
-            .game_client
+            .control.game_client
             .destroy_presentation_drawables_of_dead_owners(
-                self.host_direct_visual_world_epoch,
+                self.render.host_direct_visual_world_epoch,
                 |object_id| {
                     let alive = logic
                         .host_object(crate::game_logic::ObjectId(object_id))
@@ -134,7 +134,7 @@ impl CnCGameEngine {
                     .map(|object| object.id.0)
                     .chain(
                         frame
-                            .direct_host_drawables
+                            .poses.direct_host_drawables
                             .iter()
                             .filter(|direct| direct.resident)
                             .map(|direct| direct.object.id.0),
@@ -159,7 +159,7 @@ impl CnCGameEngine {
             // their Object does (deferred death); a destroyed Object's
             // Drawable is gone.
             frame
-                .direct_host_drawables
+                .poses.direct_host_drawables
                 .retain(|direct| {
                     !direct.resident || dead.binary_search(&direct.object.id.0).is_err()
                 });
@@ -167,7 +167,7 @@ impl CnCGameEngine {
         if let Some(frame) = self.last_presentation_frame.as_mut() {
             forget(std::sync::Arc::make_mut(frame));
         }
-        if let Some(frame) = self.render_pipeline.presentation_frame_mut() {
+        if let Some(frame) = self.render.render_pipeline.presentation_frame_mut() {
             forget(frame);
         }
     }
@@ -182,15 +182,15 @@ impl CnCGameEngine {
         let Some(frame) = self.last_presentation_frame.as_deref() else {
             return Ok(Vec::new());
         };
-        let pre_resolved = match self.pending_material_observations.take() {
+        let pre_resolved = match self.simulation.pending_material_observations.take() {
             Some(Ok(cached)) => cached,
             Some(Err(error)) => return Err(error),
             None => super::presentation_materials::capture_from_logic(&self.game_logic, frame)?,
         };
         let (observations, acks) = super::presentation_materials::apply_to_client(
             pre_resolved,
-            &mut self.game_client,
-            self.host_direct_visual_world_epoch,
+            &mut self.control.game_client,
+            self.render.host_direct_visual_world_epoch,
         )?;
         if !acks.is_empty() {
             for ack in acks {
@@ -221,7 +221,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn host_ensure_presentation_env_for_hints(
         &mut self,
     ) -> Result<(), String> {
-        if self.render_pipeline.presentation_frame().is_some() {
+        if self.render.render_pipeline.presentation_frame().is_some() {
             return Ok(());
         }
         let runtime_heightmap = self.presentation_runtime_heightmap_for_frame();
@@ -234,7 +234,7 @@ impl CnCGameEngine {
             )?;
         #[cfg(feature = "game_client")]
         self.host_attach_client_bridge_state(&mut env_frame, true, true);
-        self.render_pipeline
+        self.render.render_pipeline
             .set_presentation_frame(Some(env_frame.into()));
         Ok(())
     }
@@ -252,24 +252,24 @@ impl CnCGameEngine {
         // C++ GameClient.cpp:560-565 — snow + Anim2D every client frame.
         self.host_update_cpp_snow_and_anim2d();
         // Update camera
-        if self.current_state != GameState::Menu {
+        if self.transition.current_state != GameState::Menu {
             self.update_camera(visual_dt);
         }
 
         // Update audio
-        if self.current_state != GameState::Menu {
+        if self.transition.current_state != GameState::Menu {
             self.cleanup_sound_effects();
         }
-        if self.current_state == GameState::InGame {
+        if self.transition.current_state == GameState::InGame {
             self.set_runtime_ui_state_projection(Screen::GameHUD);
-            if let Err(err) = self.ui_manager.update(dt) {
+            if let Err(err) = self.control.ui_manager.update(dt) {
                 warn!("UI manager update failed in playing state: {}", err);
             }
         }
 
         // Commands already drained in the logic-frame block (before shadow).
         // Script camera requests still apply here after presentation build.
-        if self.current_state == GameState::InGame {
+        if self.transition.current_state == GameState::InGame {
             self.apply_pending_script_camera_requests();
         }
 
@@ -332,7 +332,7 @@ impl CnCGameEngine {
                 self.host_game_logic_mut().set_radar_forced(true);
                 #[cfg(feature = "game_client")]
                 {
-                    self.game_client.set_in_game_chat_type_owned(
+                    self.control.game_client.set_in_game_chat_type_owned(
                         game_client::gui::callbacks::ingame_callbacks::InGameChatType::Everyone,
                         false, // This exact local player was just eliminated.
                     );
@@ -405,7 +405,7 @@ impl CnCGameEngine {
     /// panels and placement cursors for the InGame state only.
     pub(in crate::cnc_game_engine) fn host_apply_ingame_hud_from_presentation(&mut self, dt: f32) {
         // InGame HUD presentation.
-        if self.current_state != GameState::InGame {
+        if self.transition.current_state != GameState::InGame {
             return;
         }
         // Update HUD + ControlBar selection panel from presentation when available
@@ -427,8 +427,8 @@ impl CnCGameEngine {
 
         if dt.is_finite() {
             // UIManager advances this HUD once in the post-presentation pass.
-            self.diplomacy_panel.update(dt);
-            self.chat_panel.update(dt);
+            self.control.diplomacy_panel.update(dt);
+            self.control.chat_panel.update(dt);
             self.sync_pending_structure_placement_cursor();
             self.sync_pending_map_command_radius_cursor();
         } else {
@@ -449,27 +449,27 @@ impl CnCGameEngine {
         // Cheap early frames can cover several seconds in one batch.
         // In a busy battle, hand control back to the UI after ~12 ms.
         // Always finish the current frame, using the same fixed logic dt.
-        let seek_started = self.replay_seek_target.map(|_| crate::platform::MonotonicInstant::now());
+        let seek_started = self.replay.seek_target.map(|_| crate::platform::MonotonicInstant::now());
         for step in 0..ff_steps {
             if step != 0 && seek_started.is_some_and(|start| {
                 start.elapsed() >= std::time::Duration::from_millis(12)
             }) {
                 break;
             }
-            if self.replay_seek_target.is_some_and(|target| self.game_logic.frame >= target) {
-                self.replay_seek_target = None;
+            if self.replay.seek_target.is_some_and(|target| self.game_logic.timing.frame >= target) {
+                self.replay.seek_target = None;
                 break;
             }
             let (_, interrupted) =
                 self.drive_native_command_phase(dt, headless_step_budget, false)?;
             self.dispatch_game_logic_audio_events();
             if interrupted {
-                self.replay_seek_target = None;
+                self.replay.seek_target = None;
                 return Ok(true);
             }
         }
-        if self.replay_seek_target.is_some_and(|target| self.game_logic.frame >= target) {
-            self.replay_seek_target = None;
+        if self.replay.seek_target.is_some_and(|target| self.game_logic.timing.frame >= target) {
+            self.replay.seek_target = None;
         }
         Ok(false)
     }
@@ -499,7 +499,7 @@ impl CnCGameEngine {
         // thread consumes them without borrowing GameLogic.
         let audio_observer = self.receiving_audio_observer_target();
         let mut audio_packet = pres.resolve_audio_events_from_logic(&self.game_logic, audio_observer);
-        if self.replay_seek_target.is_some() {
+        if self.replay.seek_target.is_some() {
             audio_packet.retain_seek_controls();
         }
         // Earlier sounds have already been dispatched in tick order.
@@ -510,9 +510,9 @@ impl CnCGameEngine {
         // or attaching client/render-owned presentation artifacts.
         #[cfg(target_os = "macos")]
         {
-            let wait_start = self.runtime_host_update_timings.as_ref().map(|_| Instant::now());
-            self.ww3d.lock().wait_for_window_submit();
-            if let Some((timings, started)) = self.runtime_host_update_timings.as_mut().zip(wait_start) {
+            let wait_start = self.host.update_timings.as_ref().map(|_| Instant::now());
+            self.render.ww3d.lock().wait_for_window_submit();
+            if let Some((timings, started)) = self.host.update_timings.as_mut().zip(wait_start) {
                 timings.submit_wait = started.elapsed();
             }
         }
@@ -522,7 +522,7 @@ impl CnCGameEngine {
         self.observe_modern_damage(&pres);
         // Presentation → audio subsystem directly (no GameLogic borrow or dual-write).
         let audio_n = crate::presentation_frame::PresentationFrame::dispatch_pre_resolved_audio_events(
-            self.subsystem_manager
+            self.application.subsystem_manager
                 .get_mut::<crate::subsystem_manager::AudioManagerSubsystem>()
                 .expect("initialized engine audio subsystem"),
             audio_packet,
@@ -531,8 +531,8 @@ impl CnCGameEngine {
             log::trace!("presentation audio events dispatched: {audio_n}");
         }
         self.last_presentation_frame = Some(pres.into());
-        self.last_tick_meta = Some(tick_meta);
-        self.render_pipeline
+        self.simulation.last_tick_meta = Some(tick_meta);
+        self.render.render_pipeline
             .set_presentation_frame(self.last_presentation_frame.clone());
         // Keep host sim residuals current for freeze-miss peels.
         self.host_refresh_match_sim_from_logic();
@@ -560,15 +560,15 @@ impl CnCGameEngine {
     /// `OBJECT_REGISTRY` is populated (opt-in bridge); production host keeps it empty.
     #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn host_tick_game_client_presentation_shell(&mut self) {
-        if let Err(error) = self.native_display.require_shell_slot() {
+        if let Err(error) = self.application.native_display.require_shell_slot() {
             log::error!("Native Client prefix rejected: {error}");
-            self.native_display.fail_shell(error);
+            self.application.native_display.fail_shell(error);
             return;
         }
         let tick_meta = self
-            .last_tick_meta
+            .simulation.last_tick_meta
             .clone()
-            .filter(|meta| meta.epoch == self.host_direct_visual_world_epoch);
+            .filter(|meta| meta.epoch == self.render.host_direct_visual_world_epoch);
         let (draw_icon_ui, lighting_owned, weather_is_snowy) = if let Some(meta) = &tick_meta {
             (meta.draw_icon_ui, Some(meta.lighting.clone()), meta.weather_is_snowy)
         } else {
@@ -578,11 +578,11 @@ impl CnCGameEngine {
                 self.game_logic.weather_state().is_snowy(),
             )
         };
-        self.game_client.admit_draw_icon_ui(draw_icon_ui);
+        self.control.game_client.admit_draw_icon_ui(draw_icon_ui);
         let lighting = lighting_owned
             .as_ref()
             .unwrap_or_else(|| self.game_logic.lighting_rules());
-        self.game_client
+        self.control.game_client
             .set_session_model_environment(lighting, weather_is_snowy);
         // C++ GameLogic::update setFrame(TheGameLogic->getFrame()) before client update.
         // Extra presents with the same host frame freeze drawable/FX time.
@@ -591,60 +591,60 @@ impl CnCGameEngine {
         // Process Main-injected device state before shell UI.
         // inject_game_client_* already wrote this client's devices from OS events;
         // update_input only runs Keyboard/Mouse::update bookkeeping (no second OS poll).
-        if let Err(err) = self.game_client.update_input() {
+        if let Err(err) = self.control.game_client.update_input() {
             log::trace!("GameClient input update failed: {err}");
         }
-        if let Some(time_of_day) = self.game_client.take_requested_session_time_of_day() {
+        if let Some(time_of_day) = self.control.game_client.take_requested_session_time_of_day() {
             self.push_sim_feedback(super::tick_meta::SimFeedback::SetTimeOfDay(time_of_day));
             self.drain_sim_feedback();
         }
         // Camera/script actions may have changed since the last frozen frame.
         // The receiving session owns this gate; a snapshot cannot override it.
         let presentation_time_frozen = tick_meta.as_ref().map_or_else(
-            || native_visual_time::simulation_frozen(&self.game_logic, self.game_paused),
+            || native_visual_time::simulation_frozen(&self.game_logic, self.pause.game_paused),
             |meta| meta.time_frozen,
         );
-        let logic_frame = self.host_match_logic_frame;
+        let logic_frame = self.match_view.logic_frame;
         let new_logic_frame =
-            logic_frame.is_some() && logic_frame != self.host_visual_logic_frame_applied;
+            logic_frame.is_some() && logic_frame != self.effects.host_visual_logic_frame_applied;
         let visual_delta = if presentation_time_frozen {
             0.0
-        } else if matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            let steps = match (logic_frame, self.host_visual_logic_frame_applied) {
+        } else if matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            let steps = match (logic_frame, self.effects.host_visual_logic_frame_applied) {
                 (Some(now), Some(prev)) if now > prev => now - prev,
                 (Some(_), None) => 1,
                 _ => 0,
             };
             if new_logic_frame {
-                self.host_visual_logic_frame_applied = logic_frame;
+                self.effects.host_visual_logic_frame_applied = logic_frame;
             }
             steps as f32 * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL
         } else {
             self.snow_anim2d_dt_for_present()
         };
         if let Err(error) = self.host_sync_presentation_direct_drawables(presentation_time_frozen) {
-            self.native_display
+            self.application.native_display
                 .fail_shell(format!("Drawable association failed: {error}"));
             return;
         }
         let material_observations = match self.host_prepare_presentation_materials() {
             Ok(observations) => observations,
             Err(error) => {
-                self.native_display
+                self.application.native_display
                     .fail_shell(format!("Drawable material admission failed: {error}"));
                 return;
             }
         };
         let (authored_visibility, delivered_synchronously) = if self
-            .last_tick_meta
+            .simulation.last_tick_meta
             .as_ref()
-            .is_some_and(|meta| meta.epoch == self.host_direct_visual_world_epoch)
+            .is_some_and(|meta| meta.epoch == self.render.host_direct_visual_world_epoch)
         {
-            let needs_take = self.last_tick_meta.as_ref().is_some_and(|meta| {
+            let needs_take = self.simulation.last_tick_meta.as_ref().is_some_and(|meta| {
                 !meta.letterbox_visibility.is_empty() || meta.letterbox_delivered_synchronously
             });
             if needs_take {
-                if let Some(meta) = self.last_tick_meta.as_mut().map(std::sync::Arc::make_mut) {
+                if let Some(meta) = self.simulation.last_tick_meta.as_mut().map(std::sync::Arc::make_mut) {
                     (
                         std::mem::take(&mut meta.letterbox_visibility),
                         std::mem::take(&mut meta.letterbox_delivered_synchronously),
@@ -657,7 +657,7 @@ impl CnCGameEngine {
             }
         } else {
             self.game_logic
-                .session_view
+                .view.session_view
                 .take_letterbox_visibility_output()
         };
         let has_authored_visibility = delivered_synchronously || !authored_visibility.is_empty();
@@ -671,17 +671,17 @@ impl CnCGameEngine {
         if let Some(letterbox) = self
             .last_presentation_frame
             .as_ref()
-            .map(|frame| frame.cinematic_letterbox)
+            .map(|frame| frame.captions.cinematic_letterbox)
         {
             // Presentation cinematic letterbox residual → client display.
-            let was_letterbox = self.game_client.letterbox_overlay_enabled();
-            self.game_client
+            let was_letterbox = self.control.game_client.letterbox_overlay_enabled();
+            self.control.game_client
                 .apply_presentation_cinematic_letterbox(letterbox);
             if !has_authored_visibility && was_letterbox != letterbox {
                 // Display::enableLetterBox changes View's zoom limit only on
                 // the transition; a manual toggle survives ordinary frames.
                 self.game_logic
-                    .session_view
+                    .view.session_view
                     .camera
                     .native_camera
                     .set_zoom_limited(!letterbox);
@@ -695,14 +695,14 @@ impl CnCGameEngine {
         }
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             // Military caption residual → InGameUI (duration from freeze).
-            self.game_client.apply_presentation_military_caption(
-                pres.military_caption.as_deref(),
-                pres.military_caption_remaining_ms,
+            self.control.game_client.apply_presentation_military_caption(
+                pres.captions.military_caption.as_deref(),
+                pres.captions.military_caption_remaining_ms,
                 pres.frame.0,
             );
             // Floating cash/text residual → InGameUI (keep vanish phase).
             let floating: Vec<(String, [f32; 3], (u8, u8, u8, u8), u32, u32)> = pres
-                .floating_texts
+                .effects.floating_texts
                 .iter()
                 .filter(|ft| ft.is_active_at(pres.frame.0))
                 .map(|ft| {
@@ -715,10 +715,10 @@ impl CnCGameEngine {
                     )
                 })
                 .collect();
-            self.game_client
+            self.control.game_client
                 .apply_presentation_floating_texts(&floating);
             let world_anims = pres
-                .world_anims
+                .effects.world_anims
                 .iter()
                 .map(|animation| animation.native())
                 .collect::<Vec<_>>();
@@ -726,9 +726,9 @@ impl CnCGameEngine {
                 (meta.promotion_template.as_deref(), meta.paused)
             } else {
                 (
-                    self.game_logic.motion_rules.enhanced().then_some(
+                    self.game_logic.rules.motion_rules.enhanced().then_some(
                         self.game_logic
-                            .session_view
+                            .view.session_view
                             .definitions
                             .rules
                             .animation_name
@@ -737,21 +737,21 @@ impl CnCGameEngine {
                     self.game_logic.is_paused(),
                 )
             };
-            self.game_client.set_grouped_promotion_template(promotion_template);
-            self.game_client.apply_presentation_world_anims(
-                self.host_direct_visual_world_epoch,
+            self.control.game_client.set_grouped_promotion_template(promotion_template);
+            self.control.game_client.apply_presentation_world_anims(
+                self.render.host_direct_visual_world_epoch,
                 pres.frame.0,
                 is_paused,
                 &world_anims,
             );
             let sw_timers: Vec<(String, String, bool)> =
-                if !pres.superweapon_display_enabled
-                    || !pres.superweapon_timers.iter().any(|t| t.unlocked)
+                if !pres.indicators.superweapon_display_enabled
+                    || !pres.indicators.superweapon_timers.iter().any(|t| t.unlocked)
                 {
                     Vec::new()
                 } else {
-                    let mut text = write_or_recover(self.game_client.game_text_store());
-                    pres.superweapon_timers
+                    let mut text = write_or_recover(self.control.game_client.game_text_store());
+                    pres.indicators.superweapon_timers
                         .iter()
                         .filter(|t| t.unlocked)
                         .map(|t| {
@@ -766,14 +766,14 @@ impl CnCGameEngine {
                         })
                         .collect()
                 };
-            self.game_client
+            self.control.game_client
                 .apply_presentation_superweapon_timers(&sw_timers);
 
             // Cinematic text residual → W3DDisplay caption (not HUD chat).
-            self.game_client.apply_presentation_cinematic_text(
-                pres.cinematic_text.as_deref(),
-                pres.cinematic_text_remaining_ms,
-                pres.cinematic_font.as_deref(),
+            self.control.game_client.apply_presentation_cinematic_text(
+                pres.captions.cinematic_text.as_deref(),
+                pres.captions.cinematic_text_remaining_ms,
+                pres.captions.cinematic_font.as_deref(),
             );
             // Selection residual for InGameUI host empty dual-world path.
             let selected = if pres.selected.len() <= 8 {
@@ -788,7 +788,7 @@ impl CnCGameEngine {
                 SelectedLookup::Set(set)
             };
             let selection_unchanged = self
-                .game_client
+                .control.game_client
                 .in_game_ui_subsystem()
                 .is_some_and(|ui| {
                     presentation_selection_matches(
@@ -817,7 +817,7 @@ impl CnCGameEngine {
                                     position: [o.position.x, o.position.y, o.position.z],
                                     health_pct,
                                     kind_names: Self::presentation_kind_names(
-                                        &self.kind_name_cache,
+                                        &self.render.kind_name_cache,
                                         &o.kind_of,
                                     ),
                                     // Selection HUD legality.
@@ -831,7 +831,7 @@ impl CnCGameEngine {
                             })
                             .collect()
                     };
-                self.game_client
+                self.control.game_client
                     .apply_presentation_selection_residual(sel_units);
             }
 
@@ -872,7 +872,7 @@ impl CnCGameEngine {
                 };
                 (&fallback_hotkeys, self.game_logic.supply_box_value())
             };
-            if self.game_client.in_game_ui_subsystem().is_some() {
+            if self.control.game_client.in_game_ui_subsystem().is_some() {
                 use crate::unit_control::UnitControlSystem;
                 let build_entry = |
                     o: &crate::presentation_frame::RenderableObject,
@@ -934,9 +934,9 @@ impl CnCGameEngine {
                         == crate::game_logic::DockKind::SupplyWarehouse)
                         .then(|| o.supply.authored_warehouse_boxes.wrapping_mul(supply_box_value)),
                 };
-                let kind_cache = &self.kind_name_cache;
+                let kind_cache = &self.render.kind_name_cache;
                 let beacon_captions = tick_meta.as_ref().map(|meta| &meta.beacon_captions);
-                let beacon_client = &self.game_logic.beacons.beacon_client;
+                let beacon_client = &self.game_logic.mission.beacons.beacon_client;
                 let mut changed = false;
                 // `BasicDrawable` initializes presentation_hotkey_group = -1 and
                 // presentation_sold = false, so stamping is only observable for
@@ -945,7 +945,7 @@ impl CnCGameEngine {
                 let mut drawable_stamps_changed = false;
                 {
                     let catalog = self
-                        .game_client
+                        .control.game_client
                         .presentation_unit_catalog_entries_mut()
                         .expect("ui subsystem presence checked above");
                     let mut write = 0usize;
@@ -1012,18 +1012,18 @@ impl CnCGameEngine {
                     }
                 }
                 if changed {
-                    self.game_client
+                    self.control.game_client
                         .finish_presentation_unit_catalog_sync(drawable_stamps_changed);
                 }
             }
             // Local team residual for host mouseover/ownership path.
             let local_team = self.presentation_or_boot_local_team().get_name();
             let local_team_unchanged = self
-                .game_client
+                .control.game_client
                 .in_game_ui_subsystem()
                 .is_some_and(|ui| ui.presentation_local_team_name() == local_team);
             if !local_team_unchanged {
-                self.game_client
+                self.control.game_client
                     .apply_presentation_local_team_name(local_team);
             }
         }
@@ -1034,8 +1034,8 @@ impl CnCGameEngine {
         let frames = game_client::core::game_client::NativeParticleFrames {
             logic_frame: tick_meta
                 .as_ref()
-                .map_or(self.game_logic.frame, |meta| meta.frame),
-            client_frame: self.game_client.get_frame(),
+                .map_or(self.game_logic.timing.frame, |meta| meta.frame),
+            client_frame: self.control.game_client.get_frame(),
         };
         let native_mode = self.receiving_menu_world_facts().game_mode;
         let begin_result = if let Some(meta) = tick_meta.as_deref().filter(|m| m.has_render_snapshot()) {
@@ -1043,7 +1043,7 @@ impl CnCGameEngine {
                 meta,
                 pres: self.last_presentation_frame.as_deref(),
             };
-            self.game_client
+            self.control.game_client
                 .try_begin_presentation_shell_with_owned_visual_time_and_ambient(
                     visual_delta,
                     frames,
@@ -1054,9 +1054,9 @@ impl CnCGameEngine {
         } else {
             let mut world = ClientWorldLoan {
                 logic: &mut self.game_logic,
-                paused: self.game_paused,
+                paused: self.pause.game_paused,
             };
-            self.game_client
+            self.control.game_client
                 .try_begin_presentation_shell_with_owned_visual_time_and_ambient(
                     visual_delta,
                     frames,
@@ -1067,17 +1067,17 @@ impl CnCGameEngine {
         };
         match begin_result {
             Ok(step) => {
-                if let Err(error) = self.native_display.queue_shell(
+                if let Err(error) = self.application.native_display.queue_shell(
                     step,
                     material_observations,
-                    self.host_direct_visual_world_epoch,
+                    self.render.host_direct_visual_world_epoch,
                     frames.client_frame,
                 ) {
-                    self.native_display.fail_shell(error);
+                    self.application.native_display.fail_shell(error);
                 }
             }
             Err(error) => self
-                .native_display
+                .application.native_display
                 .fail_shell(format!("Client prefix failed: {error}")),
         }
     }
@@ -1377,7 +1377,7 @@ mod catalog_in_place_tests {
         let mut t = ThingTemplate::new(name);
         t.add_kind_of(KindOf::Infantry);
         t.add_kind_of(KindOf::Selectable);
-        logic.templates.insert(name.into(), t);
+        logic.definitions.templates.insert(name.into(), t);
         logic
             .create_object(name, Team::USA, glam::Vec3::new(10.0, 0.0, 0.0))
             .expect("fixture object");

@@ -19,8 +19,8 @@ pub(in crate::game_logic) struct FrameTravel {
 
 impl FrameTravel {
     pub(in crate::game_logic) fn observe(&mut self, o: &Object) {
-        if o.contained_by.is_none() && !o.status.no_collisions && o.is_alive() {
-            self.starts.push((o.id.0, o.visual_object_generation, o.get_position()));
+        if o.transit.contained_by.is_none() && !o.status.no_collisions && o.is_alive() {
+            self.starts.push((o.id.0, o.display.visual_object_generation, o.get_position()));
         }
     }
 
@@ -28,7 +28,7 @@ impl FrameTravel {
         self.reach = 0.;
         self.starts.retain(|&(id, birth, start)| {
             let Some(o) = objects.lookup(&super::super::ObjectId(id)) else { return false };
-            if o.visual_object_generation != birth || o.contained_by.is_some() {
+            if o.display.visual_object_generation != birth || o.transit.contained_by.is_some() {
                 return false;
             }
             let delta = o.get_position() - start;
@@ -51,7 +51,7 @@ impl FrameTravel {
     fn displacement(&self, other: &Object) -> Vec3 {
         if let Ok(i) = self.starts.binary_search_by_key(&other.id.0, |row| row.0) {
             let (_, birth, start) = self.starts[i];
-            if other.visual_object_generation == birth {
+            if other.display.visual_object_generation == birth {
                 return other.get_position() - start;
             }
         }
@@ -102,13 +102,13 @@ impl TrafficShape {
     pub(super) const EXTRA_REACH: f32 = 16.;
 
     fn primary_enabled(o: &Object) -> bool {
-        o.turret_ai.turret_enabled && (o.turret_runtime.gun.is_some()
-            || o.locomotor.loco_appearance == super::super::LocomotorAppearance::Treads)
+        o.turrets.turret_ai.turret_enabled && (o.turrets.turret_runtime.gun.is_some()
+            || o.motion.locomotor.loco_appearance == super::super::LocomotorAppearance::Treads)
     }
 
     fn alternate(o: &Object) -> Option<crate::assets::models::Barrel> {
-        o.alt_turret_ai.as_ref().filter(|ai| ai.turret_enabled)?;
-        o.alt_turret_runtime.as_ref()?.gun
+        o.turrets.alt_turret_ai.as_ref().filter(|ai| ai.turret_enabled)?;
+        o.turrets.alt_turret_runtime.as_ref()?.gun
     }
 
     pub(super) fn has_gun(o: &Object) -> bool {
@@ -121,10 +121,10 @@ impl TrafficShape {
 
     pub(super) fn new(body: Hull, o: &Object) -> Self {
         let gun = Self::primary_enabled(o).then(|| Self::gun_at(
-            body, o.get_position(), o.turret_runtime.gun, o.turret_ai.turret_angle_deg, o.turret_ai.turret_pitch_deg,
+            body, o.get_position(), o.turrets.turret_runtime.gun, o.turrets.turret_ai.turret_angle_deg, o.turrets.turret_ai.turret_pitch_deg,
         )).flatten();
         let alternate = Self::alternate(o).and_then(|g| {
-            let ai = o.alt_turret_ai.as_ref()?;
+            let ai = o.turrets.alt_turret_ai.as_ref()?;
             Self::gun_at(body, o.get_position(), Some(g), ai.turret_angle_deg, ai.turret_pitch_deg)
         });
         Self { body, gun, alternate }
@@ -377,7 +377,7 @@ impl super::super::GameLogic {
         let (Some(o), Some(b)) = (self.objects.get(&id), self.objects.get(&peer)) else {
             return false;
         };
-        let ai = &o.turret_ai;
+        let ai = &o.turrets.turret_ai;
         let rate = ai.turret_turn_rate_rad;
         if !rate.is_finite() || rate <= 0. || o.is_disabled() {
             return false;
@@ -396,12 +396,12 @@ impl super::super::GameLogic {
             let Some(object) = self.objects.get_mut(&id) else {
                 return false;
             };
-            object.turret_ai.turret_angle_deg = angle;
+            object.turrets.turret_ai.turret_angle_deg = angle;
             self.admit_turret_turn(id, from);
             let Some(object) = self.objects.get_mut(&id) else {
                 return false;
             };
-            let ai = &mut object.turret_ai;
+            let ai = &mut object.turrets.turret_ai;
             if ai.turret_angle_deg != from.0 {
                 ai.turret_rotating = true;
                 return true;
@@ -418,8 +418,8 @@ impl super::super::GameLogic {
     ) -> bool {
         use super::contact_policy::solid_pair;
         let o = &self.objects[&id];
-        let ai = &o.turret_ai;
-        if !self.motion_rules.enhanced()
+        let ai = &o.turrets.turret_ai;
+        if !self.rules.motion_rules.enhanced()
             || !TrafficShape::primary_enabled(o)
             || from == (ai.turret_angle_deg, ai.turret_pitch_deg)
         {
@@ -428,13 +428,13 @@ impl super::super::GameLogic {
         let body = Hull::of(o);
         let dy = (ai.turret_angle_deg - from.0 + 180.).rem_euclid(360.) - 180.;
         let dp = ai.turret_pitch_deg - from.1;
-        let reach = o.turret_runtime.gun.map_or_else(
+        let reach = o.turrets.turret_runtime.gun.map_or_else(
             || body.half.length() + TrafficShape::EXTRA_REACH,
             |gun| gun.sweep_radius(),
         );
         let steps =
             (((dy.abs() + dp.abs()).to_radians() * reach / 0.5).ceil() as usize).clamp(1, 256);
-        let r = Vec3::splat(reach + self.frame_scratch.max_gun_reach.max(TrafficShape::EXTRA_REACH));
+        let r = Vec3::splat(reach + self.work.frame_scratch.max_gun_reach.max(TrafficShape::EXTRA_REACH));
         // A normal per-tick turn needs only a few poses. Compute them lazily
         // and share them across neighbors without allocating in a crowd.
         let mut poses = [None; 9];
@@ -450,7 +450,7 @@ impl super::super::GameLogic {
                 let Some(other) = self.objects.get(&key) else {
                     return;
                 };
-                if !solid_pair(o, other, self.frame) {
+                if !solid_pair(o, other, self.timing.frame) {
                     return;
                 }
                 let peer = TrafficShape::new(Hull::of(other), other);
@@ -461,7 +461,7 @@ impl super::super::GameLogic {
                     let mut depth = |i: usize| {
                         let pose = || {
                             let t = i as f32 / steps as f32;
-                            TrafficShape::gun_at(body, o.get_position(), o.turret_runtime.gun, from.0 + t * dy, from.1 + t * dp)
+                            TrafficShape::gun_at(body, o.get_position(), o.turrets.turret_runtime.gun, from.0 + t * dy, from.1 + t * dp)
                         };
                         let gun = match poses.get_mut(i) {
                             Some(slot) => *slot.get_or_insert_with(pose),
@@ -506,7 +506,7 @@ impl super::super::GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return false;
         };
-        let ai = &mut object.turret_ai;
+        let ai = &mut object.turrets.turret_ai;
         // Two parked neighbors can each bar the other's gun for good. With a
         // target to shoot at, the crew works the barrel past, slowly.
         let engaged = ai.turret_target_id.is_some()
@@ -795,15 +795,15 @@ impl crate::game_logic::GameLogic {
         };
         let body = Hull::of(actor);
         let mut pads = Vec::new();
-        if self.motion_rules.enhanced() && super::contact_policy::collidable(actor, self.frame) {
+        if self.rules.motion_rules.enhanced() && super::contact_policy::collidable(actor, self.timing.frame) {
             for peer in self.objects.registered_values() {
-                if !peer.is_kind_of(super::super::KindOf::Aircraft) || !solid_pair(actor, peer, self.frame) {
+                if !peer.is_kind_of(super::super::KindOf::Aircraft) || !solid_pair(actor, peer, self.timing.frame) {
                     continue;
                 }
                 let mut hull = Hull::of(peer);
                 let clearance = (radius(body) + radius(hull)).powi(2);
                 pads.push((hull.center, hull.half.y, clearance));
-                if let Some(ai) = &peer.chinook_ai
+                if let Some(ai) = &peer.aircraft.chinook_ai
                     && ai.flight_status == ChinookFlightStatus::Landing
                     && ai.pad_search_applied
                 {
@@ -835,10 +835,10 @@ impl crate::game_logic::GameLogic {
         // geometry: ground-hugging drift still has to go around or over the
         // mound, while smoke that has risen past it clears freely. Classic
         // keeps the full authored hull exactly as retail does.
-        if self.motion_rules.enhanced() {
+        if self.rules.motion_rules.enhanced() {
             let post = crate::game_logic::host_enum_table_residual::post_collapse_model_bit();
             let collapsed = o.model_condition_bits & (1u128 << post) != 0;
-            let collapse = o.collapse.structure_collapse_data.as_ref();
+            let collapse = o.display.collapse.structure_collapse_data.as_ref();
             if collapsed || collapse.is_some() {
                 let g = o.geometry_info();
                 let is_box = g.geom_type == crate::game_logic::HostGeometryType::Box;
@@ -870,7 +870,7 @@ impl crate::game_logic::GameLogic {
                 });
             }
         }
-        (super::contact_policy::solid_obstacle(o, self.frame)).then(|| Hull::of(o))
+        (super::contact_policy::solid_obstacle(o, self.timing.frame)).then(|| Hull::of(o))
     }
 
     /// First hinge angle at which a round trunk touches an upright solid.
@@ -937,7 +937,7 @@ impl crate::game_logic::GameLogic {
     /// Test the actual segment, including oblique travel across a floor edge.
     /// Lift both ends just clear of their supports for same-floor transfers.
     pub(crate) fn separated_by_floor(&self, from: Vec3, to: Vec3) -> bool {
-        let owner = self.world_services.terrain();
+        let owner = self.services.world_services.terrain();
         let terrain = crate::read_or_recover(owner);
         let lift = Vec3::Y * 0.05;
         self.pathfinding_system.grid.crosses_solid_span(terrain.geometry(), from + lift, to + lift)
@@ -983,7 +983,7 @@ impl crate::game_logic::GameLogic {
             !self
                 .objects
                 .lookup(&id)
-                .and_then(|o| o.collapse.structure_collapse_data.as_ref())
+                .and_then(|o| o.display.collapse.structure_collapse_data.as_ref())
                 .is_some_and(|c| {
                     c.nav_released && self.structure_hull(id).is_some_and(|h| h.contains(from))
                 })
@@ -1020,7 +1020,7 @@ impl crate::game_logic::GameLogic {
             return !ids.iter().copied().any(blocks);
         }
         let mut clear = true;
-        let search = if self.motion_rules.enhanced() {
+        let search = if self.rules.motion_rules.enhanced() {
             pad + Vec3::splat(self.partition_manager.sweep_cell_margin())
         } else { pad };
         self.partition_manager.visit_sweep_candidates(from.min(to) - search, from.max(to) + search, |raw| {
@@ -1049,7 +1049,7 @@ impl crate::game_logic::GameLogic {
                 entries.push(entry);
             }
         });
-        StructureAirCache { entries, sweep_cell_margin, enhanced: self.motion_rules.enhanced() }
+        StructureAirCache { entries, sweep_cell_margin, enhanced: self.rules.motion_rules.enhanced() }
     }
 
     fn structure_air_entry(&self, id: super::super::ObjectId) -> Option<StructureAirEntry> {
@@ -1079,7 +1079,7 @@ impl crate::game_logic::GameLogic {
         StructureAirCache {
             entries,
             sweep_cell_margin: self.partition_manager.sweep_cell_margin(),
-            enhanced: self.motion_rules.enhanced(),
+            enhanced: self.rules.motion_rules.enhanced(),
         }
     }
 }
@@ -1267,18 +1267,18 @@ mod tests {
     fn dense_battle_blast_cache_excludes_distant_structures_without_losing_cover() {
         use crate::game_logic::{GameLogic, HostGeometryType, KindOf, ObjectId, Team, ThingTemplate};
         let mut world = GameLogic::new();
-        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
         let from = Vec3::new(100., 1., 100.);
         let to = from + Vec3::X * 60.;
         for raw in 1..=128 {
             let id = ObjectId(raw);
             let mut template = ThingTemplate::new("Wall");
             template.add_kind_of(KindOf::Structure);
-            template.geometry_info.authored = true;
-            template.geometry_info.geom_type = HostGeometryType::Box;
-            template.geometry_info.major_radius = 5.;
-            template.geometry_info.minor_radius = 5.;
-            template.geometry_info.height = 10.;
+            template.geometry.geometry_info.authored = true;
+            template.geometry.geometry_info.geom_type = HostGeometryType::Box;
+            template.geometry.geometry_info.major_radius = 5.;
+            template.geometry.geometry_info.minor_radius = 5.;
+            template.geometry.geometry_info.height = 10.;
             let mut wall = Object::new(template, id, Team::Neutral);
             let x = if raw == 1 { 130. } else { 800. + raw as f32 * 50. };
             wall.set_position(Vec3::new(x, 0., 100.));

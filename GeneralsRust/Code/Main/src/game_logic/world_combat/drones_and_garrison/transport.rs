@@ -14,7 +14,7 @@ impl GameLogic {
         passenger_id: ObjectId,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let current_time = self.frame as f32 * LOGIC_FRAME_TIMESTEP;
+        let current_time = self.timing.frame as f32 * LOGIC_FRAME_TIMESTEP;
 
         let Some(attacker) = self.objects.get(&passenger_id) else {
             return Ok(());
@@ -38,13 +38,13 @@ impl GameLogic {
         }
         // C++ OverlordContain::isPassengerAllowedToFire — nested contain voids fire.
         let outer = container
-            .contained_by
+            .transit.contained_by
             .filter(|outer| self.redirected_containment_owner(*outer) == cid);
         if !self.passenger_allowed_to_fire(passenger_id) {
             return Ok(());
         }
-        let helix_rider = container.passengers.is_helix_transport
-            && container.passengers.overlord_portable_occupant == Some(passenger_id);
+        let helix_rider = container.transit.passengers.is_helix_transport
+            && container.transit.passengers.overlord_portable_occupant == Some(passenger_id);
 
         let is_battle_bus = container.is_battle_bus_style_container();
         let is_combat_chinook = container.is_combat_chinook_style_container();
@@ -110,11 +110,11 @@ impl GameLogic {
             return Ok(());
         }
         if is_battle_bus {
-            self.transports.battle_bus.record_passenger_fire();
+            self.logistics.transports.battle_bus.record_passenger_fire();
         } else if is_combat_chinook {
-            self.transports.combat_chinook.record_passenger_fire();
+            self.logistics.transports.combat_chinook.record_passenger_fire();
         } else if is_listening_outpost {
-            self.transports.listening_outpost.record_passenger_fire();
+            self.logistics.transports.listening_outpost.record_passenger_fire();
         }
         Ok(())
     }

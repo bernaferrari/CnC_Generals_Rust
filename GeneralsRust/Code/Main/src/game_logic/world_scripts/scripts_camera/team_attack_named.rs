@@ -40,17 +40,17 @@ impl GameLogic {
             // attack algorithm. Later phases reread the current owner.
             let contain_owner = self.redirected_containment_owner(id);
             let (may_fire, helix_rider) = self.host_object(contain_owner).map(|owner| {
-                let nested = ((owner.is_overlord_style_container() || owner.passengers.is_helix_transport)
-                    && owner.contained_by.is_some())
-                    || owner.contained_by.and_then(|id| self.host_object(id))
-                        .is_some_and(|outer| outer.is_overlord_style_container() && outer.contained_by.is_some());
+                let nested = ((owner.is_overlord_style_container() || owner.transit.passengers.is_helix_transport)
+                    && owner.transit.contained_by.is_some())
+                    || owner.transit.contained_by.and_then(|id| self.host_object(id))
+                        .is_some_and(|outer| outer.is_overlord_style_container() && outer.transit.contained_by.is_some());
                 let ordinary = !nested && if owner.is_garrison_contain() {
                     !owner.is_subdued_disabled()
                 } else {
-                    owner.passengers.passengers_allowed_to_fire
+                    owner.transit.passengers.passengers_allowed_to_fire
                 };
-                let rider = if owner.passengers.is_helix_transport && owner.contained_by.is_none() {
-                    owner.passengers.overlord_portable_occupant
+                let rider = if owner.transit.passengers.is_helix_transport && owner.transit.contained_by.is_none() {
+                    owner.transit.passengers.overlord_portable_occupant
                 } else {
                     None
                 };

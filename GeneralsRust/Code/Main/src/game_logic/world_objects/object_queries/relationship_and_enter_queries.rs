@@ -7,7 +7,7 @@ fn matching_rider_change_row<'a, 'b>(
 ) -> Option<&'a crate::game_logic::RiderChangeRiderMetadata> {
     rows.iter().enumerate()
         .find(|(index, row)| {
-            row.template_matches(&rider.template_name)
+            row.template_matches(&rider.identity.template_name)
                 || resolve_template(*index, row)
                     .is_some_and(|wanted| wanted.is_equivalent_to(rider.get_template()))
         })
@@ -23,7 +23,7 @@ impl GameLogic {
         container: &'a Object,
         rider: &Object,
     ) -> Option<&'a crate::game_logic::RiderChangeRiderMetadata> {
-        let rows = &container.thing().template.contain_module.rider_change_riders;
+        let rows = &container.thing().template.transport.contain_module.rider_change_riders;
         matching_rider_change_row(rows, rider, |_, row| self.rider_change_template(row))
     }
 
@@ -31,8 +31,8 @@ impl GameLogic {
         &self,
         row: &crate::game_logic::RiderChangeRiderMetadata,
     ) -> Option<&ThingTemplate> {
-        self.templates.get(&row.template_name).or_else(|| {
-            self.templates
+        self.definitions.templates.get(&row.template_name).or_else(|| {
+            self.definitions.templates
                 .iter()
                 .find(|(name, _)| name.eq_ignore_ascii_case(&row.template_name))
                 .map(|(_, template)| template)
@@ -44,7 +44,7 @@ impl GameLogic {
         if !container.supports_authored_rider_change_normal_enter() {
             return Vec::new();
         }
-        let rows = &container.thing().template.contain_module.rider_change_riders;
+        let rows = &container.thing().template.transport.contain_module.rider_change_riders;
         // Resolve the authored templates once while both catalogs are borrowed.
         // Every live rider then sees the same first matching row, including an
         // unsupported row that precedes another equivalent row.
@@ -53,10 +53,10 @@ impl GameLogic {
             .filter(|row| row.physical_enter_supported && row.active_locomotor_name.is_some())
             .map(|row| row.template_name.clone()).collect();
         for rider in self.host_objects().registered_values() {
-            if !names.iter().any(|name| name.eq_ignore_ascii_case(&rider.template_name))
+            if !names.iter().any(|name| name.eq_ignore_ascii_case(&rider.identity.template_name))
                 && matching_rider_change_row(rows, rider, |index, _| templates[index]).is_some()
             {
-                names.push(rider.template_name.clone());
+                names.push(rider.identity.template_name.clone());
             }
         }
         names
@@ -71,7 +71,7 @@ impl GameLogic {
         source_player_id: u32,
         target_player_id: u32,
     ) -> game_engine::common::game_common::Relationship {
-        Self::player_relationship_from_map(&self.players, source_player_id, target_player_id)
+        Self::player_relationship_from_map(&self.roster.players, source_player_id, target_player_id)
     }
 
     /// C++ `Player::getRelationship` / `PlayerList` using an explicit roster.
@@ -140,7 +140,7 @@ impl GameLogic {
         source: &Object,
         target: &Object,
     ) -> game_engine::common::game_common::Relationship {
-        Self::object_relationship_with_world(&self.team_factory, &self.players, source, target)
+        Self::object_relationship_with_world(&self.team_factory, &self.roster.players, source, target)
     }
 
     pub(crate) fn object_relationship_with_world(
@@ -160,11 +160,11 @@ impl GameLogic {
             team_factory,
             players,
             source.owner_player_id,
-            source.team_instance_id,
-            &source.team_instance_name,
+            source.identity.team_instance_id,
+            &source.identity.team_instance_name,
             target.owner_player_id,
-            target.team_instance_id,
-            &target.team_instance_name,
+            target.identity.team_instance_id,
+            &target.identity.team_instance_name,
         )
     }
 
@@ -186,12 +186,12 @@ impl GameLogic {
         // CPP Player763 defaults to "team" + authored playerName. Display
         // labels are not team identities when map metadata supplies a name.
         let team_name = |object: &Object| {
-            if !object.team_instance_name.is_empty() {
-                return object.team_instance_name.clone();
+            if !object.identity.team_instance_name.is_empty() {
+                return object.identity.team_instance_name.clone();
             }
             object
                 .owner_player_id
-                .and_then(|id| self.players.get(&id))
+                .and_then(|id| self.roster.players.get(&id))
                 .map(|player| {
                     let name = if player.map_side.map_player_name.is_empty() {
                         &player.name
@@ -206,18 +206,18 @@ impl GameLogic {
         let target_team = team_name(target);
         if let Some(relationship) = owned_source_team_override(
             &self.team_factory,
-            source.team_instance_id,
+            source.identity.team_instance_id,
             &source_team,
-            target.team_instance_id,
+            target.identity.team_instance_id,
             &target_team,
             target.owner_player_id,
         ) {
             return relationship;
         }
-        let Some(player) = source.owner_player_id.and_then(|id| self.players.get(&id)) else {
+        let Some(player) = source.owner_player_id.and_then(|id| self.roster.players.get(&id)) else {
             return Relationship::Neutral;
         };
-        Self::team_id_for_relationship(&self.team_factory, target.team_instance_id, &target_team)
+        Self::team_id_for_relationship(&self.team_factory, target.identity.team_instance_id, &target_team)
             .and_then(|id| player.team_relationship_override(id))
             .or_else(|| {
                 target
@@ -282,12 +282,12 @@ impl GameLogic {
         observer_player_id: u32,
     ) -> game_engine::common::game_common::Relationship {
         let observer_team_id = self
-            .players
+            .roster.players
             .get(&observer_player_id)
             .and_then(|player| player.default_team_id);
         Self::object_relationship_from_owner_to_team_identity(
             &self.team_factory,
-            &self.players,
+            &self.roster.players,
             source_owner,
             Some(observer_player_id),
             observer_team_id,
@@ -344,7 +344,7 @@ impl GameLogic {
         use game_engine::common::game_common::Relationship;
         let mut masks = [0u16; 16];
         let mut slots = [None; 16];
-        for (&id, player) in &self.players {
+        for (&id, player) in &self.roster.players {
             if let Some(slot) = slots.get_mut(id as usize) {
                 *slot = Some(player);
             }
@@ -400,7 +400,7 @@ impl GameLogic {
             (None, None) if self.uses_legacy_team_ownership_fallback() => {
                 source.team != Team::Neutral
                     && source.team == target.team
-                    && (self.players.is_empty()
+                    && (self.roster.players.is_empty()
                         || self.unique_player_id_for_team(source.team).is_some())
             }
             _ => false,
@@ -430,7 +430,7 @@ impl GameLogic {
             && !self.is_object_shrouded_for_action(obj, heal_dest)
             // C++ rejects only exact full health; healing is clamped, so `<`
             // is the representable injured state here.
-            && obj.health.current < obj.health.maximum
+            && obj.active_body_ledger.health.current < obj.active_body_ledger.health.maximum
     }
 
     /// C++ `ActionManager::canRepairObject` relationship gate.  Manual dozer
@@ -477,7 +477,7 @@ impl GameLogic {
                 target.team == Team::Neutral
                     || (source.team != Team::Neutral
                         && source.team == target.team
-                        && (self.players.is_empty()
+                        && (self.roster.players.is_empty()
                             || self.unique_player_id_for_team(source.team).is_some()))
             }
             _ => false,
@@ -537,7 +537,7 @@ impl GameLogic {
                         .status
                         .unmanned_owner_team
                         .and_then(|owner_team| {
-                            self.players
+                            self.roster.players
                                 .get(player_id)
                                 .map(|player| (player, owner_team))
                         })
@@ -565,7 +565,7 @@ impl GameLogic {
                 || (target.is_unmanned()
                     && target.team == Team::Neutral
                     && target.status.unmanned_owner_team == Some(source.team)))
-            && (self.players.is_empty() || self.unique_player_id_for_team(source.team).is_some())
+            && (self.roster.players.is_empty() || self.unique_player_id_for_team(source.team).is_some())
     }
 
     pub fn can_execute_pilot_recrew(&self, pilot_id: ObjectId, vehicle_id: ObjectId) -> bool {
@@ -615,14 +615,14 @@ impl GameLogic {
 
         if !pilot
             .get_template()
-            .veterancy_crate_collide
+            .destruction.veterancy_crate_collide
             .as_ref()
             .is_some_and(|metadata| metadata.supports_pilot_recrew())
             || !pilot.is_alive()
         {
             return None;
         }
-        let levels = pilot_levels_to_gain(pilot.experience.level);
+        let levels = pilot_levels_to_gain(pilot.veterancy.experience.level);
         (levels > 0).then_some(levels)
     }
 
@@ -631,7 +631,7 @@ impl GameLogic {
             && !vehicle.is_kind_of(KindOf::Dozer)
             && vehicle.is_alive()
             && vehicle.is_trainable()
-            && vehicle.experience.level != crate::game_logic::VeterancyLevel::Heroic
+            && vehicle.veterancy.experience.level != crate::game_logic::VeterancyLevel::Heroic
             && !vehicle.selected_locomotor_is_airborne()
     }
 
@@ -668,7 +668,7 @@ impl GameLogic {
             return None;
         }
         let owner = self.player_owner_for_host_object(vehicle)?;
-        if self.players.get(&owner).is_some_and(crate::game_logic::Player::is_reserved_neutral) {
+        if self.roster.players.get(&owner).is_some_and(crate::game_logic::Player::is_reserved_neutral) {
             return None;
         }
         Some(owner)
@@ -756,7 +756,7 @@ impl GameLogic {
         if target.is_cave_style_container() {
             // CaveContain stores the roster in its tracker; it never calls
             // OpenContain::addToContainList's stealth counter update.
-            return (0, self.infrastructure.cave_system.contain_count(target.passengers.cave_index));
+            return (0, self.economy.infrastructure.cave_system.contain_count(target.transit.passengers.cave_index));
         }
         let occupants = target.contained_units();
         let stealth = occupants
@@ -777,7 +777,7 @@ impl GameLogic {
         object_id: ObjectId,
     ) -> Option<usize> {
         let object = self.host_object(object_id)?;
-        if object.thing().template.contain_module.kind
+        if object.thing().template.transport.contain_module.kind
             != crate::game_logic::ContainModuleKind::Parachute
         {
             return Some(object.transport_slot_count());
@@ -792,7 +792,7 @@ impl GameLogic {
                 continue;
             }
             let object = self.host_object(id)?;
-            if object.thing().template.contain_module.kind
+            if object.thing().template.transport.contain_module.kind
                 == crate::game_logic::ContainModuleKind::Parachute
             {
                 if !active.insert(id) {
@@ -841,7 +841,7 @@ impl GameLogic {
 
         if target.is_cave_style_container() {
             return Some(usize::from(
-                self.infrastructure.cave_system.has_capacity(target.passengers.cave_index),
+                self.economy.infrastructure.cave_system.has_capacity(target.transit.passengers.cave_index),
             ));
         }
 
@@ -849,7 +849,7 @@ impl GameLogic {
             // TunnelTracker::isValidContainerFor checks the shared count even
             // when this unit is already in the pool or a local roster is stale.
             return Some(usize::from(
-                self.infrastructure.tunnel_network.has_capacity(target.tunnel_system_key()),
+                self.economy.infrastructure.tunnel_network.has_capacity(target.tunnel_system_key()),
             ));
         }
 
@@ -906,10 +906,10 @@ impl GameLogic {
             return false;
         }
         // Leftover `Object::getShroudedStatus` (Object.cpp:1778-1788).
-        if target.get_template().always_visible || target.contained_by.is_some() {
+        if target.get_template().vision.always_visible || target.transit.contained_by.is_some() {
             return false;
         }
-        let shroud_manager = self.world_services.shroud();
+        let shroud_manager = self.services.world_services.shroud();
         let Ok(shroud) = shroud_manager.lock() else {
             return false;
         };
@@ -1125,15 +1125,15 @@ impl GameLogic {
         if target
             .thing()
             .template
-            .contain_module
+            .transport.contain_module
             .kind
             .is_heal_contain()
-            && unit.health.current >= unit.health.maximum
+            && unit.active_body_ledger.health.current >= unit.active_body_ledger.health.maximum
         {
             return false;
         }
 
-        let unit_in_tunnel = self.infrastructure.tunnel_network.player_holding_unit(unit_id).is_some();
+        let unit_in_tunnel = self.economy.infrastructure.tunnel_network.player_holding_unit(unit_id).is_some();
         if !unit.can_move() && !unit_in_tunnel {
             return false;
         }
@@ -1153,7 +1153,7 @@ impl GameLogic {
         if is_cave {
             if unit.is_kind_of(KindOf::Aircraft)
                 || (!same_controller
-                    && (self.infrastructure.cave_system.contain_count(target.passengers.cave_index) > 0
+                    && (self.economy.infrastructure.cave_system.contain_count(target.transit.passengers.cave_index) > 0
                         || target.is_faction_structure()))
             {
                 return false;
@@ -1162,7 +1162,7 @@ impl GameLogic {
             if unit.is_kind_of(KindOf::Aircraft)
                 || (!same_controller
                     && (self
-                        .infrastructure.tunnel_network
+                        .economy.infrastructure.tunnel_network
                         .contain_count(target.tunnel_system_key())
                         > 0
                         || target.is_faction_structure()))
@@ -1197,7 +1197,7 @@ impl GameLogic {
             if !target
                 .thing()
                 .template
-                .contain_module
+                .transport.contain_module
                 .kind_masks_admit(unit.kind_of_cpp_mask())
             {
                 return false;

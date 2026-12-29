@@ -218,7 +218,7 @@ pub struct Thing {
 impl Thing {
     pub fn new(template: impl Into<SharedTemplate>) -> Self {
         let template = template.into();
-        let geometry = template.geometry_info.to_host_geometry();
+        let geometry = template.geometry.geometry_info.to_host_geometry();
         let mut thing = Self {
             template,
             geometry,

@@ -15,7 +15,7 @@ pub type CleanupHazardRecordSnapshot = HostCleanupAreaOrder;
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<Vec<CleanupHazardRecordSnapshot>>> {
-    let orders = game_logic.tactical_powers.cleanup_areas.orders().to_vec();
+    let orders = game_logic.special_ops.tactical_powers.cleanup_areas.orders().to_vec();
     if orders.is_empty() {
         return Ok(None);
     }
@@ -25,7 +25,7 @@ pub(super) fn capture_record(
 
 pub(super) fn apply(rows: Option<&[CleanupHazardRecordSnapshot]>, game_logic: &mut GameLogic) {
     game_logic
-        .tactical_powers.cleanup_areas
+        .special_ops.tactical_powers.cleanup_areas
         .restore_orders(rows.unwrap_or_default().to_vec());
 }
 
@@ -68,7 +68,7 @@ mod tests {
     #[test]
     fn snapshot_round_trips_cleanup_area_dest() {
         let mut source = GameLogic::new();
-        source.tactical_powers.cleanup_areas.set_cleanup_area_parameters(order());
+        source.special_ops.tactical_powers.cleanup_areas.set_cleanup_area_parameters(order());
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).expect("snapshot");
         assert!(
@@ -76,7 +76,7 @@ mod tests {
         );
         let mut restored = GameLogic::new();
         restored
-            .tactical_powers.cleanup_areas
+            .special_ops.tactical_powers.cleanup_areas
             .set_cleanup_area_parameters(HostCleanupAreaOrder {
                 caster_id: ObjectId(99),
                 player_id: 0,
@@ -87,7 +87,7 @@ mod tests {
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .unwrap();
-        let orders = restored.tactical_powers.cleanup_areas.orders();
+        let orders = restored.special_ops.tactical_powers.cleanup_areas.orders();
         assert_eq!(orders.len(), 1);
         assert_eq!(orders[0].caster_id, ObjectId(7));
         assert_eq!(orders[0].player_id, 1);
@@ -106,9 +106,9 @@ mod tests {
     #[test]
     fn absent_suffix_clears_stale_cleanup_orders() {
         let mut logic = GameLogic::new();
-        logic.tactical_powers.cleanup_areas.set_cleanup_area_parameters(order());
+        logic.special_ops.tactical_powers.cleanup_areas.set_cleanup_area_parameters(order());
         apply(None, &mut logic);
-        assert!(logic.tactical_powers.cleanup_areas.orders().is_empty());
+        assert!(logic.special_ops.tactical_powers.cleanup_areas.orders().is_empty());
     }
 
     #[test]
@@ -130,13 +130,13 @@ mod tests {
     #[test]
     fn malformed_typed_cleanup_hazard_rejects_before_receiver_mutation() {
         let mut source = GameLogic::new();
-        source.tactical_powers.cleanup_areas.set_cleanup_area_parameters(order());
+        source.special_ops.tactical_powers.cleanup_areas.set_cleanup_area_parameters(order());
         let builder = super::super::SnapshotBuilder::new();
         let mut snapshot = builder.create_world_snapshot(&source).unwrap();
         let rows = snapshot.lifecycle_records.cleanup_hazard.as_mut().unwrap();
         rows.push(rows[0].clone());
         let mut receiving = GameLogic::new();
-        receiving.frame = 913;
+        receiving.timing.frame = 913;
         let error = builder
             .restore_from_snapshot(&snapshot, &mut receiving)
             .unwrap_err();
@@ -144,7 +144,7 @@ mod tests {
             error.to_string().contains("duplicate caster Object"),
             "{error}"
         );
-        assert_eq!(receiving.frame, 913);
+        assert_eq!(receiving.timing.frame, 913);
         assert!(receiving.objects.registered_is_empty());
     }
 

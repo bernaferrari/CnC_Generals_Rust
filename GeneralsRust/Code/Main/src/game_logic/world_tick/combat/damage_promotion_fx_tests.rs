@@ -212,15 +212,15 @@ fn authored(
     position: Vec3,
 ) -> ObjectId {
     let template = world
-        .templates
+        .definitions.templates
         .get(name)
         .expect("paired receiving template");
-    assert_eq!(template.max_health, health as f32);
-    assert_eq!(template.veterancy_xp_thresholds, [10.0, 100.0, 1000.0]);
-    assert!(template.is_trainable);
-    assert_eq!(template.experience_values, [xp as f32; 4]);
-    assert_eq!(template.armor_sets.len(), 1);
-    assert_eq!(template.armor_sets[0].damage_fx.as_deref(), Some(ROWS));
+    assert_eq!(template.body.max_health, health as f32);
+    assert_eq!(template.veterancy.veterancy_xp_thresholds, [10.0, 100.0, 1000.0]);
+    assert!(template.veterancy.is_trainable);
+    assert_eq!(template.veterancy.experience_values, [xp as f32; 4]);
+    assert_eq!(template.body.armor_sets.len(), 1);
+    assert_eq!(template.body.armor_sets[0].damage_fx.as_deref(), Some(ROWS));
     let player_id = if team == Team::USA { 0 } else { 1 };
     let id = world
         .create_object_for_player(name, player_id, position)
@@ -228,9 +228,9 @@ fn authored(
     let owner = &world.objects[&id];
     assert_eq!(owner.owner_player_id, Some(player_id));
     assert_eq!(owner.team, team);
-    assert_eq!(owner.experience.current, 0.0);
-    assert_eq!(owner.experience.level, VeterancyLevel::Rookie);
-    assert_eq!(owner.health.current, health as f32);
+    assert_eq!(owner.veterancy.experience.current, 0.0);
+    assert_eq!(owner.veterancy.experience.level, VeterancyLevel::Rookie);
+    assert_eq!(owner.active_body_ledger.health.current, health as f32);
     assert!(owner.is_trainable());
     if armed {
         let expected = if name.starts_with("Ground") { "DamagePromotionOrderBlast" } else { RULE };
@@ -240,15 +240,15 @@ fn authored(
         assert_eq!(rule.name, expected);
         assert_eq!(rule.primary_damage, 100.0);
         assert_eq!(rule.projectile_name, "NONE");
-        assert_eq!(owner.weapon.as_ref().unwrap().damage, 100.0);
-        assert_eq!(owner.weapon.as_ref().unwrap().ammo, Some(8));
+        assert_eq!(owner.armament.weapon.as_ref().unwrap().damage, 100.0);
+        assert_eq!(owner.armament.weapon.as_ref().unwrap().ammo, Some(8));
         assert_eq!(owner.weapon_name_for_slot(0).as_deref(), Some(expected));
     }
     id
 }
 
 fn ordinary_hit(world: &mut GameLogic, source: ObjectId, victim: ObjectId) {
-    world.frame = 100;
+    world.timing.frame = 100;
     assert!(world.objects[&source].is_alive() && world.objects[&victim].is_alive());
     assert_ne!(world.objects[&source].team, world.objects[&victim].team);
     assert_eq!(world.objects[&source].owner_player_id, Some(0));
@@ -258,11 +258,11 @@ fn ordinary_hit(world: &mut GameLogic, source: ObjectId, victim: ObjectId) {
     assert!(world.objects[&source].is_within_attack_range_for_slot(0, &world.objects[&victim]));
     world.objects.get_mut(&source).unwrap().set_target(
         Some(victim),
-        world.frame,
+        world.timing.frame,
         &mut world.events.attack_events,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
-    assert_eq!(world.objects[&source].target, Some(victim));
+    assert_eq!(world.objects[&source].targeting.target, Some(victim));
     assert_eq!(world.objects[&source].ai_state(), AIState::Attacking);
     assert!(
         take_dispatched_armor_damage_fx().is_empty(),
@@ -271,7 +271,7 @@ fn ordinary_hit(world: &mut GameLogic, source: ObjectId, victim: ObjectId) {
     let _ = world.update_combat(&[source], 1.0 / 30.0);
     // Actual accepted normal-shot control, not a direct private damage call.
     let shooter = &world.objects[&source];
-    assert_eq!(shooter.weapon.as_ref().unwrap().ammo, Some(7));
+    assert_eq!(shooter.armament.weapon.as_ref().unwrap().ammo, Some(7));
     assert_eq!(shooter.weapon_discharge_marker().logic_frame, 100);
     assert_eq!(shooter.weapon_discharge_marker().weapon_slot, 0);
     assert!(shooter.weapon_discharge_marker().sequence > 0);
@@ -280,10 +280,10 @@ fn ordinary_hit(world: &mut GameLogic, source: ObjectId, victim: ObjectId) {
     assert_eq!(cues[0].source, source);
     assert_eq!(cues[0].logic_frame, 100);
     let target = &world.objects[&victim];
-    assert_eq!(target.damage.last_damage_source, Some(source));
-    assert_eq!(target.last_damage_timestamp, Some(100));
+    assert_eq!(target.condition.damage.last_damage_source, Some(source));
+    assert_eq!(target.active_body_ledger.last_damage_timestamp, Some(100));
     assert_eq!(
-        target.last_damage_fx_done,
+        target.active_body_ledger.last_damage_fx_done,
         Some(crate::game_logic::combat::DamageType::Melee)
     );
 }
@@ -295,7 +295,7 @@ fn check_fx(world: &GameLogic, victim: ObjectId, expected: &str, throttle: u32) 
         "CPP scoreTheKill precedes source-level DamageFX list selection"
     );
     assert_eq!(
-        world.objects[&victim].next_damage_fx_time,
+        world.objects[&victim].active_body_ledger.next_damage_fx_time,
         100 + throttle,
         "CPP throttle uses the same then-current source row as its selected list"
     );
@@ -329,11 +329,11 @@ fn normal_eligible_kill_promotion_is_visible_to_damage_fx() {
                 Vec3::new(30.0, 0.0, 0.0),
             );
             ordinary_hit(&mut world, source, victim);
-            assert_eq!(world.objects[&victim].health.current, 0.0);
-            assert!(world.objects[&victim].kill_experience_awarded);
-            assert_eq!(world.objects[&source].experience.current, 10.0);
+            assert_eq!(world.objects[&victim].active_body_ledger.health.current, 0.0);
+            assert!(world.objects[&victim].active_body_ledger.kill_experience_awarded);
+            assert_eq!(world.objects[&source].veterancy.experience.current, 10.0);
             assert_eq!(
-                world.objects[&source].experience.level,
+                world.objects[&source].veterancy.experience.level,
                 VeterancyLevel::Veteran
             );
             check_fx(&world, victim, VETERAN_FX, 15);
@@ -369,10 +369,10 @@ fn normal_eligible_kill_without_promotion_keeps_regular_damage_fx() {
                 Vec3::new(30.0, 0.0, 0.0),
             );
             ordinary_hit(&mut world, source, victim);
-            assert_eq!(world.objects[&victim].health.current, 0.0);
-            assert_eq!(world.objects[&source].experience.current, 5.0);
+            assert_eq!(world.objects[&victim].active_body_ledger.health.current, 0.0);
+            assert_eq!(world.objects[&source].veterancy.experience.current, 5.0);
             assert_eq!(
-                world.objects[&source].experience.level,
+                world.objects[&source].veterancy.experience.level,
                 VeterancyLevel::Rookie
             );
             check_fx(&world, victim, REGULAR_FX, 3);
@@ -408,11 +408,11 @@ fn normal_nonlethal_hit_neither_awards_xp_nor_promotes_damage_fx() {
                 Vec3::new(30.0, 0.0, 0.0),
             );
             ordinary_hit(&mut world, source, victim);
-            assert_eq!(world.objects[&victim].health.current, 50.0);
-            assert!(!world.objects[&victim].kill_experience_awarded);
-            assert_eq!(world.objects[&source].experience.current, 0.0);
+            assert_eq!(world.objects[&victim].active_body_ledger.health.current, 50.0);
+            assert!(!world.objects[&victim].active_body_ledger.kill_experience_awarded);
+            assert_eq!(world.objects[&source].veterancy.experience.current, 0.0);
             assert_eq!(
-                world.objects[&source].experience.level,
+                world.objects[&source].veterancy.experience.level,
                 VeterancyLevel::Rookie
             );
             check_fx(&world, victim, REGULAR_FX, 3);
@@ -462,17 +462,17 @@ fn normal_kill_sink_promotion_does_not_change_actual_source_fx_row() {
                 .get_mut(&source)
                 .unwrap()
                 .set_experience_sink(Some(sink));
-            assert_eq!(world.objects[&source].experience_sink, Some(sink));
+            assert_eq!(world.objects[&source].veterancy.experience_sink, Some(sink));
             ordinary_hit(&mut world, source, victim);
-            assert_eq!(world.objects[&victim].health.current, 0.0);
-            assert_eq!(world.objects[&source].experience.current, 0.0);
+            assert_eq!(world.objects[&victim].active_body_ledger.health.current, 0.0);
+            assert_eq!(world.objects[&source].veterancy.experience.current, 0.0);
             assert_eq!(
-                world.objects[&source].experience.level,
+                world.objects[&source].veterancy.experience.level,
                 VeterancyLevel::Rookie
             );
-            assert_eq!(world.objects[&sink].experience.current, 10.0);
+            assert_eq!(world.objects[&sink].veterancy.experience.current, 10.0);
             assert_eq!(
-                world.objects[&sink].experience.level,
+                world.objects[&sink].veterancy.experience.level,
                 VeterancyLevel::Veteran
             );
             check_fx(&world, victim, REGULAR_FX, 3);
@@ -511,20 +511,20 @@ fn normal_ground_kill_promotion_is_visible_to_damage_fx() {
                 Team::China,
                 Vec3::new(30.0, 0.0, 0.0),
             );
-            world.frame = 100;
+            world.timing.frame = 100;
             let impact = world.objects[&victim].get_position();
             {
                 let shooter = world.objects.get_mut(&source).unwrap();
                 shooter.set_target_location(
                     Some(impact),
-                    world.frame,
+                    world.timing.frame,
                     &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
                 );
                 shooter.set_force_attack(true);
-                assert_eq!(shooter.target, None);
-                assert_eq!(shooter.target_location, Some(impact));
+                assert_eq!(shooter.targeting.target, None);
+                assert_eq!(shooter.targeting.target_location, Some(impact));
                 assert_eq!(shooter.ai_state(), AIState::Attacking);
-                assert!(shooter.force_attack);
+                assert!(shooter.targeting.force_attack);
                 assert!(shooter.is_within_attack_range_pos_for_slot(0, impact));
             }
             assert!(world.score_the_kill_victim_counts(&world.objects[&victim]));
@@ -536,23 +536,23 @@ fn normal_ground_kill_promotion_is_visible_to_damage_fx() {
             );
             let _ = world.update_combat(&[source], 1.0 / 30.0);
             let shooter = &world.objects[&source];
-            assert_eq!(shooter.weapon.as_ref().unwrap().ammo, Some(7));
+            assert_eq!(shooter.armament.weapon.as_ref().unwrap().ammo, Some(7));
             assert_eq!(shooter.weapon_discharge_marker().logic_frame, 100);
             assert_eq!(shooter.weapon_discharge_marker().weapon_slot, 0);
             assert!(shooter.weapon_discharge_marker().sequence > 0);
-            assert_eq!(shooter.experience.current, 10.0);
-            assert_eq!(shooter.experience.level, VeterancyLevel::Veteran);
+            assert_eq!(shooter.veterancy.experience.current, 10.0);
+            assert_eq!(shooter.veterancy.experience.level, VeterancyLevel::Veteran);
             let cues = world.take_weapon_discharges_for_presentation();
             assert_eq!(cues.len(), 1);
             assert_eq!(cues[0].source, source);
             assert_eq!(cues[0].logic_frame, 100);
             let target = &world.objects[&victim];
-            assert_eq!(target.health.current, 0.0);
-            assert!(target.kill_experience_awarded);
-            assert_eq!(target.damage.last_damage_source, Some(source));
-            assert_eq!(target.last_damage_timestamp, Some(100));
+            assert_eq!(target.active_body_ledger.health.current, 0.0);
+            assert!(target.active_body_ledger.kill_experience_awarded);
+            assert_eq!(target.condition.damage.last_damage_source, Some(source));
+            assert_eq!(target.active_body_ledger.last_damage_timestamp, Some(100));
             assert_eq!(
-                target.last_damage_fx_done,
+                target.active_body_ledger.last_damage_fx_done,
                 Some(crate::game_logic::combat::DamageType::Melee)
             );
             check_fx(&world, victim, VETERAN_FX, 15);
@@ -571,7 +571,7 @@ fn normal_forced_allied_kill_does_not_promote_damage_fx() {
                 ("AlliedPromotionOrderShooter", 100, 0, true),
                 ("AlliedPromotionOrderVictim", 100, 10, false),
             ]);
-            world.players.get_mut(&1).unwrap().alliance_team = 0;
+            world.roster.players.get_mut(&1).unwrap().alliance_team = 0;
             assert_eq!(
                 world.player_relationship(0, 1),
                 game_engine::common::game_common::Relationship::Allies
@@ -599,13 +599,13 @@ fn normal_forced_allied_kill_does_not_promote_damage_fx() {
                 .get_mut(&source)
                 .unwrap()
                 .set_force_attack(true);
-            assert!(world.objects[&source].force_attack);
+            assert!(world.objects[&source].targeting.force_attack);
             ordinary_hit(&mut world, source, victim);
-            assert_eq!(world.objects[&victim].health.current, 0.0);
-            assert!(world.objects[&victim].kill_experience_awarded);
-            assert_eq!(world.objects[&source].experience.current, 0.0);
+            assert_eq!(world.objects[&victim].active_body_ledger.health.current, 0.0);
+            assert!(world.objects[&victim].active_body_ledger.kill_experience_awarded);
+            assert_eq!(world.objects[&source].veterancy.experience.current, 0.0);
             assert_eq!(
-                world.objects[&source].experience.level,
+                world.objects[&source].veterancy.experience.level,
                 VeterancyLevel::Rookie
             );
             check_fx(&world, victim, REGULAR_FX, 3);
@@ -632,19 +632,19 @@ fn normal_ground_without_victim_commits_exactly_one_discharge() {
                 Team::USA,
                 Vec3::ZERO,
             );
-            world.frame = 100;
+            world.timing.frame = 100;
             let impact = Vec3::new(30.0, 0.0, 0.0);
             let expected_sequence = world.weapon_discharge_next_sequence_for_snapshot();
             {
                 let shooter = world.objects.get_mut(&source).unwrap();
                 shooter.set_target_location(
                     Some(impact),
-                    world.frame,
+                    world.timing.frame,
                     &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
                 );
                 shooter.set_force_attack(true);
                 assert!(shooter.is_within_attack_range_pos_for_slot(0, impact));
-                assert_eq!(shooter.weapon.as_ref().unwrap().ammo, Some(8));
+                assert_eq!(shooter.armament.weapon.as_ref().unwrap().ammo, Some(8));
             }
             assert_eq!(
                 world.objects.registered_len(),
@@ -655,12 +655,12 @@ fn normal_ground_without_victim_commits_exactly_one_discharge() {
             let _ = world.update_combat(&[source], 1.0 / 30.0);
             let shooter = &world.objects[&source];
             assert_eq!(
-                shooter.weapon.as_ref().unwrap().ammo,
+                shooter.armament.weapon.as_ref().unwrap().ammo,
                 Some(7),
                 "one accepted position-target shot consumes one round"
             );
             assert!(
-                (shooter.weapon.as_ref().unwrap().last_fire_time - 100.0 / 30.0).abs() < 1.0e-5
+                (shooter.armament.weapon.as_ref().unwrap().last_fire_time - 100.0 / 30.0).abs() < 1.0e-5
             );
             assert_eq!(
                 shooter.weapon_discharge_marker().sequence,
@@ -668,9 +668,9 @@ fn normal_ground_without_victim_commits_exactly_one_discharge() {
             );
             assert_eq!(shooter.weapon_discharge_marker().logic_frame, 100);
             assert_eq!(shooter.weapon_discharge_marker().weapon_slot, 0);
-            assert_eq!(shooter.experience.current, 0.0);
-            assert_eq!(shooter.experience.level, VeterancyLevel::Rookie);
-            assert_eq!(shooter.health.current, 100.0);
+            assert_eq!(shooter.veterancy.experience.current, 0.0);
+            assert_eq!(shooter.veterancy.experience.level, VeterancyLevel::Rookie);
+            assert_eq!(shooter.active_body_ledger.health.current, 100.0);
             assert_eq!(
                 world.weapon_discharge_next_sequence_for_snapshot(),
                 expected_sequence + 1

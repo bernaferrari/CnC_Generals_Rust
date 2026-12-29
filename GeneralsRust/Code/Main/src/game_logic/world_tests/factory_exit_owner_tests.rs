@@ -14,7 +14,7 @@ fn install_infantry_template(logic: &mut GameLogic, name: &str) {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::Attackable);
-    logic.templates.insert(name.into(), template);
+    logic.definitions.templates.insert(name.into(), template);
 }
 
 fn ready_queue(unit: &str, quantity: u32) -> BuildingData {
@@ -68,7 +68,7 @@ fn wait_for_open_door() {
     producer.add_kind_of(KindOf::Structure);
     producer.add_kind_of(KindOf::FSWarFactory);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaWarFactory".to_string(), producer);
     let producer_id = logic
         .create_object("AmericaWarFactory", Team::USA, glam::Vec3::new(8.0, 0.0, 8.0))
@@ -77,8 +77,8 @@ fn wait_for_open_door() {
         let producer = logic.host_object_mut(producer_id).expect("producer object");
         let building = ready_queue("DoorGateRanger", 1);
         // CLOSED: C++ ProductionUpdate must start its door cycle before spawn.
-        producer.production.production_doors.phases[0] = 0;
-        producer.building_data = Some(Box::new(building));
+        producer.work.production.production_doors.phases[0] = 0;
+        producer.work.building_data = Some(Box::new(building));
     }
 
     let before = logic.host_objects().registered_len();
@@ -100,7 +100,7 @@ fn wait_for_open_door() {
     logic
         .host_object_mut(producer_id)
         .expect("producer object")
-        .production.production_doors.phases[0] = 2;
+        .work.production.production_doors.phases[0] = 2;
     logic.update_production(1.0 / 30.0);
     assert_eq!(logic.host_objects().registered_len(), before + 1);
     let opened = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -124,7 +124,7 @@ fn wait_for_open_door() {
         logic
             .host_objects()
             .registered_values()
-            .filter(|object| object.template_name == "DoorGateRanger")
+            .filter(|object| object.identity.template_name == "DoorGateRanger")
             .count(),
         1
     );
@@ -132,7 +132,7 @@ fn wait_for_open_door() {
         logic
             .host_object(producer_id)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue
@@ -187,13 +187,13 @@ End",
     let hold_open_until = logic.get_frame().saturating_add(100);
     {
         let producer = logic.host_object_mut(producer_id).expect("producer object");
-        assert!(producer.thing().template.production_exit_metadata.is_some_and(|exit| exit.is_default()));
-        producer.pathfind_layer = 2;
+        assert!(producer.thing().template.construction.production_exit_metadata.is_some_and(|exit| exit.is_default()));
+        producer.motion.pathfind_layer = 2;
         let building = ready_queue("DoorBatchRanger", 2);
         // C++ QuantityModifier loop is only reached after an exit is available.
-        producer.production.production_doors.phases[0] = 2;
-        producer.production.production_doors.phase_end_frames[0] = hold_open_until;
-        producer.building_data = Some(Box::new(building));
+        producer.work.production.production_doors.phases[0] = 2;
+        producer.work.production.production_doors.phase_end_frames[0] = hold_open_until;
+        producer.work.building_data = Some(Box::new(building));
     }
 
     let before = logic.host_objects().registered_len();
@@ -201,14 +201,14 @@ End",
     let spawned: Vec<_> = logic
         .host_objects()
         .registered_values()
-        .filter(|object| object.template_name == "DoorBatchRanger")
+        .filter(|object| object.identity.template_name == "DoorBatchRanger")
         .collect();
     assert_eq!(
         spawned.len(),
         2,
         "one terminal QuantityModifier update must create every member"
     );
-    assert!(spawned.iter().all(|unit| unit.pathfind_layer == 2));
+    assert!(spawned.iter().all(|unit| unit.motion.pathfind_layer == 2));
     assert!(
         spawned
             .iter()
@@ -218,7 +218,7 @@ End",
         logic
             .host_object(producer_id)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue
@@ -270,9 +270,9 @@ fn queue_exit_delay() {
     {
         let producer = logic.host_object_mut(producer_id).expect("producer object");
         let building = ready_queue("QueueSoleRanger", 2);
-        producer.production.production_doors.phases[0] = 2;
-        producer.production.production_doors.phase_end_frames[0] = hold_open_until;
-        producer.building_data = Some(Box::new(building));
+        producer.work.production.production_doors.phases[0] = 2;
+        producer.work.production.production_doors.phase_end_frames[0] = hold_open_until;
+        producer.work.building_data = Some(Box::new(building));
     }
 
     logic.update_production(1.0 / 30.0);
@@ -280,7 +280,7 @@ fn queue_exit_delay() {
         logic
             .host_objects()
             .registered_values()
-            .filter(|object| object.template_name == "QueueSoleRanger")
+            .filter(|object| object.identity.template_name == "QueueSoleRanger")
             .count()
     };
     assert_eq!(
@@ -291,7 +291,7 @@ fn queue_exit_delay() {
     let first = logic
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == "QueueSoleRanger")
+        .find(|object| object.identity.template_name == "QueueSoleRanger")
         .unwrap();
     // At yaw zero, INI Y:-25 must exit on the same side as the W3D doorway.
     let pos = first.get_position();
@@ -299,7 +299,7 @@ fn queue_exit_delay() {
     let runtime = logic
         .host_object(producer_id)
         .unwrap()
-        .production.production_exit_state;
+        .work.production.production_exit_state;
     assert_eq!(runtime.delay_frames, 9);
     let first_release = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(
@@ -347,7 +347,7 @@ fn queue_exit_delay() {
         logic
             .host_object(producer_id)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue

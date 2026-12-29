@@ -130,7 +130,7 @@ fn apply_production_prerequisites_from_definition(
         template.reskinned_from = leftover
             .get_reskinned_from()
             .map(|base| base.get_name().to_string());
-        template.build_variations = leftover
+        template.construction.build_variations = leftover
             .get_build_variations()
             .iter()
             .map(ToString::to_string)
@@ -190,7 +190,7 @@ fn host_unlook_persist_frames() -> u32 {
 }
 
 fn container_blocks_passenger_look(container: &Object) -> bool {
-    let kind = container.thing().template.contain_module.kind;
+    let kind = container.thing().template.transport.contain_module.kind;
     kind != crate::game_logic::ContainModuleKind::None && !container.is_garrison_contain()
 }
 

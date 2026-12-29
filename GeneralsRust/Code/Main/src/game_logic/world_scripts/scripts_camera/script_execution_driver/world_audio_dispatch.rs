@@ -6,7 +6,7 @@ impl HostScriptExecutionDriver<'_> {
         use game_engine::common::audio::{AudioEventRts, game_audio};
         use game_engine::common::common_services::with_common_services;
 
-        Some(with_common_services(self.world.world_services.common(), || {
+        Some(with_common_services(self.world.services.world_services.common(), || {
             let manager = game_audio::get_global_audio_manager()
                 .unwrap_or_else(game_audio::initialize_global_audio_manager);
             manager.lock().map_or(0.0, |mut audio| {

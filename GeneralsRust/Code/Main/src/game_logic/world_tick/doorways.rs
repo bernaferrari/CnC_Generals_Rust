@@ -679,7 +679,7 @@ impl GameLogic {
         let unit = self.objects.get(&body.id)?;
         // Dock traffic has its own queue. A redirected vehicle still
         // occupies the road but cannot reserve it for the old heading.
-        if unit.on_supply_run || self.field_operations.fieldcraft.room.awaiting_route(unit) {
+        if unit.work.on_supply_run || self.logistics.field_operations.fieldcraft.room.awaiting_route(unit) {
             return None;
         }
         let next = unit
@@ -698,7 +698,7 @@ impl GameLogic {
         // Only looking runs in parallel. Commit discoveries in survey order
         // so worker scheduling cannot change right of way.
         let (known, objects) = (&*doors, &self.objects);
-        let (grid, now) = (&self.pathfinding_system.grid, self.frame);
+        let (grid, now) = (&self.pathfinding_system.grid, self.timing.frame);
         let look = |slot: usize| {
             let body = &crowd.bodies[slot];
             let way = (*headings.get(slot)?)?;
@@ -752,7 +752,7 @@ impl GameLogic {
             let Some(unit) = self.objects.get(&body.id) else {
                 continue;
             };
-            if unit.movement_yield.is_moving_away() {
+            if unit.motion.movement_yield.is_moving_away() {
                 continue;
             }
             match doors
@@ -771,9 +771,9 @@ impl GameLogic {
     }
 
     pub(super) fn mind_doorways(&mut self, crowd: &mut Crowd) {
-        let now = self.frame;
+        let now = self.timing.frame;
         let grid = &self.pathfinding_system.grid;
-        let mut doors: Vec<_> = std::mem::take(&mut self.field_operations.fieldcraft.room.gaps)
+        let mut doors: Vec<_> = std::mem::take(&mut self.logistics.field_operations.fieldcraft.room.gaps)
             .into_iter()
             .filter(|gap| {
                 now.wrapping_sub(gap.seen) <= GAP_MEMORY_TICKS
@@ -792,7 +792,7 @@ impl GameLogic {
             passage.guide_vehicles(grid, crowd, &headings, now);
         }
         self.guide_walkers_at_passages(crowd, &doors);
-        self.field_operations.fieldcraft.room.gaps = doors.into_iter().map(|door| door.gap).collect();
+        self.logistics.field_operations.fieldcraft.room.gaps = doors.into_iter().map(|door| door.gap).collect();
     }
 }
 
@@ -803,27 +803,27 @@ mod tests {
     #[test]
     fn an_outdated_path_cannot_reserve_a_passage_after_a_reversal() {
         let mut world = GameLogic::new();
-        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
         let mut template = ThingTemplate::new("QueuedTank");
         template.add_kind_of(KindOf::Vehicle).set_health(100.);
         let id = ObjectId(1);
         let mut tank = Object::new(template, id, Team::USA);
         let at = Vec3::new(200., 0., 200.);
         tank.set_position(at);
-        tank.locomotor.loco_appearance = LocomotorAppearance::Treads;
+        tank.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
         tank.owner_player_id = Some(1);
         tank.set_ai_state(AIState::Moving, 1, &mut ObjectAudio::record(&mut Vec::new()));
         tank.movement.target_position = Some(at + Vec3::X * 80.);
-        tank.navigation.requested_destination = Some(at - Vec3::X * 80.);
-        tank.navigation.waiting_for_path = true;
+        tank.motion.navigation.requested_destination = Some(at - Vec3::X * 80.);
+        tank.motion.navigation.waiting_for_path = true;
         world.objects.insert(id, tank);
         world.share_berths(&[id]);
         let crowd = Crowd::survey(&world);
         let body = &crowd.bodies[0];
         assert_eq!(world.doorway_heading(body), None);
         let tank = world.objects.get_mut(&id).unwrap();
-        tank.navigation.waiting_for_path = false;
-        tank.movement.target_position = tank.navigation.requested_destination;
+        tank.motion.navigation.waiting_for_path = false;
+        tank.movement.target_position = tank.motion.navigation.requested_destination;
         assert_eq!(world.doorway_heading(body), Some(-Vec2::X));
     }
 
@@ -831,13 +831,13 @@ mod tests {
     fn channel_clearance_accounts_for_yaw_and_offset_in_both_directions() {
         let mut template = ThingTemplate::new("DoorwayTank");
         template.add_kind_of(KindOf::Vehicle).set_health(100.);
-        template.geometry_info.authored = true;
-        template.geometry_info.geom_type = HostGeometryType::Box;
-        template.geometry_info.major_radius = 15.;
-        template.geometry_info.minor_radius = 10.;
-        template.geometry_info.height = 10.;
+        template.geometry.geometry_info.authored = true;
+        template.geometry.geometry_info.geom_type = HostGeometryType::Box;
+        template.geometry.geometry_info.major_radius = 15.;
+        template.geometry.geometry_info.minor_radius = 10.;
+        template.geometry.geometry_info.height = 10.;
         let mut tank = Object::new(template, ObjectId(1), Team::USA);
-        tank.locomotor.loco_appearance = LocomotorAppearance::Treads;
+        tank.motion.locomotor.loco_appearance = LocomotorAppearance::Treads;
         for (flow, yaw) in [(1., 0.), (-1., std::f32::consts::PI)] {
             let mut gap = Gap {
                 at: Vec2::splat(200.),
@@ -897,8 +897,8 @@ mod tests {
             };
             let mut unit = Object::new(template.clone(), ObjectId(id), Team::Neutral);
             unit.owner_player_id = Some(0);
-            unit.pathfind_layer = GROUND;
-            unit.on_supply_run = id == 2;
+            unit.motion.pathfind_layer = GROUND;
+            unit.work.on_supply_run = id == 2;
             unit.set_position(Vec3::new(x, 0., z));
             unit.set_physical_velocity(Vec3::X * if x < 200. { 8. } else { -8. });
             unit.movement.target_position =
@@ -906,13 +906,13 @@ mod tests {
             world.objects.insert(unit.id, unit);
         }
         let run = |world: &mut GameLogic, full: bool| {
-            world.field_operations.fieldcraft.room.gaps = vec![Gap {
+            world.logistics.field_operations.fieldcraft.room.gaps = vec![Gap {
                 at: Vec2::new(200., 100.),
                 axis: Vec2::X,
                 half: 10.,
                 width: 20.,
                 flow: 1.,
-                seen: world.frame,
+                seen: world.timing.frame,
             }];
             let mut crowd = Crowd::survey(world);
             for body in &mut crowd.bodies {
@@ -931,7 +931,7 @@ mod tests {
             assert_eq!(eligible, PARALLEL_SEARCH_THRESHOLD - usize::from(!full));
             world.mind_doorways(&mut crowd);
             (
-                world.field_operations.fieldcraft.room.gaps.clone(),
+                world.logistics.field_operations.fieldcraft.room.gaps.clone(),
                 crowd.queue,
                 crowd.bays,
                 crowd.leads,
@@ -1130,8 +1130,8 @@ mod tests {
         template.add_kind_of(KindOf::Infantry).set_health(100.);
         let id = ObjectId(1);
         let mut unit = Object::new(template, id, Team::Neutral);
-        unit.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
-        unit.pathfind_layer = GROUND;
+        unit.motion.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
+        unit.motion.pathfind_layer = GROUND;
         world.objects.insert(id, unit);
         for direction in [-1., 1.] {
             let gap = Gap {

@@ -35,7 +35,7 @@ impl ParkedHull {
             || o.is_kind_of(KindOf::Immobile)
             || !o.is_alive()
             || o.status.destroyed
-            || o.contained_by.is_some()
+            || o.transit.contained_by.is_some()
             || o.is_disabled()
             || o.owner_player_id.is_none()
         {
@@ -54,7 +54,7 @@ impl ParkedHull {
             at: bound.unwrap_or(from),
             from,
             radius: o.geometry_info().bounding_circle_radius(),
-            layer: o.pathfind_layer,
+            layer: o.motion.pathfind_layer,
             displaced: false,
             fixed: room.in_rank(o)
                 || shuffle.is_some_and(|s| s.reserved(now))
@@ -141,7 +141,7 @@ impl ParkingGrid {
 
 impl GameLogic {
     fn expire_parking_moves(&mut self, shuffles: &mut BTreeMap<ObjectId, Shuffle>) {
-        let now = self.frame;
+        let now = self.timing.frame;
         shuffles.retain(|&id, shuffle| {
             let Some(o) = self.objects.get(&id) else {
                 return false;
@@ -154,14 +154,14 @@ impl GameLogic {
             }
             let on_the_way = o.ai_state() == AIState::Moving
                 && !reserved_leg(o)
-                && o.navigation.requested_destination
+                && o.motion.navigation.requested_destination
                     .zip(shuffle.to)
                     .is_some_and(|(goal, to)| goal.xz().distance(to) < 12.);
             if on_the_way && now < shuffle.since + MOVE_TIMEOUT_FRAMES {
                 return true;
             }
             if on_the_way {
-                self.field_operations.fieldcraft.halt.push(id);
+                self.logistics.field_operations.fieldcraft.halt.push(id);
             }
             *shuffle = Shuffle {
                 to: None,
@@ -174,10 +174,10 @@ impl GameLogic {
 
     /// Move the most displaced hulls first so the outer row clears space.
     pub(in crate::game_logic) fn make_room(&mut self) {
-        let now = self.frame;
-        let mut shuffles = std::mem::take(&mut self.field_operations.fieldcraft.room.shuffles);
+        let now = self.timing.frame;
+        let mut shuffles = std::mem::take(&mut self.logistics.field_operations.fieldcraft.room.shuffles);
         self.expire_parking_moves(&mut shuffles);
-        let room = &self.field_operations.fieldcraft.room;
+        let room = &self.logistics.field_operations.fieldcraft.room;
         let mut hulls: Vec<_> = self
             .objects
             .registered()
@@ -213,7 +213,7 @@ impl GameLogic {
                 );
             }
         }
-        self.field_operations.fieldcraft.room.shuffles = shuffles;
+        self.logistics.field_operations.fieldcraft.room.shuffles = shuffles;
     }
 }
 

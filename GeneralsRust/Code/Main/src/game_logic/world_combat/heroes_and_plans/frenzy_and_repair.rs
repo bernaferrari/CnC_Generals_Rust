@@ -11,7 +11,7 @@ impl GameLogic {
         until: u32,
     ) {
         let Some(object) = self.objects.get(&id) else { return };
-        let old = object.bonuses.frenzy.then_some(object.bonuses.frenzy_level);
+        let old = object.armament.bonuses.frenzy.then_some(object.armament.bonuses.frenzy_level);
         let level = level.map(|level| level.clamp(1, 3));
         if old != level {
             if old.is_some() {
@@ -37,7 +37,7 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id) else { return };
         let rates = self.receiving_weapon_rates_of_fire(object);
         if let Some(object) = self.objects.get_mut(&id) {
-            object.on_owned_weapon_bonus_change(self.frame, &rates, &self.logic_random);
+            object.on_owned_weapon_bonus_change(self.timing.frame, &rates, &self.timing.logic_random);
         }
     }
 
@@ -85,7 +85,7 @@ impl GameLogic {
         use game_engine::common::game_common::Relationship;
         use std::collections::HashSet;
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let duration = level.duration_frames();
         let until = frame.saturating_add(duration);
         let center = (location.x, location.z);
@@ -103,7 +103,7 @@ impl GameLogic {
             .and_then(|c| self.player_owner_for_host_object(c))
             .or(Some(player_id));
         let caster_team_instance = caster_id
-            .and_then(|cid| self.objects.get(&cid).map(|o| o.team_instance_name.clone()))
+            .and_then(|cid| self.objects.get(&cid).map(|o| o.identity.team_instance_name.clone()))
             .unwrap_or_default();
 
         // Snapshot in-range objects (include STRUCTURE so contained walk can fire).
@@ -124,19 +124,19 @@ impl GameLogic {
                     (Some(_), Some(_)) => {
                         GameLogic::object_relationship_from_owners(
                             &self.team_factory,
-                            &self.players,
+                            &self.roster.players,
                             caster_owner,
                             &caster_team_instance,
                             obj.owner_player_id,
-                            &obj.team_instance_name,
+                            &obj.identity.team_instance_name,
                         ) == Relationship::Allies
                     }
                     _ => obj.team == caster_team && caster_team != Team::Neutral,
                 };
                 let can_attack = obj.can_attack()
-                    || obj.weapon.is_some()
-                    || obj.secondary_weapon.is_some()
-                    || obj.tertiary_weapon.is_some();
+                    || obj.armament.weapon.is_some()
+                    || obj.armament.secondary_weapon.is_some()
+                    || obj.armament.tertiary_weapon.is_some();
                 let under_construction = obj.unfinished_for_targeting();
                 Some((
                     *id,
@@ -183,9 +183,9 @@ impl GameLogic {
             }
             let is_structure = occ.is_kind_of(KindOf::Structure);
             let can_attack = occ.can_attack()
-                || occ.weapon.is_some()
-                || occ.secondary_weapon.is_some()
-                || occ.tertiary_weapon.is_some();
+                || occ.armament.weapon.is_some()
+                || occ.armament.secondary_weapon.is_some()
+                || occ.armament.tertiary_weapon.is_some();
             let under_construction = occ.unfinished_for_targeting();
             if !is_legal_frenzy_target(is_structure, true, true, can_attack, under_construction) {
                 continue;
@@ -194,8 +194,8 @@ impl GameLogic {
             buffs = buffs.saturating_add(1);
         }
 
-        let frenzy_id = self.tactical_powers.frenzies.alloc_id();
-        self.tactical_powers.frenzies.record_activation(HostFrenzy {
+        let frenzy_id = self.special_ops.tactical_powers.frenzies.alloc_id();
+        self.special_ops.tactical_powers.frenzies.record_activation(HostFrenzy {
             id: frenzy_id,
             player_id,
             location,
@@ -212,7 +212,7 @@ impl GameLogic {
                 .with_position(location)
                 .with_priority(180),
         );
-        let _ = self.combat_particles.spawn(
+        let _ = self.weapons.combat_particles.spawn(
             CombatParticleKind::WeaponImpact,
             location,
             frame,
@@ -277,13 +277,13 @@ impl GameLogic {
         };
         use game_engine::common::game_common::Relationship;
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let heal_amount = level.heal_amount();
         let center = (location.x, location.z);
 
         let caster_team = caster_id
             .and_then(|cid| self.objects.get(&cid).map(|o| o.team))
-            .or_else(|| self.players.get(&player_id).map(|p| p.team))
+            .or_else(|| self.roster.players.get(&player_id).map(|p| p.team))
             .unwrap_or(Team::Neutral);
         let caster_owner = caster_id
             .and_then(|cid| self.objects.get(&cid))
@@ -317,7 +317,7 @@ impl GameLogic {
                     player_allies,
                 );
                 let under_construction = obj.unfinished_for_targeting();
-                let is_damaged = obj.health.current + 0.01 < obj.health.maximum;
+                let is_damaged = obj.active_body_ledger.health.current + 0.01 < obj.active_body_ledger.health.maximum;
                 Some((*id, is_vehicle, is_ally, under_construction, is_damaged))
             })
             .collect();
@@ -340,7 +340,7 @@ impl GameLogic {
             if !target.is_alive() {
                 continue;
             }
-            let before = target.health.current;
+            let before = target.active_body_ledger.health.current;
             if self
                 .apply_owned_healing_with_effects(id, heal_amount, None, presentation_effects)?
                 .is_none()
@@ -350,15 +350,15 @@ impl GameLogic {
             let restored = self
                 .objects
                 .get(&id)
-                .map_or(0.0, |target| (target.health.current - before).max(0.0));
+                .map_or(0.0, |target| (target.active_body_ledger.health.current - before).max(0.0));
             if restored > 0.01 {
                 heals = heals.saturating_add(1);
                 heal_amount_total += restored;
             }
         }
 
-        let entry_id = self.tactical_powers.emergency_repairs.alloc_id();
-        self.tactical_powers.emergency_repairs
+        let entry_id = self.special_ops.tactical_powers.emergency_repairs.alloc_id();
+        self.special_ops.tactical_powers.emergency_repairs
             .record_activation(HostEmergencyRepair {
                 id: entry_id,
                 player_id,
@@ -376,7 +376,7 @@ impl GameLogic {
                 .with_position(location)
                 .with_priority(180),
         );
-        let _ = self.combat_particles.spawn(
+        let _ = self.weapons.combat_particles.spawn(
             CombatParticleKind::WeaponImpact,
             location,
             frame,

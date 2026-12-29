@@ -38,10 +38,10 @@ fn team_event_marker_survives_roster_removal_until_script_state_phase() {
     };
     {
         let object = world.host_object_mut(unit).unwrap();
-        object.team_instance_name = team_name.into();
-        object.team_instance_id = Some(team_id);
+        object.identity.team_instance_name = team_name.into();
+        object.identity.team_instance_id = Some(team_id);
     }
-    world.frame = 20;
+    world.timing.frame = 20;
     let area = game_engine::polygon_trigger::PolygonTrigger::new(
         1902,
         "RosterEdgeArea".into(),

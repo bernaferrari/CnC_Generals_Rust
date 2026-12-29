@@ -29,12 +29,12 @@ impl GameLogic {
                 return;
             }
             if active {
-                obj.apply_grant_stealth(self.frame);
-                obj.stealth_update.frames_granted = frames;
+                obj.apply_grant_stealth(self.timing.frame);
+                obj.sensors.stealth_update.frames_granted = frames;
             } else {
                 obj.revoke_grant_stealth();
             }
-            let rider = (obj.thing().template.contain_module.kind
+            let rider = (obj.thing().template.transport.contain_module.kind
                 == crate::game_logic::ContainModuleKind::RiderChange)
                 .then(|| obj.contained_unit_ids().first().copied())
                 .flatten();
@@ -83,7 +83,7 @@ impl GameLogic {
     /// C++ `StealthUpdate::markAsDetected(numFrames)` (StealthUpdate.cpp:846-912):
     /// detection timer, disguise removal, then the idle-enemy wake walk.
     pub(crate) fn mark_stealth_detected(&mut self, id: ObjectId, num_frames: u32) {
-        let now = self.frame;
+        let now = self.timing.frame;
         let Some(rules) = self.stealth_owner_rules(id) else {
             return;
         };
@@ -111,12 +111,12 @@ impl GameLogic {
         let Some(data) = obj.stealth_update_data().copied() else {
             return Ok(());
         };
-        if !obj.stealth_or_detector_update_processes() || !obj.concealment.stealth_update_awake {
+        if !obj.stealth_or_detector_update_processes() || !obj.sensors.concealment.stealth_update_awake {
             return Ok(());
         }
-        if !obj.stealth_update.enabled {
+        if !obj.sensors.stealth_update.enabled {
             if let Some(obj) = self.objects.get_mut(&id) {
-                obj.concealment.stealth_update_awake = false;
+                obj.sensors.concealment.stealth_update_awake = false;
             }
             return Ok(());
         }
@@ -144,7 +144,7 @@ impl GameLogic {
         // RevealDistanceFromTarget (StealthUpdate.cpp:675-693).
         if data.reveal_distance_from_target > 0.0 {
             let close = obj
-                .target
+                .targeting.target
                 .and_then(|victim| self.objects.get(&victim))
                 .is_some_and(|victim| {
                     Object::stealth_detector_distance_2d(obj.get_position(), victim.get_position())
@@ -162,10 +162,10 @@ impl GameLogic {
         if runs {
         // Temporary grants count awake updates, not elapsed world frames.
         let revoke = self.objects.get_mut(&id).is_some_and(|obj| {
-            if obj.stealth_update.frames_granted == 0 {
+            if obj.sensors.stealth_update.frames_granted == 0 {
                 return false;
             }
-            obj.stealth_update.tick_grant()
+            obj.sensors.stealth_update.tick_grant()
                 || (obj.has_ai_update_interface()
                     && obj.orders.last_command_source
                         == crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER)
@@ -178,7 +178,7 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return Ok(());
         };
-        if allowed && obj.stealth_update.allowed_frame > now {
+        if allowed && obj.sensors.stealth_update.allowed_frame > now {
             return Ok(());
         }
         obj.apply_stealth_allowed(now, allowed, rules.stealth_delay);
@@ -188,10 +188,10 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return Ok(());
         };
-        let detected = obj.stealth_update.detection_expires_frame > now;
+        let detected = obj.sensors.stealth_update.detection_expires_frame > now;
         let changed = obj.status.detected != detected;
         obj.set_status_detected(detected);
-        let container = if changed { obj.contained_by } else { None };
+        let container = if changed { obj.transit.contained_by } else { None };
         if let Some(container) = container {
             self.recalc_garrisons_after_occupant_detect_change(&[container])?;
         }
@@ -217,7 +217,7 @@ impl GameLogic {
         if obj.is_kind_of(KindOf::SpawnsAreTheWeapons)
             && Self::supports_spawn_behavior_child_roster(obj)
         {
-            let children = obj.spawn_behavior.child_births();
+            let children = obj.life.spawn_behavior.child_births();
             let mut all_allowed = true;
             for (child_id, birth) in &children {
                 let Some((parent, child)) = self.objects.get(&id).zip(self.objects.get(child_id)) else {
@@ -251,19 +251,19 @@ impl GameLogic {
             return false;
         };
         let owner_can_stealth = if owner == id {
-            obj.concealment.innate_stealth
+            obj.sensors.concealment.innate_stealth
         } else {
-            self.objects.get(&owner).is_some_and(|rider| rider.concealment.innate_stealth)
+            self.objects.get(&owner).is_some_and(|rider| rider.sensors.concealment.innate_stealth)
         };
         let contained_by_non_garrisonable = obj
-            .contained_by
+            .transit.contained_by
             .and_then(|container| self.objects.get(&container))
             .is_some_and(|container| {
                 !(container.is_garrison_contain()
-                    || container.thing().template.garrison_contain_max.is_some())
+                    || container.thing().template.transport.garrison_contain_max.is_some())
             });
         let riders_attacking = flags.intersects(C::RIDERS_ATTACKING)
-            && obj.passengers.passengers_allowed_to_fire
+            && obj.transit.passengers.passengers_allowed_to_fire
             && obj.contained_unit_ids().iter().any(|rider| {
                 self.objects.get(rider).is_some_and(|rider| {
                     // C++ StealthUpdate.cpp:277-286 checks exactly
@@ -278,7 +278,7 @@ impl GameLogic {
         let black_market_due = flags.intersects(C::NO_BLACK_MARKET)
             && !(flags.intersects(C::ATTACKING) && obj.status.is_firing_weapon)
             && !(flags.intersects(C::USING_ABILITY) && obj.status.using_ability)
-            && obj.stealth_update.next_black_market_check_frame < now;
+            && obj.sensors.stealth_update.next_black_market_check_frame < now;
         let controller = obj.owner_player_id;
         let black_market_missing = black_market_due && {
             !self.objects.registered_values().any(|market| {
@@ -290,10 +290,10 @@ impl GameLogic {
             })
         };
         if black_market_due {
-            let jitter = u32::try_from(self.logic_random.next_int(0, 10)).unwrap_or(0);
+            let jitter = u32::try_from(self.timing.logic_random.next_int(0, 10)).unwrap_or(0);
             if let Some(obj) = self.objects.get_mut(&id) {
-                obj.stealth_update.next_black_market_check_frame = obj
-                    .stealth_update.next_black_market_check_frame
+                obj.sensors.stealth_update.next_black_market_check_frame = obj
+                    .sensors.stealth_update.next_black_market_check_frame
                     .wrapping_add(data.black_market_check_frames)
                     .wrapping_add(jitter);
             }
@@ -325,32 +325,32 @@ mod grant_tests {
         let rider = world.create_object_for_player("GrantRider", 1, Vec3::ZERO).unwrap();
         let transport = world.create_object_for_player("GrantTransport", 1, Vec3::ZERO).unwrap();
         let passenger = world.create_object_for_player("GrantRider", 1, Vec3::ZERO).unwrap();
-        world.host_object_mut(bike).unwrap().occupants.push(rider);
-        world.host_object_mut(transport).unwrap().occupants.push(passenger);
+        world.host_object_mut(bike).unwrap().transit.occupants.push(rider);
+        world.host_object_mut(transport).unwrap().transit.occupants.push(passenger);
 
         world.receive_stealth_grant(bike, true, 7);
         world.receive_stealth_grant(transport, true, 7);
         for id in [bike, rider, transport] {
             let object = world.host_object(id).unwrap();
-            assert!(object.concealment.innate_stealth && object.status.stealthed);
-            assert_eq!(object.stealth_update.frames_granted, 7);
+            assert!(object.sensors.concealment.innate_stealth && object.status.stealthed);
+            assert_eq!(object.sensors.stealth_update.frames_granted, 7);
         }
-        assert!(!world.host_object(passenger).unwrap().concealment.innate_stealth);
+        assert!(!world.host_object(passenger).unwrap().sensors.concealment.innate_stealth);
 
         world.receive_stealth_grant(bike, false, 0);
         for id in [bike, rider] {
             let object = world.host_object(id).unwrap();
-            assert!(!object.concealment.innate_stealth && !object.status.stealthed);
-            assert_eq!(object.stealth_update.frames_granted, 0);
+            assert!(!object.sensors.concealment.innate_stealth && !object.status.stealthed);
+            assert_eq!(object.sensors.stealth_update.frames_granted, 0);
         }
-        assert!(world.host_object(transport).unwrap().concealment.innate_stealth);
+        assert!(world.host_object(transport).unwrap().sensors.concealment.innate_stealth);
 
         world.receive_stealth_grant(bike, true, 1);
         world.update_stealth_and_detection().unwrap();
         for id in [bike, rider] {
             let object = world.host_object(id).unwrap();
-            assert!(!object.concealment.innate_stealth && !object.status.stealthed);
-            assert_eq!(object.stealth_update.frames_granted, 0);
+            assert!(!object.sensors.concealment.innate_stealth && !object.status.stealthed);
+            assert_eq!(object.sensors.stealth_update.frames_granted, 0);
         }
     }
 }

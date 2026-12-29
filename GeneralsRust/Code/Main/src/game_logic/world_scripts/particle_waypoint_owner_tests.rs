@@ -34,7 +34,7 @@ fn map(axis_z: bool, end: (f32, f32)) -> game_engine::map_data::MapData {
 }
 
 fn admit(world: &mut GameLogic, axis_z: bool, end: (f32, f32)) {
-    let owner = world.world_services.terrain();
+    let owner = world.services.world_services.terrain();
     assert!(
         owner
             .write()
@@ -49,7 +49,7 @@ fn caster(world: &mut GameLogic) -> ObjectId {
     let mut template = ThingTemplate::new("OwnedParticleCannon");
     template.add_kind_of(KindOf::Structure).set_health(5000.);
     world
-        .templates
+        .definitions.templates
         .insert("OwnedParticleCannon".into(), template);
     world
         .create_object_for_player("OwnedParticleCannon", 0, Vec3::new(500., 0., 500.))
@@ -58,7 +58,7 @@ fn caster(world: &mut GameLogic) -> ObjectId {
 
 fn queue(world: &mut GameLogic, source: ObjectId, waypoint: u32) -> u32 {
     world
-        .special_power_strikes
+        .special_ops.special_power_strikes
         .note_scripted_waypoint_special_power(source, waypoint);
     world
         .queue_special_power_strike(
@@ -89,105 +89,105 @@ fn actual_scripted_particle_start_and_arrival_use_current_receiving_waypoints() 
                 let astrike = queue(&mut a, aid, 1);
                 let bstrike = queue(&mut b, bid, 1);
                 assert_eq!(
-                    a.special_power_strikes
+                    a.special_ops.special_power_strikes
                         .get(astrike)
                         .unwrap()
-                        .next_dest_waypoint_id,
+                        .steering.next_dest_waypoint_id,
                     2
                 );
                 assert_eq!(
-                    a.special_power_strikes
+                    a.special_ops.special_power_strikes
                         .get(astrike)
                         .unwrap()
-                        .waypoint_override,
+                        .steering.waypoint_override,
                     Vec3::new(1., 0., 0.)
                 );
                 assert_eq!(
-                    b.special_power_strikes
+                    b.special_ops.special_power_strikes
                         .get(bstrike)
                         .unwrap()
-                        .waypoint_override,
+                        .steering.waypoint_override,
                     Vec3::new(0., 0., 1.)
                 );
-                a.special_power_strikes
+                a.special_ops.special_power_strikes
                     .record_impact_complete(astrike, 0., 0, 0);
-                b.special_power_strikes
+                b.special_ops.special_power_strikes
                     .record_impact_complete(bstrike, 0., 0, 0);
-                let spawn = a.special_power_strikes.beam_fields()[0].spawn_frame;
-                assert_eq!(spawn, b.special_power_strikes.beam_fields()[0].spawn_frame);
-                a.frame = spawn + 1;
-                b.frame = spawn + 1;
+                let spawn = a.special_ops.special_power_strikes.beam_fields()[0].spawn_frame;
+                assert_eq!(spawn, b.special_ops.special_power_strikes.beam_fields()[0].spawn_frame);
+                a.timing.frame = spawn + 1;
+                b.timing.frame = spawn + 1;
                 let _ = a.update_particle_beam_fields();
                 let _ = b.update_particle_beam_fields();
-                let af = &a.special_power_strikes.beam_fields()[0];
-                let bf = &b.special_power_strikes.beam_fields()[0];
-                assert_eq!(af.next_dest_waypoint_id, 3);
-                assert_eq!(bf.next_dest_waypoint_id, 3);
-                assert_eq!(af.override_destination, Vec3::new(50., 0., 0.));
-                assert_eq!(bf.override_destination, Vec3::new(0., 0., 50.));
+                let af = &a.special_ops.special_power_strikes.beam_fields()[0];
+                let bf = &b.special_ops.special_power_strikes.beam_fields()[0];
+                assert_eq!(af.drive.next_dest_waypoint_id, 3);
+                assert_eq!(bf.drive.next_dest_waypoint_id, 3);
+                assert_eq!(af.drive.override_destination, Vec3::new(50., 0., 0.));
+                assert_eq!(bf.drive.override_destination, Vec3::new(0., 0., 50.));
                 // The old destination vector completes this frame; newly chosen
                 // next-link destination only affects the following frame.
-                assert_eq!(af.current_target_position, Vec3::new(1., 0., 0.));
-                assert_eq!(bf.current_target_position, Vec3::new(0., 0., 1.));
+                assert_eq!(af.drive.current_target_position, Vec3::new(1., 0., 0.));
+                assert_eq!(bf.drive.current_target_position, Vec3::new(0., 0., 1.));
                 let peer = bf.clone();
                 // Read the receiving chain again on arrival, not a start-time copy.
                 admit(&mut a, false, (100., 25.));
-                a.frame += 40;
+                a.timing.frame += 40;
                 let _ = a.update_particle_beam_fields();
                 // ParticleUplinkCannonUpdate.cpp:532–578 converts authored
                 // speed to one logic step. A frame-label jump is one update,
                 // never forty unexecuted simulation steps.
-                let jumped = &a.special_power_strikes.beam_fields()[0];
-                assert_eq!(jumped.next_dest_waypoint_id, 3);
-                assert_eq!(jumped.override_destination, Vec3::new(50., 0., 0.));
-                assert_eq!(jumped.manual_drive_applications, 2);
-                assert!((jumped.current_target_position.x - (1. + 40. / 30.)).abs() < 0.00001);
-                let after_jump = jumped.current_target_position;
+                let jumped = &a.special_ops.special_power_strikes.beam_fields()[0];
+                assert_eq!(jumped.drive.next_dest_waypoint_id, 3);
+                assert_eq!(jumped.drive.override_destination, Vec3::new(50., 0., 0.));
+                assert_eq!(jumped.drive.manual_drive_applications, 2);
+                assert!((jumped.drive.current_target_position.x - (1. + 40. / 30.)).abs() < 0.00001);
+                let after_jump = jumped.drive.current_target_position;
                 let _ = a.update_particle_beam_fields();
                 assert_eq!(
-                    a.special_power_strikes.beam_fields()[0].current_target_position,
+                    a.special_ops.special_power_strikes.beam_fields()[0].drive.current_target_position,
                     after_jump,
                     "observing the same frame cannot apply another movement step"
                 );
                 // Execute the remaining real steps to the first arrival,
                 // retaining the old-vector/new-destination observation below.
                 for step in 1..=36 {
-                    a.frame += 1;
+                    a.timing.frame += 1;
                     let _ = a.update_particle_beam_fields();
                     if step < 36 {
                         assert_eq!(
-                            a.special_power_strikes.beam_fields()[0].next_dest_waypoint_id,
+                            a.special_ops.special_power_strikes.beam_fields()[0].drive.next_dest_waypoint_id,
                             3
                         );
                     }
                 }
-                let af = &a.special_power_strikes.beam_fields()[0];
-                assert_eq!(af.manual_drive_applications, 38);
-                assert_eq!(af.next_dest_waypoint_id, 4);
-                assert_eq!(af.override_destination, Vec3::new(100., 0., 25.));
-                assert_eq!(af.current_target_position, Vec3::new(50., 0., 0.));
+                let af = &a.special_ops.special_power_strikes.beam_fields()[0];
+                assert_eq!(af.drive.manual_drive_applications, 38);
+                assert_eq!(af.drive.next_dest_waypoint_id, 4);
+                assert_eq!(af.drive.override_destination, Vec3::new(100., 0., 25.));
+                assert_eq!(af.drive.current_target_position, Vec3::new(50., 0., 0.));
                 assert_eq!(
-                    b.special_power_strikes.beam_fields()[0].current_target_position,
-                    peer.current_target_position
+                    b.special_ops.special_power_strikes.beam_fields()[0].drive.current_target_position,
+                    peer.drive.current_target_position
                 );
                 assert_eq!(
-                    b.special_power_strikes.beam_fields()[0].override_destination,
-                    peer.override_destination
+                    b.special_ops.special_power_strikes.beam_fields()[0].drive.override_destination,
+                    peer.drive.override_destination
                 );
                 b.reset();
-                a.frame += 1;
+                a.timing.frame += 1;
                 let _ = a.update_particle_beam_fields();
                 assert_eq!(
-                    a.special_power_strikes.beam_fields()[0].override_destination,
+                    a.special_ops.special_power_strikes.beam_fields()[0].drive.override_destination,
                     Vec3::new(100., 0., 25.)
                 );
             });
             held.reset();
             drop(held);
-            a.frame += 1;
+            a.timing.frame += 1;
             let _ = a.update_particle_beam_fields();
             assert_eq!(
-                a.special_power_strikes.beam_fields()[0].next_dest_waypoint_id,
+                a.special_ops.special_power_strikes.beam_fields()[0].drive.next_dest_waypoint_id,
                 4
             );
         },
@@ -203,15 +203,15 @@ fn actual_scripted_particle_start_keeps_receiving_terminal_or_missing_waypoint_p
             admit(&mut world, false, (100., 25.));
             let source = caster(&mut world);
             let terminal = queue(&mut world, source, 4);
-            let terminal = world.special_power_strikes.get(terminal).unwrap();
-            assert!(terminal.scripted_waypoint_mode);
-            assert_eq!(terminal.next_dest_waypoint_id, 4);
-            assert_eq!(terminal.waypoint_override, Vec3::new(100., 0., 25.));
+            let terminal = world.special_ops.special_power_strikes.get(terminal).unwrap();
+            assert!(terminal.steering.scripted_waypoint_mode);
+            assert_eq!(terminal.steering.next_dest_waypoint_id, 4);
+            assert_eq!(terminal.steering.waypoint_override, Vec3::new(100., 0., 25.));
             let missing = queue(&mut world, source, 999);
-            let missing = world.special_power_strikes.get(missing).unwrap();
-            assert!(missing.scripted_waypoint_mode);
-            assert_eq!(missing.next_dest_waypoint_id, 999);
-            assert_eq!(missing.waypoint_override, Vec3::ZERO);
+            let missing = world.special_ops.special_power_strikes.get(missing).unwrap();
+            assert!(missing.steering.scripted_waypoint_mode);
+            assert_eq!(missing.steering.next_dest_waypoint_id, 999);
+            assert_eq!(missing.steering.waypoint_override, Vec3::ZERO);
         },
     );
 }

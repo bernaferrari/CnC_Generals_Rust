@@ -263,13 +263,13 @@ fn actual_map_game_data_thresholds_reach_same_id_factory_bodies_without_cross_wo
             };
             let (mut first, id) = make_world(&first_map);
             assert_eq!(
-                first.host_object(id).unwrap().body_damage_state,
+                first.host_object(id).unwrap().active_body_ledger.body_damage_state,
                 State::Damaged
             );
             let (mut second, peer) = make_world(&second_map);
             assert_eq!(id, peer);
             assert_eq!(
-                second.host_object(peer).unwrap().body_damage_state,
+                second.host_object(peer).unwrap().active_body_ledger.body_damage_state,
                 State::Pristine,
                 "receiving Map.ini0.5/.2 must classify60/100 as pristine, not hardcoded retail"
             );
@@ -284,11 +284,11 @@ fn actual_map_game_data_thresholds_reach_same_id_factory_bodies_without_cross_wo
                 .unwrap()
                 .internal_change_health(-25.0);
             assert_eq!(
-                first.host_object(id).unwrap().body_damage_state,
+                first.host_object(id).unwrap().active_body_ledger.body_damage_state,
                 State::ReallyDamaged
             );
             assert_eq!(
-                second.host_object(peer).unwrap().body_damage_state,
+                second.host_object(peer).unwrap().active_body_ledger.body_damage_state,
                 State::Damaged
             );
             drop(second);
@@ -298,7 +298,7 @@ fn actual_map_game_data_thresholds_reach_same_id_factory_bodies_without_cross_wo
                 .unwrap()
                 .internal_change_health(25.0);
             assert_eq!(
-                first.host_object(id).unwrap().body_damage_state,
+                first.host_object(id).unwrap().active_body_ledger.body_damage_state,
                 State::Damaged
             );
         },

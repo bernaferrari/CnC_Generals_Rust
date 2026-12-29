@@ -34,7 +34,7 @@ fn receiving_area_queries_and_map_install_never_publish_or_consume_foreign_track
                 .unwrap();
             let before = tracker.get_area_aabb("OwnedArea");
             let stage = crate::cnc_game_engine::runtime_world_stage::HostRuntimeWorldStage::begin(
-                &owner.world_services,
+                &owner.services.world_services,
             );
             assert_eq!(
                 tracker.get_area_aabb("OwnedArea"),
@@ -42,11 +42,11 @@ fn receiving_area_queries_and_map_install_never_publish_or_consume_foreign_track
                 "Main stage never takes standalone area state"
             );
             {
-                let mut terrain = owner.world_services.terrain().write().unwrap();
+                let mut terrain = owner.services.world_services.terrain().write().unwrap();
                 terrain.regions_mut().replace_triggers([triangle(0)]);
             }
             {
-                let mut terrain = peer.world_services.terrain().write().unwrap();
+                let mut terrain = peer.services.world_services.terrain().write().unwrap();
                 terrain.regions_mut().replace_triggers([triangle(100)]);
             }
             assert_eq!(
@@ -73,7 +73,7 @@ fn receiving_area_queries_and_map_install_never_publish_or_consume_foreign_track
             assert_eq!((center.x, center.z), (105.0, 105.0));
             assert!(owner.host_script_area_center("ForeignOnly").is_none());
             owner
-                .world_services
+                .services.world_services
                 .terrain()
                 .write()
                 .unwrap()

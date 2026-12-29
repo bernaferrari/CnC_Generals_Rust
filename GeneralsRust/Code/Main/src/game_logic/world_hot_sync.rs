@@ -51,10 +51,10 @@ fn object_hot_flags(obj: &Object) -> ObjectHotFlags {
     if obj.drawable_is_effectively_hidden() {
         flags |= ObjectHotFlags::HIDDEN;
     }
-    if obj.is_kind_of(KindOf::Structure) || obj.object_type == ObjectType::Building {
+    if obj.is_kind_of(KindOf::Structure) || obj.identity.object_type == ObjectType::Building {
         flags |= ObjectHotFlags::BUILDING;
     }
-    if obj.is_kind_of(KindOf::Projectile) || obj.object_type == ObjectType::Projectile {
+    if obj.is_kind_of(KindOf::Projectile) || obj.identity.object_type == ObjectType::Projectile {
         flags |= ObjectHotFlags::PROJECTILE;
     }
     if obj.is_disabled() {
@@ -66,7 +66,7 @@ fn object_hot_flags(obj: &Object) -> ObjectHotFlags {
 #[inline]
 #[cfg(test)]
 fn object_is_spatially_live(obj: &Object) -> bool {
-    obj.is_alive() && obj.contained_by.is_none()
+    obj.is_alive() && obj.transit.contained_by.is_none()
 }
 
 #[cfg(test)]
@@ -105,7 +105,7 @@ fn object_spatial_body(obj: &Object) -> SpatialBody {
         center,
         velocity: obj.movement.velocity,
         shape,
-        layer: obj.pathfind_layer,
+        layer: obj.motion.pathfind_layer,
         category_mask: flags.bits(),
         solid,
     }
@@ -116,20 +116,20 @@ impl GameLogic {
     /// Projects a live `Object`'s hot fields into a contiguous SoA snapshot.
     #[inline]
     pub(crate) fn object_hot_snapshot(obj: &Object) -> ObjectHotSnapshot {
-        let max_health = if obj.health.maximum > 0.0 {
-            obj.health.maximum
+        let max_health = if obj.active_body_ledger.health.maximum > 0.0 {
+            obj.active_body_ledger.health.maximum
         } else {
-            obj.max_health
+            obj.active_body_ledger.max_health
         };
         ObjectHotSnapshot {
             position: obj.get_position(),
             velocity: obj.movement.velocity,
             orientation: obj.get_orientation(),
-            health: obj.health.current,
+            health: obj.active_body_ledger.health.current,
             max_health,
             radius: sanitize_non_neg(obj.physics_collide_circle_radius()),
             team: obj.team as u8,
-            layer: obj.pathfind_layer,
+            layer: obj.motion.pathfind_layer,
             flags: object_hot_flags(obj),
         }
     }
@@ -252,18 +252,18 @@ mod tests {
         for &kind in kinds {
             template.kind_of.insert(kind);
         }
-        template.geometry_info.authored = true;
-        template.geometry_info.geom_type = HostGeometryType::Cylinder;
-        template.geometry_info.major_radius = radius;
-        template.geometry_info.minor_radius = radius;
-        template.geometry_info.height = height;
+        template.geometry.geometry_info.authored = true;
+        template.geometry.geometry_info.geom_type = HostGeometryType::Cylinder;
+        template.geometry.geometry_info.major_radius = radius;
+        template.geometry.geometry_info.minor_radius = radius;
+        template.geometry.geometry_info.height = height;
         let mut obj = Object::new(template, ObjectId(id), team);
-        obj.object_type = object_type;
+        obj.identity.object_type = object_type;
         obj.set_position(pos);
-        obj.surface.ground_height = 0.0;
-        obj.health.current = 100.0;
-        obj.health.maximum = 100.0;
-        obj.max_health = 100.0;
+        obj.motion.surface.ground_height = 0.0;
+        obj.active_body_ledger.health.current = 100.0;
+        obj.active_body_ledger.health.maximum = 100.0;
+        obj.active_body_ledger.max_health = 100.0;
         obj
     }
 
@@ -278,19 +278,19 @@ mod tests {
     ) -> Object {
         let mut template = ThingTemplate::new(&format!("HotSyncBuilding_{id}"));
         template.kind_of.insert(KindOf::Structure);
-        template.geometry_info.authored = true;
-        template.geometry_info.geom_type = HostGeometryType::Box;
-        template.geometry_info.major_radius = major_radius;
-        template.geometry_info.minor_radius = minor_radius;
-        template.geometry_info.height = height;
+        template.geometry.geometry_info.authored = true;
+        template.geometry.geometry_info.geom_type = HostGeometryType::Box;
+        template.geometry.geometry_info.major_radius = major_radius;
+        template.geometry.geometry_info.minor_radius = minor_radius;
+        template.geometry.geometry_info.height = height;
         let mut obj = Object::new(template, ObjectId(id), team);
-        obj.object_type = ObjectType::Building;
+        obj.identity.object_type = ObjectType::Building;
         obj.set_position(pos);
         obj.set_orientation(orientation);
-        obj.surface.ground_height = 0.0;
-        obj.health.current = 500.0;
-        obj.health.maximum = 500.0;
-        obj.max_health = 500.0;
+        obj.motion.surface.ground_height = 0.0;
+        obj.active_body_ledger.health.current = 500.0;
+        obj.active_body_ledger.health.maximum = 500.0;
+        obj.active_body_ledger.max_health = 500.0;
         obj
     }
 
@@ -462,7 +462,7 @@ mod tests {
             4.0,
             3.0,
         );
-        dead_china.health.current = 0.0;
+        dead_china.active_body_ledger.health.current = 0.0;
         dead_china.status.destroyed = true;
 
         let mut layer1_china = make_unit(
@@ -474,7 +474,7 @@ mod tests {
             2.0,
             2.0,
         );
-        layer1_china.pathfind_layer = 1;
+        layer1_china.motion.pathfind_layer = 1;
 
         for obj in [
             usa_infantry,
@@ -639,7 +639,7 @@ mod tests {
             1.0,
             2.0,
         );
-        contained.contained_by = Some(ObjectId(20));
+        contained.transit.contained_by = Some(ObjectId(20));
 
         world.objects.insert(building.id, building);
         world.objects.insert(vehicle.id, vehicle);
@@ -729,7 +729,7 @@ mod tests {
 
         // Destroying the building removes it on the next sync so the projectile now misses.
         let b = world.objects.get_mut(&ObjectId(10)).unwrap();
-        b.health.current = 0.0;
+        b.active_body_ledger.health.current = 0.0;
         b.status.destroyed = true;
         assert_eq!(world.sync_spatial_index(&mut index), 0);
         assert!(index.is_empty());
@@ -1001,7 +1001,7 @@ mod tests {
                 );
                 u.movement.velocity = Vec3::new(((i % 7) as f32 - 3.0) * 1.2, 0.0, ((i % 5) as f32 - 2.0) * 1.1);
                 if i % 16 == 0 {
-                    u.pathfind_layer = 1;
+                    u.motion.pathfind_layer = 1;
                 }
                 if i % 13 == 0 {
                     u.set_status_stealthed(true);
@@ -1062,7 +1062,7 @@ mod tests {
                 proj
             };
             if i % 29 == 0 {
-                obj.health.current = 60.0;
+                obj.active_body_ledger.health.current = 60.0;
             }
             world.objects.insert(obj.id, obj);
         }

@@ -65,8 +65,8 @@ impl GameLogic {
             }
             SpecialPowerType::HackerDisableBuilding => {
                 target.is_kind_of(KindOf::Structure)
-                    && target.thing().template.capturable
-                    && !target.rebuild_hole.present
+                    && target.thing().template.capture.capturable
+                    && !target.life.rebuild_hole.present
                     && relationship == Relationship::Enemies
             }
             // Other authored power validators need their own exact update-module
@@ -92,7 +92,7 @@ impl GameLogic {
                 object
                     .thing()
                     .template
-                    .special_power_modules
+                    .powers.special_power_modules
                     .iter()
                     .find(|module| module.special_power_template == template_name)
                     .map(|module| (object, module))
@@ -127,7 +127,7 @@ impl GameLogic {
                     object.is_kind_of(KindOf::Structure) && object.is_kind_of(kind?)
                 }
                 Request::TeamOnNearestObjectType { object_type, .. } => self
-                    .templates
+                    .definitions.templates
                     .get(object_type)
                     .is_some_and(|template| object.get_template().is_equivalent_to(template)),
                 _ => false,

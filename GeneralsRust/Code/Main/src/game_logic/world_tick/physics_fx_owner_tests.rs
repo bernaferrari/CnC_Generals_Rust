@@ -75,15 +75,15 @@ fn world_fx(far: bool, catalog: Option<&game_client::fx_list::FXListStore>) -> G
     infantry.set_health(100.);
     let mut object = Object::new(infantry, VICTIM, Team::USA);
     object.owner_player_id = Some(1);
-    object.collision.crushable_level = 0;
-    object.collision.has_squish_collide = false;
-    object.damage.last_damage_source = Some(CRUSHER);
-    object.demise.fx_list_die = Some(Box::new(HostFxListDieData::with_fx("FX_PhysicsReceivingDie")));
+    object.motion.collision.crushable_level = 0;
+    object.motion.collision.has_squish_collide = false;
+    object.condition.damage.last_damage_source = Some(CRUSHER);
+    object.life.demise.fx_list_die = Some(Box::new(HostFxListDieData::with_fx("FX_PhysicsReceivingDie")));
     let mut transition = HostTransitionDamageFxData::default();
     transition.enabled = true;
     transition.fx_lists_for_state[BodyDamageType::Rubble.ordinal() as usize] =
         vec!["FX_PhysicsReceivingTransition".into()];
-    object.damage.transition_damage_fx = Some(Box::new(transition));
+    object.condition.damage.transition_damage_fx = Some(Box::new(transition));
     // Templates always author Geometry; PhysicsUpdate.cpp:1490/1672 aims the
     // crush at majorRadius/2 and is past it within 1.5 offsets.
     let mut geometry = *object.geometry_info();
@@ -95,14 +95,14 @@ fn world_fx(far: bool, catalog: Option<&game_client::fx_list::FXListStore>) -> G
     tank.add_kind_of(KindOf::Vehicle);
     let mut crusher = Object::new(tank, CRUSHER, Team::China);
     crusher.owner_player_id = Some(2);
-    crusher.collision.crusher_level = 1;
+    crusher.motion.collision.crusher_level = 1;
     crusher.set_orientation(0.);
     crusher.movement.velocity = Vec3::new(5., 0., 0.);
     crusher.set_position(Vec3::new(-20., 0., 0.));
     world.objects.insert(CRUSHER, crusher);
     if far {
-        world.session_view.target = Vec3::new(
-            game_engine::common::global_data::read().max_shake_range * 2.,
+        world.view.session_view.target = Vec3::new(
+            game_engine::common::global_data::read().shake.max_shake_range * 2.,
             0.,
             0.,
         );
@@ -111,7 +111,7 @@ fn world_fx(far: bool, catalog: Option<&game_client::fx_list::FXListStore>) -> G
     world
 }
 fn reveal(world: &GameLogic) {
-    let mut shroud = world.world_services.shroud().lock().unwrap();
+    let mut shroud = world.services.world_services.shroud().lock().unwrap();
     shroud.init_shroud_grid(128., 128.);
     shroud.reveal_map_for_player_permanently(1).unwrap();
     shroud.set_host_object_shroud_status(1, VICTIM.0, ObjectShroudStatus::Clear);
@@ -127,13 +127,13 @@ fn prepare_fall(world: &mut GameLogic, shipping: bool, lethal: bool) {
         &mut Default::default(),
         fixture_partition_object,
     );
-    object.physics_motion.was_airborne_last_frame = true;
-    object.collision.immune_to_falling_damage = false;
+    object.motion.physics_motion.was_airborne_last_frame = true;
+    object.motion.collision.immune_to_falling_damage = false;
     object.set_velocity_per_tick(Vec3::new(0., -4., 0.));
-    object.physics.physics_mass = if lethal { 100. } else { 1. };
-    object.collision.fall_height_damage_factor = 1.;
-    object.physics_motion.stick_to_ground = false;
-    object.physics_motion.allow_to_fall = true;
+    object.motion.physics.physics_mass = if lethal { 100. } else { 1. };
+    object.motion.collision.fall_height_damage_factor = 1.;
+    object.motion.physics_motion.stick_to_ground = false;
+    object.motion.physics_motion.allow_to_fall = true;
 }
 fn assert_effects(
     events: &Receiver<Observation>,
@@ -181,7 +181,7 @@ fn crush_zero_then_huge_keeps_inline_owned_effects_and_receiving_crusher_pose() 
             let mut peer = world_fx(true, Some(&catalog));
             for world in [&mut peer, &mut owner] {
                 assert!(world.apply_overlap_crush_check(CRUSHER, VICTIM, false).unwrap());
-                assert_eq!(world.objects[&VICTIM].health.current, 100.);
+                assert_eq!(world.objects[&VICTIM].active_body_ledger.health.current, 100.);
                 assert!(
                     events.try_recv().is_err(),
                     "zero hit must not fabricate a Body state edge"
@@ -196,13 +196,13 @@ fn crush_zero_then_huge_keeps_inline_owned_effects_and_receiving_crusher_pose() 
                     "both callback participants remain installed"
                 );
             }
-            assert_eq!(peer.session_view.impulse.intensity, 0.);
+            assert_eq!(peer.view.session_view.impulse.intensity, 0.);
             assert!(
-                owner.session_view.impulse.intensity > 0.,
+                owner.view.session_view.impulse.intensity > 0.,
                 "OLD standalone physics effects leave the receiving owner untouched"
             );
-            assert_eq!(owner.session_view.impulse.offset, Vec3::ZERO);
-            assert!(owner.objects[&VICTIM].death_effects.pending_death_fx.is_none());
+            assert_eq!(owner.view.session_view.impulse.offset, Vec3::ZERO);
+            assert!(owner.objects[&VICTIM].life.death_effects.pending_death_fx.is_none());
         },
     );
 }
@@ -223,9 +223,9 @@ fn movement_landing_self_fx_survives_reconstruction_without_replay_or_peer_mutat
                 view.set_position(&target);
                 view.reset_camera_shake();
                 let mut rules = game_engine::common::global_data::GlobalData::default();
-                rules.shake_normal_intensity = 1.25;
-                rules.max_shake_intensity = 10.;
-                rules.max_shake_range = 100.;
+                rules.shake.shake_normal_intensity = 1.25;
+                rules.shake.max_shake_intensity = 10.;
+                rules.shake.max_shake_range = 100.;
                 view.shake_with_services(&target, CameraShakeType::Normal, &rules, &mut |_, _| {
                     0.75
                 });
@@ -253,12 +253,12 @@ fn movement_landing_self_fx_survives_reconstruction_without_replay_or_peer_mutat
             // Decode the actual PRE-contact object state into a detached
             // receiving session. Include both resident source candidates so
             // the original retained-source observation is reconstructed too.
-            let pre_contact_view = owner.session_view.capture();
+            let pre_contact_view = owner.view.session_view.capture();
             let pre_contact_objects =
                 [VICTIM, CRUSHER].map(|id| (id, serde_json::to_vec(&owner.objects[&id]).unwrap()));
             let mut restored = world_fx(false, Some(&catalog));
-            restored.frame = owner.frame;
-            restored.session_view.admit(pre_contact_view).unwrap();
+            restored.timing.frame = owner.timing.frame;
+            restored.view.session_view.admit(pre_contact_view).unwrap();
             for (id, encoded) in pre_contact_objects {
                 restored
                     .objects
@@ -270,15 +270,15 @@ fn movement_landing_self_fx_survives_reconstruction_without_replay_or_peer_mutat
             assert_effects(&events, Some(VICTIM), Some(Coord3D::new(0., 0., 0.)));
             restored.stamp_airborne_targets_from_locomotor(&[VICTIM]);
             assert_effects(&events, Some(VICTIM), Some(Coord3D::new(0., 0., 0.)));
-            assert_eq!(peer.session_view.impulse.intensity, 0.);
-            assert!(owner.session_view.impulse.intensity > 0.);
+            assert_eq!(peer.view.session_view.impulse.intensity, 0.);
+            assert!(owner.view.session_view.impulse.intensity > 0.);
             assert_eq!(
-                owner.session_view.impulse.intensity, restored.session_view.impulse.intensity,
+                owner.view.session_view.impulse.intensity, restored.view.session_view.impulse.intensity,
                 "pre-contact restore preserves actual authored effect intensity"
             );
             assert_eq!(
-                owner.objects[&VICTIM].health.current,
-                restored.objects[&VICTIM].health.current
+                owner.objects[&VICTIM].active_body_ledger.health.current,
+                restored.objects[&VICTIM].active_body_ledger.health.current
             );
             assert_eq!(
                 owner.objects[&VICTIM].get_position(),
@@ -289,9 +289,9 @@ fn movement_landing_self_fx_survives_reconstruction_without_replay_or_peer_mutat
             // Independent contacts consume independent presentation draws;
             // compare exact offsets only after admitting the same POST-contact
             // saved impulse, rather than requiring newly drawn angles to match.
-            let checkpoint = owner.session_view.capture();
+            let checkpoint = owner.view.session_view.capture();
             let encoded = serde_json::to_vec(&owner.objects[&VICTIM]).unwrap();
-            restored.session_view.admit(checkpoint).unwrap();
+            restored.view.session_view.admit(checkpoint).unwrap();
             restored
                 .objects
                 .insert(VICTIM, serde_json::from_slice(&encoded).unwrap());
@@ -306,8 +306,8 @@ fn movement_landing_self_fx_survives_reconstruction_without_replay_or_peer_mutat
             );
             for _ in 0..4 {
                 assert_eq!(
-                    owner.session_view.advance_impulse(),
-                    restored.session_view.advance_impulse()
+                    owner.view.session_view.advance_impulse(),
+                    restored.view.session_view.advance_impulse()
                 );
             }
             assert_eq!(
@@ -329,22 +329,22 @@ fn rest_kill_fx_uses_null_request_source_after_retained_self_fall_source() {
             let mut owner = world_fx(false, Some(&catalog));
             prepare_fall(&mut owner, false, false);
             owner.stamp_airborne_targets_from_locomotor(&[VICTIM]);
-            assert!(owner.objects[&VICTIM].health.current > 70.);
-            assert_eq!(owner.objects[&VICTIM].damage.last_damage_source, Some(VICTIM));
+            assert!(owner.objects[&VICTIM].active_body_ledger.health.current > 70.);
+            assert_eq!(owner.objects[&VICTIM].condition.damage.last_damage_source, Some(VICTIM));
             assert!(events.try_recv().is_err());
-            owner.frame += 1;
+            owner.timing.frame += 1;
             let object = owner.objects.get_mut(&VICTIM).unwrap();
-            object.collision.kill_when_resting_on_ground = true;
+            object.motion.collision.kill_when_resting_on_ground = true;
             object.movement.velocity = Vec3::ZERO;
             owner.stamp_airborne_targets_from_locomotor(&[VICTIM]);
             assert!(owner.objects[&VICTIM].status.destroyed);
             assert_eq!(
-                owner.objects[&VICTIM].damage.last_damage_source,
+                owner.objects[&VICTIM].condition.damage.last_damage_source,
                 Some(VICTIM),
                 "retained bookkeeping is separate from this request's NULL dealer"
             );
             assert_effects(&events, None, None);
-            assert!(owner.session_view.impulse.intensity > 0.);
+            assert!(owner.view.session_view.impulse.intensity > 0.);
         },
     );
 }
@@ -365,8 +365,8 @@ fn shipping_motion_and_shock_destruction_route_actual_receiving_view_effects() {
                 assert!(world.objects[&VICTIM].status.destroyed);
                 assert_effects(&events, Some(VICTIM), Some(Coord3D::new(0., 0., 0.)));
             }
-            assert_eq!(peer.session_view.impulse.intensity, 0.);
-            assert!(owner.session_view.impulse.intensity > 0.);
+            assert_eq!(peer.view.session_view.impulse.intensity, 0.);
+            assert!(owner.view.session_view.impulse.intensity > 0.);
             let mut stunned = world_fx(false, Some(&catalog));
             let object = stunned.objects.get_mut(&VICTIM).unwrap();
             object.set_transform_matrix(Mat4::from_scale_rotation_translation(
@@ -375,10 +375,10 @@ fn shipping_motion_and_shock_destruction_route_actual_receiving_view_effects() {
                 Vec3::new(0., 1., 0.),
             ));
             object.set_velocity_per_tick(Vec3::new(0., -4., 0.));
-            object.shock.stun_frames = 20;
-            object.shock.allow_bounce = true;
-            object.shock.grounded_once = false;
-            object.collision.immune_to_falling_damage = true;
+            object.motion.shock.stun_frames = 20;
+            object.motion.shock.allow_bounce = true;
+            object.motion.shock.grounded_once = false;
+            object.motion.collision.immune_to_falling_damage = true;
             stunned.tick_shock_stun_all();
             assert!(stunned.objects[&VICTIM].status.destroyed);
             // The inverted kill occurs during bounce; retain its actual current
@@ -395,7 +395,7 @@ fn shipping_motion_and_shock_destruction_route_actual_receiving_view_effects() {
                 }
                 _ => panic!("authored object death effect missing"),
             }
-            assert!(stunned.session_view.impulse.intensity > 0.);
+            assert!(stunned.view.session_view.impulse.intensity > 0.);
         },
     );
 }

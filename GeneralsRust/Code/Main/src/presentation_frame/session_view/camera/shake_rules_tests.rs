@@ -22,9 +22,9 @@ fn source_categories_negative_intensity_and_overflow_use_one_real_script_kernel(
     for (kind, expected) in [0.5, 1., 2.5, 5., 8., 12.].into_iter().enumerate() {
         let mut world = owner(rules(1., 150., 100.));
         world.enqueue_script_screen_shake_at(kind as i32, 7);
-        assert_eq!(world.session_view.impulse.intensity, expected);
+        assert_eq!(world.view.session_view.impulse.intensity, expected);
         assert_eq!(
-            world.session_view.impulse.offset,
+            world.view.session_view.impulse.offset,
             Vec3::ZERO,
             "enqueue is not an update"
         );
@@ -32,19 +32,19 @@ fn source_categories_negative_intensity_and_overflow_use_one_real_script_kernel(
     let mut negative = owner(rules(-2., 150., 100.));
     negative.enqueue_script_screen_shake_at(1, 7);
     assert_eq!(
-        negative.session_view.impulse.intensity, -2.,
+        negative.view.session_view.impulse.intensity, -2.,
         "source adds signed authored intensity"
     );
     let mut exact = owner(rules(10., 150., 10.));
     exact.enqueue_script_screen_shake_at(1, 7);
     assert_eq!(
-        exact.session_view.impulse.intensity, 10.,
+        exact.view.session_view.impulse.intensity, 10.,
         "strict greater-than overflow"
     );
     let mut overflow = owner(rules(12., 150., 10.));
     overflow.enqueue_script_screen_shake_at(1, 7);
     assert_eq!(
-        overflow.session_view.impulse.intensity, 3.,
+        overflow.view.session_view.impulse.intensity, 3.,
         "source uses fixed three, not configured maximum"
     );
 }
@@ -54,31 +54,31 @@ fn source_zero_and_negative_ranges_are_not_replaced_with_a_floor() {
     let mut zero = owner(rules(2., 0., 10.));
     zero.enqueue_script_screen_shake_at(1, 7);
     assert!(
-        zero.session_view.impulse.intensity.is_nan(),
+        zero.view.session_view.impulse.intensity.is_nan(),
         "source coincident zero-range divides zero by zero"
     );
     let mut receiving = crate::presentation_frame::SessionView::default();
     let before = receiving.capture();
     assert!(
-        receiving.admit(zero.session_view.capture()).is_err(),
+        receiving.admit(zero.view.session_view.capture()).is_err(),
         "existing detached view-state contract rejects the resulting nonfinite impulse"
     );
     assert_eq!(receiving.capture(), before);
     assert_eq!(
-        zero.session_view.advance_impulse(),
+        zero.view.session_view.advance_impulse(),
         Vec3::ZERO,
         "original quiet branch normalizes nonpositive/unordered intensity on update"
     );
-    assert_eq!(zero.session_view.impulse.intensity, 0.);
+    assert_eq!(zero.view.session_view.impulse.intensity, 0.);
     let mut negative = owner(rules(2., -1., 10.));
-    negative.session_view.impulse.intensity = 4.;
+    negative.view.session_view.impulse.intensity = 4.;
     negative.enqueue_script_screen_shake_at(1, 7);
     assert_eq!(
-        negative.session_view.impulse.intensity, 4.,
+        negative.view.session_view.impulse.intensity, 4.,
         "source range return occurs before adding intensity"
     );
     assert_ne!(
-        negative.session_view.impulse.cosine, 0.,
+        negative.view.session_view.impulse.cosine, 0.,
         "direction is replaced before out-of-range return"
     );
 }
@@ -89,11 +89,11 @@ fn rule_admission_changes_only_future_enqueues_and_failed_admission_is_atomic() 
     let peer = owner(rules(9., 900., 90.));
     let peer_before = peer.capture_camera_continuation().unwrap();
     world.enqueue_script_screen_shake_at(1, 3);
-    let active = world.session_view.capture();
+    let active = world.view.session_view.capture();
     world.admit_camera_map_shake(rules(8., 200., 100.)).unwrap();
-    assert_eq!(world.session_view.capture(), active);
+    assert_eq!(world.view.session_view.capture(), active);
     world.enqueue_script_screen_shake_at(1, 3);
-    assert_eq!(world.session_view.impulse.intensity, 10.);
+    assert_eq!(world.view.session_view.impulse.intensity, 10.);
     let before = world.capture_camera_continuation().unwrap();
     assert!(
         world
@@ -102,15 +102,15 @@ fn rule_admission_changes_only_future_enqueues_and_failed_admission_is_atomic() 
     );
     assert_eq!(world.capture_camera_continuation().unwrap(), before);
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
-    world.session_view.camera.shake_policy.clear_map_rules();
+    world.view.session_view.camera.shake_policy.clear_map_rules();
     assert_eq!(
-        world.session_view.impulse.intensity, 10.,
+        world.view.session_view.impulse.intensity, 10.,
         "removing map overrides leaves active impulse untouched"
     );
-    world.session_view.impulse.intensity = 0.;
+    world.view.session_view.impulse.intensity = 0.;
     world.enqueue_script_screen_shake_at(1, 3);
     assert_eq!(
-        world.session_view.impulse.intensity, 2.,
+        world.view.session_view.impulse.intensity, 2.,
         "next admission uses application base again"
     );
 }
@@ -133,18 +133,18 @@ fn saved_rule_owner_preserves_next_shake_and_new_impulse_future_without_peer_mut
     assert_eq!(restored.capture_camera_continuation().unwrap(), saved);
     for _ in 0..4 {
         assert_eq!(
-            restored.session_view.advance_impulse(),
-            source.session_view.advance_impulse()
+            restored.view.session_view.advance_impulse(),
+            source.view.session_view.advance_impulse()
         );
         source.enqueue_script_screen_shake_at(1, 13);
         restored.enqueue_script_screen_shake_at(1, 13);
         assert_eq!(
-            restored.session_view.capture(),
-            source.session_view.capture()
+            restored.view.session_view.capture(),
+            source.view.session_view.capture()
         );
         assert_eq!(
-            restored.session_view.camera.shake_policy,
-            source.session_view.camera.shake_policy
+            restored.view.session_view.camera.shake_policy,
+            source.view.session_view.camera.shake_policy
         );
     }
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
@@ -163,11 +163,11 @@ fn real_fx_nugget_uses_receiving_rule_owner_despite_foreign_global_and_reused_id
                 let mut world = owner(rules(normal, 100., 100.));
                 world.add_player(Player::new(0, Team::USA, "Receiving", true));
                 let template = ThingTemplate::new("ShakeOwner");
-                world.templates.insert(template.name.clone(), template);
+                world.definitions.templates.insert(template.name.clone(), template);
                 let id = world
                     .create_object_for_player("ShakeOwner", 0, Vec3::ZERO)
                     .unwrap();
-                let mut shroud = world.world_services.shroud().lock().unwrap();
+                let mut shroud = world.services.world_services.shroud().lock().unwrap();
                 shroud.init_shroud_grid(256., 256.);
                 shroud.reveal_map_for_player_permanently(0).unwrap();
                 drop(shroud);
@@ -180,9 +180,9 @@ fn real_fx_nugget_uses_receiving_rule_owner_despite_foreign_global_and_reused_id
                 // Isolated existing child-process harness: no fixture Mutex/TLS or
                 // save/restore guard. A native receiver must never poll this owner.
                 let mut foreign = game_engine::common::global_data::write();
-                foreign.shake_normal_intensity = 999.;
-                foreign.max_shake_range = 1.;
-                foreign.max_shake_intensity = 0.;
+                foreign.shake.shake_normal_intensity = 999.;
+                foreign.shake.max_shake_range = 1.;
+                foreign.shake.max_shake_intensity = 0.;
             }
             let mut definition =
                 game_engine::common::ini::ini_fx_list::FXList::new("LocalShake".into());
@@ -202,23 +202,23 @@ fn real_fx_nugget_uses_receiving_rule_owner_despite_foreign_global_and_reused_id
                 &mut Default::default()
             ));
             assert_eq!(
-                source.session_view.impulse.intensity, 1.,
+                source.view.session_view.impulse.intensity, 1.,
                 "source XY distance50 over receiving range100"
             );
-            assert_eq!(source.session_view.impulse.offset, Vec3::ZERO);
+            assert_eq!(source.view.session_view.impulse.offset, Vec3::ZERO);
             assert!(peer.dispatch_fx_list_at_host_position_with_effects(
                 "LocalShake",
                 Vec3::new(0., -999., 0.),
                 &mut Default::default()
             ));
             assert_eq!(
-                peer.session_view.impulse.intensity, 8.,
+                peer.view.session_view.impulse.intensity, 8.,
                 "same-ID peer keeps its own eight-point amplitude"
             );
             let before_peer = peer.capture_camera_continuation().unwrap();
             source.enqueue_script_screen_shake_at(1, 9);
             assert_eq!(
-                source.session_view.impulse.intensity, 3.,
+                source.view.session_view.impulse.intensity, 3.,
                 "script and real FX admission share receiving definitions"
             );
             assert_eq!(peer.capture_camera_continuation().unwrap(), before_peer);

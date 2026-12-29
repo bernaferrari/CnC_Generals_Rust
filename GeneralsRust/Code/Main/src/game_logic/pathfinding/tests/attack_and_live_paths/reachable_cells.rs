@@ -56,15 +56,15 @@ fn find_closest_path_accepts_occupied_goal_when_can_path_through_units() {
     let mut seeker = Object::new(inf_t.clone(), ObjectId(1), Team::USA);
     seeker.set_position(from);
     seeker.owner_player_id = Some(0);
-    seeker.selection_radius = 1.0;
-    seeker.locomotor.locomotor_surfaces = SURFACE_GROUND;
-    seeker.collision.can_path_through_units = false;
+    seeker.display.selection_radius = 1.0;
+    seeker.motion.locomotor.locomotor_surfaces = SURFACE_GROUND;
+    seeker.motion.collision.can_path_through_units = false;
     objects.admit(seeker.id, seeker);
 
     let mut parked = Object::new(inf_t, ObjectId(2), Team::USA);
     parked.set_position(to);
     parked.owner_player_id = Some(0);
-    parked.selection_radius = 1.0;
+    parked.display.selection_radius = 1.0;
     stamp_fixed(&mut sys.grid, &parked, (-1, -1));
     objects.admit(parked.id, parked);
 
@@ -97,7 +97,7 @@ fn find_closest_path_accepts_occupied_goal_when_can_path_through_units() {
     objects
         .get_mut(&ObjectId(1))
         .unwrap()
-        .collision.can_path_through_units = true;
+        .motion.collision.can_path_through_units = true;
     sys.bind_seeker_from_mover(objects.read(), Some(ObjectId(1)));
     assert!(
         sys.seeker_can_path_through_units,
@@ -360,7 +360,7 @@ fn snap_closest_goal_avoids_fixed_occupant() {
     );
     parked.set_position(pad);
     parked.owner_player_id = Some(0);
-    parked.selection_radius = 1.0;
+    parked.display.selection_radius = 1.0;
     stamp_fixed(&mut sys.grid, &parked, (-1, -1));
     objects.admit(parked.id, parked);
     sys.grid.update_dynamic_obstacles(

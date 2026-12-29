@@ -282,13 +282,13 @@ fn without_power_line(text: &str, change: i32) -> &str {
 
 /// The first building still missing before this one can be ordered.
 fn missing_building(frame: &crate::presentation_frame::PresentationFrame, name: &str) -> Option<String> {
-    let label = |name: &str| frame.hud_templates.get(name).map(|t| t.label.as_str());
+    let label = |name: &str| frame.hud.hud_templates.get(name).map(|t| t.label.as_str());
     // Every general has his own variant of a building under the same label.
     let owned = |wanted: &String| frame.objects.iter().any(|o| {
         !o.destroyed && !o.construction.under_construction && !o.construction.sold && frame.is_owned_by_local(o)
             && (o.template_name == *wanted || label(&o.template_name).is_some_and(|l| Some(l) == label(wanted)))
     });
-    frame.hud_templates.get(name)?.needs.iter()
+    frame.hud.hud_templates.get(name)?.needs.iter()
         .find(|group| !group.iter().any(owned))
         .and_then(|group| label(&group[0]).filter(|l| !l.is_empty()).map(str::to_owned))
 }
@@ -317,7 +317,7 @@ fn tip(engine: &CnCGameEngine, command: &NativeCommand) -> HudTip {
     }
     let mut detail = engine.native_hud_text(&button.descriptive_text);
     if let Some(frame) = engine.last_presentation_frame.as_ref()
-        && let Some(delta) = frame.hud_templates.get(&button.object)
+        && let Some(delta) = frame.hud.hud_templates.get(&button.object)
             .and_then(|t| t.energy)
             .filter(|d| *d != 0)
     {
@@ -326,8 +326,8 @@ fn tip(engine: &CnCGameEngine, command: &NativeCommand) -> HudTip {
             detail.push('\n');
         }
         detail.push_str(&power_forecast(
-            frame.local_power_produced,
-            frame.local_power_consumed,
+            frame.local.power_produced,
+            frame.local.power_consumed,
             delta,
         ));
     }
@@ -344,7 +344,7 @@ fn tip(engine: &CnCGameEngine, command: &NativeCommand) -> HudTip {
     let status: gpui::SharedString = match command.availability {
         CommandAvailability::NotReady => "Recharging".into(),
         CommandAvailability::CantAfford => {
-            let lacking = cost.zip(frame).map_or(0, |(cost, f)| i64::from(cost) - f.local_supplies as i64);
+            let lacking = cost.zip(frame).map_or(0, |(cost, f)| i64::from(cost) - f.local.supplies as i64);
             if lacking > 0 { format!("${lacking} more needed").into() } else { "Not enough money".into() }
         }
         CommandAvailability::Restricted => frame
@@ -377,7 +377,7 @@ fn command_slots(slots: impl Iterator<Item = NativeCommandSlot>) -> ([bool; 16],
 /// Whether the selection offers any order for the grid to show.
 pub(super) fn has_orders(engine: &CnCGameEngine) -> bool {
     engine
-        .control_bar
+        .control.control_bar
         .native_commands()
         .any(|c| matches!(c.slot, NativeCommandSlot::Grid(_)))
 }
@@ -621,7 +621,7 @@ impl GeneralsGpuiHostView {
         }
         // The bottom dock seats the grid in the centre well of its housing.
         let dock =
-            super::native_dock::Dock::new(width, engine.control_bar.native_panel_height(width));
+            super::native_dock::Dock::new(width, engine.control.control_bar.native_panel_height(width));
         let well = dock.grid();
         let panel_w = side.map_or(well[2], |s| s.width);
         let panel_h = side.map_or(well[3], |s| s.visible_grid_h());
@@ -636,11 +636,11 @@ impl GeneralsGpuiHostView {
         // The grid belongs to the selection, the tray to the player. A grid
         // command with the same power must never remove or move a tray key
         // as its source, readiness, or selection changes.
-        let commands: Vec<_> = engine.control_bar.native_commands().collect();
+        let commands: Vec<_> = engine.control.control_bar.native_commands().collect();
         let (occupied, shortcuts) = command_slots(commands.iter().map(|c| c.slot));
         log::trace!(target: "presentation_clock",
             "hud epoch={} tick={} worker={} grid={} shortcuts={}",
-            engine.host_direct_visual_world_epoch,
+            engine.render.host_direct_visual_world_epoch,
             engine.last_presentation_frame.as_ref().map_or(0, |frame| frame.frame.0),
             engine.game_logic.is_simulating(), commands.len() - shortcuts, shortcuts);
         if let Some(side) = side
@@ -660,7 +660,7 @@ impl GeneralsGpuiHostView {
             && let Some(frame) = engine.last_presentation_frame.as_ref()
         {
             grid =
-                grid.child(side.quick_selection(frame, engine.host_direct_visual_world_epoch, cx));
+                grid.child(side.quick_selection(frame, engine.render.host_direct_visual_world_epoch, cx));
         }
         // Keep the first power anchored to the bottom socket as more unlock.
         let tray_bottom = if side.is_some() {
@@ -716,8 +716,8 @@ impl GeneralsGpuiHostView {
         let inspect = !self.menu_visible
             && !self.economy.open
             && self.held_buttons.is_empty()
-            && !engine.game_client.diplomacy().is_active()
-            && !engine.control_bar.get_science_state().is_visible;
+            && !engine.control.game_client.diplomacy().is_active()
+            && !engine.control.control_bar.get_science_state().is_visible;
         let mut tray_row = 0;
         let mut production = std::collections::HashMap::new();
         if let Some(frame) = engine.last_presentation_frame.as_ref() {
@@ -778,7 +778,7 @@ impl GeneralsGpuiHostView {
                 if over && tips {
                     let data = command_tip(engine);
                     let seconds = engine.last_presentation_frame.as_ref()
-                        .and_then(|frame| frame.hud_templates.get(&command.button.object))
+                        .and_then(|frame| frame.hud.hud_templates.get(&command.button.object))
                         .map(|t| t.seconds)
                         .filter(|n| n.is_finite() && *n > 0.);
                     let (y, inset) = if let Some([_, y, _, _]) = rect {
@@ -1009,7 +1009,7 @@ impl GeneralsGpuiHostView {
                 item = item.tooltip(move |_, cx| cx.new(|_| tip.clone()).into());
             }
             if queued.is_some() && engine.modern_production_enabled() {
-                let epoch = engine.host_direct_visual_world_epoch;
+                let epoch = engine.render.host_direct_visual_world_epoch;
                 let upgrade = command.button.object.is_empty();
                 let target = if upgrade {
                     command.button.upgrade.clone()

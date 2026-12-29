@@ -10,7 +10,7 @@ fn snapshot_round_trips_strategy_center_detector() {
     let mut center = ThingTemplate::new("AmericaStrategyCenter");
     center.add_kind_of(KindOf::Structure);
     source
-        .templates
+        .definitions.templates
         .insert("AmericaStrategyCenter".to_string(), center);
     source.add_player(Player::new(0, Team::USA, "USA", true));
     let id = source
@@ -27,7 +27,7 @@ fn snapshot_round_trips_strategy_center_detector() {
             STRATEGY_CENTER_STEALTH_DETECTION_RANGE,
             STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES,
         );
-        object.detector.next_scan_frame = 42;
+        object.sensors.detector.next_scan_frame = 42;
     }
 
     let builder = super::SnapshotBuilder::new();
@@ -39,22 +39,22 @@ fn snapshot_round_trips_strategy_center_detector() {
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(0, Team::USA, "USA", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore");
 
     let loaded = restored.host_object(id).expect("restored center");
     assert!(
-        loaded.detector.enabled,
+        loaded.sensors.detector.enabled,
         "S&D detector must stay armed after load"
     );
-    assert!((loaded.detector.range - STRATEGY_CENTER_STEALTH_DETECTION_RANGE).abs() < 1e-4);
+    assert!((loaded.sensors.detector.range - STRATEGY_CENTER_STEALTH_DETECTION_RANGE).abs() < 1e-4);
     assert_eq!(
-        loaded.detector.rate_frames,
+        loaded.sensors.detector.rate_frames,
         STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES
     );
-    assert_eq!(loaded.detector.next_scan_frame, 42);
+    assert_eq!(loaded.sensors.detector.next_scan_frame, 42);
 }
 
 #[test]
@@ -63,7 +63,7 @@ fn malformed_typed_stealth_detector_rejects_before_receiver_mutation() {
     let mut center = ThingTemplate::new("AmericaStrategyCenter");
     center.add_kind_of(KindOf::Structure);
     source
-        .templates
+        .definitions.templates
         .insert("AmericaStrategyCenter".to_string(), center);
     source.add_player(Player::new(0, Team::USA, "USA", true));
     let id = source
@@ -73,7 +73,7 @@ fn malformed_typed_stealth_detector_rejects_before_receiver_mutation() {
         .host_object_mut(id)
         .unwrap()
         .set_detector_state(true, 500.0, 15);
-    source.host_object_mut(id).unwrap().detector.next_scan_frame = 42;
+    source.host_object_mut(id).unwrap().sensors.detector.next_scan_frame = 42;
     let builder = super::SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&source).unwrap();
     let saved = snapshot
@@ -86,7 +86,7 @@ fn malformed_typed_stealth_detector_rejects_before_receiver_mutation() {
     saved.range = f32::NAN;
 
     let mut receiving = GameLogic::new();
-    receiving.templates = source.templates.clone();
+    receiving.definitions.templates = source.definitions.templates.clone();
     receiving.add_player(Player::new(0, Team::USA, "USA", true));
     let receiving_id = receiving
         .create_object("AmericaStrategyCenter", Team::USA, Vec3::ZERO)
@@ -103,14 +103,14 @@ fn malformed_typed_stealth_detector_rejects_before_receiver_mutation() {
         "{error}"
     );
     assert_eq!(
-        receiving.host_object(receiving_id).unwrap().detector.range,
+        receiving.host_object(receiving_id).unwrap().sensors.detector.range,
         250.0
     );
     assert_eq!(
         receiving
             .host_object(receiving_id)
             .unwrap()
-            .detector
+            .sensors.detector
             .rate_frames,
         9
     );

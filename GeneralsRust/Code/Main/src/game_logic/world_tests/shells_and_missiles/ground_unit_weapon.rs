@@ -20,18 +20,18 @@ fn avenger_create_weapons_come_from_authored_weapon_set() {
         .set_primary_weapon_name("HumveeGun")
         .set_secondary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaTankAvenger".to_string(), tpl);
     let id = game_logic
         .create_object("AmericaTankAvenger", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("avenger");
     let obj = game_logic.host_object(id).expect("avenger");
-    let prim = obj.weapon.clone().expect("authored primary");
+    let prim = obj.armament.weapon.clone().expect("authored primary");
     assert!(
         prim.damage > 0.01,
         "authored HumveeGun PRIMARY overwritten by avenger_designator_weapon() name peel: {prim:?}"
     );
-    let sec = obj.secondary_weapon.clone().expect("authored secondary");
+    let sec = obj.armament.secondary_weapon.as_deref().cloned().expect("authored secondary");
     assert!(
         sec.can_target_ground && (sec.range - AVENGER_AIR_LASER_RANGE).abs() > 0.01,
         "authored HumveeGun SECONDARY overwritten by avenger_air_laser_weapon() name peel: {sec:?}"
@@ -54,13 +54,13 @@ fn helix_create_primary_comes_from_authored_weapon_set() {
         .set_health(300.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaVehicleHelix".to_string(), tpl);
     let id = game_logic
         .create_object("ChinaVehicleHelix", Team::China, Vec3::new(0.0, 0.0, 0.0))
         .expect("helix");
     let obj = game_logic.host_object(id).expect("helix");
-    let prim = obj.weapon.clone().expect("authored primary");
+    let prim = obj.armament.weapon.clone().expect("authored primary");
     assert!(
         (prim.range - HELIX_MINIGUN_RANGE).abs() > 0.01
             || (prim.damage - HELIX_MINIGUN_DAMAGE).abs() > 0.01,
@@ -84,17 +84,17 @@ fn humvee_create_primary_comes_from_authored_weapon_set() {
         .set_health(240.0)
         .set_primary_weapon_name("HelixMinigunWeapon");
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".to_string(), tpl);
     let id = game_logic
         .create_object("AmericaVehicleHumvee", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("humvee");
     let obj = game_logic.host_object(id).expect("humvee");
     assert!(
-        obj.passengers.is_humvee_transport,
+        obj.transit.passengers.is_humvee_transport,
         "transport residual still installed"
     );
-    let prim = obj.weapon.clone().expect("authored primary");
+    let prim = obj.armament.weapon.clone().expect("authored primary");
     assert!(
         (prim.range - HUMVEE_GUN_RANGE).abs() > 0.01
             || (prim.damage - HUMVEE_GUN_DAMAGE).abs() > 0.01,
@@ -121,7 +121,7 @@ fn troop_crawler_create_primary_comes_from_authored_weapon_set() {
         .set_health(300.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaVehicleTroopCrawler".to_string(), tpl);
     let id = game_logic
         .create_object(
@@ -131,7 +131,7 @@ fn troop_crawler_create_primary_comes_from_authored_weapon_set() {
         )
         .expect("troop crawler");
     let obj = game_logic.host_object(id).expect("troop crawler");
-    let prim = obj.weapon.clone().expect("authored primary");
+    let prim = obj.armament.weapon.clone().expect("authored primary");
     assert!(
         (prim.range - TROOP_CRAWLER_ASSAULT_RANGE).abs() > 0.01
             || (prim.damage - TROOP_CRAWLER_ASSAULT_DAMAGE).abs() > 0.01,
@@ -156,13 +156,13 @@ fn dragon_tank_create_primary_comes_from_authored_weapon_set_hq_2qedt_158() {
         .set_health(300.0)
         .set_primary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaTankDragon".to_string(), tpl);
     let id = game_logic
         .create_object("ChinaTankDragon", Team::China, Vec3::new(0.0, 0.0, 0.0))
         .expect("dragon");
     let obj = game_logic.host_object(id).expect("dragon");
-    let prim = obj.weapon.clone().expect("authored primary");
+    let prim = obj.armament.weapon.clone().expect("authored primary");
     let flame = dragon_flame_weapon(false);
     assert!(
         (prim.range - flame.range).abs() > 0.01 || (prim.damage - flame.damage).abs() > 0.01,
@@ -190,26 +190,26 @@ fn gattling_tank_create_weapons_come_from_authored_weapon_set_hq_2qedt_159() {
         .set_primary_weapon_name("HumveeGun")
         .set_secondary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaTankGattling".to_string(), tpl);
     let id = game_logic
         .create_object("ChinaTankGattling", Team::China, Vec3::new(0.0, 0.0, 0.0))
         .expect("gattling");
     let obj = game_logic.host_object(id).expect("gattling");
-    let prim = obj.weapon.clone().expect("authored primary");
+    let prim = obj.armament.weapon.clone().expect("authored primary");
     let g = gattling_ground_weapon(GattlingFireLevel::Base, false);
     assert!(
         (prim.range - g.range).abs() > 0.01 || (prim.damage - g.damage).abs() > 0.01,
         "authored HumveeGun PRIMARY overwritten by gattling_ground_weapon() name peel: {prim:?}"
     );
     let a = gattling_air_weapon(GattlingFireLevel::Base, false);
-    let sec_is_peel = obj.secondary_weapon.as_ref().is_some_and(|s| {
+    let sec_is_peel = obj.armament.secondary_weapon.as_deref().is_some_and(|s| {
         (s.range - a.range).abs() < 0.01 && (s.damage - a.damage).abs() < 0.01 && s.can_target_air
     });
     assert!(
         !sec_is_peel,
         "authored SECONDARY overwritten to gattling_air_weapon() name peel: {:?}",
-        obj.secondary_weapon
+        obj.armament.secondary_weapon
     );
 }
 
@@ -234,26 +234,26 @@ fn gattling_cannon_structure_create_weapons_come_from_authored_weapon_set_hq_2qe
         .set_primary_weapon_name("HumveeGun")
         .set_secondary_weapon_name("HumveeGun");
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaGattlingCannon".to_string(), tpl);
     let id = game_logic
         .create_object("ChinaGattlingCannon", Team::China, Vec3::new(0.0, 0.0, 0.0))
         .expect("gattling cannon");
     let obj = game_logic.host_object(id).expect("gattling cannon");
-    let prim = obj.weapon.clone().expect("authored primary");
+    let prim = obj.armament.weapon.clone().expect("authored primary");
     let g = gattling_building_ground_weapon(GattlingFireLevel::Base, false);
     assert!(
         (prim.range - g.range).abs() > 0.01 || (prim.damage - g.damage).abs() > 0.01,
         "authored HumveeGun PRIMARY overwritten by gattling_building_ground_weapon() peel: {prim:?}"
     );
     let a = gattling_building_air_weapon(GattlingFireLevel::Base, false);
-    let sec_is_peel = obj.secondary_weapon.as_ref().is_some_and(|s| {
+    let sec_is_peel = obj.armament.secondary_weapon.as_deref().is_some_and(|s| {
         (s.range - a.range).abs() < 0.01 && (s.damage - a.damage).abs() < 0.01 && s.can_target_air
     });
     assert!(
         !sec_is_peel,
         "authored SECONDARY overwritten to gattling_building_air_weapon() peel: {:?}",
-        obj.secondary_weapon
+        obj.armament.secondary_weapon
     );
 }
 
@@ -283,11 +283,11 @@ fn helix_minigun_intended_only() {
         .add_kind_of(KindOf::Attackable)
         .set_health(300.0)
         .set_primary_weapon_name(HELIX_MINIGUN_WEAPON);
-    helix_tpl.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
-    helix_tpl.contain_module.is_helix_contain = true;
-    helix_tpl.contain_module.slots = Some(crate::game_logic::HELIX_TRANSPORT_SLOTS);
+    helix_tpl.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Transport;
+    helix_tpl.transport.contain_module.is_helix_contain = true;
+    helix_tpl.transport.contain_module.slots = Some(crate::game_logic::HELIX_TRANSPORT_SLOTS);
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaVehicleHelix".to_string(), helix_tpl);
 
     let helix_id = game_logic
@@ -295,8 +295,8 @@ fn helix_minigun_intended_only() {
         .expect("helix");
     {
         let h = game_logic.host_object(helix_id).expect("helix");
-        assert!(h.passengers.is_helix_transport);
-        let w = h.weapon.as_ref().expect("Helix must bind minigun residual");
+        assert!(h.transit.passengers.is_helix_transport);
+        let w = h.armament.weapon.as_ref().expect("Helix must bind minigun residual");
         assert!((w.damage - HELIX_MINIGUN_DAMAGE).abs() < 0.01);
         assert!((w.range - HELIX_MINIGUN_RANGE).abs() < 1.0);
     }
@@ -306,9 +306,9 @@ fn helix_minigun_intended_only() {
         .expect("enemy");
     {
         let e = game_logic.host_object_mut(enemy_id).expect("enemy");
-        e.health.current = 100.0;
-        e.health.maximum = 100.0;
-        e.template_mut().armor = 0.0;
+        e.active_body_ledger.health.current = 100.0;
+        e.active_body_ledger.health.maximum = 100.0;
+        e.template_mut().body.armor = 0.0;
     }
     // Splash / non-intended neighbor outside intended-only.
     let neighbor_id = game_logic
@@ -316,9 +316,9 @@ fn helix_minigun_intended_only() {
         .expect("neighbor");
     {
         let n = game_logic.host_object_mut(neighbor_id).expect("neighbor");
-        n.health.current = 100.0;
-        n.health.maximum = 100.0;
-        n.template_mut().armor = 0.0;
+        n.active_body_ledger.health.current = 100.0;
+        n.active_body_ledger.health.maximum = 100.0;
+        n.template_mut().body.armor = 0.0;
     }
 
     {
@@ -331,14 +331,14 @@ fn helix_minigun_intended_only() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        if let Some(w) = h.weapon.as_mut() {
+        if let Some(w) = h.armament.weapon.as_mut() {
             w.last_fire_time = -100.0;
             w.reload_time = 0.05;
         }
     }
 
-    let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().health.current;
-    let neighbor_hp_before = game_logic.host_object(neighbor_id).unwrap().health.current;
+    let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
+    let neighbor_hp_before = game_logic.host_object(neighbor_id).unwrap().active_body_ledger.health.current;
 
     game_logic.set_current_frame(10);
     let _ = game_logic.update_combat(&[helix_id, enemy_id, neighbor_id], LOGIC_FRAME_TIMESTEP);
@@ -346,8 +346,8 @@ fn helix_minigun_intended_only() {
     assert!(game_logic.helix_minigun_fires() >= 1);
     assert!(game_logic.helix_minigun_units_hit() >= 1);
 
-    let enemy_hp = game_logic.host_object(enemy_id).unwrap().health.current;
-    let neighbor_hp = game_logic.host_object(neighbor_id).unwrap().health.current;
+    let enemy_hp = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
+    let neighbor_hp = game_logic.host_object(neighbor_id).unwrap().active_body_ledger.health.current;
     assert!(
         enemy_hp < enemy_hp_before,
         "intended target must take Helix minigun residual damage"
@@ -389,7 +389,7 @@ fn battle_drone_attach_fire_and_repair() {
         .add_kind_of(KindOf::Attackable)
         .set_health(240.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".to_string(), humvee_tpl);
 
     let master_id = game_logic
@@ -399,11 +399,11 @@ fn battle_drone_attach_fire_and_repair() {
     // Damage master below 60% for repair.
     {
         let m = game_logic.host_object_mut(master_id).unwrap();
-        m.internal_change_health(-m.health.maximum * 0.60);
+        m.internal_change_health(-m.active_body_ledger.health.maximum * 0.60);
     }
     let master_hp_before = game_logic
         .host_object(master_id)
-        .map(|m| m.health.current)
+        .map(|m| m.active_body_ledger.health.current)
         .unwrap_or(0.0);
 
     // C++ giveUpgrade sets the master's upgrade bit before the
@@ -419,8 +419,8 @@ fn battle_drone_attach_fire_and_repair() {
     assert!(game_logic.battle_drone_attaches() > 0);
     {
         let d = game_logic.host_object(drone_id).expect("drone");
-        assert!(is_battle_drone_template(&d.template_name));
-        let prim = d.weapon.as_ref().expect("battle drone gun");
+        assert!(is_battle_drone_template(&d.identity.template_name));
+        let prim = d.armament.weapon.as_ref().expect("battle drone gun");
         assert!((prim.damage - BATTLE_DRONE_GUN_DAMAGE).abs() < 0.01);
         assert!((prim.range - 110.0).abs() < 1.0);
         let _ = BATTLE_DRONE_MACHINE_GUN;
@@ -428,7 +428,7 @@ fn battle_drone_attach_fire_and_repair() {
     {
         let m = game_logic.host_object(master_id).unwrap();
         assert!(
-            m.upgrades.applied_upgrades.iter().any(
+            m.armament.upgrades.applied_upgrades.iter().any(
                 |u| u.to_ascii_lowercase().contains("battledrone") || u.contains("BattleDrone")
             ),
             "master tagged with BattleDrone upgrade residual"
@@ -460,7 +460,7 @@ fn battle_drone_attach_fire_and_repair() {
     }
     let master_hp_after = game_logic
         .host_object(master_id)
-        .map(|m| m.health.current)
+        .map(|m| m.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         master_hp_after > master_hp_before + 5.0,
@@ -489,14 +489,14 @@ fn battle_drone_attach_fire_and_repair() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        if let Some(w) = d.weapon.as_mut() {
+        if let Some(w) = d.armament.weapon.as_mut() {
             w.last_fire_time = -20.0;
             w.reload_time = 0.05;
         }
     }
     let enemy_hp_before = game_logic
         .host_object(enemy)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     game_logic.set_current_frame(80);
     let _ = game_logic.update_combat(&[drone_id, enemy, master_id], LOGIC_FRAME_TIMESTEP);
@@ -506,7 +506,7 @@ fn battle_drone_attach_fire_and_repair() {
     );
     let enemy_hp_after = game_logic
         .host_object(enemy)
-        .map(|e| e.health.current)
+        .map(|e| e.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         enemy_hp_after < enemy_hp_before,

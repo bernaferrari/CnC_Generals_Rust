@@ -43,9 +43,9 @@ fn stalled_display(strike: bool) {
         use crate::game_logic::{GameMode, Team};
         let world = &mut payload.game_logic;
         world.prepare_native_command_mode(GameMode::Shell);
-        world.frame = 32;
+        world.timing.frame = 32;
         for id in 1..=2 {
-            world.special_power_strikes.spawn_neutron_slow_death_field(
+            world.special_ops.special_power_strikes.spawn_neutron_slow_death_field(
                 ObjectId(9000 + id),
                 Team::China,
                 glam::Vec3::new(64., 0., 64.),
@@ -232,7 +232,7 @@ fn stalled_display(strike: bool) {
     );
     assert!(
         frame
-            .eva_delivery
+            .eva.delivery
             .operations
             .contains(&EvaOperation::RequestNamed("LowPower".into()))
     );

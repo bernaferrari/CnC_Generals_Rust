@@ -29,13 +29,13 @@ impl Stall {
         if !(o.is_kind_of(KindOf::Infantry) || o.is_kind_of(KindOf::Vehicle))
             || o.is_kind_of(KindOf::Aircraft)
             || !o.is_alive()
-            || o.contained_by.is_some()
+            || o.transit.contained_by.is_some()
             || o.is_disabled()
-            || o.navigation.waiting_for_path
+            || o.motion.navigation.waiting_for_path
             || o.owner_player_id.is_none()
             || scripted_or_tactical_leg(o)
-            || o.movement_yield.is_moving_away()
-            || o.pathfind_layer != PathfindLayerEnum::Ground as u8
+            || o.motion.movement_yield.is_moving_away()
+            || o.motion.pathfind_layer != PathfindLayerEnum::Ground as u8
         {
             return None;
         }
@@ -44,14 +44,14 @@ impl Stall {
         // Other approach paths remain owned by their current controller.
         let same_goal_radius = if hauling(o) {
             DOCK_REASSIGNMENT_RADIUS
-        } else if o.ai_state() == AIState::Moving && !o.navigation.is_approach_path {
+        } else if o.ai_state() == AIState::Moving && !o.motion.navigation.is_approach_path {
             0.
         } else {
             return None;
         };
 
         let bound = o
-            .navigation.requested_destination
+            .motion.navigation.requested_destination
             .or(o.movement.path.last().copied())?
             .xz();
         let left = way_left(o, bound);
@@ -61,7 +61,7 @@ impl Stall {
             .filter(|s| s.bound.distance(bound) <= same_goal_radius)
             .unwrap_or(Self {
                 left,
-                route: o.navigation.path_timestamp,
+                route: o.motion.navigation.path_timestamp,
                 since: now,
                 bound,
                 tries: 0,
@@ -69,9 +69,9 @@ impl Stall {
         stall.bound = bound;
         // Replacing a route changes the distance baseline. Only real
         // progress on that route restarts the patience timer.
-        if stall.route != o.navigation.path_timestamp {
+        if stall.route != o.motion.navigation.path_timestamp {
             stall.left = left;
-            stall.route = o.navigation.path_timestamp;
+            stall.route = o.motion.navigation.path_timestamp;
         } else if left + PROGRESS_DISTANCE < stall.left {
             stall.left = left;
             stall.since = now;
@@ -125,9 +125,9 @@ impl Stall {
 
 impl GameLogic {
     pub(in crate::game_logic) fn think_again(&mut self) {
-        let now = self.frame;
-        let last = std::mem::take(&mut self.field_operations.fieldcraft.room.stalls);
-        let room = &self.field_operations.fieldcraft.room;
+        let now = self.timing.frame;
+        let last = std::mem::take(&mut self.logistics.field_operations.fieldcraft.room.stalls);
+        let room = &self.logistics.field_operations.fieldcraft.room;
         let mut stalls = BTreeMap::new();
         let mut stuck = Vec::new();
         for (_, o) in self.objects.awake() {
@@ -154,23 +154,23 @@ impl GameLogic {
             let to = Vec3::new(stall.bound.x, at.y, stall.bound.y);
             if hauling(o) {
                 self.assign_unit_approach_path(id, to);
-            } else if stall.close_enough(&self.field_operations.fieldcraft.room, o, at.xz())
+            } else if stall.close_enough(&self.logistics.field_operations.fieldcraft.room, o, at.xz())
                 && self.pathfinding_system.grid.ground_leg_clear(
                     at,
                     to,
                     o.ground_surfaces(),
-                    o.collision.crusher_level > 0,
+                    o.motion.collision.crusher_level > 0,
                 )
             {
                 stalls.remove(&id);
-                self.field_operations.fieldcraft.halt.push(id);
+                self.logistics.field_operations.fieldcraft.halt.push(id);
                 continue;
             } else {
                 self.assign_unit_path(id, to, &[]);
             }
             stalls.insert(id, stall.after_retry(now));
         }
-        self.field_operations.fieldcraft.room.stalls = stalls;
+        self.logistics.field_operations.fieldcraft.room.stalls = stalls;
     }
 }
 

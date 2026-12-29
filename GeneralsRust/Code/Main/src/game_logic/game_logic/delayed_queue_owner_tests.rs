@@ -77,8 +77,8 @@ fn queue_authored_shot(
     pending.detonation_fx_name.clear();
     pending.historic_weapon_key = name;
     let core_before = crate::game_logic::combat::delayed_damage_count_for_test();
-    queue_projectile(&mut world.combat_system, pending);
-    let frame = world.frame;
+    queue_projectile(&mut world.weapons.combat_system, pending);
+    let frame = world.timing.frame;
     materialize(world, frame);
     assert_eq!(
         crate::game_logic::combat::delayed_damage_count_for_test(),
@@ -86,7 +86,7 @@ fn queue_authored_shot(
         "receiving Main materialization cannot mutate independent Core delivery"
     );
     assert_eq!(
-        world.combat_system.projectile_count(),
+        world.weapons.combat_system.projectile_count(),
         0,
         "no dummy projectile"
     );
@@ -135,27 +135,27 @@ fn live_frame_drains_its_combat_queue_without_driving_legacy_queues() {
 
     seed_legacy_queue(&first, 1);
     seed_legacy_queue(&second, 2);
-    let first_hp = first.objects[&target].health.current;
-    let second_hp = second.objects[&target].health.current;
+    let first_hp = first.objects[&target].active_body_ledger.health.current;
+    let second_hp = second.objects[&target].active_body_ledger.health.current;
     // The step runs the current frame, then reports the next frame's counter.
     for frame in 100..=103 {
         let step = second.with_own_services(|| first.update_with_dt_budget(1.0 / 30.0, 1));
         assert_eq!((step.steps_run, step.frame), (1, frame + 1));
         assert_eq!((legacy_count(&first), legacy_count(&second)), (1, 2));
-        assert_eq!(second.objects[&target].health.current, second_hp);
+        assert_eq!(second.objects[&target].active_body_ledger.health.current, second_hp);
         let damage = if frame == 103 { 40.0 } else { 0.0 };
-        assert_eq!(first.objects[&target].health.current, first_hp - damage);
+        assert_eq!(first.objects[&target].active_body_ledger.health.current, first_hp - damage);
     }
     for frame in 100..=103 {
         let step = first.with_own_services(|| second.update_with_dt_budget(1.0 / 30.0, 1));
         assert_eq!((step.steps_run, step.frame), (1, frame + 1));
         assert_eq!((legacy_count(&first), legacy_count(&second)), (1, 2));
-        assert_eq!(first.objects[&target].health.current, first_hp - 40.0);
+        assert_eq!(first.objects[&target].active_body_ledger.health.current, first_hp - 40.0);
         let damage = if frame == 103 { 10.0 } else { 0.0 };
-        assert_eq!(second.objects[&target].health.current, second_hp - damage);
+        assert_eq!(second.objects[&target].active_body_ledger.health.current, second_hp - damage);
     }
     for world in [&first, &second] {
-        assert_eq!(live_projectileless_delayed_count_for_test(&world.combat_system), 0);
+        assert_eq!(live_projectileless_delayed_count_for_test(&world.weapons.combat_system), 0);
     }
 }
 
@@ -169,34 +169,34 @@ fn delayed_same_id_interleaved_consumers_cannot_steal_materialized_shots() {
     let (mut second, other_source, other_target) = projectileless_world(200);
     assert_eq!(source, other_source);
     assert_eq!(target, other_target);
-    let hp_first = first.objects[&target].health.current;
-    let hp_second = second.objects[&other_target].health.current;
+    let hp_first = first.objects[&target].active_body_ledger.health.current;
+    let hp_second = second.objects[&other_target].active_body_ledger.health.current;
     apply(&mut second, 203);
     assert_eq!(
-        second.objects[&other_target].health.current, hp_second,
+        second.objects[&other_target].active_body_ledger.health.current, hp_second,
         "foreign due consumer cannot take first world's accepted materialization"
     );
     queue_authored_shot(&mut second, other_source, other_target, 10.0, 10.0);
     apply(&mut first, 102);
-    assert_eq!(first.objects[&target].health.current, hp_first);
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, hp_first);
     apply(&mut first, 103);
-    assert_eq!(first.objects[&target].health.current, hp_first - 40.0);
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, hp_first - 40.0);
     apply(&mut first, 203);
     assert_eq!(
-        first.objects[&target].health.current,
+        first.objects[&target].active_body_ledger.health.current,
         hp_first - 40.0,
         "first cannot steal second's due shot either"
     );
     apply(&mut second, 202);
-    assert_eq!(second.objects[&other_target].health.current, hp_second);
+    assert_eq!(second.objects[&other_target].active_body_ledger.health.current, hp_second);
     apply(&mut second, 203);
     assert_eq!(
-        second.objects[&other_target].health.current,
+        second.objects[&other_target].active_body_ledger.health.current,
         hp_second - 10.0
     );
     apply(&mut second, 203);
     assert_eq!(
-        second.objects[&other_target].health.current,
+        second.objects[&other_target].active_body_ledger.health.current,
         hp_second - 10.0,
         "consumed shot never applies twice"
     );
@@ -228,16 +228,16 @@ fn reset_discards_own_delayed_shot_but_preserves_other_match_shot() {
     );
     assert_eq!(recreated_source, source);
     assert_eq!(recreated_target, target);
-    let hp = first.objects[&target].health.current;
+    let hp = first.objects[&target].active_body_ledger.health.current;
     apply(&mut first, 103);
     assert_eq!(
-        first.objects[&target].health.current, hp,
+        first.objects[&target].active_body_ledger.health.current, hp,
         "CPP reset deletes pending delayed damage before ObjectID reuse"
     );
-    let other_hp = second.objects[&other_target].health.current;
+    let other_hp = second.objects[&other_target].active_body_ledger.health.current;
     apply(&mut second, 103);
     assert_eq!(
-        second.objects[&other_target].health.current,
+        second.objects[&other_target].active_body_ledger.health.current,
         other_hp - 10.0,
         "reset of another match does not clear this owner's pending damage"
     );
@@ -248,19 +248,19 @@ fn future_entry_survives_due_entry_and_each_applies_once() {
     let _serial = combat_test_guard();
     let _restore = RestoreCombatInputs::install();
     let (mut world, source, target) = projectileless_world(100);
-    let hp = world.objects[&target].health.current;
+    let hp = world.objects[&target].active_body_ledger.health.current;
     queue_authored_shot(&mut world, source, target, 10.0, 3.0); // due110
     queue_authored_shot(&mut world, source, target, 40.0, 10.0); // due103
     apply(&mut world, 102);
-    assert_eq!(world.objects[&target].health.current, hp);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, hp);
     apply(&mut world, 103);
-    assert_eq!(world.objects[&target].health.current, hp - 40.0);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, hp - 40.0);
     apply(&mut world, 103);
-    assert_eq!(world.objects[&target].health.current, hp - 40.0);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, hp - 40.0);
     apply(&mut world, 109);
-    assert_eq!(world.objects[&target].health.current, hp - 40.0);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, hp - 40.0);
     apply(&mut world, 110);
-    assert_eq!(world.objects[&target].health.current, hp - 50.0);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, hp - 50.0);
 }
 
 #[test]
@@ -270,15 +270,15 @@ fn subframe_materialization_stays_with_owner_at_same_frame() {
     let (mut first, source, target) = projectileless_world(100);
     let (mut second, _, other_target) = projectileless_world(100);
     queue_authored_shot(&mut first, source, target, 40.0, 100.0);
-    let hp_first = first.objects[&target].health.current;
-    let hp_second = second.objects[&other_target].health.current;
+    let hp_first = first.objects[&target].active_body_ledger.health.current;
+    let hp_second = second.objects[&other_target].active_body_ledger.health.current;
     apply(&mut second, 100);
     assert_eq!(
-        second.objects[&other_target].health.current, hp_second,
+        second.objects[&other_target].active_body_ledger.health.current, hp_second,
         "same-frame consumer remains owner-scoped"
     );
     apply(&mut first, 100);
-    assert_eq!(first.objects[&target].health.current, hp_first - 40.0);
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, hp_first - 40.0);
 }
 
 #[test]
@@ -287,7 +287,7 @@ fn delayed_deadline_wraps_cpp_u32_and_is_due_in_current_high_frame() {
     let _restore = RestoreCombatInputs::install();
     let frame = u32::MAX - 1;
     let (mut world, source, target) = projectileless_world(frame);
-    let hp = world.objects[&target].health.current;
+    let hp = world.objects[&target].active_body_ledger.health.current;
     // Materialization receives the driving frame; the compatibility clock
     // differs deliberately. Thirty units / ten units per frame = three frames.
 
@@ -298,15 +298,15 @@ fn delayed_deadline_wraps_cpp_u32_and_is_due_in_current_high_frame() {
             .expect("world WeaponStore remains available while services are bound")
     });
     assert_eq!(mirrored, 0, "Main must not publish a Core damage mirror");
-    assert_eq!(world.objects[&target].health.current, hp);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, hp);
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&world.combat_system),
+        live_projectileless_delayed_count_for_test(&world.weapons.combat_system),
         1
     );
 
     assert_eq!(
         crate::game_logic::combat::last_live_projectileless_delayed_identity_for_test(
-            &world.combat_system
+            &world.weapons.combat_system
         ),
         Some((1, source, Some(target))),
         "the receiving queue retains the wrapped deadline and identities"
@@ -317,18 +317,18 @@ fn delayed_deadline_wraps_cpp_u32_and_is_due_in_current_high_frame() {
     // First RED must be actual application, not only the mirror deadline.
     apply(&mut world, frame);
     assert_eq!(
-        world.objects[&target].health.current,
+        world.objects[&target].active_body_ledger.health.current,
         hp - 40.0,
         "unsigned wrapped deadline is already due under the CPP current>=due comparison"
     );
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&world.combat_system),
+        live_projectileless_delayed_count_for_test(&world.weapons.combat_system),
         0
     );
     apply(&mut world, frame);
     apply(&mut world, 1);
     assert_eq!(
-        world.objects[&target].health.current,
+        world.objects[&target].active_body_ledger.health.current,
         hp - 40.0,
         "consumed wrapped shot cannot apply again at either clock value"
     );
@@ -340,7 +340,7 @@ fn delayed_deadline_before_rollover_waits_until_normal_due_and_applies_once() {
     let _restore = RestoreCombatInputs::install();
     let frame = u32::MAX - 4;
     let (mut world, source, target) = projectileless_world(frame);
-    let hp = world.objects[&target].health.current;
+    let hp = world.objects[&target].active_body_ledger.health.current;
 
     queue_authored_shot(&mut world, source, target, 40.0, 10.0);
     let mirrored = world.with_own_services(|| {
@@ -350,35 +350,35 @@ fn delayed_deadline_before_rollover_waits_until_normal_due_and_applies_once() {
     assert_eq!(mirrored, 0, "Main must not publish a Core damage mirror");
     assert_eq!(
         crate::game_logic::combat::last_live_projectileless_delayed_identity_for_test(
-            &world.combat_system
+            &world.weapons.combat_system
         ),
         Some((u32::MAX - 1, source, Some(target))),
         "the receiving queue retains exact CPP deadline and identities"
     );
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&world.combat_system),
+        live_projectileless_delayed_count_for_test(&world.weapons.combat_system),
         1
     );
     apply(&mut world, frame);
     apply(&mut world, u32::MAX - 2);
     assert_eq!(
-        world.objects[&target].health.current, hp,
+        world.objects[&target].active_body_ledger.health.current, hp,
         "non-overflowing three-frame travel still waits until its exact deadline"
     );
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&world.combat_system),
+        live_projectileless_delayed_count_for_test(&world.weapons.combat_system),
         1
     );
     apply(&mut world, u32::MAX - 1);
-    assert_eq!(world.objects[&target].health.current, hp - 40.0);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, hp - 40.0);
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&world.combat_system),
+        live_projectileless_delayed_count_for_test(&world.weapons.combat_system),
         0
     );
     apply(&mut world, u32::MAX - 1);
     apply(&mut world, u32::MAX);
     assert_eq!(
-        world.objects[&target].health.current,
+        world.objects[&target].active_body_ledger.health.current,
         hp - 40.0,
         "ordinary high-frame shot applies exactly once"
     );

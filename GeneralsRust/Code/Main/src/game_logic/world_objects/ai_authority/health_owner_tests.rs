@@ -8,7 +8,7 @@ fn absolute_writes_commit_existing_owner_and_preserve_creation_cap() {
     let mut template = ThingTemplate::new("AbsoluteOwnerBody");
     template.set_health(100.0);
     let mut object = Object::new(template, id, Team::USA);
-    object.health.current = 40.0;
+    object.active_body_ledger.health.current = 40.0;
     logic.objects.insert(id, object);
 
     {
@@ -19,11 +19,11 @@ fn absolute_writes_commit_existing_owner_and_preserve_creation_cap() {
                 let (object, health_events) = owner.host_object_and_health_events_mut(id).unwrap();
                 // Projectile/upgraded-body setup resolves the new cap before
                 // its absolute write. The setter must use that held object.
-                object.health.maximum = 250.0;
-                object.max_health = 250.0;
+                object.active_body_ledger.health.maximum = 250.0;
+                object.active_body_ledger.max_health = 250.0;
                 GameLogic::write_object_health_authority_aware(object, 225.0, health_events);
-                assert_eq!(object.health.current, 225.0);
-                assert_eq!(object.health.maximum, 250.0);
+                assert_eq!(object.active_body_ledger.health.current, 225.0);
+                assert_eq!(object.active_body_ledger.health.maximum, 250.0);
                 assert!(!object.status.destroyed);
                 assert_eq!(owner.host_authoritative_health(id), Some(225.0));
             })

@@ -6,11 +6,11 @@ use super::{ENABLE_SWEEP_FRAME_COUNT, HostTurretExtra};
 impl GameLogic {
     /// C++ `TurretAI::removeSelfAsTargeter` (TurretAI.cpp:528-543).
     fn remove_self_as_jet_targeter(&mut self, unit_id: ObjectId) {
-        let Some(prev) = self.objects.get(&unit_id).and_then(|u| u.turret_ai.turret_target_id) else {
+        let Some(prev) = self.objects.get(&unit_id).and_then(|u| u.turrets.turret_ai.turret_target_id) else {
             return;
         };
         if let Some(tgt) = self.objects.get_mut(&prev) {
-            tgt.add_jet_targeter(unit_id, false, self.frame);
+            tgt.add_jet_targeter(unit_id, false, self.timing.frame);
         }
     }
 
@@ -19,11 +19,11 @@ impl GameLogic {
         &mut self,
         unit_id: ObjectId,
     ) {
-        let Some(prev) = self.objects.get(&unit_id).and_then(|u| u.target) else {
+        let Some(prev) = self.objects.get(&unit_id).and_then(|u| u.targeting.target) else {
             return;
         };
         if let Some(tgt) = self.objects.get_mut(&prev) {
-            tgt.add_jet_targeter(unit_id, false, self.frame);
+            tgt.add_jet_targeter(unit_id, false, self.timing.frame);
         }
     }
 
@@ -40,7 +40,7 @@ impl GameLogic {
         self.objects
             .get(&unit_id)
             .is_some_and(|unit| {
-                unit.which_turret_for_weapon_slot(unit.firing.active_weapon_slot)
+                unit.which_turret_for_weapon_slot(unit.armament.firing.active_weapon_slot)
                     == generals_sim::weapon::TurretType::Secondary
             })
     }
@@ -90,10 +90,10 @@ impl GameLogic {
             if !alive {
                 if let Some(u) = self.objects.get_mut(&unit_id) {
                     u.set_turret_target_object(None, false);
-                    if u.turret_ai.turret_substate == crate::game_logic::object::TurretSubState::Hold {
-                        u.turret_ai.turret_hold_until_frame =
-                            self.frame.saturating_add(u.turret_ai.turret_recenter_frames.max(1));
-                        u.turret_ai.turret_holding = true;
+                    if u.turrets.turret_ai.turret_substate == crate::game_logic::object::TurretSubState::Hold {
+                        u.turrets.turret_ai.turret_hold_until_frame =
+                            self.timing.frame.saturating_add(u.turrets.turret_ai.turret_recenter_frames.max(1));
+                        u.turrets.turret_ai.turret_holding = true;
                     }
                 }
                 {
@@ -103,7 +103,7 @@ impl GameLogic {
                     (|e: &mut HostTurretExtra| {
                         e.target_pos = None;
                         e.victim_team = None;
-                    })(&mut owner.turret_runtime)
+                    })(&mut owner.turrets.turret_runtime)
                 };
                 return;
             }
@@ -114,7 +114,7 @@ impl GameLogic {
                 (|e: &mut HostTurretExtra| {
                     e.target_pos = None;
                     e.victim_team = team;
-                })(&mut owner.turret_runtime)
+                })(&mut owner.turrets.turret_runtime)
             };
         } else {
             {
@@ -124,20 +124,20 @@ impl GameLogic {
                 (|e: &mut HostTurretExtra| {
                     e.target_pos = None;
                     e.victim_team = None;
-                })(&mut owner.turret_runtime)
+                })(&mut owner.turrets.turret_runtime)
             };
         }
         if let Some(u) = self.objects.get_mut(&unit_id) {
             u.set_turret_target_object(victim_id, force_attacking);
-            if u.turret_ai.turret_enabled {
-                u.turret_runtime.victim_team = initial_team;
+            if u.turrets.turret_ai.turret_enabled {
+                u.turrets.turret_runtime.victim_team = initial_team;
             }
             if victim_id.is_none()
-                && u.turret_ai.turret_substate == crate::game_logic::object::TurretSubState::Hold
+                && u.turrets.turret_ai.turret_substate == crate::game_logic::object::TurretSubState::Hold
             {
-                u.turret_ai.turret_hold_until_frame =
-                    self.frame.saturating_add(u.turret_ai.turret_recenter_frames.max(1));
-                u.turret_ai.turret_holding = true;
+                u.turrets.turret_ai.turret_hold_until_frame =
+                    self.timing.frame.saturating_add(u.turrets.turret_ai.turret_recenter_frames.max(1));
+                u.turrets.turret_ai.turret_holding = true;
             }
         }
     }
@@ -154,7 +154,7 @@ impl GameLogic {
     }
 
     fn set_turret_target_position_on_slot0(&mut self, unit_id: ObjectId, pos: Option<glam::Vec3>) {
-        let enabled = self.objects.get(&unit_id).is_some_and(|u| u.turret_ai.turret_enabled);
+        let enabled = self.objects.get(&unit_id).is_some_and(|u| u.turrets.turret_ai.turret_enabled);
         if !enabled {
             return;
         }
@@ -163,45 +163,45 @@ impl GameLogic {
         let Some(u) = self.objects.get_mut(&unit_id) else {
             return;
         };
-        u.turret_ai.turret_target_id = None;
-        u.turret_ai.turret_force_attacking = false;
-        u.turret_ai.turret_mood_target = false;
+        u.turrets.turret_ai.turret_target_id = None;
+        u.turrets.turret_ai.turret_force_attacking = false;
+        u.turrets.turret_ai.turret_mood_target = false;
         match pos {
             Some(p) => {
                 if !matches!(
-                    u.turret_ai.turret_substate,
+                    u.turrets.turret_ai.turret_substate,
                     crate::game_logic::object::TurretSubState::Aim
                         | crate::game_logic::object::TurretSubState::Fire
                 ) {
-                    u.turret_ai.turret_substate = crate::game_logic::object::TurretSubState::Aim;
+                    u.turrets.turret_ai.turret_substate = crate::game_logic::object::TurretSubState::Aim;
                 }
                 (|e: &mut HostTurretExtra| {
                     e.target_pos = Some(p);
                     e.victim_team = None;
-                })(&mut u.turret_runtime);
+                })(&mut u.turrets.turret_runtime);
             }
             None => {
                 if matches!(
-                    u.turret_ai.turret_substate,
+                    u.turrets.turret_ai.turret_substate,
                     crate::game_logic::object::TurretSubState::Aim
                         | crate::game_logic::object::TurretSubState::Fire
                 ) {
-                    u.turret_ai.turret_substate = crate::game_logic::object::TurretSubState::Hold;
-                    u.turret_ai.turret_hold_until_frame =
-                        self.frame.saturating_add(u.turret_ai.turret_recenter_frames.max(1));
-                    u.turret_ai.turret_holding = true;
+                    u.turrets.turret_ai.turret_substate = crate::game_logic::object::TurretSubState::Hold;
+                    u.turrets.turret_ai.turret_hold_until_frame =
+                        self.timing.frame.saturating_add(u.turrets.turret_ai.turret_recenter_frames.max(1));
+                    u.turrets.turret_ai.turret_holding = true;
                 }
                 (|e: &mut HostTurretExtra| {
                     e.target_pos = None;
                     e.victim_team = None;
-                })(&mut u.turret_runtime);
+                })(&mut u.turrets.turret_runtime);
             }
         }
     }
 
     /// C++ TurretAI::notifyFired → 3-frame sweep window (TurretAI.cpp:697-702).
     pub fn notify_turret_fired(&mut self, unit_id: ObjectId) {
-        let now = self.frame;
+        let now = self.timing.frame;
         {
             let Some(owner) = self.objects.get_mut(&unit_id) else {
                 return;
@@ -210,7 +210,7 @@ impl GameLogic {
                 e.did_fire = true;
                 e.enable_sweep_until = now.saturating_add(ENABLE_SWEEP_FRAME_COUNT);
                 e.sweep_sound_until = now.saturating_add(ENABLE_SWEEP_FRAME_COUNT);
-            })(&mut owner.turret_runtime)
+            })(&mut owner.turrets.turret_runtime)
         };
     }
 
@@ -226,7 +226,7 @@ impl GameLogic {
                 e.definition_overridden = true;
                 let i = (slot as usize).min(2);
                 e.fire_angle_sweep[i] = sweep_rad.max(0.0);
-            })(&mut owner.turret_runtime)
+            })(&mut owner.turrets.turret_runtime)
         };
     }
 
@@ -250,7 +250,7 @@ impl GameLogic {
                 e.max_idle_scan_angle = max_angle_rad.max(e.min_idle_scan_angle);
                 e.min_idle_scan_interval = min_interval;
                 e.max_idle_scan_interval = max_interval.max(min_interval);
-            })(&mut owner.turret_runtime)
+            })(&mut owner.turrets.turret_runtime)
         };
     }
 
@@ -286,7 +286,7 @@ impl GameLogic {
         );
         self.set_turret_target_object(unit_id, Some(enemy), false);
         if let Some(u) = self.objects.get_mut(&unit_id) {
-            u.turret_ai.turret_mood_target = true;
+            u.turrets.turret_ai.turret_mood_target = true;
         }
     }
 
@@ -300,14 +300,14 @@ impl GameLogic {
             let Some(u) = self.objects.get(&unit_id) else {
                 return;
             };
-            let now = self.frame;
+            let now = self.timing.frame;
             let keep_loop = (|e: &HostTurretExtra| {
                 e.fires_while_turning && e.sweep_sound_until != 0 && now < e.sweep_sound_until
-            })(&u.turret_runtime);
+            })(&u.turrets.turret_runtime);
             (
-                u.turret_ai.turret_rotating,
-                u.turret_ai.turret_angle_deg,
-                (|e: &HostTurretExtra| e.play_pitch_sound)(&u.turret_runtime),
+                u.turrets.turret_ai.turret_rotating,
+                u.turrets.turret_ai.turret_angle_deg,
+                (|e: &HostTurretExtra| e.play_pitch_sound)(&u.turrets.turret_runtime),
                 u.get_position(),
                 u.contained_units(),
                 keep_loop,
@@ -319,7 +319,7 @@ impl GameLogic {
             };
             (|e: &mut HostTurretExtra| {
                 e.play_rot_sound = rotating || keep_loop;
-            })(&mut owner.turret_runtime)
+            })(&mut owner.turrets.turret_runtime)
         };
         if let Some(u) = self.objects.get_mut(&unit_id) {
             let bit = crate::game_logic::host_enum_table_residual::turret_rotate_model_bit();
@@ -355,7 +355,7 @@ impl GameLogic {
                     }
                     (false, false)
                 }
-            })(&mut owner.turret_runtime)
+            })(&mut owner.turrets.turret_runtime)
         };
         if let Some(name) = authored {
             if started {
@@ -376,7 +376,7 @@ impl GameLogic {
         }
         // C++ Object::reactToTurretChange → Contain::containReactToTransformChange.
         if (angle_deg - prev_angle_deg).abs() > 0.01 {
-            let frame = self.frame;
+            let frame = self.timing.frame;
             for pid in occupants {
                 self.set_owned_object_position_with_effects(pid, pos, frame, presentation_effects);
             }
@@ -391,7 +391,7 @@ impl GameLogic {
         // Scalar TRAI/OXOB tails run after component decoding. Validate their
         // final combined goal before deriving any team or admitting the candidate.
         for owner in self.objects.registered_values() {
-            if owner.turret_ai.turret_target_id.is_some() && owner.turret_runtime.target_pos.is_some() {
+            if owner.turrets.turret_ai.turret_target_id.is_some() && owner.turrets.turret_runtime.target_pos.is_some() {
                 return Err(crate::save_load::SaveLoadError::Corrupted(format!(
                     "object {} has both turret object and position goals",
                     owner.id.0
@@ -405,14 +405,14 @@ impl GameLogic {
                 (
                     *id,
                     owner
-                        .turret_ai.turret_target_id
+                        .turrets.turret_ai.turret_target_id
                         .and_then(|target| self.objects.get(&target).map(|v| v.team)),
                 )
             })
             .collect();
         for (id, team) in teams {
             if let Some(owner) = self.objects.get_mut(&id) {
-                owner.turret_runtime.victim_team = team;
+                owner.turrets.turret_runtime.victim_team = team;
             }
         }
         Ok(())

@@ -19,8 +19,8 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id) else {
             return Ok(false);
         };
-        if object.locomotor.selected_locomotor_definition.is_none() {
-            if object.locomotor.cur_locomotor_name.is_some() {
+        if object.motion.locomotor.selected_locomotor_definition.is_none() {
+            if object.motion.locomotor.cur_locomotor_name.is_some() {
                 return Err(generals_sim::GameLogicError::Configuration(
                     "Z controller has a named locomotor without its admitted definition".into(),
                 ));
@@ -32,12 +32,12 @@ impl GameLogic {
         // Locomotor.cpp:2196 switches on the active controller before
         // querying terrain. Sample at this pose, after any steering callback.
         let terrain = super::super::movement_support::movement_terrain(
-            &self.world_services,
+            &self.services.world_services,
             &self.pathfinding_system.grid,
-            self.terrain.as_ref(),
+            self.battle.terrain.as_ref(),
         );
-        let raw = || terrain.raw_ground(position, object.surface.ground_height);
-        let (surface, highest) = match object.locomotor.loco_behavior_z {
+        let raw = || terrain.raw_ground(position, object.motion.surface.ground_height);
+        let (surface, highest) = match object.motion.locomotor.loco_behavior_z {
             LocomotorBehaviorZ::NoZMotiveForce => return Ok(true),
             LocomotorBehaviorZ::FixedAbsoluteHeight | LocomotorBehaviorZ::AbsoluteHeight => (0., 0.),
             LocomotorBehaviorZ::SmoothRelativeToHighestLayer => (0., terrain.highest_surface(object)),
@@ -50,7 +50,7 @@ impl GameLogic {
                 } else {
                     self.pathfinding_system.grid.layer_height_clipped(
                         position,
-                        object.pathfind_layer,
+                        object.motion.pathfind_layer,
                         raw(),
                     )
                 };
@@ -101,7 +101,7 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return false;
         };
-        let birth = std::sync::Arc::downgrade(&object.visual_draw_identity_token);
+        let birth = std::sync::Arc::downgrade(&object.display.visual_draw_identity_token);
         let mut step = object.prepare_thrust_step(
             goal,
             on_path_dist,
@@ -123,7 +123,7 @@ impl GameLogic {
         }
         let Some(object) = self.objects.get_mut(&id).filter(|object| {
             birth.ptr_eq(&std::sync::Arc::downgrade(
-                &object.visual_draw_identity_token,
+                &object.display.visual_draw_identity_token,
             ))
         }) else {
             return false;
@@ -142,7 +142,7 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return false;
         };
-        if object.locomotor.loco_appearance == LocomotorAppearance::Wings {
+        if object.motion.locomotor.loco_appearance == LocomotorAppearance::Wings {
             object.begin_loco_maintain_appearance(frame);
             let Some((desired, speed)) = object.prepare_wings_maintain(frame) else {
                 return true;
@@ -164,11 +164,11 @@ impl GameLogic {
             position.z += object.movement.velocity.z * dt;
             // Wings clear their temporary steering point below. The contact
             // phase must still know we already integrated XZ this frame.
-            object.locomotor.horizontal_stepped_frame = Some(frame);
+            object.motion.locomotor.horizontal_stepped_frame = Some(frame);
             let _ = object;
             // Circling is still a flight leg. Share the same swept segments
             // as ordered movement before publishing the new pose.
-            let position = if self.motion_rules.enhanced() {
+            let position = if self.rules.motion_rules.enhanced() {
                 self.sweep_locomotor_step(id, position, false, travel_pass)
             } else {
                 position
@@ -182,7 +182,7 @@ impl GameLogic {
             object.movement.target_position = None;
             return true;
         }
-        if object.locomotor.loco_appearance != LocomotorAppearance::Thrust {
+        if object.motion.locomotor.loco_appearance != LocomotorAppearance::Thrust {
             // Only Thrust consumes a surface during appearance maintenance.
             object.loco_maintain_appearance_with_effects(
                 dt,
@@ -197,17 +197,17 @@ impl GameLogic {
             return true;
         }
         object.begin_loco_maintain_appearance(frame);
-        let Some(goal) = object.locomotor.maintain_pos else {
+        let Some(goal) = object.motion.locomotor.maintain_pos else {
             return true;
         };
         let surface_y = super::super::movement_support::movement_terrain(
-            &self.world_services,
+            &self.services.world_services,
             &self.pathfinding_system.grid,
-            self.terrain.as_ref(),
+            self.battle.terrain.as_ref(),
         )
-        .surface_at(object.get_position(), object.surface.ground_height);
-        let speed = object.locomotor.min_speed;
-        let braking = object.locomotor.is_braking;
+        .surface_at(object.get_position(), object.motion.surface.ground_height);
+        let speed = object.motion.locomotor.min_speed;
+        let braking = object.motion.locomotor.is_braking;
         self.move_owned_thrust_with_effects(id, goal, 0., speed, frame, braking, surface_y, effects)
     }
 

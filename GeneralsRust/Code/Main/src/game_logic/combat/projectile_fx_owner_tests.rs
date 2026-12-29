@@ -45,7 +45,7 @@ fn admit_shake(world: &mut GameLogic) {
 }
 fn reveal_object(world: &GameLogic, id: ObjectId) {
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -64,14 +64,14 @@ fn native_ignition_is_delayed_once_and_uses_receiving_view_after_restore() {
             let mut peer = world();
             admit_shake(&mut owner);
             admit_shake(&mut peer);
-            let rules = owner.session_view.camera.shake_policy.current();
+            let rules = owner.view.session_view.camera.shake_policy.current();
             assert!(rules.max_shake_range > 0. && rules.shake_normal_intensity > 0.);
-            owner.session_view.target = Vec3::new(10., 0., 12.);
-            peer.session_view.target = Vec3::new(10. + rules.max_shake_range * 2., 0., 12.);
+            owner.view.session_view.target = Vec3::new(10., 0., 12.);
+            peer.view.session_view.target = Vec3::new(10. + rules.max_shake_range * 2., 0., 12.);
             reveal_object(&owner, id);
             reveal_object(&peer, id);
-            owner.combat_system.projectiles.insert_fixture(id, missile(id, 2));
-            peer.combat_system.projectiles.insert_fixture(id, missile(id, 2));
+            owner.weapons.combat_system.projectiles.insert_fixture(id, missile(id, 2));
+            peer.weapons.combat_system.projectiles.insert_fixture(id, missile(id, 2));
             game_client::display::view::with_tactical_view(|view| {
                 view.set_position(&game_client::display::view::Point3::new(
                     -100000., -100000., 0.,
@@ -79,27 +79,27 @@ fn native_ignition_is_delayed_once_and_uses_receiving_view_after_restore() {
                 view.reset_camera_shake();
             });
             owner.update_owned_projectile_impacts(1. / 30.).unwrap();
-            assert_eq!(owner.session_view.impulse.intensity, 0.);
+            assert_eq!(owner.view.session_view.impulse.intensity, 0.);
             assert!(
-                !owner.combat_system.projectiles.as_map()[&id]
+                !owner.weapons.combat_system.projectiles.as_map()[&id]
                     .flight_runtime
                     .missile_armed
             );
-            let encoded = serde_json::to_vec(&owner.combat_system.projectiles.as_map()[&id]).unwrap();
+            let encoded = serde_json::to_vec(&owner.weapons.combat_system.projectiles.as_map()[&id]).unwrap();
             let mut restored = world();
             admit_shake(&mut restored);
             restored
-                .session_view
-                .admit(owner.session_view.capture())
+                .view.session_view
+                .admit(owner.view.session_view.capture())
                 .unwrap();
             reveal_object(&restored, id);
             restored
-                .combat_system
+                .weapons.combat_system
                 .projectiles
                 .insert_fixture(id, serde_json::from_slice(&encoded).unwrap());
             peer.update_owned_projectile_impacts(2. / 30.).unwrap();
             assert_eq!(
-                peer.session_view.impulse.intensity, 0.,
+                peer.view.session_view.impulse.intensity, 0.,
                 "same ID peer uses its own far target"
             );
             owner.update_owned_projectile_impacts(1. / 30.).unwrap();
@@ -110,18 +110,18 @@ fn native_ignition_is_delayed_once_and_uses_receiving_view_after_restore() {
                 rules.shake_normal_intensity
             };
             assert_eq!(
-                owner.session_view.impulse.intensity, expected,
+                owner.view.session_view.impulse.intensity, expected,
                 "OLD ambient view dispatch leaves this zero"
             );
-            assert_eq!(restored.session_view.impulse.intensity, expected);
-            assert_eq!(owner.session_view.impulse.offset, Vec3::ZERO);
+            assert_eq!(restored.view.session_view.impulse.intensity, expected);
+            assert_eq!(owner.view.session_view.impulse.offset, Vec3::ZERO);
             assert!(
-                owner.combat_system.projectiles.as_map()[&id]
+                owner.weapons.combat_system.projectiles.as_map()[&id]
                     .flight_runtime
                     .missile_armed
             );
             assert!(
-                restored.combat_system.projectiles.as_map()[&id]
+                restored.weapons.combat_system.projectiles.as_map()[&id]
                     .flight_runtime
                     .missile_armed
             );
@@ -130,32 +130,32 @@ fn native_ignition_is_delayed_once_and_uses_receiving_view_after_restore() {
             // At a new POST-ignition checkpoint, restore the exact owner impulse
             // and projectile; future offsets must continue that saved value.
             let saved_projectile =
-                serde_json::to_vec(&owner.combat_system.projectiles.as_map()[&id]).unwrap();
+                serde_json::to_vec(&owner.weapons.combat_system.projectiles.as_map()[&id]).unwrap();
             restored
-                .combat_system
+                .weapons.combat_system
                 .projectiles
                 .insert_fixture(id, serde_json::from_slice(&saved_projectile).unwrap());
             restored
-                .session_view
-                .admit(owner.session_view.capture())
+                .view.session_view
+                .admit(owner.view.session_view.capture())
                 .unwrap();
             for _ in 0..4 {
-                let before = owner.session_view.impulse.intensity;
+                let before = owner.view.session_view.impulse.intensity;
                 owner.update_owned_projectile_impacts(1. / 30.).unwrap();
                 restored.update_owned_projectile_impacts(1. / 30.).unwrap();
                 assert_eq!(
-                    owner.session_view.impulse.intensity, before,
+                    owner.view.session_view.impulse.intensity, before,
                     "armed missile must not replay ignition"
                 );
                 assert_eq!(
-                    owner.session_view.advance_impulse(),
-                    restored.session_view.advance_impulse()
+                    owner.view.session_view.advance_impulse(),
+                    restored.view.session_view.advance_impulse()
                 );
                 // Draw decay makes an accidental second ignition observable.
-                let decayed = owner.session_view.impulse.intensity;
+                let decayed = owner.view.session_view.impulse.intensity;
                 owner.update_owned_projectile_impacts(0.).unwrap();
                 restored.update_owned_projectile_impacts(0.).unwrap();
-                assert_eq!(owner.session_view.impulse.intensity, decayed);
+                assert_eq!(owner.view.session_view.impulse.intensity, decayed);
             }
             game_client::display::view::with_tactical_view(|view| {
                 assert_eq!(view.camera_shake_intensity(), 0.)
@@ -216,18 +216,18 @@ fn native_garrison_hit_uses_building_pose_and_suppresses_normal_detonation() {
                 );
                 bunker.set_position(pos);
                 bunker.template_mut().add_kind_of(crate::game_logic::KindOf::Structure);
-                bunker.template_mut().contain_module.kind =
+                bunker.template_mut().transport.contain_module.kind =
                     crate::game_logic::ContainModuleKind::Garrison;
-                bunker.template_mut().garrison_contain_max = Some(5);
+                bunker.template_mut().transport.garrison_contain_max = Some(5);
                 let mut data = crate::game_logic::buildings::BuildingData::new(
                     crate::game_logic::buildings::BuildingType::Bunker,
                 );
                 data.garrisoned_units = vec![occupant];
-                bunker.building_data = Some(Box::new(data));
-                let bunker_health = bunker.health.current;
+                bunker.work.building_data = Some(Box::new(data));
+                let bunker_health = bunker.active_body_ledger.health.current;
                 owner.objects.insert(building, bunker);
                 reveal_object(&owner, building);
-                owner.session_view.target = pos;
+                owner.view.session_view.target = pos;
                 let mut p = Projectile::new(
                     projectile,
                     Vec3::ZERO,
@@ -250,12 +250,12 @@ fn native_garrison_hit_uses_building_pose_and_suppresses_normal_detonation() {
                     ..Default::default()
                 }));
                 p.detonation_fx_name = "FX_NormalDetonation".into();
-                owner.combat_system.projectiles.insert_fixture(projectile, p);
+                owner.weapons.combat_system.projectiles.insert_fixture(projectile, p);
                 let retired = owner.update_owned_projectile_impacts(1. / 30.).unwrap();
                 assert_eq!(retired, vec![projectile]);
                 if eligible {
                     assert!(
-                        owner.session_view.impulse.intensity > 0.,
+                        owner.view.session_view.impulse.intensity > 0.,
                         "OLD dispatch mutates ambient view instead"
                     );
                     assert!(!owner.objects[&occupant].is_alive());
@@ -269,20 +269,20 @@ fn native_garrison_hit_uses_building_pose_and_suppresses_normal_detonation() {
                     );
                     crate::game_logic::buildings::BuildingBehavior::sweep_dead_garrison_occupants(
                         &mut owner.objects,
-                        owner.frame,
+                        owner.timing.frame,
                         &mut owner.events.ownership_events,
                     );
                     assert!(owner.objects[&building].contained_units().is_empty());
-                    assert_eq!(owner.objects[&building].health.current, bunker_health);
-                    assert!(owner.combat_system.take_impact_fx().is_empty());
+                    assert_eq!(owner.objects[&building].active_body_ledger.health.current, bunker_health);
+                    assert!(owner.weapons.combat_system.take_impact_fx().is_empty());
                 } else {
-                    assert_eq!(owner.session_view.impulse.intensity, 0.);
+                    assert_eq!(owner.view.session_view.impulse.intensity, 0.);
                     assert!(owner.objects[&occupant].is_alive());
-                    assert_eq!(owner.objects[&building].health.current, bunker_health - 1.);
+                    assert_eq!(owner.objects[&building].active_body_ledger.health.current, bunker_health - 1.);
                     // Detonation FX/OCL flush synchronously before Body damage
                     // (Weapon.cpp handleProjectileDetonation), so the deferred
                     // end-phase queue must already be empty.
-                    assert!(owner.combat_system.take_impact_fx().is_empty());
+                    assert!(owner.weapons.combat_system.take_impact_fx().is_empty());
                 }
             }
         },
@@ -326,7 +326,7 @@ fn native_ignition_fx_uses_receiving_visibility_for_matching_ids() {
             admit_shake(&mut owner);
             admit_shake(&mut peer);
             reveal_object(&owner, id);
-            peer.world_services
+            peer.services.world_services
                 .shroud()
                 .lock()
                 .unwrap()
@@ -334,19 +334,19 @@ fn native_ignition_fx_uses_receiving_visibility_for_matching_ids() {
             let p = missile(id, 0);
             // C++ FXList::doFXObj receives the missile pose. Both views are
             // centered above that pose, so shroud alone changes the effect.
-            owner.session_view.target = Vec3::new(10., 0., 12.);
-            peer.session_view.target = owner.session_view.target;
-            owner.combat_system.projectiles.insert_fixture(id, p.clone());
-            peer.combat_system.projectiles.insert_fixture(id, p);
+            owner.view.session_view.target = Vec3::new(10., 0., 12.);
+            peer.view.session_view.target = owner.view.session_view.target;
+            owner.weapons.combat_system.projectiles.insert_fixture(id, p.clone());
+            peer.weapons.combat_system.projectiles.insert_fixture(id, p);
             peer.update_owned_projectile_impacts(1.0 / 30.0).unwrap();
-            assert!(peer.combat_system.projectiles.as_map()[&id].is_warhead_armed());
-            assert_eq!(peer.session_view.impulse.intensity, 0.);
+            assert!(peer.weapons.combat_system.projectiles.as_map()[&id].is_warhead_armed());
+            assert_eq!(peer.view.session_view.impulse.intensity, 0.);
             owner.update_owned_projectile_impacts(1.0 / 30.0).unwrap();
-            assert!(owner.combat_system.projectiles.as_map()[&id].is_warhead_armed());
-            assert!(owner.session_view.impulse.intensity > 0.);
+            assert!(owner.weapons.combat_system.projectiles.as_map()[&id].is_warhead_armed());
+            assert!(owner.view.session_view.impulse.intensity > 0.);
             reveal_object(&peer, id);
             peer.update_owned_projectile_impacts(1.0 / 30.0).unwrap();
-            assert_eq!(peer.session_view.impulse.intensity, 0., "ignition must not replay when revealed");
+            assert_eq!(peer.view.session_view.impulse.intensity, 0., "ignition must not replay when revealed");
         },
     );
 }
@@ -378,14 +378,14 @@ fn detonation_fx_flushes_before_body_damage_and_empties_deferred_queue() {
                 "Victim".into(),
             );
             tgt.set_position(pos);
-            tgt.health.current = 100.0;
-            tgt.health.maximum = 100.0;
+            tgt.active_body_ledger.health.current = 100.0;
+            tgt.active_body_ledger.health.maximum = 100.0;
             tgt.template_mut().add_kind_of(crate::game_logic::KindOf::Attackable);
             owner.objects.insert(victim, tgt);
             reveal_object(&owner, shooter);
             reveal_object(&owner, victim);
             reveal_object(&owner, projectile);
-            owner.session_view.target = pos;
+            owner.view.session_view.target = pos;
             let mut p = Projectile::new(
                 projectile,
                 pos,
@@ -401,14 +401,14 @@ fn detonation_fx_flushes_before_body_damage_and_empties_deferred_queue() {
             p.flight = Some(HostProjectileFlight::Dumb(HostDumbProjectileFlight {
                 ..Default::default()
             }));
-            owner.combat_system.projectiles.insert_fixture(projectile, p);
-            let before = owner.objects[&victim].health.current;
+            owner.weapons.combat_system.projectiles.insert_fixture(projectile, p);
+            let before = owner.objects[&victim].active_body_ledger.health.current;
             let retired = owner.update_owned_projectile_impacts(1. / 30.).unwrap();
             assert_eq!(retired, vec![projectile], "projectile must detonate");
-            let after = owner.objects[&victim].health.current;
+            let after = owner.objects[&victim].active_body_ledger.health.current;
             assert_eq!(after, before - 40.0, "positional damage reaches the Body");
             assert!(
-                owner.combat_system.take_impact_fx().is_empty(),
+                owner.weapons.combat_system.take_impact_fx().is_empty(),
                 "flush-before-damage must drain the deferred end-phase impact_fx queue"
             );
         },

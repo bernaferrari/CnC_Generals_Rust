@@ -7,31 +7,31 @@ mod cash_hack_target_tests {
 
     fn insert_cc_and_depot(logic: &mut GameLogic) {
         logic
-            .players
+            .roster.players
             .insert(0, Player::new(0, Team::China, "China", true));
         logic
-            .players
+            .roster.players
             .insert(1, Player::new(1, Team::USA, "USA", false));
-        logic.players.get_mut(&0).unwrap().resources.supplies = 0;
-        logic.players.get_mut(&1).unwrap().resources.supplies = 5_000;
+        logic.roster.players.get_mut(&0).unwrap().resources.supplies = 0;
+        logic.roster.players.get_mut(&1).unwrap().resources.supplies = 5_000;
 
         let mut cc = ThingTemplate::new("ChinaCommandCenter");
         cc.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::CommandCenter)
             .set_health(5000.0);
-        logic.templates.insert("ChinaCommandCenter".into(), cc);
+        logic.definitions.templates.insert("ChinaCommandCenter".into(), cc);
 
         let mut depot = ThingTemplate::new("AmericaSupplyCenter");
         depot
             .add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::FSSupplyCenter)
             .set_health(2000.0);
-        depot.capturable = true;
-        logic.templates.insert("AmericaSupplyCenter".into(), depot);
+        depot.capture.capturable = true;
+        logic.definitions.templates.insert("AmericaSupplyCenter".into(), depot);
 
         let mut tank = ThingTemplate::new("AmericaTankCrusader");
         tank.add_kind_of(KindOf::Vehicle).set_health(400.0);
-        logic.templates.insert("AmericaTankCrusader".into(), tank);
+        logic.definitions.templates.insert("AmericaTankCrusader".into(), tank);
     }
 
     /// C++ ActionManager.cpp:1652-1672 — tank / unfinished / own / hole are no-ops.
@@ -50,7 +50,7 @@ mod cash_hack_target_tests {
             .expect("uc");
         if let Some(o) = logic.host_object_mut(unfinished) {
             o.set_status_under_construction(true);
-            o.construction.percent = 0.4;
+            o.work.construction.percent = 0.4;
         }
         let own = logic
             .create_object(
@@ -63,7 +63,7 @@ mod cash_hack_target_tests {
             .create_object("AmericaSupplyCenter", Team::USA, Vec3::new(160.0, 0.0, 0.0))
             .expect("hole");
         if let Some(o) = logic.host_object_mut(hole) {
-            o.rebuild_hole.present = true;
+            o.life.rebuild_hole.present = true;
         }
 
         logic.queued_audio_events.clear();
@@ -82,7 +82,7 @@ mod cash_hack_target_tests {
             "invalid CashHack must not play activate audio"
         );
         assert_eq!(logic.last_cash_hack_stolen_amount(), 0);
-        assert_eq!(logic.players.get(&1).unwrap().effective_supplies(), 5_000);
+        assert_eq!(logic.roster.players.get(&1).unwrap().effective_supplies(), 5_000);
     }
 
     /// Empty coffers is still a successful fire (C++ steal min(amount, money)).
@@ -90,7 +90,7 @@ mod cash_hack_target_tests {
     fn cash_hack_empty_coffers_still_fires() {
         let mut logic = GameLogic::new();
         insert_cc_and_depot(&mut logic);
-        logic.players.get_mut(&1).unwrap().resources.supplies = 0;
+        logic.roster.players.get_mut(&1).unwrap().resources.supplies = 0;
         let src = logic
             .create_object("ChinaCommandCenter", Team::China, Vec3::ZERO)
             .expect("cc");
@@ -149,11 +149,11 @@ End\n";
         logic.add_player(usa);
 
         let cc_tpl = logic
-            .templates
+            .definitions.templates
             .get("ModdedChinaCC")
             .expect("ModdedChinaCC template");
         let ch = cc_tpl
-            .cash_hack_module
+            .powers.cash_hack_module
             .as_ref()
             .expect("authored CashHackSpecialPower metadata");
         assert_eq!(ch.default_amount_to_steal, 750);
@@ -181,7 +181,7 @@ End\n";
         // Both CashHack2 and CashHack3 owned -> first-matching INI row wins (1500),
         // matching C++ forward vector iteration even when a later entry is higher.
         {
-            let p = logic.players.get_mut(&0).unwrap();
+            let p = logic.roster.players.get_mut(&0).unwrap();
             p.unlocked_sciences.insert("SCIENCE_CashHack2".to_string());
             p.unlocked_sciences.insert("SCIENCE_CashHack3".to_string());
         }
@@ -192,7 +192,7 @@ End\n";
 
         // Only CashHack3 owned -> second INI row matches (4500).
         {
-            let p = logic.players.get_mut(&0).unwrap();
+            let p = logic.roster.players.get_mut(&0).unwrap();
             p.unlocked_sciences.remove("SCIENCE_CashHack2");
         }
         assert_eq!(
@@ -242,8 +242,8 @@ mod sticky_bomb_exact_team_tests {
         };
         {
             let planter = game.objects.get_mut(&planter).unwrap();
-            planter.team_instance_name = name.clone();
-            planter.team_instance_id = Some(identity);
+            planter.identity.team_instance_name = name.clone();
+            planter.identity.team_instance_id = Some(identity);
         }
         let mut effects = Default::default();
         let charge = game
@@ -256,9 +256,9 @@ mod sticky_bomb_exact_team_tests {
             )
             .expect("charge retains exact alternate Team");
         let charge = game.objects.get(&charge).unwrap();
-        assert_eq!(charge.team_instance_name, name);
-        assert_eq!(charge.team_instance_id, Some(identity));
+        assert_eq!(charge.identity.team_instance_name, name);
+        assert_eq!(charge.identity.team_instance_id, Some(identity));
         assert_eq!(charge.owner_player_id, Some(0));
-        assert_eq!(charge.experience_sink, Some(planter));
+        assert_eq!(charge.veterancy.experience_sink, Some(planter));
     }
 }

@@ -13,16 +13,16 @@ const EVENT: &str = "OwnedEventName";
 
 fn world() -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
-    world.bounds.world_min = Vec3::ZERO;
-    world.bounds.world_max = Vec3::splat(1000.0);
+    world.battle.bounds.world_min = Vec3::ZERO;
+    world.battle.bounds.world_max = Vec3::splat(1000.0);
     world.add_player(Player::new(1, Team::USA, PLAYER, true).with_script_identity(PLAYER));
     let mut template = ThingTemplate::new("OwnedEventInfantry");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object_for_player("OwnedEventInfantry", 1, Vec3::ZERO)
         .unwrap();
-    world.host_object_mut(id).unwrap().name = SOURCE.into();
+    world.host_object_mut(id).unwrap().identity.name = SOURCE.into();
     world.initialize_receiving_named_cache_for_fixture();
     (world, id)
 }
@@ -84,11 +84,11 @@ fn engine(condition: Condition) -> ScriptEngine {
 fn tick(engine: &ScriptEngine, world: &mut GameLogic) -> i32 {
     engine
         .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.frame),
+            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
             &mut HostScriptExecutionDriver::with_interpreter(world, engine),
         )
         .unwrap();
-    world.frame += 1;
+    world.timing.frame += 1;
     engine.get_counter("EventObserved").unwrap().value
 }
 
@@ -173,8 +173,8 @@ fn player_events_select_driving_world_and_engine_with_identical_ids() {
     let (mut first, id) = world();
     let (mut second, second_id) = world();
     assert_eq!(id, second_id);
-    second.players.get_mut(&1).unwrap().map_side.map_player_name = "ForeignPlayer".into();
-    second.host_object_mut(id).unwrap().name = "ForeignSource".into();
+    second.roster.players.get_mut(&1).unwrap().map_side.map_player_name = "ForeignPlayer".into();
+    second.host_object_mut(id).unwrap().identity.name = "ForeignSource".into();
     let kind = ConditionType::PlayerTriggeredSpecialPowerFromNamed;
     let first_engine = engine(condition(kind, PLAYER, EVENT, Some(SOURCE)));
     let second_engine = engine(condition(kind, PLAYER, EVENT, Some(SOURCE)));
@@ -202,7 +202,7 @@ fn missing_player_does_not_consume_event() {
     notify(&original, kind, 1, EVENT, id);
     assert_eq!(tick(&original, &mut world), 0);
     assert!(original.is_upgrade_complete(1, EVENT, false, id.0));
-    world.players.get_mut(&1).unwrap().map_side.map_player_name = "AbsentPlayer".into();
+    world.roster.players.get_mut(&1).unwrap().map_side.map_player_name = "AbsentPlayer".into();
     // C++ caches the failed lookup in this condition's SIDE parameter.
     assert_eq!(tick(&original, &mut world), 0);
     assert!(original.is_upgrade_complete(1, EVENT, false, id.0));
@@ -220,7 +220,7 @@ fn missing_or_wrong_source_does_not_consume_event() {
     notify(&engine, kind, 1, EVENT, id);
     assert_eq!(tick(&engine, &mut world), 0);
     assert!(engine.is_special_power_complete(1, EVENT, false, id.0));
-    world.host_object_mut(id).unwrap().name = "AbsentSource".into();
+    world.host_object_mut(id).unwrap().identity.name = "AbsentSource".into();
     assert!(world.add_receiving_named_script_object(id));
     assert_eq!(tick(&engine, &mut world), 1);
     assert_eq!(tick(&engine, &mut world), 1);
@@ -255,7 +255,7 @@ fn unnamed_event_accepts_any_source_without_requiring_live_object() {
 #[test]
 fn exact_authored_names_and_literal_event_names_are_preserved() {
     let (mut world, id) = world();
-    world.players.get_mut(&1).unwrap().map_side.map_player_name = "AuthoredEventPlayer".into();
+    world.roster.players.get_mut(&1).unwrap().map_side.map_player_name = "AuthoredEventPlayer".into();
     let kind = ConditionType::PlayerTriggeredSpecialPowerFromNamed;
     let display_engine = engine(condition(kind, PLAYER, EVENT, Some(SOURCE)));
     notify(&display_engine, kind, 1, EVENT, id);
@@ -355,7 +355,7 @@ fn this_object_identity_and_prepared_binding_admission_are_explicit() {
             ScriptOwnerQuery::Missing
         );
     }
-    world.match_rules.game_mode = GameMode::Skirmish;
+    world.rules.match_rules.game_mode = GameMode::Skirmish;
     assert_eq!(
         HostScriptExecutionDriver::new(&mut world).script_event_player_slot(PLAYER, 0, None),
         ScriptOwnerQuery::Present(1)
@@ -407,7 +407,7 @@ fn research_completion_uses_supplied_interpreter_during_bounded_owner_operation(
     )));
     owner
         .with_owned_script_engine(|engine, world| {
-            assert!(world.scripting.session_scripts.is_none());
+            assert!(world.scenario.scripting.session_scripts.is_none());
             world.host_apply_upgrade_production_completions_with_interpreter(
                 world.script_execution_for(engine),
                 vec![(Team::USA, EVENT.into(), id)],

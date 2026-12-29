@@ -56,7 +56,7 @@ fn install_subject(world: &mut GameLogic, moving: bool) {
     let mut template = ThingTemplate::new("CameraSubject");
     template.set_authored_draw_models(definition.model_name.as_deref(), &definition.draw_modules);
     let mut subject = crate::game_logic::Object::new(template, ObjectId(42), Team::USA);
-    subject.name = "ReceivingCamera".into();
+    subject.identity.name = "ReceivingCamera".into();
     subject.status.moving = moving;
     world.add_object(subject);
     assert!(world.add_receiving_named_script_object(ObjectId(42)));
@@ -92,9 +92,9 @@ fn authored_enable_slave_then_home_noop_does_not_sample_or_move() {
         ),
         0,
     );
-    let interpreter = engine(Arc::clone(&peer.scripting.mission_scripts), list);
-    let owner_target = owner.session_view.target;
-    let owner_camera_position = owner.session_view.camera.camera_position;
+    let interpreter = engine(Arc::clone(&peer.scenario.scripting.mission_scripts), list);
+    let owner_target = owner.view.session_view.target;
+    let owner_camera_position = owner.view.session_view.camera.camera_position;
     let mut backend = ReceivingView {
         calls: Vec::new(),
         translation: Vec3::new(190., 290., 390.),
@@ -124,11 +124,11 @@ fn authored_enable_slave_then_home_noop_does_not_sample_or_move() {
         backend.calls.is_empty(),
         "CAMERA_MOVE_HOME is a C++ no-op and performs no slave query"
     );
-    assert_eq!(owner.session_view.target, owner_target);
-    assert_eq!(owner.session_view.camera.camera_position, owner_camera_position);
+    assert_eq!(owner.view.session_view.target, owner_target);
+    assert_eq!(owner.view.session_view.camera.camera_position, owner_camera_position);
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
     assert!(
-        peer.scripting.mission_scripts
+        peer.scenario.scripting.mission_scripts
             .drain_camera_slave_mode_enable_requests()
             .is_empty()
     );
@@ -208,7 +208,7 @@ fn actual_radar_command_borrows_receiving_slave_view_without_peer_delivery() {
                 && *bits == expected.condition_bits
                 && bone == "Eye")
     );
-    assert_eq!(owner.session_view.target, receiving.translation);
+    assert_eq!(owner.view.session_view.target, receiving.translation);
     assert!(foreign.calls.is_empty());
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
 }

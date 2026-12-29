@@ -236,7 +236,7 @@ impl TerrainLogic {
         let definitions = global.as_ref().map(|data| data.read().clone());
         let source = definitions
             .as_ref()
-            .map(|data| data.map_name.as_str())
+            .map(|data| data.files.map_name.as_str())
             .unwrap_or("");
         let services = crate::system::engine_stores::try_active_services();
         let mut delivery = |state: &generals_sim::terrain::WaterGridState| {

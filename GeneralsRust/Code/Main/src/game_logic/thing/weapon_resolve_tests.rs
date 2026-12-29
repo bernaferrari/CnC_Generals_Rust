@@ -136,14 +136,14 @@ fn apply_weapon_set_definition_binds_preferred_and_share_reload() {
         .insert("WeaponLockSharedAcrossSets".to_string(), "No".to_string());
     let mut t = ThingTemplate::new("AmericaVehicleComanche");
     t.apply_weapon_set_definition(&set);
-    assert_eq!(t.preferred_against[0], vec![KindOf::Infantry]);
-    assert!(t.share_weapon_reload_time);
+    assert_eq!(t.weapons.preferred_against[0], vec![KindOf::Infantry]);
+    assert!(t.weapons.share_weapon_reload_time);
     assert!(t.slot_preferred_against(0, |k| k == KindOf::Infantry));
     assert!(!t.slot_preferred_against(0, |k| k == KindOf::Vehicle));
-    assert_eq!(t.auto_choose_masks[1], 0);
+    assert_eq!(t.weapons.auto_choose_masks[1], 0);
     assert!(t.slot_allows_auto_choose(0));
     assert!(!t.slot_allows_auto_choose(1));
-    assert!(!t.weapon_lock_shared_across_sets);
+    assert!(!t.weapons.weapon_lock_shared_across_sets);
 }
 
 #[test]

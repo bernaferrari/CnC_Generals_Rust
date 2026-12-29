@@ -24,7 +24,7 @@ fn tn_guard_nemesis_uses_tunnel_attack_goal() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
-    logic.templates.insert("GLARebelGoal".into(), rebel);
+    logic.definitions.templates.insert("GLARebelGoal".into(), rebel);
     let uid = logic
         .create_object("GLARebelGoal", Team::GLA, glam::Vec3::new(1.0, 0.0, 0.0))
         .expect("rebel");
@@ -32,7 +32,7 @@ fn tn_guard_nemesis_uses_tunnel_attack_goal() {
         u.owner_player_id = Some(1);
         u.set_guard_target_data(Some(tnl));
         arm_guard(u);
-        u.team_instance_name = "GLA_TunnelGuard".into();
+        u.identity.team_instance_name = "GLA_TunnelGuard".into();
         u.set_contained_by_with_partition_owner(Some(tnl), true, fixture_partition_u);
     }
 
@@ -40,7 +40,7 @@ fn tn_guard_nemesis_uses_tunnel_attack_goal() {
     et.add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
-    logic.templates.insert("USARangerGoal".into(), et);
+    logic.definitions.templates.insert("USARangerGoal".into(), et);
     let eid = logic
         .create_object("USARangerGoal", Team::USA, glam::Vec3::new(20.0, 0.0, 0.0))
         .expect("enemy");
@@ -52,20 +52,20 @@ fn tn_guard_nemesis_uses_tunnel_attack_goal() {
         .host_object(tnl)
         .map(|o| o.tunnel_system_key())
         .expect("tn key");
-    logic.infrastructure.tunnel_network.on_tunnel_created(gla_key, tnl);
-    assert!(logic.infrastructure.tunnel_network.record_enter(gla_key, uid, tnl));
+    logic.economy.infrastructure.tunnel_network.on_tunnel_created(gla_key, tnl);
+    assert!(logic.economy.infrastructure.tunnel_network.record_enter(gla_key, uid, tnl));
 
-    logic.objects.get_mut(&tnl).unwrap().target = Some(eid);
+    logic.objects.get_mut(&tnl).unwrap().targeting.target = Some(eid);
     let _ = logic.update_support_states(&[tnl, uid, eid], 1.0 / 30.0);
     assert_eq!(
         logic
-            .infrastructure.tunnel_network
-            .get_cur_nemesis_id(gla_key, logic.frame),
+            .economy.infrastructure.tunnel_network
+            .get_cur_nemesis_id(gla_key, logic.timing.frame),
         Some(eid),
         "tunnel getGoalObject must become the shared nemesis"
     );
     assert!(
-        logic.host_object(uid).unwrap().contained_by.is_none(),
+        logic.host_object(uid).unwrap().transit.contained_by.is_none(),
         "pool must sally against the tunnel's attack victim"
     );
 }
@@ -93,7 +93,7 @@ fn tn_guard_nemesis_skips_no_effect_and_stale_scan() {
     et.add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
-    logic.templates.insert("StatusDmgSrc".into(), et);
+    logic.definitions.templates.insert("StatusDmgSrc".into(), et);
     let eid = logic
         .create_object("StatusDmgSrc", Team::USA, glam::Vec3::new(20.0, 0.0, 0.0))
         .expect("enemy");
@@ -105,19 +105,19 @@ fn tn_guard_nemesis_skips_no_effect_and_stale_scan() {
         .host_object(tnl)
         .map(|o| o.tunnel_system_key())
         .expect("tn key");
-    logic.infrastructure.tunnel_network.on_tunnel_created(gla_key, tnl);
+    logic.economy.infrastructure.tunnel_network.on_tunnel_created(gla_key, tnl);
 
     {
         let o = logic.objects.get_mut(&tnl).unwrap();
-        o.damage.last_damage_source = Some(eid);
-        o.last_damage_timestamp = Some(logic.frame);
-        o.last_damage_info_type = Some(DamageType::Status);
+        o.condition.damage.last_damage_source = Some(eid);
+        o.active_body_ledger.last_damage_timestamp = Some(logic.timing.frame);
+        o.active_body_ledger.last_damage_info_type = Some(DamageType::Status);
     }
     let _ = logic.update_support_states(&[tnl, eid], 1.0 / 30.0);
     assert!(
         logic
-            .infrastructure.tunnel_network
-            .get_cur_nemesis_id(gla_key, logic.frame)
+            .economy.infrastructure.tunnel_network
+            .get_cur_nemesis_id(gla_key, logic.timing.frame)
             .is_none(),
         "no-effect (status) damage must not rally the tunnel-guard pool"
     );
@@ -127,46 +127,46 @@ fn tn_guard_nemesis_skips_no_effect_and_stale_scan() {
     let scan_rate = logic.host_guard_enemy_scan_rate().max(1);
     let one_sec = game_engine::common::game_common::LOGICFRAMES_PER_SECOND;
     assert!(scan_rate < one_sec);
-    logic.frame = one_sec;
+    logic.timing.frame = one_sec;
     {
         let o = logic.objects.get_mut(&tnl).unwrap();
-        o.last_damage_info_type = Some(DamageType::Bullet);
-        o.last_damage_timestamp = Some(0);
+        o.active_body_ledger.last_damage_info_type = Some(DamageType::Bullet);
+        o.active_body_ledger.last_damage_timestamp = Some(0);
     }
     let _ = logic.update_support_states(&[tnl, eid], 1.0 / 30.0);
     assert!(
         logic
-            .infrastructure.tunnel_network
-            .get_cur_nemesis_id(gla_key, logic.frame)
+            .economy.infrastructure.tunnel_network
+            .get_cur_nemesis_id(gla_key, logic.timing.frame)
             .is_none(),
         "stale last-damage at or past LOGICFRAMES_PER_SECOND (30) must not write nemesis"
     );
 
-    logic.frame = scan_rate + 5;
+    logic.timing.frame = scan_rate + 5;
     {
         let o = logic.objects.get_mut(&tnl).unwrap();
-        o.last_damage_timestamp = Some(0);
+        o.active_body_ledger.last_damage_timestamp = Some(0);
     }
     let _ = logic.update_support_states(&[tnl, eid], 1.0 / 30.0);
     assert_eq!(
         logic
-            .infrastructure.tunnel_network
-            .get_cur_nemesis_id(gla_key, logic.frame),
+            .economy.infrastructure.tunnel_network
+            .get_cur_nemesis_id(gla_key, logic.timing.frame),
         Some(eid),
         "damage between GuardEnemyScanRate (15) and LOGICFRAMES_PER_SECOND (30) must write nemesis"
     );
 
-    logic.infrastructure.tunnel_network.clear_nemesis(gla_key);
-    logic.frame = one_sec;
+    logic.economy.infrastructure.tunnel_network.clear_nemesis(gla_key);
+    logic.timing.frame = one_sec;
     {
         let o = logic.objects.get_mut(&tnl).unwrap();
-        o.last_damage_timestamp = Some(1);
+        o.active_body_ledger.last_damage_timestamp = Some(1);
     }
     let _ = logic.update_support_states(&[tnl, eid], 1.0 / 30.0);
     assert_eq!(
         logic
-            .infrastructure.tunnel_network
-            .get_cur_nemesis_id(gla_key, logic.frame),
+            .economy.infrastructure.tunnel_network
+            .get_cur_nemesis_id(gla_key, logic.timing.frame),
         Some(eid),
         "fresh health-damaging hit inside LOGICFRAMES_PER_SECOND must write nemesis"
     );
@@ -192,7 +192,7 @@ fn tn_guard_nemesis_rejects_unattackable_damager() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
-    logic.templates.insert("GLARebelGate".into(), rebel);
+    logic.definitions.templates.insert("GLARebelGate".into(), rebel);
     let uid = logic
         .create_object("GLARebelGate", Team::GLA, glam::Vec3::new(1.0, 0.0, 0.0))
         .expect("rebel");
@@ -200,7 +200,7 @@ fn tn_guard_nemesis_rejects_unattackable_damager() {
         u.owner_player_id = Some(1);
         u.set_guard_target_data(Some(tnl));
         arm_guard(u);
-        u.team_instance_name = "GLA_TunnelGate".into();
+        u.identity.team_instance_name = "GLA_TunnelGate".into();
         u.set_contained_by_with_partition_owner(Some(tnl), true, fixture_partition_u);
     }
 
@@ -209,7 +209,7 @@ fn tn_guard_nemesis_rejects_unattackable_damager() {
         .add_kind_of(KindOf::Attackable)
         .add_kind_of(KindOf::Unattackable)
         .set_health(100.0);
-    logic.templates.insert("UnattackableSrc".into(), et);
+    logic.definitions.templates.insert("UnattackableSrc".into(), et);
     let eid = logic
         .create_object(
             "UnattackableSrc",
@@ -225,25 +225,25 @@ fn tn_guard_nemesis_rejects_unattackable_damager() {
         .host_object(tnl)
         .map(|o| o.tunnel_system_key())
         .expect("tn key");
-    logic.infrastructure.tunnel_network.on_tunnel_created(gla_key, tnl);
-    assert!(logic.infrastructure.tunnel_network.record_enter(gla_key, uid, tnl));
+    logic.economy.infrastructure.tunnel_network.on_tunnel_created(gla_key, tnl);
+    assert!(logic.economy.infrastructure.tunnel_network.record_enter(gla_key, uid, tnl));
 
     {
         let o = logic.objects.get_mut(&tnl).unwrap();
-        o.damage.last_damage_source = Some(eid);
-        o.last_damage_timestamp = Some(logic.frame);
-        o.last_damage_info_type = Some(crate::game_logic::combat::DamageType::Bullet);
+        o.condition.damage.last_damage_source = Some(eid);
+        o.active_body_ledger.last_damage_timestamp = Some(logic.timing.frame);
+        o.active_body_ledger.last_damage_info_type = Some(crate::game_logic::combat::DamageType::Bullet);
     }
     let _ = logic.update_support_states(&[tnl, uid, eid], 1.0 / 30.0);
     assert!(
         logic
-            .infrastructure.tunnel_network
-            .get_cur_nemesis_id(gla_key, logic.frame)
+            .economy.infrastructure.tunnel_network
+            .get_cur_nemesis_id(gla_key, logic.timing.frame)
             .is_none(),
         "unattackable damager must not hijack the shared nemesis slot"
     );
     assert_eq!(
-        logic.host_object(uid).unwrap().contained_by,
+        logic.host_object(uid).unwrap().transit.contained_by,
         Some(tnl),
         "pool must stay inside when the damager is not attackable"
     );
@@ -278,15 +278,15 @@ fn named_guard_outer_geometry_is_owner_local_with_same_ids_and_reset() {
         guard.set_position(Vec3::new(300.0, 0.0, 300.0));
         guard.set_guard_position_data(Some(Vec3::new(300.0, 0.0, 300.0)));
         guard.set_guard_area_trigger(Some(NAME.into()));
-        guard.vision.vision_range = 100.0;
+        guard.sensors.vision.vision_range = 100.0;
         arm_guard(&mut guard);
         guard.set_ai_state(
             AIState::Attacking,
-            world.frame,
+            world.timing.frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         guard.set_guard_chase_phase(GuardChasePhase::Outer);
-        guard.set_guard_chase_give_up_frame(Some(world.frame.saturating_add(10_000)));
+        guard.set_guard_chase_give_up_frame(Some(world.timing.frame.saturating_add(10_000)));
         guard.status.attacking = true;
         // Hand-built mid-chase state must go through raw insertion like the
         // sibling chase fixtures; add_object admission resets AI to Idle.
@@ -302,7 +302,7 @@ fn named_guard_outer_geometry_is_owner_local_with_same_ids_and_reset() {
         let mut prey = Object::new(template, PREY, Team::USA);
         prey.set_position(Vec3::new(300.0 + mid, 0.0, 300.0));
         world.objects.insert(PREY, prey);
-        world.objects.get_mut(&GUARD).unwrap().target = Some(PREY);
+        world.objects.get_mut(&GUARD).unwrap().targeting.target = Some(PREY);
     }
     let mut a = guard_test_world();
     let mut b = guard_test_world();
@@ -331,16 +331,16 @@ fn named_guard_outer_geometry_is_owner_local_with_same_ids_and_reset() {
         let _ = world.update_support_states(&[GUARD, PREY], 1.0 / 30.0);
     }
     assert_eq!(
-        a.objects[&GUARD].target,
+        a.objects[&GUARD].targeting.target,
         Some(PREY),
         "owned large polygon extends outer chase"
     );
     assert_eq!(
-        b.objects[&GUARD].target, None,
+        b.objects[&GUARD].targeting.target, None,
         "same named small polygon does not extend outer chase"
     );
     assert_eq!(
-        absent.objects[&GUARD].target, None,
+        absent.objects[&GUARD].targeting.target, None,
         "missing geometry retains ordinary vision outer range"
     );
     b.reset();
@@ -357,7 +357,7 @@ fn named_guard_outer_geometry_is_owner_local_with_same_ids_and_reset() {
     drop(absent);
     let _ = a.update_support_states(&[GUARD, PREY], 1.0 / 30.0);
     assert_eq!(
-        a.objects[&GUARD].target,
+        a.objects[&GUARD].targeting.target,
         Some(PREY),
         "other owner's reset/re-admission/drop cannot change A's polygon chase"
     );

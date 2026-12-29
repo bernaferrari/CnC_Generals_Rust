@@ -27,8 +27,8 @@ fn foreign_cached_template_does_not_override_receiving_body_on_creation() {
     let source = world(true);
     let mut receiver = world(false);
     receiver
-        .templates
-        .insert(OBJECT.into(), source.templates.get(OBJECT).unwrap().clone());
+        .definitions.templates
+        .insert(OBJECT.into(), source.definitions.templates.get(OBJECT).unwrap().clone());
     let id = receiver
         .create_object(OBJECT, Team::USA, Vec3::ZERO)
         .unwrap();
@@ -38,9 +38,9 @@ fn foreign_cached_template_does_not_override_receiving_body_on_creation() {
 #[test]
 fn same_owner_template_edits_remain_on_creation() {
     let mut owner = world(true);
-    owner.templates.get_mut(OBJECT).unwrap().set_health(180.0);
+    owner.definitions.templates.get_mut(OBJECT).unwrap().set_health(180.0);
     let id = owner.create_object(OBJECT, Team::USA, Vec3::ZERO).unwrap();
-    assert_eq!(owner.host_object(id).unwrap().health.maximum, 180.0);
+    assert_eq!(owner.host_object(id).unwrap().active_body_ledger.health.maximum, 180.0);
 }
 
 #[test]
@@ -56,8 +56,8 @@ fn save_preflight_rejects_foreign_body_without_mutating_either_session() {
         .unwrap();
     assert_eq!(source_id, witness);
     receiver
-        .templates
-        .insert(OBJECT.into(), source.templates.get(OBJECT).unwrap().clone());
+        .definitions.templates
+        .insert(OBJECT.into(), source.definitions.templates.get(OBJECT).unwrap().clone());
     let error = SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut receiver)
         .unwrap_err();
@@ -67,7 +67,7 @@ fn save_preflight_rejects_foreign_body_without_mutating_either_session() {
         receiver.host_object(witness).unwrap().get_position(),
         Vec3::new(12.0, 0.0, 16.0)
     );
-    assert_eq!(source.host_object(source_id).unwrap().health.current, 60.0);
+    assert_eq!(source.host_object(source_id).unwrap().active_body_ledger.health.current, 60.0);
 }
 
 #[test]
@@ -79,14 +79,14 @@ fn compatible_save_ignores_foreign_cached_body() {
         .unwrap();
     let foreign = world(false);
     let mut receiver = world(true);
-    receiver.templates.insert(
+    receiver.definitions.templates.insert(
         OBJECT.into(),
-        foreign.templates.get(OBJECT).unwrap().clone(),
+        foreign.definitions.templates.get(OBJECT).unwrap().clone(),
     );
     SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut receiver)
         .unwrap();
     let restored = receiver.host_object(id).unwrap();
     assert!(!restored.is_inactive_body());
-    assert_eq!(restored.health.current, 60.0);
+    assert_eq!(restored.active_body_ledger.health.current, 60.0);
 }

@@ -38,6 +38,7 @@ pub mod docking;
 pub mod dozer;
 pub mod environment;
 pub mod error;
+mod flat_snapshot;
 pub mod eva;
 pub mod formations;
 pub mod frame;

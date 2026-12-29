@@ -22,7 +22,7 @@ fn saved_frames_keep_short_lived_object_ids_after_physical_removal() {
     let transient = logic
         .create_object("ObservationUnit", Team::USA, Vec3::X)
         .unwrap();
-    logic.frame = 1;
+    logic.timing.frame = 1;
     logic.complete_presentation_observations();
     let middle = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
 
@@ -33,7 +33,7 @@ fn saved_frames_keep_short_lived_object_ids_after_physical_removal() {
     let survivor = logic
         .create_object("ObservationUnit", Team::USA, Vec3::Y)
         .unwrap();
-    logic.frame = 2;
+    logic.timing.frame = 2;
     logic.complete_presentation_observations();
     let final_frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
 
@@ -72,7 +72,7 @@ fn initial_skirmish_frame_publishes_its_player_roster_and_cash() {
     assert_eq!(published_players, expected_players);
     assert_eq!(frame.objects.len(), logic.host_objects().registered_len());
     assert_eq!(
-        frame.local_supplies,
+        frame.local.supplies,
         logic.get_player(0).unwrap().resources.supplies
     );
 }
@@ -130,7 +130,7 @@ fn owner_damage_and_heal_publish_current_health_without_rewriting_prior_frames()
     assert_eq!(before.health_current, 200.0);
 
     world.apply_host_damage(id, 35.0).unwrap();
-    assert_eq!(world.host_object(id).unwrap().health.current, 165.0);
+    assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 165.0);
     let damaged = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let hurt = damaged.objects.iter().find(|row| row.id == id).unwrap();
     assert_eq!(hurt.health_current, 165.0);
@@ -138,7 +138,7 @@ fn owner_damage_and_heal_publish_current_health_without_rewriting_prior_frames()
     let frame = world.get_frame();
     let (actor, events) = world.host_object_and_health_events_mut(id).unwrap();
     actor.heal(30.0, events, frame);
-    assert_eq!(actor.health.current, 195.0);
+    assert_eq!(actor.active_body_ledger.health.current, 195.0);
     assert_eq!(
         world.feedback.health_events.drain_heal(),
         [HostHealEvent {
@@ -173,7 +173,7 @@ fn player_frame_freezes_liveness_bounty_and_color_for_the_receiving_slot() {
     let player_row = alive.players.iter().find(|row| row.id == local).unwrap();
     assert!(player_row.is_alive);
     assert_eq!(player_row.color_rgb, (12, 34, 56));
-    assert_eq!(alive.local_cash_bounty_percent, 0.2);
+    assert_eq!(alive.local.cash_bounty_percent, 0.2);
     // C++ Player.cpp starts ReplayObserver dead.
     assert!(
         alive
@@ -207,22 +207,22 @@ fn disabled_radar_keeps_its_published_provider_count() {
     player.add_radar(false);
     player.add_radar(false);
     let enabled = PresentationFrame::try_build_from_logic(&mut world, local).unwrap();
-    assert_eq!(enabled.local_radar_count, 2);
+    assert_eq!(enabled.local.radar_count, 2);
     assert!(enabled.local_radar_active());
 
     world.get_player_mut(local).unwrap().disable_radar();
     let disabled = PresentationFrame::try_build_from_logic(&mut world, local).unwrap();
-    assert_eq!(disabled.local_radar_count, 2);
-    assert!(disabled.local_radar_disabled);
+    assert_eq!(disabled.local.radar_count, 2);
+    assert!(disabled.local.radar_disabled);
     assert!(!disabled.local_radar_active());
 
     let player = world.get_player_mut(local).unwrap();
     player.remove_radar(false);
     player.remove_radar(false);
     let removed = PresentationFrame::try_build_from_logic(&mut world, local).unwrap();
-    assert_eq!(removed.local_radar_count, 0);
-    assert!(removed.local_radar_disabled);
-    assert_eq!(disabled.local_radar_count, 2);
+    assert_eq!(removed.local.radar_count, 0);
+    assert!(removed.local.radar_disabled);
+    assert_eq!(disabled.local.radar_count, 2);
     assert!(enabled.local_radar_active());
 }
 
@@ -236,9 +236,9 @@ fn player_frame_publishes_power_produced_consumed_and_available() {
     let frame = PresentationFrame::try_build_from_logic(&mut world, local).unwrap();
     assert_eq!(
         (
-            frame.local_power_produced,
-            frame.local_power_consumed,
-            frame.local_power
+            frame.local.power_produced,
+            frame.local.power_consumed,
+            frame.local.power
         ),
         (120, 45, 75)
     );
@@ -262,6 +262,6 @@ fn player_frame_publishes_receiving_science_names() {
     world.get_player_mut(local).unwrap().is_alive = false;
     let defeated = PresentationFrame::try_build_from_logic(&mut world, local).unwrap();
     assert!(defeated.local_has_science("SCIENCE_PaladinTank"));
-    assert!(!defeated.local_is_alive);
-    assert!(frame.local_is_alive);
+    assert!(!defeated.local.is_alive);
+    assert!(frame.local.is_alive);
 }

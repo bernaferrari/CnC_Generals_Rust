@@ -45,18 +45,18 @@ impl GameLogic {
         edge.y = 150.0;
         let dx = target.x - edge.x;
         let dz = target.z - edge.z;
-        if !self.templates.contains_key(LEAFLET_TRANSPORT) {
+        if !self.definitions.templates.contains_key(LEAFLET_TRANSPORT) {
             let mut t = ThingTemplate::new(LEAFLET_TRANSPORT);
             t.set_health(500.0)
                 .add_kind_of(KindOf::Aircraft)
                 .add_kind_of(KindOf::Vehicle);
-            self.templates.insert(LEAFLET_TRANSPORT.to_string(), t);
+            self.definitions.templates.insert(LEAFLET_TRANSPORT.to_string(), t);
         }
         // Ensure container template for drop.
-        if !self.templates.contains_key(LEAFLET_CONTAINER_OBJECT) {
+        if !self.definitions.templates.contains_key(LEAFLET_CONTAINER_OBJECT) {
             let mut t = ThingTemplate::new(LEAFLET_CONTAINER_OBJECT);
             t.set_health(100.0).add_kind_of(KindOf::Projectile);
-            self.templates
+            self.definitions.templates
                 .insert(LEAFLET_CONTAINER_OBJECT.to_string(), t);
         }
         // C++ ObjectCreationList.cpp:360: the transport is created on the
@@ -71,11 +71,11 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
-            o.payload.leaflet_transport_target = Some(target);
+            o.effects.payload.leaflet_transport_target = Some(target);
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
-        self.deployments.host_leaflet_drops.transports_spawned =
-            self.deployments.host_leaflet_drops.transports_spawned.saturating_add(1);
+        self.special_ops.deployments.host_leaflet_drops.transports_spawned =
+            self.special_ops.deployments.host_leaflet_drops.transports_spawned.saturating_add(1);
         let _ = self.create_delivery_radius_decal_with_effects(
             tid,
             target,
@@ -104,8 +104,8 @@ impl GameLogic {
 
         let (tids, payloads) = self.collect_delivery_flight_objects(
             Self::BIT_LEAFLET_FLIGHT,
-            |object| object.payload.leaflet_transport_target.is_some(),
-            |object| object.payload.leaflet_container,
+            |object| object.effects.payload.leaflet_transport_target.is_some(),
+            |object| object.effects.payload.leaflet_container,
         );
         let mut drops: Vec<(ObjectId, Team, Option<u32>, Vec3, ObjectId)> = Vec::new();
         let mut leave = Vec::new();
@@ -113,16 +113,16 @@ impl GameLogic {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
-            let Some(target) = o.payload.leaflet_transport_target else {
+            let Some(target) = o.effects.payload.leaflet_transport_target else {
                 continue;
             };
             let pos = o.get_position();
             let dest_off_map = is_off_map_residual(
                 target,
-                self.bounds.world_min.x,
-                self.bounds.world_min.z,
-                self.bounds.world_max.x,
-                self.bounds.world_max.z,
+                self.battle.bounds.world_min.x,
+                self.battle.bounds.world_min.z,
+                self.battle.bounds.world_max.x,
+                self.battle.bounds.world_max.z,
             );
             let dx = target.x - pos.x;
             let dz = target.z - pos.z;
@@ -135,7 +135,7 @@ impl GameLogic {
                 new_pos.x += dx / dist * step;
                 new_pos.z += dz / dist * step;
                 let _ = o;
-                if !self.set_owned_object_position_with_effects(id, new_pos, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(id, new_pos, self.timing.frame, presentation_effects) {
                     continue;
                 }
                 let Some(o) = self.objects.get_mut(&id) else { continue };
@@ -154,27 +154,27 @@ impl GameLogic {
                 // its container with the same owner as the transport at spawn;
                 // the transport's exact controller is that owner residual.
                 let owner_player_id = o.owner_player_id;
-                let producer = o.producer_id.unwrap_or(id);
+                let producer = o.work.producer_id.unwrap_or(id);
                 let exit = head_off_map_exit_point_residual(
                     new_pos,
                     dx,
                     dz,
-                    self.bounds.world_min.x,
-                    self.bounds.world_min.z,
-                    self.bounds.world_max.x,
-                    self.bounds.world_max.z,
+                    self.battle.bounds.world_min.x,
+                    self.battle.bounds.world_min.z,
+                    self.battle.bounds.world_max.x,
+                    self.battle.bounds.world_max.z,
                 );
-                o.payload.leaflet_transport_target = Some(exit);
+                o.effects.payload.leaflet_transport_target = Some(exit);
                 o.kill_delivery_radius_decal();
                 drops.push((id, team, owner_player_id, target, producer));
             }
             if dest_off_map
                 && is_off_map_residual(
                     new_pos,
-                    self.bounds.world_min.x,
-                    self.bounds.world_min.z,
-                    self.bounds.world_max.x,
-                    self.bounds.world_max.z,
+                    self.battle.bounds.world_min.x,
+                    self.battle.bounds.world_min.z,
+                    self.battle.bounds.world_max.x,
+                    self.battle.bounds.world_max.z,
                 )
             {
                 leave.push(id);
@@ -197,11 +197,11 @@ impl GameLogic {
                 presentation_effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&cid) {
-                    o.producer_id = Some(producer);
+                    o.work.producer_id = Some(producer);
                     o.release_payload(SpawnedPayloadKind::LeafletContainer, target, Vec3::ZERO);
                 }
-                self.deployments.host_leaflet_drops.containers_dropped =
-                    self.deployments.host_leaflet_drops.containers_dropped.saturating_add(1);
+                self.special_ops.deployments.host_leaflet_drops.containers_dropped =
+                    self.special_ops.deployments.host_leaflet_drops.containers_dropped.saturating_add(1);
             }
         }
 
@@ -211,7 +211,7 @@ impl GameLogic {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
-            let first_fx = self.deployments.host_leaflet_drops.try_mark_leaflet_fx_started(id.0);
+            let first_fx = self.special_ops.deployments.host_leaflet_drops.try_mark_leaflet_fx_started(id.0);
             if first_fx {
                 if let Some(fx_name) =
                     crate::game_logic::host_leaflet_drop::leaflet_fx_particle_name(
@@ -219,11 +219,11 @@ impl GameLogic {
                     )
                 {
                     let p = o.get_position();
-                    let _ = self.combat_particles.spawn_named(
+                    let _ = self.weapons.combat_particles.spawn_named(
                         CombatParticleKind::ParticleSysBone,
                         fx_name,
                         p,
-                        self.frame,
+                        self.timing.frame,
                         Some(id),
                         None,
                         presentation_effects,
@@ -233,7 +233,7 @@ impl GameLogic {
             let mut p = o.get_position();
             p.y += o.velocity_per_tick().y;
             let _ = o;
-            if !self.set_owned_object_position_with_effects(id, p, self.frame, presentation_effects) {
+            if !self.set_owned_object_position_with_effects(id, p, self.timing.frame, presentation_effects) {
                 continue;
             }
             // Retail LeafletContainer HeightDieUpdate ModuleTag_08:
@@ -246,7 +246,7 @@ impl GameLogic {
                 // below-terrain corpse position back to the terrain plane.
                 if p.y < terrain_y {
                     p.y = terrain_y;
-                    if !self.set_owned_object_position_with_effects(id, p, self.frame, presentation_effects) {
+                    if !self.set_owned_object_position_with_effects(id, p, self.timing.frame, presentation_effects) {
                         continue;
                     }
                 }
@@ -317,10 +317,10 @@ impl GameLogic {
         let dx = target.x - edge.x;
         let dz = target.z - edge.z;
         self.ensure_cargo_plane_template();
-        if !self.templates.contains_key(PARADROP_PARACHUTE_CONTAINER) {
+        if !self.definitions.templates.contains_key(PARADROP_PARACHUTE_CONTAINER) {
             let mut t = ThingTemplate::new(PARADROP_PARACHUTE_CONTAINER);
             t.set_health(50.0).add_kind_of(KindOf::Projectile);
-            self.templates
+            self.definitions.templates
                 .insert(PARADROP_PARACHUTE_CONTAINER.to_string(), t);
         }
         let tid = self.create_object_for_owner_or_team_with_effects(
@@ -334,25 +334,25 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
             o.status.airborne_target = true;
-            o.payload.paradrop_transport_target = Some(target);
+            o.effects.payload.paradrop_transport_target = Some(target);
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
         if start_at_preferred_height
             && let Some(plane) = self.objects.get(&tid)
-            && let Some(locomotor) = plane.locomotor.selected_locomotor_definition
+            && let Some(locomotor) = plane.motion.locomotor.selected_locomotor_definition
         {
             // DeliverPayloadNugget::create moves the transport to its
             // selected locomotor's preferred height above the launch ground.
-            let birth = (plane.visual_object_generation, self.visual_world_epoch);
+            let birth = (plane.display.visual_object_generation, self.view.visual_world_epoch);
             edge.y = self.raw_terrain_ground_height_at(edge) + locomotor.preferred_height;
-            if !self.set_owned_object_position_with_effects(tid, edge, self.frame, presentation_effects)
+            if !self.set_owned_object_position_with_effects(tid, edge, self.timing.frame, presentation_effects)
                 || !self.spawn_identity_matches(tid, birth.0, birth.1)
             {
                 return None;
             }
         }
-        self.deployments.host_paradrops.transports_spawned =
-            self.deployments.host_paradrops.transports_spawned.saturating_add(1);
+        self.special_ops.deployments.host_paradrops.transports_spawned =
+            self.special_ops.deployments.host_paradrops.transports_spawned.saturating_add(1);
         let _ = self.create_delivery_radius_decal_with_effects(
             tid,
             target,
@@ -373,9 +373,9 @@ impl GameLogic {
         id: ObjectId,
         object: &crate::game_logic::Object,
     ) -> bool {
-        object.payload.paradrop_transport_target.is_some()
+        object.effects.payload.paradrop_transport_target.is_some()
             && object.is_alive()
-            && self.deployments.host_paradrops.owns_transport(id)
+            && self.special_ops.deployments.host_paradrops.owns_transport(id)
     }
 
     pub(crate) fn update_paradrop_cargo_planes_with_effects(
@@ -396,32 +396,32 @@ impl GameLogic {
         let closing = 1_u128 << door_1_closing_model_bit();
         let opening = 1_u128 << door_1_opening_model_bit();
         let mut authored = std::collections::BTreeMap::new();
-        for (mission, id, phase, target) in self.deployments.host_paradrops.authored_transports() {
+        for (mission, id, phase, target) in self.special_ops.deployments.host_paradrops.authored_transports() {
             let Some(plane) = self.objects.get_mut(&id).filter(|plane| plane.is_alive()) else {
-                self.deployments.host_paradrops.finish_transport(mission);
+                self.special_ops.deployments.host_paradrops.finish_transport(mission);
                 continue;
             };
             if matches!(phase, HostParadropPhase::Completed | HostParadropPhase::Cancelled) {
-                if plane.payload.paradrop_transport_target.is_none_or(|dest| dest == target) {
+                if plane.effects.payload.paradrop_transport_target.is_none_or(|dest| dest == target) {
                     let yaw = plane.get_orientation();
-                    plane.payload.paradrop_transport_target = Some(head_off_map_exit_point_residual(
+                    plane.effects.payload.paradrop_transport_target = Some(head_off_map_exit_point_residual(
                         plane.get_position(), yaw.p_cos(), yaw.p_sin(),
-                        self.bounds.world_min.x, self.bounds.world_min.z, self.bounds.world_max.x, self.bounds.world_max.z,
+                        self.battle.bounds.world_min.x, self.battle.bounds.world_min.z, self.battle.bounds.world_max.x, self.battle.bounds.world_max.z,
                     ));
                     plane.kill_delivery_radius_decal();
                     plane.model_condition_bits = (plane.model_condition_bits & !opening) | closing;
                 }
             } else {
                 // A restored plane can recover its ingress target directly from its mission.
-                plane.payload.paradrop_transport_target = Some(target);
+                plane.effects.payload.paradrop_transport_target = Some(target);
             }
             authored.insert(id, (mission, phase));
         }
 
         let (tids, payloads) = self.collect_delivery_flight_objects(
             Self::BIT_PARADROP_FLIGHT,
-            |object| object.payload.paradrop_transport_target.is_some(),
-            |object| object.payload.paradrop_parachute,
+            |object| object.effects.payload.paradrop_transport_target.is_some(),
+            |object| object.effects.payload.paradrop_parachute,
         );
         let mut drops = Vec::new();
         let mut leave = Vec::new();
@@ -429,17 +429,17 @@ impl GameLogic {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
-            let Some(target) = o.payload.paradrop_transport_target else {
+            let Some(target) = o.effects.payload.paradrop_transport_target else {
                 continue;
             };
             let owns_delivery = authored.get(&id).copied();
             let pos = o.get_position();
             let dest_off_map = is_off_map_residual(
                 target,
-                self.bounds.world_min.x,
-                self.bounds.world_min.z,
-                self.bounds.world_max.x,
-                self.bounds.world_max.z,
+                self.battle.bounds.world_min.x,
+                self.battle.bounds.world_min.z,
+                self.battle.bounds.world_max.x,
+                self.battle.bounds.world_max.z,
             );
             let dx = target.x - pos.x;
             let dz = target.z - pos.z;
@@ -467,7 +467,7 @@ impl GameLogic {
             }
             if new_pos.x != pos.x || new_pos.z != pos.z {
                 let _ = o;
-                if !self.set_owned_object_position_with_effects(id, new_pos, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(id, new_pos, self.timing.frame, presentation_effects) {
                     continue;
                 }
                 let Some(o) = self.objects.get_mut(&id) else { continue };
@@ -488,32 +488,32 @@ impl GameLogic {
                         || (inbound && remaining.length_squared() < PARADROP_PRE_OPEN_DISTANCE.powi(2)))
                 {
                     o.model_condition_bits = (o.model_condition_bits & !closing) | opening;
-                    self.deployments.host_paradrops.begin_tier_one_delivery(mission, self.frame);
+                    self.special_ops.deployments.host_paradrops.begin_tier_one_delivery(mission, self.timing.frame);
                 }
             } else if !dest_off_map && dist <= PARADROP_DELIVERY_DISTANCE {
                 let team = o.team;
                 let owner_player_id = o.owner_player_id;
-                let producer = o.producer_id.unwrap_or(id);
+                let producer = o.work.producer_id.unwrap_or(id);
                 let exit = head_off_map_exit_point_residual(
                     new_pos,
                     dx,
                     dz,
-                    self.bounds.world_min.x,
-                    self.bounds.world_min.z,
-                    self.bounds.world_max.x,
-                    self.bounds.world_max.z,
+                    self.battle.bounds.world_min.x,
+                    self.battle.bounds.world_min.z,
+                    self.battle.bounds.world_max.x,
+                    self.battle.bounds.world_max.z,
                 );
-                o.payload.paradrop_transport_target = Some(exit);
+                o.effects.payload.paradrop_transport_target = Some(exit);
                 o.kill_delivery_radius_decal();
                 drops.push((team, owner_player_id, target, producer));
             }
             if dest_off_map
                 && is_off_map_residual(
                     new_pos,
-                    self.bounds.world_min.x,
-                    self.bounds.world_min.z,
-                    self.bounds.world_max.x,
-                    self.bounds.world_max.z,
+                    self.battle.bounds.world_min.x,
+                    self.battle.bounds.world_min.z,
+                    self.battle.bounds.world_max.x,
+                    self.battle.bounds.world_max.z,
                 )
             {
                 leave.push(id);
@@ -521,7 +521,7 @@ impl GameLogic {
         }
         for id in leave {
             if let Some(&(mission, _)) = authored.get(&id) {
-                self.deployments.host_paradrops.finish_transport(mission);
+                self.special_ops.deployments.host_paradrops.finish_transport(mission);
             }
             let _ = self.mark_object_for_destruction_with_effects(id, None, presentation_effects);
         }
@@ -537,11 +537,11 @@ impl GameLogic {
                 presentation_effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&pid) {
-                    o.producer_id = Some(producer);
+                    o.work.producer_id = Some(producer);
                     o.release_payload(SpawnedPayloadKind::ParadropParachute, target, Vec3::ZERO);
                 }
-                self.deployments.host_paradrops.parachutes_dropped =
-                    self.deployments.host_paradrops.parachutes_dropped.saturating_add(1);
+                self.special_ops.deployments.host_paradrops.parachutes_dropped =
+                    self.special_ops.deployments.host_paradrops.parachutes_dropped.saturating_add(1);
             }
         }
 
@@ -558,7 +558,7 @@ impl GameLogic {
             if step.y < -2.5 {
                 o.set_velocity_per_tick(step.with_y(-2.5));
             }
-            if !self.set_owned_object_position_with_effects(id, p, self.frame, presentation_effects) {
+            if !self.set_owned_object_position_with_effects(id, p, self.timing.frame, presentation_effects) {
                 continue;
             }
             if self.struck_ground(p).is_some() {
@@ -660,17 +660,17 @@ impl GameLogic {
         };
         let transport = tier.transport();
         let bomb = tier.bomb();
-        if !self.templates.contains_key(transport) {
+        if !self.definitions.templates.contains_key(transport) {
             let mut t = ThingTemplate::new(transport);
             t.set_health(500.0)
                 .add_kind_of(KindOf::Aircraft)
                 .add_kind_of(KindOf::Vehicle);
-            self.templates.insert(transport.to_string(), t);
+            self.definitions.templates.insert(transport.to_string(), t);
         }
-        if !self.templates.contains_key(bomb) {
+        if !self.definitions.templates.contains_key(bomb) {
             let mut t = ThingTemplate::new(bomb);
             t.set_health(100.0).add_kind_of(KindOf::Projectile);
-            self.templates.insert(bomb.to_string(), t);
+            self.definitions.templates.insert(bomb.to_string(), t);
         }
         // C++ ObjectCreationList.cpp:360: transport on the controlling
         // player's default Team (`newObject(ttn, owner)`).
@@ -685,12 +685,12 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
             o.status.airborne_target = true;
-            o.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
-                edge, target, self.bounds.world_min, self.bounds.world_max, CargoPayload::DaisyCutter(tier),
+            o.aircraft.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
+                edge, target, self.battle.bounds.world_min, self.battle.bounds.world_max, CargoPayload::DaisyCutter(tier),
             )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
-        self.deliveries.daisy_cutter.record_transport(tier);
+        self.special_ops.deliveries.daisy_cutter.record_transport(tier);
         let _ = self.create_delivery_radius_decal_with_effects(
             tid,
             target,
@@ -717,18 +717,18 @@ impl GameLogic {
         let (tids, payloads) = self.collect_delivery_flight_objects(
             Self::BIT_DAISY_CUTTER_FLIGHT,
             |object| matches!(object.cargo_payload(), Some(CargoPayload::DaisyCutter(_))),
-            |object| object.payload.daisy_cutter_bomb,
+            |object| object.effects.payload.daisy_cutter_bomb,
         );
         let mut drops: Vec<(Team, Option<u32>, Vec3, ObjectId, DaisyFlightPayloadTier)> = Vec::new();
         let mut leave = Vec::new();
-        let world_min = self.bounds.world_min;
-        let world_max = self.bounds.world_max;
+        let world_min = self.battle.bounds.world_min;
+        let world_max = self.battle.bounds.world_max;
         for id in tids {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
             let pos = o.get_position();
-            let Some(delivery) = o.flights.cargo_delivery.as_mut() else {
+            let Some(delivery) = o.aircraft.flights.cargo_delivery.as_mut() else {
                 continue;
             };
             let CargoPayload::DaisyCutter(tier) = delivery.payload else {
@@ -746,7 +746,7 @@ impl GameLogic {
                 o.kill_delivery_radius_decal();
             }
             let _ = o;
-            if !self.set_owned_object_position_with_effects(id, new_pos, self.frame, presentation_effects) {
+            if !self.set_owned_object_position_with_effects(id, new_pos, self.timing.frame, presentation_effects) {
                 continue;
             }
             let Some(o) = self.objects.get_mut(&id) else { continue };
@@ -763,7 +763,7 @@ impl GameLogic {
                 // same owner as the transport; its exact controller is that
                 // owner residual.
                 let owner_player_id = o.owner_player_id;
-                let producer = o.producer_id.unwrap_or(id);
+                let producer = o.work.producer_id.unwrap_or(id);
                 drops.push((team, owner_player_id, target, producer, tier));
             }
             if at_exit {
@@ -787,14 +787,14 @@ impl GameLogic {
                 presentation_effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&bid) {
-                    o.producer_id = Some(producer);
+                    o.work.producer_id = Some(producer);
                     let moab_template = (tier == DaisyFlightPayloadTier::Moab)
                         .then(|| bomb.to_string());
                     o.release_payload(
                         SpawnedPayloadKind::DaisyCutter { moab_template }, target, Vec3::ZERO,
                     );
                 }
-                self.deliveries.daisy_cutter.record_drop();
+                self.special_ops.deliveries.daisy_cutter.record_drop();
             }
         }
 
@@ -808,12 +808,12 @@ impl GameLogic {
                 let mut p = o.get_position();
                 p.y += o.velocity_per_tick().y;
                 let _ = o;
-                if !self.set_owned_object_position_with_effects(id, p, self.frame, presentation_effects) {
+                if !self.set_owned_object_position_with_effects(id, p, self.timing.frame, presentation_effects) {
                     continue;
                 }
                 let Some(o) = self.objects.get(&id) else { continue };
-                let is_moab = o.template_name == "MOAB" || o.template_name.contains("MOAB");
-                (p, o.producer_id, o.team, is_moab)
+                let is_moab = o.identity.template_name == "MOAB" || o.identity.template_name.contains("MOAB");
+                (p, o.work.producer_id, o.team, is_moab)
             };
             if let Some(impact) = self.struck_ground(pos) {
                 let tier = if is_moab {
@@ -832,19 +832,19 @@ impl GameLogic {
                     presentation_effects,
                 )?;
                 if let Some(o) = self.objects.get_mut(&id) {
-                    o.ensure_fuel_air_gas_slow_death(self.frame);
-                    if o.demise.fuel_air_gas_slow_death.is_some() {
-                        self.warheads.fuel_air_gas_reg.record_install();
+                    o.ensure_fuel_air_gas_slow_death(self.timing.frame);
+                    if o.life.demise.fuel_air_gas_slow_death.is_some() {
+                        self.weapons.warheads.fuel_air_gas_reg.record_install();
                     }
                 }
-                let _ = self.combat_particles.spawn(
+                let _ = self.weapons.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,
                     pos,
-                    self.frame,
+                    self.timing.frame,
                     Some(id),
                     None,
                 );
-                self.deliveries.daisy_cutter.record_detonation();
+                self.special_ops.deliveries.daisy_cutter.record_detonation();
                 destroy.push(id);
             }
         }
@@ -930,7 +930,7 @@ impl GameLogic {
                     o.team,
                     o.get_position(),
                     o.owner_player_id,
-                    o.template_name.clone(),
+                    o.identity.template_name.clone(),
                 )
             } else {
                 (Team::Neutral, target, None, String::new())
@@ -938,7 +938,7 @@ impl GameLogic {
         let bound = self
             .objects
             .get(&source_id)
-            .is_some_and(|o| o.thing().template.receiving_object_definition.is_some());
+            .is_some_and(|o| o.thing().template.modules.receiving_object_definition.is_some());
         let tier = if bound {
             // Authored path: the module + admitted DeliverPayload decide the
             // tier; no name/science guessing, no fallback.
@@ -946,7 +946,7 @@ impl GameLogic {
         } else {
             let mut names: Vec<String> = Vec::new();
             if let Some(pid) = owner_pid {
-                if let Some(p) = self.players.get(&pid) {
+                if let Some(p) = self.roster.players.get(&pid) {
                     names.extend(p.unlocked_sciences.iter().cloned());
                     names.extend(p.completed_upgrades.iter().cloned());
                 }
@@ -975,25 +975,25 @@ impl GameLogic {
         edge.y = 150.0;
         let dx = target.x - edge.x;
         let dz = target.z - edge.z;
-        if !self.templates.contains_key(ANTHRAX_TRANSPORT) {
+        if !self.definitions.templates.contains_key(ANTHRAX_TRANSPORT) {
             let mut t = ThingTemplate::new(ANTHRAX_TRANSPORT);
             t.set_health(600.0)
                 .add_kind_of(KindOf::Aircraft)
                 .add_kind_of(KindOf::Vehicle);
-            self.templates.insert(ANTHRAX_TRANSPORT.to_string(), t);
+            self.definitions.templates.insert(ANTHRAX_TRANSPORT.to_string(), t);
         }
         let bomb = tier.bomb();
-        if !self.templates.contains_key(bomb) {
+        if !self.definitions.templates.contains_key(bomb) {
             let mut t = ThingTemplate::new(bomb);
             t.set_health(80.0).add_kind_of(KindOf::Projectile);
-            self.templates.insert(bomb.to_string(), t);
+            self.definitions.templates.insert(bomb.to_string(), t);
         }
         if matches!(tier, AnthraxBombPayloadTier::Gamma)
-            && !self.templates.contains_key(ANTHRAX_BOMB_GAMMA_OBJECT)
+            && !self.definitions.templates.contains_key(ANTHRAX_BOMB_GAMMA_OBJECT)
         {
             let mut t = ThingTemplate::new(ANTHRAX_BOMB_GAMMA_OBJECT);
             t.set_health(80.0).add_kind_of(KindOf::Projectile);
-            self.templates
+            self.definitions.templates
                 .insert(ANTHRAX_BOMB_GAMMA_OBJECT.to_string(), t);
         }
         // C++ ObjectCreationList.cpp:264/360 (DeliverPayloadNugget::create):
@@ -1012,13 +1012,13 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
             o.status.airborne_target = true;
-            o.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
-                edge, target, self.bounds.world_min, self.bounds.world_max, CargoPayload::Anthrax(tier),
+            o.aircraft.flights.cargo_delivery = Some(Box::new(CargoDelivery::start(
+                edge, target, self.battle.bounds.world_min, self.battle.bounds.world_max, CargoPayload::Anthrax(tier),
             )));
             o.movement.target_position = None;
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
-        self.deliveries.anthrax_bomb.record_transport();
+        self.special_ops.deliveries.anthrax_bomb.record_transport();
         let _ = self.create_delivery_radius_decal_with_effects(
             tid,
             target,

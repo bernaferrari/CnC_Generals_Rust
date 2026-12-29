@@ -119,24 +119,24 @@ impl AIManager {
         // tail, so iterating only AIManager keys silently omits those slots.
         let ids = player_slots(
             game_logic.get_players().keys(),
-            game_logic.ai_manager.ai_players.keys(),
+            game_logic.behavior.ai_manager.ai_players.keys(),
         );
         let destroyed = game_logic.take_ai_team_destroy_notifications();
         if !destroyed.is_empty() {
-            for ai in game_logic.ai_manager.ai_players.values_mut() {
+            for ai in game_logic.behavior.ai_manager.ai_players.values_mut() {
                 for (id, name) in &destroyed {
                     ai.ai_pre_team_destroy(Some(*id), name);
                 }
             }
         }
         for id in ids {
-            if game_logic.ai_manager.ai_players.contains_key(&id) {
+            if game_logic.behavior.ai_manager.ai_players.contains_key(&id) {
                 game_logic.initialize_owned_skirmish_ai_with_effects(id, &ai_data, ui);
                 if game_logic.team_creation_error().is_some() {
                     return Ok(());
                 }
                 let ai_state = game_logic
-                    .ai_manager
+                    .behavior.ai_manager
                     .ai_players
                     .get_mut(&id)
                     .map(|ai| {
@@ -151,10 +151,10 @@ impl AIManager {
                     });
                 if let Some((active, ordinary, needs_purge)) = ai_state {
                     if needs_purge {
-                        if let Some(mut ai) = game_logic.ai_manager.ai_players.remove(&id) {
+                        if let Some(mut ai) = game_logic.behavior.ai_manager.ai_players.remove(&id) {
                             ai.last_update_time = current_time;
                             ai.purge_destroyed_or_wiped_queued_teams(game_logic);
-                            game_logic.ai_manager.ai_players.insert(id, ai);
+                            game_logic.behavior.ai_manager.ai_players.insert(id, ai);
                         }
                     }
                     if active {
@@ -188,12 +188,12 @@ impl AIManager {
                             return Ok(());
                         }
                         game_logic.update_owned_ai_postmilitary(id, current_time, &ai_data);
-                        if !ordinary && game_logic.motion_rules.enhanced()
-                            && let Some(mut ai) = game_logic.ai_manager.ai_players.remove(&id)
+                        if !ordinary && game_logic.rules.motion_rules.enhanced()
+                            && let Some(mut ai) = game_logic.behavior.ai_manager.ai_players.remove(&id)
                         {
                             ai.spend_surplus(game_logic);
                             ai.lead_free_army(game_logic);
-                            game_logic.ai_manager.ai_players.insert(id, ai);
+                            game_logic.behavior.ai_manager.ai_players.insert(id, ai);
                         }
                     }
                 }
@@ -935,12 +935,12 @@ mod aidata_owner_tests {
         let mut cc = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
         cc.add_kind_of(crate::game_logic::KindOf::Structure)
             .add_kind_of(crate::game_logic::KindOf::CommandCenter);
-        world.templates.insert("AmericaCommandCenter".into(), cc);
+        world.definitions.templates.insert("AmericaCommandCenter".into(), cc);
         let mut wf = crate::game_logic::ThingTemplate::new("AmericaWarFactory");
         wf.add_kind_of(crate::game_logic::KindOf::Structure);
-        world.templates.insert("AmericaWarFactory".into(), wf);
+        world.definitions.templates.insert("AmericaWarFactory".into(), wf);
 
-        let mut data = world.map_definitions.ai_definitions.data().clone();
+        let mut data = world.definitions.map_definitions.ai_definitions.data().clone();
         data.rotate_skirmish_bases = false;
         data.max_recruit_distance = wf_offset;
         data.team_resources_to_build = team_resources;
@@ -971,11 +971,11 @@ mod aidata_owner_tests {
 
         let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
         ai.base_center = Vec3::new(-40.0, 0.0, -40.0);
-        world.ai_manager.ai_players.insert(1, ai);
+        world.behavior.ai_manager.ai_players.insert(1, ai);
     }
 
     fn wf_position(world: &crate::game_logic::GameLogic) -> Vec3 {
-        world.ai_manager.ai_players[&1]
+        world.behavior.ai_manager.ai_players[&1]
             .building_queue
             .iter()
             .find(|entry| entry.template_name == "AmericaWarFactory")
@@ -1196,7 +1196,7 @@ mod aidata_owner_tests {
             template: &str,
             location: (f32, f32),
         ) {
-            let mut data = world.map_definitions.ai_definitions.baseline().clone();
+            let mut data = world.definitions.map_definitions.ai_definitions.baseline().clone();
             data.max_recruit_distance = max_distance;
             data.team_resources_to_build = resources;
             data.rotate_skirmish_bases = rotate;
@@ -1218,7 +1218,7 @@ mod aidata_owner_tests {
             template: &str,
             location: (f32, f32),
         ) {
-            let data = world.map_definitions.ai_definitions.data();
+            let data = world.definitions.map_definitions.ai_definitions.data();
             assert_eq!(data.max_recruit_distance, max_distance);
             assert_eq!(data.team_resources_to_build, resources);
             assert_eq!(data.rotate_skirmish_bases, rotate);
@@ -1281,10 +1281,10 @@ mod aidata_owner_tests {
             world.add_player(Player::new(1, Team::USA, "computer", false));
             let mut structure = ThingTemplate::new("CatalogOwnerStructure");
             structure.add_kind_of(KindOf::Structure);
-            world.templates.insert(structure.name.clone(), structure);
+            world.definitions.templates.insert(structure.name.clone(), structure);
             let mut infantry = ThingTemplate::new("CatalogOwnerInfantry");
             infantry.add_kind_of(KindOf::Infantry);
-            world.templates.insert(infantry.name.clone(), infantry);
+            world.definitions.templates.insert(infantry.name.clone(), infantry);
             world
                 .create_object(
                     "CatalogOwnerStructure",
@@ -1318,7 +1318,7 @@ mod aidata_owner_tests {
                 })
             };
             source.write().unwrap().set_active();
-            world.host_object_mut(id).unwrap().team_instance_name = "CatalogOwnerSource".into();
+            world.host_object_mut(id).unwrap().identity.team_instance_name = "CatalogOwnerSource".into();
             let mut ai = AIPlayer::new_with_team_factory(
                 1,
                 Team::USA,
@@ -1332,14 +1332,14 @@ mod aidata_owner_tests {
                 false,
                 0,
             ));
-            world.ai_manager.ai_players.insert(1, ai);
-            let mut data = world.map_definitions.ai_definitions.data().clone();
+            world.behavior.ai_manager.ai_players.insert(1, ai);
+            let mut data = world.definitions.map_definitions.ai_definitions.data().clone();
             data.max_recruit_distance = radius;
             world.set_ai_definition_base(data);
             (world, id)
         }
         fn completed(world: &crate::game_logic::GameLogic) -> u32 {
-            let ai = &world.ai_manager.ai_players[&1];
+            let ai = &world.behavior.ai_manager.ai_players[&1];
             ai.team_queue
                 .iter()
                 .chain(&ai.team_ready_queue)
@@ -1355,22 +1355,22 @@ mod aidata_owner_tests {
         foreign.activate();
         let dt = 1.0 / LOGIC_FRAMES_PER_SECOND;
         first.tick_logic_frame(dt, None, Some(1));
-        assert_eq!(first.frame, 1);
-        assert_eq!(second.frame, 0);
+        assert_eq!(first.timing.frame, 1);
+        assert_eq!(second.timing.frame, 0);
         assert_eq!(
             completed(&first),
             0,
             "outside this match's five-unit radius"
         );
         second.tick_logic_frame(dt, None, Some(1));
-        assert_eq!(second.frame, 1);
+        assert_eq!(second.timing.frame, 1);
         assert_eq!(
             completed(&second),
             1,
             "within this match's fifty-unit radius"
         );
         first.tick_logic_frame(dt, None, Some(1));
-        assert_eq!(first.frame, 2);
+        assert_eq!(first.timing.frame, 2);
         assert_eq!(
             completed(&first),
             0,
@@ -1402,19 +1402,19 @@ mod aidata_owner_tests {
         for (world, rate) in [(&mut first, 0.5), (&mut second, 2.0)] {
             let mut unit = crate::game_logic::ThingTemplate::new("AmericaInfantryRanger");
             unit.set_cost(225, 0);
-            world.templates.insert(unit.name.clone(), unit);
+            world.definitions.templates.insert(unit.name.clone(), unit);
             let mut unit = crate::game_logic::ThingTemplate::new("AmericaVehicleHumvee");
             unit.set_cost(700, 0);
-            world.templates.insert(unit.name.clone(), unit);
+            world.definitions.templates.insert(unit.name.clone(), unit);
             world.get_player_mut(1).unwrap().resources.supplies = 300;
-            let mut data = world.map_definitions.ai_definitions.data().clone();
+            let mut data = world.definitions.map_definitions.ai_definitions.data().clone();
             data.resources_poor = 1_000;
             data.team_poor_mod = rate;
             world.set_ai_definition_base(data);
         }
         foreign.activate();
-        let mut first_ai = first.ai_manager.ai_players.remove(&1).unwrap();
-        let mut second_ai = second.ai_manager.ai_players.remove(&1).unwrap();
+        let mut first_ai = first.behavior.ai_manager.ai_players.remove(&1).unwrap();
+        let mut second_ai = second.behavior.ai_manager.ai_players.remove(&1).unwrap();
         assert_eq!(
             first_ai.estimate_team_unit_cost(&first, "USA_BasicForce"),
             1150

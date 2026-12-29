@@ -8,7 +8,7 @@ use super::*;
 
 impl GameLogic {
     pub(super) fn finish_helipad_landing(&mut self, jet_id: ObjectId, airfield_id: ObjectId) {
-        self.airfields.helipad_motion.remove(jet_id);
+        self.logistics.airfields.helipad_motion.remove(jet_id);
         {
             let Some(jet) = self.objects.get_mut(&jet_id) else {
                 return;
@@ -19,28 +19,28 @@ impl GameLogic {
             );
             jet.set_ai_state(
                 AIState::Docked,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             jet.set_status_moving(false);
             jet.set_precise_z_and_ultra_accurate(false);
             jet.set_allow_invalid_position(false);
             jet.status.airborne_target = false;
-            jet.target = None;
+            jet.targeting.target = None;
             jet.movement.clear_path();
             jet.movement.target_position = None;
             // Produced-at-helipad aircraft skip ParkOrient's positioning
             // (C++ :1149), then enter ReloadAmmo without changing their pose.
-            jet.flights.return_to_base_requested = false;
-            jet.begin_parked_airfield_rearm(self.frame);
-            let _ = jet.tick_parked_airfield_rearm(self.frame);
+            jet.aircraft.flights.return_to_base_requested = false;
+            jet.begin_parked_airfield_rearm(self.timing.frame);
+            let _ = jet.tick_parked_airfield_rearm(self.timing.frame);
         }
         self.admit_object_drawable_deselection(jet_id);
         self.release_airfield_runway_for_jet(jet_id);
         self.sync_airfield_hangar_doors(airfield_id);
         if let Some(jet) = self.objects.get_mut(&jet_id) {
-            jet.begin_parked_airfield_rearm(self.frame);
-            let _ = jet.tick_parked_airfield_rearm(self.frame);
+            jet.begin_parked_airfield_rearm(self.timing.frame);
+            let _ = jet.tick_parked_airfield_rearm(self.timing.frame);
         }
     }
 }

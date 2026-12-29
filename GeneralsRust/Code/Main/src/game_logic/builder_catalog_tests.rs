@@ -112,13 +112,13 @@ fn assert_constructor_admission(world: &mut GameLogic, name: &str) {
     let site = world
         .host_objects()
         .registered_values()
-        .find(|o| o.template_name == "CatalogScaffold")
+        .find(|o| o.identity.template_name == "CatalogScaffold")
         .unwrap();
     assert!(site.status.under_construction);
     assert_eq!(site.owner_player_id, Some(0));
-    assert_eq!(site.construction.builder_id, Some(builder));
-    assert_eq!(site.producer_id, Some(builder));
-    assert_eq!(site.health.current, 1.0);
+    assert_eq!(site.work.construction.builder_id, Some(builder));
+    assert_eq!(site.work.producer_id, Some(builder));
+    assert_eq!(site.active_body_ledger.health.current, 1.0);
 }
 
 #[test]
@@ -175,7 +175,7 @@ fn constructor_admission_does_not_promote_worker_harvester_or_names() {
             !owner
                 .host_objects()
                 .registered_values()
-                .any(|o| o.template_name == "CatalogScaffold")
+                .any(|o| o.identity.template_name == "CatalogScaffold")
         );
     }
 }
@@ -268,7 +268,7 @@ fn synthesized_builders_author_dozer_kindof_not_name() {
         let mut owner = world(team);
         owner.ensure_ai_faction_templates(team);
         owner
-            .templates
+            .definitions.templates
             .extend(crate::game_logic::units::create_unit_templates());
         let id = owner
             .create_object_for_player(name, 0, Vec3::new(10.0, 0.0, 10.0))

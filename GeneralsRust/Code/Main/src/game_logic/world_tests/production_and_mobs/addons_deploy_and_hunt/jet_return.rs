@@ -14,7 +14,7 @@ fn jet_out_of_ammo_paths_to_distant_airfield_then_rearms() {
         .add_kind_of(KindOf::FSAirfield)
         .add_kind_of(KindOf::Attackable)
         .set_health(1000.0);
-    af_tmpl.parking_place = Some(ParkingPlaceMetadata {
+    af_tmpl.docking.parking_place = Some(ParkingPlaceMetadata {
         num_rows: 2,
         num_cols: 2,
         approach_height: 50.0,
@@ -23,15 +23,15 @@ fn jet_out_of_ammo_paths_to_distant_airfield_then_rearms() {
         park_in_hangars: true,
         heal_amount_per_second: 10.0,
     });
-    logic.templates.insert("AmericaAirfield".into(), af_tmpl);
+    logic.definitions.templates.insert("AmericaAirfield".into(), af_tmpl);
 
     let mut jet_tmpl = ThingTemplate::new("AmericaJetRaptor");
-    jet_tmpl.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
+    jet_tmpl.weapons.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
     jet_tmpl
         .add_kind_of(KindOf::Aircraft)
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
-    logic.templates.insert("AmericaJetRaptor".into(), jet_tmpl);
+    logic.definitions.templates.insert("AmericaJetRaptor".into(), jet_tmpl);
 
     let af_id = logic
         .create_object("AmericaAirfield", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -55,8 +55,8 @@ fn jet_out_of_ammo_paths_to_distant_airfield_then_rearms() {
             },
             &["AutoReloadsClip = RETURN_TO_BASE"],
         );
-        jet.weapon.as_mut().unwrap().last_fire_time = -100.0;
-        jet.weapon.as_mut().unwrap().ammo = Some(0);
+        jet.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        jet.armament.weapon.as_mut().unwrap().ammo = Some(0);
         jet.status.airborne_target = true;
     }
     assert!(
@@ -73,7 +73,7 @@ fn jet_out_of_ammo_paths_to_distant_airfield_then_rearms() {
     assert!(logic.try_return_to_base_rearm(jet_id));
     {
         let jet = logic.objects.get(&jet_id).unwrap();
-        assert_ne!(jet.contained_by, Some(af_id), "still en route");
+        assert_ne!(jet.transit.contained_by, Some(af_id), "still en route");
         assert!(
             jet.movement.target_position.is_some()
                 || !jet.movement.path.is_empty()
@@ -81,7 +81,7 @@ fn jet_out_of_ammo_paths_to_distant_airfield_then_rearms() {
             "should path toward airfield"
         );
         // Ammo still empty until dock.
-        assert_eq!(jet.weapon.as_ref().unwrap().ammo, Some(0));
+        assert_eq!(jet.armament.weapon.as_ref().unwrap().ammo, Some(0));
     }
 
     // C++ lands on the runway then taxis; dock only once grounded at the pad.
@@ -94,23 +94,23 @@ fn jet_out_of_ammo_paths_to_distant_airfield_then_rearms() {
             fixture_partition_jet,
         );
         jet.status.airborne_target = false;
-        jet.jet_ai.rtb_landing_phase = crate::game_logic::object::JET_RTB_PHASE_TAXI;
-        if let Some(w) = jet.weapon.as_mut() {
+        jet.aircraft.jet_ai.rtb_landing_phase = crate::game_logic::object::JET_RTB_PHASE_TAXI;
+        if let Some(w) = jet.armament.weapon.as_mut() {
             w.ammo = Some(0);
         }
     }
     assert!(logic.try_return_to_base_rearm(jet_id));
     {
         let jet = logic.objects.get(&jet_id).unwrap();
-        assert_eq!(jet.contained_by, Some(af_id));
-        assert_eq!(jet.weapon.as_ref().unwrap().ammo, Some(0));
+        assert_eq!(jet.transit.contained_by, Some(af_id));
+        assert_eq!(jet.armament.weapon.as_ref().unwrap().ammo, Some(0));
         assert!(jet.needs_return_to_base_rearm());
     }
-    logic.frame = logic.frame.saturating_add(1);
+    logic.timing.frame = logic.timing.frame.saturating_add(1);
     assert!(logic.try_return_to_base_rearm(jet_id));
     {
         let jet = logic.objects.get(&jet_id).unwrap();
-        assert_eq!(jet.weapon.as_ref().unwrap().ammo, Some(4));
+        assert_eq!(jet.armament.weapon.as_ref().unwrap().ammo, Some(4));
         assert!(!jet.needs_return_to_base_rearm());
     }
 }
@@ -128,7 +128,7 @@ fn jet_airfield_rearm_waits_clip_reload_frames() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSAirfield)
         .set_health(1000.0);
-    af_tmpl.parking_place = Some(ParkingPlaceMetadata {
+    af_tmpl.docking.parking_place = Some(ParkingPlaceMetadata {
         num_rows: 2,
         num_cols: 2,
         approach_height: 50.0,
@@ -137,11 +137,11 @@ fn jet_airfield_rearm_waits_clip_reload_frames() {
         park_in_hangars: true,
         heal_amount_per_second: 10.0,
     });
-    logic.templates.insert("AmericaAirfield".into(), af_tmpl);
+    logic.definitions.templates.insert("AmericaAirfield".into(), af_tmpl);
     let mut jet_tmpl = ThingTemplate::new("AmericaJetRaptor");
-    jet_tmpl.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
+    jet_tmpl.weapons.primary_weapon_name = Some("HostTestRaptorJetMissileWeapon".into());
     jet_tmpl.add_kind_of(KindOf::Aircraft).set_health(100.0);
-    logic.templates.insert("AmericaJetRaptor".into(), jet_tmpl);
+    logic.definitions.templates.insert("AmericaJetRaptor".into(), jet_tmpl);
 
     let af_id = logic
         .create_object("AmericaAirfield", Team::USA, Vec3::ZERO)
@@ -166,10 +166,10 @@ fn jet_airfield_rearm_waits_clip_reload_frames() {
             },
             &["AutoReloadsClip = RETURN_TO_BASE"],
         );
-        jet.weapon.as_mut().unwrap().last_fire_time = -100.0;
-        jet.weapon.as_mut().unwrap().ammo = Some(0);
+        jet.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        jet.armament.weapon.as_mut().unwrap().ammo = Some(0);
         jet.status.airborne_target = false;
-        jet.jet_ai.rtb_landing_phase = crate::game_logic::object::JET_RTB_PHASE_TAXI;
+        jet.aircraft.jet_ai.rtb_landing_phase = crate::game_logic::object::JET_RTB_PHASE_TAXI;
         jet.set_position_with_partition_owner(
             Vec3::ZERO,
             0,
@@ -178,13 +178,13 @@ fn jet_airfield_rearm_waits_clip_reload_frames() {
         );
     }
 
-    logic.frame = 10;
+    logic.timing.frame = 10;
     assert!(logic.try_return_to_base_rearm(jet_id));
     {
         let jet = logic.objects.get(&jet_id).unwrap();
-        assert_eq!(jet.contained_by, Some(af_id), "must dock immediately");
+        assert_eq!(jet.transit.contained_by, Some(af_id), "must dock immediately");
         assert_eq!(
-            jet.weapon.as_ref().unwrap().ammo,
+            jet.armament.weapon.as_ref().unwrap().ammo,
             Some(0),
             "ammo still empty during ClipReload"
         );
@@ -196,14 +196,14 @@ fn jet_airfield_rearm_waits_clip_reload_frames() {
     }
 
     // Mid-reload: C++ setClipPercentFull((reloadTime-(done-now))/reloadTime).
-    logic.frame = 10 + RAPTOR_CLIP_RELOAD_FRAMES - 1;
+    logic.timing.frame = 10 + RAPTOR_CLIP_RELOAD_FRAMES - 1;
     assert!(logic.try_return_to_base_rearm(jet_id));
     assert_eq!(
         logic
             .objects
             .get(&jet_id)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .unwrap()
             .ammo,
@@ -211,11 +211,11 @@ fn jet_airfield_rearm_waits_clip_reload_frames() {
     );
 
     // ClipReload elapsed → full rearm.
-    logic.frame = 10 + RAPTOR_CLIP_RELOAD_FRAMES;
+    logic.timing.frame = 10 + RAPTOR_CLIP_RELOAD_FRAMES;
     assert!(logic.try_return_to_base_rearm(jet_id));
     {
         let jet = logic.objects.get(&jet_id).unwrap();
-        assert_eq!(jet.weapon.as_ref().unwrap().ammo, Some(RAPTOR_CLIP_SIZE));
+        assert_eq!(jet.armament.weapon.as_ref().unwrap().ammo, Some(RAPTOR_CLIP_SIZE));
         assert!(jet.airfield_rearm_ready_frame().is_none());
         assert!(!jet.needs_return_to_base_rearm());
     }
@@ -278,7 +278,7 @@ End
         .expect("jet");
     {
         let jet = logic.objects.get_mut(&jet_id).unwrap();
-        jet.producer_id = Some(af_id);
+        jet.work.producer_id = Some(af_id);
         jet.status.airborne_target = true;
         crate::fixture_content::arm_with_stats_and_fields(
             jet,
@@ -293,14 +293,14 @@ End
             },
             &["AutoReloadsClip = RETURN_TO_BASE"],
         );
-        jet.weapon.as_mut().unwrap().last_fire_time = -100.0;
-        jet.weapon.as_mut().unwrap().ammo = Some(0);
+        jet.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        jet.armament.weapon.as_mut().unwrap().ammo = Some(0);
     }
 
     logic
         .tick_out_of_ammo_jet_damage()
         .expect("receiving AI operation succeeds");
-    let hp_after_first = logic.objects.get(&jet_id).unwrap().health.current;
+    let hp_after_first = logic.objects.get(&jet_id).unwrap().active_body_ledger.health.current;
     assert!(
         (hp_after_first - 100.0).abs() < 1e-3,
         "must not bleed while a live airfield exists or while flying home"
@@ -312,16 +312,16 @@ End
     logic.process_destroy_list();
     if let Some(af) = logic.objects.get_mut(&af_id) {
         af.status.destroyed = true;
-        af.health.current = 0.0;
+        af.active_body_ledger.health.current = 0.0;
     }
-    let hp_before = logic.objects.get(&jet_id).unwrap().health.current;
+    let hp_before = logic.objects.get(&jet_id).unwrap().active_body_ledger.health.current;
     logic
         .tick_out_of_ammo_jet_damage()
         .expect("receiving AI operation succeeds");
     {
         let jet = logic.objects.get(&jet_id).unwrap();
         assert!(
-            (jet.health.current - hp_before).abs() < 1e-3,
+            (jet.active_body_ledger.health.current - hp_before).abs() < 1e-3,
             "must not bleed in place after airfield dies"
         );
         assert!(
@@ -344,7 +344,7 @@ End
         // (the circling state only begins once the jet's own move has finished).
         jet.movement.clear_path();
         jet.movement.target_position = None;
-        jet.navigation.waiting_for_path = false;
+        jet.motion.navigation.waiting_for_path = false;
     }
     logic.queued_audio_events.clear();
     logic
@@ -354,7 +354,7 @@ End
         let jet = logic.objects.get(&jet_id).unwrap();
         assert!(jet.jet_circling_dead_airfield());
         assert!(
-            jet.health.current < hp_before - 1e-4,
+            jet.active_body_ledger.health.current < hp_before - 1e-4,
             "OutOfAmmoDamage only after circling the wreck"
         );
     }

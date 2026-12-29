@@ -52,7 +52,7 @@ fn world(map_path: &std::path::Path) -> (GameLogic, generals_main::game_logic::O
     let float = logic
         .host_object_mut(object)
         .expect("created ferry")
-        .collapse.float_update
+        .display.collapse.float_update
         .as_mut()
         .expect("ferry installs FloatUpdate");
     // Retail defaults to sway-only. Enable snapping to exercise C++'s

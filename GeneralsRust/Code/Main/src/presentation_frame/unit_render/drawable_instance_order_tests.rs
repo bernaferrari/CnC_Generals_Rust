@@ -53,7 +53,7 @@ End
         .unwrap();
     let site = world.host_object_mut(id).unwrap();
     site.status.under_construction = true;
-    site.construction.percent = 0.0;
+    site.work.construction.percent = 0.0;
     site.set_under_construction_model_conditions(true);
 
     let frame =

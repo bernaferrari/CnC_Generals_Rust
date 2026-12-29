@@ -179,7 +179,7 @@ impl<'a> CommandExecutor<'a> {
             }
         };
 
-        match target.thing().template.dock_kind {
+        match target.thing().template.docking.dock_kind {
             DockKind::SupplyCenter
                 if unit.is_resource_collector()
                     && unit.supply_carrier_has_cargo()

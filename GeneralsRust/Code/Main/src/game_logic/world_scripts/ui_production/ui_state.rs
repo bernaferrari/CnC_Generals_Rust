@@ -14,7 +14,7 @@ fn receiving_minimap_beacon_entries(logic: &GameLogic) -> Vec<(u32, glam::Vec3)>
         };
         if !object.is_alive()
             || !crate::command_executor::host_object_is_beacon(logic, *id)
-            || object.appearance.drawable_hidden
+            || object.display.appearance.drawable_hidden
             || crate::command_executor::host_beacon_is_hidden(logic, *id)
         {
             continue;
@@ -56,7 +56,7 @@ impl GameLogic {
         }
 
         // Get player associated with the current viewport/camera
-        let player = self.players.get(&player_id);
+        let player = self.roster.players.get(&player_id);
 
         let (credits, power_generated, power_used, max_power, credits_per_second) =
             if let Some(p) = player {
@@ -87,11 +87,11 @@ impl GameLogic {
                 if let Some(obj) = self.objects.get(&object_id) {
                     selected_unit_infos.push(UnitDisplayInfo {
                         object_id,
-                        name: obj.name.clone(),
-                        health_current: obj.health.current,
-                        health_maximum: obj.health.maximum,
-                        unit_type: format!("{:?}", obj.object_type),
-                        current_order: if obj.target.is_some() {
+                        name: obj.identity.name.clone(),
+                        health_current: obj.active_body_ledger.health.current,
+                        health_maximum: obj.active_body_ledger.health.maximum,
+                        unit_type: format!("{:?}", obj.identity.object_type),
+                        current_order: if obj.targeting.target.is_some() {
                             "Attacking".to_string()
                         } else if obj.movement.target_position.is_some() {
                             "Moving".to_string()
@@ -102,9 +102,9 @@ impl GameLogic {
                         production_progress: None,
                         production_template: None,
                         command_set_override: obj.orders.command_set_override.clone().unwrap_or_default(),
-                        can_produce: obj.building_data.is_some()
+                        can_produce: obj.work.building_data.is_some()
                             && !obj.status.under_construction
-                            && obj.construction.percent >= 1.0,
+                            && obj.work.construction.percent >= 1.0,
                         production_is_upgrade: false,
                         production_paused: false,
                     });
@@ -118,11 +118,11 @@ impl GameLogic {
             if obj.status.under_construction {
                 // Estimate time remaining based on construction percent (assuming 30 second build time)
                 let estimated_total_time = 30.0;
-                let time_remaining = estimated_total_time * (1.0 - obj.construction.percent);
+                let time_remaining = estimated_total_time * (1.0 - obj.work.construction.percent);
 
                 build_queue.push(BuildQueueEntry {
-                    template_name: obj.name.clone(),
-                    percent_complete: obj.construction.percent,
+                    template_name: obj.identity.name.clone(),
+                    percent_complete: obj.work.construction.percent,
                     time_remaining,
                 });
             }
@@ -209,14 +209,14 @@ impl GameLogic {
             &ui_state.selected_unit_infos,
         );
         ui_state.build_queue = build_queue;
-        ui_state.is_game_paused = self.is_paused;
+        ui_state.is_game_paused = self.timing.is_paused;
         ui_state.current_game_time = game_time;
         ui_state.fps = LOGIC_FRAMES_PER_SECOND;
         ui_state.frame_time_ms = 1000.0 / LOGIC_FRAMES_PER_SECOND;
         ui_state.performance_score = 1.0;
         ui_state.minimap_unit_dots = minimap_unit_dots;
         ui_state.minimap_beacons = minimap_beacons.clone();
-        ui_state.new_beacons = std::mem::take(&mut self.beacons.recent_beacons)
+        ui_state.new_beacons = std::mem::take(&mut self.mission.beacons.recent_beacons)
             .into_iter()
             .filter(|p| !crate::command_executor::host_beacon_position_is_hidden(self, *p))
             .collect();
@@ -232,7 +232,7 @@ impl GameLogic {
         });
 
         // Pull fresh radar updates from GameLogic (typed) and turn them into HUD/radar pings.
-        for update in radar_notifier::drain_on(&self.world_services) {
+        for update in radar_notifier::drain_on(&self.services.world_services) {
             let pos_world = Vec3::new(update.position.0, 0.0, update.position.1);
             match update.event_type {
                 RadarEventType::BaseAttacked => {
@@ -265,7 +265,7 @@ impl GameLogic {
             }
         }
 
-        let radar_entries = self.alerts.radar_notifications.drain();
+        let radar_entries = self.mission.alerts.radar_notifications.drain();
         const RADAR_PING_LIFETIME: f32 = 6.0;
         let mut latest_by_kind: [Option<RadarEntry>; 3] = [None, None, None];
         ui_state.radar_messages = radar_entries
@@ -331,17 +331,17 @@ impl GameLogic {
                     .unwrap_or(std::cmp::Ordering::Equal)
             })
         {
-            self.alerts.last_radar_event = Some(entry.clone());
+            self.mission.alerts.last_radar_event = Some(entry.clone());
         }
-        ui_state.last_radar_ping = self.alerts.last_radar_event.as_ref().map(|e| e.position);
+        ui_state.last_radar_ping = self.mission.alerts.last_radar_event.as_ref().map(|e| e.position);
         ui_state.script_messages = self
-            .scripting.script_broadcasts
+            .scenario.scripting.script_broadcasts
             .iter()
             .map(|msg| msg.text.clone())
             .collect();
-        ui_state.cinematic_letterbox = self.cinematics.cinematic_letterbox;
-        ui_state.cinematic_text = self.cinematics.cinematic_text.as_ref().map(|(text, _)| text.clone());
-        ui_state.military_caption = self.cinematics.military_caption.as_ref().map(|(text, _)| text.clone());
+        ui_state.cinematic_letterbox = self.mission.cinematics.cinematic_letterbox;
+        ui_state.cinematic_text = self.mission.cinematics.cinematic_text.as_ref().map(|(text, _)| text.clone());
+        ui_state.military_caption = self.mission.cinematics.military_caption.as_ref().map(|(text, _)| text.clone());
         // C++ W3DControlBar / ControlBarCallback:
         // isRadarForced() || (!isRadarHidden() && player->hasRadar())
         // radar_enabled here is script "not hidden"; has_radar is ownership residual.
@@ -350,15 +350,15 @@ impl GameLogic {
             .and_then(|id| self.get_player(id))
             .map(|p| p.has_radar())
             .unwrap_or(false);
-        ui_state.radar_enabled = self.cinematics.radar_forced || (self.cinematics.radar_enabled && local_has_radar);
-        ui_state.radar_forced = self.cinematics.radar_forced;
-        ui_state.objectives = self.objectives.mission_objectives.clone();
+        ui_state.radar_enabled = self.mission.cinematics.radar_forced || (self.mission.cinematics.radar_enabled && local_has_radar);
+        ui_state.radar_forced = self.mission.cinematics.radar_forced;
+        ui_state.objectives = self.scenario.objectives.mission_objectives.clone();
         ui_state
     }
 
     /// Active script broadcast texts (presentation freeze).
     pub fn script_broadcast_texts(&self) -> Vec<String> {
-        self.scripting.script_broadcasts
+        self.scenario.scripting.script_broadcasts
             .iter()
             .map(|msg| msg.text.clone())
             .collect()
@@ -366,34 +366,34 @@ impl GameLogic {
 
     /// Pending script messages this frame (presentation freeze; non-draining).
     pub fn peek_new_script_messages(&self) -> &[String] {
-        &self.scripting.new_script_messages
+        &self.scenario.scripting.new_script_messages
     }
 
     pub fn cinematic_letterbox(&self) -> bool {
-        self.cinematics.cinematic_letterbox
+        self.mission.cinematics.cinematic_letterbox
     }
 
     #[cfg(test)]
     pub(crate) fn set_cinematic_letterbox(&mut self, enabled: bool) {
-        self.cinematics.cinematic_letterbox = enabled;
+        self.mission.cinematics.cinematic_letterbox = enabled;
     }
 
     pub fn cinematic_text(&self) -> Option<&str> {
-        self.cinematics.cinematic_text.as_ref().map(|(t, _)| t.as_str())
+        self.mission.cinematics.cinematic_text.as_ref().map(|(t, _)| t.as_str())
     }
 
     /// C++ FONT_NAME leftover for `doDisplayCinematicText`.
     pub fn cinematic_font(&self) -> Option<&str> {
-        self.cinematics.cinematic_font.as_deref()
+        self.mission.cinematics.cinematic_font.as_deref()
     }
 
     pub fn military_caption_text(&self) -> Option<&str> {
-        self.cinematics.military_caption.as_ref().map(|(t, _)| t.as_str())
+        self.mission.cinematics.military_caption.as_ref().map(|(t, _)| t.as_str())
     }
 
     /// Remaining military caption lifetime in milliseconds (0 if expired/absent).
     pub fn military_caption_remaining_ms(&self) -> Option<i32> {
-        self.cinematics.military_caption.as_ref().map(|(_, expiry)| {
+        self.mission.cinematics.military_caption.as_ref().map(|(_, expiry)| {
             let rem = (*expiry - self.get_total_play_time()).max(0.0);
             (rem * 1000.0).round() as i32
         })
@@ -401,18 +401,18 @@ impl GameLogic {
 
     /// Remaining cinematic text lifetime in milliseconds.
     pub fn cinematic_text_remaining_ms(&self) -> Option<i32> {
-        self.cinematics.cinematic_text.as_ref().map(|(_, expiry)| {
+        self.mission.cinematics.cinematic_text.as_ref().map(|(_, expiry)| {
             let rem = (*expiry - self.get_total_play_time()).max(0.0);
             (rem * 1000.0).round() as i32
         })
     }
 
     pub fn radar_script_enabled(&self) -> bool {
-        self.cinematics.radar_enabled
+        self.mission.cinematics.radar_enabled
     }
 
     pub fn radar_forced(&self) -> bool {
-        self.cinematics.radar_forced
+        self.mission.cinematics.radar_forced
     }
 
     /// Push a script/UI message (broadcast + new-message feed).
@@ -421,28 +421,28 @@ impl GameLogic {
         if msg.is_empty() {
             return;
         }
-        self.scripting.script_broadcasts.push(ScriptBroadcast {
+        self.scenario.scripting.script_broadcasts.push(ScriptBroadcast {
             text: msg.clone(),
             expires_at: self.get_total_play_time() + 10.0,
         });
-        self.scripting.new_script_messages.push(msg);
+        self.scenario.scripting.new_script_messages.push(msg);
     }
 
     #[cfg(test)]
     pub fn set_cinematic_text(&mut self, text: Option<String>) {
         if text.is_none() {
-            self.cinematics.cinematic_font = None;
+            self.mission.cinematics.cinematic_font = None;
         }
-        self.cinematics.cinematic_text = text.map(|t| (t, self.get_total_play_time() + 10.0));
+        self.mission.cinematics.cinematic_text = text.map(|t| (t, self.get_total_play_time() + 10.0));
     }
 
     #[cfg(test)]
     pub fn set_military_caption(&mut self, text: Option<String>) {
-        self.cinematics.military_caption = text.map(|t| (t, self.get_total_play_time() + 10.0));
+        self.mission.cinematics.military_caption = text.map(|t| (t, self.get_total_play_time() + 10.0));
     }
 
     pub fn set_radar_forced(&mut self, forced: bool) {
-        self.cinematics.radar_forced = forced;
+        self.mission.cinematics.radar_forced = forced;
     }
 
     /// Snapshot number of active beacons (used by HUD to clear highlights).
@@ -465,6 +465,6 @@ impl GameLogic {
 
     /// Peek beacon placements queued this frame (HUD bloom residual).
     pub fn recent_beacons(&self) -> &[glam::Vec3] {
-        &self.beacons.recent_beacons
+        &self.mission.beacons.recent_beacons
     }
 }

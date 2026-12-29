@@ -757,7 +757,7 @@ impl MainMenu {
         log::info!("MainMenuInit: receiving state borrowed");
 
         if let Some(global) = get_global_data() {
-            global.write().break_the_movie = false;
+            global.write().media.break_the_movie = false;
         }
         log::info!("MainMenuInit: global data updated");
 
@@ -1485,7 +1485,7 @@ impl MainMenu {
 
     fn perform_quit_request(effects: &mut WindowEventEffects<'_>) {
         let windowed = get_global_data()
-            .map(|data| data.read().windowed)
+            .map(|data| data.read().display.windowed)
             .unwrap_or(true);
         if windowed {
             effects.with_main_menu(|menu, effects| menu.confirm_quit(effects));

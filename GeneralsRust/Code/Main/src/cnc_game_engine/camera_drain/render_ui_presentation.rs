@@ -11,8 +11,8 @@ impl CnCGameEngine {
         mut ui_state: crate::ui::GameUIState,
     ) {
         // Render UI finalize.
-        ui_state.minimap_texture_id = self.render_pipeline.get_minimap_texture_id();
-        ui_state.minimap_coordinates = self.render_pipeline.get_minimap_coordinates().cloned();
+        ui_state.minimap_texture_id = self.render.render_pipeline.get_minimap_texture_id();
+        ui_state.minimap_coordinates = self.render.render_pipeline.get_minimap_coordinates().cloned();
         self.update_minimap_viewport(&mut ui_state);
         // Prefer presentation world_env for radar/minimap when a frame is installed.
         let world_bounds = self.presentation_world_bounds();
@@ -25,8 +25,8 @@ impl CnCGameEngine {
         // The UI state's message/event lists describe those same events;
         // forwarding them here would enqueue each notification again.
 
-        ui_state.match_over = self.match_over;
-        if let Some(summary) = &self.victory_summary {
+        ui_state.match_over = self.outcome.match_over;
+        if let Some(summary) = &self.outcome.victory_summary {
             ui_state.victory_summary = Some(summary.clone());
             ui_state.player_outcome = summary
                 .player_results
@@ -38,7 +38,7 @@ impl CnCGameEngine {
             ui_state.player_outcome = None;
         }
         // Retain presentation-overlaid identity for consumers (was dropped each frame).
-        self.last_ui_state = Some(ui_state);
+        self.control.last_ui_state = Some(ui_state);
     }
 
     pub(in crate::cnc_game_engine) fn host_apply_render_ui_presentation_overlays(
@@ -53,22 +53,22 @@ impl CnCGameEngine {
         // Prefer pipeline/last presentation sim clock.
         // Via presentation_or_boot_total_play_time helper.
         ui_state.current_game_time = self.presentation_or_boot_total_play_time();
-        ui_state.fps = self.fps;
-        ui_state.frame_time_ms = if self.fps > 0.0 {
-            1000.0 / self.fps
+        ui_state.fps = self.clock.fps;
+        ui_state.frame_time_ms = if self.clock.fps > 0.0 {
+            1000.0 / self.clock.fps
         } else {
             0.0
         };
         ui_state.performance_score = (ui_state.fps / 60.0).clamp(0.0, 1.5);
-        if let Some(diag) = &self.diagnostics_overlay {
+        if let Some(diag) = &self.overlays.diagnostics_overlay {
             ui_state.diagnostics = Some(diag.clone());
         } else {
             ui_state.diagnostics = Some(DiagnosticsOverlayStats::from_overall(
                 ui_state.performance_score * 100.0,
             ));
         }
-        ui_state.show_debug_overlay = self.show_debug_info;
-        if let Ok(manager) = self.application_assets.lock() {
+        ui_state.show_debug_overlay = self.overlays.show_debug_info;
+        if let Ok(manager) = self.application.application_assets.lock() {
             let stats = manager.get_statistics();
             ui_state.assets_loaded = stats.archive_stats.total_files as u64;
             ui_state.asset_memory_mb = 0.0;
@@ -85,7 +85,7 @@ impl CnCGameEngine {
         // ControlBar selection panel health is presentation-owned.
         // GameUIState is built from PresentationFrame only (no live object walks).
         if let Some(pres) = self
-            .render_pipeline
+            .render.render_pipeline
             .presentation_frame_handle()
             .or_else(|| self.last_presentation_frame.clone())
         {
@@ -114,9 +114,9 @@ impl CnCGameEngine {
         // Neither the shell map nor a pending deployment has an interactive
         // HUD. Binding the faction during loading would leave its shortcut
         // windows behind when a peer times out before the first playable frame.
-        if self.game_client.host_presents_startup()
-            && (frame.game_mode == GameMode::Shell
-                || self.current_state == crate::cnc_game_engine::GameState::Loading)
+        if self.control.game_client.host_presents_startup()
+            && (frame.match_info.game_mode == GameMode::Shell
+                || self.transition.current_state == crate::cnc_game_engine::GameState::Loading)
         {
             return;
         }
@@ -141,7 +141,7 @@ impl CnCGameEngine {
             "Cannot freeze native camera fade: receiving interpreter is unavailable or lent",
         )?;
         self.game_logic.advance_world_animations_for_presentation();
-        let timed = self.runtime_host_update_timings.is_some();
+        let timed = self.host.update_timings.is_some();
         let runtime_heightmap = self.presentation_runtime_heightmap_for_frame();
         let local_id = self.current_player_id;
         let started = timed.then(Instant::now);
@@ -150,7 +150,7 @@ impl CnCGameEngine {
             local_id,
             runtime_heightmap,
             with_victory,
-            self.render_pipeline.vacant_snapshot_storage(),
+            self.render.render_pipeline.vacant_snapshot_storage(),
             self.last_presentation_frame.as_deref(),
         )?;
         frame.apply_display_preferences(
@@ -158,16 +158,16 @@ impl CnCGameEngine {
             self.modern_setting("ModernContrast", 0) != 0,
             self.modern_setting("ModernMotion", 0) != 0,
         );
-        if let Some((timings, started)) = self.runtime_host_update_timings.as_mut().zip(started) {
+        if let Some((timings, started)) = self.host.update_timings.as_mut().zip(started) {
             timings.snapshot_build = started.elapsed();
         }
         #[cfg(feature = "game_client")]
         {
-            self.collapse_dust.observe(&frame, &self.game_logic);
-            self.crash_breakup.observe(&frame, &self.game_logic);
-            self.gunfire.observe(&frame, &self.game_logic);
+            self.effects.collapse_dust.observe(&frame, &self.game_logic);
+            self.effects.crash_breakup.observe(&frame, &self.game_logic);
+            self.effects.gunfire.observe(&frame, &self.game_logic);
             // Initial observation or a rewind can reset the environment.
-            let surfaces = &mut self.world_environment.surfaces;
+            let surfaces = &mut self.effects.world_environment.surfaces;
             surfaces.capture(&frame, &self.game_logic);
             crate::cnc_game_engine::slide_spray::capture(
                 &frame,
@@ -188,10 +188,10 @@ impl CnCGameEngine {
         drain_projectile_streams: bool,
     ) {
         if include_dynamic_lights {
-            frame.dynamic_lights = self.game_client.dynamic_lights().to_vec();
+            frame.dynamic_lights = self.control.game_client.dynamic_lights().to_vec();
         }
-        frame.scene_lines.extend(
-            self.game_client
+        frame.effects.scene_lines.extend(
+            self.control.game_client
                 .render_bridge()
                 .snapshot_visible_scene_lines()
                 .into_iter()
@@ -199,11 +199,11 @@ impl CnCGameEngine {
         );
         if drain_projectile_streams {
             let bridge_streams = self
-                .game_client
+                .control.game_client
                 .render_bridge_mut()
                 .drain_projectile_stream_submissions();
             for submission in bridge_streams {
-                frame.projectile_streams.extend(
+                frame.effects.projectile_streams.extend(
                     crate::presentation_frame::PresentationProjectileStream::from_bridge_submission(
                         submission,
                     ),
@@ -220,11 +220,11 @@ impl CnCGameEngine {
     ) {
         #[cfg(feature = "game_client")]
         {
-            frame.dynamic_lights = self.game_client.dynamic_lights().to_vec();
-            if let Some(map) = self.render_pipeline.native_terrain() {
-                self.world_environment.observe(frame, &self.game_logic, |p| {
+            frame.dynamic_lights = self.control.game_client.dynamic_lights().to_vec();
+            if let Some(map) = self.render.render_pipeline.native_terrain() {
+                self.effects.world_environment.observe(frame, &self.game_logic, |p| {
                     self.game_logic
-                        .environment.ground_surface
+                        .battle.environment.ground_surface
                         .as_ref()
                         .and_then(|surface| surface.at(p.x, p.y))
                         .unwrap_or_else(|| {
@@ -234,8 +234,8 @@ impl CnCGameEngine {
                         })
                 });
             }
-            frame.scene_lines.extend(
-                self.game_client
+            frame.effects.scene_lines.extend(
+                self.control.game_client
                     .owned_tracer_geometry(frame.frame.0)
                     .into_iter()
                     .filter_map(crate::presentation_frame::PresentationSceneLine::from_cpp_desc),
@@ -243,7 +243,7 @@ impl CnCGameEngine {
             self.host_attach_client_bridge_state(frame, false, true);
             // The asset cache is a native service shared with loader workers;
             // only immutable authored texture dimensions cross this boundary.
-            let texture_store = self.application_assets.as_ref();
+            let texture_store = self.application.application_assets.as_ref();
             let texture_aspect = |name: &str| -> Result<f32, String> {
                 let mut manager = texture_store
                     .lock()
@@ -259,11 +259,11 @@ impl CnCGameEngine {
             };
             let logic = &self.game_logic;
             match crate::presentation_frame::freeze_owned_laser_scene_lines(
-                &mut self.game_client,
+                &mut self.control.game_client,
                 &texture_aspect,
                 &mut |x, y| logic.terrain_height_at(glam::Vec3::new(x, 0.0, y)),
             ) {
-                Ok(lines) => frame.scene_lines.extend(lines),
+                Ok(lines) => frame.effects.scene_lines.extend(lines),
                 Err(error) => log::warn!("receiving laser geometry unavailable: {error}"),
             }
         }
@@ -287,8 +287,8 @@ impl CnCGameEngine {
             "Cannot freeze native camera fade: receiving interpreter is unavailable or lent",
         )?;
         // Match-start presentation seed.
-        self.match_damage_applied = 0.0;
-        self.match_kills = 0;
+        self.outcome.match_damage_applied = 0.0;
+        self.outcome.match_kills = 0;
         self.game_logic.feedback.health_events.reset_cumulative();
 
         let runtime_heightmap = self.presentation_runtime_heightmap_for_frame();
@@ -308,7 +308,7 @@ impl CnCGameEngine {
         self.host_apply_presentation_control_bar(&pres, &selection);
         let mut ui = GameUIState::default();
         pres.apply_to_ui_state_with_selection(&mut ui, selection);
-        self.last_ui_state = Some(ui);
+        self.control.last_ui_state = Some(ui);
         self.last_presentation_frame = Some(pres.into());
         // C++ does not evaluate victory on the load frame. A just-seeded
         // alpine/empty world would otherwise stamp match_over and jump to Defeat.
@@ -317,11 +317,11 @@ impl CnCGameEngine {
             .as_mut()
             .map(std::sync::Arc::make_mut)
         {
-            pres.match_over = false;
+            pres.match_info.match_over = false;
         }
-        self.host_match_over = Some(false);
-        self.host_match_boot_victory_condition = Some(None);
-        self.match_over = false;
+        self.match_view.over = Some(false);
+        self.match_view.boot_victory_condition = Some(None);
+        self.outcome.match_over = false;
         #[cfg(feature = "game_client")]
         {
             // A map/load seed can transition directly to InGame before the
@@ -330,7 +330,7 @@ impl CnCGameEngine {
             // candidate ledger has a current key/status/pose rather than
             // silently skipping its C++ clear-frame boundary for one render.
             let presentation_time_frozen =
-                self.presentation_or_boot_time_frozen() || self.game_paused;
+                self.presentation_or_boot_time_frozen() || self.pause.game_paused;
             match self.host_sync_presentation_direct_drawables(presentation_time_frozen) {
                 Ok(()) => {
                     if let Err(error) = self.host_prepare_presentation_materials() {
@@ -431,16 +431,16 @@ impl CnCGameEngine {
             return Ok(());
         };
         let logic_frame = pres.frame.0;
-        let host_epoch = self.host_direct_visual_world_epoch;
-        let draw_module_cache = &self.draw_module_name_cache;
+        let host_epoch = self.render.host_direct_visual_world_epoch;
+        let draw_module_cache = &self.render.draw_module_name_cache;
         let mut audio_locality = game_engine::common::fast_hash::FxHashMap::default();
         let meta_locality = self
-            .last_tick_meta
+            .simulation.last_tick_meta
             .as_deref()
             .filter(|meta| meta.epoch == host_epoch)
             .map(|meta| &meta.audio_locality_by_player);
         // Validate every authored association before mutating GameClient.
-        for direct in &pres.direct_host_drawables {
+        for direct in &pres.poses.direct_host_drawables {
             if direct.resident
                 && direct.authored_client_template_required
                 && direct.receiving_client_template.is_none()
@@ -459,21 +459,21 @@ impl CnCGameEngine {
         }
         let draw_policy =
             super::native_view_effects::receiving_native_drawable_policy_for(&self.game_logic);
-        let cache = &mut self.settled_drawables;
-        let can_retain = self.game_logic.object_content.receiving_module_content.is_some()
-            && cache.viewer == pres.local_player_id
+        let cache = &mut self.render.settled_drawables;
+        let can_retain = self.game_logic.definitions.object_content.receiving_module_content.is_some()
+            && cache.viewer == pres.local.player_id
             && cache.time == draw_policy.time_of_day
-            && cache.sciences == pres.receiving_science_player
+            && cache.sciences == pres.local.receiving_science_player
             && cache.audio == audio_locality;
         let mut retained = Vec::new();
         let mut dirty = Vec::new();
-        for (index, direct) in pres.direct_host_drawables.iter().enumerate() {
+        for (index, direct) in pres.poses.direct_host_drawables.iter().enumerate() {
             if can_retain
                 && direct.resident
                 && let Some(Some((key, old))) = cache.rows.get(index)
                 && old.shares_payload_with(&direct.object)
                 && self
-                    .game_client
+                    .control.game_client
                     .presentation_direct_drawable_state(host_epoch, direct.object.id.0)
                     .is_some_and(|state| state.binding_key == *key)
             {
@@ -497,7 +497,7 @@ impl CnCGameEngine {
                 let audio_player = o.owner_player_id.map(|owner| owner as i32).unwrap_or(-1);
                 let locality = audio_locality[&audio_player];
                 game_client::core::game_client::PresentationDrawableSync {
-                    receiving_science_player: pres.receiving_science_player.clone(),
+                    receiving_science_player: pres.local.receiving_science_player.clone(),
                     object_id: o.id.0,
                     ambient_audio_locality: Some(locality),
                     host_epoch,
@@ -516,7 +516,7 @@ impl CnCGameEngine {
                     model_condition_bits: o.model_condition_bits,
                     body_damage_state: o.damage.body_damage_state,
                     // Overlay residual (vet/construct) on Wave 965 kind/stealth/color/health.
-                    kind_names: Self::presentation_kind_names(&self.kind_name_cache, &o.kind_of),
+                    kind_names: Self::presentation_kind_names(&self.render.kind_name_cache, &o.kind_of),
                     team_color: o.team_color,
                     effectively_stealthed: o.stealth.effectively_stealthed,
                     // C++ StealthUpdate resolves the look for this viewer:
@@ -556,7 +556,7 @@ impl CnCGameEngine {
                         || o.disables.underpowered,
                     // C++ ICON_CARBOMB only when WEAPONSET_CARBOMB && local owner.
                     is_carbomb: o.weapon_set.carbomb
-                        && o.owner_player_id == Some(pres.local_player_id),
+                        && o.owner_player_id == Some(pres.local.player_id),
                     bomb_type: o.explosives.bomb_type,
                     bomb_timer_seconds: o.explosives.bomb_timer_seconds,
                     weapon_bonus_enthusiastic: o.bonuses.enthusiastic,
@@ -590,7 +590,7 @@ impl CnCGameEngine {
                             direct.visual_template_name.as_str()
                         },
                         direct.receiving_visual_draw_models.as_deref(),
-                        Some(self.application_assets.as_ref()),
+                        Some(self.application.application_assets.as_ref()),
                     ),
                     health_box_width: o.bounds.health_box_width,
                     health_box_z_offset: o.bounds.health_box_z_offset,
@@ -603,14 +603,14 @@ impl CnCGameEngine {
                 crate::graphics::render_pipeline::NativeDrawSource::display_resident(direct),
             ))
             .collect();
-        let sync_ms = self.render_pipeline.current_animation_sync_ms();
-        let native_owner = &mut self.render_pipeline;
+        let sync_ms = self.render.render_pipeline.current_animation_sync_ms();
+        let native_owner = &mut self.render.render_pipeline;
         native_owner.bind_native_prop_epoch(host_epoch);
-        let graphics = &mut self.graphics_system;
+        let graphics = &mut self.render.graphics_system;
         let (created, updated, pruned) = if let Some(content) =
-            &mut self.game_logic.object_content.receiving_module_content
+            &mut self.game_logic.definitions.object_content.receiving_module_content
         {
-            self.game_client
+            self.control.game_client
                 .sync_presentation_delta(
                     sync_entries,
                     &retained,
@@ -624,7 +624,7 @@ impl CnCGameEngine {
                 )
                 .map_err(|error| error.to_string())?
         } else {
-            self.game_client
+            self.control.game_client
                 .sync_presentation_drawables_observed(sync_entries, sync_ms, |mutation| {
                     let source = native_sources.get(&mutation.object_id()).copied();
                     native_owner.receive_native_display_mutation(mutation, source, graphics);
@@ -643,16 +643,16 @@ impl CnCGameEngine {
         // and shroud use it. The sync above already installed the position
         // and base transform for new and retained Drawables.
         let direct_bindings = pres
-            .direct_host_drawables
+            .poses.direct_host_drawables
             .iter()
             .filter(|direct| direct.resident)
             .filter_map(|direct| {
                 let object = &direct.object;
                 let binding_key = self
-                    .game_client
+                    .control.game_client
                     .presentation_direct_drawable_state(host_epoch, object.id.0)?
                     .binding_key;
-                self.game_client.admit_drawable_icon_geometry(
+                self.control.game_client.admit_drawable_icon_geometry(
                     binding_key,
                     direct.health_box_position,
                     direct.construction_center_height,
@@ -664,22 +664,22 @@ impl CnCGameEngine {
                 ))
             })
             .collect::<Vec<_>>();
-        self.render_pipeline
+        self.render.render_pipeline
             .admit_native_drawable_bindings(direct_bindings.iter().filter_map(
                 |(object_id, binding_key, _)| {
                     Some((native_sources.remove(object_id)?.identity?, *binding_key))
                 },
             ))
             .map_err(str::to_owned)?;
-        cache.viewer = pres.local_player_id;
+        cache.viewer = pres.local.player_id;
         cache.time = draw_policy.time_of_day;
-        cache.sciences.clone_from(&pres.receiving_science_player);
+        cache.sciences.clone_from(&pres.local.receiving_science_player);
         cache.audio = audio_locality;
         // Retain only quiescent gameplay rows. The shroud, client animation
         // and specialized draw passes still advance on every displayed tick.
         let objects = self.game_logic.host_objects();
         let mut keys = direct_bindings.iter().peekable();
-        for direct in &pres.direct_host_drawables {
+        for direct in &pres.poses.direct_host_drawables {
             let o = &direct.object;
             let key = keys.next_if(|(id, _, _)| *id == o.id.0);
             cache.rows.push(key.and_then(|(_, key, _)| {
@@ -703,16 +703,16 @@ impl CnCGameEngine {
                 },
             );
             let _ = self
-                .game_client
+                .control.game_client
                 .apply_frozen_direct_shroud_statuses(logic_frame, shroud_entries);
         }
         // Freeze specialized state after sync and shroud application. Sharing
         // this small completed bundle never mutates/copies the shared frame.
         if let Some(frame) = self.last_presentation_frame.as_ref() {
-            self.render_pipeline.capture_specialized_draw_inputs(
+            self.render.render_pipeline.capture_specialized_draw_inputs(
                 frame,
-                &self.game_client,
-                self.host_direct_visual_world_epoch,
+                &self.control.game_client,
+                self.render.host_direct_visual_world_epoch,
             );
         }
         Ok(())

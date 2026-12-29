@@ -15,7 +15,7 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
     world.add_ai_opponent(1, Team::USA, crate::ai::AIDifficulty::Medium);
     // Exercise the authored admission, not the constructor's default layout pad.
     world
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&1)
         .unwrap()
@@ -24,10 +24,10 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
     world.get_player_mut(1).unwrap().set_can_build_units(true);
     let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
     ranger.set_cost(225, 0);
-    world.templates.insert(ranger.name.clone(), ranger);
+    world.definitions.templates.insert(ranger.name.clone(), ranger);
     let mut barracks = ThingTemplate::new("AmericaBarracks");
     barracks.set_cost(500, 0).add_kind_of(KindOf::Structure);
-    world.templates.insert(barracks.name.clone(), barracks);
+    world.definitions.templates.insert(barracks.name.clone(), barracks);
     world
         .create_object_for_player("AmericaBarracks", 1, Vec3::ZERO)
         .unwrap();
@@ -40,13 +40,13 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
         .add_kind_of(KindOf::Harvestable)
         .add_kind_of(KindOf::Resource)
         .add_kind_of(KindOf::SupplySource);
-    pile.dock_kind = DockKind::SupplyWarehouse;
-    world.templates.insert(pile.name.clone(), pile);
+    pile.docking.dock_kind = DockKind::SupplyWarehouse;
+    world.definitions.templates.insert(pile.name.clone(), pile);
     let mut center = ThingTemplate::new("AmericaSupplyCenter");
     center
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::SupplyCenter);
-    world.templates.insert(center.name.clone(), center);
+    world.definitions.templates.insert(center.name.clone(), center);
     let warehouse = world
         .create_object("SupplyWarehouse", Team::Neutral, Vec3::new(200.0, 0.0, 0.0))
         .unwrap();
@@ -99,7 +99,7 @@ fn action(kind: ScriptActionType, token_type: ParameterType, token: &str) -> Scr
 }
 
 fn run(engine: &ScriptEngine, world: &mut GameLogic, action: &ScriptAction) {
-    let frame = world.frame;
+    let frame = world.timing.frame;
     engine.friend_execute_action_with_driver(
         action,
         None,
@@ -116,7 +116,7 @@ fn build_and_recruit_use_literal_prototypes_even_with_a_calling_team() {
     for kind in [ScriptActionType::BuildTeam, ScriptActionType::RecruitTeam] {
         let (mut owner, unit, _) = world();
         super::condition_cursor_control_tests::admit(&owner, "OwnedSquad", 77, None);
-        let existing_team = owner.host_object(unit).unwrap().team_instance_id;
+        let existing_team = owner.host_object(unit).unwrap().identity.team_instance_id;
         let instances = owner
             .team_factory
             .lock()
@@ -138,10 +138,10 @@ fn build_and_recruit_use_literal_prototypes_even_with_a_calling_team() {
                 &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
             )
             .unwrap();
-        let ai = &owner.ai_manager.ai_players[&1];
+        let ai = &owner.behavior.ai_manager.ai_players[&1];
         assert!(ai.team_queue.is_empty() && ai.team_ready_queue.is_empty());
         assert_eq!(
-            owner.host_object(unit).unwrap().team_instance_id,
+            owner.host_object(unit).unwrap().identity.team_instance_id,
             existing_team
         );
         assert_eq!(
@@ -164,9 +164,9 @@ fn authored_build_recruit_and_supply_actions_mutate_only_the_borrowed_world() {
     let (peer, peer_unit, peer_warehouse) = world();
     assert_eq!(unit, peer_unit);
     assert_eq!(warehouse, peer_warehouse);
-    let peer_team_before = peer.host_object(peer_unit).unwrap().team_instance_id;
+    let peer_team_before = peer.host_object(peer_unit).unwrap().identity.team_instance_id;
     let peer_before =
-        serde_json::to_vec(&peer.ai_manager.ai_players[&1].capture_queue_persist()).unwrap();
+        serde_json::to_vec(&peer.behavior.ai_manager.ai_players[&1].capture_queue_persist()).unwrap();
     let engine = ScriptEngine::new_in_published_world().unwrap();
     run(
         &engine,
@@ -177,7 +177,7 @@ fn authored_build_recruit_and_supply_actions_mutate_only_the_borrowed_world() {
             "OwnedSquad",
         ),
     );
-    let queued = owner.ai_manager.ai_players[&1]
+    let queued = owner.behavior.ai_manager.ai_players[&1]
         .team_queue
         .front()
         .expect("actual AI build queue");
@@ -193,21 +193,21 @@ fn authored_build_recruit_and_supply_actions_mutate_only_the_borrowed_world() {
         .add_parameter(Parameter::with_real(ParameterType::Real, 250.0))
         .unwrap();
     run(&engine, &mut owner, &recruit);
-    let ready = owner.ai_manager.ai_players[&1]
+    let ready = owner.behavior.ai_manager.ai_players[&1]
         .team_ready_queue
         .front()
         .expect("actual recruited team");
     // CPP AIPlayer.cpp2593-2601 prepends the ready team with NULL workOrders.
     // Its canonical roster, not a duplicate observed list, owns membership.
     assert!(ready.work_orders.is_empty());
-    assert_eq!(ready.frame_started, owner.frame);
+    assert_eq!(ready.frame_started, owner.timing.frame);
     let recruited_id = ready.team_id.expect("exact recruited instance");
     assert_eq!(
-        owner.host_object(unit).unwrap().team_instance_id,
+        owner.host_object(unit).unwrap().identity.team_instance_id,
         Some(recruited_id)
     );
     assert_eq!(
-        owner.host_object(unit).unwrap().team_instance_name,
+        owner.host_object(unit).unwrap().identity.team_instance_name,
         "OwnedSquad"
     );
     assert_eq!(owner.host_object(unit).unwrap().owner_player_id, Some(1));
@@ -220,7 +220,7 @@ fn authored_build_recruit_and_supply_actions_mutate_only_the_borrowed_world() {
         .unwrap();
     assert_eq!(recruited.read().unwrap().get_members(), &[unit.0]);
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().team_instance_id,
+        peer.host_object(peer_unit).unwrap().identity.team_instance_id,
         peer_team_before
     );
     let mut supply = action(
@@ -238,7 +238,7 @@ fn authored_build_recruit_and_supply_actions_mutate_only_the_borrowed_world() {
         .add_parameter(Parameter::with_int(ParameterType::Int, 100))
         .unwrap();
     run(&engine, &mut owner, &supply);
-    let pad = owner.ai_manager.ai_players[&1]
+    let pad = owner.behavior.ai_manager.ai_players[&1]
         .building_queue
         .iter()
         .find(|pad| pad.template_name == "AmericaSupplyCenter")
@@ -246,16 +246,16 @@ fn authored_build_recruit_and_supply_actions_mutate_only_the_borrowed_world() {
     assert!(pad.is_priority);
     assert!((pad.position - Vec3::new(200.0, 0.0, 0.0)).length() < 80.0);
     assert_eq!(
-        serde_json::to_vec(&peer.ai_manager.ai_players[&1].capture_queue_persist()).unwrap(),
+        serde_json::to_vec(&peer.behavior.ai_manager.ai_players[&1].capture_queue_persist()).unwrap(),
         peer_before
     );
     assert!(
         peer.host_object(peer_unit)
             .unwrap()
-            .navigation.requested_destination
+            .motion.navigation.requested_destination
             .is_none()
     );
-    let before = owner.ai_manager.ai_players[&1].team_queue.len();
+    let before = owner.behavior.ai_manager.ai_players[&1].team_queue.len();
     run(
         &engine,
         &mut owner,
@@ -265,7 +265,7 @@ fn authored_build_recruit_and_supply_actions_mutate_only_the_borrowed_world() {
             "MissingPrototype",
         ),
     );
-    assert_eq!(owner.ai_manager.ai_players[&1].team_queue.len(), before);
+    assert_eq!(owner.behavior.ai_manager.ai_players[&1].team_queue.len(), before);
 }
 
 #[test]
@@ -273,7 +273,7 @@ fn supply_script_acquires_enemy_at_deadline_in_only_the_receiving_world() {
     fn prepared_world() -> GameLogic {
         let (mut world, _, _) = world();
         // Only the original rules leave a pile to the enemy for being nearer.
-        world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+        world.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
         let own = world.get_player_mut(1).unwrap();
         own.map_side.is_skirmish_ai = true;
         own.alliance_team = 1;
@@ -282,15 +282,15 @@ fn supply_script_acquires_enemy_at_deadline_in_only_the_receiving_world() {
         world.add_player(enemy);
         let mut structure = ThingTemplate::new("EnemyStructure");
         structure.add_kind_of(KindOf::Structure);
-        world.templates.insert(structure.name.clone(), structure);
+        world.definitions.templates.insert(structure.name.clone(), structure);
         world
             .create_object_for_player("EnemyStructure", 2, Vec3::new(200.0, 0.0, 0.0))
             .unwrap();
-        let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+        let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
         ai.base_center = Vec3::ZERO;
         ai.enemy_player_id = None;
         ai.frame_to_check_enemy = 150;
-        world.frame = 149;
+        world.timing.frame = 149;
         world
     }
 
@@ -315,31 +315,31 @@ fn supply_script_acquires_enemy_at_deadline_in_only_the_receiving_world() {
     // Before the deadline no enemy has been acquired, so the warehouse can
     // be selected. The other same-ID world's controller is untouched.
     run(&engine, &mut first, &supply);
-    assert_eq!(first.ai_manager.ai_players[&1].enemy_player_id, None);
-    assert_eq!(first.ai_manager.ai_players[&1].frame_to_check_enemy, 150);
-    assert!(first.ai_manager.ai_players[&1]
+    assert_eq!(first.behavior.ai_manager.ai_players[&1].enemy_player_id, None);
+    assert_eq!(first.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 150);
+    assert!(first.behavior.ai_manager.ai_players[&1]
         .building_queue
         .iter()
         .any(|pad| pad.template_name == "AmericaSupplyCenter"));
-    assert!(second.ai_manager.ai_players[&1].building_queue.is_empty());
-    assert_eq!(second.ai_manager.ai_players[&1].frame_to_check_enemy, 150);
-    first.ai_manager.ai_players.get_mut(&1).unwrap().building_queue.clear();
+    assert!(second.behavior.ai_manager.ai_players[&1].building_queue.is_empty());
+    assert_eq!(second.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 150);
+    first.behavior.ai_manager.ai_players.get_mut(&1).unwrap().building_queue.clear();
 
     // At the boundary the same real action acquires the enemy before supply
     // selection; its structure at the warehouse makes that warehouse unsafe.
-    first.frame = 150;
+    first.timing.frame = 150;
     run(&engine, &mut first, &supply);
-    assert_eq!(first.ai_manager.ai_players[&1].enemy_player_id, Some(2));
-    assert_eq!(first.ai_manager.ai_players[&1].frame_to_check_enemy, 300);
-    assert!(first.ai_manager.ai_players[&1].building_queue.is_empty());
-    assert_eq!(second.ai_manager.ai_players[&1].enemy_player_id, None);
-    assert_eq!(second.ai_manager.ai_players[&1].frame_to_check_enemy, 150);
+    assert_eq!(first.behavior.ai_manager.ai_players[&1].enemy_player_id, Some(2));
+    assert_eq!(first.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 300);
+    assert!(first.behavior.ai_manager.ai_players[&1].building_queue.is_empty());
+    assert_eq!(second.behavior.ai_manager.ai_players[&1].enemy_player_id, None);
+    assert_eq!(second.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 150);
 
-    second.frame = 150;
+    second.timing.frame = 150;
     run(&engine, &mut second, &supply);
-    assert_eq!(second.ai_manager.ai_players[&1].enemy_player_id, Some(2));
-    assert_eq!(second.ai_manager.ai_players[&1].frame_to_check_enemy, 300);
-    assert!(second.ai_manager.ai_players[&1].building_queue.is_empty());
+    assert_eq!(second.behavior.ai_manager.ai_players[&1].enemy_player_id, Some(2));
+    assert_eq!(second.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 300);
+    assert!(second.behavior.ai_manager.ai_players[&1].building_queue.is_empty());
 }
 
 #[test]
@@ -356,7 +356,7 @@ fn ai_match_phase_queues_research_only_after_the_authored_action() {
     owner.get_player_mut(1).unwrap().science_purchase_points = 0;
     let money_before = owner.get_player(1).unwrap().effective_supplies();
 
-    owner.frame = 2;
+    owner.timing.frame = 2;
     crate::ai::AIManager::update_owned_with_effects(&mut owner, 2.0 / 30.0, &mut Default::default())
         .unwrap();
     assert_eq!(
@@ -368,7 +368,7 @@ fn ai_match_phase_queues_research_only_after_the_authored_action() {
         owner
             .host_object(producer)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue
@@ -394,7 +394,7 @@ fn ai_match_phase_queues_research_only_after_the_authored_action() {
     let queue = &owner
         .host_object(producer)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap()
         .production_queue;
@@ -464,9 +464,9 @@ fn ordinary_script_supply_uses_warehouse_and_script_enemy_context_for_priority_r
         .set_map_relationship(3, Relationship::Allies);
     world.get_player_mut(1).unwrap().can_build_base = false;
     world
-        .ai_manager
+        .behavior.ai_manager
         .add_ai_player(1, Team::USA, AIDifficulty::Medium);
-    let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+    let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
     ai.building_queue.clear();
     ai.base_center = Vec3::ZERO;
     ai.enemy_player_id = Some(5);
@@ -541,7 +541,7 @@ fn ordinary_script_supply_uses_warehouse_and_script_enemy_context_for_priority_r
         &mut world,
         &supply_action("CampaignSupplyCenter", 550),
     );
-    let ai = &world.ai_manager.ai_players[&1];
+    let ai = &world.behavior.ai_manager.ai_players[&1];
     assert_eq!(ai.capture_queue_persist().current_warehouse_id, Some(warehouse.0));
     let [site] = ai.building_queue.as_slice() else {
         panic!("expected a single supply site");
@@ -563,14 +563,14 @@ fn ordinary_script_supply_uses_warehouse_and_script_enemy_context_for_priority_r
         .unwrap()
         .set_warehouse_boxes(9);
     let guard = supply_action("CampaignSupplyGuard", 550);
-    let context = generals_sim::scripting::context::ScriptContext::at_frame(world.frame);
+    let context = generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame);
     engine.friend_execute_action_with_driver(
         &guard,
         Some(caller),
         context,
         &mut HostScriptExecutionDriver::new(&mut world),
     );
-    let ai = &world.ai_manager.ai_players[&1];
+    let ai = &world.behavior.ai_manager.ai_players[&1];
     assert_eq!(ai.capture_queue_persist().current_warehouse_id, Some(warehouse.0));
     let [guard_site, supply_site] = ai.building_queue.as_slice() else {
         panic!("the defensive row should precede the supply row");
@@ -588,14 +588,14 @@ fn ordinary_script_supply_uses_warehouse_and_script_enemy_context_for_priority_r
     world
         .create_object_for_player("CampaignSupplyCover", 3, Vec3::new(190.0, 0.0, -80.0))
         .unwrap();
-    let context = generals_sim::scripting::context::ScriptContext::at_frame(world.frame);
+    let context = generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame);
     engine.friend_execute_action_with_driver(
         &guard,
         Some(caller),
         context,
         &mut HostScriptExecutionDriver::new(&mut world),
     );
-    let ai = &world.ai_manager.ai_players[&1];
+    let ai = &world.behavior.ai_manager.ai_players[&1];
     assert_eq!(ai.building_queue.len(), 3);
     assert_eq!(ai.building_queue[0].position, Vec3::new(190.0, 0.0, -80.0));
     assert_eq!(ai.ordinary_timing.unwrap().build_delay, 11);
@@ -631,9 +631,9 @@ fn ordinary_script_nearest_team_queues_one_typed_priority_pad_only_after_relocat
     player.can_build_base = false;
     world.add_player(player);
     world
-        .ai_manager
+        .behavior.ai_manager
         .add_ai_player(1, Team::USA, AIDifficulty::Medium);
-    let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+    let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
     ai.building_queue = vec![AIBuildingInfo::new(
         "NearestTeamBlocker".into(),
         Vec3::new(-100.0, 0.0, -100.0),
@@ -694,14 +694,14 @@ fn ordinary_script_nearest_team_queues_one_typed_priority_pad_only_after_relocat
         .unwrap();
 
     run(&engine, &mut world, &nearest);
-    assert_eq!(world.ai_manager.ai_players[&1].building_queue.len(), 1);
+    assert_eq!(world.behavior.ai_manager.ai_players[&1].building_queue.len(), 1);
 
     world
         .create_object_for_player("NearestTeamBlocker", 1, position)
         .unwrap();
     run(&engine, &mut world, &nearest);
 
-    let ai = &world.ai_manager.ai_players[&1];
+    let ai = &world.behavior.ai_manager.ai_players[&1];
     let [pad, previous] = ai.building_queue.as_slice() else {
         panic!("a relocated priority row should precede the old row");
     };
@@ -731,7 +731,7 @@ fn upgrade_and_nearest_team_actions_apply_immediately_to_actual_owner() {
     assert_eq!(unit, peer_unit);
     admit(&owner, "NearestOwnedTeam", 77, Some(unit));
     admit(&peer, "NearestOwnedTeam", 77, Some(peer_unit));
-    let before = peer.ai_manager.ai_players[&1].building_queue.len();
+    let before = peer.behavior.ai_manager.ai_players[&1].building_queue.len();
     let engine = ScriptEngine::new_in_published_world().unwrap();
     let mut nearest = action(
         ScriptActionType::AiPlayerBuildTypeNearestTeam,
@@ -751,7 +751,7 @@ fn upgrade_and_nearest_team_actions_apply_immediately_to_actual_owner() {
         ))
         .unwrap();
     run(&engine, &mut owner, &nearest);
-    let pad = owner.ai_manager.ai_players[&1]
+    let pad = owner.behavior.ai_manager.ai_players[&1]
         .building_queue
         .last()
         .unwrap();
@@ -760,7 +760,7 @@ fn upgrade_and_nearest_team_actions_apply_immediately_to_actual_owner() {
         pad.position,
         owner.host_object(unit).unwrap().get_position()
     );
-    assert_eq!(peer.ai_manager.ai_players[&1].building_queue.len(), before);
+    assert_eq!(peer.behavior.ai_manager.ai_players[&1].building_queue.len(), before);
     let mut upgrade = action(
         ScriptActionType::AiPlayerBuildUpgrade,
         ParameterType::Side,
@@ -785,8 +785,8 @@ fn upgrade_and_nearest_team_actions_apply_immediately_to_actual_owner() {
             .unwrap()
             .has_queued_upgrade("Upgrade_AmericaRangerCaptureBuilding")
     );
-    assert_eq!(owner.ai_manager.ai_players[&1].activity_count, 1);
-    assert_eq!(owner.ai_manager.ai_players.len(), 1);
+    assert_eq!(owner.behavior.ai_manager.ai_players[&1].activity_count, 1);
+    assert_eq!(owner.behavior.ai_manager.ai_players.len(), 1);
     let money = owner.get_player(1).unwrap().resources.supplies;
     run(&engine, &mut owner, &upgrade);
     assert_eq!(owner.get_player(1).unwrap().resources.supplies, money); // already queued admission rejected
@@ -819,7 +819,7 @@ fn approach_move_uses_owned_team_and_owned_enemy_numbered_waypoint() {
                 bi_directional: false,
             });
         logic
-            .world_services
+            .services.world_services
             .terrain()
             .write()
             .unwrap()
@@ -839,8 +839,8 @@ fn approach_move_uses_owned_team_and_owned_enemy_numbered_waypoint() {
     let engine = ScriptEngine::new_in_published_world().unwrap();
     run(&engine, &mut owner, &action);
     assert_eq!(owner.ai_group_members_of(unit), Some(vec![unit]));
-    assert_eq!(owner.host_object(unit).unwrap().navigation.requested_destination, None);
-    let context = generals_sim::scripting::context::ScriptContext::at_frame(owner.frame);
+    assert_eq!(owner.host_object(unit).unwrap().motion.navigation.requested_destination, None);
+    let context = generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame);
     engine
         .friend_execute_action_with_driver_checked(
             &action,
@@ -850,7 +850,7 @@ fn approach_move_uses_owned_team_and_owned_enemy_numbered_waypoint() {
         )
         .unwrap();
     assert_eq!(
-        owner.host_object(unit).unwrap().navigation.requested_destination,
+        owner.host_object(unit).unwrap().motion.navigation.requested_destination,
         Some(Vec3::new(200.0, 0.0, 60.0))
     );
     assert_eq!(
@@ -858,7 +858,7 @@ fn approach_move_uses_owned_team_and_owned_enemy_numbered_waypoint() {
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().navigation.requested_destination,
+        peer.host_object(peer_unit).unwrap().motion.navigation.requested_destination,
         None
     );
 }
@@ -872,12 +872,12 @@ fn front_defense_script_admits_actual_layout_row_in_supplied_ai() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBaseDefense)
         .set_health(1000.0);
-    owner.templates.insert(defense.name.clone(), defense);
-    owner.bounds.world_min = Vec3::splat(-1000.0);
-    owner.bounds.world_max = Vec3::splat(1000.0);
-    owner.ai_manager.ai_players.get_mut(&1).unwrap().base_center = Vec3::ZERO;
-    let before = owner.ai_manager.ai_players[&1].building_queue.len();
-    let peer_before = peer.ai_manager.ai_players[&1].building_queue.len();
+    owner.definitions.templates.insert(defense.name.clone(), defense);
+    owner.battle.bounds.world_min = Vec3::splat(-1000.0);
+    owner.battle.bounds.world_max = Vec3::splat(1000.0);
+    owner.behavior.ai_manager.ai_players.get_mut(&1).unwrap().base_center = Vec3::ZERO;
+    let before = owner.behavior.ai_manager.ai_players[&1].building_queue.len();
+    let peer_before = peer.behavior.ai_manager.ai_players[&1].building_queue.len();
     let engine = ScriptEngine::new_in_published_world().unwrap();
     super::condition_cursor_control_tests::admit(&owner, "DefenseCaller", 77, None);
     engine.friend_execute_action_with_driver(
@@ -891,11 +891,11 @@ fn front_defense_script_admits_actual_layout_row_in_supplied_ai() {
         &mut HostScriptExecutionDriver::new(&mut owner),
     );
     assert_eq!(
-        owner.ai_manager.ai_players[&1].building_queue.len(),
+        owner.behavior.ai_manager.ai_players[&1].building_queue.len(),
         before + 1
     );
     assert_eq!(
-        owner.ai_manager.ai_players[&1]
+        owner.behavior.ai_manager.ai_players[&1]
             .building_queue
             .last()
             .unwrap()
@@ -903,7 +903,7 @@ fn front_defense_script_admits_actual_layout_row_in_supplied_ai() {
         "OwnedDefense"
     );
     assert_eq!(
-        peer.ai_manager.ai_players[&1].building_queue.len(),
+        peer.behavior.ai_manager.ai_players[&1].building_queue.len(),
         peer_before
     );
 }
@@ -932,7 +932,7 @@ fn panic_action_uses_actual_team_member_and_own_closest_waypoint() {
                 });
         }
         logic
-            .world_services
+            .services.world_services
             .terrain()
             .write()
             .unwrap()
@@ -982,7 +982,7 @@ fn partial_button_filters_actual_valid_members_before_percentage_without_readine
             .host_object_mut(id)
             .unwrap()
             .template_mut()
-            .special_power_modules
+            .powers.special_power_modules
             .push(SpecialPowerModuleMetadata {
                 source_index: 0,
                 module_tag: None,
@@ -1057,7 +1057,7 @@ fn partial_authored_button_executes_actual_power_for_first_valid_owned_team_memb
             .host_object_mut(id)
             .unwrap()
             .template_mut()
-            .special_power_modules
+            .powers.special_power_modules
             .push(SpecialPowerModuleMetadata {
                 source_index: 0,
                 module_tag: None,
@@ -1104,12 +1104,12 @@ fn partial_authored_button_executes_actual_power_for_first_valid_owned_team_memb
             None,
         )
         .unwrap();
-    assert_eq!(owner.recon.cia_intelligence.activations(), 1);
+    assert_eq!(owner.special_ops.recon.cia_intelligence.activations(), 1);
     assert_eq!(
-        owner.recon.cia_intelligence.active_scans()[0].caster_id,
+        owner.special_ops.recon.cia_intelligence.active_scans()[0].caster_id,
         Some(first)
     );
-    assert_eq!(peer.recon.cia_intelligence.activations(), 0);
+    assert_eq!(peer.special_ops.recon.cia_intelligence.activations(), 0);
     assert!(owner.host_object(first).unwrap().special_power_countdown_seconds(&SpecialPowerType::CiaIntelligence) > 0.0);
     assert_eq!(owner.host_object(second).unwrap().special_power_countdown_seconds(&SpecialPowerType::CiaIntelligence), 0.0);
 }

@@ -12,7 +12,7 @@ fn world(offset: Vec3) -> GameLogic {
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
     let mut victim = Object::new(template, VICTIM, Team::USA);
     victim.set_position(offset);
-    victim.physics.physics_mass = 1.0;
+    victim.motion.physics.physics_mass = 1.0;
     world.objects.insert(VICTIM, victim);
     let mut source = Object::new(ThingTemplate::new("OwnedShockSource"), SOURCE, Team::China);
     source.set_position(Vec3::ZERO);
@@ -61,7 +61,7 @@ fn assert_shock_acceleration(world: &GameLogic, expected: Vec3) {
     // PhysicsUpdate.cpp:342-349 admits shock as a force. The observable at
     // damage admission is pending acceleration; velocity changes only in the
     // next Physics Euler phase.
-    let actual = world.objects[&VICTIM].physics.pending_velocity_change / generals_sim::time::LOGIC_FRAMES_PER_SECOND;
+    let actual = world.objects[&VICTIM].motion.physics.pending_velocity_change / generals_sim::time::LOGIC_FRAMES_PER_SECOND;
     assert!(
         (actual - expected).length() < 0.001,
         "expected {expected:?}, got {actual:?}"
@@ -75,8 +75,8 @@ fn coincident_owned_area_tapers_unit_up_and_leaves_peer_world_untouched() {
     blast(&mut owner);
     assert_shock_acceleration(&owner, Vec3::new(0.0, 30.0, 0.0));
     assert_shock_acceleration(&peer, Vec3::ZERO);
-    assert_eq!(peer.objects[&VICTIM].health.current, 100.0);
-    assert!(owner.objects[&VICTIM].health.current < 100.0);
+    assert_eq!(peer.objects[&VICTIM].active_body_ledger.health.current, 100.0);
+    assert!(owner.objects[&VICTIM].active_body_ledger.health.current < 100.0);
 }
 
 #[test]
@@ -108,8 +108,8 @@ fn battle_bus_second_life_consumes_one_logic_rng_draw_like_cpp() {
     tmpl.add_kind_of(KindOf::Vehicle).set_health(50.0);
     let mut bus = Object::new(tmpl, VICTIM, Team::GLA);
     bus.install_battle_bus_transport();
-    bus.health.maximum = 50.0;
-    bus.health.current = 50.0;
+    bus.active_body_ledger.health.maximum = 50.0;
+    bus.active_body_ledger.health.current = 50.0;
     world.objects.insert(VICTIM, bus);
 
     // Drop into ReallyDamaged first so the subsequent lethal hit triggers only
@@ -128,9 +128,9 @@ fn battle_bus_second_life_consumes_one_logic_rng_draw_like_cpp() {
         .unwrap()
         .unwrap();
 
-    let before_seed = world.logic_random.snapshot().seed_words();
+    let before_seed = world.timing.logic_random.snapshot().seed_words();
     let expected_rng =
-        game_engine::common::random_value::SessionRandom::from_state(world.logic_random.snapshot());
+        game_engine::common::random_value::SessionRandom::from_state(world.timing.logic_random.snapshot());
     let _ = expected_rng.next_int(1, 1);
     let expected_seed = expected_rng.snapshot().seed_words();
 
@@ -147,8 +147,8 @@ fn battle_bus_second_life_consumes_one_logic_rng_draw_like_cpp() {
         .unwrap()
         .unwrap();
     assert!(!res.destroyed);
-    assert!(world.objects[&VICTIM].upgrades.armor_set_second_life);
-    let after_seed = world.logic_random.snapshot().seed_words();
+    assert!(world.objects[&VICTIM].armament.upgrades.armor_set_second_life);
+    let after_seed = world.timing.logic_random.snapshot().seed_words();
     assert_ne!(
         after_seed, before_seed,
         "UndeadBody::startSecondLife must advance logic_random"
@@ -170,14 +170,14 @@ fn stationary_rider_change_kill_pilot_evacuates_scuttles_and_kills_rider() {
     let mut bike_tmpl = ThingTemplate::new("GLAVehicleCombatBike");
     bike_tmpl.add_kind_of(KindOf::Vehicle).set_health(150.0);
     let mut bike = Object::new(bike_tmpl, VICTIM, Team::GLA);
-    bike.passengers.is_combat_cycle_transport = true;
+    bike.transit.passengers.is_combat_cycle_transport = true;
     bike.status.moving = false;
     let rider_id = ObjectId(903);
     let mut rider_tmpl = ThingTemplate::new("GLAInfantryRebel");
     rider_tmpl.add_kind_of(KindOf::Infantry).set_health(100.0);
     let mut rider = Object::new(rider_tmpl, rider_id, Team::GLA);
-    rider.contained_by = Some(VICTIM);
-    bike.occupants.push(rider_id);
+    rider.transit.contained_by = Some(VICTIM);
+    bike.transit.occupants.push(rider_id);
     world.objects.insert(VICTIM, bike);
     world.objects.insert(rider_id, rider);
 
@@ -199,7 +199,7 @@ fn stationary_rider_change_kill_pilot_evacuates_scuttles_and_kills_rider() {
         "stationary bike is scuttled, not immediately destroyed"
     );
     assert!(world.objects[&VICTIM].rider_change.is_scuttled());
-    assert!(world.objects[&VICTIM].occupants.is_empty());
+    assert!(world.objects[&VICTIM].transit.occupants.is_empty());
     assert!(
         world
             .objects
@@ -219,7 +219,7 @@ fn special_non_hp_damage_types_queue_under_attack_like_cpp() {
     ] {
         let mut world = world(Vec3::ZERO);
         if damage_type.is_subdual() {
-            world.objects.get_mut(&VICTIM).unwrap().subdual_damage_cap = 200.0;
+            world.objects.get_mut(&VICTIM).unwrap().active_body_ledger.subdual_damage_cap = 200.0;
         }
         let event = DamageEvent::Direct {
             target_id: VICTIM,
@@ -236,7 +236,7 @@ fn special_non_hp_damage_types_queue_under_attack_like_cpp() {
                 &mut crate::game_logic::ScriptPresentationEffects::default(),
             )
             .unwrap();
-        let queued = world.combat_system.take_pending_under_attack();
+        let queued = world.weapons.combat_system.take_pending_under_attack();
         assert_eq!(
             queued,
             vec![VICTIM],
@@ -250,12 +250,12 @@ fn highlander_pre_damage_clamp_applies_to_special_branches() {
     let mut world = GameLogic::new();
     let mut tmpl = ThingTemplate::new("HighlanderTarget");
     tmpl.add_kind_of(KindOf::Vehicle).set_health(10.0);
-    tmpl.highlander_body = true;
+    tmpl.body.highlander_body = true;
     let mut target = Object::new(tmpl, VICTIM, Team::USA);
     target.install_highlander_body();
-    target.subdual_damage_cap = 100.0;
-    target.health.current = 10.0;
-    target.health.maximum = 10.0;
+    target.active_body_ledger.subdual_damage_cap = 100.0;
+    target.active_body_ledger.health.current = 10.0;
+    target.active_body_ledger.health.maximum = 10.0;
     world.objects.insert(VICTIM, target);
 
     // Subdual damage of 50 must be clamped to health - 1 = 9 before ActiveBody applies it.
@@ -273,20 +273,20 @@ fn highlander_pre_damage_clamp_applies_to_special_branches() {
         .unwrap()
         .unwrap();
     assert!((res.actual_damage_dealt - 9.0).abs() < 1e-3);
-    assert!((world.objects[&VICTIM].subdual_damage - 9.0).abs() < 1e-3);
+    assert!((world.objects[&VICTIM].active_body_ledger.subdual_damage - 9.0).abs() < 1e-3);
 }
 
 #[test]
 fn near_misses_follow_the_detonation_instead_of_the_aim_point() {
     let mut world = world(Vec3::X * 500.);
-    world.motion_rules = MotionRules::Enhanced;
+    world.rules.motion_rules = MotionRules::Enhanced;
     let mut template = ThingTemplate::new("Rifleman");
     template.add_kind_of(KindOf::Infantry).set_health(100.);
     let origin = Vec3::X * 80.;
     for (id, at) in [(903, Vec3::X * 3.), (904, origin - Vec3::X * 3.)] {
         let mut soldier = Object::new(template.clone(), ObjectId(id), Team::USA);
         soldier.set_position(at);
-        soldier.physics.physics_mass = 1.;
+        soldier.motion.physics.physics_mass = 1.;
         world.objects.insert(ObjectId(id), soldier);
     }
     let mut event = blast_event();
@@ -295,10 +295,10 @@ fn near_misses_follow_the_detonation_instead_of_the_aim_point() {
         *radius_source_pose = Some((origin, (1., 0.)));
     }
     world.apply_owned_combat_damage_with_effects(&event, &mut Default::default()).unwrap();
-    assert_eq!(world.objects[&ObjectId(903)].physics.pending_velocity_change, Vec3::ZERO);
+    assert_eq!(world.objects[&ObjectId(903)].motion.physics.pending_velocity_change, Vec3::ZERO);
     let shaken = &world.objects[&ObjectId(904)];
-    assert_eq!(shaken.health.current, 100.);
-    assert!(shaken.physics.pending_velocity_change.x < 0. && shaken.physics.pending_velocity_change.y > 0.);
+    assert_eq!(shaken.active_body_ledger.health.current, 100.);
+    assert!(shaken.motion.physics.pending_velocity_change.x < 0. && shaken.motion.physics.pending_velocity_change.y > 0.);
 }
 
 #[test]
@@ -306,17 +306,17 @@ fn enhanced_near_miss_shakes_infantry_without_damage_and_classic_ignores_it() {
     use generals_sim::world_rules::MotionRules;
     let shaken = |rules: MotionRules, kind: KindOf| {
         let mut world = world(Vec3::new(500., 0., 0.));
-        world.motion_rules = rules;
+        world.rules.motion_rules = rules;
         let mut template = ThingTemplate::new("NearMissRifleman");
         template.add_kind_of(kind).set_health(100.0);
         let mut soldier = Object::new(template, ObjectId(903), Team::USA);
         soldier.set_position(Vec3::new(3.0, 0.0, 0.0));
-        soldier.physics.physics_mass = 1.0;
+        soldier.motion.physics.physics_mass = 1.0;
         world.objects.insert(ObjectId(903), soldier);
         blast(&mut world);
         let soldier = &world.objects[&ObjectId(903)];
-        assert_eq!(soldier.health.current, 100.0, "a near miss never damages");
-        soldier.physics.pending_velocity_change / generals_sim::time::LOGIC_FRAMES_PER_SECOND
+        assert_eq!(soldier.active_body_ledger.health.current, 100.0, "a near miss never damages");
+        soldier.motion.physics.pending_velocity_change / generals_sim::time::LOGIC_FRAMES_PER_SECOND
     };
     let push = shaken(MotionRules::Enhanced, KindOf::Infantry);
     assert!(
@@ -418,7 +418,7 @@ fn combined_field_breaks_support_toward_the_epicenter_before_instant_release() {
             &mut Default::default(),
         )
         .unwrap();
-    let pieces = world.environment.landscape.transport.patches();
+    let pieces = world.battle.environment.landscape.transport.patches();
     assert_eq!(pieces.len(), 6);
     assert!(
         pieces
@@ -441,10 +441,10 @@ fn facade_sheds_once_per_damage_band_and_balanced_support_settles_vertically() {
     }
     let wall = world.host_object(shelter).unwrap();
     assert_eq!(
-        wall.damage.section_damage[0],
-        wall.health.maximum - wall.health.current
+        wall.condition.damage.section_damage[0],
+        wall.active_body_ledger.health.maximum - wall.active_body_ledger.health.current
     );
-    let pieces = world.environment.landscape.transport.patches();
+    let pieces = world.battle.environment.landscape.transport.patches();
     assert_eq!(pieces.len(), 1);
     // Shelter is 0.6 units wide along X and 6 along Z.
     let reach = pieces[0].at.x - wall.get_position().x;
@@ -453,10 +453,10 @@ fn facade_sheds_once_per_damage_band_and_balanced_support_settles_vertically() {
         "{reach}"
     );
     let wall = world.objects.get_mut(&shelter).unwrap();
-    wall.health.current = wall.health.maximum * 0.4;
+    wall.active_body_ledger.health.current = wall.active_body_ledger.health.maximum * 0.4;
     let [lean, lateral] = wall.presentation_collapse_lean();
     assert!(lean > 0. && lateral.abs() < 0.0001);
-    wall.health.current = wall.health.maximum;
+    wall.active_body_ledger.health.current = wall.active_body_ledger.health.maximum;
     assert_eq!(wall.presentation_collapse_lean(), [0., 0.]);
     assert_eq!(weakened_side(&[5., 5., 0., 0.]), None);
     let diagonal = weakened_side(&[4., 0., 4., 0.]).unwrap();
@@ -475,7 +475,7 @@ fn enhanced_structures_remember_which_side_a_blast_broke() {
             .update_owned_partition_with_effects(&mut Default::default())
             .unwrap();
         shelter_blast(&mut world, shooter);
-        let sections = world.host_object(shelter).unwrap().damage.section_damage;
+        let sections = world.host_object(shelter).unwrap().condition.damage.section_damage;
         if rules.enhanced() {
             assert!(sections[0] > 0. && sections[1..] == [0.; 3], "{sections:?}");
             assert_eq!(weakened_side(&sections), Some([1., 0.]));
@@ -506,21 +506,21 @@ fn blast_load_fells_exposed_trees_outward_and_spares_sheltered_or_distant_trees(
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
     shelter_blast(&mut world, shooter);
-    let fall = |id| world.objects[&id].collapse.topple_data.as_ref().unwrap();
+    let fall = |id| world.objects[&id].display.collapse.topple_data.as_ref().unwrap();
     assert_eq!(fall(open).state, HostToppleState::Falling);
     assert!(fall(open).dir_x > 0.99 && fall(near).dir_y < -0.99);
     assert!(fall(near).angular_velocity > fall(open).angular_velocity);
     for id in [hidden, far] {
         assert!(
             world.objects[&id]
-                .collapse.topple_data
+                .display.collapse.topple_data
                 .as_ref()
                 .is_none_or(|t| t.is_able_to_be_toppled())
         );
         assert_eq!(health(&world, id), 50.);
     }
     for _ in 0..90 {
-        world.frame += 1;
+        world.timing.frame += 1;
         world.update_ai(&[open, near], 1. / 30.).unwrap();
     }
     shelter_blast(&mut world, shooter);
@@ -528,7 +528,7 @@ fn blast_load_fells_exposed_trees_outward_and_spares_sheltered_or_distant_trees(
         let tree = &world.objects[&id];
         assert!(tree.is_alive());
         assert_eq!(
-            tree.collapse.topple_data.as_ref().unwrap().state,
+            tree.display.collapse.topple_data.as_ref().unwrap().state,
             HostToppleState::Down
         );
     }
@@ -623,11 +623,11 @@ fn aurora_dive_and_delayed_fuel_air_use_the_same_cover_and_pressure() {
         world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
         let bomb = HostAuroraBombKind::Standard;
         if dive {
-            world.bombs.aurora_bombs.queue(bomb, launcher, Team::USA, CENTER, 0);
-            world.frame = bomb.impact_delay_frames() - 1;
+            world.weapons.bombs.aurora_bombs.queue(bomb, launcher, Team::USA, CENTER, 0);
+            world.timing.frame = bomb.impact_delay_frames() - 1;
             world.update_aurora_bombs().unwrap();
-            assert!(world.environment.atmosphere.fronts().is_empty());
-            world.frame += 1;
+            assert!(world.battle.environment.atmosphere.fronts().is_empty());
+            world.timing.frame += 1;
             world.update_aurora_bombs().unwrap();
         } else {
             world.apply_fuel_air_radius_damage(
@@ -639,7 +639,7 @@ fn aurora_dive_and_delayed_fuel_air_use_the_same_cover_and_pressure() {
         assert!(exposed > 0. && (health(&world, open) - health(&world, wall)).abs() < 0.01);
         assert!((sheltered - exposed * GameLogic::wall_transmission(bomb.radius(), 1)).abs() < 0.01,
             "dive={dive}, exposed={exposed}, sheltered={sheltered}");
-        assert_eq!(world.environment.atmosphere.fronts().len(), 1);
+        assert_eq!(world.battle.environment.atmosphere.fronts().len(), 1);
     }
 }
 
@@ -654,16 +654,16 @@ fn empty_river_accepts_missile_toxin_and_transports_it_beyond_the_blast() {
         SOURCE, None, Team::GLA, at, 80., 8., DamageType::Toxin,
     ).unwrap();
     assert_eq!(hits, 0);
-    let cell = world.environment.landscape.ground.sample(at.xz());
+    let cell = world.battle.environment.landscape.ground.sample(at.xz());
     assert_eq!((cell.gas, cell.dissolved), (0., 1.));
-    assert!(world.environment.atmosphere.fronts().is_empty());
+    assert!(world.battle.environment.atmosphere.fronts().is_empty());
     let next = at + Vec3::X * SPAN;
-    assert_eq!(world.environment.landscape.ground.sample(next.xz()).dissolved, 0.);
+    assert_eq!(world.battle.environment.landscape.ground.sample(next.xz()).dissolved, 0.);
     world.advance_landscape(3, 0.);
-    assert!(world.environment.landscape.ground.sample(next.xz()).dissolved > 0.);
+    assert!(world.battle.environment.landscape.ground.sample(next.xz()).dissolved > 0.);
     world.surface_impact(next, 4., DamageType::HazardCleanup, 0., false, Default::default());
-    assert_eq!(world.environment.landscape.ground.sample(next.xz()).dissolved, 0.);
-    assert!(world.environment.landscape.ground.sample(at.xz()).dissolved > 0.);
+    assert_eq!(world.battle.environment.landscape.ground.sample(next.xz()).dissolved, 0.);
+    assert!(world.battle.environment.landscape.ground.sample(at.xz()).dissolved > 0.);
 }
 
 #[test]
@@ -672,19 +672,19 @@ fn scud_field_seeds_river_once_without_a_target_or_field_template() {
     let mut world = consequence_world(MotionRules::Enhanced);
     crate::game_logic::atmosphere::river(&mut world);
     let at = CENTER.with_y(20.);
-    let field = world.special_power_strikes.spawn_scud_poison_field(
+    let field = world.special_ops.special_power_strikes.spawn_scud_poison_field(
         SOURCE, Team::GLA, at, 0, 0,
     );
     world.spawn_anthrax_toxin_field_objects_for_new_fields();
-    assert!(world.special_power_strikes.toxin_fields().iter()
+    assert!(world.special_ops.special_power_strikes.toxin_fields().iter()
         .any(|f| f.id == field && f.object_id.is_none()));
-    assert!(world.special_power_strikes.toxin_spawned_this_frame().is_empty());
-    let once = world.environment.landscape.spreads.clone();
+    assert!(world.special_ops.special_power_strikes.toxin_spawned_this_frame().is_empty());
+    let once = world.battle.environment.landscape.spreads.clone();
     assert_eq!(once.len(), 1);
     world.spawn_anthrax_toxin_field_objects_for_new_fields();
-    assert_eq!(world.environment.landscape.spreads, once, "a field is laid once");
+    assert_eq!(world.battle.environment.landscape.spreads, once, "a field is laid once");
     // It creeps outward from where the missile came down.
-    for frame in 1..30 { world.frame = frame; world.advance_landscape(frame, 0.); }
-    let cell = world.environment.landscape.ground.sample(at.xz());
+    for frame in 1..30 { world.timing.frame = frame; world.advance_landscape(frame, 0.); }
+    let cell = world.battle.environment.landscape.ground.sample(at.xz());
     assert!(cell.dissolved > 0. && cell.gas == 0.);
 }

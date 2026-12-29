@@ -16,8 +16,8 @@ fn vehicle_mask() -> u128 {
 }
 fn world(admit: bool) -> (GameLogic, ObjectId) {
     let mut owner = GameLogic::new();
-    owner.bounds.world_min = Vec3::ZERO;
-    owner.bounds.world_max = Vec3::splat(1000.0);
+    owner.battle.bounds.world_min = Vec3::ZERO;
+    owner.battle.bounds.world_max = Vec3::splat(1000.0);
     owner.add_player(Player::new(1, Team::USA, "FirstFactionPeer", true));
     owner.add_player(Player::new(2, Team::USA, "ActualController", false));
     if admit {
@@ -38,7 +38,7 @@ fn world(admit: bool) -> (GameLogic, ObjectId) {
     let id = owner
         .create_object_for_player("NamedUpgradeActor", 2, Vec3::ZERO)
         .unwrap();
-    owner.host_object_mut(id).unwrap().name = ACTOR.into();
+    owner.host_object_mut(id).unwrap().identity.name = ACTOR.into();
     owner.initialize_receiving_named_cache_for_fixture();
     (owner, id)
 }
@@ -83,7 +83,7 @@ impl ScriptExecutionDriver for NextActionProbe<'_> {
             self.inner.interpreter.is_some(),
             "callback keeps the actual held interpreter"
         );
-        assert!(self.inner.world.scripting.session_scripts.is_none());
+        assert!(self.inner.world.scenario.scripting.session_scripts.is_none());
         assert!(
             self.inner
                 .world
@@ -222,13 +222,13 @@ fn immediate_replacement_uses_existing_exact_team_while_interpreter_is_held() {
         "immediate_replacement_uses_existing_exact_team_while_interpreter_is_held",
         || {
             let mut owner = GameLogic::new();
-            owner.bounds.world_min = Vec3::ZERO;
-            owner.bounds.world_max = Vec3::splat(1000.0);
+            owner.battle.bounds.world_min = Vec3::ZERO;
+            owner.battle.bounds.world_max = Vec3::splat(1000.0);
             owner.add_player(Player::new(2, Team::USA, "ActualController", true));
             for name in ["FakeGLANamedLoan", "GLANamedLoan"] {
                 let mut template = ThingTemplate::new(name);
                 template.add_kind_of(KindOf::Structure).set_health(100.0);
-                owner.templates.insert(name.into(), template);
+                owner.definitions.templates.insert(name.into(), template);
             }
             let team_id = {
                 let mut factory = owner.team_factory.lock().unwrap();
@@ -258,7 +258,7 @@ fn immediate_replacement_uses_existing_exact_team_while_interpreter_is_held() {
                 )
                 .unwrap()
                 .unwrap();
-            owner.host_object_mut(id).unwrap().name = ACTOR.into();
+            owner.host_object_mut(id).unwrap().identity.name = ACTOR.into();
             owner.initialize_receiving_named_cache_for_fixture();
             let upgrade = "Upgrade_FakeGLABecomeReal";
             crate::game_logic::host_upgrade_rules::register_test_upgrade(
@@ -275,15 +275,15 @@ fn immediate_replacement_uses_existing_exact_team_while_interpreter_is_held() {
                             &mut driver,
                         )
                         .unwrap();
-                    assert!(driver.world.scripting.session_scripts.is_none());
+                    assert!(driver.world.scenario.scripting.session_scripts.is_none());
                     let replacement = driver
                         .world
                         .host_objects()
                         .registered_values()
-                        .find(|object| object.template_name == "GLANamedLoan")
+                        .find(|object| object.identity.template_name == "GLANamedLoan")
                         .expect("replacement");
                     assert_eq!(replacement.owner_player_id, Some(2));
-                    assert_eq!(replacement.team_instance_id, Some(team_id));
+                    assert_eq!(replacement.identity.team_instance_id, Some(team_id));
                 })
                 .unwrap();
         },

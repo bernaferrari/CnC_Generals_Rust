@@ -48,59 +48,59 @@ fn ini_crusher_crushable_levels_stamp_live_objects() {
         GameLogic::build_template_from_object_definition("ChinaTankOverlord", &overlord_def, None);
     let prop_t = GameLogic::build_template_from_object_definition("TreeOak", &prop_def, None);
 
-    assert_eq!(car_t.crusher_level, 0);
-    assert_eq!(car_t.crushable_level, 1);
-    assert_eq!(tank_t.crusher_level, 2);
-    assert_eq!(tank_t.crushable_level, 2);
-    assert_eq!(ov_t.crusher_level, 3);
-    assert_eq!(ov_t.crushable_level, 3);
-    assert_eq!(prop_t.crushable_level, 1);
+    assert_eq!(car_t.physics.crusher_level, 0);
+    assert_eq!(car_t.physics.crushable_level, 1);
+    assert_eq!(tank_t.physics.crusher_level, 2);
+    assert_eq!(tank_t.physics.crushable_level, 2);
+    assert_eq!(ov_t.physics.crusher_level, 3);
+    assert_eq!(ov_t.physics.crushable_level, 3);
+    assert_eq!(prop_t.physics.crushable_level, 1);
 
     let car = Object::new(car_t, ObjectId(1), Team::Neutral);
     let tank = Object::new(tank_t, ObjectId(2), Team::USA);
     let ov = Object::new(ov_t, ObjectId(3), Team::China);
     let prop = Object::new(prop_t, ObjectId(4), Team::Neutral);
 
-    assert_eq!(car.collision.crushable_level, 1);
-    assert_eq!(car.collision.crusher_level, 0);
-    assert_eq!(tank.collision.crusher_level, 2);
-    assert_eq!(ov.collision.crusher_level, 3);
-    assert_eq!(prop.collision.crushable_level, 1);
-    assert!(ov.collision.crusher_level > tank.collision.crusher_level);
+    assert_eq!(car.motion.collision.crushable_level, 1);
+    assert_eq!(car.motion.collision.crusher_level, 0);
+    assert_eq!(tank.motion.collision.crusher_level, 2);
+    assert_eq!(ov.motion.collision.crusher_level, 3);
+    assert_eq!(prop.motion.collision.crushable_level, 1);
+    assert!(ov.motion.collision.crusher_level > tank.motion.collision.crusher_level);
 
     use crate::game_logic::host_partition_collision_physics_residual::can_crush_only_residual;
     assert!(
-        can_crush_only_residual(tank.collision.crusher_level, car.collision.crushable_level, false, false),
+        can_crush_only_residual(tank.motion.collision.crusher_level, car.motion.collision.crushable_level, false, false),
         "tank CrusherLevel 2 must crush car CrushableLevel 1"
     );
     assert!(
-        can_crush_only_residual(tank.collision.crusher_level, prop.collision.crushable_level, false, false),
+        can_crush_only_residual(tank.motion.collision.crusher_level, prop.motion.collision.crushable_level, false, false),
         "tank must crush props"
     );
     assert!(
-        can_crush_only_residual(ov.collision.crusher_level, tank.collision.crushable_level, false, false),
+        can_crush_only_residual(ov.motion.collision.crusher_level, tank.motion.collision.crushable_level, false, false),
         "Overlord 3 must crush tank 2"
     );
     assert!(!can_crush_only_residual(
-        tank.collision.crusher_level,
-        ov.collision.crushable_level,
+        tank.motion.collision.crusher_level,
+        ov.motion.collision.crushable_level,
         false,
         false
     ));
     assert!(!crate::game_logic::host_topple::crusher_can_topple(1));
     assert!(crate::game_logic::host_topple::crusher_can_topple(
-        tank.collision.crusher_level
+        tank.motion.collision.crusher_level
     ));
     assert!(crate::game_logic::host_topple::crusher_can_topple(
-        ov.collision.crusher_level
+        ov.motion.collision.crusher_level
     ));
 
     // KindOf Vehicle must not invent CrusherLevel=1 (pre-fix physics_motion.rs:113).
     let mut bare = ThingTemplate::new("BareCar");
     bare.add_kind_of(KindOf::Vehicle);
     let bare_obj = Object::new(bare, ObjectId(5), Team::Neutral);
-    assert_eq!(bare_obj.collision.crusher_level, 0);
-    assert_eq!(bare_obj.collision.crushable_level, 255);
+    assert_eq!(bare_obj.motion.collision.crusher_level, 0);
+    assert_eq!(bare_obj.motion.collision.crushable_level, 255);
 }
 
 #[test]
@@ -127,24 +127,24 @@ fn ini_geometry_stamps_live_template_not_kind_radii() {
 
     let template =
         GameLogic::build_template_from_object_definition("AmericaTankBattleMaster", &def, None);
-    assert!(template.geometry_info.authored);
+    assert!(template.geometry.geometry_info.authored);
     assert_eq!(
-        template.geometry_info.geom_type,
+        template.geometry.geometry_info.geom_type,
         crate::game_logic::HostGeometryType::Box
     );
-    assert!((template.geometry_info.major_radius - 13.0).abs() < 1e-4);
-    assert!((template.geometry_info.minor_radius - 9.0).abs() < 1e-4);
-    assert!((template.geometry_info.height - 10.0).abs() < 1e-4);
-    assert!(template.geometry_info.is_small);
-    assert_eq!(template.structure_rubble_height, 8);
+    assert!((template.geometry.geometry_info.major_radius - 13.0).abs() < 1e-4);
+    assert!((template.geometry.geometry_info.minor_radius - 9.0).abs() < 1e-4);
+    assert!((template.geometry.geometry_info.height - 10.0).abs() < 1e-4);
+    assert!(template.geometry.geometry_info.is_small);
+    assert_eq!(template.destruction.structure_rubble_height, 8);
 
     let obj = Object::new(template, ObjectId(1), Team::USA);
     let expected_circle = 13.0f32.hypot(9.0);
     assert!(
-        (obj.selection_radius - expected_circle).abs() < 1e-4,
+        (obj.display.selection_radius - expected_circle).abs() < 1e-4,
         "selection must be bounding circle {}, not Vehicle 15; got {}",
         expected_circle,
-        obj.selection_radius
+        obj.display.selection_radius
     );
     assert!((obj.thing().geometry.radius - expected_circle).abs() < 1e-4);
     assert!((obj.thing().geometry.bounds_max.x - 13.0).abs() < 1e-4);
@@ -156,9 +156,9 @@ fn ini_geometry_stamps_live_template_not_kind_radii() {
     bad.attributes
         .insert("Geometry".to_string(), "PYRAMID".to_string());
     let bare = GameLogic::build_template_from_object_definition("BogusGeom", &bad, None);
-    assert!(!bare.geometry_info.authored);
+    assert!(!bare.geometry.geometry_info.authored);
     assert_eq!(
-        bare.geometry_info.geom_type,
+        bare.geometry.geometry_info.geom_type,
         crate::game_logic::HostGeometryType::Sphere
     );
 }
@@ -174,9 +174,9 @@ fn ini_shroud_reveal_to_all_range_and_kindofs() {
     );
     let template =
         GameLogic::build_template_from_object_definition("AmericaStrategyCenter", &def, None);
-    assert!((template.shroud_reveal_to_all_range - 50.0).abs() < 1e-4);
-    assert!(template.reveal_to_all);
-    assert!(template.always_visible);
+    assert!((template.vision.shroud_reveal_to_all_range - 50.0).abs() < 1e-4);
+    assert!(template.vision.reveal_to_all);
+    assert!(template.vision.always_visible);
 }
 
 #[test]
@@ -186,8 +186,8 @@ fn omitted_experience_value_defaults_to_zero_not_invented_50_100() {
         &ObjectDefinition::new("Tree".to_string()),
         None,
     );
-    assert_eq!(tree.experience_value, 0.0);
-    assert_eq!(tree.experience_values, [0.0; 4]);
+    assert_eq!(tree.veterancy.experience_value, 0.0);
+    assert_eq!(tree.veterancy.experience_values, [0.0; 4]);
 
     let mut structure = ObjectDefinition::new("CivilianBuilding".to_string());
     structure
@@ -195,8 +195,8 @@ fn omitted_experience_value_defaults_to_zero_not_invented_50_100() {
         .insert("KindOf".to_string(), "STRUCTURE".to_string());
     let structure =
         GameLogic::build_template_from_object_definition("CivilianBuilding", &structure, None);
-    assert_eq!(structure.experience_value, 0.0);
-    assert_eq!(structure.experience_values, [0.0; 4]);
+    assert_eq!(structure.veterancy.experience_value, 0.0);
+    assert_eq!(structure.veterancy.experience_values, [0.0; 4]);
 
     let mut authored = ObjectDefinition::new("AmericaInfantryRanger".to_string());
     authored
@@ -204,8 +204,8 @@ fn omitted_experience_value_defaults_to_zero_not_invented_50_100() {
         .insert("ExperienceValue".to_string(), "20 20 40 60".to_string());
     let authored =
         GameLogic::build_template_from_object_definition("AmericaInfantryRanger", &authored, None);
-    assert_eq!(authored.experience_value, 20.0);
-    assert_eq!(authored.experience_values, [20.0, 20.0, 40.0, 60.0]);
+    assert_eq!(authored.veterancy.experience_value, 20.0);
+    assert_eq!(authored.veterancy.experience_values, [20.0, 20.0, 40.0, 60.0]);
 }
 
 #[test]
@@ -215,7 +215,7 @@ fn omitted_vision_range_defaults_to_zero_not_150() {
         &ObjectDefinition::new("Tree".to_string()),
         None,
     );
-    assert_eq!(tree.sight_range, 0.0);
+    assert_eq!(tree.vision.sight_range, 0.0);
 
     let mut authored = ObjectDefinition::new("AmericaInfantryRanger".to_string());
     authored
@@ -223,13 +223,13 @@ fn omitted_vision_range_defaults_to_zero_not_150() {
         .insert("VisionRange".to_string(), "150.0".to_string());
     let authored =
         GameLogic::build_template_from_object_definition("AmericaInfantryRanger", &authored, None);
-    assert!((authored.sight_range - 150.0).abs() < 1e-4);
+    assert!((authored.vision.sight_range - 150.0).abs() < 1e-4);
 
     let mut zero = ObjectDefinition::new("Prop".to_string());
     zero.attributes
         .insert("VisionRange".to_string(), "0".to_string());
     let zero = GameLogic::build_template_from_object_definition("Prop", &zero, None);
-    assert_eq!(zero.sight_range, 0.0);
+    assert_eq!(zero.vision.sight_range, 0.0);
 }
 
 #[test]
@@ -240,8 +240,8 @@ fn omitted_threat_value_defaults_to_zero_not_build_cost() {
         .insert("BuildCost".to_string(), "2000".to_string());
     let costly =
         GameLogic::build_template_from_object_definition("AmericaWarFactory", &costly, None);
-    assert_eq!(costly.threat_value, 0);
-    assert_eq!(costly.build_cost.supplies, 2000);
+    assert_eq!(costly.construction.threat_value, 0);
+    assert_eq!(costly.construction.build_cost.supplies, 2000);
 
     let mut authored = ObjectDefinition::new("AmericaInfantryRanger".to_string());
     authored
@@ -252,14 +252,14 @@ fn omitted_threat_value_defaults_to_zero_not_build_cost() {
         .insert("BuildCost".to_string(), "225".to_string());
     let authored =
         GameLogic::build_template_from_object_definition("AmericaInfantryRanger", &authored, None);
-    assert_eq!(authored.threat_value, 1);
-    assert_eq!(authored.build_cost.supplies, 225);
+    assert_eq!(authored.construction.threat_value, 1);
+    assert_eq!(authored.construction.build_cost.supplies, 225);
 
     let mut zero = ObjectDefinition::new("Prop".to_string());
     zero.attributes
         .insert("ThreatValue".to_string(), "0".to_string());
     let zero = GameLogic::build_template_from_object_definition("Prop", &zero, None);
-    assert_eq!(zero.threat_value, 0);
+    assert_eq!(zero.construction.threat_value, 0);
 }
 
 #[test]
@@ -290,15 +290,15 @@ End
     );
 
     assert!(
-        turret_world.templates["ProbeTurretContain"]
-            .contain_module
+        turret_world.definitions.templates["ProbeTurretContain"]
+            .transport.contain_module
             .passengers_in_turret
     );
     assert!(
-        !chassis_world.templates["ProbeTurretContain"]
-            .contain_module
+        !chassis_world.definitions.templates["ProbeTurretContain"]
+            .transport.contain_module
             .passengers_in_turret
     );
-    assert!(turret_world.object_content.receiving_module_content.is_some());
-    assert!(chassis_world.object_content.receiving_module_content.is_some());
+    assert!(turret_world.definitions.object_content.receiving_module_content.is_some());
+    assert!(chassis_world.definitions.object_content.receiving_module_content.is_some());
 }

@@ -767,14 +767,14 @@ fn force_attack_hint_uses_only_admitted_spawn_children() {
     let bystander = world
         .create_object_for_player("CursorGuard", 1, Vec3::new(100.0, 0.0, 0.0))
         .unwrap();
-    world.host_object_mut(bystander).unwrap().producer_id = Some(nest);
+    world.host_object_mut(bystander).unwrap().work.producer_id = Some(nest);
 
     // SpawnBehavior::update creates the OneShot child on the first logic frame.
-    world.frame = 1;
+    world.timing.frame = 1;
     world
         .update_spawn_behavior_with_effects(&mut Default::default())
         .unwrap();
-    let child = world.host_object(nest).unwrap().spawn_behavior.child_births()[0].0;
+    let child = world.host_object(nest).unwrap().life.spawn_behavior.child_births()[0].0;
     assert_ne!(child, bystander);
     world.set_fixture_object_position(child, Vec3::new(5.0, 0.0, 0.0));
 
@@ -821,7 +821,7 @@ fn force_attack_hint_uses_only_admitted_spawn_children() {
     let other_bystander = world
         .create_object_for_player("CursorGuard", 1, Vec3::new(100.0, 0.0, 50.0))
         .unwrap();
-    world.host_object_mut(other_bystander).unwrap().producer_id = Some(empty_nest);
+    world.host_object_mut(other_bystander).unwrap().work.producer_id = Some(empty_nest);
     let third = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
     let empty_attacker = third
         .objects

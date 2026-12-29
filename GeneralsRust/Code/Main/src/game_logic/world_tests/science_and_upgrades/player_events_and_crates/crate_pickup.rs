@@ -21,7 +21,7 @@ fn crate_death_uses_receiving_world_definitions_after_reset() {
             let mut template = ThingTemplate::new("CrateVictim");
             template.add_create_crate_data(name);
             let mut victim = Object::new(template, id, Team::USA);
-            victim.health.current = 0.0;
+            victim.active_body_ledger.health.current = 0.0;
             victim.status.destroyed = true;
             world.objects.insert(id, victim);
             let _ = world.mark_object_for_destruction(id, None);
@@ -37,12 +37,12 @@ fn crate_death_uses_receiving_world_definitions_after_reset() {
     let mut a = GameLogic::new();
     let mut b = GameLogic::new();
     {
-        let mut gameplay = a.world_services.common().ini.gameplay_defs.write();
+        let mut gameplay = a.services.world_services.common().ini.gameplay_defs.write();
         let defs = &mut gameplay.crate_system;
         defs.insert(definition("Shared", "A_Drop"));
         defs.insert(definition("OnlyA", "A_OnlyDrop"));
     }
-    b.world_services.common().ini.gameplay_defs.write().crate_system.insert(definition("Shared", "B_Drop"));
+    b.services.world_services.common().ini.gameplay_defs.write().crate_system.insert(definition("Shared", "B_Drop"));
 
     die(&mut a, 47101, "Shared");
     die(&mut b, 47102, "Shared");
@@ -53,7 +53,7 @@ fn crate_death_uses_receiving_world_definitions_after_reset() {
     assert_eq!(count(&b, "A_OnlyDrop"), 0);
 
     {
-        let mut gameplay = b.world_services.common().ini.gameplay_defs.write();
+        let mut gameplay = b.services.world_services.common().ini.gameplay_defs.write();
         let defs = &mut gameplay.crate_system;
         defs.reset();
         defs.insert(definition("Shared", "B_Replacement"));
@@ -94,8 +94,8 @@ fn create_crate_die_spawns_salvage_and_notifies_ai() {
     logic.objects.insert(vid, {
         let mut o = Object::new(vt, vid, Team::USA);
         o.set_position(glam::Vec3::new(0.0, 0.0, 0.0));
-        o.damage.last_damage_source = Some(kid);
-        o.health.current = 0.0;
+        o.condition.damage.last_damage_source = Some(kid);
+        o.active_body_ledger.health.current = 0.0;
         o.status.destroyed = true;
         o
     });
@@ -107,7 +107,7 @@ fn create_crate_die_spawns_salvage_and_notifies_ai() {
     assert!(logic.objects.get(&vid).is_none());
     // At least one money crate registered
     assert!(
-        logic.income.host_money_crates.crate_count() >= 1,
+        logic.economy.income.host_money_crates.crate_count() >= 1,
         "expected salvage crate spawn"
     );
     // AI killer notified
@@ -145,14 +145,14 @@ fn create_crate_die_skips_allied_players_not_same_faction() {
     logic.objects.insert(vid, {
         let mut o = Object::new(vt, vid, Team::USA);
         o.owner_player_id = Some(0);
-        o.damage.last_damage_source = Some(kid);
+        o.condition.damage.last_damage_source = Some(kid);
         o.status.destroyed = true;
         o
     });
     let _ = logic.mark_object_for_destruction(vid, Some(Team::China));
     logic.process_destroy_list();
     assert_eq!(
-        logic.income.host_money_crates.crate_count(),
+        logic.economy.income.host_money_crates.crate_count(),
         0,
         "ALLIES relationship must suppress crate, not Team equality"
     );
@@ -185,14 +185,14 @@ fn create_crate_die_allows_ffa_same_faction_kill() {
     logic.objects.insert(vid, {
         let mut o = Object::new(vt, vid, Team::USA);
         o.owner_player_id = Some(0);
-        o.damage.last_damage_source = Some(kid);
+        o.condition.damage.last_damage_source = Some(kid);
         o.status.destroyed = true;
         o
     });
     let _ = logic.mark_object_for_destruction(vid, Some(Team::USA));
     logic.process_destroy_list();
     assert!(
-        logic.income.host_money_crates.crate_count() >= 1,
+        logic.economy.income.host_money_crates.crate_count() >= 1,
         "FFA same-faction kill is not ALLIES; crate must spawn"
     );
 }
@@ -213,14 +213,14 @@ fn create_crate_die_skips_non_salvager_for_salvage_crate() {
     let vid = ObjectId(4721);
     logic.objects.insert(vid, {
         let mut o = Object::new(vt, vid, Team::USA);
-        o.damage.last_damage_source = Some(kid);
+        o.condition.damage.last_damage_source = Some(kid);
         o.status.destroyed = true;
         o
     });
     let _ = logic.mark_object_for_destruction(vid, Some(Team::China));
     logic.process_destroy_list();
     assert_eq!(
-        logic.income.host_money_crates.crate_count(),
+        logic.economy.income.host_money_crates.crate_count(),
         0,
         "infantry non-salvager must not spawn SalvageCrateData"
     );
@@ -266,7 +266,7 @@ fn try_idle_crate_pickup_moves_to_money_crate() {
     ut.set_locomotor_set_names(&[
         crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR.to_string(),
     ]);
-    logic.templates.insert("AIUnit".into(), ut);
+    logic.definitions.templates.insert("AIUnit".into(), ut);
     let uid = logic
         .create_object("AIUnit", Team::China, glam::Vec3::ZERO)
         .expect("infantry with a current ground locomotor");
@@ -283,7 +283,7 @@ fn try_idle_crate_pickup_moves_to_money_crate() {
     let mut crate_obj = Object::new(ct, cid, Team::Neutral);
     crate_obj.set_position(glam::Vec3::new(100.0, 0.0, 0.0));
     logic.objects.insert(cid, crate_obj);
-    logic.income.host_money_crates.register_supply_drop_crate(cid);
+    logic.economy.income.host_money_crates.register_supply_drop_crate(cid);
 
     assert!(logic.notify_unit_crate(uid, cid));
     assert!(logic.try_idle_crate_pickup(uid));
@@ -293,9 +293,9 @@ fn try_idle_crate_pickup_moves_to_money_crate() {
         !u.movement.path.is_empty(),
         "AIMoveToState::onEnter computePath"
     );
-    assert_ne!(u.navigation.pathfind_goal_cell, (-1, -1));
-    assert!(u.navigation.is_final_goal);
-    assert!(u.movement.target_position.is_some() || u.navigation.requested_victim_id == Some(cid));
+    assert_ne!(u.motion.navigation.pathfind_goal_cell, (-1, -1));
+    assert!(u.motion.navigation.is_final_goal);
+    assert!(u.movement.target_position.is_some() || u.motion.navigation.requested_victim_id == Some(cid));
     // Marker consumed
     assert!(u.orders.crate_created.is_none());
 }
@@ -323,7 +323,7 @@ fn hunt_and_guard_pick_up_created_crates() {
     let mut crate_obj = Object::new(ct, cid, Team::Neutral);
     crate_obj.set_position(glam::Vec3::new(80.0, 0.0, 0.0));
     logic.objects.insert(cid, crate_obj);
-    logic.income.host_money_crates.register_supply_drop_crate(cid);
+    logic.economy.income.host_money_crates.register_supply_drop_crate(cid);
 
     assert!(logic.notify_unit_crate(uid, cid));
     assert!(logic.try_idle_crate_pickup(uid));
@@ -333,7 +333,7 @@ fn hunt_and_guard_pick_up_created_crates() {
         AIState::Patrolling,
         "Hunt crate pickup must stay in Hunt, not flip to Moving"
     );
-    assert_eq!(u.navigation.requested_victim_id, Some(cid));
+    assert_eq!(u.motion.navigation.requested_victim_id, Some(cid));
 }
 
 #[test]
@@ -346,7 +346,7 @@ fn crate_pickup_uses_geometry_overlap_not_fixed_radius() {
 
     let mut bldg_tmpl = ThingTemplate::new("AmericaSmallBldg");
     bldg_tmpl.add_kind_of(KindOf::Structure);
-    bldg_tmpl.geometry_info = HostGeometryInfo {
+    bldg_tmpl.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Cylinder,
         is_small: false,
         height: 20.0,
@@ -355,11 +355,11 @@ fn crate_pickup_uses_geometry_overlap_not_fixed_radius() {
         authored: true,
     };
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaSmallBldg".into(), bldg_tmpl);
 
     let mut crate_tmpl = ThingTemplate::new("SupplyCrateGeomTest");
-    crate_tmpl.geometry_info = HostGeometryInfo {
+    crate_tmpl.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Cylinder,
         is_small: true,
         height: 6.0,
@@ -368,7 +368,7 @@ fn crate_pickup_uses_geometry_overlap_not_fixed_radius() {
         authored: true,
     };
     logic
-        .templates
+        .definitions.templates
         .insert("SupplyCrateGeomTest".into(), crate_tmpl);
 
     // Building at (50, 0, 0) with radius 10 and crate at (0, 0, 0) with radius 6:
@@ -383,15 +383,15 @@ fn crate_pickup_uses_geometry_overlap_not_fixed_radius() {
     let cid = logic
         .create_object("SupplyCrateGeomTest", Team::Neutral, glam::Vec3::ZERO)
         .expect("crate");
-    logic.income.host_money_crates.register(cid, 500, true, 0);
+    logic.economy.income.host_money_crates.register(cid, 500, true, 0);
 
-    let supplies_before = logic.players[&0].resources.supplies;
+    let supplies_before = logic.roster.players[&0].resources.supplies;
     logic.update_money_crate_collides();
     assert!(
-        logic.income.host_money_crates.contains(cid),
+        logic.economy.income.host_money_crates.contains(cid),
         "building 50 units away with radius 10 must not collect a radius-6 crate without overlap"
     );
-    assert_eq!(logic.players[&0].resources.supplies, supplies_before);
+    assert_eq!(logic.roster.players[&0].resources.supplies, supplies_before);
 
     // Moving an overlapping building within radius sum (10 + 6 = 16) collects it.
     let bldg2 = logic
@@ -404,10 +404,10 @@ fn crate_pickup_uses_geometry_overlap_not_fixed_radius() {
     assert_ne!(bldg2, ObjectId(0));
     logic.update_money_crate_collides();
     assert!(
-        !logic.income.host_money_crates.contains(cid),
+        !logic.economy.income.host_money_crates.contains(cid),
         "overlapping building must collect the crate"
     );
-    assert_eq!(logic.players[&0].resources.supplies, supplies_before + 500);
+    assert_eq!(logic.roster.players[&0].resources.supplies, supplies_before + 500);
 }
 
 #[test]
@@ -420,7 +420,7 @@ fn unit_crate_missing_template_does_not_consume_and_zero_count_consumes() {
 
     let mut unit_tmpl = ThingTemplate::new("AmericaTestRanger");
     unit_tmpl.add_kind_of(KindOf::Infantry);
-    unit_tmpl.geometry_info = HostGeometryInfo {
+    unit_tmpl.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Cylinder,
         is_small: true,
         height: 10.0,
@@ -429,11 +429,11 @@ fn unit_crate_missing_template_does_not_consume_and_zero_count_consumes() {
         authored: true,
     };
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaTestRanger".into(), unit_tmpl);
 
     let mut crate_tmpl = ThingTemplate::new("UnitCrateTest");
-    crate_tmpl.geometry_info = HostGeometryInfo {
+    crate_tmpl.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Cylinder,
         is_small: true,
         height: 6.0,
@@ -441,7 +441,7 @@ fn unit_crate_missing_template_does_not_consume_and_zero_count_consumes() {
         minor_radius: 6.0,
         authored: true,
     };
-    logic.templates.insert("UnitCrateTest".into(), crate_tmpl);
+    logic.definitions.templates.insert("UnitCrateTest".into(), crate_tmpl);
 
     let _picker = logic
         .create_object_for_player("AmericaTestRanger", 0, glam::Vec3::ZERO)
@@ -453,11 +453,11 @@ fn unit_crate_missing_template_does_not_consume_and_zero_count_consumes() {
         .create_object("UnitCrateTest", Team::Neutral, glam::Vec3::new(2.0, 0.0, 0.0))
         .expect("missing crate");
     logic
-        .income.host_money_crates
+        .economy.income.host_money_crates
         .register_unit_crate(missing_cid, "NonExistentUnitTemplate", 2);
     logic.update_money_crate_collides();
     assert!(
-        logic.income.host_money_crates.contains(missing_cid),
+        logic.economy.income.host_money_crates.contains(missing_cid),
         "unit crate with missing template must not be consumed"
     );
     assert!(logic.objects.contains_key(&missing_cid));
@@ -467,12 +467,12 @@ fn unit_crate_missing_template_does_not_consume_and_zero_count_consumes() {
         .create_object("UnitCrateTest", Team::Neutral, glam::Vec3::new(2.0, 0.0, 0.0))
         .expect("zero crate");
     logic
-        .income.host_money_crates
+        .economy.income.host_money_crates
         .register_unit_crate(zero_cid, "AmericaTestRanger", 0);
     let before_count = logic.objects.registered_values().count();
     logic.update_money_crate_collides();
     assert!(
-        !logic.income.host_money_crates.contains(zero_cid),
+        !logic.economy.income.host_money_crates.contains(zero_cid),
         "unit crate with valid template and count == 0 must still be consumed"
     );
     assert!(
@@ -491,7 +491,7 @@ fn non_salvage_crate_enforces_pickup_science() {
 
     let mut unit_tmpl = ThingTemplate::new("AmericaSciPicker");
     unit_tmpl.add_kind_of(KindOf::Infantry);
-    unit_tmpl.geometry_info = HostGeometryInfo {
+    unit_tmpl.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Cylinder,
         is_small: true,
         height: 10.0,
@@ -500,11 +500,11 @@ fn non_salvage_crate_enforces_pickup_science() {
         authored: true,
     };
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaSciPicker".into(), unit_tmpl);
 
     let mut crate_tmpl = ThingTemplate::new("ScienceGatedHealCrate");
-    crate_tmpl.geometry_info = HostGeometryInfo {
+    crate_tmpl.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Cylinder,
         is_small: true,
         height: 6.0,
@@ -513,15 +513,15 @@ fn non_salvage_crate_enforces_pickup_science() {
         authored: true,
     };
     logic
-        .templates
+        .definitions.templates
         .insert("ScienceGatedHealCrate".into(), crate_tmpl);
 
     let uid = logic
         .create_object_for_player("AmericaSciPicker", 0, glam::Vec3::ZERO)
         .expect("picker");
     if let Some(obj) = logic.objects.get_mut(&uid) {
-        obj.health.current = 10.0;
-        obj.health.maximum = 100.0;
+        obj.active_body_ledger.health.current = 10.0;
+        obj.active_body_ledger.health.maximum = 100.0;
     }
 
     let cid = logic
@@ -531,27 +531,27 @@ fn non_salvage_crate_enforces_pickup_science() {
             glam::Vec3::new(2.0, 0.0, 0.0),
         )
         .expect("crate");
-    logic.income.host_money_crates.register_heal_crate(cid);
+    logic.economy.income.host_money_crates.register_heal_crate(cid);
     logic
-        .income.host_money_crates
+        .economy.income.host_money_crates
         .set_pickup_science(cid, Some("SCIENCE_RequiredForHeal".into()));
 
     // Without the science, pickup must be rejected.
     logic.update_money_crate_collides();
     assert!(
-        logic.income.host_money_crates.contains(cid),
+        logic.economy.income.host_money_crates.contains(cid),
         "non-salvage crate must enforce pickup_science"
     );
-    assert_eq!(logic.objects[&uid].health.current, 10.0);
+    assert_eq!(logic.objects[&uid].active_body_ledger.health.current, 10.0);
 
     // Once the picker's player unlocks the science, pickup succeeds.
     logic
-        .players
+        .roster.players
         .get_mut(&0)
         .expect("player 0")
         .unlocked_sciences
         .insert("SCIENCE_RequiredForHeal".into());
     logic.update_money_crate_collides();
-    assert!(!logic.income.host_money_crates.contains(cid));
-    assert_eq!(logic.objects[&uid].health.current, 100.0);
+    assert!(!logic.economy.income.host_money_crates.contains(cid));
+    assert_eq!(logic.objects[&uid].active_body_ledger.health.current, 100.0);
 }

@@ -53,14 +53,14 @@ impl GameLogic {
                 if !obj.status.attacking {
                     return None;
                 }
-                let target_id = obj.target?;
+                let target_id = obj.targeting.target?;
                 let pos = obj.get_position();
                 Some((
                     *id,
                     obj.team,
                     obj.owner_player_id,
-                    obj.team_instance_id,
-                    obj.team_instance_name.clone(),
+                    obj.identity.team_instance_id,
+                    obj.identity.team_instance_name.clone(),
                     target_id,
                     pos.x,
                     pos.z,
@@ -89,13 +89,13 @@ impl GameLogic {
                 continue;
             }
             let is_structure =
-                target.is_kind_of(KindOf::Structure) || target.object_type == ObjectType::Building;
+                target.is_kind_of(KindOf::Structure) || target.identity.object_type == ObjectType::Building;
             let rel = GameLogic::object_relationship_from_identities(
                 &self.team_factory,
-                &self.players,
+                &self.roster.players,
                 target.owner_player_id,
-                target.team_instance_id,
-                &target.team_instance_name,
+                target.identity.team_instance_id,
+                &target.identity.team_instance_name,
                 *cooker_owner,
                 *cooker_team_id,
                 cooker_team_instance,
@@ -128,7 +128,7 @@ impl GameLogic {
 
         let mut new_grants = 0u32;
         let mut refresh_ticks = 0u32;
-        let pulse = self.frame % HOST_MICROWAVE_DELAY_FRAMES.max(1) == 0;
+        let pulse = self.timing.frame % HOST_MICROWAVE_DELAY_FRAMES.max(1) == 0;
         if pulse {
             for target_id in &covered {
                 let Some(target) = self.objects.get_mut(target_id) else {
@@ -137,7 +137,7 @@ impl GameLogic {
                 if !target.is_alive() {
                     continue;
                 }
-                let max_h = target.health.maximum.max(target.max_health);
+                let max_h = target.active_body_ledger.health.maximum.max(target.active_body_ledger.max_health);
                 let ledger = &mut target.active_body_ledger;
                 seed_microwave_subdual_if_unauthored(
                     &mut ledger.subdual_damage_cap,
@@ -169,7 +169,7 @@ impl GameLogic {
                 } else if target.is_subdued() {
                     refresh_ticks = refresh_ticks.saturating_add(1);
                 }
-                self.warheads.microwaves.record_disable_weapon_pulse();
+                self.weapons.warheads.microwaves.record_disable_weapon_pulse();
             }
         }
 
@@ -181,12 +181,12 @@ impl GameLogic {
             .count() as u32;
 
         for _ in 0..new_grants {
-            self.warheads.microwaves.record_disable_grant();
+            self.weapons.warheads.microwaves.record_disable_grant();
         }
         for _ in 0..refresh_ticks {
-            self.warheads.microwaves.record_disable_refresh();
+            self.weapons.warheads.microwaves.record_disable_refresh();
         }
-        self.warheads.microwaves.set_currently_disabled(still_disabled);
+        self.weapons.warheads.microwaves.set_currently_disabled(still_disabled);
 
         // C++ LaserName MicrowaveDisableStream residual attach (bone WEAPON02).
         // Spawn short-lived beam Things + presentation WeaponLaserBeam per cook link.
@@ -231,16 +231,16 @@ impl GameLogic {
                     to_aim,
                     presentation_effects,
                 );
-                self.weapon_fire.weapon_lasers.push(WeaponLaserBeam::with_bone(
+                self.weapons.weapon_fire.weapon_lasers.push(WeaponLaserBeam::with_bone(
                     HOST_MICROWAVE_LASER_NAME,
                     HOST_MICROWAVE_LASER_BONE,
                     from_id,
                     Some(to_id),
                     (from_bone.x, from_bone.y, from_bone.z),
                     (to_aim.x, to_aim.y, to_aim.z),
-                    self.frame,
+                    self.timing.frame,
                 ));
-                self.warheads.microwaves.record_laser_beam();
+                self.weapons.warheads.microwaves.record_laser_beam();
             }
         }
 
@@ -277,7 +277,7 @@ impl GameLogic {
             is_legal_microwave_emitter_target, is_microwave_tank, microwave_emitter_damage_at,
         };
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
         // Pulse cadence (DelayBetweenShots 250ms → 8f).
         if frame % HOST_MICROWAVE_EMITTER_DELAY_FRAMES.max(1) != 0 {
             return Ok(());
@@ -306,8 +306,8 @@ impl GameLogic {
                 Some((
                     *id,
                     obj.owner_player_id,
-                    obj.team_instance_id,
-                    obj.team_instance_name.clone(),
+                    obj.identity.team_instance_id,
+                    obj.identity.team_instance_name.clone(),
                     pos.x,
                     pos.y,
                     pos.z,
@@ -325,15 +325,15 @@ impl GameLogic {
                     continue;
                 }
                 let is_structure =
-                    tobj.is_kind_of(KindOf::Structure) || tobj.object_type == ObjectType::Building;
+                    tobj.is_kind_of(KindOf::Structure) || tobj.identity.object_type == ObjectType::Building;
                 let airborne =
-                    tobj.is_kind_of(KindOf::Aircraft) || tobj.object_type == ObjectType::Aircraft;
+                    tobj.is_kind_of(KindOf::Aircraft) || tobj.identity.object_type == ObjectType::Aircraft;
                 let rel = GameLogic::object_relationship_from_identities(
                     &self.team_factory,
-                    &self.players,
+                    &self.roster.players,
                     tobj.owner_player_id,
-                    tobj.team_instance_id,
-                    &tobj.team_instance_name,
+                    tobj.identity.team_instance_id,
+                    &tobj.identity.team_instance_name,
                     *eowner,
                     *eteam_id,
                     eteam_instance,
@@ -401,7 +401,7 @@ impl GameLogic {
             }
         }
         if applications > 0 {
-            self.warheads.microwaves.record_emitter_damage(applications);
+            self.weapons.warheads.microwaves.record_emitter_damage(applications);
             let _ = HOST_MICROWAVE_EMITTER_FX;
             if let Some(pos) = any_pos {
                 self.queue_audio_event(

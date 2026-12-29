@@ -50,7 +50,7 @@ impl AlertHistory {
         epoch: u64,
         frame: &PresentationFrame,
     ) -> bool {
-        self.session == Some((epoch, frame.local_player_id)) && self.tick <= frame.frame.0
+        self.session == Some((epoch, frame.local.player_id)) && self.tick <= frame.frame.0
     }
 
     fn observe(
@@ -64,10 +64,10 @@ impl AlertHistory {
         // consult the last frame if it belongs to this exact viewing player.
         let previous = if self.current(epoch, frame) {
             previous
-                .filter(|p| p.local_player_id == frame.local_player_id && p.frame.0 == self.tick)
+                .filter(|p| p.local.player_id == frame.local.player_id && p.frame.0 == self.tick)
         } else {
             *self = Self {
-                session: Some((epoch, frame.local_player_id)),
+                session: Some((epoch, frame.local.player_id)),
                 ..Self::default()
             };
             None
@@ -241,20 +241,20 @@ impl CnCGameEngine {
         width: f32,
         height: f32,
     ) -> Option<(f32, f32, &'static str, f32, Vec3, Option<ObjectId>)> {
-        let host = self.gpui_menu.as_ref()?;
+        let host = self.application.gpui_menu.as_ref()?;
         let alert = host.damage.as_ref()?;
         let frame = self.last_presentation_frame.as_ref()?;
         if !self.modern_production_enabled()
             || !self.lookat_input_enabled()
-            || self.game_client.diplomacy().is_active()
-            || self.control_bar.get_science_state().is_visible
-            || self.pending_structure_placement.is_some()
+            || self.control.game_client.diplomacy().is_active()
+            || self.control.control_bar.get_science_state().is_visible
+            || self.orders.pending_structure_placement.is_some()
             || self.modern_setting("ModernDamage", 1) == 0
         {
             return None;
         }
         let camera = self.displayed_camera();
-        let marker = alert.marker(self.host_direct_visual_world_epoch, frame.frame.0, camera)?;
+        let marker = alert.marker(self.render.host_direct_visual_world_epoch, frame.frame.0, camera)?;
         let (x, y) = marker.anchor(camera.viewport.pixel_rect(), width, height)?;
         Some((
             x,
@@ -273,8 +273,8 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn observe_modern_damage(&mut self, frame: &PresentationFrame) {
-        if !self.modern_production_enabled() || frame.cinematic_letterbox || !frame.local_is_alive {
-            if let Some(host) = self.gpui_menu.as_mut() {
+        if !self.modern_production_enabled() || frame.captions.cinematic_letterbox || !frame.local.is_alive {
+            if let Some(host) = self.application.gpui_menu.as_mut() {
                 host.damage = None;
                 host.alert_history = AlertHistory::default();
             }
@@ -282,11 +282,11 @@ impl CnCGameEngine {
         }
         let mode = self.modern_setting("ModernDamage", 1);
         let preview = mode == 1;
-        let Some(host) = self.gpui_menu.as_mut() else {
+        let Some(host) = self.application.gpui_menu.as_mut() else {
             return;
         };
-        let camera = &self.game_logic.session_view.camera;
-        let epoch = self.host_direct_visual_world_epoch;
+        let camera = &self.game_logic.view.session_view.camera;
+        let epoch = self.render.host_direct_visual_world_epoch;
         if !host.alert_history.current(epoch, frame) {
             host.damage = None;
         }
@@ -296,7 +296,7 @@ impl CnCGameEngine {
             self.last_presentation_frame.as_deref(),
             self.game_logic.host(),
         );
-        if self.pending_structure_placement.is_none() {
+        if self.orders.pending_structure_placement.is_none() {
             host.alert_history.rebuilding = None;
         }
         if mode == 0 {

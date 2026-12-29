@@ -19,7 +19,7 @@ fn execute(world: &mut GameLogic, kind: ScriptActionType, name: &str) {
     engine.friend_execute_action_with_driver(
         &action,
         None,
-        generals_sim::scripting::context::ScriptContext::at_frame(world.frame),
+        generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
         &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
     );
 }
@@ -36,9 +36,9 @@ fn timed_named_guard_and_idle_keep_group_and_mutate_only_the_driving_ai() {
     );
     let object = owner.host_object(unit).unwrap();
     assert_eq!(object.ai_state(), AIState::Idle);
-    assert_eq!(object.navigation.formation_id, 19);
+    assert_eq!(object.motion.navigation.formation_id, 19);
     assert_eq!(
-        object.locomotor.cur_locomotor_set.as_deref(),
+        object.motion.locomotor.cur_locomotor_set.as_deref(),
         Some("SET_PANIC")
     );
     execute(
@@ -48,21 +48,21 @@ fn timed_named_guard_and_idle_keep_group_and_mutate_only_the_driving_ai() {
     );
     let object = owner.host_object(unit).unwrap();
     assert_eq!(
-        object.navigation.formation_id, 19,
+        object.motion.navigation.formation_id, 19,
         "timed guard preserves the original group"
     );
     assert_eq!(
-        object.locomotor.cur_locomotor_set.as_deref(),
+        object.motion.locomotor.cur_locomotor_set.as_deref(),
         Some("SET_NORMAL")
     );
     assert_eq!(
         peer.host_object(peer_unit)
             .unwrap()
-            .locomotor.cur_locomotor_set
+            .motion.locomotor.cur_locomotor_set
             .as_deref(),
         Some("SET_PANIC")
     );
-    assert_eq!(peer.host_object(peer_unit).unwrap().navigation.formation_id, 19);
+    assert_eq!(peer.host_object(peer_unit).unwrap().motion.navigation.formation_id, 19);
     let mut driver = HostScriptExecutionDriver::new(&mut owner);
     assert!(matches!(
         driver.named_frame_command(ScriptNamedCommand::Guard { unit: "Absent" }, None),

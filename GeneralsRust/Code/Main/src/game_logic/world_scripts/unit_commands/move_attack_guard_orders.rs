@@ -40,7 +40,7 @@ impl GameLogic {
         }
         if let Some(object) = self.objects.get_mut(&id) {
             let p = object.get_position();
-            if let Some(chinook) = object.chinook_ai.as_mut() {
+            if let Some(chinook) = object.aircraft.chinook_ai.as_mut() {
                 chinook.pos = [p.x, p.z, p.y];
                 if chinook.defer_script_move([destination.x, destination.z, destination.y]) {
                     return true;
@@ -124,11 +124,11 @@ impl GameLogic {
             if let Some(unit) = self.objects.get_mut(&id) {
                 unit.clear_persistent_attack_order();
                 unit.unit_ai_runtime.cancel_tighten_path_check();
-                unit.blocking.ignored_obstacle_id = None;
+                unit.motion.blocking.ignored_obstacle_id = None;
                 end_hunt_on_player_parent_order(unit);
                 unit.set_ai_state(
                     AIState::Moving,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
@@ -145,7 +145,7 @@ impl GameLogic {
             if unit.is_kind_of(crate::game_logic::KindOf::Aircraft)
                 && unit.is_significantly_above_terrain()
             {
-                fudge = fudge.max(unit.locomotor.loco_preferred_height);
+                fudge = fudge.max(unit.motion.locomotor.loco_preferred_height);
             }
         }
         let (min, max) = self.world_bounds();
@@ -198,7 +198,7 @@ impl GameLogic {
             if let Some(unit) = self.objects.get_mut(&id) {
                 unit.clear_persistent_attack_order();
                 unit.unit_ai_runtime.cancel_tighten_path_check();
-                unit.blocking.ignored_obstacle_id = None;
+                unit.motion.blocking.ignored_obstacle_id = None;
             }
         }
         ok
@@ -234,11 +234,11 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&id) {
             unit.clear_persistent_attack_order();
             unit.unit_ai_runtime.cancel_tighten_path_check();
-            unit.blocking.ignored_obstacle_id = None;
+            unit.motion.blocking.ignored_obstacle_id = None;
             end_hunt_on_player_parent_order(unit);
             unit.set_ai_state(
                 AIState::Moving,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
         }
@@ -336,7 +336,7 @@ impl GameLogic {
         if !admitted {
             return Ok(false);
         }
-        let switch_away = self.host_object(id).and_then(|unit| unit.target)
+        let switch_away = self.host_object(id).and_then(|unit| unit.targeting.target)
             .is_some_and(|prev| prev != target_id);
         // Admission is per member. A failed group attack must leave its
         // builder, supply route and previous movement goal intact. Cancelling
@@ -396,8 +396,8 @@ impl GameLogic {
             .zip(self.objects.get(&target_id))
             .map(|(source, target)| {
                 (
-                    std::sync::Arc::clone(&source.visual_draw_identity_token),
-                    std::sync::Arc::clone(&target.visual_draw_identity_token),
+                    std::sync::Arc::clone(&source.display.visual_draw_identity_token),
+                    std::sync::Arc::clone(&target.display.visual_draw_identity_token),
                 )
             })
         else {
@@ -405,9 +405,9 @@ impl GameLogic {
         };
         let engaged = self.private_attack_object_with_effects(id, target_id, max_shots, effects)?;
         if !self.objects.get(&id).is_some_and(|source| {
-            std::sync::Arc::ptr_eq(&source.visual_draw_identity_token, &source_birth)
+            std::sync::Arc::ptr_eq(&source.display.visual_draw_identity_token, &source_birth)
         }) || !self.objects.get(&target_id).is_some_and(|target| {
-            std::sync::Arc::ptr_eq(&target.visual_draw_identity_token, &target_birth)
+            std::sync::Arc::ptr_eq(&target.display.visual_draw_identity_token, &target_birth)
         }) {
             return Ok(false);
         }
@@ -417,10 +417,10 @@ impl GameLogic {
                     Some(target_id),
                     &mut self.events.attack_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    self.frame,
+                    self.timing.frame,
                     &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
-                if unit.selected_weapon_slot().is_some() {
+                if unit.armament.selected_slot().is_some() {
                     unit.set_max_shots_to_fire(max_shots);
                 }
             } else {
@@ -429,8 +429,8 @@ impl GameLogic {
         }
         if let Some(unit) = self.objects.get_mut(&id) {
             unit.clear_persistent_attack_order();
-            if unit.blocking.ignored_obstacle_id.is_some_and(|old| old != target_id) {
-                unit.blocking.ignored_obstacle_id = None;
+            if unit.motion.blocking.ignored_obstacle_id.is_some_and(|old| old != target_id) {
+                unit.motion.blocking.ignored_obstacle_id = None;
             }
         }
         self.clear_unit_hunt_scan(id);
@@ -459,9 +459,9 @@ impl GameLogic {
         else {
             return Ok(0);
         };
-        let epoch = self.visual_world_epoch;
-        let owner_birth = owner.visual_object_generation;
-        let children = owner.spawn_behavior.child_births();
+        let epoch = self.view.visual_world_epoch;
+        let owner_birth = owner.display.visual_object_generation;
+        let children = owner.life.spawn_behavior.child_births();
         let mut ordered = 0;
         for (child_id, child_birth) in children {
             if !self.spawn_identity_matches(owner_id, owner_birth, epoch) {
@@ -471,7 +471,7 @@ impl GameLogic {
                 .host_object(owner_id)
                 .zip(self.host_object(child_id))
                 .is_some_and(|(owner, child)| {
-                    owner.spawn_behavior.contains_child(child_id, &child_birth)
+                    owner.life.spawn_behavior.contains_child(child_id, &child_birth)
                         && owner.spawn_behavior_child_birth_matches(
                             child_id,
                             &child_birth,
@@ -544,7 +544,7 @@ impl GameLogic {
             return Ok(true);
         }
         let Some(switch_away) = self.objects.get(&id)
-            .map(|unit| unit.target.is_some_and(|previous| previous != target_id))
+            .map(|unit| unit.targeting.target.is_some_and(|previous| previous != target_id))
         else {
             return Ok(false);
         };
@@ -555,22 +555,22 @@ impl GameLogic {
             return Ok(false);
         };
         unit.mark_jet_command_for_reload_interrupt(false);
-        unit.navigation.pending_move = None;
+        unit.motion.navigation.pending_move = None;
         unit.clear_guard_chase();
         end_hunt_on_player_parent_order(unit);
         unit.set_target_with_operation(
             Some(target_id),
             &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            self.frame,
+            self.timing.frame,
             &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
         );
         unit.set_force_attack(true);
-        if unit.selected_weapon_slot().is_some() {
+        if unit.armament.selected_slot().is_some() {
             unit.set_max_shots_to_fire(max_shots);
         }
-        if unit.blocking.ignored_obstacle_id.is_some_and(|old| old != target_id) {
-            unit.blocking.ignored_obstacle_id = None;
+        if unit.motion.blocking.ignored_obstacle_id.is_some_and(|old| old != target_id) {
+            unit.motion.blocking.ignored_obstacle_id = None;
         }
         self.clear_unit_hunt_scan(id);
         self.admit_jet_targeter_with_effects(target_id, id, true, effects)?;
@@ -612,7 +612,7 @@ impl GameLogic {
             };
             (
                 unit.can_attack(),
-                unit.target.is_some_and(|prev| prev != target_id),
+                unit.targeting.target.is_some_and(|prev| prev != target_id),
             )
         };
         if !can_attack {
@@ -640,14 +640,14 @@ impl GameLogic {
             Some(target_id),
             &mut self.events.attack_events,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            self.frame,
+            self.timing.frame,
             &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
         );
         unit.set_force_attack(true);
         let _ = unit;
         if let Some(unit) = self.objects.get_mut(&id) {
-            if unit.blocking.ignored_obstacle_id.is_some_and(|old| old != target_id) {
-                unit.blocking.ignored_obstacle_id = None;
+            if unit.motion.blocking.ignored_obstacle_id.is_some_and(|old| old != target_id) {
+                unit.motion.blocking.ignored_obstacle_id = None;
             }
         }
         self.clear_unit_hunt_scan(id);
@@ -691,14 +691,14 @@ impl GameLogic {
         let jet_idle = self.objects.get(&id).and_then(|unit| {
             unit.thing()
                 .template
-                .receiving_client_template
+                .draw.receiving_client_template
                 .as_ref()
                 .filter(|template| template.receiving_ai_is_jet())
                 .map(|_| {
                     (
-                        unit.jet_ai.taxi_to_takeoff
-                            || unit.jet_ai.takeoff_in_progress
-                            || unit.jet_ai.landing_in_progress
+                        unit.aircraft.jet_ai.taxi_to_takeoff
+                            || unit.aircraft.jet_ai.takeoff_in_progress
+                            || unit.aircraft.jet_ai.landing_in_progress
                             || unit.airfield_rearm_ready_frame().is_some(),
                         unit.status.airborne_target && !Self::object_is_produced_at_helipad(unit),
                     )
@@ -706,20 +706,20 @@ impl GameLogic {
         });
         if let Some((pending, airborne)) = jet_idle {
             if self.objects.get(&id).is_some_and(|unit| {
-                unit.contained_by.is_some() && unit.jet_ai.has_pending_command
+                unit.transit.contained_by.is_some() && unit.aircraft.jet_ai.has_pending_command
             }) {
                 self.release_airfield_runway_for_jet(id);
             }
             if let Some(unit) = self.objects.get_mut(&id) {
-                unit.jet_ai.pending_resume =
+                unit.aircraft.jet_ai.pending_resume =
                     crate::game_logic::object::HostJetPendingResume::AiIdle;
                 if pending {
-                    unit.jet_ai.has_pending_command = true;
+                    unit.aircraft.jet_ai.has_pending_command = true;
                     unit.clear_persistent_attack_order();
                     return Ok(true);
                 }
-                unit.jet_ai.has_pending_command = false;
-                unit.jet_ai.allow_interrupt_for_reload = false;
+                unit.aircraft.jet_ai.has_pending_command = false;
+                unit.aircraft.jet_ai.allow_interrupt_for_reload = false;
             }
             if airborne {
                 let accepted = self.clear_base_ai_for_jet_return_owned(id, effects)?;
@@ -736,7 +736,7 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&id) {
             unit.set_guard_position(
                 None,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             unit.end_guard_retaliate_state();
@@ -755,20 +755,20 @@ impl GameLogic {
             .unwrap_or_default();
         let ok = self.unit_command_stop_self_with_effects(id, effects)?;
         if ok {
-            self.field_operations.fieldcraft.room.release_post(id);
+            self.logistics.field_operations.fieldcraft.room.release_post(id);
             self.cancel_shelter_rally(id);
             self.clear_replaced_attack_order(id);
             let jet_airborne_return = self.objects.get(&id).is_some_and(|unit| {
                 unit.thing()
                     .template
-                    .receiving_client_template
+                    .draw.receiving_client_template
                     .as_ref()
                     .is_some_and(|template| template.receiving_ai_is_jet())
                     && unit.retained_ai_root_state() == AIState::JetReturningForLanding
             });
             if !jet_airborne_return {
                 if let Some(unit) = self.objects.get_mut(&id) {
-                    unit.movement_yield.finish_move_away();
+                    unit.motion.movement_yield.finish_move_away();
                     unit.orders.last_command_source = source;
                 }
                 for occ in occupants {
@@ -798,13 +798,13 @@ impl GameLogic {
         let Some(member) = self.host_object(id) else {
             return Ok(());
         };
-        let birth = member.visual_object_generation;
-        let epoch = self.visual_world_epoch;
+        let birth = member.display.visual_object_generation;
+        let epoch = self.view.visual_world_epoch;
         let member_has_ai = member.has_ai_update_interface();
         if member_has_ai {
             self.unit_command_stop_with_source_with_effects(id, source, effects)?;
             if stealth_mood_delay && self.spawn_identity_matches(id, birth, epoch) {
-                self.unit_command_apply_stealth_mood_delay(id, self.frame);
+                self.unit_command_apply_stealth_mood_delay(id, self.timing.frame);
             }
         } else {
             for occupant in self.contained_units_for_interface(id) {
@@ -825,7 +825,7 @@ impl GameLogic {
         }
         let children = self
             .host_object(id)
-            .map(|object| object.spawn_behavior.child_births())
+            .map(|object| object.life.spawn_behavior.child_births())
             .unwrap_or_default();
         for (child_id, child_birth) in children {
             if !self.spawn_identity_matches(id, birth, epoch) {
@@ -835,7 +835,7 @@ impl GameLogic {
                 .host_object(id)
                 .zip(self.host_object(child_id))
                 .is_some_and(|(member, child)| {
-                    member.spawn_behavior.contains_child(child_id, &child_birth)
+                    member.life.spawn_behavior.contains_child(child_id, &child_birth)
                         && member.spawn_behavior_child_birth_matches(
                             child_id,
                             &child_birth,
@@ -878,26 +878,26 @@ impl GameLogic {
             return Ok(false);
         };
         let needs_idle_entry = unit.ai_state() != AIState::Idle;
-        unit.navigation.pending_move = None;
+        unit.motion.navigation.pending_move = None;
         unit.stop_moving_for_owned_idle_entry(&mut crate::game_logic::ObjectAudio::queue(
             &mut self.queued_audio_events,
         ));
         unit.stop_attack(&mut crate::game_logic::ObjectAudio::queue(
             &mut self.queued_audio_events,
         ));
-        unit.blocking.ignored_obstacle_id = None;
+        unit.motion.blocking.ignored_obstacle_id = None;
         unit.clear_target(&mut crate::game_logic::ObjectAudio::queue(
             &mut self.queued_audio_events,
         ));
         unit.set_force_attack(false);
         unit.set_guard_position(
             None,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         unit.set_guard_target(
             None,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
 
@@ -905,10 +905,10 @@ impl GameLogic {
         unit.set_hunting(false);
         // C++ SupplyTruckAIUpdate::privateIdle(CMD_FROM_PLAYER) setForceBusyState.
         // Workers omit the latch (WorkerAIUpdate.cpp:516-526).
-        if unit.thing().template.supply_truck_metadata.is_some() && !unit.is_kind_of(KindOf::Worker)
+        if unit.thing().template.docking.supply_truck_metadata.is_some() && !unit.is_kind_of(KindOf::Worker)
         {
-            unit.supply.truck_state = crate::game_logic::SupplyTruckState::Idle;
-            unit.supply.force_pending = false;
+            unit.work.supply.truck_state = crate::game_logic::SupplyTruckState::Idle;
+            unit.work.supply.force_pending = false;
         }
         let _ = unit;
         if needs_idle_entry && !self.enter_base_ai_idle_owned(id, effects)? {
@@ -990,7 +990,7 @@ impl GameLogic {
             unit.unit_ai_runtime.clear_guard();
             unit.set_guard_position(
                 Some(pos),
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             unit.set_hunting(false);
@@ -1006,14 +1006,14 @@ impl GameLogic {
         let Some(obj) = self.objects.get(&unit_id) else {
             return;
         };
-        let surfaces = if obj.locomotor.locomotor_surfaces != 0 {
-            obj.locomotor.locomotor_surfaces
+        let surfaces = if obj.motion.locomotor.locomotor_surfaces != 0 {
+            obj.motion.locomotor.locomotor_surfaces
         } else {
             crate::game_logic::object::LOCO_SURFACE_GROUND
         };
         let grid = &self.pathfinding_system.grid;
         let cell = grid.world_to_grid(*dest);
-        let raw_layer = obj.pathfind_layer as u32;
+        let raw_layer = obj.motion.pathfind_layer as u32;
         let layer = if raw_layer <= 1 {
             generals_sim::pathfinding::PathfindLayerEnum::Ground
         } else {
@@ -1025,12 +1025,12 @@ impl GameLogic {
             }
         };
         let Some(adjusted) = ({
-            let ground_owner = self.world_services.terrain();
+            let ground_owner = self.services.world_services.terrain();
             let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                self.map_load.map_loaded,
-                self.terrain.as_ref(),
+                self.scenario.map_load.map_loaded,
+                self.battle.terrain.as_ref(),
                 &*grid,
             );
             grid.adjust_destination_on_layer(
@@ -1047,12 +1047,12 @@ impl GameLogic {
             return;
         };
         let world = ({
-            let ground_owner = self.world_services.terrain();
+            let ground_owner = self.services.world_services.terrain();
             let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                self.map_load.map_loaded,
-                self.terrain.as_ref(),
+                self.scenario.map_load.map_loaded,
+                self.battle.terrain.as_ref(),
                 &*grid,
             );
             grid.grid_to_world(adjusted, &ground_source)
@@ -1143,7 +1143,7 @@ impl GameLogic {
             unit.unit_ai_runtime.clear_guard();
             unit.set_guard_target(
                 Some(target_id),
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             unit.set_hunting(false);
@@ -1253,15 +1253,15 @@ impl GameLogic {
             ));
             unit.set_force_attack(false);
             unit.set_max_shots_to_fire(max_shots);
-            unit.navigation.attack_move_retry_count = 5;
-            unit.navigation.attack_move_sleep_until = 0;
-            let landed_chinook = unit.chinook_ai.as_ref().is_some_and(|ai| {
+            unit.motion.navigation.attack_move_retry_count = 5;
+            unit.motion.navigation.attack_move_sleep_until = 0;
+            let landed_chinook = unit.aircraft.chinook_ai.as_ref().is_some_and(|ai| {
                 ai.flight_status
                     == generals_sim::chinook::ChinookFlightStatus::Landed
             });
-            unit.navigation.is_final_goal = !unit.is_parachuting()
+            unit.motion.navigation.is_final_goal = !unit.is_parachuting()
                 && !landed_chinook
-                && !(unit.chinook_ai.is_some() && unit.navigation.allow_invalid_position)
+                && !(unit.aircraft.chinook_ai.is_some() && unit.motion.navigation.allow_invalid_position)
                 && unit.adjust_destinations();
         }
         let destination = self.clip_player_goal(id, destination);
@@ -1277,7 +1277,7 @@ impl GameLogic {
             && self
                 .objects
                 .get(&id)
-                .is_some_and(|unit| unit.navigation.path_timestamp == self.frame && unit.blocking.retry_path);
+                .is_some_and(|unit| unit.motion.navigation.path_timestamp == self.timing.frame && unit.motion.blocking.retry_path);
         let deploy_blocked = !path_ok
             && self.objects.get(&id).is_some_and(|unit| {
                 unit.squad.deploy_style
@@ -1294,21 +1294,21 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&id) {
             end_hunt_on_player_parent_order(unit);
             if hard_miss {
-                unit.navigation.requested_destination = None;
-                unit.blocking.retry_path = false;
+                unit.motion.navigation.requested_destination = None;
+                unit.motion.blocking.retry_path = false;
                 if unit.ai_state() != AIState::Idle {
                     entered_idle = true;
                 }
             } else if path_ok || deploy_blocked || already_there {
                 if path_ok {
-                    unit.blocking.ignored_obstacle_id = None;
+                    unit.motion.blocking.ignored_obstacle_id = None;
                 }
                 unit.set_auto_acquire_when_idle(true);
-                unit.navigation.requested_destination = Some(destination);
+                unit.motion.navigation.requested_destination = Some(destination);
                 if unit.ai_state() != AIState::AttackMoving {
                     unit.set_ai_state(
                         AIState::AttackMoving,
-                        self.frame,
+                        self.timing.frame,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
                 }
@@ -1344,7 +1344,7 @@ impl GameLogic {
         let can_attack = self
             .objects
             .get(&id)
-            .map(|u| u.is_alive() && (u.can_attack() || u.weapon.is_some()))
+            .map(|u| u.is_alive() && (u.can_attack() || u.armament.weapon.is_some()))
             .unwrap_or(false);
         if !can_attack {
             return false;
@@ -1353,10 +1353,10 @@ impl GameLogic {
             if let Some(slot) = unit.find_waypoint_following_capable_weapon_slot() {
                 unit.set_active_weapon_slot(slot);
             }
-            unit.navigation.attack_move_retry_count = 5;
-            unit.navigation.attack_move_sleep_until = 0;
-            if unit.navigation.requested_destination.is_none() {
-                unit.navigation.requested_destination = unit
+            unit.motion.navigation.attack_move_retry_count = 5;
+            unit.motion.navigation.attack_move_sleep_until = 0;
+            if unit.motion.navigation.requested_destination.is_none() {
+                unit.motion.navigation.requested_destination = unit
                     .movement
                     .path
                     .last()
@@ -1366,11 +1366,11 @@ impl GameLogic {
             if unit.ai_state() != AIState::AttackMoving {
                 unit.set_ai_state(
                     AIState::AttackMoving,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
-            if let Some(goal) = unit.navigation.requested_destination {
+            if let Some(goal) = unit.motion.navigation.requested_destination {
                 unit.unit_ai_runtime.set_attack_move_goal(goal);
             }
             let _ = unit;

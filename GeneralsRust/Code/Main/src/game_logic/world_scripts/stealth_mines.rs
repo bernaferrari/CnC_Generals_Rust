@@ -76,17 +76,17 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let tree_move_frame = self.frame;
+        let tree_move_frame = self.timing.frame;
         use crate::game_logic::host_mines::{
             HostMineKind, UNIT_BOMB_PING_AUDIO, UNIT_BOMB_PING_FRAMES,
         };
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let sticky_ids: Vec<(ObjectId, Option<ObjectId>)> = self
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                let md = obj.mine_data.as_ref()?;
+                let md = obj.effects.mine_data.as_ref()?;
                 if !md.is_active() || !obj.is_alive() {
                     return None;
                 }
@@ -122,7 +122,7 @@ impl GameLogic {
             if let Some(md) = self
                 .objects
                 .get(&charge_id)
-                .and_then(|o| o.mine_data.as_ref())
+                .and_then(|o| o.effects.mine_data.as_ref())
             {
                 if md.next_ping_frame.is_some_and(|at| frame >= at) {
                     let pos = self
@@ -141,7 +141,7 @@ impl GameLogic {
         }
         for (charge_id, _pos) in pings {
             if let Some(obj) = self.objects.get_mut(&charge_id) {
-                if let Some(md) = obj.mine_data.as_mut() {
+                if let Some(md) = obj.effects.mine_data.as_mut() {
                     let next = md.next_ping_frame.unwrap_or(frame);
                     md.next_ping_frame = Some(
                         next.saturating_add(UNIT_BOMB_PING_FRAMES)
@@ -167,13 +167,13 @@ impl GameLogic {
 
     fn capture_booby_plant_xy(&mut self) {
         let snaps: Vec<(ObjectId, ObjectId)> = self
-            .bombs.booby_trap
+            .weapons.bombs.booby_trap
             .plants()
             .filter_map(|p| Some((p.structure_id, p.charge_object_id?)))
             .collect();
         for (sid, cid) in snaps {
             if let Some(pos) = self.objects.get(&cid).map(|o| o.get_position()) {
-                self.bombs.booby_trap.capture_plant_xy_if_unset(sid, pos.x, pos.z);
+                self.weapons.bombs.booby_trap.capture_plant_xy_if_unset(sid, pos.x, pos.z);
             }
         }
     }
@@ -182,11 +182,11 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let tree_move_frame = self.frame;
+        let tree_move_frame = self.timing.frame;
         use crate::game_logic::host_mines::{UNIT_BOMB_PING_AUDIO, UNIT_BOMB_PING_FRAMES};
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let jobs: Vec<(ObjectId, ObjectId)> = self
-            .bombs.booby_trap
+            .weapons.bombs.booby_trap
             .plants()
             .filter_map(|p| Some((p.structure_id, p.charge_object_id?)))
             .collect();
@@ -199,12 +199,12 @@ impl GameLogic {
                         .unwrap_or(0.0)
                 })
                 .unwrap_or(0.0);
-            if let Some(pos) = self.bombs.booby_trap.immobile_follow_pos(sid, ground_y) {
+            if let Some(pos) = self.weapons.bombs.booby_trap.immobile_follow_pos(sid, ground_y) {
                 self.set_owned_object_position_with_effects(cid, pos, tree_move_frame, effects);
             }
         }
         let ping_ids: Vec<(ObjectId, ObjectId, u32)> = self
-            .bombs.booby_trap
+            .weapons.bombs.booby_trap
             .plants()
             .filter_map(|p| Some((p.structure_id, p.charge_object_id?, p.next_ping_frame?)))
             .collect();
@@ -218,7 +218,7 @@ impl GameLogic {
             }
         }
         for (sid, cid, _pos) in due {
-            if let Some(p) = self.bombs.booby_trap.plant_mut(sid) {
+            if let Some(p) = self.weapons.bombs.booby_trap.plant_mut(sid) {
                 p.next_ping_frame = Some(frame.saturating_add(UNIT_BOMB_PING_FRAMES));
             }
             self.queue_resolved_per_unit_sound(cid, UNIT_BOMB_PING_AUDIO, true, false, None, 140);
@@ -256,11 +256,11 @@ impl GameLogic {
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                if let Some(md) = o.mine_data.as_mut() {
+                if let Some(md) = o.effects.mine_data.as_mut() {
                     md.detonated = true;
                 }
             }
@@ -274,12 +274,12 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_mines::{HostMineKind, MINE_CREATOR_DEATH_CHECK_FRAMES};
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                let data = obj.mine_data.as_ref()?;
+                let data = obj.effects.mine_data.as_ref()?;
                 if data.detonated
                     || !matches!(data.kind, HostMineKind::LandMine)
                     || (!obj.is_alive() && !data.defers_lethal_body_destroy())
@@ -291,10 +291,10 @@ impl GameLogic {
             .collect();
         for id in ids {
             let producer = self.objects.get(&id).and_then(|obj| {
-                obj.mine_data
+                obj.effects.mine_data
                     .as_ref()
                     .and_then(|data| data.producer_id)
-                    .or(obj.producer_id)
+                    .or(obj.work.producer_id)
             });
             let producer_dead = producer.is_some_and(|producer| {
                 self.objects
@@ -305,9 +305,9 @@ impl GameLogic {
                 let Some(obj) = self.objects.get_mut(&id) else {
                     continue;
                 };
-                let health = obj.health.current;
-                let max_health = obj.health.maximum.max(obj.max_health).max(1.0);
-                let Some(data) = obj.mine_data.as_mut() else {
+                let health = obj.active_body_ledger.health.current;
+                let max_health = obj.active_body_ledger.health.maximum.max(obj.active_body_ledger.max_health).max(1.0);
+                let Some(data) = obj.effects.mine_data.as_mut() else {
                     continue;
                 };
                 if data.regenerates
@@ -318,7 +318,7 @@ impl GameLogic {
                         frame.saturating_add(MINE_CREATOR_DEATH_CHECK_FRAMES);
                     if producer_dead {
                         data.note_producer_dead(frame);
-                        if let Some(auto_heal) = obj.healing.default_auto_heal.as_mut() {
+                        if let Some(auto_heal) = obj.condition.healing.default_auto_heal.as_mut() {
                             auto_heal.stopped = true;
                             auto_heal.pending_damage = false;
                         }
@@ -385,7 +385,7 @@ impl GameLogic {
             DOZER_MINE_CLEAR_RANGE, DOZER_MINE_CLEAR_SCAN_RANGE,
         };
 
-        let frame = self.frame;
+        let frame = self.timing.frame;
         self.update_land_mine_scoot_with_effects(effects);
 
         self.update_land_mine_regen_and_virtual_with_effects(effects)?;
@@ -410,7 +410,7 @@ impl GameLogic {
         // C++ DemoTrapUpdate.cpp:124-130 isEffectivelyDead + DetonateWhenKilled.
         // Admitted traps handle this in their own update.
         for (id, obj) in self.objects.registered() {
-            let Some(data) = obj.mine_data.as_ref() else {
+            let Some(data) = obj.effects.mine_data.as_ref() else {
                 continue;
             };
             if data.authored_demo_trap.is_some() {
@@ -441,7 +441,7 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                let data = obj.mine_data.as_ref()?;
+                let data = obj.effects.mine_data.as_ref()?;
                 if !data.is_active() || !obj.is_alive() {
                     return None;
                 }
@@ -477,11 +477,11 @@ impl GameLogic {
             .into_iter()
             .flatten()
             .filter_map(|(id, obj)| {
-                if !obj.is_alive() || obj.mine_data.is_some() {
+                if !obj.is_alive() || obj.effects.mine_data.is_some() {
                     return None;
                 }
                 if !mine_clear_allowed_for_order(obj.test_weapon_condition(8))
-                    || !is_mine_clearer(obj.is_kind_of(KindOf::Worker), &obj.template_name)
+                    || !is_mine_clearer(obj.is_kind_of(KindOf::Worker), &obj.identity.template_name)
                 {
                     return None;
                 }
@@ -506,10 +506,10 @@ impl GameLogic {
             .into_iter()
             .flatten()
             .filter_map(|(id, obj)| {
-                if !obj.is_alive() || obj.mine_data.is_some() {
+                if !obj.is_alive() || obj.effects.mine_data.is_some() {
                     return None;
                 }
-                let is_dozer = is_mine_clearer(obj.is_kind_of(KindOf::Worker), &obj.template_name);
+                let is_dozer = is_mine_clearer(obj.is_kind_of(KindOf::Worker), &obj.identity.template_name);
                 let weapon_disarm = obj
                     .weapon_name_for_slot(0)
                     .map(crate::game_logic::weapon_bootstrap::host_weapon_is_disarm_damage)
@@ -536,7 +536,7 @@ impl GameLogic {
                 let victim_r = victim_mine_collide_radius(
                     geom.authored,
                     geom.bounding_circle_radius(),
-                    obj.selection_radius,
+                    obj.display.selection_radius,
                 );
                 Some((*id, obj.team, obj.get_position(), victim_r))
             })
@@ -595,7 +595,7 @@ impl GameLogic {
                         .map(|o| {
                             crate::game_logic::host_mines::mine_clear_pre_attack_frames(
                                 o.is_kind_of(KindOf::Worker),
-                                &o.template_name,
+                                &o.identity.template_name,
                             )
                         })
                         .unwrap_or(
@@ -604,7 +604,7 @@ impl GameLogic {
                     let ready = self
                         .objects
                         .get_mut(&mine_id)
-                        .and_then(|o| o.mine_data.as_mut())
+                        .and_then(|o| o.effects.mine_data.as_mut())
                         .is_some_and(|md| md.begin_or_ready_clear_pre_attack(*cid, frame, delay));
                     if !clear_due.iter().any(|(m, _)| *m == mine_id) {
                         if ready {
@@ -615,7 +615,7 @@ impl GameLogic {
                     }
                 } else {
                     if let Some(obj) = self.objects.get_mut(&mine_id) {
-                        if let Some(md) = obj.mine_data.as_mut() {
+                        if let Some(md) = obj.effects.mine_data.as_mut() {
                             if md.clear_pre_attack_clearer == Some(*cid) {
                                 md.reset_clear_pre_attack();
                             }
@@ -633,7 +633,7 @@ impl GameLogic {
                 continue;
             }
             if let Some(obj) = self.objects.get_mut(mine_id) {
-                if let Some(md) = obj.mine_data.as_mut() {
+                if let Some(md) = obj.effects.mine_data.as_mut() {
                     md.expire_immunes(frame);
                 }
             }
@@ -644,7 +644,7 @@ impl GameLogic {
         for (mine_id, cid) in &clear_due {
             clearing_ids.push(*cid);
             if let Some(obj) = self.objects.get_mut(mine_id) {
-                if let Some(md) = obj.mine_data.as_mut() {
+                if let Some(md) = obj.effects.mine_data.as_mut() {
                     if matches!(md.kind, HostMineKind::LandMine) {
                         md.grant_immunity(*cid, frame);
                     }
@@ -654,7 +654,7 @@ impl GameLogic {
         for (mine_id, cid) in &windup {
             clearing_ids.push(*cid);
             if let Some(obj) = self.objects.get_mut(mine_id) {
-                if let Some(md) = obj.mine_data.as_mut() {
+                if let Some(md) = obj.effects.mine_data.as_mut() {
                     if matches!(md.kind, HostMineKind::LandMine) {
                         md.grant_immunity(*cid, frame);
                     }
@@ -673,7 +673,7 @@ impl GameLogic {
                 let r = trigger.max(DOZER_MINE_CLEAR_SCAN_RANGE);
                 if dx * dx + dz * dz <= r * r {
                     if let Some(obj) = self.objects.get_mut(mine_id) {
-                        if let Some(md) = obj.mine_data.as_mut() {
+                        if let Some(md) = obj.effects.mine_data.as_mut() {
                             md.grant_immunity(*cid, frame);
                         }
                     }
@@ -701,7 +701,7 @@ impl GameLogic {
                 && self
                     .objects
                     .get(mine_id)
-                    .and_then(|obj| obj.mine_data.as_ref())
+                    .and_then(|obj| obj.effects.mine_data.as_ref())
                     .is_some_and(|data| data.authored_demo_trap.is_some())
             {
                 continue;
@@ -710,7 +710,7 @@ impl GameLogic {
             if self
                 .objects
                 .get(mine_id)
-                .and_then(|o| o.mine_data.as_ref())
+                .and_then(|o| o.effects.mine_data.as_ref())
                 .is_some_and(|md| md.is_scooting())
             {
                 continue;
@@ -729,7 +729,7 @@ impl GameLogic {
             let warning_ready = self
                 .objects
                 .get(mine_id)
-                .and_then(|o| o.mine_data.as_ref())
+                .and_then(|o| o.effects.mine_data.as_ref())
                 .is_some_and(|md| md.demo_trap_warning_ready(frame));
             if warning_ready {
                 due.push((*mine_id, HostMineDetonateReason::Proximity));
@@ -738,7 +738,7 @@ impl GameLogic {
             if self
                 .objects
                 .get(mine_id)
-                .and_then(|o| o.mine_data.as_ref())
+                .and_then(|o| o.effects.mine_data.as_ref())
                 .is_some_and(|md| md.demo_trap_warning_armed())
             {
                 continue;
@@ -750,7 +750,7 @@ impl GameLogic {
             let workers_detonate = self
                 .objects
                 .get(mine_id)
-                .and_then(|o| o.mine_data.as_ref())
+                .and_then(|o| o.effects.mine_data.as_ref())
                 .map(|m| m.workers_detonate)
                 .unwrap_or(false);
             for (vid, _vteam, vpos, vgeom) in &victims {
@@ -785,7 +785,7 @@ impl GameLogic {
                     }
                     if clearing_ids.contains(vid) {
                         if let Some(obj) = self.objects.get_mut(mine_id) {
-                            if let Some(md) = obj.mine_data.as_mut() {
+                            if let Some(md) = obj.effects.mine_data.as_mut() {
                                 md.grant_immunity(*vid, frame);
                             }
                         }
@@ -794,7 +794,7 @@ impl GameLogic {
                     let immune = self
                         .objects
                         .get_mut(mine_id)
-                        .and_then(|o| o.mine_data.as_mut())
+                        .and_then(|o| o.effects.mine_data.as_mut())
                         .is_some_and(|md| md.refresh_immune(*vid, frame));
                     if immune {
                         continue;
@@ -802,7 +802,7 @@ impl GameLogic {
                     let allow = self
                         .objects
                         .get_mut(mine_id)
-                        .and_then(|o| o.mine_data.as_mut())
+                        .and_then(|o| o.effects.mine_data.as_mut())
                         .is_some_and(|md| md.allow_repeat_detonate(*vid, *vpos));
                     if !allow {
                         continue;
@@ -831,7 +831,7 @@ impl GameLogic {
                 if matches!(
                     obj.ai_state(),
                     AIState::Idle | AIState::Moving | AIState::Attacking
-                ) || obj.target.is_none()
+                ) || obj.targeting.target.is_none()
                 {
                     obj.set_ai_state(
                         AIState::Moving,
@@ -876,13 +876,13 @@ impl GameLogic {
         };
         // C++ detonateOnce from onDamage while the pad may already be at 0 HP.
         let allow_zero_hp = mine
-            .mine_data
+            .effects.mine_data
             .as_ref()
             .is_some_and(|md| md.defers_lethal_body_destroy());
         if !mine.is_alive() && !allow_zero_hp {
             return Ok(false);
         }
-        let Some(data) = mine.mine_data.as_ref() else {
+        let Some(data) = mine.effects.mine_data.as_ref() else {
             return Ok(false);
         };
         if !data.is_active()
@@ -894,8 +894,8 @@ impl GameLogic {
             return Ok(false);
         }
         let mine_pos = mine.get_position();
-        let generation = mine.visual_object_generation;
-        let epoch = self.visual_world_epoch;
+        let generation = mine.display.visual_object_generation;
+        let epoch = self.view.visual_world_epoch;
         let blast_pos =
             clip_point_to_mine_footprint(mine_pos, victim_pos, LAND_MINE_GEOMETRY_RADIUS);
         // CPP detonateOnce fires the weapon synchronously before decrementing
@@ -924,7 +924,7 @@ impl GameLogic {
             let Some(obj) = self.objects.get_mut(&mine_id) else {
                 return Ok(false);
             };
-            let Some(md) = obj.mine_data.as_mut() else {
+            let Some(md) = obj.effects.mine_data.as_mut() else {
                 return Ok(false);
             };
             md.consume_virtual_mine()
@@ -940,10 +940,10 @@ impl GameLogic {
             .objects
             .get(&mine_id)
             .and_then(|obj| {
-                obj.mine_data.as_ref().map(|md| {
+                obj.effects.mine_data.as_ref().map(|md| {
                     let desired =
-                        (md.virtual_health_fraction() * obj.health.maximum).max(MINE_MIN_HEALTH);
-                    obj.health.current - desired
+                        (md.virtual_health_fraction() * obj.active_body_ledger.health.maximum).max(MINE_MIN_HEALTH);
+                    obj.active_body_ledger.health.current - desired
                 })
             })
             .unwrap_or(0.0);
@@ -953,8 +953,8 @@ impl GameLogic {
         // Re-resolve the canonical pad after callbacks. The guard suppresses
         // only Minefield's recursive virtual-count reaction, not other modules.
         if let Some(obj) = self.objects.get_mut(&mine_id) {
-            let hp = obj.health.current;
-            let Some(md) = obj.mine_data.as_mut() else {
+            let hp = obj.active_body_ledger.health.current;
+            let Some(md) = obj.effects.mine_data.as_mut() else {
                 return Ok(true);
             };
             md.last_synced_health = Some(hp);
@@ -985,7 +985,7 @@ impl GameLogic {
             let Some(data) = self
                 .objects
                 .get_mut(&mine_id)
-                .and_then(|obj| obj.mine_data.as_mut())
+                .and_then(|obj| obj.effects.mine_data.as_mut())
             else {
                 return Ok(());
             };
@@ -1003,8 +1003,8 @@ impl GameLogic {
             effects,
         );
         if let Some(obj) = self.objects.get_mut(&mine_id) {
-            let hp = obj.health.current;
-            if let Some(data) = obj.mine_data.as_mut() {
+            let hp = obj.active_body_ledger.health.current;
+            if let Some(data) = obj.effects.mine_data.as_mut() {
                 data.ignore_damage = previous_ignore;
                 data.last_synced_health = Some(hp);
             }
@@ -1018,7 +1018,7 @@ impl GameLogic {
 /// C++ `createAndFireTempWeapon` hits other `KINDOF_MINE` pads (Weapon.cpp:1283).
 /// Their `MinefieldBehavior::onDamage` then `detonateOnce` until health bands match.
 fn land_mine_pad_takes_splash(victim: &Object) -> bool {
-    victim.mine_data.as_ref().is_some_and(|md| {
+    victim.effects.mine_data.as_ref().is_some_and(|md| {
         !md.detonated
             && matches!(
                 md.kind,

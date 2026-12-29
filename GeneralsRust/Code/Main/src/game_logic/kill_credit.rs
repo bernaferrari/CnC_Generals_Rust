@@ -33,7 +33,7 @@ impl GameLogic {
         let under_construction = victim.status.under_construction;
         let is_building = Self::live_score_counts_as_building_destroy(victim);
         let is_unit = Self::live_score_counts_as_unit_destroy(victim);
-        let template = victim.template_name.clone();
+        let template = victim.identity.template_name.clone();
         let score_kind = super::score_kind_of(victim.get_template());
         // Object::scoreTheKill first asks the killer's live Object for its
         // relationship to the victim. Team-instance overrides and undetected
@@ -46,7 +46,7 @@ impl GameLogic {
                 self.modified_build_cost_supplies(
                     owner,
                     &template,
-                    victim.thing().template.build_cost.supplies,
+                    victim.thing().template.construction.build_cost.supplies,
                 )
             })
             .unwrap_or(0);
@@ -57,7 +57,7 @@ impl GameLogic {
         // victim loss precedes relationship/self-kill filtering in Object.cpp.
         if !under_construction && (is_building || is_unit) && scoring {
             if let Some(owner) = victim_owner {
-                if let Some(player) = self.players.get_mut(&owner) {
+                if let Some(player) = self.roster.players.get_mut(&owner) {
                     player.statistics.record_lost(&template, &score_kind, false);
                 }
                 // Receiving Player.statistics is canonical; do not
@@ -72,7 +72,7 @@ impl GameLogic {
         };
         // Preserve scoreTheKill order: destroyed, skill, bounty, then caller XP.
         if !under_construction && (is_building || is_unit) && scoring {
-            if let Some(player) = self.players.get_mut(&owner) {
+            if let Some(player) = self.roster.players.get_mut(&owner) {
                 if let Some(victim_owner) = victim_owner {
                     player
                         .statistics
@@ -92,24 +92,24 @@ impl GameLogic {
             self.add_player_skill_points_with_rank_effects(owner, skill);
         }
         let bounty = self
-            .players
+            .roster.players
             .get_mut(&owner)
             .map(|player| player.do_bounty_for_kill(cost, &mut self.events.economy_events))
             .unwrap_or(0);
         if bounty > 0 {
-            self.income.cash_bounty.record_last_damage_source_kill();
+            self.economy.income.cash_bounty.record_last_damage_source_kill();
             if self.get_draw_icon_ui() {
-                self.income.cash_bounty.record_floating_text(
+                self.economy.income.cash_bounty.record_floating_text(
                     super::host_cash_bounty::HostCashBountyFloatingText::new(
                         killer_id,
                         victim_id,
                         killer_position,
                         bounty,
-                        self.frame,
+                        self.timing.frame,
                     ),
                 );
             }
-            self.income.cash_bounty.record_bounty_award(bounty);
+            self.economy.income.cash_bounty.record_bounty_award(bounty);
         }
     }
 }

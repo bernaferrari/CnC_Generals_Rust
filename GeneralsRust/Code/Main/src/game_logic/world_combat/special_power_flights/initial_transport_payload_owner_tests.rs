@@ -12,36 +12,36 @@ fn factory_defers_payload_until_first_update_and_empty_carrier_never_respawns() 
             let mut template = ThingTemplate::new("ChinaVehicleTroopCrawler");
             template.add_kind_of(KindOf::Vehicle).set_health(240.0);
             world
-                .templates
+                .definitions.templates
                 .insert("ChinaVehicleTroopCrawler".into(), template);
             let requested = Vec3::new(27.0, 39.0, 0.0);
             let id = world
                 .create_object("ChinaVehicleTroopCrawler", Team::China, requested)
                 .unwrap();
             assert_eq!(world.objects[&id].get_position(), requested);
-            assert!(world.objects[&id].occupants.is_empty());
-            assert!(!world.objects[&id].passengers.initial_transport_payload_created);
+            assert!(world.objects[&id].transit.occupants.is_empty());
+            assert!(!world.objects[&id].transit.passengers.initial_transport_payload_created);
             world
                 .update_initial_transport_payloads_with_effects(&mut Default::default())
                 .unwrap();
-            assert!(world.objects[&id].occupants.is_empty());
-            world.frame = 1;
+            assert!(world.objects[&id].transit.occupants.is_empty());
+            world.timing.frame = 1;
             world
                 .update_initial_transport_payloads_with_effects(&mut Default::default())
                 .unwrap();
-            assert_eq!(world.objects[&id].occupants.len(), 8);
-            assert!(world.objects[&id].passengers.initial_transport_payload_created);
-            let children = world.objects[&id].occupants.clone();
-            world.objects.get_mut(&id).unwrap().occupants.clear();
+            assert_eq!(world.objects[&id].transit.occupants.len(), 8);
+            assert!(world.objects[&id].transit.passengers.initial_transport_payload_created);
+            let children = world.objects[&id].transit.occupants.clone();
+            world.objects.get_mut(&id).unwrap().transit.occupants.clear();
             for child in children {
                 world.objects.remove(&child);
             }
             let before = world.objects.registered_len();
-            world.frame = 2;
+            world.timing.frame = 2;
             world
                 .update_initial_transport_payloads_with_effects(&mut Default::default())
                 .unwrap();
-            assert!(world.objects[&id].occupants.is_empty());
+            assert!(world.objects[&id].transit.occupants.is_empty());
             assert_eq!(world.objects.registered_len(), before);
         },
     );
@@ -58,7 +58,7 @@ fn same_id_worlds_keep_initial_payload_latch_and_children_isolated() {
                 let mut template = ThingTemplate::new("ChinaVehicleTroopCrawler");
                 template.add_kind_of(KindOf::Vehicle).set_health(240.0);
                 world
-                    .templates
+                    .definitions.templates
                     .insert("ChinaVehicleTroopCrawler".into(), template);
                 let id = world
                     .create_object("ChinaVehicleTroopCrawler", Team::China, Vec3::ZERO)
@@ -69,19 +69,19 @@ fn same_id_worlds_keep_initial_payload_latch_and_children_isolated() {
             let (mut b, id_b) = world_with_carrier();
             assert_eq!(id_a, id_b, "fixture needs colliding object ids");
             let b_registered = b.objects.registered_len();
-            a.frame = 1;
+            a.timing.frame = 1;
             a.update_initial_transport_payloads_with_effects(&mut Default::default())
                 .unwrap();
-            assert_eq!(a.objects[&id_a].occupants.len(), 8);
-            assert!(a.objects[&id_a].passengers.initial_transport_payload_created);
-            assert!(b.objects[&id_b].occupants.is_empty());
-            assert!(!b.objects[&id_b].passengers.initial_transport_payload_created);
+            assert_eq!(a.objects[&id_a].transit.occupants.len(), 8);
+            assert!(a.objects[&id_a].transit.passengers.initial_transport_payload_created);
+            assert!(b.objects[&id_b].transit.occupants.is_empty());
+            assert!(!b.objects[&id_b].transit.passengers.initial_transport_payload_created);
             assert_eq!(b.objects.registered_len(), b_registered);
-            b.frame = 1;
+            b.timing.frame = 1;
             b.update_initial_transport_payloads_with_effects(&mut Default::default())
                 .unwrap();
-            assert_eq!(b.objects[&id_b].occupants.len(), 8);
-            assert_eq!(a.objects[&id_a].occupants.len(), 8);
+            assert_eq!(b.objects[&id_b].transit.occupants.len(), 8);
+            assert_eq!(a.objects[&id_a].transit.occupants.len(), 8);
         },
     );
 }
@@ -117,26 +117,26 @@ End
             let id = world.create_object_for_player_with_effects_checked(
                 "RenamedRiderVehicle", 1, Vec3::ZERO, None, &mut Default::default(),
             ).expect("checked bike factory").expect("admitted bike");
-            assert_eq!(world.objects[&id].thing().template.contain_module.initial_transport_payload,
+            assert_eq!(world.objects[&id].thing().template.transport.contain_module.initial_transport_payload,
                 Some(("CustomVariant".to_string(), 1)));
-            assert!(world.objects[&id].occupants.is_empty());
-            assert!(world.objects[&id].weapon.is_none());
-            world.frame = 1;
+            assert!(world.objects[&id].transit.occupants.is_empty());
+            assert!(world.objects[&id].armament.weapon.is_none());
+            world.timing.frame = 1;
             world.update_initial_transport_payloads_with_effects(&mut Default::default()).unwrap();
             let bike = &world.objects[&id];
-            assert_eq!(bike.occupants.len(), 1);
+            assert_eq!(bike.transit.occupants.len(), 1);
             assert_eq!(bike.rider_change.active_slot, Some(2));
             assert_eq!(bike.rider_change.weapon_set.as_deref(), Some("WEAPON_RIDER2"));
-            assert!(bike.weapon.is_none(), "an absent authored weapon is not a synthetic MG");
-            let rider_id = bike.occupants[0];
-            assert_eq!(world.objects[&rider_id].template_name, "CustomVariant");
-            assert_eq!(world.objects[&rider_id].contained_by, Some(id));
-            assert!(world.objects[&id].passengers.initial_transport_payload_created);
+            assert!(bike.armament.weapon.is_none(), "an absent authored weapon is not a synthetic MG");
+            let rider_id = bike.transit.occupants[0];
+            assert_eq!(world.objects[&rider_id].identity.template_name, "CustomVariant");
+            assert_eq!(world.objects[&rider_id].transit.contained_by, Some(id));
+            assert!(world.objects[&id].transit.passengers.initial_transport_payload_created);
             let before = world.objects.registered_len();
-            world.frame = 2;
+            world.timing.frame = 2;
             world.update_initial_transport_payloads_with_effects(&mut Default::default()).unwrap();
             assert_eq!(world.objects.registered_len(), before);
-            assert_eq!(world.objects[&id].occupants, vec![rider_id]);
+            assert_eq!(world.objects[&id].transit.occupants, vec![rider_id]);
         },
     );
 }
@@ -164,10 +164,10 @@ End
 "#.into())]).unwrap();
         world.add_player(Player::new(1, Team::GLA, "Cycle owner", true));
         let bike = world.create_object_for_player("OwnedReleaseCycle", 1, Vec3::ZERO).unwrap();
-        world.frame = 1;
+        world.timing.frame = 1;
         let rider = if initialized {
             world.update_initial_transport_payloads_with_effects(&mut Default::default()).unwrap();
-            world.objects[&bike].occupants[0]
+            world.objects[&bike].transit.occupants[0]
         } else {
             let rider = world.create_object_for_player("OwnedReleaseRider", 1, Vec3::ZERO).unwrap();
             assert!(world.rider_change_initial_payload_with_effects(
@@ -178,10 +178,10 @@ End
             world.set_owned_passenger_held(rider, true, &mut Default::default());
             rider
         };
-        assert_eq!(world.objects[&bike].passengers.initial_transport_payload_created, initialized);
-        assert_eq!(world.objects[&rider].contained_by, Some(bike));
+        assert_eq!(world.objects[&bike].transit.passengers.initial_transport_payload_created, initialized);
+        assert_eq!(world.objects[&rider].transit.contained_by, Some(bike));
         assert!(world.objects[&rider].is_held_disabled());
-        assert_eq!(world.players[&1].power_produced, 0);
+        assert_eq!(world.roster.players[&1].power_produced, 0);
         (world, bike, rider)
     };
     let (mut owner, bike, rider) = make_world(true);
@@ -189,19 +189,19 @@ End
     assert_eq!((bike, rider), (peer_bike, peer_rider));
 
     owner.remove_direct_contained_child(bike, rider).unwrap();
-    assert_eq!(owner.objects[&rider].contained_by, None);
+    assert_eq!(owner.objects[&rider].transit.contained_by, None);
     assert!(!owner.objects[&rider].is_held_disabled());
-    assert_eq!(owner.players[&1].power_produced, 20);
+    assert_eq!(owner.roster.players[&1].power_produced, 20);
     assert_eq!(owner.objects[&bike].rider_change.active_slot, None);
-    assert_eq!(owner.objects[&bike].rider_change.scuttled_on_frame, owner.frame);
-    assert_eq!(peer.objects[&rider].contained_by, Some(bike));
-    assert_eq!(peer.players[&1].power_produced, 0);
+    assert_eq!(owner.objects[&bike].rider_change.scuttled_on_frame, owner.timing.frame);
+    assert_eq!(peer.objects[&rider].transit.contained_by, Some(bike));
+    assert_eq!(peer.roster.players[&1].power_produced, 0);
 
     peer.remove_direct_contained_child(bike, rider).unwrap();
-    assert_eq!(peer.objects[&rider].contained_by, None);
+    assert_eq!(peer.objects[&rider].transit.contained_by, None);
     assert!(peer.objects[&rider].is_held_disabled());
-    assert_eq!(peer.players[&1].power_produced, 0);
-    assert_eq!(owner.players[&1].power_produced, 20);
+    assert_eq!(peer.roster.players[&1].power_produced, 0);
+    assert_eq!(owner.roster.players[&1].power_produced, 20);
 
     for resetting in [false, true] {
         let (mut owner, bike, rider) = make_world(true);
@@ -211,10 +211,10 @@ End
         }
         owner.destroy_object(rider).unwrap();
         assert!(owner.objects[&rider].status.destroyed);
-        assert_eq!(owner.objects[&rider].contained_by, None);
+        assert_eq!(owner.objects[&rider].transit.contained_by, None);
         assert!(!owner.objects[&rider].is_held_disabled());
         assert_eq!(owner.objects[&bike].rider_change.active_slot, None);
-        assert_eq!(owner.objects[&bike].rider_change.scuttled_on_frame, owner.frame);
+        assert_eq!(owner.objects[&bike].rider_change.scuttled_on_frame, owner.timing.frame);
     }
 }
 
@@ -283,26 +283,26 @@ End
             ).unwrap();
             world.add_player(Player::new(1, Team::GLA, "CycleOwner", true));
             let bike = world.create_object_for_player("RenamedArmedCycle", 1, Vec3::ZERO).unwrap();
-            assert!(world.objects[&bike].weapon.is_none());
-            world.frame = 1;
+            assert!(world.objects[&bike].armament.weapon.is_none());
+            world.timing.frame = 1;
             world.update_initial_transport_payloads_with_effects(&mut Default::default()).unwrap();
-            let first = world.objects[&bike].occupants[0];
-            assert_eq!(world.objects[&bike].weapon.as_ref().unwrap().damage, 13.0);
-            assert_eq!(world.players[&1].power_produced, 0, "the initial rider is held");
+            let first = world.objects[&bike].transit.occupants[0];
+            assert_eq!(world.objects[&bike].armament.weapon.as_ref().unwrap().damage, 13.0);
+            assert_eq!(world.roster.players[&1].power_produced, 0, "the initial rider is held");
             let replacement = world.create_object_for_player("CustomRocketRider", 1, Vec3::ZERO).unwrap();
-            assert_eq!(world.players[&1].power_produced, 30, "the replacement is still outside");
+            assert_eq!(world.roster.players[&1].power_produced, 30, "the replacement is still outside");
             assert!(world.rider_change_enter_at_arrival_with_effects(
                 replacement, bike, &mut Default::default(),
             ).unwrap());
-            assert_eq!(world.objects[&bike].occupants, vec![replacement]);
-            assert_eq!(world.objects[&first].contained_by, None);
-            assert_eq!(world.objects[&replacement].contained_by, Some(bike));
-            assert_eq!(world.players[&1].power_produced, 20, "replacement releases only the first rider");
-            assert_eq!(world.objects[&bike].weapon.as_ref().unwrap().damage, 47.0);
+            assert_eq!(world.objects[&bike].transit.occupants, vec![replacement]);
+            assert_eq!(world.objects[&first].transit.contained_by, None);
+            assert_eq!(world.objects[&replacement].transit.contained_by, Some(bike));
+            assert_eq!(world.roster.players[&1].power_produced, 20, "replacement releases only the first rider");
+            assert_eq!(world.objects[&bike].armament.weapon.as_ref().unwrap().damage, 47.0);
             world.refresh_combat_cycle_rider_weapon(bike);
-            assert_eq!(world.objects[&bike].weapon.as_ref().unwrap().damage, 47.0);
+            assert_eq!(world.objects[&bike].armament.weapon.as_ref().unwrap().damage, 47.0);
             assert!(world.rider_change_remove_occupant(bike, replacement));
-            assert_eq!(world.players[&1].power_produced, 50, "ordinary exit restores the second rider");
+            assert_eq!(world.roster.players[&1].power_produced, 50, "ordinary exit restores the second rider");
         },
     );
 }
@@ -351,15 +351,15 @@ End
             assert!(world.rider_change_initial_payload_with_effects(
                 old, bike, &mut Default::default(),
             ).unwrap());
-            world.frame = 1;
+            world.timing.frame = 1;
             world.update_initial_transport_payloads_with_effects(&mut Default::default()).unwrap();
-            let riders = world.objects[&bike].occupants.clone();
+            let riders = world.objects[&bike].transit.occupants.clone();
             assert_eq!(riders.len(), 3);
             assert_eq!(riders[0], old);
             assert!(world.objects[&bike].test_weapon_condition(10));
             assert!(world.objects[&bike].test_weapon_condition(11));
             for rider in &riders {
-                assert_eq!(world.objects[rider].contained_by, Some(bike));
+                assert_eq!(world.objects[rider].transit.contained_by, Some(bike));
                 assert!(world.objects[rider].is_held_disabled());
             }
             assert!(world.objects[&bike].has_object_status_bit("STATUS_RIDER2"));
@@ -370,8 +370,8 @@ End
             let builder = crate::save_load::snapshot::SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&world).unwrap();
             builder.restore_from_snapshot(&snapshot, &mut world).unwrap();
-            assert_eq!(world.objects[&bike].occupants, riders);
-            assert!(world.objects[&bike].passengers.initial_transport_payload_created);
+            assert_eq!(world.objects[&bike].transit.occupants, riders);
+            assert!(world.objects[&bike].transit.passengers.initial_transport_payload_created);
             assert!(world.objects[&bike].has_object_status_bit("STATUS_RIDER2"));
             assert!(world.objects[&bike].has_object_status_bit("STATUS_RIDER3"));
             assert!(world.objects[&bike].has_object_status_bit("NO_ATTACK"));
@@ -380,16 +380,16 @@ End
             assert!(world.objects[&bike].test_weapon_condition(10));
             assert!(world.objects[&bike].test_weapon_condition(11));
             for rider in &riders {
-                assert_eq!(world.objects[rider].contained_by, Some(bike));
+                assert_eq!(world.objects[rider].transit.contained_by, Some(bike));
                 assert!(world.objects[rider].is_held_disabled());
             }
             let next = world.create_object("MultiRiderOld", Team::GLA, Vec3::ZERO).unwrap();
             assert!(world.rider_change_enter_at_arrival_with_effects(
                 next, bike, &mut Default::default(),
             ).unwrap());
-            assert_eq!(world.objects[&bike].occupants, vec![next]);
+            assert_eq!(world.objects[&bike].transit.occupants, vec![next]);
             for rider in riders {
-                assert_eq!(world.objects[&rider].contained_by, None);
+                assert_eq!(world.objects[&rider].transit.contained_by, None);
                 assert!(!world.objects[&rider].is_held_disabled());
             }
             assert!(world.objects[&bike].test_weapon_condition(10));
@@ -429,21 +429,21 @@ End
             let bike = world.create_object_for_player_with_effects_checked(
                 "RejectingBike", 1, Vec3::ZERO, None, &mut Default::default(),
             ).expect("checked bike factory").expect("admitted bike");
-            world.frame = 1;
+            world.timing.frame = 1;
             world.update_initial_transport_payloads_with_effects(&mut Default::default()).unwrap();
             let rejected: Vec<_> = world.objects.registered_values()
-                .filter(|object| object.template_name == "RejectedPayload")
+                .filter(|object| object.identity.template_name == "RejectedPayload")
                 .map(|object| object.id).collect();
             assert_eq!(rejected.len(), 2);
-            assert!(world.objects[&bike].occupants.is_empty());
-            assert!(world.objects[&bike].passengers.initial_transport_payload_created);
+            assert!(world.objects[&bike].transit.occupants.is_empty());
+            assert!(world.objects[&bike].transit.passengers.initial_transport_payload_created);
             for id in &rejected {
-                assert_eq!(world.objects[id].contained_by, None);
+                assert_eq!(world.objects[id].transit.contained_by, None);
             }
-            world.frame = 2;
+            world.timing.frame = 2;
             world.update_initial_transport_payloads_with_effects(&mut Default::default()).unwrap();
             assert_eq!(world.objects.registered_values()
-                .filter(|object| object.template_name == "RejectedPayload").count(), 2);
+                .filter(|object| object.identity.template_name == "RejectedPayload").count(), 2);
         },
     );
 }

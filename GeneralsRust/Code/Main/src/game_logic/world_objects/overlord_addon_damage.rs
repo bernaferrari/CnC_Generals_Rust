@@ -23,38 +23,38 @@ impl GameLogic {
     ) -> bool {
         let Some(host) = self.objects.get(&host_id) else { return false };
         let Some(occupant) = self.objects.get(&occupant_id) else { return false };
-        if occupant.contained_by == Some(host_id) && host.passengers.overlord_portable_occupant == Some(occupant_id) {
+        if occupant.transit.contained_by == Some(host_id) && host.transit.passengers.overlord_portable_occupant == Some(occupant_id) {
             return true;
         }
         // HelixContain::addToContain bypasses OpenContain entirely for its
         // separate portable slot: only the ID and contained-by pointer change.
-        if host.passengers.is_helix_transport {
+        if host.transit.passengers.is_helix_transport {
             let Some(occupant) = self.objects.get_mut(&occupant_id) else {
                 return false;
             };
-            occupant.contained_by = Some(host_id);
+            occupant.transit.contained_by = Some(host_id);
             let Some(host) = self.objects.get_mut(&host_id) else {
                 return false;
             };
-            host.passengers.overlord_portable_occupant = Some(occupant_id);
+            host.transit.passengers.overlord_portable_occupant = Some(occupant_id);
             return true;
         }
         let experience_sink = host.is_overlord_style_container()
-            && host.get_template().contain_module.experience_sink_for_rider;
+            && host.get_template().transport.contain_module.experience_sink_for_rider;
         let grant_stealth = host.status.stealthed
-            && occupant.contained_by != Some(host_id)
+            && occupant.transit.contained_by != Some(host_id)
             && occupant.is_kind_of(KindOf::PortableStructure);
-        let (host_birth, occupant_birth) = (host.visual_object_generation, occupant.visual_object_generation);
-        let epoch = self.visual_world_epoch;
+        let (host_birth, occupant_birth) = (host.display.visual_object_generation, occupant.display.visual_object_generation);
+        let epoch = self.view.visual_world_epoch;
         let Some(host) = self.objects.get_mut(&host_id) else {
             return false;
         };
-        let old_index = host.occupants.iter().position(|&id| id == occupant_id);
+        let old_index = host.transit.occupants.iter().position(|&id| id == occupant_id);
         if old_index != Some(0) {
             if let Some(index) = old_index {
-                host.occupants.remove(index);
+                host.transit.occupants.remove(index);
             }
-            host.occupants.insert(0, occupant_id);
+            host.transit.occupants.insert(0, occupant_id);
         }
         self.set_owned_passenger_held(occupant_id, true, effects);
         if !self.spawn_identity_matches(host_id, host_birth, epoch) {
@@ -66,17 +66,17 @@ impl GameLogic {
             if old_index.is_none()
                 && let Some(host) = self.objects.get_mut(&host_id)
             {
-                host.occupants.retain(|&id| id != occupant_id);
+                host.transit.occupants.retain(|&id| id != occupant_id);
             }
             return false;
         }
         let Some(host) = self.objects.get_mut(&host_id) else {
             return false;
         };
-        host.passengers.overlord_portable_occupant = Some(occupant_id);
+        host.transit.passengers.overlord_portable_occupant = Some(occupant_id);
         let bit = crate::game_logic::host_enum_table_residual::loaded_model_bit();
         host.model_condition_bits |= 1u128 << bit;
-        host.passengers.overlord_redirection_active = host.is_overlord_style_container();
+        host.transit.passengers.overlord_redirection_active = host.is_overlord_style_container();
         if experience_sink {
             let Some(occupant) = self.objects.get_mut(&occupant_id) else {
                 return false;
@@ -114,9 +114,9 @@ impl GameLogic {
                 return;
             };
             (
-                overlord_addon_mirrored_damage_state(host.body_damage_state),
+                overlord_addon_mirrored_damage_state(host.active_body_ledger.body_damage_state),
                 host.get_position(),
-                host.passengers.is_helix_transport.then(|| host.get_orientation()),
+                host.transit.passengers.is_helix_transport.then(|| host.get_orientation()),
             )
         };
         let occupant_id = self.overlord_helix_portable_occupant_id(host_id);
@@ -124,11 +124,11 @@ impl GameLogic {
             return;
         };
         if let (Some(occ), Some(state)) = (self.objects.get_mut(&occupant_id), maybe_state) {
-            if occ.body_damage_state != state {
+            if occ.active_body_ledger.body_damage_state != state {
                 occ.apply_overlord_addon_set_damage_state(state);
             }
         }
-        self.set_owned_object_position_with_effects(occupant_id, pos, self.frame, effects);
+        self.set_owned_object_position_with_effects(occupant_id, pos, self.timing.frame, effects);
         if let Some(orientation) = helix_orientation {
             if let Some((occupant, partition)) = self.host_object_and_partition_mut(occupant_id) {
                 occupant.set_orientation_with_partition_owner(orientation, partition);
@@ -158,9 +158,9 @@ impl GameLogic {
         host_id: ObjectId,
     ) -> Option<ObjectId> {
         let host = self.objects.get(&host_id)?;
-        let id = host.passengers.overlord_portable_occupant?;
+        let id = host.transit.passengers.overlord_portable_occupant?;
         self.objects.get(&id)
-            .filter(|occ| occ.contained_by == Some(host_id))
+            .filter(|occ| occ.transit.contained_by == Some(host_id))
             .map(|_| id)
     }
 
@@ -175,15 +175,15 @@ impl GameLogic {
         let Some(host) = self.objects.get(&host_id) else {
             return Ok(());
         };
-        let payload = if host.passengers.is_helix_transport {
-            host.passengers.overlord_portable_occupant
+        let payload = if host.transit.passengers.is_helix_transport {
+            host.transit.passengers.overlord_portable_occupant
         } else {
-            host.occupants.first().copied()
+            host.transit.occupants.first().copied()
         };
         let Some(payload) = payload.filter(|payload| {
             self.objects
                 .get(payload)
-                .is_some_and(|rider| rider.contained_by == Some(host_id))
+                .is_some_and(|rider| rider.transit.contained_by == Some(host_id))
         }) else {
             return Ok(());
         };

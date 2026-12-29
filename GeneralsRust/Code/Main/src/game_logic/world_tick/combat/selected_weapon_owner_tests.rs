@@ -37,13 +37,13 @@ fn ranged_world(damage: f32, damage_type: &str, delay: u32, prefire: &str, range
                 .to_string(),
         )])
         .expect("authored shooter admits");
-    let mut source = world.templates["ReceivingOrdinaryShooter"].clone();
+    let mut source = world.definitions.templates["ReceivingOrdinaryShooter"].clone();
     source.add_kind_of(KindOf::Attackable); // host-only targeting flag
     source.set_primary_weapon_name("RangerMachineGun");
-    let mut target = world.templates["ReceivingOrdinaryVictim"].clone();
+    let mut target = world.definitions.templates["ReceivingOrdinaryVictim"].clone();
     target.set_health(1000.0).add_kind_of(KindOf::Attackable);
-    world.templates.insert(source.name.clone(), source);
-    world.templates.insert(target.name.clone(), target);
+    world.definitions.templates.insert(source.name.clone(), source);
+    world.definitions.templates.insert(target.name.clone(), target);
     world
         .admit_weapon_content_snapshot(
             definitions
@@ -53,8 +53,8 @@ fn ranged_world(damage: f32, damage_type: &str, delay: u32, prefire: &str, range
             &[],
         )
         .unwrap();
-    assert!(world.combat_rules.weapon_definitions.is_some());
-    world.frame = 10;
+    assert!(world.rules.combat_rules.weapon_definitions.is_some());
+    world.timing.frame = 10;
     let source = world
         .create_object_for_player("ReceivingOrdinaryShooter", 1, Vec3::ZERO)
         .unwrap();
@@ -63,7 +63,7 @@ fn ranged_world(damage: f32, damage_type: &str, delay: u32, prefire: &str, range
         .unwrap();
     let object = world.host_object_mut(source).unwrap();
     object.restore_ai_state(AIState::Attacking);
-    object.target = Some(target);
+    object.targeting.target = Some(target);
     (world, source, target)
 }
 
@@ -81,14 +81,14 @@ fn legacy_fallback_world() -> (GameLogic, ObjectId, ObjectId) {
                 .to_string(),
         )])
         .expect("authored fallback fixture admits");
-    let mut source = world.templates["OverchargeFallbackShooter"].clone();
+    let mut source = world.definitions.templates["OverchargeFallbackShooter"].clone();
     source.add_kind_of(KindOf::Attackable);
     source.set_primary_weapon_name(crate::game_logic::weapon_bootstrap::RANGER_PRIMARY_WEAPON);
-    let mut target = world.templates["OverchargeFallbackVictim"].clone();
+    let mut target = world.definitions.templates["OverchargeFallbackVictim"].clone();
     target.set_health(1000.0).add_kind_of(KindOf::Attackable);
-    world.templates.insert(source.name.clone(), source);
-    world.templates.insert(target.name.clone(), target);
-    world.frame = 100;
+    world.definitions.templates.insert(source.name.clone(), source);
+    world.definitions.templates.insert(target.name.clone(), target);
+    world.timing.frame = 100;
     let source = world
         .create_object_for_player("OverchargeFallbackShooter", 1, Vec3::ZERO)
         .unwrap();
@@ -97,7 +97,7 @@ fn legacy_fallback_world() -> (GameLogic, ObjectId, ObjectId) {
         .unwrap();
     let object = world.host_object_mut(source).unwrap();
     object.restore_ai_state(AIState::Attacking);
-    object.target = Some(target);
+    object.targeting.target = Some(target);
     (world, source, target)
 }
 
@@ -113,9 +113,9 @@ fn active_overcharge_does_not_increase_fallback_weapon_damage() {
         if overcharged {
             assert!(game.toggle_overcharge_object(source));
         }
-        game.logic_random.seed_random(7);
+        game.timing.logic_random.seed_random(7);
         game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-        game.host_object(target).unwrap().health.current
+        game.host_object(target).unwrap().active_body_ledger.health.current
     };
     let plain = shoot(false);
     assert!(plain < 1000.0, "the round hits");
@@ -129,35 +129,35 @@ fn authored_ground_prefire_waits_before_each_shot_and_is_owner_local() {
         let (mut peer, peer_source, peer_target) = world_with_prefire(40.0, "UNRESISTABLE", 0, prefire);
         for (world, actor) in [(&mut game, source), (&mut peer, peer_source)] {
             let object = world.host_object_mut(actor).unwrap();
-            object.target = None;
-            object.target_location = Some(Vec3::new(40.0, 0.0, 0.0));
+            object.targeting.target = None;
+            object.targeting.target_location = Some(Vec3::new(40.0, 0.0, 0.0));
             object.restore_ai_state(AIState::AttackingGround);
             object.begin_undetected_defection(100, 50, true);
         }
-        game.frame = 100;
+        game.timing.frame = 100;
         game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
         assert!(!game.host_object(source).unwrap().is_undetected_defector());
-        assert_eq!(game.host_object(target).unwrap().health.current, 1000.0);
-        assert_eq!(game.host_object(source).unwrap().weapon.as_ref().unwrap().ammo, Some(4));
-        peer.frame = 100;
+        assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 1000.0);
+        assert_eq!(game.host_object(source).unwrap().armament.weapon.as_ref().unwrap().ammo, Some(4));
+        peer.timing.frame = 100;
         peer.update_combat(&[peer_source], LOGIC_FRAME_TIMESTEP).unwrap();
-        assert_eq!(peer.host_object(peer_target).unwrap().health.current, 960.0);
-        game.frame = 129;
+        assert_eq!(peer.host_object(peer_target).unwrap().active_body_ledger.health.current, 960.0);
+        game.timing.frame = 129;
         game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-        assert_eq!(game.host_object(target).unwrap().health.current, 1000.0);
-        assert_eq!(game.host_object(source).unwrap().weapon.as_ref().unwrap().ammo, Some(4));
-        game.frame = 130;
+        assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 1000.0);
+        assert_eq!(game.host_object(source).unwrap().armament.weapon.as_ref().unwrap().ammo, Some(4));
+        game.timing.frame = 130;
         game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-        assert_eq!(game.host_object(target).unwrap().health.current, 980.0);
-        assert_eq!(game.host_object(source).unwrap().weapon.as_ref().unwrap().ammo, Some(3));
-        game.frame = 131;
+        assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 980.0);
+        assert_eq!(game.host_object(source).unwrap().armament.weapon.as_ref().unwrap().ammo, Some(3));
+        game.timing.frame = 131;
         game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
         let expected = if prefire == "PER_CLIP" { 960.0 } else { 980.0 };
-        assert_eq!(game.host_object(target).unwrap().health.current, expected);
+        assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, expected);
         if prefire != "PER_CLIP" {
-            game.frame = 161;
+            game.timing.frame = 161;
             game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-            assert_eq!(game.host_object(target).unwrap().health.current, 960.0);
+            assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 960.0);
         }
     }
 }
@@ -173,104 +173,104 @@ fn ground_prefire_continues_for_same_order_but_restarts_after_replacement_or_sto
         actor.restore_ai_state(AIState::AttackingGround);
     };
     order(&mut game, first, 100);
-    game.frame = 100;
+    game.timing.frame = 100;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
     order(&mut game, first, 110);
-    game.frame = 110;
+    game.timing.frame = 110;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert!((game.host_object(source).unwrap().firing.pre_attack_ready_at - 130.0 / 30.0).abs() < 1e-5);
+    assert!((game.host_object(source).unwrap().armament.firing.pre_attack_ready_at - 130.0 / 30.0).abs() < 1e-5);
     order(&mut game, replacement, 120);
-    game.frame = 120;
+    game.timing.frame = 120;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-    game.frame = 130;
+    game.timing.frame = 130;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(game.host_object(target).unwrap().health.current, 1000.0);
-    assert_eq!(game.host_object(source).unwrap().weapon.as_ref().unwrap().ammo, Some(4));
-    game.frame = 150;
+    assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 1000.0);
+    assert_eq!(game.host_object(source).unwrap().armament.weapon.as_ref().unwrap().ammo, Some(4));
+    game.timing.frame = 150;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(game.host_object(target).unwrap().health.current, 980.0);
-    game.frame = 151;
+    assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 980.0);
+    game.timing.frame = 151;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
     game.host_object_mut(source).unwrap().stop_attack(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
     order(&mut game, first, 160);
-    game.frame = 160;
+    game.timing.frame = 160;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-    game.frame = 181;
+    game.timing.frame = 181;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(game.host_object(target).unwrap().health.current, 980.0);
-    game.frame = 190;
+    assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 980.0);
+    game.timing.frame = 190;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(game.host_object(target).unwrap().health.current, 960.0);
+    assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 960.0);
 }
 
 #[test]
 fn ground_prefire_does_not_transfer_between_weapon_slots() {
     let (mut game, source, target) = world_with_prefire(20.0, "UNRESISTABLE", 1000, "PER_SHOT");
     let actor = game.host_object_mut(source).unwrap();
-    actor.target = None;
-    actor.target_location = Some(Vec3::new(40.0, 0.0, 0.0));
+    actor.targeting.target = None;
+    actor.targeting.target_location = Some(Vec3::new(40.0, 0.0, 0.0));
     actor.restore_ai_state(AIState::AttackingGround);
-    game.frame = 100;
+    game.timing.frame = 100;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
     {
         let actor = game.host_object_mut(source).unwrap();
         actor.set_active_weapon_slot(0);
-        assert!((actor.firing.pre_attack_ready_at - 130.0 / 30.0).abs() < 1e-5);
+        assert!((actor.armament.firing.pre_attack_ready_at - 130.0 / 30.0).abs() < 1e-5);
         actor.set_active_weapon_slot(1);
         actor.set_active_weapon_slot(0);
     }
-    game.frame = 110;
+    game.timing.frame = 110;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-    game.frame = 130;
+    game.timing.frame = 130;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(game.host_object(target).unwrap().health.current, 1000.0);
-    assert_eq!(game.host_object(source).unwrap().weapon.as_ref().unwrap().ammo, Some(4));
-    game.frame = 140;
+    assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 1000.0);
+    assert_eq!(game.host_object(source).unwrap().armament.weapon.as_ref().unwrap().ammo, Some(4));
+    game.timing.frame = 140;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(game.host_object(target).unwrap().health.current, 980.0);
+    assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 980.0);
 }
 
 #[test]
 fn ground_prefire_uses_receiving_weapon_bonus() {
     let (mut game, source, target) = world_with_prefire(20.0, "UNRESISTABLE", 1000, "PER_SHOT");
     let actor = game.host_object_mut(source).unwrap();
-    actor.target = None;
-    actor.target_location = Some(Vec3::new(40.0, 0.0, 0.0));
+    actor.targeting.target = None;
+    actor.targeting.target_location = Some(Vec3::new(40.0, 0.0, 0.0));
     actor.restore_ai_state(AIState::AttackingGround);
     actor.set_weapon_bonus_player_upgrade(true);
-    game.frame = 100;
+    game.timing.frame = 100;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-    game.frame = 114;
+    game.timing.frame = 114;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(game.host_object(target).unwrap().health.current, 1000.0);
-    assert_eq!(game.host_object(source).unwrap().weapon.as_ref().unwrap().ammo, Some(4));
-    game.frame = 115;
+    assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 1000.0);
+    assert_eq!(game.host_object(source).unwrap().armament.weapon.as_ref().unwrap().ammo, Some(4));
+    game.timing.frame = 115;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(game.host_object(target).unwrap().health.current, 980.0);
-    assert_eq!(game.host_object(source).unwrap().weapon.as_ref().unwrap().ammo, Some(3));
+    assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 980.0);
+    assert_eq!(game.host_object(source).unwrap().armament.weapon.as_ref().unwrap().ammo, Some(3));
 }
 
 #[test]
 fn ground_prefire_deadline_survives_world_snapshot() {
     let (mut game, source, target) = world_with_prefire(20.0, "UNRESISTABLE", 1000, "PER_SHOT");
     let actor = game.host_object_mut(source).unwrap();
-    actor.target = None;
-    actor.target_location = Some(Vec3::new(40.0, 0.0, 0.0));
+    actor.targeting.target = None;
+    actor.targeting.target_location = Some(Vec3::new(40.0, 0.0, 0.0));
     actor.restore_ai_state(AIState::AttackingGround);
-    game.frame = 100;
+    game.timing.frame = 100;
     game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&game).unwrap();
     let (mut restored, _, _) = world_with_prefire(20.0, "UNRESISTABLE", 1000, "PER_SHOT");
     builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
-    restored.frame = 129;
+    restored.timing.frame = 129;
     restored.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(restored.host_object(target).unwrap().health.current, 1000.0);
-    assert_eq!(restored.host_object(source).unwrap().weapon.as_ref().unwrap().ammo, Some(4));
-    restored.frame = 130;
+    assert_eq!(restored.host_object(target).unwrap().active_body_ledger.health.current, 1000.0);
+    assert_eq!(restored.host_object(source).unwrap().armament.weapon.as_ref().unwrap().ammo, Some(4));
+    restored.timing.frame = 130;
     restored.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(restored.host_object(target).unwrap().health.current, 980.0);
-    assert_eq!(restored.host_object(source).unwrap().weapon.as_ref().unwrap().ammo, Some(3));
+    assert_eq!(restored.host_object(target).unwrap().active_body_ledger.health.current, 980.0);
+    assert_eq!(restored.host_object(source).unwrap().armament.weapon.as_ref().unwrap().ammo, Some(3));
 }
 #[test]
 fn ordinary_update_combat_keeps_same_name_receiving_damage_and_once_ammo() {
@@ -283,13 +283,13 @@ fn ordinary_update_combat_keeps_same_name_receiving_damage_and_once_ammo() {
         object.begin_undetected_defection(100, 50, true);
         object.set_force_attack(true);
     }
-    a.frame = 100;
+    a.timing.frame = 100;
     let _ = a.update_combat(&[source, target], LOGIC_FRAME_TIMESTEP);
     assert!(!a.host_object(source).unwrap().is_undetected_defector());
     assert!(b.host_object(source).unwrap().is_undetected_defector());
-    assert_eq!(a.host_object(target).unwrap().health.current, 980.0);
+    assert_eq!(a.host_object(target).unwrap().active_body_ledger.health.current, 980.0);
     assert!(
-        a.combat_particles
+        a.weapons.combat_particles
             .systems_of_kind(
                 crate::game_logic::combat_particles::CombatParticleKind::WeaponMuzzleFlash
             )
@@ -297,22 +297,22 @@ fn ordinary_update_combat_keeps_same_name_receiving_damage_and_once_ammo() {
         "native FireFX None cannot fall back to a generic flash"
     );
     assert_eq!(
-        a.host_object(source).unwrap().weapon.as_ref().unwrap().ammo,
+        a.host_object(source).unwrap().armament.weapon.as_ref().unwrap().ammo,
         Some(3)
     );
-    assert_eq!(b.host_object(target).unwrap().health.current, 1000.0);
+    assert_eq!(b.host_object(target).unwrap().active_body_ledger.health.current, 1000.0);
     assert_eq!(
-        b.host_object(source).unwrap().weapon.as_ref().unwrap().ammo,
+        b.host_object(source).unwrap().armament.weapon.as_ref().unwrap().ammo,
         Some(4)
     );
-    b.frame = 100;
+    b.timing.frame = 100;
     let _ = b.update_combat(&[source, target], LOGIC_FRAME_TIMESTEP);
-    assert_eq!(b.host_object(target).unwrap().health.current, 960.0);
+    assert_eq!(b.host_object(target).unwrap().active_body_ledger.health.current, 960.0);
     assert_eq!(
-        b.host_object(source).unwrap().weapon.as_ref().unwrap().ammo,
+        b.host_object(source).unwrap().armament.weapon.as_ref().unwrap().ammo,
         Some(3)
     );
-    assert_eq!(a.host_object(target).unwrap().health.current, 980.0);
+    assert_eq!(a.host_object(target).unwrap().active_body_ledger.health.current, 980.0);
 }
 #[test]
 fn ordinary_native_zero_damage_does_not_adopt_stock_ranger_damage_or_spend_ammo() {
@@ -325,13 +325,13 @@ fn ordinary_native_zero_damage_does_not_adopt_stock_ranger_damage_or_spend_ammo(
             .primary_damage,
         0.0
     );
-    game.frame = 100;
+    game.timing.frame = 100;
     let _ = game.update_combat(&[source, target], LOGIC_FRAME_TIMESTEP);
-    assert_eq!(game.host_object(target).unwrap().health.current, 1000.0);
+    assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 1000.0);
     assert_eq!(
         game.host_object(source)
             .unwrap()
-            .weapon
+            .armament.weapon
             .as_ref()
             .unwrap()
             .ammo,
@@ -360,82 +360,82 @@ Weapon IdleDeadlineSecondary\n PrimaryDamage = 2\n DamageType = UNRESISTABLE\n A
     source.set_secondary_weapon_name("IdleDeadlineSecondary");
     let mut target = ThingTemplate::new("IdleDeadlineTarget");
     target.set_health(1000.0).add_kind_of(KindOf::Attackable);
-    game.templates.insert(source.name.clone(), source);
-    game.templates.insert(target.name.clone(), target);
+    game.definitions.templates.insert(source.name.clone(), source);
+    game.definitions.templates.insert(target.name.clone(), target);
     game.admit_weapon_content_snapshot(
         definitions.into_values().map(|rule| (rule.name.clone(), rule)).collect(),
         &[],
     ).unwrap();
-    game.frame = 10;
+    game.timing.frame = 10;
     let a = game.create_object_for_player("IdleDeadlineShooter", 1, Vec3::ZERO).unwrap();
     let b = game.create_object_for_player("IdleDeadlineShooter", 1, Vec3::new(0.0, 5.0, 0.0)).unwrap();
     let victim = game.create_object_for_player("IdleDeadlineTarget", 2, Vec3::new(40.0, 0.0, 0.0)).unwrap();
     for id in [a, b] {
         let actor = game.host_object_mut(id).unwrap();
         actor.restore_ai_state(AIState::Attacking);
-        actor.target = Some(victim);
+        actor.targeting.target = Some(victim);
     }
-    game.frame = 100;
+    game.timing.frame = 100;
     game.update_combat(&[a], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(game.host_object(victim).unwrap().health.current, 999.0);
-    assert_eq!(game.host_object(a).unwrap().discharge.frame_to_force_reload, 110);
-    assert_eq!(game.host_object(b).unwrap().discharge.frame_to_force_reload, 0);
+    assert_eq!(game.host_object(victim).unwrap().active_body_ledger.health.current, 999.0);
+    assert_eq!(game.host_object(a).unwrap().armament.discharge.frame_to_force_reload, 110);
+    assert_eq!(game.host_object(b).unwrap().armament.discharge.frame_to_force_reload, 0);
     for id in [a, b] {
         game.host_object_mut(id).unwrap().set_active_weapon_slot(1);
     }
-    game.frame = 103;
+    game.timing.frame = 103;
     game.update_combat(&[a, b], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(game.host_object(victim).unwrap().health.current, 995.0);
+    assert_eq!(game.host_object(victim).unwrap().active_body_ledger.health.current, 995.0);
     for id in [a, b] {
-        assert_eq!(game.host_object(id).unwrap().secondary_weapon.as_ref().unwrap().ammo, Some(3));
+        assert_eq!(game.host_object(id).unwrap().armament.secondary_weapon.as_deref().unwrap().ammo, Some(3));
         let actor = game.host_object_mut(id).unwrap();
         actor.restore_ai_state(AIState::Idle);
-        actor.target = None;
+        actor.targeting.target = None;
         // Prevent autonomous reacquisition from adding shots during host ticks.
         actor.status.weapons_jammed = true;
     }
-    assert_eq!(game.host_object(a).unwrap().discharge.frame_to_force_reload, 110);
-    assert_eq!(game.host_object(b).unwrap().discharge.frame_to_force_reload, 0);
-    game.frame = 109;
+    assert_eq!(game.host_object(a).unwrap().armament.discharge.frame_to_force_reload, 110);
+    assert_eq!(game.host_object(b).unwrap().armament.discharge.frame_to_force_reload, 0);
+    game.timing.frame = 109;
     game.update_simulation(LOGIC_FRAME_TIMESTEP);
-    assert_eq!(game.host_object(a).unwrap().secondary_weapon.as_ref().unwrap().ammo, Some(3));
-    game.frame = 110;
+    assert_eq!(game.host_object(a).unwrap().armament.secondary_weapon.as_deref().unwrap().ammo, Some(3));
+    game.timing.frame = 110;
     game.update_simulation(LOGIC_FRAME_TIMESTEP);
-    assert_eq!(game.host_object(a).unwrap().secondary_weapon.as_ref().unwrap().ammo, Some(4));
-    assert_eq!(game.host_object(b).unwrap().secondary_weapon.as_ref().unwrap().ammo, Some(3));
-    assert_eq!(game.host_object(a).unwrap().discharge.frame_to_force_reload, 0);
+    assert_eq!(game.host_object(a).unwrap().armament.secondary_weapon.as_deref().unwrap().ammo, Some(4));
+    assert_eq!(game.host_object(b).unwrap().armament.secondary_weapon.as_deref().unwrap().ammo, Some(3));
+    assert_eq!(game.host_object(a).unwrap().armament.discharge.frame_to_force_reload, 0);
     {
         let actor = game.host_object_mut(a).unwrap();
         actor.restore_ai_state(AIState::Attacking);
-        actor.target = Some(victim);
+        actor.targeting.target = Some(victim);
         actor.status.weapons_jammed = false;
         actor.set_active_weapon_slot(0);
     }
-    game.frame = 120;
+    game.timing.frame = 120;
     game.update_combat(&[a], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(game.host_object(a).unwrap().discharge.frame_to_force_reload, 130);
+    assert_eq!(game.host_object(a).unwrap().armament.discharge.frame_to_force_reload, 130);
     game.host_object_mut(a).unwrap().set_active_weapon_slot(1);
-    game.frame = 123;
+    game.timing.frame = 123;
     game.update_combat(&[a], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(game.host_object(a).unwrap().secondary_weapon.as_ref().unwrap().ammo, Some(3));
-    assert_eq!(game.host_object(a).unwrap().discharge.frame_to_force_reload, 130);
+    assert_eq!(game.host_object(a).unwrap().armament.secondary_weapon.as_deref().unwrap().ammo, Some(3));
+    assert_eq!(game.host_object(a).unwrap().armament.discharge.frame_to_force_reload, 130);
     game.host_object_mut(a).unwrap().set_active_weapon_slot(0);
-    game.frame = 125;
+    game.timing.frame = 125;
     game.update_combat(&[a], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(game.host_object(a).unwrap().discharge.frame_to_force_reload, 135);
+    assert_eq!(game.host_object(a).unwrap().armament.discharge.frame_to_force_reload, 135);
     {
         let actor = game.host_object_mut(a).unwrap();
         actor.restore_ai_state(AIState::Idle);
-        actor.target = None;
+        actor.targeting.target = None;
         actor.status.weapons_jammed = true;
     }
-    game.frame = 130;
+    game.timing.frame = 130;
     game.update_simulation(LOGIC_FRAME_TIMESTEP);
-    assert_eq!(game.host_object(a).unwrap().secondary_weapon.as_ref().unwrap().ammo, Some(3));
-    game.frame = 135;
+    assert_eq!(game.host_object(a).unwrap().armament.secondary_weapon.as_deref().unwrap().ammo, Some(3));
+    game.timing.frame = 135;
     game.update_simulation(LOGIC_FRAME_TIMESTEP);
-    assert_eq!(game.host_object(a).unwrap().secondary_weapon.as_ref().unwrap().ammo, Some(4));
-    assert_eq!(game.host_object(b).unwrap().secondary_weapon.as_ref().unwrap().ammo, Some(3));
+    assert_eq!(game.host_object(a).unwrap().armament.secondary_weapon.as_deref().unwrap().ammo, Some(4));
+    assert_eq!(game.host_object(b).unwrap().armament.secondary_weapon.as_deref().unwrap().ammo, Some(3));
 }
 
 /// Stock WeaponSet policies from INIZH Object/AmericaVehicle.ini and AmericaAir.ini.
@@ -546,7 +546,7 @@ End
             &[],
         )
         .unwrap();
-    world.frame = 100;
+    world.timing.frame = 100;
     world
 }
 
@@ -574,7 +574,7 @@ fn authored_weapon_selection_does_not_rebootstrap_receiving_common() {
     };
     let (humvee, aircraft) = spawn(&mut receiving);
     assert_eq!((humvee, aircraft), spawn(&mut peer));
-    let frame = receiving.frame;
+    let frame = receiving.timing.frame;
     let current_time = frame as f32 * LOGIC_FRAME_TIMESTEP;
     receiving
         .host_object_mut(humvee)
@@ -582,13 +582,13 @@ fn authored_weapon_selection_does_not_rebootstrap_receiving_common() {
         .set_weapon_condition_at_frame(3, true, frame);
     assert!(peer.choose_best_weapon_for_target(humvee, Some(aircraft), current_time));
     assert_eq!(
-        peer.host_object(humvee).unwrap().selected_weapon_slot(),
+        peer.host_object(humvee).unwrap().armament.selected_slot(),
         Some(1)
     );
 
     let upgrade_center = std::sync::Arc::clone(
         &receiving
-            .world_services
+            .services.world_services
             .common()
             .system
             .upgrade_center_lifetime,
@@ -601,7 +601,7 @@ fn authored_weapon_selection_does_not_rebootstrap_receiving_common() {
         let selected = receiving
             .host_object(humvee)
             .unwrap()
-            .selected_weapon_slot();
+            .armament.selected_slot();
         let locked = receiving.host_object_mut(humvee).unwrap().set_weapon_lock(
             2,
             crate::game_logic::object::WeaponLockType::LockedPermanently,
@@ -610,7 +610,7 @@ fn authored_weapon_selection_does_not_rebootstrap_receiving_common() {
         let selected_locked = receiving
             .host_object(humvee)
             .unwrap()
-            .selected_weapon_slot();
+            .armament.selected_slot();
         receiving
             .host_object_mut(humvee)
             .unwrap()
@@ -619,7 +619,7 @@ fn authored_weapon_selection_does_not_rebootstrap_receiving_common() {
         let selected_ground = receiving
             .host_object(humvee)
             .unwrap()
-            .selected_weapon_slot();
+            .armament.selected_slot();
         let untouched = {
             let mut center = upgrade_center.write().unwrap();
             let untouched = center.get_all_upgrades().is_empty();
@@ -633,7 +633,7 @@ fn authored_weapon_selection_does_not_rebootstrap_receiving_common() {
         assert!(chose_ground);
         assert_eq!(selected_ground, Some(0));
         assert_eq!(
-            peer.host_object(humvee).unwrap().selected_weapon_slot(),
+            peer.host_object(humvee).unwrap().armament.selected_slot(),
             Some(1)
         );
         assert!(
@@ -653,22 +653,22 @@ fn stock_upgraded_humvee_auto_selects_air_tow() {
         .create_object("WeaponChoiceAircraft", Team::China, Vec3::new(100.0, 10.0, 0.0))
         .unwrap();
     world.host_object_mut(aircraft).unwrap().status.airborne_target = true;
-    let frame = world.frame;
+    let frame = world.timing.frame;
     let current_time = frame as f32 * LOGIC_FRAME_TIMESTEP;
 
     assert!(world.choose_best_weapon_for_target(humvee, Some(aircraft), current_time));
-    assert_eq!(world.host_object(humvee).unwrap().selected_weapon_slot(), Some(1));
+    assert_eq!(world.host_object(humvee).unwrap().armament.selected_slot(), Some(1));
 
     let object = world.host_object_mut(humvee).unwrap();
     object.set_weapon_condition_at_frame(3, true, frame); // PLAYER_UPGRADE
     assert!(!object.is_weapon_locked());
-    assert_eq!(object.selected_weapon_slot(), Some(0));
+    assert_eq!(object.armament.selected_slot(), Some(0));
     assert_eq!(object.selected_weapon_name(2), Some("HumveeMissileWeaponAir"));
     assert_eq!(object.selected_projectile_name(2), Some("PatriotMissile"));
-    assert_eq!(object.weapon_slot(2).unwrap().ammo, Some(1));
+    assert_eq!(object.armament.slot(2).unwrap().ammo, Some(1));
 
     assert!(world.choose_best_weapon_for_target(humvee, Some(aircraft), current_time));
-    assert_eq!(world.host_object(humvee).unwrap().selected_weapon_slot(), Some(2));
+    assert_eq!(world.host_object(humvee).unwrap().armament.selected_slot(), Some(2));
 }
 
 #[test]
@@ -682,29 +682,29 @@ fn stock_upgraded_comanche_keeps_rocket_pods_button_only() {
     let ground = world
         .create_object("WeaponChoiceGround", Team::China, Vec3::new(100.0, 0.0, 0.0))
         .unwrap();
-    let frame = world.frame;
+    let frame = world.timing.frame;
     let current_time = frame as f32 * LOGIC_FRAME_TIMESTEP;
     let object = world.host_object_mut(comanche).unwrap();
     object.set_weapon_condition_at_frame(3, true, frame); // PLAYER_UPGRADE
     assert_eq!(object.selected_weapon_name(2), Some("ComancheRocketPodWeapon"));
-    assert_eq!(object.weapon_slot(2).unwrap().frame_status_at(frame), WeaponFireStatus::ReadyToFire);
+    assert_eq!(object.armament.slot(2).unwrap().frame_status_at(frame), WeaponFireStatus::ReadyToFire);
     // Neither ordinary weapon is ready, so an eligible tertiary would win.
     // The target has no KindOf preferred by the primary or secondary.
     for slot in [0, 1] {
-        let weapon = object.weapon_slot_mut(slot).unwrap();
+        let weapon = object.armament.slot_mut(slot).unwrap();
         weapon.next_fire_frame = frame + 10;
         weapon.frame_clock_status = WeaponFireStatus::BetweenFiringShots;
     }
 
     assert!(world.choose_best_weapon_for_target(comanche, Some(ground), current_time));
-    assert_eq!(world.host_object(comanche).unwrap().selected_weapon_slot(), Some(1));
+    assert_eq!(world.host_object(comanche).unwrap().armament.selected_slot(), Some(1));
 
     assert!(world.host_object_mut(comanche).unwrap().set_weapon_lock(
         2,
         WeaponLockType::LockedPermanently,
     ));
     assert!(world.choose_best_weapon_for_target(comanche, Some(ground), current_time));
-    assert_eq!(world.host_object(comanche).unwrap().selected_weapon_slot(), Some(2));
+    assert_eq!(world.host_object(comanche).unwrap().armament.selected_slot(), Some(2));
 }
 
 #[test]
@@ -799,7 +799,7 @@ End
             &[],
         )
         .unwrap();
-    world.frame = 100;
+    world.timing.frame = 100;
     let ship = world
         .create_object("AmericaVehicleBattleShipUSSBender", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -810,7 +810,7 @@ End
             Vec3::new(300.0, 0.0, 0.0),
         )
         .unwrap();
-    let current_time = world.frame as f32 * LOGIC_FRAME_TIMESTEP;
+    let current_time = world.timing.frame as f32 * LOGIC_FRAME_TIMESTEP;
     let ship_object = world.host_object(ship).unwrap();
     use generals_sim::weapon::TurretType;
     assert_eq!(ship_object.which_turret_for_weapon_slot(0), TurretType::Primary);
@@ -822,15 +822,15 @@ End
         );
         assert_eq!(
             ship_object
-                .weapon_slot(slot)
+                .armament.slot(slot)
                 .unwrap()
-                .frame_status_at(world.frame),
+                .frame_status_at(world.timing.frame),
             WeaponFireStatus::ReadyToFire
         );
     }
     assert!(world.choose_best_weapon_for_target(ship, Some(victim), current_time));
     assert_eq!(
-        world.host_object(ship).unwrap().selected_weapon_slot(),
+        world.host_object(ship).unwrap().armament.selected_slot(),
         Some(0)
     );
 
@@ -844,28 +844,28 @@ End
     world.set_turret_target_object(ship, Some(victim), false);
     {
         let ship_object = world.host_object_mut(ship).unwrap();
-        assert_eq!(ship_object.turret_ai.turret_substate, TurretSubState::Aim);
-        let alt = ship_object.alt_turret_ai.as_mut().unwrap();
+        assert_eq!(ship_object.turrets.turret_ai.turret_substate, TurretSubState::Aim);
+        let alt = ship_object.turrets.alt_turret_ai.as_mut().unwrap();
         assert_eq!(alt.turret_target_id, Some(victim));
         alt.turret_substate = TurretSubState::Fire;
         ship_object.set_active_weapon_slot(0);
     }
     assert!(world.choose_best_weapon_for_target(ship, Some(victim), current_time));
     assert_eq!(
-        world.host_object(ship).unwrap().selected_weapon_slot(),
+        world.host_object(ship).unwrap().armament.selected_slot(),
         Some(1)
     );
 
     let ship_object = world.host_object_mut(ship).unwrap();
-    ship_object.turret_ai.turret_substate = TurretSubState::Fire;
-    ship_object.alt_turret_ai.as_mut().unwrap().turret_substate = TurretSubState::Aim;
+    ship_object.turrets.turret_ai.turret_substate = TurretSubState::Fire;
+    ship_object.turrets.alt_turret_ai.as_mut().unwrap().turret_substate = TurretSubState::Aim;
     let ship_object = world.host_object(ship).unwrap();
     let target = world.host_object(victim).unwrap();
     assert!(ship_object.is_weapon_slot_on_turret_and_aiming_at_target(1, target));
     assert!(!ship_object.is_weapon_slot_on_turret_and_aiming_at_target(0, target));
     assert!(world.choose_best_weapon_for_target(ship, Some(victim), current_time));
     assert_eq!(
-        world.host_object(ship).unwrap().selected_weapon_slot(),
+        world.host_object(ship).unwrap().armament.selected_slot(),
         Some(0)
     );
 }
@@ -966,7 +966,7 @@ End
             player.alliance_team = id as i32;
             world.add_player(player);
         }
-        world.frame = 100;
+        world.timing.frame = 100;
         let shooter = world
             .create_object_for_player("BonusChoiceShooter", 1, Vec3::ZERO)
             .unwrap();
@@ -984,11 +984,11 @@ End
         (shooter, carrier, victim),
         (peer_shooter, peer_carrier, peer_victim)
     );
-    let t = driving.frame as f32 * LOGIC_FRAME_TIMESTEP;
+    let t = driving.timing.frame as f32 * LOGIC_FRAME_TIMESTEP;
 
     assert!(driving.choose_best_weapon_for_target(shooter, Some(victim), t));
     assert_eq!(
-        driving.host_object(shooter).unwrap().selected_weapon_slot(),
+        driving.host_object(shooter).unwrap().armament.selected_slot(),
         Some(0)
     );
     for world in [&mut driving, &mut peer] {
@@ -1000,20 +1000,20 @@ End
     // Global 200% plus weapon 125% is additive. Both estimates are 225.
     assert!(peer.choose_best_weapon_for_target(shooter, Some(victim), t));
     assert_eq!(
-        peer.host_object(shooter).unwrap().selected_weapon_slot(),
+        peer.host_object(shooter).unwrap().armament.selected_slot(),
         Some(0)
     );
 
     peer.with_own_services(|| {
         assert!(driving.choose_best_weapon_for_target(shooter, Some(victim), t));
         assert_eq!(
-            driving.host_object(shooter).unwrap().selected_weapon_slot(),
+            driving.host_object(shooter).unwrap().armament.selected_slot(),
             Some(1)
         );
 
         let source = driving.host_object_mut(shooter).unwrap();
         source.set_weapon_bonus_player_upgrade(false);
-        source.contained_by = Some(carrier);
+        source.transit.contained_by = Some(carrier);
         assert!(
             driving
                 .host_object(carrier)
@@ -1022,7 +1022,7 @@ End
         );
         assert!(driving.choose_best_weapon_for_target(shooter, Some(victim), t));
         assert_eq!(
-            driving.host_object(shooter).unwrap().selected_weapon_slot(),
+            driving.host_object(shooter).unwrap().armament.selected_slot(),
             Some(0)
         );
         driving
@@ -1031,27 +1031,27 @@ End
             .set_weapon_bonus_player_upgrade(true);
         assert!(driving.choose_best_weapon_for_target(shooter, Some(victim), t));
         assert_eq!(
-            driving.host_object(shooter).unwrap().selected_weapon_slot(),
+            driving.host_object(shooter).unwrap().armament.selected_slot(),
             Some(1)
         );
 
         // Exercise the separate actual object-fire selection boundary. A
         // physics-only fix would reselect primary here before the shot.
         let source = driving.host_object_mut(shooter).unwrap();
-        source.contained_by = None;
+        source.transit.contained_by = None;
         source.set_weapon_bonus_player_upgrade(true);
         source.set_active_weapon_slot(0);
         source.restore_ai_state(AIState::Attacking);
-        source.target = Some(victim);
+        source.targeting.target = Some(victim);
         driving.update_combat(&[shooter], 0.0).unwrap();
         assert_eq!(
-            driving.host_object(shooter).unwrap().selected_weapon_slot(),
+            driving.host_object(shooter).unwrap().armament.selected_slot(),
             Some(1)
         );
-        assert_eq!(driving.host_object(victim).unwrap().health.current, 875.0);
-        assert_eq!(peer.host_object(victim).unwrap().health.current, 1000.0);
+        assert_eq!(driving.host_object(victim).unwrap().active_body_ledger.health.current, 875.0);
+        assert_eq!(peer.host_object(victim).unwrap().active_body_ledger.health.current, 1000.0);
         assert_eq!(
-            peer.host_object(shooter).unwrap().selected_weapon_slot(),
+            peer.host_object(shooter).unwrap().armament.selected_slot(),
             Some(0)
         );
     });
@@ -1320,21 +1320,21 @@ End
 
     assert!(world.choose_best_weapon_for_target(tree_attacker, Some(tree), 3.0));
     assert_eq!(
-        world.host_object(tree_attacker).unwrap().selected_weapon_slot(),
+        world.host_object(tree_attacker).unwrap().armament.selected_slot(),
         Some(0),
         "real KINDOF_SHRUBBERY makes the burned weapon nonzero and the rifle \
          zero, so the lower-raw-damage flame wins"
     );
     assert!(world.choose_best_weapon_for_target(impostor_attacker, Some(impostor), 3.0));
     assert_eq!(
-        world.host_object(impostor_attacker).unwrap().selected_weapon_slot(),
+        world.host_object(impostor_attacker).unwrap().armament.selected_slot(),
         Some(1),
         "a shrubbery-sounding template name without the bit keeps the raw \
          10-vs-5 comparison, so the rifle wins"
     );
 
-    let tree_health_before = world.host_object(tree).unwrap().health.current;
-    let impostor_health_before = world.host_object(impostor).unwrap().health.current;
+    let tree_health_before = world.host_object(tree).unwrap().active_body_ledger.health.current;
+    let impostor_health_before = world.host_object(impostor).unwrap().active_body_ledger.health.current;
     world.set_current_frame(90);
     assert_eq!(
         world.attack_fire_weapon_update(tree_attacker, tree, 3.0),
@@ -1347,7 +1347,7 @@ End
 
     let tree = world.host_object(tree).unwrap();
     assert_eq!(
-        tree_health_before - tree.health.current,
+        tree_health_before - tree.active_body_ledger.health.current,
         5.0,
         "the KindOf shrub takes the correctly selected flame hit"
     );
@@ -1358,7 +1358,7 @@ End
 
     let impostor = world.host_object(impostor).unwrap();
     assert_eq!(
-        impostor_health_before - impostor.health.current,
+        impostor_health_before - impostor.active_body_ledger.health.current,
         10.0,
         "the shrub-named non-shrub takes the higher-estimated rifle hit"
     );
@@ -1375,9 +1375,9 @@ fn vapor_screen_holds_a_live_order_but_allows_ground_fire_and_reacquisition() {
     for (mode, ground) in [(MotionRules::Enhanced, false), (MotionRules::Enhanced, true),
         (MotionRules::Classic, false)] {
         let (mut game, source, target) = world(20.);
-        game.motion_rules = mode;
-        game.frame = 100;
-        game.environment.atmosphere.emit(Parcel {
+        game.rules.motion_rules = mode;
+        game.timing.frame = 100;
+        game.battle.environment.atmosphere.emit(Parcel {
             smoke: 0.,
             center: Vec3::new(20., 3., 0.), radius: 16., heat: 1., vapor: 1.,
             velocity: Vec3::ZERO, ceiling: None,
@@ -1385,21 +1385,21 @@ fn vapor_screen_holds_a_live_order_but_allows_ground_fire_and_reacquisition() {
         let actor = game.host_object_mut(source).unwrap();
         actor.set_force_attack(true);
         if ground {
-            actor.target = None;
-            actor.target_location = Some(Vec3::new(40., 0., 0.));
+            actor.targeting.target = None;
+            actor.targeting.target_location = Some(Vec3::new(40., 0., 0.));
             actor.restore_ai_state(AIState::AttackingGround);
         }
         game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
         if mode.enhanced() && !ground {
-            assert_eq!(game.objects[&target].health.current, 1000.);
-            assert_eq!(game.objects[&source].weapon.as_ref().unwrap().ammo, Some(4));
-            assert_eq!(game.objects[&source].target, Some(target));
+            assert_eq!(game.objects[&target].active_body_ledger.health.current, 1000.);
+            assert_eq!(game.objects[&source].armament.weapon.as_ref().unwrap().ammo, Some(4));
+            assert_eq!(game.objects[&source].targeting.target, Some(target));
             for tick in 101..=131 { game.advance_atmosphere(tick, 0.); }
-            game.frame = 131;
+            game.timing.frame = 131;
             game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
         }
-        assert_eq!(game.objects[&source].weapon.as_ref().unwrap().ammo, Some(3));
-        assert_eq!(game.objects[&target].health.current, 980.);
+        assert_eq!(game.objects[&source].armament.weapon.as_ref().unwrap().ammo, Some(3));
+        assert_eq!(game.objects[&target].active_body_ledger.health.current, 980.);
     }
 }
 
@@ -1410,25 +1410,25 @@ fn ground_smoke_alone_holds_a_live_order_until_the_sightline_clears() {
 
     for mode in [MotionRules::Enhanced, MotionRules::Classic] {
         let (mut game, source, target) = world(20.);
-        game.motion_rules = mode;
-        game.frame = 100;
+        game.rules.motion_rules = mode;
+        game.timing.frame = 100;
         game.host_object_mut(source).unwrap().set_force_attack(true);
         for x in (0..=40).step_by(4) {
-            game.environment.landscape.ground.deposit(glam::Vec2::new(x as f32, 0.), Deposit::Smoke, 3.);
+            game.battle.environment.landscape.ground.deposit(glam::Vec2::new(x as f32, 0.), Deposit::Smoke, 3.);
         }
-        assert!(game.environment.atmosphere.parcels().is_empty());
+        assert!(game.battle.environment.atmosphere.parcels().is_empty());
         assert_eq!(game.screened(&game.objects[&source], &game.objects[&target]), mode.enhanced());
         game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
         if mode.enhanced() {
-            assert_eq!(game.objects[&target].health.current, 1000.);
-            assert_eq!(game.objects[&source].weapon.as_ref().unwrap().ammo, Some(4));
-            assert_eq!(game.objects[&source].target, Some(target));
-            game.environment.landscape.ground = Default::default();
-            game.frame += 1;
+            assert_eq!(game.objects[&target].active_body_ledger.health.current, 1000.);
+            assert_eq!(game.objects[&source].armament.weapon.as_ref().unwrap().ammo, Some(4));
+            assert_eq!(game.objects[&source].targeting.target, Some(target));
+            game.battle.environment.landscape.ground = Default::default();
+            game.timing.frame += 1;
             game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
         }
-        assert_eq!(game.objects[&source].weapon.as_ref().unwrap().ammo, Some(3));
-        assert_eq!(game.objects[&target].health.current, 980.);
+        assert_eq!(game.objects[&source].armament.weapon.as_ref().unwrap().ammo, Some(3));
+        assert_eq!(game.objects[&target].active_body_ledger.health.current, 980.);
     }
 }
 
@@ -1439,26 +1439,26 @@ fn sandstorm_holds_a_distant_shot_independent_of_unrelated_airborne_parcels() {
 
     for distant_cloud in [false, true] {
         let (mut game, source, target) = ranged_world(20., "UNRESISTABLE", 0, "PER_SHOT", 400);
-        game.motion_rules = MotionRules::Enhanced;
-        game.frame = 100;
+        game.rules.motion_rules = MotionRules::Enhanced;
+        game.timing.frame = 100;
         assert!(game.set_registered_object_position(target, Vec3::new(300., 0., 0.)));
         game.host_object_mut(source).unwrap().set_force_attack(true);
         if distant_cloud {
-            game.environment.atmosphere.emit(Parcel {
+            game.battle.environment.atmosphere.emit(Parcel {
                 smoke: 0., center: Vec3::new(200., 3., 500.), radius: 16.,
                 heat: 1., vapor: 1., velocity: Vec3::ZERO, ceiling: None,
             });
         }
-        assert_eq!(!game.environment.atmosphere.parcels().is_empty(), distant_cloud);
+        assert_eq!(!game.battle.environment.atmosphere.parcels().is_empty(), distant_cloud);
         game.set_weather_state("Sandstorm", 1., 60., 60.);
         assert!(game.screened(&game.objects[&source], &game.objects[&target]));
         game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-        assert_eq!(game.objects[&source].weapon.as_ref().unwrap().ammo, Some(4));
-        assert_eq!(game.objects[&target].health.current, 1000.);
+        assert_eq!(game.objects[&source].armament.weapon.as_ref().unwrap().ammo, Some(4));
+        assert_eq!(game.objects[&target].active_body_ledger.health.current, 1000.);
         game.set_weather_state("Clear", 0., 60., 60.);
-        game.frame += 1;
+        game.timing.frame += 1;
         game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-        assert_eq!(game.objects[&source].weapon.as_ref().unwrap().ammo, Some(3));
-        assert_eq!(game.objects[&target].health.current, 980.);
+        assert_eq!(game.objects[&source].armament.weapon.as_ref().unwrap().ammo, Some(3));
+        assert_eq!(game.objects[&target].active_body_ledger.health.current, 980.);
     }
 }

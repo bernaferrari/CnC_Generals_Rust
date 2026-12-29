@@ -33,7 +33,7 @@ impl GameLogic {
                 .get(&object_id)
                 .is_some_and(|u| u.movement.path.len() < 2);
             // C++ AIStateMachine::updateStateMachine expires after the end frame.
-            if self.frame > until || arrived || path_gone {
+            if self.timing.frame > until || arrived || path_gone {
                 if let Some(runtime) = self.unit_ai_runtime_mut(object_id) {
                     runtime.set_quick_exit_deadline(None);
                 }
@@ -51,12 +51,12 @@ impl GameLogic {
                         u.movement.clear_path();
                         u.movement.target_position = None;
                     }
-                    u.collision.can_path_through_units = false;
+                    u.motion.collision.can_path_through_units = false;
                     u.set_adjust_destinations(true);
                     u.set_precise_z_pos(false);
                     u.set_ai_state(
                         state,
-                        self.frame,
+                        self.timing.frame,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
                 }
@@ -92,9 +92,9 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&object_id) {
             unit.movement.clear_path();
             unit.movement.target_position = None;
-            unit.navigation.waiting_for_path = false;
-            unit.navigation.queue_for_path_frame = 0;
-            unit.blocking.ignored_obstacle_id = None;
+            unit.motion.navigation.waiting_for_path = false;
+            unit.motion.navigation.queue_for_path_frame = 0;
+            unit.motion.blocking.ignored_obstacle_id = None;
             unit.set_locomotor_goal_none();
             unit.model_condition_bits &=
                 !(1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_MOVING);

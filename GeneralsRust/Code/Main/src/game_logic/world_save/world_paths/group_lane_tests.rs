@@ -64,8 +64,8 @@ fn shared_group_paths_in_admitted_world() {
         let name = "BasicHumanLocomotor";
         let binding = crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding(name)
             .expect("authored infantry locomotor");
-        unit.locomotor.locomotor_set_names = vec![name.to_owned()];
-        unit.locomotor.cur_locomotor_name = Some(name.to_owned());
+        unit.motion.locomotor.locomotor_set_names = vec![name.to_owned()];
+        unit.motion.locomotor.cur_locomotor_name = Some(name.to_owned());
         crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(
             &mut unit, &binding,
         );
@@ -79,12 +79,12 @@ fn shared_group_paths_in_admitted_world() {
     }
     let start = logic.objects[&ObjectId(8605)].get_position();
     let spine = ({
-        let ground_owner = logic.world_services.terrain();
+        let ground_owner = logic.services.world_services.terrain();
         let ground_loan = read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_load.map_loaded,
-            logic.terrain.as_ref(),
+            logic.scenario.map_load.map_loaded,
+            logic.battle.terrain.as_ref(),
             &logic.pathfinding_system.grid,
         );
         logic.pathfinding_system.find_group_ground_path(
@@ -93,7 +93,7 @@ fn shared_group_paths_in_admitted_world() {
             logic
                 .objects
                 .read()
-                .with_players(&logic.players)
+                .with_players(&logic.roster.players)
                 .with_team_factory(&logic.team_factory),
             &ground_source,
         )
@@ -167,21 +167,21 @@ fn occupied_click_world(adjust: bool) -> GameLogic {
     car_tmpl.add_kind_of(KindOf::Vehicle);
     let mut car = Object::new(car_tmpl, ObjectId(8700), Team::GLA);
     car.set_position(click);
-    car.collision.crushable_level = 1;
+    car.motion.collision.crushable_level = 1;
     car.owner_player_id = Some(1);
     logic.objects.insert(ObjectId(8700), car);
     let mut unit = ranger(8701, start);
-    unit.navigation.is_final_goal = true;
+    unit.motion.navigation.is_final_goal = true;
     unit.set_adjust_destinations(adjust);
     unit.owner_player_id = Some(0);
     logic.objects.insert(ObjectId(8701), unit);
     ({
-        let ground_owner = logic.world_services.terrain();
+        let ground_owner = logic.services.world_services.terrain();
         let ground_loan = read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_load.map_loaded,
-            logic.terrain.as_ref(),
+            logic.scenario.map_load.map_loaded,
+            logic.battle.terrain.as_ref(),
             &logic.pathfinding_system.grid,
         );
         // Raw inserts skip Object::setPosition / AI idle registration;
@@ -193,7 +193,7 @@ fn occupied_click_world(adjust: bool) -> GameLogic {
                 logic
                     .objects
                     .read()
-                    .with_players(&logic.players)
+                    .with_players(&logic.roster.players)
                     .with_team_factory(&logic.team_factory),
                 &ground_source,
             )

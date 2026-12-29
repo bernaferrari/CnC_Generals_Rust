@@ -145,12 +145,12 @@ fn play(definitions: &crate::parallel_harness::RetailWorldDefinitions, scene: &S
     world.with_own_services_mut(|world| -> Result<(), String> {
         crate::skirmish_config::apply_skirmish_config(world, &config)?;
         if !world.load_map(MAP) { return Err(format!("{MAP} did not load")); }
-        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
         Ok(())
     })?;
     let player = world.local_player_id().ok_or("nobody plays")?;
     if let Some(p) = world.get_player_mut(player) { p.resources.supplies = 50_000; }
-    crate::fow_rendering::reveal_entire_map_explored_for_player(&mut *world.world_services.shroud().lock().map_err(|e| e.to_string())?, player);
+    crate::fow_rendering::reveal_entire_map_explored_for_player(&mut *world.services.world_services.shroud().lock().map_err(|e| e.to_string())?, player);
     let ground = |world: &GameLogic, at: [f32; 2]| {
         let at = Vec3::new(at[0], 0., at[1]);
         at.with_y(world.terrain_ground_height_at(at).unwrap_or_default())
@@ -200,7 +200,7 @@ fn play(definitions: &crate::parallel_harness::RetailWorldDefinitions, scene: &S
             let at = ground(world, at);
             let id = world.create_object_for_player_with_effects(name, player, at, None, &mut Default::default()).ok_or("no building")?;
             let o = world.host_object_mut(id).ok_or("gone")?;
-            o.health.current = o.health.maximum * 0.8;
+            o.active_body_ledger.health.current = o.active_body_ledger.health.maximum * 0.8;
             wreck = Some(id);
         }
         Ok(())
@@ -220,7 +220,7 @@ fn play(definitions: &crate::parallel_harness::RetailWorldDefinitions, scene: &S
                     .find(|p| world.is_location_legal_to_build_for_builder_with_effects(team, *p, name, Some(ids[0]), &mut Default::default()))
                     .ok_or("no room to build")?;
                 let result = CommandExecutor::new(world, player).execute_build(&ids, name, at, turn.to_radians());
-                world.host_objects().registered_values().find(|o| o.construction.builder_id == Some(ids[0]) && o.status.under_construction)
+                world.host_objects().registered_values().find(|o| o.work.construction.builder_id == Some(ids[0]) && o.status.under_construction)
                     .map(|o| o.id).ok_or_else(|| format!("{name} was refused: {result:?}"))
             })
         };
@@ -255,15 +255,15 @@ fn play(definitions: &crate::parallel_harness::RetailWorldDefinitions, scene: &S
             let Some(o) = world.host_object(r.id) else { continue };
             // The axle that does not slide: wheels turn about it, not the middle.
             let at = o.get_position();
-            let lever = o.locomotor.turn_pivot_offset * o.geometry_info().bounding_circle_radius();
+            let lever = o.motion.locomotor.turn_pivot_offset * o.geometry_info().bounding_circle_radius();
             let (sin, cos) = o.get_orientation().sin_cos();
             r.looks.push(Look { at: at + Vec3::new(cos, 0., -sin) * lever, turn: o.get_orientation(), state: o.ai_state() });
         }
         let Some(o) = world.host_object(ids[0]) else { continue };
         if let Some(house) = site.and_then(|id| world.host_object(id)) {
-            let working = house.construction.percent > 0. && house.status.under_construction || house.health.current > 0.801 * house.health.maximum;
+            let working = house.work.construction.percent > 0. && house.status.under_construction || house.active_body_ledger.health.current > 0.801 * house.active_body_ledger.health.maximum;
             if arrived.is_none() && working && tick > ORDER { arrived = Some(tick - ORDER); }
-            let whole = if wreck.is_some() { house.health.current >= house.health.maximum } else { !house.status.under_construction };
+            let whole = if wreck.is_some() { house.active_body_ledger.health.current >= house.active_body_ledger.health.maximum } else { !house.status.under_construction };
             if done.is_none() && whole { done = Some(tick - ORDER); }
             // How deep the hull stands in the walls.
             let (shape, me) = (house.geometry_info(), o.geometry_info());
@@ -276,7 +276,7 @@ fn play(definitions: &crate::parallel_harness::RetailWorldDefinitions, scene: &S
             let step = (b.at - a.at).xz() * HZ;
             let nose = Vec2::new(b.turn.cos(), -b.turn.sin());
             eprintln!("{tick:4} at {:7.1} {:7.1} y {:5.2} turn {:6.1} rate {:5.2} ahead {:5.1} aside {:5.1} {:?} task {:?} next {:?} of {}", b.at.x, b.at.z, b.at.y, b.turn.to_degrees().rem_euclid(360.),
-                unwind(b.turn - a.turn) * HZ, step.dot(nose), step.dot(nose.perp()), b.state, o.dozer_tasks.build_sub_task, o.movement.target_position.map(|p| p.xz().round()), o.movement.path.len());
+                unwind(b.turn - a.turn) * HZ, step.dot(nose), step.dot(nose.perp()), b.state, o.work.dozer_tasks.build_sub_task, o.movement.target_position.map(|p| p.xz().round()), o.movement.path.len());
         }
     }
     let cost = began.elapsed().as_secs_f64() * 1e3 / f64::from(scene.ticks);

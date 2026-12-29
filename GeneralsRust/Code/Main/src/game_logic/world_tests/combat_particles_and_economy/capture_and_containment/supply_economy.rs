@@ -26,7 +26,7 @@ fn supply_lines_upgrade_queue_complete_tags_supply_center() {
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaSupplyCenter".to_string(), supply);
 
     let producer_id = game_logic
@@ -108,7 +108,7 @@ fn black_market_cash_increases_over_frames() {
                 .set_health(500.0)
                 .set_cost(2500, 0);
             game_logic
-                .templates
+                .definitions.templates
                 .insert("GLABlackMarket".to_string(), market);
 
             let market_id = game_logic
@@ -187,7 +187,7 @@ fn black_market_skips_under_construction() {
         .add_kind_of(KindOf::FSBlackMarket)
         .set_health(500.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("GLABlackMarket".to_string(), market);
 
     let market_id = game_logic
@@ -228,7 +228,7 @@ fn black_market_skips_fake_market() {
         .add_kind_of(KindOf::FSFake)
         .set_health(500.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("FakeGLABlackMarket".to_string(), fake);
 
     let _id = game_logic
@@ -334,7 +334,7 @@ fn accepted_gather_event_contains_only_executor_accepted_carriers() {
         .add_kind_of(KindOf::Harvester)
         .set_health(300.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestHarvester".to_string(), harvester);
 
     let mut resource = ThingTemplate::new("TestGatherSupply");
@@ -343,7 +343,7 @@ fn accepted_gather_event_contains_only_executor_accepted_carriers() {
         .add_kind_of(KindOf::Resource)
         .set_health(100.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("TestGatherSupply".to_string(), resource);
 
     let harvester_id = game_logic
@@ -516,12 +516,12 @@ fn retail_harvesters_parse_and_accept_gather_through_live_command_authority() {
             .grid
             .world_to_grid(Vec3::new(20.0, 0.0, 0.0));
         let direct_ground_path = ({
-            let ground_owner = game_logic.world_services.terrain();
+            let ground_owner = game_logic.services.world_services.terrain();
             let ground_loan = crate::read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                game_logic.map_load.map_loaded,
-                game_logic.terrain.as_ref(),
+                game_logic.scenario.map_load.map_loaded,
+                game_logic.battle.terrain.as_ref(),
                 &game_logic.pathfinding_system.grid,
             );
             game_logic.pathfinding_system.find_path_ex(
@@ -695,7 +695,7 @@ fn retail_harvesters_parse_and_accept_gather_through_live_command_authority() {
             "{object_name} Gather acceptance (state={:?}, path={:?}, target={:?})",
             collector_after.ai_state(),
             collector_after.movement.path,
-            collector_after.target,
+            collector_after.targeting.target,
         );
         assert_eq!(accepted[0].carrier_ids, vec![collector_id]);
         assert_eq!(accepted[0].player_id, player_id);
@@ -728,7 +728,7 @@ fn supply_lines_drop_off_yields_more_cash_than_without() {
             .add_kind_of(KindOf::Harvester)
             .add_kind_of(KindOf::Aircraft)
             .set_health(100.0);
-        chinook.supply_truck_metadata = Some(crate::game_logic::SupplyTruckMetadata {
+        chinook.docking.supply_truck_metadata = Some(crate::game_logic::SupplyTruckMetadata {
             max_boxes: 8,
             warehouse_scan_distance: 100.0,
             warehouse_delay_frames: 0,
@@ -736,7 +736,7 @@ fn supply_lines_drop_off_yields_more_cash_than_without() {
             upgraded_supply_boost: REGULAR_CHINOOK_UPGRADED_SUPPLY_BOOST,
         });
         game_logic
-            .templates
+            .definitions.templates
             .insert("AmericaVehicleChinook".to_string(), chinook);
 
         let mut supply = ThingTemplate::new("AmericaSupplyCenter");
@@ -748,9 +748,9 @@ fn supply_lines_drop_off_yields_more_cash_than_without() {
         // C++ AmericaSupplyCenter authors a SupplyCenterDockUpdate module
         // (SupplyCenterDockUpdate.cpp); the host keys dock-approach capacity
         // on the parsed dock kind, so the fixture must author it too.
-        supply.dock_kind = crate::game_logic::DockKind::SupplyCenter;
+        supply.docking.dock_kind = crate::game_logic::DockKind::SupplyCenter;
         game_logic
-            .templates
+            .definitions.templates
             .insert("AmericaSupplyCenter".to_string(), supply);
 
         let sc_id = game_logic
@@ -804,7 +804,7 @@ fn supply_lines_drop_off_yields_more_cash_than_without() {
         let chinook_id = game_logic
             .create_object("AmericaVehicleChinook", Team::USA, Vec3::new(0.0, 0.0, 0.0))
             .expect("chinook");
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         {
             let chinook = game_logic.host_object_mut(chinook_id).expect("chinook mut");
             chinook.set_carried_supply_boxes(BOXES);
@@ -925,14 +925,14 @@ fn supply_lines_does_not_boost_non_chinook_collector() {
         .add_kind_of(KindOf::Harvester)
         .add_kind_of(KindOf::Vehicle)
         .set_health(100.0);
-    truck.supply_truck_metadata = Some(crate::game_logic::SupplyTruckMetadata {
+    truck.docking.supply_truck_metadata = Some(crate::game_logic::SupplyTruckMetadata {
         max_boxes: 4,
         warehouse_scan_distance: 700.0,
         warehouse_delay_frames: 0,
         center_delay_frames: 0,
         upgraded_supply_boost: 0,
     });
-    game_logic.templates.insert(truck.name.clone(), truck);
+    game_logic.definitions.templates.insert(truck.name.clone(), truck);
 
     let mut supply = ThingTemplate::new("AmericaSupplyCenter");
     supply
@@ -943,9 +943,9 @@ fn supply_lines_does_not_boost_non_chinook_collector() {
     // C++ AmericaSupplyCenter authors SupplyCenterDockUpdate (dock-approach
     // capacity keys on the parsed dock kind) — author it so the truck's
     // drop-off below actually runs instead of failing closed.
-    supply.dock_kind = crate::game_logic::DockKind::SupplyCenter;
+    supply.docking.dock_kind = crate::game_logic::DockKind::SupplyCenter;
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaSupplyCenter".to_string(), supply);
 
     let sc_id = game_logic
@@ -1010,7 +1010,7 @@ fn supply_lines_does_not_boost_non_chinook_collector() {
         game_logic
             .host_object(truck_id)
             .unwrap()
-            .stored_resources
+            .work.stored_resources
             .supplies,
         0
     );
@@ -1039,9 +1039,9 @@ fn loaded_combat_chinook_does_not_auto_gather() {
     warehouse
         .add_kind_of(KindOf::SupplySource)
         .set_health(100.0);
-    warehouse.dock_kind = DockKind::SupplyWarehouse;
-    warehouse.dock_starting_boxes = Some(10);
-    logic.templates.insert(warehouse.name.clone(), warehouse);
+    warehouse.docking.dock_kind = DockKind::SupplyWarehouse;
+    warehouse.docking.dock_starting_boxes = Some(10);
+    logic.definitions.templates.insert(warehouse.name.clone(), warehouse);
     let source = logic
         .create_object("FiniteWarehouse", Team::Neutral, Vec3::new(2.0, 0.0, 0.0))
         .expect("warehouse");
@@ -1055,7 +1055,7 @@ fn loaded_combat_chinook_does_not_auto_gather() {
         let (chinook, attack_events) = logic
             .host_object_and_attack_events_mut(chinook_id)
             .expect("chinook mut");
-        chinook.template_mut().supply_truck_metadata = Some(SupplyTruckMetadata {
+        chinook.template_mut().docking.supply_truck_metadata = Some(SupplyTruckMetadata {
             max_boxes: 8,
             warehouse_scan_distance: 700.0,
             warehouse_delay_frames: 0,
@@ -1073,7 +1073,7 @@ fn loaded_combat_chinook_does_not_auto_gather() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        chinook.supply.truck_state = SupplyTruckState::DockingWarehouse;
+        chinook.work.supply.truck_state = SupplyTruckState::DockingWarehouse;
         chinook.set_carried_supply_boxes(0);
     }
     let infantry = logic
@@ -1089,7 +1089,7 @@ fn loaded_combat_chinook_does_not_auto_gather() {
     let cargo = logic
         .host_object(chinook_id)
         .expect("chinook after")
-        .stored_resources
+        .work.stored_resources
         .supplies;
     assert_eq!(cargo, 0, "loaded Combat Chinook must not gather");
     assert_eq!(
@@ -1118,24 +1118,24 @@ fn supply_truck_force_wanting_reenters_gathering() {
 
     let mut truck = ThingTemplate::new("ChinaVehicleSupplyTruck");
     truck.add_kind_of(KindOf::Harvester).set_health(100.0);
-    truck.sight_range = 200.0;
-    truck.shroud_clearing_range = 200.0;
-    truck.supply_truck_metadata = Some(SupplyTruckMetadata {
+    truck.vision.sight_range = 200.0;
+    truck.vision.shroud_clearing_range = 200.0;
+    truck.docking.supply_truck_metadata = Some(SupplyTruckMetadata {
         max_boxes: 4,
         warehouse_scan_distance: 700.0,
         warehouse_delay_frames: 0,
         center_delay_frames: 0,
         upgraded_supply_boost: 0,
     });
-    logic.templates.insert(truck.name.clone(), truck);
+    logic.definitions.templates.insert(truck.name.clone(), truck);
 
     let mut warehouse = ThingTemplate::new("FiniteWarehouse");
     warehouse
         .add_kind_of(KindOf::SupplySource)
         .set_health(100.0);
-    warehouse.dock_kind = DockKind::SupplyWarehouse;
-    warehouse.dock_starting_boxes = Some(10);
-    logic.templates.insert(warehouse.name.clone(), warehouse);
+    warehouse.docking.dock_kind = DockKind::SupplyWarehouse;
+    warehouse.docking.dock_starting_boxes = Some(10);
+    logic.definitions.templates.insert(warehouse.name.clone(), warehouse);
     let source = logic
         .create_object("FiniteWarehouse", Team::Neutral, Vec3::new(20.0, 0.0, 0.0))
         .expect("warehouse");
@@ -1154,8 +1154,8 @@ fn supply_truck_force_wanting_reenters_gathering() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        collector.supply.truck_state = SupplyTruckState::Regrouping;
-        collector.supply.force_pending = true;
+        collector.work.supply.truck_state = SupplyTruckState::Regrouping;
+        collector.work.supply.force_pending = true;
         collector.set_carried_supply_boxes(0);
         collector.stop_moving(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
     }
@@ -1163,7 +1163,7 @@ fn supply_truck_force_wanting_reenters_gathering() {
     // Admit this fixture's map before its first look, as load_map does.
     // Gathering samples this owner's visibility; no process-state cleanup.
     logic
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -1177,12 +1177,12 @@ fn supply_truck_force_wanting_reenters_gathering() {
         AIState::Gathering,
         "force-wanting Idle must re-enter Wanting/Gathering"
     );
-    assert_eq!(after.target, Some(source));
+    assert_eq!(after.targeting.target, Some(source));
     assert!(
-        !after.supply.force_pending,
+        !after.work.supply.force_pending,
         "Wanting onEnter clears force"
     );
-    assert_eq!(after.supply.truck_state, SupplyTruckState::Wanting);
+    assert_eq!(after.work.supply.truck_state, SupplyTruckState::Wanting);
 }
 
 #[test]
@@ -1199,22 +1199,22 @@ fn worker_gather_arms_mine_clearing_detail() {
         .add_kind_of(KindOf::Harvester)
         .add_kind_of(KindOf::Worker)
         .set_health(100.0);
-    worker.supply_truck_metadata = Some(SupplyTruckMetadata {
+    worker.docking.supply_truck_metadata = Some(SupplyTruckMetadata {
         max_boxes: 1,
         warehouse_scan_distance: 700.0,
         warehouse_delay_frames: 0,
         center_delay_frames: 0,
         upgraded_supply_boost: 8,
     });
-    logic.templates.insert(worker.name.clone(), worker);
+    logic.definitions.templates.insert(worker.name.clone(), worker);
 
     let mut warehouse = ThingTemplate::new("FiniteWarehouse");
     warehouse
         .add_kind_of(KindOf::SupplySource)
         .set_health(100.0);
-    warehouse.dock_kind = DockKind::SupplyWarehouse;
-    warehouse.dock_starting_boxes = Some(4);
-    logic.templates.insert(warehouse.name.clone(), warehouse);
+    warehouse.docking.dock_kind = DockKind::SupplyWarehouse;
+    warehouse.docking.dock_starting_boxes = Some(4);
+    logic.definitions.templates.insert(warehouse.name.clone(), warehouse);
     let source = logic
         .create_object("FiniteWarehouse", Team::Neutral, Vec3::new(2.0, 0.0, 0.0))
         .expect("warehouse");
@@ -1237,7 +1237,7 @@ fn worker_gather_arms_mine_clearing_detail() {
             0,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        worker.supply.truck_state = SupplyTruckState::DockingWarehouse;
+        worker.work.supply.truck_state = SupplyTruckState::DockingWarehouse;
         assert!(!worker.test_weapon_condition(8));
     }
 

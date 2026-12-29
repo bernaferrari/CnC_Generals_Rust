@@ -16,7 +16,7 @@ impl ThingTemplate {
         frame: u32,
     ) -> Option<[Option<Weapon>; 3]> {
         Some(
-            self.selected_weapon_sets
+            self.weapons.selected_weapon_sets
                 .as_ref()?
                 .base()
                 .instantiate(frame),
@@ -33,46 +33,46 @@ impl ThingTemplate {
         let slots = native
             .map(|rule| rule.map(|rule| WeaponSlotDefinition::Authored(Arc::new(rule.clone()))));
         let mine = self
-            .selected_weapon_sets
+            .weapons.selected_weapon_sets
             .as_ref()
             .and_then(BoundWeaponSets::mine)
             .cloned();
         let base = WeaponRow::new(
             names,
-            self.weapon_lock_shared_across_sets,
+            self.weapons.weapon_lock_shared_across_sets,
             Vec::new(),
             None,
             slots,
         );
-        self.selected_weapon_sets = Some(BoundWeaponSets::receiving(base, mine, Vec::new()));
+        self.weapons.selected_weapon_sets = Some(BoundWeaponSets::receiving(base, mine, Vec::new()));
     }
 
     /// Resolve every authored row from this match's effective content.
     pub(crate) fn bind_receiving_weapon_sets(&mut self, catalog: &WeaponCatalog) {
         let names = [
-            self.primary_weapon_name.clone(),
-            self.secondary_weapon_name.clone(),
-            self.tertiary_weapon_name.clone(),
+            self.weapons.primary_weapon_name.clone(),
+            self.weapons.secondary_weapon_name.clone(),
+            self.weapons.tertiary_weapon_name.clone(),
         ];
         let mine = self
-            .mine_weapon_set_names
+            .weapons.mine_weapon_set_names
             .clone()
             .or_else(|| {
-                self.mine_clearing_primary_weapon_name
+                self.weapons.mine_clearing_primary_weapon_name
                     .as_ref()
                     .map(|name| [Some(name.clone()), None, None])
             })
             .map(|names| {
                 WeaponRow::from_catalog(
                     names,
-                    self.mine_weapon_set_shared,
+                    self.weapons.mine_weapon_set_shared,
                     Vec::new(),
                     None,
                     catalog,
                 )
             });
         let conditional = self
-            .receiving_object_definition
+            .modules.receiving_object_definition
             .as_ref()
             .map(|definition| {
                 definition
@@ -121,12 +121,12 @@ impl ThingTemplate {
             .unwrap_or_default();
         let base = WeaponRow::from_catalog(
             names,
-            self.weapon_lock_shared_across_sets,
+            self.weapons.weapon_lock_shared_across_sets,
             Vec::new(),
             None,
             catalog,
         );
-        self.selected_weapon_sets = Some(BoundWeaponSets::receiving(base, mine, conditional));
+        self.weapons.selected_weapon_sets = Some(BoundWeaponSets::receiving(base, mine, conditional));
     }
 
     pub(crate) fn bind_selected_weapon_sets(&mut self, base: [Option<Weapon>; 3]) {
@@ -139,33 +139,33 @@ impl ThingTemplate {
         }
 
         let base_names = [
-            self.primary_weapon_name.clone(),
-            self.secondary_weapon_name.clone(),
-            self.tertiary_weapon_name.clone(),
+            self.weapons.primary_weapon_name.clone(),
+            self.weapons.secondary_weapon_name.clone(),
+            self.weapons.tertiary_weapon_name.clone(),
         ];
         let slots = std::array::from_fn(|i| bind(base_names[i].as_deref(), base[i].clone()));
         let base = WeaponRow::new(
             base_names,
-            self.weapon_lock_shared_across_sets,
+            self.weapons.weapon_lock_shared_across_sets,
             Vec::new(),
             None,
             slots,
         );
-        let mine_names = self.mine_weapon_set_names.clone().or_else(|| {
-            (self.mine_clearing_primary_weapon_name.is_some()
-                || self.mine_clearing_primary_weapon.is_some())
-            .then(|| [self.mine_clearing_primary_weapon_name.clone(), None, None])
+        let mine_names = self.weapons.mine_weapon_set_names.clone().or_else(|| {
+            (self.weapons.mine_clearing_primary_weapon_name.is_some()
+                || self.weapons.mine_clearing_primary_weapon.is_some())
+            .then(|| [self.weapons.mine_clearing_primary_weapon_name.clone(), None, None])
         });
         let mine = mine_names.map(|names| {
-            let mut prototypes = [self.mine_clearing_primary_weapon.clone(), None, None];
+            let mut prototypes = [self.weapons.mine_clearing_primary_weapon.clone(), None, None];
             let slots = std::array::from_fn(|i| bind(names[i].as_deref(), prototypes[i].take()));
-            WeaponRow::new(names, self.mine_weapon_set_shared, Vec::new(), None, slots)
+            WeaponRow::new(names, self.weapons.mine_weapon_set_shared, Vec::new(), None, slots)
         });
-        self.selected_weapon_sets = Some(BoundWeaponSets::compatibility(base, mine));
+        self.weapons.selected_weapon_sets = Some(BoundWeaponSets::compatibility(base, mine));
     }
 
     pub(crate) fn has_receiving_weapon_sets(&self) -> bool {
-        self.selected_weapon_sets
+        self.weapons.selected_weapon_sets
             .as_ref()
             .is_some_and(BoundWeaponSets::is_receiving)
     }
@@ -185,12 +185,12 @@ impl Object {
     /// Native WeaponSetType bits: veterancy 0–2, player upgrade 3, crate
     /// upgrades 4–5, hijack 6, car bomb 7, mine clearing 8, riders 9–16.
     pub fn weapon_condition_flags(&self) -> u32 {
-        self.upgrades.weapon_condition_flags
+        self.armament.upgrades.weapon_condition_flags
     }
 
     /// Test a native WeaponSetType index.
     pub fn test_weapon_condition(&self, bit: u8) -> bool {
-        bit < 17 && self.upgrades.weapon_condition_flags & (1u32 << bit) != 0
+        bit < 17 && self.armament.upgrades.weapon_condition_flags & (1u32 << bit) != 0
     }
 
     /// Highest active salvage tier for legacy tier consumers.
@@ -208,8 +208,8 @@ impl Object {
         let previous_sources = (legacy_change && matches!(bit, 3 | 6 | 7))
             .then(|| self.active_weapon_barrel_source_identities());
         let previous = self.selected_weapon_row_identity();
-        if enabled { self.upgrades.weapon_condition_flags |= 1u32 << bit; }
-        else { self.upgrades.weapon_condition_flags &= !(1u32 << bit); }
+        if enabled { self.armament.upgrades.weapon_condition_flags |= 1u32 << bit; }
+        else { self.armament.upgrades.weapon_condition_flags &= !(1u32 << bit); }
         let _ = self.rebind_receiving_weapon_row_if_changed(previous, frame);
         if legacy_change {
             if let Some(condition) = match bit {
@@ -258,12 +258,12 @@ impl Object {
     }
 
     pub(crate) fn restore_weapon_condition_flags(&mut self, flags: u32) {
-        self.upgrades.weapon_condition_flags = flags;
+        self.armament.upgrades.weapon_condition_flags = flags;
     }
 
     fn selected_weapon_row_binding(&self) -> Option<(WeaponRowIdentity, &WeaponRow)> {
-        let rows = self.thing.template.selected_weapon_sets.as_ref()?;
-        Some(rows.select(self.upgrades.weapon_condition_flags))
+        let rows = self.thing.template.weapons.selected_weapon_sets.as_ref()?;
+        Some(rows.select(self.armament.upgrades.weapon_condition_flags))
     }
 
     pub(super) fn selected_weapon_row(&self) -> Option<&WeaponRow> {
@@ -283,9 +283,9 @@ impl Object {
     pub(crate) fn selected_weapon_row_is_veterancy_specific(&self) -> bool {
         self.thing
             .template
-            .selected_weapon_sets
+            .weapons.selected_weapon_sets
             .as_ref()
-            .is_some_and(|rows| rows.selects_veterancy_specific(self.upgrades.weapon_condition_flags))
+            .is_some_and(|rows| rows.selects_veterancy_specific(self.armament.upgrades.weapon_condition_flags))
     }
 
     pub(crate) fn rebind_receiving_weapon_row_if_changed(
@@ -305,9 +305,9 @@ impl Object {
             self.set_active_weapon_slot(0);
         }
         let [primary, secondary, tertiary] = slots;
-        self.tertiary_weapon = tertiary;
-        self.secondary_weapon = secondary;
-        self.weapon = primary;
+        self.armament.tertiary_weapon = tertiary.map(Box::new);
+        self.armament.secondary_weapon = secondary.map(Box::new);
+        self.armament.weapon = primary;
         self.reset_weapon_barrel_states();
         true
     }
@@ -340,8 +340,8 @@ impl Object {
         &self,
         slot: u8,
     ) -> Option<&str> {
-        let rows = self.thing.template.selected_weapon_sets.as_ref()?;
-        rows.player_upgrade_row(self.upgrades.weapon_condition_flags)?
+        let rows = self.thing.template.weapons.selected_weapon_sets.as_ref()?;
+        rows.player_upgrade_row(self.armament.upgrades.weapon_condition_flags)?
             .name(slot)
     }
 
@@ -349,7 +349,7 @@ impl Object {
     /// C++ upgrade modules key on authored data, not the template name.
     pub(in crate::game_logic) fn authored_primary_weapon_names(&self) -> [Option<&str>; 2] {
         [
-            self.thing.template.primary_weapon_name.as_deref(),
+            self.thing.template.weapons.primary_weapon_name.as_deref(),
             self.authored_player_upgrade_weapon_name(0),
         ]
     }
@@ -441,21 +441,21 @@ mod tests {
     fn world(mine_damage: f32) -> (GameLogic, ObjectId) {
         let mut world = GameLogic::new();
         let mut definition = ThingTemplate::new("ReceivingMineSet");
-        definition.primary_weapon = Some(Weapon {
+        definition.weapons.primary_weapon = Some(Weapon {
             damage: 10.0,
             clip_size: 5,
             ammo: Some(5),
             ..Weapon::default()
         });
-        definition.secondary_weapon = Some(Weapon::default());
-        definition.tertiary_weapon = Some(Weapon::default());
-        definition.mine_clearing_primary_weapon = Some(Weapon {
+        definition.weapons.secondary_weapon = Some(Weapon::default());
+        definition.weapons.tertiary_weapon = Some(Weapon::default());
+        definition.weapons.mine_clearing_primary_weapon = Some(Weapon {
             damage: mine_damage,
             clip_size: 2,
             ammo: Some(2),
             ..Weapon::default()
         });
-        world.templates.insert(definition.name.clone(), definition);
+        world.definitions.templates.insert(definition.name.clone(), definition);
         let id = world
             .create_object("ReceivingMineSet", Team::USA, glam::Vec3::ZERO)
             .unwrap();
@@ -500,7 +500,7 @@ mod tests {
             .unwrap();
         let object = world.host_object_mut(id).unwrap();
         for slot in 0..3 {
-            let weapon = object.weapon_slot_mut(slot).unwrap();
+            let weapon = object.armament.slot_mut(slot).unwrap();
             assert!(weapon.frame_clock_active);
             assert_eq!(weapon.next_fire_frame, 0);
             weapon.next_fire_frame = 900;
@@ -511,10 +511,10 @@ mod tests {
         object.set_active_weapon_slot(2);
         assert!(object.set_weapon_lock(2, WeaponLockType::LockedPermanently));
         object.set_weapon_condition_at_frame(8, true, 80);
-        assert_eq!(object.firing.active_weapon_slot, 2);
+        assert_eq!(object.armament.firing.active_weapon_slot, 2);
         assert!(object.is_weapon_locked());
         for (slot, damage) in [(0, 50.0), (1, 30.0), (2, 40.0)] {
-            let weapon = object.weapon_slot(slot).unwrap();
+            let weapon = object.armament.slot(slot).unwrap();
             assert_eq!(weapon.damage, damage);
             assert_eq!(weapon.ammo, Some(3));
             assert_eq!(weapon.suspend_fx_frame, 110);
@@ -525,11 +525,11 @@ mod tests {
             assert_eq!(weapon.frame_clock_status, super::super::WeaponFireStatus::ReadyToFire);
         }
         object.set_weapon_condition_at_frame(8, false, 81);
-        assert_eq!(object.firing.active_weapon_slot, 0);
+        assert_eq!(object.armament.firing.active_weapon_slot, 0);
         assert!(!object.is_weapon_locked());
-        assert_eq!(object.weapon_slot(0).unwrap().damage, 30.0);
+        assert_eq!(object.armament.slot(0).unwrap().damage, 30.0);
         for slot in 0..3 {
-            let weapon = object.weapon_slot(slot).unwrap();
+            let weapon = object.armament.slot(slot).unwrap();
             assert_eq!(weapon.next_fire_frame, 81);
             assert_eq!(weapon.reload_started_frame, 81);
         }
@@ -540,13 +540,13 @@ mod tests {
         let (mut owner, id) = world(90.0);
         let object = owner.host_object_mut(id).unwrap();
         object.set_weapon_condition_at_frame(8, true, 30);
-        object.weapon.as_mut().unwrap().ammo = Some(1);
+        object.armament.weapon.as_mut().unwrap().ammo = Some(1);
         object.set_rider_weapon_condition_at_frame(Some("MINE_CLEARING_DETAIL"), 31);
-        assert_eq!(object.weapon.as_ref().unwrap().ammo, Some(1));
+        assert_eq!(object.armament.weapon.as_ref().unwrap().ammo, Some(1));
         object.set_rider_weapon_condition_at_frame(None, 32);
         assert!(!object.test_weapon_condition(8));
-        assert_eq!(object.weapon.as_ref().unwrap().damage, 10.0);
-        assert_eq!(object.weapon.as_ref().unwrap().ammo, Some(5));
+        assert_eq!(object.armament.weapon.as_ref().unwrap().damage, 10.0);
+        assert_eq!(object.armament.weapon.as_ref().unwrap().ammo, Some(5));
     }
     #[test]
     fn receiving_selected_set_recreates_three_slots_once_without_peer_cache() {
@@ -554,32 +554,32 @@ mod tests {
         let (mut peer, peer_id) = world(180.0);
         assert_eq!(id, peer_id);
         let object = owner.host_object_mut(id).unwrap();
-        object.weapon.as_mut().unwrap().ammo = Some(1);
-        object.weapon.as_mut().unwrap().last_fire_time = 25.0;
-        object.weapon.as_mut().unwrap().last_fire_frame = 29;
+        object.armament.weapon.as_mut().unwrap().ammo = Some(1);
+        object.armament.weapon.as_mut().unwrap().last_fire_time = 25.0;
+        object.armament.weapon.as_mut().unwrap().last_fire_frame = 29;
         object.set_active_weapon_slot(2);
         object.set_weapon_lock(2, WeaponLockType::LockedPermanently);
         object.set_weapon_condition_at_frame(8, true, 30);
-        assert_eq!(object.weapon.as_ref().unwrap().damage, 90.0);
-        assert_eq!(object.weapon.as_ref().unwrap().ammo, Some(2));
-        assert_eq!(object.weapon.as_ref().unwrap().last_fire_time, 0.0);
-        assert_eq!(object.weapon.as_ref().unwrap().last_fire_frame, 0);
-        assert_eq!(object.firing.active_weapon_slot, 0);
+        assert_eq!(object.armament.weapon.as_ref().unwrap().damage, 90.0);
+        assert_eq!(object.armament.weapon.as_ref().unwrap().ammo, Some(2));
+        assert_eq!(object.armament.weapon.as_ref().unwrap().last_fire_time, 0.0);
+        assert_eq!(object.armament.weapon.as_ref().unwrap().last_fire_frame, 0);
+        assert_eq!(object.armament.firing.active_weapon_slot, 0);
         assert!(!object.is_weapon_locked());
-        assert!(object.secondary_weapon.is_none() && object.tertiary_weapon.is_none());
-        object.weapon.as_mut().unwrap().ammo = Some(1);
-        object.weapon.as_mut().unwrap().last_fire_time = 1.0;
-        object.weapon.as_mut().unwrap().last_fire_frame = 30;
+        assert!(object.armament.secondary_weapon.is_none() && object.armament.tertiary_weapon.is_none());
+        object.armament.weapon.as_mut().unwrap().ammo = Some(1);
+        object.armament.weapon.as_mut().unwrap().last_fire_time = 1.0;
+        object.armament.weapon.as_mut().unwrap().last_fire_frame = 30;
         object.set_weapon_condition_at_frame(8, true, 31);
-        assert_eq!(object.weapon.as_ref().unwrap().ammo, Some(1));
-        assert_eq!(object.weapon.as_ref().unwrap().last_fire_time, 1.0);
-        assert_eq!(object.weapon.as_ref().unwrap().last_fire_frame, 30);
+        assert_eq!(object.armament.weapon.as_ref().unwrap().ammo, Some(1));
+        assert_eq!(object.armament.weapon.as_ref().unwrap().last_fire_time, 1.0);
+        assert_eq!(object.armament.weapon.as_ref().unwrap().last_fire_frame, 30);
         peer.host_object_mut(peer_id)
             .unwrap().set_weapon_condition_at_frame(8, true, 700);
         assert_eq!(
             peer.host_object(peer_id)
                 .unwrap()
-                .weapon
+                .armament.weapon
                 .as_ref()
                 .unwrap()
                 .damage,
@@ -589,20 +589,20 @@ mod tests {
             .host_object_mut(id)
             .unwrap().set_weapon_condition_at_frame(8, false, 32);
         let object = owner.host_object(id).unwrap();
-        assert_eq!(object.weapon.as_ref().unwrap().damage, 10.0);
-        assert_eq!(object.weapon.as_ref().unwrap().ammo, Some(5));
-        assert!(object.secondary_weapon.is_some() && object.tertiary_weapon.is_some());
+        assert_eq!(object.armament.weapon.as_ref().unwrap().damage, 10.0);
+        assert_eq!(object.armament.weapon.as_ref().unwrap().ammo, Some(5));
+        assert!(object.armament.secondary_weapon.is_some() && object.armament.tertiary_weapon.is_some());
     }
     #[test]
     fn normal_encoded_save_continues_selected_active_three_without_reallocating() {
         let (mut original, id) = world(90.0);
-        original.frame = 37;
+        original.timing.frame = 37;
         let object = original.host_object_mut(id).unwrap();
         object.set_weapon_condition_at_frame(8, true, 37);
-        object.weapon.as_mut().unwrap().ammo = Some(1);
-        object.weapon.as_mut().unwrap().last_fire_time = 1.2;
-        object.weapon.as_mut().unwrap().suspend_fx_frame = 49;
-        object.weapon.as_mut().unwrap().last_fire_frame = 36;
+        object.armament.weapon.as_mut().unwrap().ammo = Some(1);
+        object.armament.weapon.as_mut().unwrap().last_fire_time = 1.2;
+        object.armament.weapon.as_mut().unwrap().suspend_fx_frame = 49;
+        object.armament.weapon.as_mut().unwrap().last_fire_frame = 36;
         let builder = crate::save_load::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&original).unwrap();
         let bytes = generals_save::codec::encode(&snapshot).unwrap();
@@ -613,17 +613,17 @@ mod tests {
             .unwrap();
         let object = restored.host_object_mut(id).unwrap();
         assert!(object.test_weapon_condition(8));
-        assert!(object.secondary_weapon.is_none() && object.tertiary_weapon.is_none());
-        assert_eq!(object.weapon.as_ref().unwrap().ammo, Some(1));
-        assert_eq!(object.weapon.as_ref().unwrap().last_fire_time, 1.2);
-        assert_eq!(object.weapon.as_ref().unwrap().suspend_fx_frame, 49);
-        assert_eq!(object.weapon.as_ref().unwrap().last_fire_frame, 36);
+        assert!(object.armament.secondary_weapon.is_none() && object.armament.tertiary_weapon.is_none());
+        assert_eq!(object.armament.weapon.as_ref().unwrap().ammo, Some(1));
+        assert_eq!(object.armament.weapon.as_ref().unwrap().last_fire_time, 1.2);
+        assert_eq!(object.armament.weapon.as_ref().unwrap().suspend_fx_frame, 49);
+        assert_eq!(object.armament.weapon.as_ref().unwrap().last_fire_frame, 36);
         object.set_weapon_condition_at_frame(8, true, 38);
-        assert_eq!(object.weapon.as_ref().unwrap().ammo, Some(1));
-        assert_eq!(object.weapon.as_ref().unwrap().last_fire_frame, 36);
+        assert_eq!(object.armament.weapon.as_ref().unwrap().ammo, Some(1));
+        assert_eq!(object.armament.weapon.as_ref().unwrap().last_fire_frame, 36);
         object.set_weapon_condition_at_frame(8, false, 39);
-        assert_eq!(object.weapon.as_ref().unwrap().ammo, Some(5));
-        assert_eq!(object.weapon.as_ref().unwrap().last_fire_frame, 0);
+        assert_eq!(object.armament.weapon.as_ref().unwrap().ammo, Some(5));
+        assert_eq!(object.armament.weapon.as_ref().unwrap().last_fire_frame, 0);
     }
     #[test]
     fn disk_save_restores_independent_weapon_shot_frames() {
@@ -656,8 +656,8 @@ mod tests {
             // Both slots are real receiving Weapons; only their mutable shot
             // history differs, and NewGame must restore it independently.
             let object = world.host_object_mut(id).unwrap();
-            object.weapon.as_mut().unwrap().last_fire_frame = 35;
-            object.secondary_weapon.as_mut().unwrap().last_fire_frame = 36;
+            object.armament.weapon.as_mut().unwrap().last_fire_frame = 35;
+            object.armament.secondary_weapon.as_deref_mut().unwrap().last_fire_frame = 36;
         }
         let directory = tempfile::TempDir::new().unwrap();
         let mut manager = SaveFileManager::with_save_directory(directory.path());
@@ -677,13 +677,13 @@ mod tests {
             save_type: SaveFileType::Normal,
         };
         manager.save_game("weapon_frames", &world, &info).unwrap();
-        world.host_object_mut(id).unwrap().weapon.as_mut().unwrap().last_fire_frame = 99;
+        world.host_object_mut(id).unwrap().armament.weapon.as_mut().unwrap().last_fire_frame = 99;
         manager.load_game("weapon_frames", &mut world).unwrap();
         let object = world.host_object(id).unwrap();
-        assert_eq!(object.weapon.as_ref().unwrap().last_fire_frame, 35);
-        assert_eq!(object.secondary_weapon.as_ref().unwrap().last_fire_frame, 36);
-        assert!(object.weapon.as_ref().unwrap().frame_clock_active);
-        assert!(object.secondary_weapon.as_ref().unwrap().frame_clock_active);
+        assert_eq!(object.armament.weapon.as_ref().unwrap().last_fire_frame, 35);
+        assert_eq!(object.armament.secondary_weapon.as_deref().unwrap().last_fire_frame, 36);
+        assert!(object.armament.weapon.as_ref().unwrap().frame_clock_active);
+        assert!(object.armament.secondary_weapon.as_deref().unwrap().frame_clock_active);
     }
 }
 
@@ -693,7 +693,7 @@ mod native_row_admission_tests {
     #[test]
     fn explicit_projectileless_base_preserves_existing_mine_row() {
         let mut template = ThingTemplate::new("ReceivingRows");
-        template.mine_clearing_primary_weapon = Some(Weapon {
+        template.weapons.mine_clearing_primary_weapon = Some(Weapon {
             damage: 88.0,
             range: 200.0,
             ..Default::default()
@@ -704,7 +704,7 @@ mod native_row_admission_tests {
         native.attack_range = 100.0;
         native.projectile_name = String::new();
         template.bind_native_weapon_row([Some(&native), None, None]);
-        let rows = template.selected_weapon_sets.as_ref().unwrap();
+        let rows = template.weapons.selected_weapon_sets.as_ref().unwrap();
         assert_eq!(
             rows.base()
                 .native_rule(0)

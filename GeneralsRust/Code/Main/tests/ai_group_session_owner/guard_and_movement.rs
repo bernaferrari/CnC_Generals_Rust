@@ -37,12 +37,12 @@ fn enclosing_boarding_leaves_only_the_receiving_worlds_group() {
     );
     for _ in 0..120 {
         owner.update_with_dt(1.0 / 30.0);
-        if owner.host_object(first).unwrap().contained_by == Some(owner_carrier) {
+        if owner.host_object(first).unwrap().transit.contained_by == Some(owner_carrier) {
             break;
         }
     }
     assert_eq!(
-        owner.host_object(first).unwrap().contained_by,
+        owner.host_object(first).unwrap().transit.contained_by,
         Some(owner_carrier)
     );
     assert_eq!(owner.ai_group_id_of(first), None);
@@ -50,17 +50,17 @@ fn enclosing_boarding_leaves_only_the_receiving_worlds_group() {
         owner.ai_group_members_of(second).as_deref(),
         Some(&[second][..])
     );
-    assert_eq!(owner.host_object(first).unwrap().navigation.formation_id, 17);
+    assert_eq!(owner.host_object(first).unwrap().motion.navigation.formation_id, 17);
     assert_eq!(peer.ai_group_id_of(peer_first), Some(peer_group));
     assert_eq!(peer.ai_group_id_of(peer_second), Some(peer_group));
-    assert_eq!(peer.host_object(peer_first).unwrap().contained_by, None);
+    assert_eq!(peer.host_object(peer_first).unwrap().transit.contained_by, None);
 
     // The second live boarding path is PhysicsBehavior::onCollide.
     assert!(peer.unit_command_order_enter(peer_first, peer_carrier));
     peer.try_physics_collide(peer_first, peer_carrier, 1.0)
         .unwrap();
     assert_eq!(
-        peer.host_object(peer_first).unwrap().contained_by,
+        peer.host_object(peer_first).unwrap().transit.contained_by,
         Some(peer_carrier)
     );
     assert_eq!(peer.ai_group_id_of(peer_first), None);
@@ -83,7 +83,7 @@ fn enclosing_boarding_leaves_only_the_receiving_worlds_group() {
         .try_physics_collide(visible_first, garrison, 1.0)
         .unwrap();
     assert_eq!(
-        visible.host_object(visible_first).unwrap().contained_by,
+        visible.host_object(visible_first).unwrap().transit.contained_by,
         Some(garrison)
     );
     assert!(!visible.host_object(visible_first).unwrap().status.masked);
@@ -119,7 +119,7 @@ fn live_hijacker_ride_leaves_only_its_receiving_ai_group() {
         .unwrap();
     assert_eq!((hijacker, vehicle), (peer_hijacker, peer_vehicle));
     for (world, actor) in [(&mut owner, hijacker), (&mut peer, peer_hijacker)] {
-        world.host_object_mut(actor).unwrap().team_instance_name = "HuntTeam".into();
+        world.host_object_mut(actor).unwrap().identity.team_instance_name = "HuntTeam".into();
         world.activate_team_for_host_object(actor);
         hunt(world);
         assert!(world.ai_group_id_of(actor).is_some());
@@ -156,11 +156,11 @@ fn live_hijacker_ride_leaves_only_its_receiving_ai_group() {
         ordered.ai_state(),
         generals_main::game_logic::AIState::SpecialAbility
     );
-    assert_eq!(ordered.target, Some(vehicle));
+    assert_eq!(ordered.targeting.target, Some(vehicle));
     for _ in 0..180 {
         if owner
             .host_object(hijacker)
-            .is_some_and(|actor| actor.interactions.hijacker.in_vehicle)
+            .is_some_and(|actor| actor.abilities.interactions.hijacker.in_vehicle)
         {
             break;
         }
@@ -171,17 +171,17 @@ fn live_hijacker_ride_leaves_only_its_receiving_ai_group() {
         .host_object(hijacker)
         .expect("retained riding hijacker");
     assert!(
-        rider.interactions.hijacker.in_vehicle,
+        rider.abilities.interactions.hijacker.in_vehicle,
         "the real Hijack ability completed"
     );
     assert_eq!(rider.ai_state(), generals_main::game_logic::AIState::Idle);
-    assert!(rider.appearance.drawable_hidden);
+    assert!(rider.display.appearance.drawable_hidden);
     assert_eq!(owner.ai_group_id_of(hijacker), None);
     let remaining_owner_members = owner.ai_group_members_of(first).unwrap();
     assert!(remaining_owner_members.contains(&second));
     assert!(!remaining_owner_members.contains(&hijacker));
     assert!(peer.ai_group_id_of(peer_hijacker).is_some());
-    assert!(!peer.host_object(peer_hijacker).unwrap().interactions.hijacker.in_vehicle);
+    assert!(!peer.host_object(peer_hijacker).unwrap().abilities.interactions.hijacker.in_vehicle);
 }
 
 #[test]
@@ -297,7 +297,7 @@ fn locked_attack_move_parent_allows_child_attack_to_finish() {
         serde_json::to_value(AIState::AttackMoving).unwrap()
     );
     assert_eq!(
-        receiver.host_object(actor).unwrap().navigation.requested_destination,
+        receiver.host_object(actor).unwrap().motion.navigation.requested_destination,
         Some(goal)
     );
     assert_eq!(

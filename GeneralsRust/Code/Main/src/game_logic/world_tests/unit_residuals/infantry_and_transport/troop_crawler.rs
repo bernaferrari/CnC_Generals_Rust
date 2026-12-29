@@ -11,7 +11,7 @@ fn troop_crawler_assault_keeps_wounded_and_retrieves_outside() {
     // Clear payload and load two controlled infantry.
     let old_occ = game_logic
         .host_object(crawler_id)
-        .map(|c| c.occupants.clone())
+        .map(|c| c.transit.occupants.clone())
         .unwrap_or_default();
     for oid in old_occ {
         if let Some((c, ownership_events, fixture_partition_c)) =
@@ -32,13 +32,13 @@ fn troop_crawler_assault_keeps_wounded_and_retrieves_outside() {
         .expect("wounded");
     {
         let h = game_logic.host_object_mut(healthy_id).unwrap();
-        h.health.maximum = 100.0;
-        h.health.current = 100.0;
+        h.active_body_ledger.health.maximum = 100.0;
+        h.active_body_ledger.health.current = 100.0;
     }
     {
         let w = game_logic.host_object_mut(wounded_id).unwrap();
-        w.health.maximum = 100.0;
-        w.health.current = 40.0; // < 0.5 ratio
+        w.active_body_ledger.health.maximum = 100.0;
+        w.active_body_ledger.health.current = 40.0; // < 0.5 ratio
     }
     {
         let c = game_logic.host_object_mut(crawler_id).unwrap();
@@ -67,14 +67,14 @@ fn troop_crawler_assault_keeps_wounded_and_retrieves_outside() {
     assert!(
         game_logic
             .host_object(healthy_id)
-            .map(|u| u.contained_by.is_none())
+            .map(|u| u.transit.contained_by.is_none())
             .unwrap_or(false),
         "healthy outside"
     );
     assert_eq!(
         game_logic
             .host_object(wounded_id)
-            .and_then(|u| u.contained_by),
+            .and_then(|u| u.transit.contained_by),
         Some(crawler_id),
         "wounded stays aboard"
     );
@@ -86,7 +86,7 @@ fn troop_crawler_assault_keeps_wounded_and_retrieves_outside() {
         .unwrap_or(Vec3::ZERO);
     {
         let h = game_logic.host_object_mut(healthy_id).unwrap();
-        h.health.current = 30.0;
+        h.active_body_ledger.health.current = 30.0;
     }
     game_logic
         .tick_assault_transport_updates()
@@ -94,7 +94,7 @@ fn troop_crawler_assault_keeps_wounded_and_retrieves_outside() {
     {
         let h = game_logic.host_object(healthy_id).expect("wounded walker");
         assert!(
-            h.contained_by.is_none(),
+            h.transit.contained_by.is_none(),
             "wounded retrieve must not teleport-board"
         );
         assert_eq!(
@@ -102,20 +102,20 @@ fn troop_crawler_assault_keeps_wounded_and_retrieves_outside() {
             AIState::Entering,
             "wounded retrieve issues aiEnter"
         );
-        assert_eq!(h.target, Some(crawler_id));
+        assert_eq!(h.targeting.target, Some(crawler_id));
         assert!(
             (h.get_position() - outside_pos).length() < 0.5,
             "aiEnter must not snap the fighter onto the hull"
         );
     }
-    assert!(game_logic.transports.troop_crawler.wounded_retrieves >= 1);
+    assert!(game_logic.logistics.transports.troop_crawler.wounded_retrieves >= 1);
     // Second tick must not re-issue (already AI_ENTER).
-    let retrieves = game_logic.transports.troop_crawler.wounded_retrieves;
+    let retrieves = game_logic.logistics.transports.troop_crawler.wounded_retrieves;
     game_logic
         .tick_assault_transport_updates()
         .expect("valid assault transport fixture");
     assert_eq!(
-        game_logic.transports.troop_crawler.wounded_retrieves, retrieves,
+        game_logic.logistics.transports.troop_crawler.wounded_retrieves, retrieves,
         "already-Entering members skip a second aiEnter"
     );
 
@@ -125,7 +125,7 @@ fn troop_crawler_assault_keeps_wounded_and_retrieves_outside() {
         assert!(c.add_occupant(healthy_id));
     }
     {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         let (h, fixture_partition_h) = game_logic
             .host_object_and_partition_mut(healthy_id)
             .unwrap();
@@ -135,7 +135,7 @@ fn troop_crawler_assault_keeps_wounded_and_retrieves_outside() {
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        h.health.current = 100.0;
+        h.active_body_ledger.health.current = 100.0;
     }
     game_logic
         .tick_assault_transport_updates()
@@ -146,7 +146,7 @@ fn troop_crawler_assault_keeps_wounded_and_retrieves_outside() {
             .map(|c| c.get_position())
             .unwrap_or(Vec3::ZERO);
         let h = game_logic.host_object(healthy_id).expect("re-exit");
-        assert!(h.contained_by.is_none(), "full health re-exits to fight");
+        assert!(h.transit.contained_by.is_none(), "full health re-exits to fight");
         assert_eq!(
             h.ai_state(),
             AIState::Moving,
@@ -162,7 +162,7 @@ fn troop_crawler_assault_keeps_wounded_and_retrieves_outside() {
             "ExitEnd is past the old 6wu pop: dest={dest:?}"
         );
     }
-    assert!(game_logic.transports.troop_crawler.healthy_redeploys > 0);
+    assert!(game_logic.logistics.transports.troop_crawler.healthy_redeploys > 0);
 }
 
 #[test]
@@ -181,8 +181,8 @@ fn troop_crawler_death_gives_final_orders() {
         .expect("healthy");
     {
         let h = game_logic.host_object_mut(healthy_id).unwrap();
-        h.health.maximum = 100.0;
-        h.health.current = 100.0;
+        h.active_body_ledger.health.maximum = 100.0;
+        h.active_body_ledger.health.current = 100.0;
     }
     {
         let c = game_logic.host_object_mut(crawler_id).unwrap();
@@ -214,7 +214,7 @@ fn troop_crawler_death_gives_final_orders() {
         "giveFinalOrders must stamp CMD_FROM_PLAYER"
     );
     assert!(
-        member.target == Some(enemy)
+        member.targeting.target == Some(enemy)
             || matches!(member.ai_state(), AIState::Attacking | AIState::AttackMoving),
         "dead crawler hands the assault attack to the squad"
     );
@@ -237,8 +237,8 @@ fn troop_crawler_new_members_do_not_eject_until_new_attack() {
         .expect("extra");
     for id in [fighter_id, extra_id] {
         let u = game_logic.host_object_mut(id).unwrap();
-        u.health.maximum = 100.0;
-        u.health.current = 100.0;
+        u.active_body_ledger.health.maximum = 100.0;
+        u.active_body_ledger.health.current = 100.0;
     }
     {
         let c = game_logic.host_object_mut(crawler_id).unwrap();
@@ -272,7 +272,7 @@ fn troop_crawler_new_members_do_not_eject_until_new_attack() {
     assert_eq!(
         game_logic
             .host_object(extra_id)
-            .and_then(|u| u.contained_by),
+            .and_then(|u| u.transit.contained_by),
         Some(crawler_id),
         "new members stay aboard during the current assault"
     );
@@ -284,7 +284,7 @@ fn troop_crawler_new_members_do_not_eject_until_new_attack() {
     assert!(
         game_logic
             .host_object(extra_id)
-            .map(|u| u.contained_by.is_none())
+            .map(|u| u.transit.contained_by.is_none())
             .unwrap_or(false),
         "a fresh attack order ejects the boarded extras"
     );
@@ -304,8 +304,8 @@ fn troop_crawler_target_death_retrieves_members() {
         .expect("healthy");
     {
         let h = game_logic.host_object_mut(healthy_id).unwrap();
-        h.health.maximum = 100.0;
-        h.health.current = 100.0;
+        h.active_body_ledger.health.maximum = 100.0;
+        h.active_body_ledger.health.current = 100.0;
     }
     {
         let c = game_logic.host_object_mut(crawler_id).unwrap();
@@ -327,7 +327,7 @@ fn troop_crawler_target_death_retrieves_members() {
     assert!(
         game_logic
             .host_object(healthy_id)
-            .map(|u| u.contained_by.is_none())
+            .map(|u| u.transit.contained_by.is_none())
             .unwrap_or(false)
     );
 
@@ -338,7 +338,7 @@ fn troop_crawler_target_death_retrieves_members() {
     {
         let h = game_logic.host_object(healthy_id).expect("retrieve");
         assert!(
-            h.contained_by.is_none(),
+            h.transit.contained_by.is_none(),
             "retrieveMembers must not teleport-board"
         );
         assert_eq!(
@@ -346,7 +346,7 @@ fn troop_crawler_target_death_retrieves_members() {
             AIState::Entering,
             "attack-object target death must retrieveMembers via aiEnter"
         );
-        assert_eq!(h.target, Some(crawler_id));
+        assert_eq!(h.targeting.target, Some(crawler_id));
     }
 }
 
@@ -364,8 +364,8 @@ fn troop_crawler_attack_move_continues_after_target_death() {
         .expect("healthy");
     {
         let h = game_logic.host_object_mut(healthy_id).unwrap();
-        h.health.maximum = 100.0;
-        h.health.current = 100.0;
+        h.active_body_ledger.health.maximum = 100.0;
+        h.active_body_ledger.health.current = 100.0;
     }
     {
         let c = game_logic.host_object_mut(crawler_id).unwrap();
@@ -398,7 +398,7 @@ fn troop_crawler_attack_move_continues_after_target_death() {
     assert!(
         game_logic
             .host_object(healthy_id)
-            .map(|u| u.contained_by.is_none())
+            .map(|u| u.transit.contained_by.is_none())
             .unwrap_or(false),
         "attack-move does not retrieveMembers on target death"
     );
@@ -418,8 +418,8 @@ fn troop_crawler_stop_retrieves_members() {
         .expect("healthy");
     {
         let h = game_logic.host_object_mut(healthy_id).unwrap();
-        h.health.maximum = 100.0;
-        h.health.current = 100.0;
+        h.active_body_ledger.health.maximum = 100.0;
+        h.active_body_ledger.health.current = 100.0;
     }
     {
         let c = game_logic.host_object_mut(crawler_id).unwrap();
@@ -447,7 +447,7 @@ fn troop_crawler_stop_retrieves_members() {
     {
         let h = game_logic.host_object(healthy_id).expect("stop retrieve");
         assert!(
-            h.contained_by.is_none(),
+            h.transit.contained_by.is_none(),
             "Stop retrieveMembers must not teleport-board"
         );
         assert_eq!(
@@ -455,7 +455,7 @@ fn troop_crawler_stop_retrieves_members() {
             AIState::Entering,
             "Stop on the crawler must retrieveMembers via aiEnter"
         );
-        assert_eq!(h.target, Some(crawler_id));
+        assert_eq!(h.targeting.target, Some(crawler_id));
     }
 }
 
@@ -473,8 +473,8 @@ fn troop_crawler_assault_walks_enter_and_exit() {
         .expect("fighter");
     {
         let h = game_logic.host_object_mut(fighter).unwrap();
-        h.health.maximum = 100.0;
-        h.health.current = 100.0;
+        h.active_body_ledger.health.maximum = 100.0;
+        h.active_body_ledger.health.current = 100.0;
     }
     {
         let c = game_logic.host_object_mut(crawler_id).unwrap();
@@ -498,16 +498,16 @@ fn troop_crawler_assault_walks_enter_and_exit() {
         .unwrap_or(Vec3::ZERO);
     {
         let h = game_logic.host_object_mut(fighter).unwrap();
-        h.health.current = 20.0;
+        h.active_body_ledger.health.current = 20.0;
     }
     game_logic
         .tick_assault_transport_updates()
         .expect("valid assault transport fixture");
     {
         let h = game_logic.host_object(fighter).expect("enter walk");
-        assert!(h.contained_by.is_none());
+        assert!(h.transit.contained_by.is_none());
         assert_eq!(h.ai_state(), AIState::Entering);
-        assert_eq!(h.target, Some(crawler_id));
+        assert_eq!(h.targeting.target, Some(crawler_id));
         assert!(
             (h.get_position() - ring_pos).length() < 0.5,
             "wounded retrieve must not snap to hull"
@@ -519,7 +519,7 @@ fn troop_crawler_assault_walks_enter_and_exit() {
         assert!(c.add_occupant(fighter));
     }
     {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         let (h, fixture_partition_h) = game_logic.host_object_and_partition_mut(fighter).unwrap();
         h.set_contained_by_with_partition_owner(Some(crawler_id), true, fixture_partition_h);
         h.set_ai_state(
@@ -527,7 +527,7 @@ fn troop_crawler_assault_walks_enter_and_exit() {
             frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        h.health.current = 100.0;
+        h.active_body_ledger.health.current = 100.0;
     }
     game_logic
         .tick_assault_transport_updates()
@@ -537,7 +537,7 @@ fn troop_crawler_assault_walks_enter_and_exit() {
         .map(|c| c.get_position())
         .unwrap_or(Vec3::ZERO);
     let h = game_logic.host_object(fighter).expect("exit walk");
-    assert!(h.contained_by.is_none());
+    assert!(h.transit.contained_by.is_none());
     assert_eq!(h.ai_state(), AIState::Moving);
     assert!((h.get_position() - crawler_pos).length() < 1.0);
     assert!((h.get_position() - (crawler_pos + Vec3::new(6.0, 0.0, 0.0))).length() > 1.0);
@@ -577,9 +577,9 @@ fn troop_crawler_rejects_vehicle_enter() {
         .create_object("TestTank", Team::China, Vec3::new(2.0, 0.0, 0.0))
         .expect("tank");
     {
-        let frame = game_logic.frame;
+        let frame = game_logic.timing.frame;
         let unit = game_logic.host_object_mut(tank_id).unwrap();
-        unit.target = Some(crawler_id);
+        unit.targeting.target = Some(crawler_id);
         unit.set_ai_state(
             AIState::Entering,
             frame,

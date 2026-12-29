@@ -69,11 +69,11 @@ impl CnCGameEngine {
         // execute_pending_actions → parse Menus/SkirmishGameOptionsMenu.wnd (~900KB)
         // and stalls the runtime-host frame forever. Use latch_only + soft override
         // on headless; interactive keeps the full GBM_SELECTED path.
-        let soft_ui = !self.command_line.use_runtime_host_wnd();
+        let soft_ui = !self.application.command_line.use_runtime_host_wnd();
         let mut main_menu_skirmish_wnd_ok = false;
         #[cfg(feature = "game_client")]
         {
-            if self.runtime_host_headless || soft_ui {
+            if self.host.headless || soft_ui {
                 // Latch-only residual (C++ ButtonSkirmish GBM_SELECTED outcomes)
                 // without pending PushShellScreen / WND parse.
                 main_menu_skirmish_wnd_ok = self.with_receiving_menu_effects(|effects| {
@@ -84,7 +84,7 @@ impl CnCGameEngine {
                 // Skip if already on a Skirmish layout to avoid double-parse stalls.
                 if !soft_ui {
                     let top = self
-                        .game_client
+                        .control.game_client
                         .window_manager_owner()
                         .with_shell_ref(|shell| shell.top_filename().map(str::to_owned))
                         .flatten()
@@ -134,9 +134,9 @@ impl CnCGameEngine {
         }
         // Sticky residual: smoke polls may miss one-frame Skirmish ui_screen
         // before start_game clears the override on InGame entry.
-        self.runtime_host_saw_skirmish_menu = true;
-        self.runtime_host_last_gameplay_cmd = if main_menu_skirmish_wnd_ok {
-            if self.runtime_host_headless || soft_ui {
+        self.host.saw_skirmish_menu = true;
+        self.host.last_gameplay_cmd = if main_menu_skirmish_wnd_ok {
+            if self.host.headless || soft_ui {
                 "open_skirmish_menu_ok_latched".into()
             } else {
                 "open_skirmish_menu_ok_wnd".into()
@@ -158,20 +158,20 @@ impl CnCGameEngine {
         // (WND via NewGame drain on next Menu tick).
         // Already in a match: ignore shell re-entry (control-file repeats must not
         // bounce InGame → Menu via enter_shell_screen_from_runtime_host).
-        if matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "click_skirmish_start_already_ingame".into();
+        if matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "click_skirmish_start_already_ingame".into();
             return Ok(());
         }
         self.set_runtime_host_ui_screen_override(Some("Skirmish"));
-        self.runtime_host_saw_skirmish_menu = true;
+        self.host.saw_skirmish_menu = true;
         // Windowed + shell active: WND is the only menu owner. Soft
         // transition_to_screen(Screen::Skirmish) only when WND push failed
         // AND we are not claiming wnd_widget_tree_nav (headless keeps latch).
-        let allow_soft_skirmish_screen = self.runtime_host_headless || {
+        let allow_soft_skirmish_screen = self.host.headless || {
             #[cfg(feature = "game_client")]
             {
                 {
-                    let owner = self.game_client.window_manager_owner_ref();
+                    let owner = self.control.game_client.window_manager_owner_ref();
                     !game_client::gui::os_wnd_widget_tree_nav_ok(owner)
                 }
             }
@@ -180,13 +180,13 @@ impl CnCGameEngine {
                 true
             }
         };
-        if allow_soft_skirmish_screen && self.ui_manager.current_screen() != Some(Screen::Skirmish)
+        if allow_soft_skirmish_screen && self.control.ui_manager.current_screen() != Some(Screen::Skirmish)
         {
-            self.ui_manager.transition_to_screen(Screen::Skirmish);
+            self.control.ui_manager.transition_to_screen(Screen::Skirmish);
         }
-        let _ = self.ui_manager.skirmish_menu_mut().initialize();
+        let _ = self.control.ui_manager.skirmish_menu_mut().initialize();
         if let Some(map) = args.get("map") {
-            self.ui_manager
+            self.control.ui_manager
                 .skirmish_menu_mut()
                 .set_map_name(map.clone());
             // Also stamp GameClient skirmish_setup / options state so
@@ -194,7 +194,7 @@ impl CnCGameEngine {
             #[cfg(feature = "game_client")]
             {
                 {
-                    let setup_handle = self.game_client.skirmish_setup();
+                    let setup_handle = self.control.game_client.skirmish_setup();
 
                     let mut setup = lock_or_recover(&setup_handle);
                     setup.set_selected_map(map.clone());
@@ -202,23 +202,23 @@ impl CnCGameEngine {
                     info.set_map(map.clone());
                 }
                 game_client::gui::callbacks::set_skirmish_menu_selected_map_on(
-                    Some(self.game_client.window_manager_owner_ref()),
+                    Some(self.control.game_client.window_manager_owner_ref()),
                     map.clone(),
                 );
             }
         }
         let _ = self
-            .ui_manager
+            .control.ui_manager
             .skirmish_menu_mut()
             .configure_slot_medium_ai(1);
 
         if let Some(map) = args.get("map") {
-            self.ui_manager
+            self.control.ui_manager
                 .skirmish_menu_mut()
                 .set_map_name(map.clone());
         }
         let _ = self
-            .ui_manager
+            .control.ui_manager
             .skirmish_menu_mut()
             .configure_slot_medium_ai(1);
 
@@ -229,15 +229,15 @@ impl CnCGameEngine {
             // *layout parse* (stalls the frame). Wave 835 still runs map-select /
             // slot / rules / ButtonStart *state latch* residuals without create_layout.
             // Opt into heavy layout push with GENERALS_RUNTIME_HOST_SKIRMISH_WND=1.
-            let push_wnd_layout = if self.runtime_host_headless {
+            let push_wnd_layout = if self.host.headless {
                 std::env::var("GENERALS_RUNTIME_HOST_SKIRMISH_WND")
                     .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
                     .unwrap_or(false)
             } else {
-                self.command_line.use_runtime_host_wnd()
+                self.application.command_line.use_runtime_host_wnd()
             };
             // Headless always runs latch peels; interactive needs layout when WND on.
-            let run_wnd_latches = push_wnd_layout || self.runtime_host_headless;
+            let run_wnd_latches = push_wnd_layout || self.host.headless;
             if run_wnd_latches {
                 if push_wnd_layout {
                     self.enter_shell_screen_from_runtime_host(
@@ -259,14 +259,14 @@ impl CnCGameEngine {
                     if !map_select_wnd_ok {
                         map_select_wnd_ok =
                             game_client::gui::callbacks::simulate_skirmish_map_select_and_confirm(
-                                self.game_client.window_manager_owner_ref(),
+                                self.control.game_client.window_manager_owner_ref(),
                                 map.clone(),
                             );
                     }
                     // Always force-commit control map into setup after
                     // latch attempt (shell residual must not win).
                     {
-                        let setup_handle = self.game_client.skirmish_setup();
+                        let setup_handle = self.control.game_client.skirmish_setup();
 
                         let mut setup = lock_or_recover(&setup_handle);
                         setup.set_selected_map(map.clone());
@@ -274,11 +274,11 @@ impl CnCGameEngine {
                         info.set_map(map.clone());
                     }
                     game_client::gui::callbacks::set_skirmish_menu_selected_map_on(
-                    Some(self.game_client.window_manager_owner_ref()),
+                    Some(self.control.game_client.window_manager_owner_ref()),
                     map.clone(),
                 );
                     if map_select_wnd_ok
-                        || !lock_or_recover(&self.game_client.skirmish_setup())
+                        || !lock_or_recover(&self.control.game_client.skirmish_setup())
                             .lobby()
                             .get_map()
                             .is_empty()
@@ -290,7 +290,7 @@ impl CnCGameEngine {
                 // (cash/SW/speed) before Start.
                 let match_options_ok =
                     game_client::gui::callbacks::simulate_skirmish_prepare_match_options(
-                        self.game_client.window_manager_owner_ref(),
+                        self.control.game_client.window_manager_owner_ref(),
                     );
                 let slot_ai_wnd_ok = match_options_ok;
                 // Optional difficulty override from control-file args.
@@ -303,7 +303,7 @@ impl CnCGameEngine {
                     };
                     if let Some(state) = state {
                         let _ = game_client::gui::callbacks::simulate_skirmish_configure_slot_ai(
-                            self.game_client.window_manager_owner_ref(),
+                            self.control.game_client.window_manager_owner_ref(),
                             1, state, -1, -1, -1,
                         );
                     }
@@ -312,15 +312,15 @@ impl CnCGameEngine {
                 if let Some(cash) = args.get("cash") {
                     if let Ok(amount) = cash.parse::<u32>() {
                         let _ = game_client::gui::callbacks::simulate_skirmish_set_starting_cash(
-                            self.game_client.window_manager_owner_ref(),
+                            self.control.game_client.window_manager_owner_ref(),
                             amount,
                         );
                     }
                 }
                 if let Some(faction) = args.get("faction") {
-                    let definitions = self.game_logic.player_setup.player_template_definitions.as_ref()
+                    let definitions = self.game_logic.definitions.player_setup.player_template_definitions.as_ref()
                         .ok_or("receiving world has no player template definitions")?;
-                    let setup_handle = self.game_client.skirmish_setup();
+                    let setup_handle = self.control.game_client.skirmish_setup();
                     let mut setup = lock_or_recover(&setup_handle);
                     set_host_skirmish_faction(&mut setup, definitions, faction)?;
                 }
@@ -337,7 +337,7 @@ impl CnCGameEngine {
                 if map_select_wnd_ok && wnd_start_ok {
                     // Preserve map-select residual in cmd when both peels fire.
                     // Final cmd is rewritten below after NewGame drain.
-                    self.runtime_host_last_gameplay_cmd = "click_skirmish_map_select_ok_wnd".into();
+                    self.host.last_gameplay_cmd = "click_skirmish_map_select_ok_wnd".into();
                 }
                 if wnd_start_ok {
                     // WND path posts NewGame; drain immediately so headless host
@@ -358,14 +358,14 @@ impl CnCGameEngine {
                     // Control-file map wins over boot ShellMap pending.
                     let control_map = args.get("map").cloned().filter(|m| !m.trim().is_empty());
                     if self
-                        .game_client
+                        .control.game_client
                         .message_stream()
                         .get_messages()
                         .iter()
                         .any(|message| message.skirmish_launch().is_some())
                     {
                         self.pump_native_client_commands()?;
-                        self.runtime_host_last_gameplay_cmd = start_cmd.into();
+                        self.host.last_gameplay_cmd = start_cmd.into();
                     } else if let Some(mut request) = self.take_pending_new_game_start_request() {
                         let map = control_map
                             .clone()
@@ -381,7 +381,7 @@ impl CnCGameEngine {
                         let _ = Self::take_new_game_dispatch_from_common_stream(
                             self.host_message_stream_mut(),
                         );
-                        self.runtime_host_last_gameplay_cmd = start_cmd.into();
+                        self.host.last_gameplay_cmd = start_cmd.into();
                     } else if let Some(map) = control_map.clone() {
                         self.start_game_from_ui(HostStartRequest::without_player_template(
                             GameMode::Skirmish,
@@ -389,26 +389,26 @@ impl CnCGameEngine {
                             map,
                             None,
                         ))?;
-                        self.runtime_host_last_gameplay_cmd =
+                        self.host.last_gameplay_cmd =
                             "click_skirmish_start_ok_wnd_control_map".into();
                     } else {
-                        self.runtime_host_last_gameplay_cmd =
+                        self.host.last_gameplay_cmd =
                             "click_skirmish_start_wnd_pending".into();
                     }
                 } else if map_select_wnd_ok {
                     // Map committed but Start did not claim — still honest residual.
-                    self.runtime_host_last_gameplay_cmd = "click_skirmish_map_select_ok_wnd".into();
+                    self.host.last_gameplay_cmd = "click_skirmish_map_select_ok_wnd".into();
                 }
             }
         }
 
         if !wnd_start_ok
             && !self
-                .runtime_host_last_gameplay_cmd
+                .host.last_gameplay_cmd
                 .starts_with("click_skirmish_start_ok")
         {
             match self
-                .ui_manager
+                .control.ui_manager
                 .skirmish_menu_mut()
                 .simulate_start_button_click()
             {
@@ -428,14 +428,14 @@ impl CnCGameEngine {
                     self.start_game_from_ui(HostStartRequest::without_player_template(
                         mode, faction, map, skirmish,
                     ))?;
-                    self.runtime_host_last_gameplay_cmd = "click_skirmish_start_ok".into();
+                    self.host.last_gameplay_cmd = "click_skirmish_start_ok".into();
                 }
                 Some(other) => {
-                    self.ui_manager.queue_event(other);
-                    self.runtime_host_last_gameplay_cmd = "click_skirmish_start_event".into();
+                    self.control.ui_manager.queue_event(other);
+                    self.host.last_gameplay_cmd = "click_skirmish_start_event".into();
                 }
                 None => {
-                    self.runtime_host_last_gameplay_cmd = "click_skirmish_start_miss".into();
+                    self.host.last_gameplay_cmd = "click_skirmish_start_miss".into();
                 }
             }
         }
@@ -462,7 +462,7 @@ impl CnCGameEngine {
             "start" | "button_start" => false,
             _ => self.host_unknown_action_fail_closed(false),
         };
-        self.runtime_host_last_gameplay_cmd = if ok {
+        self.host.last_gameplay_cmd = if ok {
             format!("click_skirmish_options_wnd_ok_{action}")
         } else {
             format!("click_skirmish_options_wnd_miss_{action}")
@@ -489,7 +489,7 @@ impl CnCGameEngine {
             })?;
         }
         self.enter_shell_menu_from_runtime_host(Some("LoadGame"))?;
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "open_load_game_ok_wnd".into()
         } else {
             "open_load_game_ok".into()
@@ -533,12 +533,12 @@ impl CnCGameEngine {
             wnd_ok = match outcome {
                 Ok(found) => found,
                 Err(error) => {
-                    self.runtime_host_last_gameplay_cmd = format!("click_save_load_error:{error}");
+                    self.host.last_gameplay_cmd = format!("click_save_load_error:{error}");
                     return;
                 }
             };
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             format!("click_save_load_ok_wnd_{action}")
         } else {
             "click_save_load_miss".into()
@@ -593,7 +593,7 @@ impl CnCGameEngine {
             }
         }
         self.enter_shell_screen_from_runtime_host(Some("Challenge"), "Menus/ChallengeMenu.wnd")?;
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "open_challenge_menu_ok_wnd".into()
         } else {
             "open_challenge_menu_ok".into()
@@ -625,7 +625,7 @@ impl CnCGameEngine {
                 })?;
             }
         }
-        self.runtime_host_last_gameplay_cmd = if wnd_ok {
+        self.host.last_gameplay_cmd = if wnd_ok {
             "click_challenge_start_ok_wnd".into()
         } else {
             "click_challenge_start_miss".into()
@@ -647,9 +647,9 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         if mode == GameMode::Skirmish {
             if let Some(faction) = args.get("faction") {
-                let definitions = self.game_logic.player_setup.player_template_definitions.as_ref()
+                let definitions = self.game_logic.definitions.player_setup.player_template_definitions.as_ref()
                     .ok_or("receiving world has no player template definitions")?;
-                let setup_handle = self.game_client.skirmish_setup();
+                let setup_handle = self.control.game_client.skirmish_setup();
                 let mut setup = lock_or_recover(&setup_handle);
                 if (0..game_engine::System::CHALLENGE_MAX_SLOTS).any(|slot| {
                     setup.lobby().get_slot(slot).is_some_and(|entry| entry.is_human())
@@ -663,10 +663,10 @@ impl CnCGameEngine {
             #[cfg(feature = "game_client")]
             {
                 crate::skirmish_config::config_from_client_skirmish_setup_with_definitions(
-                    &lock_or_recover(&self.game_client.skirmish_setup()),
+                    &lock_or_recover(&self.control.game_client.skirmish_setup()),
                     Some(map.as_str()),
-                    self.game_logic.player_setup.player_template_definitions.as_ref(),
-                    self.game_logic.player_setup.multiplayer_definitions.as_deref()
+                    self.game_logic.definitions.player_setup.player_template_definitions.as_ref(),
+                    self.game_logic.definitions.player_setup.multiplayer_definitions.as_deref()
                         .ok_or("receiving world has no multiplayer settings")?,
                 )
                 .or_else(|| Some(host_fallback_skirmish(&map, args.get("faction").map(String::as_str))))
@@ -720,7 +720,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         {
             // Seed client setup map so config_from_client can resolve.
-            let setup_handle = self.game_client.skirmish_setup();
+            let setup_handle = self.control.game_client.skirmish_setup();
 
             let mut setup = lock_or_recover(&setup_handle);
             setup.set_selected_map(map.clone());
@@ -753,12 +753,12 @@ impl CnCGameEngine {
                 && !faction.trim().eq_ignore_ascii_case("random")
                 && !faction.trim().is_empty()
             {
-                let definitions = self.game_logic.player_setup.player_template_definitions.as_ref()
+                let definitions = self.game_logic.definitions.player_setup.player_template_definitions.as_ref()
                     .ok_or("receiving world has no player template definitions")?;
                 set_host_skirmish_faction(&mut setup, definitions, faction)?;
             }
         }
-        let configured_rate = self.fps_limiter.configured_rate();
+        let configured_rate = self.clock.fps_limiter.configured_rate();
         let msg = self.host_message_stream_mut().append_message(GameMessageType::NewGame);
         msg.append_integer_argument(mode_code);
         msg.append_integer_argument(1); // DIFFICULTY_NORMAL
@@ -789,7 +789,7 @@ impl CnCGameEngine {
             );
         } else {
             warn!("Runtime host queued NewGame but drain produced no start request");
-            if self.current_state != GameState::Menu {
+            if self.transition.current_state != GameState::Menu {
                 self.request_state_change(GameState::Menu);
             }
         }

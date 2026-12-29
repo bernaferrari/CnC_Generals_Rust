@@ -68,27 +68,27 @@ impl CnCGameEngine {
         active_popup: Option<(bool, bool)>,
     ) {
         let transition = resolve_popup_pause_transition(
-            self.popup_host_pause_owned,
-            self.game_paused,
+            self.pause.popup_host_pause_owned,
+            self.pause.game_paused,
             active_popup.is_some_and(|(pause, _)| pause),
             self.host_popup_has_independent_pause_owner(),
         );
-        self.popup_host_pause_owned = transition.popup_pause_owned;
+        self.pause.popup_host_pause_owned = transition.popup_pause_owned;
         if transition.set_paused == Some(true)
             && let Some((_, pause_music)) = active_popup
         {
-            self.popup_host_pause_music = pause_music;
+            self.pause.popup_host_pause_music = pause_music;
         }
         if let Some(paused) = transition.set_paused {
-            self.host_set_paused_with_music(paused, self.popup_host_pause_music);
+            self.host_set_paused_with_music(paused, self.pause.popup_host_pause_music);
         }
     }
 
     fn host_popup_has_independent_pause_owner(&self) -> bool {
-        self.quit_menu_host_active
-            || self.match_over
+        self.pause.quit_menu_host_active
+            || self.outcome.match_over
             || matches!(
-                self.current_state,
+                self.transition.current_state,
                 GameState::Menu
                     | GameState::Loading
                     | GameState::Victory
@@ -96,7 +96,7 @@ impl CnCGameEngine {
                     | GameState::Exiting
             )
             || matches!(
-                self.ui_manager.current_screen(),
+                self.control.ui_manager.current_screen(),
                 Some(Screen::PauseMenu | Screen::Victory)
             )
     }

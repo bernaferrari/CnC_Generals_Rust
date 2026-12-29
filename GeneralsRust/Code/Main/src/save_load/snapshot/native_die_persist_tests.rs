@@ -9,8 +9,8 @@ fn owner(tag: &str) -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
     let mut template = ThingTemplate::new("NativeReceiptOwner");
     template.set_health(100.);
-    template.body_kind = Some(crate::game_logic::thing::BodyKind::Active);
-    template.native_die_declarations = Some(
+    template.body.body_kind = Some(crate::game_logic::thing::BodyKind::Active);
+    template.modules.native_die_declarations = Some(
         crate::game_logic::native_die_definition::bind(&[BehaviorModuleDefinition {
             class_name: "KeepObjectDie".into(),
             module_tag: Some(tag.into()),
@@ -19,7 +19,7 @@ fn owner(tag: &str) -> (GameLogic, ObjectId) {
         .into_boxed_slice(),
     );
     template.set_authored_ai_update_interface(Some(false));
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object("NativeReceiptOwner", Team::USA, glam::Vec3::ZERO)
         .unwrap();
@@ -30,7 +30,7 @@ fn owner(tag: &str) -> (GameLogic, ObjectId) {
 fn recreate_receipt_owner(source: &mut GameLogic, template: ThingTemplate, id: ObjectId) {
     let name = template.name.clone();
     source.reset();
-    source.templates.insert(name.clone(), template);
+    source.definitions.templates.insert(name.clone(), template);
     assert_eq!(
         source.create_object(&name, Team::USA, glam::Vec3::ZERO),
         Some(id)
@@ -66,14 +66,14 @@ fn native_die_capsule_roundtrip_retains_receipts_without_touching_equal_id_peer(
         receiving
             .host_object(id)
             .unwrap()
-            .native_die_runtime
+            .life.native_die_runtime
             .completed
             .contains(&0)
     );
     assert!(
         peer.host_object(id)
             .unwrap()
-            .native_die_runtime
+            .life.native_die_runtime
             .completed
             .is_empty()
     );
@@ -103,15 +103,15 @@ fn native_die_capsule_wrong_receiving_identity_rejects_before_world_mutation() {
 fn native_die_keeps_inactive_zero_health_distinct_from_on_die() {
     // Actual InactiveBody construction admits zero HP without entering onDie.
     let (mut source, id) = owner("KeepA");
-    let mut template = source.templates["NativeReceiptOwner"].clone();
-    template.body_kind = Some(crate::game_logic::thing::BodyKind::Inactive);
+    let mut template = source.definitions.templates["NativeReceiptOwner"].clone();
+    template.body.body_kind = Some(crate::game_logic::thing::BodyKind::Inactive);
     template.set_health(0.);
     source
-        .templates
+        .definitions.templates
         .insert(template.name.clone(), template.clone());
     recreate_receipt_owner(&mut source, template, id);
     assert!(source.host_object(id).unwrap().is_inactive_body());
-    assert_eq!(source.host_object(id).unwrap().health.current, 0.);
+    assert_eq!(source.host_object(id).unwrap().active_body_ledger.health.current, 0.);
     assert!(!source.host_object(id).unwrap().status.on_die_started);
     assert!(
         source.host_object(id).unwrap().status.effectively_dead,
@@ -122,7 +122,7 @@ fn native_die_keeps_inactive_zero_health_distinct_from_on_die() {
         .objects
         .get_mut(&id)
         .unwrap()
-        .native_die_runtime
+        .life.native_die_runtime
         .completed
         .insert(0);
     assert!(
@@ -136,7 +136,7 @@ fn native_die_keeps_inactive_zero_health_distinct_from_on_die() {
         .objects
         .get_mut(&id)
         .unwrap()
-        .native_die_runtime
+        .life.native_die_runtime
         .completed
         .clear();
     let builder = SnapshotBuilder::new();
@@ -174,7 +174,7 @@ fn native_die_capsule_rejects_pending_create_and_invalid_completed_slot() {
         .objects
         .get_mut(&id)
         .unwrap()
-        .native_die_runtime
+        .life.native_die_runtime
         .pending_create = Some(0);
     let error = SnapshotBuilder::new()
         .create_world_snapshot(&source)
@@ -188,13 +188,13 @@ fn native_die_capsule_rejects_pending_create_and_invalid_completed_slot() {
         .objects
         .get_mut(&id)
         .unwrap()
-        .native_die_runtime
+        .life.native_die_runtime
         .pending_create = None;
     source
         .objects
         .get_mut(&id)
         .unwrap()
-        .native_die_runtime
+        .life.native_die_runtime
         .completed
         .insert(33);
     assert!(
@@ -227,8 +227,8 @@ fn native_die_capsule_forged_completed_or_ai_receipt_rejects_detached_candidate(
                 .contains("invalid completed slot or AI receipt")
         );
         let live = receiving.host_object(id).unwrap();
-        assert!(live.native_die_runtime.completed.is_empty());
-        assert!(!live.native_die_runtime.ai_dead);
+        assert!(live.life.native_die_runtime.completed.is_empty());
+        assert!(!live.life.native_die_runtime.ai_dead);
     }
 }
 
@@ -252,11 +252,11 @@ fn native_die_capsule_completed_live_slot_rejects_capture_and_detached_restore()
         receiving
             .host_object(id)
             .unwrap()
-            .native_die_runtime
+            .life.native_die_runtime
             .completed
             .is_empty()
     );
-    source.objects.get_mut(&id).unwrap().native_die_runtime = runtime;
+    source.objects.get_mut(&id).unwrap().life.native_die_runtime = runtime;
     assert!(
         SnapshotBuilder::new()
             .create_world_snapshot(&source)
@@ -269,8 +269,8 @@ fn native_die_capsule_completed_live_slot_rejects_capture_and_detached_restore()
 #[test]
 fn native_die_capsule_actual_standalone_local_receipt_survives_without_world_latch() {
     let (mut source, id) = owner("KeepA");
-    let mut template = source.templates["NativeReceiptOwner"].clone();
-    template.native_die_declarations = Some(
+    let mut template = source.definitions.templates["NativeReceiptOwner"].clone();
+    template.modules.native_die_declarations = Some(
         crate::game_logic::native_die_definition::bind(&[
             BehaviorModuleDefinition {
                 class_name: "FXListDie".into(),
@@ -286,7 +286,7 @@ fn native_die_capsule_actual_standalone_local_receipt_survives_without_world_lat
         .into_boxed_slice(),
     );
     source
-        .templates
+        .definitions.templates
         .insert(template.name.clone(), template.clone());
     recreate_receipt_owner(&mut source, template.clone(), id);
     source
@@ -305,7 +305,7 @@ fn native_die_capsule_actual_standalone_local_receipt_survives_without_world_lat
     assert!(!object.status.on_die_started);
     assert_eq!(
         object
-            .native_die_runtime
+            .life.native_die_runtime
             .completed
             .iter()
             .copied()
@@ -316,7 +316,7 @@ fn native_die_capsule_actual_standalone_local_receipt_survives_without_world_lat
         .create_world_snapshot(&source)
         .unwrap();
     let mut receiving = GameLogic::new();
-    receiving.templates.insert(template.name.clone(), template);
+    receiving.definitions.templates.insert(template.name.clone(), template);
     SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut receiving)
         .unwrap();
@@ -325,7 +325,7 @@ fn native_die_capsule_actual_standalone_local_receipt_survives_without_world_lat
         receiving
             .host_object(id)
             .unwrap()
-            .native_die_runtime
+            .life.native_die_runtime
             .completed
             .iter()
             .copied()
@@ -337,7 +337,7 @@ fn native_die_capsule_actual_standalone_local_receipt_survives_without_world_lat
         .objects
         .get_mut(&id)
         .unwrap()
-        .native_die_runtime
+        .life.native_die_runtime
         .completed
         .insert(1);
     assert!(
@@ -352,7 +352,7 @@ fn native_die_capsule_actual_standalone_local_receipt_survives_without_world_lat
 #[test]
 fn native_die_capsule_ai_receipt_requires_world_latch_despite_receiving_interface() {
     let (mut source, id) = owner("KeepA");
-    let template = source.templates.get_mut("NativeReceiptOwner").unwrap();
+    let template = source.definitions.templates.get_mut("NativeReceiptOwner").unwrap();
     template.set_authored_ai_update_interface(Some(true));
     let template = template.clone();
     recreate_receipt_owner(&mut source, template, id);
@@ -369,7 +369,7 @@ fn native_die_capsule_ai_receipt_requires_world_latch_despite_receiving_interfac
             .to_string()
             .contains("AI-dead receipt requires world onDie admission")
     );
-    source.objects.get_mut(&id).unwrap().native_die_runtime = runtime;
+    source.objects.get_mut(&id).unwrap().life.native_die_runtime = runtime;
     assert!(
         SnapshotBuilder::new()
             .create_world_snapshot(&source)
@@ -382,8 +382,8 @@ fn native_die_capsule_ai_receipt_requires_world_latch_despite_receiving_interfac
 #[test]
 fn native_die_capsule_actual_physics_crush_receipt_survives_without_world_latch() {
     let (mut source, id) = owner("KeepA");
-    let mut template = source.templates["NativeReceiptOwner"].clone();
-    template.native_die_declarations = Some(
+    let mut template = source.definitions.templates["NativeReceiptOwner"].clone();
+    template.modules.native_die_declarations = Some(
         crate::game_logic::native_die_definition::bind(&[BehaviorModuleDefinition {
             class_name: "CrushDie".into(),
             module_tag: Some("PhysicsCrush".into()),
@@ -392,18 +392,18 @@ fn native_die_capsule_actual_physics_crush_receipt_survives_without_world_latch(
         .into_boxed_slice(),
     );
     source
-        .templates
+        .definitions.templates
         .insert(template.name.clone(), template.clone());
     recreate_receipt_owner(&mut source, template.clone(), id);
     let victim = source.objects.get_mut(&id).unwrap();
-    victim.collision.crushable_level = 0;
-    victim.selection_radius = 4.;
+    victim.motion.collision.crushable_level = 0;
+    victim.display.selection_radius = 4.;
     let mut crusher = crate::game_logic::Object::new(
         ThingTemplate::new("ReceiptCrusher"),
         ObjectId(77),
         Team::China,
     );
-    crusher.collision.crusher_level = 2;
+    crusher.motion.collision.crusher_level = 2;
     crusher.set_position(glam::Vec3::new(2.2, 0., 0.));
     crusher.movement.velocity = glam::Vec3::X;
     assert!(crusher.check_for_overlap_collision(0, victim, false, &mut source.feedback.health_events));
@@ -411,7 +411,7 @@ fn native_die_capsule_actual_physics_crush_receipt_survives_without_world_latch(
     assert!(!victim.status.on_die_started);
     assert_eq!(
         victim
-            .native_die_runtime
+            .life.native_die_runtime
             .completed
             .iter()
             .copied()
@@ -422,7 +422,7 @@ fn native_die_capsule_actual_physics_crush_receipt_survives_without_world_latch(
         .create_world_snapshot(&source)
         .unwrap();
     let mut receiving = GameLogic::new();
-    receiving.templates.insert(template.name.clone(), template);
+    receiving.definitions.templates.insert(template.name.clone(), template);
     SnapshotBuilder::new()
         .restore_from_snapshot(&snapshot, &mut receiving)
         .unwrap();
@@ -431,7 +431,7 @@ fn native_die_capsule_actual_physics_crush_receipt_survives_without_world_latch(
         receiving
             .host_object(id)
             .unwrap()
-            .native_die_runtime
+            .life.native_die_runtime
             .completed
             .iter()
             .copied()
@@ -478,7 +478,7 @@ fn malformed_pending_removal_graph_rejects_before_live_mutation() {
             .unwrap();
         snapshot.pending_object_removals = removals.into();
         let (mut receiving, _) = owner("KeepA");
-        receiving.frame = 915;
+        receiving.timing.frame = 915;
         let error = SnapshotBuilder::new()
             .restore_from_snapshot(&snapshot, &mut receiving)
             .unwrap_err();
@@ -486,32 +486,32 @@ fn malformed_pending_removal_graph_rejects_before_live_mutation() {
             error.to_string().contains(expected_error),
             "{error} must contain {expected_error}"
         );
-        assert_eq!(receiving.frame, 915);
-        assert_eq!(receiving.objects[&id].health.current, 100.);
+        assert_eq!(receiving.timing.frame, 915);
+        assert_eq!(receiving.objects[&id].active_body_ledger.health.current, 100.);
         assert!(receiving.pending_object_removal_snapshot().is_empty());
     }
 }
 #[test]
 fn save_rejects_inflight_score_and_lifecycle_phases_without_draining_them() {
     let (mut source, id) = owner("KeepA");
-    source.objects.get_mut(&id).unwrap().demise.kill_score_phase =
+    source.objects.get_mut(&id).unwrap().life.demise.kill_score_phase =
         crate::game_logic::kill_credit::KillScorePhase::Running;
     let error = SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .unwrap_err();
     assert!(error.to_string().contains("in-flight scoreTheKill"));
     assert_eq!(
-        source.objects[&id].demise.kill_score_phase,
+        source.objects[&id].life.demise.kill_score_phase,
         crate::game_logic::kill_credit::KillScorePhase::Running
     );
-    source.objects.get_mut(&id).unwrap().demise.kill_score_phase =
+    source.objects.get_mut(&id).unwrap().life.demise.kill_score_phase =
         crate::game_logic::kill_credit::KillScorePhase::Ready;
-    source.object_lifecycle_callback_depth = 1;
+    source.work.object_lifecycle_callback_depth = 1;
     let error = SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .unwrap_err();
     assert!(error.to_string().contains("active Object lifecycle"));
-    assert_eq!(source.object_lifecycle_callback_depth, 1);
-    assert_eq!(source.objects[&id].health.current, 100.);
+    assert_eq!(source.work.object_lifecycle_callback_depth, 1);
+    assert_eq!(source.objects[&id].active_body_ledger.health.current, 100.);
     assert!(source.pending_object_removal_snapshot().is_empty());
 }

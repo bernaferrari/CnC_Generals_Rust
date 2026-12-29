@@ -7,12 +7,12 @@ impl Object {
             return false;
         }
         // C++ body health and lifetime flags belong to this object.
-        if self.health.current <= 0.0 {
+        if self.active_body_ledger.health.current <= 0.0 {
             return false;
         }
         // C++ effectively-dead during SlowDeath / air crash sequences.
         if self
-            .slow_death
+            .life.slow_death
             .as_ref()
             .map(|s| s.is_active())
             .unwrap_or(false)
@@ -20,7 +20,7 @@ impl Object {
             return false;
         }
         if self
-            .demise.jet_slow_death
+            .life.demise.jet_slow_death
             .as_ref()
             .map(|j| j.is_active())
             .unwrap_or(false)
@@ -28,7 +28,7 @@ impl Object {
             return false;
         }
         if self
-            .demise.helicopter_slow_death
+            .life.demise.helicopter_slow_death
             .as_ref()
             .map(|h| h.is_active())
             .unwrap_or(false)
@@ -43,7 +43,7 @@ impl Object {
     pub fn host_skip_dead_locomotor(&self) -> bool {
         !self.is_alive()
             && self
-                .locomotor.selected_locomotor_definition
+                .motion.locomotor.selected_locomotor_definition
                 .is_none_or(|definition| !definition.locomotor_works_when_dead)
     }
 
@@ -52,11 +52,11 @@ impl Object {
             return 0.0;
         }
         // C++ BodyModule::getHealth() / getMaxHealth() on this body.
-        let current = self.health.current;
-        let max_h = if self.health.maximum > 0.0 {
-            self.health.maximum
+        let current = self.active_body_ledger.health.current;
+        let max_h = if self.active_body_ledger.health.maximum > 0.0 {
+            self.active_body_ledger.health.maximum
         } else {
-            self.max_health
+            self.active_body_ledger.max_health
         };
         if max_h > 0.0 { current / max_h } else { 0.0 }
     }
@@ -67,12 +67,12 @@ impl Object {
         if self.is_inactive_body() {
             return 0.0;
         }
-        if self.thing.template.body_initial_health.is_some() || self.initial_health > 0.0 {
-            self.initial_health
-        } else if self.health.maximum > 0.0 {
-            self.health.maximum
+        if self.thing.template.body.body_initial_health.is_some() || self.active_body_ledger.initial_health > 0.0 {
+            self.active_body_ledger.initial_health
+        } else if self.active_body_ledger.health.maximum > 0.0 {
+            self.active_body_ledger.health.maximum
         } else {
-            self.max_health.max(1.0)
+            self.active_body_ledger.max_health.max(1.0)
         }
     }
 
@@ -84,23 +84,23 @@ impl Object {
     /// C++ ActiveBody::setInitialHealth: ordinary Body change, not a healing event.
     pub fn set_initial_health_percent(&mut self, percent: i32) {
         let new_hp = (percent as f32 / 100.0) * self.body_initial_health();
-        self.internal_change_health(new_hp - self.health.current);
+        self.internal_change_health(new_hp - self.active_body_ledger.health.current);
     }
 
     /// C++ `ScriptConditions::evaluateUnitHealth` integer percent.
     pub fn unit_health_script_percent(&self) -> i32 {
         let initial = self.body_initial_health();
-        ((self.health.current * 100.0 + initial / 2.0) / initial) as i32
+        ((self.active_body_ledger.health.current * 100.0 + initial / 2.0) / initial) as i32
     }
 
     pub fn is_constructed(&self) -> bool {
-        !self.status.under_construction && self.construction.percent >= 1.0
+        !self.status.under_construction && self.work.construction.percent >= 1.0
     }
 
     /// Target eligibility allows the last thousandth of progress when the
     /// status has already cleared. Production still requires full completion.
     pub(crate) fn unfinished_for_targeting(&self) -> bool {
-        self.status.under_construction || self.construction.percent + 0.001 < 1.0
+        self.status.under_construction || self.work.construction.percent + 0.001 < 1.0
     }
 
     #[inline]
@@ -119,15 +119,15 @@ impl Object {
 
         if !self.is_kind_of(KindOf::Structure) {
             let tmpl = self.get_template();
-            if let Some(fallback) = tmpl.is_mobile_name_fallback {
-                if tmpl.matches_name(&self.template_name) {
+            if let Some(fallback) = tmpl.classification.is_mobile_name_fallback {
+                if tmpl.matches_name(&self.identity.template_name) {
                     return fallback;
                 }
             }
-            if let Some(traits) = tmpl.legacy_traits_for_name(&self.template_name) {
+            if let Some(traits) = tmpl.legacy_traits_for_name(&self.identity.template_name) {
                 return traits.mobile_name_fallback;
             }
-            let bytes = self.template_name.as_bytes();
+            let bytes = self.identity.template_name.as_bytes();
             let has_icase = |needle: &[u8]| {
                 bytes.len() >= needle.len()
                     && bytes

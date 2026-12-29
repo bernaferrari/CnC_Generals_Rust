@@ -44,7 +44,7 @@ fn advance(world: &mut GameLogic) {
 fn freeze(world: &mut GameLogic) -> PresentationCameraFade {
     PresentationFrame::try_build_from_logic(world, 0)
         .unwrap()
-        .camera_fade
+        .camera.fade
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn native_fade_freezes_actual_authored_receiver_without_global_selection_or_cloc
                 .script_interpreter()
                 .unwrap()
                 .capture_continuation(Vec::new());
-            let hag = first.session_view.capture();
+            let hag = first.view.session_view.capture();
             let a = freeze(&mut first);
             assert_eq!(
                 a,
@@ -122,7 +122,7 @@ fn native_fade_freezes_actual_authored_receiver_without_global_selection_or_cloc
                 peer_tail
             );
             assert_eq!(
-                first.session_view.capture(),
+                first.view.session_view.capture(),
                 hag,
                 "sampling cannot advance HAG/camera state"
             );
@@ -212,7 +212,7 @@ fn native_fade_rejects_actual_interpreter_loan_before_frame_publication() {
                 logic_frame: 0,
                 visual_plan: None,
             };
-            world.gunnery.weapon_discharge_log.record(receipt.clone());
+            world.weapons.gunnery.weapon_discharge_log.record(receipt.clone());
             world.feedback.health_events.record_applied_damage(
                 ObjectId(901),
                 5.0,
@@ -235,7 +235,7 @@ fn native_fade_rejects_actual_interpreter_loan_before_frame_publication() {
                 .unwrap()
                 .capture_continuation(Vec::new());
             world.with_owned_script_engine(|engine, world| {
-        assert!(world.scripting.session_scripts.is_none());
+        assert!(world.scenario.scripting.session_scripts.is_none());
         let query = PresentationFrame::try_build_from_logic(world, 0);
         assert!(matches!(query, Err(ref error) if error.contains("receiving interpreter is unavailable or lent")), "a loaned native query must reject before constructing a frame");
         let publication = PresentationFrame::try_publish(world, 0, None, true);

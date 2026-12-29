@@ -76,7 +76,7 @@ fn attack_los_airborne_and_kindof_gates() {
     air_t.add_kind_of(KindOf::Aircraft);
     let mut air = Object::new(air_t, ObjectId(7), Team::GLA);
     air.set_position(Vec3::new(150.0, 20.0, 50.0));
-    air.surface.ground_height = 0.0;
+    air.motion.surface.ground_height = 0.0;
     assert!(
         air.is_significantly_above_terrain(),
         "control: victim is airborne"
@@ -124,12 +124,12 @@ fn attack_los_terrain_blocks_ridge_for_mobile_weapon() {
     atk_t.add_kind_of(KindOf::Infantry);
     atk_t.add_kind_of(KindOf::AttackNeedsLineOfSight);
     let mut atk = Object::new(atk_t.clone(), ObjectId(1), Team::USA);
-    atk.weapon = Some(Weapon {
+    atk.armament.weapon = Some(Weapon {
         damage: 10.0,
         range: 100.0,
         ..Weapon::default()
     });
-    atk.selection_radius = 5.0;
+    atk.display.selection_radius = 5.0;
     let mut victim = Object::new(
         {
             let mut t = ThingTemplate::new("Rebel");
@@ -139,7 +139,7 @@ fn attack_los_terrain_blocks_ridge_for_mobile_weapon() {
         ObjectId(2),
         Team::GLA,
     );
-    victim.selection_radius = 5.0;
+    victim.display.selection_radius = 5.0;
 
     assert!(
         sys.is_attack_view_blocked_for(from, to, Some(&atk), Some(&victim), &ground_source),
@@ -156,7 +156,7 @@ fn attack_los_terrain_blocks_ridge_for_mobile_weapon() {
     turret_t.add_kind_of(KindOf::AttackNeedsLineOfSight);
     turret_t.add_kind_of(KindOf::Immobile);
     let mut turret = Object::new(turret_t, ObjectId(3), Team::USA);
-    turret.weapon = Some(Weapon {
+    turret.armament.weapon = Some(Weapon {
         damage: 10.0,
         range: 100.0,
         ..Weapon::default()
@@ -175,13 +175,13 @@ fn attack_path_checks_the_live_attackers_full_destination_footprint() {
     let mut objects = HostObjectStore::new();
     let mut template = ThingTemplate::new("WideAttacker");
     template.add_kind_of(KindOf::Vehicle);
-    template.geometry_info.geom_type = HostGeometryType::Sphere;
-    template.geometry_info.major_radius = 15.0;
-    template.geometry_info.authored = true;
+    template.geometry.geometry_info.geom_type = HostGeometryType::Sphere;
+    template.geometry.geometry_info.major_radius = 15.0;
+    template.geometry.geometry_info.authored = true;
     let mut attacker = Object::new(template, ObjectId(1), Team::USA);
     let start = Vec3::new(20.0, 0.0, 50.0);
     attacker.set_position(start);
-    attacker.locomotor.locomotor_surfaces = SURFACE_GROUND;
+    attacker.motion.locomotor.locomotor_surfaces = SURFACE_GROUND;
     objects.admit(attacker.id, attacker);
     // The first quick-step center is clear, but its footprint includes this
     // obstacle (AIPathfind.cpp:10567-10595).
@@ -227,9 +227,9 @@ fn find_attack_path_circles_ridge_to_clear_shot() {
     let mut atk = Object::new(atk_t, ObjectId(1), Team::USA);
     atk.set_position(Vec3::new(20.0, 0.0, 50.0));
     atk.owner_player_id = Some(0);
-    atk.selection_radius = 5.0;
-    atk.locomotor.locomotor_surfaces = SURFACE_GROUND;
-    atk.weapon = Some(Weapon {
+    atk.display.selection_radius = 5.0;
+    atk.motion.locomotor.locomotor_surfaces = SURFACE_GROUND;
+    atk.armament.weapon = Some(Weapon {
         damage: 10.0,
         range: 90.0,
         ..Weapon::default()
@@ -240,7 +240,7 @@ fn find_attack_path_circles_ridge_to_clear_shot() {
     tgt_t.add_kind_of(KindOf::Infantry);
     let mut tgt = Object::new(tgt_t, ObjectId(2), Team::GLA);
     tgt.set_position(Vec3::new(150.0, 0.0, 50.0));
-    tgt.selection_radius = 5.0;
+    tgt.display.selection_radius = 5.0;
     objects.admit(tgt.id, tgt);
 
     let path = sys
@@ -289,7 +289,7 @@ fn attack_step_occupancy_matches_leftover() {
         &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
     ));
     enemy.owner_player_id = Some(2);
-    enemy.collision.crushable_level = 0;
+    enemy.motion.collision.crushable_level = 0;
     stamp_fixed(&mut g, &enemy, (-1, -1));
     objects.admit(enemy.id, enemy);
 
@@ -304,7 +304,7 @@ fn attack_step_occupancy_matches_leftover() {
     // Authored radius 1.0 keeps the ally's pos-stamp to ONE cell (radius 0);
     // a default-vehicle 3x3 footprint would overlap (5,5) and evict the
     // enemy's single m_posUnitID (last writer wins, AIPathfind.cpp:1405).
-    ally.selection_radius = 1.0;
+    ally.display.selection_radius = 1.0;
     ally.owner_player_id = Some(1);
     stamp_fixed(&mut g, &ally, (-1, -1));
     objects.admit(ally.id, ally);
@@ -372,14 +372,14 @@ fn attack_vehicle_strip_back_retreats_off_busy_ally() {
     let mut tank_t = ThingTemplate::new("Crusader");
     tank_t.add_kind_of(KindOf::Vehicle);
     tank_t.add_kind_of(KindOf::AttackNeedsLineOfSight);
-    tank_t.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
-    tank_t.geometry_info.major_radius = 8.0;
-    tank_t.geometry_info.authored = true;
+    tank_t.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
+    tank_t.geometry.geometry_info.major_radius = 8.0;
+    tank_t.geometry.geometry_info.authored = true;
     let mut tank = Object::new(tank_t, ObjectId(1), Team::USA);
     tank.set_position(Vec3::new(20.0, 0.0, 50.0));
     tank.owner_player_id = Some(0);
-    tank.selection_radius = 8.0;
-    tank.locomotor.locomotor_surfaces = SURFACE_GROUND;
+    tank.display.selection_radius = 8.0;
+    tank.motion.locomotor.locomotor_surfaces = SURFACE_GROUND;
     objects.admit(tank.id, tank);
 
     let mut ally_t = ThingTemplate::new("Humvee");
@@ -434,8 +434,8 @@ fn find_attack_path_binds_leftover_seeker() {
     let mut inf = Object::new(inf_t, ObjectId(1), Team::USA);
     inf.set_position(Vec3::new(20.0, 0.0, 20.0));
     inf.owner_player_id = Some(0);
-    inf.selection_radius = 1.0;
-    inf.locomotor.locomotor_surfaces = SURFACE_GROUND;
+    inf.display.selection_radius = 1.0;
+    inf.motion.locomotor.locomotor_surfaces = SURFACE_GROUND;
     objects.admit(inf.id, inf);
 
     // Stale infantry seeker from a prior pathfind.
@@ -447,14 +447,14 @@ fn find_attack_path_binds_leftover_seeker() {
 
     let mut tank_t = ThingTemplate::new("Crusader");
     tank_t.add_kind_of(KindOf::Vehicle);
-    tank_t.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
-    tank_t.geometry_info.major_radius = 8.0;
-    tank_t.geometry_info.authored = true;
+    tank_t.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
+    tank_t.geometry.geometry_info.major_radius = 8.0;
+    tank_t.geometry.geometry_info.authored = true;
     let mut tank = Object::new(tank_t, ObjectId(2), Team::GLA);
     tank.set_position(Vec3::new(20.0, 0.0, 50.0));
     tank.owner_player_id = Some(2);
-    tank.selection_radius = 8.0;
-    tank.locomotor.locomotor_surfaces = SURFACE_GROUND | SURFACE_WATER;
+    tank.display.selection_radius = 8.0;
+    tank.motion.locomotor.locomotor_surfaces = SURFACE_GROUND | SURFACE_WATER;
     objects.admit(tank.id, tank);
 
     let path = sys.find_attack_firing_position(
@@ -512,8 +512,8 @@ fn find_attack_path_range_tests_adjust_coord_to_cell() {
     let mut inf = Object::new(inf_t, ObjectId(1), Team::USA);
     inf.set_position(Vec3::new(20.0, 0.0, 50.0));
     inf.owner_player_id = Some(0);
-    inf.selection_radius = 1.0;
-    inf.locomotor.locomotor_surfaces = SURFACE_GROUND;
+    inf.display.selection_radius = 1.0;
+    inf.motion.locomotor.locomotor_surfaces = SURFACE_GROUND;
     objects.admit(inf.id, inf);
 
     let path = sys
@@ -583,8 +583,8 @@ fn attack_path_backs_out_of_minimum_range_instead_of_turning_back() {
     template.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(template, ObjectId(1), Team::USA);
     unit.set_position(start);
-    unit.locomotor.locomotor_surfaces = SURFACE_GROUND;
-    unit.weapon = Some(Weapon {
+    unit.motion.locomotor.locomotor_surfaces = SURFACE_GROUND;
+    unit.armament.weapon = Some(Weapon {
         range: 175.0,
         min_range: 70.0,
         ..Weapon::default()
@@ -624,8 +624,8 @@ fn attack_firing_position_charges_budget_and_repeats_identically() {
     template.add_kind_of(KindOf::Vehicle);
     let mut unit = Object::new(template, ObjectId(1), Team::USA);
     unit.set_position(start);
-    unit.locomotor.locomotor_surfaces = SURFACE_GROUND;
-    unit.weapon = Some(Weapon {
+    unit.motion.locomotor.locomotor_surfaces = SURFACE_GROUND;
+    unit.armament.weapon = Some(Weapon {
         range: 175.0,
         min_range: 70.0,
         ..Weapon::default()

@@ -30,7 +30,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
         calling: Option<u32>,
         condition: Option<u32>,
     ) -> Option<generals_sim::GameLogicResult<()>> {
-        let position = match self.world.world_services.terrain().read() {
+        let position = match self.world.services.world_services.terrain().read() {
             Ok(terrain) => terrain
                 .waypoints()
                 .by_name(waypoint)

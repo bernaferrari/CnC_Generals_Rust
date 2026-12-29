@@ -7,15 +7,15 @@ fn sell_last_tunnel_ejects_shared_pool() {
     logic.add_player(Player::new(0, Team::GLA, "GLA", true));
     let mut tn = ThingTemplate::new("GLATunnelNetwork");
     // Retail GLATunnelNetwork authors Body/Contain = TunnelContain.
-    tn.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
+    tn.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
     tn.add_kind_of(KindOf::Structure).set_health(1000.0);
-    tn.build_cost.supplies = 800;
-    tn.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
-    tn.contain_module.slots = Some(10);
-    logic.templates.insert("GLATunnelNetwork".into(), tn);
+    tn.construction.build_cost.supplies = 800;
+    tn.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Tunnel;
+    tn.transport.contain_module.slots = Some(10);
+    logic.definitions.templates.insert("GLATunnelNetwork".into(), tn);
     let mut ranger = ThingTemplate::new("GLARebel");
     ranger.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("GLARebel".into(), ranger);
+    logic.definitions.templates.insert("GLARebel".into(), ranger);
     let tid = logic
         .create_object(
             "GLATunnelNetwork",
@@ -25,7 +25,7 @@ fn sell_last_tunnel_ejects_shared_pool() {
         .expect("tn");
     if let Some(o) = logic.host_object_mut(tid) {
         o.set_status_under_construction(false);
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
     }
     let uid = logic
         .create_object("GLARebel", Team::GLA, glam::Vec3::new(1.0, 0.0, 0.0))
@@ -34,13 +34,13 @@ fn sell_last_tunnel_ejects_shared_pool() {
         .host_object(tid)
         .map(|o| o.tunnel_system_key())
         .expect("tn key");
-    assert!(logic.infrastructure.tunnel_network.record_enter(gla_key, uid, tid));
-    assert_eq!(logic.infrastructure.tunnel_network.contain_count(gla_key), 1);
+    assert!(logic.economy.infrastructure.tunnel_network.record_enter(gla_key, uid, tid));
+    assert_eq!(logic.economy.infrastructure.tunnel_network.contain_count(gla_key), 1);
     assert!(logic.start_sell_object(tid).unwrap());
     assert!(logic.observations.construction.sell_tunnel_last_ejects > 0);
-    assert_eq!(logic.infrastructure.tunnel_network.contain_count(gla_key), 0);
+    assert_eq!(logic.economy.infrastructure.tunnel_network.contain_count(gla_key), 0);
     let u = logic.host_object(uid).expect("ejected");
-    assert!(u.contained_by.is_none());
+    assert!(u.transit.contained_by.is_none());
     assert_eq!(u.ai_state(), AIState::Idle);
 }
 
@@ -55,21 +55,21 @@ fn sell_ejects_garrison_and_kills_parked_aircraft() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(1000.0);
-    bunker.build_cost.supplies = 500;
-    bunker.contain_module.kind = crate::game_logic::ContainModuleKind::Garrison;
-    bunker.contain_module.slots = Some(5);
-    logic.templates.insert("AmericaBunker".into(), bunker);
+    bunker.construction.build_cost.supplies = 500;
+    bunker.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Garrison;
+    bunker.transport.contain_module.slots = Some(5);
+    logic.definitions.templates.insert("AmericaBunker".into(), bunker);
     let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
     ranger.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let mut af = ThingTemplate::new("AmericaAirfield");
     af.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSAirfield)
         .set_health(2000.0);
-    af.build_cost.supplies = 1000;
-    af.parking_place = Some(crate::game_logic::ParkingPlaceMetadata {
+    af.construction.build_cost.supplies = 1000;
+    af.docking.parking_place = Some(crate::game_logic::ParkingPlaceMetadata {
         num_rows: 2,
         num_cols: 2,
         approach_height: 50.0,
@@ -78,18 +78,18 @@ fn sell_ejects_garrison_and_kills_parked_aircraft() {
         park_in_hangars: true,
         heal_amount_per_second: 10.0,
     });
-    logic.templates.insert("AmericaAirfield".into(), af);
+    logic.definitions.templates.insert("AmericaAirfield".into(), af);
     let mut jet = ThingTemplate::new("AmericaJetRaptor");
     jet.add_kind_of(KindOf::Aircraft).set_health(200.0);
-    logic.templates.insert("AmericaJetRaptor".into(), jet);
+    logic.definitions.templates.insert("AmericaJetRaptor".into(), jet);
 
     let bid = logic
         .create_object("AmericaBunker", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("bunker");
     if let Some(o) = logic.host_object_mut(bid) {
         o.set_status_under_construction(false);
-        o.construction.percent = 1.0;
-        if let Some(bd) = o.building_data.as_mut() {
+        o.work.construction.percent = 1.0;
+        if let Some(bd) = o.work.building_data.as_mut() {
             bd.max_garrison = 5;
         }
     }
@@ -114,7 +114,7 @@ fn sell_ejects_garrison_and_kills_parked_aircraft() {
     assert!(logic.start_sell_object(bid).unwrap());
     assert!(logic.observations.construction.sell_passengers_ejected > 0);
     let r = logic.host_object(rid).expect("ranger ejected");
-    assert!(r.contained_by.is_none());
+    assert!(r.transit.contained_by.is_none());
     assert_eq!(r.ai_state(), AIState::Idle);
 
     // Airfield parked jet kill.
@@ -127,7 +127,7 @@ fn sell_ejects_garrison_and_kills_parked_aircraft() {
         .expect("af");
     if let Some(o) = logic.host_object_mut(afid) {
         o.set_status_under_construction(false);
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
     }
     let jid = logic
         .create_object(
@@ -137,7 +137,7 @@ fn sell_ejects_garrison_and_kills_parked_aircraft() {
         )
         .expect("jet");
     if let Some((j, fixture_partition_j)) = logic.host_object_and_partition_mut(jid) {
-        j.object_type = ObjectType::Aircraft;
+        j.identity.object_type = ObjectType::Aircraft;
         j.set_contained_by_with_partition_owner(Some(afid), true, fixture_partition_j);
         j.set_ai_state(
             AIState::Docked,
@@ -151,7 +151,7 @@ fn sell_ejects_garrison_and_kills_parked_aircraft() {
     let killed = logic
         .host_object(jid)
         .expect("Body-dead jet awaits retirement");
-    assert_eq!(killed.health.current, 0.0);
+    assert_eq!(killed.active_body_ledger.health.current, 0.0);
     assert!(killed.status.on_die_started);
     assert!(
         logic.objects.contains_key(&jid),
@@ -173,11 +173,11 @@ fn sell_destroys_owned_mines_by_producer() {
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSPower)
         .set_health(500.0);
-    st.build_cost.supplies = 800;
-    logic.templates.insert("AmericaPowerPlant".into(), st);
+    st.construction.build_cost.supplies = 800;
+    logic.definitions.templates.insert("AmericaPowerPlant".into(), st);
     let mut mine_t = ThingTemplate::new("StandardMine");
     mine_t.set_health(50.0);
-    logic.templates.insert("StandardMine".into(), mine_t);
+    logic.definitions.templates.insert("StandardMine".into(), mine_t);
     let sid = logic
         .create_object(
             "AmericaPowerPlant",
@@ -187,7 +187,7 @@ fn sell_destroys_owned_mines_by_producer() {
         .expect("pp");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(false);
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
     }
     let mid = logic
         .create_object("StandardMine", Team::USA, glam::Vec3::new(5.0, 0.0, 0.0))
@@ -195,8 +195,8 @@ fn sell_destroys_owned_mines_by_producer() {
     if let Some(o) = logic.host_object_mut(mid) {
         let mut md = HostMineData::new(HostMineKind::LandMine);
         md.producer_id = Some(sid);
-        o.mine_data = Some(Box::new(md));
-        o.producer_id = Some(sid);
+        o.effects.mine_data = Some(Box::new(md));
+        o.work.producer_id = Some(sid);
     }
     assert!(logic.start_sell_object(sid).unwrap());
     logic.process_destroy_list();
@@ -215,8 +215,8 @@ fn sell_allows_under_construction_and_reconstructing() {
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSPower)
         .set_health(500.0);
-    st.build_cost.supplies = 800;
-    logic.templates.insert("AmericaPowerPlant".into(), st);
+    st.construction.build_cost.supplies = 800;
+    logic.definitions.templates.insert("AmericaPowerPlant".into(), st);
     let uc = logic
         .create_object(
             "AmericaPowerPlant",
@@ -226,7 +226,7 @@ fn sell_allows_under_construction_and_reconstructing() {
         .expect("uc");
     if let Some(o) = logic.host_object_mut(uc) {
         o.set_status_under_construction(true);
-        o.construction.percent = 0.5;
+        o.work.construction.percent = 0.5;
     }
     assert!(logic.start_sell_object(uc).unwrap());
     assert!(logic.is_object_being_sold(uc));
@@ -241,7 +241,7 @@ fn sell_allows_under_construction_and_reconstructing() {
     if let Some(o) = logic.host_object_mut(recon) {
         o.set_status_under_construction(true);
         o.set_status_reconstructing(true);
-        o.construction.percent = 0.3;
+        o.work.construction.percent = 0.3;
     }
     assert!(logic.start_sell_object(recon).unwrap());
     assert!(logic.is_object_being_sold(recon));
@@ -267,8 +267,8 @@ fn sell_process_scaffold_sold_model_and_refund() {
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSPower)
         .set_health(500.0);
-    st.build_cost.supplies = 800;
-    logic.templates.insert("AmericaPowerPlant".into(), st);
+    st.construction.build_cost.supplies = 800;
+    logic.definitions.templates.insert("AmericaPowerPlant".into(), st);
     let id = logic
         .create_object(
             "AmericaPowerPlant",
@@ -278,7 +278,7 @@ fn sell_process_scaffold_sold_model_and_refund() {
         .expect("pp");
     if let Some(o) = logic.host_object_mut(id) {
         o.set_status_under_construction(false);
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
         o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut_by_team(Team::USA) {
@@ -291,7 +291,7 @@ fn sell_process_scaffold_sold_model_and_refund() {
     assert!(o.status.sold);
     assert!(o.status.unselectable);
     assert!(!o.status.selected);
-    assert!((o.construction.percent - 0.999).abs() < 1e-4);
+    assert!((o.work.construction.percent - 0.999).abs() < 1e-4);
     assert!(host_model_condition_has(
         o.model_condition_bits,
         partially_constructed_model_bit()
@@ -310,7 +310,7 @@ fn sell_process_scaffold_sold_model_and_refund() {
     // decrement 1/90 per frame after scaffold → ~135 frames after scaffold.
     use generals_sim::production::{SALE_ANIMATION_FRAMES, SALE_SCAFFOLD_FRAMES};
     for _ in 0..(SALE_SCAFFOLD_FRAMES + SALE_ANIMATION_FRAMES + 60) {
-        logic.frame = logic.frame.saturating_add(1);
+        logic.timing.frame = logic.timing.frame.saturating_add(1);
         logic.update_sell_list();
         // C++ processDestroyList residual after BuildAssistant::update.
         logic.process_destroy_list();
@@ -340,7 +340,7 @@ fn actively_constructing_bit_on_dozer_and_factory() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();
     // A live session runs past frame 0 (the Dozer machine picks its request next update).
-    logic.frame = 10;
+    logic.timing.frame = 10;
     admit_retail_production_energy_rules(&mut logic);
     // Every Object is born controlled by a Player.
     ensure_test_player_for_team(&mut logic, Team::USA);
@@ -382,15 +382,15 @@ fn actively_constructing_bit_on_dozer_and_factory() {
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
         o.set_status_under_construction(false);
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
         // create_object attaches no BuildingData; producer queue needs it or
         // the push below is a silent no-op (C++ ProductionUpdate owns it).
-        if o.building_data.is_none() {
-            o.building_data = Some(Box::new(crate::game_logic::buildings::BuildingData::new(
+        if o.work.building_data.is_none() {
+            o.work.building_data = Some(Box::new(crate::game_logic::buildings::BuildingData::new(
                 crate::game_logic::buildings::BuildingType::Barracks,
             )));
         }
-        if let Some(bd) = o.building_data.as_mut() {
+        if let Some(bd) = o.work.building_data.as_mut() {
             // Non-empty queue residual for factory ACTIVELY_CONSTRUCTING.
             bd.production_queue
                 .push(crate::game_logic::buildings::ProductionItem {
@@ -418,7 +418,7 @@ fn actively_constructing_bit_on_dozer_and_factory() {
         .expect("scaffold");
     if let Some(site) = logic.host_object_mut(sid) {
         site.set_status_under_construction(true);
-        site.construction.percent = 0.0;
+        site.work.construction.percent = 0.0;
     }
     let resumed = logic.resume_construction(&[did], sid).expect("resume");
     assert!(
@@ -433,7 +433,7 @@ fn actively_constructing_bit_on_dozer_and_factory() {
     for _ in 0..300 {
         if logic
             .host_object(did)
-            .is_some_and(|o| o.dozer_tasks.build_sub_task
+            .is_some_and(|o| o.work.dozer_tasks.build_sub_task
                 == generals_sim::dozer::DozerBuildSubTask::DoBuildAtDock)
         {
             break;
@@ -459,7 +459,7 @@ fn actively_constructing_bit_on_dozer_and_factory() {
         .dozer_cancel_current_task_from_player(did)
         .expect("cancel the entered BUILD task");
     if let Some(o) = logic.host_object_mut(bid) {
-        if let Some(bd) = o.building_data.as_mut() {
+        if let Some(bd) = o.work.building_data.as_mut() {
             bd.production_queue.clear();
         }
     }
@@ -488,15 +488,15 @@ fn scaffold_model_conditions_follow_cpp_placement_start_and_completion() {
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSPower)
         .set_health(500.0);
-    st.build_time = 10.0;
-    logic.templates.insert("AmericaPowerPlant".into(), st);
+    st.construction.build_time = 10.0;
+    logic.definitions.templates.insert("AmericaPowerPlant".into(), st);
     let mut dozer_t = ThingTemplate::new("AmericaVehicleDozer");
     dozer_t
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Worker)
         .set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleDozer".into(), dozer_t);
     let sid = logic
         .create_object(
@@ -507,7 +507,7 @@ fn scaffold_model_conditions_follow_cpp_placement_start_and_completion() {
         .expect("pp");
     if let Some(o) = logic.host_object_mut(sid) {
         o.set_status_under_construction(true);
-        o.construction.percent = 0.0;
+        o.work.construction.percent = 0.0;
     }
     // C++ DozerAIUpdate::construct and WorkerAIUpdate::construct.
     if let Some(o) = logic.host_object_mut(sid) {
@@ -573,13 +573,13 @@ fn construction_complete_radar_and_production_door_cycle() {
         .add_kind_of(KindOf::Worker)
         .set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleDozer".into(), dozer_t);
     let mut st = ThingTemplate::new("AmericaBarracks");
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    logic.templates.insert("AmericaBarracks".into(), st);
+    logic.definitions.templates.insert("AmericaBarracks".into(), st);
     let did = logic
         .create_object(
             "AmericaVehicleDozer",
@@ -607,7 +607,7 @@ fn construction_complete_radar_and_production_door_cycle() {
     );
 
     // Door cycle residual on producer.
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some(b) = logic.host_object_mut(bid) {
         b.start_production_door_cycle(frame);
     }
@@ -618,7 +618,7 @@ fn construction_complete_radar_and_production_door_cycle() {
         b.model_condition_bits,
         door_1_opening_model_bit()
     ));
-    assert_eq!(b.production.production_doors.phases[0], 1);
+    assert_eq!(b.work.production.production_doors.phases[0], 1);
     let _ = did;
 }
 
@@ -633,13 +633,13 @@ fn construction_complete_does_not_queue_invented_building_complete() {
         .add_kind_of(KindOf::Worker)
         .set_health(200.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleDozer".into(), dozer_t);
     let mut st = ThingTemplate::new("AmericaBarracks");
     st.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    logic.templates.insert("AmericaBarracks".into(), st);
+    logic.definitions.templates.insert("AmericaBarracks".into(), st);
     let _did = logic
         .create_object(
             "AmericaVehicleDozer",

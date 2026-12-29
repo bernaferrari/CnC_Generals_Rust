@@ -30,14 +30,14 @@ impl GameLogic {
         if caster.is_disabled() {
             return Ok(false);
         }
-        let Some(destination) = caster.team_instance_id else {
+        let Some(destination) = caster.identity.team_instance_id else {
             return Ok(false);
         };
         // C++ DefectorSpecialPower.cpp:104-108: pass SpecialPowerTemplate::getDetectionTime().
         let detection_frames = caster
             .thing()
             .template
-            .defector_detection_frames
+            .powers.defector_detection_frames
             .unwrap_or(DEFECTOR_DETECTION_FRAMES);
         let Some(victim) = self.objects.get(&victim_id) else {
             return Ok(false);
@@ -45,7 +45,7 @@ impl GameLogic {
         if !victim.is_alive() || victim.is_kind_of(KindOf::Structure) {
             return Ok(false);
         }
-        let Some(source) = victim.team_instance_id else {
+        let Some(source) = victim.identity.team_instance_id else {
             return Ok(false);
         };
         // ActionManager.cpp:1696–1710 requires the actual team relationship.
@@ -62,7 +62,7 @@ impl GameLogic {
         )? {
             return Ok(false);
         }
-        self.tactical_powers.defector_special
+        self.special_ops.tactical_powers.defector_special
             .record(victim_id.0, detection_frames);
         Ok(true)
     }

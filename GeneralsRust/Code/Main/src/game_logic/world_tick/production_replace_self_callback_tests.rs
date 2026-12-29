@@ -9,7 +9,7 @@ fn world() -> (GameLogic, ObjectId) {
     logic.add_player(Player::new(0, Team::USA, "Owner", true));
     for name in ["ReplaceSelfFactory", "ReplaceSelfUnit"] {
         logic
-            .templates
+            .definitions.templates
             .insert(name.to_string(), ThingTemplate::new(name));
     }
     let producer = logic
@@ -38,7 +38,7 @@ fn complete(logic: &mut GameLogic, producer: ObjectId) -> ObjectId {
     logic
         .host_objects()
         .registered_values()
-        .find(|o| o.template_name == "ReplaceSelfUnit")
+        .find(|o| o.identity.template_name == "ReplaceSelfUnit")
         .map(|o| o.id)
         .expect("newborn survives")
 }
@@ -50,21 +50,21 @@ fn replace_self_creation_callback_invalidates_producer_birth_receipt() {
     spawn_callback_hook::clear();
     let unit = complete(&mut control, producer);
     let u = control.host_object(unit).unwrap();
-    assert_eq!(u.producer_id, Some(producer));
+    assert_eq!(u.work.producer_id, Some(producer));
     assert!((u.get_orientation() - 1.25).abs() < 1e-4);
 
     // Replace-self: callback swaps the producer for a new birth at same ID.
     let (mut replaced, producer) = world();
     spawn_callback_hook::install(|logic, producer, _newborn| {
         let mut replacement = logic.objects.remove(&producer).unwrap();
-        replacement.visual_draw_identity_token = std::sync::Arc::new(());
+        replacement.display.visual_draw_identity_token = std::sync::Arc::new(());
         logic.objects.insert(producer, replacement);
     });
     let unit = complete(&mut replaced, producer);
     spawn_callback_hook::clear();
     let u = replaced.host_object(unit).unwrap();
     assert_eq!(
-        u.producer_id, None,
+        u.work.producer_id, None,
         "newborn must not attach to a replacement factory at the same id"
     );
     assert!(

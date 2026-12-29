@@ -21,7 +21,7 @@ fn arm_guard(object: &mut crate::game_logic::Object) {
 }
 
 fn mark_guard_scan_due(logic: &mut GameLogic, id: crate::game_logic::ObjectId) {
-    let scan_deadline = logic.frame;
+    let scan_deadline = logic.timing.frame;
     logic
         .unit_ai_runtime_mut(id)
         .expect("unit")

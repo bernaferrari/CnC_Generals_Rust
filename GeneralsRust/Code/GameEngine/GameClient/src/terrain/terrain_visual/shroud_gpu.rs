@@ -45,7 +45,7 @@ impl TerrainVisualImpl {
 
     fn create_shroud_overlay_pipelines(&mut self, device: &wgpu::Device) -> TerrainResult<()> {
         let memory = self.ground_memory_layout(device);
-        let Some(camera_layout) = self.terrain_camera_bind_group_layout.as_ref() else {
+        let Some(camera_layout) = self.gpu.terrain_camera_bind_group_layout.as_ref() else {
             return Err(TerrainError::GPUError(
                 "camera layout required for shroud overlay".into(),
             ));
@@ -126,15 +126,15 @@ impl TerrainVisualImpl {
         // C++ HeightMap.cpp:2138 replays the same terrain VB under the
         // W3DShroud material pass after roads and terrain tracks.
         // The destination view and binding belong to the same device as these pipelines.
-        self.shroud_gpu = ShroudGpuState::default();
-        self.shroud_gpu.terrain_pipeline = Some(make(
+        self.overlays.shroud_gpu = ShroudGpuState::default();
+        self.overlays.shroud_gpu.terrain_pipeline = Some(make(
             "ST_SHROUD terrain",
             std::mem::size_of::<TerrainVertex>() as u64,
             wgpu::CompareFunction::LessEqual,
             "fs_ground",
         ));
         // Water does not write Z — C++ forces LESSEQUAL on the extra shroud pass.
-        self.shroud_gpu.water_pipeline = Some(make(
+        self.overlays.shroud_gpu.water_pipeline = Some(make(
             "ST_SHROUD water",
             std::mem::size_of::<WaterGpuVertex>() as u64,
             wgpu::CompareFunction::LessEqual,
@@ -142,7 +142,7 @@ impl TerrainVisualImpl {
         ));
         // W3DWaterTracks.cpp:869-896 uses _PresetAlphaShader with the
         // projected shroud as a second source texture, even on additive maps.
-        if let Some(water) = self.water_texture_bind_group_layout.as_ref() {
+        if let Some(water) = self.water_gpu.water_texture_bind_group_layout.as_ref() {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("Water track shroud layout"),
                 bind_group_layouts: &[
@@ -167,17 +167,17 @@ impl TerrainVisualImpl {
                     include_str!("../shaders/water_tracks.wgsl"),
                 ).into()),
             });
-            self.shroud_gpu.wake_pipeline = Some(Self::build_water_pipeline(
+            self.overlays.shroud_gpu.wake_pipeline = Some(Self::build_water_pipeline(
                 device, &layout, &shader, "fs_track", "Water track alpha", wgpu::BlendState::ALPHA_BLENDING,
             ));
         }
-        self.shroud_gpu.road_pipeline = Some(make(
+        self.overlays.shroud_gpu.road_pipeline = Some(make(
             "ST_SHROUD bridges",
             std::mem::size_of::<OverlayGpuVertex>() as u64,
             wgpu::CompareFunction::LessEqual,
             "fs_main",
         ));
-        self.shroud_gpu.params = Some(device.create_buffer(&wgpu::BufferDescriptor {
+        self.overlays.shroud_gpu.params = Some(device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ST_SHROUD params"),
             size: 48,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
@@ -216,15 +216,15 @@ impl TerrainVisualImpl {
                 view_formats: &[],
             })
             .create_view(&Default::default());
-        self.shroud_gpu.neutral_bind_group = Some(Self::make_shroud_bind_group(
+        self.overlays.shroud_gpu.neutral_bind_group = Some(Self::make_shroud_bind_group(
             device,
             &bind_layout,
             &neutral_view,
             &sampler,
             &neutral_params,
         ));
-        self.shroud_gpu.bind_layout = Some(bind_layout);
-        self.shroud_gpu.sampler = Some(sampler);
+        self.overlays.shroud_gpu.bind_layout = Some(bind_layout);
+        self.overlays.shroud_gpu.sampler = Some(sampler);
         Ok(())
     }
 
@@ -262,42 +262,42 @@ impl TerrainVisualImpl {
         extent: (u32, u32),
         cells: &[u8],
     ) -> Option<(&Arc<TextureView>, &Arc<Sampler>)> {
-        let texture = self.shroud_gpu.dest_texture.as_ref()?;
+        let texture = self.overlays.shroud_gpu.dest_texture.as_ref()?;
         // WGPU object IDs can compare equal across independent instances.
         // Match the device owner actually shared with the render pipeline.
-        let receiving_device = self.device.as_ref()?;
-        let current = self.overlay.shroud_cells.as_ref();
+        let receiving_device = self.gpu.device.as_ref()?;
+        let current = self.overlays.overlay.shroud_cells.as_ref();
         if !Arc::ptr_eq(receiving_device, device)
-            || self.shroud_gpu.dirty
-            || self.shroud_gpu.bind_group.is_none()
+            || self.overlays.shroud_gpu.dirty
+            || self.overlays.shroud_gpu.bind_group.is_none()
             || (texture.width(), texture.height()) != extent
             || (!std::ptr::eq(current, cells) && current != cells)
         {
             return None;
         }
         Some((
-            self.shroud_gpu.dest_view.as_ref()?,
-            self.shroud_gpu.sampler.as_ref()?,
+            self.overlays.shroud_gpu.dest_view.as_ref()?,
+            self.overlays.shroud_gpu.sampler.as_ref()?,
         ))
     }
 
     /// Upload the changed projected mask. Returns the number of mask bytes queued.
     fn sync_shroud_dest_texture(&mut self) -> usize {
-        if !self.shroud_gpu.dirty && self.shroud_gpu.bind_group.is_some() {
+        if !self.overlays.shroud_gpu.dirty && self.overlays.shroud_gpu.bind_group.is_some() {
             return 0;
         }
         let (Some(device), Some(queue), Some(layout), Some(sampler), Some(buf)) = (
-            self.device.clone(),
-            self.queue.clone(),
-            self.shroud_gpu.bind_layout.clone(),
-            self.shroud_gpu.sampler.clone(),
-            self.shroud_gpu.params.clone(),
+            self.gpu.device.clone(),
+            self.gpu.queue.clone(),
+            self.overlays.shroud_gpu.bind_layout.clone(),
+            self.overlays.shroud_gpu.sampler.clone(),
+            self.overlays.shroud_gpu.params.clone(),
         ) else {
             return 0;
         };
-        let width = self.overlay.shroud_width.max(0) as u32;
-        let height = self.overlay.shroud_height.max(0) as u32;
-        let cells = Arc::clone(&self.overlay.shroud_cells);
+        let width = self.overlays.overlay.shroud_width.max(0) as u32;
+        let height = self.overlays.overlay.shroud_height.max(0) as u32;
+        let cells = Arc::clone(&self.overlays.overlay.shroud_cells);
         let enabled = width > 0 && height > 0 && !cells.is_empty();
         let (w, h) = if enabled { (width, height) } else { (1, 1) };
         let texel_count = w as usize * h as usize;
@@ -316,7 +316,7 @@ impl TerrainVisualImpl {
             depth_or_array_layers: 1,
         };
         let need_new = self
-            .shroud_gpu
+            .overlays.shroud_gpu
             .dest_texture
             .as_ref()
             .is_none_or(|texture| texture.width() != w || texture.height() != h);
@@ -332,17 +332,17 @@ impl TerrainVisualImpl {
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             });
-            self.shroud_gpu.dest_view = Some(Arc::new(texture.create_view(&Default::default())));
-            self.shroud_gpu.dest_texture = Some(texture);
-            self.shroud_gpu.bind_group = None;
+            self.overlays.shroud_gpu.dest_view = Some(Arc::new(texture.create_view(&Default::default())));
+            self.overlays.shroud_gpu.dest_texture = Some(texture);
+            self.overlays.shroud_gpu.bind_group = None;
         }
         let (Some(texture), Some(view)) = (
-            self.shroud_gpu.dest_texture.clone(),
-            self.shroud_gpu.dest_view.clone(),
+            self.overlays.shroud_gpu.dest_texture.clone(),
+            self.overlays.shroud_gpu.dest_view.clone(),
         ) else {
             return 0;
         };
-        let changed_cells = self.shroud_gpu.changed_cells.take();
+        let changed_cells = self.overlays.shroud_gpu.changed_cells.take();
         let rect = if need_new {
             Some(ShroudRect { min: [0, 0], end: [w, h] })
         } else {
@@ -371,12 +371,12 @@ impl TerrainVisualImpl {
             }
         }
         let faded = self.sync_shroud_fade(enabled, w, h, &pixels, rect);
-        let tint = self.overlay.shroud_tint.unwrap_or([255; 3]);
+        let tint = self.overlays.overlay.shroud_tint.unwrap_or([255; 3]);
         let tint = tint.map(|channel| f32::from(channel) / 255.0);
         let params = [
-            self.overlay.shroud_origin[0],
-            self.overlay.shroud_origin[1],
-            self.overlay.shroud_cell_size.max(1.0),
+            self.overlays.overlay.shroud_origin[0],
+            self.overlays.overlay.shroud_origin[1],
+            self.overlays.overlay.shroud_cell_size.max(1.0),
             if enabled { 1.0 } else { 0.0 },
             w as f32,
             h as f32,
@@ -385,23 +385,23 @@ impl TerrainVisualImpl {
             tint[0],
             tint[1],
             tint[2],
-            if self.overlay.chart_unexplored_ground { 1.0 } else { 0.0 },
+            if self.overlays.overlay.chart_unexplored_ground { 1.0 } else { 0.0 },
         ];
         let param_bits = params.map(f32::to_bits);
-        if self.shroud_gpu.uploaded_params != Some(param_bits) {
+        if self.overlays.shroud_gpu.uploaded_params != Some(param_bits) {
             queue.write_buffer(&buf, 0, bytemuck::bytes_of(&params));
-            self.shroud_gpu.uploaded_params = Some(param_bits);
+            self.overlays.shroud_gpu.uploaded_params = Some(param_bits);
         }
-        if self.shroud_gpu.bound_faded != faded {
-            self.shroud_gpu.bind_group = None;
+        if self.overlays.shroud_gpu.bound_faded != faded {
+            self.overlays.shroud_gpu.bind_group = None;
         }
-        if self.shroud_gpu.bind_group.is_none() {
-            let view = if faded { self.shroud_gpu.fade_view.as_ref().unwrap_or(&view) } else { &view };
-            self.shroud_gpu.bind_group =
+        if self.overlays.shroud_gpu.bind_group.is_none() {
+            let view = if faded { self.overlays.shroud_gpu.fade_view.as_ref().unwrap_or(&view) } else { &view };
+            self.overlays.shroud_gpu.bind_group =
                 Some(Self::make_shroud_bind_group(&device, &layout, view, &sampler, &buf));
-            self.shroud_gpu.bound_faded = faded;
+            self.overlays.shroud_gpu.bound_faded = faded;
         }
-        self.shroud_gpu.dirty = false;
+        self.overlays.shroud_gpu.dirty = false;
         uploaded
     }
 
@@ -416,10 +416,10 @@ impl TerrainVisualImpl {
         pixels: &[u8],
         changed: Option<ShroudRect>,
     ) -> bool {
-        let (Some(device), Some(queue)) = (self.device.as_ref(), self.queue.as_ref()) else {
+        let (Some(device), Some(queue)) = (self.gpu.device.as_ref(), self.gpu.queue.as_ref()) else {
             return false;
         };
-        let gpu = &mut self.shroud_gpu;
+        let gpu = &mut self.overlays.shroud_gpu;
         if !enabled {
             gpu.fade_texture = None;
             gpu.fade_view = None;
@@ -453,13 +453,13 @@ impl TerrainVisualImpl {
     /// Per presented frame, by real elapsed time. The exact mask, the
     /// particles' lookup and the dirty state are untouched.
     pub(crate) fn advance_shroud_fade(&mut self) {
-        let dt = self.shroud_gpu.field.frame_seconds();
+        let dt = self.overlays.shroud_gpu.field.frame_seconds();
         self.advance_shroud_fade_by(dt);
     }
 
     fn advance_shroud_fade_by(&mut self, dt: f32) {
-        let gpu = &mut self.shroud_gpu;
-        let (Some(queue), Some(texture)) = (self.queue.as_ref(), gpu.fade_texture.as_ref()) else {
+        let gpu = &mut self.overlays.shroud_gpu;
+        let (Some(queue), Some(texture)) = (self.gpu.queue.as_ref(), gpu.fade_texture.as_ref()) else {
             return;
         };
         if gpu.field.settled() {
@@ -473,20 +473,20 @@ impl TerrainVisualImpl {
     /// W3DWater.cpp:2906-2918 applies the secondary pass after the
     /// corresponding color draw. Terrain and wakes have their own shroud.
     fn record_shroud_water_pass(&self, pass: &mut RenderPass<'_>) {
-        if self.overlay.shroud_cells.is_empty() {
+        if self.overlays.overlay.shroud_cells.is_empty() {
             return;
         }
         let (Some(pipeline), Some(camera), Some(shroud)) = (
-            self.shroud_gpu.water_pipeline.as_ref(),
-            self.terrain_camera_bind_group.as_ref(),
-            self.shroud_gpu.bind_group.as_ref(),
+            self.overlays.shroud_gpu.water_pipeline.as_ref(),
+            self.gpu.terrain_camera_bind_group.as_ref(),
+            self.overlays.shroud_gpu.bind_group.as_ref(),
         ) else {
             return;
         };
         let meshes = self
-            .water_plane
+            .water.water_plane
             .iter()
-            .chain(self.polygon_water_meshes.iter().filter(|mesh| mesh.river));
+            .chain(self.water.polygon_water_meshes.iter().filter(|mesh| mesh.river));
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, camera, &[]);
         pass.set_bind_group(1, shroud, &[]);
@@ -498,14 +498,14 @@ impl TerrainVisualImpl {
     }
 
     fn record_shroud_ground_pass(&self, pass: &mut RenderPass<'_>, visible: &[ChunkId]) {
-        if self.overlay.shroud_cells.is_empty() {
+        if self.overlays.overlay.shroud_cells.is_empty() {
             return;
         }
         let (Some(terrain_pipeline), Some(road_pipeline), Some(camera), Some(shroud)) = (
-            self.shroud_gpu.terrain_pipeline.as_ref(),
-            self.shroud_gpu.road_pipeline.as_ref(),
-            self.terrain_camera_bind_group.as_ref(),
-            self.shroud_gpu.bind_group.as_ref(),
+            self.overlays.shroud_gpu.terrain_pipeline.as_ref(),
+            self.overlays.shroud_gpu.road_pipeline.as_ref(),
+            self.gpu.terrain_camera_bind_group.as_ref(),
+            self.overlays.shroud_gpu.bind_group.as_ref(),
         ) else {
             return;
         };
@@ -530,18 +530,18 @@ impl TerrainVisualImpl {
         pass.set_bind_group(0, camera, &[]);
         pass.set_bind_group(1, shroud, &[]);
         let ground_overlays = self
-            .road_meshes
+            .roads.road_meshes
             .iter()
             .map(|mesh| &mesh.draw)
             .filter(|mesh| {
                 mesh.diffuse_mode != RoadDiffuseMode::AuthoredRoad
-                    || !self.road_named_bind_groups.contains_key(mesh.texture_key.as_ref())
+                    || !self.roads.road_named_bind_groups.contains_key(mesh.texture_key.as_ref())
             })
-            .chain(self.bridge_meshes.iter())
+            .chain(self.bridges.bridge_meshes.iter())
             // Scorches now use the same non-depth-writing path as authored roads.
-            .chain(self.prop_meshes.iter())
-            .chain(self.flat_lod_meshes.iter())
-            .chain(self.smudge_mesh.iter());
+            .chain(self.objects.prop_meshes.iter())
+            .chain(self.viewport.flat_lod_meshes.iter())
+            .chain(self.tracks.smudge_mesh.iter());
         for mesh in ground_overlays {
             pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
             pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);

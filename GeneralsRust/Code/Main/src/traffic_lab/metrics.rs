@@ -52,7 +52,7 @@ impl FormationGoals {
         {
             if let Some(post) = world
                 .host_object(actor.id)
-                .and_then(|o| o.navigation.requested_destination)
+                .and_then(|o| o.motion.navigation.requested_destination)
                 && world.is_formation_post(actor.id, post)
             {
                 goals.active.insert(actor.id, post.xz());

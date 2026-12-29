@@ -10,7 +10,7 @@ fn box_footprint_steps_use_source_real_to_int_ceil() {
     let mut g = open_grid(12, 12);
     let mut template = ThingTemplate::new("IntegralBox");
     template.add_kind_of(KindOf::Structure).set_health(100.0);
-    template.geometry_info = HostGeometryInfo {
+    template.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Box,
         authored: true,
         major_radius: 5.0,
@@ -42,7 +42,7 @@ fn rotated_wall_stamps_match_the_physical_hull_and_clear_on_removal() {
     use crate::game_logic::{HostGeometryInfo, HostGeometryType, KindOf, Object, ObjectId, Team, ThingTemplate};
     let mut template = ThingTemplate::new("LongWall");
     template.add_kind_of(KindOf::Structure).set_health(100.0);
-    template.geometry_info = HostGeometryInfo {
+    template.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Box,
         authored: true,
         major_radius: 45.0,

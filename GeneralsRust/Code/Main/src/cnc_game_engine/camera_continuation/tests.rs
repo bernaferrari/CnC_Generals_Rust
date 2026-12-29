@@ -176,7 +176,7 @@ fn native_v1_repeat_training_keeps_paid_queue_and_rebinds_new_epoch() {
     let loaded = saved.restore(&world, (7, 0));
     assert!(loaded.enabled((7, 0), id, "TestInfantry"));
     assert!(!loaded.enabled((1, 0), id, "TestInfantry"));
-    let factory = world.host_object(id).unwrap().building_data.as_ref().unwrap();
+    let factory = world.host_object(id).unwrap().work.building_data.as_ref().unwrap();
     assert_eq!(factory.production_queue.len(), 1);
     assert!(world.command_queue.is_empty());
     assert_eq!(world.get_player(0).unwrap().resources.supplies, 0);
@@ -184,10 +184,10 @@ fn native_v1_repeat_training_keeps_paid_queue_and_rebinds_new_epoch() {
 
 /// Bind the synthetic native fixture to the same owner used for the world record.
 pub(super) fn fixture_on_owner(state: &mut CameraState, world: &mut crate::game_logic::GameLogic) {
-    state.admit_session_camera_fields(&mut world.session_view.camera);
-    world.session_view.target = state.camera_target;
-    world.session_view.camera.view_matrix = state.completed_view();
-    let inverse = world.session_view.camera.view_matrix.inverse();
+    state.admit_session_camera_fields(&mut world.view.session_view.camera);
+    world.view.session_view.target = state.camera_target;
+    world.view.session_view.camera.view_matrix = state.completed_view();
+    let inverse = world.view.session_view.camera.view_matrix.inverse();
     state.completed_eye = inverse.transform_point3(Vec3::ZERO);
     state.completed_forward = inverse.transform_vector3(Vec3::NEG_Z);
     state.completed_up = inverse.transform_vector3(Vec3::Y);
@@ -432,7 +432,7 @@ fn native_v1_blueprints_roundtrip_and_clear_on_same_slot_overwrite() {
         let info = archive_info(kind);
         // Reuse both the slot and timestamp. Only the archive owns its plans.
         for populated in [true, false] {
-            let mut native = record_for_camera(&state, &world.session_view.camera);
+            let mut native = record_for_camera(&state, &world.view.session_view.camera);
             if populated {
                 native.1.blueprints = BlueprintContinuation::Plans(expected.clone());
             }
@@ -494,7 +494,7 @@ fn native_camera_continuation_actual_archives_use_one_canonical_pose() {
                         }),
                         camera_continuation: Some(record_for_camera(
                             state,
-                            &world.session_view.camera,
+                            &world.view.session_view.camera,
                         )),
                         control_groups: None,
                     }),

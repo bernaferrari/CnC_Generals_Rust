@@ -1022,7 +1022,7 @@ impl UnitControlSystem {
             if let Some(obj) = logic.objects.get_mut(&object_id) {
                 obj.set_guard_position(
                     None,
-                    logic.frame,
+                    logic.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut logic.queued_audio_events),
                 );
             }
@@ -1047,7 +1047,7 @@ impl UnitControlSystem {
             if let Some(obj) = logic.objects.get_mut(&object_id) {
                 obj.set_guard_target(
                     None,
-                    logic.frame,
+                    logic.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut logic.queued_audio_events),
                 );
             }
@@ -1133,7 +1133,7 @@ mod tests {
         t.add_kind_of(KindOf::Infantry);
         t.add_kind_of(KindOf::Selectable);
         t.add_kind_of(KindOf::Attackable);
-        logic.templates.insert("Ranger".into(), t);
+        logic.definitions.templates.insert("Ranger".into(), t);
         let id = logic
             .create_object("Ranger", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
             .expect("id");
@@ -1152,7 +1152,7 @@ mod tests {
             let mut t = ThingTemplate::new("SelC");
             t.set_health(100.0);
             t.add_kind_of(KindOf::Selectable);
-            logic.templates.insert("SelC".into(), t);
+            logic.definitions.templates.insert("SelC".into(), t);
         }
         let id = logic
             .create_object("SelC", Team::USA, glam::Vec3::new(10.0, 0.0, 20.0))
@@ -1177,11 +1177,11 @@ mod tests {
         let cfg = golden_skirmish_config("SelSimilarPres");
         apply_skirmish_config(&mut logic, &cfg).expect("cfg");
         for name in ["SimA", "SimB"] {
-            if !logic.templates.contains_key(name) {
+            if !logic.definitions.templates.contains_key(name) {
                 let mut t = ThingTemplate::new(name);
                 t.set_health(100.0);
                 t.add_kind_of(KindOf::Selectable);
-                logic.templates.insert(name.into(), t);
+                logic.definitions.templates.insert(name.into(), t);
             }
         }
         let a1 = logic
@@ -1196,7 +1196,7 @@ mod tests {
         let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         // Live renames one SimA to poison live dual-read if used.
         if let Some(obj) = logic.host_object_mut(a2) {
-            obj.template_name = "Poisoned".into();
+            obj.identity.template_name = "Poisoned".into();
         }
         let mut ctl = UnitControlSystem::new((800.0, 600.0), Team::USA, 0);
         ctl.set_presentation_frame(Some(frame));
@@ -1256,12 +1256,12 @@ mod tests {
         t.set_health(1000.0);
         t.add_kind_of(KindOf::Structure);
         t.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("WarFactory".into(), t);
+        logic.definitions.templates.insert("WarFactory".into(), t);
         let mut u = ThingTemplate::new("Ranger");
         u.set_health(100.0);
         u.add_kind_of(KindOf::Infantry);
         u.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("Ranger".into(), u);
+        logic.definitions.templates.insert("Ranger".into(), u);
         let bid = logic
             .create_object("WarFactory", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
             .expect("b");
@@ -1286,17 +1286,17 @@ mod tests {
         factory.set_health(1000.0);
         factory.add_kind_of(KindOf::Structure);
         factory.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("WarFactory".into(), factory);
+        logic.definitions.templates.insert("WarFactory".into(), factory);
         let mut firebase = ThingTemplate::new("AmericaFireBase");
         firebase.set_health(1000.0);
         firebase.add_kind_of(KindOf::Structure);
         firebase.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("AmericaFireBase".into(), firebase);
+        logic.definitions.templates.insert("AmericaFireBase".into(), firebase);
         let mut ranger = ThingTemplate::new("Ranger");
         ranger.set_health(100.0);
         ranger.add_kind_of(KindOf::Infantry);
         ranger.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("Ranger".into(), ranger);
+        logic.definitions.templates.insert("Ranger".into(), ranger);
         let factory_id = logic
             .create_object("WarFactory", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
             .expect("factory");
@@ -1352,19 +1352,19 @@ mod tests {
         barracks.set_health(1000.0);
         barracks.add_kind_of(KindOf::Structure);
         barracks.add_kind_of(KindOf::Attackable);
-        logic.templates.insert("ChinaBarracks".into(), barracks);
+        logic.definitions.templates.insert("ChinaBarracks".into(), barracks);
         let mut ranger = ThingTemplate::new("ChinaRanger");
         ranger.set_health(100.0);
         ranger.add_kind_of(KindOf::Infantry);
         ranger.add_kind_of(KindOf::Attackable);
         ranger.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("ChinaRanger".into(), ranger);
+        logic.definitions.templates.insert("ChinaRanger".into(), ranger);
         let mut usa = ThingTemplate::new("UsaRanger");
         usa.set_health(100.0);
         usa.add_kind_of(KindOf::Infantry);
         usa.add_kind_of(KindOf::Selectable);
         usa.add_kind_of(KindOf::Attackable);
-        logic.templates.insert("UsaRanger".into(), usa);
+        logic.definitions.templates.insert("UsaRanger".into(), usa);
         let _friendly = logic
             .create_object("UsaRanger", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
             .expect("usa");
@@ -1434,7 +1434,7 @@ mod tests {
         t.set_health(100.0);
         t.add_kind_of(KindOf::Infantry);
         t.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("RangerB".into(), t);
+        logic.definitions.templates.insert("RangerB".into(), t);
         let id2 = logic
             .create_object("RangerB", Team::USA, glam::Vec3::new(3.0, 0.0, 0.0))
             .unwrap();
@@ -1483,7 +1483,7 @@ mod tests {
             t.add_kind_of(KindOf::Infantry);
             t.add_kind_of(KindOf::Selectable);
             t.add_kind_of(KindOf::Attackable);
-            logic.templates.insert(name.into(), t);
+            logic.definitions.templates.insert(name.into(), t);
         };
         make("LocalRanger");
         make("AllyRedGuard");
@@ -1552,7 +1552,7 @@ mod tests {
         let mut t = ThingTemplate::new("UIBeacon");
         t.set_health(100.0);
         t.add_kind_of(KindOf::AlwaysSelectable);
-        logic.templates.insert("UIBeacon".into(), t);
+        logic.definitions.templates.insert("UIBeacon".into(), t);
         let id = logic
             .create_object("UIBeacon", Team::USA, glam::Vec3::ZERO)
             .expect("beacon");
@@ -1639,12 +1639,12 @@ mod tests {
         t.add_kind_of(KindOf::Infantry);
         t.add_kind_of(KindOf::Selectable);
         t.add_kind_of(KindOf::Attackable);
-        logic.templates.insert("StealthRebel".into(), t);
+        logic.definitions.templates.insert("StealthRebel".into(), t);
         let mut mine = ThingTemplate::new("LocalRanger");
         mine.set_health(100.0);
         mine.add_kind_of(KindOf::Infantry);
         mine.add_kind_of(KindOf::Selectable);
-        logic.templates.insert("LocalRanger".into(), mine);
+        logic.definitions.templates.insert("LocalRanger".into(), mine);
 
         let enemy = logic
             .create_object_for_player("StealthRebel", 1, glam::Vec3::new(80.0, 0.0, 0.0))

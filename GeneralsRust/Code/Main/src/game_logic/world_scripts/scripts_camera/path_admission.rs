@@ -17,7 +17,7 @@ pub(super) fn admit_camera_chain(
     if !start.is_finite() {
         return Err("non-finite receiving camera path start".into());
     }
-    let owner = world.world_services.terrain();
+    let owner = world.services.world_services.terrain();
     let terrain = owner
         .read()
         .map_err(|_| "receiving camera path terrain poisoned".to_owned())?;

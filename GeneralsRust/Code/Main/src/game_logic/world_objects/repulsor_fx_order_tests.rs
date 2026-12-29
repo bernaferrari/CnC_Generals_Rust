@@ -14,7 +14,7 @@ fn lethal_damage_observes_repulsor_policy_after_actual_fx_callback() {
                 let mut world = GameLogic::new();
                 // ActiveBody.cpp:307 — m_curDamageFX is the session armor
                 // DamageFX definition, not a process-global catalog.
-                world.combat_rules.damage_fx_definitions.add_damage_fx(
+                world.rules.combat_rules.damage_fx_definitions.add_damage_fx(
                     FX.into(),
                     game_engine::common::ini::ini_damage_fx::DamageFX::new(),
                 );
@@ -23,15 +23,15 @@ fn lethal_damage_observes_repulsor_policy_after_actual_fx_callback() {
                 template
                     .add_kind_of(KindOf::CanBeRepulsed)
                     .add_kind_of(KindOf::Infantry);
-                template.armor_sets.push(crate::game_logic::HostArmorSet {
+                template.body.armor_sets.push(crate::game_logic::HostArmorSet {
                     conditions: 0,
                     armor: None,
                     damage_fx: Some(FX.into()),
                 });
                 let id = ObjectId(732);
                 let mut civilian = Object::new(template, id, Team::Neutral);
-                civilian.health.current = 10.0;
-                civilian.health.maximum = 10.0;
+                civilian.active_body_ledger.health.current = 10.0;
+                civilian.active_body_ledger.health.maximum = 10.0;
                 world.objects.insert(id, civilian);
                 let _ =
                     crate::game_logic::host_transition_damage_fx::take_dispatched_armor_damage_fx();
@@ -43,7 +43,7 @@ fn lethal_damage_observes_repulsor_policy_after_actual_fx_callback() {
                 observed = true;
                 let victim = &world.objects[&victim];
                 assert!(victim.status.on_die_started, "onDie precedes DamageFX");
-                assert_eq!(victim.last_damage_fx_done, Some(crate::game_logic::combat::DamageType::Melee));
+                assert_eq!(victim.active_body_ledger.last_damage_fx_done, Some(crate::game_logic::combat::DamageType::Melee));
                 assert!(!victim.status.repulsor, "repulsor mutation follows the FX callback");
                 assert!(crate::game_logic::host_transition_damage_fx::take_dispatched_armor_damage_fx()
                     .contains(&FX.to_string()), "real configured DamageFX dispatch completed");
@@ -57,7 +57,7 @@ fn lethal_damage_observes_repulsor_policy_after_actual_fx_callback() {
                     "read live policy after FX, not ingress policy"
                 );
                 assert_eq!(
-                    world.objects[&id].blocking.repulsor_until_frame,
+                    world.objects[&id].motion.blocking.repulsor_until_frame,
                     if initial { 0 } else { 60 }
                 );
                 assert!(
@@ -83,18 +83,18 @@ fn owned_repulsor_definitions_admit_and_reset_without_touching_another_match() {
             enabled.enable_repulsors = true;
             first.set_ai_definition_base(enabled);
             second.set_ai_definition_base(game_engine::common::ini::AIData::default());
-            let mut draft = first.map_definitions.ai_definitions.map_override_draft();
+            let mut draft = first.definitions.map_definitions.ai_definitions.map_override_draft();
             draft.push_override();
             draft.get_active_mut().unwrap().enable_repulsors = false;
             first.admit_ai_map_overrides(draft).unwrap();
-            assert!(!first.enable_repulsors);
-            assert!(!second.enable_repulsors);
+            assert!(!first.rules.enable_repulsors);
+            assert!(!second.rules.enable_repulsors);
             first.reset();
             assert!(
-                first.enable_repulsors,
+                first.rules.enable_repulsors,
                 "reset restores this owner's authored baseline"
             );
-            assert!(!second.enable_repulsors);
+            assert!(!second.rules.enable_repulsors);
         },
     );
 }

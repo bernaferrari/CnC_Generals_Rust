@@ -10,8 +10,8 @@ impl GameLogic {
         building: &str,
         minimum_cash: i32,
     ) -> Option<OrdinarySupplyBuild> {
-        let ai = self.ai_manager.ai_players.get(&player)?;
-        let toward_enemy = !self.templates.get(building)?.is_authored_cash_generator();
+        let ai = self.behavior.ai_manager.ai_players.get(&player)?;
+        let toward_enemy = !self.definitions.templates.get(building)?.is_authored_cash_generator();
         // Solo AIPlayer::getAiEnemy() returns NULL. The defensive anchor
         // requests the script's enemy only after a warehouse is selected.
         let candidate = self.find_ordinary_supply_warehouse(player, ai.base_center, minimum_cash);
@@ -36,7 +36,7 @@ impl GameLogic {
         enemy: Option<u32>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let Some(ai) = self.ai_manager.ai_players.get(&player) else {
+        let Some(ai) = self.behavior.ai_manager.ai_players.get(&player) else {
             return;
         };
         let Some(warehouse) = self.host_object(build.warehouse) else {
@@ -57,7 +57,7 @@ impl GameLogic {
         position.z -= offset.y;
         if let Some((position, angle)) =
             self.ordinary_supply_build_site(player, building, position, effects)
-            && let Some(ai_player) = self.ai_manager.ai_players.get_mut(&player)
+            && let Some(ai_player) = self.behavior.ai_manager.ai_players.get_mut(&player)
         {
             let row = ordinary_priority_build_row(building, position, angle);
             ai_player.admit_ordinary_supply_row(row, build.warehouse);
@@ -97,18 +97,18 @@ impl GameLogic {
                     if !warehouse.is_kind_of(KindOf::Structure)
                         || !warehouse.is_kind_of(KindOf::SupplySource)
                         || !template
-                            .receiving_client_template
+                            .draw.receiving_client_template
                             .as_ref()
                             .is_some_and(|source| {
                                 source.has_behavior_module("SupplyWarehouseDockUpdate")
                             })
                         || Self::object_relationship_from_owner_to_team_identity(
                             &self.team_factory,
-                            &self.players,
+                            &self.roster.players,
                             Some(player),
                             warehouse.owner_player_id,
-                            warehouse.team_instance_id,
-                            &warehouse.team_instance_name,
+                            warehouse.identity.team_instance_id,
+                            &warehouse.identity.team_instance_name,
                         ) == game_engine::common::game_common::Relationship::Enemies
                     {
                         return None;
@@ -193,8 +193,8 @@ fn authored_supply_build_values_each_receiving_warehouses_stock() {
             ..Default::default()
         });
         world.add_player(Player::new(1, Team::USA, "Builder", true));
-        world.ai_manager.add_ai_player(1, Team::USA, AIDifficulty::Medium);
-        world.ai_manager.ai_players.get_mut(&1).unwrap().base_center = Vec3::ZERO;
+        world.behavior.ai_manager.add_ai_player(1, Team::USA, AIDifficulty::Medium);
+        world.behavior.ai_manager.ai_players.get_mut(&1).unwrap().base_center = Vec3::ZERO;
         let negative = world.create_object("ValueWarehouse", Team::Neutral, Vec3::X * 20.0).unwrap();
         let near = world.create_object("ValueWarehouse", Team::Neutral, Vec3::X * 40.0).unwrap();
         let far = world.create_object("ValueWarehouse", Team::Neutral, Vec3::X * 80.0).unwrap();

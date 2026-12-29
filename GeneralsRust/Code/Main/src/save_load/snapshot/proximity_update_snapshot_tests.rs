@@ -11,15 +11,15 @@ use glam::Vec3;
 #[test]
 fn snapshot_round_trips_flare_gate_and_wall_latch() {
     let mut source = GameLogic::new();
-    source.templates.insert(
+    source.definitions.templates.insert(
         "AmericaJetRaptor".to_string(),
         ThingTemplate::new("AmericaJetRaptor"),
     );
-    source.templates.insert(
+    source.definitions.templates.insert(
         "AmericaCheckpoint".to_string(),
         ThingTemplate::new("AmericaCheckpoint"),
     );
-    source.templates.insert(
+    source.definitions.templates.insert(
         "AmericaWallSegment".to_string(),
         ThingTemplate::new("AmericaWallSegment"),
     );
@@ -45,9 +45,9 @@ fn snapshot_round_trips_flare_gate_and_wall_latch() {
     cm.reaction_armed = true;
     cm.next_volley_frame = 74;
     cm.flare_ids = vec![ObjectId(501), ObjectId(502), ObjectId(503), ObjectId(504)];
-    source.countermeasures.restore_state(raptor, cm);
+    source.special_ops.countermeasures.restore_state(raptor, cm);
     source
-        .countermeasures
+        .special_ops.countermeasures
         .restore_pending_flare_spawns(vec![PendingCountermeasureFlareSpawn {
             aircraft_id: raptor,
             frame: 40,
@@ -112,10 +112,10 @@ fn snapshot_round_trips_flare_gate_and_wall_latch() {
 
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(0, Team::USA, "USA", true));
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
 
     let other_aircraft = ObjectId(700);
-    restored.countermeasures.ensure(other_aircraft).available = 6;
+    restored.special_ops.countermeasures.ensure(other_aircraft).available = 6;
     let saved_gate = snapshot.objects.get_mut(&gate).expect("gate snapshot");
     let checkpoint = saved_gate
         .lifecycle
@@ -133,7 +133,7 @@ fn snapshot_round_trips_flare_gate_and_wall_latch() {
     );
     assert_eq!(
         restored
-            .countermeasures
+            .special_ops.countermeasures
             .get(other_aircraft)
             .expect("existing flares")
             .available,
@@ -156,9 +156,9 @@ fn snapshot_round_trips_flare_gate_and_wall_latch() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .expect("restore");
 
-    assert!(restored.countermeasures.get(other_aircraft).is_none());
+    assert!(restored.special_ops.countermeasures.get(other_aircraft).is_none());
     let loaded_cm = restored
-        .countermeasures
+        .special_ops.countermeasures
         .get(raptor)
         .expect("restored flare registry");
     assert_eq!(loaded_cm.available, 12);
@@ -173,13 +173,13 @@ fn snapshot_round_trips_flare_gate_and_wall_latch() {
         loaded_cm.flare_ids,
         vec![ObjectId(501), ObjectId(502), ObjectId(503), ObjectId(504)]
     );
-    let pending = restored.countermeasures.pending_flare_spawns();
+    let pending = restored.special_ops.countermeasures.pending_flare_spawns();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].aircraft_id, raptor);
     assert_eq!(pending[0].frame, 40);
     assert_eq!(pending[0].volley_index, 1);
     // Post-load ensure must not rebuild a full 20-flare load.
-    assert_eq!(restored.countermeasures.ensure(raptor).available, 12);
+    assert_eq!(restored.special_ops.countermeasures.ensure(raptor).available, 12);
 
     let loaded_gate = restored.host_object(gate).expect("restored gate");
     let cp = restored

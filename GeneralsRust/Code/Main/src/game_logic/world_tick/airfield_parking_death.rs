@@ -20,17 +20,17 @@ impl GameLogic {
                 .get(&id)
                 .is_some_and(|object| !object.status.effectively_dead)
         };
-        if let Some(spaces) = self.airfields.parking.stalls_mut(airfield_id) {
+        if let Some(spaces) = self.logistics.airfields.parking.stalls_mut(airfield_id) {
             for space in spaces {
                 if space.object_id.is_some_and(|id| !live(id)) {
                     *space = ParkingSlot::default();
                 }
             }
         }
-        for runway in self.airfields.runways.slots_mut(airfield_id) {
+        for runway in self.logistics.airfields.runways.slots_mut(airfield_id) {
             runway.purge_dead(live);
         }
-        self.airfields.healing.retain_healees(airfield_id, self.frame, live);
+        self.logistics.airfields.healing.retain_healees(airfield_id, self.timing.frame, live);
         self.sync_airfield_hangar_doors(airfield_id);
     }
 
@@ -44,19 +44,19 @@ impl GameLogic {
         let Some(capacity) = self
             .objects
             .get(&airfield_id)
-            .and_then(|object| object.thing().template.parking_place.as_ref())
+            .and_then(|object| object.thing().template.docking.parking_place.as_ref())
             .and_then(|metadata| metadata.capacity())
         else {
             return Ok(0);
         };
-        self.airfields.parking
+        self.logistics.airfields.parking
             .ensure_stalls(airfield_id, capacity);
         self.purge_dead_airfield_reservations(airfield_id);
         let mut killed = 0u32;
         for index in 0..capacity {
             // Earlier onDie callbacks can change later reservations or bodies.
             let Some(jet_id) = self
-                .airfields.parking
+                .logistics.airfields.parking
                 .stalls(airfield_id)
                 .and_then(|spaces| spaces.get(index))
                 .and_then(|space| space.object_id)
@@ -71,7 +71,7 @@ impl GameLogic {
                 continue;
             };
             let takeoff_or_landing =
-                jet.jet_ai.takeoff_in_progress || jet.jet_ai.landing_in_progress;
+                jet.aircraft.jet_ai.takeoff_in_progress || jet.aircraft.jet_ai.landing_in_progress;
             if jet.is_above_terrain() && !takeoff_or_landing {
                 continue;
             }

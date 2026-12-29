@@ -32,9 +32,9 @@ fn admit_skirmish_fixture(source: &mut GameLogic, map_name: &str, human: &str, c
     let _ = crate::subsystem_manager::SubsystemInterface::init(
         &mut crate::subsystem_manager::FileSystemSubsystem::new(),
     );
-    if source.object_content.receiving_module_content.is_none() {
+    if source.definitions.object_content.receiving_module_content.is_none() {
         admit_retail_boot(source);
-    } else if source.player_setup.player_template_definitions.is_none() {
+    } else if source.definitions.player_setup.player_template_definitions.is_none() {
         // The fixture authored its own Object content; the slots still name
         // retail factions, so admit only the retail lobby catalogs.
         crate::parallel_harness::RetailWorldDefinitions::load()
@@ -44,7 +44,7 @@ fn admit_skirmish_fixture(source: &mut GameLogic, map_name: &str, human: &str, c
     }
     // Real staged-map fixtures include the app's admitted retail grid policy.
     let rules = source
-        .session_view
+        .view.session_view
         .camera
         .movement_policy
         .current()

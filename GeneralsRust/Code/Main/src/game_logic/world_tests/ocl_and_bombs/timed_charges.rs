@@ -15,16 +15,16 @@ fn timed_demo_charge_detonates_after_delay() {
     let building_id = game_logic
         .create_object("TestBuilding", Team::GLA, Vec3::new(5.0, 0.0, 0.0))
         .expect("building");
-    let health_before = game_logic.host_object(building_id).unwrap().health.current;
+    let health_before = game_logic.host_object(building_id).unwrap().active_body_ledger.health.current;
 
     // Before deadline: no detonation.
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     game_logic.update_mines_and_demo_traps().unwrap();
     assert_eq!(game_logic.mine_timed_detonations(), 0);
     assert!(game_logic.host_object(charge_id).unwrap().is_alive());
 
     // At deadline: detonate.
-    game_logic.frame = 3;
+    game_logic.timing.frame = 3;
     game_logic.update_mines_and_demo_traps().unwrap();
     assert_eq!(game_logic.mine_timed_detonations(), 1);
     assert!(
@@ -35,7 +35,7 @@ fn timed_demo_charge_detonates_after_delay() {
 
     let building = game_logic.host_object(building_id).unwrap();
     assert!(
-        building.health.current < health_before || building.status.destroyed,
+        building.active_body_ledger.health.current < health_before || building.status.destroyed,
         "timed charge must damage nearby structure"
     );
 }
@@ -61,8 +61,8 @@ fn timed_c4_kill_sinks_xp_to_planter() {
         .expect("burton");
     {
         let burton = game_logic.host_object_mut(burton_id).unwrap();
-        burton.template_mut().is_trainable = true;
-        burton.template_mut().veterancy_xp_thresholds = [40.0, 150.0, 300.0];
+        burton.template_mut().veterancy.is_trainable = true;
+        burton.template_mut().veterancy.veterancy_xp_thresholds = [40.0, 150.0, 300.0];
     }
 
     let charge_id = game_logic
@@ -77,11 +77,11 @@ fn timed_c4_kill_sinks_xp_to_planter() {
     {
         let charge = game_logic.host_object(charge_id).unwrap();
         assert_eq!(
-            charge.experience_sink,
+            charge.veterancy.experience_sink,
             Some(burton_id),
             "C4 must sink XP to the planter"
         );
-        assert!(!charge.thing().template.is_trainable);
+        assert!(!charge.thing().template.veterancy.is_trainable);
     }
 
     let victim_id = game_logic
@@ -89,24 +89,24 @@ fn timed_c4_kill_sinks_xp_to_planter() {
         .expect("victim");
     {
         let victim = game_logic.host_object_mut(victim_id).unwrap();
-        victim.health.current = 10.0;
-        victim.health.maximum = 10.0;
-        victim.template_mut().experience_value = 40.0;
-        victim.template_mut().experience_values = [40.0, 40.0, 80.0, 120.0];
+        victim.active_body_ledger.health.current = 10.0;
+        victim.active_body_ledger.health.maximum = 10.0;
+        victim.template_mut().veterancy.experience_value = 40.0;
+        victim.template_mut().veterancy.experience_values = [40.0, 40.0, 80.0, 120.0];
     }
 
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     game_logic.update_mines_and_demo_traps().unwrap();
 
     let burton = game_logic.host_object(burton_id).unwrap();
     assert!(
-        burton.experience.current + f32::EPSILON >= 40.0,
+        burton.veterancy.experience.current + f32::EPSILON >= 40.0,
         "C4 kill XP must sink to planter, got {}",
-        burton.experience.current
+        burton.veterancy.experience.current
     );
-    assert_eq!(burton.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(burton.veterancy.experience.level, VeterancyLevel::Veteran);
     assert!(burton.test_weapon_condition(0));
-    assert!(burton.upgrades.weapon_bonus_veteran);
+    assert!(burton.armament.upgrades.weapon_bonus_veteran);
 }
 
 /// StickyBombUpdate.cpp:34-43,83-104 + LifetimeUpdate.cpp:69-74: an admitted
@@ -122,7 +122,7 @@ fn authored_timed_charge_expires_once_through_its_death_weapon() {
     map.heightmap = vec![0; 1024];
     map.boundaries = vec![glam::IVec2::new(32, 32)];
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -173,7 +173,7 @@ fn authored_timed_charge_expires_once_through_its_death_weapon() {
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
 
-    world.frame = 123;
+    world.timing.frame = 123;
     let charge = world
         .place_mine_kind(
             crate::game_logic::host_mines::HostMineKind::TimedDemoCharge,
@@ -188,19 +188,19 @@ fn authored_timed_charge_expires_once_through_its_death_weapon() {
     let deadline = world
         .host_object(charge)
         .unwrap()
-        .native_lifecycle
+        .life.native_lifecycle
         .as_ref()
         .and_then(|lifecycle| lifecycle.first_lifetime_deadline())
         .expect("authored LifetimeUpdate die frame");
     assert!(
-        (30..=90).contains(&(deadline - world.frame)),
+        (30..=90).contains(&(deadline - world.timing.frame)),
         "MinLifetime=1000 MaxLifetime=3000 is a real 30..90 frame clock, got {deadline}"
     );
     let (residual_timer, first_ping) = {
         let data = world
             .host_object(charge)
             .unwrap()
-            .mine_data
+            .effects.mine_data
             .as_ref()
             .unwrap();
         assert_eq!(
@@ -217,7 +217,7 @@ fn authored_timed_charge_expires_once_through_its_death_weapon() {
     {
         let placed = world.host_object(charge).unwrap();
         assert_eq!(
-            placed.producer_id,
+            placed.work.producer_id,
             Some(victim),
             "initStickyBomb stores the target in generic ProducerID"
         );
@@ -250,14 +250,14 @@ fn authored_timed_charge_expires_once_through_its_death_weapon() {
     assert_eq!(icon.explosives.bomb_type, 1);
     assert_eq!(
         icon.explosives.bomb_timer_seconds,
-        (deadline - world.frame).div_ceil(crate::game_logic::host_mines::UNIT_BOMB_PING_FRAMES)
+        (deadline - world.timing.frame).div_ceil(crate::game_logic::host_mines::UNIT_BOMB_PING_FRAMES)
     );
 
     // Frame 126 is the discarded synthetic delay (3 frames): it must never
     // schedule a blast. LifetimeUpdate kills the charge at its die frame and
     // the authored DeathWeapon fires exactly once.
     for frame in [126, deadline - 1, deadline, deadline + 1] {
-        world.frame = frame;
+        world.timing.frame = frame;
         world.update_mines_and_demo_traps().unwrap();
         world.update_ai(&[charge], LOGIC_FRAME_TIMESTEP).unwrap();
         let before_expiry = frame < deadline;
@@ -282,7 +282,7 @@ fn authored_timed_charge_expires_once_through_its_death_weapon() {
             "charge at frame {frame}"
         );
         assert_eq!(
-            world.host_object(victim).unwrap().health.current,
+            world.host_object(victim).unwrap().active_body_ledger.health.current,
             if before_expiry { 1000.0 } else { 969.0 },
             "victim HP at frame {frame}"
         );

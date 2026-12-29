@@ -25,17 +25,17 @@ fn is_legal_superweapon_cash_hack_victim(victim: &Object, caster_team: Option<Te
     if victim.team == caster_team || victim.team == Team::Neutral || caster_team == Team::Neutral {
         return false;
     }
-    if !victim.thing().template.capturable || victim.thing().template.immune_to_capture {
+    if !victim.thing().template.capture.capturable || victim.thing().template.capture.immune_to_capture {
         return false;
     }
-    if victim.rebuild_hole.present {
+    if victim.life.rebuild_hole.present {
         return false;
     }
     if victim.unfinished_for_targeting() || victim.status.sold {
         return false;
     }
     is_cash_hack_target(
-        &victim.template_name,
+        &victim.identity.template_name,
         victim.is_kind_of(KindOf::SupplyCenter),
         victim.is_kind_of(KindOf::FSSupplyCenter),
         victim.is_kind_of(KindOf::FSBlackMarket),

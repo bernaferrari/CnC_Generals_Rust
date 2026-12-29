@@ -128,18 +128,18 @@ fn available(engine: &CnCGameEngine) -> bool {
         && engine.modern_production_enabled()
         && engine.lookat_input_enabled()
         && !engine.presentation_or_boot_in_replay_game()
-        && !engine.chat_panel.is_open()
-        && !engine.game_client.diplomacy().is_active()
-        && !engine.control_bar.get_science_state().is_visible
-        && engine.pending_map_command.is_none()
+        && !engine.control.chat_panel.is_open()
+        && !engine.control.game_client.diplomacy().is_active()
+        && !engine.control.control_bar.get_science_state().is_visible
+        && engine.orders.pending_map_command.is_none()
         && !engine
-            .game_client
+            .control.game_client
             .in_game_ui_subsystem()
             .is_some_and(|ui| ui.is_in_attack_move_to_mode())
         && engine
             .last_presentation_frame
             .as_ref()
-            .is_some_and(|f| f.local_is_alive)
+            .is_some_and(|f| f.local.is_alive)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -351,8 +351,8 @@ impl BuildPlans {
             return false;
         };
         self.observe(
-            engine.host_direct_visual_world_epoch,
-            frame.local_player_id,
+            engine.render.host_direct_visual_world_epoch,
+            frame.local.player_id,
             frame.frame.0,
         );
         self.ensure_library(engine);
@@ -389,7 +389,7 @@ impl BuildPlans {
             return false;
         };
         if !available(engine)
-            || self.session != Some((engine.host_direct_visual_world_epoch, frame.local_player_id))
+            || self.session != Some((engine.render.host_direct_visual_world_epoch, frame.local.player_id))
         {
             return false;
         }
@@ -425,7 +425,7 @@ impl BuildPlans {
                     );
                     return true;
                 }
-                if engine.pending_structure_placement.is_some() {
+                if engine.orders.pending_structure_placement.is_some() {
                     return false;
                 }
                 let i = self.saved_index % self.library.layouts.len();
@@ -446,7 +446,7 @@ impl BuildPlans {
                 ));
             }
             Action::Pin(index) => {
-                if !self.staged.is_empty() && engine.pending_structure_placement.is_none() {
+                if !self.staged.is_empty() && engine.orders.pending_structure_placement.is_none() {
                     let sites = relative_sites(&self.staged);
                     let Some((title, _)) = self.library.layouts.iter().find(|(_, s)| *s == sites)
                     else {
@@ -465,7 +465,7 @@ impl BuildPlans {
                     return true;
                 }
                 let candidate = engine
-                    .pending_structure_placement
+                    .orders.pending_structure_placement
                     .as_ref()
                     .map(|p| Building {
                         template: p.template.clone(),
@@ -511,7 +511,7 @@ impl BuildPlans {
                     ));
                     return true;
                 };
-                engine.arm_planned_build(b.template.clone(), b.facing, engine.mouse_world_position);
+                engine.arm_planned_build(b.template.clone(), b.facing, engine.pointer.mouse_world_position);
             }
             Action::Copy => {
                 let mut sites: Vec<_> = frame
@@ -539,8 +539,8 @@ impl BuildPlans {
                 if self.layouts.is_empty() {
                     // The original shortcut cycles ready powers until a layout exists.
                     return false;
-                } else if engine.pending_structure_placement.is_none()
-                    && !engine.host_pixel_blocked_by_opaque_window(engine.mouse_position)
+                } else if engine.orders.pending_structure_placement.is_none()
+                    && !engine.host_pixel_blocked_by_opaque_window(engine.pointer.mouse_position)
                 {
                     let point = engine.placement_origin(None);
                     let height = |p| engine.sample_presentation_height_under(p);
@@ -554,7 +554,7 @@ impl BuildPlans {
                 }
             }
             Action::Queue => {
-                if engine.pending_structure_placement.is_some() || self.staged.is_empty() {
+                if engine.orders.pending_structure_placement.is_some() || self.staged.is_empty() {
                     return false;
                 }
                 let mut accepted = vec![false; self.staged.len()];
@@ -603,7 +603,7 @@ impl BuildPlans {
             | Action::Clear
             | Action::Redo
             | Action::Undo
-                if engine.pending_structure_placement.is_none()
+                if engine.orders.pending_structure_placement.is_none()
                     && (!self.staged.is_empty()
                         || action == Action::Redo
                         || (action == Action::Undo && !self.undo.is_empty())) =>
@@ -625,7 +625,7 @@ impl BuildPlans {
                 let [builder] = frame.selected.as_slice() else {
                     return false;
                 };
-                if !engine.planned_orders.undo_waiting_site(*builder) {
+                if !engine.orders.planned_orders.undo_waiting_site(*builder) {
                     return false;
                 }
                 engine.host_push_info_message("Removed the last queued building.");
@@ -638,7 +638,7 @@ impl BuildPlans {
             | Action::Clear
             | Action::Redo => return false,
             Action::Build => {
-                if engine.pending_structure_placement.is_some() || engine.modern_shift_order() {
+                if engine.orders.pending_structure_placement.is_some() || engine.modern_shift_order() {
                     return false;
                 }
                 let Some(site) = self.staged.first() else {
@@ -664,7 +664,7 @@ impl BuildPlans {
 impl CnCGameEngine {
     pub(super) fn cycle_placement_grid(&mut self) -> bool {
         let (Some(pending), Some(host)) =
-            (&mut self.pending_structure_placement, &mut self.gpui_menu)
+            (&mut self.orders.pending_structure_placement, &mut self.application.gpui_menu)
         else {
             return false;
         };
@@ -677,8 +677,8 @@ impl CnCGameEngine {
 
 impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn freeze_build_plan_display(&mut self) {
-        if self.build_plans.schedule.count() != 0 || !self.build_plans.staged.is_empty()
-            || !self.build_plans.displayed_orders.is_empty() || self.build_plans.displayed_estimate.is_some()
+        if self.orders.build_plans.schedule.count() != 0 || !self.orders.build_plans.staged.is_empty()
+            || !self.orders.build_plans.displayed_orders.is_empty() || self.orders.build_plans.displayed_estimate.is_some()
         {
             self.with_build_plans(|plans, engine| plans.refresh_display(engine));
         }
@@ -689,9 +689,9 @@ impl CnCGameEngine {
         &mut self,
         edit: impl FnOnce(&mut BuildPlans, &mut Self) -> R,
     ) -> R {
-        let mut plans = std::mem::take(&mut self.build_plans);
+        let mut plans = std::mem::take(&mut self.orders.build_plans);
         let result = edit(&mut plans, self);
-        self.build_plans = plans;
+        self.orders.build_plans = plans;
         result
     }
 }
@@ -716,14 +716,14 @@ impl GeneralsGpuiHostView {
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let frame = engine.last_presentation_frame.as_ref()?;
-        let epoch = engine.host_direct_visual_world_epoch;
-        plans.observe(epoch, frame.local_player_id, frame.frame.0);
+        let epoch = engine.render.host_direct_visual_world_epoch;
+        plans.observe(epoch, frame.local.player_id, frame.frame.0);
         plans.ensure_library(engine);
         let mut decode = true;
         if !engine.game_logic.is_simulating() {
             plans.refresh_display(engine);
         }
-        let icons = if plans.staged.is_empty() && engine.pending_structure_placement.is_none() {
+        let icons = if plans.staged.is_empty() && engine.orders.pending_structure_placement.is_none() {
             plans.displayed_orders.iter().cloned()
                 .map(|icon| {
                     let art = icon
@@ -737,10 +737,10 @@ impl GeneralsGpuiHostView {
             Vec::new()
         };
         let frame = engine.last_presentation_frame.as_ref()?;
-        let placing = engine.pending_structure_placement.is_some();
+        let placing = engine.orders.pending_structure_placement.is_some();
         let next = plans.staged.first().filter(|_| !placing);
         let queued: Vec<Vec3> = match frame.selected.as_slice() {
-            [builder] if next.is_none() => engine.planned_orders.waiting_sites(*builder).collect(),
+            [builder] if next.is_none() => engine.orders.planned_orders.waiting_sites(*builder).collect(),
             _ => Vec::new(),
         };
         let pinned = plans.library.favorites.iter().flatten().count()
@@ -766,7 +766,7 @@ impl GeneralsGpuiHostView {
         let (x, y, w, h) = viewport.pixel_rect();
         let sx = f32::from(window.viewport_size().width) / dw as f32;
         let sy = f32::from(window.viewport_size().height) / dh as f32;
-        let top = if engine.gpui_menu.as_ref().is_some_and(|h| h.freeze) {
+        let top = if engine.application.gpui_menu.as_ref().is_some_and(|h| h.freeze) {
             64.
         } else {
             10.
@@ -832,7 +832,7 @@ impl GeneralsGpuiHostView {
                 (
                     // Clear of the special powers in the corner.
                     (screen_w - width - 96.).max(6.),
-                    (screen_h - engine.control_bar.native_panel_height(screen_w) - native_dock::RAIL_H - rows_h - 6.)
+                    (screen_h - engine.control.control_bar.native_panel_height(screen_w) - native_dock::RAIL_H - rows_h - 6.)
                         .max(0.),
                     width,
                 )
@@ -911,7 +911,7 @@ impl GeneralsGpuiHostView {
                         cx.listener(move |view, _, _, cx| {
                             if let Action::Recall(index) = action
                                 && let Some(engine) = view.engine.as_mut()
-                                && engine.host_direct_visual_world_epoch == epoch
+                                && engine.render.host_direct_visual_world_epoch == epoch
                             {
                                 engine.with_build_plans(|plans, engine| {
                                     plans.apply(engine, Action::Unpin(index))
@@ -924,7 +924,7 @@ impl GeneralsGpuiHostView {
                 })
                 .on_click(cx.listener(move |view, _, _, cx| {
                     if let Some(engine) = view.engine.as_mut()
-                        && engine.host_direct_visual_world_epoch == epoch
+                        && engine.render.host_direct_visual_world_epoch == epoch
                     {
                         if action == Action::Share {
                             engine.with_build_plans(|plans, engine| plans.share(engine, cx));
@@ -1187,7 +1187,7 @@ impl GeneralsGpuiHostView {
                                 .hover(|b| b.bg(rgba(0x345b72ff)))
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     if let Some(engine) = view.engine.as_mut()
-                                        && engine.host_direct_visual_world_epoch == epoch
+                                        && engine.render.host_direct_visual_world_epoch == epoch
                                     {
                                         engine.with_build_plans(|plans, engine| {
                                             plans.apply(engine, Action::Prioritize(i))
@@ -1223,7 +1223,7 @@ impl GeneralsGpuiHostView {
                 // Clear of the special powers, which hang on the right edge.
                 None => (
                     screen_w - 96.,
-                    screen_h - engine.control_bar.native_panel_height(screen_w) - 34.,
+                    screen_h - engine.control.control_bar.native_panel_height(screen_w) - 34.,
                 ),
             };
             let scale = (w * sx / 1280.).min(h * sy / 800.).sqrt().clamp(1., 1.5);
@@ -1286,7 +1286,7 @@ impl GeneralsGpuiHostView {
                 })
                 .on_click(cx.listener(move |view, _, _, cx| {
                     if let Some(engine) = view.engine.as_mut()
-                        && engine.host_direct_visual_world_epoch == epoch
+                        && engine.render.host_direct_visual_world_epoch == epoch
                         && engine.cycle_placement_grid()
                     {
                         cx.notify();
@@ -1453,7 +1453,7 @@ fn relative_sites(sites: &[Site]) -> Vec<Site> {
 }
 
 fn profile(engine: &CnCGameEngine) -> Option<&std::path::Path> {
-    engine.gpui_menu.as_ref()?.user_data_root.as_deref()
+    engine.application.gpui_menu.as_ref()?.user_data_root.as_deref()
 }
 
 impl BuildPlans {

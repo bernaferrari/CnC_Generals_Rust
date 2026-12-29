@@ -13,7 +13,7 @@ impl GameLogic {
         let effects = self
             .objects
             .get_mut(&id)
-            .and_then(|object| object.collapse.structure_topple_data.as_mut())
+            .and_then(|object| object.display.collapse.structure_topple_data.as_mut())
             .map(|data| data.take_pending_fx())
             .unwrap_or_default();
         self.execute_owned_structure_topple_fx_with_effects(id, effects, presentation_effects);
@@ -64,7 +64,7 @@ impl GameLogic {
         if self
             .objects
             .get(&id)
-            .and_then(|object| object.collapse.structure_topple_data.as_ref())
+            .and_then(|object| object.display.collapse.structure_topple_data.as_ref())
             .is_none_or(|data| {
                 matches!(
                     data.state,
@@ -81,20 +81,20 @@ impl GameLogic {
         let waiting_burst = self
             .objects
             .get_mut(&id)
-            .and_then(|object| object.collapse.structure_topple_data.as_mut())
-            .is_some_and(|data| data.prepare_owned_waiting_fx(self.frame));
+            .and_then(|object| object.display.collapse.structure_topple_data.as_mut())
+            .is_some_and(|data| data.prepare_owned_waiting_fx(self.timing.frame));
         self.dispatch_owned_structure_topple_fx_with_effects(id, presentation_effects);
         if let Some(data) = self
             .objects
             .get_mut(&id)
-            .and_then(|object| object.collapse.structure_topple_data.as_mut())
+            .and_then(|object| object.display.collapse.structure_topple_data.as_mut())
         {
-            data.finish_owned_waiting(self.frame, waiting_burst, &mut self.session_view.client_random);
+            data.finish_owned_waiting(self.timing.frame, waiting_burst, &mut self.view.session_view.client_random);
         }
         let Some((toppling, effects)) = self
             .objects
             .get_mut(&id)
-            .and_then(|object| object.collapse.structure_topple_data.as_mut())
+            .and_then(|object| object.display.collapse.structure_topple_data.as_mut())
             .map(|data| data.prepare_owned_angle_fx())
         else {
             return Ok(false);
@@ -102,7 +102,7 @@ impl GameLogic {
         self.execute_owned_structure_topple_fx_with_effects(id, effects, presentation_effects);
         if toppling {
             if let Some(object) = self.objects.get_mut(&id) {
-                if let Some(data) = object.collapse.structure_topple_data.as_mut() {
+                if let Some(data) = object.display.collapse.structure_topple_data.as_mut() {
                     data.advance_owned_angle();
                 }
             }
@@ -112,9 +112,9 @@ impl GameLogic {
             let reached_ground = self
                 .objects
                 .get_mut(&id)
-                .and_then(|object| object.collapse.structure_topple_data.as_mut())
+                .and_then(|object| object.display.collapse.structure_topple_data.as_mut())
                 .filter(|data| data.state == HostStructureToppleState::Toppling)
-                .is_some_and(|data| data.finish_owned_angle(self.frame));
+                .is_some_and(|data| data.finish_owned_angle(self.timing.frame));
             if reached_ground {
                 self.apply_owned_structure_topple_crushing_with_effects(id, presentation_effects)?;
             }
@@ -122,21 +122,21 @@ impl GameLogic {
             let burst_due = self
                 .objects
                 .get_mut(&id)
-                .and_then(|object| object.collapse.structure_topple_data.as_mut())
-                .is_some_and(|data| data.queue_owned_burst_fx(self.frame));
+                .and_then(|object| object.display.collapse.structure_topple_data.as_mut())
+                .is_some_and(|data| data.queue_owned_burst_fx(self.timing.frame));
             self.dispatch_owned_structure_topple_fx_with_effects(id, presentation_effects);
             if burst_due {
                 if let Some(data) = self
                     .objects
                     .get_mut(&id)
-                    .and_then(|object| object.collapse.structure_topple_data.as_mut())
+                    .and_then(|object| object.display.collapse.structure_topple_data.as_mut())
                 {
-                    data.finish_owned_burst(self.frame, &mut self.session_view.client_random);
+                    data.finish_owned_burst(self.timing.frame, &mut self.view.session_view.client_random);
                 }
             }
             if let Some(object) = self.objects.get_mut(&id) {
                 object.apply_owned_structure_topple_rotation(
-                    self.frame,
+                    self.timing.frame,
                     &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
             }
@@ -144,21 +144,21 @@ impl GameLogic {
         let completed = self
             .objects
             .get_mut(&id)
-            .and_then(|object| object.collapse.structure_topple_data.as_ref())
-            .is_some_and(|data| data.owned_completion_is_due(self.frame));
+            .and_then(|object| object.display.collapse.structure_topple_data.as_ref())
+            .is_some_and(|data| data.owned_completion_is_due(self.timing.frame));
         if completed {
             if let Some(object) = self.objects.get_mut(&id) {
                 object.finish_owned_structure_topple_pose(
-                    self.frame,
+                    self.timing.frame,
                     &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
             }
             if let Some(data) = self
                 .objects
                 .get_mut(&id)
-                .and_then(|object| object.collapse.structure_topple_data.as_mut())
+                .and_then(|object| object.display.collapse.structure_topple_data.as_mut())
             {
-                data.complete_owned_update(self.frame);
+                data.complete_owned_update(self.timing.frame);
             }
         }
         Ok(completed)
@@ -174,7 +174,7 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id) else {
             return Ok(());
         };
-        let Some(data) = object.collapse.structure_topple_data.as_ref() else {
+        let Some(data) = object.display.collapse.structure_topple_data.as_ref() else {
             return Ok(());
         };
         // This clone is an owned point plan, never a runtime writeback. CPP
@@ -193,7 +193,7 @@ impl GameLogic {
             if let Some(data) = self
                 .objects
                 .get_mut(&id)
-                .and_then(|object| object.collapse.structure_topple_data.as_mut())
+                .and_then(|object| object.display.collapse.structure_topple_data.as_mut())
             {
                 data.last_crushed_location = plan.last_crushed_location;
             }

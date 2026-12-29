@@ -471,7 +471,7 @@ fn run_instance(
     .map_err(|e| format!("engine boot: {e:#}"))?;
 
     // One logic frame per host update; the update cadence sets the sim rate.
-    engine.fixed_logic_step = Some(LOGIC_FRAME);
+    engine.clock.fixed_logic_step = Some(LOGIC_FRAME);
     let result = drive_instance(&mut engine, &spawn, shared, boot_started, permit, bridge);
     drop(engine);
     if let Err(error) = services.shutdown() {
@@ -493,7 +493,7 @@ fn drive_instance(
 ) -> Result<(), String> {
     // Startup asset worker: drained on the owning thread, as the run loop does.
     while matches!(
-        engine.startup_load_state,
+        engine.startup.load_state,
         StartupLoadState::InProgress { .. }
     ) {
         if shared.stop.load(Ordering::Relaxed) {
@@ -551,7 +551,7 @@ fn drive_instance(
                 bridge.publish_status(&snapshot);
             }
             if engine.take_runtime_host_pending_capture() {
-                bridge.force_capture_request(&engine.ww3d);
+                bridge.force_capture_request(&engine.render.ww3d);
             }
         }
         if engine.is_state_change_pending(GameState::Exiting) {
@@ -573,7 +573,7 @@ fn drive_instance(
         }
         if let Some(bridge) = bridge.as_mut() {
             let snapshot = engine.runtime_host_status_snapshot();
-            bridge.publish_runtime(&engine.ww3d, &snapshot);
+            bridge.publish_runtime(&engine.render.ww3d, &snapshot);
         }
         window_frames += 1;
         window_cost += tick_started.elapsed();
@@ -639,7 +639,7 @@ fn thread_cpu_time() -> Duration {
 /// on the host device, so this is a GPU-side copy ordered on the shared queue
 /// after the frame's own submission.
 fn copy_frame_to_tile(engine: &CnCGameEngine, gpu: &ww3d_engine::HostGpu, tile: &wgpu::Texture) {
-    let ww3d = engine.ww3d.lock();
+    let ww3d = engine.render.ww3d.lock();
     let Some(color) = ww3d.headless_color_texture() else {
         return;
     };

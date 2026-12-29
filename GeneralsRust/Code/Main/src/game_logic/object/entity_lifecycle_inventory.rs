@@ -17,15 +17,15 @@ pub(crate) struct OverlordAddon {
 impl OverlordAddon {
     fn from_object(object: &Object) -> Self {
         Self {
-            helix_transport: object.passengers.is_helix_transport,
-            redirection_active: object.passengers.overlord_redirection_active,
-            portable_occupant: object.passengers.overlord_portable_occupant,
+            helix_transport: object.transit.passengers.is_helix_transport,
+            redirection_active: object.transit.passengers.overlord_redirection_active,
+            portable_occupant: object.transit.passengers.overlord_portable_occupant,
         }
     }
     pub(crate) fn apply(self, object: &mut Object) {
-        object.passengers.is_helix_transport = self.helix_transport;
-        object.passengers.overlord_redirection_active = self.redirection_active;
-        object.passengers.overlord_portable_occupant = self.portable_occupant;
+        object.transit.passengers.is_helix_transport = self.helix_transport;
+        object.transit.passengers.overlord_redirection_active = self.redirection_active;
+        object.transit.passengers.overlord_portable_occupant = self.portable_occupant;
     }
 }
 
@@ -58,18 +58,18 @@ impl ObjectLifecycleComponents {
             active_body: ActiveBodyCrush::present(object)
                 .then(|| ActiveBodyCrush::from_object(object)),
             physics: Some(physics),
-            railed_dock: has_railed_dock(object).then(|| object.railed_dock.snapshot()),
-            path_follow: (object.navigation.path_extra_distance != 0.0
-                || object.navigation.is_exact_path
-                || object.navigation.is_attack_path)
+            railed_dock: has_railed_dock(object).then(|| object.transit.railed_dock.snapshot()),
+            path_follow: (object.motion.navigation.path_extra_distance != 0.0
+                || object.motion.navigation.is_exact_path
+                || object.motion.navigation.is_attack_path)
                 .then_some(PathFollow {
-                    path_extra_distance: object.navigation.path_extra_distance,
-                    is_exact_path: object.navigation.is_exact_path,
-                    is_attack_path: object.navigation.is_attack_path,
+                    path_extra_distance: object.motion.navigation.path_extra_distance,
+                    is_exact_path: object.motion.navigation.is_exact_path,
+                    is_attack_path: object.motion.navigation.is_attack_path,
                 }),
-            overlord_addon: (object.passengers.is_helix_transport
-                || object.passengers.overlord_portable_occupant.is_some()
-                || object.passengers.overlord_redirection_active)
+            overlord_addon: (object.transit.passengers.is_helix_transport
+                || object.transit.passengers.overlord_portable_occupant.is_some()
+                || object.transit.passengers.overlord_redirection_active)
                 .then(|| OverlordAddon::from_object(object)),
         })
     }
@@ -96,12 +96,12 @@ impl ObjectLifecycleComponents {
             physics.clone().apply(object);
         }
         if let Some(dock) = &self.railed_dock {
-            object.railed_dock = dock.snapshot().into();
+            object.transit.railed_dock = dock.snapshot().into();
         }
         if let Some(path) = &self.path_follow {
-            object.navigation.path_extra_distance = path.path_extra_distance;
-            object.navigation.is_exact_path = path.is_exact_path;
-            object.navigation.is_attack_path = path.is_attack_path;
+            object.motion.navigation.path_extra_distance = path.path_extra_distance;
+            object.motion.navigation.is_exact_path = path.is_exact_path;
+            object.motion.navigation.is_attack_path = path.is_attack_path;
         }
         if let Some(addon) = &self.overlord_addon {
             addon.clone().apply(object);
@@ -110,7 +110,7 @@ impl ObjectLifecycleComponents {
 }
 
 pub(crate) fn has_railed_dock(object: &Object) -> bool {
-    object.get_template().receiving_client_template.as_ref().is_some_and(|template| {
+    object.get_template().draw.receiving_client_template.as_ref().is_some_and(|template| {
         template.behavior_modules().iter().any(|module|
             module.name.as_str().eq_ignore_ascii_case("RailedTransportDockUpdate"))
     })

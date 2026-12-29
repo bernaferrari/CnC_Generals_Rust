@@ -680,10 +680,10 @@ pub use supply_warehouse_dock::{
 pub(crate) fn module_build_rules() -> generals_sim::production::build_cost::GlobalBuildModifiers {
     let data = game_engine::common::global_data::read();
     generals_sim::production::build_cost::GlobalBuildModifiers {
-        low_energy_penalty_modifier: data.low_energy_penalty_modifier,
-        min_low_energy_production_speed: data.min_low_energy_production_speed,
-        max_low_energy_production_speed: data.max_low_energy_production_speed,
-        multiple_factory_bonus: data.multiple_factory,
+        low_energy_penalty_modifier: data.economy.low_energy_penalty_modifier,
+        min_low_energy_production_speed: data.economy.min_low_energy_production_speed,
+        max_low_energy_production_speed: data.economy.max_low_energy_production_speed,
+        multiple_factory_bonus: data.economy.multiple_factory,
         logic_frames_per_second: crate::common::LOGICFRAMES_PER_SECOND,
     }
 }

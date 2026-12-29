@@ -36,7 +36,7 @@ fn frenzy_and_cash_hack_require_special_power_module() {
 
     let mut tank = ThingTemplate::new("Hq4vpduTank");
     tank.set_health(100.0);
-    logic.templates.insert("Hq4vpduTank".into(), tank);
+    logic.definitions.templates.insert("Hq4vpduTank".into(), tank);
     let tank_id = logic
         .create_object("Hq4vpduTank", Team::China, glam::Vec3::ZERO)
         .expect("tank");
@@ -58,17 +58,17 @@ fn frenzy_and_cash_hack_require_special_power_module() {
 
     let mut cc = ThingTemplate::new("Hq4vpduCC");
     cc.set_health(5000.0);
-    cc.special_power_modules.push(test_module(
+    cc.powers.special_power_modules.push(test_module(
         SpecialPowerType::Frenzy,
         "SuperweaponFrenzy",
         SpecialPowerModuleKind::OclSpecialPower,
     ));
-    cc.special_power_modules.push(test_module(
+    cc.powers.special_power_modules.push(test_module(
         SpecialPowerType::CashHack,
         "SuperweaponCashHack",
         SpecialPowerModuleKind::CashHackSpecialPower,
     ));
-    logic.templates.insert("Hq4vpduCC".into(), cc);
+    logic.definitions.templates.insert("Hq4vpduCC".into(), cc);
     let cc_id = logic
         .create_object("Hq4vpduCC", Team::China, glam::Vec3::new(10.0, 0.0, 0.0))
         .expect("cc");
@@ -95,19 +95,19 @@ fn sold_and_under_construction_cannot_fire_special_power() {
 
     let mut puc = ThingTemplate::new("Hq6mi3iPuc");
     puc.set_health(4000.0);
-    puc.special_power_modules.push(test_module(
+    puc.powers.special_power_modules.push(test_module(
         SpecialPowerType::ParticleCannon,
         "SuperweaponParticleUplinkCannon",
         SpecialPowerModuleKind::OclSpecialPower,
     ));
-    logic.templates.insert("Hq6mi3iPuc".into(), puc);
+    logic.definitions.templates.insert("Hq6mi3iPuc".into(), puc);
     let id = logic
         .create_object("Hq6mi3iPuc", Team::USA, glam::Vec3::ZERO)
         .expect("puc");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = false;
         o.status.sold = false;
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
     }
     assert!(
         logic.is_special_power_ready_for(id, &SpecialPowerType::ParticleCannon),
@@ -116,7 +116,7 @@ fn sold_and_under_construction_cannot_fire_special_power() {
 
     if let Some(o) = logic.host_object_mut(id) {
         o.status.sold = true;
-        o.construction.percent = 0.999;
+        o.work.construction.percent = 0.999;
         o.status.under_construction = false;
     }
     assert!(
@@ -131,7 +131,7 @@ fn sold_and_under_construction_cannot_fire_special_power() {
     if let Some(o) = logic.host_object_mut(id) {
         o.status.sold = false;
         o.status.under_construction = true;
-        o.construction.percent = 0.4;
+        o.work.construction.percent = 0.4;
     }
     assert!(
         !logic.is_special_power_ready_for(id, &SpecialPowerType::ParticleCannon),
@@ -145,7 +145,7 @@ fn power_module_frame_reader_matches_individual_queries() {
     logic.add_player(Player::new(0, Team::China, "China", true));
     let mut template = ThingTemplate::new("ReaderTest");
     template.set_health(100.);
-    logic.templates.insert("ReaderTest".into(), template);
+    logic.definitions.templates.insert("ReaderTest".into(), template);
     let id = logic.create_object("ReaderTest", Team::China, glam::Vec3::ZERO).unwrap();
     let mut shared = test_module(SpecialPowerType::Frenzy, "Frenzy", SpecialPowerModuleKind::OclSpecialPower);
     shared.shared_n_sync = true;

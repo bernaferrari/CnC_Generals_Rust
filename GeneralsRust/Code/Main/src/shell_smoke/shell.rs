@@ -50,7 +50,7 @@ pub(super) fn evaluate_shell_ui(logic: &GameLogic) -> ShellUi {
         // Bind the same loose + BIG layout source as the host. Without this
         // binding WindowManager can only open extracted .wnd files.
         let files = logic
-            .world_services
+            .services.world_services
             .common()
             .application
             .file_system

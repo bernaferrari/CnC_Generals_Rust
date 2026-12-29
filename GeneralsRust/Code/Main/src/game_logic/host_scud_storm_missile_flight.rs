@@ -346,10 +346,10 @@ mod tests {
         let strike = strikes.get(strike_id).expect("queued scud strike");
         let mut expected_shell =
             10 + crate::game_logic::special_power_strikes::SCUD_STORM_PRE_ATTACK_FRAMES;
-        assert_eq!(strike.ocl_shell_frames[0], expected_shell);
+        assert_eq!(strike.targets.shell_frames[0], expected_shell);
         for (i, &delay) in scripted_delays.iter().enumerate() {
             expected_shell += delay as u32;
-            assert_eq!(strike.ocl_shell_frames[i + 1], expected_shell);
+            assert_eq!(strike.targets.shell_frames[i + 1], expected_shell);
         }
 
         let mut d = HostScudStormMissileFlightData::start(

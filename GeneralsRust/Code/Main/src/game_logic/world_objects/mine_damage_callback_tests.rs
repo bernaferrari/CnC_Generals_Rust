@@ -62,7 +62,7 @@ fn fixture(mine_first: bool, rubble_reaction: bool) -> (GameLogic, ObjectId, u32
     let data = world
         .host_object_mut(id)
         .unwrap()
-        .mine_data
+        .effects.mine_data
         .as_mut()
         .unwrap();
     assert_eq!(data.num_virtual_mines, 8);
@@ -71,11 +71,11 @@ fn fixture(mine_first: bool, rubble_reaction: bool) -> (GameLogic, ObjectId, u32
     data.detonation_damage = 0.;
     data.detonation_radius = 0.;
     let object = world.host_object(id).unwrap();
-    let metadata = &object.thing().template.fire_weapon_when_damaged_behaviors[0];
+    let metadata = &object.thing().template.weapons.fire_weapon_when_damaged_behaviors[0];
     let index = object
         .thing()
         .template
-        .receiving_object_definition
+        .modules.receiving_object_definition
         .as_ref()
         .unwrap()
         .behavior_modules
@@ -101,7 +101,7 @@ fn ammo(world: &GameLogic, id: ObjectId, slot: u32, role: Role) -> u32 {
     world
         .host_object(id)
         .unwrap()
-        .powers.temporary_weapon_runtime
+        .abilities.powers.temporary_weapon_runtime
         .damaged
         .iter()
         .find_map(|runtime| {
@@ -131,11 +131,11 @@ fn authored_damage_order_observes_regen_clamp_before_later_reaction() {
         assert!(!result.destroyed());
         let object = world.host_object(id).unwrap();
         assert_eq!(
-            object.health.current,
+            object.active_body_ledger.health.current,
             crate::game_logic::host_mines::MINE_MIN_HEALTH
         );
         assert_eq!(
-            object.mine_data.as_ref().unwrap().virtual_mines_remaining,
+            object.effects.mine_data.as_ref().unwrap().virtual_mines_remaining,
             0
         );
         assert!(object.status.masked);
@@ -144,7 +144,7 @@ fn authored_damage_order_observes_regen_clamp_before_later_reaction() {
             ammo(&world, id, slot, Role::ReactionReallyDamaged),
             if mine_first { 1 } else { 2 }
         );
-        assert_eq!(peer.host_object(peer_id).unwrap().health.current, 100.);
+        assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 100.);
         assert_eq!(
             ammo(&peer, peer_id, peer_slot, Role::ReactionReallyDamaged),
             2
@@ -158,7 +158,7 @@ fn later_rubble_reaction_runs_before_body_on_die_even_when_direct_delete_pending
     let (mut world, id, slot) = fixture(true, true);
     {
         let object = world.host_object_mut(id).unwrap();
-        object.mine_data.as_mut().unwrap().regenerates = false;
+        object.effects.mine_data.as_mut().unwrap().regenerates = false;
         object.internal_change_health(-100.);
     }
     assert_eq!(
@@ -175,7 +175,7 @@ fn later_rubble_reaction_runs_before_body_on_die_even_when_direct_delete_pending
         Some(true)
     );
     let object = world.host_object(id).unwrap();
-    assert_eq!(object.health.current, 0.);
+    assert_eq!(object.active_body_ledger.health.current, 0.);
     assert!(
         object.status.destroyed,
         "original detonateOnce requests direct deletion"
@@ -193,15 +193,15 @@ fn canonical_healing_restores_virtual_count_immediately_without_firing_reaction(
     {
         let object = world.host_object_mut(id).unwrap();
         object.internal_change_health(-50.);
-        object.mine_data.as_mut().unwrap().virtual_mines_remaining = 4;
+        object.effects.mine_data.as_mut().unwrap().virtual_mines_remaining = 4;
     }
     world.apply_owned_healing(id, 12.5, Some(id)).unwrap();
-    assert_eq!(world.host_object(id).unwrap().health.current, 62.5);
+    assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 62.5);
     assert_eq!(
         world
             .host_object(id)
             .unwrap()
-            .mine_data
+            .effects.mine_data
             .as_ref()
             .unwrap()
             .virtual_mines_remaining,

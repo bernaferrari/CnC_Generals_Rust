@@ -16,9 +16,9 @@ mod body_inheritance_tests {
             &effective,
             None,
         );
-        assert_eq!(template.body_initial_health, Some(90.0));
+        assert_eq!(template.body.body_initial_health, Some(90.0));
         let mut world = crate::game_logic::GameLogic::new();
-        world.templates.insert("BodyChild".into(), template);
+        world.definitions.templates.insert("BodyChild".into(), template);
         world
             .admit_receiving_module_content(
                 crate::assets::ReceivingObjectContent::from_sources([(
@@ -32,9 +32,9 @@ mod body_inheritance_tests {
             .create_object("BodyChild", crate::game_logic::Team::USA, glam::Vec3::ZERO)
             .unwrap();
         let owner = world.host_object(id).unwrap();
-        assert_eq!(owner.health.current, 90.0);
-        assert_eq!(owner.health.maximum, 260.0);
-        assert_eq!(owner.initial_health, 90.0);
+        assert_eq!(owner.active_body_ledger.health.current, 90.0);
+        assert_eq!(owner.active_body_ledger.health.maximum, 260.0);
+        assert_eq!(owner.active_body_ledger.initial_health, 90.0);
     }
 }
 
@@ -331,7 +331,7 @@ mod strict_receiving_source_tests {
         assert_eq!(summary.behavior.len(), 1);
         assert_eq!(summary.client_update.len(), 1);
         let mut world = crate::game_logic::GameLogic::new();
-        world.templates.insert(
+        world.definitions.templates.insert(
             "Receiving".into(),
             crate::game_logic::GameLogic::build_template_from_object_definition(
                 "Receiving",
@@ -355,7 +355,7 @@ mod strict_receiving_source_tests {
         let peer_body = "Body = ActiveBody PeerBody\nMaxHealth = 90\nInitialHealth = 70\nEnd\nClientUpdate = SwayClientUpdate PeerTag\nEnd";
         let peer_definition = parse("Receiving", peer_body);
         let mut peer = crate::game_logic::GameLogic::new();
-        peer.templates.insert(
+        peer.definitions.templates.insert(
             "Receiving".into(),
             crate::game_logic::GameLogic::build_template_from_object_definition(
                 "Receiving",
@@ -384,16 +384,16 @@ mod strict_receiving_source_tests {
             assert!(bad.validate_receiving_module_source(&factory).is_err());
             assert_eq!(world.host_objects().registered_len(), 1);
             assert_eq!(
-                world.host_object(id).unwrap().health.current,
-                previous.health.current
+                world.host_object(id).unwrap().active_body_ledger.health.current,
+                previous.active_body_ledger.health.current
             );
             assert_eq!(
-                world.host_object(id).unwrap().visual_object_generation,
-                previous.visual_object_generation
+                world.host_object(id).unwrap().display.visual_object_generation,
+                previous.display.visual_object_generation
             );
         }
-        assert_eq!(peer.host_object(peer_id).unwrap().health.current, 70.0);
-        assert_eq!(peer.host_object(peer_id).unwrap().health.maximum, 90.0);
+        assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.current, 70.0);
+        assert_eq!(peer.host_object(peer_id).unwrap().active_body_ledger.health.maximum, 90.0);
         assert_eq!(
             valid
                 .validate_receiving_module_source(&factory)

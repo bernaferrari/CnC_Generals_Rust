@@ -13,7 +13,7 @@ fn world(relationship: Relationship) -> GameLogic {
         let team = factory.create_team("SameTeam").unwrap();
         let id = team.read().unwrap().get_id();
         world
-            .players
+            .roster.players
             .get_mut(&0)
             .unwrap()
             .set_team_relationship_override(id, relationship);
@@ -23,7 +23,7 @@ fn world(relationship: Relationship) -> GameLogic {
 fn relation(world: &GameLogic, team: &str) -> Relationship {
     GameLogic::object_relationship_from_owners(
         &world.team_factory,
-        &world.players,
+        &world.roster.players,
         Some(0),
         "",
         Some(1),

@@ -9,22 +9,22 @@ fn receiving_look_at_clamps_without_advancing_native_axes_or_hag() {
         || {
             let (mut owner, _, _) = world(110.);
             let (peer, _, _) = world(210.);
-            *owner.world_services.terrain().write().unwrap() = camera_terrain();
+            *owner.services.world_services.terrain().write().unwrap() = camera_terrain();
             owner.override_world_size(640., 640.);
-            owner.session_view.camera.view_matrix = glam::Mat4::IDENTITY;
-            owner.session_view.camera.projection_matrix = glam::Mat4::IDENTITY;
-            owner.session_view.camera.install_zoom(2., 3., 0., 0.);
-            let frame = owner.session_view.camera.camera_zoom_frame;
-            let peer_target = peer.session_view.target;
+            owner.view.session_view.camera.view_matrix = glam::Mat4::IDENTITY;
+            owner.view.session_view.camera.projection_matrix = glam::Mat4::IDENTITY;
+            owner.view.session_view.camera.install_zoom(2., 3., 0., 0.);
+            let frame = owner.view.session_view.camera.camera_zoom_frame;
+            let peer_target = peer.view.session_view.target;
             let requested = Vec3::new(-100., 0., 1000.);
             // Original calcCameraConstraints reads the current terrain extent,
             // independently of the deliberately different cached host bounds.
-            let extent = owner.world_services.terrain().read().unwrap().get_extent();
+            let extent = owner.services.world_services.terrain().read().unwrap().get_extent();
             let min = Vec3::new(extent.lo.x, extent.lo.z, extent.lo.y);
             let max = Vec3::new(extent.hi.x, extent.hi.z, extent.hi.y);
             assert_eq!((min.x, min.z, max.x, max.z), (0., 0., 640., 640.));
             assert_ne!((min, max), owner.world_bounds());
-            let camera = &owner.session_view.camera;
+            let camera = &owner.view.session_view.camera;
             assert_eq!(camera.viewport.size(), (640, 480));
             let hag_before =
                 serde_json::to_vec(&camera.native_camera.capture_continuation()).unwrap();
@@ -90,7 +90,7 @@ fn receiving_look_at_clamps_without_advancing_native_axes_or_hag() {
                 camera.camera_pitch_radians,
                 camera.camera_yaw_radians,
             );
-            owner.session_view.camera.script_camera_shakers.push(
+            owner.view.session_view.camera.script_camera_shakers.push(
                 crate::presentation_frame::camera::ScriptCameraShaker::new(
                     Vec3::ZERO,
                     10000.,
@@ -99,21 +99,21 @@ fn receiving_look_at_clamps_without_advancing_native_axes_or_hag() {
                 ),
             );
             owner.request_camera_focus(requested);
-            assert_eq!(owner.session_view.camera.projection_matrix, projection);
-            assert_eq!(owner.session_view.target, expected);
-            assert_eq!(owner.session_view.camera.camera_position, expected_eye);
+            assert_eq!(owner.view.session_view.camera.projection_matrix, projection);
+            assert_eq!(owner.view.session_view.target, expected);
+            assert_eq!(owner.view.session_view.camera.camera_position, expected_eye);
             assert_eq!(
-                owner.session_view.camera.view_matrix,
+                owner.view.session_view.camera.view_matrix,
                 glam::Mat4::look_at_rh(expected_eye, expected_look, Vec3::Y)
             );
             assert_eq!(
-                owner.session_view.camera.script_camera_shakers[0].elapsed_seconds,
+                owner.view.session_view.camera.script_camera_shakers[0].elapsed_seconds,
                 2. * (1. / 30.)
             );
             assert_eq!(
                 serde_json::to_vec(
                     &owner
-                        .session_view
+                        .view.session_view
                         .camera
                         .native_camera
                         .capture_continuation()
@@ -121,14 +121,14 @@ fn receiving_look_at_clamps_without_advancing_native_axes_or_hag() {
                 .unwrap(),
                 hag_before
             );
-            assert_eq!(owner.session_view.camera.camera_zoom_frame, frame);
-            assert_eq!(owner.session_view.camera.camera_zoom_target, Some(2.));
+            assert_eq!(owner.view.session_view.camera.camera_zoom_frame, frame);
+            assert_eq!(owner.view.session_view.camera.camera_zoom_target, Some(2.));
             assert_eq!(
-                owner.session_view.camera.scripted_camera_constraint_widen,
+                owner.view.session_view.camera.scripted_camera_constraint_widen,
                 None
             );
-            assert_eq!(peer.session_view.target, peer_target);
-            assert_ne!(owner.session_view.camera.view_matrix, glam::Mat4::IDENTITY);
+            assert_eq!(peer.view.session_view.target, peer_target);
+            assert_ne!(owner.view.session_view.camera.view_matrix, glam::Mat4::IDENTITY);
         },
     );
 }
@@ -140,29 +140,29 @@ fn receiving_airborne_look_at_uses_receiving_flat_terrain() {
         "receiving_airborne_look_at_uses_receiving_flat_terrain",
         || {
             let (mut owner, _, _) = world(110.);
-            *owner.world_services.terrain().write().unwrap() = camera_terrain();
+            *owner.services.world_services.terrain().write().unwrap() = camera_terrain();
             owner.override_world_size(2000., 2000.);
             let eye = Vec3::new(300., 100., 200.);
-            owner.session_view.camera.view_matrix =
+            owner.view.session_view.camera.view_matrix =
                 glam::Mat4::look_at_rh(eye, Vec3::new(300., 0., 300.), Vec3::Y);
-            owner.session_view.camera.projection_matrix =
+            owner.view.session_view.camera.projection_matrix =
                 glam::Mat4::perspective_rh(60_f32.to_radians(), 1., 10., 12000.);
             // Preserve a broad already-admitted path constraint, so this test
             // measures airborne projection independently of the map-edge inset.
             // Invalid caches correctly discard prior path widening on rebuild.
             owner
-                .session_view
+                .view.session_view
                 .camera
                 .constraints
                 .recalculate(Vec3::ZERO, Vec3::new(640., 0., 640.), 0.)
                 .unwrap();
-            owner.session_view.camera.scripted_camera_constraint_widen =
+            owner.view.session_view.camera.scripted_camera_constraint_widen =
                 Some((-2000., 2000., -2000., 2000.));
             owner.request_camera_focus(Vec3::new(300., 60., 300.));
             assert!(
-                (owner.session_view.target - Vec3::new(300., 0., 350.)).length() < 0.01,
+                (owner.view.session_view.target - Vec3::new(300., 0., 350.)).length() < 0.01,
                 "{:?}",
-                owner.session_view.target
+                owner.view.session_view.target
             );
         },
     );
@@ -176,11 +176,11 @@ fn authored_home_is_a_cpp_noop_before_transport() {
         || {
             let (mut owner, _, _) = world(110.);
             let (peer, _, _) = world(210.);
-            *owner.world_services.terrain().write().unwrap() = camera_terrain();
-            owner.session_view.camera.view_matrix = glam::Mat4::IDENTITY;
-            owner.session_view.camera.projection_matrix = glam::Mat4::IDENTITY;
-            let owner_target = owner.session_view.target;
-            let peer_target = peer.session_view.target;
+            *owner.services.world_services.terrain().write().unwrap() = camera_terrain();
+            owner.view.session_view.camera.view_matrix = glam::Mat4::IDENTITY;
+            owner.view.session_view.camera.projection_matrix = glam::Mat4::IDENTITY;
+            let owner_target = owner.view.session_view.target;
+            let peer_target = peer.view.session_view.target;
             let mut list = ScriptList::new();
             list.append_script(script(
                 "ImmediateHome",
@@ -189,12 +189,12 @@ fn authored_home_is_a_cpp_noop_before_transport() {
                 ))],
                 true,
             ));
-            let retained = engine(peer.scripting.mission_scripts.clone(), list);
+            let retained = engine(peer.scenario.scripting.mission_scripts.clone(), list);
             let _ = run(&mut owner, retained);
-            assert_eq!(owner.session_view.target, owner_target);
-            assert_eq!(peer.session_view.target, peer_target);
-            assert_eq!(owner.script_view.pending_camera_focus, None);
-            assert_camera_queues_empty(&peer.scripting.mission_scripts);
+            assert_eq!(owner.view.session_view.target, owner_target);
+            assert_eq!(peer.view.session_view.target, peer_target);
+            assert_eq!(owner.mission.script_view.pending_camera_focus, None);
+            assert_camera_queues_empty(&peer.scenario.scripting.mission_scripts);
         },
     );
 }

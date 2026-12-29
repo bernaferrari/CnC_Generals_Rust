@@ -522,14 +522,14 @@ impl RetailWorldDefinitions {
         // Roads and OCL before any object content is admitted.
         self.rules.admit(logic)?;
         logic.admit_locomotor_definitions(self.locomotors.clone())?;
-        logic.world_services.common().ini.gameplay_defs.write().rank = self.ranks.clone();
+        logic.services.world_services.common().ini.gameplay_defs.write().rank = self.ranks.clone();
         logic.admit_startup_content(startup()?)?;
         logic.admit_player_template_definitions(self.player_templates.clone())?;
-        logic.player_setup.multiplayer_definitions = Some(Arc::clone(&self.multiplayer));
-        logic.map_definitions.upgrade_definition_base = self.upgrade_definitions.clone();
-        logic.map_definitions.upgrade_definitions = self.upgrade_definitions.clone();
+        logic.definitions.player_setup.multiplayer_definitions = Some(Arc::clone(&self.multiplayer));
+        logic.definitions.map_definitions.upgrade_definition_base = self.upgrade_definitions.clone();
+        logic.definitions.map_definitions.upgrade_definitions = self.upgrade_definitions.clone();
         logic.set_ai_definition_base(self.ai_data.clone());
-        logic.world_services.common().ini.gameplay_defs.write().crate_system = self.crates.clone();
+        logic.services.world_services.common().ini.gameplay_defs.write().crate_system = self.crates.clone();
         Ok(())
     }
 
@@ -538,7 +538,7 @@ impl RetailWorldDefinitions {
     /// slot can resolve its retail faction (GameLogic.cpp:1318-1319).
     pub fn admit_lobby_catalogs(&self, logic: &mut GameLogic) -> Result<(), String> {
         logic.admit_player_template_definitions(self.player_templates.clone())?;
-        logic.player_setup.multiplayer_definitions = Some(Arc::clone(&self.multiplayer));
+        logic.definitions.player_setup.multiplayer_definitions = Some(Arc::clone(&self.multiplayer));
         Ok(())
     }
 }
@@ -688,8 +688,8 @@ impl HeadlessSkirmish {
             logic_crc: self.logic_crc(),
             object_count: self.object_count(),
             players: self.player_summary(),
-            base_seed: self.logic.logic_base_seed,
-            random_state: self.logic.logic_random.seed_words(),
+            base_seed: self.logic.timing.logic_base_seed,
+            random_state: self.logic.timing.logic_random.seed_words(),
             world_digest: self.world_digest(),
         }
     }
@@ -746,7 +746,7 @@ impl HeadlessSkirmish {
         if logic.power_bar_baseline() != rules.power_bar {
             wrong.push("power bar");
         }
-        if logic.combat_rules.session_sell_percentage != rules.sell_percentage {
+        if logic.rules.combat_rules.session_sell_percentage != rules.sell_percentage {
             wrong.push("sell percentage");
         }
         if logic.effective_tunnel_capacity() != usize::try_from(rules.tunnel_capacity).unwrap_or(0) {
@@ -773,7 +773,7 @@ impl HeadlessSkirmish {
             .registered_values()
             .filter(|object| object.owner_player_id == Some(player))
             .filter(|object| object.get_template().name.eq_ignore_ascii_case(name))
-            .map(|object| (object.id, object.status.under_construction, object.construction.percent))
+            .map(|object| (object.id, object.status.under_construction, object.work.construction.percent))
             .collect();
         sites.sort_unstable_by_key(|site| site.0.0);
         sites
@@ -781,7 +781,7 @@ impl HeadlessSkirmish {
 
     /// Authored `BuildTime` seconds of the loaded `name` template.
     pub fn template_build_seconds(&self, name: &str) -> Option<f32> {
-        self.logic.templates.get(name).map(|template| template.build_time)
+        self.logic.definitions.templates.get(name).map(|template| template.construction.build_time)
     }
 
     /// GameData `(LowEnergyPenaltyModifier, MinLowEnergyProductionSpeed,
@@ -897,7 +897,7 @@ mod retail_root_tests {
     fn retail_world_ranks_resolve_with_their_own_sciences() {
         let definitions = RetailWorldDefinitions::load_for_verification().unwrap();
         let world = definitions.boot_skirmish_world().unwrap();
-        let catalog = world.world_services.common().ini.rank_handle();
+        let catalog = world.services.world_services.common().ini.rank_handle();
         {
             let ranks = catalog.read();
             assert_eq!(ranks.get_rank_level_count(), 5);

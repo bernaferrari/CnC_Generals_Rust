@@ -29,7 +29,7 @@ impl GameLogic {
         };
         let identity = self.live_draw_playback_identity(object);
         let modules: Vec<_> = object
-            .powers.temporary_weapon_runtime
+            .abilities.powers.temporary_weapon_runtime
             .damaged
             .iter()
             .map(|runtime| runtime.module_source_index)
@@ -100,14 +100,14 @@ impl GameLogic {
         let Some(object) = self.objects.get(&source) else { return Ok(0); };
         // First visual capture can assign a generation to an unstamped live
         // object. The stable birth token, not that lazy stamp, identifies it.
-        let identity = object.visual_draw_identity_token.clone();
-        let epoch = self.visual_world_epoch;
-        let modules: Vec<_> = object.powers.temporary_weapon_runtime.damaged.iter()
+        let identity = object.display.visual_draw_identity_token.clone();
+        let epoch = self.view.visual_world_epoch;
+        let modules: Vec<_> = object.abilities.powers.temporary_weapon_runtime.damaged.iter()
             .map(|runtime| runtime.module_source_index).collect();
         let mut hits = 0u32;
         for module in modules {
-            if self.visual_world_epoch != epoch || !self.objects.get(&source)
-                .is_some_and(|object| std::sync::Arc::ptr_eq(&identity, &object.visual_draw_identity_token))
+            if self.view.visual_world_epoch != epoch || !self.objects.get(&source)
+                .is_some_and(|object| std::sync::Arc::ptr_eq(&identity, &object.display.visual_draw_identity_token))
             {
                 break;
             }
@@ -143,7 +143,7 @@ impl GameLogic {
         // Authored die declarations have independent callback receipts instead.
         if fired {
             if let Some(object) = self.objects.get_mut(&source) {
-                object.death_effects.fire_weapon_when_dead_fired = true;
+                object.life.death_effects.fire_weapon_when_dead_fired = true;
             }
         }
         Ok(hits)
@@ -184,8 +184,8 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, object)| {
-                ((object.status.destroyed || object.health.current <= 0.0)
-                    && object.thing().template.native_die_declarations.is_none())
+                ((object.status.destroyed || object.active_body_ledger.health.current <= 0.0)
+                    && object.thing().template.modules.native_die_declarations.is_none())
                 .then_some(*id)
             })
             .collect();
@@ -210,23 +210,23 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&source) else { return Ok(()); };
         if object.status.under_construction { return Ok(()); }
         let last_shot = (0..3)
-            .filter_map(|slot| object.weapon_slot(slot).map(|weapon| weapon.last_fire_frame))
+            .filter_map(|slot| object.armament.slot(slot).map(|weapon| weapon.last_fire_frame))
             .max().unwrap_or(0);
-        let identity = object.visual_draw_identity_token.clone();
-        let Some(runtime) = object.native_lifecycle.as_mut() else { return Ok(()); };
+        let identity = object.display.visual_draw_identity_token.clone();
+        let Some(runtime) = object.life.native_lifecycle.as_mut() else { return Ok(()); };
         let Some(NativeLifecycleKind::FireWeapon(definition)) =
             runtime.definitions.get(index).map(|definition| &definition.kind)
         else { return Ok(()); };
         if definition.exclusive_delay > 0
-            && self.frame < last_shot.wrapping_add(definition.exclusive_delay)
+            && self.timing.frame < last_shot.wrapping_add(definition.exclusive_delay)
         {
             return Ok(());
         }
         let Some(NativeLifecycleState::FireWeapon { initial_delay_frame, weapon: Some(weapon) }) =
             runtime.states.get_mut(index)
         else { return Ok(()); };
-        if self.frame < *initial_delay_frame
-            || promote_temporary_weapon_status(weapon, self.frame) != TemporaryWeaponStatus::ReadyToFire
+        if self.timing.frame < *initial_delay_frame
+            || promote_temporary_weapon_status(weapon, self.timing.frame) != TemporaryWeaponStatus::ReadyToFire
         {
             return Ok(());
         }
@@ -249,7 +249,7 @@ impl GameLogic {
             .map_or(1, |state| state.barrel_count);
         if let Some(NativeLifecycleState::FireWeapon { weapon: Some(weapon), .. }) = self
             .objects.get_mut(&source)
-            .and_then(|object| object.native_lifecycle.as_mut())
+            .and_then(|object| object.life.native_lifecycle.as_mut())
             .and_then(|runtime| runtime.states.get_mut(index))
         {
             if primary_barrel_count == 0
@@ -266,7 +266,7 @@ impl GameLogic {
         if fields.defaults.leech_range_weapon {
             if let Some(NativeLifecycleState::FireWeapon { weapon: Some(weapon), .. }) = self
                 .objects.get_mut(&source)
-                .and_then(|object| object.native_lifecycle.as_mut())
+                .and_then(|object| object.life.native_lifecycle.as_mut())
                 .and_then(|runtime| runtime.states.get_mut(index))
             {
                 weapon.leech_weapon_range_active = true;
@@ -283,7 +283,7 @@ impl GameLogic {
         // (its own feet), so no victim identity is lost here.
         let source_position = self.objects.get(&source).map(|object| object.get_position());
         let scatter_offset = self.objects.get_mut(&source)
-            .and_then(|object| object.native_lifecycle.as_mut())
+            .and_then(|object| object.life.native_lifecycle.as_mut())
             .and_then(|runtime| runtime.states.get_mut(index))
             .and_then(|state| match state {
                 NativeLifecycleState::FireWeapon { weapon: Some(weapon), .. } => Some(weapon),
@@ -294,7 +294,7 @@ impl GameLogic {
                     return None;
                 }
                 let last = weapon.scatter_targets_unused.len() as i32 - 1;
-                let pick = self.logic_random.next_int(0, last) as usize;
+                let pick = self.timing.logic_random.next_int(0, last) as usize;
                 let target_index = weapon.scatter_targets_unused.swap_remove(pick) as usize;
                 rule.scatter_targets.get(target_index).map(|point| {
                     (point.x * rule.scatter_target_scalar, point.y * rule.scatter_target_scalar)
@@ -316,18 +316,18 @@ impl GameLogic {
         if fire_state.2 > 1 {
             fields.delay_between_shots =
                 crate::game_logic::weapon_bootstrap::weapon_delay_between_shots(
-                    &rule, &bonus, Some(&self.logic_random),
+                    &rule, &bonus, Some(&self.timing.logic_random),
                 ).max(0) as u32;
         } else {
             fields.defaults.clip_reload_frames = rule.get_clip_reload_time(&bonus).max(0) as u32;
         }
         let Some(object) = self.objects.get_mut(&source) else { return Ok(()); };
-        if !std::sync::Arc::ptr_eq(&identity, &object.visual_draw_identity_token) { return Ok(()); }
-        let share_weapon_reload_time = object.thing().template.share_weapon_reload_time;
+        if !std::sync::Arc::ptr_eq(&identity, &object.display.visual_draw_identity_token) { return Ok(()); }
+        let share_weapon_reload_time = object.thing().template.weapons.share_weapon_reload_time;
         if let Some(NativeLifecycleState::FireWeapon { weapon: Some(weapon), .. }) =
-            object.native_lifecycle.as_mut().and_then(|runtime| runtime.states.get_mut(index))
+            object.life.native_lifecycle.as_mut().and_then(|runtime| runtime.states.get_mut(index))
         {
-            apply_private_fire_mutation(weapon, fields, self.frame);
+            apply_private_fire_mutation(weapon, fields, self.timing.frame);
             // Weapon.cpp:2655-2665 and 1898-1909 propagate the private
             // Weapon's post-fire deadline to the object's real WeaponSet when
             // ShareWeaponReloadTime is authored.
@@ -336,7 +336,7 @@ impl GameLogic {
                 if reloading || weapon.status == TemporaryWeaponStatus::BetweenFiringShots {
                     let deadline = weapon.when_we_can_fire_again;
                     for slot in 0..3 {
-                        if let Some(slot_weapon) = object.weapon_slot_mut(slot) {
+                        if let Some(slot_weapon) = object.armament.slot_mut(slot) {
                             slot_weapon.next_fire_frame = deadline;
                             slot_weapon.frame_clock_active = true;
                             slot_weapon.reloading_clip = reloading;
@@ -390,7 +390,7 @@ impl GameLogic {
             return Vec::new();
         };
         let body = body_state_of(object);
-        let logic_frame = self.frame;
+        let logic_frame = self.timing.frame;
         let owned = owned_upgrade_tag_refs(&object_tags, &player_tags);
         let mut chosen = Vec::new();
         for (runtime, metadata) in object.damaged_temporary_weapon_instances_mut() {
@@ -436,10 +436,10 @@ impl GameLogic {
 
     fn fire_when_owned_upgrade_tags(&self, source: ObjectId) -> Option<(Vec<String>, Vec<String>)> {
         let object = self.objects.get(&source)?;
-        let object_tags = object.upgrades.applied_upgrades.iter().cloned().collect();
+        let object_tags = object.armament.upgrades.applied_upgrades.iter().cloned().collect();
         let player_tags = object
             .owner_player_id
-            .and_then(|pid| self.players.get(&pid))
+            .and_then(|pid| self.roster.players.get(&pid))
             .map(|p| p.completed_upgrades.iter().cloned().collect())
             .unwrap_or_default();
         Some((object_tags, player_tags))
@@ -464,12 +464,12 @@ impl GameLogic {
             return Vec::new();
         };
         if object.status.under_construction
-            || (source_index.is_none() && object.death_effects.fire_weapon_when_dead_fired)
+            || (source_index.is_none() && object.life.death_effects.fire_weapon_when_dead_fired)
         {
             return Vec::new();
         }
         let death_ordinal = u32::from(death_type.unwrap_or(object.status.death_type).ordinal());
-        let veterancy_ordinal = object.experience.level as u32;
+        let veterancy_ordinal = object.veterancy.experience.level as u32;
         let statuses = object.object_status_mask_for_queries();
         let Some((object_tags, player_tags)) = self.fire_when_owned_upgrade_tags(source) else {
             return Vec::new();
@@ -510,7 +510,7 @@ impl GameLogic {
 fn body_state_of(object: &Object) -> FireWeaponBodyDamageState {
     // CPP FireWeaponWhenDamagedBehavior.cpp163/209 observes the Body state,
     // including SAME_CURRENT max-health changes that have not reclassified it.
-    match object.body_damage_state {
+    match object.active_body_ledger.body_damage_state {
         BodyDamageType::Pristine => FireWeaponBodyDamageState::Pristine,
         BodyDamageType::Damaged => FireWeaponBodyDamageState::Damaged,
         BodyDamageType::ReallyDamaged => FireWeaponBodyDamageState::ReallyDamaged,

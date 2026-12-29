@@ -11,12 +11,12 @@ fn hero_spawn_waits_stealth_delay() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(200.0);
-    burton_tpl.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    burton_tpl.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         stealth_delay_frames: BURTON_STEALTH_DELAY_FRAMES,
         ..Default::default()
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryColonelBurton".to_string(), burton_tpl);
 
     let burton_id = game_logic
@@ -28,7 +28,7 @@ fn hero_spawn_waits_stealth_delay() {
         .expect("burton");
     {
         let b = game_logic.host_object(burton_id).expect("burton");
-        assert!(b.concealment.innate_stealth);
+        assert!(b.sensors.concealment.innate_stealth);
         assert!(
             !b.status.stealthed,
             "C++ ctor sets CAN_STEALTH only; STEALTHED waits StealthDelay"
@@ -37,14 +37,14 @@ fn hero_spawn_waits_stealth_delay() {
             b.stealth_update_data().map(|d| d.stealth_delay_frames),
             Some(BURTON_STEALTH_DELAY_FRAMES)
         );
-        assert_eq!(b.stealth_update.allowed_frame, BURTON_STEALTH_DELAY_FRAMES);
+        assert_eq!(b.sensors.stealth_update.allowed_frame, BURTON_STEALTH_DELAY_FRAMES);
     }
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         !game_logic.host_object(burton_id).unwrap().status.stealthed,
         "must stay visible during StealthDelay"
     );
-    game_logic.frame = BURTON_STEALTH_DELAY_FRAMES;
+    game_logic.timing.frame = BURTON_STEALTH_DELAY_FRAMES;
     game_logic.update_stealth_and_detection().unwrap();
     assert!(
         game_logic.host_object(burton_id).unwrap().status.stealthed,
@@ -64,18 +64,18 @@ fn supw_patriot_emp_dual_slot_and_disable() {
     for airborne in [false, true] {
         let (mut world, battery, target) = superweapon_world(airborne);
         let patriot = world.host_object(battery).unwrap();
-        assert!(is_supw_patriot_template(&patriot.template_name));
-        let ground = patriot.weapon.as_ref().expect("authored ground weapon");
+        assert!(is_supw_patriot_template(&patriot.identity.template_name));
+        let ground = patriot.armament.weapon.as_ref().expect("authored ground weapon");
         assert_eq!(ground.damage, SUPW_PATRIOT_GROUND_DAMAGE);
         assert_eq!(ground.range, SUPW_PATRIOT_GROUND_RANGE);
         // The second slot is the assisting weapon. Aircraft use the third.
-        let aa = patriot.tertiary_weapon.as_ref().expect("authored AA weapon");
+        let aa = patriot.armament.tertiary_weapon.as_deref().expect("authored AA weapon");
         assert_eq!(aa.damage, SUPW_PATRIOT_AIR_DAMAGE);
         assert!(aa.can_target_air && !aa.can_target_ground);
 
         let assets = world.application_assets().expect("retail W3D owner");
         world.objects.get_mut(&battery).unwrap().set_max_shots_to_fire(1);
-        let initial_health = world.host_object(target).unwrap().health.current;
+        let initial_health = world.host_object(target).unwrap().active_body_ledger.health.current;
         let expected_damage = if airborne {
             SUPW_PATRIOT_AIR_DAMAGE
         } else {
@@ -97,37 +97,37 @@ fn supw_patriot_emp_dual_slot_and_disable() {
         let mut observed_owned_flight = false;
         for _ in 0..90 {
             tick(&mut world);
-            observed_owned_flight |= world.combat_system.projectiles_snapshot().iter().any(|shot| {
+            observed_owned_flight |= world.weapons.combat_system.projectiles_snapshot().iter().any(|shot| {
                 shot.target_id == Some(target)
                     && shot.projectile_object_name == "PatriotMissileEMP"
                     && shot.missile_motion.is_some()
                     && shot.damage == expected_damage
                     && shot.detonation_ocl_name == "SupW_OCL_PatriotEMPEffectSpheroid"
             });
-            if world.host_object(target).is_none_or(|object| object.health.current < initial_health) {
+            if world.host_object(target).is_none_or(|object| object.active_body_ledger.health.current < initial_health) {
                 break;
             }
         }
         assert!(observed_owned_flight, "retail EMP round must fly before impact");
         let victim_at_impact = world.host_object(target).expect("direct damage alone is nonlethal");
-        assert_eq!(victim_at_impact.health.current, initial_health - expected_damage);
+        assert_eq!(victim_at_impact.active_body_ledger.health.current, initial_health - expected_damage);
         let effect = {
             let mut spheroids = world
                 .objects
                 .registered_values()
-                .filter(|object| object.template_name == "EMPPatriotEffectSpheroid");
+                .filter(|object| object.identity.template_name == "EMPPatriotEffectSpheroid");
             let effect = spheroids.next().expect("authored detonation effect").id;
             assert!(spheroids.next().is_none(), "one detonation creates one effect");
             effect
         };
-        assert!(world.objects[&effect].producer_id.is_some(), "spheroid keeps its projectile producer");
+        assert!(world.objects[&effect].work.producer_id.is_some(), "spheroid keeps its projectile producer");
         assert_eq!(
-            world.objects[&effect].target,
+            world.objects[&effect].targeting.target,
             Some(target),
             "the EMP spheroid captures the producer missile's current victim before that actor retires"
         );
         // A completed tick exposes the next frame to execute.
-        let spawn_frame = world.frame - 1;
+        let spawn_frame = world.timing.frame - 1;
         let position = world.objects[&effect].get_position();
         assert!(!world.objects[&effect].status.off_map);
         assert!(!world.objects[&target].status.off_map);
@@ -163,12 +163,12 @@ fn supw_patriot_emp_dual_slot_and_disable() {
             }
             if let Some(receiving) = &mut restored {
                 assert_eq!(
-                    receiving.objects[&effect].native_lifecycle,
-                    world.objects[&effect].native_lifecycle,
+                    receiving.objects[&effect].life.native_lifecycle,
+                    world.objects[&effect].life.native_lifecycle,
                 );
                 assert_eq!(
-                    receiving.objects[&effect].appearance.drawable_instance_scale.to_bits(),
-                    world.objects[&effect].appearance.drawable_instance_scale.to_bits(),
+                    receiving.objects[&effect].display.appearance.drawable_instance_scale.to_bits(),
+                    world.objects[&effect].display.appearance.drawable_instance_scale.to_bits(),
                 );
                 tick(receiving);
             }
@@ -187,7 +187,7 @@ fn supw_patriot_emp_dual_slot_and_disable() {
                 "the pulse at {position:?} destroys the airborne target at fade start, got {:?}",
                 world.host_object(target).map(|aircraft| (
                     aircraft.get_position(),
-                    aircraft.health.current,
+                    aircraft.active_body_ledger.health.current,
                     aircraft.status.disabled_emp_until_frame,
                 )),
             );
@@ -201,8 +201,8 @@ fn supw_patriot_emp_dual_slot_and_disable() {
             let pulse = world.host_object(effect).expect("the authored pulse is still alive");
             assert!(pulse.is_alive());
             assert_eq!(
-                pulse.native_lifecycle,
-                restored.objects[&effect].native_lifecycle,
+                pulse.life.native_lifecycle,
+                restored.objects[&effect].life.native_lifecycle,
             );
             tick(&mut world);
             tick(&mut restored);

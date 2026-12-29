@@ -950,7 +950,7 @@ pub fn get_object_factory() -> Arc<RwLock<ObjectFactory>> {
 
 /// C++ Drawable ctor: skip when Extra Animations is off and MinLODRequired is above static LOD.
 fn draw_module_below_min_lod(data: &dyn ModuleData) -> bool {
-    if !game_engine::common::global_data::read().use_draw_module_lod {
+    if !game_engine::common::global_data::read().terrain.use_draw_module_lod {
         return false;
     }
     let required = data.get_minimum_required_game_lod() as i32;

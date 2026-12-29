@@ -31,21 +31,21 @@ fn fire_spread_tree_ignites_neighbor() {
     // Force spread due immediately.
     {
         let o = logic.host_object_mut(a).unwrap();
-        if let Some(fs) = o.damage.fire_spread.as_mut() {
+        if let Some(fs) = o.condition.damage.fire_spread.as_mut() {
             fs.next_spread_frame = 0;
         }
     }
     logic.set_current_frame(30);
     logic.update_fire_spread().unwrap();
     assert!(
-        logic.host_object(a).unwrap().damage.fire_spread.as_ref().unwrap().next_spread_frame
+        logic.host_object(a).unwrap().condition.damage.fire_spread.as_ref().unwrap().next_spread_frame
             > logic.get_current_frame() as u32,
         "aflame tree must attempt spread"
     );
     assert!(
         logic
             .host_object(b)
-            .and_then(|o| o.damage.fire_spread.as_ref().map(|f| f.is_aflame()))
+            .and_then(|o| o.condition.damage.fire_spread.as_ref().map(|f| f.is_aflame()))
             .unwrap_or(false),
         "neighbor within range must ignite"
     );
@@ -78,7 +78,7 @@ fn effectively_dead_aflame_object_keeps_spreading_fire_like_cpp() {
     {
         let o = logic.host_object_mut(a).unwrap();
         o.status.effectively_dead = true;
-        if let Some(fs) = o.damage.fire_spread.as_mut() {
+        if let Some(fs) = o.condition.damage.fire_spread.as_mut() {
             fs.next_spread_frame = 0;
         }
     }
@@ -92,7 +92,7 @@ fn effectively_dead_aflame_object_keeps_spreading_fire_like_cpp() {
     assert!(
         logic
             .host_object(b)
-            .and_then(|o| o.damage.fire_spread.as_ref().map(|f| f.is_aflame()))
+            .and_then(|o| o.condition.damage.fire_spread.as_ref().map(|f| f.is_aflame()))
             .unwrap_or(false),
         "dead-but-retained aflame source must still ignite its neighbor"
     );
@@ -123,7 +123,7 @@ fn fire_spread_lights_effectively_dead_neighbor_like_cpp() {
         &mut crate::game_logic::ScriptPresentationEffects::default()
     ));
     logic.host_object_mut(b).unwrap().status.effectively_dead = true;
-    if let Some(fs) = logic.host_object_mut(a).unwrap().damage.fire_spread.as_mut() {
+    if let Some(fs) = logic.host_object_mut(a).unwrap().condition.damage.fire_spread.as_mut() {
         fs.next_spread_frame = 0;
     }
     logic
@@ -136,7 +136,7 @@ fn fire_spread_lights_effectively_dead_neighbor_like_cpp() {
     assert!(
         logic
             .host_object(b)
-            .and_then(|o| o.damage.fire_spread.as_ref().map(|f| f.is_aflame()))
+            .and_then(|o| o.condition.damage.fire_spread.as_ref().map(|f| f.is_aflame()))
             .unwrap_or(false),
         "dead-but-retained flammable neighbour must be lit"
     );
@@ -169,7 +169,7 @@ fn fire_spread_skips_destroyed_and_aflame_neighbours_and_isolates_peer_world() {
     let lit = |logic: &GameLogic, id| {
         logic
             .host_object(id)
-            .and_then(|o| o.damage.fire_spread.as_ref().map(|f| f.is_aflame()))
+            .and_then(|o| o.condition.damage.fire_spread.as_ref().map(|f| f.is_aflame()))
             .unwrap_or(false)
     };
 
@@ -183,11 +183,11 @@ fn fire_spread_skips_destroyed_and_aflame_neighbours_and_isolates_peer_world() {
     logic.host_object_mut(destroyed).unwrap().status.destroyed = true;
     logic.host_object_mut(dead).unwrap().status.effectively_dead = true;
     for id in [src, aflame] {
-        if let Some(fs) = logic.host_object_mut(id).unwrap().damage.fire_spread.as_mut() {
+        if let Some(fs) = logic.host_object_mut(id).unwrap().condition.damage.fire_spread.as_mut() {
             fs.next_spread_frame = u32::MAX;
         }
     }
-    if let Some(fs) = logic.host_object_mut(src).unwrap().damage.fire_spread.as_mut() {
+    if let Some(fs) = logic.host_object_mut(src).unwrap().condition.damage.fire_spread.as_mut() {
         fs.next_spread_frame = 0;
     }
     logic
@@ -248,7 +248,7 @@ fn flame_damage_clipped_by_immortal_floor_does_not_accumulate_ignition() {
         .expect("explosive damage admission")
         .expect("explosive damage applied");
     assert_eq!(
-        logic.host_object(id).unwrap().health.current,
+        logic.host_object(id).unwrap().active_body_ledger.health.current,
         1.0,
         "ImmortalBody clips the explosive hit at its one-HP floor"
     );
@@ -269,7 +269,7 @@ fn flame_damage_clipped_by_immortal_floor_does_not_accumulate_ignition() {
         .expect("flame damage applied");
 
     let object = logic.host_object(id).unwrap();
-    assert_eq!(object.health.current, 1.0, "the floor still clips the flame hit");
+    assert_eq!(object.active_body_ledger.health.current, 1.0, "the floor still clips the flame hit");
     assert!(
         !object.has_object_status_bit("AFLAME"),
         "a hit that removes no health must not cross FlameDamageLimit"
@@ -294,7 +294,7 @@ fn flammable_buildings_ignite_and_play_burning_loop() {
         !logic
             .host_object(id)
             .unwrap()
-            .damage.fire_spread
+            .condition.damage.fire_spread
             .as_ref()
             .unwrap()
             .spread_enabled
@@ -318,7 +318,7 @@ fn flammable_buildings_ignite_and_play_burning_loop() {
     );
     {
         let o = logic.host_object(id).unwrap();
-        assert!(o.damage.fire_spread.as_ref().unwrap().is_aflame());
+        assert!(o.condition.damage.fire_spread.as_ref().unwrap().is_aflame());
         assert!(o.has_object_status_bit("AFLAME"));
         assert!(o.model_condition_bits & (1u128 << aflame_model_bit()) != 0);
     }
@@ -338,7 +338,7 @@ fn flammable_buildings_ignite_and_play_burning_loop() {
     let end_frame = logic
         .host_object(id)
         .unwrap()
-        .damage.fire_spread
+        .condition.damage.fire_spread
         .as_ref()
         .unwrap()
         .aflame_end_frame;
@@ -385,7 +385,7 @@ fn flammable_save_restores_due_damage_without_restarting_the_live_burning_loop()
         &DamageHitContext::default(),
         &mut ScriptPresentationEffects::default(),
     ).unwrap().unwrap();
-    let burning = source.host_object(id).unwrap().damage.fire_spread.as_ref().unwrap();
+    let burning = source.host_object(id).unwrap().condition.damage.fire_spread.as_ref().unwrap();
     assert!(burning.is_aflame() && burning.burning_sound_active);
     let damage_end = burning.damage_end_frame;
     let aflame_end = burning.aflame_end_frame;
@@ -401,13 +401,13 @@ fn flammable_save_restores_due_damage_without_restarting_the_live_burning_loop()
     let mut receiving = fixture();
     builder.restore_from_snapshot(&saved, &mut receiving).unwrap();
     let object = receiving.host_object(id).unwrap();
-    let fire = object.damage.fire_spread.as_ref().unwrap();
+    let fire = object.condition.damage.fire_spread.as_ref().unwrap();
     assert!(fire.is_aflame() && !fire.burning_sound_active);
     assert_eq!((fire.damage_end_frame, fire.aflame_end_frame), (damage_end, aflame_end));
-    let health = object.health.current;
+    let health = object.active_body_ledger.health.current;
     receiving.set_current_frame(damage_end.into());
     receiving.update_fire_spread().unwrap();
-    assert!(receiving.host_object(id).unwrap().health.current < health);
+    assert!(receiving.host_object(id).unwrap().active_body_ledger.health.current < health);
 
     receiving.set_current_frame(aflame_end.into());
     receiving.update_fire_spread().unwrap();
@@ -448,7 +448,7 @@ fn fire_spread_spawns_burning_embers_and_uses_3d_range() {
     assert!(logic.ignite_object_fire_spread(a, &mut crate::game_logic::ScriptPresentationEffects::default()));
     {
         let o = logic.host_object_mut(a).unwrap();
-        if let Some(fs) = o.damage.fire_spread.as_mut() {
+        if let Some(fs) = o.condition.damage.fire_spread.as_mut() {
             fs.next_spread_frame = 0;
         }
     }
@@ -463,13 +463,13 @@ fn fire_spread_spawns_burning_embers_and_uses_3d_range() {
         logic
             .objects
             .registered_values()
-            .any(|o| o.template_name == "FireFixtureEmber"),
+            .any(|o| o.identity.template_name == "FireFixtureEmber"),
         "authored OCL_BurningEmbers must birth a real FireFixtureEmber object"
     );
     assert!(
         !logic
             .host_object(cliff)
-            .and_then(|o| o.damage.fire_spread.as_ref().map(|f| f.is_aflame()))
+            .and_then(|o| o.condition.damage.fire_spread.as_ref().map(|f| f.is_aflame()))
             .unwrap_or(false),
         "FROM_CENTER_3D must exclude a tree 80 units above planar range {TREE_SPREAD_TRY_RANGE}"
     );
@@ -501,7 +501,7 @@ fn fire_spread_rng_draws_target_ignition_before_source_retry() {
         let fire = logic
             .host_object_mut(id)
             .unwrap()
-            .damage.fire_spread
+            .condition.damage.fire_spread
             .as_mut()
             .unwrap();
         fire.ocl_embers.clear();
@@ -509,21 +509,21 @@ fn fire_spread_rng_draws_target_ignition_before_source_retry() {
 
     let lo = TREE_MIN_SPREAD_DELAY_FRAMES as i32;
     let hi = TREE_MAX_SPREAD_DELAY_FRAMES as i32;
-    logic.logic_random.script_int(lo, hi, 30);
-    logic.logic_random.script_int(lo, hi, 60);
-    logic.logic_random.script_int(lo, hi, 45);
+    logic.timing.logic_random.script_int(lo, hi, 30);
+    logic.timing.logic_random.script_int(lo, hi, 60);
+    logic.timing.logic_random.script_int(lo, hi, 45);
 
     logic.set_current_frame(0);
     assert!(logic.ignite_object_fire_spread(
         source,
         &mut crate::game_logic::ScriptPresentationEffects::default()
     ));
-    assert_eq!(logic.logic_random.script_remaining(), 2);
+    assert_eq!(logic.timing.logic_random.script_remaining(), 2);
     assert_eq!(
         logic
             .host_object(source)
             .unwrap()
-            .damage.fire_spread
+            .condition.damage.fire_spread
             .as_ref()
             .unwrap()
             .next_spread_frame,
@@ -542,7 +542,7 @@ fn fire_spread_rng_draws_target_ignition_before_source_retry() {
         logic
             .host_object(target)
             .unwrap()
-            .damage.fire_spread
+            .condition.damage.fire_spread
             .as_ref()
             .unwrap()
             .is_aflame(),
@@ -552,7 +552,7 @@ fn fire_spread_rng_draws_target_ignition_before_source_retry() {
         logic
             .host_object(target)
             .unwrap()
-            .damage.fire_spread
+            .condition.damage.fire_spread
             .as_ref()
             .unwrap()
             .next_spread_frame,
@@ -563,14 +563,14 @@ fn fire_spread_rng_draws_target_ignition_before_source_retry() {
         logic
             .host_object(source)
             .unwrap()
-            .damage.fire_spread
+            .condition.damage.fire_spread
             .as_ref()
             .unwrap()
             .next_spread_frame,
         75,
         "the source retry consumes the third draw after target ignition"
     );
-    assert_eq!(logic.logic_random.script_remaining(), 0);
+    assert_eq!(logic.timing.logic_random.script_remaining(), 0);
 }
 
 #[test]
@@ -586,15 +586,15 @@ fn tree_smolders_while_still_aflame() {
     assert!(logic.ignite_object_fire_spread(id, &mut crate::game_logic::ScriptPresentationEffects::default()));
     {
         let o = logic.host_object_mut(id).unwrap();
-        if let Some(fs) = o.damage.fire_spread.as_mut() {
+        if let Some(fs) = o.condition.damage.fire_spread.as_mut() {
             fs.burned_end_frame = TREE_BURNED_DELAY_FRAMES;
         }
     }
     logic.set_current_frame(TREE_BURNED_DELAY_FRAMES as u64);
     logic.update_fire_spread().unwrap();
     let o = logic.host_object(id).unwrap();
-    assert!(o.damage.fire_spread.as_ref().unwrap().is_aflame());
-    assert!(o.damage.fire_spread.as_ref().unwrap().smoldering);
+    assert!(o.condition.damage.fire_spread.as_ref().unwrap().is_aflame());
+    assert!(o.condition.damage.fire_spread.as_ref().unwrap().smoldering);
     assert!(o.has_object_status_bit("AFLAME"));
     assert!(o.has_object_status_bit("BURNED"));
     assert!(o.model_condition_bits & (1u128 << aflame_model_bit()) != 0);
@@ -614,9 +614,9 @@ fn flammable_expiry_observes_an_externally_set_object_burned_bit() {
     assert!(logic.ignite_object_fire_spread(id, &mut crate::game_logic::ScriptPresentationEffects::default()));
     {
         let object = logic.host_object_mut(id).unwrap();
-        assert!(!object.damage.fire_spread.as_ref().unwrap().smoldering);
+        assert!(!object.condition.damage.fire_spread.as_ref().unwrap().smoldering);
         object.apply_status_bits_upgrade_masks(&["BURNED"], &[]);
-        object.damage.fire_spread.as_mut().unwrap().aflame_end_frame = 1;
+        object.condition.damage.fire_spread.as_mut().unwrap().aflame_end_frame = 1;
     }
 
     logic.set_current_frame(1);
@@ -625,7 +625,7 @@ fn flammable_expiry_observes_an_externally_set_object_burned_bit() {
     logic.host_object_mut(id).unwrap().refresh_model_condition_bits();
     let object = logic.host_object(id).unwrap();
     assert!(matches!(
-        object.damage.fire_spread.as_ref().unwrap().state,
+        object.condition.damage.fire_spread.as_ref().unwrap().state,
         HostFlammableState::Burned
     ));
     assert!(object.has_object_status_bit("BURNED"));
@@ -648,7 +648,7 @@ fn an_expired_burned_timer_reasserts_only_on_a_later_module_wake() {
     ));
     {
         let object = logic.host_object_mut(id).unwrap();
-        let fire = object.damage.fire_spread.as_mut().unwrap();
+        let fire = object.condition.damage.fire_spread.as_mut().unwrap();
         fire.spread_enabled = false;
         fire.next_spread_frame = u32::MAX;
         fire.burned_end_frame = 1;
@@ -694,7 +694,7 @@ fn smolder_timer_preserves_externally_cleared_aflame_until_extinction() {
     {
         let object = logic.host_object_mut(id).unwrap();
         object.apply_status_bits_upgrade_masks(&[], &["AFLAME"]);
-        let fire = object.damage.fire_spread.as_mut().unwrap();
+        let fire = object.condition.damage.fire_spread.as_mut().unwrap();
         fire.spread_enabled = false;
         fire.next_spread_frame = u32::MAX;
         fire.burned_end_frame = 1;
@@ -705,7 +705,7 @@ fn smolder_timer_preserves_externally_cleared_aflame_until_extinction() {
     logic.update_fire_spread().unwrap();
     {
         let object = logic.host_object(id).unwrap();
-        let fire = object.damage.fire_spread.as_ref().unwrap();
+        let fire = object.condition.damage.fire_spread.as_ref().unwrap();
         assert!(!object.has_object_status_bit("AFLAME"));
         assert!(object.has_object_status_bit("BURNED"));
         assert!(fire.body_aflame, "burned timer does not call Body::setAflame");
@@ -716,7 +716,7 @@ fn smolder_timer_preserves_externally_cleared_aflame_until_extinction() {
     logic.set_current_frame(10);
     logic.update_fire_spread().unwrap();
     let object = logic.host_object(id).unwrap();
-    let fire = object.damage.fire_spread.as_ref().unwrap();
+    let fire = object.condition.damage.fire_spread.as_ref().unwrap();
     assert!(!object.has_object_status_bit("AFLAME"));
     assert!(object.has_object_status_bit("BURNED"));
     assert!(!fire.body_aflame);
@@ -737,7 +737,7 @@ fn zero_duration_flammable_module_stays_asleep_in_world_updates() {
         let fire = logic
             .host_object_mut(id)
             .unwrap()
-            .damage.fire_spread
+            .condition.damage.fire_spread
             .as_mut()
             .unwrap();
         fire.aflame_duration = 0;
@@ -753,7 +753,7 @@ fn zero_duration_flammable_module_stays_asleep_in_world_updates() {
     logic.update_fire_spread().unwrap();
 
     let object = logic.host_object(id).unwrap();
-    let fire = object.damage.fire_spread.as_ref().unwrap();
+    let fire = object.condition.damage.fire_spread.as_ref().unwrap();
     assert!(fire.is_aflame());
     assert!(!object.has_object_status_bit("BURNED"));
     assert!(object.has_object_status_bit("AFLAME"));

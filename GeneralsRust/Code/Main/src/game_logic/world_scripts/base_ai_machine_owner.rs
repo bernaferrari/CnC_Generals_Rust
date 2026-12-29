@@ -22,7 +22,7 @@ impl GameLogic {
         if unit.unit_ai_runtime.machine_locked() {
             return Ok(false);
         }
-        let birth = std::sync::Arc::clone(&unit.visual_draw_identity_token);
+        let birth = std::sync::Arc::clone(&unit.display.visual_draw_identity_token);
         let control = unit.capture_base_ai_continuation();
         // A Guard Return is a real nested internal-move state, not another root.
         let guard_return = control.parent_state().is_none()
@@ -54,8 +54,8 @@ impl GameLogic {
             }
             let attack_move_idle = if state == AIState::AttackMoving {
                 Some((
-                    self.logic_random.next_int(0, 60) as u16,
-                    self.map_definitions.ai_definitions.data().force_idle_frames_count,
+                    self.timing.logic_random.next_int(0, 60) as u16,
+                    self.definitions.map_definitions.ai_definitions.data().force_idle_frames_count,
                 ))
             } else {
                 None
@@ -63,7 +63,7 @@ impl GameLogic {
             let unit = self
                 .objects
                 .get_mut(&id)
-                .filter(|u| std::sync::Arc::ptr_eq(&u.visual_draw_identity_token, &birth))
+                .filter(|u| std::sync::Arc::ptr_eq(&u.display.visual_draw_identity_token, &birth))
                 .ok_or_else(|| {
                     GameLogicError::Configuration(
                         "AI clear lost its receiving actor during state exit".into(),
@@ -77,8 +77,8 @@ impl GameLogic {
             if let Some((offset, delay)) = attack_move_idle {
                 // AIAttackMoveToState::onExit first resets its child to Idle.
                 unit.unit_ai_runtime
-                    .record_idle_entry_body(self.frame, offset);
-                unit.orders.next_mood_check_time = self.frame.wrapping_add(delay);
+                    .record_idle_entry_body(self.timing.frame, offset);
+                unit.orders.next_mood_check_time = self.timing.frame.wrapping_add(delay);
                 unit.orders.randomly_offset_mood_check = true;
             }
             if state == AIState::Panic {
@@ -137,8 +137,8 @@ impl GameLogic {
                 );
             }
             if crate::game_logic::host_supply_gather::is_live_dock_ai_state(&state) {
-                unit.collision.can_path_through_units = false;
-                unit.blocking.ignored_obstacle_id = None;
+                unit.motion.collision.can_path_through_units = false;
+                unit.motion.blocking.ignored_obstacle_id = None;
             }
             // Inner and AttackAggressor clear the Team target after the child exits.
             if retaliate_phase.is_some_and(|phase| {
@@ -152,7 +152,7 @@ impl GameLogic {
             if state == AIState::GuardRetaliating {
                 self.objects
                     .get_mut(&id)
-                    .filter(|u| std::sync::Arc::ptr_eq(&u.visual_draw_identity_token, &birth))
+                    .filter(|u| std::sync::Arc::ptr_eq(&u.display.visual_draw_identity_token, &birth))
                     .ok_or_else(|| {
                         GameLogicError::Configuration(
                             "AI clear lost its receiving actor after retaliation exit".into(),
@@ -165,7 +165,7 @@ impl GameLogic {
         let unit = self
             .objects
             .get_mut(&id)
-            .filter(|u| std::sync::Arc::ptr_eq(&u.visual_draw_identity_token, &birth))
+            .filter(|u| std::sync::Arc::ptr_eq(&u.display.visual_draw_identity_token, &birth))
             .ok_or_else(|| {
                 GameLogicError::Configuration(
                     "AI clear lost its receiving actor before commit".into(),
@@ -186,7 +186,7 @@ impl GameLogic {
             (
                 unit.ai_death_pending(),
                 unit.unit_ai_runtime.current_leaf_state(),
-                std::sync::Arc::clone(&unit.visual_draw_identity_token),
+                std::sync::Arc::clone(&unit.display.visual_draw_identity_token),
             )
         }) else {
             return Ok(false);
@@ -200,7 +200,7 @@ impl GameLogic {
         let unit = self
             .objects
             .get_mut(&id)
-            .filter(|unit| std::sync::Arc::ptr_eq(&unit.visual_draw_identity_token, &birth))
+            .filter(|unit| std::sync::Arc::ptr_eq(&unit.display.visual_draw_identity_token, &birth))
             .ok_or_else(|| {
                 GameLogicError::Configuration(
                     "AI_DEAD lost its receiving actor before commit".into(),
@@ -211,7 +211,7 @@ impl GameLogic {
         unit.unit_ai_runtime.consume_idle_initialization();
         unit.set_ai_state(
             AIState::Dead,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         unit.unit_ai_runtime.lock_machine();
@@ -264,7 +264,7 @@ impl GameLogic {
                 (
                     unit.thing()
                         .template
-                        .receiving_client_template
+                        .draw.receiving_client_template
                         .as_ref()
                         .and_then(|template| template.receiving_ai_identity()),
                     unit.has_ai_update_interface(),
@@ -288,16 +288,16 @@ impl GameLogic {
             return Ok(false);
         }
 
-        let offset = self.logic_random.next_int(0, 60) as u16;
-        let mood_delay = self.map_definitions.ai_definitions.data().force_idle_frames_count;
-        let frame = self.frame;
+        let offset = self.timing.logic_random.next_int(0, 60) as u16;
+        let mood_delay = self.definitions.map_definitions.ai_definitions.data().force_idle_frames_count;
+        let frame = self.timing.frame;
         let Some(unit) = self.objects.get_mut(&id) else {
             return Ok(false);
         };
         let still_selected = unit
             .thing()
             .template
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()
             .and_then(|template| template.receiving_ai_identity())
             .as_ref()
@@ -308,7 +308,7 @@ impl GameLogic {
             ));
         }
         unit.enter_base_ai_idle_control(frame, offset);
-        if unit.dozer_tasks.primary.control.initialized {
+        if unit.work.dozer_tasks.primary.control.initialized {
             // DozerPrimaryIdleState::onEnter arms mine clearing as the
             // receiving derived machine enters its initial Idle state.
             unit.set_weapon_condition_at_frame(8, true, frame);
@@ -321,14 +321,14 @@ impl GameLogic {
         if !self.objects.contains_key(&id) {
             return false;
         }
-        let offset = self.logic_random.next_int(0, 60) as u16;
-        let mood_delay = self.map_definitions.ai_definitions.data().force_idle_frames_count;
+        let offset = self.timing.logic_random.next_int(0, 60) as u16;
+        let mood_delay = self.definitions.map_definitions.ai_definitions.data().force_idle_frames_count;
         let unit = self
             .objects
             .get_mut(&id)
             .expect("no callbacks during Idle entry");
-        unit.enter_base_ai_idle_control(self.frame, offset);
-        unit.orders.next_mood_check_time = self.frame.wrapping_add(mood_delay);
+        unit.enter_base_ai_idle_control(self.timing.frame, offset);
+        unit.orders.next_mood_check_time = self.timing.frame.wrapping_add(mood_delay);
         unit.orders.randomly_offset_mood_check = true;
         true
     }
@@ -354,13 +354,13 @@ impl GameLogic {
         {
             return false;
         }
-        let birth = std::sync::Arc::clone(&unit.visual_draw_identity_token);
-        let offset = self.logic_random.next_int(0, 60) as u16;
-        let delay = self.map_definitions.ai_definitions.data().force_idle_frames_count;
+        let birth = std::sync::Arc::clone(&unit.display.visual_draw_identity_token);
+        let offset = self.timing.logic_random.next_int(0, 60) as u16;
+        let delay = self.definitions.map_definitions.ai_definitions.data().force_idle_frames_count;
         let Some(unit) = self
             .objects
             .get_mut(&id)
-            .filter(|unit| std::sync::Arc::ptr_eq(&unit.visual_draw_identity_token, &birth))
+            .filter(|unit| std::sync::Arc::ptr_eq(&unit.display.visual_draw_identity_token, &birth))
         else {
             return false;
         };
@@ -368,8 +368,8 @@ impl GameLogic {
             return false;
         }
         unit.unit_ai_runtime
-            .record_idle_entry_body(self.frame, offset);
-        unit.orders.next_mood_check_time = self.frame.wrapping_add(delay);
+            .record_idle_entry_body(self.timing.frame, offset);
+        unit.orders.next_mood_check_time = self.timing.frame.wrapping_add(delay);
         unit.orders.randomly_offset_mood_check = true;
         true
     }
@@ -411,9 +411,9 @@ impl GameLogic {
         {
             return Ok(false);
         }
-        let birth = std::sync::Arc::clone(&unit.visual_draw_identity_token);
+        let birth = std::sync::Arc::clone(&unit.display.visual_draw_identity_token);
         let move_goal = unit.unit_ai_runtime.attack_move_goal();
-        let target = unit.target;
+        let target = unit.targeting.target;
         self.attack_state_exit(id);
         if let Some(target) = target {
             self.remove_self_as_jet_targeter_from_current_victim(id);
@@ -426,14 +426,14 @@ impl GameLogic {
         let Some(unit) = self
             .objects
             .get_mut(&id)
-            .filter(|unit| std::sync::Arc::ptr_eq(&unit.visual_draw_identity_token, &birth))
+            .filter(|unit| std::sync::Arc::ptr_eq(&unit.display.visual_draw_identity_token, &birth))
         else {
             return Err(generals_sim::GameLogicError::Configuration(
                 "AttackMove child exit lost its receiving actor".into(),
             ));
         };
-        unit.target = None;
-        unit.target_location = None;
+        unit.targeting.target = None;
+        unit.targeting.target_location = None;
         unit.set_turret_target_object(None, false);
         unit.unit_ai_runtime.set_machine_goal_object(None);
         unit.set_physical_velocity(Vec3::ZERO);
@@ -445,7 +445,7 @@ impl GameLogic {
             ));
         }
         if let (Some(source), Some(unit)) = (command_source, self.objects.get_mut(&id)) {
-            if std::sync::Arc::ptr_eq(&unit.visual_draw_identity_token, &birth) {
+            if std::sync::Arc::ptr_eq(&unit.display.visual_draw_identity_token, &birth) {
                 unit.orders.last_command_source = source;
             }
         }
@@ -455,7 +455,7 @@ impl GameLogic {
         if !self
             .objects
             .get(&id)
-            .is_some_and(|unit| std::sync::Arc::ptr_eq(&unit.visual_draw_identity_token, &birth))
+            .is_some_and(|unit| std::sync::Arc::ptr_eq(&unit.display.visual_draw_identity_token, &birth))
         {
             return Err(generals_sim::GameLogicError::Configuration(
                 "AttackMove child resume lost its receiving actor".into(),
@@ -471,7 +471,7 @@ impl GameLogic {
             &mut self.queued_audio_events,
         ));
         unit.clear_base_ai_control_after_exit();
-        unit.jet_ai.circling_airfield_search = Default::default();
+        unit.aircraft.jet_ai.circling_airfield_search = Default::default();
         self.commit_base_ai_idle_entry_owned(id)
     }
 
@@ -488,7 +488,7 @@ impl GameLogic {
         unit.enter_jet_return_control(
             true,
             Some(goal),
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         self.assign_unit_path(id, goal, &[])
@@ -506,12 +506,12 @@ impl GameLogic {
             GameLogicError::Configuration("Jet return lost its receiving actor".into())
         })?;
         unit.orders.last_command_source = crate::game_logic::HUNT_CMD_FROM_AI;
-        let birth = std::sync::Arc::clone(&unit.visual_draw_identity_token);
-        unit.flights.return_to_base_requested = true;
+        let birth = std::sync::Arc::clone(&unit.display.visual_draw_identity_token);
+        unit.aircraft.flights.return_to_base_requested = true;
         unit.enter_jet_return_control(
             false,
             None,
-            self.frame,
+            self.timing.frame,
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         if !self.try_return_to_base_rearm_with_effects(id, effects) {
@@ -525,7 +525,7 @@ impl GameLogic {
         if !self
             .objects
             .get(&id)
-            .is_some_and(|u| std::sync::Arc::ptr_eq(&u.visual_draw_identity_token, &birth))
+            .is_some_and(|u| std::sync::Arc::ptr_eq(&u.display.visual_draw_identity_token, &birth))
         {
             return Err(GameLogicError::Configuration(
                 "Jet return lost its receiving actor during landing entry".into(),

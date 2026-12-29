@@ -3,7 +3,7 @@ use super::*;
 
 fn ensure_slice78_hijacker_template(game_logic: &mut GameLogic) {
     if game_logic
-        .templates
+        .definitions.templates
         .get("Slice78Hijacker")
         .is_some_and(|template| {
             template.authors_behavior_module("ConvertToHijackedVehicleCrateCollide")

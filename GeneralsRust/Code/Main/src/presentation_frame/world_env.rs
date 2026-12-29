@@ -83,11 +83,11 @@ struct FrozenGlobalLights {
 #[cfg(test)]
 fn infantry_light_scale_for(global_data: &AuthoredGlobalData, time_index: usize) -> f32 {
     // C++ W3DScene.cpp:856-860 — script override wins when not -1.
-    if global_data.script_override_infantry_light_scale != -1.0 {
-        global_data.script_override_infantry_light_scale
+    if global_data.lighting.script_override_infantry_light_scale != -1.0 {
+        global_data.lighting.script_override_infantry_light_scale
     } else {
         global_data
-            .infantry_light_scale
+            .lighting.infantry_light_scale
             .get(time_index)
             .copied()
             .unwrap_or(1.5)
@@ -96,7 +96,7 @@ fn infantry_light_scale_for(global_data: &AuthoredGlobalData, time_index: usize)
 
 #[cfg(test)]
 fn freeze_all_game_data_lighting(global_data: &AuthoredGlobalData) -> Option<FrozenGlobalLights> {
-    let time_index = match global_data.time_of_day {
+    let time_index = match global_data.lighting.time_of_day {
         TimeOfDay::Invalid => return None,
         time_of_day => time_of_day as usize,
     };
@@ -104,17 +104,17 @@ fn freeze_all_game_data_lighting(global_data: &AuthoredGlobalData) -> Option<Fro
         return None;
     }
     let active = global_data
-        .num_global_lights
+        .lighting.num_global_lights
         .clamp(0, MAX_GLOBAL_LIGHTS as i32) as usize;
     let mut object = [PresentationPrimaryGlobalLight::default(); MAX_GLOBAL_LIGHTS];
     let mut terrain = [PresentationPrimaryGlobalLight::default(); MAX_GLOBAL_LIGHTS];
     for i in 0..MAX_GLOBAL_LIGHTS {
         object[i] = PresentationPrimaryGlobalLight::from_authored(
-            &global_data.terrain_objects_lighting[time_index][i],
+            &global_data.lighting.terrain_objects_lighting[time_index][i],
             i < active,
         );
         terrain[i] = PresentationPrimaryGlobalLight::from_authored(
-            &global_data.terrain_lighting[time_index][i],
+            &global_data.lighting.terrain_lighting[time_index][i],
             i < active,
         );
     }
@@ -776,12 +776,12 @@ impl PresentationWorldEnv {
     ) -> Self {
         let bounds = logic.world_bounds();
         let height_grid = {
-            let owner = logic.world_services.terrain();
+            let owner = logic.services.world_services.terrain();
             let terrain = read_or_recover(owner);
             let geometry = terrain.geometry();
             let has_core_grid = geometry.height_map.has_height_map();
             let reused = logic
-                .snapshot_cache.cached_coarse_height_grid
+                .work.snapshot_cache.cached_coarse_height_grid
                 .as_ref()
                 .filter(|_| has_core_grid)
                 .and_then(|cached| cached.reuse(owner, geometry, bounds));
@@ -793,7 +793,7 @@ impl PresentationWorldEnv {
                 });
                 // Detached/no-map samplers have independent fallback sources.
                 // Keep their exact current query and drop any unloaded grid.
-                logic.snapshot_cache.cached_coarse_height_grid = has_core_grid
+                logic.work.snapshot_cache.cached_coarse_height_grid = has_core_grid
                     .then(|| CachedCoarseHeightGrid::new(owner, geometry, bounds, grid.clone()));
                 grid
             }
@@ -817,7 +817,7 @@ impl PresentationWorldEnv {
                     .and_then(|p| p.to_str().map(|s| s.to_string()))
             });
         let (height_grid, water_areas, runtime_heightmap, bridge_damage) = {
-            let terrain = read_or_recover(logic.world_services.terrain());
+            let terrain = read_or_recover(logic.services.world_services.terrain());
             let height_grid = height_grid.unwrap_or_else(|| {
                 CoarseHeightGrid::sample((wmin, wmax), |world| {
                     logic.terrain_height_with_geometry(world, terrain.geometry())
@@ -1164,19 +1164,19 @@ mod lighting_parity_tests {
         // C++ W3DDisplay.cpp:2136 loops 3 lights; W3DScene.cpp:856-881 scales infantry.
         let mut data = AuthoredGlobalData::new();
         {
-            data.time_of_day = TimeOfDay::Night;
-            data.num_global_lights = 3;
-            data.infantry_light_scale[TimeOfDay::Night as usize] = 1.5;
-            data.script_override_infantry_light_scale = -1.0;
+            data.lighting.time_of_day = TimeOfDay::Night;
+            data.lighting.num_global_lights = 3;
+            data.lighting.infantry_light_scale[TimeOfDay::Night as usize] = 1.5;
+            data.lighting.script_override_infantry_light_scale = -1.0;
             for i in 0..MAX_GLOBAL_LIGHTS {
                 let f = (i + 1) as f32;
-                data.terrain_objects_lighting[TimeOfDay::Night as usize][i].ambient =
+                data.lighting.terrain_objects_lighting[TimeOfDay::Night as usize][i].ambient =
                     RGBColor::new(0.1 * f, 0.0, 0.0);
-                data.terrain_objects_lighting[TimeOfDay::Night as usize][i].diffuse =
+                data.lighting.terrain_objects_lighting[TimeOfDay::Night as usize][i].diffuse =
                     RGBColor::new(0.2 * f, 0.0, 0.0);
-                data.terrain_objects_lighting[TimeOfDay::Night as usize][i].light_pos =
+                data.lighting.terrain_objects_lighting[TimeOfDay::Night as usize][i].light_pos =
                     Coord3D::new(f, 0.0, 1.0);
-                data.terrain_lighting[TimeOfDay::Night as usize][i].ambient =
+                data.lighting.terrain_lighting[TimeOfDay::Night as usize][i].ambient =
                     RGBColor::new(0.01 * f, 0.0, 0.0);
             }
         }

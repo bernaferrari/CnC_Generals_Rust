@@ -3,8 +3,8 @@ use super::*;
 
 impl CnCGameEngine {
     pub(super) fn runtime_host_cmd_upgrade(&mut self, args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "upgrade_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "upgrade_fail_not_ingame".into();
         } else {
             // Missing upgrade name is fail-closed (no free default upgrade).
             // Smoke always passes name=...; harness may set default_template=1
@@ -27,19 +27,19 @@ impl CnCGameEngine {
                 Some(t) if !t.trim().is_empty() => t,
                 _ if allow_default_template => "UpgradeAmericaRangerCaptureBuilding".to_string(),
                 _ => {
-                    self.runtime_host_last_gameplay_cmd = "upgrade_fail_no_name".into();
+                    self.host.last_gameplay_cmd = "upgrade_fail_no_name".into();
                     return;
                 }
             };
             // Team via presentation-first local_team_for_ui.
             let team = Some(self.local_team_for_ui());
             let Some(team) = team else {
-                self.runtime_host_last_gameplay_cmd = "upgrade_fail_no_player".into();
+                self.host.last_gameplay_cmd = "upgrade_fail_no_player".into();
                 return;
             };
             // Prefer selected structure; else any constructed friendly structure.
             let mut producers: Vec<crate::game_logic::ObjectId> = self
-                .selected_objects
+                .selection.selected_objects
                 .iter()
                 .copied()
                 .filter(|id| {
@@ -163,7 +163,7 @@ impl CnCGameEngine {
                             upgrade_name: name.to_string(),
                         },
                         player_id: self.current_player_id,
-                        command_id: self.frame_counter,
+                        command_id: self.clock.frame_counter,
                         timestamp: crate::platform::wall_time_now(),
                         selected_units: vec![pid],
                         modifier_keys: crate::command_system::ModifierKeys::default(),
@@ -184,16 +184,16 @@ impl CnCGameEngine {
                 }
             }
             if let Some((pid, name)) = ok {
-                self.runtime_host_last_gameplay_cmd = format!("upgrade_ok:{}:{}", pid.0, name);
+                self.host.last_gameplay_cmd = format!("upgrade_ok:{}:{}", pid.0, name);
             } else {
-                self.runtime_host_last_gameplay_cmd = format!("upgrade_fail:{}", last);
+                self.host.last_gameplay_cmd = format!("upgrade_fail:{}", last);
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_guard(&mut self, args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "guard_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "guard_fail_not_ingame".into();
         } else {
             let x: f32 = args.get("x").and_then(|s| s.parse().ok()).unwrap_or(0.0);
             let y: f32 = args.get("y").and_then(|s| s.parse().ok()).unwrap_or(0.0);
@@ -215,7 +215,7 @@ impl CnCGameEngine {
                         || s.eq_ignore_ascii_case("false")
                         || s.eq_ignore_ascii_case("no"))
                 });
-            if self.selected_objects.is_empty() && allow_auto_target {
+            if self.selection.selected_objects.is_empty() && allow_auto_target {
                 // pick local mobile (presentation when available)
                 // Team via presentation-first local_team_for_ui.
                 let team = Some(self.local_team_for_ui());
@@ -234,21 +234,21 @@ impl CnCGameEngine {
                     }
                 }
             }
-            if self.selected_objects.is_empty() {
-                self.runtime_host_last_gameplay_cmd = "guard_fail_no_selection".into();
+            if self.selection.selected_objects.is_empty() {
+                self.host.last_gameplay_cmd = "guard_fail_no_selection".into();
             } else {
-                self.pending_map_command = Some(PendingMapCommand::Guard(
+                self.orders.pending_map_command = Some(PendingMapCommand::Guard(
                     crate::game_logic::GuardMode::Normal,
                 ));
                 self.commit_pending_map_command(glam::Vec3::new(x, y, z), None);
-                self.runtime_host_last_gameplay_cmd = format!("guard_ok:{},{},{}", x, y, z);
+                self.host.last_gameplay_cmd = format!("guard_ok:{},{},{}", x, y, z);
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_attack_move(&mut self, args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "attack_move_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "attack_move_fail_not_ingame".into();
         } else {
             let x: f32 = args.get("x").and_then(|s| s.parse().ok()).unwrap_or(100.0);
             let y: f32 = args.get("y").and_then(|s| s.parse().ok()).unwrap_or(0.0);
@@ -270,7 +270,7 @@ impl CnCGameEngine {
                         || s.eq_ignore_ascii_case("false")
                         || s.eq_ignore_ascii_case("no"))
                 });
-            if self.selected_objects.is_empty() && allow_auto_target {
+            if self.selection.selected_objects.is_empty() && allow_auto_target {
                 // Team via presentation-first local_team_for_ui.
                 let team = Some(self.local_team_for_ui());
                 if let Some(team) = team {
@@ -288,20 +288,20 @@ impl CnCGameEngine {
                     }
                 }
             }
-            if self.selected_objects.is_empty() {
-                self.runtime_host_last_gameplay_cmd = "attack_move_fail_no_selection".into();
+            if self.selection.selected_objects.is_empty() {
+                self.host.last_gameplay_cmd = "attack_move_fail_no_selection".into();
             } else {
                 let dest = glam::Vec3::new(x, y, z);
-                self.pending_map_command = Some(PendingMapCommand::AttackMove);
+                self.orders.pending_map_command = Some(PendingMapCommand::AttackMove);
                 self.commit_pending_map_command(dest, None);
-                self.runtime_host_last_gameplay_cmd = format!("attack_move_ok:{},{},{}", x, y, z);
+                self.host.last_gameplay_cmd = format!("attack_move_ok:{},{},{}", x, y, z);
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_scatter(&mut self, args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "scatter_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "scatter_fail_not_ingame".into();
         } else {
             // Empty-selection auto-pick is opt-in only (default fail-closed).
             // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
@@ -320,7 +320,7 @@ impl CnCGameEngine {
                         || s.eq_ignore_ascii_case("false")
                         || s.eq_ignore_ascii_case("no"))
                 });
-            if self.selected_objects.is_empty() && allow_auto_target {
+            if self.selection.selected_objects.is_empty() && allow_auto_target {
                 // Team via presentation-first local_team_for_ui.
                 let team = Some(self.local_team_for_ui());
                 if let Some(team) = team {
@@ -336,66 +336,66 @@ impl CnCGameEngine {
                     }
                 }
             }
-            if self.selected_objects.is_empty() {
-                self.runtime_host_last_gameplay_cmd = "scatter_fail_no_selection".into();
+            if self.selection.selected_objects.is_empty() {
+                self.host.last_gameplay_cmd = "scatter_fail_no_selection".into();
             } else {
                 self.issue_named_command_from_ui("Command_Scatter");
-                self.runtime_host_last_gameplay_cmd =
-                    format!("scatter_ok:{}", self.selected_objects.len());
+                self.host.last_gameplay_cmd =
+                    format!("scatter_ok:{}", self.selection.selected_objects.len());
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_patrol(&mut self, _args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "patrol_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "patrol_fail_not_ingame".into();
         } else {
             self.ensure_host_mobile_selection();
-            if self.selected_objects.is_empty() {
-                self.runtime_host_last_gameplay_cmd = "patrol_fail_no_selection".into();
+            if self.selection.selected_objects.is_empty() {
+                self.host.last_gameplay_cmd = "patrol_fail_no_selection".into();
             } else {
                 self.issue_named_command_from_ui("Command_Patrol");
-                self.runtime_host_last_gameplay_cmd =
-                    format!("patrol_ok:{}", self.selected_objects.len());
+                self.host.last_gameplay_cmd =
+                    format!("patrol_ok:{}", self.selection.selected_objects.len());
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_deploy(&mut self, _args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "deploy_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "deploy_fail_not_ingame".into();
         } else {
             self.ensure_host_mobile_selection();
-            if self.selected_objects.is_empty() {
-                self.runtime_host_last_gameplay_cmd = "deploy_fail_no_selection".into();
+            if self.selection.selected_objects.is_empty() {
+                self.host.last_gameplay_cmd = "deploy_fail_no_selection".into();
             } else {
                 self.issue_named_command_from_ui("Command_Deploy");
-                self.runtime_host_last_gameplay_cmd =
-                    format!("deploy_ok:{}", self.selected_objects.len());
+                self.host.last_gameplay_cmd =
+                    format!("deploy_ok:{}", self.selection.selected_objects.len());
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_cheer(&mut self, _args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "cheer_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "cheer_fail_not_ingame".into();
         } else {
             self.ensure_host_mobile_selection();
             self.issue_named_command_from_ui("Command_Cheer");
-            self.runtime_host_last_gameplay_cmd = "cheer_ok".into();
+            self.host.last_gameplay_cmd = "cheer_ok".into();
         }
     }
 
     pub(super) fn runtime_host_cmd_formation(&mut self, args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "formation_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "formation_fail_not_ingame".into();
         } else {
             // Formation is a mobile-unit residual. Drop structures/dozer-only
             // selections that select_all can leave armed after construct.
             // Team via presentation-first local_team_for_ui.
             let team = Some(self.local_team_for_ui());
             let mut mobile_sel: Vec<_> = self
-                .selected_objects
+                .selection.selected_objects
                 .iter()
                 .copied()
                 .filter(|id| {
@@ -497,34 +497,34 @@ impl CnCGameEngine {
                 }
             }
             if mobile_sel.len() < 2 {
-                self.runtime_host_last_gameplay_cmd = "formation_fail_need_two".into();
+                self.host.last_gameplay_cmd = "formation_fail_need_two".into();
             } else {
                 // Host selection residual via helper.
                 self.host_set_selection(self.current_player_id, mobile_sel.clone());
                 self.issue_named_command_from_ui("Command_CreateFormation");
-                self.runtime_host_last_gameplay_cmd = format!("formation_ok:{}", mobile_sel.len());
+                self.host.last_gameplay_cmd = format!("formation_ok:{}", mobile_sel.len());
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_capture(&mut self, _args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "capture_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "capture_fail_not_ingame".into();
         } else {
             self.ensure_host_mobile_selection();
-            if self.selected_objects.is_empty() {
-                self.runtime_host_last_gameplay_cmd = "capture_fail_no_selection".into();
+            if self.selection.selected_objects.is_empty() {
+                self.host.last_gameplay_cmd = "capture_fail_no_selection".into();
             } else {
                 self.issue_named_command_from_ui("Command_CaptureBuilding");
-                self.runtime_host_last_gameplay_cmd =
-                    format!("capture_ok:{}", self.selected_objects.len());
+                self.host.last_gameplay_cmd =
+                    format!("capture_ok:{}", self.selection.selected_objects.len());
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_return_supplies(&mut self, args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "return_supplies_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "return_supplies_fail_not_ingame".into();
         } else {
             // Auto-pick unit/structure when selection empty is opt-in only.
             // Default fail-closed: retail requires a real selection.
@@ -545,7 +545,7 @@ impl CnCGameEngine {
                         || s.eq_ignore_ascii_case("no"))
                 });
             // Prefer harvester-like selection only when auto_target opted in.
-            if self.selected_objects.is_empty() && allow_auto_target {
+            if self.selection.selected_objects.is_empty() && allow_auto_target {
                 // Team via presentation-first local_team_for_ui.
                 let team = Some(self.local_team_for_ui());
                 if let Some(team) = team {
@@ -562,94 +562,94 @@ impl CnCGameEngine {
                     }
                 }
             }
-            if self.selected_objects.is_empty() {
-                self.runtime_host_last_gameplay_cmd = "return_supplies_fail_no_selection".into();
+            if self.selection.selected_objects.is_empty() {
+                self.host.last_gameplay_cmd = "return_supplies_fail_no_selection".into();
             } else {
                 self.issue_named_command_from_ui("Command_ReturnSupplies");
-                self.runtime_host_last_gameplay_cmd =
-                    format!("return_supplies_ok:{}", self.selected_objects.len());
+                self.host.last_gameplay_cmd =
+                    format!("return_supplies_ok:{}", self.selection.selected_objects.len());
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_evacuate(&mut self, _args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "evacuate_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "evacuate_fail_not_ingame".into();
         } else {
             self.ensure_host_mobile_selection();
-            if self.selected_objects.is_empty() {
-                self.runtime_host_last_gameplay_cmd = "evacuate_fail_no_selection".into();
+            if self.selection.selected_objects.is_empty() {
+                self.host.last_gameplay_cmd = "evacuate_fail_no_selection".into();
             } else {
                 self.issue_named_command_from_ui("Command_Evacuate");
-                self.runtime_host_last_gameplay_cmd =
-                    format!("evacuate_ok:{}", self.selected_objects.len());
+                self.host.last_gameplay_cmd =
+                    format!("evacuate_ok:{}", self.selection.selected_objects.len());
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_repair(&mut self, _args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "repair_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "repair_fail_not_ingame".into();
         } else {
             self.ensure_host_mobile_selection();
-            if self.selected_objects.is_empty() {
-                self.runtime_host_last_gameplay_cmd = "repair_fail_no_selection".into();
+            if self.selection.selected_objects.is_empty() {
+                self.host.last_gameplay_cmd = "repair_fail_no_selection".into();
             } else {
                 self.issue_named_command_from_ui("Command_Repair");
-                self.runtime_host_last_gameplay_cmd =
-                    format!("repair_ok:{}", self.selected_objects.len());
+                self.host.last_gameplay_cmd =
+                    format!("repair_ok:{}", self.selection.selected_objects.len());
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_return_to_base(&mut self, _args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "return_to_base_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "return_to_base_fail_not_ingame".into();
         } else {
             self.ensure_host_mobile_selection();
-            if self.selected_objects.is_empty() {
-                self.runtime_host_last_gameplay_cmd = "return_to_base_fail_no_selection".into();
+            if self.selection.selected_objects.is_empty() {
+                self.host.last_gameplay_cmd = "return_to_base_fail_no_selection".into();
             } else {
                 self.issue_named_command_from_ui("Command_ReturnToBase");
-                self.runtime_host_last_gameplay_cmd =
-                    format!("return_to_base_ok:{}", self.selected_objects.len());
+                self.host.last_gameplay_cmd =
+                    format!("return_to_base_ok:{}", self.selection.selected_objects.len());
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_attitude_aggressive(&mut self, _args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "attitude_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "attitude_fail_not_ingame".into();
         } else {
             self.ensure_host_mobile_selection();
             self.issue_named_command_from_ui("Command_AttitudeAggressive");
-            self.runtime_host_last_gameplay_cmd = "attitude_ok:aggressive".into();
+            self.host.last_gameplay_cmd = "attitude_ok:aggressive".into();
         }
     }
 
     pub(super) fn runtime_host_cmd_attitude_passive(&mut self, _args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "attitude_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "attitude_fail_not_ingame".into();
         } else {
             self.ensure_host_mobile_selection();
             self.issue_named_command_from_ui("Command_AttitudePassive");
-            self.runtime_host_last_gameplay_cmd = "attitude_ok:passive".into();
+            self.host.last_gameplay_cmd = "attitude_ok:passive".into();
         }
     }
 
     pub(super) fn runtime_host_cmd_attitude_sleep(&mut self, _args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "attitude_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "attitude_fail_not_ingame".into();
         } else {
             self.ensure_host_mobile_selection();
             self.issue_named_command_from_ui("Command_AttitudeSleep");
-            self.runtime_host_last_gameplay_cmd = "attitude_ok:sleep".into();
+            self.host.last_gameplay_cmd = "attitude_ok:sleep".into();
         }
     }
 
     pub(super) fn runtime_host_cmd_set_rally(&mut self, args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "rally_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "rally_fail_not_ingame".into();
         } else {
             let x: f32 = args.get("x").and_then(|s| s.parse().ok()).unwrap_or(80.0);
             let y: f32 = args.get("y").and_then(|s| s.parse().ok()).unwrap_or(0.0);
@@ -673,7 +673,7 @@ impl CnCGameEngine {
                         || s.eq_ignore_ascii_case("no"))
                 });
             // Prefer selected structure producer only when auto_target opted in.
-            if self.selected_objects.is_empty() && allow_auto_target {
+            if self.selection.selected_objects.is_empty() && allow_auto_target {
                 // Team via presentation-first local_team_for_ui.
                 let team = Some(self.local_team_for_ui());
                 if let Some(team) = team {
@@ -691,37 +691,37 @@ impl CnCGameEngine {
                     }
                 }
             }
-            if self.selected_objects.is_empty() {
-                self.runtime_host_last_gameplay_cmd = "rally_fail_no_structure".into();
+            if self.selection.selected_objects.is_empty() {
+                self.host.last_gameplay_cmd = "rally_fail_no_structure".into();
             } else {
-                self.pending_map_command = Some(PendingMapCommand::SetRallyPoint);
+                self.orders.pending_map_command = Some(PendingMapCommand::SetRallyPoint);
                 self.commit_pending_map_command(glam::Vec3::new(x, y, z), None);
-                self.runtime_host_last_gameplay_cmd = format!("rally_ok:{},{},{}", x, y, z);
+                self.host.last_gameplay_cmd = format!("rally_ok:{},{},{}", x, y, z);
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_switch_weapons(&mut self, _args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "switch_weapons_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "switch_weapons_fail_not_ingame".into();
         } else {
             self.ensure_host_mobile_selection();
-            if self.selected_objects.is_empty() {
-                self.runtime_host_last_gameplay_cmd = "switch_weapons_fail_no_selection".into();
+            if self.selection.selected_objects.is_empty() {
+                self.host.last_gameplay_cmd = "switch_weapons_fail_no_selection".into();
             } else {
                 self.issue_named_command_from_ui("Command_SwitchWeapons");
-                self.runtime_host_last_gameplay_cmd =
-                    format!("switch_weapons_ok:{}", self.selected_objects.len());
+                self.host.last_gameplay_cmd =
+                    format!("switch_weapons_ok:{}", self.selection.selected_objects.len());
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_view_command_center(&mut self, _args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "view_cc_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "view_cc_fail_not_ingame".into();
         } else {
-            self.runtime_host_last_gameplay_cmd = if self.issue_view_command_center_from_ui() {
-                let target = self.game_logic.session_view.target;
+            self.host.last_gameplay_cmd = if self.issue_view_command_center_from_ui() {
+                let target = self.game_logic.view.session_view.target;
                 format!("view_cc_ok:{:.1},{:.1},{:.1}", target.x, target.y, target.z)
             } else {
                 "view_cc_fail_no_camera_focus".into()
@@ -730,86 +730,86 @@ impl CnCGameEngine {
     }
 
     pub(super) fn runtime_host_cmd_clear_mines(&mut self, _args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "clear_mines_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "clear_mines_fail_not_ingame".into();
         } else {
             self.ensure_host_mobile_selection();
-            if self.selected_objects.is_empty() {
-                self.runtime_host_last_gameplay_cmd = "clear_mines_fail_no_selection".into();
+            if self.selection.selected_objects.is_empty() {
+                self.host.last_gameplay_cmd = "clear_mines_fail_no_selection".into();
             } else {
                 self.issue_named_command_from_ui("Command_ClearMines");
-                self.runtime_host_last_gameplay_cmd =
-                    format!("clear_mines_ok:{}", self.selected_objects.len());
+                self.host.last_gameplay_cmd =
+                    format!("clear_mines_ok:{}", self.selection.selected_objects.len());
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_place_beacon(&mut self, args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "beacon_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "beacon_fail_not_ingame".into();
         } else {
             let x: f32 = args.get("x").and_then(|s| s.parse().ok()).unwrap_or(50.0);
             let y: f32 = args.get("y").and_then(|s| s.parse().ok()).unwrap_or(0.0);
             let z: f32 = args.get("z").and_then(|s| s.parse().ok()).unwrap_or(50.0);
-            self.pending_map_command = Some(PendingMapCommand::PlaceBeacon);
+            self.orders.pending_map_command = Some(PendingMapCommand::PlaceBeacon);
             self.commit_pending_map_command(glam::Vec3::new(x, y, z), None);
-            self.runtime_host_last_gameplay_cmd = format!("beacon_ok:{},{},{}", x, y, z);
+            self.host.last_gameplay_cmd = format!("beacon_ok:{},{},{}", x, y, z);
         }
     }
 
     pub(super) fn runtime_host_cmd_hack_internet(&mut self, _args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "hack_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "hack_fail_not_ingame".into();
         } else {
             self.ensure_host_mobile_selection();
-            if self.selected_objects.is_empty() {
-                self.runtime_host_last_gameplay_cmd = "hack_fail_no_selection".into();
+            if self.selection.selected_objects.is_empty() {
+                self.host.last_gameplay_cmd = "hack_fail_no_selection".into();
             } else {
                 self.issue_named_command_from_ui("Command_HackInternet");
-                self.runtime_host_last_gameplay_cmd =
-                    format!("hack_ok:{}", self.selected_objects.len());
+                self.host.last_gameplay_cmd =
+                    format!("hack_ok:{}", self.selection.selected_objects.len());
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_cleanup_area(&mut self, _args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "cleanup_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "cleanup_fail_not_ingame".into();
         } else {
             self.ensure_host_mobile_selection();
-            if self.selected_objects.is_empty() {
-                self.runtime_host_last_gameplay_cmd = "cleanup_fail_no_selection".into();
+            if self.selection.selected_objects.is_empty() {
+                self.host.last_gameplay_cmd = "cleanup_fail_no_selection".into();
             } else {
                 self.issue_named_command_from_ui("Command_CleanupArea");
-                self.runtime_host_last_gameplay_cmd =
-                    format!("cleanup_ok:{}", self.selected_objects.len());
+                self.host.last_gameplay_cmd =
+                    format!("cleanup_ok:{}", self.selection.selected_objects.len());
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_combat_drop(&mut self, args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "combat_drop_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "combat_drop_fail_not_ingame".into();
         } else {
             let x: f32 = args.get("x").and_then(|s| s.parse().ok()).unwrap_or(70.0);
             let y: f32 = args.get("y").and_then(|s| s.parse().ok()).unwrap_or(0.0);
             let z: f32 = args.get("z").and_then(|s| s.parse().ok()).unwrap_or(70.0);
             self.ensure_host_mobile_selection();
-            if self.selected_objects.is_empty() {
-                self.runtime_host_last_gameplay_cmd = "combat_drop_fail_no_selection".into();
+            if self.selection.selected_objects.is_empty() {
+                self.host.last_gameplay_cmd = "combat_drop_fail_no_selection".into();
             } else {
-                self.pending_map_command = Some(PendingMapCommand::CombatDrop(
+                self.orders.pending_map_command = Some(PendingMapCommand::CombatDrop(
                     PendingCombatDropCommand::position_only(),
                 ));
                 self.commit_pending_map_command(glam::Vec3::new(x, y, z), None);
-                self.runtime_host_last_gameplay_cmd = format!("combat_drop_ok:{},{},{}", x, y, z);
+                self.host.last_gameplay_cmd = format!("combat_drop_ok:{},{},{}", x, y, z);
             }
         }
     }
 
     pub(super) fn runtime_host_cmd_toggle_overcharge(&mut self, args: &HashMap<String, String>) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.runtime_host_last_gameplay_cmd = "overcharge_fail_not_ingame".into();
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.host.last_gameplay_cmd = "overcharge_fail_not_ingame".into();
         } else {
             // Empty-selection auto-pick is opt-in only (default fail-closed).
             // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
@@ -830,7 +830,7 @@ impl CnCGameEngine {
                 });
             // Presentation carries the parsed OverchargeBehavior capability;
             // never auto-pick an arbitrary power-plant name/KindOf.
-            if self.selected_objects.is_empty() && allow_auto_target {
+            if self.selection.selected_objects.is_empty() && allow_auto_target {
                 // Team via presentation-first local_team_for_ui.
                 let team = Some(self.local_team_for_ui());
                 if let Some(team) = team {
@@ -851,7 +851,7 @@ impl CnCGameEngine {
                 }
             }
             self.issue_named_command_from_ui("Command_ToggleOvercharge");
-            self.runtime_host_last_gameplay_cmd = "overcharge_ok".into();
+            self.host.last_gameplay_cmd = "overcharge_ok".into();
         }
     }
 }

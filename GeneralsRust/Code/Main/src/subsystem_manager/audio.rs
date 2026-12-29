@@ -535,7 +535,7 @@ impl AudioManagerSubsystem {
     /// Resolve all admitted cues against one listener pose. Never hold
     /// the mixer lock while traversing terrain or the spatial partition.
     pub(crate) fn capture_acoustics(&mut self, world: &crate::game_logic::GameLogic) {
-        if !world.motion_rules.enhanced() || self.queued_events.is_empty() {
+        if !world.rules.motion_rules.enhanced() || self.queued_events.is_empty() {
             return;
         }
         let events = &mut self.queued_events;

@@ -32,8 +32,8 @@ fn receiving_frame_freezes_movement_color_selection_and_body_state() {
     object.movement.velocity = Vec3::new(3.5, 0.0, -2.25);
     object.movement.max_speed = 18.5;
     object.status.selected = true;
-    object.body_damage_state = BodyDamageType::ReallyDamaged;
-    object.health.current = 88.0;
+    object.active_body_ledger.body_damage_state = BodyDamageType::ReallyDamaged;
+    object.active_body_ledger.health.current = 88.0;
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let row = frame.objects.iter().find(|row| row.id == id).unwrap();

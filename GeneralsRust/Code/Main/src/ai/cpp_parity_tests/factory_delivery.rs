@@ -35,7 +35,7 @@ fn skirmish_queues_a_selected_team_without_waiting_for_team_seconds() {
                 .add_kind_of(crate::game_logic::KindOf::Structure)
                 .add_kind_of(crate::game_logic::KindOf::FSBarracks)
                 .set_cost(500, 0);
-            logic.templates.insert("AmericaBarracks".into(), barracks);
+            logic.definitions.templates.insert("AmericaBarracks".into(), barracks);
 
             let mut war_factory = crate::game_logic::ThingTemplate::new("AmericaWarFactory");
             war_factory
@@ -43,7 +43,7 @@ fn skirmish_queues_a_selected_team_without_waiting_for_team_seconds() {
                 .add_kind_of(crate::game_logic::KindOf::FSWarFactory)
                 .set_cost(1_000, 0);
             logic
-                .templates
+                .definitions.templates
                 .insert("AmericaWarFactory".into(), war_factory);
 
             let mut ranger = crate::game_logic::ThingTemplate::new("AmericaInfantryRanger");
@@ -52,9 +52,9 @@ fn skirmish_queues_a_selected_team_without_waiting_for_team_seconds() {
                 .set_cost(225, 0);
             // Complete on the next real fixed production frame so the test covers
             // the same producer_id handoff that the live skirmish path uses.
-            ranger.build_time = 1.0 / 60.0;
+            ranger.construction.build_time = 1.0 / 60.0;
             logic
-                .templates
+                .definitions.templates
                 .insert("AmericaInfantryRanger".into(), ranger);
 
             let mut humvee = crate::game_logic::ThingTemplate::new("AmericaVehicleHumvee");
@@ -62,7 +62,7 @@ fn skirmish_queues_a_selected_team_without_waiting_for_team_seconds() {
                 .add_kind_of(crate::game_logic::KindOf::Vehicle)
                 .set_cost(700, 0);
             logic
-                .templates
+                .definitions.templates
                 .insert("AmericaVehicleHumvee".into(), humvee);
 
             let barracks_id = logic
@@ -89,7 +89,7 @@ fn skirmish_queues_a_selected_team_without_waiting_for_team_seconds() {
             assert_eq!(
                 logic
                     .host_object(barracks_id)
-                    .and_then(|object| object.building_data.as_ref())
+                    .and_then(|object| object.work.building_data.as_ref())
                     .map(|building| building.production_queue.len()),
                 Some(1),
                 "the selected team's first Ranger is queued in the same AI pass"
@@ -97,7 +97,7 @@ fn skirmish_queues_a_selected_team_without_waiting_for_team_seconds() {
             assert_eq!(
                 logic
                     .host_object(war_factory_id)
-                    .and_then(|object| object.building_data.as_ref())
+                    .and_then(|object| object.work.building_data.as_ref())
                     .map(|building| building.production_queue.len()),
                 Some(1),
                 "the selected team's Humvee is queued in the same AI pass"
@@ -125,12 +125,12 @@ fn skirmish_queues_a_selected_team_without_waiting_for_team_seconds() {
             // Suppress its ordinary update here so this fixture can explicitly
             // exercise the preexisting military scheduling assertions below.
             ai.is_active = false;
-            logic.ai_manager.ai_players.insert(1, ai);
+            logic.behavior.ai_manager.ai_players.insert(1, ai);
             for _ in 0..3 {
                 logic.update_with_dt(1.0 / LOGIC_FRAMES_PER_SECOND);
             }
             let mut ai = logic
-                .ai_manager
+                .behavior.ai_manager
                 .ai_players
                 .remove(&1)
                 .expect("receiving AI");
@@ -138,9 +138,9 @@ fn skirmish_queues_a_selected_team_without_waiting_for_team_seconds() {
             assert!(
                 logic.host_objects().registered_values().any(|object| {
                     object.team == Team::USA
-                        && object.producer_id == Some(barracks_id)
+                        && object.work.producer_id == Some(barracks_id)
                         && object
-                            .template_name
+                            .identity.template_name
                             .eq_ignore_ascii_case("AmericaInfantryRanger")
                 }),
                 "the host production path created a producer-linked Ranger"
@@ -162,7 +162,7 @@ fn skirmish_queues_a_selected_team_without_waiting_for_team_seconds() {
             assert_eq!(
                 logic
                     .host_object(barracks_id)
-                    .and_then(|object| object.building_data.as_ref())
+                    .and_then(|object| object.work.building_data.as_ref())
                     .map(|building| building.production_queue.len()),
                 Some(1),
                 "live output requeues the next Ranger before the normal poll delay"
@@ -174,7 +174,7 @@ fn skirmish_queues_a_selected_team_without_waiting_for_team_seconds() {
             assert_eq!(
                 logic
                     .host_object(barracks_id)
-                    .and_then(|object| object.building_data.as_ref())
+                    .and_then(|object| object.work.building_data.as_ref())
                     .map(|building| building.production_queue.len()),
                 Some(1)
             );
@@ -230,7 +230,7 @@ fn ai_production_does_not_spawn_when_player_cannot_afford_unit() {
     ai.process_team_queue(&mut world, 0.0);
     assert_eq!(world.host_objects().registered_len(), 1);
     assert_eq!(world.get_player(1).unwrap().effective_supplies(), 250);
-    let building = world.host_object(factory).unwrap().building_data.as_ref().unwrap();
+    let building = world.host_object(factory).unwrap().work.building_data.as_ref().unwrap();
     assert!(building.production_queue.is_empty());
     assert_eq!(ai.team_queue[0].work_orders[0].factory_id, None);
 
@@ -249,7 +249,7 @@ fn ai_production_queues_units_instead_of_spawning_immediately() {
         ai.process_team_queue(&mut world, time);
         assert_eq!(world.host_objects().registered_len(), 1);
         assert_eq!(world.get_player(1).unwrap().effective_supplies(), 500);
-        let building = world.host_object(factory).unwrap().building_data.as_ref().unwrap();
+        let building = world.host_object(factory).unwrap().work.building_data.as_ref().unwrap();
         assert_eq!(building.production_queue.len(), 1);
         assert_eq!(building.production_queue[0].template_name, "USA_Humvee");
         let order = &ai.team_queue[0].work_orders[0];
@@ -329,24 +329,24 @@ fn work_order_waits_for_live_factory_output_before_completing() {
     // Keep the actual receiving AI in the manager during the production
     // completion; callbacks synchronously update this owned entry.
     ai.is_active = false;
-    logic.ai_manager.ai_players.insert(1, ai);
+    logic.behavior.ai_manager.ai_players.insert(1, ai);
     // AmericaBarracks omits NumDoorAnimations. ProductionUpdate.cpp
     // delivers a completed head immediately without a door callback.
     assert!(!logic.host_objects().registered_values().any(|unit| {
-        unit.producer_id == Some(factory) && unit.template_name == "AmericaInfantryRanger"
+        unit.work.producer_id == Some(factory) && unit.identity.template_name == "AmericaInfantryRanger"
     }), "enqueue alone must not spawn the unit");
     logic.update_with_dt(1.0 / LOGIC_FRAMES_PER_SECOND);
-    let delivered = &logic.ai_manager.ai_players[&1].team_queue[0].work_orders[0];
+    let delivered = &logic.behavior.ai_manager.ai_players[&1].team_queue[0].work_orders[0];
     assert_eq!(delivered.num_completed, 1);
     assert_eq!(delivered.queued_count, 0);
     assert!(
         logic.host_objects().registered_values().any(|unit| {
-            unit.producer_id == Some(factory) && unit.template_name == "AmericaInfantryRanger"
+            unit.work.producer_id == Some(factory) && unit.identity.template_name == "AmericaInfantryRanger"
         }),
         "the real factory callback delivers on completion"
     );
     let mut ai = logic
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .remove(&1)
         .expect("receiving AI");
@@ -367,9 +367,9 @@ fn work_order_waits_for_live_factory_output_before_completing() {
     // exit path finishes; the ready team must wait for that path, not 60s.
     let unit = ai.team_ready_queue[0].work_orders[0].observed_unit_ids[0];
     install_ready_roster(&mut logic, 1, ai.team_ready_queue.front_mut().unwrap());
-    logic.ai_manager.ai_players.insert(1, ai);
+    logic.behavior.ai_manager.ai_players.insert(1, ai);
     logic.check_owned_ai_ready_teams(1);
-    let ai = &logic.ai_manager.ai_players[&1];
+    let ai = &logic.behavior.ai_manager.ai_players[&1];
     assert_eq!(
         ai.team_ready_queue.len(),
         1,
@@ -405,7 +405,7 @@ fn work_order_waits_for_live_factory_output_before_completing() {
         "this must exercise idle activation, not forced timeout"
     );
     logic.check_owned_ai_ready_teams(1);
-    let ai = &logic.ai_manager.ai_players[&1];
+    let ai = &logic.behavior.ai_manager.ai_players[&1];
     assert!(
         ai.team_ready_queue.is_empty(),
         "idle ready team activates without waiting 60s"
@@ -466,7 +466,7 @@ fn supply_center_spawns_free_collector_then_ai_pays_for_next_collector() {
         .expect("constructed supply center");
     // SpawnBehavior creates its first child on the first update
     // (SpawnBehavior.cpp:186-247).
-    logic.frame += 1;
+    logic.timing.frame += 1;
     logic
         .update_spawn_behavior_with_effects(&mut Default::default())
         .unwrap();
@@ -475,9 +475,9 @@ fn supply_center_spawns_free_collector_then_ai_pays_for_next_collector() {
         .registered()
         .filter_map(|(&id, object)| {
             (object.team == Team::USA
-                && object.producer_id == Some(center_id)
+                && object.work.producer_id == Some(center_id)
                 && object
-                    .template_name
+                    .identity.template_name
                     .eq_ignore_ascii_case("AmericaVehicleChinook"))
             .then_some(id)
         })
@@ -498,7 +498,7 @@ fn supply_center_spawns_free_collector_then_ai_pays_for_next_collector() {
     assert_eq!(
         logic
             .host_object(center_id)
-            .and_then(|center| center.building_data.as_ref())
+            .and_then(|center| center.work.building_data.as_ref())
             .map(|building| building.production_queue.len()),
         Some(0),
         "free SpawnBehavior collector does not enter ProductionUpdate"
@@ -531,8 +531,8 @@ fn supply_center_spawns_free_collector_then_ai_pays_for_next_collector() {
         .host_object(free_collector)
         .expect("free collector live");
     assert_eq!(free.ai_state(), crate::game_logic::AIState::Gathering);
-    assert_eq!(free.target, Some(source_id));
-    assert_eq!(free.supply.preferred_dock_id, Some(center_id));
+    assert_eq!(free.targeting.target, Some(source_id));
+    assert_eq!(free.work.supply.preferred_dock_id, Some(center_id));
 
     let second_center = logic
         .create_object("AmericaSupplyCenter", Team::USA, Vec3::new(500.0, 0.0, 0.0))
@@ -560,10 +560,10 @@ fn supply_center_spawns_free_collector_then_ai_pays_for_next_collector() {
     ai.building_queue.push(last);
 
     ai.is_active = false;
-    logic.ai_manager.ai_players.insert(1, ai);
+    logic.behavior.ai_manager.ai_players.insert(1, ai);
     logic.update_with_dt(1.0 / LOGIC_FRAMES_PER_SECOND);
     let mut ai = logic
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .remove(&1)
         .expect("receiving AI");
@@ -578,9 +578,9 @@ fn supply_center_spawns_free_collector_then_ai_pays_for_next_collector() {
         .registered()
         .filter_map(|(&id, object)| {
             (object.team == Team::USA
-                && object.producer_id == Some(center_id)
+                && object.work.producer_id == Some(center_id)
                 && object
-                    .template_name
+                    .identity.template_name
                     .eq_ignore_ascii_case("AmericaVehicleChinook"))
             .then_some(id)
         })
@@ -598,8 +598,8 @@ fn supply_center_spawns_free_collector_then_ai_pays_for_next_collector() {
         .host_object(paid_collector)
         .expect("paid collector live");
     assert_eq!(paid.ai_state(), crate::game_logic::AIState::ReturningResources);
-    assert_eq!(paid.target, Some(second_center));
-    assert_eq!(paid.supply.preferred_dock_id, Some(second_center));
+    assert_eq!(paid.targeting.target, Some(second_center));
+    assert_eq!(paid.work.supply.preferred_dock_id, Some(second_center));
     assert_eq!(
         ai.building_queue.iter().map(|pad| pad.current_gatherers).collect::<Vec<_>>(),
         [2, 0, 1, 1],

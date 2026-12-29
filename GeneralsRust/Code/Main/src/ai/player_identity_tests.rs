@@ -17,7 +17,7 @@ fn same_faction_ai_match() -> crate::game_logic::GameLogic {
     for (id, name) in [(1, "PlyrChinaA"), (2, "PlyrChinaB")] {
         logic.add_player(crate::game_logic::Player::new(id, Team::China, name, false));
         logic.add_ai_opponent(id, Team::China, AIDifficulty::Medium);
-        let ai = logic.ai_manager.ai_players.get_mut(&id).expect("AI player");
+        let ai = logic.behavior.ai_manager.ai_players.get_mut(&id).expect("AI player");
         ai.building_queue.clear();
         ai.building_queue.push(crate::ai::AIBuildingInfo::new(
             "ChinaBarracks".to_string(),
@@ -71,7 +71,7 @@ fn skirmish_build_building_marks_only_the_executing_players_pad() {
             let mut receiving = same_faction_ai_match();
             let peer = same_faction_ai_match();
             let priority = |world: &GameLogic, id: u32| {
-                world.ai_manager.ai_players[&id].building_queue[0].is_priority
+                world.behavior.ai_manager.ai_players[&id].building_queue[0].is_priority
             };
             // ScriptActions.cpp:1072 requires the interpreter's current Player.
             // Slot 3 is empty, even though slots 1 and 2 can build this type.
@@ -97,15 +97,15 @@ fn skirmish_build_building_wakes_the_scheduler_only_for_a_new_priority() {
         "skirmish_build_building_wakes_the_scheduler_only_for_a_new_priority",
         || {
             let mut world = same_faction_ai_match();
-            world.ai_manager.ai_players.get_mut(&2).unwrap().next_building_time = 80.0;
+            world.behavior.ai_manager.ai_players.get_mut(&2).unwrap().next_building_time = 80.0;
             world.update_local_script_engine_with_owner(&build_pad_script(2)).unwrap();
-            let ai = world.ai_manager.ai_players.get_mut(&2).unwrap();
+            let ai = world.behavior.ai_manager.ai_players.get_mut(&2).unwrap();
             assert!(ai.building_queue[0].is_priority);
             assert_eq!(ai.next_building_time, 0.0, "new priority must wake the AI scheduler");
 
             ai.next_building_time = 25.0;
             world.update_local_script_engine_with_owner(&build_pad_script(2)).unwrap();
-            assert_eq!(world.ai_manager.ai_players[&2].next_building_time, 25.0);
+            assert_eq!(world.behavior.ai_manager.ai_players[&2].next_building_time, 25.0);
         },
     );
 }
@@ -172,7 +172,7 @@ fn supply_source_queries_use_canonical_map_player_identity() {
         world.add_ai_opponent(0, Team::USA, AIDifficulty::Medium);
         let mut dozer = ThingTemplate::new("SupplyQueryDozer");
         dozer.add_kind_of(KindOf::Dozer).set_health(100.0);
-        world.templates.insert(dozer.name.clone(), dozer);
+        world.definitions.templates.insert(dozer.name.clone(), dozer);
         let id = world.create_object_for_player(
             "SupplyQueryDozer",
             0,
@@ -184,17 +184,17 @@ fn supply_source_queries_use_canonical_map_player_identity() {
     let (mut first, dozer) = world("AuthoredSideA");
     let (mut peer, peer_dozer) = world("AuthoredSideB");
     assert_eq!(dozer, peer_dozer);
-    first.frame = 50;
-    peer.frame = 50;
+    first.timing.frame = 50;
+    peer.timing.frame = 50;
     first.get_player_mut(0).unwrap().set_attacked_by_at(1, 50);
-    first.host_object_mut(dozer).unwrap().last_damage_timestamp = Some(50);
+    first.host_object_mut(dozer).unwrap().active_body_ledger.last_damage_timestamp = Some(50);
 
     let mut attacked = supply_condition(ConditionType::SupplySourceAttacked, "AuthoredSideA");
     assert!(evaluate_supply(&mut first, &mut attacked));
     // The first attack scan consumed the ten-frame window. Only the safety
     // query below is allowed to trigger getAiEnemy for this actor.
     assert!(!evaluate_supply(&mut first, &mut attacked));
-    assert_eq!(first.ai_manager.ai_players[&0].frame_to_check_enemy, 0);
+    assert_eq!(first.behavior.ai_manager.ai_players[&0].frame_to_check_enemy, 0);
     let mut peer_attack = supply_condition(ConditionType::SupplySourceAttacked, "AuthoredSideB");
     let mut missing = supply_condition(ConditionType::SupplySourceAttacked, "AuthoredSideA");
     assert!(!evaluate_supply(&mut peer, &mut peer_attack));
@@ -202,23 +202,23 @@ fn supply_source_queries_use_canonical_map_player_identity() {
 
     let mut display = supply_condition(ConditionType::SupplySourceSafe, "Shared Display");
     assert!(!evaluate_supply(&mut first, &mut display));
-    assert_eq!(first.ai_manager.ai_players[&0].frame_to_check_enemy, 0);
+    assert_eq!(first.behavior.ai_manager.ai_players[&0].frame_to_check_enemy, 0);
     let mut safe = supply_condition(ConditionType::SupplySourceSafe, "AuthoredSideA");
     assert!(evaluate_supply(&mut first, &mut safe));
-    assert_eq!(first.ai_manager.ai_players[&0].frame_to_check_enemy, 200);
-    assert_eq!(peer.ai_manager.ai_players[&0].frame_to_check_enemy, 0);
+    assert_eq!(first.behavior.ai_manager.ai_players[&0].frame_to_check_enemy, 200);
+    assert_eq!(peer.behavior.ai_manager.ai_players[&0].frame_to_check_enemy, 0);
 
     // Refresh the condition just before getAiEnemy's deadline. Its own
     // inclusive cache makes the next script call wait until frame 260.
     for frame in [110, 199, 200, 259] {
-        first.frame = frame;
+        first.timing.frame = frame;
         assert!(evaluate_supply(&mut first, &mut safe));
-        assert_eq!(first.ai_manager.ai_players[&0].frame_to_check_enemy, 200);
+        assert_eq!(first.behavior.ai_manager.ai_players[&0].frame_to_check_enemy, 200);
     }
-    first.frame = 260;
+    first.timing.frame = 260;
     assert!(evaluate_supply(&mut first, &mut safe));
-    assert_eq!(first.ai_manager.ai_players[&0].frame_to_check_enemy, 410);
-    assert_eq!(peer.ai_manager.ai_players[&0].frame_to_check_enemy, 0);
+    assert_eq!(first.behavior.ai_manager.ai_players[&0].frame_to_check_enemy, 410);
+    assert_eq!(peer.behavior.ai_manager.ai_players[&0].frame_to_check_enemy, 0);
 }
 
 #[test]
@@ -231,18 +231,18 @@ fn acquire_enemy_scores_same_faction_players_by_their_own_objects() {
     cc.add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::CommandCenter)
         .set_health(1000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let mut plant = crate::game_logic::ThingTemplate::new("AmericaPowerPlant");
     plant
         .add_kind_of(crate::game_logic::KindOf::Structure)
         .set_health(1000.0);
-    logic.templates.insert("AmericaPowerPlant".into(), plant);
+    logic.definitions.templates.insert("AmericaPowerPlant".into(), plant);
     let mut ranger = crate::game_logic::ThingTemplate::new("AmericaInfantryRanger");
     ranger
         .add_kind_of(crate::game_logic::KindOf::Infantry)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
 
     for (id, team, name) in [
@@ -294,12 +294,12 @@ fn relationship_match() -> crate::game_logic::GameLogic {
     cc.add_kind_of(crate::game_logic::KindOf::Structure)
         .add_kind_of(crate::game_logic::KindOf::CommandCenter)
         .set_health(1000.0);
-    logic.templates.insert("RelCommandCenter".into(), cc);
+    logic.definitions.templates.insert("RelCommandCenter".into(), cc);
     let mut ranger = crate::game_logic::ThingTemplate::new("RelRanger");
     ranger
         .add_kind_of(crate::game_logic::KindOf::Infantry)
         .set_health(100.0);
-    logic.templates.insert("RelRanger".into(), ranger);
+    logic.definitions.templates.insert("RelRanger".into(), ranger);
     for (id, team, x) in [
         (1, Team::China, 0.0),
         (2, Team::China, 500.0),

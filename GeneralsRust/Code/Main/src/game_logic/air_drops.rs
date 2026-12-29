@@ -224,7 +224,7 @@ impl DropRoutes {
 
     pub(crate) fn distance(&mut self, world: &GameLogic, from: Vec3, site: Vec3) -> Option<f32> {
         let grid = &world.pathfinding_system.grid;
-        let terrain = crate::read_or_recover(world.world_services.terrain());
+        let terrain = crate::read_or_recover(world.services.world_services.terrain());
         let ground = super::pathfinding::PathfindingGround::receiving(terrain.geometry());
         grid.ground_route_distance(from, site, &ground, &mut self.cells_left)
     }
@@ -257,29 +257,29 @@ impl DropRoutes {
 impl GameLogic {
     pub(in crate::game_logic) fn update_air_drops(&mut self, effects: &mut ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
         if !self.skirmish_rules().extras.air_drops {
-            if self.field_operations.air_drops != AirDrops::default() { self.field_operations.air_drops = AirDrops::default(); }
+            if self.logistics.field_operations.air_drops != AirDrops::default() { self.logistics.field_operations.air_drops = AirDrops::default(); }
             return Ok(());
         }
-        let Some(mut drop) = self.field_operations.air_drops.live.take() else {
-            if self.field_operations.air_drops.next == 0 {
-                self.field_operations.air_drops.next = self.frame + self.logic_random.next_int(FIRST.0, FIRST.1) as u32 * SECOND;
+        let Some(mut drop) = self.logistics.field_operations.air_drops.live.take() else {
+            if self.logistics.field_operations.air_drops.next == 0 {
+                self.logistics.field_operations.air_drops.next = self.timing.frame + self.timing.logic_random.next_int(FIRST.0, FIRST.1) as u32 * SECOND;
             }
-            if self.frame >= self.field_operations.air_drops.next {
-                self.field_operations.air_drops.live = self.call_drop();
+            if self.timing.frame >= self.logistics.field_operations.air_drops.next {
+                self.logistics.field_operations.air_drops.live = self.call_drop();
                 // No good place right now: ask again shortly.
-                self.field_operations.air_drops.next = self.frame + 20 * SECOND;
+                self.logistics.field_operations.air_drops.next = self.timing.frame + 20 * SECOND;
             }
             return Ok(());
         };
         let done = self.advance_drop(&mut drop, effects);
         match done {
-            Ok(None) => self.field_operations.air_drops.live = Some(drop),
+            Ok(None) => self.logistics.field_operations.air_drops.live = Some(drop),
             Ok(Some(taken)) => {
                 self.clear_drop(&mut drop, effects)?;
-                self.field_operations.air_drops.last = Some(taken);
-                self.field_operations.air_drops.next = self.frame + self.logic_random.next_int(PAUSE.0, PAUSE.1) as u32 * SECOND;
+                self.logistics.field_operations.air_drops.last = Some(taken);
+                self.logistics.field_operations.air_drops.next = self.timing.frame + self.timing.logic_random.next_int(PAUSE.0, PAUSE.1) as u32 * SECOND;
             }
-            Err(error) => { self.field_operations.air_drops.live = Some(drop); return Err(error); }
+            Err(error) => { self.logistics.field_operations.air_drops.live = Some(drop); return Err(error); }
         }
         Ok(())
     }
@@ -295,25 +295,25 @@ impl GameLogic {
                 && entry.target_object.is_none()
         };
         if let Some(id) = drop.smoke
-            && self.combat_particles.get_active(id).is_some_and(matches)
+            && self.weapons.combat_particles.get_active(id).is_some_and(matches)
         {
             return Some(id);
         }
         // Older saves could contain a second marker after every reload.
         // Keep the first one and retire only exact duplicates at this site.
-        let mut markers = self.combat_particles.active_systems()
+        let mut markers = self.weapons.combat_particles.active_systems()
             .filter(|entry| matches(entry))
             .map(|entry| entry.id);
         let first = markers.next()?;
         let duplicates: Vec<_> = markers.collect();
         for id in duplicates {
-            self.combat_particles.deactivate(id, effects);
+            self.weapons.combat_particles.deactivate(id, effects);
         }
         Some(first)
     }
 
     fn clear_drop(&mut self, drop: &mut Drop, effects: &mut ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
-        if let Some(smoke) = self.drop_smoke(drop, effects) { self.combat_particles.deactivate(smoke, effects); }
+        if let Some(smoke) = self.drop_smoke(drop, effects) { self.weapons.combat_particles.deactivate(smoke, effects); }
         if let Some(id) = drop.crate_id() { self.fold_chute(id, effects)?; }
         for id in [drop.crate_id(), drop.plane().take()].into_iter().flatten() {
             if self.objects.contains_key(&id) { self.destroy_object_with_effects(id, effects)?; }
@@ -323,9 +323,9 @@ impl GameLogic {
 
     /// One frame of a drop. Returns how it ended.
     fn advance_drop(&mut self, drop: &mut Drop, effects: &mut ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<Option<Taken>> {
-        let now = self.frame;
+        let now = self.timing.frame;
         drop.smoke = Some(self.drop_smoke(drop, effects).unwrap_or_else(|| {
-            self.combat_particles.spawn_named(CombatParticleKind::BodySmoke, DROP_SMOKE, drop.site, now, None, None, effects)
+            self.weapons.combat_particles.spawn_named(CombatParticleKind::BodySmoke, DROP_SMOKE, drop.site, now, None, None, effects)
         }));
         if now % (4 * SECOND) == 0 { self.host_create_radar_event_for(drop.site, RadarEventType::BeaconPulse, 3.); }
         self.fly_plane(drop, effects)?;
@@ -339,7 +339,7 @@ impl GameLogic {
                 if !self.crate_is_there(crate_id) { return Ok(Some(self.ended(drop, None))); }
                 let height = drop.lands.saturating_sub(now) as f32 * FALL_STEP;
                 let Some(o) = self.objects.get(&crate_id) else { return Ok(None) };
-                let (hangs, opened) = (o.contained_by.is_some(), o.producer_id.is_some());
+                let (hangs, opened) = (o.transit.contained_by.is_some(), o.work.producer_id.is_some());
                 // From the moment it opens, the parachute alone brings it down.
                 // One that got stuck somewhere is not waited for.
                 if if opened { !hangs || now > drop.lands + 20 * SECOND } else { height <= 0. } {
@@ -382,13 +382,13 @@ impl GameLogic {
         let Some(at) = self.objects.get(&crate_id).map(Object::get_position) else { return Ok(()) };
         let Some(id) = self.create_object_with_script_effects(SUPPLY_DROP_PUT_IN_CONTAINER, Team::Neutral, at, None, effects) else { return Ok(()) };
         if let Some(chute) = self.objects.get_mut(&id) {
-            chute.appearance.drawable_instance_scale *= CHUTE_SCALE;
-            chute.health = Health { current: 1e6, maximum: 1e6 };
+            chute.display.appearance.drawable_instance_scale *= CHUTE_SCALE;
+            chute.active_body_ledger.health = Health { current: 1e6, maximum: 1e6 };
             chute.set_parachute_override_destination(site);
         }
         if let Some(o) = self.objects.get_mut(&crate_id) { o.clear_eject_parachuting(); }
         if !self.ocl_add_to_container_with_effects(id, crate_id, effects)? { return self.destroy_object_with_effects(id, effects); }
-        if let Some(o) = self.objects.get_mut(&crate_id) { o.producer_id = Some(id); }
+        if let Some(o) = self.objects.get_mut(&crate_id) { o.work.producer_id = Some(id); }
         self.queue_audio_event(AudioEventRequest::new(CRATE_PARACHUTE_OPEN_AUDIO).with_object(crate_id).with_priority(145));
         Ok(())
     }
@@ -396,8 +396,8 @@ impl GameLogic {
     /// An empty parachute folds up by itself. One that still holds the crate is taken away.
     fn fold_chute(&mut self, crate_id: ObjectId, effects: &mut ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
         let Some(o) = self.objects.get_mut(&crate_id) else { return Ok(()) };
-        let chute = o.producer_id.take();
-        match o.contained_by.filter(|c| Some(*c) == chute && self.objects.contains_key(c)) {
+        let chute = o.work.producer_id.take();
+        match o.transit.contained_by.filter(|c| Some(*c) == chute && self.objects.contains_key(c)) {
             Some(id) => self.destroy_object_with_effects(id, effects),
             None => Ok(()),
         }
@@ -409,7 +409,7 @@ impl GameLogic {
     }
 
     fn ended(&self, drop: &Drop, by: Option<u32>) -> Taken {
-        Taken { at: drop.site, by, prize: drop.prize.clone(), frame: self.frame }
+        Taken { at: drop.site, by, prize: drop.prize.clone(), frame: self.timing.frame }
     }
 
     /// Progress for whoever is alone there, none while two sides are, and
@@ -439,7 +439,7 @@ impl GameLogic {
     /// Whoever idles where the prize came down makes room for it.
     fn stand_clear(&mut self, prize: ObjectId, site: Vec3) {
         let inside: Vec<_> = self.objects.registered_values()
-            .filter(|o| holds_ground(o) && o.ai_state() == super::AIState::Idle && !o.movement_yield.is_moving_away())
+            .filter(|o| holds_ground(o) && o.ai_state() == super::AIState::Idle && !o.motion.movement_yield.is_moving_away())
             .map(|o| (o.id, o.get_position().xz() - site.xz(), PRIZE_ROOM + o.geometry_info().bounding_circle_radius()))
             .filter(|(_, off, room)| off.length() < *room).collect();
         for (id, off, room) in inside {
@@ -480,7 +480,7 @@ impl GameLogic {
             taken.push((at, 6.));
             let at = at.with_y(self.terrain_ground_height_at(at).unwrap_or(site.y));
             let Some(id) = self.create_object_for_player_with_effects(template, winner, at, None, effects) else { continue };
-            let health = self.combat_rules.veterancy_health_bonus;
+            let health = self.rules.combat_rules.veterancy_health_bonus;
             self.with_object_veterancy_feedback_and_locomotors(id, |o, audio, feedback, locomotors| {
                 if o.is_trainable() { o.gain_exp_for_level_in(1, true, audio, feedback, Some(&health), locomotors); }
             });
@@ -489,7 +489,7 @@ impl GameLogic {
     }
 
     fn fly_plane(&mut self, drop: &mut Drop, effects: &mut ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
-        let now = self.frame;
+        let now = self.timing.frame;
         if now < drop.enters() { return Ok(()); }
         let (at, gone) = drop.flight(now);
         let way = (drop.to - drop.from).xz();
@@ -526,10 +526,10 @@ impl GameLogic {
             Prize::Squad { .. } => Some(SQUAD_CRATE).filter(|name| self.ensure_host_spawn_template(name)),
             Prize::Vehicle { template } => Some(template.as_str()),
         };
-        let own_size = looks.and_then(|name| self.templates.get(name)).map(|t| t.asset_scale);
+        let own_size = looks.and_then(|name| self.definitions.templates.get(name)).map(|t| t.asset_scale);
         let o = self.objects.get_mut(&id)?;
-        if let Some(size) = own_size { o.appearance.drawable_instance_scale = size; }
-        o.appearance.drawable_instance_scale *= match drop.prize {
+        if let Some(size) = own_size { o.display.appearance.drawable_instance_scale = size; }
+        o.display.appearance.drawable_instance_scale *= match drop.prize {
             Prize::Money(_) => CRATE_SCALE,
             Prize::Squad { .. } => BOXES_SCALE,
             Prize::Vehicle { .. } => 1.,
@@ -537,7 +537,7 @@ impl GameLogic {
         o.dress_as(looks);
         o.apply_crate_parachuting();
         // It outlives the shells meant for others.
-        o.health = Health { current: 1e6, maximum: 1e6 };
+        o.active_body_ledger.health = Health { current: 1e6, maximum: 1e6 };
         Some(id)
     }
 
@@ -552,7 +552,7 @@ impl GameLogic {
         let site = at.with_y(self.terrain_ground_height_at(at).unwrap_or(at.y));
         let mut drop = self.call_drop_on(site);
         if let Some(prize) = requested { drop.prize = prize; }
-        self.field_operations.air_drops.live = Some(drop);
+        self.logistics.field_operations.air_drops.live = Some(drop);
     }
 
     fn call_drop(&mut self) -> Option<Drop> { self.drop_site().map(|site| self.call_drop_on(site)) }
@@ -560,7 +560,7 @@ impl GameLogic {
     fn call_drop_on(&mut self, site: Vec3) -> Drop {
         let prize = self.draw_prize();
         let (lo, hi) = self.world_bounds();
-        let angle = self.logic_random.next_int(0, 359) as f32 * std::f32::consts::PI / 180.;
+        let angle = self.timing.logic_random.next_int(0, 359) as f32 * std::f32::consts::PI / 180.;
         let way = Vec2::new(angle.p_cos(), angle.p_sin());
         // From the edge of the map to the opposite one, over the site.
         let reach = |way: Vec2| {
@@ -571,19 +571,19 @@ impl GameLogic {
         let (from, to) = (edge(-way), edge(way));
         let height = (0..=8).map(|i| self.raw_terrain_ground_height_at(from.lerp(to, i as f32 / 8.))).fold(site.y, f32::max)
             + 1.3 * CARGO_PLANE_PREFERRED_HEIGHT;
-        let mut drop = Drop { site, prize, stage: Stage::Called { plane: None }, lands: self.frame + NOTICE,
+        let mut drop = Drop { site, prize, stage: Stage::Called { plane: None }, lands: self.timing.frame + NOTICE,
             from: from.with_y(height), to: to.with_y(height), holder: None, held: 0, contested: false, smoke: None };
         // A long way across a large map takes the plane more time than that.
         let needed = ((site - from).xz().length() / PLANE_STEP + (height - site.y) / FALL_STEP) as u32 + 2 * SECOND;
-        drop.lands = drop.lands.max(self.frame + needed);
+        drop.lands = drop.lands.max(self.timing.frame + needed);
         self.host_create_radar_event_for(site, RadarEventType::Information, 4.);
         drop
     }
 
     /// Mostly money, now and then soldiers, rarely something with a big gun.
     fn draw_prize(&mut self) -> Prize {
-        let roll = self.logic_random.next_int(0, 99);
-        let pick = |len: usize| self.logic_random.next_int(0, len as i32 - 1) as usize;
+        let roll = self.timing.logic_random.next_int(0, 99);
+        let pick = |len: usize| self.timing.logic_random.next_int(0, len as i32 - 1) as usize;
         let money = |i: usize| Prize::Money(3_000 + 500 * i as u32);
         if roll < 60 { return money(pick(5)); }
         if roll < 88 {
@@ -621,7 +621,7 @@ impl GameLogic {
         };
         let mut best: Option<(f32, Vec3)> = None;
         for _ in 0..48 {
-            let along = |lo: f32, hi: f32| lo + (hi - lo) * self.logic_random.next_int(80, 920) as f32 / 1_000.;
+            let along = |lo: f32, hi: f32| lo + (hi - lo) * self.timing.logic_random.next_int(80, 920) as f32 / 1_000.;
             let at = Vec3::new(along(lo.x, hi.x), 0., along(lo.z, hi.z));
             if roofs.iter().any(|roof| roof.distance_squared(at.xz()) < FROM_BUILDINGS * FROM_BUILDINGS) { continue; }
             let ground = self.terrain_ground_height_at(at).unwrap_or(0.);

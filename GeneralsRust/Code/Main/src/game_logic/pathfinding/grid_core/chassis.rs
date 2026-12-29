@@ -164,13 +164,13 @@ impl PathfindingGrid {
     /// halfway out of the factory must not shut its door on him. An attack
     /// target or neighboring wall stays solid.
     fn route_access(&self, obj: &Object) -> [Option<u32>; 2] {
-        let assigned = obj.blocking.ignored_obstacle_id.filter(|&target| {
-            obj.producer_id == Some(target)
+        let assigned = obj.motion.blocking.ignored_obstacle_id.filter(|&target| {
+            obj.work.producer_id == Some(target)
                 || obj.dozer_task_build_target() == Some(target)
                 || obj.dozer_task_repair_target() == Some(target)
         });
         let here = self.world_to_grid(obj.get_position());
-        let around = (obj.pathfind_layer == PathfindLayerEnum::Ground as u8
+        let around = (obj.motion.pathfind_layer == PathfindLayerEnum::Ground as u8
             && self.cell_type(here) == PathfindCellType::Obstacle)
             .then(|| self.obstacle_owner(here))
             .flatten();
@@ -192,7 +192,7 @@ impl PathfindingGrid {
     /// approaching a live connector on the route. Railings remain solid.
     fn overhangs_bridge_entry(&self, obj: &Object, from: Vec3, to: Vec3, cell: GridPos) -> bool {
         if self.cell_type(cell) != PathfindCellType::BridgeImpassable
-            || obj.pathfind_layer != PathfindLayerEnum::Ground as u8
+            || obj.motion.pathfind_layer != PathfindLayerEnum::Ground as u8
             || !obj.road_chassis()
             || !obj.is_alive()
         {
@@ -245,8 +245,8 @@ impl PathfindingGrid {
         let entry = from + step * ((ahead - 0.5 * self.grid_size).max(0.) / along.abs());
         let gate = self.world_to_grid(entry);
         self.ground_connect_layer(gate) == layer
-            && !self.blocks_ground(gate, obj.ground_surfaces(), obj.collision.crusher_level > 0)
-            && self.object_interacts_with_bridge_layer(entry, 0., obj.pathfind_layer, layer)
+            && !self.blocks_ground(gate, obj.ground_surfaces(), obj.motion.collision.crusher_level > 0)
+            && self.object_interacts_with_bridge_layer(entry, 0., obj.motion.pathfind_layer, layer)
     }
 
     /// Side clearance belongs to the hull. Surface permissions belong to
@@ -257,16 +257,16 @@ impl PathfindingGrid {
         if from.x == to.x && from.z == to.z {
             return None;
         }
-        let crush = obj.collision.crusher_level > 0;
+        let crush = obj.motion.collision.crusher_level > 0;
         let site = self.route_access(obj);
         let center = self.first_blocked_crossing(from, to, |cell| {
             if self.is_static_blocked(cell) {
                 return self.blocks_body(cell, crush, site);
             }
             if self.cell_type(cell) == PathfindCellType::Clear
-                || !(obj.road_chassis() || obj.locomotor.loco_appearance == LocomotorAppearance::LegsTwo)
+                || !(obj.road_chassis() || obj.motion.locomotor.loco_appearance == LocomotorAppearance::LegsTwo)
                 || !obj.is_alive()
-                || obj.navigation.allow_invalid_position
+                || obj.motion.navigation.allow_invalid_position
             {
                 return false;
             }
@@ -346,7 +346,7 @@ impl PathfindingGrid {
         );
         let site = self.route_access(obj);
         self.sweep_chassis(at, at, heading, radii, false, |cell| {
-            self.blocks_body(cell, obj.collision.crusher_level > 0, site)
+            self.blocks_body(cell, obj.motion.collision.crusher_level > 0, site)
                 && !self.overhangs_bridge_entry(obj, obj.get_position(), at, cell)
         })
         .map(|(_, normal)| normal)
@@ -398,7 +398,7 @@ impl PathfindingGrid {
         to: Vec3,
         rules: generals_sim::world_rules::MotionRules,
     ) -> Option<(Vec3, Vec3)> {
-        if !rules.enhanced() && obj.locomotor.loco_appearance != LocomotorAppearance::LegsTwo {
+        if !rules.enhanced() && obj.motion.locomotor.loco_appearance != LocomotorAppearance::LegsTwo {
             return self
                 .ground_hit(obj, from, to)
                 .map(|(stop, _)| (stop, Vec3::ZERO));

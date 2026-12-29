@@ -24,8 +24,8 @@ impl GameLogic {
         if owner == child { return Ok(false); }
         let Some(parent) = self.objects.get(&owner) else { return Ok(false); };
         if !parent.is_garrison_contain() { return Ok(false); }
-        let parent_birth = parent.visual_object_generation;
-        let epoch = self.visual_world_epoch;
+        let parent_birth = parent.display.visual_object_generation;
+        let epoch = self.view.visual_world_epoch;
         let origin = parent.get_position();
         let yaw = parent.get_orientation();
         let geometry = *parent.geometry_info();
@@ -34,12 +34,12 @@ impl GameLogic {
         let enclosing = parent.is_enclosing_garrison_container();
         let disposition = parent.garrison_evac_disposition();
         let Some(unit) = self.objects.get(&child) else { return Ok(false); };
-        let child_birth = unit.visual_object_generation;
+        let child_birth = unit.display.visual_object_generation;
         // The freshly spawned object was never admitted to the contain list.
-        if unit.contained_by == Some(owner) { return Ok(false); }
+        if unit.transit.contained_by == Some(owner) { return Ok(false); }
         let has_ai = unit.has_ai_update_interface();
-        let surfaces = unit.locomotor.locomotor_surfaces;
-        let has_locomotor = unit.locomotor.cur_locomotor_name.is_some();
+        let surfaces = unit.motion.locomotor.locomotor_surfaces;
+        let has_locomotor = unit.motion.locomotor.cur_locomotor_name.is_some();
         let (sin, cos) = yaw.p_sin_cos();
         let mut start = origin;
         if has_ai && has_locomotor {
@@ -66,9 +66,9 @@ impl GameLogic {
         let side = disposition == 1 || disposition == 2;
         if side {
             let scalar = if disposition == 1 { 1.0 } else { -1.0 };
-            let door_x = self.logic_random.next_real(-major / 4.0, major / 4.0);
-            let door_y = self.logic_random.next_real(minor / 2.0, minor * 2.0) * scalar;
-            let walk_x = self.logic_random.next_real(-major, major);
+            let door_x = self.timing.logic_random.next_real(-major / 4.0, major / 4.0);
+            let door_y = self.timing.logic_random.next_real(minor / 2.0, minor * 2.0) * scalar;
+            let walk_x = self.timing.logic_random.next_real(-major, major);
             let walk_y = minor * 10.0 * scalar;
             let transform = |x: f32, y: f32| Vec3::new(
                 origin.x + x * cos - y * sin, origin.y, origin.z + x * sin + y * cos,
@@ -77,7 +77,7 @@ impl GameLogic {
             end = transform(walk_x, walk_y);
         }
         if side || enclosing {
-            if !self.set_owned_object_position_with_effects(child, start, self.frame, effects) {
+            if !self.set_owned_object_position_with_effects(child, start, self.timing.frame, effects) {
                 return Ok(true);
             }
             if !self.spawn_identity_matches(owner, parent_birth, epoch) || !self.spawn_identity_matches(child, child_birth, epoch) {
@@ -86,7 +86,7 @@ impl GameLogic {
             if !side {
                 let Some(height) = self.terrain_height_at(start) else { return Ok(false); };
                 start.y = height;
-                if !self.set_owned_object_position_with_effects(child, start, self.frame, effects) {
+                if !self.set_owned_object_position_with_effects(child, start, self.timing.frame, effects) {
                     return Ok(true);
                 }
             }
@@ -104,15 +104,15 @@ impl GameLogic {
                 unit.movement.path.clear();
                 unit.movement.path.push(end);
                 unit.movement.path_cursor = unit.movement.path.cursor_start();
-                unit.navigation.is_attack_path = false;
-                unit.collision.can_path_through_units = false;
+                unit.motion.navigation.is_attack_path = false;
+                unit.motion.collision.can_path_through_units = false;
                 unit.orders.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
                 unit.refresh_follow_path_extra_distance();
-                unit.set_adjust_destinations(!unit.locomotor.ultra_accurate);
-                unit.set_destination_with_operation(end, &mut self.feedback.movement_events.writer(self.frame),
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events), self.frame,
+                unit.set_adjust_destinations(!unit.motion.locomotor.ultra_accurate);
+                unit.set_destination_with_operation(end, &mut self.feedback.movement_events.writer(self.timing.frame),
+                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events), self.timing.frame,
                     &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory));
-                unit.set_ai_state(AIState::Moving, self.frame,
+                unit.set_ai_state(AIState::Moving, self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events));
                 unit.status.moving = true;
             }

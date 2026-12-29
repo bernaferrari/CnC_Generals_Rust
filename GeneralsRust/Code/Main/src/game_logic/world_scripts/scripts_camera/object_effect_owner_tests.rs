@@ -31,7 +31,7 @@ fn supplied_script_object_effects_are_synchronous_and_same_id_isolated() {
     let (mut owner, id, _) = world();
     let (peer, peer_id, _) = world();
     assert_eq!(id, peer_id);
-    let name = owner.host_object(id).unwrap().name.clone();
+    let name = owner.host_object(id).unwrap().identity.name.clone();
     execute(
         &mut owner,
         ScriptActionType::DisableObjectSound,
@@ -42,19 +42,19 @@ fn supplied_script_object_effects_are_synchronous_and_same_id_isolated() {
         !owner
             .host_object(id)
             .unwrap()
-            .sounds.ambient_sound_enabled_from_script
+            .display.sounds.ambient_sound_enabled_from_script
     );
     assert!(
         peer.host_object(id)
             .unwrap()
-            .sounds.ambient_sound_enabled_from_script
+            .display.sounds.ambient_sound_enabled_from_script
     );
     execute(&mut owner, ScriptActionType::EnableObjectSound, &name, None);
     assert!(
         owner
             .host_object(id)
             .unwrap()
-            .sounds.ambient_sound_enabled_from_script
+            .display.sounds.ambient_sound_enabled_from_script
     );
     execute(
         &mut owner,
@@ -128,7 +128,7 @@ fn named_unmanned_releases_power_before_neutral_capture_in_the_receiving_world()
     assert!(vehicle.status.disabled_unmanned);
     assert_eq!(owner.get_player(1).unwrap().power_produced, 0);
     assert_eq!(vehicle.owner_player_id, Some(9));
-    assert_eq!(vehicle.team_instance_id, Some(neutral_team));
+    assert_eq!(vehicle.identity.team_instance_id, Some(neutral_team));
     assert_eq!(owner.get_player(9).unwrap().power_produced, 0);
     assert_eq!(peer.get_player(1).unwrap().power_produced, 20);
     assert_eq!(peer.host_object(peer_id).unwrap().owner_player_id, Some(1));
@@ -140,7 +140,7 @@ fn team_unmanned_visits_each_original_member_as_capture_changes_the_team() {
     let (mut owner, vehicle, infantry, neutral_team) = unmanned_world();
     let (peer, peer_vehicle, peer_infantry, _) = unmanned_world();
     assert_eq!((vehicle, infantry), (peer_vehicle, peer_infantry));
-    let team = owner.host_object(vehicle).unwrap().team_instance_name.clone();
+    let team = owner.host_object(vehicle).unwrap().identity.team_instance_name.clone();
     owner.apply_player_drawable_selection(1, &[vehicle, infantry], true);
     assert_eq!(owner.get_player(1).unwrap().selected_objects.len(), 2);
 
@@ -150,7 +150,7 @@ fn team_unmanned_visits_each_original_member_as_capture_changes_the_team() {
         let object = owner.host_object(id).unwrap();
         assert!(object.is_unmanned());
         assert_eq!(object.owner_player_id, Some(9));
-        assert_eq!(object.team_instance_id, Some(neutral_team));
+        assert_eq!(object.identity.team_instance_id, Some(neutral_team));
         assert!(!object.status.selected);
         assert!(!peer.host_object(id).unwrap().is_unmanned());
         assert_eq!(peer.host_object(id).unwrap().owner_player_id, Some(1));

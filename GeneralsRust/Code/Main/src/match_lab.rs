@@ -37,23 +37,23 @@ impl Raised {
         let mut alive = BTreeMap::new();
         for o in world.host_objects().registered_values() {
             if o.owner_player_id == Some(player) && o.is_alive() && !o.is_kind_of(KindOf::Projectile) && (o.is_mobile() || o.is_kind_of(KindOf::Structure)) {
-                alive.insert(o.id.0, Last { name: o.template_name.clone(), at: o.get_position(), state: format!("{:?}{}", o.ai_state(), if o.is_contained() { " inside" } else { "" }) });
+                alive.insert(o.id.0, Last { name: o.identity.template_name.clone(), at: o.get_position(), state: format!("{:?}{}", o.ai_state(), if o.is_contained() { " inside" } else { "" }) });
             }
         }
         for (id, last) in &self.alive {
             if alive.contains_key(id) { continue; }
             let mut near: Vec<_> = world.host_objects().registered_values()
                 .filter(|o| o.owner_player_id.is_some_and(|p| p != player && p != 0) && o.is_alive() && o.can_attack())
-                .map(|o| (o.get_position().distance(last.at) as u32, o.template_name.as_str())).filter(|(far, _)| *far < 400).collect();
+                .map(|o| (o.get_position().distance(last.at) as u32, o.identity.template_name.as_str())).filter(|(far, _)| *far < 400).collect();
             near.sort_unstable();
-            let _ = writeln!(report, "{tag} lost at {}s: {} #{id} {} at {:.0},{:.0} near {:?}", world.frame / 30, last.name, last.state, last.at.x, last.at.z, &near[..near.len().min(3)]);
+            let _ = writeln!(report, "{tag} lost at {}s: {} #{id} {} at {:.0},{:.0} near {:?}", world.timing.frame / 30, last.name, last.state, last.at.x, last.at.z, &near[..near.len().min(3)]);
         }
         self.alive = alive;
         for o in world.host_objects().registered_values() {
             if o.owner_player_id != Some(player) || o.is_kind_of(KindOf::Projectile) || !(o.is_mobile() || o.is_kind_of(KindOf::Structure)) || !self.seen.insert(o.id.0) { continue; }
-            let entry = self.units.entry(o.template_name.clone()).or_default();
+            let entry = self.units.entry(o.identity.template_name.clone()).or_default();
             entry.0 += 1;
-            entry.1 = o.thing().template.build_cost.supplies;
+            entry.1 = o.thing().template.construction.build_cost.supplies;
         }
     }
 }
@@ -95,7 +95,7 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, kind: (&'static str, &'
         apply_skirmish_config(world, &config)?;
         if world.load_map(map) { Ok(()) } else { Err(format!("{map} did not load")) }
     })?;
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     let mut players: Vec<_> = world.get_players().values()
         .filter(|p| pair.0 == p.name || pair.1 == p.name).map(|p| (p.id, p.name.clone())).collect();
     players.sort();
@@ -131,8 +131,8 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, kind: (&'static str, &'
             }
         }
         if let Some((id, from, to)) = watch && (from..to).contains(&tick) && let Some(o) = world.host_objects().registered_values().find(|o| o.id.0 == id) {
-            let _ = writeln!(report, "{tag} watch {tick} {:?} {:?} at {:.1?} to {:.0?} path {} cur {:?} waits {} queued {} stamp {} blocked {} {} {} max {:.1} yields {:?}", o.ai_state(), o.supply.truck_state, o.get_position(), o.navigation.requested_destination,
-                o.movement.path.len(), o.movement.path_cursor.current(), o.navigation.waiting_for_path, o.navigation.queue_for_path_frame, o.navigation.path_timestamp, o.blocking.is_blocked, o.blocking.is_blocked_and_stuck, o.blocking.num_frames_blocked, o.blocking.cur_max_blocked_speed, o.movement_yield.is_moving_away());
+            let _ = writeln!(report, "{tag} watch {tick} {:?} {:?} at {:.1?} to {:.0?} path {} cur {:?} waits {} queued {} stamp {} blocked {} {} {} max {:.1} yields {:?}", o.ai_state(), o.work.supply.truck_state, o.get_position(), o.motion.navigation.requested_destination,
+                o.movement.path.len(), o.movement.path_cursor.current(), o.motion.navigation.waiting_for_path, o.motion.navigation.queue_for_path_frame, o.motion.navigation.path_timestamp, o.motion.blocking.is_blocked, o.motion.blocking.is_blocked_and_stuck, o.motion.blocking.num_frames_blocked, o.motion.blocking.cur_max_blocked_speed, o.motion.movement_yield.is_moving_away());
         }
         if tick % 15 == 0 {
             for ((id, _), raised) in players.iter().zip(&mut raised) { raised.look(&world, *id, if plans { &tag } else { "" }, if plans { &mut report } else { &mut quiet }); quiet.clear(); }
@@ -141,14 +141,14 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, kind: (&'static str, &'
             stalls.look(&world, &tag, if tell_stalls { &mut report } else { &mut quiet });
             quiet.clear();
         }
-        let drops = &world.field_operations.air_drops;
+        let drops = &world.logistics.field_operations.air_drops;
         let now = (drops.live.as_ref().map(|d| (std::mem::discriminant(&d.stage), d.holder, d.contested)), drops.last.as_ref().map(|t| t.frame));
         if now != drop_seen {
             if let Some(d) = &drops.live { let _ = writeln!(report, "{tag} drop at {}s: {:?} at {:.0},{:.0} {:?} held by {:?} for {} contested {}", tick / 30, d.prize, d.site.x, d.site.z, d.stage, d.holder, d.held, d.contested); }
             else if let Some(t) = &drops.last { let _ = writeln!(report, "{tag} drop ended at {}s: {:?} by {:?}", tick / 30, t.prize, t.by); }
             drop_seen = now;
         }
-        let open: Vec<_> = world.field_operations.last_bases.cornered().map(|(id, _)| id).collect();
+        let open: Vec<_> = world.logistics.field_operations.last_bases.cornered().map(|(id, _)| id).collect();
         if open != cornered { let _ = writeln!(report, "{tag} exposed at {}s: {open:?}", tick / 30); cornered = open; }
         let over = world.current_victory_observation();
         if tick % TICKS_PER_MINUTE != 0 && !over.match_over { continue; }

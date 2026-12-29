@@ -5,11 +5,11 @@ use super::super::*;
 /// via `parsePercentToReal` (`100%` → `1.0`). Live `building_data` is never
 /// populated, so resolve authored retail percents by container kind.
 fn damage_percent_to_units_from_ini(obj: &Object) -> f32 {
-    if let Some(percent) = obj.thing().template.contain_module.damage_percent_to_units {
+    if let Some(percent) = obj.thing().template.transport.contain_module.damage_percent_to_units {
         return percent;
     }
     let authored = obj
-        .building_data
+        .work.building_data
         .as_ref()
         .map(|bd| bd.damage_percent_to_units)
         .unwrap_or(0.0);
@@ -37,13 +37,13 @@ fn damage_percent_to_units_from_ini(obj: &Object) -> f32 {
         return crate::game_logic::host_listening_outpost::LISTENING_OUTPOST_DAMAGE_PERCENT_TO_UNITS
             / 100.0;
     }
-    if obj.is_overlord_style_container() || obj.passengers.is_helix_transport {
+    if obj.is_overlord_style_container() || obj.transit.passengers.is_helix_transport {
         return crate::game_logic::host_overlord_addons::OVERLORD_CONTAIN_DAMAGE_PERCENT_TO_UNITS;
     }
     if obj.plays(crate::game_logic::Role::Ambulance) {
         return crate::game_logic::host_heal::AMBULANCE_TRANSPORT_DAMAGE_PERCENT_TO_UNITS;
     }
-    if obj.template_name.to_ascii_lowercase().contains("firebase") {
+    if obj.identity.template_name.to_ascii_lowercase().contains("firebase") {
         // Retail AmericaFireBase DamagePercentToUnits 100% (parsePercentToReal).
         return 1.0;
     }
@@ -56,19 +56,19 @@ fn damage_percent_to_units_from_ini(obj: &Object) -> f32 {
 fn transport_contain_kills_unfree_riders(obj: &Object) -> bool {
     use crate::game_logic::ContainModuleKind;
     matches!(
-        obj.thing().template.contain_module.kind,
+        obj.thing().template.transport.contain_module.kind,
         ContainModuleKind::Transport
             | ContainModuleKind::RailedTransport
             | ContainModuleKind::RiderChange
             | ContainModuleKind::InternetHack
     ) || obj.is_overlord_style_container()
-        || obj.passengers.is_helix_transport
-        || obj.passengers.is_battle_bus_transport
-        || obj.passengers.is_technical_transport
-        || obj.passengers.is_humvee_transport
-        || obj.passengers.is_troop_crawler_transport
-        || obj.passengers.is_combat_chinook_transport
-        || obj.passengers.is_listening_outpost_transport
+        || obj.transit.passengers.is_helix_transport
+        || obj.transit.passengers.is_battle_bus_transport
+        || obj.transit.passengers.is_technical_transport
+        || obj.transit.passengers.is_humvee_transport
+        || obj.transit.passengers.is_troop_crawler_transport
+        || obj.transit.passengers.is_combat_chinook_transport
+        || obj.transit.passengers.is_listening_outpost_transport
 }
 
 /// C++ `Pathfinder::validMovementTerrain` at the hull (AIPathfind.cpp:4763-4783).
@@ -99,7 +99,7 @@ pub(in crate::game_logic) fn is_specific_rider_free_to_exit(
     rider: &Object,
     grid: &crate::game_logic::PathfindingGrid,
 ) -> bool {
-    if let Some(ai) = container.chinook_ai.as_ref() {
+    if let Some(ai) = container.aircraft.chinook_ai.as_ref() {
         let can_rappel =
             generals_sim::chinook::ChinookAi::passenger_kind_can_rappel(
                 rider.is_kind_of(KindOf::Infantry),
@@ -112,15 +112,15 @@ pub(in crate::game_logic) fn is_specific_rider_free_to_exit(
     }
     let airborne = container.is_kind_of(KindOf::Aircraft)
         || container.status.airborne_target
-        || (container.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR) != 0;
+        || (container.motion.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR) != 0;
     if airborne {
         return true;
     }
-    if !rider.has_ai_update_interface() || rider.locomotor.cur_locomotor_name.is_none() {
+    if !rider.has_ai_update_interface() || rider.motion.locomotor.cur_locomotor_name.is_none() {
         return false;
     }
-    let surfaces = if rider.locomotor.locomotor_surfaces != 0 {
-        rider.locomotor.locomotor_surfaces
+    let surfaces = if rider.motion.locomotor.locomotor_surfaces != 0 {
+        rider.motion.locomotor.locomotor_surfaces
     } else {
         Object::default_locomotor_surfaces_for_template(&rider.thing().template)
     };
@@ -139,7 +139,7 @@ impl GameLogic {
         input: Option<crate::game_logic::object::OnDieInput>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let inside = if self.motion_rules.enhanced() {
+        let inside = if self.rules.motion_rules.enhanced() {
             self.objects.get(&id).filter(|o| o.is_kind_of(crate::game_logic::KindOf::Structure))
                 .map(|o| (crate::game_logic::survivors::Walls::of(o), o.contained_unit_ids().to_vec()))
         } else { None };
@@ -158,20 +158,20 @@ impl GameLogic {
         let Some(container) = self.objects.get(&id) else {
             return Ok(());
         };
-        if container.thing().template.contain_module.kind == ContainModuleKind::Parachute {
+        if container.thing().template.transport.contain_module.kind == ContainModuleKind::Parachute {
             self.parachute_on_die_owned(id, input, presentation_effects)?;
             return self.complete_open_contain_death_with_effects(id, killer, presentation_effects);
         }
         let applicable = container
             .thing()
             .template
-            .contain_module
+            .transport.contain_module
             .death_rules
             .as_ref()
             .is_none_or(|rules| {
                 rules.allows(
                     container.status.death_type,
-                    container.experience.level,
+                    container.veterancy.experience.level,
                     container.object_status_mask_for_queries(),
                 )
             });
@@ -189,20 +189,20 @@ impl GameLogic {
             if container.status.under_construction {
                 return Ok(());
             }
-            let index = container.passengers.cave_index;
-            if self.infrastructure.cave_system.index_of(id).is_none() {
+            let index = container.transit.passengers.cave_index;
+            if self.economy.infrastructure.cave_system.index_of(id).is_none() {
                 return Ok(());
             }
-            let outcome = self.infrastructure.cave_system.on_cave_destroyed(id);
+            let outcome = self.economy.infrastructure.cave_system.on_cave_destroyed(id);
             if outcome.cave_in {
                 let riders: Vec<_> = outcome.cave_in_units.into_iter().filter_map(|id| {
                     self.objects.get(&id).map(|object| {
-                        (id, std::sync::Arc::downgrade(&object.visual_draw_identity_token))
+                        (id, std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
                     })
                 }).collect();
                 for (child, birth) in riders {
                     if !self.objects.get(&child).is_some_and(|object| {
-                        birth.ptr_eq(&std::sync::Arc::downgrade(&object.visual_draw_identity_token))
+                        birth.ptr_eq(&std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
                     }) {
                         continue;
                     }
@@ -213,11 +213,11 @@ impl GameLogic {
                     // TunnelTracker cave-in is direct destruction, not body death.
                     self.destroy_object_with_effects(child, presentation_effects)?;
                 }
-                self.infrastructure.cave_system.finish_cave_in(index);
+                self.economy.infrastructure.cave_system.finish_cave_in(index);
             } else if let Some(entrance) = outcome.remapped_to {
-                for child in self.infrastructure.cave_system.contained_for_index(index) {
+                for child in self.economy.infrastructure.cave_system.contained_for_index(index) {
                     if let Some(child) = self.objects.get_mut(&child) {
-                        if child.contained_by == Some(id) {
+                        if child.transit.contained_by == Some(id) {
                             child.finish_containment_reference_with_partition_owner(
                                 Some(entrance), true, &mut self.partition_manager,
                             );
@@ -227,9 +227,9 @@ impl GameLogic {
             }
             return Ok(());
         }
-        let parachute_airborne = container.payload.paradrop_parachute
+        let parachute_airborne = container.effects.payload.paradrop_parachute
             || container
-                .template_name
+                .identity.template_name
                 .eq_ignore_ascii_case(crate::game_logic::host_car_bomb::HIJACKER_PARACHUTE_NAME);
         let position = container.get_position();
         let airborne = parachute_airborne
@@ -250,12 +250,12 @@ impl GameLogic {
                     presentation_effects,
                 )?;
             }
-            self.bombs.car_bomb.record_airborne_parachute_free_fall();
+            self.weapons.bombs.car_bomb.record_airborne_parachute_free_fall();
         }
         if applicable {
             let portable = self.objects.get(&id)
-                .filter(|container| container.passengers.is_helix_transport)
-                .and_then(|container| container.passengers.overlord_portable_occupant);
+                .filter(|container| container.transit.passengers.is_helix_transport)
+                .and_then(|container| container.transit.passengers.overlord_portable_occupant);
             if let Some(portable) = portable {
                 let _ = self.apply_owned_kill_with_effects(
                     portable,
@@ -277,7 +277,7 @@ impl GameLogic {
         let Some(container_id_birth) = self
             .objects
             .get(&container_id)
-            .map(|object| std::sync::Arc::downgrade(&object.visual_draw_identity_token))
+            .map(|object| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
         else {
             return;
         };
@@ -299,7 +299,7 @@ impl GameLogic {
             geometry.bounding_circle_radius()
         } else {
             container
-                .selection_radius
+                .display.selection_radius
                 .max(container.thing().geometry.radius)
         };
         {
@@ -310,12 +310,12 @@ impl GameLogic {
             rider.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));
-            rider.target = None;
+            rider.targeting.target = None;
         }
         Self::set_owned_containment_in_parts(
             &mut self.objects,
             &mut self.partition_manager,
-            &mut self.ai_groups,
+            &mut self.roster.ai_groups,
             &mut self.pathfinding_system,
             rider_id,
             None,
@@ -324,7 +324,7 @@ impl GameLogic {
         let (destination, orientation) = generals_sim::containment_exit::scatter_from_container(
             position,
             radius,
-            |lo, hi| self.logic_random.next_real(lo, hi),
+            |lo, hi| self.timing.logic_random.next_real(lo, hi),
         );
         if let Some(rider) = self.objects.get_mut(&rider_id) {
             // OpenContain.cpp694 sets the scatter facing before setPosition700.
@@ -333,12 +333,12 @@ impl GameLogic {
                 &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
         }
-        if !self.set_owned_object_position_with_effects(rider_id, position, self.frame, effects) {
+        if !self.set_owned_object_position_with_effects(rider_id, position, self.timing.frame, effects) {
             return;
         }
         if !self.objects.get(&container_id).is_some_and(|object| {
             container_id_birth.ptr_eq(&std::sync::Arc::downgrade(
-                &object.visual_draw_identity_token,
+                &object.display.visual_draw_identity_token,
             ))
         }) {
             return;
@@ -346,12 +346,12 @@ impl GameLogic {
         if let Some(rider) = self.objects.get_mut(&rider_id) {
             rider.set_ai_state(
                 AIState::Moving,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             rider.status.moving = true;
-            rider.blocking.ignored_obstacle_id = Some(container_id);
-            rider.collision.collision_interaction.ignore_collisions_with = Some(container_id);
+            rider.motion.blocking.ignored_obstacle_id = Some(container_id);
+            rider.motion.collision.collision_interaction.ignore_collisions_with = Some(container_id);
             rider.set_status_attacking(false);
         }
         self.path_approach_with_state_ignoring(
@@ -374,13 +374,13 @@ impl GameLogic {
         if !container
             .thing()
             .template
-            .contain_module
+            .transport.contain_module
             .death_rules
             .as_ref()
             .is_none_or(|rules| {
                 rules.allows(
                     container.status.death_type,
-                    container.experience.level,
+                    container.veterancy.experience.level,
                     container.object_status_mask_for_queries(),
                 )
             })
@@ -392,7 +392,7 @@ impl GameLogic {
         let passenger_death_type = if container
             .thing()
             .template
-            .contain_module
+            .transport.contain_module
             .burned_death_to_units
         {
             crate::game_logic::host_usa_pilot::HostDeathType::Burned
@@ -404,14 +404,14 @@ impl GameLogic {
         let destroy_unfree = container
             .thing()
             .template
-            .contain_module
+            .transport.contain_module
             .destroy_riders_who_are_not_free_to_exit;
         // CPP processDamageToContained completes before the free-to-exit pass.
         for id in &riders {
             let mut died = false;
             if damage_percentage > 0.0 {
                 if let Some(rider) = self.objects.get(id) {
-                    let damage = rider.max_health * damage_percentage;
+                    let damage = rider.active_body_ledger.max_health * damage_percentage;
                     let receiving_damage_id = rider.id;
                     died = self.apply_settled_damage_owned_with_effects(
                         receiving_damage_id,

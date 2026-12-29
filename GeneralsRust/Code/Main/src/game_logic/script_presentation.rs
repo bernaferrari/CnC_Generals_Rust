@@ -975,7 +975,7 @@ impl crate::game_logic::GameLogic {
         &self,
         object: &crate::game_logic::Object,
     ) -> [f32; 3] {
-        let rgb = if let Some(raw) = object.appearance.custom_indicator_color {
+        let rgb = if let Some(raw) = object.display.appearance.custom_indicator_color {
             [(raw >> 16) as u8, (raw >> 8) as u8, raw as u8]
         } else {
             object
@@ -1001,7 +1001,7 @@ impl crate::game_logic::GameLogic {
         let position = object.get_position();
         object.flash_as_selected_with_color(color);
         let event = {
-            let assets = self.world_services.common().ini.asset_defs.read();
+            let assets = self.services.world_services.common().ini.asset_defs.read();
             let misc = &assets.misc_audio;
             let name = cue(&misc).playable_event_name();
             (!name.is_empty()).then(|| {

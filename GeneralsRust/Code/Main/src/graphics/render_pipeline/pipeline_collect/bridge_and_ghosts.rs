@@ -212,7 +212,7 @@ impl RenderPipeline {
         self.frozen_ghost_scene = self
             .presentation_frame
             .as_ref()
-            .and_then(|frame| frame.w3d_ghost_scene.clone());
+            .and_then(|frame| frame.scene.w3d_ghost_scene.clone());
 
         // Live host never calls RenderBridge::begin_frame, so flush() has no
         // camera and would drain+drop pending. Pull them first so placement
@@ -556,7 +556,7 @@ impl RenderPipeline {
                 .find(|object| object.id == controller_id)
                 .or_else(|| {
                     frame
-                        .direct_host_drawables
+                        .poses.direct_host_drawables
                         .iter()
                         .find(|direct| direct.object.id == controller_id && direct.resident)
                         .map(|direct| &direct.object)

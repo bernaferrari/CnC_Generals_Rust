@@ -289,7 +289,7 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let Some(side) = self.players.get(&player).map(|player| player.team) else {
+        let Some(side) = self.roster.players.get(&player).map(|player| player.team) else {
             return Ok(());
         };
         let Some(transfer) = self
@@ -330,7 +330,7 @@ impl GameLogic {
                 self.host_object(id).map(|object| {
                     (
                         id,
-                        std::sync::Arc::downgrade(&object.visual_draw_identity_token),
+                        std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
                     )
                 })
             })
@@ -366,7 +366,7 @@ impl GameLogic {
             if self.object_birth_matches(id, &birth)
                 && self
                     .host_object(id)
-                    .and_then(|object| object.team_instance_id)
+                    .and_then(|object| object.identity.team_instance_id)
                     == Some(team_id)
             {
                 self.apply_researched_player_upgrades_to_object_with_interpreter(

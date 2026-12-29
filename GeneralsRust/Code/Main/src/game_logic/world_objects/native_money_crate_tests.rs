@@ -84,14 +84,14 @@ End
             let mut ini = game_engine::common::ini::INI::new();
             ini.with_inline_source(&format!("Upgrade {name}\nType = PLAYER\nEnd\n"), |ini| {
                 ini.read_line()?;
-                world.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
+                world.definitions.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
             })
             .unwrap();
         }
     });
     world.add_player(Player::new(1, Team::USA, "MoneyReceiver", true));
     admit_presentation(&mut world);
-    world.frame = 40;
+    world.timing.frame = 40;
     world
 }
 
@@ -101,7 +101,7 @@ fn move_picker(
     point: Vec3,
     effects: &mut ScriptPresentationEffects<'_>,
 ) {
-    assert!(world.set_owned_object_position_with_effects(picker, point, world.frame, effects));
+    assert!(world.set_owned_object_position_with_effects(picker, point, world.timing.frame, effects));
     world.update_owned_partition_with_effects(effects).unwrap();
 }
 
@@ -126,7 +126,7 @@ fn pickup(world: &mut GameLogic, picker: ObjectId, name: &str, amount: u32) {
         .statistics
         .score_keeper()
         .get_total_money_earned();
-    let random = world.logic_random.seed_words();
+    let random = world.timing.logic_random.seed_words();
     world
         .update_owned_partition_with_effects(&mut effects)
         .unwrap();
@@ -137,7 +137,7 @@ fn pickup(world: &mut GameLogic, picker: ObjectId, name: &str, amount: u32) {
     assert!(world.set_owned_object_position_with_effects(
         picker,
         CRATE_POINT,
-        world.frame,
+        world.timing.frame,
         &mut effects,
     ));
     let picker_object = world.host_object(picker).unwrap();
@@ -171,19 +171,19 @@ fn pickup(world: &mut GameLogic, picker: ObjectId, name: &str, amount: u32) {
             .get_total_money_earned(),
         earned.wrapping_add(amount as i32)
     );
-    assert_eq!(world.logic_random.seed_words(), random);
+    assert_eq!(world.timing.logic_random.seed_words(), random);
     assert!(world.queued_audio_events.iter().any(|event| {
         event.event_type == "ReceivingCrateDing" && event.object_id == Some(picker)
     }));
     // InGameUI inserts new world animations at the front.
-    let animation = world.session_view.world_animations.births().next().unwrap();
+    let animation = world.view.session_view.world_animations.births().next().unwrap();
     assert_eq!(animation.template, "MoneyPickUp");
     assert_eq!(animation.display_time_seconds, 4.);
     assert_eq!(animation.z_rise_per_second, 15.);
     assert!(animation.fades);
     assert_eq!(animation.position, CRATE_POINT);
     assert_eq!(animation.crate_id, crate_id);
-    assert!(world.income.host_money_crates.money_floating_texts.is_empty());
+    assert!(world.economy.income.host_money_crates.money_floating_texts.is_empty());
 
     assert!(world.host_object(crate_id).unwrap().status.destroyed);
     world.process_destroy_list();
@@ -207,7 +207,7 @@ fn restore(source: &GameLogic, target: &mut GameLogic) {
 
 fn classic_fixture() -> (GameLogic, ObjectId) {
     let mut world = fixture();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     let picker = world
         .create_object_for_player("MoneyPicker", 1, AWAY)
         .unwrap();
@@ -254,8 +254,8 @@ fn classic_crate_unsigned_reward_wraps_and_requires_ground_contact() {
 fn authored_money_crate_uses_first_completed_row_from_the_receiving_world() {
     let mut world = fixture();
     let mut peer = fixture();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
-    peer.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    peer.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     let picker = world
         .create_object_for_player("MoneyPicker", 1, AWAY)
         .unwrap();
@@ -292,31 +292,31 @@ fn authored_money_cargo_does_not_pay_before_partition_contact() {
     world.restore_completed_player_upgrade(1, UPGRADE_AMERICA_SUPPLY_LINES);
     let funds = world.get_player(1).unwrap().resources.supplies;
     let kind = HostDeliverPayloadKind::SupplyDropZoneCrate;
-    let mission = world.income.host_deliver_payloads.queue_for_owner(
+    let mission = world.economy.income.host_deliver_payloads.queue_for_owner(
         kind,
         ObjectId(1234),
         Team::USA,
         Some(1),
         CRATE_POINT,
-        world.frame,
+        world.timing.frame,
         "StockRowsCrate",
     );
     for _ in 0..300 {
         world.update_deliver_payloads();
         if !world
-            .income.host_deliver_payloads
+            .economy.income.host_deliver_payloads
             .completed_of_kind(kind)
             .is_empty()
         {
             break;
         }
-        world.frame += 1;
+        world.timing.frame += 1;
     }
-    let completed = world.income.host_deliver_payloads.completed_of_kind(kind);
+    let completed = world.economy.income.host_deliver_payloads.completed_of_kind(kind);
     assert_eq!(completed.len(), 1);
     assert_eq!(
         world
-            .income.host_deliver_payloads
+            .economy.income.host_deliver_payloads
             .get(mission)
             .unwrap()
             .cash_credited,
@@ -343,7 +343,7 @@ fn mounted_stock_money_crate_deposits_authored_supply_lines_at_partition_contact
             startup.admit(&mut world).unwrap();
             admit_presentation(&mut world);
             world.add_player(Player::new(1, Team::USA, "RetailMoneyReceiver", true));
-            world.frame = 40;
+            world.timing.frame = 40;
 
             let picker = world
                 .create_object_for_player("AmericaTankCrusader", 1, AWAY)
@@ -371,7 +371,7 @@ fn mounted_salvage_crate_checks_science_then_applies_authored_weapon_upgrade() {
             let mut world = GameLogic::new();
             startup.admit(&mut world).unwrap();
             world.add_player(Player::new(1, Team::USA, "RetailSalvageReceiver", true));
-            world.frame = 40;
+            world.timing.frame = 40;
 
             let picker = world
                 .create_object_for_player("GLATankScorpion", 1, AWAY)
@@ -403,12 +403,12 @@ fn mounted_salvage_crate_checks_science_then_applies_authored_weapon_upgrade() {
                     .unwrap()
                     .unlock_science("SCIENCE_GLA")
             );
-            let random = world.logic_random.seed_words();
+            let random = world.timing.logic_random.seed_words();
             move_picker(&mut world, picker, CRATE_POINT, &mut effects);
             assert!(world.host_object(crate_id).unwrap().status.destroyed);
             assert_eq!(world.host_object(picker).unwrap().weapon_crate_upgrade(), 1);
             assert_eq!(
-                world.logic_random.seed_words(),
+                world.timing.logic_random.seed_words(),
                 random,
                 "100% weapon chance consumes no draw"
             );
@@ -429,13 +429,13 @@ fn deliver_payload_transport_death_preserves_exited_items_but_stops_remainder() 
         (SUPPLY_DROP_PAYLOAD_TEMPLATE, 100.0),
         ("TestSupplyDropZone", 1000.0),
     ] {
-        if !logic.templates.contains_key(name) {
+        if !logic.definitions.templates.contains_key(name) {
             let mut template = ThingTemplate::new(name);
             template
                 .add_kind_of(KindOf::Vehicle)
                 .add_kind_of(KindOf::Selectable)
                 .set_health(health);
-            logic.templates.insert(name.to_string(), template);
+            logic.definitions.templates.insert(name.to_string(), template);
         }
     }
 
@@ -447,7 +447,7 @@ fn deliver_payload_transport_death_preserves_exited_items_but_stops_remainder() 
         .create_object("AmericaJetCargoPlane", Team::USA, Vec3::new(0.0, 100.0, 250.0))
         .expect("transport");
     let kind = HostDeliverPayloadKind::SupplyDropZoneCrate;
-    let mission_id = logic.income.host_deliver_payloads.queue_for_owner(
+    let mission_id = logic.economy.income.host_deliver_payloads.queue_for_owner(
         kind,
         source,
         Team::USA,
@@ -457,25 +457,25 @@ fn deliver_payload_transport_death_preserves_exited_items_but_stops_remainder() 
         SUPPLY_DROP_PAYLOAD_TEMPLATE,
     );
     logic
-        .income.host_deliver_payloads
+        .economy.income.host_deliver_payloads
         .get_mut(mission_id)
         .expect("mission")
         .transport_object_id = Some(transport);
 
     let first_frame = kind.item_drop_frame(0, 0);
-    logic.frame = first_frame;
+    logic.timing.frame = first_frame;
     logic.update_deliver_payloads();
     let crate_count_after_first = logic
         .host_objects()
         .registered_values()
-        .filter(|object| object.template_name == SUPPLY_DROP_PAYLOAD_TEMPLATE)
+        .filter(|object| object.identity.template_name == SUPPLY_DROP_PAYLOAD_TEMPLATE)
         .count();
     assert_eq!(
         crate_count_after_first, 1,
         "first DropDelay tick must exit exactly one observable crate"
     );
     let first_crate = logic
-        .income.host_deliver_payloads
+        .economy.income.host_deliver_payloads
         .get(mission_id)
         .expect("mission")
         .spawned_payload_ids[0];
@@ -484,13 +484,13 @@ fn deliver_payload_transport_death_preserves_exited_items_but_stops_remainder() 
         .destroy_object(transport)
         .expect("destroy delivery transport");
     let second_frame = kind.item_drop_frame(0, 1);
-    logic.frame = second_frame;
+    logic.timing.frame = second_frame;
     logic.update_deliver_payloads();
 
     let crate_count_after_death = logic
         .host_objects()
         .registered_values()
-        .filter(|object| object.template_name == SUPPLY_DROP_PAYLOAD_TEMPLATE)
+        .filter(|object| object.identity.template_name == SUPPLY_DROP_PAYLOAD_TEMPLATE)
         .count();
     assert_eq!(
         crate_count_after_death, 1,
@@ -504,7 +504,7 @@ fn deliver_payload_transport_death_preserves_exited_items_but_stops_remainder() 
     );
     assert_eq!(
         logic
-            .income.host_deliver_payloads
+            .economy.income.host_deliver_payloads
             .get(mission_id)
             .expect("mission")
             .phase,
@@ -521,13 +521,13 @@ fn deliver_payload_crates_exit_at_moving_transport_position() {
 
     let mut logic = GameLogic::new();
     for name in ["AmericaJetCargoPlane", SUPPLY_DROP_PAYLOAD_TEMPLATE, "TestSupplyDropZone"] {
-        if !logic.templates.contains_key(name) {
+        if !logic.definitions.templates.contains_key(name) {
             let mut template = ThingTemplate::new(name);
             template
                 .add_kind_of(KindOf::Vehicle)
                 .add_kind_of(KindOf::Selectable)
                 .set_health(100.0);
-            logic.templates.insert(name.to_string(), template);
+            logic.definitions.templates.insert(name.to_string(), template);
         }
     }
 
@@ -539,7 +539,7 @@ fn deliver_payload_crates_exit_at_moving_transport_position() {
         .create_object("AmericaJetCargoPlane", Team::USA, Vec3::new(0.0, 100.0, 250.0))
         .expect("transport");
     let kind = HostDeliverPayloadKind::SupplyDropZoneCrate;
-    let mission_id = logic.income.host_deliver_payloads.queue_for_owner(
+    let mission_id = logic.economy.income.host_deliver_payloads.queue_for_owner(
         kind,
         source,
         Team::USA,
@@ -549,22 +549,22 @@ fn deliver_payload_crates_exit_at_moving_transport_position() {
         SUPPLY_DROP_PAYLOAD_TEMPLATE,
     );
     logic
-        .income.host_deliver_payloads
+        .economy.income.host_deliver_payloads
         .get_mut(mission_id)
         .expect("mission")
         .transport_object_id = Some(transport);
 
     let mut drop_positions = Vec::new();
     for item in 0..2 {
-        logic.frame = kind.item_drop_frame(0, item);
+        logic.timing.frame = kind.item_drop_frame(0, item);
         logic.update_deliver_payloads();
         let flight_pos = logic
-            .income.host_deliver_payloads
+            .economy.income.host_deliver_payloads
             .cargo_flight(mission_id)
             .expect("flight")
             .current_pos;
         let mission = logic
-            .income.host_deliver_payloads
+            .economy.income.host_deliver_payloads
             .get(mission_id)
             .expect("mission");
         let crate_id = mission.spawned_payload_ids[item as usize];
@@ -600,16 +600,16 @@ fn scheduled_supply_transport_takes_sustained_fire_and_loses_only_unreleased_car
         let mut world = GameLogic::new();
         let mut template = ThingTemplate::new("TestSupplyDropZone");
         template.add_kind_of(KindOf::Structure).set_health(1000.);
-        world.templates.insert("TestSupplyDropZone".to_string(), template);
+        world.definitions.templates.insert("TestSupplyDropZone".to_string(), template);
         let zone = world.create_object("TestSupplyDropZone", Team::USA, CRATE_POINT).unwrap();
         world.objects.get_mut(&zone).unwrap().set_status_under_construction(false);
-        world.frame = 10;
-        world.income.supply_drop_zones.set_next_drop(zone, 10);
+        world.timing.frame = 10;
+        world.economy.income.supply_drop_zones.set_next_drop(zone, 10);
         world.update_supply_drop_zone_drops();
-        let mission = world.income.host_deliver_payloads.missions_snapshot().pop().unwrap();
+        let mission = world.economy.income.host_deliver_payloads.missions_snapshot().pop().unwrap();
         let plane = mission.transport_object_id.expect("a real interceptable transport");
         let body = &world.objects[&plane];
-        assert_eq!(body.template_name, SUPPLY_DROP_CARGO_TRANSPORT);
+        assert_eq!(body.identity.template_name, SUPPLY_DROP_CARGO_TRANSPORT);
         assert!(body.is_kind_of(KindOf::Aircraft) && body.status.airborne_target);
         assert!(body.is_targetable_by_enemy_of(Team::China));
         let gun = Object::new(ThingTemplate::new("TestAA"), ObjectId(900), Team::China);
@@ -619,12 +619,12 @@ fn scheduled_supply_transport_takes_sustained_fire_and_loses_only_unreleased_car
             };
             assert_eq!(gun.can_target_with_slot(body, &weapon, None), air);
         }
-        assert_eq!(body.health.current, 1000.);
+        assert_eq!(body.active_body_ledger.health.current, 1000.);
         let initial = body.get_position();
         let stop = if released == 0 { mission.drop_frame - 1 }
             else { mission.item_drop_frame_for(released - 1) };
         for frame in 11..=stop {
-            world.frame = frame;
+            world.timing.frame = frame;
             world.update_deliver_payloads();
         }
         assert_ne!(initial, world.objects[&plane].get_position());
@@ -638,10 +638,10 @@ fn scheduled_supply_transport_takes_sustained_fire_and_loses_only_unreleased_car
         }
         assert_eq!(hits, 9, "1000 HP with 120% infantry missile damage");
         for frame in stop + 1..=mission.complete_frame + 2 {
-            world.frame = frame;
+            world.timing.frame = frame;
             world.update_deliver_payloads();
         }
-        let result = world.income.host_deliver_payloads.get(mission.id).unwrap();
+        let result = world.economy.income.host_deliver_payloads.get(mission.id).unwrap();
         assert_eq!(result.items_dropped, released);
         assert_eq!(result.spawned_payload_ids.len(), released as usize);
         assert!(result.spawned_payload_ids.iter().all(|id| world.objects[id].is_alive()));
@@ -651,7 +651,7 @@ fn scheduled_supply_transport_takes_sustained_fire_and_loses_only_unreleased_car
             assert_eq!(result.phase, HostDeliverPayloadPhase::Cancelled);
             assert_eq!(result.cash_credited, 0);
         }
-        assert!(world.income.host_deliver_payloads.cargo_flight(mission.id).is_none());
+        assert!(world.economy.income.host_deliver_payloads.cargo_flight(mission.id).is_none());
     }
 }
 
@@ -660,45 +660,45 @@ fn scheduled_supply_plane_flies_out_after_the_last_crate() {
     let mut world = GameLogic::new();
     let mut zone = ThingTemplate::new("TestSupplyDropZone");
     zone.add_kind_of(KindOf::Structure).set_health(1000.);
-    world.templates.insert("TestSupplyDropZone".to_string(), zone);
+    world.definitions.templates.insert("TestSupplyDropZone".to_string(), zone);
     let zone = world.create_object("TestSupplyDropZone", Team::USA, Vec3::ZERO).unwrap();
     world.objects.get_mut(&zone).unwrap().set_status_under_construction(false);
-    world.frame = 10;
-    world.income.supply_drop_zones.set_next_drop(zone, 10);
+    world.timing.frame = 10;
+    world.economy.income.supply_drop_zones.set_next_drop(zone, 10);
     world.update_supply_drop_zone_drops();
-    let mission = world.income.host_deliver_payloads.missions_snapshot().pop().unwrap();
+    let mission = world.economy.income.host_deliver_payloads.missions_snapshot().pop().unwrap();
     let plane = mission.transport_object_id.unwrap();
     for frame in 11..=mission.complete_frame {
-        world.frame = frame;
+        world.timing.frame = frame;
         world.update_deliver_payloads();
     }
     let after_drop = world.objects[&plane].get_position();
     for _ in 0..10 {
-        world.frame += 1;
+        world.timing.frame += 1;
         world.update_deliver_payloads();
     }
     assert!(world.objects[&plane].get_position().distance(after_drop) > 1.);
     for _ in 0..300 {
-        world.frame += 1;
+        world.timing.frame += 1;
         world.update_deliver_payloads();
     }
-    assert!(world.income.host_deliver_payloads.cargo_flight(mission.id).is_none());
+    assert!(world.economy.income.host_deliver_payloads.cargo_flight(mission.id).is_none());
     assert!(world.objects.get(&plane).is_none_or(|plane| !plane.is_alive()));
-    assert_eq!(world.income.host_deliver_payloads.get(mission.id).unwrap().items_dropped, 6);
+    assert_eq!(world.economy.income.host_deliver_payloads.get(mission.id).unwrap().items_dropped, 6);
 }
 
 #[test]
 fn parachute_and_both_pickup_paths_agree_on_elevated_ground() {
     let mut world = fixture();
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
         .height_map_mut()
         .admit(32, 32, 0, vec![32; 32 * 32])
         .unwrap();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     let site = CRATE_POINT.with_y(20.);
     assert_eq!(world.terrain_height_at(site), Some(site.y));
     let picker = world
@@ -707,7 +707,7 @@ fn parachute_and_both_pickup_paths_agree_on_elevated_ground() {
     let cargo = world
         .create_object("NoBoostCrate", Team::Neutral, site + Vec3::Y * 40.)
         .unwrap();
-    world.income.host_money_crates.register_supply_drop_crate(cargo);
+    world.economy.income.host_money_crates.register_supply_drop_crate(cargo);
     world
         .host_object_mut(cargo)
         .unwrap()
@@ -738,7 +738,7 @@ fn parachute_and_both_pickup_paths_agree_on_elevated_ground() {
     let fallback = world
         .create_object("MoneyPicker", Team::Neutral, site)
         .unwrap();
-    world.income.host_money_crates.register(fallback, 17, false, 0);
+    world.economy.income.host_money_crates.register(fallback, 17, false, 0);
     world
         .dispatch_host_collide_modules(fallback, picker)
         .unwrap();
@@ -755,7 +755,7 @@ fn early_pickup_and_final_delivery_do_not_pay_twice() {
     let mut world = fixture();
     let before = world.get_player(1).unwrap().resources.supplies;
     let kind = HostDeliverPayloadKind::SupplyDropZoneCrate;
-    let mission = world.income.host_deliver_payloads.queue_for_owner(
+    let mission = world.economy.income.host_deliver_payloads.queue_for_owner(
         kind,
         ObjectId(1234),
         Team::USA,
@@ -764,10 +764,10 @@ fn early_pickup_and_final_delivery_do_not_pay_twice() {
         0,
         "MoneyPicker",
     );
-    world.frame = kind.item_drop_frame(0, 0);
+    world.timing.frame = kind.item_drop_frame(0, 0);
     world.update_deliver_payloads();
     let first = world
-        .income.host_deliver_payloads
+        .economy.income.host_deliver_payloads
         .get(mission)
         .unwrap()
         .spawned_payload_ids[0];
@@ -785,7 +785,7 @@ fn early_pickup_and_final_delivery_do_not_pay_twice() {
     );
 
     for item in 1..SUPPLY_DROP_PAYLOAD_COUNT {
-        world.frame = kind.item_drop_frame(0, item);
+        world.timing.frame = kind.item_drop_frame(0, item);
         world.update_deliver_payloads();
     }
     let total = SUPPLY_DROP_PAYLOAD_COUNT * SUPPLY_DROP_CRATE_MONEY_PROVIDED;
@@ -799,7 +799,7 @@ fn early_pickup_and_final_delivery_do_not_pay_twice() {
     );
     assert_eq!(
         world
-            .income.host_deliver_payloads
+            .economy.income.host_deliver_payloads
             .get(mission)
             .unwrap()
             .cash_credited,

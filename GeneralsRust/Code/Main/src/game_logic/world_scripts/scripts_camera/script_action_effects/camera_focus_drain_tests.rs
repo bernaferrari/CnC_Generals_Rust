@@ -18,7 +18,7 @@ fn world(x: f32) -> (GameLogic, ObjectId, Vec3) {
     map.boundaries = vec![glam::IVec2::new(64, 64)];
     map.heightmap = vec![0; 64 * 64];
     world
-        .world_services
+        .services.world_services
         .terrain()
         .write()
         .unwrap()
@@ -26,22 +26,22 @@ fn world(x: f32) -> (GameLogic, ObjectId, Vec3) {
     world.add_player(Player::new(0, Team::USA, "FocusOwner", true));
     let mut unit = ThingTemplate::new("FocusUnit");
     unit.set_health(100.0).add_kind_of(KindOf::Selectable);
-    world.templates.insert("FocusUnit".into(), unit);
+    world.definitions.templates.insert("FocusUnit".into(), unit);
     let mut home = ThingTemplate::new("AmericaCommandCenter");
     home.add_kind_of(KindOf::Structure).set_health(100.0);
-    world.templates.insert("AmericaCommandCenter".into(), home);
+    world.definitions.templates.insert("AmericaCommandCenter".into(), home);
     let id = world
         .create_object_for_player("FocusUnit", 0, Vec3::new(x, 0.0, 130.0))
         .unwrap();
-    world.host_object_mut(id).unwrap().name = "FocusScout".into();
+    world.host_object_mut(id).unwrap().identity.name = "FocusScout".into();
     assert!(world.host_object(id).unwrap().is_selectable());
     world.select_objects(0, vec![id]);
-    assert_eq!(world.players.get(&0).unwrap().selected_objects, vec![id]);
+    assert_eq!(world.roster.players.get(&0).unwrap().selected_objects, vec![id]);
     let home = Vec3::new(x + 200.0, 0.0, x + 220.0);
     world
         .create_object_for_player("AmericaCommandCenter", 0, home)
         .unwrap();
-    world.script_view.script_time_frozen_by_script = true;
+    world.mission.script_view.script_time_frozen_by_script = true;
     world.initialize_receiving_named_cache_for_fixture();
     (world, id, home)
 }
@@ -113,13 +113,13 @@ fn install(world: &mut GameLogic, mut actions: Vec<Box<ScriptAction>>, nested: b
     list.append_script(Box::new(script));
     let mut engine = ScriptEngine::new_in_published_world().unwrap();
     engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
-        world.scripting.mission_scripts.clone(),
+        world.scenario.scripting.mission_scripts.clone(),
     ))));
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
     world.install_owned_script_engine(engine);
-    world.scripts_loaded = true;
+    world.scenario.scripts_loaded = true;
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn camera_focus_authored_nested_home_noop_preserves_move_path() {
                 true,
             );
             world.update();
-            assert_eq!(world.mission_script_counter, 1);
+            assert_eq!(world.scenario.mission_script_counter, 1);
             assert_eq!(world.camera_follow_object_id(), Some(id));
             assert_eq!(world.take_camera_focus_request(), None);
             assert_eq!(
@@ -186,11 +186,11 @@ fn camera_focus_same_id_public_updates_and_next_flush_stay_on_driving_owner() {
                     airborne_orientation: None,
                 };
                 world
-                    .session_view
+                    .view.session_view
                     .admit_camera_follow(Some(id), Some(facts), 10., false)
                     .unwrap();
                 assert_eq!(
-                    world.session_view.target,
+                    world.view.session_view.target,
                     Vec3::new(expected.x, 0., expected.z)
                 );
             }
@@ -209,11 +209,11 @@ fn camera_focus_same_id_public_updates_and_next_flush_stay_on_driving_owner() {
             a.update();
             assert_eq!(a.camera_follow_object_id(), None);
             assert!(a.take_camera_focus_request().is_none());
-            assert!(a.session_view.scripted.motion.active);
-            assert_eq!(a.session_view.scripted.motion.total_time_ms, 0);
+            assert!(a.view.session_view.scripted.motion.active);
+            assert_eq!(a.view.session_view.scripted.motion.total_time_ms, 0);
             a.headless_camera_view_offer(33).unwrap();
-            assert_eq!(a.session_view.target, Vec3::new(400., 0., 450.));
-            assert!(!a.session_view.scripted.motion.active);
+            assert_eq!(a.view.session_view.target, Vec3::new(400., 0., 450.));
+            assert!(!a.view.session_view.scripted.motion.active);
             assert_eq!(b.camera_follow_object_id(), Some(b_id));
             assert!(b.take_camera_focus_request().is_none());
             a.reset();
@@ -243,7 +243,7 @@ fn camera_focus_external_public_handler_flush_keeps_family_last_and_presence_sem
         || {
             let (mut world, id, _) = world(110.0);
             install(&mut world, vec![], false);
-            let handler = MissionScriptActionHandler::new(world.scripting.mission_scripts.clone());
+            let handler = MissionScriptActionHandler::new(world.scenario.scripting.mission_scripts.clone());
             handler.move_camera(220.0, 240.0, 3.0).unwrap();
             handler.move_camera(260.0, 280.0, 5.0).unwrap();
             handler.move_camera_to_selection().unwrap();
@@ -259,21 +259,21 @@ fn camera_focus_external_public_handler_flush_keeps_family_last_and_presence_sem
                 world.take_camera_focus_request(),
                 Some(Vec3::new(260.0, 0.0, 280.0))
             );
-            assert!(world.scripting.mission_scripts.drain_camera_moves().is_empty());
+            assert!(world.scenario.scripting.mission_scripts.drain_camera_moves().is_empty());
             assert!(
                 world
-                    .scripting.mission_scripts
+                    .scenario.scripting.mission_scripts
                     .drain_camera_move_to_selection_requests()
                     .is_empty()
             );
             assert!(
                 world
-                    .scripting.mission_scripts
+                    .scenario.scripting.mission_scripts
                     .drain_camera_move_home_requests()
                     .is_empty()
             );
-            assert!(world.scripting.mission_scripts.drain_camera_follows().is_empty());
-            assert!(world.scripting.mission_scripts.drain_camera_tethers().is_empty());
+            assert!(world.scenario.scripting.mission_scripts.drain_camera_follows().is_empty());
+            assert!(world.scenario.scripting.mission_scripts.drain_camera_tethers().is_empty());
             // CAMERA_MOVE_HOME enters no queue and clears nothing: C++ leaves
             // doCameraMoveHome empty.
             handler.camera_move_home().unwrap();

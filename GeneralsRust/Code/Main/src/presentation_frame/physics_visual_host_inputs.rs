@@ -61,7 +61,7 @@ where
 }
 
 pub fn object_visual_ini(object: &Object) -> ObjectVisualIni {
-    let Some(definition) = object.get_template().receiving_object_definition.as_ref() else {
+    let Some(definition) = object.get_template().modules.receiving_object_definition.as_ref() else {
         return ObjectVisualIni::default();
     };
     let attr = |name: &str| {
@@ -92,7 +92,7 @@ pub fn host_kindof_token(ini: &ObjectVisualIni, token: &str) -> bool {
 }
 
 pub fn host_geometry_radii(obj: &Object, ini: &ObjectVisualIni) -> (f32, f32, f32, f32) {
-    let fallback = obj.selection_radius.max(1.0);
+    let fallback = obj.display.selection_radius.max(1.0);
     let Some(major) = ini
         .major_radius
         .filter(|value| value.is_finite() && *value > 0.0)

@@ -108,7 +108,7 @@ impl<'a> CommandExecutor<'a> {
             if matches!(unit.ai_state(), AIState::Docked | AIState::Garrisoned)
                 || unit_in_tunnel
             {
-                unit.container_id().or(unit.target)
+                unit.container_id().or(unit.targeting.target)
             } else {
                 None
             }
@@ -135,7 +135,7 @@ impl<'a> CommandExecutor<'a> {
             .host_object(unit_id)
             .is_some_and(|unit| {
                 unit.get_position().distance(target_pos)
-                    <= unit.selection_radius + target_radius + 4.0
+                    <= unit.display.selection_radius + target_radius + 4.0
             });
         if in_enter_range {
             self.game_logic
@@ -166,7 +166,7 @@ impl<'a> CommandExecutor<'a> {
 
         let (target_pos, target_radius, is_container) = match self.game_logic.host_object(target_id) {
             Some(target) if target.is_alive() && !target.status.under_construction => {
-                (target.get_position(), target.selection_radius, target.can_contain())
+                (target.get_position(), target.display.selection_radius, target.can_contain())
             }
             _ => return Ok(CommandResult::InvalidTarget),
         };
@@ -240,7 +240,7 @@ impl<'a> CommandExecutor<'a> {
             || in_tunnel
             || in_cave
             || obj.container_id().is_some()
-            || obj.contained_by.is_some()
+            || obj.transit.contained_by.is_some()
     }
 
     pub(super) fn execute_exit(&mut self, units: &[ObjectId]) -> generals_sim::GameLogicResult<CommandResult> {
@@ -290,7 +290,7 @@ impl<'a> CommandExecutor<'a> {
                 } else if selected_obj.is_cave_style_container() {
                     self.game_logic
                         .cave_networks()
-                        .contained_for_index(selected_obj.passengers.cave_index)
+                        .contained_for_index(selected_obj.transit.passengers.cave_index)
                 } else {
                     selected_obj.contained_units()
                 };
@@ -425,7 +425,7 @@ impl<'a> CommandExecutor<'a> {
                 // height. Raw ground belongs to this world, including zero.
                 let dest_y = self
                     .game_logic
-                    .evacuation_surface_height(pos, obj.surface.ground_height);
+                    .evacuation_surface_height(pos, obj.motion.surface.ground_height);
                 airborne_jobs.push((unit_id, Vec3::new(pos.x, dest_y, pos.z)));
             } else {
                 ground_containers.push(unit_id);
@@ -534,8 +534,8 @@ impl<'a> CommandExecutor<'a> {
             }
             let frame = self.game_logic.get_current_frame() as u32;
             let taking_off = if let Some(obj) = self.game_logic.host_object_mut(unit_id) {
-                let name = obj.template_name.clone();
-                if obj.chinook_ai.is_none()
+                let name = obj.identity.template_name.clone();
+                if obj.aircraft.chinook_ai.is_none()
                     && crate::game_logic::host_combat_chinook::is_chinook_hull_template(&name)
                 {
                     if crate::game_logic::host_combat_chinook::is_authored_combat_chinook(
@@ -547,7 +547,7 @@ impl<'a> CommandExecutor<'a> {
                     }
                 }
                 let p = obj.get_position();
-                if let Some(ai) = obj.chinook_ai.as_mut() {
+                if let Some(ai) = obj.aircraft.chinook_ai.as_mut() {
                     ai.pos = [p.x, p.z, p.y];
                     ai.command_evac([destination.x, destination.z, destination.y], and_exit);
                     ai.state
@@ -701,9 +701,9 @@ impl<'a> CommandExecutor<'a> {
             let is_chinook = self.game_logic.host_object(unit_id).is_some_and(|o| {
                 o.is_alive()
                     && (o.is_combat_chinook_style_container()
-                        || o.chinook_ai.is_some()
+                        || o.aircraft.chinook_ai.is_some()
                         || crate::game_logic::host_combat_chinook::is_regular_chinook_template(
-                            &o.template_name,
+                            &o.identity.template_name,
                         ))
             });
             if !is_chinook {
@@ -724,13 +724,13 @@ impl<'a> CommandExecutor<'a> {
                             tgt.is_alive(),
                             tgt.status.under_construction,
                             tgt.status.sold,
-                            &tgt.template_name,
-                            tgt.thing().template.contain_module.kind
+                            &tgt.identity.template_name,
+                            tgt.thing().template.transport.contain_module.kind
                                 != crate::game_logic::ContainModuleKind::None
                                 || tgt.can_contain()
                                 || tgt.is_garrison_contain(),
-                            tgt.thing().template.contain_module.kind.is_heal_contain(),
-                            chinook.health.current >= chinook.health.maximum,
+                            tgt.thing().template.transport.contain_module.kind.is_heal_contain(),
+                            chinook.active_body_ledger.health.current >= chinook.active_body_ledger.health.maximum,
                             tgt.is_faction_structure(),
                         )
                     }
@@ -746,9 +746,9 @@ impl<'a> CommandExecutor<'a> {
             let mut hover = dest;
             let frame = self.game_logic.get_current_frame() as u32;
             if let Some(obj) = self.game_logic.host_object_mut(unit_id) {
-                if obj.chinook_ai.is_none() {
+                if obj.aircraft.chinook_ai.is_none() {
                     if crate::game_logic::host_combat_chinook::is_regular_chinook_template(
-                        &obj.template_name,
+                        &obj.identity.template_name,
                     ) {
                         obj.install_chinook_transport();
                     } else {
@@ -756,7 +756,7 @@ impl<'a> CommandExecutor<'a> {
                     }
                 }
                 let p = obj.get_position();
-                if let Some(ai) = obj.chinook_ai.as_mut() {
+                if let Some(ai) = obj.aircraft.chinook_ai.as_mut() {
                     ai.pos = [p.x, p.z, p.y];
                     ai.combat_drop_target = object_target.map(|id| id.0);
                     ai.command_combat_drop([dest.x, dest.z, dest.y], bldg_h);
@@ -769,7 +769,7 @@ impl<'a> CommandExecutor<'a> {
             if self.path_to_goal_with_state(unit_id, hover, AIState::Moving)? {
                 any = true;
             } else if let Some(obj) = self.game_logic.host_object_mut(unit_id) {
-                if let Some(ai) = obj.chinook_ai.as_mut() {
+                if let Some(ai) = obj.aircraft.chinook_ai.as_mut() {
                     let entry = ai.arrive_for_combat_drop();
                     self.game_logic.apply_chinook_flight_entry(unit_id, entry, &mut self.ui)?;
                 }

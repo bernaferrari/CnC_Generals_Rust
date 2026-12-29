@@ -124,9 +124,9 @@ pub(super) fn apply(
 ) -> SaveLoadResult<()> {
     // Fail-closed: a reused GameLogic must not keep pre-load mid-flight drops.
     let Some(typed) = saved else {
-        game_logic.deployments.host_paradrops.clear();
-        game_logic.deployments.host_leaflet_drops.clear();
-        game_logic.deployments.host_sneak_attacks.clear();
+        game_logic.special_ops.deployments.host_paradrops.clear();
+        game_logic.special_ops.deployments.host_leaflet_drops.clear();
+        game_logic.special_ops.deployments.host_sneak_attacks.clear();
         return Ok(());
     };
     validate_typed_payload(typed)?;
@@ -135,9 +135,9 @@ pub(super) fn apply(
 }
 
 fn capture(game_logic: &GameLogic) -> DeliverPayloadRecordSnapshot {
-    let paradrop = &game_logic.deployments.host_paradrops;
-    let leaflet = &game_logic.deployments.host_leaflet_drops;
-    let sneak = &game_logic.deployments.host_sneak_attacks;
+    let paradrop = &game_logic.special_ops.deployments.host_paradrops;
+    let leaflet = &game_logic.special_ops.deployments.host_leaflet_drops;
+    let sneak = &game_logic.special_ops.deployments.host_sneak_attacks;
     DeliverPayloadRecordSnapshot {
         paradrop_next_id: paradrop.next_id(),
         paradrop_missions: paradrop.missions_snapshot(),
@@ -161,32 +161,32 @@ fn capture(game_logic: &GameLogic) -> DeliverPayloadRecordSnapshot {
 }
 
 fn apply_payload(game_logic: &mut GameLogic, payload: &DeliverPayloadRecordSnapshot) {
-    game_logic.deployments.host_paradrops.restore_from_snapshot(
+    game_logic.special_ops.deployments.host_paradrops.restore_from_snapshot(
         payload.paradrop_next_id,
         payload.paradrop_missions.iter().cloned(),
     );
-    game_logic.deployments.host_paradrops.transports_spawned = payload.paradrop_transports_spawned;
-    game_logic.deployments.host_paradrops.parachutes_dropped = payload.paradrop_parachutes_dropped;
+    game_logic.special_ops.deployments.host_paradrops.transports_spawned = payload.paradrop_transports_spawned;
+    game_logic.special_ops.deployments.host_paradrops.parachutes_dropped = payload.paradrop_parachutes_dropped;
 
-    game_logic.deployments.host_leaflet_drops.restore_from_snapshot(
+    game_logic.special_ops.deployments.host_leaflet_drops.restore_from_snapshot(
         payload.leaflet_next_id,
         payload.leaflet_missions.iter().cloned(),
     );
-    game_logic.deployments.host_leaflet_drops.activation_count = payload.leaflet_activation_count;
-    game_logic.deployments.host_leaflet_drops.disable_count = payload.leaflet_disable_count;
-    game_logic.deployments.host_leaflet_drops.transports_spawned = payload.leaflet_transports_spawned;
-    game_logic.deployments.host_leaflet_drops.containers_dropped = payload.leaflet_containers_dropped;
+    game_logic.special_ops.deployments.host_leaflet_drops.activation_count = payload.leaflet_activation_count;
+    game_logic.special_ops.deployments.host_leaflet_drops.disable_count = payload.leaflet_disable_count;
+    game_logic.special_ops.deployments.host_leaflet_drops.transports_spawned = payload.leaflet_transports_spawned;
+    game_logic.special_ops.deployments.host_leaflet_drops.containers_dropped = payload.leaflet_containers_dropped;
 
-    game_logic.deployments.host_sneak_attacks.restore_from_snapshot(
+    game_logic.special_ops.deployments.host_sneak_attacks.restore_from_snapshot(
         payload.sneak_next_id,
         payload.sneak_missions.iter().cloned(),
     );
-    game_logic.deployments.host_sneak_attacks.activation_count = payload.sneak_activation_count;
-    game_logic.deployments.host_sneak_attacks.tunnel_spawn_count = payload.sneak_tunnel_spawn_count;
-    game_logic.deployments.host_sneak_attacks.shockwave_hit_count = payload.sneak_shockwave_hit_count;
-    game_logic.deployments.host_sneak_attacks.pending_shockwaves = payload.sneak_pending_shockwaves.clone();
-    game_logic.deployments.host_sneak_attacks.multi_pulse_applies = payload.sneak_multi_pulse_applies;
-    game_logic.deployments.host_sneak_attacks.tunnel_starts_spawned = payload.sneak_tunnel_starts_spawned;
+    game_logic.special_ops.deployments.host_sneak_attacks.activation_count = payload.sneak_activation_count;
+    game_logic.special_ops.deployments.host_sneak_attacks.tunnel_spawn_count = payload.sneak_tunnel_spawn_count;
+    game_logic.special_ops.deployments.host_sneak_attacks.shockwave_hit_count = payload.sneak_shockwave_hit_count;
+    game_logic.special_ops.deployments.host_sneak_attacks.pending_shockwaves = payload.sneak_pending_shockwaves.clone();
+    game_logic.special_ops.deployments.host_sneak_attacks.multi_pulse_applies = payload.sneak_multi_pulse_applies;
+    game_logic.special_ops.deployments.host_sneak_attacks.tunnel_starts_spawned = payload.sneak_tunnel_starts_spawned;
 }
 
 #[cfg(test)]
@@ -205,7 +205,7 @@ mod tests {
     #[test]
     fn absent_suffix_clears_pre_load_missions() {
         let mut logic = GameLogic::new();
-        logic.deployments.host_paradrops.queue(
+        logic.special_ops.deployments.host_paradrops.queue(
             HostParadropKind::AmericaParadrop,
             ObjectId(1),
             Team::USA,
@@ -214,9 +214,9 @@ mod tests {
             PARADROP_TEMPLATE,
         );
         apply(None, &mut logic).expect("apply");
-        assert_eq!(logic.deployments.host_paradrops.pending_count(), 0);
-        assert_eq!(logic.deployments.host_leaflet_drops.pending_count(), 0);
-        assert_eq!(logic.deployments.host_sneak_attacks.pending_count(), 0);
+        assert_eq!(logic.special_ops.deployments.host_paradrops.pending_count(), 0);
+        assert_eq!(logic.special_ops.deployments.host_leaflet_drops.pending_count(), 0);
+        assert_eq!(logic.special_ops.deployments.host_sneak_attacks.pending_count(), 0);
     }
 
     #[test]
@@ -279,7 +279,7 @@ End
             &SpecialPowerType::Paradrop, source, Vec3::new(240.0, 0.0, 180.0)
         ).unwrap();
 
-        let plane = world.deployments.host_paradrops.get(drop).unwrap().transport_object_id.unwrap();
+        let plane = world.special_ops.deployments.host_paradrops.get(drop).unwrap().transport_object_id.unwrap();
         let interval = PARADROP_DROP_DELAY_FRAMES + 1;
         let mut effects = ScriptPresentationEffects {
             pristine_bones: Some(&NoBones),
@@ -291,14 +291,14 @@ End
         let mut released_frames = Vec::new();
         let mut previous_release_position: Option<Vec3> = None;
         for frame in 0..200 {
-            world.frame = frame;
+            world.timing.frame = frame;
             world.update_paradrop_cargo_planes();
             if first_release.is_some_and(|first| frame >= first + 2 * interval) {
                 world.update_paradrops_with_effects(&mut effects);
             } else {
                 world.update_paradrops();
             }
-            let mission = world.deployments.host_paradrops.get(drop).unwrap();
+            let mission = world.special_ops.deployments.host_paradrops.get(drop).unwrap();
             if mission.phase == HostParadropPhase::Dropping {
                 arrival.get_or_insert(frame);
             }
@@ -307,7 +307,7 @@ End
                 released_frames.push(frame);
                 first_release.get_or_insert(frame);
                 let latest = world.get_objects().lookup(mission.spawned_unit_ids.last().unwrap()).unwrap();
-                let chute = world.get_objects().lookup(&latest.contained_by.unwrap()).unwrap();
+                let chute = world.get_objects().lookup(&latest.transit.contained_by.unwrap()).unwrap();
                 let carrier = world.get_objects().lookup(&plane).unwrap();
                 assert_eq!(chute.get_position(), carrier.get_position() - Vec3::Y * 10.0);
                 let release_position = chute.get_position();
@@ -337,16 +337,16 @@ End
                     &SpecialPowerType::Paradrop, source, Vec3::new(240.0, 0.0, 180.0)
                 ).unwrap();
                 overlapping = Some(other);
-                assert_ne!(world.deployments.host_paradrops.get(other).unwrap().transport_object_id, Some(plane));
+                assert_ne!(world.special_ops.deployments.host_paradrops.get(other).unwrap().transport_object_id, Some(plane));
                 let typed = capture_record(&world).unwrap().unwrap();
                 apply(None, &mut world).unwrap();
                 apply(Some(&typed), &mut world).unwrap();
-                let mission = world.deployments.host_paradrops.get(drop).unwrap();
+                let mission = world.special_ops.deployments.host_paradrops.get(drop).unwrap();
                 assert_eq!(mission.spawned_unit_ids.len(), 1);
                 assert_eq!(mission.drop_frame, first_release.unwrap() + interval);
                 assert_eq!(mission.transport_object_id, Some(plane));
                 // This field is a transient cargo steering cache. Simulate a freshly loaded plane.
-                world.host_object_mut(plane).unwrap().payload.paradrop_transport_target = None;
+                world.host_object_mut(plane).unwrap().effects.payload.paradrop_transport_target = None;
             }
         }
         let first = first_release.expect("actual inbound plane released payload");
@@ -354,27 +354,27 @@ End
         assert_eq!(first, arrival.expect("aircraft reached delivery point") + door_delay + 1);
         assert_eq!(released_frames, (0..5).map(|i| first + i * interval).collect::<Vec<_>>());
         assert!(
-            world.deployments.host_paradrops.get(overlapping.unwrap()).unwrap().is_pending(),
+            world.special_ops.deployments.host_paradrops.get(overlapping.unwrap()).unwrap().is_pending(),
             "one plane completing must not retire the overlapping delivery",
         );
 
-        let mission = world.deployments.host_paradrops.get(drop).unwrap();
+        let mission = world.special_ops.deployments.host_paradrops.get(drop).unwrap();
         assert_eq!(mission.phase, HostParadropPhase::Completed);
         let mut chutes = std::collections::HashSet::new();
         for &id in &mission.spawned_unit_ids {
             let rider = world.get_objects().lookup(&id).unwrap();
-            assert_eq!(rider.template_name, AMERICA_RANGER_TEMPLATE);
+            assert_eq!(rider.identity.template_name, AMERICA_RANGER_TEMPLATE);
             assert_eq!(rider.owner_player_id, Some(1));
             assert!(rider.is_held_disabled());
-            let chute = rider.contained_by.expect("one chute per released Ranger");
+            let chute = rider.transit.contained_by.expect("one chute per released Ranger");
             assert!(chutes.insert(chute));
             let container = world.get_objects().lookup(&chute).unwrap();
-            assert_eq!(container.template_name, PARADROP_PARACHUTE_CONTAINER);
+            assert_eq!(container.identity.template_name, PARADROP_PARACHUTE_CONTAINER);
             assert_eq!(container.contained_units(), vec![id]);
             assert_eq!(container.parachute_landing_override(), Some(mission.target_position));
         }
         assert_eq!(chutes.len(), 5);
-        assert!(world.deployments.host_paradrops.parachutes_dropped >= 5);
+        assert!(world.special_ops.deployments.host_paradrops.parachutes_dropped >= 5);
 
         let riders = mission.spawned_unit_ids.clone();
         let presentation =
@@ -393,7 +393,7 @@ End
     #[test]
     fn snapshot_round_trips_mid_flight_paradrop_leaflet_sneak() {
         let mut source = GameLogic::new();
-        let drop_id = source.deployments.host_paradrops.queue(
+        let drop_id = source.special_ops.deployments.host_paradrops.queue(
             HostParadropKind::AmericaParadrop,
             ObjectId(9),
             Team::USA,
@@ -401,16 +401,16 @@ End
             10,
             PARADROP_TEMPLATE,
         );
-        source.deployments.host_paradrops.transports_spawned = 1;
-        let leaflet_id = source.deployments.host_leaflet_drops.queue(
+        source.special_ops.deployments.host_paradrops.transports_spawned = 1;
+        let leaflet_id = source.special_ops.deployments.host_leaflet_drops.queue(
             HostLeafletDropKind::UsaLeafletDrop,
             ObjectId(8),
             Team::USA,
             Vec3::new(30.0, 0.0, 40.0),
             20,
         );
-        source.deployments.host_leaflet_drops.transports_spawned = 1;
-        let sneak_id = source.deployments.host_sneak_attacks.queue(
+        source.special_ops.deployments.host_leaflet_drops.transports_spawned = 1;
+        let sneak_id = source.special_ops.deployments.host_sneak_attacks.queue(
             HostSneakAttackKind::GLASneakAttack,
             ObjectId(7),
             Team::GLA,
@@ -419,7 +419,7 @@ End
             GLA_SNEAK_TUNNEL_TEMPLATE,
         );
         source
-            .deployments.host_sneak_attacks
+            .special_ops.deployments.host_sneak_attacks
             .pending_shockwaves
             .push(PendingSneakShockwave {
                 mission_id: sneak_id,
@@ -446,34 +446,34 @@ End
             .restore_from_snapshot(&snapshot, &mut loaded)
             .expect("restore");
 
-        assert_eq!(loaded.deployments.host_paradrops.pending_count(), 1);
-        let drop = loaded.deployments.host_paradrops.get(drop_id).expect("paradrop");
+        assert_eq!(loaded.special_ops.deployments.host_paradrops.pending_count(), 1);
+        let drop = loaded.special_ops.deployments.host_paradrops.get(drop_id).expect("paradrop");
         assert_eq!(drop.phase, HostParadropPhase::Queued);
         assert_eq!(
             drop.drop_frame,
-            source.deployments.host_paradrops.get(drop_id).unwrap().drop_frame
+            source.special_ops.deployments.host_paradrops.get(drop_id).unwrap().drop_frame
         );
-        assert_eq!(loaded.deployments.host_paradrops.transports_spawned, 1);
+        assert_eq!(loaded.special_ops.deployments.host_paradrops.transports_spawned, 1);
 
-        assert_eq!(loaded.deployments.host_leaflet_drops.pending_count(), 1);
-        let leaflet = loaded.deployments.host_leaflet_drops.get(leaflet_id).expect("leaflet");
+        assert_eq!(loaded.special_ops.deployments.host_leaflet_drops.pending_count(), 1);
+        let leaflet = loaded.special_ops.deployments.host_leaflet_drops.get(leaflet_id).expect("leaflet");
         assert_eq!(
             leaflet.impact_frame,
             source
-                .deployments.host_leaflet_drops
+                .special_ops.deployments.host_leaflet_drops
                 .get(leaflet_id)
                 .unwrap()
                 .impact_frame
         );
 
-        assert_eq!(loaded.deployments.host_sneak_attacks.pending_count(), 1);
-        let sneak = loaded.deployments.host_sneak_attacks.get(sneak_id).expect("sneak");
+        assert_eq!(loaded.special_ops.deployments.host_sneak_attacks.pending_count(), 1);
+        let sneak = loaded.special_ops.deployments.host_sneak_attacks.get(sneak_id).expect("sneak");
         assert_eq!(sneak.phase, HostSneakAttackPhase::Queued);
         assert_eq!(
             sneak.spawn_frame,
-            source.deployments.host_sneak_attacks.get(sneak_id).unwrap().spawn_frame
+            source.special_ops.deployments.host_sneak_attacks.get(sneak_id).unwrap().spawn_frame
         );
-        assert_eq!(loaded.deployments.host_sneak_attacks.pending_shockwaves.len(), 1);
+        assert_eq!(loaded.special_ops.deployments.host_sneak_attacks.pending_shockwaves.len(), 1);
     }
 }
 
@@ -582,7 +582,7 @@ mod validation_tests {
     #[test]
     fn malformed_dpls_rejects_before_receiver_mutation() {
         let mut target = GameLogic::new();
-        target.deployments.host_paradrops.queue(
+        target.special_ops.deployments.host_paradrops.queue(
             HostParadropKind::AmericaParadrop,
             ObjectId(1),
             Team::USA,
@@ -590,11 +590,11 @@ mod validation_tests {
             0,
             "TestInfantry",
         );
-        assert_eq!(target.deployments.host_paradrops.pending_count(), 1);
+        assert_eq!(target.special_ops.deployments.host_paradrops.pending_count(), 1);
 
         let mut payload = sample_payload();
         payload.paradrop_missions[0].target_position.x = f32::NAN;
         assert!(apply(Some(&payload), &mut target).is_err());
-        assert_eq!(target.deployments.host_paradrops.pending_count(), 1);
+        assert_eq!(target.special_ops.deployments.host_paradrops.pending_count(), 1);
     }
 }

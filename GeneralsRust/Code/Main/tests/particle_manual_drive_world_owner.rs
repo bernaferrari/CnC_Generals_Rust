@@ -110,7 +110,7 @@ fn particle_pulse_uses_firing_cannon_rules_after_queued_and_active_restore() {
         .restore_from_snapshot(&bincode_roundtrip(&queued), &mut receiving)
         .unwrap();
     advance_until_beam(&mut receiving);
-    assert_eq!(receiving.host_object(victim).unwrap().health.current, 965.);
+    assert_eq!(receiving.host_object(victim).unwrap().active_body_ledger.health.current, 965.);
 
     receiving.destroy_object(cannon).unwrap();
     receiving.process_destroy_list_if_needed();
@@ -123,11 +123,11 @@ fn particle_pulse_uses_firing_cannon_rules_after_queued_and_active_restore() {
     let beam = &resumed.special_power_strikes().beam_fields()[0];
     assert_eq!(beam.uplink_settings.damage_type, CombatDamage::Flame);
     assert_eq!(beam.uplink_settings.death_type, DeathOutcome::Poisoned);
-    let previous_pulses = beam.pulses_made;
+    let previous_pulses = beam.pulse.pulses_made;
     for _ in 0..8 {
         resumed.update();
-        if resumed.special_power_strikes().beam_fields()[0].pulses_made > previous_pulses {
-            assert_eq!(resumed.host_object(victim).unwrap().health.current, 930.);
+        if resumed.special_power_strikes().beam_fields()[0].pulse.pulses_made > previous_pulses {
+            assert_eq!(resumed.host_object(victim).unwrap().active_body_ledger.health.current, 930.);
             return;
         }
     }
@@ -252,7 +252,7 @@ fn drive_one_step(game: &mut GameLogic, beam_id: u32) -> f32 {
         .iter()
         .find(|beam| beam.id == beam_id)
         .unwrap()
-        .current_target_position;
+        .drive.current_target_position;
     game.update();
     let after = game
         .special_power_strikes()
@@ -260,7 +260,7 @@ fn drive_one_step(game: &mut GameLogic, beam_id: u32) -> f32 {
         .iter()
         .find(|beam| beam.id == beam_id)
         .unwrap()
-        .current_target_position;
+        .drive.current_target_position;
     after.distance(before)
 }
 
@@ -362,16 +362,16 @@ fn repeated_command_clicks_use_each_worlds_delay_and_survive_active_save() {
     assert!(peer.unit_command_set_special_power_overridable_destination(peer_source, destination));
     let first_beam = first.special_power_strikes().beam_fields()[0].clone();
     let peer_beam = peer.special_power_strikes().beam_fields()[0].clone();
-    assert_eq!(first_beam.last_driving_click_frame - first_beam.second_last_driving_click_frame, 3);
-    assert_eq!(peer_beam.last_driving_click_frame - peer_beam.second_last_driving_click_frame, 3);
+    assert_eq!(first_beam.drive.last_driving_click_frame - first_beam.drive.second_last_driving_click_frame, 3);
+    assert_eq!(peer_beam.drive.last_driving_click_frame - peer_beam.drive.second_last_driving_click_frame, 3);
 
     let builder = SnapshotBuilder::new();
     let mut snapshot = builder.create_world_snapshot(&peer).unwrap();
     let restored_snapshot = xfer_roundtrip(&mut snapshot);
     let mut restored = world(180, 600, "200ms").0;
     builder.restore_from_snapshot(&restored_snapshot, &mut restored).unwrap();
-    assert_eq!(restored.special_power_strikes().beam_fields()[0].last_driving_click_frame, peer_beam.last_driving_click_frame);
-    assert_eq!(restored.special_power_strikes().beam_fields()[0].second_last_driving_click_frame, peer_beam.second_last_driving_click_frame);
+    assert_eq!(restored.special_power_strikes().beam_fields()[0].drive.last_driving_click_frame, peer_beam.drive.last_driving_click_frame);
+    assert_eq!(restored.special_power_strikes().beam_fields()[0].drive.second_last_driving_click_frame, peer_beam.drive.second_last_driving_click_frame);
 
     first.update();
     peer.update();
@@ -379,9 +379,9 @@ fn repeated_command_clicks_use_each_worlds_delay_and_survive_active_save() {
     let first_after = &first.special_power_strikes().beam_fields()[0];
     let peer_after = &peer.special_power_strikes().beam_fields()[0];
     let restored_after = &restored.special_power_strikes().beam_fields()[0];
-    assert!((first_after.current_target_position.distance(first_beam.current_target_position) - 3.0).abs() < 0.001);
-    assert!((peer_after.current_target_position.distance(peer_beam.current_target_position) - 20.0).abs() < 0.001);
-    assert_eq!(restored_after.current_target_position, peer_after.current_target_position);
+    assert!((first_after.drive.current_target_position.distance(first_beam.drive.current_target_position) - 3.0).abs() < 0.001);
+    assert!((peer_after.drive.current_target_position.distance(peer_beam.drive.current_target_position) - 20.0).abs() < 0.001);
+    assert_eq!(restored_after.drive.current_target_position, peer_after.drive.current_target_position);
 }
 
 #[test]

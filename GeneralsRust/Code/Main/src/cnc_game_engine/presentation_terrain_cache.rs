@@ -43,7 +43,7 @@ impl PresentationTerrainCache {
         }
         #[cfg(feature = "game_client")]
         {
-            let owner = logic.world_services.terrain();
+            let owner = logic.services.world_services.terrain();
             // A Weak identifies the existing owner without keeping a destroyed
             // world alive or allowing a recycled allocation to match its ID.
             let identity = Arc::downgrade(owner);
@@ -85,13 +85,13 @@ impl CnCGameEngine {
     pub(super) fn presentation_runtime_heightmap_for_frame(
         &mut self,
     ) -> Option<Arc<crate::presentation_frame::PresentationRuntimeHeightmap>> {
-        let (cache, logic) = (&mut self.presentation_terrain_cache, &self.game_logic);
+        let (cache, logic) = (&mut self.render.presentation_terrain_cache, &self.game_logic);
         cache.runtime_heightmap_for_logic(logic)
     }
 
     /// Invalidate only at an engine boundary which can replace terrain data.
     pub(super) fn invalidate_presentation_terrain_cache(&mut self) {
-        self.presentation_terrain_cache.invalidate();
+        self.render.presentation_terrain_cache.invalidate();
     }
 }
 

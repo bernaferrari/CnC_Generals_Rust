@@ -917,8 +917,8 @@ mod tests {
             .add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::MoneyHacker)
             .set_health(100.0);
-        hacker_t.transport_slot_count = Some(1);
-        hacker_t.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
+        hacker_t.transport.transport_slot_count = Some(1);
+        hacker_t.powers.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
             unpack_time_frames: 0,
             pack_time_frames: 0,
             cash_update_delay_frames: HACKER_CASH_INTERVAL_FRAMES,
@@ -930,20 +930,20 @@ mod tests {
             xp_per_cash_update: 1.0,
             pack_unpack_variation_factor: 0.0,
         });
-        logic.templates.insert("TestHackerEvac".into(), hacker_t);
+        logic.definitions.templates.insert("TestHackerEvac".into(), hacker_t);
 
         let mut ic_t = ThingTemplate::new("TestInternetCenterEvac");
         ic_t.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::FSInternetCenter)
             .set_health(2000.0);
-        ic_t.contain_module = ContainModuleMetadata {
+        ic_t.transport.contain_module = ContainModuleMetadata {
             kind: ContainModuleKind::InternetHack,
             slots: Some(8),
             admission: ContainAdmission::MoneyHackerOnly,
             ..Default::default()
         };
         logic
-            .templates
+            .definitions.templates
             .insert("TestInternetCenterEvac".into(), ic_t);
 
         let ic = logic
@@ -960,7 +960,7 @@ mod tests {
             )
             .expect("hacker");
         assert!(logic.host_object_mut(ic).expect("ic").add_occupant(hacker));
-        let frame = logic.frame;
+        let frame = logic.timing.frame;
         if let Some((obj, partition)) = logic.host_object_and_partition_mut(hacker) {
             obj.set_contained_by_with_partition_owner(Some(ic), true, partition);
             obj.set_ai_state(
@@ -970,7 +970,7 @@ mod tests {
             );
         }
 
-        logic.frame = 0;
+        logic.timing.frame = 0;
         logic
             .update_hacker_income()
             .expect("receiving AI operation succeeds");
@@ -991,10 +991,10 @@ mod tests {
             .update_ai(&[hacker, ic], 1.0 / 30.0)
             .expect("receiving AI operation succeeds");
         let rider = logic.host_object(hacker).expect("rider");
-        assert!(rider.contained_by.is_none());
+        assert!(rider.transit.contained_by.is_none());
         assert_ne!(rider.ai_state(), crate::game_logic::AIState::Docked);
 
-        logic.frame = HACKER_CASH_INTERVAL_FRAMES + 2;
+        logic.timing.frame = HACKER_CASH_INTERVAL_FRAMES + 2;
         logic
             .update_hacker_income()
             .expect("receiving AI operation succeeds");

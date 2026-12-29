@@ -6,12 +6,12 @@ fn carrier() -> (GameLogic, ObjectId) {
     let mut template = ThingTemplate::new("ChinaVehicleTroopCrawler");
     template.add_kind_of(KindOf::Vehicle).set_health(240.0);
     world
-        .templates
+        .definitions.templates
         .insert("ChinaVehicleTroopCrawler".into(), template);
     let id = world
         .create_object("ChinaVehicleTroopCrawler", Team::China, Vec3::ZERO)
         .unwrap();
-    world.frame = 1;
+    world.timing.frame = 1;
     (world, id)
 }
 #[test]
@@ -41,15 +41,15 @@ fn source_transport_none_mask_defers_every_disabled_bit_then_runs_when_cleared()
                 world
                     .update_initial_transport_payloads_with_effects(&mut Default::default())
                     .unwrap();
-                assert!(!world.objects[&id].passengers.initial_transport_payload_created);
-                assert!(world.objects[&id].occupants.is_empty());
+                assert!(!world.objects[&id].transit.passengers.initial_transport_payload_created);
+                assert!(world.objects[&id].transit.occupants.is_empty());
                 set(world.objects.get_mut(&id).unwrap(), false);
-                world.frame = 2;
+                world.timing.frame = 2;
                 world
                     .update_initial_transport_payloads_with_effects(&mut Default::default())
                     .unwrap();
-                assert!(world.objects[&id].passengers.initial_transport_payload_created);
-                assert_eq!(world.objects[&id].occupants.len(), 8);
+                assert!(world.objects[&id].transit.passengers.initial_transport_payload_created);
+                assert_eq!(world.objects[&id].transit.occupants.len(), 8);
             }
         },
     );
@@ -67,7 +67,7 @@ fn dying_still_due_transport_is_not_silently_filtered_by_generic_alive_check() {
             world
                 .update_initial_transport_payloads_with_effects(&mut Default::default())
                 .unwrap();
-            assert!(world.objects[&id].passengers.initial_transport_payload_created);
+            assert!(world.objects[&id].transit.passengers.initial_transport_payload_created);
         },
     );
 }

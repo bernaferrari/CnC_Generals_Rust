@@ -38,7 +38,7 @@ fn receiving_frame_freezes_object_orders_body_and_containment() {
         obj.status.stealthed = true;
         obj.status.detected = false;
         obj.orders.command_set_override = Some("Command_FrameOrder".into());
-        obj.detector.enabled = true;
+        obj.sensors.detector.enabled = true;
         crate::fixture_content::arm_slot_with_stats(
             obj,
             0,
@@ -66,8 +66,8 @@ fn receiving_frame_freezes_object_orders_body_and_containment() {
                 frame_clock_status: Default::default(),
             },
         );
-        obj.force_attack = true;
-        obj.appearance.show_health_bar = false;
+        obj.targeting.force_attack = true;
+        obj.display.appearance.show_health_bar = false;
         obj.movement.path = PathRoute::from_coords(path.to_vec());
         let mut building = BuildingData::new(BuildingType::Bunker);
         building
@@ -87,7 +87,7 @@ fn receiving_frame_freezes_object_orders_body_and_containment() {
             quantity_produced: 0,
             kind: ProductionKind::Upgrade,
         });
-        obj.building_data = Some(Box::new(building));
+        obj.work.building_data = Some(Box::new(building));
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
@@ -150,7 +150,7 @@ fn receiving_roster_preserves_real_actor_ids_model_and_command_order() {
     assert_eq!(source.model_key.as_deref(), Some("publication_model"));
     assert_eq!(source.commands.command_set_override, "Command_Publication");
     assert_eq!(
-        next.direct_host_drawables
+        next.poses.direct_host_drawables
             .iter()
             .map(|draw| draw.object.id)
             .collect::<Vec<_>>(),
@@ -216,11 +216,11 @@ fn native_frames_keep_receiving_player_facts() {
             with_victory,
         )
         .unwrap();
-        assert!(!frame.local_is_alive);
-        assert_eq!(frame.local_radar_count, 3);
-        assert!(frame.local_radar_disabled);
-        assert_eq!(frame.local_cash_bounty_percent, 0.25);
-        assert_eq!(frame.local_color_rgb, (9, 8, 7));
+        assert!(!frame.local.is_alive);
+        assert_eq!(frame.local.radar_count, 3);
+        assert!(frame.local.radar_disabled);
+        assert_eq!(frame.local.cash_bounty_percent, 0.25);
+        assert_eq!(frame.local.color_rgb, (9, 8, 7));
         assert_eq!(
             frame
                 .players
@@ -237,8 +237,8 @@ fn native_frames_keep_receiving_player_facts() {
             with_victory,
         )
         .unwrap();
-        assert!(peer_frame.local_is_alive);
-        assert_eq!(peer_frame.local_color_rgb, (5, 6, 7));
+        assert!(peer_frame.local.is_alive);
+        assert_eq!(peer_frame.local.color_rgb, (5, 6, 7));
     }
 }
 
@@ -285,7 +285,7 @@ fn hidden_actor_stays_in_the_receiving_roster_without_a_drawable() {
         assert_eq!(row.position, position);
         assert_eq!(row.health_current, 100.0);
         assert!(!UnitControlSystem::presentation_is_selectable(row));
-        assert!(frame.direct_host_drawables.iter().all(|draw| draw.object.id != id));
+        assert!(frame.poses.direct_host_drawables.iter().all(|draw| draw.object.id != id));
         assert!(frame.unit_render_inputs().iter().all(|input| input.id != id));
         assert!(!frame.renderable_object_ids().contains(&id));
         assert_eq!(
@@ -333,10 +333,10 @@ fn native_frames_read_body_and_pose_from_receiving_objects() {
     let position = glam::Vec3::new(24.0, 4.0, 35.0);
     object.set_position_with_partition_owner(position, 0, &mut Default::default(), partition);
     object.set_orientation_with_partition_owner(1.25, partition);
-    object.health.current = 37.0;
-    object.health.maximum = 150.0;
-    object.max_health = 150.0;
-    object.body_damage_state = BodyDamageType::ReallyDamaged;
+    object.active_body_ledger.health.current = 37.0;
+    object.active_body_ledger.health.maximum = 150.0;
+    object.active_body_ledger.max_health = 150.0;
+    object.active_body_ledger.body_damage_state = BodyDamageType::ReallyDamaged;
 
     for with_victory in [false, true] {
         let frame = PresentationFrame::try_publish(
@@ -450,31 +450,31 @@ fn ordinary_and_victory_publication_share_receiving_player_facts() {
         PresentationFrame::try_publish(&mut logic, 0, None, true)
             .unwrap();
     for frame in [&ordinary, &frame] {
-        assert_eq!(frame.local_supplies, host_cash.saturating_add(1234));
-        assert_eq!(frame.local_power, 77);
-        assert_eq!(frame.local_power_produced, 88);
-        assert_eq!(frame.local_power_consumed, 11);
+        assert_eq!(frame.local.supplies, host_cash.saturating_add(1234));
+        assert_eq!(frame.local.power, 77);
+        assert_eq!(frame.local.power_produced, 88);
+        assert_eq!(frame.local.power_consumed, 11);
     }
     // Radar and roster values share the same player owner as cash and power.
-    assert!(!frame.local_is_alive);
-    assert_eq!(frame.local_radar_count, 3);
-    assert!(frame.local_radar_disabled);
-    assert!((frame.local_cash_bounty_percent - 0.25).abs() < 1e-5);
-    assert_eq!(frame.local_color_rgb, (9, 8, 7));
-    assert_eq!(frame.local_rank_level, 3);
-    assert_eq!(frame.local_skill_points, 400);
-    assert_eq!(frame.local_science_purchase_points, 2);
+    assert!(!frame.local.is_alive);
+    assert_eq!(frame.local.radar_count, 3);
+    assert!(frame.local.radar_disabled);
+    assert!((frame.local.cash_bounty_percent - 0.25).abs() < 1e-5);
+    assert_eq!(frame.local.color_rgb, (9, 8, 7));
+    assert_eq!(frame.local.rank_level, 3);
+    assert_eq!(frame.local.skill_points, 400);
+    assert_eq!(frame.local.science_purchase_points, 2);
     assert!(
         frame
-            .local_unlocked_sciences
+            .local.unlocked_sciences
             .iter()
             .any(|s| s == "SCIENCE_TestRank")
     );
-    assert_eq!(frame.superweapon_timers, ordinary.superweapon_timers);
+    assert_eq!(frame.indicators.superweapon_timers, ordinary.indicators.superweapon_timers);
     let player = frame
         .players
         .iter()
-        .find(|p| p.id == frame.local_player_id)
+        .find(|p| p.id == frame.local.player_id)
         .unwrap();
     assert!(!player.is_alive);
     assert_eq!(player.color_rgb, (9, 8, 7));
@@ -495,9 +495,9 @@ fn unit_display_info_carries_command_set_override() {
         use crate::game_logic::{BuildingData, BuildingType};
         let obj = logic.host_object_mut(id).expect("obj");
         obj.status.selected = true;
-        obj.object_type = crate::game_logic::ObjectType::Building;
-        obj.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
-        obj.construction.percent = 1.0;
+        obj.identity.object_type = crate::game_logic::ObjectType::Building;
+        obj.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
+        obj.work.construction.percent = 1.0;
         obj.status.under_construction = false;
         obj.orders.command_set_override = Some("CommandSetAmericaBarracks".into());
     }

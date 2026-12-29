@@ -28,7 +28,7 @@ pub struct CarpetBombRecordSnapshot {
 pub(super) fn capture_record(
     world: &GameLogic,
 ) -> SaveLoadResult<Option<CarpetBombRecordSnapshot>> {
-    let registry = &world.deliveries.carpet_bomb;
+    let registry = &world.special_ops.deliveries.carpet_bomb;
     if registry.deliveries.is_empty()
         && registry.transports_spawned == 0
         && registry.bombs_scheduled == 0
@@ -57,7 +57,7 @@ pub(super) fn prepare(
         validate_typed_payload(row)?;
     }
     if strikes.iter().any(|strike| {
-        strike.live_carpet_delivery
+        strike.delivery.is_carpet()
             && strike.phase == crate::game_logic::special_power_strikes::HostStrikePhase::Queued
     }) && payload.is_none()
     {
@@ -73,11 +73,11 @@ pub(super) fn apply(
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     let Some(payload) = payload else {
-        game_logic.deliveries.carpet_bomb = HostCarpetBombFlightRegistry::default();
+        game_logic.special_ops.deliveries.carpet_bomb = HostCarpetBombFlightRegistry::default();
         return Ok(());
     };
     validate_typed_payload(&payload)?;
-    game_logic.deliveries.carpet_bomb = HostCarpetBombFlightRegistry {
+    game_logic.special_ops.deliveries.carpet_bomb = HostCarpetBombFlightRegistry {
         transports_spawned: payload.transports_spawned,
         bombs_scheduled: payload.bombs_scheduled,
         bombs_dropped: payload.bombs_dropped,
@@ -158,12 +158,12 @@ mod tests {
     #[test]
     fn snapshot_round_trips_carpet_deliveries() {
         let mut source = GameLogic::new();
-        source.deliveries.carpet_bomb.transports_spawned = 1;
-        source.deliveries.carpet_bomb.bombs_scheduled = 15;
-        source.deliveries.carpet_bomb.bombs_dropped = 4;
-        source.deliveries.carpet_bomb.impacts = 3;
-        source.deliveries.carpet_bomb.impact_counted = vec![101];
-        source.deliveries.carpet_bomb.deliveries = vec![CarpetBombTransportDelivery {
+        source.special_ops.deliveries.carpet_bomb.transports_spawned = 1;
+        source.special_ops.deliveries.carpet_bomb.bombs_scheduled = 15;
+        source.special_ops.deliveries.carpet_bomb.bombs_dropped = 4;
+        source.special_ops.deliveries.carpet_bomb.impacts = 3;
+        source.special_ops.deliveries.carpet_bomb.impact_counted = vec![101];
+        source.special_ops.deliveries.carpet_bomb.deliveries = vec![CarpetBombTransportDelivery {
             transport_id: 11,
             source_id: 7,
             faction: Team::USA,
@@ -182,7 +182,7 @@ mod tests {
         );
 
         let mut restored = GameLogic::new();
-        restored.deliveries.carpet_bomb.deliveries.push(
+        restored.special_ops.deliveries.carpet_bomb.deliveries.push(
             CarpetBombTransportDelivery::new(
                 99,
                 0,
@@ -196,7 +196,7 @@ mod tests {
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
 
-        let reg = &restored.deliveries.carpet_bomb;
+        let reg = &restored.special_ops.deliveries.carpet_bomb;
         assert_eq!(reg.transports_spawned, 1);
         assert_eq!(reg.bombs_scheduled, 15);
         assert_eq!(reg.bombs_dropped, 4);
@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn absent_record_clears_stale_deliveries() {
         let mut logic = GameLogic::new();
-        logic.deliveries.carpet_bomb.deliveries.push(
+        logic.special_ops.deliveries.carpet_bomb.deliveries.push(
             CarpetBombTransportDelivery::new(
                 2,
                 1,
@@ -243,7 +243,7 @@ mod tests {
             ),
         );
         apply(None, &mut logic).expect("apply");
-        assert!(logic.deliveries.carpet_bomb.deliveries.is_empty());
+        assert!(logic.special_ops.deliveries.carpet_bomb.deliveries.is_empty());
     }
 
     #[test]
@@ -267,7 +267,7 @@ mod tests {
             error.to_string().contains("invalid carpet-bomb target"),
             "{error}"
         );
-        assert!(receiving.deliveries.carpet_bomb.deliveries.is_empty());
+        assert!(receiving.special_ops.deliveries.carpet_bomb.deliveries.is_empty());
     }
 
     #[test]
@@ -306,8 +306,8 @@ End
             generals_sim::weapon::WeaponDefinitionLoadType::Normal,
         )])
         .expect("carpet bomb weapon catalog");
-        world.combat_rules.weapon_definition_base = Some(catalog.clone());
-        world.combat_rules.weapon_definitions = Some(catalog);
+        world.rules.combat_rules.weapon_definition_base = Some(catalog.clone());
+        world.rules.combat_rules.weapon_definitions = Some(catalog);
     }
 
     fn step_carpet_world(world: &mut GameLogic, frame: u64) {
@@ -316,7 +316,7 @@ End
         let payloads: Vec<_> = world
             .host_objects()
             .registered_values()
-            .filter(|object| object.payload.carpet_bomb_payload && object.is_alive())
+            .filter(|object| object.effects.payload.carpet_bomb_payload && object.is_alive())
             .map(|object| object.id)
             .collect();
         for id in payloads {
@@ -338,7 +338,7 @@ End
             .add_kind_of(KindOf::Structure)
             .set_health(5000.0);
         world
-            .templates
+            .definitions.templates
             .insert("CarpetDeathCaster".into(), caster_template);
         let caster = world
             .create_object_for_player("CarpetDeathCaster", 1, Vec3::ZERO)
@@ -351,9 +351,9 @@ End
         victim_template
             .add_kind_of(KindOf::Vehicle)
             .set_health(5000.0);
-        victim_template.armor = 0.0;
+        victim_template.body.armor = 0.0;
         world
-            .templates
+            .definitions.templates
             .insert("CarpetDeathVictim".into(), victim_template);
         let victim = world
             .create_object("CarpetDeathVictim", Team::China, target)
@@ -367,11 +367,11 @@ End
             world
                 .host_objects()
                 .registered_values()
-                .all(|object| !object.payload.carpet_bomb_payload),
+                .all(|object| !object.effects.payload.carpet_bomb_payload),
             "destroyed transport must destroy all still-contained payloads"
         );
-        assert_eq!(world.deliveries.carpet_bomb.bombs_dropped, 0);
-        assert_eq!(world.host_object(victim).unwrap().health.current, 5000.0);
+        assert_eq!(world.special_ops.deliveries.carpet_bomb.bombs_dropped, 0);
+        assert_eq!(world.host_object(victim).unwrap().active_body_ledger.health.current, 5000.0);
     }
 
     #[test]
@@ -389,19 +389,19 @@ End
             .add_kind_of(KindOf::Structure)
             .set_health(5000.0);
         world
-            .templates
+            .definitions.templates
             .insert("ChinaCarpetCaster".into(), caster_template);
         let caster = world
             .create_object_for_player("ChinaCarpetCaster", 1, Vec3::ZERO)
             .unwrap();
         let target = Vec3::new(100.0, 0.0, 0.0);
-        world.logic_random.seed_random(0x5A17_BEEF);
+        world.timing.logic_random.seed_random(0x5A17_BEEF);
         let _transport = world
             .spawn_carpet_bomb_flight(caster, target, CarpetBombFactionTier::China)
             .unwrap();
 
         let expected = game_engine::common::random_value::SessionRandom::from_state(
-            world.logic_random.snapshot(),
+            world.timing.logic_random.snapshot(),
         );
         for _ in 0..CarpetBombFactionTier::China.bomb_count() {
             let _ = expected.next_real(-CARPET_BOMB_DROP_VARIANCE_X, CARPET_BOMB_DROP_VARIANCE_X);
@@ -410,15 +410,15 @@ End
 
         // Verify the pre-created China payload arms ChinaCarpetBombWeapon (radius 75).
         let payload_id = crate::game_logic::ObjectId(
-            world.deliveries.carpet_bomb.deliveries[0].payload_ids[0],
+            world.special_ops.deliveries.carpet_bomb.deliveries[0].payload_ids[0],
         );
         assert_eq!(
-            world.host_object(payload_id).unwrap().template_name,
+            world.host_object(payload_id).unwrap().identity.template_name,
             "ChinaCarpetBomb"
         );
         assert_eq!(
-            world.templates["ChinaCarpetBomb"]
-                .fire_weapon_when_dead_behaviors[0]
+            world.definitions.templates["ChinaCarpetBomb"]
+                .weapons.fire_weapon_when_dead_behaviors[0]
                 .death_weapon
                 .as_deref(),
             Some("ChinaCarpetBombWeapon")
@@ -426,20 +426,20 @@ End
 
         for frame in 1..=250 {
             step_carpet_world(&mut world, frame);
-            if world.deliveries.carpet_bomb.impacts >= CarpetBombFactionTier::China.bomb_count() {
+            if world.special_ops.deliveries.carpet_bomb.impacts >= CarpetBombFactionTier::China.bomb_count() {
                 break;
             }
         }
         assert_eq!(
-            world.deliveries.carpet_bomb.bombs_dropped,
+            world.special_ops.deliveries.carpet_bomb.bombs_dropped,
             CarpetBombFactionTier::China.bomb_count()
         );
         assert_eq!(
-            world.deliveries.carpet_bomb.impacts,
+            world.special_ops.deliveries.carpet_bomb.impacts,
             CarpetBombFactionTier::China.bomb_count()
         );
         assert_eq!(
-            world.logic_random.seed_words(),
+            world.timing.logic_random.seed_words(),
             expected.seed_words(),
             "each released bomb must consume exactly two logic-RNG draws (X and Y variance)"
         );
@@ -457,7 +457,7 @@ End
             .add_kind_of(KindOf::Structure)
             .set_health(5000.0);
         source
-            .templates
+            .definitions.templates
             .insert("CarpetMidSaveCaster".into(), caster_template);
         let caster = source
             .create_object_for_player("CarpetMidSaveCaster", 1, Vec3::ZERO)
@@ -471,18 +471,18 @@ End
             .unwrap();
 
         let mut frame = 0u64;
-        while source.deliveries.carpet_bomb.impacts < 2 && frame < 150 {
+        while source.special_ops.deliveries.carpet_bomb.impacts < 2 && frame < 150 {
             frame += 1;
             step_carpet_world(&mut source, frame);
         }
-        assert_eq!(source.deliveries.carpet_bomb.impacts, 2);
+        assert_eq!(source.special_ops.deliveries.carpet_bomb.impacts, 2);
 
         let builder = super::super::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&source).unwrap();
         let mut restored = GameLogic::new();
         admit_carpet_bomb_weapons(&mut restored);
         restored.add_player(Player::new(1, Team::USA, "Owner", true));
-        restored.templates = source.templates.clone();
+        restored.definitions.templates = source.definitions.templates.clone();
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .unwrap();
@@ -491,13 +491,13 @@ End
             step_carpet_world(&mut source, step);
             step_carpet_world(&mut restored, step);
             assert_eq!(
-                source.deliveries.carpet_bomb.impacts,
-                restored.deliveries.carpet_bomb.impacts,
+                source.special_ops.deliveries.carpet_bomb.impacts,
+                restored.special_ops.deliveries.carpet_bomb.impacts,
                 "mid-delivery restore diverged at frame {step}"
             );
         }
         assert_eq!(
-            restored.deliveries.carpet_bomb.impacts,
+            restored.special_ops.deliveries.carpet_bomb.impacts,
             CarpetBombFactionTier::America.bomb_count()
         );
     }

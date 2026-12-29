@@ -49,21 +49,21 @@ impl GameLogic {
                 target_location,
                 now,
                 false,
-                self.frame,
+                self.timing.frame,
                 origin,
-                &mut self.combat_system.fire_sound_loop_events,
+                &mut self.weapons.combat_system.fire_sound_loop_events,
                 &mut self.events.attack_events,
-                self.combat_rules.weapon_definitions
+                self.rules.combat_rules.weapon_definitions
                     .as_ref()
-                    .map(|_| &self.combat_rules.projectile_definitions),
+                    .map(|_| &self.rules.combat_rules.projectile_definitions),
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
+                self.timing.frame,
                 &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                &self.combat_rules.solo_weapon_bonus_set,
+                &self.rules.combat_rules.solo_weapon_bonus_set,
                 bonus.0,
                 bonus.3,
                 rates,
-                &self.logic_random,
+                &self.timing.logic_random,
                 projectile_team_id,
             )
         };
@@ -74,13 +74,13 @@ impl GameLogic {
         self.queue_authored_shot_sound(attacker_id, fired_slot);
         // AIAttackState: a ground command whose MaxShotsToFire are spent ends.
         let spent = if let Some(attacker) = self.objects.get_mut(&attacker_id) {
-            let spent = attacker.firing.max_shots_to_fire == 0;
+            let spent = attacker.armament.firing.max_shots_to_fire == 0;
             if spent {
-                attacker.target_location = None;
+                attacker.targeting.target_location = None;
                 attacker.set_force_attack(false);
                 attacker.set_ai_state(
                     AIState::Idle,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
             }
@@ -115,9 +115,9 @@ impl GameLogic {
         blow_defector_cover: bool,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(attacker) = self.objects.get_mut(&attacker_id) else { return Ok(()); };
-        let birth = attacker.visual_draw_identity_token.clone();
+        let birth = attacker.display.visual_draw_identity_token.clone();
         let capture = attacker.take_pending_weapon_visual_capture();
-        let commit = attacker.firing.pending_weapon_fire_commit.take();
+        let commit = attacker.armament.firing.pending_weapon_fire_commit.take();
         let rule = commit.as_ref().and_then(|commit| commit.rule.clone());
         let is_disarm = matches!(shot.damage_type, crate::game_logic::combat::DamageType::Disarm);
         let delivered = self.deliver_owned_weapon_shot_with_rule_and_effects(
@@ -126,7 +126,7 @@ impl GameLogic {
 
         let Some(commit) = commit else { return Ok(()); };
         let Some(attacker) = self.objects.get(&attacker_id).filter(|attacker| {
-            std::sync::Arc::ptr_eq(&birth, &attacker.visual_draw_identity_token)
+            std::sync::Arc::ptr_eq(&birth, &attacker.display.visual_draw_identity_token)
                 && attacker.weapon_instance_revision(slot) == Some(commit.weapon_revision)
         }) else { return Ok(()); };
         // reloadAmmo recomputes bonuses after fireWeaponTemplate callbacks.
@@ -137,9 +137,9 @@ impl GameLogic {
         }
         let committed = attacker.commit_prepared_weapon_fire_after_effects(
             *commit,
-            &mut self.combat_system.fire_sound_loop_events,
-            Some(&self.combat_rules.solo_weapon_bonus_set),
-            Some(&self.logic_random),
+            &mut self.weapons.combat_system.fire_sound_loop_events,
+            Some(&self.rules.combat_rules.solo_weapon_bonus_set),
+            Some(&self.timing.logic_random),
             Some(&rates),
         );
         if let Some((slot, target, name)) = committed {
@@ -147,7 +147,7 @@ impl GameLogic {
             self.record_owned_weapon_shot(attacker_id, slot, target, name.as_deref());
             if blow_defector_cover
                 && let Some(attacker) = self.objects.get_mut(&attacker_id).filter(|attacker| {
-                    std::sync::Arc::ptr_eq(&birth, &attacker.visual_draw_identity_token)
+                    std::sync::Arc::ptr_eq(&birth, &attacker.display.visual_draw_identity_token)
                 })
             {
                 attacker.blow_defector_cover();
@@ -161,23 +161,23 @@ impl GameLogic {
     fn record_owned_weapon_shot(&mut self, id: ObjectId, slot: u8, target: Option<ObjectId>, name: Option<&str>) {
         let faerie = target.and_then(|id| self.objects.get(&id)).is_some_and(Object::is_faerie_fire);
         let Some(object) = self.objects.get_mut(&id) else { return };
-        if object.bonuses.target_faerie_fire != faerie {
-            object.bonuses.target_faerie_fire = faerie;
+        if object.armament.bonuses.target_faerie_fire != faerie {
+            object.armament.bonuses.target_faerie_fire = faerie;
             self.notify_owned_weapon_bonus_change(id);
         }
         let Some(object) = self.objects.get_mut(&id) else { return };
         let rule = object.selected_native_weapon_rule(slot);
         let Some(rule) = rule else {
             let next = object.possible_next_shot_frame_for_slot_with_solo_set(
-                slot, self.frame, &self.combat_rules.solo_weapon_bonus_set,
+                slot, self.timing.frame, &self.rules.combat_rules.solo_weapon_bonus_set,
             );
             object.record_shot_at_target_with_optional_solo_set(
-                target, self.frame, next, Some(&self.combat_rules.solo_weapon_bonus_set), None, None,
+                target, self.timing.frame, next, Some(&self.rules.combat_rules.solo_weapon_bonus_set), None, None,
             );
             object.stamp_fire_sound_loop_after_shot(
-                self.frame, name, &mut self.combat_system.fire_sound_loop_events,
+                self.timing.frame, name, &mut self.weapons.combat_system.fire_sound_loop_events,
             );
-            object.stamp_auto_reload_when_idle_from_slot(slot, self.frame);
+            object.stamp_auto_reload_when_idle_from_slot(slot, self.timing.frame);
             return;
         };
         // C++ has exactly one FiringTracker::shotFired notification per
@@ -191,23 +191,23 @@ impl GameLogic {
             crate::game_logic::host_base_defense::is_authored_gattling_building(
                 object.weapon_name_for_slot(0),
             );
-        object.firing.pre_attack_ready_at = 0.0;
-        object.stamp_auto_reload_when_idle_from_slot(slot, self.frame);
+        object.armament.firing.pre_attack_ready_at = 0.0;
+        object.stamp_auto_reload_when_idle_from_slot(slot, self.timing.frame);
         if !specialized_structure_gattling {
-            if object.firing.consecutive_shot_target == target || self.frame < object.discharge.continuous_fire_coast_until_frame {
-                object.firing.consecutive_shots_at_target = object.firing.consecutive_shots_at_target.saturating_add(1);
+            if object.armament.firing.consecutive_shot_target == target || self.timing.frame < object.armament.discharge.continuous_fire_coast_until_frame {
+                object.armament.firing.consecutive_shots_at_target = object.armament.firing.consecutive_shots_at_target.saturating_add(1);
             } else {
-                object.firing.consecutive_shots_at_target = 1;
+                object.armament.firing.consecutive_shots_at_target = 1;
             }
-            object.firing.consecutive_shot_target = target;
-            let next = object.weapon_slot(slot).map_or(self.frame, |weapon| weapon.next_fire_frame);
-            object.discharge.continuous_fire_coast_until_frame = if rule.continuous_fire_coast_frames == 0 {
+            object.armament.firing.consecutive_shot_target = target;
+            let next = object.armament.slot(slot).map_or(self.timing.frame, |weapon| weapon.next_fire_frame);
+            object.armament.discharge.continuous_fire_coast_until_frame = if rule.continuous_fire_coast_frames == 0 {
                 0
             } else { next.wrapping_add(rule.continuous_fire_coast_frames) };
-            let count = i64::from(object.firing.consecutive_shots_at_target);
+            let count = i64::from(object.armament.firing.consecutive_shots_at_target);
             let one = i64::from(rule.continuous_fire_one_shots_needed);
             let two = i64::from(rule.continuous_fire_two_shots_needed);
-            let level = object.discharge.continuous_fire_level;
+            let level = object.armament.discharge.continuous_fire_level;
             let cool = (level == 1 && count < one) || (level == 2 && count < two);
             let speed = (level == 0 && count > one) || (level == 1 && count > two);
             if cool {
@@ -216,16 +216,16 @@ impl GameLogic {
                 if level == 1 {
                     // FAST set while MEAN is still present, then MEAN cleared.
                     if let Some(object) = self.objects.get_mut(&id) {
-                        object.discharge.continuous_fire_level = 3;
+                        object.armament.discharge.continuous_fire_level = 3;
                     }
                     self.notify_owned_weapon_bonus_change(id);
                     if let Some(object) = self.objects.get_mut(&id) {
-                        object.discharge.continuous_fire_level = 2;
+                        object.armament.discharge.continuous_fire_level = 2;
                     }
                     self.notify_owned_weapon_bonus_change(id);
                 } else {
                     if let Some(object) = self.objects.get_mut(&id) {
-                        object.discharge.continuous_fire_level = 1;
+                        object.armament.discharge.continuous_fire_level = 1;
                     }
                     self.notify_owned_weapon_bonus_change(id);
                 }
@@ -233,41 +233,41 @@ impl GameLogic {
         }
         let Some(object) = self.objects.get_mut(&id) else { return };
         object.stamp_fire_sound_loop_after_shot(
-            self.frame, Some(&rule.name), &mut self.combat_system.fire_sound_loop_events,
+            self.timing.frame, Some(&rule.name), &mut self.weapons.combat_system.fire_sound_loop_events,
         );
-        object.refresh_weapon_fire_status_at_frame(self.frame, &[1.0; 3]);
+        object.refresh_weapon_fire_status_at_frame(self.timing.frame, &[1.0; 3]);
     }
 
     fn cool_down_owned_firing_tracker(&mut self, id: ObjectId) {
         let Some(object) = self.objects.get(&id) else { return };
-        let level = object.discharge.continuous_fire_level;
+        let level = object.armament.discharge.continuous_fire_level;
         if level & 2 != 0 {
             if let Some(object) = self.objects.get_mut(&id) {
-                object.discharge.continuous_fire_level &= !2;
+                object.armament.discharge.continuous_fire_level &= !2;
             }
             self.notify_owned_weapon_bonus_change(id);
         }
         if level & 1 != 0 {
             if let Some(object) = self.objects.get_mut(&id) {
-                object.discharge.continuous_fire_level &= !1;
+                object.armament.discharge.continuous_fire_level &= !1;
             }
             self.notify_owned_weapon_bonus_change(id);
         }
         let Some(object) = self.objects.get_mut(&id) else { return };
         if level == 0 {
-            object.discharge.continuous_fire_coast_until_frame = 0;
+            object.armament.discharge.continuous_fire_coast_until_frame = 0;
         }
-        object.firing.consecutive_shots_at_target = 0;
-        object.firing.consecutive_shot_target = None;
+        object.armament.firing.consecutive_shots_at_target = 0;
+        object.armament.firing.consecutive_shot_target = None;
     }
 
     pub(in crate::game_logic) fn tick_owned_firing_tracker_coast(&mut self, id: ObjectId) {
         let Some(object) = self.objects.get(&id) else { return };
-        let until = object.discharge.continuous_fire_coast_until_frame;
-        if until == 0 || self.frame <= until { return; }
+        let until = object.armament.discharge.continuous_fire_coast_until_frame;
+        if until == 0 || self.timing.frame <= until { return; }
         if !(0..3).any(|slot| object.borrow_selected_native_weapon_rule(slot).is_some()) { return; }
         let Some(object) = self.objects.get_mut(&id) else { return };
-        object.discharge.continuous_fire_coast_until_frame = self.frame.wrapping_add(30);
+        object.armament.discharge.continuous_fire_coast_until_frame = self.timing.frame.wrapping_add(30);
         self.cool_down_owned_firing_tracker(id);
     }
 

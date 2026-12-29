@@ -9,7 +9,7 @@ fn owned_dozer_phase_completes_structure_without_ready_writeback() {
     use crate::game_logic::Player;
     let mut logic = GameLogic::new();
     // A live session runs past frame 0 (the Dozer machine picks its request next update).
-    logic.frame = 10;
+    logic.timing.frame = 10;
     crate::fixture_content::admit_retail_production_energy_rules(&mut logic);
     logic.admit_default_locomotors_if_unadmitted();
     logic.add_player(Player::new(0, Team::USA, "OwnedBuilder", true));
@@ -39,7 +39,7 @@ fn owned_dozer_phase_completes_structure_without_ready_writeback() {
     {
         let plant = logic.host_object_mut(plant).unwrap();
         plant.set_status_under_construction(false);
-        plant.construction.percent = 1.0;
+        plant.work.construction.percent = 1.0;
     }
     let id = logic
         .create_object_for_player("SfBarracks", 0, Vec3::ZERO)
@@ -50,7 +50,7 @@ fn owned_dozer_phase_completes_structure_without_ready_writeback() {
     {
         let object = logic.host_object_mut(id).unwrap();
         object.set_status_under_construction(true);
-        object.construction.percent = 0.99;
+        object.work.construction.percent = 0.99;
     }
     assert!(logic.resume_construction(&[dozer], id).expect("resume"));
     // The dozer walks to its dock, builds the last percent and completes the
@@ -61,7 +61,7 @@ fn owned_dozer_phase_completes_structure_without_ready_writeback() {
             break;
         }
     }
-    assert_eq!(logic.host_object(id).unwrap().construction.percent, 1.0);
+    assert_eq!(logic.host_object(id).unwrap().work.construction.percent, 1.0);
     assert!(!logic.host_object(id).unwrap().status.under_construction);
     assert_eq!(
         logic.host_object(dozer).unwrap().dozer_task_build_target(),

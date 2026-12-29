@@ -51,7 +51,7 @@ mod tests {
             .admit_object_ini_sources([("fire-fixture.ini".into(), ini)])
             .expect("fire fixture INI admitted");
 
-        let tree = world.templates.get("FixtureTreeAlpha").unwrap();
+        let tree = world.definitions.templates.get("FixtureTreeAlpha").unwrap();
         let tree_data = fire_spread_from_authored(tree).expect("tree");
         assert!(tree_data.spread_enabled);
         assert_eq!(tree_data.min_spread_delay, TREE_MIN_SPREAD_DELAY_FRAMES);
@@ -62,7 +62,7 @@ mod tests {
         assert!((tree_data.flame_damage_limit - TREE_FLAME_DAMAGE_LIMIT).abs() < 0.01);
         assert_eq!(tree_data.burning_sound_name, TREE_BURNING_SOUND);
 
-        let building = world.templates.get("FixtureOilBuilding").unwrap();
+        let building = world.definitions.templates.get("FixtureOilBuilding").unwrap();
         let building_data = fire_spread_from_authored(building).expect("oil");
         assert!(!building_data.spread_enabled);
         assert!((building_data.flame_damage_limit_data - 20.0).abs() < 0.01);
@@ -71,7 +71,7 @@ mod tests {
         assert_eq!(building_data.min_spread_delay, 0);
         assert_eq!(building_data.ocl_embers, "");
 
-        let decoy = world.templates.get("DogwoodTreeDecoy").unwrap();
+        let decoy = world.definitions.templates.get("DogwoodTreeDecoy").unwrap();
         assert!(
             fire_spread_from_authored(decoy).is_none(),
             "a tree-shaped name without authored fire modules installs nothing"

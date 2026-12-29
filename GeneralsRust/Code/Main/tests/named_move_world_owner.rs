@@ -131,7 +131,7 @@ fn world(path: &std::path::Path) -> (GameLogic, ObjectId) {
     let unit = world
         .host_objects()
         .registered_values()
-        .find(|object| object.name == "NamedUnit")
+        .find(|object| object.identity.name == "NamedUnit")
         .expect("map admits the named unit")
         .id;
     (world, unit)
@@ -168,32 +168,32 @@ fn map_authored_named_move_uses_each_receiving_world_and_missing_waypoint_is_noo
     // its receiving HostScriptExecutionDriver.
     owner.update();
     assert_eq!(
-        owner.host_object(owner_unit).unwrap().navigation.requested_destination,
+        owner.host_object(owner_unit).unwrap().motion.navigation.requested_destination,
         Some(glam::Vec3::new(180.0, 0.0, 210.0))
     );
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().navigation.requested_destination,
+        peer.host_object(peer_unit).unwrap().motion.navigation.requested_destination,
         None
     );
-    assert_eq!(owner.host_object(owner_unit).unwrap().navigation.formation_id, 17);
+    assert_eq!(owner.host_object(owner_unit).unwrap().motion.navigation.formation_id, 17);
     assert_eq!(
-        owner.host_object(owner_unit).unwrap().navigation.formation_offset,
+        owner.host_object(owner_unit).unwrap().motion.navigation.formation_offset,
         glam::Vec2::new(5.0, -7.0)
     );
-    assert_eq!(peer.host_object(peer_unit).unwrap().navigation.formation_id, 29);
+    assert_eq!(peer.host_object(peer_unit).unwrap().motion.navigation.formation_id, 29);
 
     peer.update();
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().navigation.requested_destination,
+        peer.host_object(peer_unit).unwrap().motion.navigation.requested_destination,
         Some(glam::Vec3::new(160.0, 0.0, 170.0))
     );
     assert_eq!(
-        owner.host_object(owner_unit).unwrap().navigation.requested_destination,
+        owner.host_object(owner_unit).unwrap().motion.navigation.requested_destination,
         Some(glam::Vec3::new(180.0, 0.0, 210.0))
     );
-    assert_eq!(peer.host_object(peer_unit).unwrap().navigation.formation_id, 29);
+    assert_eq!(peer.host_object(peer_unit).unwrap().motion.navigation.formation_id, 29);
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().navigation.formation_offset,
+        peer.host_object(peer_unit).unwrap().motion.navigation.formation_offset,
         glam::Vec2::new(-9.0, 3.0)
     );
 
@@ -203,6 +203,6 @@ fn map_authored_named_move_uses_each_receiving_world_and_missing_waypoint_is_noo
         .set_formation(31, glam::Vec2::ZERO);
     missing.update();
     let failed = missing.host_object(missing_unit).unwrap();
-    assert_eq!(failed.navigation.formation_id, 31);
-    assert_eq!(failed.navigation.requested_destination, None);
+    assert_eq!(failed.motion.navigation.formation_id, 31);
+    assert_eq!(failed.motion.navigation.requested_destination, None);
 }

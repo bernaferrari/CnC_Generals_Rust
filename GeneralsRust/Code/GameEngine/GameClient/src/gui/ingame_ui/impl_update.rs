@@ -7,15 +7,17 @@ impl InGameUI {
         let minimap_margin = 10.0;
 
         Self {
-            selection_box: SelectionBox::new(),
-            selection_state: SelectionState::new(MAX_SELECTION_COUNT),
-            presentation_selected: Vec::new(),
-            presentation_unit_catalog: Vec::new(),
-            presentation_local_team_name: String::new(),
-            placement_preview: None,
-            place_icons: Vec::new(),
-            pending_place_icon_template: None,
-            pending_place_icon_source: 0,
+            selection: Default::default(),
+            placement: PlacementTools {
+                placement_preview: None,
+                place_icons: Vec::new(),
+                pending_place_icon_template: None,
+                pending_place_icon_source: 0,
+                radius_cursor: RadiusCursorState::new(),
+                radius_cursor_templates: Self::radius_cursor_templates_from_ini(),
+                cur_radius_decal: crate::radius_decal::RadiusDecal::new(),
+                guard_hint_stashed_position: Coord3D::new(0.0, 0.0, 0.0),
+            },
             minimap: Minimap::new(
                 Vec2::new(
                     screen_width - minimap_size - minimap_margin,
@@ -29,133 +31,27 @@ impl InGameUI {
             enabled: true,
             player_id: 0,
             logic_world: None,
-            ui_time: 0.0,
-            last_update: Instant::now(),
-            floating_texts: Vec::new(),
-            idle_workers: Vec::new(),
-            current_frame: 0,
-            radius_cursor: RadiusCursorState::new(),
-            radius_cursor_templates: Self::radius_cursor_templates_from_ini(),
-            cur_radius_decal: crate::radius_decal::RadiusDecal::new(),
-            guard_hint_stashed_position: Coord3D::new(0.0, 0.0, 0.0),
-            superweapon_timers: Vec::new(),
-            mouse_mode: MouseMode::Default,
-            current_cursor: MouseCursor::Arrow,
-            mouse_mode_cursor: MouseCursor::Arrow,
-            is_scrolling: false,
-            is_selecting: false,
-            scroll_amount_x: 0.0,
-            scroll_amount_y: 0.0,
-            moused_over_drawable_id: 0,
-            hints: Vec::new(),
-            next_hint_index: 0,
-            named_timers: Vec::new(),
-            named_timer_last_flash_frame: 0,
-            named_timer_used_flash_color: true,
-            show_named_timers: true,
-            named_timer_position: (0.05, 0.7),
-            named_timer_flash_duration: 1.0,
-            named_timer_flash_color: 0xFF00_FFFF,
-            named_timer_normal_font: "Arial".to_string(),
-            named_timer_normal_point_size: 10,
-            named_timer_normal_bold: false,
-            named_timer_normal_color: 0xFFFF_FF00,
-            named_timer_ready_font: "Arial".to_string(),
-            named_timer_ready_point_size: 10,
-            named_timer_ready_bold: false,
-            named_timer_ready_color: 0xFFFF_00FF,
-            gui_command: None,
-            quit_menu_visible: false,
-            window_layouts: HashMap::new(),
-
-            // Message display defaults (C++ constructor: InGameUI.cpp:899-906)
-            message_color1: 0xFFFFFFFF, // GameMakeColor(255,255,255,255)
-            message_color2: 0xFFB4B4B4, // GameMakeColor(180,180,180,255)
-            message_position: (10, 10),
-            message_font_name: "Arial".to_string(),
-            message_point_size: 10,
-            message_bold: false,
-            message_delay_ms: 5000,
-            messages_enabled: true, // C++: m_messagesOn = TRUE
-            messages: Vec::new(),
-
-            // Military caption defaults (C++ constructor: InGameUI.cpp:908-924)
-            military_caption_color: (200, 200, 30, 255),
-            military_caption_position: (10, 380),
-            military_caption_title_font: "Courier".to_string(),
-            military_caption_title_point_size: 12,
-            military_caption_title_bold: true,
-            military_caption_font: "Courier".to_string(),
-            military_caption_point_size: 12,
-            military_caption_bold: false,
-            military_caption_randomize_typing: false,
-            military_caption_speed: 1,
-            current_military_subtitle: None,
-            tooltips_disabled_until: 0,
-
-            // Floating text INI defaults (C++ constructor: InGameUI.cpp:1013-1015)
-            floating_text_timeout_frames: DEFAULT_FLOATING_TEXT_TIMEOUT,
-            floating_text_move_up_speed: 1.0,
-            floating_text_vanish_rate: 0.1,
-
-            // Superweapon countdown defaults (C++ constructor: InGameUI.cpp:980-992)
-            superweapon_countdown_position: (0.7, 0.7),
-            superweapon_flash_duration: 1.0,
-            superweapon_flash_color: 0xFFFFFFFF,
-            superweapon_normal_font: "Arial".to_string(),
-            superweapon_normal_point_size: 10,
-            superweapon_normal_bold: false,
-            superweapon_ready_font: "Arial".to_string(),
-            superweapon_ready_point_size: 10,
-            superweapon_ready_bold: false,
-            superweapon_last_flash_frame: 0,
-            superweapon_used_flash_color: true,
-
-            // Popup message defaults (C++ constructor: InGameUI.cpp:925)
-            popup_message_color: 0xFFFFFFFF,
-
-            // Drawable caption defaults (C++ constructor: InGameUI.cpp:1017-1020)
-            drawable_caption_font: "Arial".to_string(),
-            drawable_caption_point_size: 10,
-            drawable_caption_bold: false,
-            drawable_caption_color: 0xFFFFFFFF,
-
-            // Scroll anchors (C++ constructor: InGameUI.cpp:1022-1023)
-            draw_rmb_scroll_anchor: false,
-            move_rmb_scroll_anchor: false,
-
-            // Combat modes (C++ constructor: InGameUI.cpp)
-            waypoint_mode: false,
-            force_attack_mode: false,
-            force_move_to_mode: false,
-            attack_move_to_mode: false,
-            prefer_selection_mode: false,
-
-            // Camera control (C++ constructor: InGameUI.cpp)
-            camera_rotating_left: false,
-            camera_rotating_right: false,
-            camera_zooming_in: false,
-            camera_zooming_out: false,
-            camera_tracking_drawable: false,
-
-            // Selection tracking
-            frame_selection_changed: 0,
-            double_click_attack_move_guard_timer: 0,
-
-            displayed_max_warning: false,
-            last_ui_logic_frame: u32::MAX,
-
+            clock: UiClock {
+                ui_time: 0.0,
+                last_update: Instant::now(),
+                current_frame: 0,
+                last_ui_logic_frame: u32::MAX,
+            },
+            floating: Default::default(),
+            superweapons: Default::default(),
+            pointer: Default::default(),
+            timers: Default::default(),
+            windows: Default::default(),
+            messages: Default::default(),
+            captions: Default::default(),
+            labels: Default::default(),
+            modes: Default::default(),
+            camera: Default::default(),
             // World animations
             world_animations: Vec::new(),
-
-            // C++: m_superweaponHiddenByScript = FALSE (InGameUI.cpp:993)
-            superweapon_hidden_by_script: false,
-
             // Minimap pings
             minimap_pings: Vec::new(),
-
             recorder_playback_active: false,
-            look_at_mouse_moved_recently: true,
         }
     }
 
@@ -180,7 +76,7 @@ impl InGameUI {
         ready_frame: u32,
     ) {
         if Self::strip_has_timer(
-            &self.superweapon_timers,
+            &self.superweapons.timers,
             player_index,
             object_id,
             &power_name,
@@ -194,7 +90,7 @@ impl InGameUI {
             template_name,
             ready_frame,
         );
-        self.superweapon_timers.push(timer);
+        self.superweapons.timers.push(timer);
     }
 
     /// Dedup key shared by the instance path and the live host strip
@@ -279,13 +175,13 @@ impl InGameUI {
         object_id: ObjectID,
         power_name: &str,
     ) -> bool {
-        let before = self.superweapon_timers.len();
-        self.superweapon_timers.retain(|t| {
+        let before = self.superweapons.timers.len();
+        self.superweapons.timers.retain(|t| {
             !(t.player_index == player_index
                 && t.object_id == object_id
                 && t.power_name == power_name)
         });
-        self.superweapon_timers.len() < before
+        self.superweapons.timers.len() < before
     }
 
     /// C++ InGameUI::objectChangedTeam (InGameUI.cpp:612-651).
@@ -296,7 +192,7 @@ impl InGameUI {
         let old_idx = old_player as u8;
         let new_idx = new_player as u8;
         let moved: Vec<SuperweaponTimerData> = self
-            .superweapon_timers
+            .superweapons.timers
             .iter()
             .filter(|t| t.object_id == object_id && t.player_index == old_idx)
             .cloned()
@@ -351,11 +247,11 @@ impl InGameUI {
         eva: &mut crate::eva::Eva,
     ) {
         Self::update_superweapon_timer_entries(
-            &mut self.superweapon_timers,
-            self.superweapon_hidden_by_script,
-            self.superweapon_flash_duration,
-            &mut self.superweapon_last_flash_frame,
-            &mut self.superweapon_used_flash_color,
+            &mut self.superweapons.timers,
+            self.superweapons.hidden_by_script,
+            self.superweapons.flash_duration,
+            &mut self.superweapons.last_flash_frame,
+            &mut self.superweapons.used_flash_color,
             current_frame,
             eva,
         );
@@ -616,7 +512,7 @@ impl InGameUI {
 
         self.draw_selection_anims(&mut renderer)?;
 
-        if let Some(ref preview) = self.placement_preview {
+        if let Some(ref preview) = self.placement.placement_preview {
             let pos = Coord3D::new(preview.position.x, preview.position.y, preview.position.z);
             self.draw_placement_cursor(&mut renderer, &pos)?;
         }
@@ -624,7 +520,7 @@ impl InGameUI {
         self.draw_team_waypoint_lines(&mut renderer)?;
         self.draw_minimap_pings(&mut renderer)?;
 
-        if self.selection_box.active && self.selection_box.is_significant() {
+        if self.selection.selection_box.active && self.selection.selection_box.is_significant() {
             self.render_selection_box(&mut renderer)
                 .map_err(|e| e.to_string())?;
         }
@@ -648,7 +544,7 @@ impl InGameUI {
         &self,
         renderer: &mut UIRenderer,
     ) -> std::result::Result<(), String> {
-        for u in &self.presentation_selected {
+        for u in &self.selection.presentation_selected {
             // Wave 1040: skip illegal selection HUD residuals.
             if u.destroyed || u.sold || u.unselectable || u.masked || u.health_pct <= 0.0 {
                 continue;
@@ -657,7 +553,7 @@ impl InGameUI {
             let local = crate::presentation_translator_residual::translator_local_team_name();
             let is_local = !local.is_empty() && u.team_name == local;
             if let Some(entry) = self
-                .presentation_unit_catalog
+                .selection.presentation_unit_catalog
                 .iter()
                 .find(|e| e.object_id == u.object_id)
             {
@@ -784,18 +680,18 @@ impl InGameUI {
         input: &InGameUiInputContext<'_>,
         ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) {
-        self.last_update = Instant::now();
-        self.ui_time += delta_time.as_secs_f32();
+        self.clock.last_update = Instant::now();
+        self.clock.ui_time += delta_time.as_secs_f32();
         if let Ok(mut renderer) = self.renderer.write() {
-            renderer.set_time(self.ui_time);
+            renderer.set_time(self.clock.ui_time);
         }
-        self.current_frame = TheGameLogic::get_frame();
+        self.clock.current_frame = TheGameLogic::get_frame();
         self.expire_messages();
         self.update_military_subtitle(ui.state.the_audio().as_ref());
         self.update_floating_texts();
         self.update_named_timers();
-        self.update_superweapon_timers(self.current_frame, &mut ui.state.eva);
-        self.last_ui_logic_frame = self.current_frame;
+        self.update_superweapon_timers(self.clock.current_frame, &mut ui.state.eva);
+        self.clock.last_ui_logic_frame = self.clock.current_frame;
         self.handle_build_placements(input.mouse_position, ui);
         self.handle_radius_cursor(input, ui);
     }
@@ -806,7 +702,7 @@ impl InGameUI {
         mouse_position: (i32, i32),
         ui: &mut crate::message_stream::ReceivingUi<'_>,
     ) {
-        self.current_frame = frame;
+        self.clock.current_frame = frame;
         self.expire_hints();
         self.expire_messages();
         self.update_floating_texts();
@@ -822,7 +718,7 @@ impl InGameUI {
     }
 
     pub fn post_draw(&mut self, frame: u32, eva: &mut crate::eva::Eva) {
-        self.current_frame = frame;
+        self.clock.current_frame = frame;
         self.update_superweapon_timers(frame, eva);
         self.update_named_timers();
     }
@@ -835,7 +731,7 @@ impl InGameUI {
         renderer: &mut UIRenderer,
         pos: &Coord3D,
     ) -> std::result::Result<(), String> {
-        let Some(ref preview) = self.placement_preview else {
+        let Some(ref preview) = self.placement.placement_preview else {
             return Ok(());
         };
 
@@ -886,8 +782,8 @@ impl InGameUI {
         &self,
         renderer: &mut UIRenderer,
     ) -> std::result::Result<(), String> {
-        for hint in &self.hints {
-            if !Self::hint_draws_waypoint_line(hint, self.current_frame) {
+        for hint in &self.pointer.hints {
+            if !Self::hint_draws_waypoint_line(hint, self.clock.current_frame) {
                 continue;
             }
 
@@ -895,7 +791,7 @@ impl InGameUI {
             let end_screen = self.world_to_screen(&hint.end);
             if let (Some(s), Some(e)) = (start_screen, end_screen) {
                 let fade = 1.0
-                    - (self.current_frame - hint.creation_frame) as f32
+                    - (self.clock.current_frame - hint.creation_frame) as f32
                         / hint.lifetime_frames as f32;
                 let alpha = fade.clamp(0.0, 1.0);
                 let line_color = match hint.hint_type {
@@ -921,7 +817,7 @@ impl InGameUI {
             .map_err(|_| InGameUIError::SystemError("Failed to lock renderer".into()))?;
 
         // Render selection box
-        if self.selection_box.active && self.selection_box.is_significant() {
+        if self.selection.selection_box.active && self.selection.selection_box.is_significant() {
             self.render_selection_box(&mut renderer)?;
         }
 
@@ -934,7 +830,7 @@ impl InGameUI {
         self.render_resources(&mut renderer)?;
 
         // Render placement preview
-        if let Some(ref preview) = self.placement_preview {
+        if let Some(ref preview) = self.placement.placement_preview {
             self.render_placement_preview(&mut renderer, preview)?;
         }
 
@@ -943,7 +839,7 @@ impl InGameUI {
 
     /// Render selection box
     fn render_selection_box(&self, renderer: &mut UIRenderer) -> Result<()> {
-        let rect = self.selection_box.get_rect();
+        let rect = self.selection.selection_box.get_rect();
 
         // Draw box outline
         renderer.draw_rect_outline_with_scissor(
@@ -1094,79 +990,79 @@ impl InGameUI {
     ) {
         ui.set_max_select_count(settings.max_selection_size);
         if settings.max_selection_size > 0 {
-            self.selection_state = SelectionState::new(settings.max_selection_size as usize);
+            self.selection.selection_state = SelectionState::new(settings.max_selection_size as usize);
         }
 
-        self.message_color1 = settings.message_color1;
-        self.message_color2 = settings.message_color2;
-        self.message_position = (settings.message_position.x, settings.message_position.y);
-        self.message_font_name = settings.message_font.clone();
-        self.message_point_size = settings.message_point_size;
-        self.message_bold = settings.message_bold;
-        self.message_delay_ms = settings.message_delay_ms;
+        self.messages.color1 = settings.message_color1;
+        self.messages.color2 = settings.message_color2;
+        self.messages.position = (settings.message_position.x, settings.message_position.y);
+        self.messages.font_name = settings.message_font.clone();
+        self.messages.point_size = settings.message_point_size;
+        self.messages.bold = settings.message_bold;
+        self.messages.delay_ms = settings.message_delay_ms;
 
-        self.military_caption_color = (
+        self.captions.color = (
             settings.military_caption_color.red,
             settings.military_caption_color.green,
             settings.military_caption_color.blue,
             settings.military_caption_color.alpha,
         );
-        self.military_caption_position = (
+        self.captions.position = (
             settings.military_caption_position.x,
             settings.military_caption_position.y,
         );
-        self.military_caption_title_font = settings.military_caption_title_font.clone();
-        self.military_caption_title_point_size = settings.military_caption_title_point_size;
-        self.military_caption_title_bold = settings.military_caption_title_bold;
-        self.military_caption_font = settings.military_caption_font.clone();
-        self.military_caption_point_size = settings.military_caption_point_size;
-        self.military_caption_bold = settings.military_caption_bold;
-        self.military_caption_randomize_typing = settings.military_caption_randomize_typing;
-        self.military_caption_speed = settings.military_caption_speed;
+        self.captions.title_font = settings.military_caption_title_font.clone();
+        self.captions.title_point_size = settings.military_caption_title_point_size;
+        self.captions.title_bold = settings.military_caption_title_bold;
+        self.captions.font = settings.military_caption_font.clone();
+        self.captions.point_size = settings.military_caption_point_size;
+        self.captions.bold = settings.military_caption_bold;
+        self.captions.randomize_typing = settings.military_caption_randomize_typing;
+        self.captions.speed = settings.military_caption_speed;
 
-        self.superweapon_countdown_position = (
+        self.superweapons.countdown_position = (
             settings.superweapon_position.x,
             settings.superweapon_position.y,
         );
-        self.superweapon_flash_duration = settings.superweapon_flash_duration;
-        self.superweapon_flash_color = settings.superweapon_flash_color;
-        self.superweapon_normal_font = settings.superweapon_normal_font.clone();
-        self.superweapon_normal_point_size = settings.superweapon_normal_point_size;
-        self.superweapon_normal_bold = settings.superweapon_normal_bold;
-        self.superweapon_ready_font = settings.superweapon_ready_font.clone();
-        self.superweapon_ready_point_size = settings.superweapon_ready_point_size;
-        self.superweapon_ready_bold = settings.superweapon_ready_bold;
+        self.superweapons.flash_duration = settings.superweapon_flash_duration;
+        self.superweapons.flash_color = settings.superweapon_flash_color;
+        self.superweapons.normal_font = settings.superweapon_normal_font.clone();
+        self.superweapons.normal_point_size = settings.superweapon_normal_point_size;
+        self.superweapons.normal_bold = settings.superweapon_normal_bold;
+        self.superweapons.ready_font = settings.superweapon_ready_font.clone();
+        self.superweapons.ready_point_size = settings.superweapon_ready_point_size;
+        self.superweapons.ready_bold = settings.superweapon_ready_bold;
 
-        self.named_timer_position = (
+        self.timers.position = (
             settings.named_timer_position.x,
             settings.named_timer_position.y,
         );
-        self.named_timer_flash_duration = settings.named_timer_flash_duration;
-        self.named_timer_flash_color = settings.named_timer_flash_color;
-        self.named_timer_normal_font = settings.named_timer_normal_font.clone();
-        self.named_timer_normal_point_size = settings.named_timer_normal_point_size;
-        self.named_timer_normal_bold = settings.named_timer_normal_bold;
-        self.named_timer_normal_color = settings.named_timer_normal_color;
-        self.named_timer_ready_font = settings.named_timer_ready_font.clone();
-        self.named_timer_ready_point_size = settings.named_timer_ready_point_size;
-        self.named_timer_ready_bold = settings.named_timer_ready_bold;
-        self.named_timer_ready_color = settings.named_timer_ready_color;
+        self.timers.flash_duration = settings.named_timer_flash_duration;
+        self.timers.flash_color = settings.named_timer_flash_color;
+        self.timers.normal_font = settings.named_timer_normal_font.clone();
+        self.timers.normal_point_size = settings.named_timer_normal_point_size;
+        self.timers.normal_bold = settings.named_timer_normal_bold;
+        self.timers.normal_color = settings.named_timer_normal_color;
+        self.timers.ready_font = settings.named_timer_ready_font.clone();
+        self.timers.ready_point_size = settings.named_timer_ready_point_size;
+        self.timers.ready_bold = settings.named_timer_ready_bold;
+        self.timers.ready_color = settings.named_timer_ready_color;
 
-        self.floating_text_timeout_frames = if settings.floating_text_timeout == 0 {
+        self.floating.timeout_frames = if settings.floating_text_timeout == 0 {
             DEFAULT_FLOATING_TEXT_TIMEOUT
         } else {
             settings.floating_text_timeout
         };
-        self.floating_text_move_up_speed = settings.floating_text_move_up_speed;
-        self.floating_text_vanish_rate = settings.floating_text_vanish_rate;
+        self.floating.move_up_speed = settings.floating_text_move_up_speed;
+        self.floating.vanish_rate = settings.floating_text_vanish_rate;
 
-        self.drawable_caption_font = settings.drawable_caption_font.clone();
-        self.drawable_caption_point_size = settings.drawable_caption_point_size;
-        self.drawable_caption_bold = settings.drawable_caption_bold;
-        self.drawable_caption_color = settings.drawable_caption_color;
+        self.labels.font = settings.drawable_caption_font.clone();
+        self.labels.point_size = settings.drawable_caption_point_size;
+        self.labels.bold = settings.drawable_caption_bold;
+        self.labels.color = settings.drawable_caption_color;
 
-        self.draw_rmb_scroll_anchor = settings.draw_rmb_scroll_anchor;
-        self.move_rmb_scroll_anchor = settings.move_rmb_scroll_anchor;
+        self.pointer.draw_rmb_scroll_anchor = settings.draw_rmb_scroll_anchor;
+        self.pointer.move_rmb_scroll_anchor = settings.move_rmb_scroll_anchor;
 
         self.apply_global_language_font_overrides();
     }
@@ -1178,65 +1074,65 @@ impl InGameUI {
         };
 
         if let Some((name, size, bold)) = Self::language_font_override(&language.message_font) {
-            self.message_font_name = name;
-            self.message_point_size = size;
-            self.message_bold = bold;
+            self.messages.font_name = name;
+            self.messages.point_size = size;
+            self.messages.bold = bold;
         }
 
         if let Some((name, size, bold)) =
             Self::language_font_override(&language.military_caption_title_font)
         {
-            self.military_caption_title_font = name;
-            self.military_caption_title_point_size = size;
-            self.military_caption_title_bold = bold;
+            self.captions.title_font = name;
+            self.captions.title_point_size = size;
+            self.captions.title_bold = bold;
         }
 
         if let Some((name, size, bold)) =
             Self::language_font_override(&language.military_caption_font)
         {
-            self.military_caption_font = name;
-            self.military_caption_point_size = size;
-            self.military_caption_bold = bold;
+            self.captions.font = name;
+            self.captions.point_size = size;
+            self.captions.bold = bold;
         }
 
         if let Some((name, size, bold)) =
             Self::language_font_override(&language.superweapon_countdown_normal_font)
         {
-            self.superweapon_normal_font = name;
-            self.superweapon_normal_point_size = size;
-            self.superweapon_normal_bold = bold;
+            self.superweapons.normal_font = name;
+            self.superweapons.normal_point_size = size;
+            self.superweapons.normal_bold = bold;
         }
 
         if let Some((name, size, bold)) =
             Self::language_font_override(&language.superweapon_countdown_ready_font)
         {
-            self.superweapon_ready_font = name;
-            self.superweapon_ready_point_size = size;
-            self.superweapon_ready_bold = bold;
+            self.superweapons.ready_font = name;
+            self.superweapons.ready_point_size = size;
+            self.superweapons.ready_bold = bold;
         }
 
         if let Some((name, size, bold)) =
             Self::language_font_override(&language.drawable_caption_font)
         {
-            self.drawable_caption_font = name;
-            self.drawable_caption_point_size = size;
-            self.drawable_caption_bold = bold;
+            self.labels.font = name;
+            self.labels.point_size = size;
+            self.labels.bold = bold;
         }
 
         if let Some((name, size, bold)) =
             Self::language_font_override(&language.named_timer_countdown_normal_font)
         {
-            self.named_timer_normal_font = name;
-            self.named_timer_normal_point_size = size;
-            self.named_timer_normal_bold = bold;
+            self.timers.normal_font = name;
+            self.timers.normal_point_size = size;
+            self.timers.normal_bold = bold;
         }
 
         if let Some((name, size, bold)) =
             Self::language_font_override(&language.named_timer_countdown_ready_font)
         {
-            self.named_timer_ready_font = name;
-            self.named_timer_ready_point_size = size;
-            self.named_timer_ready_bold = bold;
+            self.timers.ready_font = name;
+            self.timers.ready_point_size = size;
+            self.timers.ready_bold = bold;
         }
     }
 
@@ -1366,3 +1262,4 @@ pub fn live_superweapon_draw_entries(
         .collect()
 }
 
+include!("impl_update_defaults.rs");

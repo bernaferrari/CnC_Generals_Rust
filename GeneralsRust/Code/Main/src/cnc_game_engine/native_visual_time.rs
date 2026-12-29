@@ -108,8 +108,8 @@ mod tests {
     #[test]
     fn native_camera_freeze_observes_current_completion_and_motion_blur_exceptions() {
         let mut world = GameLogic::new();
-        world.session_view.scripted.script_camera_freeze_time = true;
-        world.session_view.camera.camera_zoom_target = Some(2.);
+        world.view.session_view.scripted.script_camera_freeze_time = true;
+        world.view.session_view.camera.camera_zoom_target = Some(2.);
         let before = world.capture_camera_continuation().unwrap();
         assert!(observe(&world, false, || false).frozen);
         assert_eq!(world.capture_camera_continuation().unwrap(), before);
@@ -121,14 +121,14 @@ mod tests {
             FilterMode::MBInSaturate,
             FilterMode::MBOutSaturate,
         ] {
-            world.session_view.filter.set_filter(FilterType::MotionBlur);
-            world.session_view.filter.set_mode(mode);
+            world.view.session_view.filter.set_filter(FilterType::MotionBlur);
+            world.view.session_view.filter.set_mode(mode);
             assert!(!observe(&world, false, || false).frozen, "{mode:?}");
-            assert_eq!(world.session_view.camera.camera_zoom_target, Some(2.));
+            assert_eq!(world.view.session_view.camera.camera_zoom_target, Some(2.));
         }
-        world.session_view.filter.set_filter(FilterType::Null);
+        world.view.session_view.filter.set_filter(FilterType::Null);
         assert!(observe(&world, false, || false).frozen);
-        world.session_view.camera.camera_zoom_target = None;
+        world.view.session_view.camera.camera_zoom_target = None;
         assert!(!observe(&world, false, || false).frozen);
     }
 
@@ -141,8 +141,8 @@ mod tests {
                     for camera in [false, true] {
                         for moving in [false, true] {
                             world.set_script_time_frozen_for_test(script);
-                            world.session_view.scripted.script_camera_freeze_time = camera;
-                            world.session_view.camera.camera_zoom_target = moving.then_some(2.);
+                            world.view.session_view.scripted.script_camera_freeze_time = camera;
+                            world.view.session_view.camera.camera_zoom_target = moving.then_some(2.);
                             assert_eq!(
                                 observe(&world, paused, || debug).frozen,
                                 paused || debug || script || (camera && moving)
@@ -157,8 +157,8 @@ mod tests {
     #[test]
     fn camera_freeze_short_circuits_the_late_debug_query_but_script_and_pause_do_not() {
         let mut world = GameLogic::new();
-        world.session_view.scripted.script_camera_freeze_time = true;
-        world.session_view.camera.camera_zoom_target = Some(2.);
+        world.view.session_view.scripted.script_camera_freeze_time = true;
+        world.view.session_view.camera.camera_zoom_target = Some(2.);
         let mut calls = 0;
         assert!(
             observe(&world, false, || {
@@ -168,7 +168,7 @@ mod tests {
             .frozen
         );
         assert_eq!(calls, 0);
-        world.session_view.camera.camera_zoom_target = None;
+        world.view.session_view.camera.camera_zoom_target = None;
         world.set_script_time_frozen_for_test(true);
         assert!(
             observe(&world, false, || {
@@ -206,10 +206,10 @@ mod tests {
                         .unwrap()
                         .frozen
                 );
-                owner.session_view.scripted.script_camera_freeze_time = true;
-                owner.session_view.camera.camera_zoom_target = Some(2.);
+                owner.view.session_view.scripted.script_camera_freeze_time = true;
+                owner.view.session_view.camera.camera_zoom_target = Some(2.);
                 assert!(observe_receiving(owner, false, None).unwrap().frozen);
-                owner.session_view.camera.camera_zoom_target = None;
+                owner.view.session_view.camera.camera_zoom_target = None;
                 owner.set_script_time_frozen_for_test(true);
                 assert!(observe_receiving(owner, false, None).is_err());
                 owner.set_script_time_frozen_for_test(false);

@@ -284,8 +284,8 @@ fn sync_after_intro_when_intro_disabled() {
         return;
     };
     let mut global = global_data.write();
-    if !global.play_intro {
-        global.after_intro = true;
+    if !global.media.play_intro {
+        global.media.after_intro = true;
     }
 }
 
@@ -296,18 +296,18 @@ fn handle_initial_file_startup() {
 
     let initial_file = {
         let global = global_data.read();
-        if global.initial_file.is_empty() {
+        if global.files.initial_file.is_empty() {
             return;
         }
-        global.initial_file.clone()
+        global.files.initial_file.clone()
     };
 
     let initial_file_lower = initial_file.to_ascii_lowercase();
     if initial_file_lower.ends_with(".map") {
         {
             let mut global = global_data.write();
-            global.shell_map_on = false;
-            global.play_intro = false;
+            global.media.shell_map_on = false;
+            global.media.play_intro = false;
             global.pending_file = initial_file.clone();
         }
 
@@ -539,7 +539,7 @@ impl GameEngine {
             return false;
         };
         let global_data = global_data.read();
-        let timer = global_data.benchmark_timer;
+        let timer = global_data.diagnostics.benchmark_timer;
         if timer <= 0 {
             return false;
         }
@@ -606,7 +606,7 @@ impl GameEngine {
         let max_fps = (self.config.max_fps as i32).max(0);
 
         let tivo_fast_mode = get_global_data()
-            .map(|data| data.read().tivo_fast_mode)
+            .map(|data| data.read().media.tivo_fast_mode)
             .unwrap_or(false);
         let replay_playback = with_recorder_mut(|recorder| recorder.is_playback()).unwrap_or(false);
 

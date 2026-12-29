@@ -13,11 +13,11 @@ fn illegal_placement_lbc_message_nonempty() {
         .add_kind_of(KindOf::Immobile)
         .set_health(1000.0);
     // C++ BuildAssistant.cpp:705: an immobile, overlapping footprint blocks.
-    t.geometry_info.authored = true;
-    t.geometry_info.geom_type = crate::game_logic::HostGeometryType::Cylinder;
-    t.geometry_info.major_radius = 20.0;
-    t.geometry_info.minor_radius = 20.0;
-    logic.templates.insert("AmericaBarracks".into(), t);
+    t.geometry.geometry_info.authored = true;
+    t.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Cylinder;
+    t.geometry.geometry_info.major_radius = 20.0;
+    t.geometry.geometry_info.minor_radius = 20.0;
+    logic.definitions.templates.insert("AmericaBarracks".into(), t);
     // Place blocking structure at origin.
     let blocker = logic
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
@@ -44,10 +44,10 @@ fn a_wreck_does_not_stand_in_the_way_of_a_building() {
     let mut logic = GameLogic::new();
     let mut pad = crate::game_logic::ThingTemplate::new("WreckPad");
     pad.add_kind_of(KindOf::Structure).add_kind_of(KindOf::Immobile).set_health(500.0);
-    logic.templates.insert("WreckPad".into(), pad);
+    logic.definitions.templates.insert("WreckPad".into(), pad);
     let mut wreck = crate::game_logic::ThingTemplate::new("LyingWreck");
     wreck.add_kind_of(KindOf::Hulk).add_kind_of(KindOf::Immobile).set_health(1.0);
-    logic.templates.insert("LyingWreck".into(), wreck);
+    logic.definitions.templates.insert("LyingWreck".into(), wreck);
     logic.create_object("LyingWreck", Team::GLA, glam::Vec3::ZERO).expect("wreck");
     assert_eq!(logic.legal_build_code_at(Team::USA, glam::Vec3::ZERO, "WreckPad"), LBC_OK);
     assert!(logic.move_objects_for_construction_with_candidates_with_effects(
@@ -74,10 +74,10 @@ fn structure_placement_rejects_no_clear_path() {
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Worker)
         .set_health(250.0);
-    logic.templates.insert("TestPathDozer".into(), dozer_t);
+    logic.definitions.templates.insert("TestPathDozer".into(), dozer_t);
     let mut bar = ThingTemplate::new("TestPathBarracks");
     bar.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("TestPathBarracks".into(), bar);
+    logic.definitions.templates.insert("TestPathBarracks".into(), bar);
 
     let dozer = logic
         .create_object(
@@ -185,7 +185,7 @@ fn structure_placement_rejects_not_flat_enough() {
 
     let mut t = ThingTemplate::new("TestFlatBarracks");
     t.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("TestFlatBarracks".into(), t);
+    logic.definitions.templates.insert("TestFlatBarracks".into(), t);
 
     // Install synthetic height cache with a steep ridge.
     let w = logic.pathfinding_system.grid.width().max(1) as u32;
@@ -250,7 +250,7 @@ fn structure_placement_checks_fine_samples_inside_the_rotated_footprint() {
     world.set_skirmish_rules(false, true, false, true, 1.0);
     let mut template = ThingTemplate::new("PlacementRectangle");
     template.add_kind_of(KindOf::Structure).set_health(1000.0);
-    template.geometry_info = HostGeometryInfo {
+    template.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Box,
         is_small: false,
         height: 10.0,
@@ -258,7 +258,7 @@ fn structure_placement_checks_fine_samples_inside_the_rotated_footprint() {
         minor_radius: 5.0,
         authored: true,
     };
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
 
     // This cell intersects a fine sample on the long side and misses every
     // coarse sample. A quarter turn moves the rectangle clear of the cell.
@@ -358,7 +358,7 @@ fn structure_placement_rejects_restricted_base_terrain_on_flat_walkable_ground()
     let blocked = glam::Vec3::new(80.0, 0.0, 80.0);
     assert!(!terrain.restricts_construction_at(permitted.x, permitted.z));
     assert!(terrain.restricts_construction_at(blocked.x, blocked.z));
-    world.terrain = Some(terrain);
+    world.battle.terrain = Some(terrain);
 
     assert_eq!(
         world.legal_build_code_at(Team::USA, permitted, "TileCheckStructure"),
@@ -406,11 +406,11 @@ fn structure_placement_rejects_shrouded_location() {
     logic.set_skirmish_rules(true, true, false, true, 1.0); // fog on
     let mut t = ThingTemplate::new("TestShroudBarracks");
     t.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("TestShroudBarracks".into(), t);
+    logic.definitions.templates.insert("TestShroudBarracks".into(), t);
 
     // Init shroud grid residual covering world.
     {
-        let shroud_manager = logic.world_services.shroud();
+        let shroud_manager = logic.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         shroud.init_shroud_grid(400.0, 400.0);
         // Leave map shrouded (default Hidden) — do not reveal.
@@ -432,7 +432,7 @@ fn structure_placement_rejects_shrouded_location() {
     // Permanent reveal → CELLSHROUD_CLEAR residual (active lookers).
     // Temporary reveal only leaves FOGGED, which still blocks build residual.
     {
-        let shroud_manager = logic.world_services.shroud();
+        let shroud_manager = logic.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         let _ = shroud.reveal_map_for_player_permanently(0);
     }
@@ -448,7 +448,7 @@ fn structure_placement_rejects_shrouded_location() {
 
     // fog_of_war off → fail-open even if shrouded again.
     {
-        let shroud_manager = logic.world_services.shroud();
+        let shroud_manager = logic.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         let _ = shroud.shroud_map_for_player(0);
     }
@@ -463,7 +463,7 @@ fn structure_placement_rejects_shrouded_location() {
     );
     // Restore this owner only; other worlds have independent shroud grids.
     {
-        let shroud_manager = logic.world_services.shroud();
+        let shroud_manager = logic.services.world_services.shroud();
         let mut shroud = shroud_manager.lock().expect("shroud");
         let _ = shroud.reveal_map_for_player_permanently(0);
     }
@@ -488,7 +488,7 @@ fn structure_placement_rejects_map_edge() {
 
     let mut t = ThingTemplate::new("TestEdgeBarracks");
     t.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("TestEdgeBarracks".into(), t);
+    logic.definitions.templates.insert("TestEdgeBarracks".into(), t);
 
     // 5 units from +X edge → restricted residual.
     let near_edge = glam::Vec3::new(max.x - 5.0, 0.0, 0.0);
@@ -539,27 +539,27 @@ fn supply_center_placement_rejects_too_close_to_supplies() {
         .add_kind_of(KindOf::Resource)
         .set_health(1.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ArbitraryRetailSupplyIdentity".into(), pile);
     // Its spelling is deliberately supply-like, but without the exact C++
     // capability it must not create a CANNOT_BUILD_NEAR_SUPPLIES exclusion.
     let mut name_only = ThingTemplate::new("SupplyWarehouseNamedButNotAuthored");
     name_only.set_health(1.0);
     logic
-        .templates
+        .definitions.templates
         .insert("SupplyWarehouseNamedButNotAuthored".into(), name_only);
     let mut sc = ThingTemplate::new("AmericaSupplyCenter");
     sc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::SupplyCenter)
         .add_kind_of(KindOf::CannotBuildNearSupplies)
         .set_health(2000.0);
-    logic.templates.insert("AmericaSupplyCenter".into(), sc);
+    logic.definitions.templates.insert("AmericaSupplyCenter".into(), sc);
     // CC for prereq.
     let mut cc = ThingTemplate::new("AmericaCommandCenter");
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .set_health(5000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let _ = logic
         .create_object(
             "AmericaCommandCenter",
@@ -605,7 +605,7 @@ fn supply_center_placement_rejects_too_close_to_supplies() {
     // Non-supply building near pile is OK for this residual (only CANNOT_BUILD_NEAR).
     let mut bar = ThingTemplate::new("TestBarracksNearPile");
     bar.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("TestBarracksNearPile".into(), bar);
+    logic.definitions.templates.insert("TestBarracksNearPile".into(), bar);
     assert_eq!(
         logic.legal_build_code_at(
             Team::USA,
@@ -671,7 +671,7 @@ fn structure_placement_rejects_objects_in_the_way() {
     // Barracks not in prereq table → fail-open prereq residual.
     let mut t = ThingTemplate::new("TestBarracksPad");
     t.add_kind_of(KindOf::Structure).set_health(1000.0);
-    logic.templates.insert("TestBarracksPad".into(), t);
+    logic.definitions.templates.insert("TestBarracksPad".into(), t);
 
     let a = logic
         .create_object_under_construction(

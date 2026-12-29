@@ -29,22 +29,22 @@ fn production_world_with_exit(
             ),
         )])
         .expect("authored production output admits");
-    let mut unit = world.templates[unit_name].clone();
+    let mut unit = world.definitions.templates[unit_name].clone();
     unit.add_kind_of(KindOf::Attackable); // host-only targeting flag, no INI token
-    unit.lock_weapon_slot = Some(0);
-    unit.locomotor_name = Some("BasicHumanLocomotor".into());
-    world.templates.insert(unit.name.clone(), unit);
-    let mut factory = world.templates["DeliveryFactory"].clone();
+    unit.weapons.lock_weapon_slot = Some(0);
+    unit.locomotion.locomotor_name = Some("BasicHumanLocomotor".into());
+    world.definitions.templates.insert(unit.name.clone(), unit);
+    let mut factory = world.definitions.templates["DeliveryFactory"].clone();
     factory
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks);
-    factory.production_exit_metadata = exit;
-    world.templates.insert(factory.name.clone(), factory);
+    factory.construction.production_exit_metadata = exit;
+    world.definitions.templates.insert(factory.name.clone(), factory);
     let factory = world
         .create_object_for_player("DeliveryFactory", 1, Vec3::ZERO)
         .unwrap();
     world
-        .ai_manager
+        .behavior.ai_manager
         .add_ai_player(1, Team::USA, AIDifficulty::Medium);
     (world, factory)
 }
@@ -61,7 +61,7 @@ fn spawn_finished_output(world: &mut GameLogic, factory: ObjectId, name: &str) -
     let ProductionAuthorityResult::Spawned(Some(unit)) = result else {
         panic!("production output");
     };
-    world.host_object_mut(unit).unwrap().producer_id = Some(factory);
+    world.host_object_mut(unit).unwrap().work.producer_id = Some(factory);
     world.record_production_spawn_completion(
         unit,
         factory,
@@ -102,7 +102,7 @@ fn factory_exit_callback_observes_completed_owned_order_before_authored_create()
             .unwrap()
             .get_id()
     };
-    let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+    let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
     let mut already_complete = queued_order(name, factory, 1);
     already_complete.num_completed = 1;
     let mut queued = AITeamQueue::new(
@@ -139,7 +139,7 @@ fn factory_exit_callback_observes_completed_owned_order_before_authored_create()
         },
     );
     assert_eq!(
-        world.host_object(unit).unwrap().firing.weapon_lock_type,
+        world.host_object(unit).unwrap().armament.firing.weapon_lock_type,
         WeaponLockType::NotLocked,
         "production allocation must not fire onBuildComplete before factory delivery"
     );
@@ -163,7 +163,7 @@ fn factory_exit_callback_observes_completed_owned_order_before_authored_create()
                         world.host_object(unit).is_some(),
                         "unit stays in canonical store during callback"
                     );
-                    let ai = &world.ai_manager.ai_players[&1];
+                    let ai = &world.behavior.ai_manager.ai_players[&1];
                     let team = &ai.team_queue[0];
                     assert_eq!(
                         team.work_orders
@@ -181,7 +181,7 @@ fn factory_exit_callback_observes_completed_owned_order_before_authored_create()
                         "delivery resets team delay, not team selection timer"
                     );
                     let output = world.host_object(unit).unwrap();
-                    assert_eq!(output.team_instance_name, "DeliveredTeam");
+                    assert_eq!(output.identity.team_instance_name, "DeliveredTeam");
                     assert_eq!(
                         output.movement.path.last(),
                         Some(&home),
@@ -195,20 +195,20 @@ fn factory_exit_callback_observes_completed_owned_order_before_authored_create()
     );
     assert_eq!(callbacks, 1);
     assert_eq!(
-        world.host_object(unit).unwrap().firing.weapon_lock_type,
+        world.host_object(unit).unwrap().armament.firing.weapon_lock_type,
         WeaponLockType::LockedPermanently
     );
-    let after = world.ai_manager.ai_players[&1].capture_queue_persist();
+    let after = world.behavior.ai_manager.ai_players[&1].capture_queue_persist();
     let bytes = serde_json::to_vec(&after).unwrap();
     let restored: crate::save_load::snapshot::ai_player_queue_persist::AIPlayerQueuePersist =
         serde_json::from_slice(&bytes).unwrap();
     world
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&1)
         .unwrap()
         .apply_queue_persist(restored);
-    let ai = &world.ai_manager.ai_players[&1];
+    let ai = &world.behavior.ai_manager.ai_players[&1];
     assert_eq!(ai.team_queue[0].reinforcement_id, Some(unit));
     assert_eq!(ai.team_queue[0].work_orders[2].num_completed, 1);
     assert_eq!(
@@ -224,7 +224,7 @@ fn factory_exit_callback_observes_completed_owned_order_before_authored_create()
 fn unqueued_factory_dozer_delivery_uses_cpp_repair_or_next_frame_build_shortcut() {
     for repair in [false, true] {
         let (mut world, factory) = production_world("AmericaVehicleDozer", true);
-        let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+        let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
         ai.dozer_queued_for_repair = repair;
         ai.next_building_time = 80.0;
         ai.next_team_queue_time = 99.0;
@@ -235,7 +235,7 @@ fn unqueued_factory_dozer_delivery_uses_cpp_repair_or_next_frame_build_shortcut(
                 .expect("spawn-ready completion"),
             1
         );
-        let ai = &world.ai_manager.ai_players[&1];
+        let ai = &world.behavior.ai_manager.ai_players[&1];
         assert_eq!(ai.next_team_queue_time, 0.0);
         assert!(!ai.dozer_queued_for_repair);
         if repair {
@@ -259,7 +259,7 @@ fn same_id_factory_deliveries_update_only_the_driving_world_queue() {
     assert_eq!(af, bf);
     for (world, factory, required) in [(&mut a, af, 2), (&mut b, bf, 3)] {
         world
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get_mut(&1)
             .unwrap()
@@ -281,11 +281,11 @@ fn same_id_factory_deliveries_update_only_the_driving_world_queue() {
         1
     );
     assert_eq!(
-        a.ai_manager.ai_players[&1].team_queue[0].work_orders[0].num_completed,
+        a.behavior.ai_manager.ai_players[&1].team_queue[0].work_orders[0].num_completed,
         1
     );
     assert_eq!(
-        b.ai_manager.ai_players[&1].team_queue[0].work_orders[0].num_completed,
+        b.behavior.ai_manager.ai_players[&1].team_queue[0].work_orders[0].num_completed,
         0
     );
     assert_eq!(
@@ -294,11 +294,11 @@ fn same_id_factory_deliveries_update_only_the_driving_world_queue() {
         1
     );
     assert_eq!(
-        b.ai_manager.ai_players[&1].team_queue[0].work_orders[0].num_completed,
+        b.behavior.ai_manager.ai_players[&1].team_queue[0].work_orders[0].num_completed,
         1
     );
     assert_eq!(
-        a.ai_manager.ai_players[&1].team_queue[0].work_orders[0].num_completed,
+        a.behavior.ai_manager.ai_players[&1].team_queue[0].work_orders[0].num_completed,
         1
     );
 }
@@ -307,7 +307,7 @@ fn same_id_factory_deliveries_update_only_the_driving_world_queue() {
 fn missing_factory_delivery_keeps_owned_ai_timers_and_orders_unchanged() {
     let name = "AmericaInfantryRanger";
     let (mut world, factory) = production_world(name, false);
-    let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+    let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
     ai.next_team_queue_time = 99.0;
     ai.team_queue.push_back(AITeamQueue::new(
         "NullFactory".into(),
@@ -319,7 +319,7 @@ fn missing_factory_delivery_keeps_owned_ai_timers_and_orders_unchanged() {
     world
         .notify_owned_ai_unit_produced(ObjectId(u32::MAX), unit)
         .expect("missing factory is a no-op");
-    let ai = &world.ai_manager.ai_players[&1];
+    let ai = &world.behavior.ai_manager.ai_players[&1];
     assert_eq!(ai.next_team_queue_time, 99.0);
     assert_eq!(ai.team_queue[0].work_orders[0].num_completed, 0);
     assert_eq!(ai.team_queue[0].work_orders[0].factory_id, Some(factory));
@@ -361,9 +361,9 @@ fn supply_spawn_notifies_ai_before_exit_without_replaying_create_or_draining_pai
             player.resources.supplies = 10_000;
             world.add_player(player);
             let paid_factory = world.create_object_for_player("DeliveryFactory", 1, Vec3::ZERO).unwrap();
-            world.ai_manager.add_ai_player(1, Team::USA, AIDifficulty::Medium);
+            world.behavior.ai_manager.add_ai_player(1, Team::USA, AIDifficulty::Medium);
             let center_id = world.create_object_for_player("CallbackSupplyCenter", 1, Vec3::ZERO).unwrap();
-            let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+            let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
             ai.team_queue.push_back(AITeamQueue::new(
                 "PendingPaid".into(),
                 vec![queued_order(name, paid_factory, 1)],
@@ -380,16 +380,16 @@ fn supply_spawn_notifies_ai_before_exit_without_replaying_create_or_draining_pai
             // does not consume or misclassify another factory's event.
             let paid = spawn_finished_output(&mut world, paid_factory, name);
             for _ in 0..32 {
-                world.frame += 1;
+                world.timing.frame += 1;
                 world.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
             }
             let spawned = world.host_objects().registered_values()
-                .find(|unit| unit.producer_id == Some(center_id))
+                .find(|unit| unit.work.producer_id == Some(center_id))
                 .map(|unit| unit.id).expect("actual free SpawnBehavior collector");
             assert_ne!(spawned, paid);
-            assert_eq!(world.ai_manager.ai_players[&1].team_queue[0].work_orders[0].num_completed, 0);
-            assert_eq!(world.ai_manager.ai_players[&1].team_queue[1].work_orders[0].num_completed, 1);
-            assert_eq!(world.host_object(spawned).unwrap().firing.weapon_lock_type, WeaponLockType::LockedPermanently);
+            assert_eq!(world.behavior.ai_manager.ai_players[&1].team_queue[0].work_orders[0].num_completed, 0);
+            assert_eq!(world.behavior.ai_manager.ai_players[&1].team_queue[1].work_orders[0].num_completed, 1);
+            assert_eq!(world.host_object(spawned).unwrap().armament.firing.weapon_lock_type, WeaponLockType::LockedPermanently);
             // SupplyCenterProductionExitUpdate.cpp:82-106 hands the authored
             // point to aiFollowExitProductionPath. This inspects the order
             // immediately after spawn, before a pathfinder tick.
@@ -400,13 +400,13 @@ fn supply_spawn_notifies_ai_before_exit_without_replaying_create_or_draining_pai
                 Some(&expected_exit),
                 "the authored exit follows the earlier AI callback"
             );
-            assert_eq!(output.blocking.ignored_obstacle_id, Some(center_id));
+            assert_eq!(output.motion.blocking.ignored_obstacle_id, Some(center_id));
             for _ in 0..32 {
-                world.frame += 1;
+                world.timing.frame += 1;
                 world.update_spawn_behavior_with_effects(&mut Default::default()).unwrap();
             }
             assert_eq!(world.host_objects().registered_values()
-                .filter(|unit| unit.producer_id == Some(center_id)).count(), 1);
+                .filter(|unit| unit.work.producer_id == Some(center_id)).count(), 1);
             assert_eq!(
                 world
                     .host_apply_production_spawn_ready_completions()
@@ -415,15 +415,15 @@ fn supply_spawn_notifies_ai_before_exit_without_replaying_create_or_draining_pai
                 "the pending paid output remains for its own original callback point"
             );
             assert_eq!(
-                world.ai_manager.ai_players[&1].team_queue[0].work_orders[0].num_completed,
+                world.behavior.ai_manager.ai_players[&1].team_queue[0].work_orders[0].num_completed,
                 1
             );
             assert_eq!(
-                world.ai_manager.ai_players[&1].team_queue[1].work_orders[0].num_completed,
+                world.behavior.ai_manager.ai_players[&1].team_queue[1].work_orders[0].num_completed,
                 1
             );
             assert_eq!(
-                world.host_object(paid).unwrap().firing.weapon_lock_type,
+                world.host_object(paid).unwrap().armament.firing.weapon_lock_type,
                 WeaponLockType::LockedPermanently,
                 "paid production retains its real post-exit Create callback"
             );
@@ -434,7 +434,7 @@ fn supply_spawn_notifies_ai_before_exit_without_replaying_create_or_draining_pai
 #[test]
 fn owned_structure_completion_resets_cpp_delays_and_only_exact_pad() {
     let (mut world, structure) = production_world("UnusedOutput", false);
-    let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+    let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
     ai.building_queue.clear();
     ai.next_building_time = 80.0;
     ai.next_team_queue_time = 90.0;
@@ -444,7 +444,7 @@ fn owned_structure_completion_resets_cpp_delays_and_only_exact_pad() {
     ai.building_queue
         .push(AIBuildingInfo::new("DeliveryFactory".into(), Vec3::ZERO, 2));
     world.notify_owned_ai_structure_produced(structure);
-    let ai = &world.ai_manager.ai_players[&1];
+    let ai = &world.behavior.ai_manager.ai_players[&1];
     assert_eq!(ai.next_building_time, 0.0);
     assert_eq!(ai.next_team_queue_time, 0.0);
     assert!(ai.building_queue[0].is_built);
@@ -457,7 +457,7 @@ fn same_id_structure_completion_keeps_foreign_ai_delays_and_queue_unchanged() {
     let (mut foreign, foreign_id) = production_world("UnusedOutput", false);
     assert_eq!(id, foreign_id);
     for world in [&mut owner, &mut foreign] {
-        let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+        let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
         ai.building_queue.clear();
         ai.next_building_time = 80.0;
         ai.next_team_queue_time = 90.0;
@@ -466,12 +466,12 @@ fn same_id_structure_completion_keeps_foreign_ai_delays_and_queue_unchanged() {
         ai.building_queue.push(pad);
     }
     owner.notify_owned_ai_structure_produced(id);
-    let ai = &foreign.ai_manager.ai_players[&1];
+    let ai = &foreign.behavior.ai_manager.ai_players[&1];
     assert_eq!(ai.next_building_time, 80.0);
     assert_eq!(ai.next_team_queue_time, 90.0);
     assert!(!ai.building_queue[0].is_built);
     foreign.notify_owned_ai_structure_produced(ObjectId(u32::MAX));
-    assert_eq!(foreign.ai_manager.ai_players[&1].next_building_time, 80.0);
+    assert_eq!(foreign.behavior.ai_manager.ai_players[&1].next_building_time, 80.0);
 }
 
 #[test]
@@ -494,7 +494,7 @@ fn production_completion_receipts_follow_actual_owner_fifo_across_peer_reset_and
             quantity_produced: 0,
             kind: ProductionKind::Unit,
         });
-        world.host_object_mut(factory).unwrap().building_data = Some(Box::new(building));
+        world.host_object_mut(factory).unwrap().work.building_data = Some(Box::new(building));
         let previous = world
             .objects
             .read()
@@ -506,7 +506,7 @@ fn production_completion_receipts_follow_actual_owner_fifo_across_peer_reset_and
             world
                 .host_object(factory)
                 .unwrap()
-                .building_data
+                .work.building_data
                 .as_ref()
                 .unwrap()
                 .production_queue
@@ -515,7 +515,7 @@ fn production_completion_receipts_follow_actual_owner_fifo_across_peer_reset_and
         let spawned = world
             .objects
             .registered_values()
-            .find(|object| object.producer_id == Some(factory) && !previous.contains(&object.id))
+            .find(|object| object.work.producer_id == Some(factory) && !previous.contains(&object.id))
             .unwrap()
             .id;
         assert!(world.host_object(spawned).unwrap().is_alive());
@@ -549,7 +549,7 @@ fn production_completion_receipts_follow_actual_owner_fifo_across_peer_reset_and
     finish(&mut peer, peer_factory, name);
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&owner).unwrap();
-    peer.templates = owner.templates.clone();
+    peer.definitions.templates = owner.definitions.templates.clone();
     builder.restore_from_snapshot(&snapshot, &mut peer).unwrap();
     assert!(peer.events.production_events.take_completed().is_empty());
     let second_before = owner
@@ -589,14 +589,14 @@ fn produced_collector_visits_saved_build_list_in_order_without_touching_peer() {
 
     fn setup() -> (GameLogic, ObjectId, Vec<ObjectId>) {
         let (mut world, factory) = production_world("LedgerTruck", false);
-        world.templates.get_mut("LedgerTruck").unwrap().add_kind_of(KindOf::Harvester);
+        world.definitions.templates.get_mut("LedgerTruck").unwrap().add_kind_of(KindOf::Harvester);
         let mut centers = Vec::new();
         for x in [100.0, 200.0, 300.0] {
             centers.push(world.create_object_for_player(
                 "DeliveryFactory", 1, Vec3::new(x, 0.0, 0.0),
             ).unwrap());
         }
-        let ai = world.ai_manager.ai_players.get_mut(&1).unwrap();
+        let ai = world.behavior.ai_manager.ai_players.get_mut(&1).unwrap();
         ai.building_queue.clear();
         for (object, desired, current) in [
             (Some(centers[0]), 2, 0),
@@ -628,7 +628,7 @@ fn produced_collector_visits_saved_build_list_in_order_without_touching_peer() {
     assert_eq!((factory, &centers), (peer_factory, &peer_centers));
     builder.restore_from_snapshot(&saved, &mut restored).unwrap();
     // C++ finds an object by ID even if it has begun dying.
-    restored.host_object_mut(centers[0]).unwrap().health.current = 0.0;
+    restored.host_object_mut(centers[0]).unwrap().active_body_ledger.health.current = 0.0;
     let truck = restored.create_object_for_player(
         "LedgerTruck", 1, Vec3::new(12.0, 0.0, 0.0),
     ).unwrap();
@@ -636,33 +636,33 @@ fn produced_collector_visits_saved_build_list_in_order_without_touching_peer() {
     restored.deliver_owned_ai_unit_with_dock(
         factory, truck, &mut Default::default(),
         |world, truck, center| {
-            let counts = world.ai_manager.ai_players[&1].building_queue.iter()
+            let counts = world.behavior.ai_manager.ai_players[&1].building_queue.iter()
                 .map(|row| row.current_gatherers).collect::<Vec<_>>();
             visits.push((center, counts));
             assert!(world.unit_command_ai_dock_supply_center(truck, center, None));
-            assert_eq!(world.host_object(truck).unwrap().supply.preferred_dock_id, Some(center));
+            assert_eq!(world.host_object(truck).unwrap().work.supply.preferred_dock_id, Some(center));
         },
     ).unwrap();
     assert_eq!(visits, [
         (centers[0], vec![1, 0, 1, -1]),
         (centers[2], vec![1, 0, 1, 0]),
     ]);
-    let rows = &restored.ai_manager.ai_players[&1].building_queue;
+    let rows = &restored.behavior.ai_manager.ai_players[&1].building_queue;
     assert_eq!(rows.iter().map(|r| r.current_gatherers).collect::<Vec<_>>(), [1, 0, 1, 0]);
     let truck = restored.host_object(truck).unwrap();
-    assert_eq!(truck.supply.preferred_dock_id, Some(centers[2]));
-    assert_eq!(truck.target, Some(centers[2]));
+    assert_eq!(truck.work.supply.preferred_dock_id, Some(centers[2]));
+    assert_eq!(truck.targeting.target, Some(centers[2]));
     assert_eq!(truck.ai_state(), AIState::ReturningResources);
     let after = builder.create_world_snapshot(&restored).unwrap();
     let (mut loaded_again, _, _) = setup();
     builder.restore_from_snapshot(&after, &mut loaded_again).unwrap();
     assert_eq!(
-        loaded_again.ai_manager.ai_players[&1].building_queue.iter()
+        loaded_again.behavior.ai_manager.ai_players[&1].building_queue.iter()
             .map(|r| r.current_gatherers).collect::<Vec<_>>(),
         [1, 0, 1, 0],
     );
     assert_eq!(
-        peer.ai_manager.ai_players[&1].building_queue.iter()
+        peer.behavior.ai_manager.ai_players[&1].building_queue.iter()
             .map(|r| r.current_gatherers).collect::<Vec<_>>(),
         [0, 0, 1, -1],
     );
@@ -688,34 +688,34 @@ fn produced_build_variation_completes_base_template_work_order() {
         )])
         .expect("authored production output admits");
     assert!(
-        world.templates[base]
-            .build_variations
+        world.definitions.templates[base]
+            .construction.build_variations
             .iter()
             .any(|name| name == variation),
         "authored BuildVariations reach the host template"
     );
     for name in [base, variation] {
-        let mut unit = world.templates[name].clone();
+        let mut unit = world.definitions.templates[name].clone();
         unit.add_kind_of(KindOf::Attackable);
-        unit.lock_weapon_slot = Some(0);
-        unit.locomotor_name = Some("BasicHumanLocomotor".into());
-        world.templates.insert(unit.name.clone(), unit);
+        unit.weapons.lock_weapon_slot = Some(0);
+        unit.locomotion.locomotor_name = Some("BasicHumanLocomotor".into());
+        world.definitions.templates.insert(unit.name.clone(), unit);
     }
-    let mut factory_template = world.templates["DeliveryFactory"].clone();
+    let mut factory_template = world.definitions.templates["DeliveryFactory"].clone();
     factory_template
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks);
     world
-        .templates
+        .definitions.templates
         .insert(factory_template.name.clone(), factory_template);
     let factory = world
         .create_object_for_player("DeliveryFactory", 1, Vec3::ZERO)
         .unwrap();
     world
-        .ai_manager
+        .behavior.ai_manager
         .add_ai_player(1, Team::USA, AIDifficulty::Medium);
     world
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&1)
         .unwrap()
@@ -729,7 +729,7 @@ fn produced_build_variation_completes_base_template_work_order() {
 
     let unit = spawn_finished_output(&mut world, factory, variation);
     assert_eq!(
-        world.host_object(unit).unwrap().template_name,
+        world.host_object(unit).unwrap().identity.template_name,
         variation,
         "spawned output keeps the variation template identity"
     );
@@ -739,7 +739,7 @@ fn produced_build_variation_completes_base_template_work_order() {
             .expect("spawn-ready completion"),
         1
     );
-    let order = &world.ai_manager.ai_players[&1].team_queue[0].work_orders[0];
+    let order = &world.behavior.ai_manager.ai_players[&1].team_queue[0].work_orders[0];
     assert_eq!(
         order.num_completed, 1,
         "build variation delivery completes the base-template work order"

@@ -25,7 +25,7 @@ impl InGameUI {
     /// Select object
     fn draw_minimap_pings(&self, renderer: &mut UIRenderer) -> std::result::Result<(), String> {
         for ping in &self.minimap_pings {
-            let elapsed = self.current_frame.saturating_sub(ping.creation_frame);
+            let elapsed = self.clock.current_frame.saturating_sub(ping.creation_frame);
             if elapsed >= ping.lifetime_frames {
                 continue;
             }

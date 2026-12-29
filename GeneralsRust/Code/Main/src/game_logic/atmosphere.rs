@@ -19,13 +19,13 @@ impl Wake {
     pub(super) fn of(o: &Object) -> Option<Self> {
         let coupling = o.aircraft_coupling()?;
         let pos = o.get_position();
-        if pos.y <= o.surface.ground_height + 2. {
+        if pos.y <= o.motion.surface.ground_height + 2. {
             return None;
         }
         match coupling {
-            Coupling::Rotor => Some(Self::Rotor(pos, airflow::rotor_radius(o.selection_radius))),
+            Coupling::Rotor => Some(Self::Rotor(pos, airflow::rotor_radius(o.display.selection_radius))),
             Coupling::Wing => {
-                WingWake::new(pos, o.physical_velocity(), o.selection_radius).map(Self::Wing)
+                WingWake::new(pos, o.physical_velocity(), o.display.selection_radius).map(Self::Wing)
             }
             _ => None,
         }
@@ -116,7 +116,7 @@ impl Wind {
         } else {
             0.12
         };
-        let cell = world.environment.landscape.ground.sample(at.xz());
+        let cell = world.battle.environment.landscape.ground.sample(at.xz());
         let draft = cell.wind / (1. + (at.y - cell.height).abs() * 0.04);
         self.velocity * exposure + draft
     }
@@ -134,7 +134,7 @@ impl GameLogic {
     }
 
     pub(super) fn ember_wind(&self, source: ObjectId, at: Vec3) -> Vec2 {
-        let wind = Wind::new(self.prevailing_wind(self.frame));
+        let wind = Wind::new(self.prevailing_wind(self.timing.frame));
         wind.at(self, at, |from, to| self.airflow_clear(from, to, |other| other != source))
     }
 }
@@ -198,7 +198,7 @@ impl Pickup {
         }
         let (Coupling::Hull, velocity) = o.moving_contact()? else { return None };
         Some(Self::Hull {
-            radius: o.selection_radius,
+            radius: o.display.selection_radius,
             velocity,
             ride: o.surface_ride_height(),
         })
@@ -238,7 +238,7 @@ impl GameLogic {
     /// what it hits and charges the ground, and both spread by the usual laws:
     /// a dry tree burns, a puddle stuns the tank standing in it.
     pub(in crate::game_logic) fn strike_lightning(&mut self, frame: u32, sky: &generals_sim::sky::Sky) {
-        let Some(spot) = sky.strike(frame, self.logic_base_seed) else { return };
+        let Some(spot) = sky.strike(frame, self.timing.logic_base_seed) else { return };
         let (min, max) = self.world_bounds();
         self.strike_lightning_near(frame, min.xz() + (max - min).xz() * (Vec2::splat(0.04) + spot * 0.92));
     }
@@ -247,7 +247,7 @@ impl GameLogic {
         const REACH: f32 = 170.;
         let mut best: Option<(f32, u32, Vec3)> = None;
         for o in self.objects.registered_values() {
-            if !o.is_alive() || o.contained_by.is_some()
+            if !o.is_alive() || o.transit.contained_by.is_some()
                 || !(o.is_kind_of(super::KindOf::Structure) || o.is_kind_of(super::KindOf::Vehicle) || o.is_kind_of(super::KindOf::Shrubbery)) { continue; }
             let at = o.get_position();
             let away = at.xz().distance(aim);
@@ -259,10 +259,10 @@ impl GameLogic {
         let ground = |p: Vec2| self.terrain_ground_height_at(Vec3::new(p.x, 0., p.y)).unwrap_or_default();
         let tip = best.map_or_else(|| Vec3::new(aim.x, ground(aim), aim.y), |(_, _, tip)| tip);
         let foot = tip.with_y(ground(tip.xz()));
-        self.environment.last_bolt = Some((frame, tip));
+        self.battle.environment.last_bolt = Some((frame, tip));
         self.surface_impact(foot, 22., super::combat::DamageType::EMP, 70., false, Default::default());
-        self.environment.landscape.ground.deposit(foot.xz(), generals_sim::environment::landscape::Deposit::Heat, 2.6);
-        self.environment.landscape.ground.deposit(foot.xz(), generals_sim::environment::landscape::Deposit::Embers, 1.2);
+        self.battle.environment.landscape.ground.deposit(foot.xz(), generals_sim::environment::landscape::Deposit::Heat, 2.6);
+        self.battle.environment.landscape.ground.deposit(foot.xz(), generals_sim::environment::landscape::Deposit::Embers, 1.2);
     }
 
     #[cfg(test)]
@@ -273,11 +273,11 @@ impl GameLogic {
     pub(in crate::game_logic) fn exchange_atmosphere(
         &mut self, frame: u32, rain: f32, surface_scene: Option<AirScene>,
     ) {
-        if self.environment.atmosphere.is_empty() {
+        if self.battle.environment.atmosphere.is_empty() {
             return;
         }
         let wind = Wind::new(self.prevailing_wind(frame));
-        let mut air = std::mem::take(&mut self.environment.atmosphere);
+        let mut air = std::mem::take(&mut self.battle.environment.atmosphere);
         // Small wisps use the existing local lookup. Large clouds and the
         // surface solver share one registration-ordered set of aircraft.
         let use_wakes = air.parcels().len() > 8;
@@ -317,7 +317,7 @@ impl GameLogic {
         // Collect first: condensate may only affect the next air step.
         if !droplets.is_empty() {
             let (min, max) = self.world_bounds();
-            let terrain = crate::read_or_recover(self.world_services.terrain());
+            let terrain = crate::read_or_recover(self.services.world_services.terrain());
             for (at, water) in droplets {
                 if at.x < min.x || at.z < min.z || at.x >= max.x || at.z >= max.z {
                     continue;
@@ -334,23 +334,23 @@ impl GameLogic {
                 {
                     continue;
                 }
-                self.environment.landscape.ground.settle(at.xz(), ground, water);
+                self.battle.environment.landscape.ground.settle(at.xz(), ground, water);
             }
         }
-        self.environment.atmosphere = air;
+        self.battle.environment.atmosphere = air;
     }
 
     /// A sighting uses each body's height. High lookouts can see over a
     /// low bank of mist without exempting any unit by template name.
     pub(super) fn screened(&self, source: &Object, target: &Object) -> bool {
-        if !self.motion_rules.enhanced()
+        if !self.rules.motion_rules.enhanced()
         {
             return false;
         }
         // Heavy weather lies thickest near the ground: a lookout on a hill
         // still sees over most of a sandstorm.
         let murk = self.sky().murk();
-        if murk == 0. && self.environment.atmosphere.parcels().is_empty() && self.environment.landscape.ground.is_empty() {
+        if murk == 0. && self.battle.environment.atmosphere.parcels().is_empty() && self.battle.environment.landscape.ground.is_empty() {
             return false;
         }
         let eye = |o: &Object| {
@@ -360,21 +360,21 @@ impl GameLogic {
                         .clamp(2., 28.)
         };
         let (a, b) = (eye(source), eye(target));
-        if self.environment.atmosphere.screens(a, b) {
+        if self.battle.environment.atmosphere.screens(a, b) {
             return true;
         }
         let distance = a.distance(b);
         if murk * distance / (1. + (a.y - b.y).abs() * 0.03) > 15. {
             return true;
         }
-        if self.environment.landscape.ground.is_empty() || distance < 18. {
+        if self.battle.environment.landscape.ground.is_empty() || distance < 18. {
             return false;
         }
         let steps = (distance / 10.).ceil().min(64.) as usize;
         let mut optical_depth = 0.;
         for i in 0..steps {
             let at = a.lerp(b, (i as f32 + 0.5) / steps as f32);
-            let cell = self.environment.landscape.ground.sample(at.xz());
+            let cell = self.battle.environment.landscape.ground.sample(at.xz());
             if (at.y - cell.height).abs() < 12. {
                 optical_depth += (cell.smoke + cell.gas * 0.45) * distance / steps as f32;
                 if optical_depth > 15. {
@@ -393,10 +393,10 @@ impl GameLogic {
         at: Vec3,
         source: Pickup,
     ) -> Option<Spray> {
-        if !self.motion_rules.enhanced() || !at.is_finite() {
+        if !self.rules.motion_rules.enhanced() || !at.is_finite() {
             return None;
         }
-        let cell = self.environment.landscape.ground.sample(at.xz());
+        let cell = self.battle.environment.landscape.ground.sample(at.xz());
         let level = if cell.water > 0.2 {
             cell.height
         } else {
@@ -521,12 +521,12 @@ impl GameLogic {
     }
 
     pub(super) fn spray_reaches_fire(&self, point: Vec3, receiver: ObjectId) -> bool {
-        self.motion_rules.enhanced()
-            && self.environment.atmosphere.wets(point, |from| self.fire_air_clear(from, point, receiver))
+        self.rules.motion_rules.enhanced()
+            && self.battle.environment.atmosphere.wets(point, |from| self.fire_air_clear(from, point, receiver))
     }
 
     pub(super) fn ignition_air(&self, point: Vec3, receiver: ObjectId) -> Option<(f32, f32)> {
-        self.environment.atmosphere
+        self.battle.environment.atmosphere
             .ignition_air(point, |from| self.fire_air_clear(from, point, receiver))
     }
 
@@ -556,7 +556,7 @@ impl GameLogic {
         owner: ObjectId,
     ) -> Option<f32> {
         use super::combat::DamageType::*;
-        if !self.motion_rules.enhanced() {
+        if !self.rules.motion_rules.enhanced() {
             return None;
         }
         let explosive = explosive(kind);
@@ -572,19 +572,19 @@ impl GameLogic {
             reach
         };
         if core > 0. && (explosive || shock > 0.) {
-            self.environment.atmosphere
+            self.battle.environment.atmosphere
                 .release_pressure(origin, owner.0, core, damage.max(shock) * 0.5, false);
         }
         // A kinetic round displaces water without gaining a blast radius
         // against trees or pushing other objects as high explosives do.
         if (explosive || kind == ArmorPiercing) && reach > 0. {
-            let terrain = crate::read_or_recover(self.world_services.terrain());
+            let terrain = crate::read_or_recover(self.services.world_services.terrain());
             let source = Pickup::Impact {
                 radius: reach,
                 energy: (damage.max(shock) / 80.).clamp(0., 1.4),
             };
             if let Some(spray) = self.water_pickup(&terrain, origin, source) {
-                spray.release(&mut self.environment.atmosphere, &mut self.environment.landscape.ground);
+                spray.release(&mut self.battle.environment.atmosphere, &mut self.battle.environment.landscape.ground);
             }
         }
         if thermal(kind) {
@@ -596,7 +596,7 @@ impl GameLogic {
     pub(super) fn pressure_at(
         &self, p: Vec3, receiver: Option<ObjectId>, obstacles: Option<&super::StructureAirCache>,
     ) -> Vec3 {
-        self.environment.atmosphere.pressure_at(p, |front| {
+        self.battle.environment.atmosphere.pressure_at(p, |front| {
             self.blast_exposure_at_with_cache(
                 front.origin,
                 front.reach(),
@@ -628,20 +628,20 @@ impl GameLogic {
         let mut drift = Vec3::ZERO;
         if canopy {
             // A canopy goes where the wind goes, against its pilot's wishes.
-            let wind = self.prevailing_wind(self.frame);
+            let wind = self.prevailing_wind(self.timing.frame);
             let slip = wind - o.physical_velocity().xz();
             if wind != Vec2::ZERO {
                 drift = Vec3::new(slip.x, 0., slip.y) * (0.05 * clearance);
             }
         }
         let mut force = Vec3::ZERO;
-        if !self.environment.atmosphere.fronts().is_empty() {
+        if !self.battle.environment.atmosphere.fronts().is_empty() {
             let inertia = o.physics_get_mass().max(1.).sqrt().clamp(1., 4.);
             force = self.pressure_at(p, Some(o.id), None) * (0.006 * clearance * coupling / inertia);
         }
-        let air = &self.environment.atmosphere;
+        let air = &self.battle.environment.atmosphere;
         if !air.parcels().is_empty() {
-            force += air.gust(p, self.frame, |from| self.transport_clear(from, p)) * (0.15 * clearance);
+            force += air.gust(p, self.timing.frame, |from| self.transport_clear(from, p)) * (0.15 * clearance);
         }
         // The engine holds its course against lateral gusts. A canopy has
         // no engine. Both receive the full vertical kick, tuned per frame.
@@ -697,7 +697,7 @@ impl GameLogic {
         owner: ObjectId,
         band: std::ops::Range<f32>,
     ) {
-        if !self.motion_rules.enhanced()
+        if !self.rules.motion_rules.enhanced()
             || !source.is_finite()
             || !amount.is_finite()
             || !radius.is_finite()
@@ -709,10 +709,10 @@ impl GameLogic {
         let spacing = (r / 5.).max(18.);
         let n = (r.min(band.end) / spacing).floor() as i32;
         let range = band.start.powi(2)..band.end.powi(2);
-        let terrain = crate::read_or_recover(self.world_services.terrain());
+        let terrain = crate::read_or_recover(self.services.world_services.terrain());
         let geometry = terrain.geometry();
         let grid = &self.pathfinding_system.grid;
-        let mut air = std::mem::take(&mut self.environment.atmosphere);
+        let mut air = std::mem::take(&mut self.battle.environment.atmosphere);
         for z in -n..=n {
             for x in -n..=n {
                 let offset = Vec3::new(x as f32, 0., z as f32) * spacing;
@@ -739,7 +739,7 @@ impl GameLogic {
                 let reach = if x == 0 && z == 0 {
                     1.
                 } else {
-                    self.tick_work.heat_rays += 1;
+                    self.work.tick_work.heat_rays += 1;
                     self.transmission_over_ground(geometry, from, at, 0.)
                         * Self::wall_transmission(
                             r,
@@ -755,7 +755,7 @@ impl GameLogic {
                 } else if support.layer
                     == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
                 {
-                    self.environment.ground_surface
+                    self.battle.environment.ground_surface
                         .as_ref()
                         .and_then(|g| g.ground_at(at.x, at.z))
                         .map_or(0., |(_, wet)| wet * 0.45)
@@ -764,8 +764,8 @@ impl GameLogic {
                 };
                 let mut vapor = 0.;
                 if support.layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8 {
-                    vapor = self.environment.landscape.ground.evaporate(at.xz(), energy);
-                    self.environment.landscape.ground.deposit(
+                    vapor = self.battle.environment.landscape.ground.evaporate(at.xz(), energy);
+                    self.battle.environment.landscape.ground.deposit(
                         at.xz(),
                         generals_sim::environment::landscape::Deposit::Heat,
                         (energy - vapor) * 0.6,
@@ -788,10 +788,10 @@ impl GameLogic {
                     vapor,
                     ceiling: support.ceiling,
                 }, |a, b| self.transport_clear(a, b));
-                self.tick_work.air_merges += usize::from(air.parcels().len() == previous);
+                self.work.tick_work.air_merges += usize::from(air.parcels().len() == previous);
             }
         }
-        self.environment.atmosphere = air;
+        self.battle.environment.atmosphere = air;
     }
 }
 
@@ -807,7 +807,7 @@ pub(super) fn river(world: &mut GameLogic) {
     water.enabled = true;
     water.set_resolution(32., 32., 10.);
     water.set_height(20.);
-    let mut terrain = world.world_services.terrain().write().unwrap();
+    let mut terrain = world.services.world_services.terrain().write().unwrap();
     assert!(terrain.load_map_geometry(map).is_empty());
     terrain.regions_mut().restore_water_grid_state(water);
 }
@@ -850,18 +850,18 @@ mod tests {
         let mut loaded = GameLogic::new();
         river(&mut game);
         river(&mut loaded);
-        assert!(game.motion_rules.enhanced());
+        assert!(game.rules.motion_rules.enhanced());
         let before = game.logic_crc();
         let at = Vec3::new(105., 20., 105.);
         assert_eq!(
             game.apply_air_impact(at, 10., DamageType::Explosive, 80., 10., ObjectId(11)),
             Some(10.)
         );
-        assert!(!game.environment.atmosphere.parcels().is_empty());
+        assert!(!game.battle.environment.atmosphere.parcels().is_empty());
         assert!(game.spray_reaches_fire(at + Vec3::Y, ObjectId(7)));
         game.heat_surface(at, 10., 36., ObjectId(12));
         assert!(
-            game.environment.atmosphere
+            game.battle.environment.atmosphere
                 .parcels()
                 .iter()
                 .any(|p| p.heat > 0. && p.vapor > 0.)
@@ -874,15 +874,15 @@ mod tests {
         builder
             .restore_from_snapshot(&decoded, &mut loaded)
             .unwrap();
-        assert!(loaded.motion_rules.enhanced());
-        assert_eq!(loaded.environment.atmosphere, game.environment.atmosphere);
-        assert!(!game.environment.landscape.is_empty());
-        assert_eq!(loaded.environment.landscape, game.environment.landscape);
+        assert!(loaded.rules.motion_rules.enhanced());
+        assert_eq!(loaded.battle.environment.atmosphere, game.battle.environment.atmosphere);
+        assert!(!game.battle.environment.landscape.is_empty());
+        assert_eq!(loaded.battle.environment.landscape, game.battle.environment.landscape);
         for i in 1..=6 {
             loaded.advance_landscape(i * 3, 0.);
             game.advance_landscape(i * 3, 0.);
-            assert_eq!(loaded.environment.landscape, game.environment.landscape);
-            assert_eq!(loaded.environment.atmosphere, game.environment.atmosphere);
+            assert_eq!(loaded.battle.environment.landscape, game.battle.environment.landscape);
+            assert_eq!(loaded.battle.environment.atmosphere, game.battle.environment.atmosphere);
         }
     }
 
@@ -892,13 +892,13 @@ mod tests {
         river(&mut game);
         let land = Vec3::new(22., 30., 95.);
         let wet = Vec3::new(105., 30., 95.);
-        game.environment.landscape.ground.deposit(
+        game.battle.environment.landscape.ground.deposit(
             land.xz(),
             generals_sim::environment::landscape::Deposit::Smoke,
             1.,
         );
         for center in [land, wet] {
-            game.environment.atmosphere.emit(Parcel {
+            game.battle.environment.atmosphere.emit(Parcel {
                 smoke: 0.,
                 center,
                 velocity: Vec3::ZERO,
@@ -909,9 +909,9 @@ mod tests {
             });
         }
         game.advance_atmosphere(1, 0.);
-        let patch = game.environment.landscape.ground.sample(land.xz());
+        let patch = game.battle.environment.landscape.ground.sample(land.xz());
         assert!(patch.water > 0. && patch.water <= 0.019 && patch.smoke < 1.);
-        assert_eq!(game.environment.landscape.ground.sample(wet.xz()).water, 0.);
+        assert_eq!(game.battle.environment.landscape.ground.sample(wet.xz()).water, 0.);
     }
 
     #[test]
@@ -922,10 +922,10 @@ mod tests {
             let mut w = GameLogic::new();
             river(&mut w);
             w.apply_air_impact(at + Vec3::Y * 80., 5., kind, 80., 0., ObjectId(3));
-            assert!(w.environment.atmosphere.is_empty());
+            assert!(w.battle.environment.atmosphere.is_empty());
             w.apply_air_impact(at, 5., kind, 80., 0., ObjectId(3));
-            assert!(w.environment.atmosphere.parcels().iter().any(|p| p.vapor > 0.));
-            (w.environment.landscape.clone(), w.environment.atmosphere.clone())
+            assert!(w.battle.environment.atmosphere.parcels().iter().any(|p| p.vapor > 0.));
+            (w.battle.environment.landscape.clone(), w.battle.environment.atmosphere.clone())
         };
         assert_eq!(sample(Laser), sample(Flame));
         assert_eq!(sample(ParticleBeam), sample(Flame));
@@ -946,19 +946,19 @@ mod tests {
                 game.apply_air_impact(point, 5., DamageType::ArmorPiercing, 60., 0., ObjectId(11)),
                 None
             );
-            assert_eq!(game.environment.atmosphere.screens(a, b), point == water);
+            assert_eq!(game.battle.environment.atmosphere.screens(a, b), point == water);
         }
-        assert_eq!(game.environment.atmosphere.parcels().len(), 1);
+        assert_eq!(game.battle.environment.atmosphere.parcels().len(), 1);
         assert!(game.spray_reaches_fire(water + Vec3::Y * 2., ObjectId(7)));
         game.heat_surface(water, 10., 36., ObjectId(12));
-        assert_eq!(game.environment.atmosphere.parcels().len(), 1);
+        assert_eq!(game.battle.environment.atmosphere.parcels().len(), 1);
         assert!(!game.spray_reaches_fire(water + Vec3::Y * 2., ObjectId(7)));
         for tick in 1..=35 {
             game.advance_atmosphere(tick, 0.);
         }
-        assert!(!game.environment.atmosphere.screens(a, b));
+        assert!(!game.battle.environment.atmosphere.screens(a, b));
         assert!(
-            game.environment.atmosphere
+            game.battle.environment.atmosphere
                 .screens(a + Vec3::Y * 40., b + Vec3::Y * 40.)
         );
     }
@@ -967,7 +967,7 @@ mod tests {
     fn hull_wake_conserves_water_and_follows_slide_and_reverse() {
         let mut game = GameLogic::new();
         river(&mut game);
-        let terrain = crate::read_or_recover(game.world_services.terrain());
+        let terrain = crate::read_or_recover(game.services.world_services.terrain());
         let at = Vec3::new(144., 20., 144.);
         let pickup = |point, velocity, radius, ride| {
             game.water_pickup(
@@ -1037,12 +1037,12 @@ mod tests {
             if broken {
                 bridge.cur_damage_state = BodyDamageType::Rubble;
             }
-            game.world_services
+            game.services.world_services
                 .terrain()
                 .write()
                 .unwrap()
                 .prepend_bridge_on_layer(bridge, "RiverBridge".into(), PathfindLayerEnum::Bridge1);
-            let terrain = crate::read_or_recover(game.world_services.terrain());
+            let terrain = crate::read_or_recover(game.services.world_services.terrain());
             for (height, pickup) in [
                 (42., Pickup::Rotor { radius: 42. }),
                 (
@@ -1067,13 +1067,13 @@ mod tests {
     fn dragon_firewall_heats_empty_water_once_per_damage_tick_and_classic_stays_dry() {
         for rule in [MotionRules::Classic, MotionRules::Enhanced] {
             let mut world = GameLogic::new();
-            world.motion_rules = rule;
+            world.rules.motion_rules = rule;
             river(&mut world);
             let mut tank = ThingTemplate::new("ChinaTankDragon");
             tank.add_kind_of(KindOf::Vehicle)
                 .add_kind_of(KindOf::Attackable)
                 .set_health(400.);
-            world.templates.insert("ChinaTankDragon".into(), tank);
+            world.definitions.templates.insert("ChinaTankDragon".into(), tank);
             let source = world
                 .create_object("ChinaTankDragon", Team::China, Vec3::new(20., 20., 100.))
                 .unwrap();
@@ -1081,9 +1081,9 @@ mod tests {
                 .activate_firewall(source, Vec3::new(120., 20., 100.))
                 .unwrap();
             world.update_firewalls().unwrap();
-            let first = world.environment.atmosphere.clone();
+            let first = world.battle.environment.atmosphere.clone();
             world.update_firewalls().unwrap();
-            assert_eq!(first, world.environment.atmosphere);
+            assert_eq!(first, world.battle.environment.atmosphere);
             assert_eq!(
                 first.parcels().iter().any(|p| p.vapor > 0.),
                 rule.enhanced()
@@ -1095,7 +1095,7 @@ mod tests {
                     .all(|p| p.vapor == 0. || p.center.x >= 40.)
             );
             world.reset();
-            assert!(world.environment.atmosphere.parcels().is_empty());
+            assert!(world.battle.environment.atmosphere.parcels().is_empty());
         }
     }
 
@@ -1105,19 +1105,19 @@ mod tests {
         river(&mut world);
         let center = Vec3::new(145., 20., 145.);
         for id in 1..=3 {
-            world.special_power_strikes.spawn_neutron_slow_death_field(
+            world.special_ops.special_power_strikes.spawn_neutron_slow_death_field(
                 ObjectId(id),
                 Team::China,
                 center,
-                world.frame,
+                world.timing.frame,
                 id,
             );
         }
         for tick in 1..=40 {
-            world.frame += 1;
+            world.timing.frame += 1;
             world.update_neutron_slow_death_fields().unwrap();
             let radius = generals_sim::special_power_strikes::neutron_front(tick as f32).0;
-            let air = world.environment.atmosphere.parcels();
+            let air = world.battle.environment.atmosphere.parcels();
             assert!(
                 air.iter()
                     .all(|p| p.center.xz().distance(center.xz()) < radius)
@@ -1127,17 +1127,17 @@ mod tests {
                 assert_eq!(air[0].vapor, 3.);
             }
         }
-        assert_eq!(world.environment.atmosphere.fronts().len(), 3);
-        assert!(world.environment.atmosphere.fronts().iter().all(|f| f.nuclear));
+        assert_eq!(world.battle.environment.atmosphere.fronts().len(), 3);
+        assert!(world.battle.environment.atmosphere.fronts().iter().all(|f| f.nuclear));
         let mut reference = GameLogic::new();
         river(&mut reference);
         for id in 1..=3 {
             reference.heat_surface(center, GameLogic::neutron_reach(), 3500., ObjectId(id));
         }
-        assert_eq!(world.environment.atmosphere.losses(), reference.environment.atmosphere.losses());
-        let air = world.environment.atmosphere.parcels();
-        assert_eq!(air.len(), reference.environment.atmosphere.parcels().len());
-        for (p, q) in air.iter().zip(reference.environment.atmosphere.parcels()) {
+        assert_eq!(world.battle.environment.atmosphere.losses(), reference.battle.environment.atmosphere.losses());
+        let air = world.battle.environment.atmosphere.parcels();
+        assert_eq!(air.len(), reference.battle.environment.atmosphere.parcels().len());
+        for (p, q) in air.iter().zip(reference.battle.environment.atmosphere.parcels()) {
             assert_eq!((p.center, p.vapor, p.heat), (q.center, q.vapor, q.heat));
         }
     }
@@ -1150,7 +1150,7 @@ mod tests {
         river(&mut live);
         let builder = crate::save_load::SnapshotBuilder::new();
         let advance = |world: &mut GameLogic, tick: u32| {
-            world.frame = tick;
+            world.timing.frame = tick;
             let at = Vec3::new(110. + tick as f32, 20., 105.);
             if matches!(tick, 1 | 3 | 7) {
                 world.apply_air_impact(at, 18., DamageType::Explosive, 90., 10., ObjectId(tick));
@@ -1172,33 +1172,33 @@ mod tests {
             advance(&mut live, tick);
             advance(&mut resumed, tick);
             assert_eq!(
-                live.logic_random.seed_words(),
-                resumed.logic_random.seed_words(),
+                live.timing.logic_random.seed_words(),
+                resumed.timing.logic_random.seed_words(),
                 "RNG tick {tick}"
             );
             assert_eq!(
-                live.environment.atmosphere.fronts(),
-                resumed.environment.atmosphere.fronts(),
+                live.battle.environment.atmosphere.fronts(),
+                resumed.battle.environment.atmosphere.fronts(),
                 "pressure tick {tick}"
             );
             assert_eq!(
-                live.environment.atmosphere.parcels(),
-                resumed.environment.atmosphere.parcels(),
+                live.battle.environment.atmosphere.parcels(),
+                resumed.battle.environment.atmosphere.parcels(),
                 "air tick {tick}"
             );
             assert_eq!(
-                live.environment.atmosphere.losses(),
-                resumed.environment.atmosphere.losses(),
+                live.battle.environment.atmosphere.losses(),
+                resumed.battle.environment.atmosphere.losses(),
                 "water tick {tick}"
             );
-            assert_eq!(live.environment.landscape, resumed.environment.landscape, "ground tick {tick}");
+            assert_eq!(live.battle.environment.landscape, resumed.battle.environment.landscape, "ground tick {tick}");
             assert_eq!(
                 live.continuation_crc(),
                 resumed.continuation_crc(),
                 "world tick {tick}"
             );
         }
-        assert!(!live.environment.atmosphere.parcels().is_empty());
+        assert!(!live.battle.environment.atmosphere.parcels().is_empty());
     }
 
     #[test]
@@ -1210,22 +1210,22 @@ mod tests {
         let dry = Vec3::new(20., 23., 100.);
         let before = world.logic_crc();
         world.heat_surface(dry, 8., 20., ObjectId(9));
-        assert!(world.environment.atmosphere.parcels().iter().all(|p| p.vapor == 0.));
+        assert!(world.battle.environment.atmosphere.parcels().iter().all(|p| p.vapor == 0.));
         world.heat_surface(dry, 90., 60., ObjectId(9));
-        assert!(world.environment.atmosphere.parcels().iter().any(|p| p.vapor > 0.));
+        assert!(world.battle.environment.atmosphere.parcels().iter().any(|p| p.vapor > 0.));
         assert_ne!(before, world.logic_crc());
-        assert!(other.environment.atmosphere.parcels().is_empty());
+        assert!(other.battle.environment.atmosphere.parcels().is_empty());
         let builder = crate::save_load::SnapshotBuilder::new();
         let snapshot = builder.create_world_snapshot(&world).unwrap();
         let bytes = generals_save::codec::encode(&snapshot).unwrap();
         let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
         builder.restore_from_snapshot(&decoded, &mut other).unwrap();
-        assert_eq!(world.environment.atmosphere, other.environment.atmosphere);
+        assert_eq!(world.battle.environment.atmosphere, other.battle.environment.atmosphere);
         for frame in 1..=300 {
             world.advance_atmosphere(frame, 0.);
             other.advance_atmosphere(frame, 0.);
-            assert_eq!(world.environment.atmosphere, other.environment.atmosphere);
+            assert_eq!(world.battle.environment.atmosphere, other.battle.environment.atmosphere);
         }
-        assert!(world.environment.atmosphere.parcels().is_empty());
+        assert!(world.battle.environment.atmosphere.parcels().is_empty());
     }
 }

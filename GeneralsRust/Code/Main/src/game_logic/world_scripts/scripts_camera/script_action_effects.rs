@@ -18,16 +18,16 @@ impl GameLogic {
             return;
         };
         // Catch up detached/headless intent on the next receiving Client loan.
-        ui.weather_visible(self.environment.weather_state.visible);
-        for enabled in std::mem::take(&mut self.session_view.pending_letterbox_visibility) {
+        ui.weather_visible(self.battle.environment.weather_state.visible);
+        for enabled in std::mem::take(&mut self.view.session_view.pending_letterbox_visibility) {
             ui.letterbox(
-                &mut self.session_view.camera,
+                &mut self.view.session_view.camera,
                 enabled,
-                matches!(self.match_rules.game_mode, GameMode::Replay),
+                matches!(self.rules.match_rules.game_mode, GameMode::Replay),
                 game_engine::common::thing::receiving_module_content::UpgradeTooltipSource::Receiving(&upgrade_observer),
                 game_ending,
             );
-            self.session_view
+            self.view.session_view
                 .letterbox_visibility_delivered_since_present = true;
         }
     }
@@ -35,13 +35,13 @@ impl GameLogic {
     fn admit_script_letterbox_state(&mut self, enabled: bool) {
         // W3DDisplay.cpp:2092: only a transition changes the zoom limit. This
         // runs at the authored action, before another action may move the view.
-        if self.cinematics.cinematic_letterbox != enabled {
-            self.session_view
+        if self.mission.cinematics.cinematic_letterbox != enabled {
+            self.view.session_view
                 .camera
                 .native_camera
                 .set_zoom_limited(!enabled);
         }
-        self.cinematics.cinematic_letterbox = enabled;
+        self.mission.cinematics.cinematic_letterbox = enabled;
     }
 
     #[cfg(test)]
@@ -62,7 +62,7 @@ impl GameLogic {
     }
 
     pub(super) fn apply_script_action_requests_with_effects(&mut self, interpreter: Option<crate::game_logic::ScriptExecution<'_>>, mut ui: crate::game_logic::ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
-        if self.scripting.mission_scripts.try_skip_empty_action_requests() {
+        if self.scenario.scripting.mission_scripts.try_skip_empty_action_requests() {
             return Ok(());
         }
         self.with_own_services_mut(|this| this.apply_script_action_requests_with_effects_bound(interpreter, ui))
@@ -76,7 +76,7 @@ impl GameLogic {
                 })
                 .expect("script action delivery owns its receiving interpreter");
         };
-        self.scripting.mission_scripts.begin_action_request_flush();
+        self.scenario.scripting.mission_scripts.begin_action_request_flush();
         // This boundary can be reached without a HostScriptExecutionDriver.
         // Preserve the exact supplied interpreter through every nested effect.
         let mut receiving_ui = ui.reborrow();
@@ -84,36 +84,36 @@ impl GameLogic {
             Some(interpreter);
         let mut ui = receiving_ui;
         if let Some(native_ui) = ui.ui.as_deref_mut() {
-            self.scripting.mission_scripts
+            self.scenario.scripting.mission_scripts
                 .deliver_win_lose_window_actions(native_ui)?;
         } else {
             // Headless interpreter calls have no native window owner; discard
             // only these presentation requests, without retaining stale work.
-            drop(self.scripting.mission_scripts.drain_win_lose_window_actions());
+            drop(self.scenario.scripting.mission_scripts.drain_win_lose_window_actions());
         }
         self.apply_host_loco_set_script_requests_with_effects(&mut ui)?;
 
         self.drain_warehouse_script_set_values_with_effects(&mut ui);
 
-        for label in self.scripting.mission_scripts.drain_messages() {
+        for label in self.scenario.scripting.mission_scripts.drain_messages() {
             // C++ InGameUI::message(label) fetches the label from the receiving
             // GameText before displaying it.
             let msg = match ui.ui.as_deref_mut() {
                 Some(native_ui) => native_ui.game_text(&label)?,
                 None => label,
             };
-            self.scripting.script_broadcasts.push(ScriptBroadcast {
+            self.scenario.scripting.script_broadcasts.push(ScriptBroadcast {
                 text: msg.clone(),
                 expires_at: self.get_total_play_time() + SCRIPT_BROADCAST_DURATION,
             });
-            self.scripting.new_script_messages.push(msg);
+            self.scenario.scripting.new_script_messages.push(msg);
         }
 
-        for sound in self.scripting.mission_scripts.drain_sounds() {
+        for sound in self.scenario.scripting.mission_scripts.drain_sounds() {
             self.play_ui_sound(&sound);
         }
 
-        for sound in self.scripting.mission_scripts.drain_sound_events() {
+        for sound in self.scenario.scripting.mission_scripts.drain_sound_events() {
             let translated = translate_audio_event(&sound.sound_name);
             let mut event = AudioEventRequest::new(translated);
             if let Some(pos) = sound.position {
@@ -122,16 +122,16 @@ impl GameLogic {
             self.queue_audio_event(event);
         }
 
-        let camera_focus = self.scripting.mission_scripts.take_camera_focus_requests();
+        let camera_focus = self.scenario.scripting.mission_scripts.take_camera_focus_requests();
         for camera_target in camera_focus.moves {
             self.request_camera_focus_with_effects(camera_target, &mut ui)?;
         }
 
         if !camera_focus.move_to_selection.is_empty() {
             // C++ cameraModFinalMoveTo does not alter an active rotate.
-            if !self.session_view.camera.rotation_registers.active() {
+            if !self.view.session_view.camera.rotation_registers.active() {
                 if let Some(center) = self.selected_objects_center_for_local_player() {
-                    self.session_view.scripted.motion.final_move_to(
+                    self.view.session_view.scripted.motion.final_move_to(
                         crate::presentation_frame::waypoint::Point::from_world(center),
                     );
                 }
@@ -140,7 +140,7 @@ impl GameLogic {
 
         if !camera_focus.move_home.is_empty() {
             if let Some(home) = self.local_player_camera_home_position() {
-                self.session_view.scripted.camera_follow_target = None;
+                self.view.session_view.scripted.camera_follow_target = None;
                 self.request_camera_focus_with_effects(home, &mut ui)?;
             }
         }
@@ -150,14 +150,14 @@ impl GameLogic {
                 (last.object_id != 0).then_some(ObjectId(last.object_id)),
             );
             if last.object_id != 0 && last.snap_to_unit {
-                self.session_view.camera.camera_follow_snap_immediate = true;
+                self.view.session_view.camera.camera_follow_snap_immediate = true;
             }
         }
         if let Some(last) = camera_focus.tethers.into_iter().last() {
             self.set_camera_tether_object(ObjectId(last.object_id), last.snap_to_unit, last.play);
         }
 
-        let timing = self.scripting.mission_scripts.take_camera_timing_requests();
+        let timing = self.scenario.scripting.mission_scripts.take_camera_timing_requests();
         if timing.freeze_camera_time {
             self.apply_script_camera_mod_freeze_time();
         }
@@ -171,14 +171,14 @@ impl GameLogic {
             self.apply_visual_speed_multiplier(&last);
         }
         if let Some(last) = timing.freeze_script_time {
-            self.script_view.script_time_frozen_by_script = last;
+            self.mission.script_view.script_time_frozen_by_script = last;
         }
         if let Some(last) = timing.fps_limit {
             self.apply_set_fps_limit(&last);
         }
 
         if let Some(last) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_camera_move_to()
             .into_iter()
             .last()
@@ -187,7 +187,7 @@ impl GameLogic {
         }
 
         if let Some(last) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_camera_path_moves()
             .into_iter()
             .last()
@@ -196,7 +196,7 @@ impl GameLogic {
         }
 
         if let Some(last) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_camera_set_default_requests()
             .into_iter()
             .last()
@@ -206,39 +206,39 @@ impl GameLogic {
         }
 
         if let Some(last) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_camera_slave_mode_enable_requests()
             .into_iter()
             .last()
         {
-            self.session_view.camera.camera_slave_mode = Some(last.clone());
-            self.script_view.pending_camera_slave_mode_enable = Some(last);
-            self.script_view.pending_camera_slave_mode_disable = false;
+            self.view.session_view.camera.camera_slave_mode = Some(last.clone());
+            self.mission.script_view.pending_camera_slave_mode_enable = Some(last);
+            self.mission.script_view.pending_camera_slave_mode_disable = false;
         }
 
         if !self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_camera_slave_mode_disable_requests()
             .is_empty()
         {
-            self.session_view.camera.camera_slave_mode = None;
-            self.script_view.pending_camera_slave_mode_enable = None;
-            self.script_view.pending_camera_slave_mode_disable = true;
+            self.view.session_view.camera.camera_slave_mode = None;
+            self.mission.script_view.pending_camera_slave_mode_enable = None;
+            self.mission.script_view.pending_camera_slave_mode_disable = true;
         }
 
         // Retained standalone hooks meet the same receiving action boundary.
         // New borrowed ScreenShake already applied directly and queues nothing.
-        for request in self.scripting.mission_scripts.drain_screen_shake_requests() {
+        for request in self.scenario.scripting.mission_scripts.drain_screen_shake_requests() {
             self.admit_script_screen_shake(request.intensity);
         }
 
-        let camera_shakers = self.scripting.mission_scripts.drain_camera_add_shaker_requests();
+        let camera_shakers = self.scenario.scripting.mission_scripts.drain_camera_add_shaker_requests();
         if !camera_shakers.is_empty() {
-            self.script_view.pending_camera_add_shakers.extend(camera_shakers);
+            self.mission.script_view.pending_camera_add_shakers.extend(camera_shakers);
         }
 
         if let Some(last) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_camera_resets()
             .into_iter()
             .last()
@@ -247,37 +247,37 @@ impl GameLogic {
         }
 
         if let Some(last) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_camera_zoom_requests()
             .into_iter()
             .last()
         {
-            self.session_view.camera.install_zoom(
+            self.view.session_view.camera.install_zoom(
                 last.zoom,
                 last.duration_seconds,
                 last.ease_in_seconds,
                 last.ease_out_seconds,
             );
-            self.script_view.pending_camera_zoom = Some(last);
+            self.mission.script_view.pending_camera_zoom = Some(last);
         }
 
         if let Some(last) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_camera_pitch_requests()
             .into_iter()
             .last()
         {
-            self.session_view.camera.install_pitch(
+            self.view.session_view.camera.install_pitch(
                 last.pitch,
                 last.duration_seconds,
                 last.ease_in_seconds,
                 last.ease_out_seconds,
             );
-            self.script_view.pending_camera_pitch = Some(last);
+            self.mission.script_view.pending_camera_pitch = Some(last);
         }
 
         if let Some(last) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_camera_rotate_requests()
             .into_iter()
             .last()
@@ -285,20 +285,20 @@ impl GameLogic {
             // C++ rotateCamera replaces any current animation. FREEZE_ANGLE only
             // pins the in-flight move/path and must not swallow later rotates.
 
-            self.session_view.install_rotate(
+            self.view.session_view.install_rotate(
                 last.rotations,
                 last.duration_seconds,
                 last.ease_in_seconds,
                 last.ease_out_seconds,
-                self.script_view.visual_speed_multiplier,
+                self.mission.script_view.visual_speed_multiplier,
             );
-            self.script_view.pending_camera_rotate = Some(last);
+            self.mission.script_view.pending_camera_rotate = Some(last);
         }
 
         // C++ mods apply to the in-flight animation. Drain MOVE/PATH/RESET/ROTATE
         // first so same-frame ROTATE_CAMERA + CAMERA_MOD_FREEZE_ANGLE pins yaw.
         if !self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_camera_mod_freeze_angle_requests()
             .is_empty()
         {
@@ -306,7 +306,7 @@ impl GameLogic {
         }
 
         if let Some(last) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_camera_mod_final_zoom_requests()
             .into_iter()
             .last()
@@ -315,7 +315,7 @@ impl GameLogic {
         }
 
         if let Some(last) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_camera_mod_final_pitch_requests()
             .into_iter()
             .last()
@@ -324,12 +324,12 @@ impl GameLogic {
         }
 
         if let Some(last) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_camera_setup_requests()
             .into_iter()
             .last()
         {
-            self.session_view.scripted.camera_follow_target = None;
+            self.view.session_view.scripted.camera_follow_target = None;
             // ScriptActions::doSetupCamera performs the original zero-ms
             // waypoint admission, then modifies that same live path in order.
             self.start_camera_move_to(CameraMoveToRequest {
@@ -345,26 +345,26 @@ impl GameLogic {
         }
 
         if let Some(last) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_camera_look_toward_waypoint_requests()
             .into_iter()
             .last()
         {
-            if self.session_view.install_look_toward(
-                self.session_view.target,
+            if self.view.session_view.install_look_toward(
+                self.view.session_view.target,
                 last.position,
                 last.duration_seconds,
                 last.ease_in_seconds,
                 last.ease_out_seconds,
                 last.reverse_rotation,
-                self.script_view.visual_speed_multiplier,
+                self.mission.script_view.visual_speed_multiplier,
             ) {
-                self.script_view.pending_camera_rotate = None;
-                self.script_view.pending_camera_look_toward = Some(last);
+                self.mission.script_view.pending_camera_rotate = None;
+                self.mission.script_view.pending_camera_look_toward = Some(last);
             }
         }
         if let Some(last) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_camera_look_toward_object_requests()
             .into_iter()
             .last()
@@ -374,7 +374,7 @@ impl GameLogic {
                 .get(&ObjectId(last.object_id))
                 .map(|obj| obj.get_position())
             {
-                self.script_view.pending_camera_rotate = None;
+                self.mission.script_view.pending_camera_rotate = None;
                 self.install_camera_object_tracking(
                     last.object_id,
                     last.duration_seconds,
@@ -382,7 +382,7 @@ impl GameLogic {
                     last.ease_in_seconds,
                     last.ease_out_seconds,
                 );
-                self.script_view.pending_camera_look_toward = Some(CameraLookTowardWaypointRequest {
+                self.mission.script_view.pending_camera_look_toward = Some(CameraLookTowardWaypointRequest {
                     position,
                     duration_seconds: last.duration_seconds,
                     ease_in_seconds: last.ease_in_seconds,
@@ -398,7 +398,7 @@ impl GameLogic {
         }
 
         if let Some(last) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_camera_mod_look_toward_requests()
             .into_iter()
             .last()
@@ -407,7 +407,7 @@ impl GameLogic {
         }
 
         if let Some(last) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_camera_mod_final_look_toward_requests()
             .into_iter()
             .last()
@@ -416,24 +416,24 @@ impl GameLogic {
         }
 
         self.deliver_pending_script_ui(&mut ui);
-        for last in self.scripting.mission_scripts.drain_letterbox_events() {
+        for last in self.scenario.scripting.mission_scripts.drain_letterbox_events() {
             if let Some(ui) = ui.ui.as_mut() {
                 let upgrade_observer = self.receiving_upgrade_tooltip_observer();
                 ui.letterbox(
-                    &mut self.session_view.camera,
+                    &mut self.view.session_view.camera,
                     last,
-                    matches!(self.match_rules.game_mode, GameMode::Replay),
+                    matches!(self.rules.match_rules.game_mode, GameMode::Replay),
                     game_engine::common::thing::receiving_module_content::UpgradeTooltipSource::Receiving(&upgrade_observer),
                     interpreter.is_game_ending(),
                 );
-                self.session_view
+                self.view.session_view
                     .letterbox_visibility_delivered_since_present = true;
                 self.admit_script_letterbox_state(last);
                 continue;
             }
             // Unmigrated callback roots still deliver through the explicit
             // pending output. Do not replay synchronously delivered effects.
-            self.session_view.pending_letterbox_visibility.push(last);
+            self.view.session_view.pending_letterbox_visibility.push(last);
             self.admit_script_letterbox_state(last);
             // A detached operation has no WND capability. Its existing pending
             // presentation output is admitted by the receiving UI boundary;
@@ -441,7 +441,7 @@ impl GameLogic {
         }
 
         if let Some((label, font, duration_seconds)) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_cinematic_text()
             .into_iter()
             .last()
@@ -453,48 +453,48 @@ impl GameLogic {
                 None => label,
             };
             let duration = (duration_seconds as f32).max(0.0);
-            self.cinematics.cinematic_text = Some((text, self.get_total_play_time() + duration));
-            self.cinematics.cinematic_font = if font.is_empty() { None } else { Some(font) };
+            self.mission.cinematics.cinematic_text = Some((text, self.get_total_play_time() + duration));
+            self.mission.cinematics.cinematic_font = if font.is_empty() { None } else { Some(font) };
         }
 
         if let Some(last) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_military_captions()
             .into_iter()
             .last()
         {
             let duration = Self::military_caption_duration_seconds(last.duration_ms);
-            self.cinematics.military_caption = Some((last.text, self.get_total_play_time() + duration));
+            self.mission.cinematics.military_caption = Some((last.text, self.get_total_play_time() + duration));
         }
 
         if let Some(movie) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_movie_requests()
             .into_iter()
             .last()
         {
-            self.cinematics.pending_movie = Some(movie.clone());
-            self.scripting.script_broadcasts.push(ScriptBroadcast {
+            self.mission.cinematics.pending_movie = Some(movie.clone());
+            self.scenario.scripting.script_broadcasts.push(ScriptBroadcast {
                 text: format!("Movie requested: {}", movie),
                 expires_at: self.get_total_play_time() + SCRIPT_BROADCAST_DURATION,
             });
         }
 
         if let Some(movie) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_radar_movie_requests()
             .into_iter()
             .last()
         {
-            self.cinematics.pending_radar_movie = Some(movie);
+            self.mission.cinematics.pending_radar_movie = Some(movie);
         }
 
-        for update in self.scripting.mission_scripts.drain_objective_updates() {
+        for update in self.scenario.scripting.mission_scripts.drain_objective_updates() {
             self.apply_script_objective_update(update);
         }
 
-        for effect in self.scripting.mission_scripts.drain_effect_requests() {
-            self.scripting.script_broadcasts.push(ScriptBroadcast {
+        for effect in self.scenario.scripting.mission_scripts.drain_effect_requests() {
+            self.scenario.scripting.script_broadcasts.push(ScriptBroadcast {
                 text: format!(
                     "Effect '{}' at ({:.0}, {:.0}, {:.0})",
                     effect.effect_type, effect.position.x, effect.position.y, effect.position.z
@@ -504,25 +504,25 @@ impl GameLogic {
         }
 
         if let Some(enabled) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_radar_enabled_updates()
             .into_iter()
             .last()
         {
-            self.cinematics.radar_enabled = enabled;
+            self.mission.cinematics.radar_enabled = enabled;
         }
 
         if let Some(forced) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_radar_forced_updates()
             .into_iter()
             .last()
         {
-            self.cinematics.radar_forced = forced;
+            self.mission.cinematics.radar_forced = forced;
         }
 
         if let Some(visible) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_weather_visibility_updates()
             .into_iter()
             .last()
@@ -533,7 +533,7 @@ impl GameLogic {
             }
         }
 
-        let popup_messages = self.scripting.mission_scripts.drain_popup_message_requests();
+        let popup_messages = self.scenario.scripting.mission_scripts.drain_popup_message_requests();
         if !popup_messages.is_empty() {
             // C++ InGameUI owns one popup layout: every new popup replaces the
             // previously visible one.  Keep only the newest presentation
@@ -546,44 +546,44 @@ impl GameLogic {
 
             for popup in popup_messages {
                 if popup.pause_music {
-                    self.cinematics.pending_music_stop = true;
+                    self.mission.cinematics.pending_music_stop = true;
                 }
-                self.scripting.script_broadcasts.push(ScriptBroadcast {
+                self.scenario.scripting.script_broadcasts.push(ScriptBroadcast {
                     text: popup.message.clone(),
                     expires_at: self.get_total_play_time() + SCRIPT_BROADCAST_DURATION,
                 });
-                self.scripting.new_script_messages.push(popup.message.clone());
+                self.scenario.scripting.new_script_messages.push(popup.message.clone());
             }
 
-            self.script_view.pending_popup_messages.clear();
+            self.mission.script_view.pending_popup_messages.clear();
             if let Some(active_popup) = active_popup {
-                self.script_view.pending_popup_messages.push(active_popup);
+                self.mission.script_view.pending_popup_messages.push(active_popup);
             }
         }
 
         // These consecutive consumers only mutate concrete view/presentation
         // values; none reenter the hook producers. Preserve the original late
         // capture boundary and guardband -> BW -> skybox -> blur effect order.
-        let camera_view = self.scripting.mission_scripts.take_camera_view_requests();
+        let camera_view = self.scenario.scripting.mission_scripts.take_camera_view_requests();
         if let Some(last) = camera_view.guardbands.into_iter().last() {
             self.queue_pending_view_guardband(last.x_bias, last.y_bias);
         }
 
         if let Some(last) = camera_view.bw_modes.into_iter().last() {
             #[cfg(feature = "game_client")]
-            self.session_view.apply_bw(last.enabled, last.frames);
+            self.view.session_view.apply_bw(last.enabled, last.frames);
             // Compatibility notification only; GPU observes session_view.filter.
-            self.script_view.pending_camera_bw_mode = Some(last);
+            self.mission.script_view.pending_camera_bw_mode = Some(last);
         }
 
         if let Some(enabled) = camera_view.skybox_enabled.into_iter().last() {
-            self.script_hud.script_skybox_enabled = enabled;
+            self.mission.script_hud.script_skybox_enabled = enabled;
         }
 
         for request in camera_view.motion_blur {
             #[cfg(feature = "game_client")]
-            if let Some(position) = self.session_view.apply_motion_blur(&request) {
-                self.session_view.scripted.camera_follow_target = None;
+            if let Some(position) = self.view.session_view.apply_motion_blur(&request) {
+                self.view.session_view.scripted.camera_follow_target = None;
                 self.request_camera_focus_with_effects(position, &mut ui)?;
             }
             #[cfg(not(feature = "game_client"))]
@@ -591,23 +591,23 @@ impl GameLogic {
                 self.session_view.scripted.camera_follow_target = None;
                 self.request_camera_focus_with_effects(*position, &mut ui)?;
             }
-            self.script_view.pending_camera_motion_blur.push(request);
+            self.mission.script_view.pending_camera_motion_blur.push(request);
         }
 
-        for flash in self.scripting.mission_scripts.drain_cameo_flash_requests() {
+        for flash in self.scenario.scripting.mission_scripts.drain_cameo_flash_requests() {
             if let Some(native_ui) = ui.ui.as_deref_mut() {
                 native_ui.cameo_flash(&flash.command_button_name, flash.flash_count);
             }
             let script_actions = gamelogic::helpers::ClientVisualHandle::new(std::sync::Arc::clone(
-                &self.world_services,
+                &self.services.world_services,
             ))
             .script_action_port();
             script_actions.queue_cameo_flash(&flash.command_button_name, flash.flash_count);
-            self.script_hud.script_cameo_flash_count
+            self.mission.script_hud.script_cameo_flash_count
                 .insert(flash.command_button_name, flash.flash_count);
         }
 
-        for mutation in self.scripting.mission_scripts.drain_named_timer_mutations() {
+        for mutation in self.scenario.scripting.mission_scripts.drain_named_timer_mutations() {
             match mutation {
                 NamedTimerMutation::Add {
                     name,
@@ -622,7 +622,7 @@ impl GameLogic {
                     };
                     if let Some(native_ui) = ui.ui.as_deref_mut() {
                         let counters = self
-                            .script_hud.script_named_timers
+                            .mission.script_hud.script_named_timers
                             .keys()
                             .chain(std::iter::once(&name))
                             .filter_map(|name| {
@@ -637,20 +637,20 @@ impl GameLogic {
                         native_ui.observe_named_timer_counters(counters);
                         native_ui.add_named_timer(&name, &text, countdown);
                     }
-                    self.script_hud.script_named_timers.insert(name, (text, countdown));
+                    self.mission.script_hud.script_named_timers.insert(name, (text, countdown));
                 }
                 NamedTimerMutation::Remove { name } => {
                     if let Some(native_ui) = ui.ui.as_deref_mut() {
                         native_ui.remove_named_timer(&name);
                     }
-                    self.script_hud.script_named_timers.remove(&name);
+                    self.mission.script_hud.script_named_timers.remove(&name);
                 }
             }
         }
 
         if let Some(native_ui) = ui.ui.as_deref_mut() {
             let counters = self
-                .script_hud.script_named_timers
+                .mission.script_hud.script_named_timers
                 .keys()
                 .filter_map(|name| {
                     interpreter
@@ -665,7 +665,7 @@ impl GameLogic {
         }
 
         if let Some(show) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_named_timer_display_updates()
             .into_iter()
             .last()
@@ -673,11 +673,11 @@ impl GameLogic {
             if let Some(native_ui) = ui.ui.as_deref_mut() {
                 native_ui.show_named_timer_display(show);
             }
-            self.script_hud.script_named_timer_display_shown = show;
+            self.mission.script_hud.script_named_timer_display_shown = show;
         }
 
         if let Some(enabled) = self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_superweapon_display_enabled_updates()
             .into_iter()
             .last()
@@ -686,11 +686,11 @@ impl GameLogic {
             game_client::core::script_action_handler::script_set_superweapon_display_enabled(
                 enabled,
             );
-            self.script_hud.script_superweapon_display_enabled = enabled;
+            self.mission.script_hud.script_superweapon_display_enabled = enabled;
         }
 
         for mutation in self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_superweapon_object_display_mutations()
         {
             match mutation {
@@ -699,7 +699,7 @@ impl GameLogic {
                     game_client::core::script_action_handler::script_hide_object_superweapon_display(
                         object_id as generals_game_domain::primitives::ObjectID,
                     );
-                    self.script_hud.script_superweapon_hidden_objects
+                    self.mission.script_hud.script_superweapon_hidden_objects
                         .insert(ObjectId(object_id));
                 }
                 SuperweaponObjectDisplayMutation::Show { object_id } => {
@@ -707,14 +707,14 @@ impl GameLogic {
                     game_client::core::script_action_handler::script_show_object_superweapon_display(
                         object_id as generals_game_domain::primitives::ObjectID,
                     );
-                    self.script_hud.script_superweapon_hidden_objects
+                    self.mission.script_hud.script_superweapon_hidden_objects
                         .remove(&ObjectId(object_id));
                 }
             }
         }
 
         for mutation in self
-            .scripting.mission_scripts
+            .scenario.scripting.mission_scripts
             .drain_named_special_power_countdown_mutations()
         {
             let _ = self.script_named_special_power_countdown(
@@ -725,14 +725,14 @@ impl GameLogic {
             );
         }
 
-        if !self.scripting.mission_scripts.drain_music_stop_requests().is_empty() {
-            self.cinematics.pending_music_stop = true;
+        if !self.scenario.scripting.mission_scripts.drain_music_stop_requests().is_empty() {
+            self.mission.cinematics.pending_music_stop = true;
         }
 
         #[cfg(feature = "game_client")]
         {
             if let Some(amount) = self
-                .scripting.mission_scripts
+                .scenario.scripting.mission_scripts
                 .drain_oversize_terrain_requests()
                 .into_iter()
                 .last()
@@ -743,20 +743,20 @@ impl GameLogic {
             }
 
             if let Some(level) = self
-                .scripting.mission_scripts
+                .scenario.scripting.mission_scripts
                 .drain_border_shroud_levels()
                 .into_iter()
                 .last()
             {
-                self.session_view.border_shroud_level = Some(level);
+                self.view.session_view.border_shroud_level = Some(level);
             }
         }
         Ok(())
     }
 
     fn install_owned_final_zoom(&mut self, factor: f32, ease_in: f32, ease_out: f32) {
-        if !self.session_view.scripted.motion.active
-            && !self.session_view.camera.rotation_registers.active()
+        if !self.view.session_view.scripted.motion.active
+            && !self.view.session_view.camera.rotation_registers.active()
         {
             return;
         }
@@ -764,12 +764,12 @@ impl GameLogic {
         // instant path still admits final axes after its terminal crossing;
         // scalar admission performs the original minimum-one-ms handling.
         let remaining = self.script_camera_remaining_seconds();
-        let target = if self.session_view.scripted.motion.active {
-            self.session_view.scripted.motion.points
-                [self.session_view.scripted.motion.num_waypoints]
+        let target = if self.view.session_view.scripted.motion.active {
+            self.view.session_view.scripted.motion.points
+                [self.view.session_view.scripted.motion.num_waypoints]
                 .world()
         } else {
-            self.session_view.target
+            self.view.session_view.target
         };
         let Some(max_zoom) = self.owned_script_camera_max_zoom_at(target) else {
             return;
@@ -780,17 +780,17 @@ impl GameLogic {
             ease_in_seconds: remaining * ease_in,
             ease_out_seconds: remaining * ease_out,
         };
-        self.session_view.camera.install_zoom(
+        self.view.session_view.camera.install_zoom(
             request.zoom,
             request.duration_seconds,
             request.ease_in_seconds,
             request.ease_out_seconds,
         );
-        self.script_view.pending_camera_zoom = Some(request);
+        self.mission.script_view.pending_camera_zoom = Some(request);
     }
     fn install_owned_final_pitch(&mut self, pitch: f32, ease_in: f32, ease_out: f32) {
-        if !self.session_view.scripted.motion.active
-            && !self.session_view.camera.rotation_registers.active()
+        if !self.view.session_view.scripted.motion.active
+            && !self.view.session_view.camera.rotation_registers.active()
         {
             return;
         }
@@ -804,13 +804,13 @@ impl GameLogic {
             ease_in_seconds: remaining * ease_in,
             ease_out_seconds: remaining * ease_out,
         };
-        self.session_view.camera.install_pitch(
+        self.view.session_view.camera.install_pitch(
             request.pitch,
             request.duration_seconds,
             request.ease_in_seconds,
             request.ease_out_seconds,
         );
-        self.script_view.pending_camera_pitch = Some(request);
+        self.mission.script_view.pending_camera_pitch = Some(request);
     }
 }
 

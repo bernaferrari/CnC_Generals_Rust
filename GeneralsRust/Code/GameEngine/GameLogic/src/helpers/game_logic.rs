@@ -299,7 +299,7 @@ impl TheGameLogic {
         if let Some(data) = get_engine_global_data() {
             let mut data = data.write();
             if !data.pending_file.is_empty() {
-                data.map_name = data.pending_file.clone();
+                data.files.map_name = data.pending_file.clone();
                 data.pending_file.clear();
             }
         }
@@ -330,7 +330,7 @@ impl TheGameLogic {
         Self::clear_start_new_game_request();
 
         let map_path = get_engine_global_data()
-            .map(|data| data.read().map_name.clone())
+            .map(|data| data.read().files.map_name.clone())
             .unwrap_or_default();
 
         if map_path.is_empty() {
@@ -480,7 +480,7 @@ impl TheGameLogic {
         }
 
         let has_initial_file = get_engine_global_data()
-            .map(|data| !data.read().initial_file.is_empty())
+            .map(|data| !data.read().files.initial_file.is_empty())
             .unwrap_or(false);
         if has_initial_file {
             if let Some(engine) = get_game_engine() {

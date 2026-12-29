@@ -28,7 +28,7 @@ fn actual_drawable_admission_uses_each_world_lod_despite_ambient_changes() {
         source: &crate::presentation_frame::UnitRenderInput,
     ) {
         let policy = receiving_native_drawable_policy_for(world);
-        let content = world.object_content.receiving_module_content.as_mut().unwrap();
+        let content = world.definitions.object_content.receiving_module_content.as_mut().unwrap();
         let mut drawable = entry(source);
         drawable.module_admission = PresentationModuleAdmission::Authored(
             content.admitted_template("LodOwner").unwrap(),
@@ -264,7 +264,7 @@ fn actual_early_body_bridge_uses_real_native_actor_and_captured_local_audio() {
 },
         )
         .unwrap();
-    assert_eq!(world.host_object(id).unwrap().health.current, 60.0);
+    assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 60.0);
     assert_eq!(
         audio.pending_play_request_count_for("NativeEarlyDamaged"),
         1

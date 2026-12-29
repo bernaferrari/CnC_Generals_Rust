@@ -39,7 +39,7 @@ impl OclActor {
         match self {
             Self::Object { id, birth } => world.spawn_identity_matches(id, birth.0, birth.1),
             Self::Projectile { id, epoch, .. } => {
-                epoch == world.visual_world_epoch && !world.objects.contains_key(&id)
+                epoch == world.view.visual_world_epoch && !world.objects.contains_key(&id)
             }
         }
     }
@@ -119,7 +119,7 @@ impl GameLogic {
             OclActor::Object { id, .. } => self
                 .objects
                 .get(&id)
-                .map(|o| (o.hull_box(), o.loose.as_deref().copied())),
+                .map(|o| (o.hull_box(), o.motion.loose.as_deref().copied())),
             _ => None,
         };
         let (source_layer, source_has_physics, source_above_terrain) = match actor {
@@ -128,7 +128,7 @@ impl GameLogic {
                 .get(&id)
                 .map(|o| {
                     (
-                        o.pathfind_layer,
+                        o.motion.pathfind_layer,
                         o.authors_behavior_module("PhysicsBehavior"),
                         o.is_above_terrain(),
                     )
@@ -147,7 +147,7 @@ impl GameLogic {
         let container_name = generic.put_in_container.trim();
         let container = if !container_name.is_empty()
             && !container_name.eq_ignore_ascii_case("None")
-            && self.templates.contains_key(container_name)
+            && self.definitions.templates.contains_key(container_name)
         {
             match self.create_object_for_owner_or_team_with_birth_checked(
                 container_name,
@@ -163,7 +163,7 @@ impl GameLogic {
                         && self.spawn_identity_matches(id, generation, epoch)
                         && let Some(object) = self.objects.get_mut(&id)
                     {
-                        object.producer_id = Some(source_id);
+                        object.work.producer_id = Some(source_id);
                     }
                     Some(birth)
                 }
@@ -216,7 +216,7 @@ impl GameLogic {
                 OclObject::Child => {
                     // C++ chooses once per child from ObjectNames using
                     // the game-logic random stream (ObjectCreationList.cpp:1326).
-                    let raw_pick = self.logic_random.next_int(0, upper_pick);
+                    let raw_pick = self.timing.logic_random.next_int(0, upper_pick);
                     let Ok(pick) = usize::try_from(raw_pick) else {
                         continue;
                     };
@@ -227,7 +227,7 @@ impl GameLogic {
                     if template_name.is_empty() || template_name.eq_ignore_ascii_case("None") {
                         continue;
                     }
-                    if !self.templates.contains_key(template_name) {
+                    if !self.definitions.templates.contains_key(template_name) {
                         log::warn!(
                             "receiving OCL `{ocl_name}` references unadmitted object template `{template_name}`"
                         );
@@ -277,17 +277,17 @@ impl GameLogic {
                 // actor before the authored fade frame, so an EMP child captures
                 // the same victim identity while its producer is still live.
                 let source_victim = self
-                    .combat_system
+                    .weapons.combat_system
                     .get_projectiles()
                     .get(&source_id)
                     .and_then(|projectile| projectile.target_id)
-                    .or_else(|| self.objects.get(&source_id).and_then(|source| source.target));
+                    .or_else(|| self.objects.get(&source_id).and_then(|source| source.targeting.target));
                 let Some(child) = self.objects.get_mut(&created_id) else {
                     return Ok(());
                 };
-                child.producer_id = Some(source_id);
+                child.work.producer_id = Some(source_id);
                 if child.has_native_emp_update() {
-                    child.target = source_victim;
+                    child.targeting.target = source_victim;
                 }
                 if generic.preserve_layer
                     && container.is_none()
@@ -313,7 +313,7 @@ impl GameLogic {
                 // C++ ObjectCreationList.cpp:1371-1378: SpreadFormation queries
                 // PartitionManager::findPositionAround(FPF_USE_HIGHEST_LAYER).
                 if generic.spread_formation {
-                    let min_radius = self.logic_random.next_real(
+                    let min_radius = self.timing.logic_random.next_real(
                         generic.min_distance_a_formation,
                         generic.min_distance_b_formation,
                     );
@@ -327,7 +327,7 @@ impl GameLogic {
                         self.set_owned_object_position_with_effects(
                             created_id,
                             spawn_position,
-                            self.frame,
+                            self.timing.frame,
                             presentation_effects,
                         );
                         if !birth_matches(self) {
@@ -351,11 +351,11 @@ impl GameLogic {
                 && self
                     .objects
                     .get(&created_id)
-                    .is_some_and(|object| object.thing().template.slaved_update_metadata.is_some())
+                    .is_some_and(|object| object.thing().template.ai.slaved_update_metadata.is_some())
             {
                 self.enslave_owned_drone(created_id, source, birth);
             }
-            let veterancy_health_bonus = self.combat_rules.veterancy_health_bonus;
+            let veterancy_health_bonus = self.rules.combat_rules.veterancy_health_bonus;
             let inherit_name = self
                 .with_object_veterancy_feedback_and_locomotors(
                     created_id,
@@ -391,7 +391,7 @@ impl GameLogic {
                 }
                 return Ok(());
             }
-            let frame = self.frame;
+            let frame = self.timing.frame;
             if let Some(object) = self.objects.get_mut(&created_id) {
                 if lifetime_frames != 0 {
                     // Caller lifetime overrides the nugget lifetime on an
@@ -402,23 +402,23 @@ impl GameLogic {
                             minimum: lifetime_frames,
                             maximum: lifetime_frames,
                         },
-                        &self.logic_random,
+                        &self.timing.logic_random,
                     );
-                } else if generic.max_frames > 0 && object.native_lifecycle.is_some() {
+                } else if generic.max_frames > 0 && object.life.native_lifecycle.is_some() {
                     object.set_native_lifetime_range(
                         frame,
                         generals_sim::object::lifetime::LifetimeFrameRange {
                             minimum: generic.min_frames,
                             maximum: generic.max_frames,
                         },
-                        &self.logic_random,
+                        &self.timing.logic_random,
                     );
                 } else if generic.max_frames > 0 {
                     let min_frames = i32::try_from(generic.min_frames).unwrap_or(i32::MAX);
                     let max_frames = i32::try_from(generic.max_frames).unwrap_or(i32::MAX);
-                    let chosen_frames = self.logic_random.next_int(min_frames, max_frames);
+                    let chosen_frames = self.timing.logic_random.next_int(min_frames, max_frames);
                     let delay_frames = u32::try_from(chosen_frames).unwrap_or(generic.min_frames);
-                    object.demise.lifetime_update = Some(
+                    object.life.demise.lifetime_update = Some(
                         generals_sim::object::lifetime::LifetimeTimer::from_delay_frames(
                             frame,
                             delay_frames,
@@ -429,11 +429,11 @@ impl GameLogic {
                 // C++ calls BodyModuleInterface::setInitialHealth with a
                 // game-logic random percent after the object is created.
                 let health_percent = self
-                    .logic_random
+                    .timing.logic_random
                     .next_real(generic.min_health, generic.max_health)
                     .clamp(0.0, 1.0);
                 let target_health = object.body_initial_health() * health_percent;
-                object.internal_change_health(target_health - object.health.current);
+                object.internal_change_health(target_health - object.active_body_ledger.health.current);
 
                 if generic.invulnerable_time > 0 {
                     object.apply_eject_invulnerable_at(
@@ -461,7 +461,7 @@ impl GameLogic {
                     self.set_owned_object_transform_with_effects(
                         created_id,
                         transform,
-                        self.frame,
+                        self.timing.frame,
                         presentation_effects,
                     );
                 } else {
@@ -474,7 +474,7 @@ impl GameLogic {
                     self.set_owned_object_position_with_effects(
                         created_id,
                         spawn_position,
-                        self.frame,
+                        self.timing.frame,
                         presentation_effects,
                     );
                 }
@@ -485,7 +485,7 @@ impl GameLogic {
                     && let Some(object) = self.objects.get_mut(&created_id)
                     && object.authors_behavior_module("PhysicsBehavior")
                 {
-                    object.physics_motion.allow_to_fall = true;
+                    object.motion.physics_motion.allow_to_fall = true;
                 }
                 self.apply_ocl_like_existing_structure_grounding(created_id, presentation_effects);
                 if !birth_matches(self) {
@@ -497,14 +497,14 @@ impl GameLogic {
                     self.set_owned_object_transform_with_effects(
                         created_id,
                         transform,
-                        self.frame,
+                        self.timing.frame,
                         presentation_effects,
                     );
                 } else {
                     self.set_owned_object_position_with_effects(
                         created_id,
                         spawn_position,
-                        self.frame,
+                        self.timing.frame,
                         presentation_effects,
                     );
                 }
@@ -528,7 +528,7 @@ impl GameLogic {
             // C++ ObjectCreationList.cpp:1074-1099: SEND_IT_OUT
             let mut effective_orientation = source_orientation;
             if send_it_out {
-                let yaw = self.logic_random.next_real(0.0, std::f32::consts::TAU);
+                let yaw = self.timing.logic_random.next_real(0.0, std::f32::consts::TAU);
                 if let Some(object) = self.objects.get_mut(&created_id) {
                     object.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
                 }
@@ -538,7 +538,7 @@ impl GameLogic {
                 self.set_owned_object_position_with_effects(
                     created_id,
                     spawn_position,
-                    self.frame,
+                    self.timing.frame,
                     presentation_effects,
                 );
                 if !birth_matches(self) {
@@ -549,9 +549,9 @@ impl GameLogic {
                 {
                     object.set_extra_friction(generic.extra_friction);
                     let horiz = 4.0 * generic.disposition_intensity;
-                    let fx = self.logic_random.next_real(-horiz, horiz);
-                    let fy = self.logic_random.next_real(-horiz, horiz);
-                    object.apply_tick_force(Vec3::new(fx, 0.0, fy), self.frame);
+                    let fx = self.timing.logic_random.next_real(-horiz, horiz);
+                    let fy = self.timing.logic_random.next_real(-horiz, horiz);
+                    object.apply_tick_force(Vec3::new(fx, 0.0, fy), self.timing.frame);
                     if generic.orient_in_force_direction {
                         effective_orientation = fy.p_atan2(fx);
                     }
@@ -566,14 +566,14 @@ impl GameLogic {
                         self.set_owned_object_transform_with_effects(
                             created_id,
                             transform,
-                            self.frame,
+                            self.timing.frame,
                             presentation_effects,
                         );
                     } else if container.is_some() {
                         self.set_owned_object_position_with_effects(
                             created_id,
                             spawn_position,
-                            self.frame,
+                            self.timing.frame,
                             presentation_effects,
                         );
                     }
@@ -585,7 +585,7 @@ impl GameLogic {
                 // created object having a PhysicsBehavior: a physics-less
                 // template still births but draws no force and keeps
                 // default bounce/friction properties.
-                let boiled = self.motion_rules.enhanced() && matches!(actor, OclActor::Object { id, .. }
+                let boiled = self.rules.motion_rules.enhanced() && matches!(actor, OclActor::Object { id, .. }
                     if self.objects.get(&id).is_some_and(|o| o.retired_blast_shell()));
                 if let Some(object) = self.objects.get_mut(&created_id)
                     && object.authors_behavior_module("PhysicsBehavior")
@@ -597,11 +597,11 @@ impl GameLogic {
                     // unconditionally here, even when the token is empty.
                     object.set_bounce_sound(generic.bounce_sound.clone());
                     let (force, [yaw, roll, pitch]) =
-                        generic.draw_flight(|lo, hi| self.logic_random.next_real(lo, hi));
-                    object.apply_tick_force(Vec3::new(force.x, force.z, force.y), self.frame);
-                    object.shock.yaw_rate = yaw;
-                    object.shock.roll_rate = roll;
-                    object.shock.pitch_rate = pitch;
+                        generic.draw_flight(|lo, hi| self.timing.logic_random.next_real(lo, hi));
+                    object.apply_tick_force(Vec3::new(force.x, force.z, force.y), self.timing.frame);
+                    object.motion.shock.yaw_rate = yaw;
+                    object.motion.shock.roll_rate = roll;
+                    object.motion.shock.pitch_rate = pitch;
                     let orientation = if generic.orient_in_force_direction {
                         force.y.p_atan2(force.x)
                     } else {
@@ -610,7 +610,7 @@ impl GameLogic {
                     if boiled && object.is_kind_of(crate::game_logic::KindOf::Hulk) {
                         // Its hull is vapour. There is nothing left to leave.
                         object.retire_death_shell();
-                    } else if self.motion_rules.enhanced() && object.is_kind_of(crate::game_logic::KindOf::Hulk) {
+                    } else if self.rules.motion_rules.enhanced() && object.is_kind_of(crate::game_logic::KindOf::Hulk) {
                         // The wreck is the same body as the hull it replaces.
                         let (half, moving) = source_body.unwrap_or((Vec3::new(10., 4., 6.), None));
                         let body = object.set_loose(half);
@@ -621,7 +621,7 @@ impl GameLogic {
                         object.publish_loose_velocity();
                         // Two hulls in one place would fight and flicker.
                         if let OclActor::Object { id, .. } = actor
-                            && let Some(shell) = self.objects.get_mut(&id).filter(|o| o.slow_death.is_some())
+                            && let Some(shell) = self.objects.get_mut(&id).filter(|o| o.life.slow_death.is_some())
                         {
                             shell.retire_death_shell();
                         }
@@ -647,20 +647,20 @@ impl GameLogic {
                     && object.authors_behavior_module("PhysicsBehavior")
                 {
                     let intensity = generic.disposition_intensity;
-                    object.shock.yaw_rate = self.logic_random.next_real(-intensity, intensity);
-                    object.shock.roll_rate = self.logic_random.next_real(-intensity, intensity);
-                    object.shock.pitch_rate = self.logic_random.next_real(-intensity, intensity);
+                    object.motion.shock.yaw_rate = self.timing.logic_random.next_real(-intensity, intensity);
+                    object.motion.shock.roll_rate = self.timing.logic_random.next_real(-intensity, intensity);
+                    object.motion.shock.pitch_rate = self.timing.logic_random.next_real(-intensity, intensity);
                 }
                 if generic.disposition.has(DebrisDisposition::FLOATING)
-                    && let Some(float_update) = object.collapse.float_update.as_mut()
+                    && let Some(float_update) = object.display.collapse.float_update.as_mut()
                 {
                     float_update.enabled = true;
                 }
                 if matches!(entry, OclObject::Child) {
                     if generic.fade_in {
-                        object.start_drawable_fade_in(generic.fade_frames, self.frame);
+                        object.start_drawable_fade_in(generic.fade_frames, self.timing.frame);
                     } else if generic.fade_out {
-                        object.start_drawable_fade_out(generic.fade_frames, self.frame);
+                        object.start_drawable_fade_out(generic.fade_frames, self.timing.frame);
                     }
                 }
             }
@@ -684,11 +684,11 @@ impl GameLogic {
             if let Some(particle) = usable_ocl_particle_sys_name(&generic.particle_sys_name) {
                 let is_shrouded = self.host_fx_object_is_shrouded(created_id.0);
                 let _ = self
-                    .combat_particles
+                    .weapons.combat_particles
                     .attach_named_to_object_with_visibility(
                         created_id,
                         spawn_position,
-                        self.frame,
+                        self.timing.frame,
                         particle,
                         is_shrouded,
                         presentation_effects,
@@ -746,7 +746,7 @@ impl GameLogic {
         let Some((admits_portable, occupied)) = self.objects.get(&source_id).map(|source| {
             (
                 source.admits_ocl_portable_structure(),
-                source.passengers.overlord_portable_occupant,
+                source.transit.passengers.overlord_portable_occupant,
             )
         }) else {
             return false;

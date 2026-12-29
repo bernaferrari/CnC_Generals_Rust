@@ -50,7 +50,7 @@ impl<'world, 'script, 'effects> ObjectDeathDieModuleHost
                 ..
             } => ObjectDeathDieModuleInterface::JetSlowDeath,
             NativeDieKind::Contain { .. }
-                if object.thing().template.contain_module.kind == ContainModuleKind::Parachute =>
+                if object.thing().template.transport.contain_module.kind == ContainModuleKind::Parachute =>
             {
                 ObjectDeathDieModuleInterface::ParachuteContainOverride
             }
@@ -70,14 +70,14 @@ impl<'world, 'script, 'effects> ObjectDeathDieModuleHost
             source_index: declaration.source_index,
             interface,
             gate: declaration.gate,
-            pending_create: object.native_die_runtime.pending_create
+            pending_create: object.life.native_die_runtime.pending_create
                 == Some(declaration.source_index),
             completed: object
-                .native_die_runtime
+                .life.native_die_runtime
                 .completed
                 .contains(&declaration.source_index),
             jet_grounded,
-            veterancy_level: object.experience.level,
+            veterancy_level: object.veterancy.experience.level,
             object_status_bits: object.object_status_mask_for_queries(),
         })
     }
@@ -101,7 +101,7 @@ impl<'world, 'script, 'effects> ObjectDeathDieModuleHost
         source_index: u32,
     ) {
         if let Some(object) = self.world.objects.get_mut(&self.id) {
-            object.native_die_runtime.completed.insert(source_index);
+            object.life.native_die_runtime.completed.insert(source_index);
         }
     }
 
@@ -139,11 +139,11 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         // The building breaks into its own pieces, so nobody needs a stock of
         // pieces of somebody else's power plant.
-        if config.ocl_name.contains("StructureDebris") && self.gunnery.falls.iter().any(|f| f.id == id) {
+        if config.ocl_name.contains("StructureDebris") && self.weapons.gunnery.falls.iter().any(|f| f.id == id) {
             return Ok(());
         }
         // Nor soldiers who appear in the middle of the fire. They walk out of the ruins.
-        if config.ocl_name.contains("RangerDebris") && self.gunnery.falls.iter().any(|f| f.id == id) {
+        if config.ocl_name.contains("RangerDebris") && self.weapons.gunnery.falls.iter().any(|f| f.id == id) {
             let digits = config.ocl_name.trim_start_matches(|c: char| !c.is_ascii_digit());
             self.dig_out(id, "AmericaInfantryRanger", digits.parse().unwrap_or(1));
             return Ok(());
@@ -172,10 +172,10 @@ impl GameLogic {
                 // creation callbacks, then transfer only to that first Object.
                 let transfer = self.objects.get(&id).map(|object| {
                     (
-                        object.health.maximum.max(object.max_health).max(1.0),
-                        object.previous_health,
-                        object.subdual_damage.max(0.0),
-                        object.damage.last_damage_source,
+                        object.active_body_ledger.health.maximum.max(object.active_body_ledger.max_health).max(1.0),
+                        object.active_body_ledger.previous_health,
+                        object.active_body_ledger.subdual_damage.max(0.0),
+                        object.condition.damage.last_damage_source,
                     )
                 });
                 let Some((maximum, previous, subdual, source)) = transfer else {
@@ -207,7 +207,7 @@ impl GameLogic {
         let declarations = self
             .objects
             .get(&id)
-            .and_then(|object| object.thing().template.native_die_declarations.clone())
+            .and_then(|object| object.thing().template.modules.native_die_declarations.clone())
             .unwrap_or_default();
         let mut host = AuthoredDieModuleHost {
             world: self,
@@ -233,7 +233,7 @@ impl GameLogic {
         if let Some(object) = self.objects.get_mut(&id) {
             // Partition scalar retirement belongs to the later sim-owned onDie
             // partition maintenance phase.
-            if let Some(bone_fx) = object.damage.bone_fx_damage.as_mut() {
+            if let Some(bone_fx) = object.condition.damage.bone_fx_damage.as_mut() {
                 bone_fx.stop_all_bone_fx_with_owner(presentation_effects);
             }
         }
@@ -421,7 +421,7 @@ impl GameLogic {
             NativeDieKind::Topple | NativeDieKind::Collapse => {
                 if let Some(object) = self.objects.get_mut(&id) {
                     if object.has_ai_update_interface() {
-                        object.native_die_runtime.ai_dead = true;
+                        object.life.native_die_runtime.ai_dead = true;
                     }
                 }
                 self.try_begin_structure_die_with_override_with_effects(
@@ -478,7 +478,7 @@ impl GameLogic {
                     let redirected = self.redirected_containment_owner(id);
                     if redirected != id {
                         if let Some(object) = self.objects.get_mut(&id) {
-                            object.passengers.overlord_redirection_active = false;
+                            object.transit.passengers.overlord_redirection_active = false;
                         }
                         self.apply_owned_kill_with_effects(
                             redirected,
@@ -506,7 +506,7 @@ impl GameLogic {
             NativeDieKind::Bridge => {
                 let deletion_queued = self.objects_to_destroy.iter().any(|event| event.id == id);
                 if let Some(object) = self.objects.get_mut(&id) {
-                    object.convert_bridge_to_rubble_husk_with_removal(self.frame, deletion_queued);
+                    object.convert_bridge_to_rubble_husk_with_removal(self.timing.frame, deletion_queued);
                 }
                 self.apply_owned_bridge_death_links_with_effects(id, presentation_effects);
             }
@@ -527,7 +527,7 @@ impl GameLogic {
         // the old controller's bonuses through ordinary Object::setTeam.
         object.set_captured_model_condition(false);
         let neutral_team = self
-            .players
+            .roster.players
             .values()
             .filter(|player| player.is_reserved_neutral())
             .map(|player| player.id)
@@ -550,7 +550,7 @@ impl GameLogic {
         if names.is_empty() {
             None
         } else {
-            Some(names[self.logic_random.next_u32() as usize % names.len()].clone())
+            Some(names[self.timing.logic_random.next_u32() as usize % names.len()].clone())
         }
     }
 
@@ -559,16 +559,16 @@ impl GameLogic {
             return false;
         };
         if object.has_ai_update_interface() {
-            if object.native_die_runtime.ai_dead {
+            if object.life.native_die_runtime.ai_dead {
                 return false;
             }
-            object.native_die_runtime.ai_dead = true;
+            object.life.native_die_runtime.ai_dead = true;
             object.set_ai_state(
                 AIState::Idle,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
-            object.target = None;
+            object.targeting.target = None;
         }
         true
     }
@@ -589,25 +589,25 @@ impl GameLogic {
             let secondary = source
                 .and_then(|source| self.objects.get(&source))
                 .map(|object| {
-                    Self::observe_host_fx_object(object, player, self.world_services.shroud())
+                    Self::observe_host_fx_object(object, player, self.services.world_services.shroud())
                 });
             let player_upgrades: Vec<String> = self
                 .objects
                 .get(&id)
                 .and_then(|o| o.owner_player_id)
-                .and_then(|pid| self.players.get(&pid))
+                .and_then(|pid| self.roster.players.get(&pid))
                 .map(|p| p.completed_upgrades.iter().cloned().collect())
                 .unwrap_or_default();
             Self::with_object_fx_services(
-                &mut self.session_view,
+                &mut self.view.session_view,
                 &mut self.queued_audio_events,
                 player,
-                self.world_services.shroud(),
+                self.services.world_services.shroud(),
                 presentation_effects,
                 &fx_operation_environment,
-                self.world_services.terrain(),
+                self.services.world_services.terrain(),
                 &self.pathfinding_system.grid,
-                &self.logic_random,
+                &self.timing.logic_random,
                 |view| {
                     if let Some(object) = self.objects.get_mut(&id) {
                         object.fire_fx_list_die_config_with_player_upgrades(
@@ -618,7 +618,7 @@ impl GameLogic {
                                     let primary = Self::observe_host_fx_object(
                                         object,
                                         player,
-                                        self.world_services.shroud(),
+                                        self.services.world_services.shroud(),
                                     );
                                     Self::dispatch_fx_list_at_object_with_view(
                                         name,

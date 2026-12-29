@@ -258,7 +258,7 @@ fn infantry_occupancy_is_single_cell() {
     let mut inf = Object::new(tmpl, ObjectId(1), Team::USA);
     inf.set_position(Vec3::new(55.0, 0.0, 55.0));
     inf.owner_player_id = Some(0);
-    inf.selection_radius = 5.0;
+    inf.display.selection_radius = 5.0;
     stamp_position(&mut g, &inf);
     objects.admit(inf.id, inf);
     g.update_dynamic_obstacles(
@@ -402,7 +402,7 @@ fn move_allies_uses_allies_radius_and_ignore() {
     sphere(&mut mover_t, 25.0);
     let mut mover = Object::new(mover_t, ObjectId(1), Team::USA);
     mover.set_position(Vec3::new(10.0, 0.0, 10.0));
-    mover.selection_radius = 25.0;
+    mover.display.selection_radius = 25.0;
     mover.owner_player_id = Some(0);
     objects.admit(mover.id, mover);
 
@@ -455,7 +455,7 @@ fn structure_box_footprint_is_not_clamped_square() {
     let mut objects = HostObjectStore::new();
     let mut tmpl = ThingTemplate::new("LongThinFactory");
     tmpl.add_kind_of(KindOf::Structure);
-    tmpl.geometry_info = HostGeometryInfo {
+    tmpl.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Box,
         is_small: false,
         height: 20.0,
@@ -496,7 +496,7 @@ fn structure_placement_runs_pinch_pass() {
     tmpl.add_kind_of(KindOf::Structure);
     let mut factory = Object::new(tmpl, ObjectId(2), Team::USA);
     factory.set_position(Vec3::new(80.0, 0.0, 80.0));
-    factory.selection_radius = 15.0;
+    factory.display.selection_radius = 15.0;
     objects.admit(factory.id, factory);
     sys.apply_structure_static_blocks(
         objects.read(),

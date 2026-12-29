@@ -6,8 +6,8 @@ use generals_sim::scripting::driver::ScriptExecutionDriver;
 
 fn fixture(normal: bool) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
-    world.bounds.world_min = Vec3::ZERO;
-    world.bounds.world_max = Vec3::splat(1000.0);
+    world.battle.bounds.world_min = Vec3::ZERO;
+    world.battle.bounds.world_max = Vec3::splat(1000.0);
     world.admit_session_difficulty(2);
     world.add_player(
         Player::new(1, Team::USA, "PolicyOwner", true).with_script_identity("PolicyOwner"),
@@ -36,7 +36,7 @@ fn fixture(normal: bool) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
             .add_kind_of(KindOf::Attackable)
             .set_health(100.0);
         template.set_authored_ai_update_interface(Some(true));
-        world.templates.insert(name.into(), template);
+        world.definitions.templates.insert(name.into(), template);
     }
     let unit = world
         .create_object_for_player("PolicyUnit", 1, Vec3::new(100.0, 0.0, 100.0))
@@ -47,7 +47,7 @@ fn fixture(normal: bool) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     let near = world
         .create_object_for_player("PolicyNear", 2, Vec3::new(110.0, 0.0, 100.0))
         .unwrap();
-    world.host_object_mut(unit).unwrap().name = "PolicyUnit".into();
+    world.host_object_mut(unit).unwrap().identity.name = "PolicyUnit".into();
     world
         .script_interpreter()
         .unwrap()
@@ -210,7 +210,7 @@ fn held_interpreter_actions_change_victim_before_next_action_and_restore_owner()
     });
     world
         .with_owned_script_engine(|engine, receiving| {
-            assert!(receiving.scripting.session_scripts.is_none());
+            assert!(receiving.scenario.scripting.session_scripts.is_none());
             let mut actions = flag(true);
             let mut first_attack = attack_team();
             let mut disable = flag(false);
@@ -222,7 +222,7 @@ fn held_interpreter_actions_change_victim_before_next_action_and_restore_owner()
             first_attack.next_action = Some(Box::new(disable));
             actions.next_action = Some(Box::new(first_attack));
             let mut targets = Vec::new();
-            let mut observer = |world: &GameLogic| targets.push(world.host_object(unit).unwrap().target);
+            let mut observer = |world: &GameLogic| targets.push(world.host_object(unit).unwrap().targeting.target);
             engine.friend_execute_action_with_driver(
                 &actions,
                 None,
@@ -244,9 +244,9 @@ fn held_interpreter_actions_change_victim_before_next_action_and_restore_owner()
             assert!(engine.get_choose_victim_always_uses_normal());
         })
         .unwrap();
-    assert!(world.scripting.session_scripts.is_some());
+    assert!(world.scenario.scripting.session_scripts.is_some());
     assert!(!peer.receiving_choose_victim_uses_normal());
-    assert_eq!(peer.host_object(unit).unwrap().target, None);
+    assert_eq!(peer.host_object(unit).unwrap().targeting.target, None);
 }
 
 #[test]
@@ -311,15 +311,15 @@ fn ordinary_command_executor_uses_receiving_interpreter_policy() {
             0,
             -1
         ) == crate::command_system::CommandResult::Success);
-    assert_eq!(world.host_object(unit).unwrap().target, Some(near));
+    assert_eq!(world.host_object(unit).unwrap().targeting.target, Some(near));
     assert!(
         crate::command_executor::CommandExecutor::new(&mut peer, 1).execute_attack_team(
             &[unit],
             0,
             -1
         ) == crate::command_system::CommandResult::Success);
-    assert_eq!(peer.host_object(unit).unwrap().target, Some(far));
-    assert_eq!(world.host_object(unit).unwrap().target, Some(near));
+    assert_eq!(peer.host_object(unit).unwrap().targeting.target, Some(far));
+    assert_eq!(world.host_object(unit).unwrap().targeting.target, Some(near));
 }
 
 #[test]
@@ -328,22 +328,22 @@ fn actual_easy_team_selection_consumes_driving_stream_with_foreign_scope_present
     let (peer, _, _, _) = fixture(false);
     world.admit_session_difficulty(0);
     world.get_player_mut(1).unwrap().is_human = false;
-    world.logic_random.seed_random(37);
-    peer.logic_random.seed_random(93);
-    let before = world.logic_random.seed_words();
-    let peer_before = peer.logic_random.seed_words();
+    world.timing.logic_random.seed_random(37);
+    peer.timing.logic_random.seed_random(93);
+    let before = world.timing.logic_random.seed_words();
+    let peer_before = peer.timing.logic_random.seed_words();
     let selected =
-        game_engine::common::random_value::with_session_random(&peer.logic_random, || {
+        game_engine::common::random_value::with_session_random(&peer.timing.logic_random, || {
             world.choose_attack_team_victim(unit, "teamPolicyVictim", false)
         });
     assert!(matches!(selected, Some(id) if id == far || id == near));
     assert_ne!(
-        world.logic_random.seed_words(),
+        world.timing.logic_random.seed_words(),
         before,
         "actual Easy selection draws from its driving owner"
     );
     assert_eq!(
-        peer.logic_random.seed_words(),
+        peer.timing.logic_random.seed_words(),
         peer_before,
         "foreign callback scope is not the selector owner"
     );

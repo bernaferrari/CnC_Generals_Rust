@@ -9,18 +9,18 @@ fn runtime_host_presentation_query_helpers() {
     tu.add_kind_of(KindOf::Infantry);
     tu.add_kind_of(KindOf::Selectable);
     tu.add_kind_of(KindOf::Attackable);
-    logic.templates.insert("Ranger".into(), tu);
+    logic.definitions.templates.insert("Ranger".into(), tu);
     let mut tb = ThingTemplate::new("WarFactory");
     tb.set_health(1000.0);
     tb.add_kind_of(KindOf::Structure);
     tb.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("WarFactory".into(), tb);
+    logic.definitions.templates.insert("WarFactory".into(), tb);
     let mut te = ThingTemplate::new("RedGuard");
     te.set_health(100.0);
     te.add_kind_of(KindOf::Infantry);
     te.add_kind_of(KindOf::Attackable);
     te.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("RedGuard".into(), te);
+    logic.definitions.templates.insert("RedGuard".into(), te);
     let u = logic
         .create_object("Ranger", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -32,7 +32,7 @@ fn runtime_host_presentation_query_helpers() {
         .unwrap();
     if let Some(o) = logic.host_object_mut(p) {
         o.status.under_construction = false;
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.first_mobile_friendly_id(Team::USA), Some(u));
@@ -52,12 +52,12 @@ fn money_crate_identity_freezes_for_click_routing() {
         .add_kind_of(KindOf::Crate)
         .add_kind_of(KindOf::Selectable)
         .set_health(1.0);
-    logic.templates.insert("SalvageCrate".into(), salvage);
+    logic.definitions.templates.insert("SalvageCrate".into(), salvage);
     let mut heal = ThingTemplate::new("HealCrate");
     heal.add_kind_of(KindOf::Crate)
         .add_kind_of(KindOf::Selectable)
         .set_health(1.0);
-    logic.templates.insert("HealCrate".into(), heal);
+    logic.definitions.templates.insert("HealCrate".into(), heal);
 
     let salvage_id = logic
         .create_object(
@@ -70,9 +70,9 @@ fn money_crate_identity_freezes_for_click_routing() {
         .create_object("HealCrate", Team::Neutral, glam::Vec3::new(15.0, 0.0, 0.0))
         .expect("heal");
     logic
-        .income.host_money_crates
+        .economy.income.host_money_crates
         .register_salvage_crate(salvage_id, 40);
-    logic.income.host_money_crates.register_heal_crate(heal_id);
+    logic.economy.income.host_money_crates.register_heal_crate(heal_id);
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let salvage_obj = frame
@@ -122,8 +122,8 @@ fn local_team_frozen_from_host_player() {
     let pid = logic.get_players().keys().copied().min().expect("player");
     let host_team = logic.get_player(pid).expect("p").team;
     let frame = PresentationFrame::try_build_from_logic(&mut logic, pid).unwrap();
-    assert_eq!(frame.local_player_id, pid);
-    assert_eq!(frame.local_team, host_team);
+    assert_eq!(frame.local.player_id, pid);
+    assert_eq!(frame.local.team, host_team);
     assert_eq!(frame.local_team(), host_team);
 }
 
@@ -135,7 +135,7 @@ fn centroid_of_ids_from_presentation() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Infantry);
     t.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("Ranger".into(), t);
+    logic.definitions.templates.insert("Ranger".into(), t);
     let a = logic
         .create_object("Ranger", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -158,7 +158,7 @@ fn first_alive_position_for_template_from_presentation() {
     t.set_health(200.0);
     t.add_kind_of(KindOf::Aircraft);
     t.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("HeroJet".into(), t);
+    logic.definitions.templates.insert("HeroJet".into(), t);
     let id = logic
         .create_object("HeroJet", Team::USA, glam::Vec3::new(42.0, 5.0, -7.0))
         .unwrap();
@@ -190,7 +190,7 @@ fn hotkey_selection_helpers_from_presentation() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Infantry);
     t.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("Ranger".into(), t);
+    logic.definitions.templates.insert("Ranger".into(), t);
     let a = logic
         .create_object("Ranger", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -232,7 +232,7 @@ fn control_group_recall_drops_enclosed_unselectable_and_keeps_live_non_local_lik
     t.set_health(100.0);
     t.add_kind_of(KindOf::Infantry);
     t.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("Ranger".into(), t);
+    logic.definitions.templates.insert("Ranger".into(), t);
     let local = logic
         .create_object("Ranger", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -293,12 +293,12 @@ fn box_select_unit_ids_from_presentation() {
     tu.set_health(100.0);
     tu.add_kind_of(KindOf::Infantry);
     tu.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("Ranger".into(), tu);
+    logic.definitions.templates.insert("Ranger".into(), tu);
     let mut ts = ThingTemplate::new("WarFactory");
     ts.set_health(1000.0);
     ts.add_kind_of(KindOf::Structure);
     ts.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("WarFactory".into(), ts);
+    logic.definitions.templates.insert("WarFactory".into(), ts);
     let u1 = logic
         .create_object("Ranger", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -336,7 +336,7 @@ fn screen_box_select_uses_the_camera_pixel_region_not_a_world_xz_aabb() {
     unit.set_health(100.0);
     unit.add_kind_of(KindOf::Infantry);
     unit.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("ScreenBoxUnit".into(), unit);
+    logic.definitions.templates.insert("ScreenBoxUnit".into(), unit);
 
     let center = logic
         .create_object("ScreenBoxUnit", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -384,7 +384,7 @@ fn unit_render_inputs_keep_distinct_source_draw_modules() {
     unit.set_health(100.0);
     unit.add_kind_of(KindOf::Infantry);
     logic
-        .templates
+        .definitions.templates
         .insert("MultiDrawPresentationProbe".into(), unit);
     let id = logic
         .create_object("MultiDrawPresentationProbe", Team::USA, glam::Vec3::ZERO)
@@ -414,7 +414,7 @@ fn unit_render_inputs_keep_distinct_source_draw_modules() {
     // Exercise the ordinary frozen-row handoff with its authored models.
     // A resident drawable supplies its own immutable visual template instead.
     frame
-        .direct_host_drawables
+        .poses.direct_host_drawables
         .retain(|direct| direct.object.id != id);
     let inputs = frame.unit_render_inputs();
     let input = inputs
@@ -449,14 +449,14 @@ fn alive_selectable_friendly_aircraft_ids_residual() {
     air.add_kind_of(KindOf::Aircraft)
         .add_kind_of(KindOf::Selectable)
         .set_health(200.0);
-    logic.templates.insert("AmericaJetRaptor".into(), air);
+    logic.definitions.templates.insert("AmericaJetRaptor".into(), air);
     let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
     ranger
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), ranger);
     let _r = logic
         .create_object("AmericaInfantryRanger", Team::USA, glam::Vec3::ZERO)
@@ -482,12 +482,12 @@ fn similar_unit_ids_from_presentation() {
     t.add_kind_of(KindOf::Infantry);
     t.add_kind_of(KindOf::Selectable);
     t.add_kind_of(KindOf::Attackable);
-    logic.templates.insert("Ranger".into(), t);
+    logic.definitions.templates.insert("Ranger".into(), t);
     let mut tb = ThingTemplate::new("MissileDefender");
     tb.set_health(100.0);
     tb.add_kind_of(KindOf::Infantry);
     tb.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("MissileDefender".into(), tb);
+    logic.definitions.templates.insert("MissileDefender".into(), tb);
     let a = logic
         .create_object("Ranger", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -526,14 +526,14 @@ fn similar_unit_ids_use_equivalent_to_and_skip_contained() {
     stock.add_kind_of(KindOf::Infantry);
     stock.add_kind_of(KindOf::Selectable);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".into(), stock);
     let mut airf = ThingTemplate::new("AirF_HostTypeSelectRanger");
     airf.set_health(100.0);
     airf.add_kind_of(KindOf::Infantry);
     airf.add_kind_of(KindOf::Selectable);
     logic
-        .templates
+        .definitions.templates
         .insert("AirF_HostTypeSelectRanger".into(), airf);
     let a = logic
         .create_object(
@@ -590,7 +590,7 @@ fn similar_unit_ids_skip_off_map() {
     t.add_kind_of(KindOf::Infantry);
     t.add_kind_of(KindOf::Selectable);
     t.add_kind_of(KindOf::Attackable);
-    logic.templates.insert("Ranger".into(), t);
+    logic.definitions.templates.insert("Ranger".into(), t);
     let on_map = logic
         .create_object("Ranger", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -619,12 +619,12 @@ fn box_select_firebase_propagates_occupant_to_container() {
     fb.set_health(1000.0);
     fb.add_kind_of(KindOf::Structure);
     fb.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("AmericaFireBase".into(), fb);
+    logic.definitions.templates.insert("AmericaFireBase".into(), fb);
     let mut ranger = ThingTemplate::new("Ranger");
     ranger.set_health(100.0);
     ranger.add_kind_of(KindOf::Infantry);
     ranger.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("Ranger".into(), ranger);
+    logic.definitions.templates.insert("Ranger".into(), ranger);
     let container = logic
         .create_object("AmericaFireBase", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -655,12 +655,12 @@ fn select_similar_is_structure_aware_and_alt_selects_across_map() {
     ranger.set_health(100.0);
     ranger.add_kind_of(KindOf::Infantry);
     ranger.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("Ranger".into(), ranger);
+    logic.definitions.templates.insert("Ranger".into(), ranger);
     let mut barracks = ThingTemplate::new("AmericaBarracks");
     barracks.set_health(1000.0);
     barracks.add_kind_of(KindOf::Structure);
     barracks.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("AmericaBarracks".into(), barracks);
+    logic.definitions.templates.insert("AmericaBarracks".into(), barracks);
 
     let on_screen = logic
         .create_object("Ranger", Team::USA, Vec3::new(0.0, 0.0, 0.0))
@@ -756,7 +756,7 @@ fn select_all_uses_locally_controlled_not_faction_team() {
     t.add_kind_of(KindOf::Infantry);
     t.add_kind_of(KindOf::Selectable);
     t.add_kind_of(KindOf::Attackable);
-    logic.templates.insert("Ranger".into(), t);
+    logic.definitions.templates.insert("Ranger".into(), t);
     let mine = logic
         .create_object_for_player("Ranger", 0, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("mine");
@@ -789,7 +789,7 @@ fn screen_box_select_rejects_drawable_centers_outside_camera_frustum_xy() {
     unit.set_health(100.0);
     unit.add_kind_of(KindOf::Infantry);
     unit.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("NdcBoundaryBoxUnit".into(), unit);
+    logic.definitions.templates.insert("NdcBoundaryBoxUnit".into(), unit);
     let offscreen = logic
         .create_object("NdcBoundaryBoxUnit", Team::USA, Vec3::new(40.0, 0.0, 0.0))
         .expect("offscreen unit");
@@ -822,9 +822,9 @@ fn screen_region_queries_keep_inclusive_frustum_edges_in_both_drag_directions() 
     template.set_health(100.0);
     template.add_kind_of(KindOf::Structure);
     template.add_kind_of(KindOf::Selectable);
-    template.garrison_contain_max = Some(4);
+    template.transport.garrison_contain_max = Some(4);
     logic
-        .templates
+        .definitions.templates
         .insert("FrustumEdgeGarrison".into(), template);
     let id = logic
         .create_object("FrustumEdgeGarrison", Team::USA, Vec3::ZERO)

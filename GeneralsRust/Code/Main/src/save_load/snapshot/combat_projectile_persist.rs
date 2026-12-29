@@ -34,7 +34,7 @@ pub(super) fn capture_record(
     world
         .validate_projectile_actor_births()
         .map_err(corrupted)?;
-    let arena = world.combat_system.live_projectile_arena_snapshot();
+    let arena = world.weapons.combat_system.live_projectile_arena_snapshot();
     for shot in arena
         .projectiles
         .iter()
@@ -45,7 +45,7 @@ pub(super) fn capture_record(
             .ok_or_else(|| corrupted("projectile flight references missing world Object"))?;
         if shot.projectile_object_name.is_empty()
             || !object
-                .template_name
+                .identity.template_name
                 .eq_ignore_ascii_case(&shot.projectile_object_name)
         {
             return Err(corrupted(
@@ -53,7 +53,7 @@ pub(super) fn capture_record(
             ));
         }
     }
-    let effects = world.combat_system.projectile_effect_snapshot(pending);
+    let effects = world.weapons.combat_system.projectile_effect_snapshot(pending);
     let record = CombatContinuationSnapshot {
         flights: arena.into(),
         effects: (!effects.is_empty()).then_some(effects),
@@ -141,11 +141,11 @@ mod tests {
         let restored = loaded.decode(None).unwrap();
         let mut world = GameLogic::new();
         world
-            .combat_system
+            .weapons.combat_system
             .restore_live_projectile_arena(restored.arena);
         assert_eq!(
             world
-                .combat_system
+                .weapons.combat_system
                 .live_projectile_arena_snapshot()
                 .next_projectile_id
                 .0,
@@ -207,21 +207,21 @@ mod tests {
         let decoded = recovered.decode(None).unwrap();
         let mut world = GameLogic::new();
         world
-            .combat_system
+            .weapons.combat_system
             .restore_live_projectile_arena(decoded.arena);
         assert_eq!(
-            world.combat_system.projectiles_snapshot()[0].stream_binding,
+            world.weapons.combat_system.projectiles_snapshot()[0].stream_binding,
             record.projectiles[0].stream_binding
         );
         assert_eq!(
-            world.combat_system.projectiles_snapshot()[0].source_projectile_team_id,
+            world.weapons.combat_system.projectiles_snapshot()[0].source_projectile_team_id,
             Some(42)
         );
         assert_eq!(
-            world.combat_system.projectiles_snapshot()[0].collision_geometry,
+            world.weapons.combat_system.projectiles_snapshot()[0].collision_geometry,
             record.projectiles[0].collision_geometry
         );
-        let restored = world.combat_system.projectiles_snapshot();
+        let restored = world.weapons.combat_system.projectiles_snapshot();
         assert_eq!(restored[0].target_id, Some(crate::game_logic::ObjectId(2)));
         assert_eq!(
             restored[0].target_position,
@@ -302,9 +302,9 @@ mod tests {
         assert!(damaged.decode(None).is_err());
         let mut world = GameLogic::new();
         world
-            .combat_system
+            .weapons.combat_system
             .restore_live_projectile_arena(loaded.decode(None).unwrap().arena);
-        let shots = world.combat_system.projectiles_snapshot();
+        let shots = world.weapons.combat_system.projectiles_snapshot();
         let shot = &shots[0];
         assert_eq!(shot.flight_runtime.path_start, glam::Vec3::X);
         assert_eq!(shot.flight_runtime.path_end, glam::Vec3::Y);

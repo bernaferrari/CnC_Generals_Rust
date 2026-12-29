@@ -131,7 +131,7 @@ End
 /// pines admitted. Restores target a world built by this same function.
 fn world() -> GameLogic {
     let mut world = GameLogic::new();
-    world.motion_rules = MotionRules::Enhanced;
+    world.rules.motion_rules = MotionRules::Enhanced;
     let mut locomotors = game_engine::common::ini::ini_locomotor::LocomotorStore::new_owned();
     locomotors
         .apply_source(
@@ -163,7 +163,7 @@ fn save_and_reload(world: &GameLogic) -> GameLogic {
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = self::world();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
-    assert!(restored.motion_rules.enhanced());
+    assert!(restored.rules.motion_rules.enhanced());
     restored
 }
 
@@ -171,24 +171,24 @@ fn save_and_reload(world: &GameLogic) -> GameLogic {
 fn fingerprint(world: &GameLogic) -> String {
     let mut ids: Vec<_> = world.objects.registered().map(|(id, _)| id).collect();
     ids.sort_unstable_by_key(|id| id.0);
-    let mut out = format!("frame {} random {:?}\n", world.frame, world.logic_random.snapshot());
+    let mut out = format!("frame {} random {:?}\n", world.timing.frame, world.timing.logic_random.snapshot());
     for id in ids {
         let o = &world.objects[&id];
         writeln!(
             out,
             "{} {} at {:?} hp {} alive {} destroyed {} velocity {:?}\n  topple {:?}\n  collapse {:?}\n  fire {:?}",
             id.0,
-            o.template_name,
+            o.identity.template_name,
             o.get_position(),
-            o.health.current,
+            o.active_body_ledger.health.current,
             o.is_alive(),
             o.status.destroyed,
             o.movement.velocity,
-            o.collapse.topple_data,
-            o.collapse.structure_collapse_data,
+            o.display.collapse.topple_data,
+            o.display.collapse.structure_collapse_data,
             // FlammableUpdate::xfer omits the burning loop's audio handle,
             // so the playback receipt is deliberately not saved.
-            o.damage.fire_spread.as_ref().map(|f| {
+            o.condition.damage.fire_spread.as_ref().map(|f| {
                 let mut f = f.clone();
                 f.burning_sound_active = false;
                 f
@@ -253,12 +253,12 @@ fn collapse_saved_mid_sink() -> (GameLogic, GameLogic, ObjectId) {
     let mut live = world();
     let hall = spawn(&mut live, "ScenarioHall", Vec3::ZERO);
     let attacker = spawn(&mut live, "ScenarioTank", Vec3::new(-60., 0., 0.));
-    live.host_object_mut(hall).unwrap().damage.last_damage_source = Some(attacker);
+    live.host_object_mut(hall).unwrap().condition.damage.last_damage_source = Some(attacker);
     live.update();
     assert!(live.try_begin_structure_topple_instead_of_destroy(hall));
     let sinking = |w: &GameLogic| {
         w.host_object(hall)
-            .and_then(|o| o.collapse.structure_collapse_data.as_ref())
+            .and_then(|o| o.display.collapse.structure_collapse_data.as_ref())
             .is_some_and(|c| c.state == HostStructureCollapseState::Collapsing && c.current_height < -1.)
     };
     for _ in 0..300 {
@@ -268,7 +268,7 @@ fn collapse_saved_mid_sink() -> (GameLogic, GameLogic, ObjectId) {
         live.update();
     }
     assert!(sinking(&live), "the hall is part way down when saved:\n{}", fingerprint(&live));
-    let data = live.host_object(hall).unwrap().collapse.structure_collapse_data.clone().unwrap();
+    let data = live.host_object(hall).unwrap().display.collapse.structure_collapse_data.clone().unwrap();
     assert!(data.nav_released, "Enhanced opened the footprint as it began to fall");
     assert_eq!(data.fall_dir.map(|[x, _]| x > 0.9), Some(true), "it slumps away from the blow");
     let restored = save_and_reload(&live);
@@ -286,7 +286,7 @@ fn world_scenarios_collapse_saved_mid_sink_finishes_identically() {
     assert_eq!(closed_cells(&live), 0, "nothing of the falling hall is in the way");
     continue_together(&mut live, &mut restored, 240);
     for w in [&live, &restored] {
-        let done = w.host_object(hall).and_then(|o| o.collapse.structure_collapse_data.as_ref()).map(|c| c.state);
+        let done = w.host_object(hall).and_then(|o| o.display.collapse.structure_collapse_data.as_ref()).map(|c| c.state);
         assert!(
             done.is_none_or(|s| s == HostStructureCollapseState::Done),
             "the collapse completes: {done:?}"
@@ -312,14 +312,14 @@ fn world_scenarios_tree_saved_mid_fall_lies_where_it_fell() {
     let tank = spawn(&mut live, "ScenarioTank", Vec3::new(-4., 0., 0.));
     {
         let tank = live.host_object_mut(tank).unwrap();
-        tank.collision.crusher_level = 2;
+        tank.motion.collision.crusher_level = 2;
         tank.movement.velocity = Vec3::X * 20.;
     }
     live.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     live.try_topple_on_collide_with_effects(tank, tree, &mut Default::default()).unwrap();
     let falling = |w: &GameLogic| {
         w.host_object(tree)
-            .and_then(|o| o.collapse.topple_data.as_ref())
+            .and_then(|o| o.display.collapse.topple_data.as_ref())
             .map(|t| (t.state, t.lean_radians))
     };
     let mut leaning = false;
@@ -356,7 +356,7 @@ fn world_scenarios_fire_saved_while_burning_spreads_identically() {
     let burning = |w: &GameLogic| {
         pines
             .iter()
-            .filter(|id| w.host_object(**id).and_then(|o| o.damage.fire_spread.as_ref()).is_some_and(|f| f.is_aflame()))
+            .filter(|id| w.host_object(**id).and_then(|o| o.condition.damage.fire_spread.as_ref()).is_some_and(|f| f.is_aflame()))
             .count()
     };
     // Save once the fire has taken hold but before the stand has burned out.
@@ -364,19 +364,19 @@ fn world_scenarios_fire_saved_while_burning_spreads_identically() {
         live.update();
     }
     assert!(burning(&live) >= 1, "{}", fingerprint(&live));
-    let source_hp = live.host_object(pines[0]).unwrap().health.current;
+    let source_hp = live.host_object(pines[0]).unwrap().active_body_ledger.health.current;
     let mut restored = save_and_reload(&live);
     assert_same(&fingerprint(&restored), &fingerprint(&live), "on reload");
     continue_together(&mut live, &mut restored, 240);
     assert!(
-        live.host_object(pines[0]).is_none_or(|o| o.health.current < source_hp),
+        live.host_object(pines[0]).is_none_or(|o| o.active_body_ledger.health.current < source_hp),
         "the fire keeps burning after the reload"
     );
     let touched = pines
         .iter()
         .filter(|id| {
             live.host_object(**id)
-                .and_then(|o| o.damage.fire_spread.as_ref())
+                .and_then(|o| o.condition.damage.fire_spread.as_ref())
                 .is_some_and(|f| !matches!(f.state, generals_sim::fire_spread::HostFlammableState::Normal))
         })
         .count();
@@ -403,7 +403,7 @@ fn world_scenarios_crash_saved_mid_fall_crushes_the_same_bodies() {
     assert!(saved_at < 40. && saved_at > 5., "saved in mid-air at {saved_at}");
     let landed = |w: &GameLogic| {
         w.host_object(copter)
-            .and_then(|o| o.native_die_runtime.slow_death.as_ref())
+            .and_then(|o| o.life.native_die_runtime.slow_death.as_ref())
             .and_then(|s| s.helicopter.as_ref())
             .and_then(|h| h.hit_ground)
     };
@@ -414,7 +414,7 @@ fn world_scenarios_crash_saved_mid_fall_crushes_the_same_bodies() {
     continue_together(&mut live, &mut restored, 180);
     for w in [&live, &restored] {
         assert!(landed(w).is_some() || w.host_object(copter).is_none(), "the wreck reached the ground");
-        let lost = |id: ObjectId, max: f32| w.host_object(id).map_or(1., |o| 1. - o.health.current / max);
+        let lost = |id: ObjectId, max: f32| w.host_object(id).map_or(1., |o| 1. - o.active_body_ledger.health.current / max);
         assert!(lost(tank, 400.) > 0., "the hull under the wreck is crushed:\n{}", fingerprint(w));
         assert!(lost(soldier, 100.) > 0., "so is the soldier beside it");
         assert_eq!(lost(far, 400.), 0., "nothing outside the footprint");
@@ -440,7 +440,7 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
 
     let mut w = world();
     if std::env::var("WORLD_SCENARIO_RULES").is_ok_and(|r| r.eq_ignore_ascii_case("classic")) {
-        w.motion_rules = MotionRules::Classic;
+        w.rules.motion_rules = MotionRules::Classic;
     }
     // A bare world has no GameData and clamps zero to a one-unit
     // visibility grid. Keep that stress case available explicitly.
@@ -460,15 +460,15 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     map.height = 64;
     map.heightmap = vec![0; 64 * 64];
     map.boundaries = vec![glam::IVec2::new(64, 64)];
-    w.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    w.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
     // Loading bare geometry bypasses the map loader. Match the path grid
     // and movement bounds to the same positive quadrant as the terrain.
-    w.bounds.world_min = Vec3::ZERO;
-    w.bounds.world_max = Vec3::new(EXTENT, 0., EXTENT);
-    w.bounds.world_width = EXTENT;
-    w.bounds.world_height = EXTENT;
+    w.battle.bounds.world_min = Vec3::ZERO;
+    w.battle.bounds.world_max = Vec3::new(EXTENT, 0., EXTENT);
+    w.battle.bounds.world_width = EXTENT;
+    w.battle.bounds.world_height = EXTENT;
     w.pathfinding_system = crate::game_logic::pathfinding::PathfindingSystem::new_with_origin(
-        w.bounds.world_min,
+        w.battle.bounds.world_min,
         EXTENT,
         EXTENT,
     );
@@ -557,15 +557,15 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
         progressed += usize::from(gain >= 5. || distance <= 5.);
         near_goal += usize::from(distance <= 5.);
         let target = o.movement.target_position;
-        let held = target.is_some() && o.blocking.standstill.1 >= 90;
+        let held = target.is_some() && o.motion.blocking.standstill.1 >= 90;
         stalled += usize::from(held);
         if trace && ((gain < 5. && distance > 5.) || held) {
-            println!("  route {id:?}: from {from:?} to {goal:?}, now {at:?}, target {target:?} ({:?}), {} ticks within 6 units", o.ai_state(), o.blocking.standstill.1);
+            println!("  route {id:?}: from {from:?} to {goal:?}, now {at:?}, target {target:?} ({:?}), {} ticks within 6 units", o.ai_state(), o.motion.blocking.standstill.1);
         }
     }
     let burning = fires
         .iter()
-        .filter(|id| w.host_object(**id).and_then(|o| o.damage.fire_spread.as_ref()).is_some_and(|f| f.is_aflame()))
+        .filter(|id| w.host_object(**id).and_then(|o| o.condition.damage.fire_spread.as_ref()).is_some_and(|f| f.is_aflame()))
         .count();
     let field = env.ground();
     let (cols, rows) = field.dimensions();
@@ -573,7 +573,7 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     let ms = |d: Duration| d.as_secs_f64() * 1000. / ticks as f64;
     println!(
         "world_scenarios perf ({:?}): {units} units ({moved} moved), {} pines ({burning} aflame at end), 1 collapse, {ticks} ticks, {} objects at end",
-        w.motion_rules,
+        w.rules.motion_rules,
         fires.len(),
         w.objects.registered().count(),
     );
@@ -609,7 +609,7 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     if ticks >= 60 {
         assert!(moved > units / 2, "the crowd is actually moving: {moved}/{units}");
     }
-    if ticks >= 300 && units <= 1024 && w.motion_rules.enhanced() {
+    if ticks >= 300 && units <= 1024 && w.rules.motion_rules.enhanced() {
         assert!(progressed * 100 >= units * 95, "too many units failed to approach their goal: {progressed}/{units}");
     }
 }
@@ -624,7 +624,7 @@ fn world_scenarios_crawler_takes_a_turn_and_finishes_the_order() {
     map.height = 64;
     map.heightmap = vec![0; 64 * 64];
     map.boundaries = vec![glam::IVec2::new(64, 64)];
-    w.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    w.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
     w.initialize_receiving_partition_grid().unwrap();
     let id = spawn(&mut w, "ScenarioCrawler", Vec3::ZERO);
     let bend = CENTER + Vec3::X * 80.;
@@ -665,22 +665,22 @@ fn world_scenarios_vertical_collapse_emits_once_and_resumes_moving_debris_after_
     assert!(live.try_begin_structure_topple_instead_of_destroy(hall));
     for _ in 0..120 {
         live.update();
-        if !live.environment.atmosphere.fronts().is_empty() {
+        if !live.battle.environment.atmosphere.fronts().is_empty() {
             break;
         }
     }
-    assert_eq!(live.environment.atmosphere.fronts().len(), 1);
-    assert_eq!(live.environment.atmosphere.fronts()[0].owner, hall.0);
-    assert_eq!(live.environment.landscape.transport.patches().len(), 6);
+    assert_eq!(live.battle.environment.atmosphere.fronts().len(), 1);
+    assert_eq!(live.battle.environment.atmosphere.fronts()[0].owner, hall.0);
+    assert_eq!(live.battle.environment.landscape.transport.patches().len(), 6);
     assert!(
-        live.environment.landscape
+        live.battle.environment.landscape
             .transport
             .patches()
             .iter()
             .all(|p| matches!(p.load, Load::Falling(_, _)))
     );
     let highest = live
-        .environment.landscape
+        .battle.environment.landscape
         .transport
         .patches()
         .iter()
@@ -689,7 +689,7 @@ fn world_scenarios_vertical_collapse_emits_once_and_resumes_moving_debris_after_
     for _ in 0..6 {
         live.update();
     }
-    let pieces = live.environment.landscape.transport.patches();
+    let pieces = live.battle.environment.landscape.transport.patches();
     for piece in pieces {
         assert!(piece.at.y < highest);
         assert!(
@@ -699,8 +699,8 @@ fn world_scenarios_vertical_collapse_emits_once_and_resumes_moving_debris_after_
     }
     let mut restored = save_and_reload(&live);
     for _ in 0..120 {
-        assert_eq!(live.environment.landscape, restored.environment.landscape);
-        assert_eq!(live.environment.atmosphere, restored.environment.atmosphere);
+        assert_eq!(live.battle.environment.landscape, restored.battle.environment.landscape);
+        assert_eq!(live.battle.environment.atmosphere, restored.battle.environment.atmosphere);
         assert_eq!(
             nav_cells(&restored, CENTER, 35.),
             nav_cells(&live, CENTER, 35.)
@@ -708,7 +708,7 @@ fn world_scenarios_vertical_collapse_emits_once_and_resumes_moving_debris_after_
         live.update();
         restored.update();
     }
-    assert!(live.environment.landscape.transport.patches().is_empty());
-    assert!(live.environment.atmosphere.fronts().is_empty());
+    assert!(live.battle.environment.landscape.transport.patches().is_empty());
+    assert!(live.battle.environment.atmosphere.fronts().is_empty());
     assert_eq!(closed_cells(&live), 0);
 }

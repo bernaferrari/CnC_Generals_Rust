@@ -48,40 +48,40 @@ fn real_replay_reader_moves_with_world_and_transient_clear_preserves_future_came
     writer.reset_recorder_owned(owner.clone());
     let filename = write_file(&mut writer, 7, 100.0);
     let mut world = GameLogic::new();
-    world.replay_pending.reset_recorder_owned(owner);
+    world.timing.replay_pending.reset_recorder_owned(owner);
     assert!(
         world
-            .replay_pending
+            .timing.replay_pending
             .playback_file_owned(filename, false)
             .unwrap()
     );
     assert!(
-        matches!(world.replay_pending.take_lifecycle_messages_owned().as_slice(), [message] if matches!(message.get_type(), GameMessageType::NewGame))
+        matches!(world.timing.replay_pending.take_lifecycle_messages_owned().as_slice(), [message] if matches!(message.get_type(), GameMessageType::NewGame))
     );
     world
-        .replay_pending
+        .timing.replay_pending
         .flush_owned(0, &mut VecDeque::new(), 0, 7, None);
-    assert!(world.replay_pending.take_camera().is_none());
+    assert!(world.timing.replay_pending.take_camera().is_none());
     world
-        .replay_pending
+        .timing.replay_pending
         .flush_owned(2, &mut VecDeque::new(), 0, 7, None);
-    assert_eq!(world.replay_pending.take_camera(), Some(pose(7, 100.0)));
+    assert_eq!(world.timing.replay_pending.take_camera(), Some(pose(7, 100.0)));
     // Moving the actual GameLogic moves the open reader, with no frame callback rebind.
     let mut installed_world = world;
-    installed_world.replay_pending.clear();
+    installed_world.timing.replay_pending.clear();
     installed_world
-        .replay_pending
+        .timing.replay_pending
         .flush_owned(4, &mut VecDeque::new(), 0, 7, None);
     assert_eq!(
-        installed_world.replay_pending.take_camera(),
+        installed_world.timing.replay_pending.take_camera(),
         Some(pose(7, 110.0))
     );
     assert_eq!(
-        installed_world.replay_pending.recorder_owned().get_mode(),
+        installed_world.timing.replay_pending.recorder_owned().get_mode(),
         game_engine::common::recorder::RecorderMode::Playback
     );
     assert!(
-        matches!(installed_world.replay_pending.take_lifecycle_messages_owned().as_slice(), [message] if matches!(message.get_type(), GameMessageType::ClearGameData))
+        matches!(installed_world.timing.replay_pending.take_lifecycle_messages_owned().as_slice(), [message] if matches!(message.get_type(), GameMessageType::ClearGameData))
     );
 }
 
@@ -99,33 +99,33 @@ fn real_playback_seeds_receiving_streams_without_mutating_peer() {
     world.seed_fx_random(91);
     peer.seed_fx_random(73);
     peer.set_logic_random_seed(73);
-    let peer_client = peer.session_view.client_random.seed_words();
-    let peer_audio = peer.session_view.audio_random.seed_words();
-    let peer_logic = peer.logic_random.seed_words();
-    world.replay_pending.reset_recorder_owned(owner.clone());
+    let peer_client = peer.view.session_view.client_random.seed_words();
+    let peer_audio = peer.view.session_view.audio_random.seed_words();
+    let peer_logic = peer.timing.logic_random.seed_words();
+    world.timing.replay_pending.reset_recorder_owned(owner.clone());
     assert_eq!(world.playback_replay_owned(filename.clone()).unwrap(), (true, Some(0x1234_5678)));
 
     let mut expected = game_engine::common::random_value::RandomState::default();
     expected.seed_random(0x1234_5678);
-    assert_eq!(world.session_view.client_random.seed_words(), expected.seed_words());
-    assert_eq!(world.session_view.audio_random.seed_words(), expected.seed_words());
-    assert_eq!(world.logic_random.seed_words(), expected.seed_words());
+    assert_eq!(world.view.session_view.client_random.seed_words(), expected.seed_words());
+    assert_eq!(world.view.session_view.audio_random.seed_words(), expected.seed_words());
+    assert_eq!(world.timing.logic_random.seed_words(), expected.seed_words());
     let mut menu_world = GameLogic::new();
-    menu_world.replay_pending.reset_recorder_owned(owner);
-    let admission = menu_world.replay_pending.prepare_playback_owned(filename, false);
+    menu_world.timing.replay_pending.reset_recorder_owned(owner);
+    let admission = menu_world.timing.replay_pending.prepare_playback_owned(filename, false);
     assert_eq!(menu_world.admit_prepared_replay_owned(admission).unwrap(), (true, Some(0x1234_5678)));
-    assert_eq!(menu_world.session_view.client_random.seed_words(), expected.seed_words());
-    assert_eq!(menu_world.session_view.audio_random.seed_words(), expected.seed_words());
-    let _ = world.session_view.client_random.next_u32();
-    let _ = world.session_view.audio_random.next_u32();
-    let client_continuation = world.session_view.client_random.seed_words();
-    let audio_continuation = world.session_view.audio_random.seed_words();
+    assert_eq!(menu_world.view.session_view.client_random.seed_words(), expected.seed_words());
+    assert_eq!(menu_world.view.session_view.audio_random.seed_words(), expected.seed_words());
+    let _ = world.view.session_view.client_random.next_u32();
+    let _ = world.view.session_view.audio_random.next_u32();
+    let client_continuation = world.view.session_view.client_random.seed_words();
+    let audio_continuation = world.view.session_view.audio_random.seed_words();
     world.reset();
-    assert_eq!(world.session_view.client_random.seed_words(), client_continuation);
-    assert_eq!(world.session_view.audio_random.seed_words(), audio_continuation);
-    assert_eq!(peer.session_view.client_random.seed_words(), peer_client);
-    assert_eq!(peer.session_view.audio_random.seed_words(), peer_audio);
-    assert_eq!(peer.logic_random.seed_words(), peer_logic);
+    assert_eq!(world.view.session_view.client_random.seed_words(), client_continuation);
+    assert_eq!(world.view.session_view.audio_random.seed_words(), audio_continuation);
+    assert_eq!(peer.view.session_view.client_random.seed_words(), peer_client);
+    assert_eq!(peer.view.session_view.audio_random.seed_words(), peer_audio);
+    assert_eq!(peer.timing.logic_random.seed_words(), peer_logic);
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn receiving_playback_continuation_clears_actual_world_before_mode_or_header_adm
     let owner = inputs(directory.path(), "Maps/BeforeClear.map", 37);
     std::fs::create_dir_all(&owner.replay_directory).unwrap();
     let mut world = GameLogic::new();
-    world.replay_pending.reset_recorder_owned(owner.clone());
+    world.timing.replay_pending.reset_recorder_owned(owner.clone());
     world.admit_object_ini_sources([("ReplayFixture.ini".into(), "Object USA_Ranger\n KindOf = INFANTRY SELECTABLE\n Body = ActiveBody Body\n  MaxHealth = 100\n  InitialHealth = 100\n End\nEnd\n".into())]).unwrap();
     world.start_new_game_for_restore(GameMode::Skirmish).unwrap();
     // Restore-mode startup deliberately leaves player admission to its caller.
@@ -183,11 +183,11 @@ fn receiving_playback_continuation_clears_actual_world_before_mode_or_header_adm
     assert!(world.isInGame());
     // The file does not exist yet: preparation cannot perform header I/O.
     let admission = world
-        .replay_pending
+        .timing.replay_pending
         .prepare_playback_owned("after-clear.rep".into(), true);
     assert!(admission.requires_clear());
     assert_eq!(
-        world.replay_pending.recorder_owned().get_mode(),
+        world.timing.replay_pending.recorder_owned().get_mode(),
         game_engine::common::recorder::RecorderMode::None,
         "Playback mode/header admission must not precede source clearGameData"
     );
@@ -197,8 +197,8 @@ fn receiving_playback_continuation_clears_actual_world_before_mode_or_header_adm
     );
     world.clearGameData();
     world
-        .replay_pending
-        .reset_recorder_for_match_owned(String::new(), world.logic_base_seed);
+        .timing.replay_pending
+        .reset_recorder_for_match_owned(String::new(), world.timing.logic_base_seed);
     assert!(!world.isInGame());
     assert!(world.get_current_map_name().is_empty());
     assert!(
@@ -209,7 +209,7 @@ fn receiving_playback_continuation_clears_actual_world_before_mode_or_header_adm
     std::fs::write(owner.replay_directory.join("after-clear.rep"), b"BADREP").unwrap();
     assert!(
         !world
-            .replay_pending
+            .timing.replay_pending
             .admit_prepared_playback_owned(admission)
             .unwrap()
     );
@@ -223,12 +223,12 @@ fn receiving_playback_continuation_clears_actual_world_before_mode_or_header_adm
         "actual clear must remove the old-world object before header admission"
     );
     assert_eq!(
-        world.replay_pending.recorder_owned().get_mode(),
+        world.timing.replay_pending.recorder_owned().get_mode(),
         game_engine::common::recorder::RecorderMode::Playback
     );
     assert!(
         world
-            .replay_pending
+            .timing.replay_pending
             .take_lifecycle_messages_owned()
             .is_empty(),
         "clear already executed synchronously, never enqueue another late reset"
@@ -248,15 +248,15 @@ fn recorded_missing_map_cannot_admit_a_different_match() {
             writer.reset_recorder_owned(policy.clone());
             let filename = write_file(&mut writer, 0, 100.0);
             let mut receiver = GameLogic::new();
-            receiver.replay_pending.reset_recorder_owned(policy);
+            receiver.timing.replay_pending.reset_recorder_owned(policy);
             assert!(
                 receiver
-                    .replay_pending
+                    .timing.replay_pending
                     .playback_file_owned(filename, false)
                     .unwrap()
             );
             let requested = receiver
-                .replay_pending
+                .timing.replay_pending
                 .recorder_owned()
                 .get_game_info()
                 .map
@@ -273,10 +273,10 @@ fn recorded_missing_map_cannot_admit_a_different_match() {
                 "missing recorded map cannot become a playable default match"
             );
             assert_eq!(
-                receiver.replay_pending.recorder_owned().get_game_info().map,
+                receiver.timing.replay_pending.recorder_owned().get_game_info().map,
                 missing
             );
-            assert!(receiver.replay_pending.recorder_owned().is_playback());
+            assert!(receiver.timing.replay_pending.recorder_owned().is_playback());
         },
     );
 }
@@ -300,24 +300,24 @@ fn actual_shell_and_match_clear_before_valid_or_failed_replay_header() {
                     (invalid.to_string_lossy().into_owned(), false),
                 ] {
                     let mut world = GameLogic::new();
-                    world.replay_pending.reset_recorder_owned(policy.clone());
+                    world.timing.replay_pending.reset_recorder_owned(policy.clone());
                     world.admit_object_ini_sources(std::iter::empty()).unwrap();
                     world.start_new_game_for_restore(mode).unwrap();
                     // In particular Shell is active for source clear although no map is loaded.
                     assert_ne!(world.game_mode(), GameMode::None);
                     let active = world.game_mode() != GameMode::None;
                     let token = world
-                        .replay_pending
+                        .timing.replay_pending
                         .prepare_playback_owned(filename, active);
                     assert!(token.requires_clear());
-                    assert!(!world.replay_pending.recorder_owned().is_playback());
+                    assert!(!world.timing.replay_pending.recorder_owned().is_playback());
                     world.clearGameData();
                     world
-                        .replay_pending
-                        .reset_recorder_for_match_owned(String::new(), world.logic_base_seed);
+                        .timing.replay_pending
+                        .reset_recorder_for_match_owned(String::new(), world.timing.logic_base_seed);
                     assert_eq!(world.game_mode(), GameMode::None);
                     let admitted = world
-                        .replay_pending
+                        .timing.replay_pending
                         .admit_prepared_playback_owned(token)
                         .unwrap();
                     assert_eq!(admitted, expected);
@@ -327,12 +327,12 @@ fn actual_shell_and_match_clear_before_valid_or_failed_replay_header() {
                         "header admission cannot start or resurrect a world"
                     );
                     assert!(!world.isInGame());
-                    let lifecycle = world.replay_pending.take_lifecycle_messages_owned();
+                    let lifecycle = world.timing.replay_pending.take_lifecycle_messages_owned();
                     assert_eq!(lifecycle.len(), usize::from(expected));
                     if expected {
                         assert!(matches!(lifecycle[0].get_type(), GameMessageType::NewGame));
                     }
-                    assert!(world.replay_pending.recorder_owned().is_playback());
+                    assert!(world.timing.replay_pending.recorder_owned().is_playback());
                 }
             }
         },
@@ -396,7 +396,7 @@ fn replay_production_round_trips_catalog_template_id_across_worlds() {
     let mut writer = load_world();
     let mut reader = load_world();
     let id = writer
-        .object_content.receiving_module_content
+        .definitions.object_content.receiving_module_content
         .as_ref()
         .unwrap()
         .master_template("AmericaVehicleDozer")
@@ -414,7 +414,7 @@ fn replay_production_round_trips_catalog_template_id_across_worlds() {
         modifier_keys: ModifierKeys::default(),
     };
     writer.queue_command(command);
-    let message = writer.replay_pending.recorded_messages.pop().unwrap();
+    let message = writer.timing.replay_pending.recorded_messages.pop().unwrap();
     assert_eq!(message.get_type(), &GameMessageType::QueueUnitCreate(u32::from(id), 1));
     let commands = reader.dispatch_admitted_message_owned(&message);
     assert!(matches!(
@@ -444,7 +444,7 @@ fn replay_ai_power_uses_loaded_template_and_original_caster() {
         modifier_keys: ModifierKeys::default(),
     };
     world.queue_command(command);
-    let message = world.replay_pending.recorded_messages.pop().unwrap();
+    let message = world.timing.replay_pending.recorded_messages.pop().unwrap();
     let decoded = world.dispatch_admitted_message_owned(&message);
     assert_eq!(decoded[0].selected_units, [ObjectId(265)]);
     assert!(matches!(&decoded[0].command_type, CommandType::DoSpecialPowerWithMetadata {

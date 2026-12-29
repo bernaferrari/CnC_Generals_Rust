@@ -71,7 +71,7 @@ fn actual_ai_diversion_retains_base_body_through_strict_deadline_and_peer_reset(
     );
     let saved = world
         .host_object(id)
-        .map(|a| (a.navigation.requested_destination, a.navigation.path_goal_position))
+        .map(|a| (a.motion.navigation.requested_destination, a.motion.navigation.path_goal_position))
         .unwrap();
     let normal_goal = world
         .host_object(id)
@@ -80,7 +80,7 @@ fn actual_ai_diversion_retains_base_body_through_strict_deadline_and_peer_reset(
         .normal_move_goal;
     assert!(normal_goal.is_some());
     let peer_before = bytes(&peer, pid);
-    world.frame = 10;
+    world.timing.frame = 10;
     assert!(world.unit_command_ai_move_to(id, Vec3::new(900., 0., 800.)));
     let actor = world.host_object(id).unwrap();
     assert_eq!(
@@ -108,7 +108,7 @@ fn actual_ai_diversion_retains_base_body_through_strict_deadline_and_peer_reset(
         normal_goal
     );
     assert_eq!(
-        (actor.navigation.requested_destination, actor.navigation.path_goal_position),
+        (actor.motion.navigation.requested_destination, actor.motion.navigation.path_goal_position),
         saved
     );
     assert_eq!(
@@ -129,7 +129,7 @@ fn actual_attack_diversion_restores_absent_physical_goals() {
     );
     let saved = world
         .host_object(id)
-        .map(|a| (a.navigation.requested_destination, a.navigation.path_goal_position))
+        .map(|a| (a.motion.navigation.requested_destination, a.motion.navigation.path_goal_position))
         .unwrap();
     assert_eq!(saved, (None, None));
     assert!(world.unit_command_ai_move_to(id, Vec3::new(700., 0., 600.)));
@@ -140,7 +140,7 @@ fn actual_attack_diversion_restores_absent_physical_goals() {
     let actor = world.host_object(id).unwrap();
     assert!(!actor.has_temporary_ai_move());
     assert_eq!(
-        (actor.navigation.requested_destination, actor.navigation.path_goal_position),
+        (actor.motion.navigation.requested_destination, actor.motion.navigation.path_goal_position),
         (None, None)
     );
     assert_eq!(actor.ai_state(), AIState::Attacking);
@@ -157,11 +157,11 @@ fn replacement_and_native_restore_keep_original_base_receipt() {
     assert!(source.unit_command_ai_move_to(id, Vec3::new(100., 0., 50.)));
     let saved = source
         .host_object(id)
-        .map(|a| (a.navigation.requested_destination, a.navigation.path_goal_position))
+        .map(|a| (a.motion.navigation.requested_destination, a.motion.navigation.path_goal_position))
         .unwrap();
-    source.frame = 20;
+    source.timing.frame = 20;
     assert!(source.unit_command_ai_move_to(id, Vec3::new(900., 0., 800.)));
-    source.frame = 40;
+    source.timing.frame = 40;
     assert!(source.unit_command_ai_move_to(id, Vec3::new(800., 0., 900.)));
     let control = source
         .host_object(id)
@@ -183,7 +183,7 @@ fn replacement_and_native_restore_keep_original_base_receipt() {
     observe(&mut receiving, rid, 641);
     let actor = receiving.host_object(rid).unwrap();
     assert_eq!(
-        (actor.navigation.requested_destination, actor.navigation.path_goal_position),
+        (actor.motion.navigation.requested_destination, actor.motion.navigation.path_goal_position),
         saved
     );
     assert!(!actor.has_temporary_ai_move());
@@ -233,17 +233,17 @@ fn expired_but_unobserved_actual_overlay_saves_and_resumes_on_receiving_owner() 
     let (mut receiving, receiving_id, _) = world();
     let (peer, peer_id, _) = world();
     assert_eq!((id, id), (receiving_id, peer_id));
-    source.frame = 1;
+    source.timing.frame = 1;
     assert!(source.unit_command_ai_move_to(id, Vec3::new(100., 0., 50.)));
-    source.frame = 2;
+    source.timing.frame = 2;
     assert!(source.unit_command_ai_move_to(id, Vec3::new(900., 0., 800.)));
-    source.frame = 603;
+    source.timing.frame = 603;
     assert!(source.host_object(id).unwrap().has_temporary_ai_move());
     assert_eq!(
         source
             .host_object(id)
             .unwrap()
-            .temporary_ai_move_remaining(source.frame),
+            .temporary_ai_move_remaining(source.timing.frame),
         0
     );
     let before = bytes(&source, id);

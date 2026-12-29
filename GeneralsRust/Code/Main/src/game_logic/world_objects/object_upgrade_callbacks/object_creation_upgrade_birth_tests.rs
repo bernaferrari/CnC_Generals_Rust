@@ -9,7 +9,7 @@ fn admit_upgrade(world: &mut GameLogic, name: &str) {
     let mut ini = game_engine::common::ini::INI::new();
     ini.with_inline_source(&format!("Upgrade {name}\nEnd\n"), |ini| {
         ini.read_line()?;
-        world.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
+        world.definitions.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
     })
     .expect("upgrade definition should admit");
 }
@@ -18,7 +18,7 @@ fn admit_object_upgrade(world: &mut GameLogic, name: &str) {
     let mut ini = game_engine::common::ini::INI::new();
     ini.with_inline_source(&format!("Upgrade {name}\nType = OBJECT\nEnd\n"), |ini| {
         ini.read_line()?;
-        world.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
+        world.definitions.map_definitions.upgrade_definitions.parse_upgrade_definition(ini)
     })
     .expect("object upgrade definition should admit");
 }
@@ -46,13 +46,13 @@ fn max_health_captured_callback_rejects_same_id_replacement() {
         .execute_authored_ordered_upgrade_modules(pass, None, &mut Default::default())
         .unwrap();
     assert_eq!(
-        world.host_object(id).unwrap().health.maximum,
+        world.host_object(id).unwrap().active_body_ledger.health.maximum,
         200.0,
         "captured upgrade callbacks belong to the original Object, not its numeric ID"
     );
     world.apply_upgrade_to_object(id, "Upgrade_HealthBirth");
     assert_eq!(
-        world.host_object(id).unwrap().health.maximum,
+        world.host_object(id).unwrap().active_body_ledger.health.maximum,
         300.0,
         "the replacement owns a fresh execution latch"
     );
@@ -84,18 +84,18 @@ fn authored_passenger_fire_upgrade_requires_its_combined_trigger_mask() {
         !world
             .host_object(source)
             .unwrap()
-            .passengers.passengers_allowed_to_fire
+            .transit.passengers.passengers_allowed_to_fire
     );
     world.apply_upgrade_to_object(source, "Upgrade_TestFireB");
     assert!(
         world
             .host_object(source)
             .unwrap()
-            .passengers.passengers_allowed_to_fire
+            .transit.passengers.passengers_allowed_to_fire
     );
     world.apply_upgrade_to_object(peer, "Upgrade_TestFireA");
     world.apply_upgrade_to_object(peer, "Upgrade_TestFireB");
-    assert!(!world.host_object(peer).unwrap().passengers.passengers_allowed_to_fire);
+    assert!(!world.host_object(peer).unwrap().transit.passengers.passengers_allowed_to_fire);
 }
 
 #[test]
@@ -130,11 +130,11 @@ fn passenger_fire_upgrade_follows_ocl_declaration_order() {
         world.apply_upgrade_to_object(hull, "Upgrade_TestOrdered");
         let object = world.host_object(hull).unwrap();
         let rider = object
-            .passengers.overlord_portable_occupant
+            .transit.passengers.overlord_portable_occupant
             .expect("authored OCL rider");
-        assert_eq!(object.passengers.passengers_allowed_to_fire, fire_first);
+        assert_eq!(object.transit.passengers.passengers_allowed_to_fire, fire_first);
         assert_eq!(
-            world.host_object(rider).unwrap().passengers.passengers_allowed_to_fire,
+            world.host_object(rider).unwrap().transit.passengers.passengers_allowed_to_fire,
             !fire_first
         );
     }
@@ -244,7 +244,7 @@ fn spawned_template_names(world: &GameLogic, source: ObjectId) -> Vec<String> {
         .objects
         .registered()
         .filter(|(id, _)| **id != source)
-        .map(|(_, object)| object.template_name.clone())
+        .map(|(_, object)| object.identity.template_name.clone())
         .collect()
 }
 
@@ -254,11 +254,11 @@ fn stale_ocl_child_receipt_does_not_destroy_same_id_replacement() {
     let id = ObjectId(77);
     let template = ThingTemplate::new("BirthReceiptChild");
     let original = Object::new(template.clone(), id, Team::USA);
-    let original_birth = std::sync::Arc::downgrade(&original.visual_draw_identity_token);
+    let original_birth = std::sync::Arc::downgrade(&original.display.visual_draw_identity_token);
     world.objects.insert(id, original);
 
     let replacement = Object::new(template, id, Team::China);
-    let replacement_birth = std::sync::Arc::downgrade(&replacement.visual_draw_identity_token);
+    let replacement_birth = std::sync::Arc::downgrade(&replacement.display.visual_draw_identity_token);
     world.objects.insert(id, replacement);
 
     let destroyed = world
@@ -302,12 +302,12 @@ fn upgrade_module_mask_separates_receiving_player_and_object_completions() {
         apply(world, source, PLAYER_TYPED_OBJECT_GRANT);
     }
     world_a
-        .players
+        .roster.players
         .get_mut(&0)
         .expect("world A receiving owner")
         .add_completed_upgrade(RECEIVING_PLAYER_UPGRADE);
     world_b
-        .players
+        .roster.players
         .get_mut(&0)
         .expect("world B receiving owner")
         .add_completed_upgrade(FORMER_PLAYER_UPGRADE);
@@ -428,14 +428,14 @@ fn object_creation_upgrade_or_triggers_execute_once_and_reset_on_trigger_removal
         world
             .host_object(source)
             .unwrap()
-            .upgrades.applied_modules.object_creation_upgrade_executed,
+            .armament.upgrades.applied_modules.object_creation_upgrade_executed,
         [true]
     );
     assert_eq!(
         world
             .host_object(source)
             .unwrap()
-            .upgrades.applied_modules.status_bits_upgrade_executed,
+            .armament.upgrades.applied_modules.status_bits_upgrade_executed,
         [true]
     );
 
@@ -444,7 +444,7 @@ fn object_creation_upgrade_or_triggers_execute_once_and_reset_on_trigger_removal
         world
             .host_object(source)
             .unwrap()
-            .upgrades.applied_modules.status_bits_upgrade_executed,
+            .armament.upgrades.applied_modules.status_bits_upgrade_executed,
         [false]
     );
     apply(&mut world, source, SECOND_UPGRADE);
@@ -480,14 +480,14 @@ fn both_upgrade_families_honor_conflict_masks_before_latching() {
         world
             .host_object(source)
             .unwrap()
-            .upgrades.applied_modules.object_creation_upgrade_executed,
+            .armament.upgrades.applied_modules.object_creation_upgrade_executed,
         [false]
     );
     assert_eq!(
         world
             .host_object(source)
             .unwrap()
-            .upgrades.applied_modules.status_bits_upgrade_executed,
+            .armament.upgrades.applied_modules.status_bits_upgrade_executed,
         [false]
     );
 
@@ -507,14 +507,14 @@ fn both_upgrade_families_honor_conflict_masks_before_latching() {
         world
             .host_object(source)
             .unwrap()
-            .upgrades.applied_modules.object_creation_upgrade_executed,
+            .armament.upgrades.applied_modules.object_creation_upgrade_executed,
         [true]
     );
     assert_eq!(
         world
             .host_object(source)
             .unwrap()
-            .upgrades.applied_modules.status_bits_upgrade_executed,
+            .armament.upgrades.applied_modules.status_bits_upgrade_executed,
         [true]
     );
 }
@@ -546,14 +546,14 @@ fn typed_upgrade_dispatch_accepts_either_authored_module_order() {
             world
                 .host_object(source)
                 .unwrap()
-                .upgrades.applied_modules.object_creation_upgrade_executed,
+                .armament.upgrades.applied_modules.object_creation_upgrade_executed,
             [true]
         );
         assert_eq!(
             world
                 .host_object(source)
                 .unwrap()
-                .upgrades.applied_modules.status_bits_upgrade_executed,
+                .armament.upgrades.applied_modules.status_bits_upgrade_executed,
             [!status_first],
             "the later ObjectCreationUpgrade removal must reset an earlier StatusBitsUpgrade latch"
         );
@@ -569,7 +569,7 @@ fn object_creation_upgrade_combines_receiving_player_and_object_masks() {
         Some("AuthoredCombinedMaskChild"),
     );
     world
-        .players
+        .roster.players
         .get_mut(&0)
         .unwrap()
         .add_completed_upgrade(UPGRADE);
@@ -690,7 +690,7 @@ fn authored_ocl_enslaves_slaved_child_without_drone_name_sniff() {
         .collect();
     assert_eq!(children.len(), 1);
     let child = children[0];
-    assert_eq!(child.producer_id, Some(source));
+    assert_eq!(child.work.producer_id, Some(source));
     assert_eq!(
         child.squad.slaved_update.as_ref().and_then(|state| state.master),
         Some(source),
@@ -780,10 +780,10 @@ fn neutron_research_never_equips_a_weapon_missing_from_the_authored_set() {
         assert_eq!(cannon_first, cannon_second);
         for (world, damage, researcher) in [(&first, 13.0, 1), (&second, 29.0, 2)] {
             let launcher = world.host_object(launcher_first).unwrap();
-            assert_eq!(launcher.weapon_slot(1).unwrap().damage, damage);
+            assert_eq!(launcher.armament.slot(1).unwrap().damage, damage);
             let cannon = world.host_object(cannon_first).unwrap();
             assert!(
-                cannon.weapon_slot(1).is_none(),
+                cannon.armament.slot(1).is_none(),
                 "owner {owner} gained an undeclared slot"
             );
             assert_eq!(

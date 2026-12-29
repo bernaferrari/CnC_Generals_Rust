@@ -20,7 +20,7 @@ impl GameLogic {
         let Some(crate_object) = self.objects.get(&crate_id) else {
             return Ok(false);
         };
-        if crate_object.status.destroyed || crate_object.status.no_collisions || self.field_operations.air_drops.guards(crate_id) {
+        if crate_object.status.destroyed || crate_object.status.no_collisions || self.logistics.field_operations.air_drops.guards(crate_id) {
             return Ok(false);
         }
         let Some(picker) = self.objects.get(&picker_id) else {
@@ -29,13 +29,13 @@ impl GameLogic {
         let Some(player_id) = self.player_owner_for_host_object(picker) else {
             return Ok(false);
         };
-        let player = &self.players[&player_id];
+        let player = &self.roster.players[&player_id];
         // CrateCollide.cpp:127–168 and SalvageCrateCollide.cpp:38–48.
         // The ground and a neutral or effectively-dead picker cannot collect.
         // Crate body health is independent of pickup eligibility.
         let kinds = picker
             .get_template()
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()
             .map_or_else(
                 || picker.kind_of_cpp_mask(),
@@ -43,7 +43,7 @@ impl GameLogic {
             );
         if player.is_reserved_neutral()
             || picker.status.effectively_dead
-            || (self.motion_rules.enhanced() && !self.can_collect_ground_prize(picker))
+            || (self.rules.motion_rules.enhanced() && !self.can_collect_ground_prize(picker))
             || kinds & KindOfMask::PARACHUTE.bits() != 0
         {
             return Ok(false);
@@ -51,7 +51,7 @@ impl GameLogic {
         let has_ai = picker.has_ai_update_interface();
         let is_structure = kinds & KindOfMask::STRUCTURE.bits() != 0;
         let crate_owner = self.player_owner_for_host_object(crate_object);
-        let in_flight = if self.motion_rules.enhanced() {
+        let in_flight = if self.rules.motion_rules.enhanced() {
             self.crate_is_in_flight(crate_object)
         } else {
             // CrateCollide.cpp:151 and Thing.h:99 have no landing tolerance.
@@ -70,7 +70,7 @@ impl GameLogic {
                 && (!base.is_human_only_pickup || player.is_human)
                 && (base.pickup_science == SCIENCE_INVALID
                     || self
-                        .object_content.receiving_module_content
+                        .definitions.object_content.receiving_module_content
                         .as_ref()
                         .is_some_and(|content| {
                             content
@@ -83,8 +83,8 @@ impl GameLogic {
             return Ok(false);
         };
 
-        let crate_birth = crate_object.visual_object_generation;
-        let epoch = self.visual_world_epoch;
+        let crate_birth = crate_object.display.visual_object_generation;
+        let epoch = self.view.visual_world_epoch;
         let base = data.base();
         match data {
             AuthoredCrateCollide::Money(data) => self.pay_authored_money_crate(
@@ -106,7 +106,7 @@ impl GameLogic {
         }
         if self.get_draw_icon_ui() && self.spawn_identity_matches(crate_id, crate_birth, epoch) {
             let pos = self.objects[&crate_id].get_position();
-            let view = &mut self.session_view;
+            let view = &mut self.view.session_view;
             if let Some(animation) = view
                 .definitions
                 .animation_templates()
@@ -122,7 +122,7 @@ impl GameLogic {
                         z_rise_per_second: base.execute_animation_z_rise_per_second,
                         // CrateCollide.cpp:116 passes WORLD_ANIM_FADE_ON_EXPIRE.
                         fades: true,
-                        spawn_frame: self.frame,
+                        spawn_frame: self.timing.frame,
                         crate_id,
                         picker_id,
                     },
@@ -135,7 +135,7 @@ impl GameLogic {
     }
 
     fn queue_authored_crate_sound(&mut self, picker_id: ObjectId, salvage_upgrade: bool) {
-        if let Some(event) = self.session_view.definitions.salvage_sound(salvage_upgrade) {
+        if let Some(event) = self.view.session_view.definitions.salvage_sound(salvage_upgrade) {
             let event = AudioEventRequest::new(event).with_object(picker_id);
             self.queue_audio_event(event);
         }
@@ -149,9 +149,9 @@ impl GameLogic {
         player_id: u32,
         building_pickup: bool,
     ) {
-        let completed = &self.players[&player_id].completed_upgrades;
-        let enhanced = self.motion_rules.enhanced();
-        let definitions = &self.map_definitions.upgrade_definitions;
+        let completed = &self.roster.players[&player_id].completed_upgrades;
+        let enhanced = self.rules.motion_rules.enhanced();
+        let definitions = &self.definitions.map_definitions.upgrade_definitions;
         let boost = if enhanced {
             // Enhanced allows a later completed row to win.
             data.upgrade_boosts.iter().find_map(|row| {
@@ -165,7 +165,7 @@ impl GameLogic {
             // MoneyCrateCollide.cpp:54-70 rechecks the same cached template
             // on every iteration, so only the first amount can ever win.
             data.upgrade_boosts.first().and_then(|row| {
-                let name = self.income.host_money_crates.classic_upgrade(|| {
+                let name = self.economy.income.host_money_crates.classic_upgrade(|| {
                     let upgrade = definitions.find_upgrade(&row.upgrade_type)?;
                     Some(upgrade.get_name().as_str().to_owned())
                 })?;
@@ -186,7 +186,7 @@ impl GameLogic {
             player.credit_supplies(amount, economy);
             player.add_money_earned(amount);
         }
-        self.income.host_money_crates.record_authored_money_pickup(
+        self.economy.income.host_money_crates.record_authored_money_pickup(
             crate_id,
             amount,
             supply_lines_boost,
@@ -211,11 +211,11 @@ impl GameLogic {
         let picker = &self.objects[&picker_id];
         let position = self.objects[&crate_id].get_position();
         let can_upgrade_armor =
-            kinds & KindOfMask::ARMOR_SALVAGER.bits() != 0 && picker.upgrades.armor_crate_upgrade < 2;
+            kinds & KindOfMask::ARMOR_SALVAGER.bits() != 0 && picker.armament.upgrades.armor_crate_upgrade < 2;
         let can_upgrade_weapon =
             kinds & KindOfMask::WEAPON_SALVAGER.bits() != 0 && picker.weapon_crate_upgrade() < 2;
         let can_gain_level =
-            picker.is_trainable() && picker.experience.level != VeterancyLevel::Heroic;
+            picker.is_trainable() && picker.veterancy.experience.level != VeterancyLevel::Heroic;
         let play_sound = if can_upgrade_armor {
             if let Some(picker) = self.objects.get_mut(&picker_id) {
                 picker.apply_salvage_armor_upgrade();
@@ -223,11 +223,11 @@ impl GameLogic {
             Some(true)
         } else if can_upgrade_weapon && self.test_authored_salvage_chance(data.weapon_chance) {
             if let Some(picker) = self.objects.get_mut(&picker_id) {
-                picker.apply_salvage_weapon_upgrade(self.frame);
+                picker.apply_salvage_weapon_upgrade(self.timing.frame);
             }
             Some(true)
         } else if can_gain_level && self.test_authored_salvage_chance(data.level_chance) {
-            let health_bonus = self.combat_rules.veterancy_health_bonus;
+            let health_bonus = self.rules.combat_rules.veterancy_health_bonus;
             self.with_object_veterancy_feedback_and_locomotors(
                 picker_id,
                 |picker, audio, feedback, locomotors| {
@@ -248,14 +248,14 @@ impl GameLogic {
         if let Some(upgrade) = play_sound {
             self.queue_authored_crate_sound(picker_id, upgrade);
         }
-        if let Some(player) = self.players.get_mut(&player_id) {
+        if let Some(player) = self.roster.players.get_mut(&player_id) {
             player.academy_stats.record_salvage_collected();
         }
     }
 
     fn test_authored_salvage_chance(&self, chance: f32) -> bool {
         // SalvageCrateCollide.cpp:146–171. 100% consumes no stream draw.
-        chance == 1. || self.logic_random.next_real(0., 1.) < chance
+        chance == 1. || self.timing.logic_random.next_real(0., 1.) < chance
     }
 
     fn pay_authored_salvage_cash(
@@ -271,7 +271,7 @@ impl GameLogic {
         let amount = if data.minimum_money == data.maximum_money {
             data.minimum_money
         } else {
-            self.logic_random
+            self.timing.logic_random
                 .next_int(data.minimum_money, data.maximum_money)
         };
         if amount <= 0 {
@@ -282,9 +282,9 @@ impl GameLogic {
             player.credit_supplies(amount, economy);
             player.add_money_earned(amount);
             let color = player.color_rgb;
-            self.income.host_money_crates.record_money_floating_text(
+            self.economy.income.host_money_crates.record_money_floating_text(
                 HostMoneyCrateRegistry::salvage_money_floating_text(
-                    crate_id, picker_id, position, amount, self.frame, color,
+                    crate_id, picker_id, position, amount, self.timing.frame, color,
                 ),
             );
         }

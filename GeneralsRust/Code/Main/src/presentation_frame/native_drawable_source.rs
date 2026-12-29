@@ -2,18 +2,18 @@
 use super::*;
 impl PresentationFrame {
     pub(crate) fn native_resident_drawable_inputs(&self) -> Vec<UnitRenderInput> {
-        self.direct_host_drawables
+        self.poses.direct_host_drawables
             .iter()
             .filter(|direct| direct.resident)
             .map(|direct| {
                 let mut input = UnitRenderInput::from_renderable_with_environment(
-                    self.asset_owner.0.as_deref(),
+                    self.scene.asset_owner.0.as_deref(),
                     &direct.object,
                     self.world_env.is_snow,
                     self.world_env.night_model_condition,
                     self.frame.0,
                 );
-                input.object_pose = self.object_poses.get(&input.id).copied();
+                input.object_pose = self.poses.object_poses.get(&input.id).copied();
                 if !direct.visual_template_name.trim().is_empty() {
                     input.template_name = direct.visual_template_name.clone();
                     input.receiving_draw_models = direct.receiving_visual_draw_models.clone();

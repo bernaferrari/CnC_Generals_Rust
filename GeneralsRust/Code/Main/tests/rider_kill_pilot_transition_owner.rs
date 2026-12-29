@@ -67,7 +67,7 @@ fn world(child_name: &str) -> (GameLogic, ObjectId, ObjectId) {
     let mut audio = SessionAudio::default();
     victim.set_ai_state(AIState::Moving, frame, &mut ObjectAudio::queue(&mut audio));
     victim.set_status_moving(true);
-    victim.target = Some(ObjectId(u32::MAX));
+    victim.targeting.target = Some(ObjectId(u32::MAX));
     (world, shooter_id, victim_id)
 }
 
@@ -87,7 +87,7 @@ fn run_attack(world: &mut GameLogic, shooter_id: ObjectId, victim_id: ObjectId) 
         if world
             .host_objects()
             .registered()
-            .any(|(_, object)| object.template_name == CHILD_A || object.template_name == CHILD_B)
+            .any(|(_, object)| object.identity.template_name == CHILD_A || object.identity.template_name == CHILD_B)
         {
             return;
         }
@@ -99,7 +99,7 @@ fn has_object(world: &GameLogic, name: &str) -> bool {
     world
         .host_objects()
         .registered()
-        .any(|(_, object)| object.template_name == name)
+        .any(|(_, object)| object.identity.template_name == name)
 }
 
 #[test]
@@ -142,11 +142,11 @@ fn attack_command_routes_rider_kill_pilot_transition_to_each_world_catalog() {
         let victim = world
             .host_object(victim_a)
             .expect("transition continuation kept victim installed");
-        assert_eq!(victim.health.current, 0.0);
+        assert_eq!(victim.active_body_ledger.health.current, 0.0);
         assert!(
             !victim.status.moving,
             "damage tail completed after transition OCL"
         );
-        assert!(victim.target.is_none(), "damage tail cleared stale target");
+        assert!(victim.targeting.target.is_none(), "damage tail cleared stale target");
     }
 }

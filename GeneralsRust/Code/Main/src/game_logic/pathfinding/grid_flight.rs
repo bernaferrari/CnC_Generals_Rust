@@ -629,7 +629,7 @@ use generals_sim::terrain::TerrainGeometry;
         wall.allocate_and_classify_wall_layer();
         let bare = PathfindingGrid::new(100., 100., 10.);
         owner.with_own_services(|| {
-            let terrain = owner.world_services.terrain().read().unwrap();
+            let terrain = owner.services.world_services.terrain().read().unwrap();
             let point = Vec3::new(50., 20., 50.);
             assert_eq!(wall.destination_surface(&terrain, point), (PathfindLayerEnum::Wall, 21.));
             assert_eq!(bare.destination_surface(&terrain, point), (PathfindLayerEnum::Ground, 0.));

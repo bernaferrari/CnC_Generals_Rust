@@ -251,7 +251,7 @@ mod completed_receipt_tests {
         let mut events = HostHealthEvents::default();
         assert!(!object.take_damage(20.0, 0, &mut events));
         object.heal(5.0, &mut events, 0);
-        assert_eq!(object.health.current, 85.0);
+        assert_eq!(object.active_body_ledger.health.current, 85.0);
         let ordered = events.drain_for_host_boundary();
         assert_eq!(ordered.len(), 2);
         let HostHealthEvent::Damage(damage) = ordered[0] else {
@@ -271,7 +271,7 @@ mod completed_receipt_tests {
         assert_eq!(heal.health, 85.0);
         assert_eq!(events.cumulative_totals(), (20.0, 0));
         assert!(events.drain_for_host_boundary().is_empty());
-        assert_eq!(object.health.current, 85.0);
+        assert_eq!(object.active_body_ledger.health.current, 85.0);
         assert_eq!(events.snapshot_last_damage(), vec![damage]);
         assert_eq!(events.snapshot_last_heal(), vec![heal]);
     }
@@ -308,7 +308,7 @@ mod completed_receipt_tests {
                 .collect::<Vec<_>>(),
             [95.0, 80.0]
         );
-        assert_eq!(owner.health.current, 80.0);
+        assert_eq!(owner.active_body_ledger.health.current, 80.0);
         assert!(events.take_last_damage().is_empty());
         assert!(events.take_last_heal().is_empty());
     }
@@ -332,14 +332,14 @@ mod completed_receipt_tests {
             false,
             0,
             crate::game_logic::host_damage_log::BodyHealthObservation {
-                current: first.health.current,
-                maximum: first.health.maximum,
+                current: first.active_body_ledger.health.current,
+                maximum: first.active_body_ledger.health.maximum,
             },
         );
         a.record_applied_heal(ObjectId(7), -1.0);
         assert_eq!(a.snapshot_ordered(), frozen);
-        assert_eq!(first.health.current, 80.0);
-        assert_eq!(second.health.current, 95.0);
+        assert_eq!(first.active_body_ledger.health.current, 80.0);
+        assert_eq!(second.active_body_ledger.health.current, 95.0);
         assert_eq!(a.cumulative_totals(), (20.0, 0));
     }
 }

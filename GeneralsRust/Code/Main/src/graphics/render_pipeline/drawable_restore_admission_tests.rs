@@ -19,7 +19,7 @@ fn frame_with_model_visibility(
     let mut world = GameLogic::new();
     let mut object = Object::new(template, ObjectId(42), Team::USA);
     if contained {
-        object.contained_by = Some(ObjectId(99));
+        object.transit.contained_by = Some(ObjectId(99));
     }
     world.add_object(object);
     if contained {

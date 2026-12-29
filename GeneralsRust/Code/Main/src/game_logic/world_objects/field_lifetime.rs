@@ -13,14 +13,14 @@ enum FieldLifetime {
 impl FieldLifetime {
     fn is_due(self, object: &Object, frame: u32) -> bool {
         let field = match self {
-            Self::Fire => object.area_effect.inferno_fire_field,
-            Self::Toxin => object.area_effect.anthrax_toxin_field,
-            Self::Radiation => object.area_effect.nuke_radiation_field,
+            Self::Fire => object.effects.area_effect.inferno_fire_field,
+            Self::Toxin => object.effects.area_effect.anthrax_toxin_field,
+            Self::Radiation => object.effects.area_effect.nuke_radiation_field,
         };
         if !field {
             return false;
         }
-        if let Some(native) = &object.native_lifecycle {
+        if let Some(native) = &object.life.native_lifecycle {
             return native.states.iter().any(|state| match (self, state) {
                 (Self::Fire, NativeLifecycleState::Deletion { die_frame, active })
                 | (
@@ -32,12 +32,12 @@ impl FieldLifetime {
         }
         match self {
             Self::Fire => object
-                .area_effect
+                .effects.area_effect
                 .inferno_fire_field_expires_frame
                 .is_some_and(|deadline| deadline <= frame),
             // A contamination field's timestamp is a projection of its timer.
             // Missing or spent timers must stay asleep.
-            Self::Toxin | Self::Radiation => object.demise.lifetime_update.as_ref().is_some_and(|timer| {
+            Self::Toxin | Self::Radiation => object.life.demise.lifetime_update.as_ref().is_some_and(|timer| {
                 timer.active && timer.expire_at_frame != 0 && timer.expire_at_frame <= frame
             }),
         }
@@ -45,9 +45,9 @@ impl FieldLifetime {
 
     fn consume_projection(self, object: &mut Object) {
         match self {
-            Self::Fire => object.area_effect.inferno_fire_field_expires_frame = None,
-            Self::Toxin => object.area_effect.anthrax_toxin_field_expires_frame = None,
-            Self::Radiation => object.area_effect.nuke_radiation_field_expires_frame = None,
+            Self::Fire => object.effects.area_effect.inferno_fire_field_expires_frame = None,
+            Self::Toxin => object.effects.area_effect.anthrax_toxin_field_expires_frame = None,
+            Self::Radiation => object.effects.area_effect.nuke_radiation_field_expires_frame = None,
         }
     }
 }
@@ -94,7 +94,7 @@ impl GameLogic {
         kind: FieldLifetime,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let due: Vec<_> = self
             .objects
             .candidates(match kind {
@@ -108,7 +108,7 @@ impl GameLogic {
                 }
                 // A native weapon update can precede LifetimeUpdate in the
                 // authored module list. Its ordered lifecycle walk owns both.
-                if object.native_lifecycle.as_ref().is_some_and(|runtime| {
+                if object.life.native_lifecycle.as_ref().is_some_and(|runtime| {
                     runtime.definitions.iter().any(|definition| {
                         matches!(&definition.kind, crate::game_logic::native_lifecycle_definition::NativeLifecycleKind::FireWeapon(_))
                     })
@@ -123,13 +123,13 @@ impl GameLogic {
                 continue;
             };
             kind.consume_projection(object);
-            if object.native_lifecycle.is_some() {
+            if object.life.native_lifecycle.is_some() {
                 self.tick_native_lifetime_timers_with_effects(id, effects)?;
             } else if matches!(kind, FieldLifetime::Fire) {
                 // Deletion bypasses Body and its death effects.
                 self.destroy_object_with_effects(id, effects)?;
             } else if object
-                .demise.lifetime_update
+                .life.demise.lifetime_update
                 .as_mut()
                 .is_some_and(|timer| timer.take_expiration(frame))
             {

@@ -12,12 +12,12 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&source) else {
             return 0;
         };
-        if object.visual_object_generation == 0 {
-            let generation = self.next_visual_object_generation.max(1);
-            object.visual_object_generation = generation;
-            self.next_visual_object_generation = generation.saturating_add(1).max(1);
+        if object.display.visual_object_generation == 0 {
+            let generation = self.view.next_visual_object_generation.max(1);
+            object.display.visual_object_generation = generation;
+            self.view.next_visual_object_generation = generation.saturating_add(1).max(1);
         }
-        object.visual_object_generation
+        object.display.visual_object_generation
     }
 
     pub(super) fn resolved_visual_target_pos(
@@ -63,7 +63,7 @@ impl GameLogic {
             is_contact_weapon: capture.is_contact_weapon,
         };
         let discharge = FrozenWeaponVisualDischarge {
-            world_epoch: self.visual_world_epoch,
+            world_epoch: self.view.visual_world_epoch,
             source,
             source_object_generation,
             weapon_slot: capture.weapon_slot as u8,

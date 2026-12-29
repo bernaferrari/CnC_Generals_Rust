@@ -122,12 +122,12 @@ impl GameLogic {
             if object.owner_player_id != Some(owner) || object.status.under_construction {
                 continue;
             }
-            let name = object.template_name.as_str();
+            let name = object.identity.template_name.as_str();
             let row = if let Some(&row) = index.get(name) {
                 row
             } else {
                 let row = counts.rows.len();
-                let template = if let Some(defined) = self.templates.get(name) {
+                let template = if let Some(defined) = self.definitions.templates.get(name) {
                     index.insert(name, row);
                     defined
                 } else {
@@ -158,11 +158,11 @@ impl ThingTemplate {
                 .is_some_and(|base| base == self.name)
             || matches!((&self.reskinned_from, &other.reskinned_from), (Some(a), Some(b)) if a == b)
             || self
-                .build_variations
+                .construction.build_variations
                 .iter()
                 .any(|name| name.eq_ignore_ascii_case(&other.name))
             || other
-                .build_variations
+                .construction.build_variations
                 .iter()
                 .any(|name| name.eq_ignore_ascii_case(&self.name))
     }
@@ -179,12 +179,12 @@ impl ThingTemplate {
             PowerPlantSabotageRule::from_admitted_template(plan, content.science_facts_ref())?;
         let mut prereqs = plan.production_prerequisites().to_vec();
         let definitions = PrerequisiteDefinitions::admit_receiving(&mut prereqs, content)?;
-        self.production_prerequisites = prereqs;
-        self.prerequisite_definitions = definitions;
-        self.command_set_name = plan.command_set_name().to_string();
-        self.buildable_status = plan.buildable_status();
+        self.construction.production_prerequisites = prereqs;
+        self.construction.prerequisite_definitions = definitions;
+        self.construction.command_set_name = plan.command_set_name().to_string();
+        self.construction.buildable_status = plan.buildable_status();
         self.reskinned_from = plan.reskin_name().map(str::to_owned);
-        self.build_variations = plan.build_variations().map(str::to_owned).collect();
+        self.construction.build_variations = plan.build_variations().map(str::to_owned).collect();
         // Construction uses the effective template. A Map.ini override can
         // remove DOZER even when the base factory node still has that flag.
         if plan.template().is_kind_of_mask(KindOfMask::DOZER.bits()) {
@@ -194,9 +194,9 @@ impl ThingTemplate {
         }
         // ThingTemplate.cpp initializes this field to zero before the factory
         // copies any defaults or applies authored overrides.
-        self.energy_production = Some(plan.template().get_energy_production());
-        self.power_plant_sabotage_rules = sabotage_rules;
-        for declaration in self.native_die_declarations.iter_mut().flatten() {
+        self.power_plant.energy_production = Some(plan.template().get_energy_production());
+        self.power_plant.power_plant_sabotage_rules = sabotage_rules;
+        for declaration in self.modules.native_die_declarations.iter_mut().flatten() {
             declaration.bind_crate_names(plan.behavior_modules());
         }
         Ok(())
@@ -206,10 +206,10 @@ impl ThingTemplate {
     #[cfg(gpui_menu_native)]
     pub(crate) fn required_buildings(&self) -> Vec<Vec<String>> {
         let mut groups: Vec<Vec<String>> = Vec::new();
-        for prereq in &self.production_prerequisites {
+        for prereq in &self.construction.production_prerequisites {
             for (i, unit) in prereq.get_unit_prereqs().iter().enumerate() {
                 let name = if unit.name.is_empty() {
-                    unit.unit.and_then(|handle| self.prerequisite_definitions.template_name(handle)).unwrap_or_default()
+                    unit.unit.and_then(|handle| self.construction.prerequisite_definitions.template_name(handle)).unwrap_or_default()
                 } else {
                     &unit.name
                 };
@@ -233,11 +233,11 @@ impl ThingTemplate {
         player: &Player,
         batch: Option<&ProductionCounts<'_>>,
     ) -> bool {
-        self.production_prerequisites.iter().all(|prereq| {
+        self.construction.production_prerequisites.iter().all(|prereq| {
             // Retain Common's original science/AND/OR/MAX_PREREQ algorithm.
             prereq.is_satisfied_with_counter(
                 |science| {
-                    self.prerequisite_definitions
+                    self.construction.prerequisite_definitions
                         .sciences
                         .get(&science)
                         .is_some_and(|name| {
@@ -258,8 +258,8 @@ impl ThingTemplate {
                         required[index] = prereq.get_unit_prereqs().get(index)
                             .filter(|unit| !unit.name.is_empty())
                             .map(|unit| &unit.name)
-                            .or_else(|| self.prerequisite_definitions.templates.get(&handle))
-                            .and_then(|name| world.templates.get(name));
+                            .or_else(|| self.construction.prerequisite_definitions.templates.get(&handle))
+                            .and_then(|name| world.definitions.templates.get(name));
                     }
                     if required.iter().all(Option::is_none) {
                         return;
@@ -289,8 +289,8 @@ impl ThingTemplate {
                             continue;
                         }
                         let actual = world
-                            .templates
-                            .get(&object.template_name)
+                            .definitions.templates
+                            .get(&object.identity.template_name)
                             .unwrap_or(&object.thing().template);
                         add(actual, 1);
                     }
@@ -311,13 +311,13 @@ impl GameLogic {
         use crate::game_logic::host_production_buildable_command_residual::{
             BSTATUS_IGNORE_PREREQUISITES, BSTATUS_NO, BSTATUS_ONLY_BY_AI,
         };
-        let Some(template) = self.templates.get(name) else {
+        let Some(template) = self.definitions.templates.get(name) else {
             return false;
         };
         if !player.allowed_to_build(template.is_kind_of(KindOf::Structure)) {
             return false;
         }
-        match template.buildable_status {
+        match template.construction.buildable_status {
             BSTATUS_NO => return false,
             BSTATUS_IGNORE_PREREQUISITES => return true,
             BSTATUS_ONLY_BY_AI if !player.is_computer() => return false,

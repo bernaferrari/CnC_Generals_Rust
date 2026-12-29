@@ -103,31 +103,31 @@ impl Object {
                 flags.set(condition);
             }
         };
-        set(C::Garrisoned, self.bonuses.garrisoned);
-        set(C::Horde, self.bonuses.horde);
-        set(C::ContinuousFireMean, self.discharge.continuous_fire_level & 1 != 0);
-        set(C::ContinuousFireFast, self.discharge.continuous_fire_level & 2 != 0);
-        set(C::Nationalism, self.bonuses.nationalism);
-        set(C::PlayerUpgrade, self.upgrades.weapon_bonus_player_upgrade);
-        set(C::DroneSpotting, self.bonuses.drone_spotting);
-        set(C::Enthusiastic, self.bonuses.enthusiastic);
-        set(C::Veteran, self.upgrades.weapon_bonus_veteran);
-        set(C::Elite, self.upgrades.weapon_bonus_elite);
-        set(C::Hero, self.upgrades.weapon_bonus_hero);
+        set(C::Garrisoned, self.armament.bonuses.garrisoned);
+        set(C::Horde, self.armament.bonuses.horde);
+        set(C::ContinuousFireMean, self.armament.discharge.continuous_fire_level & 1 != 0);
+        set(C::ContinuousFireFast, self.armament.discharge.continuous_fire_level & 2 != 0);
+        set(C::Nationalism, self.armament.bonuses.nationalism);
+        set(C::PlayerUpgrade, self.armament.upgrades.weapon_bonus_player_upgrade);
+        set(C::DroneSpotting, self.armament.bonuses.drone_spotting);
+        set(C::Enthusiastic, self.armament.bonuses.enthusiastic);
+        set(C::Veteran, self.armament.upgrades.weapon_bonus_veteran);
+        set(C::Elite, self.armament.upgrades.weapon_bonus_elite);
+        set(C::Hero, self.armament.upgrades.weapon_bonus_hero);
         set(
             C::BattleplanBombardment,
-            self.bonuses.battle_plan_bombardment,
+            self.armament.bonuses.battle_plan_bombardment,
         );
         set(
             C::BattleplanHoldtheLine,
-            self.bonuses.battle_plan_hold_the_line,
+            self.armament.bonuses.battle_plan_hold_the_line,
         );
         set(
             C::BattleplanSearchAndDestroy,
-            self.bonuses.battle_plan_search_and_destroy,
+            self.armament.bonuses.battle_plan_search_and_destroy,
         );
-        set(C::Subliminal, self.bonuses.subliminal);
-        match self.bonuses.solo {
+        set(C::Subliminal, self.armament.bonuses.subliminal);
+        match self.armament.bonuses.solo {
             16 => set(C::SoloHumanEasy, true),
             17 => set(C::SoloHumanNormal, true),
             18 => set(C::SoloHumanHard, true),
@@ -136,26 +136,26 @@ impl Object {
             21 => set(C::SoloAiHard, true),
             _ => {}
         }
-        set(C::TargetFaerieFire, self.bonuses.target_faerie_fire);
-        set(C::Fanaticism, self.bonuses.fanaticism);
+        set(C::TargetFaerieFire, self.armament.bonuses.target_faerie_fire);
+        set(C::Fanaticism, self.armament.bonuses.fanaticism);
         set(
             C::FrenzyOne,
-            self.bonuses.frenzy && self.bonuses.frenzy_level <= 1,
+            self.armament.bonuses.frenzy && self.armament.bonuses.frenzy_level <= 1,
         );
         set(
             C::FrenzyTwo,
-            self.bonuses.frenzy && self.bonuses.frenzy_level == 2,
+            self.armament.bonuses.frenzy && self.armament.bonuses.frenzy_level == 2,
         );
         set(
             C::FrenzyThree,
-            self.bonuses.frenzy && self.bonuses.frenzy_level == 3,
+            self.armament.bonuses.frenzy && self.armament.bonuses.frenzy_level == 3,
         );
         flags
     }
 
     /// Whether Frenzy / Rage temporary attack buff residual is active.
     pub fn is_frenzy_buffed(&self) -> bool {
-        self.bonuses.frenzy
+        self.armament.bonuses.frenzy
     }
 
     /// Apply temporary Frenzy (C++ `TempWeaponBonusHelper::doTempWeaponBonus`).
@@ -167,37 +167,37 @@ impl Object {
     pub fn apply_weapon_bonus_frenzy(&mut self, level: u8, until_frame: u32) {
         // A new pulse replaces all three values, even when it shortens
         // or downgrades the previous effect.
-        self.bonuses.frenzy = true;
-        self.bonuses.frenzy_level = level.clamp(1, 3);
-        self.bonuses.frenzy_until_frame = until_frame;
+        self.armament.bonuses.frenzy = true;
+        self.armament.bonuses.frenzy_level = level.clamp(1, 3);
+        self.armament.bonuses.frenzy_until_frame = until_frame;
     }
 
     /// Clear Frenzy residual weapon-bonus flags.
     pub fn clear_weapon_bonus_frenzy(&mut self) {
-        self.bonuses.frenzy = false;
-        self.bonuses.frenzy_until_frame = 0;
-        self.bonuses.frenzy_level = 0;
+        self.armament.bonuses.frenzy = false;
+        self.armament.bonuses.frenzy_until_frame = 0;
+        self.armament.bonuses.frenzy_level = 0;
     }
 
     /// Retail DAMAGE multiplier while Frenzy residual is active (1.0 when clear).
     pub fn frenzy_damage_multiplier(&self) -> f32 {
-        if !self.bonuses.frenzy {
+        if !self.armament.bonuses.frenzy {
             return 1.0;
         }
-        crate::game_logic::host_frenzy::HostFrenzyLevel::from_u8(self.bonuses.frenzy_level)
+        crate::game_logic::host_frenzy::HostFrenzyLevel::from_u8(self.armament.bonuses.frenzy_level)
             .damage_multiplier()
     }
 
     /// Whether any Strategy Center battle-plan residual weapon bonus is active.
     pub fn has_battle_plan_bonus(&self) -> bool {
-        self.bonuses.battle_plan_bombardment
-            || self.bonuses.battle_plan_hold_the_line
-            || self.bonuses.battle_plan_search_and_destroy
+        self.armament.bonuses.battle_plan_bombardment
+            || self.armament.bonuses.battle_plan_hold_the_line
+            || self.armament.bonuses.battle_plan_search_and_destroy
     }
 
     /// Retail BATTLEPLAN_BOMBARDMENT DAMAGE multiplier (1.0 when clear).
     pub fn battle_plan_damage_multiplier(&self) -> f32 {
-        if self.bonuses.battle_plan_bombardment {
+        if self.armament.bonuses.battle_plan_bombardment {
             crate::game_logic::host_strategy_center::BOMBARDMENT_DAMAGE_MULT
         } else {
             1.0
@@ -207,14 +207,14 @@ impl Object {
     /// C++ BodyModule::getDamageScalar. Battle-plan armor is persistent body
     /// state, not a dynamic projection of the current weapon-bonus bit.
     pub fn battle_plan_armor_damage_scalar(&self) -> f32 {
-        self.upgrades.body_damage_scalar
+        self.armament.upgrades.body_damage_scalar
     }
 
     /// C++ OpenContain::isWeaponBonusPassedToPassengers.
     pub fn passes_weapon_bonus_to_passengers(&self) -> bool {
         self.thing
             .template
-            .contain_module
+            .transport.contain_module
             .weapon_bonus_passed_to_passengers
     }
 
@@ -232,9 +232,9 @@ impl Object {
         container: Option<&Object>,
     ) -> (f32, f32, f32, f32, f32) {
         let name = self
-            .weapon_name_for_slot(self.firing.active_weapon_slot)
+            .weapon_name_for_slot(self.armament.firing.active_weapon_slot)
             .or_else(|| self.primary_weapon_name());
-        self.weapon_bonus_fields_for_slot_named(container, self.firing.active_weapon_slot, name, None)
+        self.weapon_bonus_fields_for_slot_named(container, self.armament.firing.active_weapon_slot, name, None)
     }
 
     pub(crate) fn weapon_bonus_fields_with_solo_set(
@@ -242,9 +242,9 @@ impl Object {
         solo_set: &generals_sim::weapon::WeaponBonusSet,
     ) -> (f32, f32, f32, f32, f32) {
         let name = self
-            .weapon_name_for_slot(self.firing.active_weapon_slot)
+            .weapon_name_for_slot(self.armament.firing.active_weapon_slot)
             .or_else(|| self.primary_weapon_name());
-        self.weapon_bonus_fields_for_slot_named(None, self.firing.active_weapon_slot, name, Some(solo_set))
+        self.weapon_bonus_fields_for_slot_named(None, self.armament.firing.active_weapon_slot, name, Some(solo_set))
     }
 
     /// Concrete-slot Object bonuses using the receiving session's admitted SOLO set.
@@ -430,20 +430,20 @@ impl Object {
         if key.is_empty() || key == "NONE" {
             return;
         }
-        if !self.damage.status_damage_tracked.is_empty() && self.damage.status_damage_tracked != key {
-            let old = std::mem::take(&mut self.damage.status_damage_tracked);
+        if !self.condition.damage.status_damage_tracked.is_empty() && self.condition.damage.status_damage_tracked != key {
+            let old = std::mem::take(&mut self.condition.damage.status_damage_tracked);
             self.set_named_object_status(&old, false);
-            self.damage.status_damage_heal_frame = 0;
+            self.condition.damage.status_damage_heal_frame = 0;
         }
         self.set_named_object_status(&key, true);
         let until = current_frame.saturating_add(duration_frames);
         if key == "FAERIE_FIRE" {
             // Legacy residual readers (weapon-bonus paint queries, snapshots)
             // track the same deadline through faerie_fire_until_frame.
-            self.damage.faerie_fire_until_frame = until;
+            self.condition.damage.faerie_fire_until_frame = until;
         }
-        self.damage.status_damage_tracked = key;
-        self.damage.status_damage_heal_frame = until;
+        self.condition.damage.status_damage_tracked = key;
+        self.condition.damage.status_damage_heal_frame = until;
     }
 
     /// C++ Object::setStatus/clearStatus for the StatusDamageHelper path:
@@ -505,36 +505,36 @@ impl Object {
     /// (StatusDamageHelper.cpp:41-48, clearStatusCondition).
     #[inline]
     pub fn tick_status_damage(&mut self, current_frame: u32) {
-        if self.damage.status_damage_tracked.is_empty() {
+        if self.condition.damage.status_damage_tracked.is_empty() {
             return;
         }
-        if current_frame >= self.damage.status_damage_heal_frame {
-            let old = std::mem::take(&mut self.damage.status_damage_tracked);
+        if current_frame >= self.condition.damage.status_damage_heal_frame {
+            let old = std::mem::take(&mut self.condition.damage.status_damage_tracked);
             self.set_named_object_status(&old, false);
-            self.damage.status_damage_heal_frame = 0;
+            self.condition.damage.status_damage_heal_frame = 0;
             if old == "FAERIE_FIRE" {
-                self.damage.faerie_fire_until_frame = 0;
+                self.condition.damage.faerie_fire_until_frame = 0;
             }
         }
     }
 
     pub fn apply_faerie_fire(&mut self, until_frame: u32) {
         self.set_status_faerie_fire(true);
-        self.damage.faerie_fire_until_frame = until_frame;
+        self.condition.damage.faerie_fire_until_frame = until_frame;
     }
 
     /// Clear FAERIE_FIRE residual status.
     pub fn clear_faerie_fire(&mut self) {
         self.set_status_faerie_fire(false);
-        self.damage.faerie_fire_until_frame = 0;
+        self.condition.damage.faerie_fire_until_frame = 0;
     }
 
     /// Expire FAERIE_FIRE residual when host frame passes the residual timer.
     #[inline]
     pub fn tick_faerie_fire(&mut self, current_frame: u32) {
         if self.status.faerie_fire
-            && self.damage.faerie_fire_until_frame > 0
-            && current_frame >= self.damage.faerie_fire_until_frame
+            && self.condition.damage.faerie_fire_until_frame > 0
+            && current_frame >= self.condition.damage.faerie_fire_until_frame
         {
             self.clear_faerie_fire();
         }
@@ -547,15 +547,15 @@ impl Object {
     #[inline]
     pub fn tick_repulsor_status(&mut self, _current_frame: u32) {
         if !self.status.repulsor {
-            self.blocking.repulsor_until_frame = 0;
+            self.motion.blocking.repulsor_until_frame = 0;
             return;
         }
-        if self.blocking.repulsor_until_frame == 0 {
+        if self.motion.blocking.repulsor_until_frame == 0 {
             // Permanent script-set REPULSOR (no helper timer).
             return;
         }
-        self.blocking.repulsor_until_frame = self.blocking.repulsor_until_frame.saturating_sub(1);
-        if self.blocking.repulsor_until_frame == 0 {
+        self.motion.blocking.repulsor_until_frame = self.motion.blocking.repulsor_until_frame.saturating_sub(1);
+        if self.motion.blocking.repulsor_until_frame == 0 {
             self.set_status_repulsor(false);
         }
     }
@@ -567,7 +567,7 @@ impl Object {
         frame: u32,
         rof: f32,
     ) -> bool {
-        let Some(weapon) = self.weapon_slot(slot) else {
+        let Some(weapon) = self.armament.slot(slot) else {
             return false;
         };
         let rule = self.selected_native_weapon_rule(slot);
@@ -716,33 +716,33 @@ impl Object {
         self.status.attacking = false;
         self.set_status_moving(false);
         self.stop_moving(audio);
-        self.target = None;
-        self.target_location = None;
+        self.targeting.target = None;
+        self.targeting.target_location = None;
         self.set_status_force_attack(false);
         if self.ai_state() != AIState::Idle {
             self.set_ai_state(AIState::Idle, frame, audio);
         }
         if let Some(d) = donor {
             // C++ setVisionRange / setShroudClearingRange from converter.
-            self.vision.vision_range = d.vision.vision_range;
+            self.sensors.vision.vision_range = d.sensors.vision.vision_range;
             self.set_shroud_clearing_range_with_partition_context(
-                d.vision.shroud_clearing_range.max(d.vision.vision_range),
+                d.sensors.vision.shroud_clearing_range.max(d.sensors.vision.vision_range),
                 partition.as_deref_mut(),
             );
             // C++ ExperienceTracker::setVeterancyLevel(converter level).
-            let donor_level = d.experience.level;
+            let donor_level = d.veterancy.experience.level;
             if !defer_veterancy && !matches!(donor_level, crate::game_logic::VeterancyLevel::Rookie)
             {
-                let prev = self.experience.level;
-                self.experience.level = donor_level;
+                let prev = self.veterancy.experience.level;
+                self.veterancy.experience.level = donor_level;
 
                 // Seed XP to at least the threshold for the donor level residual.
-                let thr = self.thing.template.veterancy_xp_thresholds;
+                let thr = self.thing.template.veterancy.veterancy_xp_thresholds;
                 let need = generals_sim::object::veterancy::experience_required_for_level(
                     donor_level, thr,
                 );
-                if self.experience.current < need {
-                    self.experience.current = need;
+                if self.veterancy.experience.current < need {
+                    self.veterancy.experience.current = need;
                 }
                 if prev != donor_level {
                     self.apply_veterancy_bonuses_in(
@@ -784,7 +784,7 @@ impl Object {
 
     /// C++ HijackerUpdate setup and status bits run before Object::leaveGroup.
     pub(crate) fn prepare_hijacker_in_vehicle(&mut self, vehicle_id: ObjectId) {
-        self.interactions.hijacker.enter_vehicle(vehicle_id);
+        self.abilities.interactions.hijacker.enter_vehicle(vehicle_id);
         self.set_status_no_collisions(true);
         self.set_status_masked(true);
         self.set_status_unselectable(true);
@@ -809,7 +809,7 @@ impl Object {
         self.status.attacking = false;
         self.set_status_moving(false);
         self.stop_moving(audio);
-        self.target = None;
+        self.targeting.target = None;
         if self.ai_state() != AIState::Idle {
             self.set_ai_state(AIState::Idle, frame, audio);
         }
@@ -917,22 +917,22 @@ impl Object {
         self.status.attacking = false;
         self.set_status_moving(false);
         self.stop_moving(audio);
-        self.target = None;
-        self.target_location = None;
+        self.targeting.target = None;
+        self.targeting.target_location = None;
         self.set_status_force_attack(false);
         // C++ aiMoveToPosition(self) then aiIdle — host: clear move + Idle.
         if self.ai_state() != AIState::Idle {
             self.set_ai_state(AIState::Idle, frame, audio);
         }
         if self.is_kind_of(KindOf::Worker) || self.is_worker() {
-            self.target = None;
+            self.targeting.target = None;
         }
         if let Some(d) = donor {
             // C++ other->setVisionRange / setShroudClearingRange from hijacker
             // ("since we are driving"). Exact copy, not MAX.
-            self.vision.vision_range = d.vision.vision_range;
+            self.sensors.vision.vision_range = d.sensors.vision.vision_range;
             self.set_shroud_clearing_range_with_partition_context(
-                d.vision.shroud_clearing_range,
+                d.sensors.vision.shroud_clearing_range,
                 partition.as_deref_mut(),
             );
 
@@ -946,21 +946,21 @@ impl Object {
                     VeterancyLevel::Heroic => 3,
                 }
             };
-            let highest = if rank(d.experience.level) >= rank(self.experience.level) {
-                d.experience.level
+            let highest = if rank(d.veterancy.experience.level) >= rank(self.veterancy.experience.level) {
+                d.veterancy.experience.level
             } else {
-                self.experience.level
+                self.veterancy.experience.level
             };
-            if !defer_veterancy && rank(highest) > rank(self.experience.level) {
-                let prev = self.experience.level;
-                self.experience.level = highest;
+            if !defer_veterancy && rank(highest) > rank(self.veterancy.experience.level) {
+                let prev = self.veterancy.experience.level;
+                self.veterancy.experience.level = highest;
 
-                let thr = self.thing.template.veterancy_xp_thresholds;
+                let thr = self.thing.template.veterancy.veterancy_xp_thresholds;
                 let need = generals_sim::object::veterancy::experience_required_for_level(
                     highest, thr,
                 );
-                if self.experience.current < need {
-                    self.experience.current = need;
+                if self.veterancy.experience.current < need {
+                    self.veterancy.experience.current = need;
                 }
                 self.apply_veterancy_bonuses_quiet_in(
                     prev,
@@ -975,9 +975,9 @@ impl Object {
 
     /// True when this aircraft is parked at an airfield (ParkingPlace residual).
     pub fn is_parked_at_airfield(&self) -> bool {
-        (self.is_kind_of(KindOf::Aircraft) || self.object_type == ObjectType::Aircraft)
+        (self.is_kind_of(KindOf::Aircraft) || self.identity.object_type == ObjectType::Aircraft)
             && self.ai_state() == AIState::Docked
-            && self.contained_by.is_some()
+            && self.transit.contained_by.is_some()
     }
 
     pub fn takeoff_from_airfield_parking_with_operation(
@@ -998,13 +998,13 @@ impl Object {
         audio: &mut crate::game_logic::ObjectAudio<'_>,
         operation_frame: u32,
     ) -> (Option<ObjectId>, Option<glam::Vec3>) {
-        if !(self.is_kind_of(KindOf::Aircraft) || self.object_type == ObjectType::Aircraft) {
+        if !(self.is_kind_of(KindOf::Aircraft) || self.identity.object_type == ObjectType::Aircraft) {
             return (None, None);
         }
-        if self.ai_state() != AIState::Docked && self.contained_by.is_none() {
+        if self.ai_state() != AIState::Docked && self.transit.contained_by.is_none() {
             return (None, None);
         }
-        let af = self.contained_by.take();
+        let af = self.transit.contained_by.take();
         // C++ JetAIUpdate.cpp:259-260 / :725-726 takeoff PRECISE_Z_POS + ULTRA_ACCURATE.
         self.set_precise_z_and_ultra_accurate(true);
         self.set_ai_state(AIState::Idle, operation_frame, audio);
@@ -1046,20 +1046,20 @@ impl Object {
         {
             return false;
         }
-        self.weapon.is_some()
-            || self.secondary_weapon.is_some()
-            || self.tertiary_weapon.is_some()
+        self.armament.weapon.is_some()
+            || self.armament.secondary_weapon.is_some()
+            || self.armament.tertiary_weapon.is_some()
             || self.core.object_status_bits & generals_sim::object::ObjectStatusMaskType::CAN_ATTACK.bits() != 0
     }
 
     /// Authoritative container for docked/garrisoned units.
     /// Prefer `contained_by`; fall back to `target` for legacy enter paths.
     pub fn container_id(&self) -> Option<ObjectId> {
-        if let Some(id) = self.contained_by {
+        if let Some(id) = self.transit.contained_by {
             return Some(id);
         }
         if matches!(self.ai_state(), AIState::Docked | AIState::Garrisoned) {
-            self.target
+            self.targeting.target
         } else {
             None
         }
@@ -1068,7 +1068,7 @@ impl Object {
     /// True when this unit is currently inside a transport or garrison.
     pub fn is_contained(&self) -> bool {
         matches!(self.ai_state(), AIState::Docked | AIState::Garrisoned)
-            || self.contained_by.is_some()
+            || self.transit.contained_by.is_some()
     }
 
     /// Whether this object is a valid weapon victim regardless of its own weapons.

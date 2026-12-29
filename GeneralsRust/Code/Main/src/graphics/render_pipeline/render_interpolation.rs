@@ -147,7 +147,7 @@ impl RenderInterpolation {
         // A retained motion step can run ahead of the last full observation.
         // Its alpha belongs to a different tick. Don't replay an old fade.
         let alpha = self.alpha.filter(|_| self.enabled && self.curr_frame == Some(frame.frame.0));
-        self.fade.sample(frame.host_physics_visuals.world_epoch, frame.frame.0, frame.camera_fade, alpha)
+        self.fade.sample(frame.poses.host_physics_visuals.world_epoch, frame.frame.0, frame.camera.fade, alpha)
     }
 
     // If rendering missed one or two ticks, interpolate only the last
@@ -181,8 +181,8 @@ impl RenderInterpolation {
             return;
         }
         #[cfg(feature = "game_client")]
-        if previous.host_physics_visuals.world_epoch != self.world_epoch
-            || next.host_physics_visuals.world_epoch != self.world_epoch
+        if previous.poses.host_physics_visuals.world_epoch != self.world_epoch
+            || next.poses.host_physics_visuals.world_epoch != self.world_epoch
         {
             return;
         }
@@ -266,7 +266,7 @@ impl RenderInterpolation {
         };
         let id = frame.frame.0;
         #[cfg(feature = "game_client")]
-        let epoch = frame.host_physics_visuals.world_epoch;
+        let epoch = frame.poses.host_physics_visuals.world_epoch;
         #[cfg(not(feature = "game_client"))]
         let epoch = 0;
         if self.held.is_some_and(|(base, _)| base == id) && self.world_epoch == epoch {
@@ -1044,7 +1044,7 @@ mod tests {
         template.add_kind_of(KindOf::Vehicle);
         template.set_health(200.);
         template.set_authored_draw_models(Some("test_model"), &[]);
-        logic.templates.insert(template.name.clone(), template);
+        logic.definitions.templates.insert(template.name.clone(), template);
         let id = logic.create_object("MovingDozer", Team::USA, Vec3::ZERO).unwrap();
         let mut interp = RenderInterpolation { enabled: true, ..Default::default() };
         let mut base = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -1053,7 +1053,7 @@ mod tests {
         let mut previous = 0.;
         for tick in 1..=24 {
             let end = Vec3::X * tick as f32;
-            logic.frame = tick;
+            logic.timing.frame = tick;
             logic.set_fixture_object_position(id, end);
             interp.advance_retained(&WorldStep::capture(&logic, &base, Vec::new()));
             for alpha in [0.1, 0.45, 0.75] {
@@ -1088,7 +1088,7 @@ mod tests {
         let mut template = ThingTemplate::new("Moving");
         template.set_health(50.);
         template.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("Moving".into(), template);
+        logic.definitions.templates.insert("Moving".into(), template);
         let id = logic.create_object("Moving", Team::USA, Vec3::ZERO).unwrap();
         let key = InterpKey::Object(id);
         for (frame, expected) in [(4, 6.), (5, 10.)] {
@@ -1097,7 +1097,7 @@ mod tests {
                 alpha: Some(0.5),
                 ..Default::default()
             };
-            logic.frame = 2;
+            logic.timing.frame = 2;
             logic.set_fixture_object_position(id, Vec3::ZERO);
             let base = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
             interp.prepare(Some(&base));
@@ -1111,7 +1111,7 @@ mod tests {
                     changes: vec![(key, Mat4::from_translation(Vec3::X * (tick - 2) as f32 * 4.))],
                 });
             }
-            logic.frame = frame;
+            logic.timing.frame = frame;
             let pos = Vec3::X * (frame - 2) as f32 * 4.;
             logic.set_fixture_object_position(id, pos);
             let next = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -1128,12 +1128,12 @@ mod tests {
         let mut template = ThingTemplate::new("Turning");
         template.set_health(50.0);
         template.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("Turning".into(), template);
+        logic.definitions.templates.insert("Turning".into(), template);
         let id = logic
             .create_object("Turning", Team::USA, Vec3::ZERO)
             .unwrap();
         let mut sample = |tick, x, y| {
-            logic.frame = tick;
+            logic.timing.frame = tick;
             logic.set_fixture_object_position(id, Vec3::new(x, y, 0.0));
             PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap()
         };
@@ -1151,7 +1151,7 @@ mod tests {
         #[cfg(feature = "game_client")]
         {
             let mut stale = corner.clone();
-            stale.host_physics_visuals.world_epoch += 1;
+            stale.poses.host_physics_visuals.world_epoch += 1;
             interp.install_predecessor(&stale, &end);
             assert_eq!(interp.curr_frame, Some(2));
         }
@@ -1187,11 +1187,11 @@ mod tests {
         let mut t = ThingTemplate::new("InterpU");
         t.set_health(50.0);
         t.add_kind_of(KindOf::Infantry);
-        logic.templates.insert("InterpU".into(), t);
+        logic.definitions.templates.insert("InterpU".into(), t);
         let id = logic
             .create_object("InterpU", Team::USA, Vec3::new(4.0, 0.0, 8.0))
             .unwrap();
-        logic.frame = 5;
+        logic.timing.frame = 5;
         let frame5 = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         let expected_root = frame5
             .unit_render_inputs()
@@ -1216,7 +1216,7 @@ mod tests {
         // Next consecutive frame with the unit moved: curr->prev rotates and
         // the object joins `moving`.
         logic.set_fixture_object_position(id, Vec3::new(14.0, 0.0, 8.0));
-        logic.frame = 6;
+        logic.timing.frame = 6;
         let frame6 = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         interp.prepare(Some(&frame6));
         assert_eq!(

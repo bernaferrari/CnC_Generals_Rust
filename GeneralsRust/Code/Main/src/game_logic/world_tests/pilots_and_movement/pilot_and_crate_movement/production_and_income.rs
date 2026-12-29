@@ -15,8 +15,8 @@ fn command_center_radar_enables_player_has_radar() {
         1,
     );
     {
-        let template = game_logic.templates.get_mut("TestCommandCenter").unwrap();
-        template.radar_upgrade_rules =
+        let template = game_logic.definitions.templates.get_mut("TestCommandCenter").unwrap();
+        template.vision.radar_upgrade_rules =
             Some(vec![crate::game_logic::host_radar::RadarUpgradeRules {
                 triggered_by: vec!["Upgrade_TestCommandCenterRadar".into()],
                 conflicts_with: vec![],
@@ -26,7 +26,7 @@ fn command_center_radar_enables_player_has_radar() {
                 disable_proof: false,
                 valid: true,
             }]);
-        template.grant_upgrade_creates = vec![crate::game_logic::GrantUpgradeCreateMetadata {
+        template.upgrades.grant_upgrade_creates = vec![crate::game_logic::GrantUpgradeCreateMetadata {
             upgrade_name: "Upgrade_TestCommandCenterRadar".into(),
             exempt_under_construction: true,
         }];
@@ -47,7 +47,7 @@ fn command_center_radar_enables_player_has_radar() {
         .expect("command center");
     if let Some((obj, health_events)) = game_logic.host_object_and_health_events_mut(cc_id) {
         obj.set_status_under_construction(false);
-        obj.construction.percent = 1.0;
+        obj.work.construction.percent = 1.0;
     }
 
     game_logic.update_player_radar();
@@ -72,8 +72,8 @@ fn command_center_radar_enables_player_has_radar() {
     );
 
     // UI: forced off + script radar not hidden + local has_radar → radar online.
-    game_logic.cinematics.radar_forced = false;
-    game_logic.cinematics.radar_enabled = true;
+    game_logic.mission.cinematics.radar_forced = false;
+    game_logic.mission.cinematics.radar_enabled = true;
     let ui = game_logic.update_ui_state(0);
     assert!(
         ui.radar_enabled,
@@ -119,7 +119,7 @@ fn radar_van_enables_player_has_radar() {
         .expect("radar van");
     if let Some(obj) = game_logic.host_object_mut(van_id) {
         obj.set_status_under_construction(false);
-        obj.construction.percent = 1.0;
+        obj.work.construction.percent = 1.0;
     }
 
     game_logic.update_player_radar();
@@ -140,14 +140,14 @@ fn fake_command_center_does_not_grant_radar() {
     let mut game_logic = GameLogic::new();
     ensure_test_player_for_team(&mut game_logic, Team::GLA);
 
-    if !game_logic.templates.contains_key("FakeGLACommandCenter") {
+    if !game_logic.definitions.templates.contains_key("FakeGLACommandCenter") {
         let mut t = ThingTemplate::new("FakeGLACommandCenter");
         t.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::CommandCenter)
             .add_kind_of(KindOf::Selectable)
             .set_health(500.0);
         game_logic
-            .templates
+            .definitions.templates
             .insert("FakeGLACommandCenter".to_string(), t);
     }
 
@@ -156,7 +156,7 @@ fn fake_command_center_does_not_grant_radar() {
         .expect("fake cc");
     if let Some(obj) = game_logic.host_object_mut(fake_id) {
         obj.set_status_under_construction(false);
-        obj.construction.percent = 1.0;
+        obj.work.construction.percent = 1.0;
     }
 
     game_logic.update_player_radar();
@@ -179,7 +179,7 @@ fn black_market_deposits_cash_on_interval() {
     let mut game_logic = GameLogic::new();
     ensure_test_player_for_team(&mut game_logic, Team::GLA);
 
-    if !game_logic.templates.contains_key("TestBlackMarket") {
+    if !game_logic.definitions.templates.contains_key("TestBlackMarket") {
         let mut t = ThingTemplate::new("TestBlackMarket");
         t.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::FSBlackMarket)
@@ -187,7 +187,7 @@ fn black_market_deposits_cash_on_interval() {
             .set_health(1000.0)
             .set_cost(2000, 0);
         game_logic
-            .templates
+            .definitions.templates
             .insert("TestBlackMarket".to_string(), t);
     }
 
@@ -205,7 +205,7 @@ fn black_market_deposits_cash_on_interval() {
         .unwrap_or(0);
 
     // First schedule is current_frame + interval on first observe.
-    game_logic.frame = 0;
+    game_logic.timing.frame = 0;
     game_logic.update_black_market_deposits();
     assert_eq!(game_logic.black_markets().deposits, 0);
     let mid = game_logic
@@ -214,7 +214,7 @@ fn black_market_deposits_cash_on_interval() {
         .unwrap_or(0);
     assert_eq!(mid, cash_before, "no deposit before interval");
 
-    game_logic.frame = BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES;
+    game_logic.timing.frame = BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES;
     game_logic.update_black_market_deposits();
 
     let cash_after = game_logic
@@ -247,7 +247,7 @@ fn black_market_deposits_cash_on_interval() {
     assert!((bm_ft.position.y - 10.0).abs() < 0.01);
 
     // Second interval deposit.
-    game_logic.frame = BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES * 2;
+    game_logic.timing.frame = BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES * 2;
     game_logic.update_black_market_deposits();
     assert_eq!(game_logic.black_markets().deposits, 2);
     assert_eq!(
@@ -256,13 +256,13 @@ fn black_market_deposits_cash_on_interval() {
     );
 
     // Fake black market residual-skip.
-    if !game_logic.templates.contains_key("FakeGLABlackMarket") {
+    if !game_logic.definitions.templates.contains_key("FakeGLABlackMarket") {
         let mut t = ThingTemplate::new("FakeGLABlackMarket");
         t.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::FSBlackMarket)
             .set_health(500.0);
         game_logic
-            .templates
+            .definitions.templates
             .insert("FakeGLABlackMarket".to_string(), t);
     }
     let fake_id = game_logic
@@ -272,7 +272,7 @@ fn black_market_deposits_cash_on_interval() {
         obj.set_status_under_construction(false);
     }
     let deposits_before_fake = game_logic.black_markets().deposits;
-    game_logic.frame = BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES * 3;
+    game_logic.timing.frame = BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES * 3;
     game_logic.update_black_market_deposits();
     // Real market deposits again; fake must not add an extra deposit beyond real's schedule.
     // Real market was due at frame 180 as well → deposits becomes 3.
@@ -299,13 +299,13 @@ fn oil_derrick_deposits_cash_on_interval() {
         p.color_rgb = (0, 120, 255);
     }
 
-    if !game_logic.templates.contains_key("TestOilDerrick") {
+    if !game_logic.definitions.templates.contains_key("TestOilDerrick") {
         let mut t = ThingTemplate::new("TestOilDerrick");
         t.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::Selectable)
             .set_health(2000.0)
             .set_cost(0, 0);
-        game_logic.templates.insert("TestOilDerrick".to_string(), t);
+        game_logic.definitions.templates.insert("TestOilDerrick".to_string(), t);
     }
 
     // Spawn neutral (map residual), then capture to USA.
@@ -322,7 +322,7 @@ fn oil_derrick_deposits_cash_on_interval() {
         .unwrap_or(0);
 
     // Neutral residual-skip.
-    game_logic.frame = 0;
+    game_logic.timing.frame = 0;
     game_logic.update_oil_derrick_deposits();
     assert_eq!(game_logic.oil_derricks().deposits(), 0);
     assert_eq!(game_logic.oil_derricks().capture_bonuses(), 0);
@@ -333,10 +333,10 @@ fn oil_derrick_deposits_cash_on_interval() {
     assert_eq!(mid, cash_before, "neutral derrick must not deposit");
 
     // AutoDepositUpdate.cpp:126-137 arms the initial bonus while neutral.
-    game_logic.frame = OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES;
+    game_logic.timing.frame = OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES;
     game_logic.update_oil_derrick_deposits();
     assert_eq!(game_logic.oil_derricks().deposits(), 0);
-    let capture_frame = game_logic.frame + 1;
+    let capture_frame = game_logic.timing.frame + 1;
     // Capture by USA after the first due update.
     if let Some((obj, ownership_events, fixture_partition_obj)) =
         game_logic.host_object_ownership_partition_mut(derrick_id)
@@ -349,7 +349,7 @@ fn oil_derrick_deposits_cash_on_interval() {
             fixture_partition_obj,
         );
     }
-    game_logic.frame = capture_frame;
+    game_logic.timing.frame = capture_frame;
     game_logic.update_oil_derrick_deposits();
     let after_capture = game_logic
         .get_player_mut_by_team(Team::USA)
@@ -391,7 +391,7 @@ fn oil_derrick_deposits_cash_on_interval() {
     assert_eq!(after_dup, after_capture, "capture bonus once only");
 
     // Periodic deposit after interval.
-    game_logic.frame = capture_frame + OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES;
+    game_logic.timing.frame = capture_frame + OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES;
     game_logic.update_oil_derrick_deposits();
     let after_deposit = game_logic
         .get_player_mut_by_team(Team::USA)
@@ -418,7 +418,7 @@ fn oil_derrick_deposits_cash_on_interval() {
     assert_eq!(game_logic.oil_derrick_supply_lines_boost_cash_total(), 0);
 
     // Second interval.
-    game_logic.frame = capture_frame + OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES * 2;
+    game_logic.timing.frame = capture_frame + OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES * 2;
     game_logic.update_oil_derrick_deposits();
     assert_eq!(game_logic.oil_derricks().deposits, 2);
     assert_eq!(
@@ -430,7 +430,7 @@ fn oil_derrick_deposits_cash_on_interval() {
     if let Some(p) = game_logic.get_player_mut_by_team(Team::USA) {
         p.unlock_science(UPGRADE_AMERICA_SUPPLY_LINES);
     }
-    game_logic.frame = capture_frame + OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES * 3;
+    game_logic.timing.frame = capture_frame + OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES * 3;
     game_logic.update_oil_derrick_deposits();
     assert_eq!(game_logic.oil_derricks().deposits, 3);
     assert_eq!(
@@ -479,7 +479,7 @@ fn supply_drop_zone_credits_cash_on_interval() {
         let first = kind.item_drop_frame(activate, 0);
         let last = kind.mission_complete_frame(activate);
         for f in first..=last {
-            gl.frame = f;
+            gl.timing.frame = f;
             gl.update_deliver_payloads();
         }
     };
@@ -487,14 +487,14 @@ fn supply_drop_zone_credits_cash_on_interval() {
     let mut game_logic = GameLogic::new();
     ensure_test_player_for_team(&mut game_logic, Team::USA);
 
-    if !game_logic.templates.contains_key("TestSupplyDropZone") {
+    if !game_logic.definitions.templates.contains_key("TestSupplyDropZone") {
         let mut t = ThingTemplate::new("TestSupplyDropZone");
         t.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::Selectable)
             .set_health(1000.0)
             .set_cost(2500, 0);
         game_logic
-            .templates
+            .definitions.templates
             .insert("TestSupplyDropZone".to_string(), t);
     }
 
@@ -512,7 +512,7 @@ fn supply_drop_zone_credits_cash_on_interval() {
     let objects_with_plane = game_logic.host_objects().registered_len() + 1;
 
     // First observation schedules without flight (C++ m_nextCreationFrame == 0).
-    game_logic.frame = 0;
+    game_logic.timing.frame = 0;
     game_logic.update_supply_drop_zone_drops();
     game_logic.update_deliver_payloads();
     assert_eq!(game_logic.supply_drop_zone_drops(), 0);
@@ -526,7 +526,7 @@ fn supply_drop_zone_credits_cash_on_interval() {
 
     // OCL due at 3600: queues cargo flight, no cash / crates yet.
     let activate = SUPPLY_DROP_ZONE_INTERVAL_FRAMES;
-    game_logic.frame = activate;
+    game_logic.timing.frame = activate;
     game_logic.update_supply_drop_zone_drops();
     assert!(
         game_logic.supply_drop_zone_flights() > 0,
@@ -585,7 +585,7 @@ fn supply_drop_zone_credits_cash_on_interval() {
         first_item,
         activate + CARGO_PLANE_APPROACH_DELAY_FRAMES + CARGO_PLANE_DOOR_DELAY_FRAMES
     );
-    game_logic.frame = first_item - 1;
+    game_logic.timing.frame = first_item - 1;
     game_logic.update_deliver_payloads();
     assert_eq!(
         game_logic.host_objects().registered_len(),
@@ -594,7 +594,7 @@ fn supply_drop_zone_credits_cash_on_interval() {
     );
 
     // First item only: 1 crate, no bulk BuildingPickup cash yet.
-    game_logic.frame = first_item;
+    game_logic.timing.frame = first_item;
     game_logic.update_deliver_payloads();
     assert_eq!(
         game_logic.host_objects().registered_len(),
@@ -624,7 +624,7 @@ fn supply_drop_zone_credits_cash_on_interval() {
         first_item + (SUPPLY_DROP_PAYLOAD_COUNT - 1) * SUPPLY_DROP_DROP_DELAY_FRAMES
     );
     for f in (first_item + 1)..=last_item {
-        game_logic.frame = f;
+        game_logic.timing.frame = f;
         game_logic.update_deliver_payloads();
     }
     let after_drop = game_logic
@@ -748,7 +748,7 @@ fn supply_drop_zone_credits_cash_on_interval() {
 
     // Second interval: queue flight then complete full DropDelay stagger.
     let activate2 = SUPPLY_DROP_ZONE_INTERVAL_FRAMES * 2;
-    game_logic.frame = activate2;
+    game_logic.timing.frame = activate2;
     game_logic.update_supply_drop_zone_drops();
     assert_eq!(game_logic.supply_drop_zone_flights(), 2);
     run_stagger(&mut game_logic, activate2);
@@ -772,7 +772,7 @@ fn supply_drop_zone_credits_cash_on_interval() {
         .map(|p| p.resources.supplies)
         .unwrap_or(0);
     let activate3 = SUPPLY_DROP_ZONE_INTERVAL_FRAMES * 3;
-    game_logic.frame = activate3;
+    game_logic.timing.frame = activate3;
     game_logic.update_supply_drop_zone_drops();
     run_stagger(&mut game_logic, activate3);
     let after_sl = game_logic
@@ -798,11 +798,11 @@ fn supply_drop_zone_skips_under_construction_and_neutral() {
     let mut game_logic = GameLogic::new();
     ensure_test_player_for_team(&mut game_logic, Team::USA);
 
-    if !game_logic.templates.contains_key("AmericaSupplyDropZone") {
+    if !game_logic.definitions.templates.contains_key("AmericaSupplyDropZone") {
         let mut t = ThingTemplate::new("AmericaSupplyDropZone");
         t.add_kind_of(KindOf::Structure).set_health(1000.0);
         game_logic
-            .templates
+            .definitions.templates
             .insert("AmericaSupplyDropZone".to_string(), t);
     }
 
@@ -831,9 +831,9 @@ fn supply_drop_zone_skips_under_construction_and_neutral() {
         .map(|p| p.resources.supplies)
         .unwrap_or(0);
 
-    game_logic.frame = 0;
+    game_logic.timing.frame = 0;
     game_logic.update_supply_drop_zone_drops();
-    game_logic.frame = SUPPLY_DROP_ZONE_INTERVAL_FRAMES;
+    game_logic.timing.frame = SUPPLY_DROP_ZONE_INTERVAL_FRAMES;
     game_logic.update_supply_drop_zone_drops();
 
     let cash_after = game_logic
@@ -856,10 +856,10 @@ fn oil_derrick_skips_under_construction() {
     let mut game_logic = GameLogic::new();
     ensure_test_player_for_team(&mut game_logic, Team::USA);
 
-    if !game_logic.templates.contains_key("TestOilDerrick") {
+    if !game_logic.definitions.templates.contains_key("TestOilDerrick") {
         let mut t = ThingTemplate::new("TestOilDerrick");
         t.add_kind_of(KindOf::Structure).set_health(2000.0);
-        game_logic.templates.insert("TestOilDerrick".to_string(), t);
+        game_logic.definitions.templates.insert("TestOilDerrick".to_string(), t);
     }
 
     let derrick_id = game_logic
@@ -874,7 +874,7 @@ fn oil_derrick_skips_under_construction() {
         .map(|p| p.resources.supplies)
         .unwrap_or(0);
 
-    game_logic.frame = OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES;
+    game_logic.timing.frame = OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES;
     game_logic.update_oil_derrick_deposits();
     let cash_after = game_logic
         .get_player_mut_by_team(Team::USA)
@@ -901,15 +901,15 @@ fn hacker_internet_center_deposits_cash() {
     let mut game_logic = GameLogic::new();
     ensure_test_player_for_team(&mut game_logic, Team::China);
 
-    if !game_logic.templates.contains_key("TestHacker") {
+    if !game_logic.definitions.templates.contains_key("TestHacker") {
         let mut t = ThingTemplate::new("TestHacker");
         t.add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::MoneyHacker)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0)
             .set_cost(200, 0);
-        t.transport_slot_count = Some(1);
-        t.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
+        t.transport.transport_slot_count = Some(1);
+        t.powers.hack_internet_ai_update = Some(HackInternetAIUpdateMetadata {
             unpack_time_frames: 219,
             pack_time_frames: 154,
             cash_update_delay_frames: 60,
@@ -921,23 +921,23 @@ fn hacker_internet_center_deposits_cash() {
             xp_per_cash_update: 1.0,
             pack_unpack_variation_factor: 0.5,
         });
-        game_logic.templates.insert("TestHacker".to_string(), t);
+        game_logic.definitions.templates.insert("TestHacker".to_string(), t);
     }
-    if !game_logic.templates.contains_key("TestInternetCenter") {
+    if !game_logic.definitions.templates.contains_key("TestInternetCenter") {
         let mut t = ThingTemplate::new("TestInternetCenter");
         t.add_kind_of(KindOf::Structure)
             .add_kind_of(KindOf::FSInternetCenter)
             .add_kind_of(KindOf::Selectable)
             .set_health(2000.0)
             .set_cost(2500, 0);
-        t.contain_module = ContainModuleMetadata {
+        t.transport.contain_module = ContainModuleMetadata {
             kind: ContainModuleKind::InternetHack,
             slots: Some(8),
             admission: ContainAdmission::MoneyHackerOnly,
             ..Default::default()
         };
         game_logic
-            .templates
+            .definitions.templates
             .insert("TestInternetCenter".to_string(), t);
     }
 
@@ -959,7 +959,7 @@ fn hacker_internet_center_deposits_cash() {
             .expect("Internet Center")
             .add_occupant(hacker_id)
     );
-    let ai_entry_frame = game_logic.frame;
+    let ai_entry_frame = game_logic.timing.frame;
     if let Some((obj, fixture_partition_obj)) = game_logic.host_object_and_partition_mut(hacker_id)
     {
         obj.set_contained_by_with_partition_owner(Some(ic_id), true, fixture_partition_obj);
@@ -976,11 +976,11 @@ fn hacker_internet_center_deposits_cash() {
         .unwrap_or(0);
 
     let expected_rng = game_engine::common::random_value::SessionRandom::from_state(
-        game_logic.logic_random.snapshot(),
+        game_logic.timing.logic_random.snapshot(),
     );
     let expected_unpack_frames = (219.0 * expected_rng.next_real(0.5, 1.5)) as u32;
 
-    game_logic.frame = 0;
+    game_logic.timing.frame = 0;
     game_logic
         .update_hacker_income()
         .expect("receiving AI operation succeeds");
@@ -989,7 +989,7 @@ fn hacker_internet_center_deposits_cash() {
         "hacker in IC must auto-start residual hacking"
     );
     assert_eq!(
-        game_logic.logic_random.seed_words(),
+        game_logic.timing.logic_random.seed_words(),
         expected_rng.seed_words(),
         "IC auto-unpack with PackUnpackVariationFactor=0.5 must consume one logic-RNG draw"
     );
@@ -1004,7 +1004,7 @@ fn hacker_internet_center_deposits_cash() {
         .unwrap_or(0);
     assert_eq!(mid, cash_before, "no deposit before fast interval");
     let first = expected_unpack_frames + HACKER_CASH_INTERVAL_FAST_FRAMES + 1;
-    game_logic.frame = first - 1;
+    game_logic.timing.frame = first - 1;
     game_logic
         .update_hacker_income()
         .expect("receiving AI operation succeeds");
@@ -1016,7 +1016,7 @@ fn hacker_internet_center_deposits_cash() {
         cash_before,
         "C++ UNPACKING then fast delay before first cash"
     );
-    game_logic.frame = first;
+    game_logic.timing.frame = first;
     game_logic
         .update_hacker_income()
         .expect("receiving AI operation succeeds");
@@ -1041,7 +1041,7 @@ fn hacker_internet_center_deposits_cash() {
     assert_eq!(game_logic.hacker_cash_total(), HACKER_CASH_REGULAR);
 
     // Second fast interval after unpack, again with the following update.
-    game_logic.frame = first + HACKER_CASH_INTERVAL_FAST_FRAMES + 1;
+    game_logic.timing.frame = first + HACKER_CASH_INTERVAL_FAST_FRAMES + 1;
     game_logic
         .update_hacker_income()
         .expect("receiving AI operation succeeds");
@@ -1086,13 +1086,13 @@ End
     assert_eq!(live.oil_derricks().peek_next_deposit(id), Some(30));
 
     // A capture before the first update resets the deadline without income.
-    live.frame = 29;
+    live.timing.frame = 29;
     assert!(live.set_host_object_team(id, usa).unwrap());
     assert_eq!(live.oil_derricks().peek_next_deposit(id), Some(59));
-    live.frame = 30;
+    live.timing.frame = 30;
     live.update_oil_derrick_deposits();
     assert_eq!(live.get_player(0).unwrap().resources.supplies, 100_000);
-    live.frame = 59;
+    live.timing.frame = 59;
     live.update_oil_derrick_deposits();
     assert_eq!(live.get_player(0).unwrap().resources.supplies, 100_050);
     assert_eq!(live.oil_derricks().capture_bonuses(), 0);
@@ -1103,14 +1103,14 @@ End
     let mut loaded = fixture();
     builder.restore_from_snapshot(&decoded, &mut loaded).unwrap();
     for world in [&mut live, &mut loaded] {
-        world.frame = 60;
+        world.timing.frame = 60;
         world.update_oil_derrick_deposits();
         assert_eq!(world.get_player(0).unwrap().resources.supplies, 100_050);
         assert!(world.set_host_object_team(id, china).unwrap());
         // Capture credits immediately, before the economy tick.
         assert_eq!(world.get_player(1).unwrap().resources.supplies, 100_123);
         assert_eq!(world.oil_derricks().peek_next_deposit(id), Some(90));
-        world.frame = 61;
+        world.timing.frame = 61;
         assert!(world.set_host_object_team(id, usa).unwrap());
         assert_eq!(world.oil_derricks().peek_next_deposit(id), Some(91));
         world.update_oil_derrick_deposits();

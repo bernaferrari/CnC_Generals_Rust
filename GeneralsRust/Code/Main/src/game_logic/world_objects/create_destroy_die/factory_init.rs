@@ -13,7 +13,7 @@ impl GameLogic {
         owner_player_id: Option<u32>,
     ) {
         let has_admitted_upgrade_roster = self.has_admitted_upgrade_roster(id);
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let no_players = game_engine::common::fast_hash::FxHashMap::default();
         let no_upgrade_mask = std::collections::HashSet::new();
         let Some(object) = self.objects.get_mut(&id) else {
@@ -21,7 +21,7 @@ impl GameLogic {
         };
         let allow_upgrades = !object.status.under_construction && !object.status.destroyed;
         let players = if allow_upgrades {
-            &self.players
+            &self.roster.players
         } else {
             &no_players
         };
@@ -53,12 +53,12 @@ impl GameLogic {
                 has_chain_guns_upgrade,
             };
             let chain = has_chain_guns_upgrade(if allow_upgrades {
-                &object.upgrades.applied_upgrades
+                &object.armament.upgrades.applied_upgrades
             } else {
                 &no_upgrade_mask
             });
-            object.weapon = Some(gattling_ground_weapon(GattlingFireLevel::Base, chain));
-            object.secondary_weapon = Some(gattling_air_weapon(GattlingFireLevel::Base, chain));
+            object.armament.weapon = Some(gattling_ground_weapon(GattlingFireLevel::Base, chain));
+            object.armament.secondary_weapon = Some(Box::new(gattling_air_weapon(GattlingFireLevel::Base, chain)));
             reset_continuous_fire_state(object);
         }
 
@@ -74,16 +74,16 @@ impl GameLogic {
             };
             use crate::game_logic::host_gattling_tank::GattlingFireLevel;
             let chain = gattling_building_has_chain_guns(if allow_upgrades {
-                &object.upgrades.applied_upgrades
+                &object.armament.upgrades.applied_upgrades
             } else {
                 &no_upgrade_mask
             });
-            object.weapon = Some(gattling_building_ground_weapon(
+            object.armament.weapon = Some(gattling_building_ground_weapon(
                 GattlingFireLevel::Base,
                 chain,
             ));
-            object.secondary_weapon =
-                Some(gattling_building_air_weapon(GattlingFireLevel::Base, chain));
+            object.armament.secondary_weapon =
+                Some(Box::new(gattling_building_air_weapon(GattlingFireLevel::Base, chain)));
             reset_continuous_fire_state(object);
         }
         // C++ Object::initObject builds a fresh FiringTracker per object, so
@@ -110,17 +110,17 @@ impl GameLogic {
             };
             let tier = salvage_tier_from_weapon_crate(object.weapon_crate_upgrade());
             if has_scorpion_rocket_upgrade(if allow_upgrades {
-                &object.upgrades.applied_upgrades
+                &object.armament.upgrades.applied_upgrades
             } else {
                 &no_upgrade_mask
             }) {
                 let ap = has_ap_rockets_upgrade(if allow_upgrades {
-                    &object.upgrades.applied_upgrades
+                    &object.armament.upgrades.applied_upgrades
                 } else {
                     &no_upgrade_mask
                 });
-                object.secondary_weapon =
-                    Some(scorpion_missile_weapon(ap, tier.dual_missile_clip()));
+                object.armament.secondary_weapon =
+                    Some(Box::new(scorpion_missile_weapon(ap, tier.dual_missile_clip())));
             }
         }
 
@@ -150,14 +150,14 @@ impl GameLogic {
                     player.team == team && player.has_unlocked_upgrade(UPGRADE_COMANCHE_ROCKET_PODS)
                 });
             if has_pods {
-                object.tertiary_weapon = Some(comanche_rocket_pod_weapon());
+                object.armament.tertiary_weapon = Some(Box::new(comanche_rocket_pod_weapon()));
                 object.apply_upgrade_tag(UPGRADE_COMANCHE_ROCKET_PODS);
                 object.set_weapon_condition_at_frame(3, true, frame);
             } else {
                 // The simple ObjectDefinition parser preserves the source
                 // name but does not evaluate full WeaponSet Conditions.
                 // Do not grant a condition-gated pod declaration early.
-                object.tertiary_weapon = None;
+                object.armament.tertiary_weapon = None;
             }
         }
 
@@ -179,11 +179,11 @@ impl GameLogic {
         }) {
             use crate::game_logic::host_gla_rebel::{has_ap_bullets_upgrade, rebel_weapon};
             let ap = has_ap_bullets_upgrade(if allow_upgrades {
-                &object.upgrades.applied_upgrades
+                &object.armament.upgrades.applied_upgrades
             } else {
                 &no_upgrade_mask
             });
-            object.weapon = Some(rebel_weapon(ap));
+            object.armament.weapon = Some(rebel_weapon(ap));
         }
 
         // Host residual: USA Ranger FlashBang SECONDARY residual.
@@ -205,7 +205,7 @@ impl GameLogic {
             let has_flashbang = has_flashbang_equipped(
                 false,
                 if allow_upgrades {
-                    &object.upgrades.applied_upgrades
+                    &object.armament.upgrades.applied_upgrades
                 } else {
                     &no_upgrade_mask
                 },
@@ -213,16 +213,16 @@ impl GameLogic {
                 .values()
                 .any(|p| p.team == team && p.has_unlocked_upgrade(UPGRADE_AMERICA_FLASHBANG));
             if has_flashbang {
-                object.secondary_weapon = Some(ranger_flashbang_weapon());
+                object.armament.secondary_weapon = Some(Box::new(ranger_flashbang_weapon()));
                 object.apply_upgrade_tag(UPGRADE_AMERICA_FLASHBANG);
-            } else if object.thing().template.secondary_weapon_name.is_none()
-                && object.thing().template.secondary_weapon.is_none()
+            } else if object.thing().template.weapons.secondary_weapon_name.is_none()
+                && object.thing().template.weapons.secondary_weapon.is_none()
             {
                 // Strip residual map auto-equip; keep explicit test/seed secondaries.
-                object.secondary_weapon = None;
-            } else if object.secondary_weapon.is_some() {
+                object.armament.secondary_weapon = None;
+            } else if object.armament.secondary_weapon.is_some() {
                 // Explicit seed/test secondary — normalize to residual flashbang stats.
-                object.secondary_weapon = Some(ranger_flashbang_weapon());
+                object.armament.secondary_weapon = Some(Box::new(ranger_flashbang_weapon()));
             }
         }
 
@@ -264,7 +264,7 @@ impl GameLogic {
             // LocomotorSetUpgrade (Worker Shoes, Nuclear Tanks, ...).
             object.apply_authored_locomotor_set_upgrade_for_mask(
                 |name| player.has_unlocked_upgrade(name),
-                self.combat_rules.locomotor_definitions.receiving(),
+                self.rules.combat_rules.locomotor_definitions.receiving(),
             );
         }
         if let Some((bonus, executed)) = power_plant_bonus {

@@ -13,7 +13,7 @@ impl GameLogic {
     }
 
     pub fn queue_audio_event(&mut self, event: AudioEventRequest) {
-        if self.motion_rules.enhanced() && crate::game_logic::hazard_hum::HazardHum::owns(&event) { return; }
+        if self.rules.motion_rules.enhanced() && crate::game_logic::hazard_hum::HazardHum::owns(&event) { return; }
         self.queued_audio_events.push(event);
     }
 
@@ -106,7 +106,7 @@ impl GameLogic {
 
         let receiving_audio = audio
             .is_none()
-            .then(|| get_audio_manager_in(self.world_services.common()))
+            .then(|| get_audio_manager_in(self.services.world_services.common()))
             .flatten();
         for event in pending {
             let names = if event.resolved_sound_event {
@@ -173,7 +173,7 @@ impl GameLogic {
             return None;
         }
         let object = self.objects.get_registered(&object_id?)?;
-        Some((Arc::clone(&object.visual_draw_identity_token), object.get_position()))
+        Some((Arc::clone(&object.display.visual_draw_identity_token), object.get_position()))
     }
 
     pub(crate) fn bind_receiving_audio_object(
@@ -185,7 +185,7 @@ impl GameLogic {
             // A surviving source follows its exact object birth in the audio phase.
             event.bind_receiving_object(|id| {
                 let object = self.objects.get_registered(&ObjectId(id))?;
-                Some((Arc::clone(&object.visual_draw_identity_token), object.get_position()))
+                Some((Arc::clone(&object.display.visual_draw_identity_token), object.get_position()))
             });
         }
     }
@@ -220,7 +220,7 @@ impl GameLogic {
         use game_engine::common::audio::AudioLocalityRelationship;
         let local_id = self.local_player_id()?;
         let local_active = self
-            .players
+            .roster.players
             .get(&local_id)
             .map(|p| p.is_alive)
             .unwrap_or(false);
@@ -238,7 +238,7 @@ impl GameLogic {
                 .and_then(|id| u32::try_from(id).ok())
                 .unwrap_or(local_id)
         };
-        for p in self.players.values() {
+        for p in self.roster.players.values() {
             let rel = if p.id == relationship_local {
                 AudioLocalityRelationship::Allies
             } else {
@@ -271,7 +271,7 @@ impl GameLogic {
         let Ok(player) = u32::try_from(player) else {
             return false;
         };
-        let owner = self.world_services.shroud();
+        let owner = self.services.world_services.shroud();
         let shroud = lock_or_recover(owner);
         let position = glam::Vec3::new(position.x, position.z, position.y);
         matches!(
@@ -286,7 +286,7 @@ impl GameLogic {
     /// Count scripts currently installed from the last map load (groups + free lists).
     pub(in crate::game_logic::game_logic) fn mission_script_count(&self) -> usize {
         let mut count = 0usize;
-        for list in &self.scripting.loaded_script_lists {
+        for list in &self.scenario.scripting.loaded_script_lists {
             let mut script = list.first_script.as_deref();
             while let Some(s) = script {
                 count += 1;
@@ -346,7 +346,7 @@ impl GameLogic {
         use generals_sim::scripting::context::{ObjectTriggerEdges, ObjectTriggerObservation};
         let triggers = ObjectTriggerEdges::new(&self.host_trigger_world, &self.team_factory);
         triggers.reconcile(
-            self.frame,
+            self.timing.frame,
             self.objects.awake().map(|(id, object)| {
                 let position = object.get_position();
                 ObjectTriggerObservation {
@@ -355,9 +355,9 @@ impl GameLogic {
                     z: position.z,
                     skip: object.is_kind_of(crate::game_logic::KindOf::Projectile)
                         || object.is_kind_of(crate::game_logic::KindOf::Inert),
-                    team_name: (!object.team_instance_name.is_empty())
-                        .then_some(object.team_instance_name.as_str()),
-                    team_id: object.team_instance_id,
+                    team_name: (!object.identity.team_instance_name.is_empty())
+                        .then_some(object.identity.team_instance_name.as_str()),
+                    team_id: object.identity.team_instance_id,
                 }
             }),
         );
@@ -381,7 +381,7 @@ impl GameLogic {
         let mut census: std::collections::HashMap<String, Vec<u32>> =
             std::collections::HashMap::new();
         {
-            let shroud = self.world_services.shroud().lock().ok();
+            let shroud = self.services.world_services.shroud().lock().ok();
             for (id, object) in objects.registered() {
                 let observation = self.receiving_script_query_object_with_shroud(
                     *id, object, shroud.as_deref(),
@@ -391,7 +391,7 @@ impl GameLogic {
                 }
                 snap.objects.push(observation);
 
-                let instance_name = &object.team_instance_name;
+                let instance_name = &object.identity.team_instance_name;
                 let census_name = if instance_name.is_empty() {
                     self.default_host_team_instance_name(object.owner_player_id, object.team)
                         .to_ascii_lowercase()
@@ -429,7 +429,7 @@ impl GameLogic {
                 }
             }
         }
-        for player in self.players.values() {
+        for player in self.roster.players.values() {
             let name = format!("team{}", player.name.trim());
             if name == "team" || snap.team_instance_ids.contains_key(&name) {
                 continue;
@@ -447,11 +447,11 @@ impl GameLogic {
     fn script_kind_names(&self, kinds: &crate::game_logic::KindOfSet) -> std::sync::Arc<Vec<String>> {
         let key = kinds.bits();
         let build = || std::sync::Arc::new(kinds.iter().map(|k| format!("{k:?}")).collect::<Vec<_>>());
-        if let Some(hit) = self.template_cache.script_kind_names_cache.borrow().get(&key) {
+        if let Some(hit) = self.definitions.template_cache.script_kind_names_cache.borrow().get(&key) {
             return std::sync::Arc::clone(hit);
         }
         let names = build();
-        self.template_cache.script_kind_names_cache
+        self.definitions.template_cache.script_kind_names_cache
             .borrow_mut()
             .insert(key, std::sync::Arc::clone(&names));
         names
@@ -462,7 +462,7 @@ impl GameLogic {
         id: ObjectId,
         obj: &Object,
     ) -> generals_sim::scripting::world::HostScriptQueryObject {
-        let shroud_manager = self.world_services.shroud();
+        let shroud_manager = self.services.world_services.shroud();
         let shroud = shroud_manager.lock().ok();
         self.receiving_script_query_object_with_shroud(id, obj, shroud.as_deref())
     }
@@ -480,10 +480,10 @@ impl GameLogic {
         let alive = obj.is_alive() && !obj.status.destroyed;
         let occupants = obj.garrison_count();
         let transport_capacity = obj.transport_capacity();
-        let damage_source = obj.damage.last_damage_source.and_then(|id| self.objects.get(&id));
+        let damage_source = obj.condition.damage.last_damage_source.and_then(|id| self.objects.get(&id));
         HostScriptQueryObject {
             id: id.0,
-            name: obj.name.clone(),
+            name: obj.identity.name.clone(),
             team: obj.team as u32,
             x: position.x,
             y: position.y,
@@ -491,33 +491,33 @@ impl GameLogic {
 
             alive,
             effectively_dead: obj.status.effectively_dead || obj.status.destroyed,
-            health: obj.health.current,
+            health: obj.active_body_ledger.health.current,
             initial_health: obj.body_initial_health(),
             owner_player: obj
                 .owner_player_id
                 .and_then(|pid| self.player_name(pid))
                 .unwrap_or_default(),
-            template_name: obj.template_name.clone(),
+            template_name: obj.identity.template_name.clone(),
             has_contain: obj.can_contain()
                 || occupants > 0
                 || transport_capacity > 0
                 || obj
-                    .building_data
+                    .work.building_data
                     .as_ref()
                     .is_some_and(|b| b.max_garrison > 0),
             contain_count: occupants as u32,
             contain_max: obj
-                .building_data
+                .work.building_data
                 .as_ref()
                 .map(|b| b.max_garrison)
                 .unwrap_or(0)
                 .max(transport_capacity) as u32,
-            last_damage_source_id: obj.damage.last_damage_source.map(|sid| sid.0).unwrap_or(0),
-            last_damage_template: if !obj.damage.last_damage_source_template.is_empty() {
-                obj.damage.last_damage_source_template.clone()
+            last_damage_source_id: obj.condition.damage.last_damage_source.map(|sid| sid.0).unwrap_or(0),
+            last_damage_template: if !obj.condition.damage.last_damage_source_template.is_empty() {
+                obj.condition.damage.last_damage_source_template.clone()
             } else {
                 damage_source
-                    .map(|source| source.template_name.clone())
+                    .map(|source| source.identity.template_name.clone())
                     .unwrap_or_default()
             },
             last_damage_player: damage_source
@@ -526,41 +526,41 @@ impl GameLogic {
                 .unwrap_or_default(),
             kind_structure: obj.is_kind_of(crate::game_logic::KindOf::Structure),
             kind_projectile: obj.is_kind_of(crate::game_logic::KindOf::Projectile),
-            kind_inert: host_template_is_inert(&obj.template_name),
+            kind_inert: host_template_is_inert(&obj.identity.template_name),
             kind_mine: obj.is_kind_of(crate::game_logic::KindOf::Mine),
             held: obj.status.disabled_held,
             stealthed_hidden: obj.is_effectively_stealthed(),
             discovered_by: host_discovered_by_player_names(self, shroud, id.0, obj),
-            waypoint_labels: obj.navigation.completed_waypoint_labels.clone(),
+            waypoint_labels: obj.motion.navigation.completed_waypoint_labels.clone(),
             selected: obj.status.selected,
             idle: matches!(obj.ai_state(), crate::game_logic::AIState::Idle)
                 && !obj.status.moving
                 && !obj.status.attacking,
-            vision_range: obj.vision.vision_range,
+            vision_range: obj.sensors.vision.vision_range,
             kind_names: self.script_kind_names(&obj.thing().template.kind_of),
-            special_power_ready: obj.powers.special_power_ready && alive && !obj.is_disabled(),
+            special_power_ready: obj.abilities.powers.special_power_ready && alive && !obj.is_disabled(),
             special_power_templates: obj
                 .thing()
                 .template
-                .special_power_modules
+                .powers.special_power_modules
                 .iter()
                 .map(|module| module.special_power_template.clone())
                 .collect(),
-            locomotor_surfaces: obj.locomotor.locomotor_surfaces,
+            locomotor_surfaces: obj.motion.locomotor.locomotor_surfaces,
             captured: obj.status.private_captured,
             unmanned: obj.status.disabled_unmanned,
             garrisonable: obj.is_garrison_contain(),
-            build_cost: obj.thing().template.build_cost.supplies as i32,
+            build_cost: obj.thing().template.construction.build_cost.supplies as i32,
             status_bits: host_query_object_status_bits(obj),
             player_who_entered: host_query_player_who_entered(self, obj),
-            is_supply_warehouse: obj.thing().template.dock_kind
+            is_supply_warehouse: obj.thing().template.docking.dock_kind
                 == crate::game_logic::DockKind::SupplyWarehouse,
             warehouse_boxes: obj.warehouse_boxes(),
-            off_map: position.x < self.bounds.world_min.x
-                || position.x > self.bounds.world_max.x
-                || position.z < self.bounds.world_min.z
-                || position.z > self.bounds.world_max.z,
-            contained_by: obj.contained_by.map(|cid| cid.0).unwrap_or(0),
+            off_map: position.x < self.battle.bounds.world_min.x
+                || position.x > self.battle.bounds.world_max.x
+                || position.z < self.battle.bounds.world_min.z
+                || position.z > self.battle.bounds.world_max.z,
+            contained_by: obj.transit.contained_by.map(|cid| cid.0).unwrap_or(0),
             // Live has no AI_EXIT state; leftover Exit is pretend-contained.
             ai_exiting: false,
 
@@ -580,7 +580,7 @@ impl GameLogic {
         // polygon owner; first name wins, like PolygonTriggerList lookup.
         {
             let terrain = self
-                .world_services
+                .services.world_services
                 .terrain()
                 .read()
                 .expect("owned terrain script query");
@@ -597,7 +597,7 @@ impl GameLogic {
             }
         }
         self.capture_host_player_and_tech_census(&mut snap);
-        gamelogic::scripting::HostScriptQuery::of(&self.world_services).set_host_script_query_snapshot(snap);
+        gamelogic::scripting::HostScriptQuery::of(&self.services.world_services).set_host_script_query_snapshot(snap);
     }
 
     /// Sample the receiving player's registered buildings and build facilities.
@@ -614,7 +614,7 @@ impl GameLogic {
         &self,
         player_id: u32,
     ) -> Option<generals_sim::scripting::world::HostScriptPlayerCensus> {
-        let player = self.players.get(&player_id)?;
+        let player = self.roster.players.get(&player_id)?;
         let mut census = self.script_census_money_and_power(player);
         let facilities = self.build_facility_template_names();
         // Team.cpp:1620–1648,2493–2502 observes the registered membership.
@@ -628,7 +628,7 @@ impl GameLogic {
                     census.faction_building_count += 1;
                 }
             }
-            census.has_any_build_facility |= facilities.contains(&object.template_name.to_ascii_lowercase());
+            census.has_any_build_facility |= facilities.contains(&object.identity.template_name.to_ascii_lowercase());
         }
         Some(census)
     }
@@ -637,7 +637,7 @@ impl GameLogic {
         &self,
         player_id: u32,
     ) -> Option<generals_sim::scripting::world::HostScriptPlayerCensus> {
-        let player = self.players.get(&player_id)?;
+        let player = self.roster.players.get(&player_id)?;
         Some(self.script_census_money_and_power(player))
     }
 
@@ -647,11 +647,11 @@ impl GameLogic {
     ) -> generals_sim::scripting::world::HostScriptPlayerCensus {
         generals_sim::scripting::world::HostScriptPlayerCensus {
             money: player.effective_supplies() as i32,
-            energy_production: player.energy_production_at(self.frame),
+            energy_production: player.energy_production_at(self.timing.frame),
             energy_consumption: player.power_consumed,
             science_purchase_points: player.science_purchase_points,
             power_sabotaged: player.power_sabotaged_till_frame != 0
-                && self.frame < player.power_sabotaged_till_frame,
+                && self.timing.frame < player.power_sabotaged_till_frame,
             ..Default::default()
         }
     }
@@ -669,7 +669,7 @@ impl GameLogic {
         let build_facilities = self.build_facility_template_names();
         let mut by_player_id: std::collections::HashMap<u32, HostScriptPlayerCensus> =
             std::collections::HashMap::new();
-        for player in self.players.values() {
+        for player in self.roster.players.values() {
             by_player_id.insert(
                 player.id,
                 HostScriptPlayerCensus {
@@ -697,7 +697,7 @@ impl GameLogic {
                 Some(owner) => owner,
                 None => {
                     let mut same_faction = self
-                        .players
+                        .roster.players
                         .values()
                         .filter(|player| player.team == obj.team);
                     match (same_faction.next(), same_faction.next()) {
@@ -717,7 +717,7 @@ impl GameLogic {
                 && !obj.is_kind_of(KindOf::SmallMissile)
                 && !obj.is_kind_of(KindOf::BallisticMissile)
                 && !obj.is_kind_of(KindOf::Inert)
-                && !host_template_is_inert(&obj.template_name)
+                && !host_template_is_inert(&obj.identity.template_name)
             {
                 census.has_any_objects = true;
             }
@@ -727,7 +727,7 @@ impl GameLogic {
                     census.faction_building_count += 1;
                 }
             }
-            if obj.template_name.is_empty() {
+            if obj.identity.template_name.is_empty() {
                 continue;
             }
             // Tally by the object's own template name (no per-object
@@ -735,7 +735,7 @@ impl GameLogic {
             let tally = template_tallies
                 .entry(owner_id)
                 .or_default()
-                .entry(obj.template_name.as_str())
+                .entry(obj.identity.template_name.as_str())
                 .or_default();
             tally.any_not_destroyed |= !obj.status.destroyed;
             if !obj.status.under_construction {
@@ -765,7 +765,7 @@ impl GameLogic {
         }
 
         let mut player_census = std::collections::HashMap::new();
-        for player in self.players.values() {
+        for player in self.roster.players.values() {
             if player.map_side.map_player_name.is_empty() {
                 continue;
             }
@@ -821,13 +821,13 @@ impl GameLogic {
             return;
         };
         if matches!(
-            object.body_damage_state,
+            object.active_body_ledger.body_damage_state,
             generals_sim::object::BodyDamageType::Pristine
-        ) && object.health.current + 0.01 >= object.health.maximum
+        ) && object.active_body_ledger.health.current + 0.01 >= object.active_body_ledger.health.maximum
         {
             return;
         }
-        if let Some(ai) = self.ai_manager.ai_players.get_mut(&pid) {
+        if let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&pid) {
             ai.queue_damaged_structure_repair(id);
         }
     }
@@ -854,7 +854,7 @@ impl GameLogic {
                     self.host_object(id).map(|object| {
                         (
                             *raw_id,
-                            std::sync::Arc::downgrade(&object.visual_draw_identity_token),
+                            std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
                         )
                     })
                 })
@@ -878,8 +878,8 @@ impl GameLogic {
                 let Some(expected_birth) = object_birth.upgrade() else {
                     continue;
                 };
-                if !std::sync::Arc::ptr_eq(&object.visual_draw_identity_token, &expected_birth)
-                    || object.template_name != template_name
+                if !std::sync::Arc::ptr_eq(&object.display.visual_draw_identity_token, &expected_birth)
+                    || object.identity.template_name != template_name
                 {
                     continue;
                 }
@@ -897,7 +897,7 @@ impl GameLogic {
         let template = self.resolved_player_template(player_id);
         let rank_level_limit = self.rank_level_limit();
         let ranks = self.authored_ranks();
-        let Some(player) = self.players.get_mut(&player_id) else {
+        let Some(player) = self.roster.players.get_mut(&player_id) else {
             return false;
         };
         player.set_rank_level_from_template(new_level, template.as_ref(), &ranks, rank_level_limit)
@@ -918,7 +918,7 @@ impl GameLogic {
         };
         if let Some(identity) = self.player_template_identity(source_player) {
             if self
-                .player_setup.player_template_definitions
+                .definitions.player_setup.player_template_definitions
                 .as_ref()
                 .and_then(|definitions| identity.resolve_in(definitions))
                 .is_none()
@@ -969,7 +969,7 @@ impl GameLogic {
                         ) {
                             members.push((
                                 id,
-                                std::sync::Arc::downgrade(&object.visual_draw_identity_token),
+                                std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
                             ));
                         }
                     }
@@ -1013,21 +1013,21 @@ impl GameLogic {
             }
         }
         let amount = self
-            .players
+            .roster.players
             .get(&source_player)
             .map(|p| p.effective_supplies())
             .unwrap_or(0);
         if amount == 0 {
             return Ok(());
         }
-        if let Some(src) = self.players.get_mut(&source_player) {
+        if let Some(src) = self.roster.players.get_mut(&source_player) {
             self.events.economy_events.record_money_audio(
                 source_player,
                 crate::game_logic::host_economy_log::HostMoneyAudio::Withdraw,
             );
             src.apply_supply_spend_unchecked(amount, &mut self.events.economy_events);
         }
-        if let Some(dst) = self.players.get_mut(&dest_player) {
+        if let Some(dst) = self.roster.players.get_mut(&dest_player) {
             self.events.economy_events.record_money_audio(
                 dest_player,
                 crate::game_logic::host_economy_log::HostMoneyAudio::Deposit,
@@ -1040,14 +1040,14 @@ impl GameLogic {
     /// The 2003 skirmish scripts kept their computer players alive with gifts.
     /// Under enhanced rules those play with what they collect, like anybody else.
     fn earns_its_own_money(&self, pid: u32) -> bool {
-        self.motion_rules.enhanced() && self.frame > 30
-            && self.players.get(&pid).is_some_and(|player| player.map_side.is_skirmish_ai)
+        self.rules.motion_rules.enhanced() && self.timing.frame > 30
+            && self.roster.players.get(&pid).is_some_and(|player| player.map_side.is_skirmish_ai)
     }
 
     /// C++ Money::withdraw(countMoney()) then Money::deposit(amount).
     pub(super) fn host_script_set_player_money(&mut self, pid: u32, amount: i32) {
         if self.earns_its_own_money(pid) { return; }
-        let Some(player) = self.players.get_mut(&pid) else {
+        let Some(player) = self.roster.players.get_mut(&pid) else {
             return;
         };
         let current = player.effective_supplies();
@@ -1071,7 +1071,7 @@ impl GameLogic {
     /// C++ doGiveMoney: negative withdraws, else deposits.
     pub(super) fn host_script_give_player_money(&mut self, pid: u32, amount: i32) {
         if amount > 0 && self.earns_its_own_money(pid) { return; }
-        let Some(player) = self.players.get_mut(&pid) else {
+        let Some(player) = self.roster.players.get_mut(&pid) else {
             return;
         };
         if amount < 0 {
@@ -1108,7 +1108,7 @@ impl GameLogic {
         // C++ NameKeyGenerator::nameToKey uses strcmp; PlayerList compares
         // that exact canonical playerName key. Display labels and faction names
         // are not Player identities.
-        self.players
+        self.roster.players
             .values()
             .find(|player| {
                 !player.map_side.map_player_name.is_empty()
@@ -1161,7 +1161,7 @@ mod pathfind_relationship_refresh_tests {
         let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
         engine.set_script_list_for_player(2, Some(Box::new(list))).unwrap();
 
-        gamelogic::system::engine_stores::with_world_services(&peer.world_services, || {
+        gamelogic::system::engine_stores::with_world_services(&peer.services.world_services, || {
             receiving.update_local_script_engine_with_owner(&engine).unwrap();
         });
 

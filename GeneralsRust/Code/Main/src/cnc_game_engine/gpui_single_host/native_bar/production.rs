@@ -10,7 +10,7 @@ use gpui::{FontWeight, ObjectFit, img};
 
 fn grid_has_progress(engine: &CnCGameEngine, template: &str, upgrade: bool) -> bool {
     use game_client::gui::control_bar::NativeCommandSlot;
-    engine.control_bar.native_commands().any(|cmd| {
+    engine.control.control_bar.native_commands().any(|cmd| {
         matches!(cmd.slot, NativeCommandSlot::Grid(_))
             && if upgrade {
                 cmd.button.upgrade == template
@@ -29,7 +29,7 @@ pub(in super::super) fn selected_site(
     };
     let worker = engine.presentation_ro(*builder)?;
     let site = engine.presentation_ro(worker.construction.dozer_build_target?)?;
-    (frame.local_is_alive
+    (frame.local.is_alive
         && frame.is_owned_by_local(worker)
         && frame.is_owned_by_local(site)
         && !engine.presentation_or_boot_in_replay_game()
@@ -59,7 +59,7 @@ impl CancelledSite {
     // Start the rewind only after the simulation removes this particular site.
     fn rewind(&mut self, engine: &CnCGameEngine) -> Option<f32> {
         let frame = engine.last_presentation_frame.as_ref()?;
-        if engine.host_direct_visual_world_epoch != self.epoch
+        if engine.render.host_direct_visual_world_epoch != self.epoch
             || frame.selected.as_slice() != [self.builder]
             || self.requested.elapsed() > Duration::from_secs(2)
             || engine
@@ -86,7 +86,7 @@ impl CnCGameEngine {
     pub(super) fn production_cameo(&self, item: &PresentationProductionItem) -> Option<String> {
         let template = &item.template_name;
         let art = if item.is_upgrade {
-            self.last_presentation_frame.as_ref()?.hud_definitions.upgrades.find_upgrade(template).map(|upgrade| {
+            self.last_presentation_frame.as_ref()?.hud.hud_definitions.upgrades.find_upgrade(template).map(|upgrade| {
                 upgrade
                     .get_button_image()
                     .map(|image| image.get_name())
@@ -97,12 +97,12 @@ impl CnCGameEngine {
         } else {
             self.last_presentation_frame
                 .as_ref()?
-                .selected_production_images
+                .commands.selected_production_images
                 .get(template)
                 .cloned()
         };
         art.filter(|name| !name.is_empty()).or_else(|| {
-            self.control_bar
+            self.control.control_bar
                 .get_context()
                 .available_commands
                 .iter()
@@ -218,11 +218,11 @@ pub(super) fn render_builder_site(
         progress,
         rewind,
     } = site;
-    let epoch = engine.host_direct_visual_world_epoch;
+    let epoch = engine.render.host_direct_visual_world_epoch;
     let label = engine.hud_template_label(&template);
     let sweep_here = rewind.is_some() || !grid_has_progress(engine, &template, false);
     let image = engine.last_presentation_frame.as_ref()
-        .and_then(|frame| frame.hud_templates.get(&template))
+        .and_then(|frame| frame.hud.hud_templates.get(&template))
         .and_then(|t| t.image.clone())
         .and_then(|key| engine.promotion_artwork(&key, &mut true));
     let mut cancel = div()
@@ -244,7 +244,7 @@ pub(super) fn render_builder_site(
             .active(|d| d.bg(rgba(0xc04d40ff)))
             .on_click(cx.listener(move |view, _, _, cx| {
                 if let Some(e) = view.engine.as_mut()
-                    && e.host_direct_visual_world_epoch == epoch
+                    && e.render.host_direct_visual_world_epoch == epoch
                 {
                     e.cancel_builder_site(builder, target);
                     view.cancelled_site = Some(CancelledSite::new(epoch, builder, target, template.clone(), progress));
@@ -368,7 +368,7 @@ pub(super) fn render_production_queue(
                         let item = &object.production.queue[run.start];
                         (
                             QueueSlot::read(
-                                engine.host_direct_visual_world_epoch,
+                                engine.render.host_direct_visual_world_epoch,
                                 object,
                                 run.end - 1,
                             ),

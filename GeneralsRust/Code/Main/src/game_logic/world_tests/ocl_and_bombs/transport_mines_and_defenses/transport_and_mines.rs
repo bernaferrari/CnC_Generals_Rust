@@ -13,7 +13,7 @@ fn dozer_acquires_admitted_mine_not_retail_named_non_mine() {
     for name in ["TestDozer", "RenamedBuriedCharge", "ChinaStandardMine"] {
         let definition = parser.get_definition(name).unwrap();
         let template = GameLogic::build_template_from_object_definition(name, definition, None);
-        world.templates.insert(name.into(), template);
+        world.definitions.templates.insert(name.into(), template);
     }
     world.admit_receiving_module_content(
         crate::assets::ReceivingObjectContent::from_sources([
@@ -23,10 +23,10 @@ fn dozer_acquires_admitted_mine_not_retail_named_non_mine() {
     let dozer = world.create_object("TestDozer", Team::USA, Vec3::ZERO).unwrap();
     assert!(world.host_object(dozer).unwrap().is_alive());
     let impostor = world.create_object("ChinaStandardMine", Team::GLA, Vec3::new(5.0, 0.0, 0.0)).unwrap();
-    assert!(world.host_object(impostor).unwrap().mine_data.is_none());
+    assert!(world.host_object(impostor).unwrap().effects.mine_data.is_none());
     assert_eq!(world.find_dozer_bored_mine_target(dozer), None);
     let allied = world.create_object("RenamedBuriedCharge", Team::USA, Vec3::new(6.0, 0.0, 0.0)).unwrap();
-    assert_eq!(world.host_object(allied).unwrap().mine_data.as_ref().unwrap().num_virtual_mines, 3);
+    assert_eq!(world.host_object(allied).unwrap().effects.mine_data.as_ref().unwrap().num_virtual_mines, 3);
     assert_eq!(world.find_dozer_bored_mine_target(dozer), None);
     let enemy = world.create_object("RenamedBuriedCharge", Team::GLA, Vec3::new(10.0, 0.0, 0.0)).unwrap();
     assert!(world.host_object(enemy).unwrap().is_alive());
@@ -51,7 +51,7 @@ fn listening_outpost_transport_load_unload() {
             .unwrap_or_default();
         assert_eq!(occupants.len(), 2, "the outpost must start with both passengers");
         for id in &occupants {
-            assert_eq!(game_logic.host_object(*id).unwrap().locomotor.cur_locomotor_name.as_deref(),
+            assert_eq!(game_logic.host_object(*id).unwrap().motion.locomotor.cur_locomotor_name.as_deref(),
                 Some(crate::game_logic::locomotor_bootstrap::MISSILE_DEFENDER_LOCOMOTOR));
         }
         {
@@ -69,7 +69,7 @@ fn listening_outpost_transport_load_unload() {
             // each passenger polls its own AI_EXIT state. Mirror
             // the tick until the InitialPayload riders are all out.
             for _ in 0..30 {
-                game_logic.frame = game_logic.frame.saturating_add(1);
+                game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
                 game_logic.drain_pending_transport_exits_for_test();
                 let riders = game_logic.host_object(outpost_id).unwrap().contained_units();
                 game_logic.update_ai(&riders, 1.0 / 30.0).expect("rider AI_EXIT update");
@@ -94,7 +94,7 @@ fn listening_outpost_transport_load_unload() {
 
     for unit_id in [unit_a, unit_b] {
         {
-            let ai_entry_frame = game_logic.frame;
+            let ai_entry_frame = game_logic.timing.frame;
             let unit = game_logic.host_object_mut(unit_id).expect("unit mut");
             crate::fixture_content::arm_with_stats(
                 unit,
@@ -105,8 +105,8 @@ fn listening_outpost_transport_load_unload() {
                     ..Default::default()
                 },
             );
-            unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
-            unit.target = Some(outpost_id);
+            unit.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
+            unit.targeting.target = Some(outpost_id);
             unit.set_ai_state(
                 AIState::Entering,
                 ai_entry_frame,
@@ -131,7 +131,7 @@ fn listening_outpost_transport_load_unload() {
     );
     assert!(
         outpost
-            .weapon
+            .armament.weapon
             .as_ref()
             .map(|w| { crate::game_logic::host_combat_chinook::is_passenger_dummy_weapon(w) })
             .unwrap_or(false),
@@ -147,9 +147,9 @@ fn listening_outpost_transport_load_unload() {
         .create_object("TestInfantry", Team::China, Vec3::new(3.0, 0.0, 0.0))
         .expect("unit c");
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let unit = game_logic.host_object_mut(unit_c).unwrap();
-        unit.target = Some(outpost_id);
+        unit.targeting.target = Some(outpost_id);
         unit.set_ai_state(
             AIState::Entering,
             ai_entry_frame,
@@ -183,7 +183,7 @@ fn listening_outpost_transport_load_unload() {
     // the walk-out completes into AI_IDLE only when the path finishes
     // (AIFollowPathState SUCCESS), so tick until both riders settle.
     for _ in 0..120 {
-        game_logic.frame = game_logic.frame.saturating_add(1);
+        game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
         game_logic.drain_pending_transport_exits_for_test();
         game_logic.update_movement_for_test(&[unit_a, unit_b], 1.0 / 30.0);
         game_logic
@@ -203,7 +203,7 @@ fn listening_outpost_transport_load_unload() {
     for unit_id in [unit_a, unit_b] {
         let unit = game_logic.host_object(unit_id).expect("free unit");
         assert_eq!(unit.ai_state(), AIState::Idle);
-        assert!(unit.contained_by.is_none());
+        assert!(unit.transit.contained_by.is_none());
         assert!(unit.can_move());
     }
     {
@@ -257,9 +257,9 @@ fn listening_outpost_rejects_vehicle_enter() {
         .create_object("TestTank", Team::China, Vec3::new(2.0, 0.0, 0.0))
         .expect("tank");
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let unit = game_logic.host_object_mut(tank_id).unwrap();
-        unit.target = Some(outpost_id);
+        unit.targeting.target = Some(outpost_id);
         unit.set_ai_state(
             AIState::Entering,
             ai_entry_frame,
@@ -294,10 +294,10 @@ fn mine_place_enemy_triggers_damage() {
 
     let mine = game_logic.host_object(mine_id).expect("mine object");
     assert!(
-        mine.mine_data.is_some(),
+        mine.effects.mine_data.is_some(),
         "placed mine must carry residual mine_data"
     );
-    let trigger = mine.mine_data.as_ref().unwrap().trigger_range;
+    let trigger = mine.effects.mine_data.as_ref().unwrap().trigger_range;
     assert!(trigger > 0.0);
 
     // Enemy infantry outside range: no detonation.
@@ -308,7 +308,7 @@ fn mine_place_enemy_triggers_damage() {
             Vec3::new(trigger + 50.0, 0.0, 0.0),
         )
         .expect("enemy");
-    let health_before = game_logic.host_object(enemy_id).unwrap().health.current;
+    let health_before = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
 
     game_logic.update_mines_and_demo_traps().unwrap();
     assert_eq!(
@@ -344,14 +344,14 @@ fn mine_place_enemy_triggers_damage() {
 
     let enemy = game_logic.host_object(enemy_id).expect("enemy after");
     assert!(
-        enemy.health.current < health_before || !enemy.is_alive() || enemy.status.destroyed,
+        enemy.active_body_ledger.health.current < health_before || !enemy.is_alive() || enemy.status.destroyed,
         "enemy must take residual mine damage"
     );
 
     // Mine marked detonated / destroyed.
     if let Some(mine) = game_logic.host_object(mine_id) {
         assert!(
-            mine.mine_data.as_ref().map(|d| d.detonated).unwrap_or(true) || mine.status.destroyed
+            mine.effects.mine_data.as_ref().map(|d| d.detonated).unwrap_or(true) || mine.status.destroyed
         );
     }
 }
@@ -398,7 +398,7 @@ fn mine_same_faction_enemy_triggers_land_mine() {
         .expect("mine");
     {
         let mine = game_logic.host_object_mut(mine_id).expect("mine mut");
-        mine.mine_data = Some(Box::new(crate::game_logic::host_mines::HostMineData::land_mine()));
+        mine.effects.mine_data = Some(Box::new(crate::game_logic::host_mines::HostMineData::land_mine()));
     }
     let enemy_id = game_logic
         .create_object_for_player("TestInfantry", 1, Vec3::new(1.0, 0.0, 0.0))
@@ -418,7 +418,7 @@ fn mine_same_faction_enemy_triggers_land_mine() {
     let _ = enemy_id;
     assert!(
         game_logic.host_object(mine_id).is_none_or(|mine| mine
-            .mine_data
+            .effects.mine_data
             .as_ref()
             .is_some_and(|d| d.detonated)
             || mine.status.destroyed),
@@ -437,8 +437,8 @@ fn cluster_mines_special_power_places_mines() {
     ensure_test_structure_template(&mut game_logic);
     // C++ SpecialPower.cpp:308 canUseSpecialPower: the caster must carry the
     // SpecialPowerModule for the command; stamp ClusterMines on the template.
-    if let Some(t) = game_logic.templates.get_mut("TestBuilding") {
-        t.special_power_modules.push(SpecialPowerModuleMetadata {
+    if let Some(t) = game_logic.definitions.templates.get_mut("TestBuilding") {
+        t.powers.special_power_modules.push(SpecialPowerModuleMetadata {
             source_index: 0,
             module_tag: Some("ModuleTag_SpecialPowerClusterMines".into()),
             module_kind: SpecialPowerModuleKind::OclSpecialPower,
@@ -473,7 +473,7 @@ fn cluster_mines_special_power_places_mines() {
     {
         let caster = game_logic.host_object_mut(caster_id).unwrap();
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
     }
 
     // Mirror cluster_mines_flight_places_field geometry: the cargo bomb impact
@@ -495,14 +495,14 @@ fn cluster_mines_special_power_places_mines() {
 
     // DeliverPayload residual: cargo plane drops bomb then mines place on impact.
     assert!(
-        game_logic.deliveries.cluster_mines.transports_spawned >= 1
+        game_logic.special_ops.deliveries.cluster_mines.transports_spawned >= 1
             || game_logic.mine_places() as usize >= 1,
         "ClusterMines must spawn cargo residual or place mines"
     );
     for f in 0..400 {
-        game_logic.frame = f;
+        game_logic.timing.frame = f;
         let _ = game_logic.update_cluster_mines_flights();
-        if game_logic.deliveries.cluster_mines.minefields_placed >= 1
+        if game_logic.special_ops.deliveries.cluster_mines.minefields_placed >= 1
             || game_logic.mine_places() as usize >= CLUSTER_MINE_COUNT
         {
             break;
@@ -519,7 +519,7 @@ fn cluster_mines_special_power_places_mines() {
         .host_objects()
         .registered_values()
         .filter(|o| {
-            o.mine_data
+            o.effects.mine_data
                 .as_ref()
                 .map(|d| {
                     d.kind == crate::game_logic::host_mines::HostMineKind::LandMine && d.is_active()

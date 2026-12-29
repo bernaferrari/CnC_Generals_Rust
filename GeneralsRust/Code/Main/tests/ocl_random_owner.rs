@@ -75,7 +75,7 @@ fn child_state(logic: &GameLogic, child: ObjectId) -> (f32, f32) {
     let child = logic
         .host_object(child)
         .expect("child belongs to this world");
-    (child.health.current, child.get_orientation())
+    (child.active_body_ledger.health.current, child.get_orientation())
 }
 
 #[test]

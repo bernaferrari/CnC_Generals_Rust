@@ -37,7 +37,7 @@ impl GameLogic {
         let Some((pos, layer)) = self
             .objects
             .get(&unit_id)
-            .map(|o| (o.get_position(), o.pathfind_layer))
+            .map(|o| (o.get_position(), o.motion.pathfind_layer))
         else {
             return false;
         };
@@ -54,7 +54,7 @@ impl GameLogic {
             kind,
             panicking,
             surfaces,
-            self.combat_rules.locomotor_definitions.receiving(),
+            self.rules.combat_rules.locomotor_definitions.receiving(),
         )
     }
 
@@ -69,8 +69,8 @@ impl GameLogic {
             .filter(|obj| {
                 obj.is_alive()
                     && (faction.map(|t| obj.team == t).unwrap_or(false)
-                        || (!obj.team_instance_name.is_empty()
-                            && obj.team_instance_name.eq_ignore_ascii_case(needle))
+                        || (!obj.identity.team_instance_name.is_empty()
+                            && obj.identity.team_instance_name.eq_ignore_ascii_case(needle))
                         || obj.team.get_name().eq_ignore_ascii_case(needle))
             })
             .map(|obj| obj.id)
@@ -133,8 +133,8 @@ impl GameLogic {
             .filter(|obj| {
                 obj.is_alive()
                     && (faction.map(|t| obj.team == t).unwrap_or(false)
-                        || (!obj.team_instance_name.is_empty()
-                            && obj.team_instance_name.eq_ignore_ascii_case(needle))
+                        || (!obj.identity.team_instance_name.is_empty()
+                            && obj.identity.team_instance_name.eq_ignore_ascii_case(needle))
                         || obj.team.get_name().eq_ignore_ascii_case(needle))
             })
             .map(|obj| obj.id)
@@ -179,7 +179,7 @@ impl GameLogic {
         from: glam::Vec3,
     ) -> Option<Vec<glam::Vec3>> {
         let pos = glam::Vec3::new(from.x, from.z, from.y);
-        let owner = self.world_services.terrain();
+        let owner = self.services.world_services.terrain();
         let terrain = crate::read_or_recover(owner);
         let graph = terrain.waypoints();
         let start = graph.closest_on_path(&pos, path_label)?;
@@ -212,7 +212,7 @@ impl GameLogic {
         object.unit_ai_runtime.set_wander(None);
         let offset = self
             .host_object(id)
-            .map(|obj| sample_wander_group_offset(obj.locomotor.wander_width_factor, |lo, hi| self.logic_random.next_int(lo, hi)))
+            .map(|obj| sample_wander_group_offset(obj.motion.locomotor.wander_width_factor, |lo, hi| self.timing.logic_random.next_int(lo, hi)))
             .unwrap_or(glam::Vec2::ZERO);
         let offset_pts: Vec<glam::Vec3> = waypoints
             .iter()
@@ -264,7 +264,7 @@ impl GameLogic {
         let Some(object) = self.host_object(id) else {
             return;
         };
-        let dest = host_wander_choose_hop(&self.logic_random, object, origin);
+        let dest = host_wander_choose_hop(&self.timing.logic_random, object, origin);
         if let Some(object) = self.host_object_mut(id) {
             object
                 .unit_ai_runtime
@@ -288,7 +288,7 @@ impl GameLogic {
             if !u.is_kind_of(KindOf::CanBeRepulsed) {
                 return false;
             }
-            u.vision.vision_range
+            u.sensors.vision.vision_range
         };
         let Some((rep_id, _)) = self.find_closest_repulsor(unit_id, vision) else {
             return false;
@@ -303,13 +303,13 @@ impl GameLogic {
         );
         if let Some(u) = self.objects.get_mut(&unit_id) {
             u.ai_move_away_from_unit(rep_id, rep_pos);
-            if u.collision.ignore_collisions_until_frame > 0 && u.collision.ignore_collisions_until_frame < 100_000 {
-                u.collision.ignore_collisions_until_frame = self.frame.saturating_add(60);
+            if u.motion.collision.ignore_collisions_until_frame > 0 && u.motion.collision.ignore_collisions_until_frame < 100_000 {
+                u.motion.collision.ignore_collisions_until_frame = self.timing.frame.saturating_add(60);
             }
             // C++ AIMoveAwayFromRepulsorsState::onEnter (AIStates.cpp:2265).
             u.set_adjust_destinations(false);
-            let dest = u.movement_yield.move_away_destination.unwrap_or(rep_pos);
-            let _ = u.begin_request_safe_path(rep_id, dest, self.frame);
+            let dest = u.motion.movement_yield.move_away_destination.unwrap_or(rep_pos);
+            let _ = u.begin_request_safe_path(rep_id, dest, self.timing.frame);
             true
         } else {
             false
@@ -346,7 +346,7 @@ impl GameLogic {
                     continue;
                 }
                 let can_be = obj.is_kind_of(KindOf::CanBeRepulsed);
-                let vision = obj.vision.vision_range;
+                let vision = obj.sensors.vision.vision_range;
                 let (new_timer, scan) = step_repulsor_timer(can_be, state.timer, state.wait_frames);
                 if scan && wander_has_repulsor(self, id, vision) {
                     path_drop.push(id);
@@ -395,13 +395,13 @@ impl GameLogic {
                 continue;
             }
             let can_be = obj.is_kind_of(KindOf::CanBeRepulsed);
-            let vision = obj.vision.vision_range;
+            let vision = obj.sensors.vision.vision_range;
             if state.tick_repulsor_timer(can_be) && wander_has_repulsor(self, id, vision) {
                 drop.push(id);
                 flee.push(id);
                 continue;
             }
-            if let Some(dest) = obj.navigation.requested_destination.or(obj.movement.target_position) {
+            if let Some(dest) = obj.motion.navigation.requested_destination.or(obj.movement.target_position) {
                 if host_wander_horiz_dist_sq(dest, state.hop) > (3.0 * HOST_WANDER_CELL).powi(2) {
                     drop.push(id);
                     continue;
@@ -411,7 +411,7 @@ impl GameLogic {
             let near = host_wander_horiz_dist_sq(pos, state.hop) <= HOST_WANDER_CELL * HOST_WANDER_CELL;
             let stopped = !obj.status.moving && obj.movement.target_position.is_none();
             if near || (stopped && matches!(obj.ai_state(), AIState::Idle)) {
-                state.hop = host_wander_choose_hop(&self.logic_random, obj, state.origin);
+                state.hop = host_wander_choose_hop(&self.timing.logic_random, obj, state.origin);
                 reissue.push((id, state));
             } else {
                 keep_timers.push((id, state.timer));
@@ -456,7 +456,7 @@ impl GameLogic {
         unit_id: ObjectId,
         range: f32,
     ) -> Option<(ObjectId, f32)> {
-        if !self.enable_repulsors {
+        if !self.rules.enable_repulsors {
             return None;
         }
         let me = self.objects.get(&unit_id)?;

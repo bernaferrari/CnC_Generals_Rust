@@ -16,12 +16,12 @@ fn pilot_find_vehicle_ai_auto_scan_min_health() {
         .create_object_for_player("TestTank", 0, Vec3::new(0.0, 0.0, 12.0))
         .unwrap();
     let target = world.host_object_mut(damaged).unwrap();
-    target.health.current = target.health.maximum * (PILOT_FIND_VEHICLE_MIN_HEALTH - 0.1);
+    target.active_body_ledger.health.current = target.active_body_ledger.health.maximum * (PILOT_FIND_VEHICLE_MIN_HEALTH - 0.1);
     world
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
 
-    world.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
+    world.timing.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
     world
         .update_ai(&[pilot, healthy, damaged], 1.0 / 30.0)
         .unwrap();
@@ -30,15 +30,15 @@ fn pilot_find_vehicle_ai_auto_scan_min_health() {
         world.host_object(pilot).unwrap().ai_state(),
         AIState::Entering
     );
-    assert_eq!(world.host_object(pilot).unwrap().target, Some(healthy));
+    assert_eq!(world.host_object(pilot).unwrap().targeting.target, Some(healthy));
 
     drive_pilot_to_vehicle(&mut world, pilot, healthy);
     assert_eq!(
-        world.host_object(healthy).unwrap().experience.level,
+        world.host_object(healthy).unwrap().veterancy.experience.level,
         VeterancyLevel::Veteran
     );
     assert_eq!(
-        world.host_object(damaged).unwrap().experience.level,
+        world.host_object(damaged).unwrap().veterancy.experience.level,
         VeterancyLevel::Rookie
     );
     assert_eq!(world.host_object(healthy).unwrap().owner_player_id, Some(0));
@@ -50,12 +50,12 @@ fn pilot_find_vehicle_ai_auto_scan_min_health() {
     human
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
-    human.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
+    human.timing.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
     human.update_ai(&[pilot, tank], 1.0 / 30.0).unwrap();
     assert_eq!(human.usa_pilot_registry().find_vehicle_orders, 0);
-    assert_eq!(human.host_object(pilot).unwrap().target, None);
+    assert_eq!(human.host_object(pilot).unwrap().targeting.target, None);
     assert_eq!(
-        human.host_object(tank).unwrap().experience.level,
+        human.host_object(tank).unwrap().veterancy.experience.level,
         VeterancyLevel::Rookie
     );
 }
@@ -80,7 +80,7 @@ fn pilot_find_vehicle_base_center_fallback() {
     // VeterancyCrateCollide pilot module, not the basename.
     author_pilot_find_vehicle(&mut pilot_tpl);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryPilot".to_string(), pilot_tpl);
 
     let mut cc_tpl = ThingTemplate::new("AmericaCommandCenter");
@@ -90,11 +90,11 @@ fn pilot_find_vehicle_base_center_fallback() {
         .add_kind_of(KindOf::Selectable)
         .set_health(4000.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaCommandCenter".to_string(), cc_tpl);
 
     let ai = crate::ai::AIPlayer::new(0, Team::USA, crate::ai::AIDifficulty::Medium);
-    game_logic.ai_manager.ai_players.insert(0, ai);
+    game_logic.behavior.ai_manager.ai_players.insert(0, ai);
     game_logic.get_player_mut(0).unwrap().map_side.build_list = [
         ("AmericaCommandCenter", (120.0, 80.0, 0.0)),
         ("AmericaCommandCenter", (160.0, 120.0, 0.0)),
@@ -113,7 +113,7 @@ fn pilot_find_vehicle_base_center_fallback() {
     game_logic.feed_host_ai_from_authored_build_lists();
     game_logic.new_map_owned_ai_with_effects(&mut Default::default()).unwrap();
     let base_center = Vec3::new(140.0, 0.0, 100.0);
-    assert_eq!(game_logic.ai_manager.ai_players[&0].get_base_center(), Some(base_center));
+    assert_eq!(game_logic.behavior.ai_manager.ai_players[&0].get_base_center(), Some(base_center));
 
     let cc_pos = Vec3::new(120.0, 0.0, 80.0);
     let cc_id = game_logic
@@ -123,7 +123,7 @@ fn pilot_find_vehicle_base_center_fallback() {
         .create_object("AmericaInfantryPilot", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("pilot");
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let p = game_logic.host_object_mut(pilot_id).expect("pilot");
         p.set_ai_state(
             AIState::Idle,
@@ -134,7 +134,7 @@ fn pilot_find_vehicle_base_center_fallback() {
     }
 
     assert_eq!(game_logic.usa_pilot_registry().base_center_moves, 0);
-    game_logic.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
+    game_logic.timing.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
     game_logic
         .update_ai(&[pilot_id, cc_id], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
@@ -166,7 +166,7 @@ fn pilot_find_vehicle_base_center_fallback() {
     // Second scan while still idle must not re-issue (m_didMoveToBase).
     // Reset to Idle so residual is eligible again but did_move latches.
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let p = game_logic.host_object_mut(pilot_id).expect("pilot");
         p.set_ai_state(
             AIState::Idle,
@@ -175,7 +175,7 @@ fn pilot_find_vehicle_base_center_fallback() {
         );
         p.stop_moving(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
     }
-    game_logic.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES * 2;
+    game_logic.timing.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES * 2;
     game_logic
         .update_ai(&[pilot_id, cc_id], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
@@ -192,14 +192,14 @@ fn pilot_find_vehicle_base_center_fallback() {
     let mut restored = GameLogic::new();
     restored.add_player(Player::new(0, Team::USA, "USA AI", false));
     restored.restore_host_ai_players_from_save(&saved.ai_players);
-    assert_eq!(restored.ai_manager.ai_players[&0].get_base_center(), Some(base_center));
+    assert_eq!(restored.behavior.ai_manager.ai_players[&0].get_base_center(), Some(base_center));
 
     let fresh_ai = crate::ai::AIPlayer::new(0, Team::USA, crate::ai::AIDifficulty::Medium);
-    game_logic.ai_manager.ai_players.insert(0, fresh_ai);
+    game_logic.behavior.ai_manager.ai_players.insert(0, fresh_ai);
     let pilot_with_unset_center = game_logic
         .create_object_for_player("AmericaInfantryPilot", 0, Vec3::ZERO)
         .unwrap();
-    game_logic.frame += 1;
+    game_logic.timing.frame += 1;
     game_logic.update_ai(&[pilot_with_unset_center, cc_id], 1.0 / 30.0).unwrap();
     let waiting = game_logic.host_object(pilot_with_unset_center).unwrap();
     assert!(!game_logic.host_objects().pilot_find_vehicle(pilot_with_unset_center).unwrap().did_move_to_base);
@@ -210,7 +210,7 @@ fn pilot_find_vehicle_base_center_fallback() {
     let mut human_logic = GameLogic::new();
     human_logic.add_player(Player::new(0, Team::USA, "USA Human", true));
     human_logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryPilot".to_string(), {
             let mut t = ThingTemplate::new("AmericaInfantryPilot");
             t.add_kind_of(KindOf::Infantry)
@@ -220,7 +220,7 @@ fn pilot_find_vehicle_base_center_fallback() {
             t
         });
     human_logic
-        .templates
+        .definitions.templates
         .insert("AmericaCommandCenter".to_string(), {
             let mut t = ThingTemplate::new("AmericaCommandCenter");
             t.add_kind_of(KindOf::Structure)
@@ -240,7 +240,7 @@ fn pilot_find_vehicle_base_center_fallback() {
         .create_object("AmericaInfantryPilot", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("hp");
     {
-        let ai_entry_frame = human_logic.frame;
+        let ai_entry_frame = human_logic.timing.frame;
         let p = human_logic.host_object_mut(hp).expect("hp");
         p.set_ai_state(
             AIState::Idle,
@@ -248,7 +248,7 @@ fn pilot_find_vehicle_base_center_fallback() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
-    human_logic.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
+    human_logic.timing.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
     human_logic
         .update_ai(&[hp, hcc], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
@@ -275,9 +275,9 @@ fn pilot_auto_find_healing_hospital_path() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    pilot_tpl.transport_slot_count = Some(1);
+    pilot_tpl.transport.transport_slot_count = Some(1);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryPilot".to_string(), pilot_tpl);
 
     // Pad inside the entering radius so the same update can complete AIEnter
@@ -289,10 +289,10 @@ fn pilot_auto_find_healing_hospital_path() {
         .create_object("AmericaInfantryPilot", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("pilot");
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let p = game_logic.host_object_mut(pilot_id).expect("pilot");
         // Below NeverHeal 0.85 (50% HP).
-        p.health.current = 50.0;
+        p.active_body_ledger.health.current = 50.0;
         p.set_ai_state(
             AIState::Idle,
             ai_entry_frame,
@@ -301,7 +301,7 @@ fn pilot_auto_find_healing_hospital_path() {
     }
 
     assert_eq!(game_logic.usa_pilot_registry().auto_heal_orders, 0);
-    game_logic.frame = AUTO_FIND_HEALING_SCAN_FRAMES;
+    game_logic.timing.frame = AUTO_FIND_HEALING_SCAN_FRAMES;
     game_logic
         .update_ai(&[pilot_id, pad_id], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
@@ -314,7 +314,7 @@ fn pilot_auto_find_healing_hospital_path() {
             "injured AI pilot must enter the HealContain pad, got {:?}",
             p.ai_state()
         );
-        assert_eq!(p.target, Some(pad_id), "must target HealPad residual");
+        assert_eq!(p.targeting.target, Some(pad_id), "must target HealPad residual");
     }
 
     // HealContain::update owns recovery after entry. The first scan tick can
@@ -327,14 +327,14 @@ fn pilot_auto_find_healing_hospital_path() {
     let hp_after = game_logic
         .host_object(pilot_id)
         .expect("pilot")
-        .health
+        .active_body_ledger.health
         .current;
     assert!(
         hp_after > 50.0,
         "HealContain residual must restore pilot HP after entry (after={hp_after})"
     );
     assert!(
-        game_logic.infrastructure.tunnel_network.heal_ticks > 0,
+        game_logic.economy.infrastructure.tunnel_network.heal_ticks > 0,
         "heal honesty must record HealContain occupant ticks"
     );
 
@@ -343,7 +343,7 @@ fn pilot_auto_find_healing_hospital_path() {
     ensure_test_heal_pad_template(&mut healthy_logic);
     healthy_logic.add_player(Player::new(0, Team::USA, "USA AI", false));
     healthy_logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryPilot".to_string(), {
             let mut t = ThingTemplate::new("AmericaInfantryPilot");
             t.add_kind_of(KindOf::Infantry)
@@ -358,17 +358,17 @@ fn pilot_auto_find_healing_hospital_path() {
         .create_object("AmericaInfantryPilot", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("healthy pilot");
     {
-        let ai_entry_frame = healthy_logic.frame;
+        let ai_entry_frame = healthy_logic.timing.frame;
         let p = healthy_logic.host_object_mut(hpilot).expect("hp");
         // Just above NeverHeal threshold.
-        p.health.current = 100.0 * AUTO_FIND_HEALING_NEVER_HEAL + 1.0;
+        p.active_body_ledger.health.current = 100.0 * AUTO_FIND_HEALING_NEVER_HEAL + 1.0;
         p.set_ai_state(
             AIState::Idle,
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
-    healthy_logic.frame = AUTO_FIND_HEALING_SCAN_FRAMES;
+    healthy_logic.timing.frame = AUTO_FIND_HEALING_SCAN_FRAMES;
     healthy_logic
         .update_ai(&[hpilot, hpad], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
@@ -384,7 +384,7 @@ fn pilot_auto_find_healing_hospital_path() {
     ensure_test_heal_pad_template(&mut human_logic);
     human_logic.add_player(Player::new(0, Team::USA, "USA Human", true));
     human_logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryPilot".to_string(), {
             let mut t = ThingTemplate::new("AmericaInfantryPilot");
             t.add_kind_of(KindOf::Infantry)
@@ -399,16 +399,16 @@ fn pilot_auto_find_healing_hospital_path() {
         .create_object("AmericaInfantryPilot", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("human pilot");
     {
-        let ai_entry_frame = human_logic.frame;
+        let ai_entry_frame = human_logic.timing.frame;
         let p = human_logic.host_object_mut(hp2).expect("hp");
-        p.health.current = 40.0;
+        p.active_body_ledger.health.current = 40.0;
         p.set_ai_state(
             AIState::Idle,
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
-    human_logic.frame = AUTO_FIND_HEALING_SCAN_FRAMES;
+    human_logic.timing.frame = AUTO_FIND_HEALING_SCAN_FRAMES;
     human_logic
         .update_ai(&[hp2, hpad2], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
@@ -440,9 +440,9 @@ fn usa_infantry_auto_find_healing_hospital_path() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    ranger_tpl.transport_slot_count = Some(1);
+    ranger_tpl.transport.transport_slot_count = Some(1);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".to_string(), ranger_tpl);
     assert!(is_auto_find_healing_template("AmericaInfantryRanger"));
 
@@ -453,9 +453,9 @@ fn usa_infantry_auto_find_healing_hospital_path() {
         .create_object("AmericaInfantryRanger", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("ranger");
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let r = game_logic.host_object_mut(ranger_id).expect("ranger");
-        r.health.current = 40.0;
+        r.active_body_ledger.health.current = 40.0;
         r.set_ai_state(
             AIState::Idle,
             ai_entry_frame,
@@ -464,7 +464,7 @@ fn usa_infantry_auto_find_healing_hospital_path() {
     }
 
     assert_eq!(game_logic.usa_pilot_registry().infantry_auto_heal_orders, 0);
-    game_logic.frame = AUTO_FIND_HEALING_SCAN_FRAMES;
+    game_logic.timing.frame = AUTO_FIND_HEALING_SCAN_FRAMES;
     game_logic
         .update_ai(&[ranger_id, pad_id], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
@@ -480,7 +480,7 @@ fn usa_infantry_auto_find_healing_hospital_path() {
             "injured AI ranger must enter the HealContain pad, got {:?}",
             r.ai_state()
         );
-        assert_eq!(r.target, Some(pad_id));
+        assert_eq!(r.targeting.target, Some(pad_id));
     }
 
     // Complete heal residual at pad.
@@ -492,7 +492,7 @@ fn usa_infantry_auto_find_healing_hospital_path() {
     let hp_after = game_logic
         .host_object(ranger_id)
         .expect("ranger")
-        .health
+        .active_body_ledger.health
         .current;
     assert!(
         hp_after > 40.0,
@@ -504,13 +504,13 @@ fn usa_infantry_auto_find_healing_hospital_path() {
     ensure_test_heal_pad_template(&mut china_logic);
     china_logic.add_player(Player::new(0, Team::China, "China AI", false));
     china_logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryRedguard".to_string(), {
             let mut t = ThingTemplate::new("ChinaInfantryRedguard");
             t.add_kind_of(KindOf::Infantry)
                 .add_kind_of(KindOf::Selectable)
                 .set_health(100.0);
-            t.transport_slot_count = Some(1);
+            t.transport.transport_slot_count = Some(1);
             t
         });
     let cpad = china_logic
@@ -524,16 +524,16 @@ fn usa_infantry_auto_find_healing_hospital_path() {
         )
         .expect("redguard");
     {
-        let ai_entry_frame = china_logic.frame;
+        let ai_entry_frame = china_logic.timing.frame;
         let r = china_logic.host_object_mut(cred).expect("rg");
-        r.health.current = 30.0;
+        r.active_body_ledger.health.current = 30.0;
         r.set_ai_state(
             AIState::Idle,
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
-    china_logic.frame = AUTO_FIND_HEALING_SCAN_FRAMES;
+    china_logic.timing.frame = AUTO_FIND_HEALING_SCAN_FRAMES;
     china_logic
         .update_ai(&[cred, cpad], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
@@ -552,7 +552,7 @@ fn eject_pilot_ground_ocl_creates_an_uncontained_pilot() {
     let mut ground_logic = GameLogic::new();
     ensure_eject_pilot_fixture(&mut ground_logic);
     ground_logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleHumvee".to_string(), {
             let mut t = ThingTemplate::new("AmericaVehicleHumvee");
             t.add_kind_of(KindOf::Vehicle)
@@ -578,8 +578,8 @@ fn eject_pilot_ground_ocl_creates_an_uncontained_pilot() {
         let (h, health_events) = ground_logic
             .host_object_and_health_events_mut(g_id)
             .expect("humvee");
-        h.experience.level = VeterancyLevel::Veteran;
-        let _ = h.take_damage(h.max_health * 2.0, 0, health_events);
+        h.veterancy.experience.level = VeterancyLevel::Veteran;
+        let _ = h.take_damage(h.active_body_ledger.max_health * 2.0, 0, health_events);
         h.status.destroyed = true;
     }
     let _ = ground_logic.mark_object_for_destruction(g_id, Some(Team::GLA));
@@ -589,7 +589,7 @@ fn eject_pilot_ground_ocl_creates_an_uncontained_pilot() {
     let g_pilot = ground_logic
         .objects
         .registered_values()
-        .find(|o| o.is_alive() && o.template_name == EJECT_PILOT_TEMPLATE)
+        .find(|o| o.is_alive() && o.identity.template_name == EJECT_PILOT_TEMPLATE)
         .expect("ground pilot");
     assert!(
         !g_pilot.is_parachuting(),
@@ -615,23 +615,23 @@ fn pilot_find_vehicle_same_player_partition_filter() {
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
 
-    world.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
+    world.timing.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
     world.update_ai(&[pilot, foreign, own], 1.0 / 30.0).unwrap();
     assert_eq!(world.usa_pilot_registry().find_vehicle_player_rejects, 1);
     assert_eq!(
         world.host_object(pilot).unwrap().ai_state(),
         AIState::Entering
     );
-    assert_eq!(world.host_object(pilot).unwrap().target, Some(own));
+    assert_eq!(world.host_object(pilot).unwrap().targeting.target, Some(own));
 
     drive_pilot_to_vehicle(&mut world, pilot, own);
     assert_eq!(
-        world.host_object(own).unwrap().experience.level,
+        world.host_object(own).unwrap().veterancy.experience.level,
         VeterancyLevel::Veteran
     );
     assert_eq!(world.host_object(own).unwrap().owner_player_id, Some(0));
     assert_eq!(
-        world.host_object(foreign).unwrap().experience.level,
+        world.host_object(foreign).unwrap().veterancy.experience.level,
         VeterancyLevel::Rookie
     );
     assert_eq!(world.host_object(foreign).unwrap().owner_player_id, Some(1));
@@ -662,17 +662,17 @@ fn pilot_find_vehicle_scan_radius_and_min_health_boundaries() {
         .unwrap();
     {
         let target = world.host_object_mut(inside).unwrap();
-        target.health.current = target.health.maximum * PILOT_FIND_VEHICLE_MIN_HEALTH;
+        target.active_body_ledger.health.current = target.active_body_ledger.health.maximum * PILOT_FIND_VEHICLE_MIN_HEALTH;
     }
     world
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
 
-    world.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
+    world.timing.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
     world.try_pilot_find_vehicle(pilot);
 
-    assert_eq!(world.host_object(pilot).unwrap().target, Some(inside));
-    assert_ne!(world.host_object(pilot).unwrap().target, Some(exact_edge));
+    assert_eq!(world.host_object(pilot).unwrap().targeting.target, Some(inside));
+    assert_ne!(world.host_object(pilot).unwrap().targeting.target, Some(exact_edge));
     assert_eq!(world.usa_pilot_registry().find_vehicle_orders, 1);
 }
 
@@ -696,9 +696,9 @@ fn pilot_find_vehicle_scan_recrews_same_team_unmanned() {
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
 
-    world.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
+    world.timing.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
     world.update_ai(&[pilot, husk], 1.0 / 30.0).unwrap();
-    assert_eq!(world.host_object(pilot).unwrap().target, Some(husk));
+    assert_eq!(world.host_object(pilot).unwrap().targeting.target, Some(husk));
     assert_eq!(
         world.host_object(pilot).unwrap().ai_state(),
         AIState::Entering
@@ -708,7 +708,7 @@ fn pilot_find_vehicle_scan_recrews_same_team_unmanned() {
     let vehicle = world.host_object(husk).unwrap();
     assert!(!vehicle.is_unmanned());
     assert_eq!(vehicle.owner_player_id, Some(0));
-    assert_eq!(vehicle.experience.level, VeterancyLevel::Veteran);
+    assert_eq!(vehicle.veterancy.experience.level, VeterancyLevel::Veteran);
     assert!(
         world
             .host_object(pilot)
@@ -740,13 +740,13 @@ fn pilot_find_vehicle_ignores_neutral_unmanned_original_owner() {
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
 
-    world.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
+    world.timing.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
     world
         .update_ai(&[pilot, neutral_husk, manned], 1.0 / 30.0)
         .unwrap();
 
-    assert_eq!(world.host_object(pilot).unwrap().target, Some(manned));
-    assert_ne!(world.host_object(pilot).unwrap().target, Some(neutral_husk));
+    assert_eq!(world.host_object(pilot).unwrap().targeting.target, Some(manned));
+    assert_ne!(world.host_object(pilot).unwrap().targeting.target, Some(neutral_husk));
 }
 
 #[test]
@@ -766,19 +766,19 @@ fn pilot_find_vehicle_scan_selects_sold_target_then_enter_fails() {
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
 
-    world.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
+    world.timing.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
     world.try_pilot_find_vehicle(pilot);
     // scanClosestTarget only asks the collision predicate; SOLD is an
     // ActionManager Enter admission rejection, not a scan rejection.
-    assert_eq!(world.host_object(pilot).unwrap().target, Some(sold));
+    assert_eq!(world.host_object(pilot).unwrap().targeting.target, Some(sold));
 
     world
         .update_support_states(&[pilot, sold, valid], 1.0 / 30.0)
         .unwrap();
     assert_eq!(world.host_object(pilot).unwrap().ai_state(), AIState::Idle);
-    assert_eq!(world.host_object(pilot).unwrap().target, None);
+    assert_eq!(world.host_object(pilot).unwrap().targeting.target, None);
     assert_eq!(
-        world.host_object(sold).unwrap().experience.level,
+        world.host_object(sold).unwrap().veterancy.experience.level,
         VeterancyLevel::Rookie
     );
 }
@@ -792,14 +792,14 @@ fn eject_pilot_parachute_open_fudge_and_free_fall_damage() {
 
     let mut game_logic = GameLogic::new();
     // Ensure pilot template.
-    if !game_logic.templates.contains_key(EJECT_PILOT_TEMPLATE) {
+    if !game_logic.definitions.templates.contains_key(EJECT_PILOT_TEMPLATE) {
         let mut pilot_tpl = ThingTemplate::new(EJECT_PILOT_TEMPLATE);
         pilot_tpl
             .add_kind_of(KindOf::Infantry)
             .add_kind_of(KindOf::Selectable)
             .set_health(100.0);
         game_logic
-            .templates
+            .definitions.templates
             .insert(EJECT_PILOT_TEMPLATE.to_string(), pilot_tpl);
     }
 
@@ -815,7 +815,7 @@ fn eject_pilot_parachute_open_fudge_and_free_fall_damage() {
     }
     // Record fudge honesty (create_object path records via process_destroy;
     // direct apply needs explicit honesty for residual test).
-    game_logic.unit_abilities.usa_pilot.record_parachute_open_fudge();
+    game_logic.special_ops.unit_abilities.usa_pilot.record_parachute_open_fudge();
     {
         let p = game_logic.host_object(pilot_id).expect("pilot");
         assert!(p.is_parachuting());
@@ -838,13 +838,13 @@ fn eject_pilot_parachute_open_fudge_and_free_fall_damage() {
         pos.y = thr + 50.0;
         p.set_position_with_partition_owner(pos, 0, &mut Default::default(), fixture_partition_p);
         p.set_status_parachute_open(true); // open chute then cut residual
-        p.health.current = p.health.maximum;
+        p.active_body_ledger.health.current = p.active_body_ledger.health.maximum;
     }
     // This is an established match-frame falling witness; C++ frame-zero
     // UINT_MAX history initialization has a separate exact negative control.
-    game_logic.frame = 2;
-    let hp_before = game_logic.host_object(pilot_id).unwrap().health.current;
-    let max_hp = game_logic.host_object(pilot_id).unwrap().health.maximum;
+    game_logic.timing.frame = 2;
+    let hp_before = game_logic.host_object(pilot_id).unwrap().active_body_ledger.health.current;
+    let max_hp = game_logic.host_object(pilot_id).unwrap().active_body_ledger.health.maximum;
     assert_eq!(game_logic.usa_pilot_registry().free_fall_damages, 0);
     assert!(
         game_logic.destroy_eject_parachute_midair(pilot_id).unwrap(),
@@ -861,21 +861,21 @@ fn eject_pilot_parachute_open_fudge_and_free_fall_damage() {
         // physical freefall; PARACHUTING describes the intact chute instead.
         assert!(!p.is_parachuting());
         assert!(
-            p.physics_motion.allow_to_fall && p.physics_motion.is_in_freefall,
+            p.motion.physics_motion.allow_to_fall && p.motion.physics_motion.is_in_freefall,
             "rider continues physical freefall"
         );
         assert_eq!(
-            p.last_damage_info_type,
+            p.active_body_ledger.last_damage_info_type,
             Some(crate::game_logic::combat::DamageType::Falling)
         );
         let expected = free_fall_damage_amount(max_hp);
         assert!(
-            (hp_before - p.health.current - expected).abs() < 0.1,
+            (hp_before - p.active_body_ledger.health.current - expected).abs() < 0.1,
             "FreeFallDamagePercent {} residual, expected dmg {}, hp {} → {}",
             FREE_FALL_DAMAGE_PERCENT,
             expected,
             hp_before,
-            p.health.current
+            p.active_body_ledger.health.current
         );
     }
     // Ground pilot: FreeFallDamage must not apply.
@@ -909,7 +909,7 @@ fn parachute_loss_falling_damage_observes_defensive_body_scalar() {
     let mut logic = GameLogic::new();
     let mut template = ThingTemplate::new("DefendedParachuteRider");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert(template.name.clone(), template);
+    logic.definitions.templates.insert(template.name.clone(), template);
     let rider = logic
         .create_object(
             "DefendedParachuteRider",
@@ -924,17 +924,17 @@ fn parachute_loss_falling_damage_observes_defensive_body_scalar() {
     let expected = {
         let object = logic.host_object_mut(rider).unwrap();
         object.apply_eject_parachuting();
-        assert_eq!(object.upgrades.body_damage_scalar, HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR);
-        free_fall_damage_amount(object.health.maximum) * HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR
+        assert_eq!(object.armament.upgrades.body_damage_scalar, HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR);
+        free_fall_damage_amount(object.active_body_ledger.health.maximum) * HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR
     };
-    logic.frame = 2;
+    logic.timing.frame = 2;
     assert!(logic.destroy_eject_parachute_midair(rider).unwrap());
     let object = logic.host_object(rider).unwrap();
-    assert_eq!(object.last_damage_info_type, Some(DamageType::Falling));
-    assert!((100.0 - object.health.current - expected).abs() < 0.01);
+    assert_eq!(object.active_body_ledger.last_damage_info_type, Some(DamageType::Falling));
+    assert!((100.0 - object.active_body_ledger.health.current - expected).abs() < 0.01);
     assert!(object.is_alive());
     assert!(!object.is_parachuting() && !object.is_parachute_open());
-    assert!(object.physics_motion.allow_to_fall && object.physics_motion.is_in_freefall);
+    assert!(object.motion.physics_motion.allow_to_fall && object.motion.physics_motion.is_in_freefall);
 }
 
 #[test]
@@ -955,9 +955,9 @@ fn strategy_center_turret_idle_scan() {
         .set_health(1500.0);
     author_strategy_center_turret(&mut sc_template);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaStrategyCenter".to_string(), sc_template);
-    if !game_logic.players.contains_key(&0) {
+    if !game_logic.roster.players.contains_key(&0) {
         game_logic.add_player(Player::new(0, Team::USA, "USA", true));
     }
 
@@ -972,37 +972,37 @@ fn strategy_center_turret_idle_scan() {
     advance_battle_plan_door_to_active(&mut game_logic);
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
-        assert!(sc.weapon.is_some(), "Bombardment ACTIVE equips gun");
+        assert!(sc.armament.weapon.is_some(), "Bombardment ACTIVE equips gun");
         assert!(
-            turret_angles_are_natural(sc.turret_ai.turret_angle_deg, sc.turret_ai.turret_pitch_deg),
+            turret_angles_are_natural(sc.turrets.turret_ai.turret_angle_deg, sc.turrets.turret_ai.turret_pitch_deg),
             "idle scan residual starts at natural angles"
         );
         // BecameActive schedules next = frame + MinIdleScanInterval (15).
         assert!(
-            sc.turret_ai.turret_idle_scan_next_frame > 0,
+            sc.turrets.turret_ai.turret_idle_scan_next_frame > 0,
             "first idle-scan residual must be scheduled"
         );
-        assert!(!sc.turret_ai.turret_idle_scanning);
+        assert!(!sc.turrets.turret_ai.turret_idle_scanning);
         let _ = STRATEGY_CENTER_MIN_IDLE_SCAN_INTERVAL_FRAMES;
     }
 
     // Ensure idle: no target / not attacking; force scan due this frame.
-    let due_frame = game_logic.frame;
+    let due_frame = game_logic.timing.frame;
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let sc = game_logic.host_object_mut(sc_id).expect("sc");
-        sc.target = None;
+        sc.targeting.target = None;
         sc.set_ai_state(
             AIState::Idle,
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         sc.set_status_attacking(false);
-        sc.turret_ai.turret_angle_deg = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
-        sc.turret_ai.turret_pitch_deg = STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG;
-        sc.turret_ai.turret_idle_scan_next_frame = due_frame;
-        sc.turret_ai.turret_idle_scan_index = 0;
-        sc.turret_ai.turret_idle_scanning = false;
+        sc.turrets.turret_ai.turret_angle_deg = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
+        sc.turrets.turret_ai.turret_pitch_deg = STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG;
+        sc.turrets.turret_ai.turret_idle_scan_next_frame = due_frame;
+        sc.turrets.turret_ai.turret_idle_scan_index = 0;
+        sc.turrets.turret_ai.turret_idle_scanning = false;
     }
 
     // Observe the actual admitted scan; CPP permits even zero/short offsets.
@@ -1012,22 +1012,22 @@ fn strategy_center_turret_idle_scan() {
     assert_eq!(game_logic.battle_plans().turret_idle_scan_start_count(), 1);
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
-        let desired = sc.turret_ai.turret_idle_scan_desired_angle_deg;
+        let desired = sc.turrets.turret_ai.turret_idle_scan_desired_angle_deg;
         let natural = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
         assert!(desired.is_finite());
         assert!((desired - natural).abs() <= STRATEGY_CENTER_MAX_IDLE_SCAN_ANGLE_DEG);
         let rate = STRATEGY_CENTER_TURRET_TURN_DEG_PER_FRAME;
         let stepped = natural + (desired - natural).clamp(-rate, rate);
         assert!(
-            (sc.turret_ai.turret_angle_deg - stepped).abs() < 0.01,
+            (sc.turrets.turret_ai.turret_angle_deg - stepped).abs() < 0.01,
             "scan admission must step toward its actual selected goal"
         );
         assert_eq!(
-            sc.turret_ai.turret_pitch_deg,
+            sc.turrets.turret_ai.turret_pitch_deg,
             STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG
         );
         assert!(
-            sc.turret_ai.turret_idle_scanning || sc.turret_ai.turret_holding,
+            sc.turrets.turret_ai.turret_idle_scanning || sc.turrets.turret_ai.turret_holding,
             "short aligned scans may enter HOLD immediately"
         );
     }
@@ -1038,21 +1038,21 @@ fn strategy_center_turret_idle_scan() {
     let desired = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG + 30.0;
     {
         let sc = game_logic.host_object_mut(sc_id).expect("sc");
-        sc.turret_ai.turret_angle_deg = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
-        sc.turret_ai.turret_idle_scan_desired_angle_deg = desired;
-        sc.turret_ai.turret_idle_scanning = true;
-        sc.turret_ai.turret_holding = false;
-        sc.turret_ai.turret_hold_until_frame = 0;
-        sc.turret_ai.turret_idle_scan_next_frame = 0;
+        sc.turrets.turret_ai.turret_angle_deg = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
+        sc.turrets.turret_ai.turret_idle_scan_desired_angle_deg = desired;
+        sc.turrets.turret_ai.turret_idle_scanning = true;
+        sc.turrets.turret_ai.turret_holding = false;
+        sc.turrets.turret_ai.turret_hold_until_frame = 0;
+        sc.turrets.turret_ai.turret_idle_scan_next_frame = 0;
     }
-    game_logic.frame = game_logic.frame.wrapping_add(1);
+    game_logic.timing.frame = game_logic.timing.frame.wrapping_add(1);
     game_logic
         .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert!(
-            (sc.turret_ai.turret_angle_deg
+            (sc.turrets.turret_ai.turret_angle_deg
                 - (STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG
                     + STRATEGY_CENTER_TURRET_TURN_DEG_PER_FRAME))
                 .abs()
@@ -1060,20 +1060,20 @@ fn strategy_center_turret_idle_scan() {
             "idle-scan body must step toward desired angle"
         );
         assert!(
-            !turret_angles_are_natural(sc.turret_ai.turret_angle_deg, sc.turret_ai.turret_pitch_deg),
+            !turret_angles_are_natural(sc.turrets.turret_ai.turret_angle_deg, sc.turrets.turret_ai.turret_pitch_deg),
             "idle-scan leaves natural"
         );
-        assert!(sc.turret_ai.turret_idle_scanning, "must be mid idle-scan body");
+        assert!(sc.turrets.turret_ai.turret_idle_scanning, "must be mid idle-scan body");
     }
 
     // Advance enough frames for remaining offset at 2 deg/frame.
     for _ in 0..30 {
-        game_logic.frame = game_logic.frame.saturating_add(1);
+        game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
         game_logic
             .tick_battle_plan_door()
             .expect("valid battle-plan test state");
         let sc = game_logic.host_object(sc_id).unwrap();
-        if !sc.turret_ai.turret_idle_scanning
+        if !sc.turrets.turret_ai.turret_idle_scanning
             && game_logic.battle_plans().turret_idle_scan_complete_count() > 0
         {
             break;
@@ -1086,22 +1086,22 @@ fn strategy_center_turret_idle_scan() {
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert!(
-            !sc.turret_ai.turret_idle_scanning,
+            !sc.turrets.turret_ai.turret_idle_scanning,
             "scan complete residual clears scanning flag"
         );
         // C++ IDLESCAN → HOLD: enter HoldTurret residual (no next-scan yet).
         assert!(
-            sc.turret_ai.turret_holding,
+            sc.turrets.turret_ai.turret_holding,
             "scan complete residual must enter HoldTurret"
         );
         assert_eq!(
-            sc.turret_ai.turret_idle_scan_next_frame, 0,
+            sc.turrets.turret_ai.turret_idle_scan_next_frame, 0,
             "Hold residual defers next idle-scan schedule"
         );
         assert!(
-            (sc.turret_ai.turret_angle_deg - desired).abs() < 0.5,
+            (sc.turrets.turret_ai.turret_angle_deg - desired).abs() < 0.5,
             "angles at desired after complete residual, angle={} desired={}",
-            sc.turret_ai.turret_angle_deg,
+            sc.turrets.turret_ai.turret_angle_deg,
             desired
         );
     }
@@ -1113,11 +1113,11 @@ fn strategy_center_turret_idle_scan() {
 
     // Busy residual: attacking cancels mid-scan / hold.
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let sc = game_logic.host_object_mut(sc_id).expect("sc");
-        sc.turret_ai.turret_idle_scanning = true;
-        sc.turret_ai.turret_holding = false;
-        sc.turret_ai.turret_idle_scan_desired_angle_deg = desired;
+        sc.turrets.turret_ai.turret_idle_scanning = true;
+        sc.turrets.turret_ai.turret_holding = false;
+        sc.turrets.turret_ai.turret_idle_scan_desired_angle_deg = desired;
         sc.set_status_attacking(true);
         sc.set_ai_state(
             AIState::Attacking,
@@ -1125,18 +1125,18 @@ fn strategy_center_turret_idle_scan() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
-    game_logic.frame = game_logic.frame.saturating_add(1);
+    game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
     game_logic
         .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert!(
-            !sc.turret_ai.turret_idle_scanning,
+            !sc.turrets.turret_ai.turret_idle_scanning,
             "busy residual must cancel idle-scan"
         );
         assert!(
-            !sc.turret_ai.turret_holding && !sc.turret_ai.turret_idle_recentering,
+            !sc.turrets.turret_ai.turret_holding && !sc.turrets.turret_ai.turret_idle_recentering,
             "busy residual must cancel hold / idle-recenter"
         );
     }
@@ -1159,9 +1159,9 @@ fn strategy_center_turret_hold_and_idle_recenter() {
         .add_kind_of(KindOf::Selectable)
         .set_health(1500.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaStrategyCenter".to_string(), sc_template);
-    if !game_logic.players.contains_key(&0) {
+    if !game_logic.roster.players.contains_key(&0) {
         game_logic.add_player(Player::new(0, Team::USA, "USA", true));
     }
 
@@ -1174,58 +1174,58 @@ fn strategy_center_turret_hold_and_idle_recenter() {
 
     // Force idle-scan complete at desired angle → enter Hold immediately.
     let desired = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG + 30.0;
-    let hold_start = game_logic.frame;
+    let hold_start = game_logic.timing.frame;
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let sc = game_logic.host_object_mut(sc_id).expect("sc");
-        sc.target = None;
+        sc.targeting.target = None;
         sc.set_ai_state(
             AIState::Idle,
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         sc.set_status_attacking(false);
-        sc.turret_ai.turret_angle_deg = desired;
-        sc.turret_ai.turret_pitch_deg = STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG;
-        sc.turret_ai.turret_idle_scanning = true;
-        sc.turret_ai.turret_idle_scan_desired_angle_deg = desired;
-        sc.turret_ai.turret_idle_scan_index = 0;
-        sc.turret_ai.turret_holding = false;
-        sc.turret_ai.turret_idle_recentering = false;
-        sc.turret_ai.turret_hold_until_frame = 0;
-        sc.turret_ai.turret_idle_scan_next_frame = 0;
+        sc.turrets.turret_ai.turret_angle_deg = desired;
+        sc.turrets.turret_ai.turret_pitch_deg = STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG;
+        sc.turrets.turret_ai.turret_idle_scanning = true;
+        sc.turrets.turret_ai.turret_idle_scan_desired_angle_deg = desired;
+        sc.turrets.turret_ai.turret_idle_scan_index = 0;
+        sc.turrets.turret_ai.turret_holding = false;
+        sc.turrets.turret_ai.turret_idle_recentering = false;
+        sc.turrets.turret_ai.turret_hold_until_frame = 0;
+        sc.turrets.turret_ai.turret_idle_scan_next_frame = 0;
     }
     game_logic
         .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
-        assert!(sc.turret_ai.turret_holding, "scan complete → HoldTurret residual");
-        assert!(!sc.turret_ai.turret_idle_scanning);
+        assert!(sc.turrets.turret_ai.turret_holding, "scan complete → HoldTurret residual");
+        assert!(!sc.turrets.turret_ai.turret_idle_scanning);
         assert_eq!(
-            sc.turret_ai.turret_hold_until_frame,
+            sc.turrets.turret_ai.turret_hold_until_frame,
             hold_turret_until_frame(hold_start)
         );
         assert_eq!(STRATEGY_CENTER_RECENTER_TIME_FRAMES, 60);
         // Angles frozen at desired during hold.
-        assert!((sc.turret_ai.turret_angle_deg - desired).abs() < 0.5);
+        assert!((sc.turrets.turret_ai.turret_angle_deg - desired).abs() < 0.5);
     }
     assert_eq!(game_logic.battle_plans().turret_hold_start_count(), 1);
 
     // Mid-hold: angles still frozen, not recentering yet.
-    game_logic.frame = hold_start.saturating_add(30);
+    game_logic.timing.frame = hold_start.saturating_add(30);
     game_logic
         .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
-        assert!(sc.turret_ai.turret_holding, "must still be holding mid RecenterTime");
-        assert!(!sc.turret_ai.turret_idle_recentering);
-        assert!((sc.turret_ai.turret_angle_deg - desired).abs() < 0.5);
+        assert!(sc.turrets.turret_ai.turret_holding, "must still be holding mid RecenterTime");
+        assert!(!sc.turrets.turret_ai.turret_idle_recentering);
+        assert!((sc.turrets.turret_ai.turret_angle_deg - desired).abs() < 0.5);
     }
 
     // Hold elapses → idle-recenter residual starts toward natural.
-    game_logic.frame = hold_turret_until_frame(hold_start);
+    game_logic.timing.frame = hold_turret_until_frame(hold_start);
     game_logic
         .tick_battle_plan_door()
         .expect("valid battle-plan test state");
@@ -1235,20 +1235,20 @@ fn strategy_center_turret_hold_and_idle_recenter() {
     );
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
-        assert!(!sc.turret_ai.turret_holding, "hold complete clears holding");
+        assert!(!sc.turrets.turret_ai.turret_holding, "hold complete clears holding");
         // Either mid idle-recenter or already finished (if already natural).
         assert!(
-            sc.turret_ai.turret_idle_recentering
-                || turret_angles_are_natural(sc.turret_ai.turret_angle_deg, sc.turret_ai.turret_pitch_deg),
+            sc.turrets.turret_ai.turret_idle_recentering
+                || turret_angles_are_natural(sc.turrets.turret_ai.turret_angle_deg, sc.turrets.turret_ai.turret_pitch_deg),
             "after hold must idle-recenter or already natural"
         );
         // First step toward natural: from desired (-60) toward -90 → -62.
-        if sc.turret_ai.turret_idle_recentering {
+        if sc.turrets.turret_ai.turret_idle_recentering {
             assert!(
-                (sc.turret_ai.turret_angle_deg - desired).abs() > 0.5
-                    || (sc.turret_ai.turret_angle_deg - STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG).abs() < 0.5,
+                (sc.turrets.turret_ai.turret_angle_deg - desired).abs() > 0.5
+                    || (sc.turrets.turret_ai.turret_angle_deg - STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG).abs() < 0.5,
                 "idle-recenter residual must step toward natural, got {}",
-                sc.turret_ai.turret_angle_deg
+                sc.turrets.turret_ai.turret_angle_deg
             );
         }
     }
@@ -1260,13 +1260,13 @@ fn strategy_center_turret_hold_and_idle_recenter() {
 
     // Step enough frames for 30° at 2 deg/frame to restore natural.
     for _ in 0..40 {
-        game_logic.frame = game_logic.frame.saturating_add(1);
+        game_logic.timing.frame = game_logic.timing.frame.saturating_add(1);
         game_logic
             .tick_battle_plan_door()
             .expect("valid battle-plan test state");
         let sc = game_logic.host_object(sc_id).unwrap();
-        if !sc.turret_ai.turret_idle_recentering
-            && turret_angles_are_natural(sc.turret_ai.turret_angle_deg, sc.turret_ai.turret_pitch_deg)
+        if !sc.turrets.turret_ai.turret_idle_recentering
+            && turret_angles_are_natural(sc.turrets.turret_ai.turret_angle_deg, sc.turrets.turret_ai.turret_pitch_deg)
         {
             break;
         }
@@ -1274,25 +1274,25 @@ fn strategy_center_turret_hold_and_idle_recenter() {
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert!(
-            turret_angles_are_natural(sc.turret_ai.turret_angle_deg, sc.turret_ai.turret_pitch_deg),
+            turret_angles_are_natural(sc.turrets.turret_ai.turret_angle_deg, sc.turrets.turret_ai.turret_pitch_deg),
             "idle-recenter residual must restore natural angles, a={} p={}",
-            sc.turret_ai.turret_angle_deg,
-            sc.turret_ai.turret_pitch_deg
+            sc.turrets.turret_ai.turret_angle_deg,
+            sc.turrets.turret_ai.turret_pitch_deg
         );
-        assert!(!sc.turret_ai.turret_idle_recentering);
+        assert!(!sc.turrets.turret_ai.turret_idle_recentering);
         // Next idle-scan scheduled via leftover GameLogicRandomValue(min, max).
         assert!(
-            sc.turret_ai.turret_idle_scan_next_frame
+            sc.turrets.turret_ai.turret_idle_scan_next_frame
                 >= game_logic
-                    .frame
+                    .timing.frame
                     .saturating_add(STRATEGY_CENTER_MIN_IDLE_SCAN_INTERVAL_FRAMES)
-                && sc.turret_ai.turret_idle_scan_next_frame
+                && sc.turrets.turret_ai.turret_idle_scan_next_frame
                     <= game_logic
-                        .frame
+                        .timing.frame
                         .saturating_add(STRATEGY_CENTER_MAX_IDLE_SCAN_INTERVAL_FRAMES),
             "idle-recenter complete must reschedule next idle scan, next={} frame={}",
-            sc.turret_ai.turret_idle_scan_next_frame,
-            game_logic.frame
+            sc.turrets.turret_ai.turret_idle_scan_next_frame,
+            game_logic.timing.frame
         );
     }
     assert!(
@@ -1320,9 +1320,9 @@ fn strategy_center_turret_mood_target() {
         .add_kind_of(KindOf::Selectable)
         .set_health(1500.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaStrategyCenter".to_string(), sc_template);
-    if !game_logic.players.contains_key(&0) {
+    if !game_logic.roster.players.contains_key(&0) {
         game_logic.add_player(Player::new(0, Team::USA, "USA", true));
     }
 
@@ -1341,23 +1341,23 @@ fn strategy_center_turret_mood_target() {
         )
         .expect("enemy");
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let sc = game_logic.host_object_mut(sc_id).expect("sc");
-        sc.target = None;
+        sc.targeting.target = None;
         sc.set_ai_state(
             AIState::Idle,
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         sc.set_status_attacking(false);
-        sc.turret_ai.turret_mood_target = false;
-        sc.turret_ai.turret_angle_deg = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
-        sc.turret_ai.turret_pitch_deg = STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG;
-        sc.turret_ai.turret_idle_scanning = false;
-        sc.turret_ai.turret_holding = false;
-        sc.turret_ai.turret_idle_recentering = false;
+        sc.turrets.turret_ai.turret_mood_target = false;
+        sc.turrets.turret_ai.turret_angle_deg = STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG;
+        sc.turrets.turret_ai.turret_pitch_deg = STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG;
+        sc.turrets.turret_ai.turret_idle_scanning = false;
+        sc.turrets.turret_ai.turret_holding = false;
+        sc.turrets.turret_ai.turret_idle_recentering = false;
     }
-    let frame = game_logic.frame;
+    let frame = game_logic.timing.frame;
     let _ = game_logic.tick_turret_state_machine(sc_id, frame as f32 * LOGIC_FRAME_TIMESTEP, frame);
     game_logic
         .tick_battle_plan_door()
@@ -1365,29 +1365,29 @@ fn strategy_center_turret_mood_target() {
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert!(
-            sc.turret_ai.turret_mood_target,
+            sc.turrets.turret_ai.turret_mood_target,
             "idle mood-target residual must flag m_targetWasSetByIdleMood"
         );
         {
-            assert_eq!(sc.target, Some(enemy_id));
+            assert_eq!(sc.targeting.target, Some(enemy_id));
         }
         assert!(
-            (sc.turret_ai.turret_pitch_deg - STRATEGY_CENTER_FIRE_PITCH_DEG).abs() < 0.01,
+            (sc.turrets.turret_ai.turret_pitch_deg - STRATEGY_CENTER_FIRE_PITCH_DEG).abs() < 0.01,
             "mood-target residual aims FirePitch, got {}",
-            sc.turret_ai.turret_pitch_deg
+            sc.turrets.turret_ai.turret_pitch_deg
         );
         // C++ acquisition only installs the goal. The next turret AIM update
         // owns rotation; an acquisition must not snap to a target angle.
-        assert_eq!(sc.turret_ai.turret_target_id, Some(enemy_id));
+        assert_eq!(sc.turrets.turret_ai.turret_target_id, Some(enemy_id));
         assert_eq!(
-            sc.turret_ai.turret_substate,
+            sc.turrets.turret_ai.turret_substate,
             crate::game_logic::object::TurretSubState::Aim
         );
         assert_eq!(
-            sc.turret_ai.turret_angle_deg,
+            sc.turrets.turret_ai.turret_angle_deg,
             STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG
         );
-        assert!(!sc.turret_ai.turret_idle_scanning);
+        assert!(!sc.turrets.turret_ai.turret_idle_scanning);
     }
     assert_eq!(
         game_logic.battle_plans().turret_mood_target_acquire_count(),
@@ -1412,11 +1412,11 @@ fn strategy_center_turret_mood_target() {
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
         assert!(
-            !sc.turret_ai.turret_mood_target,
+            !sc.turrets.turret_ai.turret_mood_target,
             "out-of-range residual must clear mood target"
         );
-        assert!(sc.target.is_none());
-        assert!(sc.turret_ai.turret_target_id.is_none());
+        assert!(sc.targeting.target.is_none());
+        assert!(sc.turrets.turret_ai.turret_target_id.is_none());
     }
     assert!(
         game_logic.battle_plans().turret_mood_target_clear_count() >= 1,

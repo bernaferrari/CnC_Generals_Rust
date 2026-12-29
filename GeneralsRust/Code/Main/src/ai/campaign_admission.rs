@@ -7,8 +7,8 @@ impl GameLogic {
     /// retired when this map admitted its named PlayerList.
     pub(crate) fn admit_direct_map_ai_controllers(&mut self, difficulty: Option<AIDifficulty>) {
         let difficulty = difficulty.unwrap_or(AIDifficulty::Medium);
-        self.ai_manager.ai_players.clear();
-        let settings = self.map_definitions.ai_definitions.data();
+        self.behavior.ai_manager.ai_players.clear();
+        let settings = self.definitions.map_definitions.ai_definitions.data();
         let team_seconds = settings.team_seconds as i32;
         let force_skirmish = settings.force_skirmish_ai;
         let mut computer_players: Vec<_> = self
@@ -25,7 +25,7 @@ impl GameLogic {
             player.map_side.is_skirmish_ai = skirmish;
             player.set_can_build_units(skirmish);
             if skirmish {
-                self.ai_manager.add_ai_player(id, team, difficulty);
+                self.behavior.ai_manager.add_ai_player(id, team, difficulty);
                 continue;
             }
 
@@ -41,10 +41,10 @@ impl GameLogic {
                 build_delay: 0,
                 team_delay: 0,
                 team_seconds,
-                frame_last_building_built: self.frame as i32,
+                frame_last_building_built: self.timing.frame as i32,
                 bridge_timer: 0,
             });
-            self.ai_manager.ai_players.insert(id, ai);
+            self.behavior.ai_manager.ai_players.insert(id, ai);
         }
     }
 
@@ -56,7 +56,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.prepend_owned_campaign_factories(player);
-        let Some(ai) = self.ai_manager.ai_players.get_mut(&player) else {
+        let Some(ai) = self.behavior.ai_manager.ai_players.get_mut(&player) else {
             return Ok(());
         };
         let visits: Vec<_> = (0..ai.building_queue.len())
@@ -67,7 +67,7 @@ impl GameLogic {
             .collect();
 
         for token in visits {
-            let Some((index, row)) = self.ai_manager.ai_players.get_mut(&player).and_then(|ai| {
+            let Some((index, row)) = self.behavior.ai_manager.ai_players.get_mut(&player).and_then(|ai| {
                 ai.building_queue
                     .iter_mut()
                     .enumerate()
@@ -78,7 +78,7 @@ impl GameLogic {
             let (Some(ordinary), Some(completion)) = (&row.ordinary, &row.completion) else {
                 continue;
             };
-            if row.template_name.is_empty() || !self.templates.contains_key(&row.template_name) {
+            if row.template_name.is_empty() || !self.definitions.templates.contains_key(&row.template_name) {
                 continue;
             }
             if ordinary.initially_built {
@@ -138,7 +138,7 @@ impl AIBuildingInfo {
     }
 
     pub(super) fn preplaced_campaign_factory(object: &Object) -> Self {
-        let mut row = Self::new(object.template_name.clone(), object.get_position(), 0);
+        let mut row = Self::new(object.identity.template_name.clone(), object.get_position(), 0);
         row.object_id = Some(object.id);
         row.is_built = object.is_constructed();
         row.set_ordinary_defaults(object.get_orientation());

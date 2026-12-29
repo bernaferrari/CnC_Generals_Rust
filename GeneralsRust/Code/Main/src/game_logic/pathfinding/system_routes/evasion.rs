@@ -17,14 +17,14 @@ impl PathfindingSystem {
     ) -> Option<PathRoute> {
         let unit = objects.lookup(&mover).filter(|unit| unit.is_alive())?;
         let from = unit.get_position();
-        let surfaces = if unit.locomotor.locomotor_surfaces != 0 {
-            unit.locomotor.locomotor_surfaces
+        let surfaces = if unit.motion.locomotor.locomotor_surfaces != 0 {
+            unit.motion.locomotor.locomotor_surfaces
         } else {
             SURFACE_GROUND
         };
-        let is_crusher = unit.collision.crusher_level > 0;
+        let is_crusher = unit.motion.collision.crusher_level > 0;
         let seeker_player = unit.owner_player_id.or(Some(unit.team as u32));
-        let crusher_level = unit.collision.crusher_level;
+        let crusher_level = unit.motion.collision.crusher_level;
         let (radius, center_in_cell) = PathfindingGrid::radius_and_center(
             unit.geometry_info().bounding_circle_radius(),
             self.grid.grid_size(),
@@ -67,7 +67,7 @@ impl PathfindingSystem {
         }
         // The object owns its current layer; height-based layer selection is
         // for destinations and can select a deck above a ground actor.
-        let requested_layer = PathfindLayerEnum::from_u32(unit.pathfind_layer as u32);
+        let requested_layer = PathfindLayerEnum::from_u32(unit.motion.pathfind_layer as u32);
         let (start_layer, _) = self
             .grid
             .path_cell_on_layer(physical_start, requested_layer);
@@ -412,7 +412,7 @@ impl PathfindingSystem {
             is_infantry: self.seeker_is_infantry,
         };
         let radius_sqr = repulsor_radius * repulsor_radius;
-        let requested_layer = PathfindLayerEnum::from_u32(unit.pathfind_layer as u32);
+        let requested_layer = PathfindLayerEnum::from_u32(unit.motion.pathfind_layer as u32);
         let (start_layer, _) = self.grid.path_cell_on_layer(start, requested_layer);
         let start_lid = start_layer as u8;
         const MAX_CELLS: i32 = 2000;

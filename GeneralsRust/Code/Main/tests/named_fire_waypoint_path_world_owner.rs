@@ -219,7 +219,7 @@ fn projectile_without_ai_is_created_but_receives_no_waypoint_order() {
     let shooter = world
         .host_objects()
         .registered_values()
-        .find(|object| object.name == OBJECT_NAME)
+        .find(|object| object.identity.name == OBJECT_NAME)
         .unwrap()
         .id;
     world.update();
@@ -227,11 +227,11 @@ fn projectile_without_ai_is_created_but_receives_no_waypoint_order() {
         .host_objects()
         .registered_values()
         .find(|object| {
-            object.template_name == OWNER_PROJECTILE && object.producer_id == Some(shooter)
+            object.identity.template_name == OWNER_PROJECTILE && object.work.producer_id == Some(shooter)
         })
         .expect("the projectile exists even when it has no AI interface");
     assert!(!projectile.has_ai_update_interface());
-    assert!(projectile.navigation.requested_destination.is_none());
+    assert!(projectile.motion.navigation.requested_destination.is_none());
     assert!(projectile.movement.target_position.is_none());
     assert!(projectile.movement.path.is_empty());
 }
@@ -247,20 +247,20 @@ fn empty_nonreloading_weapon_does_not_fire_a_waypoint_projectile() {
     let shooter = empty
         .host_objects()
         .registered_values()
-        .find(|object| object.name == OBJECT_NAME)
+        .find(|object| object.identity.name == OBJECT_NAME)
         .unwrap()
         .id;
     let peer_shooter = loaded
         .host_objects()
         .registered_values()
-        .find(|object| object.name == OBJECT_NAME)
+        .find(|object| object.identity.name == OBJECT_NAME)
         .unwrap()
         .id;
     assert_eq!(shooter, peer_shooter);
     let weapon = empty
         .host_object_mut(shooter)
         .unwrap()
-        .weapon_slot_mut(0)
+        .armament.slot_mut(0)
         .unwrap();
     assert_eq!(weapon.clip_size, 2);
     weapon.ammo = Some(0);
@@ -268,7 +268,7 @@ fn empty_nonreloading_weapon_does_not_fire_a_waypoint_projectile() {
         loaded
             .host_object(peer_shooter)
             .unwrap()
-            .weapon_slot(0)
+            .armament.slot(0)
             .unwrap()
             .ammo,
         Some(2)
@@ -278,7 +278,7 @@ fn empty_nonreloading_weapon_does_not_fire_a_waypoint_projectile() {
         empty
             .host_objects()
             .registered_values()
-            .all(|object| object.producer_id != Some(shooter))
+            .all(|object| object.work.producer_id != Some(shooter))
     );
     loaded.update();
     assert_eq!(
@@ -299,13 +299,13 @@ fn empty_nonreloading_weapon_does_not_fire_a_waypoint_projectile() {
     let higher_shooter = higher
         .host_objects()
         .registered_values()
-        .find(|object| object.name == OBJECT_NAME)
+        .find(|object| object.identity.name == OBJECT_NAME)
         .unwrap()
         .id;
     higher
         .host_object_mut(higher_shooter)
         .unwrap()
-        .weapon_slot_mut(1)
+        .armament.slot_mut(1)
         .unwrap()
         .ammo = Some(0);
     higher.update();
@@ -313,7 +313,7 @@ fn empty_nonreloading_weapon_does_not_fire_a_waypoint_projectile() {
         higher
             .host_objects()
             .registered_values()
-            .all(|object| object.producer_id != Some(higher_shooter))
+            .all(|object| object.work.producer_id != Some(higher_shooter))
     );
 }
 
@@ -327,7 +327,7 @@ fn waypoint_projectile_uses_shooter_owner_and_admitted_uncached_template() {
     let shooter = world
         .host_objects()
         .registered_values()
-        .find(|object| object.name == OBJECT_NAME)
+        .find(|object| object.identity.name == OBJECT_NAME)
         .unwrap();
     let shooter_id = shooter.id;
     let owner = 201;
@@ -345,15 +345,15 @@ fn waypoint_projectile_uses_shooter_owner_and_admitted_uncached_template() {
     assert!(world.transfer_object_to_player(shooter_id, owner).unwrap());
     // A second player of the same faction makes faction-to-player inference
     // ambiguous. The projectile belongs to the actual shooter's controller.
-    world.templates.remove(OWNER_PROJECTILE);
-    assert!(!world.templates.contains_key(OWNER_PROJECTILE));
+    world.definitions.templates.remove(OWNER_PROJECTILE);
+    assert!(!world.definitions.templates.contains_key(OWNER_PROJECTILE));
 
     world.update();
     let projectile = world
         .host_objects()
         .registered_values()
         .find(|object| {
-            object.template_name == OWNER_PROJECTILE && object.producer_id == Some(shooter_id)
+            object.identity.template_name == OWNER_PROJECTILE && object.work.producer_id == Some(shooter_id)
         })
         .expect("projectile is materialized from this session's admitted definitions");
     assert_eq!(projectile.owner_player_id, Some(owner));
@@ -361,7 +361,7 @@ fn waypoint_projectile_uses_shooter_owner_and_admitted_uncached_template() {
     assert!(!default_team.is_empty());
     assert!(projectile.team_instance_identity().is_some());
     assert_eq!(
-        projectile.team_instance_name, default_team,
+        projectile.identity.team_instance_name, default_team,
         "projectile belongs to its controlling player's default team"
     );
     assert_eq!(fired_endpoint(&world, shooter_id, OWNER_PROJECTILE), 200.0);
@@ -376,11 +376,11 @@ fn waypoint_weapon_can_spawn_an_admitted_map_skip_list_projectile() {
     let shooter = world
         .host_objects()
         .registered_values()
-        .find(|object| object.name == OBJECT_NAME)
+        .find(|object| object.identity.name == OBJECT_NAME)
         .unwrap()
         .id;
-    world.templates.remove(name);
-    assert!(!world.templates.contains_key(name));
+    world.definitions.templates.remove(name);
+    assert!(!world.definitions.templates.contains_key(name));
     world.update();
     assert_eq!(fired_endpoint(&world, shooter, name), 200.0);
 }
@@ -389,10 +389,10 @@ fn fired_endpoint(game: &GameLogic, shooter: ObjectId, template: &str) -> f32 {
     let projectile = game
         .host_objects()
         .registered_values()
-        .find(|object| object.template_name == template && object.producer_id == Some(shooter))
+        .find(|object| object.identity.template_name == template && object.work.producer_id == Some(shooter))
         .expect("receiving script action creates the projectile definition from its world");
     projectile
-        .navigation.requested_destination
+        .motion.navigation.requested_destination
         .or(projectile.movement.target_position)
         .or_else(|| projectile.movement.path.last().copied())
         .expect("projectile receives a waypoint destination")
@@ -410,19 +410,19 @@ fn authored_named_fire_script_uses_receiving_weapon_projectile_and_waypoint_path
     let owner_shooter = owner
         .host_objects()
         .registered_values()
-        .find(|object| object.name == OBJECT_NAME)
+        .find(|object| object.identity.name == OBJECT_NAME)
         .expect("owner map admits named launcher")
         .id;
     let peer_shooter = peer
         .host_objects()
         .registered_values()
-        .find(|object| object.name == OBJECT_NAME)
+        .find(|object| object.identity.name == OBJECT_NAME)
         .expect("peer map admits same named launcher")
         .id;
     let incapable_shooter = incapable
         .host_objects()
         .registered_values()
-        .find(|object| object.name == OBJECT_NAME)
+        .find(|object| object.identity.name == OBJECT_NAME)
         .expect("third world admits the same named launcher")
         .id;
     assert_eq!(
@@ -442,7 +442,7 @@ fn authored_named_fire_script_uses_receiving_weapon_projectile_and_waypoint_path
     assert!(
         peer.host_objects()
             .registered_values()
-            .all(|object| object.producer_id != Some(peer_shooter)),
+            .all(|object| object.work.producer_id != Some(peer_shooter)),
         "executing the owner's map script does not mutate the same-ID peer"
     );
 
@@ -453,12 +453,12 @@ fn authored_named_fire_script_uses_receiving_weapon_projectile_and_waypoint_path
         incapable
             .host_objects()
             .registered_values()
-            .all(|object| object.producer_id != Some(incapable_shooter)),
+            .all(|object| object.work.producer_id != Some(incapable_shooter)),
         "a conflicting non-capable same-name row suppresses fire in that world"
     );
     assert!(
         owner.host_objects().registered_values().any(|object| {
-            object.template_name == OWNER_PROJECTILE && object.producer_id == Some(owner_shooter)
+            object.identity.template_name == OWNER_PROJECTILE && object.work.producer_id == Some(owner_shooter)
         }),
         "same-name weapon resolves through the owner's distinct projectile object definition"
     );
@@ -478,7 +478,7 @@ fn first_capable_slot_with_no_projectile_does_not_fall_through_to_primary() {
         let shooter = world
             .host_objects()
             .registered_values()
-            .find(|object| object.name == OBJECT_NAME)
+            .find(|object| object.identity.name == OBJECT_NAME)
             .expect("map admits named launcher")
             .id;
 
@@ -489,7 +489,7 @@ fn first_capable_slot_with_no_projectile_does_not_fall_through_to_primary() {
             world
                 .host_objects()
                 .registered_values()
-                .all(|object| object.producer_id != Some(shooter)),
+                .all(|object| object.work.producer_id != Some(shooter)),
             "missing selected projectile {projectile} must not fire"
         );
     }

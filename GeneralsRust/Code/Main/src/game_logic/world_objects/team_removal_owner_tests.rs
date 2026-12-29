@@ -21,7 +21,7 @@ fn fixture() -> (GameLogic, ObjectId) {
         .unwrap();
     let mut template = ThingTemplate::new("RosterRemovalUnit");
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object_for_player("RosterRemovalUnit", 1, Vec3::ZERO)
         .unwrap();
@@ -88,5 +88,5 @@ fn lethal_body_callback_keeps_dead_member_until_queued_physical_removal() {
     assert!(owner.host_object(id).is_none());
     assert!(members(&owner).is_empty());
     assert_eq!(members(&peer), vec![id.0]);
-    assert_eq!(peer.host_object(id).unwrap().health.current, 100.0);
+    assert_eq!(peer.host_object(id).unwrap().active_body_ledger.health.current, 100.0);
 }

@@ -104,8 +104,8 @@ End
         player.map_side.is_skirmish_ai = skirmish;
         world.add_player(player);
         world.admit_direct_map_ai_controllers(None);
-        assert!(world.ai_manager.ai_difficulty(1).is_some());
-        assert_eq!(world.players[&1].map_side.is_skirmish_ai, skirmish);
+        assert!(world.behavior.ai_manager.ai_difficulty(1).is_some());
+        assert_eq!(world.roster.players[&1].map_side.is_skirmish_ai, skirmish);
         let mut effects = ScriptPresentationEffects {
             pristine_bones: Some(&ActualMissingBones),
             ..Default::default()
@@ -132,7 +132,7 @@ End
             .remove_direct_contained_child_with_effects(chute, rider, &mut effects)
             .unwrap();
         let rider = &world.objects[&rider];
-        assert!(rider.contained_by.is_none());
+        assert!(rider.transit.contained_by.is_none());
         assert_eq!(rider.ai_state(), landing_state, "skirmish controller={skirmish}");
     }
 }
@@ -142,7 +142,7 @@ fn authored_parachute_held_updates_passenger_power_during_containment() {
     let (mut owner, rider) = fixture_with_energy(20);
     let (peer, peer_rider) = fixture_with_energy(20);
     assert_eq!(rider, peer_rider);
-    assert_eq!(owner.players[&1].power_produced, 20);
+    assert_eq!(owner.roster.players[&1].power_produced, 20);
     let mut effects = ScriptPresentationEffects {
         pristine_bones: Some(&ActualMissingBones),
         ..Default::default()
@@ -150,13 +150,13 @@ fn authored_parachute_held_updates_passenger_power_during_containment() {
     owner
         .put_hijacker_in_airborne_parachute_with_effects(rider, Vec3::new(30., 12., 40.), &mut effects)
         .unwrap();
-    let chute = owner.objects[&rider].contained_by.unwrap();
+    let chute = owner.objects[&rider].transit.contained_by.unwrap();
     assert!(owner.objects[&rider].is_held_disabled());
-    assert_eq!(owner.players[&1].power_produced, 0, "parachute HELD removes power immediately");
+    assert_eq!(owner.roster.players[&1].power_produced, 0, "parachute HELD removes power immediately");
     owner.remove_direct_contained_child_with_effects(chute, rider, &mut effects).unwrap();
     assert!(!owner.objects[&rider].is_held_disabled());
-    assert_eq!(owner.players[&1].power_produced, 20, "parachute release restores power immediately");
-    assert_eq!(peer.players[&1].power_produced, 20);
+    assert_eq!(owner.roster.players[&1].power_produced, 20, "parachute release restores power immediately");
+    assert_eq!(peer.roster.players[&1].power_produced, 20);
     assert!(!peer.objects[&rider].is_held_disabled());
 }
 
@@ -173,17 +173,17 @@ fn source_air_admission_uses_exact_saved_height_and_slot_zero_infantry() {
         .put_hijacker_in_airborne_parachute_with_effects(rider, position, &mut effects)
         .unwrap();
     let passenger = world.objects.get(&rider).unwrap();
-    let container = world.objects.get(&passenger.contained_by.unwrap()).unwrap();
-    assert_eq!(container.template_name, "AuthoredAirContainer");
+    let container = world.objects.get(&passenger.transit.contained_by.unwrap()).unwrap();
+    assert_eq!(container.identity.template_name, "AuthoredAirContainer");
     assert_eq!(container.get_position(), position);
     assert_eq!(passenger.get_position(), position - Vec3::Y);
     assert!(!passenger.status.masked);
-    assert!(!passenger.appearance.drawable_hidden);
+    assert!(!passenger.display.appearance.drawable_hidden);
     assert!(passenger.is_held_disabled());
     assert!(passenger.is_parachuting());
-    assert_eq!(container.occupants, vec![rider]);
+    assert_eq!(container.transit.occupants, vec![rider]);
     assert_eq!(
-        container.passengers.max_transport, 0,
+        container.transit.passengers.max_transport, 0,
         "Parachute does not fabricate generic transport capacity"
     );
     assert!(
@@ -194,7 +194,7 @@ fn source_air_admission_uses_exact_saved_height_and_slot_zero_infantry() {
 #[test]
 fn missing_air_content_is_checked_without_fabricated_template_or_rider_teleport() {
     let (mut world, rider) = fixture();
-    world.templates.remove("AuthoredAirContainer");
+    world.definitions.templates.remove("AuthoredAirContainer");
     let before = world.objects.get(&rider).unwrap().get_position();
     assert!(
         world
@@ -205,9 +205,9 @@ fn missing_air_content_is_checked_without_fabricated_template_or_rider_teleport(
             )
             .is_err()
     );
-    assert!(!world.templates.contains_key("AmericaParachute"));
+    assert!(!world.definitions.templates.contains_key("AmericaParachute"));
     assert_eq!(world.objects.get(&rider).unwrap().get_position(), before);
-    assert!(world.objects.get(&rider).unwrap().contained_by.is_none());
+    assert!(world.objects.get(&rider).unwrap().transit.contained_by.is_none());
 }
 #[test]
 fn actual_air_admission_is_independent_of_same_id_peer_drop() {
@@ -227,7 +227,7 @@ fn actual_air_admission_is_independent_of_same_id_peer_drop() {
         world.objects.get(&rider).unwrap().get_position(),
         position - Vec3::Y
     );
-    assert_eq!(world.bombs.car_bomb.airborne_parachute_puts, 1);
+    assert_eq!(world.weapons.bombs.car_bomb.airborne_parachute_puts, 1);
 }
 
 #[test]
@@ -244,7 +244,7 @@ fn source_parachute_admission_checks_real_roster_and_slot_exception() {
         .objects
         .insert(id, Object::new(vehicle, id, Team::GLA));
     assert!(!world.parachute_can_contain(chute, id));
-    world.objects.get_mut(&chute).unwrap().occupants.push(id);
+    world.objects.get_mut(&chute).unwrap().transit.occupants.push(id);
     assert!(!world.parachute_can_contain(chute, rider));
 }
 
@@ -262,7 +262,7 @@ fn actual_source_parachute_update_has_no_manual_sink_or_fabricated_landing_overr
             &mut effects,
         )
         .unwrap();
-    let chute = world.objects.get(&rider).unwrap().contained_by.unwrap();
+    let chute = world.objects.get(&rider).unwrap().transit.contained_by.unwrap();
     assert!(!world.objects.get(&chute).unwrap().has_ai_update_interface());
     assert!(
         world
@@ -271,11 +271,11 @@ fn actual_source_parachute_update_has_no_manual_sink_or_fabricated_landing_overr
     );
     assert_eq!(world.objects.get(&chute).unwrap().get_position().y, 400.);
     assert!(!world.objects.get(&chute).unwrap().status.parachute_open);
-    assert!(world.objects.get(&chute).unwrap().appearance.drawable_hidden);
+    assert!(world.objects.get(&chute).unwrap().display.appearance.drawable_hidden);
     assert!(world.set_owned_object_position_with_effects(
         chute,
         Vec3::new(30., 100., 40.),
-        world.frame,
+        world.timing.frame,
         &mut effects
     ));
     assert!(
@@ -285,7 +285,7 @@ fn actual_source_parachute_update_has_no_manual_sink_or_fabricated_landing_overr
     );
     let object = world.objects.get(&chute).unwrap();
     assert!(object.status.parachute_open);
-    assert!(!object.appearance.drawable_hidden);
+    assert!(!object.display.appearance.drawable_hidden);
     assert_eq!(
         object.get_position().y,
         100.,
@@ -325,8 +325,8 @@ fn actual_parachute_update_peer_drop_does_not_change_start_height_or_open_state(
         &mut effects,
     )
     .unwrap();
-    let chute = world.objects.get(&rider).unwrap().contained_by.unwrap();
-    let peer_chute = peer.objects.get(&peer_rider).unwrap().contained_by.unwrap();
+    let chute = world.objects.get(&rider).unwrap().transit.contained_by.unwrap();
+    let peer_chute = peer.objects.get(&peer_rider).unwrap().transit.contained_by.unwrap();
     assert_eq!(chute, peer_chute);
     peer.tick_parachute_contain_owned(peer_chute, &mut effects)
         .unwrap();
@@ -361,17 +361,17 @@ fn actual_parachute_remove_preserves_cached_offset_and_detaches_after_source_cal
             &mut effects,
         )
         .unwrap();
-    let chute = world.objects.get(&rider).unwrap().contained_by.unwrap();
+    let chute = world.objects.get(&rider).unwrap().transit.contained_by.unwrap();
     world
         .objects
         .get_mut(&chute)
         .unwrap()
-        .flights.parachute_attachments
+        .aircraft.flights.parachute_attachments
         .as_mut()
         .unwrap()
         .rider_attach_offset = Vec3::new(2., -3., 4.);
-    world.objects.get_mut(&chute).unwrap().pathfind_layer = 1;
-    world.frame = 77;
+    world.objects.get_mut(&chute).unwrap().motion.pathfind_layer = 1;
+    world.timing.frame = 77;
     world
         .remove_direct_contained_child_with_effects(chute, rider, &mut effects)
         .unwrap();
@@ -381,23 +381,23 @@ fn actual_parachute_remove_preserves_cached_offset_and_detaches_after_source_cal
         Vec3::new(32., 9., 44.),
         "onRemoving uses saved rider offsets after literal roster erasure"
     );
-    assert!(object.contained_by.is_none());
+    assert!(object.transit.contained_by.is_none());
     assert!(!object.is_held_disabled());
     assert!(!object.is_parachuting());
     assert!(!object.status.masked);
     assert!(
-        !object.physics_motion.allow_to_fall,
+        !object.motion.physics_motion.allow_to_fall,
         "physics fields do not imply an authored PhysicsBehavior"
     );
-    assert_eq!(object.pathfind_layer, 1);
-    assert!(world.objects.get(&chute).unwrap().occupants.is_empty());
+    assert_eq!(object.motion.pathfind_layer, 1);
+    assert!(world.objects.get(&chute).unwrap().transit.occupants.is_empty());
     assert!(world.objects.get(&chute).unwrap().status.no_collisions);
     assert!(
         world
             .objects
             .get(&chute)
             .unwrap()
-            .flights.parachute_attachments
+            .aircraft.flights.parachute_attachments
             .as_ref()
             .unwrap()
             .need_rider_bones
@@ -420,7 +420,7 @@ fn actual_parachute_remove_uses_same_owner_after_same_id_peer_drop() {
             &mut effects,
         )
         .unwrap();
-    let chute = world.objects.get(&rider).unwrap().contained_by.unwrap();
+    let chute = world.objects.get(&rider).unwrap().transit.contained_by.unwrap();
     world
         .remove_direct_contained_child_with_effects(chute, rider, &mut effects)
         .unwrap();
@@ -428,7 +428,7 @@ fn actual_parachute_remove_uses_same_owner_after_same_id_peer_drop() {
         world.objects.get(&rider).unwrap().get_position(),
         Vec3::new(25., 13., 35.)
     );
-    assert!(world.objects.get(&rider).unwrap().contained_by.is_none());
+    assert!(world.objects.get(&rider).unwrap().transit.contained_by.is_none());
 }
 
 #[test]
@@ -445,11 +445,11 @@ fn actual_native_ground_collide_removes_rider_then_kills_real_chute_body() {
             &mut effects,
         )
         .unwrap();
-    let chute = world.objects.get(&rider).unwrap().contained_by.unwrap();
+    let chute = world.objects.get(&rider).unwrap().transit.contained_by.unwrap();
     assert!(world.set_owned_object_position_with_effects(
         chute,
         Vec3::new(30., 0., 40.),
-        world.frame,
+        world.timing.frame,
         &mut effects
     ));
     world
@@ -457,10 +457,10 @@ fn actual_native_ground_collide_removes_rider_then_kills_real_chute_body() {
         .unwrap();
     let object = world.objects.get(&rider).unwrap();
     assert_eq!(object.get_position().y, 0.);
-    assert!(object.contained_by.is_none());
+    assert!(object.transit.contained_by.is_none());
     assert!(!object.is_parachuting());
     assert!(!world.objects.get(&chute).unwrap().is_alive());
-    assert!(world.objects.get(&chute).unwrap().occupants.is_empty());
+    assert!(world.objects.get(&chute).unwrap().transit.occupants.is_empty());
 }
 #[test]
 fn actual_body_parachute_death_uses_incoming_source_after_removal() {
@@ -476,16 +476,16 @@ fn actual_body_parachute_death_uses_incoming_source_after_removal() {
             &mut effects,
         )
         .unwrap();
-    let chute = world.objects.get(&rider).unwrap().contained_by.unwrap();
+    let chute = world.objects.get(&rider).unwrap().transit.contained_by.unwrap();
     let attacker = world
         .create_object("ArbitraryAirRider", Team::USA, Vec3::new(10., 0., 10.))
         .unwrap();
     let stale = world
         .create_object("ArbitraryAirRider", Team::USA, Vec3::new(12., 0., 10.))
         .unwrap();
-    world.objects.get_mut(&chute).unwrap().damage.last_damage_source = Some(stale);
-    let before = world.objects.get(&rider).unwrap().health.current;
-    let expected = world.objects.get(&rider).unwrap().health.maximum * 0.5;
+    world.objects.get_mut(&chute).unwrap().condition.damage.last_damage_source = Some(stale);
+    let before = world.objects.get(&rider).unwrap().active_body_ledger.health.current;
+    let expected = world.objects.get(&rider).unwrap().active_body_ledger.health.maximum * 0.5;
     let context = DamageHitContext::new(
         world.objects.get(&attacker),
         None,
@@ -504,10 +504,10 @@ fn actual_body_parachute_death_uses_incoming_source_after_removal() {
         )
         .unwrap();
     let object = world.objects.get(&rider).unwrap();
-    assert!(object.contained_by.is_none());
-    assert_eq!(object.health.current, before - expected);
-    assert_eq!(object.damage.last_damage_source, Some(attacker));
-    assert_ne!(object.damage.last_damage_source, Some(stale));
+    assert!(object.transit.contained_by.is_none());
+    assert_eq!(object.active_body_ledger.health.current, before - expected);
+    assert_eq!(object.condition.damage.last_damage_source, Some(attacker));
+    assert_ne!(object.condition.damage.last_damage_source, Some(stale));
     assert!(!object.is_held_disabled());
 }
 #[test]
@@ -524,20 +524,20 @@ fn missing_accepted_parachute_death_input_is_checked_not_reconstructed_from_hist
             &mut effects,
         )
         .unwrap();
-    let chute = world.objects.get(&rider).unwrap().contained_by.unwrap();
+    let chute = world.objects.get(&rider).unwrap().transit.contained_by.unwrap();
     assert!(
         world
             .parachute_on_die_owned(chute, None, &mut effects)
             .is_err()
     );
-    assert_eq!(world.objects.get(&rider).unwrap().contained_by, Some(chute));
+    assert_eq!(world.objects.get(&rider).unwrap().transit.contained_by, Some(chute));
 }
 
 #[test]
 fn actual_parachute_missing_optional_set_retains_current_locomotor_without_failure() {
     let (mut world, rider) = fixture();
     world
-        .templates
+        .definitions.templates
         .get_mut("AuthoredAirContainer")
         .unwrap()
         .set_authored_ai_update_interface(Some(true));
@@ -552,22 +552,22 @@ fn actual_parachute_missing_optional_set_retains_current_locomotor_without_failu
             &mut effects,
         )
         .unwrap();
-    let chute = world.objects.get(&rider).unwrap().contained_by.unwrap();
+    let chute = world.objects.get(&rider).unwrap().transit.contained_by.unwrap();
     let object = world.objects.get(&chute).unwrap();
     assert!(object.has_ai_update_interface());
     assert_eq!(
         object
             .thing()
             .template
-            .authored_locomotor_sets
+            .locomotion.authored_locomotor_sets
             .as_ref()
             .unwrap()
             .len(),
         0
     );
     let before = (
-        object.locomotor.cur_locomotor_name.clone(),
-        object.locomotor.selected_locomotor_definition,
+        object.motion.locomotor.cur_locomotor_name.clone(),
+        object.motion.locomotor.selected_locomotor_definition,
     );
     world
         .tick_parachute_contain_owned(chute, &mut effects)
@@ -575,8 +575,8 @@ fn actual_parachute_missing_optional_set_retains_current_locomotor_without_failu
     let object = world.objects.get(&chute).unwrap();
     assert_eq!(
         (
-            object.locomotor.cur_locomotor_name.clone(),
-            object.locomotor.selected_locomotor_definition
+            object.motion.locomotor.cur_locomotor_name.clone(),
+            object.motion.locomotor.selected_locomotor_definition
         ),
         before
     );
@@ -639,18 +639,18 @@ End
             &mut effects,
         )
         .unwrap();
-    let chute = world.objects.get(&rider).unwrap().contained_by.unwrap();
+    let chute = world.objects.get(&rider).unwrap().transit.contained_by.unwrap();
     {
         let object = world.objects.get_mut(&chute).unwrap();
-        object.health.current = 1.;
-        object.health.maximum = 1.;
-        object.physics_motion.was_airborne_last_frame = true;
-        object.collision.immune_to_falling_damage = false;
-        object.physics_motion.landing_splat_done = false;
+        object.active_body_ledger.health.current = 1.;
+        object.active_body_ledger.health.maximum = 1.;
+        object.motion.physics_motion.was_airborne_last_frame = true;
+        object.motion.collision.immune_to_falling_damage = false;
+        object.motion.physics_motion.landing_splat_done = false;
         object.movement.velocity = Vec3::new(0., -100., 0.);
-        object.physics_motion.allow_to_fall = true;
-        object.collision.min_fall_speed_for_damage = 0.;
-        object.collision.fall_height_damage_factor = 100.;
+        object.motion.physics_motion.allow_to_fall = true;
+        object.motion.collision.min_fall_speed_for_damage = 0.;
+        object.motion.collision.fall_height_damage_factor = 100.;
     }
     world
         .drive_owned_contact_with_effects(
@@ -665,7 +665,7 @@ End
         host_usa_pilot::HostDeathType::Normal,
         "onCollide kills the actual chute before falling damage can choose SPLATTED"
     );
-    assert!(world.objects.get(&rider).unwrap().contained_by.is_none());
-    assert!(world.objects.get(&chute).unwrap().occupants.is_empty());
-    assert!(!world.objects.get(&chute).unwrap().physics_motion.pending_ground_collide);
+    assert!(world.objects.get(&rider).unwrap().transit.contained_by.is_none());
+    assert!(world.objects.get(&chute).unwrap().transit.occupants.is_empty());
+    assert!(!world.objects.get(&chute).unwrap().motion.physics_motion.pending_ground_collide);
 }

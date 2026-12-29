@@ -181,7 +181,7 @@ pub(super) fn gleam(at: f32, height: f32, share: f32) -> (f32, u32) {
 
 impl super::RenderPipeline {
     pub(super) fn hear_sites(&mut self, frame: Option<&PresentationFrame>) {
-        let Some(frame) = frame.filter(|f| f.host_physics_visuals.enhanced) else { return };
+        let Some(frame) = frame.filter(|f| f.poses.host_physics_visuals.enhanced) else { return };
         let tick = self.interpolation.shown_tick(frame.frame.0);
         #[cfg(feature = "game_client")]
         let terrain = self.native_terrain.as_ref();
@@ -197,7 +197,7 @@ impl super::RenderPipeline {
         let Some(frame) = frame else { return };
         let in_view = |at: Vec3, wide: f32| !frustum.iter().any(|p| p.normal.dot(at) + p.distance < -wide);
         let items = &mut self.render_items;
-        self.sites.draw((!bypass).then_some(&frame.fow_grid), in_view, |mut item| {
+        self.sites.draw((!bypass).then_some(&frame.visibility.fow_grid), in_view, |mut item| {
             item.distance = item.world_position.distance(camera);
             items.push(item);
         });

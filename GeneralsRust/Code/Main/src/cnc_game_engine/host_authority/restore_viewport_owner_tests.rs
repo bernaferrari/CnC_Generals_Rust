@@ -138,16 +138,16 @@ fn unavailable_map_staging_preserves_actual_receiver_and_peer_viewports() {
             let mut receiver = GameLogic::new();
             receiver.admit_object_ini_sources(std::iter::empty()).unwrap();
             receiver.start_new_game(GameMode::SinglePlayer).unwrap();
-            receiver.session_view = receiving_view();
+            receiver.view.session_view = receiving_view();
             let mut peer = GameLogic::new();
-            peer.session_view = receiving_view();
-            peer.session_view.camera.resize_display(2560, 1440).unwrap();
-            let before = receiver.session_view.capture();
-            let viewport = receiver.session_view.camera.viewport;
-            let projection = receiver.session_view.camera.projection_matrix;
-            let peer_before = peer.session_view.capture();
-            let peer_viewport = peer.session_view.camera.viewport;
-            let peer_projection = peer.session_view.camera.projection_matrix;
+            peer.view.session_view = receiving_view();
+            peer.view.session_view.camera.resize_display(2560, 1440).unwrap();
+            let before = receiver.view.session_view.capture();
+            let viewport = receiver.view.session_view.camera.viewport;
+            let projection = receiver.view.session_view.camera.projection_matrix;
+            let peer_before = peer.view.session_view.capture();
+            let peer_viewport = peer.view.session_view.camera.viewport;
+            let peer_projection = peer.view.session_view.camera.projection_matrix;
             let info = SaveGameInfo {
                 pristine_map_name: None,
                 filename: "viewport_missing_map".into(),
@@ -182,12 +182,12 @@ fn unavailable_map_staging_preserves_actual_receiver_and_peer_viewports() {
                 error.as_str().contains("saved map 'No Such Native Viewport Map' is unavailable"),
                 "unexpected staging rejection: {error}"
             );
-            assert_eq!(receiver.session_view.capture(), before);
-            assert_eq!(receiver.session_view.camera.viewport, viewport);
-            assert_eq!(receiver.session_view.camera.projection_matrix, projection);
-            assert_eq!(peer.session_view.capture(), peer_before);
-            assert_eq!(peer.session_view.camera.viewport, peer_viewport);
-            assert_eq!(peer.session_view.camera.projection_matrix, peer_projection);
+            assert_eq!(receiver.view.session_view.capture(), before);
+            assert_eq!(receiver.view.session_view.camera.viewport, viewport);
+            assert_eq!(receiver.view.session_view.camera.projection_matrix, projection);
+            assert_eq!(peer.view.session_view.capture(), peer_before);
+            assert_eq!(peer.view.session_view.camera.viewport, peer_viewport);
+            assert_eq!(peer.view.session_view.camera.projection_matrix, peer_projection);
         },
     );
 }

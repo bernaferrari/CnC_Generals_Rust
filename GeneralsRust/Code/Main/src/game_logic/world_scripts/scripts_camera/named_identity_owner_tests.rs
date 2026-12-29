@@ -14,7 +14,7 @@ fn host_name_transfer_and_priority_use_receiving_object_ids() {
                 world.add_player(Player::new(1, Team::USA, "NameOwner", true));
                 let mut template = ThingTemplate::new("NameOwnerProbe");
                 template.set_health(100.0);
-                world.templates.insert(template.name.clone(), template);
+                world.definitions.templates.insert(template.name.clone(), template);
                 let donor = world
                     .create_object_for_player("NameOwnerProbe", 1, glam::Vec3::ZERO)
                     .unwrap();
@@ -33,8 +33,8 @@ fn host_name_transfer_and_priority_use_receiving_object_ids() {
             // ScriptEngine.cpp transferObjectName retains the donor's name;
             // the ordered cache entry moves to the actual destination object.
             assert!(owner.transfer_script_object_name(donor, target));
-            assert_eq!(owner.host_object(donor).unwrap().name, "Donor");
-            assert_eq!(owner.host_object(target).unwrap().name, "Donor");
+            assert_eq!(owner.host_object(donor).unwrap().identity.name, "Donor");
+            assert_eq!(owner.host_object(target).unwrap().identity.name, "Donor");
             assert_eq!(owner.host_object_id_by_script_name("Donor"), Some(target));
             assert_eq!(owner.host_object_id_by_script_name("TargetOld"), None);
             assert!(!owner.transfer_script_object_name(ObjectId(u32::MAX), target));
@@ -80,7 +80,7 @@ fn host_name_transfer_and_priority_use_receiving_object_ids() {
             );
             owner
                 .with_owned_script_engine(|engine, world| {
-                    let published = &world.combat_priorities["receivingpriority"];
+                    let published = &world.rules.combat_priorities["receivingpriority"];
                     let source = engine.shared_attack_info("ReceivingPriority").unwrap();
                     assert!(std::sync::Arc::ptr_eq(published, &source));
                     assert!(engine.set_priority_default("ReceivingPriority", 41));

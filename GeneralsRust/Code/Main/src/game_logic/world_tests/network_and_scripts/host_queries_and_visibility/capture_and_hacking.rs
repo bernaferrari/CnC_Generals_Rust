@@ -37,7 +37,7 @@ fn capture_command_does_not_instantly_flip_building_owner() {
         .host_object(captor_id)
         .expect("captor should exist");
     assert_eq!(captor.ai_state(), AIState::Capturing);
-    assert_eq!(captor.target, Some(building_id));
+    assert_eq!(captor.targeting.target, Some(building_id));
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn infantry_capture_requires_completed_capture_upgrade_when_player_exists() {
         .host_object(captor_id)
         .expect("captor should exist");
     assert_ne!(captor.ai_state(), AIState::Capturing);
-    assert_ne!(captor.target, Some(building_id));
+    assert_ne!(captor.targeting.target, Some(building_id));
 
     game_logic
         .get_player_mut(0)
@@ -135,7 +135,7 @@ fn infantry_capture_requires_completed_capture_upgrade_when_player_exists() {
         .host_object(captor_id)
         .expect("captor should exist after upgraded command");
     assert_eq!(captor.ai_state(), AIState::Capturing);
-    assert_eq!(captor.target, Some(building_id));
+    assert_eq!(captor.targeting.target, Some(building_id));
 }
 
 #[test]
@@ -155,11 +155,11 @@ fn capture_channel_uses_authored_ranger_unpack_prepare_and_pack_timing() {
         .expect("building should be created");
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let captor = game_logic
             .host_object_mut(captor_id)
             .expect("captor should exist");
-        captor.target = Some(building_id);
+        captor.targeting.target = Some(building_id);
         captor.set_ai_state(
             AIState::Capturing,
             ai_entry_frame,
@@ -177,12 +177,12 @@ fn capture_channel_uses_authored_ranger_unpack_prepare_and_pack_timing() {
         .host_object(captor_id)
         .expect("captor after unpack start");
     assert_eq!(
-        captor.interactions.capture_channel.map(|channel| channel.phase),
+        captor.abilities.interactions.capture_channel.map(|channel| channel.phase),
         Some(CaptureChannelPhase::Unpacking)
     );
     assert!(
         !captor
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .contains_key(&crate::command_system::SpecialPowerType::RangerCaptureBuilding),
         "Ranger ReloadTime must not begin before preparation"
     );
@@ -198,12 +198,12 @@ fn capture_channel_uses_authored_ranger_unpack_prepare_and_pack_timing() {
         .expect("receiving AI operation succeeds");
     let captor = game_logic.host_object(captor_id).expect("captor preparing");
     assert_eq!(
-        captor.interactions.capture_channel.map(|channel| channel.phase),
+        captor.abilities.interactions.capture_channel.map(|channel| channel.phase),
         Some(CaptureChannelPhase::Preparing)
     );
     assert!(captor.status.using_ability);
     let ranger_reload = captor
-        .special_powers.cooldowns
+        .abilities.special_powers.cooldowns
         .get(&crate::command_system::SpecialPowerType::RangerCaptureBuilding)
         .copied()
         .unwrap_or_default();
@@ -238,7 +238,7 @@ fn capture_channel_uses_authored_ranger_unpack_prepare_and_pack_timing() {
         .expect("captor should exist");
     assert_eq!(captor.ai_state(), AIState::Capturing);
     assert_eq!(
-        captor.interactions.capture_channel.map(|channel| channel.phase),
+        captor.abilities.interactions.capture_channel.map(|channel| channel.phase),
         Some(CaptureChannelPhase::Packing),
         "C++ keeps the unit busy through PackTime after the ownership transfer"
     );
@@ -252,7 +252,7 @@ fn capture_channel_uses_authored_ranger_unpack_prepare_and_pack_timing() {
         .host_object(captor_id)
         .expect("captor after packing");
     assert_eq!(captor.ai_state(), AIState::Idle);
-    assert!(captor.target.is_none());
+    assert!(captor.targeting.target.is_none());
 }
 
 #[test]
@@ -271,16 +271,16 @@ fn capture_trigger_awards_ranger_award_xp_for_triggering() {
         .create_object("TestBuilding", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .expect("building");
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let captor = game_logic.host_object_mut(captor_id).expect("captor");
-        captor.template_mut().is_trainable = true;
-        captor.target = Some(building_id);
+        captor.template_mut().veterancy.is_trainable = true;
+        captor.targeting.target = Some(building_id);
         captor.set_ai_state(
             AIState::Capturing,
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        assert_eq!(captor.experience.current, 0.0);
+        assert_eq!(captor.veterancy.experience.current, 0.0);
     }
 
     // Ranger Unpack 3s + Preparation 20s → trigger.  C++
@@ -301,7 +301,7 @@ fn capture_trigger_awards_ranger_award_xp_for_triggering() {
         .host_object(captor_id)
         .expect("captor after trigger");
     assert_eq!(
-        captor.experience.current,
+        captor.veterancy.experience.current,
         crate::game_logic::host_structure_economy::CAPTURE_AWARD_XP as f32,
         "Ranger capture must grant AwardXPForTriggering=15"
     );
@@ -329,15 +329,15 @@ fn capture_does_not_heal_building_to_full() {
         .expect("building");
     {
         let building = game_logic.host_object_mut(building_id).expect("building");
-        building.health.current = 40.0;
-        building.health.maximum = building.health.maximum.max(100.0);
-        building.max_health = building.health.maximum;
+        building.active_body_ledger.health.current = 40.0;
+        building.active_body_ledger.health.maximum = building.active_body_ledger.health.maximum.max(100.0);
+        building.active_body_ledger.max_health = building.active_body_ledger.health.maximum;
     }
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let captor = game_logic.host_object_mut(captor_id).expect("captor");
-        captor.template_mut().is_trainable = true;
-        captor.target = Some(building_id);
+        captor.template_mut().veterancy.is_trainable = true;
+        captor.targeting.target = Some(building_id);
         captor.set_ai_state(
             AIState::Capturing,
             ai_entry_frame,
@@ -360,9 +360,9 @@ fn capture_does_not_heal_building_to_full() {
     let building = game_logic.host_object(building_id).expect("building");
     assert_eq!(building.team, Team::USA, "capture must transfer ownership");
     assert!(
-        (building.health.current - 40.0).abs() < 0.01,
+        (building.active_body_ledger.health.current - 40.0).abs() < 0.01,
         "C++ defect must keep current HP, got {}",
-        building.health.current
+        building.active_body_ledger.health.current
     );
 }
 
@@ -381,16 +381,16 @@ fn black_lotus_capture_uses_its_zero_reload_at_preparation_not_ranger_timer() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    lotus.capture_power = CapturePowerKind::BlackLotus;
+    lotus.capture.power = CapturePowerKind::BlackLotus;
     // Retail baseline Black Lotus uses a 150-unit start range and zero
     // ReloadTime; the compact test deliberately has no unpack animation so
     // the preparation boundary is unambiguous.
-    lotus.capture_start_ability_range = Some(150.0);
-    lotus.capture_unpack_time_ms = Some(0);
-    lotus.capture_preparation_time_ms = Some(6_000);
-    lotus.capture_pack_time_ms = Some(2_800);
+    lotus.capture.start_ability_range = Some(150.0);
+    lotus.capture.unpack_time_ms = Some(0);
+    lotus.capture.preparation_time_ms = Some(6_000);
+    lotus.capture.pack_time_ms = Some(2_800);
     game_logic
-        .templates
+        .definitions.templates
         .insert("CaptureTimingBlackLotus".to_string(), lotus);
 
     let lotus_id = game_logic
@@ -404,11 +404,11 @@ fn black_lotus_capture_uses_its_zero_reload_at_preparation_not_ranger_timer() {
         .create_object("TestBuilding", Team::GLA, Vec3::ZERO)
         .expect("target building");
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let lotus = game_logic
             .host_object_mut(lotus_id)
             .expect("Black Lotus object");
-        lotus.target = Some(building_id);
+        lotus.targeting.target = Some(building_id);
         lotus.set_ai_state(
             AIState::Capturing,
             ai_entry_frame,
@@ -421,13 +421,13 @@ fn black_lotus_capture_uses_its_zero_reload_at_preparation_not_ranger_timer() {
         .expect("receiving AI operation succeeds");
     let lotus = game_logic.host_object(lotus_id).expect("Lotus preparing");
     assert_eq!(
-        lotus.interactions.capture_channel.map(|channel| channel.phase),
+        lotus.abilities.interactions.capture_channel.map(|channel| channel.phase),
         Some(CaptureChannelPhase::Preparing)
     );
     assert!(lotus.status.using_ability);
     assert!(
         !lotus
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .contains_key(&crate::command_system::SpecialPowerType::BlackLotusCaptureBuilding),
         "Black Lotus ReloadTime is 0, never borrow Ranger's 15s timer"
     );
@@ -444,12 +444,12 @@ fn black_lotus_capture_uses_its_zero_reload_at_preparation_not_ranger_timer() {
     );
     let lotus = game_logic.host_object(lotus_id).expect("Lotus packing");
     assert_eq!(
-        lotus.interactions.capture_channel.map(|channel| channel.phase),
+        lotus.abilities.interactions.capture_channel.map(|channel| channel.phase),
         Some(CaptureChannelPhase::Packing)
     );
     assert!(
         !lotus
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .contains_key(&crate::command_system::SpecialPowerType::BlackLotusCaptureBuilding)
     );
 }
@@ -464,9 +464,9 @@ fn capture_authority_rejects_immune_and_nonstealthed_garrison_targets() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(1_000.0);
-    immune.immune_to_capture = true;
+    immune.capture.immune_to_capture = true;
     game_logic
-        .templates
+        .definitions.templates
         .insert("CaptureAuthorityImmuneTarget".to_string(), immune);
 
     let mut garrison = ThingTemplate::new("CaptureAuthorityGarrisonTarget");
@@ -476,9 +476,9 @@ fn capture_authority_rejects_immune_and_nonstealthed_garrison_targets() {
         .set_health(1_000.0);
     // This is the dedicated `GarrisonContain` semantic consumed by the C++
     // capture guard, not generic Enter capacity or a target-name convention.
-    garrison.garrison_contain_max = Some(5);
+    garrison.transport.garrison_contain_max = Some(5);
     game_logic
-        .templates
+        .definitions.templates
         .insert("CaptureAuthorityGarrisonTarget".to_string(), garrison);
 
     let captor_id = game_logic
@@ -539,9 +539,9 @@ fn infantry_capture_prep_stamps_raising_flag() {
         .create_object("TestBuilding", Team::GLA, Vec3::ZERO)
         .expect("building");
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let captor = game_logic.host_object_mut(captor_id).expect("captor");
-        captor.target = Some(building_id);
+        captor.targeting.target = Some(building_id);
         captor.set_ai_state(
             AIState::Capturing,
             ai_entry_frame,
@@ -581,10 +581,10 @@ fn infantry_capture_start_range_requires_approach_los() {
     let building_id = blocked
         .create_object("TestBuilding", Team::GLA, Vec3::new(80.0, 0.0, 0.0))
         .expect("building");
-    let ai_entry_frame = blocked.frame;
+    let ai_entry_frame = blocked.timing.frame;
     if let Some(captor) = blocked.host_object_mut(captor_id) {
         captor.set_selection_radius(80.0);
-        captor.target = Some(building_id);
+        captor.targeting.target = Some(building_id);
         captor.set_ai_state(
             AIState::Capturing,
             ai_entry_frame,
@@ -600,7 +600,7 @@ fn infantry_capture_start_range_requires_approach_los() {
     assert_eq!(
         blocked
             .host_object(captor_id)
-            .and_then(|o| o.interactions.capture_channel)
+            .and_then(|o| o.abilities.interactions.capture_channel)
             .map(|c| c.phase),
         None,
         "blocked terrain LOS must not start infantry capture unpack"
@@ -615,10 +615,10 @@ fn infantry_capture_start_range_requires_approach_los() {
     let building_id = clear
         .create_object("TestBuilding", Team::GLA, Vec3::new(80.0, 0.0, 0.0))
         .expect("building");
-    let ai_entry_frame = clear.frame;
+    let ai_entry_frame = clear.timing.frame;
     if let Some(captor) = clear.host_object_mut(captor_id) {
         captor.set_selection_radius(80.0);
-        captor.target = Some(building_id);
+        captor.targeting.target = Some(building_id);
         captor.set_ai_state(
             AIState::Capturing,
             ai_entry_frame,
@@ -634,7 +634,7 @@ fn infantry_capture_start_range_requires_approach_los() {
     assert_eq!(
         clear
             .host_object(captor_id)
-            .and_then(|o| o.interactions.capture_channel)
+            .and_then(|o| o.abilities.interactions.capture_channel)
             .map(|c| c.phase),
         Some(CaptureChannelPhase::Unpacking),
         "clear LOS in start range must begin infantry capture unpack"
@@ -655,10 +655,10 @@ fn capture_approach_keeps_capturing_and_requests_a_path() {
     let building = logic
         .create_object("TestBuilding", Team::GLA, to)
         .expect("building");
-    let ai_entry_frame = logic.frame;
+    let ai_entry_frame = logic.timing.frame;
     if let Some(unit) = logic.host_object_mut(captor) {
         unit.set_selection_radius(5.0);
-        unit.target = Some(building);
+        unit.targeting.target = Some(building);
         unit.set_ai_state(
             AIState::Capturing,
             ai_entry_frame,
@@ -719,13 +719,13 @@ fn lotus_capture_prep_stamps_firing_a() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    lotus.capture_power = CapturePowerKind::BlackLotus;
-    lotus.capture_start_ability_range = Some(5.0);
-    lotus.capture_unpack_time_ms = Some(0);
-    lotus.capture_preparation_time_ms = Some(6_000);
-    lotus.capture_pack_time_ms = Some(2_000);
+    lotus.capture.power = CapturePowerKind::BlackLotus;
+    lotus.capture.start_ability_range = Some(5.0);
+    lotus.capture.unpack_time_ms = Some(0);
+    lotus.capture.preparation_time_ms = Some(6_000);
+    lotus.capture.pack_time_ms = Some(2_000);
     game_logic
-        .templates
+        .definitions.templates
         .insert("ChinaInfantryBlackLotus".into(), lotus);
     let lotus_id = game_logic
         .create_object(
@@ -738,9 +738,9 @@ fn lotus_capture_prep_stamps_firing_a() {
         .create_object("TestBuilding", Team::USA, Vec3::ZERO)
         .expect("building");
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let lotus = game_logic.host_object_mut(lotus_id).expect("lotus");
-        lotus.target = Some(building_id);
+        lotus.targeting.target = Some(building_id);
         lotus.set_ai_state(
             AIState::Capturing,
             ai_entry_frame,
@@ -774,7 +774,7 @@ fn hacker_disable_prep_stamps_firing_a() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    hacker_tpl.hacker_disable_building = Some(HackerDisableBuildingMetadata {
+    hacker_tpl.powers.hacker_disable_building = Some(HackerDisableBuildingMetadata {
         special_power_template: "SpecialAbilityHackerDisableBuilding".to_string(),
         update_module_starts_attack: true,
         starts_paused: false,
@@ -794,7 +794,7 @@ fn hacker_disable_prep_stamps_firing_a() {
         persistence_requires_recharge: false,
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("TypedHackerDisableFiringA".into(), hacker_tpl);
     let hacker_id = game_logic
         .create_object_for_player("TypedHackerDisableFiringA", 0, Vec3::new(5.0, 0.0, 0.0))
@@ -822,7 +822,7 @@ fn hacker_disable_prep_stamps_firing_a() {
     game_logic
         .host_object_mut(hacker_id)
         .expect("hacker")
-        .locomotor.locomotor_set_names = vec!["FixtureHackerLocomotor".to_string()];
+        .motion.locomotor.locomotor_set_names = vec!["FixtureHackerLocomotor".to_string()];
     // C++ SpecialAbilityUpdate orders NeedToFace ahead of Unpack/startPreparation:
     // the hacker spawns facing +x and the target sits behind it (180 deg), and
     // the facing slice consumes a variable number of turn-rate ticks before
@@ -836,7 +836,7 @@ fn hacker_disable_prep_stamps_firing_a() {
         game_logic.update_movement_for_test(&[hacker_id], 1.0 / 30.0);
         phase = game_logic
             .host_object(hacker_id)
-            .and_then(|o| o.interactions.hacker_disable_channel)
+            .and_then(|o| o.abilities.interactions.hacker_disable_channel)
             .map(|ch| ch.phase);
         if phase == Some(HackerDisableChannelPhase::Preparing) {
             break;
@@ -1016,7 +1016,7 @@ fn physical_rmb_dock_uses_exact_controller_not_same_faction_friendliness() {
         .add_kind_of(KindOf::Harvester)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    collector.supply_truck_metadata = Some(SupplyTruckMetadata {
+    collector.docking.supply_truck_metadata = Some(SupplyTruckMetadata {
         max_boxes: 1,
         warehouse_scan_distance: 0.0,
         warehouse_delay_frames: 0,
@@ -1024,7 +1024,7 @@ fn physical_rmb_dock_uses_exact_controller_not_same_faction_friendliness() {
         upgraded_supply_boost: 0,
     });
     game_logic
-        .templates
+        .definitions.templates
         .insert("DockRmbCollector".to_string(), collector);
 
     let mut center = ThingTemplate::new("DockRmbSupplyCenter");
@@ -1032,9 +1032,9 @@ fn physical_rmb_dock_uses_exact_controller_not_same_faction_friendliness() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(1_000.0);
-    center.dock_kind = DockKind::SupplyCenter;
+    center.docking.dock_kind = DockKind::SupplyCenter;
     game_logic
-        .templates
+        .definitions.templates
         .insert("DockRmbSupplyCenter".to_string(), center);
 
     let collector_id = game_logic
@@ -1133,7 +1133,7 @@ fn physical_rmb_dock_uses_exact_controller_not_same_faction_friendliness() {
         .host_object(collector_id)
         .expect("collector after executor authority");
     assert_eq!(collector.ai_state(), AIState::ReturningResources);
-    assert_eq!(collector.supply.preferred_dock_id, Some(own_center_id));
+    assert_eq!(collector.work.supply.preferred_dock_id, Some(own_center_id));
 }
 
 #[test]
@@ -1169,11 +1169,11 @@ fn capturing_structure_refunds_old_owner_queued_production() {
     );
 
     {
-        let ai_entry_frame = game_logic.frame;
+        let ai_entry_frame = game_logic.timing.frame;
         let captor = game_logic
             .host_object_mut(captor_id)
             .expect("captor should exist");
-        captor.target = Some(barracks_id);
+        captor.targeting.target = Some(barracks_id);
         captor.set_ai_state(
             AIState::Capturing,
             ai_entry_frame,
@@ -1197,7 +1197,7 @@ fn capturing_structure_refunds_old_owner_queued_production() {
     assert_eq!(barracks.team, Team::USA);
     assert_eq!(
         barracks
-            .building_data
+            .work.building_data
             .as_ref()
             .expect("barracks should have building data")
             .production_queue
@@ -1260,7 +1260,7 @@ fn capture_command_rejects_under_construction_building() {
         .host_object(captor_id)
         .expect("captor should exist");
     assert_ne!(captor.ai_state(), AIState::Capturing);
-    assert_ne!(captor.target, Some(building_id));
+    assert_ne!(captor.targeting.target, Some(building_id));
 
     let building = game_logic
         .host_object(building_id)

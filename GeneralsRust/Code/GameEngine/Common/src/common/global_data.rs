@@ -73,310 +73,35 @@ pub const LEVEL_COUNT: usize = 8;
 pub const DIFFICULTY_COUNT: usize = 3;
 pub const PLAYERTYPE_COUNT: usize = 3;
 
+include!("global_data_parts.rs");
+
 /// Aggregated global state shared across subsystems.
 #[derive(Debug, Clone)]
 pub struct GlobalData {
     pub writable: WritableGlobalData,
     pub debug: DebugSettings,
     overrides: HashMap<String, GlobalValue>,
-
-    // Map and rendering settings
-    pub move_hint_name: String,
-    pub use_trees: bool,
-    pub use_tree_sway: bool,
-    pub use_draw_module_lod: bool,
-    pub use_heat_effects: bool,
-    pub max_shell_screens: i32,
-    pub use_cloud_map: bool,
-    pub use_3way_terrain_blends: i32,
-    pub use_light_map: bool,
-    pub bilinear_terrain_tex: bool,
-    pub trilinear_terrain_tex: bool,
-    pub multi_pass_terrain: bool,
-    pub adjust_cliff_textures: bool,
-    pub stretch_terrain: bool,
-    pub use_half_height_map: bool,
-    pub draw_entire_terrain: bool,
-    pub terrain_lod_target_time_ms: i32,
-
-    // Camera and mouse settings
-    pub use_alternate_mouse: bool,
-    pub client_retaliation_mode_enabled: bool,
-    pub double_click_attack_move: bool,
-    pub right_mouse_always_scrolls: bool,
-    pub camera_pitch: f32,
-    pub camera_yaw: f32,
-    pub camera_height: f32,
-    pub max_camera_height: f32,
-    pub min_camera_height: f32,
-    pub horizontal_scroll_speed_factor: f32,
-    pub vertical_scroll_speed_factor: f32,
-    pub scroll_amount_cutoff: f32,
-    pub camera_adjust_speed: f32,
-    pub enforce_max_camera_height: bool,
-    pub keyboard_scroll_factor: f32,
-    pub keyboard_default_scroll_factor: f32,
-    pub keyboard_camera_rotate_speed: f32,
-    pub play_stats: i32,
-    pub camera_audible_radius: f32,
-    pub save_camera_in_replay: bool,
-    pub use_camera_in_replay: bool,
-
-    // Water and sky settings
-    pub use_water_plane: bool,
-    pub use_cloud_plane: bool,
-    pub water_position_x: f32,
-    pub water_position_y: f32,
-    pub water_position_z: f32,
-    pub water_extent_x: f32,
-    pub water_extent_y: f32,
-    pub water_type: i32,
-    pub show_soft_water_edge: bool,
-    pub feather_water: i32,
-    pub downwind_angle: f32,
-    pub sky_box_position_z: f32,
-    pub draw_sky_box: bool,
-    pub sky_box_scale: f32,
-
-    // Vertex water settings (for WATER_TYPE_3)
-    pub vertex_water_available_maps: [String; MAX_WATER_GRID_SETTINGS],
-    pub vertex_water_height_clamp_low: [f32; MAX_WATER_GRID_SETTINGS],
-    pub vertex_water_height_clamp_hi: [f32; MAX_WATER_GRID_SETTINGS],
-    pub vertex_water_angle: [f32; MAX_WATER_GRID_SETTINGS],
-    pub vertex_water_x_position: [f32; MAX_WATER_GRID_SETTINGS],
-    pub vertex_water_y_position: [f32; MAX_WATER_GRID_SETTINGS],
-    pub vertex_water_z_position: [f32; MAX_WATER_GRID_SETTINGS],
-    pub vertex_water_x_grid_cells: [i32; MAX_WATER_GRID_SETTINGS],
-    pub vertex_water_y_grid_cells: [i32; MAX_WATER_GRID_SETTINGS],
-    pub vertex_water_grid_size: [f32; MAX_WATER_GRID_SETTINGS],
-    pub vertex_water_attenuation_a: [f32; MAX_WATER_GRID_SETTINGS],
-    pub vertex_water_attenuation_b: [f32; MAX_WATER_GRID_SETTINGS],
-    pub vertex_water_attenuation_c: [f32; MAX_WATER_GRID_SETTINGS],
-    pub vertex_water_attenuation_range: [f32; MAX_WATER_GRID_SETTINGS],
-
-    // Lighting
-    pub terrain_lighting: [[TerrainLighting; MAX_GLOBAL_LIGHTS]; TIME_OF_DAY_COUNT],
-    pub terrain_objects_lighting: [[TerrainLighting; MAX_GLOBAL_LIGHTS]; TIME_OF_DAY_COUNT],
-    pub terrain_ambient: [[f32; 3]; MAX_GLOBAL_LIGHTS],
-    pub terrain_diffuse: [[f32; 3]; MAX_GLOBAL_LIGHTS],
-    pub terrain_light_pos: [[f32; 3]; MAX_GLOBAL_LIGHTS],
-    pub infantry_light_scale: [f32; TIME_OF_DAY_COUNT],
-    pub script_override_infantry_light_scale: f32,
-    pub num_global_lights: i32,
-
-    // Physics and gameplay
-    pub terrain_height_at_edge_of_map: f32,
-    pub unit_damaged_thresh: f32,
-    pub unit_really_damaged_thresh: f32,
-    pub ground_stiffness: f32,
-    pub structure_stiffness: f32,
-    pub gravity: f32,
-    pub stealth_friendly_opacity: f32,
-    pub default_occlusion_delay: u32,
-    pub partition_cell_size: f32,
-
-    // Ammo and container pips
-    pub ammo_pip_world_offset: [f32; 3],
-    pub container_pip_world_offset: [f32; 3],
-    pub ammo_pip_screen_offset: [f32; 2],
-    pub container_pip_screen_offset: [f32; 2],
-    pub ammo_pip_scale_factor: f32,
-    pub container_pip_scale_factor: f32,
-    pub historic_damage_limit: u32,
-
-    // Terrain tracks
-    pub max_terrain_tracks: i32,
-    pub max_tank_track_edges: i32,
-    pub max_tank_track_opaque_edges: i32,
-    pub max_tank_track_fade_delay: i32,
-
-    // Animations
-    pub level_gain_animation_name: String,
-    pub level_gain_animation_display_time_seconds: f32,
-    pub level_gain_animation_z_rise_per_second: f32,
-    pub get_healed_animation_name: String,
-    pub get_healed_animation_display_time_seconds: f32,
-    pub get_healed_animation_z_rise_per_second: f32,
-
-    // Time and weather
-    pub time_of_day: TimeOfDay,
-    pub weather: i32, // Weather enum would be defined elsewhere
-    pub make_track_marks: bool,
-    pub hide_garrison_flags: bool,
-    pub force_models_to_follow_time_of_day: bool,
-    pub force_models_to_follow_weather: bool,
-
-    // Player bonuses
-    pub solo_player_health_bonus_for_difficulty: [[f32; DIFFICULTY_COUNT]; PLAYERTYPE_COUNT],
-
-    // Visibility and rendering limits
-    pub max_visible_translucent_objects: i32,
-    pub max_visible_occluder_objects: i32,
-    pub max_visible_occludee_objects: i32,
-    pub max_visible_non_occluder_or_occludee_objects: i32,
-    pub occluded_luminance_scale: f32,
-    pub texture_reduction_factor: i32,
-    pub enable_behind_building_markers: bool,
-
-    // Roads
-    pub max_road_segments: i32,
-    pub max_road_vertex: i32,
-    pub max_road_index: i32,
-    pub max_road_types: i32,
-
-    // 3D audio settings
-    pub sounds_3d_on: bool,
-
-    // Particles
-    pub particle_scale: f32,
-    pub max_particle_count: i32,
-    pub max_field_particle_count: i32,
-
-    // Auto fire/smoke particles
-    pub auto_fire_particle_small_prefix: String,
-    pub auto_fire_particle_small_system: String,
-    pub auto_fire_particle_small_max: i32,
-    pub auto_fire_particle_medium_prefix: String,
-    pub auto_fire_particle_medium_system: String,
-    pub auto_fire_particle_medium_max: i32,
-    pub auto_fire_particle_large_prefix: String,
-    pub auto_fire_particle_large_system: String,
-    pub auto_fire_particle_large_max: i32,
-    pub auto_smoke_particle_small_prefix: String,
-    pub auto_smoke_particle_small_system: String,
-    pub auto_smoke_particle_small_max: i32,
-    pub auto_smoke_particle_medium_prefix: String,
-    pub auto_smoke_particle_medium_system: String,
-    pub auto_smoke_particle_medium_max: i32,
-    pub auto_smoke_particle_large_prefix: String,
-    pub auto_smoke_particle_large_system: String,
-    pub auto_smoke_particle_large_max: i32,
-    pub auto_aflame_particle_prefix: String,
-    pub auto_aflame_particle_system: String,
-    pub auto_aflame_particle_max: i32,
-
-    // Network settings
-    pub default_ip: u32,
-    pub firewall_behavior: u32,
-    pub firewall_send_delay: bool,
-    pub firewall_port_override: u32,
-    pub firewall_port_allocation_delta: i16,
-    pub network_fps_history_length: u32,
-    pub network_latency_history_length: u32,
-    pub network_cushion_history_length: u32,
-    pub network_run_ahead_metrics_time: u32,
-    pub network_keep_alive_delay: u32,
-    pub network_run_ahead_slack: u32,
-    pub network_disconnect_time: u32,
-    pub network_player_timeout_time: u32,
-    pub network_disconnect_screen_notify_time: u32,
-
-    // Economy and building
-    pub base_value_per_supply_box: i32,
-    pub build_speed: f32,
-    pub min_dist_from_edge_of_map_for_build: f32,
-    pub supply_build_border: f32,
-    pub allowed_height_variation_for_building: f32,
-    pub min_low_energy_production_speed: f32,
-    pub max_low_energy_production_speed: f32,
-    pub low_energy_penalty_modifier: f32,
-    pub multiple_factory: f32,
-    pub refund_percent: f32,
-    pub command_center_heal_range: f32,
-    pub command_center_heal_amount: f32,
-    pub max_line_build_objects: i32,
-    pub max_tunnel_capacity: i32,
-
-    // Veterancy and health
-    pub health_bonus: [f32; LEVEL_COUNT],
-    pub default_structure_rubble_height: f32,
-
-    // Special settings
-    pub pending_file: String,
-    pub special_power_view_object_name: String,
-    pub standard_public_bones: Vec<String>,
-    pub standard_minefield_density: f32,
-    pub standard_minefield_distance: f32,
-    pub show_metrics: bool,
-    pub default_starting_cash: i32, // Money type would be defined elsewhere
-    pub debug_show_graphical_framerate: bool,
-
-    // Power bar
-    pub power_bar_base: i32,
-    pub power_bar_intervals: f32,
-    pub power_bar_yellow_range: i32,
-    pub display_gamma: f32,
-    pub unlook_persist_duration: u32,
-
-    // Timing
-    pub double_click_time_ms: u32,
-
-    // Shroud and fog
-    pub shroud_color: [f32; 3],
-    pub clear_alpha: u8,
-    pub fog_alpha: u8,
-    pub shroud_alpha: u8,
-
-    // Selection and audio
-    pub group_select_min_select_size: i32,
-    pub group_select_volume_base: f32,
-    pub group_select_volume_increment: f32,
-    pub max_unit_select_sounds: i32,
-    pub selection_flash_saturation_factor: f32,
-    pub selection_flash_house_color: bool,
-    pub group_move_click_to_gather_factor: f32,
-
-    // Graphics options
-    pub anti_alias_box_value: i32,
-    pub language_filter_pref: bool,
-    pub load_screen_render: bool,
-    pub disable_render: bool,
-
-    // Camera shake
-    pub shake_subtle_intensity: f32,
-    pub shake_normal_intensity: f32,
-    pub shake_strong_intensity: f32,
-    pub shake_severe_intensity: f32,
-    pub shake_cine_extreme_intensity: f32,
-    pub shake_cine_insane_intensity: f32,
-    pub max_shake_intensity: f32,
-    pub max_shake_range: f32,
-
-    // Base regeneration
-    pub sell_percentage: f32,
-    pub base_regen_health_percent_per_second: f32,
-    pub base_regen_delay: u32,
-    pub prison_bounty_multiplier: f32,
-    pub prison_bounty_text_color: [f32; 3],
-    /// Alpha of C++ `m_prisonBountyTextColor` (`GameMakeColor` A channel).
-    pub prison_bounty_text_alpha: u8,
-
-    // Colors
-    pub hot_key_text_color: [f32; 4], // RGBA
-
-    // Volume settings
-    pub music_volume_factor: f32,
-    pub sfx_volume_factor: f32,
-    pub voice_volume_factor: f32,
-    pub sound_3d_pref: bool,
-
-    // Movement penalties
-    pub movement_penalty_damage_state: i32, // BodyDamageType would be an enum
-
-    // CRC values
-    pub ini_crc: u32,
-    pub exe_crc: u32,
-
-    // Movies
-    pub is_breakable_movie: bool,
-    pub break_the_movie: bool,
-    pub allow_exit_out_of_movies: bool,
-
-    // TiVO fast mode
-    pub tivo_fast_mode: bool,
-
-    // User data directory (read-only)
-    user_data_dir: String,
+    pub markers: RuntimeUnitMarkers,
+    pub terrain: RuntimeTerrainQuality,
+    pub display: RuntimeGameDisplay,
+    pub controls: PlayerControls,
+    pub camera: CameraOptions,
+    pub developer: RuntimeDevelopmentOptions,
+    pub water: WaterOptions,
+    pub sky: RuntimeSkyOptions,
+    pub lighting: RuntimeLightingOptions,
+    pub physics: CollisionOptions,
+    pub tracks: TrackOptions,
+    pub balance: RuntimeGameplayTuning,
+    pub audio: SoundPreferences,
+    pub particles: ParticleOptions,
+    pub connections: ConnectionOptions,
+    pub economy: ProductionOptions,
+    pub files: RuntimeGamePaths,
+    pub diagnostics: RuntimeDiagnosticsOptions,
+    pub hud: RuntimeInterfaceColors,
+    pub media: RuntimeMediaOptions,
+    pub shake: CameraShakeOptions,
 }
 
 impl Default for GlobalData {
@@ -385,310 +110,27 @@ impl Default for GlobalData {
             writable: WritableGlobalData::default(),
             debug: DebugSettings::default(),
             overrides: HashMap::new(),
-
-            // Map and rendering settings (parity: GeneralsMD/Source/Common/GlobalData.cpp constructor)
-            move_hint_name: String::new(),
-            use_trees: false,           // C++ line 578: false
-            use_tree_sway: true,        // C++ line 579: true
-            use_draw_module_lod: false, // C++ line 580: false
-            use_heat_effects: true,     // C++ line 581: true
-            max_shell_screens: 0,       // C++ line 589: 0
-            use_cloud_map: false,       // C++ line 590: false
-            use_3way_terrain_blends: 1,
-            use_light_map: false,         // C++ line 592: false
-            bilinear_terrain_tex: false,  // C++ line 593: false
-            trilinear_terrain_tex: false, // C++ line 594: false
-            multi_pass_terrain: false,    // C++ line 595: false
-            adjust_cliff_textures: false, // C++ line 596: false
-            stretch_terrain: false,
-            use_half_height_map: false,
-            draw_entire_terrain: false,
-            terrain_lod_target_time_ms: 0, // C++ line 600: 0
-
-            // Camera and mouse settings (parity: GlobalData.cpp constructor)
-            use_alternate_mouse: false,
-            client_retaliation_mode_enabled: true, // C++ line 1060: true
-            double_click_attack_move: false,
-            right_mouse_always_scrolls: false,
-            camera_pitch: 0.0,
-            camera_yaw: 0.0,
-            camera_height: 0.0, // C++ line 801: 0.0
-            max_camera_height: 300.0,
-            min_camera_height: 100.0, // C++ line 802: 100.0
-            horizontal_scroll_speed_factor: 1.0,
-            vertical_scroll_speed_factor: 1.0,
-            scroll_amount_cutoff: 10.0, // C++ line 956: 10.0
-            camera_adjust_speed: 0.1,   // C++ line 957: 0.1
-            enforce_max_camera_height: true,
-            keyboard_scroll_factor: 0.5,         // C++ line 955: 0.5
-            keyboard_default_scroll_factor: 0.5, // C++ line 955: 0.5
-            keyboard_camera_rotate_speed: 0.1,
-            play_stats: -1,               // C++ line 574: -1
-            camera_audible_radius: 500.0, // C++ line 848: 500.0
-            // C++ ctor is FALSE then OptionPreferences (missing key → TRUE) copies
-            // at init (GlobalData.cpp:1210-1211). Live never applies Options.ini,
-            // so default to the player-visible retail boot state.
-            save_camera_in_replay: true,
-            use_camera_in_replay: true,
-
-            // Water and sky settings (parity: GlobalData.cpp constructor)
-            use_water_plane: false, // C++ line 604: false
-            use_cloud_plane: false, // C++ line 605: false
-            water_position_x: 0.0,
-            water_position_y: 0.0,
-            water_position_z: 0.0,
-            water_extent_x: 0.0, // C++ line 624: 0.0
-            water_extent_y: 0.0, // C++ line 625: 0.0
-            water_type: 0,
-            show_soft_water_edge: true,
-            feather_water: 0,
-            downwind_angle: -0.785, // C++ line 606: -0.785 (northeast)
-            sky_box_position_z: 0.0,
-            draw_sky_box: false,
-            sky_box_scale: 4.5, // C++ line 657: 4.5
-
-            // Vertex water settings (parity: GlobalData.cpp constructor)
-            vertex_water_available_maps: Default::default(),
-            vertex_water_height_clamp_low: [0.0; MAX_WATER_GRID_SETTINGS],
-            vertex_water_height_clamp_hi: [0.0; MAX_WATER_GRID_SETTINGS], // C++ line 638: 0.0
-            vertex_water_angle: [0.0; MAX_WATER_GRID_SETTINGS],
-            vertex_water_x_position: [0.0; MAX_WATER_GRID_SETTINGS],
-            vertex_water_y_position: [0.0; MAX_WATER_GRID_SETTINGS],
-            vertex_water_z_position: [0.0; MAX_WATER_GRID_SETTINGS],
-            vertex_water_x_grid_cells: [0; MAX_WATER_GRID_SETTINGS], // C++ line 643: 0
-            vertex_water_y_grid_cells: [0; MAX_WATER_GRID_SETTINGS], // C++ line 644: 0
-            vertex_water_grid_size: [0.0; MAX_WATER_GRID_SETTINGS],  // C++ line 645: 0.0
-            vertex_water_attenuation_a: [0.0; MAX_WATER_GRID_SETTINGS], // C++ line 646: 0.0
-            vertex_water_attenuation_b: [0.0; MAX_WATER_GRID_SETTINGS],
-            vertex_water_attenuation_c: [0.0; MAX_WATER_GRID_SETTINGS],
-            vertex_water_attenuation_range: [0.0; MAX_WATER_GRID_SETTINGS],
-
-            // Lighting (parity: GlobalData.cpp constructor)
-            terrain_lighting: [[TerrainLighting::default(); MAX_GLOBAL_LIGHTS]; TIME_OF_DAY_COUNT],
-            terrain_objects_lighting: [[TerrainLighting::default(); MAX_GLOBAL_LIGHTS];
-                TIME_OF_DAY_COUNT],
-            terrain_ambient: [[0.0, 0.0, 0.0]; MAX_GLOBAL_LIGHTS],
-            terrain_diffuse: [[0.0, 0.0, 0.0]; MAX_GLOBAL_LIGHTS],
-            terrain_light_pos: [[0.0, 0.0, -1.0]; MAX_GLOBAL_LIGHTS],
-            infantry_light_scale: [1.5; TIME_OF_DAY_COUNT], // C++ line 723: 1.5
-            script_override_infantry_light_scale: -1.0,
-            num_global_lights: 3,
-
-            // Physics and gameplay (parity: GlobalData.cpp constructor)
-            terrain_height_at_edge_of_map: 0.0,
-            unit_damaged_thresh: 0.5,
-            unit_really_damaged_thresh: 0.1, // C++ line 807: 0.1
-            ground_stiffness: 0.5,           // C++ line 808: 0.5
-            structure_stiffness: 0.5,        // C++ line 809: 0.5
-            gravity: -1.0,
-            stealth_friendly_opacity: 0.5,
-            default_occlusion_delay: 90, // C++ line 812: LOGICFRAMES_PER_SECOND * 3 = 90
-            partition_cell_size: 0.0,    // C++ line 679: 0.0
-
-            // Ammo and container pips (parity: GlobalData.cpp constructor)
-            ammo_pip_world_offset: [0.0, 0.0, 0.0], // C++ line 682: zero()
-            container_pip_world_offset: [0.0, 0.0, 0.0], // C++ line 683: zero()
-            ammo_pip_screen_offset: [0.0, 0.0],
-            container_pip_screen_offset: [0.0, 0.0],
-            ammo_pip_scale_factor: 1.0,
-            container_pip_scale_factor: 1.0,
-            historic_damage_limit: 0,
-
-            // Terrain tracks (parity: GlobalData.cpp constructor)
-            max_terrain_tracks: 0,
-            max_tank_track_edges: 100, // C++ line 668: 100
-            max_tank_track_opaque_edges: 25,
-            max_tank_track_fade_delay: 300000, // C++ line 670: 300000
-
-            // Animations
-            level_gain_animation_name: String::new(),
-            level_gain_animation_display_time_seconds: 0.0,
-            level_gain_animation_z_rise_per_second: 0.0,
-            get_healed_animation_name: String::new(),
-            get_healed_animation_display_time_seconds: 0.0,
-            get_healed_animation_z_rise_per_second: 0.0,
-
-            // Time and weather (parity: GlobalData.cpp constructor)
-            time_of_day: TimeOfDay::Afternoon,
-            weather: 0,
-            make_track_marks: false, // C++ line 674: false
-            hide_garrison_flags: false,
-            force_models_to_follow_time_of_day: true, // C++ line 676: true
-            force_models_to_follow_weather: true,     // C++ line 677: true
-
-            // Player bonuses
-            solo_player_health_bonus_for_difficulty: [[1.0; DIFFICULTY_COUNT]; PLAYERTYPE_COUNT],
-
-            // Visibility and rendering limits (parity: GlobalData.cpp constructor)
-            max_visible_translucent_objects: 512, // C++ line 742: 512
-            max_visible_occluder_objects: 512,    // C++ line 743: 512
-            max_visible_occludee_objects: 512,    // C++ line 744: 512
-            max_visible_non_occluder_or_occludee_objects: 512,
-            occluded_luminance_scale: 0.5,
-            texture_reduction_factor: -1, // C++ line 609: -1
-            enable_behind_building_markers: true,
-
-            // Roads
-            max_road_segments: 0,
-            max_road_vertex: 0,
-            max_road_index: 0,
-            max_road_types: 0,
-
-            // 3D audio settings
-            sounds_3d_on: true,
-
-            // Particles
-            particle_scale: 1.0,
-            max_particle_count: 0,
-            max_field_particle_count: 30,
-
-            // Auto fire/smoke particles
-            auto_fire_particle_small_prefix: String::new(),
-            auto_fire_particle_small_system: String::new(),
-            auto_fire_particle_small_max: 0,
-            auto_fire_particle_medium_prefix: String::new(),
-            auto_fire_particle_medium_system: String::new(),
-            auto_fire_particle_medium_max: 0,
-            auto_fire_particle_large_prefix: String::new(),
-            auto_fire_particle_large_system: String::new(),
-            auto_fire_particle_large_max: 0,
-            auto_smoke_particle_small_prefix: String::new(),
-            auto_smoke_particle_small_system: String::new(),
-            auto_smoke_particle_small_max: 0,
-            auto_smoke_particle_medium_prefix: String::new(),
-            auto_smoke_particle_medium_system: String::new(),
-            auto_smoke_particle_medium_max: 0,
-            auto_smoke_particle_large_prefix: String::new(),
-            auto_smoke_particle_large_system: String::new(),
-            auto_smoke_particle_large_max: 0,
-            auto_aflame_particle_prefix: String::new(),
-            auto_aflame_particle_system: String::new(),
-            auto_aflame_particle_max: 0,
-
-            // Network settings (parity: GlobalData.cpp constructor)
-            default_ip: 0,
-            firewall_behavior: 0,
-            firewall_send_delay: false,
-            firewall_port_override: 0,
-            firewall_port_allocation_delta: 0,
-            network_fps_history_length: 30,      // C++ line 910: 30
-            network_latency_history_length: 200, // C++ line 911: 200
-            network_cushion_history_length: 10,  // C++ line 913: 10
-            network_run_ahead_metrics_time: 500, // C++ line 912: 500
-            network_keep_alive_delay: 20,        // C++ line 915: 20
-            network_run_ahead_slack: 10,
-            network_disconnect_time: 5000, // C++ line 916: 5000
-            network_player_timeout_time: 60000,
-            network_disconnect_screen_notify_time: 15000, // C++ line 918: 15000
-
-            // Economy and building (parity: GlobalData.cpp constructor)
-            base_value_per_supply_box: 100, // C++ line 733: 100
-            build_speed: 0.0,
-            min_dist_from_edge_of_map_for_build: 0.0,
-            supply_build_border: 0.0,
-            allowed_height_variation_for_building: 0.0,
-            min_low_energy_production_speed: 0.0,
-            max_low_energy_production_speed: 0.0,
-            low_energy_penalty_modifier: 0.0,
-            multiple_factory: 0.0,
-            refund_percent: 0.0, // C++ line 830: 0.0
-            command_center_heal_range: 0.0,
-            command_center_heal_amount: 0.0,
-            max_line_build_objects: 0,
-            max_tunnel_capacity: 0,
-
-            // Veterancy and health
-            health_bonus: [1.0; LEVEL_COUNT],
-            default_structure_rubble_height: 1.0,
-
-            // Special settings (parity: GlobalData.cpp constructor)
-            pending_file: String::new(),
-            special_power_view_object_name: String::new(),
-            standard_public_bones: Vec::new(),
-            standard_minefield_density: 0.01,  // C++ line 837: 0.01
-            standard_minefield_distance: 40.0, // C++ line 838: 40.0
-            show_metrics: false,
-            default_starting_cash: 10000,
-            debug_show_graphical_framerate: false,
-
-            // Power bar (parity: GlobalData.cpp constructor)
-            power_bar_base: 7,        // C++ line 879: 7
-            power_bar_intervals: 3.0, // C++ line 880: 3
-            power_bar_yellow_range: 5,
-            display_gamma: 1.0,
-            unlook_persist_duration: 30, // C++ line 905: 30
-
-            // Timing
-            double_click_time_ms: 250,
-
-            // Shroud and fog
-            // GlobalData.cpp:874 initializes the multiplicative shroud tint to
-            // RGB 0x00FFFFFF.  Black here would make every projected level
-            // multiply to black before GameData.ini has been applied.
-            shroud_color: [1.0, 1.0, 1.0],
-            clear_alpha: 255,
-            fog_alpha: 127,
-            shroud_alpha: 0,
-
-            // Selection and audio (parity: GlobalData.cpp constructor)
-            group_select_min_select_size: 5, // C++ line 840: 5
-            group_select_volume_base: 0.5,   // C++ line 841: 0.5
-            group_select_volume_increment: 0.02,
-            max_unit_select_sounds: 8,
-            selection_flash_saturation_factor: 0.5, // C++ line 845: 0.5
-            selection_flash_house_color: false,     // C++ line 846: false
-            group_move_click_to_gather_factor: 1.0,
-
-            // Graphics options
-            anti_alias_box_value: 0,
-            language_filter_pref: true, // C++ line 889: true
-            load_screen_render: false,
-            disable_render: false,
-
-            // Camera shake (parity: GlobalData.cpp constructor)
-            shake_subtle_intensity: 0.5,
-            shake_normal_intensity: 1.0,
-            shake_strong_intensity: 2.5,
-            shake_severe_intensity: 5.0,       // C++ line 854: 5.0
-            shake_cine_extreme_intensity: 8.0, // C++ line 855: 8.0
-            shake_cine_insane_intensity: 12.0, // C++ line 856: 12.0
-            max_shake_intensity: 10.0,         // C++ line 857: 10.0
-            max_shake_range: 150.0,            // C++ line 858: 150.0
-
-            // Base regeneration (parity: GlobalData.cpp constructor)
-            sell_percentage: 1.0, // C++ line 860: 1.0
-            base_regen_health_percent_per_second: 0.0,
-            base_regen_delay: 0,
-            prison_bounty_multiplier: 1.0,
-            prison_bounty_text_color: [1.0, 1.0, 1.0],
-            prison_bounty_text_alpha: 255,
-
-            // Colors
-            hot_key_text_color: [1.0, 1.0, 0.0, 1.0],
-
-            // Volume settings (parity: GlobalData.cpp constructor)
-            music_volume_factor: 0.5, // C++ line 950: 0.5
-            sfx_volume_factor: 0.5,   // C++ line 951: 0.5
-            voice_volume_factor: 0.5, // C++ line 952: 0.5
-            sound_3d_pref: false,
-
-            // Movement penalties
-            movement_penalty_damage_state: 1,
-
-            // CRC values
-            ini_crc: 0,
-            exe_crc: 0,
-
-            // Movies
-            is_breakable_movie: false,
-            break_the_movie: false,
-            allow_exit_out_of_movies: false,
-
-            // TiVO fast mode
-            tivo_fast_mode: false,
-
-            // User data directory
-            user_data_dir: String::new(),
+            markers: Default::default(),
+            terrain: Default::default(),
+            display: Default::default(),
+            controls: Default::default(),
+            camera: Default::default(),
+            developer: Default::default(),
+            water: Default::default(),
+            sky: Default::default(),
+            lighting: Default::default(),
+            physics: Default::default(),
+            tracks: Default::default(),
+            balance: Default::default(),
+            audio: Default::default(),
+            particles: Default::default(),
+            connections: Default::default(),
+            economy: Default::default(),
+            files: Default::default(),
+            diagnostics: Default::default(),
+            hud: Default::default(),
+            media: Default::default(),
+            shake: Default::default(),
         }
     }
 }
@@ -709,17 +151,17 @@ impl GlobalData {
     pub fn apply_command_line(&mut self, writable: &WritableGlobalData, debug: &DebugSettings) {
         self.writable = writable.clone();
         self.debug = *debug;
-        self.play_stats = writable.play_stats;
+        self.developer.play_stats = writable.play_stats;
     }
 
     /// Get user data directory path
     pub fn get_user_data_dir(&self) -> &str {
-        &self.user_data_dir
+        &self.files.user_data_dir
     }
 
     /// Set user data directory path
     pub fn set_user_data_dir(&mut self, path: String) {
-        self.user_data_dir = path;
+        self.files.user_data_dir = path;
     }
 
     /// Set time of day and return success
@@ -727,12 +169,12 @@ impl GlobalData {
         if matches!(tod, TimeOfDay::Invalid) {
             return false;
         }
-        self.time_of_day = tod;
+        self.lighting.time_of_day = tod;
         let tod_index = tod as usize;
         for i in 0..MAX_GLOBAL_LIGHTS {
-            self.terrain_ambient[i] = self.terrain_lighting[tod_index][i].ambient;
-            self.terrain_diffuse[i] = self.terrain_lighting[tod_index][i].diffuse;
-            self.terrain_light_pos[i] = self.terrain_lighting[tod_index][i].light_pos;
+            self.lighting.terrain_ambient[i] = self.lighting.terrain_lighting[tod_index][i].ambient;
+            self.lighting.terrain_diffuse[i] = self.lighting.terrain_lighting[tod_index][i].diffuse;
+            self.lighting.terrain_light_pos[i] = self.lighting.terrain_lighting[tod_index][i].light_pos;
         }
         true
     }
@@ -1148,3 +590,5 @@ mod tests {
         assert_eq!(err.to_string(), "GlobalData lock acquisition would block");
     }
 }
+
+include!("global_data_defaults.rs");

@@ -47,66 +47,66 @@ fn startup_handoff_keeps_worker_rules_and_persistent_pose_hag_with_peer_isolatio
             ..Default::default()
         })
         .unwrap();
-    previous.session_view.target = Vec3::new(91., 0., 93.);
+    previous.view.session_view.target = Vec3::new(91., 0., 93.);
     previous
-        .session_view
+        .view.session_view
         .camera
         .native_camera
         .initialize_map(23., 333., 35., 19.);
     previous
-        .session_view
+        .view.session_view
         .camera
         .native_camera
         .set_height(177., 100., 900.);
-    previous.session_view.commit_orbit_pose();
-    let target = previous.session_view.target;
-    let view = previous.session_view.camera.view_matrix;
-    let eye = previous.session_view.camera.camera_position;
+    previous.view.session_view.commit_orbit_pose();
+    let target = previous.view.session_view.target;
+    let view = previous.view.session_view.camera.view_matrix;
+    let eye = previous.view.session_view.camera.camera_position;
     let hag = serde_json::to_value(
         previous
-            .session_view
+            .view.session_view
             .camera
             .native_camera
             .capture_continuation(),
     )
     .unwrap();
-    candidate.session_view.pending_focus_previous_target = Some(Vec3::new(17., 18., 19.));
-    candidate.session_view.scripted.script_default_camera_pitch = 0.75;
-    candidate.session_view.pending_letterbox_visibility = vec![true, false];
+    candidate.view.session_view.pending_focus_previous_target = Some(Vec3::new(17., 18., 19.));
+    candidate.view.session_view.scripted.script_default_camera_pitch = 0.75;
+    candidate.view.session_view.pending_letterbox_visibility = vec![true, false];
     #[cfg(feature = "game_client")]
     {
         candidate
-            .session_view
+            .view.session_view
             .filter
             .set_filter(game_client::display::view::FilterType::MotionBlur);
     }
-    let rules_before = candidate.session_view.camera.settings;
-    let clip_before = candidate.session_view.camera.clip_policy;
-    let shake_before = candidate.session_view.camera.shake_policy;
+    let rules_before = candidate.view.session_view.camera.settings;
+    let clip_before = candidate.view.session_view.camera.clip_policy;
+    let shake_before = candidate.view.session_view.camera.shake_policy;
     let peer_before = peer.capture_camera_continuation().unwrap();
     CnCGameEngine::admit_startup_candidate_view(
-        &mut previous.session_view,
-        &mut candidate.session_view,
+        &mut previous.view.session_view,
+        &mut candidate.view.session_view,
     );
-    assert_eq!(candidate.session_view.camera.settings, rules_before);
-    assert_eq!(candidate.session_view.camera.clip_policy, clip_before);
-    assert_eq!(candidate.session_view.camera.shake_policy, shake_before);
+    assert_eq!(candidate.view.session_view.camera.settings, rules_before);
+    assert_eq!(candidate.view.session_view.camera.clip_policy, clip_before);
+    assert_eq!(candidate.view.session_view.camera.shake_policy, shake_before);
     assert_eq!(
         candidate
-            .session_view
+            .view.session_view
             .camera
             .settings
             .current()
             .max_camera_height,
         600.
     );
-    assert_eq!(candidate.session_view.target, target);
-    assert_eq!(candidate.session_view.camera.view_matrix, view);
-    assert_eq!(candidate.session_view.camera.camera_position, eye);
+    assert_eq!(candidate.view.session_view.target, target);
+    assert_eq!(candidate.view.session_view.camera.view_matrix, view);
+    assert_eq!(candidate.view.session_view.camera.camera_position, eye);
     assert_eq!(
         serde_json::to_value(
             candidate
-                .session_view
+                .view.session_view
                 .camera
                 .native_camera
                 .capture_continuation()
@@ -115,20 +115,20 @@ fn startup_handoff_keeps_worker_rules_and_persistent_pose_hag_with_peer_isolatio
         hag
     );
     assert_eq!(
-        candidate.session_view.pending_focus_previous_target,
+        candidate.view.session_view.pending_focus_previous_target,
         Some(Vec3::new(17., 18., 19.))
     );
     assert_eq!(
-        candidate.session_view.scripted.script_default_camera_pitch,
+        candidate.view.session_view.scripted.script_default_camera_pitch,
         0.75
     );
     assert_eq!(
-        candidate.session_view.pending_letterbox_visibility,
+        candidate.view.session_view.pending_letterbox_visibility,
         vec![true, false]
     );
     #[cfg(feature = "game_client")]
     assert_eq!(
-        candidate.session_view.filter.filter(),
+        candidate.view.session_view.filter.filter(),
         game_client::display::view::FilterType::MotionBlur
     );
     let defaults = CnCGameEngine::startup_camera_defaults_for(&candidate);
@@ -157,12 +157,12 @@ fn startup_and_restore_keep_loaded_maps_effects_and_base_catalog() {
 
         match staged {
             None => CnCGameEngine::admit_startup_candidate_view(
-                &mut previous.session_view,
-                &mut loaded.session_view,
+                &mut previous.view.session_view,
+                &mut loaded.view.session_view,
             ),
             Some(camera) => admit_staged_session_view(
-                &mut previous.session_view,
-                &mut loaded.session_view,
+                &mut previous.view.session_view,
+                &mut loaded.view.session_view,
                 camera,
             ),
         }

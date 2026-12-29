@@ -90,10 +90,10 @@ fn historical_broken_lock_observation_is_ignored_without_blocking_canonical_relo
     };
     assert_eq!(
         world
-            .session_view
+            .view.session_view
             .admit_camera_follow(Some(id), Some(facts), 10., false),
         Ok(crate::presentation_frame::follow::FollowAdmission::Followed)
     );
-    assert_eq!(world.session_view.target, Vec3::new(80., 0., 90.));
-    assert!(!world.session_view.camera.camera_follow_snap_immediate);
+    assert_eq!(world.view.session_view.target, Vec3::new(80., 0., 90.));
+    assert!(!world.view.session_view.camera.camera_follow_snap_immediate);
 }

@@ -110,7 +110,7 @@ fn world_for_target(target_kind: RetailTarget, superweapon: bool) -> (GameLogic,
     map.height = size;
     map.heightmap = vec![0; (size * size) as usize];
     map.boundaries = vec![glam::IVec2::new(size as i32, size as i32)];
-    world.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
     world.initialize_receiving_partition_grid().unwrap();
     for (id, team) in [(0, Team::USA), (1, Team::China)] {
         let mut player = Player::new(id, team, "retail battery", id == 0);
@@ -168,7 +168,7 @@ fn world_for_target(target_kind: RetailTarget, superweapon: bool) -> (GameLogic,
     }
     world.admit_receiving_module_content(crate::assets::ReceivingObjectContent::from_sources(object_sources).unwrap()).unwrap();
     world.admit_weapon_content_snapshot(weapons.into_values().map(|w| (w.name.clone(), w)).collect(), &objects).unwrap();
-    let profile = world.combat_rules.projectile_definitions.get(projectile_name).expect("retail missile profile");
+    let profile = world.rules.combat_rules.projectile_definitions.get(projectile_name).expect("retail missile profile");
     assert!(profile.locomotor.is_some(), "retail PatriotMissileLocomotor must bind in this world");
     assert!(profile.behaviors.iter().any(|module| module.physics.is_some()), "retail missile must bind PhysicsBehavior");
     // POWERED structures consume Energy immediately on admission. The retail
@@ -185,7 +185,7 @@ fn world_for_target(target_kind: RetailTarget, superweapon: bool) -> (GameLogic,
     if air_target {
         world.objects.get_mut(&target).unwrap().status.airborne_target = true;
     }
-    world.frame = 100;
+    world.timing.frame = 100;
     let target_pos = world.objects[&target].get_position();
     world.objects.get_mut(&source).unwrap().set_prev_victim_pos(Some(target_pos));
     (world, source, target)
@@ -193,7 +193,7 @@ fn world_for_target(target_kind: RetailTarget, superweapon: bool) -> (GameLogic,
 
 fn launch_one(world: &mut GameLogic, source: ObjectId, target: ObjectId) {
     let assets = world.application_assets().expect("world-owned retail asset manager");
-    let superweapon = world.objects[&source].template_name.eq_ignore_ascii_case("SupW_AmericaPatriotBattery");
+    let superweapon = world.objects[&source].identity.template_name.eq_ignore_ascii_case("SupW_AmericaPatriotBattery");
     let draw = crate::assets::AuthoredDrawModel {
         model_key: if superweapon { "ABPatriotSW" } else { "ABPatriot" }.into(),
         ..Default::default()
@@ -208,59 +208,59 @@ fn launch_one(world: &mut GameLogic, source: ObjectId, target: ObjectId) {
     };
     world.objects.get_mut(&source).unwrap().set_max_shots_to_fire(1);
     assert_eq!(world.attack_fire_weapon_update_with_effects(source, target, 10.0, &mut effects), AttackFireResult::Success);
-    assert_eq!(world.objects[&source].firing.max_shots_to_fire, 0);
+    assert_eq!(world.objects[&source].armament.firing.max_shots_to_fire, 0);
     world.drain_pending_projectiles_into_combat();
-    let projectiles = world.combat_system.projectiles_snapshot();
+    let projectiles = world.weapons.combat_system.projectiles_snapshot();
     assert_eq!(projectiles.len(), 1, "one accepted retail shot");
     assert_eq!(projectiles[0].projectile_object_name, if superweapon { "PatriotMissileEMP" } else { "PatriotMissile" });
     assert_eq!(projectiles[0].target_id, Some(target));
     assert_eq!(projectiles[0].damage, if superweapon { 15.0 } else { 30.0 });
     assert!(projectiles[0].missile_motion.is_some(), "retail missile binds locomotor physics");
-    assert_eq!(world.objects[&projectiles[0].id].template_name, projectiles[0].projectile_object_name);
+    assert_eq!(world.objects[&projectiles[0].id].identity.template_name, projectiles[0].projectile_object_name);
     assert_eq!(world.objects[&projectiles[0].id].get_position(), projectiles[0].position);
     assert_ne!(projectiles[0].position, world.objects[&source].get_position(), "retail W3D launch bone supplies the launch position");
     let expected_health = if world.objects[&target].status.airborne_target { 200.0 } else { 1000.0 };
-    assert_eq!(world.objects[&target].health.current, expected_health);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, expected_health);
 }
 
 fn impact(world: &mut GameLogic, target: ObjectId) {
     for _ in 0..300 {
-        if world.combat_system.projectile_count() == 0 { break; }
+        if world.weapons.combat_system.projectile_count() == 0 { break; }
         let _ = world.update_with_dt(1.0 / 30.0);
-        assert!(world.combat_system.projectile_count() <= 1, "no additional accepted shots");
+        assert!(world.weapons.combat_system.projectile_count() <= 1, "no additional accepted shots");
     }
-    assert_eq!(world.combat_system.projectile_count(), 0, "retail missile reaches its target");
-    assert_eq!(world.objects[&target].health.current, 970.0, "one retail warhead impacts once");
+    assert_eq!(world.weapons.combat_system.projectile_count(), 0, "retail missile reaches its target");
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, 970.0, "one retail warhead impacts once");
 }
 
 fn assert_missile_object_state_eq(a: &crate::game_logic::object::Object, b: &crate::game_logic::object::Object) {
     assert_eq!(a.get_transform_matrix(), b.get_transform_matrix());
     assert_eq!(a.movement.velocity, b.movement.velocity);
-    assert_eq!(a.locomotor.cur_locomotor_name, b.locomotor.cur_locomotor_name);
-    assert_eq!(a.locomotor.locomotor_set_names, b.locomotor.locomotor_set_names);
-    assert_eq!(a.locomotor.locomotor_goal_type, b.locomotor.locomotor_goal_type);
-    assert_eq!(a.locomotor.locomotor_goal_angle, b.locomotor.locomotor_goal_angle);
-    assert_eq!(a.locomotor.is_braking, b.locomotor.is_braking);
-    assert_eq!(a.locomotor.braking_factor, b.locomotor.braking_factor);
-    assert_eq!(a.physics.physics_mass, b.physics.physics_mass);
-    assert_eq!(a.physics.pending_velocity_change, b.physics.pending_velocity_change);
-    assert_eq!(a.physics.last_velocity_change, b.physics.last_velocity_change);
-    assert_eq!(a.physics.motive_force_expires, b.physics.motive_force_expires);
-    assert_eq!(a.physics.physics_turning, b.physics.physics_turning);
-    assert_eq!(a.physics_motion.is_in_freefall, b.physics_motion.is_in_freefall);
-    assert_eq!(a.physics_motion.was_airborne_last_frame, b.physics_motion.was_airborne_last_frame);
-    assert_eq!(a.physics_motion.pending_ground_collide, b.physics_motion.pending_ground_collide);
+    assert_eq!(a.motion.locomotor.cur_locomotor_name, b.motion.locomotor.cur_locomotor_name);
+    assert_eq!(a.motion.locomotor.locomotor_set_names, b.motion.locomotor.locomotor_set_names);
+    assert_eq!(a.motion.locomotor.locomotor_goal_type, b.motion.locomotor.locomotor_goal_type);
+    assert_eq!(a.motion.locomotor.locomotor_goal_angle, b.motion.locomotor.locomotor_goal_angle);
+    assert_eq!(a.motion.locomotor.is_braking, b.motion.locomotor.is_braking);
+    assert_eq!(a.motion.locomotor.braking_factor, b.motion.locomotor.braking_factor);
+    assert_eq!(a.motion.physics.physics_mass, b.motion.physics.physics_mass);
+    assert_eq!(a.motion.physics.pending_velocity_change, b.motion.physics.pending_velocity_change);
+    assert_eq!(a.motion.physics.last_velocity_change, b.motion.physics.last_velocity_change);
+    assert_eq!(a.motion.physics.motive_force_expires, b.motion.physics.motive_force_expires);
+    assert_eq!(a.motion.physics.physics_turning, b.motion.physics.physics_turning);
+    assert_eq!(a.motion.physics_motion.is_in_freefall, b.motion.physics_motion.is_in_freefall);
+    assert_eq!(a.motion.physics_motion.was_airborne_last_frame, b.motion.physics_motion.was_airborne_last_frame);
+    assert_eq!(a.motion.physics_motion.pending_ground_collide, b.motion.physics_motion.pending_ground_collide);
 }
 
 #[test]
 fn superweapon_general_retail_patriot_uses_its_own_model_and_missile() {
     let (mut world, source, target) = world_for_target(RetailTarget::Vehicle, true);
     launch_one(&mut world, source, target);
-    let position = world.combat_system.projectiles_snapshot()[0].position;
+    let position = world.weapons.combat_system.projectiles_snapshot()[0].position;
     let _ = world.update_with_dt(1.0 / 30.0);
-    assert_eq!(world.combat_system.projectile_count(), 1);
-    assert_ne!(world.combat_system.projectiles_snapshot()[0].position, position);
-    assert_eq!(world.objects[&target].health.current, 1000.0);
+    assert_eq!(world.weapons.combat_system.projectile_count(), 1);
+    assert_ne!(world.weapons.combat_system.projectiles_snapshot()[0].position, position);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, 1000.0);
 }
 
 #[test]
@@ -270,11 +270,11 @@ fn superweapon_missile_save_continues_the_same_owned_flight() {
     let moved_target = Vec3::new(300.0, 30.0, 125.0);
     original.set_fixture_object_position(target, moved_target);
     let _ = original.update_with_dt(1.0 / 30.0);
-    let id = original.combat_system.projectiles_snapshot()[0].id;
-    assert_eq!(original.combat_system.projectiles_snapshot()[0].target_position, original.objects[&target].get_position());
+    let id = original.weapons.combat_system.projectiles_snapshot()[0].id;
+    assert_eq!(original.weapons.combat_system.projectiles_snapshot()[0].target_position, original.objects[&target].get_position());
     let (mut peer, peer_source, peer_target) = world_for_target(RetailTarget::Vehicle, true);
     launch_one(&mut peer, peer_source, peer_target);
-    assert_eq!(peer.combat_system.projectiles_snapshot()[0].id, id);
+    assert_eq!(peer.weapons.combat_system.projectiles_snapshot()[0].id, id);
     let peer_before = peer.objects[&id].clone();
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&original).unwrap();
@@ -282,14 +282,14 @@ fn superweapon_missile_save_continues_the_same_owned_flight() {
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _) = world_for_target(RetailTarget::Vehicle, true);
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
-    assert_eq!(restored.combat_system.projectiles_snapshot()[0].id, id);
-    assert_eq!(restored.objects[&id].template_name, "PatriotMissileEMP");
+    assert_eq!(restored.weapons.combat_system.projectiles_snapshot()[0].id, id);
+    assert_eq!(restored.objects[&id].identity.template_name, "PatriotMissileEMP");
     assert_missile_object_state_eq(&original.objects[&id], &restored.objects[&id]);
     assert_missile_object_state_eq(&peer_before, &peer.objects[&id]);
 
     for _ in 0..12 {
-        let a = original.combat_system.projectiles_snapshot();
-        let b = restored.combat_system.projectiles_snapshot();
+        let a = original.weapons.combat_system.projectiles_snapshot();
+        let b = restored.weapons.combat_system.projectiles_snapshot();
         assert_eq!(a.len(), b.len());
         if a.is_empty() { break; }
         assert_eq!(a[0].position, b[0].position);
@@ -310,7 +310,7 @@ fn retail_projectile_drawable_preserves_climb_and_dive_in_the_unit_pass() {
     use crate::presentation_frame::PresentationFrame;
     let (mut world, source, target) = world();
     launch_one(&mut world, source, target);
-    let id = world.combat_system.projectiles_snapshot()[0].id;
+    let id = world.weapons.combat_system.projectiles_snapshot()[0].id;
     let position = world.objects[&id].get_position();
     for pitch in [0.8, -1.2] {
         let pose = glam::Mat4::from_translation(position)
@@ -318,7 +318,7 @@ fn retail_projectile_drawable_preserves_climb_and_dive_in_the_unit_pass() {
             * glam::Mat4::from_rotation_z(pitch);
         world.objects.get_mut(&id).unwrap().set_transform_matrix_with_partition_owner(
             pose,
-            world.frame,
+            world.timing.frame,
             &mut Default::default(),
             &mut world.partition_manager,
         );
@@ -337,7 +337,7 @@ fn detonated_retail_missile_hides_only_its_model_and_stays_hidden_after_save() {
     // The stock regular Patriot weapon leaves its missile alive through KILL_SELF.
     let (mut original, source, target) = world();
     launch_one(&mut original, source, target);
-    let shot = &original.combat_system.projectiles_snapshot()[0];
+    let shot = &original.weapons.combat_system.projectiles_snapshot()[0];
     assert!(!shot.die_on_detonate);
     let id = shot.id;
     let initial = PresentationFrame::try_build_from_logic(&mut original, 0).unwrap();
@@ -345,21 +345,21 @@ fn detonated_retail_missile_hides_only_its_model_and_stays_hidden_after_save() {
     assert!(!initial.standalone_projectile_render_inputs().iter().any(|row| row.id == id));
     for _ in 0..300 {
         let _ = original.update_with_dt(1.0 / 30.0);
-        if original.combat_system.projectiles_snapshot().iter()
+        if original.weapons.combat_system.projectiles_snapshot().iter()
             .any(|projectile| projectile.id == id && projectile.missile_drawable_hidden()) {
             break;
         }
     }
-    let projectile = original.combat_system.projectiles_snapshot().into_iter()
+    let projectile = original.weapons.combat_system.projectiles_snapshot().into_iter()
         .find(|projectile| projectile.id == id).expect("detonated missile is retained");
     assert!(projectile.missile_drawable_hidden());
-    assert_eq!(original.objects[&id].template_name, "PatriotMissile");
-    assert!(original.objects[&id].appearance.drawable_hidden);
+    assert_eq!(original.objects[&id].identity.template_name, "PatriotMissile");
+    assert!(original.objects[&id].display.appearance.drawable_hidden);
     assert!(projectile.is_missile_kill_self_holding());
     let frame = PresentationFrame::try_build_from_logic(&mut original, 0).unwrap();
-    assert!(frame.projectiles.iter().any(|row| row.id == id && row.model_hidden));
+    assert!(frame.effects.projectiles.iter().any(|row| row.id == id && row.model_hidden));
     assert!(!frame.projectile_render_inputs().iter().any(|row| row.id == id));
-    let health_after_impact = original.objects[&target].health.current;
+    let health_after_impact = original.objects[&target].active_body_ledger.health.current;
     assert!(health_after_impact < 1000.0, "retail missile actually damaged its target");
 
     let builder = crate::save_load::SnapshotBuilder::new();
@@ -368,23 +368,23 @@ fn detonated_retail_missile_hides_only_its_model_and_stays_hidden_after_save() {
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _) = world();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
-    assert_eq!(restored.objects[&id].template_name, "PatriotMissile");
-    assert!(restored.objects[&id].appearance.drawable_hidden);
+    assert_eq!(restored.objects[&id].identity.template_name, "PatriotMissile");
+    assert!(restored.objects[&id].display.appearance.drawable_hidden);
     let restored_frame = PresentationFrame::try_build_from_logic(&mut restored, 0).unwrap();
-    assert!(restored_frame.projectiles.iter().any(|row| row.id == id && row.model_hidden));
+    assert!(restored_frame.effects.projectiles.iter().any(|row| row.id == id && row.model_hidden));
     assert!(!restored_frame.projectile_render_inputs().iter().any(|row| row.id == id));
-    assert_eq!(restored.objects[&target].health.current, health_after_impact);
+    assert_eq!(restored.objects[&target].active_body_ledger.health.current, health_after_impact);
     for _ in 0..10 {
-        if restored.combat_system.projectile_count() == 0 { break; }
+        if restored.weapons.combat_system.projectile_count() == 0 { break; }
         let _ = original.update_with_dt(1.0 / 30.0);
         let _ = restored.update_with_dt(1.0 / 30.0);
-        assert_eq!(original.objects[&target].health.current, health_after_impact,
+        assert_eq!(original.objects[&target].active_body_ledger.health.current, health_after_impact,
             "retained missile must not repeat its impact");
-        assert_eq!(restored.objects[&target].health.current, health_after_impact,
+        assert_eq!(restored.objects[&target].active_body_ledger.health.current, health_after_impact,
             "restored retained missile must not repeat its impact");
-        assert_eq!(original.combat_system.projectile_count(), restored.combat_system.projectile_count());
+        assert_eq!(original.weapons.combat_system.projectile_count(), restored.weapons.combat_system.projectile_count());
     }
-    assert_eq!(restored.combat_system.projectile_count(), 0, "restored missile completes KILL_SELF");
+    assert_eq!(restored.weapons.combat_system.projectile_count(), 0, "restored missile completes KILL_SELF");
 }
 
 #[test]
@@ -392,29 +392,29 @@ fn detonated_retail_emp_missile_retires_flight_with_its_instant_death_object() {
     use crate::presentation_frame::PresentationFrame;
     let (mut world, source, target) = world_for_target(RetailTarget::Vehicle, true);
     launch_one(&mut world, source, target);
-    let shot = &world.combat_system.projectiles_snapshot()[0];
+    let shot = &world.weapons.combat_system.projectiles_snapshot()[0];
     assert!(shot.die_on_detonate, "SupW_PatriotMissileWeapon sets MissileCallsOnDie");
     let id = shot.id;
 
     for _ in 0..300 {
         let _ = world.update_with_dt(1.0 / 30.0);
-        if world.objects[&target].health.current < 1000.0 {
+        if world.objects[&target].active_body_ledger.health.current < 1000.0 {
             break;
         }
     }
-    let health_after_impact = world.objects[&target].health.current;
+    let health_after_impact = world.objects[&target].active_body_ledger.health.current;
     assert!(health_after_impact < 1000.0, "retail EMP warhead reached the target");
     assert!(!world.objects.contains_key(&id), "InstantDeathBehavior removed the missile");
-    assert!(!world.combat_system.get_projectiles().contains_key(&id),
+    assert!(!world.weapons.combat_system.get_projectiles().contains_key(&id),
         "flight must retire within the same frame as its Object");
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    assert!(!frame.projectiles.iter().any(|row| row.id == id));
+    assert!(!frame.effects.projectiles.iter().any(|row| row.id == id));
     crate::save_load::SnapshotBuilder::new().create_world_snapshot(&world)
         .expect("impact frame can be saved without a missing projectile Object");
 
     for _ in 0..4 {
         let _ = world.update_with_dt(1.0 / 30.0);
-        assert_eq!(world.objects[&target].health.current, health_after_impact);
+        assert_eq!(world.objects[&target].active_body_ledger.health.current, health_after_impact);
     }
 }
 
@@ -423,7 +423,7 @@ fn lost_target_kill_self_retains_the_visible_retail_missile() {
     use crate::presentation_frame::PresentationFrame;
     let (mut world, source, target) = world_for_target(RetailTarget::Vehicle, true);
     launch_one(&mut world, source, target);
-    let id = world.combat_system.projectiles_snapshot()[0].id;
+    let id = world.weapons.combat_system.projectiles_snapshot()[0].id;
     for _ in 0..5 {
         let _ = world.update_with_dt(1.0 / 30.0);
     }
@@ -433,19 +433,19 @@ fn lost_target_kill_self_retains_the_visible_retail_missile() {
     assert!(world.host_object(target).is_none());
     for _ in 0..10 {
         let _ = world.update_with_dt(1.0 / 30.0);
-        if world.combat_system.projectiles_snapshot().iter()
+        if world.weapons.combat_system.projectiles_snapshot().iter()
             .any(|projectile| projectile.id == id && projectile.is_missile_kill_self_holding()) {
             break;
         }
     }
-    let projectile = world.combat_system.projectiles_snapshot().into_iter()
+    let projectile = world.weapons.combat_system.projectiles_snapshot().into_iter()
         .find(|projectile| projectile.id == id).expect("target-loss missile is retained");
     assert!(projectile.is_missile_kill_self_holding());
-    assert_eq!(world.objects[&id].template_name, "PatriotMissileEMP");
+    assert_eq!(world.objects[&id].identity.template_name, "PatriotMissileEMP");
     assert_eq!(world.objects[&id].get_position(), projectile.position);
     assert!(!projectile.missile_drawable_hidden());
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    assert!(frame.projectiles.iter().any(|row| row.id == id && !row.model_hidden));
+    assert!(frame.effects.projectiles.iter().any(|row| row.id == id && !row.model_hidden));
     assert!(frame.projectile_render_inputs().iter().any(|row| row.id == id));
 
     let builder = crate::save_load::SnapshotBuilder::new();
@@ -456,11 +456,11 @@ fn lost_target_kill_self_retains_the_visible_retail_missile() {
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
     let before = world.objects[&id].get_position();
     assert_eq!(restored.objects[&id].get_position(), before);
-    assert!(restored.combat_system.projectiles_snapshot()[0].is_missile_kill_self_holding());
+    assert!(restored.weapons.combat_system.projectiles_snapshot()[0].is_missile_kill_self_holding());
     let _ = world.update_with_dt(1.0 / 30.0);
     let _ = restored.update_with_dt(1.0 / 30.0);
-    assert!(world.combat_system.projectiles_snapshot()[0].is_missile_kill_self_holding());
-    assert!(restored.combat_system.projectiles_snapshot()[0].is_missile_kill_self_holding());
+    assert!(world.weapons.combat_system.projectiles_snapshot()[0].is_missile_kill_self_holding());
+    assert!(restored.weapons.combat_system.projectiles_snapshot()[0].is_missile_kill_self_holding());
     assert_ne!(world.objects[&id].get_position(), before, "KILL_SELF retains moving world physics");
     assert_eq!(restored.objects[&id].get_position(), world.objects[&id].get_position());
     assert_eq!(restored.objects[&id].movement.velocity, world.objects[&id].movement.velocity);
@@ -470,11 +470,11 @@ fn lost_target_kill_self_retains_the_visible_retail_missile() {
 fn retail_battery_accepted_shot_flies_and_impacts() {
     let (mut world, source, target) = world();
     launch_one(&mut world, source, target);
-    let position = world.combat_system.projectiles_snapshot()[0].position;
+    let position = world.weapons.combat_system.projectiles_snapshot()[0].position;
     let _ = world.update_with_dt(1.0 / 30.0);
-    assert_eq!(world.combat_system.projectile_count(), 1);
-    assert_ne!(world.combat_system.projectiles_snapshot()[0].position, position);
-    assert_eq!(world.objects[&target].health.current, 1000.0);
+    assert_eq!(world.weapons.combat_system.projectile_count(), 1);
+    assert_ne!(world.weapons.combat_system.projectiles_snapshot()[0].position, position);
+    assert_eq!(world.objects[&target].active_body_ledger.health.current, 1000.0);
     impact(&mut world, target);
 }
 
@@ -483,12 +483,12 @@ fn retail_battery_shot_continues_after_encoded_world_save() {
     let (mut original, source, target) = world();
     launch_one(&mut original, source, target);
     let _ = original.update_with_dt(1.0 / 30.0);
-    assert_eq!(original.combat_system.projectile_count(), 1);
-    let position = original.combat_system.projectiles_snapshot()[0].position;
-    let id = original.combat_system.projectiles_snapshot()[0].id;
+    assert_eq!(original.weapons.combat_system.projectile_count(), 1);
+    let position = original.weapons.combat_system.projectiles_snapshot()[0].position;
+    let id = original.weapons.combat_system.projectiles_snapshot()[0].id;
     let (mut peer, peer_source, peer_target) = world();
     launch_one(&mut peer, peer_source, peer_target);
-    assert_eq!(peer.combat_system.projectiles_snapshot()[0].id, id);
+    assert_eq!(peer.weapons.combat_system.projectiles_snapshot()[0].id, id);
     let peer_before = peer.objects[&id].clone();
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&original).unwrap();
@@ -496,15 +496,15 @@ fn retail_battery_shot_continues_after_encoded_world_save() {
     let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
     let (mut restored, _, _) = world();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
-    assert_eq!(restored.combat_system.projectile_count(), 1);
-    assert_eq!(restored.combat_system.projectiles_snapshot()[0].position, position);
-    assert_eq!(restored.combat_system.projectiles_snapshot()[0].id, id);
+    assert_eq!(restored.weapons.combat_system.projectile_count(), 1);
+    assert_eq!(restored.weapons.combat_system.projectiles_snapshot()[0].position, position);
+    assert_eq!(restored.weapons.combat_system.projectiles_snapshot()[0].id, id);
     assert_eq!(restored.objects[&id].get_position(), position);
     assert_missile_object_state_eq(&original.objects[&id], &restored.objects[&id]);
     assert_missile_object_state_eq(&peer_before, &peer.objects[&id]);
     let _ = original.update_with_dt(1.0 / 30.0);
     let _ = restored.update_with_dt(1.0 / 30.0);
-    assert_eq!(original.combat_system.projectiles_snapshot()[0].position, restored.combat_system.projectiles_snapshot()[0].position);
+    assert_eq!(original.weapons.combat_system.projectiles_snapshot()[0].position, restored.weapons.combat_system.projectiles_snapshot()[0].position);
     assert_missile_object_state_eq(&original.objects[&id], &restored.objects[&id]);
     assert_missile_object_state_eq(&peer_before, &peer.objects[&id]);
     impact(&mut original, target);
@@ -519,22 +519,22 @@ fn superweapon_retail_missile_motion_is_owned_by_its_world_even_with_matching_id
     assert_eq!((source, target), (other_source, other_target));
     launch_one(&mut first, source, target);
     launch_one(&mut second, other_source, other_target);
-    let first_id = first.combat_system.projectiles_snapshot()[0].id;
-    let second_id = second.combat_system.projectiles_snapshot()[0].id;
+    let first_id = first.weapons.combat_system.projectiles_snapshot()[0].id;
+    let second_id = second.weapons.combat_system.projectiles_snapshot()[0].id;
     assert_eq!(first_id, second_id);
-    assert_eq!(first.objects[&first_id].template_name, "PatriotMissileEMP");
-    assert_eq!(second.objects[&second_id].template_name, "PatriotMissileEMP");
-    let second_position = second.combat_system.projectiles_snapshot()[0].position;
+    assert_eq!(first.objects[&first_id].identity.template_name, "PatriotMissileEMP");
+    assert_eq!(second.objects[&second_id].identity.template_name, "PatriotMissileEMP");
+    let second_position = second.weapons.combat_system.projectiles_snapshot()[0].position;
     let _ = first.update_with_dt(1.0 / 30.0);
-    assert_ne!(first.combat_system.projectiles_snapshot()[0].position, second_position);
+    assert_ne!(first.weapons.combat_system.projectiles_snapshot()[0].position, second_position);
     assert_ne!(first.objects[&first_id].get_position(), second_position);
     assert_eq!(second.objects[&second_id].get_position(), second_position);
-    assert_eq!(second.combat_system.projectiles_snapshot()[0].position, second_position);
-    assert_eq!(second.objects[&other_target].health.current, 1000.0);
+    assert_eq!(second.weapons.combat_system.projectiles_snapshot()[0].position, second_position);
+    assert_eq!(second.objects[&other_target].active_body_ledger.health.current, 1000.0);
     let _ = second.update_with_dt(1.0 / 30.0);
     assert_eq!(
-        first.combat_system.projectiles_snapshot()[0].position,
-        second.combat_system.projectiles_snapshot()[0].position
+        first.weapons.combat_system.projectiles_snapshot()[0].position,
+        second.weapons.combat_system.projectiles_snapshot()[0].position
     );
     assert_eq!(first.objects[&first_id].get_position(), second.objects[&second_id].get_position());
 }

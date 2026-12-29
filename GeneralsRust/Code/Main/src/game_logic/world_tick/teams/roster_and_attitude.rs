@@ -59,7 +59,7 @@ impl GameLogic {
     /// `teamAmerica`), never the faction enum (`USA`/`America`).
     pub fn inherit_team_ai_defaults(&mut self, unit_id: ObjectId) {
         let (owner, team, instance) = match self.objects.get(&unit_id) {
-            Some(o) => (o.owner_player_id, o.team, o.team_instance_name.clone()),
+            Some(o) => (o.owner_player_id, o.team, o.identity.team_instance_name.clone()),
             None => return,
         };
         let trimmed = instance.trim();
@@ -69,7 +69,7 @@ impl GameLogic {
                 return;
             }
             if let Some(u) = self.objects.get_mut(&unit_id) {
-                u.team_instance_name = default;
+                u.identity.team_instance_name = default;
             }
         }
         if let Some(u) = self.objects.get_mut(&unit_id) {
@@ -123,7 +123,7 @@ impl GameLogic {
         _team: crate::game_logic::Team,
     ) -> String {
         if let Some(pid) = owner_player_id {
-            if let Some(player) = self.players.get(&pid) {
+            if let Some(player) = self.roster.players.get(&pid) {
                 if let Some(name) = default_team_owner_name(player) {
                     return format!("team{name}");
                 }
@@ -143,8 +143,8 @@ impl GameLogic {
         self.host_objects()
             .registered_values()
             .filter(|obj| {
-                if !obj.team_instance_name.is_empty() {
-                    return obj.team_instance_name.eq_ignore_ascii_case(needle);
+                if !obj.identity.team_instance_name.is_empty() {
+                    return obj.identity.team_instance_name.eq_ignore_ascii_case(needle);
                 }
                 self.default_host_team_instance_name(obj.owner_player_id, obj.team)
                     .eq_ignore_ascii_case(needle)
@@ -168,8 +168,8 @@ impl GameLogic {
             .registered()
             .filter(|(_, o)| {
                 o.is_alive()
-                    && ((!o.team_instance_name.is_empty()
-                        && o.team_instance_name.eq_ignore_ascii_case(needle))
+                    && ((!o.identity.team_instance_name.is_empty()
+                        && o.identity.team_instance_name.eq_ignore_ascii_case(needle))
                         || faction.map(|t| o.team == t).unwrap_or(false)
                         || o.team.get_name().eq_ignore_ascii_case(needle))
             })
@@ -190,9 +190,9 @@ impl GameLogic {
         // Prefer host object name (production path — no engine_object_id).
         let lower = name.to_ascii_lowercase();
         if let Some((id, _)) = self.objects.registered().find(|(_, o)| {
-            (!o.name.is_empty() && o.name.eq_ignore_ascii_case(name))
+            (!o.identity.name.is_empty() && o.identity.name.eq_ignore_ascii_case(name))
                 || o.thing().template.name.eq_ignore_ascii_case(name)
-                || o.template_name.eq_ignore_ascii_case(name)
+                || o.identity.template_name.eq_ignore_ascii_case(name)
                 || o.thing()
                     .template
                     .name
@@ -208,13 +208,13 @@ impl GameLogic {
     #[cfg(test)]
     /// C++ TAiData::m_enableRepulsors.
     pub fn set_enable_repulsors(&mut self, enabled: bool) {
-        self.enable_repulsors = enabled;
+        self.rules.enable_repulsors = enabled;
     }
 
     /// C++ GameEngine.cpp:480 TheAI init after AIData.ini — live player path.
     /// A missing definition keeps the C++ TAiData constructor default false.
     pub fn apply_aidata_enable_repulsors(&mut self) {
-        self.enable_repulsors = self.map_definitions.ai_definitions.data().enable_repulsors;
+        self.rules.enable_repulsors = self.definitions.map_definitions.ai_definitions.data().enable_repulsors;
     }
 
     #[cfg(test)]

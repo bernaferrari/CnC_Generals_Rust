@@ -216,7 +216,7 @@ fn team_area_transition_conditions_use_receiving_team_flags_and_slots() {
         &[[180.0, 0.0, 210.0], [260.0, 0.0, 285.0]],
     );
     let (mut zero, zero_unit) = world(&zero_map, [20.0, 0.0, 20.0]);
-    zero.host_object_mut(zero_unit).unwrap().locomotor.locomotor_surfaces = 0;
+    zero.host_object_mut(zero_unit).unwrap().motion.locomotor.locomotor_surfaces = 0;
     zero.inject_host_script_query_snapshot();
     assert_eq!(
         observe(
@@ -468,7 +468,7 @@ fn public_capture_ejection_marks_only_the_receiving_team_synchronously() {
     ] {
         assert!(world.host_object_mut(bunker).unwrap().add_occupant(unit));
         let occupant = world.host_object_mut(unit).unwrap();
-        occupant.contained_by = Some(bunker);
+        occupant.transit.contained_by = Some(bunker);
         // C++ capture can clear a garrison only when its enemy passenger is
         // stealthed; visible defenders make the capture attempt illegal.
         occupant.status.stealthed = true;
@@ -482,13 +482,13 @@ fn public_capture_ejection_marks_only_the_receiving_team_synchronously() {
         owner.get_player_mut(id).unwrap().alliance_team = id as i32;
     }
     owner.add_ai_opponent(3, Team::GLA, generals_main::ai::AIDifficulty::Easy);
-    let captor_template = owner.templates.get_mut("OwnedTeamEdgeUnit").unwrap();
-    captor_template.capture_power = generals_main::game_logic::thing::CapturePowerKind::Ranger;
-    captor_template.capture_start_ability_range = Some(100.0);
-    captor_template.capture_unpack_time_ms = Some(0);
-    captor_template.capture_preparation_time_ms = Some(0);
-    captor_template.capture_pack_time_ms = Some(0);
-    captor_template.capture_pack_unpack_variation_factor = 0.0;
+    let captor_template = owner.definitions.templates.get_mut("OwnedTeamEdgeUnit").unwrap();
+    captor_template.capture.power = generals_main::game_logic::thing::CapturePowerKind::Ranger;
+    captor_template.capture.start_ability_range = Some(100.0);
+    captor_template.capture.unpack_time_ms = Some(0);
+    captor_template.capture.preparation_time_ms = Some(0);
+    captor_template.capture.pack_time_ms = Some(0);
+    captor_template.capture.pack_unpack_variation_factor = 0.0;
     let captor = owner
         .create_object_for_player("OwnedTeamEdgeUnit", 3, glam::Vec3::new(20.0, 0.0, 20.0))
         .unwrap();
@@ -499,19 +499,19 @@ fn public_capture_ejection_marks_only_the_receiving_team_synchronously() {
         if owner
             .host_object(owner_unit)
             .unwrap()
-            .contained_by
+            .transit.contained_by
             .is_none()
         {
             break;
         }
     }
-    assert_eq!(owner.host_object(owner_unit).unwrap().contained_by, None);
+    assert_eq!(owner.host_object(owner_unit).unwrap().transit.contained_by, None);
     assert_eq!(
         owner.host_object(owner_bunker).unwrap().owner_player_id,
         Some(2)
     );
     assert_eq!(
-        peer.host_object(peer_unit).unwrap().contained_by,
+        peer.host_object(peer_unit).unwrap().transit.contained_by,
         Some(peer_bunker)
     );
     owner.inject_host_script_query_snapshot();
@@ -560,7 +560,7 @@ fn public_land_mine_scoot_marks_only_the_receiving_team() {
             Some(owner_unit),
         )
         .expect("named mine is admitted");
-    owner.host_object_mut(mine).unwrap().locomotor.locomotor_surfaces = 1;
+    owner.host_object_mut(mine).unwrap().motion.locomotor.locomotor_surfaces = 1;
     let entered_cases = || {
         vec![(
             transition_condition(
@@ -615,7 +615,7 @@ fn public_paradrop_plane_entry_marks_only_the_receiving_team() {
     let plane = owner
         .spawn_paradrop_cargo_plane(owner_unit, glam::Vec3::new(30.0, 0.0, 30.0))
         .expect("paradrop transport is admitted");
-    owner.host_object_mut(plane).unwrap().locomotor.locomotor_surfaces = 1;
+    owner.host_object_mut(plane).unwrap().motion.locomotor.locomotor_surfaces = 1;
     owner.update_paradrop_cargo_planes();
     owner.inject_host_script_query_snapshot();
     peer.inject_host_script_query_snapshot();

@@ -229,7 +229,7 @@ impl View {
 
     pub(super) fn rotate_camera_toward_one_frame(&mut self) {
         let disable_camera = get_global_data()
-            .map(|g| g.read().disable_camera_movement)
+            .map(|g| g.read().media.disable_camera_movement)
             .unwrap_or(false);
 
         let finished = {

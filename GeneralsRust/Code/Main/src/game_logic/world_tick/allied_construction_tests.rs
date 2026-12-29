@@ -67,7 +67,7 @@ fn world(builder_powered: bool) -> GameLogic {
 fn unfinished_site(world: &mut GameLogic, site_owner: u32) -> (ObjectId, ObjectId) {
     // DozerAIUpdate newTask records the order frame; mostRecent selects only
     // a strictly positive frame.
-    world.frame = 10;
+    world.timing.frame = 10;
     let site = world
         .create_object_under_construction_for_player("AlliedTimingSite", site_owner, Vec3::ZERO, 0.0)
         .unwrap()
@@ -88,7 +88,7 @@ fn resumed(world: &mut GameLogic) -> (ObjectId, ObjectId) {
 fn first_piece(world: &mut GameLogic, site: ObjectId) {
     for _ in 0..600 {
         world.update_with_dt(1.0 / 30.0);
-        if world.host_object(site).unwrap().construction.percent > 0.0 {
+        if world.host_object(site).unwrap().work.construction.percent > 0.0 {
             return;
         }
     }
@@ -102,7 +102,7 @@ fn allied_resume_is_rejected_before_the_builder_can_get_stuck() {
     assert!(!world.can_resume_construction_of(builder, site));
     assert!(!world.resume_construction(&[builder], site).unwrap());
     assert_eq!(world.host_object(builder).unwrap().dozer_task_build_target(), None);
-    let hp = world.host_object(site).unwrap().health.current;
+    let hp = world.host_object(site).unwrap().active_body_ledger.health.current;
     let cash = (
         world.get_player(0).unwrap().resources.supplies,
         world.get_player(1).unwrap().resources.supplies,
@@ -111,9 +111,9 @@ fn allied_resume_is_rejected_before_the_builder_can_get_stuck() {
         world.update_with_dt(1.0 / 30.0);
     }
     let current = world.host_object(site).unwrap();
-    assert_eq!(current.construction.builder_id, None);
-    assert_eq!(current.construction.percent, 0.0);
-    assert_eq!(current.health.current, hp);
+    assert_eq!(current.work.construction.builder_id, None);
+    assert_eq!(current.work.construction.percent, 0.0);
+    assert_eq!(current.active_body_ledger.health.current, hp);
     assert!(current.status.under_construction);
     assert_eq!(current.owner_player_id, Some(1));
     assert_eq!(world.get_player(1).unwrap().statistics.structures_built(), 0);
@@ -126,7 +126,7 @@ fn allied_resume_is_rejected_before_the_builder_can_get_stuck() {
     );
     // ActionManager.cpp:446-449: once the sides are no longer ALLIES the
     // same builder cannot resume.
-    world.players.get_mut(&0).unwrap().alliance_team = 8;
+    world.roster.players.get_mut(&0).unwrap().alliance_team = 8;
     assert!(!world.can_resume_construction_of(builder, site));
 }
 
@@ -141,12 +141,12 @@ fn builder_frames_use_builder_handicap_and_power() {
     first_piece(&mut peer, peer_site);
     let current = first.host_object(site).unwrap();
     // Int(30*2) / 0.5 = 120 frames; full power is Int(30*2) = 60.
-    assert!((current.construction.percent - 1.0 / 120.0).abs() < 0.00001);
-    assert!((current.health.current - 2.0).abs() < 0.0001);
-    assert_eq!(current.producer_id, Some(builder));
-    assert_eq!(current.construction.builder_id, Some(builder));
+    assert!((current.work.construction.percent - 1.0 / 120.0).abs() < 0.00001);
+    assert!((current.active_body_ledger.health.current - 2.0).abs() < 0.0001);
+    assert_eq!(current.work.producer_id, Some(builder));
+    assert_eq!(current.work.construction.builder_id, Some(builder));
     assert!(
-        (peer.host_object(peer_site).unwrap().construction.percent - 1.0 / 60.0).abs() < 0.00001
+        (peer.host_object(peer_site).unwrap().work.construction.percent - 1.0 / 60.0).abs() < 0.00001
     );
     for _ in 0..600 {
         if !first.host_object(site).unwrap().status.under_construction {
@@ -170,5 +170,5 @@ fn active_builder_is_exclusive() {
     // is BUILD on this site, which DozerActionState::onEnter sets (cpp:1205).
     first_piece(&mut world, site);
     assert!(!world.can_resume_construction_of(second, site));
-    assert_eq!(world.host_object(site).unwrap().construction.builder_id, Some(builder));
+    assert_eq!(world.host_object(site).unwrap().work.construction.builder_id, Some(builder));
 }

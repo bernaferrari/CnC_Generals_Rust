@@ -52,8 +52,8 @@ impl GameLogic {
         // C++ forwards `experienceGain * m_experienceScalar` to the sink, then
         // the sink may scale again. Untrainable objects without an explicit
         // sink do not accept XP (no implicit producer_id).
-        let source_scalar = if obj.experience_scalar.is_finite() {
-            obj.experience_scalar
+        let source_scalar = if obj.veterancy.experience_scalar.is_finite() {
+            obj.veterancy.experience_scalar
         } else {
             1.0
         };
@@ -61,7 +61,7 @@ impl GameLogic {
         // unconditionally before the sink re-applies its own scaling.
         let dest = generals_sim::object::veterancy::sink_forward_target(
             recipient_id,
-            obj.experience_sink,
+            obj.veterancy.experience_sink,
             |sid| self.objects.contains_key(&sid),
         );
         let (dest_id, forwarded) = if let Some(sink_id) = dest {
@@ -116,7 +116,7 @@ impl GameLogic {
         let Some(victim) = self.objects.lookup(&victim_id) else {
             return Ok(());
         };
-        if victim.is_alive() && victim.health.current > 0.0 && !victim.status.destroyed {
+        if victim.is_alive() && victim.active_body_ledger.health.current > 0.0 && !victim.status.destroyed {
             return Ok(());
         }
         self.score_the_kill_experience_with_effects_and_interpreter(
@@ -150,8 +150,8 @@ impl GameLogic {
         let Some((victim_score_ready, victim_birth)) =
             self.objects.lookup(&victim_id).map(|victim| {
                 (
-                    victim.demise.kill_score_phase == KillScorePhase::Ready,
-                    std::sync::Arc::downgrade(&victim.visual_draw_identity_token),
+                    victim.life.demise.kill_score_phase == KillScorePhase::Ready,
+                    std::sync::Arc::downgrade(&victim.display.visual_draw_identity_token),
                 )
             })
         else {
@@ -161,7 +161,7 @@ impl GameLogic {
             return Ok(());
         }
         if let Some(victim) = self.objects.get_mut(&victim_id) {
-            victim.demise.kill_score_phase = KillScorePhase::Running;
+            victim.life.demise.kill_score_phase = KillScorePhase::Running;
         }
         self.record_owned_score_the_kill(killer_id, victim_id);
         // Preserve the independently persisted historical XP receipt. It must
@@ -171,19 +171,19 @@ impl GameLogic {
             .lookup(&victim_id)
             .filter(|victim| {
                 victim_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &victim.visual_draw_identity_token,
+                    &victim.display.visual_draw_identity_token,
                 ))
             })
             .and_then(|victim| {
-                (!victim.kill_experience_awarded).then_some(victim.kill_experience_value())
+                (!victim.active_body_ledger.kill_experience_awarded).then_some(victim.kill_experience_value())
             });
         if let Some(xp) = award {
             if let Some(victim) = self.objects.get_mut(&victim_id).filter(|victim| {
                 victim_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &victim.visual_draw_identity_token,
+                    &victim.display.visual_draw_identity_token,
                 ))
             }) {
-                victim.kill_experience_awarded = true;
+                victim.active_body_ledger.kill_experience_awarded = true;
             }
             if self.kill_awards_unit_experience(killer_id, victim_id) {
                 self.award_experience_with_effects_and_interpreter(
@@ -196,10 +196,10 @@ impl GameLogic {
         }
         if let Some(victim) = self.objects.get_mut(&victim_id).filter(|victim| {
             victim_birth.ptr_eq(&std::sync::Arc::downgrade(
-                &victim.visual_draw_identity_token,
+                &victim.display.visual_draw_identity_token,
             ))
         }) {
-            victim.demise.kill_score_phase = KillScorePhase::Complete;
+            victim.life.demise.kill_score_phase = KillScorePhase::Complete;
         }
         Ok(())
     }

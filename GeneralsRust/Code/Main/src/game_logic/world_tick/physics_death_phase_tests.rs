@@ -68,8 +68,8 @@ fn install() -> (Receiver<(&'static str, Option<u32>)>, game_client::fx_list::FX
 fn admit_fx(world: &mut GameLogic, catalog: &game_client::fx_list::FXListStore) {
     world.admit_fx_baseline(catalog.clone());
     if let Some(definitions) = damage::get_damage_fx_store() {
-        world.combat_rules.damage_fx_base = definitions.clone();
-        world.combat_rules.damage_fx_definitions = definitions.clone();
+        world.rules.combat_rules.damage_fx_base = definitions.clone();
+        world.rules.combat_rules.damage_fx_definitions = definitions.clone();
     }
 }
 fn world(squish: bool) -> (GameLogic, ObjectId) {
@@ -123,7 +123,7 @@ End
     .unwrap();
     let mut world = GameLogic::new();
     // The original crush modules. Enhanced has run_over.rs instead.
-    world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     world.add_player(Player::new(0, Team::Neutral, "Neutral", false));
     for (id, team) in [(1, Team::USA), (2, Team::China)] {
         let mut player = Player::new(id, team, "CrushPhase", id == 1);
@@ -135,23 +135,23 @@ End
         .create_object_for_player("CrushPhaseVictim", 1, Vec3::ZERO)
         .unwrap();
     let object = world.objects.get_mut(&victim).unwrap();
-    object.collision.crushable_level = 0;
-    object.selection_radius = 4.;
-    object.collision.has_squish_collide = squish;
+    object.motion.collision.crushable_level = 0;
+    object.display.selection_radius = 4.;
+    object.motion.collision.has_squish_collide = squish;
     world.set_next_object_id_for_restore(CRUSHER);
     let crusher_id = world
         .create_object_for_player("CrushPhaseSource", 2, Vec3::new(-20., 0., 0.))
         .expect("actual receiving high-ID crush source");
     assert_eq!(crusher_id, CRUSHER);
     let (crusher, partition) = world.host_object_and_partition_mut(crusher_id).unwrap();
-    assert!(crusher.thing().template.is_trainable);
+    assert!(crusher.thing().template.veterancy.is_trainable);
     assert_eq!(
-        crusher.thing().template.veterancy_xp_thresholds,
+        crusher.thing().template.veterancy.veterancy_xp_thresholds,
         [1., 100000., 200000.]
     );
     crusher.set_orientation_with_partition_owner(0., partition);
     crusher.movement.velocity = Vec3::X * 5.;
-    let mut shroud = world.world_services.shroud().lock().unwrap();
+    let mut shroud = world.services.world_services.shroud().lock().unwrap();
     shroud.init_shroud_grid(128., 128.);
     shroud.reveal_map_for_player_permanently(1).unwrap();
     for id in [CRUSHER, victim] {
@@ -174,7 +174,7 @@ fn installed_overlap_completes_death_and_promotion_before_armor_in_both_crush_pa
                 let (peer, peer_victim) = world(squish);
                 assert_eq!(victim, peer_victim);
                 assert!(owner.apply_overlap_crush_check(CRUSHER, victim, false).unwrap());
-                assert_eq!(owner.objects[&victim].health.current, 100.);
+                assert_eq!(owner.objects[&victim].active_body_ledger.health.current, 100.);
                 assert!(!owner.objects[&victim].is_undetected_defector());
                 assert_eq!(
                     events.try_iter().collect::<Vec<_>>(),
@@ -182,7 +182,7 @@ fn installed_overlap_completes_death_and_promotion_before_armor_in_both_crush_pa
                     "CPP DamageFX::getDamageFXList suppresses zero-amount nuggets"
                 );
                 assert_eq!(
-                    owner.objects[&victim].last_damage_fx_done,
+                    owner.objects[&victim].active_body_ledger.last_damage_fx_done,
                     Some(crate::game_logic::combat::DamageType::Crush),
                     "zero contact still commits Armor throttle bookkeeping before geometry"
                 );
@@ -206,23 +206,23 @@ fn installed_overlap_completes_death_and_promotion_before_armor_in_both_crush_pa
                 assert!(owner.objects[&victim].status.on_die_started);
                 assert!(
                     owner.objects[&victim]
-                        .native_die_runtime
+                        .life.native_die_runtime
                         .completed
                         .contains(&1)
                 );
                 assert_eq!(
-                    owner.objects[&CRUSHER].experience.level,
+                    owner.objects[&CRUSHER].veterancy.experience.level,
                     VeterancyLevel::Veteran
                 );
-                assert_eq!(owner.objects[&CRUSHER].experience.current, 100.);
+                assert_eq!(owner.objects[&CRUSHER].veterancy.experience.current, 100.);
                 assert_eq!(
                     owner.objects.registered_len(),
                     2,
                     "callbacks run with both identities installed"
                 );
-                assert!(owner.session_view.impulse.intensity > 0.);
-                assert_eq!(peer.session_view.impulse.intensity, 0.);
-                assert_eq!(peer.objects[&victim].health.current, 100.);
+                assert!(owner.view.session_view.impulse.intensity > 0.);
+                assert_eq!(peer.view.session_view.impulse.intensity, 0.);
+                assert_eq!(peer.objects[&victim].active_body_ledger.health.current, 100.);
                 assert!(!peer.objects[&victim].status.on_die_started);
                 let builder = crate::save_load::snapshot::SnapshotBuilder::new();
                 let saved = builder.create_world_snapshot(&owner).unwrap();
@@ -238,8 +238,8 @@ fn installed_overlap_completes_death_and_promotion_before_armor_in_both_crush_pa
                     .unwrap();
                 assert!(restored.objects[&victim].status.on_die_started);
                 assert_eq!(
-                    restored.objects[&victim].native_die_runtime.completed,
-                    owner.objects[&victim].native_die_runtime.completed
+                    restored.objects[&victim].life.native_die_runtime.completed,
+                    owner.objects[&victim].life.native_die_runtime.completed
                 );
                 assert!(
                     events.try_recv().is_err(),
@@ -267,19 +267,19 @@ fn saved_physics_continues_through_world_collision_callbacks_in_order() {
             {
                 let crusher = owner.objects.get_mut(&CRUSHER).unwrap();
                 crusher.movement.velocity = Vec3::new(0.25, 0., 0.);
-                crusher.physics.physics_mass = 2.;
-                crusher.physics.pending_velocity_change = Vec3::new(0.1, 0., 0.);
-                crusher.physics.last_velocity_change = Vec3::new(0.2, 0., 0.);
-                crusher.physics.motive_force_expires = 2;
-                crusher.physics_motion.extra_friction = 0.01;
+                crusher.motion.physics.physics_mass = 2.;
+                crusher.motion.physics.pending_velocity_change = Vec3::new(0.1, 0., 0.);
+                crusher.motion.physics.last_velocity_change = Vec3::new(0.2, 0., 0.);
+                crusher.motion.physics.motive_force_expires = 2;
+                crusher.motion.physics_motion.extra_friction = 0.01;
             }
             {
                 let target = owner.objects.get_mut(&victim).unwrap();
-                target.shock.stun_frames = 24;
-                target.shock.yaw_rate = 0.02;
-                target.shock.allow_bounce = true;
-                target.physics_motion.extra_bounciness = 0.4;
-                target.collision.immune_to_falling_damage = true;
+                target.motion.shock.stun_frames = 24;
+                target.motion.shock.yaw_rate = 0.02;
+                target.motion.shock.allow_bounce = true;
+                target.motion.physics_motion.extra_bounciness = 0.4;
+                target.motion.collision.immune_to_falling_damage = true;
             }
             let builder = crate::save_load::snapshot::SnapshotBuilder::new();
             let saved = builder.create_world_snapshot(&owner).unwrap();
@@ -290,7 +290,7 @@ fn saved_physics_continues_through_world_collision_callbacks_in_order() {
             assert_eq!(victim, restored_victim);
             builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
             // Saves always load with today's rules.
-            restored.motion_rules = owner.motion_rules;
+            restored.rules.motion_rules = owner.rules.motion_rules;
             assert!(events.try_iter().next().is_none(), "load must not dispatch collide FX");
 
             let source_contacts = owner.tick_physics_collisions_all();
@@ -306,21 +306,21 @@ fn saved_physics_continues_through_world_collision_callbacks_in_order() {
                 let b = &restored.objects[&id];
                 assert_eq!(a.get_position(), b.get_position());
                 assert_eq!(a.movement.velocity, b.movement.velocity);
-                assert_eq!(a.physics.pending_velocity_change, b.physics.pending_velocity_change);
+                assert_eq!(a.motion.physics.pending_velocity_change, b.motion.physics.pending_velocity_change);
                 assert_eq!(a.previous_velocity_change(), b.previous_velocity_change());
-                assert_eq!(a.collision.collision_interaction.last_collidee, b.collision.collision_interaction.last_collidee);
-                assert_eq!(a.collision.collision_interaction.current_overlap, b.collision.collision_interaction.current_overlap);
-                assert_eq!(a.collision.collision_interaction.previous_overlap, b.collision.collision_interaction.previous_overlap);
-                assert_eq!(a.shock.stun_frames, b.shock.stun_frames);
-                assert_eq!(a.shock.allow_bounce, b.shock.allow_bounce);
-                assert_eq!(a.physics_motion.was_airborne_last_frame, b.physics_motion.was_airborne_last_frame);
+                assert_eq!(a.motion.collision.collision_interaction.last_collidee, b.motion.collision.collision_interaction.last_collidee);
+                assert_eq!(a.motion.collision.collision_interaction.current_overlap, b.motion.collision.collision_interaction.current_overlap);
+                assert_eq!(a.motion.collision.collision_interaction.previous_overlap, b.motion.collision.collision_interaction.previous_overlap);
+                assert_eq!(a.motion.shock.stun_frames, b.motion.shock.stun_frames);
+                assert_eq!(a.motion.shock.allow_bounce, b.motion.shock.allow_bounce);
+                assert_eq!(a.motion.physics_motion.was_airborne_last_frame, b.motion.physics_motion.was_airborne_last_frame);
                 assert_eq!(a.status.on_die_started, b.status.on_die_started);
-                assert_eq!(a.health.current, b.health.current);
+                assert_eq!(a.active_body_ledger.health.current, b.active_body_ledger.health.current);
             }
-            assert_eq!(peer.objects[&victim].health.current, 100.);
+            assert_eq!(peer.objects[&victim].active_body_ledger.health.current, 100.);
             assert!(!peer.objects[&victim].status.on_die_started);
             assert_eq!(peer.objects[&CRUSHER].get_position(), Vec3::new(-20., 0., 0.));
-            assert_eq!(peer.session_view.impulse.intensity, 0.);
+            assert_eq!(peer.view.session_view.impulse.intensity, 0.);
         },
     );
 }
@@ -350,8 +350,8 @@ fn initial_contact_continuation_rereads_crush_flags_and_current_geometry() {
             &mut Default::default(),
             &mut world.partition_manager,
         );
-        crushee.front_crushed = callback_crushed_both;
-        crushee.back_crushed = callback_crushed_both;
+        crushee.active_body_ledger.front_crushed = callback_crushed_both;
+        crushee.active_body_ledger.back_crushed = callback_crushed_both;
         let next = crusher.step_overlap_crush(crushee, false, false, resume);
         if callback_crushed_both {
             assert!(matches!(next, OverlapCrushStep::Complete(true)));
@@ -379,7 +379,7 @@ fn initial_contact_continuation_rereads_crush_flags_and_current_geometry() {
         .unwrap();
     let crushee = world.objects.get(&victim).unwrap();
     assert!(
-        crushee.status.destroyed || crushee.health.current <= 0.,
+        crushee.status.destroyed || crushee.active_body_ledger.health.current <= 0.,
         "victim-side squish must kill without the physics velocity gate"
     );
 }
@@ -393,7 +393,7 @@ fn overlap_advances_for_mobile_wreck_and_hidden_stunned_objects() {
     for (name, kind) in [("MobileOverlap", KindOf::Vehicle), ("StaticOverlap", KindOf::Immobile)] {
         let mut template = ThingTemplate::new(name);
         template.add_kind_of(kind).set_health(100.0);
-        world.templates.insert(name.to_string(), template);
+        world.definitions.templates.insert(name.to_string(), template);
     }
 
     let overlap = ObjectId(99701);
@@ -412,12 +412,12 @@ fn overlap_advances_for_mobile_wreck_and_hidden_stunned_objects() {
             .create_object_for_player(template, 1, Vec3::new(100.0 * index as f32, 0.0, 40.0))
             .unwrap();
         let object = world.objects.get_mut(&id).unwrap();
-        object.appearance.drawable_hidden = hidden;
+        object.display.appearance.drawable_hidden = hidden;
         object.status.destroyed = destroyed;
-        object.physics_motion.allow_to_fall = destroyed;
-        object.shock.stun_frames = stun;
-        object.collision.collision_interaction.current_overlap = Some(overlap);
-        object.physics_motion.landing_splat_done = true;
+        object.motion.physics_motion.allow_to_fall = destroyed;
+        object.motion.shock.stun_frames = stun;
+        object.motion.collision.collision_interaction.current_overlap = Some(overlap);
+        object.motion.physics_motion.landing_splat_done = true;
         cases.push((id, advances));
     }
 
@@ -426,9 +426,9 @@ fn overlap_advances_for_mobile_wreck_and_hidden_stunned_objects() {
         .unwrap();
     for (id, advances) in cases {
         let object = &world.objects[&id];
-        assert_eq!(object.collision.collision_interaction.previous_overlap, advances.then_some(overlap));
-        assert_eq!(object.collision.collision_interaction.current_overlap, (!advances).then_some(overlap));
-        assert!(!object.physics_motion.landing_splat_done);
+        assert_eq!(object.motion.collision.collision_interaction.previous_overlap, advances.then_some(overlap));
+        assert_eq!(object.motion.collision.collision_interaction.current_overlap, (!advances).then_some(overlap));
+        assert!(!object.motion.physics_motion.landing_splat_done);
     }
 }
 
@@ -448,7 +448,7 @@ fn own_troops_and_unmanned_vehicles_never_trigger_either_crush_path() {
         // Even if a caller supplies stale diplomacy during a capture.
         assert!(!w.apply_overlap_crush_check(CRUSHER, victim, false).unwrap());
         let infantry = &w.objects[&victim];
-        assert_eq!(infantry.health.current, 100.);
-        assert!(!infantry.front_crushed && !infantry.back_crushed);
+        assert_eq!(infantry.active_body_ledger.health.current, 100.);
+        assert!(!infantry.active_body_ledger.front_crushed && !infantry.active_body_ledger.back_crushed);
     }
 }

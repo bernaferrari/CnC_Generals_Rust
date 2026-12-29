@@ -125,7 +125,7 @@ impl GameLogic {
         }
         if replace {
             let retained: std::collections::HashSet<_> = live.iter().copied().collect();
-            for previous in self.selected_objects.clone() {
+            for previous in self.selection.selected_objects.clone() {
                 if !retained.contains(&previous) {
                     if let Some(object) = self.objects.get_mut(&previous) {
                         object.deselect();
@@ -182,7 +182,7 @@ fn same_id_sessions_keep_replay_squads_and_empty_selection_through_snapshot_rest
                     .set_health(100.0)
                     .add_kind_of(KindOf::Infantry)
                     .add_kind_of(KindOf::Selectable);
-                logic.templates.insert(template.name.clone(), template);
+                logic.definitions.templates.insert(template.name.clone(), template);
                 logic.add_player(Player::new(0, Team::USA, name, true));
                 let ids = (0..count)
                     .map(|n| {
@@ -224,7 +224,7 @@ fn same_id_sessions_keep_replay_squads_and_empty_selection_through_snapshot_rest
                 .set_health(100.0)
                 .add_kind_of(KindOf::Infantry)
                 .add_kind_of(KindOf::Selectable);
-            restored.templates.insert(template.name.clone(), template);
+            restored.definitions.templates.insert(template.name.clone(), template);
             restored.add_player(Player::new(0, Team::USA, "Owner", true));
             builder
                 .restore_from_snapshot(&snapshot, &mut restored)
@@ -253,7 +253,7 @@ mod reinforcement_tests {
         world.add_player(Player::new(1, Team::USA, "Peer", false));
         let mut template = ThingTemplate::new("GroupSelectionProbe");
         template.set_health(100.0).add_kind_of(KindOf::Selectable);
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let [first, second, other] = [0, 0, 1].map(|owner| {
             world.create_object_for_player("GroupSelectionProbe", owner, glam::Vec3::ZERO).unwrap()
         });
@@ -282,7 +282,7 @@ mod reinforcement_tests {
         world.add_player(Player::new(1, Team::USA, "Other", false));
         let mut template = ThingTemplate::new("TeamMember");
         template.set_health(100.).add_kind_of(KindOf::Selectable);
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let [a, b, c, taken] = [0; 4].map(|owner| {
             world.create_object_for_player("TeamMember", owner, glam::Vec3::ZERO).unwrap()
         });
@@ -318,7 +318,7 @@ mod reinforcement_tests {
         world.add_player(Player::new(0, Team::USA, "Local", true));
         let mut template = ThingTemplate::new("Reinforcement");
         template.set_health(100.);
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let [a, b, c, d] = [0; 4].map(|owner| {
             world.create_object_for_player("Reinforcement", owner, glam::Vec3::ZERO).unwrap()
         });

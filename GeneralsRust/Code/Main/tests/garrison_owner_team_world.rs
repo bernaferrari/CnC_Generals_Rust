@@ -316,9 +316,9 @@ End\n"
 fn enter(world: &mut GameLogic, host: ObjectId, rider: ObjectId) {
     assert!(world.can_unit_enter_normal_target(rider, host));
     assert!(
-        world.host_object(host).unwrap().selection_radius > 0.0,
+        world.host_object(host).unwrap().display.selection_radius > 0.0,
         "authored Geometry must provide a nonzero Enter radius: {:?}",
-        world.host_object(host).unwrap().selection_radius
+        world.host_object(host).unwrap().display.selection_radius
     );
     let rider_player = world.host_object(rider).unwrap().owner_player_id.unwrap();
     let result = CommandExecutor::new(world, rider_player)
@@ -333,7 +333,7 @@ fn enter(world: &mut GameLogic, host: ObjectId, rider: ObjectId) {
         .expect("production Enter command executes");
     assert_eq!(result, CommandResult::Success);
     assert_eq!(world.host_object(rider).unwrap().ai_state(), AIState::Entering);
-    assert_eq!(world.host_object(rider).unwrap().target, Some(host));
+    assert_eq!(world.host_object(rider).unwrap().targeting.target, Some(host));
     let mut trace = Vec::new();
     for _ in 0..120 {
         world.update_with_dt(1.0 / 30.0);
@@ -341,12 +341,12 @@ fn enter(world: &mut GameLogic, host: ObjectId, rider: ObjectId) {
             let rider_obj = world.host_object(rider).unwrap();
             trace.push((
                 rider_obj.ai_state(),
-                rider_obj.target,
+                rider_obj.targeting.target,
                 rider_obj.get_position(),
                 world.host_object(host).unwrap().get_position(),
             ));
         }
-        if world.host_object(rider).unwrap().contained_by == Some(host) {
+        if world.host_object(rider).unwrap().transit.contained_by == Some(host) {
             return;
         }
     }
@@ -356,7 +356,7 @@ fn enter(world: &mut GameLogic, host: ObjectId, rider: ObjectId) {
         world
             .host_object(rider)
             .and_then(|object| object.owner_player_id),
-        world.host_object(rider).and_then(|object| object.target),
+        world.host_object(rider).and_then(|object| object.targeting.target),
         world
             .host_object(host)
             .map(|object| object.contained_units()),
@@ -374,10 +374,10 @@ fn complete_ordered_exit(
 ) {
     let passenger = world.host_object(rider).unwrap();
     assert_eq!(passenger.ai_state(), AIState::Exiting);
-    assert_eq!(passenger.contained_by, Some(entrance));
-    assert_eq!(passenger.target, Some(exit));
+    assert_eq!(passenger.transit.contained_by, Some(entrance));
+    assert_eq!(passenger.targeting.target, Some(exit));
     world.update();
-    assert_eq!(world.host_object(rider).unwrap().contained_by, None);
+    assert_eq!(world.host_object(rider).unwrap().transit.contained_by, None);
 }
 
 fn observe_building_entered(world: &mut GameLogic, player: &str) -> bool {

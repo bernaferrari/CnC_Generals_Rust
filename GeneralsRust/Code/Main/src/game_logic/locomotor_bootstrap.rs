@@ -494,7 +494,7 @@ pub(crate) fn resolve_host_locomotor_binding_in(
 impl crate::game_logic::GameLogic {
     /// The locomotor catalog this match resolves in.
     pub fn locomotor_catalog(&self) -> &LocomotorStore {
-        self.combat_rules.locomotor_definitions.store()
+        self.rules.combat_rules.locomotor_definitions.store()
     }
 
     /// Fixtures whose Objects author a retail Locomotor name rely on the
@@ -503,8 +503,8 @@ impl crate::game_logic::GameLogic {
     /// the world is still empty, so a later explicit admission is unchanged.
     #[cfg(test)]
     pub(crate) fn admit_default_locomotors_if_unadmitted(&mut self) {
-        if self.combat_rules.locomotor_definition_base.is_none()
-            && self.object_content.receiving_module_content.is_none()
+        if self.rules.combat_rules.locomotor_definition_base.is_none()
+            && self.definitions.object_content.receiving_module_content.is_none()
             && self.objects.registered_is_empty()
             && !self.has_unregistered_host_objects()
         {
@@ -520,7 +520,7 @@ impl crate::game_logic::GameLogic {
         if !definitions.owns_name_namespace() {
             return Err("Locomotor definitions require an owned name namespace".into());
         }
-        if self.object_content.receiving_module_content.is_some()
+        if self.definitions.object_content.receiving_module_content.is_some()
             || !self.objects.registered_is_empty()
             || self.has_unregistered_host_objects()
         {
@@ -528,10 +528,10 @@ impl crate::game_logic::GameLogic {
                 "Locomotor definitions must be admitted before Object content and instances".into(),
             );
         }
-        self.combat_rules.locomotor_definition_base = Some(definitions.clone());
-        self.combat_rules.locomotor_definitions.set_admitted(Some(definitions));
-        self.combat_rules.projectile_definitions = self.combat_rules.projectile_definitions.clone()
-            .with_locomotors(self.combat_rules.locomotor_definitions.receiving());
+        self.rules.combat_rules.locomotor_definition_base = Some(definitions.clone());
+        self.rules.combat_rules.locomotor_definitions.set_admitted(Some(definitions));
+        self.rules.combat_rules.projectile_definitions = self.rules.combat_rules.projectile_definitions.clone()
+            .with_locomotors(self.rules.combat_rules.locomotor_definitions.receiving());
         Ok(())
     }
 
@@ -543,7 +543,7 @@ impl crate::game_logic::GameLogic {
                 "Locomotor map overrides cannot replace definitions of live Objects".into(),
             );
         }
-        let Some(mut candidate) = self.combat_rules.locomotor_definition_base.clone() else {
+        let Some(mut candidate) = self.rules.combat_rules.locomotor_definition_base.clone() else {
             return Ok(());
         };
         for source in sources {
@@ -551,18 +551,18 @@ impl crate::game_logic::GameLogic {
                 .apply_source(source)
                 .map_err(|error| error.to_string())?;
         }
-        self.combat_rules.locomotor_definitions.set_admitted(Some(candidate));
-        self.combat_rules.projectile_definitions = self.combat_rules.projectile_definitions.clone()
-            .with_locomotors(self.combat_rules.locomotor_definitions.receiving());
+        self.rules.combat_rules.locomotor_definitions.set_admitted(Some(candidate));
+        self.rules.combat_rules.projectile_definitions = self.rules.combat_rules.projectile_definitions.clone()
+            .with_locomotors(self.rules.combat_rules.locomotor_definitions.receiving());
         Ok(())
     }
 
     pub(crate) fn resolve_receiving_locomotor(&self, name: &str) -> Option<LocomotorDefinition> {
-        resolve_host_locomotor_binding_from_store(self.combat_rules.locomotor_definitions.store(), name)
+        resolve_host_locomotor_binding_from_store(self.rules.combat_rules.locomotor_definitions.store(), name)
     }
 
     pub(crate) fn resolve_receiving_movement(&self, name: &str) -> Option<LocomotorMovementRates> {
-        movement_from_store(self.combat_rules.locomotor_definitions.store(), name)
+        movement_from_store(self.rules.combat_rules.locomotor_definitions.store(), name)
     }
 }
 
@@ -715,14 +715,14 @@ pub fn apply_host_locomotor_facts(
     object.movement.acceleration_damaged = binding.acceleration_damaged;
     object.movement.turn_rate = binding.movement.turn_rate;
     object.movement.turn_rate_damaged = binding.turn_rate_damaged;
-    object.locomotor.braking = binding.braking;
-    object.locomotor.max_lift = DEFAULT_HOST_LIFT_CAP;
-    object.locomotor.loco_preferred_height = binding.preferred_height;
-    object.locomotor.loco_preferred_height_damping = binding.preferred_height_damping;
-    if object.navigation.close_enough_dist.is_none() {
-        object.navigation.close_enough_dist = Some(binding.close_enough_dist);
+    object.motion.locomotor.braking = binding.braking;
+    object.motion.locomotor.max_lift = DEFAULT_HOST_LIFT_CAP;
+    object.motion.locomotor.loco_preferred_height = binding.preferred_height;
+    object.motion.locomotor.loco_preferred_height_damping = binding.preferred_height_damping;
+    if object.motion.navigation.close_enough_dist.is_none() {
+        object.motion.navigation.close_enough_dist = Some(binding.close_enough_dist);
     }
-    object.navigation.close_enough_dist_3d = binding.close_enough_dist_3d;
+    object.motion.navigation.close_enough_dist_3d = binding.close_enough_dist_3d;
     object.set_locomotor_physics_options();
 }
 
@@ -760,9 +760,9 @@ pub fn seed_locomotor_set_wander_phase(
         } else {
             wander_length_factor
         };
-        object.locomotor.wander_angle_offset = angle;
-        object.locomotor.wander_offset_increment = (pi / 40.0) * (increment_draw / wander_len);
-        object.locomotor.wander_offset_increasing = increasing;
+        object.motion.locomotor.wander_angle_offset = angle;
+        object.motion.locomotor.wander_offset_increment = (pi / 40.0) * (increment_draw / wander_len);
+        object.motion.locomotor.wander_offset_increasing = increasing;
     }
 }
 

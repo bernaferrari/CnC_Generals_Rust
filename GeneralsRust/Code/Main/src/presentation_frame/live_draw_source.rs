@@ -6,13 +6,13 @@ pub(super) fn infantry_shot(obj: &crate::game_logic::Object, frame: u32) -> bool
     if !obj.is_kind_of(KindOf::Infantry) || !obj.is_alive() {
         return false;
     }
-    if obj.discharge.last_weapon_discharge_sequence != 0 {
-        return obj.discharge.last_weapon_discharge_slot == obj.firing.active_weapon_slot
-            && obj.discharge.last_weapon_discharge_frame.wrapping_add(1) == frame;
+    if obj.armament.discharge.last_weapon_discharge_sequence != 0 {
+        return obj.armament.discharge.last_weapon_discharge_slot == obj.armament.firing.active_weapon_slot
+            && obj.armament.discharge.last_weapon_discharge_frame.wrapping_add(1) == frame;
     }
     frame != 0
         && obj
-            .weapon_slot(obj.firing.active_weapon_slot)
+            .armament.slot(obj.armament.firing.active_weapon_slot)
             .is_some_and(|weapon| weapon.last_fire_frame == frame)
 }
 
@@ -23,8 +23,8 @@ pub(super) fn moving_for_draw(obj: &crate::game_logic::Object, frame: u32, brace
 /// The bank that picks the drawn model. See `DrawConditionFacts::enhanced_models`.
 pub(super) fn drawn_condition_bits(logic: &GameLogic, obj: &crate::game_logic::Object) -> u128 {
     let bits = current_base_condition_bits(logic, obj);
-    let whole = logic.motion_rules.enhanced() && obj.is_kind_of(KindOf::Structure)
-        && !obj.status.destroyed && obj.health.current > 0.01;
+    let whole = logic.rules.motion_rules.enhanced() && obj.is_kind_of(KindOf::Structure)
+        && !obj.status.destroyed && obj.active_body_ledger.health.current > 0.01;
     if !whole { return bits; }
     generals_sim::object::body::apply_body_damage_model_bits(bits, generals_sim::object::BodyDamageType::Pristine)
 }
@@ -38,7 +38,7 @@ pub(super) fn current_base_condition_bits(
 }
 
 fn base_condition_bits_from_object(obj: &crate::game_logic::Object, frame: u32) -> u128 {
-    let health = obj.health.current;
+    let health = obj.active_body_ledger.health.current;
     let destroyed = obj.status.destroyed || health <= 0.01;
     let mut bits = obj.model_condition_bits;
     use crate::game_logic::host_enum_table_residual::{MC_BIT_ATTACKING, MC_BIT_DYING, MC_BIT_MOVING};
@@ -50,14 +50,14 @@ fn base_condition_bits_from_object(obj: &crate::game_logic::Object, frame: u32) 
     let state = if destroyed {
         BodyDamageType::Rubble
     } else {
-        obj.body_damage_state
+        obj.active_body_ledger.body_damage_state
     };
     bits = apply_body_damage_model_bits(bits, state);
 
-    if obj.front_crushed {
+    if obj.active_body_ledger.front_crushed {
         bits |= 1u128 << MC_BIT_FRONTCRUSHED;
     }
-    if obj.back_crushed {
+    if obj.active_body_ledger.back_crushed {
         bits |= 1u128 << MC_BIT_BACKCRUSHED;
     }
     let braced = obj.holds_weapon_pose(frame);
@@ -101,7 +101,7 @@ fn base_condition_bits_from_object(obj: &crate::game_logic::Object, frame: u32) 
         }
     }
     if !destroyed
-        && let Some(slot) = obj.weapon_slot(obj.firing.active_weapon_slot)
+        && let Some(slot) = obj.armament.slot(obj.armament.firing.active_weapon_slot)
     {
         use crate::game_logic::host_enum_table_residual::{
             MC_BIT_BETWEEN_FIRING_SHOTS_A, MC_BIT_BETWEEN_FIRING_SHOTS_B,
@@ -110,7 +110,7 @@ fn base_condition_bits_from_object(obj: &crate::game_logic::Object, frame: u32) 
             MC_BIT_RELOADING_A, MC_BIT_RELOADING_B, MC_BIT_RELOADING_C,
         };
         use crate::game_logic::WeaponFireStatus;
-        let (pre, fire, between, reload) = match obj.firing.active_weapon_slot {
+        let (pre, fire, between, reload) = match obj.armament.firing.active_weapon_slot {
             1 => (
                 MC_BIT_PREATTACK_B,
                 MC_BIT_FIRING_B,
@@ -134,14 +134,14 @@ fn base_condition_bits_from_object(obj: &crate::game_logic::Object, frame: u32) 
         if shot || (!obj.is_kind_of(KindOf::Infantry) && frame != 0 && slot.last_fire_frame == frame) {
             bits &= !((1u128 << pre) | (1u128 << between) | (1u128 << reload));
             if obj.is_kind_of(KindOf::Infantry) {
-                let slot = WeaponSlotType::from_u32(u32::from(obj.firing.active_weapon_slot))
+                let slot = WeaponSlotType::from_u32(u32::from(obj.armament.firing.active_weapon_slot))
                     .unwrap_or(WeaponSlotType::Primary);
                 bits = super::draw_conditions::infantry_firing_pose(bits, slot);
             } else {
                 bits |= 1u128 << fire;
             }
         } else if (obj.status.attacking || braced)
-            && obj.firing.weapon_fire_status == WeaponFireStatus::ReadyToFire
+            && obj.armament.firing.weapon_fire_status == WeaponFireStatus::ReadyToFire
             && (braced || obj.status.is_aiming_weapon || obj.status.is_firing_weapon)
         {
             // Hold the between-shots pose through a ready tick during a burst.
@@ -194,7 +194,7 @@ pub(super) fn hide_garrison_from_viewer(
         .and_then(|id| logic.host_object(*id))
         .is_some_and(|o| o.status.detected);
     let controlling_owner = logic.player_owner_for_host_object(obj);
-    obj.building_data
+    obj.work.building_data
         .as_ref()
         .is_some_and(|b| b.hide_garrisoned_state)
         && !first_detected
@@ -232,40 +232,40 @@ pub(super) fn object_condition_facts(
     hide_garrison: bool,
     occupant_count: u16,
 ) -> super::draw_conditions::DrawConditionFacts {
-    let health = obj.health.current;
+    let health = obj.active_body_ledger.health.current;
     let destroyed = obj.status.destroyed || health <= 0.01;
     let body_damage_state = if destroyed {
         generals_sim::object::BodyDamageType::Rubble
     } else {
-        obj.body_damage_state
+        obj.active_body_ledger.body_damage_state
     } as u8;
     let braced = obj.holds_weapon_pose(frame);
-    let construction_percent = obj.construction.percent;
+    let construction_percent = obj.work.construction.percent;
     let under_construction = obj.status.under_construction;
     super::draw_conditions::DrawConditionFacts {
-        active_weapon_slot: WeaponSlotType::from_u32(u32::from(obj.firing.active_weapon_slot))
+        active_weapon_slot: WeaponSlotType::from_u32(u32::from(obj.armament.firing.active_weapon_slot))
             .unwrap_or(WeaponSlotType::Primary),
         ai_state: obj.ai_state(),
         airborne_target: obj.status.airborne_target,
         anim_steer_turn: obj
-            .collapse.animation_steering
+            .display.collapse.animation_steering
             .as_ref()
             .map(|state| state.current_turn_anim)
             .unwrap_or_default(),
-        armor_crate_upgrade: obj.upgrades.armor_crate_upgrade,
+        armor_crate_upgrade: obj.armament.upgrades.armor_crate_upgrade,
         attacking: obj.attacking_for_draw(braced),
-        back_crushed: obj.back_crushed,
+        back_crushed: obj.active_body_ledger.back_crushed,
         body_damage_state: body_damage_state,
         captured: obj.has_captured_model_condition() || obj.is_private_captured(),
-        cell_is_underwater: obj.surface.cell_is_underwater,
+        cell_is_underwater: obj.motion.surface.cell_is_underwater,
         construction_percent: construction_percent.clamp(0.0, 1.0),
-        continuous_fire_coast_until_frame: obj.discharge.continuous_fire_coast_until_frame,
-        continuous_fire_level: obj.discharge.continuous_fire_level,
+        continuous_fire_coast_until_frame: obj.armament.discharge.continuous_fire_coast_until_frame,
+        continuous_fire_level: obj.armament.discharge.continuous_fire_level,
         destroyed: destroyed,
         disguised: obj.status.disguised,
-        dock_kind: obj.thing().template.dock_kind,
+        dock_kind: obj.thing().template.docking.dock_kind,
         enemy_near: obj.shows_enemy_near(),
-        front_crushed: obj.front_crushed,
+        front_crushed: obj.active_body_ledger.front_crushed,
         is_deployed: obj.status.deployed,
         is_firing_weapon: obj.status.is_firing_weapon,
         is_aiming_weapon: obj.status.is_aiming_weapon || braced,
@@ -276,26 +276,26 @@ pub(super) fn object_condition_facts(
             || obj.is_kind_of(KindOf::Vehicle)
             || obj.is_kind_of(KindOf::Aircraft),
         jammed: obj.status.weapons_jammed,
-        jet_slow_death_active: obj.demise.jet_slow_death.is_some(),
+        jet_slow_death_active: obj.life.demise.jet_slow_death.is_some(),
         logic_frame: frame,
         model_condition_bits: base_condition_bits_from_object(obj, frame),
         moving: moving_for_draw(obj, frame, braced),
-        object_type: PresentationObjectType::from_host(obj.object_type),
-        object_weather: obj.appearance.object_weather,
-        object_time: obj.appearance.object_time,
+        object_type: PresentationObjectType::from_host(obj.identity.object_type),
+        object_weather: obj.display.appearance.object_weather,
+        object_time: obj.display.appearance.object_time,
         occupant_count: if hide_garrison { 0 } else { occupant_count },
-        over_water: obj.surface.over_water,
+        over_water: obj.motion.surface.over_water,
         parachute_open: obj.is_parachute_open(),
         parachuting: obj.is_parachuting(),
-        production_door_phase: obj.production.production_doors.phases[0],
-        prone: obj.appearance.prone_timer > 0.0,
-        radar_active: obj.vision.radar_extension.is_active(),
-        radar_extend_complete: obj.vision.radar_extension.is_complete(),
-        second_life: obj.upgrades.armor_set_second_life,
-        shock_grounded_once: obj.shock.grounded_once,
-        shock_stun_frames: obj.shock.stun_frames,
-        stored_supplies: obj.thing().template.supply_truck_metadata.map_or(
-            obj.stored_resources.supplies,
+        production_door_phase: obj.work.production.production_doors.phases[0],
+        prone: obj.display.appearance.prone_timer > 0.0,
+        radar_active: obj.sensors.vision.radar_extension.is_active(),
+        radar_extend_complete: obj.sensors.vision.radar_extension.is_complete(),
+        second_life: obj.armament.upgrades.armor_set_second_life,
+        shock_grounded_once: obj.motion.shock.grounded_once,
+        shock_stun_frames: obj.motion.shock.stun_frames,
+        stored_supplies: obj.thing().template.docking.supply_truck_metadata.map_or(
+            obj.work.stored_resources.supplies,
             |_| obj.carried_supply_boxes().max(0) as u32,
         ),
         topple_lean_radians: obj.presentation_topple_lean_radians(),
@@ -308,7 +308,7 @@ pub(super) fn object_condition_facts(
             & (1u128 << crate::game_logic::host_enum_table_residual::user_2_model_bit())
             != 0,
         using_ability: obj.status.using_ability,
-        weapon_fire_status: Some(obj.firing.weapon_fire_status),
+        weapon_fire_status: Some(obj.armament.firing.weapon_fire_status),
         world_is_night: world_is_night,
         world_is_snow: world_is_snow,
     }
@@ -323,7 +323,7 @@ impl GameLogic {
         let obj = self.host_object(id).ok_or("missing source object")?;
         let template_name = super::build::direct_host_visual_template_name(obj);
         let receiving_draw_models = self
-            .templates
+            .definitions.templates
             .get(&template_name)
             .and_then(|t| t.receiving_draw_models())
             .or_else(|| {
@@ -344,8 +344,8 @@ impl GameLogic {
             template_name,
             receiving_draw_models,
             condition_bits: facts.bits(),
-            float_yaw: obj.collapse.float_update.as_ref().map_or(0.0, |f| f.yaw),
-            float_pitch: obj.collapse.float_update.as_ref().map_or(0.0, |f| f.pitch),
+            float_yaw: obj.display.collapse.float_update.as_ref().map_or(0.0, |f| f.yaw),
+            float_pitch: obj.display.collapse.float_update.as_ref().map_or(0.0, |f| f.pitch),
             under_construction: facts.under_construction,
             construction_percent: facts.construction_percent,
             max_height_above_position: if geometry.authored {

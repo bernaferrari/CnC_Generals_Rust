@@ -17,7 +17,7 @@ impl GameLogic {
         let data = container
             .thing()
             .template
-            .contain_module
+            .transport.contain_module
             .parachute
             .clone()
             .ok_or_else(|| {
@@ -25,20 +25,20 @@ impl GameLogic {
                     "ParachuteContain removal data missing".into(),
                 )
             })?;
-        let container_birth = std::sync::Arc::downgrade(&container.visual_draw_identity_token);
-        let rider_birth = std::sync::Arc::downgrade(&rider.visual_draw_identity_token);
+        let container_birth = std::sync::Arc::downgrade(&container.display.visual_draw_identity_token);
+        let rider_birth = std::sync::Arc::downgrade(&rider.display.visual_draw_identity_token);
         let original = |world: &Self| {
             world.objects.get(&container_id).is_some_and(|object| {
                 container_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.visual_draw_identity_token,
+                    &object.display.visual_draw_identity_token,
                 ))
             }) && world.objects.get(&rider_id).is_some_and(|object| {
                 rider_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.visual_draw_identity_token,
+                    &object.display.visual_draw_identity_token,
                 ))
             })
         };
-        let layer = container.pathfind_layer;
+        let layer = container.motion.pathfind_layer;
         if let Some((container, events, partition)) =
             self.host_object_ownership_partition_mut(container_id)
         {
@@ -79,18 +79,18 @@ impl GameLogic {
         if rider
             .thing()
             .template
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()
             .is_some_and(|template| template.has_behavior_module("PhysicsBehavior"))
         {
-            rider.physics_motion.allow_to_fall = true;
-            rider.apply_physics_force(Vec3::ZERO, self.frame);
+            rider.motion.physics_motion.allow_to_fall = true;
+            rider.apply_physics_force(Vec3::ZERO, self.timing.frame);
         }
         let Some(container) = self.objects.get_mut(&container_id) else {
             return Ok(());
         };
         container
-            .flights.parachute_attachments
+            .aircraft.flights.parachute_attachments
             .as_mut()
             .ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration(
@@ -106,7 +106,7 @@ impl GameLogic {
             return Ok(());
         };
         let position = rider.get_position();
-        if rider.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+        if rider.motion.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
             && self.water_surface_at(position).is_some_and(|water| {
                 self.is_underwater_at(position)
                     && position.y <= water + data.kill_when_landing_in_water_slop
@@ -132,20 +132,20 @@ impl GameLogic {
         let position = rider.get_position();
         let offmap = host_deliver_payload::is_off_map_residual(
             position,
-            self.bounds.world_min.x,
-            self.bounds.world_min.z,
-            self.bounds.world_max.x,
-            self.bounds.world_max.z,
+            self.battle.bounds.world_min.x,
+            self.battle.bounds.world_min.z,
+            self.battle.bounds.world_max.x,
+            self.battle.bounds.world_max.z,
         );
         let grid = &self.pathfinding_system.grid;
         let cell = grid.world_to_grid(position);
         use generals_sim::pathfinding::PathfindCellType;
         let kind = if !grid.is_valid_pos(cell) {
             PathfindCellType::Impassable
-        } else if rider.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8 {
+        } else if rider.motion.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8 {
             grid.cell_type(cell)
         } else {
-            grid.layer_cell_type(rider.pathfind_layer, cell)
+            grid.layer_cell_type(rider.motion.pathfind_layer, cell)
                 .unwrap_or(PathfindCellType::Impassable)
         };
         if offmap
@@ -169,7 +169,7 @@ impl GameLogic {
         Self::set_owned_containment_in_parts(
             &mut self.objects,
             &mut self.partition_manager,
-            &mut self.ai_groups,
+            &mut self.roster.ai_groups,
             &mut self.pathfinding_system,
             rider_id,
             None,

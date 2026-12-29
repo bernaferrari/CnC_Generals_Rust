@@ -22,7 +22,7 @@ impl Object {
 
     /// Give this body to the shared physics, moving as it moves now.
     pub(in crate::game_logic) fn set_loose(&mut self, half: Vec3) -> &mut Loose {
-        if self.loose.is_none() {
+        if self.motion.loose.is_none() {
             let mut body = Loose::new(half);
             // A wreck inherits the old motor only once. Later blasts add
             // to its live momentum, including earlier hits in this tick.
@@ -30,28 +30,28 @@ impl Object {
             if velocity.length_squared().is_finite() {
                 body.velocity = velocity.clamp_length_max(60.);
             }
-            self.loose = Some(Box::new(body));
+            self.motion.loose = Some(Box::new(body));
             self.publish_loose_velocity();
         }
-        self.loose.as_deref_mut().expect("newly installed or existing rigid body")
+        self.motion.loose.as_deref_mut().expect("newly installed or existing rigid body")
     }
 
     /// Collect every force the older systems queued, so anything that can
     /// push an object can also wake a wreck.
     fn absorb_forces(&mut self) -> bool {
-        let Some(loose) = self.loose.as_mut() else { return false };
-        let push = self.physics.pending_velocity_change;
-        let rates = Vec3::new(self.shock.roll_rate, self.shock.yaw_rate, self.shock.pitch_rate) * HZ;
-        self.physics.pending_velocity_change = Vec3::ZERO;
-        self.shock.clear_rotation_rates();
+        let Some(loose) = self.motion.loose.as_mut() else { return false };
+        let push = self.motion.physics.pending_velocity_change;
+        let rates = Vec3::new(self.motion.shock.roll_rate, self.motion.shock.yaw_rate, self.motion.shock.pitch_rate) * HZ;
+        self.motion.physics.pending_velocity_change = Vec3::ZERO;
+        self.motion.shock.clear_rotation_rates();
         // Torque alone can wake a wreck. An invalid channel must never
         // corrupt a valid impulse on the other channel.
         let finite = |v: Vec3| if v.length_squared().is_finite() { v } else { Vec3::ZERO };
         let (push, rates) = (finite(push), finite(rates));
-        self.physics.last_velocity_change = push;
+        self.motion.physics.last_velocity_change = push;
         // A collapsed deck releases a stationary wreck without an impulse.
         // Wake it through the same path as an external push, with no added speed.
-        let lost_support = self.physics_motion.allow_to_fall && loose.asleep();
+        let lost_support = self.motion.physics_motion.allow_to_fall && loose.asleep();
         if !lost_support && push == Vec3::ZERO && rates == Vec3::ZERO {
             return !loose.asleep();
         }
@@ -62,28 +62,28 @@ impl Object {
     }
 
     pub(super) fn uses_loose_motion(&self) -> bool {
-        self.loose.is_some()
-            || (self.appearance.debris_draw.is_some() && self.physics.pending_velocity_change.length_squared() >= 1e-6 * HZ * HZ)
+        self.motion.loose.is_some()
+            || (self.display.appearance.debris_draw.is_some() && self.motion.physics.pending_velocity_change.length_squared() >= 1e-6 * HZ * HZ)
     }
 
     pub(super) fn needs_loose_step(&self) -> bool {
-        self.loose.as_ref().is_none_or(|body| !body.asleep())
-            || self.physics_motion.allow_to_fall
-            || self.physics.pending_velocity_change != Vec3::ZERO
-            || self.shock.roll_rate != 0.
-            || self.shock.yaw_rate != 0.
-            || self.shock.pitch_rate != 0.
+        self.motion.loose.as_ref().is_none_or(|body| !body.asleep())
+            || self.motion.physics_motion.allow_to_fall
+            || self.motion.physics.pending_velocity_change != Vec3::ZERO
+            || self.motion.shock.roll_rate != 0.
+            || self.motion.shock.yaw_rate != 0.
+            || self.motion.shock.pitch_rate != 0.
     }
 
     /// Pieces join the shared physics on the first force they receive.
     pub(super) fn admit_loose_body(&mut self) -> bool {
-        if self.loose.is_none() {
+        if self.motion.loose.is_none() {
             let size = (self.physics_get_mass() / 5.).p_cbrt().clamp(0.5, 3.);
             // OCL launch forces are authored per tick. Preserve their direction,
             // but keep a torn-off panel low and a heavy part near its source.
             let limit = 48. / size.max(0.8);
-            self.physics.pending_velocity_change = self.physics.pending_velocity_change.clamp_length_max(limit);
-            self.physics.pending_velocity_change.y = self.physics.pending_velocity_change.y.min(0.55 * limit);
+            self.motion.physics.pending_velocity_change = self.motion.physics.pending_velocity_change.clamp_length_max(limit);
+            self.motion.physics.pending_velocity_change.y = self.motion.physics.pending_velocity_change.y.min(0.55 * limit);
             self.set_loose(Vec3::new(2.3, 0.7, 1.5) * size);
         }
         self.absorb_forces()
@@ -99,12 +99,12 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        if !self.motion_rules.enhanced() || !self.frame.is_multiple_of(30) { return Ok(()); }
+        if !self.rules.motion_rules.enhanced() || !self.timing.frame.is_multiple_of(30) { return Ok(()); }
         // The roster is newest first, including when IDs are reused. Allocate
         // only for the excess and retire those pieces oldest first.
         let excess: Vec<_> = self.objects.candidates(Self::DEBRIS)
-            .filter(|(_, o)| o.appearance.debris_draw.is_some() && !o.collision.kill_when_resting_on_ground
-                && o.slow_death.is_none() && !o.status.destroyed)
+            .filter(|(_, o)| o.display.appearance.debris_draw.is_some() && !o.motion.collision.kill_when_resting_on_ground
+                && o.life.slow_death.is_none() && !o.status.destroyed)
             .skip(WRECKAGE_KEPT)
             .map(|(&id, _)| id)
             .collect();
@@ -125,7 +125,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(object) = self.objects.get(&id) else { return Ok(()) };
-        let Some(mut body) = object.loose.as_deref().copied() else { return Ok(()) };
+        let Some(mut body) = object.motion.loose.as_deref().copied() else { return Ok(()) };
         let start = object.get_transform_matrix();
         let (scale, mut turn, mut foot) = start.to_scale_rotation_translation();
         let from = foot;
@@ -134,13 +134,13 @@ impl GameLogic {
         let mass = object.physics_get_mass();
 
         let ground = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
-        let fallback = if object.pathfind_layer == ground { object.surface.ground_height } else { 0. };
+        let fallback = if object.motion.pathfind_layer == ground { object.motion.surface.ground_height } else { 0. };
         #[cfg(feature = "game_client")]
         let start_center = from + turn * (Vec3::Y * body.half.y);
         let landing = {
             // Hold one read loan for the tick. Each corner can be on a
             // different side of a bridge edge, even within one substep.
-            let terrain = crate::read_or_recover(self.world_services.terrain());
+            let terrain = crate::read_or_recover(self.services.world_services.terrain());
             let map = terrain.height_map();
             let geometry = map.has_height_map().then(|| terrain.geometry());
             let grid = &self.pathfinding_system.grid;
@@ -165,7 +165,7 @@ impl GameLogic {
                     }
                     GroundProbe::Corner { y } if y < height => {
                         let patch = ContactSurface::at(
-                            self.environment.ground_surface.as_ref(), &self.environment.landscape.ground, at, on_deck,
+                            self.battle.environment.ground_surface.as_ref(), &self.battle.environment.landscape.ground, at, on_deck,
                         );
                         Ground {
                             height,
@@ -195,44 +195,44 @@ impl GameLogic {
             (foot, turn) = (from, Quat::IDENTITY);
             body = Loose::new(body.half);
         }
-        let actor = object.visual_draw_identity_token.clone();
-        let birth = (object.visual_object_generation, self.visual_world_epoch);
+        let actor = object.display.visual_draw_identity_token.clone();
+        let birth = (object.display.visual_object_generation, self.view.visual_world_epoch);
         let center = foot + turn * (Vec3::Y * body.half.y);
         let (support_layer, support_y) = self.layer_below(foot.with_y(center.y), fallback, true);
         let asleep = body.asleep();
         let pose = glam::Mat4::from_scale_rotation_translation(scale, turn, foot);
-        self.set_owned_object_transform_with_effects(id, pose, self.frame, effects);
+        self.set_owned_object_transform_with_effects(id, pose, self.timing.frame, effects);
         let Some(object) = self.objects.get(&id) else { return Ok(()) };
-        if !std::sync::Arc::ptr_eq(&actor, &object.visual_draw_identity_token) {
+        if !std::sync::Arc::ptr_eq(&actor, &object.display.visual_draw_identity_token) {
             return Ok(());
         }
-        if object.pathfind_layer != support_layer {
+        if object.motion.pathfind_layer != support_layer {
             self.set_owned_pathfinder_layer(id, support_layer);
         }
         let Some(object) = self.objects.get_mut(&id) else { return Ok(()) };
-        let Some(rigid) = object.loose.as_deref_mut() else { return Ok(()) };
+        let Some(rigid) = object.motion.loose.as_deref_mut() else { return Ok(()) };
         *rigid = body;
         object.set_ground_height_residual(support_y, true);
         object.publish_loose_velocity();
-        object.physics_motion.allow_to_fall = false;
+        object.motion.physics_motion.allow_to_fall = false;
         // Scrap has no health of its own, so it is never "alive". What matters
         // is that it may go and has not begun to. Heavy pieces stay as cover.
         let finished = asleep
-            && object.appearance.debris_draw.is_some()
-            && object.collision.kill_when_resting_on_ground
-            && object.slow_death.is_none()
+            && object.display.appearance.debris_draw.is_some()
+            && object.motion.collision.kill_when_resting_on_ground
+            && object.life.slow_death.is_none()
             && !object.status.destroyed;
 
         if landing.speed > HEAVY_LANDING && mass >= 15. {
-            object.collision.landing_bounce.audio_pending = u32::from(!object.collision.landing_bounce.sound_name.is_empty()).into();
-            object.collision.landing_bounce.volume = (landing.speed / 60.).clamp(0.2, 1.);
+            object.motion.collision.landing_bounce.audio_pending = u32::from(!object.motion.collision.landing_bounce.sound_name.is_empty()).into();
+            object.motion.collision.landing_bounce.volume = (landing.speed / 60.).clamp(0.2, 1.);
             #[cfg(feature = "game_client")]
             if !landing.splash
                 && self.layer_below(landing.at.with_y(start_center.y.max(center.y)), fallback, true).0 == ground
             {
                 use generals_sim::environment::{Receiver, blast::SurfaceImpact};
                 let weight = (mass / 50.).clamp(0.3, 1.4);
-                self.frame_scratch.surface_impacts.push(SurfaceImpact::new(
+                self.work.frame_scratch.surface_impacts.push(SurfaceImpact::new(
                     landing.at, Receiver::Terrain, 6. + 5. * weight,
                     (landing.speed / 260. * weight).min(0.35),
                 ));
@@ -255,12 +255,12 @@ impl GameLogic {
     /// A blast moves the dead as it moves the living. The same pressure that
     /// wakes a wreck is what threw it in the first place.
     pub(in crate::game_logic) fn push_loose_bodies(&mut self, at: Vec3, radius: f32, damage: f32) {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let reach = 1.25 * radius.max(1.);
         for id in self.impact_candidates(at, reach) {
             let Some(object) = self.objects.get(&id) else { continue };
-            if object.loose.is_none() || object.appearance.drawable_hidden || object.contained_by.is_some()
-                || object.slow_death.as_ref().is_some_and(|d| d.begin_frame == frame)
+            if object.motion.loose.is_none() || object.display.appearance.drawable_hidden || object.transit.contained_by.is_some()
+                || object.life.slow_death.as_ref().is_some_and(|d| d.begin_frame == frame)
             {
                 continue;
             }
@@ -291,7 +291,7 @@ impl Object {
     /// Throw a loose body away from a blast that went off at `-away`. It is
     /// struck low and off center, which is what makes a hull roll over.
     pub(in crate::game_logic) fn throw_loose(&mut self, away: Vec3, speed: f32) {
-        if let Some(body) = self.loose.as_mut() {
+        if let Some(body) = self.motion.loose.as_mut() {
             body.blast(self.id.0, away, speed);
             self.publish_loose_velocity();
         }
@@ -309,11 +309,11 @@ mod tests {
     fn wreck(at: Vec3, velocity: Vec3) -> Object {
         let mut t = ThingTemplate::new("LoosePanel");
         t.add_kind_of(KindOf::Hulk);
-        t.geometry_info.authored = true;
-        t.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
-        t.geometry_info.major_radius = 1.;
-        t.geometry_info.minor_radius = 1.;
-        t.geometry_info.height = 2.;
+        t.geometry.geometry_info.authored = true;
+        t.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+        t.geometry.geometry_info.major_radius = 1.;
+        t.geometry.geometry_info.minor_radius = 1.;
+        t.geometry.geometry_info.height = 2.;
         let mut o = Object::new(t, WRECK, Team::USA);
         o.set_position(at);
         o.set_loose(Vec3::splat(0.5)).velocity = velocity;
@@ -322,9 +322,9 @@ mod tests {
 
     fn world(body: Object) -> GameLogic {
         let mut w = GameLogic::new();
-        w.motion_rules = MotionRules::Enhanced;
+        w.rules.motion_rules = MotionRules::Enhanced;
         w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
-        w.world_services.terrain().write().unwrap().height_map_mut()
+        w.services.world_services.terrain().write().unwrap().height_map_mut()
             .admit(41, 41, 0, vec![0; 41 * 41]).unwrap();
         w.objects.insert(WRECK, body);
         w
@@ -340,15 +340,15 @@ mod tests {
         deck.to_left = Vec3::new(100., 150., 12.);
         deck.to_right = Vec3::new(200., 150., 12.);
         if destroyed { deck.cur_damage_state = BodyDamageType::Rubble; }
-        w.world_services.terrain().write().unwrap()
+        w.services.world_services.terrain().write().unwrap()
             .prepend_bridge_on_layer(deck, "Span".into(), PathfindLayerEnum::Bridge1);
         let (layer, height) = w.layer_below(at, 0., true);
         let o = w.objects.get_mut(&WRECK).unwrap();
-        o.pathfind_layer = layer;
+        o.motion.pathfind_layer = layer;
         o.set_ground_height_residual(height, true);
         w.step_loose_body(WRECK, &mut Default::default()).unwrap();
         let o = &w.objects[&WRECK];
-        (o.get_position(), o.physical_velocity(), o.pathfind_layer, o.surface.ground_height)
+        (o.get_position(), o.physical_velocity(), o.motion.pathfind_layer, o.motion.surface.ground_height)
     }
 
     #[test]
@@ -388,8 +388,8 @@ mod tests {
         let at = Vec3::new(120., 12., 100.);
         let mut body = wreck(at, Vec3::ZERO);
         body.set_ground_height_residual(at.y, true);
-        body.pathfind_layer = PathfindLayerEnum::Bridge1 as u8;
-        body.loose.as_mut().unwrap().rest();
+        body.motion.pathfind_layer = PathfindLayerEnum::Bridge1 as u8;
+        body.motion.loose.as_mut().unwrap().rest();
         let mut w = world(body);
         w.integrate_owned_physics_motion_with_effects(&mut Default::default()).unwrap();
         assert_eq!(w.objects[&WRECK].get_position(), at);
@@ -397,35 +397,35 @@ mod tests {
 
         // The span's death callback changes layer and releases the body.
         w.set_owned_pathfinder_layer(WRECK, PathfindLayerEnum::Ground as u8);
-        w.objects.get_mut(&WRECK).unwrap().physics_motion.allow_to_fall = true;
+        w.objects.get_mut(&WRECK).unwrap().motion.physics_motion.allow_to_fall = true;
         w.integrate_owned_physics_motion_with_effects(&mut Default::default()).unwrap();
         let falling = &w.objects[&WRECK];
         assert!(falling.get_position().y < at.y);
-        assert_eq!(falling.surface.ground_height, 0.);
+        assert_eq!(falling.motion.surface.ground_height, 0.);
         assert!(falling.physical_velocity().y < 0.);
         assert_eq!(falling.physical_velocity().with_y(0.), Vec3::ZERO);
-        assert_eq!(falling.physics.pending_velocity_change, Vec3::ZERO);
-        assert!(!falling.physics_motion.allow_to_fall);
+        assert_eq!(falling.motion.physics.pending_velocity_change, Vec3::ZERO);
+        assert!(!falling.motion.physics_motion.allow_to_fall);
         assert!(falling.needs_loose_step());
     }
 
     #[test]
     fn pure_torque_and_small_pushes_each_wake_a_wreck_once() {
         let mut o = wreck(Vec3::ZERO, Vec3::ZERO);
-        o.loose.as_mut().unwrap().rest();
+        o.motion.loose.as_mut().unwrap().rest();
         assert!(!o.needs_loose_step());
-        o.shock.yaw_rate = 0.1;
+        o.motion.shock.yaw_rate = 0.1;
         assert!(o.admit_loose_body());
-        assert_eq!(o.loose.as_ref().unwrap().spin, Vec3::Y * 3.);
-        assert_eq!(o.shock.yaw_rate, 0.);
-        o.loose.as_mut().unwrap().rest();
-        o.physics.pending_velocity_change = Vec3::X * 0.5;
-        o.shock.pitch_rate = f32::INFINITY;
+        assert_eq!(o.motion.loose.as_ref().unwrap().spin, Vec3::Y * 3.);
+        assert_eq!(o.motion.shock.yaw_rate, 0.);
+        o.motion.loose.as_mut().unwrap().rest();
+        o.motion.physics.pending_velocity_change = Vec3::X * 0.5;
+        o.motion.shock.pitch_rate = f32::INFINITY;
         assert!(o.admit_loose_body());
         assert!(o.admit_loose_body());
         assert_eq!(o.physical_velocity(), Vec3::X * 0.5);
-        assert!(o.loose.as_ref().unwrap().valid());
-        assert_eq!(o.physics.pending_velocity_change, Vec3::ZERO);
+        assert!(o.motion.loose.as_ref().unwrap().valid());
+        assert_eq!(o.motion.physics.pending_velocity_change, Vec3::ZERO);
     }
 
     #[test]
@@ -478,11 +478,11 @@ mod tests {
         let mut w = world(wreck(Vec3::new(100., 4., 100.), Vec3::new(90., 0., 60.)));
         let mut t = ThingTemplate::new("Wall");
         t.set_health(100.).add_kind_of(KindOf::Structure).add_kind_of(KindOf::Immobile);
-        t.geometry_info.authored = true;
-        t.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
-        t.geometry_info.major_radius = 1.;
-        t.geometry_info.minor_radius = 8.;
-        t.geometry_info.height = 15.;
+        t.geometry.geometry_info.authored = true;
+        t.geometry.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+        t.geometry.geometry_info.major_radius = 1.;
+        t.geometry.geometry_info.minor_radius = 8.;
+        t.geometry.geometry_info.height = 15.;
         let mut wall = Object::new(t, ObjectId(82), Team::USA);
         let p = Vec3::new(103.5, 0., 100.);
         wall.set_position(p);
@@ -503,7 +503,7 @@ mod tests {
         w.objects.get_mut(&WRECK).unwrap().set_position(Vec3::new(101.75, 4., 100.));
         assert!(w.apply_immobile_collide_bounce(WRECK, ObjectId(82), 1.).unwrap());
         let o = &w.objects[&WRECK];
-        assert_eq!(o.physics.pending_velocity_change, Vec3::ZERO);
+        assert_eq!(o.motion.physics.pending_velocity_change, Vec3::ZERO);
         assert_eq!(o.movement.velocity, v);
         assert_eq!(o.physical_velocity(), v);
     }
@@ -515,7 +515,7 @@ mod tests {
             let map: Vec<_> = (0..41 * 41).map(|i| {
                 if i % 41 < 10 { left as u8 } else { right as u8 }
             }).collect();
-            w.environment.ground_surface = Some(GroundSurface::new(41, 0, map.into()));
+            w.battle.environment.ground_surface = Some(GroundSurface::new(41, 0, map.into()));
             w.step_loose_body(WRECK, &mut Default::default()).unwrap();
             w.objects[&WRECK].physical_velocity()
         };

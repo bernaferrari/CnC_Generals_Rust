@@ -73,7 +73,7 @@ fn run_case(
     // Replacing the catalog entry with a fresh ThingTemplate would strip its
     // receiving Object identity; creation would then correctly reconstruct the
     // authored INI row and discard these programmatic inputs.
-    let attacker = world.templates.get_mut(&attacker_name).unwrap();
+    let attacker = world.definitions.templates.get_mut(&attacker_name).unwrap();
     attacker
         .set_health(360.0)
         .add_kind_of(KindOf::Selectable)
@@ -126,7 +126,7 @@ fn run_case(
             0.0
         }
     };
-    let target = world.templates.get_mut(&target_name).unwrap();
+    let target = world.definitions.templates.get_mut(&target_name).unwrap();
     target
         .set_health(240.0)
         .add_kind_of(KindOf::Selectable)
@@ -152,21 +152,21 @@ fn run_case(
     let admitted = world.get_objects().lookup(&attacker_id).unwrap();
     let expected_name = (!matches!(binding, Binding::Unnamed)).then_some(rule_name.as_str());
     assert_eq!(admitted.weapon_name_for_slot(0), expected_name);
-    let weapon = admitted.weapon.as_ref().unwrap();
+    let weapon = admitted.armament.weapon.as_ref().unwrap();
     assert_eq!(weapon.damage, 25.0);
     assert_eq!(weapon.range, 100.0);
     assert_eq!(weapon.reload_time, reload_time);
     assert_eq!(weapon.projectile_speed, speed);
     assert_eq!(weapon.splash_radius, radius);
     assert_eq!(weapon.last_fire_time, 0.0);
-    assert_eq!(admitted.firing.fire_intent_count, 0);
+    assert_eq!(admitted.armament.firing.fire_intent_count, 0);
     assert_eq!(admitted.weapon_discharge_marker().sequence, 0);
     assert!(
         world
             .get_objects()
             .lookup(&target_id)
             .unwrap()
-            .weapon
+            .armament.weapon
             .is_none()
     );
     println!(
@@ -236,24 +236,24 @@ fn run_case(
             .find(|object| object.id == target_id)
             .unwrap();
         assert_eq!(trace.frame, frame);
-        assert_eq!(traced.health, victim.health.current);
+        assert_eq!(traced.health, victim.active_body_ledger.health.current);
         assert_eq!(shooter.weapon_name_for_slot(0), expected_name);
         assert_eq!(victim.get_position(), Vec3::new(10.0, 0.0, 0.0));
         println!(
             "state {label}: frame={frame} ai={:?} target={:?} substate={:?} can_fire={} can_attack={} cannot_attack={} orientation={} rel={:?} aim={:?} turret={}",
             shooter.ai_state(),
-            shooter.target,
+            shooter.targeting.target,
             shooter.attack_substate(),
             shooter.can_fire(frame as f32 / 30.0),
             shooter.can_attack(),
             world.cannot_possibly_attack_object(attacker_id, target_id, false),
             shooter.get_orientation(),
-            shooter.selected_weapon_slot().map(|_slot| shooter.relative_angle_2d_to(victim.get_position())),
-            shooter.selected_weapon_slot().map(|slot| shooter.aim_delta_for_slot(slot)),
-            shooter.selected_weapon_slot().is_some_and(|slot| shooter.is_weapon_slot_on_turret(slot))
+            shooter.armament.selected_slot().map(|_slot| shooter.relative_angle_2d_to(victim.get_position())),
+            shooter.armament.selected_slot().map(|slot| shooter.aim_delta_for_slot(slot)),
+            shooter.armament.selected_slot().is_some_and(|slot| shooter.is_weapon_slot_on_turret(slot))
         );
         let previous_shots = observations.last().unwrap().shots;
-        let shots = shooter.firing.fire_intent_count;
+        let shots = shooter.armament.firing.fire_intent_count;
         let marker = shooter.weapon_discharge_marker();
         assert_eq!(marker.sequence, u64::from(shots));
         assert!(shots == previous_shots || shots == previous_shots + 1);
@@ -264,10 +264,10 @@ fn run_case(
         }
         println!(
             "trace {label}: frame={frame} shots={shots} marker={marker:?} last_fire_frame={} last_fire_time={} target_health={} damage_type={:?} crc={:08x}",
-            shooter.firing.last_fire_frame,
-            shooter.weapon.as_ref().unwrap().last_fire_time,
+            shooter.armament.firing.last_fire_frame,
+            shooter.armament.weapon.as_ref().unwrap().last_fire_time,
             traced.health,
-            victim.last_damage_info_type,
+            victim.active_body_ledger.last_damage_info_type,
             trace.crc
         );
         if discharge_frames.len() == 1 && shots > previous_shots && arrival_delay > 0 {
@@ -294,7 +294,7 @@ fn run_case(
             frame,
             shots,
             health: traced.health,
-            damage_type: victim.last_damage_info_type,
+            damage_type: victim.active_body_ledger.last_damage_info_type,
         });
     }
     assert!(

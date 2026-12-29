@@ -26,7 +26,7 @@ impl GameLogic {
         self.set_registered_object_position_with_effects(
             unit_id,
             next,
-            self.frame,
+            self.timing.frame,
             presentation_effects,
         );
     }
@@ -54,7 +54,7 @@ impl GameLogic {
         let Some(container_id_birth) = self
             .objects
             .get(&container_id)
-            .map(|object| std::sync::Arc::downgrade(&object.visual_draw_identity_token))
+            .map(|object| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token))
         else {
             return Ok(false);
         };
@@ -80,7 +80,7 @@ impl GameLogic {
         };
         let yaw = container.get_orientation();
         let building_pos = container.get_position();
-        let seed = unit_id.0.wrapping_add(self.frame);
+        let seed = unit_id.0.wrapping_add(self.timing.frame);
 
         if evac == 1 || evac == 2 {
             let (start, mut end) =
@@ -92,7 +92,7 @@ impl GameLogic {
             Self::set_owned_containment_in_parts(
                 &mut self.objects,
                 &mut self.partition_manager,
-                &mut self.ai_groups,
+                &mut self.roster.ai_groups,
                 &mut self.pathfinding_system,
                 containment_actor_id,
                 None,
@@ -102,19 +102,19 @@ impl GameLogic {
                 .objects
                 .get_mut(&containment_actor_id)
                 .expect("containment operation preserves this birth");
-            p.target = None;
+            p.targeting.target = None;
             let _ = p;
             if !self.set_owned_object_position_with_effects(
                 containment_actor_id,
                 start,
-                self.frame,
+                self.timing.frame,
                 presentation_effects,
             ) {
                 return Ok(false);
             }
             if !self.objects.get(&container_id).is_some_and(|object| {
                 container_id_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.visual_draw_identity_token,
+                    &object.display.visual_draw_identity_token,
                 ))
             }) {
                 return Ok(false);
@@ -132,21 +132,21 @@ impl GameLogic {
             p.movement.path.clear();
             p.movement.path.push(end);
             p.movement.path_cursor = p.movement.path.cursor_start();
-            p.navigation.is_attack_path = false;
-            p.collision.can_path_through_units = false;
+            p.motion.navigation.is_attack_path = false;
+            p.motion.collision.can_path_through_units = false;
             p.orders.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
             p.refresh_follow_path_extra_distance();
-            p.set_adjust_destinations(!p.locomotor.ultra_accurate);
+            p.set_adjust_destinations(!p.motion.locomotor.ultra_accurate);
             p.set_destination_with_operation(
                 end,
-                &mut self.feedback.movement_events.writer(self.frame),
+                &mut self.feedback.movement_events.writer(self.timing.frame),
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
+                self.timing.frame,
                 &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
             p.set_ai_state(
                 AIState::Moving,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             p.status.moving = true;
@@ -159,12 +159,12 @@ impl GameLogic {
                 }
             }
             let end = {
-                let owner = self.world_services.terrain();
+                let owner = self.services.world_services.terrain();
                 let loan = crate::read_or_recover(owner);
                 let ground = PathfindingGround::for_terrain(
                     loan.geometry(),
-                    self.map_load.map_loaded,
-                    self.terrain.as_ref(),
+                    self.scenario.map_load.map_loaded,
+                    self.battle.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );
                 garrison_evac_burst_end(start, major, &self.pathfinding_system.grid, &ground)
@@ -176,7 +176,7 @@ impl GameLogic {
             Self::set_owned_containment_in_parts(
                 &mut self.objects,
                 &mut self.partition_manager,
-                &mut self.ai_groups,
+                &mut self.roster.ai_groups,
                 &mut self.pathfinding_system,
                 containment_actor_id,
                 None,
@@ -186,20 +186,20 @@ impl GameLogic {
                 .objects
                 .get_mut(&containment_actor_id)
                 .expect("containment operation preserves this birth");
-            p.target = None;
+            p.targeting.target = None;
             if enclosing {
                 let _ = p;
                 if !self.set_owned_object_position_with_effects(
                     containment_actor_id,
                     start,
-                    self.frame,
+                    self.timing.frame,
                     presentation_effects,
                 ) {
                     return Ok(false);
                 }
                 if !self.objects.get(&container_id).is_some_and(|object| {
                     container_id_birth.ptr_eq(&std::sync::Arc::downgrade(
-                        &object.visual_draw_identity_token,
+                        &object.display.visual_draw_identity_token,
                     ))
                 }) {
                     return Ok(false);
@@ -213,21 +213,21 @@ impl GameLogic {
             p.movement.path.clear();
             p.movement.path.push(end);
             p.movement.path_cursor = p.movement.path.cursor_start();
-            p.navigation.is_attack_path = false;
-            p.collision.can_path_through_units = false;
+            p.motion.navigation.is_attack_path = false;
+            p.motion.collision.can_path_through_units = false;
             p.orders.last_command_source = crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
             p.refresh_follow_path_extra_distance();
-            p.set_adjust_destinations(!p.locomotor.ultra_accurate);
+            p.set_adjust_destinations(!p.motion.locomotor.ultra_accurate);
             p.set_destination_with_operation(
                 end,
-                &mut self.feedback.movement_events.writer(self.frame),
+                &mut self.feedback.movement_events.writer(self.timing.frame),
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
+                self.timing.frame,
                 &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
             p.set_ai_state(
                 AIState::Moving,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             p.status.moving = true;
@@ -242,7 +242,7 @@ impl GameLogic {
         }
         // C++ GarrisonContain::onRemoving setSafeOcclusionFrame(frame + OcclusionDelay).
         if let Some(p) = self.objects.get_mut(&unit_id) {
-            p.stamp_safe_occlusion_frame(self.frame);
+            p.stamp_safe_occlusion_frame(self.timing.frame);
         }
 
         // set_destination → move_to already records the goal.

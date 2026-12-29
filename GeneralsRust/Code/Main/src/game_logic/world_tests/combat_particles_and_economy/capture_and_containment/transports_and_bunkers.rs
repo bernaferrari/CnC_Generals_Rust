@@ -18,7 +18,7 @@ fn transport_enter_sets_docked_state_and_capacity() {
     // (ShroudManager::clear_all "multiplayer match initialization"), so this
     // fixture resets it to the fresh-process state before gating paths run.
     game_logic
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .expect("shroud")
@@ -48,7 +48,7 @@ fn transport_enter_sets_docked_state_and_capacity() {
         AIState::Entering,
         "Enter command must start residual transport enter"
     );
-    assert_eq!(infantry.target, Some(transport_id));
+    assert_eq!(infantry.targeting.target, Some(transport_id));
 
     game_logic
         .update_ai(&[infantry_id, transport_id], 1.0 / 30.0)
@@ -70,7 +70,7 @@ fn transport_enter_sets_docked_state_and_capacity() {
         AIState::Docked,
         "infantry must be Docked after transport residual load"
     );
-    assert_eq!(infantry.contained_by, Some(transport_id));
+    assert_eq!(infantry.transit.contained_by, Some(transport_id));
     assert!(!infantry.can_move(), "loaded units cannot move freely");
     assert_eq!(game_logic.transport_loads(), 1);
     assert_eq!(
@@ -102,7 +102,7 @@ fn transport_load_two_unload_both_free() {
     // (ShroudManager::clear_all "multiplayer match initialization"), so this
     // fixture resets it to the fresh-process state before gating paths run.
     game_logic
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .expect("shroud")
@@ -111,7 +111,7 @@ fn transport_load_two_unload_both_free() {
     for unit_id in [unit_a, unit_b] {
         {
             let unit = game_logic.host_object_mut(unit_id).expect("unit mut");
-            unit.target = Some(transport_id);
+            unit.targeting.target = Some(transport_id);
             unit.set_ai_state(
                 AIState::Entering,
                 0,
@@ -137,7 +137,7 @@ fn transport_load_two_unload_both_free() {
     for unit_id in [unit_a, unit_b] {
         let unit = game_logic.host_object(unit_id).expect("loaded unit");
         assert_eq!(unit.ai_state(), AIState::Docked);
-        assert_eq!(unit.contained_by, Some(transport_id));
+        assert_eq!(unit.transit.contained_by, Some(transport_id));
         assert!(!unit.can_move());
     }
 
@@ -153,7 +153,7 @@ fn transport_load_two_unload_both_free() {
     game_logic.process_commands();
     for unit_id in [unit_a, unit_b] {
         assert_eq!(game_logic.host_object(unit_id).unwrap().ai_state(), AIState::Exiting);
-        assert_eq!(game_logic.host_object(unit_id).unwrap().contained_by, Some(transport_id));
+        assert_eq!(game_logic.host_object(unit_id).unwrap().transit.contained_by, Some(transport_id));
     }
     game_logic.update_ai(&[unit_a, unit_b], 1.0 / 30.0).unwrap();
 
@@ -176,8 +176,8 @@ fn transport_load_two_unload_both_free() {
             AIState::Moving,
             "unloaded unit must walk its exit path (C++ aiFollowPath)"
         );
-        assert!(unit.contained_by.is_none(), "contained_by must clear");
-        assert!(unit.target.is_none());
+        assert!(unit.transit.contained_by.is_none(), "contained_by must clear");
+        assert!(unit.targeting.target.is_none());
         assert!(unit.can_move(), "unloaded unit must be free to move");
     }
 
@@ -210,7 +210,7 @@ fn transport_exit_command_unloads_all() {
     // (ShroudManager::clear_all "multiplayer match initialization"), so this
     // fixture resets it to the fresh-process state before gating paths run.
     game_logic
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .expect("shroud")
@@ -218,7 +218,7 @@ fn transport_exit_command_unloads_all() {
     for unit_id in [unit_a, unit_b] {
         {
             let unit = game_logic.host_object_mut(unit_id).unwrap();
-            unit.target = Some(transport_id);
+            unit.targeting.target = Some(transport_id);
             unit.set_ai_state(
                 AIState::Entering,
                 0,
@@ -248,7 +248,7 @@ fn transport_exit_command_unloads_all() {
     game_logic.process_commands();
     for unit_id in [unit_a, unit_b] {
         assert_eq!(game_logic.host_object(unit_id).unwrap().ai_state(), AIState::Exiting);
-        assert_eq!(game_logic.host_object(unit_id).unwrap().contained_by, Some(transport_id));
+        assert_eq!(game_logic.host_object(unit_id).unwrap().transit.contained_by, Some(transport_id));
     }
     game_logic.update_ai(&[unit_a, unit_b], 1.0 / 30.0).unwrap();
 
@@ -278,7 +278,7 @@ fn transport_capacity_full_rejects_enter() {
     // (ShroudManager::clear_all "multiplayer match initialization"), so this
     // fixture resets it to the fresh-process state before gating paths run.
     game_logic
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .expect("shroud")
@@ -289,7 +289,7 @@ fn transport_capacity_full_rejects_enter() {
         .expect("first");
     {
         let unit = game_logic.host_object_mut(first_id).unwrap();
-        unit.target = Some(transport_id);
+        unit.targeting.target = Some(transport_id);
         unit.set_ai_state(
             AIState::Entering,
             0,
@@ -329,7 +329,7 @@ fn transport_capacity_full_rejects_enter() {
         AIState::Entering,
         "full transport must reject Enter"
     );
-    assert_ne!(second.target, Some(transport_id));
+    assert_ne!(second.targeting.target, Some(transport_id));
     assert_eq!(
         game_logic
             .host_object(transport_id)
@@ -356,7 +356,7 @@ fn overlord_bunker_without_bunker_rejects_enter() {
         overlord.is_overlord_style_container(),
         "TestOverlord must mark overlord-style residual"
     );
-    assert!(overlord.passengers.overlord_portable_occupant.is_none());
+    assert!(overlord.transit.passengers.overlord_portable_occupant.is_none());
     assert!(
         overlord.can_contain(),
         "unupgraded Overlord retains its literal portable payload interface"
@@ -382,7 +382,7 @@ fn overlord_bunker_without_bunker_rejects_enter() {
         AIState::Entering,
         "enter must be rejected without bunker residual"
     );
-    assert_ne!(infantry.target, Some(overlord_id));
+    assert_ne!(infantry.targeting.target, Some(overlord_id));
     assert_eq!(game_logic.overlord_bunker_enters(), 0);
 }
 
@@ -400,7 +400,7 @@ fn overlord_bunker_enter_sets_docked_state_and_capacity() {
     let payload_id = game_logic
         .host_object(overlord_id)
         .unwrap()
-        .passengers.overlord_portable_occupant
+        .transit.passengers.overlord_portable_occupant
         .unwrap();
     let infantry_id = game_logic
         .create_object("TestInfantry", Team::China, Vec3::new(2.0, 0.0, 0.0))
@@ -436,7 +436,7 @@ fn overlord_bunker_enter_sets_docked_state_and_capacity() {
         AIState::Entering,
         "Enter command must start residual Overlord bunker enter"
     );
-    assert_eq!(infantry.target, Some(overlord_id));
+    assert_eq!(infantry.targeting.target, Some(overlord_id));
 
     game_logic
         .update_ai(&[infantry_id, overlord_id], 1.0 / 30.0)
@@ -460,7 +460,7 @@ fn overlord_bunker_enter_sets_docked_state_and_capacity() {
         AIState::Docked,
         "infantry must be Docked after Overlord bunker residual load"
     );
-    assert_eq!(infantry.contained_by, Some(payload_id));
+    assert_eq!(infantry.transit.contained_by, Some(payload_id));
     assert!(!infantry.can_move(), "loaded units cannot move freely");
     assert_eq!(game_logic.overlord_bunker_enters(), 1);
     assert_eq!(
@@ -486,14 +486,14 @@ fn overlord_bunker_payload_sink_does_not_transfer_ordinary_infantry_experience()
     let payload_id = game_logic
         .host_object(overlord_id)
         .unwrap()
-        .passengers.overlord_portable_occupant
+        .transit.passengers.overlord_portable_occupant
         .unwrap();
     let infantry_id = game_logic
         .create_object("TestInfantry", Team::China, Vec3::new(2.0, 0.0, 0.0))
         .expect("infantry");
     {
         let overlord = game_logic.host_object_mut(overlord_id).expect("overlord");
-        overlord.template_mut().is_trainable = true;
+        overlord.template_mut().veterancy.is_trainable = true;
     }
 
     game_logic.queue_command(GameCommand {
@@ -513,7 +513,7 @@ fn overlord_bunker_payload_sink_does_not_transfer_ordinary_infantry_experience()
 
     let infantry = game_logic.host_object(infantry_id).expect("rider");
     assert_eq!(
-        infantry.experience_sink, None,
+        infantry.veterancy.experience_sink, None,
         "TransportContain infantry do not inherit the outer payload experience sink"
     );
 
@@ -521,33 +521,33 @@ fn overlord_bunker_payload_sink_does_not_transfer_ordinary_infantry_experience()
         .host_object_mut(infantry_id)
         .unwrap()
         .template_mut()
-        .is_trainable = true;
+        .veterancy.is_trainable = true;
     game_logic.award_experience(infantry_id, 40.0);
     let infantry = game_logic.host_object(infantry_id).expect("rider after xp");
     let overlord = game_logic.host_object(overlord_id).expect("tank after xp");
     assert_eq!(
-        infantry.experience.current, 40.0,
+        infantry.veterancy.experience.current, 40.0,
         "ordinary bunker infantry retain their kill XP"
     );
     assert_eq!(
-        overlord.experience.current, 0.0,
+        overlord.veterancy.experience.current, 0.0,
         "tank receives payload XP, not ordinary infantry XP"
     );
     assert_eq!(
-        game_logic.host_object(payload_id).unwrap().experience_sink,
+        game_logic.host_object(payload_id).unwrap().veterancy.experience_sink,
         Some(overlord_id)
     );
     game_logic
         .host_object_mut(payload_id)
         .unwrap()
         .template_mut()
-        .is_trainable = true;
+        .veterancy.is_trainable = true;
     game_logic.award_experience(payload_id, 20.0);
     assert_eq!(
         game_logic
             .host_object(overlord_id)
             .unwrap()
-            .experience
+            .veterancy.experience
             .current,
         20.0
     );
@@ -564,7 +564,7 @@ fn overlord_bunker_load_two_unload_both_free() {
     let payload_id = game_logic
         .host_object(overlord_id)
         .unwrap()
-        .passengers.overlord_portable_occupant
+        .transit.passengers.overlord_portable_occupant
         .unwrap();
 
     let unit_a = game_logic
@@ -580,7 +580,7 @@ fn overlord_bunker_load_two_unload_both_free() {
     // (ShroudManager::clear_all "multiplayer match initialization"), so this
     // fixture resets it to the fresh-process state before gating paths run.
     game_logic
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .expect("shroud")
@@ -588,7 +588,7 @@ fn overlord_bunker_load_two_unload_both_free() {
     for unit_id in [unit_a, unit_b] {
         {
             let unit = game_logic.host_object_mut(unit_id).expect("unit mut");
-            unit.target = Some(overlord_id);
+            unit.targeting.target = Some(overlord_id);
             unit.set_ai_state(
                 AIState::Entering,
                 0,
@@ -629,7 +629,7 @@ fn overlord_bunker_load_two_unload_both_free() {
     for unit_id in [unit_a, unit_b] {
         let unit = game_logic.host_object(unit_id).expect("loaded unit");
         assert_eq!(unit.ai_state(), AIState::Docked);
-        assert_eq!(unit.contained_by, Some(payload_id));
+        assert_eq!(unit.transit.contained_by, Some(payload_id));
         assert!(!unit.can_move());
     }
 
@@ -645,7 +645,7 @@ fn overlord_bunker_load_two_unload_both_free() {
     game_logic.process_commands();
     for unit_id in [unit_a, unit_b] {
         assert_eq!(game_logic.host_object(unit_id).unwrap().ai_state(), AIState::Exiting);
-        assert_eq!(game_logic.host_object(unit_id).unwrap().contained_by, Some(payload_id));
+        assert_eq!(game_logic.host_object(unit_id).unwrap().transit.contained_by, Some(payload_id));
     }
     game_logic.update_ai(&[unit_a, unit_b], 1.0 / 30.0).unwrap();
 
@@ -670,8 +670,8 @@ fn overlord_bunker_load_two_unload_both_free() {
             AIState::Moving,
             "unloaded unit must walk its exit path (C++ aiFollowPath)"
         );
-        assert!(unit.contained_by.is_none(), "contained_by must clear");
-        assert!(unit.target.is_none());
+        assert!(unit.transit.contained_by.is_none(), "contained_by must clear");
+        assert!(unit.targeting.target.is_none());
         assert!(unit.can_move(), "unloaded unit must be free to move");
     }
 
@@ -699,7 +699,7 @@ fn overlord_bunker_capacity_full_rejects_enter() {
     let payload_id = game_logic
         .host_object(overlord_id)
         .unwrap()
-        .passengers.overlord_portable_occupant
+        .transit.passengers.overlord_portable_occupant
         .unwrap();
 
     let first_id = game_logic
@@ -707,7 +707,7 @@ fn overlord_bunker_capacity_full_rejects_enter() {
         .expect("first");
     {
         let unit = game_logic.host_object_mut(first_id).unwrap();
-        unit.target = Some(overlord_id);
+        unit.targeting.target = Some(overlord_id);
         unit.set_ai_state(
             AIState::Entering,
             0,
@@ -747,7 +747,7 @@ fn overlord_bunker_capacity_full_rejects_enter() {
         AIState::Entering,
         "full Overlord bunker residual must reject Enter"
     );
-    assert_ne!(second.target, Some(overlord_id));
+    assert_ne!(second.targeting.target, Some(overlord_id));
     assert_eq!(
         game_logic
             .host_object(payload_id)
@@ -767,7 +767,7 @@ fn overlord_bunker_rejects_vehicle_enter() {
     let payload_id = game_logic
         .host_object(overlord_id)
         .unwrap()
-        .passengers.overlord_portable_occupant
+        .transit.passengers.overlord_portable_occupant
         .unwrap();
     let tank_id = game_logic
         .create_object("TestTank", Team::China, Vec3::new(2.0, 0.0, 0.0))

@@ -26,7 +26,7 @@ fn contain_pair(logic: &mut GameLogic, transport: ObjectId, pax: ObjectId) {
         let t = logic.host_object_mut(transport).unwrap();
         assert!(t.add_occupant(pax));
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (p, partition) = logic.host_object_and_partition_mut(pax).unwrap();
         p.set_contained_by_with_partition_owner(Some(transport), true, partition);
@@ -75,13 +75,13 @@ fn execute_exit_unloads_only_the_selected_occupant() {
             tpl.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
         }
         if transport {
-            tpl.contain_module = ContainModuleMetadata {
+            tpl.transport.contain_module = ContainModuleMetadata {
                 kind: ContainModuleKind::Transport,
                 slots: Some(5),
                 ..Default::default()
             };
         }
-        logic.templates.insert(name.to_string(), tpl);
+        logic.definitions.templates.insert(name.to_string(), tpl);
     }
     let transport = logic
         .create_object("EXIT_T", Team::USA, Vec3::ZERO)
@@ -99,13 +99,13 @@ fn execute_exit_unloads_only_the_selected_occupant() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_exit(&[a]).unwrap() == CommandResult::Success);
     }
-    assert_eq!(logic.host_object(a).unwrap().contained_by, Some(transport));
+    assert_eq!(logic.host_object(a).unwrap().transit.contained_by, Some(transport));
     assert_eq!(logic.host_object(a).unwrap().ai_state(), AIState::Exiting);
     logic.update_ai(&[a], 1.0 / 30.0).unwrap();
     let remaining = logic.host_object(transport).unwrap().contained_units();
     assert_eq!(remaining, vec![b], "EXIT must leave the unclicked occupant");
-    assert!(logic.host_object(a).unwrap().contained_by.is_none());
-    assert_eq!(logic.host_object(b).unwrap().contained_by, Some(transport));
+    assert!(logic.host_object(a).unwrap().transit.contained_by.is_none());
+    assert_eq!(logic.host_object(b).unwrap().transit.contained_by, Some(transport));
 }
 
 #[test]
@@ -115,12 +115,12 @@ fn execute_combat_drop_uses_hover_not_land_evac() {
     t.add_kind_of(KindOf::Aircraft);
     t.add_kind_of(KindOf::Selectable);
     t.set_health(200.0);
-    logic.templates.insert("CD_T".to_string(), t);
+    logic.definitions.templates.insert("CD_T".to_string(), t);
     let mut p = ThingTemplate::new("CD_P");
     p.add_kind_of(KindOf::Infantry);
     p.add_kind_of(KindOf::Selectable);
     p.set_health(100.0);
-    logic.templates.insert("CD_P".to_string(), p);
+    logic.definitions.templates.insert("CD_P".to_string(), p);
     let transport = logic
         .create_object("CD_T", Team::USA, Vec3::new(0.0, 100.0, 0.0))
         .unwrap();
@@ -133,7 +133,7 @@ fn execute_combat_drop_uses_hover_not_land_evac() {
         t.install_combat_chinook_transport(frame);
         let _ = t.add_occupant(pax);
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (p, fixture_partition_p) = logic.host_object_and_partition_mut(pax).unwrap();
         p.set_contained_by_with_partition_owner(Some(transport), true, fixture_partition_p);
@@ -152,7 +152,7 @@ fn execute_combat_drop_uses_hover_not_land_evac() {
     }
     let t = logic.host_object(transport).unwrap();
     assert!(t.transport_movement().pending_evacuate);
-    let ai = t.chinook_ai.as_ref().expect("chinook_ai");
+    let ai = t.aircraft.chinook_ai.as_ref().expect("chinook_ai");
     assert_eq!(
         ai.state,
         generals_sim::chinook::ChinookAiState::MoveToCombatDrop
@@ -162,7 +162,7 @@ fn execute_combat_drop_uses_hover_not_land_evac() {
         generals_sim::chinook::ChinookFlightStatus::Landing
     );
     assert!(
-        logic.host_object(pax).unwrap().contained_by.is_some(),
+        logic.host_object(pax).unwrap().transit.contained_by.is_some(),
         "passengers stay aboard until hover rappel"
     );
 }
@@ -180,12 +180,12 @@ fn execute_combat_drop_plays_voice_combat_drop() {
     t.add_kind_of(KindOf::Aircraft);
     t.add_kind_of(KindOf::Selectable);
     t.set_health(200.0);
-    logic.templates.insert("CD_VOICE".to_string(), t);
+    logic.definitions.templates.insert("CD_VOICE".to_string(), t);
     let mut p = ThingTemplate::new("CD_VOICE_P");
     p.add_kind_of(KindOf::Infantry);
     p.add_kind_of(KindOf::Selectable);
     p.set_health(100.0);
-    logic.templates.insert("CD_VOICE_P".to_string(), p);
+    logic.definitions.templates.insert("CD_VOICE_P".to_string(), p);
     let transport = logic
         .create_object("CD_VOICE", Team::USA, Vec3::new(0.0, 100.0, 0.0))
         .unwrap();
@@ -198,7 +198,7 @@ fn execute_combat_drop_plays_voice_combat_drop() {
         t.install_combat_chinook_transport(frame);
         let _ = t.add_occupant(pax);
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (p, fixture_partition_p) = logic.host_object_and_partition_mut(pax).unwrap();
         p.set_contained_by_with_partition_owner(Some(transport), true, fixture_partition_p);
@@ -234,11 +234,11 @@ fn combat_drop_arrival_rappels_not_teleport() {
     let mut t = ThingTemplate::new("CD_T2");
     t.add_kind_of(KindOf::Aircraft);
     t.set_health(200.0);
-    logic.templates.insert("CD_T2".to_string(), t);
+    logic.definitions.templates.insert("CD_T2".to_string(), t);
     let mut p = ThingTemplate::new("CD_P2");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
-    logic.templates.insert("CD_P2".to_string(), p);
+    logic.definitions.templates.insert("CD_P2".to_string(), p);
     let transport = logic
         .create_object("CD_T2", Team::USA, Vec3::new(10.0, 100.0, 10.0))
         .unwrap();
@@ -250,7 +250,7 @@ fn combat_drop_arrival_rappels_not_teleport() {
         let t = logic.host_object_mut(transport).unwrap();
         t.install_combat_chinook_transport(frame);
         let _ = t.add_occupant(pax);
-        if let Some(ai) = t.chinook_ai.as_mut() {
+        if let Some(ai) = t.aircraft.chinook_ai.as_mut() {
             ai.command_combat_drop([10.0, 10.0, 0.0], None);
             ai.arrive_for_combat_drop();
         }
@@ -261,7 +261,7 @@ fn combat_drop_arrival_rappels_not_teleport() {
     }
     assert!(logic.evacuate_container_now(transport, false).unwrap());
     let pax_obj = logic.host_object(pax).unwrap();
-    assert!(pax_obj.contained_by.is_none());
+    assert!(pax_obj.transit.contained_by.is_none());
     assert!(
         pax_obj.get_position().y > 50.0,
         "rappeller starts at hover, not teleported to ground"
@@ -270,7 +270,7 @@ fn combat_drop_arrival_rappels_not_teleport() {
     assert_eq!(logic
             .host_object(transport)
             .unwrap()
-            .chinook_ai
+            .aircraft.chinook_ai
             .as_ref()
             .unwrap()
             .ai_free_to_exit(true),
@@ -283,7 +283,7 @@ fn bunker_template(name: &str, height: f32, slots: usize) -> ThingTemplate {
     b.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(1000.0);
-    b.geometry_info = HostGeometryInfo {
+    b.geometry.geometry_info = HostGeometryInfo {
         geom_type: HostGeometryType::Box,
         is_small: false,
         height,
@@ -291,7 +291,7 @@ fn bunker_template(name: &str, height: f32, slots: usize) -> ThingTemplate {
         minor_radius: 15.0,
         authored: true,
     };
-    b.contain_module = ContainModuleMetadata {
+    b.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Garrison,
         slots: Some(slots),
         admission: ContainAdmission::InfantryOnly,
@@ -309,13 +309,13 @@ fn combat_drop_rappel_uses_roof_dest_not_y0() {
     let mut t = ThingTemplate::new("CD_T3");
     t.add_kind_of(KindOf::Aircraft);
     t.set_health(200.0);
-    logic.templates.insert("CD_T3".to_string(), t);
+    logic.definitions.templates.insert("CD_T3".to_string(), t);
     let mut p = ThingTemplate::new("CD_P3");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
-    logic.templates.insert("CD_P3".to_string(), p);
+    logic.definitions.templates.insert("CD_P3".to_string(), p);
     logic
-        .templates
+        .definitions.templates
         .insert("CD_B3".to_string(), bunker_template("CD_B3", 24.0, 5));
     let transport = logic
         .create_object("CD_T3", Team::USA, Vec3::new(10.0, 100.0, 10.0))
@@ -336,7 +336,7 @@ fn combat_drop_rappel_uses_roof_dest_not_y0() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        if let Some(ai) = t.chinook_ai.as_mut() {
+        if let Some(ai) = t.aircraft.chinook_ai.as_mut() {
             ai.command_combat_drop([10.0, 10.0, 0.0], Some(24.0));
             ai.arrive_for_combat_drop();
         }
@@ -368,13 +368,13 @@ fn combat_drop_rappel_add_to_contain_on_roof() {
     let mut t = ThingTemplate::new("CD_T4");
     t.add_kind_of(KindOf::Aircraft);
     t.set_health(200.0);
-    logic.templates.insert("CD_T4".to_string(), t);
+    logic.definitions.templates.insert("CD_T4".to_string(), t);
     let mut p = ThingTemplate::new("CD_P4");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
-    logic.templates.insert("CD_P4".to_string(), p);
+    logic.definitions.templates.insert("CD_P4".to_string(), p);
     logic
-        .templates
+        .definitions.templates
         .insert("CD_B4".to_string(), bunker_template("CD_B4", 20.0, 5));
     let transport = logic
         .create_object("CD_T4", Team::USA, Vec3::new(10.0, 80.0, 10.0))
@@ -395,7 +395,7 @@ fn combat_drop_rappel_add_to_contain_on_roof() {
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        if let Some(ai) = t.chinook_ai.as_mut() {
+        if let Some(ai) = t.aircraft.chinook_ai.as_mut() {
             ai.command_combat_drop([10.0, 10.0, 0.0], Some(20.0));
             ai.arrive_for_combat_drop();
         }
@@ -413,7 +413,7 @@ fn combat_drop_rappel_add_to_contain_on_roof() {
     }
     let pax_obj = logic.host_object(pax).unwrap();
     assert!(!pax_obj.is_rappelling());
-    assert_eq!(pax_obj.contained_by, Some(bunker));
+    assert_eq!(pax_obj.transit.contained_by, Some(bunker));
     assert_eq!(pax_obj.ai_state(), AIState::Garrisoned);
     assert!(
         logic
@@ -519,7 +519,7 @@ End
             attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        if let Some(ai) = t.chinook_ai.as_mut() {
+        if let Some(ai) = t.aircraft.chinook_ai.as_mut() {
             ai.command_combat_drop([10.0, 10.0, 0.0], Some(16.0));
             ai.arrive_for_combat_drop();
         }
@@ -566,12 +566,12 @@ fn execute_exit_staggers_humvee_occupants_and_goes_aggressive() {
     t.add_kind_of(KindOf::Vehicle);
     t.add_kind_of(KindOf::Selectable);
     t.set_health(200.0);
-    t.contain_module = ContainModuleMetadata {
+    t.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Transport,
         slots: Some(5),
         ..Default::default()
     };
-    logic.templates.insert("EXIT_HV".to_string(), t);
+    logic.definitions.templates.insert("EXIT_HV".to_string(), t);
     logic.admit_default_locomotors_if_unadmitted();
     for name in ["EXIT_HA", "EXIT_HB"] {
         let mut p = ThingTemplate::new(name);
@@ -579,7 +579,7 @@ fn execute_exit_staggers_humvee_occupants_and_goes_aggressive() {
         p.add_kind_of(KindOf::Selectable);
         p.set_health(100.0);
         p.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
-        logic.templates.insert(name.to_string(), p);
+        logic.definitions.templates.insert(name.to_string(), p);
     }
     let transport = logic
         .create_object("EXIT_HV", Team::USA, Vec3::ZERO)
@@ -604,9 +604,9 @@ fn execute_exit_staggers_humvee_occupants_and_goes_aggressive() {
     logic.update_ai(&[a, b], 1.0 / 30.0).unwrap();
     let remaining = logic.host_object(transport).unwrap().contained_units();
     assert_eq!(remaining.len(), 1, "AI_EXIT door delay must release one occupant per update");
-    assert!(logic.host_object(transport).unwrap().passengers.frame_exit_not_busy > 0);
+    assert!(logic.host_object(transport).unwrap().transit.passengers.frame_exit_not_busy > 0);
     let out = if remaining[0] == a { b } else { a };
-    assert!(logic.host_object(out).unwrap().contained_by.is_none());
+    assert!(logic.host_object(out).unwrap().transit.contained_by.is_none());
     assert_eq!(
         logic.host_object(out).unwrap().ai_attitude(),
         crate::game_logic::host_strategy_center::HostAiAttitude::Aggressive
@@ -619,16 +619,16 @@ fn execute_exit_holds_battle_bus_in_air() {
     let mut t = ThingTemplate::new("EXIT_BB");
     t.add_kind_of(KindOf::Vehicle);
     t.set_health(200.0);
-    t.contain_module = ContainModuleMetadata {
+    t.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Transport,
         slots: Some(8),
         ..Default::default()
     };
-    logic.templates.insert("EXIT_BB".to_string(), t);
+    logic.definitions.templates.insert("EXIT_BB".to_string(), t);
     let mut p = ThingTemplate::new("EXIT_BP");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
-    logic.templates.insert("EXIT_BP".to_string(), p);
+    logic.definitions.templates.insert("EXIT_BP".to_string(), p);
     let transport = logic
         .create_object("EXIT_BB", Team::USA, Vec3::new(0.0, 12.0, 0.0))
         .unwrap();
@@ -645,14 +645,14 @@ fn execute_exit_holds_battle_bus_in_air() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_exit(&[transport]).unwrap() == CommandResult::Success);
     }
-    assert_eq!(logic.host_object(pax).unwrap().contained_by,
+    assert_eq!(logic.host_object(pax).unwrap().transit.contained_by,
         Some(transport),
         "DelayExitInAir must hold the door until the bus lands"
     );
     assert_eq!(logic.host_object(pax).unwrap().ai_state(), AIState::Exiting);
     logic.update_ai(&[pax], 1.0 / 30.0).unwrap();
     assert_eq!(
-        logic.host_object(pax).unwrap().contained_by,
+        logic.host_object(pax).unwrap().transit.contained_by,
         Some(transport),
         "DelayExitInAir isExitBusy must continue to hold the rider"
     );
@@ -666,12 +666,12 @@ fn execute_exit_keeps_dumping_while_humvee_moves() {
     t.add_kind_of(KindOf::Vehicle);
     t.add_kind_of(KindOf::Selectable);
     t.set_health(200.0);
-    t.contain_module = ContainModuleMetadata {
+    t.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Transport,
         slots: Some(5),
         ..Default::default()
     };
-    logic.templates.insert("EXIT_HV_MOVE".to_string(), t);
+    logic.definitions.templates.insert("EXIT_HV_MOVE".to_string(), t);
     logic.admit_default_locomotors_if_unadmitted();
     for name in ["EXIT_HMA", "EXIT_HMB"] {
         let mut p = ThingTemplate::new(name);
@@ -679,7 +679,7 @@ fn execute_exit_keeps_dumping_while_humvee_moves() {
         p.add_kind_of(KindOf::Selectable);
         p.set_health(100.0);
         p.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
-        logic.templates.insert(name.to_string(), p);
+        logic.definitions.templates.insert(name.to_string(), p);
     }
     let transport = logic
         .create_object("EXIT_HV_MOVE", Team::USA, Vec3::ZERO)
@@ -717,7 +717,7 @@ fn execute_exit_keeps_dumping_while_humvee_moves() {
         t.movement.target_position = Some(Vec3::new(400.0, 0.0, 0.0));
     }
     let delay = crate::game_logic::host_humvee::HUMVEE_EXIT_DELAY_FRAMES;
-    logic.set_current_frame(u64::from(logic.frame.saturating_add(delay)));
+    logic.set_current_frame(u64::from(logic.timing.frame.saturating_add(delay)));
     logic.update_movement_for_test(&[transport], 1.0 / 30.0);
     logic.update_ai(&[remaining_rider], 1.0 / 30.0).unwrap();
     let hull = logic.host_object(transport).unwrap();
@@ -739,17 +739,17 @@ fn execute_exit_and_evacuate_ignored_while_subdued() {
     t.add_kind_of(KindOf::Vehicle);
     t.add_kind_of(KindOf::Selectable);
     t.set_health(200.0);
-    t.contain_module = ContainModuleMetadata {
+    t.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Transport,
         slots: Some(5),
         ..Default::default()
     };
-    logic.templates.insert("EXIT_HV_SUB".to_string(), t);
+    logic.definitions.templates.insert("EXIT_HV_SUB".to_string(), t);
     let mut p = ThingTemplate::new("EXIT_HSP");
     p.add_kind_of(KindOf::Infantry);
     p.add_kind_of(KindOf::Selectable);
     p.set_health(100.0);
-    logic.templates.insert("EXIT_HSP".to_string(), p);
+    logic.definitions.templates.insert("EXIT_HSP".to_string(), p);
     let transport = logic
         .create_object("EXIT_HV_SUB", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -776,13 +776,13 @@ fn execute_exit_and_evacuate_ignored_while_subdued() {
         assert!(exec.execute_evacuate(&[transport])
                 .expect("evacuate command") == CommandResult::InvalidCommand);
     }
-    assert_eq!(logic.host_object(pax).unwrap().contained_by,
+    assert_eq!(logic.host_object(pax).unwrap().transit.contained_by,
         Some(transport),
         "Microwave-subdued transport must keep its doors shut"
     );
     assert!(!logic.evacuate_container_now(transport, false).unwrap());
     assert_eq!(
-        logic.host_object(pax).unwrap().contained_by,
+        logic.host_object(pax).unwrap().transit.contained_by,
         Some(transport)
     );
 }
@@ -796,19 +796,19 @@ fn execute_exit_walks_exit_path_not_idle_ring() {
     t.add_kind_of(KindOf::Vehicle);
     t.add_kind_of(KindOf::Selectable);
     t.set_health(200.0);
-    t.contain_module = ContainModuleMetadata {
+    t.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Transport,
         slots: Some(5),
         ..Default::default()
     };
-    logic.templates.insert("WALK_T".to_string(), t);
+    logic.definitions.templates.insert("WALK_T".to_string(), t);
     let mut p = ThingTemplate::new("WALK_P");
     p.add_kind_of(KindOf::Infantry);
     p.add_kind_of(KindOf::Selectable);
     p.set_health(100.0);
     logic.admit_default_locomotors_if_unadmitted();
     p.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
-    logic.templates.insert("WALK_P".to_string(), p);
+    logic.definitions.templates.insert("WALK_P".to_string(), p);
     let transport = logic
         .create_object("WALK_T", Team::USA, Vec3::new(10.0, 0.0, 4.0))
         .unwrap();
@@ -820,12 +820,12 @@ fn execute_exit_walks_exit_path_not_idle_ring() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_exit(&[transport]).unwrap() == CommandResult::Success);
     }
-    assert_eq!(logic.host_object(pax).unwrap().contained_by, Some(transport));
+    assert_eq!(logic.host_object(pax).unwrap().transit.contained_by, Some(transport));
     assert_eq!(logic.host_object(pax).unwrap().ai_state(), AIState::Exiting);
     logic.update_ai(&[pax], 1.0 / 30.0).unwrap();
     let hull = logic.host_object(transport).unwrap().get_position();
     let rider = logic.host_object(pax).unwrap();
-    assert!(rider.contained_by.is_none());
+    assert!(rider.transit.contained_by.is_none());
     assert_eq!(rider.ai_state(), AIState::Moving, "must walk ExitStart/End");
     assert!(rider.status.moving);
     let pos = rider.get_position();
@@ -846,18 +846,18 @@ fn evacuate_container_now_walks_transport_not_idle_ring() {
     let mut t = ThingTemplate::new("WALK_EV_T");
     t.add_kind_of(KindOf::Vehicle);
     t.set_health(200.0);
-    t.contain_module = ContainModuleMetadata {
+    t.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Transport,
         slots: Some(5),
         ..Default::default()
     };
-    logic.templates.insert("WALK_EV_T".to_string(), t);
+    logic.definitions.templates.insert("WALK_EV_T".to_string(), t);
     let mut p = ThingTemplate::new("WALK_EV_P");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
     logic.admit_default_locomotors_if_unadmitted();
     p.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
-    logic.templates.insert("WALK_EV_P".to_string(), p);
+    logic.definitions.templates.insert("WALK_EV_P".to_string(), p);
     let transport = logic
         .create_object("WALK_EV_T", Team::USA, Vec3::new(3.0, 0.0, 8.0))
         .unwrap();
@@ -868,12 +868,12 @@ fn evacuate_container_now_walks_transport_not_idle_ring() {
     assert!(logic.evacuate_container_now(transport, false).unwrap());
     // privateEvacuate enters AI_EXIT first; the physical door walk happens
     // on the passenger's following AI update.
-    assert_eq!(logic.host_object(pax).unwrap().contained_by, Some(transport));
+    assert_eq!(logic.host_object(pax).unwrap().transit.contained_by, Some(transport));
     assert_eq!(logic.host_object(pax).unwrap().ai_state(), AIState::Exiting);
     logic.update_ai(&[pax], 1.0 / 30.0).unwrap();
     let hull = logic.host_object(transport).unwrap().get_position();
     let rider = logic.host_object(pax).unwrap();
-    assert!(rider.contained_by.is_none());
+    assert!(rider.transit.contained_by.is_none());
     assert_eq!(rider.ai_state(), AIState::Moving);
     assert!(rider.status.moving);
     assert!((rider.get_position() - hull).length() < 1.0);
@@ -887,16 +887,16 @@ fn execute_exit_airborne_allows_fall_without_hull_velocity_kick() {
     let mut t = ThingTemplate::new("WALK_AIR_T");
     t.add_kind_of(KindOf::Aircraft);
     t.set_health(200.0);
-    t.contain_module = ContainModuleMetadata {
+    t.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Transport,
         slots: Some(8),
         ..Default::default()
     };
-    logic.templates.insert("WALK_AIR_T".to_string(), t);
+    logic.definitions.templates.insert("WALK_AIR_T".to_string(), t);
     let mut p = ThingTemplate::new("WALK_AIR_P");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
-    logic.templates.insert("WALK_AIR_P".to_string(), p);
+    logic.definitions.templates.insert("WALK_AIR_P".to_string(), p);
     let transport = logic
         .create_object("WALK_AIR_T", Team::USA, Vec3::new(0.0, 20.0, 0.0))
         .unwrap();
@@ -915,18 +915,18 @@ fn execute_exit_airborne_allows_fall_without_hull_velocity_kick() {
     }
     logic.update_ai(&[pax], 1.0 / 30.0).unwrap();
     let rider = logic.host_object(pax).unwrap();
-    assert!(rider.contained_by.is_none());
+    assert!(rider.transit.contained_by.is_none());
     assert_eq!(rider.ai_state(), AIState::Moving);
     assert!(
-        rider.physics_motion.allow_to_fall,
+        rider.motion.physics_motion.allow_to_fall,
         "C++ onRemoving setAllowToFall when hull is above terrain"
     );
     assert_eq!(
-        rider.physics.motive_force_expires, 0,
+        rider.motion.physics.motive_force_expires, 0,
         "hq-qhzox: default KeepContainerVelocityOnExit is false; airborne must not invent a hull kick"
     );
     assert_eq!(
-        rider.physics.pending_velocity_change,
+        rider.motion.physics.pending_velocity_change,
         Vec3::ZERO,
         "hq-qhzox: rider must not inherit Chinook/Helix cruise velocity"
     );
@@ -940,16 +940,16 @@ fn execute_exit_walks_after_occupant_list_cleared() {
     let mut t = ThingTemplate::new("WALK_CLR_T");
     t.add_kind_of(KindOf::Vehicle);
     t.set_health(200.0);
-    t.contain_module = ContainModuleMetadata {
+    t.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Transport,
         slots: Some(5),
         ..Default::default()
     };
-    logic.templates.insert("WALK_CLR_T".to_string(), t);
+    logic.definitions.templates.insert("WALK_CLR_T".to_string(), t);
     let mut p = ThingTemplate::new("WALK_CLR_P");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
-    logic.templates.insert("WALK_CLR_P".to_string(), p);
+    logic.definitions.templates.insert("WALK_CLR_P".to_string(), p);
     let transport = logic
         .create_object("WALK_CLR_T", Team::USA, Vec3::new(6.0, 0.0, 2.0))
         .unwrap();
@@ -980,15 +980,15 @@ fn execute_exit_tunnel_walks_exit_start_not_idle_drop() {
     tn.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(1000.0);
-    tn.contain_module = ContainModuleMetadata {
+    tn.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Tunnel,
         slots: Some(10),
         ..Default::default()
     };
-    logic.templates.insert("GLATunnelNetwork".into(), tn);
+    logic.definitions.templates.insert("GLATunnelNetwork".into(), tn);
     let mut rebel = ThingTemplate::new("GLARebel");
     rebel.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("GLARebel".into(), rebel);
+    logic.definitions.templates.insert("GLARebel".into(), rebel);
 
     let tunnel = logic
         .create_object("GLATunnelNetwork", Team::GLA, Vec3::new(12.0, 0.0, 4.0))
@@ -998,10 +998,10 @@ fn execute_exit_tunnel_walks_exit_start_not_idle_drop() {
         .unwrap();
     if let Some(t) = logic.host_object_mut(tunnel) {
         t.set_status_under_construction(false);
-        t.construction.percent = 1.0;
+        t.work.construction.percent = 1.0;
         let _ = t.add_occupant(pax);
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     if let Some((p, partition)) = logic.host_object_and_partition_mut(pax) {
         p.set_contained_by_with_partition_owner(Some(tunnel), true, partition);
         p.set_ai_state(
@@ -1011,7 +1011,7 @@ fn execute_exit_tunnel_walks_exit_start_not_idle_drop() {
         );
     }
     let key = logic.host_object(tunnel).unwrap().tunnel_system_key();
-    assert!(logic.infrastructure.tunnel_network.record_enter(key, pax, tunnel));
+    assert!(logic.economy.infrastructure.tunnel_network.record_enter(key, pax, tunnel));
 
     {
         let mut exec = CommandExecutor::new(&mut logic, 0);
@@ -1020,7 +1020,7 @@ fn execute_exit_tunnel_walks_exit_start_not_idle_drop() {
     logic.update_ai(&[pax], 1.0 / 30.0).unwrap();
     let hull = logic.host_object(tunnel).unwrap().get_position();
     let rider = logic.host_object(pax).unwrap();
-    assert!(rider.contained_by.is_none());
+    assert!(rider.transit.contained_by.is_none());
     assert_eq!(rider.ai_state(),
         AIState::Moving,
         "tunnel inventory exit must walk ExitStart/End"
@@ -1040,23 +1040,23 @@ fn combat_drop_into_rejects_faction_structure() {
     let mut t = ThingTemplate::new("CD_T6");
     t.add_kind_of(KindOf::Aircraft);
     t.set_health(200.0);
-    logic.templates.insert("CD_T6".into(), t);
+    logic.definitions.templates.insert("CD_T6".into(), t);
     let mut p = ThingTemplate::new("CD_P6");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
-    logic.templates.insert("CD_P6".into(), p);
+    logic.definitions.templates.insert("CD_P6".into(), p);
     let mut cc = ThingTemplate::new("AmericaCommandCenter");
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
         .add_kind_of(KindOf::Selectable)
         .set_health(2000.0);
-    cc.contain_module = ContainModuleMetadata {
+    cc.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Garrison,
         slots: Some(5),
         admission: ContainAdmission::InfantryOnly,
         ..Default::default()
     };
-    logic.templates.insert("AmericaCommandCenter".into(), cc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), cc);
     let transport = logic
         .create_object("CD_T6", Team::USA, Vec3::new(0.0, 100.0, 0.0))
         .unwrap();
@@ -1091,13 +1091,13 @@ fn combat_drop_hover_uses_geometry_height_plus_min_drop() {
     let mut t = ThingTemplate::new("CD_T7");
     t.add_kind_of(KindOf::Aircraft);
     t.set_health(200.0);
-    logic.templates.insert("CD_T7".into(), t);
+    logic.definitions.templates.insert("CD_T7".into(), t);
     let mut p = ThingTemplate::new("CD_P7");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
-    logic.templates.insert("CD_P7".into(), p);
+    logic.definitions.templates.insert("CD_P7".into(), p);
     logic
-        .templates
+        .definitions.templates
         .insert("CD_B7".into(), bunker_template("CD_B7", 80.0, 5));
     let transport = logic
         .create_object("CD_T7", Team::USA, Vec3::new(0.0, 100.0, 0.0))
@@ -1125,7 +1125,7 @@ fn combat_drop_hover_uses_geometry_height_plus_min_drop() {
     let ai = logic
         .host_object(transport)
         .unwrap()
-        .chinook_ai
+        .aircraft.chinook_ai
         .as_ref()
         .unwrap();
     assert!(
@@ -1142,7 +1142,7 @@ fn regular_chinook_create_installs_transport() {
     t.add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Aircraft)
         .set_health(200.0);
-    logic.templates.insert("AmericaVehicleChinook".into(), t);
+    logic.definitions.templates.insert("AmericaVehicleChinook".into(), t);
     let id = logic
         .create_object(
             "AmericaVehicleChinook",
@@ -1151,12 +1151,12 @@ fn regular_chinook_create_installs_transport() {
         )
         .unwrap();
     let obj = logic.host_object(id).unwrap();
-    assert_eq!(obj.passengers.max_transport, 8);
+    assert_eq!(obj.transit.passengers.max_transport, 8);
     assert!(obj.can_contain());
-    assert!(obj.chinook_ai.is_some());
+    assert!(obj.aircraft.chinook_ai.is_some());
     assert!(!obj.is_combat_chinook_style_container());
-    assert!(!obj.chinook_ai.as_ref().unwrap().can_issue_attack());
-    assert!(!obj.passengers.passengers_allowed_to_fire);
+    assert!(!obj.aircraft.chinook_ai.as_ref().unwrap().can_issue_attack());
+    assert!(!obj.transit.passengers.passengers_allowed_to_fire);
 }
 
 #[test]
@@ -1165,11 +1165,11 @@ fn last_rappeller_finish_leaves_do_combat_drop() {
     let mut t = ThingTemplate::new("CD_T8");
     t.add_kind_of(KindOf::Aircraft);
     t.set_health(200.0);
-    logic.templates.insert("CD_T8".into(), t);
+    logic.definitions.templates.insert("CD_T8".into(), t);
     let mut p = ThingTemplate::new("CD_P8");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
-    logic.templates.insert("CD_P8".into(), p);
+    logic.definitions.templates.insert("CD_P8".into(), p);
     let transport = logic
         .create_object("CD_T8", Team::USA, Vec3::new(10.0, 100.0, 10.0))
         .unwrap();
@@ -1181,7 +1181,7 @@ fn last_rappeller_finish_leaves_do_combat_drop() {
         let t = logic.host_object_mut(transport).unwrap();
         t.install_combat_chinook_transport(frame);
         let _ = t.add_occupant(pax);
-        if let Some(ai) = t.chinook_ai.as_mut() {
+        if let Some(ai) = t.aircraft.chinook_ai.as_mut() {
             ai.command_combat_drop([10.0, 10.0, 0.0], None);
             ai.arrive_for_combat_drop();
         }
@@ -1195,7 +1195,7 @@ fn last_rappeller_finish_leaves_do_combat_drop() {
         logic
             .host_object(transport)
             .unwrap()
-            .chinook_ai
+            .aircraft.chinook_ai
             .as_ref()
             .unwrap()
             .flight_status,
@@ -1206,7 +1206,7 @@ fn last_rappeller_finish_leaves_do_combat_drop() {
         logic
             .host_object(transport)
             .unwrap()
-            .chinook_ai
+            .aircraft.chinook_ai
             .as_ref()
             .unwrap()
             .flight_status,
@@ -1226,24 +1226,24 @@ fn garrison_bunker(
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(1000.0);
-    bunker_t.contain_module = ContainModuleMetadata {
+    bunker_t.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Garrison,
         slots: Some(5),
         admission: ContainAdmission::InfantryOnly,
         is_enclosing_container: true,
         ..Default::default()
     };
-    bunker_t.geometry_info.authored = true;
-    bunker_t.geometry_info.major_radius = 20.0;
-    bunker_t.geometry_info.minor_radius = 10.0;
-    logic.templates.insert(bunker_name.to_string(), bunker_t);
+    bunker_t.geometry.geometry_info.authored = true;
+    bunker_t.geometry.geometry_info.major_radius = 20.0;
+    bunker_t.geometry.geometry_info.minor_radius = 10.0;
+    logic.definitions.templates.insert(bunker_name.to_string(), bunker_t);
     let mut ranger_t = ThingTemplate::new(ranger_name);
     ranger_t
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(120.0);
-    ranger_t.transport_slot_count = Some(1);
-    logic.templates.insert(ranger_name.to_string(), ranger_t);
+    ranger_t.transport.transport_slot_count = Some(1);
+    logic.definitions.templates.insert(ranger_name.to_string(), ranger_t);
     let bunker = logic.create_object(bunker_name, Team::USA, origin).unwrap();
     if let Some(disp) = evac {
         logic
@@ -1258,7 +1258,7 @@ fn garrison_bunker(
         let t = logic.host_object_mut(bunker).unwrap();
         assert!(t.add_occupant(ranger));
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (p, fixture_partition_p) = logic.host_object_and_partition_mut(ranger).unwrap();
         p.set_contained_by_with_partition_owner(Some(bunker), true, fixture_partition_p);
@@ -1282,7 +1282,7 @@ fn execute_exit_garrison_walks_burst_not_six_unit_ring() {
     }
     logic.update_ai(&[ranger], 1.0 / 30.0).unwrap();
     let r = logic.host_object(ranger).unwrap();
-    assert!(r.contained_by.is_none());
+    assert!(r.transit.contained_by.is_none());
     assert!(
         matches!(r.ai_state(), AIState::Moving),
         "Evacuate/Exit on a garrison must walk, not Idle on a 6-unit ring"
@@ -1312,7 +1312,7 @@ fn execute_evacuate_garrison_walks_burst_not_six_unit_ring() {
     }
     logic.update_ai(&[ranger], 1.0 / 30.0).unwrap();
     let r = logic.host_object(ranger).unwrap();
-    assert!(r.contained_by.is_none());
+    assert!(r.transit.contained_by.is_none());
     assert_eq!(r.ai_state(), AIState::Moving);
     let dest = r.movement.target_position.expect("evac dest");
     assert!(
@@ -1337,26 +1337,26 @@ fn execute_evacuate_marks_stealth_garrison_detected() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(1000.0);
-    bunker_t.contain_module = ContainModuleMetadata {
+    bunker_t.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Garrison,
         slots: Some(5),
         admission: ContainAdmission::InfantryOnly,
         is_enclosing_container: true,
         ..Default::default()
     };
-    logic.templates.insert("EVAC_SG_B".into(), bunker_t);
+    logic.definitions.templates.insert("EVAC_SG_B".into(), bunker_t);
     let mut ninja_t = ThingTemplate::new("EVAC_SG_N");
     ninja_t
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .add_kind_of(KindOf::StealthGarrison)
         .set_health(120.0);
-    ninja_t.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    ninja_t.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         stealth_delay_frames: 30,
         ..Default::default()
     });
-    ninja_t.transport_slot_count = Some(1);
-    logic.templates.insert("EVAC_SG_N".into(), ninja_t);
+    ninja_t.transport.transport_slot_count = Some(1);
+    logic.definitions.templates.insert("EVAC_SG_N".into(), ninja_t);
     let bunker = logic.create_object("EVAC_SG_B", Team::USA, origin).unwrap();
     let ninja = logic
         .create_object("EVAC_SG_N", Team::USA, origin + Vec3::new(2.0, 0.0, 0.0))
@@ -1365,7 +1365,7 @@ fn execute_evacuate_marks_stealth_garrison_detected() {
         let t = logic.host_object_mut(bunker).unwrap();
         assert!(t.add_occupant(ninja));
     }
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (n, fixture_partition_n) = logic.host_object_and_partition_mut(ninja).unwrap();
         n.set_contained_by_with_partition_owner(Some(bunker), true, fixture_partition_n);
@@ -1375,7 +1375,7 @@ fn execute_evacuate_marks_stealth_garrison_detected() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         n.set_status_stealthed(true);
-        n.stealth_update.allowed_frame = 0;
+        n.sensors.stealth_update.allowed_frame = 0;
         n.set_status_detected(false);
     }
     {
@@ -1384,11 +1384,11 @@ fn execute_evacuate_marks_stealth_garrison_detected() {
             exec.execute_evacuate(&[bunker]).expect("evacuate command") == CommandResult::Success);
     }
     logic.update_ai(&[ninja], 1.0 / 30.0).unwrap();
-    assert_eq!(logic.host_object(ninja).unwrap().stealth_update.detection_expires_frame, 30);
-    logic.frame = 1;
+    assert_eq!(logic.host_object(ninja).unwrap().sensors.stealth_update.detection_expires_frame, 30);
+    logic.timing.frame = 1;
     logic.update_stealth_and_detection().unwrap();
     let n = logic.host_object(ninja).unwrap();
-    assert!(n.contained_by.is_none());
+    assert!(n.transit.contained_by.is_none());
     assert!(
         n.status.detected,
         "C++ markAllPassengersDetected must destalth STEALTH_GARRISON on Evac"
@@ -1407,7 +1407,7 @@ fn execute_exit_garrison_occupant_inventory_walks_burst() {
     }
     logic.update_ai(&[ranger], 1.0 / 30.0).unwrap();
     let r = logic.host_object(ranger).unwrap();
-    assert!(r.contained_by.is_none());
+    assert!(r.transit.contained_by.is_none());
     assert_eq!(r.ai_state(), AIState::Moving);
     let dest = r.movement.target_position.expect("inventory dest");
     assert!(
@@ -1467,7 +1467,7 @@ fn execute_exit_garrison_walks_without_garrisoned_ai_state() {
     let mut logic = GameLogic::new();
     let origin = Vec3::new(1.0, 0.0, 1.0);
     let (bunker, ranger) = garrison_bunker(&mut logic, "EXIT_GI", "EXIT_GIR", origin, None);
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     logic.host_object_mut(ranger).unwrap().set_ai_state(
         AIState::Idle,
         frame,
@@ -1490,22 +1490,22 @@ fn execute_exit_garrison_walks_without_garrisoned_ai_state() {
 #[test]
 fn open_contain_exit_ignores_collisions_for_one_second() {
     let mut logic = GameLogic::new();
-    logic.frame = 12;
+    logic.timing.frame = 12;
     let mut t = ThingTemplate::new("IGN_T");
     t.add_kind_of(KindOf::Vehicle);
     t.set_health(200.0);
-    t.contain_module = ContainModuleMetadata {
+    t.transport.contain_module = ContainModuleMetadata {
         kind: ContainModuleKind::Transport,
         slots: Some(5),
         ..Default::default()
     };
-    logic.templates.insert("IGN_T".to_string(), t);
+    logic.definitions.templates.insert("IGN_T".to_string(), t);
     let mut p = ThingTemplate::new("IGN_P");
     p.add_kind_of(KindOf::Infantry);
     p.set_health(100.0);
     logic.admit_default_locomotors_if_unadmitted();
     p.set_locomotor_name(crate::game_logic::locomotor_bootstrap::BASIC_HUMAN_LOCOMOTOR);
-    logic.templates.insert("IGN_P".to_string(), p);
+    logic.definitions.templates.insert("IGN_P".to_string(), p);
     let transport = logic
         .create_object("IGN_T", Team::USA, Vec3::new(6.0, 0.0, 2.0))
         .unwrap();
@@ -1517,12 +1517,12 @@ fn open_contain_exit_ignores_collisions_for_one_second() {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(exec.execute_exit(&[pax]).unwrap() == CommandResult::Success);
     }
-    assert_eq!(logic.host_object(pax).unwrap().contained_by, Some(transport));
+    assert_eq!(logic.host_object(pax).unwrap().transit.contained_by, Some(transport));
     assert_eq!(logic.host_object(pax).unwrap().ai_state(), AIState::Exiting);
     logic.update_ai(&[pax], 1.0 / 30.0).unwrap();
     let rider = logic.host_object(pax).unwrap();
-    assert_eq!(rider.collision.collision_interaction.ignore_collisions_with, None);
-    assert_eq!(rider.collision.ignore_collisions_until_frame, 42);
+    assert_eq!(rider.motion.collision.collision_interaction.ignore_collisions_with, None);
+    assert_eq!(rider.motion.collision.ignore_collisions_until_frame, 42);
 }
 
 #[test]
@@ -1537,7 +1537,7 @@ fn enter_from_container_does_not_yank_occupant() {
         let _ = exec.execute_enter(&[ranger], bunker_b);
     }
     let rider = logic.host_object(ranger).unwrap();
-    assert_eq!(rider.contained_by, Some(bunker_a));
+    assert_eq!(rider.transit.contained_by, Some(bunker_a));
     assert!(
         logic
             .host_object(bunker_a)
@@ -1573,17 +1573,17 @@ fn railed_evacuate_uses_dock_unload_not_open_contain_walk() {
     }
     let rider = logic.host_object(pax).unwrap();
     let hull = logic.host_object(ferry).unwrap().get_position();
-    assert!(rider.contained_by.is_none());
+    assert!(rider.transit.contained_by.is_none());
     assert!(rider.is_held_disabled());
     assert!((rider.get_position() - hull).length() < 0.01);
-    assert_eq!(rider.collision.ignore_collisions_until_frame, 0);
+    assert_eq!(rider.motion.collision.ignore_collisions_until_frame, 0);
     // RailedTransportDockUpdate::unloadAll/unloadNext (RailedTransportDockUpdate.cpp:193-202,
     // 428-494) track the rider in m_unloadingObjectID with m_unloadCount = UNLOAD_ALL;
     // the base DockUpdate active-docker slot is not involved.
-    let dock = &logic.host_object(ferry).unwrap().railed_dock;
+    let dock = &logic.host_object(ferry).unwrap().transit.railed_dock;
     assert_eq!(dock.unloading.as_ref().map(|rider| rider.id), Some(pax));
     assert_eq!(dock.unload_count, -1);
-    assert_eq!(logic.host_object(ferry).unwrap().docking.active_docker, None);
+    assert_eq!(logic.host_object(ferry).unwrap().work.docking.active_docker, None);
 }
 
 #[test]
@@ -1597,11 +1597,11 @@ fn railed_evacuate_refuses_while_in_transit() {
         .create_object("RAIL_PT", Team::USA, Vec3::new(5.0, 0.0, 0.0))
         .unwrap();
     contain_pair(&mut logic, ferry, pax);
-    logic.host_object_mut(ferry).unwrap().railed_transit.in_transit = true;
+    logic.host_object_mut(ferry).unwrap().transit.railed_transit.in_transit = true;
     {
         let mut exec = CommandExecutor::new(&mut logic, 0);
         assert!(
             exec.execute_evacuate(&[ferry]).expect("evacuate command") == CommandResult::InvalidCommand);
     }
-    assert_eq!(logic.host_object(pax).unwrap().contained_by, Some(ferry));
+    assert_eq!(logic.host_object(pax).unwrap().transit.contained_by, Some(ferry));
 }

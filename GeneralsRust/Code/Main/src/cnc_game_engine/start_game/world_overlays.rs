@@ -82,7 +82,7 @@ impl CnCGameEngine {
         interaction: MinimapInteraction,
     ) {
         let pointer = Vec2::new(interaction.screen_position.x, interaction.screen_position.y);
-        let Some(world_pos) = self.render_pipeline.handle_minimap_click(pointer) else {
+        let Some(world_pos) = self.render.render_pipeline.handle_minimap_click(pointer) else {
             return;
         };
 
@@ -98,7 +98,7 @@ impl CnCGameEngine {
                 let location = self.clamp_command_position_to_map(world_pos);
                 if self.pending_minimap_special_power_accepts_position()
                     || matches!(
-                        self.pending_map_command.as_ref(),
+                        self.orders.pending_map_command.as_ref(),
                         Some(PendingMapCommand::AttackMove)
                     )
                 {
@@ -145,7 +145,7 @@ impl CnCGameEngine {
         const GUARD_AREA_RADIUS: f32 = 100.0; // matches RadiusCursor GUARD_AREA
         if let Some(frame) = self.last_presentation_frame.as_ref() {
             // Where one has to stand for the air drop.
-            if let Some(drop) = &frame.notices.drop && let Some((radius, color)) = drop.circle() {
+            if let Some(drop) = &frame.messages.notices.drop && let Some((radius, color)) = drop.circle() {
                 out.push(GroundCircle { effect: GroundEffect::Radius, position: drop.at.with_y(0.), radius, color });
             }
             for obj in &frame.objects {
@@ -174,7 +174,7 @@ impl CnCGameEngine {
         #[cfg(gpui_menu_native)]
         {
             let grid = self
-                .pending_structure_placement
+                .orders.pending_structure_placement
                 .as_ref()
                 .and_then(|pending| {
                     let mode = self.build_grid_mode();
@@ -229,11 +229,11 @@ impl CnCGameEngine {
                 [0; 16]
             };
             let row = self
-                .pending_structure_placement
+                .orders.pending_structure_placement
                 .as_ref()
                 .map(|p| p.row)
                 .unwrap_or_default();
-            if let Some(visual) = self.render_pipeline.native_terrain_mut() {
+            if let Some(visual) = self.render.render_pipeline.native_terrain_mut() {
                 visual.set_build_grid(
                     grid,
                     tiles,
@@ -282,12 +282,12 @@ impl CnCGameEngine {
     #[cfg(all(feature = "game_client", gpui_menu_native))]
     fn unbegun_sites(&self) -> Vec<(String, Vec3, f32)> {
         use crate::command_system::CommandType;
-        let mut sites: Vec<(String, Vec3, f32)> = self.planned_orders.sites().map(|(name, at, facing)| (name.to_owned(), at, facing)).collect();
+        let mut sites: Vec<(String, Vec3, f32)> = self.orders.planned_orders.sites().map(|(name, at, facing)| (name.to_owned(), at, facing)).collect();
         sites.extend(self.game_logic.command_queue.iter().filter(|c| c.player_id == self.current_player_id).filter_map(|c| match &c.command_type {
             CommandType::DozerConstruct { template_name, location, orientation } => Some((template_name.clone(), *location, *orientation)),
             _ => None,
         }));
-        sites.extend(self.build_plans.waiting());
+        sites.extend(self.orders.build_plans.waiting());
         // The same place twice would only shimmer.
         let mut seen: Vec<Vec3> = Vec::new();
         sites.retain(|s| {
@@ -309,7 +309,7 @@ impl CnCGameEngine {
         let height = self.sample_presentation_height_under(at.with_y(0.));
         let submission = game_client::render_bridge::DrawSubmission {
             drawable_id: game_client::render_bridge::DrawableId(STRUCTURE_PLACEMENT_GHOST_DRAWABLE_ID + slot),
-            model_name: structure_placement_model_key(&self.application_assets, template),
+            model_name: structure_placement_model_key(&self.application.application_assets, template),
             world_transform: structure_placement_model_transform(at.x, height, at.z, facing),
             render_state: game_client::render_bridge::RenderStateOverrides {
                 opacity,
@@ -322,7 +322,7 @@ impl CnCGameEngine {
             cast_shadow: false,
             ..Default::default()
         };
-        self.game_client.render_bridge_mut().submit(submission);
+        self.control.game_client.render_bridge_mut().submit(submission);
     }
 
     /// C++ `TheTerrainVisual->addFactionBibDrawable` when LBC != OK,
@@ -333,7 +333,7 @@ impl CnCGameEngine {
     ) {
         #[cfg(feature = "game_client")]
         {
-            let Some(visual) = self.render_pipeline.native_terrain_mut() else {
+            let Some(visual) = self.render.render_pipeline.native_terrain_mut() else {
                 return;
             };
             let Some((world_x, world_z, facing, half, illegal)) = active else {

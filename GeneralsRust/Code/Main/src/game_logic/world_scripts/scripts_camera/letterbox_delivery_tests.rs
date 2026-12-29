@@ -16,22 +16,22 @@ fn repeated_letterbox_actions_keep_ordered_receiving_visibility_deliveries() {
         ],
         true,
     ));
-    let hooks = active.scripting.mission_scripts.clone();
+    let hooks = active.scenario.scripting.mission_scripts.clone();
     let _ = run(&mut active, engine(hooks, list));
     assert_eq!(
-        active.session_view.pending_letterbox_visibility,
+        active.view.session_view.pending_letterbox_visibility,
         [false, false, true, false]
     );
-    assert!(!active.cinematics.cinematic_letterbox);
-    assert!(peer.session_view.pending_letterbox_visibility.is_empty());
+    assert!(!active.mission.cinematics.cinematic_letterbox);
+    assert!(peer.view.session_view.pending_letterbox_visibility.is_empty());
     peer.reset();
     assert_eq!(
-        active.session_view.pending_letterbox_visibility,
+        active.view.session_view.pending_letterbox_visibility,
         [false, false, true, false]
     );
-    let delivered = std::mem::take(&mut active.session_view.pending_letterbox_visibility);
+    let delivered = std::mem::take(&mut active.view.session_view.pending_letterbox_visibility);
     assert_eq!(delivered, [false, false, true, false]);
-    assert!(active.session_view.pending_letterbox_visibility.is_empty());
+    assert!(active.view.session_view.pending_letterbox_visibility.is_empty());
 }
 
 #[test]
@@ -39,11 +39,11 @@ fn reset_discards_undelivered_visibility_without_changing_peer() {
     let (mut active, _, _) = world(120.);
     let (mut peer, _, _) = world(320.);
     active
-        .session_view
+        .view.session_view
         .pending_letterbox_visibility
         .extend([true, false]);
-    peer.session_view.pending_letterbox_visibility.push(true);
+    peer.view.session_view.pending_letterbox_visibility.push(true);
     active.reset();
-    assert!(active.session_view.pending_letterbox_visibility.is_empty());
-    assert_eq!(peer.session_view.pending_letterbox_visibility, [true]);
+    assert!(active.view.session_view.pending_letterbox_visibility.is_empty());
+    assert_eq!(peer.view.session_view.pending_letterbox_visibility, [true]);
 }

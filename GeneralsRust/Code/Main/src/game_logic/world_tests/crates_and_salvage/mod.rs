@@ -25,8 +25,8 @@ fn dock_helipad_comanche(logic: &mut GameLogic) -> (ObjectId, ObjectId) {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSAirfield)
         .set_health(1000.0);
-    pad_tmpl.parking_place = Some(helipad_parking_place());
-    logic.templates.insert("AmericaHelipad".into(), pad_tmpl);
+    pad_tmpl.docking.parking_place = Some(helipad_parking_place());
+    logic.definitions.templates.insert("AmericaHelipad".into(), pad_tmpl);
 
     let mut heli_tmpl = ThingTemplate::new("AmericaVehicleComanche");
     heli_tmpl
@@ -36,7 +36,7 @@ fn dock_helipad_comanche(logic: &mut GameLogic) -> (ObjectId, ObjectId) {
         .add_kind_of(KindOf::ProducedAtHelipad)
         .set_health(220.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaVehicleComanche".into(), heli_tmpl);
 
     let pad_id = logic
@@ -49,7 +49,7 @@ fn dock_helipad_comanche(logic: &mut GameLogic) -> (ObjectId, ObjectId) {
             Vec3::new(0.0, 4.0, 0.0),
         )
         .expect("comanche");
-    let frame = logic.frame;
+    let frame = logic.timing.frame;
     {
         let (heli, fixture_partition_heli) = logic.host_object_and_partition_mut(heli_id).unwrap();
         heli.set_contained_by_with_partition_owner(Some(pad_id), true, fixture_partition_heli);
@@ -59,7 +59,7 @@ fn dock_helipad_comanche(logic: &mut GameLogic) -> (ObjectId, ObjectId) {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         heli.status.airborne_target = false;
-        heli.producer_id = Some(pad_id);
+        heli.work.producer_id = Some(pad_id);
         heli.movement.max_speed = 30.0;
     }
     (pad_id, heli_id)

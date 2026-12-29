@@ -22,41 +22,41 @@ fn spectre_orbit_spawns_howitzer_shell_objects() {
     );
     let mut logic = GameLogic::new();
     // Enhanced rules draw the shells as rounds in flight instead.
-    logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    logic.rules.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     ensure_test_tank_template(&mut logic);
     let mut sc = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
     sc.add_kind_of(KindOf::Structure).set_health(5000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), sc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), sc);
     let caster = logic
         .create_object("AmericaCommandCenter", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
-    let field_id = logic.special_power_strikes.spawn_orbit_field(
+    let field_id = logic.special_ops.special_power_strikes.spawn_orbit_field(
         caster,
         Team::USA,
         Vec3::new(200.0, 0.0, 200.0),
-        logic.frame,
+        logic.timing.frame,
         1,
     );
     // Force howitzer stream due this frame.
     if let Some(f) = logic
-        .special_power_strikes
+        .special_ops.special_power_strikes
         .orbit_fields_mut()
         .iter_mut()
         .find(|f| f.id == field_id)
     {
-        f.next_tick_frame = logic.frame;
+        f.next_tick_frame = logic.timing.frame;
     }
     // C++ SpectreGunshipUpdate.cpp:609-623: the howitzer only fires once the
     // gattling strafe wind settles for > HowitzerFollowLag (12f); wind the aim
     // the same per-frame way world_tick does before the due tick.
     for _ in 0..SPECTRE_HOWITZER_FOLLOW_LAG_FRAMES.saturating_add(1) {
         logic
-            .special_power_strikes
-            .advance_orbit_strafe(logic.frame);
+            .special_ops.special_power_strikes
+            .advance_orbit_strafe(logic.timing.frame);
     }
     logic
-        .special_power_strikes
-        .record_orbit_tick_complete(field_id, 0.0, 0, 0, logic.frame);
+        .special_ops.special_power_strikes
+        .record_orbit_tick_complete(field_id, 0.0, 0, 0, logic.timing.frame);
     logic.spawn_spectre_howitzer_shell_objects_for_new_spawns();
     assert!(
         logic.queued_audio_events.iter().any(|e| {
@@ -73,19 +73,19 @@ fn spectre_orbit_spawns_howitzer_shell_objects() {
         "raw slot token must never be queued: {:?}",
         logic.queued_audio_events
     );
-    assert!(logic.special_power_strikes.howitzer_shell_objects_spawned() >= 1);
+    assert!(logic.special_ops.special_power_strikes.howitzer_shell_objects_spawned() >= 1);
     let shell = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.payload.spectre_howitzer_shell)
+        .find(|o| o.effects.payload.spectre_howitzer_shell)
         .expect("SpectreHowitzerShell");
-    assert_eq!(shell.template_name, SPECTRE_HOWITZER_SHELL_OBJECT);
+    assert_eq!(shell.identity.template_name, SPECTRE_HOWITZER_SHELL_OBJECT);
     // HeightDie InitialDelay only ARMS the pad-safe ground kill
     // (OnlyWhenMovingDown + TargetHeight); a shell still aloft survives past
     // the old 30f hard expiry.
     let sid = shell.id;
-    let spawn_frame = logic.frame;
-    logic.frame = spawn_frame + SPECTRE_HOWITZER_HEIGHT_DIE_INITIAL_DELAY_FRAMES + 2;
+    let spawn_frame = logic.timing.frame;
+    logic.timing.frame = spawn_frame + SPECTRE_HOWITZER_HEIGHT_DIE_INITIAL_DELAY_FRAMES + 2;
     let _ = logic.update_spectre_howitzer_shell_objects();
     assert!(
         logic
@@ -96,7 +96,7 @@ fn spectre_orbit_spawns_howitzer_shell_objects() {
     );
     // C++ DumbProjectileBehavior DEFAULT_MAX_LIFESPAN (10 s → 300f): the
     // shell detonates at end of life with the detonation FX + DEATH_DETONATED.
-    logic.frame = spawn_frame + SPECTRE_HOWITZER_SHELL_MAX_LIFESPAN_FRAMES;
+    logic.timing.frame = spawn_frame + SPECTRE_HOWITZER_SHELL_MAX_LIFESPAN_FRAMES;
     let _ = logic.update_spectre_howitzer_shell_objects();
     let shell_after = logic.host_object(sid);
     assert!(
@@ -133,49 +133,49 @@ fn spectre_howitzer_blast_hits_allies_and_dies_typed_explosion() {
     ensure_test_tank_template(&mut logic);
     let mut sc = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
     sc.add_kind_of(KindOf::Structure).set_health(5000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), sc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), sc);
     let caster = logic
         .create_object("AmericaCommandCenter", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
     let aim = Vec3::new(200.0, 0.0, 200.0);
     let field_id =
         logic
-            .special_power_strikes
-            .spawn_orbit_field(caster, Team::USA, aim, logic.frame, 1);
+            .special_ops.special_power_strikes
+            .spawn_orbit_field(caster, Team::USA, aim, logic.timing.frame, 1);
     // C++ RadiusDamageAffects ALLIES ENEMIES NEUTRALS: the friendly at the
     // impact takes the 80 EXPLOSION too; only the acquire filters (gattling)
     // gate on team.
     let friendly = logic.create_object("TestTank", Team::USA, aim).unwrap();
     let enemy = logic.create_object("TestTank", Team::GLA, aim).unwrap();
-    let friendly_hp_before = logic.objects.get(&friendly).unwrap().health.current;
+    let friendly_hp_before = logic.objects.get(&friendly).unwrap().active_body_ledger.health.current;
 
     // Wind the gattling strafe (C++ :609-623) past HowitzerFollowLag so the
     // howitzer stream is follow-ready, then run the live orbit tick.
     for _ in 0..SPECTRE_HOWITZER_FOLLOW_LAG_FRAMES.saturating_add(1) {
         logic
-            .special_power_strikes
-            .advance_orbit_strafe(logic.frame);
+            .special_ops.special_power_strikes
+            .advance_orbit_strafe(logic.timing.frame);
     }
     if let Some(f) = logic
-        .special_power_strikes
+        .special_ops.special_power_strikes
         .orbit_fields_mut()
         .iter_mut()
         .find(|f| f.id == field_id)
     {
-        f.next_tick_frame = logic.frame;
+        f.next_tick_frame = logic.timing.frame;
     }
     let _ = logic.update_spectre_orbit_fields();
-    assert_eq!(logic.objects[&friendly].health.current, friendly_hp_before, "nothing is hit before the shell lands");
+    assert_eq!(logic.objects[&friendly].active_body_ledger.health.current, friendly_hp_before, "nothing is hit before the shell lands");
     // The guns alone did not finish it. The next hit will.
-    logic.objects.get_mut(&enemy).unwrap().health.current = 1.0;
+    logic.objects.get_mut(&enemy).unwrap().active_body_ledger.health.current = 1.0;
     // No gunship is up in this world, so put its shell on the way by hand.
-    logic.gunnery.falling.push((logic.frame + 10, caster, aim));
+    logic.weapons.gunnery.falling.push((logic.timing.frame + 10, caster, aim));
     for _ in 0..240 {
-        logic.frame += 1;
+        logic.timing.frame += 1;
         logic.land_howitzer_shells(&mut Default::default()).unwrap();
     }
 
-    let friendly_hp_after = logic.objects.get(&friendly).unwrap().health.current;
+    let friendly_hp_after = logic.objects.get(&friendly).unwrap().active_body_ledger.health.current;
     assert!(
         friendly_hp_after < friendly_hp_before,
         "howitzer blast must damage same-team friendlies at the impact (ally hp {} -> {})",
@@ -204,7 +204,7 @@ fn spectre_deployment_tier_drives_module_template_and_ship_orbit() {
     for name in ["AmericaCommandCenter", "AirF_AmericaCommandCenter"] {
         let mut t = crate::game_logic::ThingTemplate::new(name);
         t.add_kind_of(KindOf::Structure).set_health(5000.0);
-        logic.templates.insert(name.to_string(), t);
+        logic.definitions.templates.insert(name.to_string(), t);
     }
     let target = Vec3::new(200.0, 0.0, 200.0);
 
@@ -225,9 +225,9 @@ fn spectre_deployment_tier_drives_module_template_and_ship_orbit() {
         )
         .expect("tiered spawn");
     let g = logic.host_object(ship).unwrap();
-    assert_eq!(g.template_name, "AirF_AmericaJetSpectreGunship1");
+    assert_eq!(g.identity.template_name, "AirF_AmericaJetSpectreGunship1");
     assert_eq!(
-        g.powers.spectre_gunship_update.as_ref().unwrap().orbit_frames,
+        g.abilities.powers.spectre_gunship_update.as_ref().unwrap().orbit_frames,
         300,
         "AirF LEVEL1 OrbitTime 10000 ms"
     );
@@ -245,9 +245,9 @@ fn spectre_deployment_tier_drives_module_template_and_ship_orbit() {
         )
         .expect("vanilla spawn");
     let g2 = logic.host_object(ship2).unwrap();
-    assert_eq!(g2.template_name, SPECTRE_GUNSHIP_TEMPLATE);
+    assert_eq!(g2.identity.template_name, SPECTRE_GUNSHIP_TEMPLATE);
     assert_eq!(
-        g2.powers.spectre_gunship_update.as_ref().unwrap().orbit_frames,
+        g2.abilities.powers.spectre_gunship_update.as_ref().unwrap().orbit_frames,
         450
     );
 
@@ -267,9 +267,9 @@ fn spectre_deployment_tier_drives_module_template_and_ship_orbit() {
         )
         .expect("tier3 spawn");
     let g3 = logic.host_object(ship3).unwrap();
-    assert_eq!(g3.template_name, "AirF_AmericaJetSpectreGunship3");
+    assert_eq!(g3.identity.template_name, "AirF_AmericaJetSpectreGunship3");
     assert_eq!(
-        g3.powers.spectre_gunship_update.as_ref().unwrap().orbit_frames,
+        g3.abilities.powers.spectre_gunship_update.as_ref().unwrap().orbit_frames,
         600
     );
 }
@@ -295,15 +295,15 @@ fn spectre_orbit_queues_voice_rapid_fire_once_per_fast_crossing() {
     ensure_test_tank_template(&mut logic);
     let mut sc = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
     sc.add_kind_of(KindOf::Structure).set_health(5000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), sc);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), sc);
     let caster = logic
         .create_object("AmericaCommandCenter", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
-    let field_id = logic.special_power_strikes.spawn_orbit_field(
+    let field_id = logic.special_ops.special_power_strikes.spawn_orbit_field(
         caster,
         Team::USA,
         Vec3::new(200.0, 0.0, 200.0),
-        logic.frame,
+        logic.timing.frame,
         1,
     );
     // Park the gattling stream at MEAN with its next shot due now: the tick
@@ -311,14 +311,14 @@ fn spectre_orbit_queues_voice_rapid_fire_once_per_fast_crossing() {
     // per-unit VoiceRapidFire. Howitzer stays not-due this frame.
     {
         let f = logic
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .orbit_fields_mut()
             .iter_mut()
             .find(|f| f.id == field_id)
             .unwrap();
         f.gattling_consecutive = SPECTRE_GATTLING_CONTINUOUS_FIRE_TWO;
         f.gattling_fire_level = 1;
-        f.next_gattling_tick_frame = logic.frame;
+        f.next_gattling_tick_frame = logic.timing.frame;
     }
     let _ = logic.update_spectre_orbit_fields();
 
@@ -360,13 +360,13 @@ fn spectre_orbit_queues_voice_rapid_fire_once_per_fast_crossing() {
 
     // Holding FAST does not re-cross: the next due gattling tick stays silent.
     let next_tick = logic
-        .special_power_strikes
+        .special_ops.special_power_strikes
         .orbit_fields()
         .iter()
         .find(|f| f.id == field_id)
         .map(|f| f.next_gattling_tick_frame)
         .unwrap();
-    logic.frame = next_tick;
+    logic.timing.frame = next_tick;
     let _ = logic.update_spectre_orbit_fields();
     assert_eq!(
         rapid_count(&logic),

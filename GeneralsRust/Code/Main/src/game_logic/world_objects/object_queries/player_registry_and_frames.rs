@@ -3,14 +3,14 @@ use super::*;
 impl GameLogic {
     /// Get current frame number
     pub fn get_current_frame(&self) -> u64 {
-        self.frame as u64
+        self.timing.frame as u64
     }
 
     /// Set current frame number (for snapshot restoration)
     pub fn set_current_frame(&mut self, frame: u64) {
-        self.frame = frame as u32;
+        self.timing.frame = frame as u32;
         crate::lock_or_recover(&self.host_trigger_world)
-            .set_current_frame(self.frame);
+            .set_current_frame(self.timing.frame);
     }
 
     /// Compatibility for detached/headless restore tools. A live native world
@@ -25,37 +25,37 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.destroy_all_objects_immediate_with_effects_checked(effects)?;
-        self.draw_effects.host_ghost_draws.clear();
+        self.view.draw_effects.host_ghost_draws.clear();
         // Recreated ObjectIDs must not inherit the old roster's comparisons.
         // Keep authoritative saved trigger flags, restored before this call.
-        self.area_queries.host_guard_area_occupancy.get_mut().clear();
+        self.battle.area_queries.host_guard_area_occupancy.get_mut().clear();
         #[cfg(feature = "game_client")]
         {
-            self.draw_effects.host_physics_visuals = Default::default();
+            self.view.draw_effects.host_physics_visuals = Default::default();
         }
-        self.visual_world_epoch = self.visual_world_epoch.wrapping_add(1).max(1);
+        self.view.visual_world_epoch = self.view.visual_world_epoch.wrapping_add(1).max(1);
         self.finish_all_building_sounds();
         self.objects.clear();
-        self.unit_abilities.mob_member_slaved_updates.clear();
-        self.ai_groups.clear_groups();
-        self.beacons.beacon_client.clear();
-        self.scripting.named_script_cache.clear();
+        self.special_ops.unit_abilities.mob_member_slaved_updates.clear();
+        self.roster.ai_groups.clear_groups();
+        self.mission.beacons.beacon_client.clear();
+        self.scenario.scripting.named_script_cache.clear();
         // Playback/retry deadlines are transient; restored IDs start fresh.
         self.ambient_sound_retries.clear();
-        self.object_ids = Default::default();
-        self.next_formation_id = 1;
+        self.roster.object_ids = Default::default();
+        self.roster.next_formation_id = 1;
         Ok(())
     }
 
     /// Read the next object ID counter for the snapshot (C++
     /// `GameLogic::getObjectIDCounter`, xferred by GameStateMap::xfer).
     pub fn next_object_id_for_snapshot(&self) -> ObjectId {
-        self.object_ids.next()
+        self.roster.object_ids.next()
     }
 
     /// Set the next object ID counter (for snapshot restoration).
     pub fn set_next_object_id_for_restore(&mut self, next_object_id: ObjectId) {
-        self.object_ids = generals_sim::object::ObjectIds::from_next(next_object_id);
+        self.roster.object_ids = generals_sim::object::ObjectIds::from_next(next_object_id);
     }
 
     /// C++ `GameLogic::loadPostProcess` rewinds the xferred high-water
@@ -71,48 +71,48 @@ impl GameLogic {
             .iter()
             .max()
             .map_or(ObjectId(0), |id| ObjectId(id.0.wrapping_add(1)));
-        self.object_ids = generals_sim::object::ObjectIds::from_next(next);
+        self.roster.object_ids = generals_sim::object::ObjectIds::from_next(next);
     }
 
     /// C++ TheAI::getNextFormationID.
     pub fn alloc_formation_id(&mut self) -> u32 {
-        let id = self.next_formation_id;
-        self.next_formation_id = self.next_formation_id.saturating_add(1).max(1);
+        let id = self.roster.next_formation_id;
+        self.roster.next_formation_id = self.roster.next_formation_id.saturating_add(1).max(1);
         id
     }
 
     /// C++ `TheAI` next formation id after restoring stamped formations.
     pub fn set_next_formation_id_for_restore(&mut self, next_formation_id: u32) {
-        self.next_formation_id = next_formation_id.max(1);
+        self.roster.next_formation_id = next_formation_id.max(1);
     }
 
     /// C++ `Object::m_containedByFrame` map for HealContain auto-exit.
     pub fn contained_by_frame_for_snapshot(&self, unit_id: ObjectId) -> Option<u32> {
-        self.infrastructure.tunnel_network.contained_by_frame(unit_id)
+        self.economy.infrastructure.tunnel_network.contained_by_frame(unit_id)
     }
 
     pub fn stamp_contained_by_frame(&mut self, unit_id: ObjectId, frame: u32) {
-        self.infrastructure.tunnel_network.stamp_contained_by_frame(unit_id, frame);
+        self.economy.infrastructure.tunnel_network.stamp_contained_by_frame(unit_id, frame);
     }
 
     pub fn restore_contained_by_frames(&mut self, frames: &[(ObjectId, u32)]) {
-        self.infrastructure.tunnel_network.restore_contained_by_frames(frames);
+        self.economy.infrastructure.tunnel_network.restore_contained_by_frames(frames);
     }
 
     /// Clear all players (for snapshot restoration)
     pub fn clear_all_players(&mut self) {
-        self.players.clear();
+        self.roster.players.clear();
         self.select_local_player(None);
-        self.player_setup.player_template_bindings.clear();
+        self.definitions.player_setup.player_template_bindings.clear();
     }
 
     /// Select the receiving session's one local player. C++ PlayerList stores
     /// one `m_local` pointer, independently of the players' controller types.
     pub fn select_local_player(&mut self, player_id: Option<u32>) -> bool {
-        if player_id.is_some_and(|id| !self.players.contains_key(&id)) {
+        if player_id.is_some_and(|id| !self.roster.players.contains_key(&id)) {
             return false;
         }
-        self.local_player_id = player_id;
+        self.roster.local_player_id = player_id;
         // Client FXList::doFXObj visibility reads PlayerList::get_local_player_index
         // (C++ ThePlayerList->getLocalPlayer). Keep the world's published list in sync.
         let index = player_id.map(|id| id as i32).unwrap_or(-1);
@@ -143,7 +143,7 @@ impl GameLogic {
             .script_identity()
             .ok_or_else(|| invalid("Player has no admitted script identity"))?;
         if self
-            .players
+            .roster.players
             .get(&player.id)
             .is_some_and(|current| current.script_identity() != Some(owner))
         {
@@ -152,7 +152,7 @@ impl GameLogic {
             ));
         }
         if self
-            .players
+            .roster.players
             .values()
             .any(|other| other.id != player.id && other.script_identity() == Some(owner))
         {
@@ -186,13 +186,13 @@ impl GameLogic {
             }
         }
         drop(factory);
-        self.player_setup.player_template_bindings.remove(&player.id);
+        self.definitions.player_setup.player_template_bindings.remove(&player.id);
         let id = player.id;
-        self.players.insert(id, player);
+        self.roster.players.insert(id, player);
         // Ordinary offline admission chooses the first human in authored
         // order. Explicit later overrides are applied once the complete
         // admission list is known (map/skirmish/replay paths).
-        if self.local_player_id.is_none() && is_human {
+        if self.roster.local_player_id.is_none() && is_human {
             self.select_local_player(Some(id));
         }
         self.ensure_host_default_team(id);
@@ -213,7 +213,7 @@ impl GameLogic {
             }
 
             if obj.is_kind_of(KindOf::Structure) {
-                let cost = obj.thing().template.build_cost.supplies as i32;
+                let cost = obj.thing().template.construction.build_cost.supplies as i32;
                 if cost > highest_cost {
                     highest_cost = cost;
                     fallback = Some(obj.get_position());
@@ -226,7 +226,7 @@ impl GameLogic {
 
     /// Get player by ID
     pub fn get_player(&self, player_id: u32) -> Option<&Player> {
-        self.players.get(&player_id)
+        self.roster.players.get(&player_id)
     }
 
     /// Lend the saved Drawable loader this session's definitions and object
@@ -239,13 +239,13 @@ impl GameLogic {
         impl FnMut(u32) -> Result<(u8, u8, u8), String> + '_,
     ) {
         let objects = &self.objects;
-        let players = &self.players;
-        let content = self.object_content.receiving_module_content.as_mut();
+        let players = &self.roster.players;
+        let content = self.definitions.object_content.receiving_module_content.as_mut();
         let color_for_object = move |object_id| {
             let object = objects
                 .get(&ObjectId(object_id))
                 .ok_or_else(|| format!("missing receiving Object {object_id} for Drawable"))?;
-            if let Some(raw) = object.appearance.custom_indicator_color {
+            if let Some(raw) = object.display.appearance.custom_indicator_color {
                 return Ok(((raw >> 16) as u8, (raw >> 8) as u8, raw as u8));
             }
             Ok(object
@@ -268,10 +268,10 @@ impl GameLogic {
         &mut self,
         definitions: game_engine::common::rts::player_template::PlayerTemplateStore,
     ) -> Result<(), String> {
-        if !self.player_setup.player_template_bindings.is_empty() {
+        if !self.definitions.player_setup.player_template_bindings.is_empty() {
             return Err("cannot replace PlayerTemplate definitions while players are bound".into());
         }
-        self.player_setup.player_template_definitions = Some(definitions);
+        self.definitions.player_setup.player_template_definitions = Some(definitions);
         Ok(())
     }
 
@@ -279,7 +279,7 @@ impl GameLogic {
         &self,
         name: &str,
     ) -> Option<PlayerTemplateIdentity> {
-        match &self.player_setup.player_template_definitions {
+        match &self.definitions.player_setup.player_template_definitions {
             Some(store) => PlayerTemplateIdentity::from_exact_name_in(name, store),
             None => PlayerTemplateIdentity::from_exact_name(name),
         }
@@ -289,7 +289,7 @@ impl GameLogic {
         &self,
         identity: &PlayerTemplateIdentity,
     ) -> Option<game_engine::common::rts::player_template::PlayerTemplate> {
-        match &self.player_setup.player_template_definitions {
+        match &self.definitions.player_setup.player_template_definitions {
             Some(store) => identity.resolve_in(store).cloned(),
             None => identity.resolve(),
         }
@@ -297,7 +297,7 @@ impl GameLogic {
 
     /// Exact C++ PlayerTemplate selection retained for this host session.
     pub fn player_template_identity(&self, player_id: u32) -> Option<&PlayerTemplateIdentity> {
-        self.player_setup.player_template_bindings.get(&player_id)
+        self.definitions.player_setup.player_template_bindings.get(&player_id)
     }
 
     /// Snapshot-only copy of exact offline identities.  The map remains
@@ -306,7 +306,7 @@ impl GameLogic {
     pub(crate) fn player_template_identities_for_snapshot(
         &self,
     ) -> Vec<(u32, PlayerTemplateIdentity)> {
-        self.player_setup.player_template_bindings
+        self.definitions.player_setup.player_template_bindings
             .iter()
             .map(|(&player_id, identity)| (player_id, identity.clone()))
             .collect()
@@ -331,14 +331,14 @@ impl GameLogic {
         let Some(template_team) = PlayerTemplateIdentity::team_for_template(&template) else {
             return false;
         };
-        let Some(player) = self.players.get(&player_id) else {
+        let Some(player) = self.roster.players.get(&player_id) else {
             return false;
         };
         if player.team != template_team {
             return false;
         }
 
-        self.player_setup.player_template_bindings
+        self.definitions.player_setup.player_template_bindings
             .insert(player_id, player_template);
         true
     }
@@ -363,7 +363,7 @@ impl GameLogic {
         f: impl FnOnce(&game_engine::common::rts::player_template::PlayerTemplate) -> R,
     ) -> Option<R> {
         let identity = self.player_template_identity(player_id)?;
-        match &self.player_setup.player_template_definitions {
+        match &self.definitions.player_setup.player_template_definitions {
             Some(store) => identity.resolve_in(store).map(f),
             None => identity.resolve().as_ref().map(f),
         }
@@ -424,11 +424,11 @@ impl GameLogic {
     #[cfg(test)]
     #[inline]
     pub fn player_economy(&self, id: u32) -> Option<(u32, i32, i32, i32)> {
-        self.players.get(&id).map(|p| {
+        self.roster.players.get(&id).map(|p| {
             (
                 p.effective_supplies(),
-                p.energy_available_at(self.frame),
-                p.energy_production_at(self.frame),
+                p.energy_available_at(self.timing.frame),
+                p.energy_production_at(self.timing.frame),
                 p.power_consumed,
             )
         })
@@ -436,7 +436,7 @@ impl GameLogic {
 
     #[inline]
     pub fn player_unlocked_sciences(&self, id: u32) -> Vec<String> {
-        self.players
+        self.roster.players
             .get(&id)
             .map(|p| p.unlocked_sciences.iter().cloned().collect())
             .unwrap_or_default()
@@ -445,7 +445,7 @@ impl GameLogic {
     #[cfg(test)]
     #[inline]
     pub fn player_science_purchase_points(&self, id: u32) -> i32 {
-        self.players
+        self.roster.players
             .get(&id)
             .map(|p| p.science_purchase_points)
             .unwrap_or(0)
@@ -453,10 +453,10 @@ impl GameLogic {
 
     #[inline]
     pub fn player_can_purchase_science(&self, id: u32, science_name: &str) -> bool {
-        let Some(player) = self.players.get(&id) else {
+        let Some(player) = self.roster.players.get(&id) else {
             return false;
         };
-        let Some(content) = &self.object_content.receiving_module_content else {
+        let Some(content) = &self.definitions.object_content.receiving_module_content else {
             return self.fallback_player_science_purchase_cost(player, science_name).is_some();
         };
         let facts = content.science_facts_ref();
@@ -472,14 +472,14 @@ impl GameLogic {
 
     #[inline]
     pub fn player_team(&self, id: u32) -> Option<Team> {
-        self.players.get(&id).map(|p| p.team)
+        self.roster.players.get(&id).map(|p| p.team)
     }
 
     /// C++ `viewCommandCenter` iterates `localPlayer` objects only
     /// (`CommandXlat.cpp:780-793`), then most expensive structure via
     /// `calcCostToBuild(controllingPlayer)`.
     pub fn player_command_center_position(&self, id: u32) -> Option<glam::Vec3> {
-        self.players.get(&id)?;
+        self.roster.players.get(&id)?;
         let mut fallback = None;
         let mut center = None;
         let mut highest_cost = -1;
@@ -500,8 +500,8 @@ impl GameLogic {
             if obj.is_kind_of(KindOf::Structure) {
                 let cost = self.modified_build_cost_supplies(
                     id,
-                    &obj.template_name,
-                    obj.thing().template.build_cost.supplies,
+                    &obj.identity.template_name,
+                    obj.thing().template.construction.build_cost.supplies,
                 ) as i32;
                 if cost > highest_cost {
                     highest_cost = cost;
@@ -514,22 +514,22 @@ impl GameLogic {
 
     #[inline]
     pub fn player_exists(&self, id: u32) -> bool {
-        self.players.contains_key(&id)
+        self.roster.players.contains_key(&id)
     }
 
     #[inline]
     pub fn player_name(&self, id: u32) -> Option<String> {
-        self.players.get(&id).map(|p| p.name.clone())
+        self.roster.players.get(&id).map(|p| p.name.clone())
     }
 
     #[inline]
     pub fn player_is_alive(&self, id: u32) -> bool {
-        self.players.get(&id).map(|p| p.is_alive).unwrap_or(false)
+        self.roster.players.get(&id).map(|p| p.is_alive).unwrap_or(false)
     }
 
     #[inline]
     pub fn player_color_rgb(&self, id: u32) -> Option<(u8, u8, u8)> {
-        self.players
+        self.roster.players
             .get(&id)
             .map(|p| p.house_color_rgb_at(self.lighting_rules().time_of_day))
     }
@@ -547,7 +547,7 @@ impl GameLogic {
 
     #[inline]
     pub fn player_selected_objects(&self, id: u32) -> Vec<ObjectId> {
-        self.players
+        self.roster.players
             .get(&id)
             .map(|p| p.selected_objects.clone())
             .unwrap_or_default()
@@ -555,14 +555,14 @@ impl GameLogic {
 
     #[inline]
     pub fn player_ids(&self) -> Vec<u32> {
-        let mut ids: Vec<u32> = self.players.keys().copied().collect();
+        let mut ids: Vec<u32> = self.roster.players.keys().copied().collect();
         ids.sort_unstable();
         ids
     }
 
     #[inline]
     pub fn ensure_player_min_supplies(&mut self, id: u32, min_supplies: u32) {
-        if let Some(p) = self.players.get_mut(&id) {
+        if let Some(p) = self.roster.players.get_mut(&id) {
             p.resources.supplies = p.resources.supplies.max(min_supplies);
         }
     }
@@ -572,7 +572,7 @@ impl GameLogic {
         if supplies == 0 {
             return;
         }
-        if let Some(player) = self.players.get_mut(&id) {
+        if let Some(player) = self.roster.players.get_mut(&id) {
             player.refund_production_cost(
                 &Resources { supplies, power: 0 },
                 &mut self.events.economy_events,
@@ -590,7 +590,7 @@ impl GameLogic {
         if !obj.can_construct() {
             return None;
         }
-        self.players
+        self.roster.players
             .get(&player_id)
             .filter(|player| player.is_alive && player.team == obj.team)
             .map(|player| (player.id, player.team))
@@ -598,7 +598,7 @@ impl GameLogic {
 
     /// Get mutable player by ID
     pub fn get_player_mut(&mut self, player_id: u32) -> Option<&mut Player> {
-        self.players.get_mut(&player_id)
+        self.roster.players.get_mut(&player_id)
     }
 
     pub(crate) fn player_and_economy_events_mut(
@@ -608,20 +608,20 @@ impl GameLogic {
         &mut Player,
         &mut crate::game_logic::host_economy_log::EconomyEvents,
     )> {
-        self.players
+        self.roster.players
             .get_mut(&player_id)
             .map(|player| (player, &mut self.events.economy_events))
     }
 
     pub fn get_player_mut_by_team(&mut self, team: Team) -> Option<&mut Player> {
         let key = self
-            .players
+            .roster.players
             .iter()
             .find_map(|(id, p)| if p.team == team { Some(*id) } else { None })?;
-        self.players.get_mut(&key)
+        self.roster.players.get_mut(&key)
     }
 
     pub fn get_player_by_team(&self, team: Team) -> Option<&Player> {
-        self.players.values().find(|p| p.team == team)
+        self.roster.players.values().find(|p| p.team == team)
     }
 }

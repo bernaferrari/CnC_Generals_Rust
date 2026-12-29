@@ -14,10 +14,10 @@ fn encoded_snapshot(world: &GameLogic) -> WorldSnapshot {
 
 fn apply_due(world: &mut GameLogic) {
     apply_ready_projectileless_delayed_damage(
-        &mut world.combat_system,
+        &mut world.weapons.combat_system,
         &mut world.objects,
-        world.frame,
-        Some(&world.players),
+        world.timing.frame,
+        Some(&world.roster.players),
         &mut world.feedback.health_events,
         &mut world.events.ownership_events,
     );
@@ -29,16 +29,16 @@ fn fire_children(world: &GameLogic) -> Vec<(ObjectId, String, Option<ObjectId>)>
         .registered()
         .filter(|(_, child)| {
             matches!(
-                child.template_name.as_str(),
+                child.identity.template_name.as_str(),
                 "AcceptedFireFirstChild" | "AcceptedFireSecondChild"
             )
         })
         .map(|(id, child)| {
             (
                 *id,
-                child.template_name.clone(),
+                child.identity.template_name.clone(),
                 child
-                    .producer_id
+                    .work.producer_id
                     .filter(|producer| world.objects.contains_key(producer)),
             )
         })
@@ -53,14 +53,14 @@ fn encoded_pending_missile_keeps_accepted_launch_pose_after_shooter_is_destroyed
     let target_pos = source_world.objects[&target].get_position();
     let (_, shot) = source_world.objects.get_mut(&source).unwrap()
         .prepare_passive_weapon_shot(
-            0, target, 10.0, false, source_world.frame, target_pos,
-            &mut source_world.combat_system.fire_sound_loop_events,
+            0, target, 10.0, false, source_world.timing.frame, target_pos,
+            &mut source_world.weapons.combat_system.fire_sound_loop_events,
             &mut source_world.events.attack_events,
-            Some(&source_world.combat_rules.projectile_definitions),
+            Some(&source_world.rules.combat_rules.projectile_definitions),
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         ).unwrap();
     let transform = shot.source_context.as_ref().unwrap().launch_transform.unwrap();
-    crate::game_logic::combat::queue_projectile(&mut source_world.combat_system, shot);
+    crate::game_logic::combat::queue_projectile(&mut source_world.weapons.combat_system, shot);
     source_world.set_fixture_object_position(source, Vec3::new(35.0, 0.0, 20.0));
     source_world.destroy_object(source).unwrap();
     source_world.process_destroy_list_if_needed();
@@ -76,7 +76,7 @@ fn encoded_pending_missile_keeps_accepted_launch_pose_after_shooter_is_destroyed
         SnapshotBuilder::new().restore_from_snapshot(saved, &mut destination).unwrap();
         assert!(!destination.objects.contains_key(&source));
         destination.materialize_owned_queued_projectiles_with_effects(&mut Default::default()).unwrap();
-        let projectiles = destination.combat_system.projectiles_snapshot();
+        let projectiles = destination.weapons.combat_system.projectiles_snapshot();
         assert_eq!(projectiles.len(), 1);
         assert_eq!(projectiles[0].position, transform.w_axis.truncate());
         assert_eq!(destination.objects[&projectiles[0].id].get_position(), transform.w_axis.truncate());
@@ -89,19 +89,19 @@ fn nonfinite_queued_launch_is_rejected_before_encoded_or_world_restore() {
     let target_pos = source_world.objects[&target].get_position();
     let (_, mut shot) = source_world.objects.get_mut(&source).unwrap()
         .prepare_passive_weapon_shot(
-            0, target, 10.0, false, source_world.frame, target_pos,
-            &mut source_world.combat_system.fire_sound_loop_events,
+            0, target, 10.0, false, source_world.timing.frame, target_pos,
+            &mut source_world.weapons.combat_system.fire_sound_loop_events,
             &mut source_world.events.attack_events,
-            Some(&source_world.combat_rules.projectile_definitions),
+            Some(&source_world.rules.combat_rules.projectile_definitions),
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         ).unwrap();
     let mut captured = SnapshotBuilder::new().create_world_snapshot(&source_world).unwrap();
     shot.source_context.as_mut().unwrap().launch_transform =
         Some(glam::Mat4::from_cols_array(&[f32::INFINITY; 16]));
-    crate::game_logic::combat::queue_projectile(&mut source_world.combat_system, shot);
+    crate::game_logic::combat::queue_projectile(&mut source_world.weapons.combat_system, shot);
     assert!(SnapshotBuilder::new().create_world_snapshot(&source_world).is_err());
     // Model an encoded corrupt record without bypassing capture validation.
-    captured.pending_combat = source_world.combat_system.pending_combat_snapshot();
+    captured.pending_combat = source_world.weapons.combat_system.pending_combat_snapshot();
     let wire = generals_save::codec::encode(&captured).unwrap();
     assert!(crate::save_load::snapshot::decode_bincode_world_snapshot(&wire).is_err());
     assert!(captured.to_bytes().is_err());
@@ -135,9 +135,9 @@ fn pending_combat_snapshot_accepted_fifo_replaces_in_place_queue_and_keeps_retir
     accept(&mut source_world, source, target, 10.0);
     accept(&mut source_world, other, target, 10.0);
     // DelayBetweenShots = 1000 is 30 logic frames (Weapon.cpp:1003-1010).
-    source_world.set_current_frame(u64::from(source_world.frame) + 30);
+    source_world.set_current_frame(u64::from(source_world.timing.frame) + 30);
     accept(&mut source_world, source, target, 12.0);
-    assert_eq!(source_world.combat_system.projectile_count(), 3);
+    assert_eq!(source_world.weapons.combat_system.projectile_count(), 3);
     let children = fire_children(&source_world);
     assert_eq!(
         children
@@ -150,46 +150,46 @@ fn pending_combat_snapshot_accepted_fifo_replaces_in_place_queue_and_keeps_retir
             ("AcceptedFireFirstChild", Some(source))
         ]
     );
-    assert!(source_world.combat_system.take_fire_ocl().is_empty());
+    assert!(source_world.weapons.combat_system.take_fire_ocl().is_empty());
     source_world.destroy_object(source).unwrap();
     source_world.process_destroy_list_if_needed();
     assert!(!source_world.objects.contains_key(&source));
     // C++ getProducer resolves through the current roster. The original
     // producer was present at fire time and is absent at the save boundary.
     let children = fire_children(&source_world);
-    assert_eq!(source_world.objects[&target].health.current, 100.0);
+    assert_eq!(source_world.objects[&target].active_body_ledger.health.current, 100.0);
     let captured = encoded_snapshot(&source_world);
     assert!(!captured.objects.contains_key(&source));
     assert_eq!(
-        source_world.combat_system.projectile_count(),
+        source_world.weapons.combat_system.projectile_count(),
         3,
         "snapshot capture must not consume real flight"
     );
     let (mut destination, reused_source, reused_target) = world(FLIGHT_SECOND);
     assert_eq!((source, target), (reused_source, reused_target));
     accept(&mut destination, reused_source, reused_target, 10.0);
-    assert_eq!(destination.combat_system.projectile_count(), 1);
+    assert_eq!(destination.weapons.combat_system.projectile_count(), 1);
     finish_accepted_flight(&mut source_world);
-    assert_eq!(source_world.objects[&target].health.current, 53.0);
-    destination.templates = source_world.templates.clone();
+    assert_eq!(source_world.objects[&target].active_body_ledger.health.current, 53.0);
+    destination.definitions.templates = source_world.definitions.templates.clone();
     SnapshotBuilder::new()
         .restore_from_snapshot(&captured, &mut destination)
         .expect("replace receiving destination flight, not append its prior shot");
     assert!(!destination.objects.contains_key(&source));
-    assert_eq!(destination.objects[&target].health.current, 100.0);
-    assert_eq!(destination.combat_system.projectile_count(), 3);
+    assert_eq!(destination.objects[&target].active_body_ledger.health.current, 100.0);
+    assert_eq!(destination.weapons.combat_system.projectile_count(), 3);
     assert_eq!(
         fire_children(&destination),
         children,
         "acceptance effects were already created and saved, never replayed"
     );
     finish_accepted_flight(&mut destination);
-    assert_eq!(destination.objects[&target].health.current, 53.0);
-    assert_eq!(source_world.objects[&target].health.current, 53.0);
+    assert_eq!(destination.objects[&target].active_body_ledger.health.current, 53.0);
+    assert_eq!(source_world.objects[&target].active_body_ledger.health.current, 53.0);
     finish_accepted_flight(&mut destination);
-    assert_eq!(destination.objects[&target].health.current, 53.0);
+    assert_eq!(destination.objects[&target].active_body_ledger.health.current, 53.0);
     assert_eq!(fire_children(&destination), children);
-    assert!(destination.combat_system.take_fire_ocl().is_empty());
+    assert!(destination.weapons.combat_system.take_fire_ocl().is_empty());
 }
 
 const SLOW_FIRST: &str = "SnapshotFiniteFirstWeapon";
@@ -200,7 +200,7 @@ fn pending_combat_snapshot_finite_deadline_survives_fresh_and_in_place_same_id_l
     let (mut first, source, target) = world(SLOW_FIRST);
     let (mut second, other_source, other_target) = world(SLOW_SECOND);
     assert_eq!((source, target), (other_source, other_target));
-    assert_eq!(first.frame, 100);
+    assert_eq!(first.timing.frame, 100);
     assert_eq!(
         first.objects[&source]
             .selected_native_weapon_rule(0)
@@ -214,16 +214,16 @@ fn pending_combat_snapshot_finite_deadline_survives_fresh_and_in_place_same_id_l
     first.drain_pending_projectiles_into_combat();
     second.drain_pending_projectiles_into_combat();
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&first.combat_system),
+        live_projectileless_delayed_count_for_test(&first.weapons.combat_system),
         1
     );
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&second.combat_system),
+        live_projectileless_delayed_count_for_test(&second.weapons.combat_system),
         1
     );
-    assert_eq!(first.objects[&target].health.current, 100.0);
-    assert_eq!(second.objects[&other_target].health.current, 100.0);
-    assert_eq!(first.combat_system.projectile_count(), 0);
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, 100.0);
+    assert_eq!(second.objects[&other_target].active_body_ledger.health.current, 100.0);
+    assert_eq!(first.weapons.combat_system.projectile_count(), 0);
     first.destroy_object(source).unwrap();
     first.process_destroy_list_if_needed();
     assert!(!first.objects.contains_key(&source));
@@ -231,7 +231,7 @@ fn pending_combat_snapshot_finite_deadline_survives_fresh_and_in_place_same_id_l
     let second_save = encoded_snapshot(&second);
 
     let mut fresh = new_owned_world();
-    fresh.templates = first.templates.clone();
+    fresh.definitions.templates = first.definitions.templates.clone();
     SnapshotBuilder::new()
         .restore_from_snapshot(&first_save, &mut fresh)
         .expect("fresh continuation");
@@ -243,37 +243,37 @@ fn pending_combat_snapshot_finite_deadline_survives_fresh_and_in_place_same_id_l
         .expect("other same-ID in-place continuation");
     for world in [&mut fresh, &mut first, &mut second] {
         assert_eq!(
-            live_projectileless_delayed_count_for_test(&world.combat_system),
+            live_projectileless_delayed_count_for_test(&world.weapons.combat_system),
             1
         );
         world.set_current_frame(102);
         apply_due(world);
         assert_eq!(
-            world.objects[&target].health.current, 100.0,
+            world.objects[&target].active_body_ledger.health.current, 100.0,
             "absolute frame103 deadline must still wait"
         );
     }
     fresh.set_current_frame(103);
     apply_due(&mut fresh);
-    assert_eq!(fresh.objects[&target].health.current, 83.0);
-    assert_eq!(first.objects[&target].health.current, 100.0);
-    assert_eq!(second.objects[&other_target].health.current, 100.0);
+    assert_eq!(fresh.objects[&target].active_body_ledger.health.current, 83.0);
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, 100.0);
+    assert_eq!(second.objects[&other_target].active_body_ledger.health.current, 100.0);
     first.set_current_frame(103);
     second.set_current_frame(103);
     apply_due(&mut first);
     apply_due(&mut second);
-    assert_eq!(first.objects[&target].health.current, 83.0);
-    assert_eq!(second.objects[&other_target].health.current, 87.0);
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, 83.0);
+    assert_eq!(second.objects[&other_target].active_body_ledger.health.current, 87.0);
     for world in [&mut fresh, &mut first, &mut second] {
         assert_eq!(
-            live_projectileless_delayed_count_for_test(&world.combat_system),
+            live_projectileless_delayed_count_for_test(&world.weapons.combat_system),
             0
         );
         apply_due(world);
     }
-    assert_eq!(fresh.objects[&target].health.current, 83.0);
-    assert_eq!(first.objects[&target].health.current, 83.0);
-    assert_eq!(second.objects[&other_target].health.current, 87.0);
+    assert_eq!(fresh.objects[&target].active_body_ledger.health.current, 83.0);
+    assert_eq!(first.objects[&target].active_body_ledger.health.current, 83.0);
+    assert_eq!(second.objects[&other_target].active_body_ledger.health.current, 87.0);
 }
 
 #[test]
@@ -285,25 +285,25 @@ fn pending_combat_snapshot_explicit_empty_state_replaces_both_dirty_destination_
     accept(&mut destination, same_source, same_target, 10.0);
     destination.drain_pending_projectiles_into_combat();
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&destination.combat_system),
+        live_projectileless_delayed_count_for_test(&destination.weapons.combat_system),
         1
     );
     // DelayBetweenShots = 1000 is 30 logic frames (Weapon.cpp:1003-1010).
-    destination.set_current_frame(u64::from(destination.frame) + 30);
+    destination.set_current_frame(u64::from(destination.timing.frame) + 30);
     accept(&mut destination, same_source, same_target, 12.0);
     SnapshotBuilder::new()
         .restore_from_snapshot(&captured, &mut destination)
         .expect("replace exact empty captured state");
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&destination.combat_system),
+        live_projectileless_delayed_count_for_test(&destination.weapons.combat_system),
         0
     );
     destination.set_current_frame(110);
     destination.drain_pending_projectiles_into_combat();
-    assert_eq!(destination.objects[&target].health.current, 100.0);
-    assert_eq!(destination.combat_system.projectile_count(), 0);
-    assert!(destination.combat_system.take_fire_ocl().is_empty());
-    assert_eq!(destination.objects[&target].health.current, 100.0);
+    assert_eq!(destination.objects[&target].active_body_ledger.health.current, 100.0);
+    assert_eq!(destination.weapons.combat_system.projectile_count(), 0);
+    assert!(destination.weapons.combat_system.take_fire_ocl().is_empty());
+    assert_eq!(destination.objects[&target].active_body_ledger.health.current, 100.0);
 }
 
 #[test]
@@ -328,15 +328,15 @@ fn pending_combat_snapshot_rejects_malformed_snapshot_before_mutating_live_owner
         before,
         "failed version admission must leave actual receiving state untouched"
     );
-    assert_eq!(destination.frame, 100);
-    assert_eq!(destination.objects[&own_target].health.current, 100.0);
-    assert_eq!(destination.combat_system.projectile_count(), 1);
+    assert_eq!(destination.timing.frame, 100);
+    assert_eq!(destination.objects[&own_target].active_body_ledger.health.current, 100.0);
+    assert_eq!(destination.weapons.combat_system.projectile_count(), 1);
     finish_accepted_flight(&mut destination);
-    assert_eq!(destination.objects[&own_target].health.current, 87.0);
-    assert_eq!(source.objects[&target].health.current, 100.0);
-    assert_eq!(source.combat_system.projectile_count(), 1);
+    assert_eq!(destination.objects[&own_target].active_body_ledger.health.current, 87.0);
+    assert_eq!(source.objects[&target].active_body_ledger.health.current, 100.0);
+    assert_eq!(source.weapons.combat_system.projectile_count(), 1);
     finish_accepted_flight(&mut source);
-    assert_eq!(source.objects[&target].health.current, 83.0);
+    assert_eq!(source.objects[&target].active_body_ledger.health.current, 83.0);
 }
 
 fn save_info(slot: &str) -> crate::save_load::SaveGameInfo {
@@ -361,7 +361,7 @@ fn pending_combat_snapshot_common_save_load_continues_both_real_queues() {
     let (mut source, shooter, target) = world(SLOW_FIRST);
     accept(&mut source, shooter, target, 10.0);
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&source.combat_system),
+        live_projectileless_delayed_count_for_test(&source.weapons.combat_system),
         1
     );
     let fast = armed_shooter(
@@ -377,8 +377,8 @@ fn pending_combat_snapshot_common_save_load_continues_both_real_queues() {
         .unwrap()
         .set_prev_victim_pos(Some(victim_pos));
     accept(&mut source, fast, target, 10.0);
-    assert_eq!(source.combat_system.projectile_count(), 1);
-    assert_eq!(source.objects[&target].health.current, 100.0);
+    assert_eq!(source.weapons.combat_system.projectile_count(), 1);
+    assert_eq!(source.objects[&target].active_body_ledger.health.current, 100.0);
     let children = fire_children(&source);
     assert_eq!(children.len(), 1);
     let dir = tempfile::TempDir::new().expect("owned save directory");
@@ -393,55 +393,55 @@ fn pending_combat_snapshot_common_save_load_continues_both_real_queues() {
         .load_game_snapshot("both_queues")
         .expect("actual current decoder");
     let mut restored = new_owned_world();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     manager
         .restore_game_snapshot(&decoded, &mut restored)
         .expect("actual staging restore route");
-    assert_eq!(restored.combat_system.projectile_count(), 1);
+    assert_eq!(restored.weapons.combat_system.projectile_count(), 1);
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&restored.combat_system),
+        live_projectileless_delayed_count_for_test(&restored.weapons.combat_system),
         1
     );
     assert_eq!(fire_children(&restored), children);
     for _ in 0..40 {
-        source.frame += 1;
-        restored.frame += 1;
+        source.timing.frame += 1;
+        restored.timing.frame += 1;
         source.update_owned_projectile_impacts(LOGIC_FRAME_TIMESTEP).unwrap();
         restored.update_owned_projectile_impacts(LOGIC_FRAME_TIMESTEP).unwrap();
         source.apply_owned_projectileless_delayed_damage().unwrap();
         restored.apply_owned_projectileless_delayed_damage().unwrap();
-        assert_eq!(restored.frame, source.frame);
+        assert_eq!(restored.timing.frame, source.timing.frame);
         assert_eq!(
-            restored.objects[&target].health.current,
-            source.objects[&target].health.current
+            restored.objects[&target].active_body_ledger.health.current,
+            source.objects[&target].active_body_ledger.health.current
         );
         assert_eq!(
-            restored.combat_system.projectile_count(),
-            source.combat_system.projectile_count()
+            restored.weapons.combat_system.projectile_count(),
+            source.weapons.combat_system.projectile_count()
         );
         assert_eq!(
-            live_projectileless_delayed_count_for_test(&restored.combat_system),
-            live_projectileless_delayed_count_for_test(&source.combat_system)
+            live_projectileless_delayed_count_for_test(&restored.weapons.combat_system),
+            live_projectileless_delayed_count_for_test(&source.weapons.combat_system)
         );
         assert_eq!(fire_children(&restored), children);
-        assert!(restored.combat_system.take_fire_ocl().is_empty());
-        assert!(source.combat_system.take_fire_ocl().is_empty());
-        if source.combat_system.projectile_count() == 0
-            && live_projectileless_delayed_count_for_test(&source.combat_system) == 0
+        assert!(restored.weapons.combat_system.take_fire_ocl().is_empty());
+        assert!(source.weapons.combat_system.take_fire_ocl().is_empty());
+        if source.weapons.combat_system.projectile_count() == 0
+            && live_projectileless_delayed_count_for_test(&source.weapons.combat_system) == 0
         {
             break;
         }
     }
-    assert_eq!(source.objects[&target].health.current, 70.0);
-    assert_eq!(restored.objects[&target].health.current, 70.0);
-    assert_eq!(restored.combat_system.projectile_count(), 0);
+    assert_eq!(source.objects[&target].active_body_ledger.health.current, 70.0);
+    assert_eq!(restored.objects[&target].active_body_ledger.health.current, 70.0);
+    assert_eq!(restored.weapons.combat_system.projectile_count(), 0);
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&restored.combat_system),
+        live_projectileless_delayed_count_for_test(&restored.weapons.combat_system),
         0
     );
     finish_accepted_flight(&mut restored);
     restored.apply_owned_projectileless_delayed_damage().unwrap();
-    assert_eq!(restored.objects[&target].health.current, 70.0);
+    assert_eq!(restored.objects[&target].active_body_ledger.health.current, 70.0);
     assert_eq!(fire_children(&restored), children);
 }
 
@@ -456,32 +456,32 @@ fn pending_combat_snapshot_typed_world_continues_real_queue() {
     let decoded = WorldSnapshot::from_bytes(&wire).unwrap();
 
     let mut restored = new_owned_world();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     SnapshotBuilder::new()
         .restore_from_snapshot(&decoded, &mut restored)
         .unwrap();
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&source.combat_system),
+        live_projectileless_delayed_count_for_test(&source.weapons.combat_system),
         1,
         "direct capture is observational"
     );
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&restored.combat_system),
+        live_projectileless_delayed_count_for_test(&restored.weapons.combat_system),
         1
     );
-    restored.frame = 102;
+    restored.timing.frame = 102;
     restored.apply_owned_projectileless_delayed_damage().unwrap();
-    assert_eq!(restored.objects[&target].health.current, 100.0);
-    restored.frame = 103;
+    assert_eq!(restored.objects[&target].active_body_ledger.health.current, 100.0);
+    restored.timing.frame = 103;
     restored.apply_owned_projectileless_delayed_damage().unwrap();
-    assert_eq!(restored.objects[&target].health.current, 83.0);
+    assert_eq!(restored.objects[&target].active_body_ledger.health.current, 83.0);
     restored.apply_owned_projectileless_delayed_damage().unwrap();
-    assert_eq!(restored.objects[&target].health.current, 83.0);
+    assert_eq!(restored.objects[&target].active_body_ledger.health.current, 83.0);
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&restored.combat_system),
+        live_projectileless_delayed_count_for_test(&restored.weapons.combat_system),
         0
     );
-    assert_eq!(source.objects[&target].health.current, 100.0);
+    assert_eq!(source.objects[&target].active_body_ledger.health.current, 100.0);
 }
 
 #[test]
@@ -490,7 +490,7 @@ fn pending_combat_snapshot_current_wire_has_exact_schema_and_end_boundary() {
     accept(&mut source, shooter, target, 10.0);
     source.drain_pending_projectiles_into_combat();
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&source.combat_system),
+        live_projectileless_delayed_count_for_test(&source.weapons.combat_system),
         1
     );
     let snapshot = SnapshotBuilder::new()
@@ -518,16 +518,16 @@ fn pending_combat_snapshot_current_wire_has_exact_schema_and_end_boundary() {
     let mut trailing = wire.clone();
     trailing.extend_from_slice(b"unframed data");
     assert!(crate::save_load::snapshot::decode_bincode_world_snapshot(&trailing).is_err());
-    assert_eq!(source.objects[&target].health.current, 100.0);
+    assert_eq!(source.objects[&target].active_body_ledger.health.current, 100.0);
     // C++ ceil(30 / (300 * rounded_f32(1/30))) schedules frame 103.
-    source.frame = 102;
+    source.timing.frame = 102;
     apply_due(&mut source);
-    assert_eq!(source.objects[&target].health.current, 100.0);
-    source.frame = 103;
+    assert_eq!(source.objects[&target].active_body_ledger.health.current, 100.0);
+    source.timing.frame = 103;
     apply_due(&mut source);
-    assert_eq!(source.objects[&target].health.current, 83.0);
+    assert_eq!(source.objects[&target].active_body_ledger.health.current, 83.0);
     assert_eq!(
-        live_projectileless_delayed_count_for_test(&source.combat_system),
+        live_projectileless_delayed_count_for_test(&source.weapons.combat_system),
         0
     );
 }

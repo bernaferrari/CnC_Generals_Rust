@@ -8,7 +8,7 @@ fn world() -> (GameLogic, ObjectId) {
     player.color_rgb = (13, 27, 59);
     world.add_player(player);
     let template = ThingTemplate::new("GLAScudStormCloneResourceProbe");
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object("GLAScudStormCloneResourceProbe", Team::USA, Vec3::ZERO)
         .unwrap();
@@ -50,7 +50,7 @@ fn ordinary_object_clone_drop_keeps_live_radius_handle_and_same_id_peer() {
             source
                 .host_object_mut(id)
                 .unwrap()
-                .appearance.radius_decal_update
+                .display.appearance.radius_decal_update
                 .as_mut()
                 .unwrap()
                 .delivery_decal
@@ -84,14 +84,14 @@ fn actual_encoded_world_radius_restore_reacquires_resource_without_stealing_sour
             );
             let (mut restored, restored_id) = world();
             assert_eq!(id, restored_id);
-            restored.templates = source.templates.clone();
+            restored.definitions.templates = source.definitions.templates.clone();
             builder
                 .restore_from_snapshot(&decoded, &mut restored)
                 .unwrap();
             let restored_decal = &restored
                 .host_object(id)
                 .unwrap()
-                .appearance.radius_decal_update
+                .display.appearance.radius_decal_update
                 .as_ref()
                 .unwrap()
                 .delivery_decal;

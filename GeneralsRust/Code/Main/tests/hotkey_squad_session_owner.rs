@@ -8,7 +8,7 @@ fn world(name: &str, object_count: usize) -> (GameLogic, Vec<ObjectId>) {
         .set_health(100.0)
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable);
-    logic.templates.insert(template.name.clone(), template);
+    logic.definitions.templates.insert(template.name.clone(), template);
     logic.add_player(Player::new(0, Team::USA, name, true));
     let ids = (0..object_count)
         .map(|index| {

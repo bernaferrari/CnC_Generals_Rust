@@ -278,7 +278,7 @@ impl MeshPose {
         old: &RenderableObject,
         old_pose: Option<FrozenObjectPose>,
     ) -> glam::Mat4 {
-        let enhanced = logic.motion_rules.enhanced();
+        let enhanced = logic.rules.motion_rules.enhanced();
         let infantry = obj.is_kind_of(crate::game_logic::KindOf::Infantry);
         let (orientation, local_lean) = super::build::actor_attitude(
             logic,
@@ -286,7 +286,7 @@ impl MeshPose {
             enhanced,
             infantry,
             obj.is_alive(),
-            logic.frame,
+            logic.timing.frame,
         );
         let object_pose = super::build::object_pose(obj, enhanced, infantry);
         let mut position = obj.get_position();
@@ -887,7 +887,7 @@ impl UnitRenderInput {
 impl PresentationFrame {
     pub(super) fn freeze_drawable_status_tints_from_logic(&mut self, logic: &mut GameLogic) {
         let objects = &logic.objects;
-        let owner = &mut logic.draw_effects.drawable_tint_envelopes;
+        let owner = &mut logic.view.draw_effects.drawable_tint_envelopes;
         owner.retain(|id| id & 0x8000_0000 == 0 && objects.lookup(&ObjectId(id)).is_some());
         self.freeze_drawable_status_tints(owner);
     }
@@ -917,8 +917,8 @@ impl PresentationFrame {
                 ro.bonuses.frenzy,
                 matches!(ro.object_type, PresentationObjectType::Infantry),
             );
-            if !self.object_poses.is_empty()
-                && matches!(self.object_poses.get(&ro.id), Some(FrozenObjectPose::Wreck(_)))
+            if !self.poses.object_poses.is_empty()
+                && matches!(self.poses.object_poses.get(&ro.id), Some(FrozenObjectPose::Wreck(_)))
             {
                 for (tint, soot) in ro.status_tint.iter_mut().zip([0.20, 0.215, 0.225]) {
                     *tint -= soot;

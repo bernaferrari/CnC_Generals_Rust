@@ -38,9 +38,9 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
         let object = self.world.objects.get(&ObjectId(object_id))?;
         self.births
             .entry(object_id)
-            .or_insert_with(|| std::sync::Arc::downgrade(&object.visual_draw_identity_token));
+            .or_insert_with(|| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token));
         Some(generals_sim::team_membership::TeamMembershipObjectFacts {
-            current_team: object.team_instance_id,
+            current_team: object.identity.team_instance_id,
             owner: object.owner_player_id,
             faction: object.team,
             has_ai_update_interface: object.has_ai_update_interface(),
@@ -79,11 +79,11 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
         let selected = read_or_recover(&team_handle);
         let name = selected.get_name().as_str().to_owned();
         let owner = selected.get_controlling_player_id()?;
-        let player = self.world.players.get(&owner)?;
+        let player = self.world.roster.players.get(&owner)?;
         let prototype = factory.find_team_prototype(&name)?;
         let priority = prototype.get_attack_priority_name().as_str();
         let attack_priority =
-            if !priority.is_empty() && self.world.combat_priorities.contains_key(priority) {
+            if !priority.is_empty() && self.world.rules.combat_priorities.contains_key(priority) {
                 Some(priority.to_owned())
             } else {
                 None
@@ -157,10 +157,10 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
             .objects
             .get_mut(&ObjectId(object_id))
             .expect("resolved receiving object");
-        object.team_instance_id = Some(destination.team);
-        object.team_instance_name = destination.name.clone();
+        object.identity.team_instance_id = Some(destination.team);
+        object.identity.team_instance_name = destination.name.clone();
         object.team = destination.faction;
-        object.appearance.team_color = destination.faction.get_color();
+        object.display.appearance.team_color = destination.faction.get_color();
         object.owner_player_id = Some(destination.owner);
     }
 
@@ -231,13 +231,13 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
                     .world
                     .objects
                     .get(&ObjectId(object_id))
-                    .and_then(|object| object.team_instance_id)
+                    .and_then(|object| object.identity.team_instance_id)
                     == Some(destination)
         })
     }
 
     fn has_radar_data(&mut self, object_id: u32) -> bool {
-        self.world.radar.contains_object(object_id)
+        self.world.view.radar.contains_object(object_id)
     }
 
     fn refresh_radar_membership(&mut self, object_id: u32) {
@@ -265,10 +265,10 @@ impl generals_sim::team_membership::TeamDefectionHost for OwnedTeamMembershipHos
         object_id: u32,
     ) -> Option<generals_sim::team_membership::TeamDefectionObjectFacts> {
         let object = self.world.objects.get(&ObjectId(object_id))?;
-        self.voice_defect = object.thing().template.voice_defect.clone();
+        self.voice_defect = object.thing().template.audio.voice_defect.clone();
         self.voice_position = object.get_position();
         Some(generals_sim::team_membership::TeamDefectionObjectFacts {
-            contained: object.contained_by.is_some(),
+            contained: object.transit.contained_by.is_some(),
             under_construction: object.status.under_construction,
             sold: object.status.sold,
             owner: object.owner_player_id,
@@ -281,7 +281,7 @@ impl generals_sim::team_membership::TeamDefectionHost for OwnedTeamMembershipHos
     }
 
     fn player_exists(&mut self, player: u32) -> bool {
-        self.world.players.contains_key(&player)
+        self.world.roster.players.contains_key(&player)
     }
 
     fn cancel_and_refund_all_production(&mut self, object_id: u32) {
@@ -301,7 +301,7 @@ impl generals_sim::team_membership::TeamDefectionHost for OwnedTeamMembershipHos
             .objects
             .get_mut(&ObjectId(object_id))
             .expect("admitted defector")
-            .begin_undetected_defection(self.world.frame, frames, true);
+            .begin_undetected_defection(self.world.timing.frame, frames, true);
     }
 
     fn maintain_partition_after_defection(&mut self, object_id: u32) -> bool {
@@ -403,7 +403,7 @@ impl generals_sim::team_membership::TeamDefectionHost for OwnedTeamMembershipHos
             .objects
             .get(&ObjectId(object_id))
             .is_some_and(|mine| {
-                mine.is_kind_of(KindOf::Mine) && mine.producer_id == Some(ObjectId(producer))
+                mine.is_kind_of(KindOf::Mine) && mine.work.producer_id == Some(ObjectId(producer))
             })
     }
 }
@@ -417,7 +417,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         if let Some(neutral) = self
-            .players
+            .roster.players
             .values()
             .filter(|player| player.is_reserved_neutral())
             .map(|player| player.id)
@@ -475,7 +475,7 @@ impl GameLogic {
         // A missing default is an authored/runtime no-switch case; a present
         // but unresolvable identity remains an invalid receiving-world state.
         if self
-            .players
+            .roster.players
             .get(&owner)
             .ok_or_else(|| invalid("Garrison rider controller is missing"))?
             .default_team_id
@@ -505,7 +505,7 @@ impl GameLogic {
         if factory.find_team_prototype(name).is_none()
             || selected
                 .get_controlling_player_id()
-                .is_none_or(|controller_id| !self.players.contains_key(&controller_id))
+                .is_none_or(|controller_id| !self.roster.players.contains_key(&controller_id))
         {
             return Err(invalid(
                 "Garrison destination Team lacks receiving controller or prototype",
@@ -520,7 +520,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<Option<HostNeutralTeam>> {
         let invalid = |reason: &str| generals_sim::GameLogicError::Configuration(reason.into());
         let player = self
-            .players
+            .roster.players
             .get(&owner)
             .ok_or_else(|| invalid("requested Team controller is missing"))?;
         // Player.cpp:3923, shared by semantic birth and subsequent Team changes.
@@ -528,7 +528,7 @@ impl GameLogic {
             return Ok(None);
         }
         let mut neutrals = self
-            .players
+            .roster.players
             .values()
             .filter(|player| player.is_reserved_neutral());
         let neutral = neutrals.next().ok_or_else(|| {
@@ -568,7 +568,7 @@ impl GameLogic {
         }))
     }
     pub(crate) fn host_default_team_id(&self, player_id: u32) -> Option<u32> {
-        let player = self.players.get(&player_id)?;
+        let player = self.roster.players.get(&player_id)?;
         let identity = player.default_team_id?;
         let expected_name = self.default_host_team_instance_name(Some(player_id), player.team);
         let expected_owner = player.script_identity()?;
@@ -615,7 +615,7 @@ impl GameLogic {
         }
         let source_owner = source_team.get_controlling_player_id()?;
         drop(source_team);
-        let player = self.players.get(&source_owner)?;
+        let player = self.roster.players.get(&source_owner)?;
         if let Some(relation) = player
             .team_relationship_override(target)
             .or_else(|| player.map_relationship(target_owner))
@@ -645,7 +645,7 @@ impl GameLogic {
         let birth = self
             .objects
             .get(&id)
-            .map(|object| std::sync::Arc::downgrade(&object.visual_draw_identity_token));
+            .map(|object| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token));
         let mut births = std::collections::HashMap::new();
         if let Some(birth) = birth {
             births.insert(id.0, birth);
@@ -685,7 +685,7 @@ impl GameLogic {
         let birth = self
             .objects
             .get(&id)
-            .map(|object| std::sync::Arc::downgrade(&object.visual_draw_identity_token));
+            .map(|object| std::sync::Arc::downgrade(&object.display.visual_draw_identity_token));
         let mut births = std::collections::HashMap::new();
         if let Some(birth) = birth {
             births.insert(id.0, birth);

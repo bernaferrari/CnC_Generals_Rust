@@ -16,13 +16,13 @@ impl GameLogic {
     #[cfg(test)]
     /// Host car-bomb / hijack registry.
     pub fn car_bomb_registry(&self) -> &crate::game_logic::host_car_bomb::HostCarBombRegistry {
-        &self.bombs.car_bomb
+        &self.weapons.bombs.car_bomb
     }
 
     #[cfg(test)]
     /// Host USA Pilot residual registry.
     pub fn usa_pilot_registry(&self) -> &crate::game_logic::host_usa_pilot::HostUsaPilotRegistry {
-        &self.unit_abilities.usa_pilot
+        &self.special_ops.unit_abilities.usa_pilot
     }
 
     /// C++ PilotFindVehicleUpdate::scanClosestTarget, receiving partition.
@@ -32,13 +32,13 @@ impl GameLogic {
         let Some(runtime) = self.objects.pilot_find_vehicle(pilot_id) else {
             return;
         };
-        if runtime.next_wake_frame.is_none_or(|wake| wake > self.frame) {
+        if runtime.next_wake_frame.is_none_or(|wake| wake > self.timing.frame) {
             return;
         }
         let Some(pilot) = self.objects.get(&pilot_id).filter(|pilot| pilot.is_alive()) else {
             return;
         };
-        let Some(scan) = pilot.get_template().pilot_find_vehicle else {
+        let Some(scan) = pilot.get_template().destruction.pilot_find_vehicle else {
             return;
         };
         let disabled = pilot.has_disabled_type();
@@ -48,9 +48,9 @@ impl GameLogic {
         // GameLogic.cpp:3715-3738 waits one frame when disabled, even when
         // the module would otherwise sleep for its configured scan interval.
         let next_wake_frame = if disabled {
-            Some(self.frame.saturating_add(1))
+            Some(self.timing.frame.saturating_add(1))
         } else {
-            computer_owner.map(|_| self.frame.saturating_add(scan.scan_frames.max(1)))
+            computer_owner.map(|_| self.timing.frame.saturating_add(scan.scan_frames.max(1)))
         };
         let idle = pilot.ai_state() == AIState::Idle;
         self.objects
@@ -89,7 +89,7 @@ impl GameLogic {
                     let dz = position.z - pilot_pos.z;
                     let distance_sq = dx * dx + dz * dz;
                     if distance_sq >= range_sq
-                        || vehicle.health.current < vehicle.health.maximum * scan.min_health
+                        || vehicle.active_body_ledger.health.current < vehicle.active_body_ledger.health.maximum * scan.min_health
                     {
                         return;
                     }
@@ -113,10 +113,10 @@ impl GameLogic {
             );
         }
         for _ in 0..collide_rejects {
-            self.unit_abilities.usa_pilot.record_find_vehicle_collide_reject();
+            self.special_ops.unit_abilities.usa_pilot.record_find_vehicle_collide_reject();
         }
         for _ in 0..player_rejects {
-            self.unit_abilities.usa_pilot.record_find_vehicle_player_reject();
+            self.special_ops.unit_abilities.usa_pilot.record_find_vehicle_player_reject();
         }
 
         if let Some((vehicle_id, vehicle_pos)) = best {
@@ -127,16 +127,16 @@ impl GameLogic {
                     Some(vehicle_id),
                     &mut self.events.attack_events,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ScriptPresentationEffects::default()
                         .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
                 pilot.set_ai_state(
                     AIState::Entering,
-                    self.frame,
+                    self.timing.frame,
                     &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                 );
-                pilot.blocking.ignored_obstacle_id = Some(vehicle_id);
+                pilot.motion.blocking.ignored_obstacle_id = Some(vehicle_id);
             }
             if let Some(runtime) = self.objects.pilot_find_vehicle_mut(pilot_id) {
                 runtime.did_move_to_base = false;
@@ -147,13 +147,13 @@ impl GameLogic {
                 AIState::Entering,
                 Some(vehicle_id),
             );
-            self.unit_abilities.usa_pilot.record_find_vehicle_order();
+            self.special_ops.unit_abilities.usa_pilot.record_find_vehicle_order();
             return;
         }
 
         // Player::getAiBaseCenter reads the exact AI controller's build-list center.
         let base_pos = self
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get(&owner)
             .and_then(crate::ai::AIPlayer::get_base_center);
@@ -172,7 +172,7 @@ impl GameLogic {
             runtime.did_move_to_base = true;
         }
         self.path_approach_with_state(pilot_id, base_pos, AIState::Moving);
-        self.unit_abilities.usa_pilot.record_base_center_move();
+        self.special_ops.unit_abilities.usa_pilot.record_base_center_move();
     }
 
     /// C++ ParachuteContain::setOverrideDestination (DeliverPayload aim).
@@ -186,16 +186,16 @@ impl GameLogic {
         };
         if !obj.is_parachuting()
             && !obj
-                .template_name
+                .identity.template_name
                 .eq_ignore_ascii_case(crate::game_logic::host_car_bomb::HIJACKER_PARACHUTE_NAME)
         {
             // Allow arming on AmericaParachute even before parachuting flag if template matches.
-            if !obj.template_name.to_ascii_lowercase().contains("parachute") {
+            if !obj.identity.template_name.to_ascii_lowercase().contains("parachute") {
                 return false;
             }
         }
         obj.set_parachute_override_destination(dest);
-        self.unit_abilities.usa_pilot.record_landing_override();
+        self.special_ops.unit_abilities.usa_pilot.record_landing_override();
         true
     }
 
@@ -241,13 +241,13 @@ impl GameLogic {
             landing_override,
         ) = match self.objects.get(&pilot_id) {
             Some(obj) if obj.is_alive() && obj.is_parachuting() => {
-                let name = obj.template_name.as_str();
+                let name = obj.identity.template_name.as_str();
                 (
                     obj.get_position(),
                     is_pilot_template(name),
                     name.eq_ignore_ascii_case(HIJACKER_PARACHUTE_NAME),
-                    obj.is_kind_of(KindOf::Infantry) || obj.object_type == ObjectType::Infantry,
-                    obj.contained_by,
+                    obj.is_kind_of(KindOf::Infantry) || obj.identity.object_type == ObjectType::Infantry,
+                    obj.transit.contained_by,
                     obj.is_parachute_open(),
                     obj.status.parachute_start_height,
                     obj.status.parachute_pitch,
@@ -266,7 +266,7 @@ impl GameLogic {
                 .objects
                 .get(&cid)
                 .map(|c| {
-                    c.template_name
+                    c.identity.template_name
                         .eq_ignore_ascii_case(HIJACKER_PARACHUTE_NAME)
                         && c.is_alive()
                 })
@@ -275,7 +275,7 @@ impl GameLogic {
                 if let Some(chute) = self.objects.get(&cid) {
                     let cp = chute.get_position();
                     let open = chute.is_parachute_open();
-                    if self.set_owned_object_position_with_effects(pilot_id, cp, self.frame, effects) {
+                    if self.set_owned_object_position_with_effects(pilot_id, cp, self.timing.frame, effects) {
                         let Some(r) = self.objects.get_mut(&pilot_id) else { return Ok(()) };
                         if open && !r.is_parachute_open() {
                             r.open_eject_parachute();
@@ -377,7 +377,7 @@ impl GameLogic {
                 p.y = ground;
             }
             let _ = obj;
-            if !self.set_owned_object_position_with_effects(pilot_id, p, self.frame, effects) {
+            if !self.set_owned_object_position_with_effects(pilot_id, p, self.timing.frame, effects) {
                 return Ok(());
             }
             let Some(obj) = self.objects.get_mut(&pilot_id) else { return Ok(()) };
@@ -405,7 +405,7 @@ impl GameLogic {
                 .map(|c| c.contained_units())
                 .unwrap_or_default();
             for rid in ids {
-                if self.set_owned_object_position_with_effects(rid, land_pos, self.frame, effects) {
+                if self.set_owned_object_position_with_effects(rid, land_pos, self.timing.frame, effects) {
                     let Some(r) = self.objects.get_mut(&rid) else { continue };
                     if open && !r.is_parachute_open() {
                         r.open_eject_parachute();
@@ -429,7 +429,7 @@ impl GameLogic {
                     Self::set_owned_containment_in_parts(
                         &mut self.objects,
                         &mut self.partition_manager,
-                        &mut self.ai_groups,
+                        &mut self.roster.ai_groups,
                         &mut self.pathfinding_system,
                         containment_actor_id,
                         None,
@@ -441,12 +441,12 @@ impl GameLogic {
                         .expect("containment operation preserves this birth");
                     r.set_ai_state(
                         AIState::Idle,
-                        self.frame,
+                        self.timing.frame,
                         &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
                     );
                     let _ = r;
                     if !self.set_owned_object_position_with_effects(
-                        containment_actor_id, land_pos, self.frame, effects,
+                        containment_actor_id, land_pos, self.timing.frame, effects,
                     ) {
                         continue;
                     }
@@ -459,7 +459,7 @@ impl GameLogic {
                     r.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                         &mut self.queued_audio_events,
                     ));
-                    r.target = None;
+                    r.targeting.target = None;
                 }
             }
             for rid in &riders_to_release {
@@ -469,7 +469,7 @@ impl GameLogic {
             for rid in &riders_to_release {
                 self.apply_parachute_land_ai(*rid, effects)?;
             }
-            self.bombs.car_bomb.record_airborne_parachute_land();
+            self.weapons.bombs.car_bomb.record_airborne_parachute_land();
         }
 
         // C++ ParachuteContain::update (ParachuteContain.cpp:411-413):
@@ -498,12 +498,12 @@ impl GameLogic {
                         );
                     }
                     if let Some(r) = self.objects.get_mut(&rid) {
-                        if r.contained_by == Some(pilot_id) {
+                        if r.transit.contained_by == Some(pilot_id) {
                             let containment_actor_id = r.id;
                             Self::set_owned_containment_in_parts(
                                 &mut self.objects,
                                 &mut self.partition_manager,
-                                &mut self.ai_groups,
+                                &mut self.roster.ai_groups,
                                 &mut self.pathfinding_system,
                                 containment_actor_id,
                                 None,
@@ -529,9 +529,9 @@ impl GameLogic {
             if !held && empty {
                 if let Some(chute) = self.objects.get_mut(&pilot_id) {
                     chute.clear_eject_parachuting();
-                    let hp = chute.health.current.max(1.0);
+                    let hp = chute.active_body_ledger.health.current.max(1.0);
                     {
-                        chute.internal_change_health(-chute.health.current);
+                        chute.internal_change_health(-chute.active_body_ledger.health.current);
                     }
                     chute.status.destroyed = true;
                 }
@@ -540,7 +540,7 @@ impl GameLogic {
         }
 
         if just_opened {
-            self.unit_abilities.usa_pilot.record_parachute_open();
+            self.special_ops.unit_abilities.usa_pilot.record_parachute_open();
             self.queue_audio_event(
                 AudioEventRequest::new(PILOT_PARACHUTE_OPEN_AUDIO)
                     .with_position(Vec3::new(pos.x, new_y, pos.z))
@@ -548,13 +548,13 @@ impl GameLogic {
             );
         }
         if did_sway {
-            self.unit_abilities.usa_pilot.record_parachute_sway_tick();
+            self.special_ops.unit_abilities.usa_pilot.record_parachute_sway_tick();
         }
         if did_override_step {
-            self.unit_abilities.usa_pilot.record_landing_override_step();
+            self.special_ops.unit_abilities.usa_pilot.record_landing_override_step();
         }
         if landed {
-            self.unit_abilities.usa_pilot.record_parachute_land();
+            self.special_ops.unit_abilities.usa_pilot.record_parachute_land();
             self.queue_audio_event(
                 AudioEventRequest::new(PILOT_PARACHUTE_LAND_AUDIO)
                     .with_position(Vec3::new(pos.x, ground, pos.z))
@@ -608,7 +608,7 @@ impl GameLogic {
         let still_alive = self
             .objects
             .get(&rider_id)
-            .is_some_and(|r| r.is_alive() && !r.status.destroyed && r.health.current > 0.0);
+            .is_some_and(|r| r.is_alive() && !r.status.destroyed && r.active_body_ledger.health.current > 0.0);
         if !still_alive {
             let _ = self.mark_object_for_destruction_with_effects(rider_id, None, effects);
             return Ok(());
@@ -621,19 +621,19 @@ impl GameLogic {
                 PathfindCellType::Cliff | PathfindCellType::Water | PathfindCellType::Impassable
             );
         let cliff_terrain = self.terrain_is_cliff_at(land_pos);
-        let off_map = land_pos.x < self.bounds.world_min.x
-            || land_pos.x > self.bounds.world_max.x
-            || land_pos.z < self.bounds.world_min.z
-            || land_pos.z > self.bounds.world_max.z;
+        let off_map = land_pos.x < self.battle.bounds.world_min.x
+            || land_pos.x > self.battle.bounds.world_max.x
+            || land_pos.z < self.battle.bounds.world_min.z
+            || land_pos.z > self.battle.bounds.world_max.z;
 
         if !(off_map || bad_cell || cliff_terrain) {
             return Ok(());
         }
 
         if let Some(r) = self.objects.get_mut(&rider_id) {
-            let hp = r.health.current.max(1.0);
+            let hp = r.active_body_ledger.health.current.max(1.0);
             {
-                r.internal_change_health(-r.health.current);
+                r.internal_change_health(-r.active_body_ledger.health.current);
             }
             r.status.destroyed = true;
         }
@@ -644,10 +644,10 @@ impl GameLogic {
     /// C++ PartitionManager::findPositionAround clear-cell residual for chute open.
     fn parachute_open_lz_clear(&self, pos: glam::Vec3) -> bool {
         use generals_sim::pathfinding::PathfindCellType;
-        if pos.x < self.bounds.world_min.x
-            || pos.x > self.bounds.world_max.x
-            || pos.z < self.bounds.world_min.z
-            || pos.z > self.bounds.world_max.z
+        if pos.x < self.battle.bounds.world_min.x
+            || pos.x > self.battle.bounds.world_max.x
+            || pos.z < self.battle.bounds.world_min.z
+            || pos.z > self.battle.bounds.world_max.z
         {
             return false;
         }
@@ -681,21 +681,21 @@ impl GameLogic {
         };
         let skirmish = self
             .player_owner_for_host_object(rider)
-            .and_then(|player| self.players.get(&player))
+            .and_then(|player| self.roster.players.get(&player))
             .is_some_and(|player| player.map_side.is_skirmish_ai);
         if skirmish {
             self.unit_command_ai_hunt(rider_id);
             return Ok(());
         }
         let building = rider
-            .producer_id
-            .and_then(|transport| self.objects.get(&transport)?.producer_id);
+            .work.producer_id
+            .and_then(|transport| self.objects.get(&transport)?.work.producer_id);
         if let Some(building) = building.filter(|building| {
             self.objects.get(building).is_some_and(|object| {
                 object
                     .thing()
                     .template
-                    .production_exit_metadata
+                    .construction.production_exit_metadata
                     .is_some_and(|exit| exit.use_spawn_rally_point)
             })
         }) {
@@ -716,22 +716,22 @@ impl GameLogic {
         let Some(building) = self.objects.get(&building_id) else {
             return;
         };
-        let Some(exit) = building.thing().template.production_exit_metadata else {
+        let Some(exit) = building.thing().template.construction.production_exit_metadata else {
             return;
         };
         let Some(rider) = self.objects.get(&rider_id) else {
             return;
         };
-        let building_birth = std::sync::Arc::downgrade(&building.visual_draw_identity_token);
-        let rider_birth = std::sync::Arc::downgrade(&rider.visual_draw_identity_token);
+        let building_birth = std::sync::Arc::downgrade(&building.display.visual_draw_identity_token);
+        let rider_birth = std::sync::Arc::downgrade(&rider.display.visual_draw_identity_token);
         let original = |world: &Self| {
             world.objects.get(&building_id).is_some_and(|object| {
                 building_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.visual_draw_identity_token,
+                    &object.display.visual_draw_identity_token,
                 ))
             }) && world.objects.get(&rider_id).is_some_and(|object| {
                 rider_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.visual_draw_identity_token,
+                    &object.display.visual_draw_identity_token,
                 ))
             })
         };
@@ -747,16 +747,16 @@ impl GameLogic {
             );
         let ground = crate::game_logic::game_logic::FlightTerrainView {
             grid: &self.pathfinding_system.grid,
-            logical: Some(self.world_services.terrain().as_ref()),
-            terrain: self.terrain.as_ref(),
+            logical: Some(self.services.world_services.terrain().as_ref()),
+            terrain: self.battle.terrain.as_ref(),
         }
-        .raw_ground(create, building.surface.ground_height);
+        .raw_ground(create, building.motion.surface.ground_height);
         create.y = self.pathfinding_system.grid.layer_height_unclipped(
             create,
-            building.pathfind_layer,
+            building.motion.pathfind_layer,
             ground,
         );
-        if !self.set_owned_object_position_with_effects(rider_id, create, self.frame, effects)
+        if !self.set_owned_object_position_with_effects(rider_id, create, self.timing.frame, effects)
             || !original(self)
         {
             return;
@@ -765,7 +765,7 @@ impl GameLogic {
             return;
         };
         rider.set_orientation_with_partition_owner(orientation, &mut self.partition_manager);
-        let Some(layer) = self.objects.get(&building_id).map(|b| b.pathfind_layer) else {
+        let Some(layer) = self.objects.get(&building_id).map(|b| b.motion.pathfind_layer) else {
             return;
         };
         self.set_parachute_pathfind_layer_owned(rider_id, layer);
@@ -784,7 +784,7 @@ impl GameLogic {
                 (p[0], p[1], p[2]),
             );
         let custom = building
-            .building_data
+            .work.building_data
             .as_ref()
             .and_then(|data| data.rally_point);
         let Some(rider) = self.objects.get(&rider_id) else {
@@ -792,7 +792,7 @@ impl GameLogic {
         };
         let ai = rider.has_ai_update_interface();
         let mut path = vec![natural];
-        if ai && (rider.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_GROUND) != 0 {
+        if ai && (rider.motion.locomotor.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_GROUND) != 0 {
             if let Some(custom) = custom.and_then(|point| {
                 self.adjust_factory_exit_destination(rider_id, point)
             }) {
@@ -824,7 +824,7 @@ impl GameLogic {
             is_auto_find_healing_template, is_pilot_template,
         };
 
-        if !auto_find_healing_scan_frame(self.frame) {
+        if !auto_find_healing_scan_frame(self.timing.frame) {
             return;
         }
 
@@ -843,9 +843,9 @@ impl GameLogic {
                 if !auto_find_healing_scan_eligible(has_module, true, is_idle, is_ai) {
                     return;
                 }
-                let max_hp = obj.max_health.max(obj.health.maximum);
+                let max_hp = obj.active_body_ledger.max_health.max(obj.active_body_ledger.health.maximum);
                 if !health_needs_auto_find_healing(
-                    obj.health.current,
+                    obj.active_body_ledger.health.current,
                     max_hp,
                     AUTO_FIND_HEALING_NEVER_HEAL,
                 ) {
@@ -919,9 +919,9 @@ impl GameLogic {
             Some(pad_id),
         );
         if is_pilot {
-            self.unit_abilities.usa_pilot.record_auto_heal_order();
+            self.special_ops.unit_abilities.usa_pilot.record_auto_heal_order();
         } else {
-            self.unit_abilities.usa_pilot.record_infantry_auto_heal_order();
+            self.special_ops.unit_abilities.usa_pilot.record_infantry_auto_heal_order();
         }
     }
 
@@ -1031,7 +1031,7 @@ impl GameLogic {
     pub fn bomb_truck_disguise(
         &self,
     ) -> &crate::game_logic::host_bomb_truck_disguise::HostBombTruckDisguiseRegistry {
-        &self.unit_abilities.bomb_truck_disguise
+        &self.special_ops.unit_abilities.bomb_truck_disguise
     }
 
     /// AutoFindRepair residual: AI idle damaged vehicles seek RepairPad / WarFactory.
@@ -1041,7 +1041,7 @@ impl GameLogic {
     pub(in super::super) fn try_auto_find_repair(&mut self, unit_id: ObjectId) {
         // Throttle with healing scan cadence (30 frames).
         use crate::game_logic::host_usa_pilot::auto_find_healing_scan_frame;
-        if !auto_find_healing_scan_frame(self.frame) {
+        if !auto_find_healing_scan_frame(self.timing.frame) {
             return;
         }
 
@@ -1049,12 +1049,12 @@ impl GameLogic {
             Some(obj) if obj.is_alive() => {
                 let is_vehicle = obj.is_kind_of(KindOf::Vehicle)
                     || obj.is_kind_of(KindOf::Aircraft)
-                    || obj.object_type == ObjectType::Vehicle
-                    || obj.object_type == ObjectType::Aircraft;
+                    || obj.identity.object_type == ObjectType::Vehicle
+                    || obj.identity.object_type == ObjectType::Aircraft;
                 if !is_vehicle || obj.is_kind_of(KindOf::Structure) {
                     return;
                 }
-                if !matches!(obj.ai_state(), AIState::Idle) || obj.target.is_some() {
+                if !matches!(obj.ai_state(), AIState::Idle) || obj.targeting.target.is_some() {
                     return;
                 }
                 // Human player: no auto-seek.
@@ -1065,8 +1065,8 @@ impl GameLogic {
                 if !is_ai {
                     return;
                 }
-                let max_hp = obj.max_health.max(obj.health.maximum).max(1.0);
-                let ratio = obj.health.current / max_hp;
+                let max_hp = obj.active_body_ledger.max_health.max(obj.active_body_ledger.health.maximum).max(1.0);
+                let ratio = obj.active_body_ledger.health.current / max_hp;
                 // Never seek above 70% (retail-ish NeverRepair).
                 if ratio >= 0.70 {
                     return;
@@ -1086,9 +1086,9 @@ impl GameLogic {
             .objects
             .registered()
             .map(|(&pid, pad)| {
-                let name = pad.template_name.to_ascii_lowercase();
+                let name = pad.identity.template_name.to_ascii_lowercase();
                 let is_pad = pad
-                    .building_data
+                    .work.building_data
                     .as_ref()
                     .map(|b| {
                         matches!(
@@ -1133,11 +1133,11 @@ impl GameLogic {
                 Some(pad_id),
                 &mut self.events.attack_events,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ScriptPresentationEffects::default()
                     .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
-            obj.target_location = None;
+            obj.targeting.target_location = None;
         }
         self.path_approach_with_state(unit_id, pad_pos, AIState::SeekingRepair);
     }

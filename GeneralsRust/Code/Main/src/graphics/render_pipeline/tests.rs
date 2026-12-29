@@ -791,7 +791,7 @@ fn unit_render_collection_uses_presentation_frame_without_logic() {
         .expect("unit");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.selected = true;
-        o.selection_radius = 14.0;
+        o.display.selection_radius = 14.0;
     }
 
     let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -840,7 +840,7 @@ fn presentation_fow_never_explored_skip_is_snapshot_owned() {
     let mut t = ThingTemplate::new("FowSkipUnit");
     t.set_health(40.0);
     t.add_kind_of(KindOf::Infantry);
-    logic.templates.insert("FowSkipUnit".into(), t);
+    logic.definitions.templates.insert("FowSkipUnit".into(), t);
     let id = logic
         .create_object("FowSkipUnit", Team::China, Vec3::new(1.0, 0.0, 1.0))
         .expect("unit");

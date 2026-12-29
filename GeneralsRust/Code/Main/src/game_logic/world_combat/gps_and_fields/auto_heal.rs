@@ -72,13 +72,13 @@ impl GameLogic {
             if self
                 .objects
                 .get(&healer_id)
-                .is_some_and(|obj| obj.healing.ambulance_auto_heal.is_none())
+                .is_some_and(|obj| obj.condition.healing.ambulance_auto_heal.is_none())
             {
                 let hi = AMBULANCE_HEAL_DELAY_FRAMES as i32;
-                let infantry_frames = self.logic_random.next_int(1, hi);
-                let vehicle_frames = self.logic_random.next_int(1, hi);
+                let infantry_frames = self.timing.logic_random.next_int(1, hi);
+                let vehicle_frames = self.timing.logic_random.next_int(1, hi);
                 if let Some(obj) = self.objects.get_mut(&healer_id) {
-                    obj.healing.ambulance_auto_heal =
+                    obj.condition.healing.ambulance_auto_heal =
                         Some(HostAmbulanceAutoHealData::new_randomized(
                             infantry_frames,
                             vehicle_frames,
@@ -88,7 +88,7 @@ impl GameLogic {
             let Some(obj) = self.objects.get_mut(&healer_id) else {
                 continue;
             };
-            let (infantry_due, vehicle_due) = match obj.healing.ambulance_auto_heal.as_mut() {
+            let (infantry_due, vehicle_due) = match obj.condition.healing.ambulance_auto_heal.as_mut() {
                 Some(clocks) => clocks.tick(dt),
                 None => (false, false),
             };
@@ -123,19 +123,19 @@ impl GameLogic {
                 if !obj.is_alive() {
                     return None;
                 }
-                if obj.contained_by.is_some() || obj.status.off_map {
+                if obj.transit.contained_by.is_some() || obj.status.off_map {
                     return None;
                 }
                 let is_infantry = obj.is_kind_of(KindOf::Infantry);
                 let is_vehicle =
-                    obj.is_kind_of(KindOf::Vehicle) || obj.object_type == ObjectType::Vehicle;
+                    obj.is_kind_of(KindOf::Vehicle) || obj.identity.object_type == ObjectType::Vehicle;
                 let is_aircraft = obj.is_kind_of(KindOf::Aircraft)
-                    || obj.object_type == ObjectType::Aircraft
+                    || obj.identity.object_type == ObjectType::Aircraft
                     || obj.status.airborne_target;
                 if !is_infantry && !(is_vehicle && !is_aircraft) {
                     return None;
                 }
-                let damaged = obj.health.current + 0.01 < obj.health.maximum;
+                let damaged = obj.active_body_ledger.health.current + 0.01 < obj.active_body_ledger.health.maximum;
                 if !damaged {
                     return None;
                 }
@@ -157,7 +157,7 @@ impl GameLogic {
             return Ok(());
         }
 
-        let now = self.frame as u32;
+        let now = self.timing.frame as u32;
         let mut heal_ticks: u32 = 0;
         for (healer_id, healer_team, healer_owner, hx, hz, infantry_due, vehicle_due) in &due_healers
         {
@@ -250,7 +250,7 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let frame = self.frame as u32;
+        let frame = self.timing.frame as u32;
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
@@ -258,8 +258,8 @@ impl GameLogic {
             // an inferred health predicate (construction can start at zero HP).
             .filter(|(_, o)| {
                 !o.status.effectively_dead
-                    && o.healing.default_auto_heal.as_ref().is_some_and(|module| module.upgrade_active
-                        || matches!(o.experience.level, crate::game_logic::VeterancyLevel::Elite
+                    && o.condition.healing.default_auto_heal.as_ref().is_some_and(|module| module.upgrade_active
+                        || matches!(o.veterancy.experience.level, crate::game_logic::VeterancyLevel::Elite
                             | crate::game_logic::VeterancyLevel::Heroic))
                     // C++ GameLogic.cpp:3678 + AutoHealBehavior.h:115: the module
                     // update runs only when no disabled type is set or HELD is
@@ -283,14 +283,14 @@ impl GameLogic {
                 // inactive here because the rider-change reset drops the rank below
                 // elite in the same breath, and reactivation requires a fresh
                 // promotion — exactly the retail re-evaluation outcome.
-                let veterancy = obj.experience.level;
+                let veterancy = obj.veterancy.experience.level;
                 // CPP AutoHealBehavior::update reads the receiving Body values,
                 // including small/zero maxima; no bootstrap estimate belongs here.
                 // Reads hoist above the module loan: the ledger facade borrows
                 // the whole object through Deref.
-                let health_current = obj.health.current;
-                let health_maximum = obj.health.maximum;
-                let Some(ah) = obj.healing.default_auto_heal.as_mut() else {
+                let health_current = obj.active_body_ledger.health.current;
+                let health_maximum = obj.active_body_ledger.health.maximum;
+                let Some(ah) = obj.condition.healing.default_auto_heal.as_mut() else {
                     continue;
                 };
                 if !ah.upgrade_active
@@ -316,9 +316,9 @@ impl GameLogic {
                 if let Some(ah) = self
                     .objects
                     .get_mut(&id)
-                    .and_then(|o| o.healing.default_auto_heal.as_mut())
+                    .and_then(|o| o.condition.healing.default_auto_heal.as_mut())
                 {
-                    ah.complete_heal_pulse(self.frame);
+                    ah.complete_heal_pulse(self.timing.frame);
                 }
             }
         }

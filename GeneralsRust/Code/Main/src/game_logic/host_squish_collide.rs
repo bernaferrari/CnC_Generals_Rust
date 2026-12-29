@@ -256,10 +256,10 @@ mod tests {
             )
             .unwrap();
         assert!(template_has_hijacker_update(
-            logic.templates.get("ModuleOnlyInfantry").unwrap()
+            logic.definitions.templates.get("ModuleOnlyInfantry").unwrap()
         ));
         assert!(!template_has_hijacker_update(
-            logic.templates.get("GLAInfantryHijacker").unwrap()
+            logic.definitions.templates.get("GLAInfantryHijacker").unwrap()
         ));
     }
 

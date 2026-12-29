@@ -6,7 +6,7 @@ use crate::game_logic::{GameLogic, Object, ObjectId, Team, ThingTemplate};
 fn boat_world(yaw: f32, pitch: f32) -> GameLogic {
     let mut world = GameLogic::new();
     let mut object = Object::new(ThingTemplate::new("FrozenBoat"), ObjectId(77), Team::USA);
-    object.collapse.float_update = Some(FloatUpdateState {
+    object.display.collapse.float_update = Some(FloatUpdateState {
         yaw,
         pitch,
         ..Default::default()

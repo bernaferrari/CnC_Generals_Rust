@@ -161,15 +161,15 @@ fn capture(game_logic: &GameLogic) -> BattlePlanRecordSnapshot {
         let Some(object) = game_logic.host_object(id) else {
             continue;
         };
-        let sight = object.upgrades.battle_plan_sight_scalar_applied;
+        let sight = object.armament.upgrades.battle_plan_sight_scalar_applied;
         if !object.has_battle_plan_bonus() && (sight - 1.0).abs() <= f32::EPSILON {
             continue;
         }
         object_bonuses.push(BattlePlanObjectBonusSnapshot {
             object_id: id,
-            bombardment: object.bonuses.battle_plan_bombardment,
-            hold_the_line: object.bonuses.battle_plan_hold_the_line,
-            search_and_destroy: object.bonuses.battle_plan_search_and_destroy,
+            bombardment: object.armament.bonuses.battle_plan_bombardment,
+            hold_the_line: object.armament.bonuses.battle_plan_hold_the_line,
+            search_and_destroy: object.armament.bonuses.battle_plan_search_and_destroy,
             sight_scalar_applied: sight,
         });
     }
@@ -182,11 +182,11 @@ fn capture(game_logic: &GameLogic) -> BattlePlanRecordSnapshot {
 fn clear_battle_plan_state(game_logic: &mut GameLogic) {
     game_logic.restore_battle_plans(HostBattlePlanRegistry::new());
     for object in game_logic.objects.registered_values_mut() {
-        object.bonuses.battle_plan_bombardment = false;
-        object.bonuses.battle_plan_hold_the_line = false;
-        object.bonuses.battle_plan_search_and_destroy = false;
-        object.upgrades.battle_plan_sight_scalar_applied = 1.0;
-        object.upgrades.body_damage_scalar = 1.0;
+        object.armament.bonuses.battle_plan_bombardment = false;
+        object.armament.bonuses.battle_plan_hold_the_line = false;
+        object.armament.bonuses.battle_plan_search_and_destroy = false;
+        object.armament.upgrades.battle_plan_sight_scalar_applied = 1.0;
+        object.armament.upgrades.body_damage_scalar = 1.0;
     }
 }
 
@@ -196,14 +196,14 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &BattlePlanRecordSnapshot)
         let Some(object) = game_logic.host_object_mut(bonus.object_id) else {
             continue;
         };
-        object.bonuses.battle_plan_bombardment = bonus.bombardment;
-        object.bonuses.battle_plan_hold_the_line = bonus.hold_the_line;
-        object.bonuses.battle_plan_search_and_destroy = bonus.search_and_destroy;
-        object.upgrades.battle_plan_sight_scalar_applied = bonus.sight_scalar_applied;
+        object.armament.bonuses.battle_plan_bombardment = bonus.bombardment;
+        object.armament.bonuses.battle_plan_hold_the_line = bonus.hold_the_line;
+        object.armament.bonuses.battle_plan_search_and_destroy = bonus.search_and_destroy;
+        object.armament.upgrades.battle_plan_sight_scalar_applied = bonus.sight_scalar_applied;
         // HoldTheLine is the only battle-plan armor-scalar source in retail,
         // so the legacy object-bonus row losslessly reconstructs the persistent
         // BodyModule scalar without changing the wire format.
-        object.upgrades.body_damage_scalar = if bonus.hold_the_line {
+        object.armament.upgrades.body_damage_scalar = if bonus.hold_the_line {
             crate::game_logic::host_strategy_center::HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR
         } else {
             1.0
@@ -228,7 +228,7 @@ mod tests {
     #[test]
     fn snapshot_round_trips_strategy_center_battle_plan() {
         let mut source = GameLogic::new();
-        source.templates.insert(
+        source.definitions.templates.insert(
             "AmericaTankCrusader".to_string(),
             ThingTemplate::new("AmericaTankCrusader"),
         );
@@ -239,8 +239,8 @@ mod tests {
         source.activate_battle_plan(0, HostBattlePlan::Bombardment, None);
         {
             let tank = source.host_object_mut(tank_id).expect("tank");
-            tank.bonuses.battle_plan_bombardment = true;
-            assert!(tank.bonuses.battle_plan_bombardment);
+            tank.armament.bonuses.battle_plan_bombardment = true;
+            assert!(tank.armament.bonuses.battle_plan_bombardment);
         }
         assert_eq!(
             source.battle_plans().active_plan_for_player(0),
@@ -256,7 +256,7 @@ mod tests {
 
         let mut restored = GameLogic::new();
         restored.add_player(Player::new(0, Team::USA, "USA", true));
-        restored.templates = source.templates.clone();
+        restored.definitions.templates = source.definitions.templates.clone();
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
@@ -267,7 +267,7 @@ mod tests {
         );
         let loaded = restored.host_object(tank_id).expect("restored tank");
         assert!(
-            loaded.bonuses.battle_plan_bombardment,
+            loaded.armament.bonuses.battle_plan_bombardment,
             "army Bombardment bonus must survive load"
         );
         assert!((loaded.battle_plan_damage_multiplier() - 1.20).abs() < 1e-4);
@@ -356,7 +356,7 @@ mod tests {
             payload,
         );
         let mut receiving = GameLogic::new();
-        receiving.frame = 913;
+        receiving.timing.frame = 913;
         let error = super::super::SnapshotBuilder::new()
             .restore_from_snapshot(&snapshot, &mut receiving)
             .unwrap_err();
@@ -364,7 +364,7 @@ mod tests {
             error.to_string().contains("duplicate object bonus"),
             "{error}"
         );
-        assert_eq!(receiving.frame, 913);
+        assert_eq!(receiving.timing.frame, 913);
         assert!(receiving.objects.registered_is_empty());
     }
 }

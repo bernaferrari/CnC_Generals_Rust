@@ -10,25 +10,25 @@ impl GameLogic {
         jet_id: ObjectId,
         add: bool,
     ) {
-        if let Some(owner) = self.objects.get(&airfield_id).filter(|owner| owner.thing().template.flight_deck.is_some()) {
-            let generation = owner.visual_object_generation;
-            if generation != 0 && self.airfields.flight_decks.get(&airfield_id).is_some_and(|state| state.owner_generation == generation) {
+        if let Some(owner) = self.objects.get(&airfield_id).filter(|owner| owner.thing().template.docking.flight_deck.is_some()) {
+            let generation = owner.display.visual_object_generation;
+            if generation != 0 && self.logistics.airfields.flight_decks.get(&airfield_id).is_some_and(|state| state.owner_generation == generation) {
                 self.set_flight_deck_healee(airfield_id, jet_id, add);
             }
             return;
         }
-        self.airfields.healing.set_healee(airfield_id, jet_id, add, self.frame);
+        self.logistics.airfields.healing.set_healee(airfield_id, jet_id, add, self.timing.frame);
     }
 
     pub(super) fn set_airfield_healee_for_jet(&mut self, jet_id: ObjectId, add: bool) {
         let airfields: Vec<ObjectId> = self
             .objects
             .get(&jet_id)
-            .and_then(|jet| jet.contained_by.or(jet.producer_id))
+            .and_then(|jet| jet.transit.contained_by.or(jet.work.producer_id))
             .into_iter()
-            .chain(self.objects.get(&jet_id).and_then(|jet| jet.chinook_ai.as_ref())
+            .chain(self.objects.get(&jet_id).and_then(|jet| jet.aircraft.chinook_ai.as_ref())
                 .and_then(|ai| ai.airfield_id).map(ObjectId))
-            .chain(self.airfields.parking.airfields_for_aircraft(jet_id))
+            .chain(self.logistics.airfields.parking.airfields_for_aircraft(jet_id))
             .collect();
         for airfield_id in airfields {
             self.set_airfield_healee(airfield_id, jet_id, add);
@@ -37,7 +37,7 @@ impl GameLogic {
 
     /// C++ `ChinookAIUpdate.cpp:1055` `setHealee(obj, flightStatus == CHINOOK_LANDED)`.
     fn chinook_is_landed_at_airfield(jet: &Object, airfield_id: ObjectId) -> bool {
-        jet.chinook_ai.as_ref().is_some_and(|ai| {
+        jet.aircraft.chinook_ai.as_ref().is_some_and(|ai| {
             ai.flight_status
                 == generals_sim::chinook::ChinookFlightStatus::Landed
                 && ai.airfield_id == Some(airfield_id.0)
@@ -53,14 +53,14 @@ impl GameLogic {
             return true;
         }
         if Self::object_is_produced_at_helipad(jet) {
-            return jet.contained_by == Some(airfield_id);
+            return jet.transit.contained_by == Some(airfield_id);
         }
         if !self.airfield_has_reserved_space(airfield_id, jet.id) {
             return false;
         }
-        jet.contained_by == Some(airfield_id)
-            || jet.jet_ai.takeoff_in_progress
-            || jet.jet_ai.landing_in_progress
+        jet.transit.contained_by == Some(airfield_id)
+            || jet.aircraft.jet_ai.takeoff_in_progress
+            || jet.aircraft.jet_ai.landing_in_progress
             || !jet.status.airborne_target
     }
 
@@ -89,7 +89,7 @@ impl GameLogic {
                 }
             }
         }
-        let current: Vec<_> = self.airfields.healing.registered().collect();
+        let current: Vec<_> = self.logistics.airfields.healing.registered().collect();
         for (airfield_id, jet_id) in &current {
             if !desired.contains(&(*airfield_id, *jet_id)) {
                 self.set_airfield_healee(*airfield_id, *jet_id, false);
@@ -105,24 +105,24 @@ impl GameLogic {
         // ChinookAIUpdate instead uses its explicit m_airfieldForHealing.
         let deck_updates: Vec<_> = self.objects.registered().filter_map(|(&jet_id, jet)| {
             if !jet.is_alive() || !Self::is_aircraft(jet) { return None; }
-            let (owner, add) = if let Some(chinook) = &jet.chinook_ai {
+            let (owner, add) = if let Some(chinook) = &jet.aircraft.chinook_ai {
                 let owner = ObjectId(chinook.airfield_id?);
                 let landed = chinook.flight_status == generals_sim::chinook::ChinookFlightStatus::Landed;
                 let pending = chinook.pending_command.is_some();
-                let full = jet.health.current == jet.health.maximum;
+                let full = jet.active_body_ledger.health.current == jet.active_body_ledger.health.maximum;
                 (owner, landed && (pending || !full))
             } else {
-                let owner = jet.producer_id?;
+                let owner = jet.work.producer_id?;
                 if !matches!(jet.ai_state(), AIState::Idle | AIState::Docked)
                     && jet.airfield_rearm_ready_frame().is_none()
                 { return None; }
-                let helipad_done = !jet.jet_ai.allow_air_loco && !jet.jet_ai.has_pending_command
+                let helipad_done = !jet.aircraft.jet_ai.allow_air_loco && !jet.aircraft.jet_ai.has_pending_command
                     && Self::object_is_produced_at_helipad(jet)
-                    && jet.health.current == jet.health.maximum;
-                (owner, !jet.jet_ai.allow_air_loco && !helipad_done)
+                    && jet.active_body_ledger.health.current == jet.active_body_ledger.health.maximum;
+                (owner, !jet.aircraft.jet_ai.allow_air_loco && !helipad_done)
             };
             self.objects.get(&owner)
-                .filter(|carrier| carrier.thing().template.flight_deck.is_some())
+                .filter(|carrier| carrier.thing().template.docking.flight_deck.is_some())
                 .map(|_| (owner, jet_id, add))
         }).collect();
         for (owner, jet_id, add) in deck_updates {
@@ -147,7 +147,7 @@ impl GameLogic {
         self.apply_pending_helipad_exits(presentation_effects);
         self.tick_heli_takeoff_or_landing_with_effects(presentation_effects)?;
         self.tick_flight_decks_with_effects(presentation_effects)?;
-        if has_airfield || has_aircraft || self.airfields.healing.registered().next().is_some() {
+        if has_airfield || has_aircraft || self.logistics.airfields.healing.registered().next().is_some() {
             self.sync_airfield_healees();
             self.pulse_airfield_healees_with_effects(presentation_effects)?;
         }
@@ -180,13 +180,13 @@ impl GameLogic {
             .objects
             .registered()
             .filter(|(_, o)| {
-                o.contained_by.is_some()
+                o.transit.contained_by.is_some()
                     && o.ai_state() == AIState::Docked
-                    && (o.is_kind_of(KindOf::Aircraft) || o.object_type == ObjectType::Aircraft)
+                    && (o.is_kind_of(KindOf::Aircraft) || o.identity.object_type == ObjectType::Aircraft)
                     && o.is_alive()
                     && (o.needs_return_to_base_rearm()
                         || o.airfield_rearm_ready_frame().is_some()
-                        || aircraft_has_countermeasures_upgrade(&o.upgrades.applied_upgrades))
+                        || aircraft_has_countermeasures_upgrade(&o.armament.upgrades.applied_upgrades))
             })
             .map(|(id, _)| *id)
             .collect();
@@ -195,12 +195,12 @@ impl GameLogic {
                 let Some(jet) = self.objects.get(&jid) else {
                     continue;
                 };
-                let Some(af_id) = jet.contained_by else {
+                let Some(af_id) = jet.transit.contained_by else {
                     continue;
                 };
                 (
                     af_id,
-                    aircraft_has_countermeasures_upgrade(&jet.upgrades.applied_upgrades),
+                    aircraft_has_countermeasures_upgrade(&jet.armament.upgrades.applied_upgrades),
                     Self::object_is_produced_at_helipad(jet),
                 )
             };
@@ -211,12 +211,12 @@ impl GameLogic {
                 continue;
             }
             if has_cm {
-                self.countermeasures.reload_at_airfield(jid);
+                self.special_ops.countermeasures.reload_at_airfield(jid);
             }
             self.snapshot_jet_producer_location(jid);
             if let Some(jet) = self.objects.get_mut(&jid) {
-                jet.begin_parked_airfield_rearm(self.frame);
-                let _ = jet.tick_parked_airfield_rearm(self.frame);
+                jet.begin_parked_airfield_rearm(self.timing.frame);
+                let _ = jet.tick_parked_airfield_rearm(self.timing.frame);
             }
         }
         self.tick_helipad_repaired_auto_takeoff_with_effects(presentation_effects);
@@ -235,16 +235,16 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let now = self.frame;
-        let airfields: Vec<_> = self.airfields.healing.owners().collect();
+        let now = self.timing.frame;
+        let airfields: Vec<_> = self.logistics.airfields.healing.owners().collect();
         for airfield_id in airfields {
-            let Some(healees) = self.airfields.healing.take_due_pulse(airfield_id, now) else {
+            let Some(healees) = self.logistics.airfields.healing.take_due_pulse(airfield_id, now) else {
                 continue;
             };
             let heal_per_sec = self
                 .objects
                 .get(&airfield_id)
-                .and_then(|airfield| airfield.thing().template.parking_place.as_ref())
+                .and_then(|airfield| airfield.thing().template.docking.parking_place.as_ref())
                 .map(|metadata| metadata.heal_amount_per_second)
                 .unwrap_or(0.0);
             let amount = HEAL_RATE_FRAMES as f32 * heal_per_sec * LOGIC_FRAME_TIMESTEP;
@@ -258,7 +258,7 @@ impl GameLogic {
                     dead.push(jet_id);
                     continue;
                 }
-                if amount > 0.0 && jet.health.current + 1e-3 < jet.health.maximum {
+                if amount > 0.0 && jet.active_body_ledger.health.current + 1e-3 < jet.active_body_ledger.health.maximum {
                     // CPP ParkingPlaceBehavior684 calls Body::attemptHealing.
                     self.apply_owned_healing_with_effects(
                         jet_id,
@@ -276,28 +276,28 @@ impl GameLogic {
     }
 
     pub(crate) fn snapshot_airfield_healing(&self) -> Vec<AirfieldHealing> {
-        self.airfields.healing.snapshot()
+        self.logistics.airfields.healing.snapshot()
     }
 
     pub(crate) fn restore_airfield_healing(&mut self, rows: &[AirfieldHealing]) {
-        self.airfields.healing.restore_validated(rows);
+        self.logistics.airfields.healing.restore_validated(rows);
     }
 
     pub(crate) fn snapshot_airfield_parking_spaces(
         &self,
     ) -> Vec<generals_sim::airfield_parking::AirfieldParkingReservations> {
-        self.airfields.parking.snapshot()
+        self.logistics.airfields.parking.snapshot()
     }
 
     pub(crate) fn restore_airfield_parking_spaces(
         &mut self,
         rows: &[generals_sim::airfield_parking::AirfieldParkingReservations],
     ) {
-        self.airfields.parking.restore(rows);
+        self.logistics.airfields.parking.restore(rows);
     }
 
     pub(crate) fn snapshot_helipad_motions(&self) -> Vec<HelipadMotionSnapshot> {
-        self.airfields.helipad_motion
+        self.logistics.airfields.helipad_motion
             .snapshot()
             .into_iter()
             .filter(|row| self.objects.get(&row.aircraft).is_some_and(Object::is_alive))
@@ -305,19 +305,19 @@ impl GameLogic {
     }
 
     pub(crate) fn restore_helipad_motions(&mut self, rows: &[HelipadMotionSnapshot]) {
-        self.airfields.helipad_motion.restore(rows);
+        self.logistics.airfields.helipad_motion.restore(rows);
     }
 
     pub(crate) fn snapshot_airfield_runways(
         &self,
     ) -> Vec<generals_sim::airfield_runways::AirfieldRunwayReservations> {
-        self.airfields.runways.snapshot()
+        self.logistics.airfields.runways.snapshot()
     }
 
     pub(crate) fn restore_airfield_runways(
         &mut self,
         rows: &[generals_sim::airfield_runways::AirfieldRunwayReservations],
     ) {
-        self.airfields.runways.restore(rows);
+        self.logistics.airfields.runways.restore(rows);
     }
 }

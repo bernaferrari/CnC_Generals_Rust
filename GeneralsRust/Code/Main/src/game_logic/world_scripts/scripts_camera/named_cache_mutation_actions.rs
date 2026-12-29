@@ -97,14 +97,14 @@ impl<'a> HostScriptExecutionDriver<'a> {
         let Some((team, members)) = self.world.resolve_owned_script_team(team, calling, condition)? else {
             return Ok(());
         };
-        let epoch = self.world.visual_world_epoch;
+        let epoch = self.world.view.visual_world_epoch;
         let roster: Vec<_> = members.into_iter().filter_map(|id| {
             let id = ObjectId(id);
-            self.world.host_object(id).map(|object| (id, object.visual_object_generation))
+            self.world.host_object(id).map(|object| (id, object.display.visual_object_generation))
         }).collect();
         for (id, generation) in roster {
             if self.world.spawn_identity_matches(id, generation, epoch)
-                && self.world.host_object(id).is_some_and(|object| object.team_instance_id == Some(team))
+                && self.world.host_object(id).is_some_and(|object| object.identity.team_instance_id == Some(team))
             {
                 self.world.apply_owned_object_panel_flag(id, flag, enabled, &mut self.ui);
             }
@@ -148,7 +148,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
                     .and_then(|execution| execution.interpreter().current_player());
                 if let Some(player) = self.script_player_id(player, current.as_deref()) {
                     let birth = self.world.host_object(id).map(|object| {
-                        std::sync::Arc::downgrade(&object.visual_draw_identity_token)
+                        std::sync::Arc::downgrade(&object.display.visual_draw_identity_token)
                     });
                     let transferred = match self.world
                         .transfer_object_to_player_with_effects(id, player, &mut self.ui)

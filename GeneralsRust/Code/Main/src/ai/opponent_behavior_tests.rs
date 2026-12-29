@@ -67,11 +67,11 @@ fn opponent(world: &GameLogic) -> AIPlayer {
 
 /// The one frame in each review period that belongs to this player.
 fn on_review_frame(world: &mut GameLogic) {
-    world.frame = 60 + AI * 7;
+    world.timing.frame = 60 + AI * 7;
 }
 
 fn queue(world: &GameLogic, factory: ObjectId) -> Vec<String> {
-    let building = world.host_object(factory).unwrap().building_data.as_ref().unwrap();
+    let building = world.host_object(factory).unwrap().work.building_data.as_ref().unwrap();
     building.production_queue.iter().map(|item| item.template_name.clone()).collect()
 }
 
@@ -89,13 +89,13 @@ fn a_same_faction_enemy_is_scouted_without_reading_its_hidden_base() {
     let mut building = ThingTemplate::new("HiddenBase");
     building.set_health(500.).add_kind_of(KindOf::Structure).add_kind_of(KindOf::Attackable);
     building.set_cost(1000, 0);
-    world.templates.insert(building.name.clone(), building);
+    world.definitions.templates.insert(building.name.clone(), building);
     let mut unit = ThingTemplate::new("Scout");
     unit.set_health(100.).add_kind_of(KindOf::Infantry);
-    world.templates.insert(unit.name.clone(), unit);
+    world.definitions.templates.insert(unit.name.clone(), unit);
     let scout = world.create_object_for_player("Scout", AI, Vec3::new(40., 0., 40.)).unwrap();
     let base = world.create_object_for_player("HiddenBase", ENEMY, Vec3::new(280., 0., 300.)).unwrap();
-    let shroud = std::sync::Arc::clone(world.world_services.shroud());
+    let shroud = std::sync::Arc::clone(world.services.world_services.shroud());
     shroud.lock().unwrap().init_shroud_grid(640., 640.);
     let mut ai = opponent(&world);
     ai.enemy_player_id = None;
@@ -120,7 +120,7 @@ fn a_same_faction_enemy_is_scouted_without_reading_its_hidden_base() {
         path_label3: String::new(),
         bi_directional: false,
     });
-    world.world_services.terrain().write().unwrap().load_map_data(map);
+    world.services.world_services.terrain().write().unwrap().load_map_data(map);
     world.get_player_mut(ENEMY).unwrap().start_position = 1;
     let start = Vec3::new(350., 0., 90.);
     let cell = Vec3::new(actual.x, actual.z, 0.);
@@ -130,8 +130,8 @@ fn a_same_faction_enemy_is_scouted_without_reading_its_hidden_base() {
     assert_eq!(ai.compute_superweapon_target(&world, ENEMY, 50., true), None);
     ai.attack_move_units(&mut world, &[scout], 1.);
     let unit = world.host_object(scout).unwrap();
-    assert_eq!(unit.navigation.requested_destination, Some(start));
-    assert_eq!(unit.target, None, "an unseen building is not a live target");
+    assert_eq!(unit.motion.navigation.requested_destination, Some(start));
+    assert_eq!(unit.targeting.target, None, "an unseen building is not a live target");
 
     shroud.lock().unwrap().do_shroud_reveal(&cell, 60., 1 << AI);
     world.host_object_mut(base).unwrap().status.stealthed = true;
@@ -160,23 +160,23 @@ fn owned_ai_review_buys_from_the_factory_only_in_enhanced_skirmish() {
 
     for rules in [MotionRules::Enhanced, MotionRules::Classic] {
         let (mut world, barracks) = world(5_000);
-        world.motion_rules = rules;
+        world.rules.motion_rules = rules;
         world.get_player_mut(AI).unwrap().map_side.is_skirmish_ai = true;
         let mut ai = opponent(&world);
         // Isolate the general's decision between scripted team and base reviews.
         ai.skirmish_new_map_applied = true;
         ai.next_building_time = 10.;
         ai.next_team_queue_time = 10.;
-        world.ai_manager.ai_players.insert(AI, ai);
+        world.behavior.ai_manager.ai_players.insert(AI, ai);
         on_review_frame(&mut world);
-        world.frame -= 1;
-        let now = world.frame as f32 / 30.;
+        world.timing.frame -= 1;
+        let now = world.timing.frame as f32 / 30.;
         AIManager::update_owned(&mut world, now);
         assert!(queue(&world, barracks).is_empty());
         assert_eq!(world.get_player(AI).unwrap().resources.supplies, 5_000);
 
-        world.frame += 1;
-        let now = world.frame as f32 / 30.;
+        world.timing.frame += 1;
+        let now = world.timing.frame as f32 / 30.;
         AIManager::update_owned(&mut world, now);
         let cash = world.get_player(AI).unwrap().resources.supplies;
         if rules == MotionRules::Enhanced {
@@ -194,7 +194,7 @@ fn spare_money_buys_fighters_but_the_reserve_stays() {
     use generals_sim::world_rules::MotionRules;
 
     let (mut rich, barracks) = world(5_000);
-    rich.motion_rules = MotionRules::Enhanced;
+    rich.rules.motion_rules = MotionRules::Enhanced;
     on_review_frame(&mut rich);
     opponent(&rich).spend_surplus(&mut rich);
     assert_eq!(queue(&rich, barracks), ["ChestRifle"], "a fighter, never a builder");
@@ -204,7 +204,7 @@ fn spare_money_buys_fighters_but_the_reserve_stays() {
     for rules in [MotionRules::Enhanced, MotionRules::Classic] {
         for savings in [1_400, 1_799] {
             let (mut thrifty, barracks) = world(savings);
-            thrifty.motion_rules = rules;
+            thrifty.rules.motion_rules = rules;
             on_review_frame(&mut thrifty);
             opponent(&thrifty).spend_surplus(&mut thrifty);
             assert!(queue(&thrifty, barracks).is_empty());
@@ -221,7 +221,7 @@ fn riflemen(world: &mut GameLogic, owner: u32, count: usize, at: Vec3) -> Vec<Ob
 
 /// The general's turn, `reviews` later.
 fn on_his_turn(world: &mut GameLogic, reviews: u32) {
-    world.frame = 60 + 30 * reviews + AI * 7;
+    world.timing.frame = 60 + 30 * reviews + AI * 7;
 }
 
 fn strike_wing(world: &mut GameLogic) -> [ObjectId; 3] {
@@ -270,7 +270,7 @@ fn airstrike_skips_an_incompatible_high_value_target() {
     on_his_turn(&mut world, 0);
     ai.lead_free_army(&mut world);
     for id in wing {
-        assert_eq!(world.host_object(id).unwrap().target, Some(pad));
+        assert_eq!(world.host_object(id).unwrap().targeting.target, Some(pad));
     }
 }
 
@@ -280,20 +280,20 @@ fn airstrike_cooldown_starts_only_after_an_accepted_order() {
     let mut ai = opponent(&world);
     on_his_turn(&mut world, 0);
     ai.lead_free_army(&mut world);
-    assert!(wing.iter().all(|&id| world.host_object(id).unwrap().target.is_none()));
+    assert!(wing.iter().all(|&id| world.host_object(id).unwrap().targeting.target.is_none()));
 
     let pad = world.create_object_for_player("StrikePad", ENEMY, Vec3::new(400., 0., 400.)).unwrap();
     on_his_turn(&mut world, 1);
     ai.lead_free_army(&mut world);
-    assert!(wing.iter().all(|&id| world.host_object(id).unwrap().target == Some(pad)));
+    assert!(wing.iter().all(|&id| world.host_object(id).unwrap().targeting.target == Some(pad)));
 
     let reserves = strike_wing(&mut world);
     on_his_turn(&mut world, 20);
     ai.lead_free_army(&mut world);
-    assert!(reserves.iter().all(|&id| world.host_object(id).unwrap().target.is_none()));
+    assert!(reserves.iter().all(|&id| world.host_object(id).unwrap().targeting.target.is_none()));
     on_his_turn(&mut world, 21);
     ai.lead_free_army(&mut world);
-    assert!(reserves.iter().all(|&id| world.host_object(id).unwrap().target == Some(pad)));
+    assert!(reserves.iter().all(|&id| world.host_object(id).unwrap().targeting.target == Some(pad)));
 }
 
 #[test]
@@ -301,7 +301,7 @@ fn a_full_wave_marches_and_leaves_a_home_guard() {
     let (mut world, _) = world(0);
     let mut men = riflemen(&mut world, AI, 12, Vec3::new(60.0, 0.0, 80.0));
     let last = men.pop().unwrap();
-    world.host_object_mut(last).unwrap().contained_by = Some(men[0]);
+    world.host_object_mut(last).unwrap().transit.contained_by = Some(men[0]);
     let mut ai = opponent(&world);
     on_his_turn(&mut world, 0);
     ai.lead_free_army(&mut world);
@@ -357,7 +357,7 @@ fn an_attack_move_wave_reassesses_a_fight_as_reinforcements_arrive() {
     on_his_turn(&mut world, 1);
     ai.lead_free_army(&mut world);
     assert!(!ai.general.falls_back());
-    assert_eq!(world.host_object(leader).unwrap().target, Some(enemy));
+    assert_eq!(world.host_object(leader).unwrap().targeting.target, Some(enemy));
 
     riflemen(&mut world, ENEMY, 20, contact + Vec3::new(12., 0., 0.));
     on_his_turn(&mut world, 2);
@@ -387,7 +387,7 @@ fn a_base_raid_reserves_the_nearest_defenders_until_the_threat_passes() {
         for &id in &men[..2] {
             let unit = world.host_object(id).unwrap();
             assert_eq!(unit.ai_state(), AIState::AttackMoving);
-            assert!(unit.navigation.requested_destination.is_some_and(|p| p.distance(raid) < 40.));
+            assert!(unit.motion.navigation.requested_destination.is_some_and(|p| p.distance(raid) < 40.));
         }
         assert!(men[2..].iter().all(|&id| world.host_object(id).unwrap().ai_state() == AIState::Idle));
     }
@@ -463,7 +463,7 @@ fn a_site_with_no_room_steps_aside_and_is_tried_again() {
 fn an_unpaid_supply_center_comes_before_more_soldiers() {
     let spends = |savings: u32| {
         let (mut world, barracks) = world(savings);
-        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
         world.create_object_for_player("ChestCenter", AI, Vec3::new(90.0, 0.0, 90.0)).unwrap();
         let mut ai = opponent(&world);
         // Nothing left to gather at home, and the next center is planned.
@@ -479,7 +479,7 @@ fn an_unpaid_supply_center_comes_before_more_soldiers() {
 #[test]
 fn a_heap_of_small_piles_is_judged_as_one() {
     let (mut world, _) = world(5_000);
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     let mut pile = |x, z| world.create_object_for_player("ChestPile", ENEMY, Vec3::new(x, 0.0, z)).unwrap();
     let [one, next, elsewhere] = [pile(600.0, 600.0), pile(650.0, 620.0), pile(1_200.0, 600.0)];
     let mut ai = opponent(&world);
@@ -492,7 +492,7 @@ fn a_heap_of_small_piles_is_judged_as_one() {
 #[test]
 fn he_buys_what_answers_the_army_he_has_seen() {
     let (world, _) = world(0);
-    let rifle = &world.templates["ChestRifle"];
+    let rifle = &world.definitions.templates["ChestRifle"];
     let mut calm = strategy::Strategy::settled();
     assert_eq!(calm.wants(&world, rifle), 1.0, "nothing seen yet");
     // A gun that cannot reach the sky is little use against planes.
@@ -509,15 +509,15 @@ fn crate_nearby(difficulty: AIDifficulty) -> (GameLogic, AIPlayer) {
     for i in 0..6 {
         world.create_object_for_player("ChestRifle", AI, Vec3::new(60.0 + 15.0 * i as f32, 0.0, 60.0)).unwrap();
     }
-    world.frame = 9_000;
-    world.field_operations.air_drops.live = Some(Drop::at(Vec3::new(200.0, 0.0, 200.0), Prize::Money(3_000), 9_030));
+    world.timing.frame = 9_000;
+    world.logistics.field_operations.air_drops.live = Some(Drop::at(Vec3::new(200.0, 0.0, 200.0), Prize::Money(3_000), 9_030));
     let mut ai = opponent(&world);
     ai.difficulty = difficulty;
     (world, ai)
 }
 
 fn sent(world: &mut GameLogic, ai: &mut AIPlayer) -> usize {
-    world.frame += 30 - world.frame % 30 + AI * 7;
+    world.timing.frame += 30 - world.timing.frame % 30 + AI * 7;
     ai.lead_free_army(world);
     world.host_objects().registered_values().filter(|o| ai.general.party.has(o.id)).count()
 }
@@ -527,7 +527,7 @@ fn some_of_the_men_at_home_go_for_a_crate_and_are_free_again_after_it() {
     let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
     let party = sent(&mut world, &mut ai);
     assert!((2..6).contains(&party), "not all of them leave: {party}");
-    world.field_operations.air_drops.live = None;
+    world.logistics.field_operations.air_drops.live = None;
     assert_eq!(sent(&mut world, &mut ai), 0);
 }
 
@@ -544,7 +544,7 @@ fn the_drop_party_gets_one_order_and_keeps_its_assignment() {
     for &id in &party {
         let o = world.host_object(id).unwrap();
         assert_eq!(o.ai_state(), AIState::AttackMoving);
-        assert!(o.navigation.waiting_for_path || !o.movement.path.is_empty());
+        assert!(o.motion.navigation.waiting_for_path || !o.movement.path.is_empty());
         assert!(!ai.general.scouts(id));
     }
     world.host_object_mut(party[0]).unwrap().status.destroyed = true;
@@ -593,7 +593,7 @@ fn a_restored_drop_party_reacquires_its_opponent_and_leaves_the_empty_site() {
     let mut party: Vec<_> = source.host_objects().registered_values()
         .filter(|o| ai.general.party.has(o.id)).map(|o| o.id).collect();
     party.sort_unstable();
-    source.ai_manager.ai_players.insert(AI, ai);
+    source.behavior.ai_manager.ai_players.insert(AI, ai);
 
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -601,8 +601,8 @@ fn a_restored_drop_party_reacquires_its_opponent_and_leaves_the_empty_site() {
     let snapshot = generals_save::named::decode_exact(&bytes).unwrap();
     let (mut loaded, _) = world(0);
     builder.restore_from_snapshot(&snapshot, &mut loaded).unwrap();
-    assert_eq!(loaded.field_operations.air_drops, source.field_operations.air_drops);
-    let mut resumed = loaded.ai_manager.ai_players.remove(&AI).unwrap();
+    assert_eq!(loaded.logistics.field_operations.air_drops, source.logistics.field_operations.air_drops);
+    let mut resumed = loaded.behavior.ai_manager.ai_players.remove(&AI).unwrap();
     assert_eq!(resumed.enemy_player_id, None);
     assert!(party.iter().all(|&id| resumed.general.party.has(id)));
 
@@ -615,11 +615,11 @@ fn a_restored_drop_party_reacquires_its_opponent_and_leaves_the_empty_site() {
 
     // The surviving escorts should get one group order back to the rally area.
     let before = resumed.activity_count;
-    loaded.field_operations.air_drops.live = None;
+    loaded.logistics.field_operations.air_drops.live = None;
     assert_eq!(sent(&mut loaded, &mut resumed), 0);
     assert_eq!(resumed.activity_count, before + 1);
-    assert!(source.field_operations.air_drops.live.is_some());
-    assert!(source.ai_manager.ai_players[&AI].general.party.has(party[0]));
+    assert!(source.logistics.field_operations.air_drops.live.is_some());
+    assert!(source.behavior.ai_manager.ai_players[&AI].general.party.has(party[0]));
 }
 
 #[test]
@@ -647,12 +647,12 @@ fn a_search_review_cannot_split_the_wave_it_just_sent() {
     let mut ai = opponent(&world);
     ai.base_center = home;
     ai.base_radius = 120.;
-    world.world_services.shroud().lock().unwrap().init_shroud_grid(640., 640.);
+    world.services.world_services.shroud().lock().unwrap().init_shroud_grid(640., 640.);
     // Assemble within rally range. Otherwise the guard can legitimately
     // receive a second group move, independent of the search pass.
     let at = ai.assembly_area(&world);
     let men = riflemen(&mut world, AI, 13, at);
-    world.frame = 10 * 60 * 30 + AI * 7;
+    world.timing.frame = 10 * 60 * 30 + AI * 7;
     ai.lead_free_army(&mut world);
     assert_eq!(ai.general.force().len(), 8);
     assert_eq!(men.iter().filter(|&&id| ai.general.scouts(id)).count(), 1);
@@ -672,7 +672,7 @@ fn a_newly_activated_team_keeps_its_roster_until_its_creation_order_runs() {
     for delay in [0, 1] {
         let (mut world, _) = world(0);
         on_review_frame(&mut world);
-        world.frame += delay;
+        world.timing.frame += delay;
         let post = Vec3::new(80., 0., 90.);
         let id = riflemen(&mut world, AI, 1, post)[0];
         let mut action = ScriptAction::new(ScriptActionType::TeamGuard);
@@ -692,7 +692,7 @@ fn a_newly_activated_team_keeps_its_roster_until_its_creation_order_runs() {
         script.action = Some(Box::new(action));
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
-        let engine = ScriptEngine::new_with_services(&world.world_services).unwrap();
+        let engine = ScriptEngine::new_with_services(&world.services.world_services).unwrap();
         engine
             .set_script_list_for_player(AI as usize, Some(Box::new(list)))
             .unwrap();
@@ -714,14 +714,14 @@ fn a_newly_activated_team_keeps_its_roster_until_its_creation_order_runs() {
         let team_id = team.read().unwrap().get_id();
         let mut ai = opponent(&world);
         ai.assign_host_unit_to_team(&mut world, id, Some(team_id), "Escort");
-        let mut node = AITeamQueue::new("Escort".into(), vec![], false, world.frame);
+        let mut node = AITeamQueue::new("Escort".into(), vec![], false, world.timing.frame);
         node.team_id = Some(team_id);
         ai.team_ready_queue.push_back(node);
-        world.ai_manager.ai_players.insert(AI, ai);
+        world.behavior.ai_manager.ai_players.insert(AI, ai);
 
         // Player::update can activate a team on the same frame as army review.
         world.check_owned_ai_ready_teams(AI);
-        let mut ai = world.ai_manager.ai_players.remove(&AI).unwrap();
+        let mut ai = world.behavior.ai_manager.ai_players.remove(&AI).unwrap();
         assert!(ai.team_ready_queue.is_empty() && team.read().unwrap().is_created());
         ai.lead_free_army(&mut world);
         assert_eq!(team.read().unwrap().get_members(), &[id.0]);
@@ -736,7 +736,7 @@ fn a_newly_activated_team_keeps_its_roster_until_its_creation_order_runs() {
             world.host_object(id).unwrap().active_guard_position(),
             Some(post)
         );
-        world.frame += 30 - delay;
+        world.timing.frame += 30 - delay;
         ai.lead_free_army(&mut world);
         assert_eq!(
             world.host_object(id).unwrap().ai_state(),
@@ -745,7 +745,7 @@ fn a_newly_activated_team_keeps_its_roster_until_its_creation_order_runs() {
 
         // Once the mission actually ends the general may recruit these units.
         world.unit_command_stop(id).unwrap();
-        world.frame += 30;
+        world.timing.frame += 30;
         ai.lead_free_army(&mut world);
         assert!(team.read().unwrap().get_members().is_empty());
     }
@@ -766,7 +766,7 @@ fn a_ready_team_keeps_its_escort_out_of_the_drop_party_until_released() {
     assert!(escort.iter().all(|&id| !ai.general.party.has(id)
         && world.host_object(id).unwrap().ai_state() == AIState::Idle));
     ai.team_ready_queue.clear();
-    world.field_operations.air_drops.live.as_mut().unwrap().lands += 30;
+    world.logistics.field_operations.air_drops.live.as_mut().unwrap().lands += 30;
     assert!(sent(&mut world, &mut ai) >= 2);
     assert!(escort.iter().any(|&id| ai.general.party.has(id)));
 }
@@ -774,29 +774,29 @@ fn a_ready_team_keeps_its_escort_out_of_the_drop_party_until_released() {
 #[test]
 fn a_ready_reinforcement_releases_its_scout_claim_and_is_not_sent_to_the_drop() {
     let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
-    world.world_services.shroud().lock().unwrap().init_shroud_grid(640., 640.);
-    let drop = world.field_operations.air_drops.live.take();
+    world.services.world_services.shroud().lock().unwrap().init_shroud_grid(640., 640.);
+    let drop = world.logistics.field_operations.air_drops.live.take();
     assert_eq!(sent(&mut world, &mut ai), 0);
     let scout = world.host_objects().registered_values().find(|o| ai.general.scouts(o.id)).unwrap().id;
     let mut node = AITeamQueue::new("Reinforcement".into(), vec![], false, 0);
     node.reinforcement = true;
     node.reinforcement_id = Some(scout);
     ai.team_ready_queue.push_back(node);
-    world.field_operations.air_drops.live = drop;
-    let before = world.host_object(scout).unwrap().navigation.requested_destination;
+    world.logistics.field_operations.air_drops.live = drop;
+    let before = world.host_object(scout).unwrap().motion.navigation.requested_destination;
     assert!(sent(&mut world, &mut ai) >= 2);
     assert!(!ai.general.scouts(scout) && !ai.general.party.has(scout));
-    assert_eq!(world.host_object(scout).unwrap().navigation.requested_destination, before);
+    assert_eq!(world.host_object(scout).unwrap().motion.navigation.requested_destination, before);
     assert!(ai.general.valid_continuation());
 }
 
 #[test]
 fn a_drop_party_leaves_earlier_when_the_walk_goes_around_a_wall() {
     let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
-    world.field_operations.air_drops.live.as_mut().unwrap().lands = 9_487;
+    world.logistics.field_operations.air_drops.live.as_mut().unwrap().lands = 9_487;
     assert_eq!(sent(&mut world, &mut ai), 0, "a direct walk can wait");
     let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
-    world.field_operations.air_drops.live.as_mut().unwrap().lands = 9_487;
+    world.logistics.field_operations.air_drops.live.as_mut().unwrap().lands = 9_487;
     let grid = &mut world.pathfinding_system.grid;
     let wall = grid.world_to_grid(Vec3::new(150., 0., 0.)).x;
     for y in 6..grid.height() {

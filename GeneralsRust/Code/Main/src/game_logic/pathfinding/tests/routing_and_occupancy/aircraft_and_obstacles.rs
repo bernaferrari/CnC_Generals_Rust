@@ -10,10 +10,10 @@ fn grounded_aircraft_do_not_stamp_unit_present() {
     tmpl.add_kind_of(KindOf::Aircraft);
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut jet = Object::new(tmpl, ObjectId(7), Team::USA);
-    jet.object_type = ObjectType::Aircraft;
-    jet.locomotor.loco_appearance = LocomotorAppearance::Wings;
-    jet.locomotor.cur_locomotor_name = Some("TestWingLocomotor".into());
-    jet.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    jet.identity.object_type = ObjectType::Aircraft;
+    jet.motion.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    jet.motion.locomotor.cur_locomotor_name = Some("TestWingLocomotor".into());
+    jet.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
     jet.status.airborne_target = false;
     jet.set_position(Vec3::new(55.0, 0.0, 55.0));
     jet.owner_player_id = Some(0);
@@ -36,13 +36,13 @@ fn ground_movement_requires_live_ground_locomotor_and_not_held_or_falling() {
     use crate::game_logic::{Object, ObjectId, Team, ThingTemplate};
 
     let mut mover = Object::new(ThingTemplate::new("TestMover"), ObjectId(70), Team::USA);
-    mover.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+    mover.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     assert!(
         !PathfindingGrid::is_doing_ground_movement(&mover),
         "CPP isDoingGroundMovement returns false when m_curLocomotor is null"
     );
 
-    mover.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+    mover.motion.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
     assert!(PathfindingGrid::is_doing_ground_movement(&mover));
 
     mover.status.disabled_held = true;
@@ -52,7 +52,7 @@ fn ground_movement_requires_live_ground_locomotor_and_not_held_or_falling() {
     );
     mover.status.disabled_held = false;
 
-    mover.physics_motion.allow_to_fall = true;
+    mover.motion.physics_motion.allow_to_fall = true;
     mover.set_position(Vec3::new(20.0, 5.0, 20.0));
     assert!(mover.is_above_terrain());
     assert!(
@@ -85,7 +85,7 @@ fn tall_building_detour_requires_aircraft_path_around() {
     tmpl.add_kind_of(KindOf::Structure);
     let mut bldg = Object::new(tmpl, ObjectId(3), Team::USA);
     bldg.set_position(Vec3::new(50.0, 0.0, 0.0));
-    bldg.selection_radius = 30.0;
+    bldg.display.selection_radius = 30.0;
     objects.admit(bldg.id, bldg);
     let from = Vec3::new(0.0, 40.0, 0.0);
     let to = Vec3::new(100.0, 40.0, 0.0);
@@ -426,8 +426,8 @@ fn downhill_only_will_not_step_up_a_sampled_ridge() {
     let mut tmpl = ThingTemplate::new("Ski");
     tmpl.add_kind_of(KindOf::Infantry);
     let mut unit = Object::new(tmpl, ObjectId(3), Team::USA);
-    unit.locomotor.downhill_only = true;
-    unit.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::LegsTwo;
+    unit.motion.locomotor.downhill_only = true;
+    unit.motion.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::LegsTwo;
     objects.admit(unit.id, unit);
     let from = sys.grid.grid_to_world(GridPos::new(1, 1), &ground_source);
     let to = sys.grid.grid_to_world(GridPos::new(5, 1), &ground_source);
@@ -443,7 +443,7 @@ fn downhill_only_will_not_step_up_a_sampled_ridge() {
         .is_none(),
         "downhill-only must not cross a 20-high ridge"
     );
-    objects.get_mut(&ObjectId(3)).unwrap().locomotor.downhill_only = false;
+    objects.get_mut(&ObjectId(3)).unwrap().motion.locomotor.downhill_only = false;
     assert!(
         sys.find_path_ex(
             from,

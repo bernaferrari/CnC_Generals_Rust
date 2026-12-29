@@ -74,7 +74,7 @@ impl GameClient {
             self.advance_native_material_draw(materials)?;
         }
         let public_bones: Vec<String> = game_engine::common::global_data::read()
-            .standard_public_bones
+            .balance.standard_public_bones
             .iter()
             .map(|bone| bone.as_str().to_owned())
             .collect();

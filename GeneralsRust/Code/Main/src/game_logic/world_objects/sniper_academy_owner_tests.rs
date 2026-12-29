@@ -6,7 +6,7 @@ use crate::game_logic::object::DamageHitContext;
 
 fn world(frame: u32) -> (GameLogic, [ObjectId; 2]) {
     let mut world = GameLogic::new();
-    world.frame = frame;
+    world.timing.frame = frame;
     let mut neutral = Player::new(0, Team::Neutral, "Neutral", false);
     neutral.map_side.role = PlayerSideRole::Neutral;
     neutral.map_side.map_player_name.clear();
@@ -30,7 +30,7 @@ fn world(frame: u32) -> (GameLogic, [ObjectId; 2]) {
     ] {
         let mut template = ThingTemplate::new(name);
         template.set_health(100.0).add_kind_of(kind);
-        world.templates.insert(name.into(), template);
+        world.definitions.templates.insert(name.into(), template);
         ids.push(
             world
                 .create_object_for_player(name, player, position)
@@ -69,7 +69,7 @@ fn all_three_kill_pilot_vehicle_branches_update_actual_neutral_only() {
         let (peer, peer_ids) = world(700);
         assert_eq!([victim, source], peer_ids);
         let object = owner.host_object_mut(victim).unwrap();
-        object.passengers.is_combat_cycle_transport = rider;
+        object.transit.passengers.is_combat_cycle_transport = rider;
         object.status.moving = moving;
         snipe(&mut owner, victim, source);
         assert_eq!(count(&owner, 0), 1, "rider={rider} moving={moving}");
@@ -81,12 +81,12 @@ fn all_three_kill_pilot_vehicle_branches_update_actual_neutral_only() {
         assert_eq!(count(&owner, 1), 0);
         assert_eq!(count(&owner, 2), 0);
         assert_eq!(count(&peer, 0), 0);
-        assert_eq!(peer.host_object(victim).unwrap().health.current, 100.0);
+        assert_eq!(peer.host_object(victim).unwrap().active_body_ledger.health.current, 100.0);
         if !rider {
             let object = owner.host_object(victim).unwrap();
             assert!(object.status.disabled_unmanned);
             assert_eq!(object.owner_player_id, Some(0));
-            assert_eq!(object.health.current, 100.0);
+            assert_eq!(object.active_body_ledger.health.current, 100.0);
         }
     }
 }
@@ -106,7 +106,7 @@ fn normal_apro_save_preserves_sniper_counter_and_resumed_next_hit() {
     assert_eq!(count(&restored, 0), 1);
     assert_eq!(count(&restored, 9), 0);
     for world in [&mut original, &mut restored] {
-        world.frame = 101;
+        world.timing.frame = 101;
         snipe(world, victim, source);
         assert_eq!(count(world, 0), 2);
         assert_eq!(count(world, 9), 0);
@@ -172,9 +172,9 @@ fn kill_pilot_debits_receiving_vehicle_power_before_neutral_transfer() {
 
     let husk = world.host_object(target).unwrap();
     assert!(husk.is_unmanned());
-    assert_eq!(husk.health.current, 100.0);
+    assert_eq!(husk.active_body_ledger.health.current, 100.0);
     assert_eq!(world.get_player(1).unwrap().power_produced, 0);
-    assert_eq!(husk.team_instance_id, Some(neutral_team));
+    assert_eq!(husk.identity.team_instance_id, Some(neutral_team));
     assert_eq!(count(&world, 0), 1);
     assert_eq!(other.get_player(1).unwrap().power_produced, 20);
     assert!(!other.host_object(other_target).unwrap().is_unmanned());
@@ -200,7 +200,7 @@ fn kill_pilot_keeps_an_aircraft_without_vehicle_kind_owned_and_manned() {
     let aircraft = world.host_object(target).unwrap();
     assert!(!aircraft.is_unmanned());
     assert_eq!(aircraft.owner_player_id, Some(1));
-    assert_eq!(aircraft.health.current, 100.0);
+    assert_eq!(aircraft.active_body_ledger.health.current, 100.0);
     assert_eq!(world.get_player(1).unwrap().power_produced, 20);
     assert_eq!(count(&world, 0), 0);
 }

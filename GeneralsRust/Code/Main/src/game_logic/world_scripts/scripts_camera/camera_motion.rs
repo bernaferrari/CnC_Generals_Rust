@@ -18,7 +18,7 @@ impl GameLogic {
         let chain = match super::path_admission::admit_camera_chain(
             self,
             &request.waypoint,
-            self.session_view.target,
+            self.view.session_view.target,
         ) {
             Ok(Some(chain)) => chain,
             Ok(None) => {
@@ -33,15 +33,15 @@ impl GameLogic {
         };
         let motion = WaypointMotion::along_chain(
             &chain.points,
-            Point::from_world(self.session_view.target),
-            self.session_view.camera.camera_yaw_radians,
-            self.session_view
+            Point::from_world(self.view.session_view.target),
+            self.view.session_view.camera.camera_yaw_radians,
+            self.view.session_view
                 .camera
                 .native_camera
                 .basis()
                 .ground_level(),
             chain.final_ground,
-            self.script_view.visual_speed_multiplier as i32,
+            self.mission.script_view.visual_speed_multiplier as i32,
             camera_milliseconds(request.seconds),
             camera_milliseconds(request.camera_stutter_seconds),
             CAMERA_FRAME_MS,
@@ -55,13 +55,13 @@ impl GameLogic {
             self.mark_script_camera_movement_maybe_finished();
             return;
         }
-        self.script_view.pending_camera_rotate = None;
-        self.script_view.pending_camera_look_toward = None;
+        self.mission.script_view.pending_camera_rotate = None;
+        self.mission.script_view.pending_camera_look_toward = None;
         let disable_camera_movement = self.camera_movement_disabled();
-        self.session_view.install_motion(
+        self.view.session_view.install_motion(
             motion,
             false,
-            &mut self.script_view.visual_speed_multiplier,
+            &mut self.mission.script_view.visual_speed_multiplier,
             disable_camera_movement,
         );
         self.mark_script_camera_movement_maybe_finished();
@@ -83,7 +83,7 @@ impl GameLogic {
             return;
         }
         let final_ground = {
-            let owner = self.world_services.terrain();
+            let owner = self.services.world_services.terrain();
             owner.read().ok().map(|terrain| {
                 terrain.get_ground_height(request.position.x, request.position.z, None)
             })
@@ -96,15 +96,15 @@ impl GameLogic {
         };
         let motion = WaypointMotion::move_to(
             Point::from_world(request.position),
-            Point::from_world(self.session_view.target),
-            self.session_view.camera.camera_yaw_radians,
-            self.session_view
+            Point::from_world(self.view.session_view.target),
+            self.view.session_view.camera.camera_yaw_radians,
+            self.view.session_view
                 .camera
                 .native_camera
                 .basis()
                 .ground_level(),
             final_ground,
-            self.script_view.visual_speed_multiplier as i32,
+            self.mission.script_view.visual_speed_multiplier as i32,
             camera_milliseconds(request.seconds),
             orient,
             request.ease_in_seconds * 1000.0,
@@ -115,13 +115,13 @@ impl GameLogic {
             self.mark_script_camera_movement_maybe_finished();
             return;
         }
-        self.script_view.pending_camera_rotate = None;
-        self.script_view.pending_camera_look_toward = None;
+        self.mission.script_view.pending_camera_rotate = None;
+        self.mission.script_view.pending_camera_look_toward = None;
         let disable_camera_movement = self.camera_movement_disabled();
-        self.session_view.install_motion(
+        self.view.session_view.install_motion(
             motion,
             true,
-            &mut self.script_view.visual_speed_multiplier,
+            &mut self.mission.script_view.visual_speed_multiplier,
             disable_camera_movement,
         );
         self.mark_script_camera_movement_maybe_finished();
@@ -131,9 +131,9 @@ impl GameLogic {
         #[cfg(feature = "game_client")]
         {
             use game_client::display::view::{FilterMode, FilterType};
-            if self.session_view.filter.filter() == FilterType::MotionBlur
+            if self.view.session_view.filter.filter() == FilterType::MotionBlur
                 && matches!(
-                    self.session_view.filter.mode(),
+                    self.view.session_view.filter.mode(),
                     FilterMode::MBInAndOutAlpha
                         | FilterMode::MBInAndOutSaturate
                         | FilterMode::MBInAlpha
@@ -145,22 +145,22 @@ impl GameLogic {
                 return true;
             }
         }
-        self.session_view.movement_finished()
+        self.view.session_view.movement_finished()
     }
     pub(in crate::game_logic::game_logic::world_scripts) fn clear_script_camera_orientation_remaining(
         &mut self,
     ) {
-        let camera = &mut self.session_view.camera;
+        let camera = &mut self.view.session_view.camera;
         camera.rotation_registers.finish();
         camera.camera_zoom_target = None;
         camera.camera_pitch_target = None;
     }
     pub(super) fn mark_script_camera_movement_maybe_finished(&mut self) {
-        self.scripting.mission_scripts
-            .set_camera_movement_finished(self.session_view.movement_finished());
+        self.scenario.scripting.mission_scripts
+            .set_camera_movement_finished(self.view.session_view.movement_finished());
     }
     pub(in crate::game_logic::game_logic) fn script_camera_remaining_seconds(&self) -> f32 {
-        let camera = &self.session_view.camera;
+        let camera = &self.view.session_view.camera;
         if camera.rotation_registers.active() {
             let frames = camera.rotation.turn_frames
                 + if camera.rotation_registers.is_tracking() {
@@ -171,7 +171,7 @@ impl GameLogic {
             return frames.saturating_sub(camera.camera_yaw_frame) as f32 * CAMERA_FRAME_MS as f32
                 / 1000.0;
         }
-        let motion = &self.session_view.scripted.motion;
+        let motion = &self.view.session_view.scripted.motion;
         if motion.active {
             (motion.total_time_ms - motion.elapsed_ms) as f32 / 1000.0
         } else {
@@ -180,7 +180,7 @@ impl GameLogic {
     }
     #[cfg(test)]
     pub(in crate::game_logic::game_logic) fn is_script_camera_angle_frozen(&self) -> bool {
-        let motion = &self.session_view.scripted.motion;
+        let motion = &self.view.session_view.scripted.motion;
         motion.active
             && motion.angles[1..=motion.num_waypoints]
                 .iter()
@@ -193,26 +193,26 @@ impl GameLogic {
         if !request.pitch.is_finite() {
             return Err("nonfinite camera default pitch".into());
         }
-        let mut settings = self.session_view.camera.settings;
+        let mut settings = self.view.session_view.camera.settings;
         settings.capture_default(request.max_height)?;
-        self.session_view.scripted.script_default_camera_pitch = request.pitch;
-        self.session_view.scripted.script_default_camera_angle = 0.;
-        self.session_view.scripted.script_default_camera_max_height = request.max_height;
-        self.session_view.camera.settings = settings;
+        self.view.session_view.scripted.script_default_camera_pitch = request.pitch;
+        self.view.session_view.scripted.script_default_camera_angle = 0.;
+        self.view.session_view.scripted.script_default_camera_max_height = request.max_height;
+        self.view.session_view.camera.settings = settings;
         Ok(())
     }
     pub(in crate::game_logic::game_logic) fn apply_script_camera_mod_freeze_time(&mut self) {
-        self.session_view.scripted.script_camera_freeze_time = true;
+        self.view.session_view.scripted.script_camera_freeze_time = true;
     }
     pub(in crate::game_logic::game_logic) fn apply_script_camera_mod_freeze_angle(&mut self) {
         // Original rewrites the stored path table and/or current rotation;
         // there is no armed request applied to a later unrelated movement.
-        self.session_view.scripted.motion.freeze_angle();
-        let camera = &mut self.session_view.camera;
+        self.view.session_view.scripted.motion.freeze_angle();
+        let camera = &mut self.view.session_view.camera;
         camera
             .rotation_registers
             .freeze_angle(camera.camera_yaw_radians);
-        self.script_view.pending_camera_look_toward = None;
+        self.mission.script_view.pending_camera_look_toward = None;
     }
     pub(in crate::game_logic::game_logic) fn apply_script_camera_mod_look_toward(
         &mut self,
@@ -220,10 +220,10 @@ impl GameLogic {
         final_look: bool,
     ) {
         let disable_camera_movement = self.camera_movement_disabled();
-        self.session_view.modify_path_look(
+        self.view.session_view.modify_path_look(
             Point::from_world(position),
             final_look,
-            &mut self.script_view.visual_speed_multiplier,
+            &mut self.mission.script_view.visual_speed_multiplier,
             disable_camera_movement,
         );
         self.mark_script_camera_movement_maybe_finished();
@@ -232,20 +232,20 @@ impl GameLogic {
         &mut self,
         request: &CameraModFinalSpeedMultiplierRequest,
     ) {
-        if self.session_view.camera.rotation_registers.active() {
-            self.session_view.camera.rotation.time.end = request.multiplier;
+        if self.view.session_view.camera.rotation_registers.active() {
+            self.view.session_view.camera.rotation.time.end = request.multiplier;
             return;
         }
-        self.session_view
+        self.view.session_view
             .scripted
             .motion
-            .final_time_multiplier(request.multiplier, &mut self.script_view.visual_speed_multiplier);
+            .final_time_multiplier(request.multiplier, &mut self.mission.script_view.visual_speed_multiplier);
     }
     pub(in crate::game_logic::game_logic) fn apply_script_camera_mod_rolling_average(
         &mut self,
         request: &CameraModRollingAverageRequest,
     ) {
-        self.session_view
+        self.view.session_view
             .scripted
             .motion
             .rolling_average(request.frames);
@@ -253,13 +253,13 @@ impl GameLogic {
     pub(crate) fn apply_visual_speed_multiplier(&mut self, request: &VisualSpeedMultiplierRequest) {
         // C++ SET_VISUAL_SPEED_MULTIPLIER forwards the authored Int directly
         // to W3DView::setTimeMultiplier; zero and negative values are valid.
-        self.script_view.visual_speed_multiplier = request.multiplier as f32;
+        self.mission.script_view.visual_speed_multiplier = request.multiplier as f32;
     }
     pub(in crate::game_logic::game_logic) fn apply_set_fps_limit(
         &mut self,
         request: &SetFpsLimitRequest,
     ) {
-        self.script_view.pending_script_fps_limit = Some(request.fps);
+        self.mission.script_view.pending_script_fps_limit = Some(request.fps);
     }
     /// Explicit native/headless view admission. The logic evaluator never
     /// advances this clock, and an offer always advances scalar axes once.
@@ -268,10 +268,10 @@ impl GameLogic {
         admission: MotionAdmission,
         frame_ms: i32,
     ) -> bool {
-        let changed = self.session_view.advance_camera_movements(
+        let changed = self.view.session_view.advance_camera_movements(
             admission,
             frame_ms,
-            &mut self.script_view.visual_speed_multiplier,
+            &mut self.mission.script_view.visual_speed_multiplier,
         );
         self.advance_camera_object_tracking(admission);
         self.mark_script_camera_movement_maybe_finished();
@@ -308,16 +308,16 @@ impl GameLogic {
     ) {
         let milliseconds = camera_milliseconds(seconds).max(1);
         let hold_frames = (camera_milliseconds(hold_seconds).max(0) / CAMERA_FRAME_MS) as u32;
-        let multiplier = self.script_view.visual_speed_multiplier as i32;
-        self.session_view.camera.rotation.time =
+        let multiplier = self.mission.script_view.visual_speed_multiplier as i32;
+        self.view.session_view.camera.rotation.time =
             crate::presentation_frame::camera::rotation::RotationTime::constant(multiplier);
-        self.session_view
+        self.view.session_view
             .camera
             .rotation_registers
             .begin_tracking(object_id, hold_frames);
-        self.session_view.scripted.motion.active = false;
-        self.session_view.scripted.path_arrived = false;
-        let camera = &mut self.session_view.camera;
+        self.view.session_view.scripted.motion.active = false;
+        self.view.session_view.scripted.path_arrived = false;
+        let camera = &mut self.view.session_view.camera;
         camera.camera_yaw_frame = 0;
         camera.rotation = crate::presentation_frame::camera::rotation::RotationTiming::milliseconds(
             milliseconds,
@@ -329,12 +329,12 @@ impl GameLogic {
     }
     fn advance_camera_object_tracking(&mut self, admission: MotionAdmission) {
         if !admission.advances()
-            || !self.session_view.camera.rotation_registers.active()
-            || !self.session_view.camera.rotation_registers.is_tracking()
+            || !self.view.session_view.camera.rotation_registers.active()
+            || !self.view.session_view.camera.rotation_registers.is_tracking()
         {
             return;
         }
-        let camera = &mut self.session_view.camera;
+        let camera = &mut self.view.session_view.camera;
         camera.camera_yaw_frame = camera.camera_yaw_frame.saturating_add(1);
         let frame = camera.camera_yaw_frame;
         let final_frame = camera.rotation.turn_frames + camera.rotation_registers.hold_frames();
@@ -351,11 +351,11 @@ impl GameLogic {
                 // admission/zero/current-pose coordinates. Expire normally.
                 if frame >= final_frame {
                     camera.rotation_registers.finish();
-                    self.session_view.scripted.script_camera_freeze_time = false;
+                    self.view.session_view.scripted.script_camera_freeze_time = false;
                 }
                 return;
             };
-            let direction = cached - self.session_view.target;
+            let direction = cached - self.view.session_view.target;
             let length =
                 f64::from(direction.x * direction.x + direction.z * direction.z).sqrt() as f32;
             if length >= 0.1 {
@@ -372,7 +372,7 @@ impl GameLogic {
                     delta *= factor;
                     camera.camera_yaw_radians += delta;
                     normalize_tracking_angle(&mut camera.camera_yaw_radians);
-                    self.script_view.visual_speed_multiplier = camera.rotation.time.sample(factor);
+                    self.mission.script_view.visual_speed_multiplier = camera.rotation.time.sample(factor);
                 } else {
                     camera.camera_yaw_radians = angle;
                 }
@@ -380,12 +380,12 @@ impl GameLogic {
         }
         if frame >= final_frame {
             camera.rotation_registers.finish();
-            self.session_view.scripted.script_camera_freeze_time = false;
+            self.view.session_view.scripted.script_camera_freeze_time = false;
         }
     }
     #[cfg(test)]
     pub fn script_camera_path_active(&self) -> bool {
-        self.session_view.scripted.motion.active
+        self.view.session_view.scripted.motion.active
     }
     #[cfg(test)]
     pub fn install_script_camera_path_for_test(&mut self) {
@@ -402,8 +402,8 @@ impl GameLogic {
                     z: 0.,
                 },
             ],
-            Point::from_world(self.session_view.target),
-            self.session_view.camera.camera_yaw_radians,
+            Point::from_world(self.view.session_view.target),
+            self.view.session_view.camera.camera_yaw_radians,
             10.,
             10.,
             1,
@@ -415,20 +415,20 @@ impl GameLogic {
             0.,
             10.,
         );
-        self.session_view
-            .install_motion(motion, false, &mut self.script_view.visual_speed_multiplier, false);
+        self.view.session_view
+            .install_motion(motion, false, &mut self.mission.script_view.visual_speed_multiplier, false);
     }
     #[cfg(test)]
     pub fn script_camera_path_rolling_average_frames(&self) -> Option<i32> {
-        self.session_view
+        self.view.session_view
             .scripted
             .motion
             .active
-            .then_some(self.session_view.scripted.motion.rolling_average_frames)
+            .then_some(self.view.session_view.scripted.motion.rolling_average_frames)
     }
     #[cfg(test)]
     pub fn script_camera_move_to_target(&self) -> Option<Vec3> {
-        let motion = &self.session_view.scripted.motion;
+        let motion = &self.view.session_view.scripted.motion;
         motion
             .active
             .then(|| motion.points[motion.num_waypoints].world())

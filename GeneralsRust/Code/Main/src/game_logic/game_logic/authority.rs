@@ -90,15 +90,15 @@ impl GameLogic {
         if event.carrier_ids.is_empty() {
             return;
         }
-        if self.gathering.accepted_gather_commands.len() >= Self::MAX_PENDING_GATHER_EVENTS {
-            self.gathering.accepted_gather_commands.pop_front();
+        if self.economy.gathering.accepted_gather_commands.len() >= Self::MAX_PENDING_GATHER_EVENTS {
+            self.economy.gathering.accepted_gather_commands.pop_front();
         }
-        self.gathering.accepted_gather_commands.push_back(event);
+        self.economy.gathering.accepted_gather_commands.push_back(event);
     }
 
     /// Consume Gather acceptances observed since the previous Main input edge.
     pub(crate) fn take_accepted_gather_commands(&mut self) -> Vec<AcceptedGatherCommand> {
-        self.gathering.accepted_gather_commands.drain(..).collect()
+        self.economy.gathering.accepted_gather_commands.drain(..).collect()
     }
 
     /// Record a positive carried-resource deposit after the owning player's
@@ -107,16 +107,16 @@ impl GameLogic {
         if event.carried_amount == 0 {
             return;
         }
-        if self.gathering.supply_dropoff_events.len() >= Self::MAX_PENDING_SUPPLY_DROPOFF_EVENTS {
-            self.gathering.supply_dropoff_events.pop_front();
+        if self.economy.gathering.supply_dropoff_events.len() >= Self::MAX_PENDING_SUPPLY_DROPOFF_EVENTS {
+            self.economy.gathering.supply_dropoff_events.pop_front();
         }
-        self.gathering.supply_dropoff_events.push_back(event);
+        self.economy.gathering.supply_dropoff_events.push_back(event);
     }
 
     /// Consume real ReturningResources deposits for host-side presentation and
     /// physical-input evidence.  No economy totals are synthesized here.
     pub(crate) fn take_supply_dropoff_events(&mut self) -> Vec<SupplyDropoffEvent> {
-        self.gathering.supply_dropoff_events.drain(..).collect()
+        self.economy.gathering.supply_dropoff_events.drain(..).collect()
     }
 }
 
@@ -146,10 +146,10 @@ impl GameLogic {
     }
 
     pub(super) fn rebuild_objective_lookup(&mut self) {
-        self.objectives.objective_lookup.clear();
-        for (idx, objective) in self.objectives.mission_objectives.iter().enumerate() {
+        self.scenario.objectives.objective_lookup.clear();
+        for (idx, objective) in self.scenario.objectives.mission_objectives.iter().enumerate() {
             if let Some(id) = &objective.id {
-                self.objectives.objective_lookup.insert(id.to_ascii_lowercase(), idx);
+                self.scenario.objectives.objective_lookup.insert(id.to_ascii_lowercase(), idx);
             }
         }
     }
@@ -159,8 +159,8 @@ impl GameLogic {
         F: FnMut(&mut ObjectiveDisplay),
     {
         let key = objective_id.to_ascii_lowercase();
-        if let Some(&index) = self.objectives.objective_lookup.get(&key) {
-            if let Some(objective) = self.objectives.mission_objectives.get_mut(index) {
+        if let Some(&index) = self.scenario.objectives.objective_lookup.get(&key) {
+            if let Some(objective) = self.scenario.objectives.mission_objectives.get_mut(index) {
                 f(objective);
                 return true;
             }
@@ -200,22 +200,22 @@ impl GameLogic {
     pub fn upsert_mission_objective(&mut self, objective: crate::ui::objectives::ObjectiveDisplay) {
         if let Some(id) = objective.id.as_ref() {
             let key = id.to_ascii_lowercase();
-            if let Some(&idx) = self.objectives.objective_lookup.get(&key) {
-                if let Some(slot) = self.objectives.mission_objectives.get_mut(idx) {
+            if let Some(&idx) = self.scenario.objectives.objective_lookup.get(&key) {
+                if let Some(slot) = self.scenario.objectives.mission_objectives.get_mut(idx) {
                     *slot = objective;
                     return;
                 }
             }
-            self.objectives.mission_objectives.push(objective);
-            let idx = self.objectives.mission_objectives.len().saturating_sub(1);
-            self.objectives.objective_lookup.insert(key, idx);
+            self.scenario.objectives.mission_objectives.push(objective);
+            let idx = self.scenario.objectives.mission_objectives.len().saturating_sub(1);
+            self.scenario.objectives.objective_lookup.insert(key, idx);
         } else {
-            self.objectives.mission_objectives.push(objective);
+            self.scenario.objectives.mission_objectives.push(objective);
         }
     }
 
     pub fn mission_objectives(&self) -> &[ObjectiveDisplay] {
-        &self.objectives.mission_objectives
+        &self.scenario.objectives.mission_objectives
     }
 
     /// Number of mission scripts currently installed from the last map load.

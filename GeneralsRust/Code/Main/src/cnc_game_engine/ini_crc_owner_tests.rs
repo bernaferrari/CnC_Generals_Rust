@@ -106,10 +106,10 @@ fn crc_accounting_does_not_readmit_native_object_modules_or_change_game_data() {
     assert_eq!(before[1].module_tag, "ModuleTag_02");
     *get_thing_factory().unwrap() = Some(factory);
     let game_data = game_engine::common::ini::ini_game_data::ensure_global_data();
-    game_data.write().windowed = false;
+    game_data.write().display.windowed = false;
     assert!(GlobalDataSubsystem::new().calculate_ini_crc().is_some());
     assert!(
-        !game_data.read().windowed,
+        !game_data.read().display.windowed,
         "subsystem CRC must not reapply GameData"
     );
 
@@ -151,7 +151,7 @@ fn crc_accounting_does_not_readmit_native_object_modules_or_change_game_data() {
         assert_eq!(actual.module_tag, expected.module_tag);
     }
     assert!(
-        !game_data.read().windowed,
+        !game_data.read().display.windowed,
         "CRC-only pass must not reapply GameData"
     );
     assert!(

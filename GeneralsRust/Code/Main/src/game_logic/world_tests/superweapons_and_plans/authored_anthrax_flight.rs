@@ -236,7 +236,7 @@ fn authored_anthrax_bomb_bound_no_ocl_suppresses_invented_blast() {
         world
             .special_power_strikes()
             .get(strike)
-            .is_some_and(|s| s.live_anthrax_delivery),
+            .is_some_and(|s| s.delivery.is_anthrax()),
         "authored no-op must still suppress the registry's click blast"
     );
 
@@ -264,13 +264,13 @@ fn authored_anthrax_bomb_bound_no_ocl_suppresses_invented_blast() {
         restored
             .special_power_strikes()
             .get(strike)
-            .is_some_and(|s| s.live_anthrax_delivery),
+            .is_some_and(|s| s.delivery.is_anthrax()),
         "restore must retain the authored no-op suppression flag"
     );
-    restored.frame = impact_frame;
+    restored.timing.frame = impact_frame;
     restored.update_special_power_strikes().unwrap();
     assert_eq!(
-        restored.host_object(target).unwrap().health.current,
+        restored.host_object(target).unwrap().active_body_ledger.health.current,
         1000.0,
         "authored no-op must not apply the invented blast after restore"
     );

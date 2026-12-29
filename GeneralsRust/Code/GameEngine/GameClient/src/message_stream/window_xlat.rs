@@ -308,7 +308,7 @@ impl WindowTranslator {
                 {
                     let movie_playing = matches!(ui.dispatch(dispatch_window_input, WindowInputDispatch::Display(game_engine::common::message_stream::DisplayInputAction::IsMoviePlaying)), Some(WindowInputDispatchResult::Display(true)));
                     let allow_exit = get_global_data()
-                        .map(|global_data| global_data.read().allow_exit_out_of_movies)
+                        .map(|global_data| global_data.read().media.allow_exit_out_of_movies)
                         .unwrap_or(false);
 
                     if movie_playing && allow_exit {

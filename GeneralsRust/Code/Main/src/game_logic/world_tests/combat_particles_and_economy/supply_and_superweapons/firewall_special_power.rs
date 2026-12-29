@@ -15,7 +15,7 @@ fn firewall_black_napalm_upgraded_segments_and_damage() {
         .add_kind_of(KindOf::Attackable)
         .set_health(400.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaTankDragon".to_string(), dragon_tpl);
 
     let mut victim_tpl = ThingTemplate::new("AmericaInfantryRanger");
@@ -25,7 +25,7 @@ fn firewall_black_napalm_upgraded_segments_and_damage() {
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaInfantryRanger".to_string(), victim_tpl);
 
     let caster = logic
@@ -48,7 +48,7 @@ fn firewall_black_napalm_upgraded_segments_and_damage() {
     let upgraded_segments = logic
         .objects
         .registered_values()
-        .filter(|o| o.area_effect.firewall_segment && o.template_name == FIREWALL_SEGMENT_TEMPLATE_UPGRADED)
+        .filter(|o| o.effects.area_effect.firewall_segment && o.identity.template_name == FIREWALL_SEGMENT_TEMPLATE_UPGRADED)
         .count();
     assert!(
         upgraded_segments >= 1,
@@ -57,7 +57,7 @@ fn firewall_black_napalm_upgraded_segments_and_damage() {
 
     // Place victim on first segment and tick damage.
     let seg_pos = logic
-        .bombs.fire_walls
+        .weapons.bombs.fire_walls
         .active_walls()
         .iter()
         .find(|w| w.id == wall_id)
@@ -66,11 +66,11 @@ fn firewall_black_napalm_upgraded_segments_and_damage() {
     let victim = logic
         .create_object("AmericaInfantryRanger", Team::USA, seg_pos)
         .expect("victim");
-    let hp_before = logic.host_object(victim).unwrap().health.current;
+    let hp_before = logic.host_object(victim).unwrap().active_body_ledger.health.current;
     let _ = logic.update_firewalls();
     let hp_after = logic
         .host_object(victim)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         (hp_before - hp_after - FIREWALL_DAMAGE_PER_TICK_UPGRADED).abs() < 0.1
@@ -95,7 +95,7 @@ fn firewall_inch_forward_moves_segment_objects() {
         .add_kind_of(KindOf::Attackable)
         .set_health(400.0);
     logic
-        .templates
+        .definitions.templates
         .insert("ChinaTankDragon".to_string(), dragon_tpl);
 
     let caster = logic
@@ -108,7 +108,7 @@ fn firewall_inch_forward_moves_segment_objects() {
     let seg_id = logic
         .objects
         .registered()
-        .find(|(_, o)| o.area_effect.firewall_segment)
+        .find(|(_, o)| o.effects.area_effect.firewall_segment)
         .map(|(id, _)| *id)
         .expect("segment object");
     let before = logic.host_object(seg_id).unwrap().get_position();
@@ -129,7 +129,7 @@ fn firewall_spawns_segment_objects() {
     ensure_test_tank_template(&mut logic);
     let mut dragon = crate::game_logic::ThingTemplate::new("ChinaTankDragon");
     dragon.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    logic.templates.insert("ChinaTankDragon".into(), dragon);
+    logic.definitions.templates.insert("ChinaTankDragon".into(), dragon);
     let caster = logic
         .create_object("ChinaTankDragon", Team::China, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
@@ -141,15 +141,15 @@ fn firewall_spawns_segment_objects() {
     let segs: Vec<_> = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.area_effect.firewall_segment)
+        .filter(|o| o.effects.area_effect.firewall_segment)
         .collect();
     assert!(!segs.is_empty());
     assert!(
         segs.iter()
-            .all(|o| o.template_name == FIREWALL_SEGMENT_TEMPLATE)
+            .all(|o| o.identity.template_name == FIREWALL_SEGMENT_TEMPLATE)
     );
     let ids: Vec<_> = segs.iter().map(|o| o.id).collect();
-    logic.frame = FIREWALL_DURATION_FRAMES + 5;
+    logic.timing.frame = FIREWALL_DURATION_FRAMES + 5;
     let _ = logic.update_firewall_segment_objects();
     for sid in ids {
         assert!(
@@ -180,11 +180,11 @@ fn firewall_does_not_queue_superweapon_strike() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
         // create_object pre-arms the module ReloadTime on the per-power
         // map; simulate a fully recharged caster like C++ isReady.
         caster
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .remove(&SpecialPowerType::FireWall);
     }
 
@@ -209,7 +209,7 @@ fn firewall_does_not_queue_superweapon_strike() {
         !game_logic
             .host_object(caster_id)
             .unwrap()
-            .powers.special_power_ready
+            .abilities.powers.special_power_ready
     );
     assert!(
         game_logic.fire_walls().activations >= 1,
@@ -243,13 +243,13 @@ fn firewall_special_power_applies_line_fire_damage() {
     {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         caster.set_special_power_ready(true);
-        caster.powers.special_power_cooldown_remaining = 0.0;
+        caster.abilities.powers.special_power_cooldown_remaining = 0.0;
         // create_object pre-arms the module ReloadTime on the per-power
         // map; simulate a fully recharged caster like C++ isReady.
         caster
-            .special_powers.cooldowns
+            .abilities.special_powers.cooldowns
             .remove(&SpecialPowerType::FireWall);
-        caster.template_mut().armor = 0.0;
+        caster.template_mut().body.armor = 0.0;
     }
 
     // Place enemy on the residual wall line (first segment ~START_OFFSET along +X).
@@ -258,9 +258,9 @@ fn firewall_special_power_applies_line_fire_damage() {
         .expect("enemy");
     {
         let enemy = game_logic.host_object_mut(enemy_id).expect("enemy");
-        enemy.health.current = 100.0;
-        enemy.health.maximum = 100.0;
-        enemy.template_mut().armor = 0.0;
+        enemy.active_body_ledger.health.current = 100.0;
+        enemy.active_body_ledger.health.maximum = 100.0;
+        enemy.template_mut().body.armor = 0.0;
     }
 
     // Far enemy must not take residual fire damage.
@@ -269,9 +269,9 @@ fn firewall_special_power_applies_line_fire_damage() {
         .expect("far enemy");
     {
         let far = game_logic.host_object_mut(far_id).expect("far");
-        far.health.current = 100.0;
-        far.health.maximum = 100.0;
-        far.template_mut().armor = 0.0;
+        far.active_body_ledger.health.current = 100.0;
+        far.active_body_ledger.health.maximum = 100.0;
+        far.template_mut().body.armor = 0.0;
     }
 
     game_logic.queue_command(GameCommand {
@@ -302,13 +302,13 @@ fn firewall_special_power_applies_line_fire_damage() {
         "enemy position must lie in residual fire line"
     );
 
-    let hp_before = game_logic.host_object(enemy_id).unwrap().health.current;
-    let far_before = game_logic.host_object(far_id).unwrap().health.current;
+    let hp_before = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
+    let far_before = game_logic.host_object(far_id).unwrap().active_body_ledger.health.current;
 
     // Immediate tick on activation frame applies damage.
     let _ = game_logic.update_firewalls();
-    let hp_after = game_logic.host_object(enemy_id).unwrap().health.current;
-    let far_after = game_logic.host_object(far_id).unwrap().health.current;
+    let hp_after = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
+    let far_after = game_logic.host_object(far_id).unwrap().active_body_ledger.health.current;
 
     assert!(
         hp_after < hp_before,
@@ -335,22 +335,22 @@ fn firewall_special_power_applies_line_fire_damage() {
     );
 
     // Second tick only after residual interval.
-    let mid_hp = game_logic.host_object(enemy_id).unwrap().health.current;
-    game_logic.frame = 1;
+    let mid_hp = game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current;
+    game_logic.timing.frame = 1;
     let _ = game_logic.update_firewalls();
     assert!(
-        (game_logic.host_object(enemy_id).unwrap().health.current - mid_hp).abs() < 0.01,
+        (game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current - mid_hp).abs() < 0.01,
         "no damage before tick interval"
     );
-    game_logic.frame = FIREWALL_TICK_INTERVAL_FRAMES;
+    game_logic.timing.frame = FIREWALL_TICK_INTERVAL_FRAMES;
     let _ = game_logic.update_firewalls();
     assert!(
-        game_logic.host_object(enemy_id).unwrap().health.current < mid_hp,
+        game_logic.host_object(enemy_id).unwrap().active_body_ledger.health.current < mid_hp,
         "second fire tick after interval must apply more damage"
     );
 
     // Expire residual wall.
-    game_logic.frame = FIREWALL_DURATION_FRAMES + 1;
+    game_logic.timing.frame = FIREWALL_DURATION_FRAMES + 1;
     let _ = game_logic.update_firewalls();
     assert_eq!(
         game_logic.fire_walls().active_count(),

@@ -13,7 +13,7 @@ use std::collections::HashSet;
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<HelixNapalmRecordSnapshot>> {
-    let payload = game_logic.bombs.helix_napalm.snapshot();
+    let payload = game_logic.weapons.bombs.helix_napalm.snapshot();
     if payload.active.is_empty() && payload.drops == 0 && payload.zones_spawned == 0 {
         return Ok(None);
     }
@@ -26,11 +26,11 @@ pub(super) fn apply(
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
     let Some(payload) = saved else {
-        game_logic.bombs.helix_napalm.clear();
+        game_logic.weapons.bombs.helix_napalm.clear();
         return Ok(());
     };
     validate_typed_payload(payload)?;
-    game_logic.bombs.helix_napalm = HostHelixNapalmRegistry::from_snapshot(payload);
+    game_logic.weapons.bombs.helix_napalm = HostHelixNapalmRegistry::from_snapshot(payload);
     Ok(())
 }
 
@@ -115,7 +115,7 @@ mod tests {
 
     fn seed_source() -> GameLogic {
         let mut source = GameLogic::new();
-        source.bombs.helix_napalm.record_drop_and_spawn_firestorm(
+        source.weapons.bombs.helix_napalm.record_drop_and_spawn_firestorm(
             ObjectId(7),
             Team::China,
             Vec3::new(120.0, 0.0, 40.0),
@@ -124,7 +124,7 @@ mod tests {
             2,
             150.0,
         );
-        let zone = &mut source.bombs.helix_napalm.active_zones_mut()[0];
+        let zone = &mut source.weapons.bombs.helix_napalm.active_zones_mut()[0];
         zone.radius = 45.0;
         zone.next_tick_frame = 60;
         zone.switched_directions = true;
@@ -144,10 +144,10 @@ mod tests {
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore");
         assert_eq!(
-            restored.bombs.helix_napalm.snapshot(),
-            source.bombs.helix_napalm.snapshot()
+            restored.weapons.bombs.helix_napalm.snapshot(),
+            source.weapons.bombs.helix_napalm.snapshot()
         );
-        let zone = &restored.bombs.helix_napalm.active_zones()[0];
+        let zone = &restored.weapons.bombs.helix_napalm.active_zones()[0];
         assert_eq!(zone.radius.to_bits(), 45.0f32.to_bits());
         assert_eq!(zone.next_tick_frame, 60);
         assert!(zone.switched_directions);
@@ -158,7 +158,7 @@ mod tests {
     fn absent_suffix_clears_stale_firestorm() {
         let mut logic = seed_source();
         apply(None, &mut logic).expect("apply");
-        assert_eq!(logic.bombs.helix_napalm.active_count(), 0);
+        assert_eq!(logic.weapons.bombs.helix_napalm.active_count(), 0);
     }
 
     #[test]
@@ -176,7 +176,7 @@ mod tests {
             error.to_string().contains("invalid helix-napalm row state"),
             "{error}"
         );
-        assert_eq!(receiving.bombs.helix_napalm.active_count(), 1);
+        assert_eq!(receiving.weapons.bombs.helix_napalm.active_count(), 1);
     }
 
     #[test]

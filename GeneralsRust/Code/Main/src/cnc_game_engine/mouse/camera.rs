@@ -145,7 +145,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn modern_camera_enabled(&self) -> bool {
         #[cfg(gpui_menu_native)]
         {
-            self.gpui_menu.as_ref().is_some_and(|host| host.in_process_mode && host.modern_camera)
+            self.application.gpui_menu.as_ref().is_some_and(|host| host.in_process_mode && host.modern_camera)
         }
         #[cfg(not(gpui_menu_native))]
         false
@@ -153,7 +153,7 @@ impl CnCGameEngine {
 
     pub(in crate::cnc_game_engine) fn modern_setting(&self, key: &str, fallback: i32) -> i32 {
         #[cfg(gpui_menu_native)]
-        if let Some(host) = self.gpui_menu.as_ref().filter(|h| h.in_process_mode &&
+        if let Some(host) = self.application.gpui_menu.as_ref().filter(|h| h.in_process_mode &&
             (h.modern_camera || crate::cnc_game_engine::gpui_menu_host::play_options::independent_of_camera(key))) {
             return host.play_value(key);
         }
@@ -164,7 +164,7 @@ impl CnCGameEngine {
     // Ctrl+Shift+A temporarily inverts the profile default. The permanent
     // attack-move preference should never strand an unarmed builder.
     pub(super) fn default_attack_move(&self, selected: &[crate::command_system::PresentationSelectedUnitHint]) -> bool {
-        self.sticky_auto_attack ^ (self.modern_setting("ModernAttackMove", 0) == 1
+        self.orders.sticky_auto_attack ^ (self.modern_setting("ModernAttackMove", 0) == 1
             && selected.iter().any(|unit| unit.is_alive && unit.can_move && unit.can_attack))
     }
 
@@ -175,7 +175,7 @@ impl CnCGameEngine {
     /// Accepting Legacy while zoomed out should ease back to the map limit
     /// even before the next wheel gesture. Never reset a scripted view.
     pub(in crate::cnc_game_engine) fn restore_legacy_camera_height_limit(&mut self) {
-        if !matches!(self.current_state, GameState::InGame | GameState::Paused)
+        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused)
             || self.presentation_or_boot_in_replay_game()
             || !self.lookat_input_enabled()
             || !self.host_camera_movement_finished()
@@ -184,7 +184,7 @@ impl CnCGameEngine {
         {
             return;
         }
-        let camera = &mut self.game_logic.session_view.camera;
+        let camera = &mut self.game_logic.view.session_view.camera;
         let (min, max) = camera.settings.bounds();
         if camera.camera_slave_mode.is_none() && camera.native_camera.zoom_limited()
             && camera.native_camera.desired() > max
@@ -195,40 +195,40 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn can_batch_pan(&self) -> bool {
-        self.is_rmb_scrolling && self.rmb_deselect_down_screen.is_none()
-            && !self.is_mmb_rotating && !self.is_dragging
-            && self.look_at_modes.formation_drag.is_none()
-            && self.pending_structure_placement.is_none() && self.pending_map_command.is_none()
+        self.pointer.is_rmb_scrolling && self.pointer.rmb_deselect_down_screen.is_none()
+            && !self.pointer.is_mmb_rotating && !self.selection.is_dragging
+            && self.camera.look_at_modes.formation_drag.is_none()
+            && self.orders.pending_structure_placement.is_none() && self.orders.pending_map_command.is_none()
             && self.modern_camera_enabled()
     }
 
     fn drag_terrain_to_cursor(&mut self) {
-        let Some(previous) = self.rmb_scroll_anchor else { return };
-        if previous == self.mouse_position
-            || !matches!(self.current_state, GameState::InGame | GameState::Paused)
+        let Some(previous) = self.pointer.rmb_scroll_anchor else { return };
+        if previous == self.pointer.mouse_position
+            || !matches!(self.transition.current_state, GameState::InGame | GameState::Paused)
             || !self.lookat_input_enabled()
             || self.game_logic.cinematic_letterbox()
-            || self.game_logic.session_view.camera.camera_slave_mode.is_some()
+            || self.game_logic.view.session_view.camera.camera_slave_mode.is_some()
         {
             return;
         }
         // The click tolerance is shared with selection. Once the drag starts,
         // returning to the press pixel must never fire a right-click command.
-        if let Some((x, y)) = self.rmb_deselect_down_screen {
-            if (self.mouse_position.0 - x).abs().max((self.mouse_position.1 - y).abs()) <= self.drag_threshold() {
+        if let Some((x, y)) = self.pointer.rmb_deselect_down_screen {
+            if (self.pointer.mouse_position.0 - x).abs().max((self.pointer.mouse_position.1 - y).abs()) <= self.drag_threshold() {
                 return;
             }
-            self.rmb_deselect_down_screen = None;
+            self.pointer.rmb_deselect_down_screen = None;
         }
-        if self.look_at_modes.formation_drag.is_some() {
+        if self.camera.look_at_modes.formation_drag.is_some() {
             return;
         }
-        self.rmb_scroll_anchor = Some(self.mouse_position);
-        self.pan_between(previous, self.mouse_position, self.look_at_modes.grab_plane);
+        self.pointer.rmb_scroll_anchor = Some(self.pointer.mouse_position);
+        self.pan_between(previous, self.pointer.mouse_position, self.camera.look_at_modes.grab_plane);
     }
 
     fn pan_between(&mut self, from: (f32, f32), to: (f32, f32), plane: f32) {
-        let camera = &self.game_logic.session_view.camera;
+        let camera = &self.game_logic.view.session_view.camera;
         if let Some(delta) = terrain_drag(
             camera.view_matrix, camera.projection_matrix, self.tactical_viewport_size(),
             plane, self.tactical_pointer(from), self.tactical_pointer(to),
@@ -239,10 +239,10 @@ impl CnCGameEngine {
 
     fn modern_navigation_available(&self) -> bool {
         self.modern_camera_enabled()
-            && matches!(self.current_state, GameState::InGame | GameState::Paused)
+            && matches!(self.transition.current_state, GameState::InGame | GameState::Paused)
             && self.lookat_input_enabled()
             && !self.game_logic.cinematic_letterbox()
-            && self.game_logic.session_view.camera.camera_slave_mode.is_none()
+            && self.game_logic.view.session_view.camera.camera_slave_mode.is_none()
     }
 
     /// GPUI reports logical points, the same units used for world picking.
@@ -252,13 +252,13 @@ impl CnCGameEngine {
         {
             return;
         }
-        let (x, y) = self.mouse_position;
+        let (x, y) = self.pointer.mouse_position;
         if let Some(height) = plane {
             self.pan_between((x - dx, y - dy), (x, y), height);
         } else {
-            let camera = &self.game_logic.session_view.camera;
+            let camera = &self.game_logic.view.session_view.camera;
             if let Some(delta) = scroll_pan(camera.view_matrix, camera.projection_matrix,
-                self.tactical_viewport_size(), self.game_logic.session_view.target.y, dx, dy)
+                self.tactical_viewport_size(), self.game_logic.view.session_view.target.y, dx, dy)
             {
                 self.apply_pan(delta);
             }
@@ -272,8 +272,8 @@ impl CnCGameEngine {
         }
         self.break_camera_follow_lock();
         self.cancel_scripted_camera_from_player_scroll();
-        self.render_limit.direct_camera_input();
-        self.game_logic.session_view.target += delta;
+        self.clock.render_limit.direct_camera_input();
+        self.game_logic.view.session_view.target += delta;
         if let Err(error) = self.set_native_camera_transform() {
             log::error!("camera pan: {error}");
         }
@@ -287,7 +287,7 @@ impl CnCGameEngine {
     }
 
     fn modern_view(&self) -> (CameraViewLocation, f32) {
-        let view = &self.game_logic.session_view;
+        let view = &self.game_logic.view.session_view;
         let camera = &view.camera;
         (CameraViewLocation {
             pos: view.target,
@@ -311,14 +311,14 @@ impl CnCGameEngine {
         if !self.modern_navigation_available() {
             return;
         }
-        let Some((saved, height)) = self.look_at_modes.previous_view else { return };
+        let Some((saved, height)) = self.camera.look_at_modes.previous_view else { return };
         self.modern_restore_view(saved, Some(height));
     }
 
     fn remember_modern_view(&mut self) {
         let view = self.modern_view();
-        self.look_at_modes.previous_view = Some(view);
-        self.look_at_modes.view_history.record(view);
+        self.camera.look_at_modes.previous_view = Some(view);
+        self.camera.look_at_modes.view_history.record(view);
     }
 
     #[cfg(gpui_menu_native)]
@@ -327,8 +327,8 @@ impl CnCGameEngine {
             return;
         }
         let current = self.modern_view();
-        if let Some((saved, height)) = self.look_at_modes.view_history.visit(current, forward) {
-            self.look_at_modes.previous_view = Some(current);
+        if let Some((saved, height)) = self.camera.look_at_modes.view_history.visit(current, forward) {
+            self.camera.look_at_modes.previous_view = Some(current);
             self.apply_modern_view(saved, Some(height));
         }
     }
@@ -342,7 +342,7 @@ impl CnCGameEngine {
         self.break_camera_follow_lock();
         self.cancel_scripted_camera_from_player_set();
         let terrain = self.native_camera_terrain_height_around(saved.pos).unwrap_or(0.);
-        let view = &mut self.game_logic.session_view;
+        let view = &mut self.game_logic.view.session_view;
         view.target = saved.pos;
         let camera = &mut view.camera;
         let (min, max) = camera.settings.bounds();
@@ -366,7 +366,7 @@ impl CnCGameEngine {
         if !self.modern_navigation_available() {
             return;
         }
-        if self.presentation_or_boot_camera_follow_active() || self.camera_tracking_selection {
+        if self.presentation_or_boot_camera_follow_active() || self.camera.tracking_selection {
             self.break_camera_follow_lock();
             return;
         }
@@ -419,7 +419,7 @@ impl CnCGameEngine {
             return;
         }
         let center = (low + high) * 0.5;
-        let camera = &self.game_logic.session_view.camera;
+        let camera = &self.game_logic.view.session_view.camera;
         let native = &camera.native_camera;
         let (min, max) = camera.settings.bounds();
         let limit = max * MODERN_ZOOM_LIMIT;
@@ -452,7 +452,7 @@ impl CnCGameEngine {
         self.remember_modern_view();
         self.break_camera_follow_lock();
         self.cancel_scripted_camera_from_player_set();
-        let view = &mut self.game_logic.session_view;
+        let view = &mut self.game_logic.view.session_view;
         view.target = target;
         let camera = &mut view.camera;
         camera.camera_zoom = camera.native_camera.set_zoom_to_default(terrain, goal);
@@ -465,7 +465,7 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn modern_reset_zoom(&mut self) {
-        let camera = &self.game_logic.session_view.camera;
+        let camera = &self.game_logic.view.session_view.camera;
         let steps = (camera.settings.maximum() / camera.native_camera.desired()).log(1.1);
         self.modern_zoom_at_cursor(steps);
     }
@@ -474,10 +474,10 @@ impl CnCGameEngine {
         if !self.modern_navigation_available() || !steps.is_finite() || steps == 0. {
             return;
         }
-        let anchor = self.mouse_cursor_seen
-            .then(|| self.mouse_world_position_at_screen(self.mouse_position))
+        let anchor = self.pointer.mouse_cursor_seen
+            .then(|| self.mouse_world_position_at_screen(self.pointer.mouse_position))
             .flatten();
-        self.render_limit.cancel_wheel();
+        self.clock.render_limit.cancel_wheel();
         self.apply_zoom_step(steps, anchor);
     }
 
@@ -486,18 +486,18 @@ impl CnCGameEngine {
         if self.game_logic.is_simulating() {
             return;
         }
-        if let Some((steps, anchor)) = self.render_limit.take_wheel(now) {
+        if let Some((steps, anchor)) = self.clock.render_limit.take_wheel(now) {
             if self.modern_navigation_available() {
                 self.apply_zoom_step(steps, anchor);
             } else {
-                self.render_limit.cancel_wheel();
+                self.clock.render_limit.cancel_wheel();
             }
         }
     }
 
     fn apply_zoom_step(&mut self, steps: f32, anchor: Option<glam::Vec3>) {
-        let before = self.game_logic.session_view.camera.camera_zoom;
-        let terrain = self.native_camera_terrain_height_around(self.game_logic.session_view.target)
+        let before = self.game_logic.view.session_view.camera.camera_zoom;
+        let terrain = self.native_camera_terrain_height_around(self.game_logic.view.session_view.target)
             .unwrap_or(0.);
         if let Err(error) = self.with_native_camera_input_effects(|world, effects, mut input| {
             input.modern_zoom(steps, anchor, terrain, world, effects)
@@ -505,22 +505,22 @@ impl CnCGameEngine {
             log::error!("camera zoom: {error}");
             return;
         }
-        if before == self.game_logic.session_view.camera.camera_zoom {
+        if before == self.game_logic.view.session_view.camera.camera_zoom {
             return;
         }
         self.break_camera_follow_lock();
-        self.render_limit.snap_camera();
+        self.clock.render_limit.snap_camera();
         // The anchor correction can move the view center uphill. Rebase
         // the height goal at the final constrained target to avoid drift.
-        if let Some(ground) = self.native_camera_terrain_height_around(self.game_logic.session_view.target) {
-            let camera = &mut self.game_logic.session_view.camera;
+        if let Some(ground) = self.native_camera_terrain_height_around(self.game_logic.view.session_view.target) {
+            let camera = &mut self.game_logic.view.session_view.camera;
             if ground != terrain {
                 let (min, max) = camera.settings.bounds();
                 let adjusted = camera.native_camera.desired() + terrain - ground;
                 camera.native_camera.set_height(adjusted, min, max * MODERN_ZOOM_LIMIT);
             }
         }
-        self.look_at_modes.lookat_stamp_mouse_activity(self.game_logic.get_current_frame() as u32);
+        self.camera.look_at_modes.lookat_stamp_mouse_activity(self.game_logic.get_current_frame() as u32);
         self.refresh_modern_pointer();
     }
 
@@ -538,7 +538,7 @@ impl CnCGameEngine {
         }
 
         // C++ LookAtXlat.cpp:335 stamps m_lastMouseMoveFrame on every wheel.
-        self.look_at_modes
+        self.camera.look_at_modes
             .lookat_stamp_mouse_activity(self.game_logic.get_current_frame() as u32);
 
         #[cfg(feature = "game_client")]
@@ -552,10 +552,10 @@ impl CnCGameEngine {
             if matches!(delta, winit::event::MouseScrollDelta::LineDelta(..))
                 && self.modern_navigation_available() && steps.is_finite() && steps != 0.
             {
-                let anchor = self.mouse_cursor_seen
-                    .then(|| self.mouse_world_position_at_screen(self.mouse_position)).flatten();
+                let anchor = self.pointer.mouse_cursor_seen
+                    .then(|| self.mouse_world_position_at_screen(self.pointer.mouse_position)).flatten();
                 // Respond immediately, then ease out around the same terrain point.
-                self.render_limit.queue_wheel(steps * 0.80, anchor, crate::platform::MonotonicInstant::now());
+                self.clock.render_limit.queue_wheel(steps * 0.80, anchor, crate::platform::MonotonicInstant::now());
                 self.apply_zoom_step(steps * 0.20, anchor);
             } else {
                 self.modern_zoom_at_cursor(steps);
@@ -569,8 +569,8 @@ impl CnCGameEngine {
         if let Err(error) = result {
             log::error!("receiving wheel camera setters: {error}");
         }
-        if admitted && matches!(self.current_state, GameState::InGame | GameState::Paused) {
-            self.render_limit.snap_camera();
+        if admitted && matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
+            self.clock.render_limit.snap_camera();
             self.update_mouse_world_position();
             self.sync_context_mouse_cursor();
         }
@@ -584,12 +584,12 @@ impl CnCGameEngine {
 
         // C++ LookAtXlat.cpp:333-358 MSG_RAW_MOUSE_WHEEL falls through into
         // MSG_META_OPTIONS and stopScrolling() — abort RMB / key / edge pan.
-        if self.is_rmb_scrolling {
+        if self.pointer.is_rmb_scrolling {
             self.stop_rmb_lookat_scroll();
         }
         // C++ stopScrolling unlocks KEY/SCREENEDGE immediately, not next tick.
         self.set_lookat_scroll_mouse_lock(false);
-        let modes = &mut self.look_at_modes;
+        let modes = &mut self.camera.look_at_modes;
         modes.scroll_type = LookAtScrollType::None;
         modes.wheel_stopped_scroll = true;
     }
@@ -611,11 +611,11 @@ impl CnCGameEngine {
         self.sync_letterbox_os_cursor_visibility();
         if !self.lookat_input_enabled() {
             // C++ LookAtXlat.cpp:270-274: input disabled stops any scroll.
-            if self.is_rmb_scrolling {
+            if self.pointer.is_rmb_scrolling {
                 self.stop_rmb_lookat_scroll();
             }
             self.set_lookat_scroll_mouse_lock(false);
-            self.look_at_modes.scroll_type = LookAtScrollType::None;
+            self.camera.look_at_modes.scroll_type = LookAtScrollType::None;
         }
         // C++ LookAt keyboard scroll uses arrows (not WASD). Tokens must stay
 
@@ -624,28 +624,28 @@ impl CnCGameEngine {
         let input_rules = self.game_logic.camera_input_rules();
         let horizontal_scroll_speed_factor = input_rules.horizontal_scroll_speed_factor;
         let vertical_scroll_speed_factor = input_rules.vertical_scroll_speed_factor;
-        let keyboard_scroll_factor = self.ui_manager.camera_keyboard_scroll_factor(input_rules);
+        let keyboard_scroll_factor = self.control.ui_manager.camera_keyboard_scroll_factor(input_rules);
         const SCROLL_AMT: f32 = 100.0;
-        self.look_at_modes.lookat_note_mouse_moved(
+        self.camera.look_at_modes.lookat_note_mouse_moved(
             self.game_logic.get_current_frame() as u32,
-            self.mouse_position,
+            self.pointer.mouse_position,
         );
         let scroll_dt = dt.max(0.0).min(2.0 / logic_frames_per_second);
         let scroll_step = SCROLL_AMT * keyboard_scroll_factor * scroll_dt * logic_frames_per_second;
         let input_enabled = self.lookat_input_enabled();
         // Only the legacy panel is modal. A visible Diplomacy.wnd leaves
         // unconsumed arrow keys available (LookAtXlat.cpp:147-187).
-        let ui_modal = self.chat_panel.is_open() || self.diplomacy_panel.is_active();
-        let key_up = self.keys_pressed.contains(&Key::Named(NamedKey::ArrowUp));
-        let key_down = self.keys_pressed.contains(&Key::Named(NamedKey::ArrowDown));
-        let key_left = self.keys_pressed.contains(&Key::Named(NamedKey::ArrowLeft));
+        let ui_modal = self.control.chat_panel.is_open() || self.control.diplomacy_panel.is_active();
+        let key_up = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::ArrowUp));
+        let key_down = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::ArrowDown));
+        let key_left = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::ArrowLeft));
         let key_right = self
-            .keys_pressed
+            .keyboard.keys_pressed
             .contains(&Key::Named(NamedKey::ArrowRight));
         // C++ LookAtXlat RAW_KEY: no Ctrl/Shift/Alt gate.
         let modern = self.modern_camera_enabled();
         let key_dirs = input_enabled && !ui_modal && if modern {
-            let ctrl = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
+            let ctrl = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Control));
             modern_arrow_pan(key_up, key_down, key_left, key_right, ctrl)
         } else {
             key_up || key_down || key_left || key_right
@@ -657,16 +657,16 @@ impl CnCGameEngine {
         let edge_speed = self.modern_setting("ModernEdges", 100) as f32 / 100.;
         let edge_allowed = input_enabled
             && edge_speed > 0.
-            && (!modern || (!ui_modal && !self.is_mmb_rotating && !self.is_rmb_scrolling))
-            && !self.is_windowed
-            && !self.runtime_host_headless
-            && self.mouse_cursor_seen;
+            && (!modern || (!ui_modal && !self.pointer.is_mmb_rotating && !self.pointer.is_rmb_scrolling))
+            && !self.application.is_windowed
+            && !self.host.headless
+            && self.pointer.mouse_cursor_seen;
         if edge_allowed {
-            let (mx, my) = self.mouse_position;
+            let (mx, my) = self.pointer.mouse_position;
             // C++ LookAtXlat.cpp:267-291 / 427-447 uses TheDisplay getWidth/Height,
             // not the 80% tactical view. Treating tac_h as the bottom edge starts
             // downward pan across the whole command bar.
-            let (win_w, win_h) = super::super::types::logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
+            let (win_w, win_h) = super::super::types::logical_window_extent_for_mode(&self.application.window, self.host.headless);
             let win_w = win_w as f32;
             let win_h = win_h as f32;
             if mx < EDGE_SCROLL_SIZE {
@@ -681,17 +681,17 @@ impl CnCGameEngine {
             }
         }
         let at_screen_edge = edge_dx != 0.0 || edge_dy != 0.0;
-        let prev_scroll = self.look_at_modes.scroll_type;
+        let prev_scroll = self.camera.look_at_modes.scroll_type;
         let scroll_type = lookat_resolve_scroll_type(
-            self.look_at_modes.wheel_stopped_scroll,
+            self.camera.look_at_modes.wheel_stopped_scroll,
             prev_scroll,
             input_enabled,
             self.host_is_selecting(),
-            self.is_rmb_scrolling,
+            self.pointer.is_rmb_scrolling,
             key_dirs,
             at_screen_edge,
         );
-        self.look_at_modes.scroll_type = scroll_type;
+        self.camera.look_at_modes.scroll_type = scroll_type;
         if scroll_type.is_scrolling() && !prev_scroll.is_scrolling() {
             self.break_camera_follow_lock();
         }
@@ -703,7 +703,7 @@ impl CnCGameEngine {
         let mut screen_scroll = Vec2::ZERO;
         if self
             .game_logic
-            .session_view
+            .view.session_view
             .camera
             .camera_slave_mode
             .is_none()
@@ -733,20 +733,20 @@ impl CnCGameEngine {
                 // with a stationary pointer must never move the camera.
                 LookAtScrollType::Rmb if modern => {}
                 LookAtScrollType::Rmb => {
-                    if let Some(mut anchor) = self.rmb_scroll_anchor {
-                        if self.move_rmb_scroll_anchor {
+                    if let Some(mut anchor) = self.pointer.rmb_scroll_anchor {
+                        if self.pointer.move_rmb_scroll_anchor {
                             let (display_w, display_h) =
-                                super::super::types::logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
+                                super::super::types::logical_window_extent_for_mode(&self.application.window, self.host.headless);
                             crate::cnc_game_engine::options_bridge::clamp_move_rmb_scroll_anchor(
                                 &mut anchor,
-                                self.mouse_position,
+                                self.pointer.mouse_position,
                                 (display_w as f32, display_h as f32),
                                 true,
                             );
-                            self.rmb_scroll_anchor = Some(anchor);
+                            self.pointer.rmb_scroll_anchor = Some(anchor);
                         }
-                        let dx = self.mouse_position.0 - anchor.0;
-                        let dy = self.mouse_position.1 - anchor.1;
+                        let dx = self.pointer.mouse_position.0 - anchor.0;
+                        let dy = self.pointer.mouse_position.1 - anchor.1;
                         let mut offset = Vec2::new(
                             horizontal_scroll_speed_factor * dx,
                             vertical_scroll_speed_factor * dy,
@@ -770,7 +770,7 @@ impl CnCGameEngine {
             screen_scroll = modern_pan_step(screen_scroll);
         }
         if self.host_camera_movement_finished() {
-            if let Some(pose) = self.game_logic.replay_pending.take_camera() {
+            if let Some(pose) = self.game_logic.timing.replay_pending.take_camera() {
                 if self.receiving_replay_camera_for_player(pose.player_index) {
                     // C++ GameLogicDispatch.cpp:1801-1823 setLocation always applies pitch.
                     if let Err(error) =
@@ -779,14 +779,14 @@ impl CnCGameEngine {
                         log::error!("receiving replay camera location: {error}");
                     }
                     if !self
-                        .look_at_modes
+                        .camera.look_at_modes
                         .lookat_has_mouse_moved_recently(self.game_logic.get_current_frame() as u32)
                     {
-                        self.mouse_position = (pose.pixel.0 as f32, pose.pixel.1 as f32);
-                        self.mouse_cursor_seen = true;
+                        self.pointer.mouse_position = (pose.pixel.0 as f32, pose.pixel.1 as f32);
+                        self.pointer.mouse_cursor_seen = true;
                         #[cfg(feature = "game_client")]
                         if let Some(cursor) = game_client::gui::MouseCursor::from_i32(pose.cursor) {
-                            self.game_client
+                            self.control.game_client
                                 .in_game_ui_subsystem_mut()
                                 .expect("receiving InGameUI initialized")
                                 .set_mouse_cursor(cursor);
@@ -795,7 +795,7 @@ impl CnCGameEngine {
                 }
             }
         }
-        for op in self.game_logic.replay_pending.take_team_ops() {
+        for op in self.game_logic.timing.replay_pending.take_team_ops() {
             match op {
                 crate::command_system::ReplayTeamOp::Create {
                     player_index,
@@ -823,7 +823,7 @@ impl CnCGameEngine {
                 }
             }
         }
-        for player_index in self.game_logic.replay_pending.take_selection_remirror() {
+        for player_index in self.game_logic.timing.replay_pending.take_selection_remirror() {
             self.remirror_host_replay_observer_selection(player_index);
         }
         // C++ InGameUI.cpp:1836 TheGlobalData->m_keyboardCameraRotateSpeed per frame.
@@ -833,20 +833,20 @@ impl CnCGameEngine {
             logic_frames_per_second,
         );
         let (left, right, zoom_in, zoom_out) = (
-            self.camera_rotate_left_held,
-            self.camera_rotate_right_held,
-            self.camera_zoom_in_held,
-            self.camera_zoom_out_held,
+            self.camera.rotate_left_held,
+            self.camera.rotate_right_held,
+            self.camera.zoom_in_held,
+            self.camera.zoom_out_held,
         );
         let zoom_steps = game_engine::common::game_common::LOGICFRAMES_PER_SECOND as f32 * dt;
         let modern_zoom = zoom_in != zoom_out && self.modern_camera_enabled();
         // The key setters run once per client tick. Capture their actual start
         // after any direct gestures, before zoom can replace the cursor anchor.
         let before_keys = ((left != right || zoom_in != zoom_out)
-            && !self.is_mmb_rotating && !self.is_rmb_scrolling
-            && self.game_logic.session_view.camera.camera_slave_mode.is_none())
+            && !self.pointer.is_mmb_rotating && !self.pointer.is_rmb_scrolling
+            && self.game_logic.view.session_view.camera.camera_slave_mode.is_none())
             .then(|| {
-                let view = &self.game_logic.session_view;
+                let view = &self.game_logic.view.session_view;
                 crate::cnc_game_engine::render_limit::KeyboardView {
                     eye: view.camera.camera_position,
                     target: view.target,
@@ -872,8 +872,8 @@ impl CnCGameEngine {
         if modern_zoom {
             self.modern_zoom_at_cursor(if zoom_in { -zoom_steps } else { zoom_steps });
         }
-        if let Some(from) = before_keys && from.view != self.game_logic.session_view.camera.view_matrix {
-            self.render_limit.keyboard_motion(from, self.game_logic.session_view.target);
+        if let Some(from) = before_keys && from.view != self.game_logic.view.session_view.camera.view_matrix {
+            self.clock.render_limit.keyboard_motion(from, self.game_logic.view.session_view.target);
         }
 
         self.update_camera_tracking_drawable();
@@ -882,7 +882,7 @@ impl CnCGameEngine {
         let mut scroll_amount = 0.0f32;
         if self
             .game_logic
-            .session_view
+            .view.session_view
             .camera
             .camera_slave_mode
             .is_none()
@@ -897,19 +897,19 @@ impl CnCGameEngine {
         if movement.length() > 0.0 {
             // C++ W3DView::scrollBy cancels only rotate, not zoom/pitch/path.
             self.cancel_scripted_camera_from_player_scroll();
-            self.game_logic.session_view.target += movement;
+            self.game_logic.view.session_view.target += movement;
             camera_changed = true;
         }
 
         // Input is accepted each Client update; view effects wait for the
         // driving display's admission. This value belongs to this operation.
-        self.native_display.record_camera_scroll(scroll_amount);
+        self.application.native_display.record_camera_scroll(scroll_amount);
 
         if camera_changed {
             if let Err(error) = self.set_native_camera_transform() {
                 log::error!("receiving native input camera transform: {error}");
             }
-            if matches!(self.current_state, GameState::InGame | GameState::Paused) {
+            if matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
                 if modern {
                     // Key and edge panning move the world beneath a still
                     // cursor just like wheel zoom and direct terrain drag.
@@ -921,18 +921,18 @@ impl CnCGameEngine {
             }
         }
         if should_emit_host_replay_camera(
-            self.current_state,
+            self.transition.current_state,
             self.game_logic.game_mode(),
-            self.ui_manager.replay_camera_preferences().0,
+            self.control.ui_manager.replay_camera_preferences().0,
             self.game_logic
-                .replay_pending
+                .timing.replay_pending
                 .recorder_owned()
                 .is_playback(),
         ) {
             let cursor = {
                 #[cfg(feature = "game_client")]
                 {
-                    self.game_client
+                    self.control.game_client
                         .in_game_ui_subsystem()
                         .expect("receiving InGameUI initialized")
                         .get_mouse_cursor() as i32
@@ -943,14 +943,14 @@ impl CnCGameEngine {
                 }
             };
             let world = self.game_logic.host_mut();
-            world.replay_pending.record_camera_owned(
+            world.timing.replay_pending.record_camera_owned(
                 crate::command_system::ReplayCameraPose {
-                    pos: world.session_view.target,
-                    yaw: world.session_view.camera.camera_yaw_radians,
-                    pitch: world.session_view.camera.camera_pitch_radians,
-                    zoom: world.session_view.camera.camera_zoom,
+                    pos: world.view.session_view.target,
+                    yaw: world.view.session_view.camera.camera_yaw_radians,
+                    pitch: world.view.session_view.camera.camera_pitch_radians,
+                    zoom: world.view.session_view.camera.camera_zoom,
                     cursor,
-                    pixel: (self.mouse_position.0 as i32, self.mouse_position.1 as i32),
+                    pixel: (self.pointer.mouse_position.0 as i32, self.pointer.mouse_position.1 as i32),
                     player_index: self.current_player_id as i32,
                 },
             );
@@ -972,8 +972,8 @@ impl CnCGameEngine {
         let (view_w, view_h) = self.tactical_viewport_size();
         lookat_scroll_world_delta(
             screen_scroll,
-            self.game_logic.session_view.camera.view_matrix,
-            self.game_logic.session_view.camera.projection_matrix,
+            self.game_logic.view.session_view.camera.view_matrix,
+            self.game_logic.view.session_view.camera.projection_matrix,
             (view_w, view_h),
         )
     }
@@ -996,22 +996,22 @@ impl CnCGameEngine {
         did_scripted_movement: bool,
     ) -> bool {
         let Some(terrain) =
-            self.native_camera_terrain_height_around(self.game_logic.session_view.target)
+            self.native_camera_terrain_height_around(self.game_logic.view.session_view.target)
         else {
             return false;
         };
-        let rules = self.game_logic.session_view.camera.settings.height_rules();
-        let use_camera_in_replay = self.ui_manager.replay_camera_preferences().1;
+        let rules = self.game_logic.view.session_view.camera.settings.height_rules();
+        let use_camera_in_replay = self.control.ui_manager.replay_camera_preferences().1;
         let step = super::super::camera_height::HeightStep {
             terrain,
             paused: self.native_view_is_paused(),
-            scrolling: self.look_at_modes.look_at_host_is_scrolling(),
+            scrolling: self.camera.look_at_modes.look_at_host_is_scrolling(),
             scroll_amount,
             scripted: did_scripted_movement,
             replay_camera: self.presentation_or_boot_in_replay_game() && use_camera_in_replay,
             rules,
         };
-        let camera = &mut self.game_logic.session_view.camera;
+        let camera = &mut self.game_logic.view.session_view.camera;
         camera.native_camera.advance(&mut camera.camera_zoom, step)
     }
 
@@ -1022,7 +1022,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn sync_context_mouse_cursor(&mut self) {
         // C++ LookAtXlat.cpp:55-70 saves prevCursor for the scroll and restores
         // it on stop; do not overwrite the locked cursor mid KEY/RMB/EDGE pan.
-        if self.look_at_modes.look_at_host_mouse_locked() {
+        if self.camera.look_at_modes.look_at_host_mouse_locked() {
             return;
         }
         // C++ SelectionXlat.cpp:425-446 + HintSpy.cpp:26-35 — hover always
@@ -1036,22 +1036,22 @@ impl CnCGameEngine {
         // the viewer moves the mouse (LookAtXlat hasMouseMovedRecently).
         if self
             .game_logic
-            .replay_pending
+            .timing.replay_pending
             .recorder_owned()
             .is_playback()
             && !self
-                .look_at_modes
+                .camera.look_at_modes
                 .lookat_has_mouse_moved_recently(self.game_logic.get_current_frame() as u32)
         {
             return;
         }
         use winit::window::CursorIcon;
         let (name, icon) = self.resolve_context_cursor_icon();
-        if self.last_context_cursor == Some(name) {
+        if self.pointer.last_context_cursor == Some(name) {
             return;
         }
-        self.last_context_cursor = Some(name);
-        self.window.set_cursor(icon);
+        self.pointer.last_context_cursor = Some(name);
+        self.application.window.set_cursor(icon);
     }
 
     /// C++ HintSpy::translate MSG_MOUSEOVER_DRAWABLE_HINT / LOCATION_HINT.
@@ -1060,26 +1060,26 @@ impl CnCGameEngine {
         // C++ InGameUI.cpp:2462 — playback keeps SELECTING/ARROW until the
         // viewer moves the mouse (LookAtXlat hasMouseMovedRecently, 1s).
         #[cfg(feature = "game_client")]
-        self.game_client.feed_look_at_replay_hover_gate(
+        self.control.game_client.feed_look_at_replay_hover_gate(
             self.game_logic
-                .replay_pending
+                .timing.replay_pending
                 .recorder_owned()
                 .is_playback(),
-            self.look_at_modes
+            self.camera.look_at_modes
                 .lookat_has_mouse_moved_recently(self.game_logic.get_current_frame() as u32),
         );
         // C++ SelectionXlat.cpp:429 hardcodes getPickTypesForContext(true).
         let hover = self.host_pick_hover_object_at_cursor();
-        let game_text = self.game_client.ensure_game_text_store();
+        let game_text = self.control.game_client.ensure_game_text_store();
         let facts = self.receiving_mouseover_facts(hover, &game_text)?;
         match hover {
-            Some(id) => self.game_client.create_mouseover_hint(
+            Some(id) => self.control.game_client.create_mouseover_hint(
                 Some(id.0),
                 false,
                 self.game_logic.get_frame(),
                 &facts,
             ),
-            None => self.game_client.create_mouseover_hint(
+            None => self.control.game_client.create_mouseover_hint(
                 None,
                 true,
                 self.game_logic.get_frame(),
@@ -1104,7 +1104,7 @@ impl CnCGameEngine {
         use winit::window::CursorIcon;
 
         // Placement mode.
-        if self.pending_structure_placement.is_some() {
+        if self.orders.pending_structure_placement.is_some() {
             let legal = self
                 .game_hud()
                 .construction_panel
@@ -1118,7 +1118,7 @@ impl CnCGameEngine {
         }
 
         // Pending map command.
-        if let Some(kind) = self.pending_map_command.as_ref() {
+        if let Some(kind) = self.orders.pending_map_command.as_ref() {
             return match kind {
                 PendingMapCommand::AttackMove => ("AttackMove", CursorIcon::Crosshair),
                 PendingMapCommand::Guard(_) => ("Move", CursorIcon::AllScroll),
@@ -1138,10 +1138,10 @@ impl CnCGameEngine {
         let has_selection = !self.ui_selected_ids(self.current_player_id).is_empty();
 
         let hover = self.find_object_at_cursor(true);
-        let ctrl = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
-        let alt = self.keys_pressed.contains(&Key::Named(NamedKey::Alt));
+        let ctrl = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Control));
+        let alt = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Alt));
 
-        if (alt || self.sticky_waypoint_mode) && has_selection {
+        if (alt || self.orders.sticky_waypoint_mode) && has_selection {
             return ("Waypoint", CursorIcon::Cell);
         }
 
@@ -1184,7 +1184,7 @@ impl CnCGameEngine {
         // C++ CommandXlat.cpp:2180-2199 MSG_SET_RALLY_POINT_HINT on empty ground.
         if (hover.is_none() && self.host_selection_can_set_rally())
             || hover.is_some_and(|id| self.rally_shelter(id).is_some())
-            || (self.host_selection_can_set_rally() && hover.is_some_and(|id| self.ground_under(id, self.mouse_world_position, &[]).is_some()))
+            || (self.host_selection_can_set_rally() && hover.is_some_and(|id| self.ground_under(id, self.pointer.mouse_world_position, &[]).is_some()))
         {
             return ("SetRallyPoint", CursorIcon::Cell);
         }
@@ -1193,13 +1193,13 @@ impl CnCGameEngine {
         // Selection via presentation-first ui_selected_ids.
         let selected = self.ui_selected_ids(self.current_player_id);
         let context = crate::command_system::MouseCommandContext {
-            world_position: self.mouse_world_position,
+            world_position: self.pointer.mouse_world_position,
             target_object: hover,
             target_presentation: hover.and_then(|id| self.presentation_target_hint(id)),
             selected_presentation: self.presentation_selected_unit_hints(&selected),
             presentation_box_select_units: Vec::new(),
             presentation_select_similar_units: Vec::new(),
-            screen_position: glam::Vec2::new(self.mouse_position.0, self.mouse_position.1),
+            screen_position: glam::Vec2::new(self.pointer.mouse_position.0, self.pointer.mouse_position.1),
             viewport_size: None,
             world_min: None,
             world_max: None,
@@ -1303,10 +1303,10 @@ impl CnCGameEngine {
                     }
                     MoveToHintCursorClass::Selecting => ("Select", CursorIcon::Pointer),
                     MoveToHintCursorClass::MoveTo if hover.is_none() && self.modern_camera_enabled()
-                        && !self.meta_force_move_held && self.default_attack_move(&context.selected_presentation) =>
+                        && !self.keyboard.meta_force_move_held && self.default_attack_move(&context.selected_presentation) =>
                         ("AttackMove", CursorIcon::Crosshair),
-                    MoveToHintCursorClass::MoveTo if hover.is_none() && self.use_alternate_mouse
-                        && !self.meta_force_move_held && self.modern_shift_order() =>
+                    MoveToHintCursorClass::MoveTo if hover.is_none() && self.pointer.use_alternate_mouse
+                        && !self.keyboard.meta_force_move_held && self.modern_shift_order() =>
                         ("Waypoint", CursorIcon::Cell),
                     MoveToHintCursorClass::MoveTo => ("Move", CursorIcon::AllScroll),
                 }
@@ -1400,19 +1400,19 @@ impl CnCGameEngine {
 
     fn host_camera_movement_finished(&self) -> bool {
         self.game_logic
-            .session_view
+            .view.session_view
             .camera
             .camera_zoom_target
             .is_none()
             && self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .camera_pitch_target
                 .is_none()
             && self
                 .game_logic
-                .session_view
+                .view.session_view
                 .camera
                 .rotation_registers
                 .scalar_target()
@@ -1420,13 +1420,13 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn cancel_scripted_camera_from_player_set(&mut self) {
-        self.look_at_modes
+        self.camera.look_at_modes
             .note_scripted_camera_player_cancel(ScriptedCameraPlayerCancel::Set);
         self.game_logic.cancel_scripted_camera_from_player_set();
     }
 
     pub(in crate::cnc_game_engine) fn cancel_scripted_camera_from_player_look_at(&mut self) {
-        self.look_at_modes
+        self.camera.look_at_modes
             .note_scripted_camera_player_cancel(ScriptedCameraPlayerCancel::LookAt);
         self.game_logic.cancel_scripted_camera_from_player_look_at();
     }
@@ -1437,7 +1437,7 @@ impl CnCGameEngine {
 
     fn break_camera_follow_lock(&mut self) {
         if self.modern_camera_enabled() {
-            self.camera_tracking_selection = false;
+            self.camera.tracking_selection = false;
         }
         // SetCameraFollow(None) clears receiving lock target and tether play.
         // The native filter resolves its locked Drawable from this same target.
@@ -1451,23 +1451,23 @@ impl CnCGameEngine {
     fn sync_letterbox_os_cursor_visibility(&mut self) {
         #[cfg(feature = "game_client")]
         {
-            if self.look_at_modes.look_at_host_mouse_locked() {
+            if self.camera.look_at_modes.look_at_host_mouse_locked() {
                 return;
             }
-            let fade = self.game_client.letterbox_overlay_fade();
-            let enabled = self.game_client.letterbox_overlay_enabled();
-            let (width, height) = super::super::types::logical_window_extent_for_mode(&self.window, self.runtime_host_headless);
+            let fade = self.control.game_client.letterbox_overlay_fade();
+            let enabled = self.control.game_client.letterbox_overlay_enabled();
+            let (width, height) = super::super::types::logical_window_extent_for_mode(&self.application.window, self.host.headless);
             let width = width as f32;
             let height = height as f32;
             let plan =
                 game_client::display::display_fx::letterbox_plan(width, height, fade, enabled);
-            let my = self.mouse_position.1;
+            let my = self.pointer.mouse_position.1;
             let over_bar = (plan.draw_top && my < plan.bar_height)
                 || (plan.draw_bottom && my >= height - plan.bar_height);
-            let hidden = self.look_at_modes.letterbox_os_cursor_hidden;
+            let hidden = self.camera.look_at_modes.letterbox_os_cursor_hidden;
             if over_bar != hidden {
-                self.window.set_cursor_visible(!over_bar);
-                self.look_at_modes.letterbox_os_cursor_hidden = over_bar;
+                self.application.window.set_cursor_visible(!over_bar);
+                self.camera.look_at_modes.letterbox_os_cursor_hidden = over_bar;
             }
         }
     }
@@ -1479,123 +1479,123 @@ impl CnCGameEngine {
     /// RMB, and MMB off HUD gadgets. Idempotent: RMB start/stop may already
     /// have applied the same flags.
     fn set_lookat_scroll_mouse_lock(&mut self, locked: bool) {
-        if self.look_at_modes.mouse_locked == locked {
+        if self.camera.look_at_modes.mouse_locked == locked {
             return;
         }
         if locked {
-            self.look_at_modes.prev_cursor = self.last_context_cursor;
-            self.look_at_modes.mouse_locked = true;
+            self.camera.look_at_modes.prev_cursor = self.pointer.last_context_cursor;
+            self.camera.look_at_modes.mouse_locked = true;
             // C++ InGameUI.cpp:2797 setMouseCursor(SCROLL).
-            self.last_context_cursor = Some("Scroll");
-            self.window.set_cursor(winit::window::CursorIcon::AllScroll);
+            self.pointer.last_context_cursor = Some("Scroll");
+            self.application.window.set_cursor(winit::window::CursorIcon::AllScroll);
         } else {
             {
-                let modes = &mut self.look_at_modes;
+                let modes = &mut self.camera.look_at_modes;
                 modes.mouse_locked = false;
                 // C++ LookAtXlat.cpp:70 TheMouse->setCursor(prevCursor).
                 let _prev = modes.prev_cursor.take();
             }
-            self.last_context_cursor = None;
+            self.pointer.last_context_cursor = None;
             self.sync_context_mouse_cursor();
         }
     }
 
     /// C++ `LookAtXlat.cpp:50-62` `setScrolling(SCROLL_RMB)`.
     pub(in crate::cnc_game_engine) fn start_rmb_lookat_scroll(&mut self) {
-        self.look_at_modes
+        self.camera.look_at_modes
             .lookat_stamp_mouse_activity(self.game_logic.get_current_frame() as u32);
-        self.rmb_scroll_anchor = Some(self.mouse_position);
-        self.look_at_modes.grab_plane = self.mouse_world_position.y;
+        self.pointer.rmb_scroll_anchor = Some(self.pointer.mouse_position);
+        self.camera.look_at_modes.grab_plane = self.pointer.mouse_world_position.y;
         // C++ :204-206: start only when `!isSelecting() && !m_isScrolling`.
-        if self.host_is_selecting() || self.is_rmb_scrolling {
+        if self.host_is_selecting() || self.pointer.is_rmb_scrolling {
             return;
         }
-        if self.look_at_modes.scroll_type.is_scrolling() && !self.modern_camera_enabled() {
+        if self.camera.look_at_modes.scroll_type.is_scrolling() && !self.modern_camera_enabled() {
             return;
         }
         if !self.lookat_input_enabled() {
             return;
         }
-        self.look_at_modes.wheel_stopped_scroll = false;
-        self.look_at_modes.scroll_type = LookAtScrollType::Rmb;
-        self.look_at_modes.formation_drag = self.begin_formation_drag();
-        self.is_rmb_scrolling = true;
+        self.camera.look_at_modes.wheel_stopped_scroll = false;
+        self.camera.look_at_modes.scroll_type = LookAtScrollType::Rmb;
+        self.camera.look_at_modes.formation_drag = self.begin_formation_drag();
+        self.pointer.is_rmb_scrolling = true;
         self.break_camera_follow_lock();
         self.set_lookat_scroll_mouse_lock(true);
     }
 
     /// C++ `LookAtXlat.cpp:65-76` `stopScrolling`.
     pub(in crate::cnc_game_engine) fn stop_rmb_lookat_scroll(&mut self) {
-        self.look_at_modes.formation_drag = None;
-        self.look_at_modes
+        self.camera.look_at_modes.formation_drag = None;
+        self.camera.look_at_modes
             .lookat_stamp_mouse_activity(self.game_logic.get_current_frame() as u32);
         {
-            let modes = &mut self.look_at_modes;
+            let modes = &mut self.camera.look_at_modes;
             if modes.scroll_type == LookAtScrollType::Rmb {
                 modes.scroll_type = LookAtScrollType::None;
             }
         }
-        if self.is_rmb_scrolling
-            && matches!(self.current_state, GameState::InGame | GameState::Paused)
+        if self.pointer.is_rmb_scrolling
+            && matches!(self.transition.current_state, GameState::InGame | GameState::Paused)
         {
             self.update_mouse_world_position();
         }
-        self.is_rmb_scrolling = false;
-        self.rmb_scroll_anchor = None;
+        self.pointer.is_rmb_scrolling = false;
+        self.pointer.rmb_scroll_anchor = None;
         self.set_lookat_scroll_mouse_lock(false);
     }
 
     /// C++ `LookAtTranslator::resetModes` — drop scroll/rotate/pitch/FOV flags
     /// so a cinematic `doDisableInput` cannot leave the camera stuck.
     pub(in crate::cnc_game_engine) fn apply_look_at_reset_modes(&mut self) {
-        if self.is_rmb_scrolling {
+        if self.pointer.is_rmb_scrolling {
             self.stop_rmb_lookat_scroll();
         }
         // Live host also unlocks KEY/SCREENEDGE so WindowXlat cannot stay
         // suppressed after doDisableInput (C++ resetModes only clears flags).
         self.set_lookat_scroll_mouse_lock(false);
-        self.camera_rotate_left_held = false;
-        self.camera_rotate_right_held = false;
-        self.camera_zoom_in_held = false;
-        self.camera_zoom_out_held = false;
+        self.camera.rotate_left_held = false;
+        self.camera.rotate_right_held = false;
+        self.camera.zoom_in_held = false;
+        self.camera.zoom_out_held = false;
         reset_look_at_translator_fields(
-            &mut self.look_at_modes,
-            &mut self.is_mmb_rotating,
-            &mut self.mmb_anchor,
-            &mut self.is_rmb_scrolling,
-            &mut self.rmb_scroll_anchor,
+            &mut self.camera.look_at_modes,
+            &mut self.pointer.is_mmb_rotating,
+            &mut self.pointer.mmb_anchor,
+            &mut self.pointer.is_rmb_scrolling,
+            &mut self.pointer.rmb_scroll_anchor,
         );
     }
 
     /// C++ `LookAtXlat.cpp:224-233` middle-button down.
     pub(in crate::cnc_game_engine) fn begin_mmb_lookat_rotate(&mut self) {
-        if self.look_at_modes.formation_drag.is_some() {
+        if self.camera.look_at_modes.formation_drag.is_some() {
             self.stop_rmb_lookat_scroll();
         }
-        let position = self.mouse_position;
+        let position = self.pointer.mouse_position;
         self.with_native_camera_input_effects(|world, _effects, mut input| {
             input.begin_mmb(position, world)
         });
     }
     /// The cursor event is admitted once; idle update_camera never calls this.
     pub(in crate::cnc_game_engine) fn admit_delivered_camera_cursor(&mut self) {
-        if !self.is_mmb_rotating {
-            if self.is_rmb_scrolling && self.modern_camera_enabled() {
+        if !self.pointer.is_mmb_rotating {
+            if self.pointer.is_rmb_scrolling && self.modern_camera_enabled() {
                 self.drag_terrain_to_cursor();
             }
             return;
         }
         // Rotation takes precedence when the buttons overlap. Rebase the
         // drag here so releasing MMB cannot apply the same motion twice.
-        if self.is_rmb_scrolling && self.modern_camera_enabled() {
-            self.rmb_scroll_anchor = Some(self.mouse_position);
-            self.rmb_deselect_down_screen = None;
+        if self.pointer.is_rmb_scrolling && self.modern_camera_enabled() {
+            self.pointer.rmb_scroll_anchor = Some(self.pointer.mouse_position);
+            self.pointer.rmb_deselect_down_screen = None;
         }
-        let position = self.mouse_position;
-        let in_match = matches!(self.current_state, GameState::InGame | GameState::Paused);
+        let position = self.pointer.mouse_position;
+        let in_match = matches!(self.transition.current_state, GameState::InGame | GameState::Paused);
         let enabled = in_match && self.lookat_input_enabled();
         if enabled {
-            self.render_limit.snap_camera();
+            self.clock.render_limit.snap_camera();
         }
         if let Err(error) = self.with_native_camera_input_effects(|world, effects, mut input| {
             input
@@ -1609,14 +1609,14 @@ impl CnCGameEngine {
     /// or interrupting a simultaneous right-button pan.
     #[cfg(feature = "gpui-menu")]
     pub(in crate::cnc_game_engine) fn cancel_mmb_lookat_rotate(&mut self) {
-        self.is_mmb_rotating = false;
-        self.mmb_anchor = None;
-        self.look_at_modes.mmb_original_anchor = None;
+        self.pointer.is_mmb_rotating = false;
+        self.pointer.mmb_anchor = None;
+        self.camera.look_at_modes.mmb_original_anchor = None;
     }
 
     /// Source short-MMB two-setter defaults, on the actual receiving Client frame.
     pub(in crate::cnc_game_engine) fn end_mmb_lookat_rotate(&mut self) {
-        let position = self.mouse_position;
+        let position = self.pointer.mouse_position;
         if let Err(error) = self.with_native_camera_input_effects(|world, effects, mut input| {
             input.end_mmb(position, world, effects).map(|_| ())
         }) {
@@ -1633,7 +1633,7 @@ impl CnCGameEngine {
         let world = self.game_logic.host_mut();
         world.admit_camera_reset_motion(
             crate::game_logic::mission_scripts::CameraResetRequest {
-                position: world.session_view.target,
+                position: world.view.session_view.target,
                 duration_seconds: 0.001,
                 ease_in_seconds: 0.,
                 ease_out_seconds: 0.,
@@ -1654,15 +1654,15 @@ impl CnCGameEngine {
         if !position.is_finite() || !yaw.is_finite() || !pitch.is_finite() || !zoom.is_finite() {
             return Err("nonfinite receiving camera location".into());
         }
-        self.game_logic.session_view.target = position;
+        self.game_logic.view.session_view.target = position;
         self.cancel_scripted_camera_from_player_set();
-        self.game_logic.session_view.camera.camera_yaw_radians = normalize_signed_angle(yaw);
+        self.game_logic.view.session_view.camera.camera_yaw_radians = normalize_signed_angle(yaw);
         self.set_native_camera_transform()?;
-        self.game_logic.session_view.camera.camera_pitch_radians =
+        self.game_logic.view.session_view.camera.camera_pitch_radians =
             super::super::camera_height::clamp_pitch(pitch);
         self.set_native_camera_transform()?;
-        self.game_logic.session_view.camera.camera_zoom = clamp_w3d_zoom(zoom);
-        self.game_logic.session_view.camera.invalidate_constraints();
+        self.game_logic.view.session_view.camera.camera_zoom = clamp_w3d_zoom(zoom);
+        self.game_logic.view.session_view.camera.invalidate_constraints();
         self.set_native_camera_transform()?;
         // View::setLocation finishes with virtual forceRedraw. W3DView's
         // override performs another real build using the now-valid cache.
@@ -1671,7 +1671,7 @@ impl CnCGameEngine {
 
     /// C++ `LookAtXlat.cpp:550-587` SAVE_VIEW / VIEW_VIEW full `ViewLocation`.
     pub(in crate::cnc_game_engine) fn save_or_recall_camera_view(&mut self, slot: usize) {
-        let save = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
+        let save = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Control));
         self.store_or_apply_camera_view(slot, save);
     }
 
@@ -1688,8 +1688,8 @@ impl CnCGameEngine {
         }
         if save {
             let loc = self.modern_view().0;
-            self.look_at_modes.views[slot] = Some(loc);
-            self.camera_view_bookmarks[slot] = Some(loc.pos);
+            self.camera.look_at_modes.views[slot] = Some(loc);
+            self.camera.view_bookmarks[slot] = Some(loc.pos);
             let template = self.receiving_game_text("GUI:BookmarkXSet").0;
             let msg = if modern && (template.is_empty() || template.starts_with("MISSING:")) {
                 format!("Camera {} saved", slot + 1)
@@ -1697,7 +1697,7 @@ impl CnCGameEngine {
                 lookat_bookmark_message(&template, slot + 1)
             };
             self.host_push_info_message(&msg);
-        } else if let Some(loc) = self.look_at_modes.views[slot] {
+        } else if let Some(loc) = self.camera.look_at_modes.views[slot] {
             if modern {
                 self.modern_restore_view(loc, None);
                 return;
@@ -1707,11 +1707,11 @@ impl CnCGameEngine {
             {
                 log::error!("receiving bookmark camera location: {error}");
             }
-            if matches!(self.current_state, GameState::InGame | GameState::Paused) {
+            if matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
                 self.update_mouse_world_position();
                 self.sync_context_mouse_cursor();
             }
-        } else if let Some(pos) = self.camera_view_bookmarks[slot] {
+        } else if let Some(pos) = self.camera.view_bookmarks[slot] {
             // Older position-only bookmark: restore look-at, keep current pose extras.
             if modern {
                 self.modern_focus_group(pos);
@@ -1725,12 +1725,12 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn clear_look_at_host_modes(&mut self) {
-        self.look_at_modes.previous_view = None;
-        self.look_at_modes.view_history = Default::default();
+        self.camera.look_at_modes.previous_view = None;
+        self.camera.look_at_modes.view_history = Default::default();
         if self.modern_camera_enabled() {
             // Full match reset only. Temporary camera mode resets keep slots.
-            self.look_at_modes.views = [None; 8];
-            self.camera_view_bookmarks = [None; 8];
+            self.camera.look_at_modes.views = [None; 8];
+            self.camera.view_bookmarks = [None; 8];
         }
         self.apply_look_at_reset_modes();
     }

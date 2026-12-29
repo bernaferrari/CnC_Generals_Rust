@@ -192,17 +192,17 @@ fn live_team_wander_and_panic_ignore_foreign_same_label_terrain() {
     });
     let owner_unit = owner.host_object(owner_id).unwrap();
     let destination = owner_unit
-        .navigation.requested_destination
+        .motion.navigation.requested_destination
         .expect("wander destination");
     assert_eq!((destination.x, destination.z), (140.0, 100.0));
     assert!(
-        owner_unit.navigation.waiting_for_path,
+        owner_unit.motion.navigation.waiting_for_path,
         "the admitted map queues pathfinding"
     );
     assert!(
         peer.host_object(peer_id)
             .unwrap()
-            .navigation.requested_destination
+            .motion.navigation.requested_destination
             .is_none()
     );
 
@@ -217,20 +217,20 @@ fn live_team_wander_and_panic_ignore_foreign_same_label_terrain() {
     );
     assert!(peer_unit.orders.is_panicking);
     assert_eq!(
-        peer_unit.navigation.requested_destination.unwrap(),
+        peer_unit.motion.navigation.requested_destination.unwrap(),
         glam::Vec3::new(300.0, 0.0, 300.0)
     );
-    assert!((peer_unit.navigation.path_extra_distance - 41.0).abs() < 0.01);
+    assert!((peer_unit.motion.navigation.path_extra_distance - 41.0).abs() < 0.01);
     assert!(!owner.host_object(owner_id).unwrap().orders.is_panicking);
 
     let after_foreign = owner
         .host_object(owner_id)
         .unwrap()
-        .navigation.requested_destination
+        .motion.navigation.requested_destination
         .unwrap();
     drop(foreign_services);
     assert_eq!(
-        owner.host_object(owner_id).unwrap().navigation.requested_destination,
+        owner.host_object(owner_id).unwrap().motion.navigation.requested_destination,
         Some(after_foreign)
     );
     });

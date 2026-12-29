@@ -21,9 +21,9 @@ fn finished_move_clears_the_ignored_obstacle() {
         .create_object_for_player("Mover", 0, Vec3::new(40.0, 0.0, 0.0))
         .expect("building");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let unit = logic.host_object_mut(id).expect("unit");
-        unit.blocking.ignored_obstacle_id = Some(building);
+        unit.motion.blocking.ignored_obstacle_id = Some(building);
         unit.set_ai_state(
             AIState::Repairing,
             ai_entry_frame,
@@ -32,14 +32,14 @@ fn finished_move_clears_the_ignored_obstacle() {
         unit.movement.path.push(Vec3::new(10.0, 0.0, 0.0));
         unit.stop_moving(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
         assert_eq!(
-            unit.blocking.ignored_obstacle_id,
+            unit.motion.blocking.ignored_obstacle_id,
             Some(building),
             "a pack or repair stop must keep the building ignore"
         );
         assert_eq!(unit.ai_state(), AIState::Repairing);
     }
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (unit, fixture_partition_unit) = logic.host_object_and_partition_mut(id).expect("unit");
         unit.set_ai_state(
             AIState::Moving,
@@ -56,17 +56,17 @@ fn finished_move_clears_the_ignored_obstacle() {
         unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(0);
         unit.movement.target_position = Some(Vec3::ZERO);
         unit.set_locomotor_goal_position_on_path();
-        unit.blocking.ignored_obstacle_id = Some(building);
+        unit.motion.blocking.ignored_obstacle_id = Some(building);
     }
     let _ = logic.update_movement(&[id], 1.0 / 30.0);
     {
         let unit = logic.host_object(id).expect("same admitted mover");
-        assert_eq!(unit.blocking.ignored_obstacle_id, None);
+        assert_eq!(unit.motion.blocking.ignored_obstacle_id, None);
         assert_eq!(unit.ai_state(), AIState::Idle);
         assert!(unit.movement.path.is_empty());
     }
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (unit, fixture_partition_unit) = logic.host_object_and_partition_mut(id).expect("unit");
         let near = Vec3::new(1.0, 0.0, 0.0);
         unit.set_ai_state(
@@ -84,15 +84,15 @@ fn finished_move_clears_the_ignored_obstacle() {
         unit.movement.set_path_coords(vec![near]);
         unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(0);
         unit.movement.target_position = Some(near);
-        unit.navigation.close_enough_dist = Some(2.0);
+        unit.motion.navigation.close_enough_dist = Some(2.0);
         unit.set_locomotor_goal_position_on_path();
-        unit.blocking.ignored_obstacle_id = Some(building);
+        unit.motion.blocking.ignored_obstacle_id = Some(building);
     }
     let _ = logic.update_movement(&[id], 1.0 / 30.0);
     {
         let unit = logic.host_object(id).expect("same admitted mover");
         assert_eq!(
-            unit.blocking.ignored_obstacle_id, None,
+            unit.motion.blocking.ignored_obstacle_id, None,
             "arriving inside close-enough distance must drop the ignore"
         );
     }
@@ -105,7 +105,7 @@ fn repair_abort_clears_the_ignored_obstacle() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut tpl = ThingTemplate::new("NotADozer");
     tpl.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    logic.templates.insert("NotADozer".into(), tpl);
+    logic.definitions.templates.insert("NotADozer".into(), tpl);
     let id = logic
         .create_object_for_player("NotADozer", 0, Vec3::ZERO)
         .expect("unit");
@@ -113,7 +113,7 @@ fn repair_abort_clears_the_ignored_obstacle() {
         .create_object_for_player("NotADozer", 0, Vec3::new(40.0, 0.0, 0.0))
         .expect("building");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (unit, attack_events) = logic.host_object_and_attack_events_mut(id).expect("unit");
         unit.set_order_target(
             Some(building),
@@ -125,15 +125,15 @@ fn repair_abort_clears_the_ignored_obstacle() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.blocking.ignored_obstacle_id = Some(building);
+        unit.motion.blocking.ignored_obstacle_id = Some(building);
     }
     logic.update_support_states_for_test(&[id], 1.0 / 30.0);
     let unit = logic.host_object(id).expect("unit");
     assert_eq!(
-        unit.blocking.ignored_obstacle_id, None,
+        unit.motion.blocking.ignored_obstacle_id, None,
         "a unit that cannot repair must drop the building ignore"
     );
-    assert!(unit.target.is_none());
+    assert!(unit.targeting.target.is_none());
 }
 
 #[test]
@@ -145,29 +145,29 @@ fn full_truck_returns_to_the_supply_center_approach() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut warehouse_t = ThingTemplate::new("SupplyWarehouse");
     warehouse_t.add_kind_of(KindOf::Structure).set_health(500.0);
-    warehouse_t.dock_kind = DockKind::SupplyWarehouse;
+    warehouse_t.docking.dock_kind = DockKind::SupplyWarehouse;
     logic
-        .templates
+        .definitions.templates
         .insert("SupplyWarehouse".into(), warehouse_t);
     let mut center_t = ThingTemplate::new("AmericaSupplyCenter");
     center_t
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::SupplyCenter)
         .set_health(500.0);
-    center_t.dock_kind = DockKind::SupplyCenter;
+    center_t.docking.dock_kind = DockKind::SupplyCenter;
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaSupplyCenter".into(), center_t);
     let mut truck_t = ThingTemplate::new("AmericaSupplyTruck");
     truck_t.add_kind_of(KindOf::Vehicle).set_health(200.0);
-    truck_t.supply_truck_metadata = Some(SupplyTruckMetadata {
+    truck_t.docking.supply_truck_metadata = Some(SupplyTruckMetadata {
         max_boxes: 1,
         warehouse_scan_distance: 200.0,
         warehouse_delay_frames: 0,
         center_delay_frames: 0,
         upgraded_supply_boost: 0,
     });
-    logic.templates.insert("AmericaSupplyTruck".into(), truck_t);
+    logic.definitions.templates.insert("AmericaSupplyTruck".into(), truck_t);
     let center_pos = Vec3::new(200.0, 0.0, 0.0);
     let warehouse = logic
         .create_object_for_player("SupplyWarehouse", 0, Vec3::ZERO)
@@ -181,17 +181,17 @@ fn full_truck_returns_to_the_supply_center_approach() {
     {
         let src = logic.host_object_mut(warehouse).expect("warehouse");
         src.set_warehouse_boxes(1);
-        src.docking.active_docker = Some(truck);
-        src.selection_radius = 40.0;
+        src.work.docking.active_docker = Some(truck);
+        src.display.selection_radius = 40.0;
     }
     {
         let pad = logic.host_object_mut(center).expect("center");
         pad.set_status_under_construction(false);
-        pad.construction.percent = 1.0;
-        pad.selection_radius = 40.0;
+        pad.work.construction.percent = 1.0;
+        pad.display.selection_radius = 40.0;
     }
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (unit, attack_events) = logic
             .host_object_and_attack_events_mut(truck)
             .expect("truck");
@@ -206,8 +206,8 @@ fn full_truck_returns_to_the_supply_center_approach() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         unit.set_carried_supply_boxes(1);
-        unit.supply.truck_state = SupplyTruckState::DockingWarehouse;
-        unit.supply.next_dock_action_frame = 0;
+        unit.work.supply.truck_state = SupplyTruckState::DockingWarehouse;
+        unit.work.supply.next_dock_action_frame = 0;
     }
     logic.update_support_states_for_test(&[truck], 1.0 / 30.0);
     let unit = logic.host_object(truck).expect("truck");
@@ -227,7 +227,7 @@ fn full_truck_returns_to_the_supply_center_approach() {
         "path must end at the dock approach {approach:?}, end={end:?} path={:?}",
         unit.movement.path
     );
-    assert!(unit.blocking.ignored_obstacle_id.is_none());
+    assert!(unit.motion.blocking.ignored_obstacle_id.is_none());
     logic
         .host_object_mut(warehouse)
         .expect("warehouse")
@@ -238,17 +238,17 @@ fn full_truck_returns_to_the_supply_center_approach() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::SupplySource)
         .set_health(500.0);
-    next_t.dock_kind = DockKind::SupplyWarehouse;
-    logic.templates.insert("NextSupplyWarehouse".into(), next_t);
+    next_t.docking.dock_kind = DockKind::SupplyWarehouse;
+    logic.definitions.templates.insert("NextSupplyWarehouse".into(), next_t);
     let next = logic
         .create_object_for_player("NextSupplyWarehouse", 0, Vec3::new(300.0, 0.0, 0.0))
         .expect("next warehouse");
     {
         let src = logic.host_object_mut(next).expect("next");
         src.set_warehouse_boxes(1);
-        src.selection_radius = 40.0;
+        src.display.selection_radius = 40.0;
         src.set_status_under_construction(false);
-        src.construction.percent = 1.0;
+        src.work.construction.percent = 1.0;
     }
     {
         let (unit, fixture_partition_unit) =
@@ -261,13 +261,13 @@ fn full_truck_returns_to_the_supply_center_approach() {
         );
         unit.movement.clear_path();
         unit.movement.target_position = None;
-        unit.supply.truck_state = SupplyTruckState::Wanting;
+        unit.work.supply.truck_state = SupplyTruckState::Wanting;
     }
-    let start = logic.players.get(&0).expect("player").resources.supplies;
+    let start = logic.roster.players.get(&0).expect("player").resources.supplies;
     for _ in 0..4 {
         logic.update_support_states_for_test(&[truck], 1.0 / 30.0);
     }
-    let cash = logic.players.get(&0).expect("player").resources.supplies;
+    let cash = logic.roster.players.get(&0).expect("player").resources.supplies;
     assert_eq!(
         cash,
         start + 100,
@@ -300,18 +300,18 @@ fn empty_truck_regroups_outside_the_supply_center() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::SupplyCenter)
         .set_health(500.0);
-    center_t.dock_kind = DockKind::SupplyCenter;
-    logic.templates.insert("RegroupCenter".into(), center_t);
+    center_t.docking.dock_kind = DockKind::SupplyCenter;
+    logic.definitions.templates.insert("RegroupCenter".into(), center_t);
     let mut truck_t = ThingTemplate::new("RegroupTruck");
     truck_t.add_kind_of(KindOf::Vehicle).set_health(200.0);
-    truck_t.supply_truck_metadata = Some(SupplyTruckMetadata {
+    truck_t.docking.supply_truck_metadata = Some(SupplyTruckMetadata {
         max_boxes: 1,
         warehouse_scan_distance: 500.0,
         warehouse_delay_frames: 0,
         center_delay_frames: 0,
         upgraded_supply_boost: 0,
     });
-    logic.templates.insert("RegroupTruck".into(), truck_t);
+    logic.definitions.templates.insert("RegroupTruck".into(), truck_t);
     let center_pos = Vec3::new(200.0, 0.0, 0.0);
     let center = logic
         .create_object_for_player("RegroupCenter", 0, center_pos)
@@ -321,19 +321,19 @@ fn empty_truck_regroups_outside_the_supply_center() {
         .expect("truck");
     {
         let pad = logic.host_object_mut(center).expect("center");
-        pad.selection_radius = 40.0;
+        pad.display.selection_radius = 40.0;
         pad.set_status_under_construction(false);
-        pad.construction.percent = 1.0;
+        pad.work.construction.percent = 1.0;
     }
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let unit = logic.host_object_mut(truck).expect("truck");
         unit.set_ai_state(
             AIState::Idle,
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.supply.force_pending = true;
+        unit.work.supply.force_pending = true;
         unit.set_carried_supply_boxes(1);
     }
     logic.update_support_states_for_test(&[truck], 1.0 / 30.0);
@@ -345,7 +345,7 @@ fn empty_truck_regroups_outside_the_supply_center() {
         "wanting with a box must dock the approach, end={to_center:?}"
     );
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let unit = logic.host_object_mut(truck).expect("truck");
         unit.set_ai_state(
             AIState::Idle,
@@ -353,13 +353,13 @@ fn empty_truck_regroups_outside_the_supply_center() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         unit.set_carried_supply_boxes(0);
-        unit.supply.force_pending = true;
+        unit.work.supply.force_pending = true;
         unit.set_status_moving(false);
         unit.movement.clear_path();
         unit.movement.target_position = None;
-        unit.blocking.ignored_obstacle_id = Some(center);
+        unit.motion.blocking.ignored_obstacle_id = Some(center);
     }
-    logic.terrain = Some(crate::game_logic::terrain::TerrainData::flat(
+    logic.battle.terrain = Some(crate::game_logic::terrain::TerrainData::flat(
         Vec3::new(-1000.0, 0.0, -1000.0),
         Vec3::new(1000.0, 0.0, 1000.0),
     ));
@@ -371,15 +371,15 @@ fn empty_truck_regroups_outside_the_supply_center() {
             .to_vec(),
     );
     water.set_water_area(true);
-    logic.world_services.terrain().write().unwrap().regions_mut().add_trigger(water);
+    logic.services.world_services.terrain().write().unwrap().regions_mut().add_trigger(water);
     logic.update_support_states_for_test(&[truck], 1.0 / 30.0);
     let regrouped = logic.host_object(truck).expect("truck");
     assert_eq!(regrouped.ai_state(), AIState::Moving);
     assert_eq!(
-        regrouped.supply.truck_state,
+        regrouped.work.supply.truck_state,
         crate::game_logic::SupplyTruckState::Regrouping
     );
-    assert!(regrouped.blocking.ignored_obstacle_id.is_none());
+    assert!(regrouped.motion.blocking.ignored_obstacle_id.is_none());
     let regroup = regrouped
         .movement
         .path
@@ -398,7 +398,7 @@ fn empty_truck_regroups_outside_the_supply_center() {
         "the first +X ring is underwater and must be skipped, end={regroup:?}"
     );
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (unit, fixture_partition_unit) =
             logic.host_object_and_partition_mut(truck).expect("truck");
         unit.set_position_with_partition_owner(
@@ -414,10 +414,10 @@ fn empty_truck_regroups_outside_the_supply_center() {
         );
         unit.set_status_moving(false);
         unit.set_carried_supply_boxes(0);
-        unit.supply.force_pending = true;
+        unit.work.supply.force_pending = true;
         unit.movement.clear_path();
         unit.movement.target_position = None;
-        unit.blocking.ignored_obstacle_id = Some(center);
+        unit.motion.blocking.ignored_obstacle_id = Some(center);
     }
     logic.update_support_states_for_test(&[truck], 1.0 / 30.0);
     let close = logic.host_object(truck).expect("truck");
@@ -426,9 +426,9 @@ fn empty_truck_regroups_outside_the_supply_center() {
         "a truck already inside the bounding-sphere gap must not path, path={:?}",
         close.movement.path
     );
-    assert!(close.blocking.ignored_obstacle_id.is_none());
+    assert!(close.motion.blocking.ignored_obstacle_id.is_none());
     assert_eq!(
-        close.supply.truck_state,
+        close.work.supply.truck_state,
         crate::game_logic::SupplyTruckState::Regrouping
     );
 }
@@ -442,13 +442,13 @@ fn repair_approach_crosses_the_buildings_obstacle() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut pad = ThingTemplate::new("RepairPad");
     pad.add_kind_of(KindOf::Structure).set_health(1_000.0);
-    logic.templates.insert("RepairPad".into(), pad);
+    logic.definitions.templates.insert("RepairPad".into(), pad);
     let mut dozer_tpl = ThingTemplate::new("RepairDozer");
     dozer_tpl
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Dozer)
         .set_health(200.0);
-    logic.templates.insert("RepairDozer".into(), dozer_tpl);
+    logic.definitions.templates.insert("RepairDozer".into(), dozer_tpl);
     let from = Vec3::new(10.0, 0.0, 10.0);
     let to = Vec3::new(160.0, 0.0, 10.0);
     let pad_id = logic
@@ -459,9 +459,9 @@ fn repair_approach_crosses_the_buildings_obstacle() {
         .expect("dozer");
     {
         let building = logic.host_object_mut(pad_id).expect("pad");
-        building.health.current = 100.0;
+        building.active_body_ledger.health.current = 100.0;
         building.set_status_under_construction(false);
-        building.construction.percent = 1.0;
+        building.work.construction.percent = 1.0;
     }
     let wall_x = {
         let grid = &logic.pathfinding_system.grid;
@@ -481,7 +481,7 @@ fn repair_approach_crosses_the_buildings_obstacle() {
         );
     }
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (obj, attack_events) = logic
             .host_object_and_attack_events_mut(dozer)
             .expect("dozer");
@@ -497,7 +497,7 @@ fn repair_approach_crosses_the_buildings_obstacle() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         obj.movement.clear_path();
-        obj.navigation.waiting_for_path = false;
+        obj.motion.navigation.waiting_for_path = false;
     }
     logic.force_map_loaded_for_path_test(true);
     logic.update();
@@ -529,13 +529,13 @@ fn finished_repair_releases_the_dozer() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut pad = ThingTemplate::new("HealPad");
     pad.add_kind_of(KindOf::Structure).set_health(200.0);
-    logic.templates.insert("HealPad".into(), pad);
+    logic.definitions.templates.insert("HealPad".into(), pad);
     let mut dozer_tpl = ThingTemplate::new("HealDozer");
     dozer_tpl
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Dozer)
         .set_health(200.0);
-    logic.templates.insert("HealDozer".into(), dozer_tpl);
+    logic.definitions.templates.insert("HealDozer".into(), dozer_tpl);
     let pad_id = logic
         .create_object_for_player("HealPad", 0, Vec3::ZERO)
         .expect("pad");
@@ -545,11 +545,11 @@ fn finished_repair_releases_the_dozer() {
     {
         let building = logic.host_object_mut(pad_id).expect("pad");
         building.set_status_under_construction(false);
-        building.construction.percent = 1.0;
-        building.health.current = building.health.maximum - 1.0;
+        building.work.construction.percent = 1.0;
+        building.active_body_ledger.health.current = building.active_body_ledger.health.maximum - 1.0;
     }
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (unit, attack_events) = logic
             .host_object_and_attack_events_mut(dozer)
             .expect("dozer");
@@ -564,24 +564,24 @@ fn finished_repair_releases_the_dozer() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         unit.set_dozer_task_repair_target(Some(pad_id));
-        unit.blocking.ignored_obstacle_id = Some(pad_id);
+        unit.motion.blocking.ignored_obstacle_id = Some(pad_id);
         unit.movement.set_path_coords(vec![Vec3::new(20.0, 0.0, 0.0)]);
         unit.set_status_moving(true);
     }
-    logic.frame = 10;
+    logic.timing.frame = 10;
     for _ in 0..8 {
         logic.update_support_states_for_test(&[dozer], 1.0);
-        logic.frame += 1;
+        logic.timing.frame += 1;
     }
     let building = logic.host_object(pad_id).expect("pad");
     assert!(
-        building.health.current >= building.health.maximum - 0.01,
+        building.active_body_ledger.health.current >= building.active_body_ledger.health.maximum - 0.01,
         "in-range dozer must finish the repair, hp={}",
-        building.health.current
+        building.active_body_ledger.health.current
     );
     let unit = logic.host_object(dozer).expect("dozer");
     assert_eq!(unit.ai_state(), AIState::Idle);
-    assert!(unit.blocking.ignored_obstacle_id.is_none());
+    assert!(unit.motion.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
     assert!(unit.dozer_task_repair_target().is_none());
 }
@@ -593,13 +593,13 @@ fn dead_repair_target_releases_the_dozer() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut pad = ThingTemplate::new("DeadPad");
     pad.add_kind_of(KindOf::Structure).set_health(200.0);
-    logic.templates.insert("DeadPad".into(), pad);
+    logic.definitions.templates.insert("DeadPad".into(), pad);
     let mut dozer_tpl = ThingTemplate::new("DeadDozer");
     dozer_tpl
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Dozer)
         .set_health(200.0);
-    logic.templates.insert("DeadDozer".into(), dozer_tpl);
+    logic.definitions.templates.insert("DeadDozer".into(), dozer_tpl);
     let pad_id = logic
         .create_object_for_player("DeadPad", 0, Vec3::ZERO)
         .expect("pad");
@@ -608,13 +608,13 @@ fn dead_repair_target_releases_the_dozer() {
         .expect("dozer");
     {
         let building = logic.host_object_mut(pad_id).expect("pad");
-        building.health.current = 0.0;
+        building.active_body_ledger.health.current = 0.0;
         building.status.destroyed = true;
         building.set_status_under_construction(false);
-        building.construction.percent = 1.0;
+        building.work.construction.percent = 1.0;
     }
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (unit, attack_events) = logic
             .host_object_and_attack_events_mut(dozer)
             .expect("dozer");
@@ -629,14 +629,14 @@ fn dead_repair_target_releases_the_dozer() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         unit.set_dozer_task_repair_target(Some(pad_id));
-        unit.blocking.ignored_obstacle_id = Some(pad_id);
+        unit.motion.blocking.ignored_obstacle_id = Some(pad_id);
         unit.movement.set_path_coords(vec![Vec3::new(30.0, 0.0, 0.0)]);
         unit.set_status_moving(true);
     }
     logic.update_support_states_for_test(&[dozer], 1.0 / 30.0);
     let unit = logic.host_object(dozer).expect("dozer");
     assert_eq!(unit.ai_state(), AIState::Idle);
-    assert!(unit.blocking.ignored_obstacle_id.is_none());
+    assert!(unit.motion.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
     assert!(unit.dozer_task_repair_target().is_none());
 }
@@ -648,13 +648,13 @@ fn repair_without_a_target_does_not_keep_the_task() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut pad = ThingTemplate::new("OrphanPad");
     pad.add_kind_of(KindOf::Structure).set_health(200.0);
-    logic.templates.insert("OrphanPad".into(), pad);
+    logic.definitions.templates.insert("OrphanPad".into(), pad);
     let mut dozer_tpl = ThingTemplate::new("OrphanDozer");
     dozer_tpl
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Dozer)
         .set_health(200.0);
-    logic.templates.insert("OrphanDozer".into(), dozer_tpl);
+    logic.definitions.templates.insert("OrphanDozer".into(), dozer_tpl);
     let pad_id = logic
         .create_object_for_player("OrphanPad", 0, Vec3::new(80.0, 0.0, 0.0))
         .expect("pad");
@@ -663,12 +663,12 @@ fn repair_without_a_target_does_not_keep_the_task() {
         .expect("dozer");
     {
         let building = logic.host_object_mut(pad_id).expect("pad");
-        building.health.current = 50.0;
+        building.active_body_ledger.health.current = 50.0;
         building.set_status_under_construction(false);
-        building.construction.percent = 1.0;
+        building.work.construction.percent = 1.0;
     }
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let unit = logic.host_object_mut(dozer).expect("dozer");
         unit.set_ai_state(
             AIState::Repairing,
@@ -676,7 +676,7 @@ fn repair_without_a_target_does_not_keep_the_task() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         unit.set_dozer_task_repair_target(Some(pad_id));
-        unit.blocking.ignored_obstacle_id = Some(pad_id);
+        unit.motion.blocking.ignored_obstacle_id = Some(pad_id);
         unit.movement.set_path_coords(vec![Vec3::new(40.0, 0.0, 0.0)]);
         unit.set_status_moving(true);
     }
@@ -684,9 +684,9 @@ fn repair_without_a_target_does_not_keep_the_task() {
     let unit = logic.host_object(dozer).expect("dozer");
     assert_eq!(unit.ai_state(), AIState::Idle);
     assert!(unit.dozer_task_repair_target().is_none());
-    assert!(unit.blocking.ignored_obstacle_id.is_none());
+    assert!(unit.motion.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
-    assert!(unit.target.is_none());
+    assert!(unit.targeting.target.is_none());
 }
 
 #[test]
@@ -696,29 +696,29 @@ fn seeker_without_a_pad_goes_idle() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut tpl = ThingTemplate::new("SeekTank");
     tpl.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    logic.templates.insert("SeekTank".into(), tpl);
+    logic.definitions.templates.insert("SeekTank".into(), tpl);
     let id = logic
         .create_object_for_player("SeekTank", 0, Vec3::ZERO)
         .expect("tank");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let unit = logic.host_object_mut(id).expect("tank");
         unit.set_ai_state(
             AIState::SeekingRepair,
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.blocking.ignored_obstacle_id = Some(id);
+        unit.motion.blocking.ignored_obstacle_id = Some(id);
         unit.movement.set_path_coords(vec![Vec3::new(40.0, 0.0, 0.0)]);
         unit.set_status_moving(true);
-        unit.health.current = 50.0;
+        unit.active_body_ledger.health.current = 50.0;
     }
     logic.update_support_states_for_test(&[id], 1.0 / 30.0);
     let unit = logic.host_object(id).expect("tank");
     assert_eq!(unit.ai_state(), AIState::Idle);
-    assert!(unit.blocking.ignored_obstacle_id.is_none());
+    assert!(unit.motion.blocking.ignored_obstacle_id.is_none());
     assert!(unit.movement.path.is_empty());
-    assert!(unit.target.is_none());
+    assert!(unit.targeting.target.is_none());
 }
 
 #[test]
@@ -727,15 +727,15 @@ fn full_vehicle_leaves_the_repair_pad_for_its_rally() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut pad_t = ThingTemplate::new("RallyPad");
-    pad_t.repair_dock_frames_for_full_heal = Some(150.0);
+    pad_t.docking.repair_dock_frames_for_full_heal = Some(150.0);
     pad_t
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::RepairPad)
         .set_health(500.0);
-    logic.templates.insert("RallyPad".into(), pad_t);
+    logic.definitions.templates.insert("RallyPad".into(), pad_t);
     let mut tank_t = ThingTemplate::new("FixedTank");
     tank_t.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    logic.templates.insert("FixedTank".into(), tank_t);
+    logic.definitions.templates.insert("FixedTank".into(), tank_t);
     let pad = logic
         .create_object_for_player("RallyPad", 0, Vec3::ZERO)
         .expect("pad");
@@ -747,17 +747,17 @@ fn full_vehicle_leaves_the_repair_pad_for_its_rally() {
         let building = logic.host_object_mut(pad).expect("pad");
         let mut data = BuildingData::new(BuildingType::PowerPlant);
         data.rally_point = Some(rally);
-        building.building_data = Some(Box::new(data));
+        building.work.building_data = Some(Box::new(data));
         building.set_status_under_construction(false);
-        building.construction.percent = 1.0;
+        building.work.construction.percent = 1.0;
     }
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (unit, attack_events) = logic.host_object_and_attack_events_mut(tank).expect("tank");
         // C++ requestPath requires an active locomotor with nonzero valid
         // surfaces; synthetic vehicles default to an immobile fixture.
-        unit.locomotor.cur_locomotor_name = Some("GattlingTankLocomotor".into());
-        unit.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        unit.motion.locomotor.cur_locomotor_name = Some("GattlingTankLocomotor".into());
+        unit.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
         unit.set_order_target(
             Some(pad),
             attack_events,
@@ -768,23 +768,23 @@ fn full_vehicle_leaves_the_repair_pad_for_its_rally() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.health.current = unit.health.maximum;
+        unit.active_body_ledger.health.current = unit.active_body_ledger.health.maximum;
     }
     {
         let building = logic.host_object(pad).expect("pad");
         assert!(building.is_kind_of(KindOf::RepairPad), "pad kind missing");
         assert_eq!(
-            building.building_data.as_ref().and_then(|b| b.rally_point),
+            building.work.building_data.as_ref().and_then(|b| b.rally_point),
             Some(rally)
         );
         let unit = logic.host_object(tank).expect("tank");
-        assert_eq!(unit.target, Some(pad));
+        assert_eq!(unit.targeting.target, Some(pad));
         assert!(unit.can_move(), "tank cannot move");
         assert!(
-            unit.health.current >= unit.health.maximum - 0.01,
+            unit.active_body_ledger.health.current >= unit.active_body_ledger.health.maximum - 0.01,
             "hp {} / {}",
-            unit.health.current,
-            unit.health.maximum
+            unit.active_body_ledger.health.current,
+            unit.active_body_ledger.health.maximum
         );
     }
     logic.update_support_states_for_test(&[tank], 1.0 / 30.0);
@@ -797,7 +797,7 @@ fn full_vehicle_leaves_the_repair_pad_for_its_rally() {
     );
     let end = unit.movement.path.last().copied().expect("rally path");
     assert!(end.distance(rally) < 0.1, "the way ends at the rally point itself, end={end:?}");
-    assert_eq!(unit.blocking.ignored_obstacle_id, Some(pad));
+    assert_eq!(unit.motion.blocking.ignored_obstacle_id, Some(pad));
 }
 
 #[test]
@@ -806,15 +806,15 @@ fn passthrough_rally_snapshots_the_pad() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut pad_t = ThingTemplate::new("SnapPad");
-    pad_t.repair_dock_frames_for_full_heal = Some(150.0);
+    pad_t.docking.repair_dock_frames_for_full_heal = Some(150.0);
     pad_t
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::RepairPad)
         .set_health(500.0);
-    logic.templates.insert("SnapPad".into(), pad_t);
+    logic.definitions.templates.insert("SnapPad".into(), pad_t);
     let mut tank_t = ThingTemplate::new("SnapTank");
     tank_t.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    logic.templates.insert("SnapTank".into(), tank_t);
+    logic.definitions.templates.insert("SnapTank".into(), tank_t);
     let pad = logic
         .create_object_for_player("SnapPad", 0, Vec3::ZERO)
         .expect("pad");
@@ -825,17 +825,17 @@ fn passthrough_rally_snapshots_the_pad() {
         let building = logic.host_object_mut(pad).expect("pad");
         let mut data = BuildingData::new(BuildingType::PowerPlant);
         data.rally_point = Some(Vec3::new(80.0, 0.0, 0.0));
-        building.building_data = Some(Box::new(data));
+        building.work.building_data = Some(Box::new(data));
         building.set_status_under_construction(false);
-        building.construction.percent = 1.0;
+        building.work.construction.percent = 1.0;
     }
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let (unit, attack_events) = logic.host_object_and_attack_events_mut(tank).expect("tank");
         // C++ requestPath requires an active locomotor with nonzero valid
         // surfaces; synthetic vehicles default to an immobile fixture.
-        unit.locomotor.cur_locomotor_name = Some("GattlingTankLocomotor".into());
-        unit.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        unit.motion.locomotor.cur_locomotor_name = Some("GattlingTankLocomotor".into());
+        unit.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
         unit.set_order_target(
             Some(pad),
             attack_events,
@@ -846,7 +846,7 @@ fn passthrough_rally_snapshots_the_pad() {
             ai_entry_frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        unit.health.current = unit.health.maximum;
+        unit.active_body_ledger.health.current = unit.active_body_ledger.health.maximum;
     }
     logic.force_map_loaded_for_path_test(true);
     logic.update_support_states_for_test(&[tank], 1.0 / 30.0);
@@ -864,20 +864,20 @@ fn contact_attack_ignores_the_victim() {
     logic.add_player(Player::new(1, Team::GLA, "P1", false));
     let mut inf_t = ThingTemplate::new("ContactInf");
     inf_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("ContactInf".into(), inf_t);
+    logic.definitions.templates.insert("ContactInf".into(), inf_t);
     let mut bld_t = ThingTemplate::new("ContactBuilding");
     bld_t
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Attackable)
         .set_health(500.0);
-    logic.templates.insert("ContactBuilding".into(), bld_t);
+    logic.definitions.templates.insert("ContactBuilding".into(), bld_t);
     let building = logic
         .create_object_for_player("ContactBuilding", 1, Vec3::new(120.0, 0.0, 0.0))
         .expect("building");
     logic
         .host_object_mut(building)
         .expect("building")
-        .selection_radius = 25.0;
+        .display.selection_radius = 25.0;
     let attacker = logic
         .create_object_for_player("ContactInf", 0, Vec3::ZERO)
         .expect("attacker");
@@ -885,8 +885,8 @@ fn contact_attack_ignores_the_victim() {
         let unit = logic.host_object_mut(attacker).expect("attacker");
         // C++ attack-path requests use the attacker's active locomotor
         // surfaces; a newly-created test object otherwise has mask zero.
-        unit.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-        unit.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        unit.motion.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+        unit.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
         crate::fixture_content::arm_with_stats(
             unit,
             crate::game_logic::Weapon {
@@ -904,15 +904,15 @@ fn contact_attack_ignores_the_victim() {
                 ..Default::default()
             },
         );
-        unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        unit.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
     ({
-        let ground_owner = logic.world_services.terrain();
+        let ground_owner = logic.services.world_services.terrain();
         let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_load.map_loaded,
-            logic.terrain.as_ref(),
+            logic.scenario.map_load.map_loaded,
+            logic.battle.terrain.as_ref(),
             &logic.pathfinding_system.grid,
         );
         logic.pathfinding_system.apply_structure_static_blocks(
@@ -922,12 +922,12 @@ fn contact_attack_ignores_the_victim() {
         )
     });
     ({
-        let ground_owner = logic.world_services.terrain();
+        let ground_owner = logic.services.world_services.terrain();
         let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_load.map_loaded,
-            logic.terrain.as_ref(),
+            logic.scenario.map_load.map_loaded,
+            logic.battle.terrain.as_ref(),
             &logic.pathfinding_system.grid,
         );
         logic
@@ -948,7 +948,7 @@ fn contact_attack_ignores_the_victim() {
     assert!(logic.assign_unit_attack_path(attacker, Some(building), Vec3::new(120.0, 0.0, 0.0)));
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(attacker).expect("attacker");
-    assert_eq!(unit.blocking.ignored_obstacle_id, Some(building));
+    assert_eq!(unit.motion.blocking.ignored_obstacle_id, Some(building));
     let enters_victim_footprint = unit.movement.path.iter().any(|wp| {
         let cell = logic.pathfinding_system.grid.world_to_grid(*wp);
         logic.pathfinding_system.grid.cell_type(cell)
@@ -967,7 +967,7 @@ fn contact_attack_ignores_the_victim() {
         "contact attack should jam the final node to the victim position: {:?}",
         unit.movement.path
     );
-    assert_eq!(unit.navigation.path_extra_distance, 100.0);
+    assert_eq!(unit.motion.navigation.path_extra_distance, 100.0);
 }
 
 #[test]
@@ -979,16 +979,16 @@ fn ranged_attack_does_not_keep_a_stale_ignore() {
     logic.add_player(Player::new(1, Team::GLA, "P1", false));
     let mut inf_t = ThingTemplate::new("RangedInf");
     inf_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("RangedInf".into(), inf_t);
+    logic.definitions.templates.insert("RangedInf".into(), inf_t);
     let mut bld_t = ThingTemplate::new("RangedBuilding");
     bld_t
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Attackable)
         .set_health(500.0);
-    logic.templates.insert("RangedBuilding".into(), bld_t);
+    logic.definitions.templates.insert("RangedBuilding".into(), bld_t);
     let mut block_t = ThingTemplate::new("StaleBlocker");
     block_t.add_kind_of(KindOf::Structure).set_health(500.0);
-    logic.templates.insert("StaleBlocker".into(), block_t);
+    logic.definitions.templates.insert("StaleBlocker".into(), block_t);
     let building = logic
         .create_object_for_player("RangedBuilding", 1, Vec3::new(120.0, 0.0, 0.0))
         .expect("building");
@@ -1017,7 +1017,7 @@ fn ranged_attack_does_not_keep_a_stale_ignore() {
                 ..Default::default()
             },
         );
-        unit.weapon.as_mut().unwrap().last_fire_time = -10.0;
+        unit.armament.weapon.as_mut().unwrap().last_fire_time = -10.0;
     }
     let wall_x = {
         let grid = &logic.pathfinding_system.grid;
@@ -1041,10 +1041,10 @@ fn ranged_attack_does_not_keep_a_stale_ignore() {
     assert_eq!(logic.pathfinding_system.ignore_obstacle(), None);
     let unit = logic.host_object(attacker).expect("attacker");
     assert_eq!(
-        unit.blocking.ignored_obstacle_id, None,
+        unit.motion.blocking.ignored_obstacle_id, None,
         "firing scan should succeed; the fail fallback is not this case"
     );
-    assert_eq!(unit.navigation.path_extra_distance, 0.0);
+    assert_eq!(unit.motion.navigation.path_extra_distance, 0.0);
     let end = unit.movement.path.last().copied().expect("firing path");
     let end_x = logic.pathfinding_system.grid.world_to_grid(end).x;
     assert!(
@@ -1061,7 +1061,7 @@ fn intermediate_path_keeps_the_next_segment_distance() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut inf_t = ThingTemplate::new("PathExtraInf");
     inf_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("PathExtraInf".into(), inf_t);
+    logic.definitions.templates.insert("PathExtraInf".into(), inf_t);
     let id = logic
         .create_object_for_player("PathExtraInf", 0, Vec3::ZERO)
         .expect("unit");
@@ -1074,15 +1074,15 @@ fn intermediate_path_keeps_the_next_segment_distance() {
     ]);
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
     unit.refresh_follow_path_extra_distance();
-    assert!((unit.navigation.path_extra_distance - 70.0).abs() < 0.01);
-    unit.navigation.path_extra_distance = 100.0;
-    unit.navigation.is_attack_path = false;
+    assert!((unit.motion.navigation.path_extra_distance - 70.0).abs() < 0.01);
+    unit.motion.navigation.path_extra_distance = 100.0;
+    unit.motion.navigation.is_attack_path = false;
     unit.refresh_follow_path_extra_distance();
-    assert!((unit.navigation.path_extra_distance - 70.0).abs() < 0.01);
-    unit.navigation.path_extra_distance = 100.0;
-    unit.navigation.is_attack_path = true;
+    assert!((unit.motion.navigation.path_extra_distance - 70.0).abs() < 0.01);
+    unit.motion.navigation.path_extra_distance = 100.0;
+    unit.motion.navigation.is_attack_path = true;
     unit.refresh_follow_path_extra_distance();
-    assert!((unit.navigation.path_extra_distance - 100.0).abs() < 0.01);
+    assert!((unit.motion.navigation.path_extra_distance - 100.0).abs() < 0.01);
 }
 
 #[test]
@@ -1094,7 +1094,7 @@ fn intermediate_path_distance_follows_optimized_links_after_cursor() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut template = ThingTemplate::new("OptimizedPathExtraInf");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("OptimizedPathExtraInf".into(), template);
+    logic.definitions.templates.insert("OptimizedPathExtraInf".into(), template);
     let id = logic
         .create_object_for_player("OptimizedPathExtraInf", 0, Vec3::ZERO)
         .expect("unit");
@@ -1111,7 +1111,7 @@ fn intermediate_path_distance_follows_optimized_links_after_cursor() {
     unit.movement.path = PathRoute::from_nodes(nodes, false).expect("valid optimized route");
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
     unit.refresh_follow_path_extra_distance();
-    assert!((unit.navigation.path_extra_distance - 70.0).abs() < 0.01);
+    assert!((unit.motion.navigation.path_extra_distance - 70.0).abs() < 0.01);
 }
 
 #[test]
@@ -1121,7 +1121,7 @@ fn exact_waypoint_path_sums_five_links() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut inf_t = ThingTemplate::new("WayExtraInf");
     inf_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("WayExtraInf".into(), inf_t);
+    logic.definitions.templates.insert("WayExtraInf".into(), inf_t);
     let id = logic
         .create_object_for_player("WayExtraInf", 0, Vec3::ZERO)
         .expect("unit");
@@ -1131,11 +1131,11 @@ fn exact_waypoint_path_sums_five_links() {
     let unit = logic.host_object_mut(id).expect("unit");
     unit.movement.set_path_coords(points);
     unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(0);
-    unit.navigation.is_exact_path = true;
-    unit.navigation.is_attack_path = false;
-    unit.navigation.path_extra_distance = 100.0;
+    unit.motion.navigation.is_exact_path = true;
+    unit.motion.navigation.is_attack_path = false;
+    unit.motion.navigation.path_extra_distance = 100.0;
     unit.refresh_follow_path_extra_distance();
-    assert!((unit.navigation.path_extra_distance - 51.0).abs() < 0.01);
+    assert!((unit.motion.navigation.path_extra_distance - 51.0).abs() < 0.01);
 }
 
 #[test]
@@ -1146,17 +1146,17 @@ fn non_final_hop_keeps_the_obstacle_corner() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut inf_t = ThingTemplate::new("HopInf");
     inf_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("HopInf".into(), inf_t);
+    logic.definitions.templates.insert("HopInf".into(), inf_t);
     let grid = &logic.pathfinding_system.grid;
     let start_cell = grid.world_to_grid(Vec3::ZERO);
     let corner_cell = grid.world_to_grid(Vec3::new(80.0, 0.0, 0.0));
     let corner = ({
-        let ground_owner = logic.world_services.terrain();
+        let ground_owner = logic.services.world_services.terrain();
         let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
-            logic.map_load.map_loaded,
-            logic.terrain.as_ref(),
+            logic.scenario.map_load.map_loaded,
+            logic.battle.terrain.as_ref(),
             grid,
         );
         grid.grid_to_world(corner_cell, &ground_source)
@@ -1177,8 +1177,8 @@ fn non_final_hop_keeps_the_obstacle_corner() {
         let unit = logic.host_object_mut(unit).expect("unit");
         // C++ requestPath asserts that a unit has at least one valid locomotor
         // surface before invoking Pathfinder::findPath.
-        unit.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
-        unit.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
+        unit.motion.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+        unit.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_GROUND;
     }
     logic.force_map_loaded_for_path_test(true);
     let ok = logic.assign_unit_path(unit, Vec3::new(160.0, 0.0, 0.0), &[corner]);
@@ -1239,7 +1239,7 @@ fn live_corner_refreshes_the_extra_distance() {
         .create_object_for_player("LiveExtraInf", 0, Vec3::new(40.0, 0.0, 0.0))
         .expect("unit");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let unit = logic.host_object_mut(id).expect("unit");
         unit.movement.set_path_coords(vec![
             Vec3::ZERO,
@@ -1251,7 +1251,7 @@ fn live_corner_refreshes_the_extra_distance() {
         unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
         unit.movement.target_position = Some(Vec3::new(10.0, 0.0, 0.0));
         unit.movement.max_speed = 0.0;
-        unit.navigation.path_extra_distance = 0.0;
+        unit.motion.navigation.path_extra_distance = 0.0;
         unit.set_status_moving(true);
         unit.set_ai_state(
             crate::game_logic::AIState::Moving,
@@ -1263,9 +1263,9 @@ fn live_corner_refreshes_the_extra_distance() {
     let unit = logic.host_object(id).expect("unit");
     assert_eq!(unit.movement.path.cursor_ordinal(&unit.movement.path_cursor), 2);
     assert!(
-        (unit.navigation.path_extra_distance - 80.0).abs() < 0.01,
+        (unit.motion.navigation.path_extra_distance - 80.0).abs() < 0.01,
         "live corner must keep the next segment plus the one after, extra={}",
-        unit.navigation.path_extra_distance
+        unit.motion.navigation.path_extra_distance
     );
 }
 
@@ -1276,22 +1276,22 @@ fn click_move_sets_follow_path_extra_distance() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut inf_t = ThingTemplate::new("ClickExtraInf");
     inf_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("ClickExtraInf".into(), inf_t);
+    logic.definitions.templates.insert("ClickExtraInf".into(), inf_t);
     let id = logic
         .create_object_for_player("ClickExtraInf", 0, Vec3::ZERO)
         .expect("unit");
     {
         let unit = logic.host_object_mut(id).expect("unit");
-        unit.navigation.path_extra_distance = 100.0;
-        unit.navigation.is_attack_path = true;
-        unit.navigation.is_exact_path = true;
+        unit.motion.navigation.path_extra_distance = 100.0;
+        unit.motion.navigation.is_attack_path = true;
+        unit.motion.navigation.is_exact_path = true;
     }
     logic.force_map_loaded_for_path_test(true);
     logic.move_object_with_pathfinding_for_test(id, Vec3::new(200.0, 0.0, 0.0), None);
     let unit = logic.host_object(id).expect("unit");
-    assert!(!unit.navigation.is_attack_path, "a click move is not a contact attack");
+    assert!(!unit.motion.navigation.is_attack_path, "a click move is not a contact attack");
     assert!(
-        !unit.navigation.is_exact_path,
+        !unit.motion.navigation.is_exact_path,
         "a click move is not an exact waypoint path"
     );
     let path = &unit.movement.path;
@@ -1310,9 +1310,9 @@ fn click_move_sets_follow_path_extra_distance() {
         0.0
     };
     assert!(
-        (unit.navigation.path_extra_distance - expected).abs() < 0.01,
+        (unit.motion.navigation.path_extra_distance - expected).abs() < 0.01,
         "click move must replace a leftover contact 100, extra={} expected={expected} path={path:?}",
-        unit.navigation.path_extra_distance
+        unit.motion.navigation.path_extra_distance
     );
 }
 
@@ -1323,14 +1323,14 @@ fn aircraft_quick_path_restores_a_false_adjust_flag() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut jet_t = ThingTemplate::new("AdjustJet");
     jet_t.add_kind_of(KindOf::Aircraft).set_health(100.0);
-    logic.templates.insert("AdjustJet".into(), jet_t);
+    logic.definitions.templates.insert("AdjustJet".into(), jet_t);
     let id = logic
         .create_object_for_player("AdjustJet", 0, Vec3::new(0.0, 30.0, 0.0))
         .expect("jet");
     {
         let jet = logic.host_object_mut(id).expect("jet");
-        jet.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
-        jet.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::Wings;
+        jet.motion.locomotor.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+        jet.motion.locomotor.loco_appearance = crate::game_logic::LocomotorAppearance::Wings;
     }
     logic.pathfinding_system.set_adjust_goal(false);
     assert!(logic.assign_unit_path_for_test(id, Vec3::new(80.0, 30.0, 0.0), &[]));
@@ -1347,7 +1347,7 @@ fn queued_waypoint_drops_the_exact_path_formula() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut inf_t = ThingTemplate::new("QueueExtraInf");
     inf_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("QueueExtraInf".into(), inf_t);
+    logic.definitions.templates.insert("QueueExtraInf".into(), inf_t);
     let id = logic
         .create_object_for_player("QueueExtraInf", 0, Vec3::ZERO)
         .expect("unit");
@@ -1355,14 +1355,14 @@ fn queued_waypoint_drops_the_exact_path_formula() {
         let unit = logic.host_object_mut(id).expect("unit");
         unit.movement.set_path_coords(vec![Vec3::ZERO, Vec3::new(40.0, 0.0, 0.0)]);
         unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
-        unit.navigation.is_exact_path = true;
-        unit.navigation.path_extra_distance = 100.0;
+        unit.motion.navigation.is_exact_path = true;
+        unit.motion.navigation.path_extra_distance = 100.0;
         unit.set_status_moving(true);
     }
     logic.force_map_loaded_for_path_test(true);
     assert!(logic.append_unit_waypoint_for_test(id, Vec3::new(120.0, 0.0, 0.0)));
     let unit = logic.host_object(id).expect("unit");
-    assert!(!unit.navigation.is_exact_path);
+    assert!(!unit.motion.navigation.is_exact_path);
     let path = &unit.movement.path;
     let index = unit.movement.path.cursor_ordinal(&unit.movement.path_cursor);
     let expected = if index + 1 < path.len() {
@@ -1379,9 +1379,9 @@ fn queued_waypoint_drops_the_exact_path_formula() {
         0.0
     };
     assert!(
-        (unit.navigation.path_extra_distance - expected).abs() < 0.01,
+        (unit.motion.navigation.path_extra_distance - expected).abs() < 0.01,
         "queued waypoint must use the follow-path distance, extra={} expected={expected} path={path:?}",
-        unit.navigation.path_extra_distance
+        unit.motion.navigation.path_extra_distance
     );
 }
 
@@ -1402,8 +1402,8 @@ fn path_installs_drop_the_exact_path_formula() {
         .expect("unit");
     {
         let unit = logic.host_object_mut(id).expect("unit");
-        unit.navigation.is_exact_path = true;
-        unit.navigation.path_extra_distance = 100.0;
+        unit.motion.navigation.is_exact_path = true;
+        unit.motion.navigation.path_extra_distance = 100.0;
         unit.request_path(
             Vec3::new(30.0, 0.0, 0.0),
             Some(vec![
@@ -1412,13 +1412,13 @@ fn path_installs_drop_the_exact_path_formula() {
                 Vec3::new(30.0, 0.0, 0.0),
             ]),
         );
-        assert!(!unit.navigation.is_exact_path);
+        assert!(!unit.motion.navigation.is_exact_path);
         assert_eq!(unit.movement.path.cursor_ordinal(&unit.movement.path_cursor), 0);
         assert_eq!(
             unit.movement.target_position,
             Some(Vec3::new(10.0, 0.0, 0.0))
         );
-        assert!((unit.navigation.path_extra_distance - 50.0).abs() < 0.01);
+        assert!((unit.motion.navigation.path_extra_distance - 50.0).abs() < 0.01);
     }
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     {
@@ -1435,8 +1435,8 @@ fn path_installs_drop_the_exact_path_formula() {
     }
     {
         let unit = logic.host_object_mut(id).expect("unit");
-        unit.navigation.is_exact_path = true;
-        unit.navigation.path_extra_distance = 100.0;
+        unit.motion.navigation.is_exact_path = true;
+        unit.motion.navigation.path_extra_distance = 100.0;
         unit.apply_move_away_path(
             id,
             &crate::game_logic::pathfinding::PathRoute::from_coords(vec![
@@ -1446,8 +1446,8 @@ fn path_installs_drop_the_exact_path_formula() {
             ]),
             0,
         );
-        assert!(!unit.navigation.is_exact_path);
-        assert!((unit.navigation.path_extra_distance - 30.0).abs() < 0.01);
+        assert!(!unit.motion.navigation.is_exact_path);
+        assert!((unit.motion.navigation.path_extra_distance - 30.0).abs() < 0.01);
     }
 }
 
@@ -1458,7 +1458,7 @@ fn projectile_precise_z_starts_on_the_last_segment() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut shell_t = ThingTemplate::new("Shell");
     shell_t.add_kind_of(KindOf::Projectile).set_health(1.0);
-    logic.templates.insert("Shell".into(), shell_t);
+    logic.definitions.templates.insert("Shell".into(), shell_t);
     let id = logic
         .create_object_for_player("Shell", 0, Vec3::ZERO)
         .expect("shell");
@@ -1471,12 +1471,12 @@ fn projectile_precise_z_starts_on_the_last_segment() {
         ]);
         shell.movement.path_cursor = shell.movement.path.cursor_at_ordinal(1);
         shell.refresh_follow_path_extra_distance();
-        assert!(!shell.locomotor.precise_z_pos);
+        assert!(!shell.motion.locomotor.precise_z_pos);
         shell.movement.path_cursor = shell.movement.path.cursor_at_ordinal(2);
         shell.refresh_follow_path_extra_distance();
-        assert!(shell.locomotor.precise_z_pos);
+        assert!(shell.motion.locomotor.precise_z_pos);
         shell.stop_moving(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
-        assert!(!shell.locomotor.precise_z_pos);
+        assert!(!shell.motion.locomotor.precise_z_pos);
     }
 }
 
@@ -1487,7 +1487,7 @@ fn extra_distance_uses_the_easy_goal_metric() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut inf_t = ThingTemplate::new("EasyDistInf");
     inf_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("EasyDistInf".into(), inf_t);
+    logic.definitions.templates.insert("EasyDistInf".into(), inf_t);
     let id = logic
         .create_object_for_player("EasyDistInf", 0, Vec3::ZERO)
         .expect("unit");
@@ -1496,15 +1496,15 @@ fn extra_distance_uses_the_easy_goal_metric() {
     let last = Vec3::new(20.0, 0.0, 20.0);
     {
         let unit = logic.host_object_mut(id).expect("unit");
-        unit.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
+        unit.motion.locomotor.cur_locomotor_name = Some("BasicHumanLocomotor".into());
         unit.movement.set_path_coords(vec![here, middle, last]);
         unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
-        unit.navigation.path_extra_distance = 0.0;
+        unit.motion.navigation.path_extra_distance = 0.0;
     }
     logic.register_path_goal(id, last);
     let unit = logic.host_object_mut(id).expect("unit");
     let strict = unit.host_locomotor_distance_to_goal(here, last);
-    unit.navigation.path_extra_distance = 80.0;
+    unit.motion.navigation.path_extra_distance = 80.0;
     let easy = unit.host_locomotor_distance_to_goal(here, last);
     assert!(
         (strict - 40.0).abs() < 0.01,
@@ -1523,16 +1523,16 @@ fn attack_path_request_preserves_the_exact_path_flag() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut inf_t = ThingTemplate::new("AttackReqInf");
     inf_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("AttackReqInf".into(), inf_t);
+    logic.definitions.templates.insert("AttackReqInf".into(), inf_t);
     let id = logic
         .create_object_for_player("AttackReqInf", 0, Vec3::ZERO)
         .expect("unit");
     let unit = logic.host_object_mut(id).expect("unit");
-    unit.navigation.is_exact_path = true;
+    unit.motion.navigation.is_exact_path = true;
     assert!(unit.begin_request_attack_path(None, Vec3::new(40.0, 0.0, 0.0), 10));
-    assert!(unit.navigation.is_attack_path);
+    assert!(unit.motion.navigation.is_attack_path);
     assert!(
-        unit.navigation.is_exact_path,
+        unit.motion.navigation.is_exact_path,
         "CPP requestAttackPath changes attack-path state but preserves the exact-path flag"
     );
 }
@@ -1544,28 +1544,28 @@ fn saved_object_keeps_path_extra_distance() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut inf_t = ThingTemplate::new("SaveExtraInf");
     inf_t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("SaveExtraInf".into(), inf_t);
+    logic.definitions.templates.insert("SaveExtraInf".into(), inf_t);
     let id = logic
         .create_object_for_player("SaveExtraInf", 0, Vec3::ZERO)
         .expect("unit");
     let envelope = {
         let unit = logic.host_object_mut(id).expect("unit");
-        unit.navigation.path_extra_distance = 80.0;
-        unit.navigation.is_exact_path = true;
-        unit.navigation.is_attack_path = false;
+        unit.motion.navigation.path_extra_distance = 80.0;
+        unit.motion.navigation.is_exact_path = true;
+        unit.motion.navigation.is_attack_path = false;
         unit.capture_object_lifecycle()
             .expect("valid lifecycle capture")
     };
     {
         let unit = logic.host_object_mut(id).expect("unit");
-        unit.navigation.path_extra_distance = 0.0;
-        unit.navigation.is_exact_path = false;
-        unit.navigation.is_attack_path = true;
+        unit.motion.navigation.path_extra_distance = 0.0;
+        unit.motion.navigation.is_exact_path = false;
+        unit.motion.navigation.is_attack_path = true;
         unit.apply_object_lifecycle(&envelope)
             .expect("apply");
-        assert!((unit.navigation.path_extra_distance - 80.0).abs() < 0.01);
-        assert!(unit.navigation.is_exact_path);
-        assert!(!unit.navigation.is_attack_path);
+        assert!((unit.motion.navigation.path_extra_distance - 80.0).abs() < 0.01);
+        assert!(unit.motion.navigation.is_exact_path);
+        assert!(!unit.motion.navigation.is_attack_path);
     }
 }
 
@@ -1586,14 +1586,14 @@ fn live_arrival_clears_the_ignored_obstacle() {
         .create_object_for_player("ArriveInf", 0, goal)
         .expect("unit");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let unit = logic.host_object_mut(id).expect("unit");
         unit.movement.set_path_coords(vec![Vec3::ZERO, goal]);
         unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
         unit.movement.target_position = Some(goal);
         unit.movement.max_speed = 0.0;
-        unit.blocking.ignored_obstacle_id = Some(ObjectId(9));
-        unit.navigation.queue_for_path_frame = 60;
+        unit.motion.blocking.ignored_obstacle_id = Some(ObjectId(9));
+        unit.motion.navigation.queue_for_path_frame = 60;
         unit.set_status_moving(true);
         unit.set_ai_state(
             crate::game_logic::AIState::Moving,
@@ -1604,8 +1604,8 @@ fn live_arrival_clears_the_ignored_obstacle() {
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let unit = logic.host_object(id).expect("unit");
     assert!(unit.movement.path.is_empty() || !unit.status.moving);
-    assert_eq!(unit.blocking.ignored_obstacle_id, None);
-    assert_eq!(unit.navigation.queue_for_path_frame, 0);
+    assert_eq!(unit.motion.blocking.ignored_obstacle_id, None);
+    assert_eq!(unit.motion.navigation.queue_for_path_frame, 0);
 }
 
 #[test]
@@ -1616,26 +1616,26 @@ fn live_air_hold_clears_the_ignore_and_the_queue() {
     logic.admit_default_locomotors_if_unadmitted();
     let mut jet_t = ThingTemplate::new("HoldJet");
     jet_t.add_kind_of(KindOf::Aircraft).set_health(100.0);
-    logic.templates.insert("HoldJet".into(), jet_t);
+    logic.definitions.templates.insert("HoldJet".into(), jet_t);
     let goal = Vec3::new(10.0, 20.0, 0.0);
     let id = logic
         .create_object_for_player("HoldJet", 0, goal)
         .expect("jet");
     {
-        let ai_entry_frame = logic.frame;
+        let ai_entry_frame = logic.timing.frame;
         let unit = logic.host_object_mut(id).expect("jet");
-        unit.locomotor.cur_locomotor_name =
+        unit.motion.locomotor.cur_locomotor_name =
             Some(crate::game_logic::locomotor_bootstrap::RAPTOR_JET_LOCOMOTOR.into());
-        unit.locomotor.loco_appearance = LocomotorAppearance::Wings;
+        unit.motion.locomotor.loco_appearance = LocomotorAppearance::Wings;
         unit.movement.set_path_coords(vec![Vec3::ZERO, goal]);
         unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
         unit.movement.target_position = Some(goal);
         unit.movement.max_speed = 0.0;
-        unit.blocking.ignored_obstacle_id = Some(ObjectId(9));
-        unit.navigation.queue_for_path_frame = 60;
-        unit.collision.can_path_through_units = true;
+        unit.motion.blocking.ignored_obstacle_id = Some(ObjectId(9));
+        unit.motion.navigation.queue_for_path_frame = 60;
+        unit.motion.collision.can_path_through_units = true;
         unit.set_precise_z_pos(true);
-        unit.locomotor.locomotor_goal_type = crate::game_logic::LocoGoalType::PositionOnPath;
+        unit.motion.locomotor.locomotor_goal_type = crate::game_logic::LocoGoalType::PositionOnPath;
         unit.set_status_moving(true);
         unit.set_ai_state(
             crate::game_logic::AIState::Moving,
@@ -1646,13 +1646,13 @@ fn live_air_hold_clears_the_ignore_and_the_queue() {
     logic.update_movement_for_test(&[id], 1.0 / 30.0);
     let unit = logic.host_object(id).expect("jet");
     assert!(unit.movement.path.is_empty());
-    assert_eq!(unit.blocking.ignored_obstacle_id, None);
-    assert_eq!(unit.navigation.queue_for_path_frame, 0);
-    assert!(!unit.collision.can_path_through_units);
-    assert!(!unit.locomotor.precise_z_pos);
+    assert_eq!(unit.motion.blocking.ignored_obstacle_id, None);
+    assert_eq!(unit.motion.navigation.queue_for_path_frame, 0);
+    assert!(!unit.motion.collision.can_path_through_units);
+    assert!(!unit.motion.locomotor.precise_z_pos);
     assert!(!unit.status.moving);
     assert_eq!(
-        unit.locomotor.locomotor_goal_type,
+        unit.motion.locomotor.locomotor_goal_type,
         crate::game_logic::LocoGoalType::None
     );
 }
@@ -1664,16 +1664,16 @@ fn rolling_ground_move_redirects_without_stopping_or_waiting_for_retry() {
     logic.add_player(Player::new(0, Team::USA, "P0", true));
     let mut template = ThingTemplate::new("RollingBuilder");
     template.add_kind_of(KindOf::Vehicle).set_health(100.);
-    logic.templates.insert("RollingBuilder".into(), template);
+    logic.definitions.templates.insert("RollingBuilder".into(), template);
     let start = Vec3::new(100., 0., 100.);
     let old = Vec3::new(250., 0., 100.);
     let id = logic.create_object_for_player("RollingBuilder", 0, start).unwrap();
-    logic.frame = 30;
+    logic.timing.frame = 30;
     logic.force_map_loaded_for_path_test(true);
     let path = logic.route_for_points(vec![start, old]);
     {
         let unit = logic.host_object_mut(id).unwrap();
-        unit.locomotor.cur_locomotor_name = Some("ConstructionDozerLocomotor".into());
+        unit.motion.locomotor.cur_locomotor_name = Some("ConstructionDozerLocomotor".into());
         unit.set_ai_state(
             AIState::Moving,
             30,
@@ -1681,15 +1681,15 @@ fn rolling_ground_move_redirects_without_stopping_or_waiting_for_retry() {
         );
         unit.movement.path = path;
         unit.movement.target_position = Some(old);
-        unit.navigation.requested_destination = Some(old);
+        unit.motion.navigation.requested_destination = Some(old);
         unit.movement.velocity = Vec3::X * 3.;
-        unit.navigation.path_timestamp = 29;
+        unit.motion.navigation.path_timestamp = 29;
     }
     for goal in [Vec3::new(240., 0., 130.), Vec3::new(225., 0., 155.)] {
         assert!(logic.assign_player_move_path(id, goal, &[]));
         let unit = logic.host_object(id).unwrap();
-        assert_eq!(unit.navigation.requested_destination, Some(goal));
-        assert_eq!(unit.navigation.queue_for_path_frame, 0);
+        assert_eq!(unit.motion.navigation.requested_destination, Some(goal));
+        assert_eq!(unit.motion.navigation.queue_for_path_frame, 0);
         assert_eq!(unit.movement.velocity, Vec3::X * 3.);
         assert_eq!(unit.movement.target_position, Some(old));
         assert_eq!(logic.pathfinding_system.pending_path_count(), 1);
@@ -1700,6 +1700,6 @@ fn rolling_ground_move_redirects_without_stopping_or_waiting_for_retry() {
     assert!(logic.unit_command_stop(id).unwrap());
     logic.process_pathfind_queue().unwrap();
     let unit = logic.host_object(id).unwrap();
-    assert!(!unit.navigation.waiting_for_path);
+    assert!(!unit.motion.navigation.waiting_for_path);
     assert!(unit.movement.target_position.is_none());
 }

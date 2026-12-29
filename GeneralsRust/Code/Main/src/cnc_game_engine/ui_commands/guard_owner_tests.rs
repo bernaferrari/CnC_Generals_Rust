@@ -34,12 +34,12 @@ fn world(text: &str) -> (GameLogic, ObjectId) {
     let mut template = ThingTemplate::new("AuthoredGuard");
     template.add_kind_of(KindOf::Infantry);
     template.set_authored_ai_update_interface(Some(true));
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object_for_player("AuthoredGuard", 1, glam::Vec3::ZERO)
         .unwrap();
     let object = world.host_object_mut(id).unwrap();
-    object.vision.vision_range = 100.0;
+    object.sensors.vision.vision_range = 100.0;
     object.orders.ai_attitude = -2;
     (world, id)
 }
@@ -81,36 +81,36 @@ fn guard_cursor_uses_authored_driving_controller_with_foreign_same_id_core_ai_he
                 a.host_object_mut(id).unwrap().owner_player_id = None;
                 a.host_object_mut(id).unwrap().orders.ai_attitude = -2;
                 assert_eq!(a.host_std_guard_ranges(id), (400.0, 500.0));
-                a.host_object_mut(id).unwrap().contained_by = Some(ObjectId(777));
-                a.host_object_mut(id).unwrap().weapon = Some(Weapon {
+                a.host_object_mut(id).unwrap().transit.contained_by = Some(ObjectId(777));
+                a.host_object_mut(id).unwrap().armament.weapon = Some(Weapon {
                     range: 80.0,
                     ..Default::default()
                 });
                 assert_eq!(a.host_std_guard_ranges(id), (77.5, 77.5));
-                a.host_object_mut(id).unwrap().weapon = None;
+                a.host_object_mut(id).unwrap().armament.weapon = None;
                 assert_eq!(a.host_std_guard_ranges(id), (-1.0, -1.0));
                 // Authored zero remains zero; no synthetic retail success.
                 a.set_ai_definition_base(authored("AIData\nEnd\n"));
-                a.host_object_mut(id).unwrap().contained_by = None;
+                a.host_object_mut(id).unwrap().transit.contained_by = None;
                 assert_eq!(owned_radius_cursor_guard_range(&a, Some(id)), 0.0);
                 let mut no_ai = ThingTemplate::new("AuthoredWithoutAI");
                 no_ai.set_authored_ai_update_interface(Some(false));
-                a.templates.insert(no_ai.name.clone(), no_ai);
+                a.definitions.templates.insert(no_ai.name.clone(), no_ai);
                 let no_ai_id = a
                     .create_object_for_player("AuthoredWithoutAI", 1, glam::Vec3::ZERO)
                     .unwrap();
-                a.host_object_mut(no_ai_id).unwrap().vision.vision_range = 900.0;
+                a.host_object_mut(no_ai_id).unwrap().sensors.vision.vision_range = 900.0;
                 a.set_ai_definition_base(authored(BASE_A));
                 assert_eq!(a.host_std_guard_ranges(no_ai_id), (0.0, 0.0));
                 let unknown = ThingTemplate::new("UnknownAIAdmission");
-                a.templates.insert(unknown.name.clone(), unknown);
+                a.definitions.templates.insert(unknown.name.clone(), unknown);
                 let unknown_id = a
                     .create_object_for_player("UnknownAIAdmission", 1, glam::Vec3::ZERO)
                     .unwrap();
-                a.host_object_mut(unknown_id).unwrap().vision.vision_range = 900.0;
+                a.host_object_mut(unknown_id).unwrap().sensors.vision.vision_range = 900.0;
                 assert_eq!(a.host_std_guard_ranges(unknown_id), (0.0, 0.0));
                 // Admit a real CREATE_OVERRIDES parse into B while A is unchanged.
-                let draft = b.map_definitions.ai_definitions.map_override_draft();
+                let draft = b.definitions.map_definitions.ai_definitions.map_override_draft();
                 let path =
                     std::env::temp_dir().join(format!("guard-map-{}.ini", std::process::id()));
                 std::fs::write(&path, BASE_A).unwrap();
@@ -183,7 +183,7 @@ fn guard_controller_and_attitude_keep_save_semantics_separate_from_local_view() 
             assert!(!restored.is_local_player(1));
             assert!(restored.get_player(1).unwrap().is_human);
             assert!(
-                !restored.ai_manager.ai_players.contains_key(&1),
+                !restored.behavior.ai_manager.ai_players.contains_key(&1),
                 "remote human is not registered as strategic AI on restore"
             );
             assert_eq!(restored.host_object(id).unwrap().orders.ai_attitude, 2);
@@ -215,7 +215,7 @@ fn guard_controller_and_attitude_keep_save_semantics_separate_from_local_view() 
                 .unwrap();
             assert!(fresh.get_player(1).unwrap().is_human);
             assert_eq!(fresh.local_player_id(), Some(1));
-            assert!(!fresh.ai_manager.ai_players.contains_key(&1));
+            assert!(!fresh.behavior.ai_manager.ai_players.contains_key(&1));
         },
     );
 }

@@ -113,7 +113,7 @@ pub(crate) fn slot_config(
     config: &crate::skirmish_config::SkirmishMatchConfig,
 ) -> crate::skirmish_config::SkirmishMatchConfig {
     let definitions = world
-        .player_setup.player_template_definitions
+        .definitions.player_setup.player_template_definitions
         .as_ref()
         .expect("slot world owns its PlayerTemplate catalog");
     let mut config = config.clone();

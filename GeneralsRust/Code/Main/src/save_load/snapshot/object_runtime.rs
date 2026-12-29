@@ -171,20 +171,20 @@ impl ObjectRuntimeSnapshot {
             body: ObjectBodySnapshot::capture(object),
             script_targetable: object.core.script_targetable,
             masked: object.status.masked,
-            structure_topple: object.collapse.structure_topple_data.as_ref().map(|runtime| {
+            structure_topple: object.display.collapse.structure_topple_data.as_ref().map(|runtime| {
                 StructureToppleSnapshot {
                     matrix: object.get_transform_matrix().to_cols_array(),
                     runtime: (**runtime).clone(),
                 }
             }),
-            loose: object.loose.as_deref().copied(),
-            open_contain_rally: object.passengers.open_contain_rally_point,
-            passengers_allowed_to_fire: object.passengers.passengers_allowed_to_fire,
+            loose: object.motion.loose.as_deref().copied(),
+            open_contain_rally: object.transit.passengers.open_contain_rally_point,
+            passengers_allowed_to_fire: object.transit.passengers.passengers_allowed_to_fire,
             aiming_weapon: object.status.is_aiming_weapon,
             firing_weapon: object.status.is_firing_weapon,
-            target_position: object.target_location,
-            nationalism: object.bonuses.nationalism,
-            fanaticism: object.bonuses.fanaticism,
+            target_position: object.targeting.target_location,
+            nationalism: object.armament.bonuses.nationalism,
+            fanaticism: object.armament.bonuses.fanaticism,
             selectable: object.core.selectable,
             pilot_find_vehicle: game_logic.host_objects().pilot_find_vehicle(id),
             cleanup_stream_flight: game_logic.host_objects().cleanup_stream_flight(id),
@@ -196,66 +196,66 @@ impl ObjectRuntimeSnapshot {
             generated_minefield: game_logic.host_objects().generated_minefield(id).cloned(),
             single_use_command_used: object.core.single_use_command_used,
             ai_attitude: object.orders.ai_attitude,
-            custom_indicator_color: object.appearance.custom_indicator_color,
-            vision_range: object.vision.vision_range,
-            shroud_clearing_range: object.vision.shroud_clearing_range,
-            shroud_range: object.vision.shroud_range,
-            pre_attack_ready_at: object.firing.pre_attack_ready_at,
-            pre_attack_target: object.firing.pre_attack_target.map(|id| id.0),
-            consecutive_shot_target: object.firing.consecutive_shot_target.map(|id| id.0),
-            max_shots_to_fire: object.firing.max_shots_to_fire,
-            turret_angle_deg: object.turret_ai.turret_angle_deg,
-            turret_pitch_deg: object.turret_ai.turret_pitch_deg,
-            turret_idle_scan_next_frame: object.turret_ai.turret_idle_scan_next_frame,
-            turret_idle_scanning: object.turret_ai.turret_idle_scanning,
-            turret_idle_scan_desired_angle_deg: object.turret_ai.turret_idle_scan_desired_angle_deg,
-            turret_idle_scan_index: object.turret_ai.turret_idle_scan_index,
-            turret_holding: object.turret_ai.turret_holding,
-            turret_hold_until_frame: object.turret_ai.turret_hold_until_frame,
-            turret_idle_recentering: object.turret_ai.turret_idle_recentering,
-            turret_mood_target: object.turret_ai.turret_mood_target,
-            turret_target_id: object.turret_ai.turret_target_id.map(|id| id.0),
-            turret_force_attacking: object.turret_ai.turret_force_attacking,
-            turret_enabled: object.turret_ai.turret_enabled,
-            turret_substate: object.turret_ai.turret_substate.ordinal(),
-            turret_rotating: object.turret_ai.turret_rotating,
-            weapon_bonus_solo: object.bonuses.solo,
-            which_exit_path: object.passengers.exit_path_cursor.saved(),
-            cheer_timer: object.appearance.cheer_timer,
+            custom_indicator_color: object.display.appearance.custom_indicator_color,
+            vision_range: object.sensors.vision.vision_range,
+            shroud_clearing_range: object.sensors.vision.shroud_clearing_range,
+            shroud_range: object.sensors.vision.shroud_range,
+            pre_attack_ready_at: object.armament.firing.pre_attack_ready_at,
+            pre_attack_target: object.armament.firing.pre_attack_target.map(|id| id.0),
+            consecutive_shot_target: object.armament.firing.consecutive_shot_target.map(|id| id.0),
+            max_shots_to_fire: object.armament.firing.max_shots_to_fire,
+            turret_angle_deg: object.turrets.turret_ai.turret_angle_deg,
+            turret_pitch_deg: object.turrets.turret_ai.turret_pitch_deg,
+            turret_idle_scan_next_frame: object.turrets.turret_ai.turret_idle_scan_next_frame,
+            turret_idle_scanning: object.turrets.turret_ai.turret_idle_scanning,
+            turret_idle_scan_desired_angle_deg: object.turrets.turret_ai.turret_idle_scan_desired_angle_deg,
+            turret_idle_scan_index: object.turrets.turret_ai.turret_idle_scan_index,
+            turret_holding: object.turrets.turret_ai.turret_holding,
+            turret_hold_until_frame: object.turrets.turret_ai.turret_hold_until_frame,
+            turret_idle_recentering: object.turrets.turret_ai.turret_idle_recentering,
+            turret_mood_target: object.turrets.turret_ai.turret_mood_target,
+            turret_target_id: object.turrets.turret_ai.turret_target_id.map(|id| id.0),
+            turret_force_attacking: object.turrets.turret_ai.turret_force_attacking,
+            turret_enabled: object.turrets.turret_ai.turret_enabled,
+            turret_substate: object.turrets.turret_ai.turret_substate.ordinal(),
+            turret_rotating: object.turrets.turret_ai.turret_rotating,
+            weapon_bonus_solo: object.armament.bonuses.solo,
+            which_exit_path: object.transit.passengers.exit_path_cursor.saved(),
+            cheer_timer: object.display.appearance.cheer_timer,
             special_cheering: object_has_special_cheering(object),
-            weapon_scatter_targets: object.firing.weapon_instances.each_ref()
+            weapon_scatter_targets: object.armament.firing.weapon_instances.each_ref()
                 .map(|state| state.scatter_targets().cloned()),
-            weapon_bonus_horde: object.bonuses.horde,
-            weapon_bonus_enthusiastic: object.bonuses.enthusiastic,
-            weapon_bonus_subliminal: object.bonuses.subliminal,
-            safe_occlusion_frame: object.appearance.safe_occlusion_frame,
-            health_box_offset: object.appearance.health_box_offset,
-            last_fire_frame: object.firing.last_fire_frame,
+            weapon_bonus_horde: object.armament.bonuses.horde,
+            weapon_bonus_enthusiastic: object.armament.bonuses.enthusiastic,
+            weapon_bonus_subliminal: object.armament.bonuses.subliminal,
+            safe_occlusion_frame: object.display.appearance.safe_occlusion_frame,
+            health_box_offset: object.display.appearance.health_box_offset,
+            last_fire_frame: object.armament.firing.last_fire_frame,
             is_recruitable: object.orders.is_recruitable,
-            ignore_collisions_until_frame: object.collision.ignore_collisions_until_frame,
-            do_final_position: object.navigation.final_position.is_pending(),
-            final_position: object.navigation.final_position.target().to_array(),
-            ignored_obstacle_id: object.blocking.ignored_obstacle_id.map(|id| id.0),
-            can_path_through_units: object.collision.can_path_through_units,
+            ignore_collisions_until_frame: object.motion.collision.ignore_collisions_until_frame,
+            do_final_position: object.motion.navigation.final_position.is_pending(),
+            final_position: object.motion.navigation.final_position.target().to_array(),
+            ignored_obstacle_id: object.motion.blocking.ignored_obstacle_id.map(|id| id.0),
+            can_path_through_units: object.motion.collision.can_path_through_units,
             last_command_source: object.orders.last_command_source,
-            locomotor_upgrade: object.upgrades.locomotor_upgrade,
-            cur_locomotor_set: object.locomotor.cur_locomotor_set.clone(),
+            locomotor_upgrade: object.armament.upgrades.locomotor_upgrade,
+            cur_locomotor_set: object.motion.locomotor.cur_locomotor_set.clone(),
             is_panicking: object.orders.is_panicking,
-            braking: object.locomotor.braking,
-            max_lift: object.locomotor.max_lift,
-            braking_factor: object.locomotor.braking_factor,
-            close_enough_dist: object.navigation.close_enough_dist,
-            donut_timer: object.locomotor.donut_timer,
-            preferred_height: object.locomotor.loco_preferred_height,
-            preferred_height_damping: object.locomotor.loco_preferred_height_damping,
+            braking: object.motion.locomotor.braking,
+            max_lift: object.motion.locomotor.max_lift,
+            braking_factor: object.motion.locomotor.braking_factor,
+            close_enough_dist: object.motion.navigation.close_enough_dist,
+            donut_timer: object.motion.locomotor.donut_timer,
+            preferred_height: object.motion.locomotor.loco_preferred_height,
+            preferred_height_damping: object.motion.locomotor.loco_preferred_height_damping,
             loco_flags: pack_loco_flags(object),
-            horizontal_stepped_frame: object.locomotor.horizontal_stepped_frame,
-            maintain_pos: object.locomotor.maintain_pos.map(|p| [p.x, p.y, p.z]),
-            wander_angle_offset: object.locomotor.wander_angle_offset,
-            wander_offset_increment: object.locomotor.wander_offset_increment,
-            cur_locomotor_name: object.locomotor.cur_locomotor_name.clone(),
-            valid_locomotor_surfaces: object.locomotor.locomotor_surfaces,
-            downhill_only: object.locomotor.downhill_only,
+            horizontal_stepped_frame: object.motion.locomotor.horizontal_stepped_frame,
+            maintain_pos: object.motion.locomotor.maintain_pos.map(|p| [p.x, p.y, p.z]),
+            wander_angle_offset: object.motion.locomotor.wander_angle_offset,
+            wander_offset_increment: object.motion.locomotor.wander_offset_increment,
+            cur_locomotor_name: object.motion.locomotor.cur_locomotor_name.clone(),
+            valid_locomotor_surfaces: object.motion.locomotor.locomotor_surfaces,
+            downhill_only: object.motion.locomotor.downhill_only,
         };
         saved.validate()?;
         Ok(saved)
@@ -354,9 +354,9 @@ fn validate_receiving(
         .ok_or_else(|| SaveLoadError::Corrupted("saved Object runtime owner is absent".into()))?;
     let template = &object.thing().template;
     if record.structure_topple.is_some()
-        && (!template.authored_structure_topple
+        && (!template.destruction.authored_structure_topple
             || template
-                .structure_topple_definition
+                .destruction.structure_topple_definition
                 .as_ref()
                 .is_some_and(Result::is_err))
     {
@@ -365,7 +365,7 @@ fn validate_receiving(
         ));
     }
     if record.open_contain_rally.is_some()
-        && template.contain_module.kind == crate::game_logic::ContainModuleKind::None
+        && template.transport.contain_module.kind == crate::game_logic::ContainModuleKind::None
     {
         return Err(SaveLoadError::Corrupted(
             "saved OpenContain rally owner has no receiving contain module".into(),
@@ -381,7 +381,7 @@ fn validate_receiving(
     if record
         .neutron_missile_flight
         .as_ref()
-        .is_some_and(|flight| !flight.matches_template(&object.template_name))
+        .is_some_and(|flight| !flight.matches_template(&object.identity.template_name))
     {
         return Err(SaveLoadError::Corrupted(format!(
             "saved object {} does not match its neutron missile template",
@@ -390,7 +390,7 @@ fn validate_receiving(
     }
     if record.cleanup_stream_flight.is_some()
         && !object
-            .template_name
+            .identity.template_name
             .eq_ignore_ascii_case(crate::game_logic::host_cleanup_area::HOST_CLEANUP_PROJECTILE)
     {
         return Err(SaveLoadError::Corrupted(format!(
@@ -400,7 +400,7 @@ fn validate_receiving(
     }
     if record.angry_mob_flight.is_some_and(|flight| {
         !object
-            .template_name
+            .identity.template_name
             .eq_ignore_ascii_case(flight.kind.projectile_name())
     }) {
         return Err(SaveLoadError::Corrupted(format!(
@@ -414,7 +414,7 @@ fn validate_receiving(
             id.0
         )));
     }
-    if game_logic.combat_rules.locomotor_definitions.is_admitted()
+    if game_logic.rules.combat_rules.locomotor_definitions.is_admitted()
         && let Some(name) = record.cur_locomotor_name.as_deref()
         && game_logic.resolve_receiving_locomotor(name).is_none()
     {
@@ -448,12 +448,12 @@ pub(super) fn apply(snapshot: &WorldSnapshot, game_logic: &mut GameLogic) -> Sav
             .expect("validated saved Object owner");
         object.active_body_ledger.next_damage_fx_time = saved.body.next_fx_time;
         object.active_body_ledger.last_damage_fx_done = saved.body.last_fx;
-        object.target_location = saved.target_position;
+        object.targeting.target_location = saved.target_position;
         object.status.is_aiming_weapon = saved.aiming_weapon;
         object.status.is_firing_weapon = saved.firing_weapon;
-        object.passengers.passengers_allowed_to_fire = saved.passengers_allowed_to_fire;
+        object.transit.passengers.passengers_allowed_to_fire = saved.passengers_allowed_to_fire;
         saved.body.apply(object);
-        object.passengers.open_contain_rally_point = saved.open_contain_rally;
+        object.transit.passengers.open_contain_rally_point = saved.open_contain_rally;
     }
     for id in &ids {
         let saved = &snapshot.objects[id].lifecycle.runtime;
@@ -471,9 +471,9 @@ pub(super) fn apply(snapshot: &WorldSnapshot, game_logic: &mut GameLogic) -> Sav
                 .objects
                 .get_mut(id)
                 .expect("validated saved Object owner")
-                .collapse.structure_topple_data = None;
+                .display.collapse.structure_topple_data = None;
         }
-        game_logic.objects.get_mut(id).expect("validated saved Object owner").loose =
+        game_logic.objects.get_mut(id).expect("validated saved Object owner").motion.loose =
             saved.loose.map(Box::new);
     }
     for id in ids {
@@ -508,62 +508,62 @@ fn apply_clocks(game_logic: &mut GameLogic, id: ObjectId, entry: &ObjectRuntimeS
     if let Some(object) = game_logic.objects.get_mut(&id) {
         object.core.script_targetable = entry.script_targetable;
         object.status.masked = entry.masked;
-        object.bonuses.nationalism = entry.nationalism;
-        object.bonuses.fanaticism = entry.fanaticism;
+        object.armament.bonuses.nationalism = entry.nationalism;
+        object.armament.bonuses.fanaticism = entry.fanaticism;
         object.core.selectable = entry.selectable;
         object.core.single_use_command_used = entry.single_use_command_used;
         object.orders.ai_attitude = entry.ai_attitude;
-        object.appearance.custom_indicator_color = entry.custom_indicator_color;
-        object.vision.vision_range = entry.vision_range;
-        object.vision.shroud_clearing_range = entry.shroud_clearing_range;
-        object.vision.shroud_range = entry.shroud_range;
-        object.firing.pre_attack_ready_at = entry.pre_attack_ready_at;
-        object.firing.pre_attack_target = entry.pre_attack_target.map(ObjectId);
-        object.firing.consecutive_shot_target = entry.consecutive_shot_target.map(ObjectId);
-        object.firing.max_shots_to_fire = entry.max_shots_to_fire;
-        object.turret_ai.turret_angle_deg = entry.turret_angle_deg;
-        object.turret_ai.turret_pitch_deg = entry.turret_pitch_deg;
-        object.turret_ai.turret_idle_scan_next_frame = entry.turret_idle_scan_next_frame;
-        object.turret_ai.turret_idle_scanning = entry.turret_idle_scanning;
-        object.turret_ai.turret_idle_scan_desired_angle_deg =
+        object.display.appearance.custom_indicator_color = entry.custom_indicator_color;
+        object.sensors.vision.vision_range = entry.vision_range;
+        object.sensors.vision.shroud_clearing_range = entry.shroud_clearing_range;
+        object.sensors.vision.shroud_range = entry.shroud_range;
+        object.armament.firing.pre_attack_ready_at = entry.pre_attack_ready_at;
+        object.armament.firing.pre_attack_target = entry.pre_attack_target.map(ObjectId);
+        object.armament.firing.consecutive_shot_target = entry.consecutive_shot_target.map(ObjectId);
+        object.armament.firing.max_shots_to_fire = entry.max_shots_to_fire;
+        object.turrets.turret_ai.turret_angle_deg = entry.turret_angle_deg;
+        object.turrets.turret_ai.turret_pitch_deg = entry.turret_pitch_deg;
+        object.turrets.turret_ai.turret_idle_scan_next_frame = entry.turret_idle_scan_next_frame;
+        object.turrets.turret_ai.turret_idle_scanning = entry.turret_idle_scanning;
+        object.turrets.turret_ai.turret_idle_scan_desired_angle_deg =
             entry.turret_idle_scan_desired_angle_deg;
-        object.turret_ai.turret_idle_scan_index = entry.turret_idle_scan_index;
-        object.turret_ai.turret_holding = entry.turret_holding;
-        object.turret_ai.turret_hold_until_frame = entry.turret_hold_until_frame;
-        object.turret_ai.turret_idle_recentering = entry.turret_idle_recentering;
-        object.turret_ai.turret_mood_target = entry.turret_mood_target;
-        object.turret_ai.turret_target_id = entry.turret_target_id.map(ObjectId);
-        object.turret_ai.turret_force_attacking = entry.turret_force_attacking;
-        object.turret_ai.turret_enabled = entry.turret_enabled;
-        object.turret_ai.turret_substate = TurretSubState::from_ordinal(entry.turret_substate);
-        object.turret_ai.turret_rotating = entry.turret_rotating;
-        object.bonuses.solo = entry.weapon_bonus_solo;
-        object.bonuses.is_receiving_difficulty_bonus = entry.weapon_bonus_solo != 0;
-        object.passengers.exit_path_cursor =
+        object.turrets.turret_ai.turret_idle_scan_index = entry.turret_idle_scan_index;
+        object.turrets.turret_ai.turret_holding = entry.turret_holding;
+        object.turrets.turret_ai.turret_hold_until_frame = entry.turret_hold_until_frame;
+        object.turrets.turret_ai.turret_idle_recentering = entry.turret_idle_recentering;
+        object.turrets.turret_ai.turret_mood_target = entry.turret_mood_target;
+        object.turrets.turret_ai.turret_target_id = entry.turret_target_id.map(ObjectId);
+        object.turrets.turret_ai.turret_force_attacking = entry.turret_force_attacking;
+        object.turrets.turret_ai.turret_enabled = entry.turret_enabled;
+        object.turrets.turret_ai.turret_substate = TurretSubState::from_ordinal(entry.turret_substate);
+        object.turrets.turret_ai.turret_rotating = entry.turret_rotating;
+        object.armament.bonuses.solo = entry.weapon_bonus_solo;
+        object.armament.bonuses.is_receiving_difficulty_bonus = entry.weapon_bonus_solo != 0;
+        object.transit.passengers.exit_path_cursor =
             generals_sim::containment_exit::ExitPathCursor::from_saved(entry.which_exit_path);
-        object.appearance.cheer_timer = entry.cheer_timer;
+        object.display.appearance.cheer_timer = entry.cheer_timer;
         set_object_special_cheering(object, entry.special_cheering);
-        for (state, targets) in object.firing.weapon_instances.iter_mut().zip(&entry.weapon_scatter_targets) {
+        for (state, targets) in object.armament.firing.weapon_instances.iter_mut().zip(&entry.weapon_scatter_targets) {
             state.restore_scatter_targets(targets.clone());
         }
-        object.bonuses.horde = entry.weapon_bonus_horde;
-        object.bonuses.enthusiastic = entry.weapon_bonus_enthusiastic;
-        object.bonuses.subliminal = entry.weapon_bonus_subliminal;
-        object.appearance.safe_occlusion_frame = entry.safe_occlusion_frame;
-        object.appearance.health_box_offset = entry.health_box_offset;
-        object.firing.last_fire_frame = entry.last_fire_frame;
+        object.armament.bonuses.horde = entry.weapon_bonus_horde;
+        object.armament.bonuses.enthusiastic = entry.weapon_bonus_enthusiastic;
+        object.armament.bonuses.subliminal = entry.weapon_bonus_subliminal;
+        object.display.appearance.safe_occlusion_frame = entry.safe_occlusion_frame;
+        object.display.appearance.health_box_offset = entry.health_box_offset;
+        object.armament.firing.last_fire_frame = entry.last_fire_frame;
         object.orders.is_recruitable = entry.is_recruitable;
-        object.collision.ignore_collisions_until_frame = entry.ignore_collisions_until_frame;
-        object.navigation.final_position = FinalPosition::new(
+        object.motion.collision.ignore_collisions_until_frame = entry.ignore_collisions_until_frame;
+        object.motion.navigation.final_position = FinalPosition::new(
             glam::Vec3::from_array(entry.final_position),
             entry.do_final_position,
         );
-        object.blocking.ignored_obstacle_id = entry.ignored_obstacle_id.map(ObjectId);
-        object.collision.can_path_through_units = entry.can_path_through_units;
+        object.motion.blocking.ignored_obstacle_id = entry.ignored_obstacle_id.map(ObjectId);
+        object.motion.collision.can_path_through_units = entry.can_path_through_units;
         object.orders.last_command_source = entry.last_command_source;
-        object.locomotor.selected_locomotor_definition = None;
+        object.motion.locomotor.selected_locomotor_definition = None;
         object
-            .locomotor.cur_locomotor_name
+            .motion.locomotor.cur_locomotor_name
             .clone_from(&entry.cur_locomotor_name);
         // Definition facts come from the receiving world; transferred
         // motion, arrival, and pose remain runtime state below.
@@ -572,30 +572,30 @@ fn apply_clocks(game_logic: &mut GameLogic, id: ObjectId, entry: &ObjectRuntimeS
             // first; keep it through this definition reconstruction.
             let saved_width = (object.unit_ai_runtime.panic().is_some()
                 || object.unit_ai_runtime.guard_phase().is_some())
-            .then_some(object.locomotor.wander_width_factor);
+            .then_some(object.motion.locomotor.wander_width_factor);
             crate::game_logic::locomotor_bootstrap::apply_host_locomotor_template_facts(
                 object, &binding,
             );
             if let Some(width) = saved_width {
-                object.locomotor.wander_width_factor = width;
+                object.motion.locomotor.wander_width_factor = width;
             }
         }
         object.restore_saved_locomotor(entry.locomotor_upgrade, entry.cur_locomotor_set.clone());
         object.orders.is_panicking = entry.is_panicking;
-        object.locomotor.braking = entry.braking;
-        object.locomotor.max_lift = entry.max_lift;
-        object.locomotor.braking_factor = entry.braking_factor;
-        object.navigation.close_enough_dist = entry.close_enough_dist;
-        object.locomotor.donut_timer = entry.donut_timer;
-        object.locomotor.loco_preferred_height = entry.preferred_height;
-        object.locomotor.loco_preferred_height_damping = entry.preferred_height_damping;
+        object.motion.locomotor.braking = entry.braking;
+        object.motion.locomotor.max_lift = entry.max_lift;
+        object.motion.locomotor.braking_factor = entry.braking_factor;
+        object.motion.navigation.close_enough_dist = entry.close_enough_dist;
+        object.motion.locomotor.donut_timer = entry.donut_timer;
+        object.motion.locomotor.loco_preferred_height = entry.preferred_height;
+        object.motion.locomotor.loco_preferred_height_damping = entry.preferred_height_damping;
         apply_loco_flags(object, entry.loco_flags);
-        object.locomotor.horizontal_stepped_frame = entry.horizontal_stepped_frame;
-        object.locomotor.maintain_pos = entry.maintain_pos.map(glam::Vec3::from_array);
-        object.locomotor.wander_angle_offset = entry.wander_angle_offset;
-        object.locomotor.wander_offset_increment = entry.wander_offset_increment;
-        object.locomotor.locomotor_surfaces = entry.valid_locomotor_surfaces;
-        object.locomotor.downhill_only = entry.downhill_only;
+        object.motion.locomotor.horizontal_stepped_frame = entry.horizontal_stepped_frame;
+        object.motion.locomotor.maintain_pos = entry.maintain_pos.map(glam::Vec3::from_array);
+        object.motion.locomotor.wander_angle_offset = entry.wander_angle_offset;
+        object.motion.locomotor.wander_offset_increment = entry.wander_offset_increment;
+        object.motion.locomotor.locomotor_surfaces = entry.valid_locomotor_surfaces;
+        object.motion.locomotor.downhill_only = entry.downhill_only;
     }
 }
 
@@ -623,35 +623,35 @@ fn pack_loco_flags(object: &Object) -> u16 {
         }
     };
     // C++ LocoFlag order (Locomotor.h:397-408).
-    set(0, object.locomotor.is_braking);
-    set(1, object.navigation.allow_invalid_position);
-    set(2, object.locomotor.maintain_pos_valid);
-    set(3, object.locomotor.precise_z_pos);
-    set(4, object.locomotor.no_slow_down_as_approaching_dest);
-    set(5, object.surface.over_water);
-    set(6, object.locomotor.ultra_accurate);
-    set(7, object.locomotor.moving_backwards);
-    set(8, object.locomotor.doing_three_point_turn);
-    set(9, object.locomotor.is_climbing);
-    set(10, object.navigation.close_enough_dist_3d);
-    set(11, object.locomotor.wander_offset_increasing);
+    set(0, object.motion.locomotor.is_braking);
+    set(1, object.motion.navigation.allow_invalid_position);
+    set(2, object.motion.locomotor.maintain_pos_valid);
+    set(3, object.motion.locomotor.precise_z_pos);
+    set(4, object.motion.locomotor.no_slow_down_as_approaching_dest);
+    set(5, object.motion.surface.over_water);
+    set(6, object.motion.locomotor.ultra_accurate);
+    set(7, object.motion.locomotor.moving_backwards);
+    set(8, object.motion.locomotor.doing_three_point_turn);
+    set(9, object.motion.locomotor.is_climbing);
+    set(10, object.motion.navigation.close_enough_dist_3d);
+    set(11, object.motion.locomotor.wander_offset_increasing);
     flags
 }
 
 fn apply_loco_flags(object: &mut Object, flags: u16) {
     let on = |bit: u32| flags & (1 << bit) != 0;
-    object.locomotor.is_braking = on(0);
-    object.navigation.allow_invalid_position = on(1);
-    object.locomotor.maintain_pos_valid = on(2);
-    object.locomotor.precise_z_pos = on(3);
-    object.locomotor.no_slow_down_as_approaching_dest = on(4);
-    object.surface.over_water = on(5);
-    object.locomotor.ultra_accurate = on(6);
-    object.locomotor.moving_backwards = on(7);
-    object.locomotor.doing_three_point_turn = on(8);
-    object.locomotor.is_climbing = on(9);
-    object.navigation.close_enough_dist_3d = on(10);
-    object.locomotor.wander_offset_increasing = on(11);
+    object.motion.locomotor.is_braking = on(0);
+    object.motion.navigation.allow_invalid_position = on(1);
+    object.motion.locomotor.maintain_pos_valid = on(2);
+    object.motion.locomotor.precise_z_pos = on(3);
+    object.motion.locomotor.no_slow_down_as_approaching_dest = on(4);
+    object.motion.surface.over_water = on(5);
+    object.motion.locomotor.ultra_accurate = on(6);
+    object.motion.locomotor.moving_backwards = on(7);
+    object.motion.locomotor.doing_three_point_turn = on(8);
+    object.motion.locomotor.is_climbing = on(9);
+    object.motion.navigation.close_enough_dist_3d = on(10);
+    object.motion.locomotor.wander_offset_increasing = on(11);
 }
 
 fn special_cheering_mask() -> u128 {

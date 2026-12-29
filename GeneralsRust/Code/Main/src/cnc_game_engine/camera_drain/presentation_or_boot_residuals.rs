@@ -13,9 +13,9 @@ impl CnCGameEngine {
         // Host UI/presentation residual helper.
         // Prefer freeze, then host-owned match mode residual, then boot GameLogic.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
-            return pres.game_mode;
+            return pres.match_info.game_mode;
         }
-        if let Some(mode) = self.host_match_game_mode {
+        if let Some(mode) = self.match_view.game_mode {
             return mode;
         }
         // Fail-closed boot default (menu/shell).
@@ -23,14 +23,14 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn ensure_train_producer(&mut self) {
-        if self.host_match_local_barracks_ids.is_none() {
+        if self.local.local_barracks_ids.is_none() {
             self.host_refresh_local_train_producer();
         }
     }
 
     pub(in crate::cnc_game_engine) fn host_refresh_local_train_producer(&mut self) {
         let team = self
-            .host_match_local_team
+            .match_view.local_team
             .or_else(|| {
                 self.last_presentation_frame
                     .as_ref()
@@ -81,111 +81,111 @@ impl CnCGameEngine {
         barracks.sort_by_key(|id| id.0);
         any.sort_by_key(|id| id.0);
         unfinished.sort_by_key(|id| id.0);
-        self.host_match_local_barracks_ids = Some(barracks);
-        self.host_match_local_producer_ids = Some(any);
-        self.host_match_local_unfinished_producer_ids = Some(unfinished);
-        self.host_match_local_team_sample_pos = sample;
+        self.local.local_barracks_ids = Some(barracks);
+        self.local.local_producer_ids = Some(any);
+        self.local.local_unfinished_producer_ids = Some(unfinished);
+        self.match_view.local_team_sample_pos = sample;
     }
 
     pub(in crate::cnc_game_engine) fn host_refresh_match_sim_from_logic(&mut self) {
         // Prefer presentation freeze for sim timing + replay/team when live.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
-            self.host_match_visual_speed = Some(pres.visual_speed_multiplier);
-            self.host_match_time_frozen = Some(pres.time_frozen_for_simulation);
-            self.host_match_total_play_time = Some(pres.total_play_time_seconds);
-            self.host_match_logic_frame = Some(pres.frame.0);
-            self.host_match_logic_steps = Some((
-                pres.logic_steps_run,
-                pres.logic_steps_budget_hit,
-                pres.logic_steps_accumulated_seconds,
+            self.match_view.visual_speed = Some(pres.timing.visual_speed_multiplier);
+            self.match_view.time_frozen = Some(pres.timing.time_frozen_for_simulation);
+            self.match_view.total_play_time = Some(pres.match_info.total_play_time_seconds);
+            self.match_view.logic_frame = Some(pres.frame.0);
+            self.match_view.logic_steps = Some((
+                pres.timing.logic_steps_run,
+                pres.timing.logic_steps_budget_hit,
+                pres.timing.logic_steps_accumulated_seconds,
             ));
-            self.host_match_in_replay = Some(pres.in_replay_game);
-            self.host_match_local_player_id = Some(self.current_player_id);
-            self.host_match_in_shell = Some(false);
-            self.host_match_local_team = Some(pres.local_team);
+            self.match_view.in_replay = Some(pres.match_info.in_replay_game);
+            self.match_view.local_player_id = Some(self.current_player_id);
+            self.match_view.in_shell = Some(false);
+            self.match_view.local_team = Some(pres.local.team);
             // AI difficulty residual from freeze (no get_difficulty dual-read).
-            self.host_match_ai_difficulty = Some(pres.ai_difficulty);
+            self.match_view.ai_difficulty = Some(pres.match_info.ai_difficulty);
         } else {
             // Cold residual after match-start — keep prior tick stamp or
             // fail-closed zeros until presentation seed / next update snapshot. No live probe.
-            self.host_match_visual_speed = self.host_match_visual_speed.or(Some(1.0));
-            self.host_match_time_frozen = Some(self.game_paused);
-            self.host_match_total_play_time = self.host_match_total_play_time.or(Some(0.0));
-            self.host_match_logic_frame = self.host_match_logic_frame.or(Some(0));
-            self.host_match_logic_steps = self.host_match_logic_steps.or(Some((0, false, 0.0)));
-            self.host_match_in_replay = Some(false);
-            self.host_match_local_player_id = Some(self.current_player_id);
-            self.host_match_in_shell = Some(false);
-            self.host_match_local_team = Some(crate::game_logic::Team::USA);
+            self.match_view.visual_speed = self.match_view.visual_speed.or(Some(1.0));
+            self.match_view.time_frozen = Some(self.pause.game_paused);
+            self.match_view.total_play_time = self.match_view.total_play_time.or(Some(0.0));
+            self.match_view.logic_frame = self.match_view.logic_frame.or(Some(0));
+            self.match_view.logic_steps = self.match_view.logic_steps.or(Some((0, false, 0.0)));
+            self.match_view.in_replay = Some(false);
+            self.match_view.local_player_id = Some(self.current_player_id);
+            self.match_view.in_shell = Some(false);
+            self.match_view.local_team = Some(crate::game_logic::Team::USA);
         }
         // Diplomacy / template / sciences host.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
-            self.host_match_diplomacy_players
+            self.match_view.diplomacy_players
                 .get_or_insert_with(Vec::new)
                 .clone_from(&pres.players);
-            self.host_match_known_template_names = Some(std::sync::Arc::clone(&pres.known_template_names));
+            self.match_view.known_template_names = Some(std::sync::Arc::clone(&pres.hud.known_template_names));
             // Sciences residual from freeze only (no player_unlocked dual-read).
             let sciences = self
-                .host_match_unlocked_sciences
+                .match_view.unlocked_sciences
                 .get_or_insert_with(|| std::collections::HashMap::with_capacity(pres.players.len().max(1)));
             sciences.clear();
-            sciences.insert(pres.local_player_id, pres.local_unlocked_sciences.clone());
+            sciences.insert(pres.local.player_id, pres.local.unlocked_sciences.clone());
             for p in &pres.players {
                 sciences.entry(p.id).or_insert_with(Vec::new);
             }
         } else {
             // Cold residual fail-closed (boot_player_info already residual-only).
-            self.host_match_diplomacy_players = Some(Vec::new());
-            self.host_match_known_template_names = Some(Default::default());
-            self.host_match_unlocked_sciences = Some(std::collections::HashMap::new());
+            self.match_view.diplomacy_players = Some(Vec::new());
+            self.match_view.known_template_names = Some(Default::default());
+            self.match_view.unlocked_sciences = Some(std::collections::HashMap::new());
         }
         // Only auto-target training needs the sorted producer lists. Expire
         // all four together on publication, including when the world changes.
-        self.host_match_local_barracks_ids = None;
-        self.host_match_local_producer_ids = None;
-        self.host_match_local_unfinished_producer_ids = None;
-        self.host_match_local_team_sample_pos = None;
+        self.local.local_barracks_ids = None;
+        self.local.local_producer_ids = None;
+        self.local.local_unfinished_producer_ids = None;
+        self.match_view.local_team_sample_pos = None;
         // Skirmish host is never multiplayer (no dual-read).
-        self.host_match_in_multiplayer = Some(false);
+        self.match_view.in_multiplayer = Some(false);
         // Stamp world bounds (freeze first).
         if let Some(pres) = self.last_presentation_frame.as_ref() {
-            self.host_match_world_bounds = Some(pres.world_env.world_bounds_vec3());
-        } else if let Some(b) = self.host_match_world_bounds {
+            self.match_view.world_bounds = Some(pres.world_env.world_bounds_vec3());
+        } else if let Some(b) = self.match_view.world_bounds {
             let _ = b; // keep prior stamp
         } else {
             // Cold residual fail-closed.
-            self.host_match_world_bounds = Some((glam::Vec3::ZERO, glam::Vec3::ZERO));
+            self.match_view.world_bounds = Some((glam::Vec3::ZERO, glam::Vec3::ZERO));
         }
         // Stamp first-opponent residual from diplomacy residual only.
         let local = self
-            .host_match_local_player_id
+            .match_view.local_player_id
             .unwrap_or(self.current_player_id);
-        if let Some(players) = self.host_match_diplomacy_players.as_ref() {
-            self.host_match_first_opponent_id =
+        if let Some(players) = self.match_view.diplomacy_players.as_ref() {
+            self.match_view.first_opponent_id =
                 Some(players.iter().find(|p| p.id != local).map(|p| p.id));
         } else if let Some(pres) = self.last_presentation_frame.as_ref() {
-            self.host_match_first_opponent_id =
+            self.match_view.first_opponent_id =
                 Some(pres.players.iter().find(|p| p.id != local).map(|p| p.id));
         } else {
             // Cold residual fail-closed.
-            self.host_match_first_opponent_id = Some(None);
+            self.match_view.first_opponent_id = Some(None);
         }
         // Removed Wave 855 clear that wiped camera/mp/bounds/opponent stamps.
         // Stamp match outcome residuals from freeze (or clear when none).
         if let Some(pres) = self.last_presentation_frame.as_ref() {
-            self.host_match_over = Some(pres.match_over);
-            self.host_match_victory_label.clone_from(&pres.victory_label);
-            self.host_match_victory_summary.clone_from(&pres.victory_summary);
-            if pres.match_over {
-                self.host_match_victory_winner = Some(pres.victory_winner_id());
+            self.match_view.over = Some(pres.match_info.match_over);
+            self.match_view.victory_label.clone_from(&pres.match_info.victory_label);
+            self.match_view.victory_summary.clone_from(&pres.match_info.victory_summary);
+            if pres.match_info.match_over {
+                self.match_view.victory_winner = Some(pres.victory_winner_id());
             } else {
-                self.host_match_victory_winner = None;
+                self.match_view.victory_winner = None;
             }
         }
         // An installed freeze owns the match selection residual, including
         // an empty deselect. The engine list is only the boot residual.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
-            let dst = self.host_match_selected_ids.get_or_insert_with(Vec::new);
+            let dst = self.local.selected_ids.get_or_insert_with(Vec::new);
             if !pres.selected.is_empty() {
                 dst.clone_from(&pres.selected);
             } else {
@@ -197,32 +197,32 @@ impl CnCGameEngine {
                         .map(|o| o.id),
                 );
             }
-        } else if !self.selected_objects.is_empty() {
-            self.host_match_selected_ids
+        } else if !self.selection.selected_objects.is_empty() {
+            self.local.selected_ids
                 .get_or_insert_with(Vec::new)
-                .clone_from(&self.selected_objects);
+                .clone_from(&self.selection.selected_objects);
         }
         // Purchasable science residual fail-closed (no can_purchase dual-read).
         {
             let mut map = std::collections::HashMap::new();
-            if let Some(players) = self.host_match_diplomacy_players.as_ref() {
+            if let Some(players) = self.match_view.diplomacy_players.as_ref() {
                 for p in players {
                     map.insert(p.id, std::collections::HashSet::new());
                 }
             }
-            self.host_match_purchasable_sciences = Some(map);
+            self.local.purchasable_sciences = Some(map);
         }
         // Local science purchase points from freeze only.
-        self.host_match_local_science_purchase_points =
+        self.local.local_science_purchase_points =
             Some(if let Some(frame) = self.last_presentation_frame.as_ref() {
                 frame.local_science_purchase_points()
             } else {
                 0
             });
         // Local supplies residual from freeze only.
-        self.host_match_local_supplies =
+        self.local.local_supplies =
             Some(if let Some(frame) = self.last_presentation_frame.as_ref() {
-                frame.local_supplies as u32
+                frame.local.supplies as u32
             } else {
                 0
             });
@@ -242,9 +242,9 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn presentation_or_boot_time_frozen(&self) -> bool {
         // Presentation freeze owns time-frozen residual when installed.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
-            return pres.time_frozen_for_simulation;
+            return pres.timing.time_frozen_for_simulation;
         }
-        if let Some(v) = self.host_match_time_frozen {
+        if let Some(v) = self.match_view.time_frozen {
             return v;
         }
         // Fail-closed boot default (no dual-read).
@@ -258,13 +258,13 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn presentation_or_boot_total_play_time(&self) -> f32 {
         // Presentation freeze owns total play-time residual when installed.
         if let Some(pres) = self
-            .render_pipeline
+            .render.render_pipeline
             .presentation_frame()
             .or(self.last_presentation_frame.as_deref())
         {
-            return pres.total_play_time_seconds;
+            return pres.match_info.total_play_time_seconds;
         }
-        if let Some(v) = self.host_match_total_play_time {
+        if let Some(v) = self.match_view.total_play_time {
             return v;
         }
         // Fail-closed boot default (no dual-read).
@@ -293,11 +293,11 @@ impl CnCGameEngine {
         // Presentation freeze owns script message residual when installed.
         // No live take drain dual-read; boot fail-closed empty.
         if let Some(pres) = self
-            .render_pipeline
+            .render.render_pipeline
             .presentation_frame()
             .or(self.last_presentation_frame.as_deref())
         {
-            return pres.new_script_messages.clone();
+            return pres.messages.new_script_messages.clone();
         }
         // Fail-closed boot default.
         Vec::new()
@@ -306,9 +306,9 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn presentation_or_boot_local_player_id(&self) -> Option<u32> {
         // Presentation freeze owns local player id residual when installed.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
-            return Some(pres.local_player_id);
+            return Some(pres.local.player_id);
         }
-        if let Some(id) = self.host_match_local_player_id {
+        if let Some(id) = self.match_view.local_player_id {
             return Some(id);
         }
         // Host current_player_id (no GameLogic dual-read).
@@ -325,11 +325,11 @@ impl CnCGameEngine {
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             let freeze = pres.world_env.map_name.as_str();
             if matches!(
-                self.current_state,
+                self.transition.current_state,
                 GameState::InGame | GameState::Paused | GameState::Loading
             ) && Self::map_name_is_shell(freeze)
             {
-                if let Some(host) = self.host_match_map_name.as_ref() {
+                if let Some(host) = self.match_view.map_name.as_ref() {
                     // Warm residual wins (even if shell) with no live dual-read.
                     return host.clone();
                 }
@@ -338,7 +338,7 @@ impl CnCGameEngine {
             }
             return freeze.to_owned();
         }
-        if let Some(host) = self.host_match_map_name.as_ref() {
+        if let Some(host) = self.match_view.map_name.as_ref() {
             return host.clone();
         }
         // Fail-closed boot default (no dual-read).
@@ -353,9 +353,9 @@ impl CnCGameEngine {
     ) -> crate::ai::AIDifficulty {
         // Presentation freeze owns AI difficulty residual when installed.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
-            return pres.ai_difficulty;
+            return pres.match_info.ai_difficulty;
         }
-        if let Some(d) = self.host_match_ai_difficulty {
+        if let Some(d) = self.match_view.ai_difficulty {
             return d;
         }
         // Fail-closed boot default (no dual-read).
@@ -368,9 +368,9 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn presentation_or_boot_in_replay_game(&self) -> bool {
         // Presentation freeze owns replay-mode residual when installed.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
-            return pres.in_replay_game;
+            return pres.match_info.in_replay_game;
         }
-        if let Some(v) = self.host_match_in_replay {
+        if let Some(v) = self.match_view.in_replay {
             return v;
         }
         // Fail-closed boot default (no dual-read).
@@ -388,7 +388,7 @@ impl CnCGameEngine {
         if let Some(frame) = self.last_presentation_frame.as_ref() {
             return frame.players.clone();
         }
-        if let Some(players) = self.host_match_diplomacy_players.as_ref() {
+        if let Some(players) = self.match_view.diplomacy_players.as_ref() {
             return players.clone();
         }
         // Fail-closed boot default (no dual-read). Diplomacy residual is
@@ -404,7 +404,7 @@ impl CnCGameEngine {
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             return pres.frame.0;
         }
-        if let Some(v) = self.host_match_logic_frame {
+        if let Some(v) = self.match_view.logic_frame {
             return v;
         }
         // Fail-closed boot default (no dual-read).
@@ -428,12 +428,12 @@ impl CnCGameEngine {
         // Presentation freeze owns fixed-step diagnostics residual when installed.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             return (
-                pres.logic_steps_run,
-                pres.logic_steps_budget_hit,
-                pres.logic_steps_accumulated_seconds,
+                pres.timing.logic_steps_run,
+                pres.timing.logic_steps_budget_hit,
+                pres.timing.logic_steps_accumulated_seconds,
             );
         }
-        if let Some(v) = self.host_match_logic_steps {
+        if let Some(v) = self.match_view.logic_steps {
             return v;
         }
         // Fail-closed boot default (no dual-read).
@@ -450,7 +450,7 @@ impl CnCGameEngine {
             return pres.has_template_name(name);
         }
         // Warm host residual is fail-closed (no live dual-read on miss).
-        if let Some(names) = self.host_match_known_template_names.as_ref() {
+        if let Some(names) = self.match_view.known_template_names.as_ref() {
             return names.binary_search_by(|s| s.as_str().cmp(name)).is_ok()
                 || names.iter().any(|n| n.eq_ignore_ascii_case(name));
         }
@@ -462,7 +462,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn host_ensure_golden_ranger_template(&mut self) {
         // Mid-command host insert (callers must opt in).
         // Prefer residual template table when warm (no live dual-read on hit).
-        if let Some(names) = self.host_match_known_template_names.as_ref() {
+        if let Some(names) = self.match_view.known_template_names.as_ref() {
             if names
                 .binary_search_by(|s| s.as_str().cmp("GoldenRanger"))
                 .is_ok()
@@ -480,7 +480,7 @@ impl CnCGameEngine {
         let mut tpl = crate::game_logic::ThingTemplate::new("GoldenRanger");
         tpl.set_health(120.0);
         tpl.set_cost(100, 0);
-        tpl.build_time = 0.05;
+        tpl.construction.build_time = 0.05;
         tpl.add_kind_of(crate::game_logic::KindOf::Infantry);
         tpl.add_kind_of(crate::game_logic::KindOf::Selectable);
         tpl.add_kind_of(crate::game_logic::KindOf::Attackable);
@@ -497,7 +497,7 @@ impl CnCGameEngine {
     #[inline]
     pub(in crate::cnc_game_engine) fn host_stamp_known_template_name(&mut self, name: &str) {
         let entry = std::sync::Arc::make_mut(
-            self.host_match_known_template_names
+            self.match_view.known_template_names
                 .get_or_insert_with(Default::default),
         );
         if let Err(i) = entry.binary_search_by(|s| s.as_str().cmp(name)) {
@@ -532,13 +532,13 @@ impl CnCGameEngine {
                 return true;
             }
             // Freeze lag miss uses host residual only (no dual-read).
-            if let Some(names) = self.host_match_known_template_names.as_ref() {
+            if let Some(names) = self.match_view.known_template_names.as_ref() {
                 return names.binary_search_by(|s| s.as_str().cmp(name)).is_ok()
                     || names.iter().any(|n| n.eq_ignore_ascii_case(name));
             }
             return false;
         }
-        if let Some(names) = self.host_match_known_template_names.as_ref() {
+        if let Some(names) = self.match_view.known_template_names.as_ref() {
             return names.binary_search_by(|s| s.as_str().cmp(name)).is_ok()
                 || names.iter().any(|n| n.eq_ignore_ascii_case(name));
         }

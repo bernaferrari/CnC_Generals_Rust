@@ -228,13 +228,13 @@ mod tests {
     #[test]
     fn flat_object_json_restores_components_and_resets_transient_draw_state() {
         let mut actor = Object::new(ThingTemplate::new("Ranger"), ObjectId(7), Team::USA);
-        actor.physics.motive_force_expires = 83;
+        actor.motion.physics.motive_force_expires = 83;
         actor.orders.is_recruitable = false;
-        actor.firing.max_shots_to_fire = 2;
-        actor.firing.last_fire_frame = 42;
-        actor.appearance.drawable_explicit_opacity = 0.5;
-        actor.visuals.has_drawable = false;
-        actor.visuals.visual_draw_state_revision = 11;
+        actor.armament.firing.max_shots_to_fire = 2;
+        actor.armament.firing.last_fire_frame = 42;
+        actor.display.appearance.drawable_explicit_opacity = 0.5;
+        actor.display.visuals.has_drawable = false;
+        actor.display.visuals.visual_draw_state_revision = 11;
 
         let mut json = serde_json::to_value(&actor).unwrap();
         assert_eq!(json["motive_force_expires"], 83);
@@ -250,13 +250,13 @@ mod tests {
         fields.remove("is_recruitable");
         fields.remove("max_shots_to_fire");
         let restored: Object = serde_json::from_value(json).unwrap();
-        assert_eq!(restored.physics.motive_force_expires, 83);
+        assert_eq!(restored.motion.physics.motive_force_expires, 83);
         assert!(restored.orders.is_recruitable);
-        assert_eq!(restored.firing.max_shots_to_fire, -1);
-        assert_eq!(restored.firing.last_fire_frame, 42);
-        assert_eq!(restored.appearance.drawable_explicit_opacity, 0.5);
-        assert!(restored.visuals.has_drawable);
-        assert_eq!(restored.visuals.visual_draw_state_revision, 0);
+        assert_eq!(restored.armament.firing.max_shots_to_fire, -1);
+        assert_eq!(restored.armament.firing.last_fire_frame, 42);
+        assert_eq!(restored.display.appearance.drawable_explicit_opacity, 0.5);
+        assert!(restored.display.visuals.has_drawable);
+        assert_eq!(restored.display.visuals.visual_draw_state_revision, 0);
 
         // The transport can use model conditions above bit 63. Exercise
         // the JSON stream directly because Value only stores u64 integers.

@@ -3,7 +3,7 @@ use crate::game_logic::{GameLogic, ObjectId, Player, Team, ThingTemplate};
 use glam::Vec3;
 
 fn configure_grid(world: &mut GameLogic) {
-    let services = world.world_services.clone();
+    let services = world.services.world_services.clone();
     let mut shroud = services.shroud().lock().unwrap();
     shroud
         .init_shroud_grid_at_origin_with_cell_size([0.0, 0.0], 2000.0, 2000.0, 40.0)
@@ -15,10 +15,10 @@ fn world(position: Vec3) -> (GameLogic, ObjectId) {
     world.add_player(Player::new(0, Team::USA, "CloneAttachmentOwner", true));
     configure_grid(&mut world);
     let mut template = ThingTemplate::new("RuntimeAttachmentCloneProbe");
-    template.sight_range = 40.0;
-    template.shroud_clearing_range = 40.0;
-    template.build_cost.supplies = 50;
-    world.templates.insert(template.name.clone(), template);
+    template.vision.sight_range = 40.0;
+    template.vision.shroud_clearing_range = 40.0;
+    template.construction.build_cost.supplies = 50;
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object_for_player("RuntimeAttachmentCloneProbe", 0, position)
         .unwrap();
@@ -30,7 +30,7 @@ fn partition_bytes(world: &GameLogic) -> Vec<u8> {
 }
 fn cash_value(world: &GameLogic, position: Vec3) -> u32 {
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -130,10 +130,10 @@ fn actual_clone_admission_rebinds_runtime_attachments_with_new_birth_and_clean_s
         source
             .host_object(id)
             .unwrap()
-            .vision.partition_last_affect_applied
+            .sensors.vision.partition_last_affect_applied
     );
     let copied = source.host_object(id).unwrap().clone();
-    let old_birth = copied.visual_draw_identity_token.clone();
+    let old_birth = copied.display.visual_draw_identity_token.clone();
     let mut receiver = GameLogic::new();
     receiver.add_player(Player::new(0, Team::USA, "CloneReceiver", true));
     configure_grid(&mut receiver);
@@ -142,9 +142,9 @@ fn actual_clone_admission_rebinds_runtime_attachments_with_new_birth_and_clean_s
     assert!(!admitted.partition_namespace.is_detached_clone());
     assert!(!std::sync::Arc::ptr_eq(
         &old_birth,
-        &admitted.visual_draw_identity_token
+        &admitted.display.visual_draw_identity_token
     ));
-    assert!(!admitted.vision.partition_last_affect_applied);
+    assert!(!admitted.sensors.vision.partition_last_affect_applied);
     receiver.set_fixture_object_position(id, Vec3::new(550.0, 0.0, 570.0));
     receiver.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     assert_eq!(
@@ -187,19 +187,19 @@ fn encoded_lifecycle_continuation_moves_same_birth_attachment_rights_without_tou
     let peer_partition = partition_bytes(&peer);
     let peer_trigger = trigger_bytes(&peer);
     let partition_before = partition_bytes(&owner);
-    let generation = owner.host_object(id).unwrap().visual_object_generation;
+    let generation = owner.host_object(id).unwrap().display.visual_object_generation;
     let identity = owner
         .host_object(id)
         .unwrap()
-        .visual_draw_identity_token
+        .display.visual_draw_identity_token
         .clone();
     let saved = SnapshotBuilder::new().create_world_snapshot(&owner).unwrap();
     let decoded = WorldSnapshot::from_bytes(&saved.to_bytes().unwrap()).unwrap();
     apply_world_lifecycle(&decoded, &mut owner).unwrap();
     let installed = owner.host_object(id).unwrap();
-    assert_eq!(installed.visual_object_generation, generation);
+    assert_eq!(installed.display.visual_object_generation, generation);
     assert!(std::sync::Arc::ptr_eq(
-        &installed.visual_draw_identity_token,
+        &installed.display.visual_draw_identity_token,
         &identity
     ));
     assert!(!installed.partition_namespace.is_detached_clone());

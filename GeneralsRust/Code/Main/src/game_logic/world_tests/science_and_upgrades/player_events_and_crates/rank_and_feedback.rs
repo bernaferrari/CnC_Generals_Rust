@@ -26,7 +26,7 @@ fn run_rank_script(world: &mut GameLogic, action: generals_sim::scripting::progr
 
 /// Admit authored Rank.ini rows into one world's own CommonServices.
 fn admit_rank_rows(world: &GameLogic, skill_points: &[i32]) {
-    let mut gameplay = world.world_services.common().ini.gameplay_defs.write();
+    let mut gameplay = world.services.world_services.common().ini.gameplay_defs.write();
     let ranks = &mut gameplay.rank;
     ranks.init();
     for &skill in skill_points {
@@ -85,8 +85,8 @@ fn skill_awards_read_each_worlds_authored_rank_catalog() {
     let b = PresentationFrame::try_build_from_logic(&mut second, 0).unwrap();
     assert_eq!((a.local_rank_level(), a.local_skill_points(), a.local_science_purchase_points()), (3, 200, first_spp));
     assert_eq!((b.local_rank_level(), b.local_skill_points(), b.local_science_purchase_points()), (4, 9000, second_spp));
-    assert_eq!(a.local_cash_bounty_percent, 0.35);
-    assert_eq!(b.local_cash_bounty_percent, 0.2);
+    assert_eq!(a.local.cash_bounty_percent, 0.35);
+    assert_eq!(b.local.cash_bounty_percent, 0.2);
 
     // Explicit set clamps to the receiving world's rank count.
     assert!(first.set_player_rank_level(0, 1));
@@ -117,7 +117,7 @@ fn script_rank_caps_stay_with_the_driving_match() {
     let mut first = GameLogic::new();
     let mut second = GameLogic::new();
     for world in [&mut first, &mut second] {
-        world.scripts_loaded = true;
+        world.scenario.scripts_loaded = true;
         admit_retail_ranks(world);
         world.add_player(Player::new(0, Team::USA, "Local", true));
     }
@@ -181,7 +181,7 @@ fn script_set_rank_level_plays_eva_general_level_up() {
         Parameter, ParameterType, ScriptAction, ScriptActionType,
     };
     let mut logic = GameLogic::new();
-    logic.scripts_loaded = true;
+    logic.scenario.scripts_loaded = true;
     let store = game_engine::common::rts::science::ScienceStore::new_owned();
     let facts = std::sync::Arc::new(
         game_engine::common::rts::science::ScienceNameFacts::from_store(&store),
@@ -191,7 +191,7 @@ fn script_set_rank_level_plays_eva_general_level_up() {
     ).unwrap();
     logic.admit_receiving_module_content(content).unwrap();
     {
-        let mut gameplay = logic.world_services.common().ini.gameplay_defs.write();
+        let mut gameplay = logic.services.world_services.common().ini.gameplay_defs.write();
         let ranks = &mut gameplay.rank;
         ranks.init();
         for skill in [0, 800, 1500] {
@@ -210,7 +210,7 @@ fn script_set_rank_level_plays_eva_general_level_up() {
         .add_parameter(Parameter::with_int(ParameterType::Int, 3))
         .unwrap();
     run_rank_script(&mut logic, action);
-    assert_eq!(logic.players.get(&0).expect("p").rank_level, 3);
+    assert_eq!(logic.roster.players.get(&0).expect("p").rank_level, 3);
     assert!(logic.observations.announcements.eva_general_level_up > 0);
     let events = logic.take_eva_requests();
     assert!(
@@ -354,9 +354,9 @@ fn eva_low_power_fires_when_local_energy_negative() {
     use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
-    logic.frame = 1;
-    if let Some(p) = logic.players.get_mut(&0) {
-        p.add_template_energy(-50, logic.frame);
+    logic.timing.frame = 1;
+    if let Some(p) = logic.roster.players.get_mut(&0) {
+        p.add_template_energy(-50, logic.timing.frame);
     }
     logic.update_eva_low_power();
     assert!(logic.eva_low_power_count() > 0);
@@ -366,21 +366,21 @@ fn eva_low_power_fires_when_local_energy_negative() {
         "{events:?}"
     );
     // Throttle: same frame window must not re-fire.
-    let before = logic.alerts.eva_low_power;
+    let before = logic.mission.alerts.eva_low_power;
     logic.update_eva_low_power();
-    assert_eq!(logic.alerts.eva_low_power, before);
+    assert_eq!(logic.mission.alerts.eva_low_power, before);
     // Recovery then re-edge.
-    if let Some(p) = logic.players.get_mut(&0) {
-        p.add_template_energy(60, logic.frame);
+    if let Some(p) = logic.roster.players.get_mut(&0) {
+        p.add_template_energy(60, logic.timing.frame);
     }
     logic.update_eva_low_power();
-    assert!(!logic.alerts.eva_low_power_active);
-    if let Some(p) = logic.players.get_mut(&0) {
-        p.remove_template_energy(11, logic.frame);
+    assert!(!logic.mission.alerts.eva_low_power_active);
+    if let Some(p) = logic.roster.players.get_mut(&0) {
+        p.remove_template_energy(11, logic.timing.frame);
     }
-    logic.frame = logic.alerts.eva_low_power_next_frame; // allow immediately after recovery edge
+    logic.timing.frame = logic.mission.alerts.eva_low_power_next_frame; // allow immediately after recovery edge
     logic.update_eva_low_power();
-    assert!(logic.alerts.eva_low_power > before);
+    assert!(logic.mission.alerts.eva_low_power > before);
 }
 
 #[test]
@@ -389,7 +389,7 @@ fn eva_insufficient_funds_on_production_spend_fail() {
     use generals_sim::eva::EvaEvent;
     let mut logic = GameLogic::new();
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Local", true));
-    if let Some(p) = logic.players.get_mut(&0) {
+    if let Some(p) = logic.roster.players.get_mut(&0) {
         p.resources.supplies = 0;
     }
     let mut barracks = ThingTemplate::new("AmericaBarracks");
@@ -397,11 +397,11 @@ fn eva_insufficient_funds_on_production_spend_fail() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    logic.templates.insert("AmericaBarracks".into(), barracks);
+    logic.definitions.templates.insert("AmericaBarracks".into(), barracks);
     let mut unit = ThingTemplate::new("AmericaInfantryRanger");
     unit.add_kind_of(KindOf::Infantry).set_health(100.0);
-    unit.build_cost.supplies = 500;
-    logic.templates.insert("AmericaInfantryRanger".into(), unit);
+    unit.construction.build_cost.supplies = 500;
+    logic.definitions.templates.insert("AmericaInfantryRanger".into(), unit);
     let bid = logic
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("b");
@@ -428,7 +428,7 @@ fn try_under_attack_event_base_eva_and_throttle() {
         .add_kind_of(KindOf::CommandCenter)
         .add_kind_of(KindOf::MpCountForVictory)
         .set_health(5000.0);
-    logic.templates.insert("AmericaCommandCenter".into(), st);
+    logic.definitions.templates.insert("AmericaCommandCenter".into(), st);
     let id = logic
         .create_object(
             "AmericaCommandCenter",
@@ -467,7 +467,7 @@ fn local_unit_death_queues_eva_unit_lost() {
     logic.add_player(crate::game_logic::Player::new(1, Team::GLA, "Enemy", false));
     let mut t = ThingTemplate::new("AmericaInfantryRanger");
     t.add_kind_of(KindOf::Infantry).set_health(100.0);
-    logic.templates.insert("AmericaInfantryRanger".into(), t);
+    logic.definitions.templates.insert("AmericaInfantryRanger".into(), t);
     let id = logic
         .create_object(
             "AmericaInfantryRanger",
@@ -485,7 +485,7 @@ fn local_unit_death_queues_eva_unit_lost() {
         glam::Vec3::ZERO,
         Some(Team::GLA),
     );
-    assert!(logic.unit_abilities.saboteur.eva_unit_lost >= 1);
+    assert!(logic.special_ops.unit_abilities.saboteur.eva_unit_lost >= 1);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::UnitLost),
@@ -500,9 +500,9 @@ fn local_unit_death_queues_eva_unit_lost() {
         "C++ Object.cpp:4601-4605 has no RADAR:UnitLost text, got {text:?}"
     );
     // C++ selfInflicted is sourceID == getID(), not same-faction team.
-    let before = logic.unit_abilities.saboteur.eva_unit_lost;
+    let before = logic.special_ops.unit_abilities.saboteur.eva_unit_lost;
     if let Some(obj) = logic.objects.get_mut(&id) {
-        obj.damage.last_damage_source = Some(id);
+        obj.condition.damage.last_damage_source = Some(id);
     }
     logic.try_eva_on_local_object_death(
         id,
@@ -514,7 +514,7 @@ fn local_unit_death_queues_eva_unit_lost() {
         glam::Vec3::ZERO,
         Some(Team::GLA),
     );
-    assert_eq!(logic.unit_abilities.saboteur.eva_unit_lost, before);
+    assert_eq!(logic.special_ops.unit_abilities.saboteur.eva_unit_lost, before);
 }
 
 #[test]
@@ -526,7 +526,7 @@ fn capture_records_academy_building_capture() {
         p.record_building_capture();
     }
     let p = logic
-        .players
+        .roster.players
         .values()
         .find(|p| p.team == Team::China)
         .expect("p");
@@ -544,7 +544,7 @@ fn hijack_queues_eva_vehicle_stolen_for_local_victim() {
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "Victim", true));
     let mut v = ThingTemplate::new("AmericaTankCrusader");
     v.add_kind_of(KindOf::Vehicle).set_health(400.0);
-    logic.templates.insert("AmericaTankCrusader".into(), v);
+    logic.definitions.templates.insert("AmericaTankCrusader".into(), v);
     let id = logic
         .create_object(
             "AmericaTankCrusader",
@@ -553,7 +553,7 @@ fn hijack_queues_eva_vehicle_stolen_for_local_victim() {
         )
         .expect("tank");
     logic.try_eva_vehicle_stolen(id);
-    assert_eq!(logic.bombs.car_bomb.eva_vehicle_stolen, 1);
+    assert_eq!(logic.weapons.bombs.car_bomb.eva_vehicle_stolen, 1);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::VehicleStolen),
@@ -572,7 +572,7 @@ fn capture_building_queues_eva_being_stolen_and_stolen() {
     b.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSPower)
         .set_health(500.0);
-    logic.templates.insert("AmericaPowerPlant".into(), b);
+    logic.definitions.templates.insert("AmericaPowerPlant".into(), b);
     let id = logic
         .create_object(
             "AmericaPowerPlant",
@@ -583,8 +583,8 @@ fn capture_building_queues_eva_being_stolen_and_stolen() {
     assert!(logic.is_object_locally_controlled(id));
     logic.try_eva_building_being_stolen(id);
     logic.try_eva_building_stolen(id);
-    assert_eq!(logic.unit_abilities.hero_abilities.eva_building_being_stolen, 1);
-    assert_eq!(logic.unit_abilities.hero_abilities.eva_building_stolen, 1);
+    assert_eq!(logic.special_ops.unit_abilities.hero_abilities.eva_building_being_stolen, 1);
+    assert_eq!(logic.special_ops.unit_abilities.hero_abilities.eva_building_stolen, 1);
     let events = logic.take_eva_requests();
     assert!(
         events.iter().any(|e| *e == EvaEvent::BuildingBeingStolen),

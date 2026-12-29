@@ -42,9 +42,9 @@ End
         None,
     );
 
-    assert_eq!(template.fire_weapon_when_damaged_behaviors.len(), 1);
-    assert_eq!(template.fire_weapon_when_dead_behaviors.len(), 1);
-    let damaged = &template.fire_weapon_when_damaged_behaviors[0];
+    assert_eq!(template.weapons.fire_weapon_when_damaged_behaviors.len(), 1);
+    assert_eq!(template.weapons.fire_weapon_when_dead_behaviors.len(), 1);
+    let damaged = &template.weapons.fire_weapon_when_damaged_behaviors[0];
     assert_eq!(damaged.module_source_index, 0);
     assert_eq!(damaged.module_tag.as_deref(), Some("ModuleTag_Damage"));
     assert!(damaged.starts_active);
@@ -68,7 +68,7 @@ End
             .all(|spec| spec.weapon_slot == TemporaryWeaponSlot::Primary)
     );
 
-    let dead = &template.fire_weapon_when_dead_behaviors[0];
+    let dead = &template.weapons.fire_weapon_when_dead_behaviors[0];
     assert_eq!(dead.module_source_index, 1);
     assert_eq!(dead.module_tag.as_deref(), Some("ModuleTag_Death"));
     assert!(!dead.starts_active);
@@ -88,7 +88,7 @@ End
     // ObjectSnapshot tail can preserve all eight C++ Weapon Xfers.
     assert!(
         template
-            .fire_weapon_when_damaged_behaviors
+            .weapons.fire_weapon_when_damaged_behaviors
             .iter()
             .all(|metadata| !metadata.runtime_specs().is_empty())
     );
@@ -100,7 +100,7 @@ fn exact_retail_catalogue_seed_preserves_curated_health_and_admits_authored_art(
     let mut curated = ThingTemplate::new("AmericaTankCrusader");
     curated.set_health(777.0).set_model("CuratedExactModel");
     logic
-        .templates
+        .definitions.templates
         .insert("AmericaTankCrusader".to_string(), curated);
 
     let mut retail_unit = ObjectDefinition::new("AmericaTankCrusader".to_string());
@@ -146,32 +146,32 @@ fn exact_retail_catalogue_seed_preserves_curated_health_and_admits_authored_art(
 
     assert_eq!(inserted, 2);
     let curated_after = logic
-        .templates
+        .definitions.templates
         .get("AmericaTankCrusader")
         .expect("curated template retained");
-    assert_eq!(curated_after.max_health, 777.0);
+    assert_eq!(curated_after.body.max_health, 777.0);
     assert_eq!(curated_after.model_name.as_deref(), Some("AVCrusader"));
     assert!((curated_after.asset_scale - 0.9).abs() < f32::EPSILON);
 
     let added = logic
-        .templates
+        .definitions.templates
         .get("AmericaTankPaladin")
         .expect("retail definition seeded");
-    assert_eq!(added.max_health, 600.0);
-    assert_eq!(added.build_cost.supplies, 1100);
+    assert_eq!(added.body.max_health, 600.0);
+    assert_eq!(added.construction.build_cost.supplies, 1100);
     assert_eq!(added.model_name.as_deref(), Some("AVPaladin"));
     assert!((added.asset_scale - 0.66).abs() < f32::EPSILON);
-    assert_eq!(added.primary_weapon_name.as_deref(), Some("PaladinTankGun"));
+    assert_eq!(added.weapons.primary_weapon_name.as_deref(), Some("PaladinTankGun"));
     assert_eq!(
-        added.secondary_weapon_name.as_deref(),
+        added.weapons.secondary_weapon_name.as_deref(),
         Some("PaladinPointDefenseLaser")
     );
     assert!(added.is_kind_of(KindOf::Vehicle));
     let ambient = logic
-        .templates
+        .definitions.templates
         .get("AmbientOnlyRetailAnchor")
         .expect("SoundAmbient-only map object is now a live template");
-    assert_eq!(ambient.sound_ambient.as_deref(), Some("AmbientWind"));
+    assert_eq!(ambient.audio.sound_ambient.as_deref(), Some("AmbientWind"));
     assert!(ambient.model_name.is_none());
 }
 
@@ -239,7 +239,7 @@ fn hand_authored_unit_templates_keep_their_verified_retail_w3d_identity() {
 
     for (template_name, expected_model) in expected_models {
         let template = logic
-            .templates
+            .definitions.templates
             .get(template_name)
             .unwrap_or_else(|| panic!("missing curated template {template_name}"));
         assert_eq!(
@@ -254,7 +254,7 @@ fn hand_authored_unit_templates_keep_their_verified_retail_w3d_identity() {
     // therefore retain the authored VEHICLE bit as well as AIRCRAFT.
     for template_name in ["USA_Raptor", "China_MiG", "China_Helix"] {
         let template = logic
-            .templates
+            .definitions.templates
             .get(template_name)
             .unwrap_or_else(|| panic!("missing curated aircraft {template_name}"));
         assert!(template.is_kind_of(KindOf::Vehicle));
@@ -332,7 +332,7 @@ End
 
     let fire_ocl_count = |template: &ThingTemplate| {
         template
-            .native_lifecycle_definitions
+            .modules.native_lifecycle_definitions
             .as_deref()
             .map_or(0, |definitions| {
                 definitions
@@ -349,12 +349,12 @@ End
 
     let strategy = parsed("AmericaStrategyCenter");
     assert!(
-        strategy.primary_auto_choose_none,
+        strategy.weapons.primary_auto_choose_none,
         "authored AutoChooseSources=PRIMARY NONE must land on the template"
     );
     assert_eq!(fire_ocl_count(&strategy), 0);
     assert_eq!(
-        strategy.primary_weapon_name.as_deref(),
+        strategy.weapons.primary_weapon_name.as_deref(),
         Some("StrategyCenterGun")
     );
 
@@ -364,7 +364,7 @@ End
         1,
         "FireOCLAfterWeaponCooldownUpdate must parse from the Behavior, not the unit name"
     );
-    assert!(!toxin.primary_auto_choose_none);
+    assert!(!toxin.weapons.primary_auto_choose_none);
 
     let spill = parsed("ChemSpillSprayer");
     assert_eq!(
@@ -375,7 +375,7 @@ End
 
     let bunker = parsed("OrdinaryAttackableBunker");
     assert!(
-        !bunker.primary_auto_choose_none,
+        !bunker.weapons.primary_auto_choose_none,
         "CAN_ATTACK alone must not invent AutoChooseSources=PRIMARY NONE"
     );
 
@@ -400,7 +400,7 @@ End
         .expect("strategy center");
     {
         let center = logic.host_object(center_id).expect("center");
-        if let Some(weapon) = center.weapon.as_ref() {
+        if let Some(weapon) = center.armament.weapon.as_ref() {
             assert!(
                 (weapon.damage - 25.0).abs() > 0.01 || (weapon.range - 100.0).abs() > 0.01,
                 "AutoChooseSources=PRIMARY NONE must not invent Weapon::default"
@@ -420,7 +420,7 @@ End
         // (WeaponSet.cpp updateWeaponSet); CAN_ATTACK invents no weapon.
         let bunker = logic.host_object(bunker_id).expect("bunker");
         assert!(
-            bunker.weapon.is_none(),
+            bunker.armament.weapon.is_none(),
             "no authored WeaponSet means no weapon, not a kind-based default"
         );
     }
@@ -432,7 +432,7 @@ End
         let spill = logic.host_object(spill_id).expect("spill");
         assert_eq!(
             spill
-                .native_lifecycle
+                .life.native_lifecycle
                 .as_ref()
                 .map_or(0, |runtime| {
                     runtime
@@ -450,7 +450,7 @@ End
             "FireOCL module state must install without a toxin-tractor template name"
         );
         assert!(
-            spill.secondary_weapon.is_none(),
+            spill.armament.secondary_weapon.is_none(),
             "non-toxin FireOCL must not invent ToxinTruckSprayer"
         );
     }
@@ -462,7 +462,7 @@ End
         logic
             .host_object(toxin_id)
             .expect("toxin")
-            .native_lifecycle
+            .life.native_lifecycle
             .as_ref()
             .is_some_and(|runtime| {
                 runtime.states.iter().any(|state| {
@@ -479,11 +479,11 @@ End
         .expect("quad");
     {
         let quad = logic.host_object(quad_id).expect("quad");
-        if let Some(primary) = quad.weapon.as_ref() {
+        if let Some(primary) = quad.armament.weapon.as_ref() {
             assert!(primary.can_target_ground);
             assert!(!primary.can_target_air);
         }
-        if let Some(secondary) = quad.secondary_weapon.as_ref() {
+        if let Some(secondary) = quad.armament.secondary_weapon.as_deref() {
             assert!(secondary.can_target_air);
             assert!(!secondary.can_target_ground);
         }
@@ -498,9 +498,9 @@ End
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Attackable)
         .set_health(240.0);
-    assert!(fallback.native_lifecycle_definitions.is_none());
+    assert!(fallback.modules.native_lifecycle_definitions.is_none());
     logic
-        .templates
+        .definitions.templates
         .insert("TestToxinTruck".to_string(), fallback);
     let fallback_id = logic
         .create_object("TestToxinTruck", Team::GLA, Vec3::new(50.0, 0.0, 0.0))
@@ -508,11 +508,11 @@ End
     {
         let fallback = logic.host_object(fallback_id).expect("fallback toxin");
         assert!(
-            fallback.native_lifecycle.is_none(),
+            fallback.life.native_lifecycle.is_none(),
             "a missing authored module installs no synthetic FireOCL runtime"
         );
         assert!(
-            fallback.secondary_weapon.is_none(),
+            fallback.armament.secondary_weapon.is_none(),
             "a missing module does not seed a secondary weapon from the unit name"
         );
     }
@@ -532,13 +532,13 @@ fn create_object_uses_already_loaded_host_templates_not_thing_factory() {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    logic.templates.insert("USA_Ranger".to_string(), ranger);
+    logic.definitions.templates.insert("USA_Ranger".to_string(), ranger);
 
     let exact = logic
         .create_object("USA_Ranger", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("exact host template");
     assert_eq!(
-        logic.host_object(exact).expect("exact").template_name,
+        logic.host_object(exact).expect("exact").identity.template_name,
         "USA_Ranger"
     );
 
@@ -546,22 +546,22 @@ fn create_object_uses_already_loaded_host_templates_not_thing_factory() {
         .create_object("usa_ranger", Team::USA, glam::Vec3::new(10.0, 0.0, 0.0))
         .expect("case-insensitive already-loaded host template");
     assert_eq!(
-        logic.host_object(aliased).expect("alias").template_name,
+        logic.host_object(aliased).expect("alias").identity.template_name,
         "USA_Ranger"
     );
 
     let cached_miss = "CachedMissPropThatMustNotResynthesize";
     logic
-        .template_cache.unresolved_spawn_templates
+        .definitions.template_cache.unresolved_spawn_templates
         .insert(cached_miss.to_string());
-    let before = logic.templates.len();
+    let before = logic.definitions.templates.len();
     assert!(
         logic
             .create_object(cached_miss, Team::Neutral, glam::Vec3::ZERO)
             .is_none()
     );
     assert_eq!(
-        logic.templates.len(),
+        logic.definitions.templates.len(),
         before,
         "cached unresolved names must not re-enter template synthesis"
     );
@@ -572,9 +572,9 @@ fn create_object_uses_already_loaded_host_templates_not_thing_factory() {
         0,
         "weapon store must not reload after first host seed"
     );
-    let catalog: *const _ = logic.combat_rules.locomotor_definitions.store();
+    let catalog: *const _ = logic.rules.combat_rules.locomotor_definitions.store();
     assert!(
-        std::ptr::eq(catalog, logic.combat_rules.locomotor_definitions.store()),
+        std::ptr::eq(catalog, logic.rules.combat_rules.locomotor_definitions.store()),
         "the match's locomotor catalog must not rebuild after first use"
     );
 }

@@ -31,22 +31,22 @@ fn new_world_shroud_does_not_inherit_process_match_state() {
                 GameLogic::new()
             };
             {
-                let shroud = a.world_services.shroud().lock().unwrap();
+                let shroud = a.services.world_services.shroud().lock().unwrap();
                 assert_eq!(shroud.snapshot_state(), Default::default());
                 assert_eq!(shroud.get_host_object_shroud_status(0, 1), None);
                 assert!(!shroud.host_object_ever_seen(0, 1));
             }
-            a.world_services
+            a.services.world_services
                 .shroud()
                 .lock()
                 .unwrap()
                 .reveal_map_for_player_permanently(0)
                 .unwrap();
-            let a_before = a.world_services.shroud().lock().unwrap().snapshot_state();
+            let a_before = a.services.world_services.shroud().lock().unwrap().snapshot_state();
             let mut candidate = GameLogic::new();
             assert_eq!(
                 candidate
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -69,7 +69,7 @@ fn new_world_shroud_does_not_inherit_process_match_state() {
             );
             assert_eq!(
                 candidate
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -80,7 +80,7 @@ fn new_world_shroud_does_not_inherit_process_match_state() {
             candidate.reset();
             drop(candidate);
             assert_eq!(
-                a.world_services.shroud().lock().unwrap().snapshot_state(),
+                a.services.world_services.shroud().lock().unwrap().snapshot_state(),
                 a_before
             );
             let mut restored = GameLogic::new();
@@ -89,7 +89,7 @@ fn new_world_shroud_does_not_inherit_process_match_state() {
                 .unwrap();
             assert_eq!(
                 restored
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -99,7 +99,7 @@ fn new_world_shroud_does_not_inherit_process_match_state() {
             a.reset();
             assert_eq!(
                 restored
-                    .world_services
+                    .services.world_services
                     .shroud()
                     .lock()
                     .unwrap()
@@ -130,7 +130,7 @@ fn world_with_enemy() -> (GameLogic, ObjectId) {
     config.slots[1].faction = "China".into();
     config.slots[1].player_name = "Enemy".into();
     config.slots[1].team = 1;
-    logic.player_setup.initial_skirmish_admission = Some(Box::new(
+    logic.definitions.player_setup.initial_skirmish_admission = Some(Box::new(
         crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
             config,
             source: None,
@@ -150,13 +150,13 @@ fn shroud_presentation_uses_driving_world_with_reused_object_ids() {
     let (mut right, right_id) = world_with_enemy();
     assert_eq!(left_id, right_id);
     {
-        let mut shroud = left.world_services.shroud().lock().unwrap();
+        let mut shroud = left.services.world_services.shroud().lock().unwrap();
         shroud.mark_host_vision_ready();
         shroud.mark_host_object_explored(0, left_id.0);
         shroud.set_host_object_shroud_status(0, left_id.0, ObjectShroudStatus::Fogged);
     }
     {
-        let mut shroud = right.world_services.shroud().lock().unwrap();
+        let mut shroud = right.services.world_services.shroud().lock().unwrap();
         shroud.mark_host_vision_ready();
         shroud.mark_host_object_seen(0, right_id.0);
         shroud.set_host_object_shroud_status(0, right_id.0, ObjectShroudStatus::Clear);
@@ -187,19 +187,19 @@ fn shroud_presentation_uses_driving_world_with_reused_object_ids() {
 fn shroud_snapshot_captures_driving_world_after_another_world_starts() {
     let (left, _) = world_with_enemy();
     let (right, _) = world_with_enemy();
-    left.world_services
+    left.services.world_services
         .shroud()
         .lock()
         .unwrap()
         .init_shroud_grid(400.0, 400.0);
     right
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
         .init_shroud_grid(800.0, 800.0);
     let expected = left
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -222,32 +222,32 @@ fn shroud_restore_replaces_only_the_driving_world_counters() {
     let (mut left, _) = world_with_enemy();
     let (right, _) = world_with_enemy();
     {
-        let mut manager = left.world_services.shroud().lock().unwrap();
+        let mut manager = left.services.world_services.shroud().lock().unwrap();
         manager.init_shroud_grid(400.0, 400.0);
         manager.do_shroud_reveal(&glam::Vec3::new(80.0, 80.0, 0.0), 100.0, 1);
     }
     right
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
         .init_shroud_grid(800.0, 800.0);
     let right_before = right
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
         .snapshot_state();
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&left).unwrap();
-    left.world_services
+    left.services.world_services
         .shroud()
         .lock()
         .unwrap()
         .reset_for_new_game();
     builder.restore_from_snapshot(&snapshot, &mut left).unwrap();
     assert!(
-        left.world_services
+        left.services.world_services
             .shroud()
             .lock()
             .unwrap()
@@ -256,7 +256,7 @@ fn shroud_restore_replaces_only_the_driving_world_counters() {
     );
     assert!(
         right
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .unwrap()
@@ -277,7 +277,7 @@ fn same_tick_presentations_share_fog_until_receiving_cells_or_levels_change() {
     let origin = [40.0, 80.0];
     let center = Coord3D::new(160.0, 220.0, 0.0);
     for world in [&logic, &peer] {
-        let mut shroud = world.world_services.shroud().lock().unwrap();
+        let mut shroud = world.services.world_services.shroud().lock().unwrap();
         shroud.init_shroud_grid_at_origin(origin, 480.0, 320.0);
         shroud.mark_host_vision_ready();
         shroud.mark_host_object_seen(0, id.0);
@@ -285,65 +285,65 @@ fn same_tick_presentations_share_fog_until_receiving_cells_or_levels_change() {
 
     let publish = |world: &mut GameLogic| {
         let frame = PresentationFrame::try_build_from_logic(world, 0).unwrap();
-        let shroud = world.world_services.shroud().lock().unwrap();
+        let shroud = world.services.world_services.shroud().lock().unwrap();
         let expected = FOWRenderingBridge::snapshot_terrain_grid(Some(&shroud), 0, false);
-        assert_eq!(frame.fow_grid, expected);
+        assert_eq!(frame.visibility.fow_grid, expected);
         assert_eq!(
-            frame.projected_shroud,
-            ProjectedShroudSnapshot::from_grid(&expected, frame.projected_shroud.metadata),
+            frame.visibility.projected_shroud,
+            ProjectedShroudSnapshot::from_grid(&expected, frame.visibility.projected_shroud.metadata),
         );
         frame
     };
     let initial = publish(&mut logic);
     let before_reveal = {
-        let mut shroud = logic.world_services.shroud().lock().unwrap();
+        let mut shroud = logic.services.world_services.shroud().lock().unwrap();
         let before = shroud.snapshot_state();
         shroud.do_shroud_reveal(&center, 45.0, 1);
         before
     };
     let revealed = publish(&mut logic);
     assert_eq!(initial.frame, revealed.frame);
-    assert_ne!(initial.fow_grid.cells, revealed.fow_grid.cells);
-    assert_ne!(initial.projected_shroud.texels, revealed.projected_shroud.texels);
+    assert_ne!(initial.visibility.fow_grid.cells, revealed.visibility.fow_grid.cells);
+    assert_ne!(initial.visibility.projected_shroud.texels, revealed.visibility.projected_shroud.texels);
 
     // Adding another looker and revealing for another player preserve viewer 0's bytes.
     {
-        let mut shroud = logic.world_services.shroud().lock().unwrap();
+        let mut shroud = logic.services.world_services.shroud().lock().unwrap();
         shroud.do_shroud_reveal(&center, 45.0, 1);
         shroud.do_shroud_reveal(&center, 45.0, 2);
     }
     let repeated = publish(&mut logic);
-    assert!(Arc::ptr_eq(&revealed.fow_grid.cells, &repeated.fow_grid.cells));
-    assert!(Arc::ptr_eq(&revealed.projected_shroud.texels, &repeated.projected_shroud.texels));
+    assert!(Arc::ptr_eq(&revealed.visibility.fow_grid.cells, &repeated.visibility.fow_grid.cells));
+    assert!(Arc::ptr_eq(&revealed.visibility.projected_shroud.texels, &repeated.visibility.projected_shroud.texels));
     let peer_frame = publish(&mut peer);
-    assert_eq!(peer_frame.fow_grid, initial.fow_grid);
-    assert!(!Arc::ptr_eq(&peer_frame.fow_grid.cells, &initial.fow_grid.cells));
+    assert_eq!(peer_frame.visibility.fow_grid, initial.visibility.fow_grid);
+    assert!(!Arc::ptr_eq(&peer_frame.visibility.fow_grid.cells, &initial.visibility.fow_grid.cells));
 
-    logic.session_view.border_shroud_level = Some(191);
+    logic.view.session_view.border_shroud_level = Some(191);
     let bordered = publish(&mut logic);
-    assert!(Arc::ptr_eq(&revealed.fow_grid.cells, &bordered.fow_grid.cells));
-    assert_eq!(bordered.projected_shroud.texel_at(0, 0), Some(191));
-    assert_ne!(bordered.projected_shroud.texels, revealed.projected_shroud.texels);
+    assert!(Arc::ptr_eq(&revealed.visibility.fow_grid.cells, &bordered.visibility.fow_grid.cells));
+    assert_eq!(bordered.visibility.projected_shroud.texel_at(0, 0), Some(191));
+    assert_ne!(bordered.visibility.projected_shroud.texels, revealed.visibility.projected_shroud.texels);
 
     // Two overlapping lookers leave a cell clear until the last is removed.
-    logic.world_services.shroud().lock().unwrap().undo_shroud_reveal(&center, 45.0, 1);
+    logic.services.world_services.shroud().lock().unwrap().undo_shroud_reveal(&center, 45.0, 1);
     let still_revealed = publish(&mut logic);
-    assert!(Arc::ptr_eq(&revealed.fow_grid.cells, &still_revealed.fow_grid.cells));
-    logic.world_services.shroud().lock().unwrap().undo_shroud_reveal(&center, 45.0, 1);
+    assert!(Arc::ptr_eq(&revealed.visibility.fow_grid.cells, &still_revealed.visibility.fow_grid.cells));
+    logic.services.world_services.shroud().lock().unwrap().undo_shroud_reveal(&center, 45.0, 1);
     let explored = publish(&mut logic);
-    assert_ne!(explored.fow_grid.cells, revealed.fow_grid.cells);
-    assert!(explored.fow_grid.cells.contains(&crate::fow_rendering::PresentationFowGrid::CELL_EXPLORED));
-    logic.world_services.shroud().lock().unwrap().do_shroud_cover(&center, 45.0, 1);
-    assert_eq!(publish(&mut logic).fow_grid, initial.fow_grid);
+    assert_ne!(explored.visibility.fow_grid.cells, revealed.visibility.fow_grid.cells);
+    assert!(explored.visibility.fow_grid.cells.contains(&crate::fow_rendering::PresentationFowGrid::CELL_EXPLORED));
+    logic.services.world_services.shroud().lock().unwrap().do_shroud_cover(&center, 45.0, 1);
+    assert_eq!(publish(&mut logic).visibility.fow_grid, initial.visibility.fow_grid);
 
     {
-        let mut shroud = logic.world_services.shroud().lock().unwrap();
+        let mut shroud = logic.services.world_services.shroud().lock().unwrap();
         shroud.replace_state_owned(&before_reveal, revealed.frame.0).unwrap();
         shroud.mark_host_vision_ready();
         shroud.mark_host_object_seen(0, id.0);
     }
     let restored = publish(&mut logic);
-    assert_eq!(restored.fow_grid, initial.fow_grid);
-    assert_eq!(restored.fow_grid.world_origin_xy, origin);
-    assert_ne!(restored.fow_grid.cells, revealed.fow_grid.cells);
+    assert_eq!(restored.visibility.fow_grid, initial.visibility.fow_grid);
+    assert_eq!(restored.visibility.fow_grid.world_origin_xy, origin);
+    assert_ne!(restored.visibility.fow_grid.cells, revealed.visibility.fow_grid.cells);
 }

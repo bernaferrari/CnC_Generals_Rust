@@ -306,7 +306,7 @@ impl PathfindingGrid {
         }
         if receiver.is_some_and(|receiver| receiver.blocked_by_occupant(
             self, cell, ignore_obstacle,
-            PathfindLayerEnum::from_u32(receiver.mover.pathfind_layer as u32),
+            PathfindLayerEnum::from_u32(receiver.mover.motion.pathfind_layer as u32),
         ))
         {
             return false;

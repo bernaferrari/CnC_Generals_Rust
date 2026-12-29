@@ -12,7 +12,7 @@ fn script_skirmish_attack_nearest_group_uses_relationship_and_cell_value() {
     // Match admission initializes the actual receiving scalar grid before
     // Object births; no process-global partition from another test supplies it.
     {
-        let mut shroud = logic.world_services.shroud().lock().unwrap();
+        let mut shroud = logic.services.world_services.shroud().lock().unwrap();
         shroud
             .init_shroud_grid_at_origin_with_cell_size(
                 [0.0, 0.0],
@@ -23,7 +23,7 @@ fn script_skirmish_attack_nearest_group_uses_relationship_and_cell_value() {
             .unwrap();
         logic.partition_manager.configure_grid_from_shroud(&shroud);
     }
-    logic.scripts_loaded = true;
+    logic.scenario.scripts_loaded = true;
 
     let mut p0 = Player::new(0, Team::USA, "USA1", true).with_script_identity("USA1");
     let mut p1 = Player::new(1, Team::USA, "USA2", false).with_script_identity("USA2");
@@ -44,16 +44,16 @@ fn script_skirmish_attack_nearest_group_uses_relationship_and_cell_value() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    cheap.build_cost.supplies = 30;
-    logic.templates.insert("CheapHut".into(), cheap);
+    cheap.construction.build_cost.supplies = 30;
+    logic.definitions.templates.insert("CheapHut".into(), cheap);
 
     let mut decoy = ThingTemplate::new("NeutralPalace");
     decoy
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(100.0);
-    decoy.build_cost.supplies = 5000;
-    logic.templates.insert("NeutralPalace".into(), decoy);
+    decoy.construction.build_cost.supplies = 5000;
+    logic.definitions.templates.insert("NeutralPalace".into(), decoy);
 
     let attacker = logic
         .create_object_for_player("TestTank", 0, glam::Vec3::ZERO)
@@ -61,8 +61,8 @@ fn script_skirmish_attack_nearest_group_uses_relationship_and_cell_value() {
     if let Some(obj) = logic.host_object_mut(attacker) {
         // Object.cpp:addValue excludes zero shroud range. Keep positive
         // eligibility with a one-unit influence contained inside this cell.
-        obj.vision.shroud_clearing_range = 1.0;
-        obj.vision.vision_range = 1.0;
+        obj.sensors.vision.shroud_clearing_range = 1.0;
+        obj.sensors.vision.vision_range = 1.0;
     }
 
     // Same-faction USA enemy pair in cell (5, 0). Each costs 30; aggregate 60 > 50.
@@ -77,8 +77,8 @@ fn script_skirmish_attack_nearest_group_uses_relationship_and_cell_value() {
         if let Some(obj) = logic.host_object_mut(id) {
             // Object.cpp:addValue excludes zero shroud range. Keep positive
             // eligibility with a one-unit influence contained inside this cell.
-            obj.vision.shroud_clearing_range = 1.0;
-            obj.vision.vision_range = 1.0;
+            obj.sensors.vision.shroud_clearing_range = 1.0;
+            obj.sensors.vision.vision_range = 1.0;
         }
     }
 
@@ -95,8 +95,8 @@ fn script_skirmish_attack_nearest_group_uses_relationship_and_cell_value() {
     if let Some(obj) = logic.host_object_mut(n) {
         // Object.cpp:addValue excludes zero shroud range. Keep positive
         // eligibility with a one-unit influence contained inside this cell.
-        obj.vision.shroud_clearing_range = 1.0;
-        obj.vision.vision_range = 1.0;
+        obj.sensors.vision.shroud_clearing_range = 1.0;
+        obj.sensors.vision.vision_range = 1.0;
     }
     logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
     super::superweapons_and_scripts::execute_owned_fixture_action(
@@ -110,7 +110,7 @@ fn script_skirmish_attack_nearest_group_uses_relationship_and_cell_value() {
     );
 
     let after = logic.host_object(attacker).expect("attacker");
-    let dest = after.navigation.requested_destination.expect("attack-move dest");
+    let dest = after.motion.navigation.requested_destination.expect("attack-move dest");
     let cell = PARTITION_CELL_SIZE_RESIDUAL;
     assert!(
         (dest.x - 5.0 * cell).abs() < 0.1 && (dest.z - 0.0).abs() < 0.1,
@@ -133,20 +133,20 @@ fn script_named_set_topple_direction_used_by_live_topple() {
     use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
 
     let mut logic = GameLogic::new();
-    logic.scripts_loaded = true;
+    logic.scenario.scripts_loaded = true;
     ensure_test_player_for_team(&mut logic, Team::USA);
     ensure_test_barracks_template(&mut logic);
     logic
-        .templates
+        .definitions.templates
         .get_mut("TestBarracks")
         .unwrap()
-        .authored_structure_topple = true;
-    assert!(logic.templates["TestBarracks"].authored_structure_topple);
+        .destruction.authored_structure_topple = true;
+    assert!(logic.definitions.templates["TestBarracks"].destruction.authored_structure_topple);
     let id = logic
         .create_object("TestBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("bldg");
     if let Some(obj) = logic.host_object_mut(id) {
-        obj.name = "FallingHall".into();
+        obj.identity.name = "FallingHall".into();
     }
     let mut action = ScriptAction::new(ScriptActionType::NamedSetToppleDirection);
     action
@@ -160,7 +160,7 @@ fn script_named_set_topple_direction_used_by_live_topple() {
     assert!(started, "named structure must begin topple");
     let st = logic
         .host_object(id)
-        .and_then(|o| o.collapse.structure_topple_data.clone())
+        .and_then(|o| o.display.collapse.structure_topple_data.clone())
         .expect("topple data");
     assert!(
         (st.dir_x - 0.0).abs() < 0.05 && (st.dir_y - 1.0).abs() < 0.05,
@@ -196,7 +196,7 @@ fn enqueue_production_full_queue_does_not_charge_resources() {
     assert_eq!(
         game_logic
             .host_object(barracks_id)
-            .and_then(|building| building.building_data.as_ref())
+            .and_then(|building| building.work.building_data.as_ref())
             .expect("barracks should have building data")
             .production_queue
             .len(),
@@ -216,7 +216,7 @@ fn enqueue_production_full_queue_does_not_charge_resources() {
     assert_eq!(
         game_logic
             .host_object(barracks_id)
-            .and_then(|building| building.building_data.as_ref())
+            .and_then(|building| building.work.building_data.as_ref())
             .expect("barracks should have building data")
             .production_queue
             .len(),
@@ -239,7 +239,7 @@ fn enqueue_production_requires_player_money_state() {
     assert_eq!(
         game_logic
             .host_object(barracks_id)
-            .and_then(|building| building.building_data.as_ref())
+            .and_then(|building| building.work.building_data.as_ref())
             .expect("barracks should have building data")
             .production_queue
             .len(),
@@ -274,7 +274,7 @@ fn enqueue_infantry_on_command_center_fails_barracks_succeeds() {
     assert_eq!(
         game_logic
             .host_object(barracks_id)
-            .and_then(|b| b.building_data.as_ref())
+            .and_then(|b| b.work.building_data.as_ref())
             .map(|b| b.production_queue.len())
             .unwrap_or(0),
         1
@@ -290,7 +290,7 @@ fn admit_authored_construction_world(logic: &mut GameLogic) {
     use super::super::helpers::{
         add_completed_power_plant, admit_retail_production_energy_rules, ADMITTED_DOZER_INI,
     };
-    logic.frame = 10;
+    logic.timing.frame = 10;
     // Without energy rules the build rate bottoms out at 1/700; with them and a
     // completed plant the grid runs the build at full speed.
     admit_retail_production_energy_rules(logic);
@@ -316,7 +316,7 @@ fn build_barracks_with_authored_dozer(logic: &mut GameLogic, at: Vec3) -> Object
     {
         let site = logic.host_object_mut(id).expect("scaffold");
         site.set_status_under_construction(true);
-        site.construction.percent = 0.0;
+        site.work.construction.percent = 0.0;
     }
     let dozer_id = logic
         .create_object_for_player("TestDozer", 0, at + Vec3::new(5.0, 0.0, 0.0))
@@ -342,7 +342,7 @@ fn host_construction_completes_without_coupled_shadow() {
     assert!(
         !obj.status.under_construction,
         "host-only construction must finish (percent={})",
-        obj.construction.percent
+        obj.work.construction.percent
     );
     assert!(
         game_logic.enqueue_production(id, "TestInfantry".to_string()),
@@ -368,7 +368,7 @@ fn host_construction_completes_when_sole_tick_unmapped() {
         assert!(
             !obj.status.under_construction,
             "unmapped sole-tick construction must finish (percent={})",
-            obj.construction.percent
+            obj.work.construction.percent
         );
         assert!(
             game_logic.enqueue_production(id, "TestInfantry".to_string()),
@@ -390,13 +390,13 @@ fn cancel_production_requires_player_money_state_for_refund() {
         .create_object("TestBarracks", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("barracks should be created");
     assert!(game_logic.enqueue_production(barracks_id, "TestInfantry".to_string()));
-    game_logic.players.clear();
+    game_logic.roster.players.clear();
 
     assert!(!game_logic.cancel_production(barracks_id, "TestInfantry".to_string()));
     assert_eq!(
         game_logic
             .host_object(barracks_id)
-            .and_then(|building| building.building_data.as_ref())
+            .and_then(|building| building.work.building_data.as_ref())
             .expect("barracks should have building data")
             .production_queue
             .len(),
@@ -500,11 +500,11 @@ fn attack_ground_damages_enemy_near_impact_point() {
         .create_object("TestTank", Team::GLA, Vec3::new(15.0, 0.0, 0.0))
         .expect("target should be created from template");
 
-    game_logic.frame = 60; // t=1s, enough for first shot with reload_time 0.25
+    game_logic.timing.frame = 60; // t=1s, enough for first shot with reload_time 0.25
     let health_before = game_logic
         .host_object(target_id)
         .expect("target should exist")
-        .health
+        .active_body_ledger.health
         .current;
 
     let _ = game_logic.update_combat(&[attacker_id, target_id], 1.0 / 60.0);
@@ -512,7 +512,7 @@ fn attack_ground_damages_enemy_near_impact_point() {
     let health_after = game_logic
         .host_object(target_id)
         .expect("target should exist")
-        .health
+        .active_body_ledger.health
         .current;
     assert!(
         health_after < health_before,
@@ -534,9 +534,9 @@ fn search_and_destroy_active_queues_and_stops_idle_loop() {
         .add_kind_of(KindOf::Selectable)
         .set_health(1500.0);
     game_logic
-        .templates
+        .definitions.templates
         .insert("AmericaStrategyCenter".to_string(), sc_template);
-    if !game_logic.players.contains_key(&0) {
+    if !game_logic.roster.players.contains_key(&0) {
         game_logic.add_player(Player::new(0, Team::USA, "USA", true));
     }
 
@@ -577,16 +577,16 @@ fn scud_storm_door_open_queues_idle_loop() {
     t.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable)
         .set_health(2000.0);
-    game_logic.templates.insert("GLAScudStorm".to_string(), t);
+    game_logic.definitions.templates.insert("GLAScudStorm".to_string(), t);
     ensure_test_player_for_team(&mut game_logic, Team::GLA);
 
     let id = game_logic
         .create_object("GLAScudStorm", Team::GLA, Vec3::ZERO)
         .expect("scud");
-    game_logic.frame = 0;
+    game_logic.timing.frame = 0;
     if let Some(o) = game_logic.host_object_mut(id) {
         o.set_status_under_construction(false);
-        o.construction.percent = 1.0;
+        o.work.construction.percent = 1.0;
     }
     game_logic
         .update_ai(&[id], 1.0 / 30.0)
@@ -594,14 +594,14 @@ fn scud_storm_door_open_queues_idle_loop() {
     {
         let o = game_logic.objects.get_mut(&id).expect("scud after tick");
         let data = o
-            .powers.missile_launcher_building
+            .abilities.powers.missile_launcher_building
             .as_mut()
             .expect("missile launcher door SM");
         data.pending_idle_audio = Some("ScudStormIdleLoop".to_string());
         data.stop_idle_audio = false;
     }
     game_logic.queued_audio_events.clear();
-    game_logic.frame = 1;
+    game_logic.timing.frame = 1;
     game_logic
         .update_ai(&[id], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");

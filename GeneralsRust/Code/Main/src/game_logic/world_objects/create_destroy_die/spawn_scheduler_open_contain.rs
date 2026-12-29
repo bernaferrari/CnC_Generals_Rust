@@ -21,10 +21,10 @@ impl GameLogic {
     ) -> Option<SpawnContainExit> {
         let authored = parent
             .get_template()
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()?
             .open_contain_exit?;
-        let cursor = parent.passengers.exit_path_cursor;
+        let cursor = parent.transit.passengers.exit_path_cursor;
         let Some(path) = cursor.select(authored.path_count) else {
             return Some(SpawnContainExit {
                 path: None,
@@ -93,29 +93,29 @@ impl GameLogic {
             return Ok(false);
         };
         let yaw = parent.get_orientation();
-        let layer = parent.pathfind_layer;
-        let rally = parent.passengers.open_contain_rally_point;
-        let parent_birth = parent.visual_object_generation;
-        let epoch = self.visual_world_epoch;
+        let layer = parent.motion.pathfind_layer;
+        let rally = parent.transit.passengers.open_contain_rally_point;
+        let parent_birth = parent.display.visual_object_generation;
+        let epoch = self.view.visual_world_epoch;
         let Some(child) = self.objects.get(&child_id) else {
             return Ok(false);
         };
-        let child_birth = child.visual_object_generation;
+        let child_birth = child.display.visual_object_generation;
         // SpawnBehavior's freshly-created child is not in the contain list, so
         // OpenContain::removeFromContain returns without containment callbacks.
-        if child.contained_by == Some(parent_id) {
+        if child.transit.contained_by == Some(parent_id) {
             return Ok(false);
         }
         let Some(parent) = self.objects.get_mut(&parent_id) else {
             return Ok(false);
         };
         parent.arm_containment_door(exit.door_open_time);
-        parent.passengers.exit_path_cursor = exit.next;
+        parent.transit.passengers.exit_path_cursor = exit.next;
         let Some((start, mut end)) = exit.path else {
             self.update_owned_pathfinder_position(child_id);
             return Ok(true);
         };
-        if !self.set_owned_object_position_with_effects(child_id, start, self.frame, effects) {
+        if !self.set_owned_object_position_with_effects(child_id, start, self.timing.frame, effects) {
             return Ok(true);
         }
         if !self.spawn_identity_matches(parent_id, parent_birth, epoch)
@@ -149,40 +149,40 @@ impl GameLogic {
                 self.pathfinding_system.grid.clear_path_position_square(
                     parent_id.0,
                     radius,
-                    parent.navigation.pathfind_cur_cell,
-                    parent.pathfind_layer,
+                    parent.motion.navigation.pathfind_cur_cell,
+                    parent.motion.pathfind_layer,
                 );
-                parent.navigation.pathfind_cur_cell = (-1, -1);
+                parent.motion.navigation.pathfind_cur_cell = (-1, -1);
             }
             self.pathfinding_system.grid.clear_path_goal_square(
                 parent_id.0,
                 radius,
-                parent.navigation.pathfind_goal_cell,
-                parent.navigation.pathfind_goal_layer,
+                parent.motion.navigation.pathfind_goal_cell,
+                parent.motion.navigation.pathfind_goal_layer,
             );
-            parent.navigation.pathfind_goal_cell = (-1, -1);
+            parent.motion.navigation.pathfind_goal_cell = (-1, -1);
             let position = parent.get_position();
             self.update_owned_pathfinder_position(parent_id);
             self.register_path_goal(parent_id, position);
         }
         if let Some(child) = self.objects.get_mut(&child_id) {
-            child.blocking.ignored_obstacle_id = None;
-            child.collision.collision_interaction.ignore_collisions_with = None;
-            child.collision.ignore_collisions_until_frame = self.frame.saturating_add(30);
+            child.motion.blocking.ignored_obstacle_id = None;
+            child.motion.collision.collision_interaction.ignore_collisions_with = None;
+            child.motion.collision.ignore_collisions_until_frame = self.timing.frame.saturating_add(30);
         }
         let _ = self.adjust_to_possible_destination(child_id, &mut end);
         if let Some(child) = self.objects.get_mut(&child_id) {
-            let allow_fall = child.physics_motion.allow_to_fall;
-            child.physics_motion.allow_to_fall = false;
+            let allow_fall = child.motion.physics_motion.allow_to_fall;
+            child.motion.physics_motion.allow_to_fall = false;
             child.set_destination_with_operation(
                 end,
-                &mut self.feedback.movement_events.writer(self.frame),
+                &mut self.feedback.movement_events.writer(self.timing.frame),
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                self.frame,
+                self.timing.frame,
                 &mut effects
                     .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
-            child.physics_motion.allow_to_fall = allow_fall;
+            child.motion.physics_motion.allow_to_fall = allow_fall;
             let mut path = vec![start, end, end];
             if let Some(rally) = rally {
                 path.push(rally);
@@ -192,7 +192,7 @@ impl GameLogic {
             child.movement.target_position = Some(end);
             child.set_ai_state(
                 AIState::Moving,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             child.orders.last_command_source =

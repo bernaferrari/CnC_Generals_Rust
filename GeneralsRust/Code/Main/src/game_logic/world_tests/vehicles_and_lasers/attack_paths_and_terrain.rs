@@ -88,7 +88,7 @@ fn host_attack_los_gates_fire_through_building() {
                 ("LosTgt", vec![KindOf::Infantry, KindOf::Attackable]),
                 ("LosWall", vec![KindOf::Structure]),
             ] {
-                if !logic.templates.contains_key(name) {
+                if !logic.definitions.templates.contains_key(name) {
                     let mut tmpl = if name == "LosAtk" {
                         authored_los_attacker(name, 200.0, locomotor).0
                     } else {
@@ -102,7 +102,7 @@ fn host_attack_los_gates_fire_through_building() {
                     for k in kinds {
                         tmpl.add_kind_of(k);
                     }
-                    logic.templates.insert(name.into(), tmpl);
+                    logic.definitions.templates.insert(name.into(), tmpl);
                 }
             }
             let atk = logic
@@ -152,13 +152,13 @@ fn host_attack_los_gates_fire_through_building() {
             }
             assert!(
                 ({
-                    let ground_owner = logic.world_services.terrain();
+                    let ground_owner = logic.services.world_services.terrain();
                     let ground_loan = crate::read_or_recover(ground_owner);
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                             ground_loan.geometry(),
-                            logic.map_load.map_loaded,
-                            logic.terrain.as_ref(),
+                            logic.scenario.map_load.map_loaded,
+                            logic.battle.terrain.as_ref(),
                             &logic.pathfinding_system.grid,
                         );
                     logic
@@ -177,11 +177,11 @@ fn host_attack_los_gates_fire_through_building() {
                         ..Default::default()
                     },
                 );
-                o.weapon.as_mut().unwrap().last_fire_time = -100.0;
-                o.target = Some(tgt);
+                o.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
+                o.targeting.target = Some(tgt);
                 o.set_ai_state(
                     AIState::Attacking,
-                    logic.frame,
+                    logic.timing.frame,
                     &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
                 );
                 o.set_status_attacking(true);
@@ -189,7 +189,7 @@ fn host_attack_los_gates_fire_through_building() {
             let attacker = logic
                 .host_object(atk)
                 .expect("actual admitted LOS attacker");
-            assert_eq!(attacker.locomotor.cur_locomotor_name.as_deref(), Some(locomotor));
+            assert_eq!(attacker.motion.locomotor.cur_locomotor_name.as_deref(), Some(locomotor));
             assert!(
                 crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(attacker),
                 "the actual AI ground predicate must reach the LOS check"
@@ -207,13 +207,13 @@ fn host_attack_los_gates_fire_through_building() {
             let hp_before = logic
                 .objects
                 .get(&tgt)
-                .map(|o| o.health.current)
+                .map(|o| o.active_body_ledger.health.current)
                 .unwrap_or(0.0);
             let _ = logic.update_combat(&[atk, tgt, wall], 1.0 / 30.0);
             let hp_after = logic
                 .objects
                 .get(&tgt)
-                .map(|o| o.health.current)
+                .map(|o| o.active_body_ledger.health.current)
                 .unwrap_or(0.0);
             assert!(
                 (hp_after - hp_before).abs() < 0.01,
@@ -241,7 +241,7 @@ fn host_attack_los_allows_fire_in_open() {
         ),
         ("LosTgt2", vec![KindOf::Infantry, KindOf::Attackable]),
     ] {
-        if !logic.templates.contains_key(name) {
+        if !logic.definitions.templates.contains_key(name) {
             let mut tmpl = ThingTemplate::new(name);
             tmpl.set_health(200.0);
             if name == "LosAtk2" {
@@ -251,7 +251,7 @@ fn host_attack_los_allows_fire_in_open() {
             for k in kinds {
                 tmpl.add_kind_of(k);
             }
-            logic.templates.insert(name.into(), tmpl);
+            logic.definitions.templates.insert(name.into(), tmpl);
         }
     }
     let atk = logic
@@ -270,11 +270,11 @@ fn host_attack_los_allows_fire_in_open() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -100.0;
-        o.target = Some(tgt);
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        o.targeting.target = Some(tgt);
         o.set_ai_state(
             AIState::Attacking,
-            logic.frame,
+            logic.timing.frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         o.set_status_attacking(true);
@@ -282,19 +282,19 @@ fn host_attack_los_allows_fire_in_open() {
     let hp_before = logic
         .objects
         .get(&tgt)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     // Authored WeaponSpeed schedules delayed damage: run combat frames and
     // drain the projectileless queue until it lands (C++ WeaponStore::update).
     for _ in 0..60 {
-        logic.frame += 1;
+        logic.timing.frame += 1;
         let _ = logic.update_combat(&[atk, tgt], 1.0 / 30.0);
         logic.apply_owned_projectileless_delayed_damage().unwrap();
         let _ = logic.update_owned_projectile_impacts(1.0 / 30.0).unwrap();
         if logic
             .objects
             .get(&tgt)
-            .map(|o| o.health.current)
+            .map(|o| o.active_body_ledger.health.current)
             .unwrap_or(0.0)
             < hp_before - 1.0
         {
@@ -304,7 +304,7 @@ fn host_attack_los_allows_fire_in_open() {
     let hp_after = logic
         .objects
         .get(&tgt)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     assert!(
         hp_after < hp_before - 1.0,
@@ -334,14 +334,14 @@ fn generic_object_fire_uses_weapon_ini_damage_type() {
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0)
         .set_primary_weapon_name("HqSzqaRifle");
-    logic.templates.insert("HqSzqaRifleman".into(), atk_tpl);
+    logic.definitions.templates.insert("HqSzqaRifleman".into(), atk_tpl);
 
     let mut tank_tpl = ThingTemplate::new("HqSzqaTank");
     tank_tpl
         .add_kind_of(KindOf::Vehicle)
         .add_kind_of(KindOf::Attackable)
         .set_health(400.0);
-    logic.templates.insert("HqSzqaTank".into(), tank_tpl);
+    logic.definitions.templates.insert("HqSzqaTank".into(), tank_tpl);
 
     let atk = logic
         .create_object("HqSzqaRifleman", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
@@ -354,11 +354,11 @@ fn generic_object_fire_uses_weapon_ini_damage_type() {
         .create_object("HqSzqaTank", Team::GLA, glam::Vec3::new(30.0, 0.0, 0.0))
         .expect("tgt");
     if let Some(o) = logic.objects.get_mut(&atk) {
-        o.weapon.as_mut().unwrap().last_fire_time = -100.0;
-        o.target = Some(tgt);
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        o.targeting.target = Some(tgt);
         o.set_ai_state(
             AIState::Attacking,
-            logic.frame,
+            logic.timing.frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         o.set_status_attacking(true);
@@ -366,13 +366,13 @@ fn generic_object_fire_uses_weapon_ini_damage_type() {
     let hp_before = logic
         .objects
         .get(&tgt)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     let _ = logic.update_combat(&[atk, tgt], 1.0 / 30.0);
     let hp_after = logic
         .objects
         .get(&tgt)
-        .map(|o| o.health.current)
+        .map(|o| o.active_body_ledger.health.current)
         .unwrap_or(0.0);
     // TankArmor SNIPER residual is 0% (Armor.ini). Unresistable would deal 100.
     assert!(
@@ -396,13 +396,13 @@ fn find_attack_path_picks_los_cell_not_target_footprint() {
         ),
         ("FapTgt", vec![KindOf::Infantry, KindOf::Attackable]),
     ] {
-        if !logic.templates.contains_key(name) {
+        if !logic.definitions.templates.contains_key(name) {
             let mut tmpl = ThingTemplate::new(name);
             tmpl.set_health(200.0);
             for k in kinds {
                 tmpl.add_kind_of(k);
             }
-            logic.templates.insert(name.into(), tmpl);
+            logic.definitions.templates.insert(name.into(), tmpl);
         }
     }
     let atk = logic
@@ -457,11 +457,11 @@ fn find_attack_path_picks_los_cell_not_target_footprint() {
                 ..Default::default()
             },
         );
-        o.weapon.as_mut().unwrap().last_fire_time = -100.0;
-        o.target = Some(tgt);
+        o.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
+        o.targeting.target = Some(tgt);
         o.set_ai_state(
             AIState::Attacking,
-            logic.frame,
+            logic.timing.frame,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
@@ -486,12 +486,12 @@ fn find_attack_path_picks_los_cell_not_target_footprint() {
     );
     assert!(
         !({
-            let ground_owner = logic.world_services.terrain();
+            let ground_owner = logic.services.world_services.terrain();
             let ground_loan = crate::read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
-                logic.map_load.map_loaded,
-                logic.terrain.as_ref(),
+                logic.scenario.map_load.map_loaded,
+                logic.battle.terrain.as_ref(),
                 &logic.pathfinding_system.grid,
             );
             logic
@@ -524,7 +524,7 @@ fn structure_footprint_blocks_attack_los() {
                 ("SfTgt", vec![KindOf::Infantry, KindOf::Attackable]),
                 ("SfWall", vec![KindOf::Structure]),
             ] {
-                if !logic.templates.contains_key(name) {
+                if !logic.definitions.templates.contains_key(name) {
                     let mut tmpl = if name == "SfAtk" {
                         authored_los_attacker(name, 500.0, locomotor).0
                     } else {
@@ -538,7 +538,7 @@ fn structure_footprint_blocks_attack_los() {
                     for k in kinds {
                         tmpl.add_kind_of(k);
                     }
-                    logic.templates.insert(name.into(), tmpl);
+                    logic.definitions.templates.insert(name.into(), tmpl);
                 }
             }
             let atk = logic
@@ -548,7 +548,7 @@ fn structure_footprint_blocks_attack_los() {
                 .create_object("SfWall", Team::Neutral, glam::Vec3::new(40.0, 0.0, 0.0))
                 .expect("wall");
             if let Some(o) = logic.objects.get_mut(&wall) {
-                o.selection_radius = 18.0;
+                o.display.selection_radius = 18.0;
             }
             // Re-block with larger footprint after radius bump.
             logic.sync_structure_path_blocks();
@@ -570,11 +570,11 @@ fn structure_footprint_blocks_attack_los() {
                         ..Default::default()
                     },
                 );
-                o.weapon.as_mut().unwrap().last_fire_time = -100.0;
-                o.target = Some(tgt);
+                o.armament.weapon.as_mut().unwrap().last_fire_time = -100.0;
+                o.targeting.target = Some(tgt);
                 o.set_ai_state(
                     AIState::Attacking,
-                    logic.frame,
+                    logic.timing.frame,
                     &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
                 );
                 o.set_status_attacking(true);
@@ -582,7 +582,7 @@ fn structure_footprint_blocks_attack_los() {
             let attacker = logic
                 .host_object(atk)
                 .expect("actual admitted LOS attacker");
-            assert_eq!(attacker.locomotor.cur_locomotor_name.as_deref(), Some(locomotor));
+            assert_eq!(attacker.motion.locomotor.cur_locomotor_name.as_deref(), Some(locomotor));
             assert!(
                 crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(attacker),
                 "the actual AI ground predicate must reach the LOS check"
@@ -600,13 +600,13 @@ fn structure_footprint_blocks_attack_los() {
             let hp_before = logic
                 .objects
                 .get(&tgt)
-                .map(|o| o.health.current)
+                .map(|o| o.active_body_ledger.health.current)
                 .unwrap_or(0.0);
             let _ = logic.update_combat(&[atk, tgt, wall], 1.0 / 30.0);
             let hp_after = logic
                 .objects
                 .get(&tgt)
-                .map(|o| o.health.current)
+                .map(|o| o.active_body_ledger.health.current)
                 .unwrap_or(0.0);
             assert!(
                 (hp_after - hp_before).abs() < 0.01,

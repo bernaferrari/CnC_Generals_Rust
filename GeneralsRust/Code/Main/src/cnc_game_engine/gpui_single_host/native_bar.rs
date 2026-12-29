@@ -60,8 +60,8 @@ impl CnCGameEngine {
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return readable_template(name);
         };
-        let upgrade = frame.hud_definitions.upgrades.find_upgrade(name);
-        let value = frame.hud_templates.get(name)
+        let upgrade = frame.hud.hud_definitions.upgrades.find_upgrade(name);
+        let value = frame.hud.hud_templates.get(name)
             .map(|t| t.label.as_str())
             .or_else(|| upgrade.as_ref().map(|u| u.get_display_name().as_str()))
             .unwrap_or(name);
@@ -77,12 +77,12 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn native_bar_visible(&self) -> bool {
-        self.control_bar.native_hud()
-            && self.current_state == super::super::GameState::InGame
+        self.control.control_bar.native_hud()
+            && self.transition.current_state == super::super::GameState::InGame
             && !self.last_presentation_frame.as_ref().map_or_else(
-                || self.game_logic.cinematic_letterbox(), |frame| frame.cinematic_letterbox,
+                || self.game_logic.cinematic_letterbox(), |frame| frame.captions.cinematic_letterbox,
             )
-            && self.control_bar.get_control_bar_stage() != ControlBarStage::Hidden
+            && self.control.control_bar.get_control_bar_stage() != ControlBarStage::Hidden
     }
 }
 
@@ -169,12 +169,12 @@ impl GeneralsGpuiHostView {
         let frame = engine.last_presentation_frame.as_ref()?;
         let console = super::native_side::Console::for_team(frame.local_team());
         let height = side.map_or_else(
-            || engine.control_bar.native_panel_height(width),
+            || engine.control.control_bar.native_panel_height(width),
             |s| s.detail_h - 12.,
         );
         let detail_width = side.map_or(width * 0.235, |s| s.width - 12.);
         let compact = side.map_or(width < 820., |s| s.width < 285.);
-        let low = engine.control_bar.get_control_bar_stage() == ControlBarStage::Low;
+        let low = engine.control.control_bar.get_control_bar_stage() == ControlBarStage::Low;
         let font = side.map_or_else(
             || (width / 76.).clamp(11., if low { 13. } else { 15. }),
             |s| (s.width / 18.).clamp(11., 20.),
@@ -182,20 +182,20 @@ impl GeneralsGpuiHostView {
         let padding = if compact || low { 5. } else { 8. };
         let tips = !engine.receiving_tooltips_disabled();
         let replay = engine.presentation_or_boot_in_replay_game();
-        let modern = !replay && frame.local_is_alive && engine.modern_production_enabled();
+        let modern = !replay && frame.local.is_alive && engine.modern_production_enabled();
         let rate = if modern {
             self.economy.observe(
-                engine.host_direct_visual_world_epoch,
-                frame.local_player_id,
+                engine.render.host_direct_visual_world_epoch,
+                frame.local.player_id,
                 frame.frame.0,
-                frame.local_earned,
+                frame.local.earned,
             )
         } else {
             self.economy = Default::default();
             None
         };
-        if engine.game_client.diplomacy().is_active()
-            || engine.control_bar.get_science_state().is_visible
+        if engine.control.game_client.diplomacy().is_active()
+            || engine.control.control_bar.get_science_state().is_visible
         {
             self.economy.open = false;
         }
@@ -204,7 +204,7 @@ impl GeneralsGpuiHostView {
             super::native_dock::Dock::new(width, height).showing(
                 !frame.selected.is_empty(),
                 !replay && super::native_commands::has_orders(engine),
-                frame.local_groups.iter().any(|ids| !ids.is_empty()),
+                frame.local.groups.iter().any(|ids| !ids.is_empty()),
             );
         let layout = BarLayout {
             width,
@@ -280,7 +280,7 @@ impl GeneralsGpuiHostView {
             if frame.selected.len() > 1 {
                 return Some(SelectionKind::Multi);
             }
-            let portrait = frame.selected_portraits.get(id).cloned().flatten();
+            let portrait = frame.commands.selected_portraits.get(id).cloned().flatten();
             Some(SelectionKind::Single {
                 id: object.id,
                 name: engine.hud_template_label(&object.template_name),

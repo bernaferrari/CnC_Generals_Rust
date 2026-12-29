@@ -80,7 +80,7 @@ impl GameLogic {
                 // The final presentation belongs inside the attempt: an error
                 // must retire its Objects before discarding native resources.
                 report_progress(
-                    &mut self.session_view.audio_random,
+                    &mut self.view.session_view.audio_random,
                     self.queued_audio_events.policy(),
                     1.0,
                     "Map load complete",
@@ -118,16 +118,16 @@ impl GameLogic {
         if self.has_unregistered_host_objects() {
             return Err("map admission cannot replace an unfinished Object constructor".into());
         }
-        if self.object_content.receiving_module_content.is_some() && self.object_content.receiving_template_baseline.is_none() {
+        if self.definitions.object_content.receiving_module_content.is_some() && self.definitions.object_content.receiving_template_baseline.is_none() {
             return Err("Receiving map admission has no accepted host template baseline".into());
         }
-        if self.scripting.session_scripts.is_none() {
+        if self.scenario.scripting.session_scripts.is_none() {
             return Err("Map admission requires the receiving ScriptEngine to be returned".into());
         }
         if let Some(error) = self.object_retirement_error() {
             return Err(error.to_string());
         }
-        if self.object_lifecycle_callback_depth != 0 {
+        if self.work.object_lifecycle_callback_depth != 0 {
             return Err("map admission cannot replace an active Object lifecycle callback".into());
         }
         Ok(())
@@ -241,7 +241,7 @@ mod loading_gate_failure_tests {
                 Team::USA,
             ));
         }
-        owner.frame = 91;
+        owner.timing.frame = 91;
         let next_id = owner.next_object_id_for_snapshot();
         let mut native = FailedCleanup {
             calls: 0,
@@ -272,7 +272,7 @@ mod loading_gate_failure_tests {
         );
         assert!(owner.objects.registered_is_empty());
         assert!(!owner.has_pending_object_removals());
-        assert_eq!(owner.frame, 91);
+        assert_eq!(owner.timing.frame, 91);
         assert_eq!(
             owner.next_object_id_for_snapshot(),
             next_id,
@@ -291,7 +291,7 @@ mod loading_gate_failure_tests {
             ObjectId(7),
             Team::USA,
         ));
-        let engine = owner.scripting.session_scripts.take();
+        let engine = owner.scenario.scripting.session_scripts.take();
         let mut native = FailedCleanup {
             calls: 0,
             effects_calls: 0,
@@ -313,6 +313,6 @@ mod loading_gate_failure_tests {
         assert_eq!((native.effects_calls, native.calls), (0, 0));
         assert!(!owner.has_pending_object_removals());
         assert!(!owner.is_loading_map());
-        owner.scripting.session_scripts = engine;
+        owner.scenario.scripting.session_scripts = engine;
     }
 }

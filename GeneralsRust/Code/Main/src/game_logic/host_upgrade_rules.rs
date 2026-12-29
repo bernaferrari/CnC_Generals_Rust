@@ -24,13 +24,13 @@ impl GameLogic {
         let selected_upgrades = player
             .and_then(|player| player.selected_objects.first())
             .and_then(|id| self.objects.get(id))
-            .map(|object| object.upgrades.applied_upgrades.clone());
-        let definitions = self.map_definitions.upgrade_definitions.clone();
+            .map(|object| object.armament.upgrades.applied_upgrades.clone());
+        let definitions = self.definitions.map_definitions.upgrade_definitions.clone();
         let commands = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .map(|content| content.action_definitions_shared());
-        let sciences = self.object_content.receiving_module_content.as_ref().map(|content| content.science_facts());
+        let sciences = self.definitions.object_content.receiving_module_content.as_ref().map(|content| content.science_facts());
         let owned = player.zip(sciences.as_deref()).map(|(player, facts)| {
             player.unlocked_sciences.iter().chain(&completed)
                 .filter_map(|name| facts.science(name))
@@ -127,7 +127,7 @@ impl GameLogic {
     }
 
     pub(crate) fn upgrade_template(&self, name: &str) -> Option<Arc<UpgradeTemplate>> {
-        self.map_definitions.upgrade_definitions.find_upgrade(name)
+        self.definitions.map_definitions.upgrade_definitions.find_upgrade(name)
     }
 
     pub(crate) fn is_object_scoped_upgrade(&self, name: &str) -> bool {
@@ -168,7 +168,7 @@ pub(crate) fn register_test_upgrade(
 ) {
     let mut source =
         format!("Upgrade {name}\nType = {kind}\nBuildCost = {cost}\nBuildTime = {seconds}\nEnd\n");
-    let center = &mut logic.map_definitions.upgrade_definitions;
+    let center = &mut logic.definitions.map_definitions.upgrade_definitions;
     let mut ini = game_engine::common::ini::INI::new();
     ini.with_inline_source(&source, |ini| {
         ini.read_line()?;
@@ -178,7 +178,7 @@ pub(crate) fn register_test_upgrade(
     })
     .expect("register world upgrade");
     // Fixture authoring supplies baseline content, not a map override.
-    logic.map_definitions.upgrade_definition_base = logic.map_definitions.upgrade_definitions.clone();
+    logic.definitions.map_definitions.upgrade_definition_base = logic.definitions.map_definitions.upgrade_definitions.clone();
 }
 
 #[cfg(test)]

@@ -34,7 +34,7 @@ impl GeneralsGpuiHostView {
             screen_top_left: [left as i32 + 1, top as i32 + 1],
             screen_size: [w as i32 - 2, h as i32 - 2],
             button: mapped,
-            alternate_mouse: engine.use_alternate_mouse,
+            alternate_mouse: engine.pointer.use_alternate_mouse,
             input_provenance: HostControlBarInputProvenance::InjectedOrUnknown,
         };
         if engine.native_minimap_input(interaction, dragging) {

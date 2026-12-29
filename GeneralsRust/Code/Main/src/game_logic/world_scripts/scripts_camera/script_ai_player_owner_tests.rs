@@ -80,18 +80,18 @@ fn owner_world() -> (GameLogic, ObjectId) {
             .with_script_identity("ScriptAiOwner"),
     );
     world
-        .ai_manager
+        .behavior.ai_manager
         .add_ai_player(1, Team::USA, crate::ai::AIDifficulty::Medium);
     let mut template = ThingTemplate::new("ScriptAiStructure");
     template.add_kind_of(KindOf::Structure).set_health(100.0);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let id = world
         .create_object_for_player("ScriptAiStructure", 1, glam::Vec3::ZERO)
         .unwrap();
     let object = world.host_object_mut(id).unwrap();
-    object.name = "ScriptRepairTarget".into();
-    object.health.current = 40.0;
-    object.body_damage_state =
+    object.identity.name = "ScriptRepairTarget".into();
+    object.active_body_ledger.health.current = 40.0;
+    object.active_body_ledger.body_damage_state =
         generals_sim::object::BodyDamageType::Damaged;
     world.initialize_receiving_named_cache_for_fixture();
     (world, id)
@@ -101,19 +101,19 @@ fn owner_world() -> (GameLogic, ObjectId) {
 fn script_frame_without_supply_conditions_does_not_assess_enemies() {
     let (mut world, _) = owner_world();
     world.get_player_mut(1).unwrap().map_side.is_skirmish_ai = true;
-    world.scripts_loaded = true;
-    world.frame = 50;
+    world.scenario.scripts_loaded = true;
+    world.timing.frame = 50;
 
     world.evaluate_and_execute_scripts(1.0 / 30.0);
 
-    assert_eq!(world.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
+    assert_eq!(world.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
 }
 
 fn enemy_alias_world() -> GameLogic {
     use game_engine::common::game_common::Relationship;
 
     let (mut world, _) = owner_world();
-    world.match_rules.game_mode = GameMode::Skirmish;
+    world.rules.match_rules.game_mode = GameMode::Skirmish;
     world.add_player(
         Player::new(2, Team::GLA, "Script enemy", false).with_script_identity("ScriptEnemy"),
     );
@@ -121,7 +121,7 @@ fn enemy_alias_world() -> GameLogic {
     current.map_side.is_skirmish_ai = true;
     current.set_map_relationship(2, Relationship::Enemies);
     world
-        .ai_manager
+        .behavior.ai_manager
         .add_ai_player(2, Team::GLA, crate::ai::AIDifficulty::Medium);
     world
         .create_object_for_player("ScriptAiStructure", 2, Vec3::new(100.0, 0.0, 100.0))
@@ -138,8 +138,8 @@ fn enemy_player_token_queries_the_receiving_ai_during_the_action() {
 
     let mut first = enemy_alias_world();
     let peer = enemy_alias_world();
-    first.frame = 149;
-    let original_delay = peer.ai_manager.ai_players[&2]
+    first.timing.frame = 149;
+    let original_delay = peer.behavior.ai_manager.ai_players[&2]
         .capture_queue_persist()
         .team_seconds;
     assert_ne!(original_delay, 7.0);
@@ -160,7 +160,7 @@ fn enemy_player_token_queries_the_receiving_ai_during_the_action() {
             engine
                 .set_script_list_for_player(1, Some(Box::new(list)))
                 .unwrap();
-            let context = ScriptContext::at_frame(world.frame);
+            let context = ScriptContext::at_frame(world.timing.frame);
             engine
                 .update_with_driver(
                     context,
@@ -170,17 +170,17 @@ fn enemy_player_token_queries_the_receiving_ai_during_the_action() {
         })
         .unwrap();
 
-    assert_eq!(first.ai_manager.ai_players[&1].enemy_player_id, Some(2));
-    assert_eq!(first.ai_manager.ai_players[&1].frame_to_check_enemy, 299);
+    assert_eq!(first.behavior.ai_manager.ai_players[&1].enemy_player_id, Some(2));
+    assert_eq!(first.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 299);
     assert_eq!(
-        first.ai_manager.ai_players[&2]
+        first.behavior.ai_manager.ai_players[&2]
             .capture_queue_persist()
             .team_seconds,
         7.0
     );
-    assert_eq!(peer.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
+    assert_eq!(peer.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
     assert_eq!(
-        peer.ai_manager.ai_players[&2]
+        peer.behavior.ai_manager.ai_players[&2]
             .capture_queue_persist()
             .team_seconds,
         original_delay
@@ -215,7 +215,7 @@ fn enemy_player_census_assesses_on_the_receiving_condition() {
                     &mut script,
                     None,
                     Some("ScriptAiOwner"),
-                    ScriptContext::at_frame(world.frame),
+                    ScriptContext::at_frame(world.timing.frame),
                     &mut HostScriptExecutionDriver::with_interpreter(world, engine),
                 )
             })
@@ -231,20 +231,20 @@ fn enemy_player_census_assesses_on_the_receiving_condition() {
     }
 
     let mut first = enemy_alias_world();
-    first.frame = 149;
+    first.timing.frame = 149;
     let mut peer = enemy_alias_world();
-    peer.frame = 50;
+    peer.timing.frame = 50;
     peer.create_object_for_player("ScriptAiStructure", 2, Vec3::new(150.0, 0.0, 150.0))
         .expect("second peer building");
 
     assert!(run_condition(&mut first));
-    assert_eq!(first.ai_manager.ai_players[&1].enemy_player_id, Some(2));
-    assert_eq!(first.ai_manager.ai_players[&1].frame_to_check_enemy, 299);
-    assert_eq!(peer.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
+    assert_eq!(first.behavior.ai_manager.ai_players[&1].enemy_player_id, Some(2));
+    assert_eq!(first.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 299);
+    assert_eq!(peer.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 0);
     assert!(!run_condition(&mut peer));
-    assert_eq!(peer.ai_manager.ai_players[&1].enemy_player_id, Some(2));
-    assert_eq!(peer.ai_manager.ai_players[&1].frame_to_check_enemy, 200);
-    assert_eq!(first.ai_manager.ai_players[&1].frame_to_check_enemy, 299);
+    assert_eq!(peer.behavior.ai_manager.ai_players[&1].enemy_player_id, Some(2));
+    assert_eq!(peer.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 200);
+    assert_eq!(first.behavior.ai_manager.ai_players[&1].frame_to_check_enemy, 299);
 }
 
 #[test]
@@ -276,7 +276,7 @@ fn authored_player_ai_actions_ignore_foreign_same_id_controller() {
                 .register_named_object("ScriptRepairTarget".into(), id.0)
                 .unwrap();
             let before = foreign_controller_snapshot(1);
-            let second_before = second.ai_manager.ai_players[&1].capture_queue_persist();
+            let second_before = second.behavior.ai_manager.ai_players[&1].capture_queue_persist();
             let engine = ScriptEngine::new_in_published_world().unwrap();
             let actions = action_chain("ScriptAiOwner");
             engine.friend_execute_action_with_driver(
@@ -285,7 +285,7 @@ fn authored_player_ai_actions_ignore_foreign_same_id_controller() {
                 generals_sim::scripting::context::ScriptContext::at_frame(0),
                 &mut HostScriptExecutionDriver::new(&mut first),
             );
-            let owned = first.ai_manager.ai_players[&1].capture_queue_persist();
+            let owned = first.behavior.ai_manager.ai_players[&1].capture_queue_persist();
             assert_eq!(owned.structures_to_repair, vec![id.0]);
             assert_eq!(
                 owned.skillset_selector, 3,
@@ -301,7 +301,7 @@ fn authored_player_ai_actions_ignore_foreign_same_id_controller() {
                 "installed foreign Core controller is untouched"
             );
             assert_eq!(
-                serde_json::to_vec(&second.ai_manager.ai_players[&1].capture_queue_persist())
+                serde_json::to_vec(&second.behavior.ai_manager.ai_players[&1].capture_queue_persist())
                     .unwrap(),
                 serde_json::to_vec(&second_before).unwrap()
             );
@@ -321,7 +321,7 @@ fn missing_main_ai_player_is_authoritative_even_when_core_player_exists() {
             let (mut world, id) = owner_world();
             let before = foreign_controller_snapshot(2);
             let owned_before =
-                serde_json::to_vec(&world.ai_manager.ai_players[&1].capture_queue_persist())
+                serde_json::to_vec(&world.behavior.ai_manager.ai_players[&1].capture_queue_persist())
                     .unwrap();
             let engine = ScriptEngine::new_in_published_world().unwrap();
             engine.friend_execute_action_with_driver(
@@ -332,7 +332,7 @@ fn missing_main_ai_player_is_authoritative_even_when_core_player_exists() {
             );
             assert_eq!(foreign_controller_snapshot(2), before);
             assert_eq!(
-                serde_json::to_vec(&world.ai_manager.ai_players[&1].capture_queue_persist())
+                serde_json::to_vec(&world.behavior.ai_manager.ai_players[&1].capture_queue_persist())
                     .unwrap(),
                 owned_before
             );
@@ -351,7 +351,7 @@ fn authored_superweapon_action_targets_and_consumes_only_receiving_world() {
         let mut world = GameLogic::new();
         world.add_player(Player::new(1, Team::USA, "AI", false).with_script_identity("ScriptAiOwner"));
         world.add_player(Player::new(2, Team::GLA, "Enemy", true).with_script_identity("Enemy"));
-        world.ai_manager.add_ai_player(1, Team::USA, crate::ai::AIDifficulty::Medium);
+        world.behavior.ai_manager.add_ai_player(1, Team::USA, crate::ai::AIDifficulty::Medium);
         world.get_player_mut(1).unwrap().map_side.is_skirmish_ai = true;
         world.get_player_mut(1).unwrap().map_side.relations.insert(2, game_engine::common::game_common::Relationship::Enemies);
         world.get_player_mut(2).unwrap().map_side.relations.insert(1, game_engine::common::game_common::Relationship::Enemies);
@@ -360,7 +360,7 @@ fn authored_superweapon_action_targets_and_consumes_only_receiving_world() {
         cannon.set_health(4000.0);
         cannon.add_kind_of(KindOf::Structure);
         cannon.add_kind_of(KindOf::FSSuperweapon);
-        cannon.special_power_modules.push(SpecialPowerModuleMetadata {
+        cannon.powers.special_power_modules.push(SpecialPowerModuleMetadata {
             source_index: 0,
             module_tag: Some("ModuleTag_SpecialPower".into()),
             module_kind: SpecialPowerModuleKind::OclSpecialPower,
@@ -378,13 +378,13 @@ fn authored_superweapon_action_targets_and_consumes_only_receiving_world() {
             cash_bounty: None,
             reference_object: None,
 });
-        world.templates.insert("ScriptCannon".into(), cannon);
+        world.definitions.templates.insert("ScriptCannon".into(), cannon);
         let mut target = ThingTemplate::new("ScriptTarget");
         target.set_health(1000.0);
         target.set_cost(500, 0);
         target.add_kind_of(KindOf::Structure);
         target.add_kind_of(KindOf::Attackable);
-        world.templates.insert("ScriptTarget".into(), target);
+        world.definitions.templates.insert("ScriptTarget".into(), target);
         let caster = world.create_object_for_player("ScriptCannon", 1, Vec3::new(20.0, 0.0, 20.0)).unwrap();
         let enemy = world.create_object_for_player("ScriptTarget", 2, Vec3::new(target_x, 0.0, 80.0)).unwrap();
         assert_eq!(world.query_owned_ai_enemy(1), Some(2));
@@ -394,8 +394,8 @@ fn authored_superweapon_action_targets_and_consumes_only_receiving_world() {
     let (mut first, caster, target) = world(100.0);
     let (mut second, peer_caster, peer_target) = world(500.0);
     assert_eq!((caster, target), (peer_caster, peer_target));
-    first.logic_random.seed_random(1234);
-    second.logic_random.seed_random(9876);
+    first.timing.logic_random.seed_random(1234);
+    second.timing.logic_random.seed_random(9876);
     let expected_first = SessionRandom::default();
     expected_first.seed_random(1234);
     let expected_second = SessionRandom::default();
@@ -413,8 +413,8 @@ fn authored_superweapon_action_targets_and_consumes_only_receiving_world() {
     };
     fire(&mut first);
     expected_first.next_int(1, 4);
-    assert_eq!(first.logic_random.seed_words(), expected_first.seed_words());
-    assert_eq!(second.logic_random.seed_words(), expected_second.seed_words());
+    assert_eq!(first.timing.logic_random.seed_words(), expected_first.seed_words());
+    assert_eq!(second.timing.logic_random.seed_words(), expected_second.seed_words());
     assert!(second.command_queue.is_empty());
     let command = first.command_queue.front().expect("script must queue the real special-power command");
     assert_eq!(command.selected_units, vec![caster]);
@@ -427,7 +427,7 @@ fn authored_superweapon_action_targets_and_consumes_only_receiving_world() {
     }
     fire(&mut second);
     expected_second.next_int(1, 4);
-    assert_eq!(second.logic_random.seed_words(), expected_second.seed_words());
+    assert_eq!(second.timing.logic_random.seed_words(), expected_second.seed_words());
     let command = second.command_queue.front().expect("peer queues its own command");
     match &command.command_type {
         CommandType::DoSpecialPower { power_type: SpecialPowerType::ParticleCannon, target: PowerTarget::Location(pos) } => {

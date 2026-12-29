@@ -24,7 +24,7 @@ impl GameLogic {
         power_name: &str,
     ) -> Result<Option<ObjectId>, &'static str> {
         let Some(actions) = self
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             .map(|content| content.action_definitions())
         else {
@@ -75,7 +75,7 @@ impl GameLogic {
         power_type: SpecialPowerType,
     ) -> Option<ShortcutPowerSource<'_>> {
         let player = self.get_player(player_id)?;
-        let actions = self.object_content.receiving_module_content.as_ref()?.action_definitions();
+        let actions = self.definitions.object_content.receiving_module_content.as_ref()?.action_definitions();
         let mut best: Option<ShortcutPowerSource<'_>> = None;
         let mut ready_count = 0;
         // A module name is resolved against one immutable action catalog.
@@ -93,7 +93,7 @@ impl GameLogic {
                 object
                     .thing()
                     .template
-                    .special_power_modules
+                    .powers.special_power_modules
                     .iter()
                     .find(|module| {
                         if module.scripted_special_power_only {
@@ -115,7 +115,7 @@ impl GameLogic {
             else {
                 continue;
             };
-            let state = object.special_powers.authored_special_power_timers.get(&module.source_index).copied().unwrap_or_default();
+            let state = object.abilities.special_powers.authored_special_power_timers.get(&module.source_index).copied().unwrap_or_default();
             let remaining = Some(if module.shared_n_sync {
                 player.authored_special_power_timers.get(&module.special_power_template.to_ascii_lowercase()).copied().unwrap_or(0.0)
             } else {

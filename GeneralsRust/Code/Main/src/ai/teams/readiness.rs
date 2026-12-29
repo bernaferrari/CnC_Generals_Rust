@@ -9,7 +9,7 @@ impl AITeamQueue {
     pub(in super::super) fn still_controls(&self, world: &GameLogic, player: u32, id: ObjectId) -> bool {
         world.host_object(id).is_some_and(|obj| {
             world.object_owned_by_player(obj, player)
-                && obj.team_instance_id.is_none_or(|current| Some(current) == self.team_id)
+                && obj.identity.team_instance_id.is_none_or(|current| Some(current) == self.team_id)
         })
     }
 }
@@ -152,8 +152,8 @@ impl AIPlayer {
             }
         }
         if let Some(obj) = game_logic.host_object_mut(unit_id) {
-            obj.team_instance_name = dest_team_name.to_string();
-            obj.team_instance_id = dest_team_id;
+            obj.identity.team_instance_name = dest_team_name.to_string();
+            obj.identity.team_instance_id = dest_team_id;
         }
     }
 
@@ -241,21 +241,21 @@ impl AIPlayer {
                     other.ai_state() == AIState::Idle,
                     other.get_position(),
                     other.ai_state().clone(),
-                    other.target,
+                    other.targeting.target,
                 ),
                 None => return,
             };
         if other_idle {
             if let Some(unit) = game_logic.host_object_mut(obj_id) {
-                unit.navigation.is_final_goal = true;
+                unit.motion.navigation.is_final_goal = true;
             }
             if game_logic.assign_unit_path(obj_id, other_pos, &[]) {
                 let _ = game_logic.set_ai_state_decision_aware_for_ai(obj_id, AIState::Moving);
             } else if let Some(unit) = game_logic.objects.get_mut(&obj_id) {
                 unit.move_to(
                     other_pos,
-                    game_logic.frame,
-                    &mut game_logic.feedback.movement_events.writer(game_logic.frame),
+                    game_logic.timing.frame,
+                    &mut game_logic.feedback.movement_events.writer(game_logic.timing.frame),
                     &mut crate::game_logic::ObjectAudio::queue(&mut game_logic.queued_audio_events),
                 );
                 let _ = game_logic.set_ai_state_decision_aware_for_ai(obj_id, AIState::Moving);
@@ -263,7 +263,7 @@ impl AIPlayer {
             return;
         }
         if let Some(unit) = game_logic.host_object_mut(obj_id) {
-            unit.target = other_target;
+            unit.targeting.target = other_target;
         }
         let _ = game_logic.set_ai_state_decision_aware_for_ai(obj_id, other_state);
     }

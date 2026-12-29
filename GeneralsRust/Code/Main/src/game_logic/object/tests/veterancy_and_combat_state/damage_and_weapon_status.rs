@@ -11,8 +11,8 @@ fn healing_and_water_damage() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Infantry);
     let mut unit = Object::new(t, ObjectId(1), Team::USA);
-    unit.health.current = 40.0;
-    unit.health.maximum = 100.0;
+    unit.active_body_ledger.health.current = 40.0;
+    unit.active_body_ledger.health.maximum = 100.0;
 
     // Healing restores HP and never destroys.
     assert!(!unit.take_damage_from_typed(
@@ -22,31 +22,31 @@ fn healing_and_water_damage() {
         0,
         &mut health_events
     ));
-    assert!((unit.health.current - 65.0).abs() < 1e-3);
+    assert!((unit.active_body_ledger.health.current - 65.0).abs() < 1e-3);
     assert!(unit.is_alive());
     // C++ ActiveBody.cpp:817 copies the complete HEALING DamageInfo,
     // including the medic source ID. Guard rejects its HEALING type instead
     // of requiring the source ID to be cleared (AIGuardRetaliate.cpp:750).
-    assert_eq!(unit.damage.last_damage_source, Some(ObjectId(99)));
-    assert_eq!(unit.last_damage_info_type, Some(DamageType::Healing));
-    assert!(unit.last_healing_timestamp.is_some());
+    assert_eq!(unit.condition.damage.last_damage_source, Some(ObjectId(99)));
+    assert_eq!(unit.active_body_ledger.last_damage_info_type, Some(DamageType::Healing));
+    assert!(unit.active_body_ledger.last_healing_timestamp.is_some());
 
     // Cap at maximum.
     assert!(!unit.take_damage_from_typed(1000.0, None, DamageType::Healing, 0, &mut health_events));
-    assert!((unit.health.current - 100.0).abs() < 1e-3);
+    assert!((unit.active_body_ledger.health.current - 100.0).abs() < 1e-3);
 
     // Water deals normal HP damage.
-    unit.health.current = 100.0;
+    unit.active_body_ledger.health.current = 100.0;
     let destroyed =
         unit.take_damage_from_typed(30.0, None, DamageType::Water, 0, &mut health_events);
     assert!(!destroyed);
-    assert!((unit.health.current - 70.0).abs() < 1e-3);
+    assert!((unit.active_body_ledger.health.current - 70.0).abs() < 1e-3);
 
     // Dead units do not heal.
-    unit.health.current = 0.0;
+    unit.active_body_ledger.health.current = 0.0;
     unit.status.destroyed = true;
     assert!(!unit.take_damage_from_typed(50.0, None, DamageType::Healing, 0, &mut health_events));
-    assert!((unit.health.current - 0.0).abs() < 1e-3);
+    assert!((unit.active_body_ledger.health.current - 0.0).abs() < 1e-3);
 }
 
 #[test]
@@ -60,9 +60,9 @@ fn deploy_hack_surrender_kill_garrisoned_damage() {
     let mut tt = ThingTemplate::new("TroopCrawler");
     tt.set_health(100.0);
     let mut crawler = Object::new(tt, ObjectId(1), Team::China);
-    crawler.health.current = 100.0;
+    crawler.active_body_ledger.health.current = 100.0;
     assert!(!crawler.take_damage_from_typed(50.0, None, DamageType::Deploy, 0, &mut health_events));
-    assert!((crawler.health.current - 100.0).abs() < 1e-3);
+    assert!((crawler.active_body_ledger.health.current - 100.0).abs() < 1e-3);
     assert!(!crawler.status.destroyed);
 
     // HACK: no HP.
@@ -70,9 +70,9 @@ fn deploy_hack_surrender_kill_garrisoned_damage() {
     ht.set_health(100.0);
     ht.add_kind_of(KindOf::Vehicle);
     let mut tank = Object::new(ht, ObjectId(2), Team::USA);
-    tank.health.current = 100.0;
+    tank.active_body_ledger.health.current = 100.0;
     assert!(!tank.take_damage_from_typed(40.0, None, DamageType::Hack, 0, &mut health_events));
-    assert!((tank.health.current - 100.0).abs() < 1e-3);
+    assert!((tank.active_body_ledger.health.current - 100.0).abs() < 1e-3);
 
     // SURRENDER: retail ALLOW_SURRENDER off — lethal hit is normal HP death
     // (ActiveBody.cpp:517-537 commented + compiled out).
@@ -80,7 +80,7 @@ fn deploy_hack_surrender_kill_garrisoned_damage() {
     it.set_health(50.0);
     it.add_kind_of(KindOf::Infantry);
     let mut ranger = Object::new(it, ObjectId(3), Team::USA);
-    ranger.health.current = 50.0;
+    ranger.active_body_ledger.health.current = 50.0;
     assert!(ranger.take_damage_from_typed(
         50.0,
         None,
@@ -98,7 +98,7 @@ fn deploy_hack_surrender_kill_garrisoned_damage() {
     st.set_health(500.0);
     st.add_kind_of(KindOf::Structure);
     let mut bunker = Object::new(st.clone(), ObjectId(4), Team::GLA);
-    bunker.health.current = 500.0;
+    bunker.active_body_ledger.health.current = 500.0;
     assert!(!bunker.take_damage_from_typed(
         3.7,
         None,
@@ -106,18 +106,18 @@ fn deploy_hack_surrender_kill_garrisoned_damage() {
         0,
         &mut health_events
     ));
-    assert!((bunker.health.current - 500.0).abs() < 1e-3);
+    assert!((bunker.active_body_ledger.health.current - 500.0).abs() < 1e-3);
     assert_eq!(bunker.take_pending_kill_garrisoned(), 0);
 
-    st.contain_module.kind = crate::game_logic::ContainModuleKind::Garrison;
-    st.contain_module.immune_to_clear_building_attacks = false;
+    st.transport.contain_module.kind = crate::game_logic::ContainModuleKind::Garrison;
+    st.transport.contain_module.immune_to_clear_building_attacks = false;
     let mut occupied = Object::new(st, ObjectId(41), Team::GLA);
-    occupied.health.current = 500.0;
-    occupied.building_data = Some(Box::new(crate::game_logic::buildings::BuildingData::new(
+    occupied.active_body_ledger.health.current = 500.0;
+    occupied.work.building_data = Some(Box::new(crate::game_logic::buildings::BuildingData::new(
         crate::game_logic::buildings::BuildingType::Bunker,
     )));
     occupied
-        .building_data
+        .work.building_data
         .as_mut()
         .unwrap()
         .garrisoned_units
@@ -129,17 +129,17 @@ fn deploy_hack_surrender_kill_garrisoned_damage() {
         0,
         &mut health_events
     ));
-    assert!((occupied.health.current - 500.0).abs() < 1e-3);
+    assert!((occupied.active_body_ledger.health.current - 500.0).abs() < 1e-3);
     assert_eq!(occupied.take_pending_kill_garrisoned(), 3);
 
     // PENALTY: normal HP path.
     let mut pt = ThingTemplate::new("Tank");
     pt.set_health(100.0);
     let mut penalized = Object::new(pt, ObjectId(5), Team::USA);
-    penalized.health.current = 100.0;
+    penalized.active_body_ledger.health.current = 100.0;
     let _ =
         penalized.take_damage_from_typed(25.0, None, DamageType::Penalty, 0, &mut health_events);
-    assert!((penalized.health.current - 75.0).abs() < 1e-3);
+    assert!((penalized.active_body_ledger.health.current - 75.0).abs() < 1e-3);
 }
 
 #[test]
@@ -153,7 +153,7 @@ fn disarm_damage_clears_mine_without_hp_on_tank() {
     mt.add_kind_of(KindOf::Mine);
     mt.set_health(10.0);
     let mut mine = Object::new(mt, ObjectId(1), Team::GLA);
-    mine.mine_data = Some(Box::new(HostMineData {
+    mine.effects.mine_data = Some(Box::new(HostMineData {
         kind: HostMineKind::LandMine,
         trigger_range: 10.0,
         detonation_damage: 100.0,
@@ -169,18 +169,18 @@ fn disarm_damage_clears_mine_without_hp_on_tank() {
         producer_id: None,
         ..HostMineData::land_mine()
     }));
-    mine.health.current = 10.0;
+    mine.active_body_ledger.health.current = 10.0;
     assert!(mine.take_damage_from_typed(1.0, None, DamageType::Disarm, 0, &mut health_events));
     assert!(mine.status.destroyed);
-    assert!(mine.mine_data.as_ref().unwrap().detonated);
+    assert!(mine.effects.mine_data.as_ref().unwrap().detonated);
 
     let mut tt = ThingTemplate::new("Tank");
     tt.set_health(100.0);
     tt.add_kind_of(KindOf::Vehicle);
     let mut tank = Object::new(tt, ObjectId(2), Team::USA);
-    tank.health.current = 100.0;
+    tank.active_body_ledger.health.current = 100.0;
     assert!(!tank.take_damage_from_typed(50.0, None, DamageType::Disarm, 0, &mut health_events));
-    assert!((tank.health.current - 100.0).abs() < 1e-3);
+    assert!((tank.active_body_ledger.health.current - 100.0).abs() < 1e-3);
 }
 
 #[test]
@@ -194,13 +194,13 @@ fn disarm_keeps_regenerating_china_pad() {
     mt.add_kind_of(KindOf::Mine);
     mt.set_health(100.0);
     let mut mine = Object::new(mt, ObjectId(3), Team::China);
-    mine.mine_data = Some(Box::new(HostMineData::land_mine_for_template("ChinaStandardMine")));
-    mine.health.current = 100.0;
+    mine.effects.mine_data = Some(Box::new(HostMineData::land_mine_for_template("ChinaStandardMine")));
+    mine.active_body_ledger.health.current = 100.0;
     assert!(!mine.take_damage_from_typed(1.0, None, DamageType::Disarm, 0, &mut health_events));
     assert!(!mine.status.destroyed);
-    assert!((mine.health.current - MINE_MIN_HEALTH).abs() < 1e-3);
-    assert_eq!(mine.mine_data.as_ref().unwrap().virtual_mines_remaining, 0);
-    assert!(mine.mine_data.as_ref().unwrap().regenerates);
+    assert!((mine.active_body_ledger.health.current - MINE_MIN_HEALTH).abs() < 1e-3);
+    assert_eq!(mine.effects.mine_data.as_ref().unwrap().virtual_mines_remaining, 0);
+    assert!(mine.effects.mine_data.as_ref().unwrap().regenerates);
 }
 
 #[test]
@@ -214,12 +214,12 @@ fn disarm_damage_defuses_demo_trap_without_hp_splash_path() {
     mt.set_health(100.0);
     mt.add_kind_of(KindOf::DemoTrap);
     let mut trap = Object::new(mt, ObjectId(9), Team::GLA);
-    trap.mine_data = Some(Box::new(HostMineData::demo_trap()));
-    trap.health.current = 100.0;
+    trap.effects.mine_data = Some(Box::new(HostMineData::demo_trap()));
+    trap.active_body_ledger.health.current = 100.0;
     assert!(trap.is_disarmable_mine());
     assert!(trap.take_damage_from_typed(1.0, None, DamageType::Disarm, 0, &mut health_events));
     assert!(trap.status.destroyed);
-    assert!(trap.mine_data.as_ref().unwrap().detonated);
+    assert!(trap.effects.mine_data.as_ref().unwrap().detonated);
 }
 
 #[test]
@@ -232,10 +232,10 @@ fn kill_pilot_damage_unmans_vehicle_without_hp_loss() {
     tmpl.set_health(200.0);
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(5), Team::China);
-    o.health.current = 200.0;
-    o.health.maximum = 200.0;
+    o.active_body_ledger.health.current = 200.0;
+    o.active_body_ledger.health.maximum = 200.0;
     assert!(!o.take_damage_from_typed(1.0, None, DamageType::KillPilot, 0, &mut health_events));
-    assert!((o.health.current - 200.0).abs() < 1e-3);
+    assert!((o.active_body_ledger.health.current - 200.0).abs() < 1e-3);
     assert!(o.is_unmanned());
     assert_eq!(o.team, Team::Neutral);
 }
@@ -252,15 +252,15 @@ fn microwave_is_hp_through_armor_not_emp_subdual() {
     tmpl.set_health(100.0);
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(4), Team::USA);
-    o.health.current = 100.0;
-    o.health.maximum = 100.0;
+    o.active_body_ledger.health.current = 100.0;
+    o.active_body_ledger.health.maximum = 100.0;
     assert!(!o.take_damage_from_typed(40.0, None, DamageType::Microwave, 0, &mut health_events));
-    assert!((o.health.current - 100.0).abs() < 1e-3);
-    assert!(o.subdual_damage.abs() < 1e-3);
+    assert!((o.active_body_ledger.health.current - 100.0).abs() < 1e-3);
+    assert!(o.active_body_ledger.subdual_damage.abs() < 1e-3);
     assert!(!o.is_subdued());
     assert!(!o.take_damage_from_typed(70.0, None, DamageType::EMP, 0, &mut health_events));
-    assert!((o.health.current - 100.0).abs() < 1e-3);
-    assert!(o.subdual_damage.abs() < 1e-3);
+    assert!((o.active_body_ledger.health.current - 100.0).abs() < 1e-3);
+    assert!(o.active_body_ledger.subdual_damage.abs() < 1e-3);
     assert!(!o.is_subdued());
 }
 
@@ -274,8 +274,8 @@ fn status_damage_applies_faerie_without_hp_loss() {
     tmpl.set_health(100.0);
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(9), Team::GLA);
-    o.health.current = 100.0;
-    o.health.maximum = 100.0;
+    o.active_body_ledger.health.current = 100.0;
+    o.active_body_ledger.health.maximum = 100.0;
     let context = crate::game_logic::object::DamageHitContext::with_status(
         generals_sim::object::ObjectStatusTypes::FaerieFire,
     );
@@ -291,9 +291,9 @@ fn status_damage_applies_faerie_without_hp_loss() {
         None,
     );
     assert!(!dead);
-    assert!((o.health.current - 100.0).abs() < 1e-3);
+    assert!((o.active_body_ledger.health.current - 100.0).abs() < 1e-3);
     assert!(o.is_faerie_fire());
-    assert!(o.damage.faerie_fire_until_frame > 0);
+    assert!(o.condition.damage.faerie_fire_until_frame > 0);
 }
 
 #[test]
@@ -306,12 +306,12 @@ fn status_damage_none_does_not_paint_faerie_fire() {
     tmpl.set_health(100.0);
     tmpl.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(tmpl, ObjectId(10), Team::GLA);
-    o.health.current = 100.0;
-    o.health.maximum = 100.0;
+    o.active_body_ledger.health.current = 100.0;
+    o.active_body_ledger.health.maximum = 100.0;
     // C++ default OBJECT_STATUS_NONE: no paint.
     let dead = o.take_damage_from_typed(200.0, None, DamageType::Status, 0, &mut health_events);
     assert!(!dead);
-    assert!((o.health.current - 100.0).abs() < 1e-3);
+    assert!((o.active_body_ledger.health.current - 100.0).abs() < 1e-3);
     assert!(!o.is_faerie_fire());
 }
 
@@ -349,7 +349,7 @@ fn most_percent_ready_between_shots_progresses() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(o.firing.weapon_fire_status, WeaponFireStatus::BetweenFiringShots);
+    assert_eq!(o.armament.firing.weapon_fire_status, WeaponFireStatus::BetweenFiringShots);
     let mid = o.get_most_percent_ready_to_fire_any_weapon(1.5, &rules);
     assert!(mid > 0 && mid < 100, "mid={mid}");
     assert_eq!(o.get_most_percent_ready_to_fire_any_weapon(2.0, &rules), 100);
@@ -371,12 +371,12 @@ fn ammo_pip_and_waypoint_weapon_helpers() {
         store.add_weapon_template(waypt);
     });
     let mut tmpl = ThingTemplate::new("Raptor");
-    tmpl.primary_weapon_name = Some(PIPS.into());
-    tmpl.secondary_weapon_name = Some(WAYPT.into());
+    tmpl.weapons.primary_weapon_name = Some(PIPS.into());
+    tmpl.weapons.secondary_weapon_name = Some(WAYPT.into());
     tmpl.set_health(100.0);
     tmpl.add_kind_of(KindOf::Aircraft);
     let mut o = Object::new(tmpl, ObjectId(3), Team::USA);
-    o.weapon = Some(Weapon {
+    o.armament.weapon = Some(Weapon {
         damage: 50.0,
         range: 200.0,
         reload_time: 1.0,
@@ -384,12 +384,12 @@ fn ammo_pip_and_waypoint_weapon_helpers() {
         ammo: Some(2),
         ..Weapon::default()
     });
-    o.secondary_weapon = Some(Weapon {
+    o.armament.secondary_weapon = Some(Box::new(Weapon {
         damage: 100.0,
         range: 500.0,
         reload_time: 5.0,
         ..Weapon::default()
-    });
+    }));
     assert_eq!(o.get_ammo_pip_showing_info(), Some((4, 2)));
     assert_eq!(o.find_waypoint_following_capable_weapon_slot(), Some(1));
 }
@@ -428,14 +428,14 @@ fn weapon_status_sets_between_firing_model_condition() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.firing.weapon_fire_status, WeaponFireStatus::BetweenFiringShots);
+    assert_eq!(atk.armament.firing.weapon_fire_status, WeaponFireStatus::BetweenFiringShots);
     assert_ne!(
         atk.model_condition_bits & (1u128 << MC_BIT_BETWEEN_FIRING_SHOTS_A),
         0
     );
-    atk.firing.pre_attack_ready_at = 5.0;
+    atk.armament.firing.pre_attack_ready_at = 5.0;
     atk.refresh_weapon_fire_status(4.0);
-    assert_eq!(atk.firing.weapon_fire_status, WeaponFireStatus::PreAttack);
+    assert_eq!(atk.armament.firing.weapon_fire_status, WeaponFireStatus::PreAttack);
     assert_ne!(atk.model_condition_bits & (1u128 << MC_BIT_PREATTACK_A), 0);
 }
 
@@ -475,7 +475,7 @@ fn moving_or_non_attacking_infantry_clears_weapon_fire_model_conditions() {
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
     assert_eq!(
-        missile_man.firing.weapon_fire_status,
+        missile_man.armament.firing.weapon_fire_status,
         WeaponFireStatus::BetweenFiringShots
     );
     assert_ne!(
@@ -487,7 +487,7 @@ fn moving_or_non_attacking_infantry_clears_weapon_fire_model_conditions() {
     // Chasing/moving while still in attack state must clear weapon fire bits
     // so ConditionState = MOVING wins over BETWEEN_FIRING_SHOTS_A / RELOADING_A.
     missile_man.status.moving = true;
-    missile_man.firing.weapon_fire_status = WeaponFireStatus::ReloadingClip;
+    missile_man.armament.firing.weapon_fire_status = WeaponFireStatus::ReloadingClip;
     missile_man.sync_weapon_model_conditions_from_status();
     let any_weapon_bit = (1u128 << MC_BIT_PREATTACK_A)
         | (1u128 << MC_BIT_FIRING_A)
@@ -503,7 +503,7 @@ fn moving_or_non_attacking_infantry_clears_weapon_fire_model_conditions() {
     // also clear weapon fire bits even when standing still.
     missile_man.status.moving = false;
     missile_man.status.attacking = true;
-    missile_man.firing.weapon_fire_status = WeaponFireStatus::BetweenFiringShots;
+    missile_man.armament.firing.weapon_fire_status = WeaponFireStatus::BetweenFiringShots;
     missile_man.sync_weapon_model_conditions_from_status();
     assert_ne!(
         missile_man.model_condition_bits & (1u128 << MC_BIT_BETWEEN_FIRING_SHOTS_A),
@@ -540,7 +540,7 @@ fn weapon_fire_status_between_shots_after_fire() {
             ..Weapon::default()
         },
     );
-    assert_eq!(atk.firing.weapon_fire_status, WeaponFireStatus::ReadyToFire);
+    assert_eq!(atk.armament.firing.weapon_fire_status, WeaponFireStatus::ReadyToFire);
     assert!(atk.fire_at(
         tgt.id,
         1.0,
@@ -549,9 +549,9 @@ fn weapon_fire_status_between_shots_after_fire() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.firing.weapon_fire_status, WeaponFireStatus::BetweenFiringShots);
+    assert_eq!(atk.armament.firing.weapon_fire_status, WeaponFireStatus::BetweenFiringShots);
     atk.refresh_weapon_fire_status(2.0);
-    assert_eq!(atk.firing.weapon_fire_status, WeaponFireStatus::ReadyToFire);
+    assert_eq!(atk.armament.firing.weapon_fire_status, WeaponFireStatus::ReadyToFire);
 }
 
 fn weapon_bonus_test_set(
@@ -578,7 +578,7 @@ fn can_fire_honors_weapon_bonus_rof() {
     tmpl.add_kind_of(KindOf::Infantry);
     tmpl.add_kind_of(KindOf::Attackable);
     let mut o = Object::new(tmpl, ObjectId(1), Team::USA);
-    o.weapon = Some(Weapon {
+    o.armament.weapon = Some(Weapon {
         damage: 10.0,
         range: 100.0,
         reload_time: 1.0,
@@ -588,7 +588,7 @@ fn can_fire_honors_weapon_bonus_rof() {
     // Base: not ready at t=0.5
     assert!(!o.can_fire(0.5));
     // With 2x ROF, effective reload = 0.5 → ready at t=0.5
-    o.bonuses.enthusiastic = true;
+    o.armament.bonuses.enthusiastic = true;
     // Enthusiastic mult is typically >1; if not, force via horde path.
     let bonus_set = weapon_bonus_test_set(&[("ENTHUSIASTIC", "RATE_OF_FIRE", 2.0)]);
     let (_, _, rof, _, _) = o.weapon_bonus_fields_with_solo_set(&bonus_set);
@@ -638,7 +638,7 @@ fn max_shots_to_fire_blocks_after_budget() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.firing.max_shots_to_fire, 1);
+    assert_eq!(atk.armament.firing.max_shots_to_fire, 1);
     assert!(atk.fire_at(
         tgt.id,
         2.0,
@@ -647,7 +647,7 @@ fn max_shots_to_fire_blocks_after_budget() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.firing.max_shots_to_fire, 0);
+    assert_eq!(atk.armament.firing.max_shots_to_fire, 0);
     assert!(!atk.fire_at(
         tgt.id,
         3.0,
@@ -665,7 +665,7 @@ fn max_shots_to_fire_blocks_after_budget() {
         &mut _attack_output,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
     ));
-    assert_eq!(atk.firing.max_shots_to_fire, -1);
+    assert_eq!(atk.armament.firing.max_shots_to_fire, -1);
 }
 
 #[test]
@@ -695,13 +695,13 @@ fn leech_range_waives_max_in_is_within_attack_range() {
     );
     // Force leech template name path: set flags directly (activate needs name peel).
     assert!(!atk.is_within_attack_range(&vic));
-    atk.firing.leech_range_active_primary = true;
+    atk.armament.firing.leech_range_active_primary = true;
     assert!(
         atk.is_within_attack_range(&vic),
         "leech must waive max range once active"
     );
     // Min range still blocks under leech.
-    atk.weapon.as_mut().unwrap().min_range = 600.0;
+    atk.armament.weapon.as_mut().unwrap().min_range = 600.0;
     assert!(
         !atk.is_within_attack_range(&vic),
         "min range still enforced with leech"
@@ -718,11 +718,11 @@ fn force_reload_when_idle_refills_clip() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("AR_V".to_string(), tpl);
+    logic.definitions.templates.insert("AR_V".to_string(), tpl);
     let id = logic.create_object("AR_V", Team::USA, Vec3::ZERO).unwrap();
     {
         let a = logic.host_object_mut(id).unwrap();
-        a.weapon = Some(Weapon {
+        a.armament.weapon = Some(Weapon {
             damage: 10.0,
             range: 100.0,
             reload_time: 0.5,
@@ -730,18 +730,18 @@ fn force_reload_when_idle_refills_clip() {
             ammo: Some(1), // partial
             ..Weapon::default()
         });
-        a.discharge.auto_reload_when_idle_frames = 15;
+        a.armament.discharge.auto_reload_when_idle_frames = 15;
         a.stamp_auto_reload_when_idle(100);
-        assert_eq!(a.discharge.frame_to_force_reload, 115);
+        assert_eq!(a.armament.discharge.frame_to_force_reload, 115);
         a.tick_force_reload_when_idle(114);
-        assert_eq!(a.weapon.as_ref().unwrap().ammo, Some(1));
+        assert_eq!(a.armament.weapon.as_ref().unwrap().ammo, Some(1));
         a.tick_force_reload_when_idle(115);
         assert_eq!(
-            a.weapon.as_ref().unwrap().ammo,
+            a.armament.weapon.as_ref().unwrap().ammo,
             Some(4),
             "idle force reload refills clip"
         );
-        assert_eq!(a.discharge.frame_to_force_reload, 0);
+        assert_eq!(a.armament.discharge.frame_to_force_reload, 0);
     }
 }
 
@@ -755,28 +755,28 @@ fn continuous_fire_coasts_down_after_idle() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("CFC_V".to_string(), tpl);
+    logic.definitions.templates.insert("CFC_V".to_string(), tpl);
     let id = logic.create_object("CFC_V", Team::USA, Vec3::ZERO).unwrap();
     let tgt = ObjectId(7);
     let mut loop_events =
         crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents::default();
     {
         let (a, health_events) = logic.host_object_and_health_events_mut(id).unwrap();
-        a.discharge.continuous_fire_one_shots = 1;
-        a.discharge.continuous_fire_two_shots = 4;
-        a.discharge.continuous_fire_coast_frames = 10;
+        a.armament.discharge.continuous_fire_one_shots = 1;
+        a.armament.discharge.continuous_fire_two_shots = 4;
+        a.armament.discharge.continuous_fire_coast_frames = 10;
         a.record_shot_at_target(Some(tgt), 100, 100);
         a.record_shot_at_target(Some(tgt), 100, 100);
-        assert_eq!(a.discharge.continuous_fire_level, 1);
+        assert_eq!(a.armament.discharge.continuous_fire_level, 1);
         a.stamp_continuous_fire_coast(100);
-        assert_eq!(a.discharge.continuous_fire_coast_until_frame, 110);
+        assert_eq!(a.armament.discharge.continuous_fire_coast_until_frame, 110);
         a.tick_continuous_fire_coast(
             109,
             &mut loop_events,
             health_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        assert_eq!(a.discharge.continuous_fire_level, 1);
+        assert_eq!(a.armament.discharge.continuous_fire_level, 1);
         // C++ FiringTracker.cpp:189: strict `now > m_frameToStartCooldown` —
         // the deadline frame itself is still cool-free; cool one frame later.
         a.tick_continuous_fire_coast(
@@ -785,15 +785,15 @@ fn continuous_fire_coasts_down_after_idle() {
             health_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        assert_eq!(a.discharge.continuous_fire_level, 1);
+        assert_eq!(a.armament.discharge.continuous_fire_level, 1);
         a.tick_continuous_fire_coast(
             111,
             &mut loop_events,
             health_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
-        assert_eq!(a.discharge.continuous_fire_level, 0);
-        assert_eq!(a.firing.consecutive_shots_at_target, 0);
+        assert_eq!(a.armament.discharge.continuous_fire_level, 0);
+        assert_eq!(a.armament.firing.consecutive_shots_at_target, 0);
         let (_, _, rof, _, _) = a.weapon_bonus_fields();
         assert!((rof - 1.0).abs() < 0.01);
     }
@@ -814,26 +814,26 @@ fn continuous_fire_mean_rof_after_threshold() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("CF_V".to_string(), tpl);
+    logic.definitions.templates.insert("CF_V".to_string(), tpl);
     let id = logic.create_object("CF_V", Team::USA, Vec3::ZERO).unwrap();
     let tgt = ObjectId(42);
-    let solo_weapon_bonus_set = logic.combat_rules.solo_weapon_bonus_set.clone();
+    let solo_weapon_bonus_set = logic.rules.combat_rules.solo_weapon_bonus_set.clone();
     {
         let a = logic.host_object_mut(id).unwrap();
-        a.discharge.continuous_fire_one_shots = 2;
-        a.discharge.continuous_fire_two_shots = 5;
-        assert_eq!(a.discharge.continuous_fire_level, 0);
+        a.armament.discharge.continuous_fire_one_shots = 2;
+        a.armament.discharge.continuous_fire_two_shots = 5;
+        assert_eq!(a.armament.discharge.continuous_fire_level, 0);
         a.record_shot_at_target(Some(tgt), 100, 100);
         a.record_shot_at_target(Some(tgt), 100, 100);
-        assert_eq!(a.discharge.continuous_fire_level, 0); // need consecutive > 2
+        assert_eq!(a.armament.discharge.continuous_fire_level, 0); // need consecutive > 2
         a.record_shot_at_target(Some(tgt), 100, 100);
-        assert_eq!(a.discharge.continuous_fire_level, 1);
+        assert_eq!(a.armament.discharge.continuous_fire_level, 1);
         let (_, _, rof, _, _) = a.weapon_bonus_fields_with_solo_set(&solo_weapon_bonus_set);
         assert!((rof - 2.0).abs() < 0.01, "MEAN ROF 200% got {rof}");
         for _ in 0..3 {
             a.record_shot_at_target(Some(tgt), 100, 100);
         }
-        assert_eq!(a.discharge.continuous_fire_level, 2);
+        assert_eq!(a.armament.discharge.continuous_fire_level, 2);
         let (_, _, rof2, _, _) = a.weapon_bonus_fields_with_solo_set(&solo_weapon_bonus_set);
         assert!((rof2 - 3.0).abs() < 0.01, "FAST ROF 300% got {rof2}");
     }
@@ -849,34 +849,34 @@ fn continuous_fire_demotion_resets_consecutive_and_victim() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("CFD_V".to_string(), tpl);
+    logic.definitions.templates.insert("CFD_V".to_string(), tpl);
     let id = logic.create_object("CFD_V", Team::USA, Vec3::ZERO).unwrap();
     let tgt = ObjectId(9);
     {
         let a = logic.host_object_mut(id).unwrap();
-        a.discharge.continuous_fire_one_shots = 2;
-        a.discharge.continuous_fire_two_shots = 5;
+        a.armament.discharge.continuous_fire_one_shots = 2;
+        a.armament.discharge.continuous_fire_two_shots = 5;
         // Stale MEAN state from an earlier engagement.
-        a.discharge.continuous_fire_level = 1;
-        a.firing.consecutive_shots_at_target = 4;
-        a.firing.consecutive_shot_target = Some(ObjectId(55));
+        a.armament.discharge.continuous_fire_level = 1;
+        a.armament.firing.consecutive_shots_at_target = 4;
+        a.armament.firing.consecutive_shot_target = Some(ObjectId(55));
         // Fresh engagement: count restarts at 1 < one → C++ coolDown demotes.
         a.record_shot_at_target(Some(tgt), 100, 100);
-        assert_eq!(a.discharge.continuous_fire_level, 0);
+        assert_eq!(a.armament.discharge.continuous_fire_level, 0);
         // FiringTracker.cpp:319-321: count and victim restart together.
-        assert_eq!(a.firing.consecutive_shots_at_target, 0);
-        assert_eq!(a.firing.consecutive_shot_target, None);
-        assert_eq!(a.firing.consecutive_shots_at_target, 0);
-        assert_eq!(a.firing.consecutive_shot_target.map_or(0, |id| id.0), 0);
+        assert_eq!(a.armament.firing.consecutive_shots_at_target, 0);
+        assert_eq!(a.armament.firing.consecutive_shot_target, None);
+        assert_eq!(a.armament.firing.consecutive_shots_at_target, 0);
+        assert_eq!(a.armament.firing.consecutive_shot_target.map_or(0, |id| id.0), 0);
         // Promotion keeps the count (C++ speedUp does not reset).
         a.record_shot_at_target(Some(tgt), 100, 100);
         a.record_shot_at_target(Some(tgt), 100, 100);
         a.record_shot_at_target(Some(tgt), 100, 100);
-        assert_eq!(a.discharge.continuous_fire_level, 1);
-        assert_eq!(a.firing.consecutive_shots_at_target, 3);
-        assert_eq!(a.firing.consecutive_shot_target, Some(tgt));
-        assert_eq!(a.firing.consecutive_shots_at_target, 3);
-        assert_eq!(a.firing.consecutive_shot_target.map_or(0, |id| id.0), tgt.0);
+        assert_eq!(a.armament.discharge.continuous_fire_level, 1);
+        assert_eq!(a.armament.firing.consecutive_shots_at_target, 3);
+        assert_eq!(a.armament.firing.consecutive_shot_target, Some(tgt));
+        assert_eq!(a.armament.firing.consecutive_shots_at_target, 3);
+        assert_eq!(a.armament.firing.consecutive_shot_target.map_or(0, |id| id.0), tgt.0);
     }
 }
 
@@ -890,32 +890,32 @@ fn specialized_lanes_keep_generic_bookkeeping_without_continuous_fire() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("CFL_V".to_string(), tpl);
+    logic.definitions.templates.insert("CFL_V".to_string(), tpl);
     let id = logic.create_object("CFL_V", Team::USA, Vec3::ZERO).unwrap();
     let tgt = ObjectId(11);
     {
         let a = logic.host_object_mut(id).unwrap();
-        a.discharge.continuous_fire_one_shots = 2;
-        a.discharge.continuous_fire_two_shots = 5;
-        a.discharge.continuous_fire_coast_frames = 10;
+        a.armament.discharge.continuous_fire_one_shots = 2;
+        a.armament.discharge.continuous_fire_two_shots = 5;
+        a.armament.discharge.continuous_fire_coast_frames = 10;
         // Specialized-lane-owned state: coast armed while at base level —
         // the generic stamp zeroes exactly this.
-        a.discharge.continuous_fire_coast_until_frame = 200;
-        a.discharge.continuous_fire_level = 0;
-        a.firing.pre_attack_ready_at = 5.0;
+        a.armament.discharge.continuous_fire_coast_until_frame = 200;
+        a.armament.discharge.continuous_fire_level = 0;
+        a.armament.firing.pre_attack_ready_at = 5.0;
         // The lane has already applied exactly one accepted tracker shot.
-        a.firing.consecutive_shot_target = Some(tgt);
-        a.firing.consecutive_shots_at_target = 1;
+        a.armament.firing.consecutive_shot_target = Some(tgt);
+        a.armament.firing.consecutive_shots_at_target = 1;
         a.finish_shot_after_specialized_tracker();
         // Generic derivation must not touch lane-owned state...
-        assert_eq!(a.discharge.continuous_fire_coast_until_frame, 200);
-        assert_eq!(a.discharge.continuous_fire_level, 0);
-        assert_eq!(a.firing.consecutive_shots_at_target, 1);
-        assert_eq!(a.firing.consecutive_shot_target, Some(tgt));
+        assert_eq!(a.armament.discharge.continuous_fire_coast_until_frame, 200);
+        assert_eq!(a.armament.discharge.continuous_fire_level, 0);
+        assert_eq!(a.armament.firing.consecutive_shots_at_target, 1);
+        assert_eq!(a.armament.firing.consecutive_shot_target, Some(tgt));
         // ...and post-shot rearm occurs without counting the shot again.
-        assert_eq!(a.firing.consecutive_shot_target, Some(tgt));
-        assert_eq!(a.firing.consecutive_shots_at_target, 1);
-        assert_eq!(a.firing.pre_attack_ready_at, 0.0);
+        assert_eq!(a.armament.firing.consecutive_shot_target, Some(tgt));
+        assert_eq!(a.armament.firing.consecutive_shots_at_target, 1);
+        assert_eq!(a.armament.firing.pre_attack_ready_at, 0.0);
     }
 }
 
@@ -940,10 +940,10 @@ fn construct_binds_continuous_fire_and_auto_reload_from_store() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.set_primary_weapon_name(NAME);
     let object = Object::new(tpl, ObjectId(1), Team::USA);
-    assert_eq!(object.discharge.continuous_fire_one_shots, 2);
-    assert_eq!(object.discharge.continuous_fire_two_shots, 6);
-    assert_eq!(object.discharge.continuous_fire_coast_frames, 30);
-    assert_eq!(object.discharge.auto_reload_when_idle_frames, 183);
+    assert_eq!(object.armament.discharge.continuous_fire_one_shots, 2);
+    assert_eq!(object.armament.discharge.continuous_fire_two_shots, 6);
+    assert_eq!(object.armament.discharge.continuous_fire_coast_frames, 30);
+    assert_eq!(object.armament.discharge.auto_reload_when_idle_frames, 183);
 }
 
 #[test]
@@ -983,7 +983,7 @@ fn fire_at_ex_never_reads_victim_faerie_status_for_cadence() {
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("FF_ATK".to_string(), tpl);
+    logic.definitions.templates.insert("FF_ATK".to_string(), tpl);
     let armed_attacker = |logic: &mut GameLogic| {
         let id = logic
             .create_object("FF_ATK", Team::USA, Vec3::ZERO)
@@ -1008,7 +1008,7 @@ fn fire_at_ex_never_reads_victim_faerie_status_for_cadence() {
             frame as f32 / 30.0,
             false,
             frame,
-            &mut logic.combat_system,
+            &mut logic.weapons.combat_system,
             &mut logic.events.attack_events,
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         )
@@ -1044,13 +1044,13 @@ fn weapon_bonus_fields_stack_rof_and_damage() {
     tpl.add_kind_of(KindOf::Infantry);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(100.0);
-    logic.templates.insert("WB_V".to_string(), tpl);
+    logic.definitions.templates.insert("WB_V".to_string(), tpl);
     let id = logic.create_object("WB_V", Team::USA, Vec3::ZERO).unwrap();
     {
         let o = logic.host_object_mut(id).unwrap();
-        o.bonuses.enthusiastic = true;
-        o.bonuses.horde = true;
-        o.bonuses.battle_plan_bombardment = true;
+        o.armament.bonuses.enthusiastic = true;
+        o.armament.bonuses.horde = true;
+        o.armament.bonuses.battle_plan_bombardment = true;
         let bonus_set = weapon_bonus_test_set(&[
             ("ENTHUSIASTIC", "RATE_OF_FIRE", ENTHUSIASTIC_RATE_OF_FIRE_MULT),
             ("HORDE", "RATE_OF_FIRE", INFANTRY_HORDE_ROF_MULT),
@@ -1092,7 +1092,7 @@ fn weapon_bonus_fields_apply_player_upgrade_and_fanaticism() {
     assert!((dmg0 - 1.0).abs() < 0.001);
     assert!((rof0 - 1.0).abs() < 0.001);
 
-    obj.upgrades.weapon_bonus_player_upgrade = true;
+    obj.armament.upgrades.weapon_bonus_player_upgrade = true;
     let (dmg, _, _, _, _) = obj.weapon_bonus_fields_with_solo_set(&bonus_set);
     assert!(
         (dmg - 1.25).abs() < 0.001,
@@ -1100,8 +1100,8 @@ fn weapon_bonus_fields_apply_player_upgrade_and_fanaticism() {
     );
     assert!((80.0 * obj.weapon_bonus_fields_with_solo_set(&bonus_set).0 - 100.0).abs() < 0.001);
 
-    obj.bonuses.nationalism = true;
-    obj.bonuses.fanaticism = true;
+    obj.armament.bonuses.nationalism = true;
+    obj.armament.bonuses.fanaticism = true;
     let (_, _, rof, _, _) = obj.weapon_bonus_fields_with_solo_set(&bonus_set);
     // C++ appendBonuses: 1.0 + (1.25-1) + (1.25-1) = 1.50, not 1.25*1.25.
     let expected = INFANTRY_NATIONALISM_ROF_MULT + INFANTRY_FANATICISM_ROF_MULT - 1.0;

@@ -96,8 +96,8 @@ impl Drop for ForeignRoster {
 
 fn admitted_match() -> (GameLogic, [ObjectId; 2]) {
     let mut world = GameLogic::new();
-    world.match_rules.game_mode = GameMode::Skirmish;
-    world.frame = 30;
+    world.rules.match_rules.game_mode = GameMode::Skirmish;
+    world.timing.frame = 30;
     for (id, team) in [(0, Team::USA), (1, Team::China)] {
         let mut player = Player::new(id, team, &format!("owner{id}"), id == 0);
         player.alliance_team = id as i32;
@@ -109,7 +109,7 @@ fn admitted_match() -> (GameLogic, [ObjectId; 2]) {
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let ids = [
         world
             .create_object("VictoryRosterOwnedUnit", Team::USA, Vec3::ZERO)
@@ -139,7 +139,7 @@ fn admitted_match() -> (GameLogic, [ObjectId; 2]) {
     config.slots[1].faction = "China".into();
     config.slots[1].player_name = "owner1".into();
     config.slots[1].team = 1;
-    world.player_setup.initial_skirmish_admission = Some(Box::new(
+    world.definitions.player_setup.initial_skirmish_admission = Some(Box::new(
         crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
             config,
             source: None,
@@ -172,11 +172,11 @@ fn gameplay_observation(world: &GameLogic) -> GameplayObservation {
     let mut objects: Vec<_> = world
         .host_objects()
         .registered_values()
-        .map(|o| (o.id, o.health.current, o.status.destroyed))
+        .map(|o| (o.id, o.active_body_ledger.health.current, o.status.destroyed))
         .collect();
     objects.sort_by_key(|o| o.0);
     let mut players: Vec<_> = world
-        .players
+        .roster.players
         .values()
         .map(|p| (p.id, p.is_alive, p.resources.supplies))
         .collect();
@@ -187,14 +187,14 @@ fn gameplay_observation(world: &GameLogic) -> GameplayObservation {
         removal_queue: world.objects_to_destroy.iter().map(|e| e.id).collect(),
         defeats: world.peek_defeat_events().to_vec(),
         alliances: world.peek_alliance_events().to_vec(),
-        rng: world.logic_random.seed_words(),
+        rng: world.timing.logic_random.seed_words(),
     }
 }
 
 fn observation_match() -> (GameLogic, [ObjectId; 2]) {
     let (mut world, ids) = admitted_match();
     world
-        .victory.victory_conditions
+        .scenario.victory.victory_conditions
         .set_victory_conditions(VictoryType::NO_BUILDINGS);
     let mut command_center = ThingTemplate::new("VictoryObservationCommandCenter");
     command_center
@@ -202,7 +202,7 @@ fn observation_match() -> (GameLogic, [ObjectId; 2]) {
         .add_kind_of(KindOf::MpCountForVictory)
         .set_health(100.0);
     world
-        .templates
+        .definitions.templates
         .insert(command_center.name.clone(), command_center);
     world
         .create_object("VictoryObservationCommandCenter", Team::USA, Vec3::ZERO)
@@ -222,8 +222,8 @@ fn assert_observers(
         let frame =
             PresentationFrame::try_publish(world, 0, None, true)
                 .unwrap();
-        assert_eq!(frame.match_over, expected.is_some());
-        assert_eq!(frame.victory_label, expected.map(|v| format!("{v:?}")));
+        assert_eq!(frame.match_info.match_over, expected.is_some());
+        assert_eq!(frame.match_info.victory_label, expected.map(|v| format!("{v:?}")));
         assert_eq!(
             gameplay_observation(world),
             before,
@@ -261,7 +261,7 @@ fn observation_scenario(complete_receipts: bool) {
     assert!(!owner.host_object(ids[1]).unwrap().is_alive());
     assert_eq!(owner.get_player(1).unwrap().resources.supplies, 0);
     assert_eq!(owner.peek_defeat_events(), &[1]);
-    assert_eq!(owner.victory.victory_conditions.end_frame(), Some(phase_frame));
+    assert_eq!(owner.scenario.victory.victory_conditions.end_frame(), Some(phase_frame));
     let event = owner.player_elimination(1).unwrap();
     assert_eq!(event.frame, phase_frame);
     assert_eq!(event.victory_buildings, 0);
@@ -314,7 +314,7 @@ fn completed_observation_tracks_each_evaluation_and_game_mode() {
     }
     let (mut world, _) = admitted_match();
     assert_eq!(world.evaluate_victory_condition().unwrap(), None);
-    world.players.get_mut(&1).unwrap().alliance_team = 0;
+    world.roster.players.get_mut(&1).unwrap().alliance_team = 0;
     assert_eq!(
         world.evaluate_victory_condition().unwrap(),
         Some(VictoryCondition::Winner(0))
@@ -323,17 +323,17 @@ fn completed_observation_tracks_each_evaluation_and_game_mode() {
         world.current_victory_condition(),
         Some(VictoryCondition::Winner(0))
     );
-    world.match_rules.game_mode = GameMode::Shell;
+    world.rules.match_rules.game_mode = GameMode::Shell;
     assert_eq!(world.current_victory_condition(), None);
-    world.match_rules.game_mode = GameMode::Skirmish;
-    world.players.get_mut(&1).unwrap().alliance_team = 1;
+    world.rules.match_rules.game_mode = GameMode::Skirmish;
+    world.roster.players.get_mut(&1).unwrap().alliance_team = 1;
     // The C++ alliance scan is latched: a later alliance break neither clears
     // end_frame nor revokes the already-decided winner projection.
     assert_eq!(
         world.evaluate_victory_condition().unwrap(),
         Some(VictoryCondition::Winner(0))
     );
-    assert!(world.victory.victory_conditions.end_frame().is_some());
+    assert!(world.scenario.victory.victory_conditions.end_frame().is_some());
     assert_eq!(
         world.current_victory_condition(),
         Some(VictoryCondition::Winner(0))
@@ -346,9 +346,9 @@ fn completed_observation_tracks_each_evaluation_and_game_mode() {
     let frame =
         PresentationFrame::try_publish(&mut world, 0, None, true)
             .unwrap();
-    assert!(frame.match_over);
+    assert!(frame.match_info.match_over);
     assert_eq!(
-        frame.victory_label,
+        frame.match_info.victory_label,
         Some(format!("{:?}", VictoryCondition::Winner(0))),
         "the latched winner projection survives later relationship changes"
     );
@@ -376,7 +376,7 @@ fn successful_restore_resets_runtime_victory_state() {
     }
     let (source, _) = admitted_match();
     let (mut receiver, _) = admitted_match();
-    receiver.players.get_mut(&1).unwrap().alliance_team = 0;
+    receiver.roster.players.get_mut(&1).unwrap().alliance_team = 0;
     assert_eq!(
         receiver.evaluate_victory_condition().unwrap(),
         Some(VictoryCondition::Winner(0))
@@ -402,13 +402,13 @@ fn successful_restore_resets_runtime_victory_state() {
         .unwrap();
     assert_eq!(receiver.current_victory_condition(), None);
     assert_eq!(
-        receiver.victory.victory_conditions.end_frame(),
+        receiver.scenario.victory.victory_conditions.end_frame(),
         None,
         "VictoryConditions has no C++ Xfer block, so restore must not carry the outgoing world's latch"
     );
     assert_observers(&mut receiver, None);
     assert_eq!(source.current_victory_condition(), None);
-    receiver.players.get_mut(&1).unwrap().alliance_team = 0;
+    receiver.roster.players.get_mut(&1).unwrap().alliance_team = 0;
     assert_eq!(
         receiver.evaluate_victory_condition().unwrap(),
         Some(VictoryCondition::Winner(0))
@@ -444,18 +444,18 @@ fn foreign_observer_cannot_exempt_the_owners_dead_player_from_defeat() {
     let frame =
         PresentationFrame::try_publish(&mut owner, 0, None, true)
             .unwrap();
-    assert!(frame.match_over);
+    assert!(frame.match_info.match_over);
     assert_eq!(
         owner.get_player(0).unwrap().resources.supplies,
         0,
         "the receiver's ordinary player must run killPlayer despite a foreign observer at the same index"
     );
     assert_eq!(owner.get_player(1).unwrap().resources.supplies, 0);
-    assert_eq!(frame.local_supplies, 0);
+    assert_eq!(frame.local.supplies, 0);
     assert!(
         crate::game_logic::victory_conditions::host_local_alliance_result(
-            &owner.victory.victory_conditions,
-            &owner.players,
+            &owner.scenario.victory.victory_conditions,
+            &owner.roster.players,
             owner.local_player_id(),
         ).1
     );
@@ -473,9 +473,9 @@ fn foreign_civilian_cannot_exempt_the_owners_dead_player_from_defeat() {
     let frame =
         PresentationFrame::try_publish(&mut owner, 0, None, true)
             .unwrap();
-    assert!(frame.match_over);
+    assert!(frame.match_info.match_over);
     assert_eq!(owner.get_player(0).unwrap().resources.supplies, 0);
-    assert_eq!(frame.local_supplies, 0);
+    assert_eq!(frame.local.supplies, 0);
 }
 
 #[test]
@@ -499,13 +499,13 @@ fn owned_observer_remains_exempt_with_an_ordinary_foreign_slot() {
     let frame =
         PresentationFrame::try_publish(&mut owner, 0, None, true)
             .unwrap();
-    assert!(frame.match_over);
+    assert!(frame.match_info.match_over);
     assert_eq!(owner.get_player(0).unwrap().resources.supplies, 1234);
     // CPP isLocalAlliedDefeat returns m_singleAllianceRemaining for observers.
     assert!(
         crate::game_logic::victory_conditions::host_local_alliance_result(
-            &owner.victory.victory_conditions,
-            &owner.players,
+            &owner.scenario.victory.victory_conditions,
+            &owner.roster.players,
             owner.local_player_id(),
         ).1
     );
@@ -516,7 +516,7 @@ fn owned_observer_remains_exempt_with_an_ordinary_foreign_slot() {
 fn unresolved_owned_template_remains_excluded_without_foreign_fallback() {
     let _serial = crate::game_logic::combat::tests::combat_test_guard();
     let (mut owner, ids) = admitted_match();
-    owner.player_setup.player_template_bindings.insert(
+    owner.definitions.player_setup.player_template_bindings.insert(
         0,
         PlayerTemplateIdentity {
             template_name: "VictoryRosterMissingTemplate".into(),
@@ -550,13 +550,13 @@ fn defeat_reveal_belongs_to_victory_owner_without_loaded_scripts() {
     let saved = builder.create_world_snapshot(&owner).unwrap();
     assert!(saved.shroud.pending_permanent_reveal_players.contains(&1));
     let (mut restored, _) = admitted_match();
-    restored.templates = owner.templates.clone();
+    restored.definitions.templates = owner.definitions.templates.clone();
     builder
         .restore_from_snapshot(&saved, &mut restored)
         .unwrap();
     assert_eq!(
         restored
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .unwrap()
@@ -576,10 +576,10 @@ fn initial_defeat_frames_do_not_publish_a_late_reveal() {
     }
     for frame in [0, 1] {
         let (mut world, _) = observation_match();
-        world.frame = frame;
+        world.timing.frame = frame;
         world.evaluate_victory_condition().unwrap();
         assert!(!world.partition_manager.has_revealed_map(1));
-        world.frame = 2;
+        world.timing.frame = 2;
         world.evaluate_victory_condition().unwrap();
         assert!(!world.partition_manager.has_revealed_map(1));
     }

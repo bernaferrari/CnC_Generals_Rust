@@ -40,10 +40,10 @@ impl generals_sim::team_lifecycle::TeamLifecycleHost for OwnedTeamLifecycleHost<
             beacon: self
                 .beacon
                 .as_ref()
-                .and_then(|name| self.world.templates.get(name))
+                .and_then(|name| self.world.definitions.templates.get(name))
                 .is_some_and(|template| object.get_template().is_equivalent_to(template)),
             tech_building: object.is_kind_of(KindOf::TechBuilding),
-            same_team: object.team_instance_id == Some(self.team_id),
+            same_team: object.identity.team_instance_id == Some(self.team_id),
         })
     }
 
@@ -78,8 +78,8 @@ impl generals_sim::team_lifecycle::TeamLifecycleHost for OwnedTeamLifecycleHost<
                 ownership_events,
                 partition,
             );
-            object.team_instance_name = neutral.default_name.clone();
-            object.team_instance_id = Some(neutral.destination_id);
+            object.identity.team_instance_name = neutral.default_name.clone();
+            object.identity.team_instance_id = Some(neutral.destination_id);
         }
         if let Some(source) = source {
             write_or_recover(&source).remove_member(object_id);
@@ -191,15 +191,15 @@ impl GameLogic {
             return Vec::new();
         };
         let container = self.redirected_containment_object(object);
-        match container.thing().template.contain_module.kind {
+        match container.thing().template.transport.contain_module.kind {
             ContainModuleKind::Tunnel => container
                 .owner_player_id
-                .map(|player| self.infrastructure.tunnel_network.contained_for_player(player))
+                .map(|player| self.economy.infrastructure.tunnel_network.contained_for_player(player))
                 .unwrap_or_default(),
             ContainModuleKind::Cave => self
-                .infrastructure.cave_system
+                .economy.infrastructure.cave_system
                 .index_of(container.id)
-                .map(|index| self.infrastructure.cave_system.contained_for_index(index))
+                .map(|index| self.economy.infrastructure.cave_system.contained_for_index(index))
                 .unwrap_or_default(),
             ContainModuleKind::None => Vec::new(),
             _ => container.contained_units(),
@@ -231,13 +231,13 @@ impl GameLogic {
             )
         };
         let default = controller
-            .and_then(|id| self.players.get(&id))
+            .and_then(|id| self.roster.players.get(&id))
             .is_some_and(|p| self.default_host_team_instance_name(Some(p.id), p.team) == name);
         let beacon = controller
             .and_then(|id| self.resolved_player_template(id))
             .map(|p| p.get_beacon_template().to_string());
         let neutral = self
-            .players
+            .roster.players
             .values()
             .find(|p| p.team == Team::Neutral && !p.is_observer)
             .map(|p| p.id);

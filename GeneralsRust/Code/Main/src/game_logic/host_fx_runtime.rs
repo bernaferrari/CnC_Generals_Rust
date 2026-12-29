@@ -24,15 +24,15 @@ pub(crate) struct HostFxBorrow<'a, 's> {
 }
 impl crate::game_logic::GameLogic {
     pub(crate) fn seed_fx_random(&mut self, seed: u32) {
-        self.session_view.client_random.seed_random(seed);
-        self.session_view.audio_random.seed_random(seed);
+        self.view.session_view.client_random.seed_random(seed);
+        self.view.session_view.audio_random.seed_random(seed);
     }
 
     /// App/content admission hands the selected immutable catalog to one
     /// session. Fixtures use this same receiver without process registrations.
     #[cfg(test)]
     pub(crate) fn admit_fx_catalog(&mut self, catalog: game_client::fx_list::FXListStore) {
-        self.session_view.fx.catalog = Some(catalog);
+        self.view.session_view.fx.catalog = Some(catalog);
     }
     /// Receiving-session FX catalog admission (ObjectFxBorrow reads only
     /// `session_view.fx.catalog`). Like weapon snapshots, admission precedes
@@ -48,7 +48,7 @@ impl crate::game_logic::GameLogic {
         Ok(())
     }
     pub(crate) fn fx_baseline(&self) -> Option<&game_client::fx_list::FXListStore> {
-        self.session_view.fx.baseline.as_ref()
+        self.view.session_view.fx.baseline.as_ref()
     }
     /// Admit application FX definitions before this session creates objects.
     pub fn admit_fx_source(&mut self, source: &str) -> Result<usize, String> {
@@ -64,14 +64,14 @@ impl crate::game_logic::GameLogic {
     }
     /// Inspect ordered authored Sound nuggets in this session's effective list.
     pub fn fx_list_sound_names(&self, name: &str) -> Vec<String> {
-        self.session_view
+        self.view.session_view
             .fx
             .catalog
             .as_ref()
             .map_or_else(Vec::new, |catalog| catalog.sound_names(name))
     }
     pub(crate) fn has_receiving_fx_list(&self, name: &str) -> bool {
-        self.session_view.fx.catalog.as_ref()
+        self.view.session_view.fx.catalog.as_ref()
             .is_some_and(|catalog| catalog.find_fx_list(name).is_some())
     }
 
@@ -80,21 +80,21 @@ impl crate::game_logic::GameLogic {
         super::resolve_audio_event_names_with(event_type, |name| self.fx_list_sound_names(name))
     }
     pub(crate) fn admit_fx_baseline(&mut self, baseline: game_client::fx_list::FXListStore) {
-        self.session_view.fx.catalog = Some(baseline.clone());
-        self.session_view.fx.baseline = Some(baseline);
+        self.view.session_view.fx.catalog = Some(baseline.clone());
+        self.view.session_view.fx.baseline = Some(baseline);
     }
     pub(crate) fn admit_fx_companion_sources(&mut self, sources: &[String]) -> Result<(), String> {
-        let mut catalog = self.session_view.fx.baseline.clone().unwrap_or_default();
+        let mut catalog = self.view.session_view.fx.baseline.clone().unwrap_or_default();
         for source in sources {
             catalog
                 .apply_source(source)
                 .map_err(|error| error.to_string())?;
         }
-        self.session_view.fx.catalog = Some(catalog);
+        self.view.session_view.fx.catalog = Some(catalog);
         Ok(())
     }
     pub(crate) fn reset_fx_definitions(&mut self) {
-        self.session_view.fx.catalog = self.session_view.fx.baseline.clone();
+        self.view.session_view.fx.catalog = self.view.session_view.fx.baseline.clone();
     }
 }
 impl HostFxBorrow<'_, '_> {
@@ -109,7 +109,7 @@ impl HostFxBorrow<'_, '_> {
         name: &str,
     ) -> Result<std::sync::Arc<game_engine::common::thing::ThingTemplate>, String> {
         self.world
-            .object_content.receiving_module_content
+            .definitions.object_content.receiving_module_content
             .as_ref()
             // Use the same versioned catalog as object FX. Building a detached
             // factory here copies the entire map's templates for every tracer.
@@ -120,7 +120,7 @@ impl HostFxBorrow<'_, '_> {
 impl GameClientFxRuntime for HostFxBorrow<'_, '_> {
     fn find_list(&mut self, name: &str) -> Option<std::sync::Arc<game_client::fx_list::FXList>> {
         self.world
-            .session_view
+            .view.session_view
             .fx
             .catalog
             .as_ref()?
@@ -152,7 +152,7 @@ impl GameClientFxRuntime for HostFxBorrow<'_, '_> {
                         crate::game_logic::GameLogic::observe_host_fx_object(
                             object,
                             player,
-                            self.world.world_services.shroud(),
+                            self.world.services.world_services.shroud(),
                         )
                     });
                 let secondary_object = secondary
@@ -161,7 +161,7 @@ impl GameClientFxRuntime for HostFxBorrow<'_, '_> {
                         crate::game_logic::GameLogic::observe_host_fx_object(
                             object,
                             player,
-                            self.world.world_services.shroud(),
+                            self.world.services.world_services.shroud(),
                         )
                     });
                 let secondary = secondary_object.map(|pose| pose.position);
@@ -185,7 +185,7 @@ impl GameClientFxRuntime for HostFxBorrow<'_, '_> {
             return false;
         };
         self.world
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .map(|shroud| {
@@ -197,13 +197,13 @@ impl GameClientFxRuntime for HostFxBorrow<'_, '_> {
             .unwrap_or(false)
     }
     fn random_real(&mut self, low: f32, high: f32) -> f32 {
-        self.world.session_view.client_random.next_real(low, high)
+        self.world.view.session_view.client_random.next_real(low, high)
     }
     fn random_u32(&mut self) -> u32 {
-        self.world.session_view.client_random.next_u32()
+        self.world.view.session_view.client_random.next_u32()
     }
     fn frame(&self) -> u32 {
-        self.world.frame
+        self.world.timing.frame
     }
     fn sound(&mut self, name: &str, input: &FxObservation) -> Result<(), String> {
         if name.is_empty() || name == "NoSound" {
@@ -234,8 +234,8 @@ impl GameClientFxRuntime for HostFxBorrow<'_, '_> {
             .receiving_audio_locality_for_player(player.unwrap_or(-1))
             .with_position_shroud_clear(shroud_clear);
         let mut selection = FxAudioSelection {
-            logic: &self.world.logic_random,
-            audio: &mut self.world.session_view.audio_random,
+            logic: &self.world.timing.logic_random,
+            audio: &mut self.world.view.session_view.audio_random,
         };
         audio.submit_fx_sound(
             name,
@@ -256,8 +256,8 @@ impl GameClientFxRuntime for HostFxBorrow<'_, '_> {
             return Ok(());
         };
         let world = &mut *self.world;
-        let random = &mut world.session_view.client_random;
-        let terrain = world.world_services.terrain();
+        let random = &mut world.view.session_view.client_random;
+        let terrain = world.services.world_services.terrain();
         let grid = &world.pathfinding_system.grid;
         let view = self
             .effects
@@ -298,7 +298,7 @@ impl GameClientFxRuntime for HostFxBorrow<'_, '_> {
         position: glam::Vec3,
         kind: game_client::display::view::CameraShakeType,
     ) {
-        let view = &mut self.world.session_view;
+        let view = &mut self.world.view.session_view;
         let target = view.target;
         let rules = view.camera.shake_policy.current();
         view.impulse.enqueue_with_rules(

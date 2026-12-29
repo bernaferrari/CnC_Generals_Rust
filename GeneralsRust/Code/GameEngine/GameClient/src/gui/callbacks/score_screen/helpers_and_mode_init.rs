@@ -219,7 +219,7 @@ fn request_next_campaign_game(effects: &mut WindowEventEffects<'_>) {
         let mut data = data.write();
         data.pending_file = pending_file.clone();
     }
-    game_engine::common::global_data::write().pending_file = pending_file.clone();
+    game_engine::common::global_data::write().files.pending_file = pending_file.clone();
 
     let difficulty = manager.get_game_difficulty() as i32;
     let rank_points = manager.get_rank_points();

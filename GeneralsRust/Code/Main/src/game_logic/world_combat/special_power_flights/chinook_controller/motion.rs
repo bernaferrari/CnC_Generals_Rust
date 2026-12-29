@@ -68,7 +68,7 @@ impl GameLogic {
         };
         let p = obj.get_position();
         let destination = plan.destination;
-        obj.locomotor.loco_preferred_height = plan.preferred_height;
+        obj.motion.locomotor.loco_preferred_height = plan.preferred_height;
         if plan.head_off_map {
             // C++ ChinookHeadOffMapState::onEnter: original-position
             // move order permits leaving the map through the locomotor.
@@ -81,12 +81,12 @@ impl GameLogic {
             obj.movement.path_cursor = obj.movement.path.cursor_at_ordinal(1);
             obj.movement.target_position = Some(destination);
             obj.set_locomotor_goal_position_on_path();
-            obj.navigation.is_attack_path = false;
-            obj.navigation.is_exact_path = false;
+            obj.motion.navigation.is_attack_path = false;
+            obj.motion.navigation.is_exact_path = false;
             obj.refresh_follow_path_extra_distance();
             obj.set_ai_state(
                 AIState::Moving,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             obj.status.moving = true;
@@ -99,14 +99,14 @@ impl GameLogic {
             // C++ ChinookAIUpdate::chooseLocomotorSet — CHINOOK_LANDED → TAXIING.
             obj.apply_taxiing_locomotor_set_for_surfaces_in(
                 0,
-                self.combat_rules.locomotor_definitions.receiving(),
+                self.rules.combat_rules.locomotor_definitions.receiving(),
             );
         } else if obj
-            .locomotor.cur_locomotor_set
+            .motion.locomotor.cur_locomotor_set
             .as_deref()
             .is_some_and(|s| s.eq_ignore_ascii_case("SET_TAXIING"))
         {
-            obj.apply_airborne_locomotor_set_in(self.combat_rules.locomotor_definitions.receiving());
+            obj.apply_airborne_locomotor_set_in(self.rules.combat_rules.locomotor_definitions.receiving());
         }
         // C++ ChinookTakeoffOrLandingState::onEnter/onExit (ChinookAIUpdate.cpp:223-225, :294-295).
         if plan.precise_now {

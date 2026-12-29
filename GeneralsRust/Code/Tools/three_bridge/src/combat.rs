@@ -35,13 +35,13 @@ pub fn visible_contamination(world: &GameLogic, seen: &impl Fn(Vec3) -> bool) ->
 pub fn suppressed_exhaust_ids(frame: &PresentationFrame, world: &GameLogic) -> HashSet<u32> {
     // CombatParticleRegistry binds exhaust to the projectile via target_object.
     let hidden: HashSet<_> = frame
-        .projectiles
+        .effects.projectiles
         .iter()
         .filter(|p| p.model_hidden)
         .map(|p| p.id)
         .collect();
     frame
-        .particle_systems
+        .effects.particle_systems
         .iter()
         .filter(|p| match p.kind {
             CombatParticleKind::ProjectileExhaust => {
@@ -52,7 +52,7 @@ pub fn suppressed_exhaust_ids(frame: &PresentationFrame, world: &GameLogic) -> H
                     && p.spawned_frame % 5 == 0
                     && p.source_object
                         .and_then(|id| world.host_object(id))
-                        .is_some_and(|o| o.flights.scud_storm_missile_flight.is_some())
+                        .is_some_and(|o| o.aircraft.flights.scud_storm_missile_flight.is_some())
             }
             _ => false,
         })
@@ -112,10 +112,10 @@ pub fn damage_fields(
     // Tactical registries are internal to Main. Their bound field objects carry
     // the lifetime deadline and disappear immediately on hazard cleanup.
     for o in world.host_objects().registered_values() {
-        if !o.area_effect.nuke_radiation_field || !o.is_alive() {
+        if !o.effects.area_effect.nuke_radiation_field || !o.is_alive() {
             continue;
         }
-        let Some(deadline) = o.area_effect.nuke_radiation_field_expires_frame else {
+        let Some(deadline) = o.effects.area_effect.nuke_radiation_field_expires_frame else {
             continue;
         };
         let position = o.get_position();
@@ -127,7 +127,7 @@ pub fn damage_fields(
         {
             continue;
         }
-        if let Some(field) = tactical_radiation(o.id.0, &o.template_name, position, deadline, now) {
+        if let Some(field) = tactical_radiation(o.id.0, &o.identity.template_name, position, deadline, now) {
             fields.push(field);
         }
     }
@@ -272,14 +272,14 @@ pub fn ground_blasts(
                 emit(0, s.target_position, s.impact_frame);
             }
             Kind::ArtilleryBarrage | Kind::CarpetBomb | Kind::ScudStorm
-                if s.artillery_projectiles.is_none()
-                    && !s.live_carpet_delivery
-                    && !s.live_scud_delivery =>
+                if s.delivery.projectiles().is_none()
+                    && !s.delivery.is_carpet()
+                    && !s.delivery.is_scud() =>
             {
-                for &index in &s.committed_deliveries {
+                for &index in &s.result.committed_deliveries {
                     let i = index as usize;
                     if let (Some(&p), Some(&tick)) =
-                        (s.ocl_points.get(i), s.ocl_shell_frames.get(i))
+                        (s.targets.points.get(i), s.targets.shell_frames.get(i))
                     {
                         emit(index, p, tick);
                     }
@@ -349,7 +349,7 @@ impl MissileHistory {
         frame: &PresentationFrame,
         seen: &impl Fn(Vec3) -> bool,
     ) -> Vec<WireMissileWake> {
-        let missiles = frame.projectiles.iter().filter_map(projectile_sample);
+        let missiles = frame.effects.projectiles.iter().filter_map(projectile_sample);
         // Standalone delivery actors are outside CombatSystem. Sample their
         // actual positions, never the orders or intended strike location.
         let payloads = frame
@@ -530,9 +530,9 @@ mod tests {
             1,
         );
         let s = strikes.strikes.get_mut(&id).unwrap();
-        s.ocl_points = vec![Vec3::X, Vec3::Z, Vec3::Y];
-        s.ocl_shell_frames = vec![30, 30, 31];
-        s.committed_deliveries = vec![0, 2];
+        s.targets.points = vec![Vec3::X, Vec3::Z, Vec3::Y];
+        s.targets.shell_frames = vec![30, 30, 31];
+        s.result.committed_deliveries = vec![0, 2];
         assert!(ground_blasts(&strikes, 30, &|_| false).is_empty());
         let blasts = ground_blasts(&strikes, 30, &|_| true);
         assert_eq!(blasts.len(), 1);
@@ -542,7 +542,7 @@ mod tests {
         assert_eq!(both.len(), 2);
         assert_ne!(both[0].id, both[1].id);
         assert!(ground_blasts(&strikes, 43, &|_| true).is_empty());
-        strikes.strikes.get_mut(&id).unwrap().artillery_projectiles = Some(Vec::new());
+        strikes.strikes.get_mut(&id).unwrap().delivery = generals_sim::special_power_strikes::StrikeDelivery::Artillery(Vec::new());
         assert!(ground_blasts(&strikes, 31, &|_| true).is_empty());
     }
 

@@ -20,7 +20,7 @@ fn world(cost: u32, kind: &str) -> (GameLogic, crate::game_logic::ObjectId) {
     world.add_player(Player::new(1, Team::USA, "same faction", false));
     let mut template = ThingTemplate::new("ReceivingAccountingProducer");
     template.set_health(100.);
-    world.templates.insert(template.name.clone(), template);
+    world.definitions.templates.insert(template.name.clone(), template);
     let producer = world
         .create_object_for_player("ReceivingAccountingProducer", 0, glam::Vec3::ZERO)
         .unwrap();
@@ -28,7 +28,7 @@ fn world(cost: u32, kind: &str) -> (GameLogic, crate::game_logic::ObjectId) {
         world
             .host_object(producer)
             .unwrap()
-            .team_instance_id
+            .identity.team_instance_id
             .is_some()
     );
     assert_eq!(world.ordered_upgrade_owner_object_ids(0), [producer]);
@@ -286,14 +286,14 @@ fn actual_producer_tick_completes_receiving_research_and_retires_only_its_queue(
                 power: 0
             }
         ));
-        world.host_object_mut(producer).unwrap().building_data = Some(Box::new(building));
+        world.host_object_mut(producer).unwrap().work.building_data = Some(Box::new(building));
     }
     owner.update_production(1.0 / 30.0);
     assert!(
         owner
             .host_object(producer)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue
@@ -302,7 +302,7 @@ fn actual_producer_tick_completes_receiving_research_and_retires_only_its_queue(
     assert_eq!(
         peer.host_object(peer_producer)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue
@@ -357,14 +357,14 @@ fn actual_completion_transaction_keeps_entry_through_callbacks_and_preserves_cal
     let mut building = BuildingData::new(BuildingType::WarFactory);
     assert!(building.add_upgrade_to_queue(name.into(), 0.0, cost));
     let (_, entry_identity) = building.ready_upgrade_entry(1.0).unwrap();
-    owner.host_object_mut(producer).unwrap().building_data = Some(Box::new(building));
+    owner.host_object_mut(producer).unwrap().work.building_data = Some(Box::new(building));
     let retained = RetainedUpgradeEntry {
         entry_identity,
         producer_identity: std::sync::Arc::clone(
             &owner
                 .host_object(producer)
                 .unwrap()
-                .visual_draw_identity_token,
+                .display.visual_draw_identity_token,
         ),
     };
     let mut observed = false;
@@ -383,7 +383,7 @@ fn actual_completion_transaction_keeps_entry_through_callbacks_and_preserves_cal
             let building = world
                 .host_object_mut(producer)
                 .unwrap()
-                .building_data
+                .work.building_data
                 .as_mut()
                 .unwrap();
             assert_eq!(
@@ -411,7 +411,7 @@ fn actual_completion_transaction_keeps_entry_through_callbacks_and_preserves_cal
     let queue = &owner
         .host_object(producer)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_ref()
         .unwrap()
         .production_queue;
@@ -441,7 +441,7 @@ fn mixed_unit_and_research_completion_receipts_follow_each_actual_producer_visit
         let mut unit = ThingTemplate::new("ReceivingOrderedUnit");
         unit.add_kind_of(crate::game_logic::KindOf::Vehicle)
             .set_health(100.0);
-        owner.templates.insert(unit.name.clone(), unit.clone());
+        owner.definitions.templates.insert(unit.name.clone(), unit.clone());
         for (index, id) in producers.iter().copied().enumerate() {
             let mut building = BuildingData::new(BuildingType::WarFactory);
             if (index == 0) == unit_first {
@@ -466,7 +466,7 @@ fn mixed_unit_and_research_completion_receipts_follow_each_actual_producer_visit
                     }
                 ));
             }
-            owner.host_object_mut(id).unwrap().building_data = Some(Box::new(building));
+            owner.host_object_mut(id).unwrap().work.building_data = Some(Box::new(building));
         }
         owner.events.production_events.clear();
         owner.update_production(1.0 / 30.0);

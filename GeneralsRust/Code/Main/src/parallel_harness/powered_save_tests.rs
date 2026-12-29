@@ -33,18 +33,18 @@ fn check_power_plant_save() {
         .expect("the retail Dozer must start the authored power plant");
     let builder = game.logic.host_object(dozer).unwrap();
     assert_eq!(
-        builder.dozer_tasks.build_sub_task,
+        builder.work.dozer_tasks.build_sub_task,
         DozerBuildSubTask::DoBuildAtDock
     );
     let dock = builder.dozer_dock_action().unwrap();
-    let action = &builder.dozer_tasks.primary.actions[DozerTask::Build as usize];
+    let action = &builder.work.dozer_tasks.primary.actions[DozerTask::Build as usize];
     let ActionState::DoAction { enter_frame } = action.state else {
         panic!("the saved Dozer must already be building");
     };
     assert_eq!(action.control.goal_object, site.0);
     let scaffold = game.logic.host_object(site).unwrap();
-    let health = scaffold.health.current;
-    let plant_output = scaffold.get_template().energy_production.unwrap();
+    let health = scaffold.active_body_ledger.health.current;
+    let plant_output = scaffold.get_template().power_plant.energy_production.unwrap();
     assert!(plant_output > 0);
     let production =
         |world: &HeadlessSkirmish| world.logic.get_player(human).unwrap().power_produced;
@@ -82,8 +82,8 @@ fn check_power_plant_save() {
         [(site, true, progress)]
     );
     let restored = receiving.logic.host_object(site).unwrap();
-    assert_eq!(restored.construction.builder_id, Some(dozer));
-    assert_eq!(restored.health.current, health);
+    assert_eq!(restored.work.construction.builder_id, Some(dozer));
+    assert_eq!(restored.active_body_ledger.health.current, health);
     assert_eq!(
         receiving
             .logic
@@ -110,7 +110,7 @@ fn check_power_plant_save() {
     assert_eq!(continuation(&receiving), saved_observation);
 
     let restored_builder = receiving.logic.host_object(dozer).unwrap();
-    let restored_action = &restored_builder.dozer_tasks.primary.actions[DozerTask::Build as usize];
+    let restored_action = &restored_builder.work.dozer_tasks.primary.actions[DozerTask::Build as usize];
     assert_eq!(restored_action.control.goal_object, site.0);
     assert!(matches!(
         restored_action.state,
@@ -130,13 +130,13 @@ fn check_power_plant_save() {
         receiving.construction(human, plant),
         game.construction(human, plant)
     );
-    let next_health = game.logic.host_object(site).unwrap().health.current;
+    let next_health = game.logic.host_object(site).unwrap().active_body_ledger.health.current;
     assert!(
         next_health > health,
         "the uninterrupted builder contributes on this tick"
     );
     assert_eq!(
-        receiving.logic.host_object(site).unwrap().health.current,
+        receiving.logic.host_object(site).unwrap().active_body_ledger.health.current,
         next_health
     );
     assert_eq!(
@@ -194,10 +194,10 @@ fn compare_tick(source: &HeadlessSkirmish, receiving: &HeadlessSkirmish) {
                     (
                         actor.id,
                         (
-                            actor.template_name.clone(),
+                            actor.identity.template_name.clone(),
                             actor.get_position(),
-                            actor.health.current,
-                            actor.health.maximum,
+                            actor.active_body_ledger.health.current,
+                            actor.active_body_ledger.health.maximum,
                             actor.owner_player_id,
                             actor.ai_state().clone(),
                         ),

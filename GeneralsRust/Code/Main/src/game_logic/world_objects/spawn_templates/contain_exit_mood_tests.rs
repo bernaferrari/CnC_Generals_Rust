@@ -29,20 +29,20 @@ fn setup_rider(
     jitter: bool,
 ) -> (GameLogic, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
-    world.frame = 77;
+    world.timing.frame = 77;
     world
-        .templates
+        .definitions.templates
         .insert("MoodTransport".into(), authored_container(flag));
     let mut passenger = ThingTemplate::new("MoodPassenger");
     passenger.add_kind_of(KindOf::Infantry).set_health(100.0);
-    world.templates.insert("MoodPassenger".into(), passenger);
+    world.definitions.templates.insert("MoodPassenger".into(), passenger);
     let transport = world
         .create_object("MoodTransport", Team::USA, glam::Vec3::ZERO)
         .unwrap();
     let rider = world
         .create_object("MoodPassenger", Team::USA, glam::Vec3::X)
         .unwrap();
-    let frame = world.frame;
+    let frame = world.timing.frame;
     let (unit, fixture_partition_unit) = world.host_object_and_partition_mut(rider).unwrap();
     unit.set_contained_by_with_partition_owner(Some(transport), true, fixture_partition_unit);
     unit.set_ai_state(
@@ -65,17 +65,17 @@ fn setup_rider(
 fn authored_transport_exit_mood_defaults_true_and_preserves_overrides() {
     assert!(
         authored_container(None)
-            .contain_module
+            .transport.contain_module
             .reset_mood_check_time_on_exit
     );
     assert!(
         authored_container(Some(true))
-            .contain_module
+            .transport.contain_module
             .reset_mood_check_time_on_exit
     );
     assert!(
         !authored_container(Some(false))
-            .contain_module
+            .transport.contain_module
             .reset_mood_check_time_on_exit
     );
 }
@@ -89,7 +89,7 @@ fn idle_transport_exit_wakes_and_requests_jitter_before_follow_path() {
         assert_eq!(unit.ai_state(), AIState::Moving);
         assert_eq!(unit.orders.next_mood_check_time, 77);
         assert!(unit.orders.randomly_offset_mood_check);
-        assert!(unit.contained_by.is_none());
+        assert!(unit.transit.contained_by.is_none());
         assert!(
             !world
                 .host_object(transport)
@@ -132,7 +132,7 @@ fn garrison_exit_does_not_inherit_transport_mood_wake() {
         .host_object_mut(container)
         .unwrap()
         .template_mut()
-        .contain_module
+        .transport.contain_module
         .kind = ContainModuleKind::Garrison;
     world.walk_unit_via_open_contain_exit(rider, container);
     let unit = world.host_object(rider).unwrap();
@@ -142,7 +142,7 @@ fn garrison_exit_does_not_inherit_transport_mood_wake() {
 
 #[test]
 fn exit_mood_metadata_round_trip_and_missing_field_keep_cpp_default() {
-    let authored = authored_container(Some(false)).contain_module;
+    let authored = authored_container(Some(false)).transport.contain_module;
     let restored: ContainModuleMetadata =
         serde_json::from_slice(&serde_json::to_vec(&authored).unwrap()).unwrap();
     assert_eq!(restored, authored);

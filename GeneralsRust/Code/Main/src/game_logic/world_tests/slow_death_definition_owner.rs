@@ -22,7 +22,7 @@ fn world(delay_ms: Option<u32>, stale_delay_ms: Option<u32>) -> (GameLogic, Obje
 
     // Older template projections can be missing or stale after an override;
     // the complete admitted Object definition is the canonical content.
-    world.templates.get_mut(UNIT).unwrap().authored_slow_death = stale_delay_ms.map(|delay| {
+    world.definitions.templates.get_mut(UNIT).unwrap().destruction.authored_slow_death = stale_delay_ms.map(|delay| {
         vec![HostSlowDeathIni {
             destruction_delay_ms: delay,
             ..Default::default()
@@ -34,11 +34,11 @@ fn world(delay_ms: Option<u32>, stale_delay_ms: Option<u32>) -> (GameLogic, Obje
 }
 
 fn begin(world: &mut GameLogic, id: ObjectId) -> Option<u32> {
-    world.frame = 10;
+    world.timing.frame = 10;
     world.mark_object_for_destruction(id, None).unwrap();
     world
         .host_object(id)
-        .and_then(|object| object.slow_death.as_ref())
+        .and_then(|object| object.life.slow_death.as_ref())
         .filter(|death| death.is_active())
         .map(|death| death.destroy_at_frame)
 }

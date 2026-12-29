@@ -64,14 +64,14 @@ impl super::GameLogic {
         match policy {
             ScriptRenderPolicy::DynamicLod(enabled) => self.set_show_dynamic_lod(enabled),
             ScriptRenderPolicy::InfantryLightScale(scale) => {
-                self.combat_rules.lighting_definitions.effective.infantry_override = scale;
+                self.rules.combat_rules.lighting_definitions.effective.infantry_override = scale;
             }
         }
     }
 
     pub(crate) fn apply_draw_dynamic_lod(&self, average_fps: f32) {
         game_engine::common::game_engine::GameEngine::apply_draw_dynamic_lod(
-            self.world_services.common(),
+            self.services.world_services.common(),
             average_fps,
             self.show_dynamic_lod(),
         );
@@ -81,34 +81,34 @@ impl super::GameLogic {
     /// A separate generation counter then follows this world's OCL creation
     /// order rather than the process-global GameLODManager counter.
     pub fn admit_dynamic_debris_skip_mask(&mut self, mask: u32) {
-        self.warheads.debris_lod.admit_dynamic_skip_mask(mask);
+        self.weapons.warheads.debris_lod.admit_dynamic_skip_mask(mask);
     }
 
     pub(crate) fn current_dynamic_debris_skip_mask(&self) -> u32 {
-        self.warheads.debris_lod.dynamic_skip_mask
+        self.weapons.warheads.debris_lod.dynamic_skip_mask
     }
 
     pub(crate) fn current_dynamic_debris_generations(&self) -> u32 {
-        self.warheads.debris_lod.debris_generations
+        self.weapons.warheads.debris_lod.debris_generations
     }
 
     pub(crate) fn admit_dynamic_debris_runtime_state(&mut self, mask: u32, generations: u32) {
-        self.warheads.debris_lod.admit_runtime_state(mask, generations);
+        self.weapons.warheads.debris_lod.admit_runtime_state(mask, generations);
     }
 
     pub(crate) fn admit_lighting_rules_base(&mut self, rules: LightingContentRules) {
-        self.combat_rules.lighting_definitions = LightingDefinitions {
+        self.rules.combat_rules.lighting_definitions = LightingDefinitions {
             base: rules.clone(),
             effective: rules,
-            static_lod_level: self.combat_rules.lighting_definitions.static_lod_level.clone(),
-            use_trees: self.combat_rules.lighting_definitions.use_trees,
+            static_lod_level: self.rules.combat_rules.lighting_definitions.static_lod_level.clone(),
+            use_trees: self.rules.combat_rules.lighting_definitions.use_trees,
         };
     }
     pub(crate) fn lighting_rules_baseline(&self) -> &LightingContentRules {
-        &self.combat_rules.lighting_definitions.base
+        &self.rules.combat_rules.lighting_definitions.base
     }
     pub(crate) fn lighting_rules(&self) -> &LightingContentRules {
-        &self.combat_rules.lighting_definitions.effective
+        &self.rules.combat_rules.lighting_definitions.effective
     }
     #[cfg(feature = "game_client")]
     pub(crate) fn native_lighting_time_of_day(&self) -> Option<game_client::system::TimeOfDay> {
@@ -122,24 +122,24 @@ impl super::GameLogic {
         })
     }
     pub(crate) fn set_receiving_time_of_day(&mut self, time: TimeOfDay) {
-        self.combat_rules.lighting_definitions.effective.time_of_day = time;
+        self.rules.combat_rules.lighting_definitions.effective.time_of_day = time;
     }
     pub(crate) fn admit_static_lod_level(
         &mut self,
         level: Option<game_engine::common::ini::ini_game_lod::StaticGameLODLevel>,
     ) {
-        self.combat_rules.lighting_definitions.static_lod_level = level;
+        self.rules.combat_rules.lighting_definitions.static_lod_level = level;
     }
     pub(crate) fn current_static_lod_level(
         &self,
     ) -> Option<game_engine::common::ini::ini_game_lod::StaticGameLODLevel> {
-        self.combat_rules.lighting_definitions.static_lod_level
+        self.rules.combat_rules.lighting_definitions.static_lod_level
     }
     pub(crate) fn admit_map_tree_setting(&mut self, use_trees: bool) {
-        self.combat_rules.lighting_definitions.use_trees = use_trees;
+        self.rules.combat_rules.lighting_definitions.use_trees = use_trees;
     }
     pub(crate) fn current_map_tree_setting(&self) -> bool {
-        self.combat_rules.lighting_definitions.use_trees
+        self.rules.combat_rules.lighting_definitions.use_trees
     }
     /// Record the application-selected LOD and return whether it applied here.
     /// Custom retains this world's effective track rules and always applies.
@@ -148,32 +148,32 @@ impl super::GameLogic {
         selected_level: game_engine::common::ini::ini_game_lod::StaticGameLODLevel,
         rules: game_engine::common::ini::ini_game_data::TerrainTrackRules,
     ) -> bool {
-        self.combat_rules.lighting_definitions
+        self.rules.combat_rules.lighting_definitions
             .apply_static_lod(selected_level, rules, |_| {})
     }
     /// Current effective terrain-track rules admitted by this world.
     pub fn effective_terrain_track_rules(
         &self,
     ) -> game_engine::common::ini::ini_game_data::TerrainTrackRules {
-        self.combat_rules.lighting_definitions.effective.terrain_tracks
+        self.rules.combat_rules.lighting_definitions.effective.terrain_tracks
     }
     /// A rejected companion draft never partially mutates the receiving owner.
     pub(crate) fn admit_lighting_companion_sources(
         &mut self,
         texts: &[String],
     ) -> Result<(), String> {
-        let mut rules = self.combat_rules.lighting_definitions.base.clone();
+        let mut rules = self.rules.combat_rules.lighting_definitions.base.clone();
         for text in texts {
             rules = rules.overlay_ini_text(text)?;
             rules.water_definitions = rules
                 .water_definitions
                 .overlay_ini_text(text, game_engine::common::ini::INILoadType::CreateOverrides)?;
         }
-        self.combat_rules.lighting_definitions.effective = rules;
+        self.rules.combat_rules.lighting_definitions.effective = rules;
         Ok(())
     }
     pub(crate) fn apply_map_lighting(&mut self, lighting: &MapLighting) {
-        let rules = &mut self.combat_rules.lighting_definitions.effective;
+        let rules = &mut self.rules.combat_rules.lighting_definitions.effective;
         rules.time_of_day = lighting.time_of_day;
         for tod in 0..4 {
             for slot in 0..3 {
@@ -369,7 +369,7 @@ impl super::GameLogic {
         saved: &LightingContinuation,
     ) -> Result<(), String> {
         let rules = self.validate_lighting_continuation(saved)?;
-        self.combat_rules.lighting_definitions.effective = rules;
+        self.rules.combat_rules.lighting_definitions.effective = rules;
         Ok(())
     }
 
@@ -377,7 +377,7 @@ impl super::GameLogic {
     /// still a read-only candidate. This commit is infallible and belongs
     /// before restored Objects are reconstructed from the snapshot.
     pub(crate) fn install_validated_lighting_rules(&mut self, rules: LightingContentRules) {
-        self.combat_rules.lighting_definitions.effective = rules;
+        self.rules.combat_rules.lighting_definitions.effective = rules;
     }
 }
 
@@ -391,11 +391,11 @@ mod debris_generation_snapshot_tests {
         let builder = SnapshotBuilder::new();
         let mut source = GameLogic::new();
         source.admit_dynamic_debris_skip_mask(1);
-        let _ = source.warheads.debris_lod.is_debris_skipped();
-        let _ = source.warheads.debris_lod.is_debris_skipped();
+        let _ = source.weapons.warheads.debris_lod.is_debris_skipped();
+        let _ = source.weapons.warheads.debris_lod.is_debris_skipped();
         let snapshot = builder.create_world_snapshot(&source).expect("capture");
         let expected: Vec<_> = (0..6)
-            .map(|_| source.warheads.debris_lod.is_debris_skipped())
+            .map(|_| source.weapons.warheads.debris_lod.is_debris_skipped())
             .collect();
         let bytes = generals_save::codec::encode(&snapshot).expect("encode save");
         let snapshot: crate::save_load::snapshot::WorldSnapshot =
@@ -404,18 +404,18 @@ mod debris_generation_snapshot_tests {
         let mut restored = GameLogic::new();
         restored.admit_dynamic_debris_skip_mask(1);
         for _ in 0..5 {
-            let _ = restored.warheads.debris_lod.is_debris_skipped();
+            let _ = restored.weapons.warheads.debris_lod.is_debris_skipped();
         }
         let mut peer = GameLogic::new();
         peer.admit_dynamic_debris_skip_mask(1);
-        let _ = peer.warheads.debris_lod.is_debris_skipped();
+        let _ = peer.weapons.warheads.debris_lod.is_debris_skipped();
         let peer_before = peer.current_dynamic_debris_generations();
 
         builder
             .restore_from_snapshot(&snapshot, &mut restored)
             .expect("restore save");
         let actual: Vec<_> = (0..6)
-            .map(|_| restored.warheads.debris_lod.is_debris_skipped())
+            .map(|_| restored.weapons.warheads.debris_lod.is_debris_skipped())
             .collect();
         assert_eq!(actual, expected);
         assert_eq!(peer.current_dynamic_debris_generations(), peer_before);
@@ -431,7 +431,7 @@ mod debris_generation_snapshot_tests {
         let mut receiving = GameLogic::new();
         receiving.admit_dynamic_debris_skip_mask(3);
         for _ in 0..7 {
-            let _ = receiving.warheads.debris_lod.is_debris_skipped();
+            let _ = receiving.weapons.warheads.debris_lod.is_debris_skipped();
         }
         let before = receiving.current_dynamic_debris_generations();
         assert!(

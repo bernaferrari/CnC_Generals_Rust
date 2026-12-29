@@ -46,11 +46,11 @@ impl GameLogic {
         let Some(container) = self.objects.get(&container_id) else {
             return Ok(0);
         };
-        let container_birth = std::sync::Arc::downgrade(&container.visual_draw_identity_token);
-        let kind = container.get_template().contain_module.kind;
+        let container_birth = std::sync::Arc::downgrade(&container.display.visual_draw_identity_token);
+        let kind = container.get_template().transport.contain_module.kind;
         let tunnel = container.is_tunnel_network_style_container();
         let ids = if tunnel {
-            self.infrastructure.tunnel_network
+            self.economy.infrastructure.tunnel_network
                 .contained_for_player(container.tunnel_system_key())
         } else {
             container.contained_units()
@@ -61,7 +61,7 @@ impl GameLogic {
                 let rider = self.objects.get(&id)?;
                 Some((
                     id,
-                    std::sync::Arc::downgrade(&rider.visual_draw_identity_token),
+                    std::sync::Arc::downgrade(&rider.display.visual_draw_identity_token),
                 ))
             })
             .collect();
@@ -77,7 +77,7 @@ impl GameLogic {
             let unlinked = if tunnel {
                 self.exit_tunnel_network_unit_with_effects(rider, container_id, effects)
             } else {
-                if self.objects[&rider].contained_by != Some(container_id) {
+                if self.objects[&rider].transit.contained_by != Some(container_id) {
                     continue;
                 }
                 match kind {
@@ -98,7 +98,7 @@ impl GameLogic {
                 continue;
             }
             if let Some(object) = self.objects.get_mut(&rider) {
-                if object.contained_by == Some(container_id) {
+                if object.transit.contained_by == Some(container_id) {
                     object.finish_containment_reference_with_partition_owner(
                         None,
                         false,
@@ -135,7 +135,7 @@ impl GameLogic {
                 let pos = object.get_position();
                 (Some(id) != caster_id
                     && object.is_alive()
-                    && !(object.contained_by.is_some() && object.status.masked)
+                    && !(object.transit.contained_by.is_some() && object.status.masked)
                     && off_map.is_none_or(|off_map| off_map == object.status.off_map)
                     && in_neutron_blast_radius_2d(
                         center,
@@ -145,7 +145,7 @@ impl GameLogic {
                 .then(|| {
                     (
                         id,
-                        std::sync::Arc::downgrade(&object.visual_draw_identity_token),
+                        std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
                     )
                 })
             })
@@ -205,7 +205,7 @@ impl GameLogic {
                 let object = self.objects.get_registered(&id)?;
                 Some((
                     id,
-                    std::sync::Arc::downgrade(&object.visual_draw_identity_token),
+                    std::sync::Arc::downgrade(&object.display.visual_draw_identity_token),
                 ))
             })
             .collect();
@@ -223,7 +223,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<(u32, u32, u32)> {
         let source_birth = caster_id
             .and_then(|id| self.objects.get(&id))
-            .map(|source| std::sync::Arc::downgrade(&source.visual_draw_identity_token));
+            .map(|source| std::sync::Arc::downgrade(&source.display.visual_draw_identity_token));
 
         let (mut infantry_kills, mut vehicles_unmanned, mut vehicle_kills) = (0u32, 0u32, 0u32);
         for (id, birth) in candidates {

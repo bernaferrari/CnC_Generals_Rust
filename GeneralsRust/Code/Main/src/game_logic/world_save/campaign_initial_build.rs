@@ -20,14 +20,14 @@ impl GameLogic {
             return Ok(None);
         }
         let Some(row_token) = self
-            .ai_manager
+            .behavior.ai_manager
             .ai_players
             .get_mut(&player)
             .and_then(|ai| ai.reserve_campaign_initial_build_row(row_index, authored))
         else {
             return Ok(None);
         };
-        let epoch = self.visual_world_epoch;
+        let epoch = self.view.visual_world_epoch;
         let position = Vec3::new(
             authored.position.0,
             authored.position.2,
@@ -54,7 +54,7 @@ impl GameLogic {
         let Some(placed) = self.host_object(id) else {
             return Ok(None);
         };
-        let birth = std::sync::Arc::downgrade(&placed.visual_draw_identity_token);
+        let birth = std::sync::Arc::downgrade(&placed.display.visual_draw_identity_token);
 
         // AIPlayer.cpp:434–465. The Player's construction callback and
         // CreateModule::onBuildComplete precede these authored properties.
@@ -73,10 +73,10 @@ impl GameLogic {
         if !self.object_birth_matches(id, &birth) {
             return Ok(None);
         }
-        if epoch != self.visual_world_epoch {
+        if epoch != self.view.visual_world_epoch {
             return Ok(None);
         }
-        let Some(row) = self.ai_manager.ai_players.get_mut(&player).and_then(|ai| {
+        let Some(row) = self.behavior.ai_manager.ai_players.get_mut(&player).and_then(|ai| {
             ai.building_queue
                 .iter_mut()
                 .find(|row| row.runtime_visit_token == row_token)
@@ -88,7 +88,7 @@ impl GameLogic {
         row.object_id = Some(id);
         row.is_built = true;
         if let Some(ordinary) = &mut row.ordinary {
-            ordinary.object_timestamp = self.frame.wrapping_add(1);
+            ordinary.object_timestamp = self.timing.frame.wrapping_add(1);
             ordinary.under_construction = false;
         }
 
@@ -236,22 +236,22 @@ mod tests {
                     "the map admitted the attached subroutine"
                 );
                 let ground = world.raw_terrain_ground_height_at(Vec3::new(140.0, 0.0, 160.0));
-                let row = &world.ai_manager.ai_players[&2].building_queue[0];
+                let row = &world.behavior.ai_manager.ai_players[&2].building_queue[0];
                 let structure = row
                     .object_id
                     .expect("newMap built the original authored row");
                 let object = world.host_object(structure).unwrap();
                 assert_eq!(object.owner_player_id, Some(2));
-                assert_eq!(object.producer_id, None);
+                assert_eq!(object.work.producer_id, None);
                 assert_eq!(object.get_position(), Vec3::new(140.0, ground, 160.0));
                 assert!((object.get_orientation() - ANGLE).abs() < 1e-6);
-                assert_eq!(object.name, BUILDING);
+                assert_eq!(object.identity.name, BUILDING);
                 assert!(object.is_script_unsellable());
-                assert!((object.health.current - object.health.maximum * 0.37).abs() < 0.01);
+                assert!((object.active_body_ledger.health.current - object.active_body_ledger.health.maximum * 0.37).abs() < 0.01);
                 assert!(!object.status.under_construction);
-                assert!(object.construction.power_admitted);
+                assert!(object.work.construction.power_admitted);
                 assert_eq!(
-                    object.appearance.script_flash.count, 4,
+                    object.display.appearance.script_flash.count, 4,
                     "attached subroutine found the newly named Object"
                 );
                 assert!(world.get_player(2).unwrap().power_produced > 0);
@@ -261,7 +261,7 @@ mod tests {
                     world.get_player(2).unwrap().resources.supplies,
                     world.skirmish_rules().starting_cash + MAP_START_MONEY as u32,
                 );
-                let row = &world.ai_manager.ai_players[&2].building_queue[0];
+                let row = &world.behavior.ai_manager.ai_players[&2].building_queue[0];
                 assert_eq!(row.object_id, Some(structure));
                 assert!(row.is_built);
                 assert_eq!(row.rebuild_count, 0);

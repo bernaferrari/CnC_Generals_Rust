@@ -118,9 +118,9 @@ fn authored_tunnel_capacity_is_session_owned_and_retained_by_restore() {
                     .unit_command_set_ai_state(id, AIState::Entering)
                     .unwrap()
             );
-            larger.host_object_mut(id).unwrap().target = Some(entrance);
+            larger.host_object_mut(id).unwrap().targeting.target = Some(entrance);
             larger.try_physics_collide(id, entrance, 1.0).unwrap();
-            assert_eq!(larger.host_object(id).unwrap().contained_by, Some(entrance));
+            assert_eq!(larger.host_object(id).unwrap().transit.contained_by, Some(entrance));
         }
     }
     assert!(larger.unit_has_capacity_for(large_tunnel, 1));
@@ -229,10 +229,10 @@ fn tunnel_capacity_uses_receiving_rules_after_world_snapshot_restore() {
             .unit_command_set_ai_state(rider, AIState::Entering)
             .unwrap()
     );
-    source.host_object_mut(rider).unwrap().target = Some(tunnel);
+    source.host_object_mut(rider).unwrap().targeting.target = Some(tunnel);
     source.try_physics_collide(rider, tunnel, 1.0).unwrap();
     assert_eq!(
-        source.host_object(rider).unwrap().contained_by,
+        source.host_object(rider).unwrap().transit.contained_by,
         Some(tunnel)
     );
     assert_eq!(
@@ -276,7 +276,7 @@ fn full_shared_tunnel_rejects_docking_before_touching_local_roster() {
     // start a local add/remove transaction or its callbacks.
     game.host_object_mut(tunnel)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_mut()
         .unwrap()
         .garrisoned_units
@@ -285,9 +285,9 @@ fn full_shared_tunnel_rejects_docking_before_touching_local_roster() {
         game.unit_command_set_ai_state(rider, AIState::Docking)
             .unwrap()
     );
-    game.host_object_mut(rider).unwrap().target = Some(tunnel);
+    game.host_object_mut(rider).unwrap().targeting.target = Some(tunnel);
     game.update_with_dt(1.0 / 30.0);
-    assert_eq!(game.host_object(rider).unwrap().contained_by, None);
+    assert_eq!(game.host_object(rider).unwrap().transit.contained_by, None);
     assert!(
         game.host_object(tunnel)
             .unwrap()
@@ -320,7 +320,7 @@ fn full_shared_cave_rejects_docking_before_touching_local_roster() {
     );
     game.host_object_mut(cave)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_mut()
         .unwrap()
         .garrisoned_units
@@ -329,9 +329,9 @@ fn full_shared_cave_rejects_docking_before_touching_local_roster() {
         game.unit_command_set_ai_state(rider, AIState::Docking)
             .unwrap()
     );
-    game.host_object_mut(rider).unwrap().target = Some(cave);
+    game.host_object_mut(rider).unwrap().targeting.target = Some(cave);
     game.update_with_dt(1.0 / 30.0);
-    assert_eq!(game.host_object(rider).unwrap().contained_by, None);
+    assert_eq!(game.host_object(rider).unwrap().transit.contained_by, None);
     assert!(
         game.host_object(cave)
             .unwrap()
@@ -391,10 +391,10 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
                 .unit_command_set_ai_state(rider, AIState::Entering)
                 .unwrap()
         );
-        first.host_object_mut(rider).unwrap().target = Some(entrance);
+        first.host_object_mut(rider).unwrap().targeting.target = Some(entrance);
         first.try_physics_collide(rider, entrance, 1.0).unwrap();
         assert_eq!(
-            first.host_object(rider).unwrap().contained_by,
+            first.host_object(rider).unwrap().transit.contained_by,
             Some(entrance)
         );
     }
@@ -458,7 +458,7 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
         first
             .host_object_mut(id)
             .unwrap()
-            .building_data
+            .work.building_data
             .as_mut()
             .unwrap()
             .hide_garrisoned_state = true;
@@ -521,7 +521,7 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
     );
     first.try_physics_collide(second_rider, ta, 1.0).unwrap();
     assert_eq!(
-        first.host_object(second_rider).unwrap().contained_by,
+        first.host_object(second_rider).unwrap().transit.contained_by,
         Some(ta)
     );
     let full_direct = PresentationFrame::try_build_from_logic(&mut first, players.rider).unwrap();
@@ -607,17 +607,17 @@ fn full_shared_pools_do_not_readmit_a_contained_passenger_at_another_entrance() 
             game.unit_command_set_ai_state(rider, AIState::Entering)
                 .unwrap()
         );
-        game.host_object_mut(rider).unwrap().target = Some(a);
+        game.host_object_mut(rider).unwrap().targeting.target = Some(a);
         game.try_physics_collide(rider, a, 1.0).unwrap();
-        assert_eq!(game.host_object(rider).unwrap().contained_by, Some(a));
+        assert_eq!(game.host_object(rider).unwrap().transit.contained_by, Some(a));
         assert!(
             game.unit_command_set_ai_state(rider, AIState::Docking)
                 .unwrap()
         );
-        game.host_object_mut(rider).unwrap().target = Some(b);
+        game.host_object_mut(rider).unwrap().targeting.target = Some(b);
         game.update_with_dt(1.0 / 30.0);
         assert_eq!(
-            game.host_object(rider).unwrap().contained_by,
+            game.host_object(rider).unwrap().transit.contained_by,
             Some(a),
             "cave={cave} capacity={capacity}"
         );
@@ -782,7 +782,7 @@ fn cave_and_tunnel_entry_eligibility_matches_shared_tracker() {
             })
             .unwrap() == CommandResult::Success);
     game.try_physics_collide(ally, tunnel, 1.0).unwrap();
-    assert_eq!(game.host_object(ally).unwrap().contained_by, Some(tunnel));
+    assert_eq!(game.host_object(ally).unwrap().transit.contained_by, Some(tunnel));
     let extra = game
         .create_object_for_player("OwnedGarrisonRider", players.host, Vec3::new(50., 0., 50.))
         .unwrap();
@@ -818,7 +818,7 @@ fn hidden_garrison_entry_uses_true_stealth_and_nonstealth_counts() {
     game.host_object_mut(stealth).unwrap().status.detected = false;
     game.host_object_mut(host)
         .unwrap()
-        .building_data
+        .work.building_data
         .as_mut()
         .unwrap()
         .hide_garrisoned_state = true;

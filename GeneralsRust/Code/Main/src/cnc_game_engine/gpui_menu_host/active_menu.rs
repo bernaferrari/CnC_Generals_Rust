@@ -14,14 +14,14 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
     ) {
         return MenuProjection::Close;
     }
-    let gallery = engine.gpui_menu.as_ref().is_some_and(|host| !host.classic_buttons);
-    if engine.gpui_menu.as_ref().is_some_and(|host| host.score.is_some()) {
+    let gallery = engine.application.gpui_menu.as_ref().is_some_and(|host| !host.classic_buttons);
+    if engine.application.gpui_menu.as_ref().is_some_and(|host| host.score.is_some()) {
         return engine.native_score_screen().map(MenuProjection::Active)
             .unwrap_or(MenuProjection::Transitioning);
     }
-    let catalog = engine.game_client.challenge_generals();
+    let catalog = engine.control.game_client.challenge_generals();
     let result = engine
-        .game_client
+        .control.game_client
         .window_manager_owner_ref()
         .with_manager_ref(|manager| {
             if let Some(modal) = manager.modal_window() {
@@ -58,7 +58,7 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
                             if gallery && screen.layout == "skirmishgameoptionsmenu.wnd" {
                                 use game_client::gui::callbacks::skirmish_game_options_menu::skirmish_capacity_warning;
                                 screen.capacity_warning = skirmish_capacity_warning(
-                                    engine.game_client.window_manager_owner_ref(), manager,
+                                    engine.control.game_client.window_manager_owner_ref(), manager,
                                 );
                             }
                             MenuProjection::Active(screen)
@@ -88,7 +88,7 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
     // pause card, so its height and keyboard targets never jump mid-click.
     if gallery && matches!(&result, MenuProjection::Active(screen)
         if matches!(screen.layout.as_str(), "quitmenu.wnd" | "quitnosave.wnd"))
-        && engine.game_client.window_manager_owner_ref()
+        && engine.control.game_client.window_manager_owner_ref()
             .with_manager_ref(|manager| !manager.transitions_finished())
     {
         return MenuProjection::Transitioning;
@@ -106,16 +106,16 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
     }
     if let MenuProjection::Active(screen) = &mut result
         && screen.layout == "challengeloadscreen.wnd"
-        && let Some(pending) = &engine.pending_match_start
+        && let Some(pending) = &engine.transition.pending_match_start
         && let Some(briefing) = screen.controls.iter_mut().find_map(|control| match control {
             MenuControl::LoadingBriefing(info) => Some(info),
             _ => None,
         })
     {
-        let campaign = engine.game_client.campaign_manager();
+        let campaign = engine.control.game_client.campaign_manager();
         let current = campaign.get_current_campaign().filter(|c| c.is_challenge_campaign());
         if pending.request.is_challenge_session || current.is_some() {
-            engine.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
+            engine.control.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
                 fill_challenge_briefing(
                     briefing,
                     manager,
@@ -132,7 +132,7 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
     {
         for control in &mut screen.controls {
             if let MenuControl::SaveRow { new_save: true, detail, .. } = control {
-                *detail = gallery_map_label(&engine.game_client, &engine.presentation_or_boot_map_name());
+                *detail = gallery_map_label(&engine.control.game_client, &engine.presentation_or_boot_map_name());
             }
         }
         if gallery {
@@ -144,7 +144,7 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
         && gallery
         && ((screen.layout == "optionsmenu.wnd" && matches!(state, GameState::InGame | GameState::Paused))
             || (matches!(screen.layout.as_str(), "messagebox.wnd" | "quitmessagebox.wnd")
-                && (state == GameState::Paused || engine.game_client.quit_menu_visible())))
+                && (state == GameState::Paused || engine.control.game_client.quit_menu_visible())))
     {
         screen.shell_backdrop = engine.save_preview_backdrop();
     }
@@ -153,12 +153,12 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
             layout.sections.iter_mut().find(|section| section.area == OptionsArea::Display)
         })
     {
-        if engine.gpui_menu.as_ref().is_some_and(|host| host.projected_window.is_some()) {
+        if engine.application.gpui_menu.as_ref().is_some_and(|host| host.projected_window.is_some()) {
             for row in &mut display.rows {
                 if matches!(screen.controls.get(row.index), Some(MenuControl::Choices(combo))
                     if combo.name == "OptionsMenu.wnd:ComboBoxResolution")
                 {
-                    row.caption = Some(if engine.is_windowed {
+                    row.caption = Some(if engine.application.is_windowed {
                         "Window resolution".into()
                     } else {
                         "Resolution when windowed".into()
@@ -167,7 +167,7 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
             }
         }
         let rates = super::super::render_limit::RATES;
-        let selected = rates.iter().position(|&rate| rate == engine.render_limit.pending).unwrap_or(0);
+        let selected = rates.iter().position(|&rate| rate == engine.clock.render_limit.pending).unwrap_or(0);
         let items: Vec<_> = rates.iter().map(|&rate| MenuChoice {
             text: if rate == 0 { "Unlimited".into() } else { format!("{rate} FPS") },
             enabled: true,
@@ -191,7 +191,7 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
         }));
     }
     if let MenuProjection::Active(screen) = &mut result
-        && let Some(host) = engine.gpui_menu.as_ref().filter(|host| host.in_process_mode)
+        && let Some(host) = engine.application.gpui_menu.as_ref().filter(|host| host.in_process_mode)
         && let Some(section) = screen.options.as_mut().and_then(|layout| {
             layout.sections.iter_mut().find(|section| section.area == OptionsArea::Controls)
         })

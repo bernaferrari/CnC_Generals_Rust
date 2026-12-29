@@ -42,9 +42,9 @@ impl GameLogic {
     /// ParticleCannon strike before the intensity schedule advances.
     /// Retired/missing owners keep their last stamp (Sim resolver `None`).
     fn stamp_particle_ready_frames(&mut self) {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let objects = &self.objects;
-        self.special_power_strikes
+        self.special_ops.special_power_strikes
             .stamp_particle_ready_frames(|source| {
                 let object = objects.get(&source)?;
                 for power in [
@@ -81,13 +81,13 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         // Recharge ready-countdown anchor (C++ 398-401) precedes both advance paths.
         self.stamp_particle_ready_frames();
-        if self.special_power_strikes.beam_fields().is_empty() {
+        if self.special_ops.special_power_strikes.beam_fields().is_empty() {
             self.apply_pending_special_power_overrides();
             // Queued Particle Cannon charge audio and SCUD pre-attack still run.
-            self.special_power_strikes.advance_particle_intensity_schedule_with_dispatch(
+            self.special_ops.special_power_strikes.advance_particle_intensity_schedule_with_dispatch(
                 frame,
                 &mut |_, _, _, _, _, _| false,
             );
@@ -100,7 +100,7 @@ impl GameLogic {
 
         self.apply_pending_special_power_overrides();
         let objects = &self.objects;
-        self.special_power_strikes.abort_beam_fields_on_owner_disable(frame, |id| {
+        self.special_ops.special_power_strikes.abort_beam_fields_on_owner_disable(frame, |id| {
             objects
                 .get_registered(&id)
                 .is_some_and(Object::puc_live_beam_abort_disabled)
@@ -112,17 +112,17 @@ impl GameLogic {
             #[cfg(feature = "game_client")]
             {
                 let player = self.local_player_id();
-                let receiver = &mut self.special_power_strikes;
+                let receiver = &mut self.special_ops.special_power_strikes;
                 Self::with_object_fx_services(
-                    &mut self.session_view,
+                    &mut self.view.session_view,
                     &mut self.queued_audio_events,
                     player,
-                    self.world_services.shroud(),
+                    self.services.world_services.shroud(),
                     effects,
                     &fx_operation_environment,
-                    self.world_services.terrain(),
+                    self.services.world_services.terrain(),
                     &self.pathfinding_system.grid,
-                    &self.logic_random,
+                    &self.timing.logic_random,
                     |view| receiver.advance_particle_intensity_schedule_with_effects(fx_arg_0, view),
                 )
             }
@@ -145,17 +145,17 @@ impl GameLogic {
             #[cfg(feature = "game_client")]
             {
                 let player = self.local_player_id();
-                let receiver = &mut self.special_power_strikes;
+                let receiver = &mut self.special_ops.special_power_strikes;
                 Self::with_object_fx_services(
-                    &mut self.session_view,
+                    &mut self.view.session_view,
                     &mut self.queued_audio_events,
                     player,
-                    self.world_services.shroud(),
+                    self.services.world_services.shroud(),
                     effects,
                     &fx_operation_environment,
-                    self.world_services.terrain(),
+                    self.services.world_services.terrain(),
                     &self.pathfinding_system.grid,
-                    &self.logic_random,
+                    &self.timing.logic_random,
                     |view| receiver.bind_beam_source_axes_with_effects(fx_arg_0, view),
                 )
             }
@@ -170,32 +170,32 @@ impl GameLogic {
         // Original common positioning point: the receiving cannon axis is now
         // admitted; ground once before any laser/scorch/reveal/damage callbacks.
         {
-            let terrain = read_or_recover(self.world_services.terrain());
-            self.special_power_strikes
-                .advance_beam_targets(frame, terrain.map_state(), &self.logic_random);
+            let terrain = read_or_recover(self.services.world_services.terrain());
+            self.special_ops.special_power_strikes
+                .advance_beam_targets(frame, terrain.map_state(), &self.timing.logic_random);
         }
 
         // Retail LASERSTATUS_DECAYING after TotalFiringTime shrinks m_currentWidthScalar.
-        self.special_power_strikes.update_beam_widths(frame);
+        self.special_ops.special_power_strikes.update_beam_widths(frame);
 
         // TotalScorchMarks / GroundHitFX / RevealRange (retail STATUS_FIRING).
         // C++: addScorch + FXList::doFXPos(m_groundHitFX) then do/undoShroudReveal
         // at current target with RevealRange (instant vision pulse, not duration).
         let scorch_events = self
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .apply_due_beam_scorch_reveals(frame);
         for event in &scorch_events {
             #[cfg(feature = "game_client")]
             Self::with_object_fx_services(
-                &mut self.session_view,
+                &mut self.view.session_view,
                 &mut self.queued_audio_events,
                 fx_operation_environment.player,
-                self.world_services.shroud(),
+                self.services.world_services.shroud(),
                 effects,
                 &fx_operation_environment,
-                self.world_services.terrain(),
+                self.services.world_services.terrain(),
                 &self.pathfinding_system.grid,
-                &self.logic_random,
+                &self.timing.logic_random,
                 |view| {
                     crate::game_logic::special_power_strikes::apply_particle_beam_scorch_and_ground_hit_fx_with_view(
                         event,
@@ -219,10 +219,10 @@ impl GameLogic {
         if !scorch_events.is_empty() {
             use crate::game_logic::special_power_strikes::PARTICLE_REVEAL_RANGE;
             use glam::Vec3 as Coord3D;
-            if let Ok(mut shroud_mgr) = std::sync::Arc::clone(self.world_services.shroud()).lock() {
+            if let Ok(mut shroud_mgr) = std::sync::Arc::clone(self.services.world_services.shroud()).lock() {
                 for event in &scorch_events {
                     let mut player_mask = 0u32;
-                    for (&pid, player) in &self.players {
+                    for (&pid, player) in &self.roster.players {
                         if player.team == event.source_team {
                             player_mask |= 1u32 << pid.min(31);
                         }
@@ -246,7 +246,7 @@ impl GameLogic {
         }
 
         // Original range admission occurs after scorch/FX/reveal callbacks.
-        let plans = self.special_power_strikes.plan_due_beam_ticks_with_objects(frame, || {
+        let plans = self.special_ops.special_power_strikes.plan_due_beam_ticks_with_objects(frame, || {
             self.objects
                 .registered()
                 .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
@@ -290,7 +290,7 @@ impl GameLogic {
                 self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects)?;
             }
 
-            self.special_power_strikes.record_beam_tick_complete(
+            self.special_ops.special_power_strikes.record_beam_tick_complete(
                 plan.field_id,
                 total_damage,
                 applications,
@@ -299,7 +299,7 @@ impl GameLogic {
             );
         }
 
-        self.special_power_strikes.prune_expired_beam(frame);
+        self.special_ops.special_power_strikes.prune_expired_beam(frame);
         Ok(())
     }
 
@@ -322,11 +322,11 @@ impl GameLogic {
         use crate::game_logic::{KindOf, ThingTemplate};
 
         let pending: Vec<(u32, ObjectId, Team, Vec3, u32)> = self
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .beam_spawned_this_frame()
             .iter()
             .filter_map(|bid| {
-                self.special_power_strikes
+                self.special_ops.special_power_strikes
                     .beam_fields()
                     .iter()
                     .find(|f| f.id == *bid && f.connector_object_ids.is_empty())
@@ -352,16 +352,16 @@ impl GameLogic {
             PARTICLE_CONNECTOR_MEDIUM_LASER,
             PARTICLE_CONNECTOR_INTENSE_LASER,
         ] {
-            if !self.templates.contains_key(name) {
+            if !self.definitions.templates.contains_key(name) {
                 let mut t = ThingTemplate::new(name);
                 t.add_kind_of(KindOf::Immobile)
                     .set_health(PARTICLE_CONNECTOR_LASER_MAX_HEALTH)
                     .set_cost(0, 0);
-                self.templates.insert(name.to_string(), t);
+                self.definitions.templates.insert(name.to_string(), t);
             }
         }
         for (bid, source, team, pos, lifetime) in pending {
-            let expires = self.frame.saturating_add(lifetime.max(1));
+            let expires = self.timing.frame.saturating_add(lifetime.max(1));
             // Medium connector slightly above building; intense higher toward orbit.
             let placements = [
                 (
@@ -379,10 +379,10 @@ impl GameLogic {
                     self.create_object_with_script_effects(name, team, cpos, None, effects)
                 {
                     if let Some(o) = self.objects.get_mut(&oid) {
-                        o.area_effect.particle_connector_laser = true;
+                        o.effects.area_effect.particle_connector_laser = true;
                         o.note_producer(source);
-                        o.area_effect.particle_connector_laser_expires_frame = Some(expires);
-                        o.health.maximum = PARTICLE_CONNECTOR_LASER_MAX_HEALTH;
+                        o.effects.area_effect.particle_connector_laser_expires_frame = Some(expires);
+                        o.active_body_ledger.health.maximum = PARTICLE_CONNECTOR_LASER_MAX_HEALTH;
                         Self::write_object_health_authority_aware(
                             o,
                             PARTICLE_CONNECTOR_LASER_MAX_HEALTH,
@@ -393,7 +393,7 @@ impl GameLogic {
                 }
             }
             if !ids.is_empty() {
-                let _ = self.special_power_strikes.bind_connector_objects(bid, &ids);
+                let _ = self.special_ops.special_power_strikes.bind_connector_objects(bid, &ids);
             }
         }
     }
@@ -407,13 +407,13 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let due: Vec<ObjectId> = self
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.area_effect.particle_connector_laser {
-                    if let Some(exp) = o.area_effect.particle_connector_laser_expires_frame {
+                if o.effects.area_effect.particle_connector_laser {
+                    if let Some(exp) = o.effects.area_effect.particle_connector_laser_expires_frame {
                         if exp <= frame {
                             return Some(*id);
                         }
@@ -425,11 +425,11 @@ impl GameLogic {
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.area_effect.particle_connector_laser = false;
+                o.effects.area_effect.particle_connector_laser = false;
             }
             self.mark_object_for_destruction_with_effects(id, None, effects)?;
         }
@@ -452,11 +452,11 @@ impl GameLogic {
         use crate::game_logic::{KindOf, ThingTemplate};
 
         let pending: Vec<(u32, ObjectId, Team, Vec3, u32)> = self
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .beam_spawned_this_frame()
             .iter()
             .filter_map(|bid| {
-                self.special_power_strikes
+                self.special_ops.special_power_strikes
                     .beam_fields()
                     .iter()
                     .find(|f| f.id == *bid && f.object_id.is_none())
@@ -474,16 +474,16 @@ impl GameLogic {
         if pending.is_empty() {
             return;
         }
-        if !self.templates.contains_key(PARTICLE_ORBITAL_LASER_NAME) {
+        if !self.definitions.templates.contains_key(PARTICLE_ORBITAL_LASER_NAME) {
             let mut t = ThingTemplate::new(PARTICLE_ORBITAL_LASER_NAME);
             t.add_kind_of(KindOf::Immobile)
                 .set_health(PARTICLE_ORBITAL_LASER_MAX_HEALTH)
                 .set_cost(0, 0);
-            self.templates
+            self.definitions.templates
                 .insert(PARTICLE_ORBITAL_LASER_NAME.to_string(), t);
         }
         for (bid, source, team, pos, lifetime) in pending {
-            let expires = self.frame.saturating_add(lifetime.max(1));
+            let expires = self.timing.frame.saturating_add(lifetime.max(1));
             // Place orbital laser residual above target (retail laser origin altitude).
             let laser_pos = Vec3::new(pos.x, pos.y + 500.0, pos.z);
             if let Some(oid) = self.create_object_with_script_effects(
@@ -494,17 +494,17 @@ impl GameLogic {
                 effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&oid) {
-                    o.area_effect.particle_orbital_laser = true;
+                    o.effects.area_effect.particle_orbital_laser = true;
                     o.note_producer(source);
-                    o.area_effect.particle_orbital_laser_expires_frame = Some(expires);
-                    o.health.maximum = PARTICLE_ORBITAL_LASER_MAX_HEALTH;
+                    o.effects.area_effect.particle_orbital_laser_expires_frame = Some(expires);
+                    o.active_body_ledger.health.maximum = PARTICLE_ORBITAL_LASER_MAX_HEALTH;
                     Self::write_object_health_authority_aware(
                         o,
                         PARTICLE_ORBITAL_LASER_MAX_HEALTH,
                         &mut self.feedback.health_events,
                     );
                 }
-                let _ = self.special_power_strikes.bind_beam_object(bid, oid);
+                let _ = self.special_ops.special_power_strikes.bind_beam_object(bid, oid);
             }
         }
     }
@@ -518,13 +518,13 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let due: Vec<ObjectId> = self
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.area_effect.particle_orbital_laser {
-                    if let Some(exp) = o.area_effect.particle_orbital_laser_expires_frame {
+                if o.effects.area_effect.particle_orbital_laser {
+                    if let Some(exp) = o.effects.area_effect.particle_orbital_laser_expires_frame {
                         if exp <= frame {
                             return Some(*id);
                         }
@@ -536,11 +536,11 @@ impl GameLogic {
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.area_effect.particle_orbital_laser = false;
+                o.effects.area_effect.particle_orbital_laser = false;
             }
             self.mark_object_for_destruction_with_effects(id, None, effects)?;
         }
@@ -566,11 +566,11 @@ impl GameLogic {
         use crate::game_logic::{KindOf, ThingTemplate};
 
         let pending: Vec<(u32, ObjectId, Team, Vec3)> = self
-            .special_power_strikes
+            .special_ops.special_power_strikes
             .remnant_spawned_this_frame()
             .iter()
             .filter_map(|rid| {
-                self.special_power_strikes
+                self.special_ops.special_power_strikes
                     .remnant_fields()
                     .iter()
                     .find(|f| f.id == *rid && f.object_id.is_none())
@@ -580,15 +580,15 @@ impl GameLogic {
         if pending.is_empty() {
             return;
         }
-        if !self.templates.contains_key(PARTICLE_REMNANT_OBJECT_NAME) {
+        if !self.definitions.templates.contains_key(PARTICLE_REMNANT_OBJECT_NAME) {
             let mut t = ThingTemplate::new(PARTICLE_REMNANT_OBJECT_NAME);
             t.add_kind_of(KindOf::Immobile)
                 .set_health(PARTICLE_REMNANT_MAX_HEALTH)
                 .set_cost(0, 0);
-            self.templates
+            self.definitions.templates
                 .insert(PARTICLE_REMNANT_OBJECT_NAME.to_string(), t);
         }
-        let expires = self.frame.saturating_add(PARTICLE_REMNANT_DURATION_FRAMES);
+        let expires = self.timing.frame.saturating_add(PARTICLE_REMNANT_DURATION_FRAMES);
         for (rid, source, team, pos) in pending {
             if let Some(oid) = self.create_object_with_script_effects(
                 PARTICLE_REMNANT_OBJECT_NAME,
@@ -598,17 +598,17 @@ impl GameLogic {
                 effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&oid) {
-                    o.area_effect.particle_trail_remnant = true;
+                    o.effects.area_effect.particle_trail_remnant = true;
                     o.note_producer(source);
-                    o.area_effect.particle_trail_remnant_expires_frame = Some(expires);
-                    o.health.maximum = PARTICLE_REMNANT_MAX_HEALTH;
+                    o.effects.area_effect.particle_trail_remnant_expires_frame = Some(expires);
+                    o.active_body_ledger.health.maximum = PARTICLE_REMNANT_MAX_HEALTH;
                     Self::write_object_health_authority_aware(
                         o,
                         PARTICLE_REMNANT_MAX_HEALTH,
                         &mut self.feedback.health_events,
                     );
                 }
-                let _ = self.special_power_strikes.bind_remnant_object(rid, oid);
+                let _ = self.special_ops.special_power_strikes.bind_remnant_object(rid, oid);
             }
         }
     }
@@ -622,13 +622,13 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let due: Vec<ObjectId> = self
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.area_effect.particle_trail_remnant {
-                    if let Some(exp) = o.area_effect.particle_trail_remnant_expires_frame {
+                if o.effects.area_effect.particle_trail_remnant {
+                    if let Some(exp) = o.effects.area_effect.particle_trail_remnant_expires_frame {
                         if exp <= frame {
                             return Some(*id);
                         }
@@ -640,11 +640,11 @@ impl GameLogic {
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
                 {
-                    o.internal_change_health(-o.health.current);
+                    o.internal_change_health(-o.active_body_ledger.health.current);
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.area_effect.particle_trail_remnant = false;
+                o.effects.area_effect.particle_trail_remnant = false;
             }
             self.mark_object_for_destruction_with_effects(id, None, effects)?;
         }
@@ -655,13 +655,13 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let plans = self.special_power_strikes.plan_due_remnant_ticks_with_objects(self.frame, || {
+        let plans = self.special_ops.special_power_strikes.plan_due_remnant_ticks_with_objects(self.timing.frame, || {
             self.objects
                 .registered()
                 .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
                 .collect::<Vec<_>>()
         });
-        let frame = self.frame;
+        let frame = self.timing.frame;
 
         for plan in plans {
             let mut total_damage = 0.0_f32;
@@ -670,7 +670,7 @@ impl GameLogic {
             let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
             let (damage_type, death_type) =
                 crate::game_logic::special_power_strikes::particle_remnant_authored_types(
-                    self.combat_rules.weapon_definitions.as_ref(),
+                    self.rules.combat_rules.weapon_definitions.as_ref(),
                 );
 
             for hit in &plan.hits {
@@ -705,7 +705,7 @@ impl GameLogic {
                 self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects)?;
             }
 
-            self.special_power_strikes.record_remnant_tick_complete(
+            self.special_ops.special_power_strikes.record_remnant_tick_complete(
                 plan.field_id,
                 total_damage,
                 applications,
@@ -714,7 +714,7 @@ impl GameLogic {
             );
         }
 
-        self.special_power_strikes.prune_expired_remnant(frame);
+        self.special_ops.special_power_strikes.prune_expired_remnant(frame);
         Ok(())
     }
 }

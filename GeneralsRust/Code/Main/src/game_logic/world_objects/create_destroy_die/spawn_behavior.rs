@@ -7,7 +7,7 @@ use super::*;
 pub(super) fn authored_template_spawn_point_bone_name(template: &ThingTemplate) -> Option<String> {
     SpawnPointProductionExitModuleData::authored_bone_prefix(
         template
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()?
             .behavior_modules(),
     )
@@ -19,7 +19,7 @@ fn collect_world_spawn_point_bones(
     parent: &Object,
     assets: Option<&dyn crate::assets::pristine_bones::PristineBoneAssets>,
 ) -> Option<Vec<(Vec3, f32)>> {
-    if !parent.visuals.has_drawable {
+    if !parent.display.visuals.has_drawable {
         return None;
     }
     let Some(assets) = assets else {
@@ -51,12 +51,12 @@ impl GameLogic {
         assets: Option<&dyn crate::assets::pristine_bones::PristineBoneAssets>,
     ) -> Option<()> {
         let parent = self.host_object(parent_id)?;
-        if parent.spawn_behavior.spawn_point_exit.poses().is_some() {
+        if parent.life.spawn_behavior.spawn_point_exit.poses().is_some() {
             return Some(());
         }
         let poses = collect_world_spawn_point_bones(self, parent, assets)?;
         self.host_object_mut(parent_id)?
-            .spawn_behavior
+            .life.spawn_behavior
             .spawn_point_exit
             .initialize(poses);
         Some(())
@@ -81,7 +81,7 @@ impl GameLogic {
                     collector
                         .thing()
                         .template
-                        .supply_truck_metadata
+                        .docking.supply_truck_metadata
                         .map(|metadata| metadata.warehouse_scan_distance),
                 )
             })
@@ -92,10 +92,10 @@ impl GameLogic {
             return false;
         }
         if let Some(collector) = self.host_object_mut(collector_id) {
-            collector.supply.start_collecting();
+            collector.work.supply.start_collecting();
         }
         let is_computer =
-            collector_owner.is_some_and(|pid| self.ai_manager.ai_players.contains_key(&pid));
+            collector_owner.is_some_and(|pid| self.behavior.ai_manager.ai_players.contains_key(&pid));
         let scan = scan_distance.map(|distance| {
             crate::game_logic::host_supply_gather::warehouse_scan_distance(distance, is_computer)
         });
@@ -108,13 +108,13 @@ impl GameLogic {
             return false;
         };
 
-        let operation_frame = self.frame;
+        let operation_frame = self.timing.frame;
         if let Some((collector, attack_events, audio_events, partition)) =
             self.host_object_attack_audio_partition_mut(collector_id)
         {
             // `m_preferredDock` is set by the supply-center/AI handoff, and
             // stays distinct from merely sharing a faction team.
-            collector.supply.preferred_dock_id = Some(center_id);
+            collector.work.supply.preferred_dock_id = Some(center_id);
             collector.set_target_with_operation(
                 Some(source_id),
                 attack_events,
@@ -126,7 +126,7 @@ impl GameLogic {
             // Keep a concrete one-shot latch/state mirror alongside the
             // host AIState.  The latter still owns path following; the former
             // makes the supply dock cadence observable and saveable.
-            collector.supply.start_collecting();
+            collector.work.supply.start_collecting();
             // Do not replace `movement.path`: it already contains the
             // producer's natural/custom exit route.  Once it completes, the
             // normal Gathering update proceeds to this acquired warehouse.
@@ -176,7 +176,7 @@ impl GameLogic {
             self.host_object(parent_id).and_then(|parent| {
                 let exit = parent
                     .get_template()
-                    .production_exit_metadata
+                    .construction.production_exit_metadata
                     .filter(|exit| exit.is_supply_center())?;
                 Some((
                     exit,
@@ -184,10 +184,10 @@ impl GameLogic {
                     parent.thing().get_direction_vector(),
                     parent.get_orientation(),
                     parent
-                        .building_data
+                        .work.building_data
                         .as_ref()
                         .and_then(|data| data.rally_point),
-                    parent.visual_object_generation,
+                    parent.display.visual_object_generation,
                 ))
             })
         else {
@@ -195,11 +195,11 @@ impl GameLogic {
         };
         let Some(child_birth) = self
             .host_object(child_id)
-            .map(|child| child.visual_object_generation)
+            .map(|child| child.display.visual_object_generation)
         else {
             return Err(generals_sim::GameLogicError::InvalidObject(child_id.0));
         };
-        let epoch = self.visual_world_epoch;
+        let epoch = self.view.visual_world_epoch;
         let transform = |point: [f32; 3]| {
             crate::game_logic::host_production_buildable_command_residual::transform_model_exit_offset(
                 origin,
@@ -209,7 +209,7 @@ impl GameLogic {
         };
         let mut spawn_pos = transform(exit.unit_create_point);
         spawn_pos.y = self.terrain_height_at(spawn_pos).unwrap_or(0.0);
-        if !self.set_owned_object_position_with_effects(child_id, spawn_pos, self.frame, effects) {
+        if !self.set_owned_object_position_with_effects(child_id, spawn_pos, self.timing.frame, effects) {
             return Err(generals_sim::GameLogicError::InvalidObject(child_id.0));
         }
         if !self.spawn_identity_matches(parent_id, parent_birth, epoch) {
@@ -261,11 +261,11 @@ impl GameLogic {
         &self,
         parent_template_name: &str,
     ) -> Result<Option<&ThingTemplate>, ()> {
-        if let Some(template) = self.templates.get(parent_template_name) {
+        if let Some(template) = self.definitions.templates.get(parent_template_name) {
             return Ok(Some(template));
         }
         let mut matches = self
-            .templates
+            .definitions.templates
             .iter()
             .filter(|(name, _)| name.eq_ignore_ascii_case(parent_template_name));
         let Some((_, first)) = matches.next() else {
@@ -326,14 +326,14 @@ impl GameLogic {
         };
         spec.spawn_templates
             .iter()
-            .any(|name| name.eq_ignore_ascii_case(&child.template_name))
+            .any(|name| name.eq_ignore_ascii_case(&child.identity.template_name))
     }
 
     pub(super) fn authored_spawn_behavior_template(
         template: &ThingTemplate,
     ) -> Option<&std::sync::Arc<SpawnBehaviorDefinition>> {
         template
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()?
             .spawn_behavior()
             .filter(|definition| definition.supports_child_roster())
@@ -367,7 +367,7 @@ impl GameLogic {
     fn ensure_spawn_behavior_unit_template(&mut self, spawn_template: &str) -> bool {
         // SpawnBehavior::createSpawn uses the configured ThingTemplate as-is;
         // drones and other non-infantry children are valid authored spawns.
-        self.templates.contains_key(spawn_template)
+        self.definitions.templates.contains_key(spawn_template)
             || self.ensure_host_spawn_template(spawn_template)
     }
 
@@ -391,10 +391,10 @@ impl GameLogic {
             (
                 parent.team,
                 parent.owner_player_id,
-                parent.visual_object_generation,
+                parent.display.visual_object_generation,
             )
         };
-        let epoch = self.visual_world_epoch;
+        let epoch = self.view.visual_world_epoch;
         let creation = self.create_object_for_owner_or_team_with_birth_and_purpose_checked(
             spawn_template,
             team,
@@ -450,12 +450,12 @@ impl GameLogic {
             // SpawnBehavior.cpp:610-628 uses the current template for this
             // birth, then advances the iterator. Only the resolved template
             // is xfered; the iterator itself is constructor state.
-            parent.spawn_behavior.template_name = spawn_template.to_owned();
-            parent.spawn_behavior.schedule.template_index =
-                (parent.spawn_behavior.schedule.template_index + 1) % spec.spawn_templates.len();
+            parent.life.spawn_behavior.template_name = spawn_template.to_owned();
+            parent.life.spawn_behavior.schedule.template_index =
+                (parent.life.spawn_behavior.schedule.template_index + 1) % spec.spawn_templates.len();
         }
         if let Some((spawned, partition)) = self.host_object_and_partition_mut(spawned_id) {
-            spawned.producer_id = Some(parent_id);
+            spawned.work.producer_id = Some(parent_id);
             spawned.set_orientation_with_partition_owner(orientation, partition);
         }
         if self
@@ -470,7 +470,7 @@ impl GameLogic {
         // its producer/slaved state and before the exit callback can observe it.
         let admitted = self.host_object_mut(parent_id).is_some_and(|parent| {
             parent
-                .spawn_behavior
+                .life.spawn_behavior
                 .remember_child(spawned_id, child_birth.0, slot)
         });
         if !admitted {
@@ -501,7 +501,7 @@ impl GameLogic {
         let Some(parent) = self.host_object(parent_id) else {
             return false;
         };
-        let occupants = parent.spawn_behavior.spawn_point_exit.occupants();
+        let occupants = parent.life.spawn_behavior.spawn_point_exit.occupants();
         let stale = std::array::from_fn(|slot| {
             occupants
                 .get(slot)
@@ -510,13 +510,13 @@ impl GameLogic {
                     generation == 0
                         || !self
                             .host_object(id)
-                            .is_some_and(|object| object.visual_object_generation == generation)
+                            .is_some_and(|object| object.display.visual_object_generation == generation)
                 })
         });
         let Some(parent) = self.host_object_mut(parent_id) else {
             return false;
         };
-        let exit = &mut parent.spawn_behavior.spawn_point_exit;
+        let exit = &mut parent.life.spawn_behavior.spawn_point_exit;
         exit.clear_stale(stale);
         exit.first_free().is_some()
     }
@@ -529,10 +529,10 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         let Some((children, spec, status, veterancy)) = self.host_object(parent_id).map(|parent| {
             (
-                parent.spawn_behavior.child_births(),
+                parent.life.spawn_behavior.child_births(),
                 Self::resolve_host_spawn_behavior_spec(parent),
                 parent.object_status_mask_for_queries(),
-                parent.experience.level,
+                parent.veterancy.experience.level,
             )
         }) else {
             return Ok(());
@@ -548,7 +548,7 @@ impl GameLogic {
         let spawned_require_spawner = spec
             .as_ref()
             .is_some_and(|spec| spec.spawned_require_spawner);
-        let epoch = self.visual_world_epoch;
+        let epoch = self.view.visual_world_epoch;
         if children.is_empty() {
             return Ok(());
         }
@@ -557,7 +557,7 @@ impl GameLogic {
         // pass over that same list. Resolve each original child birth before
         // invoking its SlavedUpdate and clearing its producer.
         for (child_id, birth) in &children {
-            if self.visual_world_epoch != epoch {
+            if self.view.visual_world_epoch != epoch {
                 return Ok(());
             }
             let still_owned_birth = self
@@ -571,7 +571,7 @@ impl GameLogic {
                 if self.spawn_identity_matches(*child_id, *birth, epoch)
                     && let Some(child) = self.host_object_mut(*child_id)
                 {
-                    child.producer_id = None;
+                    child.work.producer_id = None;
                 }
             }
         }
@@ -579,12 +579,12 @@ impl GameLogic {
             return Ok(());
         }
         for (child_id, birth) in children {
-            if self.visual_world_epoch != epoch {
+            if self.view.visual_world_epoch != epoch {
                 return Ok(());
             }
             let live_child = self.host_object(child_id).is_some_and(|child| {
                 birth != 0
-                    && birth == child.visual_object_generation
+                    && birth == child.display.visual_object_generation
                     && !child.status.effectively_dead
             });
             if !live_child {

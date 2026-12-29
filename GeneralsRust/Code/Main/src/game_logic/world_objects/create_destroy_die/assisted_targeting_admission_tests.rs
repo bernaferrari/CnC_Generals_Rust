@@ -96,17 +96,17 @@ fn negative_authored_assist_clip_is_handed_to_ai_as_signed_budget() {
     }
     let assist = w.host_object(id).unwrap().assisted_targeting().expect("bound");
     assert_eq!(assist.clip_size as i32, -3);
-    w.frame = 1;
-    w.weapon_fire.pending_patriot_assists.push(
+    w.timing.frame = 1;
+    w.weapons.weapon_fire.pending_patriot_assists.push(
         crate::game_logic::host_base_defense::PendingPatriotAssist::new(
             id, victim, id, 1, "AmericaPatriotBattery", assist, false,
         ),
     );
     w.update_pending_patriot_assists();
     let o = w.host_object(id).unwrap();
-    assert_eq!(o.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
-    assert_eq!(o.firing.max_shots_to_fire, -3);
-    assert_eq!(o.target, Some(victim));
+    assert_eq!(o.armament.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(o.armament.firing.max_shots_to_fire, -3);
+    assert_eq!(o.targeting.target, Some(victim));
 }
 
 /// AssistedTargetingUpdate.cpp:74-75 — assistAttack locks the
@@ -127,21 +127,21 @@ fn pending_assist_locks_authored_slot_and_attacks_with_clip() {
         crate::fixture_content::arm_with_slot_stats(o, [Some(Weapon { damage: 10.0, range: 200.0, ..Weapon::default() }), Some(Weapon { damage: 30.0, range: 200.0, ..Weapon::default() }), None]);
     }
     let assist = w.host_object(id).unwrap().assisted_targeting().expect("bound");
-    let hp_before = w.host_object(victim).unwrap().health.current;
-    w.frame = 1;
-    w.weapon_fire.pending_patriot_assists.push(
+    let hp_before = w.host_object(victim).unwrap().active_body_ledger.health.current;
+    w.timing.frame = 1;
+    w.weapons.weapon_fire.pending_patriot_assists.push(
         crate::game_logic::host_base_defense::PendingPatriotAssist::new(
             id, victim, id, 1, "AmericaPatriotBattery", assist, false,
         ),
     );
     w.update_pending_patriot_assists();
     let o = w.host_object(id).unwrap();
-    assert_eq!(o.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
-    assert_eq!(o.firing.weapon_lock_slot, 1);
-    assert_eq!(o.firing.max_shots_to_fire, 3);
-    assert_eq!(o.target, Some(victim));
-    assert_eq!(w.host_object(victim).unwrap().health.current, hp_before);
-    assert!(w.weapon_fire.pending_patriot_assists.is_empty(), "clip handed to AI attack");
+    assert_eq!(o.armament.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(o.armament.firing.weapon_lock_slot, 1);
+    assert_eq!(o.armament.firing.max_shots_to_fire, 3);
+    assert_eq!(o.targeting.target, Some(victim));
+    assert_eq!(w.host_object(victim).unwrap().active_body_ledger.health.current, hp_before);
+    assert!(w.weapons.weapon_fire.pending_patriot_assists.is_empty(), "clip handed to AI attack");
 }
 
 /// Retail FactionBuilding.ini AmericaPatriotBattery WeaponSet is
@@ -159,13 +159,13 @@ fn patriot_runtime_slots_match_retail_weapon_set() {
     ));
     let id = w.create_object_for_player("AmericaPatriotBattery", 0, Vec3::ZERO).unwrap();
     let p = w.host_object(id).unwrap();
-    let assist = p.weapon_slot(1).expect("SECONDARY = PatriotMissileAssistWeapon");
+    let assist = p.armament.slot(1).expect("SECONDARY = PatriotMissileAssistWeapon");
     assert!((assist.damage - PATRIOT_ASSIST_DAMAGE).abs() < 0.01);
     assert!((assist.range - PATRIOT_ASSIST_RANGE).abs() < 0.01);
     assert_eq!(assist.clip_size, 4);
     assert!(assist.can_target_ground, "assist weapon is AntiGround");
     assert!(assist.can_target_air);
-    let air = p.weapon_slot(2).expect("TERTIARY = PatriotMissileWeaponAir");
+    let air = p.armament.slot(2).expect("TERTIARY = PatriotMissileWeaponAir");
     assert!((air.damage - PATRIOT_AIR_DAMAGE).abs() < 0.01);
     assert!((air.range - PATRIOT_AIR_RANGE).abs() < 0.01);
     assert!(air.can_target_air && !air.can_target_ground);
@@ -189,18 +189,18 @@ fn pending_assist_issues_attack_even_when_victim_beyond_assist_weapon_range() {
         crate::fixture_content::arm_with_slot_stats(o, [Some(Weapon { damage: 10.0, range: 200.0, ..Weapon::default() }), Some(Weapon { damage: 25.0, range: 450.0, ..Weapon::default() }), None]);
     }
     let assist = w.host_object(id).unwrap().assisted_targeting().expect("bound");
-    w.frame = 1;
-    w.weapon_fire.pending_patriot_assists.push(
+    w.timing.frame = 1;
+    w.weapons.weapon_fire.pending_patriot_assists.push(
         crate::game_logic::host_base_defense::PendingPatriotAssist::new(
             id, victim, id, 1, "AmericaPatriotBattery", assist, false,
         ),
     );
     w.update_pending_patriot_assists();
     let o = w.host_object(id).unwrap();
-    assert_eq!(o.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
-    assert_eq!(o.firing.weapon_lock_slot, 1);
-    assert_eq!(o.firing.max_shots_to_fire, 4);
-    assert_eq!(o.target, Some(victim));
+    assert_eq!(o.armament.firing.weapon_lock_type, WeaponLockType::LockedTemporarily);
+    assert_eq!(o.armament.firing.weapon_lock_slot, 1);
+    assert_eq!(o.armament.firing.max_shots_to_fire, 4);
+    assert_eq!(o.targeting.target, Some(victim));
 }
 
 /// C++ binds PRIMARY/SECONDARY/TERTIARY from the template
@@ -217,9 +217,9 @@ fn patriot_create_weapons_come_from_authored_weapon_set() {
     ));
     let id = w.create_object_for_player("AmericaPatriotBattery", 0, Vec3::ZERO).unwrap();
     let p = w.host_object(id).unwrap();
-    let prim = p.weapon_slot(0).expect("authored PRIMARY").clone();
-    let sec = p.weapon_slot(1).expect("authored SECONDARY").clone();
-    let ter = p.weapon_slot(2).expect("authored TERTIARY").clone();
+    let prim = p.armament.slot(0).expect("authored PRIMARY").clone();
+    let sec = p.armament.slot(1).expect("authored SECONDARY").clone();
+    let ter = p.armament.slot(2).expect("authored TERTIARY").clone();
     assert!(
         (sec.damage - PATRIOT_ASSIST_DAMAGE).abs() > 0.01,
         "authored SECONDARY overwritten by patriot_assist_weapon_for_template peel: {sec:?}"
@@ -242,7 +242,7 @@ fn rebel_create_primary_comes_from_authored_weapon_set() {
         "Object GLAInfantryRebel\n KindOf = INFANTRY SELECTABLE\n Body = ActiveBody BodyTag\n MaxHealth = 120\n InitialHealth = 120\n End\nWeaponSet\n Conditions = None\n Weapon = PRIMARY {HUMVEE_PRIMARY_WEAPON}\nEnd\nEnd\n"
     ));
     let id = w.create_object_for_player("GLAInfantryRebel", 1, Vec3::ZERO).unwrap();
-    let prim = w.host_object(id).unwrap().weapon_slot(0).expect("authored PRIMARY").clone();
+    let prim = w.host_object(id).unwrap().armament.slot(0).expect("authored PRIMARY").clone();
     let peel = crate::game_logic::host_gla_rebel::rebel_weapon(false);
     assert!(
         (prim.damage - peel.damage).abs() > 0.01 || prim.clip_size != peel.clip_size,
@@ -259,7 +259,7 @@ fn ranger_create_primary_has_no_name_peel_without_authored_weapon_set() {
         "Object AmericaInfantryRanger\n KindOf = INFANTRY SELECTABLE\n Body = ActiveBody BodyTag\n MaxHealth = 180\n InitialHealth = 180\n End\nEnd\n",
     );
     let id = w.create_object_for_player("AmericaInfantryRanger", 1, Vec3::ZERO).unwrap();
-    let prim = w.host_object(id).unwrap().weapon_slot(0).cloned();
+    let prim = w.host_object(id).unwrap().armament.slot(0).cloned();
     let peel = crate::game_logic::host_ranger::ranger_rifle_weapon();
     let is_peel = prim.as_ref().is_some_and(|p| {
         p.projectile_speed == peel.projectile_speed && p.clip_reload_time == peel.clip_reload_time
@@ -276,7 +276,7 @@ fn terrorist_create_primary_has_no_suicide_name_peel_without_authored_weapon_set
         "Object GLAInfantryTerrorist\n KindOf = INFANTRY SELECTABLE\n Body = ActiveBody BodyTag\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\n",
     );
     let id = w.create_object_for_player("GLAInfantryTerrorist", 1, Vec3::ZERO).unwrap();
-    let prim = w.host_object(id).unwrap().weapon_slot(0).cloned();
+    let prim = w.host_object(id).unwrap().armament.slot(0).cloned();
     let is_peel = prim.as_ref().is_some_and(|p| p.projectile_speed == 999_999.0 && p.ammo == Some(1));
     assert!(!is_peel, "Terrorist PRIMARY seeded by terrorist_suicide_weapon_for_profile peel: {prim:?}");
 }
@@ -292,14 +292,14 @@ fn unauthored_ranger_create_primary_is_empty_as_cpp() {
     let id = w.create_object_for_player("AmericaInfantryRanger", 1, Vec3::ZERO).unwrap();
     let o = w.host_object(id).unwrap();
     assert!(
-        o.weapon_slot(0).is_none(),
+        o.armament.slot(0).is_none(),
         "unauthored Ranger PRIMARY not empty: {:?}",
-        o.weapon_slot(0)
+        o.armament.slot(0)
     );
     assert!(
-        o.weapon_slot(1).is_none(),
+        o.armament.slot(1).is_none(),
         "unauthored Ranger SECONDARY not empty: {:?}",
-        o.weapon_slot(1)
+        o.armament.slot(1)
     );
 }
 
@@ -328,22 +328,22 @@ fn assist_uses_the_fired_rule_and_only_recruits_the_exact_controller() {
     let helper = w.create_object_for_player(NAME, 0, Vec3::new(40.0, 0.0, 0.0)).unwrap();
     let peer = w.create_object_for_player(NAME, 2, Vec3::new(10.0, 0.0, 0.0)).unwrap();
     let victim = w.create_object_for_player("AuthoredVictim", 1, Vec3::new(80.0, 0.0, 0.0)).unwrap();
-    w.frame = 100;
+    w.timing.frame = 100;
     for id in [helper, peer] {
-        let weapon = w.objects.get_mut(&id).unwrap().weapon.as_mut().unwrap();
+        let weapon = w.objects.get_mut(&id).unwrap().armament.weapon.as_mut().unwrap();
         weapon.last_fire_time = -10.0;
         weapon.next_fire_frame = 0;
     }
 
     w.process_patriot_assist_request(requester, victim, 1);
-    assert!(w.weapon_fire.pending_patriot_assists.is_empty(), "the zero-range weapon cannot recruit");
+    assert!(w.weapons.weapon_fire.pending_patriot_assists.is_empty(), "the zero-range weapon cannot recruit");
     w.process_patriot_assist_request(requester, victim, 0);
-    let recruits: Vec<_> = w.weapon_fire.pending_patriot_assists.iter().map(|request| request.assistant_id).collect();
+    let recruits: Vec<_> = w.weapons.weapon_fire.pending_patriot_assists.iter().map(|request| request.assistant_id).collect();
     assert_eq!(recruits, vec![helper]);
-    w.weapon_fire.pending_patriot_assists.clear();
+    w.weapons.weapon_fire.pending_patriot_assists.clear();
     w.objects.get_mut(&requester).unwrap().owner_player_id = None;
     w.process_patriot_assist_request(requester, victim, 0);
-    assert!(w.weapon_fire.pending_patriot_assists.is_empty());
+    assert!(w.weapons.weapon_fire.pending_patriot_assists.is_empty());
 }
 
 #[test]
@@ -427,13 +427,13 @@ End
     let requester = w.create_object_for_player(DEFENSE, 0, Vec3::new(10.0, 0.0, 0.0)).unwrap();
     let helper = w.create_object_for_player(DEFENSE, 0, Vec3::new(40.0, 0.0, 0.0)).unwrap();
     let victim = w.create_object_for_player("AuthoredVictim", 1, Vec3::new(80.0, 0.0, 0.0)).unwrap();
-    w.frame = 100;
-    let weapon = w.objects.get_mut(&helper).unwrap().weapon.as_mut().unwrap();
+    w.timing.frame = 100;
+    let weapon = w.objects.get_mut(&helper).unwrap().armament.weapon.as_mut().unwrap();
     weapon.last_fire_time = -10.0;
     weapon.next_fire_frame = 0;
 
     w.process_patriot_assist_request(requester, victim, 0);
-    assert_eq!(w.weapon_fire.pending_patriot_assists.len(), 1);
+    assert_eq!(w.weapons.weapon_fire.pending_patriot_assists.len(), 1);
     (w, source)
 }
 
@@ -443,7 +443,7 @@ fn accepted_assist_spawns_the_receiving_laser_objects() {
 
     let (w, source) = fire_assist_request_with_laser_source(true);
     let mut lasers: Vec<_> = w.objects.registered_values()
-        .filter(|object| object.template_name == FEEDBACK)
+        .filter(|object| object.identity.template_name == FEEDBACK)
         .map(|laser| (laser.id, laser.get_position(), laser.owner_player_id))
         .collect();
     lasers.sort_by_key(|(id, _, _)| *id);
@@ -461,11 +461,11 @@ fn accepted_assist_spawns_the_receiving_laser_objects() {
         let laser = receiver.host_object(*id).unwrap();
         assert_eq!(laser.get_position(), *position);
         assert_eq!(laser.owner_player_id, *owner);
-        assert_eq!(laser.template_name, FEEDBACK);
+        assert_eq!(laser.identity.template_name, FEEDBACK);
     }
 
     for (frame, destroyed) in [(129, false), (130, true)] {
-        receiver.frame = frame;
+        receiver.timing.frame = frame;
         for &(id, _, _) in &lasers {
             receiver.tick_native_lifecycle(id).unwrap();
             assert_eq!(receiver.host_object(id).unwrap().status.destroyed, destroyed);
@@ -477,5 +477,5 @@ fn accepted_assist_spawns_the_receiving_laser_objects() {
 #[test]
 fn accepted_assist_ignores_laser_to_target_without_laser_from_assisted() {
     let (world, _) = fire_assist_request_with_laser_source(false);
-    assert!(!world.objects.registered_values().any(|object| object.template_name == FEEDBACK));
+    assert!(!world.objects.registered_values().any(|object| object.identity.template_name == FEEDBACK));
 }

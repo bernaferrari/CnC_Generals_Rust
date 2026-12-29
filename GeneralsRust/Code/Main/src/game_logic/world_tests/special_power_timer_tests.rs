@@ -10,15 +10,15 @@ fn object_cooldown_ticks_and_emp_freezes_it() {
     {
         let mut t = ThingTemplate::new("SoleTickSp");
         t.add_kind_of(KindOf::Structure);
-        logic.templates.insert("SoleTickSp".into(), t);
+        logic.definitions.templates.insert("SoleTickSp".into(), t);
     }
     let oid = logic
         .create_object("SoleTickSp", Team::USA, glam::Vec3::new(3.0, 0.0, 3.0))
         .expect("id");
     if let Some(o) = logic.host_object_mut(oid) {
-        o.powers.special_power_cooldown = 10.0;
-        o.powers.special_power_cooldown_remaining = 4.0;
-        o.powers.special_power_ready = false;
+        o.abilities.powers.special_power_cooldown = 10.0;
+        o.abilities.powers.special_power_cooldown_remaining = 4.0;
+        o.abilities.powers.special_power_ready = false;
     }
 
     logic.host_object_mut(oid).unwrap().tick_timers(
@@ -32,7 +32,7 @@ fn object_cooldown_ticks_and_emp_freezes_it() {
         logic
             .host_object(oid)
             .unwrap()
-            .powers.special_power_cooldown_remaining,
+            .abilities.powers.special_power_cooldown_remaining,
         2.5
     );
     logic.host_object_mut(oid).unwrap().status.disabled_emp = true;
@@ -44,7 +44,7 @@ fn object_cooldown_ticks_and_emp_freezes_it() {
         logic
             .host_object(oid)
             .unwrap()
-            .powers.special_power_cooldown_remaining,
+            .abilities.powers.special_power_cooldown_remaining,
         2.5
     );
     let emp = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();

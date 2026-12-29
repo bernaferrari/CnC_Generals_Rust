@@ -49,7 +49,7 @@ fn spawn_behavior_without_an_exit_creates_no_children() {
         .unwrap();
     advance_spawn_updates(&mut world);
     assert!(
-        !world.host_objects().registered_values().any(|object| object.producer_id == Some(nest)),
+        !world.host_objects().registered_values().any(|object| object.work.producer_id == Some(nest)),
         "SpawnBehavior requires an authored ExitInterface"
     );
 }
@@ -89,15 +89,15 @@ fn spawner_death_stops_surviving_child_slaved_effects_in_its_own_session() {
     let survivor = owner.host_object(child).unwrap();
     assert!(!survivor.status.unselectable);
     assert!(!survivor.status.disabled_held);
-    assert_eq!(survivor.producer_id, None);
+    assert_eq!(survivor.work.producer_id, None);
     let restored_child = restored.host_object(child).unwrap();
     assert!(!restored_child.status.unselectable);
     assert!(!restored_child.status.disabled_held);
-    assert_eq!(restored_child.producer_id, None);
+    assert_eq!(restored_child.work.producer_id, None);
     let peer_child = peer.host_object(child).unwrap();
     assert!(peer_child.status.unselectable);
     assert!(!peer_child.status.disabled_held);
-    assert_eq!(peer_child.producer_id, Some(peer_parent));
+    assert_eq!(peer_child.work.producer_id, Some(peer_parent));
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn direct_spawner_deletion_destroys_only_required_children_in_each_world() {
         world.destroy_object(parent).unwrap();
         let child = world.host_object(child).unwrap();
         assert!(child.status.destroyed);
-        assert!(child.slow_death.is_none(), "onDelete must not invoke onDie");
+        assert!(child.life.slow_death.is_none(), "onDelete must not invoke onDie");
     }
     assert!(!peer.host_object(child).unwrap().status.destroyed);
     let (mut optional, optional_parent) = session(false);
@@ -165,14 +165,14 @@ fn required_spawn_children_run_their_own_slow_death_in_the_receiving_world() {
         let owner_child = owner
             .host_object(ObjectId(child))
             .expect("slow death retains the child");
-        assert!(owner_child.slow_death.is_some(), "child death behavior ran");
-        assert!(owner_child.producer_id.is_none());
+        assert!(owner_child.life.slow_death.is_some(), "child death behavior ran");
+        assert!(owner_child.work.producer_id.is_none());
         let restored_child = restored.host_object(ObjectId(child)).unwrap();
-        assert!(restored_child.slow_death.is_some());
-        assert!(restored_child.producer_id.is_none());
+        assert!(restored_child.life.slow_death.is_some());
+        assert!(restored_child.work.producer_id.is_none());
         let peer_child = peer.host_object(ObjectId(child)).unwrap();
-        assert!(peer_child.slow_death.is_none());
-        assert_eq!(peer_child.producer_id, Some(peer_parent));
+        assert!(peer_child.life.slow_death.is_none());
+        assert_eq!(peer_child.work.producer_id, Some(peer_parent));
     }
 }
 
@@ -200,13 +200,13 @@ fn spawn_behavior_children_are_admitted_in_order_and_restored_per_receiving_worl
         owner
             .host_object(ObjectId(owner_children[0]))
             .unwrap()
-            .template_name,
+            .identity.template_name,
         "OwnerRosterSoldier"
     );
     assert_eq!(
         peer.host_object(ObjectId(peer_children[0]))
             .unwrap()
-            .template_name,
+            .identity.template_name,
         "PeerRosterSoldier"
     );
 
@@ -216,7 +216,7 @@ fn spawn_behavior_children_are_admitted_in_order_and_restored_per_receiving_worl
     let ordinary = owner
         .create_object_for_player("OwnerRosterSoldier", 1, Vec3::ZERO)
         .expect("ordinary same-template object admitted");
-    owner.host_object_mut(ordinary).unwrap().producer_id = Some(owner_nest);
+    owner.host_object_mut(ordinary).unwrap().work.producer_id = Some(owner_nest);
     assert!(!roster(&owner, owner_nest).contains(&ordinary.0));
 
     let mut snapshot = SnapshotBuilder::new()
@@ -238,7 +238,7 @@ fn spawn_behavior_children_are_admitted_in_order_and_restored_per_receiving_worl
     assert_eq!(&restored_children[..owner_children.len()], &owner_children);
     assert_eq!(restored_children.last(), Some(&magic_id.child_id.0));
     assert_eq!(
-        restored.host_object(ordinary).unwrap().producer_id,
+        restored.host_object(ordinary).unwrap().work.producer_id,
         Some(owner_nest)
     );
     assert_eq!(roster(&peer, peer_nest), peer_children);
@@ -356,7 +356,7 @@ fn producer_cleared_surviving_spawn_remains_live_in_roster_after_restore() {
     // m_spawnIDs entry when SpawnedRequireSpawner is No. Model the state at
     // the save boundary after that callback.
     for child in &children {
-        owner.host_object_mut(ObjectId(*child)).unwrap().producer_id = None;
+        owner.host_object_mut(ObjectId(*child)).unwrap().work.producer_id = None;
     }
     let captured = SnapshotBuilder::new().create_world_snapshot(&owner).expect("capture retained roster entries");
     let records = &captured.objects[&nest].spawn_behavior.as_deref().unwrap().children;
@@ -372,7 +372,7 @@ fn producer_cleared_surviving_spawn_remains_live_in_roster_after_restore() {
     assert_eq!(roster(&restored, nest), children);
     for child in children {
         assert_eq!(
-            restored.host_object(ObjectId(child)).unwrap().producer_id,
+            restored.host_object(ObjectId(child)).unwrap().work.producer_id,
             None
         );
     }
@@ -430,9 +430,9 @@ fn missing_spawner_roster_fails_before_replacing_live_objects() {
     receiver
         .host_object_mut(receiver_child)
         .unwrap()
-        .health
+        .active_body_ledger.health
         .current = 83.0;
-    let receiver_health = receiver.host_object(receiver_child).unwrap().health.current;
+    let receiver_health = receiver.host_object(receiver_child).unwrap().active_body_ledger.health.current;
     let error = builder
         .restore_from_snapshot(&incomplete, &mut receiver)
         .expect_err("a supported spawner requires its saved roster");
@@ -441,7 +441,7 @@ fn missing_spawner_roster_fails_before_replacing_live_objects() {
         "unexpected preflight error: {error}"
     );
     assert_eq!(
-        receiver.host_object(receiver_child).unwrap().health.current,
+        receiver.host_object(receiver_child).unwrap().active_body_ledger.health.current,
         receiver_health,
         "preflight must fail before replacing receiving children"
     );
@@ -482,9 +482,9 @@ fn hive_body_without_spawn_behavior_forwards_to_closest_contained_rider() {
         None,
         Some(shooter),
     ).unwrap();
-    assert_eq!(world.host_object(bunker).unwrap().health.current, 1000.0);
-    assert_eq!(world.host_object(near).unwrap().health.current, 70.0);
-    assert_eq!(world.host_object(far).unwrap().health.current, 100.0);
+    assert_eq!(world.host_object(bunker).unwrap().active_body_ledger.health.current, 1000.0);
+    assert_eq!(world.host_object(near).unwrap().active_body_ledger.health.current, 70.0);
+    assert_eq!(world.host_object(far).unwrap().active_body_ledger.health.current, 100.0);
     // Missing source falls through to the structure.
     world.apply_host_hive_damage_from(
         bunker,
@@ -493,7 +493,7 @@ fn hive_body_without_spawn_behavior_forwards_to_closest_contained_rider() {
         None,
         None,
     ).unwrap();
-    assert_eq!(world.host_object(bunker).unwrap().health.current, 990.0);
+    assert_eq!(world.host_object(bunker).unwrap().active_body_ledger.health.current, 990.0);
     // An empty Contain with a resolved source swallows.
     let empty = world
         .create_object_for_player("HiveRiderBunker", 1, Vec3::ZERO)
@@ -505,7 +505,7 @@ fn hive_body_without_spawn_behavior_forwards_to_closest_contained_rider() {
         None,
         Some(shooter),
     ).unwrap();
-    assert_eq!(world.host_object(empty).unwrap().health.current, 1000.0);
+    assert_eq!(world.host_object(empty).unwrap().active_body_ledger.health.current, 1000.0);
 }
 
 #[test]
@@ -528,15 +528,15 @@ fn spawn_weapon_stealth_checks_child_eligibility_and_reveals_the_pack() {
     assert_eq!(children, peer_children);
     let first = ObjectId(children[0]);
     let second = ObjectId(children[1]);
-    owner.host_object_mut(second).unwrap().concealment.innate_stealth = false;
+    owner.host_object_mut(second).unwrap().sensors.concealment.innate_stealth = false;
     owner.update_stealth_and_detection().unwrap();
     assert!(!owner.host_object(parent).unwrap().status.stealthed);
-    assert_eq!(owner.host_object(first).unwrap().stealth_update.detection_expires_frame, owner.get_current_frame() as u32 + 60);
-    assert_eq!(owner.host_object(second).unwrap().stealth_update.detection_expires_frame, owner.get_current_frame() as u32 + 60);
+    assert_eq!(owner.host_object(first).unwrap().sensors.stealth_update.detection_expires_frame, owner.get_current_frame() as u32 + 60);
+    assert_eq!(owner.host_object(second).unwrap().sensors.stealth_update.detection_expires_frame, owner.get_current_frame() as u32 + 60);
     assert!(!peer.host_object(first).unwrap().status.detected);
 
     // Eligibility, not the current cloak or detection bit, controls the nest.
-    owner.host_object_mut(second).unwrap().concealment.innate_stealth = true;
+    owner.host_object_mut(second).unwrap().sensors.concealment.innate_stealth = true;
     owner.host_object_mut(first).unwrap().set_status_stealthed(false);
     owner.update_stealth_and_detection().unwrap();
     assert!(owner.host_object(parent).unwrap().status.stealthed);
@@ -554,37 +554,37 @@ fn temporary_stealth_grant_expires_after_awake_updates() {
     let frame = world.get_frame();
     let object = world.host_object_mut(id).unwrap();
     object.apply_grant_stealth(frame);
-    object.stealth_update.frames_granted = 2;
+    object.sensors.stealth_update.frames_granted = 2;
     object.set_status_disabled_emp(true);
 
     world.update_stealth_and_detection().unwrap();
-    assert_eq!(world.host_object(id).unwrap().stealth_update.frames_granted, 2);
-    assert!(world.host_object(id).unwrap().concealment.innate_stealth);
+    assert_eq!(world.host_object(id).unwrap().sensors.stealth_update.frames_granted, 2);
+    assert!(world.host_object(id).unwrap().sensors.concealment.innate_stealth);
     world.host_object_mut(id).unwrap().set_status_disabled_emp(false);
 
     world.update_stealth_and_detection().unwrap();
-    assert_eq!(world.host_object(id).unwrap().stealth_update.frames_granted, 1);
-    assert!(world.host_object(id).unwrap().concealment.innate_stealth);
+    assert_eq!(world.host_object(id).unwrap().sensors.stealth_update.frames_granted, 1);
+    assert!(world.host_object(id).unwrap().sensors.concealment.innate_stealth);
     world.update_stealth_and_detection().unwrap();
     let object = world.host_object(id).unwrap();
-    assert_eq!(object.stealth_update.frames_granted, 0);
-    assert!(!object.concealment.innate_stealth);
+    assert_eq!(object.sensors.stealth_update.frames_granted, 0);
+    assert!(!object.sensors.concealment.innate_stealth);
     assert!(!object.status.stealthed);
-    assert!(object.concealment.stealth_update_awake);
+    assert!(object.sensors.concealment.stealth_update_awake);
     world.update_stealth_and_detection().unwrap();
-    assert!(!world.host_object(id).unwrap().concealment.stealth_update_awake);
+    assert!(!world.host_object(id).unwrap().sensors.concealment.stealth_update_awake);
 
     let commanded = world.create_object_for_player("TemporaryCloakUnit", 1, Vec3::ZERO).unwrap();
     let frame = world.get_frame();
     let object = world.host_object_mut(commanded).unwrap();
     assert!(object.has_ai_update_interface());
     object.apply_grant_stealth(frame);
-    object.stealth_update.frames_granted = 10;
+    object.sensors.stealth_update.frames_granted = 10;
     object.orders.last_command_source = 0; // CMD_FROM_PLAYER
     world.update_stealth_and_detection().unwrap();
     let object = world.host_object(commanded).unwrap();
-    assert_eq!(object.stealth_update.frames_granted, 0);
-    assert!(!object.concealment.innate_stealth);
+    assert_eq!(object.sensors.stealth_update.frames_granted, 0);
+    assert!(!object.sensors.concealment.innate_stealth);
     assert!(!object.status.stealthed);
 }
 
@@ -615,7 +615,7 @@ fn spawner_damage_prone_notification_visits_exact_roster_in_each_world() {
     let outsider = owner
         .create_object_for_player("InfantryDamageDrone", 1, Vec3::ZERO)
         .expect("same-template non-roster object admitted");
-    owner.host_object_mut(outsider).unwrap().producer_id = Some(parent);
+    owner.host_object_mut(outsider).unwrap().work.producer_id = Some(parent);
 
     owner.apply_host_damage(parent, 20.0).unwrap();
 
@@ -623,7 +623,7 @@ fn spawner_damage_prone_notification_visits_exact_roster_in_each_world() {
         let child = ObjectId(*child);
         let prone = owner
             .host_object(child)
-            .and_then(|object| object.collapse.prone_update.as_ref())
+            .and_then(|object| object.display.collapse.prone_update.as_ref())
             .expect("spawned infantry child owns ProneUpdate");
         assert!(
             prone.prone_frames > 0,
@@ -632,7 +632,7 @@ fn spawner_damage_prone_notification_visits_exact_roster_in_each_world() {
         assert!(prone.no_attack);
         let peer_prone = peer
             .host_object(child)
-            .and_then(|object| object.collapse.prone_update.as_ref())
+            .and_then(|object| object.display.collapse.prone_update.as_ref())
             .expect("peer child owns ProneUpdate");
         assert_eq!(
             peer_prone.prone_frames, 0,
@@ -642,7 +642,7 @@ fn spawner_damage_prone_notification_visits_exact_roster_in_each_world() {
     }
     let outsider_prone = owner
         .host_object(outsider)
-        .and_then(|object| object.collapse.prone_update.as_ref())
+        .and_then(|object| object.display.collapse.prone_update.as_ref())
         .expect("same-template outsider owns ProneUpdate");
     assert_eq!(
         outsider_prone.prone_frames, 0,

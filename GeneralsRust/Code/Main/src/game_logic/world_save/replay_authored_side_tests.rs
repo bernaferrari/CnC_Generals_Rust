@@ -28,14 +28,14 @@ fn actual_single_player_replay_keeps_authored_sides_without_starter_players() {
             );
             writer.stop_recording();
             let mut world = GameLogic::new();
-            world.replay_pending.reset_recorder_owned(policy);
+            world.timing.replay_pending.reset_recorder_owned(policy);
             assert!(
                 world
-                    .replay_pending
+                    .timing.replay_pending
                     .playback_file_owned(filename, false)
                     .unwrap()
             );
-            assert_eq!(world.replay_pending.recorder_owned().get_game_mode(), 0);
+            assert_eq!(world.timing.replay_pending.recorder_owned().get_game_mode(), 0);
             assert!(!world.has_recorded_lobby_sides());
             world.admit_object_ini_sources(std::iter::empty()).unwrap();
             world.start_new_game_with_recorder_payload(GameMode::Replay, 1, 0, 30).unwrap();
@@ -62,10 +62,10 @@ fn actual_single_player_replay_keeps_authored_sides_without_starter_players() {
             assert!(names.iter().any(|name| name == "MissionEnemy"));
             assert!(!names.iter().any(|name| name == "player0"));
             assert!(
-                world.players.is_empty(),
+                world.roster.players.is_empty(),
                 "side preparation must not fabricate fallback USA/AI owners"
             );
-            assert!(world.replay_pending.recorder_owned().is_playback());
+            assert!(world.timing.replay_pending.recorder_owned().is_playback());
         },
     );
 }

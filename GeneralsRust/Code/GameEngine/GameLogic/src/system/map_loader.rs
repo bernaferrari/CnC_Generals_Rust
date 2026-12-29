@@ -841,7 +841,7 @@ fn parse_polygon_triggers_chunk(
         let data = crate::lock_or_recover(&common.system.global_data).clone();
         data.map_or([0.0; 2], |data| {
             let data = data.read();
-            [data.water_extent_x, data.water_extent_y]
+            [data.water.water_extent_x, data.water.water_extent_y]
         })
     });
     true

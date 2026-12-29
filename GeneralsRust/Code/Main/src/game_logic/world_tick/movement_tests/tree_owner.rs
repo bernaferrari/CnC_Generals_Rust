@@ -103,8 +103,8 @@ fn actual_movement_tick_delivers_tree_callbacks_only_to_its_receiving_world_at_o
     fn moving_unit() -> Object {
         let mut unit = ranger_at(9301, Vec3::ZERO);
         bind_fixture_locomotor(&mut unit, "BasicHumanLocomotor");
-        unit.collision.crusher_level = 2;
-        unit.selection_radius = 8.0;
+        unit.motion.collision.crusher_level = 2;
+        unit.display.selection_radius = 8.0;
         unit.movement.max_speed = 60.0;
         unit.movement.acceleration = 1800.0;
         unit.movement.velocity = Vec3::new(60.0, 0.0, 0.0);
@@ -116,8 +116,8 @@ fn actual_movement_tick_delivers_tree_callbacks_only_to_its_receiving_world_at_o
     let id = ObjectId(9301);
     driving.objects.insert(id, moving_unit());
     peer.objects.insert(id, moving_unit());
-    driving.frame = 37;
-    peer.frame = 99;
+    driving.timing.frame = 37;
+    peer.timing.frame = 99;
     let (mut receiving, indexes) = trees();
     let (mut foreign, foreign_indexes) = trees();
     let mut recorded = RecordingTerrain {
@@ -164,7 +164,7 @@ fn actual_movement_tick_delivers_tree_callbacks_only_to_its_receiving_world_at_o
         Vec3::ZERO,
         "same original object ID in another world remains independent"
     );
-    assert_eq!((driving.frame, peer.frame), (37, 99));
+    assert_eq!((driving.timing.frame, peer.timing.frame), (37, 99));
 
     let mut fractional = GameLogic::new();
     let mut fractional_unit = moving_unit();
@@ -172,7 +172,7 @@ fn actual_movement_tick_delivers_tree_callbacks_only_to_its_receiving_world_at_o
     fractional_unit.movement.velocity = Vec3::new(0.3, 0.0, 0.0);
     fractional_unit.movement.target_position = Some(Vec3::new(200.0, 0.0, 0.0));
     fractional.objects.insert(id, fractional_unit);
-    fractional.frame = 37;
+    fractional.timing.frame = 37;
     let (mut fractional_visual, _) = trees();
     let mut fractional_recorded = RecordingTerrain {
         visual: &mut fractional_visual,

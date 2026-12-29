@@ -17,7 +17,7 @@ impl GameLogic {
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         let object = &self.objects[&id];
-        if object.visuals.has_drawable {
+        if object.display.visuals.has_drawable {
             self.stop_native_drawable_ambient_playback(id, effects)?;
         }
         let position = object.get_position();
@@ -37,7 +37,7 @@ impl GameLogic {
             self_spin: definition.min_spin,
             spin_towards_maximum: true,
             last_spin_update: 0,
-            blade_frames: self.logic_random.next_real(min, max) as u32,
+            blade_frames: self.timing.logic_random.next_real(min, max) as u32,
             hit_ground: None,
             retired: false,
         };
@@ -47,14 +47,14 @@ impl GameLogic {
         // A scale-zero LOD skip in the base begin callback can queue removal
         // before installing the base receipt; the derived begin still runs in
         // C++ dispatch order, but there is no continuation left to annotate.
-        if let Some(receipt) = object.native_die_runtime.slow_death.as_mut() {
+        if let Some(receipt) = object.life.native_die_runtime.slow_death.as_mut() {
             receipt.helicopter = Some(flight);
         }
         if !object.has_ai_update_interface() {
             return Ok(());
         }
-        object.locomotor.max_lift = -object.gravity_per_tick_squared() * (1.0 - definition.fall_how_fast);
-        object.locomotor.braking = definition.braking;
+        object.motion.locomotor.max_lift = -object.gravity_per_tick_squared() * (1.0 - definition.fall_how_fast);
+        object.motion.locomotor.braking = definition.braking;
         if let Some(particle) = &definition.effects.attach_particle {
             let object = &self.objects[&id];
             let offset = if let Some(bone) = &definition.particle_bone {
@@ -64,13 +64,13 @@ impl GameLogic {
                 definition.particle_location
             };
             let is_shrouded = self.host_fx_object_is_shrouded(id.0);
-            self.combat_particles
+            self.weapons.combat_particles
                 .attach_named_to_object_local_with_visibility(
                     id,
                     position,
                     forward_angle,
                     offset,
-                    self.frame,
+                    self.timing.frame,
                     particle,
                     CombatParticleKind::DeathSmoke,
                     None,
@@ -105,8 +105,8 @@ impl GameLogic {
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<bool> {
         let object = &self.objects[&id];
-        let birth = (object.visual_object_generation, self.visual_world_epoch);
-        let Some(receipt) = object.native_die_runtime.slow_death else {
+        let birth = (object.display.visual_object_generation, self.view.visual_world_epoch);
+        let Some(receipt) = object.life.native_die_runtime.slow_death else {
             return Ok(false);
         };
         if receipt.helicopter.is_some_and(|flight| flight.retired) {
@@ -115,7 +115,7 @@ impl GameLogic {
         let definition = object
             .thing()
             .template
-            .native_die_declarations
+            .modules.native_die_declarations
             .as_deref()
             .and_then(|slots| receipt.family_in(slots))
             .and_then(|family| match family {
@@ -136,7 +136,7 @@ impl GameLogic {
         let Some(flight) = self
             .objects
             .get(&id)
-            .and_then(|object| object.native_die_runtime.slow_death)
+            .and_then(|object| object.life.native_die_runtime.slow_death)
             .and_then(|receipt| receipt.helicopter)
         else {
             return Ok(base_done);
@@ -147,7 +147,7 @@ impl GameLogic {
             if !self.spawn_identity_matches(id, birth.0, birth.1) {
                 return Ok(base_done);
             }
-            if self.frame.wrapping_sub(ground_frame) as f32
+            if self.timing.frame.wrapping_sub(ground_frame) as f32
                 > definition.effects.delay_from_ground_frames
             {
                 self.finish_authored_helicopter_crash(id, &definition, effects)?;
@@ -173,19 +173,19 @@ impl GameLogic {
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<bool> {
         let object = &self.objects[&id];
-        let birth = (object.visual_object_generation, self.visual_world_epoch);
+        let birth = (object.display.visual_object_generation, self.view.visual_world_epoch);
         let transform = object.get_transform_matrix();
         // C++ In_Place_Pre_Rotate_Z pre-multiplies only the orientation.
         // A positive original Z-up turn is negative about host Y.
         let mut rotated = glam::Mat4::from_rotation_y(-flight.self_spin) * transform;
         rotated.w_axis = transform.w_axis;
-        if !self.set_owned_object_transform_with_effects(id, rotated, self.frame, effects)
+        if !self.set_owned_object_transform_with_effects(id, rotated, self.timing.frame, effects)
             || !self.spawn_identity_matches(id, birth.0, birth.1)
         {
             return Ok(false);
         }
         if definition.spin_update_delay != 0.0
-            && self.frame.wrapping_sub(flight.last_spin_update) as f32
+            && self.timing.frame.wrapping_sub(flight.last_spin_update) as f32
                 > definition.spin_update_delay
         {
             if flight.spin_towards_maximum {
@@ -201,7 +201,7 @@ impl GameLogic {
                     flight.spin_towards_maximum = true;
                 }
             }
-            flight.last_spin_update = self.frame;
+            flight.last_spin_update = self.timing.frame;
         }
         let (sin, cos) = f64::from(flight.forward_angle).p_sin_cos();
         let force = Vec3::new(cos as f32, 0.0, sin as f32) * flight.forward_speed;
@@ -209,13 +209,13 @@ impl GameLogic {
             return Ok(false);
         };
         if object.authors_behavior_module("PhysicsBehavior") {
-            object.apply_tick_motive_force(force, self.frame);
+            object.apply_tick_motive_force(force, self.timing.frame);
         }
         flight.forward_angle += definition.spiral_turn_rate;
         flight.forward_speed *= definition.forward_damping;
         let blade_due = flight.blade_frames == 1;
         flight.blade_frames = flight.blade_frames.saturating_sub(1);
-        if let Some(receipt) = object.native_die_runtime.slow_death.as_mut() {
+        if let Some(receipt) = object.life.native_die_runtime.slow_death.as_mut() {
             receipt.helicopter = Some(flight);
         }
         if blade_due {
@@ -231,7 +231,7 @@ impl GameLogic {
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         let object = &self.objects[&id];
-        let birth = (object.visual_object_generation, self.visual_world_epoch);
+        let birth = (object.display.visual_object_generation, self.view.visual_world_epoch);
         let offset = match &definition.blade_bone {
             Some(bone) => self.helicopter_local_bone_offset(object, bone, effects)?,
             None => None,
@@ -257,7 +257,7 @@ impl GameLogic {
             return Ok(());
         }
         if let Some(name) = &definition.eject_pilot
-            && self.objects[&id].experience.level != VeterancyLevel::Rookie
+            && self.objects[&id].veterancy.experience.level != VeterancyLevel::Rookie
         {
             self.execute_receiving_eject_pilot_list(id, name, None, None, effects)?;
         }
@@ -272,9 +272,9 @@ impl GameLogic {
     ) -> GameLogicResult<()> {
         let object = &self.objects[&id];
         let position = object.get_position();
-        let birth = (object.visual_object_generation, self.visual_world_epoch);
+        let birth = (object.display.visual_object_generation, self.view.visual_world_epoch);
         let hit_tree = object
-            .collision.collision_interaction.last_collidee
+            .motion.collision.collision_interaction.last_collidee
             .and_then(|other| self.objects.get(&other))
             .is_some_and(|object| object.is_kind_of(KindOf::Shrubbery));
         let (layer, support) = self.fall_support(object, position, position.y);
@@ -285,12 +285,12 @@ impl GameLogic {
         let Some(helicopter) = self
             .objects
             .get_mut(&id)
-            .and_then(|object| object.native_die_runtime.slow_death.as_mut())
+            .and_then(|object| object.life.native_die_runtime.slow_death.as_mut())
             .and_then(|receipt| receipt.helicopter.as_mut())
         else {
             return Ok(());
         };
-        helicopter.hit_ground = Some(self.frame);
+        helicopter.hit_ground = Some(self.timing.frame);
         if !self.land_crashing_aircraft(id, effects)? {
             return Ok(());
         }
@@ -309,7 +309,7 @@ impl GameLogic {
             return Ok(());
         }
         // HELD bypasses the entire physics step, including wall sweeps.
-        if self.objects[&id].physics.crash_skid.is_none() {
+        if self.objects[&id].motion.physics.crash_skid.is_none() {
             self.set_owned_passenger_held(id, true, effects);
         }
         if !self.spawn_identity_matches(id, birth.0, birth.1) {
@@ -318,7 +318,7 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return Ok(());
         };
-        if object.visuals.has_drawable {
+        if object.display.visuals.has_drawable {
             let bit = crate::game_logic::host_enum_table_residual::special_damaged_model_bit();
             object.model_condition_bits |= 1 << bit;
         }
@@ -341,9 +341,9 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return Ok(());
         };
-        let birth = (object.visual_object_generation, self.visual_world_epoch);
+        let birth = (object.display.visual_object_generation, self.view.visual_world_epoch);
         let Some(helicopter) = object
-            .native_die_runtime
+            .life.native_die_runtime
             .slow_death
             .as_mut()
             .and_then(|receipt| receipt.helicopter.as_mut())
@@ -364,8 +364,8 @@ impl GameLogic {
             let object = &self.objects[&id];
             let (team, owner, position) =
                 (object.team, object.owner_player_id, object.get_position());
-            let created = if let Some(team_id) = object.team_instance_id {
-                let team_name = object.team_instance_name.clone();
+            let created = if let Some(team_id) = object.identity.team_instance_id {
+                let team_name = object.identity.team_instance_name.clone();
                 self.create_object_for_exact_team_with_birth_checked(
                     template, team, owner, &team_name, team_id, position, None, effects,
                 )
@@ -381,12 +381,12 @@ impl GameLogic {
             {
                 let transform = self.objects[&id].get_transform_matrix();
                 self.set_owned_object_transform_with_effects(
-                    rubble, transform, self.frame, effects,
+                    rubble, transform, self.timing.frame, effects,
                 );
             }
         }
         if self.spawn_identity_matches(id, birth.0, birth.1) {
-            let credit = self.objects[&id].demise.deferred_destruction_credit;
+            let credit = self.objects[&id].life.demise.deferred_destruction_credit;
             self.request_object_destruction_with_effects(id, credit, effects)?;
         }
         Ok(())

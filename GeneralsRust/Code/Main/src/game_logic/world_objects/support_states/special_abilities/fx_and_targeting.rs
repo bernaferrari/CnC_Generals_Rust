@@ -9,24 +9,24 @@ impl GameLogic {
         use crate::game_logic::host_helix_napalm::helix_napalm_in_start_range;
 
         let Some(target) = ability.helix_napalm_target() else {
-            self.tactical_powers.pending_special_abilities.remove(&object_id);
+            self.special_ops.tactical_powers.pending_special_abilities.remove(&object_id);
             return Ok(());
         };
         let Some((position, selection_radius, can_move, alive)) =
             self.objects.get(&object_id).map(|o| {
                 (
                     o.get_position(),
-                    o.selection_radius,
+                    o.display.selection_radius,
                     o.can_move(),
                     o.is_alive(),
                 )
             })
         else {
-            self.tactical_powers.pending_special_abilities.remove(&object_id);
+            self.special_ops.tactical_powers.pending_special_abilities.remove(&object_id);
             return Ok(());
         };
         if !alive {
-            self.tactical_powers.pending_special_abilities.remove(&object_id);
+            self.special_ops.tactical_powers.pending_special_abilities.remove(&object_id);
             return Ok(());
         }
         if !helix_napalm_in_start_range(position, selection_radius, target) {
@@ -70,7 +70,7 @@ impl GameLogic {
         let dropped = self
             .activate_helix_napalm_bomb_with_effects(object_id, target, effects)?
             .is_some();
-        self.tactical_powers.pending_special_abilities.remove(&object_id);
+        self.special_ops.tactical_powers.pending_special_abilities.remove(&object_id);
         if let Some(obj) = self.objects.get_mut(&object_id) {
             obj.set_status_using_ability(false);
         }
@@ -92,12 +92,12 @@ impl GameLogic {
         let target_position = target.get_position();
         let source_eye = glam::Vec3::new(
             source_position.x,
-            source_position.y + source.selection_radius.max(5.0) * 0.5,
+            source_position.y + source.display.selection_radius.max(5.0) * 0.5,
             source_position.z,
         );
         let target_eye = glam::Vec3::new(
             target_position.x,
-            target_position.y + target.selection_radius.max(5.0) * 0.5,
+            target_position.y + target.display.selection_radius.max(5.0) * 0.5,
             target_position.z,
         );
         self.is_clear_line_of_sight_terrain(source_eye, target_eye)
@@ -145,12 +145,12 @@ impl GameLogic {
             ));
             obj.set_ai_state(
                 AIState::SpecialAbility,
-                self.frame,
+                self.timing.frame,
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             );
             if let Some(target_pos) = target_pos.filter(|_| obj.is_mobile_for_ai_command()) {
                 obj.set_face_goal_pos(None);
-                obj.set_face_can_turn_in_place(obj.locomotor.min_speed == 0.0);
+                obj.set_face_can_turn_in_place(obj.motion.locomotor.min_speed == 0.0);
                 obj.set_face_active(true);
                 obj.set_face_loco_frame(0);
                 let _ = obj.arm_face_locomotor_goal(target_pos);
@@ -176,7 +176,7 @@ impl GameLogic {
         };
         if let Some(obj) = self.objects.get_mut(&object_id) {
             if !obj.face_active() {
-                obj.set_face_can_turn_in_place(obj.locomotor.min_speed == 0.0);
+                obj.set_face_can_turn_in_place(obj.motion.locomotor.min_speed == 0.0);
                 obj.set_face_active(true);
             }
             obj.arm_face_locomotor_goal(target_pos)
@@ -191,7 +191,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let laser = self
-            .unit_abilities.hero_abilities
+            .special_ops.unit_abilities.hero_abilities
             .ability_channel(producer_id)
             .is_some_and(|channel| {
                 channel.kind == crate::game_logic::host_hero_abilities::SpecialAbilityKind::LaserGuided
@@ -199,7 +199,7 @@ impl GameLogic {
         let stale: Vec<ObjectId> = self
             .objects
             .laser_beams()
-            .filter_map(|(id, object, _)| (object.producer_id == Some(producer_id)).then_some(id))
+            .filter_map(|(id, object, _)| (object.work.producer_id == Some(producer_id)).then_some(id))
             .collect();
         for sid in stale {
             if let Some(o) = self.objects.get_mut(&sid) {
@@ -209,11 +209,11 @@ impl GameLogic {
             self.objects.replace_laser_beam(sid, None);
             let _ = self.mark_object_for_destruction_with_effects(sid, None, effects);
         }
-        self.weapon_fire.weapon_lasers
+        self.weapons.weapon_fire.weapon_lasers
             .retain(|laser| laser.from_id != producer_id);
-        if let Some(mut channel) = self.unit_abilities.hero_abilities.ability_channel(producer_id).copied() {
+        if let Some(mut channel) = self.special_ops.unit_abilities.hero_abilities.ability_channel(producer_id).copied() {
             channel.special_object_id = None;
-            self.unit_abilities.hero_abilities
+            self.special_ops.unit_abilities.hero_abilities
                 .set_ability_channel(producer_id, channel);
         }
         if laser {
@@ -240,14 +240,14 @@ impl GameLogic {
             to,
             effects,
         )?;
-        let expires = self.frame.saturating_add(lifetime_frames.max(1));
+        let expires = self.timing.frame.saturating_add(lifetime_frames.max(1));
         if let Some(mut lifetime) = self.objects.laser_beam(bid) {
             lifetime.expires_at = expires;
             self.objects.replace_laser_beam(bid, Some(lifetime));
         }
-        self.weapon_fire.weapon_lasers
+        self.weapons.weapon_fire.weapon_lasers
             .retain(|laser| laser.from_id != from_id || laser.laser_name != laser_name);
-        self.weapon_fire.weapon_lasers
+        self.weapons.weapon_fire.weapon_lasers
             .push(crate::game_logic::host_weapon_laser::WeaponLaserBeam {
                 laser_name: laser_name.to_string(),
                 laser_bone_name: String::new(),
@@ -262,7 +262,7 @@ impl GameLogic {
                 expires_frame: expires,
                 scroll_offset: 0.0,
             });
-        self.unit_abilities.hero_abilities.record_binary_stream();
+        self.special_ops.unit_abilities.hero_abilities.record_binary_stream();
         Some(bid)
     }
 
@@ -293,7 +293,7 @@ impl GameLogic {
                 start,
                 target.get_position(),
                 geom.max_height_above_position(),
-                target.selection_radius,
+                target.display.selection_radius,
                 geom.authored,
             ),
         )
@@ -321,12 +321,12 @@ impl GameLogic {
         special_object_id: Option<ObjectId>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        let tree_move_frame = self.frame;
+        let tree_move_frame = self.timing.frame;
         let md_beam = special_object_id
             .and_then(|sid| self.objects.laser_beam(sid))
             .is_some_and(|lifetime| lifetime.kind == LaserBeamKind::MissileDefender);
         let bone_name = self
-            .weapon_fire.weapon_lasers
+            .weapons.weapon_fire.weapon_lasers
             .iter()
             .find(|l| l.from_id == caster_id && l.to_id == Some(target_id))
             .map(|l| l.laser_bone_name.clone())
@@ -344,9 +344,9 @@ impl GameLogic {
         else {
             return false;
         };
-        let frame = self.frame;
+        let frame = self.timing.frame;
         let mut found = false;
-        for laser in &mut self.weapon_fire.weapon_lasers {
+        for laser in &mut self.weapons.weapon_fire.weapon_lasers {
             if laser.from_id == caster_id && laser.to_id == Some(target_id) {
                 laser.retarget((from.x, from.y, from.z), (to.x, to.y, to.z));
                 laser.keep_alive(
@@ -371,7 +371,7 @@ impl GameLogic {
                     crate::game_logic::host_hero_abilities::LOTUS_DISABLE_PREP_FRAMES,
                 )
             };
-            self.weapon_fire.weapon_lasers.push(
+            self.weapons.weapon_fire.weapon_lasers.push(
                 crate::game_logic::host_weapon_laser::WeaponLaserBeam::with_bone_lifetime(
                     laser_name,
                     bone_name,
@@ -422,11 +422,11 @@ impl GameLogic {
                         geom.geom_type as u32,
                         geom.major_radius,
                         geom.minor_radius,
-                        target.selection_radius,
+                        target.display.selection_radius,
                     );
                 (
                     target.is_kind_of(KindOf::Structure)
-                        || target.object_type == ObjectType::Building,
+                        || target.identity.object_type == ObjectType::Building,
                     area,
                     target.get_position(),
                     target.get_orientation(),
@@ -445,7 +445,7 @@ impl GameLogic {
             let offset =
                 crate::game_logic::host_hero_abilities::disable_fx_footprint_offset(
                     &geom,
-                    &self.logic_random,
+                    &self.timing.logic_random,
                 );
             // C++ SpecialAbilityUpdate.cpp:1386-1395 attachToObject(target) +
             // setPosition(footprint offset) + setSystemLifetime(duration * interleave).
@@ -456,13 +456,13 @@ impl GameLogic {
                 );
             let is_shrouded = self.host_fx_object_is_shrouded(target_id.0);
             let pid = self
-                .combat_particles
+                .weapons.combat_particles
                 .attach_named_to_object_local_with_visibility(
                     target_id,
                     pos,
                     yaw,
                     offset,
-                    self.frame,
+                    self.timing.frame,
                     template_name,
                     crate::game_logic::combat_particles::CombatParticleKind::DisableFx,
                     Some(lifetime),
@@ -471,10 +471,10 @@ impl GameLogic {
                 );
             let _ = caster_id;
             if let Some(pid) = pid {
-                self.unit_abilities.hero_abilities
-                    .record_disable_fx_until(pid, self.frame.saturating_add(lifetime));
+                self.special_ops.unit_abilities.hero_abilities
+                    .record_disable_fx_until(pid, self.timing.frame.saturating_add(lifetime));
             }
-            self.unit_abilities.hero_abilities.record_disable_fx();
+            self.special_ops.unit_abilities.hero_abilities.record_disable_fx();
         }
         new_do_fx
     }
@@ -484,9 +484,9 @@ impl GameLogic {
         &mut self,
         particle_owner: &mut dyn crate::game_logic::combat_particles::ParticleBindingAccess,
     ) {
-        let now = self.frame;
-        for id in self.unit_abilities.hero_abilities.take_expired_disable_fx(now) {
-            self.combat_particles.deactivate(id, particle_owner);
+        let now = self.timing.frame;
+        for id in self.special_ops.unit_abilities.hero_abilities.take_expired_disable_fx(now) {
+            self.weapons.combat_particles.deactivate(id, particle_owner);
         }
     }
 

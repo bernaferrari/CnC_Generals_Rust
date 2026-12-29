@@ -6,10 +6,10 @@ use generals_sim::scripting::program::{Condition, ConditionType, OrCondition, Sc
 
 fn fixture(allied: bool) -> (GameLogic, ObjectId, ObjectId) {
     let (mut world, unit, target) = super::named_command_test_support::world();
-    world.match_rules.game_mode = GameMode::Skirmish;
+    world.rules.match_rules.game_mode = GameMode::Skirmish;
     // Restore validation requires the saved initial SkirmishGameInfo admission
     // in skirmish mode; a real skirmish session establishes it at setup.
-    world.player_setup.initial_skirmish_admission = Some(Box::new(
+    world.definitions.player_setup.initial_skirmish_admission = Some(Box::new(
         crate::skirmish_config::saved_admission::SavedSkirmishAdmission {
             config: crate::skirmish_config::golden_skirmish_config("VictoryFixture"),
             source: None,
@@ -17,7 +17,7 @@ fn fixture(allied: bool) -> (GameLogic, ObjectId, ObjectId) {
             local_slot_from_client: false,
         },
     ));
-    world.frame = 8;
+    world.timing.frame = 8;
     world.get_player_mut(1).unwrap().alliance_team = 1;
     world.get_player_mut(2).unwrap().alliance_team = 2;
     let owner_team = world.host_default_team_id(1).expect("owner Team");
@@ -41,7 +41,7 @@ fn query(world: &mut GameLogic, kind: ConditionType) -> bool {
     script.condition = Some(Box::new(branch));
     world
         .with_owned_script_engine(|engine, receiving| {
-            let frame = receiving.frame;
+            let frame = receiving.timing.frame;
             let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
             engine.evaluate_conditions_with_driver(
                 &mut script,
@@ -100,6 +100,6 @@ fn receiving_defeat_keeps_script_and_native_presentation_events() {
     assert!(!query(&mut owner, ConditionType::MultiplayerPlayerDefeat));
     assert!(!query(&mut peer, ConditionType::MultiplayerAlliedDefeat));
     let frame = crate::presentation_frame::PresentationFrame::try_publish(&mut owner, 1, None, true).unwrap();
-    assert!(frame.defeated_player_ids.contains(&1));
+    assert!(frame.match_info.defeated_player_ids.contains(&1));
     assert!(peer.host_object(unit).unwrap().is_alive());
 }

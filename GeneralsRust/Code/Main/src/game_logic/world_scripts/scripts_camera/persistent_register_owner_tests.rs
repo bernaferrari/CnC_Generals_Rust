@@ -7,12 +7,12 @@ const A: Vec3 = Vec3::new(100., 15., 50.);
 const B: Vec3 = Vec3::new(-90., 11., 5.);
 fn fixture() -> (GameLogic, ObjectId, ObjectId) {
     let (mut owner, a, _) = world(110.);
-    owner.session_view.target = Vec3::ZERO;
+    owner.view.session_view.target = Vec3::ZERO;
     owner.set_fixture_object_position(a, A);
     let b = owner
         .create_object_for_player("CameraOwnerUnit", 0, B)
         .unwrap();
-    owner.host_object_mut(b).unwrap().name = "ReplacementScout".into();
+    owner.host_object_mut(b).unwrap().identity.name = "ReplacementScout".into();
     assert_eq!(
         (a.0, b.0),
         (1, 3),
@@ -43,7 +43,7 @@ fn track(
         )],
         true,
     ));
-    owner.frame += 1;
+    owner.timing.frame += 1;
     let interpreter = run(owner, engine(Arc::clone(foreign), list));
     owner.install_owned_script_engine(interpreter);
 }
@@ -54,7 +54,7 @@ fn actions(
 ) {
     let mut list = ScriptList::new();
     list.append_script(script("PersistentScalar", values, true));
-    owner.frame += 1;
+    owner.timing.frame += 1;
     let interpreter = run(owner, engine(Arc::clone(foreign), list));
     owner.install_owned_script_engine(interpreter);
 }
@@ -74,7 +74,7 @@ fn remove(owner: &mut GameLogic, id: ObjectId) {
     assert!(!owner.objects.contains_key(&id));
 }
 fn row(rows: &mut Vec<String>, scenario: &str, phase: &str, owner: &GameLogic) {
-    let camera = &owner.session_view.camera;
+    let camera = &owner.view.session_view.camera;
     let registers = &camera.rotation_registers;
     let words = registers
         .initialized_source_words()
@@ -90,7 +90,7 @@ fn row(rows: &mut Vec<String>, scenario: &str, phase: &str, owner: &GameLogic) {
         u8::from(registers.active()),
         camera.rotation.time.start,
         camera.rotation.time.end,
-        owner.script_view.visual_speed_multiplier as i32,
+        owner.mission.script_view.visual_speed_multiplier as i32,
         camera.camera_yaw_radians.to_bits(),
         words[0],
         words[1],
@@ -104,7 +104,7 @@ fn receiving(saved: &[u8]) -> GameLogic {
     receiving
         .admit_camera_continuation(GameLogic::decode_camera_continuation(saved).unwrap())
         .unwrap();
-    let interpreter = engine(receiving.scripting.mission_scripts.clone(), ScriptList::new());
+    let interpreter = engine(receiving.scenario.scripting.mission_scripts.clone(), ScriptList::new());
     receiving.install_owned_script_engine(interpreter);
     receiving
 }
@@ -126,12 +126,12 @@ fn actual_receiving_persistent_register_rows_for_original_cpp_comparison() {
         let (mut owner, _, b) = fixture();
         let (mut peer, peer_a, _) = fixture();
         peer.set_fixture_object_position(peer_a, Vec3::new(210., 25., 230.));
-        track(&mut peer, &owner.scripting.mission_scripts, "FocusScout", 0.132, 0.);
+        track(&mut peer, &owner.scenario.scripting.mission_scripts, "FocusScout", 0.132, 0.);
         offer(&mut peer);
         let peer_before = peer.capture_camera_continuation().unwrap();
         track(
             &mut owner,
-            &peer.scripting.mission_scripts,
+            &peer.scenario.scripting.mission_scripts,
             "FocusScout",
             if scenario == "inactive_replacement" {
                 0.033
@@ -141,13 +141,13 @@ fn actual_receiving_persistent_register_rows_for_original_cpp_comparison() {
             0.,
         );
         assert_eq!(
-            owner.session_view.camera.rotation_registers.cached_target(),
+            owner.view.session_view.camera.rotation_registers.cached_target(),
             None,
             "admission is not an observation"
         );
         offer(&mut owner);
         assert_eq!(
-            owner.session_view.camera.rotation_registers.cached_target(),
+            owner.view.session_view.camera.rotation_registers.cached_target(),
             Some(A)
         );
         match scenario {
@@ -157,20 +157,20 @@ fn actual_receiving_persistent_register_rows_for_original_cpp_comparison() {
                 // The actual Core cancellation phase of the native setter;
                 // finite 0.75 is the native pose input, not a cache initializer.
                 owner.cancel_scripted_camera_from_player_set();
-                owner.session_view.camera.camera_yaw_radians = 0.75;
+                owner.view.session_view.camera.camera_yaw_radians = 0.75;
                 row(&mut rows, scenario, "cancelled", &owner);
             }
             "same_view_reset" => {
                 // Same production rotation phase called by GameLogic.reset.
                 // This component comparison does not claim whole View reset,
                 // terrain, path or native transform equivalence.
-                owner.session_view.camera.cancel_scalar_movements();
+                owner.view.session_view.camera.cancel_scalar_movements();
                 row(&mut rows, scenario, "reset", &owner);
             }
             "scalar_overlay" | "scalar_freeze" => {
                 actions(
                     &mut owner,
-                    &peer.scripting.mission_scripts,
+                    &peer.scenario.scripting.mission_scripts,
                     vec![reals(
                         ScriptActionType::RotateCamera,
                         &[0.25, 0.132, 0., 0.],
@@ -179,7 +179,7 @@ fn actual_receiving_persistent_register_rows_for_original_cpp_comparison() {
                 if scenario == "scalar_freeze" {
                     actions(
                         &mut owner,
-                        &peer.scripting.mission_scripts,
+                        &peer.scenario.scripting.mission_scripts,
                         vec![Box::new(ScriptAction::new(
                             ScriptActionType::CameraModFreezeAngle,
                         ))],
@@ -197,22 +197,22 @@ fn actual_receiving_persistent_register_rows_for_original_cpp_comparison() {
                 );
             }
             "coincident_prefix" => {
-                let target = owner.session_view.target;
-                assert!(!owner.session_view.install_look_toward(
+                let target = owner.view.session_view.target;
+                assert!(!owner.view.session_view.install_look_toward(
                     target,
                     target,
                     0.132,
                     0.,
                     0.,
                     false,
-                    owner.script_view.visual_speed_multiplier
+                    owner.mission.script_view.visual_speed_multiplier
                 ));
                 row(&mut rows, scenario, "scalar_prefix_return", &owner);
             }
             "tracking_freeze" => {
                 actions(
                     &mut owner,
-                    &peer.scripting.mission_scripts,
+                    &peer.scenario.scripting.mission_scripts,
                     vec![Box::new(ScriptAction::new(
                         ScriptActionType::CameraModFreezeAngle,
                     ))],
@@ -224,7 +224,7 @@ fn actual_receiving_persistent_register_rows_for_original_cpp_comparison() {
         if scenario == "disabled_expiry" {
             track(
                 &mut owner,
-                &peer.scripting.mission_scripts,
+                &peer.scenario.scripting.mission_scripts,
                 "ReplacementScout",
                 0.033,
                 0.,
@@ -236,7 +236,7 @@ fn actual_receiving_persistent_register_rows_for_original_cpp_comparison() {
         }
         track(
             &mut owner,
-            &peer.scripting.mission_scripts,
+            &peer.scenario.scripting.mission_scripts,
             "ReplacementScout",
             0.132,
             0.066,
@@ -256,7 +256,7 @@ fn actual_receiving_persistent_register_rows_for_original_cpp_comparison() {
             offer(&mut owner);
             disable(&mut owner, false);
             assert_eq!(
-                owner.session_view.camera.rotation_registers.cached_target(),
+                owner.view.session_view.camera.rotation_registers.cached_target(),
                 Some(A)
             );
             row(&mut rows, scenario, "disabled_B_offer", &owner);
@@ -298,11 +298,11 @@ fn actual_receiving_persistent_register_rows_for_original_cpp_comparison() {
 fn unavailable_tracking_cache_stays_unavailable_through_v8_restore_and_missing_expiry() {
     let (mut source, a, _) = fixture();
     let (peer, _, _) = fixture();
-    source.script_view.visual_speed_multiplier = 5.;
-    track(&mut source, &peer.scripting.mission_scripts, "FocusScout", 0.132, 0.);
+    source.mission.script_view.visual_speed_multiplier = 5.;
+    track(&mut source, &peer.scenario.scripting.mission_scripts, "FocusScout", 0.132, 0.);
     actions(
         &mut source,
-        &peer.scripting.mission_scripts,
+        &peer.scenario.scripting.mission_scripts,
         vec![ints(
             ScriptActionType::CameraModSetFinalSpeedMultiplier,
             &[2],
@@ -311,7 +311,7 @@ fn unavailable_tracking_cache_stays_unavailable_through_v8_restore_and_missing_e
     remove(&mut source, a);
     assert_eq!(
         source
-            .session_view
+            .view.session_view
             .camera
             .rotation_registers
             .cached_target(),
@@ -324,10 +324,10 @@ fn unavailable_tracking_cache_stays_unavailable_through_v8_restore_and_missing_e
         .admit_camera_continuation(GameLogic::decode_camera_continuation(&saved).unwrap())
         .unwrap();
     restored
-        .install_owned_script_engine(engine(restored.scripting.mission_scripts.clone(), ScriptList::new()));
+        .install_owned_script_engine(engine(restored.scenario.scripting.mission_scripts.clone(), ScriptList::new()));
     assert_eq!(
         restored
-            .session_view
+            .view.session_view
             .camera
             .rotation_registers
             .cached_target(),
@@ -337,18 +337,18 @@ fn unavailable_tracking_cache_stays_unavailable_through_v8_restore_and_missing_e
     for frame in 1..=4 {
         offer(&mut source);
         offer(&mut restored);
-        assert_eq!(source.session_view.camera.camera_yaw_frame, frame);
+        assert_eq!(source.view.session_view.camera.camera_yaw_frame, frame);
         assert_eq!(
             source
-                .session_view
+                .view.session_view
                 .camera
                 .rotation_registers
                 .cached_target(),
             None
         );
-        assert_eq!(source.session_view.camera.camera_yaw_radians, 0.);
+        assert_eq!(source.view.session_view.camera.camera_yaw_radians, 0.);
         assert_eq!(
-            source.script_view.visual_speed_multiplier, 5.,
+            source.mission.script_view.visual_speed_multiplier, 5.,
             "safe unavailable policy does not fabricate angle/time samples"
         );
         assert_eq!(
@@ -356,34 +356,34 @@ fn unavailable_tracking_cache_stays_unavailable_through_v8_restore_and_missing_e
             restored.capture_camera_continuation().unwrap()
         );
     }
-    assert!(!source.session_view.camera.rotation_registers.active());
+    assert!(!source.view.session_view.camera.rotation_registers.active());
 }
 
 #[test]
 fn rejected_and_disabled_offers_do_not_observe_first_tracking_target() {
     let (mut owner, _, _) = fixture();
     let (peer, _, _) = fixture();
-    track(&mut owner, &peer.scripting.mission_scripts, "FocusScout", 0.132, 0.);
-    owner.is_paused = true;
+    track(&mut owner, &peer.scenario.scripting.mission_scripts, "FocusScout", 0.132, 0.);
+    owner.timing.is_paused = true;
     offer(&mut owner);
-    owner.is_paused = false;
-    assert_eq!(owner.session_view.camera.camera_yaw_frame, 0);
+    owner.timing.is_paused = false;
+    assert_eq!(owner.view.session_view.camera.camera_yaw_frame, 0);
     assert_eq!(
-        owner.session_view.camera.rotation_registers.cached_target(),
+        owner.view.session_view.camera.rotation_registers.cached_target(),
         None
     );
     disable(&mut owner, true);
     offer(&mut owner);
     disable(&mut owner, false);
-    assert_eq!(owner.session_view.camera.camera_yaw_frame, 1);
+    assert_eq!(owner.view.session_view.camera.camera_yaw_frame, 1);
     assert_eq!(
-        owner.session_view.camera.rotation_registers.cached_target(),
+        owner.view.session_view.camera.rotation_registers.cached_target(),
         None
     );
     offer(&mut owner);
-    assert_eq!(owner.session_view.camera.camera_yaw_frame, 2);
+    assert_eq!(owner.view.session_view.camera.camera_yaw_frame, 2);
     assert_eq!(
-        owner.session_view.camera.rotation_registers.cached_target(),
+        owner.view.session_view.camera.rotation_registers.cached_target(),
         Some(A)
     );
 }

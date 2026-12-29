@@ -33,14 +33,14 @@ impl GameLogic {
             ANTHRAX_TOXIN_AUDIO, HostSuperweaponKind, NUKE_RADIATION_AUDIO, SPECTRE_ORBIT_AUDIO,
         };
 
-        self.special_power_strikes.clear_frame_events();
+        self.special_ops.special_power_strikes.clear_frame_events();
         #[cfg(feature = "game_client")]
         let mut fx_operation_environment = None;
 
         loop {
             // Each delivery can destroy, create, or move objects through its
             // callbacks. Plan the next one against the resulting world.
-            let Some(mut plan) = self.special_power_strikes.plan_next_due_impact(self.frame, || {
+            let Some(mut plan) = self.special_ops.special_power_strikes.plan_next_due_impact(self.timing.frame, || {
                 self.objects
                     .registered()
                     .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
@@ -52,11 +52,11 @@ impl GameLogic {
             let environment = fx_operation_environment
                 .get_or_insert_with(|| self.observe_object_fx_environment());
             assert!(
-                self.special_power_strikes.commit_plan_deliveries(&plan),
+                self.special_ops.special_power_strikes.commit_plan_deliveries(&plan),
                 "a freshly planned strike delivery must remain uncommitted"
             );
             let (damage_type, death_type) =
-                plan.kind.blast_damage_types(self.combat_rules.weapon_definitions.as_ref());
+                plan.kind.blast_damage_types(self.rules.combat_rules.weapon_definitions.as_ref());
             if plan.owns_payload {
                 self.prepare_radial_impact(
                     plan.target_position, plan.kind.damage_radius(), damage_type,
@@ -117,15 +117,15 @@ impl GameLogic {
             // C++ one FireWeaponWhenDead on AnthraxBomb — flight leftover owns FX.
             let skip_registry_nuke_blast = plan.kind.spawns_radiation()
                 && self
-                    .special_power_strikes
+                    .special_ops.special_power_strikes
                     .get(plan.strike_id)
-                    .is_some_and(|s| s.live_neutron_delivery);
+                    .is_some_and(|s| s.delivery.is_neutron());
             let skip_a10_consolidated_blast = plan.kind == HostSuperweaponKind::A10Strike;
             let skip_anthrax_live_blast = plan.kind == HostSuperweaponKind::AnthraxBomb
                 && self
-                    .special_power_strikes
+                    .special_ops.special_power_strikes
                     .get(plan.strike_id)
-                    .is_some_and(|s| s.live_anthrax_delivery);
+                    .is_some_and(|s| s.delivery.is_anthrax());
             if !skip_registry_nuke_blast && !skip_a10_consolidated_blast && !skip_anthrax_live_blast
             {
                 if plan.kind == HostSuperweaponKind::NapalmStrike {
@@ -136,10 +136,10 @@ impl GameLogic {
                     }
                 }
                 // Impact feedback: explosion particle + audio at epicenter.
-                let _ = self.combat_particles.spawn(
+                let _ = self.weapons.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,
                     plan.target_position,
-                    self.frame,
+                    self.timing.frame,
                     Some(plan.source_object),
                     None,
                 );
@@ -164,17 +164,17 @@ impl GameLogic {
                 #[cfg(feature = "game_client")]
                 {
                     let player = self.local_player_id();
-                    let receiver = &mut self.special_power_strikes;
+                    let receiver = &mut self.special_ops.special_power_strikes;
                     Self::with_object_fx_services(
-                        &mut self.session_view,
+                        &mut self.view.session_view,
                         &mut self.queued_audio_events,
                         player,
-                        self.world_services.shroud(),
+                        self.services.world_services.shroud(),
                         effects,
                         environment,
-                        self.world_services.terrain(),
+                        self.services.world_services.terrain(),
                         &self.pathfinding_system.grid,
-                        &self.logic_random,
+                        &self.timing.logic_random,
                         |view| {
                             receiver.record_impact_wave_with_view(
                                 fx_arg_0, fx_arg_1, fx_arg_2, fx_arg_3, fx_arg_4, fx_arg_5,
@@ -195,7 +195,7 @@ impl GameLogic {
             if plan.is_final_wave
                 && plan.kind.spawns_radiation()
                 && !self
-                    .special_power_strikes
+                    .special_ops.special_power_strikes
                     .radiation_spawned_this_frame()
                     .is_empty()
             {
@@ -210,7 +210,7 @@ impl GameLogic {
             // AnthraxBomb final / ScudStorm per-missile residual toxin ambient.
             if plan.kind.spawns_toxin_field()
                 && !self
-                    .special_power_strikes
+                    .special_ops.special_power_strikes
                     .toxin_spawned_this_frame()
                     .is_empty()
                 && (plan.is_final_wave || plan.kind.spawns_scud_poison_field())
@@ -232,7 +232,7 @@ impl GameLogic {
             if plan.is_final_wave
                 && plan.kind.spawns_orbit_field()
                 && !self
-                    .special_power_strikes
+                    .special_ops.special_power_strikes
                     .orbit_spawned_this_frame()
                     .is_empty()
             {
@@ -248,7 +248,7 @@ impl GameLogic {
             if plan.is_final_wave
                 && plan.kind.spawns_beam_field()
                 && !self
-                    .special_power_strikes
+                    .special_ops.special_power_strikes
                     .beam_spawned_this_frame()
                     .is_empty()
             {
@@ -293,11 +293,11 @@ impl GameLogic {
         {
             self.update_nuclear_radiation_fields_with_effects(effects)?;
         }
-        let before_strikes_next_id = self.object_ids.next();
+        let before_strikes_next_id = self.roster.object_ids.next();
         {
             self.update_neutron_slow_death_fields_with_effects(effects)?;
         }
-        if self.object_ids.next() != before_strikes_next_id {
+        if self.roster.object_ids.next() != before_strikes_next_id {
             has_wave_guide = true;
         }
         let mut has_spectre_shell = has_superweapon_fx;
@@ -316,9 +316,9 @@ impl GameLogic {
             self.update_spectre_orbit_fields_with_effects(effects)?;
         }
         self.land_howitzer_shells(effects)?;
-        let before_spectre_id = self.object_ids.next();
+        let before_spectre_id = self.roster.object_ids.next();
         self.spawn_spectre_howitzer_shell_objects_for_new_spawns_with_effects(effects);
-        if self.object_ids.next() != before_spectre_id {
+        if self.roster.object_ids.next() != before_spectre_id {
             has_spectre_shell = true;
         }
         if has_spectre_shell {
@@ -326,7 +326,7 @@ impl GameLogic {
         }
         // ParticleCannon residual continuous beam pulses (after charge residual).
         self.update_particle_beam_fields_with_effects(effects)?;
-        if !self.special_power_strikes.beam_spawned_this_frame().is_empty() {
+        if !self.special_ops.special_power_strikes.beam_spawned_this_frame().is_empty() {
             self.spawn_particle_orbital_laser_objects_for_new_beams_with_effects(effects);
             self.spawn_particle_connector_laser_objects_for_new_beams_with_effects(effects);
             has_particle_orbital = true;
@@ -339,7 +339,7 @@ impl GameLogic {
             self.update_particle_connector_laser_objects_with_effects(effects)?;
         }
         // Particle Uplink DamagePulseRemnant trail residual ticks.
-        if !self.special_power_strikes.remnant_spawned_this_frame().is_empty() {
+        if !self.special_ops.special_power_strikes.remnant_spawned_this_frame().is_empty() {
             self.spawn_particle_trail_remnant_objects_for_new_fields_with_effects(effects);
             has_particle_remnant = true;
         }
@@ -351,27 +351,27 @@ impl GameLogic {
     }
 
     pub(super) fn apply_pending_special_power_overrides(&mut self) {
-        if self.special_power_strikes.beam_fields().is_empty()
-            && self.special_power_strikes.orbit_fields().is_empty()
+        if self.special_ops.special_power_strikes.beam_fields().is_empty()
+            && self.special_ops.special_power_strikes.orbit_fields().is_empty()
         {
             return;
         }
-        let frame = self.frame;
+        let frame = self.timing.frame;
         for (&id, object) in self.objects.registered() {
-            let Some(destination) = object.special_powers.override_destination else {
+            let Some(destination) = object.abilities.special_powers.override_destination else {
                 continue;
             };
             if !object.is_alive() || object.is_disabled() {
                 continue;
             }
-            let producer = object.producer_id;
-            self.special_power_strikes
+            let producer = object.work.producer_id;
+            self.special_ops.special_power_strikes
                 .apply_source_override_destination(id, destination, frame);
             // C++ SpectreGunshipUpdate owns the dest; live orbit fields are
             // sourced from the command-center caster that spawned the gunship.
             if let Some(producer) = producer {
                 if producer != id {
-                    self.special_power_strikes
+                    self.special_ops.special_power_strikes
                         .apply_source_override_destination(producer, destination, frame);
                 }
             }

@@ -20,26 +20,26 @@ fn authored_tracking(world: &mut GameLogic, foreign: &Arc<MissionScriptHooks>) {
         ],
         true,
     ));
-    world.frame += 1;
+    world.timing.frame += 1;
     let receiving_engine = run(world, engine(Arc::clone(foreign), list));
     world.install_owned_script_engine(receiving_engine);
-    let tracking = &world.session_view.camera.rotation_registers;
+    let tracking = &world.view.session_view.camera.rotation_registers;
     assert_eq!(
         (
-            world.session_view.camera.rotation.turn_frames,
+            world.view.session_view.camera.rotation.turn_frames,
             tracking.hold_frames()
         ),
         (3, 4)
     );
-    assert_eq!(world.session_view.camera.camera_yaw_frame, 0);
-    assert!(world.session_view.camera.rotation_registers.active());
+    assert_eq!(world.view.session_view.camera.camera_yaw_frame, 0);
+    assert!(world.view.session_view.camera.rotation_registers.active());
 }
 fn position(world: &mut GameLogic, id: ObjectId, position: Vec3) {
     world.set_fixture_object_position(id, position);
 }
 fn cached(world: &GameLogic) -> Vec3 {
     world
-        .session_view
+        .view.session_view
         .camera
         .rotation_registers
         .cached_target()
@@ -64,10 +64,10 @@ fn authored_tracking_moves_only_receiving_same_id_and_retains_removed_target_thr
             let (mut peer, peer_id, _) = world(210.);
             assert_eq!(id, peer_id);
             let peer_before = peer.capture_camera_continuation().unwrap();
-            authored_tracking(&mut owner, &peer.scripting.mission_scripts);
+            authored_tracking(&mut owner, &peer.scenario.scripting.mission_scripts);
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
             let owner_before = owner.capture_camera_continuation().unwrap();
-            authored_tracking(&mut peer, &owner.scripting.mission_scripts);
+            authored_tracking(&mut peer, &owner.scenario.scripting.mission_scripts);
             assert_eq!(owner.capture_camera_continuation().unwrap(), owner_before);
             let first = Vec3::new(100., 15., 0.);
             let foreign = Vec3::new(0., 25., 100.);
@@ -75,40 +75,40 @@ fn authored_tracking_moves_only_receiving_same_id_and_retains_removed_target_thr
             position(&mut peer, peer_id, foreign);
             owner.headless_camera_view_offer(33).unwrap();
             assert_eq!(cached(&owner), first);
-            assert!(owner.session_view.camera.camera_yaw_radians < 0.);
+            assert!(owner.view.session_view.camera.camera_yaw_radians < 0.);
             peer.headless_camera_view_offer(33).unwrap();
             assert_eq!(cached(&peer), foreign);
             assert_eq!(
-                peer.session_view.camera.camera_yaw_radians.to_bits(),
+                peer.view.session_view.camera.camera_yaw_radians.to_bits(),
                 0.0f32.to_bits()
             );
             let peer_camera = peer.capture_camera_continuation().unwrap();
-            let initial_yaw = owner.session_view.camera.camera_yaw_radians;
+            let initial_yaw = owner.view.session_view.camera.camera_yaw_radians;
             position(&mut owner, id, Vec3::new(0., 35., 100.));
             owner.headless_camera_view_offer(33).unwrap();
             assert_eq!(cached(&owner), Vec3::new(0., 35., 100.));
             assert!(
-                owner.session_view.camera.camera_yaw_radians > initial_yaw,
+                owner.view.session_view.camera.camera_yaw_radians > initial_yaw,
                 "turn phase re-eases from the current angle to the moving target"
             );
             let turn_end = Vec3::new(100., 45., 100.);
             position(&mut owner, id, turn_end);
-            let prior = owner.session_view.camera.camera_yaw_radians;
+            let prior = owner.view.session_view.camera.camera_yaw_radians;
             let delta = angle_to(turn_end) - prior;
             let expected_turn_end = prior + delta;
             owner.headless_camera_view_offer(33).unwrap();
             assert_eq!(
-                owner.session_view.camera.camera_yaw_radians.to_bits(),
+                owner.view.session_view.camera.camera_yaw_radians.to_bits(),
                 expected_turn_end.to_bits(),
                 "turn terminal retains original current-angle addition ordering"
             );
             let hold_target = Vec3::new(-100., 55., 0.);
             position(&mut owner, id, hold_target);
             owner.headless_camera_view_offer(33).unwrap();
-            assert_eq!(owner.session_view.camera.camera_yaw_frame, 4);
+            assert_eq!(owner.view.session_view.camera.camera_yaw_frame, 4);
             assert_eq!(cached(&owner), hold_target);
             assert_eq!(
-                owner.session_view.camera.camera_yaw_radians.to_bits(),
+                owner.view.session_view.camera.camera_yaw_radians.to_bits(),
                 angle_to(hold_target).to_bits(),
                 "hold phase follows directly instead of restarting interpolation"
             );
@@ -137,20 +137,20 @@ fn authored_tracking_moves_only_receiving_same_id_and_retains_removed_target_thr
                     hold_target,
                     "removed target retains the last observed receiving position"
                 );
-                assert_eq!(owner.session_view.camera.camera_yaw_frame, frame);
+                assert_eq!(owner.view.session_view.camera.camera_yaw_frame, frame);
                 assert_eq!(
                     owner.capture_camera_continuation().unwrap(),
                     restored.capture_camera_continuation().unwrap()
                 );
                 assert_eq!(
-                    owner.session_view.camera.rotation_registers.active(),
+                    owner.view.session_view.camera.rotation_registers.active(),
                     frame < 7
                 );
                 assert_eq!(owner.is_script_camera_time_frozen(), frame < 7);
             }
             assert_eq!(peer.capture_camera_continuation().unwrap(), peer_camera);
-            assert_camera_queues_empty(&peer.scripting.mission_scripts);
-            assert_camera_queues_empty(&owner.scripting.mission_scripts);
+            assert_camera_queues_empty(&peer.scenario.scripting.mission_scripts);
+            assert_camera_queues_empty(&owner.scenario.scripting.mission_scripts);
         },
     );
 }
@@ -164,11 +164,11 @@ fn authored_tracking_freeze_angle_invalidates_id_but_keeps_last_target_and_origi
             let (mut owner, id, _) = world(110.);
             let (mut peer, peer_id, _) = world(210.);
             assert_eq!(id, peer_id);
-            authored_tracking(&mut owner, &peer.scripting.mission_scripts);
+            authored_tracking(&mut owner, &peer.scenario.scripting.mission_scripts);
             let target = Vec3::new(100., 15., 0.);
             position(&mut owner, id, target);
             owner.headless_camera_view_offer(33).unwrap();
-            let first_yaw = owner.session_view.camera.camera_yaw_radians;
+            let first_yaw = owner.view.session_view.camera.camera_yaw_radians;
             let mut list = ScriptList::new();
             list.append_script(script(
                 "FreezeTrackedId",
@@ -177,34 +177,34 @@ fn authored_tracking_freeze_angle_invalidates_id_but_keeps_last_target_and_origi
                 ))],
                 true,
             ));
-            owner.frame += 1;
-            let receiving_engine = run(&mut owner, engine(Arc::clone(&peer.scripting.mission_scripts), list));
+            owner.timing.frame += 1;
+            let receiving_engine = run(&mut owner, engine(Arc::clone(&peer.scenario.scripting.mission_scripts), list));
             owner.install_owned_script_engine(receiving_engine);
             assert_eq!(
-                owner.session_view.camera.rotation_registers.legacy_id(),
+                owner.view.session_view.camera.rotation_registers.legacy_id(),
                 None
             );
-            assert_eq!(owner.session_view.camera.camera_yaw_frame, 1);
+            assert_eq!(owner.view.session_view.camera.camera_yaw_frame, 1);
             position(&mut owner, id, Vec3::new(0., 25., 100.));
             peer.reset();
             owner.headless_camera_view_offer(33).unwrap();
             assert_eq!(cached(&owner), target);
             assert!(
-                owner.session_view.camera.camera_yaw_radians < first_yaw,
+                owner.view.session_view.camera.camera_yaw_radians < first_yaw,
                 "source invalidates the ID, not the cached target or remaining turn"
             );
             for _ in 0..5 {
                 owner.headless_camera_view_offer(33).unwrap();
             }
-            assert_eq!(owner.session_view.camera.camera_yaw_frame, 7);
-            assert!(!owner.session_view.camera.rotation_registers.active());
+            assert_eq!(owner.view.session_view.camera.camera_yaw_frame, 7);
+            assert!(!owner.view.session_view.camera.rotation_registers.active());
             assert_eq!(cached(&owner), target);
             assert_eq!(
-                owner.session_view.camera.camera_yaw_radians.to_bits(),
+                owner.view.session_view.camera.camera_yaw_radians.to_bits(),
                 angle_to(target).to_bits()
             );
             assert!(!owner.is_script_camera_time_frozen());
-            assert_camera_queues_empty(&peer.scripting.mission_scripts);
+            assert_camera_queues_empty(&peer.scenario.scripting.mission_scripts);
         },
     );
 }

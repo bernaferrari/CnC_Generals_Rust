@@ -478,11 +478,11 @@ impl ThingTemplate {
 
         let globals = global_data::read();
         let energy_percent = player.get_energy_supply_ratio().min(1.0);
-        let energy_short = (1.0 - energy_percent) * globals.low_energy_penalty_modifier;
+        let energy_short = (1.0 - energy_percent) * globals.economy.low_energy_penalty_modifier;
         let mut penalty_rate = 1.0 - energy_short;
-        penalty_rate = penalty_rate.max(globals.min_low_energy_production_speed);
+        penalty_rate = penalty_rate.max(globals.economy.min_low_energy_production_speed);
         if energy_percent < 1.0 {
-            penalty_rate = penalty_rate.min(globals.max_low_energy_production_speed);
+            penalty_rate = penalty_rate.min(globals.economy.max_low_energy_production_speed);
         }
         let penalty_rate = if penalty_rate <= 0.0 {
             0.01
@@ -493,7 +493,7 @@ impl ThingTemplate {
 
         if self.get_build_completion() == BuildCompletionType::AppearsAtRallyPoint {
             let count = player.count_equivalent_build_facilities(self);
-            let factory_multiplier = globals.multiple_factory;
+            let factory_multiplier = globals.economy.multiple_factory;
             if factory_multiplier > 0.0 {
                 for _ in 0..count.saturating_sub(1) {
                     build_time = ((build_time as f32) * factory_multiplier) as i32;

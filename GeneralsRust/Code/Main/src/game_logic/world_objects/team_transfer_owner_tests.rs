@@ -6,7 +6,7 @@ fn world() -> (GameLogic, ObjectId) {
     game.add_player(Player::new(1, Team::USA, "Second", false));
     let mut template = ThingTemplate::new("OwnedTransferVehicle");
     template.add_kind_of(KindOf::Vehicle).set_health(100.0);
-    game.templates.insert(template.name.clone(), template);
+    game.definitions.templates.insert(template.name.clone(), template);
     let object = game
         .create_object_for_player("OwnedTransferVehicle", 0, Vec3::ZERO)
         .unwrap();
@@ -17,16 +17,16 @@ fn world() -> (GameLogic, ObjectId) {
 fn same_faction_player_transfer_moves_roster_before_capture_once_and_isolates_peer() {
     let (mut game, object) = world();
     let (peer, peer_object) = world();
-    let previous = game.objects[&object].team_instance_id.unwrap();
+    let previous = game.objects[&object].identity.team_instance_id.unwrap();
     let destination = game.host_default_team_id(1).unwrap();
-    let frame = game.frame;
+    let frame = game.timing.frame;
     game.objects.get_mut(&object).unwrap().set_ai_state(
         AIState::Moving,
         frame,
         &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
     );
     assert!(game.transfer_object_to_player(object, 1).unwrap());
-    assert_eq!(game.objects[&object].team_instance_id, Some(destination));
+    assert_eq!(game.objects[&object].identity.team_instance_id, Some(destination));
     assert_eq!(game.objects[&object].ai_state(), AIState::Idle);
     assert_eq!(game.get_player(1).unwrap().statistics.objects_captured(), 0);
     let factory = game.team_factory.lock().unwrap();
@@ -52,15 +52,15 @@ fn same_faction_player_transfer_moves_roster_before_capture_once_and_isolates_pe
     drop(factory);
     assert!(game.transfer_object_to_player(object, 1).unwrap());
     assert_eq!(game.get_player(1).unwrap().statistics.objects_captured(), 0);
-    assert_eq!(peer.objects[&peer_object].team_instance_id, Some(previous));
+    assert_eq!(peer.objects[&peer_object].identity.team_instance_id, Some(previous));
     assert_eq!(peer.get_player(1).unwrap().statistics.objects_captured(), 0);
 }
 
 #[test]
 fn exact_team_no_op_keeps_order_orders_and_capture_score() {
     let (mut game, object) = world();
-    let identity = game.objects[&object].team_instance_id.unwrap();
-    let frame = game.frame;
+    let identity = game.objects[&object].identity.team_instance_id.unwrap();
+    let frame = game.timing.frame;
     game.objects.get_mut(&object).unwrap().set_ai_state(
         AIState::Moving,
         frame,
@@ -73,7 +73,7 @@ fn exact_team_no_op_keeps_order_orders_and_capture_score() {
         !game.defect_host_object(object, identity, 300),
         "CPP default-team defect guard"
     );
-    assert!(game.objects[&object].interactions.defection_helper.is_none());
+    assert!(game.objects[&object].abilities.interactions.defection_helper.is_none());
 }
 
 #[test]
@@ -84,12 +84,12 @@ fn defect_refunds_original_owner_before_exact_team_switch() {
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    game.templates.insert(factory.name.clone(), factory);
+    game.definitions.templates.insert(factory.name.clone(), factory);
     let mut unit = ThingTemplate::new("TestInfantry");
     unit.add_kind_of(KindOf::Infantry)
         .set_health(80.0)
         .set_cost(100, 0);
-    game.templates.insert(unit.name.clone(), unit);
+    game.definitions.templates.insert(unit.name.clone(), unit);
     let producer = game
         .create_object_for_player("TestBarracks", 0, Vec3::ZERO)
         .unwrap();
@@ -109,27 +109,27 @@ fn defect_refunds_original_owner_before_exact_team_switch() {
     assert_eq!(game.get_player(1).unwrap().effective_supplies(), new_cash);
     assert!(
         game.objects[&producer]
-            .building_data
+            .work.building_data
             .as_ref()
             .unwrap()
             .production_queue
             .is_empty()
     );
-    assert_eq!(game.objects[&producer].team_instance_id, Some(destination));
+    assert_eq!(game.objects[&producer].identity.team_instance_id, Some(destination));
 }
 
 #[test]
 fn owned_voice_defect_content_does_not_follow_another_world_definition() {
     let (mut game, object) = world();
     let (mut peer, peer_object) = world();
-    game.templates
+    game.definitions.templates
         .get_mut("OwnedTransferVehicle")
         .unwrap()
-        .voice_defect = Some("FirstDefectVoice".into());
-    peer.templates
+        .audio.voice_defect = Some("FirstDefectVoice".into());
+    peer.definitions.templates
         .get_mut("OwnedTransferVehicle")
         .unwrap()
-        .voice_defect = Some("SecondDefectVoice".into());
+        .audio.voice_defect = Some("SecondDefectVoice".into());
     let object = game
         .create_object_for_player("OwnedTransferVehicle", 0, Vec3::ZERO)
         .unwrap();
@@ -156,11 +156,11 @@ fn owned_voice_defect_content_does_not_follow_another_world_definition() {
 fn admitted_ai_presence_is_local_and_no_ai_capture_preserves_non_ai_orders() {
     let (mut game, _) = world();
     let (mut peer, _) = world();
-    game.templates
+    game.definitions.templates
         .get_mut("OwnedTransferVehicle")
         .unwrap()
         .set_authored_ai_update_interface(Some(false));
-    peer.templates
+    peer.definitions.templates
         .get_mut("OwnedTransferVehicle")
         .unwrap()
         .set_authored_ai_update_interface(Some(true));
@@ -173,7 +173,7 @@ fn admitted_ai_presence_is_local_and_no_ai_capture_preserves_non_ai_orders() {
     assert_eq!(object, peer_object);
     assert!(!game.objects[&object].has_ai_update_interface());
     assert!(peer.objects[&peer_object].has_ai_update_interface());
-    let frame = game.frame;
+    let frame = game.timing.frame;
     game.objects.get_mut(&object).unwrap().set_ai_state(
         AIState::Moving,
         frame,
@@ -196,7 +196,7 @@ fn structure_capture_score_obeys_scoring_flag_and_exact_same_team_no_op() {
     let mut structure = ThingTemplate::new("OwnedCaptureStructure");
     structure.add_kind_of(KindOf::Structure).set_health(100.0);
     structure.set_authored_ai_update_interface(Some(false));
-    game.templates.insert(structure.name.clone(), structure);
+    game.definitions.templates.insert(structure.name.clone(), structure);
     let object = game
         .create_object_for_player("OwnedCaptureStructure", 0, Vec3::ZERO)
         .unwrap();
@@ -234,7 +234,7 @@ fn structure_capture_score_obeys_scoring_flag_and_exact_same_team_no_op() {
 #[test]
 fn default_team_lookup_and_rejected_defect_do_not_activate_saved_inactive_team() {
     let (mut game, object) = world();
-    let identity = game.objects[&object].team_instance_id.unwrap();
+    let identity = game.objects[&object].identity.team_instance_id.unwrap();
     let instance = game
         .team_factory
         .lock()

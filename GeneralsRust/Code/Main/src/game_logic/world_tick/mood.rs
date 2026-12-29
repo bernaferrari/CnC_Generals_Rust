@@ -50,27 +50,27 @@ impl GameLogic {
             (
                 crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(obj),
                 pos.x != 0.0 || pos.y != 0.0 || pos.z != 0.0,
-                obj.locomotor.ultra_accurate,
+                obj.motion.locomotor.ultra_accurate,
                 pos,
-                obj.selection_radius,
-                obj.pathfind_layer,
+                obj.display.selection_radius,
+                obj.motion.pathfind_layer,
             )
         });
         if let Some((true, true, ultra, pos, radius, layer)) = prep {
             self.register_path_goal_on_layer(unit_id, pos, layer);
-            let Some(new_cell) = self.objects.get(&unit_id).map(|obj| obj.navigation.pathfind_goal_cell) else {
+            let Some(new_cell) = self.objects.get(&unit_id).map(|obj| obj.motion.navigation.pathfind_goal_cell) else {
                 return;
             };
-            let goal = if !ultra && new_cell.0 >= 0 && new_cell.1 >= 0 && self.frame <= 1 {
+            let goal = if !ultra && new_cell.0 >= 0 && new_cell.1 >= 0 && self.timing.frame <= 1 {
                 let grid = &self.pathfinding_system.grid;
                 let (_, center) =
                     crate::game_logic::PathfindingGrid::radius_and_center(radius, grid.grid_size());
-                let ground_owner = self.world_services.terrain();
+                let ground_owner = self.services.world_services.terrain();
                 let ground_loan = crate::read_or_recover(ground_owner);
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
-                    self.map_load.map_loaded,
-                    self.terrain.as_ref(),
+                    self.scenario.map_load.map_loaded,
+                    self.battle.terrain.as_ref(),
                     grid,
                 );
                 Some(grid.adjust_coord_to_ground_cell(
@@ -82,11 +82,11 @@ impl GameLogic {
                 None
             };
             let snapped = goal.and_then(|goal| {
-                self.set_owned_object_position_with_effects(unit_id, goal, self.frame, effects)
+                self.set_owned_object_position_with_effects(unit_id, goal, self.timing.frame, effects)
                     .then(|| {
                         self.objects
                             .get(&unit_id)
-                            .map(|obj| (obj.get_position(), obj.pathfind_layer))
+                            .map(|obj| (obj.get_position(), obj.motion.pathfind_layer))
                     })
                     .flatten()
             });
@@ -100,15 +100,15 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&unit_id) else {
             return;
         };
-        obj.target = None;
+        obj.targeting.target = None;
         obj.set_locomotor_goal_none();
         obj.unit_ai_runtime.consume_idle_initialization();
         if obj.orders.idle_mood_reset_pending {
             // Old generic transition callers remain behavior-preserved until
             // their operation-local World entry is transferred. The explicit
             // owned Idle command has already committed mood at entry.
-            let delay = self.map_definitions.ai_definitions.data().force_idle_frames_count;
-            obj.orders.next_mood_check_time = self.frame.wrapping_add(delay);
+            let delay = self.definitions.map_definitions.ai_definitions.data().force_idle_frames_count;
+            obj.orders.next_mood_check_time = self.timing.frame.wrapping_add(delay);
             obj.orders.randomly_offset_mood_check = true;
             obj.orders.idle_mood_reset_pending = false;
         }
@@ -129,7 +129,7 @@ impl GameLogic {
         // Preserve common target and cooldown handling even when a scan
         // isn't due. A spawn invalidates the shared candidate roster.
         if self.objects.registered_len() >= 128
-            && self.objects.get(&id).is_some_and(|o| o.orders.next_mood_check_time <= self.frame)
+            && self.objects.get(&id).is_some_and(|o| o.orders.next_mood_check_time <= self.timing.frame)
             && scan.as_ref().is_none_or(|s| s.registry_len != self.objects.registered_len())
         {
             *scan = Some(MoodScanSnapshot::build(self));
@@ -149,12 +149,12 @@ impl GameLogic {
             AUTO_ACQUIRE_IDLE, AUTO_ACQUIRE_IDLE_ATTACK_BUILDINGS,
             AUTO_ACQUIRE_IDLE_NOT_WHILE_ATTACKING, AUTO_ACQUIRE_IDLE_STEALTHED,
         };
-        let now = self.frame;
+        let now = self.timing.frame;
         let controller_is_human = self
             .objects
             .get(&unit_id)
             .and_then(|object| object.owner_player_id)
-            .and_then(|owner| self.players.get(&owner))
+            .and_then(|owner| self.roster.players.get(&owner))
             .map(|player| player.is_human);
         // Snapshot gates.
         let (
@@ -183,8 +183,8 @@ impl GameLogic {
                     .is_some_and(|data| data.granted_by_special_power),
                 o.orders.auto_acquire_idle_bits,
                 o.orders.ai_attitude,
-                o.damage.last_damage_source,
-                o.last_damage_info_type == Some(crate::game_logic::combat::DamageType::Healing),
+                o.condition.damage.last_damage_source,
+                o.active_body_ledger.last_damage_info_type == Some(crate::game_logic::combat::DamageType::Healing),
                 o.orders.mood_attack_check_rate,
                 o.orders.next_mood_check_time,
             )
@@ -203,10 +203,10 @@ impl GameLogic {
             let container_may_fire = self
                 .objects
                 .get(&unit_id)
-                .and_then(|o| o.contained_by)
+                .and_then(|o| o.transit.contained_by)
                 .and_then(|cid| self.objects.get(&cid))
                 .is_some_and(|c| {
-                    c.passengers.passengers_allowed_to_fire || (c.is_garrison_contain() && !c.is_subdued())
+                    c.transit.passengers.passengers_allowed_to_fire || (c.is_garrison_contain() && !c.is_subdued())
                 });
             if !container_may_fire {
                 return None;
@@ -245,7 +245,7 @@ impl GameLogic {
                 // C++ AIUpdate.cpp:4548-4552. One draw, then the flag clears.
                 if o.orders.randomly_offset_mood_check {
                     let half = (rate as i32) >> 1;
-                    let jitter = self.logic_random.next_int(-half, half);
+                    let jitter = self.timing.logic_random.next_int(-half, half);
                     next = (next as i32).wrapping_add(jitter) as u32;
                 }
                 self.objects.schedule_mood_scan(unit_id, next);
@@ -261,9 +261,9 @@ impl GameLogic {
         if attitude == -1 && controller_is_human == Some(false) && !last_dmg_healing {
             return last_dmg;
         }
-        if let Some(container_id) = self.objects.get(&unit_id).and_then(|o| o.contained_by) {
+        if let Some(container_id) = self.objects.get(&unit_id).and_then(|o| o.transit.contained_by) {
             if let Some(container) = self.objects.get(&container_id) {
-                range += container.selection_radius.max(0.0);
+                range += container.display.selection_radius.max(0.0);
             }
         }
 
@@ -288,8 +288,8 @@ impl GameLogic {
         }
         // An ordinary formation move ends in a defensive line. Fire
         // from the post, but leave pursuit to attack-move orders.
-        let hold = called_during_idle && self.motion_rules.enhanced()
-            && self.objects.get(&unit_id).is_some_and(|o| self.field_operations.fieldcraft.room.in_rank(o));
+        let hold = called_during_idle && self.rules.motion_rules.enhanced()
+            && self.objects.get(&unit_id).is_some_and(|o| self.logistics.field_operations.fieldcraft.room.in_rank(o));
         if hold { flags |= WITHIN_ATTACK_RANGE; }
         let found = self.scan_enemy(unit_id, range, flags, volley, snapshot);
         if found.is_some() || hold || flags & WITHIN_ATTACK_RANGE == 0 {
@@ -297,7 +297,7 @@ impl GameLogic {
         }
         // Nobody stands and watches his squad fight from ten paces back.
         let me = self.objects.get(&unit_id)?;
-        let reach = me.weapon_slot(me.selected_weapon_slot()?)?.range * 1.4;
+        let reach = me.armament.slot(me.armament.selected_slot()?)?.range * 1.4;
         if !self.called_to_fight(me) {
             return None;
         }
@@ -306,14 +306,14 @@ impl GameLogic {
 
     /// C++ `TheAI->getAiData()->m_attackIgnoreInsignificantBuildings`.
     fn aidata_attack_ignore_insignificant_buildings(&self) -> bool {
-        self.map_definitions.ai_definitions
+        self.definitions.map_definitions.ai_definitions
             .data()
             .attack_ignore_insignificant_buildings
     }
 
     /// C++ `TheAI->getAiData()->m_attackUsesLineOfSight` (default true).
     fn aidata_attack_uses_line_of_sight(&self) -> bool {
-        self.map_definitions.ai_definitions.data().attack_uses_line_of_sight
+        self.definitions.map_definitions.ai_definitions.data().attack_uses_line_of_sight
     }
 
     /// Idle mood auto-acquire: if idle and mood allows, set attack target.
@@ -341,13 +341,13 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         let Some(eligible) = self.objects.get(&unit_id).map(|o| {
             let idle = matches!(o.ai_state(), AIState::Idle) && !o.status.attacking;
-            let attack_moving = matches!(o.ai_state(), AIState::AttackMoving) || o.navigation.is_attack_path;
+            let attack_moving = matches!(o.ai_state(), AIState::AttackMoving) || o.motion.navigation.is_attack_path;
             let disabled_skip = o.status.disabled_paralyzed
                 || o.status.disabled_unmanned
                 || o.status.disabled_emp
                 || o.status.disabled_subdued
                 || o.status.disabled_hacked;
-            (idle || attack_moving) && o.target.is_none() && o.is_alive() && !disabled_skip
+            (idle || attack_moving) && o.targeting.target.is_none() && o.is_alive() && !disabled_skip
         }) else {
             return Ok(None);
         };
@@ -387,7 +387,7 @@ impl GameLogic {
         };
         // C++ getMoodMatrixValue returns an empty matrix without a controller;
         // getMoodMatrixActionAdjustment then retains its ACTION_OK default.
-        let Some(player) = obj.owner_player_id.and_then(|id| self.players.get(&id)) else {
+        let Some(player) = obj.owner_player_id.and_then(|id| self.roster.players.get(&id)) else {
             return ACTION_OK;
         };
         // C++ exempts infantry mob members, as well as human controllers.

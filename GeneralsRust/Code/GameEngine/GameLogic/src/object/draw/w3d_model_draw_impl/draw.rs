@@ -1088,7 +1088,7 @@ impl W3DModelDraw {
         if self.model_data().track_file.is_empty() {
             return;
         }
-        if !game_engine::common::global_data::read().make_track_marks {
+        if !game_engine::common::global_data::read().tracks.make_track_marks {
             return;
         }
         let Some(owner_id) = self.owner_id else {

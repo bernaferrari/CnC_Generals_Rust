@@ -7,19 +7,19 @@ use glam::Vec3;
 fn keepobject_restores_explicit_false_flags_without_inferring_from_dead_hp() {
     let mut source = GameLogic::new();
     source
-        .templates
+        .definitions.templates
         .insert("RetainedFalse".into(), ThingTemplate::new("RetainedFalse"));
     let id = source
         .create_object("RetainedFalse", Team::USA, Vec3::ZERO)
         .unwrap();
-    source.host_object_mut(id).unwrap().health.current = 0.0;
+    source.host_object_mut(id).unwrap().active_body_ledger.health.current = 0.0;
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let object = source.host_object_mut(id).unwrap();
     object.status.effectively_dead = true;
     object.status.keep_as_rubble = true;
     object.status.on_die_started = true;
-    let module = object.death_effects.keep_object_die.get_or_insert_with(Default::default);
+    let module = object.life.death_effects.keep_object_die.get_or_insert_with(Default::default);
     module.is_rubble = true;
     module.rubble_frame = 88;
     // Verify the saved flags before the full world's Body post-process
@@ -30,15 +30,15 @@ fn keepobject_restores_explicit_false_flags_without_inferring_from_dead_hp() {
     let object = source.host_object(id).unwrap();
     assert!(!object.status.effectively_dead && !object.status.keep_as_rubble);
     assert!(!object.status.on_die_started);
-    assert!(object.death_effects.keep_object_die.is_none());
-    assert_eq!(object.health.current, 0.0);
+    assert!(object.life.death_effects.keep_object_die.is_none());
+    assert_eq!(object.active_body_ledger.health.current, 0.0);
 }
 
 #[test]
 fn radar_executed_payload_rejects_missing_contributor_rows() {
     let mut source = GameLogic::new();
     let mut template = ThingTemplate::new("MalformedRadarState");
-    template.radar_upgrade_rules = Some(vec![crate::game_logic::host_radar::RadarUpgradeRules {
+    template.vision.radar_upgrade_rules = Some(vec![crate::game_logic::host_radar::RadarUpgradeRules {
         triggered_by: vec!["Upgrade_Example".into()],
         conflicts_with: Vec::new(),
         removes_upgrades: Vec::new(),
@@ -47,7 +47,7 @@ fn radar_executed_payload_rejects_missing_contributor_rows() {
         disable_proof: false,
         valid: true,
     }]);
-    source.templates.insert(template.name.clone(), template);
+    source.definitions.templates.insert(template.name.clone(), template);
     let id = source
         .create_object("MalformedRadarState", Team::Neutral, Vec3::ZERO)
         .unwrap();
@@ -75,7 +75,7 @@ fn off_map_status_preserves_the_source_flag_at_identical_coordinates() {
     fn world() -> (GameLogic, ObjectId, ObjectId) {
         let mut world = GameLogic::new();
         let template = ThingTemplate::new("MapStateOwner");
-        world.templates.insert(template.name.clone(), template);
+        world.definitions.templates.insert(template.name.clone(), template);
         let first = world
             .create_object("MapStateOwner", Team::USA, Vec3::ZERO)
             .unwrap();

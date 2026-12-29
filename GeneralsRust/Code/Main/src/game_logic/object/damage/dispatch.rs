@@ -34,7 +34,7 @@ impl Object {
         // type switch / armor / HP when m_indestructible.
         let direct_healing = context.is_healing_entry()
             && matches!(damage_type, crate::game_logic::combat::DamageType::Healing);
-        if !direct_healing && self.indestructible {
+        if !direct_healing && self.active_body_ledger.indestructible {
             // UndeadBody.cpp:58-72 selects second life before calling
             // ActiveBody. Its subclass continuation still runs when the
             // indestructible ActiveBody returns without accepting damage.
@@ -61,7 +61,7 @@ impl Object {
         // BEFORE ActiveBody::attemptDamage switches on type (including Healing
         // delivered via attemptDamage, KillGarrisoned, KillPilot, Subdual, Status).
         let mut damage = damage;
-        if self.damage.highlander_body
+        if self.condition.damage.highlander_body
             && !direct_healing
             && !self.battle_bus_should_intercept_lethal(damage_type, damage)
         {
@@ -70,7 +70,7 @@ impl Object {
                 crate::game_logic::combat::DamageType::Unresistable
             );
             let (clamped, did) = crate::game_logic::host_highlander_body::highlander_clamp_damage(
-                self.health.current,
+                self.active_body_ledger.health.current,
                 damage,
                 unres,
             );
@@ -142,10 +142,10 @@ impl Object {
                 self.stamp_last_damage_cpp(source, damage_type, frame, context);
                 player_effects(BodyPlayerEffect::AttackedBy {
                     victim_player: self.owner_player_id,
-                    selected_source: self.damage.last_damage_source,
+                    selected_source: self.condition.damage.last_damage_source,
                 });
                 if context.is_kill() {
-                    self.health.current
+                    self.active_body_ledger.health.current
                 } else {
                     amount.max(0.0)
                 }
@@ -183,17 +183,17 @@ impl Object {
             if self.status.destroyed && !self.status.keep_as_rubble && !is_bridge {
                 return DamageApplication::complete(false);
             }
-            let slow_dying = self.slow_death.as_ref().is_some_and(|s| s.is_active())
-                || self.demise.jet_slow_death.as_ref().is_some_and(|j| j.is_active())
+            let slow_dying = self.life.slow_death.as_ref().is_some_and(|s| s.is_active())
+                || self.life.demise.jet_slow_death.as_ref().is_some_and(|j| j.is_active())
                 || self
-                    .demise.helicopter_slow_death
+                    .life.demise.helicopter_slow_death
                     .as_ref()
                     .is_some_and(|h| h.is_active());
             if !is_bridge && (self.status.keep_as_rubble || slow_dying) {
                 return DamageApplication::complete(false);
             }
-            let old_state = self.body_damage_state;
-            let before_hp = self.health.current;
+            let old_state = self.active_body_ledger.body_damage_state;
+            let before_hp = self.active_body_ledger.health.current;
             let amount = crate::game_logic::armor::adjust_damage(self, damage_type, damage);
             if amount > 0.0 {
                 let was_rubble = self.status.keep_as_rubble;
@@ -204,40 +204,40 @@ impl Object {
                 // CPP ActiveBody809 calls the ordinary Body operation even
                 // when capped or above maximum. Never infer callbacks from
                 // the input amount: only the resulting health increase counts.
-                if self.health.maximum <= 0.0
-                    && self.thing.template.body_kind.is_none()
-                    && self.max_health > 0.0
+                if self.active_body_ledger.health.maximum <= 0.0
+                    && self.thing.template.body.body_kind.is_none()
+                    && self.active_body_ledger.max_health > 0.0
                 {
                     // Standalone bootstrap templates have no native Body row.
-                    self.health.maximum = self.max_health;
+                    self.active_body_ledger.health.maximum = self.active_body_ledger.max_health;
                 }
                 self.internal_change_health_with_body_fx(amount, body_fx);
-                if is_bridge && self.health.current <= 0.0 {
+                if is_bridge && self.active_body_ledger.health.current <= 0.0 {
                     // Clearing the retained-husk adapter cannot revive a
                     // zero-maximum Body. Final health owns the dead flag.
                     self.status.keep_as_rubble = was_rubble;
                     self.status.destroyed = was_destroyed;
                 }
-                self.last_healing_timestamp = Some(frame);
-                self.last_damage_timestamp = Some(frame);
-                self.damage.last_damage_source = source;
-                self.last_damage_cleared = false;
-                self.last_damage_info_type = Some(crate::game_logic::combat::DamageType::Healing);
-                if self.health.current != before_hp {
-                    health_events.record_applied_heal(self.id, self.health.current);
+                self.active_body_ledger.last_healing_timestamp = Some(frame);
+                self.active_body_ledger.last_damage_timestamp = Some(frame);
+                self.condition.damage.last_damage_source = source;
+                self.active_body_ledger.last_damage_cleared = false;
+                self.active_body_ledger.last_damage_info_type = Some(crate::game_logic::combat::DamageType::Healing);
+                if self.active_body_ledger.health.current != before_hp {
+                    health_events.record_applied_heal(self.id, self.active_body_ledger.health.current);
                 }
                 // CPP ActiveBody823: onHealing is conditional, after history
                 // publication and before the released state-callback phase.
-                if self.health.current > before_hp {
+                if self.active_body_ledger.health.current > before_hp {
                     self.clear_poisoned_on_healing();
                     if is_bridge {
                         self.status.on_die_started = false;
                         // Repair starts a new death episode on this same
                         // installed bridge. The completed module receipts
                         // belong to the old episode, like the onDie latch.
-                        self.native_die_runtime = Default::default();
-                        self.demise.kill_score_phase = Default::default();
-                        self.kill_experience_awarded = false;
+                        self.life.native_die_runtime = Default::default();
+                        self.life.demise.kill_score_phase = Default::default();
+                        self.active_body_ledger.kill_experience_awarded = false;
                     }
                 }
             }
@@ -250,7 +250,7 @@ impl Object {
                     source,
                     input_amount: damage,
                     old_state,
-                    health_changed: self.health.current > before_hp,
+                    health_changed: self.active_body_ledger.health.current > before_hp,
                     damage_type,
                     death_type,
                 }),
@@ -267,7 +267,7 @@ impl Object {
             let amount = type_branch_amount;
             let actual_damage_dealt = if amount > 0.0 || context.is_kill() {
                 if context.is_kill() {
-                    self.health.current
+                    self.active_body_ledger.health.current
                 } else {
                     amount.max(0.0)
                 }
@@ -294,7 +294,7 @@ impl Object {
                         pilot_decision.action,
                         generals_sim::object::body_damage::KillPilotActionDecision::KillMovingRiderChangeVehicle
                     ) {
-                        self.health.current = 0.0;
+                        self.active_body_ledger.health.current = 0.0;
                         self.status.effectively_dead = true;
                         self.status.destroyed = true;
                         self.status.death_type = death_type;
@@ -362,13 +362,13 @@ impl Object {
                             rebuild_model_bits_after_transition: false,
                         });
                     }
-                    self.occupants.clear();
+                    self.transit.occupants.clear();
                     self.rider_change.ensure_scuttled();
                     if amount > 0.0 || context.is_kill() {
                         self.stamp_last_damage_cpp(source, damage_type, frame, context);
                         player_effects(BodyPlayerEffect::AttackedBy {
                             victim_player: self.owner_player_id,
-                            selected_source: self.damage.last_damage_source,
+                            selected_source: self.condition.damage.last_damage_source,
                         });
                     }
                     body_fx(
@@ -437,7 +437,7 @@ impl Object {
                 self.stamp_last_damage_cpp(source, damage_type, frame, context);
                 player_effects(BodyPlayerEffect::AttackedBy {
                     victim_player: self.owner_player_id,
-                    selected_source: self.damage.last_damage_source,
+                    selected_source: self.condition.damage.last_damage_source,
                 });
             }
             body_fx(
@@ -474,10 +474,10 @@ impl Object {
                 self.stamp_last_damage_cpp(source, damage_type, frame, context);
                 player_effects(BodyPlayerEffect::AttackedBy {
                     victim_player: self.owner_player_id,
-                    selected_source: self.damage.last_damage_source,
+                    selected_source: self.condition.damage.last_damage_source,
                 });
                 if context.is_kill() {
-                    self.health.current
+                    self.active_body_ledger.health.current
                 } else {
                     typed.max(0.0)
                 }
@@ -520,10 +520,10 @@ impl Object {
                 self.stamp_last_damage_cpp(source, damage_type, frame, context);
                 player_effects(BodyPlayerEffect::AttackedBy {
                     victim_player: self.owner_player_id,
-                    selected_source: self.damage.last_damage_source,
+                    selected_source: self.condition.damage.last_damage_source,
                 });
                 if context.is_kill() {
-                    self.health.current
+                    self.active_body_ledger.health.current
                 } else {
                     amount.max(0.0)
                 }
@@ -595,11 +595,11 @@ impl Object {
         if self.status.eject_invulnerable {
             return DamageApplication::complete(false);
         }
-        let prev_health = self.health.current;
-        let max_health = if self.health.maximum > 0.0 {
-            self.health.maximum
+        let prev_health = self.active_body_ledger.health.current;
+        let max_health = if self.active_body_ledger.health.maximum > 0.0 {
+            self.active_body_ledger.health.maximum
         } else {
-            self.max_health.max(1.0)
+            self.active_body_ledger.max_health.max(1.0)
         };
 
         // C++ UndeadBody.cpp:58-68 / HighlanderBody.cpp:30-36 clamp
@@ -608,11 +608,11 @@ impl Object {
         let mut incoming = damage;
         let mut battle_bus_start_second = false;
         if self.battle_bus_should_intercept_lethal(damage_type, incoming) {
-            incoming = incoming.min((self.health.current - 1.0).max(0.0));
+            incoming = incoming.min((self.active_body_ledger.health.current - 1.0).max(0.0));
             battle_bus_start_second = true;
         }
         let mut _highlander_clamped = false;
-        if self.damage.highlander_body && !battle_bus_start_second {
+        if self.condition.damage.highlander_body && !battle_bus_start_second {
             // C++ HighlanderBody.cpp compares exactly against
             // DAMAGE_UNRESISTABLE.  DAMAGE_PENALTY is still ordinary damage
             // here, so it must leave the one-HP Highlander floor intact.
@@ -621,7 +621,7 @@ impl Object {
                 crate::game_logic::combat::DamageType::Unresistable
             );
             let (clamped, did) = crate::game_logic::host_highlander_body::highlander_clamp_damage(
-                self.health.current,
+                self.active_body_ledger.health.current,
                 incoming,
                 unres,
             );
@@ -633,7 +633,7 @@ impl Object {
 
         // C++ ActiveBody::attemptDamage (ActiveBody.cpp:329-330): after
         // subclass raw clamp, bail before armor / lastDamage / FX.
-        if self.indestructible {
+        if self.active_body_ledger.indestructible {
             if battle_bus_start_second {
                 self.start_battle_bus_second_life_with_body_fx_with_operation(
                     frame,
@@ -668,8 +668,8 @@ impl Object {
                 allow_modifier: true,
                 already_handled: false,
                 kill: context.is_kill(),
-                current_health: self.health.current,
-                indestructible: self.indestructible,
+                current_health: self.active_body_ledger.health.current,
+                indestructible: self.active_body_ledger.indestructible,
                 effectively_dead: self.status.effectively_dead,
             },
         );
@@ -689,24 +689,24 @@ impl Object {
             if plan.apply_health_change {
                 self.internal_change_health_with_body_fx(plan.health_delta, body_fx)
             } else {
-                self.body_damage_state
+                self.active_body_ledger.body_damage_state
             }
         } else {
-            self.body_damage_state
+            self.active_body_ledger.body_damage_state
         };
         // C++ MinefieldBehavior::onDamage — next mine tick syncs virtuals from HP.
-        if let Some(md) = self.mine_data.as_mut() {
+        if let Some(md) = self.effects.mine_data.as_mut() {
             md.last_synced_health = None;
         }
         // C++ onDamage chain-detonates remaining virtuals before destroyObject.
         // A >=100 hit must not mark the pad destroyed here or the tick skips it.
         let defer_mine_death = self
-            .mine_data
+            .effects.mine_data
             .as_ref()
             .is_some_and(|md| md.defers_lethal_body_destroy());
         let destroyed = if actual_damage > 0.0
             && prev_health > 0.0
-            && !self.health.is_alive()
+            && !self.active_body_ledger.health.is_alive()
             && !defer_mine_death
         {
             if !self.status.destroyed {
@@ -719,7 +719,7 @@ impl Object {
                         body_fx(object, BodyStateFx::MovementStop(request), None)
                     }),
                 );
-                self.target = None;
+                self.targeting.target = None;
             }
             true
         } else {
@@ -738,11 +738,11 @@ impl Object {
             destroyed,
             damage_type.to_store() as u32,
             crate::game_logic::host_damage_log::BodyHealthObservation {
-                current: self.health.current,
-                maximum: if self.health.maximum > 0.0 {
-                    self.health.maximum
+                current: self.active_body_ledger.health.current,
+                maximum: if self.active_body_ledger.health.maximum > 0.0 {
+                    self.active_body_ledger.health.maximum
                 } else {
-                    self.max_health.max(0.0)
+                    self.active_body_ledger.max_health.max(0.0)
                 },
             },
         );
@@ -750,7 +750,7 @@ impl Object {
         if actual_damage > 0.0 || context.is_kill() {
             player_effects(BodyPlayerEffect::AttackedBy {
                 victim_player: self.owner_player_id,
-                selected_source: self.damage.last_damage_source,
+                selected_source: self.condition.damage.last_damage_source,
             });
         }
         // CPP ActiveBody585: damage modules observe the Player notification.
@@ -762,26 +762,26 @@ impl Object {
         // fire only when health actually decreased, after armor/scalar and
         // the indestructible early-return. Armor-zero or indestructible hits
         // must not restart heal delays.
-        if self.health.current < prev_health {
-            if let Some(br) = self.healing.base_regenerate.as_mut() {
+        if self.active_body_ledger.health.current < prev_health {
+            if let Some(br) = self.condition.healing.base_regenerate.as_mut() {
                 br.mark_damaged();
             }
-            if let Some(ah) = self.healing.default_auto_heal.as_mut() {
+            if let Some(ah) = self.condition.healing.default_auto_heal.as_mut() {
                 ah.mark_damaged();
             }
         }
-        if actual_damage > 0.0 && self.health.current < prev_health {
-            if let Some(md) = self.mine_data.as_mut() {
+        if actual_damage > 0.0 && self.active_body_ledger.health.current < prev_health {
+            if let Some(md) = self.effects.mine_data.as_mut() {
                 md.on_damage_at(frame, actual_damage);
             }
         }
         // C++ PoisonedBehavior::onDamage.
-        if actual_damage > 0.0 && self.health.current < prev_health {
+        if actual_damage > 0.0 && self.active_body_ledger.health.current < prev_health {
             self.notify_poisoned_on_damage(frame, damage_type, actual_damage, death_type);
         }
         // C++ FlammableUpdate.cpp:78-100 onDamage FLAME / PARTICLE_BEAM → tryToIgnite.
         if actual_damage > 0.0
-            && self.health.current < prev_health
+            && self.active_body_ledger.health.current < prev_health
             && matches!(
                 damage_type,
                 crate::game_logic::combat::DamageType::Flame
@@ -792,7 +792,7 @@ impl Object {
             // Object's status bits after the expiration reset + timestamp.
             let can_accumulate =
                 !self.has_object_status_bit("AFLAME") && !self.has_object_status_bit("BURNED");
-            if let Some(fs) = self.damage.fire_spread.as_mut() {
+            if let Some(fs) = self.condition.damage.fire_spread.as_mut() {
                 if fs.apply_flame_damage_before_ignite(actual_damage, frame, can_accumulate) {
                     self.apply_flammable_ignite_visuals_with_body_fx(
                         context.source(),
@@ -813,7 +813,7 @@ impl Object {
                 source,
                 input_amount: incoming,
                 old_state: old_body_state,
-                health_changed: self.health.current < prev_health,
+                health_changed: self.active_body_ledger.health.current < prev_health,
                 damage_type,
                 death_type,
             }),

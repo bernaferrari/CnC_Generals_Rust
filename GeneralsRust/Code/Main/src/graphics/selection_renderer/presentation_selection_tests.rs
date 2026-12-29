@@ -25,7 +25,7 @@ fn shipped_blob_shadows_use_the_frozen_presentation_pose() {
         .expect("unit");
     if let Some(o) = logic./* Wave 950 */ host_object_mut(id) {
         o.status.selected = true;
-        o.selection_radius = 9.0;
+        o.display.selection_radius = 9.0;
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![id];
@@ -47,7 +47,7 @@ fn shipped_blob_shadows_use_the_frozen_presentation_pose() {
     logic.set_fixture_object_position(id, Vec3::new(999.0, 0.0, 999.0));
     if let Some(o) = logic.host_object_mut(id) {
         o.status.selected = false;
-        o.health.current = 1.0;
+        o.active_body_ledger.health.current = 1.0;
     }
 
     let blobs = collect_blob_shadows_from_presentation(&snap);
@@ -116,7 +116,7 @@ fn blob_shadow_anchor_follows_interp_remap() {
         .expect("unit");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.selected = true;
-        o.selection_radius = 9.0;
+        o.display.selection_radius = 9.0;
     }
     let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let base = collect_blob_shadows_from_presentation(&snap);
@@ -436,14 +436,14 @@ fn health_bar_disabled_colors_follow_cpp_held_mask() {
     game_engine::common::ini::get_global_data()
         .expect("GameData")
         .write()
-        .show_object_health = true;
+        .diagnostics.show_object_health = true;
 
     let mut logic = GameLogic::new();
     let mut template = ThingTemplate::new("HeldHealthColorUnit");
     template.set_health(100.0);
     template.add_kind_of(KindOf::Infantry);
     template.add_kind_of(KindOf::Selectable);
-    logic.templates.insert(template.name.clone(), template);
+    logic.definitions.templates.insert(template.name.clone(), template);
     let id = logic
         .create_object("HeldHealthColorUnit", Team::USA, Vec3::ZERO)
         .expect("unit");
@@ -460,8 +460,8 @@ fn health_bar_disabled_colors_follow_cpp_held_mask() {
     ] {
         let object = logic.host_object_mut(id).expect("unit");
         object.status.selected = true;
-        object.health.current = 75.0;
-        object.health.maximum = 100.0;
+        object.active_body_ledger.health.current = 75.0;
+        object.active_body_ledger.health.maximum = 100.0;
         object.status.disabled_held = held;
         object.status.disabled_freefall = freefall;
         object.status.disabled_emp = emp;
@@ -513,12 +513,12 @@ fn health_bar_packs_cpp_quads_when_gate_open() {
     t.set_health(80.0);
     t.add_kind_of(KindOf::Infantry);
     t.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("SelHpUnit".into(), t);
+    logic.definitions.templates.insert("SelHpUnit".into(), t);
     let mut other = ThingTemplate::new("HoverHpUnit");
     other.set_health(90.0);
     other.add_kind_of(KindOf::Infantry);
     other.add_kind_of(KindOf::Selectable);
-    logic.templates.insert("HoverHpUnit".into(), other);
+    logic.definitions.templates.insert("HoverHpUnit".into(), other);
     let id = logic
         .create_object("SelHpUnit", Team::USA, Vec3::new(12.0, 4.0, -7.0))
         .expect("unit");
@@ -527,13 +527,13 @@ fn health_bar_packs_cpp_quads_when_gate_open() {
         .expect("hover unit");
     if let Some(o) = logic.host_object_mut(id) {
         o.status.selected = true;
-        o.selection_radius = 6.0;
-        o.health.current = 60.0;
-        o.health.maximum = 80.0;
+        o.display.selection_radius = 6.0;
+        o.active_body_ledger.health.current = 60.0;
+        o.active_body_ledger.health.maximum = 80.0;
     }
     if let Some(o) = logic.host_object_mut(hover_id) {
-        o.health.current = 45.0;
-        o.health.maximum = 90.0;
+        o.active_body_ledger.health.current = 45.0;
+        o.active_body_ledger.health.maximum = 90.0;
     }
     let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
 
@@ -560,14 +560,14 @@ fn health_bar_packs_cpp_quads_when_gate_open() {
     // GlobalData.cpp:795 default stays FALSE only when authored).
     super::force_retail_game_data_probe_for_tests(1);
     if let Some(data) = game_engine::common::ini::get_global_data() {
-        data.write().show_object_health = false;
+        data.write().diagnostics.show_object_health = false;
     }
     assert!(pack(&snap, None).0.is_empty());
 
     // Gate open: outline (4 quads) + fill (1 quad) = 5 instances
     // x 8 floats = 40 floats for the selected unit alone.
     if let Some(data) = game_engine::common::ini::get_global_data() {
-        data.write().show_object_health = true;
+        data.write().diagnostics.show_object_health = true;
     }
     let (verts, selected_bars) = pack(&snap, None);
     assert_eq!(selected_bars, 1);
@@ -724,7 +724,7 @@ fn health_bar_packs_cpp_quads_when_gate_open() {
     // falls open to the shipped `ShowObjectHealth = Yes`
     // (GameData.ini:25 / INIZH GameData.ini:31835).
     if let Some(data) = game_engine::common::ini::get_global_data() {
-        data.write().show_object_health = false;
+        data.write().diagnostics.show_object_health = false;
     }
     super::force_retail_game_data_probe_for_tests(2);
     assert_eq!(
@@ -736,7 +736,7 @@ fn health_bar_packs_cpp_quads_when_gate_open() {
     // Restore shared state for other tests.
     super::force_retail_game_data_probe_for_tests(0);
     if let Some(data) = game_engine::common::ini::get_global_data() {
-        data.write().show_object_health = false;
+        data.write().diagnostics.show_object_health = false;
     }
 }
 

@@ -142,7 +142,7 @@ fn world_with_roster(
     let source = game
         .host_objects()
         .registered_values()
-        .find(|object| object.name == "OwnedCaster")
+        .find(|object| object.identity.name == "OwnedCaster")
         .unwrap()
         .id;
     assert!(
@@ -150,13 +150,13 @@ fn world_with_roster(
             .host_object(source)
             .unwrap()
             .get_template()
-            .special_power_modules
+            .powers.special_power_modules
             .is_empty(),
         "authored caster must have its special-power module"
     );
-    game.host_object_mut(source).unwrap().secondary_weapon = Some(
+    game.host_object_mut(source).unwrap().armament.secondary_weapon = Some(Box::new(
         generals_main::game_logic::host_missile_defender::missile_defender_laser_guided_weapon(),
-    );
+    ));
     game.host_object_mut(source)
         .unwrap()
         .set_special_power_ready_seconds(
@@ -245,7 +245,7 @@ fn team_sighting_hook_uses_receiving_map_status() {
         (&mut large, peer),
         (&mut both_off, third),
     ] {
-        world.host_object_mut(id).unwrap().vision.vision_range = 100.0;
+        world.host_object_mut(id).unwrap().sensors.vision.vision_range = 100.0;
     }
     let initial_small = small.get_player(1).unwrap().resources.supplies;
     let initial_large = large.get_player(1).unwrap().resources.supplies;
@@ -282,8 +282,8 @@ fn team_sighting_hook_requires_strictly_inside_vision_range() {
     let (mut edge, source, _) = world_with_target(edge_root.path(), 20, true, target_position);
     let (mut inside, peer, _) = world_with_target(inside_root.path(), 20, true, target_position);
     assert_eq!(source, peer);
-    edge.host_object_mut(source).unwrap().vision.vision_range = 20.0;
-    inside.host_object_mut(peer).unwrap().vision.vision_range = 20.01;
+    edge.host_object_mut(source).unwrap().sensors.vision.vision_range = 20.0;
+    inside.host_object_mut(peer).unwrap().sensors.vision.vision_range = 20.01;
     let edge_before = edge.get_player(1).unwrap().resources.supplies;
     let inside_before = inside.get_player(1).unwrap().resources.supplies;
     inside.update();
@@ -347,7 +347,7 @@ fn team_garrison_skips_infantry_without_ai_before_consuming_slot() {
     let non_ai = game
         .host_objects()
         .registered_values()
-        .find(|object| object.name == "NoAiMember")
+        .find(|object| object.identity.name == "NoAiMember")
         .unwrap()
         .id;
     assert!(!game.host_object(non_ai).unwrap().has_ai_update_interface());
@@ -356,8 +356,8 @@ fn team_garrison_skips_infantry_without_ai_before_consuming_slot() {
         .create_object_for_player("OwnedNearestGarrison", 1, glam::Vec3::new(80.0, 0.0, 80.0))
         .unwrap();
     execute_garrison(&mut game, true);
-    assert_eq!(game.host_object(non_ai).unwrap().target, None);
-    assert_eq!(game.host_object(source).unwrap().target, Some(building));
+    assert_eq!(game.host_object(non_ai).unwrap().targeting.target, None);
+    assert_eq!(game.host_object(source).unwrap().targeting.target, Some(building));
 }
 
 #[test]
@@ -373,14 +373,14 @@ fn named_garrison_does_not_order_infantry_without_ai() {
     let non_ai = game
         .host_objects()
         .registered_values()
-        .find(|object| object.name == "NoAiMember")
+        .find(|object| object.identity.name == "NoAiMember")
         .unwrap()
         .id;
     assert!(!game.host_object(non_ai).unwrap().has_ai_update_interface());
     game.create_object_for_player("OwnedNearestGarrison", 1, glam::Vec3::new(80.0, 0.0, 80.0))
         .unwrap();
     execute_garrison_for(&mut game, false, "NoAiMember");
-    assert_eq!(game.host_object(non_ai).unwrap().target, None);
+    assert_eq!(game.host_object(non_ai).unwrap().targeting.target, None);
 }
 
 #[test]
@@ -408,19 +408,19 @@ fn named_and_team_garrison_use_receiving_map_status() {
         );
         execute_garrison(&mut large, by_team);
         assert_eq!(
-            large.host_object(peer).unwrap().target,
+            large.host_object(peer).unwrap().targeting.target,
             Some(large_building),
             "positive on-map case, team={by_team}"
         );
         execute_garrison(&mut small, by_team);
         assert_eq!(
-            small.host_object(source).unwrap().target,
+            small.host_object(source).unwrap().targeting.target,
             None,
             "mixed map status, team={by_team}"
         );
         execute_garrison(&mut both_off, by_team);
         assert_eq!(
-            both_off.host_object(third).unwrap().target,
+            both_off.host_object(third).unwrap().targeting.target,
             Some(off_building),
             "positive off-map case, team={by_team}"
         );
@@ -449,10 +449,10 @@ fn named_and_team_garrison_use_different_capacity_rules() {
     }
     assert_eq!(ids[0], ids[1]);
     execute_garrison(&mut team, true);
-    assert_eq!(team.host_object(team_unit).unwrap().target, Some(ids[1].2));
+    assert_eq!(team.host_object(team_unit).unwrap().targeting.target, Some(ids[1].2));
     execute_garrison(&mut named, false);
     assert_eq!(
-        named.host_object(named_unit).unwrap().target,
+        named.host_object(named_unit).unwrap().targeting.target,
         Some(ids[0].1)
     );
 }
@@ -488,17 +488,17 @@ fn team_garrison_observes_controlling_player_relationships() {
     assert_eq!(target_ids[0], target_ids[2]);
     execute_garrison(&mut neutral, true);
     assert_eq!(
-        neutral.host_object(third).unwrap().target,
+        neutral.host_object(third).unwrap().targeting.target,
         Some(target_ids[2].0)
     );
     execute_garrison(&mut enemy, true);
     assert_eq!(
-        enemy.host_object(source).unwrap().target,
+        enemy.host_object(source).unwrap().targeting.target,
         Some(target_ids[0].1)
     );
     execute_garrison(&mut ally, true);
     assert_eq!(
-        ally.host_object(peer).unwrap().target,
+        ally.host_object(peer).unwrap().targeting.target,
         Some(target_ids[1].1)
     );
 }
@@ -536,16 +536,16 @@ fn team_garrison_neutral_target_must_be_empty() {
         // Construct an occupied container in both directions; the selection
         // being tested must observe the count before issuing a new order.
         assert!(game.host_object_mut(near).unwrap().add_occupant(occupant));
-        game.host_object_mut(near).unwrap().passengers.player_who_entered = Some(owner_id);
-        game.host_object_mut(occupant).unwrap().contained_by = Some(near);
+        game.host_object_mut(near).unwrap().transit.passengers.player_who_entered = Some(owner_id);
+        game.host_object_mut(occupant).unwrap().transit.contained_by = Some(near);
         targets.push((near, far));
     }
     assert_eq!(targets[0], targets[1]);
     execute_garrison(&mut own, true);
-    assert_eq!(own.host_object(source).unwrap().target, Some(targets[0].0));
+    assert_eq!(own.host_object(source).unwrap().targeting.target, Some(targets[0].0));
     execute_garrison(&mut neutral, true);
     assert_eq!(
-        neutral.host_object(peer).unwrap().target,
+        neutral.host_object(peer).unwrap().targeting.target,
         Some(targets[1].1)
     );
 }

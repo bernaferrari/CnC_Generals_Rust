@@ -9,14 +9,14 @@ fn drawable_camo_stealth_look_survives_snapshot_restore() {
     template
         .add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::Selectable);
-    source.templates.insert("CamoDrawableSnap".into(), template);
+    source.definitions.templates.insert("CamoDrawableSnap".into(), template);
     let id = source
         .create_object("CamoDrawableSnap", Team::GLA, glam::Vec3::ZERO)
         .expect("create");
     {
         let obj = source./* Wave 950 */ host_object_mut(id).expect("obj");
         // HostCamoStealthLook::VisibleDetected = 3
-        obj.appearance.camo_stealth_look = 3;
+        obj.display.appearance.camo_stealth_look = 3;
         obj.status.stealthed = true;
         obj.status.detected = true;
     }
@@ -29,12 +29,12 @@ fn drawable_camo_stealth_look_survives_snapshot_restore() {
     assert!(obj_snap.status.detected);
 
     let mut restored = GameLogic::new();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snap, &mut restored)
         .expect("restore");
     let obj = restored.host_object(id).expect("restored obj");
-    assert_eq!(obj.appearance.camo_stealth_look, 3);
+    assert_eq!(obj.display.appearance.camo_stealth_look, 3);
     assert!(obj.status.stealthed);
     assert!(obj.status.detected);
 }
@@ -47,12 +47,12 @@ fn stealth_detection_expires_frame_survives_snapshot_and_clears_detected() {
     template
         .add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Selectable);
-    template.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
+    template.stealth.stealth_update = Some(crate::game_logic::object::StealthUpdateData {
         stealth_delay_frames: 0,
         ..Default::default()
     });
     source
-        .templates
+        .definitions.templates
         .insert("StealthExpirySnap".into(), template);
     let id = source
         .create_object("StealthExpirySnap", Team::GLA, glam::Vec3::ZERO)
@@ -61,8 +61,8 @@ fn stealth_detection_expires_frame_survives_snapshot_and_clears_detected() {
         let obj = source.host_object_mut(id).expect("obj");
         obj.status.stealthed = true;
         obj.status.detected = true;
-        obj.stealth_update.detection_expires_frame = 100;
-        obj.stealth_update.allowed_frame = 80;
+        obj.sensors.stealth_update.detection_expires_frame = 100;
+        obj.sensors.stealth_update.allowed_frame = 80;
     }
 
     let builder = SnapshotBuilder::new();
@@ -74,20 +74,20 @@ fn stealth_detection_expires_frame_survives_snapshot_and_clears_detected() {
     assert!(obj_snap.status.stealthed);
 
     let mut restored = GameLogic::new();
-    restored.templates = source.templates.clone();
+    restored.definitions.templates = source.definitions.templates.clone();
     builder
         .restore_from_snapshot(&snap, &mut restored)
         .expect("restore");
     {
         let obj = restored.host_object(id).expect("restored obj");
-        assert_eq!(obj.stealth_update.detection_expires_frame, 100);
-        assert_eq!(obj.stealth_update.allowed_frame, 80);
+        assert_eq!(obj.sensors.stealth_update.detection_expires_frame, 100);
+        assert_eq!(obj.sensors.stealth_update.allowed_frame, 80);
         assert!(obj.status.detected);
         assert!(obj.status.stealthed);
     }
 
     // Before expiry: DETECTED must hold (C++ `m_detectionExpiresFrame > now`).
-    restored.frame = 99;
+    restored.timing.frame = 99;
     restored.update_stealth_and_detection().unwrap();
     {
         let obj = restored.host_object(id).expect("pre-expiry");
@@ -95,11 +95,11 @@ fn stealth_detection_expires_frame_survives_snapshot_and_clears_detected() {
             obj.status.detected,
             "DETECTED must hold before expiry frame"
         );
-        assert_eq!(obj.stealth_update.detection_expires_frame, 100);
+        assert_eq!(obj.sensors.stealth_update.detection_expires_frame, 100);
     }
 
     // At expiry: host gate `frame >= detection_expires_frame` clears DETECTED.
-    restored.frame = 100;
+    restored.timing.frame = 100;
     restored.update_stealth_and_detection().unwrap();
     let obj = restored.host_object(id).expect("post-expiry");
     assert!(
@@ -110,7 +110,7 @@ fn stealth_detection_expires_frame_survives_snapshot_and_clears_detected() {
         obj.status.stealthed,
         "stealth remains after detection expires"
     );
-    assert_eq!(obj.stealth_update.detection_expires_frame, 100);
+    assert_eq!(obj.sensors.stealth_update.detection_expires_frame, 100);
 }
 
 #[test]
@@ -131,8 +131,8 @@ fn popup_and_host_write_versioned_archive_and_restore_authority() {
         .expect("create");
     {
         let obj = source.host_object_mut(id).expect("obj");
-        obj.health.current = 77.0;
-        obj.health.maximum = 200.0;
+        obj.active_body_ledger.health.current = 77.0;
+        obj.active_body_ledger.health.maximum = 200.0;
     }
 
     let info = SaveGameInfo {

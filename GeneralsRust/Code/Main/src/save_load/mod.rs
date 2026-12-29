@@ -238,7 +238,7 @@ pub(crate) fn localized_save_edit_description(
         #[cfg(feature = "game_client")]
         {
             if let Some(data) = game_engine::common::ini::ini_game_data::get_global_data() {
-                let name = data.read().map_name.clone();
+                let name = data.read().files.map_name.clone();
                 if !name.trim().is_empty() {
                     return normalize_default_save_description_from_map_name(name);
                 }

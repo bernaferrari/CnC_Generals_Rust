@@ -80,7 +80,7 @@ impl super::GameLogic {
     pub(crate) fn complete_presentation_observations(&mut self) {
         let _ = self.feedback.health_events.drain_for_host_boundary();
         self.events.attack_events.complete_boundary();
-        self.combat_system.fire_sound_loop_events.complete_boundary();
+        self.weapons.combat_system.fire_sound_loop_events.complete_boundary();
         let _ = self.feedback.movement_events.drain_for_host_boundary();
         self.events.ownership_events.complete_boundary();
         self.events.production_events.complete_boundary();

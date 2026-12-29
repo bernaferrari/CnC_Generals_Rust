@@ -10,21 +10,21 @@ fn world(ground: f32) -> GameLogic {
         height,
         &vec![ground; (width * height) as usize]
     ));
-    world.session_view.target = Vec3::new(0., 30., 0.);
+    world.view.session_view.target = Vec3::new(0., 30., 0.);
     world
-        .session_view
+        .view.session_view
         .camera
         .native_camera
         .initialize_map(ground, 400., 37.5, 12.);
     world
-        .session_view
+        .view.session_view
         .camera
         .native_camera
         .set_height(650., 10., 1000.);
-    world.session_view.camera.camera_yaw_radians = 0.75;
-    world.session_view.camera.camera_fx_pitch = 1.25;
-    world.session_view.impulse.offset = Vec3::new(3., 7., -5.);
-    world.session_view.commit_orbit_pose();
+    world.view.session_view.camera.camera_yaw_radians = 0.75;
+    world.view.session_view.camera.camera_fx_pitch = 1.25;
+    world.view.session_view.impulse.offset = Vec3::new(3., 7., -5.);
+    world.view.session_view.commit_orbit_pose();
     world
 }
 
@@ -33,12 +33,12 @@ fn completed_audio_observation_uses_receiving_hag_fx_heading_and_raw_ground() {
     let receiving = world(17.);
     let mut peer = world(91.);
     let before =
-        generals_save::codec::encode(&SessionCameraState::capture(&receiving.session_view.camera))
+        generals_save::codec::encode(&SessionCameraState::capture(&receiving.view.session_view.camera))
             .unwrap();
-    let completed_eye = receiving.session_view.camera.camera_position;
+    let completed_eye = receiving.view.session_view.camera.camera_position;
     for frame in 0..120 {
-        peer.session_view.camera.camera_yaw_radians = frame as f32;
-        peer.session_view.commit_orbit_pose();
+        peer.view.session_view.camera.camera_yaw_radians = frame as f32;
+        peer.view.session_view.commit_orbit_pose();
         let peer_view = CompletedAudioView::capture(&peer);
         assert_eq!(peer_view.listener.ground_height, 91.);
         let view = CompletedAudioView::capture(&receiving);
@@ -68,7 +68,7 @@ fn completed_audio_observation_uses_receiving_hag_fx_heading_and_raw_ground() {
         assert!(audio.get_listener_position().x.is_finite());
     }
     assert_eq!(
-        generals_save::codec::encode(&SessionCameraState::capture(&receiving.session_view.camera))
+        generals_save::codec::encode(&SessionCameraState::capture(&receiving.view.session_view.camera))
             .unwrap(),
         before,
         "observation cannot advance HAG, shake or saved camera state"

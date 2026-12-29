@@ -141,7 +141,7 @@ fn snapshot_scan_matches_live_scan_across_mixed_rosters() {
         Some(2),
     );
     if let Some(o) = logic.host_object_mut(defector) {
-        o.interactions.defection_helper = Some(crate::game_logic::host_defection_helper::HostDefectionHelperData {
+        o.abilities.interactions.defection_helper = Some(crate::game_logic::host_defection_helper::HostDefectionHelperData {
             undetected_defector: true,
             ..Default::default()
         });
@@ -223,7 +223,7 @@ fn snapshot_scan_matches_live_scan_across_mixed_rosters() {
 #[test]
 fn dense_battle_finds_the_only_in_range_enemy_of_a_crowded_owner() {
     let mut world = GameLogic::new();
-    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    world.rules.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     let mut friend = Player::new(1, Team::USA, "Sentry", true);
     friend.alliance_team = 0;
     let mut foe = Player::new(2, Team::GLA, "Raiders", false);
@@ -242,7 +242,7 @@ fn dense_battle_finds_the_only_in_range_enemy_of_a_crowded_owner() {
     }
     let snapshot = super::enemy_scan::MoodScanSnapshot::build(&world);
     for frame in 0..65 {
-        world.frame = frame;
+        world.timing.frame = frame;
         for roster in [Some(&snapshot), None] {
             assert_eq!(world.scan_enemy(hunter, 40., 0, None, roster), Some(scout), "frame {frame}");
         }

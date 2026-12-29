@@ -11,7 +11,7 @@ fn world() -> GameLogic {
 
 fn queue_permanent_reveal(world: &GameLogic, player: u32) {
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -41,7 +41,7 @@ fn named_map_shroud_mutates_only_the_receiving_world() {
 
     assert!(
         owner
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .unwrap()
@@ -50,7 +50,7 @@ fn named_map_shroud_mutates_only_the_receiving_world() {
             .is_empty()
     );
     assert_eq!(
-        peer.world_services
+        peer.services.world_services
             .shroud()
             .lock()
             .unwrap()
@@ -86,7 +86,7 @@ fn unnamed_map_shroud_targets_human_players_only() {
     }
 
     let pending = owner
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()
@@ -114,13 +114,13 @@ fn map_reveal_operations_mutate_only_the_receiving_world() {
         );
 
         let owner_state = owner
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .unwrap()
             .snapshot_state();
         let peer_state = peer
-            .world_services
+            .services.world_services
             .shroud()
             .lock()
             .unwrap()
@@ -162,13 +162,13 @@ fn map_shroud_resolves_script_player_aliases_in_the_receiving_world() {
         crate::game_logic::Player::new(4, crate::game_logic::Team::USA, "ThePlayer", true)
             .with_script_identity(THE_PLAYER),
     );
-    owner.ai_manager.add_ai_player(
+    owner.behavior.ai_manager.add_ai_player(
         2,
         crate::game_logic::Team::China,
         crate::ai::AIDifficulty::Medium,
     );
     owner
-        .ai_manager
+        .behavior.ai_manager
         .ai_players
         .get_mut(&2)
         .unwrap()
@@ -224,7 +224,7 @@ fn map_shroud_resolves_script_player_aliases_in_the_receiving_world() {
 
 fn pending_reveals(world: &GameLogic) -> Vec<u32> {
     world
-        .world_services
+        .services.world_services
         .shroud()
         .lock()
         .unwrap()

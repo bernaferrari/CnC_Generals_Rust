@@ -41,16 +41,16 @@ impl GameLogic {
         if ids.is_empty() {
             return;
         }
-        let epoch = self.visual_world_epoch;
+        let epoch = self.view.visual_world_epoch;
         let mut clearing = Vec::new();
         for id in ids {
-            if self.visual_world_epoch != epoch {
+            if self.view.visual_world_epoch != epoch {
                 return;
             }
             let Some(object) = self.objects.get(&id).filter(|object| object.is_disabled()) else {
                 continue;
             };
-            let birth = object.visual_object_generation;
+            let birth = object.display.visual_object_generation;
             self.expire_object_disable_deadlines(id, birth, epoch, &mut clearing);
             if self.spawn_identity_matches(id, birth, epoch) {
                 self.admit_host_radar_provider_with_effects(id, effects);
@@ -67,16 +67,16 @@ impl GameLogic {
     ) {
         let mut remaining = TIMED_DISABLE_ORDER.into_iter();
         loop {
-            if self.visual_world_epoch != epoch {
+            if self.view.visual_world_epoch != epoch {
                 return;
             }
             let Some(object) = self.objects.get(&id)
-                .filter(|object| object.visual_object_generation == birth)
+                .filter(|object| object.display.visual_object_generation == birth)
             else {
                 return;
             };
             let Some(effect) = remaining.find(|&effect| {
-                object.timed_disable_expires_at(effect, self.frame)
+                object.timed_disable_expires_at(effect, self.timing.frame)
             }) else {
                 return;
             };
@@ -97,7 +97,7 @@ impl GameLogic {
         if clearing.contains(&key) {
             return;
         }
-        let epoch = self.visual_world_epoch;
+        let epoch = self.view.visual_world_epoch;
         let (birth, deadline) = {
             let Some(object) = self.objects.get_mut(&id) else {
                 return;
@@ -109,7 +109,7 @@ impl GameLogic {
             if effect != TimedDisable::Held {
                 object.pause_authored_powers_for_disable(false);
             }
-            (object.visual_object_generation, deadline)
+            (object.display.visual_object_generation, deadline)
         };
         if deadline == game_engine::common::game_common::FOREVER
             && let Some(rider) = self.containment_disable_rider(id)
@@ -125,7 +125,7 @@ impl GameLogic {
             .objects
             .get(&id)
             .filter(|object| object.is_spawns_are_the_weapons())
-            .map(|object| object.spawn_behavior.child_births())
+            .map(|object| object.life.spawn_behavior.child_births())
             .unwrap_or_default();
         if !children.is_empty() {
             clearing.push(key);
@@ -134,7 +134,7 @@ impl GameLogic {
                     break;
                 }
                 let still_child = self.host_object(id).is_some_and(|parent| {
-                    parent.spawn_behavior.contains_child(child, &child_birth)
+                    parent.life.spawn_behavior.contains_child(child, &child_birth)
                 });
                 if still_child && self.spawn_identity_matches(child, child_birth, epoch) {
                     self.clear_owned_timed_disable(child, effect, clearing);

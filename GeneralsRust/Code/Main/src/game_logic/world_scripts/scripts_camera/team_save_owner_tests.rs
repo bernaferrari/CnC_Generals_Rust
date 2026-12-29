@@ -17,7 +17,7 @@ fn roster(world: &mut GameLogic, first: ObjectId, second: ObjectId, reversed: bo
     // automatically admitted default teams before assigning saved instances.
     for member in [first, second] {
         if let Some(object) = world.host_object_mut(member) {
-            object.team_instance_name = "SavedRoster".into();
+            object.identity.team_instance_name = "SavedRoster".into();
         }
     }
     let mut factory = world.team_factory.lock().unwrap();
@@ -117,17 +117,17 @@ fn a_loaded_game_keeps_its_team_instances_in_their_order() {
     );
     drop(factory);
     assert_eq!(
-        loaded.host_object(first).unwrap().team_instance_id,
+        loaded.host_object(first).unwrap().identity.team_instance_id,
         Some(90)
     );
     assert_eq!(
-        loaded.host_object(second).unwrap().team_instance_id,
+        loaded.host_object(second).unwrap().identity.team_instance_id,
         Some(10)
     );
     // Re-admission of the older sibling must not resolve the newer sibling by name.
     loaded.activate_team_for_host_object(second);
     assert_eq!(
-        loaded.host_object(second).unwrap().team_instance_id,
+        loaded.host_object(second).unwrap().identity.team_instance_id,
         Some(10)
     );
     let factory = loaded.team_factory.lock().unwrap();
@@ -157,7 +157,7 @@ fn a_loaded_game_keeps_its_team_instances_in_their_order() {
     source.execute_team_guard_script_for_test("SavedRoster");
     assert_guarded(&source, second, first);
     assert_eq!(
-        loaded.host_object(second).unwrap().team_instance_name,
+        loaded.host_object(second).unwrap().identity.team_instance_name,
         "SavedRoster"
     );
 }
@@ -291,7 +291,7 @@ fn rejected_missing_map_definition_leaves_running_owner_unchanged() {
         .create_world_snapshot(&source)
         .unwrap();
     let (mut live, _, _) = world();
-    live.frame = 543;
+    live.timing.frame = 543;
     live.set_fixture_object_position(first, Vec3::new(123.0, 0.0, 456.0));
     let before = live.host_object(first).unwrap().get_position();
     assert!(
@@ -299,7 +299,7 @@ fn rejected_missing_map_definition_leaves_running_owner_unchanged() {
             .restore_from_snapshot(&snapshot, &mut live)
             .is_err()
     );
-    assert_eq!(live.frame, 543);
+    assert_eq!(live.timing.frame, 543);
     assert_eq!(live.host_object(first).unwrap().get_position(), before);
     assert!(
         live.team_factory

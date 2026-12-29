@@ -6,8 +6,8 @@ use crate::game_logic::host_topple::{crusher_can_topple, is_topple_capable_templ
 pub(super) fn collidable(o: &Object, frame: u32) -> bool {
     !o.status.no_collisions
         && !o.is_kind_of(KindOf::NoCollide)
-        && o.contained_by.is_none()
-        && frame >= o.collision.ignore_collisions_until_frame
+        && o.transit.contained_by.is_none()
+        && frame >= o.motion.collision.ignore_collisions_until_frame
         && !o.fallen_trunk()
 }
 
@@ -32,8 +32,8 @@ pub(super) fn solid_pair(o: &Object, other: &Object, frame: u32) -> bool {
 
 pub(super) fn pair_allowed(o: &Object, other: &Object) -> bool {
     o.id != other.id
-        && o.blocking.ignored_obstacle_id != Some(other.id)
-        && other.blocking.ignored_obstacle_id != Some(o.id)
+        && o.motion.blocking.ignored_obstacle_id != Some(other.id)
+        && other.motion.blocking.ignored_obstacle_id != Some(o.id)
         && !o.is_ignoring_collisions_with(other.id)
         && !other.is_ignoring_collisions_with(o.id)
         && !o.slips_past(other)
@@ -54,16 +54,16 @@ pub(super) fn free_flight(o: &Object) -> bool {
         && !o.is_disabled()
         && !o.is_parachuting()
         && !o.is_kind_of(KindOf::Immobile)
-        && o.chinook_ai
+        && o.aircraft.chinook_ai
             .as_ref()
             .is_none_or(|ai| ai.flight_status == generals_sim::chinook::ChinookFlightStatus::Flying)
-        && !o.jet_ai.taxi_to_takeoff
-        && o.jet_ai.rtb_landing_phase == 0
-        && !o.jet_ai.takeoff_in_progress
-        && !o.jet_ai.landing_in_progress
-        && !o.locomotor.precise_z_pos
-        && o.collision.allow_collide_force
-        && o.get_position().y > o.surface.ground_height + 0.05
+        && !o.aircraft.jet_ai.taxi_to_takeoff
+        && o.aircraft.jet_ai.rtb_landing_phase == 0
+        && !o.aircraft.jet_ai.takeoff_in_progress
+        && !o.aircraft.jet_ai.landing_in_progress
+        && !o.motion.locomotor.precise_z_pos
+        && o.motion.collision.allow_collide_force
+        && o.get_position().y > o.motion.surface.ground_height + 0.05
 }
 
 pub(super) fn can_run_over(world: &GameLogic, a: &Object, b: &Object) -> bool {
@@ -92,7 +92,7 @@ impl GroundRole {
         }
         if o.is_kind_of(KindOf::Vehicle) || o.road_chassis() {
             Some(Self::Vehicle)
-        } else if matches!(o.locomotor.loco_appearance, LocomotorAppearance::LegsTwo)
+        } else if matches!(o.motion.locomotor.loco_appearance, LocomotorAppearance::LegsTwo)
             && o.is_kind_of(KindOf::Infantry)
         {
             Some(Self::Walker)
@@ -104,7 +104,7 @@ impl GroundRole {
     pub(super) fn active(o: &Object) -> Option<Self> {
         let role = Self::of(o)?;
         if (role == Self::Vehicle && !o.road_chassis())
-            || o.navigation.allow_invalid_position
+            || o.motion.navigation.allow_invalid_position
             || o.is_parachuting()
             || !o.is_alive()
             || o.is_disabled()
@@ -117,7 +117,7 @@ impl GroundRole {
 }
 
 pub(super) fn separate_traffic(world: &GameLogic, a: &Object, b: &Object) -> bool {
-    a.pathfind_layer == b.pathfind_layer && !can_run_over(world, a, b) && !can_run_over(world, b, a)
+    a.motion.pathfind_layer == b.motion.pathfind_layer && !can_run_over(world, a, b) && !can_run_over(world, b, a)
 }
 
 /// A hull never waits for a man in its way: he is the one who moves.
@@ -142,22 +142,22 @@ pub(super) fn wreck_response(driver: &Object, wreck: &Object) -> Option<Response
     if !(wreck.is_kind_of(KindOf::Hulk)
         || (wreck.is_kind_of(KindOf::Vehicle) && !wreck.is_alive()))
         || wreck.is_kind_of(KindOf::Aircraft)
-        || wreck.contained_by.is_some()
-        || driver.pathfind_layer != wreck.pathfind_layer
+        || wreck.transit.contained_by.is_some()
+        || driver.motion.pathfind_layer != wreck.motion.pathfind_layer
         || !pair_allowed(driver, wreck)
         || GroundRole::of(driver).is_none()
         || !driver.is_alive()
-        || (wreck.get_position().y - wreck.surface.ground_height).abs() > 1.5
+        || (wreck.get_position().y - wreck.motion.surface.ground_height).abs() > 1.5
     {
         return None;
     }
-    if driver.fed_up() || wreck.front_crushed && wreck.back_crushed && wreck.status.no_collisions {
+    if driver.fed_up() || wreck.active_body_ledger.front_crushed && wreck.active_body_ledger.back_crushed && wreck.status.no_collisions {
         return Some(Response::Pass);
     }
-    let heavy = driver.locomotor.loco_appearance == LocomotorAppearance::Treads
-        || driver.collision.crusher_level >= 2;
+    let heavy = driver.motion.locomotor.loco_appearance == LocomotorAppearance::Treads
+        || driver.motion.collision.crusher_level >= 2;
     if heavy && !driver.is_disabled() && !driver.status.no_collisions
-        && (driver.get_position().y - driver.surface.ground_height).abs() < 0.5
+        && (driver.get_position().y - driver.motion.surface.ground_height).abs() < 0.5
     {
         Some(Response::Touch(ContactPhase::Approach))
     } else {
@@ -166,8 +166,8 @@ pub(super) fn wreck_response(driver: &Object, wreck: &Object) -> Option<Response
 }
 
 pub(super) fn flatten_wreck(wreck: &mut Object) {
-    wreck.front_crushed = true;
-    wreck.back_crushed = true;
+    wreck.active_body_ledger.front_crushed = true;
+    wreck.active_body_ledger.back_crushed = true;
     wreck.retire_death_shell();
 }
 
@@ -198,7 +198,7 @@ impl TravelRules {
             && o.is_kind_of(KindOf::Vehicle)
             && !o.is_kind_of(KindOf::Aircraft)
             && o.is_alive()
-            && o.collision.crusher_level > 0
+            && o.motion.collision.crusher_level > 0
             && !o.status.disabled_unmanned
             && !o.is_disabled();
         Self {
@@ -241,15 +241,15 @@ impl TravelRules {
         if other.is_kind_of(KindOf::Structure) || self.flight(other) {
             return Response::Block;
         }
-        if o.pathfind_layer != other.pathfind_layer {
+        if o.motion.pathfind_layer != other.motion.pathfind_layer {
             return Response::Pass;
         }
         if self.overrun && GroundRole::of(other) == Some(GroundRole::Walker) && world.may_ram(o, other) {
             return Response::Pass;
         }
         if self.overrun {
-            let topple = crusher_can_topple(o.collision.crusher_level)
-                && other.collapse.topple_data.as_ref().map_or_else(
+            let topple = crusher_can_topple(o.motion.collision.crusher_level)
+                && other.display.collapse.topple_data.as_ref().map_or_else(
                     || other.plays(crate::game_logic::Role::Topples),
                     |data| data.is_able_to_be_toppled(),
                 );
@@ -257,14 +257,14 @@ impl TravelRules {
                 return Response::Touch(ContactPhase::Approach);
             }
             if can_run_over(world, o, other) {
-                return Response::Touch(if other.collision.has_squish_collide && !other.is_kind_of(KindOf::Vehicle) {
+                return Response::Touch(if other.motion.collision.has_squish_collide && !other.is_kind_of(KindOf::Vehicle) {
                     ContactPhase::Approach
                 } else {
                     ContactPhase::PastCenter
                 });
             }
         }
-        if !self.fast && world.motion_rules.enhanced() && shoulders_aside(o, other) {
+        if !self.fast && world.rules.motion_rules.enhanced() && shoulders_aside(o, other) {
             return Response::Pass;
         }
         // A light chassis cannot drive through a parked heavy just

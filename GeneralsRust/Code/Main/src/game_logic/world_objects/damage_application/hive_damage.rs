@@ -23,7 +23,7 @@ impl GameLogic {
                 return Ok(None);
             };
             (
-                parent.template_name.clone(),
+                parent.identity.template_name.clone(),
                 parent.is_kind_of(crate::game_logic::KindOf::SpawnsAreTheWeapons),
             )
         };
@@ -37,7 +37,7 @@ impl GameLogic {
         let authored_hive_body = parent
             .thing()
             .template
-            .receiving_object_definition
+            .modules.receiving_object_definition
             .as_ref()
             .map(|definition| {
                 definition
@@ -63,7 +63,7 @@ impl GameLogic {
         // else the Contain module's riders; neither means ordinary Body.
         let spawn_roster = GameLogic::supports_spawn_behavior_child_roster(parent);
         if !spawn_roster
-            && parent.thing().template.contain_module.kind
+            && parent.thing().template.transport.contain_module.kind
                 == crate::game_logic::ContainModuleKind::None
         {
             return Ok(None);
@@ -92,7 +92,7 @@ impl GameLogic {
             let Some(child_before) = self
                 .objects
                 .get(&child_id)
-                .map(|child| child.health.current)
+                .map(|child| child.active_body_ledger.health.current)
             else {
                 return Ok(None);
             };
@@ -125,12 +125,12 @@ impl GameLogic {
             let child_alive = self
                 .objects
                 .get(&child_id)
-                .is_some_and(|child| child.health.is_alive());
+                .is_some_and(|child| child.active_body_ledger.health.is_alive());
             let child_on_die_started = self
                 .objects
                 .get(&child_id)
                 .is_some_and(|child| child.status.on_die_started);
-            self.combat_system.note_kill_for_on_die(
+            self.weapons.combat_system.note_kill_for_on_die(
                 child_id,
                 child_before,
                 child_result.destroyed,
@@ -142,7 +142,7 @@ impl GameLogic {
             {
                 let _ = child.apply_shock_wave_impulse_with_operation(
                     force,
-                    self.frame,
+                    self.timing.frame,
                     &mut effects.reborrow_for_world(
                         &mut self.partition_manager,
                         &self.host_trigger_world,
@@ -150,7 +150,7 @@ impl GameLogic {
                     ),
                 );
             }
-            self.combat_system.queue_under_attack_if_dealt(
+            self.weapons.combat_system.queue_under_attack_if_dealt(
                 child_id,
                 damage_type,
                 child_result.actual_damage_dealt,
@@ -183,7 +183,7 @@ impl GameLogic {
             let children = self
                 .objects
                 .get(&victim_id)
-                .map(|parent| parent.spawn_behavior.child_births())
+                .map(|parent| parent.life.spawn_behavior.child_births())
                 .unwrap_or_default();
             for (child_id, birth) in &children {
                 let Some(child) = self.objects.get(child_id) else {
@@ -239,13 +239,13 @@ fn hive_damage_policy(
     if parent
         .thing()
         .template
-        .receiving_object_definition
+        .modules.receiving_object_definition
         .is_some()
     {
         let data = parent
             .thing()
             .template
-            .receiving_client_template
+            .draw.receiving_client_template
             .as_ref()
             .and_then(|receiving| {
                 receiving.behavior_modules().iter().find(|entry| {

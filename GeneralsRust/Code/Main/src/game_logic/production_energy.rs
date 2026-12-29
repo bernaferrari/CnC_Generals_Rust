@@ -16,39 +16,39 @@ pub(crate) struct PowerBarDefinitions {
 }
 impl super::GameLogic {
     pub(crate) fn admit_power_bar_base(&mut self, rules: PowerBarRules) {
-        self.map_definitions.power_bar_definitions = PowerBarDefinitions {
+        self.definitions.map_definitions.power_bar_definitions = PowerBarDefinitions {
             base: rules,
             effective: rules,
         };
     }
     /// Effective GameData/Map.ini/Solo.ini parameters for this world's UI.
     pub fn power_bar_rules(&self) -> PowerBarRules {
-        self.map_definitions.power_bar_definitions.effective
+        self.definitions.map_definitions.power_bar_definitions.effective
     }
     pub(crate) fn power_bar_baseline(&self) -> PowerBarRules {
-        self.map_definitions.power_bar_definitions.base
+        self.definitions.map_definitions.power_bar_definitions.base
     }
     /// C++ clamps the tiled count but always retains its first tile. Keep the
     /// signed authored value intact; the tiler owns that final count policy.
     pub(crate) fn line_build_object_limit(&self) -> i32 {
-        self.map_definitions.production_energy.effective.max_line_build_objects
+        self.definitions.map_definitions.production_energy.effective.max_line_build_objects
     }
 
     /// Cash per physical box for the receiving map (Player::getSupplyBoxValue).
     pub(crate) fn supply_box_value(&self) -> i32 {
-        self.map_definitions.production_energy.effective.value_per_supply_box
+        self.definitions.map_definitions.production_energy.effective.value_per_supply_box
     }
 
     pub(crate) fn admit_production_energy_base(&mut self, rules: ProductionEnergyRules) {
-        self.map_definitions.production_energy = ProductionEnergyDefinitions {
+        self.definitions.map_definitions.production_energy = ProductionEnergyDefinitions {
             base: rules,
             effective: rules,
         };
     }
     pub(crate) fn production_energy_rules(&self) -> &ProductionEnergyRules {
-        &self.map_definitions.production_energy.effective
+        &self.definitions.map_definitions.production_energy.effective
     }
     pub(crate) fn production_energy_baseline(&self) -> ProductionEnergyRules {
-        self.map_definitions.production_energy.base
+        self.definitions.map_definitions.production_energy.base
     }
 }

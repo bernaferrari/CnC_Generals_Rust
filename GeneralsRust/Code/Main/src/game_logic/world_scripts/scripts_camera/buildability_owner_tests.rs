@@ -26,8 +26,8 @@ fn definitions(world: &GameLogic) {
 fn fixture() -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
     definitions(&world);
-    world.bounds.world_min = Vec3::ZERO;
-    world.bounds.world_max = Vec3::splat(1000.0);
+    world.battle.bounds.world_min = Vec3::ZERO;
+    world.battle.bounds.world_max = Vec3::splat(1000.0);
     world.add_player(
         Player::new(1, Team::USA, "OverrideOwner", true).with_script_identity("OverrideOwner"),
     );
@@ -37,14 +37,14 @@ fn fixture() -> (GameLogic, ObjectId) {
         .add_kind_of(KindOf::FSBarracks)
         .add_kind_of(KindOf::Selectable)
         .set_health(1000.0);
-    producer.command_set_name = SET.into();
-    world.templates.insert(PRODUCER.into(), producer);
+    producer.construction.command_set_name = SET.into();
+    world.definitions.templates.insert(PRODUCER.into(), producer);
     let mut unit = ThingTemplate::new(UNIT);
     unit.add_kind_of(KindOf::Infantry)
         .add_kind_of(KindOf::Attackable)
         .set_health(100.0)
         .set_cost(100, 0);
-    world.templates.insert(UNIT.into(), unit);
+    world.definitions.templates.insert(UNIT.into(), unit);
     let id = world
         .create_object_for_player(PRODUCER, 1, Vec3::new(50.0, 0.0, 50.0))
         .unwrap();
@@ -114,7 +114,7 @@ fn same_template_overrides_follow_actions_eligibility_frame_reset_and_encoded_re
     assert_eq!(owner.can_make_unit(id, UNIT), CANMAKE_NO_PREREQ);
     assert_eq!(peer.can_make_unit(id, UNIT), CANMAKE_OK);
     assert_eq!(
-        owner.templates.get(UNIT).unwrap().buildable_status,
+        owner.definitions.templates.get(UNIT).unwrap().construction.buildable_status,
         0,
         "script override does not rewrite immutable definition default"
     );

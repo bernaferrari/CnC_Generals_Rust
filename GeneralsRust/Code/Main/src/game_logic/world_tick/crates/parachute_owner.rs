@@ -15,7 +15,7 @@ impl GameLogic {
         let name = rider
             .thing()
             .template
-            .hijacker_parachute_name
+            .destruction.hijacker_parachute_name
             .clone()
             .filter(|name| !name.is_empty())
             .ok_or_else(|| {
@@ -23,12 +23,12 @@ impl GameLogic {
                     "HijackerUpdate missing authored ParachuteName".into(),
                 )
             })?;
-        if !self.templates.contains_key(&name) {
+        if !self.definitions.templates.contains_key(&name) {
             return Err(generals_sim::GameLogicError::Configuration(format!(
                 "HijackerUpdate ParachuteName {name} is unavailable"
             )));
         }
-        let rider_birth = std::sync::Arc::downgrade(&rider.visual_draw_identity_token);
+        let rider_birth = std::sync::Arc::downgrade(&rider.display.visual_draw_identity_token);
         let team = rider.team;
         let owner = rider.owner_player_id;
         // C++ newObject runs at initial pose, then explicit setPosition(saved).
@@ -53,23 +53,23 @@ impl GameLogic {
                 .objects
                 .get(&chute_id)
                 .ok_or(generals_sim::GameLogicError::InvalidObject(chute_id.0))?
-                .visual_draw_identity_token,
+                .display.visual_draw_identity_token,
         );
         let original = |world: &Self| {
             world.objects.get(&rider_id).is_some_and(|object| {
                 rider_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.visual_draw_identity_token,
+                    &object.display.visual_draw_identity_token,
                 ))
             }) && world.objects.get(&chute_id).is_some_and(|object| {
                 chute_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.visual_draw_identity_token,
+                    &object.display.visual_draw_identity_token,
                 ))
             })
         };
         if !original(self) {
             return Ok(());
         }
-        if !self.set_owned_object_position_with_effects(chute_id, eject, self.frame, effects)
+        if !self.set_owned_object_position_with_effects(chute_id, eject, self.timing.frame, effects)
             || !original(self)
         {
             return Ok(());
@@ -80,8 +80,8 @@ impl GameLogic {
             )));
         }
         if self.attach_parachute_rider_owned(chute_id, rider_id, effects)? {
-            self.bombs.car_bomb.record_airborne_parachute_put();
-            self.unit_abilities.usa_pilot.record_air_ejection();
+            self.weapons.bombs.car_bomb.record_airborne_parachute_put();
+            self.special_ops.unit_abilities.usa_pilot.record_air_ejection();
         }
         Ok(())
     }
@@ -98,9 +98,9 @@ impl GameLogic {
         else {
             return Ok(false);
         };
-        let epoch = self.visual_world_epoch;
-        let chute_generation = chute.visual_object_generation;
-        let rider_generation = rider.visual_object_generation;
+        let epoch = self.view.visual_world_epoch;
+        let chute_generation = chute.display.visual_object_generation;
+        let rider_generation = rider.display.visual_object_generation;
         let original = |world: &Self| {
             world.spawn_identity_matches(chute_id, chute_generation, epoch)
                 && world.spawn_identity_matches(rider_id, rider_generation, epoch)
@@ -113,13 +113,13 @@ impl GameLogic {
         let Some(rider) = self.objects.get(&rider_id) else {
             return Ok(false);
         };
-        if rider.contained_by.is_some() {
+        if rider.transit.contained_by.is_some() {
             return Ok(false);
         }
         let Some(chute) = self.objects.get_mut(&chute_id) else {
             return Ok(false);
         };
-        chute.occupants.push(rider_id);
+        chute.transit.occupants.push(rider_id);
         // ParachuteContain.h45 explicitly is NOT enclosing: the passenger
         // stays visible and registered throughout its redeploy callbacks.
         // redeployOccupants precedes onContaining (and its HELD mutation).
@@ -137,7 +137,7 @@ impl GameLogic {
             };
             let reaction = rider.prepare_owned_transform_tree_reaction(
                 transform,
-                self.frame,
+                self.timing.frame,
                 &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 trigger_position,
             );
@@ -147,7 +147,7 @@ impl GameLogic {
                 return Ok(false);
             };
             let position = chute.get_position();
-            self.set_owned_object_position_with_effects(rider_id, position, self.frame, effects)
+            self.set_owned_object_position_with_effects(rider_id, position, self.timing.frame, effects)
         };
         if !redeployed || !original(self) {
             return Ok(false);
@@ -173,7 +173,7 @@ impl GameLogic {
         self.objects
             .get_mut(&chute_id)
             .ok_or(generals_sim::GameLogicError::InvalidObject(chute_id.0))?
-            .flights.parachute_attachments
+            .aircraft.flights.parachute_attachments
             .as_mut()
             .ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration(
@@ -188,13 +188,13 @@ impl GameLogic {
         Self::set_owned_containment_in_parts(
             &mut self.objects,
             &mut self.partition_manager,
-            &mut self.ai_groups,
+            &mut self.roster.ai_groups,
             &mut self.pathfinding_system,
             rider_id,
             Some(chute_id),
             false,
         );
-        self.stamp_contained_by_frame(rider_id, self.frame);
+        self.stamp_contained_by_frame(rider_id, self.timing.frame);
         self.admit_object_drawable_deselection(rider_id);
         self.play_container_load_sound(chute_id, effects);
         Ok(true)
@@ -205,10 +205,10 @@ impl GameLogic {
         else {
             return false;
         };
-        let data = &chute.thing().template.contain_module;
+        let data = &chute.thing().template.transport.contain_module;
         if data.kind != ContainModuleKind::Parachute
             || data.parachute.is_none()
-            || !chute.occupants.is_empty()
+            || !chute.transit.occupants.is_empty()
             || !data.kind_masks_admit(rider.kind_of_cpp_mask())
         {
             return false;
@@ -287,23 +287,23 @@ impl GameLogic {
                 .objects
                 .get(&chute_id)
                 .ok_or(generals_sim::GameLogicError::InvalidObject(chute_id.0))?
-                .visual_draw_identity_token,
+                .display.visual_draw_identity_token,
         );
         let rider_birth = std::sync::Arc::downgrade(
             &self
                 .objects
                 .get(&rider_id)
                 .ok_or(generals_sim::GameLogicError::InvalidObject(rider_id.0))?
-                .visual_draw_identity_token,
+                .display.visual_draw_identity_token,
         );
         let original = |world: &Self| {
             world.objects.get(&chute_id).is_some_and(|object| {
                 chute_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.visual_draw_identity_token,
+                    &object.display.visual_draw_identity_token,
                 ))
             }) && world.objects.get(&rider_id).is_some_and(|object| {
                 rider_birth.ptr_eq(&std::sync::Arc::downgrade(
-                    &object.visual_draw_identity_token,
+                    &object.display.visual_draw_identity_token,
                 ))
             })
         };
@@ -312,7 +312,7 @@ impl GameLogic {
         let Some(chute) = self.objects.get(&chute_id) else {
             return Ok(false);
         };
-        let attachment_rider = chute.occupants.first().copied();
+        let attachment_rider = chute.transit.occupants.first().copied();
         self.ensure_parachute_attachment_bones(chute_id, attachment_rider, effects)?;
         if !original(self) {
             return Ok(false);
@@ -324,7 +324,7 @@ impl GameLogic {
             .ok_or(generals_sim::GameLogicError::InvalidObject(chute_id.0))?;
         let mut position = chute.get_position()
             + chute
-                .flights.parachute_attachments
+                .aircraft.flights.parachute_attachments
                 .as_ref()
                 .ok_or_else(|| {
                     generals_sim::GameLogicError::Configuration(
@@ -332,7 +332,7 @@ impl GameLogic {
                     )
                 })?
                 .rider_attach_offset;
-        if !self.set_owned_object_position_with_effects(rider_id, position, self.frame, effects)
+        if !self.set_owned_object_position_with_effects(rider_id, position, self.timing.frame, effects)
             || !original(self)
         {
             return Ok(false);
@@ -342,14 +342,14 @@ impl GameLogic {
         };
         let terrain = super::super::flight_terrain::FlightTerrainView {
             grid: &self.pathfinding_system.grid,
-            logical: Some(self.world_services.terrain().as_ref()),
-            terrain: self.terrain.as_ref(),
+            logical: Some(self.services.world_services.terrain().as_ref()),
+            terrain: self.battle.terrain.as_ref(),
         };
         let altitude =
-            rider.get_position().y - terrain.raw_ground(rider.get_position(), rider.surface.ground_height);
+            rider.get_position().y - terrain.raw_ground(rider.get_position(), rider.motion.surface.ground_height);
         if altitude < 0. {
             position.y -= altitude;
-            if !self.set_owned_object_position_with_effects(rider_id, position, self.frame, effects)
+            if !self.set_owned_object_position_with_effects(rider_id, position, self.timing.frame, effects)
                 || !original(self)
             {
                 return Ok(false);
@@ -368,7 +368,7 @@ impl GameLogic {
                 .objects
                 .get(&chute_id)
                 .ok_or(generals_sim::GameLogicError::InvalidObject(chute_id.0))?;
-            let cache = chute.flights.parachute_attachments.as_ref().ok_or_else(|| {
+            let cache = chute.aircraft.flights.parachute_attachments.as_ref().ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration(
                     "ParachuteContain source attachment state unavailable".into(),
                 )
@@ -401,7 +401,7 @@ impl GameLogic {
     ) {
         let chute = self.objects.get(&chute_id).expect("receiving parachute");
         let cache = chute
-            .flights.parachute_attachments
+            .aircraft.flights.parachute_attachments
             .as_ref()
             .expect("source attachment state");
         let transform = chute.get_transform_matrix();
@@ -417,7 +417,7 @@ impl GameLogic {
         let Some(cache) = self
             .objects
             .get_mut(&chute_id)
-            .and_then(|object| object.flights.parachute_attachments.as_mut())
+            .and_then(|object| object.aircraft.flights.parachute_attachments.as_mut())
         else {
             return;
         };
@@ -438,7 +438,7 @@ impl GameLogic {
         let cache = self
             .objects
             .get(&chute)
-            .and_then(|object| object.flights.parachute_attachments.as_ref())
+            .and_then(|object| object.aircraft.flights.parachute_attachments.as_ref())
             .ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration(
                     "ParachuteContain source attachment state unavailable".into(),
@@ -456,7 +456,7 @@ impl GameLogic {
                 .objects
                 .get_mut(&chute)
                 .ok_or(generals_sim::GameLogicError::InvalidObject(chute.0))?
-                .flights.parachute_attachments
+                .aircraft.flights.parachute_attachments
                 .as_mut()
                 .ok_or_else(|| {
                     generals_sim::GameLogicError::Configuration(
@@ -476,14 +476,14 @@ impl GameLogic {
                         .get(&rider)
                         .ok_or(generals_sim::GameLogicError::InvalidObject(rider.0))?;
                     // The lines end at the top of what is seen, whatever its size.
-                    let shown = rider_obj.disguise.shown_template.as_deref()
+                    let shown = rider_obj.sensors.disguise.shown_template.as_deref()
                         .filter(|_| rider_obj.status.disguised)
-                        .and_then(|name| self.templates.get(name));
+                        .and_then(|name| self.definitions.templates.get(name));
                     let (geometry, size) = shown.map_or_else(
                         || (*rider_obj.geometry_info(), rider_obj.thing().template.asset_scale),
-                        |t| (t.geometry_info, t.asset_scale),
+                        |t| (t.geometry.geometry_info, t.asset_scale),
                     );
-                    let grown = if size > 0. { rider_obj.appearance.drawable_instance_scale / size } else { 1. };
+                    let grown = if size > 0. { rider_obj.display.appearance.drawable_instance_scale / size } else { 1. };
                     Vec3::Y * geometry.max_height_above_position() * grown
                 }
             };
@@ -491,7 +491,7 @@ impl GameLogic {
                 .objects
                 .get_mut(&chute)
                 .ok_or(generals_sim::GameLogicError::InvalidObject(chute.0))?
-                .flights.parachute_attachments
+                .aircraft.flights.parachute_attachments
                 .as_mut()
                 .ok_or_else(|| {
                     generals_sim::GameLogicError::Configuration(

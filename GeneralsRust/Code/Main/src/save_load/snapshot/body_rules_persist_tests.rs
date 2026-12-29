@@ -44,7 +44,7 @@ fn movement_penalty_damage_state_survives_map_overlays_and_save() {
     source.objects.get_mut(&id).unwrap().internal_change_health(-1250.0);
     let verify = |world: &mut GameLogic| {
         let obj = world.objects.get_mut(&id).unwrap();
-        assert_eq!(obj.body_damage_state, State::Damaged);
+        assert_eq!(obj.active_body_ledger.body_damage_state, State::Damaged);
         obj.movement.max_speed = 20.0;
         obj.movement.max_speed_damaged = 0.0;
         obj.movement.turn_rate = 10.0;
@@ -78,7 +78,7 @@ fn encoded_body_rules_restore_before_receiving_objects_and_reset_to_receiver_con
         .get_mut(&id)
         .unwrap()
         .internal_change_health(-1250.0);
-    assert_eq!(source.objects[&id].body_damage_state, State::Damaged);
+    assert_eq!(source.objects[&id].active_body_ledger.body_damage_state, State::Damaged);
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     assert!(matches!(snapshot.body_rules, BodyRulesSnapshot::Receiving { .. }));
@@ -94,7 +94,7 @@ fn encoded_body_rules_restore_before_receiving_objects_and_reset_to_receiver_con
         .get_mut(&id)
         .unwrap()
         .internal_change_health(0.0);
-    assert_eq!(receiving.objects[&id].body_damage_state, State::Damaged);
+    assert_eq!(receiving.objects[&id].active_body_ledger.body_damage_state, State::Damaged);
     assert_eq!(
         receiving.body_damage_baseline(),
         BodyDamagePolicy::Receiving(BodyDamageRules::from_thresholds(0.5, 0.2).unwrap())
@@ -117,7 +117,7 @@ fn malformed_body_rules_fail_full_restore_before_old_actor_frame_or_policy_chang
         .create_object_for_player("FlightSource", 1, glam::Vec3::ZERO)
         .unwrap();
     receiving.set_current_frame(77);
-    let token = receiving.objects[&old].visual_draw_identity_token.clone();
+    let token = receiving.objects[&old].display.visual_draw_identity_token.clone();
     let policy = receiving.body_damage_policy();
     let invalid_rules = [
         BodyRulesSnapshot::Receiving {
@@ -139,9 +139,9 @@ fn malformed_body_rules_fail_full_restore_before_old_actor_frame_or_policy_chang
         assert_eq!(receiving.body_damage_policy(), policy);
         assert!(std::sync::Arc::ptr_eq(
             &token,
-            &receiving.objects[&old].visual_draw_identity_token
+            &receiving.objects[&old].display.visual_draw_identity_token
         ));
-        assert_eq!(receiving.objects[&old].health.current, 5000.0);
+        assert_eq!(receiving.objects[&old].active_body_ledger.health.current, 5000.0);
     }
 }
 #[test]
@@ -158,10 +158,10 @@ fn current_encoded_save_restores_queued_a10_deliveries() {
         )
         .unwrap();
     assert!(
-        !source.deliveries.a10_strike.deliveries.is_empty(),
+        !source.special_ops.deliveries.a10_strike.deliveries.is_empty(),
         "actual queued A10 delivery, not empty registry compatibility"
     );
-    assert!(source.deliveries.a10_strike.transports_spawned > 0);
+    assert!(source.special_ops.deliveries.a10_strike.transports_spawned > 0);
     let builder = SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
     let mut receiving = world(0.5, 0.2);
@@ -170,8 +170,8 @@ fn current_encoded_save_restores_queued_a10_deliveries() {
     builder
         .restore_from_snapshot(&decoded, &mut receiving)
         .unwrap();
-    let original = &source.deliveries.a10_strike;
-    let restored = &receiving.deliveries.a10_strike;
+    let original = &source.special_ops.deliveries.a10_strike;
+    let restored = &receiving.special_ops.deliveries.a10_strike;
     assert_eq!(restored.transports_spawned, original.transports_spawned);
     assert_eq!(restored.missiles_scheduled, original.missiles_scheduled);
     assert_eq!(restored.next_delivery_id, original.next_delivery_id);

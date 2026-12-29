@@ -9,7 +9,7 @@ pub(super) fn draw_move_hint_and_locater_models_with_owner(
 ) {
     let hint_name = get_global_data()
         .map(|data| {
-            let name = data.read().move_hint_name.clone();
+            let name = data.read().markers.move_hint_name.clone();
             if name.is_empty() {
                 "MoveHint".to_string()
             } else {

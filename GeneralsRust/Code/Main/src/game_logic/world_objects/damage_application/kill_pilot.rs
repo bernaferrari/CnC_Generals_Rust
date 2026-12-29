@@ -41,7 +41,7 @@ impl GameLogic {
                 &rider_identity,
                 transition.clone(),
                 continuation.source_fx.as_ref(),
-                self.frame,
+                self.timing.frame,
                 callback_player,
                 effects,
             )?;
@@ -54,17 +54,17 @@ impl GameLogic {
         {
             let environment = self.observe_object_fx_environment_for(victim_id);
             Self::with_object_fx_services(
-                &mut self.session_view,
+                &mut self.view.session_view,
                 &mut self.queued_audio_events,
                 callback_player,
-                self.world_services.shroud(),
+                self.services.world_services.shroud(),
                 effects,
                 &environment,
-                self.world_services.terrain(),
+                self.services.world_services.terrain(),
                 &self.pathfinding_system.grid,
-                &self.logic_random,
+                &self.timing.logic_random,
                 |view| {
-                    let players = &mut self.players;
+                    let players = &mut self.roster.players;
                     let Some(victim) = self.objects.get_mut(&victim_id) else {
                         return;
                     };
@@ -77,7 +77,7 @@ impl GameLogic {
                         &mut |object, effect, source| {
                             let (source, secondary) = resolve_armor_or_body_fx_secondary(
                                 &effect,
-                                object.damage.last_damage_source,
+                                object.condition.damage.last_damage_source,
                                 source,
                                 continuation.source_fx.as_ref(),
                                 begin_secondaries,
@@ -88,10 +88,10 @@ impl GameLogic {
                                 source,
                                 secondary,
                                 callback_player,
-                                self.world_services.shroud(),
-                                &mut self.combat_particles,
+                                self.services.world_services.shroud(),
+                                &mut self.weapons.combat_particles,
                                 frame,
-                                &self.combat_rules.damage_fx_definitions,
+                                &self.rules.combat_rules.damage_fx_definitions,
                                 view,
                             );
                         },
@@ -146,7 +146,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<bool> {
         let Some((birth, riders)) = self.objects.get(&victim_id).map(|victim| {
             (
-                std::sync::Arc::downgrade(&victim.visual_draw_identity_token),
+                std::sync::Arc::downgrade(&victim.display.visual_draw_identity_token),
                 victim.contained_unit_ids().to_vec(),
             )
         }) else {
@@ -161,7 +161,7 @@ impl GameLogic {
                         &mut self.events.ownership_events,
                         &mut self.partition_manager,
                     );
-                    victim.rider_change.mark_scuttled(self.frame);
+                    victim.rider_change.mark_scuttled(self.timing.frame);
                 }
                 if let Some(rider) = self.objects.get_mut(rider_id) {
                     rider.finish_containment_reference_with_partition_owner(
@@ -175,7 +175,7 @@ impl GameLogic {
         if riders.is_empty()
             && let Some(victim) = self.objects.get_mut(&victim_id)
         {
-            victim.rider_change.mark_scuttled(self.frame);
+            victim.rider_change.mark_scuttled(self.timing.frame);
         }
         if let Some(rider_id) = first_rider {
             if let Some(damager_id) = damager_source
@@ -208,7 +208,7 @@ impl GameLogic {
         let Some(victim) = self.objects.get_mut(&victim_id) else {
             return Ok(false);
         };
-        let birth = std::sync::Arc::downgrade(&victim.visual_draw_identity_token);
+        let birth = std::sync::Arc::downgrade(&victim.display.visual_draw_identity_token);
         if !victim.is_unmanned() {
             victim.status.unmanned_owner_team = Some(victim.team);
             victim.status.unmanned_owner_player_id = victim.owner_player_id;

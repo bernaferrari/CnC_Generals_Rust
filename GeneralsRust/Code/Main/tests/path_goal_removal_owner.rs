@@ -12,18 +12,18 @@ fn aircraft(world: &mut GameLogic, goal: Vec3) -> ObjectId {
     let mut template = ThingTemplate::new("GoalAircraft");
     template.add_kind_of(KindOf::Aircraft);
     template.add_kind_of(KindOf::Vehicle);
-    world.templates.insert("GoalAircraft".into(), template);
+    world.definitions.templates.insert("GoalAircraft".into(), template);
     let id = world
         .create_object_for_player("GoalAircraft", 0, Vec3::ZERO)
         .unwrap();
     let object = world.host_object_mut(id).unwrap();
-    object.object_type = ObjectType::Aircraft;
-    object.locomotor.loco_appearance = LocomotorAppearance::Wings;
-    object.locomotor.cur_locomotor_name = Some("GoalAirLocomotor".into());
-    object.locomotor.locomotor_surfaces = LOCO_SURFACE_AIR;
-    object.selection_radius = 8.0;
+    object.identity.object_type = ObjectType::Aircraft;
+    object.motion.locomotor.loco_appearance = LocomotorAppearance::Wings;
+    object.motion.locomotor.cur_locomotor_name = Some("GoalAirLocomotor".into());
+    object.motion.locomotor.locomotor_surfaces = LOCO_SURFACE_AIR;
+    object.display.selection_radius = 8.0;
     object.movement.target_position = Some(goal);
-    object.navigation.pathfind_goal_cell = (
+    object.motion.navigation.pathfind_goal_cell = (
         (goal.x / 10.0 + 0.5).floor() as i32,
         (goal.z / 10.0 + 0.5).floor() as i32,
     );
@@ -40,10 +40,10 @@ fn allied_goal_seen_by(
     player: u32,
     layer: generals_sim::pathfinding::PathfindLayerEnum,
 ) -> bool {
-    if !world.templates.contains_key("AlliedGoalProbe") {
+    if !world.definitions.templates.contains_key("AlliedGoalProbe") {
         let mut template = ThingTemplate::new("AlliedGoalProbe");
         template.add_kind_of(KindOf::Infantry).set_health(100.0);
-        world.templates.insert("AlliedGoalProbe".into(), template);
+        world.definitions.templates.insert("AlliedGoalProbe".into(), template);
     }
     let probe = world
         .create_object_for_player("AlliedGoalProbe", player, Vec3::new(1.0, 0.0, 1.0))
@@ -309,7 +309,7 @@ fn bridge_goal_replacement_keeps_only_the_current_owner() {
     world.add_player(Player::new(1, Team::USA, "Second", true));
     let mut template = ThingTemplate::new("BridgeUnit");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
-    world.templates.insert("BridgeUnit".into(), template);
+    world.definitions.templates.insert("BridgeUnit".into(), template);
     let mut first_id = None;
     let mut second_id = None;
     for player in [0, 1] {
@@ -322,13 +322,13 @@ fn bridge_goal_replacement_keeps_only_the_current_owner() {
             second_id = Some(id);
         }
         let unit = world.host_object_mut(id).unwrap();
-        unit.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
-        unit.locomotor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
-        unit.selection_radius = 2.0;
+        unit.motion.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
+        unit.motion.locomotor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
+        unit.display.selection_radius = 2.0;
         unit.movement.target_position = Some(goal);
-        unit.navigation.pathfind_goal_cell = (8, 5);
-        unit.navigation.pathfind_goal_layer = layer as u8;
-        unit.navigation.pathfind_goal_on_ground = false;
+        unit.motion.navigation.pathfind_goal_cell = (8, 5);
+        unit.motion.navigation.pathfind_goal_layer = layer as u8;
+        unit.motion.navigation.pathfind_goal_on_ground = false;
         grid.update_path_goal_cell(PathGoalUpdate {
             unit_id: id.0,
             radius: 2.0,
@@ -369,19 +369,19 @@ fn bridge_end_ground_occupancy_uses_live_minor_radius() {
     world.add_player(Player::new(0, Team::USA, "Owner", true));
     let mut template = ThingTemplate::new("AsymmetricBridgeUnit");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
-    template.geometry_info.geom_type = HostGeometryType::Box;
-    template.geometry_info.major_radius = 20.0;
-    template.geometry_info.minor_radius = 1.0;
+    template.geometry.geometry_info.geom_type = HostGeometryType::Box;
+    template.geometry.geometry_info.major_radius = 20.0;
+    template.geometry.geometry_info.minor_radius = 1.0;
     world
-        .templates
+        .definitions.templates
         .insert("AsymmetricBridgeUnit".into(), template);
     let id = world
         .create_object_for_player("AsymmetricBridgeUnit", 0, Vec3::new(42.0, 20.0, 50.0))
         .unwrap();
     let actor = world.host_object_mut(id).unwrap();
-    actor.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
-    actor.locomotor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
-    actor.pathfind_layer = grid.layer_for_destination(actor.get_position(), &ground) as u8;
+    actor.motion.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
+    actor.motion.locomotor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
+    actor.motion.pathfind_layer = grid.layer_for_destination(actor.get_position(), &ground) as u8;
     let actor = world.host_object(id).unwrap();
     let footprint = grid.path_position_footprint(actor);
     grid.update_path_position_cell(&footprint, (-1, -1), actor.get_position());
@@ -397,9 +397,9 @@ fn bridge_end_ground_occupancy_uses_live_minor_radius() {
         .create_object_for_player("AsymmetricBridgeUnit", 0, Vec3::new(35.0, 20.0, 50.0))
         .unwrap();
     let near = world.host_object_mut(near_id).unwrap();
-    near.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
-    near.locomotor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
-    near.pathfind_layer = grid.layer_for_destination(near.get_position(), &ground) as u8;
+    near.motion.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
+    near.motion.locomotor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
+    near.motion.pathfind_layer = grid.layer_for_destination(near.get_position(), &ground) as u8;
     let near = world.host_object(near_id).unwrap();
     let footprint = grid.path_position_footprint(near);
     grid.update_path_position_cell(&footprint, (-1, -1), near.get_position());
@@ -418,15 +418,15 @@ fn ignored_goal_keeps_its_owner_and_tracks_the_receiving_player() {
     world.add_player(Player::new(1, Team::China, "Second", true));
     let mut template = ThingTemplate::new("GoalOwnerUnit");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
-    world.templates.insert("GoalOwnerUnit".into(), template);
+    world.definitions.templates.insert("GoalOwnerUnit".into(), template);
     let id = world
         .create_object_for_player("GoalOwnerUnit", 0, Vec3::new(50.0, 0.0, 50.0))
         .unwrap();
     let actor = world.host_object_mut(id).unwrap();
-    actor.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
-    actor.locomotor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
-    actor.selection_radius = 2.0;
-    actor.navigation.pathfind_goal_cell = (5, 5);
+    actor.motion.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
+    actor.motion.locomotor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
+    actor.display.selection_radius = 2.0;
+    actor.motion.navigation.pathfind_goal_cell = (5, 5);
     let mut grid = PathfindingGrid::new(200.0, 200.0, 10.0);
     let cell = GridPos::new(5, 5);
     grid.update_ground_goal_cell(id.0, 2.0, false, (-1, -1), Vec3::new(50.0, 0.0, 50.0));
@@ -454,7 +454,7 @@ fn ground_goal_refresh_preserves_last_writer_without_resurrection() {
     world.add_player(Player::new(0, Team::USA, "Owner", true));
     let mut template = ThingTemplate::new("OrderedGoalUnit");
     template.add_kind_of(KindOf::Infantry);
-    world.templates.insert("OrderedGoalUnit".into(), template);
+    world.definitions.templates.insert("OrderedGoalUnit".into(), template);
     let position = Vec3::new(50.0, 0.0, 50.0);
     let first = world
         .create_object_for_player("OrderedGoalUnit", 0, position)
@@ -464,11 +464,11 @@ fn ground_goal_refresh_preserves_last_writer_without_resurrection() {
         .unwrap();
     for id in [first, second] {
         let actor = world.host_object_mut(id).unwrap();
-        actor.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
-        actor.locomotor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
-        actor.selection_radius = 2.0;
-        actor.navigation.pathfind_goal_cell = (5, 5);
-        actor.navigation.pathfind_goal_on_ground = true;
+        actor.motion.locomotor.cur_locomotor_name = Some("GroundLocomotor".into());
+        actor.motion.locomotor.locomotor_surfaces = generals_main::game_logic::object::LOCO_SURFACE_GROUND;
+        actor.display.selection_radius = 2.0;
+        actor.motion.navigation.pathfind_goal_cell = (5, 5);
+        actor.motion.navigation.pathfind_goal_on_ground = true;
     }
     let mut grid = PathfindingGrid::new(200.0, 200.0, 10.0);
     let cell = GridPos::new(5, 5);
